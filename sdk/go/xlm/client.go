@@ -57,7 +57,21 @@ type XlmClient struct {
 const (
 	maxCloudListEntries             = 10000
 	errRequestNonceGenerationFailed = "request nonce generation failed"
+	headerAppID                     = "X-App-ID"
+	headerTimestamp                 = "X-Timestamp"
+	headerNonce                     = "X-Nonce"
+	responseBalanceTimePath         = "data.balance_time"
+	responseBalancePointsPath       = "data.balance_points"
+	responseNextHeartbeatPath       = "data.next_heartbeat"
 )
+
+type cloudListPayload struct {
+	Code int `json:"code"`
+	Data struct {
+		Total int          `json:"total"`
+		Items []CloudEntry `json:"items"`
+	} `json:"data"`
+}
 
 func cloudStoragePath(key string) string {
 	return "/client/storage/" + url.PathEscape(key)
@@ -129,9 +143,9 @@ func (c *XlmClient) hdrs(path, body string, ns bool, ts, nonce, responsePubKey s
 	encMode := c.encryptionMode()
 	h := map[string]string{
 		"Content-Type":      "application/json",
-		"X-App-ID":          c.cfg.AppId,
-		"X-Timestamp":       ts,
-		"X-Nonce":           nonce,
+		headerAppID:         c.cfg.AppId,
+		headerTimestamp:     ts,
+		headerNonce:         nonce,
 		"X-Encryption-Mode": encMode,
 		"X-Client-Protocol": clientProtocolV2,
 	}
@@ -172,62 +186,21 @@ func (c *XlmClient) send(method, path, body string, ns bool) (int, string) {
 		return ResultErrorHttp, ""
 	}
 	encMode := c.encryptionMode()
-	reqBody := body
-	var responsePriv []byte
-
-	if body != "" {
-		switch encMode {
-		case "lightweight":
-			if vk := c.versionKey.Get(); vk == "" {
-				c.setErr(ResultErrorInvalidArgument, "crypto", "vk required", 0, 0)
-				return ResultErrorInvalidArgument, ""
-			} else if ok, enc, err := lightweightEncryptV2(body, vk, c.cfg.AppId, ts); ok {
-				reqBody = enc
-			} else {
-				c.setErr(ResultErrorInvalidArgument, "crypto", err, 0, 0)
-				return ResultErrorInvalidArgument, ""
-			}
-		case "static", "dynamic":
-			ck := c.consultKey.Get()
-			if ck == "" {
-				c.setErr(ResultErrorInvalidArgument, "crypto", "ck required", 0, 0)
-				return ResultErrorInvalidArgument, ""
-			}
-			ctx := staticContext
-			if encMode == "dynamic" {
-				ctx = dynamicContext
-			}
-			if ok, enc, pk, err := x25519EncryptV2(body, ck, c.cfg.AppId, ts, ctx); ok {
-				reqBody = enc
-				responsePriv = pk
-			} else {
-				c.setErr(ResultErrorInvalidArgument, "crypto", err, 0, 0)
-				return ResultErrorInvalidArgument, ""
-			}
-		}
+	reqBody, responsePriv, prepareErr := c.prepareRequestBody(body, encMode, ts)
+	if prepareErr != "" {
+		c.setErr(ResultErrorInvalidArgument, "crypto", prepareErr, 0, 0)
+		return ResultErrorInvalidArgument, ""
 	}
 
 	responsePubKey := ""
-	if (method == "GET" || method == "DELETE") && (encMode == "static" || encMode == "dynamic") {
-		priv, pub, err := x25519KeyPair()
-		if err != "" {
-			c.setErr(ResultErrorInvalidArgument, "crypto", err, 0, 0)
-			return ResultErrorInvalidArgument, ""
-		}
-		responsePriv = priv
-		responsePubKey = pub
+	responsePriv, responsePubKey, prepareErr = c.prepareResponseKey(method, encMode, responsePriv)
+	if prepareErr != "" {
+		c.setErr(ResultErrorInvalidArgument, "crypto", prepareErr, 0, 0)
+		return ResultErrorInvalidArgument, ""
 	}
 
 	hdrs := c.hdrs(path, body, ns, ts, nonce, responsePubKey)
-	var resp httpResponse
-	switch method {
-	case "GET":
-		resp = getJson(c.cfg.BaseUrl, path, hdrs, c.cfg.TimeoutMs)
-	case "DELETE":
-		resp = deleteJson(c.cfg.BaseUrl, path, hdrs, c.cfg.TimeoutMs)
-	default:
-		resp = postJson(c.cfg.BaseUrl, path, reqBody, hdrs, c.cfg.TimeoutMs)
-	}
+	resp := c.executeRequest(method, path, reqBody, hdrs)
 	if resp.StatusCode == 0 {
 		c.setErr(ResultErrorHttp, "network", resp.Body, 0, 0)
 		return ResultErrorHttp, ""
@@ -237,33 +210,14 @@ func (c *XlmClient) send(method, path, body string, ns bool) (int, string) {
 		return ResultErrorHttp, ""
 	}
 	rbody := resp.Body
-	responseTs := responseHeader(resp.Headers, "X-Timestamp")
+	responseTs := responseHeader(resp.Headers, headerTimestamp)
 	if responseTs == "" {
 		responseTs = ts
 	}
 
-	if rbody != "" && (encMode == "lightweight" || responsePriv != nil) {
-		ctx := staticContext
-		if encMode == "dynamic" {
-			ctx = dynamicContext
-		}
-		if encMode == "lightweight" {
-			if vk := c.versionKey.Get(); vk != "" {
-				if ok, dec, _ := lightweightDecryptV2(rbody, vk, c.cfg.AppId, responseTs); ok {
-					rbody = dec
-				} else {
-					c.setErr(ResultErrorJson, "crypto", "lightweight response decrypt failed", 0, 0)
-					return ResultErrorJson, ""
-				}
-			}
-		} else if encMode == "static" || encMode == "dynamic" {
-			if ok, dec, _ := x25519DecryptV2(rbody, responsePriv, c.consultKey.Get(), c.cfg.AppId, responseTs, ctx); ok {
-				rbody = dec
-			} else {
-				c.setErr(ResultErrorJson, "crypto", "encrypted response decrypt failed", 0, 0)
-				return ResultErrorJson, ""
-			}
-		}
+	if rbody, prepareErr = c.decryptResponseBody(rbody, encMode, responseTs, responsePriv); prepareErr != "" {
+		c.setErr(ResultErrorJson, "crypto", prepareErr, 0, 0)
+		return ResultErrorJson, ""
 	}
 
 	if sig := resp.Headers["X-Response-Sign"]; sig != "" && !c.signKey.Empty() {
@@ -273,6 +227,90 @@ func (c *XlmClient) send(method, path, body string, ns bool) (int, string) {
 		}
 	}
 	return ResultOk, rbody
+}
+
+func (c *XlmClient) prepareRequestBody(body, encMode, timestamp string) (string, []byte, string) {
+	if body == "" {
+		return body, nil, ""
+	}
+	switch encMode {
+	case "lightweight":
+		versionKey := c.versionKey.Get()
+		if versionKey == "" {
+			return "", nil, "vk required"
+		}
+		ok, encrypted, err := lightweightEncryptV2(body, versionKey, c.cfg.AppId, timestamp)
+		if !ok {
+			return "", nil, err
+		}
+		return encrypted, nil, ""
+	case "static", "dynamic":
+		consultKey := c.consultKey.Get()
+		if consultKey == "" {
+			return "", nil, "ck required"
+		}
+		ok, encrypted, responsePriv, err := x25519EncryptV2(body, consultKey, c.cfg.AppId, timestamp, protocolContext(encMode))
+		if !ok {
+			return "", nil, err
+		}
+		return encrypted, responsePriv, ""
+	default:
+		return body, nil, ""
+	}
+}
+
+func (c *XlmClient) prepareResponseKey(method, encMode string, responsePriv []byte) ([]byte, string, string) {
+	if (method != "GET" && method != "DELETE") || (encMode != "static" && encMode != "dynamic") {
+		return responsePriv, "", ""
+	}
+	priv, pub, err := x25519KeyPair()
+	if err != "" {
+		return nil, "", err
+	}
+	return priv, pub, ""
+}
+
+func protocolContext(encMode string) string {
+	if encMode == "dynamic" {
+		return dynamicContext
+	}
+	return staticContext
+}
+
+func (c *XlmClient) executeRequest(method, path, body string, headers map[string]string) httpResponse {
+	switch method {
+	case "GET":
+		return getJson(c.cfg.BaseUrl, path, headers, c.cfg.TimeoutMs)
+	case "DELETE":
+		return deleteJson(c.cfg.BaseUrl, path, headers, c.cfg.TimeoutMs)
+	default:
+		return postJson(c.cfg.BaseUrl, path, body, headers, c.cfg.TimeoutMs)
+	}
+}
+
+func (c *XlmClient) decryptResponseBody(body, encMode, timestamp string, responsePriv []byte) (string, string) {
+	if body == "" || (encMode != "lightweight" && responsePriv == nil) {
+		return body, ""
+	}
+	if encMode == "lightweight" {
+		versionKey := c.versionKey.Get()
+		if versionKey == "" {
+			return body, ""
+		}
+		ok, decrypted, _ := lightweightDecryptV2(body, versionKey, c.cfg.AppId, timestamp)
+		if !ok {
+			return "", "lightweight response decrypt failed"
+		}
+		return decrypted, ""
+	}
+	if encMode != "static" && encMode != "dynamic" {
+		return body, ""
+	}
+	ok, decrypted, _ := x25519DecryptV2(body, responsePriv, c.consultKey.Get(), c.cfg.AppId, timestamp, protocolContext(encMode))
+	if !ok {
+		return "", "encrypted response decrypt failed"
+	}
+	return decrypted, ""
 }
 
 func (c *XlmClient) checkCode(resp string) int {
@@ -317,7 +355,7 @@ func (c *XlmClient) fetchConfig() int {
 		c.setErr(ResultErrorHttp, "crypto", errRequestNonceGenerationFailed, 0, 0)
 		return ResultErrorHttp
 	}
-	h := map[string]string{"X-App-ID": c.cfg.AppId, "X-Timestamp": ts, "X-Nonce": nonce}
+	h := map[string]string{headerAppID: c.cfg.AppId, headerTimestamp: ts, headerNonce: nonce}
 	if c.cfg.DeviceId != "" {
 		h["X-Device-ID"] = c.cfg.DeviceId
 	}
@@ -428,9 +466,9 @@ func (c *XlmClient) LoginAccount(r LoginRequest) (int, Balance) {
 	}
 	c.sessionTok.Set(t)
 	balance := Balance{
-		BalanceTime:       jsonGetInt(resp, "data.balance_time"),
-		BalancePoints:     jsonGetInt(resp, "data.balance_points"),
-		HeartbeatInterval: jsonGetInt(resp, "data.heartbeat_interval", jsonGetInt(resp, "data.next_heartbeat")),
+		BalanceTime:       jsonGetInt(resp, responseBalanceTimePath),
+		BalancePoints:     jsonGetInt(resp, responseBalancePointsPath),
+		HeartbeatInterval: jsonGetInt(resp, "data.heartbeat_interval", jsonGetInt(resp, responseNextHeartbeatPath)),
 	}
 	if balance.HeartbeatInterval > 0 {
 		c.hbMu.Lock()
@@ -475,8 +513,8 @@ func (c *XlmClient) Authorize(r AuthorizeRequest) (int, AccessDecision) {
 	d.Message = jsonGetString(resp, "data.message")
 	d.Action = jsonGetString(resp, "data.action")
 	d.BillingMode = jsonGetString(resp, "data.billing_mode")
-	d.BalanceTime = jsonGetInt(resp, "data.balance_time")
-	d.BalancePoints = jsonGetInt(resp, "data.balance_points")
+	d.BalanceTime = jsonGetInt(resp, responseBalanceTimePath)
+	d.BalancePoints = jsonGetInt(resp, responseBalancePointsPath)
 	d.SessionStatus = jsonGetString(resp, "data.session_status")
 	d.FeatureCode = jsonGetString(resp, "data.feature_code")
 	d.Quantity = jsonGetInt(resp, "data.quantity", 1)
@@ -491,7 +529,7 @@ func (c *XlmClient) Ping() int {
 		c.setErr(ResultErrorHttp, "crypto", errRequestNonceGenerationFailed, 0, 0)
 		return ResultErrorHttp
 	}
-	h := map[string]string{"X-App-ID": c.cfg.AppId, "X-Timestamp": ts, "X-Nonce": nonce}
+	h := map[string]string{headerAppID: c.cfg.AppId, headerTimestamp: ts, headerNonce: nonce}
 	resp := getJson(c.cfg.BaseUrl, "/ping", h, c.cfg.TimeoutMs)
 	if resp.StatusCode != 200 {
 		c.setErr(ResultErrorHttp, "http", "ping failed", resp.StatusCode, 0)
@@ -511,7 +549,7 @@ func (c *XlmClient) Heartbeat() (int, HeartbeatStatus) {
 	status := HeartbeatStatus{
 		ServerTime:    jsonGetInt64(resp, "data.server_time"),
 		SessionStatus: jsonGetString(resp, "data.session_status"),
-		NextHeartbeat: jsonGetInt(resp, "data.next_heartbeat"),
+		NextHeartbeat: jsonGetInt(resp, responseNextHeartbeatPath),
 	}
 	if status.NextHeartbeat > 0 {
 		c.hbMu.Lock()
@@ -647,9 +685,9 @@ func (c *XlmClient) DeductPoints(points int, reason string) (int, Balance) {
 		return r2, Balance{}
 	}
 	return ResultOk, Balance{
-		BalanceTime:       jsonGetInt(resp, "data.balance_time"),
-		BalancePoints:     jsonGetInt(resp, "data.balance_points"),
-		HeartbeatInterval: jsonGetInt(resp, "data.heartbeat_interval", jsonGetInt(resp, "data.next_heartbeat")),
+		BalanceTime:       jsonGetInt(resp, responseBalanceTimePath),
+		BalancePoints:     jsonGetInt(resp, responseBalancePointsPath),
+		HeartbeatInterval: jsonGetInt(resp, "data.heartbeat_interval", jsonGetInt(resp, responseNextHeartbeatPath)),
 	}
 }
 
@@ -680,25 +718,31 @@ func (c *XlmClient) CloudList() (int, []CloudEntry) {
 	if r2 != ResultOk {
 		return r2, nil
 	}
-	var payload struct {
-		Code int `json:"code"`
-		Data struct {
-			Total int          `json:"total"`
-			Items []CloudEntry `json:"items"`
-		} `json:"data"`
-	}
-	if err := json.Unmarshal([]byte(resp), &payload); err != nil {
+	payload, err := parseCloudListPayload(resp)
+	if err != nil {
 		c.setErr(ResultErrorJson, "json", "invalid cloud list response", 0, 0)
 		return ResultErrorJson, nil
 	}
 	if payload.Code != 100 {
 		return c.checkCode(resp), nil
 	}
-	if payload.Data.Total < 0 || payload.Data.Total > maxCloudListEntries || payload.Data.Total != len(payload.Data.Items) {
+	if !validCloudListPayload(payload) {
 		c.setErr(ResultErrorJson, "json", "invalid cloud list count", 0, 0)
 		return ResultErrorJson, nil
 	}
 	return ResultOk, payload.Data.Items
+}
+
+func parseCloudListPayload(response string) (cloudListPayload, error) {
+	var payload cloudListPayload
+	err := json.Unmarshal([]byte(response), &payload)
+	return payload, err
+}
+
+func validCloudListPayload(payload cloudListPayload) bool {
+	return payload.Data.Total >= 0 &&
+		payload.Data.Total <= maxCloudListEntries &&
+		payload.Data.Total == len(payload.Data.Items)
 }
 
 func (c *XlmClient) CloudDel(key string) int {

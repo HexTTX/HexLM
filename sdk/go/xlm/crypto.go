@@ -38,6 +38,7 @@ const (
 	errInvalidVersionKey       = "invalid version key"
 	errInvalidCiphertext       = "invalid ciphertext"
 	errLightweightCipherFailed = "lightweight cipher failed"
+	errX25519Failed            = "x25519 failed"
 )
 
 func isLightweight(mode string) bool { return mode == "lightweight" }
@@ -169,7 +170,7 @@ func x25519KeyPair() ([]byte, string, string) {
 	priv[31] |= 64
 	pub, err := curve25519.X25519(priv, curve25519.Basepoint)
 	if err != nil {
-		return nil, "", "x25519 failed"
+		return nil, "", errX25519Failed
 	}
 	return priv, base64.StdEncoding.EncodeToString(pub), ""
 }
@@ -194,11 +195,11 @@ func x25519EncryptWithProtocol(plaintext, consultKey, appID, timestamp, context 
 	ephPriv[31] |= 64
 	ephPub, err := curve25519.X25519(ephPriv, curve25519.Basepoint)
 	if err != nil {
-		return false, "", nil, "x25519 failed"
+		return false, "", nil, errX25519Failed
 	}
 	shared, err := curve25519.X25519(ephPriv, serverPub)
 	if err != nil {
-		return false, "", nil, "x25519 failed"
+		return false, "", nil, errX25519Failed
 	}
 	aesKey := deriveAesKey(shared, context)
 	nonce := make([]byte, gcmNonceSize)
@@ -233,7 +234,7 @@ func x25519DecryptWithProtocol(encrypted string, privKey []byte, consultKey, app
 	ciphertext := data[pubKeySize+gcmNonceSize:]
 	shared, err := curve25519.X25519(privKey, peerPub)
 	if err != nil {
-		return false, "", "x25519 failed"
+		return false, "", errX25519Failed
 	}
 	aesKey := deriveAesKey(shared, context)
 	block, _ := aes.NewCipher(aesKey)
