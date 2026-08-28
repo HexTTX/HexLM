@@ -163,7 +163,7 @@ func TestAgentPortalCardServiceDeleteCardWithAuditRollsBackWhenAuditWriteFails(t
 	}).Error)
 	require.NoError(t, db.Callback().Create().Before("gorm:create").Register("fail-card-delete-operation-log", func(tx *gorm.DB) {
 		if tx.Statement.Schema != nil && tx.Statement.Schema.Table == (models.OperationLog{}).TableName() {
-			tx.AddError(errors.New("operation log unavailable"))
+			_ = tx.AddError(errors.New("operation log unavailable"))
 		}
 	}))
 

@@ -53,7 +53,7 @@ func TestClientAuthFindOrCreateUserForCardPropagatesLookupErrors(t *testing.T) {
 	callbackName := "test:client-auth-find-user-error"
 	require.NoError(t, db.Callback().Query().Before("gorm:query").Register(callbackName, func(tx *gorm.DB) {
 		if tx.Statement.Schema != nil && tx.Statement.Schema.Table == (models.LicenseUser{}).TableName() {
-			tx.AddError(lookupErr)
+			_ = tx.AddError(lookupErr)
 		}
 	}))
 	t.Cleanup(func() { _ = db.Callback().Query().Remove(callbackName) })

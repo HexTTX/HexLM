@@ -157,7 +157,7 @@ func TestAppVersionServiceCreateMapsWriteTimeDuplicateError(t *testing.T) {
 	service := NewAppVersionService(db)
 
 	require.NoError(t, db.Callback().Create().Before("gorm:create").Register("test:app-version-duplicate", func(tx *gorm.DB) {
-		tx.AddError(gorm.ErrDuplicatedKey)
+		_ = tx.AddError(gorm.ErrDuplicatedKey)
 	}))
 	t.Cleanup(func() {
 		require.NoError(t, db.Callback().Create().Remove("test:app-version-duplicate"))

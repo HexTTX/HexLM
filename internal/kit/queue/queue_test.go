@@ -217,7 +217,7 @@ func TestMemoryQueue_StartLifecycleAndHandlerPanic(t *testing.T) {
 	}
 
 	q = NewMemoryQueue(10)
-	defer q.Shutdown()
+	defer func() { require.NoError(t, q.Shutdown()) }()
 	if err := q.Start(1, nil); err == nil {
 		t.Fatal("expected nil handler to be rejected")
 	}
@@ -351,8 +351,8 @@ func TestSQLiteQueue_ProcessOneClaimsPendingTaskOnce(t *testing.T) {
 		atomic.AddInt32(&handled, 1)
 		return nil
 	}
-	q.processOne(firstRead[0], handler)
-	q.processOne(secondRead[0], handler)
+	require.NoError(t, q.processOne(firstRead[0], handler))
+	require.NoError(t, q.processOne(secondRead[0], handler))
 
 	if got := atomic.LoadInt32(&handled); got != 1 {
 		t.Fatalf("expected exactly one handler execution, got %d", got)
@@ -625,7 +625,7 @@ func TestSQLiteQueue_EnqueueAfterShutdown(t *testing.T) {
 func TestSQLiteQueue_StartLifecycle(t *testing.T) {
 	db := setupSQLiteDB(t)
 	q := NewSQLiteQueue(db, time.Hour)
-	defer q.Shutdown()
+	defer func() { require.NoError(t, q.Shutdown()) }()
 
 	if err := q.Start(1, func(Task) error { return nil }); err != nil {
 		t.Fatal(err)

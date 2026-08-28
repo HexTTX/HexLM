@@ -824,7 +824,7 @@ func TestAdminAppServiceResetAppSecretRollsBackWhenAuditWriteFails(t *testing.T)
 	callbackName := "test_fail_reset_secret_audit"
 	require.NoError(t, db.Callback().Create().Before("gorm:create").Register(callbackName, func(tx *gorm.DB) {
 		if tx.Statement.Schema != nil && tx.Statement.Schema.Name == "OperationLog" {
-			tx.AddError(errors.New("forced audit write failure"))
+			_ = tx.AddError(errors.New("forced audit write failure"))
 		}
 	}))
 	t.Cleanup(func() { _ = db.Callback().Create().Remove(callbackName) })

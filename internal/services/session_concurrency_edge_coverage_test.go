@@ -154,7 +154,7 @@ func TestSessionServiceCreateSessionRollsBackPolicyWhenInsertFails(t *testing.T)
 	insertErr := errors.New("session insert failed")
 	require.NoError(t, db.Callback().Create().Before("gorm:create").Register("test:session_create_failure", func(tx *gorm.DB) {
 		if tx.Statement != nil && tx.Statement.Table == "sessions" {
-			tx.AddError(insertErr)
+			_ = tx.AddError(insertErr)
 		}
 	}))
 

@@ -69,7 +69,7 @@ func TestScrubPlaintextVerifyCodesIsIdempotentAndSkipsHashedRows(t *testing.T) {
 	}
 	require.NoError(t, db.Create(&hashedEmail).Error)
 
-	scrubPlaintextVerifyCodes()
+	require.NoError(t, scrubPlaintextVerifyCodes())
 
 	var gotLegacyEmail models.EmailLog
 	require.NoError(t, db.Where("log_id = ?", legacyEmail.LogID).First(&gotLegacyEmail).Error)
@@ -85,7 +85,7 @@ func TestScrubPlaintextVerifyCodesIsIdempotentAndSkipsHashedRows(t *testing.T) {
 	require.Equal(t, salt, gotHashed.VerifyCodeSalt)
 
 	// 再次执行应为 no-op（无遗留明文行）。
-	scrubPlaintextVerifyCodes()
+	require.NoError(t, scrubPlaintextVerifyCodes())
 	require.Equal(t, models.HashAnswer("333333", salt), gotHashed.VerifyCode)
 }
 
@@ -135,7 +135,7 @@ func TestMigrateSensitiveCredentialStorageConvertsOrClearsLegacyValuesIdempotent
 	require.NoError(t, db.Create(&rechargeLog).Error)
 	require.NoError(t, db.Create(&transferLog).Error)
 
-	migrateSensitiveCredentialStorage(now)
+	require.NoError(t, migrateSensitiveCredentialStorage(now))
 
 	var migratedValidCode models.VerificationCode
 	require.NoError(t, db.Where("id = ?", validCode.ID).First(&migratedValidCode).Error)
@@ -182,7 +182,7 @@ func TestMigrateSensitiveCredentialStorageConvertsOrClearsLegacyValuesIdempotent
 	require.Equal(t, kit.MaskCardCredential("TO-CARD-2222"), migratedTransferLog.Target)
 	require.Equal(t, kit.MaskCardCredential("FROM-CARD-1111"), migratedTransferLog.CardCode)
 
-	migrateSensitiveCredentialStorage(now)
+	require.NoError(t, migrateSensitiveCredentialStorage(now))
 	var repeatedValidCode models.VerificationCode
 	var repeatedManualUser models.LicenseUser
 	var repeatedAuthLog models.AuthQueryLog
@@ -216,13 +216,13 @@ func TestLegacyCredentialMigrationRetriesRowAfterWriteFailure(t *testing.T) {
 	require.NoError(t, db.Exec(`CREATE TRIGGER fail_credential_migration BEFORE UPDATE ON verification_codes
         BEGIN SELECT RAISE(ABORT, 'injected migration failure'); END`).Error)
 
-	migrateLegacyVerificationCodes(time.Now())
+	require.Error(t, migrateLegacyVerificationCodes(time.Now()))
 	var failed models.VerificationCode
 	require.NoError(t, db.Where("id = ?", record.ID).First(&failed).Error)
 	require.Equal(t, "123456", failed.Code, "failed row must remain eligible for retry")
 
 	require.NoError(t, db.Exec("DROP TRIGGER fail_credential_migration").Error)
-	migrateLegacyVerificationCodes(time.Now())
+	require.NoError(t, migrateLegacyVerificationCodes(time.Now()))
 	var migrated models.VerificationCode
 	require.NoError(t, db.Where("id = ?", record.ID).First(&migrated).Error)
 	require.NotEqual(t, "123456", migrated.Code)
@@ -262,7 +262,7 @@ func TestMigrateSensitiveCredentialStorageEncryptsLegacySystemCredentialsIdempot
 	require.NoError(t, db.Create(&legacy).Error)
 	require.NoError(t, db.Create(&alreadyEncrypted).Error)
 
-	migrateSensitiveCredentialStorage(time.Now())
+	require.NoError(t, migrateSensitiveCredentialStorage(time.Now()))
 
 	var migrated models.SystemConfig
 	var retained models.SystemConfig
@@ -277,7 +277,7 @@ func TestMigrateSensitiveCredentialStorageEncryptsLegacySystemCredentialsIdempot
 	require.Equal(t, alreadyEncrypted.Value, retained.Value)
 	firstMigrationValue := migrated.Value
 
-	migrateSensitiveCredentialStorage(time.Now())
+	require.NoError(t, migrateSensitiveCredentialStorage(time.Now()))
 	require.NoError(t, db.Where("id = ?", legacy.ID).First(&migrated).Error)
 	require.Equal(t, firstMigrationValue, migrated.Value)
 }
@@ -314,7 +314,7 @@ func TestMigrateSensitiveCredentialStorageLeavesLegacySystemCredentialUnchangedW
 	}
 	require.NoError(t, db.Create(&legacy).Error)
 
-	migrateSensitiveCredentialStorage(time.Now())
+	require.Error(t, migrateSensitiveCredentialStorage(time.Now()))
 
 	var stored models.SystemConfig
 	require.NoError(t, db.Where("id = ?", legacy.ID).First(&stored).Error)
@@ -347,7 +347,7 @@ func TestMigrateLegacySystemConfigCredentialDoesNotOverwriteCaseChangedValue(t *
 	concurrentValue := "LEGACY-SMTP-PASSWORD"
 	require.NoError(t, db.Model(&models.SystemConfig{}).Where("id = ?", legacy.ID).Update("value", concurrentValue).Error)
 
-	migrateLegacySystemConfigCredential(legacy)
+	require.NoError(t, migrateLegacySystemConfigCredential(legacy))
 
 	var stored models.SystemConfig
 	require.NoError(t, db.Where("id = ?", legacy.ID).First(&stored).Error)
@@ -373,7 +373,7 @@ func TestMigrateSensitiveCredentialStorageSkipsVerificationCodesWithoutSchemaMig
 	require.NoError(t, db.Exec(`INSERT INTO verification_codes (id, code, type, target, app_id, used, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)`, 1, "123456", "login", "target", "app", false, time.Now().Add(time.Hour)).Error)
 	core.DB = db
 
-	migrateSensitiveCredentialStorage(time.Now())
+	require.NoError(t, migrateSensitiveCredentialStorage(time.Now()))
 
 	var code string
 	require.NoError(t, db.Raw("SELECT code FROM verification_codes WHERE id = ?", 1).Scan(&code).Error)
@@ -407,7 +407,7 @@ func TestMigrateSensitiveCredentialStorageConvertsLegacyNullableCodeSalt(t *test
 	require.NoError(t, db.Exec(`INSERT INTO verification_codes (id, app_id, code, code_salt, code_version, type, target, used, expires_at) VALUES (?, ?, ?, NULL, ?, ?, ?, ?, ?)`, 1, "app", "123456", kit.CredentialVerifierVersion, "login", "target", false, expiresAt).Error)
 	core.DB = db
 
-	migrateSensitiveCredentialStorage(time.Now())
+	require.NoError(t, migrateSensitiveCredentialStorage(time.Now()))
 
 	var migrated models.VerificationCode
 	require.NoError(t, db.Where("id = ?", 1).First(&migrated).Error)
@@ -437,7 +437,7 @@ func TestClearPlaintextAppKeysClearsLegacyX25519PrivateKey(t *testing.T) {
 	app := models.App{AppID: "app-legacy-x25519", UserID: "owner", Name: "Legacy", X25519PrivateKey: "plaintext-private-key"}
 	require.NoError(t, db.Create(&app).Error)
 
-	clearPlaintextAppKeys()
+	require.NoError(t, clearPlaintextAppKeys())
 
 	var got models.App
 	require.NoError(t, db.Where("app_id = ?", app.AppID).First(&got).Error)

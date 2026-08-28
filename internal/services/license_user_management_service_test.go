@@ -426,7 +426,7 @@ func TestLicenseUserManagementServiceBatchStatusAndSessionRevocationRollsBackTog
 	const callbackName = "test:batch-status-session-failure"
 	require.NoError(t, db.Callback().Update().Before("gorm:update").Register(callbackName, func(tx *gorm.DB) {
 		if tx.Statement.Schema != nil && tx.Statement.Schema.Table == (models.Session{}).TableName() {
-			tx.AddError(errors.New("forced session revocation failure"))
+			_ = tx.AddError(errors.New("forced session revocation failure"))
 		}
 	}))
 	t.Cleanup(func() { _ = db.Callback().Update().Remove(callbackName) })

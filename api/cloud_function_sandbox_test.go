@@ -43,7 +43,7 @@ func (cloudFunctionWorkerFailingWriter) Write([]byte) (int, error) {
 
 func TestWriteCloudFunctionWorkerPayloadHonorsCancellation(t *testing.T) {
 	reader, writer := io.Pipe()
-	defer reader.Close()
+	defer func() { _ = reader.Close() }()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 

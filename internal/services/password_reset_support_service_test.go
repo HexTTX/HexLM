@@ -141,7 +141,7 @@ func TestPasswordResetSupportServiceEmailDeliveryTransitionIsRetryable(t *testin
 	require.NoError(t, db.Callback().Update().Before("gorm:update").Register(callbackName, func(tx *gorm.DB) {
 		if failOnce && tx.Statement.Table == emailLog.TableName() {
 			failOnce = false
-			tx.AddError(errors.New("temporary database failure"))
+			_ = tx.AddError(errors.New("temporary database failure"))
 		}
 	}))
 	t.Cleanup(func() { require.NoError(t, db.Callback().Update().Remove(callbackName)) })
