@@ -426,6 +426,7 @@ const (
 	loginSessionOnlinePredicate      = "app_id = ? AND user_id = ? AND status = ?"
 	loginSessionDevicePredicate      = "app_id = ? AND user_id = ? AND device_id = ? AND status = ?"
 	loginSessionOtherDevicePredicate = "app_id = ? AND user_id = ? AND status = ? AND device_id != ?"
+	loginSessionHeartbeatOrder       = "last_heartbeat_at ASC"
 )
 
 func (s *ClientAuthService) cleanupLoginSessionsByDevice(app *models.App, user *models.LicenseUser, deviceID string) {
@@ -447,7 +448,7 @@ func (s *ClientAuthService) cleanupExcessLoginInstances(app *models.App, user *m
 	}
 	targets, err := s.collectLoginSessionCleanupTargets(s.db.Model(&models.Session{}).
 		Where(loginSessionOnlinePredicate, app.AppID, user.UserID, models.SessionStatusOnline).
-		Order("last_heartbeat_at ASC").
+		Order(loginSessionHeartbeatOrder).
 		Limit(sessionsToKick))
 	if err == nil {
 		s.markLoginSessionTargetsOffline(targets)
@@ -466,7 +467,7 @@ func (s *ClientAuthService) cleanupExcessLoginDevices(app *models.App, user *mod
 	var oldestDeviceIDs []string
 	s.db.Model(&models.Session{}).
 		Where(loginSessionOtherDevicePredicate, app.AppID, user.UserID, models.SessionStatusOnline, deviceID).
-		Order("last_heartbeat_at ASC").
+		Order(loginSessionHeartbeatOrder).
 		Limit(1).
 		Pluck("device_id", &oldestDeviceIDs)
 	if len(oldestDeviceIDs) == 0 || oldestDeviceIDs[0] == "" {
@@ -488,33 +489,34 @@ func (s *ClientAuthService) controlLoginSessionsInTransaction(tx *gorm.DB, app *
 		return nil, gorm.ErrInvalidData
 	}
 
-	cleanupTokens := make([]string, 0)
+	cleanupOperations := make([]func() ([]string, error), 0, 4)
 	if !app.AllowMultiInstance && deviceID != "" {
-		tokens, err := s.cleanupLoginSessionsByDeviceInTransaction(tx, app, user, deviceID)
-		if err != nil {
-			return nil, err
-		}
-		cleanupTokens = append(cleanupTokens, tokens...)
+		cleanupOperations = append(cleanupOperations, func() ([]string, error) {
+			return s.cleanupLoginSessionsByDeviceInTransaction(tx, app, user, deviceID)
+		})
 	}
 
 	if app.AllowMultiInstance && app.MaxInstances > 0 {
-		tokens, err := s.cleanupExcessLoginInstancesInTransaction(tx, app, user)
-		if err != nil {
-			return nil, err
-		}
-		cleanupTokens = append(cleanupTokens, tokens...)
+		cleanupOperations = append(cleanupOperations, func() ([]string, error) {
+			return s.cleanupExcessLoginInstancesInTransaction(tx, app, user)
+		})
 	}
 
 	if app.AllowMultiDevice && app.MaxDevices > 0 && deviceID != "" {
-		tokens, err := s.cleanupExcessLoginDevicesInTransaction(tx, app, user, deviceID)
-		if err != nil {
-			return nil, err
-		}
-		cleanupTokens = append(cleanupTokens, tokens...)
+		cleanupOperations = append(cleanupOperations, func() ([]string, error) {
+			return s.cleanupExcessLoginDevicesInTransaction(tx, app, user, deviceID)
+		})
 	}
 
 	if !app.AllowMultiInstance && !app.AllowMultiDevice {
-		tokens, err := s.cleanupAllLoginSessionsInTransaction(tx, app, user)
+		cleanupOperations = append(cleanupOperations, func() ([]string, error) {
+			return s.cleanupAllLoginSessionsInTransaction(tx, app, user)
+		})
+	}
+
+	cleanupTokens := make([]string, 0)
+	for _, cleanup := range cleanupOperations {
+		tokens, err := cleanup()
 		if err != nil {
 			return nil, err
 		}
@@ -546,7 +548,7 @@ func (s *ClientAuthService) cleanupExcessLoginInstancesInTransaction(tx *gorm.DB
 	}
 	targets, err := s.collectLoginSessionCleanupTargets(tx.Model(&models.Session{}).
 		Where(loginSessionOnlinePredicate, app.AppID, user.UserID, models.SessionStatusOnline).
-		Order("last_heartbeat_at ASC").
+		Order(loginSessionHeartbeatOrder).
 		Limit(sessionsToKick))
 	if err != nil {
 		return nil, err
@@ -568,7 +570,7 @@ func (s *ClientAuthService) cleanupExcessLoginDevicesInTransaction(tx *gorm.DB, 
 	var oldestDeviceIDs []string
 	if err := tx.Model(&models.Session{}).
 		Where(loginSessionOtherDevicePredicate, app.AppID, user.UserID, models.SessionStatusOnline, deviceID).
-		Order("last_heartbeat_at ASC").
+		Order(loginSessionHeartbeatOrder).
 		Limit(1).
 		Pluck("device_id", &oldestDeviceIDs).Error; err != nil {
 		return nil, err
