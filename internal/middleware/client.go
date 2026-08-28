@@ -815,91 +815,16 @@ func ClientAuth() gin.HandlerFunc {
 		requestPath := c.Request.URL.Path
 
 		// 3. 根据加密模式进行验证
-		if app.EncryptionMode == "stone" || app.EncryptionMode == "plain" {
-			// 石器/明文模式：验证时间戳
-			if timestamp == "" {
-				recordHeartbeatDiagnosticFailure(c, kit.HeartbeatDiagnosticStageClientAuth, kit.HeartbeatDiagnosticReasonClientAuthTimestamp, http.StatusUnauthorized)
-				respondError(c, http.StatusUnauthorized, "缺少时间戳")
-				return
-			}
-
-			ts, err := strconv.ParseInt(timestamp, 10, 64)
-			if err != nil {
-				recordHeartbeatDiagnosticFailure(c, kit.HeartbeatDiagnosticStageClientAuth, kit.HeartbeatDiagnosticReasonClientAuthTimestamp, http.StatusUnauthorized)
-				respondError(c, http.StatusUnauthorized, "时间戳格式错误")
-				return
-			}
-
-			now := time.Now().Unix()
-			diff := now - ts
-			if diff < 0 {
-				diff = -diff
-			}
-			if diff > TimestampWindow {
-				recordHeartbeatDiagnosticFailure(c, kit.HeartbeatDiagnosticStageClientAuth, kit.HeartbeatDiagnosticReasonClientAuthTimestamp, http.StatusUnauthorized)
-				respondError(c, http.StatusUnauthorized, "请求已过期")
-				return
-			}
-
-			// 石器/明文模式需要 nonce 防重放
-			if nonceHeader == "" {
-				recordHeartbeatDiagnosticFailure(c, kit.HeartbeatDiagnosticStageClientAuth, kit.HeartbeatDiagnosticReasonClientAuthNonce, http.StatusUnauthorized)
-				respondError(c, http.StatusUnauthorized, "缺少随机数")
-				return
-			}
-
-			// 石器模式：读取请求体验证签名（限制最大 10MB）
-			bodyBytes, err := io.ReadAll(io.LimitReader(c.Request.Body, MaxRequestBodySize))
-			if err != nil {
-				kit.BusinessError(c, kit.CodeParamError, "读取请求体失败")
-				c.Abort()
-				return
-			}
-			if int64(len(bodyBytes)) >= MaxRequestBodySize {
-				kit.BusinessError(c, kit.CodeRequestTooLarge, kit.GetErrorMessage(kit.CodeRequestTooLarge))
-				c.Abort()
-				return
-			}
-			// 重新设置请求体以便后续处理
-			c.Request.Body = io.NopCloser(bytes.NewBuffer(bodyBytes))
-
-			if !VerifyRequestSignWithProtocol(clientProtocolSignInput{
-				path: requestPath, body: bodyBytes, timestamp: timestamp, nonce: nonceHeader,
-				signKey: app.SignKey, providedSign: signHeader, encryptionMode: app.EncryptionMode,
-				protocol: protocolVersion,
-			}) {
-				recordHeartbeatDiagnosticFailure(c, kit.HeartbeatDiagnosticStageClientAuth, kit.HeartbeatDiagnosticReasonClientAuthRequestSign, http.StatusUnauthorized)
-				respondError(c, http.StatusUnauthorized, "签名验证失败")
-				return
-			}
-
-			if !checkAndSetNonce(c.Request.Context(), appID, nonceHeader) {
-				recordHeartbeatDiagnosticFailure(c, kit.HeartbeatDiagnosticStageClientAuth, kit.HeartbeatDiagnosticReasonClientAuthNonce, http.StatusUnauthorized)
-				respondError(c, http.StatusUnauthorized, "请求已处理过")
-				return
-			}
-
-			// 石器模式不解密，直接放行
-			c.Set("app", app)
-			c.Set("app_db_id", app.AppID)
-			c.Next()
+		if isPlainClientEncryptionMode(app.EncryptionMode) {
+			handlePlainClientAuth(c, app, protocolVersion, requestPath, appID, timestamp, nonceHeader, signHeader)
 			return
 		}
 
 		// ========== 非石器模式：快速拒绝检查（不解密）==========
-		// 预读取 body 长度用于快速拒绝（限制最大 10MB）
-		bodyBytes, err := io.ReadAll(io.LimitReader(c.Request.Body, MaxRequestBodySize))
-		if err != nil {
-			kit.BusinessError(c, kit.CodeParamError, "读取请求体失败")
-			c.Abort()
+		bodyBytes, ok := readClientAuthBody(c)
+		if !ok {
 			return
 		}
-		if int64(len(bodyBytes)) >= MaxRequestBodySize {
-			kit.BusinessError(c, kit.CodeRequestTooLarge, kit.GetErrorMessage(kit.CodeRequestTooLarge))
-			c.Abort()
-			return
-		}
-		c.Request.Body = io.NopCloser(bytes.NewBuffer(bodyBytes))
 
 		// 快速拒绝检查
 		if ok, reason := QuickRejectCheck(appID, timestamp, nonceHeader, preSignHeader, bodyBytes, app); !ok {
@@ -972,12 +897,8 @@ func ClientAuth() gin.HandlerFunc {
 					respondError(c, http.StatusUnauthorized, "应用未配置动态模式密钥")
 					return
 				}
-				var result *DynamicDecryptResult
-				if isClientProtocolV2(protocolVersion) {
-					result, err = DynamicDecryptV2(encryptedData, app.X25519PrivateKey, appID, timestamp)
-				} else {
-					result, err = DynamicDecrypt(encryptedData, app.X25519PrivateKey, appID, timestamp)
-				}
+				result, dynamicErr := decryptDynamicClientPayload(encryptedData, app.X25519PrivateKey, appID, timestamp, protocolVersion)
+				err = dynamicErr
 				if err != nil {
 					decryptErr = err
 				} else {
@@ -991,12 +912,8 @@ func ClientAuth() gin.HandlerFunc {
 			default:
 				// 默认使用动态模式
 				if app.X25519PrivateKey != "" {
-					var result *DynamicDecryptResult
-					if isClientProtocolV2(protocolVersion) {
-						result, err = DynamicDecryptV2(encryptedData, app.X25519PrivateKey, appID, timestamp)
-					} else {
-						result, err = DynamicDecrypt(encryptedData, app.X25519PrivateKey, appID, timestamp)
-					}
+					result, dynamicErr := decryptDynamicClientPayload(encryptedData, app.X25519PrivateKey, appID, timestamp, protocolVersion)
+					err = dynamicErr
 					if err != nil {
 						decryptErr = err
 					} else {
@@ -1052,6 +969,86 @@ func ClientAuth() gin.HandlerFunc {
 
 		c.Next()
 	}
+}
+
+func decryptDynamicClientPayload(data []byte, privateKey, appID, timestamp, protocolVersion string) (*DynamicDecryptResult, error) {
+	if isClientProtocolV2(protocolVersion) {
+		return DynamicDecryptV2(data, privateKey, appID, timestamp)
+	}
+	return DynamicDecrypt(data, privateKey, appID, timestamp)
+}
+
+func isPlainClientEncryptionMode(mode string) bool {
+	return mode == "stone" || mode == "plain"
+}
+
+func handlePlainClientAuth(c *gin.Context, app *models.App, protocolVersion, requestPath, appID, timestamp, nonce, sign string) {
+	if timestamp == "" {
+		recordHeartbeatDiagnosticFailure(c, kit.HeartbeatDiagnosticStageClientAuth, kit.HeartbeatDiagnosticReasonClientAuthTimestamp, http.StatusUnauthorized)
+		respondError(c, http.StatusUnauthorized, "缺少时间戳")
+		return
+	}
+	ts, err := strconv.ParseInt(timestamp, 10, 64)
+	if err != nil {
+		recordHeartbeatDiagnosticFailure(c, kit.HeartbeatDiagnosticStageClientAuth, kit.HeartbeatDiagnosticReasonClientAuthTimestamp, http.StatusUnauthorized)
+		respondError(c, http.StatusUnauthorized, "时间戳格式错误")
+		return
+	}
+	if timestampExpired(ts) {
+		recordHeartbeatDiagnosticFailure(c, kit.HeartbeatDiagnosticStageClientAuth, kit.HeartbeatDiagnosticReasonClientAuthTimestamp, http.StatusUnauthorized)
+		respondError(c, http.StatusUnauthorized, "请求已过期")
+		return
+	}
+	if nonce == "" {
+		recordHeartbeatDiagnosticFailure(c, kit.HeartbeatDiagnosticStageClientAuth, kit.HeartbeatDiagnosticReasonClientAuthNonce, http.StatusUnauthorized)
+		respondError(c, http.StatusUnauthorized, "缺少随机数")
+		return
+	}
+	bodyBytes, ok := readClientAuthBody(c)
+	if !ok {
+		return
+	}
+	if !VerifyRequestSignWithProtocol(clientProtocolSignInput{
+		path: requestPath, body: bodyBytes, timestamp: timestamp, nonce: nonce,
+		signKey: app.SignKey, providedSign: sign, encryptionMode: app.EncryptionMode,
+		protocol: protocolVersion,
+	}) {
+		recordHeartbeatDiagnosticFailure(c, kit.HeartbeatDiagnosticStageClientAuth, kit.HeartbeatDiagnosticReasonClientAuthRequestSign, http.StatusUnauthorized)
+		respondError(c, http.StatusUnauthorized, "签名验证失败")
+		return
+	}
+	if !checkAndSetNonce(c.Request.Context(), appID, nonce) {
+		recordHeartbeatDiagnosticFailure(c, kit.HeartbeatDiagnosticStageClientAuth, kit.HeartbeatDiagnosticReasonClientAuthNonce, http.StatusUnauthorized)
+		respondError(c, http.StatusUnauthorized, "请求已处理过")
+		return
+	}
+	c.Set("app", app)
+	c.Set("app_db_id", app.AppID)
+	c.Next()
+}
+
+func readClientAuthBody(c *gin.Context) ([]byte, bool) {
+	bodyBytes, err := io.ReadAll(io.LimitReader(c.Request.Body, MaxRequestBodySize))
+	if err != nil {
+		kit.BusinessError(c, kit.CodeParamError, "读取请求体失败")
+		c.Abort()
+		return nil, false
+	}
+	if int64(len(bodyBytes)) >= MaxRequestBodySize {
+		kit.BusinessError(c, kit.CodeRequestTooLarge, kit.GetErrorMessage(kit.CodeRequestTooLarge))
+		c.Abort()
+		return nil, false
+	}
+	c.Request.Body = io.NopCloser(bytes.NewBuffer(bodyBytes))
+	return bodyBytes, true
+}
+
+func timestampExpired(timestamp int64) bool {
+	diff := time.Now().Unix() - timestamp
+	if diff < 0 {
+		diff = -diff
+	}
+	return diff > TimestampWindow
 }
 
 func resolveClientVersionKey(appID, versionID string) (string, error) {

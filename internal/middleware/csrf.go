@@ -52,75 +52,84 @@ func GenerateCSRFToken() (string, error) {
 // 使用 Double Submit Cookie 模式
 func CSRFMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		// 登录、公开商城和支付提供方回调不会携带管理端的 CSRF token。
-		// 按已匹配路由模板精确豁免，避免新加的相邻写路由意外绕过保护。
 		if isCSRFExemptPostRoute(c) {
 			c.Next()
 			return
 		}
 
-		// 对于 GET、HEAD、OPTIONS 请求，只返回现有的 CSRF token（不生成新的）
-		if c.Request.Method == http.MethodGet ||
-			c.Request.Method == http.MethodHead ||
-			c.Request.Method == http.MethodOptions {
-			// 尝试获取现有的 CSRF token
-			csrfToken, err := c.Cookie(CSRFTokenCookieName)
-			if err == nil && csrfToken != "" {
-				// 将 CSRF token 添加到响应头
-				c.Header("X-CSRF-Token", csrfToken)
-			}
+		if isCSRFSafeMethod(c.Request.Method) {
+			addExistingCSRFHeader(c)
 			c.Next()
 			return
 		}
 
-		// 对于 POST、PUT、DELETE 等请求，需要 CSRF token
-		// 获取或生成 CSRF token
-		csrfToken, err := c.Cookie(CSRFTokenCookieName)
-		if err != nil || csrfToken == "" {
-			// 生成新的 CSRF token
-			csrfToken, err = csrfTokenGenerator()
-			if err != nil {
-				c.JSON(http.StatusInternalServerError, gin.H{"error": "生成 CSRF token 失败"})
-				c.Abort()
-				return
-			}
-
-			setCSRFCookie(c, csrfToken)
-		}
-
-		// 将 CSRF token 添加到响应头
-		c.Header("X-CSRF-Token", csrfToken)
-
-		// 验证 CSRF token
-		clientToken := c.GetHeader(CSRFTokenHeaderName)
-		if clientToken == "" {
-			// 尝试从表单中获取
-			clientToken = c.PostForm("csrf_token")
-		}
-
-		if clientToken == "" {
-			c.JSON(http.StatusForbidden, gin.H{
-				"error":       "缺少 CSRF token",
-				"csrf_token":  csrfToken,
-				"header_name": CSRFTokenHeaderName,
-			})
-			c.Abort()
+		csrfToken, ok := getOrCreateCSRFToken(c)
+		if !ok {
 			return
 		}
-
-		// 验证 CSRF token：常量时间按字节比较，避免时序侧信道与大小写误匹配
-		if subtle.ConstantTimeCompare([]byte(clientToken), []byte(csrfToken)) != 1 {
-			c.JSON(http.StatusForbidden, gin.H{
-				"error":       "CSRF token 验证失败",
-				"csrf_token":  csrfToken,
-				"header_name": CSRFTokenHeaderName,
-			})
-			c.Abort()
+		c.Header("X-CSRF-Token", csrfToken)
+		if !validateCSRFToken(c, csrfToken) {
 			return
 		}
 
 		c.Next()
 	}
+}
+
+func isCSRFSafeMethod(method string) bool {
+	switch method {
+	case http.MethodGet, http.MethodHead, http.MethodOptions:
+		return true
+	default:
+		return false
+	}
+}
+
+func addExistingCSRFHeader(c *gin.Context) {
+	csrfToken, err := c.Cookie(CSRFTokenCookieName)
+	if err == nil && csrfToken != "" {
+		c.Header("X-CSRF-Token", csrfToken)
+	}
+}
+
+func getOrCreateCSRFToken(c *gin.Context) (string, bool) {
+	csrfToken, err := c.Cookie(CSRFTokenCookieName)
+	if err == nil && csrfToken != "" {
+		return csrfToken, true
+	}
+	csrfToken, err = csrfTokenGenerator()
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "生成 CSRF token 失败"})
+		c.Abort()
+		return "", false
+	}
+	setCSRFCookie(c, csrfToken)
+	return csrfToken, true
+}
+
+func validateCSRFToken(c *gin.Context, csrfToken string) bool {
+	clientToken := c.GetHeader(CSRFTokenHeaderName)
+	if clientToken == "" {
+		clientToken = c.PostForm("csrf_token")
+	}
+	if clientToken == "" {
+		respondCSRFValidationError(c, "缺少 CSRF token", csrfToken)
+		return false
+	}
+	if subtle.ConstantTimeCompare([]byte(clientToken), []byte(csrfToken)) == 1 {
+		return true
+	}
+	respondCSRFValidationError(c, "CSRF token 验证失败", csrfToken)
+	return false
+}
+
+func respondCSRFValidationError(c *gin.Context, message, csrfToken string) {
+	c.JSON(http.StatusForbidden, gin.H{
+		"error":       message,
+		"csrf_token":  csrfToken,
+		"header_name": CSRFTokenHeaderName,
+	})
+	c.Abort()
 }
 
 func isCSRFExemptPostRoute(c *gin.Context) bool {
