@@ -25,9 +25,11 @@ import (
 	"time"
 
 	"hexlm/database/models"
+	"hexlm/internal/kit"
 	"hexlm/internal/kit/alert"
 
 	"github.com/google/uuid"
+	"go.uber.org/zap"
 	"gorm.io/gorm"
 )
 
@@ -450,6 +452,8 @@ func (s *PaymentCallbackService) ProcessDuePaymentFulfillments(ctx context.Conte
 		}
 		if err := s.RetryPaymentOrderFulfillment(task.OrderNo); err != nil && !errors.Is(err, ErrPaymentFulfillmentNotDue) && !errors.Is(err, ErrPaymentFulfillmentClaimLost) {
 			// A failed attempt is durably recorded; continue draining other tasks.
+			kit.Logger.Warn("payment fulfillment retry failed; continuing with next task",
+				zap.String("order_no", task.OrderNo), zap.Error(err))
 		}
 		processed++
 	}

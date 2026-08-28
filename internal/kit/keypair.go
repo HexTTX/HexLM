@@ -251,7 +251,7 @@ func loadKeyPairFiles(privateKeyPath, publicKeyPath string) (*rsa.PrivateKey, *r
 	if err != nil {
 		return nil, nil, false, err
 	}
-	if privateKey.PublicKey.N.Cmp(publicKey.N) != 0 || privateKey.PublicKey.E != publicKey.E {
+	if privateKey.N.Cmp(publicKey.N) != 0 || privateKey.E != publicKey.E {
 		return nil, nil, false, fmt.Errorf("RSA public and private keys do not match")
 	}
 	return privateKey, publicKey, legacyPrivateKey, nil

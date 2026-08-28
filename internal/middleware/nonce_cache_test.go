@@ -225,5 +225,5 @@ func TestWaitNonceCleanupTaskNormalizesNilContext(t *testing.T) {
 	})
 	cache.startCleanupTask()
 	cache.stopCleanupTask()
-	require.NoError(t, cache.waitCleanupTask(nil))
+	require.NoError(t, cache.waitCleanupTask(nil)) //nolint:staticcheck // verifies nil context normalization
 }

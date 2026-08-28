@@ -51,8 +51,8 @@ func validRequestID(value string) bool {
 		return false
 	}
 	for _, r := range value {
-		if r > unicode.MaxASCII || !(r == '-' || r == '_' || r == '.' || r == ':' ||
-			(r >= '0' && r <= '9') || (r >= 'A' && r <= 'Z') || (r >= 'a' && r <= 'z')) {
+		if r > unicode.MaxASCII || (r != '-' && r != '_' && r != '.' && r != ':' &&
+			(r < '0' || r > '9') && (r < 'A' || r > 'Z') && (r < 'a' || r > 'z')) {
 			return false
 		}
 	}

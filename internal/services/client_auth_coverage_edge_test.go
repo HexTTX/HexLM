@@ -19,7 +19,7 @@ import (
 func TestClientAuthServiceContextAndRegistrationCount(t *testing.T) {
 	db := setupClientAuthServiceTestDB(t)
 	service := NewClientAuthService(db)
-	require.Same(t, service, service.WithContext(nil))
+	require.Same(t, service, service.WithContext(nil)) //nolint:staticcheck // verifies nil context preserves the base service
 
 	derived := service.WithContext(context.Background())
 	require.NotSame(t, service, derived)

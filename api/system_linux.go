@@ -26,6 +26,22 @@ import (
 	"time"
 )
 
+func updateSystemMetrics() {
+	// Linux: 使用高精度 /proc/stat 采集（内含 1 秒采样间隔）。
+	if cpuVal, err := getLinuxCPUUsage(); err == nil {
+		cacheCPUPercent(cpuVal)
+	}
+	if memInfo, err := readLinuxMemInfo(); err == nil {
+		cacheLinuxMemInfo(memInfo)
+	}
+}
+
+func cacheLinuxMemInfo(info *LinuxMemInfo) {
+	metricsMutex.Lock()
+	defer metricsMutex.Unlock()
+	cachedMemInfo = info
+}
+
 // readLinuxCPUTimes 从 /proc/stat 读取 CPU 时间片
 func readLinuxCPUTimes() (*LinuxCPUTimes, error) {
 	data, err := os.ReadFile("/proc/stat")

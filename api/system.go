@@ -34,7 +34,6 @@ import (
 	"hexlm/internal/kit"
 
 	"github.com/gin-gonic/gin"
-	"github.com/shirou/gopsutil/v3/cpu"
 	"github.com/shirou/gopsutil/v3/disk"
 	"github.com/shirou/gopsutil/v3/mem"
 	"github.com/shirou/gopsutil/v3/process"
@@ -118,49 +117,15 @@ func init() {
 	go func() {
 		// 持续采样，1 秒间隔
 		for {
-			var cpuVal float64
-			var err error
-
-			if isWindows {
-				// Windows: 使用 GetSystemTimes API（与 gopsutil/任务管理器一致）
-				cpuVal, err = getWindowsCPUUsage()
-				if err == nil {
-					metricsMutex.Lock()
-					cachedCPUPercent = cpuVal
-					metricsMutex.Unlock()
-				}
-				time.Sleep(time.Second)
-			} else if isLinux {
-				// Linux: 使用高精度 /proc/stat 采集（内含 1 秒采样间隔）
-				cpuVal, err = getLinuxCPUUsage()
-				if err == nil {
-					metricsMutex.Lock()
-					cachedCPUPercent = cpuVal
-					metricsMutex.Unlock()
-				}
-				// 同时更新 Linux 内存缓存
-				if memInfo, e := readLinuxMemInfo(); e == nil {
-					metricsMutex.Lock()
-					cachedMemInfo = memInfo
-					metricsMutex.Unlock()
-				}
-				// getLinuxCPUUsage 内部已 sleep 1 秒，无需额外等待
-			} else {
-				// Mac/其他: 使用 gopsutil 作为后备
-				cpuPercent, e := cpu.Percent(time.Second, false)
-				if e == nil && len(cpuPercent) > 0 {
-					cpuVal = cpuPercent[0]
-				}
-				err = e
-				if err == nil {
-					metricsMutex.Lock()
-					cachedCPUPercent = cpuVal
-					metricsMutex.Unlock()
-				}
-				time.Sleep(time.Second)
-			}
+			updateSystemMetrics()
 		}
 	}()
+}
+
+func cacheCPUPercent(value float64) {
+	metricsMutex.Lock()
+	defer metricsMutex.Unlock()
+	cachedCPUPercent = value
 }
 
 // ServiceStatus 服务状态

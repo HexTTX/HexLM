@@ -18,7 +18,19 @@
 
 package api
 
-import "fmt"
+import (
+	"fmt"
+	"time"
+
+	"github.com/shirou/gopsutil/v3/cpu"
+)
+
+func updateSystemMetrics() {
+	if cpuPercent, err := cpu.Percent(time.Second, false); err == nil && len(cpuPercent) > 0 {
+		cacheCPUPercent(cpuPercent[0])
+	}
+	time.Sleep(time.Second)
+}
 
 func getWindowsCPUUsage() (float64, error) {
 	return 0, fmt.Errorf("not supported on this platform")

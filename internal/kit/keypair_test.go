@@ -120,7 +120,7 @@ func TestInitKeyPairPublishesConfiguredPairTogether(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load configured key pair: %v", err)
 	}
-	if privateKey.PublicKey.N.Cmp(publicKey.N) != 0 || privateKey.PublicKey.E != publicKey.E {
+	if privateKey.N.Cmp(publicKey.N) != 0 || privateKey.E != publicKey.E {
 		t.Fatal("configured key files are not a matching pair")
 	}
 }

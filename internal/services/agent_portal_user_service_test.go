@@ -502,6 +502,6 @@ func TestAgentPortalUserServicePasswordAndManualResetCode(t *testing.T) {
 
 func TestAgentPortalUserServiceWithContextNilReturnsSelf(t *testing.T) {
 	svc := NewAgentPortalUserService(setupAgentPortalUserServiceTestDB(t))
-	require.Same(t, svc, svc.WithContext(nil))
+	require.Same(t, svc, svc.WithContext(nil)) //nolint:staticcheck // verifies nil context preserves the base service
 	require.NotSame(t, svc, svc.WithContext(context.Background()))
 }

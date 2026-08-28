@@ -229,7 +229,7 @@ func TestClientConfigNonceCleanupLifecycleIsRestartable(t *testing.T) {
 	clientConfigNonceCleanupMu.Unlock()
 
 	StopClientConfigNonceCleanupTask()
-	require.NoError(t, WaitClientConfigNonceCleanupTask(nil))
+	require.NoError(t, WaitClientConfigNonceCleanupTask(nil)) //nolint:staticcheck // verifies nil context normalization
 
 	StartClientConfigNonceCleanupTask(db)
 	clientConfigNonceCleanupMu.Lock()

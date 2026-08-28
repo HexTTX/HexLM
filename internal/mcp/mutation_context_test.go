@@ -29,6 +29,8 @@ import (
 	"gorm.io/gorm"
 )
 
+type mutationContextKey struct{}
+
 func TestMCPMutationHandlersRejectCancelledContext(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
@@ -65,7 +67,7 @@ func TestMCPMutationHandlersRejectCancelledContext(t *testing.T) {
 }
 
 func TestMCPMutationSeamsReceiveInvocationContext(t *testing.T) {
-	ctx := context.WithValue(context.Background(), struct{}{}, "request")
+	ctx := context.WithValue(context.Background(), mutationContextKey{}, "request")
 
 	t.Run("reconcile payment", func(t *testing.T) {
 		original := mcpReconcilePayment

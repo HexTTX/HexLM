@@ -433,7 +433,7 @@ func activateStagedKeys(state keyRotationState, privateKey *rsa.PrivateKey, publ
 	if err != nil {
 		return err
 	}
-	if stagedPrivate.PublicKey.N.Cmp(stagedPublic.N) != 0 || stagedPrivate.PublicKey.E != stagedPublic.E {
+	if stagedPrivate.N.Cmp(stagedPublic.N) != 0 || stagedPrivate.E != stagedPublic.E {
 		return fmt.Errorf("暂存公私钥不匹配")
 	}
 	if privateKey != nil && stagedPrivate.N.Cmp(privateKey.N) != 0 {

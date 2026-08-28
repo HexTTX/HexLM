@@ -26,6 +26,20 @@ import (
 	"unsafe"
 )
 
+func updateSystemMetrics() {
+	// Windows: 使用 GetSystemTimes API（与 gopsutil/任务管理器一致）。
+	if cpuVal, err := getWindowsCPUUsage(); err == nil {
+		cacheCPUPercent(cpuVal)
+	}
+	time.Sleep(time.Second)
+}
+
+// readLinuxMemInfo is kept for cross-platform tests that exercise the
+// unsupported-platform fallback explicitly.
+func readLinuxMemInfo() (*LinuxMemInfo, error) {
+	return nil, fmt.Errorf("not supported on Windows platform")
+}
+
 const (
 	PDH_FMT_DOUBLE         = 0x00000200
 	PDH_CSTATUS_VALID_DATA = 0x00000000
@@ -203,14 +217,4 @@ func getWindowsCPUUsage() (float64, error) {
 	windowsPDHMu.Lock()
 	defer windowsPDHMu.Unlock()
 	return defaultWindowsPDH.collectCPUUsage()
-}
-
-// getLinuxCPUUsage 占位函数（Windows 平台）
-func getLinuxCPUUsage() (float64, error) {
-	return 0, fmt.Errorf("not supported on Windows platform")
-}
-
-// readLinuxMemInfo 占位函数（Windows 平台）
-func readLinuxMemInfo() (*LinuxMemInfo, error) {
-	return nil, fmt.Errorf("not supported on Windows platform")
 }

@@ -154,8 +154,8 @@ func decodeCachedAppConfig(cached string) (*models.App, string, bool) {
 	// app_id is declared on both the embedded model and the envelope. The
 	// envelope field wins JSON decoding, so restore it explicitly on the model.
 	entry.App.AppID = entry.AppID
-	if entry.App.SecretKey != "" || entry.App.ObfuscationKey != "" || entry.App.SignKey != "" ||
-		entry.App.MLKEMPrivateKey != "" || entry.App.EdPrivateKey != "" || entry.App.X25519PrivateKey != "" {
+	if entry.SecretKey != "" || entry.ObfuscationKey != "" || entry.SignKey != "" ||
+		entry.MLKEMPrivateKey != "" || entry.EdPrivateKey != "" || entry.X25519PrivateKey != "" {
 		return nil, "", false
 	}
 	entry.App.EncryptedSessionKey = entry.EncryptedSessionKey
@@ -165,7 +165,7 @@ func decodeCachedAppConfig(cached string) (*models.App, string, bool) {
 	entry.App.MLKEMPrivateKeyEncrypted = entry.MLKEMPrivateKeyEncrypted
 	entry.App.EdPrivateKeyEncrypted = entry.EdPrivateKeyEncrypted
 	entry.App.X25519PrivateKeyEncrypted = entry.X25519PrivateKeyEncrypted
-	if err := entry.App.AfterFind(nil); err != nil {
+	if err := entry.AfterFind(nil); err != nil {
 		return nil, "", false
 	}
 	return &entry.App, entry.Generation, true

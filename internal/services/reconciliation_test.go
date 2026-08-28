@@ -1430,7 +1430,7 @@ func TestReconciliationServiceWithContextNilReturnsSelf(t *testing.T) {
 	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
 	svc := NewReconciliationService(db)
-	require.Same(t, svc, svc.WithContext(nil))
+	require.Same(t, svc, svc.WithContext(nil)) //nolint:staticcheck // verifies nil context preserves the base service
 	require.NotSame(t, svc, svc.WithContext(context.Background()))
 }
 
