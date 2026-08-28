@@ -781,8 +781,17 @@ const fetchApiPaths = async () => {
 };
 
 const canEditBody = (method: string) => ['POST', 'PUT', 'DELETE'].includes(method);
-const stringifySnapshotBody = (body: unknown) =>
-    body === undefined ? '' : typeof body === 'string' ? body : JSON.stringify(body, null, 2);
+const stringifySnapshotBody = (body: unknown) => {
+    if (body === undefined) {
+        return '';
+    }
+
+    if (typeof body === 'string') {
+        return body;
+    }
+
+    return JSON.stringify(body, null, 2);
+};
 
 const tryFormatJsonForDisplay = (value: string) => {
     try {
@@ -1158,8 +1167,14 @@ const prepareAppScopedRequest = (path: string, body: unknown, method = selectedM
     return { path: appendAppIdToPath(path, appId), body };
 };
 
-const sendByMethod = (client: typeof api | typeof toolApi, path: string, body: unknown, config?: Record<string, unknown>) => {
-    switch (selectedMethod.value) {
+const sendByMethod = (
+    client: typeof api | typeof toolApi,
+    path: string,
+    body: unknown,
+    config?: Record<string, unknown>,
+    method = selectedMethod.value,
+) => {
+    switch (method) {
         case 'GET':
             return client.get(path, config);
         case 'POST':
@@ -1174,6 +1189,69 @@ const sendByMethod = (client: typeof api | typeof toolApi, path: string, body: u
             return client.get(path, config);
     }
 };
+
+interface PreparedRequestBody {
+    valid: boolean;
+    value: unknown;
+}
+
+const parseRequestBody = (): PreparedRequestBody => {
+    if (!canEditBody(selectedMethod.value) || !requestBody.value.trim()) {
+        return { valid: true, value: undefined };
+    }
+
+    try {
+        return { valid: true, value: JSON.parse(requestBody.value) };
+    } catch {
+        showToolProgress('请求体 JSON 格式错误', 'warning');
+        return { valid: false, value: undefined };
+    }
+};
+
+interface PreparedRequest {
+    client: typeof api | typeof toolApi;
+    path: string;
+    body: unknown;
+    config?: Record<string, unknown>;
+    snapshot: RequestSnapshot;
+}
+
+const prepareClientRequest = async (
+    path: string,
+    body: unknown,
+): Promise<PreparedRequest> => {
+    const config = buildRawRequestConfig(path);
+    const plaintext = serializeRequestPlaintext(body);
+    const encryptedBody = await prepareClientProtocolBody(path, body, config.headers);
+    applyRequestSign(path, plaintext, config.headers);
+    return {
+        client: toolApi,
+        path,
+        body: encryptedBody,
+        config,
+        snapshot: {
+            path,
+            body: stringifySnapshotBody(encryptedBody),
+            headers: config.headers,
+            transport: 'toolApi',
+        },
+    };
+};
+
+const prepareApiRequest = async (
+    path: string,
+    body: unknown,
+): Promise<PreparedRequest> => ({
+    client: api,
+    path,
+    body,
+    snapshot: {
+        path,
+        body: stringifySnapshotBody(body),
+        headers: {},
+        transport: 'api',
+    },
+});
 
 const ensureClientProtocolReady = async () => {
     if (!shouldShowClientProtocol.value) {
@@ -1231,13 +1309,7 @@ const performAutoTrialLogin = async () => {
     }
 };
 
-const sendRequest = async () => {
-    if (pathValidationMessage.value) {
-        showToolProgress(pathValidationMessage.value, 'warning');
-        return;
-    }
-
-    isLoading.value = true;
+const resetResponseState = () => {
     responseData.value = null;
     responseStatus.value = null;
     responseStatusCode.value = 0;
@@ -1246,17 +1318,43 @@ const sendRequest = async () => {
     requestPayloadEncoding.value = null;
     responsePayloadEncoding.value = null;
     lastClientCryptoContext.value = null;
+};
 
+const prepareRequest = async (path: string, body: unknown): Promise<PreparedRequest> => {
+    if (path.startsWith('/api/v1')) {
+        const normalizedPath = path.replace(/^\/api\/v1/, '') || '/';
+        return prepareApiRequest(normalizedPath, body);
+    }
+
+    return prepareClientRequest(path, body);
+};
+
+const showRequestError = async (error: unknown, snapshot?: RequestSnapshot) => {
+    const encryptedResponse = getErrorResponseForDecryption(error);
+    responsePayloadEncoding.value = encryptedResponse
+        ? getResponsePayloadEncoding(encryptedResponse)
+        : 'plaintext';
+    responseData.value = encryptedResponse
+        ? await formatResponseData(encryptedResponse)
+        : formatHttpErrorResponse(error);
+    updateRequestPayloadEncoding(snapshot);
+};
+
+const sendRequest = async () => {
+    if (pathValidationMessage.value) {
+        showToolProgress(pathValidationMessage.value, 'warning');
+        return;
+    }
+
+    isLoading.value = true;
+    resetResponseState();
     const startTime = Date.now();
     let snapshot: RequestSnapshot | undefined;
 
     try {
         showToolProgress('正在准备请求', 'processing', 14);
-        if (shouldShowClientProtocol.value) {
-            const protocolReady = await ensureClientProtocolReady();
-            if (!protocolReady) {
-                return;
-            }
+        if (shouldShowClientProtocol.value && !(await ensureClientProtocolReady())) {
+            return;
         }
 
         if (needsClientSession()) {
@@ -1270,70 +1368,20 @@ const sendRequest = async () => {
             }
         }
 
-        let response;
-        let path = trimmedPath.value;
-
-        // 解析请求体
-        let body = undefined;
-        if (['POST', 'PUT', 'DELETE'].includes(selectedMethod.value) && requestBody.value.trim()) {
-            try {
-                body = JSON.parse(requestBody.value);
-            } catch {
-                showToolProgress('请求体 JSON 格式错误', 'warning');
-                isLoading.value = false;
-                return;
-            }
+        const parsedBody = parseRequestBody();
+        if (!parsedBody.valid) {
+            return;
         }
-
-        ({ path, body } = prepareAppScopedRequest(path, body));
-
-        if (path === '/ping' || path.startsWith('/ping?')) {
-            const config = buildRawRequestConfig(path);
-            try {
-                const plaintext = serializeRequestPlaintext(body);
-                body = await prepareClientProtocolBody(path, body, config.headers);
-                applyRequestSign(path, plaintext, config.headers);
-            } catch (error) {
-                showToolProgress(error instanceof Error ? error.message : '客户端请求加密失败', 'error');
-                isLoading.value = false;
-                return;
-            }
-            snapshot = {
-                path,
-                body: stringifySnapshotBody(body),
-                headers: config.headers,
-                transport: 'toolApi',
-            };
-            response = await sendByMethod(toolApi, path, body, config);
-        } else if (path.startsWith('/api/v1')) {
-            const normalizedPath = path.replace(/^\/api\/v1/, '') || '/';
-            snapshot = {
-                path: normalizedPath,
-                body: stringifySnapshotBody(body),
-                headers: {},
-                transport: 'api',
-            };
-            response = await sendByMethod(api, normalizedPath, body);
-        } else {
-            const config = buildRawRequestConfig(path);
-            try {
-                const plaintext = serializeRequestPlaintext(body);
-                body = await prepareClientProtocolBody(path, body, config.headers);
-                applyRequestSign(path, plaintext, config.headers);
-            } catch (error) {
-                showToolProgress(error instanceof Error ? error.message : '客户端请求加密失败', 'error');
-                isLoading.value = false;
-                return;
-            }
-            snapshot = {
-                path,
-                body: stringifySnapshotBody(body),
-                headers: config.headers,
-                transport: 'toolApi',
-            };
-            response = await sendByMethod(toolApi, path, body, config);
+        const prepared = prepareAppScopedRequest(trimmedPath.value, parsedBody.value);
+        let request: PreparedRequest;
+        try {
+            request = await prepareRequest(prepared.path, prepared.body);
+        } catch (error) {
+            showToolProgress(error instanceof Error ? error.message : '客户端请求加密失败', 'error');
+            return;
         }
-
+        snapshot = request.snapshot;
+        const response = await sendByMethod(request.client, request.path, request.body, request.config);
         const endTime = Date.now();
         responseTime.value = endTime - startTime;
         responseStatus.value = 'success';
@@ -1343,27 +1391,13 @@ const sendRequest = async () => {
         responseData.value = await formatResponseData(response);
         captureClientSessionToken(responseData.value);
         showToolProgress('请求完成', 'success');
-
-        // 添加到历史
         addToHistory('success', response.status, snapshot);
     } catch (error: unknown) {
-        const endTime = Date.now();
-        responseTime.value = endTime - startTime;
+        responseTime.value = Date.now() - startTime;
         responseStatus.value = 'error';
         responseStatusCode.value = getErrorStatus(error) || 0;
-        updateRequestPayloadEncoding(snapshot);
-
-        // 格式化错误响应；加密错误响应也尽量按客户端协议解密。
-        const encryptedErrorResponse = getErrorResponseForDecryption(error);
-        responsePayloadEncoding.value = encryptedErrorResponse
-            ? getResponsePayloadEncoding(encryptedErrorResponse)
-            : 'plaintext';
-        responseData.value = encryptedErrorResponse
-            ? await formatResponseData(encryptedErrorResponse)
-            : formatHttpErrorResponse(error);
+        await showRequestError(error, snapshot);
         showToolProgress('请求失败', 'error');
-
-        // 添加到历史
         addToHistory('error', getErrorStatus(error) || 0, snapshot);
     } finally {
         isLoading.value = false;
