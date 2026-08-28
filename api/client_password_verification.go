@@ -34,6 +34,12 @@ import (
 
 // ========== 验证码发送和验证 ==========
 
+type verificationCodeRequest struct {
+	Type   string `json:"type" binding:"required"`
+	Target string `json:"target" binding:"required"`
+	Method string `json:"method"`
+}
+
 // SendVerificationCode 发送验证码
 func SendVerificationCode(c *gin.Context) {
 	app := middleware.GetAppFromContext(c)
@@ -48,60 +54,9 @@ func SendVerificationCode(c *gin.Context) {
 		return
 	}
 
-	var req struct {
-		Type   string `json:"type" binding:"required"`   // register, reset_pwd, login, recharge
-		Target string `json:"target" binding:"required"` // 邮箱或手机号
-		Method string `json:"method"`                    // email 或 sms
-	}
-
-	if err := c.ShouldBindJSON(&req); err != nil {
-		kit.ParamError(c)
+	req, isEmail, ok := parseVerificationCodeRequest(c, app)
+	if !ok {
 		return
-	}
-
-	if !appChallengeSceneEnabled(app, req.Type) {
-		kit.VerificationSceneDisabled(c)
-		return
-	}
-
-	req.Target = strings.TrimSpace(req.Target)
-	isEmail := strings.Contains(req.Target, "@")
-	method := strings.ToLower(strings.TrimSpace(req.Method))
-	if method == "" {
-		if isEmail {
-			method = "email"
-		} else {
-			method = "sms"
-		}
-	}
-	if (method == "email") != isEmail {
-		kit.ParamErrorWithMessage(c, "验证方式与目标类型不匹配")
-		return
-	}
-	if method != "email" && method != "sms" {
-		kit.ParamErrorWithMessage(c, "验证方式必须为 email 或 sms")
-		return
-	}
-	if isEmail {
-		regex := regexp.MustCompile(`^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$`)
-		if !regex.MatchString(req.Target) {
-			kit.EmailFormatError(c)
-			return
-		}
-		if GetConfigValue(models.ConfigEmailEnabled) != "true" {
-			kit.EmailVerifyDisabled(c)
-			return
-		}
-	} else {
-		regex := regexp.MustCompile(`^1[3-9]\d{9}$`)
-		if !regex.MatchString(req.Target) {
-			kit.PhoneFormatError(c)
-			return
-		}
-		if GetConfigValue(models.ConfigSMSEnabled) != "true" {
-			kit.SmsVerifyDisabled(c)
-			return
-		}
 	}
 
 	b := make([]byte, 3)
@@ -121,27 +76,13 @@ func SendVerificationCode(c *gin.Context) {
 		kit.SystemError(c)
 		return
 	}
-	switch reserveResult.Failure {
-	case services.VerificationCodeGateFailureCooldown:
-		c.JSON(http.StatusTooManyRequests, gin.H{"code": kit.CodeRateLimited, "error": fmt.Sprintf("验证码发送过于频繁，请%d秒后再试", app.ResetCodeCooldown), "data": gin.H{"cooldown": app.ResetCodeCooldown}})
-		return
-	case services.VerificationCodeGateFailureDailyLimit:
-		c.JSON(http.StatusTooManyRequests, gin.H{"code": kit.CodeVerificationDailyLimit, "error": fmt.Sprintf("今日验证码发送次数已达上限（%d次）", app.ResetCodeDailyLimit), "data": gin.H{"daily_limit": app.ResetCodeDailyLimit}})
-		return
-	}
-	if reserveResult.VerificationCode == nil {
-		kit.SystemError(c)
+	if !handleVerificationCodeGate(c, app, reserveResult) {
 		return
 	}
 	verificationCode := reserveResult.VerificationCode
 	authService := serviceProvider().ClientAuth()
 
-	var sendErr error
-	if isEmail {
-		sendErr = sendEmailCode(req.Target, code, app.Name)
-	} else {
-		sendErr = sendSMSCode(req.Target, code)
-	}
+	sendErr := sendVerificationCode(req, isEmail, app.Name, code)
 
 	if sendErr != nil {
 		_ = authService.FailVerificationCode(services.FailVerificationCodeInput{ID: verificationCode.ID, Error: sendErr})
@@ -160,6 +101,83 @@ func SendVerificationCode(c *gin.Context) {
 			"expires_in": 600,
 		},
 	})
+}
+
+func parseVerificationCodeRequest(c *gin.Context, app *models.App) (verificationCodeRequest, bool, bool) {
+	var req verificationCodeRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		kit.ParamError(c)
+		return req, false, false
+	}
+	if !appChallengeSceneEnabled(app, req.Type) {
+		kit.VerificationSceneDisabled(c)
+		return req, false, false
+	}
+	req.Target = strings.TrimSpace(req.Target)
+	isEmail := strings.Contains(req.Target, "@")
+	method := strings.ToLower(strings.TrimSpace(req.Method))
+	if method == "" {
+		method = "sms"
+		if isEmail {
+			method = "email"
+		}
+	}
+	if (method == "email") != isEmail {
+		kit.ParamErrorWithMessage(c, "验证方式与目标类型不匹配")
+		return req, false, false
+	}
+	if method != "email" && method != "sms" {
+		kit.ParamErrorWithMessage(c, "验证方式必须为 email 或 sms")
+		return req, false, false
+	}
+	req.Method = method
+	if isEmail {
+		if !regexp.MustCompile(`^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$`).MatchString(req.Target) {
+			kit.EmailFormatError(c)
+			return req, false, false
+		}
+		if GetConfigValue(models.ConfigEmailEnabled) != "true" {
+			kit.EmailVerifyDisabled(c)
+			return req, false, false
+		}
+	} else {
+		if !regexp.MustCompile(`^1[3-9]\d{9}$`).MatchString(req.Target) {
+			kit.PhoneFormatError(c)
+			return req, false, false
+		}
+		if GetConfigValue(models.ConfigSMSEnabled) != "true" {
+			kit.SmsVerifyDisabled(c)
+			return req, false, false
+		}
+	}
+	return req, isEmail, true
+}
+
+func handleVerificationCodeGate(c *gin.Context, app *models.App, result *services.ReserveVerificationCodeResult) bool {
+	if result == nil {
+		kit.SystemError(c)
+		return false
+	}
+	switch result.Failure {
+	case services.VerificationCodeGateFailureCooldown:
+		c.JSON(http.StatusTooManyRequests, gin.H{"code": kit.CodeRateLimited, "error": fmt.Sprintf("验证码发送过于频繁，请%d秒后再试", app.ResetCodeCooldown), "data": gin.H{"cooldown": app.ResetCodeCooldown}})
+		return false
+	case services.VerificationCodeGateFailureDailyLimit:
+		c.JSON(http.StatusTooManyRequests, gin.H{"code": kit.CodeVerificationDailyLimit, "error": fmt.Sprintf("今日验证码发送次数已达上限（%d次）", app.ResetCodeDailyLimit), "data": gin.H{"daily_limit": app.ResetCodeDailyLimit}})
+		return false
+	}
+	if result.VerificationCode == nil {
+		kit.SystemError(c)
+		return false
+	}
+	return true
+}
+
+func sendVerificationCode(req verificationCodeRequest, isEmail bool, appName, code string) error {
+	if isEmail {
+		return sendEmailCode(req.Target, code, appName)
+	}
+	return sendSMSCode(req.Target, code)
 }
 
 // VerifyVerificationCode 验证验证码

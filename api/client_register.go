@@ -171,9 +171,20 @@ func ClientRegister(c *gin.Context) {
 	}
 
 	// Keep successful registration evidence for per-IP/device risk analysis and audit.
-	_ = CreateRegisterLog(app.AppID, user.UserID, user.Username, req.Email, req.Phone,
-		req.DeviceID, c.ClientIP(), c.GetHeader("User-Agent"), req.DeviceInfo,
-		c.ClientIP(), req.ClientVersion, "success", "")
+	_ = CreateRegisterLog(services.RegisterLogInput{
+		AppID:         app.AppID,
+		UserID:        user.UserID,
+		Username:      user.Username,
+		Email:         req.Email,
+		Phone:         req.Phone,
+		DeviceID:      req.DeviceID,
+		IP:            c.ClientIP(),
+		UserAgent:     c.GetHeader(clientUserAgentHeader),
+		DeviceInfo:    req.DeviceInfo,
+		ClientIP:      c.ClientIP(),
+		ClientVersion: req.ClientVersion,
+		Status:        "success",
+	})
 	if err := serviceProvider().SystemWebhook().PublishBusinessEvent(services.NewSystemWebhookBusinessEvent(
 		services.SystemWebhookEventUserRegistered, user.UserID, "用户注册成功", "新用户注册已完成",
 		map[string]string{"app_id": app.AppID, "user_id": user.UserID, "username": user.Username},

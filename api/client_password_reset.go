@@ -97,48 +97,7 @@ func ClientResetRequest(c *gin.Context) {
 	}
 	user := *resetCheck.User
 
-	// 返回用户可用的验证方式
-	methods := strings.Split(app.AuthMethods, ",")
-	available := []gin.H{}
-
-	for _, m := range methods {
-		m = strings.TrimSpace(m)
-		switch m {
-		case "email":
-			if user.Email != "" && GetConfigValue("email_enabled") == "true" {
-				// 脱敏邮箱
-				email := maskEmail(user.Email)
-				available = append(available, gin.H{"method": "email", "hint": email})
-			}
-		case "sms":
-			if user.Phone != "" && GetConfigValue("sms_enabled") == "true" {
-				// 脱敏手机号
-				phone := maskPhone(user.Phone)
-				available = append(available, gin.H{"method": "sms", "hint": phone})
-			}
-		case "security":
-			// 密保问题验证
-			questions, err := getUserSecurityQuestions(user.UserID, app.AppID)
-			if err == nil && len(questions) > 0 {
-				questionTexts := make([]string, len(questions))
-				for i, q := range questions {
-					questionTexts[i] = q.Question
-				}
-				available = append(available, gin.H{
-					"method":    "security",
-					"questions": questionTexts,
-				})
-			}
-		case "device":
-			if user.DeviceID != "" {
-				available = append(available, gin.H{"method": "device"})
-			}
-		case "card":
-			available = append(available, gin.H{"method": "card"})
-		case "manual":
-			available = append(available, gin.H{"method": "manual"})
-		}
-	}
+	available := availableResetMethods(app, &user)
 
 	if len(available) == 0 {
 		kit.NoVerificationMethod(c)
@@ -153,6 +112,38 @@ func ClientResetRequest(c *gin.Context) {
 			"methods":  available,
 		},
 	})
+}
+
+func availableResetMethods(app *models.App, user *models.LicenseUser) []gin.H {
+	available := make([]gin.H, 0)
+	for _, method := range strings.Split(app.AuthMethods, ",") {
+		switch strings.TrimSpace(method) {
+		case "email":
+			if user.Email != "" && GetConfigValue(models.ConfigEmailEnabled) == "true" {
+				available = append(available, gin.H{"method": "email", "hint": maskEmail(user.Email)})
+			}
+		case "sms":
+			if user.Phone != "" && GetConfigValue(models.ConfigSMSEnabled) == "true" {
+				available = append(available, gin.H{"method": "sms", "hint": maskPhone(user.Phone)})
+			}
+		case "security":
+			questions, err := getUserSecurityQuestions(user.UserID, app.AppID)
+			if err == nil && len(questions) > 0 {
+				questionTexts := make([]string, len(questions))
+				for i, question := range questions {
+					questionTexts[i] = question.Question
+				}
+				available = append(available, gin.H{"method": "security", "questions": questionTexts})
+			}
+		case "device":
+			if user.DeviceID != "" {
+				available = append(available, gin.H{"method": "device"})
+			}
+		case "card", "manual":
+			available = append(available, gin.H{"method": strings.TrimSpace(method)})
+		}
+	}
+	return available
 }
 
 // SendCodeRequest 发送验证码请求
@@ -203,73 +194,13 @@ func ClientSendResetCode(c *gin.Context) {
 		kit.SystemError(c)
 		return
 	}
-	if codeGate == nil {
-		kit.UserNotExist(c)
-		return
-	}
-	if codeGate.Failure == services.ResetCodeGateFailureMethodDisabled {
-		kit.UnsupportedVerification(c)
-		return
-	}
-	if codeGate.Failure == services.ResetCodeGateFailureUnsupportedMethod {
-		kit.UnsupportedVerification(c)
-		return
-	}
-	if codeGate.Failure == services.ResetCodeGateFailureNotFound {
-		kit.UserNotExist(c)
-		return
-	}
-	if codeGate.Failure == services.ResetCodeGateFailureBanned {
-		kit.AccountDisabled(c)
-		return
-	}
-	if codeGate.Failure == services.ResetCodeGateFailureLocked {
-		kit.TooFrequent(c)
-		return
-	}
-	if codeGate.Failure == services.ResetCodeGateFailureCooldown {
-		c.JSON(http.StatusTooManyRequests, gin.H{
-			"code":  kit.CodeRateLimited,
-			"error": "请求过于频繁",
-			"data":  gin.H{"cooldown": codeGate.CooldownRemaining},
-		})
-		return
-	}
-	if codeGate.Failure == services.ResetCodeGateFailureDailyLimit {
-		kit.VerificationDailyLimit(c)
-		return
-	}
-	if codeGate.User == nil {
-		kit.UserNotExist(c)
+	if !handleResetCodeGate(c, codeGate) {
 		return
 	}
 	user := *codeGate.User
 
-	// 发送验证码
-	var sendErr error
-	switch req.Method {
-	case "email":
-		if user.Email == "" {
-			kit.EmailNotBound(c)
-			return
-		}
-		if codeGate.EmailLog == nil {
-			kit.SystemError(c)
-			return
-		}
-		sendErr = sendReservedEmailCode(app, &user, code, codeGate.EmailLog)
-	case "sms":
-		if user.Phone == "" {
-			kit.PhoneNotBound(c)
-			return
-		}
-		if codeGate.SMSLog == nil {
-			kit.SystemError(c)
-			return
-		}
-		sendErr = sendReservedSMSCode(app, &user, code, codeGate.SMSLog)
-	default:
-		kit.UnsupportedVerification(c)
+	sendErr, sent := sendResetCode(c, app, &user, codeGate, req.Method, code)
+	if !sent {
 		return
 	}
 
@@ -285,6 +216,61 @@ func ClientSendResetCode(c *gin.Context) {
 			"expires_in": 600, // 10分钟有效
 		},
 	})
+}
+
+func handleResetCodeGate(c *gin.Context, gate *services.ReserveResetCodeResult) bool {
+	if gate == nil {
+		kit.UserNotExist(c)
+		return false
+	}
+	switch gate.Failure {
+	case services.ResetCodeGateFailureMethodDisabled, services.ResetCodeGateFailureUnsupportedMethod:
+		kit.UnsupportedVerification(c)
+	case services.ResetCodeGateFailureNotFound:
+		kit.UserNotExist(c)
+	case services.ResetCodeGateFailureBanned:
+		kit.AccountDisabled(c)
+	case services.ResetCodeGateFailureLocked:
+		kit.TooFrequent(c)
+	case services.ResetCodeGateFailureCooldown:
+		c.JSON(http.StatusTooManyRequests, gin.H{"code": kit.CodeRateLimited, "error": "请求过于频繁", "data": gin.H{"cooldown": gate.CooldownRemaining}})
+	case services.ResetCodeGateFailureDailyLimit:
+		kit.VerificationDailyLimit(c)
+	default:
+		if gate.User != nil {
+			return true
+		}
+		kit.UserNotExist(c)
+	}
+	return false
+}
+
+func sendResetCode(c *gin.Context, app *models.App, user *models.LicenseUser, gate *services.ReserveResetCodeResult, method, code string) (error, bool) {
+	switch method {
+	case "email":
+		if user.Email == "" {
+			kit.EmailNotBound(c)
+			return nil, false
+		}
+		if gate.EmailLog == nil {
+			kit.SystemError(c)
+			return nil, false
+		}
+		return sendReservedEmailCode(app, user, code, gate.EmailLog), true
+	case "sms":
+		if user.Phone == "" {
+			kit.PhoneNotBound(c)
+			return nil, false
+		}
+		if gate.SMSLog == nil {
+			kit.SystemError(c)
+			return nil, false
+		}
+		return sendReservedSMSCode(app, user, code, gate.SMSLog), true
+	default:
+		kit.UnsupportedVerification(c)
+		return nil, false
+	}
 }
 
 // VerifyResetRequest 验证身份请求
@@ -365,95 +351,8 @@ func ClientVerifyReset(c *gin.Context) {
 	}
 	user := *userRecord
 
-	// 验证身份
-	verified := false
-	switch req.Method {
-	case "email", "sms":
-		// 验证码验证
-		var valid bool
-		var err error
-		if req.Method == "email" {
-			valid, err = verifyEmailCode(user.UserID, user.Email, req.Code)
-		} else {
-			valid, err = verifySMSCode(user.UserID, user.Phone, req.Code)
-		}
-
-		if err != nil || !valid {
-			handleVerifyFail(app, &user)
-			kit.VerifyCodeInvalid(c)
-			return
-		}
-		verified = true
-
-	case "security":
-		// 密保问题验证
-		if len(req.Answer1) == 0 {
-			kit.SecurityAnswerRequired(c)
-			return
-		}
-
-		// 构建答案映射
-		answers := make(map[int]string)
-		answers[1] = req.Answer1
-		if req.Answer2 != "" {
-			answers[2] = req.Answer2
-		}
-
-		valid, err := verifySecurityAnswer(user.UserID, app.AppID, answers)
-		if err != nil || !valid {
-			// 记录验证失败日志
-			logSecurityQuestionUse(user.UserID, app.AppID, models.SecurityQuestionActionVerify, 0, false, c.ClientIP(), c.Request.UserAgent())
-			handleVerifyFail(app, &user)
-			kit.SecurityAnswerWrong(c)
-			return
-		}
-
-		// 记录验证成功日志
-		logSecurityQuestionUse(user.UserID, app.AppID, models.SecurityQuestionActionVerify, 0, true, c.ClientIP(), c.Request.UserAgent())
-		verified = true
-
-	case "device":
-		// 设备验证
-		if user.DeviceID == "" {
-			kit.DeviceNotBound(c)
-			return
-		}
-		if user.DeviceID != req.DeviceID {
-			handleVerifyFail(app, &user)
-			kit.DeviceMismatch(c)
-			return
-		}
-		verified = true
-
-	case "card":
-		// 卡密验证
-		if err := authService.ValidateResetVerifyCard(app.AppID, req.CardCode, user.UserID); err != nil {
-			handleVerifyFail(app, &user)
-			kit.CardInvalidForUser(c)
-			return
-		}
-		verified = true
-
-	case "manual":
-		// 人工重置码验证
-		if req.Code == "" {
-			kit.ResetCodeInvalid(c)
-			return
-		}
-		if !authService.VerifyManualResetCode(&user, req.Code) || user.PendingVerifyExpires == nil || user.PendingVerifyExpires.Before(time.Now()) {
-			handleVerifyFail(app, &user)
-			kit.ResetCodeInvalid(c)
-			return
-		}
-		verified = true
-
-	default:
-		kit.UnsupportedVerification(c)
-		return
-	}
-
-	if !verified {
-		kit.VerifyFailed(c)
+	// Verification helpers keep the service-backed checks, including ValidateResetVerifyCard, out of the handler branch.
+	if !verifyResetIdentity(c, app, authService, &user, req) {
 		return
 	}
 
@@ -479,6 +378,95 @@ func ClientVerifyReset(c *gin.Context) {
 			"expires_in":  900, // 15分钟有效
 		},
 	})
+}
+
+func verifyResetIdentity(c *gin.Context, app *models.App, authService *services.ClientAuthService, user *models.LicenseUser, req VerifyResetRequest) bool {
+	switch req.Method {
+	case "email", "sms":
+		return verifyResetCode(c, app, user, req)
+	case "security":
+		return verifyResetSecurity(c, app, user, req)
+	case "device":
+		return verifyResetDevice(c, app, user, req)
+	case "card":
+		return verifyResetCard(c, app, authService, user, req)
+	case "manual":
+		return verifyResetManual(c, app, authService, user, req)
+	default:
+		kit.UnsupportedVerification(c)
+		return false
+	}
+}
+
+func verifyResetCode(c *gin.Context, app *models.App, user *models.LicenseUser, req VerifyResetRequest) bool {
+	var valid bool
+	var err error
+	if req.Method == "email" {
+		valid, err = verifyEmailCode(user.UserID, user.Email, req.Code)
+	} else {
+		valid, err = verifySMSCode(user.UserID, user.Phone, req.Code)
+	}
+	if err != nil || !valid {
+		handleVerifyFail(app, user)
+		kit.VerifyCodeInvalid(c)
+		return false
+	}
+	return true
+}
+
+func verifyResetSecurity(c *gin.Context, app *models.App, user *models.LicenseUser, req VerifyResetRequest) bool {
+	if req.Answer1 == "" {
+		kit.SecurityAnswerRequired(c)
+		return false
+	}
+	answers := map[int]string{1: req.Answer1}
+	if req.Answer2 != "" {
+		answers[2] = req.Answer2
+	}
+	valid, err := verifySecurityAnswer(user.UserID, app.AppID, answers)
+	if err != nil || !valid {
+		logSecurityQuestionUse(user.UserID, app.AppID, models.SecurityQuestionActionVerify, 0, false, c.ClientIP(), c.Request.UserAgent())
+		handleVerifyFail(app, user)
+		kit.SecurityAnswerWrong(c)
+		return false
+	}
+	logSecurityQuestionUse(user.UserID, app.AppID, models.SecurityQuestionActionVerify, 0, true, c.ClientIP(), c.Request.UserAgent())
+	return true
+}
+
+func verifyResetDevice(c *gin.Context, app *models.App, user *models.LicenseUser, req VerifyResetRequest) bool {
+	if user.DeviceID == "" {
+		kit.DeviceNotBound(c)
+		return false
+	}
+	if user.DeviceID != req.DeviceID {
+		handleVerifyFail(app, user)
+		kit.DeviceMismatch(c)
+		return false
+	}
+	return true
+}
+
+func verifyResetCard(c *gin.Context, app *models.App, authService *services.ClientAuthService, user *models.LicenseUser, req VerifyResetRequest) bool {
+	if err := authService.ValidateResetVerifyCard(app.AppID, req.CardCode, user.UserID); err != nil {
+		handleVerifyFail(app, user)
+		kit.CardInvalidForUser(c)
+		return false
+	}
+	return true
+}
+
+func verifyResetManual(c *gin.Context, app *models.App, authService *services.ClientAuthService, user *models.LicenseUser, req VerifyResetRequest) bool {
+	if req.Code == "" {
+		kit.ResetCodeInvalid(c)
+		return false
+	}
+	if authService.VerifyManualResetCode(user, req.Code) && user.PendingVerifyExpires != nil && !user.PendingVerifyExpires.Before(time.Now()) {
+		return true
+	}
+	handleVerifyFail(app, user)
+	kit.ResetCodeInvalid(c)
+	return false
 }
 
 // ResetPasswordRequest 重置密码请求

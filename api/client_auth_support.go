@@ -55,22 +55,8 @@ func CreateTrialRecord(appID, deviceID, ip, username, email, phone string) error
 // ========== 注册日志记录 ==========
 
 // CreateRegisterLog 创建注册日志
-func CreateRegisterLog(appID, userID, username, email, phone, deviceID, ip, userAgent, deviceInfo, clientIP, clientVersion, status, errorMsg string) error {
-	return serviceProvider().ClientAuth().CreateRegisterLog(services.RegisterLogInput{
-		AppID:         appID,
-		UserID:        userID,
-		Username:      username,
-		Email:         email,
-		Phone:         phone,
-		DeviceID:      deviceID,
-		IP:            ip,
-		UserAgent:     userAgent,
-		DeviceInfo:    deviceInfo,
-		ClientIP:      clientIP,
-		ClientVersion: clientVersion,
-		Status:        status,
-		ErrorMsg:      errorMsg,
-	})
+func CreateRegisterLog(input services.RegisterLogInput) error {
+	return serviceProvider().ClientAuth().CreateRegisterLog(input)
 }
 
 // ========== 登录相关功能 ==========
