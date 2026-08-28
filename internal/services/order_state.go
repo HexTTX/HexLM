@@ -55,53 +55,36 @@ func DeriveOrderState(order *models.Order) DerivedOrderState {
 		PaymentSuccess:  order.PaidAt != nil,
 		RechargeSuccess: order.Status == models.OrderStatusCompleted || order.DeliveredAt != nil,
 	}
-
-	switch order.Status {
-	case models.OrderStatusPending:
-		state.RechargeStatus = RechargeStatusNotPaid
-		state.IsFinal = false
-
-	case models.OrderStatusPaid:
-		state.RechargeStatus = RechargeStatusPaidPending
-		state.IsFinal = false
-
-	case models.OrderStatusRecharging:
-		state.RechargeStatus = RechargeStatusRecharging
-		state.IsFinal = false
-
-	case models.OrderStatusDelivered, models.OrderStatusCompleted:
-		state.RechargeStatus = RechargeStatusSuccess
+	state.RechargeStatus, state.IsFinal = deriveRechargeStatus(order.Status, order.DeliveredAt != nil)
+	if state.RechargeStatus == RechargeStatusSuccess {
 		state.RechargeSuccess = true
-		state.IsFinal = true
-
-	case models.OrderStatusRefunding:
-		state.RechargeStatus = RechargeStatusFailed
-		state.IsFinal = false
-
-	case models.OrderStatusRefunded:
-		state.RechargeStatus = RechargeStatusFailed
-		state.IsFinal = true
-
-	case models.OrderStatusCancelled:
-		state.RechargeStatus = RechargeStatusClosed
-		state.IsFinal = true
-
-	case models.OrderStatusRefundFailed:
-		// 退款失败但订单已完成
-		if order.DeliveredAt != nil {
-			state.RechargeStatus = RechargeStatusSuccess
-			state.RechargeSuccess = true
-		} else {
-			state.RechargeStatus = RechargeStatusFailed
-		}
-		state.IsFinal = false // 可以重试退款
-
-	default:
-		state.RechargeStatus = RechargeStatusNotPaid
-		state.IsFinal = false
 	}
 
 	return state
+}
+
+func deriveRechargeStatus(status string, delivered bool) (RechargeStatus, bool) {
+	switch status {
+	case models.OrderStatusPaid:
+		return RechargeStatusPaidPending, false
+	case models.OrderStatusRecharging:
+		return RechargeStatusRecharging, false
+	case models.OrderStatusDelivered, models.OrderStatusCompleted:
+		return RechargeStatusSuccess, true
+	case models.OrderStatusRefunding:
+		return RechargeStatusFailed, false
+	case models.OrderStatusRefunded:
+		return RechargeStatusFailed, true
+	case models.OrderStatusCancelled:
+		return RechargeStatusClosed, true
+	case models.OrderStatusRefundFailed:
+		if delivered {
+			return RechargeStatusSuccess, false
+		}
+		return RechargeStatusFailed, false
+	default:
+		return RechargeStatusNotPaid, false
+	}
 }
 
 // GetOrderDisplayState 获取订单显示状态
@@ -169,19 +152,7 @@ func GetOrderDisplayState(order *models.Order) OrderDisplayState {
 
 // CanTransitionTo 检查订单是否可以转换到目标状态
 func CanTransitionTo(currentStatus, targetStatus string) bool {
-	allowedTransitions := map[string][]string{
-		models.OrderStatusPending:      {models.OrderStatusPaid, models.OrderStatusCancelled},
-		models.OrderStatusPaid:         {models.OrderStatusRecharging, models.OrderStatusDelivered, models.OrderStatusRefunding, models.OrderStatusCancelled},
-		models.OrderStatusRecharging:   {models.OrderStatusDelivered, models.OrderStatusCompleted, models.OrderStatusRefunding},
-		models.OrderStatusDelivered:    {models.OrderStatusCompleted, models.OrderStatusRefunding},
-		models.OrderStatusCompleted:    {},
-		models.OrderStatusRefunding:    {models.OrderStatusRefunded, models.OrderStatusRefundFailed, models.OrderStatusDelivered},
-		models.OrderStatusRefunded:     {},
-		models.OrderStatusRefundFailed: {models.OrderStatusRefunding},
-		models.OrderStatusCancelled:    {},
-	}
-
-	allowed, exists := allowedTransitions[currentStatus]
+	allowed, exists := orderStateTransitions[currentStatus]
 	if !exists {
 		return false
 	}
@@ -194,28 +165,42 @@ func CanTransitionTo(currentStatus, targetStatus string) bool {
 	return false
 }
 
+var orderStateTransitions = map[string][]string{
+	models.OrderStatusPending:      {models.OrderStatusPaid, models.OrderStatusCancelled},
+	models.OrderStatusPaid:         {models.OrderStatusRecharging, models.OrderStatusDelivered, models.OrderStatusRefunding, models.OrderStatusCancelled},
+	models.OrderStatusRecharging:   {models.OrderStatusDelivered, models.OrderStatusCompleted, models.OrderStatusRefunding},
+	models.OrderStatusDelivered:    {models.OrderStatusCompleted, models.OrderStatusRefunding},
+	models.OrderStatusCompleted:    {},
+	models.OrderStatusRefunding:    {models.OrderStatusRefunded, models.OrderStatusRefundFailed, models.OrderStatusDelivered},
+	models.OrderStatusRefunded:     {},
+	models.OrderStatusRefundFailed: {models.OrderStatusRefunding},
+	models.OrderStatusCancelled:    {},
+}
+
 // IsFinalStatus 检查是否为最终状态
 func IsFinalStatus(status string) bool {
-	finalStatuses := map[string]bool{
-		models.OrderStatusCompleted: true,
-		models.OrderStatusRefunded:  true,
-		models.OrderStatusCancelled: true,
-	}
-	return finalStatuses[status]
+	return finalOrderStatuses[status]
 }
 
 // IsPaidStatus 检查是否为已支付状态
 func IsPaidStatus(status string) bool {
-	paidStatuses := map[string]bool{
-		models.OrderStatusPaid:         true,
-		models.OrderStatusRecharging:   true,
-		models.OrderStatusDelivered:    true,
-		models.OrderStatusCompleted:    true,
-		models.OrderStatusRefunding:    true,
-		models.OrderStatusRefunded:     true,
-		models.OrderStatusRefundFailed: true,
-	}
-	return paidStatuses[status]
+	return paidOrderStatuses[status]
+}
+
+var finalOrderStatuses = map[string]bool{
+	models.OrderStatusCompleted: true,
+	models.OrderStatusRefunded:  true,
+	models.OrderStatusCancelled: true,
+}
+
+var paidOrderStatuses = map[string]bool{
+	models.OrderStatusPaid:         true,
+	models.OrderStatusRecharging:   true,
+	models.OrderStatusDelivered:    true,
+	models.OrderStatusCompleted:    true,
+	models.OrderStatusRefunding:    true,
+	models.OrderStatusRefunded:     true,
+	models.OrderStatusRefundFailed: true,
 }
 
 // GetPaidStatuses 获取所有已支付状态列表
