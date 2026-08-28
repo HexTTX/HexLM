@@ -299,7 +299,7 @@ describe('ThemeToggle', () => {
     await buttonByLabel(wrapper, '切换主题').trigger('click')
 
     const cards = document.body.querySelectorAll('[data-testid^="theme-card-"]')
-    expect(cards.length).toBe(20)
+    expect(cards).toHaveLength(20)
   })
 
   it('keeps appearance controls above the scrollable theme list and resets only appearance state', async () => {
