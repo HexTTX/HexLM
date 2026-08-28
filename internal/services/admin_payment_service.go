@@ -291,17 +291,16 @@ func (s *AdminPaymentService) ListPromotions(userID string, filters AdminPromoti
 // GetPromotionStats 获取促销活动统计。
 func (s *AdminPaymentService) GetPromotionStats(userID, appID string) (AdminPromotionStats, error) {
 	var stats AdminPromotionStats
-	if err := s.applyPromotionAppFilter(s.db.Model(&models.Promotion{}).Where("user_id = ?", userID), appID).Count(&stats.Total).Error; err != nil {
-		return stats, err
-	}
-	if err := s.applyPromotionAppFilter(s.db.Model(&models.Promotion{}).Where("user_id = ?", userID), appID).Where("status = ?", "active").Count(&stats.Active).Error; err != nil {
-		return stats, err
-	}
-	if err := s.applyPromotionAppFilter(s.db.Model(&models.Promotion{}).Where("user_id = ?", userID), appID).Where("status = ?", "ended").Count(&stats.Ended).Error; err != nil {
-		return stats, err
-	}
-	if err := s.applyPromotionAppFilter(s.db.Model(&models.Promotion{}).Where("user_id = ?", userID), appID).Where("status = ?", "draft").Count(&stats.Draft).Error; err != nil {
-		return stats, err
+	counts := []*int64{&stats.Total, &stats.Active, &stats.Ended, &stats.Draft}
+	statuses := []string{"", "active", "ended", "draft"}
+	for index, status := range statuses {
+		query := s.applyPromotionAppFilter(s.db.Model(&models.Promotion{}).Where("user_id = ?", userID), appID)
+		if status != "" {
+			query = query.Where("status = ?", status)
+		}
+		if err := query.Count(counts[index]).Error; err != nil {
+			return stats, err
+		}
 	}
 	return stats, nil
 }

@@ -253,17 +253,16 @@ func (s *AdminProductService) GetProductStats(userID, appID string) (AdminProduc
 	}
 
 	var stats AdminProductStats
-	if err := s.db.Model(&models.Product{}).Where("app_id IN ?", appIDs).Count(&stats.Total).Error; err != nil {
-		return AdminProductStats{}, err
-	}
-	if err := s.db.Model(&models.Product{}).Where("app_id IN ? AND status = ?", appIDs, models.ProductStatusActive).Count(&stats.Active).Error; err != nil {
-		return AdminProductStats{}, err
-	}
-	if err := s.db.Model(&models.Product{}).Where("app_id IN ? AND status = ?", appIDs, models.ProductStatusInactive).Count(&stats.Inactive).Error; err != nil {
-		return AdminProductStats{}, err
-	}
-	if err := s.db.Model(&models.Product{}).Where("app_id IN ? AND status = ?", appIDs, models.ProductStatusSoldout).Count(&stats.Soldout).Error; err != nil {
-		return AdminProductStats{}, err
+	counts := []*int64{&stats.Total, &stats.Active, &stats.Inactive, &stats.Soldout}
+	statuses := []string{"", models.ProductStatusActive, models.ProductStatusInactive, models.ProductStatusSoldout}
+	for index, status := range statuses {
+		query := s.db.Model(&models.Product{}).Where("app_id IN ?", appIDs)
+		if status != "" {
+			query = query.Where("status = ?", status)
+		}
+		if err := query.Count(counts[index]).Error; err != nil {
+			return AdminProductStats{}, err
+		}
 	}
 
 	return stats, nil
