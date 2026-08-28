@@ -17,7 +17,7 @@
 ﻿<script setup lang="ts">
 import { useTeleportTargetAvailability } from '@/composables/useTeleportTargetAvailability';
 import { ref, computed, nextTick, onMounted, onUnmounted, watch, shallowRef, type Component } from 'vue';
-import { useDebounceFn } from '@vueuse/core';
+import { useClipboard, useDebounceFn } from '@vueuse/core';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button, TooltipButton } from '@/components/ui/button';
@@ -38,7 +38,6 @@ import {
 import { cn } from '@/lib/utils';
 import { dialogInputClass, dialogSelectTriggerClass, dialogTextareaClass } from '@/lib/dialogFormStyles';
 import { useToast } from '@/composables/useToast';
-import { useClipboard } from '@vueuse/core';
 import { useAppStore } from '@/stores/app';
 import { useUserStore } from '@/stores/user';
 import ListSearchToolbar from '@/components/ListSearchToolbar.vue';

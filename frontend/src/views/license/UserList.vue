@@ -16,7 +16,7 @@
 
 ﻿<script setup lang="ts">
 import { ref, computed, nextTick, onMounted, onUnmounted, watch, type Component } from 'vue';
-import { useDebounceFn } from '@vueuse/core';
+import { useClipboard, useDebounceFn } from '@vueuse/core';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -28,7 +28,6 @@ import {
     Snowflake, Loader2, RefreshCw
 } from 'lucide-vue-next';
 import { useToast } from '@/composables/useToast';
-import { useClipboard } from '@vueuse/core';
 import { validateEmail } from '@/utils/validators';
 import { generateAccountPassword, validateAccountPassword } from '@/utils/passwordPolicy';
 import ListLoadingState from '@/components/ListLoadingState.vue';
@@ -1198,5 +1197,3 @@ const exportUsers = async () => {
     </Dialog>
 </template>
 
-<style scoped>
-</style>
