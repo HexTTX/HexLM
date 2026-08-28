@@ -266,6 +266,61 @@ type UpdateAppInfoRequest struct {
 	MaxDevices         *int  `json:"max_devices"`
 }
 
+const (
+	appUnauthorizedAccessMessage = "无权访问此应用"
+	appKeyGenerationErrorMessage = "生成应用密钥失败，请稍后再试"
+)
+
+type appKeyMaterial struct {
+	mlkemPublic    string
+	mlkemPrivate   string
+	edPublic       string
+	edPrivate      string
+	x25519Public   string
+	x25519Private  string
+	secretKey      string
+	obfuscationKey string
+	signKey        string
+}
+
+func generateAppKeyMaterial() (appKeyMaterial, error) {
+	mlkemPublic, mlkemPrivate, err := kit.GenerateMLKEM768Keys()
+	if err != nil {
+		return appKeyMaterial{}, err
+	}
+	edPublic, edPrivate, err := kit.GenerateEd25519Keys()
+	if err != nil {
+		return appKeyMaterial{}, err
+	}
+	x25519Public, x25519Private, err := kit.GenerateX25519Keys()
+	if err != nil {
+		return appKeyMaterial{}, err
+	}
+	secretKey, err := kit.GenerateSecretKey()
+	if err != nil {
+		return appKeyMaterial{}, err
+	}
+	obfuscationKey, err := kit.GenerateSecretKey()
+	if err != nil {
+		return appKeyMaterial{}, err
+	}
+	signKey, err := kit.GenerateSecretKey()
+	if err != nil {
+		return appKeyMaterial{}, err
+	}
+	return appKeyMaterial{
+		mlkemPublic:    mlkemPublic,
+		mlkemPrivate:   mlkemPrivate,
+		edPublic:       edPublic,
+		edPrivate:      edPrivate,
+		x25519Public:   x25519Public,
+		x25519Private:  x25519Private,
+		secretKey:      secretKey,
+		obfuscationKey: obfuscationKey,
+		signKey:        signKey,
+	}, nil
+}
+
 func CreateApp(c *gin.Context) {
 	var req CreateAppRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -279,39 +334,9 @@ func CreateApp(c *gin.Context) {
 		return
 	}
 
-	// 生成后量子密钥对
-	mlkemPub, mlkemPriv, err := kit.GenerateMLKEM768Keys()
+	keyMaterial, err := generateAppKeyMaterial()
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "生成应用密钥失败，请稍后再试"})
-		return
-	}
-	edPub, edPriv, err := kit.GenerateEd25519Keys()
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "生成应用密钥失败，请稍后再试"})
-		return
-	}
-
-	// 生成 X25519 密钥对（用于高效模式和混淆模式的密钥协商）
-	x25519Pub, x25519Priv, err := kit.GenerateX25519Keys()
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "生成应用密钥失败，请稍后再试"})
-		return
-	}
-
-	// 生成对称密钥（向后兼容，可选）
-	secretKey, err := kit.GenerateSecretKey() // 高效模式密钥
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "生成应用密钥失败，请稍后再试"})
-		return
-	}
-	obfuscationKey, err := kit.GenerateSecretKey() // 混淆模式密钥
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "生成应用密钥失败，请稍后再试"})
-		return
-	}
-	signKey, err := kit.GenerateSecretKey() // 请求/响应签名密钥
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "生成应用密钥失败，请稍后再试"})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": appKeyGenerationErrorMessage})
 		return
 	}
 
@@ -319,15 +344,15 @@ func CreateApp(c *gin.Context) {
 		Name:             req.Name,
 		Description:      req.Description,
 		AppID:            kit.GenerateAppID(),
-		SecretKey:        secretKey,      // 向后兼容
-		ObfuscationKey:   obfuscationKey, // 向后兼容
-		SignKey:          signKey,
-		MLKEMPublicKey:   mlkemPub,   // 超前模式 - MLKEM 公钥
-		MLKEMPrivateKey:  mlkemPriv,  // 超前模式 - MLKEM 私钥
-		EdPublicKey:      edPub,      // 所有模式 - Ed25519 公钥
-		EdPrivateKey:     edPriv,     // 所有模式 - Ed25519 私钥
-		X25519PublicKey:  x25519Pub,  // 高效/混淆模式 - X25519 公钥
-		X25519PrivateKey: x25519Priv, // 高效/混淆模式 - X25519 私钥
+		SecretKey:        keyMaterial.secretKey,      // 向后兼容
+		ObfuscationKey:   keyMaterial.obfuscationKey, // 向后兼容
+		SignKey:          keyMaterial.signKey,
+		MLKEMPublicKey:   keyMaterial.mlkemPublic,   // 超前模式 - MLKEM 公钥
+		MLKEMPrivateKey:  keyMaterial.mlkemPrivate,  // 超前模式 - MLKEM 私钥
+		EdPublicKey:      keyMaterial.edPublic,      // 所有模式 - Ed25519 公钥
+		EdPrivateKey:     keyMaterial.edPrivate,     // 所有模式 - Ed25519 私钥
+		X25519PublicKey:  keyMaterial.x25519Public,  // 高效/混淆模式 - X25519 公钥
+		X25519PrivateKey: keyMaterial.x25519Private, // 高效/混淆模式 - X25519 私钥
 		UserID:           userID,
 		// 从配置文件读取默认值
 		EncryptionMode: func() string {

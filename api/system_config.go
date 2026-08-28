@@ -51,6 +51,8 @@ var smtpSendMail = sendSystemDeliverySMTPMail
 var errEmailConfigIncomplete = errors.New("邮件配置不完整")
 var errSMSConfigIncomplete = errors.New("短信配置不完整")
 
+const systemConfigSendFailureFormat = "发送失败: %v"
+
 type aliyunSMSSender func(accessKey, secretKey, signName, templateID, phone, code string) (string, error)
 type tencentSMSSender func(config smsProviderConfig, phone, code string) (string, error)
 type juheSMSSender func(config smsProviderConfig, phone, code string) (string, error)
@@ -174,7 +176,7 @@ func TestEmail(c *gin.Context) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 			return
 		}
-		c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("发送失败: %v", err)})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf(systemConfigSendFailureFormat, err)})
 		return
 	}
 
@@ -216,7 +218,7 @@ func TestSMS(c *gin.Context) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 			return
 		}
-		c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("发送失败: %v", err)})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf(systemConfigSendFailureFormat, err)})
 		return
 	}
 

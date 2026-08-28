@@ -80,6 +80,74 @@ type UpdateSecurityCenterRequest struct {
 	RegistrationIPDailyLimit *int      `json:"registration_ip_daily_limit"`
 }
 
+func validateSecurityCenterRequest(req UpdateSecurityCenterRequest) string {
+	if req.Scenes != nil && len(*req.Scenes) > 0 && !hasChallengeChannel() {
+		return "请先在通知配置中启用至少一种可用的邮箱或短信通道，再开启验证场景"
+	}
+	if req.CaptchaComplexity != nil {
+		complexity := strings.TrimSpace(strings.ToLower(*req.CaptchaComplexity))
+		if complexity != "low" && complexity != "medium" && complexity != "high" {
+			return "验证码复杂度仅支持 low、medium、high"
+		}
+	}
+	intFields := []struct {
+		value *int
+		name  string
+	}{
+		{req.CaptchaLockUserIPWindow, "用户名+IP 失败窗口"},
+		{req.CaptchaLockUserIPFails, "用户名+IP 最大失败次数"},
+		{req.CaptchaLockUserIPTTL, "用户名+IP 锁定时长"},
+		{req.CaptchaLockIPWindow, "IP 失败窗口"},
+		{req.CaptchaLockIPFails, "IP 最大失败次数"},
+		{req.CaptchaLockIPTTL, "IP 锁定时长"},
+	}
+	for _, field := range intFields {
+		if field.value != nil && *field.value <= 0 {
+			return field.name + "必须大于 0"
+		}
+	}
+	if req.RegistrationIPDailyLimit != nil && *req.RegistrationIPDailyLimit < 0 {
+		return "每日成功注册上限不能小于 0"
+	}
+	return ""
+}
+
+func buildSecurityCenterConfigInputs(req UpdateSecurityCenterRequest) []services.SecurityCenterConfigInput {
+	inputs := make([]services.SecurityCenterConfigInput, 0, 11)
+	if req.Scenes != nil {
+		inputs = append(inputs, services.SecurityCenterConfigInput{Key: models.ConfigChallengeScenes, Value: strings.Join(*req.Scenes, ",")})
+	}
+	if req.CaptchaEnabled != nil {
+		inputs = append(inputs, services.SecurityCenterConfigInput{Key: models.ConfigLoginCaptchaEnabled, Value: fmt.Sprintf("%t", *req.CaptchaEnabled)})
+	}
+	if req.CaptchaComplexity != nil {
+		inputs = append(inputs, services.SecurityCenterConfigInput{Key: models.ConfigLoginCaptchaComplexity, Value: strings.TrimSpace(strings.ToLower(*req.CaptchaComplexity))})
+	}
+	if req.CaptchaLockEnabled != nil {
+		inputs = append(inputs, services.SecurityCenterConfigInput{Key: models.ConfigLoginCaptchaLockEnabled, Value: fmt.Sprintf("%t", *req.CaptchaLockEnabled)})
+	}
+	intConfigs := []struct {
+		value *int
+		key   string
+	}{
+		{req.CaptchaLockUserIPWindow, models.ConfigLoginCaptchaLockUserIPWindowSeconds},
+		{req.CaptchaLockUserIPFails, models.ConfigLoginCaptchaLockUserIPMaxFails},
+		{req.CaptchaLockUserIPTTL, models.ConfigLoginCaptchaLockUserIPLockSeconds},
+		{req.CaptchaLockIPWindow, models.ConfigLoginCaptchaLockIPWindowSeconds},
+		{req.CaptchaLockIPFails, models.ConfigLoginCaptchaLockIPMaxFails},
+		{req.CaptchaLockIPTTL, models.ConfigLoginCaptchaLockIPLockSeconds},
+	}
+	for _, item := range intConfigs {
+		if item.value != nil {
+			inputs = append(inputs, services.SecurityCenterConfigInput{Key: item.key, Value: strconv.Itoa(*item.value)})
+		}
+	}
+	if req.RegistrationIPDailyLimit != nil {
+		inputs = append(inputs, services.SecurityCenterConfigInput{Key: models.ConfigRegistrationIPDailyLimit, Value: strconv.Itoa(*req.RegistrationIPDailyLimit)})
+	}
+	return inputs
+}
+
 func GetSecurityCenterStatus(c *gin.Context) {
 	configs := getConfigsByCategory("email")
 	smsConfigs := getConfigsByCategory("sms")
@@ -113,80 +181,12 @@ func UpdateSecurityCenter(c *gin.Context) {
 		return
 	}
 
-	if req.Scenes != nil && len(*req.Scenes) > 0 && !hasChallengeChannel() {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "请先在通知配置中启用至少一种可用的邮箱或短信通道，再开启验证场景"})
+	if validationMessage := validateSecurityCenterRequest(req); validationMessage != "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": validationMessage})
 		return
 	}
 
-	if req.CaptchaComplexity != nil {
-		complexity := strings.TrimSpace(strings.ToLower(*req.CaptchaComplexity))
-		if complexity != "low" && complexity != "medium" && complexity != "high" {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "验证码复杂度仅支持 low、medium、high"})
-			return
-		}
-	}
-
-	intFields := []struct {
-		value *int
-		name  string
-	}{
-		{req.CaptchaLockUserIPWindow, "用户名+IP 失败窗口"},
-		{req.CaptchaLockUserIPFails, "用户名+IP 最大失败次数"},
-		{req.CaptchaLockUserIPTTL, "用户名+IP 锁定时长"},
-		{req.CaptchaLockIPWindow, "IP 失败窗口"},
-		{req.CaptchaLockIPFails, "IP 最大失败次数"},
-		{req.CaptchaLockIPTTL, "IP 锁定时长"},
-	}
-	for _, field := range intFields {
-		if field.value != nil && *field.value <= 0 {
-			c.JSON(http.StatusBadRequest, gin.H{"error": field.name + "必须大于 0"})
-			return
-		}
-	}
-	if req.RegistrationIPDailyLimit != nil && *req.RegistrationIPDailyLimit < 0 {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "每日成功注册上限不能小于 0"})
-		return
-	}
-
-	configInputs := make([]services.SecurityCenterConfigInput, 0, 11)
-	if req.Scenes != nil {
-		value := strings.Join(*req.Scenes, ",")
-		configInputs = append(configInputs, services.SecurityCenterConfigInput{Key: models.ConfigChallengeScenes, Value: value})
-	}
-
-	if req.CaptchaEnabled != nil {
-		configInputs = append(configInputs, services.SecurityCenterConfigInput{Key: models.ConfigLoginCaptchaEnabled, Value: fmt.Sprintf("%t", *req.CaptchaEnabled)})
-	}
-
-	if req.CaptchaComplexity != nil {
-		configInputs = append(configInputs, services.SecurityCenterConfigInput{Key: models.ConfigLoginCaptchaComplexity, Value: strings.TrimSpace(strings.ToLower(*req.CaptchaComplexity))})
-	}
-
-	securityIntConfigs := []struct {
-		value *int
-		key   string
-	}{
-		{req.CaptchaLockUserIPWindow, models.ConfigLoginCaptchaLockUserIPWindowSeconds},
-		{req.CaptchaLockUserIPFails, models.ConfigLoginCaptchaLockUserIPMaxFails},
-		{req.CaptchaLockUserIPTTL, models.ConfigLoginCaptchaLockUserIPLockSeconds},
-		{req.CaptchaLockIPWindow, models.ConfigLoginCaptchaLockIPWindowSeconds},
-		{req.CaptchaLockIPFails, models.ConfigLoginCaptchaLockIPMaxFails},
-		{req.CaptchaLockIPTTL, models.ConfigLoginCaptchaLockIPLockSeconds},
-	}
-
-	if req.CaptchaLockEnabled != nil {
-		configInputs = append(configInputs, services.SecurityCenterConfigInput{Key: models.ConfigLoginCaptchaLockEnabled, Value: fmt.Sprintf("%t", *req.CaptchaLockEnabled)})
-	}
-
-	for _, item := range securityIntConfigs {
-		if item.value == nil {
-			continue
-		}
-		configInputs = append(configInputs, services.SecurityCenterConfigInput{Key: item.key, Value: strconv.Itoa(*item.value)})
-	}
-	if req.RegistrationIPDailyLimit != nil {
-		configInputs = append(configInputs, services.SecurityCenterConfigInput{Key: models.ConfigRegistrationIPDailyLimit, Value: strconv.Itoa(*req.RegistrationIPDailyLimit)})
-	}
+	configInputs := buildSecurityCenterConfigInputs(req)
 
 	if err := serviceProvider().SecurityCenter().SaveConfigs(configInputs, time.Now()); err != nil {
 		kit.Logger.Error("保存安全中心配置失败", zap.Error(err))

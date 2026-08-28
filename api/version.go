@@ -128,6 +128,13 @@ func isPathWithinDirectory(directory, path string) bool {
 	return !filepath.IsAbs(relativePath) && relativePath != ".." && !strings.HasPrefix(relativePath, ".."+string(filepath.Separator))
 }
 
+func clearVersionCaches(version *models.AppVersion) {
+	if version.VersionKey != "" {
+		core.InvalidateVersionKeyCache(version.AppID, version.VersionKey)
+	}
+	core.InvalidateVersionIDCache(version.AppID, version.Version)
+}
+
 // ========== DTO ==========
 
 type VersionListResponse struct {
@@ -181,7 +188,7 @@ func GetVersions(c *gin.Context) {
 
 	userID, _ := getUserID(c)
 	if !verifyAppOwnership(c, appID) {
-		c.JSON(http.StatusForbidden, gin.H{"error": "无权访问此应用"})
+		c.JSON(http.StatusForbidden, gin.H{"error": appUnauthorizedAccessMessage})
 		return
 	}
 
@@ -240,7 +247,7 @@ func CreateVersion(c *gin.Context) {
 	userID, _ := getUserID(c)
 
 	if !verifyAppOwnership(c, appID) {
-		c.JSON(http.StatusForbidden, gin.H{"error": "无权访问此应用"})
+		c.JSON(http.StatusForbidden, gin.H{"error": appUnauthorizedAccessMessage})
 		return
 	}
 
@@ -349,7 +356,7 @@ func UploadVersion(c *gin.Context) {
 	userID, _ := getUserID(c)
 
 	if !verifyAppOwnership(c, appID) {
-		c.JSON(http.StatusForbidden, gin.H{"error": "无权访问此应用"})
+		c.JSON(http.StatusForbidden, gin.H{"error": appUnauthorizedAccessMessage})
 		return
 	}
 
@@ -567,7 +574,7 @@ func DownloadVersion(c *gin.Context) {
 	}
 
 	if !verifyAppOwnership(c, appID) {
-		c.JSON(http.StatusForbidden, gin.H{"error": "无权访问此应用"})
+		c.JSON(http.StatusForbidden, gin.H{"error": appUnauthorizedAccessMessage})
 		return
 	}
 	downloadURL := fmt.Sprintf("/api/admin/versions/download/%s/%s", appID, safeFilename)
@@ -637,10 +644,7 @@ func UpdateVersion(c *gin.Context) {
 		return
 	}
 
-	if version.VersionKey != "" {
-		core.InvalidateVersionKeyCache(version.AppID, version.VersionKey)
-	}
-	core.InvalidateVersionIDCache(version.AppID, version.Version)
+	clearVersionCaches(version)
 
 	reloadedVersion, err := versionService.ReloadVersion(versionID)
 	if err == nil {
@@ -735,12 +739,8 @@ func ToggleVersionStatus(c *gin.Context) {
 		return
 	}
 
-	// 清除版本密钥缓存
-	if version.VersionKey != "" {
-		core.InvalidateVersionKeyCache(version.AppID, version.VersionKey)
-	}
-	// 清除版本ID缓存（用于配置签名）
-	core.InvalidateVersionIDCache(version.AppID, version.Version)
+	// 清除版本密钥和版本 ID 缓存（用于配置签名）。
+	clearVersionCaches(version)
 
 	version.Status = newStatus
 	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
@@ -784,10 +784,7 @@ func DeleteVersion(c *gin.Context) {
 		}
 	}
 
-	if version.VersionKey != "" {
-		core.InvalidateVersionKeyCache(version.AppID, version.VersionKey)
-	}
-	core.InvalidateVersionIDCache(version.AppID, version.Version)
+	clearVersionCaches(version)
 
 	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
 		AppID:    version.AppID,

@@ -59,6 +59,8 @@ type systemAccountMCPTokenCreateRequest struct {
 	ExpiresAt       time.Time `json:"expires_at"`
 }
 
+const systemAccountInvalidRequestMessage = "请求参数无效"
+
 func GetSystemAccounts(c *gin.Context) {
 	result, err := serviceProvider().AdminAccount().ListAccounts(services.AdminAccountListFilters{
 		Keyword: c.Query("keyword"),
@@ -114,7 +116,7 @@ func CreateSystemAccountMCPToken(c *gin.Context) {
 	}
 	var req systemAccountMCPTokenCreateRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "请求参数无效"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": systemAccountInvalidRequestMessage})
 		return
 	}
 
@@ -151,7 +153,7 @@ func CreateSystemAccount(c *gin.Context) {
 	}
 	var req systemAccountCreateRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "请求参数无效"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": systemAccountInvalidRequestMessage})
 		return
 	}
 
@@ -178,7 +180,7 @@ func UpdateSystemAccount(c *gin.Context) {
 	}
 	var req systemAccountUpdateRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "请求参数无效"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": systemAccountInvalidRequestMessage})
 		return
 	}
 
@@ -217,7 +219,7 @@ func ResetSystemAccountPassword(c *gin.Context) {
 	}
 	var req systemAccountResetPasswordRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "请求参数无效"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": systemAccountInvalidRequestMessage})
 		return
 	}
 
@@ -235,7 +237,7 @@ func SetSystemAccountForcePasswordChange(c *gin.Context) {
 	}
 	var req systemAccountForcePasswordChangeRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "请求参数无效"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": systemAccountInvalidRequestMessage})
 		return
 	}
 

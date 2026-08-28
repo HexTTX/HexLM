@@ -67,6 +67,20 @@ type InstallRequest struct {
 
 var installMu sync.Mutex
 
+func rejectCompletedInstallation(c *gin.Context) bool {
+	if core.IsRuntimeInstalled() {
+		c.JSON(http.StatusForbidden, gin.H{"error": "系统已完成安装，禁止重复安装"})
+		return true
+	}
+	installed, _ := core.DetectInstallStatus()
+	if !installed {
+		return false
+	}
+	core.SetRuntimeInstalled(true)
+	c.JSON(http.StatusForbidden, gin.H{"error": "系统已完成安装，禁止重复安装"})
+	return true
+}
+
 func GetInstallStatus(c *gin.Context) {
 	installed, reason := core.DetectInstallStatus()
 	core.SetRuntimeInstalled(installed)
@@ -93,17 +107,7 @@ func SubmitInstall(c *gin.Context) {
 	installMu.Lock()
 	defer installMu.Unlock()
 
-	// 安全检查：如果系统已安装，拒绝重复安装
-	if core.IsRuntimeInstalled() {
-		c.JSON(http.StatusForbidden, gin.H{"error": "系统已完成安装，禁止重复安装"})
-		return
-	}
-
-	// 双重检查：即使内存状态未同步，也检查实际安装状态
-	installed, _ := core.DetectInstallStatus()
-	if installed {
-		core.SetRuntimeInstalled(true)
-		c.JSON(http.StatusForbidden, gin.H{"error": "系统已完成安装，禁止重复安装"})
+	if rejectCompletedInstallation(c) {
 		return
 	}
 
@@ -262,7 +266,7 @@ func SubmitInstall(c *gin.Context) {
 		kit.Logger.Warn("failed to clear install recovery marker", zap.Error(err))
 	}
 
-	installed, _ = core.DetectInstallStatus()
+	installed, _ := core.DetectInstallStatus()
 	core.SetRuntimeInstalled(installed)
 	c.JSON(http.StatusOK, gin.H{"message": "安装完成", "installed": installed})
 }
