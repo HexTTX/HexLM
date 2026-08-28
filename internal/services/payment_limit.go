@@ -495,18 +495,18 @@ func (s *PaymentLimitService) checkCheckoutAvailability(channel *models.PaymentC
 		return err
 	}
 	if channelLimit > 0 {
-		limit, err := paymentLimitAmountFromYuan(channelLimit)
+		limit, err := paymentLimitScopeLimit(channelLimit)
 		if err != nil {
-			return ErrPaymentChannelInvalid
+			return err
 		}
 		if err := s.checkScopeAvailability(businessDate, paymentLimitScope{models.PaymentLimitScopeChannel, channel.ID, limit}, amount); err != nil {
 			return err
 		}
 	}
 	if s.config.PlatformDailyLimit > 0 {
-		limit, err := paymentLimitAmountFromYuan(s.config.PlatformDailyLimit)
+		limit, err := paymentLimitScopeLimit(s.config.PlatformDailyLimit)
 		if err != nil {
-			return ErrPaymentChannelInvalid
+			return err
 		}
 		if err := s.checkScopeAvailability(businessDate, paymentLimitScope{models.PaymentLimitScopePlatform, models.PaymentLimitPlatformScopeKey, limit}, amount); err != nil {
 			return err
@@ -526,14 +526,7 @@ func (s *PaymentLimitService) checkScopeAvailability(businessDate string, scope 
 	}
 	used := bucket.ReservedAmount + bucket.SettledAmount
 	if used < 0 || scope.limit.Fen() < used || amount.Fen() > scope.limit.Fen()-used {
-		switch scope.scopeType {
-		case models.PaymentLimitScopeBuyer:
-			return ErrDailyLimitExceeded
-		case models.PaymentLimitScopeChannel:
-			return ErrChannelLimitExceeded
-		default:
-			return ErrPlatformLimitExceeded
-		}
+		return paymentLimitScopeExceededError(scope.scopeType)
 	}
 	return nil
 }
@@ -542,9 +535,9 @@ func (s *PaymentLimitService) checkoutReservationScopes(order *models.Order, cha
 	scopes := make([]paymentLimitScope, 0, 3)
 	if s.config.UserDailyLimit > 0 {
 		if buyerKey := paymentLimitBuyerScopeKey(order.UserID, order.Username); buyerKey != "" {
-			limit, err := paymentLimitAmountFromYuan(s.config.UserDailyLimit)
+			limit, err := paymentLimitScopeLimit(s.config.UserDailyLimit)
 			if err != nil {
-				return nil, ErrPaymentChannelInvalid
+				return nil, err
 			}
 			scopes = append(scopes, paymentLimitScope{models.PaymentLimitScopeBuyer, buyerKey, limit})
 		}
@@ -555,16 +548,16 @@ func (s *PaymentLimitService) checkoutReservationScopes(order *models.Order, cha
 		return nil, err
 	}
 	if channelLimit > 0 {
-		limit, err := paymentLimitAmountFromYuan(channelLimit)
+		limit, err := paymentLimitScopeLimit(channelLimit)
 		if err != nil {
-			return nil, ErrPaymentChannelInvalid
+			return nil, err
 		}
 		scopes = append(scopes, paymentLimitScope{models.PaymentLimitScopeChannel, channel.ID, limit})
 	}
 	if s.config.PlatformDailyLimit > 0 {
-		limit, err := paymentLimitAmountFromYuan(s.config.PlatformDailyLimit)
+		limit, err := paymentLimitScopeLimit(s.config.PlatformDailyLimit)
 		if err != nil {
-			return nil, ErrPaymentChannelInvalid
+			return nil, err
 		}
 		scopes = append(scopes, paymentLimitScope{models.PaymentLimitScopePlatform, models.PaymentLimitPlatformScopeKey, limit})
 	}
@@ -596,16 +589,28 @@ func (s *PaymentLimitService) reserveScope(tx *gorm.DB, businessDate string, sco
 		return result.Error
 	}
 	if result.RowsAffected != 1 {
-		switch scope.scopeType {
-		case models.PaymentLimitScopeBuyer:
-			return ErrDailyLimitExceeded
-		case models.PaymentLimitScopeChannel:
-			return ErrChannelLimitExceeded
-		default:
-			return ErrPlatformLimitExceeded
-		}
+		return paymentLimitScopeExceededError(scope.scopeType)
 	}
 	return nil
+}
+
+func paymentLimitScopeLimit(yuan float64) (Amount, error) {
+	amount, err := paymentLimitAmountFromYuan(yuan)
+	if err != nil {
+		return 0, ErrPaymentChannelInvalid
+	}
+	return amount, nil
+}
+
+func paymentLimitScopeExceededError(scopeType string) error {
+	switch scopeType {
+	case models.PaymentLimitScopeBuyer:
+		return ErrDailyLimitExceeded
+	case models.PaymentLimitScopeChannel:
+		return ErrChannelLimitExceeded
+	default:
+		return ErrPlatformLimitExceeded
+	}
 }
 
 func paymentLimitAmountFromYuan(yuan float64) (Amount, error) {

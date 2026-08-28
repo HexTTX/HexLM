@@ -28,6 +28,7 @@ import (
 
 // settlementOwnershipPredicate 是结算会话归属的公共 SQL 谓词。
 const settlementOwnershipPredicate = "session_id = ? AND app_id = ? AND user_id = ?"
+const settlementUserAppPredicate = "user_id = ? AND app_id = ?"
 
 // UsageSettlementService settles billable usage outside the heartbeat hot path.
 type UsageSettlementService struct {
@@ -97,7 +98,7 @@ func (s *UsageSettlementService) settleTimeUsageGroupWithTriggerAfterCommit(app 
 	var offlineTokens []string
 	if err := s.db.Transaction(func(tx *gorm.DB) error {
 		var lockedUser models.LicenseUser
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("user_id = ? AND app_id = ?", user.UserID, app.AppID).First(&lockedUser).Error; err != nil {
+		if err := lockSettlementUser(tx, user.UserID, app.AppID, &lockedUser); err != nil {
 			return err
 		}
 
@@ -229,9 +230,7 @@ func (s *UsageSettlementService) settleTimeUsageGroupWithTriggerAfterCommit(app 
 				return err
 			}
 		}
-		if err := tx.Model(&models.LicenseUser{}).
-			Where("user_id = ? AND app_id = ?", lockedUser.UserID, lockedUser.AppID).
-			Updates(updates).Error; err != nil {
+		if err := updateSettlementUser(tx, &lockedUser, updates); err != nil {
 			return err
 		}
 		if actualDeduction > 0 {
@@ -350,9 +349,7 @@ func (s *UsageSettlementService) SettleTimeUsageWithTrigger(app *models.App, ses
 		result.SettledUntil = settledUntil
 
 		var lockedUser models.LicenseUser
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
-			Where("user_id = ? AND app_id = ?", user.UserID, app.AppID).
-			First(&lockedUser).Error; err != nil {
+		if err := lockSettlementUser(tx, user.UserID, app.AppID, &lockedUser); err != nil {
 			return err
 		}
 		result.BalanceTime = lockedUser.BalanceTime
@@ -412,9 +409,7 @@ func (s *UsageSettlementService) SettleTimeUsageWithTrigger(app *models.App, ses
 			return cursorUpdate.Error
 		}
 		if cursorUpdate.RowsAffected == 0 {
-			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
-				Where("user_id = ? AND app_id = ?", user.UserID, app.AppID).
-				First(&lockedUser).Error; err != nil {
+			if err := lockSettlementUser(tx, user.UserID, app.AppID, &lockedUser); err != nil {
 				return err
 			}
 			var currentSession models.Session
@@ -452,9 +447,7 @@ func (s *UsageSettlementService) SettleTimeUsageWithTrigger(app *models.App, ses
 			}
 			session.Status = models.SessionStatusOffline
 		}
-		if err := tx.Model(&models.LicenseUser{}).
-			Where("user_id = ? AND app_id = ?", lockedUser.UserID, lockedUser.AppID).
-			Updates(updates).Error; err != nil {
+		if err := updateSettlementUser(tx, &lockedUser, updates); err != nil {
 			return err
 		}
 		if actualDeduction > 0 {
@@ -518,4 +511,16 @@ func billableSessionTime(session *models.Session, now time.Time) time.Time {
 		return now
 	}
 	return settledUntil
+}
+
+func lockSettlementUser(tx *gorm.DB, userID, appID string, user *models.LicenseUser) error {
+	return tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+		Where(settlementUserAppPredicate, userID, appID).
+		First(user).Error
+}
+
+func updateSettlementUser(tx *gorm.DB, user *models.LicenseUser, updates map[string]interface{}) error {
+	return tx.Model(&models.LicenseUser{}).
+		Where(settlementUserAppPredicate, user.UserID, user.AppID).
+		Updates(updates).Error
 }
