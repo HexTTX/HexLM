@@ -133,6 +133,50 @@ type apiDocsResponseSchemaField struct {
 	Fields     []apiDocsResponseSchemaField `json:"fields"`
 }
 
+var documentedHTTPMethods = []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodDelete}
+
+func assertApiDocsGroup(t *testing.T, group apiDocsGroup, groupIDs map[string]bool) {
+	t.Helper()
+	require.NotEmpty(t, strings.TrimSpace(group.ID), "接口文档分组缺少 id")
+	require.False(t, groupIDs[group.ID], "接口文档存在重复分组 id: %s", group.ID)
+	groupIDs[group.ID] = true
+	require.NotEmpty(t, strings.TrimSpace(group.Name), "接口文档分组 %q 缺少 name", group.ID)
+	require.NotEmpty(t, strings.TrimSpace(group.Desc), "接口文档分组 %q 缺少 desc", group.ID)
+	require.NotEmpty(t, group.Endpoints, "接口文档分组 %q 缺少 endpoints", group.ID)
+	for _, endpoint := range group.Endpoints {
+		assertApiDocsEndpoint(t, endpoint)
+	}
+}
+
+func assertApiDocsEndpoint(t *testing.T, endpoint apiDocsEndpoint) {
+	t.Helper()
+	routeKey := endpoint.Method + " " + endpoint.Path
+	require.NotEmpty(t, strings.TrimSpace(endpoint.Name), "接口文档 %s 缺少 name", routeKey)
+	require.NotEmpty(t, strings.TrimSpace(endpoint.Desc), "接口文档 %s 缺少 desc", routeKey)
+	require.Contains(t, documentedHTTPMethods, endpoint.Method, "接口文档 %s method 不合法", routeKey)
+	require.True(t, strings.HasPrefix(endpoint.Path, "/"), "接口文档 %s path 必须以 / 开头", routeKey)
+	require.NotEmpty(t, endpoint.Response, "接口文档 %s 缺少响应示例", routeKey)
+	require.NotEmpty(t, endpoint.ResponseSchema, "接口文档 %s 缺少 response_schema", routeKey)
+	responseExample := apiDocsResponseExampleString(t, endpoint)
+	require.True(t, json.Valid([]byte(responseExample)), "接口文档 %s 响应示例字符串不是合法 JSON: %s", routeKey, responseExample)
+	for _, param := range endpoint.Params {
+		assertApiDocsParam(t, routeKey, param)
+	}
+	requireResponseSchemaDescriptions(t, endpoint.ResponseSchema, "")
+}
+
+func assertApiDocsParam(t *testing.T, routeKey string, param apiDocsParam) {
+	t.Helper()
+	require.NotEmpty(t, strings.TrimSpace(param.Name), "接口文档 %s 存在空参数名", routeKey)
+	require.NotEmpty(t, strings.TrimSpace(param.Type), "接口文档 %s 参数 %q 缺少 type", routeKey, param.Name)
+	require.Contains(t, allowedApiDocsParamTypes(), param.Type, "接口文档 %s 参数 %q type 不合法", routeKey, param.Name)
+	require.Contains(t, []string{"header", "query", "path", "body"}, param.Location, "接口文档 %s 参数 %q location 不合法", routeKey, param.Name)
+	require.Contains(t, allowedApiDocsResponseSchemaTypes(), param.Schema, "接口文档 %s 参数 %q schema 不合法", routeKey, param.Name)
+	require.Contains(t, []string{"required", "conditional", "optional"}, param.Requirement, "接口文档 %s 参数 %q requirement 不合法", routeKey, param.Name)
+	require.NotEmpty(t, strings.TrimSpace(param.Desc), "接口文档 %s 参数 %q 缺少 desc", routeKey, param.Name)
+	require.NotEmpty(t, strings.TrimSpace(param.Help), "接口文档 %s 参数 %q 缺少问号帮助", routeKey, param.Name)
+}
+
 func TestApiDocsMatchRegisteredRoutes(t *testing.T) {
 	t.Parallel()
 
@@ -150,36 +194,7 @@ func TestApiDocsContentIsUsable(t *testing.T) {
 
 	groupIDs := make(map[string]bool)
 	for _, group := range resp.Groups {
-		require.NotEmpty(t, strings.TrimSpace(group.ID), "接口文档分组缺少 id")
-		require.False(t, groupIDs[group.ID], "接口文档存在重复分组 id: %s", group.ID)
-		groupIDs[group.ID] = true
-		require.NotEmpty(t, strings.TrimSpace(group.Name), "接口文档分组 %q 缺少 name", group.ID)
-		require.NotEmpty(t, strings.TrimSpace(group.Desc), "接口文档分组 %q 缺少 desc", group.ID)
-		require.NotEmpty(t, group.Endpoints, "接口文档分组 %q 缺少 endpoints", group.ID)
-
-		for _, endpoint := range group.Endpoints {
-			routeKey := endpoint.Method + " " + endpoint.Path
-			require.NotEmpty(t, strings.TrimSpace(endpoint.Name), "接口文档 %s 缺少 name", routeKey)
-			require.NotEmpty(t, strings.TrimSpace(endpoint.Desc), "接口文档 %s 缺少 desc", routeKey)
-			require.Contains(t, []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodDelete}, endpoint.Method, "接口文档 %s method 不合法", routeKey)
-			require.True(t, strings.HasPrefix(endpoint.Path, "/"), "接口文档 %s path 必须以 / 开头", routeKey)
-			require.NotEmpty(t, endpoint.Response, "接口文档 %s 缺少响应示例", routeKey)
-			require.NotEmpty(t, endpoint.ResponseSchema, "接口文档 %s 缺少 response_schema", routeKey)
-			responseExample := apiDocsResponseExampleString(t, endpoint)
-			require.True(t, json.Valid([]byte(responseExample)), "接口文档 %s 响应示例字符串不是合法 JSON: %s", routeKey, responseExample)
-
-			for _, param := range endpoint.Params {
-				require.NotEmpty(t, strings.TrimSpace(param.Name), "接口文档 %s 存在空参数名", routeKey)
-				require.NotEmpty(t, strings.TrimSpace(param.Type), "接口文档 %s 参数 %q 缺少 type", routeKey, param.Name)
-				require.Contains(t, allowedApiDocsParamTypes(), param.Type, "接口文档 %s 参数 %q type 不合法", routeKey, param.Name)
-				require.Contains(t, []string{"header", "query", "path", "body"}, param.Location, "接口文档 %s 参数 %q location 不合法", routeKey, param.Name)
-				require.Contains(t, allowedApiDocsResponseSchemaTypes(), param.Schema, "接口文档 %s 参数 %q schema 不合法", routeKey, param.Name)
-				require.Contains(t, []string{"required", "conditional", "optional"}, param.Requirement, "接口文档 %s 参数 %q requirement 不合法", routeKey, param.Name)
-				require.NotEmpty(t, strings.TrimSpace(param.Desc), "接口文档 %s 参数 %q 缺少 desc", routeKey, param.Name)
-				require.NotEmpty(t, strings.TrimSpace(param.Help), "接口文档 %s 参数 %q 缺少问号帮助", routeKey, param.Name)
-			}
-			requireResponseSchemaDescriptions(t, endpoint.ResponseSchema, "")
-		}
+		assertApiDocsGroup(t, group, groupIDs)
 	}
 }
 
