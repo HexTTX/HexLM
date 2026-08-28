@@ -190,7 +190,6 @@ func (app *App) BeforeSave(tx *gorm.DB) (err error) {
 		return fmt.Errorf("初始化 RSA 密钥对失败: %w", err)
 	}
 
-	// 加密 SecretKey
 	if app.SecretKey != "" {
 		encryptedSessionKey, encryptedAppKey, err := kit.EncryptAppKey(app.SecretKey)
 		if err != nil {
@@ -200,55 +199,10 @@ func (app *App) BeforeSave(tx *gorm.DB) (err error) {
 		app.EncryptedSessionKey = encryptedSessionKey
 		app.SecretKey = "" // 清空明文
 	}
-
-	// 加密 ObfuscationKey（使用相同的会话密钥）
-	if app.ObfuscationKey != "" && app.EncryptedSessionKey != "" {
-		encryptedAppKey, err := kit.EncryptAppKeyWithSessionKey(app.ObfuscationKey, app.EncryptedSessionKey)
-		if err != nil {
-			return fmt.Errorf("加密 ObfuscationKey 失败: %w", err)
+	for _, key := range app.privateKeyFields() {
+		if err := key.encrypt(app.EncryptedSessionKey); err != nil {
+			return err
 		}
-		app.ObfuscationKeyEncrypted = encryptedAppKey
-		app.ObfuscationKey = "" // 清空明文
-	}
-
-	// 加密 SignKey（使用相同的会话密钥）
-	if app.SignKey != "" && app.EncryptedSessionKey != "" {
-		encryptedAppKey, err := kit.EncryptAppKeyWithSessionKey(app.SignKey, app.EncryptedSessionKey)
-		if err != nil {
-			return fmt.Errorf("加密 SignKey 失败: %w", err)
-		}
-		app.SignKeyEncrypted = encryptedAppKey
-		app.SignKey = "" // 清空明文
-	}
-
-	// 加密 MLKEMPrivateKey（使用相同的会话密钥）
-	if app.MLKEMPrivateKey != "" && app.EncryptedSessionKey != "" {
-		encryptedAppKey, err := kit.EncryptAppKeyWithSessionKey(app.MLKEMPrivateKey, app.EncryptedSessionKey)
-		if err != nil {
-			return fmt.Errorf("加密 MLKEMPrivateKey 失败: %w", err)
-		}
-		app.MLKEMPrivateKeyEncrypted = encryptedAppKey
-		app.MLKEMPrivateKey = "" // 清空明文
-	}
-
-	// 加密 EdPrivateKey（使用相同的会话密钥）
-	if app.EdPrivateKey != "" && app.EncryptedSessionKey != "" {
-		encryptedAppKey, err := kit.EncryptAppKeyWithSessionKey(app.EdPrivateKey, app.EncryptedSessionKey)
-		if err != nil {
-			return fmt.Errorf("加密 EdPrivateKey 失败: %w", err)
-		}
-		app.EdPrivateKeyEncrypted = encryptedAppKey
-		app.EdPrivateKey = "" // 清空明文
-	}
-
-	// 加密 X25519PrivateKey（使用相同的会话密钥）
-	if app.X25519PrivateKey != "" && app.EncryptedSessionKey != "" {
-		encryptedAppKey, err := kit.EncryptAppKeyWithSessionKey(app.X25519PrivateKey, app.EncryptedSessionKey)
-		if err != nil {
-			return fmt.Errorf("加密 X25519PrivateKey 失败: %w", err)
-		}
-		app.X25519PrivateKeyEncrypted = encryptedAppKey
-		app.X25519PrivateKey = "" // 清空明文
 	}
 
 	return nil
@@ -261,59 +215,53 @@ func (app *App) AfterFind(tx *gorm.DB) (err error) {
 		return fmt.Errorf("初始化 RSA 密钥对失败: %w", err)
 	}
 
-	// 解密 SecretKey
-	if app.SecretKeyEncrypted != "" && app.EncryptedSessionKey != "" {
-		decrypted, err := kit.DecryptAppKey(app.EncryptedSessionKey, app.SecretKeyEncrypted)
-		if err != nil {
-			return fmt.Errorf("解密 SecretKey 失败: %w", err)
+	for _, key := range app.privateKeyFields() {
+		if err := key.decrypt(app.EncryptedSessionKey); err != nil {
+			return err
 		}
-		app.SecretKey = decrypted
 	}
 
-	// 解密 ObfuscationKey
-	if app.ObfuscationKeyEncrypted != "" && app.EncryptedSessionKey != "" {
-		decrypted, err := kit.DecryptAppKey(app.EncryptedSessionKey, app.ObfuscationKeyEncrypted)
-		if err != nil {
-			return fmt.Errorf("解密 ObfuscationKey 失败: %w", err)
-		}
-		app.ObfuscationKey = decrypted
-	}
+	return nil
+}
 
-	// 解密 SignKey
-	if app.SignKeyEncrypted != "" && app.EncryptedSessionKey != "" {
-		decrypted, err := kit.DecryptAppKey(app.EncryptedSessionKey, app.SignKeyEncrypted)
-		if err != nil {
-			return fmt.Errorf("解密 SignKey 失败: %w", err)
-		}
-		app.SignKey = decrypted
-	}
+type appPrivateKeyField struct {
+	name      string
+	plaintext *string
+	encrypted *string
+}
 
-	// 解密 MLKEMPrivateKey
-	if app.MLKEMPrivateKeyEncrypted != "" && app.EncryptedSessionKey != "" {
-		decrypted, err := kit.DecryptAppKey(app.EncryptedSessionKey, app.MLKEMPrivateKeyEncrypted)
-		if err != nil {
-			return fmt.Errorf("解密 MLKEMPrivateKey 失败: %w", err)
-		}
-		app.MLKEMPrivateKey = decrypted
+func (app *App) privateKeyFields() []appPrivateKeyField {
+	return []appPrivateKeyField{
+		{name: "SecretKey", plaintext: &app.SecretKey, encrypted: &app.SecretKeyEncrypted},
+		{name: "ObfuscationKey", plaintext: &app.ObfuscationKey, encrypted: &app.ObfuscationKeyEncrypted},
+		{name: "SignKey", plaintext: &app.SignKey, encrypted: &app.SignKeyEncrypted},
+		{name: "MLKEMPrivateKey", plaintext: &app.MLKEMPrivateKey, encrypted: &app.MLKEMPrivateKeyEncrypted},
+		{name: "EdPrivateKey", plaintext: &app.EdPrivateKey, encrypted: &app.EdPrivateKeyEncrypted},
+		{name: "X25519PrivateKey", plaintext: &app.X25519PrivateKey, encrypted: &app.X25519PrivateKeyEncrypted},
 	}
+}
 
-	// 解密 EdPrivateKey
-	if app.EdPrivateKeyEncrypted != "" && app.EncryptedSessionKey != "" {
-		decrypted, err := kit.DecryptAppKey(app.EncryptedSessionKey, app.EdPrivateKeyEncrypted)
-		if err != nil {
-			return fmt.Errorf("解密 EdPrivateKey 失败: %w", err)
-		}
-		app.EdPrivateKey = decrypted
+func (field appPrivateKeyField) encrypt(sessionKey string) error {
+	if *field.plaintext == "" || sessionKey == "" {
+		return nil
 	}
-
-	// 解密 X25519PrivateKey
-	if app.X25519PrivateKeyEncrypted != "" && app.EncryptedSessionKey != "" {
-		decrypted, err := kit.DecryptAppKey(app.EncryptedSessionKey, app.X25519PrivateKeyEncrypted)
-		if err != nil {
-			return fmt.Errorf("解密 X25519PrivateKey 失败: %w", err)
-		}
-		app.X25519PrivateKey = decrypted
+	encrypted, err := kit.EncryptAppKeyWithSessionKey(*field.plaintext, sessionKey)
+	if err != nil {
+		return fmt.Errorf("加密 %s 失败: %w", field.name, err)
 	}
+	*field.encrypted = encrypted
+	*field.plaintext = ""
+	return nil
+}
 
+func (field appPrivateKeyField) decrypt(sessionKey string) error {
+	if *field.encrypted == "" || sessionKey == "" {
+		return nil
+	}
+	decrypted, err := kit.DecryptAppKey(sessionKey, *field.encrypted)
+	if err != nil {
+		return fmt.Errorf("解密 %s 失败: %w", field.name, err)
+	}
+	*field.plaintext = decrypted
 	return nil
 }

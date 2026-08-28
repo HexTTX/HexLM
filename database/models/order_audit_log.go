@@ -89,26 +89,18 @@ const (
 
 // CreateOrderAuditLog 创建订单审计日志
 func CreateOrderAuditLog(db *gorm.DB, order *Order, action, detail string, operatorID, operatorName, operatorType, source, ip string) error {
-	log := &OrderAuditLog{
-		OrderID:      order.OrderID,
-		OrderNo:      order.OrderNo,
-		Action:       action,
-		Detail:       detail,
-		BeforeStatus: order.Status,
-		AfterStatus:  order.Status,
-		OperatorID:   operatorID,
-		OperatorName: operatorName,
-		OperatorType: operatorType,
-		Source:       source,
-		IP:           ip,
-		AppID:        order.AppID,
-	}
+	log := newOrderAuditLog(order, action, detail, order.Status, order.Status, operatorID, operatorName, operatorType, source, ip)
 	return db.Create(log).Error
 }
 
 // CreateOrderAuditLogWithStatusChange 创建带状态变更的审计日志
 func CreateOrderAuditLogWithStatusChange(db *gorm.DB, order *Order, action, detail, beforeStatus, afterStatus string, operatorID, operatorName, operatorType, source, ip string) error {
-	log := &OrderAuditLog{
+	log := newOrderAuditLog(order, action, detail, beforeStatus, afterStatus, operatorID, operatorName, operatorType, source, ip)
+	return db.Create(log).Error
+}
+
+func newOrderAuditLog(order *Order, action, detail, beforeStatus, afterStatus, operatorID, operatorName, operatorType, source, ip string) *OrderAuditLog {
+	return &OrderAuditLog{
 		OrderID:      order.OrderID,
 		OrderNo:      order.OrderNo,
 		Action:       action,
@@ -122,5 +114,4 @@ func CreateOrderAuditLogWithStatusChange(db *gorm.DB, order *Order, action, deta
 		IP:           ip,
 		AppID:        order.AppID,
 	}
-	return db.Create(log).Error
 }
