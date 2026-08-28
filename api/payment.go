@@ -47,6 +47,14 @@ type PaymentChannelListResponse struct {
 // PaymentChannelResponse is the management API representation of a payment channel.
 type PaymentChannelResponse models.PaymentChannel
 
+const (
+	paymentChannelNotFoundError = "支付渠道不存在"
+	paymentChannelRequestError  = "参数错误"
+	paymentChannelCreateError   = "创建失败"
+	paymentChannelUpdateError   = "更新失败"
+	paymentChannelDeleteError   = "删除失败"
+)
+
 func paymentChannelResponse(channel models.PaymentChannel) PaymentChannelResponse {
 	channel.Config = services.MaskPaymentChannelConfig(channel.Config)
 	return PaymentChannelResponse(channel)
@@ -94,7 +102,7 @@ func GetPaymentChannel(c *gin.Context) {
 
 	item, err := serviceProvider().AdminPayment().GetPaymentChannelForUser(id, userID)
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "支付渠道不存在"})
+		c.JSON(http.StatusNotFound, gin.H{"error": paymentChannelNotFoundError})
 		return
 	}
 
@@ -124,7 +132,7 @@ func ResolvePaymentChannelReconciliationCase(c *gin.Context) {
 		ChannelID string `json:"channel_id"`
 	}
 	if err := bindStrictJSON(c, &req); err != nil || req.OrderID == "" || req.ChannelID == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "参数错误"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": paymentChannelRequestError})
 		return
 	}
 	userID, _ := getUserID(c)
@@ -192,7 +200,7 @@ func CreatePaymentChannel(c *gin.Context) {
 	}
 
 	if err := serviceProvider().AdminPayment().CreatePaymentChannel(&item); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "创建失败"})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": paymentChannelCreateError})
 		return
 	}
 	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
@@ -213,13 +221,13 @@ func UpdatePaymentChannel(c *gin.Context) {
 	paymentService := serviceProvider().AdminPayment()
 	item, err := paymentService.GetPaymentChannelForUser(id, userID)
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "支付渠道不存在"})
+		c.JSON(http.StatusNotFound, gin.H{"error": paymentChannelNotFoundError})
 		return
 	}
 
 	var req paymentChannelUpdateRequest
 	if err := bindStrictJSON(c, &req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "参数错误"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": paymentChannelRequestError})
 		return
 	}
 
@@ -231,10 +239,10 @@ func UpdatePaymentChannel(c *gin.Context) {
 	item, err = paymentService.UpdatePaymentChannel(item, updates)
 	if err != nil {
 		if errors.Is(err, services.ErrUnsupportedUpdateField) {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "参数错误"})
+			c.JSON(http.StatusBadRequest, gin.H{"error": paymentChannelRequestError})
 			return
 		}
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "更新失败"})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": paymentChannelUpdateError})
 		return
 	}
 	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
@@ -255,12 +263,12 @@ func DeletePaymentChannel(c *gin.Context) {
 	paymentService := serviceProvider().AdminPayment()
 	item, err := paymentService.GetPaymentChannelForUser(id, userID)
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "支付渠道不存在"})
+		c.JSON(http.StatusNotFound, gin.H{"error": paymentChannelNotFoundError})
 		return
 	}
 
 	if err := paymentService.DeletePaymentChannel(item); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "删除失败"})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": paymentChannelDeleteError})
 		return
 	}
 	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
@@ -279,7 +287,7 @@ func TestPaymentChannel(c *gin.Context) {
 
 	item, err := serviceProvider().AdminPayment().GetPaymentChannelForUser(id, userID)
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "支付渠道不存在"})
+		c.JSON(http.StatusNotFound, gin.H{"error": paymentChannelNotFoundError})
 		return
 	}
 
@@ -366,68 +374,30 @@ func testPaymentChannelConnection(code string, config map[string]interface{}) (b
 
 	switch code {
 	case "alipay":
-		// 支付宝网关测试
 		if paymentConfigValue(config, "app_id", "alipay_app_id") == "" {
 			return false, "缺少 app_id 配置"
 		}
-		// 测试支付宝网关连通性
-		resp, err := client.Get("https://openapi.alipay.com/gateway.do")
-		if err != nil {
-			return false, fmt.Sprintf("网关连接失败: %v", err)
-		}
-		defer func() { _ = resp.Body.Close() }()
-		if resp.StatusCode == 200 {
-			return true, "支付宝网关连接正常"
-		}
-		return false, fmt.Sprintf("网关响应异常: %d", resp.StatusCode)
+		return testPaymentGateway(client, "https://openapi.alipay.com/gateway.do", "支付宝网关连接正常", "网关", false)
 
 	case "wechat", "wxpay":
-		// 微信支付网关测试
 		if paymentConfigValue(config, "mch_id", "wechat_mch_id") == "" {
 			return false, "缺少 mch_id 配置"
 		}
-		// 测试微信支付网关连通性
-		resp, err := client.Get("https://api.mch.weixin.qq.com/")
-		if err != nil {
-			return false, fmt.Sprintf("网关连接失败: %v", err)
-		}
-		defer func() { _ = resp.Body.Close() }()
-		if resp.StatusCode >= http.StatusOK && resp.StatusCode < http.StatusMultipleChoices {
-			return true, "微信支付网关连接正常"
-		}
-		return false, fmt.Sprintf("网关响应异常: %d", resp.StatusCode)
+		return testPaymentGateway(client, "https://api.mch.weixin.qq.com/", "微信支付网关连接正常", "网关", true)
 
 	case "paypal":
-		// PayPal 网关测试
 		clientID, _ := config["client_id"].(string)
 		if clientID == "" {
 			return false, "缺少 client_id 配置"
 		}
-		resp, err := client.Get("https://api.paypal.com/")
-		if err != nil {
-			return false, fmt.Sprintf("网关连接失败: %v", err)
-		}
-		defer func() { _ = resp.Body.Close() }()
-		if resp.StatusCode >= http.StatusOK && resp.StatusCode < http.StatusMultipleChoices {
-			return true, "PayPal 网关连接正常"
-		}
-		return false, fmt.Sprintf("网关响应异常: %d", resp.StatusCode)
+		return testPaymentGateway(client, "https://api.paypal.com/", "PayPal 网关连接正常", "网关", true)
 
 	case "stripe":
-		// Stripe 网关测试
 		apiKey, _ := config["api_key"].(string)
 		if apiKey == "" {
 			return false, "缺少 api_key 配置"
 		}
-		resp, err := client.Get("https://api.stripe.com/")
-		if err != nil {
-			return false, fmt.Sprintf("网关连接失败: %v", err)
-		}
-		defer func() { _ = resp.Body.Close() }()
-		if resp.StatusCode >= http.StatusOK && resp.StatusCode < http.StatusMultipleChoices {
-			return true, "Stripe 网关连接正常"
-		}
-		return false, fmt.Sprintf("网关响应异常: %d", resp.StatusCode)
+		return testPaymentGateway(client, "https://api.stripe.com/", "Stripe 网关连接正常", "网关", true)
 
 	case "card":
 		// 卡密支付不需要外部连接
@@ -442,24 +412,31 @@ func testPaymentChannelConnection(code string, config map[string]interface{}) (b
 		return true, "人工处理无需外部连接"
 
 	default:
-		// 未知渠道，检查是否有通用 API 端点配置
 		apiURL, ok := config["api_url"].(string)
-		if ok && apiURL != "" {
-			if err := services.ValidateExternalAPIURL(apiURL); err != nil {
-				return false, fmt.Sprintf("API 地址不允许访问: %v", err)
-			}
-			resp, err := client.Get(apiURL)
-			if err != nil {
-				return false, fmt.Sprintf("API 连接失败: %v", err)
-			}
-			defer func() { _ = resp.Body.Close() }()
-			if resp.StatusCode >= 200 && resp.StatusCode < 400 {
-				return true, "API 连接正常"
-			}
-			return false, fmt.Sprintf("API 响应异常: %d", resp.StatusCode)
+		if !ok || apiURL == "" {
+			return true, "配置已保存（无需连接测试）"
 		}
-		return true, "配置已保存（无需连接测试）"
+		if err := services.ValidateExternalAPIURL(apiURL); err != nil {
+			return false, fmt.Sprintf("API 地址不允许访问: %v", err)
+		}
+		return testPaymentGateway(client, apiURL, "API 连接正常", "API", true)
 	}
+}
+
+func testPaymentGateway(client *http.Client, endpoint, successMessage, failureLabel string, acceptAny2xx bool) (bool, string) {
+	failurePrefix := failureLabel
+	if failureLabel == "API" {
+		failurePrefix += " "
+	}
+	resp, err := client.Get(endpoint)
+	if err != nil {
+		return false, fmt.Sprintf("%s连接失败: %v", failurePrefix, err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if (acceptAny2xx && resp.StatusCode >= http.StatusOK && resp.StatusCode < http.StatusMultipleChoices) || (!acceptAny2xx && resp.StatusCode == http.StatusOK) {
+		return true, successMessage
+	}
+	return false, fmt.Sprintf("%s响应异常: %d", failurePrefix, resp.StatusCode)
 }
 
 // SortPaymentChannels 更新支付渠道排序

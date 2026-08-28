@@ -49,181 +49,129 @@ type PaymentCallbackRequest struct {
 
 // AlipayCallback 支付宝回调
 func AlipayCallback(c *gin.Context) {
-	rawBody, err := io.ReadAll(c.Request.Body)
-	if err != nil {
-		if isRequestBodyTooLarge(err) {
-			c.Status(http.StatusRequestEntityTooLarge)
-			return
-		}
-		fields := append(paymentCallbackLogFields(c, "", nil, kit.CodePaymentFailed), zap.Error(err))
-		if kit.Logger != nil {
-			kit.Logger.Error("payment callback read body failed", fields...)
-		}
-		c.String(http.StatusBadRequest, "fail")
-		return
-	}
-
-	channelCode := c.Param("channel_code")
-	if channelCode == "" {
-		channelCode = "alipay"
-	}
-
-	// Alipay exposes the merchant order number in the signed form body. Resolve
-	// a contract order before verification so the immutable snapshot, rather
-	// than the current active channel, supplies the verification key.
-	candidates, err := resolvePaymentCallbackProviderCandidates(rawBody, channelCode, "alipay")
-	if err != nil {
-		fields := append(paymentCallbackLogFields(c, channelCode, nil, kit.CodePaymentFailed), zap.Error(err))
-		if kit.Logger != nil {
-			kit.Logger.Error("payment callback channel config failed", fields...)
-		}
-		c.String(http.StatusBadRequest, "fail")
-		return
-	}
-
-	headers := make(map[string]string)
-	for k, v := range c.Request.Header {
-		if len(v) > 0 {
-			headers[k] = v[0]
-		}
-	}
-
-	notification, channel, err := verifyPaymentCallbackWithCandidates(candidates, channelCode, "alipay", rawBody, headers)
-	if err != nil {
-		var providerErr *paymentCallbackProviderCreationError
-		if errors.As(err, &providerErr) {
-			fields := append(paymentCallbackLogFields(c, channelCode, nil, kit.CodePaymentFailed), zap.Error(providerErr.err))
-			if kit.Logger != nil {
-				kit.Logger.Error(paymentCallbackProviderCreationFailureText, fields...)
-			}
-			alertPaymentCallbackProviderCreationFailed(channelCode, "alipay", providerErr.err)
-		} else {
-			fields := append(paymentCallbackLogFields(c, channelCode, nil, kit.CodePaymentFailed), zap.Error(err))
-			if kit.Logger != nil {
-				kit.Logger.Error("payment callback verification failed", fields...)
-			}
-			alertPaymentCallbackVerificationFailed(channelCode, "alipay", err)
-		}
-		c.String(http.StatusBadRequest, "fail")
-		return
-	}
-
-	// 处理支付成功
-	if notification.Status == payment.PaymentStatusPaid {
-		err = handlePaymentSuccessWithEvidence(notification, "alipay", channel.ID)
-		if err != nil {
-			fields := append(paymentCallbackLogFields(c, channelCode, notification, kit.CodePaymentFailed), zap.Error(err))
-			if kit.Logger != nil {
-				kit.Logger.Error("payment callback success handling failed", fields...)
-			}
-			// 用户已付款但本地发货失败 —— 资金类静默故障，必须告警运维
-			alert.SendEvent("order.delivery_failed", alert.LevelCritical,
-				"payment_success_handler_failed:"+notification.OrderNo,
-				"支付成功但发货处理失败",
-				"用户已付款，但本地订单/发货事务失败，支付方将重试；若持续失败需运维介入",
-				alert.Field{Key: "order_no", Value: notification.OrderNo},
-				alert.Field{Key: "trade_no", Value: notification.TradeNo},
-				alert.Field{Key: "channel_code", Value: channelCode},
-				alert.Field{Key: "provider", Value: "alipay"},
-				alert.Field{Key: "error", Value: err.Error()},
-			)
-			c.String(http.StatusInternalServerError, "fail")
-			return
-		}
-	}
-
-	// 返回成功
-	c.String(http.StatusOK, "success")
+	writePaymentCallbackResult(c, handlePaymentCallback(c, "alipay"))
 }
 
 // WxpayCallback 微信支付回调
 func WxpayCallback(c *gin.Context) {
+	writePaymentCallbackResult(c, handlePaymentCallback(c, "wxpay"))
+}
+
+type paymentCallbackResult struct {
+	status int
+	text   string
+	json   gin.H
+}
+
+func writePaymentCallbackResult(c *gin.Context, result paymentCallbackResult) {
+	if result.json != nil {
+		c.JSON(result.status, result.json)
+		return
+	}
+	c.String(result.status, result.text)
+}
+
+func handlePaymentCallback(c *gin.Context, providerCode string) paymentCallbackResult {
 	rawBody, err := io.ReadAll(c.Request.Body)
 	if err != nil {
 		if isRequestBodyTooLarge(err) {
-			c.Status(http.StatusRequestEntityTooLarge)
-			return
+			return paymentCallbackResult{status: http.StatusRequestEntityTooLarge}
 		}
-		fields := append(paymentCallbackLogFields(c, "", nil, kit.CodePaymentFailed), zap.Error(err))
-		if kit.Logger != nil {
-			kit.Logger.Error("payment callback read body failed", fields...)
+		logPaymentCallbackError(c, "", nil, "payment callback read body failed", err)
+		if providerCode == "alipay" {
+			return paymentCallbackResult{status: http.StatusBadRequest, text: "fail"}
 		}
-		c.JSON(http.StatusOK, gin.H{"code": "FAIL", "message": "read body failed"})
-		return
+		return paymentCallbackResult{status: http.StatusOK, json: gin.H{"code": "FAIL", "message": "read body failed"}}
 	}
 
 	channelCode := c.Param("channel_code")
 	if channelCode == "" {
-		channelCode = "wxpay"
+		channelCode = providerCode
 	}
-
-	// WeChat encrypts the merchant order number inside the notification. Use a
-	// bounded set of snapshot/live candidates and accept only the one whose
-	// provider signature verifies.
-	candidates, err := resolvePaymentCallbackProviderCandidates(rawBody, channelCode, "wxpay")
+	candidates, err := resolvePaymentCallbackProviderCandidates(rawBody, channelCode, providerCode)
 	if err != nil {
-		fields := append(paymentCallbackLogFields(c, channelCode, nil, kit.CodePaymentFailed), zap.Error(err))
-		if kit.Logger != nil {
-			kit.Logger.Error("payment callback channel config failed", fields...)
+		logPaymentCallbackError(c, channelCode, nil, "payment callback channel config failed", err)
+		if providerCode == "alipay" {
+			return paymentCallbackResult{status: http.StatusBadRequest, text: "fail"}
 		}
-		c.JSON(http.StatusOK, gin.H{"code": "FAIL", "message": "channel not found"})
-		return
+		return paymentCallbackResult{status: http.StatusOK, json: gin.H{"code": "FAIL", "message": "channel not found"}}
 	}
 
-	headers := make(map[string]string)
-	headers["Wechatpay-Timestamp"] = c.GetHeader("Wechatpay-Timestamp")
-	headers["Wechatpay-Nonce"] = c.GetHeader("Wechatpay-Nonce")
-	headers["Wechatpay-Signature"] = c.GetHeader("Wechatpay-Signature")
-	headers["Wechatpay-Serial"] = c.GetHeader("Wechatpay-Serial")
-	headers["Wechatpay-Signature-Type"] = c.GetHeader("Wechatpay-Signature-Type")
-
-	notification, channel, err := verifyPaymentCallbackWithCandidates(candidates, channelCode, "wxpay", rawBody, headers)
+	notification, channel, err := verifyPaymentCallbackWithCandidates(candidates, channelCode, providerCode, rawBody, paymentCallbackHeaders(c, providerCode))
 	if err != nil {
+		logPaymentCallbackVerificationError(c, channelCode, providerCode, err)
+		if providerCode == "alipay" {
+			return paymentCallbackResult{status: http.StatusBadRequest, text: "fail"}
+		}
+		message := "verification failed"
 		var providerErr *paymentCallbackProviderCreationError
 		if errors.As(err, &providerErr) {
-			fields := append(paymentCallbackLogFields(c, channelCode, nil, kit.CodePaymentFailed), zap.Error(providerErr.err))
-			if kit.Logger != nil {
-				kit.Logger.Error(paymentCallbackProviderCreationFailureText, fields...)
-			}
-			alertPaymentCallbackProviderCreationFailed(channelCode, "wxpay", providerErr.err)
-			c.JSON(http.StatusOK, gin.H{"code": "FAIL", "message": "provider error"})
-		} else {
-			fields := append(paymentCallbackLogFields(c, channelCode, nil, kit.CodePaymentFailed), zap.Error(err))
-			if kit.Logger != nil {
-				kit.Logger.Error("payment callback verification failed", fields...)
-			}
-			alertPaymentCallbackVerificationFailed(channelCode, "wxpay", err)
-			c.JSON(http.StatusOK, gin.H{"code": "FAIL", "message": "verification failed"})
+			message = "provider error"
 		}
+		return paymentCallbackResult{status: http.StatusOK, json: gin.H{"code": "FAIL", "message": message}}
+	}
+
+	if notification.Status == payment.PaymentStatusPaid {
+		if err := handlePaymentSuccessWithEvidence(notification, providerCode, channel.ID); err != nil {
+			logPaymentCallbackError(c, channelCode, notification, "payment callback success handling failed", err)
+			alertPaymentCallbackDeliveryFailed(channelCode, providerCode, notification, err)
+			if providerCode == "alipay" {
+				return paymentCallbackResult{status: http.StatusInternalServerError, text: "fail"}
+			}
+			return paymentCallbackResult{status: http.StatusOK, json: gin.H{"code": "FAIL", "message": "handle failed"}}
+		}
+	}
+	if providerCode == "alipay" {
+		return paymentCallbackResult{status: http.StatusOK, text: "success"}
+	}
+	return paymentCallbackResult{status: http.StatusOK, json: gin.H{"code": "SUCCESS", "message": "成功"}}
+}
+
+func paymentCallbackHeaders(c *gin.Context, providerCode string) map[string]string {
+	headers := make(map[string]string)
+	if providerCode == "alipay" {
+		for key, values := range c.Request.Header {
+			if len(values) > 0 {
+				headers[key] = values[0]
+			}
+		}
+		return headers
+	}
+	for _, key := range []string{"Wechatpay-Timestamp", "Wechatpay-Nonce", "Wechatpay-Signature", "Wechatpay-Serial", "Wechatpay-Signature-Type"} {
+		headers[key] = c.GetHeader(key)
+	}
+	return headers
+}
+
+func logPaymentCallbackError(c *gin.Context, channelCode string, notification *payment.PaymentNotification, message string, err error) {
+	fields := append(paymentCallbackLogFields(c, channelCode, notification, kit.CodePaymentFailed), zap.Error(err))
+	if kit.Logger != nil {
+		kit.Logger.Error(message, fields...)
+	}
+}
+
+func logPaymentCallbackVerificationError(c *gin.Context, channelCode, providerCode string, err error) {
+	var providerErr *paymentCallbackProviderCreationError
+	if errors.As(err, &providerErr) {
+		logPaymentCallbackError(c, channelCode, nil, paymentCallbackProviderCreationFailureText, providerErr.err)
+		alertPaymentCallbackProviderCreationFailed(channelCode, providerCode, providerErr.err)
 		return
 	}
+	logPaymentCallbackError(c, channelCode, nil, "payment callback verification failed", err)
+	alertPaymentCallbackVerificationFailed(channelCode, providerCode, err)
+}
 
-	// 处理支付成功
-	if notification.Status == payment.PaymentStatusPaid {
-		err = handlePaymentSuccessWithEvidence(notification, "wxpay", channel.ID)
-		if err != nil {
-			fields := append(paymentCallbackLogFields(c, channelCode, notification, kit.CodePaymentFailed), zap.Error(err))
-			if kit.Logger != nil {
-				kit.Logger.Error("payment callback success handling failed", fields...)
-			}
-			// 用户已付款但本地发货失败 —— 资金类静默故障，必须告警运维
-			alert.SendEvent("order.delivery_failed", alert.LevelCritical,
-				"payment_success_handler_failed:"+notification.OrderNo,
-				"支付成功但发货处理失败",
-				"用户已付款，但本地订单/发货事务失败，支付方将重试；若持续失败需运维介入",
-				alert.Field{Key: "order_no", Value: notification.OrderNo},
-				alert.Field{Key: "trade_no", Value: notification.TradeNo},
-				alert.Field{Key: "channel_code", Value: channelCode},
-				alert.Field{Key: "provider", Value: "wxpay"},
-				alert.Field{Key: "error", Value: err.Error()},
-			)
-			c.JSON(http.StatusOK, gin.H{"code": "FAIL", "message": "handle failed"})
-			return
-		}
-	}
-
-	// 返回成功
-	c.JSON(http.StatusOK, gin.H{"code": "SUCCESS", "message": "成功"})
+func alertPaymentCallbackDeliveryFailed(channelCode, providerCode string, notification *payment.PaymentNotification, err error) {
+	alert.SendEvent("order.delivery_failed", alert.LevelCritical,
+		"payment_success_handler_failed:"+notification.OrderNo,
+		"支付成功但发货处理失败",
+		"用户已付款，但本地订单/发货事务失败，支付方将重试；若持续失败需运维介入",
+		alert.Field{Key: "order_no", Value: notification.OrderNo},
+		alert.Field{Key: "trade_no", Value: notification.TradeNo},
+		alert.Field{Key: "channel_code", Value: channelCode},
+		alert.Field{Key: "provider", Value: providerCode},
+		alert.Field{Key: "error", Value: err.Error()},
+	)
 }
 
 type paymentCallbackProviderCreationError struct {

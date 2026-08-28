@@ -44,6 +44,14 @@ type OrderListResponse struct {
 	Items []adminShopOrderResponse `json:"items"`
 }
 
+const (
+	orderNotFoundError       = "订单不存在"
+	orderNotFoundOrDenied    = "订单不存在或无权访问"
+	orderAccessDenied        = "无权访问此应用"
+	orderOperationDenied     = "无权操作此订单"
+	orderStatusUpdateSuccess = "状态更新成功"
+)
+
 var validOrderStatusTransitions = map[string][]string{
 	models.OrderStatusPending:   {models.OrderStatusPaid, models.OrderStatusCancelled},
 	models.OrderStatusPaid:      {models.OrderStatusDelivered, models.OrderStatusCancelled},
@@ -72,7 +80,7 @@ func GetOrders(c *gin.Context) {
 
 	// 验证应用归属
 	if appID != "" && !verifyAppOwnership(c, appID) {
-		c.JSON(http.StatusForbidden, gin.H{"error": "无权访问此应用"})
+		c.JSON(http.StatusForbidden, gin.H{"error": orderAccessDenied})
 		return
 	}
 
@@ -126,7 +134,7 @@ func GetOrderStats(c *gin.Context) {
 
 	if appID != "" {
 		if !verifyAppOwnership(c, appID) {
-			c.JSON(http.StatusForbidden, gin.H{"error": "无权访问此应用"})
+			c.JSON(http.StatusForbidden, gin.H{"error": orderAccessDenied})
 			return
 		}
 		appIDs = []string{appID}
@@ -197,7 +205,7 @@ func GetOrder(c *gin.Context) {
 	orderService := serviceProvider().Order()
 	order, err := orderService.GetOrderByID(id)
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "订单不存在"})
+		c.JSON(http.StatusNotFound, gin.H{"error": orderNotFoundError})
 		return
 	}
 
@@ -536,12 +544,12 @@ func UpdateOrderStatus(c *gin.Context) {
 	orderService := serviceProvider().Order()
 	order, err := orderService.GetOrderByID(id)
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "订单不存在或无权访问"})
+		c.JSON(http.StatusNotFound, gin.H{"error": orderNotFoundOrDenied})
 		return
 	}
 
 	if !verifyAppOwnershipByAppID(c, order.AppID) {
-		c.JSON(http.StatusForbidden, gin.H{"error": "无权操作此订单"})
+		c.JSON(http.StatusForbidden, gin.H{"error": orderOperationDenied})
 		return
 	}
 
@@ -566,45 +574,54 @@ func UpdateOrderStatus(c *gin.Context) {
 		return
 	}
 
-	autoDeliver, err := shouldAutoDeliverOrder(orderService, order, req.Status)
+	change, err := executeOrderStatusChange(c.Request.Context(), orderService, order, req.Status, req.AdminRemark)
 	if err != nil {
-		handleOrderStatusUpdateError(c, order, req.Status, false, err)
+		handleOrderStatusUpdateError(c, order, req.Status, change.manualDelivery, err)
 		return
-	}
-
-	var finalStatus string
-	if autoDeliver {
-		if err := orderService.WithContext(c.Request.Context()).AutoDeliverPendingOrder(order, req.AdminRemark); err != nil {
-			handleOrderStatusUpdateError(c, order, req.Status, true, err)
-			return
-		}
-		finalStatus = models.OrderStatusDelivered
-	} else {
-		updates := buildOrderStatusUpdates(order, req.Status, req.AdminRemark, time.Now())
-		manualDelivery, err := applyOrderStatusUpdate(c.Request.Context(), orderService, order, req.Status, req.AdminRemark, updates)
-		if err != nil {
-			handleOrderStatusUpdateError(c, order, req.Status, manualDelivery, err)
-			return
-		}
-		finalStatus = updates["status"].(string)
 	}
 
 	kit.Logger.Info("更新订单状态成功",
 		zap.String("order_no", order.OrderID),
 		zap.String("old_status", order.Status),
-		zap.String("new_status", finalStatus),
+		zap.String("new_status", change.finalStatus),
 		zap.String("admin_remark", req.AdminRemark),
-		zap.Bool("auto_deliver", autoDeliver))
+		zap.Bool("auto_deliver", change.autoDeliver))
 
 	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
 		AppID:    order.AppID,
 		Module:   "order",
 		Action:   "status_change",
 		TargetID: order.OrderID,
-		Detail:   fmt.Sprintf("更新订单状态: %s -> %s", order.OrderID, finalStatus),
+		Detail:   fmt.Sprintf("更新订单状态: %s -> %s", order.OrderID, change.finalStatus),
 	})
 
-	c.JSON(http.StatusOK, gin.H{"message": "状态更新成功"})
+	c.JSON(http.StatusOK, gin.H{"message": orderStatusUpdateSuccess})
+}
+
+type orderStatusChangeResult struct {
+	finalStatus    string
+	autoDeliver    bool
+	manualDelivery bool
+}
+
+func executeOrderStatusChange(ctx context.Context, orderService *services.OrderService, order *models.Order, targetStatus, adminRemark string) (orderStatusChangeResult, error) {
+	autoDeliver, err := shouldAutoDeliverOrder(orderService, order, targetStatus)
+	if err != nil {
+		return orderStatusChangeResult{}, err
+	}
+	if autoDeliver {
+		if err := orderService.WithContext(ctx).AutoDeliverPendingOrder(order, adminRemark); err != nil {
+			return orderStatusChangeResult{autoDeliver: true, manualDelivery: true}, err
+		}
+		return orderStatusChangeResult{finalStatus: models.OrderStatusDelivered, autoDeliver: true}, nil
+	}
+	updates := buildOrderStatusUpdates(order, targetStatus, adminRemark, time.Now())
+	manualDelivery, err := applyOrderStatusUpdate(ctx, orderService, order, targetStatus, adminRemark, updates)
+	if err != nil {
+		return orderStatusChangeResult{manualDelivery: manualDelivery}, err
+	}
+	finalStatus, _ := updates["status"].(string)
+	return orderStatusChangeResult{finalStatus: finalStatus, manualDelivery: manualDelivery}, nil
 }
 
 const ErrRefundSettlementConflictMessage = "退款状态只能通过退款申请、渠道结算或人工对账流程变更"
@@ -723,7 +740,7 @@ func UpdateOrderRemark(c *gin.Context) {
 	orderService := serviceProvider().Order()
 	order, err := orderService.GetOrderByID(id)
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "订单不存在"})
+		c.JSON(http.StatusNotFound, gin.H{"error": orderNotFoundError})
 		return
 	}
 
@@ -762,12 +779,12 @@ func DeleteOrder(c *gin.Context) {
 	orderService := serviceProvider().Order()
 	order, err := orderService.GetOrderByID(id)
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "订单不存在或无权访问"})
+		c.JSON(http.StatusNotFound, gin.H{"error": orderNotFoundOrDenied})
 		return
 	}
 
 	if !verifyAppOwnershipByAppID(c, order.AppID) {
-		c.JSON(http.StatusForbidden, gin.H{"error": "无权操作此订单"})
+		c.JSON(http.StatusForbidden, gin.H{"error": orderOperationDenied})
 		return
 	}
 
@@ -815,12 +832,12 @@ func DeliverOrder(c *gin.Context) {
 	orderService := serviceProvider().Order()
 	order, err := orderService.GetOrderByID(id)
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "订单不存在或无权访问"})
+		c.JSON(http.StatusNotFound, gin.H{"error": orderNotFoundOrDenied})
 		return
 	}
 
 	if !verifyAppOwnershipByAppID(c, order.AppID) {
-		c.JSON(http.StatusForbidden, gin.H{"error": "无权操作此订单"})
+		c.JSON(http.StatusForbidden, gin.H{"error": orderOperationDenied})
 		return
 	}
 

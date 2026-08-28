@@ -37,8 +37,15 @@ type SupplyOrderListResponse struct {
 	Items []models.SupplyOrder `json:"items"`
 }
 
-const supplyOrderQuantityValidationError = "供货数量必须在 1 到 1000 之间"
-const supplyOrderSnapshotInvalidError = "订单权益快照无效，请先修复或取消订单"
+const (
+	supplyOrderQuantityValidationError = "供货数量必须在 1 到 1000 之间"
+	supplyOrderSnapshotInvalidError    = "订单权益快照无效，请先修复或取消订单"
+	supplyOrderNotFoundError           = "订单不存在"
+	supplyOrderProcessingError         = "订单状态不允许处理"
+	supplyOrderSnapshotReviewError     = "订单快照待核对，请先修复或取消订单"
+	supplyOrderCannotCancelError       = "只能取消待处理或快照待核对的失败订单"
+	supplyOrderCannotDeleteError       = "只能删除待处理或失败的订单"
+)
 
 // GetSupplyOrders 获取供货订单列表
 func GetSupplyOrders(c *gin.Context) {
@@ -102,7 +109,7 @@ func GetSupplyOrder(c *gin.Context) {
 
 	order, err := serviceProvider().AdminSupplyOrder().GetSupplyOrderByOrderNo(userID, id)
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "订单不存在"})
+		c.JSON(http.StatusNotFound, gin.H{"error": supplyOrderNotFoundError})
 		return
 	}
 
@@ -163,37 +170,21 @@ func CreateSupplyOrder(c *gin.Context) {
 		return
 	}
 
-	unitPrice := req.UnitPrice
-	productName := req.ProductName
-	productType := req.ProductType
-
-	if req.ProductID != "" {
-		product, err := supplyOrderService.FindActiveProductForApp(req.ProductID, req.AppID)
-		if err != nil {
-			if errors.Is(err, services.ErrSupplyOrderProductUnavailable) {
-				c.JSON(http.StatusBadRequest, gin.H{"error": "商品不存在或已下架"})
-				return
-			}
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "商品读取失败"})
+	details, err := resolveSupplyOrderProductDetails(supplyOrderService, req, agent)
+	if err != nil {
+		if errors.Is(err, services.ErrSupplyOrderProductUnavailable) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "商品不存在或已下架"})
 			return
 		}
-		if err := services.ValidateProductCardContract(services.ProductCardContractFromProduct(product)); err != nil {
+		if isProductCardContractError(err) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 			return
 		}
-		if productName == "" {
-			productName = product.Name
-		}
-		if productType == "" {
-			productType = product.Type
-		}
-		if unitPrice == 0 {
-			// 应用代理商折扣
-			unitPrice = product.Price * agent.DiscountRate / 100
-		}
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "商品读取失败"})
+		return
 	}
 
-	totalPrice := unitPrice * float64(req.Quantity)
+	totalPrice := details.unitPrice * float64(req.Quantity)
 
 	// 检查代理商余额是否充足
 	if agent.Balance < totalPrice {
@@ -205,10 +196,10 @@ func CreateSupplyOrder(c *gin.Context) {
 		AppID:       req.AppID,
 		AgentID:     req.AgentID,
 		ProductID:   req.ProductID,
-		ProductName: productName,
-		ProductType: productType,
+		ProductName: details.productName,
+		ProductType: details.productType,
 		Quantity:    req.Quantity,
-		UnitPrice:   unitPrice,
+		UnitPrice:   details.unitPrice,
 		Remark:      req.Remark,
 	})
 	if err != nil {
@@ -251,6 +242,40 @@ func CreateSupplyOrder(c *gin.Context) {
 	c.JSON(http.StatusOK, *order)
 }
 
+type supplyOrderProductDetails struct {
+	productName string
+	productType string
+	unitPrice   float64
+}
+
+func resolveSupplyOrderProductDetails(service *services.AdminSupplyOrderService, req CreateSupplyOrderRequest, agent *models.Agent) (supplyOrderProductDetails, error) {
+	details := supplyOrderProductDetails{
+		productName: req.ProductName,
+		productType: req.ProductType,
+		unitPrice:   req.UnitPrice,
+	}
+	if req.ProductID == "" {
+		return details, nil
+	}
+	product, err := service.FindActiveProductForApp(req.ProductID, req.AppID)
+	if err != nil {
+		return supplyOrderProductDetails{}, err
+	}
+	if err := services.ValidateProductCardContract(services.ProductCardContractFromProduct(product)); err != nil {
+		return supplyOrderProductDetails{}, err
+	}
+	if details.productName == "" {
+		details.productName = product.Name
+	}
+	if details.productType == "" {
+		details.productType = product.Type
+	}
+	if details.unitPrice == 0 {
+		details.unitPrice = product.Price * agent.DiscountRate / 100
+	}
+	return details, nil
+}
+
 // ProcessSupplyOrder 处理供货订单（生成卡密）
 func ProcessSupplyOrder(c *gin.Context) {
 	id := c.Param("id")
@@ -259,7 +284,7 @@ func ProcessSupplyOrder(c *gin.Context) {
 
 	order, err := supplyOrderService.GetSupplyOrderByOrderNo(userID, id)
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "订单不存在"})
+		c.JSON(http.StatusNotFound, gin.H{"error": supplyOrderNotFoundError})
 		return
 	}
 
@@ -296,11 +321,11 @@ func ProcessSupplyOrder(c *gin.Context) {
 
 func validateProcessSupplyOrder(c *gin.Context, order *models.SupplyOrder) bool {
 	if order.Status != models.SupplyOrderStatusPending {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "订单状态不允许处理"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": supplyOrderProcessingError})
 		return false
 	}
 	if order.SnapshotStatus != models.SupplyOrderSnapshotReady {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "订单快照待核对，请先修复或取消订单"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": supplyOrderSnapshotReviewError})
 		return false
 	}
 	if err := services.ValidateProductCardContract(services.ProductCardContractFromSupplyOrder(order)); err != nil {
@@ -332,7 +357,7 @@ func writeProcessSupplyOrderError(c *gin.Context, err error) {
 		return
 	}
 	if errors.Is(err, services.ErrSupplyOrderNotPending) {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "订单状态不允许处理"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": supplyOrderProcessingError})
 		return
 	}
 	if errors.Is(err, services.ErrSupplyOrderSnapshotNotReady) || isProductCardContractError(err) {
@@ -350,19 +375,19 @@ func CancelSupplyOrder(c *gin.Context) {
 
 	order, err := supplyOrderService.GetSupplyOrderByOrderNo(userID, id)
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "订单不存在"})
+		c.JSON(http.StatusNotFound, gin.H{"error": supplyOrderNotFoundError})
 		return
 	}
 
 	if order.Status != models.SupplyOrderStatusPending &&
 		(order.Status != models.SupplyOrderStatusFailed || order.SnapshotStatus != models.SupplyOrderSnapshotManualReview) {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "只能取消待处理或快照待核对的失败订单"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": supplyOrderCannotCancelError})
 		return
 	}
 
 	if err := supplyOrderService.CancelSupplyOrder(order, userID); err != nil {
 		if errors.Is(err, services.ErrSupplyOrderNotPending) {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "只能取消待处理或快照待核对的失败订单"})
+			c.JSON(http.StatusBadRequest, gin.H{"error": supplyOrderCannotCancelError})
 			return
 		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "代理商不存在"})
@@ -397,7 +422,7 @@ func RepairSupplyOrderSnapshot(c *gin.Context) {
 	supplyOrderService := serviceProvider().AdminSupplyOrder()
 	order, err := supplyOrderService.GetSupplyOrderByOrderNo(userID, c.Param("id"))
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "订单不存在"})
+		c.JSON(http.StatusNotFound, gin.H{"error": supplyOrderNotFoundError})
 		return
 	}
 
@@ -435,19 +460,19 @@ func DeleteSupplyOrder(c *gin.Context) {
 
 	order, err := supplyOrderService.GetSupplyOrderByOrderNo(userID, id)
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "订单不存在"})
+		c.JSON(http.StatusNotFound, gin.H{"error": supplyOrderNotFoundError})
 		return
 	}
 
 	// 只能删除待处理或失败的订单
 	if order.Status != models.SupplyOrderStatusPending && order.Status != models.SupplyOrderStatusFailed {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "只能删除待处理或失败的订单"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": supplyOrderCannotDeleteError})
 		return
 	}
 
 	if err := supplyOrderService.DeleteSupplyOrder(order); err != nil {
 		if errors.Is(err, services.ErrSupplyOrderNotDeletable) {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "只能删除待处理或失败的订单"})
+			c.JSON(http.StatusBadRequest, gin.H{"error": supplyOrderCannotDeleteError})
 			return
 		}
 		kit.Logger.Error("删除供货订单失败", zap.Error(err))
@@ -472,7 +497,7 @@ func RetrySupplyOrder(c *gin.Context) {
 
 	order, err := supplyOrderService.GetSupplyOrderByOrderNo(userID, id)
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "订单不存在"})
+		c.JSON(http.StatusNotFound, gin.H{"error": supplyOrderNotFoundError})
 		return
 	}
 
@@ -482,7 +507,7 @@ func RetrySupplyOrder(c *gin.Context) {
 		return
 	}
 	if order.SnapshotStatus != models.SupplyOrderSnapshotReady {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "订单快照待核对，请先修复或取消订单"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": supplyOrderSnapshotReviewError})
 		return
 	}
 
