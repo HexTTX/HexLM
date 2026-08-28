@@ -37,6 +37,17 @@ const (
 	clientUserAgentHeader = "User-Agent"
 )
 
+func clientDeviceIsBanned(appID, deviceID string) (bool, error) {
+	if deviceID == "" {
+		return false, nil
+	}
+	return CheckDeviceBlacklist(appID, deviceID)
+}
+
+func logClientQueryFailure(c *gin.Context, appID, queryType, target, deviceID, deviceInfo, clientVersion, message string, userID, username string, balanceTime, balancePoints int) {
+	CreateAuthQueryLog(appID, queryType, target, deviceID, c.ClientIP(), c.GetHeader(clientUserAgentHeader), deviceInfo, clientVersion, authQueryStatusFailed, message, userID, username, balanceTime, balancePoints)
+}
+
 // QueryAccountRequest 账号查询请求
 type QueryAccountRequest struct {
 	Username      string `json:"username" binding:"required"`
@@ -78,14 +89,10 @@ func ClientAccountCheck(c *gin.Context) {
 		}
 	}
 
-	deviceBanned := false
-	if req.DeviceID != "" {
-		isBanned, err := CheckDeviceBlacklist(app.AppID, req.DeviceID)
-		if err != nil {
-			kit.DeviceCheckFailed(c)
-			return
-		}
-		deviceBanned = isBanned
+	deviceBanned, err := clientDeviceIsBanned(app.AppID, req.DeviceID)
+	if err != nil {
+		kit.DeviceCheckFailed(c)
+		return
 	}
 
 	user, err := serviceProvider().ClientAuth().FindQueryAccount(app.AppID, req.Username)
@@ -200,9 +207,7 @@ func ClientQueryAccount(c *gin.Context) {
 
 	var req QueryAccountRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		// 记录查询日志
-		CreateAuthQueryLog(app.AppID, authQueryTypeAccount, req.Username, req.DeviceID, c.ClientIP(),
-			c.GetHeader(clientUserAgentHeader), req.DeviceInfo, req.ClientVersion, authQueryStatusFailed, "参数错误", "", "", 0, 0)
+		logClientQueryFailure(c, app.AppID, authQueryTypeAccount, req.Username, req.DeviceID, req.DeviceInfo, req.ClientVersion, "参数错误", "", "", 0, 0)
 		kit.ParamError(c)
 		return
 	}
@@ -210,9 +215,7 @@ func ClientQueryAccount(c *gin.Context) {
 	// 检查版本要求（如果配置了强制更新）
 	if app.ForceUpdate && req.ClientVersion != "" {
 		if err := ValidateClientVersion(app, req.ClientVersion); err != nil {
-			// 记录查询日志
-			CreateAuthQueryLog(app.AppID, authQueryTypeAccount, req.Username, req.DeviceID, c.ClientIP(),
-				c.GetHeader(clientUserAgentHeader), req.DeviceInfo, req.ClientVersion, authQueryStatusFailed, err.Error(), "", "", 0, 0)
+			logClientQueryFailure(c, app.AppID, authQueryTypeAccount, req.Username, req.DeviceID, req.DeviceInfo, req.ClientVersion, err.Error(), "", "", 0, 0)
 			kit.ParamErrorWithMessage(c, err.Error())
 			return
 		}
@@ -222,16 +225,12 @@ func ClientQueryAccount(c *gin.Context) {
 	if req.DeviceID != "" {
 		isBanned, err := CheckDeviceBlacklist(app.AppID, req.DeviceID)
 		if err != nil {
-			// 记录查询日志
-			CreateAuthQueryLog(app.AppID, authQueryTypeAccount, req.Username, req.DeviceID, c.ClientIP(),
-				c.GetHeader(clientUserAgentHeader), req.DeviceInfo, req.ClientVersion, authQueryStatusFailed, "设备检查失败", "", "", 0, 0)
+			logClientQueryFailure(c, app.AppID, authQueryTypeAccount, req.Username, req.DeviceID, req.DeviceInfo, req.ClientVersion, "设备检查失败", "", "", 0, 0)
 			kit.DeviceCheckFailed(c)
 			return
 		}
 		if isBanned {
-			// 记录查询日志
-			CreateAuthQueryLog(app.AppID, authQueryTypeAccount, req.Username, req.DeviceID, c.ClientIP(),
-				c.GetHeader(clientUserAgentHeader), req.DeviceInfo, req.ClientVersion, authQueryStatusFailed, "设备已被封禁", "", "", 0, 0)
+			logClientQueryFailure(c, app.AppID, authQueryTypeAccount, req.Username, req.DeviceID, req.DeviceInfo, req.ClientVersion, "设备已被封禁", "", "", 0, 0)
 			kit.DeviceBanned(c)
 			return
 		}
@@ -240,18 +239,14 @@ func ClientQueryAccount(c *gin.Context) {
 	// 查询账号
 	user, err := serviceProvider().ClientAuth().FindQueryAccount(app.AppID, req.Username)
 	if err != nil {
-		// 记录查询日志
-		CreateAuthQueryLog(app.AppID, authQueryTypeAccount, req.Username, req.DeviceID, c.ClientIP(),
-			c.GetHeader(clientUserAgentHeader), req.DeviceInfo, req.ClientVersion, authQueryStatusFailed, "账号不存在", "", "", 0, 0)
+		logClientQueryFailure(c, app.AppID, authQueryTypeAccount, req.Username, req.DeviceID, req.DeviceInfo, req.ClientVersion, "账号不存在", "", "", 0, 0)
 		kit.AccountNotExist(c)
 		return
 	}
 
 	// 检查账号是否被封禁
 	if user.Status == models.UserStatusBanned {
-		// 记录查询日志
-		CreateAuthQueryLog(app.AppID, authQueryTypeAccount, req.Username, req.DeviceID, c.ClientIP(),
-			c.GetHeader(clientUserAgentHeader), req.DeviceInfo, req.ClientVersion, authQueryStatusFailed, "账号已被封禁", user.UserID, user.Username, user.BalanceTime, user.BalancePoints)
+		logClientQueryFailure(c, app.AppID, authQueryTypeAccount, req.Username, req.DeviceID, req.DeviceInfo, req.ClientVersion, "账号已被封禁", user.UserID, user.Username, user.BalanceTime, user.BalancePoints)
 		kit.AccountDisabled(c)
 		return
 	}
@@ -319,14 +314,10 @@ func ClientCardCheck(c *gin.Context) {
 		}
 	}
 
-	deviceBanned := false
-	if req.DeviceID != "" {
-		isBanned, err := CheckDeviceBlacklist(app.AppID, req.DeviceID)
-		if err != nil {
-			kit.DeviceCheckFailed(c)
-			return
-		}
-		deviceBanned = isBanned
+	deviceBanned, err := clientDeviceIsBanned(app.AppID, req.DeviceID)
+	if err != nil {
+		kit.DeviceCheckFailed(c)
+		return
 	}
 
 	card, err := serviceProvider().ClientAuth().FindQueryCard(app.AppID, req.CardCode)
@@ -403,9 +394,7 @@ func ClientQueryCard(c *gin.Context) {
 
 	var req QueryCardRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		// 记录查询日志
-		CreateAuthQueryLog(app.AppID, "card", req.CardCode, req.DeviceID, c.ClientIP(),
-			c.GetHeader(clientUserAgentHeader), req.DeviceInfo, req.ClientVersion, "failed", "参数错误", "", "", 0, 0)
+		logClientQueryFailure(c, app.AppID, "card", req.CardCode, req.DeviceID, req.DeviceInfo, req.ClientVersion, "参数错误", "", "", 0, 0)
 		kit.ParamError(c)
 		return
 	}
@@ -413,9 +402,7 @@ func ClientQueryCard(c *gin.Context) {
 	// 检查版本要求（如果配置了强制更新）
 	if app.ForceUpdate && req.ClientVersion != "" {
 		if err := ValidateClientVersion(app, req.ClientVersion); err != nil {
-			// 记录查询日志
-			CreateAuthQueryLog(app.AppID, "card", req.CardCode, req.DeviceID, c.ClientIP(),
-				c.GetHeader(clientUserAgentHeader), req.DeviceInfo, req.ClientVersion, "failed", err.Error(), "", "", 0, 0)
+			logClientQueryFailure(c, app.AppID, "card", req.CardCode, req.DeviceID, req.DeviceInfo, req.ClientVersion, err.Error(), "", "", 0, 0)
 			kit.ParamErrorWithMessage(c, err.Error())
 			return
 		}
@@ -425,16 +412,12 @@ func ClientQueryCard(c *gin.Context) {
 	if req.DeviceID != "" {
 		isBanned, err := CheckDeviceBlacklist(app.AppID, req.DeviceID)
 		if err != nil {
-			// 记录查询日志
-			CreateAuthQueryLog(app.AppID, "card", req.CardCode, req.DeviceID, c.ClientIP(),
-				c.GetHeader(clientUserAgentHeader), req.DeviceInfo, req.ClientVersion, "failed", "设备检查失败", "", "", 0, 0)
+			logClientQueryFailure(c, app.AppID, "card", req.CardCode, req.DeviceID, req.DeviceInfo, req.ClientVersion, "设备检查失败", "", "", 0, 0)
 			kit.DeviceCheckFailed(c)
 			return
 		}
 		if isBanned {
-			// 记录查询日志
-			CreateAuthQueryLog(app.AppID, "card", req.CardCode, req.DeviceID, c.ClientIP(),
-				c.GetHeader(clientUserAgentHeader), req.DeviceInfo, req.ClientVersion, "failed", "设备已被封禁", "", "", 0, 0)
+			logClientQueryFailure(c, app.AppID, "card", req.CardCode, req.DeviceID, req.DeviceInfo, req.ClientVersion, "设备已被封禁", "", "", 0, 0)
 			kit.DeviceBanned(c)
 			return
 		}
@@ -443,9 +426,7 @@ func ClientQueryCard(c *gin.Context) {
 	// 查询卡密
 	card, err := serviceProvider().ClientAuth().FindQueryCard(app.AppID, req.CardCode)
 	if err != nil {
-		// 记录查询日志
-		CreateAuthQueryLog(app.AppID, "card", req.CardCode, req.DeviceID, c.ClientIP(),
-			c.GetHeader(clientUserAgentHeader), req.DeviceInfo, req.ClientVersion, "failed", "卡密不存在", "", "", 0, 0)
+		logClientQueryFailure(c, app.AppID, "card", req.CardCode, req.DeviceID, req.DeviceInfo, req.ClientVersion, "卡密不存在", "", "", 0, 0)
 		kit.CardNotExist(c)
 		return
 	}
@@ -453,9 +434,7 @@ func ClientQueryCard(c *gin.Context) {
 	// 检查卡密状态
 	if card.Status == models.CardStatusDisabled || card.Status == models.CardStatusExpired ||
 		(card.ExpiresAt != nil && !card.ExpiresAt.After(time.Now())) {
-		// 记录查询日志
-		CreateAuthQueryLog(app.AppID, "card", req.CardCode, req.DeviceID, c.ClientIP(),
-			c.GetHeader(clientUserAgentHeader), req.DeviceInfo, req.ClientVersion, "failed", "卡密已失效", "", "", card.TimeValue, card.PointsValue)
+		logClientQueryFailure(c, app.AppID, "card", req.CardCode, req.DeviceID, req.DeviceInfo, req.ClientVersion, "卡密已失效", "", "", card.TimeValue, card.PointsValue)
 		kit.CardExpired(c)
 		return
 	}
