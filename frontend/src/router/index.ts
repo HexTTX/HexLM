@@ -17,7 +17,7 @@
 import { createRouter, createWebHistory, useRoute, type RouteRecordRaw } from 'vue-router';
 import { h, type Component } from 'vue';
 
-import { menuItems } from '@/config/menu';
+import { menuItems, type MenuItem } from '@/config/menu';
 import { agentMenuItems } from '@/config/agent-menu';
 import { useUserStore } from '@/stores/user';
 import { useAppStore } from '@/stores/app';
@@ -148,37 +148,39 @@ const agentRootRoute: RouteRecordRaw = {
   ]
 };
 
-// 动态生成路由 - 后台
-menuItems.forEach(item => {
-  if (item.children) {
-    item.children.forEach(sub => {
-      const lazyLoader = componentMap[sub.path];
-      rootRoute.children?.push({
-        path: sub.path,
-        component: lazyLoader ?? PlaceholderComponent,
-        meta: { title: sub.title, preserveQueryState: sub.preserveQueryState }
+function appendChildRoute(parent: RouteRecordRaw, route: RouteRecordRaw): void {
+  parent.children?.push(route);
+}
+
+function appendMenuRoutes(
+  parent: RouteRecordRaw,
+  items: MenuItem[],
+  components: Record<string, LazyComponent>,
+  agentRoute = false,
+): void {
+  for (const item of items) {
+    for (const sub of item.children ?? []) {
+      const path = agentRoute ? sub.path.replace('/agent-portal/', '') : sub.path;
+      appendChildRoute(parent, {
+        path,
+        component: components[sub.path] ?? PlaceholderComponent,
+        meta: {
+          title: sub.title,
+          ...(agentRoute ? { isAgent: true } : { preserveQueryState: sub.preserveQueryState }),
+        },
       });
-    });
+    }
   }
-});
+}
+
+// 动态生成路由 - 后台
+appendMenuRoutes(rootRoute, menuItems, componentMap);
 
 // 动态生成路由 - 代理商
-agentMenuItems.forEach(item => {
-  if (item.children) {
-    item.children.forEach(sub => {
-      const lazyLoader = agentComponentMap[sub.path];
-      const relativePath = sub.path.replace('/agent-portal/', '');
-      agentRootRoute.children?.push({
-        path: relativePath,
-        component: lazyLoader ?? PlaceholderComponent,
-        meta: { title: sub.title, isAgent: true }
-      });
-    });
-  }
-});
+appendMenuRoutes(agentRootRoute, agentMenuItems, agentComponentMap, true);
 
 // 独立路由（不在菜单中显示但需要访问）
-rootRoute.children?.push({
+appendChildRoute(rootRoute, {
   path: '/apps/info',
   component: () => import('@/views/apps/AppInfo.vue'),
   meta: {
@@ -188,7 +190,7 @@ rootRoute.children?.push({
   }
 });
 
-rootRoute.children?.push({
+appendChildRoute(rootRoute, {
   path: '/apps/announcement',
   component: () => import('@/views/apps/AppAnnouncement.vue'),
   meta: {
@@ -197,7 +199,7 @@ rootRoute.children?.push({
   }
 });
 
-rootRoute.children?.push({
+appendChildRoute(rootRoute, {
   path: '/market/payment/add',
   component: () => import('@/views/market/PaymentChannelAdd.vue'),
   meta: {
@@ -206,7 +208,7 @@ rootRoute.children?.push({
   }
 });
 
-rootRoute.children?.push({
+appendChildRoute(rootRoute, {
   path: '/market/payment/edit/:id',
   component: () => import('@/views/market/PaymentChannelEdit.vue'),
   meta: {
@@ -215,7 +217,7 @@ rootRoute.children?.push({
   }
 });
 
-rootRoute.children?.push({
+appendChildRoute(rootRoute, {
   path: '/docs/sdk/:id',
   component: () => import('@/views/docs/DocsSdk.vue'),
   meta: {
