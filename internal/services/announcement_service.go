@@ -378,34 +378,12 @@ func (s *AnnouncementService) ExecuteAnnouncementTask(task *models.AnnouncementT
 	var targetCount int64
 	query := s.db.Model(&models.LicenseUser{}).
 		Where("app_id = ? AND status != ?", task.AppID, models.UserStatusBanned)
-
-	switch task.Target {
-	case "all":
-	case "online":
-		onlineUserIDs, err := s.distinctSessionUserIDs(task.AppID, "status = ?", models.SessionStatusOnline)
-		if err != nil {
-			return 0, err
-		}
-		if len(onlineUserIDs) == 0 {
-			return 0, nil
-		}
-		query = query.Where("user_id IN ?", onlineUserIDs)
-	case "vip":
-		query = query.Where("is_vip = ?", true)
-	case "version":
-		if task.TargetVersion == "" {
-			return 0, ErrAnnouncementTaskInvalidTarget
-		}
-		versionUserIDs, err := s.distinctSessionUserIDs(task.AppID, "version = ?", task.TargetVersion)
-		if err != nil {
-			return 0, err
-		}
-		if len(versionUserIDs) == 0 {
-			return 0, nil
-		}
-		query = query.Where("user_id IN ?", versionUserIDs)
-	default:
-		return 0, ErrAnnouncementTaskInvalidTarget
+	query, hasTargets, err := s.applyAnnouncementTaskTarget(query, task)
+	if err != nil {
+		return 0, err
+	}
+	if !hasTargets {
+		return 0, nil
 	}
 
 	if err := query.Count(&targetCount).Error; err != nil {
@@ -430,6 +408,35 @@ func (s *AnnouncementService) ExecuteAnnouncementTask(task *models.AnnouncementT
 	}
 
 	return targetCount, nil
+}
+
+func (s *AnnouncementService) applyAnnouncementTaskTarget(query *gorm.DB, task *models.AnnouncementTask) (*gorm.DB, bool, error) {
+	switch task.Target {
+	case "all":
+		return query, true, nil
+	case "vip":
+		return query.Where("is_vip = ?", true), true, nil
+	case "online", "version":
+		condition := "status = ?"
+		value := interface{}(models.SessionStatusOnline)
+		if task.Target == "version" {
+			if task.TargetVersion == "" {
+				return nil, false, ErrAnnouncementTaskInvalidTarget
+			}
+			condition = "version = ?"
+			value = task.TargetVersion
+		}
+		userIDs, err := s.distinctSessionUserIDs(task.AppID, condition, value)
+		if err != nil {
+			return nil, false, err
+		}
+		if len(userIDs) == 0 {
+			return query, false, nil
+		}
+		return query.Where("user_id IN ?", userIDs), true, nil
+	default:
+		return nil, false, ErrAnnouncementTaskInvalidTarget
+	}
 }
 
 // DeleteAnnouncementTask 删除公告任务。

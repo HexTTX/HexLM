@@ -175,20 +175,16 @@ func (s *AdminSupplyOrderService) GetSupplyOrderStats(userID, appID string) (Adm
 		return query
 	}
 
-	if err := scopedQuery().Count(&stats.Total).Error; err != nil {
-		return stats, err
-	}
-	if err := scopedQuery().Where(supplyOrderStatusPredicate, models.SupplyOrderStatusPending).Count(&stats.Pending).Error; err != nil {
-		return stats, err
-	}
-	if err := scopedQuery().Where(supplyOrderStatusPredicate, models.SupplyOrderStatusProcessing).Count(&stats.Processing).Error; err != nil {
-		return stats, err
-	}
-	if err := scopedQuery().Where(supplyOrderStatusPredicate, models.SupplyOrderStatusCompleted).Count(&stats.Completed).Error; err != nil {
-		return stats, err
-	}
-	if err := scopedQuery().Where(supplyOrderStatusPredicate, models.SupplyOrderStatusFailed).Count(&stats.Failed).Error; err != nil {
-		return stats, err
+	counts := []*int64{&stats.Total, &stats.Pending, &stats.Processing, &stats.Completed, &stats.Failed}
+	statuses := []string{"", models.SupplyOrderStatusPending, models.SupplyOrderStatusProcessing, models.SupplyOrderStatusCompleted, models.SupplyOrderStatusFailed}
+	for index, status := range statuses {
+		query := scopedQuery()
+		if status != "" {
+			query = query.Where(supplyOrderStatusPredicate, status)
+		}
+		if err := query.Count(counts[index]).Error; err != nil {
+			return stats, err
+		}
 	}
 	if err := scopedQuery().
 		Where(supplyOrderStatusPredicate, models.SupplyOrderStatusCompleted).

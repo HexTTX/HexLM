@@ -128,17 +128,16 @@ func (s *AgentPortalOrderService) ListProducts(agent *models.Agent, appID, keywo
 // GetProductStats 获取代理商品统计。
 func (s *AgentPortalOrderService) GetProductStats(appID string) (AgentPortalProductStats, error) {
 	var stats AgentPortalProductStats
-	if err := s.db.Model(&models.Product{}).Where("app_id = ?", appID).Count(&stats.Total).Error; err != nil {
-		return stats, err
-	}
-	if err := s.db.Model(&models.Product{}).Where("app_id = ? AND status = ?", appID, models.ProductStatusActive).Count(&stats.Active).Error; err != nil {
-		return stats, err
-	}
-	if err := s.db.Model(&models.Product{}).Where("app_id = ? AND status = ?", appID, models.ProductStatusInactive).Count(&stats.Inactive).Error; err != nil {
-		return stats, err
-	}
-	if err := s.db.Model(&models.Product{}).Where("app_id = ? AND status = ?", appID, models.ProductStatusSoldout).Count(&stats.Soldout).Error; err != nil {
-		return stats, err
+	productCounts := []*int64{&stats.Total, &stats.Active, &stats.Inactive, &stats.Soldout}
+	statuses := []string{"", models.ProductStatusActive, models.ProductStatusInactive, models.ProductStatusSoldout}
+	for index, status := range statuses {
+		query := s.db.Model(&models.Product{}).Where("app_id = ?", appID)
+		if status != "" {
+			query = query.Where("status = ?", status)
+		}
+		if err := query.Count(productCounts[index]).Error; err != nil {
+			return stats, err
+		}
 	}
 	var sales struct {
 		TotalSold    int64
