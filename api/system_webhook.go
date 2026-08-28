@@ -58,6 +58,11 @@ type SystemWebhookDeliveryListItemDTO struct {
 	ErrorMessage        string     `json:"error_message"`
 }
 
+const (
+	systemWebhookInvalidRequestMessage = "参数错误"
+	systemWebhookNotFoundMessage       = "网络钩子不存在"
+)
+
 type systemWebhookChannelRequest struct {
 	Name                 string                 `json:"name"`
 	Provider             string                 `json:"provider"`
@@ -102,7 +107,7 @@ func GetSystemWebhookChannel(c *gin.Context) {
 	channel, err := serviceProvider().SystemWebhook().GetChannel(c.Param("id"))
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			c.JSON(http.StatusNotFound, gin.H{"error": "网络钩子不存在"})
+			c.JSON(http.StatusNotFound, gin.H{"error": systemWebhookNotFoundMessage})
 			return
 		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "读取网络钩子失败"})
@@ -114,7 +119,7 @@ func GetSystemWebhookChannel(c *gin.Context) {
 func CreateSystemWebhookChannel(c *gin.Context) {
 	var req systemWebhookChannelRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "参数错误"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": systemWebhookInvalidRequestMessage})
 		return
 	}
 	if req.Name == "" || req.Provider == "" {
@@ -191,7 +196,7 @@ func CreateSystemWebhookChannel(c *gin.Context) {
 func UpdateSystemWebhookChannel(c *gin.Context) {
 	var req systemWebhookChannelRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "参数错误"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": systemWebhookInvalidRequestMessage})
 		return
 	}
 	if req.Config != nil {
@@ -199,7 +204,7 @@ func UpdateSystemWebhookChannel(c *gin.Context) {
 		if provider == "" {
 			channel, err := serviceProvider().SystemWebhook().GetChannel(c.Param("id"))
 			if err != nil {
-				c.JSON(http.StatusNotFound, gin.H{"error": "网络钩子不存在"})
+				c.JSON(http.StatusNotFound, gin.H{"error": systemWebhookNotFoundMessage})
 				return
 			}
 			provider = channel.Provider
@@ -236,7 +241,7 @@ func UpdateSystemWebhookChannel(c *gin.Context) {
 	channel, err := serviceProvider().SystemWebhook().UpdateChannel(c.Param("id"), updates)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			c.JSON(http.StatusNotFound, gin.H{"error": "网络钩子不存在"})
+			c.JSON(http.StatusNotFound, gin.H{"error": systemWebhookNotFoundMessage})
 			return
 		}
 		if errors.Is(err, services.ErrInvalidWebhookProvider) {
@@ -281,7 +286,7 @@ func SortSystemWebhookChannels(c *gin.Context) {
 			return
 		}
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			c.JSON(http.StatusNotFound, gin.H{"error": "网络钩子不存在"})
+			c.JSON(http.StatusNotFound, gin.H{"error": systemWebhookNotFoundMessage})
 			return
 		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "排序更新失败"})
@@ -301,7 +306,7 @@ func DeleteSystemWebhookChannel(c *gin.Context) {
 	channel, _ := serviceProvider().SystemWebhook().GetChannel(channelID)
 	if err := serviceProvider().SystemWebhook().DeleteChannel(channelID); err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			c.JSON(http.StatusNotFound, gin.H{"error": "网络钩子不存在"})
+			c.JSON(http.StatusNotFound, gin.H{"error": systemWebhookNotFoundMessage})
 			return
 		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "删除网络钩子失败"})

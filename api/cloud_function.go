@@ -46,6 +46,8 @@ const (
 	maxCloudAppConcurrency         = 10
 	maxCloudFunctionMemoryBytes    = 64 * 1024 * 1024
 	maxCloudFunctionResultBytes    = 1 * 1024 * 1024
+	cloudFunctionQueryError        = "查询失败"
+	cloudFunctionNotFoundError     = "云函数不存在"
 )
 
 func normalizeCloudFunctionTimeout(timeout int) int {
@@ -171,7 +173,7 @@ func GetCloudFunctions(c *gin.Context) {
 	userID, _ := getUserID(c)
 
 	if appID != "" && !verifyAppOwnership(c, appID) {
-		c.JSON(http.StatusForbidden, gin.H{"error": "无权访问此应用"})
+		c.JSON(http.StatusForbidden, gin.H{"error": appUnauthorizedAccessMessage})
 		return
 	}
 
@@ -180,7 +182,7 @@ func GetCloudFunctions(c *gin.Context) {
 		Status: status,
 	}, page, pageSize)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "查询失败"})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": cloudFunctionQueryError})
 		return
 	}
 
@@ -211,13 +213,13 @@ func GetCloudFunctionTriggerReconciliationCases(c *gin.Context) {
 	userID, _ := getUserID(c)
 
 	if appID != "" && !verifyAppOwnership(c, appID) {
-		c.JSON(http.StatusForbidden, gin.H{"error": "无权访问此应用"})
+		c.JSON(http.StatusForbidden, gin.H{"error": appUnauthorizedAccessMessage})
 		return
 	}
 
 	cases, err := serviceProvider().CloudManagement().WithContext(c.Request.Context()).ListCloudFunctionTriggerReconciliationCases(userID, appID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "查询失败"})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": cloudFunctionQueryError})
 		return
 	}
 
@@ -312,7 +314,7 @@ func UpdateCloudFunction(c *gin.Context) {
 	cloudService := serviceProvider().CloudManagement().WithContext(c.Request.Context())
 	item, err := cloudService.GetCloudFunctionForUser(id, userID)
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "云函数不存在"})
+		c.JSON(http.StatusNotFound, gin.H{"error": cloudFunctionNotFoundError})
 		return
 	}
 
@@ -398,7 +400,7 @@ func DeleteCloudFunction(c *gin.Context) {
 	cloudService := serviceProvider().CloudManagement().WithContext(c.Request.Context())
 	item, err := cloudService.GetCloudFunctionForUser(id, userID)
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "云函数不存在"})
+		c.JSON(http.StatusNotFound, gin.H{"error": cloudFunctionNotFoundError})
 		return
 	}
 
@@ -433,7 +435,7 @@ func RunCloudFunction(c *gin.Context) {
 	cloudService := serviceProvider().CloudManagement().WithContext(c.Request.Context())
 	item, err := cloudService.GetCloudFunctionForUser(id, userID)
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "云函数不存在"})
+		c.JSON(http.StatusNotFound, gin.H{"error": cloudFunctionNotFoundError})
 		return
 	}
 

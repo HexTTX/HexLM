@@ -34,6 +34,16 @@ type SessionListResponse struct {
 	Items []services.AdminSessionWithUser `json:"items"`
 }
 
+const sessionOperationForbiddenMessage = "无权操作"
+
+func requireSessionAppAccess(c *gin.Context, appID string) bool {
+	if appID == "" || verifyAppOwnership(c, appID) {
+		return true
+	}
+	c.JSON(http.StatusForbidden, gin.H{"error": appUnauthorizedAccessMessage})
+	return false
+}
+
 // GetSessions 获取会话列表（在线用户监控）
 func GetSessions(c *gin.Context) {
 	appID := c.Query("app_id")
@@ -52,9 +62,7 @@ func GetSessions(c *gin.Context) {
 		pageSize = 20
 	}
 
-	// 验证应用归属
-	if appID != "" && !verifyAppOwnership(c, appID) {
-		c.JSON(http.StatusForbidden, gin.H{"error": "无权访问此应用"})
+	if !requireSessionAppAccess(c, appID) {
 		return
 	}
 
@@ -90,11 +98,8 @@ func GetSessionStats(c *gin.Context) {
 	appID := c.Query("app_id")
 
 	userID, _ := getUserID(c)
-	if appID != "" {
-		if !verifyAppOwnership(c, appID) {
-			c.JSON(http.StatusForbidden, gin.H{"error": "无权访问此应用"})
-			return
-		}
+	if !requireSessionAppAccess(c, appID) {
+		return
 	}
 
 	sessionService := serviceProvider().Session()
@@ -128,7 +133,7 @@ func KickSession(c *gin.Context) {
 	}
 
 	if !verifyAppOwnershipByAppID(c, session.AppID) {
-		c.JSON(http.StatusForbidden, gin.H{"error": "无权操作"})
+		c.JSON(http.StatusForbidden, gin.H{"error": sessionOperationForbiddenMessage})
 		return
 	}
 
@@ -168,7 +173,7 @@ func KickUserSessions(c *gin.Context) {
 	}
 
 	if !verifyAppOwnershipByAppID(c, user.AppID) {
-		c.JSON(http.StatusForbidden, gin.H{"error": "无权操作"})
+		c.JSON(http.StatusForbidden, gin.H{"error": sessionOperationForbiddenMessage})
 		return
 	}
 
@@ -197,11 +202,8 @@ func CleanOfflineSessions(c *gin.Context) {
 	appID := c.Query("app_id")
 
 	userID, _ := getUserID(c)
-	if appID != "" {
-		if !verifyAppOwnership(c, appID) {
-			c.JSON(http.StatusForbidden, gin.H{"error": "无权访问此应用"})
-			return
-		}
+	if !requireSessionAppAccess(c, appID) {
+		return
 	}
 
 	sessionService := serviceProvider().Session()

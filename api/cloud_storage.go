@@ -51,10 +51,22 @@ func requireCloudStorageAppScope(c *gin.Context, appID string) bool {
 		return false
 	}
 	if !verifyAppOwnership(c, appID) {
-		c.JSON(http.StatusForbidden, gin.H{"error": "无权访问此应用"})
+		c.JSON(http.StatusForbidden, gin.H{"error": appUnauthorizedAccessMessage})
 		return false
 	}
 	return true
+}
+
+func requireCloudStorageItemScope(c *gin.Context, item *models.CloudStorage) bool {
+	if item.AppID == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "云存储记录缺少应用范围"})
+		return false
+	}
+	if verifyAppOwnership(c, item.AppID) {
+		return true
+	}
+	c.JSON(http.StatusForbidden, gin.H{"error": appUnauthorizedAccessMessage})
+	return false
 }
 
 // GetCloudStorageFiles 获取云存储文件列表
@@ -125,12 +137,7 @@ func DeleteCloudStorageFile(c *gin.Context) {
 			return
 		}
 	}
-	if item.AppID == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "云存储记录缺少应用范围"})
-		return
-	}
-	if !verifyAppOwnership(c, item.AppID) {
-		c.JSON(http.StatusForbidden, gin.H{"error": "无权访问此应用"})
+	if !requireCloudStorageItemScope(c, item) {
 		return
 	}
 
@@ -262,12 +269,7 @@ func UpdateCloudStorage(c *gin.Context) {
 		c.JSON(http.StatusNotFound, gin.H{"error": "文件不存在"})
 		return
 	}
-	if item.AppID == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "云存储记录缺少应用范围"})
-		return
-	}
-	if !verifyAppOwnership(c, item.AppID) {
-		c.JSON(http.StatusForbidden, gin.H{"error": "无权访问此应用"})
+	if !requireCloudStorageItemScope(c, item) {
 		return
 	}
 
