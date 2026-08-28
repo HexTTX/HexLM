@@ -28,6 +28,12 @@ import (
 	"go.uber.org/zap"
 )
 
+const (
+	agentPortalUnauthorizedAppMessage          = "无权访问此应用"
+	agentPortalUnauthorizedAppOperationMessage = "无权操作此应用"
+	agentPortalVerifyAppErrorMessage           = "验证应用权限失败"
+)
+
 func getCurrentAgent(c *gin.Context) (*models.Agent, bool) {
 	agent := middleware.GetAgentFromContext(c)
 	if agent == nil {
@@ -43,6 +49,29 @@ func getAgentAuthorizedApps(agent *models.Agent) ([]models.App, error) {
 
 func getAuthorizedAgentApp(agent *models.Agent, appID string) (*models.App, bool, error) {
 	return serviceProvider().AgentPortal().GetAuthorizedAppWithError(agent, appID)
+}
+
+// getAgentAuthorizedAppIDs resolves the agent's visible application scope.
+// A requested app narrows the scope after the same authorization check used by
+// write handlers; an empty request retains the full authorized set.
+func getAgentAuthorizedAppIDs(agent *models.Agent, requestedAppID string) ([]string, bool, error) {
+	apps, err := getAgentAuthorizedApps(agent)
+	if err != nil {
+		return nil, false, err
+	}
+	appIDs := make([]string, 0, len(apps))
+	for _, app := range apps {
+		appIDs = append(appIDs, app.AppID)
+	}
+	if requestedAppID == "" {
+		return appIDs, true, nil
+	}
+	if _, ok, err := getAuthorizedAgentApp(agent, requestedAppID); err != nil {
+		return nil, false, err
+	} else if !ok {
+		return nil, false, nil
+	}
+	return []string{requestedAppID}, true, nil
 }
 
 func GetAgentApps(c *gin.Context) {

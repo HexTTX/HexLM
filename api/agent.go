@@ -175,6 +175,12 @@ func isDuplicatedUsernameError(err error) bool {
 	return strings.Contains(errText, "unique constraint failed") || strings.Contains(errText, "duplicate")
 }
 
+func clearAgentStatsCache(userID string) {
+	if err := core.CacheDelete(fmt.Sprintf("agent_stats:%s", userID)); err != nil {
+		kit.Logger.Warn("清除代理商统计缓存失败", zap.Error(err))
+	}
+}
+
 // CreateAgent 创建代理商
 func CreateAgent(c *gin.Context) {
 	var req CreateAgentRequest
@@ -284,10 +290,7 @@ func CreateAgent(c *gin.Context) {
 		zap.String("username", agent.Username),
 		zap.Any("authorized_apps", agent.AuthorizedApps))
 
-	// 清除代理商统计缓存
-	if err := core.CacheDelete(fmt.Sprintf("agent_stats:%s", userID)); err != nil {
-		kit.Logger.Warn("清除代理商统计缓存失败", zap.Error(err))
-	}
+	clearAgentStatsCache(userID)
 
 	// 记录操作日志
 	logAgentOperation(c, userID, agent.AgentID, "create",
@@ -428,10 +431,7 @@ func UpdateAgent(c *gin.Context) {
 		agent = reloadedAgent
 	}
 
-	// 清除代理商统计缓存
-	if err := core.CacheDelete(fmt.Sprintf("agent_stats:%s", userID)); err != nil {
-		kit.Logger.Warn("清除代理商统计缓存失败", zap.Error(err))
-	}
+	clearAgentStatsCache(userID)
 
 	// 记录操作日志
 	logAgentOperation(c, userID, agent.AgentID, "update",
@@ -457,10 +457,7 @@ func DeleteAgent(c *gin.Context) {
 		return
 	}
 
-	// 清除代理商统计缓存
-	if err := core.CacheDelete(fmt.Sprintf("agent_stats:%s", userID)); err != nil {
-		kit.Logger.Warn("清除代理商统计缓存失败", zap.Error(err))
-	}
+	clearAgentStatsCache(userID)
 
 	// 记录操作日志（直接写入，因为上面的日志已经被删除）
 	if err := agentService.CreateOperationLog(&models.OperationLog{

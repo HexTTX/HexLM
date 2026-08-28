@@ -62,7 +62,7 @@ func GetAgentProducts(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "加载商品列表失败，请稍后再试"})
 		return
 	} else if !ok {
-		c.JSON(http.StatusForbidden, gin.H{"error": "无权访问此应用"})
+		c.JSON(http.StatusForbidden, gin.H{"error": agentPortalUnauthorizedAppMessage})
 		return
 	}
 
@@ -109,7 +109,7 @@ func GetAgentProductStats(c *gin.Context) {
 		return
 	}
 	if !ok || app == nil {
-		c.JSON(http.StatusForbidden, gin.H{"error": "无权访问此应用"})
+		c.JSON(http.StatusForbidden, gin.H{"error": agentPortalUnauthorizedAppMessage})
 		return
 	}
 
@@ -148,7 +148,7 @@ func GetAgentSupplyOrders(c *gin.Context) {
 		pageSize = 20
 	}
 
-	allowedApps, err := getAgentAuthorizedApps(agent)
+	allowedAppIDs, authorized, err := getAgentAuthorizedAppIDs(agent, appID)
 	if err != nil {
 		kit.Logger.Error(agentPortalAuthAppLoadError,
 			zap.String("agent_id", agent.AgentID),
@@ -157,21 +157,9 @@ func GetAgentSupplyOrders(c *gin.Context) {
 		return
 	}
 
-	allowedAppIDs := make([]string, 0, len(allowedApps))
-	for _, app := range allowedApps {
-		allowedAppIDs = append(allowedAppIDs, app.AppID)
-	}
-
-	if appID != "" {
-		if _, ok, authErr := getAuthorizedAgentApp(agent, appID); authErr != nil {
-			kit.Logger.Error(agentPortalAuthAppLoadError, zap.String("agent_id", agent.AgentID), zap.Error(authErr))
-			c.JSON(http.StatusInternalServerError, gin.H{"error": agentPortalSupplyOrdersLoadError})
-			return
-		} else if !ok {
-			c.JSON(http.StatusForbidden, gin.H{"error": "无权访问此应用"})
-			return
-		}
-		allowedAppIDs = []string{appID}
+	if !authorized {
+		c.JSON(http.StatusForbidden, gin.H{"error": agentPortalUnauthorizedAppMessage})
+		return
 	}
 
 	if len(allowedAppIDs) == 0 {
@@ -202,7 +190,7 @@ func GetAgentSupplyOrderStats(c *gin.Context) {
 
 	appID := strings.TrimSpace(c.Query("app_id"))
 
-	allowedApps, err := getAgentAuthorizedApps(agent)
+	allowedAppIDs, authorized, err := getAgentAuthorizedAppIDs(agent, appID)
 	if err != nil {
 		kit.Logger.Error(agentPortalAuthAppLoadError,
 			zap.String("agent_id", agent.AgentID),
@@ -211,21 +199,9 @@ func GetAgentSupplyOrderStats(c *gin.Context) {
 		return
 	}
 
-	allowedAppIDs := make([]string, 0, len(allowedApps))
-	for _, app := range allowedApps {
-		allowedAppIDs = append(allowedAppIDs, app.AppID)
-	}
-
-	if appID != "" {
-		if _, ok, authErr := getAuthorizedAgentApp(agent, appID); authErr != nil {
-			kit.Logger.Error(agentPortalAuthAppLoadError, zap.String("agent_id", agent.AgentID), zap.Error(authErr))
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "加载供货统计失败，请稍后再试"})
-			return
-		} else if !ok {
-			c.JSON(http.StatusForbidden, gin.H{"error": "无权访问此应用"})
-			return
-		}
-		allowedAppIDs = []string{appID}
+	if !authorized {
+		c.JSON(http.StatusForbidden, gin.H{"error": agentPortalUnauthorizedAppMessage})
+		return
 	}
 
 	if len(allowedAppIDs) == 0 {
@@ -275,10 +251,10 @@ func CreateAgentSupplyOrder(c *gin.Context) {
 
 	if _, ok, authErr := getAuthorizedAgentApp(agent, req.AppID); authErr != nil {
 		kit.Logger.Error(agentPortalAuthAppLoadError, zap.String("agent_id", agent.AgentID), zap.Error(authErr))
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "验证应用权限失败"})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": agentPortalVerifyAppErrorMessage})
 		return
 	} else if !ok {
-		c.JSON(http.StatusForbidden, gin.H{"error": "无权操作此应用"})
+		c.JSON(http.StatusForbidden, gin.H{"error": agentPortalUnauthorizedAppOperationMessage})
 		return
 	}
 

@@ -53,7 +53,7 @@ func GetAgentLicenseUsers(c *gin.Context) {
 		pageSize = 20
 	}
 
-	allowedApps, err := getAgentAuthorizedApps(agent)
+	allowedAppIDs, authorized, err := getAgentAuthorizedAppIDs(agent, appID)
 	if err != nil {
 		kit.Logger.Error("获取代理授权应用失败",
 			zap.String("agent_id", agent.AgentID),
@@ -62,21 +62,9 @@ func GetAgentLicenseUsers(c *gin.Context) {
 		return
 	}
 
-	allowedAppIDs := make([]string, 0, len(allowedApps))
-	for _, app := range allowedApps {
-		allowedAppIDs = append(allowedAppIDs, app.AppID)
-	}
-
-	if appID != "" {
-		if _, ok, authErr := getAuthorizedAgentApp(agent, appID); authErr != nil {
-			kit.Logger.Error("校验代理授权应用失败", zap.String("agent_id", agent.AgentID), zap.Error(authErr))
-			c.JSON(http.StatusInternalServerError, gin.H{"error": agentPortalUsersLoadError})
-			return
-		} else if !ok {
-			c.JSON(http.StatusForbidden, gin.H{"error": "无权访问此应用"})
-			return
-		}
-		allowedAppIDs = []string{appID}
+	if !authorized {
+		c.JSON(http.StatusForbidden, gin.H{"error": agentPortalUnauthorizedAppMessage})
+		return
 	}
 
 	if len(allowedAppIDs) == 0 {
@@ -134,11 +122,11 @@ func CreateAgentLicenseUser(c *gin.Context) {
 	app, ok, authErr := getAuthorizedAgentApp(agent, req.AppID)
 	if authErr != nil {
 		kit.Logger.Error("校验代理授权应用失败", zap.String("agent_id", agent.AgentID), zap.Error(authErr))
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "验证应用权限失败"})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": agentPortalVerifyAppErrorMessage})
 		return
 	}
 	if !ok {
-		c.JSON(http.StatusForbidden, gin.H{"error": "无权操作此应用"})
+		c.JSON(http.StatusForbidden, gin.H{"error": agentPortalUnauthorizedAppOperationMessage})
 		return
 	}
 
@@ -322,14 +310,10 @@ func BatchUpdateAgentLicenseUsers(c *gin.Context) {
 	req.UserIDs = uniqueAgentPortalBatchUserIDs(req.UserIDs)
 
 	// 获取授权应用列表
-	allowedApps, err := getAgentAuthorizedApps(agent)
+	allowedAppIDs, _, err := getAgentAuthorizedAppIDs(agent, "")
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "操作失败"})
 		return
-	}
-	allowedAppIDs := make([]string, 0, len(allowedApps))
-	for _, app := range allowedApps {
-		allowedAppIDs = append(allowedAppIDs, app.AppID)
 	}
 
 	switch req.Action {

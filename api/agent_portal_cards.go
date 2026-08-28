@@ -59,10 +59,10 @@ func CreateAgentCard(c *gin.Context) {
 		kit.Logger.Error("校验代理授权应用失败",
 			zap.String("agent_id", agent.AgentID),
 			zap.Error(authErr))
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "验证应用权限失败"})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": agentPortalVerifyAppErrorMessage})
 		return
 	} else if !ok {
-		c.JSON(http.StatusForbidden, gin.H{"error": "无权操作此应用"})
+		c.JSON(http.StatusForbidden, gin.H{"error": agentPortalUnauthorizedAppOperationMessage})
 		return
 	}
 
@@ -100,10 +100,10 @@ func BatchCreateAgentCards(c *gin.Context) {
 		kit.Logger.Error("校验代理授权应用失败",
 			zap.String("agent_id", agent.AgentID),
 			zap.Error(authErr))
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "验证应用权限失败"})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": agentPortalVerifyAppErrorMessage})
 		return
 	} else if !ok {
-		c.JSON(http.StatusForbidden, gin.H{"error": "无权操作此应用"})
+		c.JSON(http.StatusForbidden, gin.H{"error": agentPortalUnauthorizedAppOperationMessage})
 		return
 	}
 
