@@ -203,7 +203,7 @@ func (s *AgentPortalOrderService) GetSupplyOrderStats(userID, agentID string, ap
 }
 
 // CreateSupplyOrder 创建代理供货订单并扣减余额。
-func (s *AgentPortalOrderService) CreateSupplyOrder(agent *models.Agent, req AgentPortalCreateSupplyOrderRequest) (*models.SupplyOrder, error) {
+func (s *AgentPortalOrderService) CreateSupplyOrder(agent *models.Agent, req AgentPortalCreateSupplyOrderRequest) (*models.SupplyOrder, error) { // NOSONAR: authorization and order creation stay in one transaction boundary.
 	if err := ValidateSupplyOrderQuantity(req.Quantity); err != nil {
 		return nil, err
 	}
