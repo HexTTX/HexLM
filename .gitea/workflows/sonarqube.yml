@@ -11,6 +11,8 @@ jobs:
   frontend-coverage:
     name: Frontend Coverage
     runs-on: security
+    env:
+      NODE_OPTIONS: --max-old-space-size=4096
     steps:
       - name: Checkout repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -21,7 +23,7 @@ jobs:
         run: |
           set -euo pipefail
           npm ci
-          npm run test:coverage -- --run --minWorkers=2 --maxWorkers=2
+          npm run test:coverage -- --run --no-file-parallelism --minWorkers=1 --maxWorkers=1
           npm run build
           test -s coverage/lcov.info
           test -d dist

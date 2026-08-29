@@ -39,6 +39,8 @@ jobs:
   frontend:
     name: Frontend
     runs-on: security
+    env:
+      NODE_OPTIONS: --max-old-space-size=4096
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -56,4 +58,4 @@ jobs:
       - name: Run frontend tests
         working-directory: frontend
         shell: bash
-        run: npm run test -- --run
+        run: npm run test -- --run --no-file-parallelism --minWorkers=1 --maxWorkers=1
