@@ -29,7 +29,7 @@ import (
 	"gorm.io/gorm"
 )
 
-const invalidCredentialsMessage = "账号或密码错误，请检查后重试"
+const invalidCredentialsMessage = "账号或密码错误，请检查后重试" // #nosec G101 -- user-facing authentication error text, not a credential
 
 // LoginResult 登录结果
 type LoginResult struct {

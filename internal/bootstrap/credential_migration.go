@@ -34,8 +34,8 @@ import (
 
 const (
 	credentialMigrationPageSize    = 100
-	credentialMigrationOrderClause = "log_id ASC"
-	credentialMigrationIDPredicate = "log_id = ?"
+	credentialMigrationOrderClause = "log_id ASC" // #nosec G101 -- fixed SQL ordering clause, not a credential
+	credentialMigrationIDPredicate = "log_id = ?" // #nosec G101 -- fixed SQL predicate, not a credential
 )
 
 // migrateSensitiveCredentialStorage removes replayable values from historical

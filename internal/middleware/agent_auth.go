@@ -31,8 +31,8 @@ import (
 )
 
 const (
-	agentTokenAbuseEventType = "auth.token_abuse"
-	agentTokenAbuseTitle     = "Token 异常请求"
+	agentTokenAbuseEventType = "auth.token_abuse" // #nosec G101 -- stable audit event type, not a credential
+	agentTokenAbuseTitle     = "Token 异常请求"       // #nosec G101 -- user-facing audit title, not a credential
 )
 
 // AgentAuthMiddleware 代理商认证中间件

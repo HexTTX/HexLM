@@ -51,7 +51,7 @@ const (
 	securityKeyProductionMigration  = "production_migration"
 	securityKeyRedisRequired        = "redis_required"
 	securityNameAdminUser           = "管理员账号"
-	securityNameJWTSecret           = "JWT 密钥"
+	securityNameJWTSecret           = "JWT 密钥" // #nosec G101 -- configuration display label, not a credential
 	securityNameRSAPair             = "RSA 密钥对"
 	securityNameTLS                 = "HTTPS/TLS"
 	securityNameProductionMigration = "生产迁移策略"

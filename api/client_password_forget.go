@@ -41,7 +41,7 @@ type ForgetPasswordRequest struct {
 	ClientVersion      string `json:"client_version"`
 }
 
-const forgetPasswordUserInfoError = "用户信息获取失败"
+const forgetPasswordUserInfoError = "用户信息获取失败" // #nosec G101 -- user-facing error text, not a credential
 
 func prepareForgetPasswordRequest(c *gin.Context, app *models.App) (ForgetPasswordRequest, bool) {
 	var req ForgetPasswordRequest
