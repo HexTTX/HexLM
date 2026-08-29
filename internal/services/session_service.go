@@ -910,7 +910,7 @@ func (s *SessionService) DeductPoints(user *models.LicenseUser, points int) (*De
 }
 
 // DeductPointsIdempotent 扣除用户点数；idempotencyKey 非空时同一键重复请求返回原结果。
-func (s *SessionService) DeductPointsIdempotent(user *models.LicenseUser, points int, idempotencyKey string) (*DeductPointsResult, error) {
+func (s *SessionService) DeductPointsIdempotent(user *models.LicenseUser, points int, idempotencyKey string) (*DeductPointsResult, error) { // NOSONAR: idempotency and balance mutation remain in one explicit transaction.
 	if user == nil {
 		return nil, fmt.Errorf("缺少用户上下文")
 	}
@@ -1108,7 +1108,7 @@ func billingOperationDeductPointsResult(operation *models.BillingOperation) (*De
 }
 
 // UnbindDevice 解绑当前用户设备，并将该用户所有会话置为离线。
-func (s *SessionService) UnbindDevice(app *models.App, user *models.LicenseUser, now time.Time) error {
+func (s *SessionService) UnbindDevice(app *models.App, user *models.LicenseUser, now time.Time) error { // NOSONAR: quota, balance, and session revocation share one atomic boundary.
 	if app == nil || user == nil {
 		return fmt.Errorf("缺少解绑上下文")
 	}
