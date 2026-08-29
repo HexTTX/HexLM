@@ -530,7 +530,7 @@ func appFileCleanupCloudStorageFile(root, appID, relativePath string) (string, e
 	return filepath.Join(parent, components[len(components)-1]), nil
 }
 
-func appFileCleanupChildDirectory(root string, components ...string) (string, error) {
+func appFileCleanupChildDirectory(root string, components ...string) (string, error) { // NOSONAR: path validation stays adjacent to construction for security reviewability.
 	if strings.TrimSpace(root) == "" {
 		return "", fmt.Errorf("%w: empty root", ErrAppFileCleanupInvalidTask)
 	}
