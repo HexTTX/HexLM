@@ -43,6 +43,19 @@ const (
 
 	legacyDefaultJWTSecretDigest  = "74563747777d23f5c36a1c68968a131312f1e121cd45f6521c875d3a9cccdbd1"
 	legacyDefaultMasterSaltDigest = "f368b836407789f8efb78933c0ad7d5774904c84eb0dad34ef854f4d94e5ddde"
+
+	securityKeyAdminUser            = "admin_user"
+	securityKeyJWTSecret            = "jwt_secret"
+	securityKeyRSAPair              = "rsa_key_pair"
+	securityKeyTLS                  = "tls"
+	securityKeyProductionMigration  = "production_migration"
+	securityKeyRedisRequired        = "redis_required"
+	securityNameAdminUser           = "管理员账号"
+	securityNameJWTSecret           = "JWT 密钥"
+	securityNameRSAPair             = "RSA 密钥对"
+	securityNameTLS                 = "HTTPS/TLS"
+	securityNameProductionMigration = "生产迁移策略"
+	securityNameRedisRequired       = "Redis 必需模式"
 )
 
 type SecurityDiagnosticItem struct {
@@ -214,7 +227,7 @@ func isProductionEnvironment(environment string) bool {
 
 func isProductionFatalCheck(key string) bool {
 	switch key {
-	case "admin_user", "jwt_secret", "master_salt", "rsa_key_pair", "tls", "hsts", "production_migration", "redis_required":
+	case securityKeyAdminUser, securityKeyJWTSecret, "master_salt", securityKeyRSAPair, securityKeyTLS, "hsts", securityKeyProductionMigration, securityKeyRedisRequired:
 		return true
 	default:
 		return false
@@ -230,19 +243,19 @@ func checkInstallStatus(installed bool) SecurityDiagnosticItem {
 
 func checkAdminUser(input startupSecurityDiagnosticInput) SecurityDiagnosticItem {
 	if !input.Installed {
-		return skippedItem("admin_user", "管理员账号", "安装模式下跳过管理员账号检查")
+		return skippedItem(securityKeyAdminUser, securityNameAdminUser, "安装模式下跳过管理员账号检查")
 	}
 	if input.AdminUser == nil {
-		return warningItem("admin_user", "管理员账号", "管理员账号检查不可用", "确认数据库初始化成功后重启服务")
+		return warningItem(securityKeyAdminUser, securityNameAdminUser, "管理员账号检查不可用", "确认数据库初始化成功后重启服务")
 	}
 	hasAdmin, err := input.AdminUser()
 	if err != nil {
-		return warningItem("admin_user", "管理员账号", "读取管理员账号状态失败", "检查数据库连接和 users 表状态")
+		return warningItem(securityKeyAdminUser, securityNameAdminUser, "读取管理员账号状态失败", "检查数据库连接和 users 表状态")
 	}
 	if !hasAdmin {
-		return warningItem("admin_user", "管理员账号", "未检测到管理员账号", "通过安装向导或后台维护流程创建管理员账号")
+		return warningItem(securityKeyAdminUser, securityNameAdminUser, "未检测到管理员账号", "通过安装向导或后台维护流程创建管理员账号")
 	}
-	return okItem("admin_user", "管理员账号", "已检测到管理员账号")
+	return okItem(securityKeyAdminUser, securityNameAdminUser, "已检测到管理员账号")
 }
 
 func checkDatabaseConnection(input startupSecurityDiagnosticInput) SecurityDiagnosticItem {
@@ -262,15 +275,15 @@ func checkJWTSecret(secret string) SecurityDiagnosticItem {
 	secret = strings.TrimSpace(secret)
 	switch {
 	case secret == "":
-		return warningItem("jwt_secret", "JWT 密钥", "JWT secret 未配置", "在 config.yaml 的 jwt.secret 中配置至少 32 字符的随机密钥")
+		return warningItem(securityKeyJWTSecret, securityNameJWTSecret, "JWT secret 未配置", "在 config.yaml 的 jwt.secret 中配置至少 32 字符的随机密钥")
 	case securityDiagnosticValueDigest(secret) == legacyDefaultJWTSecretDigest:
-		return warningItem("jwt_secret", "JWT 密钥", "JWT secret 仍为默认值", "使用 openssl rand -base64 32 生成生产密钥并轮换 JWT")
+		return warningItem(securityKeyJWTSecret, securityNameJWTSecret, "JWT secret 仍为默认值", "使用 openssl rand -base64 32 生成生产密钥并轮换 JWT")
 	case len(secret) < 32:
-		return warningItem("jwt_secret", "JWT 密钥", "JWT secret 长度不足", "配置至少 32 字符的随机密钥")
+		return warningItem(securityKeyJWTSecret, securityNameJWTSecret, "JWT secret 长度不足", "配置至少 32 字符的随机密钥")
 	case !hasJWTSecretEntropy(secret):
-		return warningItem("jwt_secret", "JWT 密钥", "JWT secret 熵不足", "使用密码学安全随机源生成 JWT secret")
+		return warningItem(securityKeyJWTSecret, securityNameJWTSecret, "JWT secret 熵不足", "使用密码学安全随机源生成 JWT secret")
 	default:
-		return okItem("jwt_secret", "JWT 密钥", "JWT secret 已配置且长度满足要求")
+		return okItem(securityKeyJWTSecret, securityNameJWTSecret, "JWT secret 已配置且长度满足要求")
 	}
 }
 
@@ -311,24 +324,24 @@ func securityDiagnosticValueDigest(value string) string {
 
 func checkRSAKeyPair(input startupSecurityDiagnosticInput) SecurityDiagnosticItem {
 	if !input.Installed {
-		return skippedItem("rsa_key_pair", "RSA 密钥对", "安装模式下跳过 RSA 密钥对检查")
+		return skippedItem(securityKeyRSAPair, securityNameRSAPair, "安装模式下跳过 RSA 密钥对检查")
 	}
 	publicExists := input.FileExists(input.PublicKeyPath)
 	privateExists := input.FileExists(input.PrivateKeyPath)
 	if !publicExists || !privateExists {
-		return warningItem("rsa_key_pair", "RSA 密钥对", "RSA 公私钥文件不完整", "确认 data/hexlm_public.pem 和 data/hexlm_private.pem 存在且权限正确")
+		return warningItem(securityKeyRSAPair, securityNameRSAPair, "RSA 公私钥文件不完整", "确认 data/hexlm_public.pem 和 data/hexlm_private.pem 存在且权限正确")
 	}
-	return okItem("rsa_key_pair", "RSA 密钥对", "RSA 公私钥文件存在")
+	return okItem(securityKeyRSAPair, securityNameRSAPair, "RSA 公私钥文件存在")
 }
 
 func checkTLS(enabled, trustedProxyTLS bool) SecurityDiagnosticItem {
 	if enabled {
-		return okItem("tls", "HTTPS/TLS", "HTTPS/TLS 已启用")
+		return okItem(securityKeyTLS, securityNameTLS, "HTTPS/TLS 已启用")
 	}
 	if trustedProxyTLS {
-		return okItem("tls", "HTTPS/TLS", "HTTPS/TLS 由已配置可信反向代理终止")
+		return okItem(securityKeyTLS, securityNameTLS, "HTTPS/TLS 由已配置可信反向代理终止")
 	}
-	return warningItem("tls", "HTTPS/TLS", "HTTPS/TLS 未启用或证书不可用", "为生产环境配置 TLS 证书，或放在可信 HTTPS 反向代理后")
+	return warningItem(securityKeyTLS, securityNameTLS, "HTTPS/TLS 未启用或证书不可用", "为生产环境配置 TLS 证书，或放在可信 HTTPS 反向代理后")
 }
 
 func trustedReverseProxyTLSConfigured(mode string, proxies []string) bool {
@@ -378,25 +391,25 @@ func checkHSTS(enabled bool) SecurityDiagnosticItem {
 
 func checkProductionMigration(autoMigrate, autoSeed bool) SecurityDiagnosticItem {
 	if autoMigrate && autoSeed {
-		return warningItem("production_migration", "生产迁移策略", "database.auto_migrate 与 database.auto_seed 已开启", "生产发布前关闭 auto_migrate 和 auto_seed，改用版本化迁移流程")
+		return warningItem(securityKeyProductionMigration, securityNameProductionMigration, "database.auto_migrate 与 database.auto_seed 已开启", "生产发布前关闭 auto_migrate 和 auto_seed，改用版本化迁移流程")
 	}
 	if autoMigrate {
-		return warningItem("production_migration", "生产迁移策略", "database.auto_migrate 已开启", "生产发布前关闭 auto_migrate，改用独立迁移流程执行版本化迁移")
+		return warningItem(securityKeyProductionMigration, securityNameProductionMigration, "database.auto_migrate 已开启", "生产发布前关闭 auto_migrate，改用独立迁移流程执行版本化迁移")
 	}
 	if autoSeed {
-		return warningItem("production_migration", "生产迁移策略", "database.auto_seed 已开启", "生产发布前关闭 auto_seed，避免启动期写入种子数据")
+		return warningItem(securityKeyProductionMigration, securityNameProductionMigration, "database.auto_seed 已开启", "生产发布前关闭 auto_seed，避免启动期写入种子数据")
 	}
-	return okItem("production_migration", "生产迁移策略", "生产启动自动迁移和自动种子数据已关闭")
+	return okItem(securityKeyProductionMigration, securityNameProductionMigration, "生产启动自动迁移和自动种子数据已关闭")
 }
 
 func checkRequiredRedis(required, ready bool) SecurityDiagnosticItem {
 	if !required {
-		return okItem("redis_required", "Redis 必需模式", "Redis 未标记为必需，允许内存缓存回退")
+		return okItem(securityKeyRedisRequired, securityNameRedisRequired, "Redis 未标记为必需，允许内存缓存回退")
 	}
 	if !ready {
-		return warningItem("redis_required", "Redis 必需模式", "Redis 标记为必需但当前不可用", "检查 redis.enabled、redis.addr、网络连通性和认证配置，或关闭 redis.required 使用轻量内存回退")
+		return warningItem(securityKeyRedisRequired, securityNameRedisRequired, "Redis 标记为必需但当前不可用", "检查 redis.enabled、redis.addr、网络连通性和认证配置，或关闭 redis.required 使用轻量内存回退")
 	}
-	return okItem("redis_required", "Redis 必需模式", "Redis 必需模式已启用且连接可用")
+	return okItem(securityKeyRedisRequired, securityNameRedisRequired, "Redis 必需模式已启用且连接可用")
 }
 
 func okItem(key, name, message string) SecurityDiagnosticItem {

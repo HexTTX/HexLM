@@ -32,7 +32,11 @@ import (
 	"gorm.io/gorm/clause"
 )
 
-const credentialMigrationPageSize = 100
+const (
+	credentialMigrationPageSize    = 100
+	credentialMigrationOrderClause = "log_id ASC"
+	credentialMigrationIDPredicate = "log_id = ?"
+)
 
 // migrateSensitiveCredentialStorage removes replayable values from historical
 // one-time credential and card-audit records after the versioned schema change.
@@ -256,7 +260,7 @@ func migrateLegacyAuthQueryLogs() error {
 	var lastLogID string
 	for {
 		var logs []models.AuthQueryLog
-		err := core.DB.Where("log_id > ? AND query_type = ? AND target <> ''", lastLogID, "card").Order("log_id ASC").Limit(credentialMigrationPageSize).Find(&logs).Error
+		err := core.DB.Where("log_id > ? AND query_type = ? AND target <> ''", lastLogID, "card").Order(credentialMigrationOrderClause).Limit(credentialMigrationPageSize).Find(&logs).Error
 		if err != nil {
 			kit.Logger.Warn("migrate legacy auth query logs failed", zap.Error(err))
 			return fmt.Errorf("load legacy auth query logs: %w", err)
@@ -270,7 +274,7 @@ func migrateLegacyAuthQueryLogs() error {
 				lastLogID = log.LogID
 				continue
 			}
-			if err := core.DB.Model(&models.AuthQueryLog{}).Where("log_id = ?", log.LogID).Update("target", target).Error; err != nil {
+			if err := core.DB.Model(&models.AuthQueryLog{}).Where(credentialMigrationIDPredicate, log.LogID).Update("target", target).Error; err != nil {
 				kit.Logger.Warn("redact auth query log failed", zap.String("log_id", log.LogID), zap.Error(err))
 				return fmt.Errorf("redact auth query log %s: %w", log.LogID, err)
 			}
@@ -283,7 +287,7 @@ func migrateLegacyRechargeLogs() error {
 	var lastLogID string
 	for {
 		var logs []models.RechargeLog
-		err := core.DB.Where("log_id > ? AND card_code <> ''", lastLogID).Order("log_id ASC").Limit(credentialMigrationPageSize).Find(&logs).Error
+		err := core.DB.Where("log_id > ? AND card_code <> ''", lastLogID).Order(credentialMigrationOrderClause).Limit(credentialMigrationPageSize).Find(&logs).Error
 		if err != nil {
 			kit.Logger.Warn("migrate legacy recharge logs failed", zap.Error(err))
 			return fmt.Errorf("load legacy recharge logs: %w", err)
@@ -297,7 +301,7 @@ func migrateLegacyRechargeLogs() error {
 				lastLogID = log.LogID
 				continue
 			}
-			if err := core.DB.Model(&models.RechargeLog{}).Where("log_id = ?", log.LogID).Update("card_code", cardCode).Error; err != nil {
+			if err := core.DB.Model(&models.RechargeLog{}).Where(credentialMigrationIDPredicate, log.LogID).Update("card_code", cardCode).Error; err != nil {
 				kit.Logger.Warn("redact recharge log failed", zap.String("log_id", log.LogID), zap.Error(err))
 				return fmt.Errorf("redact recharge log %s: %w", log.LogID, err)
 			}
@@ -310,7 +314,7 @@ func migrateLegacyTransferLogs() error {
 	var lastLogID string
 	for {
 		var logs []models.TransferLog
-		err := core.DB.Where("log_id > ? AND transfer_type = ? AND (source <> '' OR target <> '' OR card_code <> '')", lastLogID, "card").Order("log_id ASC").Limit(credentialMigrationPageSize).Find(&logs).Error
+		err := core.DB.Where("log_id > ? AND transfer_type = ? AND (source <> '' OR target <> '' OR card_code <> '')", lastLogID, "card").Order(credentialMigrationOrderClause).Limit(credentialMigrationPageSize).Find(&logs).Error
 		if err != nil {
 			kit.Logger.Warn("migrate legacy transfer logs failed", zap.Error(err))
 			return fmt.Errorf("load legacy transfer logs: %w", err)
@@ -331,7 +335,7 @@ func migrateLegacyTransferLogs() error {
 				"target":    target,
 				"card_code": cardCode,
 			}
-			if err := core.DB.Model(&models.TransferLog{}).Where("log_id = ?", log.LogID).Updates(updates).Error; err != nil {
+			if err := core.DB.Model(&models.TransferLog{}).Where(credentialMigrationIDPredicate, log.LogID).Updates(updates).Error; err != nil {
 				kit.Logger.Warn("redact transfer log failed", zap.String("log_id", log.LogID), zap.Error(err))
 				return fmt.Errorf("redact transfer log %s: %w", log.LogID, err)
 			}

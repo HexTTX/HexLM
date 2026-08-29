@@ -40,6 +40,8 @@ var embeddedFrontendFS fs.FS
 
 const immutableFrontendAssetCacheControl = "public, max-age=31536000, immutable"
 const frontendIndexCacheControl = "no-cache, no-store, must-revalidate"
+const frontendIndexFilename = "index.html"
+const publicNotFoundMessage = "Not found"
 
 var reservedPublicPathPrefixes = []string{"/api", "/auth", "/client", "/assets", "/downloads"}
 
@@ -127,7 +129,7 @@ func frontendFSHasIndex(fsys fs.FS) bool {
 	if fsys == nil {
 		return false
 	}
-	stat, err := fs.Stat(fsys, "index.html")
+	stat, err := fs.Stat(fsys, frontendIndexFilename)
 	return err == nil && !stat.IsDir()
 }
 
@@ -140,7 +142,7 @@ func registerEmbeddedFrontend(r *gin.Engine, frontendFS fs.FS) {
 
 	r.NoRoute(func(c *gin.Context) {
 		if isReservedPublicPath(c.Request.URL.Path) {
-			c.JSON(http.StatusNotFound, gin.H{"error": "Not found"})
+			c.JSON(http.StatusNotFound, gin.H{"error": publicNotFoundMessage})
 			return
 		}
 		serveFrontendIndexFSFile(c, frontendFS)
@@ -157,7 +159,7 @@ func registerEmbeddedFrontendFile(r *gin.Engine, frontendFS fs.FS, routePath str
 
 func registerExternalFrontend(r *gin.Engine) {
 	webDir := config.GetWebDir()
-	indexFile := filepath.Join(webDir, "index.html")
+	indexFile := filepath.Join(webDir, frontendIndexFilename)
 	assetsDir := filepath.Join(webDir, "assets")
 
 	webStat, err := os.Stat(webDir)
@@ -175,7 +177,7 @@ func registerExternalFrontend(r *gin.Engine) {
 	r.NoRoute(func(c *gin.Context) {
 		// API 请求返回 404
 		if isReservedPublicPath(c.Request.URL.Path) {
-			c.JSON(http.StatusNotFound, gin.H{"error": "Not found"})
+			c.JSON(http.StatusNotFound, gin.H{"error": publicNotFoundMessage})
 			return
 		}
 		serveFrontendIndexFile(c, indexFile)
@@ -210,7 +212,7 @@ func isReservedPublicPath(requestPath string) bool {
 func serveFrontendFSFile(c *gin.Context, frontendFS fs.FS, filename string) {
 	data, err := fs.ReadFile(frontendFS, filename)
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "Not found"})
+		c.JSON(http.StatusNotFound, gin.H{"error": publicNotFoundMessage})
 		return
 	}
 
@@ -223,7 +225,7 @@ func serveFrontendFSFile(c *gin.Context, frontendFS fs.FS, filename string) {
 
 func serveFrontendIndexFSFile(c *gin.Context, frontendFS fs.FS) {
 	setFrontendIndexCacheHeaders(c)
-	serveFrontendFSFile(c, frontendFS, "index.html")
+	serveFrontendFSFile(c, frontendFS, frontendIndexFilename)
 }
 
 func serveFrontendIndexFile(c *gin.Context, indexFile string) {

@@ -174,6 +174,7 @@ func newTickerSchedulerLifecycle(name string, interval time.Duration, work func(
 		interval = time.Second
 	}
 	if work == nil {
+		// A nil callback is an intentional disabled scheduler; keep its lifecycle cancellable.
 		work = func() {}
 	}
 	return &tickerSchedulerLifecycle{
@@ -262,7 +263,10 @@ func NewHTTPServerLifecycle(name string, server *http.Server) AppLifecycle {
 }
 
 func (s *httpServerLifecycle) Name() string { return s.name }
-func (s *httpServerLifecycle) Start()       { s.startOnce.Do(func() {}) }
+func (s *httpServerLifecycle) Start() {
+	// The HTTP server is started by the bootstrap listener; this lifecycle only owns shutdown.
+	s.startOnce.Do(func() {})
+}
 
 func (s *httpServerLifecycle) Stop() {
 	s.stopWithContext(context.Background())
