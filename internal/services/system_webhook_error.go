@@ -61,6 +61,16 @@ type webhookLocalizedError struct {
 	cause   error
 }
 
+const (
+	webhookMessageInvalidURL        = "渠道地址格式无效，请填写完整的 HTTP 或 HTTPS 地址。"
+	webhookMessageUnsupportedScheme = "渠道地址仅支持 HTTP 或 HTTPS。"
+	webhookMessageUserInfo          = "渠道地址不得包含用户名或密码。"
+	webhookMessagePrivateAddress    = "API 地址不安全，疑似劫持，请检查后重试"
+	webhookMessageNoResolvedAddress = "渠道地址未解析到可用公网 IP，请检查 DNS 或代理配置。"
+	webhookMessageDNS               = "无法解析渠道域名，请检查 DNS、域名或代理配置。"
+	webhookMessageAuthFailure       = "渠道认证或权限校验失败，请检查 Token、密钥或机器人权限。"
+)
+
 func (e *webhookDispatchError) Error() string {
 	if e == nil || e.cause == nil {
 		return string(e.kind)
@@ -181,33 +191,33 @@ var webhookLocalizedMessagesByKind = map[webhookDispatchErrorKind]string{ // #no
 	webhookDispatchErrorKindConfigMatrixCredentials:   "Matrix 服务器地址、房间 ID 和访问令牌不能为空。",
 	webhookDispatchErrorKindConfigUnsupportedProvider: "不支持的钩子渠道。",
 	webhookDispatchErrorKindConfigRequestBuild:        "渠道请求构建失败，请检查渠道配置。",
-	webhookDispatchErrorKindTargetInvalidURL:          "渠道地址格式无效，请填写完整的 HTTP 或 HTTPS 地址。",
-	webhookDispatchErrorKindTargetUnsupportedScheme:   "渠道地址仅支持 HTTP 或 HTTPS。",
-	webhookDispatchErrorKindTargetUserInfo:            "渠道地址不得包含用户名或密码。",
-	webhookDispatchErrorKindTargetPrivateAddress:      "API 地址不安全，疑似劫持，请检查后重试",
-	webhookDispatchErrorKindTargetNoResolvedAddress:   "渠道地址未解析到可用公网 IP，请检查 DNS 或代理配置。",
-	webhookDispatchErrorKindDNS:                       "无法解析渠道域名，请检查 DNS、域名或代理配置。",
+	webhookDispatchErrorKindTargetInvalidURL:          webhookMessageInvalidURL,
+	webhookDispatchErrorKindTargetUnsupportedScheme:   webhookMessageUnsupportedScheme,
+	webhookDispatchErrorKindTargetUserInfo:            webhookMessageUserInfo,
+	webhookDispatchErrorKindTargetPrivateAddress:      webhookMessagePrivateAddress,
+	webhookDispatchErrorKindTargetNoResolvedAddress:   webhookMessageNoResolvedAddress,
+	webhookDispatchErrorKindDNS:                       webhookMessageDNS,
 }
 
 var webhookDiagnosticMessageRules = []struct {
 	fragment string
 	message  string
 }{
-	{fragment: "private address", message: "API 地址不安全，疑似劫持，请检查后重试"},
-	{fragment: "no resolved address", message: "渠道地址未解析到可用公网 IP，请检查 DNS 或代理配置。"},
-	{fragment: "resolve webhook target", message: "无法解析渠道域名，请检查 DNS、域名或代理配置。"},
-	{fragment: "no such host", message: "无法解析渠道域名，请检查 DNS、域名或代理配置。"},
+	{fragment: "private address", message: webhookMessagePrivateAddress},
+	{fragment: "no resolved address", message: webhookMessageNoResolvedAddress},
+	{fragment: "resolve webhook target", message: webhookMessageDNS},
+	{fragment: "no such host", message: webhookMessageDNS},
 	{fragment: "timeout", message: "连接渠道超时，请检查网络或代理配置。"},
-	{fragment: "unsupported scheme", message: "渠道地址仅支持 HTTP 或 HTTPS。"},
-	{fragment: "user info is not allowed", message: "渠道地址不得包含用户名或密码。"},
-	{fragment: "invalid url", message: "渠道地址格式无效，请填写完整的 HTTP 或 HTTPS 地址。"},
+	{fragment: "unsupported scheme", message: webhookMessageUnsupportedScheme},
+	{fragment: "user info is not allowed", message: webhookMessageUserInfo},
+	{fragment: "invalid url", message: webhookMessageInvalidURL},
 	{fragment: "invalid webhook dispatch config", message: "渠道配置无效，请检查渠道配置。"},
 }
 
 var webhookHTTPStatusMessages = map[int]string{
 	400: "渠道返回 HTTP 400，请检查请求参数或消息格式。",
-	401: "渠道认证或权限校验失败，请检查 Token、密钥或机器人权限。",
-	403: "渠道认证或权限校验失败，请检查 Token、密钥或机器人权限。",
+	401: webhookMessageAuthFailure,
+	403: webhookMessageAuthFailure,
 	404: "渠道地址不存在，请检查 Webhook 地址或 API 路径。",
 	408: "渠道响应超时，请稍后重试。",
 	413: "渠道拒绝了过大的消息，请缩短消息内容。",
@@ -313,18 +323,18 @@ var webhookLocalizedErrorMessages = map[string]struct{}{
 	"渠道请求构建失败，请检查渠道配置。":                  {},
 	"渠道配置格式无效，请重新保存该渠道配置。":               {},
 	"渠道配置无效，请检查渠道配置。":                    {},
-	"渠道地址格式无效，请填写完整的 HTTP 或 HTTPS 地址。":   {},
-	"渠道地址仅支持 HTTP 或 HTTPS。":              {},
-	"渠道地址不得包含用户名或密码。":                    {},
-	"API 地址不安全，疑似劫持，请检查后重试":              {},
-	"渠道地址未解析到可用公网 IP，请检查 DNS 或代理配置。":     {},
-	"无法解析渠道域名，请检查 DNS、域名或代理配置。":          {},
+	webhookMessageInvalidURL:             {},
+	webhookMessageUnsupportedScheme:      {},
+	webhookMessageUserInfo:               {},
+	webhookMessagePrivateAddress:         {},
+	webhookMessageNoResolvedAddress:      {},
+	webhookMessageDNS:                    {},
 	"连接渠道超时，请检查网络或代理配置。":                 {},
 	"渠道 TLS 证书校验或握手失败，请检查证书和代理配置。":       {},
 	"渠道服务拒绝连接，请检查地址、端口或服务状态。":            {},
 	"无法连接渠道服务，请检查服务器网络或代理配置。":            {},
 	"渠道返回 HTTP 400，请检查请求参数或消息格式。":        {},
-	"渠道认证或权限校验失败，请检查 Token、密钥或机器人权限。":    {},
+	webhookMessageAuthFailure:            {},
 	"渠道地址不存在，请检查 Webhook 地址或 API 路径。":    {},
 	"渠道响应超时，请稍后重试。":                      {},
 	"渠道拒绝了过大的消息，请缩短消息内容。":                {},

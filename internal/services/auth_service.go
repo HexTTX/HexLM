@@ -29,6 +29,8 @@ import (
 	"gorm.io/gorm"
 )
 
+const invalidCredentialsMessage = "账号或密码错误，请检查后重试"
+
 // LoginResult 登录结果
 type LoginResult struct {
 	UserID              string
@@ -103,7 +105,7 @@ func (s *AuthService) validateAdminLogin(username, password, ip string) (*LoginR
 			alert.Field{Key: "username", Value: username},
 			alert.Field{Key: "user_id", Value: user.UserID},
 		)
-		return nil, &LoginError{Code: 401, Message: "账号或密码错误，请检查后重试"}, true
+		return nil, &LoginError{Code: 401, Message: invalidCredentialsMessage}, true
 	}
 
 	if loginErr := validateAdminAccountLoginState(user); loginErr != nil {
@@ -133,7 +135,7 @@ func (s *AuthService) validateAgentLogin(username, password string) (*LoginResul
 		}
 		kit.Logger.Warn("登录失败：用户不存在",
 			zap.String("username", username))
-		return nil, &LoginError{Code: 401, Message: "账号或密码错误，请检查后重试"}
+		return nil, &LoginError{Code: 401, Message: invalidCredentialsMessage}
 	}
 
 	// 先验证密码，再暴露代理状态，避免停用账号被用户名枚举。
@@ -148,7 +150,7 @@ func (s *AuthService) validateAgentLogin(username, password string) (*LoginResul
 			alert.Field{Key: "username", Value: username},
 			alert.Field{Key: "agent_id", Value: agent.AgentID},
 		)
-		return nil, &LoginError{Code: 401, Message: "账号或密码错误，请检查后重试"}
+		return nil, &LoginError{Code: 401, Message: invalidCredentialsMessage}
 	}
 
 	if agent.Status != models.AgentStatusActive {
