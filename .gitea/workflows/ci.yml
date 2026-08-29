@@ -58,4 +58,8 @@ jobs:
       - name: Run frontend tests
         working-directory: frontend
         shell: bash
-        run: npm run test -- --run --no-file-parallelism --minWorkers=1 --maxWorkers=1
+        run: |
+          set -euo pipefail
+          for shard in 1/2 2/2; do
+            npm run test -- --run --no-file-parallelism --minWorkers=1 --maxWorkers=1 --shard="$shard"
+          done

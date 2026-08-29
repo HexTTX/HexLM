@@ -23,7 +23,27 @@ jobs:
         run: |
           set -euo pipefail
           npm ci
-          npm run test:coverage -- --run --no-file-parallelism --minWorkers=1 --maxWorkers=1
+          rm -rf coverage
+          for shard in 1/2 2/2; do
+            coverage_dir="coverage/shard-${shard%/*}"
+            npm run test:coverage -- --run --no-file-parallelism --minWorkers=1 --maxWorkers=1 --shard="$shard" \
+              --coverage.reporter=json --coverage.reportsDirectory="$coverage_dir"
+          done
+          node --input-type=commonjs <<'NODE'
+          const fs = require('node:fs')
+          const libReport = require('istanbul-lib-report')
+          const reports = require('istanbul-reports')
+          const { createCoverageMap } = require('istanbul-lib-coverage')
+
+          const coverageMap = createCoverageMap({})
+          for (const directory of ['coverage/shard-1', 'coverage/shard-2']) {
+            const reportPath = `${directory}/coverage-final.json`
+            coverageMap.merge(JSON.parse(fs.readFileSync(reportPath, 'utf8')))
+          }
+          fs.writeFileSync('coverage/coverage-final.json', JSON.stringify(coverageMap.toJSON()))
+          const context = libReport.createContext({ dir: 'coverage', coverageMap })
+          reports.create('lcovonly').execute(context)
+          NODE
           npm run build
           test -s coverage/lcov.info
           test -d dist
