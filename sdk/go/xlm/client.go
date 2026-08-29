@@ -566,6 +566,71 @@ func (c *XlmClient) SetHeartbeatCallback(cb HeartbeatCallback) int {
 	return ResultOk
 }
 
+func (c *XlmClient) heartbeatWorker(wg *sync.WaitGroup, stop <-chan struct{}) {
+	defer wg.Done()
+	for {
+		r2, status := c.Heartbeat()
+		cb := c.recordHeartbeatResult(r2)
+		c.notifyHeartbeat(cb, r2, status)
+		if !c.waitHeartbeat(stop) {
+			return
+		}
+	}
+}
+
+func (c *XlmClient) recordHeartbeatResult(result int) HeartbeatCallback {
+	c.hbMu.Lock()
+	defer c.hbMu.Unlock()
+	if result == ResultOk {
+		c.hbFails = 0
+	} else {
+		c.hbFails++
+	}
+	return c.hbCb
+}
+
+func (c *XlmClient) notifyHeartbeat(cb HeartbeatCallback, result int, status HeartbeatStatus) {
+	if cb == nil {
+		return
+	}
+	var heartbeatStatus *HeartbeatStatus
+	if result == ResultOk {
+		heartbeatStatus = &status
+	}
+	var errInfo *ErrorInfo
+	if result != ResultOk {
+		lastErr := c.lastError()
+		errInfo = &lastErr
+	}
+	cb(result, heartbeatStatus, errInfo)
+}
+
+func (c *XlmClient) heartbeatDelay() time.Duration {
+	c.hbMu.Lock()
+	defer c.hbMu.Unlock()
+	delay := c.hbInterval
+	if delay <= 0 {
+		delay = 30
+	}
+	if c.hbFails >= 3 {
+		delay *= 4
+	} else if c.hbFails >= 2 {
+		delay *= 2
+	}
+	return time.Duration(delay) * time.Second
+}
+
+func (c *XlmClient) waitHeartbeat(stop <-chan struct{}) bool {
+	timer := time.NewTimer(c.heartbeatDelay())
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+		return true
+	case <-stop:
+		return false
+	}
+}
+
 func (c *XlmClient) StartHeartbeat() int {
 	c.hbMu.Lock()
 	if c.hbThread != nil {
@@ -581,49 +646,7 @@ func (c *XlmClient) StartHeartbeat() int {
 	c.hbThread = worker
 	c.hbMu.Unlock()
 
-	go func(wg *sync.WaitGroup, stop <-chan struct{}) {
-		defer wg.Done()
-		for {
-			r2, status := c.Heartbeat()
-			c.hbMu.Lock()
-			if r2 == ResultOk {
-				c.hbFails = 0
-			} else {
-				c.hbFails++
-			}
-			cb := c.hbCb
-			c.hbMu.Unlock()
-			if cb != nil {
-				var heartbeatStatus *HeartbeatStatus
-				if r2 == ResultOk {
-					heartbeatStatus = &status
-				}
-				var ei *ErrorInfo
-				if r2 != ResultOk {
-					lastErr := c.lastError()
-					ei = &lastErr
-				}
-				cb(r2, heartbeatStatus, ei)
-			}
-
-			c.hbMu.Lock()
-			delay := c.hbInterval
-			if delay <= 0 {
-				delay = 30
-			}
-			if c.hbFails >= 3 {
-				delay *= 4
-			} else if c.hbFails >= 2 {
-				delay *= 2
-			}
-			c.hbMu.Unlock()
-			select {
-			case <-time.After(time.Duration(delay) * time.Second):
-			case <-stop:
-				return
-			}
-		}
-	}(worker, stop)
+	go c.heartbeatWorker(worker, stop)
 	return ResultOk
 }
 

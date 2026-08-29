@@ -1,7 +1,7 @@
 import base64, hashlib, hmac, json, time, threading, uuid
 from typing import Optional
 
-from .models import *
+from .models import AccessDecision, Balance, HeartbeatStatus, ResetRequestInput
 from . import json_helper as jh
 from . import sign
 from .keystore import KeyStore
@@ -24,6 +24,8 @@ HEADER_RESPONSE_TIMESTAMP = "X-Timestamp"
 HEADER_RESPONSE_SIGNATURE = "X-Response-Sign"
 HEADER_CONTENT_TYPE = "Content-Type"
 PATH_CONFIG = "/public/client/config"
+DATA_BALANCE_TIME_PATH = "data.balance_time"
+DATA_BALANCE_POINTS_PATH = "data.balance_points"
 
 
 class XlmClient:
@@ -262,6 +264,12 @@ class XlmClient:
         if not username: self._set_err(1,"argument","required"); return 1
         return self.reset_request(ResetRequestInput(username=username))
 
+    def _login_balance(self, resp):
+        return Balance(
+            balance_time=jh.get_int(resp, DATA_BALANCE_TIME_PATH),
+            balance_points=jh.get_int(resp, DATA_BALANCE_POINTS_PATH),
+            heartbeat_interval=jh.get_int(resp, "data.heartbeat_interval"))
+
     def login_account(self, r):
         if not r.username or not r.password:
             self._set_err(1,"argument","required"); return 1,Balance()
@@ -271,10 +279,7 @@ class XlmClient:
         t = jh.get_string(resp,"data.token")
         if not t: self._set_err(3,"json","no token"); return 3,Balance()
         self._session_token.set(t)
-        balance = Balance(
-            balance_time=jh.get_int(resp,"data.balance_time"),
-            balance_points=jh.get_int(resp,"data.balance_points"),
-            heartbeat_interval=jh.get_int(resp,"data.heartbeat_interval"))
+        balance = self._login_balance(resp)
         if balance.heartbeat_interval > 0:
             self._hb_interval = balance.heartbeat_interval
         return 0,balance
@@ -293,8 +298,8 @@ class XlmClient:
         d.allowed = jh.get_bool(resp,"data.allowed")
         d.reason = jh.get_string(resp,"data.reason")
         d.action = jh.get_string(resp,"data.action")
-        d.balance_time = jh.get_int(resp,"data.balance_time")
-        d.balance_points = jh.get_int(resp,"data.balance_points")
+        d.balance_time = jh.get_int(resp, DATA_BALANCE_TIME_PATH)
+        d.balance_points = jh.get_int(resp, DATA_BALANCE_POINTS_PATH)
         d.quantity = jh.get_int(resp,"data.quantity",1)
         d.server_time = jh.get_int64(resp,"data.server_time")
         return 0,d
@@ -320,6 +325,28 @@ class XlmClient:
 
     def set_heartbeat_callback(self,cb): self._hb_callback = cb; return 0
 
+    @staticmethod
+    def _heartbeat_failure_count(result, failures):
+        return 0 if result == 0 else failures + 1
+
+    @staticmethod
+    def _heartbeat_delay(interval, failures):
+        base_interval = interval if interval > 0 else 30
+        if failures <= 1:
+            multiplier = 1
+        elif failures == 2:
+            multiplier = 2
+        else:
+            multiplier = 4
+        return base_interval * multiplier
+
+    def _notify_heartbeat(self, result, status):
+        if not self._hb_callback:
+            return
+        callback_status = status if result == 0 else None
+        callback_error = None if result == 0 else self._last_err
+        self._hb_callback(result, callback_status, callback_error)
+
     def start_heartbeat(self):
         if self._hb_thread and self._hb_thread.is_alive():
             self._set_err(5,"state","heartbeat running"); return 5
@@ -327,13 +354,9 @@ class XlmClient:
         def worker():
             while not self._hb_stop.is_set():
                 result,status = self.heartbeat()
-                if result == 0: self._hb_failures = 0
-                else: self._hb_failures += 1
-                if self._hb_callback:
-                    self._hb_callback(result,status if result == 0 else None,None if result == 0 else self._last_err)
-                interval = self._hb_interval if self._hb_interval > 0 else 30
-                d = interval * (1 if self._hb_failures <= 1 else 2 if self._hb_failures == 2 else 4)
-                if self._hb_stop.wait(d): break
+                self._hb_failures = self._heartbeat_failure_count(result, self._hb_failures)
+                self._notify_heartbeat(result, status)
+                if self._hb_stop.wait(self._heartbeat_delay(self._hb_interval, self._hb_failures)): break
         self._hb_thread = threading.Thread(target=worker,daemon=True)
         self._hb_thread.start()
         return 0
@@ -362,8 +385,8 @@ class XlmClient:
         result = self._check(resp)
         if result: return result,Balance()
         return 0,Balance(
-            balance_time=jh.get_int(resp,"data.balance_time"),
-            balance_points=jh.get_int(resp,"data.balance_points"),
+            balance_time=jh.get_int(resp, DATA_BALANCE_TIME_PATH),
+            balance_points=jh.get_int(resp, DATA_BALANCE_POINTS_PATH),
             heartbeat_interval=jh.get_int(resp,"data.heartbeat_interval",jh.get_int(resp,"data.next_heartbeat")),
         )
 
