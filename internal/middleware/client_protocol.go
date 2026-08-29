@@ -115,7 +115,10 @@ func VerifyRequestSignWithProtocol(input clientProtocolSignInput) bool {
 	if isClientProtocolV2(input.protocol) {
 		return verifyRequestSignV2(input.path, input.body, input.timestamp, input.nonce, input.signKey, input.providedSign)
 	}
-	return VerifyRequestSign(input.path, input.body, input.timestamp, input.nonce, input.signKey, input.providedSign, input.encryptionMode, input.edPublicKey)
+	return verifyLegacyRequestSign(legacyRequestSignInput{
+		path: input.path, body: input.body, timestamp: input.timestamp, nonce: input.nonce,
+		signKey: input.signKey, providedSign: input.providedSign,
+	})
 }
 
 func LightweightEncryptV2(plaintext []byte, versionKey, appID, timestamp string) ([]byte, error) {

@@ -68,10 +68,11 @@ const (
 	// Ed25519 签名大小
 	Ed25519SignatureSize = 64
 
-	dynamicAESContext      = "HEXLM-DYNAMIC-AES-128-GCM"
-	keyLifecycleHeaderName = "X-Key-Lifecycle"
-	keyLifecycleRequest    = "request"
-	keyLifecycleSession    = "session"
+	dynamicAESContext         = "HEXLM-DYNAMIC-AES-128-GCM"
+	keyLifecycleHeaderName    = "X-Key-Lifecycle"
+	keyLifecycleRequest       = "request"
+	keyLifecycleSession       = "session"
+	clientSessionInvalidError = "会话无效或已过期"
 )
 
 // ========== Nonce 缓存（防重放攻击）==========
@@ -765,21 +766,33 @@ var (
 
 // VerifyRequestSign 验证请求签名
 // 返回: 是否验证通过
-func VerifyRequestSign(path string, body []byte, timestamp, nonce, signKey, providedSign string, encryptionMode string, edPublicKey []byte) bool {
+func VerifyRequestSign(path string, body []byte, timestamp, nonce, signKey, providedSign string, encryptionMode string, edPublicKey []byte) bool { // NOSONAR: preserve the exported legacy signature while internal callers use a typed input.
+	return verifyLegacyRequestSign(legacyRequestSignInput{
+		path: path, body: body, timestamp: timestamp, nonce: nonce,
+		signKey: signKey, providedSign: providedSign,
+	})
+}
+
+type legacyRequestSignInput struct {
+	path, timestamp, nonce, signKey, providedSign string
+	body                                          []byte
+}
+
+func verifyLegacyRequestSign(input legacyRequestSignInput) bool {
 	// 空签名无效
-	if providedSign == "" {
+	if input.providedSign == "" {
 		return false
 	}
 
 	// 轻量/静态/动态模式：使用 Blake3 验证
-	if signKey == "" {
+	if input.signKey == "" {
 		return false
 	}
-	signData := []byte(path + string(body) + timestamp + nonce + signKey)
+	signData := []byte(input.path + string(input.body) + input.timestamp + input.nonce + input.signKey)
 	expectedHash := blake3Hash(signData)
 	expectedSign := hex.EncodeToString(expectedHash)
 	// 常量时间比较，防止时序侧信道泄露签名正确前缀
-	return subtle.ConstantTimeCompare([]byte(expectedSign), []byte(providedSign)) == 1
+	return subtle.ConstantTimeCompare([]byte(expectedSign), []byte(input.providedSign)) == 1
 }
 
 // ========== 客户端认证中间件 ==========
@@ -1322,18 +1335,18 @@ func SessionAuth() gin.HandlerFunc {
 		authContext, err := services.NewSessionService().BuildSessionAuthContext(token, GetAppFromContext(c))
 		if err != nil {
 			recordHeartbeatDiagnosticFailure(c, kit.HeartbeatDiagnosticStageSessionAuth, kit.HeartbeatDiagnosticReasonSessionAuthInvalidSession, http.StatusUnauthorized)
-			respondError(c, http.StatusUnauthorized, "会话无效或已过期")
+			respondError(c, http.StatusUnauthorized, clientSessionInvalidError)
 			return
 		}
 		if authContext == nil {
-			respondError(c, http.StatusUnauthorized, "会话无效或已过期")
+			respondError(c, http.StatusUnauthorized, clientSessionInvalidError)
 			return
 		}
 
 		switch authContext.Failure {
 		case services.SessionAuthFailureInvalidSession:
 			recordHeartbeatDiagnosticFailure(c, kit.HeartbeatDiagnosticStageSessionAuth, kit.HeartbeatDiagnosticReasonSessionAuthInvalidSession, http.StatusUnauthorized)
-			respondError(c, http.StatusUnauthorized, "会话无效或已过期")
+			respondError(c, http.StatusUnauthorized, clientSessionInvalidError)
 			return
 		case services.SessionAuthFailureExpiredSession:
 			recordHeartbeatDiagnosticFailure(c, kit.HeartbeatDiagnosticStageSessionAuth, kit.HeartbeatDiagnosticReasonSessionAuthExpiredSession, http.StatusUnauthorized)
