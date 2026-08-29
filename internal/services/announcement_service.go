@@ -168,64 +168,19 @@ func (s *AnnouncementService) ListClientAnnouncementsForAudience(appID string, n
 func (s *AnnouncementService) MarkClientAnnouncementReceipt(appID, userID, announcementID string, confirm bool, now time.Time) (*AnnouncementReceiptResult, error) {
 	var result AnnouncementReceiptResult
 	err := s.db.Transaction(func(tx *gorm.DB) error {
-		var announcement models.Announcement
-		if err := tx.Where("announcement_id = ? AND app_id = ? AND status = ?", announcementID, appID, models.AnnouncementStatusPublished).
-			Where("expires_at IS NULL OR expires_at > ?", now).
-			First(&announcement).Error; err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return ErrAnnouncementNotAvailable
-			}
+		announcement, err := findPublishedAnnouncement(tx, appID, announcementID, now)
+		if err != nil {
 			return err
 		}
 
-		var receipt models.AnnouncementReceipt
-		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
-			Where("announcement_id = ? AND user_id = ?", announcementID, userID).First(&receipt).Error
+		receipt, err := lockAnnouncementReceipt(tx, announcementID, userID)
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			receipt, err = createAnnouncementReceipt(tx, announcement, appID, userID, confirm, now)
+		} else if err == nil {
+			err = updateAnnouncementReceipt(tx, announcement, receipt, confirm, now)
+		}
 		if err != nil {
-			if !errors.Is(err, gorm.ErrRecordNotFound) {
-				return err
-			}
-			receipt = models.AnnouncementReceipt{
-				AppID:          appID,
-				AnnouncementID: announcementID,
-				UserID:         userID,
-				ReadAt:         &now,
-			}
-			if confirm {
-				receipt.ConfirmedAt = &now
-			}
-			if err := tx.Create(&receipt).Error; err != nil {
-				return err
-			}
-			if err := tx.Model(&announcement).Update("view_count", gorm.Expr("view_count + ?", 1)).Error; err != nil {
-				return err
-			}
-		} else {
-			updates := map[string]interface{}{}
-			if receipt.ReadAt == nil {
-				readResult := tx.Model(&models.AnnouncementReceipt{}).
-					Where("receipt_id = ? AND read_at IS NULL", receipt.ReceiptID).
-					Update("read_at", now)
-				if readResult.Error != nil {
-					return readResult.Error
-				}
-				if readResult.RowsAffected == 1 {
-					if err := tx.Model(&announcement).Update("view_count", gorm.Expr("view_count + ?", 1)).Error; err != nil {
-						return err
-					}
-				}
-			}
-			if confirm && receipt.ConfirmedAt == nil {
-				updates["confirmed_at"] = now
-			}
-			if len(updates) > 0 {
-				if err := tx.Model(&receipt).Updates(updates).Error; err != nil {
-					return err
-				}
-				if err := tx.Where("receipt_id = ?", receipt.ReceiptID).First(&receipt).Error; err != nil {
-					return err
-				}
-			}
+			return err
 		}
 
 		result = AnnouncementReceiptResult{
@@ -239,6 +194,78 @@ func (s *AnnouncementService) MarkClientAnnouncementReceipt(appID, userID, annou
 		return nil, err
 	}
 	return &result, nil
+}
+
+func findPublishedAnnouncement(tx *gorm.DB, appID, announcementID string, now time.Time) (*models.Announcement, error) {
+	var announcement models.Announcement
+	err := tx.Where("announcement_id = ? AND app_id = ? AND status = ?", announcementID, appID, models.AnnouncementStatusPublished).
+		Where("expires_at IS NULL OR expires_at > ?", now).
+		First(&announcement).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, ErrAnnouncementNotAvailable
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &announcement, nil
+}
+
+func lockAnnouncementReceipt(tx *gorm.DB, announcementID, userID string) (*models.AnnouncementReceipt, error) {
+	var receipt models.AnnouncementReceipt
+	err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+		Where("announcement_id = ? AND user_id = ?", announcementID, userID).
+		First(&receipt).Error
+	if err != nil {
+		return nil, err
+	}
+	return &receipt, nil
+}
+
+func createAnnouncementReceipt(tx *gorm.DB, announcement *models.Announcement, appID, userID string, confirm bool, now time.Time) (*models.AnnouncementReceipt, error) {
+	receipt := &models.AnnouncementReceipt{
+		AppID:          appID,
+		AnnouncementID: announcement.AnnouncementID,
+		UserID:         userID,
+		ReadAt:         &now,
+	}
+	if confirm {
+		receipt.ConfirmedAt = &now
+	}
+	if err := tx.Create(receipt).Error; err != nil {
+		return nil, err
+	}
+	if err := tx.Model(announcement).Update("view_count", gorm.Expr("view_count + ?", 1)).Error; err != nil {
+		return nil, err
+	}
+	return receipt, nil
+}
+
+func updateAnnouncementReceipt(tx *gorm.DB, announcement *models.Announcement, receipt *models.AnnouncementReceipt, confirm bool, now time.Time) error {
+	if receipt.ReadAt == nil {
+		readResult := tx.Model(&models.AnnouncementReceipt{}).
+			Where("receipt_id = ? AND read_at IS NULL", receipt.ReceiptID).
+			Update("read_at", now)
+		if readResult.Error != nil {
+			return readResult.Error
+		}
+		if readResult.RowsAffected == 1 {
+			if err := tx.Model(announcement).Update("view_count", gorm.Expr("view_count + ?", 1)).Error; err != nil {
+				return err
+			}
+		}
+	}
+
+	updates := map[string]interface{}{}
+	if confirm && receipt.ConfirmedAt == nil {
+		updates["confirmed_at"] = now
+	}
+	if len(updates) == 0 {
+		return nil
+	}
+	if err := tx.Model(receipt).Updates(updates).Error; err != nil {
+		return err
+	}
+	return tx.Where("receipt_id = ?", receipt.ReceiptID).First(receipt).Error
 }
 
 // ListAppAnnouncements 查询指定应用公告列表。
