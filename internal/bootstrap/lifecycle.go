@@ -265,7 +265,9 @@ func NewHTTPServerLifecycle(name string, server *http.Server) AppLifecycle {
 func (s *httpServerLifecycle) Name() string { return s.name }
 func (s *httpServerLifecycle) Start() {
 	// The HTTP server is started by the bootstrap listener; this lifecycle only owns shutdown.
-	s.startOnce.Do(func() {})
+	s.startOnce.Do(func() {
+		// Keep Start idempotent while leaving listener ownership with bootstrap.
+	})
 }
 
 func (s *httpServerLifecycle) Stop() {
