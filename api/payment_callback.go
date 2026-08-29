@@ -77,10 +77,7 @@ func handlePaymentCallback(c *gin.Context, providerCode string) paymentCallbackR
 		return paymentCallbackReadFailure(c, providerCode, err)
 	}
 
-	channelCode := c.Param("channel_code")
-	if channelCode == "" {
-		channelCode = providerCode
-	}
+	channelCode := paymentCallbackChannelCode(c, providerCode)
 	candidates, err := resolvePaymentCallbackProviderCandidates(rawBody, channelCode, providerCode)
 	if err != nil {
 		return paymentCallbackChannelFailure(c, providerCode, channelCode, err)
@@ -90,11 +87,23 @@ func handlePaymentCallback(c *gin.Context, providerCode string) paymentCallbackR
 	if err != nil {
 		return paymentCallbackVerificationFailure(c, providerCode, channelCode, err)
 	}
+	return completePaymentCallback(c, providerCode, channelCode, notification, channel)
+}
 
-	if notification.Status == payment.PaymentStatusPaid {
-		if err := handlePaymentSuccessWithEvidence(notification, providerCode, channel.ID); err != nil {
-			return paymentCallbackSuccessFailure(c, providerCode, channelCode, notification, err)
-		}
+func paymentCallbackChannelCode(c *gin.Context, providerCode string) string {
+	channelCode := c.Param("channel_code")
+	if channelCode != "" {
+		return channelCode
+	}
+	return providerCode
+}
+
+func completePaymentCallback(c *gin.Context, providerCode, channelCode string, notification *payment.PaymentNotification, channel *models.PaymentChannel) paymentCallbackResult {
+	if notification.Status != payment.PaymentStatusPaid {
+		return paymentCallbackSuccessResult(providerCode)
+	}
+	if err := handlePaymentSuccessWithEvidence(notification, providerCode, channel.ID); err != nil {
+		return paymentCallbackSuccessFailure(c, providerCode, channelCode, notification, err)
 	}
 	return paymentCallbackSuccessResult(providerCode)
 }

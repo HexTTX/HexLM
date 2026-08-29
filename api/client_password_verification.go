@@ -104,9 +104,8 @@ func SendVerificationCode(c *gin.Context) {
 }
 
 func parseVerificationCodeRequest(c *gin.Context, app *models.App) (verificationCodeRequest, bool, bool) {
-	var req verificationCodeRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		kit.ParamError(c)
+	req, ok := bindVerificationCodeRequest(c)
+	if !ok {
 		return req, false, false
 	}
 	if !appChallengeSceneEnabled(app, req.Type) {
@@ -124,6 +123,15 @@ func parseVerificationCodeRequest(c *gin.Context, app *models.App) (verification
 		return req, false, false
 	}
 	return req, isEmail, true
+}
+
+func bindVerificationCodeRequest(c *gin.Context) (verificationCodeRequest, bool) {
+	var req verificationCodeRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		kit.ParamError(c)
+		return req, false
+	}
+	return req, true
 }
 
 func normalizeVerificationMethod(c *gin.Context, requested string, isEmail bool) (string, bool) {

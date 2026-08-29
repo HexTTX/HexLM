@@ -117,11 +117,16 @@ func ClientResetRequest(c *gin.Context) {
 func availableResetMethods(app *models.App, user *models.LicenseUser) []gin.H {
 	available := make([]gin.H, 0)
 	for _, method := range strings.Split(app.AuthMethods, ",") {
-		if option, ok := resetMethodOption(strings.TrimSpace(method), app, user); ok {
-			available = append(available, option)
-		}
+		appendResetMethodOption(&available, strings.TrimSpace(method), app, user)
 	}
 	return available
+}
+
+func appendResetMethodOption(available *[]gin.H, method string, app *models.App, user *models.LicenseUser) {
+	option, ok := resetMethodOption(method, app, user)
+	if ok {
+		*available = append(*available, option)
+	}
 }
 
 func resetMethodOption(method string, app *models.App, user *models.LicenseUser) (gin.H, bool) {

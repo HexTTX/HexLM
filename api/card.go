@@ -818,37 +818,70 @@ func applyCardTypeUpdate(state *cardUpdateState, req UpdateCardRequest, updates 
 }
 
 func applyCardEntitlementUpdates(state *cardUpdateState, req UpdateCardRequest, updates map[string]interface{}) error {
-	if req.TimeValue != nil {
-		if *req.TimeValue < 0 {
-			return errors.New("时长不能小于 0")
-		}
-		state.timeValue = *req.TimeValue
-		updates["time_value"] = state.timeValue
+	if err := applyCardTimeUpdate(state, req.TimeValue, updates); err != nil {
+		return err
 	}
-	if req.IsPermanent != nil {
-		state.isPermanent = *req.IsPermanent
-		updates["is_permanent"] = state.isPermanent
+	applyCardPermanentUpdate(state, req.IsPermanent, updates)
+	if err := applyCardPointsUpdate(state, req.PointsValue, updates); err != nil {
+		return err
 	}
-	if req.PointsValue != nil {
-		if *req.PointsValue < 0 {
-			return errors.New("点数不能小于 0")
-		}
-		state.pointsValue = *req.PointsValue
-		updates["points_value"] = state.pointsValue
+	applyCardUnlimitedPointsUpdate(state, req.IsUnlimitedPoints, updates)
+	if err := applyCardUnbindQuotaUpdate(state, req.UnbindQuota, updates); err != nil {
+		return err
 	}
-	if req.IsUnlimitedPoints != nil {
-		state.isUnlimitedPoints = *req.IsUnlimitedPoints
-		updates["is_unlimited_points"] = state.isUnlimitedPoints
-	}
-	if req.UnbindQuota != nil {
-		if *req.UnbindQuota < 0 {
-			return errors.New("换绑次数不能小于 0")
-		}
-		state.unbindQuota = *req.UnbindQuota
-		updates["unbind_quota"] = state.unbindQuota
-	}
-
 	return applyNormalizedCardEntitlements(state, updates)
+}
+
+func applyCardTimeUpdate(state *cardUpdateState, value *int, updates map[string]interface{}) error {
+	if value == nil {
+		return nil
+	}
+	if *value < 0 {
+		return errors.New("时长不能小于 0")
+	}
+	state.timeValue = *value
+	updates["time_value"] = state.timeValue
+	return nil
+}
+
+func applyCardPermanentUpdate(state *cardUpdateState, value *bool, updates map[string]interface{}) {
+	if value == nil {
+		return
+	}
+	state.isPermanent = *value
+	updates["is_permanent"] = state.isPermanent
+}
+
+func applyCardPointsUpdate(state *cardUpdateState, value *int, updates map[string]interface{}) error {
+	if value == nil {
+		return nil
+	}
+	if *value < 0 {
+		return errors.New("点数不能小于 0")
+	}
+	state.pointsValue = *value
+	updates["points_value"] = state.pointsValue
+	return nil
+}
+
+func applyCardUnlimitedPointsUpdate(state *cardUpdateState, value *bool, updates map[string]interface{}) {
+	if value == nil {
+		return
+	}
+	state.isUnlimitedPoints = *value
+	updates["is_unlimited_points"] = state.isUnlimitedPoints
+}
+
+func applyCardUnbindQuotaUpdate(state *cardUpdateState, value *int, updates map[string]interface{}) error {
+	if value == nil {
+		return nil
+	}
+	if *value < 0 {
+		return errors.New("换绑次数不能小于 0")
+	}
+	state.unbindQuota = *value
+	updates["unbind_quota"] = state.unbindQuota
+	return nil
 }
 
 func applyNormalizedCardEntitlements(state *cardUpdateState, updates map[string]interface{}) error {
