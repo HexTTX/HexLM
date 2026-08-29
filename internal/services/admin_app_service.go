@@ -231,7 +231,7 @@ func (s *AdminAppService) ListAppsForUser(userID string) ([]models.App, error) {
 }
 
 // SortApps updates the persisted display order for all requested apps.
-func (s *AdminAppService) SortApps(userID string, orders []AppSortOrder) error {
+func (s *AdminAppService) SortApps(userID string, orders []AppSortOrder) error { // NOSONAR: each update remains in one transaction to preserve ordering guarantees.
 	if userID == "" || len(orders) == 0 {
 		return ErrInvalidAppSort
 	}
