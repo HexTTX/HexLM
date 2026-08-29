@@ -175,7 +175,7 @@ func (s *PaymentLimitService) SettleReservation(tx *gorm.DB, order *models.Order
 
 	var reservation models.PaymentLimitReservation
 	result := tx.Model(&models.PaymentLimitReservation{}).
-		Where("order_id = ? AND status = ?", order.OrderID, models.PaymentLimitReservationStatusReserved).
+		Where(serviceOrderIDStatusScope, order.OrderID, models.PaymentLimitReservationStatusReserved).
 		Updates(map[string]interface{}{
 			"status":     models.PaymentLimitReservationStatusSettled,
 			"updated_at": now,
@@ -224,7 +224,7 @@ func (s *PaymentLimitService) ReleaseReservation(tx *gorm.DB, order *models.Orde
 
 	var reservation models.PaymentLimitReservation
 	result := tx.Model(&models.PaymentLimitReservation{}).
-		Where("order_id = ? AND status = ?", order.OrderID, models.PaymentLimitReservationStatusReserved).
+		Where(serviceOrderIDStatusScope, order.OrderID, models.PaymentLimitReservationStatusReserved).
 		Updates(map[string]interface{}{
 			"status":     models.PaymentLimitReservationStatusReleased,
 			"updated_at": now,
@@ -327,7 +327,7 @@ func (s *PaymentLimitService) rebuildOrderReservation(order *models.Order, now t
 
 func (s *PaymentLimitService) rebuildPaymentChannel(tx *gorm.DB, order *models.Order) (*models.PaymentChannel, error) {
 	var app models.App
-	if err := tx.Select("user_id").Where("app_id = ?", order.AppID).First(&app).Error; err != nil {
+	if err := tx.Select("user_id").Where(serviceAppIDScope, order.AppID).First(&app).Error; err != nil {
 		return nil, err
 	}
 
@@ -821,7 +821,7 @@ func (s *PaymentLimitService) getBuyerDailyAmount(userID, username string) (floa
 	if userID != "" && username != "" {
 		query = query.Where("(user_id = ? OR username = ?)", userID, username)
 	} else if userID != "" {
-		query = query.Where("user_id = ?", userID)
+		query = query.Where(serviceUserIDScope, userID)
 	} else if username != "" {
 		query = query.Where("username = ?", username)
 	} else {
@@ -829,7 +829,7 @@ func (s *PaymentLimitService) getBuyerDailyAmount(userID, username string) (floa
 	}
 
 	err := query.
-		Select("COALESCE(SUM(total_amount), 0)").
+		Select(serviceSumTotalAmountExpression).
 		Scan(&total).Error
 
 	return total, err
@@ -849,7 +849,7 @@ func (s *PaymentLimitService) getChannelDailyAmount(channelID, channelOwner, cha
 			channelID,
 			[]string{models.OrderStatusPaid, models.OrderStatusDelivered, models.OrderStatusCompleted},
 			startMS, endMS).
-		Select("COALESCE(SUM(total_amount), 0)").
+		Select(serviceSumTotalAmountExpression).
 		Scan(&total).Error
 
 	return total, err
@@ -911,7 +911,7 @@ func (s *PaymentLimitService) getPlatformDailyAmount() (float64, error) {
 		Where("status IN ? AND paid_at_unix_ms >= ? AND paid_at_unix_ms < ?",
 			[]string{models.OrderStatusPaid, models.OrderStatusDelivered, models.OrderStatusCompleted},
 			startMS, endMS).
-		Select("COALESCE(SUM(total_amount), 0)").
+		Select(serviceSumTotalAmountExpression).
 		Scan(&total).Error
 
 	return total, err

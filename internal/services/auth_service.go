@@ -194,7 +194,7 @@ func (s *AuthService) UpdateLastLoginTime(userID string, isAgent bool, ips ...st
 		if len(ips) > 0 {
 			updates["last_login_ip"] = ips[0]
 		}
-		if err := s.db.Model(&models.User{}).Where("user_id = ?", userID).Updates(updates).Error; err != nil {
+		if err := s.db.Model(&models.User{}).Where(serviceUserIDScope, userID).Updates(updates).Error; err != nil {
 			kit.Logger.Error("登录成功但更新最后登录时间失败（管理员）",
 				zap.String("user_id", userID),
 				zap.Error(err))
@@ -252,7 +252,7 @@ func (s *AuthService) LogoutAdminSessionToken(tokenID string) error {
 func (s *AuthService) recordAdminLoginFailure(userID, ip string) {
 	now := time.Now()
 	if err := s.db.Model(&models.User{}).
-		Where("user_id = ?", userID).
+		Where(serviceUserIDScope, userID).
 		Updates(map[string]interface{}{
 			"failed_login_count":   gorm.Expr("failed_login_count + ?", 1),
 			"last_failed_login_at": &now,
@@ -305,7 +305,7 @@ func (s *AuthService) CheckPassword(hashedPassword, password string) bool {
 // GetAdminProfile 获取管理员个人资料。
 func (s *AuthService) GetAdminProfile(userID string) (*models.User, error) {
 	var user models.User
-	if err := s.db.Where("user_id = ?", userID).First(&user).Error; err != nil {
+	if err := s.db.Where(serviceUserIDScope, userID).First(&user).Error; err != nil {
 		return nil, err
 	}
 	return &user, nil

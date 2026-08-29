@@ -95,7 +95,7 @@ func (s *AdminPaymentService) ListPaymentChannels(userID string, filters AdminPa
 		pageSize = 20
 	}
 
-	query := s.applyPaymentChannelFilters(s.db.Model(&models.PaymentChannel{}).Where("user_id = ?", userID), filters)
+	query := s.applyPaymentChannelFilters(s.db.Model(&models.PaymentChannel{}).Where(serviceUserIDScope, userID), filters)
 
 	var total int64
 	if err := query.Count(&total).Error; err != nil {
@@ -116,7 +116,7 @@ func (s *AdminPaymentService) ListPaymentChannels(userID string, filters AdminPa
 // GetPaymentChannelForUser 读取管理员名下支付渠道。
 func (s *AdminPaymentService) GetPaymentChannelForUser(id, userID string) (*models.PaymentChannel, error) {
 	var item models.PaymentChannel
-	if err := s.db.Where("id = ? AND user_id = ?", id, userID).First(&item).Error; err != nil {
+	if err := s.db.Where(serviceIDUserScope, id, userID).First(&item).Error; err != nil {
 		return nil, err
 	}
 	return &item, nil
@@ -162,7 +162,7 @@ func (s *AdminPaymentService) SortPaymentChannels(userID string, orders []AdminP
 	return s.db.Transaction(func(tx *gorm.DB) error {
 		for _, order := range orders {
 			if err := tx.Model(&models.PaymentChannel{}).
-				Where("id = ? AND user_id = ?", order.ID, userID).
+				Where(serviceIDUserScope, order.ID, userID).
 				Update("sort_order", order.SortOrder).Error; err != nil {
 				return err
 			}
@@ -174,7 +174,7 @@ func (s *AdminPaymentService) SortPaymentChannels(userID string, orders []AdminP
 // ListPaymentChannelsForHealth 查询当前管理员支付渠道用于健康检查。
 func (s *AdminPaymentService) ListPaymentChannelsForHealth(userID string) ([]models.PaymentChannel, error) {
 	var channels []models.PaymentChannel
-	if err := s.db.Where("user_id = ?", userID).Order("sort_order ASC").Find(&channels).Error; err != nil {
+	if err := s.db.Where(serviceUserIDScope, userID).Order("sort_order ASC").Find(&channels).Error; err != nil {
 		return nil, err
 	}
 	return channels, nil
@@ -219,7 +219,7 @@ func (s *AdminPaymentService) ResolvePaymentChannelReconciliationCase(orderID, c
 func resolvePaymentChannelReconciliationCaseTx(tx *gorm.DB, orderID, channelID, userID string) (string, error) {
 	var reconciliationCase models.PaymentChannelReconciliationCase
 	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
-		Where("order_id = ? AND status = ?", orderID, models.PaymentChannelReconciliationStatusPending).First(&reconciliationCase).Error; err != nil {
+		Where(serviceOrderIDStatusScope, orderID, models.PaymentChannelReconciliationStatusPending).First(&reconciliationCase).Error; err != nil {
 		return "", ErrPaymentChannelReconciliationCaseNotFound
 	}
 	var order models.Order
@@ -227,7 +227,7 @@ func resolvePaymentChannelReconciliationCaseTx(tx *gorm.DB, orderID, channelID, 
 		return "", ErrPaymentChannelReconciliationCaseNotFound
 	}
 	var app models.App
-	if err := tx.Select("user_id").Where("app_id = ? AND user_id = ?", order.AppID, userID).First(&app).Error; err != nil {
+	if err := tx.Select("user_id").Where(serviceAppUserScope, order.AppID, userID).First(&app).Error; err != nil {
 		return "", ErrPaymentChannelReconciliationCaseNotFound
 	}
 	var channel models.PaymentChannel
@@ -270,7 +270,7 @@ func (s *AdminPaymentService) ListPromotions(userID string, filters AdminPromoti
 		pageSize = 20
 	}
 
-	query := s.applyPromotionFilters(s.db.Model(&models.Promotion{}).Where("user_id = ?", userID), filters)
+	query := s.applyPromotionFilters(s.db.Model(&models.Promotion{}).Where(serviceUserIDScope, userID), filters)
 
 	var total int64
 	if err := query.Count(&total).Error; err != nil {
@@ -278,7 +278,7 @@ func (s *AdminPaymentService) ListPromotions(userID string, filters AdminPromoti
 	}
 
 	var items []models.Promotion
-	if err := query.Order("created_at DESC").
+	if err := query.Order(serviceCreatedAtDescOrder).
 		Offset((page - 1) * pageSize).
 		Limit(pageSize).
 		Find(&items).Error; err != nil {
@@ -294,9 +294,9 @@ func (s *AdminPaymentService) GetPromotionStats(userID, appID string) (AdminProm
 	counts := []*int64{&stats.Total, &stats.Active, &stats.Ended, &stats.Draft}
 	statuses := []string{"", "active", "ended", "draft"}
 	for index, status := range statuses {
-		query := s.applyPromotionAppFilter(s.db.Model(&models.Promotion{}).Where("user_id = ?", userID), appID)
+		query := s.applyPromotionAppFilter(s.db.Model(&models.Promotion{}).Where(serviceUserIDScope, userID), appID)
 		if status != "" {
-			query = query.Where("status = ?", status)
+			query = query.Where(serviceStatusScope, status)
 		}
 		if err := query.Count(counts[index]).Error; err != nil {
 			return stats, err
@@ -419,7 +419,7 @@ func (s *AdminPaymentService) UpdatePromotionStatus(promotion *models.Promotion,
 
 func (s *AdminPaymentService) applyPaymentChannelFilters(query *gorm.DB, filters AdminPaymentChannelFilters) *gorm.DB {
 	if filters.Status != "" && filters.Status != "all" {
-		query = query.Where("status = ?", filters.Status)
+		query = query.Where(serviceStatusScope, filters.Status)
 	}
 	if filters.Type != "" && filters.Type != "all" {
 		query = query.Where("type = ?", filters.Type)
@@ -430,7 +430,7 @@ func (s *AdminPaymentService) applyPaymentChannelFilters(query *gorm.DB, filters
 func (s *AdminPaymentService) applyPromotionFilters(query *gorm.DB, filters AdminPromotionFilters) *gorm.DB {
 	query = s.applyPromotionAppFilter(query, filters.AppID)
 	if filters.Status != "" && filters.Status != "all" {
-		query = query.Where("status = ?", filters.Status)
+		query = query.Where(serviceStatusScope, filters.Status)
 	}
 	if filters.Type != "" && filters.Type != "all" {
 		query = query.Where("type = ?", filters.Type)

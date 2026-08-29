@@ -105,7 +105,7 @@ var (
 const (
 	orderServiceOrderIDScope     = "order_id = ?"
 	orderServiceAppStatusScope   = "app_id IN ? AND status = ?"
-	orderServiceOrderStatusScope = "order_id = ? AND status = ?"
+	orderServiceOrderStatusScope = serviceOrderIDStatusScope
 )
 
 var (
@@ -170,7 +170,7 @@ func (s *OrderService) GetStatusTimestampUpdates(status string) map[string]inter
 // ListOwnedAppIDs 查询管理员名下应用 ID。
 func (s *OrderService) ListOwnedAppIDs(userID string) ([]string, error) {
 	var appIDs []string
-	err := s.db.Model(&models.App{}).Where("user_id = ?", userID).Pluck("app_id", &appIDs).Error
+	err := s.db.Model(&models.App{}).Where(serviceUserIDScope, userID).Pluck("app_id", &appIDs).Error
 	return appIDs, err
 }
 
@@ -195,7 +195,7 @@ func (s *OrderService) ListOrders(params AdminOrderListParams) ([]models.Order, 
 	}
 
 	var orders []models.Order
-	if err := query.Order("created_at DESC").
+	if err := query.Order(serviceCreatedAtDescOrder).
 		Offset((params.Page - 1) * params.PageSize).
 		Limit(params.PageSize).
 		Find(&orders).Error; err != nil {
@@ -232,7 +232,7 @@ func (s *OrderService) GetOrderStats(appIDs []string, today time.Time) (AdminOrd
 	}
 	if err := s.db.Model(&models.Order{}).
 		Where(serviceAppIDsStatusScope, appIDs, models.OrderStatusCompleted).
-		Select("COALESCE(SUM(total_amount), 0)").
+		Select(serviceSumTotalAmountExpression).
 		Scan(&stats.TotalAmount).Error; err != nil {
 		return stats, err
 	}
@@ -243,7 +243,7 @@ func (s *OrderService) GetOrderStats(appIDs []string, today time.Time) (AdminOrd
 	}
 	if err := s.db.Model(&models.Order{}).
 		Where("app_id IN ? AND status = ? AND created_at >= ?", appIDs, models.OrderStatusCompleted, today).
-		Select("COALESCE(SUM(total_amount), 0)").
+		Select(serviceSumTotalAmountExpression).
 		Scan(&stats.TodayAmount).Error; err != nil {
 		return stats, err
 	}
@@ -711,7 +711,7 @@ func (s *OrderService) FindProductForApp(appID, productID string) (*models.Produ
 // FindLicenseUser 按授权用户 ID 查询用户。
 func (s *OrderService) FindLicenseUser(userID string) (*models.LicenseUser, error) {
 	var user models.LicenseUser
-	if err := s.db.Where("user_id = ?", userID).First(&user).Error; err != nil {
+	if err := s.db.Where(serviceUserIDScope, userID).First(&user).Error; err != nil {
 		return nil, err
 	}
 	return &user, nil
@@ -720,7 +720,7 @@ func (s *OrderService) FindLicenseUser(userID string) (*models.LicenseUser, erro
 // FindLicenseUserForApp 按应用 ID 和授权用户 ID 查询用户。
 func (s *OrderService) FindLicenseUserForApp(appID, userID string) (*models.LicenseUser, error) {
 	var user models.LicenseUser
-	if err := s.db.Where("app_id = ? AND user_id = ?", appID, userID).First(&user).Error; err != nil {
+	if err := s.db.Where(serviceAppUserScope, appID, userID).First(&user).Error; err != nil {
 		return nil, err
 	}
 	return &user, nil
@@ -768,7 +768,7 @@ func hasManualOrderControlledFacts(order *models.Order) bool {
 // FindApp 按应用 ID 查询应用。
 func (s *OrderService) FindApp(appID string) (*models.App, error) {
 	var app models.App
-	if err := s.db.Where("app_id = ?", appID).First(&app).Error; err != nil {
+	if err := s.db.Where(serviceAppIDScope, appID).First(&app).Error; err != nil {
 		return nil, err
 	}
 	return &app, nil
@@ -865,7 +865,7 @@ func (s *OrderService) orderAppIDWithStatus(orderID, status string) (string, boo
 
 func (s *OrderService) applyAdminOrderFilters(query *gorm.DB, params AdminOrderListParams) *gorm.DB {
 	if params.Status != "" && params.Status != "all" {
-		query = query.Where("status = ?", params.Status)
+		query = query.Where(serviceStatusScope, params.Status)
 	}
 	if params.PaymentMethod != "" && params.PaymentMethod != "all" {
 		query = query.Where("payment_method = ?", params.PaymentMethod)

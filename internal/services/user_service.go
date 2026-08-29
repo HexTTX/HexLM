@@ -341,7 +341,7 @@ func (s *UserService) UnfreezeUser(userID string) error {
 
 func (s *UserService) effectiveUserStatus(user models.LicenseUser) string {
 	var app models.App
-	if err := s.db.Select("billing_mode").Where("app_id = ?", user.AppID).First(&app).Error; err != nil {
+	if err := s.db.Select("billing_mode").Where(serviceAppIDScope, user.AppID).First(&app).Error; err != nil {
 		kit.Logger.Error("加载应用计费模式失败",
 			zap.String("app_id", user.AppID),
 			zap.String("user_id", user.UserID),

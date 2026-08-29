@@ -192,7 +192,7 @@ func (s *LicenseUserManagementService) ApplyEffectiveStatuses(users []models.Lic
 // EffectiveStatusForApp 按用户所属应用计费模式返回有效状态。
 func (s *LicenseUserManagementService) EffectiveStatusForApp(user models.LicenseUser) (string, error) {
 	var app models.App
-	if err := s.db.Select("billing_mode").Where("app_id = ?", user.AppID).First(&app).Error; err != nil {
+	if err := s.db.Select("billing_mode").Where(serviceAppIDScope, user.AppID).First(&app).Error; err != nil {
 		return user.Status, err
 	}
 	return licenseUserManagementEffectiveStatus(user, app.BillingMode), nil
@@ -493,7 +493,7 @@ func (s *LicenseUserManagementService) GrantTrial(user *models.LicenseUser, time
 func (s *LicenseUserManagementService) DeleteLicenseUser(user *models.LicenseUser) error {
 	var sessionTokens []string
 	if err := s.db.Transaction(func(tx *gorm.DB) error {
-		if err := lockLicenseUsersBeforeSessionMutation(tx, "user_id = ?", user.UserID); err != nil {
+		if err := lockLicenseUsersBeforeSessionMutation(tx, serviceUserIDScope, user.UserID); err != nil {
 			return err
 		}
 		if err := tx.Model(&models.Session{}).
@@ -642,12 +642,12 @@ func (s *LicenseUserManagementService) AdminResetPassword(user *models.LicenseUs
 			return err
 		}
 		if err := tx.Model(&models.Session{}).
-			Where("app_id = ? AND user_id = ?", user.AppID, user.UserID).
+			Where(serviceAppUserScope, user.AppID, user.UserID).
 			Pluck("session_token", &sessionTokens).Error; err != nil {
 			return err
 		}
 		return tx.Model(&models.Session{}).
-			Where("app_id = ? AND user_id = ?", user.AppID, user.UserID).
+			Where(serviceAppUserScope, user.AppID, user.UserID).
 			Update("status", models.SessionStatusOffline).Error
 	}); err != nil {
 		return err
@@ -679,12 +679,12 @@ func (s *LicenseUserManagementService) FreezeLicenseUser(user *models.LicenseUse
 			return err
 		}
 		if err := tx.Model(&models.Session{}).
-			Where("app_id = ? AND user_id = ?", user.AppID, user.UserID).
+			Where(serviceAppUserScope, user.AppID, user.UserID).
 			Pluck("session_token", &sessionTokens).Error; err != nil {
 			return err
 		}
 		return tx.Model(&models.Session{}).
-			Where("app_id = ? AND user_id = ?", user.AppID, user.UserID).
+			Where(serviceAppUserScope, user.AppID, user.UserID).
 			Update("status", models.SessionStatusOffline).Error
 	}); err != nil {
 		return err
@@ -754,7 +754,7 @@ func (s *LicenseUserManagementService) UnfreezeLicenseUser(user *models.LicenseU
 			return ErrLicenseUserManagementNotFrozen
 		}
 		var app models.App
-		if err := tx.Select("billing_mode").Where("app_id = ?", current.AppID).First(&app).Error; err != nil {
+		if err := tx.Select("billing_mode").Where(serviceAppIDScope, current.AppID).First(&app).Error; err != nil {
 			return err
 		}
 		statusUser := current

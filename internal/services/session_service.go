@@ -49,7 +49,7 @@ const (
 	heartbeatPersistCachePrefix = "session:heartbeat:persisted:"
 	heartbeatFreshCachePrefix   = "session:heartbeat:fresh:"
 	heartbeatPersistCacheTTL    = 2 * maxHeartbeatPersistInterval
-	sessionUserIDCondition      = "user_id = ?"
+	sessionUserIDCondition      = serviceUserIDScope
 )
 
 type SessionAuthFailure string
@@ -688,7 +688,7 @@ func (s *SessionService) onlineSessionCutoff(appID string, now time.Time) time.T
 	heartbeatInterval := 60
 	var app models.App
 	if err := s.db.Select("heartbeat_interval").
-		Where("app_id = ?", appID).
+		Where(serviceAppIDScope, appID).
 		First(&app).Error; err == nil && app.HeartbeatInterval > 0 {
 		heartbeatInterval = app.HeartbeatInterval
 	}
@@ -1067,7 +1067,7 @@ func (s *SessionService) createDeductPointsBalanceLog(tx *gorm.DB, user *models.
 		tx = s.db
 	}
 	var app models.App
-	if err := tx.Select("app_id", "user_id").Where("app_id = ?", user.AppID).First(&app).Error; err != nil {
+	if err := tx.Select("app_id", "user_id").Where(serviceAppIDScope, user.AppID).First(&app).Error; err != nil {
 		return err
 	}
 	balanceLog := models.BalanceLog{

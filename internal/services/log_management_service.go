@@ -242,10 +242,10 @@ func (s *LogManagementService) ListOperationLogs(userID string, filters Operatio
 	query := s.db.Model(&models.OperationLog{}).Where(serviceUserIDScope, userID)
 	switch filters.Scope {
 	case "global":
-		query = query.Where("app_id = ?", "")
+		query = query.Where(serviceAppIDScope, "")
 	case "app":
 		if filters.AppID != "" {
-			query = query.Where("app_id = ?", filters.AppID)
+			query = query.Where(serviceAppIDScope, filters.AppID)
 		} else {
 			query = query.Where("app_id <> ?", "")
 		}
@@ -253,7 +253,7 @@ func (s *LogManagementService) ListOperationLogs(userID string, filters Operatio
 		// Explicit all-scope keeps only the owner constraint above.
 	default:
 		if filters.AppID != "" {
-			query = query.Where("app_id = ?", filters.AppID)
+			query = query.Where(serviceAppIDScope, filters.AppID)
 		}
 	}
 	if filters.Module != "" {
@@ -343,7 +343,7 @@ func newOperationLogDTOs(db *gorm.DB, logs []models.OperationLog) ([]OperationLo
 	operatorByID := make(map[string]models.User, len(operatorIDs))
 	if len(operatorIDs) > 0 {
 		var operators []models.User
-		if err := db.Unscoped().Where("user_id IN ?", operatorIDs).Find(&operators).Error; err != nil {
+		if err := db.Unscoped().Where(serviceUserIDsScope, operatorIDs).Find(&operators).Error; err != nil {
 			return nil, err
 		}
 		for _, operator := range operators {
@@ -579,7 +579,7 @@ func (s *LogManagementService) ListCompensationRecords(userID string, filters Co
 	query := newUserScopedLogQuery(s.db, &models.CompensationRecord{}, userID, filters.AppID)
 	switch filters.Status {
 	case models.CompensationStatusPending, models.CompensationStatusApproved, models.CompensationStatusRejected:
-		query = query.Where("status = ?", filters.Status)
+		query = query.Where(serviceStatusScope, filters.Status)
 	}
 	if filters.Keyword != "" {
 		keyword := kit.SanitizeSearchKeyword(filters.Keyword)
@@ -638,7 +638,7 @@ func (s *LogManagementService) GetCompensationForUser(id, userID string) (*model
 
 func (s *LogManagementService) FindAdminName(userID string) (string, error) {
 	var admin models.User
-	err := s.db.Select("user_id", "username").Where("user_id = ?", userID).First(&admin).Error
+	err := s.db.Select("user_id", "username").Where(serviceUserIDScope, userID).First(&admin).Error
 	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 		return "", err
 	}
@@ -837,9 +837,9 @@ func (s *LogManagementService) GetSalesStats(userID, appID string, now time.Time
 const maxLogPaginationOffset = 10_000
 
 func newUserScopedLogQuery(db *gorm.DB, model interface{}, userID, appID string) *gorm.DB {
-	query := db.Model(model).Where("user_id = ?", userID)
+	query := db.Model(model).Where(serviceUserIDScope, userID)
 	if appID != "" {
-		query = query.Where("app_id = ?", appID)
+		query = query.Where(serviceAppIDScope, appID)
 	}
 	return query
 }

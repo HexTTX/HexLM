@@ -114,7 +114,7 @@ type CloudManagementService struct {
 const cloudItemOwnershipPredicate = "id = ? AND app_id = ? AND user_id = ?"
 const cloudIDPredicate = "id = ?"
 const cloudConfigReconciliationPredicate = "app_id = ? AND config_key = ? AND status = ?"
-const cloudAppIDPredicate = "app_id = ?"
+const cloudAppIDPredicate = serviceAppIDScope
 const cloudIDSortOrder = "id ASC"
 
 var (
@@ -660,7 +660,7 @@ func (s *CloudManagementService) GetCloudFunctionStats(userID, appID string) (*C
 // GetCloudFunctionForUser 读取管理员名下云函数。
 func (s *CloudManagementService) GetCloudFunctionForUser(id, userID string) (*models.CloudFunction, error) {
 	var item models.CloudFunction
-	if err := s.db.Where("id = ? AND user_id = ?", id, userID).First(&item).Error; err != nil {
+	if err := s.db.Where(serviceIDUserScope, id, userID).First(&item).Error; err != nil {
 		return nil, err
 	}
 	return &item, nil
@@ -786,7 +786,7 @@ func (s *CloudManagementService) UpdateCloudFunctionStatus(item *models.CloudFun
 func (s *CloudManagementService) ListCloudPushes(userID string, filters CloudPushFilters, page, pageSize int) (*CloudPushListResult, error) {
 	page, pageSize = normalizeCloudPage(page, pageSize)
 	query := s.applyCloudPushFilters(newCloudUserQuery(s.db, &models.CloudPush{}, userID), filters)
-	total, items, err := listCloudRecords[models.CloudPush](query, page, pageSize, "created_at DESC")
+	total, items, err := listCloudRecords[models.CloudPush](query, page, pageSize, serviceCreatedAtDescOrder)
 	if err != nil {
 		return nil, err
 	}
@@ -815,7 +815,7 @@ func (s *CloudManagementService) GetCloudPushStats(userID, appID string) (*Cloud
 // GetCloudPushForUser 读取管理员名下云推送。
 func (s *CloudManagementService) GetCloudPushForUser(id, userID string) (*models.CloudPush, error) {
 	var item models.CloudPush
-	if err := s.db.Where("id = ? AND user_id = ?", id, userID).First(&item).Error; err != nil {
+	if err := s.db.Where(serviceIDUserScope, id, userID).First(&item).Error; err != nil {
 		return nil, err
 	}
 	return &item, nil
@@ -885,7 +885,7 @@ func (s *CloudManagementService) RetryCloudPush(item *models.CloudPush) error {
 func (s *CloudManagementService) ListCloudStorageFiles(userID string, filters CloudStorageFilters, page, pageSize int) (*CloudStorageListResult, error) {
 	page, pageSize = normalizeCloudPage(page, pageSize)
 	query := s.applyCloudStorageFilters(newCloudUserQuery(s.db, &models.CloudStorage{}, userID), filters)
-	total, items, err := listCloudRecords[models.CloudStorage](query, page, pageSize, "created_at DESC")
+	total, items, err := listCloudRecords[models.CloudStorage](query, page, pageSize, serviceCreatedAtDescOrder)
 	if err != nil {
 		return nil, err
 	}
@@ -909,7 +909,7 @@ func (s *CloudManagementService) GetCloudStorageStats(userID, appID string) (*Cl
 // GetCloudStorageFileForUser 读取管理员名下云存储文件。
 func (s *CloudManagementService) GetCloudStorageFileForUser(id, userID string) (*models.CloudStorage, error) {
 	var item models.CloudStorage
-	if err := s.db.Where("id = ? AND user_id = ?", id, userID).First(&item).Error; err != nil {
+	if err := s.db.Where(serviceIDUserScope, id, userID).First(&item).Error; err != nil {
 		return nil, err
 	}
 	return &item, nil
@@ -966,7 +966,7 @@ func (s *CloudManagementService) DeleteCloudStorageFileAndQueueCleanup(item *mod
 // pending or failed physical cleanup retry.
 func (s *CloudManagementService) GetCloudStorageFileForUserIncludingDeleted(id, userID string) (*models.CloudStorage, error) {
 	var item models.CloudStorage
-	if err := s.db.Unscoped().Where("id = ? AND user_id = ?", id, userID).First(&item).Error; err != nil {
+	if err := s.db.Unscoped().Where(serviceIDUserScope, id, userID).First(&item).Error; err != nil {
 		return nil, err
 	}
 	return &item, nil
@@ -1152,7 +1152,7 @@ func normalizeCloudPage(page, pageSize int) (int, int) {
 }
 
 func newCloudUserQuery(db *gorm.DB, model interface{}, userID string) *gorm.DB {
-	return db.Model(model).Where("user_id = ?", userID)
+	return db.Model(model).Where(serviceUserIDScope, userID)
 }
 
 func listCloudRecords[T any](query *gorm.DB, page, pageSize int, order string) (int64, []T, error) {
@@ -1171,7 +1171,7 @@ func listCloudRecords[T any](query *gorm.DB, page, pageSize int, order string) (
 }
 
 func (s *CloudManagementService) countCloudStatusStats(query *gorm.DB, userID, appID string) (*CloudStatusStats, error) {
-	query = query.Where("user_id = ?", userID)
+	query = query.Where(serviceUserIDScope, userID)
 	if appID != "" {
 		query = query.Where(cloudAppIDPredicate, appID)
 	}
@@ -1192,7 +1192,7 @@ func (s *CloudManagementService) applyCloudConfigFilters(query *gorm.DB, filters
 		query = query.Where(cloudAppIDPredicate, filters.AppID)
 	}
 	if filters.Status != "" && filters.Status != "all" {
-		query = query.Where("status = ?", filters.Status)
+		query = query.Where(serviceStatusScope, filters.Status)
 	}
 	if filters.Keyword != "" {
 		keyword := kit.SanitizeSearchKeyword(filters.Keyword)
@@ -1208,7 +1208,7 @@ func (s *CloudManagementService) applyCloudFunctionFilters(query *gorm.DB, filte
 		query = query.Where(cloudAppIDPredicate, filters.AppID)
 	}
 	if filters.Status != "" && filters.Status != "all" {
-		query = query.Where("status = ?", filters.Status)
+		query = query.Where(serviceStatusScope, filters.Status)
 	}
 	return query
 }
@@ -1218,7 +1218,7 @@ func (s *CloudManagementService) applyCloudPushFilters(query *gorm.DB, filters C
 		query = query.Where(cloudAppIDPredicate, filters.AppID)
 	}
 	if filters.Status != "" && filters.Status != "all" {
-		query = query.Where("status = ?", filters.Status)
+		query = query.Where(serviceStatusScope, filters.Status)
 	}
 	return query
 }

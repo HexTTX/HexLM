@@ -349,7 +349,7 @@ func (s *PasswordResetSupportService) VerifyEmailCode(userID, email, code string
 	var emailLog models.EmailLog
 	err := s.db.Where("to_user_id = ? AND to_email = ? AND status = ? AND verify_code_expires_at > ?",
 		userID, email, models.EmailStatusSuccess, now).
-		Order("created_at DESC").
+		Order(serviceCreatedAtDescOrder).
 		First(&emailLog).Error
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -381,7 +381,7 @@ func (s *PasswordResetSupportService) VerifySMSCode(userID, phone, code string, 
 	var smsLog models.SMSLog
 	err := s.db.Where("to_user_id = ? AND to_phone = ? AND status = ? AND verify_code_expires_at > ?",
 		userID, phone, models.SMSStatusSuccess, now).
-		Order("created_at DESC").
+		Order(serviceCreatedAtDescOrder).
 		First(&smsLog).Error
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -462,13 +462,13 @@ func (s *PasswordResetSupportService) latestCodeCreatedAt(userID, appID, method 
 		var log models.EmailLog
 		err := s.db.Select("created_at").
 			Where("to_user_id = ? AND app_id = ? AND status = ?", userID, appID, models.EmailStatusSuccess).
-			Order("created_at DESC").First(&log).Error
+			Order(serviceCreatedAtDescOrder).First(&log).Error
 		return log.CreatedAt, err
 	case verificationMethodSMS:
 		var log models.SMSLog
 		err := s.db.Select("created_at").
 			Where("to_user_id = ? AND app_id = ? AND status = ?", userID, appID, models.SMSStatusSuccess).
-			Order("created_at DESC").First(&log).Error
+			Order(serviceCreatedAtDescOrder).First(&log).Error
 		return log.CreatedAt, err
 	default:
 		return time.Time{}, nil

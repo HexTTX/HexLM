@@ -78,7 +78,7 @@ func (s *AnnouncementService) ListAnnouncements(userID string, filters Announcem
 		pageSize = 20
 	}
 
-	query := s.applyAnnouncementFilters(s.db.Model(&models.Announcement{}).Where("user_id = ?", userID), filters)
+	query := s.applyAnnouncementFilters(s.db.Model(&models.Announcement{}).Where(serviceUserIDScope, userID), filters)
 
 	var total int64
 	if err := query.Count(&total).Error; err != nil {
@@ -250,9 +250,9 @@ func (s *AnnouncementService) ListAppAnnouncements(appID, status string, page, p
 		pageSize = 20
 	}
 
-	query := s.db.Model(&models.Announcement{}).Where("app_id = ?", appID)
+	query := s.db.Model(&models.Announcement{}).Where(serviceAppIDScope, appID)
 	if status != "" && status != "all" {
-		query = query.Where("status = ?", status)
+		query = query.Where(serviceStatusScope, status)
 	}
 
 	var total int64
@@ -273,9 +273,9 @@ func (s *AnnouncementService) ListAppAnnouncements(appID, status string, page, p
 
 // ListAppAnnouncementTasks 查询指定应用公告任务列表。
 func (s *AnnouncementService) ListAppAnnouncementTasks(appID, status string) ([]models.AnnouncementTask, error) {
-	query := s.db.Model(&models.AnnouncementTask{}).Where("app_id = ?", appID)
+	query := s.db.Model(&models.AnnouncementTask{}).Where(serviceAppIDScope, appID)
 	if status != "" && status != "all" {
-		query = query.Where("status = ?", status)
+		query = query.Where(serviceStatusScope, status)
 	}
 
 	var items []models.AnnouncementTask
@@ -417,7 +417,7 @@ func (s *AnnouncementService) applyAnnouncementTaskTarget(query *gorm.DB, task *
 	case "vip":
 		return query.Where("is_vip = ?", true), true, nil
 	case "online", "version":
-		condition := "status = ?"
+		condition := serviceStatusScope
 		value := interface{}(models.SessionStatusOnline)
 		if task.Target == "version" {
 			if task.TargetVersion == "" {
@@ -433,7 +433,7 @@ func (s *AnnouncementService) applyAnnouncementTaskTarget(query *gorm.DB, task *
 		if len(userIDs) == 0 {
 			return query, false, nil
 		}
-		return query.Where("user_id IN ?", userIDs), true, nil
+		return query.Where(serviceUserIDsScope, userIDs), true, nil
 	default:
 		return nil, false, ErrAnnouncementTaskInvalidTarget
 	}
@@ -446,10 +446,10 @@ func (s *AnnouncementService) DeleteAnnouncementTask(task *models.AnnouncementTa
 
 func (s *AnnouncementService) applyAnnouncementFilters(query *gorm.DB, filters AnnouncementFilters) *gorm.DB {
 	if filters.AppID != "" {
-		query = query.Where("app_id = ?", filters.AppID)
+		query = query.Where(serviceAppIDScope, filters.AppID)
 	}
 	if filters.Status != "" && filters.Status != "all" {
-		query = query.Where("status = ?", filters.Status)
+		query = query.Where(serviceStatusScope, filters.Status)
 	}
 	if filters.Type != "" && filters.Type != "all" {
 		query = query.Where("type = ?", filters.Type)
@@ -458,7 +458,7 @@ func (s *AnnouncementService) applyAnnouncementFilters(query *gorm.DB, filters A
 }
 
 func (s *AnnouncementService) distinctSessionUserIDs(appID, condition string, args ...interface{}) ([]string, error) {
-	query := s.db.Model(&models.Session{}).Where("app_id = ?", appID)
+	query := s.db.Model(&models.Session{}).Where(serviceAppIDScope, appID)
 	query = query.Where(condition, args...)
 
 	var userIDs []string

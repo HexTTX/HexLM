@@ -4,7 +4,9 @@ package services
 // scattering identical SQL literals across maintenance-heavy services.
 const (
 	serviceAppIDScope                = "app_id = ?"
+	serviceStatusScope               = "status = ?"
 	serviceAppUserScope              = "app_id = ? AND user_id = ?"
+	serviceOrderIDStatusScope        = "order_id = ? AND status = ?"
 	serviceUserAppScope              = "user_id = ? AND app_id = ?"
 	serviceAppIDsStatusScope         = "app_id IN ? AND status = ?"
 	serviceUserIDScope               = "user_id = ?"
@@ -15,7 +17,6 @@ const (
 	serviceCreatedAtDescOrder        = "created_at DESC"
 	serviceCreatedAtDescSessionOrder = "created_at DESC, session_id ASC"
 	serviceTaskNameScope             = "task_name = ?"
-	serviceOrderIDStatusScope        = "order_id = ? AND status = ?"
 	serviceAppUserStatusScope        = "app_id = ? AND user_id = ? AND status = ?"
 	serviceSessionOnlineScope        = "app_id = ? AND user_id = ? AND status = ? AND last_heartbeat_at > ?"
 	serviceCardsStatusScope          = "cards.status = ?"

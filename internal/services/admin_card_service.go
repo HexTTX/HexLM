@@ -108,7 +108,7 @@ func (s *AdminCardService) WithContext(ctx context.Context) *AdminCardService {
 // ListOwnerAppIDs 查询管理员名下应用 ID。
 func (s *AdminCardService) ListOwnerAppIDs(userID string) ([]string, error) {
 	var appIDs []string
-	if err := s.db.Model(&models.App{}).Where("user_id = ?", userID).Pluck("app_id", &appIDs).Error; err != nil {
+	if err := s.db.Model(&models.App{}).Where(serviceUserIDScope, userID).Pluck("app_id", &appIDs).Error; err != nil {
 		return nil, err
 	}
 	return appIDs, nil
@@ -131,7 +131,7 @@ func (s *AdminCardService) ListCards(filters AdminCardFilters, page, pageSize in
 	}
 
 	var items []models.Card
-	if err := query.Order("created_at DESC").
+	if err := query.Order(serviceCreatedAtDescOrder).
 		Offset((page - 1) * pageSize).
 		Limit(pageSize).
 		Find(&items).Error; err != nil {
@@ -162,7 +162,7 @@ func (s *AdminCardService) GetCardUsernames(cards []models.Card) (map[string]str
 	}
 
 	var users []models.LicenseUser
-	if err := s.db.Where("user_id IN ?", userIDs).Find(&users).Error; err != nil {
+	if err := s.db.Where(serviceUserIDsScope, userIDs).Find(&users).Error; err != nil {
 		return nil, err
 	}
 	for _, user := range users {
@@ -230,16 +230,16 @@ func (s *AdminCardService) ListExportCardCodes(appID, batchNo, status string, li
 		limit = 10000
 	}
 
-	query := s.db.Model(&models.Card{}).Where("app_id = ?", appID)
+	query := s.db.Model(&models.Card{}).Where(serviceAppIDScope, appID)
 	if batchNo != "" {
 		query = query.Where("batch_no = ?", batchNo)
 	}
 	if status != "" && status != "all" {
-		query = query.Where("status = ?", status)
+		query = query.Where(serviceStatusScope, status)
 	}
 
 	var cards []models.Card
-	if err := query.Order("created_at DESC").Limit(limit).Find(&cards).Error; err != nil {
+	if err := query.Order(serviceCreatedAtDescOrder).Limit(limit).Find(&cards).Error; err != nil {
 		return nil, err
 	}
 

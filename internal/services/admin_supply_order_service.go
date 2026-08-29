@@ -104,9 +104,9 @@ type AdminSupplyOrderService struct {
 
 const (
 	supplyOrderIDPredicate         = "supply_order_id = ?"
-	supplyOrderUserPredicate       = "user_id = ?"
+	supplyOrderUserPredicate       = serviceUserIDScope
 	supplyOrderUserStatusPredicate = "user_id = ? AND status = ?"
-	supplyOrderStatusPredicate     = "status = ?"
+	supplyOrderStatusPredicate     = serviceStatusScope
 	supplyOrderOrderUserPredicate  = "order_id = ? AND user_id = ?"
 	supplyOrderAgentPredicate      = "agent_id = ?"
 	supplyOrderActiveProductQuery  = "product_id = ? AND app_id = ? AND status = ?"
@@ -145,7 +145,7 @@ func (s *AdminSupplyOrderService) ListSupplyOrders(userID string, filters AdminS
 	}
 
 	var orders []models.SupplyOrder
-	if err := query.Order("created_at DESC").
+	if err := query.Order(serviceCreatedAtDescOrder).
 		Offset((page - 1) * pageSize).
 		Limit(pageSize).
 		Find(&orders).Error; err != nil {
@@ -158,7 +158,7 @@ func (s *AdminSupplyOrderService) ListSupplyOrders(userID string, filters AdminS
 // ListOwnerAppIDs returns the applications currently owned by an administrator.
 func (s *AdminSupplyOrderService) ListOwnerAppIDs(userID string) ([]string, error) {
 	var appIDs []string
-	if err := s.db.Model(&models.App{}).Where("user_id = ?", userID).Pluck("app_id", &appIDs).Error; err != nil {
+	if err := s.db.Model(&models.App{}).Where(serviceUserIDScope, userID).Pluck("app_id", &appIDs).Error; err != nil {
 		return nil, err
 	}
 	return appIDs, nil
@@ -170,7 +170,7 @@ func (s *AdminSupplyOrderService) GetSupplyOrderStats(userID, appID string) (Adm
 	scopedQuery := func() *gorm.DB {
 		query := s.db.Model(&models.SupplyOrder{}).Where(supplyOrderUserPredicate, userID)
 		if appID != "" {
-			query = query.Where("app_id = ?", appID)
+			query = query.Where(serviceAppIDScope, appID)
 		}
 		return query
 	}
@@ -847,7 +847,7 @@ func claimSupplyOrderRetry(tx *gorm.DB, order *models.SupplyOrder) error {
 
 func (s *AdminSupplyOrderService) applySupplyOrderFilters(query *gorm.DB, filters AdminSupplyOrderFilters) *gorm.DB {
 	if filters.AppID != "" {
-		query = query.Where("app_id = ?", filters.AppID)
+		query = query.Where(serviceAppIDScope, filters.AppID)
 	}
 	if filters.AgentID != "" {
 		query = query.Where(supplyOrderAgentPredicate, filters.AgentID)

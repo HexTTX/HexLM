@@ -98,7 +98,7 @@ type unclaimedShopOrderCloseInput struct {
 
 const (
 	managedShopPaymentClaimTTL   = 2 * time.Minute
-	reconciliationAppIDScope     = "app_id = ?"
+	reconciliationAppIDScope     = serviceAppIDScope
 	reconciliationOrderIDScope   = "order_id = ?"
 	reconciliationLoopbackSource = "127.0.0.1"
 )
@@ -1327,7 +1327,7 @@ func lockPendingShopOrderForClosure(tx *gorm.DB, orderID string) (*models.Order,
 
 func cancelPendingShopOrder(tx *gorm.DB, current *models.Order, input unclaimedShopOrderCloseInput, now time.Time) (bool, error) {
 	result := tx.Model(&models.Order{}).
-		Where("order_id = ? AND status = ?", current.OrderID, models.OrderStatusPending).
+		Where(serviceOrderIDStatusScope, current.OrderID, models.OrderStatusPending).
 		Updates(map[string]interface{}{
 			"status":                    models.OrderStatusCancelled,
 			"cancelled_at":              now,
@@ -1723,7 +1723,7 @@ func (s *ReconciliationService) GetReconciliationStats() (map[string]interface{}
 	now := time.Now()
 	thirtyMinutesAgo := now.Add(-30 * time.Minute)
 
-	if err := s.db.Model(&models.Order{}).Where("status = ?", models.OrderStatusPending).Count(&pendingCount).Error; err != nil {
+	if err := s.db.Model(&models.Order{}).Where(serviceStatusScope, models.OrderStatusPending).Count(&pendingCount).Error; err != nil {
 		return nil, fmt.Errorf("count pending orders: %w", err)
 	}
 	if err := s.db.Model(&models.Order{}).Where("status = ? AND created_at < ?", models.OrderStatusPending, thirtyMinutesAgo).Count(&expiredCount).Error; err != nil {

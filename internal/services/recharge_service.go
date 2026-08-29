@@ -391,7 +391,7 @@ func (s *RechargeService) Recharge(app *models.App, user *models.LicenseUser, ca
 	}
 
 	var lockedUser models.LicenseUser
-	if err := tx.Where("user_id = ?", user.UserID).First(&lockedUser).Error; err != nil {
+	if err := tx.Where(serviceUserIDScope, user.UserID).First(&lockedUser).Error; err != nil {
 		tx.Rollback()
 		s.createRechargeLog(rechargeLogInput{
 			AppID:        app.AppID,
