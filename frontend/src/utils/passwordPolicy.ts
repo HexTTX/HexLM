@@ -24,7 +24,7 @@ const digitChars = '23456789'
 const allPasswordChars = upperChars + lowerChars + digitChars
 
 const hasRequiredPasswordCharacters = (password: string) =>
-  /[A-Z]/.test(password) && /[a-z]/.test(password) && /[0-9]/.test(password)
+  /[A-Z]/.test(password) && /[a-z]/.test(password) && /\d/.test(password)
 
 export function validateAccountPassword(password: string): string {
   if (!/^.{8,16}$/.test(password)) {
