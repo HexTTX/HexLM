@@ -380,7 +380,7 @@ describe('DocsTools', () => {
 
     expect(mockedToolGet).toHaveBeenCalledWith('/public/client/config?app_id=app-1', { headers: clientAuthHeaders() })
     expect(document.body.textContent).toContain('请求完成')
-    expect(document.body.querySelector('[role="progressbar"]')).not.toBeNull()
+    expect(document.body.querySelector('progress')).not.toBeNull()
     vi.advanceTimersByTime(3000)
     await flushPromises()
     expect(document.body.textContent).not.toContain('请求完成')
@@ -927,7 +927,7 @@ describe('DocsTools', () => {
     await buttonByText(wrapper, '发送').trigger('click')
     await flushPromises()
     expect(document.body.textContent).toContain('应用配置加载失败，暂不能发送客户端请求')
-    expect(document.body.querySelector('[role="progressbar"]')?.getAttribute('aria-valuenow')).toBe('100')
+    expect(document.body.querySelector('progress')?.getAttribute('aria-valuenow')).toBe('100')
   })
 
   it('auto logs in before sending authenticated client api', async () => {

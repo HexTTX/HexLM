@@ -1560,7 +1560,6 @@ onUnmounted(() => {
                         </div>
                         <progress
                             class="sr-only"
-                            role="progressbar"
                             :aria-label="toolProgress.message"
                             :aria-valuemin="0"
                             :aria-valuemax="100"
