@@ -44,6 +44,7 @@ const (
 	licenseUserResetCodeError     = "生成重置码失败"
 	licenseUserListLoadError      = "获取用户列表失败"
 	licenseUserStatsLoadError     = "获取用户统计失败"
+	licenseUserAppListLoadLog     = "加载应用列表失败"
 )
 
 // licenseUserToDTO 将 LicenseUser 转换为安全的响应 DTO
@@ -125,7 +126,7 @@ func GetLicenseUsers(c *gin.Context) {
 		var err error
 		appIDs, err = service.ListOwnerAppIDs(userID)
 		if err != nil {
-			kit.Logger.Error("加载应用列表失败", zap.String("user_id", userID), zap.Error(err))
+			kit.Logger.Error(licenseUserAppListLoadLog, zap.String("user_id", userID), zap.Error(err))
 			c.JSON(http.StatusInternalServerError, gin.H{"error": licenseUserListLoadError})
 			return
 		}
@@ -172,7 +173,7 @@ func GetLicenseUserStats(c *gin.Context) {
 		var err error
 		appIDs, err = service.ListOwnerAppIDs(userID)
 		if err != nil {
-			kit.Logger.Error("加载应用列表失败", zap.String("user_id", userID), zap.Error(err))
+			kit.Logger.Error(licenseUserAppListLoadLog, zap.String("user_id", userID), zap.Error(err))
 			c.JSON(http.StatusInternalServerError, gin.H{"error": licenseUserStatsLoadError})
 			return
 		}
@@ -569,7 +570,7 @@ func BatchUpdateLicenseUsers(c *gin.Context) {
 
 	appIDs, err := service.ListOwnerAppIDs(userID)
 	if err != nil {
-		kit.Logger.Error("加载应用列表失败", zap.String("user_id", userID), zap.Error(err))
+		kit.Logger.Error(licenseUserAppListLoadLog, zap.String("user_id", userID), zap.Error(err))
 		c.JSON(http.StatusInternalServerError, gin.H{"error": licenseUserOperationError})
 		return
 	}
