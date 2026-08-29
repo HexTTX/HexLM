@@ -1174,7 +1174,7 @@ const sendByMethod = (
         case 'DELETE':
             return body === undefined
                 ? client.delete(path, config)
-                : client.delete(path, { ...(config || {}), data: body });
+                : client.delete(path, { ...config, data: body });
         default:
             return client.get(path, config);
     }
