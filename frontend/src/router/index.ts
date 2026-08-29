@@ -331,35 +331,55 @@ function resolveInstallRedirect(
   return undefined;
 }
 
+function resolveAuthenticatedAccessRedirect(
+  path: string,
+  token: string,
+  role: string | undefined,
+  forcePasswordChange: boolean | undefined,
+  isAdminRoute: boolean,
+  isAgentRoute: boolean,
+): string | undefined {
+  if (!token) {
+    return undefined;
+  }
+  if (role !== 'agent' && forcePasswordChange && path !== '/login') {
+    return '/login';
+  }
+  if (path === '/login') {
+    return resolveLoginRedirect(role, forcePasswordChange);
+  }
+  if (role === 'agent' && isAdminRoute) {
+    return '/agent-portal/dashboard';
+  }
+  if (role !== 'agent' && isAgentRoute) {
+    return '/dashboard/overview';
+  }
+  return undefined;
+}
+
+function resolveLoginRedirect(role: string | undefined, forcePasswordChange: boolean | undefined): string | undefined {
+  if (role !== 'agent' && forcePasswordChange) {
+    return undefined;
+  }
+  return role === 'agent' ? '/agent-portal/dashboard' : '/dashboard/overview';
+}
+
 function resolveAccessRedirect(path: string, isPublic: boolean, token: string, user: RouterUser): string | undefined {
   const isAgentRoute = path.startsWith('/agent-portal');
   const isAdminRoute = !isPublic && !isAgentRoute && path !== '/install';
-  const role = user?.role;
 
   if (!isPublic && !token) {
     return '/login';
   }
 
-  if (token && role !== 'agent' && user?.force_password_change) {
-    return path === '/login' ? undefined : '/login';
-  }
-
-  if (path === '/login' && token) {
-    if (role !== 'agent' && user?.force_password_change) {
-      return undefined;
-    }
-    return role === 'agent' ? '/agent-portal/dashboard' : '/dashboard/overview';
-  }
-
-  if (token && role === 'agent' && isAdminRoute) {
-    return '/agent-portal/dashboard';
-  }
-
-  if (token && role !== 'agent' && isAgentRoute) {
-    return '/dashboard/overview';
-  }
-
-  return undefined;
+  return resolveAuthenticatedAccessRedirect(
+    path,
+    token,
+    user?.role,
+    user?.force_password_change,
+    isAdminRoute,
+    isAgentRoute,
+  );
 }
 
 router.beforeEach(async (to, _from, next) => {
