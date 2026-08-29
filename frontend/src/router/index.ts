@@ -340,11 +340,14 @@ function resolveAccessRedirect(path: string, isPublic: boolean, token: string, u
     return '/login';
   }
 
-  if (token && role !== 'agent' && user?.force_password_change && path !== '/login') {
-    return '/login';
+  if (token && role !== 'agent' && user?.force_password_change) {
+    return path === '/login' ? undefined : '/login';
   }
 
   if (path === '/login' && token) {
+    if (role !== 'agent' && user?.force_password_change) {
+      return undefined;
+    }
     return role === 'agent' ? '/agent-portal/dashboard' : '/dashboard/overview';
   }
 

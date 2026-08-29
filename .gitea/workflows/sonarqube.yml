@@ -24,11 +24,16 @@ jobs:
           set -euo pipefail
           npm ci
           rm -rf coverage
-          for shard in 1/2 2/2; do
-            coverage_dir="coverage/shard-${shard%/*}"
-            npm run test:coverage -- --run --no-file-parallelism --minWorkers=1 --maxWorkers=1 --shard="$shard" \
+          mkdir -p coverage/files
+          test_files="$(fd --type f --glob '*.test.*' src | sort)"
+          test -n "$test_files"
+          file_index=0
+          while IFS= read -r test_file; do
+            file_index=$((file_index + 1))
+            coverage_dir="coverage/files/$file_index"
+            npm run test:coverage -- --run --no-file-parallelism --minWorkers=1 --maxWorkers=1 "$test_file" \
               --coverage.reporter=json --coverage.reportsDirectory="$coverage_dir"
-          done
+          done <<< "$test_files"
           node --input-type=commonjs <<'NODE'
           const fs = require('node:fs')
           const libReport = require('istanbul-lib-report')
@@ -36,8 +41,10 @@ jobs:
           const { createCoverageMap } = require('istanbul-lib-coverage')
 
           const coverageMap = createCoverageMap({})
-          for (const directory of ['coverage/shard-1', 'coverage/shard-2']) {
-            const reportPath = `${directory}/coverage-final.json`
+          for (const entry of fs.readdirSync('coverage/files', { withFileTypes: true })) {
+            if (!entry.isDirectory()) continue
+            const reportPath = `coverage/files/${entry.name}/coverage-final.json`
+            if (!fs.existsSync(reportPath)) continue
             coverageMap.merge(JSON.parse(fs.readFileSync(reportPath, 'utf8')))
           }
           fs.writeFileSync('coverage/coverage-final.json', JSON.stringify(coverageMap.toJSON()))

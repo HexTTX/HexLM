@@ -45,6 +45,18 @@ vi.mock('@/views/agent/AgentSupply.vue', () => ({
   default: { name: 'AgentSupply' },
 }))
 
+vi.mock('@/layout/MainLayout.vue', () => ({
+  default: { name: 'MainLayout' },
+}))
+
+vi.mock('@/views/dashboard/DashboardOverview.vue', () => ({
+  default: { name: 'DashboardOverview' },
+}))
+
+vi.mock('@/views/Login.vue', () => ({
+  default: { name: 'Login' },
+}))
+
 vi.mock('@/views/market/OrderList.vue', () => ({
   default: { name: 'OrderList' },
 }))
@@ -59,6 +71,7 @@ describe('router public shop routes', () => {
     mockPublicGet.mockReset()
     mockCheckInstalled.mockReset()
     mockRestoreAuthSession.mockReset()
+    mockRestoreAuthSession.mockResolvedValue(false)
     mockUserStore.token = ''
     mockUserStore.user = null
     mockPublicGet.mockResolvedValue({ data: { exists: true, active: true, market_enabled: true } })
@@ -161,7 +174,10 @@ describe('router public shop routes', () => {
   })
 
   it('keeps the login route navigable while refresh-session recovery is pending', async () => {
-    mockRestoreAuthSession.mockImplementation(() => new Promise(() => undefined))
+    let finishRestore!: (restored: boolean) => void
+    mockRestoreAuthSession.mockImplementation(() => new Promise((resolve) => {
+      finishRestore = resolve
+    }))
     const { default: router } = await import('./index')
 
     await router.push('/login')
@@ -169,6 +185,8 @@ describe('router public shop routes', () => {
 
     expect(mockRestoreAuthSession).toHaveBeenCalledTimes(1)
     expect(router.currentRoute.value.path).toBe('/login')
+    finishRestore(false)
+    await vi.waitFor(() => expect(mockRestoreAuthSession).toHaveBeenCalledTimes(1))
   })
 
   it('allows the development-only install preview when the system is installed', async () => {
