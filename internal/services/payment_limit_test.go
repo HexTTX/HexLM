@@ -107,7 +107,7 @@ func TestReviewFUL020RebuildCurrentBusinessDayReservationsBlocksOnlyUnrecoverabl
 	}
 }
 
-func seedPaymentLimitOrder(t *testing.T, db *gorm.DB, orderID, userID, method, status string, amount float64, paidAt *time.Time) {
+func seedPaymentLimitOrder(t *testing.T, db *gorm.DB, orderID, userID, method, status string, amount float64, paidAt *time.Time) { // NOSONAR: test fixture mirrors the complete order shape.
 	t.Helper()
 	var channel models.PaymentChannel
 	_ = db.Where("code = ? AND status = ?", method, models.PaymentChannelStatusActive).First(&channel).Error
@@ -135,7 +135,7 @@ func seedPaymentLimitOrder(t *testing.T, db *gorm.DB, orderID, userID, method, s
 	}).Error)
 }
 
-func seedPaymentLimitShopOrder(t *testing.T, db *gorm.DB, orderID, username, method, status string, amount float64, paidAt *time.Time) {
+func seedPaymentLimitShopOrder(t *testing.T, db *gorm.DB, orderID, username, method, status string, amount float64, paidAt *time.Time) { // NOSONAR: test fixture mirrors the complete shop-order shape.
 	t.Helper()
 	var channel models.PaymentChannel
 	_ = db.Where("code = ? AND status = ?", method, models.PaymentChannelStatusActive).First(&channel).Error

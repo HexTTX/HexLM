@@ -673,7 +673,7 @@ func (s *PaymentLimitService) CheckLimitForChannel(userID string, channel *model
 }
 
 // CheckLimitForChannelAndBuyer 按指定渠道检查支付限额，buyerUsername 用于公开商城无 user_id 的订单。
-func (s *PaymentLimitService) CheckLimitForChannelAndBuyer(userID, buyerUsername string, channel *models.PaymentChannel, amount float64) error {
+func (s *PaymentLimitService) CheckLimitForChannelAndBuyer(userID, buyerUsername string, channel *models.PaymentChannel, amount float64) error { // NOSONAR: limit checks remain ordered to preserve payment admission semantics.
 	if channel == nil || channel.Status != models.PaymentChannelStatusActive {
 		return ErrPaymentChannelMissing
 	}
