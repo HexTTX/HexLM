@@ -514,7 +514,10 @@ func clientCardLogin(c *gin.Context, app *models.App, cardCode, deviceID, device
 		kit.SystemError(c)
 		return
 	}
-	writeCardLoginSuccess(c, app, user, card, sessionResult.Session, deviceID, isCardUsedLogin, &loginAudit)
+	writeCardLoginSuccess(cardLoginSuccessInput{
+		context: c, app: app, user: user, card: card, session: sessionResult.Session,
+		deviceID: deviceID, reused: isCardUsedLogin, audit: &loginAudit,
+	})
 }
 
 func allowCardLogin(c *gin.Context, app *models.App) bool {
@@ -589,14 +592,26 @@ func allowCardLoginUser(c *gin.Context, app *models.App, user *models.LicenseUse
 	return true
 }
 
-func writeCardLoginSuccess(c *gin.Context, app *models.App, user *models.LicenseUser, card *models.Card, session *models.Session, deviceID string, reused bool, audit *clientLoginAuditRecorder) {
+type cardLoginSuccessInput struct {
+	context  *gin.Context
+	app      *models.App
+	user     *models.LicenseUser
+	card     *models.Card
+	session  *models.Session
+	deviceID string
+	reused   bool
+	audit    *clientLoginAuditRecorder
+}
+
+func writeCardLoginSuccess(input cardLoginSuccessInput) {
+	c, app, user, card, session := input.context, input.app, input.user, input.card, input.session
 	event := "card_activated"
 	message := ""
-	if reused {
+	if input.reused {
 		event = "card_relogin"
 		message = "卡密二次登录"
 	}
 	kit.LogBusinessEvent(c, event, map[string]interface{}{"card_id": card.CardID, "user_id": user.UserID})
-	audit.recordWithSQLiteWriteAdmissionHeld(user.UserID, user.Username, deviceID, "success", message)
+	input.audit.recordWithSQLiteWriteAdmissionHeld(user.UserID, user.Username, input.deviceID, "success", message)
 	c.JSON(http.StatusOK, gin.H{"code": 100, "message": "登录成功", "data": gin.H{"token": session.SessionToken, "user_id": user.UserID, "username": user.Username, "balance_time": user.BalanceTime, "balance_points": user.BalancePoints, "is_permanent": user.IsPermanent, "is_unlimited_points": user.IsUnlimitedPoints, "heartbeat_interval": app.HeartbeatInterval, "announcements": getLoginAnnouncements(c.Request.Context(), app.AppID)}})
 }

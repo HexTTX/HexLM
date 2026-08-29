@@ -52,6 +52,10 @@ type clientQueryFailureInput struct {
 	BalanceTime, BalancePoints                                             int
 }
 
+type clientQueryFailureRequest struct {
+	Target, QueryType, DeviceID, DeviceInfo, ClientVersion, Message string
+}
+
 func logClientQueryFailure(c *gin.Context, input clientQueryFailureInput) {
 	CreateAuthQueryLog(services.AuthQueryLogInput{
 		AppID: input.AppID, QueryType: input.QueryType, Target: input.Target, DeviceID: input.DeviceID,
@@ -61,8 +65,8 @@ func logClientQueryFailure(c *gin.Context, input clientQueryFailureInput) {
 	})
 }
 
-func clientQueryFailure(reqTarget, queryType string, reqDeviceID, reqDeviceInfo, reqVersion, message string) clientQueryFailureInput {
-	return clientQueryFailureInput{QueryType: queryType, Target: reqTarget, DeviceID: reqDeviceID, DeviceInfo: reqDeviceInfo, ClientVersion: reqVersion, Message: message}
+func clientQueryFailure(request clientQueryFailureRequest) clientQueryFailureInput {
+	return clientQueryFailureInput{QueryType: request.QueryType, Target: request.Target, DeviceID: request.DeviceID, DeviceInfo: request.DeviceInfo, ClientVersion: request.ClientVersion, Message: request.Message}
 }
 
 func validateClientQueryAccess(c *gin.Context, app *models.App, input clientQueryFailureInput) bool {
@@ -273,7 +277,7 @@ func ClientQueryAccount(c *gin.Context) {
 
 	var req QueryAccountRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		input := clientQueryFailure(req.Username, authQueryTypeAccount, req.DeviceID, req.DeviceInfo, req.ClientVersion, "参数错误")
+		input := clientQueryFailure(clientQueryFailureRequest{Target: req.Username, QueryType: authQueryTypeAccount, DeviceID: req.DeviceID, DeviceInfo: req.DeviceInfo, ClientVersion: req.ClientVersion, Message: "参数错误"})
 		input.AppID = app.AppID
 		logClientQueryFailure(c, input)
 		kit.ParamError(c)
@@ -281,14 +285,14 @@ func ClientQueryAccount(c *gin.Context) {
 	}
 
 	// 检查版本要求（如果配置了强制更新）
-	if !validateClientQueryAccess(c, app, clientQueryFailure(req.Username, authQueryTypeAccount, req.DeviceID, req.DeviceInfo, req.ClientVersion, "")) {
+	if !validateClientQueryAccess(c, app, clientQueryFailure(clientQueryFailureRequest{Target: req.Username, QueryType: authQueryTypeAccount, DeviceID: req.DeviceID, DeviceInfo: req.DeviceInfo, ClientVersion: req.ClientVersion})) {
 		return
 	}
 
 	// 查询账号
 	user, err := serviceProvider().ClientAuth().FindQueryAccount(app.AppID, req.Username)
 	if err != nil {
-		input := clientQueryFailure(req.Username, authQueryTypeAccount, req.DeviceID, req.DeviceInfo, req.ClientVersion, "账号不存在")
+		input := clientQueryFailure(clientQueryFailureRequest{Target: req.Username, QueryType: authQueryTypeAccount, DeviceID: req.DeviceID, DeviceInfo: req.DeviceInfo, ClientVersion: req.ClientVersion, Message: "账号不存在"})
 		input.AppID = app.AppID
 		logClientQueryFailure(c, input)
 		kit.AccountNotExist(c)
@@ -297,7 +301,7 @@ func ClientQueryAccount(c *gin.Context) {
 
 	// 检查账号是否被封禁
 	if user.Status == models.UserStatusBanned {
-		input := clientQueryFailure(req.Username, authQueryTypeAccount, req.DeviceID, req.DeviceInfo, req.ClientVersion, "账号已被封禁")
+		input := clientQueryFailure(clientQueryFailureRequest{Target: req.Username, QueryType: authQueryTypeAccount, DeviceID: req.DeviceID, DeviceInfo: req.DeviceInfo, ClientVersion: req.ClientVersion, Message: "账号已被封禁"})
 		input.AppID, input.UserID, input.Username, input.BalanceTime, input.BalancePoints = app.AppID, user.UserID, user.Username, user.BalanceTime, user.BalancePoints
 		logClientQueryFailure(c, input)
 		kit.AccountDisabled(c)
@@ -438,7 +442,7 @@ func ClientQueryCard(c *gin.Context) {
 
 	var req QueryCardRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		input := clientQueryFailure(req.CardCode, authQueryTypeCard, req.DeviceID, req.DeviceInfo, req.ClientVersion, "参数错误")
+		input := clientQueryFailure(clientQueryFailureRequest{Target: req.CardCode, QueryType: authQueryTypeCard, DeviceID: req.DeviceID, DeviceInfo: req.DeviceInfo, ClientVersion: req.ClientVersion, Message: "参数错误"})
 		input.AppID = app.AppID
 		logClientQueryFailure(c, input)
 		kit.ParamError(c)
@@ -446,14 +450,14 @@ func ClientQueryCard(c *gin.Context) {
 	}
 
 	// 检查版本要求（如果配置了强制更新）
-	if !validateClientQueryAccess(c, app, clientQueryFailure(req.CardCode, authQueryTypeCard, req.DeviceID, req.DeviceInfo, req.ClientVersion, "")) {
+	if !validateClientQueryAccess(c, app, clientQueryFailure(clientQueryFailureRequest{Target: req.CardCode, QueryType: authQueryTypeCard, DeviceID: req.DeviceID, DeviceInfo: req.DeviceInfo, ClientVersion: req.ClientVersion})) {
 		return
 	}
 
 	// 查询卡密
 	card, err := serviceProvider().ClientAuth().FindQueryCard(app.AppID, req.CardCode)
 	if err != nil {
-		input := clientQueryFailure(req.CardCode, authQueryTypeCard, req.DeviceID, req.DeviceInfo, req.ClientVersion, "卡密不存在")
+		input := clientQueryFailure(clientQueryFailureRequest{Target: req.CardCode, QueryType: authQueryTypeCard, DeviceID: req.DeviceID, DeviceInfo: req.DeviceInfo, ClientVersion: req.ClientVersion, Message: "卡密不存在"})
 		input.AppID = app.AppID
 		logClientQueryFailure(c, input)
 		kit.CardNotExist(c)
@@ -463,7 +467,7 @@ func ClientQueryCard(c *gin.Context) {
 	// 检查卡密状态
 	if card.Status == models.CardStatusDisabled || card.Status == models.CardStatusExpired ||
 		(card.ExpiresAt != nil && !card.ExpiresAt.After(time.Now())) {
-		input := clientQueryFailure(req.CardCode, authQueryTypeCard, req.DeviceID, req.DeviceInfo, req.ClientVersion, "卡密已失效")
+		input := clientQueryFailure(clientQueryFailureRequest{Target: req.CardCode, QueryType: authQueryTypeCard, DeviceID: req.DeviceID, DeviceInfo: req.DeviceInfo, ClientVersion: req.ClientVersion, Message: "卡密已失效"})
 		input.AppID, input.BalanceTime, input.BalancePoints = app.AppID, card.TimeValue, card.PointsValue
 		logClientQueryFailure(c, input)
 		kit.CardExpired(c)
