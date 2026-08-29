@@ -24,9 +24,9 @@ import (
 )
 
 var (
-	Version     = "3.7.4"
-	BuildDate   = "2026-08-28"
-	BuildNumber = "20260828.001"
+	Version     = "3.7.5"
+	BuildDate   = "2026-08-30"
+	BuildNumber = "20260830.001"
 )
 
 // GetSystemAbout 获取系统关于信息
