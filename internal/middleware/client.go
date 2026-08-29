@@ -847,18 +847,8 @@ func authenticateEncryptedClient(c *gin.Context, app *models.App, protocolVersio
 	if app.EncryptionMode == "lightweight" {
 		c.Set("lightweight_key", versionKey)
 	}
-	if len(bodyBytes) == 0 && h.responsePubKey != "" && responsePubKeyMode(app.EncryptionMode) {
-		if !isBase64X25519PublicKey(h.responsePubKey) {
-			respondError(c, http.StatusBadRequest, "响应加密密钥格式错误")
-			return
-		}
-		c.Set("client_ephemeral_pub_key", h.responsePubKey)
-	}
-	if len(bodyBytes) > 0 {
-		if reason := clientAuthKeyError(app); reason != "" {
-			respondError(c, http.StatusUnauthorized, reason)
-			return
-		}
+	if !prepareEncryptedClientAuth(c, app, h, bodyBytes) {
+		return
 	}
 	decryptedBody, err := decryptClientBody(c, app, protocolVersion, h, bodyBytes, versionKey)
 	if err != nil {
@@ -890,6 +880,23 @@ func authenticateEncryptedClient(c *gin.Context, app *models.App, protocolVersio
 	c.Set("app", &appCopy)
 	c.Set("app_db_id", app.AppID)
 	c.Next()
+}
+
+func prepareEncryptedClientAuth(c *gin.Context, app *models.App, h clientAuthHeaders, body []byte) bool {
+	if len(body) == 0 && h.responsePubKey != "" && responsePubKeyMode(app.EncryptionMode) {
+		if !isBase64X25519PublicKey(h.responsePubKey) {
+			respondError(c, http.StatusBadRequest, "响应加密密钥格式错误")
+			return false
+		}
+		c.Set("client_ephemeral_pub_key", h.responsePubKey)
+	}
+	if len(body) > 0 {
+		if reason := clientAuthKeyError(app); reason != "" {
+			respondError(c, http.StatusUnauthorized, reason)
+			return false
+		}
+	}
+	return true
 }
 
 func clientAuthKeyError(app *models.App) string {
@@ -1168,7 +1175,11 @@ func writeEncryptedClientResponse(c *gin.Context, encWriter *EncryptedResponseWr
 	responseTimestamp := fmt.Sprintf("%d", time.Now().Unix())
 	lightweightKey, _ := c.Get("lightweight_key")
 	key, _ := lightweightKey.(string)
-	result, err := encryptClientResponsePayload(plaintext, app, protocolVersion, keyLifecycle, clientPubKey, sharedSecret, key, responseTimestamp)
+	result, err := encryptClientResponsePayload(plaintext, app, clientResponseEncryptionInput{
+		appID: app.AppID, protocolVersion: protocolVersion, keyLifecycle: keyLifecycle,
+		clientPubKey: clientPubKey, sharedSecret: sharedSecret, lightweightKey: key,
+		timestamp: responseTimestamp,
+	})
 	if err != nil || result.encrypted == nil {
 		kit.Logger.Error("响应加密失败", zap.String("app_id", app.AppID), zap.String("encryption_mode", app.EncryptionMode), zap.Error(err))
 		encWriter.ResponseWriter.WriteHeader(encWriter.Status())
@@ -1190,43 +1201,53 @@ type clientResponseEncryptionResult struct {
 	lifecycle string
 }
 
-func encryptClientResponsePayload(plaintext []byte, app *models.App, protocolVersion, keyLifecycle, clientPubKey string, sharedSecret []byte, lightweightKey, timestamp string) (clientResponseEncryptionResult, error) {
+type clientResponseEncryptionInput struct {
+	appID           string
+	protocolVersion string
+	keyLifecycle    string
+	clientPubKey    string
+	sharedSecret    []byte
+	lightweightKey  string
+	timestamp       string
+}
+
+func encryptClientResponsePayload(plaintext []byte, app *models.App, input clientResponseEncryptionInput) (clientResponseEncryptionResult, error) {
 	switch app.EncryptionMode {
 	case "lightweight":
-		if isClientProtocolV2(protocolVersion) {
-			encrypted, err := LightweightEncryptV2(plaintext, lightweightKey, app.AppID, timestamp)
+		if isClientProtocolV2(input.protocolVersion) {
+			encrypted, err := LightweightEncryptV2(plaintext, input.lightweightKey, input.appID, input.timestamp)
 			return clientResponseEncryptionResult{encrypted: encrypted}, err
 		}
-		encrypted, err := LightweightEncrypt(plaintext, lightweightKey, app.AppID, timestamp)
+		encrypted, err := LightweightEncrypt(plaintext, input.lightweightKey, input.appID, input.timestamp)
 		return clientResponseEncryptionResult{encrypted: encrypted}, err
 	case "static":
-		if isClientProtocolV2(protocolVersion) {
-			encrypted, err := StaticEncryptV2(plaintext, clientPubKey, app.AppID, timestamp)
+		if isClientProtocolV2(input.protocolVersion) {
+			encrypted, err := StaticEncryptV2(plaintext, input.clientPubKey, input.appID, input.timestamp)
 			return clientResponseEncryptionResult{encrypted: encrypted}, err
 		}
-		encrypted, err := StaticEncrypt(plaintext, clientPubKey, app.AppID, timestamp)
+		encrypted, err := StaticEncrypt(plaintext, input.clientPubKey, input.appID, input.timestamp)
 		return clientResponseEncryptionResult{encrypted: encrypted}, err
 	case "dynamic":
-		return encryptDynamicClientResponse(plaintext, app.AppID, protocolVersion, keyLifecycle, clientPubKey, sharedSecret, timestamp, true)
+		return encryptDynamicClientResponse(plaintext, input, true)
 	default:
-		return encryptDynamicClientResponse(plaintext, app.AppID, protocolVersion, keyLifecycle, clientPubKey, sharedSecret, timestamp, false)
+		return encryptDynamicClientResponse(plaintext, input, false)
 	}
 }
 
-func encryptDynamicClientResponse(plaintext []byte, appID, protocolVersion, keyLifecycle, clientPubKey string, sharedSecret []byte, timestamp string, setLifecycle bool) (clientResponseEncryptionResult, error) {
-	if keyLifecycle == keyLifecycleSession && len(sharedSecret) == 32 {
-		if isClientProtocolV2(protocolVersion) {
-			encrypted, err := DynamicEncryptReuseV2(plaintext, sharedSecret, appID, timestamp)
+func encryptDynamicClientResponse(plaintext []byte, input clientResponseEncryptionInput, setLifecycle bool) (clientResponseEncryptionResult, error) {
+	if input.keyLifecycle == keyLifecycleSession && len(input.sharedSecret) == 32 {
+		if isClientProtocolV2(input.protocolVersion) {
+			encrypted, err := DynamicEncryptReuseV2(plaintext, input.sharedSecret, input.appID, input.timestamp)
 			return clientResponseEncryptionResult{encrypted: encrypted, lifecycle: lifecycleHeaderValue(setLifecycle, keyLifecycleSession)}, err
 		}
-		encrypted, err := DynamicEncryptReuse(plaintext, sharedSecret, appID, timestamp)
+		encrypted, err := DynamicEncryptReuse(plaintext, input.sharedSecret, input.appID, input.timestamp)
 		return clientResponseEncryptionResult{encrypted: encrypted, lifecycle: lifecycleHeaderValue(setLifecycle, keyLifecycleSession)}, err
 	}
-	if isClientProtocolV2(protocolVersion) {
-		encrypted, err := DynamicEncryptV2(plaintext, clientPubKey, appID, timestamp)
+	if isClientProtocolV2(input.protocolVersion) {
+		encrypted, err := DynamicEncryptV2(plaintext, input.clientPubKey, input.appID, input.timestamp)
 		return clientResponseEncryptionResult{encrypted: encrypted, lifecycle: lifecycleHeaderValue(setLifecycle, keyLifecycleRequest)}, err
 	}
-	encrypted, err := DynamicEncrypt(plaintext, clientPubKey, appID, timestamp)
+	encrypted, err := DynamicEncrypt(plaintext, input.clientPubKey, input.appID, input.timestamp)
 	return clientResponseEncryptionResult{encrypted: encrypted, lifecycle: lifecycleHeaderValue(setLifecycle, keyLifecycleRequest)}, err
 }
 
