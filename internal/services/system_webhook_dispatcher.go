@@ -620,7 +620,7 @@ func firstConfigString(config map[string]interface{}, keys ...string) string {
 	return ""
 }
 
-func readWebhookHeaders(config map[string]interface{}) map[string]string {
+func readWebhookHeaders(config map[string]interface{}) map[string]string { // NOSONAR: header filtering stays in one provider-neutral boundary.
 	headers := map[string]string{}
 	raw, ok := config["headers"].(map[string]interface{})
 	if ok {
