@@ -876,7 +876,7 @@ func GetPaymentChannelCertStatus(c *gin.Context) {
 
 	channel, err := serviceProvider().AdminPayment().GetPaymentChannelForUser(channelID, userID)
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "支付渠道不存在"})
+		c.JSON(http.StatusNotFound, gin.H{"error": paymentChannelNotFoundError})
 		return
 	}
 
@@ -950,7 +950,7 @@ func RefreshPaymentChannelCert(c *gin.Context) {
 
 	channel, err := serviceProvider().AdminPayment().GetPaymentChannelForUser(channelID, userID)
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "支付渠道不存在"})
+		c.JSON(http.StatusNotFound, gin.H{"error": paymentChannelNotFoundError})
 		return
 	}
 
