@@ -138,7 +138,6 @@
         v-for="record in records"
         :key="getRecordKey(record)"
         data-testid="sales-flow-mobile-card"
-        role="button"
         tabindex="0"
         class="app-content-panel overflow-hidden rounded-lg border border-border p-3 text-left transition-colors hover:bg-muted/30 xl:hidden"
         @click="toggleRecordDetail(record)"

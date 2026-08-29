@@ -95,7 +95,7 @@ describe('useThemePalette', () => {
   })
 
   it('defines all 20 theme palettes with required fields and no standalone sage entry', () => {
-    expect(THEME_PALETTES.length).toBe(20)
+    expect(THEME_PALETTES).toHaveLength(20)
     expect(THEME_PALETTES.some(p => (p.id as string) === 'sage')).toBe(false)
     for (const p of THEME_PALETTES) {
       expect(p.id).toBeTruthy()

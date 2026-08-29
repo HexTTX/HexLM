@@ -304,68 +304,88 @@ router.onError((error) => {
 });
 
 // 路由守卫 - 使用 appStore 管理安装状态
+type RouterUser = {
+  role?: string;
+  force_password_change?: boolean;
+} | null | undefined;
+
+function resolveInstallRedirect(
+  path: string,
+  query: Record<string, unknown>,
+  installed: boolean,
+  token: string,
+  role: string | undefined,
+): string | undefined {
+  if (!installed && path !== '/install') {
+    return '/install';
+  }
+
+  const isInstallPreview = import.meta.env.DEV && path === '/install' && query.preview === '1';
+  if (installed && path === '/install' && !isInstallPreview) {
+    if (!token) {
+      return '/login';
+    }
+    return role === 'agent' ? '/agent-portal/dashboard' : '/dashboard/overview';
+  }
+
+  return undefined;
+}
+
+function resolveAccessRedirect(path: string, isPublic: boolean, token: string, user: RouterUser): string | undefined {
+  const isAgentRoute = path.startsWith('/agent-portal');
+  const isAdminRoute = !isPublic && !isAgentRoute && path !== '/install';
+  const role = user?.role;
+
+  if (!isPublic && !token) {
+    return '/login';
+  }
+
+  if (token && role !== 'agent' && user?.force_password_change && path !== '/login') {
+    return '/login';
+  }
+
+  if (path === '/login' && token) {
+    return role === 'agent' ? '/agent-portal/dashboard' : '/dashboard/overview';
+  }
+
+  if (token && role === 'agent' && isAdminRoute) {
+    return '/agent-portal/dashboard';
+  }
+
+  if (token && role !== 'agent' && isAgentRoute) {
+    return '/dashboard/overview';
+  }
+
+  return undefined;
+}
+
 router.beforeEach(async (to, _from, next) => {
   const userStore = useUserStore();
   const appStore = useAppStore();
-
-  // 从 store 获取安装状态（store 内部有缓存）
   const installed = await appStore.checkInstalled();
-  const isPublic = to.meta.public;
-  const initialRole = userStore.user?.role;
-  const isInstallPreview = import.meta.env.DEV && to.path === '/install' && to.query.preview === '1';
+  const isPublic = Boolean(to.meta.public);
+  const installRedirect = resolveInstallRedirect(
+    to.path,
+    to.query as Record<string, unknown>,
+    installed,
+    userStore.token,
+    userStore.user?.role,
+  );
 
-  if (!installed && to.path !== '/install') {
-    next('/install');
+  if (installRedirect) {
+    next(installRedirect);
     return;
   }
 
-  if (installed && to.path === '/install' && !isInstallPreview) {
-    let destination = '/login';
-    if (userStore.token) {
-      destination = initialRole === 'agent' ? '/agent-portal/dashboard' : '/dashboard/overview';
-    }
-    next(destination);
-    return;
-  }
-
-  const shouldRestoreSession = !isPublic;
-  if (shouldRestoreSession && !userStore.token) {
+  if (!isPublic && !userStore.token) {
     await restoreAuthSession();
   }
 
-  const role = userStore.user?.role;
-  const isAgentRoute = to.path.startsWith('/agent-portal');
-  const isAdminRoute = !isPublic && !isAgentRoute && to.path !== '/install';
-
-  if (!isPublic && !userStore.token) {
-    next('/login');
+  const accessRedirect = resolveAccessRedirect(to.path, isPublic, userStore.token, userStore.user);
+  if (accessRedirect) {
+    next(accessRedirect);
     return;
   }
-
-  if (userStore.token && role !== 'agent' && userStore.user?.force_password_change) {
-    if (to.path === '/login') {
-      next();
-    } else {
-      next('/login');
-    }
-    return;
-  }
-
-  if (to.path === '/login' && userStore.token) {
-    next(role === 'agent' ? '/agent-portal/dashboard' : '/dashboard/overview');
-    return;
-  }
-
-  if (userStore.token && role === 'agent' && isAdminRoute) {
-    next('/agent-portal/dashboard');
-    return;
-  }
-
-  if (userStore.token && role !== 'agent' && isAgentRoute) {
-    next('/dashboard/overview');
-    return;
-  }
-
   next();
 });
 

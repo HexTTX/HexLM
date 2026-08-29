@@ -69,7 +69,7 @@ function hasValidEmailShape(email: string): boolean {
  * @returns 错误信息，验证通过返回 null
  */
 export function validateUsername(username: string, min = 3, max = 20): string | null {
-  if (!username || !username.trim()) {
+  if (!username?.trim()) {
     return '用户名不能为空';
   }
 

@@ -651,38 +651,28 @@ watch([selectedAppId, shouldShowClientProtocol], ([appId, showProtocol]) => {
     loadClientAppConfig();
 }, { immediate: true });
 
+const sampleValueFactories: Array<{
+    matches: (name: string) => boolean;
+    value: () => unknown;
+}> = [
+    { matches: name => name === 'app_id', value: () => selectedAppId.value || 'app_001' },
+    { matches: name => name === 'device_id', value: () => clientDeviceId.value },
+    { matches: name => name === 'device_info', value: () => 'Windows 11' },
+    { matches: name => name === 'client_version', value: () => clientVersionId.value },
+    { matches: name => name.includes('password'), value: () => 'Test123456' },
+    { matches: name => name === 'authcode' || name === 'username', value: () => 'test' },
+    { matches: name => name.includes('email'), value: () => 'test@example.com' },
+    { matches: name => name.includes('phone'), value: () => '13800000000' },
+    { matches: name => name.includes('token'), value: () => 'token_xxx' },
+    { matches: name => name.includes('card'), value: () => 'CARD-XXXX-XXXX' },
+];
+
 const getSampleValueForParam = (param: ApiParam) => {
     const name = param.name.toLowerCase();
     const type = (param.type || '').toLowerCase();
-    if (name === 'app_id') {
-        return selectedAppId.value || 'app_001';
-    }
-    if (name === 'device_id') {
-        return clientDeviceId.value;
-    }
-    if (name === 'device_info') {
-        return 'Windows 11';
-    }
-    if (name === 'client_version') {
-        return clientVersionId.value;
-    }
-    if (name.includes('password')) {
-        return 'Test123456';
-    }
-    if (name === 'authcode' || name === 'username') {
-        return 'test';
-    }
-    if (name.includes('email')) {
-        return 'test@example.com';
-    }
-    if (name.includes('phone')) {
-        return '13800000000';
-    }
-    if (name.includes('token')) {
-        return 'token_xxx';
-    }
-    if (name.includes('card')) {
-        return 'CARD-XXXX-XXXX';
+    const namedFactory = sampleValueFactories.find(factory => factory.matches(name));
+    if (namedFactory) {
+        return namedFactory.value();
     }
     if (name.includes('code') || name.includes('captcha')) {
         return '';
@@ -697,7 +687,7 @@ const getSampleValueForParam = (param: ApiParam) => {
         return [];
     }
     if (type === 'object') {
-        return {};
+        return Object.create(null);
     }
     return param.required ? `${param.name}_value` : '';
 };
@@ -1568,14 +1558,17 @@ onUnmounted(() => {
                                 {{ toolProgress.percent }}%
                             </span>
                         </div>
-                        <div
-                            class="h-1.5 overflow-hidden rounded-full bg-muted"
+                        <progress
+                            class="sr-only"
                             role="progressbar"
                             :aria-label="toolProgress.message"
                             :aria-valuemin="0"
                             :aria-valuemax="100"
                             :aria-valuenow="toolProgress.indeterminate ? undefined : toolProgress.percent"
-                        >
+                            :max="100"
+                            :value="toolProgress.indeterminate ? undefined : toolProgress.percent"
+                        />
+                        <div class="h-1.5 overflow-hidden rounded-full bg-muted" aria-hidden="true">
                             <div
                                 :class="cn(
                                     'h-full rounded-full transition-all duration-300 ease-out',

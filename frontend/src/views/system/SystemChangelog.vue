@@ -732,7 +732,7 @@ const handleDelete = async () => {
                                                 'border hover:scale-105',
                                                 getTypeConfig(item.type).bg, getTypeConfig(item.type).color, getTypeConfig(item.type).border
                                             )"
-                                            aria-label="点击切换类型"
+                                            :aria-label="getTypeConfig(item.type).label || item.type"
                                             data-testid="changelog-change-type-button"
                                         >
                                             <component :is="getTypeConfig(item.type).icon" class="w-3 h-3" />

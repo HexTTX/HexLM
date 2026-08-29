@@ -433,7 +433,6 @@ onMounted(async () => {
         v-for="log in logs"
         :key="log.id"
         data-testid="script-error-mobile-card"
-        role="button"
         tabindex="0"
         class="app-content-panel w-full overflow-hidden rounded-lg border p-3 text-left transition-colors hover:bg-muted/30 xl:hidden"
         @click="toggleErrorDetail(log.id)"

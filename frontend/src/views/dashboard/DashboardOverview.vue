@@ -1271,15 +1271,11 @@ const handleDeleteApp = async () => {
                                         <TooltipProvider>
                                             <Tooltip>
                                                 <TooltipTrigger as-child>
-                                                    <div class="h-full cursor-pointer bg-green-500 transition-all duration-500"
+                                                    <button type="button" class="h-full cursor-pointer border-0 bg-green-500 p-0 transition-all duration-500"
                                                         :aria-label="`在线: ${userStats.online_users.toLocaleString()}`"
-                                                        role="button"
-                                                        tabindex="0"
                                                         @click="openSessionMonitor('online')"
-                                                        @keydown.enter="openSessionMonitor('online')"
-                                                        @keydown.space.prevent="openSessionMonitor('online')"
                                                         :style="{ width: (userStats.online_users / userStats.total_users * 100) + '%' }">
-                                                    </div>
+                                                    </button>
                                                 </TooltipTrigger>
                                                 <TooltipContent side="bottom" class="text-xs">
                                                     在线: {{ userStats.online_users.toLocaleString() }}
@@ -1289,14 +1285,10 @@ const handleDeleteApp = async () => {
                                         <TooltipProvider>
                                             <Tooltip>
                                                 <TooltipTrigger as-child>
-                                                    <div class="h-full flex-1 cursor-pointer"
-                                                        role="button"
-                                                        tabindex="0"
+                                                    <button type="button" class="h-full flex-1 cursor-pointer border-0 bg-transparent p-0"
                                                         @click="openSessionMonitor('offline')"
-                                                        @keydown.enter="openSessionMonitor('offline')"
-                                                        @keydown.space.prevent="openSessionMonitor('offline')"
                                                         :aria-label="`离线: ${(userStats.total_users - userStats.online_users).toLocaleString()}`">
-                                                    </div>
+                                                    </button>
                                                 </TooltipTrigger>
                                                 <TooltipContent side="bottom" class="text-xs">
                                                     离线: {{ (userStats.total_users - userStats.online_users).toLocaleString() }}

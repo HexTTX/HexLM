@@ -120,8 +120,12 @@ const loadCertStatus = async () => {
             certs: res.data.certs || [],
             has_valid_cert: res.data.has_valid_cert ?? true
         };
-    } catch (e) {
-        certStatus.value.loading = false;
+    } catch {
+        certStatus.value = {
+            loading: false,
+            certs: [],
+            has_valid_cert: false,
+        };
     }
 };
 
