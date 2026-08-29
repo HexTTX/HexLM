@@ -1242,7 +1242,7 @@ const handleDeleteApp = async () => {
                                                         <button
                                                             type="button"
                                                             class="rounded px-1 text-green-600 transition-colors hover:bg-green-500/10 hover:text-green-700"
-                                                            aria-label="查看在线会话"
+                                                            :aria-label="`在线会话 ${userStats.online_users.toLocaleString()}`"
                                                             @click="openSessionMonitor('online')">
                                                             {{ userStats.online_users.toLocaleString() }}
                                                         </button>
@@ -1257,7 +1257,7 @@ const handleDeleteApp = async () => {
                                                         <button
                                                             type="button"
                                                             class="rounded px-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                                                            aria-label="查看离线会话"
+                                                            :aria-label="`离线会话 ${(userStats.total_users - userStats.online_users).toLocaleString()}`"
                                                             @click="openSessionMonitor('offline')">
                                                             {{ (userStats.total_users - userStats.online_users).toLocaleString() }}
                                                         </button>

@@ -852,7 +852,7 @@ describe('DashboardOverview', () => {
     await new Promise(resolve => setTimeout(resolve, 300))
     await flushPromises()
 
-    await wrapper.get('button[aria-label="查看在线会话"]').trigger('click')
+    await wrapper.get('button[aria-label^="在线会话"]').trigger('click')
 
     expect(appStore.currentAppId).toBe('app-active')
     expect(push).toHaveBeenCalledWith({ path: '/license/monitor', query: { status: 'online' } })
@@ -996,8 +996,8 @@ describe('DashboardOverview', () => {
     await new Promise(resolve => setTimeout(resolve, 300))
     await flushPromises()
 
-    const onlineButton = wrapper.find('button[aria-label="查看在线会话"]')
-    const offlineButton = wrapper.find('button[aria-label="查看离线会话"]')
+    const onlineButton = wrapper.find('button[aria-label^="在线会话"]')
+    const offlineButton = wrapper.find('button[aria-label^="离线会话"]')
 
     expect(onlineButton.exists()).toBe(true)
     expect(onlineButton.attributes('title')).toBeUndefined()
