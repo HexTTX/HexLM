@@ -1076,7 +1076,6 @@ type EncryptedResponseWriter struct {
 	gin.ResponseWriter
 	body          *bytes.Buffer
 	app           *models.App
-	timestamp     string
 	nonce         string
 	status        int
 	headerWritten bool

@@ -109,7 +109,7 @@ func evaluateAccountCheck(app *models.App, user *models.LicenseUser, deviceBanne
 	decision := accountCheckDecision{
 		CanLogin: true, VerificationRequired: appChallengeSceneEnabled(app, authQueryActionLogin),
 		VerificationAvailable: challengeTargetAvailable(user.Email, user.Phone), DeviceMatched: deviceMatched,
-		Expired: accountExpired(app, user), NeedsDeviceSwitch: app.BindDevice && user.DeviceID != "" && deviceMatched == false,
+		Expired: accountExpired(app, user), NeedsDeviceSwitch: app.BindDevice && user.DeviceID != "" && !deviceMatched,
 	}
 	decision.Locked = user.LockedUntil != nil && user.LockedUntil.After(now)
 	if decision.Locked {
