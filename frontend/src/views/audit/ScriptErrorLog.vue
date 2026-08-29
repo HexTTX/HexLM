@@ -429,17 +429,12 @@ onMounted(async () => {
     <ListEmptyState v-else-if="logs.length === 0" :icon="AlertTriangle" message="暂无脚本错误日志" compact class="xl:hidden" />
 
     <div v-else-if="!isWideDesktopViewport" class="space-y-2 xl:hidden">
-      <!-- NOSONAR: the card contains a nested detail button, so the wrapper retains explicit keyboard semantics. -->
       <div
         v-for="log in logs"
         :key="log.id"
         data-testid="script-error-mobile-card"
-        role="button"
-        tabindex="0"
         class="app-content-panel w-full overflow-hidden rounded-lg border p-3 text-left transition-colors hover:bg-muted/30 xl:hidden"
         @click="toggleErrorDetail(log.id)"
-        @keydown.enter.prevent="toggleErrorDetail(log.id)"
-        @keydown.space.prevent="toggleErrorDetail(log.id)"
       >
         <div class="sm:hidden">
         <div class="flex min-w-0 items-start gap-2">
@@ -457,7 +452,16 @@ onMounted(async () => {
             </div>
           </div>
           <div data-testid="script-error-mobile-actions" class="flex shrink-0 flex-col items-center gap-1">
-            <ChevronDown class="h-4 w-4 text-muted-foreground transition-transform" :class="{ 'rotate-180': expandedErrorId === log.id }" />
+            <button
+              type="button"
+              data-testid="script-error-mobile-toggle-button"
+              class="flex h-6 w-6 shrink-0 items-center justify-center text-muted-foreground transition-colors hover:text-foreground"
+              :aria-expanded="expandedErrorId === log.id"
+              :aria-label="expandedErrorId === log.id ? '收起脚本错误详情' : '展开脚本错误详情'"
+              @click.stop="toggleErrorDetail(log.id)"
+            >
+              <ChevronDown class="h-4 w-4 transition-transform" :class="{ 'rotate-180': expandedErrorId === log.id }" />
+            </button>
               <TooltipButton
                 data-testid="script-error-mobile-detail-button"
                 label="查看完整详情"
@@ -505,7 +509,15 @@ onMounted(async () => {
             <TooltipButton label="查看完整详情" variant="ghost" size="icon" class="h-6 w-6 shrink-0" @click.stop="viewDetail(log)">
               <Eye class="h-3.5 w-3.5" />
             </TooltipButton>
-            <ChevronDown class="h-4 w-4 shrink-0 text-muted-foreground transition-transform" :class="{ 'rotate-180': expandedErrorId === log.id }" />
+            <button
+              type="button"
+              class="flex h-6 w-6 shrink-0 items-center justify-center text-muted-foreground transition-colors hover:text-foreground"
+              :aria-expanded="expandedErrorId === log.id"
+              :aria-label="expandedErrorId === log.id ? '收起脚本错误详情' : '展开脚本错误详情'"
+              @click.stop="toggleErrorDetail(log.id)"
+            >
+              <ChevronDown class="h-4 w-4 transition-transform" :class="{ 'rotate-180': expandedErrorId === log.id }" />
+            </button>
           </div>
           <div class="mt-2 grid grid-cols-2 gap-x-6 gap-y-1.5 text-xs">
             <div data-testid="script-error-compact-message-row" class="col-span-2 flex min-w-0 items-center gap-2"><span class="shrink-0 text-muted-foreground">错误</span><span class="min-w-0 flex-1 truncate text-right font-medium">{{ log.message || '-' }}</span></div>

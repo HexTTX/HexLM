@@ -383,17 +383,12 @@ onMounted(() => {
         <ListEmptyState v-if="!appStore.currentAppId" :icon="CreditCard" message="暂无数据，请先创建应用" compact />
 
         <div v-else-if="records.length > 0 && !isWideDesktopViewport" class="space-y-2 xl:hidden">
-            <!-- NOSONAR: the card contains a nested detail button, so the wrapper retains explicit keyboard semantics. -->
             <div
                 v-for="record in records"
                 :key="record.log_id"
                 data-testid="activation-log-mobile-card"
-                role="button"
-                tabindex="0"
                 class="app-content-panel overflow-hidden rounded-lg border border-border p-3 text-left transition-colors hover:bg-muted/30 xl:hidden"
                 @click="toggleRecordDetail(record.log_id)"
-                @keydown.enter.prevent="toggleRecordDetail(record.log_id)"
-                @keydown.space.prevent="toggleRecordDetail(record.log_id)"
             >
                 <div class="sm:hidden">
                 <div class="flex min-w-0 items-start gap-2">
@@ -401,7 +396,16 @@ onMounted(() => {
                         <code class="block truncate text-sm font-mono font-medium text-foreground">{{ record.card_code }}</code>
                     </div>
                     <Badge variant="secondary" class="shrink-0 text-[10px]">{{ getActivationSourceLabel(record.source) }}</Badge>
-                    <ChevronDown class="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground transition-transform" :class="{ 'rotate-180': expandedRecordId === record.log_id }" />
+                    <button
+                        type="button"
+                        data-testid="activation-log-mobile-toggle-button"
+                        class="flex h-6 w-6 shrink-0 items-center justify-center text-muted-foreground transition-colors hover:text-foreground"
+                        :aria-expanded="expandedRecordId === record.log_id"
+                        :aria-label="expandedRecordId === record.log_id ? '收起激活详情' : '展开激活详情'"
+                        @click.stop="toggleRecordDetail(record.log_id)"
+                    >
+                        <ChevronDown class="h-4 w-4 transition-transform" :class="{ 'rotate-180': expandedRecordId === record.log_id }" />
+                    </button>
                 </div>
                 <div data-testid="activation-log-mobile-user-row" class="mt-1 flex w-full min-w-0 items-center justify-between gap-3 text-xs">
                     <p class="min-w-0 flex-1 truncate text-muted-foreground">{{ record.username || '-' }} · ID: {{ record.license_user_id || '-' }}</p>
@@ -445,7 +449,15 @@ onMounted(() => {
                         <TooltipButton label="查看完整详情" variant="ghost" size="icon" class="h-6 w-6 shrink-0" @click.stop="viewDetail(record)">
                             <Eye class="h-3.5 w-3.5" />
                         </TooltipButton>
-                        <ChevronDown class="h-4 w-4 shrink-0 text-muted-foreground transition-transform" :class="{ 'rotate-180': expandedRecordId === record.log_id }" />
+                        <button
+                            type="button"
+                            class="flex h-6 w-6 shrink-0 items-center justify-center text-muted-foreground transition-colors hover:text-foreground"
+                            :aria-expanded="expandedRecordId === record.log_id"
+                            :aria-label="expandedRecordId === record.log_id ? '收起激活详情' : '展开激活详情'"
+                            @click.stop="toggleRecordDetail(record.log_id)"
+                        >
+                            <ChevronDown class="h-4 w-4 transition-transform" :class="{ 'rotate-180': expandedRecordId === record.log_id }" />
+                        </button>
                     </div>
                     <div class="mt-2 grid grid-cols-2 gap-x-6 gap-y-1.5 text-xs">
                         <div class="flex min-w-0 items-center gap-2"><span class="shrink-0 text-muted-foreground">用户</span><span class="min-w-0 flex-1 truncate text-right">{{ record.username || '-' }} · {{ record.license_user_id || '-' }}</span></div>

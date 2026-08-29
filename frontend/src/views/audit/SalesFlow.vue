@@ -134,17 +134,12 @@
     <ListEmptyState v-if="!appStore.currentAppId" :icon="Wallet" message="暂无销售记录，请先创建应用" compact />
 
     <div v-else-if="records.length > 0 && !isWideDesktopViewport" class="space-y-2 xl:hidden">
-      <!-- NOSONAR: the card contains a nested detail button, so the wrapper retains explicit keyboard semantics. -->
       <div
         v-for="record in records"
         :key="getRecordKey(record)"
         data-testid="sales-flow-mobile-card"
-        role="button"
-        tabindex="0"
         class="app-content-panel overflow-hidden rounded-lg border border-border p-3 text-left transition-colors hover:bg-muted/30 xl:hidden"
         @click="toggleRecordDetail(record)"
-        @keydown.enter.prevent="toggleRecordDetail(record)"
-        @keydown.space.prevent="toggleRecordDetail(record)"
       >
         <div class="sm:hidden">
         <template v-if="isAgent">
@@ -153,7 +148,16 @@
               <p class="truncate font-mono text-sm font-medium text-foreground">{{ record.order_no }}</p>
             </div>
             <Badge class="shrink-0" :class="getStatusStyle(record.status)">{{ getStatusLabel(record.status) }}</Badge>
-            <ChevronDown class="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground transition-transform" :class="{ 'rotate-180': expandedRecordKey === getRecordKey(record) }" />
+            <button
+              type="button"
+              data-testid="sales-flow-mobile-toggle-button"
+              class="flex h-6 w-6 shrink-0 items-center justify-center text-muted-foreground transition-colors hover:text-foreground"
+              :aria-expanded="expandedRecordKey === getRecordKey(record)"
+              :aria-label="expandedRecordKey === getRecordKey(record) ? '收起销售详情' : '展开销售详情'"
+              @click.stop="toggleRecordDetail(record)"
+            >
+              <ChevronDown class="h-4 w-4 transition-transform" :class="{ 'rotate-180': expandedRecordKey === getRecordKey(record) }" />
+            </button>
           </div>
           <div data-testid="sales-flow-mobile-product-row" class="mt-1 flex w-full min-w-0 items-center justify-between gap-1">
             <p class="min-w-0 flex-1 truncate text-xs text-muted-foreground">{{ record.product_name || '-' }} · {{ getProductTypeLabel(record.product_type) }}</p>
@@ -191,7 +195,16 @@
               <p class="truncate font-mono text-sm font-medium text-foreground">{{ record.order_no || '-' }}</p>
             </div>
             <Badge class="shrink-0" :class="getStatusStyle(record.status)">{{ getStatusLabel(record.status) }}</Badge>
-            <ChevronDown class="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground transition-transform" :class="{ 'rotate-180': expandedRecordKey === getRecordKey(record) }" />
+            <button
+              type="button"
+              data-testid="sales-flow-mobile-toggle-button"
+              class="flex h-6 w-6 shrink-0 items-center justify-center text-muted-foreground transition-colors hover:text-foreground"
+              :aria-expanded="expandedRecordKey === getRecordKey(record)"
+              :aria-label="expandedRecordKey === getRecordKey(record) ? '收起销售详情' : '展开销售详情'"
+              @click.stop="toggleRecordDetail(record)"
+            >
+              <ChevronDown class="h-4 w-4 transition-transform" :class="{ 'rotate-180': expandedRecordKey === getRecordKey(record) }" />
+            </button>
           </div>
           <div data-testid="sales-flow-mobile-product-row" class="mt-1 flex w-full min-w-0 items-center justify-between gap-1">
             <p class="min-w-0 flex-1 truncate text-xs text-muted-foreground">{{ getOrderTypeLabel(record.order_type) }} · {{ record.product_name || '-' }}</p>
@@ -235,7 +248,15 @@
               <TooltipButton label="查看完整详情" variant="ghost" size="icon" class="h-6 w-6 shrink-0" @click.stop="viewDetail(record)">
                 <Eye class="h-3.5 w-3.5" />
               </TooltipButton>
-              <ChevronDown class="h-4 w-4 shrink-0 text-muted-foreground transition-transform" :class="{ 'rotate-180': expandedRecordKey === getRecordKey(record) }" />
+              <button
+                type="button"
+                class="flex h-6 w-6 shrink-0 items-center justify-center text-muted-foreground transition-colors hover:text-foreground"
+                :aria-expanded="expandedRecordKey === getRecordKey(record)"
+                :aria-label="expandedRecordKey === getRecordKey(record) ? '收起销售详情' : '展开销售详情'"
+                @click.stop="toggleRecordDetail(record)"
+              >
+                <ChevronDown class="h-4 w-4 transition-transform" :class="{ 'rotate-180': expandedRecordKey === getRecordKey(record) }" />
+              </button>
             </div>
             <div class="mt-2 grid grid-cols-2 gap-x-6 gap-y-1.5 text-xs">
               <div class="flex min-w-0 items-center gap-2"><span class="shrink-0 text-muted-foreground">商品</span><span class="min-w-0 flex-1 truncate text-right">{{ record.product_name || '-' }}</span></div>
@@ -259,7 +280,15 @@
               <TooltipButton label="查看完整详情" variant="ghost" size="icon" class="h-6 w-6 shrink-0" @click.stop="viewDetail(record)">
                 <Eye class="h-3.5 w-3.5" />
               </TooltipButton>
-              <ChevronDown class="h-4 w-4 shrink-0 text-muted-foreground transition-transform" :class="{ 'rotate-180': expandedRecordKey === getRecordKey(record) }" />
+              <button
+                type="button"
+                class="flex h-6 w-6 shrink-0 items-center justify-center text-muted-foreground transition-colors hover:text-foreground"
+                :aria-expanded="expandedRecordKey === getRecordKey(record)"
+                :aria-label="expandedRecordKey === getRecordKey(record) ? '收起销售详情' : '展开销售详情'"
+                @click.stop="toggleRecordDetail(record)"
+              >
+                <ChevronDown class="h-4 w-4 transition-transform" :class="{ 'rotate-180': expandedRecordKey === getRecordKey(record) }" />
+              </button>
             </div>
             <div class="mt-2 grid grid-cols-2 gap-x-6 gap-y-1.5 text-xs">
               <div class="flex min-w-0 items-center gap-2"><span class="shrink-0 text-muted-foreground">商品</span><span class="min-w-0 flex-1 truncate text-right">{{ getOrderTypeLabel(record.order_type) }} · {{ record.product_name || '-' }}</span></div>
