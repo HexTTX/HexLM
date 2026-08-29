@@ -42,6 +42,8 @@ const (
 	licenseUserInputError         = "请检查输入的参数是否正确"
 	licenseUserOperationError     = "操作失败"
 	licenseUserResetCodeError     = "生成重置码失败"
+	licenseUserListLoadError      = "获取用户列表失败"
+	licenseUserStatsLoadError     = "获取用户统计失败"
 )
 
 // licenseUserToDTO 将 LicenseUser 转换为安全的响应 DTO
@@ -124,7 +126,7 @@ func GetLicenseUsers(c *gin.Context) {
 		appIDs, err = service.ListOwnerAppIDs(userID)
 		if err != nil {
 			kit.Logger.Error("加载应用列表失败", zap.String("user_id", userID), zap.Error(err))
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "获取用户列表失败"})
+			c.JSON(http.StatusInternalServerError, gin.H{"error": licenseUserListLoadError})
 			return
 		}
 		if len(appIDs) == 0 {
@@ -142,7 +144,7 @@ func GetLicenseUsers(c *gin.Context) {
 	}, page, pageSize)
 	if err != nil {
 		kit.Logger.Error("获取授权用户列表失败", zap.Error(err))
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "获取用户列表失败"})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": licenseUserListLoadError})
 		return
 	}
 
@@ -171,7 +173,7 @@ func GetLicenseUserStats(c *gin.Context) {
 		appIDs, err = service.ListOwnerAppIDs(userID)
 		if err != nil {
 			kit.Logger.Error("加载应用列表失败", zap.String("user_id", userID), zap.Error(err))
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "获取用户统计失败"})
+			c.JSON(http.StatusInternalServerError, gin.H{"error": licenseUserStatsLoadError})
 			return
 		}
 	}
@@ -189,7 +191,7 @@ func GetLicenseUserStats(c *gin.Context) {
 	stats, err := service.GetLicenseUserStats(appIDs, time.Now())
 	if err != nil {
 		kit.Logger.Error("获取用户统计失败", zap.Error(err))
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "获取用户统计失败"})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": licenseUserStatsLoadError})
 		return
 	}
 
