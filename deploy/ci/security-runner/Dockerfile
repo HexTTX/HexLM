@@ -16,14 +16,17 @@ FROM golang:1.25.13-bookworm
 ARG NODE_VERSION=22.14.0
 ARG TEA_VERSION=0.14.2
 
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates curl git make openssh-client xz-utils zip \
-    && rm -rf /var/lib/apt/lists/*
-
 COPY --from=docker-cli /usr/local/bin/docker /usr/local/bin/docker
 COPY --from=docker-cli /usr/local/libexec/docker/cli-plugins/docker-buildx /usr/local/lib/docker/cli-plugins/docker-buildx
+COPY --from=sonar-scanner /opt/sonar-scanner /opt/sonar-scanner
 
-RUN curl -fsSL "https://gitea.com/gitea/tea/releases/download/v${TEA_VERSION}/tea-${TEA_VERSION}-linux-amd64.xz" -o /tmp/tea.xz \
+ENV SONAR_SCANNER_HOME=/opt/sonar-scanner
+ENV PATH=/opt/sonar-scanner/bin:${PATH}
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates curl git make openssh-client xz-utils zip \
+    && rm -rf /var/lib/apt/lists/* \
+    && curl -fsSL "https://gitea.com/gitea/tea/releases/download/v${TEA_VERSION}/tea-${TEA_VERSION}-linux-amd64.xz" -o /tmp/tea.xz \
     && xz -d /tmp/tea.xz \
     && install -m 0755 /tmp/tea /usr/local/bin/tea \
     && rm /tmp/tea \
@@ -31,30 +34,20 @@ RUN curl -fsSL "https://gitea.com/gitea/tea/releases/download/v${TEA_VERSION}/te
     && tar -xJf "node-v${NODE_VERSION}-linux-x64.tar.xz" -C /usr/local --strip-components=1 \
     && rm "node-v${NODE_VERSION}-linux-x64.tar.xz" \
     && node --version \
-    && npm --version
-
-RUN GOBIN=/usr/local/bin go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.12.2 \
+    && npm --version \
+    && GOBIN=/usr/local/bin go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.12.2 \
     && GOBIN=/usr/local/bin go install github.com/securego/gosec/v2/cmd/gosec@v2.28.0 \
     && GOBIN=/usr/local/bin go install golang.org/x/vuln/cmd/govulncheck@v1.6.0 \
-    && rm -rf /go/pkg/mod /root/.cache/go-build
-
-RUN curl -fsSL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh | sh -s -- -b /usr/local/bin v0.72.0 \
+    && rm -rf /go/pkg/mod /root/.cache/go-build \
+    && curl -fsSL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh | sh -s -- -b /usr/local/bin v0.72.0 \
     && curl -fsSL https://github.com/hadolint/hadolint/releases/download/v2.14.0/hadolint-Linux-x86_64 -o /usr/local/bin/hadolint \
-    && chmod 0755 /usr/local/bin/hadolint
-
-RUN curl -fsSL https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz -o /tmp/gitleaks.tar.gz \
+    && chmod 0755 /usr/local/bin/hadolint \
+    && curl -fsSL https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz -o /tmp/gitleaks.tar.gz \
     && tar -xzf /tmp/gitleaks.tar.gz -C /usr/local/bin gitleaks \
-    && rm /tmp/gitleaks.tar.gz
-
-RUN npm install --global eslint@10.7.0 vue-tsc@3.3.7 typescript@5.9.3 pnpm@11.13.0 \
-    && npm cache clean --force
-
-COPY --from=sonar-scanner /opt/sonar-scanner /opt/sonar-scanner
-
-ENV SONAR_SCANNER_HOME=/opt/sonar-scanner
-ENV PATH=/opt/sonar-scanner/bin:${PATH}
-
-RUN docker --version \
+    && rm /tmp/gitleaks.tar.gz \
+    && npm install --global eslint@10.7.0 vue-tsc@3.3.7 typescript@5.9.3 pnpm@11.13.0 \
+    && npm cache clean --force \
+    && docker --version \
     && docker buildx version \
     && tea --version \
     && golangci-lint version \
