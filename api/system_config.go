@@ -317,20 +317,34 @@ func sendSystemDeliverySMTPMail(addr string, auth smtp.Auth, from string, recipi
 		return err
 	}
 	defer func() { _ = client.Close() }()
+	if err := configureSystemDeliverySMTP(client, host, auth); err != nil {
+		return err
+	}
+	if err := sendSystemDeliverySMTPRecipients(client, from, recipients); err != nil {
+		return err
+	}
+	if err := writeSystemDeliverySMTPMessage(client, message); err != nil {
+		return err
+	}
+	return client.Quit()
+}
 
+func configureSystemDeliverySMTP(client *smtp.Client, host string, auth smtp.Auth) error {
 	if ok, _ := client.Extension("STARTTLS"); ok {
 		if err := client.StartTLS(&tls.Config{ServerName: host}); err != nil {
 			return err
 		}
 	}
-	if auth != nil {
-		if ok, _ := client.Extension("AUTH"); !ok {
-			return errors.New("smtp: server doesn't support AUTH")
-		}
-		if err := client.Auth(auth); err != nil {
-			return err
-		}
+	if auth == nil {
+		return nil
 	}
+	if ok, _ := client.Extension("AUTH"); !ok {
+		return errors.New("smtp: server doesn't support AUTH")
+	}
+	return client.Auth(auth)
+}
+
+func sendSystemDeliverySMTPRecipients(client *smtp.Client, from string, recipients []string) error {
 	if err := client.Mail(from); err != nil {
 		return err
 	}
@@ -339,6 +353,10 @@ func sendSystemDeliverySMTPMail(addr string, auth smtp.Auth, from string, recipi
 			return err
 		}
 	}
+	return nil
+}
+
+func writeSystemDeliverySMTPMessage(client *smtp.Client, message []byte) error {
 	writer, err := client.Data()
 	if err != nil {
 		return err
@@ -347,10 +365,7 @@ func sendSystemDeliverySMTPMail(addr string, auth smtp.Auth, from string, recipi
 		_ = writer.Close()
 		return err
 	}
-	if err := writer.Close(); err != nil {
-		return err
-	}
-	return client.Quit()
+	return writer.Close()
 }
 
 // ========== 短信发送实现（占位，需要根据实际 SDK 实现）==========

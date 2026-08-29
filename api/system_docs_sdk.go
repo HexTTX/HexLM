@@ -27,6 +27,12 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+const (
+	sdkReleaseVersion = "0.1.0"
+	sdkReleaseDate    = "2026-06-27"
+	sdkRepositoryURL  = "https://github.com/HexLM/HexLM"
+)
+
 type sdkAssetStatFunc func(string) (os.FileInfo, error)
 
 func sdkDownloadURL(relativePath string, stat sdkAssetStatFunc) (string, error) {
@@ -53,10 +59,10 @@ func GetSdkDocs(c *gin.Context) {
 		id           string
 		relativePath string
 	}{
-		{id: "csharp", relativePath: "/downloads/sdk/XlmRuntime-csharp-0.1.0.zip"},
-		{id: "cpp", relativePath: "/downloads/sdk/XlmRuntime-cpp-0.1.0.zip"},
-		{id: "python", relativePath: "/downloads/sdk/XlmRuntime-python-0.1.0.zip"},
-		{id: "go", relativePath: "/downloads/sdk/XlmRuntime-go-0.1.0.zip"},
+		{id: "csharp", relativePath: "/downloads/sdk/XlmRuntime-csharp-" + sdkReleaseVersion + ".zip"},
+		{id: "cpp", relativePath: "/downloads/sdk/XlmRuntime-cpp-" + sdkReleaseVersion + ".zip"},
+		{id: "python", relativePath: "/downloads/sdk/XlmRuntime-python-" + sdkReleaseVersion + ".zip"},
+		{id: "go", relativePath: "/downloads/sdk/XlmRuntime-go-" + sdkReleaseVersion + ".zip"},
 	}
 	downloadURLs := make(map[string]string, len(sdkDownloads))
 	for _, sdk := range sdkDownloads {
@@ -71,37 +77,37 @@ func GetSdkDocs(c *gin.Context) {
 	sdkList := []gin.H{
 		{
 			"id": "csharp", "name": "C# SDK", "language": "C# / .NET 10",
-			"icon": "Hash", "version": "0.1.0", "size": "79KB", "updated": "2026-06-27",
+			"icon": "Hash", "version": sdkReleaseVersion, "size": "79KB", "updated": sdkReleaseDate,
 			"features":     []string{"Blake3 + HMAC", "config signature", "response signature", "AES-GCM + X25519"},
 			"download_url": downloadURLs["csharp"],
-			"github_url":   "https://github.com/HexLM/HexLM",
+			"github_url":   sdkRepositoryURL,
 			"doc_url":      "/docs/sdk/csharp",
 			"color":        "text-purple-500", "bg": "bg-purple-500/10",
 		},
 		{
 			"id": "cpp", "name": "C++ SDK", "language": "C++ 17+",
-			"icon": "Braces", "version": "0.1.0", "size": "199KB", "updated": "2026-06-27",
+			"icon": "Braces", "version": sdkReleaseVersion, "size": "199KB", "updated": sdkReleaseDate,
 			"features":     []string{"DLL + static lib", "x86/x64", "zero deps", "29 tests"},
 			"download_url": downloadURLs["cpp"],
-			"github_url":   "https://github.com/HexLM/HexLM",
+			"github_url":   sdkRepositoryURL,
 			"doc_url":      "/docs/sdk/cpp",
 			"color":        "text-blue-500", "bg": "bg-blue-500/10",
 		},
 		{
 			"id": "python", "name": "Python SDK", "language": "Python 3.11+",
-			"icon": "Code2", "version": "0.1.0", "size": "28KB", "updated": "2026-06-27",
+			"icon": "Code2", "version": sdkReleaseVersion, "size": "28KB", "updated": sdkReleaseDate,
 			"features":     []string{"pip install", "Blake3 / SHA256", "33 tests", "example"},
 			"download_url": downloadURLs["python"],
-			"github_url":   "https://github.com/HexLM/HexLM",
+			"github_url":   sdkRepositoryURL,
 			"doc_url":      "/docs/sdk/python",
 			"color":        "text-yellow-500", "bg": "bg-yellow-500/10",
 		},
 		{
 			"id": "go", "name": "Go SDK", "language": "Go 1.21+",
-			"icon": "Terminal", "version": "0.1.0", "size": "32KB", "updated": "2026-06-27",
+			"icon": "Terminal", "version": sdkReleaseVersion, "size": "32KB", "updated": sdkReleaseDate,
 			"features":     []string{"go get", "concurrent safe", "AES-GCM + X25519", "30 tests"},
 			"download_url": downloadURLs["go"],
-			"github_url":   "https://github.com/HexLM/HexLM",
+			"github_url":   sdkRepositoryURL,
 			"doc_url":      "/docs/sdk/go",
 			"color":        "text-cyan-500", "bg": "bg-cyan-500/10",
 		},
@@ -115,10 +121,10 @@ func GetSdkDocs(c *gin.Context) {
 	}
 
 	changelog := []gin.H{
-		{"tag": "NEW", "sdk": "Go SDK", "version": "v0.1.0", "desc": "First release with 16 API methods and 3 encryption modes", "date": "2026-06-27"},
-		{"tag": "NEW", "sdk": "Python SDK", "version": "v0.1.0", "desc": "First release with Lightweight/Static/Dynamic encryption", "date": "2026-06-26"},
-		{"tag": "NEW", "sdk": "C# SDK", "version": "v0.1.0", "desc": "First release with .NET 10 support, 34 unit tests", "date": "2026-06-25"},
-		{"tag": "NEW", "sdk": "C++ SDK", "version": "v0.1.0", "desc": "Refactored C ABI to 16 methods, config + response signature", "date": "2026-06-25"},
+		{"tag": "NEW", "sdk": "Go SDK", "version": "v" + sdkReleaseVersion, "desc": "First release with 16 API methods and 3 encryption modes", "date": sdkReleaseDate},
+		{"tag": "NEW", "sdk": "Python SDK", "version": "v" + sdkReleaseVersion, "desc": "First release with Lightweight/Static/Dynamic encryption", "date": "2026-06-26"},
+		{"tag": "NEW", "sdk": "C# SDK", "version": "v" + sdkReleaseVersion, "desc": "First release with .NET 10 support, 34 unit tests", "date": "2026-06-25"},
+		{"tag": "NEW", "sdk": "C++ SDK", "version": "v" + sdkReleaseVersion, "desc": "Refactored C ABI to 16 methods, config + response signature", "date": "2026-06-25"},
 	}
 
 	c.JSON(http.StatusOK, gin.H{

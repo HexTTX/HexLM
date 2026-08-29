@@ -602,79 +602,58 @@ func assertHandlerUsesService(t *testing.T, handlerName, serviceCall string) {
 
 func assertHandlerDoesNotCall(t *testing.T, handlerName, forbiddenCall string) {
 	t.Helper()
-
-	for _, path := range []string{
-		"client_access_decision.go",
-		"client_session.go",
-		"client_device.go",
-	} {
-		fileSet := token.NewFileSet()
-		file, err := parser.ParseFile(fileSet, path, nil, 0)
-		require.NoError(t, err)
-
-		for _, decl := range file.Decls {
-			fn, ok := decl.(*ast.FuncDecl)
-			if !ok || fn.Name.Name != handlerName {
-				continue
-			}
-
-			found := false
-			ast.Inspect(fn.Body, func(node ast.Node) bool {
-				call, ok := node.(*ast.CallExpr)
-				if !ok {
-					return true
-				}
-				if selector, ok := call.Fun.(*ast.SelectorExpr); ok && selector.Sel.Name == forbiddenCall {
-					found = true
-					return false
-				}
-				if ident, ok := call.Fun.(*ast.Ident); ok && ident.Name == forbiddenCall {
-					found = true
-					return false
-				}
-				return true
-			})
-			require.False(t, found, "%s must not call %s", handlerName, forbiddenCall)
-			return
-		}
-	}
-
-	require.Failf(t, "handler not found", "%s was not found", handlerName)
+	fn := findClientSessionHandler(t, handlerName, []string{"client_access_decision.go", "client_session.go", "client_device.go"})
+	require.False(t, astBodyCallsNamed(fn.Body, forbiddenCall), "%s must not call %s", handlerName, forbiddenCall)
 }
 
 func assertHandlerCallsRateLimit(t *testing.T, handlerName string) {
 	t.Helper()
+	fn := findClientSessionHandler(t, handlerName, []string{"client_access_decision.go", "client_session.go"})
+	require.True(t, astBodyCallsNamed(fn.Body, "checkRateLimit", "checkSessionRateLimit"), "%s must call rate limit helper", handlerName)
+}
 
-	for _, path := range []string{
-		"client_access_decision.go",
-		"client_session.go",
-	} {
-		fileSet := token.NewFileSet()
-		file, err := parser.ParseFile(fileSet, path, nil, 0)
+func findClientSessionHandler(t *testing.T, handlerName string, paths []string) *ast.FuncDecl {
+	t.Helper()
+	for _, path := range paths {
+		file, err := parser.ParseFile(token.NewFileSet(), path, nil, 0)
 		require.NoError(t, err)
-
 		for _, decl := range file.Decls {
 			fn, ok := decl.(*ast.FuncDecl)
-			if !ok || fn.Name.Name != handlerName {
-				continue
+			if ok && fn.Name.Name == handlerName {
+				return fn
 			}
-
-			found := false
-			ast.Inspect(fn.Body, func(node ast.Node) bool {
-				call, ok := node.(*ast.CallExpr)
-				if !ok {
-					return true
-				}
-				if ident, ok := call.Fun.(*ast.Ident); ok && (ident.Name == "checkRateLimit" || ident.Name == "checkSessionRateLimit") {
-					found = true
-					return false
-				}
-				return true
-			})
-			require.True(t, found, "%s must call rate limit helper", handlerName)
-			return
 		}
 	}
-
 	require.Failf(t, "handler not found", "%s was not found", handlerName)
+	return nil
+}
+
+func astBodyCallsNamed(body *ast.BlockStmt, names ...string) bool {
+	found := false
+	ast.Inspect(body, func(node ast.Node) bool {
+		call, ok := node.(*ast.CallExpr)
+		if !ok {
+			return true
+		}
+		name := astCallName(call)
+		for _, candidate := range names {
+			if name == candidate {
+				found = true
+				return false
+			}
+		}
+		return true
+	})
+	return found
+}
+
+func astCallName(call *ast.CallExpr) string {
+	switch fn := call.Fun.(type) {
+	case *ast.Ident:
+		return fn.Name
+	case *ast.SelectorExpr:
+		return fn.Sel.Name
+	default:
+		return ""
+	}
 }

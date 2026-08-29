@@ -22,6 +22,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -55,6 +56,10 @@ const (
 	MaxVersionUploadBodySize            = MaxVersionFileSize + 1<<20
 	appVersionAlreadyExistsMessage      = "该版本号已存在"
 	versionUploadPlatformInvalidMessage = "平台参数无效"
+	versionInvalidFilenameMessage       = "无效的文件名"
+	versionNotFoundMessage              = "版本不存在"
+	versionKeyGenerationFailedMessage   = "生成版本密钥失败"
+	versionRecordCreateFailedMessage    = "创建版本记录失败"
 )
 
 // 允许的文件扩展名白名单
@@ -83,6 +88,98 @@ var allowedVersionUploadPlatforms = map[string]struct{}{
 	"linux":   {},
 	"android": {},
 	"ios":     {},
+}
+
+type versionUploadForm struct {
+	file                                  multipart.File
+	header                                *multipart.FileHeader
+	version, title, description, platform string
+	forceUpdate                           bool
+	minVersion                            string
+}
+
+type versionUploadFileResult struct {
+	fileSize int64
+	fileHash string
+	filePath string
+	filename string
+}
+
+func readVersionUploadForm(c *gin.Context) (versionUploadForm, int, string) {
+	file, header, err := c.Request.FormFile("file")
+	if err != nil {
+		var maxBytesError *http.MaxBytesError
+		if errors.As(err, &maxBytesError) {
+			return versionUploadForm{}, http.StatusRequestEntityTooLarge, ""
+		}
+		return versionUploadForm{}, http.StatusBadRequest, "请选择要上传的文件"
+	}
+	form := versionUploadForm{file: file, header: header, version: c.PostForm("version"), title: c.PostForm("title"), description: c.PostForm("description"), platform: c.PostForm("platform"), forceUpdate: c.PostForm("force_update") == "true", minVersion: c.PostForm("min_version")}
+	if header.Size > MaxVersionFileSize {
+		return form, http.StatusBadRequest, "文件大小超过限制（最大500MB）"
+	}
+	if !isSafeExtension(header.Filename) {
+		return form, http.StatusBadRequest, "不支持的文件类型"
+	}
+	if filepath.Base(header.Filename) != header.Filename {
+		return form, http.StatusBadRequest, versionInvalidFilenameMessage
+	}
+	if form.version == "" {
+		return form, http.StatusBadRequest, "版本号不能为空"
+	}
+	if !isSafeVersionUploadVersion(form.version) {
+		return form, http.StatusBadRequest, "版本号格式无效"
+	}
+	if form.platform == "" {
+		form.platform = "all"
+	}
+	if !isAllowedVersionUploadPlatform(form.platform) {
+		return form, http.StatusBadRequest, versionUploadPlatformInvalidMessage
+	}
+	return form, 0, ""
+}
+
+func storeVersionUploadFile(form versionUploadForm, appID string) (versionUploadFileResult, error) {
+	hasher := sha256.New()
+	fileSize, err := io.Copy(hasher, form.file)
+	if err != nil {
+		return versionUploadFileResult{}, fmt.Errorf("file hash: %w", err)
+	}
+	seeker, ok := form.file.(interface {
+		Seek(int64, int) (int64, error)
+	})
+	if !ok {
+		return versionUploadFileResult{}, errors.New("file is not seekable")
+	}
+	if _, err := seeker.Seek(0, 0); err != nil {
+		return versionUploadFileResult{}, fmt.Errorf("reset file: %w", err)
+	}
+	if err := ensureVersionUploadDir(); err != nil {
+		return versionUploadFileResult{}, fmt.Errorf("create upload directory: %w", err)
+	}
+	appDir := filepath.Join(getVersionUploadDir(), appID)
+	if err := os.MkdirAll(appDir, 0750); err != nil {
+		return versionUploadFileResult{}, fmt.Errorf("create app directory: %w", err)
+	}
+	ext := filepath.Ext(form.header.Filename)
+	filename := fmt.Sprintf("%s_%s_%d%s", form.version, form.platform, time.Now().Unix(), ext)
+	filePath := filepath.Join(appDir, filename)
+	if !isPathWithinDirectory(appDir, filePath) {
+		return versionUploadFileResult{}, errors.New("invalid upload path")
+	}
+	dst, err := os.Create(filePath) // #nosec G304 -- metadata and final path containment are validated above
+	if err != nil {
+		return versionUploadFileResult{}, fmt.Errorf("create destination: %w", err)
+	}
+	_, copyErr := io.Copy(dst, form.file)
+	closeErr := dst.Close()
+	if copyErr != nil {
+		return versionUploadFileResult{}, fmt.Errorf("save file: %w", copyErr)
+	}
+	if closeErr != nil {
+		return versionUploadFileResult{}, fmt.Errorf("close file: %w", closeErr)
+	}
+	return versionUploadFileResult{fileSize: fileSize, fileHash: hex.EncodeToString(hasher.Sum(nil)), filePath: filePath, filename: filename}, nil
 }
 
 // isSafeExtension 检查文件扩展名是否安全
@@ -234,7 +331,7 @@ func GetVersion(c *gin.Context) {
 	versionService := serviceProvider().AppVersion()
 	version, err := versionService.GetVersionForUser(versionID, userID)
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "版本不存在"})
+		c.JSON(http.StatusNotFound, gin.H{"error": versionNotFoundMessage})
 		return
 	}
 
@@ -299,8 +396,8 @@ func CreateVersion(c *gin.Context) {
 	// 生成版本密钥
 	versionKey, err := kit.GenerateRandomKey(32)
 	if err != nil {
-		kit.Logger.Error("生成版本密钥失败", zap.Error(err))
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "生成版本密钥失败"})
+		kit.Logger.Error(versionKeyGenerationFailedMessage, zap.Error(err))
+		c.JSON(http.StatusInternalServerError, gin.H{"error": versionKeyGenerationFailedMessage})
 		return
 	}
 
@@ -360,68 +457,24 @@ func UploadVersion(c *gin.Context) {
 		return
 	}
 
-	// 获取上传的文件
-	file, header, err := c.Request.FormFile("file")
-	if err != nil {
-		var maxBytesError *http.MaxBytesError
-		if errors.As(err, &maxBytesError) {
-			c.Status(http.StatusRequestEntityTooLarge)
-			return
+	form, status, message := readVersionUploadForm(c)
+	if status != 0 {
+		if status == http.StatusRequestEntityTooLarge {
+			c.Status(status)
+		} else {
+			c.JSON(status, gin.H{"error": message})
 		}
-		c.JSON(http.StatusBadRequest, gin.H{"error": "请选择要上传的文件"})
 		return
 	}
-	defer func() { _ = file.Close() }()
-
-	// 安全检查：文件大小限制
-	if header.Size > MaxVersionFileSize {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "文件大小超过限制（最大500MB）"})
-		return
-	}
-
-	// 安全检查：文件扩展名白名单
-	if !isSafeExtension(header.Filename) {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "不支持的文件类型"})
-		return
-	}
-
-	// 安全检查：文件名清理
-	safeFilename := filepath.Base(header.Filename)
-	if safeFilename != header.Filename {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "无效的文件名"})
-		return
-	}
-
-	// 获取表单参数
-	versionNum := c.PostForm("version")
-	title := c.PostForm("title")
-	description := c.PostForm("description")
-	platform := c.PostForm("platform")
-	forceUpdate := c.PostForm("force_update") == "true"
-	minVersion := c.PostForm("min_version")
-
-	if versionNum == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "版本号不能为空"})
-		return
-	}
-	if !isSafeVersionUploadVersion(versionNum) {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "版本号格式无效"})
-		return
-	}
-	if platform == "" {
-		platform = "all"
-	}
-	if !isAllowedVersionUploadPlatform(platform) {
-		c.JSON(http.StatusBadRequest, gin.H{"error": versionUploadPlatformInvalidMessage})
-		return
-	}
+	defer func() { _ = form.file.Close() }()
+	versionNum, platform := form.version, form.platform
 
 	// 检查版本号是否已存在
 	versionService := serviceProvider().AppVersion()
 	exists, err := versionService.VersionExists(appID, versionNum)
 	if err != nil {
 		kit.Logger.Error("检查版本号失败", zap.Error(err))
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "创建版本记录失败"})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": versionRecordCreateFailedMessage})
 		return
 	}
 	if exists {
@@ -429,65 +482,13 @@ func UploadVersion(c *gin.Context) {
 		return
 	}
 
-	// 计算文件哈希
-	hasher := sha256.New()
-	fileSize, err := io.Copy(hasher, file)
+	stored, err := storeVersionUploadFile(form, appID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "文件处理失败"})
-		return
-	}
-	fileHash := hex.EncodeToString(hasher.Sum(nil))
-
-	// 重置文件读取位置
-	if seeker, ok := file.(interface {
-		Seek(offset int64, whence int) (int64, error)
-	}); ok {
-		if _, err := seeker.Seek(0, 0); err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "文件读取失败"})
-			return
-		}
-	} else {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "文件读取失败"})
-		return
-	}
-
-	if err := ensureVersionUploadDir(); err != nil {
-		kit.Logger.Error("创建版本上传目录失败", zap.Error(err))
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "创建上传目录失败"})
-		return
-	}
-
-	// 创建应用专属目录
-	appDir := filepath.Join(getVersionUploadDir(), appID)
-	if err := os.MkdirAll(appDir, 0750); err != nil {
-		kit.Logger.Error("创建应用上传目录失败", zap.Error(err))
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "创建上传目录失败"})
-		return
-	}
-
-	// 生成文件名：版本号_平台_时间戳_扩展名
-	ext := filepath.Ext(header.Filename)
-	filename := fmt.Sprintf("%s_%s_%d%s", versionNum, platform, time.Now().Unix(), ext)
-	filePath := filepath.Join(appDir, filename)
-	if !isPathWithinDirectory(appDir, filePath) {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "无效的上传路径"})
-		return
-	}
-
-	// 保存文件
-	dst, err := os.Create(filePath) // #nosec G304 -- metadata and final path containment are validated above
-	if err != nil {
-		kit.Logger.Error("创建文件失败", zap.Error(err))
+		kit.Logger.Error("保存版本文件失败", zap.Error(err))
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "文件保存失败"})
 		return
 	}
-	defer func() { _ = dst.Close() }()
-
-	if _, err := io.Copy(dst, file); err != nil {
-		kit.Logger.Error("保存文件失败", zap.Error(err))
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "文件保存失败"})
-		return
-	}
+	fileSize, fileHash, filePath, filename := stored.fileSize, stored.fileHash, stored.filePath, stored.filename
 
 	// 生成下载URL
 	downloadURL := fmt.Sprintf("/api/admin/versions/download/%s/%s", appID, filename)
@@ -498,8 +499,8 @@ func UploadVersion(c *gin.Context) {
 	// 生成版本密钥
 	versionKey, err := kit.GenerateRandomKey(32)
 	if err != nil {
-		kit.Logger.Error("生成版本密钥失败", zap.Error(err))
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "生成版本密钥失败"})
+		kit.Logger.Error(versionKeyGenerationFailedMessage, zap.Error(err))
+		c.JSON(http.StatusInternalServerError, gin.H{"error": versionKeyGenerationFailedMessage})
 		return
 	}
 
@@ -509,13 +510,13 @@ func UploadVersion(c *gin.Context) {
 		UserID:      userID,
 		Version:     versionNum,
 		VersionCode: versionCode,
-		Title:       title,
-		Description: description,
+		Title:       form.title,
+		Description: form.description,
 		DownloadURL: downloadURL,
 		FileSize:    fileSize,
 		FileHash:    fileHash,
-		ForceUpdate: forceUpdate,
-		MinVersion:  minVersion,
+		ForceUpdate: form.forceUpdate,
+		MinVersion:  form.minVersion,
 		Platform:    platform,
 		Status:      models.AppVersionStatusActive,
 		VersionKey:  versionKey,
@@ -528,8 +529,8 @@ func UploadVersion(c *gin.Context) {
 		if removeErr := os.Remove(filePath); removeErr != nil && !os.IsNotExist(removeErr) {
 			kit.Logger.Warn("创建版本记录失败后的文件清理失败", zap.Error(removeErr))
 		}
-		kit.Logger.Error("创建版本记录失败", zap.Error(err))
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "创建版本记录失败"})
+		kit.Logger.Error(versionRecordCreateFailedMessage, zap.Error(err))
+		c.JSON(http.StatusInternalServerError, gin.H{"error": versionRecordCreateFailedMessage})
 		return
 	}
 
@@ -562,14 +563,14 @@ func DownloadVersion(c *gin.Context) {
 	// 安全检查：防止路径遍历攻击
 	// 1. 检查是否包含路径遍历字符
 	if strings.Contains(filename, "..") || strings.ContainsAny(filename, "/\\") {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "无效的文件名"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": versionInvalidFilenameMessage})
 		return
 	}
 
 	// 2. 使用 filepath.Base 获取干净的文件名
 	safeFilename := filepath.Base(filename)
 	if safeFilename != filename {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "无效的文件名"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": versionInvalidFilenameMessage})
 		return
 	}
 
@@ -622,7 +623,7 @@ func UpdateVersion(c *gin.Context) {
 	versionService := serviceProvider().AppVersion()
 	version, err := versionService.GetVersionForUser(versionID, userID)
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "版本不存在"})
+		c.JSON(http.StatusNotFound, gin.H{"error": versionNotFoundMessage})
 		return
 	}
 
@@ -721,7 +722,7 @@ func ToggleVersionStatus(c *gin.Context) {
 	versionService := serviceProvider().AppVersion()
 	version, err := versionService.GetVersionForUser(versionID, userID)
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "版本不存在"})
+		c.JSON(http.StatusNotFound, gin.H{"error": versionNotFoundMessage})
 		return
 	}
 
@@ -761,7 +762,7 @@ func DeleteVersion(c *gin.Context) {
 	versionService := serviceProvider().AppVersion()
 	version, err := versionService.GetVersionForUser(versionID, userID)
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "版本不存在"})
+		c.JSON(http.StatusNotFound, gin.H{"error": versionNotFoundMessage})
 		return
 	}
 

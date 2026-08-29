@@ -55,6 +55,8 @@ const (
 	cardStatsError         = "获取卡密统计失败"
 	cardAgentAuthError     = "未登录"
 	cardOperationError     = "操作失败"
+	cardDeleteFailed       = "删除卡密失败，请稍后再试"
+	cardParamErrorPrefix   = "参数错误: "
 )
 
 // GetCards 获取卡密列表
@@ -452,7 +454,7 @@ func DeleteCard(c *gin.Context) {
 			zap.String("card_code", card.Code),
 			zap.String("app_id", card.AppID),
 			zap.Error(err))
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "删除卡密失败，请稍后再试"})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": cardDeleteFailed})
 		return
 	}
 
@@ -507,7 +509,7 @@ func BatchDeleteCards(c *gin.Context) {
 		kit.Logger.Error("批量删除卡密失败",
 			zap.Int("count", len(req.IDs)),
 			zap.Error(err))
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "删除卡密失败，请稍后再试"})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": cardDeleteFailed})
 		return
 	}
 
@@ -553,7 +555,7 @@ func BatchDeleteByBatch(c *gin.Context) {
 
 			zap.Error(err))
 
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "删除卡密失败，请稍后再试"})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": cardDeleteFailed})
 
 		return
 
@@ -612,7 +614,7 @@ type UpdateCardRequest struct {
 func CreateCard(c *gin.Context) {
 	var req CreateCardRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "参数错误: " + err.Error()})
+		c.JSON(http.StatusBadRequest, gin.H{"error": cardParamErrorPrefix + err.Error()})
 		return
 	}
 
@@ -675,7 +677,7 @@ func UpdateCard(c *gin.Context) {
 	id := c.Param("id")
 	var req UpdateCardRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "参数错误: " + err.Error()})
+		c.JSON(http.StatusBadRequest, gin.H{"error": cardParamErrorPrefix + err.Error()})
 		return
 	}
 
@@ -846,6 +848,10 @@ func applyCardEntitlementUpdates(state *cardUpdateState, req UpdateCardRequest, 
 		updates["unbind_quota"] = state.unbindQuota
 	}
 
+	return applyNormalizedCardEntitlements(state, updates)
+}
+
+func applyNormalizedCardEntitlements(state *cardUpdateState, updates map[string]interface{}) error {
 	normalizedTime, normalizedPoints, err := services.NormalizeProductEntitlements(state.cardType, state.isPermanent, state.isUnlimitedPoints, state.timeValue, state.pointsValue)
 	if err != nil {
 		return err
@@ -857,13 +863,9 @@ func applyCardEntitlementUpdates(state *cardUpdateState, req UpdateCardRequest, 
 		updates["points_value"] = normalizedPoints
 	}
 	contract, err := services.PrepareCardEntitlementContract(services.CardUsageContract{
-		CardType:          state.cardType,
-		UsageType:         state.usageType,
-		TimeValue:         normalizedTime,
-		PointsValue:       normalizedPoints,
-		IsPermanent:       state.isPermanent,
-		IsUnlimitedPoints: state.isUnlimitedPoints,
-		UnbindQuota:       state.unbindQuota,
+		CardType: state.cardType, UsageType: state.usageType, TimeValue: normalizedTime,
+		PointsValue: normalizedPoints, IsPermanent: state.isPermanent,
+		IsUnlimitedPoints: state.isUnlimitedPoints, UnbindQuota: state.unbindQuota,
 	})
 	if err != nil {
 		return err
@@ -918,7 +920,7 @@ type BatchUpdateCardsRequest struct {
 func BatchUpdateCards(c *gin.Context) {
 	var req BatchUpdateCardsRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "参数错误: " + err.Error()})
+		c.JSON(http.StatusBadRequest, gin.H{"error": cardParamErrorPrefix + err.Error()})
 		return
 	}
 
@@ -982,27 +984,27 @@ func BatchUpdateCards(c *gin.Context) {
 		Detail: fmt.Sprintf("批量操作卡密: %s，共 %d 个", req.Action, len(req.CardIDs)),
 	})
 
-	// 如果是禁用操作且有已使用的卡密，添加提示信息
-
-	if req.Action == "disable" {
-
-		usedCount, err := cardService.CountUsedCards(req.CardIDs)
-		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": cardOperationError})
-			return
-		}
-
-		if usedCount > 0 {
-
-			response["used_count"] = usedCount
-
-			response["warning"] = "这些卡密已被用户使用，禁用不会影响已授权的用户"
-
-		}
-
+	if err := addBatchCardDisableWarning(response, cardService, req); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": cardOperationError})
+		return
 	}
 
 	c.JSON(http.StatusOK, response)
+}
+
+func addBatchCardDisableWarning(response gin.H, service *services.AdminCardService, req BatchUpdateCardsRequest) error {
+	if req.Action != "disable" {
+		return nil
+	}
+	usedCount, err := service.CountUsedCards(req.CardIDs)
+	if err != nil {
+		return err
+	}
+	if usedCount > 0 {
+		response["used_count"] = usedCount
+		response["warning"] = "这些卡密已被用户使用，禁用不会影响已授权的用户"
+	}
+	return nil
 }
 
 type batchCardActionOutcome struct {

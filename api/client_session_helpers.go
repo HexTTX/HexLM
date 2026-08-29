@@ -180,29 +180,24 @@ func sendSMSCode(phone, code string) error {
 }
 
 // compareVersion 比较版本号 (a > b 返回1, a < b 返回-1, a == b 返回0)
+func versionPart(parts []string, index int) int {
+	if index >= len(parts) {
+		return 0
+	}
+	value, err := strconv.Atoi(parts[index])
+	if err != nil {
+		return 0
+	}
+	return value
+}
+
 func compareVersion(a, b string) int {
 	aParts := strings.Split(a, ".")
 	bParts := strings.Split(b, ".")
-
-	maxLen := len(aParts)
-	if len(bParts) > maxLen {
-		maxLen = len(bParts)
-	}
+	maxLen := maxInt(len(aParts), len(bParts))
 
 	for i := 0; i < maxLen; i++ {
-		aNum := 0
-		bNum := 0
-
-		if i < len(aParts) {
-			if value, err := strconv.Atoi(aParts[i]); err == nil {
-				aNum = value
-			}
-		}
-		if i < len(bParts) {
-			if value, err := strconv.Atoi(bParts[i]); err == nil {
-				bNum = value
-			}
-		}
+		aNum, bNum := versionPart(aParts, i), versionPart(bParts, i)
 
 		if aNum > bNum {
 			return 1
@@ -213,4 +208,11 @@ func compareVersion(a, b string) int {
 	}
 
 	return 0
+}
+
+func maxInt(a, b int) int {
+	if a > b {
+		return a
+	}
+	return b
 }

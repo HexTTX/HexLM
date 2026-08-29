@@ -17,6 +17,7 @@
 package api
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -44,6 +45,8 @@ type CloudStorageListResponse struct {
 	Total int64                 `json:"total"`
 	Items []models.CloudStorage `json:"items"`
 }
+
+const cloudStorageSyncFailedMessage = "同步云存储失败"
 
 func requireCloudStorageAppScope(c *gin.Context, appID string) bool {
 	if appID == "" {
@@ -354,62 +357,13 @@ func SyncCloudStorage(c *gin.Context) {
 		return
 	}
 
-	var filesAdded, filesRemoved int64
 	cloudService := serviceProvider().CloudManagement().WithContext(requestContext)
 	scanStartedAt := time.Now()
-
-	// 扫描目录中的文件
-	var foundPaths []string
-	if err := filepath.Walk(scanDir, func(path string, info os.FileInfo, err error) error {
-		if err := requestContext.Err(); err != nil {
-			return err
-		}
-		if err != nil {
-			return fmt.Errorf("walk storage path: %w", err)
-		}
-		if info.IsDir() {
-			return nil
-		}
-
-		relativePath, err := safeCloudStorageRelativePath(baseDir, path)
-		if err != nil {
-			if kit.Logger != nil {
-				kit.Logger.Warn("同步云存储时跳过越界路径",
-					zap.String("path_status", "unsafe"),
-				)
-			}
-			return nil
-		}
-		foundPaths = append(foundPaths, relativePath)
-
-		hash, err := calculateFileHash(path)
-		if err != nil {
-			return fmt.Errorf("calculate file hash: %w", err)
-		}
-		if err := requestContext.Err(); err != nil {
-			return err
-		}
-		newFile := models.CloudStorage{
-			AppID:    appID,
-			UserID:   userID,
-			Name:     info.Name(),
-			Path:     relativePath,
-			Type:     getFileType(info.Name()),
-			Size:     info.Size(),
-			Hash:     hash,
-			Category: getCategoryFromExt(filepath.Ext(info.Name())),
-		}
-		added, err := cloudService.EnsureCloudStorageFile(&newFile)
-		if err != nil {
-			return fmt.Errorf("ensure cloud storage file: %w", err)
-		}
-		if added {
-			filesAdded++
-		}
-		return nil
-	}); err != nil {
-		kit.Logger.Error("同步云存储失败", zap.String("app_id", appID), zap.Error(err))
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "同步云存储失败"})
+	var filesRemoved int64
+	foundPaths, filesAdded, err := scanCloudStorageDirectory(requestContext, scanDir, baseDir, appID, userID, cloudService)
+	if err != nil {
+		kit.Logger.Error(cloudStorageSyncFailedMessage, zap.String("app_id", appID), zap.Error(err))
+		c.JSON(http.StatusInternalServerError, gin.H{"error": cloudStorageSyncFailedMessage})
 		return
 	}
 
@@ -423,7 +377,7 @@ func SyncCloudStorage(c *gin.Context) {
 	filesRemoved, err = cloudService.ReconcileMissingCloudStorageFiles(userID, appID, pathSet, scanStartedAt)
 	if err != nil {
 		kit.Logger.Error("删除失效云存储记录失败", zap.String("app_id", appID), zap.Error(err))
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "同步云存储失败"})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": cloudStorageSyncFailedMessage})
 		return
 	}
 
@@ -444,6 +398,57 @@ func SyncCloudStorage(c *gin.Context) {
 		"files_added":   filesAdded,
 		"files_removed": filesRemoved,
 	})
+}
+
+func scanCloudStorageDirectory(ctx context.Context, scanDir, baseDir, appID, userID string, cloudService *services.CloudManagementService) ([]string, int64, error) {
+	var foundPaths []string
+	var filesAdded int64
+	err := filepath.Walk(scanDir, func(path string, info os.FileInfo, walkErr error) error {
+		if walkErr != nil {
+			return fmt.Errorf("walk storage path: %w", walkErr)
+		}
+		added, relativePath, err := indexCloudStorageFile(ctx, path, info, baseDir, appID, userID, cloudService)
+		if err != nil {
+			return err
+		}
+		if relativePath != "" {
+			foundPaths = append(foundPaths, relativePath)
+		}
+		if added {
+			filesAdded++
+		}
+		return nil
+	})
+	return foundPaths, filesAdded, err
+}
+
+func indexCloudStorageFile(ctx context.Context, path string, info os.FileInfo, baseDir, appID, userID string, cloudService *services.CloudManagementService) (bool, string, error) {
+	if err := ctx.Err(); err != nil {
+		return false, "", err
+	}
+	if info.IsDir() {
+		return false, "", nil
+	}
+	relativePath, err := safeCloudStorageRelativePath(baseDir, path)
+	if err != nil {
+		if kit.Logger != nil {
+			kit.Logger.Warn("同步云存储时跳过越界路径", zap.String("path_status", "unsafe"))
+		}
+		return false, "", nil
+	}
+	hash, err := calculateFileHash(path)
+	if err != nil {
+		return false, "", fmt.Errorf("calculate file hash: %w", err)
+	}
+	if err := ctx.Err(); err != nil {
+		return false, "", err
+	}
+	newFile := models.CloudStorage{AppID: appID, UserID: userID, Name: info.Name(), Path: relativePath, Type: getFileType(info.Name()), Size: info.Size(), Hash: hash, Category: getCategoryFromExt(filepath.Ext(info.Name()))}
+	added, err := cloudService.EnsureCloudStorageFile(&newFile)
+	if err != nil {
+		return false, "", fmt.Errorf("ensure cloud storage file: %w", err)
+	}
+	return added, relativePath, nil
 }
 
 // calculateFileHash calculates a SHA-256 content digest.

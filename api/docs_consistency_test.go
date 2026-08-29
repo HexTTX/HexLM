@@ -431,25 +431,9 @@ func TestApiDocsPayloadModesFollowProductionProtocol(t *testing.T) {
 
 func TestClientVersionDocumentationUsesBusinessFieldDescriptions(t *testing.T) {
 	t.Parallel()
-
-	for _, endpoint := range documentedApiEndpoints(t) {
-		if endpoint.Method != http.MethodGet || endpoint.Path != "/client/version" {
-			continue
-		}
-		for _, field := range endpoint.ResponseSchema {
-			if field.Name != "data" {
-				continue
-			}
-			for _, child := range field.Fields {
-				if child.Name == "has_update" {
-					require.Equal(t, "是否有可用更新", child.Desc)
-					return
-				}
-			}
-		}
-	}
-
-	require.Fail(t, "缺少版本字段", "接口文档未包含 GET /client/version 的 data.has_update 字段")
+	endpoint := findDocumentedApiEndpoint(t, http.MethodGet, "/client/version")
+	field := findResponseSchemaField(t, endpoint.ResponseSchema, "data.has_update")
+	require.Equal(t, "是否有可用更新", field.Desc)
 }
 
 func TestEndpointDocumentationIncludesActionableHelp(t *testing.T) {
@@ -1057,50 +1041,16 @@ func documentedApiErrorCodes(t *testing.T) map[int]string {
 func pkgErrorRegistryMessages(t *testing.T) map[int]string {
 	t.Helper()
 
-	fset := token.NewFileSet()
-	file, err := parser.ParseFile(fset, pkgErrorsFile(t), nil, 0)
-	require.NoError(t, err)
+	file := parseAPISourceFile(t, pkgErrorsFile(t))
 
 	codes := make(map[int]string)
 	ast.Inspect(file, func(n ast.Node) bool {
 		decl, ok := n.(*ast.GenDecl)
-		if !ok || decl.Tok != token.CONST {
-			return true
-		}
-
-		for _, spec := range decl.Specs {
-			valueSpec, ok := spec.(*ast.ValueSpec)
-			if !ok {
-				continue
-			}
-			for i, name := range valueSpec.Names {
-				if !strings.HasPrefix(name.Name, "Code") {
-					continue
+		if ok && decl.Tok == token.CONST {
+			for _, spec := range decl.Specs {
+				if valueSpec, ok := spec.(*ast.ValueSpec); ok {
+					collectErrorRegistryMessages(t, valueSpec, codes)
 				}
-				require.Less(t, i, len(valueSpec.Values), "错误码常量 %s 必须显式声明数值", name.Name)
-
-				lit, ok := valueSpec.Values[i].(*ast.BasicLit)
-				require.True(t, ok, "错误码常量 %s 必须使用字面量数值", name.Name)
-				require.Equal(t, token.INT, lit.Kind, "错误码常量 %s 必须使用整数数值", name.Name)
-
-				codeValue, err := strconv.ParseInt(lit.Value, 0, 64)
-				require.NoError(t, err, "错误码常量 %s 数值不合法", name.Name)
-				code := int(codeValue)
-				if _, exists := codes[code]; exists {
-					t.Fatalf("internal/kit/errors.go 存在重复错误码: %d", code)
-				}
-
-				errorCode := kit.ErrorCode(code)
-				def, exists := kit.GetErrorDefinition(errorCode)
-				require.True(t, exists, "错误码 %s(%d) 缺少注册表定义", name.Name, code)
-				require.NotEmpty(t, strings.TrimSpace(def.Key), "错误码 %s(%d) 缺少稳定 key", name.Name, code)
-				require.NotEmpty(t, strings.TrimSpace(def.En), "错误码 %s(%d) 缺少英文文案", name.Name, code)
-				require.NotEmpty(t, strings.TrimSpace(def.Reason), "错误码 %s(%d) 缺少 reason", name.Name, code)
-				require.Equal(t, errorCode, def.Code, "错误码 %s(%d) 注册表 code 不一致", name.Name, code)
-				require.Equal(t, kit.ErrorCodeToHTTPStatus(errorCode), def.HTTPStatus, "错误码 %s(%d) 注册表 HTTP 状态不一致", name.Name, code)
-				require.Equal(t, kit.GetErrorMessage(errorCode), def.Zh, "错误码 %s(%d) 注册表中文文案必须保持兼容", name.Name, code)
-
-				codes[code] = def.Zh
 			}
 		}
 		return true
@@ -1111,48 +1061,76 @@ func pkgErrorRegistryMessages(t *testing.T) map[int]string {
 	return codes
 }
 
+func collectErrorRegistryMessages(t *testing.T, values *ast.ValueSpec, codes map[int]string) {
+	for index, name := range values.Names {
+		if !strings.HasPrefix(name.Name, "Code") {
+			continue
+		}
+		code := parseErrorCodeConstant(t, values, index, name.Name)
+		if _, exists := codes[code]; exists {
+			t.Fatalf("internal/kit/errors.go 存在重复错误码: %d", code)
+		}
+		codes[code] = validateErrorRegistryDefinition(t, name.Name, code)
+	}
+}
+
+func parseErrorCodeConstant(t *testing.T, values *ast.ValueSpec, index int, name string) int {
+	require.Less(t, index, len(values.Values), "错误码常量 %s 必须显式声明数值", name)
+	lit, ok := values.Values[index].(*ast.BasicLit)
+	require.True(t, ok, "错误码常量 %s 必须使用字面量数值", name)
+	require.Equal(t, token.INT, lit.Kind, "错误码常量 %s 必须使用整数数值", name)
+	codeValue, err := strconv.ParseInt(lit.Value, 0, 64)
+	require.NoError(t, err, "错误码常量 %s 数值不合法", name)
+	return int(codeValue)
+}
+
+func validateErrorRegistryDefinition(t *testing.T, name string, code int) string {
+	errorCode := kit.ErrorCode(code)
+	def, exists := kit.GetErrorDefinition(errorCode)
+	require.True(t, exists, "错误码 %s(%d) 缺少注册表定义", name, code)
+	require.NotEmpty(t, strings.TrimSpace(def.Key), "错误码 %s(%d) 缺少稳定 key", name, code)
+	require.NotEmpty(t, strings.TrimSpace(def.En), "错误码 %s(%d) 缺少英文文案", name, code)
+	require.NotEmpty(t, strings.TrimSpace(def.Reason), "错误码 %s(%d) 缺少 reason", name, code)
+	require.Equal(t, errorCode, def.Code, "错误码 %s(%d) 注册表 code 不一致", name, code)
+	require.Equal(t, kit.ErrorCodeToHTTPStatus(errorCode), def.HTTPStatus, "错误码 %s(%d) 注册表 HTTP 状态不一致", name, code)
+	require.Equal(t, kit.GetErrorMessage(errorCode), def.Zh, "错误码 %s(%d) 注册表中文文案必须保持兼容", name, code)
+	return def.Zh
+}
+
 func handlerNamedResponseFields(t *testing.T) map[string]map[string]bool {
 	t.Helper()
 
 	responseStructs := apiResponseStructFields(t)
 	responseHelpers := namedResponseHelperNames(t)
 	handlerResponses := make(map[string]map[string]bool)
-
-	for _, filePath := range apiGoFiles(t) {
-		fset := token.NewFileSet()
-		file, err := parser.ParseFile(fset, filePath, nil, 0)
-		require.NoError(t, err)
-
-		for _, decl := range file.Decls {
-			funcDecl, ok := decl.(*ast.FuncDecl)
-			if !ok || funcDecl.Body == nil {
-				continue
-			}
-			localNamedResponseVariables := namedResponseVariableNames(funcDecl.Body)
-
-			ast.Inspect(funcDecl.Body, func(n ast.Node) bool {
-				responseName, ok := okJSONNamedResponse(n, localNamedResponseVariables, responseHelpers)
-				if !ok {
-					return true
-				}
-
-				fields, exists := responseStructs[responseName]
-				if !exists {
-					return true
-				}
-
-				if handlerResponses[funcDecl.Name.Name] == nil {
-					handlerResponses[funcDecl.Name.Name] = make(map[string]bool)
-				}
-				for field := range fields {
-					handlerResponses[funcDecl.Name.Name][field] = true
-				}
-				return true
-			})
-		}
+	for _, funcDecl := range apiFuncDecls(t) {
+		collectNamedResponseFields(funcDecl, responseStructs, responseHelpers, handlerResponses)
 	}
-
 	return handlerResponses
+}
+
+func collectNamedResponseFields(funcDecl *ast.FuncDecl, responseStructs map[string]map[string]bool, responseHelpers map[string]string, handlerResponses map[string]map[string]bool) {
+	if funcDecl.Body == nil {
+		return
+	}
+	variables := namedResponseVariableNames(funcDecl.Body)
+	ast.Inspect(funcDecl.Body, func(n ast.Node) bool {
+		responseName, ok := okJSONNamedResponse(n, variables, responseHelpers)
+		if !ok {
+			return true
+		}
+		fields, exists := responseStructs[responseName]
+		if !exists {
+			return true
+		}
+		if handlerResponses[funcDecl.Name.Name] == nil {
+			handlerResponses[funcDecl.Name.Name] = make(map[string]bool)
+		}
+		for field := range fields {
+			handlerResponses[funcDecl.Name.Name][field] = true
+		}
+		return true
+	})
 }
 
 type apiDocsSchemaField struct {
@@ -1167,38 +1145,31 @@ func handlerNamedResponseNames(t *testing.T) map[string]map[string]bool {
 	responseStructs := apiResponseStructFields(t)
 	responseHelpers := namedResponseHelperNames(t)
 	handlerResponses := make(map[string]map[string]bool)
-
-	for _, filePath := range apiGoFiles(t) {
-		fset := token.NewFileSet()
-		file, err := parser.ParseFile(fset, filePath, nil, 0)
-		require.NoError(t, err)
-
-		for _, decl := range file.Decls {
-			funcDecl, ok := decl.(*ast.FuncDecl)
-			if !ok || funcDecl.Body == nil {
-				continue
-			}
-			localNamedResponseVariables := namedResponseVariableNames(funcDecl.Body)
-
-			ast.Inspect(funcDecl.Body, func(n ast.Node) bool {
-				responseName, ok := okJSONNamedResponse(n, localNamedResponseVariables, responseHelpers)
-				if !ok {
-					return true
-				}
-				if _, exists := responseStructs[responseName]; !exists {
-					return true
-				}
-
-				if handlerResponses[funcDecl.Name.Name] == nil {
-					handlerResponses[funcDecl.Name.Name] = make(map[string]bool)
-				}
-				handlerResponses[funcDecl.Name.Name][responseName] = true
-				return true
-			})
-		}
+	for _, funcDecl := range apiFuncDecls(t) {
+		collectNamedResponseNames(funcDecl, responseStructs, responseHelpers, handlerResponses)
 	}
-
 	return handlerResponses
+}
+
+func collectNamedResponseNames(funcDecl *ast.FuncDecl, responseStructs map[string]map[string]bool, responseHelpers map[string]string, handlerResponses map[string]map[string]bool) {
+	if funcDecl.Body == nil {
+		return
+	}
+	variables := namedResponseVariableNames(funcDecl.Body)
+	ast.Inspect(funcDecl.Body, func(n ast.Node) bool {
+		responseName, ok := okJSONNamedResponse(n, variables, responseHelpers)
+		if !ok {
+			return true
+		}
+		if _, exists := responseStructs[responseName]; !exists {
+			return true
+		}
+		if handlerResponses[funcDecl.Name.Name] == nil {
+			handlerResponses[funcDecl.Name.Name] = make(map[string]bool)
+		}
+		handlerResponses[funcDecl.Name.Name][responseName] = true
+		return true
+	})
 }
 
 func handlerStaticGinHResponseSchemas(t *testing.T) map[string][]apiDocsSchemaField {
@@ -1207,61 +1178,49 @@ func handlerStaticGinHResponseSchemas(t *testing.T) map[string][]apiDocsSchemaFi
 	responseSchemas := apiResponseSchemas(t)
 	helperSchemas := apiGinHHelperSchemas(t, responseSchemas)
 	handlerResponses := make(map[string][]apiDocsSchemaField)
-	for _, filePath := range apiGoFiles(t) {
-		fset := token.NewFileSet()
-		file, err := parser.ParseFile(fset, filePath, nil, 0)
-		require.NoError(t, err)
+	for _, funcDecl := range apiFuncDecls(t) {
+		collectStaticGinHResponseSchemas(funcDecl, helperSchemas, responseSchemas, handlerResponses)
+	}
+	return handlerResponses
+}
 
-		for _, decl := range file.Decls {
-			funcDecl, ok := decl.(*ast.FuncDecl)
-			if !ok || funcDecl.Body == nil {
-				continue
-			}
-			localGinHArrayVariables := staticGinHArrayVariableSchemas(funcDecl.Body, helperSchemas, responseSchemas)
-			localGinHVariables := staticGinHVariableSchemas(funcDecl.Body, helperSchemas, localGinHArrayVariables)
+func collectStaticGinHResponseSchemas(funcDecl *ast.FuncDecl, helperSchemas map[string][]apiDocsSchemaField, responseSchemas map[string][]apiDocsSchemaField, handlerResponses map[string][]apiDocsSchemaField) {
+	if funcDecl.Body == nil {
+		return
+	}
+	arrayVariables := staticGinHArrayVariableSchemas(funcDecl.Body, helperSchemas, responseSchemas)
+	variables := staticGinHVariableSchemas(funcDecl.Body, helperSchemas, arrayVariables)
+	ast.Inspect(funcDecl.Body, func(n ast.Node) bool {
+		schema := staticGinHNodeSchema(n, helperSchemas, variables, arrayVariables)
+		if len(schema) > 0 {
+			handlerResponses[funcDecl.Name.Name] = mergeApiDocsSchemaFields(handlerResponses[funcDecl.Name.Name], schema)
+		}
+		return true
+	})
+}
 
-			ast.Inspect(funcDecl.Body, func(n ast.Node) bool {
-				schema, ok := okJSONStaticGinHSchema(n, helperSchemas, localGinHArrayVariables)
-				if !ok || len(schema) == 0 {
-					variableName, ok := okJSONStaticGinHVariable(n)
-					if !ok {
-						return true
-					}
-					schema = localGinHVariables[variableName]
-				}
-				if len(schema) == 0 {
-					helperName, ok := okJSONStaticGinHHelperCall(n)
-					if ok {
-						schema = helperSchemas[helperName]
-					}
-				}
-				if len(schema) == 0 {
-					return true
-				}
-
-				handlerResponses[funcDecl.Name.Name] = mergeApiDocsSchemaFields(handlerResponses[funcDecl.Name.Name], schema)
-				return true
-			})
+func staticGinHNodeSchema(node ast.Node, helperSchemas map[string][]apiDocsSchemaField, variables, arrayVariables map[string][]apiDocsSchemaField) []apiDocsSchemaField {
+	schema, ok := okJSONStaticGinHSchema(node, helperSchemas, arrayVariables)
+	if ok && len(schema) > 0 {
+		return schema
+	}
+	if variableName, ok := okJSONStaticGinHVariable(node); ok {
+		if schema = variables[variableName]; len(schema) > 0 {
+			return schema
 		}
 	}
-
-	return handlerResponses
+	if helperName, ok := okJSONStaticGinHHelperCall(node); ok {
+		return helperSchemas[helperName]
+	}
+	return nil
 }
 
 func apiGinHHelperSchemas(t *testing.T, responseSchemas map[string][]apiDocsSchemaField) map[string][]apiDocsSchemaField {
 	t.Helper()
 
 	helperDecls := make([]*ast.FuncDecl, 0)
-	for _, filePath := range apiGoFiles(t) {
-		fset := token.NewFileSet()
-		file, err := parser.ParseFile(fset, filePath, nil, 0)
-		require.NoError(t, err)
-
-		for _, decl := range file.Decls {
-			funcDecl, ok := decl.(*ast.FuncDecl)
-			if !ok || funcDecl.Body == nil || !funcReturnsGinH(funcDecl) {
-				continue
-			}
+	for _, funcDecl := range apiFuncDecls(t) {
+		if funcDecl.Body != nil && funcReturnsGinH(funcDecl) {
 			helperDecls = append(helperDecls, funcDecl)
 		}
 	}
@@ -1343,47 +1302,55 @@ func staticGinHVariableSchemas(body *ast.BlockStmt, helperSchemas map[string][]a
 	ast.Inspect(body, func(n ast.Node) bool {
 		switch node := n.(type) {
 		case *ast.AssignStmt:
-			for index, lhs := range node.Lhs {
-				if index >= len(node.Rhs) {
-					continue
-				}
-
-				if variableName, ok := assignedIdentName(lhs); ok {
-					if composite, ok := node.Rhs[index].(*ast.CompositeLit); ok && isGinHType(composite.Type) {
-						variables[variableName] = mergeApiDocsSchemaFields(variables[variableName], staticGinHSchemaFromComposite(composite, helperSchemas, arrayVariables))
-					} else if call, ok := node.Rhs[index].(*ast.CallExpr); ok {
-						if helperName, ok := ginHHelperCallName(call); ok {
-							variables[variableName] = mergeApiDocsSchemaFields(variables[variableName], helperSchemas[helperName])
-						}
-					}
-					continue
-				}
-
-				variableName, fieldName, ok := assignedGinHIndex(lhs)
-				if !ok {
-					continue
-				}
-				variables[variableName] = mergeApiDocsSchemaFields(variables[variableName], []apiDocsSchemaField{{
-					Name:    fieldName,
-					IsArray: isArrayGinHValue(node.Rhs[index], arrayVariables),
-					Fields:  staticGinHChildSchema(node.Rhs[index], helperSchemas, arrayVariables),
-				}})
-			}
+			collectStaticGinHAssignments(node, variables, helperSchemas, arrayVariables)
 		case *ast.ValueSpec:
-			for index, name := range node.Names {
-				if index >= len(node.Values) {
-					continue
-				}
-				composite, ok := node.Values[index].(*ast.CompositeLit)
-				if ok && isGinHType(composite.Type) {
-					variables[name.Name] = mergeApiDocsSchemaFields(variables[name.Name], staticGinHSchemaFromComposite(composite, helperSchemas, arrayVariables))
-				}
-			}
+			collectStaticGinHValues(node, variables, helperSchemas, arrayVariables)
 		}
 		return true
 	})
 
 	return variables
+}
+
+func collectStaticGinHAssignments(node *ast.AssignStmt, variables map[string][]apiDocsSchemaField, helperSchemas, arrayVariables map[string][]apiDocsSchemaField) {
+	for index, lhs := range node.Lhs {
+		if index >= len(node.Rhs) {
+			continue
+		}
+		rhs := node.Rhs[index]
+		if variableName, ok := assignedIdentName(lhs); ok {
+			variables[variableName] = mergeAssignedGinHVariable(variables[variableName], rhs, helperSchemas, arrayVariables)
+			continue
+		}
+		variableName, fieldName, ok := assignedGinHIndex(lhs)
+		if ok {
+			variables[variableName] = mergeApiDocsSchemaFields(variables[variableName], []apiDocsSchemaField{{Name: fieldName, IsArray: isArrayGinHValue(rhs, arrayVariables), Fields: staticGinHChildSchema(rhs, helperSchemas, arrayVariables)}})
+		}
+	}
+}
+
+func mergeAssignedGinHVariable(existing []apiDocsSchemaField, rhs ast.Expr, helperSchemas, arrayVariables map[string][]apiDocsSchemaField) []apiDocsSchemaField {
+	if composite, ok := rhs.(*ast.CompositeLit); ok && isGinHType(composite.Type) {
+		return mergeApiDocsSchemaFields(existing, staticGinHSchemaFromComposite(composite, helperSchemas, arrayVariables))
+	}
+	if call, ok := rhs.(*ast.CallExpr); ok {
+		if helperName, ok := ginHHelperCallName(call); ok {
+			return mergeApiDocsSchemaFields(existing, helperSchemas[helperName])
+		}
+	}
+	return existing
+}
+
+func collectStaticGinHValues(node *ast.ValueSpec, variables map[string][]apiDocsSchemaField, helperSchemas, arrayVariables map[string][]apiDocsSchemaField) {
+	for index, name := range node.Names {
+		if index >= len(node.Values) {
+			continue
+		}
+		composite, ok := node.Values[index].(*ast.CompositeLit)
+		if ok && isGinHType(composite.Type) {
+			variables[name.Name] = mergeApiDocsSchemaFields(variables[name.Name], staticGinHSchemaFromComposite(composite, helperSchemas, arrayVariables))
+		}
+	}
 }
 
 func staticGinHArrayVariableSchemas(body *ast.BlockStmt, helperSchemas map[string][]apiDocsSchemaField, responseSchemas map[string][]apiDocsSchemaField) map[string][]apiDocsSchemaField {
@@ -1392,79 +1359,79 @@ func staticGinHArrayVariableSchemas(body *ast.BlockStmt, helperSchemas map[strin
 	ast.Inspect(body, func(n ast.Node) bool {
 		switch node := n.(type) {
 		case *ast.AssignStmt:
-			for index, lhs := range node.Lhs {
-				if index >= len(node.Rhs) {
-					continue
-				}
-				variableName, ok := assignedIdentName(lhs)
-				if ok {
-					composite, ok := node.Rhs[index].(*ast.CompositeLit)
-					if ok && isGinHArrayType(composite.Type) {
-						variables[variableName] = mergeApiDocsSchemaFields(variables[variableName], staticGinHArrayItemSchema(composite, helperSchemas))
-						continue
-					}
-					if ok {
-						if responseName, ok := namedResponseTypeIdentName(composite.Type); ok {
-							variables[variableName] = mergeApiDocsSchemaFields(variables[variableName], responseSchemas[responseName])
-							continue
-						}
-					}
-
-					call, ok := node.Rhs[index].(*ast.CallExpr)
-					if ok {
-						if isMakeGinHArrayCall(call) {
-							variables[variableName] = mergeApiDocsSchemaFields(variables[variableName], nil)
-							continue
-						}
-						if responseName, ok := makeNamedResponseSliceName(call); ok {
-							variables[variableName] = mergeApiDocsSchemaFields(variables[variableName], responseSchemas[responseName])
-							continue
-						}
-						variables[variableName] = mergeApiDocsSchemaFields(variables[variableName], appendedGinHArrayItemSchema(call, variableName, helperSchemas))
-					}
-					continue
-				}
-
-				variableName, ok = assignedGinHArrayIndex(lhs)
-				if ok {
-					composite, ok := node.Rhs[index].(*ast.CompositeLit)
-					if ok && isGinHType(composite.Type) {
-						variables[variableName] = mergeApiDocsSchemaFields(variables[variableName], staticGinHSchemaFromComposite(composite, helperSchemas, nil))
-					}
-					continue
-				}
-
-				variableName, fieldName, ok := assignedGinHArrayItemField(lhs)
-				if ok {
-					variables[variableName] = mergeApiDocsSchemaFields(variables[variableName], []apiDocsSchemaField{{
-						Name:    fieldName,
-						IsArray: isArrayGinHValue(node.Rhs[index], nil),
-						Fields:  staticGinHChildSchema(node.Rhs[index], helperSchemas, nil),
-					}})
-				}
-			}
+			collectStaticGinHArrayAssignments(node, variables, helperSchemas, responseSchemas)
 		case *ast.ValueSpec:
-			for index, name := range node.Names {
-				if responseName, ok := namedResponseTypeIdentName(node.Type); ok {
-					variables[name.Name] = mergeApiDocsSchemaFields(variables[name.Name], responseSchemas[responseName])
-				}
-				if index < len(node.Values) {
-					composite, ok := node.Values[index].(*ast.CompositeLit)
-					if ok && isGinHArrayType(composite.Type) {
-						variables[name.Name] = mergeApiDocsSchemaFields(variables[name.Name], staticGinHArrayItemSchema(composite, helperSchemas))
-					}
-					if ok {
-						if responseName, ok := namedResponseTypeIdentName(composite.Type); ok {
-							variables[name.Name] = mergeApiDocsSchemaFields(variables[name.Name], responseSchemas[responseName])
-						}
-					}
-				}
-			}
+			collectStaticGinHArrayValues(node, variables, helperSchemas, responseSchemas)
 		}
 		return true
 	})
 
 	return variables
+}
+
+func collectStaticGinHArrayAssignments(node *ast.AssignStmt, variables, helperSchemas, responseSchemas map[string][]apiDocsSchemaField) {
+	for index, lhs := range node.Lhs {
+		if index >= len(node.Rhs) {
+			continue
+		}
+		rhs := node.Rhs[index]
+		if variableName, ok := assignedIdentName(lhs); ok {
+			variables[variableName] = mergeStaticGinHArrayAssignment(variables[variableName], rhs, variableName, helperSchemas, responseSchemas)
+			continue
+		}
+		if variableName, ok := assignedGinHArrayIndex(lhs); ok {
+			if composite, ok := rhs.(*ast.CompositeLit); ok && isGinHType(composite.Type) {
+				variables[variableName] = mergeApiDocsSchemaFields(variables[variableName], staticGinHSchemaFromComposite(composite, helperSchemas, nil))
+			}
+			continue
+		}
+		if variableName, fieldName, ok := assignedGinHArrayItemField(lhs); ok {
+			variables[variableName] = mergeApiDocsSchemaFields(variables[variableName], []apiDocsSchemaField{{Name: fieldName, IsArray: isArrayGinHValue(rhs, nil), Fields: staticGinHChildSchema(rhs, helperSchemas, nil)}})
+		}
+	}
+}
+
+func mergeStaticGinHArrayAssignment(existing []apiDocsSchemaField, rhs ast.Expr, variableName string, helperSchemas, responseSchemas map[string][]apiDocsSchemaField) []apiDocsSchemaField {
+	if composite, ok := rhs.(*ast.CompositeLit); ok {
+		if isGinHArrayType(composite.Type) {
+			return mergeApiDocsSchemaFields(existing, staticGinHArrayItemSchema(composite, helperSchemas))
+		}
+		if responseName, ok := namedResponseTypeIdentName(composite.Type); ok {
+			return mergeApiDocsSchemaFields(existing, responseSchemas[responseName])
+		}
+	}
+	if call, ok := rhs.(*ast.CallExpr); ok {
+		if isMakeGinHArrayCall(call) {
+			return mergeApiDocsSchemaFields(existing, nil)
+		}
+		if responseName, ok := makeNamedResponseSliceName(call); ok {
+			return mergeApiDocsSchemaFields(existing, responseSchemas[responseName])
+		}
+		return mergeApiDocsSchemaFields(existing, appendedGinHArrayItemSchema(call, variableName, helperSchemas))
+	}
+	return existing
+}
+
+func collectStaticGinHArrayValues(node *ast.ValueSpec, variables, helperSchemas, responseSchemas map[string][]apiDocsSchemaField) {
+	declaredResponse, hasDeclaredResponse := namedResponseTypeIdentName(node.Type)
+	for index, name := range node.Names {
+		if hasDeclaredResponse {
+			variables[name.Name] = mergeApiDocsSchemaFields(variables[name.Name], responseSchemas[declaredResponse])
+		}
+		if index >= len(node.Values) {
+			continue
+		}
+		composite, ok := node.Values[index].(*ast.CompositeLit)
+		if !ok {
+			continue
+		}
+		if isGinHArrayType(composite.Type) {
+			variables[name.Name] = mergeApiDocsSchemaFields(variables[name.Name], staticGinHArrayItemSchema(composite, helperSchemas))
+		}
+		if responseName, ok := namedResponseTypeIdentName(composite.Type); ok {
+			variables[name.Name] = mergeApiDocsSchemaFields(variables[name.Name], responseSchemas[responseName])
+		}
+	}
 }
 
 func appendedGinHArrayItemSchema(call *ast.CallExpr, variableName string, helperSchemas map[string][]apiDocsSchemaField) []apiDocsSchemaField {
@@ -1805,29 +1772,10 @@ func apiResponseStructTypes(t *testing.T) map[string]*ast.StructType {
 	t.Helper()
 
 	responseStructs := make(map[string]*ast.StructType)
-	for _, filePath := range apiGoFiles(t) {
-		fset := token.NewFileSet()
-		file, err := parser.ParseFile(fset, filePath, nil, 0)
-		require.NoError(t, err)
-
-		for _, decl := range file.Decls {
-			genDecl, ok := decl.(*ast.GenDecl)
-			if !ok || genDecl.Tok != token.TYPE {
-				continue
-			}
-
-			for _, spec := range genDecl.Specs {
-				typeSpec, ok := spec.(*ast.TypeSpec)
-				if !ok {
-					continue
-				}
-				structType, ok := typeSpec.Type.(*ast.StructType)
-				if !ok {
-					continue
-				}
-
-				responseStructs[typeSpec.Name.Name] = structType
-			}
+	for _, typeSpec := range apiTypeSpecs(t) {
+		structType, ok := typeSpec.Type.(*ast.StructType)
+		if ok {
+			responseStructs[typeSpec.Name.Name] = structType
 		}
 	}
 	require.NotEmpty(t, responseStructs, "未从 api 包解析到命名结构体")
@@ -1840,45 +1788,49 @@ func namedResponseVariableNames(body *ast.BlockStmt) map[string]string {
 	ast.Inspect(body, func(n ast.Node) bool {
 		switch node := n.(type) {
 		case *ast.AssignStmt:
-			for index, lhs := range node.Lhs {
-				if index >= len(node.Rhs) {
-					continue
-				}
-				variableName, ok := assignedIdentName(lhs)
-				if !ok {
-					continue
-				}
-				responseName, ok := namedResponseTypeName(node.Rhs[index])
-				if ok {
-					variables[variableName] = responseName
-					continue
-				}
-				if call, ok := node.Rhs[index].(*ast.CallExpr); ok {
-					responseName, ok := makeNamedResponseSliceName(call)
-					if ok {
-						variables[variableName] = responseName
-					}
-				}
-			}
+			collectNamedResponseAssignments(node, variables)
 		case *ast.ValueSpec:
-			for index, name := range node.Names {
-				responseName, ok := namedResponseTypeIdentName(node.Type)
-				if ok {
-					variables[name.Name] = responseName
-				}
-				if index >= len(node.Values) {
-					continue
-				}
-				responseName, ok = namedResponseTypeName(node.Values[index])
-				if ok {
-					variables[name.Name] = responseName
-				}
-			}
+			collectNamedResponseValues(node, variables)
 		}
 		return true
 	})
 
 	return variables
+}
+
+func collectNamedResponseAssignments(node *ast.AssignStmt, variables map[string]string) {
+	for index, lhs := range node.Lhs {
+		if index >= len(node.Rhs) {
+			continue
+		}
+		variableName, ok := assignedIdentName(lhs)
+		if !ok {
+			continue
+		}
+		if responseName, ok := namedResponseTypeName(node.Rhs[index]); ok {
+			variables[variableName] = responseName
+			continue
+		}
+		if call, ok := node.Rhs[index].(*ast.CallExpr); ok {
+			if responseName, ok := makeNamedResponseSliceName(call); ok {
+				variables[variableName] = responseName
+			}
+		}
+	}
+}
+
+func collectNamedResponseValues(node *ast.ValueSpec, variables map[string]string) {
+	declaredResponse, hasDeclaredResponse := namedResponseTypeIdentName(node.Type)
+	for index, name := range node.Names {
+		if hasDeclaredResponse {
+			variables[name.Name] = declaredResponse
+		}
+		if index < len(node.Values) {
+			if responseName, ok := namedResponseTypeName(node.Values[index]); ok {
+				variables[name.Name] = responseName
+			}
+		}
+	}
 }
 
 func namedResponseHelperNames(t *testing.T) map[string]string {
@@ -2263,6 +2215,42 @@ func apiGoFiles(t *testing.T) []string {
 	return files
 }
 
+func apiFuncDecls(t *testing.T) []*ast.FuncDecl {
+	t.Helper()
+	var functions []*ast.FuncDecl
+	for _, filePath := range apiGoFiles(t) {
+		file, err := parser.ParseFile(token.NewFileSet(), filePath, nil, 0)
+		require.NoError(t, err)
+		for _, decl := range file.Decls {
+			if funcDecl, ok := decl.(*ast.FuncDecl); ok {
+				functions = append(functions, funcDecl)
+			}
+		}
+	}
+	return functions
+}
+
+func apiTypeSpecs(t *testing.T) []*ast.TypeSpec {
+	t.Helper()
+	var types []*ast.TypeSpec
+	for _, filePath := range apiGoFiles(t) {
+		file, err := parser.ParseFile(token.NewFileSet(), filePath, nil, 0)
+		require.NoError(t, err)
+		for _, decl := range file.Decls {
+			genDecl, ok := decl.(*ast.GenDecl)
+			if !ok || genDecl.Tok != token.TYPE {
+				continue
+			}
+			for _, spec := range genDecl.Specs {
+				if typeSpec, ok := spec.(*ast.TypeSpec); ok {
+					types = append(types, typeSpec)
+				}
+			}
+		}
+	}
+	return types
+}
+
 func pkgErrorsFile(t *testing.T) string {
 	t.Helper()
 
@@ -2311,42 +2299,20 @@ func registeredApiRouteHandlers(t *testing.T) map[string]string {
 func collectRouteHandlersFromFile(t *testing.T, path string, routes map[string]string) {
 	t.Helper()
 
-	fset := token.NewFileSet()
-	file, err := parser.ParseFile(fset, path, nil, 0)
-	require.NoError(t, err)
+	file := parseAPISourceFile(t, path)
 
 	ast.Inspect(file, func(n ast.Node) bool {
 		call, ok := n.(*ast.CallExpr)
 		if !ok {
 			return true
 		}
-
-		selector, ok := call.Fun.(*ast.SelectorExpr)
-		if !ok {
-			return true
-		}
-
-		receiver, ok := selector.X.(*ast.Ident)
-		if !ok {
-			return true
-		}
-
-		method := selector.Sel.Name
-		if method != http.MethodGet && method != http.MethodPost && method != http.MethodPut && method != http.MethodDelete {
-			return true
-		}
-
-		if len(call.Args) == 0 {
-			return true
-		}
-
-		routePath, err, ok := routePathFromExpr(file, call.Args[0])
+		receiver, method, routePath, err, ok := registeredRouteCall(file, call)
 		if !ok {
 			return true
 		}
 		require.NoError(t, err)
 
-		routePath, _, include := normalizeClientRoute(receiver.Name, routePath)
+		routePath, _, include := normalizeClientRoute(receiver, routePath)
 		if !include {
 			return true
 		}
@@ -2445,42 +2411,20 @@ func routePathConstantFromValueSpec(values *ast.ValueSpec, name string) *ast.Bas
 func collectRoutesFromFile(t *testing.T, path string, routes map[string]bool) {
 	t.Helper()
 
-	fset := token.NewFileSet()
-	file, err := parser.ParseFile(fset, path, nil, 0)
-	require.NoError(t, err)
+	file := parseAPISourceFile(t, path)
 
 	ast.Inspect(file, func(n ast.Node) bool {
 		call, ok := n.(*ast.CallExpr)
 		if !ok {
 			return true
 		}
-
-		selector, ok := call.Fun.(*ast.SelectorExpr)
-		if !ok {
-			return true
-		}
-
-		receiver, ok := selector.X.(*ast.Ident)
-		if !ok {
-			return true
-		}
-
-		method := selector.Sel.Name
-		if method != http.MethodGet && method != http.MethodPost && method != http.MethodPut && method != http.MethodDelete {
-			return true
-		}
-
-		if len(call.Args) == 0 {
-			return true
-		}
-
-		routePath, err, ok := routePathFromExpr(file, call.Args[0])
+		receiver, method, routePath, err, ok := registeredRouteCall(file, call)
 		if !ok {
 			return true
 		}
 		require.NoError(t, err)
 
-		routePath, auth, include := normalizeClientRoute(receiver.Name, routePath)
+		routePath, auth, include := normalizeClientRoute(receiver, routePath)
 		if !include {
 			return true
 		}
@@ -2492,6 +2436,33 @@ func collectRoutesFromFile(t *testing.T, path string, routes map[string]bool) {
 		routes[key] = auth
 		return true
 	})
+}
+
+func parseAPISourceFile(t *testing.T, path string) *ast.File {
+	t.Helper()
+	file, err := parser.ParseFile(token.NewFileSet(), path, nil, 0)
+	require.NoError(t, err)
+	return file
+}
+
+func registeredRouteCall(file *ast.File, call *ast.CallExpr) (string, string, string, error, bool) {
+	selector, ok := call.Fun.(*ast.SelectorExpr)
+	if !ok {
+		return "", "", "", nil, false
+	}
+	receiver, ok := selector.X.(*ast.Ident)
+	if !ok || !isHTTPRouteMethod(selector.Sel.Name) || len(call.Args) == 0 {
+		return "", "", "", nil, false
+	}
+	routePath, err, ok := routePathFromExpr(file, call.Args[0])
+	if !ok {
+		return "", "", "", nil, false
+	}
+	return receiver.Name, selector.Sel.Name, routePath, err, true
+}
+
+func isHTTPRouteMethod(method string) bool {
+	return method == http.MethodGet || method == http.MethodPost || method == http.MethodPut || method == http.MethodDelete
 }
 
 func normalizeClientRoute(receiverName, path string) (string, bool, bool) {

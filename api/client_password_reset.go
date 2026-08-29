@@ -117,33 +117,41 @@ func ClientResetRequest(c *gin.Context) {
 func availableResetMethods(app *models.App, user *models.LicenseUser) []gin.H {
 	available := make([]gin.H, 0)
 	for _, method := range strings.Split(app.AuthMethods, ",") {
-		switch strings.TrimSpace(method) {
-		case "email":
-			if user.Email != "" && GetConfigValue(models.ConfigEmailEnabled) == "true" {
-				available = append(available, gin.H{"method": "email", "hint": maskEmail(user.Email)})
-			}
-		case "sms":
-			if user.Phone != "" && GetConfigValue(models.ConfigSMSEnabled) == "true" {
-				available = append(available, gin.H{"method": "sms", "hint": maskPhone(user.Phone)})
-			}
-		case "security":
-			questions, err := getUserSecurityQuestions(user.UserID, app.AppID)
-			if err == nil && len(questions) > 0 {
-				questionTexts := make([]string, len(questions))
-				for i, question := range questions {
-					questionTexts[i] = question.Question
-				}
-				available = append(available, gin.H{"method": "security", "questions": questionTexts})
-			}
-		case "device":
-			if user.DeviceID != "" {
-				available = append(available, gin.H{"method": "device"})
-			}
-		case "card", "manual":
-			available = append(available, gin.H{"method": strings.TrimSpace(method)})
+		if option, ok := resetMethodOption(strings.TrimSpace(method), app, user); ok {
+			available = append(available, option)
 		}
 	}
 	return available
+}
+
+func resetMethodOption(method string, app *models.App, user *models.LicenseUser) (gin.H, bool) {
+	switch method {
+	case "email":
+		if user.Email != "" && GetConfigValue(models.ConfigEmailEnabled) == "true" {
+			return gin.H{"method": "email", "hint": maskEmail(user.Email)}, true
+		}
+	case "sms":
+		if user.Phone != "" && GetConfigValue(models.ConfigSMSEnabled) == "true" {
+			return gin.H{"method": "sms", "hint": maskPhone(user.Phone)}, true
+		}
+	case "security":
+		questions, err := getUserSecurityQuestions(user.UserID, app.AppID)
+		if err != nil || len(questions) == 0 {
+			return nil, false
+		}
+		questionTexts := make([]string, len(questions))
+		for i, question := range questions {
+			questionTexts[i] = question.Question
+		}
+		return gin.H{"method": "security", "questions": questionTexts}, true
+	case "device":
+		if user.DeviceID != "" {
+			return gin.H{"method": "device"}, true
+		}
+	case "card", "manual":
+		return gin.H{"method": method}, true
+	}
+	return nil, false
 }
 
 // SendCodeRequest 发送验证码请求

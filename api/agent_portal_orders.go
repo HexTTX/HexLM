@@ -232,6 +232,27 @@ func GetAgentSupplyOrderStats(c *gin.Context) {
 	})
 }
 
+func respondAgentSupplyOrderError(c *gin.Context, err error) {
+	switch {
+	case errors.Is(err, services.ErrSupplyOrderQuantityExceeded):
+		c.JSON(http.StatusBadRequest, gin.H{"error": "供货数量必须在 1 到 1000 之间"})
+	case errors.Is(err, services.ErrAgentPortalOrderProductUnavailable):
+		c.JSON(http.StatusBadRequest, gin.H{"error": "商品不存在或不可下单"})
+	case errors.Is(err, services.ErrAgentPortalOrderInvalidDiscount):
+		c.JSON(http.StatusBadRequest, gin.H{"error": "折扣率配置异常，请联系管理员"})
+	case errors.Is(err, services.ErrAgentPortalOrderInsufficientFunds):
+		c.JSON(http.StatusBadRequest, gin.H{"error": "余额不足，请先联系管理员充值"})
+	case errors.Is(err, services.ErrAgentPortalOrderConcurrentBalanceChange):
+		c.JSON(http.StatusBadRequest, gin.H{"error": "余额不足，请刷新后重试"})
+	case isProductCardContractError(err):
+		c.JSON(http.StatusBadRequest, gin.H{"error": "商品的制卡配置无效，请联系管理员"})
+	case services.IsDuplicateSupplyOrderNoError(err):
+		c.JSON(http.StatusConflict, gin.H{"error": "订单号冲突，请重试"})
+	default:
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "创建供货订单失败，请稍后再试"})
+	}
+}
+
 func CreateAgentSupplyOrder(c *gin.Context) {
 	agent, ok := getCurrentAgent(c)
 	if !ok {
@@ -265,35 +286,7 @@ func CreateAgentSupplyOrder(c *gin.Context) {
 		Remark:    req.Remark,
 	})
 	if err != nil {
-		if errors.Is(err, services.ErrSupplyOrderQuantityExceeded) {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "供货数量必须在 1 到 1000 之间"})
-			return
-		}
-		if errors.Is(err, services.ErrAgentPortalOrderProductUnavailable) {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "商品不存在或不可下单"})
-			return
-		}
-		if errors.Is(err, services.ErrAgentPortalOrderInvalidDiscount) {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "折扣率配置异常，请联系管理员"})
-			return
-		}
-		if errors.Is(err, services.ErrAgentPortalOrderInsufficientFunds) {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "余额不足，请先联系管理员充值"})
-			return
-		}
-		if errors.Is(err, services.ErrAgentPortalOrderConcurrentBalanceChange) {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "余额不足，请刷新后重试"})
-			return
-		}
-		if isProductCardContractError(err) {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "商品的制卡配置无效，请联系管理员"})
-			return
-		}
-		if services.IsDuplicateSupplyOrderNoError(err) {
-			c.JSON(http.StatusConflict, gin.H{"error": "订单号冲突，请重试"})
-			return
-		}
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "创建供货订单失败，请稍后再试"})
+		respondAgentSupplyOrderError(c, err)
 		return
 	}
 

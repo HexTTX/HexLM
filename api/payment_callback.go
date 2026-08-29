@@ -74,14 +74,7 @@ func writePaymentCallbackResult(c *gin.Context, result paymentCallbackResult) {
 func handlePaymentCallback(c *gin.Context, providerCode string) paymentCallbackResult {
 	rawBody, err := io.ReadAll(c.Request.Body)
 	if err != nil {
-		if isRequestBodyTooLarge(err) {
-			return paymentCallbackResult{status: http.StatusRequestEntityTooLarge}
-		}
-		logPaymentCallbackError(c, "", nil, "payment callback read body failed", err)
-		if providerCode == "alipay" {
-			return paymentCallbackResult{status: http.StatusBadRequest, text: "fail"}
-		}
-		return paymentCallbackResult{status: http.StatusOK, json: gin.H{"code": "FAIL", "message": "read body failed"}}
+		return paymentCallbackReadFailure(c, providerCode, err)
 	}
 
 	channelCode := c.Param("channel_code")
@@ -90,37 +83,64 @@ func handlePaymentCallback(c *gin.Context, providerCode string) paymentCallbackR
 	}
 	candidates, err := resolvePaymentCallbackProviderCandidates(rawBody, channelCode, providerCode)
 	if err != nil {
-		logPaymentCallbackError(c, channelCode, nil, "payment callback channel config failed", err)
-		if providerCode == "alipay" {
-			return paymentCallbackResult{status: http.StatusBadRequest, text: "fail"}
-		}
-		return paymentCallbackResult{status: http.StatusOK, json: gin.H{"code": "FAIL", "message": "channel not found"}}
+		return paymentCallbackChannelFailure(c, providerCode, channelCode, err)
 	}
 
 	notification, channel, err := verifyPaymentCallbackWithCandidates(candidates, channelCode, providerCode, rawBody, paymentCallbackHeaders(c, providerCode))
 	if err != nil {
-		logPaymentCallbackVerificationError(c, channelCode, providerCode, err)
-		if providerCode == "alipay" {
-			return paymentCallbackResult{status: http.StatusBadRequest, text: "fail"}
-		}
-		message := "verification failed"
-		var providerErr *paymentCallbackProviderCreationError
-		if errors.As(err, &providerErr) {
-			message = "provider error"
-		}
-		return paymentCallbackResult{status: http.StatusOK, json: gin.H{"code": "FAIL", "message": message}}
+		return paymentCallbackVerificationFailure(c, providerCode, channelCode, err)
 	}
 
 	if notification.Status == payment.PaymentStatusPaid {
 		if err := handlePaymentSuccessWithEvidence(notification, providerCode, channel.ID); err != nil {
-			logPaymentCallbackError(c, channelCode, notification, "payment callback success handling failed", err)
-			alertPaymentCallbackDeliveryFailed(channelCode, providerCode, notification, err)
-			if providerCode == "alipay" {
-				return paymentCallbackResult{status: http.StatusInternalServerError, text: "fail"}
-			}
-			return paymentCallbackResult{status: http.StatusOK, json: gin.H{"code": "FAIL", "message": "handle failed"}}
+			return paymentCallbackSuccessFailure(c, providerCode, channelCode, notification, err)
 		}
 	}
+	return paymentCallbackSuccessResult(providerCode)
+}
+
+func paymentCallbackReadFailure(c *gin.Context, providerCode string, err error) paymentCallbackResult {
+	if isRequestBodyTooLarge(err) {
+		return paymentCallbackResult{status: http.StatusRequestEntityTooLarge}
+	}
+	logPaymentCallbackError(c, "", nil, "payment callback read body failed", err)
+	if providerCode == "alipay" {
+		return paymentCallbackResult{status: http.StatusBadRequest, text: "fail"}
+	}
+	return paymentCallbackResult{status: http.StatusOK, json: gin.H{"code": "FAIL", "message": "read body failed"}}
+}
+
+func paymentCallbackChannelFailure(c *gin.Context, providerCode, channelCode string, err error) paymentCallbackResult {
+	logPaymentCallbackError(c, channelCode, nil, "payment callback channel config failed", err)
+	if providerCode == "alipay" {
+		return paymentCallbackResult{status: http.StatusBadRequest, text: "fail"}
+	}
+	return paymentCallbackResult{status: http.StatusOK, json: gin.H{"code": "FAIL", "message": "channel not found"}}
+}
+
+func paymentCallbackVerificationFailure(c *gin.Context, providerCode, channelCode string, err error) paymentCallbackResult {
+	logPaymentCallbackVerificationError(c, channelCode, providerCode, err)
+	if providerCode == "alipay" {
+		return paymentCallbackResult{status: http.StatusBadRequest, text: "fail"}
+	}
+	message := "verification failed"
+	var providerErr *paymentCallbackProviderCreationError
+	if errors.As(err, &providerErr) {
+		message = "provider error"
+	}
+	return paymentCallbackResult{status: http.StatusOK, json: gin.H{"code": "FAIL", "message": message}}
+}
+
+func paymentCallbackSuccessFailure(c *gin.Context, providerCode, channelCode string, notification *payment.PaymentNotification, err error) paymentCallbackResult {
+	logPaymentCallbackError(c, channelCode, notification, "payment callback success handling failed", err)
+	alertPaymentCallbackDeliveryFailed(channelCode, providerCode, notification, err)
+	if providerCode == "alipay" {
+		return paymentCallbackResult{status: http.StatusInternalServerError, text: "fail"}
+	}
+	return paymentCallbackResult{status: http.StatusOK, json: gin.H{"code": "FAIL", "message": "handle failed"}}
+}
+
+func paymentCallbackSuccessResult(providerCode string) paymentCallbackResult {
 	if providerCode == "alipay" {
 		return paymentCallbackResult{status: http.StatusOK, text: "success"}
 	}

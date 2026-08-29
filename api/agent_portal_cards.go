@@ -28,7 +28,10 @@ import (
 	"go.uber.org/zap"
 )
 
-const agentDirectCardCreationDisabledMessage = "代理商直接制卡已关闭，请通过供货订单提取卡密"
+const (
+	agentDirectCardCreationDisabledMessage = "代理商直接制卡已关闭，请通过供货订单提取卡密"
+	agentPortalParamFormatError          = "参数格式错误"
+)
 
 func CreateAgentCard(c *gin.Context) {
 	agent, ok := getCurrentAgent(c)
@@ -50,7 +53,7 @@ func CreateAgentCard(c *gin.Context) {
 	}
 
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "参数格式错误"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": agentPortalParamFormatError})
 		return
 	}
 
@@ -92,7 +95,7 @@ func BatchCreateAgentCards(c *gin.Context) {
 	}
 
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "参数格式错误"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": agentPortalParamFormatError})
 		return
 	}
 
@@ -161,7 +164,7 @@ func UpdateAgentCardStatus(c *gin.Context) {
 	}
 
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "参数格式错误"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": agentPortalParamFormatError})
 		return
 	}
 

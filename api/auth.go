@@ -75,6 +75,8 @@ func validateProfileUsername(username string) error {
 
 const refreshTokenCookieName = "refresh_token"
 
+const authBearerPrefix = "Bearer "
+
 func shouldUseSecureAuthCookie() bool {
 	_, _, enabled := config.GetTLSConfig()
 	return enabled
@@ -120,10 +122,10 @@ func ensureActiveAgentClaims(claims *kit.Claims) (bool, int, string) {
 
 	agent, err := serviceProvider().Auth().GetAgentProfile(claims.UserID)
 	if err != nil {
-		return false, http.StatusUnauthorized, "代理商不存在，请检查后重试"
+		return false, http.StatusUnauthorized, authAgentNotFound
 	}
 	if agent.Status != models.AgentStatusActive {
-		return false, http.StatusForbidden, "您的账户未激活，请联系管理员"
+		return false, http.StatusForbidden, authAgentInactive
 	}
 	return true, http.StatusOK, ""
 }
@@ -132,6 +134,11 @@ const (
 	loginParamErrorMessage  = "请检查输入的参数是否正确"
 	loginBusyErrorMessage   = "系统繁忙，请稍后再试"
 	loginCaptchaExpiredText = "图形验证码错误或已过期"
+	authExpiredMessage      = "登录已过期，请重新登录"
+	authAgentNotFound       = "代理商不存在，请检查后重试"
+	authAgentInactive       = "您的账户未激活，请联系管理员"
+	authInvalidEmail        = "邮箱格式不正确"
+	authSaveFailed          = "保存失败，请稍后再试"
 )
 
 func rejectLoginCaptcha(c *gin.Context, status int, retryAfter int) {
@@ -250,13 +257,13 @@ func Login(c *gin.Context) {
 // GetProfile 获取当前登录用户信息
 func GetProfile(c *gin.Context) {
 	tokenString := c.GetHeader("Authorization")
-	if len(tokenString) > 7 && tokenString[:7] == "Bearer " {
+	if len(tokenString) > 7 && tokenString[:7] == authBearerPrefix {
 		tokenString = tokenString[7:]
 	}
 
 	claims, err := kit.ParseAccessToken(tokenString)
 	if err != nil {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "登录已过期，请重新登录"})
+		c.JSON(http.StatusUnauthorized, gin.H{"error": authExpiredMessage})
 		return
 	}
 
@@ -264,11 +271,11 @@ func GetProfile(c *gin.Context) {
 	if claims.Role == models.UserRoleAgent {
 		agent, err := authService.GetAgentProfile(claims.UserID)
 		if err != nil {
-			c.JSON(http.StatusNotFound, gin.H{"error": "代理商不存在，请检查后重试"})
+			c.JSON(http.StatusNotFound, gin.H{"error": authAgentNotFound})
 			return
 		}
 		if agent.Status != models.AgentStatusActive {
-			c.JSON(http.StatusForbidden, gin.H{"error": "您的账户未激活，请联系管理员"})
+			c.JSON(http.StatusForbidden, gin.H{"error": authAgentInactive})
 			return
 		}
 		c.JSON(http.StatusOK, gin.H{
@@ -328,11 +335,11 @@ func validateEmail(email string) error {
 
 	parsed, err := mail.ParseAddress(email)
 	if err != nil || parsed.Address != email || strings.Count(email, "@") != 1 {
-		return &ValidationError{Field: "email", Message: "邮箱格式不正确"}
+		return &ValidationError{Field: "email", Message: authInvalidEmail}
 	}
 	local, emailDomain, _ := strings.Cut(email, "@")
 	if local == "" || emailDomain == "" || !strings.Contains(emailDomain, ".") || strings.ContainsAny(local, `,;<>():\\"[]`) {
-		return &ValidationError{Field: "email", Message: "邮箱格式不正确"}
+		return &ValidationError{Field: "email", Message: authInvalidEmail}
 	}
 
 	// 邮箱长度验证
@@ -342,18 +349,18 @@ func validateEmail(email string) error {
 
 	// 检查邮箱是否包含连续的点
 	if regexp.MustCompile(`\.\.`).MatchString(email) {
-		return &ValidationError{Field: "email", Message: "邮箱格式不正确"}
+		return &ValidationError{Field: "email", Message: authInvalidEmail}
 	}
 
 	// 检查邮箱是否以点开头或结尾
 	if email[0] == '.' || email[len(email)-1] == '.' {
-		return &ValidationError{Field: "email", Message: "邮箱格式不正确"}
+		return &ValidationError{Field: "email", Message: authInvalidEmail}
 	}
 
 	// 提取域名
 	parts := strings.Split(email, "@")
 	if len(parts) != 2 {
-		return &ValidationError{Field: "email", Message: "邮箱格式不正确"}
+		return &ValidationError{Field: "email", Message: authInvalidEmail}
 	}
 	domain := strings.ToLower(parts[1])
 
@@ -398,13 +405,13 @@ func isDisposableEmailDomain(domain string) bool {
 // UpdateProfile 更新个人资料
 func UpdateProfile(c *gin.Context) {
 	tokenString := c.GetHeader("Authorization")
-	if len(tokenString) > 7 && tokenString[:7] == "Bearer " {
+	if len(tokenString) > 7 && tokenString[:7] == authBearerPrefix {
 		tokenString = tokenString[7:]
 	}
 
 	claims, err := kit.ParseAccessToken(tokenString)
 	if err != nil {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "登录已过期，请重新登录"})
+		c.JSON(http.StatusUnauthorized, gin.H{"error": authExpiredMessage})
 		return
 	}
 
@@ -442,7 +449,7 @@ func updateAgentProfile(c *gin.Context, userID string, req UpdateProfileRequest)
 	if req.Email != "" {
 		taken, err := authService.IsAgentEmailTaken(req.Email, userID)
 		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "保存失败，请稍后再试"})
+			c.JSON(http.StatusInternalServerError, gin.H{"error": authSaveFailed})
 			return
 		}
 		if taken {
@@ -453,11 +460,11 @@ func updateAgentProfile(c *gin.Context, userID string, req UpdateProfileRequest)
 
 	agent, err := authService.GetAgentProfile(userID)
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "代理商不存在，请检查后重试"})
+		c.JSON(http.StatusNotFound, gin.H{"error": authAgentNotFound})
 		return
 	}
 	if agent.Status != models.AgentStatusActive {
-		c.JSON(http.StatusForbidden, gin.H{"error": "您的账户未激活，请联系管理员"})
+		c.JSON(http.StatusForbidden, gin.H{"error": authAgentInactive})
 		return
 	}
 
@@ -478,7 +485,7 @@ func updateAgentProfile(c *gin.Context, userID string, req UpdateProfileRequest)
 		kit.Logger.Error("代理商更新个人资料失败",
 			zap.String("agent_id", agent.AgentID),
 			zap.Error(err))
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "保存失败，请稍后再试"})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": authSaveFailed})
 		return
 	}
 
@@ -501,7 +508,7 @@ func updateAdminProfile(c *gin.Context, claims *kit.Claims, req UpdateProfileReq
 	if req.Email != "" {
 		taken, err := authService.IsAdminEmailTaken(req.Email, claims.UserID)
 		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "保存失败，请稍后再试"})
+			c.JSON(http.StatusInternalServerError, gin.H{"error": authSaveFailed})
 			return
 		}
 		if taken {
@@ -542,7 +549,7 @@ func updateAdminProfile(c *gin.Context, claims *kit.Claims, req UpdateProfileReq
 		kit.Logger.Error("更新个人资料失败",
 			zap.String("user_id", user.UserID),
 			zap.Error(err))
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "保存失败，请稍后再试"})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": authSaveFailed})
 		return
 	}
 
@@ -602,7 +609,7 @@ func RefreshToken(c *gin.Context) {
 			zap.String("ip", c.ClientIP()),
 			zap.Error(err))
 		clearRefreshTokenCookie(c)
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "登录已过期，请重新登录"})
+		c.JSON(http.StatusUnauthorized, gin.H{"error": authExpiredMessage})
 		return
 	}
 
@@ -619,7 +626,7 @@ func RefreshToken(c *gin.Context) {
 			zap.String("ip", c.ClientIP()),
 			zap.Error(err))
 		clearRefreshTokenCookie(c)
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "登录已过期，请重新登录"})
+		c.JSON(http.StatusUnauthorized, gin.H{"error": authExpiredMessage})
 		return
 	}
 
@@ -647,7 +654,7 @@ func RefreshToken(c *gin.Context) {
 				zap.String("user_id", claims.UserID))
 			_ = kit.AddTokenToBlacklistE(refreshToken, claims.ExpiresAt.Time)
 			clearRefreshTokenCookie(c)
-			c.JSON(http.StatusUnauthorized, gin.H{"error": "登录已过期，请重新登录"})
+			c.JSON(http.StatusUnauthorized, gin.H{"error": authExpiredMessage})
 			return
 		}
 	}
@@ -664,11 +671,44 @@ func RefreshToken(c *gin.Context) {
 }
 
 // Logout 登出当前登录用户
-func Logout(c *gin.Context) {
-	tokenString := c.GetHeader("Authorization")
-	if len(tokenString) > 7 && tokenString[:7] == "Bearer " {
-		tokenString = tokenString[7:]
+func normalizeBearerToken(value string) string {
+	if len(value) > 7 && value[:7] == authBearerPrefix {
+		return value[7:]
 	}
+	return value
+}
+
+func revokeLogoutTokens(c *gin.Context, tokenString, refreshToken string, refreshClaims *kit.Claims) bool {
+	if strings.TrimSpace(tokenString) == "" && refreshToken == "" {
+		clearRefreshTokenCookie(c)
+		c.JSON(http.StatusOK, gin.H{"message": "登出成功"})
+		return false
+	}
+	if strings.TrimSpace(tokenString) != "" {
+		if err := kit.Logout(tokenString, refreshToken); err != nil {
+			kit.Logger.Warn("登出失败：Token无效", zap.String("ip", c.ClientIP()), zap.Error(err))
+			if refreshToken == "" {
+				clearRefreshTokenCookie(c)
+				c.JSON(http.StatusOK, gin.H{"message": "登出成功"})
+				return false
+			}
+			c.JSON(http.StatusUnauthorized, gin.H{"error": authExpiredMessage})
+			return false
+		}
+		return true
+	}
+	if refreshClaims != nil {
+		if err := kit.AddTokenToBlacklistE(refreshToken, refreshClaims.ExpiresAt.Time); err != nil {
+			kit.Logger.Warn("登出失败：刷新令牌黑名单写入失败", zap.Error(err))
+			c.JSON(http.StatusServiceUnavailable, gin.H{"error": "登出暂时不可用，请稍后重试"})
+			return false
+		}
+	}
+	return true
+}
+
+func Logout(c *gin.Context) {
+	tokenString := normalizeBearerToken(c.GetHeader("Authorization"))
 
 	var req LogoutRequest
 	if err := c.ShouldBindJSON(&req); err != nil && err != io.EOF {
@@ -680,12 +720,6 @@ func Logout(c *gin.Context) {
 	}
 
 	refreshToken := getRefreshToken(c, req.RefreshToken)
-	if strings.TrimSpace(tokenString) == "" && refreshToken == "" {
-		clearRefreshTokenCookie(c)
-		c.JSON(http.StatusOK, gin.H{"message": "登出成功"})
-		return
-	}
-
 	var refreshClaims *kit.Claims
 	if refreshToken != "" {
 		if claims, err := kit.ParseRefreshToken(refreshToken); err == nil {
@@ -693,27 +727,8 @@ func Logout(c *gin.Context) {
 		}
 	}
 
-	if strings.TrimSpace(tokenString) != "" {
-		if err := kit.Logout(tokenString, refreshToken); err != nil {
-			kit.Logger.Warn("登出失败：Token无效",
-				zap.String("ip", c.ClientIP()),
-				zap.Error(err))
-			if refreshToken == "" {
-				clearRefreshTokenCookie(c)
-				c.JSON(http.StatusOK, gin.H{"message": "登出成功"})
-				return
-			}
-			c.JSON(http.StatusUnauthorized, gin.H{"error": "登录已过期，请重新登录"})
-			return
-		}
-	} else if refreshToken != "" {
-		if refreshClaims != nil {
-			if err := kit.AddTokenToBlacklistE(refreshToken, refreshClaims.ExpiresAt.Time); err != nil {
-				kit.Logger.Warn("登出失败：刷新令牌黑名单写入失败", zap.Error(err))
-				c.JSON(http.StatusServiceUnavailable, gin.H{"error": "登出暂时不可用，请稍后重试"})
-				return
-			}
-		}
+	if !revokeLogoutTokens(c, tokenString, refreshToken, refreshClaims) {
+		return
 	}
 
 	if refreshClaims != nil && refreshClaims.Role != models.UserRoleAgent {

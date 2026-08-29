@@ -20,12 +20,35 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"strings"
 	"time"
 )
 
 func hasPartialUpdates(updates map[string]interface{}) bool {
 	return len(updates) > 0
+}
+
+// pointerFieldUpdates maps non-nil pointer fields to their JSON field names.
+// Optional date wrappers are intentionally handled by their owning request.
+func pointerFieldUpdates(request interface{}) map[string]interface{} {
+	value := reflect.ValueOf(request)
+	if value.Kind() == reflect.Pointer {
+		value = value.Elem()
+	}
+	typeOfRequest := value.Type()
+	updates := make(map[string]interface{})
+	for index := 0; index < value.NumField(); index++ {
+		field := value.Field(index)
+		if field.Kind() != reflect.Pointer || field.IsNil() {
+			continue
+		}
+		key := strings.Split(typeOfRequest.Field(index).Tag.Get("json"), ",")[0]
+		if key != "" && key != "-" {
+			updates[key] = field.Elem().Interface()
+		}
+	}
+	return updates
 }
 
 // optionalNullableDateString distinguishes an omitted field from an explicit JSON null.
@@ -57,23 +80,7 @@ type cloudConfigUpdateRequest struct {
 }
 
 func (request cloudConfigUpdateRequest) updates() map[string]interface{} {
-	updates := make(map[string]interface{})
-	if request.Key != nil {
-		updates["key"] = *request.Key
-	}
-	if request.Value != nil {
-		updates["value"] = *request.Value
-	}
-	if request.Type != nil {
-		updates["type"] = *request.Type
-	}
-	if request.Description != nil {
-		updates["description"] = *request.Description
-	}
-	if request.Status != nil {
-		updates["status"] = *request.Status
-	}
-	return updates
+	return pointerFieldUpdates(request)
 }
 
 type cloudFunctionUpdateRequest struct {
@@ -88,32 +95,7 @@ type cloudFunctionUpdateRequest struct {
 }
 
 func (request cloudFunctionUpdateRequest) updates() map[string]interface{} {
-	updates := make(map[string]interface{})
-	if request.Name != nil {
-		updates["name"] = *request.Name
-	}
-	if request.Description != nil {
-		updates["description"] = *request.Description
-	}
-	if request.Code != nil {
-		updates["code"] = *request.Code
-	}
-	if request.Runtime != nil {
-		updates["runtime"] = *request.Runtime
-	}
-	if request.Timeout != nil {
-		updates["timeout"] = *request.Timeout
-	}
-	if request.TriggerType != nil {
-		updates["trigger_type"] = *request.TriggerType
-	}
-	if request.TriggerConfig != nil {
-		updates["trigger_config"] = *request.TriggerConfig
-	}
-	if request.Status != nil {
-		updates["status"] = *request.Status
-	}
-	return updates
+	return pointerFieldUpdates(request)
 }
 
 type announcementUpdateRequest struct {
@@ -133,54 +115,19 @@ type announcementUpdateRequest struct {
 }
 
 func (request announcementUpdateRequest) updates() (map[string]interface{}, error) {
-	updates := make(map[string]interface{})
-	if request.Title != nil {
-		updates["title"] = *request.Title
+	updates := pointerFieldUpdates(request)
+	if !request.ExpiresAt.present {
+		return updates, nil
 	}
-	if request.Content != nil {
-		updates["content"] = *request.Content
+	if request.ExpiresAt.value == nil || *request.ExpiresAt.value == "" {
+		updates["expires_at"] = nil
+		return updates, nil
 	}
-	if request.Category != nil {
-		updates["category"] = *request.Category
+	expiresAt, err := parseAnnouncementDate(*request.ExpiresAt.value)
+	if err != nil {
+		return nil, err
 	}
-	if request.Type != nil {
-		updates["type"] = *request.Type
-	}
-	if request.Priority != nil {
-		updates["priority"] = *request.Priority
-	}
-	if request.Status != nil {
-		updates["status"] = *request.Status
-	}
-	if request.Pinned != nil {
-		updates["pinned"] = *request.Pinned
-	}
-	if request.TargetUsers != nil {
-		updates["target_users"] = *request.TargetUsers
-	}
-	if request.TargetVersion != nil {
-		updates["target_version"] = *request.TargetVersion
-	}
-	if request.TriggerType != nil {
-		updates["trigger_type"] = *request.TriggerType
-	}
-	if request.TriggerValue != nil {
-		updates["trigger_value"] = *request.TriggerValue
-	}
-	if request.IdleMinutes != nil {
-		updates["idle_minutes"] = *request.IdleMinutes
-	}
-	if request.ExpiresAt.present {
-		if request.ExpiresAt.value == nil || *request.ExpiresAt.value == "" {
-			updates["expires_at"] = nil
-		} else {
-			expiresAt, err := parseAnnouncementDate(*request.ExpiresAt.value)
-			if err != nil {
-				return nil, err
-			}
-			updates["expires_at"] = expiresAt
-		}
-	}
+	updates["expires_at"] = expiresAt
 	return updates, nil
 }
 
@@ -209,44 +156,7 @@ type paymentChannelUpdateRequest struct {
 }
 
 func (request paymentChannelUpdateRequest) updates() map[string]interface{} {
-	updates := make(map[string]interface{})
-	if request.Name != nil {
-		updates["name"] = *request.Name
-	}
-	if request.Code != nil {
-		updates["code"] = *request.Code
-	}
-	if request.Type != nil {
-		updates["type"] = *request.Type
-	}
-	if request.Icon != nil {
-		updates["icon"] = *request.Icon
-	}
-	if request.Remark != nil {
-		updates["remark"] = *request.Remark
-	}
-	if request.Config != nil {
-		updates["config"] = *request.Config
-	}
-	if request.FeeRate != nil {
-		updates["fee_rate"] = *request.FeeRate
-	}
-	if request.FixedFee != nil {
-		updates["fixed_fee"] = *request.FixedFee
-	}
-	if request.MinAmount != nil {
-		updates["min_amount"] = *request.MinAmount
-	}
-	if request.MaxAmount != nil {
-		updates["max_amount"] = *request.MaxAmount
-	}
-	if request.Status != nil {
-		updates["status"] = *request.Status
-	}
-	if request.SortOrder != nil {
-		updates["sort_order"] = *request.SortOrder
-	}
-	return updates
+	return pointerFieldUpdates(request)
 }
 
 type promotionUpdateRequest struct {
@@ -270,68 +180,23 @@ type promotionUpdateRequest struct {
 }
 
 func (request promotionUpdateRequest) updates() (map[string]interface{}, error) {
-	updates := make(map[string]interface{})
-	if request.Name != nil {
-		updates["name"] = *request.Name
-	}
-	if request.Description != nil {
-		updates["description"] = *request.Description
-	}
-	if request.Banner != nil {
-		updates["banner"] = *request.Banner
-	}
+	updates := pointerFieldUpdates(request)
 	if request.Code != nil {
 		updates["code"] = strings.TrimSpace(*request.Code)
 	}
-	if request.Type != nil {
-		updates["type"] = *request.Type
-	}
-	if request.DiscountType != nil {
-		updates["discount_type"] = *request.DiscountType
-	}
-	if request.DiscountValue != nil {
-		updates["discount_value"] = *request.DiscountValue
-	}
-	if request.GiftTime != nil {
-		updates["gift_time"] = *request.GiftTime
-	}
-	if request.GiftPoints != nil {
-		updates["gift_points"] = *request.GiftPoints
-	}
-	if request.MinPurchase != nil {
-		updates["min_purchase"] = *request.MinPurchase
-	}
-	if request.MaxUsageTotal != nil {
-		updates["max_usage_total"] = *request.MaxUsageTotal
-	}
-	if request.MaxUsageUser != nil {
-		updates["max_usage_user"] = *request.MaxUsageUser
-	}
-	if request.ApplyToProducts != nil {
-		updates["apply_to_products"] = *request.ApplyToProducts
-	}
-	if request.ApplyToUsers != nil {
-		updates["apply_to_users"] = *request.ApplyToUsers
-	}
-	if request.Status != nil {
-		updates["status"] = *request.Status
-	}
-	for _, date := range []struct {
-		field string
-		value optionalNullableDateString
-	}{{"start_at", request.StartAt}, {"end_at", request.EndAt}} {
-		if !date.value.present {
+	for field, value := range map[string]optionalNullableDateString{"start_at": request.StartAt, "end_at": request.EndAt} {
+		if !value.present {
 			continue
 		}
-		if date.value.value == nil {
-			updates[date.field] = nil
+		if value.value == nil {
+			updates[field] = nil
 			continue
 		}
-		parsed, err := parsePromotionDate(*date.value.value)
+		parsed, err := parsePromotionDate(*value.value)
 		if err != nil {
 			return nil, err
 		}
-		updates[date.field] = parsed
+		updates[field] = parsed
 	}
 	return updates, nil
 }

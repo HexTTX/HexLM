@@ -33,7 +33,9 @@ import (
 
 const (
 	authQueryTypeAccount  = "account"
+	authQueryTypeCard     = "card"
 	authQueryStatusFailed = "failed"
+	authQueryActionLogin  = "login"
 	clientUserAgentHeader = "User-Agent"
 )
 
@@ -44,8 +46,118 @@ func clientDeviceIsBanned(appID, deviceID string) (bool, error) {
 	return CheckDeviceBlacklist(appID, deviceID)
 }
 
-func logClientQueryFailure(c *gin.Context, appID, queryType, target, deviceID, deviceInfo, clientVersion, message string, userID, username string, balanceTime, balancePoints int) {
-	CreateAuthQueryLog(appID, queryType, target, deviceID, c.ClientIP(), c.GetHeader(clientUserAgentHeader), deviceInfo, clientVersion, authQueryStatusFailed, message, userID, username, balanceTime, balancePoints)
+type clientQueryFailureInput struct {
+	AppID, QueryType, Target, DeviceID, DeviceInfo, ClientVersion, Message string
+	UserID, Username                                                       string
+	BalanceTime, BalancePoints                                             int
+}
+
+func logClientQueryFailure(c *gin.Context, input clientQueryFailureInput) {
+	CreateAuthQueryLog(services.AuthQueryLogInput{
+		AppID: input.AppID, QueryType: input.QueryType, Target: input.Target, DeviceID: input.DeviceID,
+		IP: c.ClientIP(), UserAgent: c.GetHeader(clientUserAgentHeader), DeviceInfo: input.DeviceInfo,
+		ClientVersion: input.ClientVersion, Status: authQueryStatusFailed, ErrorMsg: input.Message,
+		UserID: input.UserID, Username: input.Username, BalanceTime: input.BalanceTime, BalancePoints: input.BalancePoints,
+	})
+}
+
+func clientQueryFailure(reqTarget, queryType string, reqDeviceID, reqDeviceInfo, reqVersion, message string) clientQueryFailureInput {
+	return clientQueryFailureInput{QueryType: queryType, Target: reqTarget, DeviceID: reqDeviceID, DeviceInfo: reqDeviceInfo, ClientVersion: reqVersion, Message: message}
+}
+
+func validateClientQueryAccess(c *gin.Context, app *models.App, input clientQueryFailureInput) bool {
+	input.AppID = app.AppID
+	if app.ForceUpdate && input.ClientVersion != "" {
+		if err := ValidateClientVersion(app, input.ClientVersion); err != nil {
+			input.Message = err.Error()
+			logClientQueryFailure(c, input)
+			kit.ParamErrorWithMessage(c, err.Error())
+			return false
+		}
+	}
+	if input.DeviceID == "" {
+		return true
+	}
+	isBanned, err := CheckDeviceBlacklist(app.AppID, input.DeviceID)
+	if err != nil {
+		input.Message = "设备检查失败"
+		logClientQueryFailure(c, input)
+		kit.DeviceCheckFailed(c)
+		return false
+	}
+	if isBanned {
+		input.Message = "设备已被封禁"
+		logClientQueryFailure(c, input)
+		kit.DeviceBanned(c)
+		return false
+	}
+	return true
+}
+
+type accountCheckDecision struct {
+	CanLogin, Expired, Locked, VerificationRequired, VerificationAvailable bool
+	Reason, Message, NextAction                                            string
+	LockedSeconds                                                          int
+	DeviceMatched, NeedsDeviceSwitch                                       bool
+}
+
+func evaluateAccountCheck(app *models.App, user *models.LicenseUser, deviceBanned, deviceMatched bool, now time.Time) accountCheckDecision {
+	decision := accountCheckDecision{
+		CanLogin: true, VerificationRequired: appChallengeSceneEnabled(app, authQueryActionLogin),
+		VerificationAvailable: challengeTargetAvailable(user.Email, user.Phone), DeviceMatched: deviceMatched,
+		Expired: accountExpired(app, user), NeedsDeviceSwitch: app.BindDevice && user.DeviceID != "" && deviceMatched == false,
+	}
+	decision.Locked = user.LockedUntil != nil && user.LockedUntil.After(now)
+	if decision.Locked {
+		decision.LockedSeconds = int(user.LockedUntil.Sub(now).Seconds())
+	}
+	switch {
+	case deviceBanned:
+		decision.Reason, decision.Message = "device_banned", "设备已被封禁"
+	case user.Status == models.UserStatusBanned:
+		decision.Reason, decision.Message = "account_banned", "账号已被禁用"
+	case user.Status == models.UserStatusFrozen:
+		decision.Reason, decision.Message = "account_frozen", "账号已被冻结"
+	case decision.Locked:
+		decision.Reason, decision.Message = "account_locked", "账号已被锁定"
+	case decision.Expired && !app.AllowExpiredLogin:
+		decision.Reason, decision.Message = "account_expired", "账号已过期"
+	case decision.NeedsDeviceSwitch:
+		decision.Reason, decision.Message = "device_mismatch", "当前设备未绑定"
+	default:
+		return setAccountCheckNextAction(decision)
+	}
+	decision.CanLogin = false
+	return setAccountCheckNextAction(decision)
+}
+
+func setAccountCheckNextAction(decision accountCheckDecision) accountCheckDecision {
+	decision.NextAction = authQueryActionLogin
+	if !decision.CanLogin {
+		decision.NextAction = ""
+	}
+	if decision.Reason == "device_mismatch" {
+		decision.NextAction = "device_switch"
+	}
+	return decision
+}
+
+func evaluateCardCheck(card *models.Card, expired, deviceBanned bool) (usable, canLogin, canRecharge, canUnbind bool, reason, statusText, nextAction string) {
+	usable = !deviceBanned && !expired && card.Status == models.CardStatusUnused
+	canLogin = !deviceBanned && !expired && card.UsageType == models.CardUsageLogin &&
+		(card.Status == models.CardStatusUnused || card.Status == models.CardStatusBound)
+	canRecharge = usable && card.UsageType == models.CardUsageRecharge
+	canUnbind = usable && card.UsageType == models.CardUsageUnbind
+	reason, statusText = cardCheckReason(card, expired, deviceBanned)
+	switch {
+	case canLogin:
+		nextAction = authQueryActionLogin
+	case canRecharge:
+		nextAction = "recharge"
+	case canUnbind:
+		nextAction = "device_switch"
+	}
+	return
 }
 
 // QueryAccountRequest 账号查询请求
@@ -109,77 +221,29 @@ func ClientAccountCheck(c *gin.Context) {
 		return
 	}
 
-	now := time.Now()
-	locked := user.LockedUntil != nil && user.LockedUntil.After(now)
-	lockedSeconds := 0
-	if locked {
-		lockedSeconds = int(user.LockedUntil.Sub(now).Seconds())
-	}
-
-	isExpired := accountExpired(app, user)
 	deviceMatched := !app.BindDevice || user.DeviceID == "" || req.DeviceID == "" || user.DeviceID == req.DeviceID
-	needsDeviceSwitch := app.BindDevice && user.DeviceID != "" && req.DeviceID != "" && user.DeviceID != req.DeviceID
-	verificationRequired := appChallengeSceneEnabled(app, "login")
-	verificationAvailable := challengeTargetAvailable(user.Email, user.Phone)
-
-	reason := ""
-	message := ""
-	canLogin := true
-	switch {
-	case deviceBanned:
-		canLogin = false
-		reason = "device_banned"
-		message = "设备已被封禁"
-	case user.Status == models.UserStatusBanned:
-		canLogin = false
-		reason = "account_banned"
-		message = "账号已被禁用"
-	case user.Status == models.UserStatusFrozen:
-		canLogin = false
-		reason = "account_frozen"
-		message = "账号已被冻结"
-	case locked:
-		canLogin = false
-		reason = "account_locked"
-		message = "账号已被锁定"
-	case isExpired && !app.AllowExpiredLogin:
-		canLogin = false
-		reason = "account_expired"
-		message = "账号已过期"
-	case needsDeviceSwitch:
-		canLogin = false
-		reason = "device_mismatch"
-		message = "当前设备未绑定"
-	}
-
-	nextAction := "login"
-	if !canLogin {
-		nextAction = ""
-	}
-	if reason == "device_mismatch" {
-		nextAction = "device_switch"
-	}
+	decision := evaluateAccountCheck(app, user, deviceBanned, deviceMatched, time.Now())
 
 	c.JSON(http.StatusOK, gin.H{
 		"code": 100,
 		"data": gin.H{
 			"exists":                 true,
-			"can_login":              canLogin,
-			"reason":                 reason,
-			"message":                message,
-			"next_action":            nextAction,
+			"can_login":              decision.CanLogin,
+			"reason":                 decision.Reason,
+			"message":                decision.Message,
+			"next_action":            decision.NextAction,
 			"username":               user.Username,
 			"status":                 user.Status,
-			"expired":                isExpired,
-			"locked":                 locked,
-			"locked_seconds":         lockedSeconds,
-			"verification_required":  verificationRequired,
-			"verification_available": verificationAvailable,
+			"expired":                decision.Expired,
+			"locked":                 decision.Locked,
+			"locked_seconds":         decision.LockedSeconds,
+			"verification_required":  decision.VerificationRequired,
+			"verification_available": decision.VerificationAvailable,
 			"device": gin.H{
 				"bind_enabled":     app.BindDevice,
 				"bound":            user.DeviceID != "",
 				"matched":          deviceMatched,
-				"needs_switch":     needsDeviceSwitch,
+				"needs_switch":     decision.NeedsDeviceSwitch,
 				"switch_check_api": "/client/device/switch/check",
 				"switch_api":       "/client/device/switch",
 			},
@@ -199,54 +263,43 @@ func ClientQueryAccount(c *gin.Context) {
 	allowed, errMsg := checkRateLimit(c, 100*time.Millisecond, 20)
 	if !allowed {
 		// 记录查询日志
-		CreateAuthQueryLog(app.AppID, authQueryTypeAccount, "", "", c.ClientIP(),
-			c.GetHeader(clientUserAgentHeader), "", "", authQueryStatusFailed, errMsg, "", "", 0, 0)
+		CreateAuthQueryLog(services.AuthQueryLogInput{
+			AppID: app.AppID, QueryType: authQueryTypeAccount, IP: c.ClientIP(),
+			UserAgent: c.GetHeader(clientUserAgentHeader), Status: authQueryStatusFailed, ErrorMsg: errMsg,
+		})
 		kit.RateLimitedWithMessage(c, errMsg)
 		return
 	}
 
 	var req QueryAccountRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		logClientQueryFailure(c, app.AppID, authQueryTypeAccount, req.Username, req.DeviceID, req.DeviceInfo, req.ClientVersion, "参数错误", "", "", 0, 0)
+		input := clientQueryFailure(req.Username, authQueryTypeAccount, req.DeviceID, req.DeviceInfo, req.ClientVersion, "参数错误")
+		input.AppID = app.AppID
+		logClientQueryFailure(c, input)
 		kit.ParamError(c)
 		return
 	}
 
 	// 检查版本要求（如果配置了强制更新）
-	if app.ForceUpdate && req.ClientVersion != "" {
-		if err := ValidateClientVersion(app, req.ClientVersion); err != nil {
-			logClientQueryFailure(c, app.AppID, authQueryTypeAccount, req.Username, req.DeviceID, req.DeviceInfo, req.ClientVersion, err.Error(), "", "", 0, 0)
-			kit.ParamErrorWithMessage(c, err.Error())
-			return
-		}
-	}
-
-	// 检查设备黑名单
-	if req.DeviceID != "" {
-		isBanned, err := CheckDeviceBlacklist(app.AppID, req.DeviceID)
-		if err != nil {
-			logClientQueryFailure(c, app.AppID, authQueryTypeAccount, req.Username, req.DeviceID, req.DeviceInfo, req.ClientVersion, "设备检查失败", "", "", 0, 0)
-			kit.DeviceCheckFailed(c)
-			return
-		}
-		if isBanned {
-			logClientQueryFailure(c, app.AppID, authQueryTypeAccount, req.Username, req.DeviceID, req.DeviceInfo, req.ClientVersion, "设备已被封禁", "", "", 0, 0)
-			kit.DeviceBanned(c)
-			return
-		}
+	if !validateClientQueryAccess(c, app, clientQueryFailure(req.Username, authQueryTypeAccount, req.DeviceID, req.DeviceInfo, req.ClientVersion, "")) {
+		return
 	}
 
 	// 查询账号
 	user, err := serviceProvider().ClientAuth().FindQueryAccount(app.AppID, req.Username)
 	if err != nil {
-		logClientQueryFailure(c, app.AppID, authQueryTypeAccount, req.Username, req.DeviceID, req.DeviceInfo, req.ClientVersion, "账号不存在", "", "", 0, 0)
+		input := clientQueryFailure(req.Username, authQueryTypeAccount, req.DeviceID, req.DeviceInfo, req.ClientVersion, "账号不存在")
+		input.AppID = app.AppID
+		logClientQueryFailure(c, input)
 		kit.AccountNotExist(c)
 		return
 	}
 
 	// 检查账号是否被封禁
 	if user.Status == models.UserStatusBanned {
-		logClientQueryFailure(c, app.AppID, authQueryTypeAccount, req.Username, req.DeviceID, req.DeviceInfo, req.ClientVersion, "账号已被封禁", user.UserID, user.Username, user.BalanceTime, user.BalancePoints)
+		input := clientQueryFailure(req.Username, authQueryTypeAccount, req.DeviceID, req.DeviceInfo, req.ClientVersion, "账号已被封禁")
+		input.AppID, input.UserID, input.Username, input.BalanceTime, input.BalancePoints = app.AppID, user.UserID, user.Username, user.BalanceTime, user.BalancePoints
+		logClientQueryFailure(c, input)
 		kit.AccountDisabled(c)
 		return
 	}
@@ -258,8 +311,12 @@ func ClientQueryAccount(c *gin.Context) {
 	}
 
 	// 记录查询日志
-	CreateAuthQueryLog(app.AppID, authQueryTypeAccount, req.Username, req.DeviceID, c.ClientIP(),
-		c.GetHeader(clientUserAgentHeader), req.DeviceInfo, req.ClientVersion, "success", "", user.UserID, user.Username, user.BalanceTime, user.BalancePoints)
+	CreateAuthQueryLog(services.AuthQueryLogInput{
+		AppID: app.AppID, QueryType: authQueryTypeAccount, Target: req.Username, DeviceID: req.DeviceID,
+		IP: c.ClientIP(), UserAgent: c.GetHeader(clientUserAgentHeader), DeviceInfo: req.DeviceInfo,
+		ClientVersion: req.ClientVersion, Status: "success", UserID: user.UserID, Username: user.Username,
+		BalanceTime: user.BalanceTime, BalancePoints: user.BalancePoints,
+	})
 
 	c.JSON(http.StatusOK, gin.H{
 		"code":    100,
@@ -335,22 +392,7 @@ func ClientCardCheck(c *gin.Context) {
 	}
 
 	expired := card.ExpiresAt != nil && card.ExpiresAt.Before(time.Now())
-	usable := !deviceBanned && !expired && card.Status == models.CardStatusUnused
-	canLogin := !deviceBanned && !expired && card.UsageType == models.CardUsageLogin &&
-		(card.Status == models.CardStatusUnused || card.Status == models.CardStatusBound)
-	canRecharge := usable && card.UsageType == models.CardUsageRecharge
-	canUnbind := usable && card.UsageType == models.CardUsageUnbind
-
-	reason, statusText := cardCheckReason(card, expired, deviceBanned)
-	nextAction := ""
-	switch {
-	case canLogin:
-		nextAction = "login"
-	case canRecharge:
-		nextAction = "recharge"
-	case canUnbind:
-		nextAction = "device_switch"
-	}
+	usable, canLogin, canRecharge, canUnbind, reason, statusText, nextAction := evaluateCardCheck(card, expired, deviceBanned)
 
 	c.JSON(http.StatusOK, gin.H{
 		"code": 100,
@@ -386,47 +428,34 @@ func ClientQueryCard(c *gin.Context) {
 	allowed, errMsg := checkRateLimit(c, 100*time.Millisecond, 20)
 	if !allowed {
 		// 记录查询日志
-		CreateAuthQueryLog(app.AppID, "card", "", "", c.ClientIP(),
-			c.GetHeader(clientUserAgentHeader), "", "", "failed", errMsg, "", "", 0, 0)
+		CreateAuthQueryLog(services.AuthQueryLogInput{
+			AppID: app.AppID, QueryType: authQueryTypeCard, IP: c.ClientIP(),
+			UserAgent: c.GetHeader(clientUserAgentHeader), Status: authQueryStatusFailed, ErrorMsg: errMsg,
+		})
 		kit.RateLimitedWithMessage(c, errMsg)
 		return
 	}
 
 	var req QueryCardRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		logClientQueryFailure(c, app.AppID, "card", req.CardCode, req.DeviceID, req.DeviceInfo, req.ClientVersion, "参数错误", "", "", 0, 0)
+		input := clientQueryFailure(req.CardCode, authQueryTypeCard, req.DeviceID, req.DeviceInfo, req.ClientVersion, "参数错误")
+		input.AppID = app.AppID
+		logClientQueryFailure(c, input)
 		kit.ParamError(c)
 		return
 	}
 
 	// 检查版本要求（如果配置了强制更新）
-	if app.ForceUpdate && req.ClientVersion != "" {
-		if err := ValidateClientVersion(app, req.ClientVersion); err != nil {
-			logClientQueryFailure(c, app.AppID, "card", req.CardCode, req.DeviceID, req.DeviceInfo, req.ClientVersion, err.Error(), "", "", 0, 0)
-			kit.ParamErrorWithMessage(c, err.Error())
-			return
-		}
-	}
-
-	// 检查设备黑名单
-	if req.DeviceID != "" {
-		isBanned, err := CheckDeviceBlacklist(app.AppID, req.DeviceID)
-		if err != nil {
-			logClientQueryFailure(c, app.AppID, "card", req.CardCode, req.DeviceID, req.DeviceInfo, req.ClientVersion, "设备检查失败", "", "", 0, 0)
-			kit.DeviceCheckFailed(c)
-			return
-		}
-		if isBanned {
-			logClientQueryFailure(c, app.AppID, "card", req.CardCode, req.DeviceID, req.DeviceInfo, req.ClientVersion, "设备已被封禁", "", "", 0, 0)
-			kit.DeviceBanned(c)
-			return
-		}
+	if !validateClientQueryAccess(c, app, clientQueryFailure(req.CardCode, authQueryTypeCard, req.DeviceID, req.DeviceInfo, req.ClientVersion, "")) {
+		return
 	}
 
 	// 查询卡密
 	card, err := serviceProvider().ClientAuth().FindQueryCard(app.AppID, req.CardCode)
 	if err != nil {
-		logClientQueryFailure(c, app.AppID, "card", req.CardCode, req.DeviceID, req.DeviceInfo, req.ClientVersion, "卡密不存在", "", "", 0, 0)
+		input := clientQueryFailure(req.CardCode, authQueryTypeCard, req.DeviceID, req.DeviceInfo, req.ClientVersion, "卡密不存在")
+		input.AppID = app.AppID
+		logClientQueryFailure(c, input)
 		kit.CardNotExist(c)
 		return
 	}
@@ -434,7 +463,9 @@ func ClientQueryCard(c *gin.Context) {
 	// 检查卡密状态
 	if card.Status == models.CardStatusDisabled || card.Status == models.CardStatusExpired ||
 		(card.ExpiresAt != nil && !card.ExpiresAt.After(time.Now())) {
-		logClientQueryFailure(c, app.AppID, "card", req.CardCode, req.DeviceID, req.DeviceInfo, req.ClientVersion, "卡密已失效", "", "", card.TimeValue, card.PointsValue)
+		input := clientQueryFailure(req.CardCode, authQueryTypeCard, req.DeviceID, req.DeviceInfo, req.ClientVersion, "卡密已失效")
+		input.AppID, input.BalanceTime, input.BalancePoints = app.AppID, card.TimeValue, card.PointsValue
+		logClientQueryFailure(c, input)
 		kit.CardExpired(c)
 		return
 	}
@@ -446,8 +477,12 @@ func ClientQueryCard(c *gin.Context) {
 	}
 
 	// 记录查询日志
-	CreateAuthQueryLog(app.AppID, "card", req.CardCode, req.DeviceID, c.ClientIP(),
-		c.GetHeader(clientUserAgentHeader), req.DeviceInfo, req.ClientVersion, "success", "", getUsedBy(card.UsedBy), "", card.TimeValue, card.PointsValue)
+	CreateAuthQueryLog(services.AuthQueryLogInput{
+		AppID: app.AppID, QueryType: authQueryTypeCard, Target: req.CardCode, DeviceID: req.DeviceID,
+		IP: c.ClientIP(), UserAgent: c.GetHeader(clientUserAgentHeader), DeviceInfo: req.DeviceInfo,
+		ClientVersion: req.ClientVersion, Status: "success", UserID: getUsedBy(card.UsedBy),
+		BalanceTime: card.TimeValue, BalancePoints: card.PointsValue,
+	})
 
 	c.JSON(http.StatusOK, gin.H{
 		"code":    100,
@@ -464,23 +499,8 @@ func ClientQueryCard(c *gin.Context) {
 
 // CreateAuthQueryLog records a query audit event without changing the query
 // response when audit persistence is temporarily unavailable.
-func CreateAuthQueryLog(appID, queryType, target, deviceID, ip, userAgent, deviceInfo, clientVersion, status, errorMsg string, userID, username string, balanceTime, balancePoints int) {
-	if err := serviceProvider().ClientAuth().CreateAuthQueryLog(services.AuthQueryLogInput{
-		AppID:         appID,
-		QueryType:     queryType,
-		Target:        target,
-		DeviceID:      deviceID,
-		DeviceInfo:    deviceInfo,
-		IP:            ip,
-		UserAgent:     userAgent,
-		ClientVersion: clientVersion,
-		Status:        status,
-		ErrorMsg:      errorMsg,
-		UserID:        userID,
-		Username:      username,
-		BalanceTime:   balanceTime,
-		BalancePoints: balancePoints,
-	}); err != nil {
+func CreateAuthQueryLog(input services.AuthQueryLogInput) {
+	if err := serviceProvider().ClientAuth().CreateAuthQueryLog(input); err != nil {
 		kit.Logger.Warn("failed to persist client authorization query audit log", zap.Error(err))
 	}
 }

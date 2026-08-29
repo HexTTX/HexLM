@@ -259,6 +259,30 @@ func ClientGetAuthCapabilities(c *gin.Context) {
 
 // ========== 版本检查 API ==========
 
+func parseClientVersionQuery(c *gin.Context) (string, int, bool) {
+	currentVersion := c.Query("version")
+	versionCodeText := c.Query("version_code")
+	if versionCodeText == "" {
+		return currentVersion, 0, true
+	}
+	versionCode, err := strconv.Atoi(versionCodeText)
+	if err != nil || versionCode <= 0 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "version_code 必须为正整数"})
+		return "", 0, false
+	}
+	return currentVersion, versionCode, true
+}
+
+func clientVersionUpdateState(latest *models.AppVersion, currentVersion string, currentVersionCode int) (bool, bool) {
+	hasUpdate := currentVersionCode > 0 && latest.VersionCode > currentVersionCode
+	if currentVersionCode == 0 && currentVersion != "" {
+		hasUpdate = compareVersion(latest.Version, currentVersion) > 0
+	}
+	forceUpdate := hasUpdate && latest.ForceUpdate && (latest.MinVersion == "" ||
+		(currentVersion != "" && compareVersion(currentVersion, latest.MinVersion) < 0))
+	return hasUpdate, forceUpdate
+}
+
 // ClientCheckVersion 检查版本更新
 func ClientCheckVersion(c *gin.Context) {
 	app := c.MustGet("app").(*models.App)
@@ -270,16 +294,9 @@ func ClientCheckVersion(c *gin.Context) {
 		return
 	}
 
-	// 获取客户端当前版本
-	currentVersion := c.Query("version")
-	currentVersionCode := 0
-	if versionCode := c.Query("version_code"); versionCode != "" {
-		parsed, err := strconv.Atoi(versionCode)
-		if err != nil || parsed <= 0 {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "version_code 必须为正整数"})
-			return
-		}
-		currentVersionCode = parsed
+	currentVersion, currentVersionCode, valid := parseClientVersionQuery(c)
+	if !valid {
+		return
 	}
 	platform := c.DefaultQuery("platform", "all")
 
@@ -298,27 +315,7 @@ func ClientCheckVersion(c *gin.Context) {
 		return
 	}
 
-	// 判断是否需要更新
-	hasUpdate := false
-	forceUpdate := false
-
-	if currentVersionCode > 0 {
-		hasUpdate = latestVersion.VersionCode > currentVersionCode
-	} else if currentVersion != "" {
-		hasUpdate = compareVersion(latestVersion.Version, currentVersion) > 0
-	}
-
-	// 判断是否强制更新
-	if hasUpdate && latestVersion.ForceUpdate {
-		if latestVersion.MinVersion == "" {
-			forceUpdate = true
-		} else if currentVersion != "" {
-			// 如果当前版本低于最低兼容版本，则强制更新
-			if compareVersion(currentVersion, latestVersion.MinVersion) < 0 {
-				forceUpdate = true
-			}
-		}
-	}
+	hasUpdate, forceUpdate := clientVersionUpdateState(latestVersion, currentVersion, currentVersionCode)
 
 	c.JSON(http.StatusOK, gin.H{
 		"code": 100,

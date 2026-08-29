@@ -129,18 +129,56 @@ type CreateSupplyOrderRequest struct {
 }
 
 // CreateSupplyOrder 创建供货订单
+func validateCreateSupplyOrderRequest(req CreateSupplyOrderRequest) string {
+	if err := services.ValidateSupplyOrderQuantity(req.Quantity); err != nil {
+		return supplyOrderQuantityValidationError
+	}
+	if strings.TrimSpace(req.ProductID) == "" {
+		return "请选择商品"
+	}
+	return ""
+}
+
+func respondCreateSupplyOrderError(c *gin.Context, err error) bool {
+	switch {
+	case errors.Is(err, services.ErrSupplyOrderQuantityExceeded):
+		c.JSON(http.StatusBadRequest, gin.H{"error": supplyOrderQuantityValidationError})
+	case errors.Is(err, services.ErrSupplyOrderInsufficientFunds):
+		c.JSON(http.StatusBadRequest, gin.H{"error": "代理商余额不足"})
+	case errors.Is(err, services.ErrSupplyOrderProductUnavailable):
+		c.JSON(http.StatusBadRequest, gin.H{"error": "商品不存在或已下架"})
+	case errors.Is(err, services.ErrSupplyOrderAgentAppUnauthorized):
+		c.JSON(http.StatusForbidden, gin.H{"error": "代理商无权操作此应用"})
+	case isProductCardContractError(err):
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+	case services.IsDuplicateSupplyOrderNoError(err):
+		c.JSON(http.StatusConflict, gin.H{"error": "订单号冲突，请重试"})
+	default:
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "创建失败"})
+	}
+	return true
+}
+
+func respondSupplyOrderProductResolutionError(c *gin.Context, err error) {
+	if errors.Is(err, services.ErrSupplyOrderProductUnavailable) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "商品不存在或已下架"})
+		return
+	}
+	if isProductCardContractError(err) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusInternalServerError, gin.H{"error": "商品读取失败"})
+}
+
 func CreateSupplyOrder(c *gin.Context) {
 	var req CreateSupplyOrderRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "参数错误: " + err.Error()})
 		return
 	}
-	if err := services.ValidateSupplyOrderQuantity(req.Quantity); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": supplyOrderQuantityValidationError})
-		return
-	}
-	if strings.TrimSpace(req.ProductID) == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "请选择商品"})
+	if message := validateCreateSupplyOrderRequest(req); message != "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": message})
 		return
 	}
 
@@ -172,15 +210,7 @@ func CreateSupplyOrder(c *gin.Context) {
 
 	details, err := resolveSupplyOrderProductDetails(supplyOrderService, req, agent)
 	if err != nil {
-		if errors.Is(err, services.ErrSupplyOrderProductUnavailable) {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "商品不存在或已下架"})
-			return
-		}
-		if isProductCardContractError(err) {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-			return
-		}
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "商品读取失败"})
+		respondSupplyOrderProductResolutionError(c, err)
 		return
 	}
 
@@ -203,31 +233,7 @@ func CreateSupplyOrder(c *gin.Context) {
 		Remark:      req.Remark,
 	})
 	if err != nil {
-		if errors.Is(err, services.ErrSupplyOrderQuantityExceeded) {
-			c.JSON(http.StatusBadRequest, gin.H{"error": supplyOrderQuantityValidationError})
-			return
-		}
-		if errors.Is(err, services.ErrSupplyOrderInsufficientFunds) {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "代理商余额不足"})
-			return
-		}
-		if errors.Is(err, services.ErrSupplyOrderProductUnavailable) {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "商品不存在或已下架"})
-			return
-		}
-		if errors.Is(err, services.ErrSupplyOrderAgentAppUnauthorized) {
-			c.JSON(http.StatusForbidden, gin.H{"error": "代理商无权操作此应用"})
-			return
-		}
-		if isProductCardContractError(err) {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-			return
-		}
-		if services.IsDuplicateSupplyOrderNoError(err) {
-			c.JSON(http.StatusConflict, gin.H{"error": "订单号冲突，请重试"})
-			return
-		}
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "创建失败"})
+		respondCreateSupplyOrderError(c, err)
 		return
 	}
 

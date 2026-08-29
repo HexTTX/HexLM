@@ -134,80 +134,12 @@ func SubmitInstall(c *gin.Context) {
 		return
 	}
 
-	databaseType := config.NormalizeDatabaseType(req.DatabaseType)
-	cfg.Database.Type = databaseType
-	switch databaseType {
-	case "sqlite":
-		path := strings.TrimSpace(req.SQLitePath)
-		if path == "" {
-			path = configuredSQLitePath()
-		}
-		if path == "" {
-			path = "data/hexlm.db"
-		}
-		cfg.Database.Path = path
-		cfg.Database.Host = ""
-		cfg.Database.Port = 0
-		cfg.Database.Username = ""
-		cfg.Database.Password = ""
-		cfg.Database.Name = ""
-
-		resolvedPath := config.ResolvePath(path)
-		if dir := filepath.Dir(resolvedPath); dir != "." && dir != "" {
-			if err := os.MkdirAll(dir, 0750); err != nil {
-				c.JSON(http.StatusInternalServerError, gin.H{"error": "创建数据库目录失败"})
-				return
-			}
-		}
-	case "mysql":
-		cfg.Database.Host = strings.TrimSpace(req.MySQLHost)
-		cfg.Database.Port = req.MySQLPort
-		cfg.Database.Username = strings.TrimSpace(req.MySQLUser)
-		cfg.Database.Password = req.MySQLPass
-		cfg.Database.Name = strings.TrimSpace(req.MySQLDB)
-		cfg.Database.Path = ""
-		if cfg.Database.Host == "" || cfg.Database.Username == "" || cfg.Database.Name == "" {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "MySQL 连接信息不完整"})
-			return
-		}
-		if cfg.Database.Port == 0 {
-			cfg.Database.Port = 3306
-		}
-	case "postgres":
-		cfg.Database.Host = strings.TrimSpace(req.PostgresHost)
-		cfg.Database.Port = req.PostgresPort
-		cfg.Database.Username = strings.TrimSpace(req.PostgresUser)
-		cfg.Database.Password = req.PostgresPass
-		cfg.Database.Name = strings.TrimSpace(req.PostgresDB)
-		cfg.Database.SSLMode = strings.TrimSpace(req.PostgresSSLMode)
-		cfg.Database.Path = ""
-		if cfg.Database.Host == "" || cfg.Database.Username == "" || cfg.Database.Name == "" {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "PostgreSQL 连接信息不完整"})
-			return
-		}
-		if cfg.Database.Port == 0 {
-			cfg.Database.Port = 5432
-		}
+	if status, message := configureInstallDatabase(cfg, req); message != "" {
+		c.JSON(status, gin.H{"error": message})
+		return
 	}
 
-	// 服务器端口配置
-	if req.ServerPort > 0 && req.ServerPort <= 65535 {
-		cfg.Server.Port = req.ServerPort
-	}
-
-	// Redis 配置
-	if req.RedisEnabled {
-		cfg.Redis.Enabled = true
-		if req.RedisAddr != "" {
-			cfg.Redis.Addr = strings.TrimSpace(req.RedisAddr)
-		}
-		if req.RedisPassword != "" {
-			cfg.Redis.Password = req.RedisPassword
-		}
-		if req.RedisDB >= 0 {
-			cfg.Redis.DB = req.RedisDB
-		}
-	}
+	configureInstallOptionalSettings(cfg, req)
 
 	if err := core.TestDatabaseConnection(cfg.Database); err != nil {
 		kit.Logger.Warn("database connection failed during install", zap.Error(err))
@@ -269,4 +201,90 @@ func SubmitInstall(c *gin.Context) {
 	installed, _ := core.DetectInstallStatus()
 	core.SetRuntimeInstalled(installed)
 	c.JSON(http.StatusOK, gin.H{"message": "安装完成", "installed": installed})
+}
+
+func configureInstallDatabase(cfg *config.Config, req InstallRequest) (int, string) {
+	databaseType := config.NormalizeDatabaseType(req.DatabaseType)
+	cfg.Database.Type = databaseType
+	switch databaseType {
+	case "sqlite":
+		return configureSQLiteDatabase(cfg, req)
+	case "mysql":
+		return configureMySQLDatabase(cfg, req)
+	case "postgres":
+		return configurePostgresDatabase(cfg, req)
+	}
+	return 0, ""
+}
+
+func configureSQLiteDatabase(cfg *config.Config, req InstallRequest) (int, string) {
+	path := strings.TrimSpace(req.SQLitePath)
+	if path == "" {
+		path = configuredSQLitePath()
+	}
+	if path == "" {
+		path = "data/hexlm.db"
+	}
+	cfg.Database.Path = path
+	cfg.Database.Host, cfg.Database.Username, cfg.Database.Password, cfg.Database.Name = "", "", "", ""
+	cfg.Database.Port = 0
+	resolvedPath := config.ResolvePath(path)
+	if dir := filepath.Dir(resolvedPath); dir != "." && dir != "" {
+		if err := os.MkdirAll(dir, 0750); err != nil {
+			return http.StatusInternalServerError, "创建数据库目录失败"
+		}
+	}
+	return 0, ""
+}
+
+func configureMySQLDatabase(cfg *config.Config, req InstallRequest) (int, string) {
+	cfg.Database.Host = strings.TrimSpace(req.MySQLHost)
+	cfg.Database.Port = req.MySQLPort
+	cfg.Database.Username = strings.TrimSpace(req.MySQLUser)
+	cfg.Database.Password = req.MySQLPass
+	cfg.Database.Name = strings.TrimSpace(req.MySQLDB)
+	cfg.Database.Path = ""
+	if cfg.Database.Host == "" || cfg.Database.Username == "" || cfg.Database.Name == "" {
+		return http.StatusBadRequest, "MySQL 连接信息不完整"
+	}
+	if cfg.Database.Port == 0 {
+		cfg.Database.Port = 3306
+	}
+	return 0, ""
+}
+
+func configurePostgresDatabase(cfg *config.Config, req InstallRequest) (int, string) {
+	cfg.Database.Host = strings.TrimSpace(req.PostgresHost)
+	cfg.Database.Port = req.PostgresPort
+	cfg.Database.Username = strings.TrimSpace(req.PostgresUser)
+	cfg.Database.Password = req.PostgresPass
+	cfg.Database.Name = strings.TrimSpace(req.PostgresDB)
+	cfg.Database.SSLMode = strings.TrimSpace(req.PostgresSSLMode)
+	cfg.Database.Path = ""
+	if cfg.Database.Host == "" || cfg.Database.Username == "" || cfg.Database.Name == "" {
+		return http.StatusBadRequest, "PostgreSQL 连接信息不完整"
+	}
+	if cfg.Database.Port == 0 {
+		cfg.Database.Port = 5432
+	}
+	return 0, ""
+}
+
+func configureInstallOptionalSettings(cfg *config.Config, req InstallRequest) {
+	if req.ServerPort > 0 && req.ServerPort <= 65535 {
+		cfg.Server.Port = req.ServerPort
+	}
+	if !req.RedisEnabled {
+		return
+	}
+	cfg.Redis.Enabled = true
+	if req.RedisAddr != "" {
+		cfg.Redis.Addr = strings.TrimSpace(req.RedisAddr)
+	}
+	if req.RedisPassword != "" {
+		cfg.Redis.Password = req.RedisPassword
+	}
+	if req.RedisDB >= 0 {
+		cfg.Redis.DB = req.RedisDB
+	}
 }

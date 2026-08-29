@@ -20,6 +20,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"reflect"
 	"time"
 
 	"hexlm/config"
@@ -269,6 +270,8 @@ type UpdateAppInfoRequest struct {
 const (
 	appUnauthorizedAccessMessage = "无权访问此应用"
 	appKeyGenerationErrorMessage = "生成应用密钥失败，请稍后再试"
+	appQueryFailedMessage        = "查询应用失败，请稍后再试"
+	appNotFoundOrUnauthorized    = "应用不存在或无权访问"
 )
 
 type appKeyMaterial struct {
@@ -393,7 +396,7 @@ func CreateApp(c *gin.Context) {
 			zap.String("user_id", userID),
 			zap.String("app_id", app.AppID),
 			zap.Error(err))
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "查询应用失败，请稍后再试"})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": appQueryFailedMessage})
 		return
 	}
 	app = *reloadedApp
@@ -424,7 +427,7 @@ func GetApps(c *gin.Context) {
 	appService := serviceProvider().AdminApp()
 	apps, err := appService.ListAppsForUser(userID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "查询应用失败，请稍后再试"})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": appQueryFailedMessage})
 		return
 	}
 
@@ -524,10 +527,10 @@ func GetAppInfo(c *gin.Context) {
 				c.JSON(http.StatusInternalServerError, gin.H{"error": "应用详情解密失败，请检查当前运行实例使用的数据库和密钥文件是否匹配"})
 				return
 			}
-			c.JSON(http.StatusNotFound, gin.H{"error": "应用不存在或无权访问"})
+			c.JSON(http.StatusNotFound, gin.H{"error": appNotFoundOrUnauthorized})
 			return
 		}
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "查询应用失败，请稍后再试"})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": appQueryFailedMessage})
 		return
 	}
 	// 使用 DTO 返回，不包含敏感密钥
@@ -547,164 +550,18 @@ func UpdateAppInfo(c *gin.Context) {
 	appService := serviceProvider().AdminApp()
 	app, err := appService.GetAppForUser(appID, userID)
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "应用不存在或无权访问"})
+		c.JSON(http.StatusNotFound, gin.H{"error": appNotFoundOrUnauthorized})
 		return
 	}
 
-	updates := make(map[string]interface{})
-
-	if req.Name != nil {
-		if *req.Name == "" {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "应用名称不能为空"})
-			return
-		}
-		updates["name"] = *req.Name
+	updates, validationMessage, err := buildAppInfoUpdates(req, app)
+	if validationMessage != "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": validationMessage})
+		return
 	}
-	if req.Description != nil {
-		updates["description"] = *req.Description
-	}
-	if req.Icon != nil {
-		updates["icon"] = *req.Icon
-	}
-	if req.EncryptionMode != nil {
-		updates["encryption_mode"] = *req.EncryptionMode
-		if (*req.EncryptionMode == "static" || *req.EncryptionMode == "dynamic") && app.X25519PrivateKey == "" {
-			x25519Pub, x25519Priv, err := kit.GenerateX25519Keys()
-			if err != nil {
-				c.JSON(http.StatusInternalServerError, gin.H{"error": "生成 X25519 密钥失败，请稍后再试"})
-				return
-			}
-			updates["x25519_public_key"] = x25519Pub
-			updates["x25519_private_key"] = x25519Priv
-			core.InvalidateClientConfig(app.AppID)
-		}
-	}
-	if req.LoginMode != nil {
-		updates["login_mode"] = *req.LoginMode
-	}
-	if req.BillingMode != nil {
-		updates["billing_mode"] = *req.BillingMode
-	}
-	if req.HeartbeatInterval != nil {
-		if *req.HeartbeatInterval <= 0 {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "心跳间隔必须大于 0"})
-			return
-		}
-		updates["heartbeat_interval"] = *req.HeartbeatInterval
-	}
-	if req.BindDevice != nil {
-		updates["bind_device"] = *req.BindDevice
-	}
-	if req.MaxUnbindsDaily != nil {
-		updates["max_unbinds_daily"] = *req.MaxUnbindsDaily
-	}
-	if req.UnbindCost != nil {
-		updates["unbind_cost"] = *req.UnbindCost
-	}
-	if req.UnbindCostTime != nil {
-		updates["unbind_cost_time"] = *req.UnbindCostTime
-	}
-	if req.LogCost != nil {
-		updates["log_cost"] = *req.LogCost
-	}
-	if req.AllowExpiredLogin != nil {
-		updates["allow_expired_login"] = *req.AllowExpiredLogin
-	}
-	if req.CaptchaScenes != nil {
-		updates["captcha_scenes"] = *req.CaptchaScenes
-	}
-	if req.TrialTime != nil {
-		updates["trial_time"] = *req.TrialTime
-	}
-	if req.TrialPoints != nil {
-		updates["trial_points"] = *req.TrialPoints
-	}
-	if req.TrialCardType != nil {
-		updates["trial_card_type"] = *req.TrialCardType
-	}
-	if req.MarketEnabled != nil {
-		updates["market_enabled"] = *req.MarketEnabled
-	}
-	if req.AdaptiveHeartbeat != nil {
-		updates["adaptive_heartbeat"] = *req.AdaptiveHeartbeat
-	}
-	if req.MinHeartbeat != nil {
-		updates["min_heartbeat"] = *req.MinHeartbeat
-	}
-	if req.MaxHeartbeat != nil {
-		updates["max_heartbeat"] = *req.MaxHeartbeat
-	}
-	if req.MinVersion != nil {
-		updates["min_version"] = *req.MinVersion
-	}
-	if req.ForceUpdate != nil {
-		updates["force_update"] = *req.ForceUpdate
-	}
-	if req.TrialLimitEnabled != nil {
-		updates["trial_limit_enabled"] = *req.TrialLimitEnabled
-	}
-	if req.TrialLimit != nil {
-		updates["trial_limit"] = *req.TrialLimit
-	}
-	if req.AllowRegister != nil {
-		updates["allow_register"] = *req.AllowRegister
-	}
-	if req.AllowTrial != nil {
-		updates["allow_trial"] = *req.AllowTrial
-	}
-	if req.MarketAutoDeliver != nil {
-		updates["market_auto_deliver"] = *req.MarketAutoDeliver
-	}
-	if req.MarketStockAlert != nil {
-		updates["market_stock_alert"] = *req.MarketStockAlert
-	}
-	if req.MarketAllowRefund != nil {
-		updates["market_allow_refund"] = *req.MarketAllowRefund
-	}
-	if req.PromotionEnabled != nil {
-		updates["promotion_enabled"] = *req.PromotionEnabled
-	}
-	if req.AgentEnabled != nil {
-		updates["agent_enabled"] = *req.AgentEnabled
-	}
-	if req.CloudEnabled != nil {
-		updates["cloud_enabled"] = *req.CloudEnabled
-	}
-	if req.AuthMethods != nil {
-		updates["auth_methods"] = *req.AuthMethods
-	}
-	if req.ResetCodeCooldown != nil {
-		updates["reset_code_cooldown"] = *req.ResetCodeCooldown
-	}
-	if req.ResetCodeDailyLimit != nil {
-		updates["reset_code_daily_limit"] = *req.ResetCodeDailyLimit
-	}
-	if req.ResetFailLockMinutes != nil {
-		updates["reset_fail_lock_minutes"] = *req.ResetFailLockMinutes
-	}
-	if req.ResetFailMaxAttempts != nil {
-		updates["reset_fail_max_attempts"] = *req.ResetFailMaxAttempts
-	}
-	if req.ResetDailyLimit != nil {
-		updates["reset_daily_limit"] = *req.ResetDailyLimit
-	}
-	if req.ResetLimitCycleDays != nil {
-		updates["reset_limit_cycle_days"] = *req.ResetLimitCycleDays
-	}
-	if req.DefaultUnbindQuota != nil {
-		updates["default_unbind_quota"] = *req.DefaultUnbindQuota
-	}
-	if req.AllowMultiInstance != nil {
-		updates["allow_multi_instance"] = *req.AllowMultiInstance
-	}
-	if req.AllowMultiDevice != nil {
-		updates["allow_multi_device"] = *req.AllowMultiDevice
-	}
-	if req.MaxInstances != nil {
-		updates["max_instances"] = *req.MaxInstances
-	}
-	if req.MaxDevices != nil {
-		updates["max_devices"] = *req.MaxDevices
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "生成 X25519 密钥失败，请稍后再试"})
+		return
 	}
 
 	if len(updates) == 0 {
@@ -747,6 +604,38 @@ func UpdateAppInfo(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"message": "更新成功", "app": app})
 }
 
+func buildAppInfoUpdates(req UpdateAppInfoRequest, app *models.App) (map[string]interface{}, string, error) {
+	if req.Name != nil && *req.Name == "" {
+		return nil, "应用名称不能为空", nil
+	}
+	if req.HeartbeatInterval != nil && *req.HeartbeatInterval <= 0 {
+		return nil, "心跳间隔必须大于 0", nil
+	}
+	updates := make(map[string]interface{})
+	value := reflect.ValueOf(req)
+	typeOfRequest := value.Type()
+	for index := 0; index < value.NumField(); index++ {
+		field := value.Field(index)
+		if field.Kind() != reflect.Pointer || field.IsNil() {
+			continue
+		}
+		key := typeOfRequest.Field(index).Tag.Get("json")
+		if key != "" {
+			updates[key] = field.Elem().Interface()
+		}
+	}
+	if req.EncryptionMode != nil && (*req.EncryptionMode == "static" || *req.EncryptionMode == "dynamic") && app.X25519PrivateKey == "" {
+		x25519Pub, x25519Priv, err := kit.GenerateX25519Keys()
+		if err != nil {
+			return nil, "", err
+		}
+		updates["x25519_public_key"] = x25519Pub
+		updates["x25519_private_key"] = x25519Priv
+		core.InvalidateClientConfig(app.AppID)
+	}
+	return updates, "", nil
+}
+
 func UpdateAppShopAlias(c *gin.Context) {
 	appID := c.Param("id")
 	userID, _ := getUserID(c)
@@ -767,7 +656,7 @@ func UpdateAppShopAlias(c *gin.Context) {
 		case errors.Is(err, services.ErrShopAliasTaken):
 			c.JSON(http.StatusConflict, gin.H{"error": "销售链接码已被占用"})
 		case errors.Is(err, gorm.ErrRecordNotFound):
-			c.JSON(http.StatusNotFound, gin.H{"error": "应用不存在或无权访问"})
+			c.JSON(http.StatusNotFound, gin.H{"error": appNotFoundOrUnauthorized})
 		default:
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "更新销售链接失败，请稍后再试"})
 		}
@@ -798,7 +687,7 @@ func RegenerateShopKey(c *gin.Context) {
 		case errors.Is(err, services.ErrShopAliasTaken):
 			c.JSON(http.StatusConflict, gin.H{"error": "生成商城短码冲突，请重试"})
 		case errors.Is(err, gorm.ErrRecordNotFound):
-			c.JSON(http.StatusNotFound, gin.H{"error": "应用不存在或无权访问"})
+			c.JSON(http.StatusNotFound, gin.H{"error": appNotFoundOrUnauthorized})
 		default:
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "生成商城短码失败，请稍后再试"})
 		}
@@ -849,7 +738,7 @@ func RegenerateSecrets(c *gin.Context) {
 		case errors.Is(err, services.ErrInvalidAppSecretType):
 			c.JSON(http.StatusBadRequest, gin.H{"error": "不支持的操作类型"})
 		case errors.Is(err, gorm.ErrRecordNotFound):
-			c.JSON(http.StatusNotFound, gin.H{"error": "应用不存在或无权访问"})
+			c.JSON(http.StatusNotFound, gin.H{"error": appNotFoundOrUnauthorized})
 		default:
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "保存失败，请稍后再试"})
 		}
@@ -885,7 +774,7 @@ func UpdateAppStatus(c *gin.Context) {
 		return
 	}
 	if rowsAffected == 0 {
-		c.JSON(http.StatusNotFound, gin.H{"error": "应用不存在或无权访问"})
+		c.JSON(http.StatusNotFound, gin.H{"error": appNotFoundOrUnauthorized})
 		return
 	}
 
@@ -992,30 +881,10 @@ func returnSecrets(c *gin.Context, appID, userID string, sessionToken string, ex
 		return
 	}
 
-	var secretKey, obfuscationKey, signKey string
-
-	// 从加密密钥恢复（apps 表的密钥已被 BeforeSave 清空，但加密版本还在）
-	if app.SecretKeyEncrypted != "" && app.EncryptedSessionKey != "" {
-		var err error
-		secretKey, err = kit.DecryptAppKey(app.EncryptedSessionKey, app.SecretKeyEncrypted)
-		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "解密 SecretKey 失败"})
-			return
-		}
-		// 尝试恢复 obfuscationKey
-		if app.ObfuscationKeyEncrypted != "" {
-			obfuscationKey, err = kit.DecryptAppKey(app.EncryptedSessionKey, app.ObfuscationKeyEncrypted)
-			if err != nil {
-				obfuscationKey = ""
-			}
-		}
-		// 尝试恢复 signKey（联调工具需要用它对客户端请求签名）
-		if app.SignKeyEncrypted != "" {
-			signKey, err = kit.DecryptAppKey(app.EncryptedSessionKey, app.SignKeyEncrypted)
-			if err != nil {
-				signKey = ""
-			}
-		}
+	secretKey, obfuscationKey, signKey, err := decryptAppSecrets(app)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "解密 SecretKey 失败"})
+		return
 	}
 
 	response := gin.H{
@@ -1034,4 +903,28 @@ func returnSecrets(c *gin.Context, appID, userID string, sessionToken string, ex
 	}
 
 	c.JSON(http.StatusOK, response)
+}
+
+func decryptAppSecrets(app *models.App) (string, string, string, error) {
+	if app.SecretKeyEncrypted == "" || app.EncryptedSessionKey == "" {
+		return "", "", "", nil
+	}
+	secretKey, err := kit.DecryptAppKey(app.EncryptedSessionKey, app.SecretKeyEncrypted)
+	if err != nil {
+		return "", "", "", err
+	}
+	obfuscationKey := decryptOptionalAppSecret(app.EncryptedSessionKey, app.ObfuscationKeyEncrypted)
+	signKey := decryptOptionalAppSecret(app.EncryptedSessionKey, app.SignKeyEncrypted)
+	return secretKey, obfuscationKey, signKey, nil
+}
+
+func decryptOptionalAppSecret(sessionKey, encrypted string) string {
+	if encrypted == "" {
+		return ""
+	}
+	value, err := kit.DecryptAppKey(sessionKey, encrypted)
+	if err != nil {
+		return ""
+	}
+	return value
 }

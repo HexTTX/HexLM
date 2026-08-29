@@ -115,7 +115,19 @@ func parseVerificationCodeRequest(c *gin.Context, app *models.App) (verification
 	}
 	req.Target = strings.TrimSpace(req.Target)
 	isEmail := strings.Contains(req.Target, "@")
-	method := strings.ToLower(strings.TrimSpace(req.Method))
+	method, ok := normalizeVerificationMethod(c, req.Method, isEmail)
+	if !ok {
+		return req, false, false
+	}
+	req.Method = method
+	if !validateVerificationTarget(c, req.Target, isEmail) {
+		return req, false, false
+	}
+	return req, isEmail, true
+}
+
+func normalizeVerificationMethod(c *gin.Context, requested string, isEmail bool) (string, bool) {
+	method := strings.ToLower(strings.TrimSpace(requested))
 	if method == "" {
 		method = "sms"
 		if isEmail {
@@ -124,33 +136,36 @@ func parseVerificationCodeRequest(c *gin.Context, app *models.App) (verification
 	}
 	if (method == "email") != isEmail {
 		kit.ParamErrorWithMessage(c, "验证方式与目标类型不匹配")
-		return req, false, false
+		return "", false
 	}
 	if method != "email" && method != "sms" {
 		kit.ParamErrorWithMessage(c, "验证方式必须为 email 或 sms")
-		return req, false, false
+		return "", false
 	}
-	req.Method = method
+	return method, true
+}
+
+func validateVerificationTarget(c *gin.Context, target string, isEmail bool) bool {
 	if isEmail {
-		if !regexp.MustCompile(`^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$`).MatchString(req.Target) {
+		if !regexp.MustCompile(`^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$`).MatchString(target) {
 			kit.EmailFormatError(c)
-			return req, false, false
+			return false
 		}
 		if GetConfigValue(models.ConfigEmailEnabled) != "true" {
 			kit.EmailVerifyDisabled(c)
-			return req, false, false
+			return false
 		}
-	} else {
-		if !regexp.MustCompile(`^1[3-9]\d{9}$`).MatchString(req.Target) {
-			kit.PhoneFormatError(c)
-			return req, false, false
-		}
-		if GetConfigValue(models.ConfigSMSEnabled) != "true" {
-			kit.SmsVerifyDisabled(c)
-			return req, false, false
-		}
+		return true
 	}
-	return req, isEmail, true
+	if !regexp.MustCompile(`^1[3-9]\d{9}$`).MatchString(target) {
+		kit.PhoneFormatError(c)
+		return false
+	}
+	if GetConfigValue(models.ConfigSMSEnabled) != "true" {
+		kit.SmsVerifyDisabled(c)
+		return false
+	}
+	return true
 }
 
 func handleVerificationCodeGate(c *gin.Context, app *models.App, result *services.ReserveVerificationCodeResult) bool {

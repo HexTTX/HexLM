@@ -55,6 +55,7 @@ const (
 	clientLoginDeviceBanned       = "设备已被封禁"
 	clientLoginAccountDisabled    = "账号已被禁用"
 	clientLoginDeviceRebindFailed = "设备不匹配且无法转绑"
+	clientLoginSQLiteBusy         = "SQLite 写入繁忙，请稍后重试"
 )
 
 func clientAccountLoginRateLimitFor(sourceIP string) (time.Duration, int) {
@@ -90,7 +91,7 @@ func ClientLogin(c *gin.Context) {
 func clientCardLoginWithSQLiteWriteAdmission(c *gin.Context, app *models.App, cardCode, deviceID, deviceInfo, clientVersion string) {
 	release, acquired := kit.TryAcquireSQLiteWriteAdmissionFor(kit.SQLiteWriteAdmissionOperationClientCardLogin)
 	if !acquired {
-		kit.Error(c, http.StatusServiceUnavailable, "SQLite 写入繁忙，请稍后重试")
+		kit.Error(c, http.StatusServiceUnavailable, clientLoginSQLiteBusy)
 		return
 	}
 	defer release()
@@ -236,7 +237,7 @@ func (f *clientAccountLoginFlow) checkAccountLogin() (*services.AccountLoginChec
 	})
 	if err != nil {
 		if errors.Is(err, services.ErrSQLiteWriteAdmissionBusy) {
-			kit.Error(f.c, http.StatusServiceUnavailable, "SQLite 写入繁忙，请稍后重试")
+			kit.Error(f.c, http.StatusServiceUnavailable, clientLoginSQLiteBusy)
 			return nil, false
 		}
 		f.audit.record("", f.request.AuthCode, f.request.DeviceID, "failed", clientLoginInvalidCredentials)
@@ -349,7 +350,7 @@ func (f *clientAccountLoginFlow) finalizeAccountLogin(user *models.LicenseUser, 
 		return result, true
 	}
 	if errors.Is(err, services.ErrSQLiteWriteAdmissionBusy) {
-		kit.Error(f.c, http.StatusServiceUnavailable, "SQLite 写入繁忙，请稍后重试")
+		kit.Error(f.c, http.StatusServiceUnavailable, clientLoginSQLiteBusy)
 		return nil, false
 	}
 	f.rejectFinalizeError(user, err)

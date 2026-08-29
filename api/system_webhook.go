@@ -117,17 +117,8 @@ func GetSystemWebhookChannel(c *gin.Context) {
 }
 
 func CreateSystemWebhookChannel(c *gin.Context) {
-	var req systemWebhookChannelRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": systemWebhookInvalidRequestMessage})
-		return
-	}
-	if req.Name == "" || req.Provider == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "名称和类型不能为空"})
-		return
-	}
-	if err := services.ValidateSystemWebhookOutboundConfig(req.Provider, req.Config); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Webhook 目标地址不安全"})
+	req, ok := bindSystemWebhookChannelRequest(c, true)
+	if !ok {
 		return
 	}
 	configJSON, ok := encodeSystemWebhookConfigJSON(c, req.Config)
@@ -139,44 +130,9 @@ func CreateSystemWebhookChannel(c *gin.Context) {
 		return
 	}
 	userID, _ := getUserID(c)
-	enabled := true
-	if req.Enabled != nil {
-		enabled = *req.Enabled
-	}
-	channel := models.WebhookChannel{
-		Name:        req.Name,
-		Provider:    req.Provider,
-		Enabled:     enabled,
-		Status:      req.Status,
-		MinLevel:    req.MinLevel,
-		EventTypes:  eventTypesJSON,
-		ConfigJSON:  configJSON,
-		Description: req.Description,
-		CreatedBy:   userID,
-		UpdatedBy:   userID,
-	}
-	if req.MaxRetries != nil {
-		channel.MaxRetries = *req.MaxRetries
-	}
-	if req.RetryStrategy != nil {
-		channel.RetryStrategy = *req.RetryStrategy
-	}
-	if req.RetryIntervalSeconds != nil {
-		channel.RetryIntervalSeconds = *req.RetryIntervalSeconds
-	}
-	if req.MaxRetryDelaySeconds != nil {
-		channel.MaxRetryDelaySeconds = *req.MaxRetryDelaySeconds
-	}
+	channel := newSystemWebhookChannel(req, userID, configJSON, eventTypesJSON)
 	if err := serviceProvider().SystemWebhook().CreateChannel(&channel); err != nil {
-		if errors.Is(err, services.ErrInvalidWebhookProvider) {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "不支持的网络钩子类型"})
-			return
-		}
-		if errors.Is(err, services.ErrInvalidWebhookRetryPolicy) {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "重试策略参数错误"})
-			return
-		}
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "创建网络钩子失败"})
+		writeSystemWebhookCreateError(c, err)
 		return
 	}
 	masked, err := serviceProvider().SystemWebhook().GetChannel(channel.ChannelID)
@@ -194,25 +150,12 @@ func CreateSystemWebhookChannel(c *gin.Context) {
 }
 
 func UpdateSystemWebhookChannel(c *gin.Context) {
-	var req systemWebhookChannelRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": systemWebhookInvalidRequestMessage})
+	req, ok := bindSystemWebhookChannelRequest(c, false)
+	if !ok {
 		return
 	}
-	if req.Config != nil {
-		provider := req.Provider
-		if provider == "" {
-			channel, err := serviceProvider().SystemWebhook().GetChannel(c.Param("id"))
-			if err != nil {
-				c.JSON(http.StatusNotFound, gin.H{"error": systemWebhookNotFoundMessage})
-				return
-			}
-			provider = channel.Provider
-		}
-		if err := services.ValidateSystemWebhookOutboundConfig(provider, req.Config); err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "Webhook 目标地址不安全"})
-			return
-		}
+	if !validateSystemWebhookUpdateConfig(c, req) {
+		return
 	}
 	configJSON, ok := encodeSystemWebhookConfigJSON(c, req.Config)
 	if !ok {
@@ -223,36 +166,10 @@ func UpdateSystemWebhookChannel(c *gin.Context) {
 		return
 	}
 	userID, _ := getUserID(c)
-	updates := services.WebhookChannelUpdates{
-		Name:                 optionalString(req.Name),
-		Provider:             optionalString(req.Provider),
-		Enabled:              req.Enabled,
-		Status:               optionalString(req.Status),
-		MinLevel:             optionalString(req.MinLevel),
-		EventTypes:           optionalString(eventTypesJSON),
-		ConfigJSON:           configJSON,
-		Description:          optionalString(req.Description),
-		MaxRetries:           req.MaxRetries,
-		RetryStrategy:        req.RetryStrategy,
-		RetryIntervalSeconds: req.RetryIntervalSeconds,
-		MaxRetryDelaySeconds: req.MaxRetryDelaySeconds,
-		UpdatedBy:            userID,
-	}
+	updates := newSystemWebhookChannelUpdates(req, userID, configJSON, eventTypesJSON)
 	channel, err := serviceProvider().SystemWebhook().UpdateChannel(c.Param("id"), updates)
 	if err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			c.JSON(http.StatusNotFound, gin.H{"error": systemWebhookNotFoundMessage})
-			return
-		}
-		if errors.Is(err, services.ErrInvalidWebhookProvider) {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "不支持的网络钩子类型"})
-			return
-		}
-		if errors.Is(err, services.ErrInvalidWebhookRetryPolicy) {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "重试策略参数错误"})
-			return
-		}
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "更新网络钩子失败"})
+		writeSystemWebhookUpdateError(c, err)
 		return
 	}
 	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
@@ -262,6 +179,101 @@ func UpdateSystemWebhookChannel(c *gin.Context) {
 		Detail:   "更新网络钩子: " + channel.Name,
 	})
 	c.JSON(http.StatusOK, *channel)
+}
+
+func bindSystemWebhookChannelRequest(c *gin.Context, requireProvider bool) (systemWebhookChannelRequest, bool) {
+	var req systemWebhookChannelRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": systemWebhookInvalidRequestMessage})
+		return req, false
+	}
+	if req.Name == "" || (requireProvider && req.Provider == "") {
+		if requireProvider {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "名称和类型不能为空"})
+		}
+		return req, !requireProvider
+	}
+	if requireProvider {
+		if err := services.ValidateSystemWebhookOutboundConfig(req.Provider, req.Config); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Webhook 目标地址不安全"})
+			return req, false
+		}
+	}
+	return req, true
+}
+
+func newSystemWebhookChannel(req systemWebhookChannelRequest, userID, configJSON, eventTypesJSON string) models.WebhookChannel {
+	channel := models.WebhookChannel{
+		Name: req.Name, Provider: req.Provider, Enabled: req.Enabled == nil || *req.Enabled,
+		Status: req.Status, MinLevel: req.MinLevel, EventTypes: eventTypesJSON,
+		ConfigJSON: configJSON, Description: req.Description, CreatedBy: userID, UpdatedBy: userID,
+	}
+	if req.MaxRetries != nil {
+		channel.MaxRetries = *req.MaxRetries
+	}
+	if req.RetryStrategy != nil {
+		channel.RetryStrategy = *req.RetryStrategy
+	}
+	if req.RetryIntervalSeconds != nil {
+		channel.RetryIntervalSeconds = *req.RetryIntervalSeconds
+	}
+	if req.MaxRetryDelaySeconds != nil {
+		channel.MaxRetryDelaySeconds = *req.MaxRetryDelaySeconds
+	}
+	return channel
+}
+
+func newSystemWebhookChannelUpdates(req systemWebhookChannelRequest, userID, configJSON, eventTypesJSON string) services.WebhookChannelUpdates {
+	return services.WebhookChannelUpdates{
+		Name: optionalString(req.Name), Provider: optionalString(req.Provider), Enabled: req.Enabled,
+		Status: optionalString(req.Status), MinLevel: optionalString(req.MinLevel),
+		EventTypes: optionalString(eventTypesJSON), ConfigJSON: configJSON, Description: optionalString(req.Description),
+		MaxRetries: req.MaxRetries, RetryStrategy: req.RetryStrategy, RetryIntervalSeconds: req.RetryIntervalSeconds,
+		MaxRetryDelaySeconds: req.MaxRetryDelaySeconds, UpdatedBy: userID,
+	}
+}
+
+func validateSystemWebhookUpdateConfig(c *gin.Context, req systemWebhookChannelRequest) bool {
+	if req.Config == nil {
+		return true
+	}
+	provider := req.Provider
+	if provider == "" {
+		channel, err := serviceProvider().SystemWebhook().GetChannel(c.Param("id"))
+		if err != nil {
+			c.JSON(http.StatusNotFound, gin.H{"error": systemWebhookNotFoundMessage})
+			return false
+		}
+		provider = channel.Provider
+	}
+	if err := services.ValidateSystemWebhookOutboundConfig(provider, req.Config); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Webhook 目标地址不安全"})
+		return false
+	}
+	return true
+}
+
+func writeSystemWebhookCreateError(c *gin.Context, err error) {
+	status, message := systemWebhookServiceError(err, "创建网络钩子失败")
+	c.JSON(status, gin.H{"error": message})
+}
+
+func writeSystemWebhookUpdateError(c *gin.Context, err error) {
+	status, message := systemWebhookServiceError(err, "更新网络钩子失败")
+	c.JSON(status, gin.H{"error": message})
+}
+
+func systemWebhookServiceError(err error, fallback string) (int, string) {
+	switch {
+	case errors.Is(err, gorm.ErrRecordNotFound):
+		return http.StatusNotFound, systemWebhookNotFoundMessage
+	case errors.Is(err, services.ErrInvalidWebhookProvider):
+		return http.StatusBadRequest, "不支持的网络钩子类型"
+	case errors.Is(err, services.ErrInvalidWebhookRetryPolicy):
+		return http.StatusBadRequest, "重试策略参数错误"
+	default:
+		return http.StatusInternalServerError, fallback
+	}
 }
 
 func SortSystemWebhookChannels(c *gin.Context) {

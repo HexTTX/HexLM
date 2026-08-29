@@ -33,18 +33,29 @@ type releaseChangelogEntry struct {
 
 func TestReleaseFactsStayInSync(t *testing.T) {
 	root := releaseFactsRepoRoot(t)
+	frontendVersion, changelogs := readReleaseFacts(t, root)
+	assertLatestReleaseFacts(t, frontendVersion, changelogs)
+	assertReleaseChangelog(t, root)
+	assertOpenSpecReleaseAnchor(t, root)
+	assertAssetsReleaseReadme(t, root)
+}
 
+func readReleaseFacts(t *testing.T, root string) (string, []releaseChangelogEntry) {
+	t.Helper()
 	frontendPackage := struct {
 		Version string `json:"version"`
 	}{}
 	readReleaseJSON(t, filepath.Join(root, "frontend", "package.json"), &frontendPackage)
-
 	var changelogs []releaseChangelogEntry
 	readReleaseJSON(t, filepath.Join(root, "assets", "changelogs.json"), &changelogs)
 	if len(changelogs) == 0 {
 		t.Fatal("assets/changelogs.json must contain at least one release")
 	}
+	return frontendPackage.Version, changelogs
+}
 
+func assertLatestReleaseFacts(t *testing.T, frontendVersion string, changelogs []releaseChangelogEntry) {
+	t.Helper()
 	latest := changelogs[0]
 	if latest.Version != Version {
 		t.Fatalf("latest changelog version = %q, want api Version %q", latest.Version, Version)
@@ -52,8 +63,8 @@ func TestReleaseFactsStayInSync(t *testing.T) {
 	if latest.Date != BuildDate {
 		t.Fatalf("latest changelog date = %q, want api BuildDate %q", latest.Date, BuildDate)
 	}
-	if frontendPackage.Version != Version {
-		t.Fatalf("frontend package version = %q, want api Version %q", frontendPackage.Version, Version)
+	if frontendVersion != Version {
+		t.Fatalf("frontend package version = %q, want api Version %q", frontendVersion, Version)
 	}
 	if latest.Tag != "latest" {
 		t.Fatalf("first changelog tag = %q, want latest", latest.Tag)
@@ -69,6 +80,10 @@ func TestReleaseFactsStayInSync(t *testing.T) {
 		t.Fatalf("changelogs must contain exactly one latest tag, got %d", latestCount)
 	}
 
+}
+
+func assertReleaseChangelog(t *testing.T, root string) {
+	t.Helper()
 	changelogMarkdown := readReleaseText(t, filepath.Join(root, "docs", "CHANGELOG.md"))
 	expectedHeading := "## v" + Version + " - " + BuildDate + " - latest"
 	if !strings.Contains(changelogMarkdown, expectedHeading) {
@@ -78,6 +93,10 @@ func TestReleaseFactsStayInSync(t *testing.T) {
 		t.Fatalf("docs/CHANGELOG.md must contain exactly one latest heading, got %d: %v", len(matches), matches)
 	}
 
+}
+
+func assertOpenSpecReleaseAnchor(t *testing.T, root string) {
+	t.Helper()
 	if agentsMD, ok := readOptionalReleaseText(t, filepath.Join(root, "OpenSpec", "AGENTS.md")); ok {
 		anchorVersion := regexp.MustCompile(`(?m)^- version: ` + "`" + `([^` + "`" + `]+)` + "`" + `$`).FindStringSubmatch(agentsMD)
 		if len(anchorVersion) < 2 {
@@ -97,7 +116,10 @@ func TestReleaseFactsStayInSync(t *testing.T) {
 	} else {
 		t.Log("OpenSpec/AGENTS.md not present; skipping local release anchor check")
 	}
+}
 
+func assertAssetsReleaseReadme(t *testing.T, root string) {
+	t.Helper()
 	assetsReadme := readReleaseText(t, filepath.Join(root, "assets", "README.md"))
 	if !strings.Contains(assetsReadme, "deploy/deploy.sh") {
 		t.Fatal("assets/README.md must reference deploy/deploy.sh")

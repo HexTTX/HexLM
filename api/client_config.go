@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"hexlm/database/core"
+	"hexlm/database/models"
 	"hexlm/internal/kit"
 	"hexlm/internal/middleware"
 
@@ -30,6 +31,58 @@ import (
 )
 
 // ========== 客户端配置 ==========
+
+type clientConfigRequest struct {
+	AppID, Nonce, DeviceID, VersionID string
+	Timestamp                         int64
+}
+
+func readClientConfigRequest(c *gin.Context) (clientConfigRequest, bool) {
+	request := clientConfigRequest{
+		AppID: c.GetHeader("X-App-ID"), Nonce: c.GetHeader("X-Nonce"),
+		DeviceID: c.GetHeader("X-Device-ID"), VersionID: c.GetHeader("X-Version-ID"),
+	}
+	fields := []struct{ value, zh, en string }{
+		{request.AppID, "应用ID", "app ID"}, {c.GetHeader("X-Timestamp"), "时间戳", "timestamp"},
+		{request.Nonce, "随机数", "nonce"}, {request.DeviceID, "设备标识", "device ID"}, {request.VersionID, "版本标识", "version ID"},
+	}
+	for _, field := range fields {
+		if field.value == "" {
+			publicClientConfigParamError(c, field.zh, field.en)
+			return clientConfigRequest{}, false
+		}
+	}
+	timestamp, err := strconv.ParseInt(fields[1].value, 10, 64)
+	if err != nil {
+		kit.BusinessErrorTemplate(c, kit.CodeParamError, "无效的%s", "Invalid %s", kit.LocalizedArg("时间戳", "timestamp"))
+		return clientConfigRequest{}, false
+	}
+	if delta := time.Now().Unix() - timestamp; delta > 300 || delta < -300 {
+		kit.TimestampExpired(c)
+		return clientConfigRequest{}, false
+	}
+	request.Timestamp = timestamp
+	return request, true
+}
+
+func applyClientConfigVersionPolicy(config *core.ClientConfig, versionInfo *core.VersionKeyInfo, latestVersion *models.AppVersion) {
+	if latestVersion != nil && latestVersion.VersionCode > versionInfo.VersionCode {
+		config.UpdateRequired, config.ForceUpdate = true, latestVersion.ForceUpdate
+		config.DownloadURL, config.UpdateMessage = latestVersion.DownloadURL, "发现新版本，建议更新"
+	}
+	if config.MinVersionCode > 0 && versionInfo.VersionCode < config.MinVersionCode {
+		config.UpdateRequired, config.ForceUpdate, config.UpdateMessage = true, true, "版本过低，请更新"
+		if latestVersion != nil {
+			config.DownloadURL = latestVersion.DownloadURL
+		}
+	}
+	if !config.UpdateRequired {
+		config.DownloadURL, config.UpdateMessage = "", ""
+	}
+	if versionInfo.ConfigSignKey != "" {
+		config.ConfigSignature = core.GenerateConfigSignature(config, versionInfo.ConfigSignKey)
+	}
+}
 
 // ClientGetConfig 客户端获取软件配置（公开接口，version_key验证）
 func ClientGetConfig(c *gin.Context) {
@@ -43,48 +96,11 @@ func ClientGetConfig(c *gin.Context) {
 		return
 	}
 
-	// ========== 第1层：快速拒绝（无数据库查询）==========
-
-	// 1. 获取所有参数（请求头）
-	appID := c.GetHeader("X-App-ID")
-	timestampStr := c.GetHeader("X-Timestamp")
-	nonce := c.GetHeader("X-Nonce")
-	deviceID := c.GetHeader("X-Device-ID")
-	versionID := c.GetHeader("X-Version-ID") // 版本号标识（如 v1.0.0），非秘密
-
-	// 2. 验证必填参数
-	if appID == "" {
-		publicClientConfigParamError(c, "应用ID", "app ID")
+	request, ok := readClientConfigRequest(c)
+	if !ok {
 		return
 	}
-	if timestampStr == "" {
-		publicClientConfigParamError(c, "时间戳", "timestamp")
-		return
-	}
-	if nonce == "" {
-		publicClientConfigParamError(c, "随机数", "nonce")
-		return
-	}
-	if deviceID == "" {
-		publicClientConfigParamError(c, "设备标识", "device ID")
-		return
-	}
-	if versionID == "" {
-		publicClientConfigParamError(c, "版本标识", "version ID")
-		return
-	}
-
-	// 3. 验证时间戳（±5分钟）
-	timestamp, err := strconv.ParseInt(timestampStr, 10, 64)
-	if err != nil {
-		kit.BusinessErrorTemplate(c, kit.CodeParamError, "无效的%s", "Invalid %s", kit.LocalizedArg("时间戳", "timestamp"))
-		return
-	}
-	now := time.Now().Unix()
-	if now-timestamp > 300 || timestamp-now > 300 {
-		kit.TimestampExpired(c)
-		return
-	}
+	appID, nonce, versionID := request.AppID, request.Nonce, request.VersionID
 
 	// ========== 第2层：缓存查询 ==========
 
@@ -127,35 +143,8 @@ func ClientGetConfig(c *gin.Context) {
 
 	// ========== 第3层：构建响应 ==========
 
-	// 检查是否需要更新
-	latestVersion, err := core.GetLatestVersion(appID)
-	if err == nil && latestVersion.VersionCode > versionInfo.VersionCode {
-		config.UpdateRequired = true
-		config.ForceUpdate = latestVersion.ForceUpdate
-		config.DownloadURL = latestVersion.DownloadURL
-		config.UpdateMessage = "发现新版本，建议更新"
-	}
-
-	// 如果客户端版本低于最低版本，强制更新
-	if config.MinVersionCode > 0 && versionInfo.VersionCode < config.MinVersionCode {
-		config.UpdateRequired = true
-		config.ForceUpdate = true
-		config.UpdateMessage = "版本过低，请更新"
-		if latestVersion != nil {
-			config.DownloadURL = latestVersion.DownloadURL
-		}
-	}
-
-	// 不需要更新时清空下载地址
-	if !config.UpdateRequired {
-		config.DownloadURL = ""
-		config.UpdateMessage = ""
-	}
-
-	// 使用版本密钥签名配置，防止中间人篡改 consult_key
-	if versionInfo.ConfigSignKey != "" {
-		config.ConfigSignature = core.GenerateConfigSignature(config, versionInfo.ConfigSignKey)
-	}
+	latestVersion, _ := core.GetLatestVersion(appID)
+	applyClientConfigVersionPolicy(config, versionInfo, latestVersion)
 
 	c.JSON(http.StatusOK, gin.H{
 		"code":    100,

@@ -36,6 +36,12 @@ var refreshPaymentChannelCert = func(channelID string) error {
 	return wxpay.NewPlatformCertService(serviceProvider().DB()).RefreshChannelCert(channelID)
 }
 
+const (
+	paymentTimeLayout        = "2006-01-02 15:04:05"
+	paymentChannelTestDetail = "测试支付渠道: "
+	paymentPromotionNotFound = "促销活动不存在"
+)
+
 // ========== 支付渠道 ==========
 
 // PaymentChannelListResponse 支付渠道列表响应
@@ -297,7 +303,7 @@ func TestPaymentChannel(c *gin.Context) {
 			Module:   "payment_channel",
 			Action:   "test",
 			TargetID: item.ID,
-			Detail:   "测试支付渠道: " + item.Name,
+			Detail:   paymentChannelTestDetail + item.Name,
 			Success:  false,
 			Error:    "未配置渠道参数",
 		})
@@ -317,7 +323,7 @@ func TestPaymentChannel(c *gin.Context) {
 			Module:   "payment_channel",
 			Action:   "test",
 			TargetID: item.ID,
-			Detail:   "测试支付渠道: " + item.Name,
+			Detail:   paymentChannelTestDetail + item.Name,
 			Success:  false,
 			Error:    "配置格式错误",
 		})
@@ -338,7 +344,7 @@ func TestPaymentChannel(c *gin.Context) {
 		Module:   "payment_channel",
 		Action:   "test",
 		TargetID: item.ID,
-		Detail:   "测试支付渠道: " + item.Name,
+		Detail:   paymentChannelTestDetail + item.Name,
 		Success:  success,
 		Error: func() string {
 			if success {
@@ -629,7 +635,7 @@ func GetPromotion(c *gin.Context) {
 
 	item, err := serviceProvider().AdminPayment().GetPromotionForUser(id, userID)
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "促销活动不存在"})
+		c.JSON(http.StatusNotFound, gin.H{"error": paymentPromotionNotFound})
 		return
 	}
 
@@ -739,7 +745,7 @@ func UpdatePromotion(c *gin.Context) {
 	paymentService := serviceProvider().AdminPayment()
 	item, err := paymentService.GetPromotionForUser(id, userID)
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "促销活动不存在"})
+		c.JSON(http.StatusNotFound, gin.H{"error": paymentPromotionNotFound})
 		return
 	}
 
@@ -791,7 +797,7 @@ func DeletePromotion(c *gin.Context) {
 	paymentService := serviceProvider().AdminPayment()
 	item, err := paymentService.GetPromotionForUser(id, userID)
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "促销活动不存在"})
+		c.JSON(http.StatusNotFound, gin.H{"error": paymentPromotionNotFound})
 		return
 	}
 
@@ -817,7 +823,7 @@ func UpdatePromotionStatus(c *gin.Context) {
 	paymentService := serviceProvider().AdminPayment()
 	item, err := paymentService.GetPromotionForUser(id, userID)
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "促销活动不存在"})
+		c.JSON(http.StatusNotFound, gin.H{"error": paymentPromotionNotFound})
 		return
 	}
 
@@ -908,14 +914,14 @@ func GetPaymentChannelCertStatus(c *gin.Context) {
 	for _, cert := range config.PlatformCerts {
 		item := CertStatusItem{
 			SerialNo:     cert.SerialNo,
-			DownloadedAt: cert.DownloadedAt.Format("2006-01-02 15:04:05"),
+			DownloadedAt: cert.DownloadedAt.Format(paymentTimeLayout),
 		}
 
 		if cert.EffectiveAt != nil {
-			item.EffectiveAt = cert.EffectiveAt.Format("2006-01-02 15:04:05")
+			item.EffectiveAt = cert.EffectiveAt.Format(paymentTimeLayout)
 		}
 		if cert.ExpireAt != nil {
-			item.ExpireAt = cert.ExpireAt.Format("2006-01-02 15:04:05")
+			item.ExpireAt = cert.ExpireAt.Format(paymentTimeLayout)
 			item.IsExpired = cert.ExpireAt.Before(now)
 			item.DaysUntilExpiry = int(time.Until(*cert.ExpireAt).Hours() / 24)
 			if item.DaysUntilExpiry < 0 {

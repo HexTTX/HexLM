@@ -34,6 +34,15 @@ import (
 
 const agentPortalUsersLoadError = "加载用户列表失败，请稍后再试"
 
+type agentPortalLicenseUserUpdateRequest struct {
+	Email         *string `json:"email"`
+	VipLevel      *int    `json:"vip_level"`
+	BalanceTime   *int64  `json:"balance_time"`
+	BalancePoints *int64  `json:"balance_points"`
+	UnbindQuota   *int    `json:"unbind_quota"`
+	Status        *string `json:"status"`
+}
+
 func GetAgentLicenseUsers(c *gin.Context) {
 	agent, ok := getCurrentAgent(c)
 	if !ok {
@@ -202,44 +211,17 @@ func UpdateAgentLicenseUser(c *gin.Context) {
 
 	userID := c.Param("id")
 
-	var req struct {
-		Email         *string `json:"email"`
-		VipLevel      *int    `json:"vip_level"`
-		BalanceTime   *int64  `json:"balance_time"`
-		BalancePoints *int64  `json:"balance_points"`
-		UnbindQuota   *int    `json:"unbind_quota"`
-		Status        *string `json:"status"`
-	}
+	var req agentPortalLicenseUserUpdateRequest
 
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "参数格式错误"})
 		return
 	}
 
-	updates := make(map[string]interface{})
-	if req.Email != nil {
-		if *req.Email != "" {
-			if err := services.ValidateLicenseUserEmail(*req.Email); err != nil {
-				c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-				return
-			}
-		}
-		updates["email"] = *req.Email
-	}
-	if req.VipLevel != nil {
-		updates["vip_level"] = *req.VipLevel
-	}
-	if req.BalanceTime != nil {
-		updates["balance_time"] = *req.BalanceTime
-	}
-	if req.BalancePoints != nil {
-		updates["balance_points"] = *req.BalancePoints
-	}
-	if req.UnbindQuota != nil {
-		updates["unbind_quota"] = *req.UnbindQuota
-	}
-	if req.Status != nil {
-		updates["status"] = *req.Status
+	updates, err := buildAgentPortalLicenseUserUpdates(req)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
 	}
 
 	user, err := serviceProvider().AgentPortalUser().UpdateUser(agent.AgentID, userID, updates)
@@ -257,6 +239,15 @@ func UpdateAgentLicenseUser(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, licenseUserToDTO(*user))
+}
+
+func buildAgentPortalLicenseUserUpdates(req agentPortalLicenseUserUpdateRequest) (map[string]interface{}, error) {
+	if req.Email != nil && *req.Email != "" {
+		if err := services.ValidateLicenseUserEmail(*req.Email); err != nil {
+			return nil, err
+		}
+	}
+	return pointerFieldUpdates(req), nil
 }
 
 // DeleteAgentLicenseUser 删除用户
@@ -316,27 +307,9 @@ func BatchUpdateAgentLicenseUsers(c *gin.Context) {
 		return
 	}
 
-	switch req.Action {
-	case "deduct_time":
-		if req.Value <= 0 {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "扣除时间必须大于0"})
-			return
-		}
-	case "add_time":
-		if req.Value <= 0 {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "增加时间必须大于0"})
-			return
-		}
-	case "deduct_points":
-		if req.Value <= 0 {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "扣除点数必须大于0"})
-			return
-		}
-	case "add_points":
-		if req.Value <= 0 {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "增加点数必须大于0"})
-			return
-		}
+	if message := validateAgentPortalBatchUserAction(req.Action, req.Value); message != "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": message})
+		return
 	}
 
 	updateErr := serviceProvider().AgentPortalUser().BatchUpdateUsers(agent.AgentID, allowedAppIDs, services.AgentPortalBatchUserUpdateRequest{
@@ -371,6 +344,24 @@ func BatchUpdateAgentLicenseUsers(c *gin.Context) {
 		"message": "操作成功",
 		"count":   len(req.UserIDs),
 	})
+}
+
+func validateAgentPortalBatchUserAction(action string, value int) string {
+	if value > 0 {
+		return ""
+	}
+	switch action {
+	case "deduct_time":
+		return "扣除时间必须大于0"
+	case "add_time":
+		return "增加时间必须大于0"
+	case "deduct_points":
+		return "扣除点数必须大于0"
+	case "add_points":
+		return "增加点数必须大于0"
+	default:
+		return ""
+	}
 }
 
 func uniqueAgentPortalBatchUserIDs(userIDs []string) []string {

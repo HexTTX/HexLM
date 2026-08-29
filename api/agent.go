@@ -34,7 +34,12 @@ import (
 	"hexlm/internal/services"
 )
 
-const agentInvalidStatusMessage = "无效的状态值"
+const (
+	agentInvalidStatusMessage = "无效的状态值"
+	agentNotFoundMessage      = "代理商不存在"
+	agentLoginExistsMessage   = "登录账号已存在，请更换后重试"
+	agentUpdateFailedMessage  = "更新代理商失败"
+)
 
 // logAgentOperation 记录代理商操作日志
 func logAgentOperation(c *gin.Context, userID, agentID, action, detail string, success bool, errMsg string) {
@@ -129,7 +134,7 @@ func GetAgent(c *gin.Context) {
 
 	agent, err := serviceProvider().AdminAgent().GetAgentForUser(id, userID)
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "代理商不存在"})
+		c.JSON(http.StatusNotFound, gin.H{"error": agentNotFoundMessage})
 		return
 	}
 
@@ -181,6 +186,55 @@ func clearAgentStatsCache(userID string) {
 	}
 }
 
+type normalizedCreateAgentInput struct {
+	username     string
+	password     string
+	level        string
+	status       string
+	discountRate float64
+}
+
+func normalizeCreateAgentInput(req CreateAgentRequest) (normalizedCreateAgentInput, string) {
+	input := normalizedCreateAgentInput{
+		username:     strings.TrimSpace(req.Username),
+		password:     strings.TrimSpace(req.Password),
+		level:        req.Level,
+		status:       req.Status,
+		discountRate: req.Discount,
+	}
+	if input.username == "" {
+		return input, "请输入代理登录账号"
+	}
+	if input.password == "" {
+		return input, "请输入代理登录密码"
+	}
+	if err := kit.ValidateAccountPassword(input.password); err != nil {
+		return input, err.Error()
+	}
+	if input.level == "" {
+		input.level = models.AgentLevelBronze
+	}
+	if !isValidAgentLevel(input.level) {
+		return input, "无效的等级值"
+	}
+	if input.status == "" {
+		input.status = models.AgentStatusPending
+	}
+	if !isValidAgentStatus(input.status) {
+		return input, agentInvalidStatusMessage
+	}
+	if input.discountRate == 0 {
+		input.discountRate = 100
+	}
+	if input.discountRate < 0 || input.discountRate > 100 {
+		return input, "折扣率必须在0-100之间"
+	}
+	if req.CommissionRate < 0 || req.CommissionRate > 100 {
+		return input, "佣金率必须在0-100之间"
+	}
+	return input, ""
+}
+
 // CreateAgent 创建代理商
 func CreateAgent(c *gin.Context) {
 	var req CreateAgentRequest
@@ -190,20 +244,12 @@ func CreateAgent(c *gin.Context) {
 	}
 
 	userID, _ := getUserID(c)
-	username := strings.TrimSpace(req.Username)
-	password := strings.TrimSpace(req.Password)
-	if username == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "请输入代理登录账号"})
+	normalized, validationMessage := normalizeCreateAgentInput(req)
+	if validationMessage != "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": validationMessage})
 		return
 	}
-	if password == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "请输入代理登录密码"})
-		return
-	}
-	if err := kit.ValidateAccountPassword(password); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-		return
-	}
+	username, password := normalized.username, normalized.password
 
 	conflicted, err := hasConflictingLoginUsername(username, "")
 	if err != nil {
@@ -211,39 +257,7 @@ func CreateAgent(c *gin.Context) {
 		return
 	}
 	if conflicted {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "登录账号已存在，请更换后重试"})
-		return
-	}
-
-	// 默认值
-	level := req.Level
-	if level == "" {
-		level = models.AgentLevelBronze
-	}
-	if !isValidAgentLevel(level) {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "无效的等级值"})
-		return
-	}
-	status := req.Status
-	if status == "" {
-		status = models.AgentStatusPending
-	}
-	if !isValidAgentStatus(status) {
-		c.JSON(http.StatusBadRequest, gin.H{"error": agentInvalidStatusMessage})
-		return
-	}
-	discountRate := req.Discount
-	if discountRate == 0 {
-		discountRate = 100 // 默认无折扣
-	}
-	// 验证折扣率范围
-	if discountRate < 0 || discountRate > 100 {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "折扣率必须在0-100之间"})
-		return
-	}
-	// 验证佣金率范围
-	if req.CommissionRate < 0 || req.CommissionRate > 100 {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "佣金率必须在0-100之间"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": agentLoginExistsMessage})
 		return
 	}
 
@@ -253,9 +267,9 @@ func CreateAgent(c *gin.Context) {
 		Contact:        req.Contact,
 		Phone:          req.Phone,
 		Email:          req.Email,
-		Level:          level,
-		Status:         status,
-		DiscountRate:   discountRate,
+		Level:          normalized.level,
+		Status:         normalized.status,
+		DiscountRate:   normalized.discountRate,
 		CommissionRate: req.CommissionRate,
 		AuthorizedApps: req.AuthorizedApps,
 		Username:       username,
@@ -272,7 +286,7 @@ func CreateAgent(c *gin.Context) {
 	agentService := serviceProvider().AdminAgent()
 	if err := agentService.CreateAgent(&agent); err != nil {
 		if isDuplicatedUsernameError(err) {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "登录账号已存在，请更换后重试"})
+			c.JSON(http.StatusBadRequest, gin.H{"error": agentLoginExistsMessage})
 			return
 		}
 		kit.Logger.Error("创建代理商失败",
@@ -315,6 +329,64 @@ type UpdateAgentRequest struct {
 	Remark         *string   `json:"remark"`
 }
 
+func buildAgentFieldUpdates(req UpdateAgentRequest) (map[string]interface{}, string) {
+	updates := pointerFieldUpdates(req)
+	delete(updates, "discount")
+	delete(updates, "password")
+	if req.Level != nil && !isValidAgentLevel(*req.Level) {
+		return nil, "无效的等级值"
+	}
+	if req.Status != nil && !isValidAgentStatus(*req.Status) {
+		return nil, agentInvalidStatusMessage
+	}
+	if req.Discount != nil {
+		if *req.Discount < 0 || *req.Discount > 100 {
+			return nil, "折扣率必须在0-100之间"
+		}
+		updates["discount_rate"] = *req.Discount
+	}
+	if req.CommissionRate != nil {
+		if *req.CommissionRate < 0 || *req.CommissionRate > 100 {
+			return nil, "佣金率必须在0-100之间"
+		}
+	}
+	if req.AuthorizedApps != nil {
+		updates["authorized_apps"] = models.StringArray(*req.AuthorizedApps)
+	}
+	return updates, ""
+}
+
+func buildAgentIdentityUpdates(req UpdateAgentRequest, agentService *services.AdminAgentService, agent *models.Agent) (map[string]interface{}, int, string, error) {
+	updates := make(map[string]interface{})
+	if req.Username != nil {
+		username := strings.TrimSpace(*req.Username)
+		if username == "" {
+			return nil, http.StatusBadRequest, "代理登录账号不能为空", nil
+		}
+		conflicted, err := agentService.HasConflictingLoginUsername(username, agent.AgentID)
+		if err != nil {
+			return nil, http.StatusInternalServerError, "校验代理登录账号失败", err
+		}
+		if conflicted {
+			return nil, http.StatusBadRequest, agentLoginExistsMessage, nil
+		}
+		updates["username"] = username
+	}
+	if req.Password == nil || strings.TrimSpace(*req.Password) == "" {
+		return updates, 0, "", nil
+	}
+	password := strings.TrimSpace(*req.Password)
+	if err := kit.ValidateAccountPassword(password); err != nil {
+		return nil, http.StatusBadRequest, err.Error(), nil
+	}
+	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+	if err != nil {
+		return nil, http.StatusInternalServerError, "密码处理失败", err
+	}
+	updates["password_hash"] = string(hashedPassword)
+	return updates, 0, "", nil
+}
+
 // UpdateAgent 更新代理商
 func UpdateAgent(c *gin.Context) {
 	id := c.Param("id")
@@ -323,7 +395,7 @@ func UpdateAgent(c *gin.Context) {
 	agentService := serviceProvider().AdminAgent()
 	agent, err := agentService.GetAgentForUser(id, userID)
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "代理商不存在"})
+		c.JSON(http.StatusNotFound, gin.H{"error": agentNotFoundMessage})
 		return
 	}
 
@@ -333,95 +405,36 @@ func UpdateAgent(c *gin.Context) {
 		return
 	}
 
-	updates := make(map[string]interface{})
-	if req.Name != nil {
-		updates["name"] = *req.Name
+	updates, validationMessage := buildAgentFieldUpdates(req)
+	if validationMessage != "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": validationMessage})
+		return
 	}
-	if req.Contact != nil {
-		updates["contact"] = *req.Contact
+	identityUpdates, responseStatus, responseMessage, identityErr := buildAgentIdentityUpdates(req, agentService, agent)
+	if responseMessage != "" {
+		c.JSON(responseStatus, gin.H{"error": responseMessage})
+		return
 	}
-	if req.Phone != nil {
-		updates["phone"] = *req.Phone
+	if identityErr != nil {
+		kit.Logger.Error("代理身份字段处理失败", zap.Error(identityErr))
+		c.JSON(http.StatusInternalServerError, gin.H{"error": agentUpdateFailedMessage})
+		return
 	}
-	if req.Email != nil {
-		updates["email"] = *req.Email
-	}
-	if req.Level != nil {
-		if !isValidAgentLevel(*req.Level) {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "无效的等级值"})
-			return
-		}
-		updates["level"] = *req.Level
-	}
-	if req.Status != nil {
-		if !isValidAgentStatus(*req.Status) {
-			c.JSON(http.StatusBadRequest, gin.H{"error": agentInvalidStatusMessage})
-			return
-		}
-		updates["status"] = *req.Status
-	}
-	if req.Discount != nil {
-		if *req.Discount < 0 || *req.Discount > 100 {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "折扣率必须在0-100之间"})
-			return
-		}
-		updates["discount_rate"] = *req.Discount
-	}
-	if req.CommissionRate != nil {
-		if *req.CommissionRate < 0 || *req.CommissionRate > 100 {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "佣金率必须在0-100之间"})
-			return
-		}
-		updates["commission_rate"] = *req.CommissionRate
-	}
-	if req.AuthorizedApps != nil {
-		updates["authorized_apps"] = models.StringArray(*req.AuthorizedApps)
-	}
-	if req.Username != nil {
-		username := strings.TrimSpace(*req.Username)
-		if username == "" {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "代理登录账号不能为空"})
-			return
-		}
-		conflicted, err := agentService.HasConflictingLoginUsername(username, agent.AgentID)
-		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "校验代理登录账号失败"})
-			return
-		}
-		if conflicted {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "登录账号已存在，请更换后重试"})
-			return
-		}
-		updates["username"] = username
-	}
-	if req.Password != nil && strings.TrimSpace(*req.Password) != "" {
-		password := strings.TrimSpace(*req.Password)
-		if err := kit.ValidateAccountPassword(password); err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-			return
-		}
-		hashedPassword, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
-		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "密码处理失败"})
-			return
-		}
-		updates["password_hash"] = string(hashedPassword)
-	}
-	if req.Remark != nil {
-		updates["remark"] = *req.Remark
+	for key, value := range identityUpdates {
+		updates[key] = value
 	}
 
 	if len(updates) > 0 {
 		if err := agentService.UpdateAgent(agent, updates); err != nil {
 			if isDuplicatedUsernameError(err) {
-				c.JSON(http.StatusBadRequest, gin.H{"error": "登录账号已存在，请更换后重试"})
+				c.JSON(http.StatusBadRequest, gin.H{"error": agentLoginExistsMessage})
 				return
 			}
-			kit.Logger.Error("更新代理商失败",
+			kit.Logger.Error(agentUpdateFailedMessage,
 				zap.String("user_id", userID),
 				zap.String("agent_id", agent.AgentID),
 				zap.Error(err))
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "更新代理商失败"})
+			c.JSON(http.StatusInternalServerError, gin.H{"error": agentUpdateFailedMessage})
 			return
 		}
 	}
@@ -448,7 +461,7 @@ func DeleteAgent(c *gin.Context) {
 	agentService := serviceProvider().AdminAgent()
 	agent, err := agentService.GetAgentForUser(id, userID)
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "代理商不存在"})
+		c.JSON(http.StatusNotFound, gin.H{"error": agentNotFoundMessage})
 		return
 	}
 
@@ -493,7 +506,7 @@ func UpdateAgentStatus(c *gin.Context) {
 	agentService := serviceProvider().AdminAgent()
 	agent, err := agentService.GetAgentForUser(id, userID)
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "代理商不存在"})
+		c.JSON(http.StatusNotFound, gin.H{"error": agentNotFoundMessage})
 		return
 	}
 
@@ -532,7 +545,7 @@ func RechargeAgent(c *gin.Context) {
 	agentService := serviceProvider().AdminAgent()
 	agent, err := agentService.GetAgentForUser(id, userID)
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "代理商不存在"})
+		c.JSON(http.StatusNotFound, gin.H{"error": agentNotFoundMessage})
 		return
 	}
 
