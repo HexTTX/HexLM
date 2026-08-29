@@ -454,7 +454,7 @@ func SortPaymentChannels(c *gin.Context) {
 		} `json:"orders"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "参数错误"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": paymentChannelRequestError})
 		return
 	}
 
@@ -751,12 +751,12 @@ func UpdatePromotion(c *gin.Context) {
 
 	var req promotionUpdateRequest
 	if err := bindStrictJSON(c, &req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "参数错误"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": paymentChannelRequestError})
 		return
 	}
 	updates, err := req.updates()
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "参数错误"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": paymentChannelRequestError})
 		return
 	}
 	if !hasPartialUpdates(updates) {
@@ -767,7 +767,7 @@ func UpdatePromotion(c *gin.Context) {
 	item, err = paymentService.UpdatePromotion(item, updates)
 	if err != nil {
 		if errors.Is(err, services.ErrUnsupportedUpdateField) || errors.Is(err, services.ErrInvalidPromotion) {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "参数错误"})
+			c.JSON(http.StatusBadRequest, gin.H{"error": paymentChannelRequestError})
 			return
 		}
 		if errors.Is(err, services.ErrShopPromotionCodeConflict) {

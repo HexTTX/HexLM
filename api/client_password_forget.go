@@ -41,6 +41,8 @@ type ForgetPasswordRequest struct {
 	ClientVersion      string `json:"client_version"`
 }
 
+const forgetPasswordUserInfoError = "用户信息获取失败"
+
 func prepareForgetPasswordRequest(c *gin.Context, app *models.App) (ForgetPasswordRequest, bool) {
 	var req ForgetPasswordRequest
 	allowed, errMsg := checkRateLimit(c, 20*time.Second, 5)
@@ -81,7 +83,7 @@ func handleForgetPasswordCheckError(c *gin.Context, app *models.App, req ForgetP
 		return true
 	}
 	if err != nil {
-		logForgetPassword(c, app.AppID, req, false, "用户信息获取失败")
+		logForgetPassword(c, app.AppID, req, false, forgetPasswordUserInfoError)
 		kit.SystemError(c)
 		return true
 	}
@@ -128,7 +130,7 @@ func ClientForgetPassword(c *gin.Context) {
 		return
 	}
 	if checkResult == nil || checkResult.User == nil {
-		logForgetPassword(c, app.AppID, req, false, "用户信息获取失败")
+		logForgetPassword(c, app.AppID, req, false, forgetPasswordUserInfoError)
 		kit.SystemError(c)
 		return
 	}
@@ -148,7 +150,7 @@ func ClientForgetPassword(c *gin.Context) {
 		kit.EmailPhoneNotExist(c)
 		return
 	} else if err != nil {
-		logForgetPassword(c, app.AppID, req, false, "用户信息获取失败")
+		logForgetPassword(c, app.AppID, req, false, forgetPasswordUserInfoError)
 		kit.SystemError(c)
 		return
 	}

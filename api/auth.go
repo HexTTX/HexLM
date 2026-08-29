@@ -417,7 +417,7 @@ func UpdateProfile(c *gin.Context) {
 
 	var req UpdateProfileRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "请检查输入的参数是否正确"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": loginParamErrorMessage})
 		return
 	}
 
@@ -593,7 +593,7 @@ func RefreshToken(c *gin.Context) {
 		kit.Logger.Warn("刷新Token失败：参数错误",
 			zap.String("ip", c.ClientIP()),
 			zap.Error(err))
-		c.JSON(http.StatusBadRequest, gin.H{"error": "请检查输入的参数是否正确"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": loginParamErrorMessage})
 		return
 	}
 
@@ -637,7 +637,7 @@ func RefreshToken(c *gin.Context) {
 				zap.String("user_id", claims.UserID),
 				zap.Error(parseErr))
 			clearRefreshTokenCookie(c)
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "系统繁忙，请稍后再试"})
+			c.JSON(http.StatusInternalServerError, gin.H{"error": loginBusyErrorMessage})
 			return
 		}
 		activeSession, err := serviceProvider().Auth().RotateAdminSessionToken(claims.UserID, claims.ID, newRefreshClaims.ID, c.ClientIP(), c.Request.UserAgent())
@@ -646,7 +646,7 @@ func RefreshToken(c *gin.Context) {
 				zap.String("user_id", claims.UserID),
 				zap.Error(err))
 			clearRefreshTokenCookie(c)
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "系统繁忙，请稍后再试"})
+			c.JSON(http.StatusInternalServerError, gin.H{"error": loginBusyErrorMessage})
 			return
 		}
 		if !activeSession {
@@ -715,7 +715,7 @@ func Logout(c *gin.Context) {
 		kit.Logger.Warn("登出失败：参数错误",
 			zap.String("ip", c.ClientIP()),
 			zap.Error(err))
-		c.JSON(http.StatusBadRequest, gin.H{"error": "请检查输入的参数是否正确"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": loginParamErrorMessage})
 		return
 	}
 
