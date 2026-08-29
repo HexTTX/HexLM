@@ -284,8 +284,6 @@ func TestConcurrentRateLimiting(t *testing.T) {
 	var wg sync.WaitGroup
 	var allowedCount int64
 	var deniedCount int64
-	var mu sync.Mutex
-	allowTimes := make([]time.Time, 0, totalRequests)
 
 	startTime := time.Now()
 
@@ -293,7 +291,7 @@ func TestConcurrentRateLimiting(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			runRateLimitWorker(t, rl, requestsPerGoroutine, "test-ip", &allowedCount, &deniedCount, &mu, &allowTimes)
+			runRateLimitWorker(t, rl, requestsPerGoroutine, "test-ip", &allowedCount, &deniedCount)
 		}()
 	}
 
@@ -314,7 +312,7 @@ func TestConcurrentRateLimiting(t *testing.T) {
 	assert.LessOrEqual(t, allowedCount, expectedMax, "Allowed requests should not exceed rate limit")
 }
 
-func runRateLimitWorker(t *testing.T, rl *TokenBucketLimiter, requests int, ip string, allowedCount, deniedCount *int64, mu *sync.Mutex, allowTimes *[]time.Time) {
+func runRateLimitWorker(t *testing.T, rl *TokenBucketLimiter, requests int, ip string, allowedCount, deniedCount *int64) {
 	t.Helper()
 	for range requests {
 		allowed, err := rl.Allow(context.Background(), ip)
@@ -324,9 +322,6 @@ func runRateLimitWorker(t *testing.T, rl *TokenBucketLimiter, requests int, ip s
 		}
 		if allowed {
 			atomic.AddInt64(allowedCount, 1)
-			mu.Lock()
-			*allowTimes = append(*allowTimes, time.Now())
-			mu.Unlock()
 		} else {
 			atomic.AddInt64(deniedCount, 1)
 		}
