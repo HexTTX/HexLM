@@ -520,12 +520,7 @@ func (s *AgentPortalUserService) BatchUpdateUsers(agentID string, appIDs []strin
 		invalidateClientQueryAccountCaches(affectedUsers)
 		deleteSessionTokenCaches(sessionTokens)
 		return nil
-	case "unban":
-		err := s.updateUsersStatus(agentID, req.UserIDs, models.UserStatusActive)
-		invalidateSessionAuthUserCaches(affectedUsers)
-		invalidateClientQueryAccountCaches(affectedUsers)
-		return err
-	case "unfreeze":
+	case "unban", "unfreeze":
 		err := s.updateUsersStatus(agentID, req.UserIDs, models.UserStatusActive)
 		invalidateSessionAuthUserCaches(affectedUsers)
 		invalidateClientQueryAccountCaches(affectedUsers)
