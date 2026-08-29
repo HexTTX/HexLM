@@ -28,6 +28,7 @@ import (
 // cardIDInPredicate / cardIDAndStatusInPredicate 是卡密批量操作的公共 SQL 谓词。
 const cardIDInPredicate = "card_id IN ?"
 const cardIDAndStatusInPredicate = "card_id IN ? AND status IN ?"
+const cardStatusPredicate = "cards.status = ?"
 
 // AdminCardFilters 管理后台卡密筛选条件。
 type AdminCardFilters struct {
@@ -551,19 +552,19 @@ func (s *AdminCardService) getAgentCardStats(agentID string, appIDs []string) (*
 	if err := base().Count(&stats.Total).Error; err != nil {
 		return nil, err
 	}
-	if err := base().Where("cards.status = ?", models.CardStatusUnused).Count(&stats.Unused).Error; err != nil {
+	if err := base().Where(cardStatusPredicate, models.CardStatusUnused).Count(&stats.Unused).Error; err != nil {
 		return nil, err
 	}
-	if err := base().Where("cards.status = ?", models.CardStatusBound).Count(&stats.Bound).Error; err != nil {
+	if err := base().Where(cardStatusPredicate, models.CardStatusBound).Count(&stats.Bound).Error; err != nil {
 		return nil, err
 	}
-	if err := base().Where("cards.status = ?", models.CardStatusRecharged).Count(&stats.Recharged).Error; err != nil {
+	if err := base().Where(cardStatusPredicate, models.CardStatusRecharged).Count(&stats.Recharged).Error; err != nil {
 		return nil, err
 	}
-	if err := base().Where("cards.status = ?", models.CardStatusExpired).Count(&stats.Expired).Error; err != nil {
+	if err := base().Where(cardStatusPredicate, models.CardStatusExpired).Count(&stats.Expired).Error; err != nil {
 		return nil, err
 	}
-	if err := base().Where("cards.status = ?", models.CardStatusDisabled).Count(&stats.Disabled).Error; err != nil {
+	if err := base().Where(cardStatusPredicate, models.CardStatusDisabled).Count(&stats.Disabled).Error; err != nil {
 		return nil, err
 	}
 
