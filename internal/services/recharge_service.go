@@ -136,8 +136,8 @@ func (s *RechargeService) Preview(app *models.App, user *models.LicenseUser, car
 }
 
 // Recharge 执行卡密充值，并按原有路径写充值日志。
-func (s *RechargeService) Recharge(app *models.App, user *models.LicenseUser, cardCode string, ctx RechargeRequestContext, now time.Time) (*RechargeResult, error) { // split into validation, claim, and balance stages
-	if app == nil || user == nil { // validate both dependencies before opening a transaction
+func (s *RechargeService) Recharge(app *models.App, user *models.LicenseUser, cardCode string, ctx RechargeRequestContext, now time.Time) (*RechargeResult, error) {
+	if app == nil || user == nil {
 		return nil, fmt.Errorf("缺少充值上下文")
 	}
 	if now.IsZero() {
@@ -181,8 +181,8 @@ func (s *RechargeService) Recharge(app *models.App, user *models.LicenseUser, ca
 		return nil, err
 	}
 
-	var lockedUser models.LicenseUser
-	if err := tx.Where(serviceUserIDScope, user.UserID).First(&lockedUser).Error; err != nil {
+	balance, failureMessage, err := s.applyRechargeBalance(tx, app, user, card)
+	if err != nil {
 		tx.Rollback()
 		s.createRechargeLog(rechargeLogInput{
 			AppID:        app.AppID,
@@ -191,51 +191,16 @@ func (s *RechargeService) Recharge(app *models.App, user *models.LicenseUser, ca
 			CardCode:     cardCode,
 			Ctx:          ctx,
 			Status:       "failed",
-			ErrorMsg:     "充值失败",
+			ErrorMsg:     failureMessage,
 			UserID:       user.UserID,
 			Username:     user.Username,
 			AddedTime:    card.TimeValue,
 			AddedPoints:  card.PointsValue,
-			BeforeTime:   user.BalanceTime,
-			BeforePoints: user.BalancePoints,
-			AfterTime:    user.BalanceTime + card.TimeValue,
-			AfterPoints:  user.BalancePoints + card.PointsValue,
+			BeforeTime:   balance.BeforeTime,
+			BeforePoints: balance.BeforePoints,
+			AfterTime:    balance.AfterTime,
+			AfterPoints:  balance.AfterPoints,
 		})
-		return nil, err
-	}
-	beforeTime := lockedUser.BalanceTime
-	beforePoints := lockedUser.BalancePoints
-	newBalanceTime := beforeTime + card.TimeValue
-	newBalancePoints := beforePoints + card.PointsValue
-	isPermanent := lockedUser.IsPermanent || card.IsPermanent
-	isUnlimitedPoints := lockedUser.IsUnlimitedPoints || card.IsUnlimitedPoints
-
-	updates := map[string]interface{}{
-		"balance_time":   gorm.Expr("balance_time + ?", card.TimeValue),
-		"balance_points": gorm.Expr("balance_points + ?", card.PointsValue),
-	}
-	if card.IsPermanent {
-		updates["is_permanent"] = true
-		if lockedUser.Status == models.UserStatusExpired {
-			updates["status"] = models.UserStatusActive
-		}
-	} else {
-		updates["status"] = models.UserStatusActive
-	}
-	if card.IsUnlimitedPoints {
-		updates["is_unlimited_points"] = true
-		if lockedUser.Status == models.UserStatusExpired {
-			updates["status"] = models.UserStatusActive
-		}
-	}
-	if err := tx.Model(&lockedUser).Updates(updates).Error; err != nil {
-		tx.Rollback()
-		s.createRechargeLog(rechargeLogInput{AppID: app.AppID, RechargeType: "recharge", Target: user.Username, CardCode: cardCode, Ctx: ctx, Status: "failed", ErrorMsg: "充值失败", UserID: user.UserID, Username: user.Username, AddedTime: card.TimeValue, AddedPoints: card.PointsValue, BeforeTime: beforeTime, BeforePoints: beforePoints, AfterTime: newBalanceTime, AfterPoints: newBalancePoints})
-		return nil, err
-	}
-	if err := createCardRechargeBalanceLog(tx, app.UserID, &lockedUser, card, cardRechargeBalanceChange{BeforeTime: beforeTime, BeforePoints: beforePoints, AfterTime: newBalanceTime, AfterPoints: newBalancePoints}); err != nil {
-		tx.Rollback()
-		s.createRechargeLog(rechargeLogInput{AppID: app.AppID, RechargeType: "recharge", Target: user.Username, CardCode: cardCode, Ctx: ctx, Status: "failed", ErrorMsg: "记录余额流水失败", UserID: user.UserID, Username: user.Username, AddedTime: card.TimeValue, AddedPoints: card.PointsValue, BeforeTime: beforeTime, BeforePoints: beforePoints, AfterTime: newBalanceTime, AfterPoints: newBalancePoints})
 		return nil, err
 	}
 
@@ -250,61 +215,127 @@ func (s *RechargeService) Recharge(app *models.App, user *models.LicenseUser, ca
 		Username:     user.Username,
 		AddedTime:    card.TimeValue,
 		AddedPoints:  card.PointsValue,
-		BeforeTime:   beforeTime,
-		BeforePoints: beforePoints,
-		AfterTime:    newBalanceTime,
-		AfterPoints:  newBalancePoints,
+		BeforeTime:   balance.BeforeTime,
+		BeforePoints: balance.BeforePoints,
+		AfterTime:    balance.AfterTime,
+		AfterPoints:  balance.AfterPoints,
 	}); err != nil {
 		tx.Rollback()
 		return nil, err
 	}
 
-	if err := tx.Commit().Error; err != nil {
-		s.createRechargeLog(rechargeLogInput{
-			AppID:        app.AppID,
-			RechargeType: "recharge",
-			Target:       user.Username,
-			CardCode:     cardCode,
-			Ctx:          ctx,
-			Status:       "failed",
-			ErrorMsg:     "事务提交失败",
-			UserID:       user.UserID,
-			Username:     user.Username,
-			AddedTime:    card.TimeValue,
-			AddedPoints:  card.PointsValue,
-			BeforeTime:   beforeTime,
-			BeforePoints: beforePoints,
-			AfterTime:    newBalanceTime,
-			AfterPoints:  newBalancePoints,
-		})
+	if err := s.commitRecharge(tx, app, user, cardCode, card, ctx, balance); err != nil {
 		return nil, err
 	}
 
-	user.BalanceTime = newBalanceTime
-	user.BalancePoints = newBalancePoints
-	user.IsPermanent = isPermanent
-	user.IsUnlimitedPoints = isUnlimitedPoints
-	if (card.IsPermanent || card.IsUnlimitedPoints) && user.Status == models.UserStatusExpired {
-		user.Status = models.UserStatusActive
-	} else if !card.IsPermanent {
+	s.updateRechargeUserState(s.db, app, user, card, balance)
+
+	return &RechargeResult{
+		AddedTime:         card.TimeValue,
+		AddedPoints:       card.PointsValue,
+		BalanceTime:       balance.AfterTime,
+		BalancePoints:     balance.AfterPoints,
+		IsPermanent:       balance.IsPermanent,
+		IsUnlimitedPoints: balance.IsUnlimitedPoints,
+	}, nil
+}
+
+type rechargeBalanceState struct {
+	BeforeTime        int
+	BeforePoints      int
+	AfterTime         int
+	AfterPoints       int
+	IsPermanent       bool
+	IsUnlimitedPoints bool
+}
+
+func newRechargeBalanceState(user *models.LicenseUser, card *models.Card) rechargeBalanceState {
+	return rechargeBalanceState{
+		BeforeTime:        user.BalanceTime,
+		BeforePoints:      user.BalancePoints,
+		AfterTime:         user.BalanceTime + card.TimeValue,
+		AfterPoints:       user.BalancePoints + card.PointsValue,
+		IsPermanent:       user.IsPermanent || card.IsPermanent,
+		IsUnlimitedPoints: user.IsUnlimitedPoints || card.IsUnlimitedPoints,
+	}
+}
+
+func (s *RechargeService) applyRechargeBalance(tx *gorm.DB, app *models.App, user *models.LicenseUser, card *models.Card) (rechargeBalanceState, string, error) {
+	balance := newRechargeBalanceState(user, card)
+	var lockedUser models.LicenseUser
+	if err := tx.Where(serviceUserIDScope, user.UserID).First(&lockedUser).Error; err != nil {
+		return balance, "充值失败", err
+	}
+
+	balance.BeforeTime = lockedUser.BalanceTime
+	balance.BeforePoints = lockedUser.BalancePoints
+	balance.AfterTime = lockedUser.BalanceTime + card.TimeValue
+	balance.AfterPoints = lockedUser.BalancePoints + card.PointsValue
+	balance.IsPermanent = lockedUser.IsPermanent || card.IsPermanent
+	balance.IsUnlimitedPoints = lockedUser.IsUnlimitedPoints || card.IsUnlimitedPoints
+
+	if err := tx.Model(&lockedUser).Updates(buildRechargeBalanceUpdates(&lockedUser, card)).Error; err != nil {
+		return balance, "充值失败", err
+	}
+	if err := createCardRechargeBalanceLog(tx, app.UserID, &lockedUser, card, cardRechargeBalanceChange{
+		BeforeTime: balance.BeforeTime, BeforePoints: balance.BeforePoints,
+		AfterTime: balance.AfterTime, AfterPoints: balance.AfterPoints,
+	}); err != nil {
+		return balance, "记录余额流水失败", err
+	}
+	return balance, "", nil
+}
+
+func buildRechargeBalanceUpdates(user *models.LicenseUser, card *models.Card) map[string]interface{} {
+	updates := map[string]interface{}{
+		"balance_time":   gorm.Expr("balance_time + ?", card.TimeValue),
+		"balance_points": gorm.Expr("balance_points + ?", card.PointsValue),
+	}
+	if card.IsPermanent {
+		updates["is_permanent"] = true
+		if user.Status == models.UserStatusExpired {
+			updates["status"] = models.UserStatusActive
+		}
+	} else {
+		updates["status"] = models.UserStatusActive
+	}
+	if card.IsUnlimitedPoints {
+		updates["is_unlimited_points"] = true
+		if user.Status == models.UserStatusExpired {
+			updates["status"] = models.UserStatusActive
+		}
+	}
+	return updates
+}
+
+func (s *RechargeService) commitRecharge(tx *gorm.DB, app *models.App, user *models.LicenseUser, cardCode string, card *models.Card, ctx RechargeRequestContext, balance rechargeBalanceState) error {
+	if err := tx.Commit().Error; err != nil {
+		s.createRechargeLog(rechargeLogInput{
+			AppID: app.AppID, RechargeType: "recharge", Target: user.Username, CardCode: cardCode,
+			Ctx: ctx, Status: "failed", ErrorMsg: "事务提交失败", UserID: user.UserID, Username: user.Username,
+			AddedTime: card.TimeValue, AddedPoints: card.PointsValue, BeforeTime: balance.BeforeTime,
+			BeforePoints: balance.BeforePoints, AfterTime: balance.AfterTime, AfterPoints: balance.AfterPoints,
+		})
+		return err
+	}
+	return nil
+}
+
+func (s *RechargeService) updateRechargeUserState(db *gorm.DB, app *models.App, user *models.LicenseUser, card *models.Card, balance rechargeBalanceState) {
+	user.BalanceTime = balance.AfterTime
+	user.BalancePoints = balance.AfterPoints
+	user.IsPermanent = balance.IsPermanent
+	user.IsUnlimitedPoints = balance.IsUnlimitedPoints
+	if !card.IsPermanent || user.Status == models.UserStatusExpired {
 		user.Status = models.UserStatusActive
 	}
-	if cachedUser := refreshSessionAuthUserCache(s.db, app.AppID, user.UserID); cachedUser != nil {
+	if cachedUser := refreshSessionAuthUserCache(db, app.AppID, user.UserID); cachedUser != nil {
 		user.BalanceTime = cachedUser.BalanceTime
 		user.BalancePoints = cachedUser.BalancePoints
 		user.Status = cachedUser.Status
 	}
 	invalidateClientQueryAccountCache(app.AppID, user.Username)
 	invalidateClientQueryCardCache(app.AppID, card.Code)
-
-	return &RechargeResult{
-		AddedTime:         card.TimeValue,
-		AddedPoints:       card.PointsValue,
-		BalanceTime:       newBalanceTime,
-		BalancePoints:     newBalancePoints,
-		IsPermanent:       isPermanent,
-		IsUnlimitedPoints: isUnlimitedPoints,
-	}, nil
 }
 
 func (s *RechargeService) prepareRechargeCardBase(tx *gorm.DB, app *models.App, user *models.LicenseUser, cardCode string, ctx RechargeRequestContext) (*models.Card, error) {
