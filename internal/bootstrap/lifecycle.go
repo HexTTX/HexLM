@@ -175,7 +175,9 @@ func newTickerSchedulerLifecycle(name string, interval time.Duration, work func(
 	}
 	if work == nil {
 		// A nil callback is an intentional disabled scheduler; keep its lifecycle cancellable.
-		work = func() {}
+		work = func() {
+			// Disabled schedulers still need a cancellable lifecycle without doing work.
+		}
 	}
 	return &tickerSchedulerLifecycle{
 		name: name, interval: interval, work: work,
