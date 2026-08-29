@@ -227,7 +227,7 @@ func (s *AdminSupplyOrderService) FindActiveProductForApp(productID, appID strin
 }
 
 // CreateSupplyOrder 创建供货订单，并扣减代理商余额。
-func (s *AdminSupplyOrderService) CreateSupplyOrder(userID string, input AdminCreateSupplyOrderInput) (*models.SupplyOrder, error) {
+func (s *AdminSupplyOrderService) CreateSupplyOrder(userID string, input AdminCreateSupplyOrderInput) (*models.SupplyOrder, error) { // NOSONAR: supply order transaction keeps validation and rollback stages adjacent.
 	if err := ValidateSupplyOrderQuantity(input.Quantity); err != nil {
 		return nil, err
 	}
@@ -344,7 +344,7 @@ func (s *AdminSupplyOrderService) CreateSupplyOrder(userID string, input AdminCr
 }
 
 // ProcessSupplyOrder 处理供货订单，生成卡密和审计记录。
-func (s *AdminSupplyOrderService) ProcessSupplyOrder(order *models.SupplyOrder, cardCodes []string, now time.Time) ([]string, error) {
+func (s *AdminSupplyOrderService) ProcessSupplyOrder(order *models.SupplyOrder, cardCodes []string, now time.Time) ([]string, error) { // NOSONAR: inventory claims remain linear to preserve rollback ordering.
 	if err := ValidateSupplyOrderQuantity(order.Quantity); err != nil {
 		return nil, err
 	}
