@@ -67,6 +67,11 @@ const (
 
 	// Ed25519 签名大小
 	Ed25519SignatureSize = 64
+
+	dynamicAESContext      = "HEXLM-DYNAMIC-AES-128-GCM"
+	keyLifecycleHeaderName = "X-Key-Lifecycle"
+	keyLifecycleRequest    = "request"
+	keyLifecycleSession    = "session"
 )
 
 // ========== Nonce 缓存（防重放攻击）==========
@@ -608,7 +613,7 @@ func DynamicEncrypt(plaintext []byte, clientEphemeralPubKey, appID, timestamp st
 	}
 
 	// 4. 派生 AES 密钥
-	key := deriveKeyFromBytes(sharedSecret, "HEXLM-DYNAMIC-AES-128-GCM", AESKeySize)
+	key := deriveKeyFromBytes(sharedSecret, dynamicAESContext, AESKeySize)
 
 	// 5. 创建 AES-GCM
 	block, err := aes.NewCipher(key)
@@ -647,7 +652,7 @@ func DynamicEncrypt(plaintext []byte, clientEphemeralPubKey, appID, timestamp st
 // 返回: nonce(12字节) + ciphertext（无公钥，因为复用 S1）
 func DynamicEncryptReuse(plaintext []byte, sharedSecret []byte, appID, timestamp string) ([]byte, error) {
 	// 1. 派生 AES 密钥
-	key := deriveKeyFromBytes(sharedSecret, "HEXLM-DYNAMIC-AES-128-GCM", AESKeySize)
+	key := deriveKeyFromBytes(sharedSecret, dynamicAESContext, AESKeySize)
 
 	// 2. 创建 AES-GCM
 	block, err := aes.NewCipher(key)
@@ -719,7 +724,7 @@ func DynamicDecrypt(data []byte, x25519PrivateKey string, appID, timestamp strin
 	}
 
 	// 4. 派生 AES 密钥（使用原始字节，与 Python 客户端一致）
-	key := deriveKeyFromBytes(sharedSecret, "HEXLM-DYNAMIC-AES-128-GCM", AESKeySize)
+	key := deriveKeyFromBytes(sharedSecret, dynamicAESContext, AESKeySize)
 
 	// 5. 创建 AES-GCM
 	block, err := aes.NewCipher(key)
@@ -781,194 +786,169 @@ func VerifyRequestSign(path string, body []byte, timestamp, nonce, signKey, prov
 
 // ClientAuth 客户端认证中间件（验证 app_id 和加密数据）
 func ClientAuth() gin.HandlerFunc {
-	return func(c *gin.Context) {
-		appID := c.GetHeader("X-App-ID")
-		timestamp := c.GetHeader("X-Timestamp")
-		nonceHeader := c.GetHeader("X-Nonce")                     // 用于防重放，非加密 nonce
-		signHeader := c.GetHeader("X-Sign")                       // 请求签名
-		preSignHeader := c.GetHeader("X-Pre-Sign")                // 预签名（快速拒绝）
-		versionID := c.GetHeader("X-Version-ID")                  // 客户端版本号，用于加密模式版本认证
-		responsePubKeyHeader := c.GetHeader("X-Response-Pub-Key") // 无请求体接口的响应加密公钥
+	return func(c *gin.Context) { authenticateClient(c) }
+}
 
-		// 1. 验证必要参数
-		if appID == "" {
-			recordHeartbeatDiagnosticFailure(c, kit.HeartbeatDiagnosticStageClientAuth, kit.HeartbeatDiagnosticReasonClientAuthVersion, http.StatusUnauthorized)
-			respondError(c, http.StatusUnauthorized, "缺少应用标识")
+type clientAuthHeaders struct {
+	appID, timestamp, nonce, sign, preSign, versionID, responsePubKey, requestPath string
+}
+
+func authenticateClient(c *gin.Context) {
+	h := clientAuthHeaders{
+		appID: c.GetHeader("X-App-ID"), timestamp: c.GetHeader("X-Timestamp"),
+		nonce: c.GetHeader("X-Nonce"), sign: c.GetHeader("X-Sign"),
+		preSign: c.GetHeader("X-Pre-Sign"), versionID: c.GetHeader("X-Version-ID"),
+		responsePubKey: c.GetHeader("X-Response-Pub-Key"), requestPath: c.Request.URL.Path,
+	}
+	if h.appID == "" {
+		recordHeartbeatDiagnosticFailure(c, kit.HeartbeatDiagnosticStageClientAuth, kit.HeartbeatDiagnosticReasonClientAuthVersion, http.StatusUnauthorized)
+		respondError(c, http.StatusUnauthorized, "缺少应用标识")
+		return
+	}
+	app, err := core.GetAppConfig(h.appID)
+	if err != nil || app.Status != "active" {
+		recordHeartbeatDiagnosticFailure(c, kit.HeartbeatDiagnosticStageClientAuth, kit.HeartbeatDiagnosticReasonClientAuthVersion, http.StatusUnauthorized)
+		respondError(c, http.StatusUnauthorized, "应用不存在或已禁用")
+		return
+	}
+	protocolVersion, err := normalizeClientProtocol(c.GetHeader("X-Client-Protocol"))
+	if err != nil {
+		recordHeartbeatDiagnosticFailure(c, kit.HeartbeatDiagnosticStageClientAuth, kit.HeartbeatDiagnosticReasonClientAuthVersion, http.StatusUnauthorized)
+		respondError(c, http.StatusUnauthorized, err.Error())
+		return
+	}
+	c.Set("client_protocol_version", protocolVersion)
+	if isPlainClientEncryptionMode(app.EncryptionMode) {
+		handlePlainClientAuth(c, app, protocolVersion, h.requestPath, h.appID, h.timestamp, h.nonce, h.sign)
+		return
+	}
+	authenticateEncryptedClient(c, app, protocolVersion, h)
+}
+
+func authenticateEncryptedClient(c *gin.Context, app *models.App, protocolVersion string, h clientAuthHeaders) {
+	bodyBytes, ok := readClientAuthBody(c)
+	if !ok {
+		return
+	}
+	if ok, reason := QuickRejectCheck(h.appID, h.timestamp, h.nonce, h.preSign, bodyBytes, app); !ok {
+		recordHeartbeatClientAuthQuickReject(c, reason)
+		respondError(c, http.StatusUnauthorized, reason)
+		return
+	}
+	versionKey, err := resolveClientVersionKey(h.appID, h.versionID)
+	if err != nil {
+		recordHeartbeatDiagnosticFailure(c, kit.HeartbeatDiagnosticStageClientAuth, kit.HeartbeatDiagnosticReasonClientAuthVersion, http.StatusUnauthorized)
+		respondError(c, http.StatusUnauthorized, err.Error())
+		return
+	}
+	if app.EncryptionMode == "lightweight" {
+		c.Set("lightweight_key", versionKey)
+	}
+	if len(bodyBytes) == 0 && h.responsePubKey != "" && responsePubKeyMode(app.EncryptionMode) {
+		if !isBase64X25519PublicKey(h.responsePubKey) {
+			respondError(c, http.StatusBadRequest, "响应加密密钥格式错误")
 			return
 		}
-
-		// 2. 查找应用（使用缓存）
-		app, err := core.GetAppConfig(appID)
-		if err != nil || app.Status != "active" {
-			recordHeartbeatDiagnosticFailure(c, kit.HeartbeatDiagnosticStageClientAuth, kit.HeartbeatDiagnosticReasonClientAuthVersion, http.StatusUnauthorized)
-			respondError(c, http.StatusUnauthorized, "应用不存在或已禁用")
-			return
-		}
-		protocolVersion, err := normalizeClientProtocol(c.GetHeader("X-Client-Protocol"))
-		if err != nil {
-			recordHeartbeatDiagnosticFailure(c, kit.HeartbeatDiagnosticStageClientAuth, kit.HeartbeatDiagnosticReasonClientAuthVersion, http.StatusUnauthorized)
-			respondError(c, http.StatusUnauthorized, err.Error())
-			return
-		}
-		c.Set("client_protocol_version", protocolVersion)
-		// 获取请求路径（用于签名验证）
-		requestPath := c.Request.URL.Path
-
-		// 3. 根据加密模式进行验证
-		if isPlainClientEncryptionMode(app.EncryptionMode) {
-			handlePlainClientAuth(c, app, protocolVersion, requestPath, appID, timestamp, nonceHeader, signHeader)
-			return
-		}
-
-		// ========== 非石器模式：快速拒绝检查（不解密）==========
-		bodyBytes, ok := readClientAuthBody(c)
-		if !ok {
-			return
-		}
-
-		// 快速拒绝检查
-		if ok, reason := QuickRejectCheck(appID, timestamp, nonceHeader, preSignHeader, bodyBytes, app); !ok {
-			recordHeartbeatClientAuthQuickReject(c, reason)
+		c.Set("client_ephemeral_pub_key", h.responsePubKey)
+	}
+	if len(bodyBytes) > 0 {
+		if reason := clientAuthKeyError(app); reason != "" {
 			respondError(c, http.StatusUnauthorized, reason)
 			return
 		}
-
-		versionKey, err := resolveClientVersionKey(appID, versionID)
-		if err != nil {
-			recordHeartbeatDiagnosticFailure(c, kit.HeartbeatDiagnosticStageClientAuth, kit.HeartbeatDiagnosticReasonClientAuthVersion, http.StatusUnauthorized)
-			respondError(c, http.StatusUnauthorized, err.Error())
-			return
-		}
-
-		var lightweightKey string
-		if app.EncryptionMode == "lightweight" {
-			lightweightKey = versionKey
-			c.Set("lightweight_key", lightweightKey)
-		}
-
-		if len(bodyBytes) == 0 && responsePubKeyHeader != "" && responsePubKeyMode(app.EncryptionMode) {
-			if !isBase64X25519PublicKey(responsePubKeyHeader) {
-				respondError(c, http.StatusBadRequest, "响应加密密钥格式错误")
-				return
-			}
-			c.Set("client_ephemeral_pub_key", responsePubKeyHeader)
-		}
-
-		// ========== 解密阶段 ==========
-		var decryptedBody []byte
-		var decryptErr error
-
-		if len(bodyBytes) > 0 {
-			// 先对 body 进行 Base64 解码（客户端发送的是 Base64 字符串）
-			encryptedData, decodeErr := base64.StdEncoding.DecodeString(string(bodyBytes))
-			if decodeErr != nil {
-				recordHeartbeatDiagnosticFailure(c, kit.HeartbeatDiagnosticStageClientAuth, kit.HeartbeatDiagnosticReasonClientAuthDecrypt, http.StatusBadRequest)
-				respondError(c, http.StatusBadRequest, "数据格式错误: "+decodeErr.Error())
-				return
-			}
-
-			switch app.EncryptionMode {
-			case "lightweight":
-				if isClientProtocolV2(protocolVersion) {
-					decryptedBody, decryptErr = LightweightDecryptV2(encryptedData, lightweightKey, appID, timestamp)
-				} else {
-					decryptedBody, decryptErr = LightweightDecrypt(encryptedData, lightweightKey, appID, timestamp)
-				}
-
-			case "static":
-				// 静态模式：服务端公钥直接加密
-				if app.X25519PrivateKey == "" {
-					respondError(c, http.StatusUnauthorized, "应用未配置静态模式密钥")
-					return
-				}
-				if isClientProtocolV2(protocolVersion) {
-					decryptedBody, decryptErr = StaticDecryptV2(encryptedData, app.X25519PrivateKey, appID, timestamp)
-				} else {
-					decryptedBody, decryptErr = StaticDecrypt(encryptedData, app.X25519PrivateKey, appID, timestamp)
-				}
-				// 保存客户端临时公钥用于响应加密（前32字节）
-				if decryptErr == nil && len(encryptedData) >= 32 {
-					c.Set("client_ephemeral_pub_key", base64.StdEncoding.EncodeToString(encryptedData[:32]))
-				}
-
-			case "dynamic":
-				// 动态模式：X25519 ECDH 临时密钥
-				if app.X25519PrivateKey == "" {
-					respondError(c, http.StatusUnauthorized, "应用未配置动态模式密钥")
-					return
-				}
-				result, dynamicErr := decryptDynamicClientPayload(encryptedData, app.X25519PrivateKey, appID, timestamp, protocolVersion)
-				err = dynamicErr
-				if err != nil {
-					decryptErr = err
-				} else {
-					decryptedBody = result.Plaintext
-					// 保存共享密钥用于会话级响应加密
-					c.Set("shared_secret", result.SharedSecret)
-					// 保存客户端临时公钥用于请求级响应加密
-					c.Set("client_ephemeral_pub_key", base64.StdEncoding.EncodeToString(result.ClientPubKey))
-				}
-
-			default:
-				// 默认使用动态模式
-				if app.X25519PrivateKey != "" {
-					result, dynamicErr := decryptDynamicClientPayload(encryptedData, app.X25519PrivateKey, appID, timestamp, protocolVersion)
-					err = dynamicErr
-					if err != nil {
-						decryptErr = err
-					} else {
-						decryptedBody = result.Plaintext
-						c.Set("shared_secret", result.SharedSecret)
-						c.Set("client_ephemeral_pub_key", base64.StdEncoding.EncodeToString(result.ClientPubKey))
-					}
-				} else {
-					respondError(c, http.StatusUnauthorized, "应用未配置密钥")
-					return
-				}
-			}
-
-			if decryptErr != nil {
-				recordHeartbeatDiagnosticFailure(c, kit.HeartbeatDiagnosticStageClientAuth, kit.HeartbeatDiagnosticReasonClientAuthDecrypt, http.StatusUnauthorized)
-				respondError(c, http.StatusUnauthorized, "数据解密失败: "+decryptErr.Error())
-				return
-			}
-		}
-
-		// 版本密钥签名在解密后验证，绑定原始路径与明文请求体。
-		if signHeader == "" {
-			recordHeartbeatDiagnosticFailure(c, kit.HeartbeatDiagnosticStageClientAuth, kit.HeartbeatDiagnosticReasonClientAuthRequestSign, http.StatusUnauthorized)
-			respondError(c, http.StatusUnauthorized, "缺少请求签名")
-			return
-		}
-		signBody := requestSignBody(decryptedBody, responsePubKeyHeader)
-		if !VerifyRequestSignWithProtocol(clientProtocolSignInput{
-			path: requestPath, body: signBody, timestamp: timestamp, nonce: nonceHeader,
-			signKey: versionKey, providedSign: signHeader, encryptionMode: app.EncryptionMode,
-			protocol: protocolVersion,
-		}) {
-			recordHeartbeatDiagnosticFailure(c, kit.HeartbeatDiagnosticStageClientAuth, kit.HeartbeatDiagnosticReasonClientAuthRequestSign, http.StatusUnauthorized)
-			respondError(c, http.StatusUnauthorized, "签名验证失败")
-			return
-		}
-
-		if !checkAndSetNonce(c.Request.Context(), appID, nonceHeader) {
-			recordHeartbeatDiagnosticFailure(c, kit.HeartbeatDiagnosticStageClientAuth, kit.HeartbeatDiagnosticReasonClientAuthNonce, http.StatusUnauthorized)
-			respondError(c, http.StatusUnauthorized, "请求已处理过")
-			return
-		}
-
-		// 用解密后的数据替换请求体，合法空明文也必须覆盖原始密文。
-		c.Request.Body = io.NopCloser(bytes.NewBuffer(decryptedBody))
-		c.Request.ContentLength = int64(len(decryptedBody))
-
-		// 存储应用信息到上下文。GetAppConfig 返回 *models.App，这里需要复制值后
-		// 保存 *models.App，避免把 **models.App 放入上下文导致后续类型断言 panic。
-		appCopy := *app
-		c.Set("app", &appCopy)
-		c.Set("app_db_id", app.AppID)
-
-		c.Next()
 	}
+	decryptedBody, err := decryptClientBody(c, app, protocolVersion, h, bodyBytes, versionKey)
+	if err != nil {
+		if c.IsAborted() {
+			return
+		}
+		recordHeartbeatDiagnosticFailure(c, kit.HeartbeatDiagnosticStageClientAuth, kit.HeartbeatDiagnosticReasonClientAuthDecrypt, http.StatusUnauthorized)
+		respondError(c, http.StatusUnauthorized, "数据解密失败: "+err.Error())
+		return
+	}
+	if h.sign == "" {
+		recordHeartbeatDiagnosticFailure(c, kit.HeartbeatDiagnosticStageClientAuth, kit.HeartbeatDiagnosticReasonClientAuthRequestSign, http.StatusUnauthorized)
+		respondError(c, http.StatusUnauthorized, "缺少请求签名")
+		return
+	}
+	if !VerifyRequestSignWithProtocol(clientProtocolSignInput{path: h.requestPath, body: requestSignBody(decryptedBody, h.responsePubKey), timestamp: h.timestamp, nonce: h.nonce, signKey: versionKey, providedSign: h.sign, encryptionMode: app.EncryptionMode, protocol: protocolVersion}) {
+		recordHeartbeatDiagnosticFailure(c, kit.HeartbeatDiagnosticStageClientAuth, kit.HeartbeatDiagnosticReasonClientAuthRequestSign, http.StatusUnauthorized)
+		respondError(c, http.StatusUnauthorized, "签名验证失败")
+		return
+	}
+	if !checkAndSetNonce(c.Request.Context(), h.appID, h.nonce) {
+		recordHeartbeatDiagnosticFailure(c, kit.HeartbeatDiagnosticStageClientAuth, kit.HeartbeatDiagnosticReasonClientAuthNonce, http.StatusUnauthorized)
+		respondError(c, http.StatusUnauthorized, "请求已处理过")
+		return
+	}
+	c.Request.Body = io.NopCloser(bytes.NewBuffer(decryptedBody))
+	c.Request.ContentLength = int64(len(decryptedBody))
+	appCopy := *app
+	c.Set("app", &appCopy)
+	c.Set("app_db_id", app.AppID)
+	c.Next()
+}
+
+func clientAuthKeyError(app *models.App) string {
+	switch app.EncryptionMode {
+	case "static":
+		if app.X25519PrivateKey == "" {
+			return "应用未配置静态模式密钥"
+		}
+	case "dynamic":
+		if app.X25519PrivateKey == "" {
+			return "应用未配置动态模式密钥"
+		}
+	default:
+		if app.EncryptionMode != "lightweight" && app.X25519PrivateKey == "" {
+			return "应用未配置密钥"
+		}
+	}
+	return ""
+}
+
+func decryptClientBody(c *gin.Context, app *models.App, protocolVersion string, h clientAuthHeaders, body []byte, versionKey string) ([]byte, error) {
+	if len(body) == 0 {
+		return nil, nil
+	}
+	encryptedData, err := base64.StdEncoding.DecodeString(string(body))
+	if err != nil {
+		recordHeartbeatDiagnosticFailure(c, kit.HeartbeatDiagnosticStageClientAuth, kit.HeartbeatDiagnosticReasonClientAuthDecrypt, http.StatusBadRequest)
+		respondError(c, http.StatusBadRequest, "数据格式错误: "+err.Error())
+		return nil, err
+	}
+	switch app.EncryptionMode {
+	case "lightweight":
+		if isClientProtocolV2(protocolVersion) {
+			return LightweightDecryptV2(encryptedData, versionKey, h.appID, h.timestamp)
+		}
+		return LightweightDecrypt(encryptedData, versionKey, h.appID, h.timestamp)
+	case "static":
+		var plain []byte
+		if isClientProtocolV2(protocolVersion) {
+			plain, err = StaticDecryptV2(encryptedData, app.X25519PrivateKey, h.appID, h.timestamp)
+		} else {
+			plain, err = StaticDecrypt(encryptedData, app.X25519PrivateKey, h.appID, h.timestamp)
+		}
+		if err == nil && len(encryptedData) >= 32 {
+			c.Set("client_ephemeral_pub_key", base64.StdEncoding.EncodeToString(encryptedData[:32]))
+		}
+		return plain, err
+	case "dynamic":
+		return decryptAndStoreDynamicPayload(c, encryptedData, app.X25519PrivateKey, h, protocolVersion)
+	default:
+		return decryptAndStoreDynamicPayload(c, encryptedData, app.X25519PrivateKey, h, protocolVersion)
+	}
+}
+
+func decryptAndStoreDynamicPayload(c *gin.Context, data []byte, privateKey string, h clientAuthHeaders, protocolVersion string) ([]byte, error) {
+	result, err := decryptDynamicClientPayload(data, privateKey, h.appID, h.timestamp, protocolVersion)
+	if err != nil {
+		return nil, err
+	}
+	c.Set("shared_secret", result.SharedSecret)
+	c.Set("client_ephemeral_pub_key", base64.StdEncoding.EncodeToString(result.ClientPubKey))
+	return result.Plaintext, nil
 }
 
 func decryptDynamicClientPayload(data []byte, privateKey, appID, timestamp, protocolVersion string) (*DynamicDecryptResult, error) {
@@ -1125,161 +1105,129 @@ func (w *EncryptedResponseWriter) Flush() {
 
 // ResponseEncryption 响应加密中间件
 func ResponseEncryption() gin.HandlerFunc {
-	return func(c *gin.Context) {
-		// 获取应用信息
-		appInterface, exists := c.Get("app")
-		if !exists {
-			c.Next()
-			return
-		}
-		app := appInterface.(*models.App)
-		protocolValue, _ := c.Get("client_protocol_version")
-		protocolVersion, _ := protocolValue.(string)
+	return func(c *gin.Context) { encryptClientResponse(c) }
+}
 
-		// 石器模式不需要加密响应
-		if app.EncryptionMode == "stone" || app.EncryptionMode == "plain" {
-			c.Next()
-			return
-		}
-
-		// 获取客户端请求的密钥生命周期级别
-		// request: 请求级（每次新密钥，最高安全）
-		// session: 会话级（复用 S1，最高性能）
-		keyLifecycle := c.GetHeader("X-Key-Lifecycle")
-		if keyLifecycle == "" {
-			keyLifecycle = "request" // 默认请求级
-		}
-
-		// 获取客户端临时公钥（用于响应加密）
-		clientEphemeralPubKey, _ := c.Get("client_ephemeral_pub_key")
-		clientPubKeyStr, _ := clientEphemeralPubKey.(string)
-
-		// 获取共享密钥（用于会话级响应加密）
-		sharedSecretInterface, _ := c.Get("shared_secret")
-		sharedSecret, _ := sharedSecretInterface.([]byte)
-
-		if reason := validateResponseEncryptionContext(app, keyLifecycle, clientPubKeyStr, sharedSecret); reason != "" {
-			respondError(c, http.StatusBadRequest, reason)
-			return
-		}
-
-		// 包装响应写入器
-		nonce := c.GetHeader("X-Nonce")
-		encWriter := &EncryptedResponseWriter{
-			ResponseWriter: c.Writer,
-			body:           bytes.NewBuffer(nil),
-			app:            app,
-			timestamp:      "",
-			nonce:          nonce,
-			status:         c.Writer.Status(),
-		}
-		c.Writer = encWriter
-
-		// 执行后续处理
+func encryptClientResponse(c *gin.Context) {
+	appInterface, exists := c.Get("app")
+	if !exists {
 		c.Next()
-
-		// 加密响应
-		plaintext := encWriter.body.Bytes()
-		if len(plaintext) == 0 {
-			encWriter.ResponseWriter.WriteHeader(encWriter.Status())
-			return
-		}
-
-		// 应用状态码映射
-		plaintext = ApplyMappingWithContext(c.Request.Context(), app.AppID, plaintext)
-
-		responseTimestamp := fmt.Sprintf("%d", time.Now().Unix())
-
-		var encrypted []byte
-		var err error
-
-		switch app.EncryptionMode {
-		case "lightweight":
-			lightweightKey, _ := c.Get("lightweight_key")
-			key, _ := lightweightKey.(string)
-			if isClientProtocolV2(protocolVersion) {
-				encrypted, err = LightweightEncryptV2(plaintext, key, app.AppID, responseTimestamp)
-			} else {
-				encrypted, err = LightweightEncrypt(plaintext, key, app.AppID, responseTimestamp)
-			}
-
-		case "static":
-			// 静态模式响应应加密给本次请求的客户端临时公钥。
-			// 请求体格式前 32 字节即客户端临时公钥，客户端用对应临时私钥解响应。
-			if isClientProtocolV2(protocolVersion) {
-				encrypted, err = StaticEncryptV2(plaintext, clientPubKeyStr, app.AppID, responseTimestamp)
-			} else {
-				encrypted, err = StaticEncrypt(plaintext, clientPubKeyStr, app.AppID, responseTimestamp)
-			}
-
-		case "dynamic":
-			// 动态模式：支持请求级和会话级
-			// 根据客户端请求的生命周期级别选择加密方式
-			if keyLifecycle == "session" && len(sharedSecret) == 32 {
-				// 会话级：复用 S1，性能最高
-				if isClientProtocolV2(protocolVersion) {
-					encrypted, err = DynamicEncryptReuseV2(plaintext, sharedSecret, app.AppID, responseTimestamp)
-				} else {
-					encrypted, err = DynamicEncryptReuse(plaintext, sharedSecret, app.AppID, responseTimestamp)
-				}
-				// 设置响应头标记使用会话级
-				encWriter.ResponseWriter.Header().Set("X-Key-Lifecycle", "session")
-			} else {
-				// 请求级：每次生成新临时密钥，PFS 最高
-				if isClientProtocolV2(protocolVersion) {
-					encrypted, err = DynamicEncryptV2(plaintext, clientPubKeyStr, app.AppID, responseTimestamp)
-				} else {
-					encrypted, err = DynamicEncrypt(plaintext, clientPubKeyStr, app.AppID, responseTimestamp)
-				}
-				encWriter.ResponseWriter.Header().Set("X-Key-Lifecycle", "request")
-			}
-
-		default:
-			// 默认使用动态模式
-			if keyLifecycle == "session" && len(sharedSecret) == 32 {
-				if isClientProtocolV2(protocolVersion) {
-					encrypted, err = DynamicEncryptReuseV2(plaintext, sharedSecret, app.AppID, responseTimestamp)
-				} else {
-					encrypted, err = DynamicEncryptReuse(plaintext, sharedSecret, app.AppID, responseTimestamp)
-				}
-			} else {
-				if isClientProtocolV2(protocolVersion) {
-					encrypted, err = DynamicEncryptV2(plaintext, clientPubKeyStr, app.AppID, responseTimestamp)
-				} else {
-					encrypted, err = DynamicEncrypt(plaintext, clientPubKeyStr, app.AppID, responseTimestamp)
-				}
-			}
-		}
-
-		if err != nil || encrypted == nil {
-			kit.Logger.Error("响应加密失败",
-				zap.String("app_id", app.AppID),
-				zap.String("encryption_mode", app.EncryptionMode),
-				zap.Error(err))
-			encWriter.ResponseWriter.WriteHeader(encWriter.Status())
-			return
-		}
-
-		// 设置响应头
-		encWriter.ResponseWriter.Header().Set("Content-Type", "application/octet-stream")
-		encWriter.ResponseWriter.Header().Set("X-Encrypted", "true")
-		encWriter.ResponseWriter.Header().Set("X-Encryption-Mode", app.EncryptionMode)
-		encWriter.ResponseWriter.Header().Set("X-Timestamp", responseTimestamp)
-		if isClientProtocolV2(protocolVersion) {
-			encWriter.ResponseWriter.Header().Set("X-Client-Protocol", clientProtocolV2)
-		}
-		encWriter.ResponseWriter.Header().Del("Content-Length")
-
-		// 写入加密数据（Base64 编码，便于客户端处理）
-		encodedResponse := base64.StdEncoding.EncodeToString(encrypted)
-		encWriter.ResponseWriter.WriteHeader(encWriter.Status())
-		if _, err := encWriter.ResponseWriter.Write([]byte(encodedResponse)); err != nil {
-			kit.Logger.Warn("写入加密响应失败",
-				zap.String("app_id", app.AppID),
-				zap.Error(err),
-			)
-		}
+		return
 	}
+	app := appInterface.(*models.App)
+	protocolValue, _ := c.Get("client_protocol_version")
+	protocolVersion, _ := protocolValue.(string)
+	if isPlainClientEncryptionMode(app.EncryptionMode) {
+		c.Next()
+		return
+	}
+	keyLifecycle := c.GetHeader(keyLifecycleHeaderName)
+	if keyLifecycle == "" {
+		keyLifecycle = keyLifecycleRequest
+	}
+	clientEphemeralPubKey, _ := c.Get("client_ephemeral_pub_key")
+	clientPubKeyStr, _ := clientEphemeralPubKey.(string)
+	sharedSecretInterface, _ := c.Get("shared_secret")
+	sharedSecret, _ := sharedSecretInterface.([]byte)
+	if reason := validateResponseEncryptionContext(app, keyLifecycle, clientPubKeyStr, sharedSecret); reason != "" {
+		respondError(c, http.StatusBadRequest, reason)
+		return
+	}
+	encWriter := &EncryptedResponseWriter{ResponseWriter: c.Writer, body: bytes.NewBuffer(nil), app: app, nonce: c.GetHeader("X-Nonce"), status: c.Writer.Status()}
+	c.Writer = encWriter
+	c.Next()
+	writeEncryptedClientResponse(c, encWriter, app, protocolVersion, keyLifecycle, clientPubKeyStr, sharedSecret)
+}
+
+func writeEncryptedClientResponse(c *gin.Context, encWriter *EncryptedResponseWriter, app *models.App, protocolVersion, keyLifecycle, clientPubKey string, sharedSecret []byte) {
+	plaintext := encWriter.body.Bytes()
+	if len(plaintext) == 0 {
+		encWriter.ResponseWriter.WriteHeader(encWriter.Status())
+		return
+	}
+	plaintext = ApplyMappingWithContext(c.Request.Context(), app.AppID, plaintext)
+	responseTimestamp := fmt.Sprintf("%d", time.Now().Unix())
+	lightweightKey, _ := c.Get("lightweight_key")
+	key, _ := lightweightKey.(string)
+	result, err := encryptClientResponsePayload(plaintext, app, protocolVersion, keyLifecycle, clientPubKey, sharedSecret, key, responseTimestamp)
+	if err != nil || result.encrypted == nil {
+		kit.Logger.Error("响应加密失败", zap.String("app_id", app.AppID), zap.String("encryption_mode", app.EncryptionMode), zap.Error(err))
+		encWriter.ResponseWriter.WriteHeader(encWriter.Status())
+		return
+	}
+	if result.lifecycle != "" {
+		encWriter.ResponseWriter.Header().Set(keyLifecycleHeaderName, result.lifecycle)
+	}
+	setEncryptedResponseHeaders(encWriter.ResponseWriter, app.EncryptionMode, protocolVersion, responseTimestamp)
+	encodedResponse := base64.StdEncoding.EncodeToString(result.encrypted)
+	encWriter.ResponseWriter.WriteHeader(encWriter.Status())
+	if _, err := encWriter.ResponseWriter.Write([]byte(encodedResponse)); err != nil {
+		kit.Logger.Warn("写入加密响应失败", zap.String("app_id", app.AppID), zap.Error(err))
+	}
+}
+
+type clientResponseEncryptionResult struct {
+	encrypted []byte
+	lifecycle string
+}
+
+func encryptClientResponsePayload(plaintext []byte, app *models.App, protocolVersion, keyLifecycle, clientPubKey string, sharedSecret []byte, lightweightKey, timestamp string) (clientResponseEncryptionResult, error) {
+	switch app.EncryptionMode {
+	case "lightweight":
+		if isClientProtocolV2(protocolVersion) {
+			encrypted, err := LightweightEncryptV2(plaintext, lightweightKey, app.AppID, timestamp)
+			return clientResponseEncryptionResult{encrypted: encrypted}, err
+		}
+		encrypted, err := LightweightEncrypt(plaintext, lightweightKey, app.AppID, timestamp)
+		return clientResponseEncryptionResult{encrypted: encrypted}, err
+	case "static":
+		if isClientProtocolV2(protocolVersion) {
+			encrypted, err := StaticEncryptV2(plaintext, clientPubKey, app.AppID, timestamp)
+			return clientResponseEncryptionResult{encrypted: encrypted}, err
+		}
+		encrypted, err := StaticEncrypt(plaintext, clientPubKey, app.AppID, timestamp)
+		return clientResponseEncryptionResult{encrypted: encrypted}, err
+	case "dynamic":
+		return encryptDynamicClientResponse(plaintext, app.AppID, protocolVersion, keyLifecycle, clientPubKey, sharedSecret, timestamp, true)
+	default:
+		return encryptDynamicClientResponse(plaintext, app.AppID, protocolVersion, keyLifecycle, clientPubKey, sharedSecret, timestamp, false)
+	}
+}
+
+func encryptDynamicClientResponse(plaintext []byte, appID, protocolVersion, keyLifecycle, clientPubKey string, sharedSecret []byte, timestamp string, setLifecycle bool) (clientResponseEncryptionResult, error) {
+	if keyLifecycle == keyLifecycleSession && len(sharedSecret) == 32 {
+		if isClientProtocolV2(protocolVersion) {
+			encrypted, err := DynamicEncryptReuseV2(plaintext, sharedSecret, appID, timestamp)
+			return clientResponseEncryptionResult{encrypted: encrypted, lifecycle: lifecycleHeaderValue(setLifecycle, keyLifecycleSession)}, err
+		}
+		encrypted, err := DynamicEncryptReuse(plaintext, sharedSecret, appID, timestamp)
+		return clientResponseEncryptionResult{encrypted: encrypted, lifecycle: lifecycleHeaderValue(setLifecycle, keyLifecycleSession)}, err
+	}
+	if isClientProtocolV2(protocolVersion) {
+		encrypted, err := DynamicEncryptV2(plaintext, clientPubKey, appID, timestamp)
+		return clientResponseEncryptionResult{encrypted: encrypted, lifecycle: lifecycleHeaderValue(setLifecycle, keyLifecycleRequest)}, err
+	}
+	encrypted, err := DynamicEncrypt(plaintext, clientPubKey, appID, timestamp)
+	return clientResponseEncryptionResult{encrypted: encrypted, lifecycle: lifecycleHeaderValue(setLifecycle, keyLifecycleRequest)}, err
+}
+
+func lifecycleHeaderValue(enabled bool, value string) string {
+	if enabled {
+		return value
+	}
+	return ""
+}
+
+func setEncryptedResponseHeaders(writer http.ResponseWriter, encryptionMode, protocolVersion, timestamp string) {
+	header := writer.Header()
+	header.Set("Content-Type", "application/octet-stream")
+	header.Set("X-Encrypted", "true")
+	header.Set("X-Encryption-Mode", encryptionMode)
+	header.Set("X-Timestamp", timestamp)
+	if isClientProtocolV2(protocolVersion) {
+		header.Set("X-Client-Protocol", clientProtocolV2)
+	}
+	header.Del("Content-Length")
 }
 
 func requestSignBody(body []byte, responsePubKey string) []byte {
@@ -1299,27 +1247,14 @@ func responsePubKeyMode(mode string) bool {
 }
 
 func validateResponseEncryptionContext(app *models.App, keyLifecycle, clientPubKeyStr string, sharedSecret []byte) string {
-	switch app.EncryptionMode {
-	case "lightweight":
+	if app.EncryptionMode == "lightweight" {
 		return ""
-	case "static":
-		if !isBase64X25519PublicKey(clientPubKeyStr) {
-			return "缺少响应加密密钥"
-		}
-	case "dynamic":
-		if keyLifecycle == "session" && len(sharedSecret) == 32 {
-			return ""
-		}
-		if !isBase64X25519PublicKey(clientPubKeyStr) {
-			return "缺少响应加密密钥"
-		}
-	default:
-		if keyLifecycle == "session" && len(sharedSecret) == 32 {
-			return ""
-		}
-		if !isBase64X25519PublicKey(clientPubKeyStr) {
-			return "缺少响应加密密钥"
-		}
+	}
+	if app.EncryptionMode != "static" && keyLifecycle == keyLifecycleSession && len(sharedSecret) == 32 {
+		return ""
+	}
+	if !isBase64X25519PublicKey(clientPubKeyStr) {
+		return "缺少响应加密密钥"
 	}
 	return ""
 }

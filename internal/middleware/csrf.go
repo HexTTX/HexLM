@@ -67,7 +67,7 @@ func CSRFMiddleware() gin.HandlerFunc {
 		if !ok {
 			return
 		}
-		c.Header("X-CSRF-Token", csrfToken)
+		c.Header(CSRFTokenHeaderName, csrfToken)
 		if !validateCSRFToken(c, csrfToken) {
 			return
 		}
@@ -88,7 +88,7 @@ func isCSRFSafeMethod(method string) bool {
 func addExistingCSRFHeader(c *gin.Context) {
 	csrfToken, err := c.Cookie(CSRFTokenCookieName)
 	if err == nil && csrfToken != "" {
-		c.Header("X-CSRF-Token", csrfToken)
+		c.Header(CSRFTokenHeaderName, csrfToken)
 	}
 }
 

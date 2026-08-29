@@ -30,6 +30,8 @@ import (
 	"gorm.io/gorm"
 )
 
+const agentTokenAbuseEventType = "auth.token_abuse"
+
 // AgentAuthMiddleware 代理商认证中间件
 // 验证代理商身份并检查代理商状态
 func AgentAuthMiddleware() gin.HandlerFunc {
@@ -64,7 +66,7 @@ func parseAgentAuthClaims(c *gin.Context) (*kit.Claims, bool) {
 		return claims, true
 	}
 	kit.Logger.Warn("代理商认证失败：Token无效", zap.String("ip", c.ClientIP()), zap.Error(err))
-	alert.SendEvent("auth.token_abuse", alert.LevelWarning,
+	alert.SendEvent(agentTokenAbuseEventType, alert.LevelWarning,
 		"agent_invalid_token:"+c.ClientIP(), "Token 异常请求", "代理商认证失败：无效 Token",
 		alert.Field{Key: "ip", Value: c.ClientIP()}, alert.Field{Key: "error", Value: err.Error()})
 	c.JSON(http.StatusUnauthorized, gin.H{"error": "登录已过期，请重新登录"})
@@ -77,7 +79,7 @@ func requireAgentRole(c *gin.Context, claims *kit.Claims) bool {
 		return true
 	}
 	kit.Logger.Warn("代理商认证失败：角色不匹配", zap.String("user_id", claims.UserID), zap.String("role", claims.Role), zap.String("ip", c.ClientIP()))
-	alert.SendEvent("auth.token_abuse", alert.LevelWarning,
+	alert.SendEvent(agentTokenAbuseEventType, alert.LevelWarning,
 		"agent_role_mismatch:"+claims.UserID, "Token 异常请求", "代理商认证失败：角色不匹配",
 		alert.Field{Key: "user_id", Value: claims.UserID}, alert.Field{Key: "role", Value: claims.Role}, alert.Field{Key: "ip", Value: c.ClientIP()})
 	c.JSON(http.StatusForbidden, gin.H{"error": "无权访问此接口"})
@@ -97,7 +99,7 @@ func loadAgentForAuth(c *gin.Context, claims *kit.Claims) (*models.Agent, bool) 
 		return nil, false
 	}
 	kit.Logger.Warn("代理商认证失败：代理商不存在", zap.String("agent_id", claims.UserID), zap.String("ip", c.ClientIP()), zap.Error(err))
-	alert.SendEvent("auth.token_abuse", alert.LevelWarning,
+	alert.SendEvent(agentTokenAbuseEventType, alert.LevelWarning,
 		"agent_not_found:"+claims.UserID, "Token 异常请求", "代理商认证失败：代理商不存在",
 		alert.Field{Key: "agent_id", Value: claims.UserID}, alert.Field{Key: "ip", Value: c.ClientIP()})
 	c.JSON(http.StatusUnauthorized, gin.H{"error": "代理商不存在，请检查后重试"})
