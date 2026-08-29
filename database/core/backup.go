@@ -82,6 +82,10 @@ func backupSQLiteDatabaseBeforeMigrationWithPublisher(db *gorm.DB, snapshot func
 	if isMemoryDatabase(srcPath) {
 		return
 	}
+	backupSQLiteSnapshotFile(db, srcPath, snapshot, publish)
+}
+
+func backupSQLiteSnapshotFile(db *gorm.DB, srcPath string, snapshot func(*gorm.DB, string) error, publish func(string, string) error) {
 	if db == nil {
 		kit.Logger.Warn("pre-migration backup skipped: active sqlite connection is unavailable",
 			zap.String("path", srcPath),

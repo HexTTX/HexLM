@@ -1307,8 +1307,8 @@ func (s *ReconciliationService) closeUnclaimedShopOrderTx(tx *gorm.DB, order *mo
 	if err := s.releaseUnclaimedShopOrderReservations(tx, current, input.ReleaseProduct, now); err != nil {
 		return false, err
 	}
-	if err := models.CreateOrderAuditLog(tx, current, models.OrderAuditExpired,
-		input.AuditDetail, "system", "reconciliation", "system", "reconciliation", reconciliationLoopbackSource); err != nil {
+	if err := models.CreateOrderAuditLog(models.OrderAuditLogInput{DB: tx, Order: current, Action: models.OrderAuditExpired,
+		Detail: input.AuditDetail, OperatorID: "system", OperatorName: "reconciliation", OperatorType: "system", Source: "reconciliation", IP: reconciliationLoopbackSource}); err != nil {
 		return false, err
 	}
 	return true, nil
@@ -1387,8 +1387,8 @@ func (s *ReconciliationService) closeManagedShopOrderTx(tx *gorm.DB, current *mo
 			return err
 		}
 	}
-	if err := models.CreateOrderAuditLog(tx, current, models.OrderAuditExpired,
-		input.AuditDetail, "system", "reconciliation", "system", "reconciliation", reconciliationLoopbackSource); err != nil {
+	if err := models.CreateOrderAuditLog(models.OrderAuditLogInput{DB: tx, Order: current, Action: models.OrderAuditExpired,
+		Detail: input.AuditDetail, OperatorID: "system", OperatorName: "reconciliation", OperatorType: "system", Source: "reconciliation", IP: reconciliationLoopbackSource}); err != nil {
 		return err
 	}
 	current.Status = models.OrderStatusCancelled
@@ -1521,8 +1521,8 @@ func (s *ReconciliationService) markOrderPaidTx(tx *gorm.DB, order *models.Order
 	if err := consumePromotionUsageReservation(tx, order, paidAt); err != nil {
 		return false, err
 	}
-	return true, models.CreateOrderAuditLog(tx, order, models.OrderAuditPaid,
-		"对账系统自动补单", "system", "reconciliation", "system", "reconciliation", reconciliationLoopbackSource)
+	return true, models.CreateOrderAuditLog(models.OrderAuditLogInput{DB: tx, Order: order, Action: models.OrderAuditPaid,
+		Detail: "对账系统自动补单", OperatorID: "system", OperatorName: "reconciliation", OperatorType: "system", Source: "reconciliation", IP: reconciliationLoopbackSource})
 }
 
 func validateOrdinaryPaymentQueryAmount(order *models.Order, queryResp *payment.QueryOrderResponse) error {
@@ -1605,8 +1605,8 @@ func (s *ReconciliationService) markOrderClosedTx(tx *gorm.DB, order *models.Ord
 	if err := releasePromotionUsageReservation(tx, order, now); err != nil {
 		return false, false, err
 	}
-	return true, productSoldChanged, models.CreateOrderAuditLog(tx, order, models.OrderAuditExpired,
-		reason, "system", "reconciliation", "system", "reconciliation", reconciliationLoopbackSource)
+	return true, productSoldChanged, models.CreateOrderAuditLog(models.OrderAuditLogInput{DB: tx, Order: order, Action: models.OrderAuditExpired,
+		Detail: reason, OperatorID: "system", OperatorName: "reconciliation", OperatorType: "system", Source: "reconciliation", IP: reconciliationLoopbackSource})
 }
 
 // parseConfig 解析配置

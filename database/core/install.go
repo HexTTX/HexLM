@@ -33,6 +33,8 @@ var (
 	installMarkerMu  sync.Mutex
 )
 
+const databaseConnectionFailureMessage = "数据库连接失败"
+
 func getInstallLockPath() string {
 	return config.ResolvePath(filepath.Join("data", "install.lock"))
 }
@@ -171,7 +173,7 @@ func DetectInstallStatus() (bool, string) {
 	dbCfg := config.GetDatabaseConfig()
 	resolvedCfg, err := ResolveDatabaseConfig(dbCfg)
 	if err != nil {
-		return false, "数据库连接失败"
+		return false, databaseConnectionFailureMessage
 	}
 	dbCfg = resolvedCfg
 	if ok, message := validateInstallDatabaseConfig(dbCfg); !ok {
@@ -180,11 +182,11 @@ func DetectInstallStatus() (bool, string) {
 
 	db, err := OpenDatabaseWithConfig(dbCfg)
 	if err != nil {
-		return false, "数据库连接失败"
+		return false, databaseConnectionFailureMessage
 	}
 	sqlDB, err := db.DB()
 	if err != nil {
-		return false, "数据库连接失败"
+		return false, databaseConnectionFailureMessage
 	}
 	defer func() { _ = sqlDB.Close() }()
 

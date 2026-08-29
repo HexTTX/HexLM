@@ -87,31 +87,48 @@ const (
 	OrderAuditFulfillmentFailed = "FULFILLMENT_FAILED"   // 支付履约失败
 )
 
-// CreateOrderAuditLog 创建订单审计日志
-func CreateOrderAuditLog(db *gorm.DB, order *Order, action, detail string, operatorID, operatorName, operatorType, source, ip string) error {
-	log := newOrderAuditLog(order, action, detail, order.Status, order.Status, operatorID, operatorName, operatorType, source, ip)
-	return db.Create(log).Error
+// OrderAuditLogInput names the fields used to create an order audit record.
+// Keeping the database handle in the input makes the write contract explicit
+// without exposing a long positional argument list to callers.
+type OrderAuditLogInput struct {
+	DB           *gorm.DB
+	Order        *Order
+	Action       string
+	Detail       string
+	BeforeStatus string
+	AfterStatus  string
+	OperatorID   string
+	OperatorName string
+	OperatorType string
+	Source       string
+	IP           string
 }
 
-// CreateOrderAuditLogWithStatusChange 创建带状态变更的审计日志
-func CreateOrderAuditLogWithStatusChange(db *gorm.DB, order *Order, action, detail, beforeStatus, afterStatus string, operatorID, operatorName, operatorType, source, ip string) error {
-	log := newOrderAuditLog(order, action, detail, beforeStatus, afterStatus, operatorID, operatorName, operatorType, source, ip)
-	return db.Create(log).Error
+// CreateOrderAuditLog creates an audit record without a status transition.
+func CreateOrderAuditLog(input OrderAuditLogInput) error {
+	input.BeforeStatus = input.Order.Status
+	input.AfterStatus = input.Order.Status
+	return input.DB.Create(newOrderAuditLog(input)).Error
 }
 
-func newOrderAuditLog(order *Order, action, detail, beforeStatus, afterStatus, operatorID, operatorName, operatorType, source, ip string) *OrderAuditLog {
+// CreateOrderAuditLogWithStatusChange creates an audit record with a status transition.
+func CreateOrderAuditLogWithStatusChange(input OrderAuditLogInput) error {
+	return input.DB.Create(newOrderAuditLog(input)).Error
+}
+
+func newOrderAuditLog(input OrderAuditLogInput) *OrderAuditLog {
 	return &OrderAuditLog{
-		OrderID:      order.OrderID,
-		OrderNo:      order.OrderNo,
-		Action:       action,
-		Detail:       detail,
-		BeforeStatus: beforeStatus,
-		AfterStatus:  afterStatus,
-		OperatorID:   operatorID,
-		OperatorName: operatorName,
-		OperatorType: operatorType,
-		Source:       source,
-		IP:           ip,
-		AppID:        order.AppID,
+		OrderID:      input.Order.OrderID,
+		OrderNo:      input.Order.OrderNo,
+		Action:       input.Action,
+		Detail:       input.Detail,
+		BeforeStatus: input.BeforeStatus,
+		AfterStatus:  input.AfterStatus,
+		OperatorID:   input.OperatorID,
+		OperatorName: input.OperatorName,
+		OperatorType: input.OperatorType,
+		Source:       input.Source,
+		IP:           input.IP,
+		AppID:        input.Order.AppID,
 	}
 }

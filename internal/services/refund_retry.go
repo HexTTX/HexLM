@@ -575,19 +575,12 @@ func (s *RefundRetryService) completeRefundSuccess(refund *models.Refund, update
 			return err
 		}
 
-		return models.CreateOrderAuditLogWithStatusChange(
-			tx,
-			&order,
-			models.OrderAuditRefundCompleted,
-			fmt.Sprintf("退款成功，金额: %.2f", refund.RefundAmount),
-			beforeStatus,
-			models.OrderStatusRefunded,
-			"system",
-			"系统",
-			"system",
-			"cron",
-			"",
-		)
+		return models.CreateOrderAuditLogWithStatusChange(models.OrderAuditLogInput{
+			DB: tx, Order: &order, Action: models.OrderAuditRefundCompleted,
+			Detail: fmt.Sprintf("退款成功，金额: %.2f", refund.RefundAmount), BeforeStatus: beforeStatus,
+			AfterStatus: models.OrderStatusRefunded, OperatorID: "system", OperatorName: "系统",
+			OperatorType: "system", Source: "cron",
+		})
 	})
 	if err != nil {
 		return nil, err
@@ -818,19 +811,11 @@ func (s *RefundRetryService) createRefundRequestInTransaction(tx *gorm.DB, order
 	} else if result.RowsAffected == 0 {
 		return nil, ErrOrderStatusChanged
 	}
-	if err := models.CreateOrderAuditLogWithStatusChange(
-		tx,
-		order,
-		models.OrderAuditRefundRequested,
-		fmt.Sprintf("申请退款，金额: %.2f，原因: %s", amount, reason),
-		order.Status,
-		models.OrderStatusRefunding,
-		applicantID,
-		"",
-		"admin",
-		"api",
-		"",
-	); err != nil {
+	if err := models.CreateOrderAuditLogWithStatusChange(models.OrderAuditLogInput{
+		DB: tx, Order: order, Action: models.OrderAuditRefundRequested,
+		Detail: fmt.Sprintf("申请退款，金额: %.2f，原因: %s", amount, reason), BeforeStatus: order.Status,
+		AfterStatus: models.OrderStatusRefunding, OperatorID: applicantID, OperatorType: "admin", Source: "api",
+	}); err != nil {
 		return nil, err
 	}
 	return created, nil
@@ -1064,19 +1049,12 @@ func markManualReconciliationOrder(tx *gorm.DB, order *models.Order, now time.Ti
 }
 
 func createManualRefundAudit(tx *gorm.DB, order *models.Order, externalReference, reason, operatorID string) error {
-	return models.CreateOrderAuditLogWithStatusChange(
-		tx,
-		order,
-		models.OrderAuditRefundCompleted,
-		fmt.Sprintf("人工退款对账完成，外部参考: %s，原因: %s", externalReference, reason),
-		order.Status,
-		models.OrderStatusRefunded,
-		operatorID,
-		"",
-		"admin",
-		"manual_reconciliation",
-		"",
-	)
+	return models.CreateOrderAuditLogWithStatusChange(models.OrderAuditLogInput{
+		DB: tx, Order: order, Action: models.OrderAuditRefundCompleted,
+		Detail:       fmt.Sprintf("人工退款对账完成，外部参考: %s，原因: %s", externalReference, reason),
+		BeforeStatus: order.Status, AfterStatus: models.OrderStatusRefunded, OperatorID: operatorID,
+		OperatorType: "admin", Source: "manual_reconciliation",
+	})
 }
 
 func resolveManualRefundCase(tx *gorm.DB, orderID, refundID, externalReference, reason, operatorID string, now time.Time) error {

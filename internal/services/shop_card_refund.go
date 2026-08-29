@@ -109,9 +109,10 @@ func (s *ShopCardRefundService) createShopRefundRequest(tx *gorm.DB, input shopR
 	if err := s.prepareFreeze(tx, order, refund); err != nil {
 		return nil, err
 	}
-	if err := models.CreateOrderAuditLogWithStatusChange(tx, order, models.OrderAuditRefundRequested,
-		fmt.Sprintf("申请商城全额退款，金额: %.2f，原因: %s", amount, input.reason), order.Status,
-		models.OrderStatusRefunding, input.applicantID, "", "admin", "api", ""); err != nil {
+	if err := models.CreateOrderAuditLogWithStatusChange(models.OrderAuditLogInput{DB: tx, Order: order,
+		Action: models.OrderAuditRefundRequested, Detail: fmt.Sprintf("申请商城全额退款，金额: %.2f，原因: %s", amount, input.reason),
+		BeforeStatus: order.Status, AfterStatus: models.OrderStatusRefunding, OperatorID: input.applicantID,
+		OperatorType: "admin", Source: "api"}); err != nil {
 		return nil, err
 	}
 	if err := releaseShopAppLifecycle(tx, order.AppID, claimToken); err != nil {
@@ -581,9 +582,10 @@ func markShopRefundRetryExhausted(tx *gorm.DB, order *models.Order, refund *mode
 	} else if result.RowsAffected != 1 {
 		return nil, ErrOrderStatusChanged
 	}
-	if err := models.CreateOrderAuditLogWithStatusChange(tx, order, models.OrderAuditRefundCompleted,
-		"商城退款重试耗尽，转入人工处理", models.OrderStatusRefunding, models.OrderStatusRefundFailed,
-		"system", "系统", "system", "cron", ""); err != nil {
+	if err := models.CreateOrderAuditLogWithStatusChange(models.OrderAuditLogInput{DB: tx, Order: order,
+		Action: models.OrderAuditRefundCompleted, Detail: "商城退款重试耗尽，转入人工处理",
+		BeforeStatus: models.OrderStatusRefunding, AfterStatus: models.OrderStatusRefundFailed,
+		OperatorID: "system", OperatorName: "系统", OperatorType: "system", Source: "cron"}); err != nil {
 		return nil, err
 	}
 	if err := ensureShopRefundNotificationTx(tx, order, refund, ShopRefundFailedNotificationEvent, ShopRefundFailedNotificationTemplate, now); err != nil {
@@ -666,8 +668,10 @@ func (s *ShopCardRefundService) persistShopRefundSuccessTx(tx *gorm.DB, refundID
 	if err := revokeShopRefundFulfillment(tx, order, current.RefundID, now); err != nil {
 		return nil, err
 	}
-	if err := models.CreateOrderAuditLogWithStatusChange(tx, order, models.OrderAuditRefundCompleted,
-		"商城退款成功，卡密已撤销", before, models.OrderStatusRefunded, operatorID, operatorID, operatorType, source, ""); err != nil {
+	if err := models.CreateOrderAuditLogWithStatusChange(models.OrderAuditLogInput{DB: tx, Order: order,
+		Action: models.OrderAuditRefundCompleted, Detail: "商城退款成功，卡密已撤销", BeforeStatus: before,
+		AfterStatus: models.OrderStatusRefunded, OperatorID: operatorID, OperatorName: operatorID,
+		OperatorType: operatorType, Source: source}); err != nil {
 		return nil, err
 	}
 	if err := ensureShopRefundNotificationTx(tx, order, current, ShopRefundedNotificationEvent, ShopRefundedNotificationTemplate, now); err != nil {
@@ -843,7 +847,10 @@ func (s *ShopCardRefundService) persistManualShopRefundReconciliation(refund *mo
 	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, err
 	}
-	if err := models.CreateOrderAuditLogWithStatusChange(s.db, order, models.OrderAuditRefundCompleted, "人工商城退款对账完成，卡密已撤销", before, models.OrderStatusRefunded, operatorID, operatorID, "admin", "manual_reconciliation", ""); err != nil {
+	if err := models.CreateOrderAuditLogWithStatusChange(models.OrderAuditLogInput{DB: s.db, Order: order,
+		Action: models.OrderAuditRefundCompleted, Detail: "人工商城退款对账完成，卡密已撤销", BeforeStatus: before,
+		AfterStatus: models.OrderStatusRefunded, OperatorID: operatorID, OperatorName: operatorID,
+		OperatorType: "admin", Source: "manual_reconciliation"}); err != nil {
 		return nil, err
 	}
 	if err := resolveManualRefundCase(s.db, order.OrderID, refund.RefundID, externalReference, reason, operatorID, now); err != nil {
