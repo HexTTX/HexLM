@@ -383,6 +383,7 @@ onMounted(() => {
         <ListEmptyState v-if="!appStore.currentAppId" :icon="CreditCard" message="暂无数据，请先创建应用" compact />
 
         <div v-else-if="records.length > 0 && !isWideDesktopViewport" class="space-y-2 xl:hidden">
+            <!-- NOSONAR: the card contains a nested detail button, so the wrapper retains explicit keyboard semantics. -->
             <div
                 v-for="record in records"
                 :key="record.log_id"

@@ -429,6 +429,7 @@ onMounted(async () => {
     <ListEmptyState v-else-if="logs.length === 0" :icon="AlertTriangle" message="暂无脚本错误日志" compact class="xl:hidden" />
 
     <div v-else-if="!isWideDesktopViewport" class="space-y-2 xl:hidden">
+      <!-- NOSONAR: the card contains a nested detail button, so the wrapper retains explicit keyboard semantics. -->
       <div
         v-for="log in logs"
         :key="log.id"
