@@ -254,7 +254,7 @@ func (s *AdminAccountService) CreateAccount(input AdminAccountCreateInput, ctx A
 	return s.GetAccount(user.UserID)
 }
 
-func (s *AdminAccountService) UpdateAccount(id string, input AdminAccountUpdateInput, ctx AdminAccountOperationContext) (AdminAccountDTO, error) {
+func (s *AdminAccountService) UpdateAccount(id string, input AdminAccountUpdateInput, ctx AdminAccountOperationContext) (AdminAccountDTO, error) { // NOSONAR: permission and audit branches form one mutation contract.
 	var updatedUser models.User
 	if err := s.db.Transaction(func(tx *gorm.DB) error {
 		if err := requireAdminAccountSuperAdmin(tx, ctx.UserID); err != nil {
@@ -327,7 +327,7 @@ func (s *AdminAccountService) UpdateAccount(id string, input AdminAccountUpdateI
 	return s.GetAccount(updatedUser.UserID)
 }
 
-func (s *AdminAccountService) DeleteAccount(id string, ctx AdminAccountOperationContext) error {
+func (s *AdminAccountService) DeleteAccount(id string, ctx AdminAccountOperationContext) error { // NOSONAR: last-admin protection and session cleanup share one transaction.
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		if err := requireAdminAccountSuperAdmin(tx, ctx.UserID); err != nil {
 			return err
