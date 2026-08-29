@@ -262,7 +262,7 @@ func (s *AdminAccountService) UpdateAccount(id string, input AdminAccountUpdateI
 		}
 
 		var user models.User
-		if err := tx.Where("user_id = ?", id).First(&user).Error; err != nil {
+		if err := tx.Where(serviceUserIDScope, id).First(&user).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return ErrAdminAccountNotFound
 			}
@@ -336,7 +336,7 @@ func (s *AdminAccountService) DeleteAccount(id string, ctx AdminAccountOperation
 			return ErrAdminAccountCannotDeleteSelf
 		}
 		var user models.User
-		if err := tx.Where("user_id = ?", id).First(&user).Error; err != nil {
+		if err := tx.Where(serviceUserIDScope, id).First(&user).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return ErrAdminAccountNotFound
 			}
@@ -395,7 +395,7 @@ func (s *AdminAccountService) ResetPassword(id, newPassword string, ctx AdminAcc
 			return err
 		}
 		var user models.User
-		if err := tx.Where("user_id = ?", id).First(&user).Error; err != nil {
+		if err := tx.Where(serviceUserIDScope, id).First(&user).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return ErrAdminAccountNotFound
 			}
@@ -429,7 +429,7 @@ func (s *AdminAccountService) SetForcePasswordChange(id string, force bool, ctx 
 			return err
 		}
 		var user models.User
-		if err := tx.Where("user_id = ?", id).First(&user).Error; err != nil {
+		if err := tx.Where(serviceUserIDScope, id).First(&user).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return ErrAdminAccountNotFound
 			}
@@ -453,7 +453,7 @@ func (s *AdminAccountService) UnlockAccount(id string, ctx AdminAccountOperation
 			return err
 		}
 		var user models.User
-		if err := tx.Where("user_id = ?", id).First(&user).Error; err != nil {
+		if err := tx.Where(serviceUserIDScope, id).First(&user).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return ErrAdminAccountNotFound
 			}
@@ -499,7 +499,7 @@ func (s *AdminAccountService) ListAccountSessions(id string, ctx AdminAccountOpe
 	}
 
 	var sessions []models.Session
-	if err := s.db.Where("app_id = ? AND user_id = ?", models.AdminConsoleAppID, id).Order("created_at DESC, session_id ASC").Find(&sessions).Error; err != nil {
+	if err := s.db.Where(serviceAppUserScope, models.AdminConsoleAppID, id).Order(serviceCreatedAtDescSessionOrder).Find(&sessions).Error; err != nil {
 		return nil, err
 	}
 
@@ -670,7 +670,7 @@ func (s *AdminAccountService) findAccount(id string) (models.User, error) {
 
 func findAdminAccountByID(db *gorm.DB, id string) (models.User, error) {
 	var user models.User
-	if err := db.Where("user_id = ?", id).First(&user).Error; err != nil {
+	if err := db.Where(serviceUserIDScope, id).First(&user).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return models.User{}, ErrAdminAccountNotFound
 		}
@@ -681,7 +681,7 @@ func findAdminAccountByID(db *gorm.DB, id string) (models.User, error) {
 
 func requireAdminAccountSuperAdmin(db *gorm.DB, userID string) error {
 	var user models.User
-	if err := db.Where("user_id = ?", strings.TrimSpace(userID)).First(&user).Error; err != nil {
+	if err := db.Where(serviceUserIDScope, strings.TrimSpace(userID)).First(&user).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return ErrAdminAccountForbidden
 		}

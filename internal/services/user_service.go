@@ -95,7 +95,7 @@ func (s *UserService) checkExhaustedUsers() int {
 func (s *UserService) findExhaustedUsers() ([]models.LicenseUser, error) {
 	var users []models.LicenseUser
 	err := s.db.Model(&models.LicenseUser{}).
-		Joins("JOIN apps ON apps.app_id = license_users.app_id").
+		Joins(serviceJoinLicenseUsersApps).
 		Where("license_users.status = ? AND ((apps.billing_mode = ? AND license_users.is_unlimited_points = ? AND license_users.balance_points <= 0) OR (apps.billing_mode <> ? AND license_users.is_permanent = ? AND license_users.balance_time <= 0))",
 			models.UserStatusActive, "points", false, "points", false).
 		Find(&users).Error
@@ -105,7 +105,7 @@ func (s *UserService) findExhaustedUsers() ([]models.LicenseUser, error) {
 func (s *UserService) expireUsers(users []models.LicenseUser) (int64, error) {
 	userIDs := licenseUserIDs(users)
 	result := s.db.Model(&models.LicenseUser{}).
-		Where("user_id IN ?", userIDs).
+		Where(serviceUserIDsScope, userIDs).
 		Update("status", models.UserStatusExpired)
 	return result.RowsAffected, result.Error
 }
@@ -157,7 +157,7 @@ func (s *UserService) clearExpiredVerifyCodes(now time.Time) int {
 		func(expiredVerifyUsers []models.LicenseUser) int {
 			userIDs := licenseUserIDs(expiredVerifyUsers)
 			updateResult := s.db.Model(&models.LicenseUser{}).
-				Where("user_id IN ?", userIDs).
+				Where(serviceUserIDsScope, userIDs).
 				Updates(map[string]interface{}{
 					"pending_verify_code":    nil,
 					"pending_verify_expires": nil,
@@ -188,7 +188,7 @@ func (s *UserService) clearExpiredResetLocks(now time.Time) int {
 		func(expiredResetLockUsers []models.LicenseUser) int {
 			userIDs := licenseUserIDs(expiredResetLockUsers)
 			updateResult := s.db.Model(&models.LicenseUser{}).
-				Where("user_id IN ?", userIDs).
+				Where(serviceUserIDsScope, userIDs).
 				Updates(map[string]interface{}{
 					"reset_locked_until": nil,
 					"reset_fail_count":   0,
@@ -219,7 +219,7 @@ func (s *UserService) resetDailyUnbindCount(now time.Time) int {
 		func(resetUnbindUsers []models.LicenseUser) int {
 			userIDs := licenseUserIDs(resetUnbindUsers)
 			updateResult := s.db.Model(&models.LicenseUser{}).
-				Where("user_id IN ?", userIDs).
+				Where(serviceUserIDsScope, userIDs).
 				Update("unbind_count_today", 0)
 
 			if updateResult.Error != nil {
@@ -305,7 +305,7 @@ func (s *UserService) FreezeUser(userID string, duration time.Duration, reason s
 		return err
 	}
 	if err := s.db.Model(&models.LicenseUser{}).
-		Where("user_id = ?", userID).
+		Where(serviceUserIDScope, userID).
 		Updates(map[string]interface{}{
 			"status":       models.UserStatusFrozen,
 			"locked_until": &lockedUntil,
@@ -320,7 +320,7 @@ func (s *UserService) FreezeUser(userID string, duration time.Duration, reason s
 func (s *UserService) UnfreezeUser(userID string) error {
 	// 查询用户余额决定恢复状态
 	var user models.LicenseUser
-	if err := s.db.Where("user_id = ?", userID).First(&user).Error; err != nil {
+	if err := s.db.Where(serviceUserIDScope, userID).First(&user).Error; err != nil {
 		return err
 	}
 
@@ -368,7 +368,7 @@ func (s *UserService) effectiveUserStatus(user models.LicenseUser) string {
 // GetUserByID 根据ID获取用户
 func (s *UserService) GetUserByID(userID string) (*models.LicenseUser, error) {
 	var user models.LicenseUser
-	if err := s.db.Where("user_id = ?", userID).First(&user).Error; err != nil {
+	if err := s.db.Where(serviceUserIDScope, userID).First(&user).Error; err != nil {
 		return nil, err
 	}
 	return &user, nil
@@ -390,7 +390,7 @@ func (s *UserService) UpdateUserBalance(userID string, timeDelta, pointsDelta in
 		return err
 	}
 	if err := s.db.Model(&models.LicenseUser{}).
-		Where("user_id = ?", userID).
+		Where(serviceUserIDScope, userID).
 		Updates(map[string]interface{}{
 			"balance_time":   gorm.Expr("balance_time + ?", timeDelta),
 			"balance_points": gorm.Expr("balance_points + ?", pointsDelta),
@@ -433,7 +433,7 @@ func (s *UserService) DeductUserPoints(userID string, points int) error {
 
 func (s *UserService) loadUserCacheIdentity(userID string) (*models.LicenseUser, error) {
 	var user models.LicenseUser
-	if err := s.db.Select("user_id", "app_id", "username").Where("user_id = ?", userID).First(&user).Error; err != nil {
+	if err := s.db.Select("user_id", "app_id", "username").Where(serviceUserIDScope, userID).First(&user).Error; err != nil {
 		return nil, err
 	}
 	return &user, nil

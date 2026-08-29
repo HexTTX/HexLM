@@ -102,7 +102,11 @@ var (
 	ErrOrderFulfillmentRecovering = errors.New("order fulfillment is awaiting recovery")
 )
 
-const orderServiceOrderIDScope = "order_id = ?"
+const (
+	orderServiceOrderIDScope     = "order_id = ?"
+	orderServiceAppStatusScope   = "app_id IN ? AND status = ?"
+	orderServiceOrderStatusScope = "order_id = ? AND status = ?"
+)
 
 var (
 	ErrManualOrderStatus     = errors.New("manual order creation requires pending status")
@@ -211,23 +215,23 @@ func (s *OrderService) GetOrderStats(appIDs []string, today time.Time) (AdminOrd
 	if err := s.db.Model(&models.Order{}).Where("app_id IN ?", appIDs).Count(&stats.Total).Error; err != nil {
 		return stats, err
 	}
-	if err := s.db.Model(&models.Order{}).Where("app_id IN ? AND status = ?", appIDs, models.OrderStatusPending).Count(&stats.Pending).Error; err != nil {
+	if err := s.db.Model(&models.Order{}).Where(orderServiceAppStatusScope, appIDs, models.OrderStatusPending).Count(&stats.Pending).Error; err != nil {
 		return stats, err
 	}
-	if err := s.db.Model(&models.Order{}).Where("app_id IN ? AND status = ?", appIDs, models.OrderStatusPaid).Count(&stats.Paid).Error; err != nil {
+	if err := s.db.Model(&models.Order{}).Where(orderServiceAppStatusScope, appIDs, models.OrderStatusPaid).Count(&stats.Paid).Error; err != nil {
 		return stats, err
 	}
-	if err := s.db.Model(&models.Order{}).Where("app_id IN ? AND status = ?", appIDs, models.OrderStatusCompleted).Count(&stats.Completed).Error; err != nil {
+	if err := s.db.Model(&models.Order{}).Where(orderServiceAppStatusScope, appIDs, models.OrderStatusCompleted).Count(&stats.Completed).Error; err != nil {
 		return stats, err
 	}
-	if err := s.db.Model(&models.Order{}).Where("app_id IN ? AND status = ?", appIDs, models.OrderStatusRefunded).Count(&stats.Refunded).Error; err != nil {
+	if err := s.db.Model(&models.Order{}).Where(orderServiceAppStatusScope, appIDs, models.OrderStatusRefunded).Count(&stats.Refunded).Error; err != nil {
 		return stats, err
 	}
-	if err := s.db.Model(&models.Order{}).Where("app_id IN ? AND status = ?", appIDs, models.OrderStatusCancelled).Count(&stats.Cancelled).Error; err != nil {
+	if err := s.db.Model(&models.Order{}).Where(orderServiceAppStatusScope, appIDs, models.OrderStatusCancelled).Count(&stats.Cancelled).Error; err != nil {
 		return stats, err
 	}
 	if err := s.db.Model(&models.Order{}).
-		Where("app_id IN ? AND status = ?", appIDs, models.OrderStatusCompleted).
+		Where(serviceAppIDsStatusScope, appIDs, models.OrderStatusCompleted).
 		Select("COALESCE(SUM(total_amount), 0)").
 		Scan(&stats.TotalAmount).Error; err != nil {
 		return stats, err
@@ -265,7 +269,7 @@ func (s *OrderService) StartRecharging(orderID string) (bool, error) {
 	}
 
 	result := s.db.Model(&models.Order{}).
-		Where("order_id = ? AND status = ?", orderID, models.OrderStatusPaid).
+		Where(orderServiceOrderStatusScope, orderID, models.OrderStatusPaid).
 		Update("status", models.OrderStatusRecharging)
 
 	if result.Error != nil {
@@ -302,7 +306,7 @@ func (s *OrderService) FinishRecharging(orderID string, success bool) error {
 	}
 
 	result := s.db.Model(&models.Order{}).
-		Where("order_id = ? AND status = ?", orderID, models.OrderStatusRecharging).
+		Where(orderServiceOrderStatusScope, orderID, models.OrderStatusRecharging).
 		Update("status", newStatus)
 	if result.Error != nil {
 		return result.Error
@@ -409,7 +413,7 @@ func markAutoDeliveryOrderPaid(tx *gorm.DB, order *models.Order, adminRemark str
 		updates["admin_remark"] = adminRemark
 	}
 	result := tx.Model(&models.Order{}).
-		Where("order_id = ? AND status = ?", order.OrderID, models.OrderStatusPending).
+		Where(orderServiceOrderStatusScope, order.OrderID, models.OrderStatusPending).
 		Updates(updates)
 	if result.Error != nil {
 		return result.Error
@@ -522,7 +526,7 @@ func (s *OrderService) updateOrderDeliveryState(tx *gorm.DB, order *models.Order
 	}
 
 	result := tx.Model(&models.Order{}).
-		Where("order_id = ? AND status = ?", deliveredOrder.OrderID, models.OrderStatusPaid).
+		Where(orderServiceOrderStatusScope, deliveredOrder.OrderID, models.OrderStatusPaid).
 		Updates(updates)
 	if result.Error != nil {
 		return result.Error
@@ -791,7 +795,7 @@ func (s *OrderService) UpdateOrderWithExpectedStatus(order *models.Order, expect
 		return ErrShopOrderStateManaged
 	}
 	result := s.db.Model(&models.Order{}).
-		Where("order_id = ? AND status = ?", order.OrderID, expectedStatus).
+		Where(orderServiceOrderStatusScope, order.OrderID, expectedStatus).
 		Updates(updates)
 	if result.Error != nil {
 		return result.Error
@@ -848,7 +852,7 @@ func (s *OrderService) ClearOrderStatsCache(appID string) {
 func (s *OrderService) orderAppIDWithStatus(orderID, status string) (string, bool, error) {
 	var order models.Order
 	result := s.db.Select("app_id").
-		Where("order_id = ? AND status = ?", orderID, status).
+		Where(orderServiceOrderStatusScope, orderID, status).
 		First(&order)
 	if errors.Is(result.Error, gorm.ErrRecordNotFound) {
 		return "", false, nil

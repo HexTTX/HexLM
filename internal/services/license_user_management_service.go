@@ -111,7 +111,7 @@ func (s *LicenseUserManagementService) WithContext(ctx context.Context) *License
 // ListOwnerAppIDs 查询管理员名下应用 ID。
 func (s *LicenseUserManagementService) ListOwnerAppIDs(userID string) ([]string, error) {
 	var appIDs []string
-	err := s.db.Model(&models.App{}).Where("user_id = ?", userID).Pluck("app_id", &appIDs).Error
+	err := s.db.Model(&models.App{}).Where(serviceUserIDScope, userID).Pluck("app_id", &appIDs).Error
 	return appIDs, err
 }
 
@@ -123,7 +123,7 @@ func (s *LicenseUserManagementService) SyncExhaustedLicenseUsers(appIDs []string
 
 	var userIDs []string
 	if err := s.db.Model(&models.LicenseUser{}).
-		Joins("JOIN apps ON apps.app_id = license_users.app_id").
+		Joins(serviceJoinLicenseUsersApps).
 		Where("license_users.app_id IN ? AND license_users.status = ? AND ("+licenseUserManagementEffectiveExpiredCondition()+")", appIDs, models.UserStatusActive).
 		Pluck("license_users.user_id", &userIDs).Error; err != nil {
 		return err
@@ -137,7 +137,7 @@ func (s *LicenseUserManagementService) SyncExhaustedLicenseUsers(appIDs []string
 		return err
 	}
 	if err := s.db.Model(&models.LicenseUser{}).
-		Where("user_id IN ?", userIDs).
+		Where(serviceUserIDsScope, userIDs).
 		Update("status", models.UserStatusExpired).Error; err != nil {
 		return err
 	}
@@ -259,7 +259,7 @@ func (s *LicenseUserManagementService) GetLicenseUserStats(appIDs []string, now 
 	}
 	var effective effectiveStatusStats
 	if err := s.db.Model(&models.LicenseUser{}).
-		Joins("JOIN apps ON apps.app_id = license_users.app_id").
+		Joins(serviceJoinLicenseUsersApps).
 		Select(`
 			COALESCE(SUM(CASE WHEN license_users.status = ? AND NOT (`+licenseUserManagementEffectiveExpiredCondition()+`) THEN 1 ELSE 0 END), 0) AS active,
 			COALESCE(SUM(CASE WHEN license_users.status = ? OR (license_users.status = ? AND (`+licenseUserManagementEffectiveExpiredCondition()+`)) THEN 1 ELSE 0 END), 0) AS expired`,
@@ -284,7 +284,7 @@ func (s *LicenseUserManagementService) GetLicenseUserStats(appIDs []string, now 
 // GetLicenseUser 获取单个终端用户。
 func (s *LicenseUserManagementService) GetLicenseUser(id string) (*models.LicenseUser, error) {
 	var user models.LicenseUser
-	if err := s.db.Where("user_id = ?", id).First(&user).Error; err != nil {
+	if err := s.db.Where(serviceUserIDScope, id).First(&user).Error; err != nil {
 		return nil, err
 	}
 	return &user, nil
@@ -441,7 +441,7 @@ func (s *LicenseUserManagementService) GrantTrial(user *models.LicenseUser, time
 	var updated models.LicenseUser
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		var current models.LicenseUser
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("user_id = ?", user.UserID).First(&current).Error; err != nil {
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where(serviceUserIDScope, user.UserID).First(&current).Error; err != nil {
 			return err
 		}
 		beforeTime, beforePoints := current.BalanceTime, current.BalancePoints
@@ -458,10 +458,10 @@ func (s *LicenseUserManagementService) GrantTrial(user *models.LicenseUser, time
 		if current.Status == models.UserStatusExpired {
 			updates["status"] = models.UserStatusActive
 		}
-		if err := tx.Model(&models.LicenseUser{}).Where("user_id = ?", current.UserID).Updates(updates).Error; err != nil {
+		if err := tx.Model(&models.LicenseUser{}).Where(serviceUserIDScope, current.UserID).Updates(updates).Error; err != nil {
 			return err
 		}
-		if err := tx.Where("user_id = ?", current.UserID).First(&updated).Error; err != nil {
+		if err := tx.Where(serviceUserIDScope, current.UserID).First(&updated).Error; err != nil {
 			return err
 		}
 		return tx.Create(&models.BalanceLog{
@@ -497,11 +497,11 @@ func (s *LicenseUserManagementService) DeleteLicenseUser(user *models.LicenseUse
 			return err
 		}
 		if err := tx.Model(&models.Session{}).
-			Where("user_id = ?", user.UserID).
+			Where(serviceUserIDScope, user.UserID).
 			Pluck("session_token", &sessionTokens).Error; err != nil {
 			return err
 		}
-		if err := tx.Where("user_id = ?", user.UserID).Delete(&models.Session{}).Error; err != nil {
+		if err := tx.Where(serviceUserIDScope, user.UserID).Delete(&models.Session{}).Error; err != nil {
 			return err
 		}
 		if err := tx.Where("license_user_id = ?", user.UserID).Delete(&models.UserStorage{}).Error; err != nil {
@@ -585,7 +585,7 @@ func (s *LicenseUserManagementService) applyBatchLicenseUserAction(userIDs []str
 }
 
 func (s *LicenseUserManagementService) updateBatchLicenseUserEntitlement(userIDs []string, action string, value int) error {
-	query := s.db.Model(&models.LicenseUser{}).Where("user_id IN ?", userIDs)
+	query := s.db.Model(&models.LicenseUser{}).Where(serviceUserIDsScope, userIDs)
 	switch action {
 	case "add_time":
 		return query.Where("is_unlimited_points = ?", false).
@@ -705,7 +705,7 @@ func (s *LicenseUserManagementService) SuspendLicenseUser(user *models.LicenseUs
 	var sessionTokens []string
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		var current models.LicenseUser
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("user_id = ?", user.UserID).First(&current).Error; err != nil {
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where(serviceUserIDScope, user.UserID).First(&current).Error; err != nil {
 			return err
 		}
 		if current.Status != models.UserStatusActive && current.Status != models.UserStatusExpired {
@@ -747,7 +747,7 @@ func (s *LicenseUserManagementService) UnfreezeLicenseUser(user *models.LicenseU
 	var newStatus string
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		var current models.LicenseUser
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("user_id = ?", user.UserID).First(&current).Error; err != nil {
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where(serviceUserIDScope, user.UserID).First(&current).Error; err != nil {
 			return err
 		}
 		if current.Status != models.UserStatusFrozen {
@@ -769,7 +769,7 @@ func (s *LicenseUserManagementService) UnfreezeLicenseUser(user *models.LicenseU
 		if result.RowsAffected != 1 {
 			return ErrLicenseUserManagementNotFrozen
 		}
-		return tx.Where("user_id = ?", current.UserID).First(&updated).Error
+		return tx.Where(serviceUserIDScope, current.UserID).First(&updated).Error
 	})
 	if err != nil {
 		return "", err
@@ -789,17 +789,17 @@ func (s *LicenseUserManagementService) AddUnbindQuota(user *models.LicenseUser, 
 }
 
 func (s *LicenseUserManagementService) batchUpdateStatus(userIDs []string, status string) error {
-	return s.db.Model(&models.LicenseUser{}).Where("user_id IN ?", userIDs).Update("status", status).Error
+	return s.db.Model(&models.LicenseUser{}).Where(serviceUserIDsScope, userIDs).Update("status", status).Error
 }
 
 func (s *LicenseUserManagementService) batchUpdateStatusAndRevokeSessions(userIDs []string, status string) ([]string, error) {
 	var sessionTokens []string
 	err := s.db.Transaction(func(tx *gorm.DB) error {
-		if err := lockLicenseUsersBeforeSessionMutation(tx, "user_id IN ?", userIDs); err != nil {
+		if err := lockLicenseUsersBeforeSessionMutation(tx, serviceUserIDsScope, userIDs); err != nil {
 			return err
 		}
 		if err := tx.Model(&models.LicenseUser{}).
-			Where("user_id IN ?", userIDs).
+			Where(serviceUserIDsScope, userIDs).
 			Update("status", status).Error; err != nil {
 			return err
 		}
@@ -816,21 +816,21 @@ func (s *LicenseUserManagementService) batchUpdateStatusAndRevokeSessions(userID
 func (s *LicenseUserManagementService) batchDeleteUsers(userIDs []string) error {
 	var sessionTokens []string
 	err := s.db.Transaction(func(tx *gorm.DB) error {
-		if err := lockLicenseUsersBeforeSessionMutation(tx, "user_id IN ?", userIDs); err != nil {
+		if err := lockLicenseUsersBeforeSessionMutation(tx, serviceUserIDsScope, userIDs); err != nil {
 			return err
 		}
 		if err := tx.Model(&models.Session{}).
-			Where("user_id IN ?", userIDs).
+			Where(serviceUserIDsScope, userIDs).
 			Pluck("session_token", &sessionTokens).Error; err != nil {
 			return err
 		}
-		if err := tx.Where("user_id IN ?", userIDs).Delete(&models.Session{}).Error; err != nil {
+		if err := tx.Where(serviceUserIDsScope, userIDs).Delete(&models.Session{}).Error; err != nil {
 			return err
 		}
 		if err := tx.Where("license_user_id IN ?", userIDs).Delete(&models.UserStorage{}).Error; err != nil {
 			return err
 		}
-		return tx.Where("user_id IN ?", userIDs).Delete(&models.LicenseUser{}).Error
+		return tx.Where(serviceUserIDsScope, userIDs).Delete(&models.LicenseUser{}).Error
 	})
 	if err != nil {
 		return err
@@ -844,7 +844,7 @@ func (s *LicenseUserManagementService) sessionAuthCacheUsersByIDs(userIDs []stri
 		return nil, nil
 	}
 	var users []models.LicenseUser
-	if err := s.db.Select("user_id", "app_id", "username").Where("user_id IN ?", userIDs).Find(&users).Error; err != nil {
+	if err := s.db.Select("user_id", "app_id", "username").Where(serviceUserIDsScope, userIDs).Find(&users).Error; err != nil {
 		return nil, err
 	}
 	return users, nil
@@ -923,11 +923,11 @@ func applyLicenseUserManagementStatusFilter(query *gorm.DB, status string) *gorm
 	switch status {
 	case models.UserStatusActive:
 		return query.
-			Joins("JOIN apps ON apps.app_id = license_users.app_id").
+			Joins(serviceJoinLicenseUsersApps).
 			Where("license_users.status = ? AND NOT ("+licenseUserManagementEffectiveExpiredCondition()+")", models.UserStatusActive)
 	case models.UserStatusExpired:
 		return query.
-			Joins("JOIN apps ON apps.app_id = license_users.app_id").
+			Joins(serviceJoinLicenseUsersApps).
 			Where("license_users.status = ? OR (license_users.status = ? AND ("+licenseUserManagementEffectiveExpiredCondition()+"))", models.UserStatusExpired, models.UserStatusActive)
 	default:
 		return query.Where("license_users.status = ?", status)

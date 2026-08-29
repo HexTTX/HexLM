@@ -1,0 +1,25 @@
+package services
+
+// Shared query fragments keep service predicates consistent and avoid
+// scattering identical SQL literals across maintenance-heavy services.
+const (
+	serviceAppIDScope                = "app_id = ?"
+	serviceAppUserScope              = "app_id = ? AND user_id = ?"
+	serviceUserAppScope              = "user_id = ? AND app_id = ?"
+	serviceAppIDsStatusScope         = "app_id IN ? AND status = ?"
+	serviceUserIDScope               = "user_id = ?"
+	serviceUserIDsScope              = "user_id IN ?"
+	serviceUserIDsAgentScope         = "user_id IN ? AND agent_id = ?"
+	serviceUserIDsStatusScope        = "user_id IN ? AND status = ?"
+	serviceSessionIDScope            = "session_id = ?"
+	serviceCreatedAtDescOrder        = "created_at DESC"
+	serviceCreatedAtDescSessionOrder = "created_at DESC, session_id ASC"
+	serviceTaskNameScope             = "task_name = ?"
+	serviceOrderIDStatusScope        = "order_id = ? AND status = ?"
+	serviceAppUserStatusScope        = "app_id = ? AND user_id = ? AND status = ?"
+	serviceSessionOnlineScope        = "app_id = ? AND user_id = ? AND status = ? AND last_heartbeat_at > ?"
+	serviceCardsStatusScope          = "cards.status = ?"
+	serviceSumTotalAmountExpression  = "COALESCE(SUM(total_amount), 0)"
+	serviceJoinLicenseUsersApps      = "JOIN apps ON apps.app_id = license_users.app_id"
+	serviceIDUserScope               = "id = ? AND user_id = ?"
+)

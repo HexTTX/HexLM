@@ -248,7 +248,7 @@ func (s *ReconciliationService) recordReconciliationStart(startedAt time.Time) e
 		"error_count":   0,
 		"error_summary": "",
 	}
-	return s.db.Where("task_name = ?", state.TaskName).
+	return s.db.Where(serviceTaskNameScope, state.TaskName).
 		Assign(updates).
 		FirstOrCreate(&state).Error
 }
@@ -277,7 +277,7 @@ func (s *ReconciliationService) recordReconciliationFinish(report *Reconciliatio
 	}
 
 	if err := s.db.Model(&models.PaymentReconciliationState{}).
-		Where("task_name = ?", models.PaymentReconciliationTaskOrders).
+		Where(serviceTaskNameScope, models.PaymentReconciliationTaskOrders).
 		Updates(updates).Error; err != nil {
 		return err
 	}
@@ -1732,7 +1732,7 @@ func (s *ReconciliationService) GetReconciliationStats() (map[string]interface{}
 
 	var lastState *models.PaymentReconciliationState
 	var state models.PaymentReconciliationState
-	if err := s.db.Where("task_name = ?", models.PaymentReconciliationTaskOrders).First(&state).Error; err == nil {
+	if err := s.db.Where(serviceTaskNameScope, models.PaymentReconciliationTaskOrders).First(&state).Error; err == nil {
 		lastState = &state
 	}
 

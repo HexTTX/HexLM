@@ -346,7 +346,7 @@ func (s *SessionService) kickSameDeviceSessions(db *gorm.DB, app *models.App, us
 func (s *SessionService) enforceMaxInstances(db *gorm.DB, app *models.App, user *models.LicenseUser, onlineCutoff time.Time) error {
 	var currentOnlineCount int64
 	if err := db.Model(&models.Session{}).
-		Where("app_id = ? AND user_id = ? AND status = ? AND last_heartbeat_at > ?", app.AppID, user.UserID, models.SessionStatusOnline, onlineCutoff).
+		Where(serviceSessionOnlineScope, app.AppID, user.UserID, models.SessionStatusOnline, onlineCutoff).
 		Count(&currentOnlineCount).Error; err != nil {
 		return fmt.Errorf("count online sessions: %w", err)
 	}
@@ -389,7 +389,7 @@ func (s *SessionService) enforceSingleSignOn(db *gorm.DB, app *models.App, user 
 func (s *SessionService) kickOldestSessionsWithDB(db *gorm.DB, appID, userID string, count int, onlineCutoff time.Time) error {
 	var oldSessionIDs []string
 	if err := db.Model(&models.Session{}).
-		Where("app_id = ? AND user_id = ? AND status = ? AND last_heartbeat_at > ?", appID, userID, models.SessionStatusOnline, onlineCutoff).
+		Where(serviceSessionOnlineScope, appID, userID, models.SessionStatusOnline, onlineCutoff).
 		Order("last_heartbeat_at ASC").
 		Limit(count).
 		Pluck("session_id", &oldSessionIDs).Error; err != nil {
@@ -433,11 +433,11 @@ func (s *SessionService) generateSessionToken() (string, error) {
 // KickSession 踢出会话
 func (s *SessionService) KickSession(sessionID string) error {
 	var session models.Session
-	if err := s.db.Where("session_id = ?", sessionID).First(&session).Error; err != nil {
+	if err := s.db.Where(serviceSessionIDScope, sessionID).First(&session).Error; err != nil {
 		return err
 	}
 	if err := s.db.Model(&models.Session{}).
-		Where("session_id = ?", sessionID).
+		Where(serviceSessionIDScope, sessionID).
 		Update("status", models.SessionStatusOffline).Error; err != nil {
 		return err
 	}
@@ -473,7 +473,7 @@ func (s *SessionService) LogoutSessionWithSettlement(app *models.App, session *m
 	if app != nil && user != nil {
 		session.LastHeartbeatAt = now
 		if err := s.db.Model(&models.Session{}).
-			Where("session_id = ?", session.SessionID).
+			Where(serviceSessionIDScope, session.SessionID).
 			Update("last_heartbeat_at", now).Error; err != nil {
 			settlementErr = err
 		} else if settlement, err := NewUsageSettlementService(s.db).SettleTimeUsageWithTrigger(app, session, user, now, "logout"); err != nil {
@@ -679,7 +679,7 @@ func (s *SessionService) CountUserOnlineSessions(appID, userID string) (int64, e
 	timeout := s.onlineSessionCutoff(appID, time.Now())
 	var count int64
 	err := s.db.Model(&models.Session{}).
-		Where("app_id = ? AND user_id = ? AND status = ? AND last_heartbeat_at > ?", appID, userID, models.SessionStatusOnline, timeout).
+		Where(serviceSessionOnlineScope, appID, userID, models.SessionStatusOnline, timeout).
 		Count(&count).Error
 	return count, err
 }
@@ -705,7 +705,7 @@ func sessionOnlineCutoff(heartbeatInterval int, now time.Time) time.Time {
 // GetSessionByID 根据ID获取会话
 func (s *SessionService) GetSessionByID(sessionID string) (*models.Session, error) {
 	var session models.Session
-	if err := s.db.Where("session_id = ?", sessionID).First(&session).Error; err != nil {
+	if err := s.db.Where(serviceSessionIDScope, sessionID).First(&session).Error; err != nil {
 		return nil, err
 	}
 	return &session, nil
@@ -1197,13 +1197,13 @@ func (s *SessionService) UnbindDevice(app *models.App, user *models.LicenseUser,
 
 	var offlineTokens []string
 	if err := tx.Model(&models.Session{}).
-		Where("app_id = ? AND user_id = ?", app.AppID, user.UserID).
+		Where(serviceAppUserScope, app.AppID, user.UserID).
 		Pluck("session_token", &offlineTokens).Error; err != nil {
 		tx.Rollback()
 		return err
 	}
 	if err := tx.Model(&models.Session{}).
-		Where("app_id = ? AND user_id = ?", app.AppID, user.UserID).
+		Where(serviceAppUserScope, app.AppID, user.UserID).
 		Update("status", models.SessionStatusOffline).Error; err != nil {
 		tx.Rollback()
 		return err
@@ -1461,12 +1461,12 @@ func (s *SessionService) persistDeviceSwitch(tx *gorm.DB, persistence deviceSwit
 
 	var offlineTokens []string
 	if err := tx.Model(&models.Session{}).
-		Where("app_id = ? AND user_id = ?", persistence.app.AppID, persistence.user.UserID).
+		Where(serviceAppUserScope, persistence.app.AppID, persistence.user.UserID).
 		Pluck("session_token", &offlineTokens).Error; err != nil {
 		return nil, err
 	}
 	if err := tx.Model(&models.Session{}).
-		Where("app_id = ? AND user_id = ?", persistence.app.AppID, persistence.user.UserID).
+		Where(serviceAppUserScope, persistence.app.AppID, persistence.user.UserID).
 		Update("status", models.SessionStatusOffline).Error; err != nil {
 		return nil, err
 	}
@@ -1647,7 +1647,7 @@ func (s *SessionService) adminSessionAppIDs(userID, appID string) ([]string, err
 	if appID != "" {
 		var ownedAppID string
 		if err := s.db.Model(&models.App{}).
-			Where("app_id = ? AND user_id = ?", appID, userID).
+			Where(serviceAppUserScope, appID, userID).
 			Pluck("app_id", &ownedAppID).Error; err != nil {
 			return nil, err
 		}

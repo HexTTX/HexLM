@@ -239,7 +239,7 @@ func (s *LogManagementService) CreateOperationLog(log *models.OperationLog) erro
 
 func (s *LogManagementService) ListOperationLogs(userID string, filters OperationLogFilters, page, pageSize int) (*OperationLogListResult, error) {
 	page, pageSize = normalizeLogPage(page, pageSize)
-	query := s.db.Model(&models.OperationLog{}).Where("user_id = ?", userID)
+	query := s.db.Model(&models.OperationLog{}).Where(serviceUserIDScope, userID)
 	switch filters.Scope {
 	case "global":
 		query = query.Where("app_id = ?", "")
@@ -288,7 +288,7 @@ func (s *LogManagementService) ListOperationLogs(userID string, filters Operatio
 	}
 
 	var items []models.OperationLog
-	if err := query.Order("created_at DESC").Offset((page - 1) * pageSize).Limit(pageSize).Find(&items).Error; err != nil {
+	if err := query.Order(serviceCreatedAtDescOrder).Offset((page - 1) * pageSize).Limit(pageSize).Find(&items).Error; err != nil {
 		return nil, err
 	}
 	dtos, err := newOperationLogDTOs(s.db, items)
@@ -321,7 +321,7 @@ func (s *LogManagementService) ListActivationLogs(userID string, filters Activat
 	}
 
 	var items []models.ActivationLog
-	if err := query.Order("created_at DESC").Offset((page - 1) * pageSize).Limit(pageSize).Find(&items).Error; err != nil {
+	if err := query.Order(serviceCreatedAtDescOrder).Offset((page - 1) * pageSize).Limit(pageSize).Find(&items).Error; err != nil {
 		return nil, err
 	}
 	return &ActivationLogListResult{Total: total, Items: newActivationLogDTOs(items)}, nil
@@ -420,7 +420,7 @@ func (s *LogManagementService) ListBalanceLogs(userID string, filters BalanceLog
 	}
 
 	var items []models.BalanceLog
-	if err := query.Order("created_at DESC").Offset((page - 1) * pageSize).Limit(pageSize).Find(&items).Error; err != nil {
+	if err := query.Order(serviceCreatedAtDescOrder).Offset((page - 1) * pageSize).Limit(pageSize).Find(&items).Error; err != nil {
 		return nil, err
 	}
 	return &BalanceLogListResult{Total: total, Items: items}, nil
@@ -498,7 +498,7 @@ func (s *LogManagementService) ListUnbindLogs(userID string, filters UnbindLogFi
 	}
 
 	var items []models.UnbindLog
-	if err := query.Order("created_at DESC").Offset((page - 1) * pageSize).Limit(pageSize).Find(&items).Error; err != nil {
+	if err := query.Order(serviceCreatedAtDescOrder).Offset((page - 1) * pageSize).Limit(pageSize).Find(&items).Error; err != nil {
 		return nil, err
 	}
 	return &UnbindLogListResult{Total: total, Items: items}, nil
@@ -595,7 +595,7 @@ func (s *LogManagementService) ListCompensationRecords(userID string, filters Co
 	}
 
 	var items []models.CompensationRecord
-	if err := query.Order("created_at DESC").Offset((page - 1) * pageSize).Limit(pageSize).Find(&items).Error; err != nil {
+	if err := query.Order(serviceCreatedAtDescOrder).Offset((page - 1) * pageSize).Limit(pageSize).Find(&items).Error; err != nil {
 		return nil, err
 	}
 	return &CompensationListResult{Total: total, Items: items}, nil
@@ -811,7 +811,7 @@ func (s *LogManagementService) ListSalesRecords(userID string, filters SalesReco
 	}
 
 	var items []models.SalesRecord
-	if err := query.Order("created_at DESC").Offset((page - 1) * pageSize).Limit(pageSize).Find(&items).Error; err != nil {
+	if err := query.Order(serviceCreatedAtDescOrder).Offset((page - 1) * pageSize).Limit(pageSize).Find(&items).Error; err != nil {
 		return nil, err
 	}
 	return &SalesRecordListResult{Total: total, Items: items}, nil

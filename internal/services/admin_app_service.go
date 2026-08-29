@@ -159,7 +159,7 @@ func (s *AdminAppService) CreateApp(app *models.App) error {
 	// 保证按创建顺序显示而不是插入到列表顶部。
 	var maxSortOrder int
 	if err := s.db.Model(&models.App{}).
-		Where("user_id = ?", app.UserID).
+		Where(serviceUserIDScope, app.UserID).
 		Select("COALESCE(MAX(sort_order), 0)").
 		Scan(&maxSortOrder).Error; err != nil {
 		return err
@@ -182,7 +182,7 @@ func (s *AdminAppService) CreateApp(app *models.App) error {
 // GetAppByID 按应用 ID 读取应用。
 func (s *AdminAppService) GetAppByID(appID string) (*models.App, error) {
 	var app models.App
-	if err := s.db.Where("app_id = ?", appID).First(&app).Error; err != nil {
+	if err := s.db.Where(serviceAppIDScope, appID).First(&app).Error; err != nil {
 		return nil, err
 	}
 	if err := s.ensureShopKey(&app); err != nil {
@@ -194,7 +194,7 @@ func (s *AdminAppService) GetAppByID(appID string) (*models.App, error) {
 // GetAppForUser 读取当前管理员名下的应用。
 func (s *AdminAppService) GetAppForUser(appID, userID string) (*models.App, error) {
 	var app models.App
-	if err := s.db.Where("app_id = ? AND user_id = ?", appID, userID).First(&app).Error; err != nil {
+	if err := s.db.Where(serviceAppUserScope, appID, userID).First(&app).Error; err != nil {
 		return nil, err
 	}
 	if err := s.ensureShopKey(&app); err != nil {
@@ -208,7 +208,7 @@ func (s *AdminAppService) AppExists(appID string) (bool, error) {
 	var exists bool
 	err := s.db.Model(&models.App{}).
 		Select("COUNT(1) > 0").
-		Where("app_id = ?", appID).
+		Where(serviceAppIDScope, appID).
 		Find(&exists).Error
 	return exists, err
 }
@@ -216,7 +216,7 @@ func (s *AdminAppService) AppExists(appID string) (bool, error) {
 // ListAppsForUser 列出当前管理员的应用。
 func (s *AdminAppService) ListAppsForUser(userID string) ([]models.App, error) {
 	var apps []models.App
-	if err := s.db.Where("user_id = ?", userID).Order("sort_order asc, created_at desc").Find(&apps).Error; err != nil {
+	if err := s.db.Where(serviceUserIDScope, userID).Order("sort_order asc, created_at desc").Find(&apps).Error; err != nil {
 		return nil, err
 	}
 	if err := s.applyLatestVersions(apps); err != nil {
@@ -248,7 +248,7 @@ func (s *AdminAppService) SortApps(userID string, orders []AppSortOrder) error {
 			seen[order.AppID] = struct{}{}
 
 			result := tx.Model(&models.App{}).
-				Where("app_id = ? AND user_id = ?", order.AppID, userID).
+				Where(serviceAppUserScope, order.AppID, userID).
 				Update("sort_order", order.SortOrder)
 			if result.Error != nil {
 				return result.Error
@@ -274,7 +274,7 @@ func (s *AdminAppService) applyLatestVersions(apps []models.App) error {
 	var latestVersions []adminAppLatestVersion
 	if err := s.db.Model(&models.AppVersion{}).
 		Select("app_id, version").
-		Where("app_id IN ? AND status = ?", appIDs, models.AppVersionStatusActive).
+		Where(serviceAppIDsStatusScope, appIDs, models.AppVersionStatusActive).
 		Order("app_id ASC, version_code DESC, sort_order DESC, created_at DESC").
 		Find(&latestVersions).Error; err != nil {
 		return err
@@ -310,7 +310,7 @@ func (s *AdminAppService) ensureShopKey(app *models.App) error {
 
 func (s *AdminAppService) RegenerateShopKey(appID, userID string) (*models.App, error) {
 	var app models.App
-	if err := s.db.Where("app_id = ? AND user_id = ?", appID, userID).First(&app).Error; err != nil {
+	if err := s.db.Where(serviceAppUserScope, appID, userID).First(&app).Error; err != nil {
 		return nil, gorm.ErrRecordNotFound
 	}
 	if _, err := NewShopLinkService(s.db).RegenerateDefaultAdminLink(appID, userID); err != nil {
@@ -401,7 +401,7 @@ func (s *AdminAppService) ResetAppSecret(request ResetAppSecretRequest) (*ResetA
 	var result *ResetAppSecretResult
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		var app models.App
-		if err := tx.Where("app_id = ? AND user_id = ?", request.AppID, request.UserID).First(&app).Error; err != nil {
+		if err := tx.Where(serviceAppUserScope, request.AppID, request.UserID).First(&app).Error; err != nil {
 			return err
 		}
 
@@ -467,20 +467,20 @@ func applySecretRegeneration(app *models.App, secretType string, result *ResetAp
 
 // UpdateAppStatus 更新应用状态，返回影响行数。
 func (s *AdminAppService) UpdateAppStatus(appID, userID, status string) (int64, error) {
-	result := s.db.Model(&models.App{}).Where("app_id = ? AND user_id = ?", appID, userID).Update("status", status)
+	result := s.db.Model(&models.App{}).Where(serviceAppUserScope, appID, userID).Update("status", status)
 	return result.RowsAffected, result.Error
 }
 
 // CountDeleteBlockers 统计阻止删除应用的关联数据。
 func (s *AdminAppService) CountDeleteBlockers(appID string) (AdminAppDeleteBlockers, error) {
 	var blockers AdminAppDeleteBlockers
-	if err := s.db.Model(&models.LicenseUser{}).Where("app_id = ?", appID).Count(&blockers.UserCount).Error; err != nil {
+	if err := s.db.Model(&models.LicenseUser{}).Where(serviceAppIDScope, appID).Count(&blockers.UserCount).Error; err != nil {
 		return blockers, err
 	}
-	if err := s.db.Model(&models.Card{}).Where("app_id = ?", appID).Count(&blockers.CardCount).Error; err != nil {
+	if err := s.db.Model(&models.Card{}).Where(serviceAppIDScope, appID).Count(&blockers.CardCount).Error; err != nil {
 		return blockers, err
 	}
-	if err := s.db.Model(&models.Order{}).Where("app_id = ?", appID).Count(&blockers.OrderCount).Error; err != nil {
+	if err := s.db.Model(&models.Order{}).Where(serviceAppIDScope, appID).Count(&blockers.OrderCount).Error; err != nil {
 		return blockers, err
 	}
 	return blockers, nil
@@ -569,7 +569,7 @@ func deleteAppLinkedRecords(tx *gorm.DB, appID string) error {
 		if !tx.Migrator().HasTable(model) {
 			continue
 		}
-		if err := tx.Where("app_id = ?", appID).Delete(model).Error; err != nil {
+		if err := tx.Where(serviceAppIDScope, appID).Delete(model).Error; err != nil {
 			return err
 		}
 	}
@@ -647,7 +647,7 @@ func (s *AdminAppService) deleteAppCascadeTransaction(app *models.App) error {
 func lockAppForCascadeDelete(tx *gorm.DB, app *models.App) (models.App, error) {
 	var current models.App
 	err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
-		Where("app_id = ? AND user_id = ?", app.AppID, app.UserID).
+		Where(serviceAppUserScope, app.AppID, app.UserID).
 		First(&current).Error
 	return current, err
 }
