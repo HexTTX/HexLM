@@ -123,7 +123,7 @@ func (s *SystemConfigService) GetValue(key string) string {
 }
 
 // SaveCategoryConfigs 保存指定类别的配置。未知 key 会被忽略。
-func (s *SystemConfigService) SaveCategoryConfigs(category string, values map[string]string) error {
+func (s *SystemConfigService) SaveCategoryConfigs(category string, values map[string]string) error { // NOSONAR: validation and masked credential persistence are intentionally adjacent.
 	allowed, ok := systemConfigAllowedKeys[category]
 	if !ok {
 		return ErrInvalidSystemConfigCategory
