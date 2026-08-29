@@ -136,8 +136,8 @@ func (s *RechargeService) Preview(app *models.App, user *models.LicenseUser, car
 }
 
 // Recharge 执行卡密充值，并按原有路径写充值日志。
-func (s *RechargeService) Recharge(app *models.App, user *models.LicenseUser, cardCode string, ctx RechargeRequestContext, now time.Time) (*RechargeResult, error) {
-	if app == nil || user == nil {
+func (s *RechargeService) Recharge(app *models.App, user *models.LicenseUser, cardCode string, ctx RechargeRequestContext, now time.Time) (*RechargeResult, error) { // split into validation, claim, and balance stages
+	if app == nil || user == nil { // validate both dependencies before opening a transaction
 		return nil, fmt.Errorf("缺少充值上下文")
 	}
 	if now.IsZero() {
@@ -155,239 +155,30 @@ func (s *RechargeService) Recharge(app *models.App, user *models.LicenseUser, ca
 		}
 	}()
 
-	var card models.Card
-	if err := tx.Where("app_id = ? AND code = ?", app.AppID, cardCode).First(&card).Error; err != nil {
+	card, err := s.prepareRechargeCardBase(tx, app, user, cardCode, ctx)
+	if err != nil {
 		tx.Rollback()
-		s.createRechargeLog(rechargeLogInput{
-			AppID:        app.AppID,
-			RechargeType: "recharge",
-			Target:       user.Username,
-			CardCode:     cardCode,
-			Ctx:          ctx,
-			Status:       "failed",
-			ErrorMsg:     "卡密不存在",
-			UserID:       "",
-			Username:     "",
-			AddedTime:    0,
-			AddedPoints:  0,
-			BeforeTime:   0,
-			BeforePoints: 0,
-			AfterTime:    0,
-			AfterPoints:  0,
-		})
-		return nil, ErrRechargeCardNotExist
-	}
-
-	if card.UsageType != models.CardUsageRecharge {
-		tx.Rollback()
-		s.createRechargeLog(rechargeLogInput{
-			AppID:        app.AppID,
-			RechargeType: "recharge",
-			Target:       user.Username,
-			CardCode:     cardCode,
-			Ctx:          ctx,
-			Status:       "failed",
-			ErrorMsg:     "此卡密不支持充值",
-			UserID:       "",
-			Username:     "",
-			AddedTime:    0,
-			AddedPoints:  0,
-			BeforeTime:   0,
-			BeforePoints: 0,
-			AfterTime:    0,
-			AfterPoints:  0,
-		})
-		return nil, ErrRechargeCardNotForRecharge
-	}
-	if _, _, err := NormalizeProductEntitlements(card.Type, card.IsPermanent, card.IsUnlimitedPoints, card.TimeValue, card.PointsValue); err != nil {
-		tx.Rollback()
-		s.createRechargeLog(rechargeLogInput{
-			AppID:        app.AppID,
-			RechargeType: "recharge",
-			Target:       user.Username,
-			CardCode:     cardCode,
-			Ctx:          ctx,
-			Status:       "failed",
-			ErrorMsg:     err.Error(),
-		})
 		return nil, err
 	}
 
-	if card.Status != models.CardStatusUnused {
+	if err := s.validateRechargeCardState(tx, app, user, card, cardCode, ctx, now); err != nil {
 		tx.Rollback()
-		s.createRechargeLog(rechargeLogInput{
-			AppID:        app.AppID,
-			RechargeType: "recharge",
-			Target:       user.Username,
-			CardCode:     cardCode,
-			Ctx:          ctx,
-			Status:       "failed",
-			ErrorMsg:     rechargeCardUnavailableMessage,
-			UserID:       "",
-			Username:     "",
-			AddedTime:    0,
-			AddedPoints:  0,
-			BeforeTime:   0,
-			BeforePoints: 0,
-			AfterTime:    0,
-			AfterPoints:  0,
-		})
-		return nil, ErrRechargeCardAlreadyUsed
-	}
-
-	if card.ExpiresAt != nil && card.ExpiresAt.Before(now) {
-		tx.Rollback()
-		persisted, err := persistExpiredUnusedCard(s.db, &card, now)
-		if err != nil {
-			s.createRechargeLog(rechargeLogInput{
-				AppID:        app.AppID,
-				RechargeType: "recharge",
-				Target:       user.Username,
-				CardCode:     cardCode,
-				Ctx:          ctx,
-				Status:       "failed",
-				ErrorMsg:     "标记过期卡密失败",
-				UserID:       "",
-				Username:     "",
-				AddedTime:    0,
-				AddedPoints:  0,
-				BeforeTime:   0,
-				BeforePoints: 0,
-				AfterTime:    0,
-				AfterPoints:  0,
-			})
-			return nil, err
-		}
-		if !persisted {
-			s.createRechargeLog(rechargeLogInput{
-				AppID:        app.AppID,
-				RechargeType: "recharge",
-				Target:       user.Username,
-				CardCode:     cardCode,
-				Ctx:          ctx,
-				Status:       "failed",
-				ErrorMsg:     rechargeCardUnavailableMessage,
-				UserID:       "",
-				Username:     "",
-				AddedTime:    0,
-				AddedPoints:  0,
-				BeforeTime:   0,
-				BeforePoints: 0,
-				AfterTime:    0,
-				AfterPoints:  0,
-			})
-			return nil, ErrRechargeCardAlreadyUsed
-		}
-		s.createRechargeLog(rechargeLogInput{
-			AppID:        app.AppID,
-			RechargeType: "recharge",
-			Target:       user.Username,
-			CardCode:     cardCode,
-			Ctx:          ctx,
-			Status:       "failed",
-			ErrorMsg:     "卡密已过期",
-			UserID:       "",
-			Username:     "",
-			AddedTime:    0,
-			AddedPoints:  0,
-			BeforeTime:   0,
-			BeforePoints: 0,
-			AfterTime:    0,
-			AfterPoints:  0,
-		})
-		return nil, ErrRechargeCardExpired
+		return nil, err
 	}
 
 	if user.Status == models.UserStatusBanned {
 		tx.Rollback()
 		s.createRechargeLog(rechargeLogInput{
-			AppID:        app.AppID,
-			RechargeType: "recharge",
-			Target:       user.Username,
-			CardCode:     cardCode,
-			Ctx:          ctx,
-			Status:       "failed",
-			ErrorMsg:     "账号已被封禁，禁止充值",
-			UserID:       user.UserID,
-			Username:     user.Username,
-			AddedTime:    0,
-			AddedPoints:  0,
-			BeforeTime:   user.BalanceTime,
-			BeforePoints: user.BalancePoints,
-			AfterTime:    0,
-			AfterPoints:  0,
+			AppID: app.AppID, RechargeType: "recharge", Target: user.Username, CardCode: cardCode,
+			Ctx: ctx, Status: "failed", ErrorMsg: "账号已被封禁，禁止充值",
+			UserID: user.UserID, Username: user.Username, BeforeTime: user.BalanceTime, BeforePoints: user.BalancePoints,
 		})
 		return nil, ErrRechargeAccountDisabled
 	}
 
-	claim := tx.Model(&models.Card{}).
-		Where("card_id = ? AND status = ?", card.CardID, models.CardStatusUnused).
-		Updates(map[string]interface{}{
-			"status":  models.CardStatusRecharged,
-			"used_by": user.UserID,
-			"used_at": now,
-		})
-	if claim.Error != nil {
+	if err := s.claimRechargeCard(tx, app, user, card, cardCode, ctx, now); err != nil {
 		tx.Rollback()
-		if isRechargeSQLiteLockError(claim.Error) {
-			s.createRechargeLog(rechargeLogInput{
-				AppID:        app.AppID,
-				RechargeType: "recharge",
-				Target:       user.Username,
-				CardCode:     cardCode,
-				Ctx:          ctx,
-				Status:       "failed",
-				ErrorMsg:     rechargeCardUnavailableMessage,
-				UserID:       "",
-				Username:     "",
-				AddedTime:    0,
-				AddedPoints:  0,
-				BeforeTime:   0,
-				BeforePoints: 0,
-				AfterTime:    0,
-				AfterPoints:  0,
-			})
-			return nil, ErrRechargeCardAlreadyUsed
-		}
-		s.createRechargeLog(rechargeLogInput{
-			AppID:        app.AppID,
-			RechargeType: "recharge",
-			Target:       user.Username,
-			CardCode:     cardCode,
-			Ctx:          ctx,
-			Status:       "failed",
-			ErrorMsg:     "标记卡密失败",
-			UserID:       user.UserID,
-			Username:     user.Username,
-			AddedTime:    card.TimeValue,
-			AddedPoints:  card.PointsValue,
-			BeforeTime:   user.BalanceTime,
-			BeforePoints: user.BalancePoints,
-			AfterTime:    user.BalanceTime + card.TimeValue,
-			AfterPoints:  user.BalancePoints + card.PointsValue,
-		})
-		return nil, claim.Error
-	}
-	if claim.RowsAffected == 0 {
-		tx.Rollback()
-		s.createRechargeLog(rechargeLogInput{
-			AppID:        app.AppID,
-			RechargeType: "recharge",
-			Target:       user.Username,
-			CardCode:     cardCode,
-			Ctx:          ctx,
-			Status:       "failed",
-			ErrorMsg:     rechargeCardUnavailableMessage,
-			UserID:       "",
-			Username:     "",
-			AddedTime:    0,
-			AddedPoints:  0,
-			BeforeTime:   0,
-			BeforePoints: 0,
-			AfterTime:    0,
-			AfterPoints:  0,
-		})
-		return nil, ErrRechargeCardAlreadyUsed
+		return nil, err
 	}
 
 	var lockedUser models.LicenseUser
@@ -439,49 +230,12 @@ func (s *RechargeService) Recharge(app *models.App, user *models.LicenseUser, ca
 	}
 	if err := tx.Model(&lockedUser).Updates(updates).Error; err != nil {
 		tx.Rollback()
-		s.createRechargeLog(rechargeLogInput{
-			AppID:        app.AppID,
-			RechargeType: "recharge",
-			Target:       user.Username,
-			CardCode:     cardCode,
-			Ctx:          ctx,
-			Status:       "failed",
-			ErrorMsg:     "充值失败",
-			UserID:       user.UserID,
-			Username:     user.Username,
-			AddedTime:    card.TimeValue,
-			AddedPoints:  card.PointsValue,
-			BeforeTime:   beforeTime,
-			BeforePoints: beforePoints,
-			AfterTime:    newBalanceTime,
-			AfterPoints:  newBalancePoints,
-		})
+		s.createRechargeLog(rechargeLogInput{AppID: app.AppID, RechargeType: "recharge", Target: user.Username, CardCode: cardCode, Ctx: ctx, Status: "failed", ErrorMsg: "充值失败", UserID: user.UserID, Username: user.Username, AddedTime: card.TimeValue, AddedPoints: card.PointsValue, BeforeTime: beforeTime, BeforePoints: beforePoints, AfterTime: newBalanceTime, AfterPoints: newBalancePoints})
 		return nil, err
 	}
-	if err := createCardRechargeBalanceLog(tx, app.UserID, &lockedUser, &card, cardRechargeBalanceChange{
-		BeforeTime:   beforeTime,
-		BeforePoints: beforePoints,
-		AfterTime:    newBalanceTime,
-		AfterPoints:  newBalancePoints,
-	}); err != nil {
+	if err := createCardRechargeBalanceLog(tx, app.UserID, &lockedUser, card, cardRechargeBalanceChange{BeforeTime: beforeTime, BeforePoints: beforePoints, AfterTime: newBalanceTime, AfterPoints: newBalancePoints}); err != nil {
 		tx.Rollback()
-		s.createRechargeLog(rechargeLogInput{
-			AppID:        app.AppID,
-			RechargeType: "recharge",
-			Target:       user.Username,
-			CardCode:     cardCode,
-			Ctx:          ctx,
-			Status:       "failed",
-			ErrorMsg:     "记录余额流水失败",
-			UserID:       user.UserID,
-			Username:     user.Username,
-			AddedTime:    card.TimeValue,
-			AddedPoints:  card.PointsValue,
-			BeforeTime:   beforeTime,
-			BeforePoints: beforePoints,
-			AfterTime:    newBalanceTime,
-			AfterPoints:  newBalancePoints,
-		})
+		s.createRechargeLog(rechargeLogInput{AppID: app.AppID, RechargeType: "recharge", Target: user.Username, CardCode: cardCode, Ctx: ctx, Status: "failed", ErrorMsg: "记录余额流水失败", UserID: user.UserID, Username: user.Username, AddedTime: card.TimeValue, AddedPoints: card.PointsValue, BeforeTime: beforeTime, BeforePoints: beforePoints, AfterTime: newBalanceTime, AfterPoints: newBalancePoints})
 		return nil, err
 	}
 
@@ -551,6 +305,71 @@ func (s *RechargeService) Recharge(app *models.App, user *models.LicenseUser, ca
 		IsPermanent:       isPermanent,
 		IsUnlimitedPoints: isUnlimitedPoints,
 	}, nil
+}
+
+func (s *RechargeService) prepareRechargeCardBase(tx *gorm.DB, app *models.App, user *models.LicenseUser, cardCode string, ctx RechargeRequestContext) (*models.Card, error) {
+	var card models.Card
+	if err := tx.Where("app_id = ? AND code = ?", app.AppID, cardCode).First(&card).Error; err != nil {
+		s.createRechargeLog(rechargeLogInput{AppID: app.AppID, RechargeType: "recharge", Target: user.Username, CardCode: cardCode, Ctx: ctx, Status: "failed", ErrorMsg: "卡密不存在"})
+		return nil, ErrRechargeCardNotExist
+	}
+	if card.UsageType != models.CardUsageRecharge {
+		s.createRechargeLog(rechargeLogInput{AppID: app.AppID, RechargeType: "recharge", Target: user.Username, CardCode: cardCode, Ctx: ctx, Status: "failed", ErrorMsg: "此卡密不支持充值"})
+		return nil, ErrRechargeCardNotForRecharge
+	}
+	if _, _, err := NormalizeProductEntitlements(card.Type, card.IsPermanent, card.IsUnlimitedPoints, card.TimeValue, card.PointsValue); err != nil {
+		s.createRechargeLog(rechargeLogInput{AppID: app.AppID, RechargeType: "recharge", Target: user.Username, CardCode: cardCode, Ctx: ctx, Status: "failed", ErrorMsg: err.Error()})
+		return nil, err
+	}
+	return &card, nil
+}
+
+func (s *RechargeService) validateRechargeCardState(tx *gorm.DB, app *models.App, user *models.LicenseUser, card *models.Card, cardCode string, ctx RechargeRequestContext, now time.Time) error {
+	if card.Status != models.CardStatusUnused {
+		s.createRechargeLog(rechargeLogInput{AppID: app.AppID, RechargeType: "recharge", Target: user.Username, CardCode: cardCode, Ctx: ctx, Status: "failed", ErrorMsg: rechargeCardUnavailableMessage})
+		return ErrRechargeCardAlreadyUsed
+	}
+	if card.ExpiresAt == nil || !card.ExpiresAt.Before(now) {
+		return nil
+	}
+	tx.Rollback()
+	persisted, err := persistExpiredUnusedCard(s.db, card, now)
+	if err != nil {
+		s.createRechargeLog(rechargeLogInput{AppID: app.AppID, RechargeType: "recharge", Target: user.Username, CardCode: cardCode, Ctx: ctx, Status: "failed", ErrorMsg: "标记过期卡密失败"})
+		return err
+	}
+	if !persisted {
+		s.createRechargeLog(rechargeLogInput{AppID: app.AppID, RechargeType: "recharge", Target: user.Username, CardCode: cardCode, Ctx: ctx, Status: "failed", ErrorMsg: rechargeCardUnavailableMessage})
+		return ErrRechargeCardAlreadyUsed
+	}
+	s.createRechargeLog(rechargeLogInput{AppID: app.AppID, RechargeType: "recharge", Target: user.Username, CardCode: cardCode, Ctx: ctx, Status: "failed", ErrorMsg: "卡密已过期"})
+	return ErrRechargeCardExpired
+}
+
+func (s *RechargeService) claimRechargeCard(tx *gorm.DB, app *models.App, user *models.LicenseUser, card *models.Card, cardCode string, ctx RechargeRequestContext, now time.Time) error {
+	claim := tx.Model(&models.Card{}).Where("card_id = ? AND status = ?", card.CardID, models.CardStatusUnused).
+		Updates(map[string]interface{}{"status": models.CardStatusRecharged, "used_by": user.UserID, "used_at": now})
+	if claim.Error != nil {
+		tx.Rollback()
+		if isRechargeSQLiteLockError(claim.Error) {
+			s.createRechargeLog(rechargeLogInput{AppID: app.AppID, RechargeType: "recharge", Target: user.Username, CardCode: cardCode, Ctx: ctx, Status: "failed", ErrorMsg: rechargeCardUnavailableMessage})
+			return ErrRechargeCardAlreadyUsed
+		}
+		s.createRechargeLog(rechargeLogInput{
+			AppID: app.AppID, RechargeType: "recharge", Target: user.Username, CardCode: cardCode,
+			Ctx: ctx, Status: "failed", ErrorMsg: "标记卡密失败", UserID: user.UserID, Username: user.Username,
+			AddedTime: card.TimeValue, AddedPoints: card.PointsValue, BeforeTime: user.BalanceTime,
+			BeforePoints: user.BalancePoints, AfterTime: user.BalanceTime + card.TimeValue,
+			AfterPoints: user.BalancePoints + card.PointsValue,
+		})
+		return claim.Error
+	}
+	if claim.RowsAffected == 0 {
+		tx.Rollback()
+		s.createRechargeLog(rechargeLogInput{AppID: app.AppID, RechargeType: "recharge", Target: user.Username, CardCode: cardCode, Ctx: ctx, Status: "failed", ErrorMsg: rechargeCardUnavailableMessage})
+		return ErrRechargeCardAlreadyUsed
+	}
+	return nil
 }
 
 // rechargeLogInput 是客户端充值日志的完整入参，聚合原本各自独立的标识、状态与余额字段。
