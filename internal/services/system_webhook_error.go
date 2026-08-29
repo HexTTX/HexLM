@@ -123,10 +123,7 @@ func newWebhookTargetError(kind webhookDispatchErrorKind, detail string) error {
 
 func webhookLocalizedErrorMessage(err error, statusCode int) string {
 	if kind, ok := webhookDispatchErrorKindOf(err); ok {
-		if kind == webhookDispatchErrorKindHTTPStatus {
-			return webhookHTTPStatusErrorMessage(statusCode)
-		}
-		if message, exists := webhookLocalizedMessagesByKind[kind]; exists {
+		if message, ok := webhookLocalizedDispatchMessage(kind, statusCode); ok {
 			return message
 		}
 	}
@@ -134,17 +131,34 @@ func webhookLocalizedErrorMessage(err error, statusCode int) string {
 	if statusCode >= 400 {
 		return webhookHTTPStatusErrorMessage(statusCode)
 	}
-
-	message := ""
-	if err != nil {
-		message = strings.ToLower(err.Error())
+	if message := webhookDiagnosticErrorMessage(err); message != "" {
+		return message
 	}
+	return webhookTransportErrorMessage(err)
+}
+
+func webhookLocalizedDispatchMessage(kind webhookDispatchErrorKind, statusCode int) (string, bool) {
+	if kind == webhookDispatchErrorKindHTTPStatus {
+		return webhookHTTPStatusErrorMessage(statusCode), true
+	}
+	message, ok := webhookLocalizedMessagesByKind[kind]
+	return message, ok
+}
+
+func webhookDiagnosticErrorMessage(err error) string {
+	if err == nil {
+		return ""
+	}
+	message := strings.ToLower(err.Error())
 	for _, rule := range webhookDiagnosticMessageRules {
 		if strings.Contains(message, rule.fragment) {
 			return rule.message
 		}
 	}
+	return ""
+}
 
+func webhookTransportErrorMessage(err error) string {
 	if errors.Is(err, context.DeadlineExceeded) || isWebhookTimeoutError(err) {
 		return "连接渠道超时，请检查网络或代理配置。"
 	}
@@ -157,7 +171,7 @@ func webhookLocalizedErrorMessage(err error, statusCode int) string {
 	if errors.Is(err, syscall.ECONNREFUSED) {
 		return "渠道服务拒绝连接，请检查地址、端口或服务状态。"
 	}
-	if strings.Contains(message, "connection refused") {
+	if err != nil && strings.Contains(strings.ToLower(err.Error()), "connection refused") {
 		return "渠道服务拒绝连接，请检查地址、端口或服务状态。"
 	}
 	return "无法连接渠道服务，请检查服务器网络或代理配置。"
