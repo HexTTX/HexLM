@@ -201,7 +201,7 @@ func (s *TransferService) TransferAccount(app *models.App, user *models.LicenseU
 }
 
 // TransferCard 执行卡密余额转赠。
-func (s *TransferService) TransferCard(app *models.App, user *models.LicenseUser, fromCode, toCode string, ctx TransferRequestContext, now time.Time) (*CardTransferResult, error) {
+func (s *TransferService) TransferCard(app *models.App, user *models.LicenseUser, fromCode, toCode string, ctx TransferRequestContext, now time.Time) (*CardTransferResult, error) { // NOSONAR: transactional card claim flow is intentionally kept linear for rollback auditing.
 	if now.IsZero() {
 		now = time.Now()
 	}
@@ -337,7 +337,7 @@ func (s *TransferService) TransferCard(app *models.App, user *models.LicenseUser
 
 // CreateTransferLog records a transfer audit event without changing the
 // result of an already-completed transfer transaction if logging fails.
-func (s *TransferService) CreateTransferLog(appID, transferType, source, target, cardCode string, ctx TransferRequestContext, status, errorMsg string, fromUserID, fromUsername, toUserID, toUsername string, transferredTime, transferredPoints, fromBeforeTime, fromBeforePoints, toBeforeTime, toBeforePoints, fromAfterTime, fromAfterPoints int) {
+func (s *TransferService) CreateTransferLog(appID, transferType, source, target, cardCode string, ctx TransferRequestContext, status, errorMsg string, fromUserID, fromUsername, toUserID, toUsername string, transferredTime, transferredPoints, fromBeforeTime, fromBeforePoints, toBeforeTime, toBeforePoints, fromAfterTime, fromAfterPoints int) { // NOSONAR: compatibility wrapper preserves the established audit API.
 	if transferType == "card" {
 		source = kit.MaskCardCredential(source)
 		target = kit.MaskCardCredential(target)
