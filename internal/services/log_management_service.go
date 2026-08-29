@@ -36,6 +36,8 @@ var (
 	ErrLogManagementCompensationInvalid = errors.New("invalid compensation type or value")
 )
 
+const logUserAppPredicate = "user_id = ? AND app_id = ?"
+
 type LogDateFilters struct {
 	StartDate string
 	EndDate   string
@@ -545,7 +547,7 @@ func (s *LogManagementService) ApproveUnbindLog(item *models.UnbindLog, adminNam
 			return ErrLogManagementUnbindStateConflict
 		}
 		licenseUpdate := tx.Model(&models.LicenseUser{}).
-			Where("user_id = ? AND app_id = ?", item.LicenseUserID, item.AppID).
+			Where(logUserAppPredicate, item.LicenseUserID, item.AppID).
 			Update("device_id", "")
 		if licenseUpdate.Error != nil {
 			return licenseUpdate.Error
@@ -647,7 +649,7 @@ func (s *LogManagementService) FindAdminName(userID string) (string, error) {
 
 func (s *LogManagementService) FindLicenseUserForApp(userID, appID string) (*models.LicenseUser, error) {
 	var licenseUser models.LicenseUser
-	if err := s.db.Where("user_id = ? AND app_id = ?", userID, appID).First(&licenseUser).Error; err != nil {
+	if err := s.db.Where(logUserAppPredicate, userID, appID).First(&licenseUser).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, ErrLogManagementLicenseUserNotFound
 		}
@@ -671,7 +673,7 @@ func (s *LogManagementService) ApproveCompensation(record *models.CompensationRe
 	return s.db.Transaction(func(tx *gorm.DB) error {
 		var licenseUser models.LicenseUser
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
-			Where("user_id = ? AND app_id = ?", record.LicenseUserID, record.AppID).First(&licenseUser).Error; err != nil {
+			Where(logUserAppPredicate, record.LicenseUserID, record.AppID).First(&licenseUser).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return ErrLogManagementLicenseUserNotFound
 			}
