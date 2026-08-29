@@ -43,8 +43,9 @@ import (
 type Level string
 
 const (
-	LevelCritical Level = "critical" // 资金/数据安全、服务停摆，需立即介入
-	LevelWarning  Level = "warning"  // 需关注但非立即致命
+	LevelCritical    Level = "critical" // 资金/数据安全、服务停摆，需立即介入
+	LevelWarning     Level = "warning"  // 需关注但非立即致命
+	defaultEventType       = "system.alert"
 )
 
 // Field 告警附加字段（如 order_no、refund_id、scheduler_name）
@@ -193,13 +194,13 @@ func ConfigureOutbox(next Outbox) {
 //
 // alertKey 是防抖键，应为"故障类型 + 业务标识"，如 "refund_exhausted:RF-123"。
 func Send(level Level, alertKey, title, message string, fields ...Field) {
-	SendEvent("system.alert", level, alertKey, title, message, fields...)
+	SendEvent(defaultEventType, level, alertKey, title, message, fields...)
 }
 
 // SendEvent 发送指定事件类型的告警。eventType 为空时降级为 system.alert。
 func SendEvent(eventType string, level Level, alertKey, title, message string, fields ...Field) {
 	if eventType == "" {
-		eventType = "system.alert"
+		eventType = defaultEventType
 	}
 	mu.Lock()
 	sender := current
@@ -402,7 +403,7 @@ func maskedURL(raw string) string {
 // RegisterQueueHandler 注册队列处理器，使 alert 通过全局队列派发。
 // 由 bootstrap.InitQueue 在全局队列初始化后调用。
 func RegisterQueueHandler() error {
-	return queue.RegisterHandler("system.alert", func(task queue.Task) error {
+	return queue.RegisterHandler(defaultEventType, func(task queue.Task) error {
 		var payload Payload
 		if len(task.Payload) > 0 {
 			if err := json.Unmarshal(task.Payload, &payload); err != nil {

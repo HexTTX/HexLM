@@ -23,6 +23,8 @@ import (
 	"go.uber.org/zap"
 )
 
+const securityEventMessage = "Security Event"
+
 func appendContextString(fields []zap.Field, c *gin.Context, key string) []zap.Field {
 	value, exists := c.Get(key)
 	if !exists {
@@ -75,11 +77,11 @@ func LogSecurityEvent(c *gin.Context, event string, severity string, details map
 	// 根据严重程度选择日志级别
 	switch severity {
 	case "critical", "high":
-		Logger.Error("Security Event", fields...)
+		Logger.Error(securityEventMessage, fields...)
 	case "medium":
-		Logger.Warn("Security Event", fields...)
+		Logger.Warn(securityEventMessage, fields...)
 	default:
-		Logger.Info("Security Event", fields...)
+		Logger.Info(securityEventMessage, fields...)
 	}
 }
 

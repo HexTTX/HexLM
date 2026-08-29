@@ -35,6 +35,11 @@ const defaultPollInterval = 500 * time.Millisecond
 
 const maxSQLitePollInterval = 5 * time.Second
 
+const (
+	queueStatusPredicate   = "status = ?"
+	queueIDStatusPredicate = "id = ? AND status = ?"
+)
+
 // errNoHandler 表示未设置任务处理函数。
 var errNoHandler = errors.New("queue: handler not set, call Start first")
 
@@ -125,7 +130,7 @@ func (q *SQLiteQueue) Start(n int, handler func(Task) error) error {
 // recoverProcessing 恢复启动前遗留的 processing 任务为 pending。
 func (q *SQLiteQueue) recoverProcessing() error {
 	return q.db.Model(&models.QueueTask{}).
-		Where("status = ?", string(TaskStatusProcessing)).
+		Where(queueStatusPredicate, string(TaskStatusProcessing)).
 		Updates(map[string]interface{}{
 			"status":     string(TaskStatusPending),
 			"updated_at": time.Now(),
@@ -187,7 +192,7 @@ func (q *SQLiteQueue) processBatch(handler func(Task) error) bool {
 func (q *SQLiteQueue) fetchPending() ([]models.QueueTask, error) {
 	var tasks []models.QueueTask
 	err := q.db.Model(&models.QueueTask{}).
-		Where("status = ?", string(TaskStatusPending)).
+		Where(queueStatusPredicate, string(TaskStatusPending)).
 		Order("created_at ASC").
 		Limit(10).
 		Find(&tasks).Error
@@ -211,7 +216,7 @@ func (q *SQLiteQueue) processOne(record models.QueueTask, handler func(Task) err
 
 	// Claim only a task that is still pending. Other workers may have read the
 	// same record before this update, but only one may run its handler.
-	claim := q.db.Model(&models.QueueTask{}).Where("id = ? AND status = ?", record.ID, string(TaskStatusPending)).Updates(map[string]interface{}{
+	claim := q.db.Model(&models.QueueTask{}).Where(queueIDStatusPredicate, record.ID, string(TaskStatusPending)).Updates(map[string]interface{}{
 		"status":     string(TaskStatusProcessing),
 		"updated_at": now,
 	})
@@ -228,7 +233,7 @@ func (q *SQLiteQueue) processOne(record models.QueueTask, handler func(Task) err
 	defer q.mu.Unlock()
 
 	updates := taskOutcomeUpdates(record, err, now)
-	result := q.db.Model(&models.QueueTask{}).Where("id = ? AND status = ?", record.ID, string(TaskStatusProcessing)).Updates(updates)
+	result := q.db.Model(&models.QueueTask{}).Where(queueIDStatusPredicate, record.ID, string(TaskStatusProcessing)).Updates(updates)
 	if result.Error != nil {
 		return fmt.Errorf("persist task outcome: %w", result.Error)
 	}
@@ -276,7 +281,7 @@ func (q *SQLiteQueue) Shutdown() error {
 func (q *SQLiteQueue) Len() int {
 	var count int64
 	err := q.db.Model(&models.QueueTask{}).
-		Where("status = ?", string(TaskStatusPending)).
+		Where(queueStatusPredicate, string(TaskStatusPending)).
 		Count(&count).Error
 	if err != nil {
 		log.Printf("[queue] Len: %v", err)

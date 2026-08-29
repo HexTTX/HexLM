@@ -67,7 +67,9 @@ func TryAcquireSQLiteWriteAdmission() (release func(), acquired bool) {
 // write permit and records only a fixed operation label.
 func TryAcquireSQLiteWriteAdmissionFor(operation string) (release func(), acquired bool) {
 	if !strings.EqualFold(config.GetDatabaseType(), "sqlite") {
-		return func() {}, true
+		return func() {
+			// Non-SQLite deployments never acquire a permit, so release is intentionally a no-op.
+		}, true
 	}
 
 	select {
@@ -85,7 +87,9 @@ func TryAcquireSQLiteWriteAdmissionFor(operation string) (release func(), acquir
 		}, true
 	default:
 		recordSQLiteWriteAdmissionReject(operation)
-		return func() {}, false
+		return func() {
+			// Rejected acquisitions have no permit to release; this callback is intentionally a no-op.
+		}, false
 	}
 }
 

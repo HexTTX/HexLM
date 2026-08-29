@@ -226,33 +226,7 @@ func TestConcurrentEncryptDecrypt(t *testing.T) {
 		go func(id int) {
 			defer wg.Done()
 			plaintext := fmt.Sprintf("test-data-%d", id)
-
-			for j := 0; j < iterations; j++ {
-				// 加密
-				encrypted, err := EncryptKey(plaintext)
-				if err != nil {
-					atomic.AddInt64(&errorCount, 1)
-					t.Errorf("Encrypt failed: %v", err)
-					continue
-				}
-
-				// 解密
-				decrypted, err := DecryptKey(encrypted)
-				if err != nil {
-					atomic.AddInt64(&errorCount, 1)
-					t.Errorf("Decrypt failed: %v", err)
-					continue
-				}
-
-				// 验证
-				if decrypted != plaintext {
-					atomic.AddInt64(&errorCount, 1)
-					t.Errorf("Decrypted data mismatch: expected %s, got %s", plaintext, decrypted)
-					continue
-				}
-
-				atomic.AddInt64(&successCount, 1)
-			}
+			runEncryptDecryptWorker(t, plaintext, iterations, &successCount, &errorCount)
 		}(i)
 	}
 
@@ -267,6 +241,36 @@ func TestConcurrentEncryptDecrypt(t *testing.T) {
 
 	assert.Equal(t, int64(0), errorCount, "No errors should occur")
 	assert.Equal(t, int64(totalOperations), successCount, "All operations should succeed")
+}
+
+func runEncryptDecryptWorker(t *testing.T, plaintext string, iterations int, successCount, errorCount *int64) {
+	t.Helper()
+	for range iterations {
+		if runEncryptDecryptIteration(t, plaintext) {
+			atomic.AddInt64(successCount, 1)
+			continue
+		}
+		atomic.AddInt64(errorCount, 1)
+	}
+}
+
+func runEncryptDecryptIteration(t *testing.T, plaintext string) bool {
+	t.Helper()
+	encrypted, err := EncryptKey(plaintext)
+	if err != nil {
+		t.Errorf("Encrypt failed: %v", err)
+		return false
+	}
+	decrypted, err := DecryptKey(encrypted)
+	if err != nil {
+		t.Errorf("Decrypt failed: %v", err)
+		return false
+	}
+	if decrypted != plaintext {
+		t.Errorf("Decrypted data mismatch: expected %s, got %s", plaintext, decrypted)
+		return false
+	}
+	return true
 }
 
 // TestConcurrentRateLimiting 测试并发限流
@@ -289,25 +293,7 @@ func TestConcurrentRateLimiting(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			for j := 0; j < requestsPerGoroutine; j++ {
-				allowed, err := rl.Allow(context.Background(), "test-ip")
-				if err != nil {
-					t.Errorf("Rate limiter error: %v", err)
-					continue
-				}
-
-				if allowed {
-					atomic.AddInt64(&allowedCount, 1)
-					mu.Lock()
-					allowTimes = append(allowTimes, time.Now())
-					mu.Unlock()
-				} else {
-					atomic.AddInt64(&deniedCount, 1)
-				}
-
-				// 小延迟，模拟真实请求间隔
-				time.Sleep(time.Millisecond * 5)
-			}
+			runRateLimitWorker(t, rl, requestsPerGoroutine, "test-ip", &allowedCount, &deniedCount, &mu, &allowTimes)
 		}()
 	}
 
@@ -328,6 +314,27 @@ func TestConcurrentRateLimiting(t *testing.T) {
 	assert.LessOrEqual(t, allowedCount, expectedMax, "Allowed requests should not exceed rate limit")
 }
 
+func runRateLimitWorker(t *testing.T, rl *TokenBucketLimiter, requests int, ip string, allowedCount, deniedCount *int64, mu *sync.Mutex, allowTimes *[]time.Time) {
+	t.Helper()
+	for range requests {
+		allowed, err := rl.Allow(context.Background(), ip)
+		if err != nil {
+			t.Errorf("Rate limiter error: %v", err)
+			continue
+		}
+		if allowed {
+			atomic.AddInt64(allowedCount, 1)
+			mu.Lock()
+			*allowTimes = append(*allowTimes, time.Now())
+			mu.Unlock()
+		} else {
+			atomic.AddInt64(deniedCount, 1)
+		}
+		// 小延迟，模拟真实请求间隔
+		time.Sleep(time.Millisecond * 5)
+	}
+}
+
 // TestConcurrentMultipleIPs 测试多个 IP 并发限流
 func TestConcurrentMultipleIPs(t *testing.T) {
 	rl := NewTokenBucketLimiter(3, 10) // capacity 3, rate 10 req/s
@@ -344,20 +351,7 @@ func TestConcurrentMultipleIPs(t *testing.T) {
 		wg.Add(1)
 		go func(addr string) {
 			defer wg.Done()
-			var allowed int64
-
-			for j := 0; j < requestsPerIP; j++ {
-				allowedReq, err := rl.Allow(context.Background(), addr)
-				if err != nil {
-					t.Errorf("Rate limiter error: %v", err)
-					continue
-				}
-				if allowedReq {
-					atomic.AddInt64(&allowed, 1)
-				}
-				time.Sleep(time.Millisecond * 10)
-			}
-
+			allowed := runMultipleIPWorker(t, rl, requestsPerIP, addr)
 			mu.Lock()
 			results[addr] = allowed
 			mu.Unlock()
@@ -372,6 +366,23 @@ func TestConcurrentMultipleIPs(t *testing.T) {
 		// 每个 IP 应该至少允许 3 个请求（burst）
 		assert.GreaterOrEqual(t, allowed, int64(3), "Each IP should allow at least burst size")
 	}
+}
+
+func runMultipleIPWorker(t *testing.T, rl *TokenBucketLimiter, requests int, addr string) int64 {
+	t.Helper()
+	var allowed int64
+	for range requests {
+		allowedReq, err := rl.Allow(context.Background(), addr)
+		if err != nil {
+			t.Errorf("Rate limiter error: %v", err)
+			continue
+		}
+		if allowedReq {
+			allowed++
+		}
+		time.Sleep(time.Millisecond * 10)
+	}
+	return allowed
 }
 
 // TestConcurrentStress 测试高并发压力测试
@@ -389,36 +400,12 @@ func TestConcurrentStress(t *testing.T) {
 		wg.Add(1)
 		go func(id int) {
 			defer wg.Done()
-
 			for j := 0; j < operationsPerGoroutine; j++ {
-				// 执行多种操作
-				appID := GenerateAppID()
-				secretKey, err := GenerateSecretKey()
-				if err != nil {
-					atomic.AddInt64(&errors, 1)
+				if runStressOperation(id, j) {
+					atomic.AddInt64(&totalOperations, 1)
 					continue
 				}
-
-				// 加密解密
-				encrypted, err := EncryptKey(fmt.Sprintf("data-%d-%d", id, j))
-				if err != nil {
-					atomic.AddInt64(&errors, 1)
-					continue
-				}
-
-				_, err = DecryptKey(encrypted)
-				if err != nil {
-					atomic.AddInt64(&errors, 1)
-					continue
-				}
-
-				// 验证
-				if len(appID) == 0 || len(secretKey) != 64 {
-					atomic.AddInt64(&errors, 1)
-					continue
-				}
-
-				atomic.AddInt64(&totalOperations, 1)
+				atomic.AddInt64(&errors, 1)
 			}
 		}(i)
 	}
@@ -437,6 +424,22 @@ func TestConcurrentStress(t *testing.T) {
 
 	assert.Equal(t, expectedOperations, totalOperations, "All operations should succeed")
 	assert.Equal(t, int64(0), errors, "No errors should occur")
+}
+
+func runStressOperation(id, iteration int) bool {
+	appID := GenerateAppID()
+	secretKey, err := GenerateSecretKey()
+	if err != nil {
+		return false
+	}
+	encrypted, err := EncryptKey(fmt.Sprintf("data-%d-%d", id, iteration))
+	if err != nil {
+		return false
+	}
+	if _, err = DecryptKey(encrypted); err != nil {
+		return false
+	}
+	return len(appID) > 0 && len(secretKey) == 64
 }
 
 // TestConcurrentRaceCondition 测试竞态条件
