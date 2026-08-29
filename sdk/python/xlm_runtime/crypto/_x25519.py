@@ -1,5 +1,4 @@
 import base64
-import binascii
 import os
 
 import blake3
@@ -20,7 +19,7 @@ def validate_consult_key(value):
         return False
     try:
         return len(base64.b64decode(value, validate=True)) == PUBLIC_KEY_SIZE
-    except (ValueError, binascii.Error):
+    except ValueError:
         return False
 
 
@@ -38,7 +37,7 @@ def encrypt(plaintext, consult_key_b64, app_id, timestamp, context):
         aad = (app_id + timestamp).encode("utf-8")
         payload = eph_pub + nonce + AESGCM(aes_key).encrypt(nonce, plaintext.encode("utf-8"), aad)
         return True, base64.b64encode(payload).decode(), eph_priv.private_bytes_raw(), ""
-    except (ValueError, TypeError, binascii.Error, UnicodeError, OverflowError, InvalidTag) as exc:
+    except (ValueError, TypeError, UnicodeError, OverflowError, InvalidTag) as exc:
         return False, "", b"", str(exc)
 
 
@@ -58,5 +57,5 @@ def decrypt(encrypted_b64, private_key, app_id, timestamp, context):
         aad = (app_id + timestamp).encode("utf-8")
         plain = AESGCM(aes_key).decrypt(nonce, ciphertext, aad)
         return True, plain.decode("utf-8"), ""
-    except (ValueError, TypeError, binascii.Error, UnicodeError, OverflowError, InvalidTag) as exc:
+    except (ValueError, TypeError, UnicodeError, OverflowError, InvalidTag) as exc:
         return False, "", str(exc)
