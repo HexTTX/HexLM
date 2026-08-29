@@ -25,7 +25,7 @@ jobs:
           npm ci
           rm -rf coverage
           mkdir -p coverage/files
-          test_files="$(fd --type f --glob '*.test.*' src | sort)"
+          test_files="$(git ls-files | awk '/^src\/.*\.test\.[^/]+$/')"
           test -n "$test_files"
           file_index=0
           while IFS= read -r test_file; do

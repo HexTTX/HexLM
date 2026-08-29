@@ -60,7 +60,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test_files="$(fd --type f --glob '*.test.*' src | sort)"
+          test_files="$(git ls-files | awk '/^src\/.*\.test\.[^/]+$/')"
           test -n "$test_files"
           while IFS= read -r test_file; do
             npm run test -- --run --no-file-parallelism --minWorkers=1 --maxWorkers=1 "$test_file"

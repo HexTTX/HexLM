@@ -76,6 +76,8 @@ describe('SonarQube new-code regressions', () => {
     expect(workflow).toContain('actions/download-artifact@9bc31d5ccc31df68ecc42ccf4149144866c47d8a')
     expect(workflow).not.toContain('ci-actions/')
     expect(workflow).toContain('npm run test:coverage -- --run')
+    expect(workflow).toContain("git ls-files | awk '/^src\\/.*\\.test\\.[^/]+$/'")
+    expect(workflow).not.toContain('fd --type f')
     expect(workflow).toContain('--no-file-parallelism')
     expect(workflow).toContain('--minWorkers=1 --maxWorkers=1')
     expect(workflow).toContain('npm run build')
