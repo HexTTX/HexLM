@@ -119,7 +119,7 @@ func validateParsedWebhookTarget(target *url.URL) error {
 		return newWebhookTargetError(webhookDispatchErrorKindTargetUserInfo, "unsafe webhook target: user info is not allowed")
 	}
 	if isUnsafeWebhookHost(target.Hostname()) {
-		return newWebhookTargetError(webhookDispatchErrorKindTargetPrivateAddress, "unsafe webhook target: private address")
+		return newWebhookTargetError(webhookDispatchErrorKindTargetPrivateAddress, webhookUnsafePrivateDetail)
 	}
 	return nil
 }
@@ -131,7 +131,7 @@ func isSupportedWebhookScheme(scheme string) bool {
 func resolveWebhookTargetHost(ctx context.Context, host string) ([]net.IPAddr, error) {
 	host = strings.TrimSuffix(strings.Trim(strings.ToLower(strings.TrimSpace(host)), "[]"), ".")
 	if isUnsafeWebhookHost(host) {
-		return nil, newWebhookTargetError(webhookDispatchErrorKindTargetPrivateAddress, "unsafe webhook target: private address")
+		return nil, newWebhookTargetError(webhookDispatchErrorKindTargetPrivateAddress, webhookUnsafePrivateDetail)
 	}
 	if address, err := netip.ParseAddr(host); err == nil {
 		return []net.IPAddr{{IP: net.IP(address.AsSlice())}}, nil
@@ -145,7 +145,7 @@ func resolveWebhookTargetHost(ctx context.Context, host string) ([]net.IPAddr, e
 	}
 	for _, address := range addresses {
 		if isUnsafeWebhookIP(address.IP) {
-			return nil, newWebhookTargetError(webhookDispatchErrorKindTargetPrivateAddress, "unsafe webhook target: private address")
+			return nil, newWebhookTargetError(webhookDispatchErrorKindTargetPrivateAddress, webhookUnsafePrivateDetail)
 		}
 	}
 	return addresses, nil

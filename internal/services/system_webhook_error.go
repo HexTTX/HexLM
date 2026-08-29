@@ -69,6 +69,12 @@ const (
 	webhookMessageNoResolvedAddress = "渠道地址未解析到可用公网 IP，请检查 DNS 或代理配置。"
 	webhookMessageDNS               = "无法解析渠道域名，请检查 DNS、域名或代理配置。"
 	webhookMessageAuthFailure       = "渠道认证或权限校验失败，请检查 Token、密钥或机器人权限。"
+	webhookTransportTimeoutMessage  = "连接渠道超时，请检查网络或代理配置。"
+	webhookTransportDNSMessage      = "无法解析渠道域名，请检查 DNS、域名或代理配置。"
+	webhookTransportTLSMessage      = "渠道 TLS 证书校验或握手失败，请检查证书和代理配置。"
+	webhookTransportRefusedMessage  = "渠道服务拒绝连接，请检查地址、端口或服务状态。"
+	webhookTransportGenericMessage  = "无法连接渠道服务，请检查服务器网络或代理配置。"
+	webhookUnsafePrivateDetail      = "unsafe webhook target: private address"
 )
 
 func (e *webhookDispatchError) Error() string {
@@ -160,21 +166,21 @@ func webhookDiagnosticErrorMessage(err error) string {
 
 func webhookTransportErrorMessage(err error) string {
 	if errors.Is(err, context.DeadlineExceeded) || isWebhookTimeoutError(err) {
-		return "连接渠道超时，请检查网络或代理配置。"
+		return webhookTransportTimeoutMessage
 	}
 	if isWebhookDNSError(err) {
-		return "无法解析渠道域名，请检查 DNS、域名或代理配置。"
+		return webhookTransportDNSMessage
 	}
 	if isWebhookTLSError(err) {
-		return "渠道 TLS 证书校验或握手失败，请检查证书和代理配置。"
+		return webhookTransportTLSMessage
 	}
 	if errors.Is(err, syscall.ECONNREFUSED) {
-		return "渠道服务拒绝连接，请检查地址、端口或服务状态。"
+		return webhookTransportRefusedMessage
 	}
 	if err != nil && strings.Contains(strings.ToLower(err.Error()), "connection refused") {
-		return "渠道服务拒绝连接，请检查地址、端口或服务状态。"
+		return webhookTransportRefusedMessage
 	}
-	return "无法连接渠道服务，请检查服务器网络或代理配置。"
+	return webhookTransportGenericMessage
 }
 
 func webhookDispatchErrorKindOf(err error) (webhookDispatchErrorKind, bool) {
@@ -221,7 +227,7 @@ var webhookDiagnosticMessageRules = []struct {
 	{fragment: "no resolved address", message: webhookMessageNoResolvedAddress},
 	{fragment: "resolve webhook target", message: webhookMessageDNS},
 	{fragment: "no such host", message: webhookMessageDNS},
-	{fragment: "timeout", message: "连接渠道超时，请检查网络或代理配置。"},
+	{fragment: "timeout", message: webhookTransportTimeoutMessage},
 	{fragment: "unsupported scheme", message: webhookMessageUnsupportedScheme},
 	{fragment: "user info is not allowed", message: webhookMessageUserInfo},
 	{fragment: "invalid url", message: webhookMessageInvalidURL},
@@ -343,9 +349,9 @@ var webhookLocalizedErrorMessages = map[string]struct{}{
 	webhookMessagePrivateAddress:         {},
 	webhookMessageNoResolvedAddress:      {},
 	webhookMessageDNS:                    {},
-	"连接渠道超时，请检查网络或代理配置。":                 {},
-	"渠道 TLS 证书校验或握手失败，请检查证书和代理配置。":       {},
-	"渠道服务拒绝连接，请检查地址、端口或服务状态。":            {},
+	webhookTransportTimeoutMessage:       {},
+	webhookTransportTLSMessage:           {},
+	webhookTransportRefusedMessage:       {},
 	"无法连接渠道服务，请检查服务器网络或代理配置。":            {},
 	"渠道返回 HTTP 400，请检查请求参数或消息格式。":        {},
 	webhookMessageAuthFailure:            {},
