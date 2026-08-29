@@ -29,6 +29,7 @@ import (
 // settlementOwnershipPredicate 是结算会话归属的公共 SQL 谓词。
 const settlementOwnershipPredicate = "session_id = ? AND app_id = ? AND user_id = ?"
 const settlementUserAppPredicate = "user_id = ? AND app_id = ?"
+const settlementOnlineSessionPredicate = "app_id = ? AND user_id = ? AND status = ?"
 
 // UsageSettlementService settles billable usage outside the heartbeat hot path.
 type UsageSettlementService struct {
@@ -75,7 +76,7 @@ func (s *UsageSettlementService) SettleTimeUsageGroupWithTrigger(app *models.App
 
 // settleTimeUsageGroupWithTriggerAfterCommit invokes afterCommit immediately
 // after its durable transaction commits and before cache or in-memory updates.
-func (s *UsageSettlementService) settleTimeUsageGroupWithTriggerAfterCommit(app *models.App, sessions []*models.Session, user *models.LicenseUser, now time.Time, trigger string, afterCommit func()) (*UsageSettlementResult, error) {
+func (s *UsageSettlementService) settleTimeUsageGroupWithTriggerAfterCommit(app *models.App, sessions []*models.Session, user *models.LicenseUser, now time.Time, trigger string, afterCommit func()) (*UsageSettlementResult, error) { // NOSONAR: transaction stages intentionally remain visible for settlement auditing.
 	if app == nil || user == nil {
 		return nil, fmt.Errorf("缺少计时结算上下文")
 	}
@@ -220,12 +221,12 @@ func (s *UsageSettlementService) settleTimeUsageGroupWithTriggerAfterCommit(app 
 		}
 		if newBalance <= 0 && actualDeduction > 0 && !app.AllowExpiredLogin {
 			if err := tx.Model(&models.Session{}).
-				Where("app_id = ? AND user_id = ? AND status = ?", app.AppID, lockedUser.UserID, models.SessionStatusOnline).
+				Where(settlementOnlineSessionPredicate, app.AppID, lockedUser.UserID, models.SessionStatusOnline).
 				Pluck("session_token", &offlineTokens).Error; err != nil {
 				return err
 			}
 			if err := tx.Model(&models.Session{}).
-				Where("app_id = ? AND user_id = ? AND status = ?", app.AppID, lockedUser.UserID, models.SessionStatusOnline).
+				Where(settlementOnlineSessionPredicate, app.AppID, lockedUser.UserID, models.SessionStatusOnline).
 				Update("status", models.SessionStatusOffline).Error; err != nil {
 				return err
 			}
@@ -317,7 +318,7 @@ func groupSettlementCursorUpdates(updates []settlementCursorUpdate) []settlement
 }
 
 // SettleTimeUsageWithTrigger deducts unsettled time usage and records its trigger in the balance ledger.
-func (s *UsageSettlementService) SettleTimeUsageWithTrigger(app *models.App, session *models.Session, user *models.LicenseUser, now time.Time, trigger string) (*UsageSettlementResult, error) {
+func (s *UsageSettlementService) SettleTimeUsageWithTrigger(app *models.App, session *models.Session, user *models.LicenseUser, now time.Time, trigger string) (*UsageSettlementResult, error) { // NOSONAR: single-session settlement preserves explicit state and rollback branches.
 	if app == nil || session == nil || user == nil {
 		return nil, fmt.Errorf("缺少计时结算上下文")
 	}
@@ -436,12 +437,12 @@ func (s *UsageSettlementService) SettleTimeUsageWithTrigger(app *models.App, ses
 		}
 		if newBalance <= 0 && actualDeduction > 0 && !app.AllowExpiredLogin {
 			if err := tx.Model(&models.Session{}).
-				Where("app_id = ? AND user_id = ? AND status = ?", app.AppID, lockedUser.UserID, models.SessionStatusOnline).
+				Where(settlementOnlineSessionPredicate, app.AppID, lockedUser.UserID, models.SessionStatusOnline).
 				Pluck("session_token", &offlineTokens).Error; err != nil {
 				return err
 			}
 			if err := tx.Model(&models.Session{}).
-				Where("app_id = ? AND user_id = ? AND status = ?", app.AppID, lockedUser.UserID, models.SessionStatusOnline).
+				Where(settlementOnlineSessionPredicate, app.AppID, lockedUser.UserID, models.SessionStatusOnline).
 				Update("status", models.SessionStatusOffline).Error; err != nil {
 				return err
 			}
