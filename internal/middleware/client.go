@@ -819,7 +819,10 @@ func authenticateClient(c *gin.Context) {
 	}
 	c.Set("client_protocol_version", protocolVersion)
 	if isPlainClientEncryptionMode(app.EncryptionMode) {
-		handlePlainClientAuth(c, app, protocolVersion, h.requestPath, h.appID, h.timestamp, h.nonce, h.sign)
+		handlePlainClientAuth(c, plainClientAuthInput{
+			app: app, protocolVersion: protocolVersion, requestPath: h.requestPath,
+			appID: h.appID, timestamp: h.timestamp, nonce: h.nonce, sign: h.sign,
+		})
 		return
 	}
 	authenticateEncryptedClient(c, app, protocolVersion, h)
@@ -962,7 +965,24 @@ func isPlainClientEncryptionMode(mode string) bool {
 	return mode == "stone" || mode == "plain"
 }
 
-func handlePlainClientAuth(c *gin.Context, app *models.App, protocolVersion, requestPath, appID, timestamp, nonce, sign string) {
+type plainClientAuthInput struct {
+	app             *models.App
+	protocolVersion string
+	requestPath     string
+	appID           string
+	timestamp       string
+	nonce           string
+	sign            string
+}
+
+func handlePlainClientAuth(c *gin.Context, input plainClientAuthInput) {
+	app := input.app
+	protocolVersion := input.protocolVersion
+	requestPath := input.requestPath
+	appID := input.appID
+	timestamp := input.timestamp
+	nonce := input.nonce
+	sign := input.sign
 	if timestamp == "" {
 		recordHeartbeatDiagnosticFailure(c, kit.HeartbeatDiagnosticStageClientAuth, kit.HeartbeatDiagnosticReasonClientAuthTimestamp, http.StatusUnauthorized)
 		respondError(c, http.StatusUnauthorized, "缺少时间戳")
