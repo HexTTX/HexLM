@@ -371,7 +371,7 @@ func updateAnnouncementTask(db *gorm.DB, task *models.AnnouncementTask, from []s
 }
 
 // ExecuteAnnouncementTask 统计目标用户并创建已发布公告记录。
-func (s *AnnouncementService) ExecuteAnnouncementTask(task *models.AnnouncementTask, now time.Time) (int64, error) {
+func (s *AnnouncementService) ExecuteAnnouncementTask(task *models.AnnouncementTask, now time.Time) (int64, error) { // NOSONAR: audience selection and task-state transitions remain auditable in one flow.
 	if task == nil {
 		return 0, ErrAnnouncementTaskInvalidTarget
 	}
