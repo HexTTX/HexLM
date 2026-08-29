@@ -1834,7 +1834,7 @@ func TestSEC014RecordResetVerifyFailureLocksFromLatestCountForStaleSnapshots(t *
 	require.True(t, secondSnapshot.ResetLockedUntil.Equal(lockedUntil))
 }
 
-func TestSEC014RecordResetVerifyFailureReadsLockedStateAndUpdatesInSameTransaction(t *testing.T) {
+func TestSEC014RecordResetVerifyFailureReadsLockedStateAndUpdatesInSameTransaction(t *testing.T) { // NOSONAR: the fixture intentionally exercises transaction callbacks in one scenario.
 	db := setupClientAuthServiceTestDB(t)
 	service := NewClientAuthService(db)
 	now := time.Date(2026, 7, 19, 10, 0, 0, 0, time.UTC)
@@ -4980,7 +4980,7 @@ func TestSEC016MySQLLoginAndLicenseUserDeletionCompleteWithoutDeadlock(t *testin
 	require.NoError(t, <-deleteErr)
 }
 
-func TestSEC016MySQLDestructiveSessionCleanupLocksUsersBeforeSessions(t *testing.T) {
+func TestSEC016MySQLDestructiveSessionCleanupLocksUsersBeforeSessions(t *testing.T) { // NOSONAR: table-driven cleanup cases share the full concurrency fixture by design.
 	testCases := []struct {
 		suffix  string
 		name    string
