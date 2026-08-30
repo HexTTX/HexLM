@@ -138,12 +138,26 @@ func MemoryCacheGet(key string, dest interface{}) error {
 	// 更新 LRU 链表（移到末尾）
 	memoryCache.lruList.MoveToBack(element)
 
-	// 反序列化
+	// String values are the wire-compatible form used by the legacy cache
+	// interface. Return them directly without another JSON round trip.
+	if value, ok := item.Value.(string); ok {
+		if target, ok := dest.(*string); ok {
+			*target = value
+			return nil
+		}
+		return json.Unmarshal([]byte(value), dest)
+	}
+
+	if data, ok := item.Value.([]byte); ok {
+		return json.Unmarshal(data, dest)
+	}
+
+	// Keep reading values written by older processes that stored arbitrary Go
+	// values directly in the cache.
 	data, err := json.Marshal(item.Value)
 	if err != nil {
 		return err
 	}
-
 	return json.Unmarshal(data, dest)
 }
 
@@ -151,6 +165,11 @@ func MemoryCacheGet(key string, dest interface{}) error {
 func MemoryCacheSet(key string, value interface{}, expiration time.Duration) error {
 	if memoryCache == nil {
 		return fmt.Errorf("memory cache not initialized")
+	}
+
+	storedValue, err := encodeMemoryCacheValue(value)
+	if err != nil {
+		return err
 	}
 
 	memoryCache.mu.Lock()
@@ -165,7 +184,7 @@ func MemoryCacheSet(key string, value interface{}, expiration time.Duration) err
 	if element, exists := memoryCache.items[key]; exists {
 		// 更新现有项
 		item := element.Value.(*MemoryCacheItem)
-		item.Value = value
+		item.Value = storedValue
 		item.Expiration = time.Now().Add(expiration)
 		memoryCache.lruList.MoveToBack(element)
 		return nil
@@ -173,7 +192,7 @@ func MemoryCacheSet(key string, value interface{}, expiration time.Duration) err
 
 	// 添加新项
 	item := &MemoryCacheItem{
-		Value:      value,
+		Value:      storedValue,
 		Expiration: time.Now().Add(expiration),
 		Key:        key,
 	}
@@ -181,6 +200,20 @@ func MemoryCacheSet(key string, value interface{}, expiration time.Duration) err
 	memoryCache.items[key] = element
 
 	return nil
+}
+
+// encodeMemoryCacheValue keeps already-serialized strings as strings and
+// stores structured values as one JSON byte slice. This avoids retaining the
+// map[string]interface{} tree that the old compatibility adapter created.
+func encodeMemoryCacheValue(value interface{}) (interface{}, error) {
+	if stringValue, ok := value.(string); ok {
+		return stringValue, nil
+	}
+	data, err := json.Marshal(value)
+	if err != nil {
+		return nil, err
+	}
+	return data, nil
 }
 
 // MemoryCacheDelete 删除内存缓存

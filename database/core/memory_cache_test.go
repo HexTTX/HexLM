@@ -113,3 +113,22 @@ func TestMemoryCachePressureStatsCountsRuntimePrefixes(t *testing.T) {
 	require.Equal(t, 1, stats.PrefixCounts[SessionAuthUserCachePrefix])
 	require.Equal(t, 1, stats.PrefixCounts[AppCachePrefix])
 }
+
+func BenchmarkMemoryCacheInterfaceRoundTrip(b *testing.B) {
+	memoryCache = &MemoryCache{
+		items:   make(map[string]*list.Element),
+		lruList: list.New(),
+		maxSize: 1,
+	}
+	cache := &MemoryCacheInterface{cache: memoryCache}
+	value := `{"name":"cached","count":2}`
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if err := cache.Set("benchmark-key", value, time.Minute); err != nil {
+			b.Fatal(err)
+		}
+		if _, err := cache.Get("benchmark-key"); err != nil {
+			b.Fatal(err)
+		}
+	}
+}

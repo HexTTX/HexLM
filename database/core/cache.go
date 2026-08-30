@@ -18,7 +18,6 @@ package core
 
 import (
 	"context"
-	"encoding/json"
 	"hexlm/config"
 	"hexlm/internal/kit"
 	"sync"
@@ -84,24 +83,15 @@ type MemoryCacheInterface struct {
 }
 
 func (m *MemoryCacheInterface) Get(key string) (string, error) {
-	var result interface{}
-	err := MemoryCacheGet(key, &result)
-	if err != nil {
+	var result string
+	if err := MemoryCacheGet(key, &result); err != nil {
 		return "", err
 	}
-	data, err := json.Marshal(result)
-	if err != nil {
-		return "", err
-	}
-	return string(data), nil
+	return result, nil
 }
 
 func (m *MemoryCacheInterface) Set(key string, value string, expiration time.Duration) error {
-	var data interface{}
-	if err := json.Unmarshal([]byte(value), &data); err != nil {
-		return err
-	}
-	return MemoryCacheSet(key, data, expiration)
+	return MemoryCacheSet(key, value, expiration)
 }
 
 func (m *MemoryCacheInterface) Delete(key string) error {
