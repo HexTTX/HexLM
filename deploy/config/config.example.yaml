@@ -83,6 +83,10 @@ logging:
     max_age: 30
     compress: true
     dir: logs
+audit_log:
+    # 数据库登录/注册审计日志保留天数；0 使用默认 90 天，负数停用清理。
+    retention_days: 90
+    cleanup_interval: 86400
 cors:
     enabled: true
     origins:

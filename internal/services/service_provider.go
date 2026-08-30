@@ -81,6 +81,11 @@ func (p Provider) LogManagement() *LogManagementService {
 	return NewLogManagementService(p.DB())
 }
 
+// LoginLogRetention creates the authentication-log retention service with the provider DB.
+func (p Provider) LoginLogRetention() *LoginLogRetentionService {
+	return NewLoginLogRetentionService(p.DB())
+}
+
 // Announcement creates an announcement service with the provider DB.
 func (p Provider) Announcement() *AnnouncementService {
 	return NewAnnouncementService(p.DB())

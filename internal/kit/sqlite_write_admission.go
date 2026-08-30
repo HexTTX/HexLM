@@ -36,6 +36,7 @@ const (
 	SQLiteWriteAdmissionOperationClientLoginAudit         = "client_login_audit"
 	SQLiteWriteAdmissionOperationUsageSettlement          = "usage_settlement"
 	SQLiteWriteAdmissionOperationWebhookTestPersistence   = "webhook_test_persistence"
+	SQLiteWriteAdmissionOperationAuditLogRetention        = "audit_log_retention"
 )
 
 // SQLiteWriteAdmissionOperationStats aggregates only fixed operation labels.
@@ -166,7 +167,8 @@ func normalizeSQLiteWriteAdmissionOperation(operation string) string {
 		SQLiteWriteAdmissionOperationClientAccountFinalize,
 		SQLiteWriteAdmissionOperationClientLoginAudit,
 		SQLiteWriteAdmissionOperationUsageSettlement,
-		SQLiteWriteAdmissionOperationWebhookTestPersistence:
+		SQLiteWriteAdmissionOperationWebhookTestPersistence,
+		SQLiteWriteAdmissionOperationAuditLogRetention:
 		return operation
 	default:
 		return SQLiteWriteAdmissionOperationUnspecified

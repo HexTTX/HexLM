@@ -28,6 +28,7 @@ func TestConfiguredGettersExposeRuntimeValues(t *testing.T) {
 	ConfigData.RateLimit = RateLimitConfig{Enabled: false, Login: RateLimitItem{Requests: 7, Burst: 11}, MemoryMaxEntries: 222, MemoryEntryTTLSeconds: 333, MemoryShards: 5}
 	ConfigData.Session.MaxLifetime = 99
 	ConfigData.Logging = LoggingConfig{Enabled: false, Level: "debug", SlowRequestThreshold: 250, MaxSize: 12, MaxBackups: 4, MaxAge: 8, Compress: false, Dir: "runtime-logs"}
+	ConfigData.AuditLog = AuditLogConfig{RetentionDays: 17, CleanupInterval: 23}
 	ConfigData.CORS = CORSConfig{Enabled: false, Origins: []string{"https://example.test"}}
 	ConfigData.CSRF = CSRFConfig{Enabled: true, SameSite: "Strict", CookieSecure: true}
 	ConfigData.Preflight = PreflightConfig{Bypass: true, BypassReason: "maintenance"}
@@ -39,6 +40,7 @@ func TestConfiguredGettersExposeRuntimeValues(t *testing.T) {
 	ConfigData.Admin = AdminConfig{Username: "admin", Password: "secret", Email: "admin@example.test"}
 	ConfigData.Alert = AlertConfig{Enabled: true, WebhookURL: "https://hooks.example.test", Source: "ops", DedupWindow: 31, SendTimeout: 6}
 	ConfigData.Queue = QueueConfig{Driver: "sqlite", Workers: 2, Size: 7}
+	ConfigData.Password.BcryptCost = 11
 
 	t.Run("server and database", func(t *testing.T) { assertServerAndDatabaseGetters(t, configDir) })
 	t.Run("cache and tokens", assertCacheAndTokenGetters)
@@ -91,6 +93,9 @@ func assertCacheAndTokenGetters(t *testing.T) {
 	}
 	if max, ttl, shards := GetRateLimitMemorySettings(); max != 222 || ttl != 333 || shards != 5 {
 		t.Fatalf("GetRateLimitMemorySettings() = %d, %d, %d", max, ttl, shards)
+	}
+	if GetAuditLogRetentionDays() != 17 || GetAuditLogCleanupInterval() != 23*time.Second || GetBcryptCost() != 11 {
+		t.Fatal("audit-log and bcrypt getters did not expose configured values")
 	}
 }
 

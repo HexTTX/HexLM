@@ -217,6 +217,27 @@ func TestLoadConfigAppliesRedisRequiredEnvOverride(t *testing.T) {
 	}
 }
 
+func TestLoadConfigAppliesAuditLogAndBcryptOverrides(t *testing.T) {
+	previousConfigData := ConfigData
+	previousConfigPath := ConfigPath
+	previousConfigFileExists := ConfigFileExists
+	t.Cleanup(func() {
+		ConfigData = previousConfigData
+		ConfigPath = previousConfigPath
+		ConfigFileExists = previousConfigFileExists
+	})
+
+	t.Setenv("CONFIG_PATH", filepath.Join(t.TempDir(), "missing.yaml"))
+	t.Setenv("AUDIT_LOG_RETENTION_DAYS", "45")
+	t.Setenv("AUDIT_LOG_CLEANUP_INTERVAL", "3600")
+	t.Setenv("BCRYPT_COST", "12")
+
+	require.NoError(t, LoadConfig(GetDefaultConfigPath()))
+	require.Equal(t, 45, GetAuditLogRetentionDays())
+	require.Equal(t, 3600, int(GetAuditLogCleanupInterval().Seconds()))
+	require.Equal(t, 12, GetBcryptCost())
+}
+
 func TestLoadConfigAppliesServerProxyEnvOverrides(t *testing.T) {
 	previousConfigData := ConfigData
 	previousConfigPath := ConfigPath
