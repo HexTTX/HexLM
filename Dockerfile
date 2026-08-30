@@ -14,11 +14,11 @@ COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
 COPY --from=frontend /src/frontend/dist/ ./frontend/dist/
-ADD --checksum=sha256:7ae88a996f8b464b68813609fe725f687bf484f5b1480c39f0f3eeb1c6c597be \
-	https://raw.githubusercontent.com/lionsoul2014/ip2region/5a401aaebbe26b80cf0702bcc1934f1a556c9cf7/data/ip2region_v4.xdb \
+ADD --checksum=sha256:8e31bbdccb5bf21028af10592d4312ec975da0bffa108c0c5d862a12190f9ad3 \
+	https://raw.githubusercontent.com/lionsoul2014/ip2region/268430d02355c190558c7f3dde77a9092a2eb5e1/data/ip2region_v4.xdb \
 	assets/ip2region.xdb
-ADD --checksum=sha256:5b93da35ac28bc316dccc54a758381f7a874ae0461dd51ff5df5e34815586f11 \
-	https://raw.githubusercontent.com/lionsoul2014/ip2region/5a401aaebbe26b80cf0702bcc1934f1a556c9cf7/data/ip2region_v6.xdb \
+ADD --checksum=sha256:939f6b46bd2b8bec3cf7c5ceb8ba782266ae9b1f35b5ba7916700dec0b7506ed \
+	https://raw.githubusercontent.com/lionsoul2014/ip2region/268430d02355c190558c7f3dde77a9092a2eb5e1/data/ip2region_v6.xdb \
 	assets/ip2region_v6.xdb
 RUN CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH:-amd64} \
 	go build -trimpath -ldflags="-s -w" -o /out/hexlm . \
