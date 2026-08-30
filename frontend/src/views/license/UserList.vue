@@ -768,11 +768,12 @@ const executeAction = async () => {
     let completed = false;
     isProcessing.value = true;
     try {
-        await api.post(`${apiBase.value}/batch`, {
+        const response = await api.post(`${apiBase.value}/batch`, {
             action: actionMap[actionType],
             user_ids: Array.from(selectedUserIds.value)
         });
-        const message = `${successMap[actionType]} ${selectedUserIds.value.size} 个用户`;
+        const affectedCount = typeof response.data?.count === 'number' ? response.data.count : selectedUserIds.value.size;
+        const message = `${successMap[actionType]} ${affectedCount} 个用户`;
         if (actionType === 'delete') {
             toast.deleted(message);
         } else if (actionType === 'banned' || actionType === 'hide') {
@@ -836,13 +837,14 @@ const executeDeduct = async () => {
 
     isDeducting.value = true;
     try {
-        await api.post(`${apiBase.value}/batch`, {
+        const response = await api.post(`${apiBase.value}/batch`, {
             action: deductType.value === 'time' ? 'deduct_time' : 'deduct_points',
             user_ids: Array.from(selectedUserIds.value),
             value: deductAmount.value
         });
         const label = deductType.value === 'time' ? '时长' : '点数';
-        toast.success(`已扣除 ${selectedUserIds.value.size} 个用户的${label}`);
+        const affectedCount = typeof response.data?.count === 'number' ? response.data.count : selectedUserIds.value.size;
+        toast.success(`已扣除 ${affectedCount} 个用户的${label}`);
         closeUserOverlay('balance-adjust', true);
         selectedUserIds.value.clear();
         loadUsers();
@@ -873,13 +875,14 @@ const executeAdd = async () => {
 
     isAdding.value = true;
     try {
-        await api.post(`${apiBase.value}/batch`, {
+        const response = await api.post(`${apiBase.value}/batch`, {
             action: addType.value === 'time' ? 'add_time' : 'add_points',
             user_ids: Array.from(selectedUserIds.value),
             value: addAmount.value
         });
         const label = addType.value === 'time' ? '时长' : '点数';
-        toast.success(`已增加 ${selectedUserIds.value.size} 个用户的${label}`);
+        const affectedCount = typeof response.data?.count === 'number' ? response.data.count : selectedUserIds.value.size;
+        toast.success(`已增加 ${affectedCount} 个用户的${label}`);
         closeUserOverlay('balance-adjust', true);
         selectedUserIds.value.clear();
         loadUsers();

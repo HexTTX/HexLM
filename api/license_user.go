@@ -40,6 +40,7 @@ const (
 	licenseUserNotFoundOrDenied   = "用户不存在或无权访问"
 	licenseUserInputError         = "请检查输入的参数是否正确"
 	licenseUserOperationError     = "操作失败"
+	licenseUserNoEligibleUsers    = "没有可增加时长的用户"
 	licenseUserResetCodeError     = "生成重置码失败"
 	licenseUserListLoadError      = "获取用户列表失败"
 	licenseUserStatsLoadError     = "获取用户统计失败"
@@ -613,12 +614,17 @@ func BatchUpdateLicenseUsers(c *gin.Context) {
 		return
 	}
 
-	if err := service.BatchUpdateLicenseUsers(stringIDs, req.Action, req.Value); err != nil {
+	updatedCount, err := service.BatchUpdateLicenseUsersWithCount(stringIDs, req.Action, req.Value)
+	if err != nil {
 		if err == services.ErrLicenseUserManagementUnknownAction {
 			kit.Logger.Warn("批量操作用户失败：未知操作",
 				zap.String("action", req.Action),
 				zap.Int("count", len(stringIDs)))
 			c.JSON(http.StatusBadRequest, gin.H{"error": "未知操作"})
+			return
+		}
+		if errors.Is(err, services.ErrLicenseUserManagementNoEligibleUsers) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": licenseUserNoEligibleUsers})
 			return
 		}
 
@@ -641,51 +647,51 @@ func BatchUpdateLicenseUsers(c *gin.Context) {
 	switch req.Action {
 	case "ban":
 		kit.Logger.Warn("批量操作用户成功：封禁",
-			zap.Int("count", len(stringIDs)))
+			zap.Int("count", updatedCount))
 	case "unban":
 		kit.Logger.Info("批量操作用户成功：解封",
-			zap.Int("count", len(stringIDs)))
+			zap.Int("count", updatedCount))
 	case "set_expired":
 		kit.Logger.Info("批量操作用户成功：设为过期",
-			zap.Int("count", len(stringIDs)))
+			zap.Int("count", updatedCount))
 	case "hide":
 		kit.Logger.Info("批量操作用户成功：隐藏",
-			zap.Int("count", len(stringIDs)))
+			zap.Int("count", updatedCount))
 	case "unhide":
 		kit.Logger.Info("批量操作用户成功：恢复显示",
-			zap.Int("count", len(stringIDs)))
+			zap.Int("count", updatedCount))
 	case "delete":
 		kit.Logger.Warn("批量删除用户成功",
-			zap.Int("count", len(stringIDs)))
+			zap.Int("count", updatedCount))
 	case "add_time":
 		kit.Logger.Info("批量操作用户成功：增加时长",
-			zap.Int("count", len(stringIDs)),
+			zap.Int("count", updatedCount),
 			zap.Int("minutes", req.Value))
 	case "add_points":
 		kit.Logger.Info("批量操作用户成功：增加点数",
-			zap.Int("count", len(stringIDs)),
+			zap.Int("count", updatedCount),
 			zap.Int("points", req.Value))
 	case "deduct_time":
 		kit.Logger.Info("批量操作用户成功：扣除时长",
-			zap.Int("count", len(stringIDs)),
+			zap.Int("count", updatedCount),
 			zap.Int("minutes", req.Value))
 	case "deduct_points":
 		kit.Logger.Info("批量操作用户成功：扣除点数",
-			zap.Int("count", len(stringIDs)),
+			zap.Int("count", updatedCount),
 			zap.Int("points", req.Value))
 	case "freeze":
 		kit.Logger.Info("批量操作用户成功：冻结",
-			zap.Int("count", len(stringIDs)))
+			zap.Int("count", updatedCount))
 	case "unfreeze":
 		kit.Logger.Info("批量操作用户成功：解冻",
-			zap.Int("count", len(stringIDs)))
+			zap.Int("count", updatedCount))
 	}
 	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
 		Module: "license_user",
 		Action: "batch_" + req.Action,
-		Detail: fmt.Sprintf("批量操作授权用户: %s，共 %d 个", req.Action, len(stringIDs)),
+		Detail: fmt.Sprintf("批量操作授权用户: %s，共 %d 个", req.Action, updatedCount),
 	})
-	c.JSON(http.StatusOK, gin.H{"message": "操作成功", "count": len(stringIDs)})
+	c.JSON(http.StatusOK, gin.H{"message": "操作成功", "count": updatedCount})
 }
 
 // UnbindDevice 解绑设备

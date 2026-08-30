@@ -33,16 +33,17 @@ import (
 const licenseUserStatusCondition = "user_id = ? AND status = ?"
 
 var (
-	ErrLicenseUserManagementUnknownAction  = errors.New("license user management unknown action")
-	ErrLicenseUserManagementUsernameExists = errors.New("license user management username exists")
-	ErrLicenseUserManagementBatchEmpty     = errors.New("license user management batch is empty")
-	ErrLicenseUserManagementBatchTooLarge  = errors.New("license user management batch is too large")
-	ErrLicenseUserManagementBatchValue     = errors.New("license user management batch value must not be negative")
-	ErrLicenseUserManagementTrialValues    = errors.New("trial time or points must be greater than zero")
-	ErrLicenseUserManagementNotFrozen      = errors.New("license user is not frozen")
-	ErrLicenseUserManagementNotSuspendable = errors.New("license user cannot be suspended from the current state")
-	ErrLicenseUserManagementDeviceNotBound = errors.New("license user has no bound device")
-	licenseUserEmailPattern                = regexp.MustCompile(`^[^\s@]+@[^\s@]+\.[^\s@]+$`)
+	ErrLicenseUserManagementUnknownAction   = errors.New("license user management unknown action")
+	ErrLicenseUserManagementUsernameExists  = errors.New("license user management username exists")
+	ErrLicenseUserManagementBatchEmpty      = errors.New("license user management batch is empty")
+	ErrLicenseUserManagementBatchTooLarge   = errors.New("license user management batch is too large")
+	ErrLicenseUserManagementBatchValue      = errors.New("license user management batch value must not be negative")
+	ErrLicenseUserManagementNoEligibleUsers = errors.New("license user management no eligible users")
+	ErrLicenseUserManagementTrialValues     = errors.New("trial time or points must be greater than zero")
+	ErrLicenseUserManagementNotFrozen       = errors.New("license user is not frozen")
+	ErrLicenseUserManagementNotSuspendable  = errors.New("license user cannot be suspended from the current state")
+	ErrLicenseUserManagementDeviceNotBound  = errors.New("license user has no bound device")
+	licenseUserEmailPattern                 = regexp.MustCompile(`^[^\s@]+@[^\s@]+\.[^\s@]+$`)
 )
 
 // MaxLicenseUserBatchCreateCount caps one atomic user-creation request.
@@ -532,23 +533,29 @@ func (s *LicenseUserManagementService) CountOwnedLicenseUsers(userIDs, appIDs []
 
 // BatchUpdateLicenseUsers 批量操作终端用户。
 func (s *LicenseUserManagementService) BatchUpdateLicenseUsers(userIDs []string, action string, value int) error {
+	_, err := s.BatchUpdateLicenseUsersWithCount(userIDs, action, value)
+	return err
+}
+
+// BatchUpdateLicenseUsersWithCount 批量操作终端用户并返回实际受影响数量。
+func (s *LicenseUserManagementService) BatchUpdateLicenseUsersWithCount(userIDs []string, action string, value int) (int, error) {
 	affectedUsers, err := s.sessionAuthCacheUsersByIDs(userIDs)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	if isLicenseUserEntitlementAction(action) && value < 0 {
-		return ErrLicenseUserManagementBatchValue
+		return 0, ErrLicenseUserManagementBatchValue
 	}
-	sessionTokens, err := s.applyBatchLicenseUserAction(userIDs, action, value)
+	updatedCount, sessionTokens, err := s.applyBatchLicenseUserAction(userIDs, action, value)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	invalidateSessionAuthUserCaches(affectedUsers)
 	invalidateClientQueryAccountCaches(affectedUsers)
 	if len(sessionTokens) > 0 {
 		deleteSessionTokenCaches(sessionTokens)
 	}
-	return nil
+	return updatedCount, nil
 }
 
 func isLicenseUserEntitlementAction(action string) bool {
@@ -560,46 +567,59 @@ func isLicenseUserEntitlementAction(action string) bool {
 	}
 }
 
-func (s *LicenseUserManagementService) applyBatchLicenseUserAction(userIDs []string, action string, value int) ([]string, error) {
+func (s *LicenseUserManagementService) applyBatchLicenseUserAction(userIDs []string, action string, value int) (int, []string, error) {
 	switch action {
 	case "ban":
-		return s.batchUpdateStatusAndRevokeSessions(userIDs, models.UserStatusBanned)
+		sessionTokens, err := s.batchUpdateStatusAndRevokeSessions(userIDs, models.UserStatusBanned)
+		return len(userIDs), sessionTokens, err
 	case "unban":
-		return nil, s.batchUpdateStatus(userIDs, models.UserStatusActive)
+		return len(userIDs), nil, s.batchUpdateStatus(userIDs, models.UserStatusActive)
 	case "set_expired":
-		return s.batchUpdateStatusAndRevokeSessions(userIDs, models.UserStatusExpired)
+		sessionTokens, err := s.batchUpdateStatusAndRevokeSessions(userIDs, models.UserStatusExpired)
+		return len(userIDs), sessionTokens, err
 	case "hide":
-		return s.batchUpdateStatusAndRevokeSessions(userIDs, models.UserStatusHidden)
+		sessionTokens, err := s.batchUpdateStatusAndRevokeSessions(userIDs, models.UserStatusHidden)
+		return len(userIDs), sessionTokens, err
 	case "unhide":
-		return nil, s.batchUpdateStatus(userIDs, models.UserStatusActive)
+		return len(userIDs), nil, s.batchUpdateStatus(userIDs, models.UserStatusActive)
 	case "delete":
-		return nil, s.batchDeleteUsers(userIDs)
+		return len(userIDs), nil, s.batchDeleteUsers(userIDs)
 	case "add_time", "add_points", "deduct_time", "deduct_points":
-		return nil, s.updateBatchLicenseUserEntitlement(userIDs, action, value)
+		updatedCount, err := s.updateBatchLicenseUserEntitlement(userIDs, action, value)
+		return updatedCount, nil, err
 	case "freeze":
-		return s.batchUpdateStatusAndRevokeSessions(userIDs, models.UserStatusFrozen)
+		sessionTokens, err := s.batchUpdateStatusAndRevokeSessions(userIDs, models.UserStatusFrozen)
+		return len(userIDs), sessionTokens, err
 	case "unfreeze":
-		return nil, s.batchUpdateStatus(userIDs, models.UserStatusActive)
+		return len(userIDs), nil, s.batchUpdateStatus(userIDs, models.UserStatusActive)
 	default:
-		return nil, ErrLicenseUserManagementUnknownAction
+		return 0, nil, ErrLicenseUserManagementUnknownAction
 	}
 }
 
-func (s *LicenseUserManagementService) updateBatchLicenseUserEntitlement(userIDs []string, action string, value int) error {
+func (s *LicenseUserManagementService) updateBatchLicenseUserEntitlement(userIDs []string, action string, value int) (int, error) {
 	query := s.db.Model(&models.LicenseUser{}).Where(serviceUserIDsScope, userIDs)
+	var result *gorm.DB
 	switch action {
 	case "add_time":
-		return query.Where("is_unlimited_points = ?", false).
-			Update("balance_time", gorm.Expr("balance_time + ?", value)).Error
+		result = query.Where("is_unlimited_points = ?", false).
+			Update("balance_time", gorm.Expr("balance_time + ?", value))
 	case "add_points":
-		return query.Update("balance_points", gorm.Expr("balance_points + ?", value)).Error
+		result = query.Update("balance_points", gorm.Expr("balance_points + ?", value))
 	case "deduct_time":
-		return query.Update("balance_time", gorm.Expr("CASE WHEN balance_time >= ? THEN balance_time - ? ELSE 0 END", value, value)).Error
+		result = query.Update("balance_time", gorm.Expr("CASE WHEN balance_time >= ? THEN balance_time - ? ELSE 0 END", value, value))
 	case "deduct_points":
-		return query.Update("balance_points", gorm.Expr("CASE WHEN balance_points >= ? THEN balance_points - ? ELSE 0 END", value, value)).Error
+		result = query.Update("balance_points", gorm.Expr("CASE WHEN balance_points >= ? THEN balance_points - ? ELSE 0 END", value, value))
 	default:
-		return ErrLicenseUserManagementUnknownAction
+		return 0, ErrLicenseUserManagementUnknownAction
 	}
+	if result.Error != nil {
+		return 0, result.Error
+	}
+	if action == "add_time" && result.RowsAffected == 0 {
+		return 0, ErrLicenseUserManagementNoEligibleUsers
+	}
+	return int(result.RowsAffected), nil
 }
 
 // AdminUnbindDevice 管理员解绑终端用户设备。

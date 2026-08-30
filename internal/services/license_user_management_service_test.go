@@ -417,6 +417,43 @@ func TestLicenseUserManagementServiceBatchOperations(t *testing.T) {
 	require.ErrorIs(t, err, ErrLicenseUserManagementUnknownAction)
 }
 
+func TestLicenseUserManagementServiceBatchEntitlementReportsEffectiveCount(t *testing.T) {
+	db := setupLicenseUserManagementServiceTestDB(t)
+	oldCache := core.Cache
+	core.Cache = &recordingCache{}
+	t.Cleanup(func() { core.Cache = oldCache })
+
+	service := NewLicenseUserManagementService(db)
+	require.NoError(t, db.Create(&models.LicenseUser{
+		UserID: "batch-entitlement-unlimited", AppID: "app-1", Username: "unlimited", Status: models.UserStatusActive,
+		IsUnlimitedPoints: true, BalanceTime: 10,
+	}).Error)
+	require.NoError(t, db.Create(&models.LicenseUser{
+		UserID: "batch-entitlement-time", AppID: "app-1", Username: "time", Status: models.UserStatusActive,
+		BalanceTime: 10,
+	}).Error)
+
+	updatedCount, err := service.BatchUpdateLicenseUsersWithCount(
+		[]string{"batch-entitlement-unlimited", "batch-entitlement-time"}, "add_time", 30,
+	)
+	require.NoError(t, err)
+	require.Equal(t, 1, updatedCount)
+
+	var unlimited, timeUser models.LicenseUser
+	require.NoError(t, db.Where("user_id = ?", "batch-entitlement-unlimited").First(&unlimited).Error)
+	require.NoError(t, db.Where("user_id = ?", "batch-entitlement-time").First(&timeUser).Error)
+	require.Equal(t, 10, unlimited.BalanceTime)
+	require.Equal(t, 40, timeUser.BalanceTime)
+
+	updatedCount, err = service.BatchUpdateLicenseUsersWithCount(
+		[]string{"batch-entitlement-unlimited"}, "add_time", 30,
+	)
+	require.ErrorIs(t, err, ErrLicenseUserManagementNoEligibleUsers)
+	require.Zero(t, updatedCount)
+	require.NoError(t, db.Where("user_id = ?", unlimited.UserID).First(&unlimited).Error)
+	require.Equal(t, 10, unlimited.BalanceTime)
+}
+
 func TestLicenseUserManagementServiceBatchStatusAndSessionRevocationRollsBackTogether(t *testing.T) {
 	db := setupLicenseUserManagementServiceTestDB(t)
 	service := NewLicenseUserManagementService(db)

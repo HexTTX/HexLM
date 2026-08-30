@@ -119,6 +119,40 @@ func TestLicenseUserHandlersFreezeUnfreezeQuotaAndResetCode(t *testing.T) {
 	require.NoError(t, bcrypt.CompareHashAndPassword([]byte(reloaded.PasswordHash), []byte("NewPass123")))
 }
 
+func TestBatchUpdateLicenseUsersReportsEffectiveEntitlementCount(t *testing.T) {
+	env := setupManualResetTestEnv(t)
+	unlimited := models.LicenseUser{
+		UserID: "license-user-unlimited", AppID: env.app.AppID, Username: "unlimited-user",
+		Status: models.UserStatusActive, IsUnlimitedPoints: true, BalanceTime: 10,
+	}
+	timeUser := models.LicenseUser{
+		UserID: "license-user-time", AppID: env.app.AppID, Username: "time-user",
+		Status: models.UserStatusActive, BalanceTime: 10,
+	}
+	require.NoError(t, env.db.Create(&unlimited).Error)
+	require.NoError(t, env.db.Create(&timeUser).Error)
+
+	noOpResponse := invokeLicenseUserHandler(t, env, BatchUpdateLicenseUsers, http.MethodPost, "/license/users/batch", "", map[string]any{
+		"action": "add_time", "user_ids": []string{unlimited.UserID}, "value": 30,
+	})
+	require.Equal(t, http.StatusBadRequest, noOpResponse.Code)
+	require.Equal(t, "没有可增加时长的用户", decodeJSONBody(t, noOpResponse)["error"])
+
+	var unchanged models.LicenseUser
+	require.NoError(t, env.db.Where("user_id = ?", unlimited.UserID).First(&unchanged).Error)
+	require.Equal(t, 10, unchanged.BalanceTime)
+
+	mixedResponse := invokeLicenseUserHandler(t, env, BatchUpdateLicenseUsers, http.MethodPost, "/license/users/batch", "", map[string]any{
+		"action": "add_time", "user_ids": []string{unlimited.UserID, timeUser.UserID}, "value": 30,
+	})
+	require.Equal(t, http.StatusOK, mixedResponse.Code)
+	require.Equal(t, float64(1), decodeJSONBody(t, mixedResponse)["count"])
+
+	var updated models.LicenseUser
+	require.NoError(t, env.db.Where("user_id = ?", timeUser.UserID).First(&updated).Error)
+	require.Equal(t, 40, updated.BalanceTime)
+}
+
 func TestLicenseUserHandlersRejectOwnershipAndInvalidInput(t *testing.T) {
 	env := setupManualResetTestEnv(t)
 	for _, testCase := range []struct {

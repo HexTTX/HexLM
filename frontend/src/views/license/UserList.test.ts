@@ -863,6 +863,30 @@ describe('UserList', () => {
     expect(toast.disabled).toHaveBeenCalledWith('已封禁 2 个用户')
   })
 
+  it('uses the effective count returned by batch entitlement updates', async () => {
+    setupStores('admin', 'app-1')
+    const wrapper = await mountUserList()
+
+    mockedApiPost.mockResolvedValueOnce({ data: { count: 1 } })
+    await buttonByText(wrapper, '管理').trigger('click')
+    await flushPromises()
+    manageActionButtonByText('全选').click()
+    await flushPromises()
+    manageActionButtonByText('增加').click()
+    await flushPromises()
+
+    await wrapper.get<HTMLInputElement>('input[placeholder="请输入增加数量"]').setValue('5')
+    await exactButtonByText(wrapper, '确认增加').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPost).toHaveBeenCalledWith('/license/users/batch', {
+      action: 'add_time',
+      user_ids: ['user-1', 'user-2'],
+      value: 5
+    })
+    expect(toast.success).toHaveBeenCalledWith('已增加 1 个用户的时长')
+  })
+
   it('emits batch confirm dialog cancel and confirm events', async () => {
     const wrapper = mount(BatchConfirmDialog, {
       props: {
