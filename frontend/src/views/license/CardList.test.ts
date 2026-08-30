@@ -924,6 +924,14 @@ describe('CardList', () => {
     expect(toast.disabled).toHaveBeenCalledWith('已禁用 1 张卡密')
   })
 
+  it('does not offer a status action for recharged cards', async () => {
+    setupStores('admin', 'app-1')
+    const wrapper = await mountCardList()
+
+    const rows = wrapper.findAll('[data-testid="license-card-row"]')
+    expect(rows[1]!.find('[data-testid="card-toggle-status-button"]').exists()).toBe(false)
+  })
+
   it('opens card detail from the row icon buttons', async () => {
     setupStores('admin', 'app-1')
     const wrapper = await mountCardList()
