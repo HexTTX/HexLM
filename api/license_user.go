@@ -86,8 +86,33 @@ func hashLicenseUserPassword(password string) (string, error) {
 
 // LicenseUserListResponse 用户列表响应
 type LicenseUserListResponse struct {
-	Total int64                `json:"total"`
-	Items []models.LicenseUser `json:"items"`
+	Total int64                 `json:"total"`
+	Items []LicenseUserListItem `json:"items"`
+}
+
+// LicenseUserListItem is the safe list representation of a license user.
+// It preserves the model fields while adding display metadata derived from the last login IP.
+type LicenseUserListItem struct {
+	models.LicenseUser
+	LastLoginLocation string `json:"last_login_location"`
+	LastLoginCarrier  string `json:"last_login_carrier"`
+}
+
+func licenseUserToListItem(user models.LicenseUser) LicenseUserListItem {
+	metadata := services.ResolveIPDisplayMetadata(user.LastLoginIP)
+	return LicenseUserListItem{
+		LicenseUser:       user,
+		LastLoginLocation: metadata.Location,
+		LastLoginCarrier:  metadata.Carrier,
+	}
+}
+
+func licenseUsersToListItems(users []models.LicenseUser) []LicenseUserListItem {
+	items := make([]LicenseUserListItem, 0, len(users))
+	for _, user := range users {
+		items = append(items, licenseUserToListItem(user))
+	}
+	return items
 }
 
 // GetLicenseUsers 获取授权用户列表
@@ -130,7 +155,7 @@ func GetLicenseUsers(c *gin.Context) {
 			return
 		}
 		if len(appIDs) == 0 {
-			c.JSON(http.StatusOK, LicenseUserListResponse{Total: 0, Items: []models.LicenseUser{}})
+			c.JSON(http.StatusOK, LicenseUserListResponse{Total: 0, Items: []LicenseUserListItem{}})
 			return
 		}
 	}
@@ -150,7 +175,7 @@ func GetLicenseUsers(c *gin.Context) {
 
 	c.JSON(http.StatusOK, LicenseUserListResponse{
 		Total: result.Total,
-		Items: result.Items,
+		Items: licenseUsersToListItems(result.Items),
 	})
 }
 

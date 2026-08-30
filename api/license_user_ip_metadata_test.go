@@ -36,3 +36,14 @@ func TestLicenseUserDTOIncludesLastLoginIPMetadata(t *testing.T) {
 	require.Equal(t, "内网地址", dto["last_login_location"])
 	require.Empty(t, dto["last_login_carrier"])
 }
+
+func TestLicenseUserListItemIncludesLastLoginIPMetadata(t *testing.T) {
+	item := licenseUserToListItem(models.LicenseUser{
+		UserID:      "user-list-ip",
+		LastLoginIP: "127.0.0.1",
+	})
+
+	require.Equal(t, "127.0.0.1", item.LastLoginIP)
+	require.Equal(t, "内网地址", item.LastLoginLocation)
+	require.Empty(t, item.LastLoginCarrier)
+}

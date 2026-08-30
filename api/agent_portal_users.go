@@ -76,7 +76,7 @@ func GetAgentLicenseUsers(c *gin.Context) {
 	}
 
 	if len(allowedAppIDs) == 0 {
-		c.JSON(http.StatusOK, LicenseUserListResponse{Total: 0, Items: []models.LicenseUser{}})
+		c.JSON(http.StatusOK, LicenseUserListResponse{Total: 0, Items: []LicenseUserListItem{}})
 		return
 	}
 
@@ -105,7 +105,7 @@ func GetAgentLicenseUsers(c *gin.Context) {
 			zap.Error(err))
 	}
 
-	c.JSON(http.StatusOK, LicenseUserListResponse{Total: result.Total, Items: result.Items})
+	c.JSON(http.StatusOK, LicenseUserListResponse{Total: result.Total, Items: licenseUsersToListItems(result.Items)})
 }
 
 func CreateAgentLicenseUser(c *gin.Context) {
