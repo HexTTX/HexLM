@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"hexlm/database/models"
+	"hexlm/internal/biztime"
 
 	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/require"
@@ -77,6 +78,26 @@ func TestLogManagementServiceOperationLogFiltersLevelKeywordDateAndPagination(t 
 	require.Equal(t, int64(3), page.Total)
 	require.Len(t, page.Items, 1)
 	require.Equal(t, "op-error", page.Items[0].LogID)
+}
+
+func TestLogManagementServiceOperationLogActionGroupAndSQLiteDateRange(t *testing.T) {
+	db := setupLogManagementServiceTestDB(t)
+	service := NewLogManagementService(db)
+	location := biztime.GetBizLocation()
+	createdAt := time.Date(2026, 8, 30, 21, 9, 19, 728837800, location)
+	require.NoError(t, db.Create(&[]models.OperationLog{
+		{LogID: "op-sensitive", UserID: "owner", Module: "security_center", Action: "mcp_token_view", CreatedAt: createdAt},
+		{LogID: "op-normal", UserID: "owner", Module: "app", Action: "update", CreatedAt: createdAt},
+	}).Error)
+
+	result, err := service.ListOperationLogs("owner", OperationLogFilters{
+		ActionGroup: "secrets_tokens",
+		StartDate:   "2026-08-30",
+		EndDate:     "2026-08-30",
+	}, 1, 20)
+	require.NoError(t, err)
+	require.Equal(t, int64(1), result.Total)
+	require.Equal(t, "op-sensitive", result.Items[0].LogID)
 }
 
 func TestLogPaginationQueriesUseScopedChronologicalIndexes(t *testing.T) {

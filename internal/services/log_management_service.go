@@ -44,14 +44,15 @@ type LogDateFilters struct {
 }
 
 type OperationLogFilters struct {
-	AppID     string
-	Scope     string
-	Module    string
-	Action    string
-	Level     string
-	Keyword   string
-	StartDate string
-	EndDate   string
+	AppID       string
+	Scope       string
+	Module      string
+	Action      string
+	ActionGroup string
+	Level       string
+	Keyword     string
+	StartDate   string
+	EndDate     string
 }
 
 type OperationLogListResult struct {
@@ -263,6 +264,9 @@ func (s *LogManagementService) ListOperationLogs(userID string, filters Operatio
 	}
 	if filters.Action != "" {
 		query = query.Where("action = ?", filters.Action)
+	}
+	if actions := operationActionGroupActions(filters.ActionGroup); len(actions) > 0 {
+		query = query.Where("action IN ?", actions)
 	}
 	switch filters.Level {
 	case "error":
@@ -861,15 +865,42 @@ func normalizeLogPage(page, pageSize int) (int, int) {
 }
 
 func applyLogDateRange(query *gorm.DB, startDate, endDate string) *gorm.DB {
+	useSQLiteDateFunctions := query.Dialector.Name() == "sqlite"
 	if startDate != "" {
 		if t, err := time.ParseInLocation("2006-01-02", startDate, biztime.GetBizLocation()); err == nil {
-			query = query.Where("created_at >= ?", t.UTC())
+			if useSQLiteDateFunctions {
+				query = query.Where("julianday(created_at) >= julianday(?)", t.UTC().Format(time.RFC3339Nano))
+			} else {
+				query = query.Where("created_at >= ?", t.UTC())
+			}
 		}
 	}
 	if endDate != "" {
 		if t, err := time.ParseInLocation("2006-01-02", endDate, biztime.GetBizLocation()); err == nil {
-			query = query.Where("created_at < ?", t.AddDate(0, 0, 1).UTC())
+			exclusive := t.AddDate(0, 0, 1).UTC()
+			if useSQLiteDateFunctions {
+				query = query.Where("julianday(created_at) < julianday(?)", exclusive.Format(time.RFC3339Nano))
+			} else {
+				query = query.Where("created_at < ?", exclusive)
+			}
 		}
 	}
 	return query
+}
+
+func operationActionGroupActions(group string) []string {
+	switch group {
+	case "data_change":
+		return []string{"create", "update", "delete", "batch", "batch_update", "batch_delete", "generate", "status_change", "sort", "upload", "batch_ban", "batch_unban", "batch_set_expired", "batch_hide", "batch_unhide", "batch_add_time", "batch_add_points", "batch_deduct_time", "batch_deduct_points", "batch_freeze", "batch_unfreeze", "batch_disable", "batch_enable"}
+	case "account_permission":
+		return []string{"login", "logout", "reset_password", "force_password_change", "revoke_session", "revoke_sessions", "unlock", "freeze", "unfreeze", "unbind_device", "generate_reset_code", "add_unbind_quota", "kick", "kick_user", "approve", "reject"}
+	case "secrets_tokens":
+		return []string{"regenerate_secrets", "regenerate_shop_key", "get_secrets", "app_key_reencrypt", "reveal", "copy", "mcp_token_create", "mcp_token_reveal", "mcp_token_view", "mcp_token_revoke"}
+	case "payment_fulfillment":
+		return []string{"recharge", "deliver", "process", "cancel", "retry", "reconcile_receipt", "resend_notification"}
+	case "system_config":
+		return []string{"config", "export", "update_config", "test", "test_email", "test_sms", "update_shop_alias", "update_remark", "publish", "pause", "resume", "send", "clean", "run", "health_check", "health_check_all", "refresh_cert", "delete_deliveries", "replay_delivery", "reconcile_key"}
+	default:
+		return nil
+	}
 }

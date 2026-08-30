@@ -195,6 +195,10 @@ function moduleDesktopOptions(wrapper: ReturnType<typeof mount>) {
   return wrapper.get('[data-testid="operation-log-module-filter-content-desktop"]')
 }
 
+function actionGroupDesktopOptions(wrapper: ReturnType<typeof mount>) {
+  return wrapper.get('[data-testid="operation-log-action-group-filter-content-desktop"]')
+}
+
 function scopeDesktopOptions(wrapper: ReturnType<typeof mount>) {
   return wrapper.get('[data-testid="operation-log-scope-filter-content-desktop"]')
 }
@@ -275,8 +279,8 @@ describe('OperationLog', () => {
     expect(tableHeader.findAll('col').map(column => column.attributes('class'))).toEqual([
       'w-[15%]',
       'w-[9%]',
-      'w-[11%]',
-      'w-[24%]',
+      'w-[13%]',
+      'w-[22%]',
       'w-[16%]',
       'w-[7%]',
       'w-[12%]',
@@ -285,8 +289,8 @@ describe('OperationLog', () => {
     expect(wrapper.get('[data-testid="operation-log-table-body-scroll"]').findAll('col').map(column => column.attributes('class'))).toEqual([
       'w-[15%]',
       'w-[9%]',
-      'w-[11%]',
-      'w-[24%]',
+      'w-[13%]',
+      'w-[22%]',
       'w-[16%]',
       'w-[7%]',
       'w-[12%]',
@@ -384,11 +388,16 @@ describe('OperationLog', () => {
     expect(wrapper.text()).toContain('失败')
     expect(wrapper.text()).toContain('共 32 条记录')
     expect(wrapper.text()).toContain('当前第 1 / 3 页')
+    const actionType = wrapper.get('[data-testid="operation-log-action-type"]')
+    expect(actionType.classes()).toEqual(expect.arrayContaining(['mx-auto', 'w-fit', 'max-w-full', 'justify-center', 'gap-1']))
+    expect(actionType.get('span').classes()).toContain('text-left')
     for (const [selectId, labelId, triggerTestId] of [
       ['operation-scope-filter-mobile', 'operation-scope-filter-mobile-label', 'operation-log-scope-filter-select'],
       ['operation-scope-filter-desktop', 'operation-scope-filter-desktop-label', 'operation-log-scope-filter-select-desktop'],
       ['operation-module-filter-mobile', 'operation-module-filter-mobile-label', 'operation-log-module-filter-select'],
       ['operation-module-filter-desktop', 'operation-module-filter-desktop-label', 'operation-log-module-filter-select-desktop'],
+      ['operation-action-group-filter-mobile', 'operation-action-group-filter-mobile-label', 'operation-log-action-group-filter-select'],
+      ['operation-action-group-filter-desktop', 'operation-action-group-filter-desktop-label', 'operation-log-action-group-filter-select-desktop'],
       ['operation-level-filter', 'operation-level-filter-label', 'operation-log-level-filter-select'],
       ['operation-date-filter', 'operation-date-filter-label', 'operation-log-date-filter-select'],
     ]) {
@@ -589,6 +598,17 @@ describe('OperationLog', () => {
     expect(wrapper.get('[data-testid="operation-log-module-filter-content"]').classes()).toEqual(expect.arrayContaining(['min-w-0', 'max-w-[--reka-select-trigger-width]']))
   })
 
+  it('groups operation filters into sensitive audit categories', async () => {
+    setupCurrentApp()
+    const wrapper = await mountOperationLog()
+
+    expect(wrapper.get('[data-testid="operation-log-action-group-filter-select"]').classes()).toEqual(expect.arrayContaining(['w-full', 'sm:hidden']))
+    expect(wrapper.get('[data-testid="operation-log-action-group-filter-select-desktop"]').classes()).toEqual(expect.arrayContaining(['hidden', 'xl:flex']))
+    expect(actionGroupDesktopOptions(wrapper).findAll('button').map(button => button.text())).toEqual([
+      '全部操作', '数据变更', '账号与权限', '密钥与令牌', '支付与履约', '系统与配置'
+    ])
+  })
+
   it('reloads logs with keyword module level and date filters', async () => {
     setupCurrentApp()
     const wrapper = await mountOperationLog()
@@ -615,6 +635,18 @@ describe('OperationLog', () => {
       params: expect.objectContaining({
         scope: 'all',
         module: 'card',
+        keyword: '商品'
+      })
+    })
+
+    await actionGroupDesktopOptions(wrapper).findAll('button').find(button => button.text() === '密钥与令牌')!.trigger('click')
+    await flushPromises()
+
+    expect(mockedApiGet).toHaveBeenLastCalledWith('logs/operation', {
+      params: expect.objectContaining({
+        scope: 'all',
+        module: 'card',
+        action_group: 'secrets_tokens',
         keyword: '商品'
       })
     })

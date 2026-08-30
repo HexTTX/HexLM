@@ -45,6 +45,20 @@
           </SelectItem>
         </SelectContent>
       </Select>
+      <Select v-if="isCompactDesktopViewport" v-model="actionGroupFilter" aria-label="筛选操作类型">
+        <SelectTrigger
+          data-testid="operation-log-compact-action-group-filter-select"
+          class="app-control-panel hidden h-8 w-24 shrink-0 border-input px-3 text-xs shadow-none sm:flex xl:hidden"
+          aria-label="筛选操作类型"
+        >
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent data-testid="operation-log-compact-action-group-filter-content">
+          <SelectItem v-for="opt in actionGroupOptions" :key="opt.value" :value="opt.value">
+            {{ opt.label }}
+          </SelectItem>
+        </SelectContent>
+      </Select>
       <Button variant="outline" size="sm" class="app-control-panel hidden h-8 text-xs sm:inline-flex" @click="exportLogs" :disabled="logs.length === 0">
         <Download class="w-3.5 h-3.5 mr-1.5" /> 导出
       </Button>
@@ -154,6 +168,39 @@
             class="hidden xl:block"
           >
             <SelectItem v-for="opt in moduleOptions" :key="opt.value" :value="opt.value">
+              {{ opt.label }}
+            </SelectItem>
+          </SelectContent>
+        </Select>
+
+        <Label id="operation-action-group-filter-mobile-label" for="operation-action-group-filter-mobile" class="sr-only">筛选操作类型</Label>
+        <Select id="operation-action-group-filter-mobile" :model-value="actionGroupFilter" @update:model-value="value => actionGroupFilter = value as string">
+          <SelectTrigger
+            id="operation-action-group-filter-mobile-trigger"
+            data-testid="operation-log-action-group-filter-select"
+            class="app-control-panel h-9 w-full shrink-0 border-muted/70 px-3 text-xs shadow-none hover:border-primary/30 hover:bg-muted/40 sm:hidden"
+            aria-labelledby="operation-action-group-filter-mobile-label"
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent data-testid="operation-log-action-group-filter-content" align="end" class="min-w-0 max-w-[--reka-select-trigger-width]">
+            <SelectItem v-for="opt in actionGroupOptions" :key="opt.value" :value="opt.value">
+              {{ opt.label }}
+            </SelectItem>
+          </SelectContent>
+        </Select>
+        <Label id="operation-action-group-filter-desktop-label" for="operation-action-group-filter-desktop" class="sr-only">筛选操作类型</Label>
+        <Select id="operation-action-group-filter-desktop" v-model="actionGroupFilter">
+          <SelectTrigger
+            id="operation-action-group-filter-desktop-trigger"
+            data-testid="operation-log-action-group-filter-select-desktop"
+            class="app-control-panel hidden h-9 w-24 shrink-0 border-input px-3 text-xs shadow-none xl:flex xl:w-auto"
+            aria-labelledby="operation-action-group-filter-desktop-label"
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent data-testid="operation-log-action-group-filter-content-desktop" class="hidden xl:block">
+            <SelectItem v-for="opt in actionGroupOptions" :key="opt.value" :value="opt.value">
               {{ opt.label }}
             </SelectItem>
           </SelectContent>
@@ -370,8 +417,8 @@
             <colgroup>
               <col class="w-[15%]" />
               <col class="w-[9%]" />
-              <col class="w-[11%]" />
-              <col class="w-[24%]" />
+              <col class="w-[13%]" />
+              <col class="w-[22%]" />
               <col class="w-[16%]" />
               <col class="w-[7%]" />
               <col class="w-[12%]" />
@@ -399,8 +446,8 @@
               <colgroup>
                 <col class="w-[15%]" />
                 <col class="w-[9%]" />
-                <col class="w-[11%]" />
-                <col class="w-[24%]" />
+                <col class="w-[13%]" />
+                <col class="w-[22%]" />
                 <col class="w-[16%]" />
                 <col class="w-[7%]" />
                 <col class="w-[12%]" />
@@ -464,9 +511,9 @@
                     </Badge>
                   </td>
                   <td class="px-4 py-3">
-                    <div class="flex items-center justify-center gap-2">
-                      <component :is="getActionIcon(log.action)" class="w-4 h-4 text-muted-foreground" />
-                      <span class="text-sm text-foreground">{{ getActionLabel(log.action) }}</span>
+                    <div data-testid="operation-log-action-type" class="mx-auto flex w-fit max-w-full items-center justify-center gap-1">
+                      <component :is="getActionIcon(log.action)" class="h-4 w-4 shrink-0 text-muted-foreground" />
+                      <span class="min-w-0 text-left text-sm text-foreground">{{ getActionLabel(log.action) }}</span>
                     </div>
                   </td>
                   <td class="px-4 py-3">
@@ -765,6 +812,7 @@ interface OperationLogQueryParams {
   app_id?: string | null;
   scope?: string;
   module?: string;
+  action_group?: string;
   level?: string;
   keyword?: string;
 }
@@ -785,6 +833,7 @@ const total = ref(0);
 const searchQuery = ref('');
 const scopeFilter = ref<OperationLogScope>('all');
 const moduleFilter = ref('all');
+const actionGroupFilter = ref('all');
 const levelFilter = ref('all');
 const dateRange = ref('today');
 const currentPage = ref(1);
@@ -829,6 +878,14 @@ const moduleOptions = [
   { value: 'system_config', label: '系统配置' },
   { value: 'unbind_log', label: '解绑审核' },
   { value: 'webhook', label: '网络钩子' },
+];
+const actionGroupOptions = [
+  { value: 'all', label: '全部操作' },
+  { value: 'data_change', label: '数据变更' },
+  { value: 'account_permission', label: '账号与权限' },
+  { value: 'secrets_tokens', label: '密钥与令牌' },
+  { value: 'payment_fulfillment', label: '支付与履约' },
+  { value: 'system_config', label: '系统与配置' },
 ];
 const levelOptions = [
   { value: 'all', label: '全部' },
@@ -881,6 +938,9 @@ const applyOperationLogFilters = (params: OperationLogQueryParams) => {
   }
   if (moduleFilter.value !== 'all') {
     params.module = moduleFilter.value;
+  }
+  if (actionGroupFilter.value !== 'all') {
+    params.action_group = actionGroupFilter.value;
   }
   if (levelFilter.value !== 'all') {
     params.level = levelFilter.value;
@@ -1257,7 +1317,7 @@ const debouncedLoadLogs = useDebounceFn(() => {
   loadLogs();
 }, 300);
 
-watch([scopeFilter, moduleFilter, levelFilter, dateRange, searchQuery], () => {
+watch([scopeFilter, moduleFilter, actionGroupFilter, levelFilter, dateRange, searchQuery], () => {
   if (currentPage.value !== 1) {
     currentPage.value = 1;
     return;
