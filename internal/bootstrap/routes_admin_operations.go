@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: internal/bootstrap/routes_admin_operations.go
+ *  Description: Route registration for administrative operations routes (stats, logs)
+ *
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-08-28
+ *
+ *  Dependencies: none
+ *
+ *  Notes:
+ *    - (see code for details)
+ *
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 package bootstrap
 
 import (

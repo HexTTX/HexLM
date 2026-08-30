@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: internal/services/client_auth_registration.go
+ *  Description: Client auth license user registration with validation and duplicate handling
+ *
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-08-27
+ *
+ *  Dependencies: none
+ *
+ *  Notes:
+ *    - (see code for details)
+ *
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 package services
 
 import (

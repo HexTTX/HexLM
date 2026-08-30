@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: internal/bootstrap/runtime_dependency_boundary_test.go
+ *  Description: Unit tests for runtime_dependency_boundary
+ *
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-08-30
+ *
+ *  Dependencies: none
+ *
+ *  Notes:
+ *    - (see code for details)
+ *
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 package bootstrap
 
 import (

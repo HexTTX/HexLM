@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: api/cloud_function_worker_memory_monitor.go
+ *  Description: Runtime memory monitor for cloud function worker processes
+ *
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-08-24
+ *
+ *  Dependencies: none
+ *
+ *  Notes:
+ *    - (see code for details)
+ *
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 package api
 
 import (

@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: api/client/routes.go
+ *  Description: Route registration for public and session-authenticated client API with per-source rate limiting
+ *
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-08-27
+ *
+ *  Dependencies: none
+ *
+ *  Notes:
+ *    - (see code for details)
+ *
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 // Package client owns registration of the public and session-authenticated
 // client API routes. Handler implementations remain in the parent api package
 // during the incremental domain extraction.

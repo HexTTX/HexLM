@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: internal/services/client_auth_logs_device.go
+ *  Description: Client auth register/login log creation and per-IP success counting
+ *
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-08-27
+ *
+ *  Dependencies: none
+ *
+ *  Notes:
+ *    - (see code for details)
+ *
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 package services
 
 import (

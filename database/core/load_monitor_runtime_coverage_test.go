@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: database/core/load_monitor_runtime_coverage_test.go
+ *  Description: Supplementary coverage tests for load_monitor_runtime
+ *
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-08-26
+ *
+ *  Dependencies: none
+ *
+ *  Notes:
+ *    - (see code for details)
+ *
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 package core
 
 import (

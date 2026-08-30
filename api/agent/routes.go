@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: api/agent/routes.go
+ *  Description: Route registration for the agent portal API (agent license users, write rate limiting)
+ *
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-08-27
+ *
+ *  Dependencies: none
+ *
+ *  Notes:
+ *    - (see code for details)
+ *
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 // Package agent owns registration of the agent portal API routes.
 // Handler implementations remain in the parent api package during the
 // incremental domain extraction.
