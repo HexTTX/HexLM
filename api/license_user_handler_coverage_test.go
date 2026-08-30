@@ -93,6 +93,13 @@ func TestLicenseUserHandlersFreezeUnfreezeQuotaAndResetCode(t *testing.T) {
 	user := models.LicenseUser{UserID: "license-user-actions", AppID: env.app.AppID, Username: "action-user", PasswordHash: string(passwordHash), Status: models.UserStatusActive, BalanceTime: 30, UnbindQuota: 1}
 	require.NoError(t, env.db.Create(&user).Error)
 
+	unboundResponse := invokeLicenseUserHandler(t, env, UnbindDevice, http.MethodPost, "/license/users/"+user.UserID+"/unbind", user.UserID, nil)
+	require.Equal(t, http.StatusBadRequest, unboundResponse.Code)
+	require.Equal(t, "用户未绑定设备", decodeJSONBody(t, unboundResponse)["error"])
+	reloaded := reloadLicenseUser(t, env.db, user.UserID)
+	require.Zero(t, reloaded.AdminUnbindCount)
+	require.Nil(t, reloaded.LastUnbindAt)
+
 	freezeResponse := invokeLicenseUserHandler(t, env, FreezeUser, http.MethodPost, "/license/users/"+user.UserID+"/freeze", user.UserID, map[string]any{"reason": "test"})
 	require.Equal(t, http.StatusOK, freezeResponse.Code)
 	unfreezeResponse := invokeLicenseUserHandler(t, env, UnfreezeUser, http.MethodPost, "/license/users/"+user.UserID+"/unfreeze", user.UserID, nil)
@@ -108,7 +115,7 @@ func TestLicenseUserHandlersFreezeUnfreezeQuotaAndResetCode(t *testing.T) {
 
 	resetResponse := invokeLicenseUserHandler(t, env, AdminResetPassword, http.MethodPost, "/license/users/"+user.UserID+"/reset-password", user.UserID, map[string]any{"new_password": "NewPass123"})
 	require.Equal(t, http.StatusOK, resetResponse.Code)
-	reloaded := reloadLicenseUser(t, env.db, user.UserID)
+	reloaded = reloadLicenseUser(t, env.db, user.UserID)
 	require.NoError(t, bcrypt.CompareHashAndPassword([]byte(reloaded.PasswordHash), []byte("NewPass123")))
 }
 

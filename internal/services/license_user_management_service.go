@@ -41,6 +41,7 @@ var (
 	ErrLicenseUserManagementTrialValues    = errors.New("trial time or points must be greater than zero")
 	ErrLicenseUserManagementNotFrozen      = errors.New("license user is not frozen")
 	ErrLicenseUserManagementNotSuspendable = errors.New("license user cannot be suspended from the current state")
+	ErrLicenseUserManagementDeviceNotBound = errors.New("license user has no bound device")
 	licenseUserEmailPattern                = regexp.MustCompile(`^[^\s@]+@[^\s@]+\.[^\s@]+$`)
 )
 
@@ -603,9 +604,19 @@ func (s *LicenseUserManagementService) updateBatchLicenseUserEntitlement(userIDs
 
 // AdminUnbindDevice 管理员解绑终端用户设备。
 func (s *LicenseUserManagementService) AdminUnbindDevice(user *models.LicenseUser, now time.Time) error {
+	if user == nil || user.UserID == "" {
+		return gorm.ErrInvalidData
+	}
 	var sessionTokens []string
 	if err := s.db.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Model(user).Updates(map[string]interface{}{
+		var current models.LicenseUser
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where(serviceUserIDScope, user.UserID).First(&current).Error; err != nil {
+			return err
+		}
+		if strings.TrimSpace(current.DeviceID) == "" {
+			return ErrLicenseUserManagementDeviceNotBound
+		}
+		if err := tx.Model(&models.LicenseUser{}).Where(serviceUserIDScope, current.UserID).Updates(map[string]interface{}{
 			"device_id":          "",
 			"admin_unbind_count": gorm.Expr("admin_unbind_count + 1"),
 			"last_unbind_at":     now,
@@ -613,16 +624,19 @@ func (s *LicenseUserManagementService) AdminUnbindDevice(user *models.LicenseUse
 			return err
 		}
 		if err := tx.Model(&models.Session{}).
-			Where("app_id = ? AND user_id = ? AND status = ?", user.AppID, user.UserID, models.SessionStatusOnline).
+			Where("app_id = ? AND user_id = ? AND status = ?", current.AppID, current.UserID, models.SessionStatusOnline).
 			Pluck("session_token", &sessionTokens).Error; err != nil {
 			return err
 		}
 		return tx.Model(&models.Session{}).
-			Where("app_id = ? AND user_id = ? AND status = ?", user.AppID, user.UserID, models.SessionStatusOnline).
+			Where("app_id = ? AND user_id = ? AND status = ?", current.AppID, current.UserID, models.SessionStatusOnline).
 			Update("status", models.SessionStatusOffline).Error
 	}); err != nil {
 		return err
 	}
+	user.DeviceID = ""
+	user.AdminUnbindCount++
+	user.LastUnbindAt = &now
 	deleteSessionTokenCaches(sessionTokens)
 	invalidateSessionAuthUserCache(user.AppID, user.UserID)
 	return nil

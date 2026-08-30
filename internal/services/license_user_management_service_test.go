@@ -558,3 +558,19 @@ func TestLicenseUserManagementServiceAdminActions(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 5, newQuota)
 }
+
+func TestLicenseUserManagementServiceAdminUnbindRejectsUnboundDevice(t *testing.T) {
+	db := setupLicenseUserManagementServiceTestDB(t)
+	service := NewLicenseUserManagementService(db)
+	user := &models.LicenseUser{UserID: "user-admin-unbind-empty", AppID: "app-admin-unbind-empty", Username: "empty-device"}
+	require.NoError(t, db.Create(user).Error)
+	now := time.Date(2026, 8, 31, 3, 10, 0, 0, time.UTC)
+
+	err := service.AdminUnbindDevice(user, now)
+	require.ErrorIs(t, err, ErrLicenseUserManagementDeviceNotBound)
+
+	var stored models.LicenseUser
+	require.NoError(t, db.Where("user_id = ?", user.UserID).First(&stored).Error)
+	require.Zero(t, stored.AdminUnbindCount)
+	require.Nil(t, stored.LastUnbindAt)
+}

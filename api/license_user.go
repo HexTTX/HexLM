@@ -707,6 +707,10 @@ func UnbindDevice(c *gin.Context) {
 
 	now := time.Now()
 	if err := service.AdminUnbindDevice(user, now); err != nil {
+		if errors.Is(err, services.ErrLicenseUserManagementDeviceNotBound) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "用户未绑定设备"})
+			return
+		}
 		kit.Logger.Error("管理员解绑设备失败",
 			zap.String("user_id", user.UserID),
 			zap.String("username", user.Username),
