@@ -19,13 +19,12 @@ import { ref, computed, nextTick, onMounted, onUnmounted, watch, type Component 
 import { useClipboard, useDebounceFn } from '@vueuse/core';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import {
     Users, Eye, Ban,
     Clock,
     ChevronLeft, ChevronRight,
     Trash2, EyeOff, Check, AlertTriangle,
-    Snowflake, Loader2, RefreshCw
+    Snowflake, RefreshCw
 } from 'lucide-vue-next';
 import { useToast } from '@/composables/useToast';
 import { validateEmail } from '@/utils/validators';
@@ -139,7 +138,7 @@ const syncUserDesktopGrid = () => {
 };
 
 interface ConfirmAction {
-    type: 'delete' | 'hide' | 'unhide' | 'active' | 'expired' | 'banned' | 'frozen' | 'unfreeze';
+    type: 'delete' | 'hide' | 'unhide' | 'active' | 'expired' | 'banned' | 'frozen' | 'unfreeze' | 'unbind';
     label: string;
     description: string;
     color: string;
@@ -714,8 +713,19 @@ const actionConfigs: Record<string, ConfirmAction> = {
     expired: { type: 'expired', label: '设为过期', description: '用户状态将变更为已过期', color: 'text-amber-600', icon: Clock },
     banned: { type: 'banned', label: '设为封禁', description: '用户将被封禁，无法登录使用', color: 'text-red-600', icon: Ban },
     frozen: { type: 'frozen', label: '冻结', description: '用户将被冻结，登录失败但时间不流逝', color: 'text-blue-600', icon: Snowflake },
-    unfreeze: { type: 'unfreeze', label: '解冻', description: '解除冻结状态，用户可正常使用', color: 'text-blue-600', icon: Snowflake }
+    unfreeze: { type: 'unfreeze', label: '解冻', description: '解除冻结状态，用户可正常使用', color: 'text-blue-600', icon: Snowflake },
+    unbind: { type: 'unbind', label: '解绑设备', description: '强制解绑设备，计入强解记录', color: 'text-red-600', icon: RefreshCw }
 };
+
+const singleUserBanAction = computed<ConfirmAction | null>(() => {
+    const user = banTargetUser.value;
+    if (!user) return null;
+    return (user.status === 'banned' ? actionConfigs.active : actionConfigs.banned) ?? null;
+});
+
+const singleUserUnbindAction = computed<ConfirmAction | null>(() => {
+    return unbindTargetUser.value ? actionConfigs.unbind ?? null : null;
+});
 
 const showConfirm = (actionType: string) => {
     if (selectedUserIds.value.size === 0) {
@@ -1056,6 +1066,18 @@ const exportUsers = async () => {
         @confirm="executeAction"
     />
 
+    <BatchConfirmDialog
+        v-if="isOverlayOpen('ban')"
+        :open="true"
+        :action="singleUserBanAction"
+        :selected-count="1"
+        :is-processing="isBanning"
+        object-label="个用户"
+        data-test-id="user-ban-confirm"
+        @update:open="updateUserOverlayOpen('ban', $event)"
+        @confirm="banUser"
+    />
+
     <UserHelpDialog
         v-if="isOverlayOpen('help')"
         :open="true"
@@ -1109,91 +1131,20 @@ const exportUsers = async () => {
         @close-result="closeResetResult"
     />
 
-    <Dialog v-if="isOverlayOpen('unbind')" :open="true" @update:open="updateUserOverlayOpen('unbind', $event)">
-        <DialogContent class="max-w-[520px] sm:p-6">
-            <DialogHeader class="sm:border-b sm:pb-4">
-                <DialogTitle class="flex items-center gap-2">
-                    <span class="inline-flex h-8 w-8 items-center justify-center rounded-md bg-amber-500/10 text-amber-600">
-                        <RefreshCw class="h-4 w-4" />
-                    </span>
-                    解绑设备确认
-                </DialogTitle>
-                <DialogDescription class="sr-only">
-                    确认是否清除授权用户当前绑定设备
-                </DialogDescription>
-            </DialogHeader>
+    <BatchConfirmDialog
+        v-if="isOverlayOpen('unbind')"
+        :open="true"
+        :action="singleUserUnbindAction"
+        :selected-count="1"
+        :is-processing="isUnbinding"
+        object-label="个用户"
+        header-meta-label="强制解绑"
+        :header-meta-value="unbindTargetUser?.admin_unbind_count ?? 0"
+        header-meta-unit="次"
+        data-test-id="user-unbind-confirm"
+        @update:open="updateUserOverlayOpen('unbind', $event)"
+        @confirm="resetDevice"
+    />
 
-            <div class="space-y-3 text-sm sm:flex sm:items-center sm:gap-6 sm:space-y-0" v-if="unbindTargetUser">
-                <div data-testid="user-unbind-confirm-panel" class="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-3 text-amber-700 dark:text-amber-300 sm:flex-1 sm:rounded-none sm:border-0 sm:bg-transparent sm:px-0 sm:py-0 sm:text-muted-foreground">
-                    <div class="flex items-start gap-2 sm:block">
-                        <AlertTriangle class="mt-0.5 h-4 w-4 shrink-0" />
-                        <p class="leading-6">
-                            解绑后会清除当前绑定设备，用户下次登录可重新绑定新设备；本次操作会计入强制解绑次数。
-                        </p>
-                    </div>
-                    <div class="mt-3 grid gap-2 border-t border-amber-500/20 pt-3 sm:grid-cols-3 sm:border-border/60 sm:pt-3">
-                    <div class="flex items-center justify-between gap-3 sm:block">
-                        <span class="text-muted-foreground">用户</span>
-                        <span class="block truncate font-bold text-foreground sm:mt-1">{{ unbindTargetUser.username }}</span>
-                    </div>
-                    <div class="flex items-center justify-between gap-3 sm:block">
-                        <span class="text-muted-foreground">当前设备</span>
-                        <span class="block truncate font-mono text-xs text-foreground sm:mt-1">{{ unbindTargetUser.device_id || '未绑定' }}</span>
-                    </div>
-                    <div class="flex items-center justify-between gap-3 sm:block">
-                        <span class="text-muted-foreground">强制解绑</span>
-                        <span class="block font-bold text-orange-600 sm:mt-1">{{ unbindTargetUser.admin_unbind_count ?? 0 }} 次</span>
-                    </div>
-                    </div>
-                </div>
-                <div data-testid="user-unbind-confirm-actions" class="flex gap-2 sm:ml-auto sm:shrink-0">
-                    <Button variant="outline" class="h-9" :disabled="isUnbinding" @click="closeUserOverlay('unbind')">
-                        取消
-                    </Button>
-                    <Button class="h-9" variant="destructive" :disabled="isUnbinding" @click="resetDevice">
-                        <Loader2 v-if="isUnbinding" class="mr-2 h-4 w-4 animate-spin" />
-                        确认解绑
-                    </Button>
-                </div>
-            </div>
-        </DialogContent>
-    </Dialog>
-
-    <Dialog v-if="isOverlayOpen('ban')" :open="true" @update:open="updateUserOverlayOpen('ban', $event)">
-        <DialogContent class="max-w-[520px] sm:p-6">
-            <DialogHeader class="sm:border-b sm:pb-4">
-                <DialogTitle class="flex items-center gap-2">
-                    <span class="inline-flex h-8 w-8 items-center justify-center rounded-md bg-amber-500/10 text-amber-600">
-                        <AlertTriangle class="h-4 w-4" />
-                    </span>
-                    {{ banTargetUser?.status === 'banned' ? '解除封禁确认' : '封禁用户确认' }}
-                </DialogTitle>
-                <DialogDescription class="sr-only">
-                    确认是否变更授权用户登录状态
-                </DialogDescription>
-            </DialogHeader>
-
-            <div v-if="banTargetUser" class="space-y-3 text-sm sm:flex sm:items-center sm:gap-6 sm:space-y-0">
-                <div data-testid="user-ban-confirm-panel" class="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-3 text-amber-700 dark:text-amber-300 sm:flex-1 sm:rounded-none sm:border-0 sm:bg-transparent sm:px-0 sm:py-0 sm:text-muted-foreground">
-                    <p class="leading-6">
-                        {{ banTargetUser.status === 'banned'
-                            ? '解除封禁后用户可以重新登录并继续使用现有授权。'
-                            : '封禁后用户将无法继续登录，现有授权数据仍会保留。' }}
-                    </p>
-                    <div class="mt-3 flex items-center justify-between gap-3 border-t border-amber-500/20 pt-3 sm:border-border/60">
-                        <span class="text-muted-foreground">用户</span>
-                        <span class="truncate font-bold text-foreground">{{ banTargetUser.username }}</span>
-                    </div>
-                </div>
-                <div data-testid="user-ban-confirm-actions" class="flex gap-2 sm:ml-auto sm:shrink-0">
-                    <Button variant="outline" class="h-9" :disabled="isBanning" @click="closeUserOverlay('ban')">取消</Button>
-                    <Button class="h-9" :variant="banTargetUser?.status === 'banned' ? 'default' : 'destructive'" :disabled="isBanning" @click="banUser">
-                        <Loader2 v-if="isBanning" class="mr-2 h-4 w-4 animate-spin" />
-                        {{ banTargetUser?.status === 'banned' ? '确认解封' : '确认封禁' }}
-                    </Button>
-                </div>
-            </div>
-        </DialogContent>
-    </Dialog>
 </template>
 

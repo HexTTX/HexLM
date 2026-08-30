@@ -134,8 +134,8 @@ export interface VerifySecurityQuestionsRequest {
 export const userStatusConfig: Record<UserStatus, { label: string; color: string; bg: string; border?: string }> = {
     active: { label: '正常', color: 'text-green-600', bg: 'bg-green-500/10', border: 'border-green-500/30' },
     expired: { label: '过期', color: 'text-amber-600', bg: 'bg-amber-500/10', border: 'border-amber-500/30' },
-    banned: { label: '已封禁', color: 'text-red-600', bg: 'bg-red-500/10', border: 'border-red-500/30' },
-    frozen: { label: '已冻结', color: 'text-blue-600', bg: 'bg-blue-500/10', border: 'border-blue-500/30' },
+    banned: { label: '封禁', color: 'text-red-600', bg: 'bg-red-500/10', border: 'border-red-500/30' },
+    frozen: { label: '冻结', color: 'text-blue-600', bg: 'bg-blue-500/10', border: 'border-blue-500/30' },
     hidden: { label: '已隐藏', color: 'text-zinc-500', bg: 'bg-zinc-500/10', border: 'border-zinc-500/30' },
     locked: { label: '锁定', color: 'text-sky-600', bg: 'bg-sky-500/10', border: 'border-sky-500/30' }
 };

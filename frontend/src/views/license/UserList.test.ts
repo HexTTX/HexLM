@@ -270,7 +270,7 @@ describe('UserList', () => {
     expect(wrapper.text()).toContain('1天')
     expect(wrapper.text()).toContain('30 点')
     expect(wrapper.text()).toContain('card_demo')
-    expect(wrapper.text()).toContain('已封禁')
+    expect(wrapper.text()).toContain('封禁')
 
     const rows = wrapper.findAll('[data-testid="license-user-row"]')
     expect(rows).toHaveLength(2)
@@ -717,8 +717,9 @@ describe('UserList', () => {
     await flushPromises()
 
     expect(mockedApiPut).not.toHaveBeenCalledWith('/license/users/user-1', { status: 'banned' })
-    expect(wrapper.text()).toContain('封禁用户确认')
-    expect(wrapper.text()).toContain('封禁后用户将无法继续登录')
+    expect(wrapper.text()).toContain('确认设为封禁')
+    expect(wrapper.text()).toContain('确定要对 1 个用户执行设为封禁操作')
+    expect(wrapper.text()).toContain('用户将被封禁，无法登录使用')
     expect(wrapper.get('[data-testid="user-ban-confirm-panel"]').classes()).toEqual(expect.arrayContaining([
       'sm:border-0', 'sm:bg-transparent'
     ]))
@@ -726,27 +727,27 @@ describe('UserList', () => {
       'sm:ml-auto', 'sm:shrink-0'
     ]))
 
-    await exactButtonByText(wrapper, '确认封禁').trigger('click')
+    await exactButtonByText(wrapper, '确认设为封禁').trigger('click')
     await flushPromises()
 
     expect(mockedApiPut).toHaveBeenCalledWith('/license/users/user-1', { status: 'banned' })
     expect(toast.disabled).toHaveBeenCalledWith('用户已封禁')
-    expect(wrapper.text()).toContain('已封禁')
+    expect(wrapper.text()).toContain('封禁')
 
     await buttonByText(wrapper, '解绑设备').trigger('click')
     await flushPromises()
 
     expect(mockedApiPost).not.toHaveBeenCalledWith('/license/users/user-1/unbind')
-    expect(wrapper.text()).toContain('解绑设备确认')
-    expect(wrapper.text()).toContain('device-a')
-    expect(wrapper.get('[data-testid="user-unbind-confirm-panel"]').classes()).toEqual(expect.arrayContaining([
-      'sm:border-0', 'sm:bg-transparent'
-    ]))
-    expect(wrapper.get('[data-testid="user-unbind-confirm-actions"]').classes()).toEqual(expect.arrayContaining([
-      'sm:ml-auto', 'sm:shrink-0'
-    ]))
+    expect(wrapper.text()).toContain('确认解绑设备')
+    expect(wrapper.text()).toContain('确定要对 1 个用户执行解绑设备操作')
+    expect(wrapper.text()).toContain('强制解绑设备，计入强解记录')
+    expect(wrapper.text()).toContain('强制解绑0次')
+    expect(wrapper.find('[data-testid="user-unbind-confirm-dialog"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="user-unbind-confirm-header-meta"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="user-unbind-confirm-panel"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="user-unbind-confirm-actions"]').exists()).toBe(true)
 
-    await exactButtonByText(wrapper, '确认解绑').trigger('click')
+    await exactButtonByText(wrapper, '确认解绑设备').trigger('click')
     await flushPromises()
 
     expect(mockedApiPost).toHaveBeenCalledWith('/license/users/user-1/unbind')
@@ -765,7 +766,7 @@ describe('UserList', () => {
     await buttonByText(wrapper, '封禁用户').trigger('click')
     await flushPromises()
 
-    const confirmButton = exactButtonByText(wrapper, '确认封禁')
+    const confirmButton = exactButtonByText(wrapper, '确认设为封禁')
     await confirmButton.trigger('click')
     await flushPromises()
 
@@ -775,12 +776,12 @@ describe('UserList', () => {
       .find(dialog => dialog.props('open') === true)
     activeDialog?.vm.$emit('update:open', false)
     await flushPromises()
-    expect(wrapper.text()).toContain('封禁用户确认')
+    expect(wrapper.text()).toContain('确认设为封禁')
 
     resolveBan({ data: {} })
     await flushPromises()
 
-    expect(wrapper.text()).toContain('已封禁')
+    expect(wrapper.text()).toContain('封禁')
   })
 
   it('resets password directly and shows reset result', async () => {
@@ -1148,7 +1149,7 @@ describe('UserList', () => {
     })
 
     expect(wrapper.text()).toContain('card_demo')
-    expect(wrapper.text()).toContain('已封禁')
+    expect(wrapper.text()).toContain('封禁')
     expect(wrapper.text()).toContain('未设置')
     expect(wrapper.text()).toContain('未绑定')
     expect(wrapper.text()).not.toContain('更多操作')
