@@ -38,6 +38,7 @@ func TestReleaseFactsStayInSync(t *testing.T) {
 	assertReleaseChangelog(t, root)
 	assertOpenSpecReleaseAnchor(t, root)
 	assertAssetsReleaseReadme(t, root)
+	assertConfigExampleVersion(t, root)
 }
 
 func readReleaseFacts(t *testing.T, root string) (string, []releaseChangelogEntry) {
@@ -80,6 +81,18 @@ func assertLatestReleaseFacts(t *testing.T, frontendVersion string, changelogs [
 		t.Fatalf("changelogs must contain exactly one latest tag, got %d", latestCount)
 	}
 
+}
+
+func assertConfigExampleVersion(t *testing.T, root string) {
+	t.Helper()
+	configExample := readReleaseText(t, filepath.Join(root, "deploy", "config", "config.example.yaml"))
+	versionField := regexp.MustCompile(`(?m)^    version: ([0-9]+\.[0-9]+\.[0-9]+)$`).FindStringSubmatch(configExample)
+	if len(versionField) < 2 {
+		t.Fatal("deploy/config/config.example.yaml must contain app.version field (4-space indent): `    version: X.Y.Z`")
+	}
+	if versionField[1] != Version {
+		t.Fatalf("deploy/config/config.example.yaml app.version = %q, want api Version %q", versionField[1], Version)
+	}
 }
 
 func assertReleaseChangelog(t *testing.T, root string) {

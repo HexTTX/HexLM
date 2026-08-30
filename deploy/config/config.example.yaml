@@ -119,7 +119,7 @@ security_preflight:
     bypass_reason: ""
 app:
     name: HexLM
-    version: 3.2.0
+    version: 3.7.5
     environment: production
     id_prefix: Hex
     defaults:
