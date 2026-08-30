@@ -371,8 +371,8 @@
               <col class="w-[15%]" />
               <col class="w-[9%]" />
               <col class="w-[11%]" />
-              <col class="w-[28%]" />
-              <col class="w-[12%]" />
+              <col class="w-[24%]" />
+              <col class="w-[16%]" />
               <col class="w-[7%]" />
               <col class="w-[12%]" />
               <col class="w-[6%]" />
@@ -400,8 +400,8 @@
                 <col class="w-[15%]" />
                 <col class="w-[9%]" />
                 <col class="w-[11%]" />
-                <col class="w-[28%]" />
-                <col class="w-[12%]" />
+                <col class="w-[24%]" />
+                <col class="w-[16%]" />
                 <col class="w-[7%]" />
                 <col class="w-[12%]" />
                 <col class="w-[6%]" />

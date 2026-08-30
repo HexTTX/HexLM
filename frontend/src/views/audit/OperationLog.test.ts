@@ -272,6 +272,26 @@ describe('OperationLog', () => {
     const tableHeader = wrapper.get('[data-testid="operation-log-table-header"]')
     expect(tableHeader.classes()).not.toContain('pr-[6px]')
     expect(tableHeader.findAll('th').map(header => header.text())).toEqual(['操作人', '模块', '操作类型', '操作内容', 'IP 地址', '结果', '时间', '操作'])
+    expect(tableHeader.findAll('col').map(column => column.attributes('class'))).toEqual([
+      'w-[15%]',
+      'w-[9%]',
+      'w-[11%]',
+      'w-[24%]',
+      'w-[16%]',
+      'w-[7%]',
+      'w-[12%]',
+      'w-[6%]'
+    ])
+    expect(wrapper.get('[data-testid="operation-log-table-body-scroll"]').findAll('col').map(column => column.attributes('class'))).toEqual([
+      'w-[15%]',
+      'w-[9%]',
+      'w-[11%]',
+      'w-[24%]',
+      'w-[16%]',
+      'w-[7%]',
+      'w-[12%]',
+      'w-[6%]'
+    ])
 
     const tableBodyScroll = wrapper.get('[data-testid="operation-log-table-body-scroll"]')
     expect(tableBodyScroll.classes()).not.toContain('overflow-y-auto')
