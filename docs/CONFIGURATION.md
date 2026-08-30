@@ -43,6 +43,9 @@ HexLM 常见配置来源包括：
 | `SERVER_HOST` | 容器或进程内部的 HTTP 监听地址 |
 | `SERVER_PORT` | 容器或进程内部的 HTTP 监听端口 |
 | `LOG_LEVEL` | 日志级别 |
+| `BCRYPT_COST` | 新生成密码使用的 bcrypt cost；非法值回退为 10 |
+| `AUDIT_LOG_RETENTION_DAYS` | 数据库登录/注册审计日志保留天数；0 使用默认 90 天，负数停用清理 |
+| `AUDIT_LOG_CLEANUP_INTERVAL` | 数据库登录/注册审计日志清理间隔（秒） |
 | `TZ` | 时区 |
 
 ## Compose 容量档
@@ -113,6 +116,12 @@ MySQL 和 PostgreSQL Docker Compose 默认启动 Redis，并设置 `REDIS_ENABLE
 | `HEXLM_MASTER_SALT` | 敏感运行逻辑使用的主盐值 |
 
 生产部署应使用足够长的随机密钥。交互式部署脚本会自动生成密钥并写入 `.env`。
+
+## 密码和审计日志
+
+运行配置文件中的 `password.bcrypt_cost` 控制新生成账号、密保答案和商城查询密码的 bcrypt cost，默认值为 10。bcrypt 哈希自带 cost，修改配置不会使历史哈希失效。
+
+`audit_log.retention_days` 和 `audit_log.cleanup_interval` 控制数据库登录/注册审计日志清理；两者也可用上表中的环境变量覆盖。保留窗口应先按部署的审计与合规要求确定。
 
 ## 安全预检
 

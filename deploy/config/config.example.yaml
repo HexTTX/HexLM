@@ -137,6 +137,8 @@ app:
         cloud_enabled: true
 password:
     min_length: 8
+    # 新生成密码的 bcrypt cost；缺省或非法值使用 10。
+    bcrypt_cost: 10
     require_upper: true
     require_lower: true
     require_digit: true

@@ -35,7 +35,6 @@ import (
 	"github.com/glebarez/sqlite"
 	mysqldriver "github.com/go-sql-driver/mysql"
 	"go.uber.org/zap"
-	"golang.org/x/crypto/bcrypt"
 	gormmysql "gorm.io/driver/mysql"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
@@ -842,14 +841,14 @@ func createAdminUser(db *gorm.DB, username, password, email string) error {
 	if db == nil {
 		return errors.New("database is required")
 	}
-	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+	hashedPassword, err := kit.HashPassword(password)
 	if err != nil {
 		return err
 	}
 
 	admin := models.User{
 		Username:     username,
-		PasswordHash: string(hashedPassword),
+		PasswordHash: hashedPassword,
 		Email:        email,
 		Role:         "super_admin",
 	}

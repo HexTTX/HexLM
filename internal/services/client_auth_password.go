@@ -3,6 +3,7 @@ package services
 import (
 	"fmt"
 	"hexlm/database/models"
+	"hexlm/internal/kit"
 
 	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
@@ -40,13 +41,13 @@ func (s *ClientAuthService) UpdateChangePassword(input ChangePasswordUpdateInput
 		return gorm.ErrInvalidData
 	}
 
-	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(input.NewPassword), bcrypt.DefaultCost)
+	hashedPassword, err := kit.HashPassword(input.NewPassword)
 	if err != nil {
 		return fmt.Errorf("%w: %v", ErrChangePasswordHashFailed, err)
 	}
 
 	return s.db.Model(input.User).Updates(map[string]interface{}{
-		"password_hash": string(hashedPassword),
+		"password_hash": hashedPassword,
 	}).Error
 }
 
@@ -102,13 +103,13 @@ func (s *ClientAuthService) UpdateForgetPassword(input ForgetPasswordUpdateInput
 		return gorm.ErrInvalidData
 	}
 
-	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(input.NewPassword), bcrypt.DefaultCost)
+	hashedPassword, err := kit.HashPassword(input.NewPassword)
 	if err != nil {
 		return fmt.Errorf("%w: %v", ErrForgetPasswordHashFailed, err)
 	}
 
 	return s.db.Model(input.User).Updates(map[string]interface{}{
-		"password_hash": string(hashedPassword),
+		"password_hash": hashedPassword,
 	}).Error
 }
 

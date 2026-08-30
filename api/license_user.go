@@ -27,7 +27,6 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
-	"golang.org/x/crypto/bcrypt"
 	"hexlm/database/models"
 	"hexlm/internal/kit"
 	"hexlm/internal/services"
@@ -78,11 +77,11 @@ func licenseUserToDTO(user models.LicenseUser) gin.H {
 }
 
 func hashLicenseUserPassword(password string) (string, error) {
-	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+	hashedPassword, err := kit.HashPassword(password)
 	if err != nil {
 		return "", err
 	}
-	return string(hashedPassword), nil
+	return hashedPassword, nil
 }
 
 // LicenseUserListResponse 用户列表响应

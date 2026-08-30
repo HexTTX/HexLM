@@ -27,7 +27,6 @@ import (
 
 	mcpgo "github.com/modelcontextprotocol/go-sdk/mcp"
 	"go.uber.org/zap"
-	"golang.org/x/crypto/bcrypt"
 )
 
 var (
@@ -157,14 +156,14 @@ func buildMCPCreateUsers(ctx context.Context, arguments []createUserArguments) (
 		if argument.Password == "" {
 			continue
 		}
-		hash, err := bcrypt.GenerateFromPassword([]byte(argument.Password), bcrypt.DefaultCost)
+		hash, err := kit.HashPassword(argument.Password)
 		if err != nil {
 			return nil, ErrToolBatchCreateUsersUnavailable
 		}
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		users[i].PasswordHash = string(hash)
+		users[i].PasswordHash = hash
 	}
 	return users, nil
 }

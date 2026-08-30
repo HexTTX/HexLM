@@ -29,7 +29,6 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
-	"golang.org/x/crypto/bcrypt"
 )
 
 const agentPortalUsersLoadError = "加载用户列表失败，请稍后再试"
@@ -157,8 +156,12 @@ func CreateAgentLicenseUser(c *gin.Context) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 			return
 		}
-		hashedPassword, _ := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
-		user.PasswordHash = string(hashedPassword)
+		hashedPassword, err := kit.HashPassword(password)
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "密码处理失败"})
+			return
+		}
+		user.PasswordHash = hashedPassword
 	}
 
 	createdUser, err := serviceProvider().AgentPortalUser().CreateUser(user)
@@ -420,13 +423,13 @@ func ResetAgentLicenseUserPassword(c *gin.Context) {
 		return
 	}
 
-	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(req.NewPassword), bcrypt.DefaultCost)
+	hashedPassword, err := kit.HashPassword(req.NewPassword)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "密码加密失败"})
 		return
 	}
 
-	if err := serviceProvider().AgentPortalUser().UpdatePasswordHash(agent.AgentID, userID, string(hashedPassword)); err != nil {
+	if err := serviceProvider().AgentPortalUser().UpdatePasswordHash(agent.AgentID, userID, hashedPassword); err != nil {
 		if errors.Is(err, services.ErrAgentPortalUserNotFound) {
 			c.JSON(http.StatusNotFound, gin.H{"error": "用户不存在"})
 			return

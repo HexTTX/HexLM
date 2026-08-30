@@ -9,7 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -482,7 +481,7 @@ func (s *ClientAuthService) CommitResetPassword(input ResetPasswordCommitInput) 
 		now = time.Now()
 	}
 
-	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(input.NewPassword), bcrypt.DefaultCost)
+	hashedPassword, err := kit.HashPassword(input.NewPassword)
 	if err != nil {
 		return fmt.Errorf("%w: %v", ErrResetPasswordHashFailed, err)
 	}
@@ -490,14 +489,14 @@ func (s *ClientAuthService) CommitResetPassword(input ResetPasswordCommitInput) 
 	var sessionTokens []string
 	if err := s.db.Transaction(func(tx *gorm.DB) error {
 		var err error
-		sessionTokens, err = commitResetPasswordInTransaction(tx, input.App, input.User, string(hashedPassword), now)
+		sessionTokens, err = commitResetPasswordInTransaction(tx, input.App, input.User, hashedPassword, now)
 		return err
 	}); err != nil {
 		return err
 	}
 
 	deleteSessionTokenCaches(sessionTokens)
-	input.User.PasswordHash = string(hashedPassword)
+	input.User.PasswordHash = hashedPassword
 	input.User.PendingVerifyCode = ""
 	input.User.PendingVerifyExpires = nil
 	input.User.ResetFailCount = 0
@@ -550,11 +549,11 @@ func resetPasswordInTransaction(tx *gorm.DB, input ResetPasswordInput, now time.
 		return nil, nil
 	}
 
-	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(input.NewPassword), bcrypt.DefaultCost)
+	hashedPassword, err := kit.HashPassword(input.NewPassword)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrResetPasswordHashFailed, err)
 	}
-	sessionTokens, err := commitResetPasswordInTransaction(tx, input.App, &user, string(hashedPassword), now)
+	sessionTokens, err := commitResetPasswordInTransaction(tx, input.App, &user, hashedPassword, now)
 	if errors.Is(err, ErrResetPasswordCredentialConsumed) {
 		result.Failure = ResetPasswordFailureTokenInvalid
 		return nil, nil

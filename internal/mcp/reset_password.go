@@ -28,7 +28,6 @@ import (
 
 	mcpgo "github.com/modelcontextprotocol/go-sdk/mcp"
 	"go.uber.org/zap"
-	"golang.org/x/crypto/bcrypt"
 )
 
 var (
@@ -69,14 +68,14 @@ func resetPasswordHandler(ctx context.Context, invocation ToolInvocation, reques
 	if err != nil {
 		return toolErrorResult(ErrToolAgentScopeRequired), nil
 	}
-	passwordHash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+	passwordHash, err := kit.HashPassword(password)
 	if err != nil {
 		return toolErrorResult(ErrToolResetPasswordUnavailable), nil
 	}
 	if err := ctx.Err(); err != nil {
 		return toolErrorResult(ErrToolResetPasswordUnavailable), nil
 	}
-	if err := mcpAgentPortalUserService().WithContext(ctx).UpdatePasswordHash(agent.AgentID, userID, string(passwordHash)); err != nil {
+	if err := mcpAgentPortalUserService().WithContext(ctx).UpdatePasswordHash(agent.AgentID, userID, passwordHash); err != nil {
 		if errors.Is(err, services.ErrAgentPortalUserNotFound) {
 			return toolErrorResult(ErrToolUserNotFound), nil
 		}

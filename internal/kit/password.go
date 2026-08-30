@@ -18,7 +18,10 @@ package kit
 
 import (
 	"errors"
+	"hexlm/config"
 	"regexp"
+
+	"golang.org/x/crypto/bcrypt"
 )
 
 // ========== 密码安全配置读取函数 ==========
@@ -46,4 +49,18 @@ func ValidateAccountPassword(password string) error {
 		return errors.New(AccountPasswordPolicyDescription)
 	}
 	return nil
+}
+
+// HashPassword creates a bcrypt hash using the configured cost for newly
+// generated account credentials.
+func HashPassword(password string) (string, error) {
+	hash, err := GenerateBcryptHash([]byte(password))
+	return string(hash), err
+}
+
+// GenerateBcryptHash creates a bcrypt hash using the configured cost. The
+// encoded result retains its cost so verification remains compatible with old
+// hashes after a configuration change.
+func GenerateBcryptHash(value []byte) ([]byte, error) {
+	return bcrypt.GenerateFromPassword(value, config.GetBcryptCost())
 }

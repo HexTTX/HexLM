@@ -4,9 +4,9 @@ import (
 	"errors"
 	"fmt"
 	"hexlm/database/models"
+	"hexlm/internal/kit"
 	"strings"
 
-	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -16,12 +16,12 @@ func (s *ClientAuthService) RegisterLicenseUser(input RegisterLicenseUserInput) 
 		return nil, err
 	}
 
-	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(input.Password), bcrypt.DefaultCost)
+	hashedPassword, err := kit.HashPassword(input.Password)
 	if err != nil {
 		return nil, err
 	}
 
-	user := newRegisteredLicenseUser(input, string(hashedPassword))
+	user := newRegisteredLicenseUser(input, hashedPassword)
 	if err := s.db.Transaction(func(tx *gorm.DB) error {
 		return registerLicenseUserInTransaction(tx, input, &user)
 	}); err != nil {
