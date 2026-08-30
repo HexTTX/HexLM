@@ -1,45 +1,45 @@
 # XLM C++ Runtime
 
-ÕâÊÇ HexLM ¿Í»§¶Ë SDK µÄ C++ DLL¡£ËüÃæÏò Windows ¿Í»§¶Ë¼¯³É£¬µ¼³öÎÈ¶¨ C ABI£¬ÄÚ²¿Ê¹ÓÃ C++ ÊµÏÖ¡£
+è¿™æ˜¯ HexLM å®¢æˆ·ç«¯ SDK çš„ C++ DLLã€‚å®ƒé¢å‘ Windows å®¢æˆ·ç«¯é›†æˆï¼Œå¯¼å‡ºç¨³å®š C ABIï¼Œå†…éƒ¨ä½¿ç”¨ C++ å®ç°ã€‚
 
-## 16 ¸öºËĞÄÒµÎñ·½·¨
+## 16 ä¸ªæ ¸å¿ƒä¸šåŠ¡æ–¹æ³•
 
-SDK Ìá¹©ÒÔÏÂ 16 ¸öºËĞÄ·½·¨£¬°´±àºÅÅÅÁĞ£º
+SDK æä¾›ä»¥ä¸‹ 16 ä¸ªæ ¸å¿ƒæ–¹æ³•ï¼ŒæŒ‰ç¼–å·æ’åˆ—ï¼š
 
-| # | ·½·¨ | C ABI | ºó¶Ë¶Ëµã | ĞèÒª Session |
+| # | æ–¹æ³• | C ABI | åç«¯ç«¯ç‚¹ | éœ€è¦ Session |
 |---|---|---|---|---|
-| 1 | »ñÈ¡ÅäÖÃ | `xlm_get_config` | `GET /public/client/config` | ·ñ |
-| 2 | ÓÃ»§×¢²á | `xlm_register` | `POST /client/register` | ·ñ |
-| 3 | ÃÜÂëĞŞ¸Ä | `xlm_change_password` | `POST /client/change-password` | ·ñ |
-| 4 | ÃÜÂëÖØÖÃ | `xlm_reset_password` (¼òÒ×) / `xlm_reset_request` + `xlm_verify_reset` + `xlm_set_password` (·Ö¶Î) | `POST /client/reset/*` | ·ñ |
-| 5 | ÓÃ»§µÇÂ¼ | `xlm_login_account` | `POST /client/login` | ·ñ |
-| 6 | ÊÚÈ¨ÑéÖ¤ | `xlm_authorize` | `POST /client/access/decision` | ÊÇ |
-| 7 | Ping ²âÊÔ | `xlm_ping` | `GET /ping` | ·ñ |
-| 8 | ĞÄÌøÊØ»¤ | `xlm_heartbeat` / `xlm_start_heartbeat` | `POST /client/heartbeat` | ÊÇ |
-| 9 | ÓÃ»§³äÖµ | `xlm_recharge_card` | `POST /client/recharge` | ÊÇ |
-| 10 | ½â°óµ±Ç° | `xlm_unbind_device` | `POST /client/unbind` | ÊÇ |
-| 11 | ÍË³öµÇÂ¼ | `xlm_logout` | `POST /client/logout` | ÊÇ |
-| 12 | ¿Û¼õµãÊı | `xlm_deduct_points` | `POST /client/deduct` | ÊÇ |
-| 13 | ÔÆ¶Ë¶ÁÈ¡ | `xlm_cloud_read` | `GET /client/storage/:key` | ÊÇ |
-| 14 | ÔÆ¶Ë±£´æ | `xlm_cloud_save` | `POST /client/storage` | ÊÇ |
-| 15 | ÔÆ¶ËÁĞ±í | `xlm_cloud_list` | `GET /client/storage` | ÊÇ |
+| 1 | è·å–é…ç½® | `xlm_get_config` | `GET /public/client/config` | å¦ |
+| 2 | ç”¨æˆ·æ³¨å†Œ | `xlm_register` | `POST /client/register` | å¦ |
+| 3 | å¯†ç ä¿®æ”¹ | `xlm_change_password` | `POST /client/change-password` | å¦ |
+| 4 | å¯†ç é‡ç½® | `xlm_reset_password` (ç®€æ˜“) / `xlm_reset_request` + `xlm_verify_reset` + `xlm_set_password` (åˆ†æ®µ) | `POST /client/reset/*` | å¦ |
+| 5 | ç”¨æˆ·ç™»å½• | `xlm_login_account` | `POST /client/login` | å¦ |
+| 6 | æˆæƒéªŒè¯ | `xlm_authorize` | `POST /client/access/decision` | æ˜¯ |
+| 7 | Ping æµ‹è¯• | `xlm_ping` | `GET /ping` | å¦ |
+| 8 | å¿ƒè·³å®ˆæŠ¤ | `xlm_heartbeat` / `xlm_start_heartbeat` | `POST /client/heartbeat` | æ˜¯ |
+| 9 | ç”¨æˆ·å……å€¼ | `xlm_recharge_card` | `POST /client/recharge` | æ˜¯ |
+| 10 | è§£ç»‘å½“å‰ | `xlm_unbind_device` | `POST /client/unbind` | æ˜¯ |
+| 11 | é€€å‡ºç™»å½• | `xlm_logout` | `POST /client/logout` | æ˜¯ |
+| 12 | æ‰£å‡ç‚¹æ•° | `xlm_deduct_points` | `POST /client/deduct` | æ˜¯ |
+| 13 | äº‘ç«¯è¯»å– | `xlm_cloud_read` | `GET /client/storage/:key` | æ˜¯ |
+| 14 | äº‘ç«¯ä¿å­˜ | `xlm_cloud_save` | `POST /client/storage` | æ˜¯ |
+| 15 | äº‘ç«¯åˆ—è¡¨ | `xlm_cloud_list` | `GET /client/storage` | æ˜¯ |
 
-### ¸¨Öúº¯Êı
+### è¾…åŠ©å‡½æ•°
 
-| º¯Êı | ËµÃ÷ |
+| å‡½æ•° | è¯´æ˜ |
 |---|---|
-| `xlm_create_client` / `xlm_destroy_client` | SDK ÉúÃüÖÜÆÚ |
-| `xlm_get_last_error` / `xlm_get_last_errorInfo` | ´íÎóĞÅÏ¢²éÑ¯ |
-| `xlm_start_heartbeat` / `xlm_stop_heartbeat` | ºóÌ¨ĞÄÌøÏß³Ì¹ÜÀí |
-| `xlm_is_heartbeat_running` / `xlm_is_logged_in` | ×´Ì¬²éÑ¯ |
-| `xlm_clear_session` | Çå³ı±¾µØ»á»°£¨²»ÇëÇóºó¶Ë£© |
-| `xlm_set_key_lifecycle` | Dynamic Ä£Ê½ÏÂÇĞ»» request/session ÉúÃüÖÜÆÚ |
+| `xlm_create_client` / `xlm_destroy_client` | SDK ç”Ÿå‘½å‘¨æœŸ |
+| `xlm_get_last_error` / `xlm_get_last_errorInfo` | é”™è¯¯ä¿¡æ¯æŸ¥è¯¢ |
+| `xlm_start_heartbeat` / `xlm_stop_heartbeat` | åå°å¿ƒè·³çº¿ç¨‹ç®¡ç† |
+| `xlm_is_heartbeat_running` / `xlm_is_logged_in` | çŠ¶æ€æŸ¥è¯¢ |
+| `xlm_clear_session` | æ¸…é™¤æœ¬åœ°ä¼šè¯ï¼ˆä¸è¯·æ±‚åç«¯ï¼‰ |
+| `xlm_set_key_lifecycle` | Dynamic æ¨¡å¼ä¸‹åˆ‡æ¢ request/session ç”Ÿå‘½å‘¨æœŸ |
 
-## Éè¼ÆÀíÄî£ºÅäÖÃ·¢ÏÖÓÅÏÈ
+## è®¾è®¡ç†å¿µï¼šé…ç½®å‘ç°ä¼˜å…ˆ
 
-SDK µÄÉè¼ÆÀíÄîÊÇ**¿Í»§¶ËÏÈÍ¨¹ı"»ñÈ¡ÅäÖÃ"·¢ÏÖ·şÎñ¶ËÄÜÁ¦£¬ÔÙÖ´ĞĞºóĞøÒµÎñµ÷ÓÃ**¡£
+SDK çš„è®¾è®¡ç†å¿µæ˜¯**å®¢æˆ·ç«¯å…ˆé€šè¿‡"è·å–é…ç½®"å‘ç°æœåŠ¡ç«¯èƒ½åŠ›ï¼Œå†æ‰§è¡Œåç»­ä¸šåŠ¡è°ƒç”¨**ã€‚
 
-µäĞÍµÄ³õÊ¼»¯Á÷³Ì£º
+å…¸å‹çš„åˆå§‹åŒ–æµç¨‹ï¼š
 
 ```c
 XLM_Config config;
@@ -49,47 +49,47 @@ config.device_id = "demo-device-001";
 
 XLM_ClientHandle client = xlm_create_client(&config);
 
-// Step 1: »ñÈ¡ÅäÖÃ
-// ×Ô¶¯´Ó·şÎñ¶Ë»ñÈ¡ encryption_mode¡¢consult_key¡¢version_key¡¢sign_key
-// ºóĞøËùÓĞÇëÇó×Ô¶¯Ê¹ÓÃÅäÖÃÖĞµÄ¼ÓÃÜ²ÎÊı
+// Step 1: è·å–é…ç½®
+// è‡ªåŠ¨ä»æœåŠ¡ç«¯è·å– encryption_modeã€consult_keyã€version_keyã€sign_key
+// åç»­æ‰€æœ‰è¯·æ±‚è‡ªåŠ¨ä½¿ç”¨é…ç½®ä¸­çš„åŠ å¯†å‚æ•°
 xlm_get_config(client);
 
-// Step 2: µÇÂ¼
+// Step 2: ç™»å½•
 XLM_LoginRequest login;
 login.username = "your-username";
 login.password = "your-password";
 XLM_Balance balance;
 xlm_login_account(client, &login, &balance);
 
-// Step 3: ÊÚÈ¨ÑéÖ¤
+// Step 3: æˆæƒéªŒè¯
 xlm_authorizeRequest authReq;
 authReq.action = "run";
 XLM_AccessDecision decision;
 xlm_authorize(client, &authReq, &decision);
 
-// Step 4: µÇ³ö
+// Step 4: ç™»å‡º
 xlm_logout(client);
 xlm_destroy_client(client);
 ```
 
-Èç¹ûËŞÖ÷ĞèÒªÊÖ¶¯¸²¸Ç¼ÓÃÜ²ÎÊı£¬¿ÉÒÔÔÚ `XLM_Config` ÖĞÔ¤ÏÈÌîÈë£¬`GetConfig` ²»»á¸²¸ÇÒÑÉèÖÃµÄÖµ¡£
+å¦‚æœå®¿ä¸»éœ€è¦æ‰‹åŠ¨è¦†ç›–åŠ å¯†å‚æ•°ï¼Œå¯ä»¥åœ¨ `XLM_Config` ä¸­é¢„å…ˆå¡«å…¥ï¼Œ`GetConfig` ä¸ä¼šè¦†ç›–å·²è®¾ç½®çš„å€¼ã€‚
 
-## µ±Ç°Ö§³ÖµÄ¼ÓÃÜÄ£Ê½
+## å½“å‰æ”¯æŒçš„åŠ å¯†æ¨¡å¼
 
-| Ä£Ê½ | ¼ÓÃÜËã·¨ | ÃÜÔ¿À´Ô´ |
+| æ¨¡å¼ | åŠ å¯†ç®—æ³• | å¯†é’¥æ¥æº |
 |---|---|---|
-| `plain` / `stone` | ÎŞ¼ÓÃÜ | ¡ª |
-| `lightweight` | Blake3 derive-key + XOR | GetConfig ×Ô¶¯»ñÈ¡ version_key |
-| `static` | X25519 + AES-128-GCM | GetConfig ×Ô¶¯»ñÈ¡ consult_key |
-| `dynamic` | X25519 + AES-128-GCM (request/session ÉúÃüÖÜÆÚ) | GetConfig ×Ô¶¯»ñÈ¡ consult_key |
+| `plain` / `stone` | æ— åŠ å¯† | â€” |
+| `lightweight` | Blake3 derive-key + XOR | GetConfig è‡ªåŠ¨è·å– version_key |
+| `static` | X25519 + AES-128-GCM | GetConfig è‡ªåŠ¨è·å– consult_key |
+| `dynamic` | X25519 + AES-128-GCM (request/session ç”Ÿå‘½å‘¨æœŸ) | GetConfig è‡ªåŠ¨è·å– consult_key |
 
-## µ±Ç°ÏŞÖÆ
+## å½“å‰é™åˆ¶
 
-- Ôİ²»Ö§³Ö `advanced` ¼ÓÃÜÄ£Ê½¡£
-- Ôİ²»ÊµÏÖÀëÏßÆ±¾İ¡¢·çÏÕÆÀ·Ö¡¢²ßÂÔ»º´æºÍÃİµÈ¿Ûµã¡£
-- ²»Ö§³Ö×ªÔù¿¨ÃÜ£¨ºó¶ËÔİÎ´Ìá¹©¶ÔÓ¦¶Ëµã£©¡£
+- æš‚ä¸æ”¯æŒ `advanced` åŠ å¯†æ¨¡å¼ã€‚
+- æš‚ä¸å®ç°ç¦»çº¿ç¥¨æ®ã€é£é™©è¯„åˆ†ã€ç­–ç•¥ç¼“å­˜å’Œå¹‚ç­‰æ‰£ç‚¹ã€‚
+- ä¸æ”¯æŒè½¬èµ å¡å¯†ï¼ˆåç«¯æš‚æœªæä¾›å¯¹åº”ç«¯ç‚¹ï¼‰ã€‚
 
-## Ä¿Â¼½á¹¹
+## ç›®å½•ç»“æ„
 
 ```text
 sdk/cpp/
@@ -100,7 +100,7 @@ sdk/cpp/
   examples/console_client/
 ```
 
-## ¹¹½¨
+## æ„å»º
 
 ```powershell
 cmake -S sdk/cpp -B sdk/cpp/build -A x64
@@ -108,7 +108,7 @@ cmake --build sdk/cpp/build --config Debug
 ctest --test-dir sdk/cpp/build -C Debug --output-on-failure
 ```
 
-¹¹½¨²úÎïÎ»ÓÚ£º
+æ„å»ºäº§ç‰©ä½äºï¼š
 
 ```text
 sdk/cpp/build/Debug/xlm_runtime.dll
@@ -116,9 +116,9 @@ sdk/cpp/build/Debug/xlm_runtime.lib
 sdk/cpp/build/Debug/xlm_console_client.exe
 ```
 
-## ¿ØÖÆÌ¨Ê¾Àı
+## æ§åˆ¶å°ç¤ºä¾‹
 
-¿ØÖÆÌ¨Ê¾ÀıÍ¨¹ı»·¾³±äÁ¿¶ÁÈ¡ÅäÖÃ£º
+æ§åˆ¶å°ç¤ºä¾‹é€šè¿‡ç¯å¢ƒå˜é‡è¯»å–é…ç½®ï¼š
 
 ```powershell
 $env:HEXLM_BASE_URL = "http://localhost:8000"
@@ -129,120 +129,120 @@ $env:HEXLM_PASSWORD = "your-password"
 .\sdk\cpp\build\Debug\xlm_console_client.exe
 ```
 
-Ê¾Àı»áÖ´ĞĞ£º
+ç¤ºä¾‹ä¼šæ‰§è¡Œï¼š
 
-1. µ÷ÓÃ `xlm_get_config` »ñÈ¡·şÎñ¶ËÅäÖÃ¡£
-2. ÕËºÅµÇÂ¼¡£
-3. µ÷ÓÃ `xlm_authorize`£¨action=run£©¡£
-4. µÇ³ö²¢Ïú»Ù client¡£
+1. è°ƒç”¨ `xlm_get_config` è·å–æœåŠ¡ç«¯é…ç½®ã€‚
+2. è´¦å·ç™»å½•ã€‚
+3. è°ƒç”¨ `xlm_authorize`ï¼ˆaction=runï¼‰ã€‚
+4. ç™»å‡ºå¹¶é”€æ¯ clientã€‚
 
-Èç¹ûÒª×öÕæÊµºó¶Ë smoke£¬¿ÉÉèÖÃ `HEXLM_SMOKE_MODE=1` ºÍ `HEXLM_SMOKE_RUN=1`¡£
+å¦‚æœè¦åšçœŸå®åç«¯ smokeï¼Œå¯è®¾ç½® `HEXLM_SMOKE_MODE=1` å’Œ `HEXLM_SMOKE_RUN=1`ã€‚
 
-CTest Àï°üº¬ÈıÌõÕæÊµºó¶Ë smoke£¨Ä¬ÈÏÌø¹ı£¬ĞèÉèÖÃ `HEXLM_SMOKE_RUN=1`£©£º
+CTest é‡ŒåŒ…å«ä¸‰æ¡çœŸå®åç«¯ smokeï¼ˆé»˜è®¤è·³è¿‡ï¼Œéœ€è®¾ç½® `HEXLM_SMOKE_RUN=1`ï¼‰ï¼š
 
-- `hexmlm_console_smoke`£ºÊ¹ÓÃÍâ²¿»·¾³ÅäÖÃ¡£
-- `hexmlm_console_dynamic_request_smoke`£º`HEXLM_ENCRYPTION_MODE=dynamic` + `HEXLM_KEY_LIFECYCLE=request`¡£
-- `hexmlm_console_dynamic_session_smoke`£º`HEXLM_ENCRYPTION_MODE=dynamic` + `HEXLM_KEY_LIFECYCLE=session`¡£
+- `hexmlm_console_smoke`ï¼šä½¿ç”¨å¤–éƒ¨ç¯å¢ƒé…ç½®ã€‚
+- `hexmlm_console_dynamic_request_smoke`ï¼š`HEXLM_ENCRYPTION_MODE=dynamic` + `HEXLM_KEY_LIFECYCLE=request`ã€‚
+- `hexmlm_console_dynamic_session_smoke`ï¼š`HEXLM_ENCRYPTION_MODE=dynamic` + `HEXLM_KEY_LIFECYCLE=session`ã€‚
 
-## ĞÄÌø
+## å¿ƒè·³
 
-SDK Í¬Ê±Ìá¹©ÊÖ¶¯ĞÄÌøºÍºóÌ¨ĞÄÌøÁ½ÖÖÓÃ·¨¡£ĞÄÌø²»·µ»ØÓà¶î£¬Ò²²»±íÊ¾¿Û·Ñ£»Óà¶îÇëÍ¨¹ıµÇÂ¼¡¢ÊÚÈ¨¾ö²ß¡¢³äÖµ»ò¿Ûµã½Ó¿Ú»ñÈ¡£º
+SDK åŒæ—¶æä¾›æ‰‹åŠ¨å¿ƒè·³å’Œåå°å¿ƒè·³ä¸¤ç§ç”¨æ³•ã€‚å¿ƒè·³ä¸è¿”å›ä½™é¢ï¼Œä¹Ÿä¸è¡¨ç¤ºæ‰£è´¹ï¼›ä½™é¢è¯·é€šè¿‡ç™»å½•ã€æˆæƒå†³ç­–ã€å……å€¼æˆ–æ‰£ç‚¹æ¥å£è·å–ï¼š
 
-- `xlm_heartbeat(client, &status)` ¡ª ÓÉËŞÖ÷³ÌĞò×ÔĞĞµ÷ÓÃ£¬·µ»Ø `server_time`¡¢`session_status` ºÍ `next_heartbeat`¡£
-- `xlm_set_heartbeat_callback(client, callback, user_data)` ¡ª ×¢²áĞÄÌø½á¹û»Øµ÷¡£
-- `xlm_start_heartbeat(client)` ¡ª Æô¶¯ºóÌ¨ĞÄÌøÏß³Ì£¬SDK Ê¹ÓÃ·şÎñ¶Ë·µ»ØµÄ `next_heartbeat` µ÷¶ÈºóĞøĞÄÌø¡£
-- `xlm_stop_heartbeat(client)` ¡ª Í£Ö¹ºóÌ¨Ïß³Ì¡£
+- `xlm_heartbeat(client, &status)` â€” ç”±å®¿ä¸»ç¨‹åºè‡ªè¡Œè°ƒç”¨ï¼Œè¿”å› `server_time`ã€`session_status` å’Œ `next_heartbeat`ã€‚
+- `xlm_set_heartbeat_callback(client, callback, user_data)` â€” æ³¨å†Œå¿ƒè·³ç»“æœå›è°ƒã€‚
+- `xlm_start_heartbeat(client)` â€” å¯åŠ¨åå°å¿ƒè·³çº¿ç¨‹ï¼ŒSDK ä½¿ç”¨æœåŠ¡ç«¯è¿”å›çš„ `next_heartbeat` è°ƒåº¦åç»­å¿ƒè·³ã€‚
+- `xlm_stop_heartbeat(client)` â€” åœæ­¢åå°çº¿ç¨‹ã€‚
 
-ºóÌ¨ worker ¶ÔÁ¬ĞøÊ§°ÜÊ¹ÓÃÓĞ½çÍË±Ü£ºµÚ 1 ´ÎÊ§°Üºó°´Ô­¼ä¸ôÖØÊÔ£¬µÚ 2 ´ÎºóÊ¹ÓÃ `interval * 2`£¬µÚ 3 ´Î¼°ÒÔºó×î¶àÊ¹ÓÃ `interval * 4`¡£
+åå° worker å¯¹è¿ç»­å¤±è´¥ä½¿ç”¨æœ‰ç•Œé€€é¿ï¼šç¬¬ 1 æ¬¡å¤±è´¥åæŒ‰åŸé—´éš”é‡è¯•ï¼Œç¬¬ 2 æ¬¡åä½¿ç”¨ `interval * 2`ï¼Œç¬¬ 3 æ¬¡åŠä»¥åæœ€å¤šä½¿ç”¨ `interval * 4`ã€‚
 
-## ÊÚÈ¨ÑéÖ¤
+## æˆæƒéªŒè¯
 
-ÊÚÈ¨ÑéÖ¤Ê¹ÓÃÍ³Ò»Èë¿Ú `xlm_authorize`£¬Í¨¹ı `action` ²ÎÊıÇø·Ö£º
+æˆæƒéªŒè¯ä½¿ç”¨ç»Ÿä¸€å…¥å£ `xlm_authorize`ï¼Œé€šè¿‡ `action` å‚æ•°åŒºåˆ†ï¼š
 
 ```c
-// ÔËĞĞÊÚÈ¨
+// è¿è¡Œæˆæƒ
 xlm_authorizeRequest req;
 req.action = "run";
 XLM_AccessDecision decision;
 xlm_authorize(client, &req, &decision);
 
-// ¹¦ÄÜÊÚÈ¨
+// åŠŸèƒ½æˆæƒ
 req.action = "feature";
 req.feature_code = "export";
 req.quantity = 1;
 xlm_authorize(client, &req, &decision);
 ```
 
-## ÃÜÂëÖØÖÃ
+## å¯†ç é‡ç½®
 
-Ìá¹©Á½ÖÖ½Ó¿Ú£º
+æä¾›ä¸¤ç§æ¥å£ï¼š
 
 ```c
-// ¼òÒ×½Ó¿Ú£ºSDK ×Ô¶¯×ß request ¡ú send-code ¡ú verify ¡ú reset Á÷³Ì
+// ç®€æ˜“æ¥å£ï¼šSDK è‡ªåŠ¨èµ° request â†’ send-code â†’ verify â†’ reset æµç¨‹
 xlm_reset_password(client, username);
 
-// ·Ö¶Î½Ó¿Ú£ºÁé»î¿ØÖÆÃ¿²½
+// åˆ†æ®µæ¥å£ï¼šçµæ´»æ§åˆ¶æ¯æ­¥
 xlm_reset_request(client, &input);
-xlm_verify_reset(client, &verifyInput);  // ·µ»Ø reset_token
-xlm_set_password(client, &setInput);     // ´«Èë reset_token + ĞÂÃÜÂë
+xlm_verify_reset(client, &verifyInput);  // è¿”å› reset_token
+xlm_set_password(client, &setInput);     // ä¼ å…¥ reset_token + æ–°å¯†ç 
 ```
 
-## ÔÆ¶Ë´æ´¢
+## äº‘ç«¯å­˜å‚¨
 
 ```c
-// ±£´æ
+// ä¿å­˜
 xlm_cloud_save(client, "my-key", "my-value");
 
-// ¶ÁÈ¡
+// è¯»å–
 char value[1024];
 xlm_cloud_read(client, "my-key", value, sizeof(value));
 
-// ÁĞ±í
+// åˆ—è¡¨
 XLM_CloudEntry entries[64];
 int count = 0;
 xlm_cloud_list(client, entries, &count, 64);
 ```
 
-## C ABI Éè¼Æ
+## C ABI è®¾è®¡
 
-¹«¹²Í·ÎÄ¼şÊÇ `include/hexmlm/xlm_runtime.h`¡£ËŞÖ÷³ÌĞòÖ»³ÖÓĞ `XLM_ClientHandle`£¬²»Ö±½ÓÒÀÀµ C++ Àà¡£
+å…¬å…±å¤´æ–‡ä»¶æ˜¯ `include/hexmlm/xlm_runtime.h`ã€‚å®¿ä¸»ç¨‹åºåªæŒæœ‰ `XLM_ClientHandle`ï¼Œä¸ç›´æ¥ä¾èµ– C++ ç±»ã€‚
 
-DLL ²»¿ç±ß½ç·ÖÅä·µ»Ø×Ö·û´®¡£ËùÓĞÎÄ±¾½á¹ûĞ´Èëµ÷ÓÃ·½Ìá¹©µÄ»º³åÇø¡£
+DLL ä¸è·¨è¾¹ç•Œåˆ†é…è¿”å›å­—ç¬¦ä¸²ã€‚æ‰€æœ‰æ–‡æœ¬ç»“æœå†™å…¥è°ƒç”¨æ–¹æä¾›çš„ç¼“å†²åŒºã€‚
 
-## ´íÎó´¦Àí
+## é”™è¯¯å¤„ç†
 
-SDK µ÷ÓÃÒÔ `XLM_Result` ×÷ÎªÖ÷·µ»ØÖµ¡£ĞèÒª¸üÏ¸Õï¶ÏÊ±µ÷ÓÃ `xlm_get_last_errorInfo`£º
+SDK è°ƒç”¨ä»¥ `XLM_Result` ä½œä¸ºä¸»è¿”å›å€¼ã€‚éœ€è¦æ›´ç»†è¯Šæ–­æ—¶è°ƒç”¨ `xlm_get_last_errorInfo`ï¼š
 
 ```c
 XLM_ErrorInfo info{};
 if (xlm_get_last_errorInfo(client, &info) == XLM_OK) {
-    // info.result: SDK ½á¹ûÂë
+    // info.result: SDK ç»“æœç 
     // info.category: argument / state / network / http / api / json / crypto / internal
-    // info.http_status: HTTP ×´Ì¬Âë
-    // info.api_code: ºó¶ËÒµÎñ code
-    // info.message: ¿É¶Á´íÎóÏûÏ¢
+    // info.http_status: HTTP çŠ¶æ€ç 
+    // info.api_code: åç«¯ä¸šåŠ¡ code
+    // info.message: å¯è¯»é”™è¯¯æ¶ˆæ¯
 }
 ```
 
 ## X-Sign
 
-µ±¼ÓÃÜÄ£Ê½²»ÊÇ `plain`/`stone` ÇÒ `sign_key` ·Ç¿ÕÊ±£¬SDK ×Ô¶¯Ğ´Èë `X-Sign`£º
+å½“åŠ å¯†æ¨¡å¼ä¸æ˜¯ `plain`/`stone` ä¸” `sign_key` éç©ºæ—¶ï¼ŒSDK è‡ªåŠ¨å†™å…¥ `X-Sign`ï¼š
 
 ```text
 Blake3(path + body + X-Timestamp + X-Nonce + SignKey)
 ```
 
-µ¥Ôª²âÊÔ°üº¬À´×Ô Go ºó¶Ë `github.com/zeebo/blake3` µÄ¹Ì¶¨ÏòÁ¿£¬ÓÃÓÚÈ·ÈÏ C++ ²àÊä³öÒ»ÖÂ¡£
+å•å…ƒæµ‹è¯•åŒ…å«æ¥è‡ª Go åç«¯ `github.com/zeebo/blake3` çš„å›ºå®šå‘é‡ï¼Œç”¨äºç¡®è®¤ C++ ä¾§è¾“å‡ºä¸€è‡´ã€‚
 
-## GetConfig ÏêÏ¸ËµÃ÷
+## GetConfig è¯¦ç»†è¯´æ˜
 
-`xlm_get_config` ÇëÇó `GET /public/client/config`£¬½âÎöÏìÓ¦ÖĞµÄÒÔÏÂ×Ö¶Î£º
+`xlm_get_config` è¯·æ±‚ `GET /public/client/config`ï¼Œè§£æå“åº”ä¸­çš„ä»¥ä¸‹å­—æ®µï¼š
 
-| ÏìÓ¦×Ö¶Î | SDK ÄÚ²¿ÅäÖÃ |
+| å“åº”å­—æ®µ | SDK å†…éƒ¨é…ç½® |
 |---|---|
-| `data.encryption_mode` | ÉèÖÃ `encryption_mode_` |
-| `data.consult_key` | ÉèÖÃ `consult_key_`£¨ÓÃÓÚ static/dynamic Ä£Ê½£© |
-| `data.sign_key` | ÉèÖÃ `sign_key_`£¨ÓÃÓÚÇ©Ãû£© |
-| `data.version_key` | ÉèÖÃ `version_key_`£¨ÓÃÓÚ lightweight Ä£Ê½£© |
+| `data.encryption_mode` | è®¾ç½® `encryption_mode_` |
+| `data.consult_key` | è®¾ç½® `consult_key_`ï¼ˆç”¨äº static/dynamic æ¨¡å¼ï¼‰ |
+| `data.sign_key` | è®¾ç½® `sign_key_`ï¼ˆç”¨äºç­¾åï¼‰ |
+| `data.version_key` | è®¾ç½® `version_key_`ï¼ˆç”¨äº lightweight æ¨¡å¼ï¼‰ |
 
-Èç¹ûËŞÖ÷ÔÚ `XLM_Config` ÖĞÔ¤ÏÈÉèÖÃÁËÕâĞ©×Ö¶Î£¬`GetConfig` ²»»á¸²¸ÇËüÃÇ¡£
+å¦‚æœå®¿ä¸»åœ¨ `XLM_Config` ä¸­é¢„å…ˆè®¾ç½®äº†è¿™äº›å­—æ®µï¼Œ`GetConfig` ä¸ä¼šè¦†ç›–å®ƒä»¬ã€‚

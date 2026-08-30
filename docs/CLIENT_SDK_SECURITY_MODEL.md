@@ -59,7 +59,7 @@ NONCE
 PROTOCOL_VERSION
 ```
 
-签名算法沿用当前后端 `ClientAuth` 契约：请求头使用 `X-Sign`，签名内容按 `path + body + X-Timestamp + X-Nonce + SignKey` 组合后计算 Blake3 十六进制摘要；部分加密模式还支持 `X-Pre-Sign` 快速拒绝。`SignKey` 是请求签名秘密，不属于公共客户端配置默认下发字段，应由宿主通过安装包、环境变量或安全配置预置。
+签名算法沿用当前后端 `ClientAuth` 契约：请求头使用 `X-Sign`；算法随协议版本区分——协议 v1 对 `path + body + X-Timestamp + X-Nonce + SignKey` 组合后计算 Blake3 十六进制摘要；协议 v2 改为对 `['hexlm-client-protocol-v2','request-sign',path,body,timestamp,nonce]` 五个字段长度定界编码后计算 HMAC-SHA256。部分加密模式还支持 `X-Pre-Sign` 快速拒绝。`SignKey` 是 `plain`/`stone` 模式的请求签名秘密，`VersionKey` 是 lightweight 模式的秘密，二者都不属于公共客户端配置默认下发字段，应由宿主通过安装包、环境变量或安全配置预置。
 
 ## Nonce 与时间窗口
 

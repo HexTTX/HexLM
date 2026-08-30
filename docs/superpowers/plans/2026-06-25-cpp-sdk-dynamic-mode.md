@@ -1,5 +1,7 @@
 # C++ SDK Dynamic Mode Implementation Plan
 
+> **状态：已实施**（`dynamic` 加密模式已通过 `sdk/cpp/src/dynamic_crypto.cpp` 落地并被 `client.cpp` 引用；协议语义见 `docs/CLIENT_SDK_PROTOCOL.md`「Dynamic 加密模式」节）。本文件为历史实施计划存档，checkbox 保留原状供审计追溯。
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Add `dynamic` encryption mode to the C++ SDK, with request/session lifecycle control, backend vector coverage, and updated protocol docs.
