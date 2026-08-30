@@ -57,7 +57,9 @@ func TestUnbindDeviceHandlerUnbindsScopedAgentUserAndSessions(t *testing.T) {
 	var user models.LicenseUser
 	require.NoError(t, db.Where("user_id = ?", "user-agent").First(&user).Error)
 	require.Empty(t, user.DeviceID)
-	require.Equal(t, 0, user.UnbindQuota)
+	require.Equal(t, 1, user.UnbindQuota)
+	require.Equal(t, 1, user.AdminUnbindCount)
+	require.Zero(t, user.UnbindCountToday)
 	var session models.Session
 	require.NoError(t, db.Where("session_id = ?", "session-agent").First(&session).Error)
 	require.Equal(t, models.SessionStatusOffline, session.Status)

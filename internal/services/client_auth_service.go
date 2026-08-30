@@ -87,6 +87,8 @@ var (
 	ErrAccountLoginFinalizeUserExpired = errors.New("account login finalization user expired")
 	// ErrAccountLoginFinalizeDeviceRebindLimit indicates automatic device rebind reached its daily limit after password verification.
 	ErrAccountLoginFinalizeDeviceRebindLimit = errors.New("account login finalization device rebind limit reached")
+	// ErrClientAuthUnbindDeviceNotBound indicates an administrative unbind was requested without a current device.
+	ErrClientAuthUnbindDeviceNotBound = errors.New("client auth unbind requested without a bound device")
 )
 
 const AccountLoginStatsPersistInterval = 5 * time.Minute

@@ -38,6 +38,21 @@ func TestAgentPortalUserUnbindAndResetErrorPaths(t *testing.T) {
 		c.Params = gin.Params{{Key: "id", Value: user.UserID}}
 	})
 	require.Equal(t, http.StatusOK, response.Code)
+	var storedUser models.LicenseUser
+	require.NoError(t, env.db.Where("user_id = ?", user.UserID).First(&storedUser).Error)
+	require.Zero(t, storedUser.UnbindCountToday)
+	require.Equal(t, 1, storedUser.UnbindQuota)
+	require.Equal(t, 1, storedUser.AdminUnbindCount)
+	var session models.Session
+	require.NoError(t, env.db.Where("session_id = ?", "portal-edge-session").First(&session).Error)
+	require.Equal(t, models.SessionStatusOffline, session.Status)
+
+	emptyUser := createAgentPortalCoverageUser(t, env, "portal-edge-empty-device", "portal-edge-empty")
+	response = invokeJSONHandler(t, UnbindAgentLicenseUser, http.MethodPost, "/agent/users/"+emptyUser.UserID+"/unbind", nil, func(c *gin.Context, _ *http.Request) {
+		c.Set("agent", &env.agent)
+		c.Params = gin.Params{{Key: "id", Value: emptyUser.UserID}}
+	})
+	require.Equal(t, http.StatusBadRequest, response.Code)
 
 	response = invokeJSONHandler(t, UnbindAgentLicenseUser, http.MethodPost, "/agent/users/missing/unbind", nil, func(c *gin.Context, _ *http.Request) {
 		c.Set("agent", &env.agent)

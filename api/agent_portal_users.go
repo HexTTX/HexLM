@@ -395,6 +395,10 @@ func UnbindAgentLicenseUser(c *gin.Context) {
 	}
 
 	if err := UnbindDeviceInternal(user, nil, "", "admin"); err != nil {
+		if errors.Is(err, services.ErrClientAuthUnbindDeviceNotBound) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "用户未绑定设备"})
+			return
+		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "解绑失败"})
 		return
 	}
