@@ -1,0 +1,20 @@
+package kit
+
+import (
+	"testing"
+
+	"github.com/stretchr/testify/require"
+)
+
+func TestGlobalCacheManagerAccessorPublishesRuntimeHandle(t *testing.T) {
+	previous := GlobalCache
+	t.Cleanup(func() { GlobalCache = previous })
+
+	cache := NewCacheManager(NewMemoryCache(), nil)
+	SetGlobalCacheManager(cache)
+
+	require.Same(t, cache, GlobalCacheManager())
+	SetGlobalCacheManager(nil)
+	require.Nil(t, GlobalCacheManager())
+	_ = cache.Close()
+}

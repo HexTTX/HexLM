@@ -350,7 +350,7 @@ func initializeInstalledRuntime(pressureConfig pressuretest.Config, runtimeFailu
 	if err := bootstrap.RunStartupMigrations(); err != nil {
 		kit.SugaredLogger.Fatalf("[安全] 启动迁移失败: %v", err)
 	}
-	if err := services.NewPaymentLimitService(services.DefaultPaymentLimitConfig, core.DB).RebuildCurrentBusinessDayReservations(time.Now()); err != nil {
+	if err := services.NewPaymentLimitService(services.DefaultPaymentLimitConfig, core.ActiveDB()).RebuildCurrentBusinessDayReservations(time.Now()); err != nil {
 		kit.SugaredLogger.Fatalf("[支付] 恢复支付限额预占失败: %v", err)
 	}
 	bootstrap.StartAppSchedulers()
@@ -525,10 +525,11 @@ func shutdownApplicationRuntime(servers serverHandles, privateDiagnostics privat
 }
 
 func closeDatabase() {
-	if core.DB == nil {
+	db := core.ActiveDB()
+	if db == nil {
 		return
 	}
-	sqlDB, err := core.DB.DB()
+	sqlDB, err := db.DB()
 	if err != nil {
 		return
 	}

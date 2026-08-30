@@ -152,10 +152,10 @@ func activateMemoryCache() {
 }
 
 func replaceCacheBackend(client *redis.Client, enabled bool) {
-	previousCache := kit.GlobalCache
+	previousCache := kit.GlobalCacheManager()
 	previousClient := RedisClient
 	Cache = nil
-	kit.GlobalCache = nil
+	kit.SetGlobalCacheManager(nil)
 	RedisClient = client
 	RedisEnabled = enabled
 
@@ -182,47 +182,47 @@ func initGlobalCacheAdapter() {
 	if err := kit.InitCacheWithRedisClientPolicy(RedisClient, RedisEnabled, config.IsRedisRequired()); err != nil {
 		kit.Logger.Warn("global cache initialization failed", zap.Error(err))
 	}
-	if kit.GlobalCache != nil {
-		Cache = &globalCacheAdapter{cache: kit.GlobalCache}
+	if cache := kit.GlobalCacheManager(); cache != nil {
+		Cache = &globalCacheAdapter{cache: cache}
 	}
 }
 
 // CacheGet 从缓存获取数据（自动选择Redis或内存缓存）
 func CacheGet(key string, dest interface{}) error {
-	if kit.GlobalCache != nil {
-		return kit.GlobalCache.Get(context.Background(), key, dest)
+	if cache := kit.GlobalCacheManager(); cache != nil {
+		return cache.Get(context.Background(), key, dest)
 	}
 	return MemoryCacheGet(key, dest)
 }
 
 // CacheSet 设置缓存数据（自动选择Redis或内存缓存）
 func CacheSet(key string, value interface{}, expiration time.Duration) error {
-	if kit.GlobalCache != nil {
-		return kit.GlobalCache.Set(context.Background(), key, value, expiration)
+	if cache := kit.GlobalCacheManager(); cache != nil {
+		return cache.Set(context.Background(), key, value, expiration)
 	}
 	return MemoryCacheSet(key, value, expiration)
 }
 
 // CacheDelete 删除缓存（自动选择Redis或内存缓存）
 func CacheDelete(key string) error {
-	if kit.GlobalCache != nil {
-		return kit.GlobalCache.Delete(context.Background(), key)
+	if cache := kit.GlobalCacheManager(); cache != nil {
+		return cache.Delete(context.Background(), key)
 	}
 	return MemoryCacheDelete(key)
 }
 
 // CacheDeleteByPattern 根据模式删除缓存（自动选择Redis或内存缓存）
 func CacheDeleteByPattern(pattern string) error {
-	if kit.GlobalCache != nil {
-		return kit.GlobalCache.DeleteByPattern(context.Background(), pattern)
+	if cache := kit.GlobalCacheManager(); cache != nil {
+		return cache.DeleteByPattern(context.Background(), pattern)
 	}
 	return MemoryCacheDeleteByPattern(pattern)
 }
 
 // CacheExists 检查缓存是否存在（自动选择Redis或内存缓存）
 func CacheExists(key string) (bool, error) {
-	if kit.GlobalCache != nil {
-		return kit.GlobalCache.Exists(context.Background(), key)
+	if cache := kit.GlobalCacheManager(); cache != nil {
+		return cache.Exists(context.Background(), key)
 	}
 	return MemoryCacheExists(key)
 }

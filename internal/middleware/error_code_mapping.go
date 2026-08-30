@@ -59,8 +59,10 @@ func getErrorCodeMappings(appID string) (map[int]int, error) {
 	mappings, err := getErrorCodeMappingsWithContext(context.Background(), appID)
 	// Keep the legacy helper's cache key available for package-local callers;
 	// request handling uses the generation-scoped path below.
-	if err == nil && len(mappings) == 0 && kit.GlobalCache != nil {
-		_ = kit.GlobalCache.Set(context.Background(), errorCodeMappingEmptyKey+appID, true, 5*time.Minute)
+	if err == nil && len(mappings) == 0 {
+		if cache := kit.GlobalCacheManager(); cache != nil {
+			_ = cache.Set(context.Background(), errorCodeMappingEmptyKey+appID, true, 5*time.Minute)
+		}
 	}
 	return mappings, err
 }
@@ -94,11 +96,12 @@ func getErrorCodeMappingsWithContext(ctx context.Context, appID string) (map[int
 
 // lookupErrorCodeMappingsCache 尝试从缓存获取映射；命中返回 (mappings, true)。
 func lookupErrorCodeMappingsCache(ctx context.Context, cacheKey string) (map[int]int, bool) {
-	if kit.GlobalCache == nil {
+	cache := kit.GlobalCacheManager()
+	if cache == nil {
 		return nil, false
 	}
 	var cachedMappings map[int]int
-	if err := kit.GlobalCache.Get(ctx, cacheKey, &cachedMappings); err != nil {
+	if err := cache.Get(ctx, cacheKey, &cachedMappings); err != nil {
 		return nil, false
 	}
 	return cachedMappings, true
@@ -106,12 +109,13 @@ func lookupErrorCodeMappingsCache(ctx context.Context, cacheKey string) (map[int
 
 // storeErrorCodeMappings 将映射存入缓存；空映射记录在独立 key 上，均带 5 分钟 TTL。
 func storeErrorCodeMappings(ctx context.Context, appID string, generation uint64, cacheKey string, mappings map[int]int) {
-	if kit.GlobalCache == nil {
+	cache := kit.GlobalCacheManager()
+	if cache == nil {
 		return
 	}
 	if len(mappings) == 0 {
 		emptyKey := versionedMappingKey(errorCodeMappingEmptyKey, appID, generation)
-		if err := kit.GlobalCache.Set(ctx, emptyKey, true, 5*time.Minute); err != nil && kit.SugaredLogger != nil {
+		if err := cache.Set(ctx, emptyKey, true, 5*time.Minute); err != nil && kit.SugaredLogger != nil {
 			kit.SugaredLogger.Warnf("failed to cache empty error code mappings: %v", err)
 		}
 		return
@@ -119,7 +123,7 @@ func storeErrorCodeMappings(ctx context.Context, appID string, generation uint64
 	if mappingGeneration(appID) != generation {
 		return
 	}
-	if err := kit.GlobalCache.Set(ctx, cacheKey, mappings, 5*time.Minute); err != nil && kit.SugaredLogger != nil {
+	if err := cache.Set(ctx, cacheKey, mappings, 5*time.Minute); err != nil && kit.SugaredLogger != nil {
 		kit.SugaredLogger.Warnf("failed to cache error code mappings: %v", err)
 	}
 }
@@ -139,11 +143,11 @@ func RefreshMappingCacheWithContext(ctx context.Context, appID string) {
 	cacheKey := versionedMappingKey(errorCodeMappingCachePrefix, appID, generation-1)
 	emptyKey := versionedMappingKey(errorCodeMappingEmptyKey, appID, generation-1)
 
-	if kit.GlobalCache != nil {
-		if err := kit.GlobalCache.Delete(ctx, cacheKey); err != nil && kit.SugaredLogger != nil {
+	if cache := kit.GlobalCacheManager(); cache != nil {
+		if err := cache.Delete(ctx, cacheKey); err != nil && kit.SugaredLogger != nil {
 			kit.SugaredLogger.Warnf("failed to invalidate error code mapping cache: %v", err)
 		}
-		if err := kit.GlobalCache.Delete(ctx, emptyKey); err != nil && kit.SugaredLogger != nil {
+		if err := cache.Delete(ctx, emptyKey); err != nil && kit.SugaredLogger != nil {
 			kit.SugaredLogger.Warnf("failed to invalidate empty error code mapping cache: %v", err)
 		}
 	}
@@ -198,12 +202,13 @@ func ApplyMappingWithContext(ctx context.Context, appID string, body []byte) []b
 
 // errorCodeMappingsMarkedEmpty 检查缓存中的"空映射"标记。
 func errorCodeMappingsMarkedEmpty(ctx context.Context, appID string, generation uint64) bool {
-	if kit.GlobalCache == nil {
+	cache := kit.GlobalCacheManager()
+	if cache == nil {
 		return false
 	}
 	emptyKey := versionedMappingKey(errorCodeMappingEmptyKey, appID, generation)
 	var isEmpty bool
-	if err := kit.GlobalCache.Get(ctx, emptyKey, &isEmpty); err != nil {
+	if err := cache.Get(ctx, emptyKey, &isEmpty); err != nil {
 		return false
 	}
 	return isEmpty

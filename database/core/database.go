@@ -60,11 +60,11 @@ func InitDatabaseForInstall(staged *config.Config) error {
 
 // CloseDatabase releases the active database connection after a failed staged install.
 func CloseDatabase() {
-	if DB == nil {
+	if ActiveDB() == nil {
 		return
 	}
-	closeDatabase(DB)
-	DB = nil
+	closeDatabase(ActiveDB())
+	SetActiveDB(nil)
 }
 
 func closeDatabase(db *gorm.DB) {
@@ -208,7 +208,7 @@ func InitDatabase() error {
 		return err
 	}
 
-	DB = stagedDB
+	SetActiveDB(stagedDB)
 	return nil
 }
 

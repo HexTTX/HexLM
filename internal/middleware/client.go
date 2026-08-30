@@ -285,7 +285,7 @@ func WaitNonceCleanupTask(ctx context.Context) error {
 const nonceCacheKeyPrefix = "nonce:"
 
 // checkAndSetNonce 记录 nonce 用于防重放。
-// Redis 可用时使用全局共享缓存 kit.GlobalCache（多实例部署接入 Redis 后可跨实例防重放），
+// Redis 可用时使用全局共享缓存（多实例部署接入 Redis 后可跨实例防重放），
 // Redis 未启用或调用出错时回退到进程内专用 nonce store，避免挤占业务缓存容量。
 // 返回 true 表示 nonce 未被使用过（新请求），false 表示重放。
 func checkAndSetNonce(ctx context.Context, appID, nonce string) bool {
@@ -295,8 +295,8 @@ func checkAndSetNonce(ctx context.Context, appID, nonce string) bool {
 	cacheKey := nonceCacheKeyPrefix + appID + ":" + nonce
 	ttl := time.Duration(NonceCacheExpiry) * time.Second
 
-	if core.RedisEnabled && kit.GlobalCache != nil {
-		if ok, err := kit.GlobalCache.SetNX(ctx, cacheKey, "1", ttl); err == nil {
+	if cache := kit.GlobalCacheManager(); core.RedisEnabled && cache != nil {
+		if ok, err := cache.SetNX(ctx, cacheKey, "1", ttl); err == nil {
 			return ok
 		}
 		// Redis 路径出错，回退到进程内专用 nonce store（降级，仍提供单实例防重放）

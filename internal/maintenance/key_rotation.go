@@ -235,7 +235,7 @@ func reencryptAppKeysDuringRotation(rotationState keyRotationState, oldPrivateKe
 	if err := writeKeyRotationState(rotationState); err != nil {
 		return rotationState, fmt.Errorf("记录重加密状态失败: %w", err)
 	}
-	if err := reEncryptAllAppKeys(core.DB, oldPrivateKey, newPrivateKey); err != nil {
+	if err := reEncryptAllAppKeys(core.ActiveDB(), oldPrivateKey, newPrivateKey); err != nil {
 		return rotationState, fmt.Errorf("重新加密应用密钥失败: %w", err)
 	}
 	log.Println("应用密钥重新加密成功")
@@ -282,7 +282,7 @@ func preRotationCheck() error {
 
 	// 检查3: 检查是否有应用
 	var appCount int64
-	if err := core.DB.Model(&models.App{}).Count(&appCount).Error; err != nil {
+	if err := core.ActiveDB().Model(&models.App{}).Count(&appCount).Error; err != nil {
 		return fmt.Errorf("检查应用数量失败: %w", err)
 	}
 	if appCount == 0 {
@@ -500,8 +500,8 @@ func recoverPendingKeyRotation() error {
 	if oldErr != nil || newErr != nil {
 		return fmt.Errorf("轮换恢复材料不完整")
 	}
-	oldOK := validateAppKeysWithPrivateKey(core.DB, oldPrivateKey) == nil
-	newOK := validateAppKeysWithPrivateKey(core.DB, newPrivateKey) == nil
+	oldOK := validateAppKeysWithPrivateKey(core.ActiveDB(), oldPrivateKey) == nil
+	newOK := validateAppKeysWithPrivateKey(core.ActiveDB(), newPrivateKey) == nil
 	switch {
 	case oldOK && !newOK:
 		return clearKeyRotationState(state)

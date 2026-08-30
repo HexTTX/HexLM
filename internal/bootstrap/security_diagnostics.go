@@ -474,10 +474,11 @@ func emitStartupSecurityDiagnosticItem(item SecurityDiagnosticItem) {
 }
 
 func pingRuntimeDatabase() error {
-	if core.DB == nil {
+	db := core.ActiveDB()
+	if db == nil {
 		return errors.New("database is not initialized")
 	}
-	sqlDB, err := core.DB.DB()
+	sqlDB, err := db.DB()
 	if err != nil {
 		return err
 	}

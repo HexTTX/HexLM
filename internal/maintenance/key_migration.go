@@ -130,7 +130,7 @@ func MigrateExistingKeys() error {
 
 func loadMigrationApps() ([]appKeyMigrationData, error) {
 	var apps []appKeyMigrationData
-	err := core.DB.Raw(`
+	err := core.ActiveDB().Raw(`
 		SELECT app_id, secret_key, obfuscation_key, mlkem_private_key, ed_private_key,
 		       secret_key_encrypted, obfuscation_key_encrypted, mlkem_private_key_encrypted, ed_private_key_encrypted,
 		       encrypted_session_key
@@ -174,7 +174,7 @@ func migrateAndPersistApp(app *appKeyMigrationData) (bool, error) {
 	if err := migrateAppKeyData(app); err != nil {
 		return false, err
 	}
-	result := core.DB.Exec(`
+	result := core.ActiveDB().Exec(`
 		UPDATE apps SET
 			secret_key = ?, obfuscation_key = ?, mlkem_private_key = ?, ed_private_key = ?,
 			secret_key_encrypted = ?, obfuscation_key_encrypted = ?,
