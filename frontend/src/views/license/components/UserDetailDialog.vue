@@ -78,6 +78,15 @@ const unbindQuotaModel = computed({
     get: () => props.editForm.unbind_quota,
     set: (value: string | number) => emit('update:editForm', { ...props.editForm, unbind_quota: Number(value) }),
 });
+
+const displayNetwork = computed(() => {
+    const hasCurrentSession = Boolean(props.user?.current_session_ip?.trim());
+    return {
+        ip: hasCurrentSession ? props.user?.current_session_ip : props.user?.last_login_ip,
+        location: hasCurrentSession ? props.user?.current_session_location : props.user?.last_login_location,
+        carrier: hasCurrentSession ? props.user?.current_session_carrier : props.user?.last_login_carrier,
+    };
+});
 </script>
 
 <template>
@@ -165,9 +174,9 @@ const unbindQuotaModel = computed({
                                     <div data-testid="user-detail-device-last-login-ip" class="min-w-0 space-y-1 lg:flex lg:items-baseline lg:justify-between lg:gap-4 lg:space-y-0">
                                         <span class="text-xs text-muted-foreground">最后登录IP</span>
                                         <IPLocationText
-                                            :ip="user.last_login_ip"
-                                            :location="user.last_login_location"
-                                            :carrier="user.last_login_carrier"
+                                            :ip="displayNetwork.ip"
+                                            :location="displayNetwork.location"
+                                            :carrier="displayNetwork.carrier"
                                             class="lg:ml-auto lg:px-0 lg:py-0 lg:font-sans lg:text-sm lg:font-normal lg:text-right"
                                         />
                                     </div>

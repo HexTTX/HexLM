@@ -79,6 +79,12 @@ type LicenseUserListResult struct {
 	Items []models.LicenseUser
 }
 
+// LicenseUserSessionNetwork 是用户当前最新会话的网络信息。
+// 它只用于管理后台展示，不改变用户的最后登录字段。
+type LicenseUserSessionNetwork struct {
+	IP string
+}
+
 // LicenseUserStats 是管理后台终端用户统计结果。
 type LicenseUserStats struct {
 	Total   int64
@@ -235,6 +241,69 @@ func (s *LicenseUserManagementService) ListLicenseUsers(appIDs []string, filters
 	}
 
 	return &LicenseUserListResult{Total: total, Items: users}, nil
+}
+
+// LatestSessionNetworks 批量获取每个用户最新会话的网络信息。
+// 排序与会话监控一致：最后心跳时间优先，session_id 作为稳定的并列排序键。
+func (s *LicenseUserManagementService) LatestSessionNetworks(users []models.LicenseUser) (map[string]LicenseUserSessionNetwork, error) {
+	result := make(map[string]LicenseUserSessionNetwork)
+	if len(users) == 0 {
+		return result, nil
+	}
+
+	userIDs := make([]string, 0, len(users))
+	appIDs := make([]string, 0, len(users))
+	requestedApps := make(map[string]map[string]struct{}, len(users))
+	appKeySet := make(map[string]struct{}, len(users))
+	for _, user := range users {
+		if _, exists := requestedApps[user.UserID]; !exists {
+			requestedApps[user.UserID] = make(map[string]struct{})
+		}
+		requestedApps[user.UserID][user.AppID] = struct{}{}
+		if user.UserID != "" {
+			userIDs = append(userIDs, user.UserID)
+		}
+		if user.AppID != "" {
+			if _, exists := appKeySet[user.AppID]; !exists {
+				appKeySet[user.AppID] = struct{}{}
+				appIDs = append(appIDs, user.AppID)
+			}
+		}
+	}
+	if len(userIDs) == 0 || len(appIDs) == 0 {
+		return result, nil
+	}
+
+	type sessionNetworkRow struct {
+		SessionID string
+		UserID    string
+		AppID     string
+		IP        string
+	}
+	var rows []sessionNetworkRow
+	ranked := s.db.Model(&models.Session{}).
+		Select("session_id, user_id, app_id, ip, ROW_NUMBER() OVER (PARTITION BY user_id, app_id ORDER BY last_heartbeat_at DESC, session_id DESC) AS session_rank").
+		Where("user_id IN ? AND app_id IN ?", userIDs, appIDs)
+	if err := s.db.Table("(?) AS ranked_sessions", ranked).
+		Where("session_rank = ?", 1).
+		Scan(&rows).Error; err != nil {
+		return nil, err
+	}
+
+	for _, row := range rows {
+		appsForUser, requested := requestedApps[row.UserID]
+		if !requested {
+			continue
+		}
+		if _, requestedApp := appsForUser[row.AppID]; !requestedApp {
+			continue
+		}
+		if _, alreadySelected := result[row.UserID]; alreadySelected {
+			continue
+		}
+		result[row.UserID] = LicenseUserSessionNetwork{IP: row.IP}
+	}
+	return result, nil
 }
 
 // GetLicenseUserStats 获取管理后台终端用户统计。

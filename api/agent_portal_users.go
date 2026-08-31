@@ -105,7 +105,12 @@ func GetAgentLicenseUsers(c *gin.Context) {
 			zap.Error(err))
 	}
 
-	c.JSON(http.StatusOK, LicenseUserListResponse{Total: result.Total, Items: licenseUsersToListItems(result.Items)})
+	currentSessions, err := licenseUserService.LatestSessionNetworks(result.Items)
+	if err != nil {
+		kit.Logger.Error("获取代理用户当前会话网络信息失败", zap.String("agent_id", agent.AgentID), zap.Error(err))
+		currentSessions = nil
+	}
+	c.JSON(http.StatusOK, LicenseUserListResponse{Total: result.Total, Items: licenseUsersToListItemsWithSessions(result.Items, currentSessions)})
 }
 
 func CreateAgentLicenseUser(c *gin.Context) {
@@ -202,7 +207,17 @@ func GetAgentLicenseUser(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, licenseUserToDTO(*user))
+	licenseUserService := serviceProvider().LicenseUserManagement()
+	currentSessions, err := licenseUserService.LatestSessionNetworks([]models.LicenseUser{*user})
+	if err != nil {
+		kit.Logger.Error("获取代理用户当前会话网络信息失败", zap.String("agent_id", agent.AgentID), zap.String("user_id", user.UserID), zap.Error(err))
+		currentSessions = nil
+	}
+	var currentSession *services.LicenseUserSessionNetwork
+	if network, ok := currentSessions[user.UserID]; ok {
+		currentSession = &network
+	}
+	c.JSON(http.StatusOK, licenseUserToDTOWithSession(*user, currentSession))
 }
 
 // UpdateAgentLicenseUser 更新用户

@@ -1132,6 +1132,27 @@ describe('UserList', () => {
     expect(wrapper.emitted('toggle-ban')?.[0]).toEqual([rowUser])
   })
 
+  it('prefers current session region in the user row', () => {
+    const rowUser: LicenseUser = {
+      ...users[0]!,
+      last_login_ip: '198.51.100.10',
+      last_login_location: '旧地区',
+      current_session_ip: '127.0.0.1',
+      current_session_location: '内网地址'
+    }
+    const wrapper = mount(UserListRowItem, {
+      props: {
+        user: rowUser,
+        isManageMode: false,
+        isSelected: false,
+        isMobileSummaryExpanded: false
+      }
+    })
+
+    expect(wrapper.get('[data-testid="user-desktop-region"]').text()).toContain('内网地址')
+    expect(wrapper.get('[data-testid="user-desktop-region"]').text()).not.toContain('旧地区')
+  })
+
   it('renders locked user status in Chinese on mobile row item', async () => {
     const rowUser: LicenseUser = {
       ...users[0]!,

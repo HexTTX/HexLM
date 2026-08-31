@@ -50,8 +50,12 @@ const (
 // licenseUserToDTO 将 LicenseUser 转换为安全的响应 DTO
 // 使用明确的字段映射，防止敏感数据（如 PasswordHash）泄露
 func licenseUserToDTO(user models.LicenseUser) gin.H {
+	return licenseUserToDTOWithSession(user, nil)
+}
+
+func licenseUserToDTOWithSession(user models.LicenseUser, currentSession *services.LicenseUserSessionNetwork) gin.H {
 	lastLoginIPMetadata := services.ResolveIPDisplayMetadata(user.LastLoginIP)
-	return gin.H{
+	dto := gin.H{
 		"id":                  user.UserID,
 		"app_id":              user.AppID,
 		"agent_id":            user.AgentID,
@@ -75,6 +79,13 @@ func licenseUserToDTO(user models.LicenseUser) gin.H {
 		"created_at":          user.CreatedAt,
 		"updated_at":          user.UpdatedAt,
 	}
+	if currentSession != nil && strings.TrimSpace(currentSession.IP) != "" {
+		currentSessionMetadata := services.ResolveIPDisplayMetadata(currentSession.IP)
+		dto["current_session_ip"] = currentSession.IP
+		dto["current_session_location"] = currentSessionMetadata.Location
+		dto["current_session_carrier"] = currentSessionMetadata.Carrier
+	}
+	return dto
 }
 
 func hashLicenseUserPassword(password string) (string, error) {
@@ -92,26 +103,48 @@ type LicenseUserListResponse struct {
 }
 
 // LicenseUserListItem is the safe list representation of a license user.
-// It preserves the model fields while adding display metadata derived from the last login IP.
+// It preserves the model fields while adding last-login and current-session display metadata.
 type LicenseUserListItem struct {
 	models.LicenseUser
-	LastLoginLocation string `json:"last_login_location"`
-	LastLoginCarrier  string `json:"last_login_carrier"`
+	LastLoginLocation      string `json:"last_login_location"`
+	LastLoginCarrier       string `json:"last_login_carrier"`
+	CurrentSessionIP       string `json:"current_session_ip,omitempty"`
+	CurrentSessionLocation string `json:"current_session_location,omitempty"`
+	CurrentSessionCarrier  string `json:"current_session_carrier,omitempty"`
 }
 
 func licenseUserToListItem(user models.LicenseUser) LicenseUserListItem {
+	return licenseUserToListItemWithSession(user, nil)
+}
+
+func licenseUserToListItemWithSession(user models.LicenseUser, currentSession *services.LicenseUserSessionNetwork) LicenseUserListItem {
 	metadata := services.ResolveIPDisplayMetadata(user.LastLoginIP)
-	return LicenseUserListItem{
+	item := LicenseUserListItem{
 		LicenseUser:       user,
 		LastLoginLocation: metadata.Location,
 		LastLoginCarrier:  metadata.Carrier,
 	}
+	if currentSession != nil && strings.TrimSpace(currentSession.IP) != "" {
+		item.CurrentSessionIP = currentSession.IP
+		currentSessionMetadata := services.ResolveIPDisplayMetadata(currentSession.IP)
+		item.CurrentSessionLocation = currentSessionMetadata.Location
+		item.CurrentSessionCarrier = currentSessionMetadata.Carrier
+	}
+	return item
 }
 
 func licenseUsersToListItems(users []models.LicenseUser) []LicenseUserListItem {
+	return licenseUsersToListItemsWithSessions(users, nil)
+}
+
+func licenseUsersToListItemsWithSessions(users []models.LicenseUser, currentSessions map[string]services.LicenseUserSessionNetwork) []LicenseUserListItem {
 	items := make([]LicenseUserListItem, 0, len(users))
 	for _, user := range users {
-		items = append(items, licenseUserToListItem(user))
+		var currentSession *services.LicenseUserSessionNetwork
+		if network, ok := currentSessions[user.UserID]; ok {
+			currentSession = &network
+		}
+		items = append(items, licenseUserToListItemWithSession(user, currentSession))
 	}
 	return items
 }
@@ -173,10 +206,15 @@ func GetLicenseUsers(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": licenseUserListLoadError})
 		return
 	}
+	currentSessions, err := service.LatestSessionNetworks(result.Items)
+	if err != nil {
+		kit.Logger.Error("获取用户当前会话网络信息失败", zap.Error(err))
+		currentSessions = nil
+	}
 
 	c.JSON(http.StatusOK, LicenseUserListResponse{
 		Total: result.Total,
-		Items: licenseUsersToListItems(result.Items),
+		Items: licenseUsersToListItemsWithSessions(result.Items, currentSessions),
 	})
 }
 
@@ -257,7 +295,16 @@ func GetLicenseUser(c *gin.Context) {
 	} else {
 		user.Status = effectiveStatus
 	}
-	c.JSON(http.StatusOK, licenseUserToDTO(*user))
+	currentSessions, err := service.LatestSessionNetworks([]models.LicenseUser{*user})
+	if err != nil {
+		kit.Logger.Error("获取用户当前会话网络信息失败", zap.String("user_id", user.UserID), zap.Error(err))
+		currentSessions = nil
+	}
+	var currentSession *services.LicenseUserSessionNetwork
+	if network, ok := currentSessions[user.UserID]; ok {
+		currentSession = &network
+	}
+	c.JSON(http.StatusOK, licenseUserToDTOWithSession(*user, currentSession))
 }
 
 // CreateLicenseUserRequest 创建用户请求
