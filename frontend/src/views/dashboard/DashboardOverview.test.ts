@@ -472,6 +472,44 @@ describe('DashboardOverview', () => {
     }))
   })
 
+  it('loads the overseas map once when switching from the domestic map', async () => {
+    vi.useFakeTimers()
+    setUser('admin')
+    mockedApiGet.mockImplementation((url: string, config?: unknown) => {
+      if (typeof url === 'string' && url.includes('/dashboard/geo-map')) {
+        const params = (config as { params?: { world?: boolean } } | undefined)?.params
+        return Promise.resolve({ data: params?.world ? { features: [{ properties: { name: 'United States' } }] } : chinaGeoData })
+      }
+      if (typeof url === 'string' && url.includes('/dashboard/trends')) {
+        return Promise.resolve({ data: trendData })
+      }
+      if (typeof url === 'string' && url.includes('/dashboard/region-distribution')) {
+        return Promise.resolve({ data: { regions: [], total: 0 } })
+      }
+      if (typeof url === 'string' && url.includes('/dashboard/user-stats')) {
+        return Promise.resolve({ data: { total_users: 0, active_users: 0, new_users: 0, online_users: 0 } })
+      }
+      return Promise.resolve({ data: adminApps })
+    })
+
+    const wrapper = await mountDashboard()
+    await vi.advanceTimersByTimeAsync(300)
+    await flushPromises()
+    mockedApiGet.mockClear()
+
+    await wrapper.get('[data-testid="dashboard-region-scope-tab-international"]').trigger('click')
+    await flushPromises()
+
+    const worldMapCalls = mockedApiGet.mock.calls.filter(([url, config]) =>
+      typeof url === 'string'
+      && url.includes('/dashboard/geo-map')
+      && (config as { params?: { world?: boolean } } | undefined)?.params?.world === true
+    )
+    expect(worldMapCalls).toHaveLength(1)
+    expect(toast.error).not.toHaveBeenCalledWith('网络错误，请检查连接')
+    vi.useRealTimers()
+  })
+
   it('keeps all dashboard overview sections in the desktop xl grid', async () => {
     setUser('admin')
     const wrapper = await mountDashboard()

@@ -566,7 +566,7 @@ watch([selectedPeriod, checkedAppIdsArray], debouncedFetchCards, { immediate: tr
 watch(regionScope, () => {
     selectedProvince.value = null;
     fetchRegionDistribution();
-    loadCurrentMapWhenNeeded();
+    void loadCurrentMapWhenNeeded();
 });
 
 // === 地图 ===
@@ -683,6 +683,7 @@ const loadMap = async (name: string, adcode: number, full = false) => {
 };
 
 const worldMapReady = ref(false);
+let worldMapLoadPromise: Promise<boolean> | null = null;
 
 const cnToEnCountry: Record<string, string> = {
     '中国': 'China', '美国': 'United States', '日本': 'Japan', '韩国': 'Korea',
@@ -751,19 +752,26 @@ const loadWorldMap = async () => {
         worldMapReady.value = true;
         return true;
     }
+    if (worldMapLoadPromise) return worldMapLoadPromise;
     mapLoading.value = true;
+    worldMapLoadPromise = (async () => {
+        try {
+            const data = await fetchGeoJSON({ world: true });
+            if (!data || !componentActive) return false;
+            const registerMap = await getRegisterMap();
+            if (!componentActive) return false;
+            registerMap('world', data as unknown as Parameters<EChartsRegisterMap>[1]);
+            registeredMapNames.add('world');
+            worldMapReady.value = true;
+            return true;
+        } catch {
+            return false;
+        }
+    })();
     try {
-        const data = await fetchGeoJSON({ world: true });
-        if (!data || !componentActive) return false;
-        const registerMap = await getRegisterMap();
-        if (!componentActive) return false;
-        registerMap('world', data as unknown as Parameters<EChartsRegisterMap>[1]);
-        registeredMapNames.add('world');
-        worldMapReady.value = true;
-        return true;
-    } catch {
-        return false;
+        return await worldMapLoadPromise;
     } finally {
+        worldMapLoadPromise = null;
         if (componentActive) mapLoading.value = false;
     }
 };
@@ -1022,7 +1030,7 @@ async function loadCurrentMapWhenNeeded() {
     scheduleBaseMapRetry(key);
 }
 
-watch([shouldLoadBaseMap, regionScope], loadCurrentMapWhenNeeded, { immediate: true });
+watch(shouldLoadBaseMap, loadCurrentMapWhenNeeded, { immediate: true });
 
 // 排序
 const moveApp = async (index: number, direction: 'up' | 'down') => {

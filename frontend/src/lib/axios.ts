@@ -117,6 +117,9 @@ const NETWORK_TOAST_THROTTLE_MS = 3000;
 // 网络层失败（后端不可达 / 超时）时给用户统一反馈。节流避免并发请求
 // 同时失败弹出多个 toast；全局横幅已呈现连接中断时不再重复打扰。
 function notifyNetworkError(error: ApiError): void {
+  // Requests canceled by a view (for example while switching maps) are expected
+  // control flow and must not be presented as a connectivity failure.
+  if (error.code === 'ERR_CANCELED') return;
   if (backendDown.value) return;
   const now = Date.now();
   if (now - lastNetworkToastAt < NETWORK_TOAST_THROTTLE_MS) return;
@@ -426,6 +429,10 @@ function createApiErrorFromAxios(error: unknown): ApiError {
 
   if (axiosError.code === 'ECONNABORTED') {
     return { status: 0, code: 'TIMEOUT', message: '请求超时，请检查网络' };
+  }
+
+  if (axiosError.code === 'ERR_CANCELED' || axiosError.name === 'CanceledError' || (axiosError as { __CANCEL__?: boolean }).__CANCEL__) {
+    return { status: 0, code: 'ERR_CANCELED', message: '请求已取消' };
   }
 
   return { status: 0, code: 'NETWORK_ERROR', message: '网络错误，请检查连接' };
