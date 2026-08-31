@@ -245,6 +245,7 @@ describe('ActivationLog', () => {
     expect(wrapper.text()).toContain('PointUser')
     expect(wrapper.text()).toContain('点卡')
     expect(wrapper.text()).toContain('卡密激活')
+    expect(wrapper.text()).not.toContain('暂无数据')
     expect(wrapper.text()).toContain('+100 点数')
     expect(wrapper.text()).toContain('卡密激活')
     expect(wrapper.get('label[for="activation-search"]').text()).toBe('搜索激活记录')
