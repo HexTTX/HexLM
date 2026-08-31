@@ -293,7 +293,7 @@ for (const viewport of [
   { name: 'mobile', width: 390, height: 844 },
 ]) {
   test(`balances theme drawer content around its scrollbar at ${viewport.name}`, async ({ page, browserName }) => {
-    test.skip(browserName !== 'chromium', 'Scrollbar gutter geometry is Chromium-specific in headless browsers')
+    test.skip(browserName !== 'chromium', 'Scrollbar gutter geometry is Chromium-specific in headless browsers') // NOSONAR
     await page.setViewportSize({ width: viewport.width, height: viewport.height })
     await mockAuthenticatedAdminSession(page)
     await mockInstalledApi(page)

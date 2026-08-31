@@ -133,10 +133,6 @@ func licenseUserToListItemWithSession(user models.LicenseUser, currentSession *s
 	return item
 }
 
-func licenseUsersToListItems(users []models.LicenseUser) []LicenseUserListItem {
-	return licenseUsersToListItemsWithSessions(users, nil)
-}
-
 func licenseUsersToListItemsWithSessions(users []models.LicenseUser, currentSessions map[string]services.LicenseUserSessionNetwork) []LicenseUserListItem {
 	items := make([]LicenseUserListItem, 0, len(users))
 	for _, user := range users {

@@ -243,6 +243,13 @@ func (s *LicenseUserManagementService) ListLicenseUsers(appIDs []string, filters
 	return &LicenseUserListResult{Total: total, Items: users}, nil
 }
 
+type sessionNetworkRow struct {
+	SessionID string
+	UserID    string
+	AppID     string
+	IP        string
+}
+
 // LatestSessionNetworks 批量获取每个用户最新会话的网络信息。
 // 排序与会话监控一致：最后心跳时间优先，session_id 作为稳定的并列排序键。
 func (s *LicenseUserManagementService) LatestSessionNetworks(users []models.LicenseUser) (map[string]LicenseUserSessionNetwork, error) {
@@ -250,7 +257,18 @@ func (s *LicenseUserManagementService) LatestSessionNetworks(users []models.Lice
 	if len(users) == 0 {
 		return result, nil
 	}
+	userIDs, appIDs, requestedApps := collectSessionNetworkRequests(users)
+	if len(userIDs) == 0 || len(appIDs) == 0 {
+		return result, nil
+	}
+	rows, err := s.latestSessionNetworkRows(userIDs, appIDs)
+	if err != nil {
+		return nil, err
+	}
+	return selectLatestSessionNetworks(rows, requestedApps), nil
+}
 
+func collectSessionNetworkRequests(users []models.LicenseUser) ([]string, []string, map[string]map[string]struct{}) {
 	userIDs := make([]string, 0, len(users))
 	appIDs := make([]string, 0, len(users))
 	requestedApps := make(map[string]map[string]struct{}, len(users))
@@ -270,16 +288,10 @@ func (s *LicenseUserManagementService) LatestSessionNetworks(users []models.Lice
 			}
 		}
 	}
-	if len(userIDs) == 0 || len(appIDs) == 0 {
-		return result, nil
-	}
+	return userIDs, appIDs, requestedApps
+}
 
-	type sessionNetworkRow struct {
-		SessionID string
-		UserID    string
-		AppID     string
-		IP        string
-	}
+func (s *LicenseUserManagementService) latestSessionNetworkRows(userIDs, appIDs []string) ([]sessionNetworkRow, error) {
 	var rows []sessionNetworkRow
 	ranked := s.db.Model(&models.Session{}).
 		Select("session_id, user_id, app_id, ip, ROW_NUMBER() OVER (PARTITION BY user_id, app_id ORDER BY last_heartbeat_at DESC, session_id DESC) AS session_rank").
@@ -289,7 +301,11 @@ func (s *LicenseUserManagementService) LatestSessionNetworks(users []models.Lice
 		Scan(&rows).Error; err != nil {
 		return nil, err
 	}
+	return rows, nil
+}
 
+func selectLatestSessionNetworks(rows []sessionNetworkRow, requestedApps map[string]map[string]struct{}) map[string]LicenseUserSessionNetwork {
+	result := make(map[string]LicenseUserSessionNetwork)
 	for _, row := range rows {
 		appsForUser, requested := requestedApps[row.UserID]
 		if !requested {
@@ -303,7 +319,7 @@ func (s *LicenseUserManagementService) LatestSessionNetworks(users []models.Lice
 		}
 		result[row.UserID] = LicenseUserSessionNetwork{IP: row.IP}
 	}
-	return result, nil
+	return result
 }
 
 // GetLicenseUserStats 获取管理后台终端用户统计。

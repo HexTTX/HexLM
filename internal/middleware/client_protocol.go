@@ -124,7 +124,6 @@ type clientProtocolSignInput struct {
 	providedSign   string
 	encryptionMode string
 	protocol       string
-	edPublicKey    []byte
 }
 
 func VerifyRequestSignWithProtocol(input clientProtocolSignInput) bool {

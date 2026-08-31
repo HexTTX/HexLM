@@ -100,7 +100,7 @@ func databaseTech(db *gorm.DB) (name, version string) {
 	if db == nil {
 		return name, version
 	}
-	switch db.Dialector.Name() {
+	switch db.Name() {
 	case "sqlite":
 		var v string
 		if err := db.Raw("SELECT sqlite_version()").Scan(&v).Error; err == nil && v != "" {

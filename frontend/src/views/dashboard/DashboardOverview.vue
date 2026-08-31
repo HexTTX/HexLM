@@ -1178,7 +1178,7 @@ const handleDeleteApp = async () => {
                             <div class="flex items-center gap-2">
                                 <MapPin class="w-4 h-4 text-muted-foreground" />
                                 <span class="text-sm font-bold">地区分布</span>
-                                <button v-if="selectedProvince" @click="resetProvince"
+                                <button v-if="selectedProvince" type="button" @click="resetProvince"
                                     class="text-xs text-primary hover:underline">← 返回全国</button>
                             </div>
                             <FilterTabs
