@@ -540,6 +540,12 @@ describe('OrderList', () => {
     await rowButton(orderRow(wrapper, 'ORD-001'), '查看详情').trigger('click')
     expect(wrapper.text()).toContain('订单详情')
     expect(wrapper.text()).toContain('订单号: ORD-001')
+    const detailFieldsText = wrapper.get('[data-testid="order-detail-fields"]').text()
+    expect(detailFieldsText).not.toContain('订单号')
+    expect(detailFieldsText.indexOf('用户名')).toBeLessThan(detailFieldsText.indexOf('创建时间'))
+    expect(detailFieldsText.indexOf('商品')).toBeLessThan(detailFieldsText.indexOf('支付方式'))
+    expect(detailFieldsText.indexOf('履约状态')).toBeLessThan(detailFieldsText.indexOf('实付金额'))
+    expect(detailFieldsText.indexOf('退款通知')).toBeLessThan(detailFieldsText.indexOf('发货通知'))
     expect(wrapper.text()).toContain('用户名')
     expect(wrapper.text()).toContain('HexUser')
     expect(wrapper.text()).toContain('商品')
@@ -559,6 +565,53 @@ describe('OrderList', () => {
 
     expect(navigator.clipboard.writeText).toHaveBeenCalledWith('ORD-001')
     expect(toast.success).toHaveBeenCalledWith('已复制订单号')
+  })
+
+  it('collects a refund reason in the detail dialog before submitting', async () => {
+    setupCurrentApp()
+    const wrapper = await mountOrderList()
+    mockedApiPost.mockClear()
+
+    await rowButton(orderRow(wrapper, 'ORD-001'), '查看详情').trigger('click')
+    const refundButton = buttonByText(wrapper, '申请退款')
+    expect(wrapper.find('[data-testid="order-refund-reason-field"]').exists()).toBe(false)
+
+    await refundButton.trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="order-refund-reason-field"]').exists()).toBe(true)
+    const reasonInput = wrapper.get<HTMLInputElement>('#order-refund-reason')
+    expect(reasonInput.element.value).toBe('管理员申请商城全额退款')
+    expect(document.activeElement).toBe(reasonInput.element)
+    expect(mockedApiPost).not.toHaveBeenCalled()
+
+    await reasonInput.setValue('商品已下架，申请退款')
+    await refundButton.trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPost).toHaveBeenCalledWith('/market/orders/order-1/refund', expect.objectContaining({
+      amount: 100,
+      reason: '商品已下架，申请退款'
+    }))
+    expect(toast.success).toHaveBeenCalledWith('退款申请已提交')
+    expect(wrapper.find('[data-testid="order-refund-reason-field"]').exists()).toBe(false)
+  })
+
+  it('requires a non-empty refund reason before submitting', async () => {
+    setupCurrentApp()
+    const wrapper = await mountOrderList()
+    mockedApiPost.mockClear()
+
+    await rowButton(orderRow(wrapper, 'ORD-001'), '查看详情').trigger('click')
+    const refundButton = buttonByText(wrapper, '申请退款')
+    await refundButton.trigger('click')
+    const reasonInput = wrapper.get<HTMLInputElement>('#order-refund-reason')
+    await reasonInput.setValue('   ')
+    await refundButton.trigger('click')
+
+    expect(mockedApiPost).not.toHaveBeenCalled()
+    expect(toast.warning).toHaveBeenCalledWith('请输入退款原因')
+    expect(wrapper.find('[data-testid="order-refund-reason-field"]').exists()).toBe(true)
   })
 
   it('filters by an additional desktop status without changing the request contract', async () => {

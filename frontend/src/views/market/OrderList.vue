@@ -223,23 +223,29 @@
           <DialogTitle>订单详情</DialogTitle>
           <DialogDescription>订单号: {{ selectedOrder?.order_no }}</DialogDescription>
         </DialogHeader>
-        <div v-if="selectedOrder" class="grid grid-cols-2 gap-x-6 gap-y-2.5 border-t pt-3 text-sm">
-          <div class="flex min-w-0 items-center justify-between gap-3"><span class="shrink-0 text-muted-foreground">订单号</span><span class="truncate font-mono">{{ selectedOrder.order_no }}</span></div>
-          <div class="flex min-w-0 items-center justify-between gap-3"><span class="shrink-0 text-muted-foreground">创建时间</span><span class="truncate">{{ formatDateTime(selectedOrder.created_at) }}</span></div>
+        <div v-if="selectedOrder" data-testid="order-detail-fields" class="grid grid-cols-2 gap-x-6 gap-y-2.5 border-t pt-3 text-sm">
           <div class="flex min-w-0 items-center justify-between gap-3"><span class="shrink-0 text-muted-foreground">用户名</span><span class="truncate">{{ selectedOrder.username }}</span></div>
-          <div class="flex min-w-0 items-center justify-between gap-3"><span class="shrink-0 text-muted-foreground">支付方式</span><span class="truncate">{{ getPaymentLabel(selectedOrder.payment_method) }}</span></div>
+          <div class="flex min-w-0 items-center justify-between gap-3"><span class="shrink-0 text-muted-foreground">创建时间</span><span class="truncate">{{ formatDateTime(selectedOrder.created_at) }}</span></div>
           <div class="flex min-w-0 items-center justify-between gap-3"><span class="shrink-0 text-muted-foreground">商品</span><span class="truncate">{{ selectedOrder.product_name }}{{ selectedOrder.is_unlimited_points ? ' · 无上' : selectedOrder.is_permanent ? ' · 永久' : '' }} x{{ selectedOrder.quantity }}</span></div>
-          <div class="flex min-w-0 items-center justify-between gap-3"><span class="shrink-0 text-muted-foreground">实付金额</span><span class="shrink-0 font-semibold text-foreground">¥{{ (selectedOrder.amount ?? selectedOrder.total_amount ?? 0).toFixed(2) }}</span></div>
+          <div class="flex min-w-0 items-center justify-between gap-3"><span class="shrink-0 text-muted-foreground">支付方式</span><span class="truncate">{{ getPaymentLabel(selectedOrder.payment_method) }}</span></div>
           <template v-if="isShopOrder(selectedOrder)">
             <div class="flex min-w-0 items-center justify-between gap-3"><span class="shrink-0 text-muted-foreground">履约状态</span><span class="truncate">{{ getFulfillmentLabel(selectedOrder) }}</span></div>
-            <div class="flex min-w-0 items-center justify-between gap-3"><span class="shrink-0 text-muted-foreground">发货通知</span><span class="truncate">{{ getNotificationLabel(selectedOrder.notifications?.delivery) }}</span></div>
+          </template>
+          <div class="flex min-w-0 items-center justify-between gap-3"><span class="shrink-0 text-muted-foreground">实付金额</span><span class="shrink-0 font-semibold text-foreground">¥{{ (selectedOrder.amount ?? selectedOrder.total_amount ?? 0).toFixed(2) }}</span></div>
+          <template v-if="isShopOrder(selectedOrder)">
             <div class="flex min-w-0 items-center justify-between gap-3"><span class="shrink-0 text-muted-foreground">退款通知</span><span class="truncate">{{ getNotificationLabel(selectedOrder.notifications?.refund) }}</span></div>
+            <div class="flex min-w-0 items-center justify-between gap-3"><span class="shrink-0 text-muted-foreground">发货通知</span><span class="truncate">{{ getNotificationLabel(selectedOrder.notifications?.delivery) }}</span></div>
             <div v-if="selectedOrder.receipt" class="flex min-w-0 items-center justify-between gap-3"><span class="shrink-0 text-muted-foreground">付款收据</span><span class="truncate">{{ selectedOrder.receipt.status }}</span></div>
           </template>
         </div>
-        <DialogFooter>
-          <Button v-if="selectedOrder && canRequestRefund(selectedOrder)" :disabled="isRefundingOrder(selectedOrder.id)" @click="requestShopRefund(selectedOrder)"><Loader2 v-if="isRefundingOrder(selectedOrder.id)" class="mr-1.5 h-4 w-4 animate-spin" /><RotateCcw v-else class="mr-1.5 h-4 w-4" />申请退款</Button>
-          <Button variant="outline" @click="showDetailDialog = false">关闭</Button>
+        <DialogFooter class="gap-3 sm:border-t sm:pt-4" :class="showRefundReason ? 'flex-col sm:flex-row sm:items-end' : ''">
+          <div v-if="showRefundReason" data-testid="order-refund-reason-field" class="w-full min-w-0 sm:mr-auto sm:max-w-[320px]">
+            <Input id="order-refund-reason" v-model="refundReason" placeholder="请输入退款原因" aria-label="退款原因" autocomplete="off" />
+          </div>
+          <div class="flex shrink-0 items-center justify-end gap-2">
+            <Button v-if="selectedOrder && canRequestRefund(selectedOrder)" :disabled="isRefundingOrder(selectedOrder.id)" @click="requestShopRefund(selectedOrder)"><Loader2 v-if="isRefundingOrder(selectedOrder.id)" class="mr-1.5 h-4 w-4 animate-spin" /><RotateCcw v-else class="mr-1.5 h-4 w-4" />申请退款</Button>
+            <Button variant="outline" @click="showDetailDialog = false">关闭</Button>
+          </div>
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -302,6 +308,7 @@ import { Button, TooltipButton } from '@/components/ui/button';
 import CompactDesktopRefreshButton from '@/components/CompactDesktopRefreshButton.vue';
 import { Badge } from '@/components/ui/badge';
 import { Label } from '@/components/ui/label';
+import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -424,6 +431,9 @@ const toggleDesktopOrder = (orderId: string) => {
 // 弹窗
 const showDetailDialog = ref(false);
 const selectedOrder = ref<Order | null>(null);
+const defaultRefundReason = '管理员申请商城全额退款';
+const showRefundReason = ref(false);
+const refundReason = ref(defaultRefundReason);
 const deliveringOrderIds = ref<Set<string>>(new Set());
 const resendingNotificationOrderIds = ref<Set<string>>(new Set());
 const reconcilingReceiptOrderIds = ref<Set<string>>(new Set());
@@ -646,7 +656,16 @@ const canResendNotification = (order: Order, eventType: string): boolean => {
 const canReconcileReceipt = (order: Order): boolean => order.receipt?.status === 'pending' || order.receipt?.status === 'manual_review';
 const deliveryActionLabel = (order: Order): string => (order.fulfillment?.status === 'failed' || order.fulfillment?.status === 'manual_review') ? '重试发货' : '立即发货';
 
-const viewOrderDetail = (order: Order) => { selectedOrder.value = order; showDetailDialog.value = true; };
+const resetRefundRequest = () => {
+  showRefundReason.value = false;
+  refundReason.value = defaultRefundReason;
+};
+
+const viewOrderDetail = (order: Order) => {
+  selectedOrder.value = order;
+  resetRefundRequest();
+  showDetailDialog.value = true;
+};
 
 const setOrderDelivery = (orderID: string, active: boolean) => {
   const next = new Set(deliveringOrderIds.value);
@@ -714,8 +733,18 @@ const reconcileShopReceipt = async (order: Order) => {
 
 const requestShopRefund = async (order: Order) => {
   if (isRefundingOrder(order.id) || !canRequestRefund(order)) return;
-  const reason = typeof window !== 'undefined' && typeof window.prompt === 'function' ? window.prompt('请输入退款原因', '管理员申请商城全额退款') : '管理员申请商城全额退款';
-  if (reason === null || !reason.trim()) return;
+  if (!showRefundReason.value) {
+    showRefundReason.value = true;
+    refundReason.value = defaultRefundReason;
+    await nextTick();
+    document.getElementById('order-refund-reason')?.focus();
+    return;
+  }
+  const reason = refundReason.value.trim();
+  if (!reason) {
+    toast.warning('请输入退款原因');
+    return;
+  }
   const next = new Set(refundingOrderIds.value);
   next.add(order.id);
   refundingOrderIds.value = next;
@@ -723,6 +752,7 @@ const requestShopRefund = async (order: Order) => {
     await api.post(`/market/orders/${order.id}/refund`, { amount: order.total_amount, currency: order.currency, amount_minor: order.total_amount_minor, reason: reason.trim() });
     order.status = 'refunding';
     toast.success('退款申请已提交');
+    resetRefundRequest();
     await loadOrders(true);
   } catch (err: unknown) {
     toast.error(getErrorMessage(err, '退款申请失败'));
