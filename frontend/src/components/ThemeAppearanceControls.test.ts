@@ -48,7 +48,7 @@ describe('ThemeAppearanceControls', () => {
     const rows = wrapper.findAll('[data-appearance-row]').map(row => row.attributes('data-appearance-row'))
 
     expect(rows).toEqual(['background', 'font', 'blur', 'opacity'])
-    expect(wrapper.get('[data-appearance-controls]').classes()).toEqual(expect.arrayContaining(['pl-4', 'pr-[26px]']))
+    expect(wrapper.get('[data-appearance-controls]').classes()).toEqual(expect.arrayContaining(['px-4']))
     expect(wrapper.text()).toContain('背景图片')
     expect(wrapper.text()).toContain('字体设置')
     expect(wrapper.text()).toContain('背景模糊')

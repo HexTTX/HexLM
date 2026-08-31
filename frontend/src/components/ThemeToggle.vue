@@ -22,6 +22,7 @@ import { computed, onMounted, onUnmounted, ref } from 'vue'
 import FilterTabs from '@/components/FilterTabs.vue'
 import ThemeAppearanceControls from '@/components/ThemeAppearanceControls.vue'
 import { useConfirm } from '@/composables/useConfirm'
+import { useScrollbarContentAlignment } from '@/composables/useScrollbarContentAlignment'
 import {
   readAppearancePreferences,
   setStoredVisualStyle,
@@ -55,6 +56,7 @@ const {
   clearBackground,
 } = appearance
 const { confirm } = useConfirm()
+const themeListScrollbarAlignment = useScrollbarContentAlignment()
 const storedVisualStyles = ref<Record<ThemeSurface, AppearanceVisualStyle>>(
   Object.fromEntries(allowedSyncTargets.map(target => [target.id, readAppearancePreferences(target.id).visualStyle])) as Record<ThemeSurface, AppearanceVisualStyle>,
 )
@@ -184,7 +186,7 @@ onUnmounted(() => window.removeEventListener('keydown', handleKeydown))
           </div>
 
           <!-- Sync targets and visual style -->
-          <div data-testid="theme-toolbar" class="grid shrink-0 grid-cols-3 items-center gap-1 border-b border-border px-4 py-2.5 pr-[26px]">
+          <div data-testid="theme-toolbar" class="grid shrink-0 grid-cols-3 items-center gap-1 border-b border-border px-4 py-2.5">
             <button
               v-for="target in allowedSyncTargets"
               :key="target.id"
@@ -225,8 +227,12 @@ onUnmounted(() => window.removeEventListener('keydown', handleKeydown))
           />
 
           <!-- Theme grid -->
-          <div data-theme-list class="min-h-0 flex-1 overflow-y-auto px-4 py-2.5">
-            <div class="grid grid-cols-2 gap-2.5">
+          <div
+            :ref="themeListScrollbarAlignment.setScrollContainer"
+            data-theme-list
+            class="min-h-0 flex-1 overflow-y-auto px-4 py-2.5 [scrollbar-gutter:stable]"
+          >
+            <div :ref="themeListScrollbarAlignment.setContentContainer" class="grid grid-cols-2 gap-2.5">
               <button
                 v-for="item in palettes"
                 :key="item.id"

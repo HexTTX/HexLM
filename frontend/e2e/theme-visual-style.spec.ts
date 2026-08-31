@@ -286,6 +286,42 @@ test('matches the visual-style switch box with target button height', async ({ p
   expect(Math.abs(styleTabs.height - admin.height)).toBeLessThanOrEqual(0.5)
 })
 
+for (const viewport of [
+  { name: 'wide desktop', width: 1440, height: 900 },
+  { name: 'desktop baseline', width: 1280, height: 800 },
+  { name: 'desktop compact', width: 1366, height: 768 },
+  { name: 'mobile', width: 390, height: 844 },
+]) {
+  test(`balances theme drawer content around its scrollbar at ${viewport.name}`, async ({ page, browserName }) => {
+    test.skip(browserName !== 'chromium', 'Scrollbar gutter geometry is Chromium-specific in headless browsers')
+    await page.setViewportSize({ width: viewport.width, height: viewport.height })
+    await mockAuthenticatedAdminSession(page)
+    await mockInstalledApi(page)
+    await page.goto('/dashboard/overview', { waitUntil: 'domcontentloaded' })
+
+    await page.getByRole('button', { name: '切换主题' }).click()
+    const drawer = page.locator('[data-theme-list]').locator('xpath=..')
+    const list = page.locator('[data-theme-list]')
+    const grid = list.locator(':scope > div')
+    await expect(list).toHaveCSS('scrollbar-gutter', 'stable')
+    await expect.poll(() => list.evaluate(element => element.offsetWidth - element.clientWidth)).toBeGreaterThan(0)
+    await expect.poll(async () => {
+      const box = await drawer.boundingBox()
+      return box ? Math.abs(box.x + box.width - viewport.width) : Number.POSITIVE_INFINITY
+    }).toBeLessThanOrEqual(1)
+
+    const [drawerBox, gridBox] = await Promise.all([drawer.boundingBox(), grid.boundingBox()])
+    if (!drawerBox || !gridBox) {
+      throw new Error('theme drawer geometry is unavailable')
+    }
+
+    const leftInset = gridBox.x - drawerBox.x
+    const rightInset = drawerBox.x + drawerBox.width - (gridBox.x + gridBox.width)
+    expect(Math.abs(leftInset - rightInset)).toBeLessThanOrEqual(1)
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0)
+  })
+}
+
 test('aligns the active visual-style indicator center with target buttons at 575px', async ({ page }) => {
   await page.setViewportSize({ width: 575, height: 720 })
   await page.addInitScript(() => {
