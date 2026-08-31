@@ -19,8 +19,10 @@ package api
 import (
 	"net/http"
 	"runtime"
+	"strings"
 
 	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
 )
 
 var (
@@ -32,6 +34,7 @@ var (
 // GetSystemAbout 获取系统关于信息
 func GetSystemAbout(c *gin.Context) {
 	// 系统基本信息
+	goVersion := strings.TrimPrefix(runtime.Version(), "go")
 	systemInfo := gin.H{
 		"name":         "HexLM",
 		"version":      Version,
@@ -39,7 +42,7 @@ func GetSystemAbout(c *gin.Context) {
 		"build_number": BuildNumber,
 		"license":      "Enterprise",
 		"environment":  getEnvironment(),
-		"go_version":   runtime.Version(),
+		"go_version":   goVersion,
 		"platform":     runtime.GOOS + "/" + runtime.GOARCH,
 	}
 
@@ -52,15 +55,16 @@ func GetSystemAbout(c *gin.Context) {
 	}
 
 	// 技术栈
+	dbName, dbVersion := databaseTech(serviceProvider().DB())
 	techStack := []gin.H{
-		{"name": "Vue", "version": "3.5.24", "category": "前端框架"},
+		{"name": "Vue", "version": "3.5.26", "category": "前端框架"},
 		{"name": "TypeScript", "version": "5.9.3", "category": "开发语言"},
 		{"name": "Tailwind CSS", "version": "3.4.19", "category": "CSS框架"},
-		{"name": "Reka UI", "version": "2.7.0", "category": "UI组件"},
-		{"name": "Go", "version": runtime.Version(), "category": "后端语言"},
-		{"name": "Gin", "version": "1.11.0", "category": "Web框架"},
+		{"name": "Pinia", "version": "3.0.4", "category": "状态管理"},
+		{"name": "Go", "version": goVersion, "category": "后端语言"},
+		{"name": "Gin", "version": strings.TrimPrefix(gin.Version, "v"), "category": "Web框架"},
 		{"name": "GORM", "version": "1.31.1", "category": "ORM"},
-		{"name": "SQLite", "version": "3.45.1", "category": "数据库"},
+		{"name": dbName, "version": dbVersion, "category": "数据库"},
 	}
 
 	// 团队信息
@@ -86,6 +90,48 @@ func GetSystemAbout(c *gin.Context) {
 		"team_members": teamMembers,
 		"links":        links,
 	})
+}
+
+// databaseTech 返回当前运行数据库的名称与版本。
+// 优先读取数据库方言对应的版本函数；未初始化或查询失败时回退到默认内嵌 SQLite。
+func databaseTech(db *gorm.DB) (name, version string) {
+	name = "SQLite"
+	version = "3.41.2" // modernc.org/sqlite v1.23.1 内嵌的默认 SQLite 版本
+	if db == nil {
+		return name, version
+	}
+	switch db.Dialector.Name() {
+	case "sqlite":
+		var v string
+		if err := db.Raw("SELECT sqlite_version()").Scan(&v).Error; err == nil && v != "" {
+			version = v
+		}
+	case "mysql":
+		name = "MySQL"
+		version = "unknown"
+		var v string
+		if err := db.Raw("SELECT VERSION()").Scan(&v).Error; err == nil && v != "" {
+			version = v
+		}
+	case "postgres":
+		name = "PostgreSQL"
+		version = "unknown"
+		var v string
+		if err := db.Raw("SELECT version()").Scan(&v).Error; err == nil && v != "" {
+			version = parsePostgresVersion(v)
+		}
+	}
+	return name, version
+}
+
+// parsePostgresVersion 从 PostgreSQL version() 输出中提取形如 16.1 的主次版本号。
+func parsePostgresVersion(raw string) string {
+	for _, f := range strings.Fields(raw) {
+		if len(f) > 1 && f[0] >= '0' && f[0] <= '9' && strings.Count(f, ".") == 1 {
+			return f
+		}
+	}
+	return strings.TrimSpace(raw)
 }
 
 // getEnvironment 获取当前运行环境
