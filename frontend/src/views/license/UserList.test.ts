@@ -314,7 +314,8 @@ describe('UserList', () => {
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
       const rects: Record<string, DOMRect> = {
         'user-search-field': DOMRect.fromRect({ x: 64, y: 121, width: 900, height: 36 }),
-        'user-status-segmented-filters': DOMRect.fromRect({ x: 972, y: 121, width: 291, height: 36 }),
+        'user-status-segmented-filters': DOMRect.fromRect({ x: 972, y: 121, width: 200, height: 36 }),
+        'user-desktop-manage-button': DOMRect.fromRect({ x: 1180, y: 121, width: 83, height: 32 }),
         'user-desktop-grid-container': DOMRect.fromRect({ x: 64, y: 174, width: 1199, height: 96 })
       }
       return rects[this.dataset.testid || ''] || DOMRect.fromRect()
@@ -325,7 +326,47 @@ describe('UserList', () => {
     await flushPromises()
 
     expect(wrapper.get('[data-testid="user-row-grid"]').attributes('style')).toContain(
-      'grid-template-columns: 348px 140px 348px 68px 212px 83px;'
+      'grid-template-columns: 348px 140px 348px 68px 208px 87px;'
+    )
+  })
+
+  it('re-syncs desktop columns when the list container resizes without a window resize', async () => {
+    setupStores('admin', 'app-1')
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1440 })
+
+    let listWidth = 1199
+    const observerCallbacks: ResizeObserverCallback[] = []
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(callback: ResizeObserverCallback) {
+        observerCallbacks.push(callback)
+      }
+
+      observe() {}
+      disconnect() {}
+    })
+
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const rects: Record<string, DOMRect> = {
+        'user-search-field': DOMRect.fromRect({ x: 64, y: 121, width: listWidth === 1199 ? 900 : 700, height: 36 }),
+        'user-status-segmented-filters': DOMRect.fromRect({ x: listWidth === 1199 ? 972 : 772, y: 121, width: 200, height: 36 }),
+        'user-desktop-manage-button': DOMRect.fromRect({ x: listWidth === 1199 ? 1180 : 980, y: 121, width: 83, height: 32 }),
+        'user-desktop-grid-container': DOMRect.fromRect({ x: 64, y: 174, width: listWidth, height: 96 })
+      }
+      return rects[this.dataset.testid || ''] || DOMRect.fromRect()
+    })
+
+    const wrapper = await mountUserList()
+    await flushPromises()
+    expect(wrapper.get('[data-testid="user-row-grid"]').attributes('style')).toContain(
+      'grid-template-columns: 348px 140px 348px 68px 208px 87px;'
+    )
+
+    listWidth = 1000
+    observerCallbacks.forEach(callback => callback([], {} as ResizeObserver))
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="user-row-grid"]').attributes('style')).toContain(
+      'grid-template-columns: 248px 140px 248px 68px 208px 88px;'
     )
   })
 
@@ -335,7 +376,8 @@ describe('UserList', () => {
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
       const rects: Record<string, DOMRect> = {
         'user-search-field': DOMRect.fromRect({ x: 64, y: 121, width: 600, height: 36 }),
-        'user-status-segmented-filters': DOMRect.fromRect({ x: 672, y: 121, width: 291, height: 36 }),
+        'user-status-segmented-filters': DOMRect.fromRect({ x: 672, y: 121, width: 200, height: 36 }),
+        'user-desktop-manage-button': DOMRect.fromRect({ x: 880, y: 121, width: 83, height: 32 }),
         'user-desktop-grid-container': DOMRect.fromRect({ x: 64, y: 174, width: 899, height: 96 })
       }
       return rects[this.dataset.testid || ''] || DOMRect.fromRect()
@@ -346,7 +388,7 @@ describe('UserList', () => {
     await flushPromises()
 
     expect(wrapper.get('[data-testid="user-row-grid"]').attributes('style')).toContain(
-      'grid-template-columns: 198px 140px 198px 68px 212px 83px;'
+      'grid-template-columns: 198px 140px 198px 68px 208px 87px;'
     )
   })
 

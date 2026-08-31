@@ -77,6 +77,7 @@ const page = ref(1);
 const pageSize = ref(20);
 const userDesktopGridContainerRef = ref<HTMLElement | null>(null);
 const userDesktopGridStyle = ref<Record<string, string>>({});
+let userDesktopGridResizeObserver: ResizeObserver | null = null;
 
 // 筛选状态
 const searchQuery = ref('');
@@ -105,7 +106,8 @@ const syncUserDesktopGrid = () => {
 
     const searchField = document.querySelector<HTMLElement>('[data-testid="user-search-field"]');
     const statusFilters = document.querySelector<HTMLElement>('[data-testid="user-status-segmented-filters"]');
-    if (!searchField || !statusFilters) {
+    const manageButton = document.querySelector<HTMLElement>('[data-testid="user-desktop-manage-button"]');
+    if (!searchField || !statusFilters || !manageButton) {
         userDesktopGridStyle.value = {};
         return;
     }
@@ -113,19 +115,22 @@ const syncUserDesktopGrid = () => {
     const listRect = userDesktopGridContainerRef.value.getBoundingClientRect();
     const searchRect = searchField.getBoundingClientRect();
     const filterRect = statusFilters.getBoundingClientRect();
-    const controlsShareARow = Math.abs(searchRect.top - filterRect.top) <= 2;
+    const manageRect = manageButton.getBoundingClientRect();
+    const controlsShareARow = Math.abs(searchRect.top - filterRect.top) <= 2
+        && Math.abs(filterRect.top - manageRect.top) <= 2;
     if (!controlsShareARow || listRect.width === 0) {
         userDesktopGridStyle.value = {};
         return;
     }
 
-    const activityDivider = (searchRect.right + filterRect.left) / 2 - listRect.left;
+    const statusDivider = (searchRect.right + filterRect.left) / 2 - listRect.left;
+    const actionDivider = (filterRect.right + manageRect.left) / 2 - listRect.left;
     const regionWidth = 140;
     const statusWidth = 68;
-    const actionsWidth = 83;
-    const identityAndBenefitsWidth = activityDivider - regionWidth - statusWidth;
-    const activityWidth = listRect.width - activityDivider - actionsWidth;
-    if (identityAndBenefitsWidth < 360 || activityWidth < 190) {
+    const actionsWidth = listRect.width - actionDivider;
+    const identityAndBenefitsWidth = statusDivider - regionWidth - statusWidth;
+    const activityWidth = actionDivider - statusDivider;
+    if (identityAndBenefitsWidth < 360 || activityWidth < 190 || actionsWidth < 83 || actionDivider <= statusDivider) {
         userDesktopGridStyle.value = {};
         return;
     }
@@ -135,6 +140,17 @@ const syncUserDesktopGrid = () => {
     userDesktopGridStyle.value = {
         gridTemplateColumns: `${identityWidth}px ${regionWidth}px ${benefitsWidth}px ${statusWidth}px ${activityWidth}px ${actionsWidth}px`
     };
+};
+
+const observeUserDesktopGrid = (container: HTMLElement | null) => {
+    userDesktopGridResizeObserver?.disconnect();
+    userDesktopGridResizeObserver = null;
+    if (!container || typeof ResizeObserver === 'undefined') return;
+
+    userDesktopGridResizeObserver = new ResizeObserver(() => {
+        void nextTick(syncUserDesktopGrid);
+    });
+    userDesktopGridResizeObserver.observe(container);
 };
 
 interface ConfirmAction {
@@ -446,12 +462,22 @@ const applyInitialPrefetchedUsers = () => {
 onMounted(() => {
     window.addEventListener('resize', syncUserDesktopGrid);
     if (!applyInitialPrefetchedUsers()) loadUsers();
-    void nextTick(syncUserDesktopGrid);
+    void nextTick(() => {
+        observeUserDesktopGrid(userDesktopGridContainerRef.value);
+        syncUserDesktopGrid();
+    });
 });
 
 onUnmounted(() => {
     window.removeEventListener('resize', syncUserDesktopGrid);
+    userDesktopGridResizeObserver?.disconnect();
+    userDesktopGridResizeObserver = null;
 });
+
+watch(userDesktopGridContainerRef, (container) => {
+    observeUserDesktopGrid(container);
+    if (container) void nextTick(syncUserDesktopGrid);
+}, { flush: 'post' });
 
 watch(users, () => {
     void nextTick(syncUserDesktopGrid);
