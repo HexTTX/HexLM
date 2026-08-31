@@ -31,7 +31,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import {
     CreditCard, Settings, Wallet, QrCode, Coins, Landmark, UserCheck, TestTube2,
-    CheckCircle, XCircle, AlertTriangle,
+    CheckCircle, XCircle,
     Lightbulb, HelpCircle, ChevronLeft, ChevronRight, Shield, RefreshCw,
     Plus, Trash2, Loader2
 } from 'lucide-vue-next';
