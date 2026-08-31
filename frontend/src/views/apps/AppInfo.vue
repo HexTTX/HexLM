@@ -1691,28 +1691,28 @@ onUnmounted(() => {
 }
 
 .border-sweep-green::after {
-    box-shadow: inset 0 0 0 2px #22c55e;
+    box-shadow: inset 0 0 0 2px hsl(var(--success));
     animation: flash-green 0.6s ease-out;
 }
 
 .border-sweep-red::after {
-    box-shadow: inset 0 0 0 2px #ef4444;
+    box-shadow: inset 0 0 0 2px hsl(var(--destructive));
     animation: flash-red 0.6s ease-out;
 }
 
 @keyframes flash-green {
     0% { box-shadow: inset 0 0 0 0px transparent, 0 0 0px transparent; opacity: 0; }
-    20% { box-shadow: inset 0 0 0 2px #22c55e, 0 0 15px #22c55e; opacity: 1; }
-    50% { box-shadow: inset 0 0 0 2px #22c55e, 0 0 25px #22c55e; opacity: 1; }
-    80% { box-shadow: inset 0 0 0 2px #22c55e, 0 0 15px #22c55e; opacity: 0.6; }
+    20% { box-shadow: inset 0 0 0 2px hsl(var(--success)), 0 0 15px hsl(var(--success)); opacity: 1; }
+    50% { box-shadow: inset 0 0 0 2px hsl(var(--success)), 0 0 25px hsl(var(--success)); opacity: 1; }
+    80% { box-shadow: inset 0 0 0 2px hsl(var(--success)), 0 0 15px hsl(var(--success)); opacity: 0.6; }
     100% { box-shadow: inset 0 0 0 0px transparent, 0 0 0px transparent; opacity: 0; }
 }
 
 @keyframes flash-red {
     0% { box-shadow: inset 0 0 0 0px transparent, 0 0 0px transparent; opacity: 0; }
-    20% { box-shadow: inset 0 0 0 2px #ef4444, 0 0 15px #ef4444; opacity: 1; }
-    50% { box-shadow: inset 0 0 0 2px #ef4444, 0 0 25px #ef4444; opacity: 1; }
-    80% { box-shadow: inset 0 0 0 2px #ef4444, 0 0 15px #ef4444; opacity: 0.6; }
+    20% { box-shadow: inset 0 0 0 2px hsl(var(--destructive)), 0 0 15px hsl(var(--destructive)); opacity: 1; }
+    50% { box-shadow: inset 0 0 0 2px hsl(var(--destructive)), 0 0 25px hsl(var(--destructive)); opacity: 1; }
+    80% { box-shadow: inset 0 0 0 2px hsl(var(--destructive)), 0 0 15px hsl(var(--destructive)); opacity: 0.6; }
     100% { box-shadow: inset 0 0 0 0px transparent, 0 0 0px transparent; opacity: 0; }
 }
 

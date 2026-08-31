@@ -32,7 +32,7 @@ import { Label } from '@/components/ui/label';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import {
-    Truck, Plus, Package, Clock, CheckCircle, XCircle,
+    Truck, Plus, Package, Clock, CheckCircle, XCircle, Loader2,
     AlertTriangle, Eye, X,
     Lightbulb, HelpCircle, ChevronLeft, ChevronRight, User, Hash, RefreshCw, Wrench
 } from 'lucide-vue-next';
@@ -188,7 +188,7 @@ const productTypeConfig: Record<string, { label: string; color: string; bg: stri
 };
 
 // 状态图标映射
-const statusIcons = { pending: Clock, processing: AlertTriangle, completed: CheckCircle, failed: XCircle };
+const statusIcons = { pending: Clock, processing: Loader2, completed: CheckCircle, failed: XCircle };
 const snapshotReviewStatusConfig = { label: '待处理', color: 'text-amber-500', bg: 'bg-amber-500/10' };
 
 const supplyStatusConfigFor = (order: SupplyOrder) => (

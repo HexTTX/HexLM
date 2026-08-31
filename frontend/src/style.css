@@ -200,6 +200,7 @@
     --accent-foreground: 222 38% 12%;
     --destructive: 0 60% 48%;
     --destructive-foreground: 0 0% 100%;
+    --success: 142 71% 45%;
     --border: 0 0% 88%;
     --input: 0 0% 88%;
     --ring: 160 84% 33%;
@@ -248,6 +249,7 @@
     --accent-foreground: 215 16% 82%;
     --destructive: 0 56% 50%;
     --destructive-foreground: 210 30% 98%;
+    --success: 142 71% 52%;
     --border: 0 0% 22%;
     --input: 0 0% 22%;
     --ring: 160 84% 35%;

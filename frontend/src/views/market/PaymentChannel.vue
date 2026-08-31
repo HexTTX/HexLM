@@ -126,7 +126,7 @@ const statusConfig: Record<PaymentChannelStatus, { label: string; icon: Componen
     active: { label: '已启用', icon: CheckCircle, color: 'text-green-500', bg: 'bg-green-500/10' },
     inactive: { label: '已禁用', icon: XCircle, color: 'text-red-500', bg: 'bg-red-500/10' },
     error: { label: '已异常', icon: XCircle, color: 'text-red-500', bg: 'bg-red-500/10' },
-    testing: { label: '测试中', icon: AlertTriangle, color: 'text-amber-500', bg: 'bg-amber-500/10' }
+    testing: { label: '测试中', icon: Loader2, color: 'text-amber-500', bg: 'bg-amber-500/10' }
 };
 
 // 健康状态配置
