@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"math"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -344,7 +345,8 @@ type RegionDistributionResponse struct {
 }
 
 // GetRegionDistribution 获取地区分布数据。
-func (s *DashboardService) GetRegionDistribution(appIDs []string, period string, scope string, now time.Time) (RegionDistributionResponse, error) {
+// province 为空时按省份/国家聚合；指定国内省份后按城市聚合。
+func (s *DashboardService) GetRegionDistribution(appIDs []string, period string, scope string, now time.Time, province ...string) (RegionDistributionResponse, error) {
 	now = now.UTC()
 	if len(appIDs) == 0 {
 		return RegionDistributionResponse{Regions: []RegionItem{}}, nil
@@ -368,16 +370,30 @@ func (s *DashboardService) GetRegionDistribution(appIDs []string, period string,
 		return RegionDistributionResponse{}, fmt.Errorf("query region distribution IPs: %w", err)
 	}
 
+	requestedProvince := ""
+	if len(province) > 0 {
+		requestedProvince = province[0]
+	}
 	counts := make(map[string]int64)
+	var total int64
 	for _, ip := range ips {
-		counts[dashboardRegionName(ipSvc.Resolve(ip), scope)]++
+		region := ipSvc.Resolve(ip)
+		if requestedProvince != "" {
+			if scope != "domestic" || !dashboardProvinceMatches(region.Province, requestedProvince) {
+				continue
+			}
+		}
+		counts[dashboardRegionName(region, scope, requestedProvince)]++
+		total++
 	}
 
-	total := int64(len(ips))
+	if requestedProvince != "" {
+		return RegionDistributionResponse{Regions: dashboardRegionItemsWithLimit(counts, total, 0), Total: total}, nil
+	}
 	return RegionDistributionResponse{Regions: dashboardRegionItems(counts, total), Total: total}, nil
 }
 
-func dashboardRegionName(result IPRegionResult, scope string) string {
+func dashboardRegionName(result IPRegionResult, scope string, province ...string) string {
 	if scope == "international" {
 		if result.Country != "" {
 			return result.Country
@@ -385,6 +401,12 @@ func dashboardRegionName(result IPRegionResult, scope string) string {
 		return "未知"
 	}
 	if result.Country == "中国" {
+		if len(province) > 0 && strings.TrimSpace(province[0]) != "" {
+			if result.City != "" {
+				return result.City
+			}
+			return "未知"
+		}
 		if result.Province != "" {
 			return result.Province
 		}
@@ -396,7 +418,17 @@ func dashboardRegionName(result IPRegionResult, scope string) string {
 	return "未知"
 }
 
+func dashboardProvinceMatches(actual, requested string) bool {
+	actual = compactChinesePlace(actual)
+	requested = compactChinesePlace(requested)
+	return actual != "" && requested != "" && actual == requested
+}
+
 func dashboardRegionItems(counts map[string]int64, total int64) []RegionItem {
+	return dashboardRegionItemsWithLimit(counts, total, 10)
+}
+
+func dashboardRegionItemsWithLimit(counts map[string]int64, total int64, limit int) []RegionItem {
 	type regionCount struct {
 		name  string
 		count int64
@@ -409,7 +441,9 @@ func dashboardRegionItems(counts map[string]int64, total int64) []RegionItem {
 		return sorted[i].count > sorted[j].count
 	})
 
-	limit := min(10, len(sorted))
+	if limit <= 0 || limit > len(sorted) {
+		limit = len(sorted)
+	}
 	regions := make([]RegionItem, limit)
 	for i := range regions {
 		percent := float64(0)

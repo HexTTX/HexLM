@@ -478,7 +478,8 @@ const fetchRegionDistribution = async () => {
             params: {
                 app_ids: checkedAppIdsArray.value.join(','),
                 period: selectedPeriod.value,
-                scope: regionScope.value
+                scope: regionScope.value,
+                ...(selectedProvince.value ? { province: selectedProvince.value } : {})
             }
         });
         if (!isLatestRequest(requestSeq, regionRequestSeq)) return;
@@ -806,9 +807,13 @@ const getMapThemeColors = (): MapThemeColors => ({
     emphasisPrimary: resolveHSL('--primary', '#60a5fa')
 });
 
+const normalizePlaceName = (value: string) => value.trim().replace(/(维吾尔自治区|壮族自治区|回族自治区|特别行政区|自治区|省|市|地区|盟)$/u, '');
+
 const currentMapName = computed(() => {
     if (regionScope.value === 'international') return 'world';
-    return selectedProvince.value || 'china';
+    if (!selectedProvince.value) return 'china';
+    const adcode = provinceAdcodes[selectedProvince.value];
+    return adcode ? `province_${adcode}` : 'china';
 });
 
 const mapDisplayData = computed(() => displayRegions.value.map(region => ({
@@ -878,9 +883,16 @@ const mapChartOption = computed(() => {
 
 const provinceCityRegions = computed(() => {
     if (!selectedProvince.value) return null;
-    const cities = provinceCityNameCache.get(selectedProvince.value);
+    const mapName = currentMapName.value;
+    const cities = provinceCityNameCache.get(mapName);
     if (!cities || cities.length === 0) return null;
-    return cities.map(name => ({ name, count: 0, percent: 0 }));
+    const countByCity = new Map(
+        (regionData.value.regions || []).map(region => [normalizePlaceName(region.name), region])
+    );
+    return cities.map(name => {
+        const region = countByCity.get(normalizePlaceName(name));
+        return region ? { ...region, name } : { name, count: 0, percent: 0 };
+    });
 });
 
 const displayRegions = computed(() => {
@@ -903,13 +915,19 @@ const loadProvinceMap = async (name: string) => {
     try {
         const loaded = await loadMap(mapName, adcode, true) || await loadMap(mapName, adcode, false);
         if (loaded) {
-            selectedProvince.value = mapName;
+            selectedProvince.value = name;
+            await fetchRegionDistribution();
         }
     } finally {
         if (componentActive) {
             mapLoading.value = false;
         }
     }
+};
+
+const resetProvince = () => {
+    selectedProvince.value = null;
+    void fetchRegionDistribution();
 };
 
 const handleRegionClick = async (name: string) => {
@@ -1152,7 +1170,7 @@ const handleDeleteApp = async () => {
                             <div class="flex items-center gap-2">
                                 <MapPin class="w-4 h-4 text-muted-foreground" />
                                 <span class="text-sm font-bold">地区分布</span>
-                                <button v-if="selectedProvince" @click="selectedProvince = null"
+                                <button v-if="selectedProvince" @click="resetProvince"
                                     class="text-xs text-primary hover:underline">← 返回全国</button>
                             </div>
                             <FilterTabs

@@ -132,10 +132,11 @@ func TestDashboardServiceGetDashboardStatsAvoidsConnectionWaitWithSingleSQLiteCo
 
 func TestDashboardRegionName(t *testing.T) {
 	tests := []struct {
-		name   string
-		result IPRegionResult
-		scope  string
-		want   string
+		name     string
+		result   IPRegionResult
+		scope    string
+		province string
+		want     string
 	}{
 		{name: "international country", result: IPRegionResult{Country: "美国"}, scope: "international", want: "美国"},
 		{name: "international unknown", result: IPRegionResult{}, scope: "international", want: "未知"},
@@ -143,13 +144,28 @@ func TestDashboardRegionName(t *testing.T) {
 		{name: "domestic unknown province", result: IPRegionResult{Country: "中国"}, scope: "domestic", want: "未知"},
 		{name: "domestic overseas", result: IPRegionResult{Country: "美国"}, scope: "domestic", want: "海外"},
 		{name: "domestic unknown country", result: IPRegionResult{}, scope: "domestic", want: "未知"},
+		{name: "domestic city within province", result: IPRegionResult{Country: "中国", Province: "广西壮族自治区", City: "来宾市"}, scope: "domestic", province: "广西省", want: "来宾市"},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			require.Equal(t, tt.want, dashboardRegionName(tt.result, tt.scope))
+			require.Equal(t, tt.want, dashboardRegionName(tt.result, tt.scope, tt.province))
 		})
 	}
+}
+
+func TestDashboardProvinceMatches(t *testing.T) {
+	require.True(t, dashboardProvinceMatches("广西壮族自治区", "广西省"))
+	require.True(t, dashboardProvinceMatches("广西", "广西"))
+	require.False(t, dashboardProvinceMatches("广东省", "广西"))
+}
+
+func TestDashboardRegionItemsWithLimitIncludesAllCities(t *testing.T) {
+	items := dashboardRegionItemsWithLimit(map[string]int64{"来宾市": 3, "南宁市": 1}, 4, 0)
+
+	require.Len(t, items, 2)
+	require.Equal(t, "来宾市", items[0].Name)
+	require.Equal(t, int64(3), items[0].Count)
 }
 
 func TestDashboardRegionItemsSortAndRoundPercent(t *testing.T) {
