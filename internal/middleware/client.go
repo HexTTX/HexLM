@@ -819,7 +819,7 @@ func authenticateClient(c *gin.Context) {
 		return
 	}
 	app, err := core.GetAppConfig(h.appID)
-	if err != nil || app.Status != "active" {
+	if err != nil || app.Status != "active" || !models.IsSupportedEncryptionMode(app.EncryptionMode) {
 		recordHeartbeatDiagnosticFailure(c, kit.HeartbeatDiagnosticStageClientAuth, kit.HeartbeatDiagnosticReasonClientAuthVersion, http.StatusUnauthorized)
 		respondError(c, http.StatusUnauthorized, "应用不存在或已禁用")
 		return
@@ -982,7 +982,7 @@ func decryptDynamicClientPayload(data []byte, privateKey, appID, timestamp, prot
 }
 
 func isPlainClientEncryptionMode(mode string) bool {
-	return mode == "stone" || mode == "plain"
+	return mode == "plain"
 }
 
 type plainClientAuthInput struct {
@@ -1295,7 +1295,7 @@ func responsePubKeyMode(mode string) bool {
 	case "static", "dynamic":
 		return true
 	default:
-		return mode != "" && mode != "plain" && mode != "stone" && mode != "lightweight"
+		return false
 	}
 }
 

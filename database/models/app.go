@@ -138,6 +138,16 @@ type App struct {
 	LifecycleClaimExpiresAt *time.Time `gorm:"column:lifecycle_claim_expires_at;index:idx_apps_lifecycle_claim_expires_at" json:"-"`
 }
 
+// IsSupportedEncryptionMode 判断模式是否属于公开应用加密契约。
+func IsSupportedEncryptionMode(mode string) bool {
+	switch mode {
+	case "plain", "lightweight", "static", "dynamic":
+		return true
+	default:
+		return false
+	}
+}
+
 // TableName 指定表名
 func (App) TableName() string {
 	return "apps"

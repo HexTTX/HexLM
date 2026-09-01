@@ -227,7 +227,7 @@ SDK 不应把所有失败都简化为“网络错误”。建议分层处理：
 
 ## 客户端秘密预置
 
-`SignKey` / `VersionKey` 不属于公共配置自动下发内容。SDK 宿主必须在创建客户端时预置：`SignKey` 用于 `plain`/`stone` 模式的 `X-Sign`（协议 v2 请求签名），`VersionKey` 用于 `lightweight` 模式和配置签名校验。`/public/client/config` 只提供公开配置和 `static` / `dynamic` 所需的 `consult_key`。
+`SignKey` / `VersionKey` 不属于公共配置自动下发内容。SDK 宿主必须在创建客户端时预置：`SignKey` 用于 `plain` 模式的 `X-Sign`（协议 v2 请求签名），`VersionKey` 用于 `lightweight` 模式和配置签名校验。`/public/client/config` 只提供公开配置和 `static` / `dynamic` 所需的 `consult_key`。
 
 `X-Sign` 的签名算法随协议版本区分：v1 对 `path + body + X-Timestamp + X-Nonce + SignKey` 做 Blake3 拼接摘要；协议 v2 对 `['hexlm-client-protocol-v2','request-sign',path,body,timestamp,nonce]` 五个字段做长度定界编码后计算 HMAC-SHA256（见上文"协议版本"节）。SDK 应按服务端 `X-Client-Protocol` 协商结果选择对应算法。
 

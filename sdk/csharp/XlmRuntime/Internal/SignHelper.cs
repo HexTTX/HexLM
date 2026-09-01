@@ -28,6 +28,6 @@ public static class SignHelper
 
     public static bool ModeRequiresSign(string encryptionMode)
     {
-        return encryptionMode != "plain" && encryptionMode != "stone" && encryptionMode != "";
+        return encryptionMode != "plain" && encryptionMode != "";
     }
 }

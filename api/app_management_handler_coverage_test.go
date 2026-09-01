@@ -83,6 +83,12 @@ func TestAppManagementHandlersListSortInfoUpdateAndSecrets(t *testing.T) {
 		c.Params = gin.Params{{Key: "id", Value: appID}}
 	})
 	require.Equal(t, http.StatusBadRequest, response.Code)
+	response = invokeJSONHandler(t, UpdateAppInfo, http.MethodPatch, "/api/v1/apps/"+appID, map[string]any{"encryption_mode": "stone"}, func(c *gin.Context, req *http.Request) {
+		withOwner(c, req)
+		c.Params = gin.Params{{Key: "id", Value: appID}}
+	})
+	require.Equal(t, http.StatusBadRequest, response.Code)
+	require.Contains(t, response.Body.String(), "不支持的加密模式")
 
 	response = invokeJSONHandler(t, GetAppSecrets, http.MethodGet, "/api/v1/apps/"+appID+"/secrets", nil, func(c *gin.Context, req *http.Request) {
 		withOwner(c, req)

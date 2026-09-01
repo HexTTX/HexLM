@@ -104,7 +104,7 @@ func seedCacheInvalidationApp(t *testing.T, db *gorm.DB, appID string) {
 		UserID:         "cache-owner",
 		Name:           appID,
 		Status:         "active",
-		EncryptionMode: "stone",
+		EncryptionMode: "plain",
 	}).Error)
 }
 

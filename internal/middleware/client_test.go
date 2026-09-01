@@ -308,9 +308,8 @@ func TestVerifyRequestSignValidatesSignatures(t *testing.T) {
 	require.False(t, VerifyRequestSign(path, []byte(body), timestamp, nonce, signKey, "deadbeef", mode, nil))
 	require.False(t, VerifyRequestSign(path, []byte(body), timestamp, nonce, signKey, "", mode, nil))
 
-	// 明文/石器模式不校验签名
+	// 明文模式不校验签名
 	require.True(t, VerifyRequestSign(path, []byte(body), timestamp, nonce, signKey, validSign, "plain", nil))
-	require.True(t, VerifyRequestSign(path, []byte(body), timestamp, nonce, signKey, validSign, "stone", nil))
 
 	// 缺少 signKey 时拒绝
 	require.False(t, VerifyRequestSign(path, []byte(body), timestamp, nonce, "", validSign, mode, nil))

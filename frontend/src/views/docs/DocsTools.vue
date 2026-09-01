@@ -93,7 +93,7 @@ const docsToolsHistoryCardStyle = computed<Record<string, string> | undefined>((
 });
 
 type ApiScope = 'client' | 'admin';
-type ClientEncryptionMode = 'plain' | 'stone' | 'lightweight' | 'static' | 'dynamic';
+type ClientEncryptionMode = 'plain' | 'lightweight' | 'static' | 'dynamic';
 type ToolProgressType = 'info' | 'success' | 'warning' | 'error' | 'processing';
 type PayloadEncoding = 'plaintext' | 'ciphertext';
 
@@ -547,7 +547,7 @@ const requestHintMessage = computed(() => {
 });
 
 const normalizeClientEncryptionMode = (mode: unknown): ClientEncryptionMode | null => {
-    if (mode === 'plain' || mode === 'stone' || mode === 'lightweight' || mode === 'static' || mode === 'dynamic') {
+    if (mode === 'plain' || mode === 'lightweight' || mode === 'static' || mode === 'dynamic') {
         return mode;
     }
 
@@ -910,7 +910,7 @@ const serializeRequestPlaintext = (body: unknown) => body === undefined ? '' : J
 
 const applyRequestSign = (path: string, plaintext: string, headers: Record<string, string>) => {
     const mode = clientEncryptionMode.value;
-    // plain/stone 后端跳过 X-Sign 校验，签名仅对加密模式生效
+    // plain 后端跳过 X-Sign 校验，签名仅对加密模式生效
     if (mode !== 'lightweight' && mode !== 'static' && mode !== 'dynamic') {
         return;
     }
@@ -1262,7 +1262,7 @@ const ensureClientProtocolReady = async () => {
         return false;
     }
 
-    if (clientEncryptionMode.value !== 'plain' && clientEncryptionMode.value !== 'stone' && !selectedClientVersionKey.value) {
+    if (clientEncryptionMode.value !== 'plain' && !selectedClientVersionKey.value) {
         showToolProgress('当前应用版本配置无效', 'error');
         return false;
     }

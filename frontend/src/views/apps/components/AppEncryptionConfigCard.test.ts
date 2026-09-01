@@ -76,7 +76,7 @@ function mountEncryptionCard(overrides: Partial<InstanceType<typeof AppEncryptio
           borderColor: 'border-blue-500'
         }
       ],
-      stoneTextEncrypted: false,
+      plainTextEncrypted: false,
       showSecret: false,
       x25519PublicKey: 'public-key',
       versions: [{ id: 'version-1', version: '1.0.0' }],

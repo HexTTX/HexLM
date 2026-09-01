@@ -274,7 +274,7 @@ std::string hmac_sha256_hex(const std::string& key, const std::string& message) 
 #endif
 }
 bool mode_requires_sign(const std::string& encryption_mode) {
-    return !(encryption_mode.empty() || encryption_mode == "plain" || encryption_mode == "stone" || encryption_mode == "stoneage");
+    return !(encryption_mode.empty() || encryption_mode == "plain");
 }
 
 } // namespace xlm

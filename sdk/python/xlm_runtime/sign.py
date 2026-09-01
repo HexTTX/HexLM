@@ -17,4 +17,4 @@ def calc_sign(path: str, body: str, ts: str, nonce: str, sign_key: str) -> str:
 
 
 def mode_requires_sign(enc_mode: str) -> bool:
-    return enc_mode not in ("", "plain", "stone")
+    return enc_mode not in ("", "plain")

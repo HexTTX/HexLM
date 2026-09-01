@@ -24,10 +24,10 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { cn } from '@/lib/utils';
 import { Check, Copy, Eye, EyeOff, Key, Lightbulb, Pencil, RotateCw, Shield, Ticket } from 'lucide-vue-next';
 
-type EncryptionMode = 'plain' | 'lightweight' | 'static' | 'dynamic' | 'stone';
+type EncryptionMode = 'plain' | 'lightweight' | 'static' | 'dynamic';
 
 interface EncryptionOption {
-    value: Exclude<EncryptionMode, 'stone'>;
+    value: EncryptionMode;
     label: string;
     specs: string[];
     desc: string;
@@ -46,7 +46,7 @@ interface VersionOption {
 interface Props {
     encryptionMode?: string;
     encryptionOptions: EncryptionOption[];
-    stoneTextEncrypted: boolean;
+    plainTextEncrypted: boolean;
     showSecret: boolean;
     x25519PublicKey?: string;
     versions: VersionOption[];
@@ -118,14 +118,14 @@ const emit = defineEmits<Emits>();
 
             <div class="flex-1 flex flex-col min-h-[120px]">
                 <div
-                    v-if="props.encryptionMode === 'plain' || props.encryptionMode === 'stone'"
+                    v-if="props.encryptionMode === 'plain'"
                     class="flex-1 flex flex-col items-center justify-center text-center p-4 rounded-lg bg-amber-500/5 border border-dashed border-amber-500/30">
                     <Eye class="w-10 h-10 text-amber-600/40 mb-2" />
                     <p class="text-sm font-bold text-amber-700/80">明文模式已激活</p>
                     <p class="text-[11px] text-muted-foreground mt-1">
                         <DecryptedText
                             text="无需配置密钥，数据将以明文方式自由奔跑~"
-                            :encrypted="props.stoneTextEncrypted"
+                            :encrypted="props.plainTextEncrypted"
                             :duration="2500"
                         />
                     </p>

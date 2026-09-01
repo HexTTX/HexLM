@@ -40,5 +40,5 @@ func calcSign(path, body, ts, nonce, signKey string) string {
 }
 
 func modeRequiresSign(encMode string) bool {
-	return encMode != "" && encMode != "plain" && encMode != "stone"
+	return encMode != "" && encMode != "plain"
 }

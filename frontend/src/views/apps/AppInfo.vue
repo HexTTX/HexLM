@@ -100,13 +100,13 @@ interface AppConfig {
     default_unbind_quota: number;  // 新用户默认换绑配额
 }
 
-type EncryptionMode = 'plain' | 'lightweight' | 'static' | 'dynamic' | 'stone';
+type EncryptionMode = 'plain' | 'lightweight' | 'static' | 'dynamic';
 type AnimationState = 'none' | 'enabled' | 'disabled';
 type BillingModeAnimation = 'none' | 'time' | 'point';
 type LoginModeAnimation = 'none' | 'account' | 'card';
 
 interface EncryptionOption {
-    value: Exclude<EncryptionMode, 'stone'>;
+    value: EncryptionMode;
     label: string;
     specs: string[];
     desc: string;
@@ -129,7 +129,7 @@ const cardTypeOptions = [
 const loading = ref(true);
 const saving = ref(false);
 const showSecret = ref(false); // 默认隐藏，加载完成后再显示
-const stoneTextEncrypted = ref(true); // 石器模式文字初始加密状态
+const plainTextEncrypted = ref(true); // 明文模式文字初始加密状态
 const shopLinkEncrypted = ref(false);
 const shopAliasDraft = ref('');
 const shopAliasDialogDraft = ref('');
@@ -957,9 +957,9 @@ const fetchAppInfo = async () => {
         }
 
         // 如果是明文模式，触发文字解密动画
-        if (form.encryption_mode === 'plain' || form.encryption_mode === 'stone') {
+        if (form.encryption_mode === 'plain') {
             setTimeout(() => {
-                stoneTextEncrypted.value = false;
+                plainTextEncrypted.value = false;
             }, 500);
         }
     } catch (error: unknown) {
@@ -1096,11 +1096,11 @@ const switchEncryptionMode = async (mode: EncryptionMode) => {
         form.encryption_mode = mode;
         await api.put(`/apps/${app.value.app_id}`, { encryption_mode: mode });
 
-        if (mode === 'plain' || mode === 'stone') {
+        if (mode === 'plain') {
             // 触发明文模式文字解密动画
-            stoneTextEncrypted.value = true;
+            plainTextEncrypted.value = true;
             setTimeout(() => {
-                stoneTextEncrypted.value = false;
+                plainTextEncrypted.value = false;
             }, 100);
             toast.success(`已切换为「${opt?.label}」，数据将以明文传输`);
         } else {
@@ -1427,7 +1427,7 @@ onUnmounted(() => {
                     <AppEncryptionConfigCard
                         :encryption-mode="form.encryption_mode"
                         :encryption-options="encryptionOptions"
-                        :stone-text-encrypted="stoneTextEncrypted"
+                        :plain-text-encrypted="plainTextEncrypted"
                         :show-secret="showSecret"
                         :x25519-public-key="form.x25519_public_key"
                         :versions="versions"
