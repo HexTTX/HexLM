@@ -1,0 +1,6 @@
+ALTER TABLE apps ADD COLUMN device_quota INT NOT NULL DEFAULT 1;
+ALTER TABLE apps ADD COLUMN session_quota INT NULL;
+ALTER TABLE apps ADD COLUMN reissue_ttl_seconds INT NULL;
+ALTER TABLE apps ADD COLUMN rate_limit_rate INT NULL;
+ALTER TABLE apps ADD COLUMN grace_window_seconds INT NOT NULL DEFAULT 0;
+ALTER TABLE apps ADD COLUMN pin_policy VARCHAR(10) NOT NULL DEFAULT 'strict';

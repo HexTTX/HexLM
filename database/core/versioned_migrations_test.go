@@ -35,7 +35,7 @@ import (
 	"gorm.io/gorm"
 )
 
-const expectedMigrationCount = 45
+const expectedMigrationCount = 48
 
 func setupVersionedMigrationTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
@@ -2854,4 +2854,180 @@ func TestShopNotificationDeliveryOrderingMigrationBackfillsAndInitializesAllocat
 	var deliveryCount int64
 	require.NoError(t, db.Table("shop_notification_deliveries").Count(&deliveryCount).Error)
 	require.EqualValues(t, 2, deliveryCount)
+}
+
+func TestLineDeviceSessionSettingsMigrationIsDefinedForAllDrivers(t *testing.T) {
+	for _, driver := range []string{"sqlite", "mysql", "postgres"} {
+		t.Run(driver, func(t *testing.T) {
+			migrations, err := LoadVersionedMigrations(driver)
+			require.NoError(t, err)
+			require.Len(t, migrations, expectedMigrationCount)
+			migration := migrations[45]
+			require.EqualValues(t, lineDeviceSessionSettingsMigrationVersion, migration.Version)
+			require.Equal(t, "line_device_session_settings", migration.Name)
+			for _, column := range migration46AppColumns {
+				require.Contains(t, migration.SQL, "ADD COLUMN "+column+" ")
+			}
+			require.Contains(t, migration.SQL, "device_quota INT")
+			require.Contains(t, migration.SQL, "pin_policy VARCHAR(10) NOT NULL DEFAULT 'strict'")
+		})
+	}
+}
+
+func TestLineDeviceSessionSettingsMigrationAddsColumnsToLegacyApps(t *testing.T) {
+	db := setupVersionedMigrationTestDB(t)
+	require.NoError(t, db.AutoMigrate(&SchemaMigration{}))
+	require.NoError(t, db.Exec(`CREATE TABLE apps (
+		app_id TEXT PRIMARY KEY,
+		user_id TEXT NOT NULL,
+		login_mode TEXT
+	)`).Error)
+	require.NoError(t, db.Exec(`INSERT INTO apps (app_id, user_id, login_mode) VALUES (?, ?, ?)`, "legacy-line", "owner", "account").Error)
+
+	migrations, err := LoadVersionedMigrations("sqlite")
+	require.NoError(t, err)
+	migration := migrations[45]
+	require.EqualValues(t, lineDeviceSessionSettingsMigrationVersion, migration.Version)
+	require.NoError(t, applySQLiteVersionedMigrationForTest(db, migration))
+	require.NoError(t, applySQLiteVersionedMigrationForTest(db, migration))
+
+	var row struct {
+		DeviceQuota        int
+		SessionQuota       *int
+		ReissueTTLSeconds  *int `gorm:"column:reissue_ttl_seconds"`
+		RateLimitRate      *int
+		GraceWindowSeconds int
+		PinPolicy          string
+	}
+	require.NoError(t, db.Table("apps").Where("app_id = ?", "legacy-line").Take(&row).Error)
+	require.Equal(t, 1, row.DeviceQuota)
+	require.Nil(t, row.SessionQuota)
+	require.Nil(t, row.ReissueTTLSeconds)
+	require.Nil(t, row.RateLimitRate)
+	require.Zero(t, row.GraceWindowSeconds)
+	require.Equal(t, "strict", row.PinPolicy)
+}
+
+func TestLineDeviceSessionSettingsMigrationSkipsAutoMigratedColumns(t *testing.T) {
+	db := setupVersionedMigrationTestDB(t)
+	require.NoError(t, db.AutoMigrate(&models.App{}))
+
+	migrations, err := LoadVersionedMigrations("mysql")
+	require.NoError(t, err)
+	migration := migrations[45]
+	for _, statement := range splitMigrationStatements(migration.SQL) {
+		require.True(t, skipAlreadyAppliedMigrationStatement(db, migration, statement), statement)
+	}
+
+	emptyDB := setupVersionedMigrationTestDB(t)
+	require.True(t, skipAlreadyAppliedMigrationStatement(emptyDB, migration, "ALTER TABLE apps ADD COLUMN device_quota INT NOT NULL DEFAULT 1"))
+	require.False(t, skipAlreadyAppliedMigrationStatement(db, migration, "SELECT 1"))
+}
+
+func TestLineEnterpriseEnabledMigrationIsDefinedForAllDrivers(t *testing.T) {
+	for _, driver := range []string{"sqlite", "mysql", "postgres"} {
+		t.Run(driver, func(t *testing.T) {
+			migrations, err := LoadVersionedMigrations(driver)
+			require.NoError(t, err)
+			require.Len(t, migrations, expectedMigrationCount)
+			migration := migrations[46]
+			require.EqualValues(t, lineEnterpriseEnabledMigrationVersion, migration.Version)
+			require.Equal(t, "line_enterprise_enabled", migration.Name)
+			require.Contains(t, migration.SQL, "ALTER TABLE apps ADD COLUMN enterprise_enabled BOOLEAN NOT NULL DEFAULT FALSE")
+		})
+	}
+}
+
+func TestLineEnterpriseEnabledMigrationAddsColumnToLegacyApps(t *testing.T) {
+	db := setupVersionedMigrationTestDB(t)
+	require.NoError(t, db.AutoMigrate(&SchemaMigration{}))
+	require.NoError(t, db.Exec(`CREATE TABLE apps (
+		app_id TEXT PRIMARY KEY,
+		user_id TEXT NOT NULL,
+		login_mode TEXT
+	)`).Error)
+	require.NoError(t, db.Exec(`INSERT INTO apps (app_id, user_id, login_mode) VALUES (?, ?, ?)`, "legacy-line", "owner", "account").Error)
+
+	migrations, err := LoadVersionedMigrations("sqlite")
+	require.NoError(t, err)
+	migration := migrations[46]
+	require.EqualValues(t, lineEnterpriseEnabledMigrationVersion, migration.Version)
+	require.NoError(t, applySQLiteVersionedMigrationForTest(db, migration))
+	require.NoError(t, applySQLiteVersionedMigrationForTest(db, migration))
+
+	var row struct {
+		EnterpriseEnabled bool
+	}
+	require.NoError(t, db.Table("apps").Where("app_id = ?", "legacy-line").Take(&row).Error)
+	require.False(t, row.EnterpriseEnabled)
+}
+
+func TestLineEnterpriseEnabledMigrationSkipsAutoMigratedColumn(t *testing.T) {
+	db := setupVersionedMigrationTestDB(t)
+	require.NoError(t, db.AutoMigrate(&models.App{}))
+
+	migrations, err := LoadVersionedMigrations("mysql")
+	require.NoError(t, err)
+	migration := migrations[46]
+	for _, statement := range splitMigrationStatements(migration.SQL) {
+		require.True(t, skipAlreadyAppliedMigrationStatement(db, migration, statement), statement)
+	}
+
+	emptyDB := setupVersionedMigrationTestDB(t)
+	require.True(t, skipAlreadyAppliedMigrationStatement(emptyDB, migration, "ALTER TABLE apps ADD COLUMN enterprise_enabled BOOLEAN NOT NULL DEFAULT FALSE"))
+	require.False(t, skipAlreadyAppliedMigrationStatement(db, migration, "SELECT 1"))
+}
+
+func TestLineRiskLevelMigrationIsDefinedForAllDrivers(t *testing.T) {
+	for _, driver := range []string{"sqlite", "mysql", "postgres"} {
+		t.Run(driver, func(t *testing.T) {
+			migrations, err := LoadVersionedMigrations(driver)
+			require.NoError(t, err)
+			require.Len(t, migrations, expectedMigrationCount)
+			migration := migrations[47]
+			require.EqualValues(t, lineRiskLevelMigrationVersion, migration.Version)
+			require.Equal(t, "line_risk_level", migration.Name)
+			require.Contains(t, migration.SQL, "ALTER TABLE apps ADD COLUMN risk_level VARCHAR(16) NOT NULL DEFAULT 'standard'")
+		})
+	}
+}
+
+func TestLineRiskLevelMigrationAddsColumnToLegacyApps(t *testing.T) {
+	db := setupVersionedMigrationTestDB(t)
+	require.NoError(t, db.AutoMigrate(&SchemaMigration{}))
+	require.NoError(t, db.Exec(`CREATE TABLE apps (
+		app_id TEXT PRIMARY KEY,
+		user_id TEXT NOT NULL,
+		login_mode TEXT
+	)`).Error)
+	require.NoError(t, db.Exec(`INSERT INTO apps (app_id, user_id, login_mode) VALUES (?, ?, ?)`, "legacy-line", "owner", "account").Error)
+
+	migrations, err := LoadVersionedMigrations("sqlite")
+	require.NoError(t, err)
+	migration := migrations[47]
+	require.EqualValues(t, lineRiskLevelMigrationVersion, migration.Version)
+	require.NoError(t, applySQLiteVersionedMigrationForTest(db, migration))
+	require.NoError(t, applySQLiteVersionedMigrationForTest(db, migration))
+
+	var row struct {
+		RiskLevel string
+	}
+	require.NoError(t, db.Table("apps").Where("app_id = ?", "legacy-line").Take(&row).Error)
+	require.Equal(t, "standard", row.RiskLevel)
+}
+
+func TestLineRiskLevelMigrationSkipsAutoMigratedColumn(t *testing.T) {
+	db := setupVersionedMigrationTestDB(t)
+	require.NoError(t, db.AutoMigrate(&models.App{}))
+
+	migrations, err := LoadVersionedMigrations("mysql")
+	require.NoError(t, err)
+	migration := migrations[47]
+	for _, statement := range splitMigrationStatements(migration.SQL) {
+		require.True(t, skipAlreadyAppliedMigrationStatement(db, migration, statement), statement)
+	}
+
+	emptyDB := setupVersionedMigrationTestDB(t)
+	require.True(t, skipAlreadyAppliedMigrationStatement(emptyDB, migration, "ALTER TABLE apps ADD COLUMN risk_level VARCHAR(16) NOT NULL DEFAULT 'standard'"))
+	require.False(t, skipAlreadyAppliedMigrationStatement(db, migration, "SELECT 1"))
 }

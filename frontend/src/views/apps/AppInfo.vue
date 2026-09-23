@@ -15,31 +15,27 @@
  ******************************************************************************/
 
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted, reactive, computed, watch, type Component } from 'vue';
+import { ref, onMounted, onUnmounted, reactive, computed, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import api from '@/lib/axios';
 import AppBusinessConfigCard from './components/AppBusinessConfigCard.vue';
 import AppConfigGuideCard from './components/AppConfigGuideCard.vue';
-import AppDeviceSecurityCard from './components/AppDeviceSecurityCard.vue';
-import AppEncryptionConfigCard from './components/AppEncryptionConfigCard.vue';
+import AppDeviceSessionPanel from './components/AppDeviceSessionPanel.vue';
+import AppLineSummaryCard from './components/AppLineSummaryCard.vue';
 import AppInfoFooterBar from './components/AppInfoFooterBar.vue';
 import AppExtensionFeaturesCard from './components/AppExtensionFeaturesCard.vue';
 import AppInfoHelpDialog from './components/AppInfoHelpDialog.vue';
-import AppSecuritySettingsCard from './components/AppSecuritySettingsCard.vue';
 import AppShopLinkDialog from './components/AppShopLinkDialog.vue';
 import AppTrialConfigCard from './components/AppTrialConfigCard.vue';
 import AppVersionManagementPanel from './components/AppVersionManagementPanel.vue';
 import AppVersionKeyDialog from './components/AppVersionKeyDialog.vue';
 import ConfirmDeleteDialog from '@/components/ConfirmDeleteDialog.vue';
 import ListLoadingState from '@/components/ListLoadingState.vue';
+import ListErrorState from '@/components/ListErrorState.vue';
 import { Badge } from '@/components/ui/badge';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import {
-    Eye, Lock,
-    Zap, Feather, Settings2, Shield,
-    Target,
-    Package
-} from 'lucide-vue-next';
+import { Zap, Settings2, Smartphone, Target, Package } from 'lucide-vue-next';
+import { useLineDeviceSession } from '@/composables/useLineDeviceSession';
 import { useClipboard } from '@vueuse/core';
 import { dialogInputClass, dialogSelectTriggerClass, dialogTextareaClass } from '@/lib/dialogFormStyles';
 import { useToast } from '@/composables/useToast';
@@ -85,6 +81,8 @@ interface AppConfig {
     market_stock_alert: number;    // 库存预警阈值
     market_allow_refund: boolean;  // 允许退款
     promotion_enabled: boolean;    // 优惠活动
+    enterprise_enabled: boolean;   // Accepts enterprise (floating-seat) authorization; stored only for now
+    risk_level: string;            // relaxed | standard | strict; stored only for now
     // 代理商配置
     agent_enabled: boolean;        // 代理商系统
     // 云功能配置
@@ -100,22 +98,9 @@ interface AppConfig {
     default_unbind_quota: number;  // 新用户默认换绑配额
 }
 
-type EncryptionMode = 'plain' | 'lightweight' | 'static' | 'dynamic' | 'stone';
 type AnimationState = 'none' | 'enabled' | 'disabled';
 type BillingModeAnimation = 'none' | 'time' | 'point';
-type LoginModeAnimation = 'none' | 'account' | 'card';
-
-interface EncryptionOption {
-    value: Exclude<EncryptionMode, 'stone'>;
-    label: string;
-    specs: string[];
-    desc: string;
-    longDesc: string;
-    icon: Component;
-    color: string;
-    bgColor: string;
-    borderColor: string;
-}
+type LoginModeAnimation = 'none' | 'account' | 'card' | 'hardkey';
 
 // 卡类选项（模拟数据）
 const cardTypeOptions = [
@@ -129,7 +114,6 @@ const cardTypeOptions = [
 const loading = ref(true);
 const saving = ref(false);
 const showSecret = ref(false); // 默认隐藏，加载完成后再显示
-const stoneTextEncrypted = ref(true); // 石器模式文字初始加密状态
 const shopLinkEncrypted = ref(false);
 const shopAliasDraft = ref('');
 const shopAliasDialogDraft = ref('');
@@ -150,73 +134,12 @@ const startSecretAutoHide = () => {
     }, 100);
 };
 
-// 获取密钥
-const fetchSecrets = async () => {
-    if (!app.value) return;
-
-    try {
-        const res = await api.post(`/apps/${app.value.app_id}/secrets`, {});
-
-        // 更新密钥数据
-        if (res.data.secret_key) form.secret_key = res.data.secret_key;
-        if (res.data.obfuscation_key) form.obfuscation_key = res.data.obfuscation_key;
-        if (res.data.x25519_public_key) form.x25519_public_key = res.data.x25519_public_key;
-        if (res.data.mlkem_public_key) form.mlkem_public_key = res.data.mlkem_public_key;
-        if (res.data.ed_public_key) form.ed_public_key = res.data.ed_public_key;
-
-        return true;
-    } catch (error: unknown) {
-        const errorMsg = getErrorMessage(error, '获取密钥失败');
-        toast.error(errorMsg);
-        return false;
-    }
-};
-
-// 打开密钥显示/复制
-const openSecretDialog = async (action: 'show' | 'copy' = 'show') => {
-    // 检查密钥是否存在
-    const key = currentSymmetricKey.value;
-    const hasPublicKey = form.x25519_public_key || form.mlkem_public_key || form.ed_public_key;
-
-    // 如果密钥存在，直接执行操作
-    if (key || hasPublicKey) {
-        if (action === 'show') {
-            startSecretAutoHide();
-        } else if (key) {
-            copy(key);
-            toast.success('密钥已复制到剪贴板');
-        }
-        return;
-    }
-
-    // 密钥不存在，自动获取
-    const success = await fetchSecrets();
-    if (success) {
-        // 执行操作
-        if (action === 'show') {
-            startSecretAutoHide();
-        } else {
-            const newKey = currentSymmetricKey.value;
-            if (newKey) {
-                copy(newKey);
-                toast.success('密钥已复制到剪贴板');
-            }
-        }
-    }
-};
-
 const trialLimitAnimation = ref<AnimationState>('none');
-const bindDeviceAnimation = ref<AnimationState>('none');
-const expiredLoginAnimation = ref<AnimationState>('none');
-const allowRegisterAnimation = ref<AnimationState>('none');
 const allowTrialAnimation = ref<AnimationState>('none');
-const adaptiveHeartbeatAnimation = ref<AnimationState>('none');
 const marketAnimation = ref<AnimationState>('none');
 const billingModeAnimation = ref<BillingModeAnimation>('none');
 const loginModeAnimation = ref<LoginModeAnimation>('none');
-const captchaAnimation = ref<string>('');
 const loginModeWarning = ref<string>('');
-const authMethodWarning = ref<string>('');
 const app = ref<AppConfig | null>(null);
 const infoDialog = ref<{ open: boolean; title: string; content: string[]; paged: boolean; currentIndex: number }>({
     open: false, title: '', content: [], paged: false, currentIndex: 0
@@ -240,6 +163,8 @@ const form = reactive<Partial<AppConfig>>({
     promotion_enabled: true,
     agent_enabled: true,
     cloud_enabled: true,
+    enterprise_enabled: false,
+    risk_level: 'standard',
     // 用户鉴权默认值
     auth_methods: 'device,card,manual',
     reset_code_cooldown: 60,
@@ -264,61 +189,6 @@ const allowRefundAnimation = ref<AnimationState>('none');
 const promotionAnimation = ref<AnimationState>('none');
 const agentAnimation = ref<AnimationState>('none');
 const cloudAnimation = ref<AnimationState>('none');
-
-// 用户鉴权配置
-const authMethodAnimation = ref<string>('');
-const codeAuthAnimation = ref<AnimationState>('none');
-const authMethodOptions = [
-    { value: 'email', label: '邮箱验证' },
-    { value: 'sms', label: '短信验证' },
-    { value: 'security', label: '密保问题' },
-    { value: 'device', label: '设备验证' },
-    { value: 'card', label: '卡密验证' },
-    { value: 'manual', label: '人工客服' },
-];
-
-const isCodeAuthMethod = (method: string) => method === 'email' || method === 'sms';
-
-const preventLastCodeAuthRemoval = (method: string, methods: string[]) => {
-    if (!captchaScenesList.value.includes('register') || !isCodeAuthMethod(method)) return false;
-    if (methods.filter(isCodeAuthMethod).length > 1) return false;
-
-    authMethodWarning.value = method;
-    setTimeout(() => authMethodWarning.value = '', 1000);
-    toast.warning('注册验证开启时，至少保留一种邮箱或短信验证方式');
-    return true;
-};
-
-const toggleAuthMethod = (method: string) => {
-    let methods = form.auth_methods?.split(',').filter(Boolean) || [];
-    const idx = methods.indexOf(method);
-    const opt = authMethodOptions.find(o => o.value === method);
-    const wasCodeBased = methods.some(isCodeAuthMethod);
-    if (idx > -1) {
-        if (preventLastCodeAuthRemoval(method, methods)) return;
-        if (methods.length <= 1) {
-            toast.warning('至少保留一种鉴权方式');
-            return;
-        }
-        methods.splice(idx, 1);
-        toast.disabled(`已关闭「${opt?.label}」`);
-    } else {
-        methods.push(method);
-        toast.enabled(`已开启「${opt?.label}」`);
-    }
-    form.auth_methods = methods.join(',');
-    authMethodAnimation.value = method;
-    setTimeout(() => authMethodAnimation.value = '', 600);
-
-    // 当 email 或 sms 变化时，触发验证码输入框动画
-    if (method === 'email' || method === 'sms') {
-        const isCodeBased = methods.some(isCodeAuthMethod);
-        if (wasCodeBased !== isCodeBased) {
-            codeAuthAnimation.value = isCodeBased ? 'enabled' : 'disabled';
-            setTimeout(() => codeAuthAnimation.value = 'none', 600);
-        }
-    }
-};
 
 const autoDeliverChecked = computed(() => form.market_auto_deliver === true);
 const allowRefundChecked = computed(() => form.market_allow_refund === true);
@@ -366,7 +236,7 @@ const helpInfo = {
         title: '业务配置说明',
         content: [
             '【软件名称】用于在后台和客户端显示的软件标识名称。\n\n建议：使用简洁易记的名称，避免特殊字符。',
-            '【软件 ID】系统自动生成的 12 位唯一标识符。\n\n• 用于 API 调用和客户端对接\n• 可点击复制或重新生成\n• 重置后旧 ID 立即失效，客户端需同步更新\n\n注意：请妥善保存，切勿泄露。',
+            '【软件标识】系统生成的唯一标识，创建后不可修改。\n\n• 用于 API 调用和客户端对接\n• 点击右侧按钮即可复制',
             '【收费模式】决定软件的计费方式。\n\n• 计时模式：按使用时长计费，适合会员订阅类软件\n• 计点模式：按功能调用次数计费，适合工具类软件\n\n提示：切换模式不影响用户已有余额，两种余额独立计算。',
             '【授权方式】决定用户如何登录使用软件。\n\n• 账密模式：用户注册账号密码登录，适合需要用户体系的场景\n• 卡密模式：用户直接使用卡密登录，适合快速分发授权\n\n建议：两种方式可同时开启，满足不同用户需求。'
         ]
@@ -386,35 +256,12 @@ const helpInfo = {
             '提示：可同时开启两种方式，满足不同用户需求。'
         ]
     },
-    encryption: {
-        title: '通信加密技术说明',
+    device: {
+        title: '设备会话说明',
         content: [
-            '【明文模式】数据以明文方式传输，不进行任何加密。\n\n⚠️ 仅用于开发调试！生产环境使用将导致数据完全暴露。\n\n✓ 优点：零延迟，便于抓包调试\n✗ 缺点：毫无安全性可言',
-            '【轻量模式】使用版本密钥进行 XOR 混淆。\n\n✓ 优点：极低计算开销，适合性能敏感场景\n✗ 缺点：无前向保密，密钥泄露可解密历史数据\n\n密钥：32 字节版本密钥，由 Blake3 + 随机 nonce 派生。',
-            '【静态模式】服务端 X25519 公钥直接加密 + AES-128-GCM。\n\n✓ 优点：无需临时密钥协商，稳定可靠\n✗ 缺点：无前向保密，服务端私钥泄露可解密所有历史数据\n\n适用场景：对前向保密无要求的内网或低敏感应用。',
-            '【动态模式】X25519 ECDH 临时密钥 + AES-128-GCM + PFS。\n\n✓ 优点：真正的前向保密，每次请求使用临时密钥\n✓ 服务端完全无状态，天然容错\n✓ 支持三级安全：请求级（最高安全）/ 时效级 / 会话级（最高性能）\n\n密钥生命周期由客户端通过 X-Key-Lifecycle header 控制：\n• request（默认）：每次请求/响应都生成新密钥\n• session：复用会话密钥，性能最高\n\n适用场景：推荐 90% 场景使用，兼顾安全与性能。',
-            '【安全算法对比】\n\n本系统仅采用经过现代密码学验证的安全算法：\n\n• X25519：Curve25519 椭圆曲线，128 位安全强度\n• AES-128-GCM：NIST 认证的 AEAD 加密\n• Blake3：比 SHA-3 更快的密码学哈希\n\n已淘汰的算法：MD5、SHA-1、DES 等均不安全。'
-        ]
-    },
-    heartbeat: {
-        title: '设备安全说明',
-        content: [
-            '【验证场景】在指定操作时要求用户输入验证码，可有效防止暴力破解和机器人攻击。\n\n• 登录验证：建议必开\n• 注册验证：建议开启（需先开启允许注册）\n• 充值验证：按需配置\n• 改密验证：建议开启',
-            '【绑定机器】开启后，用户账号将锁定在首次登录的设备上，更换设备需要进行转绑操作。适合防止账号共享的场景。\n\n建议：商业软件建议开启，可有效防止一号多用。',
-            '【逾期可登】开启后，授权到期的用户仍可登录软件，但无法使用付费功能。适合需要用户查看历史数据的场景。\n\n建议：根据业务需求决定，一般建议关闭。',
-            '【允许注册】控制是否允许新用户注册账号。关闭后注册接口将禁用，注册验证也会同步失效。\n\n建议：内测阶段可关闭，正式上线后开启。',
-            '【转绑设置】用户更换绑定设备时的限制。\n\n• 免费配额：优先使用的免费转绑次数\n• 扣除时长：免费配额用完后，每次转绑扣除的分钟数\n• 扣除点数：免费配额用完后，每次转绑扣除的点数\n• 每日上限：每天最多转绑次数（0 为禁止自助）\n\n转绑逻辑：\n1. 优先使用免费配额（不扣费）\n2. 免费配额用完后，扣费转绑（不占用配额）\n\n建议设置：\n• 内测用户：时长 0、点数 0（免费转绑）\n• 适度限制：时长 60、点数 30（当前默认）\n• 标准商用：时长 120、点数 50\n• 严格限制：时长 180、点数 100\n\n免费配额建议 3 次，配合扣费机制可有效减少恶意转绑。'
-        ]
-    },
-    captcha: {
-        title: '安全设置说明',
-        content: [
-            '【用户鉴权】用户重置密码时的身份验证方式，至少保留一种。\n\n• 邮箱验证：发送验证码到绑定邮箱\n• 短信验证：发送验证码到绑定手机\n• 密保问题：回答预设的安全问题\n• 设备验证：通过已绑定设备确认\n• 卡密验证：使用有效卡密验证身份\n• 人工客服：联系客服人工处理',
-            '【安全配置】\n• 失败锁定(分)：登录/验证失败后锁定账户的时间\n• 最大失败次数：触发锁定前允许的失败次数\n• 重置上限：一个周期内最多重置密码次数\n• 重置周期(天)：重置次数的计数周期\n\n建议：失败锁定 30 分钟，最大失败 5 次，每 7 天最多重置 3 次。',
-            '【验证码配置】仅在开启邮箱或短信验证时生效。\n\n• 验证码冷却(秒)：两次发送验证码的最小间隔\n• 每日验证码：每天最多发送验证码次数\n\n建议：冷却 60 秒，每日上限 5 次，防止滥用。',
-            '【心跳间隙】客户端定期向服务器发送心跳包的时间间隔，用于检测在线状态和防止多开。\n\n建议值：60-180 秒（1-3 分钟）。\n• 60秒：适合对实时性要求高的场景\n• 120秒：平衡服务器压力与检测及时性（推荐）\n• 180秒：适合用户量大、服务器资源有限的场景',
-            '【自适应心跳】开启后，服务器会根据负载情况动态调整心跳间隔。\n\n触发逻辑：\n• 低负载：基准间隔 × 1.0 倍\n• 中负载：基准间隔 × 1.5 倍\n• 高负载：基准间隔 × 2.0 倍\n• 危险负载：基准间隔 × 3.0 倍\n\n最小/最大阈值用于限制动态心跳的范围。',
-            '【并发会话】控制用户同时在线的设备数量。\n\n• 允许多开：同一设备可运行多个实例\n• 允许多机：同一账号可在不同设备登录\n• 最大实例数/设备数：设置上限\n\n注意：允许多机后，转绑功能将自动禁用。'
+            '【设备名额】\n\n• 可绑设备数：一个身份最多绑定几台设备，按服务端签发的设备链计；企业身份的设备数由企业席位管理，不受此限。\n• 同时在线数：同时允许几台设备在线；留空即不设硬性上限。填 1 表示“绑几台随你，一次只能用一台”，第二台登录会顶掉第一台，而不是拒绝新登录。\n\n提示：顶号比拒绝更安全，盗用者登录时真用户会立刻发现自己被踢。',
+            '【会话节奏】\n\n• 重输口令间隔：到期后用户需重新输入口令。留空使用平台默认，不能设为无限；财务医疗类可以调紧，单机工具可以放宽。\n• 会话限速：每个会话每分钟允许的日常请求数，心跳不计；留空使用平台默认，不能超过平台上限。\n• 离线宽限：断网后还能继续使用多久，默认 0（断网即停），最长 30 天；只对硬件狗登录有意义。改小后下次握手即生效。',
+            '【证书锁定】\n\n• 严格（默认）：客户端只接受预期的服务端证书，证书不符直接拒绝。\n• 宽松：客户网络里有证书代理等特殊环境时才使用。\n\n注意：设备会话配置目前只保存，新协议上线后才会生效；在此之前客户端仍按旧版规则校验。'
         ]
     },
     trial: {
@@ -435,19 +282,33 @@ const helpInfo = {
     }
 };
 
-const showHelp = (type: 'business' | 'billing' | 'login' | 'encryption' | 'heartbeat' | 'captcha' | 'trial' | 'market') => {
+const showHelp = (type: 'business' | 'billing' | 'login' | 'device' | 'trial' | 'market', startIndex = 0) => {
     const info = helpInfo[type];
-    const pagedTypes = ['business', 'encryption', 'heartbeat', 'captcha', 'trial', 'market'];
+    const pagedTypes = ['business', 'device', 'trial', 'market'];
     infoDialog.value = {
         open: true,
         title: info.title,
         content: info.content,
         paged: pagedTypes.includes(type),
-        currentIndex: 0
+        currentIndex: Math.min(startIndex, info.content.length - 1)
     };
 };
 
-const currentTab = computed(() => (route.query.tab as string) || 'basic');
+// Old links used ?tab=security for the tab now called "设备会话".
+const currentTab = computed(() => {
+    const tab = (route.query.tab as string) || 'basic';
+    return tab === 'security' ? 'device' : tab;
+});
+
+const deviceSession = useLineDeviceSession();
+
+const loadDeviceSession = async (appId: string) => {
+    try {
+        await deviceSession.load(appId);
+    } catch {
+        // The tab renders deviceSession.loadError with a retry action.
+    }
+};
 
 const switchTab = (tab: string) => {
     router.replace({ query: { ...route.query, tab } });
@@ -484,7 +345,6 @@ const versionUploadProgress = ref(0);
 const selectedVersionFile = ref<File | null>(null);
 const deletingVersionId = ref('');
 const resettingVersionKeyId = ref('');
-const regeneratingKeyType = ref('');
 
 const newVersion = reactive({
     version: '',
@@ -733,18 +593,6 @@ const versionKeyInput = ref('');
 
 // 版本密钥选择器
 const selectedVersionId = ref<string>('');
-const selectedVersionKey = computed(() => {
-    if (!selectedVersionId.value) return '';
-    const version = versions.value.find(v => v.id === selectedVersionId.value);
-    return version?.version_key || '';
-});
-
-const onVersionSelect = (versionId: unknown) => {
-    if (typeof versionId === 'string') {
-        selectedVersionId.value = versionId;
-    }
-};
-
 const resetVersionKey = async () => {
     if (!selectedVersionId.value) return;
     const version = versions.value.find(v => v.id === selectedVersionId.value);
@@ -791,14 +639,6 @@ const revealVersionKey = () => {
     startSecretAutoHide();
 };
 
-const editVersionKeyDialog = () => {
-    if (!selectedVersionId.value) return;
-    const version = versions.value.find(v => v.id === selectedVersionId.value);
-    if (version) {
-        editVersionKey(version);
-    }
-};
-
 const generateVersionKey = () => {
     return secureRandomBase64(32);
 };
@@ -833,81 +673,16 @@ const saveVersionKey = async () => {
 // ========== 其他 ==========
 // 使用 ref 缓存列表数据，避免 form 任意字段变化都触发重新计算
 const loginModeList = ref<string[]>([]);
-const captchaScenesList = ref<string[]>([]);
-const authMethodsList = ref<string[]>([]);
 
 // 监听源数据变化时更新列表
 watch(() => form.login_mode, (v) => {
     loginModeList.value = v?.split(',').filter(Boolean) || [];
 }, { immediate: true });
 
-watch(() => form.captcha_scenes, (v) => {
-    captchaScenesList.value = v?.split(',').filter(Boolean) || [];
-}, { immediate: true });
-
-watch(() => form.auth_methods, (v) => {
-    authMethodsList.value = v?.split(',').filter(Boolean) || [];
-}, { immediate: true });
-
-// hasCodeBasedAuth 也改为 ref
-const hasCodeBasedAuth = ref(false);
-watch(authMethodsList, (list) => {
-    hasCodeBasedAuth.value = list.includes('email') || list.includes('sms');
-}, { immediate: true });
-
-const captchaOptions = [
-    { value: 'login', label: '登录验证', desc: '用户登录时需验证码' },
-    { value: 'recharge', label: '充值验证', desc: '充值卡密时需验证码' },
-    { value: 'register', label: '注册验证', desc: '新用户注册需验证码' },
-    { value: 'reset_pwd', label: '改密验证', desc: '修改密码时需验证码' },
-];
-
-const encryptionOptions: EncryptionOption[] = [
-    { value: 'plain', label: '明文模式', specs: ['无加密'], desc: '明文传输，仅限测试', longDesc: '不进行任何加密，数据明文传输。仅限测试环境使用，生产环境请勿使用！', icon: Eye, color: 'text-amber-700', bgColor: 'bg-amber-500/10', borderColor: 'border-amber-500/30' },
-    { value: 'lightweight', label: '轻量模式', specs: ['XOR 混淆'], desc: '轻量混淆，快速传输', longDesc: '使用版本密钥进行 XOR 混淆。轻量高效，适合对性能要求极高的场景。', icon: Feather, color: 'text-green-600', bgColor: 'bg-green-500/10', borderColor: 'border-green-500/30' },
-    { value: 'static', label: '静态模式', specs: ['X25519', 'AES-128-GCM'], desc: '静态密钥，稳定可靠', longDesc: '使用服务端 X25519 公钥直接加密。无需临时密钥协商，适合对前向保密无要求的场景。', icon: Lock, color: 'text-violet-600', bgColor: 'bg-violet-500/10', borderColor: 'border-violet-500/30' },
-    { value: 'dynamic', label: '动态模式', specs: ['X25519', 'AES-128-GCM', 'PFS'], desc: '临时密钥，前向保密', longDesc: 'X25519 ECDH 临时密钥 + PFS 前向保密。支持请求级（最高安全）和会话级（最高性能），由客户端通过 X-Key-Lifecycle 控制。', icon: Zap, color: 'text-blue-600', bgColor: 'bg-blue-500/10', borderColor: 'border-blue-500/30' }];
-
 const isTrialLimitDisabled = computed(() => form.trial_limit_enabled !== true);
 const trialLimitChecked = computed(() => form.trial_limit_enabled === true);
-const bindDeviceChecked = computed(() => form.bind_device === true);
-const expiredLoginChecked = computed(() => form.allow_expired_login === true);
-const allowRegisterChecked = computed(() => form.allow_register === true);
 const allowTrialChecked = computed(() => form.allow_trial === true);
-const adaptiveHeartbeatChecked = computed(() => form.adaptive_heartbeat === true);
 const marketEnabledChecked = computed(() => form.market_enabled === true);
-
-// 并发控制
-const multiInstanceAnimation = ref<'none' | 'enabled' | 'disabled'>('none');
-const multiDeviceAnimation = ref<'none' | 'enabled' | 'disabled'>('none');
-const isMaxInstancesDisabled = computed(() => !form.allow_multi_instance);
-const isMaxDevicesDisabled = computed(() => !form.allow_multi_device);
-const isUnbindDisabled = computed(() => form.allow_multi_device === true); // 多机开启时禁用转绑
-
-const toggleMultiInstance = (v: boolean) => {
-    form.allow_multi_instance = v;
-    multiInstanceAnimation.value = v ? 'enabled' : 'disabled';
-    setTimeout(() => multiInstanceAnimation.value = 'none', 600);
-    v ? toast.enabled('已开启多开') : toast.disabled('已关闭多开');
-};
-
-const toggleMultiDevice = (v: boolean) => {
-    form.allow_multi_device = v;
-    multiDeviceAnimation.value = v ? 'enabled' : 'disabled';
-    setTimeout(() => multiDeviceAnimation.value = 'none', 600);
-    v ? toast.enabled('已开启多机') : toast.disabled('已关闭多机');
-};
-
-// 密钥显示值（根据当前模式显示对应密钥）
-const currentSymmetricKey = computed(() => {
-    if (form.encryption_mode === 'lightweight') {
-        return form.secret_key || '';  // 轻量模式使用版本密钥
-    }
-    if (form.encryption_mode === 'static' || form.encryption_mode === 'dynamic') {
-        return form.x25519_public_key || '';  // 静态/动态模式使用 X25519 公钥
-    }
-    return '';
-});
 
 const resolveAppId = async (): Promise<string | null> => {
     const routeId = typeof route.query.id === 'string' ? route.query.id : '';
@@ -946,22 +721,9 @@ const fetchAppInfo = async () => {
         form.mlkem_public_key = '';
         form.ed_public_key = '';
         showSecret.value = false;
-
-        // 自动获取密钥并显示5秒
-        await fetchSecrets();
-        startSecretAutoHide();
-
-        // 如果是轻量、静态或动态模式，加载版本列表（用于版本密钥选择器）
-        if (form.encryption_mode === 'lightweight' || form.encryption_mode === 'static' || form.encryption_mode === 'dynamic') {
-            loadVersions();
-        }
-
-        // 如果是明文模式，触发文字解密动画
-        if (form.encryption_mode === 'plain' || form.encryption_mode === 'stone') {
-            setTimeout(() => {
-                stoneTextEncrypted.value = false;
-            }, 500);
-        }
+        void loadDeviceSession(id);
+        // Versions feed the version tab; load them up front so ?tab=versions links work.
+        loadVersions();
     } catch (error: unknown) {
         toast.error(`加载失败: ${getErrorMessage(error, '应用不存在')}`);
     } finally {
@@ -985,6 +747,7 @@ const handleUpdate = async () => {
             const res = await api.put(`/apps/${app.value.app_id}/shop-alias`, { alias: shopAliasDraft.value.trim() });
             applyShopAliasUpdate(res.data.app);
         }
+        await deviceSession.save();
         toast.success('配置已成功保存');
     } catch (error: unknown) {
         const errorMsg = getErrorMessage(error, '保存失败');
@@ -1007,7 +770,7 @@ const hasChanges = () => {
         'force_update', 'trial_limit_enabled', 'trial_limit', 'allow_register', 'allow_trial', 'adaptive_heartbeat',
         'min_heartbeat', 'max_heartbeat', 'allow_multi_instance', 'allow_multi_device', 'max_instances', 'max_devices',
         'market_auto_deliver', 'market_stock_alert',
-        'market_allow_refund', 'promotion_enabled', 'agent_enabled', 'cloud_enabled',
+        'market_allow_refund', 'promotion_enabled', 'agent_enabled', 'cloud_enabled', 'enterprise_enabled', 'risk_level',
         'auth_methods', 'reset_code_cooldown', 'reset_code_daily_limit',
         'reset_fail_lock_minutes', 'reset_fail_max_attempts', 'reset_daily_limit',
         'reset_limit_cycle_days', 'default_unbind_quota', 'unbind_cost_time'
@@ -1027,7 +790,7 @@ const hasChanges = () => {
         return true;
     }
 
-    return false;
+    return deviceSession.isDirty.value;
 };
 
 const discardChanges = async () => {
@@ -1051,30 +814,53 @@ const discardChanges = async () => {
     }
 };
 
-const toggleLoginMode = (item: string) => {
-    let modes = form.login_mode?.split(',').filter(Boolean) || [];
+const LOGIN_MODE_LABELS: Record<LoginModeAnimation, string> = {
+    none: '',
+    account: '账号密码',
+    card: '卡密模式',
+    hardkey: '硬件',
+};
+
+const toggleLoginMode = (item: Exclude<LoginModeAnimation, 'none'>) => {
+    const modes = form.login_mode?.split(',').filter(Boolean) || [];
     const idx = modes.indexOf(item);
-    const label = item === 'account' ? '账号密码' : '卡密模式';
+    const label = LOGIN_MODE_LABELS[item];
     if (idx > -1) {
-        if (modes.length > 1) {
-            modes.splice(idx, 1);
-            toast.disabled(`已关闭「${label}」授权`);
-            form.login_mode = modes.join(',');
-            loginModeAnimation.value = item as 'account' | 'card';
-            setTimeout(() => loginModeAnimation.value = 'none', 600);
-        } else {
-            toast.warning('至少保留一种授权方式');
+        const remaining = modes.filter(mode => mode !== item);
+        // Transition rule: hardware-key login is not enforced yet, so account or card must stay on.
+        if (!remaining.includes('account') && !remaining.includes('card')) {
+            toast.warning('过渡期内至少保留账密或卡密其中一种');
             loginModeWarning.value = item;
             setTimeout(() => loginModeWarning.value = '', 1000);
             return;
         }
+        form.login_mode = remaining.join(',');
+        toast.disabled(`已关闭「${label}」授权`);
+        // The backend clears the stored offline grace window when hardware login is turned off.
+        if (item === 'hardkey') deviceSession.update('grace_window_seconds', 0);
     } else {
-        modes.push(item);
+        form.login_mode = [...modes, item].join(',');
         toast.enabled(`已开启「${label}」授权`);
-        form.login_mode = modes.join(',');
-        loginModeAnimation.value = item as 'account' | 'card';
-        setTimeout(() => loginModeAnimation.value = 'none', 600);
     }
+    loginModeAnimation.value = item;
+    setTimeout(() => loginModeAnimation.value = 'none', 600);
+};
+
+const enterpriseAnimation = ref<AnimationState>('none');
+
+const RISK_LEVEL_LABELS: Record<string, string> = { relaxed: '宽松', standard: '标准', strict: '严格' };
+
+const updateRiskLevel = (level: string) => {
+    if (form.risk_level === level) return;
+    form.risk_level = level;
+    toast.success(`已切换为「${RISK_LEVEL_LABELS[level] ?? level}」风控档位`);
+};
+
+const toggleEnterprise = (enabled: boolean) => {
+    form.enterprise_enabled = enabled;
+    enterpriseAnimation.value = enabled ? 'enabled' : 'disabled';
+    setTimeout(() => enterpriseAnimation.value = 'none', 600);
+    enabled ? toast.enabled('已开启「企业」授权') : toast.disabled('已关闭「企业」授权');
 };
 
 const switchBillingMode = (mode: 'time' | 'point') => {
@@ -1085,72 +871,11 @@ const switchBillingMode = (mode: 'time' | 'point') => {
     toast.success(`已切换为「${mode === 'time' ? '计时' : '计点'}」模式`);
 };
 
-const switchEncryptionMode = async (mode: EncryptionMode) => {
-    if (form.encryption_mode === mode) return;
-    if (!app.value) return;
-
-    const opt = encryptionOptions.find(o => o.value === mode);
-
-    try {
-        // 只更新加密模式，不重置密钥
-        form.encryption_mode = mode;
-        await api.put(`/apps/${app.value.app_id}`, { encryption_mode: mode });
-
-        if (mode === 'plain' || mode === 'stone') {
-            // 触发明文模式文字解密动画
-            stoneTextEncrypted.value = true;
-            setTimeout(() => {
-                stoneTextEncrypted.value = false;
-            }, 100);
-            toast.success(`已切换为「${opt?.label}」，数据将以明文传输`);
-        } else {
-            toast.success(`已切换为「${opt?.label}」`);
-            // 切换到加密模式时，显示密钥5秒
-            startSecretAutoHide();
-            // 切换到轻量、静态或动态模式时，加载版本列表
-            if (mode === 'lightweight' || mode === 'static' || mode === 'dynamic') {
-                loadVersions();
-            }
-        }
-    } catch (error: unknown) {
-        const errorMsg = getErrorMessage(error, '切换失败');
-        toast.error(`切换失败: ${errorMsg}`);
-    }
-};
-
-const toggleBindDevice = (v: boolean) => {
-    form.bind_device = v;
-    bindDeviceAnimation.value = v ? 'enabled' : 'disabled';
-    setTimeout(() => bindDeviceAnimation.value = 'none', 600);
-    v ? toast.enabled('已开启机器绑定') : toast.disabled('已关闭机器绑定');
-};
-
-const toggleExpiredLogin = (v: boolean) => {
-    form.allow_expired_login = v;
-    expiredLoginAnimation.value = v ? 'enabled' : 'disabled';
-    setTimeout(() => expiredLoginAnimation.value = 'none', 600);
-    toast.info(v ? '允许到期用户登录' : '禁止到期用户登录');
-};
-
-const toggleAllowRegister = (v: boolean) => {
-    form.allow_register = v;
-    allowRegisterAnimation.value = v ? 'enabled' : 'disabled';
-    setTimeout(() => allowRegisterAnimation.value = 'none', 600);
-    v ? toast.enabled('已开启注册功能') : toast.disabled('已关闭注册功能');
-};
-
 const toggleAllowTrial = (v: boolean) => {
     form.allow_trial = v;
     allowTrialAnimation.value = v ? 'enabled' : 'disabled';
     setTimeout(() => allowTrialAnimation.value = 'none', 600);
     v ? toast.enabled('已开启试用功能') : toast.disabled('已关闭试用功能');
-};
-
-const toggleAdaptiveHeartbeat = (v: boolean) => {
-    form.adaptive_heartbeat = v;
-    adaptiveHeartbeatAnimation.value = v ? 'enabled' : 'disabled';
-    setTimeout(() => adaptiveHeartbeatAnimation.value = 'none', 600);
-    v ? toast.enabled('已开启自适应心跳') : toast.disabled('已关闭自适应心跳');
 };
 
 const toggleMarket = (v: boolean) => {
@@ -1250,74 +975,9 @@ const regenerateShopKey = async () => {
     }
 };
 
-const toggleCaptcha = (item: string) => {
-    let scenes = form.captcha_scenes?.split(',').filter(Boolean) || [];
-    const idx = scenes.indexOf(item);
-    const opt = captchaOptions.find(o => o.value === item);
-
-    // 如果是开启注册验证，检查是否至少有一个邮箱或短信验证方式
-    if (item === 'register' && idx === -1) {
-        const hasEmailOrSms = authMethodsList.value.includes('email') || authMethodsList.value.includes('sms');
-        if (!hasEmailOrSms) {
-            toast.warning('开启注册验证需要至少选择「邮箱验证」或「短信验证」');
-            return;
-        }
-    }
-
-    if (idx > -1) {
-        scenes.splice(idx, 1);
-        toast.disabled(`已关闭「${opt?.label}」`);
-    } else {
-        scenes.push(item);
-        toast.enabled(`已开启「${opt?.label}」`);
-    }
-    form.captcha_scenes = scenes.join(',');
-    captchaAnimation.value = item;
-    setTimeout(() => captchaAnimation.value = '', 600);
-};
-
-const handleRegenerate = async (type: string) => {
-    if (!app.value) return;
-    if (regeneratingKeyType.value) return;
-    const typeLabels: Record<string, string> = {
-        efficient: '高效模式密钥',
-        obfuscation: '混淆模式密钥',
-        static: '协商公钥',
-        dynamic: '协商公钥',
-        advanced: '后量子密钥对'
-    };
-    const isNegotiationPublicKey = type === 'static' || type === 'dynamic';
-    regeneratingKeyType.value = type;
-    try {
-        const confirmed = await confirm({
-            title: isNegotiationPublicKey ? '重置协商公钥' : '重置确认',
-            message: isNegotiationPublicKey
-                ? '确定要重新生成当前加密模式的协商公钥吗？\n重置后旧公钥将立即失效，\n使用旧公钥的客户端将无法完成加密协商。'
-                : `确定要重新生成${typeLabels[type] || '密钥'}吗？将创建新版本密钥，旧密钥仍可使用，直到手动停用。客户端可以通过 X-Key-Version 头指定使用哪个版本的密钥。`,
-            type: 'warning',
-            confirmText: isNegotiationPublicKey ? '重置' : '确认重置',
-            cancelText: '取消'
-        });
-        if (!confirmed) return;
-
-        const res = await api.post(`/apps/${app.value.app_id}/regenerate`, { type });
-        if (res.data.updates) {
-            Object.assign(form, res.data.updates);
-            if (res.data.updates.secret_key) app.value.secret_key = res.data.updates.secret_key;
-            if (res.data.updates.obfuscation_key) app.value.obfuscation_key = res.data.updates.obfuscation_key;
-        }
-        toast.success(`${typeLabels[type] || '密钥'}已重置`);
-        startSecretAutoHide();
-    } catch (error: unknown) {
-        toast.error(getErrorMessage(error, '重置失败'));
-    } finally {
-        regeneratingKeyType.value = '';
-    }
-};
-
 const handleCopyAppId = () => {
     copy(app.value?.app_id || '');
-    toast.success('已复制软件 ID');
+    toast.success('已复制软件标识');
 };
 
 const copyToClipboard = (text: string, label: string) => {
@@ -1340,11 +1000,9 @@ const toggleTrialLimit = (v: boolean) => {
 // 配置向导轮播
 const guideTips = [
     '建议全开登录方式，以满足不同用户群体的需求',
-    '修改加密模式后，需要同步更新客户端SDK版本',
-    '心跳间隔推荐 60-180 秒，平衡检测与性能',
-    '开启机器绑定可有效防止账号共享问题',
-    '验证场景建议至少开启登录验证以防暴力破解',
     '计时模式适合订阅制，计点模式适合按次付费',
+    '同时在线数填 1，新登录会顶掉旧的，比直接拒绝更安全',
+    '设备会话配置目前只保存，新协议上线后才会生效',
 ];
 const currentTipIndex = ref(0);
 let tipTimer: ReturnType<typeof setInterval> | null = null;
@@ -1391,8 +1049,8 @@ onUnmounted(() => {
                         <TabsTrigger value="basic" class="justify-center shrink-0 text-xs sm:text-sm px-2 sm:px-3 py-1 h-8 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-none transition-all" @click="switchTab('basic')">
                             <Zap class="w-4 h-4 mr-1 sm:mr-2" /> 基础配置
                         </TabsTrigger>
-                        <TabsTrigger value="security" class="justify-center shrink-0 text-xs sm:text-sm px-2 sm:px-3 py-1 h-8 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-none transition-all" @click="switchTab('security')">
-                            <Shield class="w-4 h-4 mr-1 sm:mr-2" /> 安全防御
+                        <TabsTrigger value="device" class="justify-center shrink-0 text-xs sm:text-sm px-2 sm:px-3 py-1 h-8 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-none transition-all" @click="switchTab('device')">
+                            <Smartphone class="w-4 h-4 mr-1 sm:mr-2" /> 设备会话
                         </TabsTrigger>
                         <TabsTrigger value="trial" class="justify-center shrink-0 text-xs sm:text-sm px-2 sm:px-3 py-1 h-8 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-none transition-all" @click="switchTab('trial')">
                             <Target class="w-4 h-4 mr-1 sm:mr-2" /> 营销策略
@@ -1404,8 +1062,8 @@ onUnmounted(() => {
                     </div>
                 </div>
 
-                <TabsContent value="basic" data-testid="app-config-basic-layout" class="grid xl:grid-cols-2 gap-4 items-start mt-0">
-                    <div class="space-y-4 flex flex-col">
+                <TabsContent value="basic" data-testid="app-config-basic-layout" class="grid lg:grid-cols-2 gap-4 items-start mt-0">
+                    <div data-testid="app-config-basic-main" class="min-w-0 space-y-4">
                         <AppBusinessConfigCard
                             :name="form.name"
                             :description="form.description"
@@ -1415,107 +1073,39 @@ onUnmounted(() => {
                             :login-modes="loginModeList"
                             :login-mode-warning="loginModeWarning"
                             :login-mode-animation="loginModeAnimation"
+                            :enterprise-enabled="form.enterprise_enabled === true"
+                            :enterprise-animation="enterpriseAnimation"
+                            :risk-level="form.risk_level"
                             @show-help="showHelp('business')"
                             @update:name="form.name = $event"
                             @copy-app-id="handleCopyAppId"
                             @switch-billing-mode="switchBillingMode"
                             @toggle-login-mode="toggleLoginMode"
+                            @toggle-enterprise="toggleEnterprise"
+                            @update:risk-level="updateRiskLevel"
                         />
                         <AppConfigGuideCard :tips="guideTips" :current-index="currentTipIndex" />
                     </div>
-
-                    <AppEncryptionConfigCard
-                        :encryption-mode="form.encryption_mode"
-                        :encryption-options="encryptionOptions"
-                        :stone-text-encrypted="stoneTextEncrypted"
-                        :show-secret="showSecret"
-                        :x25519-public-key="form.x25519_public_key"
-                        :versions="versions"
-                        :selected-version-id="selectedVersionId"
-                        :selected-version-key="selectedVersionKey"
-                        :version-key-resetting="!!resettingVersionKeyId"
-                        :regenerating-key-type="regeneratingKeyType"
-                        @show-help="showHelp('encryption')"
-                        @switch-encryption-mode="switchEncryptionMode"
-                        @show-secret="openSecretDialog('show')"
-                        @select-version="onVersionSelect"
-                        @edit-version-key="editVersionKeyDialog"
-                        @reset-version-key="resetVersionKey"
-                        @copy-version-key="copyToClipboard(selectedVersionKey, '版本密钥')"
-                        @regenerate-key="handleRegenerate"
-                        @copy-key="copyToClipboard(form.x25519_public_key || '', '协商密钥')"
-                    />
+                    <AppLineSummaryCard />
                 </TabsContent>
 
-                <!-- Security Tab -->
-                <TabsContent value="security" data-testid="app-config-security-layout" class="grid xl:grid-cols-2 gap-4 mt-0">
-                    <AppDeviceSecurityCard
-                        :captcha-options="captchaOptions"
-                        :captcha-scenes="captchaScenesList"
-                        :captcha-animation="captchaAnimation"
-                        :allow-register-checked="allowRegisterChecked"
-                        :bind-device-checked="bindDeviceChecked"
-                        :bind-device-animation="bindDeviceAnimation"
-                        :expired-login-checked="expiredLoginChecked"
-                        :expired-login-animation="expiredLoginAnimation"
-                        :allow-register-animation="allowRegisterAnimation"
-                        :adaptive-heartbeat-checked="adaptiveHeartbeatChecked"
-                        :adaptive-heartbeat-animation="adaptiveHeartbeatAnimation"
-                        :heartbeat-interval="form.heartbeat_interval"
-                        :min-heartbeat="form.min_heartbeat"
-                        :max-heartbeat="form.max_heartbeat"
-                        :allow-multi-instance="form.allow_multi_instance"
-                        :allow-multi-device="form.allow_multi_device"
-                        :max-instances="form.max_instances"
-                        :max-devices="form.max_devices"
-                        :max-instances-disabled="isMaxInstancesDisabled"
-                        :max-devices-disabled="isMaxDevicesDisabled"
-                        :multi-instance-animation="multiInstanceAnimation"
-                        :multi-device-animation="multiDeviceAnimation"
-                        @show-help="showHelp('heartbeat')"
-                        @toggle-captcha="toggleCaptcha"
-                        @toggle-bind-device="toggleBindDevice"
-                        @toggle-expired-login="toggleExpiredLogin"
-                        @toggle-allow-register="toggleAllowRegister"
-                        @toggle-adaptive-heartbeat="toggleAdaptiveHeartbeat"
-                        @update:heartbeat-interval="form.heartbeat_interval = $event"
-                        @update:min-heartbeat="form.min_heartbeat = $event"
-                        @update:max-heartbeat="form.max_heartbeat = $event"
-                        @toggle-multi-instance="toggleMultiInstance"
-                        @update:max-instances="form.max_instances = $event"
-                        @toggle-multi-device="toggleMultiDevice"
-                        @update:max-devices="form.max_devices = $event"
+                <!-- Device & session tab -->
+                <TabsContent value="device" data-testid="app-config-device-layout" class="mt-0">
+                    <ListLoadingState v-if="deviceSession.loading.value" class="py-12" message="正在加载设备会话配置..." />
+                    <ListErrorState
+                        v-else-if="deviceSession.loadError.value"
+                        title="设备会话配置暂时不可用"
+                        :message="deviceSession.loadError.value"
+                        @retry="app && loadDeviceSession(app.app_id)"
                     />
-                    <AppSecuritySettingsCard
-                        :unbind-disabled="isUnbindDisabled"
-                        :default-unbind-quota="form.default_unbind_quota"
-                        :unbind-cost-time="form.unbind_cost_time"
-                        :unbind-cost="form.unbind_cost"
-                        :max-unbinds-daily="form.max_unbinds_daily"
-                        :auth-method-options="authMethodOptions"
-                        :auth-methods="authMethodsList"
-                        :auth-method-warning="authMethodWarning"
-                        :auth-method-animation="authMethodAnimation"
-                        :reset-fail-lock-minutes="form.reset_fail_lock_minutes"
-                        :reset-fail-max-attempts="form.reset_fail_max_attempts"
-                        :reset-daily-limit="form.reset_daily_limit"
-                        :reset-code-cooldown="form.reset_code_cooldown"
-                        :reset-code-daily-limit="form.reset_code_daily_limit"
-                        :reset-limit-cycle-days="form.reset_limit_cycle_days"
-                        :has-code-based-auth="hasCodeBasedAuth"
-                        :code-auth-animation="codeAuthAnimation"
-                        @show-help="showHelp('captcha')"
-                        @update:default-unbind-quota="form.default_unbind_quota = $event"
-                        @update:unbind-cost-time="form.unbind_cost_time = $event"
-                        @update:unbind-cost="form.unbind_cost = $event"
-                        @update:max-unbinds-daily="form.max_unbinds_daily = $event"
-                        @toggle-auth-method="toggleAuthMethod"
-                        @update:reset-fail-lock-minutes="form.reset_fail_lock_minutes = $event"
-                        @update:reset-fail-max-attempts="form.reset_fail_max_attempts = $event"
-                        @update:reset-daily-limit="form.reset_daily_limit = $event"
-                        @update:reset-code-cooldown="form.reset_code_cooldown = $event"
-                        @update:reset-code-daily-limit="form.reset_code_daily_limit = $event"
-                        @update:reset-limit-cycle-days="form.reset_limit_cycle_days = $event"
+                    <AppDeviceSessionPanel
+                        v-else
+                        :settings="deviceSession.draft"
+                        :limits="deviceSession.limits.value"
+                        :enforced="deviceSession.enforced.value"
+                        :supports-grace-window="loginModeList.includes('hardkey')"
+                        @update:field="deviceSession.update"
+                        @show-help="showHelp('device', $event)"
                     />
                 </TabsContent>
 
@@ -1670,60 +1260,3 @@ onUnmounted(() => {
         @confirm="doDeleteVersion"
     />
 </template>
-
-<style scoped>
-/* 边框扫描动画 */
-.border-sweep-green,
-.border-sweep-red {
-    position: relative;
-    isolation: isolate;
-    border-radius: 0.5rem;
-    overflow: hidden;
-}
-
-.border-sweep-green::after,
-.border-sweep-red::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    border-radius: 0.5rem;
-    pointer-events: none;
-}
-
-.border-sweep-green::after {
-    box-shadow: inset 0 0 0 2px #22c55e;
-    animation: flash-green 0.6s ease-out;
-}
-
-.border-sweep-red::after {
-    box-shadow: inset 0 0 0 2px #ef4444;
-    animation: flash-red 0.6s ease-out;
-}
-
-@keyframes flash-green {
-    0% { box-shadow: inset 0 0 0 0px transparent, 0 0 0px transparent; opacity: 0; }
-    20% { box-shadow: inset 0 0 0 2px #22c55e, 0 0 15px #22c55e; opacity: 1; }
-    50% { box-shadow: inset 0 0 0 2px #22c55e, 0 0 25px #22c55e; opacity: 1; }
-    80% { box-shadow: inset 0 0 0 2px #22c55e, 0 0 15px #22c55e; opacity: 0.6; }
-    100% { box-shadow: inset 0 0 0 0px transparent, 0 0 0px transparent; opacity: 0; }
-}
-
-@keyframes flash-red {
-    0% { box-shadow: inset 0 0 0 0px transparent, 0 0 0px transparent; opacity: 0; }
-    20% { box-shadow: inset 0 0 0 2px #ef4444, 0 0 15px #ef4444; opacity: 1; }
-    50% { box-shadow: inset 0 0 0 2px #ef4444, 0 0 25px #ef4444; opacity: 1; }
-    80% { box-shadow: inset 0 0 0 2px #ef4444, 0 0 15px #ef4444; opacity: 0.6; }
-    100% { box-shadow: inset 0 0 0 0px transparent, 0 0 0px transparent; opacity: 0; }
-}
-
-/* 警告抖动动画 */
-.shake-warning {
-    animation: shake 0.5s ease-in-out;
-}
-
-@keyframes shake {
-    0%, 100% { transform: translateX(0); }
-    10%, 30%, 50%, 70%, 90% { transform: translateX(-4px); }
-    20%, 40%, 60%, 80% { transform: translateX(4px); }
-}
-</style>

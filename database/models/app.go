@@ -106,6 +106,26 @@ type App struct {
 	MaxInstances       int  `gorm:"default:1;column:max_instances" json:"max_instances"`                   // 最大实例数
 	MaxDevices         int  `gorm:"default:1;column:max_devices" json:"max_devices"`                       // 最大设备数
 
+	// Device and session settings per software line. These are stored and
+	// exposed through the admin API only; the current client protocol does not
+	// read them yet, so bind_device/max_devices above remain authoritative.
+	DeviceQuota        int    `gorm:"not null;default:1;column:device_quota" json:"device_quota"`                 // Devices one identity may bind
+	SessionQuota       *int   `gorm:"column:session_quota" json:"session_quota"`                                  // Concurrent online devices; nil means no hard cap
+	ReissueTTLSeconds  *int   `gorm:"column:reissue_ttl_seconds" json:"reissue_ttl_seconds"`                      // Session reissue lifetime; nil means platform default
+	RateLimitRate      *int   `gorm:"column:rate_limit_rate" json:"rate_limit_rate"`                              // Requests per minute per session; nil means platform default
+	GraceWindowSeconds int    `gorm:"not null;default:0;column:grace_window_seconds" json:"grace_window_seconds"` // Offline grace for hardware-key lines only
+	PinPolicy          string `gorm:"not null;default:'strict';size:10;column:pin_policy" json:"pin_policy"`      // strict or permit
+
+	// EnterpriseEnabled records whether this software line accepts enterprise
+	// (floating-seat) authorization. It is stored only; the client protocol does
+	// not read it yet.
+	EnterpriseEnabled bool `gorm:"not null;default:false;column:enterprise_enabled" json:"enterprise_enabled"`
+
+	// RiskLevel is the risk control strictness of this software line
+	// (relaxed|standard|strict). It is stored only; the risk engine does not
+	// read it yet.
+	RiskLevel string `gorm:"not null;default:'standard';size:16;column:risk_level" json:"risk_level"`
+
 	// 试用与营销
 	AllowRegister     bool   `gorm:"default:true;column:allow_register" json:"allow_register"`
 	AllowTrial        bool   `gorm:"default:false;column:allow_trial" json:"allow_trial"`

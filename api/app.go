@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"net/http"
 	"reflect"
+	"strings"
 	"time"
 
 	"hexlm/config"
@@ -116,6 +117,11 @@ type AppResponse struct {
 	AgentEnabled      bool   `json:"agent_enabled"`
 	CloudEnabled      bool   `json:"cloud_enabled"`
 
+	// EnterpriseEnabled is stored for the admin config page only.
+	EnterpriseEnabled bool `json:"enterprise_enabled"`
+	// RiskLevel is stored for the admin config page only.
+	RiskLevel string `json:"risk_level"`
+
 	// 版本与状态
 	Version     string `json:"version"`
 	MinVersion  string `json:"min_version"`
@@ -204,6 +210,9 @@ func toAppResponse(app models.App) AppResponse {
 		AgentEnabled:      app.AgentEnabled,
 		CloudEnabled:      app.CloudEnabled,
 
+		EnterpriseEnabled: app.EnterpriseEnabled,
+		RiskLevel:         app.RiskLevel,
+
 		Version:     app.Version,
 		MinVersion:  app.MinVersion,
 		ForceUpdate: app.ForceUpdate,
@@ -251,6 +260,10 @@ type UpdateAppInfoRequest struct {
 	// 代理商和云功能
 	AgentEnabled *bool `json:"agent_enabled"`
 	CloudEnabled *bool `json:"cloud_enabled"`
+	// Enterprise (floating-seat) authorization switch; stored only.
+	EnterpriseEnabled *bool `json:"enterprise_enabled"`
+	// Risk control strictness: relaxed, standard or strict; stored only.
+	RiskLevel *string `json:"risk_level"`
 	// 用户鉴权
 	AuthMethods          *string `json:"auth_methods"`
 	ResetCodeCooldown    *int    `json:"reset_code_cooldown"`
@@ -272,6 +285,23 @@ const (
 	appKeyGenerationErrorMessage = "生成应用密钥失败，请稍后再试"
 	appQueryFailedMessage        = "查询应用失败，请稍后再试"
 	appNotFoundOrUnauthorized    = "应用不存在或无权访问"
+)
+
+const (
+	appLoginModeAccount         = "account"
+	appLoginModeCard            = "card"
+	appLoginModeUnknownMessage  = "授权方式只能是账密、卡密或硬件"
+	appLoginModeDuplicateMsg    = "授权方式不能重复"
+	appLoginModeEmptyMessage    = "至少选择一种授权方式"
+	appLoginModeTransitionMsg   = "过渡期内至少保留账密或卡密其中一种"
+	appGraceWindowSecondsColumn = "grace_window_seconds"
+)
+
+const (
+	appRiskLevelRelaxed        = "relaxed"
+	appRiskLevelStandard       = "standard"
+	appRiskLevelStrict         = "strict"
+	appRiskLevelInvalidMessage = "风控档位只能是宽松、标准或严格"
 )
 
 type appKeyMaterial struct {
@@ -611,6 +641,9 @@ func buildAppInfoUpdates(req UpdateAppInfoRequest, app *models.App) (map[string]
 	if req.HeartbeatInterval != nil && *req.HeartbeatInterval <= 0 {
 		return nil, "心跳间隔必须大于 0", nil
 	}
+	if req.RiskLevel != nil && !isValidAppRiskLevel(*req.RiskLevel) {
+		return nil, appRiskLevelInvalidMessage, nil
+	}
 	updates := make(map[string]interface{})
 	value := reflect.ValueOf(req)
 	typeOfRequest := value.Type()
@@ -624,6 +657,18 @@ func buildAppInfoUpdates(req UpdateAppInfoRequest, app *models.App) (map[string]
 			updates[key] = field.Elem().Interface()
 		}
 	}
+	if req.LoginMode != nil {
+		loginMode, message := normalizeAppLoginMode(*req.LoginMode)
+		if message != "" {
+			return nil, message, nil
+		}
+		updates["login_mode"] = loginMode
+		// Turning off hardware-key login also clears the offline grace window,
+		// which PATCH /lines only accepts for hardkey lines.
+		if !loginModeIncludes(loginMode, lineHardkeyLoginMode) && app.GraceWindowSeconds > 0 {
+			updates[appGraceWindowSecondsColumn] = 0
+		}
+	}
 	if req.EncryptionMode != nil && (*req.EncryptionMode == "static" || *req.EncryptionMode == "dynamic") && app.X25519PrivateKey == "" {
 		x25519Pub, x25519Priv, err := kit.GenerateX25519Keys()
 		if err != nil {
@@ -634,6 +679,52 @@ func buildAppInfoUpdates(req UpdateAppInfoRequest, app *models.App) (map[string]
 		core.InvalidateClientConfig(app.AppID)
 	}
 	return updates, "", nil
+}
+
+// isValidAppRiskLevel reports whether level is an exact, case-sensitive
+// risk control level name.
+func isValidAppRiskLevel(level string) bool {
+	switch level {
+	case appRiskLevelRelaxed, appRiskLevelStandard, appRiskLevelStrict:
+		return true
+	default:
+		return false
+	}
+}
+
+// normalizeAppLoginMode validates a comma-separated login_mode value and
+// returns the trimmed tokens joined in their given order. Blank segments are
+// ignored. A non-empty message means the value is rejected.
+func normalizeAppLoginMode(raw string) (string, string) {
+	tokens := make([]string, 0, 3)
+	seen := make(map[string]struct{}, 3)
+	for _, item := range strings.Split(raw, ",") {
+		token := strings.TrimSpace(item)
+		if token == "" {
+			continue
+		}
+		switch token {
+		case appLoginModeAccount, appLoginModeCard, lineHardkeyLoginMode:
+		default:
+			return "", appLoginModeUnknownMessage
+		}
+		if _, exists := seen[token]; exists {
+			return "", appLoginModeDuplicateMsg
+		}
+		seen[token] = struct{}{}
+		tokens = append(tokens, token)
+	}
+	if len(tokens) == 0 {
+		return "", appLoginModeEmptyMessage
+	}
+	// Hardware-key login is not in the client protocol yet, so a line must
+	// keep account or card login during the transition.
+	_, hasAccount := seen[appLoginModeAccount]
+	_, hasCard := seen[appLoginModeCard]
+	if !hasAccount && !hasCard {
+		return "", appLoginModeTransitionMsg
+	}
+	return strings.Join(tokens, ","), ""
 }
 
 func UpdateAppShopAlias(c *gin.Context) {

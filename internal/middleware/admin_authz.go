@@ -42,6 +42,7 @@ func AdminRoutePermission(method, path string) (string, bool) {
 		write  string
 	}{
 		{"/api/v1/apps", models.PermissionAppView, models.PermissionAppUpdate},
+		{"/api/v1/lines", models.PermissionAppView, models.PermissionAppUpdate},
 		{"/api/v1/dashboard", "dashboard:view", "dashboard:update"},
 		{"/api/v1/license/users", models.PermissionUserView, models.PermissionUserUpdate},
 		{"/api/v1/license/cards", models.PermissionCardView, models.PermissionCardUpdate},

@@ -82,6 +82,9 @@ const (
 	productLegacyRestrictionRecoveryMigrationVersion        int64 = 43
 	paymentChannelHistoricalPinningRecoveryMigrationVersion int64 = 44
 	shopNotificationDeliveryOrderingMigrationVersion        int64 = 45
+	lineDeviceSessionSettingsMigrationVersion               int64 = 46
+	lineEnterpriseEnabledMigrationVersion                   int64 = 47
+	lineRiskLevelMigrationVersion                           int64 = 48
 	shopProductMaximumQuantityMigrationVersion              int64 = 32
 )
 
@@ -450,6 +453,9 @@ type migrationStatementSkipper func(db *gorm.DB, migration VersionedMigration, n
 var migrationStatementSkippers = map[int64]migrationStatementSkipper{
 	paymentChannelHistoricalPinningRecoveryMigrationVersion: skipRecentMigrationStatement,
 	shopNotificationDeliveryOrderingMigrationVersion:        skipRecentMigrationStatement,
+	lineDeviceSessionSettingsMigrationVersion:               skipRecentMigrationStatement,
+	lineEnterpriseEnabledMigrationVersion:                   skipRecentMigrationStatement,
+	lineRiskLevelMigrationVersion:                           skipRecentMigrationStatement,
 	productLegacyRestrictionRecoveryMigrationVersion:        skipRecentMigrationStatement,
 	cloudConfigReconciliationRecoveryMigrationVersion:       skipRecentMigrationStatement,
 	40: skipRecentMigrationStatement,
@@ -503,6 +509,9 @@ type normalizedMigrationStatementSkipper func(db *gorm.DB, normalized string) bo
 var recentMigrationStatementSkippers = map[int64]normalizedMigrationStatementSkipper{
 	paymentChannelHistoricalPinningRecoveryMigrationVersion: skipMigration44Statement,
 	shopNotificationDeliveryOrderingMigrationVersion:        skipMigration45Statement,
+	lineDeviceSessionSettingsMigrationVersion:               skipMigration46Statement,
+	lineEnterpriseEnabledMigrationVersion:                   skipMigration47Statement,
+	lineRiskLevelMigrationVersion:                           skipMigration48Statement,
 	productLegacyRestrictionRecoveryMigrationVersion:        skipMigration43Statement,
 	cloudConfigReconciliationRecoveryMigrationVersion:       skipMigration42Statement,
 	40: skipMigration40Statement,
@@ -549,6 +558,53 @@ func skipMigration45Statement(db *gorm.DB, normalized string) bool {
 	default:
 		return false
 	}
+}
+
+// migration46AppColumns lists the per-line device and session columns added
+// by 000046. AutoMigrate may create them before the versioned baseline runs,
+// so each ADD COLUMN is skipped when the column already exists.
+var migration46AppColumns = []string{
+	"device_quota", "session_quota", "reissue_ttl_seconds",
+	"rate_limit_rate", "grace_window_seconds", "pin_policy",
+}
+
+func skipMigration46Statement(db *gorm.DB, normalized string) bool {
+	if !strings.HasPrefix(normalized, "alter table apps add column ") {
+		return false
+	}
+	if !db.Migrator().HasTable(&models.App{}) {
+		return true
+	}
+	for _, column := range migration46AppColumns {
+		if strings.HasPrefix(normalized, "alter table apps "+migrationAddColumnPrefix+column+" ") {
+			return db.Migrator().HasColumn(&models.App{}, column)
+		}
+	}
+	return false
+}
+
+// skipMigration47Statement skips the enterprise_enabled column when the apps
+// table is missing or AutoMigrate already created the column.
+func skipMigration47Statement(db *gorm.DB, normalized string) bool {
+	if !strings.HasPrefix(normalized, "alter table apps "+migrationAddColumnPrefix+"enterprise_enabled ") {
+		return false
+	}
+	if !db.Migrator().HasTable(&models.App{}) {
+		return true
+	}
+	return db.Migrator().HasColumn(&models.App{}, "enterprise_enabled")
+}
+
+// skipMigration48Statement skips the risk_level column when the apps table is
+// missing or AutoMigrate already created the column.
+func skipMigration48Statement(db *gorm.DB, normalized string) bool {
+	if !strings.HasPrefix(normalized, "alter table apps "+migrationAddColumnPrefix+"risk_level ") {
+		return false
+	}
+	if !db.Migrator().HasTable(&models.App{}) {
+		return true
+	}
+	return db.Migrator().HasColumn(&models.App{}, "risk_level")
 }
 
 func skipMigration42Statement(db *gorm.DB, normalized string) bool {

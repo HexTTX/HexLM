@@ -55,6 +55,7 @@ vi.mock('@/lib/axios', () => ({
     get: vi.fn(),
     post: vi.fn(),
     put: vi.fn(),
+    patch: vi.fn(),
     delete: vi.fn()
   }
 }))
@@ -118,6 +119,29 @@ const mockedApiGet = vi.mocked(api.get)
 const mockedApiPost = vi.mocked(api.post)
 const mockedApiPut = vi.mocked(api.put)
 const mockedApiDelete = vi.mocked(api.delete)
+const mockedApiPatch = vi.mocked(api.patch)
+
+const lineDeviceSession = {
+  line: {
+    software_id: 'app-1',
+    name: 'Dragon App',
+    login_mode: 'account,card',
+    device_quota: 2,
+    session_quota: null,
+    reissue_ttl_seconds: 604800,
+    rate_limit_rate: null,
+    grace_window_seconds: 0,
+    pin_policy: 'strict'
+  },
+  limits: {
+    rate_limit_rate_default: 60,
+    rate_limit_rate_max: 600,
+    grace_window_max_seconds: 2592000,
+    reissue_ttl_min_seconds: 3600,
+    reissue_ttl_max_seconds: 31536000
+  },
+  enforced: false
+}
 
 const appInfo = {
   name: 'Dragon App',
@@ -241,8 +265,14 @@ function mockAppInfoResponses() {
     if (url === '/apps/app-1/versions') {
       return Promise.resolve({ data: { items: createVersions() } })
     }
+    if (url === '/lines/app-1') {
+      return Promise.resolve({ data: structuredClone(lineDeviceSession) })
+    }
     return Promise.resolve({ data: {} })
   })
+  mockedApiPatch.mockImplementation((_url: string, body: unknown) => Promise.resolve({
+    data: { ...structuredClone(lineDeviceSession), line: { ...lineDeviceSession.line, ...(body as object) } }
+  }))
   mockedApiPost.mockImplementation((url: string) => {
     if (url === '/apps/app-1/secrets') {
       return Promise.resolve({ data: secrets })
@@ -304,7 +334,7 @@ function versionCardByText(wrapper: ReturnType<typeof mount>, text: string) {
 }
 
 function versionSection(wrapper: ReturnType<typeof mount>) {
-  return sectionByText(wrapper, '版本历史', '版本总数', '强制更新', '版本密钥')
+  return sectionByText(wrapper, '版本历史', 'v1.0.0', '发布版本')
 }
 
 function sectionByText(wrapper: ReturnType<typeof mount>, ...texts: string[]) {
@@ -335,6 +365,146 @@ describe('AppInfo', () => {
     vi.restoreAllMocks()
   })
 
+  describe('authorization modes', () => {
+    it('adds hardware and enterprise tiles next to card and account', async () => {
+      const wrapper = await mountAppInfo()
+
+      for (const id of ['card', 'account', 'hardkey', 'enterprise']) {
+        expect(wrapper.find(`[data-testid="app-business-login-${id}"]`).exists()).toBe(true)
+      }
+      expect(wrapper.get('[data-testid="app-business-login-card"]').attributes('aria-pressed')).toBe('true')
+      expect(wrapper.get('[data-testid="app-business-login-hardkey"]').attributes('aria-pressed')).toBe('false')
+    })
+
+    it('saves hardware login in login_mode and enterprise as its own flag', async () => {
+      const wrapper = await mountAppInfo()
+
+      await wrapper.get('[data-testid="app-business-login-hardkey"]').trigger('click')
+      await wrapper.get('[data-testid="app-business-login-enterprise"]').trigger('click')
+
+      await buttonByText(wrapper, '保存配置').trigger('click')
+      await flushPromises()
+
+      expect(mockedApiPut).toHaveBeenCalledWith('/apps/app-1', expect.objectContaining({
+        login_mode: 'account,card,hardkey',
+        enterprise_enabled: true
+      }))
+      expect(toast.enabled).toHaveBeenCalledWith('已开启「硬件」授权')
+      expect(toast.enabled).toHaveBeenCalledWith('已开启「企业」授权')
+    })
+
+    it('shows the risk level slider under billing and authorization and saves the choice', async () => {
+      const wrapper = await mountAppInfo()
+
+      expect(wrapper.get('[data-testid="app-business-risk-level-standard"]').attributes('aria-checked')).toBe('true')
+      expect(wrapper.get('[data-testid="app-business-risk-hint"]').text()).toBe('使用平台默认阈值')
+
+      await wrapper.get('[data-testid="app-business-risk-level-strict"]').trigger('click')
+      expect(wrapper.get('[data-testid="app-business-risk-hint"]').text()).toBe('判定阈值收紧，拦截更积极')
+      await buttonByText(wrapper, '保存配置').trigger('click')
+      await flushPromises()
+
+      expect(toast.success).toHaveBeenCalledWith('已切换为「严格」风控档位')
+      expect(mockedApiPut).toHaveBeenCalledWith('/apps/app-1', expect.objectContaining({ risk_level: 'strict' }))
+    })
+
+    it('unlocks the offline grace window as soon as hardware login is turned on', async () => {
+      const wrapper = await mountAppInfo()
+      expect(wrapper.get('[data-testid="device-session-grace-window"]').attributes('disabled')).toBeDefined()
+
+      await wrapper.get('[data-testid="app-business-login-hardkey"]').trigger('click')
+
+      expect(wrapper.get('[data-testid="device-session-grace-window"]').attributes('disabled')).toBeUndefined()
+    })
+
+    it('keeps account or card on during the protocol transition', async () => {
+      const wrapper = await mountAppInfo()
+
+      await wrapper.get('[data-testid="app-business-login-hardkey"]').trigger('click')
+      await wrapper.get('[data-testid="app-business-login-card"]').trigger('click')
+      await wrapper.get('[data-testid="app-business-login-account"]').trigger('click')
+
+      expect(toast.warning).toHaveBeenCalledWith('过渡期内至少保留账密或卡密其中一种')
+      expect(wrapper.get('[data-testid="app-business-login-account"]').attributes('aria-pressed')).toBe('true')
+    })
+
+    it('resets the unsaved grace window when hardware login is turned off again', async () => {
+      const wrapper = await mountAppInfo()
+
+      await wrapper.get('[data-testid="app-business-login-hardkey"]').trigger('click')
+      await wrapper.get('[data-testid="device-session-grace-window"]').setValue('2')
+      await wrapper.get('[data-testid="app-business-login-hardkey"]').trigger('click')
+
+      expect((wrapper.get('[data-testid="device-session-grace-window"]').element as HTMLInputElement).value).toBe('0')
+    })
+  })
+
+  describe('device & session tab', () => {
+    it('replaces the legacy security tab and loads the line settings', async () => {
+      const wrapper = await mountAppInfo()
+
+      expect(wrapper.text()).toContain('设备会话')
+      expect(wrapper.text()).not.toContain('安全防御')
+      expect(mockedApiGet).toHaveBeenCalledWith('/lines/app-1')
+      expect(wrapper.find('[data-testid="device-session-panel"]').exists()).toBe(true)
+      expect((wrapper.get('[data-testid="device-session-device-quota"]').element as HTMLInputElement).value).toBe('2')
+      expect(wrapper.find('[data-testid="device-session-not-enforced"]').exists()).toBe(true)
+    })
+
+    it('maps old ?tab=security links to the device tab', async () => {
+      routerMocks.route.query = { id: 'app-1', tab: 'security' }
+      const wrapper = await mountAppInfo()
+
+      // The Tabs stub has no props, so the bound modelValue falls through as an attribute.
+      expect(wrapper.get('[modelvalue]').attributes('modelvalue')).toBe('device')
+    })
+
+    it('saves only the changed device settings through the line endpoint', async () => {
+      const wrapper = await mountAppInfo()
+
+      await wrapper.get('[data-testid="device-session-session-quota"]').setValue('1')
+      await wrapper.get('[data-testid="device-session-pin-permit"]').trigger('click')
+      await buttonByText(wrapper, '保存配置').trigger('click')
+      await flushPromises()
+
+      expect(mockedApiPatch).toHaveBeenCalledTimes(1)
+      expect(mockedApiPatch).toHaveBeenCalledWith('/lines/app-1', { session_quota: 1, pin_policy: 'permit' })
+      expect(toast.success).toHaveBeenCalledWith('配置已成功保存')
+    })
+
+    it('does not call the line endpoint when device settings are unchanged', async () => {
+      const wrapper = await mountAppInfo()
+
+      await buttonByText(wrapper, '保存配置').trigger('click')
+      await flushPromises()
+
+      expect(mockedApiPatch).not.toHaveBeenCalled()
+    })
+
+    it('counts unsaved device settings as changes when discarding', async () => {
+      const wrapper = await mountAppInfo()
+
+      await wrapper.get('[data-testid="device-session-device-quota"]').setValue('3')
+      await buttonByText(wrapper, '放弃更改').trigger('click')
+      await flushPromises()
+
+      expect(confirm).toHaveBeenCalled()
+      expect(toast.info).not.toHaveBeenCalledWith('配置没有更改，无需放弃')
+    })
+
+    it('shows a retryable error state when the line settings fail to load', async () => {
+      const baseGet = mockedApiGet.getMockImplementation()
+      mockedApiGet.mockImplementation((url: string, ...rest: unknown[]) => {
+        if (url === '/lines/app-1') return Promise.reject({ response: { data: { error: '服务暂不可用' } } })
+        return (baseGet as (u: string, ...r: unknown[]) => Promise<unknown>)(url, ...rest)
+      })
+      const wrapper = await mountAppInfo()
+
+      expect(wrapper.text()).toContain('设备会话配置暂时不可用')
+      expect(wrapper.text()).toContain('服务暂不可用')
+    })
+  })
+
   it('uses the selected app when app id is missing', async () => {
     routerMocks.route.query = {}
     const appStore = useAppStore()
@@ -347,18 +517,19 @@ describe('AppInfo', () => {
     expect(mockedApiGet).toHaveBeenCalledWith('/apps/app-1')
   })
 
-  it('loads app info secrets and versions', async () => {
+  it('loads app info and versions without fetching per-app secrets', async () => {
     const wrapper = await mountAppInfo()
 
     expect(mockedApiGet).toHaveBeenCalledWith('/apps/app-1')
-    expect(mockedApiPost).toHaveBeenCalledWith('/apps/app-1/secrets', {})
+    expect(mockedApiPost).not.toHaveBeenCalledWith('/apps/app-1/secrets', {})
     expect(mockedApiGet).toHaveBeenCalledWith('/apps/app-1/versions')
     expect(wrapper.text()).toContain('配置管理: Dragon App')
     expect(wrapper.text()).toContain('Main app config')
     expect(wrapper.text()).toContain('app-1')
     expect(wrapper.text()).toContain('业务配置')
-    expect(wrapper.text()).toContain('通信加密')
-    expect(wrapper.text()).toContain('version-key-1')
+    // The per-line encryption mode card is gone: the protocol has a single fixed suite.
+    expect(wrapper.text()).not.toContain('通信加密')
+    expect(wrapper.text()).not.toContain('明文模式')
   })
 
   it('keeps app configuration usable in phone portrait layout', async () => {
@@ -393,12 +564,14 @@ describe('AppInfo', () => {
       'xl:inline-flex',
       'xl:w-auto'
     ]))
-    expect(wrapper.get('[data-testid="app-config-basic-layout"]').classes()).toContain('xl:grid-cols-2')
+    expect(wrapper.get('[data-testid="app-config-basic-layout"]').classes()).toContain('lg:grid-cols-2')
+    // Left column stacks business config and the guide; the right column holds the line summary placeholder.
+    const basicMain = wrapper.get('[data-testid="app-config-basic-main"]')
+    expect(basicMain.text()).toContain('业务配置')
+    expect(basicMain.text()).toContain('配置向导')
+    expect(basicMain.find('[data-testid="app-line-summary-card"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="app-config-basic-layout"]').find('[data-testid="app-line-summary-card"]').exists()).toBe(true)
     expect(wrapper.get('[data-testid="app-business-fields-grid"]').classes()).toEqual(expect.arrayContaining([
-      'grid-cols-1',
-      'sm:grid-cols-2'
-    ]))
-    expect(wrapper.get('[data-testid="app-business-modes-grid"]').classes()).toEqual(expect.arrayContaining([
       'grid-cols-1',
       'sm:grid-cols-2'
     ]))
@@ -406,29 +579,12 @@ describe('AppInfo', () => {
       'grid-cols-2',
       'sm:grid-cols-1'
     ]))
-    expect(wrapper.get('[data-testid="app-business-login-options"]').classes()).toEqual(expect.arrayContaining([
-      'grid-cols-2',
-      'sm:grid-cols-1'
-    ]))
-    expect(wrapper.get('[data-testid="app-encryption-options-grid"]').classes()).toEqual(expect.arrayContaining([
+    // Four authorization tiles stay 2x2 at every width; billing : authorization is 35 : 65 from sm up.
+    expect(wrapper.get('[data-testid="app-business-login-options"]').classes()).toContain('grid-cols-2')
+    expect(wrapper.get('[data-testid="app-business-login-options"]').classes()).not.toContain('sm:grid-cols-1')
+    expect(wrapper.get('[data-testid="app-business-modes-grid"]').classes()).toEqual(expect.arrayContaining([
       'grid-cols-1',
-      'sm:grid-cols-2'
-    ]))
-    const encryptionArea = sectionByText(wrapper, '通信加密', '版本密钥')
-    expect(firstTitleButton(wrapper, '编辑', encryptionArea).classes()).toEqual(expect.arrayContaining([
-      'flex-1',
-      'sm:w-7',
-      'sm:flex-none'
-    ]))
-    expect(firstTitleButton(wrapper, '重置', encryptionArea).classes()).toEqual(expect.arrayContaining([
-      'flex-1',
-      'sm:w-7',
-      'sm:flex-none'
-    ]))
-    expect(firstTitleButton(wrapper, '复制', encryptionArea).classes()).toEqual(expect.arrayContaining([
-      'flex-1',
-      'sm:w-7',
-      'sm:flex-none'
+      'sm:grid-cols-[minmax(0,35fr)_minmax(0,65fr)]'
     ]))
     expect(wrapper.get('[data-testid="app-info-footer-bar"]').classes()).toEqual(expect.arrayContaining([
       'px-3',
@@ -501,67 +657,6 @@ describe('AppInfo', () => {
     await flushPromises()
 
     expect(wrapper.text()).toContain('正在加载应用配置...')
-  })
-
-  it('shows toast when secret loading fails', async () => {
-    mockedApiPost.mockImplementation((url: string) => {
-      if (url === '/apps/app-1/secrets') {
-        return Promise.reject({ response: { data: { message: '密钥失败' } } })
-      }
-      return Promise.resolve({ data: {} })
-    })
-
-    const wrapper = await mountAppInfo()
-
-    expect(wrapper.text()).toContain('配置管理: Dragon App')
-    expect(toast.error).toHaveBeenCalledWith('密钥失败')
-  })
-
-  it('copies the selected version key', async () => {
-    const wrapper = await mountAppInfo()
-    const copyButtons = titleButtons(wrapper, '复制')
-
-    expect(copyButtons.length).toBeGreaterThan(1)
-    await copyButtons[1]!.trigger('click')
-
-    expect(copy).toHaveBeenCalledWith('version-key-1')
-    expect(toast.success).toHaveBeenCalledWith('已复制版本密钥')
-  })
-
-  it('uses negotiation public key confirmation text when regenerating encryption public key', async () => {
-    mockedApiGet.mockImplementation((url: string) => {
-      if (url === '/apps/app-1') {
-        return Promise.resolve({ data: { ...appInfo, encryption_mode: 'dynamic', x25519_public_key: 'x25519-public-key' } })
-      }
-      if (url === '/apps/app-1/versions') {
-        return Promise.resolve({ data: { items: createVersions() } })
-      }
-      return Promise.resolve({ data: {} })
-    })
-    mockedApiPost.mockImplementation((url: string) => {
-      if (url === '/apps/app-1/secrets') {
-        return Promise.resolve({ data: secrets })
-      }
-      if (url === '/apps/app-1/regenerate') {
-        return Promise.resolve({ data: { updates: { x25519_public_key: 'new-x25519-public-key' } } })
-      }
-      return Promise.resolve({ data: {} })
-    })
-
-    const wrapper = await mountAppInfo()
-    const encryptionArea = sectionByText(wrapper, '通信加密', '协商公钥', '版本密钥')
-
-    await firstTitleButton(wrapper, '重置密钥', encryptionArea).trigger('click')
-    await flushPromises()
-
-    expect(confirm).toHaveBeenCalledWith(expect.objectContaining({
-      title: '重置协商公钥',
-      message: '确定要重新生成当前加密模式的协商公钥吗？\n重置后旧公钥将立即失效，\n使用旧公钥的客户端将无法完成加密协商。',
-      confirmText: '重置',
-      cancelText: '取消'
-    }))
-    expect(mockedApiPost).toHaveBeenCalledWith('/apps/app-1/regenerate', { type: 'dynamic' })
-    expect(toast.success).toHaveBeenCalledWith('协商公钥已重置')
   })
 
   it('toggles market cloud and agent modules', async () => {
@@ -828,13 +923,19 @@ describe('AppInfo', () => {
 
   it('keeps app id readable and copyable without a regeneration path', async () => {
     const wrapper = await mountAppInfo()
-    const businessArea = sectionByText(wrapper, '业务配置', '软件 ID', '收费模式')
+    const businessArea = sectionByText(wrapper, '业务配置', '软件标识', '收费模式')
     mockedApiPost.mockClear()
 
     expect(businessArea.get('#app-business-name').attributes('id')).toBe('app-business-name')
     expect(businessArea.get('label[for="app-business-name"]').attributes('for')).toBe('app-business-name')
     expect(businessArea.get('#app-business-id').attributes('id')).toBe('app-business-id')
-    expect(businessArea.get('label[for="app-business-id"]').attributes('for')).toBe('app-business-id')
+    expect(businessArea.get('label[for="app-business-id"]').text()).toBe('软件标识')
+    // Shown as a read-only value, not an input, so it never looks editable.
+    const idValue = businessArea.get('#app-business-id')
+    expect(idValue.element.tagName).toBe('OUTPUT')
+    expect(idValue.text()).toBe('app-1')
+    // Same surface as the risk level track, with a dashed border to read as read-only.
+    expect(idValue.classes()).toEqual(expect.arrayContaining(['border-dashed', 'border-border/60', 'bg-background/40', 'text-muted-foreground', 'cursor-default']))
 
     expect(titleButtons(wrapper, '复制', businessArea)).toHaveLength(1)
     expect(titleButtons(wrapper, '重置', businessArea)).toHaveLength(0)
@@ -843,6 +944,7 @@ describe('AppInfo', () => {
     await flushPromises()
 
     expect(copy).toHaveBeenCalledWith('app-1')
+    expect(toast.success).toHaveBeenCalledWith('已复制软件标识')
     expect(mockedApiPost).not.toHaveBeenCalledWith('/apps/app-1/regenerate', { type: 'app_id' })
   })
 

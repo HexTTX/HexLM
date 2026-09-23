@@ -74,6 +74,8 @@ func TestAdminApplicationRoutesAreRegistered(t *testing.T) {
 		http.MethodGet + " /api/v1/apps/:id",
 		http.MethodGet + " /api/v1/apps/:id/versions",
 		http.MethodGet + " /api/v1/versions/download/:app_id/:filename",
+		http.MethodGet + " /api/v1/lines/:sid",
+		http.MethodPatch + " /api/v1/lines/:sid",
 		http.MethodGet + " /api/v1/license/users",
 		http.MethodPost + " /api/v1/license/users/:id/reset-password",
 		http.MethodGet + " /api/v1/license/cards",

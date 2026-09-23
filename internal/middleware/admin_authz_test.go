@@ -18,6 +18,8 @@ func TestAdminRoutePermissionMapsKnownDomainsAndDiagnostics(t *testing.T) {
 		want   string
 	}{
 		{http.MethodGet, "/api/v1/apps/:id", models.PermissionAppView},
+		{http.MethodGet, "/api/v1/lines/:sid", models.PermissionAppView},
+		{http.MethodPatch, "/api/v1/lines/:sid", models.PermissionAppUpdate},
 		{http.MethodPost, "/api/v1/license/users/:id/freeze", models.PermissionUserUpdate},
 		{http.MethodDelete, "/api/v1/market/orders/:id", models.PermissionOrderUpdate},
 		{http.MethodGet, "/api/v1/system/debug", "system:diagnostic"},

@@ -41,6 +41,13 @@ func registerAdminApplicationRoutes(adminAPI *gin.RouterGroup) {
 		adminAPI.GET("/versions/download/:app_id/:filename", api.DownloadVersion)
 	}
 
+	// Software line device and session settings (stored only; not yet enforced by the client protocol).
+	lines := adminAPI.Group("/lines")
+	{
+		lines.GET("/:sid", api.GetLineDeviceSession)
+		lines.PATCH("/:sid", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.UpdateLineDeviceSession)
+	}
+
 	// 授权用户管理
 	users := adminAPI.Group("/license/users")
 	{

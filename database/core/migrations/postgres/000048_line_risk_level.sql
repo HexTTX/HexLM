@@ -1,0 +1,1 @@
+ALTER TABLE apps ADD COLUMN risk_level VARCHAR(16) NOT NULL DEFAULT 'standard';
