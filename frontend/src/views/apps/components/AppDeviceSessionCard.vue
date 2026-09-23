@@ -275,6 +275,20 @@ const inputClass = 'h-9 text-sm font-mono';
         <CardContent class="pt-1">
             <div data-testid="device-session-fields" class="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div class="min-w-0 space-y-1.5">
+                    <Label for="device-session-rate-limit" :class="labelClass">会话限速 (次/分钟)</Label>
+                    <Input
+                        id="device-session-rate-limit"
+                        data-testid="device-session-rate-limit"
+                        type="number"
+                        min="1"
+                        :max="props.limits?.rate_limit_rate_max"
+                        :placeholder="props.limits ? `默认 ${props.limits.rate_limit_rate_default}` : '平台默认'"
+                        :class="inputClass"
+                        :model-value="props.settings.rate_limit_rate ?? ''"
+                        @update:model-value="updateRateLimit"
+                    />
+                </div>
+                <div class="min-w-0 space-y-1.5">
                     <Label for="device-session-reissue-ttl" :class="labelClass">绝对超时</Label>
                     <div class="flex items-center gap-2">
                         <Input
@@ -297,21 +311,17 @@ const inputClass = 'h-9 text-sm font-mono';
                         </Select>
                     </div>
                 </div>
+
                 <div class="min-w-0 space-y-1.5">
-                    <Label for="device-session-rate-limit" :class="labelClass">会话限速 (次/分钟)</Label>
-                    <Input
-                        id="device-session-rate-limit"
-                        data-testid="device-session-rate-limit"
-                        type="number"
-                        min="1"
-                        :max="props.limits?.rate_limit_rate_max"
-                        :placeholder="props.limits ? `默认 ${props.limits.rate_limit_rate_default}` : '平台默认'"
-                        :class="inputClass"
-                        :model-value="props.settings.rate_limit_rate ?? ''"
-                        @update:model-value="updateRateLimit"
+                    <span id="device-session-pin-label" :class="labelClass">证书锁定</span>
+                    <SegmentedSlider
+                        :model-value="props.settings.pin_policy"
+                        :options="PIN_OPTIONS"
+                        aria-labelledby="device-session-pin-label"
+                        data-test-id="device-session-pin"
+                        @update:model-value="emit('update:field', 'pin_policy', $event)"
                     />
                 </div>
-
                 <div class="min-w-0 space-y-1.5">
                     <Label for="device-session-grace-window" :class="labelClass">硬件-离线宽限</Label>
                     <div class="flex items-center gap-2">
@@ -336,201 +346,195 @@ const inputClass = 'h-9 text-sm font-mono';
                         </Select>
                     </div>
                 </div>
-                <div class="min-w-0 space-y-1.5">
-                    <span id="device-session-pin-label" :class="labelClass">证书锁定</span>
-                    <SegmentedSlider
-                        :model-value="props.settings.pin_policy"
-                        :options="PIN_OPTIONS"
-                        aria-labelledby="device-session-pin-label"
-                        data-test-id="device-session-pin"
-                        @update:model-value="emit('update:field', 'pin_policy', $event)"
-                    />
-                </div>
 
-                <div class="min-w-0 space-y-1.5">
-                    <span id="device-session-personal-label" :class="labelClass">个人-设备限制</span>
-                    <SegmentedSlider
-                        :model-value="personalMode"
-                        :options="PERSONAL_OPTIONS"
-                        aria-labelledby="device-session-personal-label"
-                        data-test-id="device-session-personal"
-                        @update:model-value="changePersonalMode"
-                    />
-                </div>
-                <div data-testid="device-session-strategy-cell" class="min-w-0 space-y-1.5">
-                    <div class="flex items-center justify-between gap-2">
-                        <span :class="labelClass">换机策略</span>
-                        <span v-if="!allowsPaidRebind" data-testid="device-session-strategy-hint" class="truncate text-[10px] leading-4 text-muted-foreground">踢旧迎新仅支持免费</span>
-                    </div>
-                    <Select :model-value="props.settings.rebind_strategy" @update:model-value="updateStrategy">
-                        <SelectTrigger data-testid="device-session-strategy" aria-label="换机策略" class="h-9 w-full text-xs">
-                            <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                            <SelectItem
-                                v-for="option in STRATEGY_OPTIONS"
-                                :key="option.value"
-                                :value="option.value"
-                                :disabled="option.value !== 'free' && !allowsPaidRebind"
-                            >
-                                {{ option.label }}
-                            </SelectItem>
-                        </SelectContent>
-                    </Select>
-                </div>
-
-                <!-- Multi-device: cap and overflow policy on the left, paid settings paired on the right, all in quarters.
-                     Single device: the paid settings spread over both halves (payment left, deduction right).
-                     Either way every edge lines up with the rows around them. -->
-                <div v-if="personalMode === 'multi' || usesPaidSwitches" data-testid="device-session-limit-row" class="col-span-full grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
-                    <div v-if="personalMode === 'multi'" data-testid="device-session-personal-detail" class="grid min-w-0 grid-cols-2 gap-2">
+                <div data-testid="device-session-personal-section" class="col-span-full space-y-3 rounded-lg border bg-muted/10 p-3">
+                    <div class="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
                         <div class="min-w-0 space-y-1.5">
-                            <Label for="device-session-max-devices" :class="labelClass">多机上限 (台)</Label>
-                            <Input
-                                id="device-session-max-devices"
-                                data-testid="device-session-max-devices"
-                                type="number"
-                                :min="MIN_MULTI_DEVICES"
-                                max="1000"
-                                :class="inputClass"
-                                :model-value="maxDevicesText"
-                                @update:model-value="updateMaxDevices"
-                                @blur="settleMaxDevices"
+                            <span id="device-session-personal-label" :class="labelClass">个人-设备限制</span>
+                            <SegmentedSlider
+                                :model-value="personalMode"
+                                :options="PERSONAL_OPTIONS"
+                                aria-labelledby="device-session-personal-label"
+                                data-test-id="device-session-personal"
+                                @update:model-value="changePersonalMode"
                             />
                         </div>
-                        <div class="min-w-0 space-y-1.5">
-                            <span :class="labelClass">超出机制</span>
-                            <Select :model-value="props.settings.device_overflow" @update:model-value="updateDeviceOverflow">
-                                <SelectTrigger data-testid="device-session-device-overflow" aria-label="超出机制" class="h-9 w-full text-xs">
-                                    <SelectValue />
-                                </SelectTrigger>
-                                <SelectContent>
-                                    <SelectItem v-for="option in DEVICE_OVERFLOW_OPTIONS" :key="option.value" :value="option.value">{{ option.label }}</SelectItem>
-                                </SelectContent>
-                            </Select>
-                        </div>
-                    </div>
-                    <div
-                        v-if="usesPaidSwitches"
-                        data-testid="device-session-paid-pair"
-                        :class="personalMode === 'multi' ? 'grid min-w-0 grid-cols-2 gap-2' : 'contents'"
-                    >
-                        <div class="min-w-0 space-y-1.5">
-                            <span :class="labelClass">付费方式</span>
-                            <Select :model-value="props.settings.rebind_overflow" @update:model-value="updateOverflow">
-                                <SelectTrigger data-testid="device-session-overflow" aria-label="付费方式" class="h-9 w-full text-xs">
-                                    <SelectValue />
-                                </SelectTrigger>
-                                <SelectContent>
-                                    <SelectItem v-for="option in OVERFLOW_OPTIONS" :key="option.value" :value="option.value">{{ option.label }}</SelectItem>
-                                </SelectContent>
-                            </Select>
-                        </div>
-                        <template v-if="props.settings.rebind_overflow === 'deduct'">
-                            <div v-if="deductsPoints" class="min-w-0 space-y-1.5">
-                                <Label for="device-session-cost-points" :class="labelClass">扣除点数</Label>
-                                <Input
-                                    id="device-session-cost-points"
-                                    data-testid="device-session-cost-points"
-                                    type="number"
-                                    min="0"
-                                    :class="inputClass"
-                                    :model-value="props.settings.rebind_cost_points"
-                                    @update:model-value="updateCount('rebind_cost_points', $event)"
-                                />
-                            </div>
-                            <div v-else class="min-w-0 space-y-1.5">
-                                <Label for="device-session-cost-seconds" :class="labelClass">扣除时长</Label>
-                                <div class="flex items-center gap-2">
-                                    <Input
-                                        id="device-session-cost-seconds"
-                                        data-testid="device-session-cost-seconds"
-                                        type="number"
-                                        min="0"
-                                        :class="cn(inputClass, 'min-w-0 flex-1')"
-                                        :model-value="inUnit(props.settings.rebind_cost_seconds, costUnit)"
-                                        @update:model-value="updateCostSeconds"
-                                    />
-                                    <Select :model-value="String(costUnit)" @update:model-value="changeCostUnit">
-                                        <SelectTrigger data-testid="device-session-cost-unit" aria-label="扣除时长单位" class="h-9 w-20 shrink-0 text-xs">
-                                            <SelectValue />
-                                        </SelectTrigger>
-                                        <SelectContent>
-                                            <SelectItem v-for="unit in SHORT_UNITS" :key="unit.value" :value="String(unit.value)">{{ unit.label }}</SelectItem>
-                                        </SelectContent>
-                                    </Select>
-                                </div>
-                            </div>
-                        </template>
-                    </div>
-                </div>
-
-                <!-- Free switches read as one rule: every period, N free switches, at least this far apart.
-                     Split like the rows above so every column edge lines up with them. -->
-                <div v-if="usesFreeSwitches" data-testid="device-session-free-rebind-group" class="col-span-full grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
-                    <div class="min-w-0 space-y-1.5">
-                        <Label for="device-session-reset-count" :class="labelClass">重置周期</Label>
-                        <div class="flex items-center gap-2">
-                            <Input
-                                id="device-session-reset-count"
-                                data-testid="device-session-reset-count"
-                                type="number"
-                                min="1"
-                                :class="cn(inputClass, 'min-w-0 flex-1')"
-                                :model-value="props.settings.rebind_reset_count"
-                                @update:model-value="updateCount('rebind_reset_count', $event)"
-                            />
-                            <Select :model-value="props.settings.rebind_reset_unit" @update:model-value="updateResetUnit">
-                                <SelectTrigger data-testid="device-session-reset-unit" aria-label="重置周期单位" class="h-9 w-20 shrink-0 text-xs">
-                                    <SelectValue />
-                                </SelectTrigger>
-                                <SelectContent>
-                                    <SelectItem v-for="unit in RESET_UNITS" :key="unit.value" :value="unit.value">{{ unit.label }}</SelectItem>
-                                </SelectContent>
-                            </Select>
-                        </div>
-                    </div>
-                    <div data-testid="device-session-free-rebind-pair" class="grid min-w-0 grid-cols-[minmax(0,40fr)_minmax(0,60fr)] gap-2">
-                        <div class="min-w-0 space-y-1.5">
-                            <Label for="device-session-free-rebind" :class="labelClass">免费次数</Label>
-                            <Input
-                                id="device-session-free-rebind"
-                                data-testid="device-session-free-rebind"
-                                type="number"
-                                min="1"
-                                :class="inputClass"
-                                :model-value="props.settings.free_rebind_quota"
-                                @update:model-value="updateCount('free_rebind_quota', $event)"
-                            />
-                        </div>
-                        <div data-testid="device-session-switch-row" class="min-w-0 space-y-1.5">
+                        <div data-testid="device-session-strategy-cell" class="min-w-0 space-y-1.5">
                             <div class="flex items-center justify-between gap-2">
-                                <Label for="device-session-switch-count" :class="labelClass">换机间隔</Label>
-                                <span v-if="switchIntervalTooLong" data-testid="device-session-switch-hint" class="truncate text-[10px] leading-4 text-destructive">
-                                    ≤ {{ maxSwitchDays }} 天
-                                </span>
+                                <span :class="labelClass">换机策略</span>
+                                <span v-if="!allowsPaidRebind" data-testid="device-session-strategy-hint" class="truncate text-[10px] leading-4 text-muted-foreground">踢旧迎新仅支持免费</span>
                             </div>
-                            <div class="flex items-center gap-2">
+                            <Select :model-value="props.settings.rebind_strategy" @update:model-value="updateStrategy">
+                                <SelectTrigger data-testid="device-session-strategy" aria-label="换机策略" class="h-9 w-full text-xs">
+                                    <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent>
+                                    <SelectItem
+                                        v-for="option in STRATEGY_OPTIONS"
+                                        :key="option.value"
+                                        :value="option.value"
+                                        :disabled="option.value !== 'free' && !allowsPaidRebind"
+                                    >
+                                        {{ option.label }}
+                                    </SelectItem>
+                                </SelectContent>
+                            </Select>
+                        </div>
+                    </div>
+
+                    <!-- Multi-device: cap and overflow policy on the left, paid settings paired on the right, all in quarters.
+                         Single device: the paid settings spread over both halves (payment left, deduction right).
+                         Either way every edge lines up with the rows around them. -->
+                    <div v-if="personalMode === 'multi' || usesPaidSwitches" data-testid="device-session-limit-row" class="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
+                        <div v-if="personalMode === 'multi'" data-testid="device-session-personal-detail" class="grid min-w-0 grid-cols-2 gap-2">
+                            <div class="min-w-0 space-y-1.5">
+                                <Label for="device-session-max-devices" :class="labelClass">多机上限 (台)</Label>
                                 <Input
-                                    id="device-session-switch-count"
-                                    data-testid="device-session-switch-count"
+                                    id="device-session-max-devices"
+                                    data-testid="device-session-max-devices"
                                     type="number"
-                                    min="0"
-                                    max="365"
-                                    :aria-invalid="switchIntervalTooLong || undefined"
-                                    :title="switchIntervalTooLong ? `换机间隔不能超过 ${maxSwitchDays} 天，否则周期内的免费次数用不完` : undefined"
-                                    :class="cn(inputClass, 'min-w-0 flex-1', switchIntervalTooLong && 'border-destructive focus-visible:ring-destructive')"
-                                    :model-value="props.settings.device_switch_count"
-                                    @update:model-value="updateCount('device_switch_count', $event)"
+                                    :min="MIN_MULTI_DEVICES"
+                                    max="1000"
+                                    :class="inputClass"
+                                    :model-value="maxDevicesText"
+                                    @update:model-value="updateMaxDevices"
+                                    @blur="settleMaxDevices"
                                 />
-                                <Select :model-value="props.settings.device_switch_unit" @update:model-value="updateSwitchUnit">
-                                    <SelectTrigger data-testid="device-session-switch-unit" aria-label="换机间隔单位" class="h-9 w-20 shrink-0 text-xs">
+                            </div>
+                            <div class="min-w-0 space-y-1.5">
+                                <span :class="labelClass">超出机制</span>
+                                <Select :model-value="props.settings.device_overflow" @update:model-value="updateDeviceOverflow">
+                                    <SelectTrigger data-testid="device-session-device-overflow" aria-label="超出机制" class="h-9 w-full text-xs">
                                         <SelectValue />
                                     </SelectTrigger>
                                     <SelectContent>
-                                        <SelectItem v-for="unit in SWITCH_UNITS" :key="unit.value" :value="unit.value">{{ unit.label }}</SelectItem>
+                                        <SelectItem v-for="option in DEVICE_OVERFLOW_OPTIONS" :key="option.value" :value="option.value">{{ option.label }}</SelectItem>
                                     </SelectContent>
                                 </Select>
+                            </div>
+                        </div>
+                        <div
+                            v-if="usesPaidSwitches"
+                            data-testid="device-session-paid-pair"
+                            :class="personalMode === 'multi' ? 'grid min-w-0 grid-cols-2 gap-2' : 'contents'"
+                        >
+                            <div class="min-w-0 space-y-1.5">
+                                <span :class="labelClass">付费方式</span>
+                                <Select :model-value="props.settings.rebind_overflow" @update:model-value="updateOverflow">
+                                    <SelectTrigger data-testid="device-session-overflow" aria-label="付费方式" class="h-9 w-full text-xs">
+                                        <SelectValue />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem v-for="option in OVERFLOW_OPTIONS" :key="option.value" :value="option.value">{{ option.label }}</SelectItem>
+                                    </SelectContent>
+                                </Select>
+                            </div>
+                            <template v-if="props.settings.rebind_overflow === 'deduct'">
+                                <div v-if="deductsPoints" class="min-w-0 space-y-1.5">
+                                    <Label for="device-session-cost-points" :class="labelClass">扣除点数</Label>
+                                    <Input
+                                        id="device-session-cost-points"
+                                        data-testid="device-session-cost-points"
+                                        type="number"
+                                        min="0"
+                                        :class="inputClass"
+                                        :model-value="props.settings.rebind_cost_points"
+                                        @update:model-value="updateCount('rebind_cost_points', $event)"
+                                    />
+                                </div>
+                                <div v-else class="min-w-0 space-y-1.5">
+                                    <Label for="device-session-cost-seconds" :class="labelClass">扣除时长</Label>
+                                    <div class="flex items-center gap-2">
+                                        <Input
+                                            id="device-session-cost-seconds"
+                                            data-testid="device-session-cost-seconds"
+                                            type="number"
+                                            min="0"
+                                            :class="cn(inputClass, 'min-w-0 flex-1')"
+                                            :model-value="inUnit(props.settings.rebind_cost_seconds, costUnit)"
+                                            @update:model-value="updateCostSeconds"
+                                        />
+                                        <Select :model-value="String(costUnit)" @update:model-value="changeCostUnit">
+                                            <SelectTrigger data-testid="device-session-cost-unit" aria-label="扣除时长单位" class="h-9 w-20 shrink-0 text-xs">
+                                                <SelectValue />
+                                            </SelectTrigger>
+                                            <SelectContent>
+                                                <SelectItem v-for="unit in SHORT_UNITS" :key="unit.value" :value="String(unit.value)">{{ unit.label }}</SelectItem>
+                                            </SelectContent>
+                                        </Select>
+                                    </div>
+                                </div>
+                            </template>
+                        </div>
+                    </div>
+
+                    <!-- Free switches read as one rule: every period, N free switches, at least this far apart.
+                         Split like the rows above so every column edge lines up with them. -->
+                    <div v-if="usesFreeSwitches" data-testid="device-session-free-rebind-group" class="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
+                        <div class="min-w-0 space-y-1.5">
+                            <Label for="device-session-reset-count" :class="labelClass">重置周期</Label>
+                            <div class="flex items-center gap-2">
+                                <Input
+                                    id="device-session-reset-count"
+                                    data-testid="device-session-reset-count"
+                                    type="number"
+                                    min="1"
+                                    :class="cn(inputClass, 'min-w-0 flex-1')"
+                                    :model-value="props.settings.rebind_reset_count"
+                                    @update:model-value="updateCount('rebind_reset_count', $event)"
+                                />
+                                <Select :model-value="props.settings.rebind_reset_unit" @update:model-value="updateResetUnit">
+                                    <SelectTrigger data-testid="device-session-reset-unit" aria-label="重置周期单位" class="h-9 w-20 shrink-0 text-xs">
+                                        <SelectValue />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem v-for="unit in RESET_UNITS" :key="unit.value" :value="unit.value">{{ unit.label }}</SelectItem>
+                                    </SelectContent>
+                                </Select>
+                            </div>
+                        </div>
+                        <div data-testid="device-session-free-rebind-pair" class="grid min-w-0 grid-cols-[minmax(0,40fr)_minmax(0,60fr)] gap-2">
+                            <div class="min-w-0 space-y-1.5">
+                                <Label for="device-session-free-rebind" :class="labelClass">免费次数</Label>
+                                <Input
+                                    id="device-session-free-rebind"
+                                    data-testid="device-session-free-rebind"
+                                    type="number"
+                                    min="1"
+                                    :class="inputClass"
+                                    :model-value="props.settings.free_rebind_quota"
+                                    @update:model-value="updateCount('free_rebind_quota', $event)"
+                                />
+                            </div>
+                            <div data-testid="device-session-switch-row" class="min-w-0 space-y-1.5">
+                                <div class="flex items-center justify-between gap-2">
+                                    <Label for="device-session-switch-count" :class="labelClass">换机间隔</Label>
+                                    <span v-if="switchIntervalTooLong" data-testid="device-session-switch-hint" class="truncate text-[10px] leading-4 text-destructive">
+                                        ≤ {{ maxSwitchDays }} 天
+                                    </span>
+                                </div>
+                                <div class="flex items-center gap-2">
+                                    <Input
+                                        id="device-session-switch-count"
+                                        data-testid="device-session-switch-count"
+                                        type="number"
+                                        min="0"
+                                        max="365"
+                                        :aria-invalid="switchIntervalTooLong || undefined"
+                                        :title="switchIntervalTooLong ? `换机间隔不能超过 ${maxSwitchDays} 天，否则周期内的免费次数用不完` : undefined"
+                                        :class="cn(inputClass, 'min-w-0 flex-1', switchIntervalTooLong && 'border-destructive focus-visible:ring-destructive')"
+                                        :model-value="props.settings.device_switch_count"
+                                        @update:model-value="updateCount('device_switch_count', $event)"
+                                    />
+                                    <Select :model-value="props.settings.device_switch_unit" @update:model-value="updateSwitchUnit">
+                                        <SelectTrigger data-testid="device-session-switch-unit" aria-label="换机间隔单位" class="h-9 w-20 shrink-0 text-xs">
+                                            <SelectValue />
+                                        </SelectTrigger>
+                                        <SelectContent>
+                                            <SelectItem v-for="unit in SWITCH_UNITS" :key="unit.value" :value="unit.value">{{ unit.label }}</SelectItem>
+                                        </SelectContent>
+                                    </Select>
+                                </div>
                             </div>
                         </div>
                     </div>

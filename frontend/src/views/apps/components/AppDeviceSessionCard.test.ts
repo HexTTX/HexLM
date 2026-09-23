@@ -140,6 +140,23 @@ describe('AppDeviceSessionCard', () => {
       expect(lastUpdate(wrapper)).toEqual(['device_quota', 12])
     })
 
+    it('wraps the whole personal-device-limit area in a bordered section, like the risk-level box', () => {
+      const wrapper = mountCard({ settings: settings({ device_quota: 3, rebind_strategy: 'mixed', free_rebind_quota: 2 }) })
+      const section = wrapper.get('[data-testid="device-session-personal-section"]')
+
+      expect(section.classes()).toEqual(expect.arrayContaining(['rounded-lg', 'border', 'bg-muted/10', 'p-3']))
+      // Every field this block owns lives inside the box: the mode switch, the strategy select,
+      // the cap/overflow and paid-settings row, and the free-switch rule row.
+      for (const testid of [
+        'device-session-personal',
+        'device-session-strategy-cell',
+        'device-session-limit-row',
+        'device-session-free-rebind-group',
+      ]) {
+        expect(section.find(`[data-testid="${testid}"]`).exists()).toBe(true)
+      }
+    })
+
     it('offers reject-new or evict-oldest below the mode switch once the cap is full', () => {
       const wrapper = mountCard({ settings: settings({ device_quota: 3, device_overflow: 'evict' }) })
       const detail = wrapper.get('[data-testid="device-session-personal-detail"]')
@@ -178,7 +195,7 @@ describe('AppDeviceSessionCard', () => {
     it('puts cap and overflow left and paid settings right in the row below', () => {
       const multiPaid = mountCard({ settings: settings({ device_quota: 3, rebind_strategy: 'paid' }) })
       const row = multiPaid.get('[data-testid="device-session-limit-row"]')
-      expect(row.classes()).toEqual(expect.arrayContaining(['col-span-full', 'grid-cols-1', 'sm:grid-cols-2']))
+      expect(row.classes()).toEqual(expect.arrayContaining(['grid-cols-1', 'sm:grid-cols-2']))
       expect(row.element.children[0]!.getAttribute('data-testid')).toBe('device-session-personal-detail')
       expect(row.element.children[1]!.getAttribute('data-testid')).toBe('device-session-paid-pair')
 
@@ -226,7 +243,7 @@ describe('AppDeviceSessionCard', () => {
 
       // Same outer split as the rows above (half | pair of quarters) so column edges line up:
       // period under the mode switch, free count and interval under the cap/overflow quarters.
-      expect(group.classes()).toEqual(expect.arrayContaining(['col-span-full', 'grid-cols-1', 'sm:grid-cols-2', 'gap-3']))
+      expect(group.classes()).toEqual(expect.arrayContaining(['grid-cols-1', 'sm:grid-cols-2', 'gap-3']))
       const pair = wrapper.get('[data-testid="device-session-free-rebind-pair"]')
       // Narrower than an even split: the free-count input can stay short, leaving the interval's
       // own input + unit dropdown room to match the "扣除时长" dropdown's width above.
