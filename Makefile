@@ -72,3 +72,4 @@ perf-baseline-update:
 
 clean:
 	rm -rf $(DIST_DIR) coverage.out coverage.html frontend/dist
+	rm -rf coverage coverage-debug coverage-debug2.out __debug_server.exe

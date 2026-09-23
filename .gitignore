@@ -60,6 +60,7 @@ assets/ip2region_v6.xdb
 # Local configuration and secrets
 .env
 .env.*
+.claude/settings.local.json
 !deploy/env/.env.example
 !deploy/env/.env.sqlite.example
 config.yaml
