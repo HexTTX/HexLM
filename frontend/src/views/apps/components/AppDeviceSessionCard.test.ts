@@ -101,6 +101,17 @@ describe('AppDeviceSessionCard', () => {
     expect(mountCard().get('label[for="device-session-grace-window"]').text()).toBe('硬件-离线宽限')
   })
 
+  it('counts the offline grace in days, weeks or months (30-day cap)', async () => {
+    const wrapper = mountCard({ supportsGraceWindow: true, settings: settings({ grace_window_seconds: 2 * 7 * 86400 }) })
+    const unitSelect = wrapper.get('[data-testid="device-session-grace-unit"]').element.closest('[data-value]')!
+    const options = [...unitSelect.querySelectorAll('button[data-value]')].map(b => b.textContent!.trim())
+
+    expect(options).toEqual(['天', '周', '月'])
+    expect((wrapper.get('[data-testid="device-session-grace-window"]').element as HTMLInputElement).value).toBe('2')
+    await wrapper.get('[data-testid="device-session-grace-window"]').setValue('3')
+    expect(lastUpdate(wrapper)).toEqual(['grace_window_seconds', 3 * 7 * 86400])
+  })
+
   it('locks the grace window unless hardware login is on', () => {
     expect(mountCard({ supportsGraceWindow: false }).get('[data-testid="device-session-grace-window"]').attributes('disabled')).toBeDefined()
     expect(mountCard({ supportsGraceWindow: true }).get('[data-testid="device-session-grace-window"]').attributes('disabled')).toBeUndefined()
@@ -199,7 +210,13 @@ describe('AppDeviceSessionCard', () => {
       expect(row.element.children[0]!.getAttribute('data-testid')).toBe('device-session-personal-detail')
       expect(row.element.children[1]!.getAttribute('data-testid')).toBe('device-session-paid-pair')
 
-      expect(row.get('[data-testid="device-session-paid-pair"]').classes()).toEqual(expect.arrayContaining(['grid', 'grid-cols-2']))
+      // Multi mode: payment | deduction split 40:60 like free count | interval below, so the
+      // deduction lines up with the interval and the payment select with the free count.
+      const multiPair = row.get('[data-testid="device-session-paid-pair"]')
+      expect(multiPair.classes()).toContain('grid-cols-[minmax(0,40fr)_minmax(0,60fr)]')
+      const freePair = mountCard({ settings: settings({ device_quota: 3, rebind_strategy: 'mixed', free_rebind_quota: 2 }) })
+        .get('[data-testid="device-session-free-rebind-pair"]')
+      expect(multiPair.classes().find(c => c.startsWith('grid-cols-'))).toBe(freePair.classes().find(c => c.startsWith('grid-cols-')))
 
       // Single mode spreads the paid settings over both halves: payment left, deduction right.
       for (const strategy of ['paid', 'mixed'] as const) {
@@ -317,6 +334,14 @@ describe('AppDeviceSessionCard', () => {
     expect(headers.length).toBeGreaterThan(12)
     for (const header of headers) {
       expect(header.classes()).toEqual(expect.arrayContaining(['block', 'leading-4']))
+    }
+
+    // Headers paired with an optional hint span (换机策略, 换机间隔) sit in a wrapper div; pin its
+    // height explicitly rather than trusting flex content sizing to match a bare label's height
+    // across browsers and fonts.
+    for (const label of ['换机策略', '换机间隔']) {
+      const wrap = wrapper.findAll('label, span').find(el => el.text() === label)!.element.parentElement!
+      expect(wrap.className).toContain('h-4')
     }
   })
 

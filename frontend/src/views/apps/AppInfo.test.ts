@@ -425,6 +425,12 @@ describe('AppInfo', () => {
       await wrapper.get('[data-testid="app-business-login-hardkey"]').trigger('click')
 
       expect(wrapper.get('[data-testid="device-session-grace-window"]').attributes('disabled')).toBeUndefined()
+      // An unset grace window starts at the 3-day default once hardware login is on.
+      expect((wrapper.get('[data-testid="device-session-grace-window"]').element as HTMLInputElement).value).toBe('3')
+
+      await buttonByText(wrapper, '保存配置').trigger('click')
+      await flushPromises()
+      expect(mockedApiPatch).toHaveBeenCalledWith('/lines/app-1', expect.objectContaining({ grace_window_seconds: 3 * 86400 }))
     })
 
     it('keeps account or card on during the protocol transition', async () => {
@@ -556,7 +562,9 @@ describe('AppInfo', () => {
     const wrapper = await mountAppInfo()
 
     expect(wrapper.get('[data-testid="app-config-scroll"]').classes()).toEqual(expect.arrayContaining([
-      'overflow-x-hidden'
+      'overflow-x-hidden',
+      // Top gap matches the 8px between the title row and the tabs below it.
+      'pt-2'
     ]))
     // xl: title+id and the tabs list share column 1 (sized by the tabs), so the id badge's
     // right edge lines up with the tabs row's right edge; description fills column 2 to the full width.

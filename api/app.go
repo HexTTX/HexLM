@@ -664,9 +664,15 @@ func buildAppInfoUpdates(req UpdateAppInfoRequest, app *models.App) (map[string]
 		}
 		updates["login_mode"] = loginMode
 		// Turning off hardware-key login also clears the offline grace window,
-		// which PATCH /lines only accepts for hardkey lines.
-		if !loginModeIncludes(loginMode, lineHardkeyLoginMode) && app.GraceWindowSeconds > 0 {
+		// which PATCH /lines only accepts for hardkey lines. Turning it on gives an
+		// unset window the default, so the line does not start at zero grace.
+		hadHardkey := loginModeIncludes(app.LoginMode, lineHardkeyLoginMode)
+		hasHardkey := loginModeIncludes(loginMode, lineHardkeyLoginMode)
+		switch {
+		case !hasHardkey && app.GraceWindowSeconds > 0:
 			updates[appGraceWindowSecondsColumn] = 0
+		case hasHardkey && !hadHardkey && app.GraceWindowSeconds == 0:
+			updates[appGraceWindowSecondsColumn] = lineGraceWindowDefaultSeconds
 		}
 	}
 	if req.EncryptionMode != nil && (*req.EncryptionMode == "static" || *req.EncryptionMode == "dynamic") && app.X25519PrivateKey == "" {

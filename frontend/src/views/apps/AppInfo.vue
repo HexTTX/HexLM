@@ -259,7 +259,7 @@ const helpInfo = {
     device: {
         title: '设备会话说明',
         content: [
-            '【会话节奏】\n\n• 绝对超时：从首次登录起算的硬上限，心跳保活和会话重建都不能延长，到期后用户需重新输入口令。留空使用平台默认，不能设为无限；财务医疗类可以调紧，单机工具可以放宽。\n• 会话限速：每个会话每分钟允许的日常请求数，心跳不计；留空使用平台默认，不能超过平台上限。\n• 硬件-离线宽限：断网后还能继续使用多久，默认 0（断网即停），最长 30 天；只对硬件狗登录有意义。改小后下次握手即生效。',
+            '【会话节奏】\n\n• 绝对超时：从首次登录起算的硬上限，心跳保活和会话重建都不能延长，到期后用户需重新输入口令。留空使用平台默认，不能设为无限；财务医疗类可以调紧，单机工具可以放宽。\n• 会话限速：每个会话每分钟允许的日常请求数，心跳不计；留空使用平台默认，不能超过平台上限。\n• 硬件-离线宽限：断网后还能继续使用多久，单位天 / 周 / 月，最长 30 天；开启硬件授权时默认 3 天，填 0 为断网即停；只对硬件狗登录有意义。改小后下次握手即生效。',
             '【个人-设备限制】\n\n• 单机 / 多机：单机只绑一台设备；多机最多绑定「多机上限」台，满额后新设备登录按超出机制处理：拒绝新机，或踢掉最早的一台。设备绑满后换进新设备算一次换机，只退出登录不会空出名额。\n• 换机策略：免费——每个周期内限次免费换机，用完即拒绝；付费——每次换机都付费（扣费转绑按收费模式扣点数或时长，买卡转绑需使用换绑卡）；混合——先用免费次数，用完再付费。踢旧迎新只能选免费。\n• 免费换机规则：「每 N 月/季/年可免费换 M 次，两次至少间隔 X」。周期按自然月、季、年计算（每月 1 日、每季首日、每年 1 月 1 日重置）；换机间隔填 0 为不限制，且不能长到周期内的免费次数用不完（如每月 3 次，间隔最多 10 天）。付费换机不受间隔限制，也不占免费次数。',
             '【证书锁定】\n\n• 严格（默认）：客户端只接受预期的服务端证书，证书不符直接拒绝。\n• 宽松：客户网络里有证书代理等特殊环境时才使用。\n\n注意：设备会话配置目前只保存，新协议上线后才会生效；在此之前客户端仍按旧版规则校验。'
         ]
@@ -821,6 +821,9 @@ const LOGIN_MODE_LABELS: Record<LoginModeAnimation, string> = {
     hardkey: '硬件',
 };
 
+// Offline grace a line gets when hardware-key login is first turned on (3 days).
+const DEFAULT_GRACE_WINDOW_SECONDS = 3 * 86400;
+
 const toggleLoginMode = (item: Exclude<LoginModeAnimation, 'none'>) => {
     const modes = form.login_mode?.split(',').filter(Boolean) || [];
     const idx = modes.indexOf(item);
@@ -841,6 +844,10 @@ const toggleLoginMode = (item: Exclude<LoginModeAnimation, 'none'>) => {
     } else {
         form.login_mode = [...modes, item].join(',');
         toast.enabled(`已开启「${label}」授权`);
+        // Mirrors the backend: turning hardware login on gives an unset offline grace the default.
+        if (item === 'hardkey' && deviceSession.draft.grace_window_seconds === 0) {
+            deviceSession.update('grace_window_seconds', DEFAULT_GRACE_WINDOW_SECONDS);
+        }
     }
     loginModeAnimation.value = item;
     setTimeout(() => loginModeAnimation.value = 'none', 600);
@@ -1031,7 +1038,7 @@ onUnmounted(() => {
         <ListLoadingState v-if="loading" class="flex-1 py-20" message="正在加载应用配置..." />
 
         <!-- 1. 独立滚动的内容区 -->
-        <div v-else-if="app" :ref="appInfoScrollbarAlignment.setScrollContainer" data-testid="app-config-scroll" class="flex-1 overflow-y-auto overflow-x-hidden p-3 md:p-4 animate-in fade-in duration-300">
+        <div v-else-if="app" :ref="appInfoScrollbarAlignment.setScrollContainer" data-testid="app-config-scroll" class="flex-1 overflow-y-auto overflow-x-hidden px-3 pb-3 pt-2 md:px-4 md:pb-4 animate-in fade-in duration-300">
             <div :ref="appInfoScrollbarAlignment.setContentContainer" data-testid="app-config-content" class="space-y-3">
             <Tabs :modelValue="currentTab" class="w-full">
                 <!-- xl: two columns (title+id | description) over two rows, the first column driven by the

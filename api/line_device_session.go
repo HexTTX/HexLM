@@ -23,21 +23,23 @@ import (
 // until the platform parameter registry is wired; keep them in sync with the
 // admin console until then.
 const (
-	lineDeviceQuotaMin          = 1
-	lineDeviceQuotaMax          = 1000
-	lineSessionQuotaMin         = 1
-	lineSessionQuotaMax         = 1000
-	lineReissueTTLMinSeconds    = 3600
-	lineReissueTTLMaxSeconds    = 31536000
-	lineRateLimitRateMin        = 1
-	lineRateLimitRateDefault    = 60
-	lineRateLimitRateMax        = 600
-	lineGraceWindowMaxSeconds   = 2592000
-	linePinPolicyStrict         = "strict"
-	linePinPolicyPermit         = "permit"
-	lineHardkeyLoginMode        = "hardkey"
-	lineDeviceSessionBodyLimit  = 16 << 10
-	lineDeviceSessionInvalidMsg = "请求体必须是 JSON 对象"
+	lineDeviceQuotaMin        = 1
+	lineDeviceQuotaMax        = 1000
+	lineSessionQuotaMin       = 1
+	lineSessionQuotaMax       = 1000
+	lineReissueTTLMinSeconds  = 3600
+	lineReissueTTLMaxSeconds  = 31536000
+	lineRateLimitRateMin      = 1
+	lineRateLimitRateDefault  = 60
+	lineRateLimitRateMax      = 600
+	lineGraceWindowMaxSeconds = 2592000
+	// Offline grace given to a line when hardware-key login is first turned on.
+	lineGraceWindowDefaultSeconds = 3 * 24 * 3600
+	linePinPolicyStrict           = "strict"
+	linePinPolicyPermit           = "permit"
+	lineHardkeyLoginMode          = "hardkey"
+	lineDeviceSessionBodyLimit    = 16 << 10
+	lineDeviceSessionInvalidMsg   = "请求体必须是 JSON 对象"
 )
 
 // Rebind (device switch) limits for a software line. The values are stored

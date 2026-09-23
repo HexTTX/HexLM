@@ -27,18 +27,19 @@ const props = defineProps<Props>();
 </script>
 
 <template>
-    <Card class="app-content-panel border-dashed border-2 p-3 flex items-start space-x-3 hover:border-primary/30 hover:bg-primary/5 transition-all duration-200 sm:p-4 sm:space-x-4">
+    <Card class="app-content-panel border-dashed border-2 p-3 flex items-start space-x-3 hover:border-primary/30 hover:bg-primary/5 transition-all duration-200">
         <HelpCircle class="w-5 h-5 text-primary mt-0.5 flex-shrink-0" />
         <div class="space-y-1 min-w-0 flex-1">
             <div class="flex items-center space-x-2">
                 <h4 class="font-bold text-sm">配置向导</h4>
                 <span class="text-[10px] text-muted-foreground/60">{{ props.currentIndex + 1 }}/{{ props.tips.length }}</span>
             </div>
-            <div class="relative h-10 overflow-hidden">
+            <div class="relative h-5 overflow-hidden">
                 <Transition name="tip-slide" mode="out-in">
                     <p
                         :key="props.currentIndex"
-                        class="text-xs text-muted-foreground leading-relaxed absolute inset-0">
+                        :title="props.tips[props.currentIndex] ?? ''"
+                        class="text-xs text-muted-foreground leading-5 truncate absolute inset-0">
                         {{ props.tips[props.currentIndex] ?? '' }}
                     </p>
                 </Transition>

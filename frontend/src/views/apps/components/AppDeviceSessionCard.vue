@@ -48,6 +48,13 @@ const REISSUE_UNITS: DurationUnit[] = [
     { value: DAY, label: '天' },
 ];
 
+// Offline grace tops out at 30 days, so a month is the largest unit.
+const GRACE_UNITS: DurationUnit[] = [
+    { value: DAY, label: '天' },
+    { value: 7 * DAY, label: '周' },
+    { value: 30 * DAY, label: '月' },
+];
+
 const SHORT_UNITS: DurationUnit[] = [
     { value: MINUTE, label: '分钟' },
     { value: HOUR, label: '小时' },
@@ -104,7 +111,7 @@ function pickUnit(seconds: number | null, units: DurationUnit[]): number {
 }
 
 const reissueUnit = ref(pickUnit(props.settings.reissue_ttl_seconds, REISSUE_UNITS));
-const graceUnit = ref(pickUnit(props.settings.grace_window_seconds, SHORT_UNITS));
+const graceUnit = ref(pickUnit(props.settings.grace_window_seconds, GRACE_UNITS));
 const costUnit = ref(pickUnit(props.settings.rebind_cost_seconds, SHORT_UNITS));
 
 // Re-derive units when the server snapshot is reloaded (discard / save).
@@ -112,7 +119,7 @@ watch(() => props.settings.reissue_ttl_seconds, seconds => {
     if (seconds !== null && seconds % reissueUnit.value !== 0) reissueUnit.value = pickUnit(seconds, REISSUE_UNITS);
 });
 watch(() => props.settings.grace_window_seconds, seconds => {
-    if (seconds % graceUnit.value !== 0) graceUnit.value = pickUnit(seconds, SHORT_UNITS);
+    if (seconds % graceUnit.value !== 0) graceUnit.value = pickUnit(seconds, GRACE_UNITS);
 });
 watch(() => props.settings.rebind_cost_seconds, seconds => {
     if (seconds % costUnit.value !== 0) costUnit.value = pickUnit(seconds, SHORT_UNITS);
@@ -341,7 +348,7 @@ const inputClass = 'h-9 text-sm font-mono';
                                 <SelectValue />
                             </SelectTrigger>
                             <SelectContent>
-                                <SelectItem v-for="unit in SHORT_UNITS" :key="unit.value" :value="String(unit.value)">{{ unit.label }}</SelectItem>
+                                <SelectItem v-for="unit in GRACE_UNITS" :key="unit.value" :value="String(unit.value)">{{ unit.label }}</SelectItem>
                             </SelectContent>
                         </Select>
                     </div>
@@ -360,7 +367,7 @@ const inputClass = 'h-9 text-sm font-mono';
                             />
                         </div>
                         <div data-testid="device-session-strategy-cell" class="min-w-0 space-y-1.5">
-                            <div class="flex items-center justify-between gap-2">
+                            <div class="flex h-4 items-center justify-between gap-2">
                                 <span :class="labelClass">换机策略</span>
                                 <span v-if="!allowsPaidRebind" data-testid="device-session-strategy-hint" class="truncate text-[10px] leading-4 text-muted-foreground">踢旧迎新仅支持免费</span>
                             </div>
@@ -416,7 +423,7 @@ const inputClass = 'h-9 text-sm font-mono';
                         <div
                             v-if="usesPaidSwitches"
                             data-testid="device-session-paid-pair"
-                            :class="personalMode === 'multi' ? 'grid min-w-0 grid-cols-2 gap-2' : 'contents'"
+                            :class="personalMode === 'multi' ? 'grid min-w-0 grid-cols-[minmax(0,40fr)_minmax(0,60fr)] gap-2' : 'contents'"
                         >
                             <div class="min-w-0 space-y-1.5">
                                 <span :class="labelClass">付费方式</span>
@@ -507,7 +514,7 @@ const inputClass = 'h-9 text-sm font-mono';
                                 />
                             </div>
                             <div data-testid="device-session-switch-row" class="min-w-0 space-y-1.5">
-                                <div class="flex items-center justify-between gap-2">
+                                <div class="flex h-4 items-center justify-between gap-2">
                                     <Label for="device-session-switch-count" :class="labelClass">换机间隔</Label>
                                     <span v-if="switchIntervalTooLong" data-testid="device-session-switch-hint" class="truncate text-[10px] leading-4 text-destructive">
                                         ≤ {{ maxSwitchDays }} 天

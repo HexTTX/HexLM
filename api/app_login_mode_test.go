@@ -102,6 +102,20 @@ func TestUpdateAppInfoKeepsGraceWindowWithoutLoginMode(t *testing.T) {
 	require.Equal(t, 3600, reloadLineApp(t, db).GraceWindowSeconds)
 }
 
+func TestUpdateAppInfoDefaultsGraceWindowWhenHardkeyTurnedOn(t *testing.T) {
+	db := setupLineDeviceSessionTest(t, "account")
+
+	recorder := putAppInfo(t, map[string]any{"login_mode": "account,hardkey"})
+	require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
+	require.Equal(t, 3*24*3600, reloadLineApp(t, db).GraceWindowSeconds)
+
+	// A hardkey line that was deliberately set to zero stays at zero on later saves.
+	storeLineGraceWindow(t, db, 0)
+	recorder = putAppInfo(t, map[string]any{"login_mode": "hardkey,account"})
+	require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
+	require.Zero(t, reloadLineApp(t, db).GraceWindowSeconds)
+}
+
 func TestUpdateLineDeviceSessionAcceptsGraceAfterHardkeyEnabledViaAppInfo(t *testing.T) {
 	db := setupLineDeviceSessionTest(t, "account")
 

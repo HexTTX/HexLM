@@ -26,11 +26,11 @@ describe('AppBusinessConfigCard', () => {
     expect(grid.classes()).toEqual(expect.arrayContaining(['grid-cols-1', 'sm:grid-cols-[minmax(0,35fr)_minmax(0,65fr)]']))
   })
 
-  it('offers card, account, hardware and enterprise as keyboard-accessible buttons', () => {
+  it('offers card, account, enterprise and hardware as keyboard-accessible buttons', () => {
     const wrapper = mountCard()
 
     const labels = wrapper.get('[data-testid="app-business-login-options"]').findAll('button').map(button => button.text())
-    expect(labels).toEqual(['账密', '卡密', '硬件', '企业'])
+    expect(labels).toEqual(['账密', '卡密', '企业', '硬件'])
   })
 
   it('emits login mode toggles and the enterprise flag separately', async () => {

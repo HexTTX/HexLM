@@ -59,11 +59,10 @@ const BILLING_OPTIONS: { value: BillingMode; label: string; icon: Component }[] 
     { value: 'time', label: '计时', icon: Clock },
 ];
 
-// Account first, then card; hardware and enterprise follow.
+// Account first, then card; enterprise and hardware follow.
 const LOGIN_OPTIONS: { value: LoginMode; label: string; icon: Component }[] = [
     { value: 'account', label: '账密', icon: UserCircle },
     { value: 'card', label: '卡密', icon: Ticket },
-    { value: 'hardkey', label: '硬件', icon: Usb },
 ];
 
 const tileBase = 'flex h-9 w-full items-center justify-center gap-1.5 rounded-md border-2 px-2 text-sm font-bold transition-all';
@@ -189,6 +188,15 @@ const currentRiskLevel = (): RiskLevel => {
                             @click="emit('toggle-enterprise', !props.enterpriseEnabled)"
                         >
                             <Building2 class="w-3.5 h-3.5" /> 企业
+                        </button>
+                        <button
+                            type="button"
+                            :aria-pressed="props.loginModes.includes('hardkey')"
+                            data-testid="app-business-login-hardkey"
+                            :class="loginTileClass('hardkey')"
+                            @click="emit('toggle-login-mode', 'hardkey')"
+                        >
+                            <Usb class="w-3.5 h-3.5" /> 硬件
                         </button>
                     </div>
                 </div>
