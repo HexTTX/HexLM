@@ -19,7 +19,17 @@ const response = {
     reissue_ttl_seconds: null,
     rate_limit_rate: null,
     grace_window_seconds: 0,
-    pin_policy: 'strict'
+    pin_policy: 'strict',
+    free_rebind_quota: 0,
+    rebind_reset_count: 1,
+    rebind_reset_unit: 'month',
+    rebind_overflow: 'purchase',
+    rebind_cost_points: 0,
+    rebind_cost_seconds: 0,
+    device_overflow: 'reject',
+    device_switch_count: 0,
+    device_switch_unit: 'day',
+    rebind_strategy: 'paid'
   },
   limits: {
     rate_limit_rate_default: 60,

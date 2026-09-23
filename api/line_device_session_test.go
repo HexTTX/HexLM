@@ -95,7 +95,17 @@ func TestGetLineDeviceSessionReturnsDefaultsAndLimits(t *testing.T) {
 		"reissue_ttl_seconds": null,
 		"rate_limit_rate": null,
 		"grace_window_seconds": 0,
-		"pin_policy": "strict"
+		"pin_policy": "strict",
+		"free_rebind_quota": 2,
+		"rebind_reset_count": 1,
+		"rebind_reset_unit": "month",
+		"rebind_overflow": "purchase",
+		"rebind_cost_points": 0,
+		"rebind_cost_seconds": 86400,
+		"device_overflow": "reject",
+		"device_switch_count": 10,
+		"device_switch_unit": "day",
+		"rebind_strategy": "mixed"
 	}`, string(raw["line"]))
 	require.JSONEq(t, `{
 		"rate_limit_rate_default": 60,
@@ -260,7 +270,7 @@ func TestUpdateLineDeviceSessionGraceWindowRequiresHardkey(t *testing.T) {
 
 	recorder := patchLine(t, `{"grace_window_seconds": 60}`)
 	require.Equal(t, http.StatusBadRequest, recorder.Code)
-	require.Contains(t, decodeJSONBody(t, recorder)["error"], "硬件狗")
+	require.Contains(t, decodeJSONBody(t, recorder)["error"], "硬件授权")
 }
 
 func TestUpdateLineDeviceSessionGraceWindowBoundariesWithHardkey(t *testing.T) {

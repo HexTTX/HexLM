@@ -131,7 +131,17 @@ const lineDeviceSession = {
     reissue_ttl_seconds: 604800,
     rate_limit_rate: null,
     grace_window_seconds: 0,
-    pin_policy: 'strict'
+    pin_policy: 'strict',
+    free_rebind_quota: 0,
+    rebind_reset_count: 1,
+    rebind_reset_unit: 'month',
+    rebind_overflow: 'purchase',
+    rebind_cost_points: 0,
+    rebind_cost_seconds: 0,
+    device_overflow: 'reject',
+    device_switch_count: 0,
+    device_switch_unit: 'day',
+    rebind_strategy: 'paid'
   },
   limits: {
     rate_limit_rate_default: 60,
@@ -440,15 +450,25 @@ describe('AppInfo', () => {
   })
 
   describe('device & session tab', () => {
-    it('replaces the legacy security tab and loads the line settings', async () => {
+    it('shows the device & session card beside business config and loads the line settings', async () => {
       const wrapper = await mountAppInfo()
 
-      expect(wrapper.text()).toContain('设备会话')
       expect(wrapper.text()).not.toContain('安全防御')
       expect(mockedApiGet).toHaveBeenCalledWith('/lines/app-1')
-      expect(wrapper.find('[data-testid="device-session-panel"]').exists()).toBe(true)
-      expect((wrapper.get('[data-testid="device-session-device-quota"]').element as HTMLInputElement).value).toBe('2')
-      expect(wrapper.find('[data-testid="device-session-not-enforced"]').exists()).toBe(true)
+      const side = wrapper.get('[data-testid="app-config-basic-side"]')
+      expect(side.find('[data-testid="device-session-card"]').exists()).toBe(true)
+      expect(side.text()).toContain('设备会话')
+      expect((wrapper.get('[data-testid="device-session-reissue-ttl"]').element as HTMLInputElement).value).toBe('7')
+    })
+
+    it('leaves the former device tab as an empty in-design placeholder', async () => {
+      const wrapper = await mountAppInfo()
+
+      expect(wrapper.text()).toContain('正在设计')
+      const reserved = wrapper.get('[data-testid="app-config-device-layout"]')
+      expect(reserved.text()).toContain('正在设计中')
+      expect(reserved.find('input').exists()).toBe(false)
+      expect(reserved.find('[data-testid="device-session-card"]').exists()).toBe(false)
     })
 
     it('maps old ?tab=security links to the device tab', async () => {
@@ -462,13 +482,13 @@ describe('AppInfo', () => {
     it('saves only the changed device settings through the line endpoint', async () => {
       const wrapper = await mountAppInfo()
 
-      await wrapper.get('[data-testid="device-session-session-quota"]').setValue('1')
+      await wrapper.get('[data-testid="device-session-rate-limit"]').setValue('120')
       await wrapper.get('[data-testid="device-session-pin-permit"]').trigger('click')
       await buttonByText(wrapper, '保存配置').trigger('click')
       await flushPromises()
 
       expect(mockedApiPatch).toHaveBeenCalledTimes(1)
-      expect(mockedApiPatch).toHaveBeenCalledWith('/lines/app-1', { session_quota: 1, pin_policy: 'permit' })
+      expect(mockedApiPatch).toHaveBeenCalledWith('/lines/app-1', { rate_limit_rate: 120, pin_policy: 'permit' })
       expect(toast.success).toHaveBeenCalledWith('配置已成功保存')
     })
 
@@ -484,7 +504,7 @@ describe('AppInfo', () => {
     it('counts unsaved device settings as changes when discarding', async () => {
       const wrapper = await mountAppInfo()
 
-      await wrapper.get('[data-testid="device-session-device-quota"]').setValue('3')
+      await wrapper.get('[data-testid="device-session-rate-limit"]').setValue('90')
       await buttonByText(wrapper, '放弃更改').trigger('click')
       await flushPromises()
 
@@ -538,13 +558,16 @@ describe('AppInfo', () => {
     expect(wrapper.get('[data-testid="app-config-scroll"]').classes()).toEqual(expect.arrayContaining([
       'overflow-x-hidden'
     ]))
+    // xl: title+id and the tabs list share column 1 (sized by the tabs), so the id badge's
+    // right edge lines up with the tabs row's right edge; description fills column 2 to the full width.
     expect(wrapper.get('[data-testid="app-config-heading-group"]').classes()).toEqual(expect.arrayContaining([
-      'xl:inline-grid',
-      'xl:grid-cols-1'
+      'xl:grid',
+      'xl:w-full',
+      'xl:grid-cols-[auto_1fr]',
+      'xl:gap-y-2'
     ]))
     expect(wrapper.get('[data-testid="app-config-identity"]').classes()).toEqual(expect.arrayContaining([
-      'flex-row',
-      'xl:w-full'
+      'flex-row'
     ]))
     expect(wrapper.get('[data-testid="app-config-title-row"]').classes()).toEqual(expect.arrayContaining([
       'flex-1',
@@ -553,6 +576,10 @@ describe('AppInfo', () => {
     expect(wrapper.get('[data-testid="app-config-app-id"]').classes()).toEqual(expect.arrayContaining([
       'shrink-0'
     ]))
+    // Plain text, right-aligned, no border; shown only in desktop landscape (xl).
+    const description = wrapper.get('[data-testid="app-config-description"]')
+    expect(description.classes()).toEqual(expect.arrayContaining(['truncate', 'text-right', 'hidden', 'xl:block']))
+    expect(description.classes().some(name => name.includes('border'))).toBe(false)
     expect(wrapper.get('[data-testid="app-config-tabs-scroll"]').classes()).toEqual(expect.arrayContaining([
       'overflow-x-auto',
       'xl:overflow-visible'
@@ -565,12 +592,12 @@ describe('AppInfo', () => {
       'xl:w-auto'
     ]))
     expect(wrapper.get('[data-testid="app-config-basic-layout"]').classes()).toContain('lg:grid-cols-2')
-    // Left column stacks business config and the guide; the right column holds the line summary placeholder.
+    // Left column stacks business config and the guide; the right column holds the device & session card.
     const basicMain = wrapper.get('[data-testid="app-config-basic-main"]')
     expect(basicMain.text()).toContain('业务配置')
     expect(basicMain.text()).toContain('配置向导')
-    expect(basicMain.find('[data-testid="app-line-summary-card"]').exists()).toBe(false)
-    expect(wrapper.get('[data-testid="app-config-basic-layout"]').find('[data-testid="app-line-summary-card"]').exists()).toBe(true)
+    expect(basicMain.find('[data-testid="device-session-card"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="app-line-summary-card"]').exists()).toBe(false)
     expect(wrapper.get('[data-testid="app-business-fields-grid"]').classes()).toEqual(expect.arrayContaining([
       'grid-cols-1',
       'sm:grid-cols-2'

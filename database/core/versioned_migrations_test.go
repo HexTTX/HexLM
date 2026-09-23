@@ -35,7 +35,7 @@ import (
 	"gorm.io/gorm"
 )
 
-const expectedMigrationCount = 48
+const expectedMigrationCount = 49
 
 func setupVersionedMigrationTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
@@ -3029,5 +3029,85 @@ func TestLineRiskLevelMigrationSkipsAutoMigratedColumn(t *testing.T) {
 
 	emptyDB := setupVersionedMigrationTestDB(t)
 	require.True(t, skipAlreadyAppliedMigrationStatement(emptyDB, migration, "ALTER TABLE apps ADD COLUMN risk_level VARCHAR(16) NOT NULL DEFAULT 'standard'"))
+	require.False(t, skipAlreadyAppliedMigrationStatement(db, migration, "SELECT 1"))
+}
+
+func TestLineRebindSettingsMigrationIsDefinedForAllDrivers(t *testing.T) {
+	for _, driver := range []string{"sqlite", "mysql", "postgres"} {
+		t.Run(driver, func(t *testing.T) {
+			migrations, err := LoadVersionedMigrations(driver)
+			require.NoError(t, err)
+			require.Len(t, migrations, expectedMigrationCount)
+			migration := migrations[48]
+			require.EqualValues(t, lineRebindSettingsMigrationVersion, migration.Version)
+			require.Equal(t, "line_rebind_settings", migration.Name)
+			for _, column := range migration49AppColumns {
+				require.Contains(t, migration.SQL, "ADD COLUMN "+column+" ")
+			}
+			require.Contains(t, migration.SQL, "free_rebind_quota INT")
+			require.Contains(t, migration.SQL, "rebind_reset_unit VARCHAR(16) NOT NULL DEFAULT 'month'")
+			require.Contains(t, migration.SQL, "rebind_overflow VARCHAR(16) NOT NULL DEFAULT 'purchase'")
+			require.Contains(t, migration.SQL, "device_overflow VARCHAR(16) NOT NULL DEFAULT 'reject'")
+			require.Contains(t, migration.SQL, "device_switch_unit VARCHAR(16) NOT NULL DEFAULT 'day'")
+			require.Contains(t, migration.SQL, "rebind_strategy VARCHAR(16) NOT NULL DEFAULT 'mixed'")
+		})
+	}
+}
+
+func TestLineRebindSettingsMigrationAddsColumnsToLegacyApps(t *testing.T) {
+	db := setupVersionedMigrationTestDB(t)
+	require.NoError(t, db.AutoMigrate(&SchemaMigration{}))
+	require.NoError(t, db.Exec(`CREATE TABLE apps (
+		app_id TEXT PRIMARY KEY,
+		user_id TEXT NOT NULL,
+		login_mode TEXT
+	)`).Error)
+	require.NoError(t, db.Exec(`INSERT INTO apps (app_id, user_id, login_mode) VALUES (?, ?, ?)`, "legacy-line", "owner", "account").Error)
+
+	migrations, err := LoadVersionedMigrations("sqlite")
+	require.NoError(t, err)
+	migration := migrations[48]
+	require.EqualValues(t, lineRebindSettingsMigrationVersion, migration.Version)
+	require.NoError(t, applySQLiteVersionedMigrationForTest(db, migration))
+	require.NoError(t, applySQLiteVersionedMigrationForTest(db, migration))
+
+	var row struct {
+		FreeRebindQuota   int
+		RebindResetCount  int
+		RebindResetUnit   string
+		RebindOverflow    string
+		RebindCostPoints  int
+		RebindCostSeconds int
+		DeviceOverflow    string
+		DeviceSwitchCount int
+		DeviceSwitchUnit  string
+		RebindStrategy    string
+	}
+	require.NoError(t, db.Table("apps").Where("app_id = ?", "legacy-line").Take(&row).Error)
+	require.Equal(t, 2, row.FreeRebindQuota)
+	require.Equal(t, 1, row.RebindResetCount)
+	require.Equal(t, "month", row.RebindResetUnit)
+	require.Equal(t, "purchase", row.RebindOverflow)
+	require.Zero(t, row.RebindCostPoints)
+	require.Equal(t, 86400, row.RebindCostSeconds)
+	require.Equal(t, "reject", row.DeviceOverflow)
+	require.Equal(t, 10, row.DeviceSwitchCount)
+	require.Equal(t, "day", row.DeviceSwitchUnit)
+	require.Equal(t, "mixed", row.RebindStrategy)
+}
+
+func TestLineRebindSettingsMigrationSkipsAutoMigratedColumns(t *testing.T) {
+	db := setupVersionedMigrationTestDB(t)
+	require.NoError(t, db.AutoMigrate(&models.App{}))
+
+	migrations, err := LoadVersionedMigrations("mysql")
+	require.NoError(t, err)
+	migration := migrations[48]
+	for _, statement := range splitMigrationStatements(migration.SQL) {
+		require.True(t, skipAlreadyAppliedMigrationStatement(db, migration, statement), statement)
+	}
+
+	emptyDB := setupVersionedMigrationTestDB(t)
+	require.True(t, skipAlreadyAppliedMigrationStatement(emptyDB, migration, "ALTER TABLE apps ADD COLUMN free_rebind_quota INT NOT NULL DEFAULT 2"))
 	require.False(t, skipAlreadyAppliedMigrationStatement(db, migration, "SELECT 1"))
 }

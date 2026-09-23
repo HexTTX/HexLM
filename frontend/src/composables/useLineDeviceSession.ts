@@ -16,6 +16,16 @@ const EMPTY_SETTINGS: LineDeviceSessionSettings = {
     rate_limit_rate: null,
     grace_window_seconds: 0,
     pin_policy: 'strict',
+    free_rebind_quota: 2,
+    rebind_reset_count: 1,
+    rebind_reset_unit: 'month',
+    rebind_overflow: 'purchase',
+    rebind_cost_points: 0,
+    rebind_cost_seconds: 86400,
+    device_overflow: 'reject',
+    device_switch_count: 10,
+    device_switch_unit: 'day',
+    rebind_strategy: 'mixed',
 };
 
 function pickSettings(source: LineDeviceSessionSettings): LineDeviceSessionSettings {
@@ -26,6 +36,16 @@ function pickSettings(source: LineDeviceSessionSettings): LineDeviceSessionSetti
         rate_limit_rate: source.rate_limit_rate,
         grace_window_seconds: source.grace_window_seconds,
         pin_policy: source.pin_policy,
+        free_rebind_quota: source.free_rebind_quota,
+        rebind_reset_count: source.rebind_reset_count,
+        rebind_reset_unit: source.rebind_reset_unit,
+        rebind_overflow: source.rebind_overflow,
+        rebind_cost_points: source.rebind_cost_points,
+        rebind_cost_seconds: source.rebind_cost_seconds,
+        device_overflow: source.device_overflow,
+        device_switch_count: source.device_switch_count,
+        device_switch_unit: source.device_switch_unit,
+        rebind_strategy: source.rebind_strategy,
     };
 }
 

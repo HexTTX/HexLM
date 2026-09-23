@@ -53,7 +53,7 @@ const onKeydown = (event: KeyboardEvent) => {
         role="radiogroup"
         :aria-labelledby="props.ariaLabelledby"
         :data-testid="props.dataTestId"
-        class="relative grid rounded-lg border border-border/60 bg-background/40 p-1"
+        class="relative grid h-9 rounded-lg border border-border/60 bg-background/40 p-1"
         :style="{ gridTemplateColumns: `repeat(${props.options.length}, minmax(0, 1fr))` }"
         @keydown="onKeydown"
     >
@@ -72,7 +72,7 @@ const onKeydown = (event: KeyboardEvent) => {
             :tabindex="index === selectedIndex ? 0 : -1"
             :data-testid="`${props.dataTestId}-${option.value}`"
             :class="cn(
-                'relative z-10 flex h-7 w-full items-center justify-center gap-1.5 rounded-md px-2 text-xs font-bold transition-colors',
+                'relative z-10 flex h-full w-full items-center justify-center gap-1.5 rounded-md px-2 text-xs font-bold transition-colors',
                 index === selectedIndex ? 'text-primary' : 'text-muted-foreground hover:text-foreground'
             )"
             @click="select(option.value)"

@@ -85,6 +85,7 @@ const (
 	lineDeviceSessionSettingsMigrationVersion               int64 = 46
 	lineEnterpriseEnabledMigrationVersion                   int64 = 47
 	lineRiskLevelMigrationVersion                           int64 = 48
+	lineRebindSettingsMigrationVersion                      int64 = 49
 	shopProductMaximumQuantityMigrationVersion              int64 = 32
 )
 
@@ -456,6 +457,7 @@ var migrationStatementSkippers = map[int64]migrationStatementSkipper{
 	lineDeviceSessionSettingsMigrationVersion:               skipRecentMigrationStatement,
 	lineEnterpriseEnabledMigrationVersion:                   skipRecentMigrationStatement,
 	lineRiskLevelMigrationVersion:                           skipRecentMigrationStatement,
+	lineRebindSettingsMigrationVersion:                      skipRecentMigrationStatement,
 	productLegacyRestrictionRecoveryMigrationVersion:        skipRecentMigrationStatement,
 	cloudConfigReconciliationRecoveryMigrationVersion:       skipRecentMigrationStatement,
 	40: skipRecentMigrationStatement,
@@ -512,6 +514,7 @@ var recentMigrationStatementSkippers = map[int64]normalizedMigrationStatementSki
 	lineDeviceSessionSettingsMigrationVersion:               skipMigration46Statement,
 	lineEnterpriseEnabledMigrationVersion:                   skipMigration47Statement,
 	lineRiskLevelMigrationVersion:                           skipMigration48Statement,
+	lineRebindSettingsMigrationVersion:                      skipMigration49Statement,
 	productLegacyRestrictionRecoveryMigrationVersion:        skipMigration43Statement,
 	cloudConfigReconciliationRecoveryMigrationVersion:       skipMigration42Statement,
 	40: skipMigration40Statement,
@@ -605,6 +608,31 @@ func skipMigration48Statement(db *gorm.DB, normalized string) bool {
 		return true
 	}
 	return db.Migrator().HasColumn(&models.App{}, "risk_level")
+}
+
+// migration49AppColumns lists the per-line rebind and multi-device overflow
+// columns added by 000049.
+// AutoMigrate may create them before the versioned baseline runs, so each ADD
+// COLUMN is skipped when the column already exists.
+var migration49AppColumns = []string{
+	"free_rebind_quota", "rebind_reset_count", "rebind_reset_unit",
+	"rebind_overflow", "rebind_cost_points", "rebind_cost_seconds",
+	"device_overflow", "device_switch_count", "device_switch_unit", "rebind_strategy",
+}
+
+func skipMigration49Statement(db *gorm.DB, normalized string) bool {
+	if !strings.HasPrefix(normalized, "alter table apps add column ") {
+		return false
+	}
+	if !db.Migrator().HasTable(&models.App{}) {
+		return true
+	}
+	for _, column := range migration49AppColumns {
+		if strings.HasPrefix(normalized, "alter table apps "+migrationAddColumnPrefix+column+" ") {
+			return db.Migrator().HasColumn(&models.App{}, column)
+		}
+	}
+	return false
 }
 
 func skipMigration42Statement(db *gorm.DB, normalized string) bool {

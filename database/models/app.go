@@ -116,6 +116,20 @@ type App struct {
 	GraceWindowSeconds int    `gorm:"not null;default:0;column:grace_window_seconds" json:"grace_window_seconds"` // Offline grace for hardware-key lines only
 	PinPolicy          string `gorm:"not null;default:'strict';size:10;column:pin_policy" json:"pin_policy"`      // strict or permit
 
+	// Rebind (device switch) settings per software line. They are stored and
+	// exposed through the admin API only; client unbind still follows
+	// bind_device/default_unbind_quota/unbind_cost/unbind_cost_time/max_unbinds_daily.
+	FreeRebindQuota   int    `gorm:"not null;default:2;column:free_rebind_quota" json:"free_rebind_quota"`               // Free device switches per reset period (single-device mode)
+	RebindResetCount  int    `gorm:"not null;default:1;column:rebind_reset_count" json:"rebind_reset_count"`             // Reset period length, in RebindResetUnit
+	RebindResetUnit   string `gorm:"not null;default:'month';size:16;column:rebind_reset_unit" json:"rebind_reset_unit"` // month|quarter|year
+	RebindOverflow    string `gorm:"not null;default:'purchase';size:16;column:rebind_overflow" json:"rebind_overflow"`  // deduct|purchase: what happens after free switches are used up
+	RebindCostPoints  int    `gorm:"not null;default:0;column:rebind_cost_points" json:"rebind_cost_points"`             // Deducted per switch on point-billed lines
+	RebindCostSeconds int    `gorm:"not null;default:86400;column:rebind_cost_seconds" json:"rebind_cost_seconds"`       // Deducted per switch on time-billed lines
+	DeviceOverflow    string `gorm:"not null;default:'reject';size:16;column:device_overflow" json:"device_overflow"`    // reject|evict: what a new device login does once the multi-device cap is full
+	DeviceSwitchCount int    `gorm:"not null;default:10;column:device_switch_count" json:"device_switch_count"`          // Minimum gap between device swaps once the multi-device cap is full, in DeviceSwitchUnit; 0 = no limit
+	DeviceSwitchUnit  string `gorm:"not null;default:'day';size:16;column:device_switch_unit" json:"device_switch_unit"` // day|week|month
+	RebindStrategy    string `gorm:"not null;default:'mixed';size:16;column:rebind_strategy" json:"rebind_strategy"`     // free|paid|mixed: free switches only, paid switches only, or free first then paid
+
 	// EnterpriseEnabled records whether this software line accepts enterprise
 	// (floating-seat) authorization. It is stored only; the client protocol does
 	// not read it yet.

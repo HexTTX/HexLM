@@ -30,7 +30,6 @@ type RiskLevel = 'relaxed' | 'standard' | 'strict';
 
 interface Props {
     name?: string;
-    description?: string;
     appId?: string;
     billingMode?: string;
     billingModeAnimation: string;
@@ -133,12 +132,6 @@ const currentRiskLevel = (): RiskLevel => {
                         </TooltipButton>
                     </div>
                 </div>
-            </div>
-
-            <div v-if="props.description?.trim()" class="rounded-lg border border-border/50 bg-muted/10 px-3 py-2">
-                <p class="whitespace-pre-line text-xs leading-relaxed text-muted-foreground">
-                    {{ props.description }}
-                </p>
             </div>
 
             <!-- Billing : authorization = 35 : 65 from sm up; stacked on phones. -->

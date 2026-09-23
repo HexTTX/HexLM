@@ -27,6 +27,8 @@ describe('SegmentedSlider', () => {
     const wrapper = mountSlider()
 
     expect(wrapper.get('[role="radiogroup"]').classes()).toEqual(expect.arrayContaining(['rounded-lg', 'border', 'p-1']))
+    // Same height as an h-9 input so the slider lines up with inputs in a form row.
+    expect(wrapper.get('[role="radiogroup"]').classes()).toContain('h-9')
     for (const value of ['relaxed', 'standard', 'strict']) {
       expect(wrapper.get(`[data-testid="risk-${value}"]`).classes().some(name => name.startsWith('border'))).toBe(false)
     }

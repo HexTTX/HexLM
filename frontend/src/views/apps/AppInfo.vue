@@ -20,8 +20,7 @@ import { useRoute, useRouter } from 'vue-router';
 import api from '@/lib/axios';
 import AppBusinessConfigCard from './components/AppBusinessConfigCard.vue';
 import AppConfigGuideCard from './components/AppConfigGuideCard.vue';
-import AppDeviceSessionPanel from './components/AppDeviceSessionPanel.vue';
-import AppLineSummaryCard from './components/AppLineSummaryCard.vue';
+import AppDeviceSessionCard from './components/AppDeviceSessionCard.vue';
 import AppInfoFooterBar from './components/AppInfoFooterBar.vue';
 import AppExtensionFeaturesCard from './components/AppExtensionFeaturesCard.vue';
 import AppInfoHelpDialog from './components/AppInfoHelpDialog.vue';
@@ -32,9 +31,10 @@ import AppVersionKeyDialog from './components/AppVersionKeyDialog.vue';
 import ConfirmDeleteDialog from '@/components/ConfirmDeleteDialog.vue';
 import ListLoadingState from '@/components/ListLoadingState.vue';
 import ListErrorState from '@/components/ListErrorState.vue';
+import ListEmptyState from '@/components/ListEmptyState.vue';
 import { Badge } from '@/components/ui/badge';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Zap, Settings2, Smartphone, Target, Package } from 'lucide-vue-next';
+import { Zap, Settings2, PencilRuler, Target, Package } from 'lucide-vue-next';
 import { useLineDeviceSession } from '@/composables/useLineDeviceSession';
 import { useClipboard } from '@vueuse/core';
 import { dialogInputClass, dialogSelectTriggerClass, dialogTextareaClass } from '@/lib/dialogFormStyles';
@@ -259,8 +259,8 @@ const helpInfo = {
     device: {
         title: '设备会话说明',
         content: [
-            '【设备名额】\n\n• 可绑设备数：一个身份最多绑定几台设备，按服务端签发的设备链计；企业身份的设备数由企业席位管理，不受此限。\n• 同时在线数：同时允许几台设备在线；留空即不设硬性上限。填 1 表示“绑几台随你，一次只能用一台”，第二台登录会顶掉第一台，而不是拒绝新登录。\n\n提示：顶号比拒绝更安全，盗用者登录时真用户会立刻发现自己被踢。',
-            '【会话节奏】\n\n• 重输口令间隔：到期后用户需重新输入口令。留空使用平台默认，不能设为无限；财务医疗类可以调紧，单机工具可以放宽。\n• 会话限速：每个会话每分钟允许的日常请求数，心跳不计；留空使用平台默认，不能超过平台上限。\n• 离线宽限：断网后还能继续使用多久，默认 0（断网即停），最长 30 天；只对硬件狗登录有意义。改小后下次握手即生效。',
+            '【会话节奏】\n\n• 绝对超时：从首次登录起算的硬上限，心跳保活和会话重建都不能延长，到期后用户需重新输入口令。留空使用平台默认，不能设为无限；财务医疗类可以调紧，单机工具可以放宽。\n• 会话限速：每个会话每分钟允许的日常请求数，心跳不计；留空使用平台默认，不能超过平台上限。\n• 硬件-离线宽限：断网后还能继续使用多久，默认 0（断网即停），最长 30 天；只对硬件狗登录有意义。改小后下次握手即生效。',
+            '【个人-设备限制】\n\n• 单机 / 多机：单机只绑一台设备；多机最多绑定「多机上限」台，满额后新设备登录按超出机制处理：拒绝新机，或踢掉最早的一台。设备绑满后换进新设备算一次换机，只退出登录不会空出名额。\n• 换机策略：免费——每个周期内限次免费换机，用完即拒绝；付费——每次换机都付费（扣费转绑按收费模式扣点数或时长，买卡转绑需使用换绑卡）；混合——先用免费次数，用完再付费。踢旧迎新只能选免费。\n• 免费换机规则：「每 N 月/季/年可免费换 M 次，两次至少间隔 X」。周期按自然月、季、年计算（每月 1 日、每季首日、每年 1 月 1 日重置）；换机间隔填 0 为不限制，且不能长到周期内的免费次数用不完（如每月 3 次，间隔最多 10 天）。付费换机不受间隔限制，也不占免费次数。',
             '【证书锁定】\n\n• 严格（默认）：客户端只接受预期的服务端证书，证书不符直接拒绝。\n• 宽松：客户网络里有证书代理等特殊环境时才使用。\n\n注意：设备会话配置目前只保存，新协议上线后才会生效；在此之前客户端仍按旧版规则校验。'
         ]
     },
@@ -1001,7 +1001,7 @@ const toggleTrialLimit = (v: boolean) => {
 const guideTips = [
     '建议全开登录方式，以满足不同用户群体的需求',
     '计时模式适合订阅制，计点模式适合按次付费',
-    '同时在线数填 1，新登录会顶掉旧的，比直接拒绝更安全',
+    '绝对超时从首次登录起算，心跳和会话重建都不能延长',
     '设备会话配置目前只保存，新协议上线后才会生效',
 ];
 const currentTipIndex = ref(0);
@@ -1034,15 +1034,24 @@ onUnmounted(() => {
         <div v-else-if="app" :ref="appInfoScrollbarAlignment.setScrollContainer" data-testid="app-config-scroll" class="flex-1 overflow-y-auto overflow-x-hidden p-3 md:p-4 animate-in fade-in duration-300">
             <div :ref="appInfoScrollbarAlignment.setContentContainer" data-testid="app-config-content" class="space-y-3">
             <Tabs :modelValue="currentTab" class="w-full">
-                <div data-testid="app-config-heading-group" class="xl:inline-grid xl:grid-cols-1">
+                <!-- xl: two columns (title+id | description) over two rows, the first column driven by the
+                     tabs row's own width, so the software-id badge lines up with the tabs' right edge and the
+                     description fills the rest of the row out to the full width. Below xl: plain stacked rows. -->
+                <div data-testid="app-config-heading-group" class="xl:grid xl:w-full xl:grid-cols-[auto_1fr] xl:items-center xl:gap-x-2 xl:gap-y-2">
                     <!-- 终端标识 -->
-                    <div data-testid="app-config-identity" class="flex flex-row items-center gap-2 opacity-70 mb-2 xl:w-full">
+                    <div data-testid="app-config-identity" class="flex flex-row items-center gap-2 opacity-70 mb-2 xl:mb-0">
                         <div data-testid="app-config-title-row" class="flex flex-1 min-w-0 items-center gap-2">
                             <Settings2 class="w-4 h-4 shrink-0 text-primary" />
                             <h2 class="min-w-0 truncate text-xs font-bold tracking-widest uppercase">配置管理: {{ form.name }}</h2>
                         </div>
                         <Badge data-testid="app-config-app-id" variant="secondary" class="max-w-[8rem] shrink-0 truncate font-mono text-[10px] h-4">{{ app.app_id }}</Badge>
                     </div>
+                    <span
+                        v-if="form.description?.trim()"
+                        data-testid="app-config-description"
+                        :title="form.description"
+                        class="hidden min-w-0 truncate text-right text-[10px] text-muted-foreground xl:block"
+                    >{{ form.description }}</span>
 
                     <div data-testid="app-config-tabs-scroll" class="mb-4 overflow-x-auto overflow-y-hidden pb-1 xl:overflow-visible">
                     <TabsList data-testid="app-config-tabs-list" class="grid h-10 w-full grid-cols-4 border xl:inline-flex xl:w-auto xl:min-w-max">
@@ -1050,7 +1059,7 @@ onUnmounted(() => {
                             <Zap class="w-4 h-4 mr-1 sm:mr-2" /> 基础配置
                         </TabsTrigger>
                         <TabsTrigger value="device" class="justify-center shrink-0 text-xs sm:text-sm px-2 sm:px-3 py-1 h-8 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-none transition-all" @click="switchTab('device')">
-                            <Smartphone class="w-4 h-4 mr-1 sm:mr-2" /> 设备会话
+                            <PencilRuler class="w-4 h-4 mr-1 sm:mr-2" /> 正在设计
                         </TabsTrigger>
                         <TabsTrigger value="trial" class="justify-center shrink-0 text-xs sm:text-sm px-2 sm:px-3 py-1 h-8 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-none transition-all" @click="switchTab('trial')">
                             <Target class="w-4 h-4 mr-1 sm:mr-2" /> 营销策略
@@ -1066,7 +1075,6 @@ onUnmounted(() => {
                     <div data-testid="app-config-basic-main" class="min-w-0 space-y-4">
                         <AppBusinessConfigCard
                             :name="form.name"
-                            :description="form.description"
                             :app-id="app?.app_id"
                             :billing-mode="form.billing_mode"
                             :billing-mode-animation="billingModeAnimation"
@@ -1086,27 +1094,29 @@ onUnmounted(() => {
                         />
                         <AppConfigGuideCard :tips="guideTips" :current-index="currentTipIndex" />
                     </div>
-                    <AppLineSummaryCard />
+                    <div data-testid="app-config-basic-side" class="min-w-0 space-y-4">
+                        <ListLoadingState v-if="deviceSession.loading.value" class="py-12" message="正在加载设备会话配置..." />
+                        <ListErrorState
+                            v-else-if="deviceSession.loadError.value"
+                            title="设备会话配置暂时不可用"
+                            :message="deviceSession.loadError.value"
+                            @retry="app && loadDeviceSession(app.app_id)"
+                        />
+                        <AppDeviceSessionCard
+                            v-else
+                            :settings="deviceSession.draft"
+                            :limits="deviceSession.limits.value"
+                            :supports-grace-window="loginModeList.includes('hardkey')"
+                            :billing-mode="form.billing_mode ?? ''"
+                            @update:field="deviceSession.update"
+                            @show-help="showHelp('device')"
+                        />
+                    </div>
                 </TabsContent>
 
-                <!-- Device & session tab -->
+                <!-- Reserved tab: content is still being designed. -->
                 <TabsContent value="device" data-testid="app-config-device-layout" class="mt-0">
-                    <ListLoadingState v-if="deviceSession.loading.value" class="py-12" message="正在加载设备会话配置..." />
-                    <ListErrorState
-                        v-else-if="deviceSession.loadError.value"
-                        title="设备会话配置暂时不可用"
-                        :message="deviceSession.loadError.value"
-                        @retry="app && loadDeviceSession(app.app_id)"
-                    />
-                    <AppDeviceSessionPanel
-                        v-else
-                        :settings="deviceSession.draft"
-                        :limits="deviceSession.limits.value"
-                        :enforced="deviceSession.enforced.value"
-                        :supports-grace-window="loginModeList.includes('hardkey')"
-                        @update:field="deviceSession.update"
-                        @show-help="showHelp('device', $event)"
-                    />
+                    <ListEmptyState :icon="PencilRuler" message="正在设计中" />
                 </TabsContent>
 
                 <!-- Trial Tab -->
