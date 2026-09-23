@@ -825,6 +825,93 @@ describe('DashboardOverview', () => {
     expect(push).toHaveBeenCalledWith('/apps/announcement?id=app-active')
   })
 
+  describe('app status toggle', () => {
+    beforeEach(() => {
+      mockedApiGet.mockImplementation((url: string) => {
+        if (typeof url === 'string' && url.includes('/dashboard/trends')) {
+          return Promise.resolve({ data: trendData })
+        }
+        return Promise.resolve({ data: structuredClone(adminApps) })
+      })
+    })
+
+    const disableDialog = (wrapper: ReturnType<typeof mount>) =>
+      wrapper.find('[data-testid="dashboard-app-disable-confirm-dialog"]')
+
+    it('asks for confirmation before disabling and shows the online count', async () => {
+      setUser('admin')
+      const wrapper = await mountDashboard()
+
+      await wrapper.get('[data-testid="dashboard-app-status-toggle-app-active"]').trigger('click')
+      await flushPromises()
+
+      expect(mockedApiPut).not.toHaveBeenCalled()
+      expect(disableDialog(wrapper).exists()).toBe(true)
+      expect(wrapper.get('[data-testid="dashboard-app-disable-confirm-title"]').text()).toContain('确认禁用')
+      expect(disableDialog(wrapper).text()).toContain('确定要对「Active App」执行禁用操作')
+      expect(wrapper.get('[data-testid="dashboard-app-disable-confirm-aside"]').text()).toMatch(/当前在线\s*34\s*人/)
+      expect(wrapper.get('[data-testid="dashboard-app-disable-confirm-panel"]').text()).not.toContain('当前在线')
+
+      await buttonByText(wrapper, '确认禁用').trigger('click')
+      await flushPromises()
+
+      expect(mockedApiPut).toHaveBeenCalledWith('/apps/app-active/status', { status: 'inactive' })
+      expect(toast.disabled).toHaveBeenCalledWith('Active App已禁用')
+      expect(disableDialog(wrapper).exists()).toBe(false)
+      expect(wrapper.get('[data-testid="dashboard-app-status-toggle-app-active"]').text()).toContain('启用')
+    })
+
+    it('keeps the app active when the disable confirmation is cancelled', async () => {
+      setUser('admin')
+      const wrapper = await mountDashboard()
+
+      await wrapper.get('[data-testid="dashboard-app-status-toggle-app-active"]').trigger('click')
+      await flushPromises()
+      await buttonByText(wrapper, '取消').trigger('click')
+      await flushPromises()
+
+      expect(mockedApiPut).not.toHaveBeenCalled()
+      expect(disableDialog(wrapper).exists()).toBe(false)
+      expect(wrapper.get('[data-testid="dashboard-app-status-toggle-app-active"]').text()).toContain('禁用')
+    })
+
+    it('keeps the dialog open and the app active when disabling fails', async () => {
+      setUser('admin')
+      mockedApiPut.mockRejectedValueOnce({ response: { data: { error: '服务暂不可用' } } })
+      const wrapper = await mountDashboard()
+
+      await wrapper.get('[data-testid="dashboard-app-status-toggle-app-active"]').trigger('click')
+      await flushPromises()
+      await buttonByText(wrapper, '确认禁用').trigger('click')
+      await flushPromises()
+
+      expect(toast.error).toHaveBeenCalledWith('服务暂不可用')
+      expect(disableDialog(wrapper).exists()).toBe(true)
+      expect(wrapper.get('[data-testid="dashboard-app-status-toggle-app-active"]').text()).toContain('禁用')
+    })
+
+    it('enables an inactive app immediately without confirmation', async () => {
+      setUser('admin')
+      const wrapper = await mountDashboard()
+
+      await wrapper.get('[data-testid="dashboard-app-status-toggle-app-inactive"]').trigger('click')
+      await flushPromises()
+
+      expect(disableDialog(wrapper).exists()).toBe(false)
+      expect(mockedApiPut).toHaveBeenCalledWith('/apps/app-inactive/status', { status: 'active' })
+      expect(toast.enabled).toHaveBeenCalledWith('Inactive App已启用')
+    })
+
+    it('uses theme tokens instead of palette colors for the active toggle', async () => {
+      setUser('admin')
+      const wrapper = await mountDashboard()
+
+      const toggle = wrapper.get('[data-testid="dashboard-app-status-toggle-app-active"]')
+      expect(toggle.classes()).toContain('text-primary')
+      expect(toggle.classes().some(name => name.includes('green'))).toBe(false)
+    })
+  })
+
   it('navigates from online user status to session monitor', async () => {
     setUser('admin')
     mockedApiGet.mockImplementation((url: string) => {
@@ -1028,29 +1115,67 @@ describe('DashboardOverview', () => {
     await buttonByText(wrapper, '删除').trigger('click')
     await flushPromises()
 
-    const normalizedText = wrapper.text().replace(/\s+/g, '')
-    expect(normalizedText).toContain('此操作不可逆，删除后无法从系统内恢复；')
-    expect(normalizedText).toContain('删除应用ActiveApp会同时清除授权数据、激活码和用户记录。')
-    expect(normalizedText).toContain('风险提示')
-    expect(normalizedText).not.toContain('请确认删除范围并完成下方校验。')
+    // Same confirmation structure as the disable dialog: title, description row with aside, notice panel.
+    expect(wrapper.get('[data-testid="dashboard-app-delete-confirm-title"]').text()).toContain('确认删除')
+    expect(wrapper.get('[data-testid="dashboard-app-delete-confirm-description-row"]').text()).toContain('确定要对「Active App」执行删除操作')
+    expect(wrapper.get('[data-testid="dashboard-app-delete-confirm-aside"]').text()).toMatch(/共\s*1200\s*名用户/)
+    expect(wrapper.get('[data-testid="dashboard-app-delete-confirm-panel"]').text()).toContain('授权与用户数据一并清除，不可恢复')
     expect(wrapper.get('label[for="dashboard-delete-confirmation"]').text()).toContain('请输入')
     expect(wrapper.find('#dashboard-delete-confirmation').exists()).toBe(true)
+
+    const confirmDeleteButton = buttonByText(wrapper, '确认删除')
+    expect(confirmDeleteButton.attributes('disabled')).toBeDefined()
 
     const fillButton = wrapper.get('button[aria-label="填入应用名称"]')
     await fillButton.trigger('click')
     await flushPromises()
 
     expect((inputByPlaceholder(wrapper, '输入应用名称...').element as HTMLInputElement).value).toBe('Active App')
+    expect(buttonByText(wrapper, '确认删除').attributes('disabled')).toBeUndefined()
 
-    const confirmDeleteButton = wrapper.findAll('button').find(item =>
-      item.text().trim() === '删除' && item.attributes('aria-label') !== '删除应用'
-    )
-    if (!confirmDeleteButton) throw new Error('Confirm delete button not found')
-    await confirmDeleteButton.trigger('click')
+    await buttonByText(wrapper, '确认删除').trigger('click')
     await flushPromises()
 
     expect(mockedApiDelete).toHaveBeenCalledWith('/apps/app-active')
     expect(toast.deleted).toHaveBeenCalledWith('应用已删除')
+    expect(wrapper.find('[data-testid="dashboard-app-delete-confirm-dialog"]').exists()).toBe(false)
+  })
+
+  it('keeps delete disabled for a mismatched name and closes cleanly on cancel', async () => {
+    setUser('admin')
+    const wrapper = await mountDashboard()
+
+    await buttonByText(wrapper, '管理').trigger('click')
+    await buttonByText(wrapper, '删除').trigger('click')
+    await flushPromises()
+
+    await inputByPlaceholder(wrapper, '输入应用名称...').setValue('Active')
+    await inputByPlaceholder(wrapper, '输入应用名称...').trigger('keyup.enter')
+    await flushPromises()
+
+    expect(buttonByText(wrapper, '确认删除').attributes('disabled')).toBeDefined()
+    expect(mockedApiDelete).not.toHaveBeenCalled()
+
+    await buttonByText(wrapper, '取消').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="dashboard-app-delete-confirm-dialog"]').exists()).toBe(false)
+  })
+
+  it('keeps the delete dialog open when deletion fails', async () => {
+    setUser('admin')
+    mockedApiDelete.mockRejectedValueOnce({ response: { data: { error: '应用仍有订单' } } })
+    const wrapper = await mountDashboard()
+
+    await buttonByText(wrapper, '管理').trigger('click')
+    await buttonByText(wrapper, '删除').trigger('click')
+    await flushPromises()
+    await wrapper.get('button[aria-label="填入应用名称"]').trigger('click')
+    await buttonByText(wrapper, '确认删除').trigger('click')
+    await flushPromises()
+
+    expect(toast.error).toHaveBeenCalledWith('应用仍有订单')
+    expect(wrapper.find('[data-testid="dashboard-app-delete-confirm-dialog"]').exists()).toBe(true)
   })
 
   it('shows create error and keeps dialog open when app creation fails', async () => {

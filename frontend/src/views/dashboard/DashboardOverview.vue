@@ -39,6 +39,7 @@ import { useUserStore } from '@/stores/user';
 import { useAppStore } from '@/stores/app';
 import ThemedTooltipText from '@/components/ThemedTooltipText.vue';
 import FilterTabs from '@/components/FilterTabs.vue';
+import ActionConfirmDialog from '@/components/ActionConfirmDialog.vue';
 import { getErrorMessage } from '@/utils/errors';
 
 const DashboardEChart = defineAsyncComponent(() => import('./components/DashboardEChart.vue'));
@@ -224,17 +225,51 @@ const toggleCheck = (appId: string) => {
 };
 
 // 应用状态切换
-const toggleAppStatus = async (app: App) => {
-    const newStatus = app.status === 'active' ? 'inactive' : 'active';
+// Disabling drops every online session of the line, so it needs a confirmation;
+// enabling only restores service and switches immediately.
+const disableTarget = ref<App | null>(null);
+const disablingApp = ref(false);
+
+const DISABLE_NOTICE = '在线用户立即掉线，启用前无法登录';
+
+const enableApp = async (app: App) => {
     const oldStatus = app.status;
-    app.status = newStatus;
+    app.status = 'active';
     try {
-        await api.put(`/apps/${app.app_id}/status`, { status: newStatus });
-        if (newStatus === 'active') toast.enabled(`${app.name}已启用`);
-        else toast.disabled(`${app.name}已禁用`);
-    } catch {
+        await api.put(`/apps/${app.app_id}/status`, { status: 'active' });
+        toast.enabled(`${app.name}已启用`);
+    } catch (err: unknown) {
         app.status = oldStatus;
-        toast.error('状态切换失败');
+        toast.error(getErrorMessage(err, '状态切换失败'));
+    }
+};
+
+const toggleAppStatus = (app: App) => {
+    if (app.status === 'active') {
+        disableTarget.value = app;
+        return;
+    }
+    void enableApp(app);
+};
+
+const closeDisableDialog = (open: boolean) => {
+    if (open || disablingApp.value) return;
+    disableTarget.value = null;
+};
+
+const confirmDisableApp = async () => {
+    const app = disableTarget.value;
+    if (!app || disablingApp.value) return;
+    disablingApp.value = true;
+    try {
+        await api.put(`/apps/${app.app_id}/status`, { status: 'inactive' });
+        app.status = 'inactive';
+        toast.disabled(`${app.name}已禁用`);
+        disableTarget.value = null;
+    } catch (err: unknown) {
+        toast.error(getErrorMessage(err, '状态切换失败'));
+    } finally {
+        disablingApp.value = false;
     }
 };
 
@@ -1084,15 +1119,15 @@ const handleCreateApp = async () => {
 
 // 删除应用
 const manageMode = ref(false);
-const isDeleteDialogOpen = ref(false);
 const deleting = ref(false);
+// The delete dialog is mounted only while a target exists (same pattern as the disable dialog).
 const appToDelete = ref<App | null>(null);
 const deleteConfirmInput = ref('');
+const DELETE_NOTICE = '授权与用户数据一并清除，不可恢复';
 
 const confirmDeleteApp = (app: App) => {
     appToDelete.value = app;
     deleteConfirmInput.value = '';
-    isDeleteDialogOpen.value = true;
 };
 
 const resetDeleteDialogState = () => {
@@ -1101,12 +1136,18 @@ const resetDeleteDialogState = () => {
     deleting.value = false;
 };
 
+const closeDeleteDialog = (open: boolean) => {
+    if (open || deleting.value) return;
+    resetDeleteDialogState();
+};
+
 const handleDeleteApp = async () => {
-    if (!appToDelete.value || deleteConfirmInput.value !== appToDelete.value.name) return;
+    const target = appToDelete.value;
+    if (!target || deleting.value || deleteConfirmInput.value !== target.name) return;
     deleting.value = true;
     try {
-        await api.delete(`/apps/${appToDelete.value.app_id}`);
-        const deletedAppId = appToDelete.value.app_id;
+        await api.delete(`/apps/${target.app_id}`);
+        const deletedAppId = target.app_id;
         apps.value = apps.value.filter(a => a.app_id !== deletedAppId);
         appStore.removeApp(deletedAppId);
         const s = new Set(checkedAppIds.value);
@@ -1114,7 +1155,6 @@ const handleDeleteApp = async () => {
         checkedAppIds.value = s;
         saveCheckedApps();
         toast.deleted('应用已删除');
-        isDeleteDialogOpen.value = false;
         resetDeleteDialogState();
     } catch (error: unknown) {
         toast.error(getErrorMessage(error, '删除失败'));
@@ -1479,7 +1519,8 @@ const handleDeleteApp = async () => {
                                                     <Tooltip v-if="!isAgent">
                                                         <TooltipTrigger as-child>
                                                             <Button variant="ghost" size="sm"
-                                                                :class="cn('h-7 w-7 justify-center gap-1 px-1.5 text-[11px] flex-shrink-0 sm:w-auto', app.status === 'active' ? 'text-green-500 hover:text-green-600' : 'text-muted-foreground hover:text-foreground')"
+                                                                :class="cn('h-7 w-7 justify-center gap-1 px-1.5 text-[11px] flex-shrink-0 sm:w-auto', app.status === 'active' ? 'text-primary hover:text-primary/80' : 'text-muted-foreground hover:text-foreground')"
+                                                                :data-testid="`dashboard-app-status-toggle-${app.app_id}`"
                                                                 :aria-label="app.status === 'active' ? '禁用应用' : '启用应用'"
                                                                 @click="toggleAppStatus(app)">
                                                                 <Power class="w-3 h-3" />
@@ -1663,60 +1704,64 @@ const handleDeleteApp = async () => {
         </DialogContent>
     </Dialog>
 
+    <!-- Mounted only while a target exists (same as UserList overlays), so the exit phase never renders an empty name. -->
+    <ActionConfirmDialog
+        v-if="disableTarget"
+        :open="true"
+        title="确认禁用"
+        :description="`确定要对「${disableTarget.name}」执行禁用操作`"
+        :notice="DISABLE_NOTICE"
+        confirm-text="确认禁用"
+        confirm-variant="destructive"
+        :is-processing="disablingApp"
+        :icon="Power"
+        icon-class="text-destructive"
+        data-test-id="dashboard-app-disable-confirm"
+        @update:open="closeDisableDialog"
+        @confirm="confirmDisableApp"
+    >
+        <template v-if="typeof disableTarget.online_count === 'number'" #aside>
+            当前在线 <span class="font-mono font-bold text-foreground">{{ disableTarget.online_count }}</span> 人
+        </template>
+    </ActionConfirmDialog>
+
     <!-- 删除应用确认弹窗 -->
-    <Dialog :open="isDeleteDialogOpen" @update:open="v => { isDeleteDialogOpen = v; if (!v) resetDeleteDialogState(); }">
-        <DialogContent class="max-w-md border-destructive/30">
-            <DialogHeader>
-                <DialogTitle class="flex items-center gap-2 text-destructive">
-                    <span class="flex h-8 w-8 items-center justify-center rounded-md bg-destructive/10">
-                        <AlertTriangle class="w-4 h-4" />
-                    </span>
-                    删除应用确认
-                </DialogTitle>
-                <DialogDescription class="sr-only">
-                    删除应用风险确认
-                </DialogDescription>
-            </DialogHeader>
-            <div class="rounded-lg border border-destructive/20 bg-destructive/5 p-3 text-sm text-destructive">
-                <div class="flex items-start justify-between gap-3">
-                    <span>
-                        此操作不可逆，删除后无法从系统内恢复；
-                    </span>
-                    <span class="inline-flex shrink-0 items-center rounded-md bg-destructive/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-destructive">
-                        风险提示
-                    </span>
-                </div>
-                <p class="mt-1.5">
-                    删除应用 <span class="font-bold text-foreground">{{ appToDelete?.name }}</span> 会同时清除授权数据、激活码和用户记录。
-                </p>
+    <ActionConfirmDialog
+        v-if="appToDelete"
+        :open="true"
+        title="确认删除"
+        :description="`确定要对「${appToDelete.name}」执行删除操作`"
+        :notice="DELETE_NOTICE"
+        confirm-text="确认删除"
+        confirm-variant="destructive"
+        :confirm-disabled="deleteConfirmInput !== appToDelete.name"
+        :is-processing="deleting"
+        :icon="AlertTriangle"
+        icon-class="text-destructive"
+        data-test-id="dashboard-app-delete-confirm"
+        @update:open="closeDeleteDialog"
+        @confirm="handleDeleteApp"
+    >
+        <template v-if="typeof appToDelete.user_count === 'number'" #aside>
+            共 <span class="font-mono font-bold text-foreground">{{ appToDelete.user_count }}</span> 名用户
+        </template>
+        <template #body>
+            <Label for="dashboard-delete-confirmation" class="block text-xs font-bold text-muted-foreground">
+                请输入 <span class="font-bold text-foreground select-none">{{ appToDelete.name }}</span> 以确认
+            </Label>
+            <div class="mt-2 flex items-center gap-2">
+                <Input id="dashboard-delete-confirmation" v-model="deleteConfirmInput" placeholder="输入应用名称..." :class="[dialogInputClass, 'h-9 min-w-0 flex-1 focus-visible:ring-destructive']" @keyup.enter="handleDeleteApp" />
+                <TooltipButton
+                    variant="outline"
+                    size="icon"
+                    class="h-9 w-9 shrink-0"
+                    label="填入应用名称"
+                    @click="deleteConfirmInput = appToDelete.name">
+                    <ClipboardPaste class="h-4 w-4" />
+                </TooltipButton>
             </div>
-            <div class="relative rounded-lg border border-border/60 bg-muted/10 p-3">
-                <Label for="dashboard-delete-confirmation" class="block text-xs font-bold text-muted-foreground uppercase">
-                    请输入 <span class="font-bold select-none">{{ appToDelete?.name }}</span> 以确认
-                </Label>
-                <div class="mt-2 flex items-center gap-2">
-                    <Input id="dashboard-delete-confirmation" v-model="deleteConfirmInput" placeholder="输入应用名称..." :class="[dialogInputClass, 'h-9 min-w-0 flex-1 focus-visible:ring-destructive']" />
-                    <TooltipButton
-                        variant="outline"
-                        size="icon"
-                        class="h-9 w-9 shrink-0"
-                        label="填入应用名称"
-                        :disabled="!appToDelete?.name"
-                        @click="deleteConfirmInput = appToDelete?.name || ''">
-                        <ClipboardPaste class="h-4 w-4" />
-                    </TooltipButton>
-                </div>
-            </div>
-            <DialogFooter>
-                <Button variant="outline" @click="isDeleteDialogOpen = false">取消</Button>
-                <Button variant="destructive" @click="handleDeleteApp"
-                    :disabled="deleting || deleteConfirmInput !== appToDelete?.name">
-                    <Loader2 v-if="deleting" class="w-4 h-4 mr-2 animate-spin" />
-                    删除
-                </Button>
-            </DialogFooter>
-        </DialogContent>
-    </Dialog>
+        </template>
+    </ActionConfirmDialog>
 
 </template>
 

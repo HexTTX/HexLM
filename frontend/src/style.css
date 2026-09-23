@@ -200,6 +200,11 @@
     --accent-foreground: 222 38% 12%;
     --destructive: 0 60% 48%;
     --destructive-foreground: 0 0% 100%;
+    /* Semantic status colors: fixed across palettes, override per palette only on clashes. */
+    --success: 142 71% 34%;
+    --success-foreground: 0 0% 100%;
+    --warning: 32 95% 42%;
+    --warning-foreground: 0 0% 100%;
     --border: 0 0% 88%;
     --input: 0 0% 88%;
     --ring: 160 84% 33%;
@@ -248,6 +253,10 @@
     --accent-foreground: 215 16% 82%;
     --destructive: 0 56% 50%;
     --destructive-foreground: 210 30% 98%;
+    --success: 142 60% 45%;
+    --success-foreground: 0 0% 0%;
+    --warning: 38 92% 55%;
+    --warning-foreground: 0 0% 0%;
     --border: 0 0% 22%;
     --input: 0 0% 22%;
     --ring: 160 84% 35%;
