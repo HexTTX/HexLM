@@ -25,16 +25,18 @@ import AppInfoFooterBar from './components/AppInfoFooterBar.vue';
 import AppExtensionFeaturesCard from './components/AppExtensionFeaturesCard.vue';
 import AppInfoHelpDialog from './components/AppInfoHelpDialog.vue';
 import AppShopLinkDialog from './components/AppShopLinkDialog.vue';
+import AppTierPlaceholderCard from './components/AppTierPlaceholderCard.vue';
+import AppUserTierCard from './components/AppUserTierCard.vue';
 import AppTrialConfigCard from './components/AppTrialConfigCard.vue';
 import AppVersionManagementPanel from './components/AppVersionManagementPanel.vue';
 import AppVersionKeyDialog from './components/AppVersionKeyDialog.vue';
 import ConfirmDeleteDialog from '@/components/ConfirmDeleteDialog.vue';
 import ListLoadingState from '@/components/ListLoadingState.vue';
 import ListErrorState from '@/components/ListErrorState.vue';
-import ListEmptyState from '@/components/ListEmptyState.vue';
 import { Badge } from '@/components/ui/badge';
+import HoverTooltip from '@/components/HoverTooltip.vue';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Zap, Settings2, PencilRuler, Target, Package } from 'lucide-vue-next';
+import { Zap, Settings2, ChartNoAxesColumnIncreasing, Target, Package, Split } from 'lucide-vue-next';
 import { useLineDeviceSession } from '@/composables/useLineDeviceSession';
 import { useClipboard } from '@vueuse/core';
 import { dialogInputClass, dialogSelectTriggerClass, dialogTextareaClass } from '@/lib/dialogFormStyles';
@@ -1053,12 +1055,12 @@ onUnmounted(() => {
                         </div>
                         <Badge data-testid="app-config-app-id" variant="secondary" class="max-w-[8rem] shrink-0 truncate font-mono text-[10px] h-4">{{ app.app_id }}</Badge>
                     </div>
-                    <span
-                        v-if="form.description?.trim()"
-                        data-testid="app-config-description"
-                        :title="form.description"
-                        class="hidden min-w-0 truncate text-right text-[10px] text-muted-foreground xl:block"
-                    >{{ form.description }}</span>
+                    <HoverTooltip v-if="form.description?.trim()" :content="form.description" side="bottom">
+                        <span
+                            data-testid="app-config-description"
+                            class="hidden min-w-0 truncate text-right text-[10px] text-muted-foreground xl:block"
+                        >{{ form.description }}</span>
+                    </HoverTooltip>
 
                     <div data-testid="app-config-tabs-scroll" class="mb-4 overflow-x-auto overflow-y-hidden pb-1 xl:overflow-visible">
                     <TabsList data-testid="app-config-tabs-list" class="grid h-10 w-full grid-cols-4 border xl:inline-flex xl:w-auto xl:min-w-max">
@@ -1066,7 +1068,7 @@ onUnmounted(() => {
                             <Zap class="w-4 h-4 mr-1 sm:mr-2" /> 基础配置
                         </TabsTrigger>
                         <TabsTrigger value="device" class="justify-center shrink-0 text-xs sm:text-sm px-2 sm:px-3 py-1 h-8 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-none transition-all" @click="switchTab('device')">
-                            <PencilRuler class="w-4 h-4 mr-1 sm:mr-2" /> 正在设计
+                            <ChartNoAxesColumnIncreasing class="w-4 h-4 mr-1 sm:mr-2" /> 阶梯分级
                         </TabsTrigger>
                         <TabsTrigger value="trial" class="justify-center shrink-0 text-xs sm:text-sm px-2 sm:px-3 py-1 h-8 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-none transition-all" @click="switchTab('trial')">
                             <Target class="w-4 h-4 mr-1 sm:mr-2" /> 营销策略
@@ -1121,9 +1123,10 @@ onUnmounted(() => {
                     </div>
                 </TabsContent>
 
-                <!-- Reserved tab: content is still being designed. -->
-                <TabsContent value="device" data-testid="app-config-device-layout" class="mt-0">
-                    <ListEmptyState :icon="PencilRuler" message="正在设计中" />
+                <!-- 阶梯分级: user tiers on the left, product lines on the right; both still being designed. -->
+                <TabsContent value="device" data-testid="app-config-device-layout" class="grid lg:grid-cols-2 gap-4 items-start mt-0">
+                    <AppUserTierCard data-testid="app-tier-user-card" />
+                    <AppTierPlaceholderCard data-testid="app-tier-product-card" title="产品分线" :icon="Split" />
                 </TabsContent>
 
                 <!-- Trial Tab -->

@@ -467,14 +467,24 @@ describe('AppInfo', () => {
       expect((wrapper.get('[data-testid="device-session-reissue-ttl"]').element as HTMLInputElement).value).toBe('7')
     })
 
-    it('leaves the former device tab as an empty in-design placeholder', async () => {
+    it('names the former device tab 阶梯分级 with user tiers left and product lines right', async () => {
       const wrapper = await mountAppInfo()
 
-      expect(wrapper.text()).toContain('正在设计')
-      const reserved = wrapper.get('[data-testid="app-config-device-layout"]')
-      expect(reserved.text()).toContain('正在设计中')
-      expect(reserved.find('input').exists()).toBe(false)
-      expect(reserved.find('[data-testid="device-session-card"]').exists()).toBe(false)
+      expect(wrapper.get('[data-testid="app-config-tabs-list"]').text()).toContain('阶梯分级')
+      expect(wrapper.get('[data-testid="app-config-tabs-list"]').text()).not.toContain('正在设计')
+      const tier = wrapper.get('[data-testid="app-config-device-layout"]')
+      expect(tier.classes()).toEqual(expect.arrayContaining(['grid', 'lg:grid-cols-2']))
+      const cards = tier.element.children
+      expect(cards).toHaveLength(2)
+      expect(cards[0]!.getAttribute('data-testid')).toBe('app-tier-user-card')
+      expect(cards[0]!.textContent).toContain('用户分级')
+      expect(cards[1]!.getAttribute('data-testid')).toBe('app-tier-product-card')
+      expect(cards[1]!.textContent).toContain('产品分线')
+      // Product lines is still a placeholder; user tiers has the normal-task and advanced-feature inputs.
+      expect(cards[1]!.textContent).toContain('正在设计中')
+      expect(cards[1]!.querySelector('input')).toBeNull()
+      expect(cards[0]!.querySelector('[data-testid="app-user-tier-normal-task-cost"]')).not.toBeNull()
+      expect(tier.find('[data-testid="device-session-card"]').exists()).toBe(false)
     })
 
     it('maps old ?tab=security links to the device tab', async () => {

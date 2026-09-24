@@ -412,7 +412,9 @@
                       <component :is="getOrderTypeStyle(record.order_type).icon" class="h-4 w-4 xl:h-5 xl:w-5" :class="getOrderTypeStyle(record.order_type).text" />
                     </div>
                     <div class="min-w-0">
-                      <p class="truncate text-sm font-medium text-foreground font-mono" :title="record.record_id">{{ record.record_id }}</p>
+                      <HoverTooltip :content="record.record_id">
+                        <p class="truncate text-sm font-medium text-foreground font-mono">{{ record.record_id }}</p>
+                      </HoverTooltip>
                       <p class="truncate text-xs text-muted-foreground">{{ getOrderTypeLabel(record.order_type) }}</p>
                     </div>
                   </div>
@@ -667,6 +669,7 @@ import { computed, onMounted, ref, watch, type Component } from 'vue';
 import { useDebounceFn } from '@vueuse/core';
 import { Button, TooltipButton } from '@/components/ui/button';
 import CompactDesktopRefreshButton from '@/components/CompactDesktopRefreshButton.vue';
+import HoverTooltip from '@/components/HoverTooltip.vue';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';

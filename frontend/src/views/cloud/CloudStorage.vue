@@ -56,6 +56,7 @@ import StaleDataAlert from '@/components/StaleDataAlert.vue';
 import { useModuleGate } from '@/composables/useModuleGate';
 import api from '@/lib/axios';
 import { getErrorMessage } from '@/utils/errors';
+import HoverTooltip from '@/components/HoverTooltip.vue';
 import type { Component } from 'vue';
 
 const toast = useToast();
@@ -789,7 +790,9 @@ onUnmounted(() => {
                     </div>
                     <div data-testid="cloud-storage-detail-type" class="flex min-w-0 items-baseline justify-between gap-2 rounded-lg border border-border/50 bg-background/70 p-3 sm:items-center sm:rounded-none sm:border-0 sm:bg-transparent sm:px-0 sm:py-2">
                         <p class="mb-0 shrink-0 text-xs text-muted-foreground">类型</p>
-                        <p data-testid="cloud-storage-detail-type-value" class="min-w-0 truncate text-right font-medium" :title="viewingFile.type">{{ viewingFile.type }}</p>
+                        <HoverTooltip :content="viewingFile.type">
+                            <p data-testid="cloud-storage-detail-type-value" class="min-w-0 truncate text-right font-medium">{{ viewingFile.type }}</p>
+                        </HoverTooltip>
                     </div>
                     <div data-testid="cloud-storage-detail-public" class="flex min-w-0 items-baseline justify-between gap-2 rounded-lg border border-border/50 bg-background/70 p-3 sm:items-center sm:rounded-none sm:border-0 sm:bg-transparent sm:px-0 sm:py-2">
                         <p class="mb-0 shrink-0 text-xs text-muted-foreground">公开状态</p>

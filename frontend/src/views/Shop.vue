@@ -31,6 +31,7 @@ import { publicApi } from '@/lib/axios'
 import { formatMoney, formatTime } from '@/utils/formatters'
 import { hasRenderableShopAnnouncementHTML, renderShopAnnouncementHTML } from '@/utils/shopAnnouncementHtml'
 import type { ShopParams, ShopProduct, ShopProductsResponse, ShopPromotion, ShopPromotionsResponse } from '@/types'
+import HoverTooltip from '@/components/HoverTooltip.vue'
 
 type ProductTypeFilter = 'all' | 'time' | 'points' | 'combo' | 'unbind'
 
@@ -444,17 +445,20 @@ watch(() => readRouteValue(route.query.filter), value => {
               </div>
               <div class="flex min-w-0 flex-1 items-center justify-end gap-2">
                 <div v-if="visiblePromotions.length" data-testid="shop-promotions" class="shop-promotion-strip custom-scrollbar min-w-0 max-w-full overflow-x-auto overflow-y-hidden">
-                  <span
+                  <HoverTooltip
                     v-for="promotion in visiblePromotions"
                     :key="promotion.id"
-                    data-testid="shop-promotion"
-                    :class="[promotionPresentation(promotion.type).surfaceClass, promotionPresentation(promotion.type).colorClass, { 'shop-product-promotion--compact': inlineCheckoutOpen }]"
-                    class="shop-product-promotion shrink-0"
-                    :title="shopPromotionDescription(promotion)"
+                    :content="shopPromotionDescription(promotion)"
                   >
-                    <component :is="promotionPresentation(promotion.type).icon" class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                    <span class="shop-product-promotion-text">{{ shopPromotionDescription(promotion) }}</span>
-                  </span>
+                    <span
+                      data-testid="shop-promotion"
+                      :class="[promotionPresentation(promotion.type).surfaceClass, promotionPresentation(promotion.type).colorClass, { 'shop-product-promotion--compact': inlineCheckoutOpen }]"
+                      class="shop-product-promotion shrink-0"
+                    >
+                      <component :is="promotionPresentation(promotion.type).icon" class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      <span class="shop-product-promotion-text">{{ shopPromotionDescription(promotion) }}</span>
+                    </span>
+                  </HoverTooltip>
                 </div>
                 <span v-if="!loadingProducts && !productsError && !checkoutAvailable" data-testid="shop-checkout-unavailable" class="hidden shrink-0 text-xs text-muted-foreground md:block">商城购买功能暂未开放</span>
               </div>

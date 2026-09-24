@@ -52,6 +52,7 @@ import IdenticonAvatar from '@/components/IdenticonAvatar.vue';
 import { useModuleGate } from '@/composables/useModuleGate';
 import api from '@/lib/axios';
 import { getErrorMessage } from '@/utils/errors';
+import HoverTooltip from '@/components/HoverTooltip.vue';
 
 const toast = useToast();
 const appStore = useAppStore();
@@ -766,7 +767,9 @@ const showHelp = () => {
                     </div>
                     <div data-testid="agent-supply-detail-summary-grid" class="hidden grid-cols-3 gap-3 sm:grid">
                         <div class="min-w-0 rounded-lg border border-border/50 bg-background/70 p-3 text-center">
-                            <p class="truncate font-bold" :title="viewingOrder.product_name">{{ viewingOrder.product_name }}</p>
+                            <HoverTooltip :content="viewingOrder.product_name">
+                                <p class="truncate font-bold">{{ viewingOrder.product_name }}</p>
+                            </HoverTooltip>
                             <p class="text-[10px] text-muted-foreground">商品</p>
                         </div>
                         <div class="rounded-lg border border-border/50 bg-background/70 p-3 text-center">

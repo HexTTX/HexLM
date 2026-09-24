@@ -52,6 +52,7 @@ import ListEmptyState from '@/components/ListEmptyState.vue';
 import { useModuleGate } from '@/composables/useModuleGate';
 import api from '@/lib/axios';
 import { getErrorMessage } from '@/utils/errors';
+import HoverTooltip from '@/components/HoverTooltip.vue';
 import type { Component } from 'vue';
 
 const toast = useToast();
@@ -1027,8 +1028,12 @@ onUnmounted(() => {
                                     isDesktopPortraitViewport && 'sm:grid-cols-[minmax(200px,1.6fr)_80px_96px_70px_76px_72px_120px]'
                                 )"
                             >
-                                <p class="min-w-0 truncate px-3" :title="func.id"><span class="mr-1 text-muted-foreground/70">函数 ID</span>{{ func.id }}</p>
-                                <p class="min-w-0 truncate px-2 text-center text-[10px]" :title="formatDateTime(func.created_at)"><span class="mr-1 text-muted-foreground/70">创建时间</span>{{ formatDateTime(func.created_at) }}</p>
+                                <HoverTooltip :content="func.id">
+                                    <p class="min-w-0 truncate px-3"><span class="mr-1 text-muted-foreground/70">函数 ID</span>{{ func.id }}</p>
+                                </HoverTooltip>
+                                <HoverTooltip :content="formatDateTime(func.created_at)">
+                                    <p class="min-w-0 truncate px-2 text-center text-[10px]"><span class="mr-1 text-muted-foreground/70">创建时间</span>{{ formatDateTime(func.created_at) }}</p>
+                                </HoverTooltip>
                                 <div aria-hidden="true" />
                                 <p class="min-w-0 truncate px-2 text-center text-[10px]"><span class="mr-1 text-muted-foreground/70">最后执行</span>{{ func.last_run ? formatDateTime(func.last_run) : '-' }}</p>
                                 <div aria-hidden="true" />

@@ -21,6 +21,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { cn } from '@/lib/utils';
+import { tileBase, tileOff, tileOn } from './tileStyles';
 import SegmentedSlider, { type SegmentedSliderOption } from '@/components/SegmentedSlider.vue';
 import { Building2, Clock, Coins, Copy, Key, Lightbulb, Settings2, ShieldAlert, Ticket, Usb, UserCircle } from 'lucide-vue-next';
 
@@ -65,9 +66,6 @@ const LOGIN_OPTIONS: { value: LoginMode; label: string; icon: Component }[] = [
     { value: 'card', label: '卡密', icon: Ticket },
 ];
 
-const tileBase = 'flex h-9 w-full items-center justify-center gap-1.5 rounded-md border-2 px-2 text-sm font-bold transition-all';
-const tileOn = 'border-primary bg-primary/10 text-primary';
-const tileOff = 'border-border/50 bg-background/70 text-muted-foreground hover:border-primary/20 hover:bg-background/90';
 const tileWarn = 'border-warning bg-warning/20 text-warning shake-warning';
 
 const loginTileClass = (mode: LoginMode) => cn(

@@ -6,6 +6,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { TooltipButton } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import HoverTooltip from '@/components/HoverTooltip.vue';
 import SegmentedSlider, { type SegmentedSliderOption } from '@/components/SegmentedSlider.vue';
 import { cn } from '@/lib/utils';
 import { Lightbulb, Smartphone } from 'lucide-vue-next';
@@ -331,27 +332,28 @@ const inputClass = 'h-9 text-sm font-mono';
                 </div>
                 <div class="min-w-0 space-y-1.5">
                     <Label for="device-session-grace-window" :class="labelClass">硬件-离线宽限</Label>
-                    <div class="flex items-center gap-2">
-                        <Input
-                            id="device-session-grace-window"
-                            data-testid="device-session-grace-window"
-                            type="number"
-                            min="0"
-                            :disabled="!props.supportsGraceWindow"
-                            :title="props.supportsGraceWindow ? undefined : '仅开启硬件授权后可设置'"
-                            :class="cn(inputClass, 'min-w-0 flex-1')"
-                            :model-value="inUnit(props.settings.grace_window_seconds, graceUnit)"
-                            @update:model-value="updateGrace"
-                        />
-                        <Select :model-value="String(graceUnit)" :disabled="!props.supportsGraceWindow" @update:model-value="changeGraceUnit">
-                            <SelectTrigger data-testid="device-session-grace-unit" aria-label="硬件-离线宽限单位" class="h-9 w-20 shrink-0 text-xs">
-                                <SelectValue />
-                            </SelectTrigger>
-                            <SelectContent>
-                                <SelectItem v-for="unit in GRACE_UNITS" :key="unit.value" :value="String(unit.value)">{{ unit.label }}</SelectItem>
-                            </SelectContent>
-                        </Select>
-                    </div>
+                    <HoverTooltip :disabled="props.supportsGraceWindow" content="仅开启硬件授权后可设置">
+                        <div data-testid="device-session-grace-row" class="flex items-center gap-2">
+                            <Input
+                                id="device-session-grace-window"
+                                data-testid="device-session-grace-window"
+                                type="number"
+                                min="0"
+                                :disabled="!props.supportsGraceWindow"
+                                :class="cn(inputClass, 'min-w-0 flex-1')"
+                                :model-value="inUnit(props.settings.grace_window_seconds, graceUnit)"
+                                @update:model-value="updateGrace"
+                            />
+                            <Select :model-value="String(graceUnit)" :disabled="!props.supportsGraceWindow" @update:model-value="changeGraceUnit">
+                                <SelectTrigger data-testid="device-session-grace-unit" aria-label="硬件-离线宽限单位" class="h-9 w-20 shrink-0 text-xs">
+                                    <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent>
+                                    <SelectItem v-for="unit in GRACE_UNITS" :key="unit.value" :value="String(unit.value)">{{ unit.label }}</SelectItem>
+                                </SelectContent>
+                            </Select>
+                        </div>
+                    </HoverTooltip>
                 </div>
 
                 <div data-testid="device-session-personal-section" class="col-span-full space-y-3 rounded-lg border bg-muted/10 p-3">
@@ -520,28 +522,29 @@ const inputClass = 'h-9 text-sm font-mono';
                                         ≤ {{ maxSwitchDays }} 天
                                     </span>
                                 </div>
-                                <div class="flex items-center gap-2">
-                                    <Input
-                                        id="device-session-switch-count"
-                                        data-testid="device-session-switch-count"
-                                        type="number"
-                                        min="0"
-                                        max="365"
-                                        :aria-invalid="switchIntervalTooLong || undefined"
-                                        :title="switchIntervalTooLong ? `换机间隔不能超过 ${maxSwitchDays} 天，否则周期内的免费次数用不完` : undefined"
-                                        :class="cn(inputClass, 'min-w-0 flex-1', switchIntervalTooLong && 'border-destructive focus-visible:ring-destructive')"
-                                        :model-value="props.settings.device_switch_count"
-                                        @update:model-value="updateCount('device_switch_count', $event)"
-                                    />
-                                    <Select :model-value="props.settings.device_switch_unit" @update:model-value="updateSwitchUnit">
-                                        <SelectTrigger data-testid="device-session-switch-unit" aria-label="换机间隔单位" class="h-9 w-20 shrink-0 text-xs">
-                                            <SelectValue />
-                                        </SelectTrigger>
-                                        <SelectContent>
-                                            <SelectItem v-for="unit in SWITCH_UNITS" :key="unit.value" :value="unit.value">{{ unit.label }}</SelectItem>
-                                        </SelectContent>
-                                    </Select>
-                                </div>
+                                <HoverTooltip :disabled="!switchIntervalTooLong" :content="`换机间隔不能超过 ${maxSwitchDays} 天，否则周期内的免费次数用不完`">
+                                    <div data-testid="device-session-switch-inputs" class="flex items-center gap-2">
+                                        <Input
+                                            id="device-session-switch-count"
+                                            data-testid="device-session-switch-count"
+                                            type="number"
+                                            min="0"
+                                            max="365"
+                                            :aria-invalid="switchIntervalTooLong || undefined"
+                                            :class="cn(inputClass, 'min-w-0 flex-1', switchIntervalTooLong && 'border-destructive focus-visible:ring-destructive')"
+                                            :model-value="props.settings.device_switch_count"
+                                            @update:model-value="updateCount('device_switch_count', $event)"
+                                        />
+                                        <Select :model-value="props.settings.device_switch_unit" @update:model-value="updateSwitchUnit">
+                                            <SelectTrigger data-testid="device-session-switch-unit" aria-label="换机间隔单位" class="h-9 w-20 shrink-0 text-xs">
+                                                <SelectValue />
+                                            </SelectTrigger>
+                                            <SelectContent>
+                                                <SelectItem v-for="unit in SWITCH_UNITS" :key="unit.value" :value="unit.value">{{ unit.label }}</SelectItem>
+                                            </SelectContent>
+                                        </Select>
+                                    </div>
+                                </HoverTooltip>
                             </div>
                         </div>
                     </div>

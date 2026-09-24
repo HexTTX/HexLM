@@ -53,6 +53,7 @@ import StaleDataAlert from '@/components/StaleDataAlert.vue';
 import { useModuleGate } from '@/composables/useModuleGate';
 import api from '@/lib/axios';
 import { getErrorMessage } from '@/utils/errors';
+import HoverTooltip from '@/components/HoverTooltip.vue';
 import type { Component } from 'vue';
 
 const toast = useToast();
@@ -956,7 +957,9 @@ onUnmounted(() => {
                                 :style="cloudPushDesktopGridStyle"
                                 class="col-span-full grid border-t border-border/60 bg-muted/10 py-2 text-xs text-muted-foreground sm:grid-cols-[minmax(180px,1.5fr)_minmax(120px,1fr)_70px_48px_48px_48px_48px_112px]"
                             >
-                                <p class="min-w-0 truncate px-3" :title="msg.id"><span class="mr-1 text-muted-foreground/70">推送 ID</span>{{ msg.id }}</p>
+                                <HoverTooltip :content="msg.id">
+                                    <p class="min-w-0 truncate px-3"><span class="mr-1 text-muted-foreground/70">推送 ID</span>{{ msg.id }}</p>
+                                </HoverTooltip>
                                 <p data-testid="cloud-push-desktop-created-at" class="min-w-0 truncate px-2 text-center text-[10px]"><span class="mr-1 text-muted-foreground/70">创建时间</span>{{ formatDateTime(msg.created_at) }}</p>
                                 <p data-testid="cloud-push-desktop-sent-at" class="col-span-3 min-w-0 truncate px-2 text-center text-[10px]"><span class="mr-1 text-muted-foreground/70">{{ msg.status === 'scheduled' ? '计划时间' : '发送时间' }}</span>{{ msg.status === 'scheduled' ? (msg.scheduled_at ? formatDateTime(msg.scheduled_at) : '-') : (msg.sent_at ? formatDateTime(msg.sent_at) : '-') }}</p>
                                 <p data-testid="cloud-push-desktop-data" class="col-span-3 min-w-0 truncate px-2 text-center text-[10px]"><span class="mr-1 text-muted-foreground/70">附加数据</span>{{ msg.data || '-' }}</p>

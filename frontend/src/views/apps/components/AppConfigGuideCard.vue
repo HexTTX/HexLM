@@ -16,6 +16,7 @@
 
 <script setup lang="ts">
 import { Card } from '@/components/ui/card';
+import HoverTooltip from '@/components/HoverTooltip.vue';
 import { HelpCircle } from 'lucide-vue-next';
 
 interface Props {
@@ -34,16 +35,17 @@ const props = defineProps<Props>();
                 <h4 class="font-bold text-sm">配置向导</h4>
                 <span class="text-[10px] text-muted-foreground/60">{{ props.currentIndex + 1 }}/{{ props.tips.length }}</span>
             </div>
-            <div class="relative h-5 overflow-hidden">
-                <Transition name="tip-slide" mode="out-in">
-                    <p
-                        :key="props.currentIndex"
-                        :title="props.tips[props.currentIndex] ?? ''"
-                        class="text-xs text-muted-foreground leading-5 truncate absolute inset-0">
-                        {{ props.tips[props.currentIndex] ?? '' }}
-                    </p>
-                </Transition>
-            </div>
+            <HoverTooltip :content="props.tips[props.currentIndex] ?? ''" side="bottom">
+                <div data-testid="app-config-guide-tip" class="relative h-5 overflow-hidden">
+                    <Transition name="tip-slide" mode="out-in">
+                        <p
+                            :key="props.currentIndex"
+                            class="text-xs text-muted-foreground leading-5 truncate absolute inset-0">
+                            {{ props.tips[props.currentIndex] ?? '' }}
+                        </p>
+                    </Transition>
+                </div>
+            </HoverTooltip>
         </div>
     </Card>
 </template>
