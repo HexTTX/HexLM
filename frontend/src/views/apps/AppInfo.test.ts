@@ -721,7 +721,7 @@ describe('AppInfo', () => {
   it('toggles market cloud and agent modules', async () => {
     const wrapper = await mountAppInfo()
 
-    await sectionByText(wrapper, '在线商城', '销售链接', '购买须知')
+    await sectionByText(wrapper, '在线商城', '销售链接', '允许退款')
       .findAll('div')
       .find(item => item.text().trim() === '已启用')!
       .trigger('click')

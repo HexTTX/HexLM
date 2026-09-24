@@ -144,9 +144,9 @@ const benefitStatus = computed<{ label: string; class: string }>(() => {
 });
 
 // Same outline look as the copy button next to the app ID.
-const iconButtonClass = 'h-8 w-8 shrink-0 border-border/50 bg-background/70 hover:border-primary/20 hover:bg-background/90';
+const iconButtonClass = 'h-9 w-9 shrink-0 border-border/50 bg-background/70 hover:border-primary/20 hover:bg-background/90';
 // Fixed-height block labels keep every control in a row on the same top edge.
-const fieldLabelClass = 'block h-4 text-[9px] leading-4 font-bold text-muted-foreground uppercase';
+const fieldLabelClass = 'block h-4 text-[10px] leading-4 font-bold text-muted-foreground uppercase tracking-wider';
 
 // Gifted time is stored in minutes; the unit only changes how it is typed.
 const TIME_UNITS: { value: number; label: string }[] = [
@@ -205,14 +205,14 @@ const changeTimeUnit = (unit: unknown) => {
                             data-testid="signup-register-toggle"
                             aria-labelledby="signup-register-label"
                             :aria-pressed="props.allowRegister"
-                            :class="cn(tileBase, 'h-8', props.allowRegister ? tileOn : tileOff)"
+                            :class="cn(tileBase, 'h-9', props.allowRegister ? tileOn : tileOff)"
                             @click="emit('toggle-allow-register', !props.allowRegister)"
                         >{{ props.allowRegister ? '已开启' : '已关闭' }}</button>
                     </div>
                     <div class="min-w-0 space-y-1">
                         <span id="signup-idle-label" :class="fieldLabelClass">闲号清理</span>
                         <Select v-model="idleCleanup">
-                            <SelectTrigger data-testid="signup-idle-cleanup" aria-labelledby="signup-idle-label" class="h-8 w-full min-w-0 text-sm">
+                            <SelectTrigger data-testid="signup-idle-cleanup" aria-labelledby="signup-idle-label" class="h-9 w-full min-w-0 text-sm">
                                 <SelectValue />
                             </SelectTrigger>
                             <SelectContent>
@@ -231,7 +231,7 @@ const changeTimeUnit = (unit: unknown) => {
                             type="url"
                             placeholder="https://"
                             :aria-invalid="agreementInvalid || undefined"
-                            :class="cn('h-8 min-w-0 flex-1 font-mono text-xs', agreementInvalid && 'border-destructive focus-visible:ring-destructive')"
+                            :class="cn('h-9 min-w-0 flex-1 font-mono text-xs', agreementInvalid && 'border-destructive focus-visible:ring-destructive')"
                         />
                         <TooltipButton data-testid="signup-agreement-paste" label="粘贴" variant="outline" size="icon" :class="iconButtonClass" @click="pasteAgreement">
                             <ClipboardPaste class="w-3.5 h-3.5" />
@@ -270,12 +270,12 @@ const changeTimeUnit = (unit: unknown) => {
                                 type="number"
                                 min="0"
                                 :model-value="trialTimeInUnit()"
-                                class="h-8 min-w-0 flex-1 text-sm"
+                                class="h-9 min-w-0 flex-1 text-sm"
                                 :disabled="!props.allowTrial"
                                 @update:model-value="updateTrialTime"
                             />
                             <Select :model-value="String(timeUnit)" :disabled="!props.allowTrial" @update:model-value="changeTimeUnit">
-                                <SelectTrigger data-testid="trial-time-unit" aria-label="赠送时长单位" class="h-8 w-16 shrink-0 text-xs">
+                                <SelectTrigger data-testid="trial-time-unit" aria-label="赠送时长单位" class="h-9 w-16 shrink-0 text-xs">
                                     <SelectValue />
                                 </SelectTrigger>
                                 <SelectContent>
@@ -290,7 +290,7 @@ const changeTimeUnit = (unit: unknown) => {
                             id="trial-points"
                             type="number"
                             :model-value="props.trialPoints"
-                            class="h-8 text-sm"
+                            class="h-9 text-sm"
                             :disabled="!props.allowTrial"
                             @update:model-value="emit('update:trialPoints', Number($event))"
                         />
@@ -304,7 +304,7 @@ const changeTimeUnit = (unit: unknown) => {
                                 data-testid="signup-benefit-start"
                                 type="date"
                                 :disabled="!props.allowTrial"
-                                class="h-8 min-w-0 px-2 text-xs"
+                                class="h-9 min-w-0 px-2 text-xs"
                             />
                         </div>
                         <div class="min-w-0 space-y-1">
@@ -317,7 +317,7 @@ const changeTimeUnit = (unit: unknown) => {
                                 :min="benefitStart || undefined"
                                 :disabled="!props.allowTrial"
                                 :aria-invalid="benefitRangeInvalid || undefined"
-                                :class="cn('h-8 min-w-0 px-2 text-xs', benefitRangeInvalid && 'border-destructive focus-visible:ring-destructive')"
+                                :class="cn('h-9 min-w-0 px-2 text-xs', benefitRangeInvalid && 'border-destructive focus-visible:ring-destructive')"
                             />
                         </div>
                         <div class="space-y-1">
@@ -326,7 +326,7 @@ const changeTimeUnit = (unit: unknown) => {
                             <output
                                 data-testid="signup-benefit-status"
                                 aria-label="当前状态"
-                                :class="cn('flex h-8 items-center justify-center whitespace-nowrap rounded-md border px-2 text-xs font-bold', benefitStatus.class)"
+                                :class="cn('flex h-9 items-center justify-center whitespace-nowrap rounded-md border px-2 text-xs font-bold', benefitStatus.class)"
                             >{{ benefitStatus.label }}</output>
                         </div>
                     </div>
@@ -355,7 +355,7 @@ const changeTimeUnit = (unit: unknown) => {
                             type="button"
                             :data-testid="`signup-scan-${platform.value}`"
                             :aria-pressed="scanPlatforms.includes(platform.value)"
-                            :class="cn(tileBase, 'h-8', scanPlatforms.includes(platform.value) ? tileOn : tileOff)"
+                            :class="cn(tileBase, 'h-9', scanPlatforms.includes(platform.value) ? tileOn : tileOff)"
                             @click="scanPlatforms = toggleChoice(scanPlatforms, platform.value)"
                         >{{ platform.label }}</button>
                     </div>
@@ -375,7 +375,7 @@ const changeTimeUnit = (unit: unknown) => {
                             type="button"
                             :data-testid="`signup-account-${kind.value}`"
                             :aria-pressed="accountKinds.includes(kind.value)"
-                            :class="cn(tileBase, 'h-8', accountKinds.includes(kind.value) ? tileOn : tileOff)"
+                            :class="cn(tileBase, 'h-9', accountKinds.includes(kind.value) ? tileOn : tileOff)"
                             @click="accountKinds = toggleChoice(accountKinds, kind.value)"
                         >{{ kind.label }}</button>
                     </div>

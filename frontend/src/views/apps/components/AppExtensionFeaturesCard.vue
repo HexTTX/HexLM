@@ -20,9 +20,8 @@ import { TooltipButton } from '@/components/ui/button';
 import { computed, ref } from 'vue';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
+import { tileBase, tileOff, tileOn } from './tileStyles';
 import { Cloud, Copy, ExternalLink, Lightbulb, Pencil, RefreshCw, Rocket, Store, Users, Tag, Undo2 } from 'lucide-vue-next';
 
 type SweepAnimation = 'none' | 'enabled' | 'disabled';
@@ -61,14 +60,10 @@ const emit = defineEmits<Emits>();
 
 // Local only until the store settings have stored fields behind them.
 // Refund window is in hours and is capped by the platform refund guard period once that parameter is wired in.
-const serviceContact = ref('');
 const refundWindowHours = ref<string | number>(24);
-const purchaseNotes = ref('');
 
 const refundWindowLocked = computed(() => !props.marketEnabled || !props.allowRefundEnabled);
 
-// Fixed-height block labels keep the controls in a row on the same top edge.
-const fieldLabelClass = 'block h-4 text-[9px] leading-4 font-bold text-muted-foreground uppercase';
 const prefixClass = 'pointer-events-none absolute inset-y-0 left-3 flex items-center text-xs text-muted-foreground';
 const suffixClass = 'pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs text-muted-foreground';
 </script>
@@ -102,7 +97,7 @@ const suffixClass = 'pointer-events-none absolute inset-y-0 right-3 flex items-c
                 </div>
 
                 <div data-testid="shop-link-row" class="flex flex-col items-stretch gap-2 mb-2 sm:flex-row sm:items-center">
-                    <span class="text-[9px] font-bold text-muted-foreground uppercase shrink-0">销售链接</span>
+                    <span class="text-[10px] font-bold text-muted-foreground uppercase tracking-wider shrink-0">销售链接</span>
                     <div class="flex min-w-0 flex-1 flex-col gap-2 rounded-md bg-muted/10 px-2 py-1 font-mono text-[10px] text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
                         <span class="min-w-0 truncate">
                             <DecryptedText
@@ -128,81 +123,56 @@ const suffixClass = 'pointer-events-none absolute inset-y-0 right-3 flex items-c
                     </div>
                 </div>
 
-                <!-- One row: promotions with the seller contact (left), refunds with the refund window (right). -->
-                <div data-testid="market-config-grid" class="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                    <div data-testid="market-promotion-group" class="grid min-w-0 grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-2">
-                        <div
-                            data-testid="market-promotion-control"
-                            @click="props.marketEnabled && emit('toggle-promotion', !props.promotionEnabled)"
-                            :class="cn(
-                                'flex items-center justify-center px-2 h-9 rounded-md border-2 transition-all',
-                                !props.marketEnabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer',
-                                props.promotionEnabled && props.marketEnabled ? 'border-green-500 bg-green-500/10' : 'border-border/50 bg-background/70',
-                                props.marketEnabled && !props.promotionEnabled ? 'hover:border-green-500/20 hover:bg-background/90' : '',
-                                props.promotionAnimation === 'enabled' ? 'border-sweep-green' : '',
-                                props.promotionAnimation === 'disabled' ? 'border-sweep-red' : ''
-                            )">
-                            <Tag :class="cn('w-3.5 h-3.5 mr-1 transition-colors', props.promotionEnabled && props.marketEnabled ? 'text-green-600' : 'text-muted-foreground')" />
-                            <span :class="cn('whitespace-nowrap text-xs sm:text-sm font-bold transition-colors', props.promotionEnabled && props.marketEnabled ? 'text-green-600' : 'text-muted-foreground')">优惠活动</span>
-                        </div>
-                        <div :class="cn('relative min-w-0', !props.marketEnabled && 'opacity-50')">
-                            <span :class="prefixClass">客服</span>
-                            <Input
-                                id="market-service-contact"
-                                v-model="serviceContact"
-                                data-testid="market-service-contact"
-                                aria-label="客服联系"
-                                maxlength="64"
-                                placeholder="QQ / 微信 / 邮箱"
-                                :disabled="!props.marketEnabled"
-                                class="h-9 pl-11 text-sm"
-                            />
-                        </div>
-                    </div>
-                    <div data-testid="market-refund-group" class="grid min-w-0 grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-2">
-                        <div
-                            data-testid="market-refund-control"
-                            @click="props.marketEnabled && emit('toggle-refund', !props.allowRefundEnabled)"
-                            :class="cn(
-                                'flex items-center justify-center px-2 h-9 rounded-md border-2 transition-all',
-                                !props.marketEnabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer',
-                                props.allowRefundEnabled && props.marketEnabled ? 'border-green-500 bg-green-500/10' : 'border-border/50 bg-background/70',
-                                props.marketEnabled && !props.allowRefundEnabled ? 'hover:border-green-500/20 hover:bg-background/90' : '',
-                                props.allowRefundAnimation === 'enabled' ? 'border-sweep-green' : '',
-                                props.allowRefundAnimation === 'disabled' ? 'border-sweep-red' : ''
-                            )">
-                            <Undo2 :class="cn('w-3.5 h-3.5 mr-1 transition-colors', props.allowRefundEnabled && props.marketEnabled ? 'text-green-600' : 'text-muted-foreground')" />
-                            <span :class="cn('whitespace-nowrap text-xs sm:text-sm font-bold transition-colors', props.allowRefundEnabled && props.marketEnabled ? 'text-green-600' : 'text-muted-foreground')">允许退款</span>
-                        </div>
-                        <div :class="cn('relative min-w-0', refundWindowLocked && 'opacity-50')">
-                            <span :class="prefixClass">时限</span>
-                            <Input
-                                id="market-refund-window"
-                                v-model="refundWindowHours"
-                                data-testid="market-refund-window"
-                                aria-label="退款时限（小时）"
-                                type="number"
-                                min="1"
-                                :disabled="refundWindowLocked"
-                                class="h-9 pl-10 pr-10 text-sm font-mono"
-                            />
-                            <span :class="suffixClass">小时</span>
-                        </div>
-                    </div>
-                </div>
-                <!-- Purchase notes span the full width under the row. -->
-                <div data-testid="market-store-details" :class="cn('mt-2 space-y-1 transition-opacity', !props.marketEnabled && 'opacity-50')">
-                    <Label for="market-purchase-notes" :class="fieldLabelClass">购买须知</Label>
-                    <Textarea
-                        id="market-purchase-notes"
-                        v-model="purchaseNotes"
-                        data-testid="market-purchase-notes"
-                        rows="2"
-                        maxlength="200"
-                        placeholder="显示在下单页，如：虚拟商品激活后不退"
+                <!-- One row, three equal columns: promotions, refunds and the refund window. -->
+                <div data-testid="market-config-grid" class="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                    <button
+                        type="button"
+                        data-testid="market-promotion-control"
+                        :aria-pressed="props.promotionEnabled"
                         :disabled="!props.marketEnabled"
-                        class="min-h-0 resize-none text-sm"
-                    />
+                        :class="cn(
+                            tileBase,
+                            props.promotionEnabled ? tileOn : tileOff,
+                            'disabled:cursor-not-allowed disabled:opacity-50',
+                            props.promotionAnimation === 'enabled' && 'border-sweep-green',
+                            props.promotionAnimation === 'disabled' && 'border-sweep-red'
+                        )"
+                        @click="emit('toggle-promotion', !props.promotionEnabled)"
+                    >
+                        <Tag class="w-3.5 h-3.5 shrink-0" />
+                        <span class="whitespace-nowrap text-xs sm:text-sm">优惠活动</span>
+                    </button>
+                    <button
+                        type="button"
+                        data-testid="market-refund-control"
+                        :aria-pressed="props.allowRefundEnabled"
+                        :disabled="!props.marketEnabled"
+                        :class="cn(
+                            tileBase,
+                            props.allowRefundEnabled ? tileOn : tileOff,
+                            'disabled:cursor-not-allowed disabled:opacity-50',
+                            props.allowRefundAnimation === 'enabled' && 'border-sweep-green',
+                            props.allowRefundAnimation === 'disabled' && 'border-sweep-red'
+                        )"
+                        @click="emit('toggle-refund', !props.allowRefundEnabled)"
+                    >
+                        <Undo2 class="w-3.5 h-3.5 shrink-0" />
+                        <span class="whitespace-nowrap text-xs sm:text-sm">允许退款</span>
+                    </button>
+                    <div :class="cn('relative min-w-0', refundWindowLocked && 'opacity-50')">
+                        <span :class="prefixClass">时限</span>
+                        <Input
+                            id="market-refund-window"
+                            v-model="refundWindowHours"
+                            data-testid="market-refund-window"
+                            aria-label="退款时限（小时）"
+                            type="number"
+                            min="1"
+                            :disabled="refundWindowLocked"
+                            class="h-9 pl-10 pr-10 text-sm font-mono"
+                        />
+                        <span :class="suffixClass">小时</span>
+                    </div>
                 </div>
             </div>
 
