@@ -178,9 +178,29 @@ describe('AppTrialConfigCard', () => {
 
       await wrapper.setProps({ allowRegister: false })
       expect(wrapper.get('[data-testid="signup-register-toggle"]').text()).toBe('已关闭')
-      expect(wrapper.get('[data-testid="signup-mode-section"]').classes()).toContain('opacity-50')
-      expect(wrapper.get('[data-testid="signup-mode-section"]').attributes('inert')).toBeDefined()
+      expect(wrapper.get('[data-testid="signup-mode-picker"]').classes()).toContain('opacity-50')
+      expect(wrapper.get('[data-testid="signup-mode-picker"]').attributes('inert')).toBeDefined()
       expect(wrapper.get('[data-testid="signup-benefit-section"]').classes()).toContain('opacity-50')
+    })
+
+    it('keeps scan platforms selectable for binding while sign-up is off', async () => {
+      const wrapper = mountTrialCard({ allowRegister: false })
+      const section = wrapper.get('[data-testid="signup-mode-section"]')
+      const scan = wrapper.get('[data-testid="signup-scan-group"]')
+
+      expect(section.attributes('inert')).toBeUndefined()
+      expect(scan.attributes('inert')).toBeUndefined()
+      expect(scan.classes()).not.toContain('opacity-50')
+      await wrapper.get('[data-testid="signup-scan-douyin"]').trigger('click')
+      expect(wrapper.get('[data-testid="signup-scan-douyin"]').attributes('aria-pressed')).toBe('true')
+
+      // Account-only sign-up still lists scan platforms once sign-up is off; account types stay greyed out.
+      await wrapper.setProps({ allowRegister: true })
+      await wrapper.findAll('[data-testid="signup-mode"] button').find(option => option.text() === '账号注册')!.trigger('click')
+      expect(wrapper.find('[data-testid="signup-scan-group"]').exists()).toBe(false)
+      await wrapper.setProps({ allowRegister: false })
+      expect(wrapper.find('[data-testid="signup-scan-group"]').exists()).toBe(true)
+      expect(wrapper.get('[data-testid="signup-account-group"]').attributes('inert')).toBeDefined()
     })
 
     it('offers idle cleanup as off, a quarter, one year or two years, off by default', () => {

@@ -333,17 +333,20 @@ const changeTimeUnit = (unit: unknown) => {
                 </div>
             </div>
 
-            <div data-testid="signup-mode-section" class="p-3 rounded-lg border transition-opacity" :class="!props.allowRegister && 'opacity-50'" :inert="!props.allowRegister">
+            <!-- With sign-up off only scan platforms stay live: existing users still bind WeChat or QQ to log in. -->
+            <div data-testid="signup-mode-section" class="p-3 rounded-lg border">
                 <span id="signup-mode-label" class="text-[10px] font-bold text-primary uppercase tracking-wider flex items-center mb-2">
                     <UserPlus class="w-3 h-3 mr-1.5" /> 注册方式
                 </span>
-                <SegmentedSlider
-                    v-model="signupMode"
-                    :options="SIGNUP_MODES"
-                    aria-labelledby="signup-mode-label"
-                    data-test-id="signup-mode"
-                />
-                <div v-if="signupMode !== 'account'" data-testid="signup-scan-group" class="space-y-1 mt-2">
+                <div data-testid="signup-mode-picker" class="transition-opacity" :class="!props.allowRegister && 'opacity-50'" :inert="!props.allowRegister">
+                    <SegmentedSlider
+                        v-model="signupMode"
+                        :options="SIGNUP_MODES"
+                        aria-labelledby="signup-mode-label"
+                        data-test-id="signup-mode"
+                    />
+                </div>
+                <div v-if="signupMode !== 'account' || !props.allowRegister" data-testid="signup-scan-group" class="space-y-1 mt-2">
                     <span id="signup-scan-label" :class="fieldLabelClass">扫码平台</span>
                     <div role="group" aria-labelledby="signup-scan-label" class="grid grid-cols-3 gap-2">
                         <button
@@ -357,7 +360,13 @@ const changeTimeUnit = (unit: unknown) => {
                         >{{ platform.label }}</button>
                     </div>
                 </div>
-                <div v-if="signupMode !== 'scan'" data-testid="signup-account-group" class="space-y-1 mt-2">
+                <div
+                    v-if="signupMode !== 'scan'"
+                    data-testid="signup-account-group"
+                    class="space-y-1 mt-2 transition-opacity"
+                    :class="!props.allowRegister && 'opacity-50'"
+                    :inert="!props.allowRegister"
+                >
                     <span id="signup-account-label" :class="fieldLabelClass">账号类型</span>
                     <div role="group" aria-labelledby="signup-account-label" class="grid grid-cols-2 gap-2">
                         <button
