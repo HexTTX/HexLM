@@ -76,7 +76,7 @@ const emit = defineEmits<Emits>();
             <div class="p-3 rounded-lg border">
                 <div class="flex items-center justify-between mb-2">
                     <span class="text-[10px] font-bold text-green-700 uppercase tracking-wider flex items-center">
-                        <Store class="w-3 h-3 mr-1.5" /> 商城配置
+                        <Store class="w-3 h-3 mr-1.5" /> 在线商城
                     </span>
                     <div
                         @click="emit('toggle-market', !props.marketEnabled)"
@@ -189,7 +189,7 @@ const emit = defineEmits<Emits>();
             <div class="p-3 rounded-lg border">
                 <div class="flex items-center justify-between mb-2">
                     <span class="text-[10px] font-bold text-cyan-700 uppercase tracking-wider flex items-center">
-                        <Cloud class="w-3 h-3 mr-1.5" /> 云功能
+                        <Cloud class="w-3 h-3 mr-1.5" /> 云端业务
                     </span>
                     <div
                         @click="emit('toggle-cloud', !props.cloudEnabled)"
@@ -210,7 +210,7 @@ const emit = defineEmits<Emits>();
             <div class="p-3 rounded-lg border">
                 <div class="flex items-center justify-between mb-2">
                     <span class="text-[10px] font-bold text-indigo-700 uppercase tracking-wider flex items-center">
-                        <Users class="w-3 h-3 mr-1.5" /> 代理商系统
+                        <Users class="w-3 h-3 mr-1.5" /> 游商机构
                     </span>
                     <div
                         @click="emit('toggle-agent', !props.agentEnabled)"

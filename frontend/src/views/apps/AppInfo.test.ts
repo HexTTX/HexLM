@@ -721,22 +721,22 @@ describe('AppInfo', () => {
   it('toggles market cloud and agent modules', async () => {
     const wrapper = await mountAppInfo()
 
-    await sectionByText(wrapper, '商城配置', '销售链接', '库存预警')
+    await sectionByText(wrapper, '在线商城', '销售链接', '库存预警')
       .findAll('div')
       .find(item => item.text().trim() === '已启用')!
       .trigger('click')
-    await sectionByText(wrapper, '云功能', '云配置', '云函数')
+    await sectionByText(wrapper, '云端业务', '云配置', '云函数')
       .findAll('div')
       .find(item => item.text().trim() === '已启用')!
       .trigger('click')
-    await sectionByText(wrapper, '代理商系统', '代理商管理', '代理进货')
+    await sectionByText(wrapper, '游商机构', '代理商管理', '代理进货')
       .findAll('div')
       .find(item => item.text().trim() === '已启用')!
       .trigger('click')
 
     expect(toast.disabled).toHaveBeenCalledWith('已关闭支持自购')
-    expect(toast.disabled).toHaveBeenCalledWith('已关闭云功能')
-    expect(toast.disabled).toHaveBeenCalledWith('已关闭代理商系统')
+    expect(toast.disabled).toHaveBeenCalledWith('已关闭云端业务')
+    expect(toast.disabled).toHaveBeenCalledWith('已关闭游商机构')
 
     await exactButtonByText(wrapper, '保存配置').trigger('click')
     await flushPromises()

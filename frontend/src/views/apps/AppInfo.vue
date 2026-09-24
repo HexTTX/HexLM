@@ -215,14 +215,14 @@ const toggleAgent = (v: boolean) => {
     form.agent_enabled = v;
     agentAnimation.value = v ? 'enabled' : 'disabled';
     setTimeout(() => agentAnimation.value = 'none', 600);
-    v ? toast.enabled('已开启代理商系统') : toast.disabled('已关闭代理商系统');
+    v ? toast.enabled('已开启游商机构') : toast.disabled('已关闭游商机构');
 };
 
 const toggleCloud = (v: boolean) => {
     form.cloud_enabled = v;
     cloudAnimation.value = v ? 'enabled' : 'disabled';
     setTimeout(() => cloudAnimation.value = 'none', 600);
-    v ? toast.enabled('已开启云功能') : toast.disabled('已关闭云功能');
+    v ? toast.enabled('已开启云端业务') : toast.disabled('已关闭云端业务');
 };
 
 const helpInfo = {
@@ -270,9 +270,9 @@ const helpInfo = {
     market: {
         title: '扩展功能说明',
         content: [
-            '【商城配置】用户自助购买卡密的功能。\n\n• 库存预警：卡密库存低于此值时发送通知\n• 优惠活动：开启促销、折扣等营销功能\n• 允许退款：用户可申请订单退款\n• 自动发卡：支付成功后自动发送卡密\n\n建议：自动发卡配合支付接口可实现全自动销售。',
-            '【云功能】远程管理与数据同步服务。\n\n开启后可使用：\n• 动态配置：远程修改客户端参数\n• 云端函数：执行自定义业务逻辑\n• 消息推送：向客户端发送通知\n• 云端存档：用户数据云端备份\n\n适合需要远程控制和数据同步的场景。',
-            '【代理商系统】多级分销体系支持。\n\n开启后可使用：\n• 代理商管理：添加和管理代理商\n• 供货管理：设置代理进货价格和配额\n• 提卡审计：追踪代理的卡密提取记录\n\n适合需要渠道分销的商业模式。'
+            '【在线商城】用户自助购买卡密的功能。\n\n• 库存预警：卡密库存低于此值时发送通知\n• 优惠活动：开启促销、折扣等营销功能\n• 允许退款：用户可申请订单退款\n• 自动发卡：支付成功后自动发送卡密\n\n建议：自动发卡配合支付接口可实现全自动销售。',
+            '【云端业务】远程管理与数据同步服务。\n\n开启后可使用：\n• 动态配置：远程修改客户端参数\n• 云端函数：执行自定义业务逻辑\n• 消息推送：向客户端发送通知\n• 云端存档：用户数据云端备份\n\n适合需要远程控制和数据同步的场景。',
+            '【游商机构】多级分销体系支持。\n\n开启后可使用：\n• 代理商管理：添加和管理代理商\n• 供货管理：设置代理进货价格和配额\n• 提卡审计：追踪代理的卡密提取记录\n\n适合需要渠道分销的商业模式。'
         ]
     }
 };

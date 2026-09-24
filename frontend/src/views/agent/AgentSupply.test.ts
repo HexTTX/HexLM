@@ -321,8 +321,8 @@ describe('AgentSupply', () => {
 
     expect(checkModuleStatus).toHaveBeenCalled()
     expect(mockedApiGet).not.toHaveBeenCalledWith('agents/supply', expect.anything())
-    expect(wrapper.text()).toContain('代理商系统已禁用')
-    expect(wrapper.text()).toContain('当前应用的代理商系统未启用')
+    expect(wrapper.text()).toContain('游商机构已禁用')
+    expect(wrapper.text()).toContain('当前应用的游商机构未启用')
   })
 
   it('shows empty state and skips requests when no app is selected', async () => {

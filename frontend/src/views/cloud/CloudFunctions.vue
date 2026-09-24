@@ -651,8 +651,8 @@ onUnmounted(() => {
         v-if="moduleLoading || moduleDisabled"
         :loading="moduleLoading"
         :disabled="moduleDisabled"
-        title="云功能已禁用"
-        description="当前应用的云功能未启用。如需使用云函数功能，请前往应用配置中开启「云功能」选项。"
+        title="云端业务已禁用"
+        description="当前应用的云端业务未启用。如需使用云函数功能，请前往应用配置中开启「云端业务」选项。"
         @configure="goToAppConfig"
     />
 

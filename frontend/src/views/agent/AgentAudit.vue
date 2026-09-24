@@ -387,8 +387,8 @@ const showHelp = () => {
         v-if="moduleLoading || moduleDisabled"
         :loading="moduleLoading"
         :disabled="moduleDisabled"
-        title="代理商系统已禁用"
-        description="当前应用的代理商系统未启用。如需使用代理商审计功能，请前往应用配置中开启「代理商系统」选项。"
+        title="游商机构已禁用"
+        description="当前应用的游商机构未启用。如需使用代理商审计功能，请前往应用配置中开启「游商机构」选项。"
         @configure="goToAppConfig"
     />
 

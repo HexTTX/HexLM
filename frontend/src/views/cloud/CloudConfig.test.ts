@@ -317,8 +317,8 @@ describe('CloudConfig', () => {
     moduleDisabled.value = true
     const wrapper = await mountCloudConfig()
 
-    expect(wrapper.text()).toContain('云功能已禁用')
-    expect(wrapper.text()).toContain('当前应用的云功能未启用')
+    expect(wrapper.text()).toContain('云端业务已禁用')
+    expect(wrapper.text()).toContain('当前应用的云端业务未启用')
 
     await buttonByText(wrapper, '前往配置').trigger('click')
 
