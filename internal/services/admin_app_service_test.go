@@ -83,6 +83,11 @@ func setupAdminAppServiceTestDB(t *testing.T) *gorm.DB {
 		&models.Promotion{},
 		&models.PromotionUsage{},
 		&models.ShopAnnouncement{},
+		&models.SignupPolicy{},
+		&models.StorePolicy{},
+		&models.LevelPolicy{},
+		&models.EditionBase{},
+		&models.Edition{},
 		&models.AppFileCleanupTask{},
 		&models.ErrorCodeMapping{},
 		&models.AgentAuditRecord{},
@@ -690,6 +695,11 @@ func TestAdminAppServiceForceDeleteAppCascadeRemovesLinkedRecords(t *testing.T) 
 	require.NoError(t, db.Create(&models.RefundReconciliationCase{CaseID: "force-refund-case", OrderID: "force-order", OrderNo: "FORCE-ORDER", AppID: app.AppID, OriginalStatus: models.OrderStatusRefunded, Reason: "review"}).Error)
 	require.NoError(t, db.Create(&models.PromotionUsage{UsageID: "force-promotion-usage", PromotionID: "force-promotion", AppID: app.AppID, OrderID: "force-order", Status: models.PromotionUsageStatusConsumed}).Error)
 	require.NoError(t, db.Create(&models.ShopAnnouncement{AppID: app.AppID, Content: "notice"}).Error)
+	require.NoError(t, db.Create(&models.SignupPolicy{AppID: app.AppID, SignupMode: models.SignupModeScan}).Error)
+	require.NoError(t, db.Create(&models.StorePolicy{AppID: app.AppID, RefundWindowHours: 24}).Error)
+	require.NoError(t, db.Create(&models.LevelPolicy{AppID: app.AppID, LevelCount: 5, Strategy: models.LevelStrategyGentle}).Error)
+	require.NoError(t, db.Create(&models.EditionBase{AppID: app.AppID, FeatCodes: "export"}).Error)
+	require.NoError(t, db.Create(&models.Edition{EditionID: "force-edition", AppID: app.AppID, Rank: 1, Code: "pro", Name: "Pro", Kind: models.EditionKindSale}).Error)
 	require.NoError(t, db.Create(&models.SupplyOrder{AppID: app.AppID, UserID: app.UserID, AgentID: "force-agent", AgentName: "Agent", ProductID: "force-product", ProductName: "Product", ProductType: models.ProductTypeTime, Quantity: 1, Status: models.SupplyOrderStatusPending}).Error)
 	require.NoError(t, db.Create(&models.AuthQueryLog{LogID: "force-auth-log", AppID: app.AppID, QueryType: "account", Target: "force", Status: "success"}).Error)
 	require.NoError(t, db.Create(&models.OperationLog{LogID: "force-operation-log", AppID: app.AppID, UserID: app.UserID, Module: "app", Action: "delete", Success: true}).Error)
@@ -727,6 +737,11 @@ func TestAdminAppServiceForceDeleteAppCascadeRemovesLinkedRecords(t *testing.T) 
 		"refund_reconciliation_cases":            &models.RefundReconciliationCase{},
 		"promotion_usages":                       &models.PromotionUsage{},
 		"shop_announcements":                     &models.ShopAnnouncement{},
+		"signup_policies":                        &models.SignupPolicy{},
+		"store_policies":                         &models.StorePolicy{},
+		"level_policies":                         &models.LevelPolicy{},
+		"edition_bases":                          &models.EditionBase{},
+		"editions":                               &models.Edition{},
 		"supply_orders":                          &models.SupplyOrder{},
 		"auth_query_logs":                        &models.AuthQueryLog{},
 		"operation_logs":                         &models.OperationLog{},

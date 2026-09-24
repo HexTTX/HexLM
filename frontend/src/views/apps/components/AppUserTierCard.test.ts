@@ -1,12 +1,19 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
 import AppUserTierCard from './AppUserTierCard.vue'
+import { DEFAULT_LINE_LEVEL } from '@/types/linePolicy'
 
 const groups = [
   { key: 'normal-task', label: '普通加分' },
   { key: 'advanced-feature', label: '高级加分' },
 ] as const
 
+// Picks a strategy and confirms the switch, as the dialog does.
+function switchStrategy(wrapper: ReturnType<typeof mount>, strategy: string) {
+  const vm = wrapper.vm as unknown as { requestStrategy: (value: unknown) => void; confirmStrategy: () => void }
+  vm.requestStrategy(strategy)
+  vm.confirmStrategy()
+}
 describe('AppUserTierCard', () => {
   afterEach(() => {
     document.body.innerHTML = ''
@@ -291,7 +298,7 @@ describe('AppUserTierCard', () => {
     // A manual edit is overwritten by the preset.
     await wrapper.get('[data-testid="app-user-tier-normal-task-cost"]').setValue('9')
 
-    ;(wrapper.vm as unknown as { tierStrategy: string }).tierStrategy = strategy
+    switchStrategy(wrapper, strategy)
     await wrapper.vm.$nextTick()
 
     for (const [key, value] of Object.entries(expected)) {
@@ -342,10 +349,27 @@ describe('AppUserTierCard', () => {
     const wrapper = mount(AppUserTierCard)
     await wrapper.get('[data-testid="app-user-tier-hold-days"]').setValue('45')
 
-    ;(wrapper.vm as unknown as { tierStrategy: string }).tierStrategy = 'accelerate'
+    switchStrategy(wrapper, 'accelerate')
     await wrapper.vm.$nextTick()
 
     expect((wrapper.get('[data-testid="app-user-tier-hold-days"]').element as HTMLInputElement).value).toBe('45')
     expect((wrapper.get('[data-testid="app-user-tier-lapse-reset"]').element as HTMLInputElement).value).toBe('7')
+  })
+  it('shows a loaded row as is, even when its strategy differs from the default', async () => {
+    const saved = { ...DEFAULT_LINE_LEVEL, strategy: 'accelerate' as const, normal_points: 9, points_cap: 4000, telemetry_scoring: false }
+    const wrapper = mount(AppUserTierCard, { props: { level: saved } })
+    await wrapper.vm.$nextTick()
+
+    expect((wrapper.get('[data-testid="app-user-tier-normal-task-cost"]').element as HTMLInputElement).value).toBe('9')
+    expect((wrapper.get('[data-testid="app-user-tier-bonus-cap"]').element as HTMLInputElement).value).toBe('4000')
+    expect(wrapper.get('[data-testid="app-user-tier-monitoring"]').attributes('aria-pressed')).toBe('false')
+    expect(wrapper.emitted('update:level')).toBeUndefined()
+  })
+
+  it('emits the whole row with numbers when a field changes', async () => {
+    const wrapper = mount(AppUserTierCard, { props: { level: { ...DEFAULT_LINE_LEVEL } } })
+    await wrapper.get('[data-testid="app-user-tier-hold-days"]').setValue('45')
+
+    expect(wrapper.emitted('update:level')!.slice(-1)[0]).toEqual([{ ...DEFAULT_LINE_LEVEL, hold_days: 45 }])
   })
 })

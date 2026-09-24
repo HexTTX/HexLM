@@ -91,6 +91,11 @@ func (p Provider) ShopAnnouncement() *ShopAnnouncementService {
 	return NewShopAnnouncementService(p.DB())
 }
 
+// LinePolicy creates a per-line policy service with the provider DB.
+func (p Provider) LinePolicy() *LinePolicyService {
+	return NewLinePolicyService(p.DB())
+}
+
 // LicenseUserManagement creates a license user management service with the provider DB.
 func (p Provider) LicenseUserManagement() *LicenseUserManagementService {
 	return NewLicenseUserManagementService(p.DB())

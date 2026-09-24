@@ -17,7 +17,7 @@
 <script setup lang="ts">
 import DecryptedText from '@/components/DecryptedText.vue';
 import { TooltipButton } from '@/components/ui/button';
-import { computed, ref } from 'vue';
+import { computed } from 'vue';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
@@ -58,9 +58,13 @@ interface Emits {
 const props = defineProps<Props>();
 const emit = defineEmits<Emits>();
 
-// Local only until the store settings have stored fields behind them.
-// Refund window is in hours and is capped by the platform refund guard period once that parameter is wired in.
-const refundWindowHours = ref<string | number>(24);
+// Refund window in hours, stored per line; capped by the platform refund guard period once that parameter is wired in.
+// Without a binding the card keeps its own copy.
+const refundWindowModel = defineModel<number>('refundWindowHours', { default: 24 });
+const refundWindowHours = computed<string | number>({
+    get: () => refundWindowModel.value,
+    set: value => { refundWindowModel.value = Number(value); },
+});
 
 const refundWindowLocked = computed(() => !props.marketEnabled || !props.allowRefundEnabled);
 

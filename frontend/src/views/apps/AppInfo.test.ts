@@ -121,6 +121,16 @@ const mockedApiPut = vi.mocked(api.put)
 const mockedApiDelete = vi.mocked(api.delete)
 const mockedApiPatch = vi.mocked(api.patch)
 
+const lineSignupPolicy = {
+  signup_mode: 'scan',
+  scan_issuers: 'wechat,qq',
+  account_kinds: 'email,phone',
+  idle_purge_days: 0,
+  agreement_url: '',
+  gift_start: '',
+  gift_end: ''
+}
+
 const lineDeviceSession = {
   line: {
     software_id: 'app-1',
@@ -277,6 +287,12 @@ function mockAppInfoResponses() {
     }
     if (url === '/lines/app-1') {
       return Promise.resolve({ data: structuredClone(lineDeviceSession) })
+    }
+    if (url === '/lines/app-1/signup') {
+      return Promise.resolve({ data: { ...lineSignupPolicy } })
+    }
+    if (url === '/lines/app-1/store') {
+      return Promise.resolve({ data: { refund_window_hours: 24 } })
     }
     return Promise.resolve({ data: {} })
   })
@@ -540,6 +556,98 @@ describe('AppInfo', () => {
 
       expect(confirm).toHaveBeenCalled()
       expect(toast.info).not.toHaveBeenCalledWith('配置没有更改，无需放弃')
+    })
+
+    it('saves the sign-up and store policies as whole rows only when they changed', async () => {
+      const wrapper = await mountAppInfo()
+      await buttonByText(wrapper, '营销策略').trigger('click')
+      await flushPromises()
+
+      await exactButtonByText(wrapper, '保存配置').trigger('click')
+      await flushPromises()
+      expect(mockedApiPut).not.toHaveBeenCalledWith('/lines/app-1/signup', expect.anything())
+      expect(mockedApiPut).not.toHaveBeenCalledWith('/lines/app-1/store', expect.anything())
+
+      // Like the server: line policies answer with the saved row, the app update with the saved app.
+      mockedApiPut.mockImplementation((url: string, body: unknown) =>
+        Promise.resolve({ data: url.startsWith('/lines/') ? body : { app: { ...(body as object) } } }))
+      await wrapper.get('[data-testid="signup-agreement-url"]').setValue('https://example.com/terms')
+      await wrapper.get('[data-testid="signup-scan-douyin"]').trigger('click')
+      // The window is locked while refunds are off, so turn them on first.
+      await wrapper.get('[data-testid="market-refund-control"]').trigger('click')
+      await wrapper.get('[data-testid="market-refund-window"]').setValue('48')
+      await exactButtonByText(wrapper, '保存配置').trigger('click')
+      await flushPromises()
+
+      expect(mockedApiPut).toHaveBeenCalledWith('/lines/app-1/signup', {
+        ...lineSignupPolicy,
+        scan_issuers: 'wechat,qq,douyin',
+        agreement_url: 'https://example.com/terms'
+      })
+      expect(mockedApiPut).toHaveBeenCalledWith('/lines/app-1/store', { refund_window_hours: 48 })
+
+      // Once saved, nothing is left to discard.
+      await buttonByText(wrapper, '放弃更改').trigger('click')
+      await flushPromises()
+      expect(toast.info).toHaveBeenCalledWith('配置没有更改，无需放弃')
+    })
+
+    it('saves the user level settings as a whole row', async () => {
+      const wrapper = await mountAppInfo()
+      await buttonByText(wrapper, '阶梯分级').trigger('click')
+      await flushPromises()
+      mockedApiPut.mockImplementation((url: string, body: unknown) =>
+        Promise.resolve({ data: url.startsWith('/lines/') ? body : { app: { ...(body as object) } } }))
+
+      await wrapper.get('[data-testid="app-user-tier-hold-days"]').setValue('45')
+      await wrapper.get('[data-testid="app-user-tier-monitoring"]').trigger('click')
+      await exactButtonByText(wrapper, '保存配置').trigger('click')
+      await flushPromises()
+
+      expect(mockedApiPut).toHaveBeenCalledWith('/lines/app-1/level', expect.objectContaining({
+        level_count: 5,
+        strategy: 'gentle',
+        telemetry_scoring: false,
+        hold_days: 45,
+        main_discount_level: 3
+      }))
+    })
+
+    it('saves product lines as one list and the main line discount with the level settings', async () => {
+      const wrapper = await mountAppInfo()
+      await buttonByText(wrapper, '阶梯分级').trigger('click')
+      await flushPromises()
+      mockedApiPut.mockImplementation((url: string, body: unknown) =>
+        Promise.resolve({ data: url.startsWith('/lines/') ? body : { app: { ...(body as object) } } }))
+
+      await wrapper.get('[data-testid="app-product-line-discount-rate"]').setValue('90')
+      await wrapper.get('[data-testid="app-product-line-add"]').trigger('click')
+      await wrapper.get('[data-testid="app-product-line-feature-input"]').setValue('batch')
+      await wrapper.get('[data-testid="app-product-line-feature-add"]').trigger('click')
+      await exactButtonByText(wrapper, '保存配置').trigger('click')
+      await flushPromises()
+
+      expect(mockedApiPut).toHaveBeenCalledWith('/lines/app-1/level', expect.objectContaining({ main_discount_rate: 90 }))
+      expect(mockedApiPut).toHaveBeenCalledWith('/lines/app-1/editions', {
+        base_feat_codes: [],
+        editions: [expect.objectContaining({ edition_id: '', code: 'line-1', kind: 'sale', feat_codes: ['batch'] })]
+      })
+      const order = mockedApiPut.mock.calls.map(call => call[0])
+      expect(order.indexOf('/lines/app-1/level')).toBeLessThan(order.indexOf('/lines/app-1/editions'))
+    })
+
+    it('shows a retryable error state when the sign-up settings fail to load', async () => {
+      const baseGet = mockedApiGet.getMockImplementation()
+      mockedApiGet.mockImplementation((url: string, ...rest: unknown[]) => {
+        if (url === '/lines/app-1/signup') return Promise.reject({ response: { data: { error: '注册配置读取失败' } } })
+        return (baseGet as (u: string, ...r: unknown[]) => Promise<unknown>)(url, ...rest)
+      })
+      const wrapper = await mountAppInfo()
+      await buttonByText(wrapper, '营销策略').trigger('click')
+      await flushPromises()
+
+      expect(wrapper.text()).toContain('营销策略配置暂时不可用')
+      expect(wrapper.text()).toContain('注册配置读取失败')
     })
 
     it('shows a retryable error state when the line settings fail to load', async () => {

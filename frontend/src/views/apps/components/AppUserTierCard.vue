@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // AppUserTierCard: user tier settings of one line: tier count and threshold curve, feature monitoring,
 // point rewards for tasks, payments, renewals, seniority and activity, and a cap on rewarded points.
-import { computed, ref, watch, type Ref } from 'vue';
+import { computed, ref, type WritableComputedRef } from 'vue';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -9,43 +9,30 @@ import HoverTooltip from '@/components/HoverTooltip.vue';
 import ActionConfirmDialog from '@/components/ActionConfirmDialog.vue';
 import { cn } from '@/lib/utils';
 import { tileBase, tileOff, tileOn } from './tileStyles';
-import { TIER_COUNT_DEFAULT, TIER_COUNT_MAX, TIER_COUNT_MIN, normalizeTierCount } from './tierLevels';
+import { TIER_COUNT_MAX, TIER_COUNT_MIN, normalizeTierCount } from './tierLevels';
+import { DEFAULT_LINE_LEVEL, type LineLevelPolicy, type LineLevelStrategy } from '@/types/linePolicy';
 import { Activity, RotateCcw, Users } from 'lucide-vue-next';
 
-// Local only until these settings have stored fields behind them.
-type TierStrategy = 'step' | 'gentle' | 'accelerate';
-
-interface TierPreset {
-    normalTaskCost: number;
-    normalTaskMonthlyCap: number;
-    advancedFeatureCost: number;
-    advancedFeatureMonthlyCap: number;
-    amountBonus: number;
-    renewalBonus: number;
-    fullTermBonus: number;
-    fullTermPoints: number;
-    bonusCap: number;
-    activeDailyBonus: number;
-    activeWeeklyBonus: number;
-    activeMonthlyCap: number;
-}
-
-const TIER_STRATEGY_DEFAULT: TierStrategy = 'gentle';
+// Reward fields a strategy switch resets; the tier count and lifecycle fields are kept.
+type PresetKey = 'normal_points' | 'normal_monthly_cap' | 'advanced_points' | 'advanced_monthly_cap'
+    | 'yuan_per_point' | 'renewal_points' | 'seniority_months' | 'seniority_points' | 'points_cap'
+    | 'daily_active_points' | 'weekly_active_points' | 'active_monthly_cap';
+type TierPreset = Pick<LineLevelPolicy, PresetKey>;
 
 // Each strategy maps a tier's position (0 = lowest, 1 = highest) to its share of the bonus cap,
 // and brings reward defaults sized so a typical user reaches the top tier in about a year.
-const TIER_STRATEGIES: { value: TierStrategy; label: string; curve: (x: number) => number; preset: TierPreset }[] = [
+const TIER_STRATEGIES: { value: LineLevelStrategy; label: string; curve: (x: number) => number; preset: TierPreset }[] = [
     {
         // Equal steps between tiers, conservative rewards.
         value: 'step',
         label: '步进',
         curve: x => x,
         preset: {
-            normalTaskCost: 1, normalTaskMonthlyCap: 60,
-            advancedFeatureCost: 3, advancedFeatureMonthlyCap: 60,
-            amountBonus: 1, renewalBonus: 50,
-            fullTermBonus: 3, fullTermPoints: 60, bonusCap: 2000,
-            activeDailyBonus: 1, activeWeeklyBonus: 5, activeMonthlyCap: 60,
+            normal_points: 1, normal_monthly_cap: 60,
+            advanced_points: 3, advanced_monthly_cap: 60,
+            yuan_per_point: 1, renewal_points: 50,
+            seniority_months: 3, seniority_points: 60, points_cap: 2000,
+            daily_active_points: 1, weekly_active_points: 5, active_monthly_cap: 60,
         },
     },
     {
@@ -54,11 +41,11 @@ const TIER_STRATEGIES: { value: TierStrategy; label: string; curve: (x: number) 
         label: '平缓',
         curve: x => x ** 1.5,
         preset: {
-            normalTaskCost: 2, normalTaskMonthlyCap: 100,
-            advancedFeatureCost: 5, advancedFeatureMonthlyCap: 100,
-            amountBonus: 1, renewalBonus: 80,
-            fullTermBonus: 3, fullTermPoints: 100, bonusCap: 3000,
-            activeDailyBonus: 2, activeWeeklyBonus: 10, activeMonthlyCap: 100,
+            normal_points: 2, normal_monthly_cap: 100,
+            advanced_points: 5, advanced_monthly_cap: 100,
+            yuan_per_point: 1, renewal_points: 80,
+            seniority_months: 3, seniority_points: 100, points_cap: 3000,
+            daily_active_points: 2, weekly_active_points: 10, active_monthly_cap: 100,
         },
     },
     {
@@ -67,57 +54,64 @@ const TIER_STRATEGIES: { value: TierStrategy; label: string; curve: (x: number) 
         label: '加速',
         curve: x => x * x,
         preset: {
-            normalTaskCost: 3, normalTaskMonthlyCap: 150,
-            advancedFeatureCost: 8, advancedFeatureMonthlyCap: 150,
-            amountBonus: 1, renewalBonus: 120,
-            fullTermBonus: 3, fullTermPoints: 150, bonusCap: 6000,
-            activeDailyBonus: 3, activeWeeklyBonus: 15, activeMonthlyCap: 150,
+            normal_points: 3, normal_monthly_cap: 150,
+            advanced_points: 8, advanced_monthly_cap: 150,
+            yuan_per_point: 1, renewal_points: 120,
+            seniority_months: 3, seniority_points: 150, points_cap: 6000,
+            daily_active_points: 3, weekly_active_points: 15, active_monthly_cap: 150,
         },
     },
 ];
 
-const strategyOf = (value: TierStrategy) => TIER_STRATEGIES.find(strategy => strategy.value === value)!;
-const initial = strategyOf(TIER_STRATEGY_DEFAULT).preset;
+const strategyOf = (value: LineLevelStrategy) => TIER_STRATEGIES.find(strategy => strategy.value === value) ?? TIER_STRATEGIES[1]!;
 
-// Bound by the page so the product line card can offer the same tiers.
-const tierCount = defineModel<string | number>('tierCount', { default: TIER_COUNT_DEFAULT });
-const tierStrategy = ref<TierStrategy>(TIER_STRATEGY_DEFAULT);
+// Stored per line; the page binds the loaded row, and without a binding the card keeps its own copy.
+const level = defineModel<LineLevelPolicy>('level', { default: () => ({ ...DEFAULT_LINE_LEVEL }) });
+const setLevel = (patch: Partial<LineLevelPolicy>) => {
+    level.value = { ...level.value, ...patch };
+};
+
+// Number inputs: a cleared box stays empty while typing instead of snapping to 0.
+const numberField = (key: keyof LineLevelPolicy): WritableComputedRef<string | number> => computed({
+    get: () => level.value[key] as number,
+    set: value => setLevel({ [key]: value === '' ? value : Number(value) } as Partial<LineLevelPolicy>),
+});
+
+const tierCount = numberField('level_count');
+const tierStrategy = computed(() => level.value.strategy);
 // Without feature tracking there is nothing to count normal and advanced uses from.
-const featureMonitoring = ref(true);
+const featureMonitoring = computed({
+    get: () => level.value.telemetry_scoring,
+    set: value => setLevel({ telemetry_scoring: value }),
+});
 // Tier lifecycle, kept out of the strategy presets: seniority restarts after a lapse of N days,
 // idle users lose a share of their points each month, and a reached tier holds for N days before it can drop.
-const lapseResetDays = ref<string | number>(7);
-const tierHoldDays = ref<string | number>(30);
-const idleDecayDays = ref<string | number>(30);
-const idleDecayPercent = ref<string | number>(10);
+const lapseResetDays = numberField('lapse_reset_days');
+const tierHoldDays = numberField('hold_days');
+const idleDecayDays = numberField('idle_decay_days');
+const idleDecayPercent = numberField('idle_decay_percent');
 
-// Normal tasks (left half) and advanced features (right half) each get a cost per use and a monthly cap.
-const normalTaskCost = ref<string | number>(initial.normalTaskCost);
-const normalTaskMonthlyCap = ref<string | number>(initial.normalTaskMonthlyCap);
-const advancedFeatureCost = ref<string | number>(initial.advancedFeatureCost);
-const advancedFeatureMonthlyCap = ref<string | number>(initial.advancedFeatureMonthlyCap);
+// Normal tasks (left half) and advanced features (right half) each get points per use and a monthly cap.
+const normalTaskCost = numberField('normal_points');
+const normalTaskMonthlyCap = numberField('normal_monthly_cap');
+const advancedFeatureCost = numberField('advanced_points');
+const advancedFeatureMonthlyCap = numberField('advanced_monthly_cap');
 // Points earned: one point per N yuan paid (left), and a flat bonus per renewal (right).
-const amountBonus = ref<string | number>(initial.amountBonus);
-const renewalBonus = ref<string | number>(initial.renewalBonus);
+const amountBonus = numberField('yuan_per_point');
+const renewalBonus = numberField('renewal_points');
 // Seniority reward: every N months subscribed earns M points; then the total cap on rewarded points.
-const fullTermBonus = ref<string | number>(initial.fullTermBonus);
-const fullTermPoints = ref<string | number>(initial.fullTermPoints);
-const bonusCap = ref<string | number>(initial.bonusCap);
+const fullTermBonus = numberField('seniority_months');
+const fullTermPoints = numberField('seniority_points');
+const bonusCap = numberField('points_cap');
 // Activity rewards: points per active day, a bonus per active week, and a monthly cap on both.
-const activeDailyBonus = ref<string | number>(initial.activeDailyBonus);
-const activeWeeklyBonus = ref<string | number>(initial.activeWeeklyBonus);
-const activeMonthlyCap = ref<string | number>(initial.activeMonthlyCap);
-
-const presetFields: Record<keyof TierPreset, Ref<string | number>> = {
-    normalTaskCost, normalTaskMonthlyCap, advancedFeatureCost, advancedFeatureMonthlyCap,
-    amountBonus, renewalBonus, fullTermBonus, fullTermPoints, bonusCap,
-    activeDailyBonus, activeWeeklyBonus, activeMonthlyCap,
-};
+const activeDailyBonus = numberField('daily_active_points');
+const activeWeeklyBonus = numberField('weekly_active_points');
+const activeMonthlyCap = numberField('active_monthly_cap');
 
 const STRATEGY_SWITCH_NOTICE = '切换后，普通、高级、金额、续费、资历、活跃加分及总上限将重置为该策略的默认值，手动修改过的数值会被覆盖。';
 
 // A picked strategy waits here until the switch is confirmed, since switching overwrites manual edits.
-const pendingStrategy = ref<TierStrategy | null>(null);
+const pendingStrategy = ref<LineLevelStrategy | null>(null);
 
 const requestStrategy = (value: unknown) => {
     const next = TIER_STRATEGIES.find(strategy => strategy.value === value)?.value;
@@ -126,9 +120,11 @@ const requestStrategy = (value: unknown) => {
     }
 };
 
+// Switching strategy resets every reward and the cap to that strategy's defaults. It happens only
+// here, on a confirmed switch, so loading a saved row never overwrites its values.
 const confirmStrategy = () => {
     if (pendingStrategy.value) {
-        tierStrategy.value = pendingStrategy.value;
+        setLevel({ strategy: pendingStrategy.value, ...strategyOf(pendingStrategy.value).preset });
     }
     pendingStrategy.value = null;
 };
@@ -139,15 +135,7 @@ const closeStrategyDialog = (open: boolean) => {
     }
 };
 
-// Switching strategy resets every reward and the cap to that strategy's defaults.
-watch(tierStrategy, value => {
-    const preset = strategyOf(value).preset;
-    for (const key of Object.keys(presetFields) as (keyof TierPreset)[]) {
-        presetFields[key].value = preset[key];
-    }
-});
-
-// Points needed to reach each tier, rounded to tens; shown as a preview until thresholds are stored.
+// Points needed to reach each tier, rounded to tens.
 const tierThresholds = computed(() => {
     const count = normalizeTierCount(tierCount.value);
     const cap = Math.max(Number(bonusCap.value) || 0, 0);
@@ -158,7 +146,6 @@ const tierThresholds = computed(() => {
     }));
 });
 const tierThresholdText = computed(() => tierThresholds.value.map(tier => `${tier.name} ${tier.points}`).join(' · '));
-
 // Same header style as the other config cards' field labels.
 const labelClass = 'block text-[10px] leading-4 font-bold text-muted-foreground uppercase tracking-wider';
 </script>

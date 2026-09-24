@@ -46,6 +46,14 @@ func registerAdminApplicationRoutes(adminAPI *gin.RouterGroup) {
 	{
 		lines.GET("/:sid", api.GetLineDeviceSession)
 		lines.PATCH("/:sid", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.UpdateLineDeviceSession)
+		lines.GET("/:sid/signup", api.GetLineSignupPolicy)
+		lines.PUT("/:sid/signup", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.UpdateLineSignupPolicy)
+		lines.GET("/:sid/store", api.GetLineStorePolicy)
+		lines.PUT("/:sid/store", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.UpdateLineStorePolicy)
+		lines.GET("/:sid/level", api.GetLineLevelPolicy)
+		lines.PUT("/:sid/level", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.UpdateLineLevelPolicy)
+		lines.GET("/:sid/editions", api.GetLineEditions)
+		lines.PUT("/:sid/editions", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.UpdateLineEditions)
 	}
 
 	// 授权用户管理

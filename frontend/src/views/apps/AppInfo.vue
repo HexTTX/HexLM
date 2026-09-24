@@ -27,7 +27,6 @@ import AppInfoHelpDialog from './components/AppInfoHelpDialog.vue';
 import AppShopLinkDialog from './components/AppShopLinkDialog.vue';
 import AppProductLineCard from './components/AppProductLineCard.vue';
 import AppUserTierCard from './components/AppUserTierCard.vue';
-import { TIER_COUNT_DEFAULT } from './components/tierLevels';
 import AppTrialConfigCard from './components/AppTrialConfigCard.vue';
 import AppVersionManagementPanel from './components/AppVersionManagementPanel.vue';
 import AppVersionKeyDialog from './components/AppVersionKeyDialog.vue';
@@ -39,6 +38,21 @@ import HoverTooltip from '@/components/HoverTooltip.vue';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Zap, Settings2, ChartNoAxesColumnIncreasing, Target, Package } from 'lucide-vue-next';
 import { useLineDeviceSession } from '@/composables/useLineDeviceSession';
+import { useLinePolicy } from '@/composables/useLinePolicy';
+import {
+    DEFAULT_LINE_EDITIONS,
+    DEFAULT_LINE_LEVEL,
+    DEFAULT_LINE_SIGNUP,
+    DEFAULT_LINE_STORE,
+    LINE_EDITION_KEYS,
+    LINE_LEVEL_KEYS,
+    LINE_SIGNUP_KEYS,
+    LINE_STORE_KEYS,
+    type LineEditionSet,
+    type LineLevelPolicy,
+    type LineSignupPolicy,
+    type LineStorePolicy,
+} from '@/types/linePolicy';
 import { useClipboard } from '@vueuse/core';
 import { dialogInputClass, dialogSelectTriggerClass, dialogTextareaClass } from '@/lib/dialogFormStyles';
 import { useToast } from '@/composables/useToast';
@@ -287,8 +301,6 @@ const currentTab = computed(() => {
 });
 
 const deviceSession = useLineDeviceSession();
-// Shared by the user tier card and the product line card on the 阶梯分级 tab.
-const userTierCount = ref<string | number>(TIER_COUNT_DEFAULT);
 
 const loadDeviceSession = async (appId: string) => {
     try {
@@ -296,6 +308,28 @@ const loadDeviceSession = async (appId: string) => {
     } catch {
         // The tab renders deviceSession.loadError with a retry action.
     }
+};
+
+// Per-line policies, each saved as a whole: sign-up and store on the 营销策略 tab,
+// user levels and product lines on the 阶梯分级 tab.
+const signupPolicy = useLinePolicy<LineSignupPolicy>('signup', LINE_SIGNUP_KEYS, DEFAULT_LINE_SIGNUP, '注册配置');
+const storePolicy = useLinePolicy<LineStorePolicy>('store', LINE_STORE_KEYS, DEFAULT_LINE_STORE, '商城配置');
+const levelPolicy = useLinePolicy<LineLevelPolicy>('level', LINE_LEVEL_KEYS, DEFAULT_LINE_LEVEL, '用户分级');
+type LinePolicyHandle = Pick<typeof signupPolicy, 'loading' | 'loadError' | 'isDirty' | 'load' | 'save'>;
+const editionPolicy = useLinePolicy<LineEditionSet>('editions', LINE_EDITION_KEYS, DEFAULT_LINE_EDITIONS, '产品分线');
+// Level settings save before product lines, so a new level count is in place first.
+const linePolicies: LinePolicyHandle[] = [signupPolicy, storePolicy, levelPolicy, editionPolicy];
+const firstLoadError = (policies: LinePolicyHandle[]) => policies.map(policy => policy.loadError.value).find(Boolean) ?? '';
+const marketingPoliciesLoading = computed(() => signupPolicy.loading.value || storePolicy.loading.value);
+const marketingPoliciesError = computed(() => firstLoadError([signupPolicy, storePolicy]));
+const tierPoliciesLoading = computed(() => levelPolicy.loading.value || editionPolicy.loading.value);
+const tierPoliciesError = computed(() => firstLoadError([levelPolicy, editionPolicy]));
+// The product line card offers the same levels as the user tier card.
+const userTierCount = computed(() => levelPolicy.draft.level_count);
+
+const loadLinePolicies = async (appId: string) => {
+    // Failures surface through each policy's loadError; the tab offers a retry.
+    await Promise.allSettled(linePolicies.map(policy => policy.load(appId)));
 };
 
 const switchTab = (tab: string) => {
@@ -708,6 +742,7 @@ const fetchAppInfo = async () => {
         form.ed_public_key = '';
         showSecret.value = false;
         void loadDeviceSession(id);
+        void loadLinePolicies(id);
         // Versions feed the version tab; load them up front so ?tab=versions links work.
         loadVersions();
     } catch (error: unknown) {
@@ -725,15 +760,23 @@ watch(() => route.query.id, (newId, oldId) => {
 });
 
 const handleUpdate = async () => {
-    if (!app.value) return;
+    const current = app.value;
+    if (!current) return;
     saving.value = true;
     try {
-        await api.put(`/apps/${app.value.app_id}`, form);
-        if (shopAliasDraft.value.trim() && shopAliasDraft.value.trim() !== (app.value.shop_key || '')) {
-            const res = await api.put(`/apps/${app.value.app_id}/shop-alias`, { alias: shopAliasDraft.value.trim() });
+        const saved = await api.put(`/apps/${current.app_id}`, form);
+        // Move the unsaved-changes baseline to what the server now holds.
+        if (saved.data?.app) {
+            app.value = { ...current, ...saved.data.app };
+        }
+        if (shopAliasDraft.value.trim() && shopAliasDraft.value.trim() !== (app.value?.shop_key || '')) {
+            const res = await api.put(`/apps/${current.app_id}/shop-alias`, { alias: shopAliasDraft.value.trim() });
             applyShopAliasUpdate(res.data.app);
         }
         await deviceSession.save();
+        for (const policy of linePolicies) {
+            await policy.save();
+        }
         toast.success('配置已成功保存');
     } catch (error: unknown) {
         const errorMsg = getErrorMessage(error, '保存失败');
@@ -776,7 +819,7 @@ const hasChanges = () => {
         return true;
     }
 
-    return deviceSession.isDirty.value;
+    return deviceSession.isDirty.value || linePolicies.some(policy => policy.isDirty.value);
 };
 
 const discardChanges = async () => {
@@ -1104,15 +1147,49 @@ onUnmounted(() => {
                     </div>
                 </TabsContent>
 
-                <!-- 阶梯分级: user tiers on the left, product lines on the right; both still being designed. -->
+                <!-- 阶梯分级: user tiers on the left, product lines on the right. -->
                 <TabsContent value="device" data-testid="app-config-device-layout" class="grid lg:grid-cols-2 gap-4 items-start mt-0">
-                    <AppUserTierCard v-model:tier-count="userTierCount" data-testid="app-tier-user-card" />
-                    <AppProductLineCard :tier-count="userTierCount" data-testid="app-tier-product-card" />
+                    <ListLoadingState v-if="tierPoliciesLoading" class="py-12 lg:col-span-2" message="正在加载阶梯分级配置..." />
+                    <ListErrorState
+                        v-else-if="tierPoliciesError"
+                        class="lg:col-span-2"
+                        title="阶梯分级配置暂时不可用"
+                        :message="tierPoliciesError"
+                        @retry="app && loadLinePolicies(app.app_id)"
+                    />
+                    <template v-else>
+                        <AppUserTierCard
+                            :level="levelPolicy.draft"
+                            data-testid="app-tier-user-card"
+                            @update:level="value => Object.assign(levelPolicy.draft, value)"
+                        />
+                        <AppProductLineCard
+                            :tier-count="userTierCount"
+                            :editions="editionPolicy.draft"
+                            :main-discount-level="levelPolicy.draft.main_discount_level"
+                            :main-discount-rate="levelPolicy.draft.main_discount_rate"
+                            data-testid="app-tier-product-card"
+                            @update:editions="value => Object.assign(editionPolicy.draft, value)"
+                            @update:main-discount-level="value => levelPolicy.update('main_discount_level', value)"
+                            @update:main-discount-rate="value => levelPolicy.update('main_discount_rate', value)"
+                        />
+                    </template>
                 </TabsContent>
 
                 <!-- Trial Tab -->
                 <TabsContent value="trial" data-testid="app-config-trial-layout" class="grid xl:grid-cols-2 gap-4 mt-0">
+                    <ListLoadingState v-if="marketingPoliciesLoading" class="py-12 xl:col-span-2" message="正在加载营销策略配置..." />
+                    <ListErrorState
+                        v-else-if="marketingPoliciesError"
+                        class="xl:col-span-2"
+                        title="营销策略配置暂时不可用"
+                        :message="marketingPoliciesError"
+                        @retry="app && loadLinePolicies(app.app_id)"
+                    />
+                    <template v-else>
                     <AppTrialConfigCard
+                        :signup="signupPolicy.draft"
+                        @update:signup="value => Object.assign(signupPolicy.draft, value)"
                         :allow-register="form.allow_register !== false"
                         :allow-trial="allowTrialChecked"
                         :billing-mode="form.billing_mode"
@@ -1126,6 +1203,8 @@ onUnmounted(() => {
                         @update:trial-points="form.trial_points = $event"
                     />
                     <AppExtensionFeaturesCard
+                        :refund-window-hours="storePolicy.draft.refund_window_hours"
+                        @update:refund-window-hours="value => storePolicy.update('refund_window_hours', value)"
                         :market-enabled="marketEnabledChecked"
                         :shop-link-text="shopLinkText"
                         :shop-link-encrypted="shopLinkEncrypted"
@@ -1150,6 +1229,7 @@ onUnmounted(() => {
                         @toggle-cloud="toggleCloud"
                         @toggle-agent="toggleAgent"
                     />
+                    </template>
                 </TabsContent>
 
                 <!-- Versions Tab -->

@@ -27,6 +27,7 @@ import { useToast } from '@/composables/useToast';
 import SegmentedSlider, { type SegmentedSliderOption } from '@/components/SegmentedSlider.vue';
 import { tileBase, tileOff, tileOn } from './tileStyles';
 import { ClipboardPaste, Copy, Lightbulb, PartyPopper, UserPlus } from 'lucide-vue-next';
+import { DEFAULT_LINE_SIGNUP, type LineSignupPolicy } from '@/types/linePolicy';
 
 type SweepAnimation = 'none' | 'enabled' | 'disabled';
 
@@ -72,11 +73,30 @@ const ACCOUNT_KINDS: { value: AccountKind; label: string }[] = [
     { value: 'phone', label: '手机' },
 ];
 
-// Local only until sign-up settings have stored fields behind them.
+// Stored per line; the page binds the loaded row, and without a binding the card keeps its own copy.
 // Mixed offers both ways; the client shows scan sign-up first.
-const signupMode = ref<SignupMode>('scan');
-const scanPlatforms = ref<ScanPlatform[]>(['wechat', 'qq']);
-const accountKinds = ref<AccountKind[]>(['email', 'phone']);
+const signup = defineModel<LineSignupPolicy>('signup', { default: () => ({ ...DEFAULT_LINE_SIGNUP }) });
+const setSignup = <K extends keyof LineSignupPolicy>(key: K, value: LineSignupPolicy[K]) => {
+    signup.value = { ...signup.value, [key]: value };
+};
+
+// Lists are stored comma-separated in a fixed order.
+const splitList = <T extends string>(raw: string) => raw.split(',').filter(Boolean) as T[];
+const joinInOrder = <T extends string>(picked: T[], order: { value: T }[]) =>
+    order.map(option => option.value).filter(value => picked.includes(value)).join(',');
+
+const signupMode = computed<SignupMode>({
+    get: () => signup.value.signup_mode,
+    set: value => setSignup('signup_mode', value),
+});
+const scanPlatforms = computed<ScanPlatform[]>({
+    get: () => splitList<ScanPlatform>(signup.value.scan_issuers),
+    set: value => setSignup('scan_issuers', joinInOrder(value, SCAN_PLATFORMS)),
+});
+const accountKinds = computed<AccountKind[]>({
+    get: () => splitList<AccountKind>(signup.value.account_kinds),
+    set: value => setSignup('account_kinds', joinInOrder(value, ACCOUNT_KINDS)),
+});
 
 // Each group keeps at least one choice, so the last active tile cannot be turned off.
 const toggleChoice = <T>(list: T[], value: T): T[] => {
@@ -87,18 +107,23 @@ const toggleChoice = <T>(list: T[], value: T): T[] => {
 const toast = useToast();
 const { copy } = useClipboard();
 
-// Local only until these settings have stored fields behind them.
-// Idle cleanup removes never-paid accounts that stayed inactive for the chosen span.
+// Idle cleanup removes never-paid accounts that stayed inactive for the chosen span; 0 days means off.
 const IDLE_CLEANUP_OPTIONS: { value: string; label: string }[] = [
     { value: 'off', label: '关闭' },
     { value: '90', label: '一季' },
     { value: '365', label: '一年' },
     { value: '730', label: '两年' },
 ];
-const idleCleanup = ref('off');
+const idleCleanup = computed<string>({
+    get: () => (signup.value.idle_purge_days ? String(signup.value.idle_purge_days) : 'off'),
+    set: value => setSignup('idle_purge_days', value === 'off' ? 0 : Number(value)),
+});
 
 // The admin's own user agreement link, shown on the client sign-up page.
-const agreementUrl = ref('');
+const agreementUrl = computed<string>({
+    get: () => signup.value.agreement_url,
+    set: value => setSignup('agreement_url', value),
+});
 const agreementInvalid = computed(() => agreementUrl.value.trim() !== '' && !/^https?:\/\/\S+$/i.test(agreementUrl.value.trim()));
 
 const pasteAgreement = async () => {
@@ -125,8 +150,14 @@ const copyAgreement = () => {
 };
 
 // Sign-up gift window: empty dates leave that side open.
-const benefitStart = ref('');
-const benefitEnd = ref('');
+const benefitStart = computed<string>({
+    get: () => signup.value.gift_start,
+    set: value => setSignup('gift_start', value ?? ''),
+});
+const benefitEnd = computed<string>({
+    get: () => signup.value.gift_end,
+    set: value => setSignup('gift_end', value ?? ''),
+});
 const benefitRangeInvalid = computed(() => benefitStart.value !== '' && benefitEnd.value !== '' && benefitEnd.value < benefitStart.value);
 
 const todayString = () => {

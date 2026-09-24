@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { mount, type VueWrapper } from '@vue/test-utils'
 import AppProductLineCard from './AppProductLineCard.vue'
+import type { LineEdition, LineEditionSet } from '@/types/linePolicy'
 
 const items = (wrapper: VueWrapper) => wrapper.findAll('[data-testid="app-product-line-item"]')
 const value = (wrapper: VueWrapper, testId: string) =>
@@ -21,6 +22,8 @@ describe('AppProductLineCard', () => {
     expect(value(wrapper, 'app-product-line-name')).toBe('主线')
     expect(value(wrapper, 'app-product-line-code')).toBe('main')
     expect(wrapper.get('[data-testid="app-product-line-code"]').attributes('disabled')).toBeDefined()
+    // The main line's name is fixed.
+    expect(wrapper.get('[data-testid="app-product-line-name"]').attributes('disabled')).toBeDefined()
     expect(wrapper.get('[data-testid="app-product-line-kind-main"]').text()).toBe('主线 · 售卖')
     expect(wrapper.find('[data-testid="app-product-line-discount-group"]').exists()).toBe(true)
     expect(value(wrapper, 'app-product-line-discount-rate')).toBe('95')
@@ -196,5 +199,51 @@ describe('AppProductLineCard', () => {
 
     await wrapper.get('[aria-label="移除 batch"]').trigger('click')
     expect(wrapper.find('[data-testid="app-product-line-feature-chip"]').exists()).toBe(false)
+  })
+  describe('stored product lines', () => {
+    const pro: LineEdition = {
+      edition_id: 'ed-pro', code: 'pro', name: '专业版', kind: 'sale',
+      device_bonus: 2, session_bonus: 1, rebind_bonus: 1, feat_codes: ['batch'],
+      discount_level: 0, discount_rate: 95, upgrade_level: 2, upgrade_rate: 90,
+      trial_level: 3, trial_days: 3, beta_min_level: 0
+    }
+    const stored: LineEditionSet = { base_feat_codes: ['export'], editions: [pro] }
+
+    it('shows the stored lines without echoing them back', async () => {
+      const wrapper = mount(AppProductLineCard, { props: { editions: stored, mainDiscountLevel: 0, mainDiscountRate: 90 } })
+      await wrapper.vm.$nextTick()
+
+      expect(items(wrapper)).toHaveLength(2)
+      expect(wrapper.findAll('[data-testid="app-product-line-feature-chip"]').map(chip => chip.text())).toEqual(['export'])
+      expect(value(wrapper, 'app-product-line-discount-rate')).toBe('90')
+      expect(wrapper.emitted('update:editions')).toBeUndefined()
+      expect(wrapper.emitted('update:mainDiscountLevel')).toBeUndefined()
+    })
+
+    it('emits the whole set when a line changes, keeping the stored edition id', async () => {
+      const wrapper = mount(AppProductLineCard, { props: { editions: stored, mainDiscountLevel: 3, mainDiscountRate: 95 } })
+      await items(wrapper)[1]!.get('[data-testid="app-product-line-select"]').trigger('click')
+      await wrapper.get('[data-testid="app-product-line-device-bonus"]').setValue('5')
+
+      const emitted = wrapper.emitted('update:editions')!.slice(-1)[0]![0] as LineEditionSet
+      expect(emitted.base_feat_codes).toEqual(['export'])
+      expect(emitted.editions).toEqual([{ ...pro, device_bonus: 5 }])
+    })
+
+    it('sends the main line discount to its own models', async () => {
+      const wrapper = mount(AppProductLineCard, { props: { editions: stored, mainDiscountLevel: 3, mainDiscountRate: 95 } })
+      await wrapper.get('[data-testid="app-product-line-discount-rate"]').setValue('88')
+
+      expect(wrapper.emitted('update:mainDiscountRate')!.slice(-1)[0]).toEqual([88])
+      expect(wrapper.emitted('update:editions')).toBeUndefined()
+    })
+
+    it('rebuilds the list when new values come in, such as after discarding', async () => {
+      const wrapper = mount(AppProductLineCard, { props: { editions: stored, mainDiscountLevel: 3, mainDiscountRate: 95 } })
+      await wrapper.setProps({ editions: { base_feat_codes: [], editions: [] } })
+
+      expect(items(wrapper)).toHaveLength(1)
+      expect(wrapper.find('[data-testid="app-product-line-feature-empty"]').exists()).toBe(true)
+    })
   })
 })

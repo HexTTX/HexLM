@@ -16,11 +16,14 @@ import { cn } from '@/lib/utils';
 import { tileBase, tileOff, tileOn } from './tileStyles';
 import { TIER_COUNT_DEFAULT, normalizeTierCount } from './tierLevels';
 import { AlertTriangle, ChevronDown, ChevronUp, Plus, Split, Trash2, X } from 'lucide-vue-next';
+import { DEFAULT_LINE_EDITIONS, type LineEdition, type LineEditionSet } from '@/types/linePolicy';
 
 type LineKind = 'sale' | 'beta';
 
 interface ProductLine {
     id: number;
+    // Server id of a saved edition; empty for the main line and for new lines.
+    editionId: string;
     main: boolean;
     name: string;
     code: string;
@@ -59,10 +62,10 @@ const KIND_OPTIONS: SegmentedSliderOption<LineKind>[] = [
 
 const DELETE_NOTICE = '删除后，这条线路的配置会被移除，绑定到它的商品需要重新指定线路。';
 
-// Local only until product lines have stored fields behind them.
 let nextId = 1;
 const createLine = (overrides: Partial<ProductLine>): ProductLine => ({
     id: nextId++,
+    editionId: '',
     main: false,
     name: '',
     code: '',
@@ -81,11 +84,79 @@ const createLine = (overrides: Partial<ProductLine>): ProductLine => ({
     ...overrides,
 });
 
-// The main line is the app itself: always on sale and never deleted.
-const lines = ref<ProductLine[]>([
-    createLine({ main: true, name: '主线', code: 'main', deviceBonus: 0, rebindBonus: 0, upgradeTier: '0', trialTier: '0' }),
-]);
+// Stored per line: the editions and the main line's features in one set, the main line's level
+// discount with the user level settings. Without bindings the card keeps its own copies.
+const editionSet = defineModel<LineEditionSet>('editions', { default: () => structuredClone(DEFAULT_LINE_EDITIONS) });
+const mainDiscountLevel = defineModel<number>('mainDiscountLevel', { default: 3 });
+const mainDiscountRate = defineModel<number>('mainDiscountRate', { default: 95 });
+
+// A cleared number box saves as-is so the server can name the field; everything else is a number.
+const toNumber = (value: string | number) => (value === '' ? value : Number(value)) as number;
+
+// The main line is the app itself: always on sale, never deleted, and its name is fixed.
+const toLines = (set: LineEditionSet, discountLevel: number, discountRate: number): ProductLine[] => [
+    createLine({
+        main: true, name: '主线', code: 'main', deviceBonus: 0, rebindBonus: 0, upgradeTier: '0', trialTier: '0',
+        features: [...set.base_feat_codes], discountTier: String(discountLevel), discountRate,
+    }),
+    ...set.editions.map(edition => createLine({
+        editionId: edition.edition_id, name: edition.name, code: edition.code, kind: edition.kind,
+        deviceBonus: edition.device_bonus, sessionBonus: edition.session_bonus, rebindBonus: edition.rebind_bonus,
+        features: [...edition.feat_codes],
+        discountTier: String(edition.discount_level), discountRate: edition.discount_rate,
+        upgradeTier: String(edition.upgrade_level), upgradeRate: edition.upgrade_rate,
+        trialTier: String(edition.trial_level), trialDays: edition.trial_days,
+        betaTier: String(edition.beta_min_level),
+    })),
+];
+
+const fromLines = (list: ProductLine[]) => {
+    const [main, ...rest] = list;
+    return {
+        set: {
+            base_feat_codes: [...(main?.features ?? [])],
+            editions: rest.map((line): LineEdition => ({
+                edition_id: line.editionId, code: line.code, name: line.name, kind: line.kind,
+                device_bonus: toNumber(line.deviceBonus), session_bonus: toNumber(line.sessionBonus),
+                rebind_bonus: toNumber(line.rebindBonus), feat_codes: [...line.features],
+                discount_level: Number(line.discountTier), discount_rate: toNumber(line.discountRate),
+                upgrade_level: Number(line.upgradeTier), upgrade_rate: toNumber(line.upgradeRate),
+                trial_level: Number(line.trialTier), trial_days: toNumber(line.trialDays),
+                beta_min_level: Number(line.betaTier),
+            })),
+        },
+        discountLevel: Number(main?.discountTier ?? 0),
+        discountRate: toNumber(main?.discountRate ?? 95),
+    };
+};
+
+const lines = ref<ProductLine[]>(toLines(editionSet.value, mainDiscountLevel.value, mainDiscountRate.value));
 const selectedId = ref(lines.value[0]!.id);
+
+// Two-way sync: edits here go out as whole values, each model only when its part changed; values
+// coming in (load, discard, save) rebuild the list. Both sides compare a canonical form, so an echo
+// of our own edit never rebuilds.
+const canonical = (list: ProductLine[]) => JSON.stringify(fromLines(list));
+let synced = canonical(lines.value);
+watch(lines, list => {
+    const next = canonical(list);
+    if (next === synced) return;
+    const before = JSON.parse(synced) as ReturnType<typeof fromLines>;
+    synced = next;
+    const out = fromLines(list);
+    if (JSON.stringify(out.set) !== JSON.stringify(before.set)) editionSet.value = out.set;
+    if (out.discountLevel !== before.discountLevel) mainDiscountLevel.value = out.discountLevel;
+    if (out.discountRate !== before.discountRate) mainDiscountRate.value = out.discountRate;
+}, { deep: true });
+watch([editionSet, mainDiscountLevel, mainDiscountRate], ([set, level, rate]) => {
+    const incoming = toLines(set, level, rate);
+    const next = canonical(incoming);
+    if (next === synced) return;
+    synced = next;
+    const keepIndex = selectedIndex.value;
+    lines.value = incoming;
+    selectedId.value = incoming[Math.min(keepIndex, incoming.length - 1)]!.id;
+}, { deep: true });
 const selected = computed(() => lines.value.find(line => line.id === selectedId.value) ?? lines.value[0]!);
 // List order is the rank: the main line is always first (lowest), later lines rank higher.
 const selectedIndex = computed(() => Math.max(0, lines.value.findIndex(line => line.id === selected.value.id)));
@@ -282,7 +353,7 @@ const prefixClass = 'pointer-events-none absolute inset-y-0 left-3 flex items-ce
 
                 <div class="min-w-0 space-y-1.5">
                     <label for="app-product-line-name" :class="labelClass">线路名称</label>
-                    <Input id="app-product-line-name" v-model="selected.name" data-testid="app-product-line-name" maxlength="20" class="h-9 text-sm" />
+                    <Input id="app-product-line-name" v-model="selected.name" data-testid="app-product-line-name" maxlength="20" :disabled="selected.main" class="h-9 text-sm" />
                 </div>
                 <div class="min-w-0 space-y-1.5">
                     <div class="flex h-4 items-center justify-between gap-2">
