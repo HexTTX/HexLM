@@ -11,7 +11,6 @@ import (
 
 	"go.uber.org/zap"
 	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 )
 
 const clientAuthUserAppPredicate = "user_id = ? AND app_id = ?"
@@ -329,46 +328,6 @@ func (s *ClientAuthService) CheckDeviceBlacklist(appID, deviceID string) (bool, 
 	return true, nil
 }
 
-// CheckTrialLimit 检查试用限制
-func (s *ClientAuthService) CheckTrialLimit(app *models.App, deviceID, ip string) (bool, error) {
-	return checkTrialLimitWithDB(s.db, app, deviceID, ip)
-}
-
-func checkTrialLimitWithDB(db *gorm.DB, app *models.App, deviceID, ip string) (bool, error) {
-	if app == nil {
-		return false, gorm.ErrInvalidData
-	}
-	if !app.TrialLimitEnabled {
-		return true, nil
-	}
-
-	if deviceID != "" {
-		var deviceCount int64
-		if err := db.Model(&models.TrialRecord{}).
-			Where("app_id = ? AND device_id = ?", app.AppID, deviceID).
-			Count(&deviceCount).Error; err != nil {
-			return false, err
-		}
-		if deviceCount >= int64(app.TrialLimit) {
-			return false, fmt.Errorf("该设备试用次数已达上限（%d次）", app.TrialLimit)
-		}
-	}
-
-	if ip != "" {
-		var ipCount int64
-		if err := db.Model(&models.TrialRecord{}).
-			Where("app_id = ? AND ip = ?", app.AppID, ip).
-			Count(&ipCount).Error; err != nil {
-			return false, err
-		}
-		if ipCount >= int64(app.TrialLimit) {
-			return false, fmt.Errorf("该IP地址试用次数已达上限（%d次）", app.TrialLimit)
-		}
-	}
-
-	return true, nil
-}
-
 // CreateTrialRecord 创建客户端试用记录。
 func (s *ClientAuthService) CreateTrialRecord(input TrialRecordInput) error {
 	trialRecord := models.TrialRecord{
@@ -398,13 +357,14 @@ func (s *ClientAuthService) CreateTrialLoginSession(input CreateTrialLoginSessio
 		return nil, fmt.Errorf("%w: %v", ErrTrialUsernameGenerate, err)
 	}
 
+	grantTime, grantPoints := trialGrant(input.App)
 	user := &models.LicenseUser{
 		AppID:         input.App.AppID,
 		Username:      username,
 		Status:        models.UserStatusActive,
 		TrialUsed:     true,
-		BalanceTime:   input.App.TrialTime,
-		BalancePoints: input.App.TrialPoints,
+		BalanceTime:   grantTime,
+		BalancePoints: grantPoints,
 	}
 	if input.App.BindDevice && input.DeviceID != "" {
 		user.DeviceID = input.DeviceID
@@ -450,9 +410,6 @@ func (s *ClientAuthService) CreateTrialLoginSession(input CreateTrialLoginSessio
 }
 
 func (s *ClientAuthService) createTrialLoginTransaction(tx *gorm.DB, input CreateTrialLoginSessionInput, user *models.LicenseUser, session *models.Session, now time.Time) error {
-	if err := s.reserveTrialQuota(tx, input); err != nil {
-		return err
-	}
 	if err := tx.Create(user).Error; err != nil {
 		return fmt.Errorf("%w: %v", ErrTrialUserCreate, err)
 	}
@@ -468,26 +425,6 @@ func (s *ClientAuthService) createTrialLoginTransaction(tx *gorm.DB, input Creat
 		return fmt.Errorf("%w: %v", ErrTrialLoginMetadataUpdate, err)
 	}
 	return createTrialRecordForLogin(tx, input, user.Username)
-}
-
-func (s *ClientAuthService) reserveTrialQuota(tx *gorm.DB, input CreateTrialLoginSessionInput) error {
-	if !input.App.TrialLimitEnabled {
-		return nil
-	}
-	var quotaApp models.App
-	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
-		Where("app_id = ?", input.App.AppID).
-		First(&quotaApp).Error; err != nil {
-		return fmt.Errorf("lock trial quota app: %w", err)
-	}
-	allowed, err := checkTrialLimitWithDB(tx, &quotaApp, input.DeviceID, input.IP)
-	if !allowed {
-		if err != nil {
-			return fmt.Errorf("%w: %v", ErrTrialLimitReached, err)
-		}
-		return ErrTrialLimitReached
-	}
-	return err
 }
 
 func createTrialRecordForLogin(tx *gorm.DB, input CreateTrialLoginSessionInput, username string) error {

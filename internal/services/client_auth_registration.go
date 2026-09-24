@@ -8,7 +8,6 @@ import (
 
 	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 )
 
 func (s *ClientAuthService) RegisterLicenseUser(input RegisterLicenseUserInput) (*RegisterLicenseUserResult, error) {
@@ -54,57 +53,40 @@ func newRegisteredLicenseUser(input RegisterLicenseUserInput, passwordHash strin
 		user.DeviceID = input.DeviceID
 		user.UnbindQuota = input.App.DefaultUnbindQuota
 	}
-	if input.App.AllowTrial && input.App.TrialTime > 0 {
-		user.BalanceTime = input.App.TrialTime
-		user.TrialUsed = true
-	}
-	if input.App.AllowTrial && input.App.TrialPoints > 0 {
-		user.BalancePoints = input.App.TrialPoints
+	if input.App.AllowTrial {
+		grantTime, grantPoints := trialGrant(input.App)
+		user.BalanceTime = grantTime
+		user.BalancePoints = grantPoints
+		user.TrialUsed = grantTime > 0 || grantPoints > 0
 	}
 	return user
 }
 
-func registerLicenseUserInTransaction(tx *gorm.DB, input RegisterLicenseUserInput, user *models.LicenseUser) error {
-	if err := enforceRegistrationTrialLimit(tx, input); err != nil {
-		return err
+// trialGrant is the sign-up gift for the app's billing mode: time for time billing,
+// points for points billing. The other balance stays empty so the gift matches what the admin sees.
+func trialGrant(app *models.App) (balanceTime int, balancePoints int) {
+	if app.BillingMode == "points" {
+		if app.TrialPoints > 0 {
+			return 0, app.TrialPoints
+		}
+		return 0, 0
 	}
+	if app.TrialTime > 0 {
+		return app.TrialTime, 0
+	}
+	return 0, 0
+}
+
+func registerLicenseUserInTransaction(tx *gorm.DB, input RegisterLicenseUserInput, user *models.LicenseUser) error {
 	if err := tx.Create(user).Error; err != nil {
 		return err
 	}
 	return createRegistrationTrialRecord(tx, input, user)
 }
 
+// A sign-up gift leaves a trial record for auditing; there is no longer a per-device or per-IP trial limit.
 func registrationRequiresTrialRecord(input RegisterLicenseUserInput) bool {
-	return input.App.AllowTrial && input.App.TrialLimitEnabled && input.TrialIP != ""
-}
-
-func enforceRegistrationTrialLimit(tx *gorm.DB, input RegisterLicenseUserInput) error {
-	if !registrationRequiresTrialRecord(input) {
-		return nil
-	}
-	quotaApp, err := lockRegistrationTrialQuotaApp(tx, input.App)
-	if err != nil {
-		return err
-	}
-	allowed, limitErr := checkTrialLimitWithDB(tx, quotaApp, input.DeviceID, input.TrialIP)
-	if !allowed {
-		if limitErr != nil {
-			return fmt.Errorf("%w: %v", ErrTrialLimitReached, limitErr)
-		}
-		return ErrTrialLimitReached
-	}
-	return limitErr
-}
-
-func lockRegistrationTrialQuotaApp(tx *gorm.DB, app *models.App) (*models.App, error) {
-	quotaApp := &models.App{}
-	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("app_id = ?", app.AppID).First(quotaApp).Error; err != nil {
-		if !errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, err
-		}
-		return app, nil
-	}
-	return quotaApp, nil
+	return input.App.AllowTrial && input.TrialIP != ""
 }
 
 func createRegistrationTrialRecord(tx *gorm.DB, input RegisterLicenseUserInput, user *models.LicenseUser) error {

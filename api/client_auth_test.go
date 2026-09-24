@@ -187,8 +187,9 @@ func TestClientRegisterUsesServiceAndKeepsResponseShape(t *testing.T) {
 	data, ok := body["data"].(map[string]any)
 	require.True(t, ok)
 	require.Equal(t, "new_register_user", data["username"])
+	// Time billing gifts time only.
 	require.Equal(t, float64(90), data["balance_time"])
-	require.Equal(t, float64(12), data["balance_points"])
+	require.Equal(t, float64(0), data["balance_points"])
 
 	var storedUser models.LicenseUser
 	require.NoError(t, db.Where("app_id = ? AND username = ?", app.AppID, "new_register_user").First(&storedUser).Error)
@@ -198,7 +199,7 @@ func TestClientRegisterUsesServiceAndKeepsResponseShape(t *testing.T) {
 	require.Equal(t, "device-register", storedUser.DeviceID)
 	require.Equal(t, 4, storedUser.UnbindQuota)
 	require.Equal(t, 90, storedUser.BalanceTime)
-	require.Equal(t, 12, storedUser.BalancePoints)
+	require.Equal(t, 0, storedUser.BalancePoints)
 	require.True(t, storedUser.TrialUsed)
 	require.NoError(t, bcrypt.CompareHashAndPassword([]byte(storedUser.PasswordHash), []byte("Secret123")))
 
@@ -747,7 +748,6 @@ func TestClientCardLoginPreSessionDoesNotDirectlyUseCoreDB(t *testing.T) {
 
 func TestClientAuthSupportHelpersDoNotDirectlyUseCoreDB(t *testing.T) {
 	expected := map[string]string{
-		"CheckTrialLimit":      "CheckTrialLimit",
 		"CreateTrialRecord":    "CreateTrialRecord",
 		"CreateRegisterLog":    "CreateRegisterLog",
 		"CheckDeviceBlacklist": "CheckDeviceBlacklist",

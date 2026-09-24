@@ -33,12 +33,7 @@ type ClientDeviceSwitchRequest struct {
 	ClientVersion string `json:"client_version"`
 }
 
-// ========== 试用限制检查 ==========
-
-// CheckTrialLimit 检查试用限制
-func CheckTrialLimit(app *models.App, deviceID, ip string) (bool, error) {
-	return serviceProvider().ClientAuth().CheckTrialLimit(app, deviceID, ip)
-}
+// ========== 试用记录 ==========
 
 // CreateTrialRecord 创建试用记录
 func CreateTrialRecord(appID, deviceID, ip, username, email, phone string) error {

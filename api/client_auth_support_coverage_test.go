@@ -13,14 +13,6 @@ func TestClientAuthSupportDelegatesTrialAndLoginHelpers(t *testing.T) {
 	db := setupSecurityCenterAPITest(t)
 	require.NoError(t, db.AutoMigrate(&models.TrialRecord{}, &models.LoginLog{}, &models.UnbindLog{}))
 
-	allowed, err := CheckTrialLimit(nil, "device", "127.0.0.1")
-	require.Error(t, err)
-	require.False(t, allowed)
-
-	allowed, err = CheckTrialLimit(&models.App{AppID: "app", TrialLimitEnabled: false}, "device", "127.0.0.1")
-	require.NoError(t, err)
-	require.True(t, allowed)
-
 	require.NoError(t, CreateTrialRecord("app", "device", "127.0.0.1", "user", "user@example.com", ""))
 	CreateLoginLog(services.LoginLogInput{
 		AppID: "app", UserID: "user", Username: "user", DeviceID: "device", IP: "127.0.0.1", Status: "success",

@@ -102,18 +102,10 @@ interface AppConfig {
 }
 
 type AnimationState = 'none' | 'enabled' | 'disabled';
-type BillingModeAnimation = 'none' | 'time' | 'point';
+type BillingModeAnimation = 'none' | 'time' | 'points';
 type LoginModeAnimation = 'none' | 'account' | 'card' | 'hardkey';
 
 // 卡类选项（模拟数据）
-const cardTypeOptions = [
-    { value: 'none', label: '不赠送卡密' },
-    { value: 'trial_1d', label: '体验卡 (1天)' },
-    { value: 'trial_3d', label: '体验卡 (3天)' },
-    { value: 'trial_7d', label: '体验卡 (7天)' },
-    { value: 'basic_30d', label: '基础卡 (30天)' },
-];
-
 const loading = ref(true);
 const saving = ref(false);
 const showSecret = ref(false); // 默认隐藏，加载完成后再显示
@@ -137,7 +129,6 @@ const startSecretAutoHide = () => {
     }, 100);
 };
 
-const trialLimitAnimation = ref<AnimationState>('none');
 const allowTrialAnimation = ref<AnimationState>('none');
 const marketAnimation = ref<AnimationState>('none');
 const billingModeAnimation = ref<BillingModeAnimation>('none');
@@ -268,11 +259,12 @@ const helpInfo = {
         ]
     },
     trial: {
-        title: '试用配置说明',
+        title: '注册配置说明',
         content: [
-            '【允许试用】控制是否允许用户免费试用软件功能。\n\n• 开启后：新用户注册时可获得试用时长/点数\n• 关闭后：试用福利和试用限制将被禁用\n\n建议：商业软件建议开启试用以吸引潜在客户。',
-            '【试用福利】新用户注册后自动获得的体验额度。\n\n• 赠送时长(分)：适用于计时模式，建议 30-60 分钟\n• 赠送点数：适用于计点模式，建议 10-50 点\n• 赠送卡类模版：可选择预设体验卡，也可设为「不赠送」\n\n提示：时长和点数可同时设置，系统会根据收费模式自动应用。',
-            '【试用限制】防止用户通过重复注册无限获取试用。\n\n• 限制次数：每个设备/IP 可试用的次数\n• 启用限制：开关控制是否生效\n\n建议：设为 1 次可有效防止刷试用行为，关闭则不限制。'
+            '【注册开关】关闭后客户端不再开放自助注册，注册方式与注册福利随之停用。\n\n【闲号清理】从未付费、且在所选时长内一直没有登录的账号会被自动清除；默认关闭。\n\n【用户协议】填写你自己的用户协议链接，客户端注册页会展示「注册即同意」。',
+            '【注册方式】决定新用户怎么自助注册。\n\n• 扫码注册：用微信、QQ、抖音扫码登录即自动注册\n• 账号注册：用邮箱或手机号注册，需验证码验证\n• 混合注册：两种都开放，客户端优先展示扫码注册\n\n提示：每组至少保留一个平台或账号类型。',
+            '【福利开关】控制新用户注册后是否获得福利。\n\n• 开启后：新用户注册时可获得赠送时长/点数\n• 关闭后：注册福利将被禁用\n\n建议：商业软件建议开启，以吸引潜在客户。',
+            '【注册福利】新用户注册后自动获得的体验额度。\n\n• 赠送时长：适用于计时模式，单位可选分 / 时 / 天，建议 30-60 分钟\n• 赠送点数：适用于计点模式，建议 10-50 点\n\n提示：只显示并发放与收费模式对应的一项，计时送时长，计点送点数。\n\n• 起始 / 结束时间：福利只在这段时间内发放，留空表示不限；「当前状态」显示未开始、进行中或已结束。'
         ]
     },
     market: {
@@ -684,8 +676,6 @@ watch(() => form.login_mode, (v) => {
     loginModeList.value = v?.split(',').filter(Boolean) || [];
 }, { immediate: true });
 
-const isTrialLimitDisabled = computed(() => form.trial_limit_enabled !== true);
-const trialLimitChecked = computed(() => form.trial_limit_enabled === true);
 const allowTrialChecked = computed(() => form.allow_trial === true);
 const marketEnabledChecked = computed(() => form.market_enabled === true);
 
@@ -875,7 +865,7 @@ const toggleEnterprise = (enabled: boolean) => {
     enabled ? toast.enabled('已开启「企业」授权') : toast.disabled('已关闭「企业」授权');
 };
 
-const switchBillingMode = (mode: 'time' | 'point') => {
+const switchBillingMode = (mode: 'time' | 'points') => {
     if (form.billing_mode === mode) return;
     form.billing_mode = mode;
     billingModeAnimation.value = mode;
@@ -883,11 +873,16 @@ const switchBillingMode = (mode: 'time' | 'point') => {
     toast.success(`已切换为「${mode === 'time' ? '计时' : '计点'}」模式`);
 };
 
+const toggleAllowRegister = (v: boolean) => {
+    form.allow_register = v;
+    v ? toast.enabled('已开启注册') : toast.disabled('已关闭注册');
+};
+
 const toggleAllowTrial = (v: boolean) => {
     form.allow_trial = v;
     allowTrialAnimation.value = v ? 'enabled' : 'disabled';
     setTimeout(() => allowTrialAnimation.value = 'none', 600);
-    v ? toast.enabled('已开启试用功能') : toast.disabled('已关闭试用功能');
+    v ? toast.enabled('已开启注册福利') : toast.disabled('已关闭注册福利');
 };
 
 const toggleMarket = (v: boolean) => {
@@ -999,14 +994,6 @@ const copyToClipboard = (text: string, label: string) => {
     }
     copy(text);
     toast.success(`已复制${label}`);
-};
-
-const toggleTrialLimit = (v: boolean) => {
-    form.trial_limit_enabled = v;
-    // 触发边框动画
-    trialLimitAnimation.value = v ? 'enabled' : 'disabled';
-    setTimeout(() => trialLimitAnimation.value = 'none', 600);
-    v ? toast.enabled('已开启试用限制') : toast.disabled('已关闭试用限制');
 };
 
 // 配置向导轮播
@@ -1135,23 +1122,17 @@ onUnmounted(() => {
                 <!-- Trial Tab -->
                 <TabsContent value="trial" data-testid="app-config-trial-layout" class="grid xl:grid-cols-2 gap-4 mt-0">
                     <AppTrialConfigCard
+                        :allow-register="form.allow_register !== false"
                         :allow-trial="allowTrialChecked"
+                        :billing-mode="form.billing_mode"
                         :trial-time="form.trial_time"
                         :trial-points="form.trial_points"
-                        :trial-card-type="form.trial_card_type"
-                        :card-type-options="cardTypeOptions"
-                        :trial-limit="form.trial_limit"
-                        :trial-limit-enabled="trialLimitChecked"
-                        :trial-limit-disabled="isTrialLimitDisabled"
                         :allow-trial-animation="allowTrialAnimation"
-                        :trial-limit-animation="trialLimitAnimation"
                         @show-help="showHelp('trial')"
+                        @toggle-allow-register="toggleAllowRegister"
                         @toggle-allow-trial="toggleAllowTrial"
                         @update:trial-time="form.trial_time = $event"
                         @update:trial-points="form.trial_points = $event"
-                        @update:trial-card-type="form.trial_card_type = $event"
-                        @update:trial-limit="form.trial_limit = $event"
-                        @toggle-trial-limit="toggleTrialLimit"
                     />
                     <AppExtensionFeaturesCard
                         :market-enabled="marketEnabledChecked"

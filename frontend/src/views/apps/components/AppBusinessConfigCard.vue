@@ -25,7 +25,7 @@ import { tileBase, tileOff, tileOn } from './tileStyles';
 import SegmentedSlider, { type SegmentedSliderOption } from '@/components/SegmentedSlider.vue';
 import { Building2, Clock, Coins, Copy, Key, Lightbulb, Settings2, ShieldAlert, Ticket, Usb, UserCircle } from 'lucide-vue-next';
 
-type BillingMode = 'time' | 'point';
+type BillingMode = 'time' | 'points';
 type LoginMode = 'account' | 'card' | 'hardkey';
 type RiskLevel = 'relaxed' | 'standard' | 'strict';
 
@@ -56,7 +56,7 @@ const props = defineProps<Props>();
 const emit = defineEmits<Emits>();
 
 const BILLING_OPTIONS: { value: BillingMode; label: string; icon: Component }[] = [
-    { value: 'point', label: '计点', icon: Coins },
+    { value: 'points', label: '计点', icon: Coins },
     { value: 'time', label: '计时', icon: Clock },
 ];
 

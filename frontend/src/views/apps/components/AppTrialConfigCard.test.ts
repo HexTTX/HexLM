@@ -14,52 +14,260 @@
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import AppTrialConfigCard from './AppTrialConfigCard.vue'
 
 function mountTrialCard(overrides: Partial<InstanceType<typeof AppTrialConfigCard>['$props']> = {}) {
   return mount(AppTrialConfigCard, {
     props: {
+      allowRegister: true,
       allowTrial: true,
       trialTime: 60,
       trialPoints: 10,
-      trialCardType: 'none',
-      cardTypeOptions: [
-        { value: 'none', label: '不赠送卡密' },
-        { value: 'trial_1d', label: '体验卡 (1天)' }
-      ],
-      trialLimit: 1,
-      trialLimitEnabled: true,
-      trialLimitDisabled: false,
       allowTrialAnimation: 'none',
-      trialLimitAnimation: 'none',
       ...overrides
     }
   })
 }
 
 describe('AppTrialConfigCard', () => {
-  it('keeps trial controls readable in phone portrait layout', () => {
+  it('drops the trial limit section and the gifted card template', () => {
     const wrapper = mountTrialCard()
 
-    expect(wrapper.get('[data-testid="trial-card-type-select"]').classes()).toEqual(expect.arrayContaining([
-      'w-full',
-      'min-w-0'
-    ]))
-    expect(wrapper.get('[data-testid="trial-limit-toggle-label"]').classes()).toEqual(expect.arrayContaining([
-      'whitespace-nowrap',
-      'text-xs',
-      'sm:text-sm'
-    ]))
+    expect(wrapper.find('[data-testid="trial-card-type-select"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('赠送卡类')
+    // The trial limit section is gone.
+    expect(wrapper.text()).not.toContain('试用限制')
+    expect(wrapper.find('#trial-limit').exists()).toBe(false)
   })
 
   it('associates trial numeric fields with visible labels', () => {
-    const wrapper = mountTrialCard()
-
-    for (const id of ['trial-time', 'trial-points', 'trial-limit']) {
+    for (const [billingMode, id] of [['time', 'trial-time'], ['points', 'trial-points']] as const) {
+      const wrapper = mountTrialCard({ billingMode })
       expect(wrapper.get(`#${id}`).attributes('id')).toBe(id)
       expect(wrapper.get(`label[for="${id}"]`).attributes('for')).toBe(id)
     }
+  })
+
+  describe('sign-up mode', () => {
+    const optionButton = (wrapper: ReturnType<typeof mountTrialCard>, label: string) =>
+      wrapper.findAll('[data-testid="signup-mode"] button').find(option => option.text() === label)!
+
+    it('is titled 注册配置 and starts on 扫码注册 with WeChat and QQ', () => {
+      const wrapper = mountTrialCard()
+
+      expect(wrapper.text()).toContain('注册配置')
+      expect(wrapper.text()).not.toContain('试用配置')
+      expect(wrapper.findAll('[data-testid="signup-mode"] button').map(option => option.text())).toEqual(['扫码注册', '账号注册', '混合注册'])
+      expect(wrapper.find('[data-testid="signup-scan-group"]').exists()).toBe(true)
+      expect(wrapper.find('[data-testid="signup-account-group"]').exists()).toBe(false)
+      expect(wrapper.get('[data-testid="signup-scan-wechat"]').attributes('aria-pressed')).toBe('true')
+      expect(wrapper.get('[data-testid="signup-scan-qq"]').attributes('aria-pressed')).toBe('true')
+      expect(wrapper.get('[data-testid="signup-scan-douyin"]').attributes('aria-pressed')).toBe('false')
+    })
+
+    it('shows email and phone for 账号注册 and both groups for 混合注册, scan first', async () => {
+      const wrapper = mountTrialCard()
+
+      await optionButton(wrapper, '账号注册').trigger('click')
+      expect(wrapper.find('[data-testid="signup-scan-group"]').exists()).toBe(false)
+      expect(wrapper.get('[data-testid="signup-account-group"]').text()).toContain('邮箱')
+      expect(wrapper.get('[data-testid="signup-account-group"]').text()).toContain('手机')
+
+      await optionButton(wrapper, '混合注册').trigger('click')
+      const scan = wrapper.get('[data-testid="signup-scan-group"]')
+      const account = wrapper.get('[data-testid="signup-account-group"]')
+      expect(scan.element.compareDocumentPosition(account.element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      // No helper text under the sections; the help dialog explains them.
+      expect(wrapper.find('[data-testid="signup-mode-hint"]').exists()).toBe(false)
+      expect(wrapper.text()).not.toContain('防止刷试用')
+    })
+
+    it('keeps at least one platform and one account type on', async () => {
+      const wrapper = mountTrialCard()
+
+      await wrapper.get('[data-testid="signup-scan-qq"]').trigger('click')
+      await wrapper.get('[data-testid="signup-scan-wechat"]').trigger('click')
+      expect(wrapper.get('[data-testid="signup-scan-wechat"]').attributes('aria-pressed')).toBe('true')
+      await wrapper.get('[data-testid="signup-scan-douyin"]').trigger('click')
+      expect(wrapper.get('[data-testid="signup-scan-douyin"]').attributes('aria-pressed')).toBe('true')
+
+      await optionButton(wrapper, '账号注册').trigger('click')
+      await wrapper.get('[data-testid="signup-account-email"]').trigger('click')
+      await wrapper.get('[data-testid="signup-account-phone"]').trigger('click')
+      expect(wrapper.get('[data-testid="signup-account-phone"]').attributes('aria-pressed')).toBe('true')
+      expect(wrapper.get('[data-testid="signup-account-email"]').attributes('aria-pressed')).toBe('false')
+    })
+  })
+
+  describe('gifted time unit', () => {
+    const unitSelect = (wrapper: ReturnType<typeof mountTrialCard>) =>
+      wrapper.findAllComponents({ name: 'Select' }).find(select => select.find('[data-testid="trial-time-unit"]').exists())!
+
+    it('shows stored minutes in the largest unit that divides them', () => {
+      expect((mountTrialCard({ trialTime: 1440 }).get('#trial-time').element as HTMLInputElement).value).toBe('1')
+      expect((mountTrialCard({ trialTime: 120 }).get('#trial-time').element as HTMLInputElement).value).toBe('2')
+      expect((mountTrialCard({ trialTime: 45 }).get('#trial-time').element as HTMLInputElement).value).toBe('45')
+      expect(mountTrialCard().get('label[for="trial-time"]').text()).toBe('赠送时长')
+      expect(mountTrialCard().get('[data-testid="trial-time-unit"]').attributes('aria-label')).toBe('赠送时长单位')
+    })
+
+    it('emits minutes for the typed amount and keeps the amount when the unit changes', async () => {
+      const wrapper = mountTrialCard({ trialTime: 1440 })
+
+      await wrapper.get('#trial-time').setValue('3')
+      expect(wrapper.emitted('update:trialTime')!.slice(-1)[0]).toEqual([4320])
+
+      await wrapper.setProps({ trialTime: 4320 })
+      unitSelect(wrapper).vm.$emit('update:modelValue', '60')
+      await wrapper.vm.$nextTick()
+      expect(wrapper.emitted('update:trialTime')!.slice(-1)[0]).toEqual([180])
+    })
+  })
+
+  describe('gift by billing mode', () => {
+    it('shows only gifted time for time billing', () => {
+      const wrapper = mountTrialCard({ billingMode: 'time' })
+
+      expect(wrapper.find('[data-testid="trial-time-field"]').exists()).toBe(true)
+      expect(wrapper.find('[data-testid="trial-points-field"]').exists()).toBe(false)
+    })
+
+    it('shows only gifted points for points billing', () => {
+      const wrapper = mountTrialCard({ billingMode: 'points' })
+
+      expect(wrapper.find('[data-testid="trial-points-field"]').exists()).toBe(true)
+      expect(wrapper.find('[data-testid="trial-time-field"]').exists()).toBe(false)
+      expect(wrapper.find('#trial-time').exists()).toBe(false)
+    })
+  })
+
+  describe('sign-up basics row', () => {
+    afterEach(() => {
+      vi.useRealTimers()
+      vi.unstubAllGlobals()
+    })
+
+    it('puts the sign-up switch and idle cleanup on the left, the agreement link with paste and copy on the right', () => {
+      const wrapper = mountTrialCard()
+      const row = wrapper.get('[data-testid="signup-basics"]')
+      const [left, right] = row.element.children as unknown as [HTMLElement, HTMLElement]
+
+      expect(row.classes()).toEqual(expect.arrayContaining(['grid', 'sm:grid-cols-2']))
+      expect(left.textContent).toContain('注册开关')
+      expect(left.textContent).toContain('闲号清理')
+      expect(right.textContent).toContain('用户协议')
+      expect(right.querySelector('[data-testid="signup-agreement-url"]')).not.toBeNull()
+      expect(right.querySelector('[data-testid="signup-agreement-paste"]')).not.toBeNull()
+      expect(right.querySelector('[data-testid="signup-agreement-copy"]')).not.toBeNull()
+      // Order: basics row, then 注册福利, then 注册方式.
+      const benefit = wrapper.get('[data-testid="signup-benefit-section"]').element
+      const mode = wrapper.get('[data-testid="signup-mode-section"]').element
+      expect(row.element.compareDocumentPosition(benefit) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      expect(benefit.compareDocumentPosition(mode) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    })
+
+    it('toggles sign-up and greys out the sign-up mode and gift sections when it is off', async () => {
+      const wrapper = mountTrialCard({ allowRegister: true })
+      const toggle = wrapper.get('[data-testid="signup-register-toggle"]')
+
+      expect(toggle.text()).toBe('已开启')
+      await toggle.trigger('click')
+      expect(wrapper.emitted('toggle-allow-register')).toEqual([[false]])
+
+      await wrapper.setProps({ allowRegister: false })
+      expect(wrapper.get('[data-testid="signup-register-toggle"]').text()).toBe('已关闭')
+      expect(wrapper.get('[data-testid="signup-mode-section"]').classes()).toContain('opacity-50')
+      expect(wrapper.get('[data-testid="signup-mode-section"]').attributes('inert')).toBeDefined()
+      expect(wrapper.get('[data-testid="signup-benefit-section"]').classes()).toContain('opacity-50')
+    })
+
+    it('offers idle cleanup as off, a quarter, one year or two years, off by default', () => {
+      const wrapper = mountTrialCard()
+      const select = wrapper.findAllComponents({ name: 'Select' })[0]!
+
+      expect(select.find('[data-testid="signup-idle-cleanup"]').exists()).toBe(true)
+      expect(select.props('modelValue')).toBe('off')
+      const vm = wrapper.vm as unknown as { IDLE_CLEANUP_OPTIONS: { label: string }[] }
+      expect(vm.IDLE_CLEANUP_OPTIONS.map(option => option.label)).toEqual(['关闭', '一季', '一年', '两年'])
+    })
+
+    it('pastes the agreement link from the clipboard and flags a non-http link', async () => {
+      vi.stubGlobal('navigator', { clipboard: { readText: vi.fn().mockResolvedValue('  https://example.com/terms  ') } })
+      const wrapper = mountTrialCard()
+      const input = () => wrapper.get('[data-testid="signup-agreement-url"]')
+
+      await wrapper.get('[data-testid="signup-agreement-paste"]').trigger('click')
+      await new Promise(resolve => setTimeout(resolve, 0))
+      expect((input().element as HTMLInputElement).value).toBe('https://example.com/terms')
+      expect(input().attributes('aria-invalid')).toBeUndefined()
+
+      await input().setValue('example.com/terms')
+      expect(input().attributes('aria-invalid')).toBe('true')
+    })
+  })
+
+  describe('gift window', () => {
+    afterEach(() => {
+      vi.useRealTimers()
+    })
+
+    it('puts the gift on the left and start, end and the status badge on the right', () => {
+      const wrapper = mountTrialCard()
+      const row = wrapper.get('[data-testid="signup-benefit-row"]')
+
+      expect(row.classes()).toEqual(expect.arrayContaining(['grid', 'sm:grid-cols-2']))
+      expect(row.element.children[0]!.getAttribute('data-testid')).toBe('trial-time-field')
+      const window = wrapper.get('[data-testid="signup-benefit-window"]')
+      expect(window.text()).toContain('起始时间')
+      expect(window.text()).toContain('结束时间')
+      // The badge comes last and has no visible header, only a spacer and an accessible name.
+      expect(window.text()).not.toContain('当前状态')
+      const [startCell, endCell, statusCell] = window.element.children as unknown as [HTMLElement, HTMLElement, HTMLElement]
+      expect(startCell.querySelector('[data-testid="signup-benefit-start"]')).not.toBeNull()
+      expect(endCell.querySelector('[data-testid="signup-benefit-end"]')).not.toBeNull()
+      const status = wrapper.get('[data-testid="signup-benefit-status"]')
+      expect(statusCell.contains(status.element)).toBe(true)
+      expect(status.attributes('aria-label')).toBe('当前状态')
+      expect(status.element.previousElementSibling!.className).toContain('h-4')
+      expect(wrapper.get('[data-testid="signup-benefit-start"]').attributes('type')).toBe('date')
+    })
+
+    it('reads 未开始 without a start or before it, 进行中 inside the window and 已结束 after the end', async () => {
+      vi.useFakeTimers()
+      vi.setSystemTime(new Date(2026, 8, 25, 12))
+      const wrapper = mountTrialCard()
+      const status = () => wrapper.get('[data-testid="signup-benefit-status"]').text()
+
+      // No dates picked yet.
+      expect(status()).toBe('未开始')
+      await wrapper.get('[data-testid="signup-benefit-end"]').setValue('2026-12-31')
+      expect(status()).toBe('未开始')
+      await wrapper.get('[data-testid="signup-benefit-end"]').setValue('')
+
+      await wrapper.get('[data-testid="signup-benefit-start"]').setValue('2026-10-01')
+      expect(status()).toBe('未开始')
+
+      await wrapper.get('[data-testid="signup-benefit-start"]').setValue('2026-09-01')
+      await wrapper.get('[data-testid="signup-benefit-end"]').setValue('2026-09-25')
+      expect(status()).toBe('进行中')
+
+      await wrapper.get('[data-testid="signup-benefit-end"]').setValue('2026-09-24')
+      expect(status()).toBe('已结束')
+
+      // An end before the start is flagged.
+      await wrapper.get('[data-testid="signup-benefit-end"]').setValue('2026-08-01')
+      expect(wrapper.get('[data-testid="signup-benefit-end"]').attributes('aria-invalid')).toBe('true')
+    })
+  })
+
+  it('shows 已停止 as soon as the sign-up gift is switched off, whatever the dates', async () => {
+    const wrapper = mountTrialCard({ allowTrial: true })
+    await wrapper.get('[data-testid="signup-benefit-start"]').setValue('2020-01-01')
+    expect(wrapper.get('[data-testid="signup-benefit-status"]').text()).toBe('进行中')
+
+    await wrapper.setProps({ allowTrial: false })
+    expect(wrapper.get('[data-testid="signup-benefit-status"]').text()).toBe('已停止')
   })
 })

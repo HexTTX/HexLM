@@ -26,7 +26,7 @@ const props = defineProps<{
     settings: LineDeviceSessionSettings;
     limits: LineDeviceSessionLimits | null;
     supportsGraceWindow: boolean;
-    // App billing mode ('time' | 'point'); decides whether a paid rebind deducts points or duration.
+    // App billing mode ('time' | 'points', as the server stores it); decides whether a paid rebind deducts points or duration.
     billingMode: string;
 }>();
 
@@ -239,7 +239,7 @@ const changeCostUnit = (unit: unknown) => {
     if (amount) emit('update:field', 'rebind_cost_seconds', Math.round(amount * next));
 };
 
-const deductsPoints = computed(() => props.billingMode === 'point');
+const deductsPoints = computed(() => props.billingMode === 'points');
 
 // Approximate day counts; reset periods follow the calendar (month = 30 days here).
 const PERIOD_DAYS: Record<LineRebindResetUnit, number> = { month: 30, quarter: 90, year: 365 };

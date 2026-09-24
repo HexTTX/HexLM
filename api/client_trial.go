@@ -66,12 +66,6 @@ func ClientTrialLogin(c *gin.Context) {
 		Now:        time.Now(),
 	})
 	if err != nil {
-		if errors.Is(err, services.ErrTrialLimitReached) {
-			errMessage := "试用次数已达上限"
-			logTrialLogin(c, app, req, errMessage)
-			kit.BusinessError(c, kit.CodeTrialLimitReached, errMessage)
-			return
-		}
 		username := ""
 		userID := ""
 		if result != nil {

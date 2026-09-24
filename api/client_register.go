@@ -118,10 +118,6 @@ func ClientRegister(c *gin.Context) {
 
 	registerResult, err := authService.RegisterLicenseUser(registerInput)
 	if err != nil {
-		if errors.Is(err, services.ErrTrialLimitReached) {
-			kit.BusinessError(c, kit.CodeTrialLimitReached, "试用次数已达上限")
-			return
-		}
 		writeClientRegisterServiceError(c, err)
 		return
 	}

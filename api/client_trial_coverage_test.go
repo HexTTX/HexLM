@@ -145,7 +145,8 @@ func TestClientTrialLoginRecordsVersionDeviceAndQuotaRejections(t *testing.T) {
 		IP:       "127.0.0.93",
 		Username: "existing-trial-user",
 	}).Error)
-	quotaRejected := invokeJSONHandler(t, ClientTrialLogin, http.MethodPost, "/client/trial-login", map[string]any{
+	// The stored trial limit is no longer enforced: the device that already trialed gets in again.
+	repeatTrial := invokeJSONHandler(t, ClientTrialLogin, http.MethodPost, "/client/trial-login", map[string]any{
 		"device_id":      "trial-quota-rejected",
 		"device_info":    "Windows 11",
 		"client_version": "2.0.0",
@@ -153,9 +154,6 @@ func TestClientTrialLoginRecordsVersionDeviceAndQuotaRejections(t *testing.T) {
 		request.RemoteAddr = "127.0.0.93:12345"
 		c.Set("app", &app)
 	})
-	assertBusinessError(t, quotaRejected, kit.CodeTrialLimitReached, "试用次数已达上限")
-
-	var quotaLog models.LoginLog
-	require.NoError(t, db.Where("device_id = ?", "trial-quota-rejected").First(&quotaLog).Error)
-	require.Equal(t, "试用次数已达上限", quotaLog.ErrorMsg)
+	require.Equal(t, http.StatusOK, repeatTrial.Code)
+	require.Equal(t, float64(100), decodeJSONBody(t, repeatTrial)["code"])
 }

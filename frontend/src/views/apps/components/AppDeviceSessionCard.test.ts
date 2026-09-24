@@ -302,14 +302,14 @@ describe('AppDeviceSessionCard', () => {
     })
 
     it('hides the deduction amount when paying means buying a rebind card', () => {
-      const wrapper = mountCard({ billingMode: 'point' })
+      const wrapper = mountCard({ billingMode: 'points' })
 
       expect(wrapper.find('[data-testid="device-session-cost-points"]').exists()).toBe(false)
       expect(wrapper.find('[data-testid="device-session-cost-seconds"]').exists()).toBe(false)
     })
 
     it('deducts points on point-billed lines', async () => {
-      const wrapper = mountCard({ billingMode: 'point', settings: settings({ rebind_overflow: 'deduct' }) })
+      const wrapper = mountCard({ billingMode: 'points', settings: settings({ rebind_overflow: 'deduct' }) })
 
       expect(wrapper.find('[data-testid="device-session-cost-seconds"]').exists()).toBe(false)
       await wrapper.get('[data-testid="device-session-cost-points"]').setValue('50')

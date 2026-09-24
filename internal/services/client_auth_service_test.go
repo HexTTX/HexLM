@@ -277,8 +277,9 @@ func TestClientAuthServiceRegisterLicenseUserCreatesUser(t *testing.T) {
 	require.Equal(t, models.UserStatusActive, result.User.Status)
 	require.Equal(t, "device-register", result.User.DeviceID)
 	require.Equal(t, 5, result.User.UnbindQuota)
+	// Time billing (the default) gifts time only; the configured points are not granted.
 	require.Equal(t, 120, result.User.BalanceTime)
-	require.Equal(t, 30, result.User.BalancePoints)
+	require.Equal(t, 0, result.User.BalancePoints)
 	require.True(t, result.User.TrialUsed)
 	require.NoError(t, bcrypt.CompareHashAndPassword([]byte(result.User.PasswordHash), []byte("Secret123")))
 
@@ -288,9 +289,53 @@ func TestClientAuthServiceRegisterLicenseUserCreatesUser(t *testing.T) {
 	require.NoError(t, bcrypt.CompareHashAndPassword([]byte(storedUser.PasswordHash), []byte("Secret123")))
 }
 
-func TestClientAuthServiceRegisterLicenseUserReservesTrialQuota(t *testing.T) {
+func TestClientAuthServiceRegisterLicenseUserGiftsPointsForPointsBilling(t *testing.T) {
 	db := setupClientAuthServiceTestDB(t)
 	service := NewClientAuthService(db)
+	app := &models.App{
+		AppID:       "app-register-points-gift",
+		BillingMode: "points",
+		AllowTrial:  true,
+		TrialTime:   120,
+		TrialPoints: 30,
+	}
+
+	result, err := service.RegisterLicenseUser(RegisterLicenseUserInput{
+		App:      app,
+		Username: "points_user",
+		Password: "Secret123",
+	})
+	require.NoError(t, err)
+	require.Equal(t, 0, result.User.BalanceTime)
+	require.Equal(t, 30, result.User.BalancePoints)
+	require.True(t, result.User.TrialUsed)
+}
+
+func TestTrialGrantFollowsBillingMode(t *testing.T) {
+	cases := []struct {
+		name       string
+		app        models.App
+		wantTime   int
+		wantPoints int
+	}{
+		{"time billing gifts time", models.App{BillingMode: "time", TrialTime: 60, TrialPoints: 10}, 60, 0},
+		{"empty billing mode counts as time", models.App{TrialTime: 60, TrialPoints: 10}, 60, 0},
+		{"points billing gifts points", models.App{BillingMode: "points", TrialTime: 60, TrialPoints: 10}, 0, 10},
+		{"negative values gift nothing", models.App{BillingMode: "points", TrialPoints: -5}, 0, 0},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			gotTime, gotPoints := trialGrant(&tc.app)
+			require.Equal(t, tc.wantTime, gotTime)
+			require.Equal(t, tc.wantPoints, gotPoints)
+		})
+	}
+}
+
+func TestClientAuthServiceRegisterLicenseUserIgnoresLegacyTrialLimit(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	service := NewClientAuthService(db)
+	// The stored trial limit is no longer enforced, even when an old app still has it switched on.
 	app := &models.App{
 		AppID:             "app-register-trial-quota",
 		TrialLimitEnabled: true,
@@ -309,17 +354,18 @@ func TestClientAuthServiceRegisterLicenseUserReservesTrialQuota(t *testing.T) {
 	require.True(t, first.User.TrialUsed)
 	require.Equal(t, 60, first.User.BalanceTime)
 
-	_, err = service.RegisterLicenseUser(RegisterLicenseUserInput{
+	second, err := service.RegisterLicenseUser(RegisterLicenseUserInput{
 		App: app, Username: "second_trial_user", Password: "Secret123",
 		DeviceID: "device-register-trial", TrialIP: "127.0.0.52",
 	})
-	require.ErrorIs(t, err, ErrTrialLimitReached)
+	require.NoError(t, err)
+	require.Equal(t, 60, second.User.BalanceTime)
 
 	var users, records int64
 	require.NoError(t, db.Model(&models.LicenseUser{}).Where("app_id = ?", app.AppID).Count(&users).Error)
 	require.NoError(t, db.Model(&models.TrialRecord{}).Where("app_id = ?", app.AppID).Count(&records).Error)
-	require.EqualValues(t, 1, users)
-	require.EqualValues(t, 1, records)
+	require.EqualValues(t, 2, users)
+	require.EqualValues(t, 2, records)
 
 	var record models.TrialRecord
 	require.NoError(t, db.Where("app_id = ? AND username = ?", app.AppID, first.User.Username).First(&record).Error)
@@ -2685,52 +2731,6 @@ func TestClientAuthServiceConsumeVerificationCodeRejectsCompetingCredentialClaim
 	require.ErrorIs(t, err, ErrVerificationCodeUsed)
 }
 
-func TestClientAuthServiceCheckTrialLimit(t *testing.T) {
-	db := setupClientAuthServiceTestDB(t)
-	service := NewClientAuthService(db)
-	app := &models.App{
-		AppID:             "app-trial-limit",
-		TrialLimitEnabled: true,
-		TrialLimit:        2,
-	}
-	require.NoError(t, db.Create(&[]models.TrialRecord{
-		{
-			AppID:    app.AppID,
-			DeviceID: "device-limit",
-			IP:       "127.0.0.1",
-			Username: "trial_one",
-		},
-		{
-			AppID:    app.AppID,
-			DeviceID: "device-limit",
-			IP:       "127.0.0.2",
-			Username: "trial_two",
-		},
-		{
-			AppID:    app.AppID,
-			DeviceID: "device-other",
-			IP:       "127.0.0.3",
-			Username: "trial_three",
-		},
-	}).Error)
-
-	allowed, err := service.CheckTrialLimit(&models.App{AppID: app.AppID, TrialLimitEnabled: false, TrialLimit: 1}, "device-limit", "127.0.0.1")
-	require.NoError(t, err)
-	require.True(t, allowed)
-
-	allowed, err = service.CheckTrialLimit(app, "device-limit", "127.0.0.9")
-	require.EqualError(t, err, "该设备试用次数已达上限（2次）")
-	require.False(t, allowed)
-
-	allowed, err = service.CheckTrialLimit(&models.App{AppID: app.AppID, TrialLimitEnabled: true, TrialLimit: 1}, "device-new", "127.0.0.3")
-	require.EqualError(t, err, "该IP地址试用次数已达上限（1次）")
-	require.False(t, allowed)
-
-	allowed, err = service.CheckTrialLimit(app, "device-new", "127.0.0.9")
-	require.NoError(t, err)
-	require.True(t, allowed)
-}
-
 func TestClientAuthServiceCreateTrialRecord(t *testing.T) {
 	db := setupClientAuthServiceTestDB(t)
 	service := NewClientAuthService(db)
@@ -2785,7 +2785,7 @@ func TestClientAuthServiceCreateTrialLoginSessionCreatesUserSessionAndRecord(t *
 	require.Equal(t, models.UserStatusActive, result.User.Status)
 	require.True(t, result.User.TrialUsed)
 	require.Equal(t, 90, result.User.BalanceTime)
-	require.Equal(t, 12, result.User.BalancePoints)
+	require.Equal(t, 0, result.User.BalancePoints)
 	require.Equal(t, "device-trial-login", result.User.DeviceID)
 	require.Equal(t, 3, result.User.UnbindQuota)
 	require.Equal(t, 1, result.User.LoginCount)
@@ -2807,7 +2807,7 @@ func TestClientAuthServiceCreateTrialLoginSessionCreatesUserSessionAndRecord(t *
 	require.Equal(t, result.User.Username, storedUser.Username)
 	require.True(t, storedUser.TrialUsed)
 	require.Equal(t, 90, storedUser.BalanceTime)
-	require.Equal(t, 12, storedUser.BalancePoints)
+	require.Equal(t, 0, storedUser.BalancePoints)
 	require.Equal(t, "device-trial-login", storedUser.DeviceID)
 	require.Equal(t, 3, storedUser.UnbindQuota)
 	require.Equal(t, 1, storedUser.LoginCount)
@@ -2828,7 +2828,7 @@ func TestClientAuthServiceCreateTrialLoginSessionCreatesUserSessionAndRecord(t *
 	require.Equal(t, "127.0.0.20", trialRecord.IP)
 }
 
-func TestClientAuthServiceCreateTrialLoginSessionReservesQuotaAtomically(t *testing.T) {
+func TestClientAuthServiceCreateTrialLoginSessionIgnoresLegacyTrialLimit(t *testing.T) {
 	db := setupClientAuthServiceTestDB(t)
 	service := NewClientAuthService(db)
 	app := &models.App{
@@ -2849,16 +2849,16 @@ func TestClientAuthServiceCreateTrialLoginSessionReservesQuotaAtomically(t *test
 	second, err := service.CreateTrialLoginSession(CreateTrialLoginSessionInput{
 		App: app, DeviceID: "device-trial-quota", IP: "127.0.0.43", Now: time.Now(),
 	})
-	require.ErrorIs(t, err, ErrTrialLimitReached)
+	require.NoError(t, err)
 	require.NotNil(t, second)
 
 	var users, sessions, records int64
 	require.NoError(t, db.Model(&models.LicenseUser{}).Where("app_id = ?", app.AppID).Count(&users).Error)
 	require.NoError(t, db.Model(&models.Session{}).Where("app_id = ?", app.AppID).Count(&sessions).Error)
 	require.NoError(t, db.Model(&models.TrialRecord{}).Where("app_id = ?", app.AppID).Count(&records).Error)
-	require.EqualValues(t, 1, users)
-	require.EqualValues(t, 1, sessions)
-	require.EqualValues(t, 1, records)
+	require.EqualValues(t, 2, users)
+	require.EqualValues(t, 2, sessions)
+	require.EqualValues(t, 2, records)
 }
 
 func TestClientAuthServiceCreateRegisterAndLoginLog(t *testing.T) {

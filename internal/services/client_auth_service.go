@@ -71,8 +71,6 @@ var (
 	ErrTrialLoginMetadataUpdate = errors.New("trial login metadata update failed")
 	// ErrTrialRecordCreate 表示创建试用记录失败。
 	ErrTrialRecordCreate = errors.New("trial record create failed")
-	// ErrTrialLimitReached indicates that a trial request lost the quota race.
-	ErrTrialLimitReached = errors.New("trial limit reached")
 	// ErrSQLiteWriteAdmissionBusy distinguishes application admission saturation
 	// from an SQLite engine busy or locked error.
 	ErrSQLiteWriteAdmissionBusy = errors.New("SQLite write admission busy")
