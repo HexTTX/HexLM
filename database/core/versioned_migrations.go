@@ -86,6 +86,7 @@ const (
 	lineEnterpriseEnabledMigrationVersion                   int64 = 47
 	lineRiskLevelMigrationVersion                           int64 = 48
 	lineRebindSettingsMigrationVersion                      int64 = 49
+	billingModePointsMigrationVersion                       int64 = 50
 	shopProductMaximumQuantityMigrationVersion              int64 = 32
 )
 
@@ -458,6 +459,7 @@ var migrationStatementSkippers = map[int64]migrationStatementSkipper{
 	lineEnterpriseEnabledMigrationVersion:                   skipRecentMigrationStatement,
 	lineRiskLevelMigrationVersion:                           skipRecentMigrationStatement,
 	lineRebindSettingsMigrationVersion:                      skipRecentMigrationStatement,
+	billingModePointsMigrationVersion:                       skipRecentMigrationStatement,
 	productLegacyRestrictionRecoveryMigrationVersion:        skipRecentMigrationStatement,
 	cloudConfigReconciliationRecoveryMigrationVersion:       skipRecentMigrationStatement,
 	40: skipRecentMigrationStatement,
@@ -515,6 +517,7 @@ var recentMigrationStatementSkippers = map[int64]normalizedMigrationStatementSki
 	lineEnterpriseEnabledMigrationVersion:                   skipMigration47Statement,
 	lineRiskLevelMigrationVersion:                           skipMigration48Statement,
 	lineRebindSettingsMigrationVersion:                      skipMigration49Statement,
+	billingModePointsMigrationVersion:                       skipMigration50Statement,
 	productLegacyRestrictionRecoveryMigrationVersion:        skipMigration43Statement,
 	cloudConfigReconciliationRecoveryMigrationVersion:       skipMigration42Statement,
 	40: skipMigration40Statement,
@@ -633,6 +636,18 @@ func skipMigration49Statement(db *gorm.DB, normalized string) bool {
 		}
 	}
 	return false
+}
+
+// skipMigration50Statement skips the billing_mode rewrite when the apps table or its
+// billing_mode column does not exist yet; the UPDATE itself is safe to repeat.
+func skipMigration50Statement(db *gorm.DB, normalized string) bool {
+	if !strings.HasPrefix(normalized, "update apps set billing_mode ") {
+		return false
+	}
+	if !db.Migrator().HasTable(&models.App{}) {
+		return true
+	}
+	return !db.Migrator().HasColumn(&models.App{}, "billing_mode")
 }
 
 func skipMigration42Statement(db *gorm.DB, normalized string) bool {

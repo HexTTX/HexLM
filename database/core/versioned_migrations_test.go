@@ -35,7 +35,7 @@ import (
 	"gorm.io/gorm"
 )
 
-const expectedMigrationCount = 49
+const expectedMigrationCount = 50
 
 func setupVersionedMigrationTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
@@ -3051,6 +3051,62 @@ func TestLineRebindSettingsMigrationIsDefinedForAllDrivers(t *testing.T) {
 			require.Contains(t, migration.SQL, "device_switch_unit VARCHAR(16) NOT NULL DEFAULT 'day'")
 			require.Contains(t, migration.SQL, "rebind_strategy VARCHAR(16) NOT NULL DEFAULT 'mixed'")
 		})
+	}
+}
+
+func TestBillingModePointsMigrationIsDefinedForAllDrivers(t *testing.T) {
+	for _, driver := range []string{"sqlite", "mysql", "postgres"} {
+		t.Run(driver, func(t *testing.T) {
+			migrations, err := LoadVersionedMigrations(driver)
+			require.NoError(t, err)
+			require.Len(t, migrations, expectedMigrationCount)
+			migration := migrations[49]
+			require.EqualValues(t, billingModePointsMigrationVersion, migration.Version)
+			require.Equal(t, "billing_mode_points", migration.Name)
+			require.Contains(t, migration.SQL, "UPDATE apps SET billing_mode = 'points' WHERE billing_mode = 'point'")
+		})
+	}
+}
+
+func TestBillingModePointsMigrationRewritesOnlyLegacyPointApps(t *testing.T) {
+	db := setupVersionedMigrationTestDB(t)
+	require.NoError(t, db.AutoMigrate(&SchemaMigration{}))
+	require.NoError(t, db.Exec(`CREATE TABLE apps (
+		app_id TEXT PRIMARY KEY,
+		user_id TEXT NOT NULL,
+		billing_mode TEXT
+	)`).Error)
+	for id, mode := range map[string]string{"legacy-point": "point", "already-points": "points", "time-app": "time"} {
+		require.NoError(t, db.Exec(`INSERT INTO apps (app_id, user_id, billing_mode) VALUES (?, ?, ?)`, id, "owner", mode).Error)
+	}
+
+	migrations, err := LoadVersionedMigrations("sqlite")
+	require.NoError(t, err)
+	migration := migrations[49]
+	require.EqualValues(t, billingModePointsMigrationVersion, migration.Version)
+	require.NoError(t, applySQLiteVersionedMigrationForTest(db, migration))
+	// Safe to repeat.
+	require.NoError(t, applySQLiteVersionedMigrationForTest(db, migration))
+
+	modes := map[string]string{}
+	rows, err := db.Raw(`SELECT app_id, billing_mode FROM apps`).Rows()
+	require.NoError(t, err)
+	defer rows.Close()
+	for rows.Next() {
+		var id, mode string
+		require.NoError(t, rows.Scan(&id, &mode))
+		modes[id] = mode
+	}
+	require.Equal(t, map[string]string{"legacy-point": "points", "already-points": "points", "time-app": "time"}, modes)
+}
+
+func TestBillingModePointsMigrationSkipsWithoutAppsTable(t *testing.T) {
+	db := setupVersionedMigrationTestDB(t)
+	migrations, err := LoadVersionedMigrations("sqlite")
+	require.NoError(t, err)
+	migration := migrations[49]
+	for _, statement := range splitMigrationStatements(migration.SQL) {
+		require.True(t, skipAlreadyAppliedMigrationStatement(db, migration, statement), statement)
 	}
 }
 
