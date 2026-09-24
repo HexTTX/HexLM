@@ -25,16 +25,13 @@ function mountExtensionCard(overrides: Partial<InstanceType<typeof AppExtensionF
       shopLinkText: 'http://localhost:5173/shop/demo-app-key',
       shopLinkEncrypted: false,
       shopAliasSaving: false,
-      marketStockAlert: 10,
       promotionEnabled: true,
       allowRefundEnabled: false,
-      autoDeliverEnabled: true,
       cloudEnabled: true,
       agentEnabled: true,
       marketAnimation: 'none',
       promotionAnimation: 'none',
       allowRefundAnimation: 'none',
-      autoDeliverAnimation: 'none',
       cloudAnimation: 'none',
       agentAnimation: 'none',
       ...overrides
@@ -72,7 +69,7 @@ describe('AppExtensionFeaturesCard', () => {
       ]))
     }
 
-    for (const text of ['优惠活动', '允许退款', '自动发卡']) {
+    for (const text of ['优惠活动', '允许退款']) {
       const label = wrapper.findAll('span').find(item => item.text().trim() === text)
       if (!label) throw new Error(`Label not found: ${text}`)
       expect(label.classes()).toEqual(expect.arrayContaining([
@@ -82,28 +79,14 @@ describe('AppExtensionFeaturesCard', () => {
       ]))
     }
 
-    expect(wrapper.get('[data-testid="market-config-grid"]').classes()).toEqual(expect.arrayContaining([
-      'grid-cols-2',
-      'sm:grid-cols-4'
-    ]))
+    expect(wrapper.get('[data-testid="market-config-grid"]').classes()).toContain('sm:grid-cols-2')
+    // Stock alert and auto delivery are gone: cards are minted per order and fulfilment is always automatic.
+    expect(wrapper.find('[data-testid="market-stock-alert-control"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="market-auto-deliver-control"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('库存预警')
+    expect(wrapper.text()).not.toContain('自动发卡')
 
-    const stockControl = wrapper.get('[data-testid="market-stock-alert-control"]')
-    expect(stockControl.classes()).toEqual(expect.arrayContaining([
-      'flex',
-      'h-9',
-      'items-center',
-      'justify-between'
-    ]))
-    expect(wrapper.get('[data-testid="market-stock-alert-label"]').text()).toBe('库存预警')
-    expect(wrapper.get('[data-testid="market-stock-alert-input"]').classes()).toEqual(expect.arrayContaining([
-      'w-14',
-      'sm:w-16',
-      'bg-muted/50',
-      'text-right'
-    ]))
-    expect(wrapper.get('[data-testid="market-stock-alert-input"]').attributes('aria-label')).toBe('库存预警')
-
-    for (const selector of ['[data-testid="market-promotion-control"]', '[data-testid="market-refund-control"]', '[data-testid="market-auto-deliver-control"]']) {
+    for (const selector of ['[data-testid="market-promotion-control"]', '[data-testid="market-refund-control"]']) {
       const control = wrapper.get(selector)
       expect(control.classes()).toEqual(expect.arrayContaining([
         'flex',
@@ -115,6 +98,48 @@ describe('AppExtensionFeaturesCard', () => {
 
     for (const selector of ['[data-testid="market-promotion-placeholder"]', '[data-testid="market-refund-placeholder"]', '[data-testid="market-auto-deliver-placeholder"]']) {
       expect(wrapper.find(selector).exists()).toBe(false)
+    }
+  })
+
+  it('pairs promotions with the seller contact on the left and refunds with the refund window on the right', () => {
+    const wrapper = mountExtensionCard({ allowRefundEnabled: true })
+    const row = wrapper.get('[data-testid="market-config-grid"]')
+    const [left, right] = row.element.children as unknown as [HTMLElement, HTMLElement]
+
+    expect(row.classes()).toEqual(expect.arrayContaining(['grid', 'sm:grid-cols-2']))
+    expect(left.getAttribute('data-testid')).toBe('market-promotion-group')
+    expect(left.querySelector('[data-testid="market-promotion-control"]')).not.toBeNull()
+    expect(left.querySelector('[data-testid="market-service-contact"]')).not.toBeNull()
+    expect(right.getAttribute('data-testid')).toBe('market-refund-group')
+    expect(right.querySelector('[data-testid="market-refund-control"]')).not.toBeNull()
+    expect(right.querySelector('[data-testid="market-refund-window"]')).not.toBeNull()
+    // No quick-pick dropdown next to the hours box.
+    expect(right.querySelector('[data-testid="market-refund-preset"]')).toBeNull()
+
+    const contact = wrapper.get('[data-testid="market-service-contact"]')
+    expect(contact.attributes('aria-label')).toBe('客服联系')
+    expect(contact.element.parentElement!.querySelector('span')!.textContent).toBe('客服')
+
+    const refund = wrapper.get('[data-testid="market-refund-window"]')
+    expect((refund.element as HTMLInputElement).value).toBe('24')
+    const [prefix, suffix] = [...refund.element.parentElement!.querySelectorAll('span')] as [HTMLElement, HTMLElement]
+    expect(prefix.textContent).toBe('时限')
+    expect(suffix.textContent).toBe('小时')
+
+    // Purchase notes stay on their own full-width row below.
+    expect(wrapper.get('label[for="market-purchase-notes"]').text()).toBe('购买须知')
+    expect(wrapper.get('[data-testid="market-purchase-notes"]').attributes('maxlength')).toBe('200')
+  })
+
+  it('locks the refund window while refunds are off, and everything while the store is off', () => {
+    const noRefund = mountExtensionCard({ allowRefundEnabled: false })
+    expect(noRefund.get('[data-testid="market-refund-window"]').attributes('disabled')).toBeDefined()
+    expect(noRefund.get('[data-testid="market-service-contact"]').attributes('disabled')).toBeUndefined()
+
+    const storeOff = mountExtensionCard({ marketEnabled: false, allowRefundEnabled: true })
+    expect(storeOff.get('[data-testid="market-store-details"]').classes()).toContain('opacity-50')
+    for (const id of ['market-service-contact', 'market-refund-window', 'market-purchase-notes']) {
+      expect(storeOff.get(`[data-testid="${id}"]`).attributes('disabled')).toBeDefined()
     }
   })
 })

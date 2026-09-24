@@ -466,7 +466,7 @@ const prefixClass = 'pointer-events-none absolute inset-y-0 left-3 flex items-ce
                     </div>
                 </template>
 
-                <!-- Feature keys the client unlocks for this line; lower lines' keys come along. -->
+                <!-- Feature keys the server allows for this line; lower lines' keys come along. The list is never sent to the client. -->
                 <div data-testid="app-product-line-feature-group" class="col-span-full min-w-0 space-y-1.5">
                     <div class="flex h-4 items-center justify-between gap-2">
                         <label for="app-product-line-feature-input" :class="labelClass">功能标识</label>
@@ -503,7 +503,7 @@ const prefixClass = 'pointer-events-none absolute inset-y-0 left-3 flex items-ce
                             </button>
                         </span>
                     </div>
-                    <p v-else data-testid="app-product-line-feature-empty" class="text-[10px] text-muted-foreground">还没有功能标识，客户端只能按线路标识区分</p>
+                    <p v-else data-testid="app-product-line-feature-empty" class="text-[10px] text-muted-foreground">还没有功能标识，服务端按标识放行功能</p>
                 </div>
             </div>
         </CardContent>

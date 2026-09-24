@@ -22,10 +22,10 @@ describe('AppUserTierCard', () => {
     expect(left.element.nextElementSibling).toBe(right.element)
   })
 
-  it('opens with 分级档位 (级) and 分级策略 on the left and the 功能监控 tile on the right', () => {
+  it('opens with 等级数量 (级) and 分级策略 on the left and the 功能监控 tile on the right', () => {
     const wrapper = mount(AppUserTierCard)
 
-    expect(wrapper.get('label[for="app-user-tier-count"]').text()).toBe('分级档位')
+    expect(wrapper.get('label[for="app-user-tier-count"]').text()).toBe('等级数量')
     const count = wrapper.get('[data-testid="app-user-tier-count"]')
     expect((count.element as HTMLInputElement).value).toBe('5')
     expect(count.attributes('min')).toBe('3')

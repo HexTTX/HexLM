@@ -175,7 +175,7 @@ const labelClass = 'block text-[10px] leading-4 font-bold text-muted-foreground 
                 <!-- Top row, left half: how many tiers and how their thresholds grow. -->
                 <div data-testid="app-user-tier-level-inputs" class="grid min-w-0 grid-cols-2 gap-x-2">
                     <div data-testid="app-user-tier-count-group" class="min-w-0 space-y-1.5">
-                        <label for="app-user-tier-count" :class="labelClass">分级档位</label>
+                        <label for="app-user-tier-count" :class="labelClass">等级数量</label>
                         <div class="relative min-w-0">
                             <Input
                                 id="app-user-tier-count"
@@ -414,7 +414,7 @@ const labelClass = 'block text-[10px] leading-4 font-bold text-muted-foreground 
                 </div>
                 <!-- Third row, right half: points needed for each tier under the chosen strategy and the total cap. -->
                 <div data-testid="app-user-tier-threshold-group" class="min-w-0 space-y-1.5">
-                    <span :class="labelClass">档位门槛</span>
+                    <span :class="labelClass">等级门槛</span>
                     <HoverTooltip :content="tierThresholdText" content-class="font-mono">
                         <p
                             data-testid="app-user-tier-thresholds"

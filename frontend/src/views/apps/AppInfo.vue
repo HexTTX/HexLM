@@ -178,24 +178,15 @@ const form = reactive<Partial<AppConfig>>({
 });
 
 // 商城配置动画
-const autoDeliverAnimation = ref<AnimationState>('none');
 const allowRefundAnimation = ref<AnimationState>('none');
 const promotionAnimation = ref<AnimationState>('none');
 const agentAnimation = ref<AnimationState>('none');
 const cloudAnimation = ref<AnimationState>('none');
 
-const autoDeliverChecked = computed(() => form.market_auto_deliver === true);
 const allowRefundChecked = computed(() => form.market_allow_refund === true);
 const promotionChecked = computed(() => form.promotion_enabled === true);
 const agentChecked = computed(() => form.agent_enabled === true);
 const cloudChecked = computed(() => form.cloud_enabled === true);
-
-const toggleAutoDeliver = (v: boolean) => {
-    form.market_auto_deliver = v;
-    autoDeliverAnimation.value = v ? 'enabled' : 'disabled';
-    setTimeout(() => autoDeliverAnimation.value = 'none', 600);
-    v ? toast.enabled('已开启自动发卡') : toast.disabled('已关闭自动发卡');
-};
 
 const toggleAllowRefund = (v: boolean) => {
     form.market_allow_refund = v;
@@ -270,7 +261,7 @@ const helpInfo = {
     market: {
         title: '扩展功能说明',
         content: [
-            '【在线商城】用户自助购买卡密的功能。\n\n• 库存预警：卡密库存低于此值时发送通知\n• 优惠活动：开启促销、折扣等营销功能\n• 允许退款：用户可申请订单退款\n• 自动发卡：支付成功后自动发送卡密\n\n建议：自动发卡配合支付接口可实现全自动销售。',
+            '【在线商城】用户自助购买卡密的功能。\n\n• 优惠活动：开启促销、折扣等营销功能\n• 允许退款：买家可发起退款申请，由你在后台审批\n• 客服联系：显示在商城页与订单页，方便买家找到你\n• 退款时限：付款后多少天内可以申请退款\n• 购买须知：显示在下单页，事先说明售后规则\n\n提示：收款后自动发卡，无需设置。',
             '【云端业务】远程管理与数据同步服务。\n\n开启后可使用：\n• 动态配置：远程修改客户端参数\n• 云端函数：执行自定义业务逻辑\n• 消息推送：向客户端发送通知\n• 云端存档：用户数据云端备份\n\n适合需要远程控制和数据同步的场景。',
             '【游商机构】多级分销体系支持。\n\n开启后可使用：\n• 代理商管理：添加和管理代理商\n• 供货管理：设置代理进货价格和配额\n• 提卡审计：追踪代理的卡密提取记录\n\n适合需要渠道分销的商业模式。'
         ]
@@ -1139,16 +1130,13 @@ onUnmounted(() => {
                         :shop-link-text="shopLinkText"
                         :shop-link-encrypted="shopLinkEncrypted"
                         :shop-alias-saving="shopAliasSaving"
-                        :market-stock-alert="form.market_stock_alert"
                         :promotion-enabled="promotionChecked"
                         :allow-refund-enabled="allowRefundChecked"
-                        :auto-deliver-enabled="autoDeliverChecked"
                         :cloud-enabled="cloudChecked"
                         :agent-enabled="agentChecked"
                         :market-animation="marketAnimation"
                         :promotion-animation="promotionAnimation"
                         :allow-refund-animation="allowRefundAnimation"
-                        :auto-deliver-animation="autoDeliverAnimation"
                         :cloud-animation="cloudAnimation"
                         :agent-animation="agentAnimation"
                         @show-help="showHelp('market')"
@@ -1157,10 +1145,8 @@ onUnmounted(() => {
                         @copy-shop-url="copyShopUrl"
                         @open-shop="openShop"
                         @regenerate-shop-key="regenerateShopKey"
-                        @update:market-stock-alert="form.market_stock_alert = $event"
                         @toggle-promotion="togglePromotion"
                         @toggle-refund="toggleAllowRefund"
-                        @toggle-auto-deliver="toggleAutoDeliver"
                         @toggle-cloud="toggleCloud"
                         @toggle-agent="toggleAgent"
                     />
