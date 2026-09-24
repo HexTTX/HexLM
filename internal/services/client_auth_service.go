@@ -193,6 +193,8 @@ type RegisterLicenseUserInput struct {
 	Phone    string
 	DeviceID string
 	TrialIP  string
+	// Now decides whether the sign-up gift window is open; zero means time.Now().
+	Now time.Time
 }
 
 // RegisterLicenseUserResult 客户端注册用户创建结果。

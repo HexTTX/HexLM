@@ -51,9 +51,19 @@ func ClientTrialLogin(c *gin.Context) {
 		kit.BusinessError(c, kit.CodeForbidden, "当前应用未开启试用")
 		return
 	}
-
 	req, ok := prepareTrialLoginRequest(c, app)
 	if !ok {
+		return
+	}
+
+	// The trial account is a new identity carrying the sign-up gift, so it follows the gift window.
+	giftOpen, err := serviceProvider().LinePolicy().SignupGiftOpen(app, time.Now())
+	if err != nil {
+		kit.SystemError(c)
+		return
+	}
+	if !giftOpen {
+		kit.BusinessError(c, kit.CodeForbidden, "当前不在注册福利活动时间内")
 		return
 	}
 

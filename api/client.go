@@ -207,6 +207,14 @@ func ClientGetAuthCapabilities(c *gin.Context) {
 	emailEnabled := GetConfigValue("email_enabled") == "true"
 	smsEnabled := GetConfigValue("sms_enabled") == "true"
 
+	// The trial is offered only while the sign-up gift window is open. If the window cannot be
+	// read, the switch alone decides; the trial login itself still checks the window.
+	trialEnabled, err := serviceProvider().LinePolicy().SignupGiftOpen(app, time.Now())
+	if err != nil {
+		kit.Logger.Warn("读取注册福利配置失败", zap.String("app_id", app.AppID), zap.Error(err))
+		trialEnabled = app.AllowTrial
+	}
+
 	c.JSON(http.StatusOK, gin.H{
 		"code": 100,
 		"data": gin.H{
@@ -242,7 +250,7 @@ func ClientGetAuthCapabilities(c *gin.Context) {
 				"cost_points":        app.UnbindCost,
 			},
 			"trial": gin.H{
-				"enabled":      app.AllowTrial,
+				"enabled":      trialEnabled,
 				"trial_time":   app.TrialTime,
 				"trial_points": app.TrialPoints,
 				"card_type":    app.TrialCardType,

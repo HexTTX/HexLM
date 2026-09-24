@@ -93,7 +93,7 @@ func setupClientAuthTestEnv(t *testing.T) (*gorm.DB, models.App, models.LicenseU
 	gin.SetMode(gin.TestMode)
 	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&models.App{}, &models.LicenseUser{}, &models.Session{}, &models.DeviceBlacklist{}, &models.LoginLog{}, &models.RegisterLog{}, &models.ChangePasswordLog{}, &models.ForgetPasswordLog{}, &models.Announcement{}, &models.TrialRecord{}, &models.Card{}, &models.SystemConfig{}))
+	require.NoError(t, db.AutoMigrate(&models.App{}, &models.LicenseUser{}, &models.Session{}, &models.DeviceBlacklist{}, &models.LoginLog{}, &models.RegisterLog{}, &models.ChangePasswordLog{}, &models.ForgetPasswordLog{}, &models.Announcement{}, &models.TrialRecord{}, &models.Card{}, &models.SystemConfig{}, &models.SignupPolicy{}))
 	core.DB = db
 	core.RedisEnabled = false
 	core.RedisClient = nil
@@ -617,6 +617,40 @@ func TestCreateLoginLogWithSQLiteWriteAdmissionHeldUsesStructuredInput(t *testin
 		Status:        loginLog.Status,
 		ErrorMsg:      loginLog.ErrorMsg,
 	})
+}
+
+func TestClientTrialLoginRefusesOutsideTheSignupGiftWindow(t *testing.T) {
+	db, app, _, _ := setupClientAuthTestEnv(t)
+	app.AllowTrial = true
+	app.TrialTime = 60
+	// A window that ended long ago: the trial is closed even though the switch is on.
+	require.NoError(t, db.Create(&models.SignupPolicy{
+		AppID: app.AppID, SignupMode: models.SignupModeScan, GiftStart: "2020-01-01", GiftEnd: "2020-01-31",
+	}).Error)
+
+	oldLimiter := kit.CurrentRateLimiter()
+	kit.SetGlobalRateLimiter(kit.NewDisabledRateLimiter())
+	t.Cleanup(func() { kit.SetGlobalRateLimiter(oldLimiter) })
+
+	router := gin.New()
+	router.Use(func(c *gin.Context) {
+		c.Set("app", &app)
+		c.Next()
+	})
+	router.POST("/client/trial-login", ClientTrialLogin)
+
+	recorder := httptest.NewRecorder()
+	request := httptest.NewRequest(http.MethodPost, "/client/trial-login", strings.NewReader(`{"device_id":"device-trial-window","device_info":"Windows 11","client_version":"1.0.0"}`))
+	request.Header.Set("Content-Type", "application/json")
+	router.ServeHTTP(recorder, request)
+
+	body := decodeJSONBody(t, recorder)
+	require.NotEqual(t, float64(100), body["code"])
+	require.Contains(t, body["message"], "注册福利")
+
+	var users int64
+	require.NoError(t, db.Model(&models.LicenseUser{}).Where("app_id = ? AND trial_used = ?", app.AppID, true).Count(&users).Error)
+	require.Zero(t, users)
 }
 
 func TestClientTrialLoginPersistsAuditWithGlobalSQLiteAdmissionHeld(t *testing.T) {

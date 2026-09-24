@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"hexlm/database/models"
 	"strings"
+	"time"
 
 	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
@@ -15,14 +16,23 @@ func (s *ClientAuthService) RegisterLicenseUser(input RegisterLicenseUserInput) 
 		return nil, err
 	}
 
+	now := input.Now
+	if now.IsZero() {
+		now = time.Now()
+	}
+	giftOpen, err := signupGiftOpen(s.db, input.App, now)
+	if err != nil {
+		return nil, err
+	}
+
 	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(input.Password), bcrypt.DefaultCost)
 	if err != nil {
 		return nil, err
 	}
 
-	user := newRegisteredLicenseUser(input, string(hashedPassword))
+	user := newRegisteredLicenseUser(input, string(hashedPassword), giftOpen)
 	if err := s.db.Transaction(func(tx *gorm.DB) error {
-		return registerLicenseUserInTransaction(tx, input, &user)
+		return registerLicenseUserInTransaction(tx, input, &user, giftOpen)
 	}); err != nil {
 		if isRegisterDuplicateError(err) {
 			return nil, s.registerDuplicateIdentityError(input)
@@ -40,7 +50,9 @@ func (s *ClientAuthService) validateRegisterLicenseUser(input RegisterLicenseUse
 	return s.CheckRegisterIdentityAvailable(input)
 }
 
-func newRegisteredLicenseUser(input RegisterLicenseUserInput, passwordHash string) models.LicenseUser {
+// newRegisteredLicenseUser builds the new identity; giftOpen says whether the sign-up gift switch is on
+// and today is inside the gift window.
+func newRegisteredLicenseUser(input RegisterLicenseUserInput, passwordHash string, giftOpen bool) models.LicenseUser {
 	user := models.LicenseUser{
 		AppID:        input.App.AppID,
 		Username:     input.Username,
@@ -53,7 +65,7 @@ func newRegisteredLicenseUser(input RegisterLicenseUserInput, passwordHash strin
 		user.DeviceID = input.DeviceID
 		user.UnbindQuota = input.App.DefaultUnbindQuota
 	}
-	if input.App.AllowTrial {
+	if giftOpen {
 		grantTime, grantPoints := trialGrant(input.App)
 		user.BalanceTime = grantTime
 		user.BalancePoints = grantPoints
@@ -77,20 +89,20 @@ func trialGrant(app *models.App) (balanceTime int, balancePoints int) {
 	return 0, 0
 }
 
-func registerLicenseUserInTransaction(tx *gorm.DB, input RegisterLicenseUserInput, user *models.LicenseUser) error {
+func registerLicenseUserInTransaction(tx *gorm.DB, input RegisterLicenseUserInput, user *models.LicenseUser, giftOpen bool) error {
 	if err := tx.Create(user).Error; err != nil {
 		return err
 	}
-	return createRegistrationTrialRecord(tx, input, user)
+	return createRegistrationTrialRecord(tx, input, user, giftOpen)
 }
 
 // A sign-up gift leaves a trial record for auditing; there is no longer a per-device or per-IP trial limit.
-func registrationRequiresTrialRecord(input RegisterLicenseUserInput) bool {
-	return input.App.AllowTrial && input.TrialIP != ""
+func registrationRequiresTrialRecord(input RegisterLicenseUserInput, giftOpen bool) bool {
+	return giftOpen && input.TrialIP != ""
 }
 
-func createRegistrationTrialRecord(tx *gorm.DB, input RegisterLicenseUserInput, user *models.LicenseUser) error {
-	if !registrationRequiresTrialRecord(input) {
+func createRegistrationTrialRecord(tx *gorm.DB, input RegisterLicenseUserInput, user *models.LicenseUser, giftOpen bool) error {
+	if !registrationRequiresTrialRecord(input, giftOpen) {
 		return nil
 	}
 	if err := tx.Create(&models.TrialRecord{

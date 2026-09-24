@@ -69,7 +69,7 @@ func setupClientAuthServiceTestDB(t *testing.T) *gorm.DB {
 
 	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&models.App{}, &models.LicenseUser{}, &models.Session{}, &models.Card{}, &models.ChangePasswordLog{}, &models.ForgetPasswordLog{}, &models.EmailLog{}, &models.SMSLog{}, &models.VerificationCode{}, &models.VerificationCodeDeliveryLock{}, &models.TrialRecord{}, &models.RegisterLog{}, &models.LoginLog{}, &models.AuthQueryLog{}, &models.DeviceBlacklist{}, &models.UnbindLog{}, &models.BalanceLog{}))
+	require.NoError(t, db.AutoMigrate(&models.App{}, &models.LicenseUser{}, &models.Session{}, &models.Card{}, &models.ChangePasswordLog{}, &models.ForgetPasswordLog{}, &models.EmailLog{}, &models.SMSLog{}, &models.VerificationCode{}, &models.VerificationCodeDeliveryLock{}, &models.TrialRecord{}, &models.RegisterLog{}, &models.LoginLog{}, &models.AuthQueryLog{}, &models.DeviceBlacklist{}, &models.UnbindLog{}, &models.BalanceLog{}, &models.SignupPolicy{}))
 	return db
 }
 
@@ -309,6 +309,60 @@ func TestClientAuthServiceRegisterLicenseUserGiftsPointsForPointsBilling(t *test
 	require.Equal(t, 0, result.User.BalanceTime)
 	require.Equal(t, 30, result.User.BalancePoints)
 	require.True(t, result.User.TrialUsed)
+}
+
+func TestSignupGiftInWindowJudgesByBusinessDate(t *testing.T) {
+	// 2026-10-01 16:30 UTC is already 2026-10-02 00:30 in the business timezone.
+	lateUTC := time.Date(2026, 10, 1, 16, 30, 0, 0, time.UTC)
+	cases := []struct {
+		name       string
+		start, end string
+		now        time.Time
+		want       bool
+	}{
+		{"open on both sides", "", "", lateUTC, true},
+		{"before the start date", "2026-10-03", "", lateUTC, false},
+		{"on the start date", "2026-10-02", "", lateUTC, true},
+		{"on the end date", "", "2026-10-02", lateUTC, true},
+		{"after the end date by business day", "", "2026-10-01", lateUTC, false},
+		{"inside a closed window", "2026-09-01", "2026-10-31", lateUTC, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			policy := models.SignupPolicy{GiftStart: tc.start, GiftEnd: tc.end}
+			require.Equal(t, tc.want, SignupGiftInWindow(policy, tc.now))
+		})
+	}
+}
+
+func TestClientAuthServiceRegisterLicenseUserSkipsGiftOutsideWindow(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	service := NewClientAuthService(db)
+	app := &models.App{AppID: "app-register-gift-window", AllowTrial: true, TrialTime: 60}
+	require.NoError(t, db.Create(&models.SignupPolicy{
+		AppID: app.AppID, SignupMode: models.SignupModeScan, GiftStart: "2026-10-01", GiftEnd: "2026-10-31",
+	}).Error)
+
+	before, err := service.RegisterLicenseUser(RegisterLicenseUserInput{
+		App: app, Username: "early_user", Password: "Secret123", TrialIP: "127.0.0.61",
+		Now: time.Date(2026, 9, 30, 12, 0, 0, 0, time.UTC),
+	})
+	require.NoError(t, err)
+	require.Zero(t, before.User.BalanceTime)
+	require.False(t, before.User.TrialUsed)
+
+	inside, err := service.RegisterLicenseUser(RegisterLicenseUserInput{
+		App: app, Username: "window_user", Password: "Secret123", TrialIP: "127.0.0.62",
+		Now: time.Date(2026, 10, 15, 12, 0, 0, 0, time.UTC),
+	})
+	require.NoError(t, err)
+	require.Equal(t, 60, inside.User.BalanceTime)
+	require.True(t, inside.User.TrialUsed)
+
+	// Only the gifted sign-up leaves a trial record.
+	var records int64
+	require.NoError(t, db.Model(&models.TrialRecord{}).Where("app_id = ?", app.AppID).Count(&records).Error)
+	require.EqualValues(t, 1, records)
 }
 
 func TestTrialGrantFollowsBillingMode(t *testing.T) {

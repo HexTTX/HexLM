@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"hexlm/database/models"
+	"hexlm/internal/biztime"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -205,6 +206,33 @@ func validateLevelPolicy(policy models.LevelPolicy) error {
 	}
 	return nil
 }
+// SignupGiftInWindow reports whether the business date of now falls inside the sign-up gift window.
+// The window runs from 00:00 of GiftStart to 24:00 of GiftEnd; an empty side is open.
+func SignupGiftInWindow(policy models.SignupPolicy, now time.Time) bool {
+	today := biztime.ToBizDateStr(now)
+	if policy.GiftStart != "" && today < policy.GiftStart {
+		return false
+	}
+	return policy.GiftEnd == "" || today <= policy.GiftEnd
+}
+
+// SignupGiftOpen reports whether a new identity on this app gets the sign-up gift right now:
+// the gift switch is on and today is inside the gift window.
+func (s *LinePolicyService) SignupGiftOpen(app *models.App, now time.Time) (bool, error) {
+	return signupGiftOpen(s.db, app, now)
+}
+
+func signupGiftOpen(db *gorm.DB, app *models.App, now time.Time) (bool, error) {
+	if app == nil || !app.AllowTrial {
+		return false, nil
+	}
+	policy, err := (&LinePolicyService{db: db}).GetSignupPolicy(app.AppID)
+	if err != nil {
+		return false, err
+	}
+	return SignupGiftInWindow(policy, now), nil
+}
+
 // upsert writes the whole row keyed by app_id. GORM leaves zero values of columns with a default tag out of the
 // INSERT, so policy columns where 0 or false is a real choice must not carry one.
 func (s *LinePolicyService) upsert(row any, columns ...string) error {
