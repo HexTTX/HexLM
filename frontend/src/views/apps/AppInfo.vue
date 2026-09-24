@@ -25,8 +25,9 @@ import AppInfoFooterBar from './components/AppInfoFooterBar.vue';
 import AppExtensionFeaturesCard from './components/AppExtensionFeaturesCard.vue';
 import AppInfoHelpDialog from './components/AppInfoHelpDialog.vue';
 import AppShopLinkDialog from './components/AppShopLinkDialog.vue';
-import AppTierPlaceholderCard from './components/AppTierPlaceholderCard.vue';
+import AppProductLineCard from './components/AppProductLineCard.vue';
 import AppUserTierCard from './components/AppUserTierCard.vue';
+import { TIER_COUNT_DEFAULT } from './components/tierLevels';
 import AppTrialConfigCard from './components/AppTrialConfigCard.vue';
 import AppVersionManagementPanel from './components/AppVersionManagementPanel.vue';
 import AppVersionKeyDialog from './components/AppVersionKeyDialog.vue';
@@ -36,7 +37,7 @@ import ListErrorState from '@/components/ListErrorState.vue';
 import { Badge } from '@/components/ui/badge';
 import HoverTooltip from '@/components/HoverTooltip.vue';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Zap, Settings2, ChartNoAxesColumnIncreasing, Target, Package, Split } from 'lucide-vue-next';
+import { Zap, Settings2, ChartNoAxesColumnIncreasing, Target, Package } from 'lucide-vue-next';
 import { useLineDeviceSession } from '@/composables/useLineDeviceSession';
 import { useClipboard } from '@vueuse/core';
 import { dialogInputClass, dialogSelectTriggerClass, dialogTextareaClass } from '@/lib/dialogFormStyles';
@@ -303,6 +304,8 @@ const currentTab = computed(() => {
 });
 
 const deviceSession = useLineDeviceSession();
+// Shared by the user tier card and the product line card on the 阶梯分级 tab.
+const userTierCount = ref<string | number>(TIER_COUNT_DEFAULT);
 
 const loadDeviceSession = async (appId: string) => {
     try {
@@ -1125,8 +1128,8 @@ onUnmounted(() => {
 
                 <!-- 阶梯分级: user tiers on the left, product lines on the right; both still being designed. -->
                 <TabsContent value="device" data-testid="app-config-device-layout" class="grid lg:grid-cols-2 gap-4 items-start mt-0">
-                    <AppUserTierCard data-testid="app-tier-user-card" />
-                    <AppTierPlaceholderCard data-testid="app-tier-product-card" title="产品分线" :icon="Split" />
+                    <AppUserTierCard v-model:tier-count="userTierCount" data-testid="app-tier-user-card" />
+                    <AppProductLineCard :tier-count="userTierCount" data-testid="app-tier-product-card" />
                 </TabsContent>
 
                 <!-- Trial Tab -->

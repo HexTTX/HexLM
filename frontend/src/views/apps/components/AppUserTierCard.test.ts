@@ -244,7 +244,7 @@ describe('AppUserTierCard', () => {
 
     expect(wrapper.get('label[for="app-user-tier-active-daily"]').text()).toBe('活跃加分')
     const daily = wrapper.get('[data-testid="app-user-tier-active-daily"]')
-    expect(daily.classes()).toContain('pr-14')
+    expect(daily.classes()).toContain('pr-[3.25rem]')
     expect(daily.element.parentElement!.querySelector('span')!.textContent).toBe('分一天')
 
     for (const [key, prefixText, aria] of [
@@ -254,7 +254,7 @@ describe('AppUserTierCard', () => {
       expect(wrapper.find(`label[for="app-user-tier-${key}"]`).exists()).toBe(false)
       const input = wrapper.get(`[data-testid="app-user-tier-${key}"]`)
       expect(input.attributes('aria-label')).toBe(aria)
-      expect(input.classes()).toEqual(expect.arrayContaining(['pl-14', 'pr-8']))
+      expect(input.classes()).toEqual(expect.arrayContaining(['pl-[3.25rem]', 'pr-7']))
       const [prefix, suffix] = [...input.element.parentElement!.querySelectorAll('span')] as [HTMLElement, HTMLElement]
       expect(prefix.textContent).toBe(prefixText)
       expect(suffix.textContent).toBe('分')

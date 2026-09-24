@@ -9,6 +9,7 @@ import HoverTooltip from '@/components/HoverTooltip.vue';
 import ActionConfirmDialog from '@/components/ActionConfirmDialog.vue';
 import { cn } from '@/lib/utils';
 import { tileBase, tileOff, tileOn } from './tileStyles';
+import { TIER_COUNT_DEFAULT, TIER_COUNT_MAX, TIER_COUNT_MIN, normalizeTierCount } from './tierLevels';
 import { Activity, RotateCcw, Users } from 'lucide-vue-next';
 
 // Local only until these settings have stored fields behind them.
@@ -29,9 +30,6 @@ interface TierPreset {
     activeMonthlyCap: number;
 }
 
-const TIER_COUNT_MIN = 3;
-const TIER_COUNT_MAX = 10;
-const TIER_COUNT_DEFAULT = 5;
 const TIER_STRATEGY_DEFAULT: TierStrategy = 'gentle';
 
 // Each strategy maps a tier's position (0 = lowest, 1 = highest) to its share of the bonus cap,
@@ -81,7 +79,8 @@ const TIER_STRATEGIES: { value: TierStrategy; label: string; curve: (x: number) 
 const strategyOf = (value: TierStrategy) => TIER_STRATEGIES.find(strategy => strategy.value === value)!;
 const initial = strategyOf(TIER_STRATEGY_DEFAULT).preset;
 
-const tierCount = ref<string | number>(TIER_COUNT_DEFAULT);
+// Bound by the page so the product line card can offer the same tiers.
+const tierCount = defineModel<string | number>('tierCount', { default: TIER_COUNT_DEFAULT });
 const tierStrategy = ref<TierStrategy>(TIER_STRATEGY_DEFAULT);
 // Without feature tracking there is nothing to count normal and advanced uses from.
 const featureMonitoring = ref(true);
@@ -150,10 +149,7 @@ watch(tierStrategy, value => {
 
 // Points needed to reach each tier, rounded to tens; shown as a preview until thresholds are stored.
 const tierThresholds = computed(() => {
-    const parsed = Math.trunc(Number(tierCount.value));
-    const count = Number.isFinite(parsed) && parsed > 0
-        ? Math.min(Math.max(parsed, TIER_COUNT_MIN), TIER_COUNT_MAX)
-        : TIER_COUNT_DEFAULT;
+    const count = normalizeTierCount(tierCount.value);
     const cap = Math.max(Number(bonusCap.value) || 0, 0);
     const curve = strategyOf(tierStrategy.value).curve;
     return Array.from({ length: count }, (_, index) => ({
@@ -364,7 +360,8 @@ const labelClass = 'block text-[10px] leading-4 font-bold text-muted-foreground 
                     </div>
                 </div>
 
-                <!-- Third row, left half: daily activity reward, weekly activity bonus and their monthly cap; the first is narrower so the prefixed two have room. -->
+                <!-- Third row, left half: daily activity reward, weekly activity bonus and their monthly cap; the first is narrower so the prefixed two have room,
+                     and the inline-text padding is trimmed to the text so three-digit values still fit. -->
                 <div data-testid="app-user-tier-active-inputs" class="grid min-w-0 grid-cols-[minmax(0,28fr)_minmax(0,36fr)_minmax(0,36fr)] gap-x-2">
                     <div data-testid="app-user-tier-active-daily-group" class="min-w-0 space-y-1.5">
                         <label for="app-user-tier-active-daily" :class="labelClass">活跃加分</label>
@@ -375,7 +372,7 @@ const labelClass = 'block text-[10px] leading-4 font-bold text-muted-foreground 
                                 data-testid="app-user-tier-active-daily"
                                 type="number"
                                 min="0"
-                                class="h-9 pr-14 text-sm font-mono"
+                                class="h-9 pr-[3.25rem] text-sm font-mono"
                             />
                             <span class="pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs text-muted-foreground">分一天</span>
                         </div>
@@ -392,7 +389,7 @@ const labelClass = 'block text-[10px] leading-4 font-bold text-muted-foreground 
                                 type="number"
                                 min="0"
                                 aria-label="活跃周加分"
-                                class="h-9 pl-14 pr-8 text-sm font-mono"
+                                class="h-9 pl-[3.25rem] pr-7 text-sm font-mono"
                             />
                             <span class="pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs text-muted-foreground">分</span>
                         </div>
@@ -409,7 +406,7 @@ const labelClass = 'block text-[10px] leading-4 font-bold text-muted-foreground 
                                 type="number"
                                 min="0"
                                 aria-label="活跃加分月上限"
-                                class="h-9 pl-14 pr-8 text-sm font-mono"
+                                class="h-9 pl-[3.25rem] pr-7 text-sm font-mono"
                             />
                             <span class="pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs text-muted-foreground">分</span>
                         </div>

@@ -49,7 +49,7 @@ const batchFourAppsDocsSurfaces = [
   'views/apps/components/AppBusinessConfigCard.vue',
   'views/apps/components/AppDeviceSessionCard.vue',
   'views/apps/components/AppExtensionFeaturesCard.vue',
-  'views/apps/components/AppTierPlaceholderCard.vue',
+  'views/apps/components/AppProductLineCard.vue',
   'views/apps/components/AppTrialConfigCard.vue',
   'views/apps/components/AppUserTierCard.vue',
   'views/apps/components/AppVersionManagementPanel.vue',

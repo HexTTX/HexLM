@@ -480,11 +480,25 @@ describe('AppInfo', () => {
       expect(cards[0]!.textContent).toContain('用户分级')
       expect(cards[1]!.getAttribute('data-testid')).toBe('app-tier-product-card')
       expect(cards[1]!.textContent).toContain('产品分线')
-      // Product lines is still a placeholder; user tiers has the normal-task and advanced-feature inputs.
-      expect(cards[1]!.textContent).toContain('正在设计中')
-      expect(cards[1]!.querySelector('input')).toBeNull()
+      // User tiers has the reward inputs; product lines starts with the main line selected.
       expect(cards[0]!.querySelector('[data-testid="app-user-tier-normal-task-cost"]')).not.toBeNull()
+      expect(cards[1]!.textContent).not.toContain('正在设计中')
+      expect(cards[1]!.querySelectorAll('[data-testid="app-product-line-item"]')).toHaveLength(1)
+      expect(cards[1]!.querySelector('[data-testid="app-product-line-badge"]')!.textContent).toBe('主线')
       expect(tier.find('[data-testid="device-session-card"]').exists()).toBe(false)
+    })
+
+    it('shares the tier count between the user tier card and the product line card', async () => {
+      const wrapper = await mountAppInfo()
+      const tierOptions = () => wrapper.get('[data-testid="app-tier-product-card"]').findAll('[data-testid="app-product-line-discount-group"] button')
+        .map(option => option.text())
+        .filter(text => text.startsWith('V'))
+
+      expect(tierOptions()).toEqual(['V2 起', 'V3 起', 'V4 起', 'V5 起'])
+
+      await wrapper.get('[data-testid="app-user-tier-count"]').setValue('3')
+
+      expect(tierOptions()).toEqual(['V2 起', 'V3 起'])
     })
 
     it('maps old ?tab=security links to the device tab', async () => {
