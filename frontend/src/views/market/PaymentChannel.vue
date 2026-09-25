@@ -16,10 +16,9 @@
 
 ﻿<script setup lang="ts">
 import { useTeleportTargetAvailability } from '@/composables/useTeleportTargetAvailability';
-import { ref, watch, onMounted, type Component } from 'vue';
+import { ref, onMounted, type Component } from 'vue';
 import { useRouter } from 'vue-router';
 import api from '@/lib/axios';
-import { useAppStore } from '@/stores/app';
 import { useListViewport } from '@/composables/useListViewport';
 import { useScrollbarContentAlignment } from '@/composables/useScrollbarContentAlignment';
 import { Card, CardContent } from '@/components/ui/card';
@@ -37,26 +36,22 @@ import {
 } from 'lucide-vue-next';
 import { cn } from '@/lib/utils';
 import { useToast } from '@/composables/useToast';
-import ModuleDisabledState from '@/components/ModuleDisabledState.vue';
 import ListLoadingState from '@/components/ListLoadingState.vue';
 import ListEmptyState from '@/components/ListEmptyState.vue';
 import ListErrorState from '@/components/ListErrorState.vue';
 import StaleDataAlert from '@/components/StaleDataAlert.vue';
 import ThemedTooltipText from '@/components/ThemedTooltipText.vue';
-import { useModuleGate } from '@/composables/useModuleGate';
+import { PAYMENT_CHANNEL_ADD_PATH, paymentChannelEditPath } from '@/views/system/settingsPaths';
 import { getErrorMessage } from '@/utils/errors';
 
 const router = useRouter();
 const toast = useToast();
-const appStore = useAppStore();
 const { isDesktopListViewport } = useListViewport();
 const paymentChannelScrollbarAlignment = useScrollbarContentAlignment();
 const { hasAppHeaderActions, hasAppFilterActions } = useTeleportTargetAvailability();
 
-const { moduleDisabled, moduleLoading, checkModuleStatus, goToAppConfig } = useModuleGate({
-    disabledWhen: app => !app.market_enabled,
-    configTab: 'trial'
-});
+// Payment configs belong to the owner and exist before apps do: apps only pick from them.
+// So the list needs no current app and no store switch; it lives on the 系统设置 收款配置 tab.
 
 interface PaymentChannel {
     id: string;
@@ -250,14 +245,6 @@ const normalizeChannel = (channel: PaymentChannelResponse): PaymentChannel => {
 };
 
 const loadChannels = async (refresh = false) => {
-    if (!appStore.currentAppId) {
-        channels.value = [];
-        loadError.value = '';
-        loading.value = false;
-        isRefreshing.value = false;
-        return false;
-    }
-
     const hadCachedItems = channels.value.length > 0;
     if (refresh && hadCachedItems) {
         isRefreshing.value = true;
@@ -267,7 +254,7 @@ const loadChannels = async (refresh = false) => {
     }
     loadError.value = '';
     try {
-        const res = await api.get('payment/channels', { params: { app_id: appStore.currentAppId } });
+        const res = await api.get('payment/channels');
         const items = (res.data.items || res.data.data || []) as PaymentChannelResponse[];
         channels.value = items.map(normalizeChannel);
         return true;
@@ -288,13 +275,7 @@ const refreshChannels = async () => {
     }
 };
 
-watch(() => appStore.currentAppId, () => {
-    checkModuleStatus();
-    loadChannels();
-});
-
 onMounted(() => {
-    checkModuleStatus();
     loadChannels();
 });
 
@@ -381,17 +362,7 @@ const showHelp = () => {
 </script>
 
 <template>
-    <ModuleDisabledState
-        v-if="moduleLoading || moduleDisabled"
-        :loading="moduleLoading"
-        :disabled="moduleDisabled"
-        title="商城功能已禁用"
-        description="当前应用的商城功能未启用。如需使用收款渠道功能，请前往应用配置中开启「商城」选项。"
-        @configure="goToAppConfig"
-    />
-
-    <!-- 正常内容 -->
-    <div v-else data-testid="payment-channel-page" class="flex flex-1 min-h-0 flex-col gap-3 overflow-hidden p-3 md:gap-4 md:p-4 animate-in fade-in duration-300">
+    <div data-testid="payment-channel-page" class="flex flex-1 min-h-0 flex-col gap-3 overflow-hidden p-3 md:gap-4 md:p-4 animate-in fade-in duration-300">
         <div
             :ref="paymentChannelScrollbarAlignment.setScrollContainer"
             data-testid="payment-channel-list-scroll"
@@ -400,13 +371,12 @@ const showHelp = () => {
         <div :ref="paymentChannelScrollbarAlignment.setContentContainer" data-testid="payment-channel-content" class="space-y-3 md:space-y-4">
         <Teleport v-if="hasAppFilterActions" to="#app-filter-actions" defer>
             <TooltipButton
-                v-if="appStore.currentAppId"
                 data-testid="payment-channel-mobile-add-button"
                 label="新建"
                 variant="default"
                 size="icon"
                 class="h-8 w-8 !flex-none sm:hidden"
-                @click="router.push('/market/payment/add')"
+                @click="router.push(PAYMENT_CHANNEL_ADD_PATH)"
             >
                 <Plus class="w-3.5 h-3.5" />
             </TooltipButton>
@@ -419,8 +389,8 @@ const showHelp = () => {
             </TooltipButton>
         </Teleport>
 
-        <CompactDesktopRefreshButton data-testid="payment-channel-header-refresh" label="刷新收款渠道" :loading="isRefreshing" :disabled="!appStore.currentAppId" @refresh="refreshChannels">
-            <Button size="sm" variant="outline" class="app-control-panel hidden h-8 text-xs sm:inline-flex" :disabled="isRefreshing || !appStore.currentAppId" @click="refreshChannels">
+        <CompactDesktopRefreshButton data-testid="payment-channel-header-refresh" label="刷新收款渠道" :loading="isRefreshing" @refresh="refreshChannels">
+            <Button size="sm" variant="outline" class="app-control-panel hidden h-8 text-xs sm:inline-flex" :disabled="isRefreshing" @click="refreshChannels">
                 <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': isRefreshing }" /> 刷新
             </Button>
         </CompactDesktopRefreshButton>
@@ -429,17 +399,22 @@ const showHelp = () => {
         <Teleport to="#page-header-actions" defer>
             <div class="flex items-center gap-2">
                 <Button
-                    v-if="appStore.currentAppId"
                     data-testid="payment-channel-desktop-add-button"
                     size="sm"
                     class="hidden h-8 text-xs sm:inline-flex"
-                    @click="router.push('/market/payment/add')"
+                    @click="router.push(PAYMENT_CHANNEL_ADD_PATH)"
                 >
                     <Plus class="w-3.5 h-3.5 mr-1.5" /> 新建
                 </Button>
             </div>
         </Teleport>
 
+        <!-- Pages without the app filter bar (such as 系统设置) hide header actions on phones, so add sits here. -->
+        <div v-if="!hasAppFilterActions" data-testid="payment-channel-inline-add" class="flex justify-end sm:hidden">
+            <Button data-testid="payment-channel-inline-add-button" size="sm" class="h-8 text-xs" @click="router.push(PAYMENT_CHANNEL_ADD_PATH)">
+                <Plus class="w-3.5 h-3.5 mr-1.5" /> 新建
+            </Button>
+        </div>
         <div
             v-if="!loading && !loadError && channels.length === 0"
             data-testid="payment-channel-empty-state-offset"
@@ -448,8 +423,6 @@ const showHelp = () => {
         />
 
         <ListLoadingState v-if="loading" />
-
-        <ListEmptyState v-else-if="!appStore.currentAppId" :icon="CreditCard" message="暂无收款渠道，请先创建应用" compact />
 
         <ListErrorState
             v-else-if="loadError && channels.length === 0"
@@ -493,7 +466,7 @@ const showHelp = () => {
                                     size="icon"
                                     class="h-8 w-8 opacity-100 text-muted-foreground transition-opacity hover:text-foreground sm:opacity-50 sm:group-hover:opacity-100"
                                     :disabled="!channel.enabled"
-                                    @click="channel.id && router.push(`/market/payment/edit/${channel.id}`)"
+                                    @click="channel.id && router.push(paymentChannelEditPath(channel.id))"
                                 >
                                     <Settings class="h-3.5 w-3.5" />
                                 </TooltipButton>
@@ -599,7 +572,7 @@ const showHelp = () => {
                             <TestTube2 v-else class="w-3.5 h-3.5 mr-1.5" />
                             测试渠道
                         </Button>
-                        <Button variant="outline" size="sm" class="h-8 min-w-0 flex-1 text-xs" @click.stop="channel.id && router.push(`/market/payment/edit/${channel.id}`)" :disabled="!channel.enabled">
+                        <Button variant="outline" size="sm" class="h-8 min-w-0 flex-1 text-xs" @click.stop="channel.id && router.push(paymentChannelEditPath(channel.id))" :disabled="!channel.enabled">
                             <Settings class="w-3.5 h-3.5 mr-1.5" /> 渠道配置
                         </Button>
                         <Button

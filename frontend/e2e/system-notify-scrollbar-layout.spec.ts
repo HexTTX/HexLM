@@ -32,7 +32,7 @@ test('aligns notification panels with the shared page boundary when the scrollba
   // Reason: Firefox headless does not reserve a stable scrollbar gutter for these layout assertions.
   test.skip(browserName !== 'chromium', 'Firefox headless does not reserve a stable scrollbar gutter')
   await page.setViewportSize({ width: 1440, height: 844 })
-  await page.goto('/system/notify')
+  await page.goto('/system/settings?tab=sender')
 
   const scrollPage = page.getByTestId('system-notify-page')
   const contentPanel = scrollPage.locator('.app-content-panel').first()

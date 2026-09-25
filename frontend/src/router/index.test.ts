@@ -208,4 +208,25 @@ describe('router public shop routes', () => {
 
     expect(component.default.name).toBe('AgentSupply')
   })
+
+  // Credentials from outside services live only in 系统设置; the old pages must not survive as copies.
+  it('redirects the old payment and sender pages to their 系统设置 tabs', async () => {
+    const { default: router } = await import('./index')
+    const redirects: [string, string][] = [
+      ['/market/payment', '/system/settings?tab=payments'],
+      ['/market/payment/add', '/system/settings?tab=payments&view=add'],
+      ['/market/payment/edit/pay-1', '/system/settings?tab=payments&view=edit&id=pay-1'],
+      ['/system/notify', '/system/settings?tab=sender'],
+      ['/cloud/push/settings', '/system/settings?tab=sender'],
+    ]
+    for (const [from, to] of redirects) {
+      // resolve() does not follow redirects, so apply the matched record's redirect by hand.
+      const resolved = router.resolve(from)
+      const redirect = resolved.matched[resolved.matched.length - 1]?.redirect
+      const target = typeof redirect === 'function' ? redirect(resolved as never, resolved as never) : redirect
+      expect(router.resolve(target as string).fullPath, from).toBe(to)
+    }
+    // Adding and editing happen inside the 收款配置 tab, not on pages of their own.
+    expect(router.resolve('/system/settings?tab=payments&view=edit&id=pay-1').path).toBe('/system/settings')
+  })
 })

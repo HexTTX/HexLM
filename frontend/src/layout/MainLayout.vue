@@ -128,7 +128,7 @@ const handleProfileDialogOpenChange = (open: boolean) => {
   }
 };
 
-const isAppDetailMode = computed(() => route.path.startsWith('/apps/info') || route.path.startsWith('/apps/announcement') || route.path.startsWith('/market/payment/add') || route.path.startsWith('/market/payment/edit'));
+const isAppDetailMode = computed(() => route.path.startsWith('/apps/info') || route.path.startsWith('/apps/announcement'));
 
 // 需要隐藏内置 Tabs 的模块（这些模块只有一个页面或有自己的 Tabs）
 const hideBuiltInTabs = computed(() => {

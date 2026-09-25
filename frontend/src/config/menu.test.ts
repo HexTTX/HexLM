@@ -49,9 +49,10 @@ describe('admin menu config', () => {
     expect(menuItems.find(item => item.path === '/market')?.children?.map(item => [item.title, item.path])).toEqual([
       ['商品管理', '/market/products'],
       ['优惠活动', '/market/promotions'],
-      ['交易订单', '/market/orders'],
-      ['收款渠道', '/market/payment']
+      ['交易订单', '/market/orders']
     ])
+    // Payment configs live only in 系统设置, not under the store.
+    expect(menuItems.flatMap(item => item.children ?? []).some(child => child.path.startsWith('/market/payment'))).toBe(false)
 
     expect(menuItems.find(item => item.path === '/agent')?.children?.map(item => [item.title, item.path])).toEqual([
       ['代理管理', '/agent/list'],

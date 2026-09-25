@@ -19,6 +19,12 @@ import { h, type Component } from 'vue';
 
 import { menuItems, type MenuItem } from '@/config/menu';
 import { agentMenuItems } from '@/config/agent-menu';
+import {
+  PAYMENT_CHANNEL_ADD_PATH,
+  PAYMENT_CHANNELS_TAB_PATH,
+  SENDER_TAB_PATH,
+  paymentChannelEditPath
+} from '@/views/system/settingsPaths';
 import { useUserStore } from '@/stores/user';
 import { useAppStore } from '@/stores/app';
 import { publicApi, restoreAuthSession } from '@/lib/axios';
@@ -88,7 +94,6 @@ const componentMap: Record<string, LazyComponent> = {
   '/license/monitor': () => import('@/views/license/SessionMonitor.vue'),
   '/market/products': () => import('@/views/market/ProductList.vue'),
   '/market/orders': () => import('@/views/market/OrderList.vue'),
-  '/market/payment': () => import('@/views/market/PaymentChannel.vue'),
   '/market/promotions': () => import('@/views/market/PromotionList.vue'),
   '/cloud/config': () => import('@/views/cloud/CloudConfig.vue'),
   '/cloud/functions': () => import('@/views/cloud/CloudFunctions.vue'),
@@ -134,8 +139,12 @@ const rootRoute: RouteRecordRaw = {
   redirect: '/dashboard/overview',
   children: [
     { path: '/profile', component: EmptyRouteView, meta: { title: '个人资料' } },
-    { path: '/system/notify', component: () => import('@/views/system/SystemNotify.vue'), meta: { title: '通知配置' } },
-    { path: '/cloud/push/settings', component: () => import('@/views/system/SystemNotify.vue'), meta: { title: '消息推送配置' } }
+    // Credentials from outside services live only in 系统设置; their old pages redirect to the tabs.
+    { path: '/system/notify', redirect: SENDER_TAB_PATH },
+    { path: '/cloud/push/settings', redirect: SENDER_TAB_PATH },
+    { path: '/market/payment', redirect: PAYMENT_CHANNELS_TAB_PATH },
+    { path: '/market/payment/add', redirect: PAYMENT_CHANNEL_ADD_PATH },
+    { path: '/market/payment/edit/:id', redirect: to => paymentChannelEditPath(String(to.params.id)) }
   ]
 };
 
@@ -199,23 +208,6 @@ appendChildRoute(rootRoute, {
   }
 });
 
-appendChildRoute(rootRoute, {
-  path: '/market/payment/add',
-  component: () => import('@/views/market/PaymentChannelAdd.vue'),
-  meta: {
-    title: '添加渠道',
-    parent: { title: '收款渠道', path: '/market/payment' }
-  }
-});
-
-appendChildRoute(rootRoute, {
-  path: '/market/payment/edit/:id',
-  component: () => import('@/views/market/PaymentChannelEdit.vue'),
-  meta: {
-    title: '渠道配置',
-    parent: { title: '收款渠道', path: '/market/payment' }
-  }
-});
 
 appendChildRoute(rootRoute, {
   path: '/docs/sdk/:id',

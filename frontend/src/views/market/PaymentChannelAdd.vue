@@ -28,7 +28,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/u
 import {
     QrCode, Wallet, Landmark, Coins, CreditCard, UserCheck,
     ArrowLeft, Save, TestTube2, Lightbulb, Shield, Eye, EyeOff,
-    Loader2, Copy, RefreshCw, ChevronLeft, ChevronRight, ShieldCheck
+    Loader2, Copy, RefreshCw, ChevronLeft, ChevronRight
 } from 'lucide-vue-next';
 import { cn } from '@/lib/utils';
 import { dialogInputClass, dialogTextareaClass } from '@/lib/dialogFormStyles';
@@ -36,6 +36,7 @@ import SensitiveTextarea from '@/components/SensitiveTextarea.vue';
 import { useToast } from '@/composables/useToast';
 import { useScrollbarContentAlignment } from '@/composables/useScrollbarContentAlignment';
 import { getErrorMessage } from '@/utils/errors';
+import { PAYMENT_CHANNELS_TAB_PATH } from '@/views/system/settingsPaths';
 
 const router = useRouter();
 const toast = useToast();
@@ -176,7 +177,7 @@ const saveChannel = async () => {
             config: JSON.stringify(configData)
         });
         toast.success('创建成功');
-        router.push('/market/payment');
+        router.push(PAYMENT_CHANNELS_TAB_PATH);
     } catch (e: unknown) { toast.error(getErrorMessage(e, '创建失败')); }
     finally { saving.value = false; }
 };
@@ -506,14 +507,14 @@ const showTips = () => { if (currentTips.value.length) { tipsDialog.value = { op
             </div>
         </div>
 
-        <!-- 底栏 -->
-        <div class="h-14 border-t bg-background/95 backdrop-blur flex items-center justify-between px-6 shadow-[0_-4px_12px_rgba(0,0,0,0.03)] flex-shrink-0 relative">
-            <Button variant="ghost" size="sm" @click="router.push('/market/payment')" class="h-9 text-xs font-bold text-muted-foreground hover:text-primary hover:bg-primary/5 px-3 transition-colors">
+    </div>
+
+    <!-- Actions go to the layout footer, like the other 系统设置 tabs. -->
+    <Teleport to="#page-footer-actions" defer>
+        <div data-testid="payment-channel-add-footer" class="flex w-full items-center justify-between gap-2">
+            <Button variant="ghost" size="sm" @click="router.push(PAYMENT_CHANNELS_TAB_PATH)" class="h-9 text-xs font-bold text-muted-foreground hover:text-primary hover:bg-primary/5 px-3 transition-colors">
                 <ArrowLeft class="w-3.5 h-3.5 mr-1.5" />返回列表
             </Button>
-            <div class="absolute left-1/2 -translate-x-1/2 flex items-center text-[10px] text-muted-foreground uppercase tracking-widest font-black">
-                <ShieldCheck class="w-4 h-4 mr-2 text-green-600 animate-pulse" /> Security Sync Active
-            </div>
             <div class="flex items-center space-x-2">
                 <Button variant="ghost" size="sm" @click="testConnection" :disabled="testing || !selectedType" class="h-9 text-xs px-4 hover:text-primary hover:bg-primary/5 transition-colors">
                     <Loader2 v-if="testing" class="w-3.5 h-3.5 mr-1.5 animate-spin" />
@@ -529,8 +530,7 @@ const showTips = () => { if (currentTips.value.length) { tipsDialog.value = { op
                 </Button>
             </div>
         </div>
-    </div>
-
+    </Teleport>
     <!-- 提示弹窗 -->
     <Dialog :open="tipsDialog.open" @update:open="v => tipsDialog.open = v">
         <DialogContent class="max-w-[620px]">

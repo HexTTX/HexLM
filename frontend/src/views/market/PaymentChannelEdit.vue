@@ -15,8 +15,8 @@
  ******************************************************************************/
 
 <script setup lang="ts">
-import { ref, computed, watch, onMounted, type Component } from 'vue';
-import { useRouter, useRoute } from 'vue-router';
+import { ref, computed, watch, type Component } from 'vue';
+import { useRouter } from 'vue-router';
 import api from '@/lib/axios';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -25,21 +25,22 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Separator } from '@/components/ui/separator';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import HexLMBrandMark from '@/components/HexLMBrandMark.vue';
 import ConfirmDeleteDialog from '@/components/ConfirmDeleteDialog.vue';
 import {
     QrCode, Wallet, Landmark, Coins, CreditCard, UserCheck,
     ArrowLeft, Save, TestTube2, Lightbulb, Shield, Eye, EyeOff,
-    Loader2, Copy, RefreshCw, ChevronLeft, ChevronRight, ShieldCheck, AlertTriangle, Trash2
+    Loader2, Copy, RefreshCw, ChevronLeft, ChevronRight, AlertTriangle, Trash2
 } from 'lucide-vue-next';
 import { cn } from '@/lib/utils';
 import { dialogInputClass } from '@/lib/dialogFormStyles';
 import { useToast } from '@/composables/useToast';
 import { useScrollbarContentAlignment } from '@/composables/useScrollbarContentAlignment';
 import { getErrorMessage } from '@/utils/errors';
+import { PAYMENT_CHANNELS_TAB_PATH } from '@/views/system/settingsPaths';
 
 const router = useRouter();
-const route = useRoute();
+// The config to edit, picked by the 收款配置 tab of 系统设置.
+const props = defineProps<{ channelId: string }>();
 const toast = useToast();
 const paymentChannelEditScrollbarAlignment = useScrollbarContentAlignment();
 
@@ -255,7 +256,7 @@ const deleteChannel = async () => {
         await api.delete(`/payment/channels/${currentChannelId.value}`);
         toast.deleted(`${form.value.name}已删除`);
         deleteDialogOpen.value = false;
-        router.push('/market/payment');
+        router.push(PAYMENT_CHANNELS_TAB_PATH);
     } catch (e: unknown) {
         toast.error(getErrorMessage(e, '删除失败'));
     } finally {
@@ -323,19 +324,11 @@ const currentTips = computed(() => tips[form.value.code] || []);
 const tipsDialog = ref({ open: false, index: 0 });
 const showTips = () => { if (currentTips.value.length) { tipsDialog.value = { open: true, index: 0 }; } };
 
-onMounted(async () => {
-    const id = route.params.id as string;
+watch(() => props.channelId, (id) => {
     if (id) {
-        await loadChannel(id);
+        loadChannel(id);
     }
-});
-
-// 监听路由变化
-watch(() => route.params.id, (newId) => {
-    if (newId) {
-        loadChannel(newId as string);
-    }
-});
+}, { immediate: true });
 </script>
 
 <template>
@@ -608,19 +601,15 @@ watch(() => route.params.id, (newId) => {
             </div>
         </div>
 
-        <!-- 底栏 -->
-        <div data-testid="payment-channel-edit-footer" class="relative flex h-14 shrink-0 items-center justify-start border-t bg-background/95 px-3 shadow-[0_-4px_12px_rgba(0,0,0,0.03)] backdrop-blur sm:justify-between sm:px-6">
-            <Button variant="ghost" size="sm" @click="router.push('/market/payment')" class="h-9 text-xs font-bold text-muted-foreground hover:text-primary hover:bg-primary/5 px-3 transition-colors">
+    </div>
+
+    <!-- Actions go to the layout footer, like the other 系统设置 tabs. -->
+    <Teleport to="#page-footer-actions" defer>
+        <div data-testid="payment-channel-edit-footer" class="flex w-full items-center justify-between gap-2">
+            <Button variant="ghost" size="sm" @click="router.push(PAYMENT_CHANNELS_TAB_PATH)" class="h-9 text-xs font-bold text-muted-foreground hover:text-primary hover:bg-primary/5 px-3 transition-colors">
                 <ArrowLeft class="w-3.5 h-3.5 mr-1.5" />返回列表
             </Button>
-            <div data-testid="payment-channel-edit-security-status" class="absolute left-1/2 hidden -translate-x-1/2 items-center text-[10px] font-black uppercase tracking-widest text-muted-foreground sm:flex">
-                <ShieldCheck class="w-4 h-4 mr-2 text-green-600 animate-pulse" /> Security Sync Active
-            </div>
-            <div data-testid="payment-channel-edit-mobile-footer-brand" class="pointer-events-none absolute left-1/2 flex -translate-x-1/2 items-center gap-2 text-muted-foreground sm:hidden">
-                <HexLMBrandMark class="w-7 h-7 animate-heartbeat" />
-                <span class="text-base font-black tracking-tight">HEX<span class="text-hexlm-brand-accent">LM</span></span>
-            </div>
-            <div data-testid="payment-channel-edit-actions" class="ml-auto flex items-center space-x-2 sm:ml-0">
+            <div data-testid="payment-channel-edit-actions" class="flex items-center space-x-2">
                 <TooltipButton data-testid="payment-channel-edit-test-button" label="测试连接" variant="ghost" size="sm" @click="testConnection" :disabled="testing" class="h-9 w-9 px-0 text-xs transition-colors hover:bg-primary/5 hover:text-primary sm:w-auto sm:px-4">
                     <Loader2 v-if="testing" class="mr-0 h-3.5 w-3.5 animate-spin sm:mr-1.5" />
                     <TestTube2 v-else class="mr-0 h-3.5 w-3.5 sm:mr-1.5" />
@@ -635,8 +624,7 @@ watch(() => route.params.id, (newId) => {
                 </TooltipButton>
             </div>
         </div>
-    </div>
-
+    </Teleport>
     <!-- 提示弹窗 -->
     <Dialog :open="tipsDialog.open" @update:open="v => tipsDialog.open = v">
         <DialogContent class="max-w-[620px]">

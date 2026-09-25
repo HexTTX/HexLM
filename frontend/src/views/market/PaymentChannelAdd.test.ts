@@ -15,7 +15,7 @@
  ******************************************************************************/
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { flushPromises, mount } from '@vue/test-utils'
+import { DOMWrapper, flushPromises, mount } from '@vue/test-utils'
 import PaymentChannelAdd from './PaymentChannelAdd.vue'
 import api from '@/lib/axios'
 
@@ -67,14 +67,20 @@ async function mountAdd() {
   return wrapper
 }
 
+// Footer actions are teleported into the layout footer, so look there as well as in the component.
+function allButtons(wrapper: ReturnType<typeof mount>) {
+  const footerButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('#page-footer-actions button'))
+  return [...wrapper.findAll('button'), ...footerButtons.map(button => new DOMWrapper(button))]
+}
+
 function buttonByText(wrapper: ReturnType<typeof mount>, text: string) {
-  const button = wrapper.findAll('button').find(item => item.text().includes(text))
+  const button = allButtons(wrapper).find(item => item.text().includes(text))
   if (!button) throw new Error(`Button not found: ${text}`)
   return button
 }
 
 function exactButtonByText(wrapper: ReturnType<typeof mount>, text: string) {
-  const button = wrapper.findAll('button').find(item => item.text().trim() === text)
+  const button = allButtons(wrapper).find(item => item.text().trim() === text)
   if (!button) throw new Error(`Button not found: ${text}`)
   return button
 }
@@ -109,6 +115,7 @@ function copyButtonNearPlaceholder(wrapper: ReturnType<typeof mount>, placeholde
 
 describe('PaymentChannelAdd', () => {
   beforeEach(() => {
+    document.body.innerHTML = '<div id="page-footer-actions"></div>'
     vi.useFakeTimers()
     vi.clearAllMocks()
     Object.defineProperty(window, 'location', {
@@ -276,7 +283,7 @@ describe('PaymentChannelAdd', () => {
       channel_daily_limit: 120000
     }))
     expect(toast.success).toHaveBeenCalledWith('创建成功')
-    expect(push).toHaveBeenCalledWith('/market/payment')
+    expect(push).toHaveBeenCalledWith('/system/settings?tab=payments')
   })
 
   it('uses native password controls and an explicit reveal action for payment secrets', async () => {
@@ -329,6 +336,6 @@ describe('PaymentChannelAdd', () => {
 
     await buttonByText(wrapper, '返回列表').trigger('click')
 
-    expect(push).toHaveBeenCalledWith('/market/payment')
+    expect(push).toHaveBeenCalledWith('/system/settings?tab=payments')
   })
 })

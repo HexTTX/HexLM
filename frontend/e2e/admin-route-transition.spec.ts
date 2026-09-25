@@ -414,17 +414,21 @@ test('keeps the route stage continuously covered through a list-detail-list path
   await expect(page.getByTestId('license-user-page')).toBeVisible();
   await startRouteObservation(page);
 
-  await page.locator('button[aria-label="营销商城"]').click();
-  await expect(page).toHaveURL(/\/market\/products$/);
-  await page.locator('[data-page-tabs-list]').getByRole('tab', { name: '收款渠道' }).click();
-  await expect(page).toHaveURL(/\/market\/payment$/);
+  // Payment configs live on the 收款配置 tab of 系统设置; adding one opens a page under the settings path.
+  await page.locator('button[aria-label="系统维护"]').click();
+  await page.locator('[data-page-tabs-list]').getByRole('tab', { name: '系统设置' }).click();
+  await expect(page).toHaveURL(/\/system\/settings/);
+  await page.getByTestId('system-settings-tab-payments').click();
+  await expect(page).toHaveURL(/\/system\/settings\?tab=payments$/);
   await expect(page.getByTestId('payment-channel-page')).toBeVisible();
 
   await page.getByTestId('payment-channel-desktop-add-button').click();
-  await expect(page).toHaveURL(/\/market\/payment\/add$/);
+  await expect(page).toHaveURL(/\/system\/settings\?tab=payments&view=add$/);
+  // The add form stays inside 系统设置, next to its settings list.
+  await expect(page.getByTestId('system-settings-nav')).toBeVisible();
   await expect(page.getByTestId('payment-channel-add-page')).toBeVisible();
   await page.getByRole('button', { name: '返回列表' }).click();
-  await expect(page).toHaveURL(/\/market\/payment$/);
+  await expect(page).toHaveURL(/\/system\/settings\?tab=payments$/);
   await expect(page.getByTestId('payment-channel-page')).toBeVisible();
 
   expectContinuousRouteStage(await readRouteObservation(page));

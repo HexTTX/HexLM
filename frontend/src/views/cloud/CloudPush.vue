@@ -17,6 +17,7 @@
 ﻿<script setup lang="ts">
 import { useTeleportTargetAvailability } from '@/composables/useTeleportTargetAvailability';
 import { useRouter } from 'vue-router';
+import { SENDER_TAB_PATH } from '@/views/system/settingsPaths';
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -134,7 +135,7 @@ const loadError = ref('');
 const isRefreshing = ref(false);
 const searchQuery = ref('');
 const router = useRouter();
-const goNotifyConfig = () => router.push('/cloud/push/settings');
+const goNotifyConfig = () => router.push(SENDER_TAB_PATH);
 const statusFilter = ref<PushStatusFilter>('all');
 const expandedMobileMessageId = ref<string | null>(null);
 const expandedDesktopMessageId = ref<string | null>(null);

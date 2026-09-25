@@ -15,7 +15,7 @@
  ******************************************************************************/
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { flushPromises, mount } from '@vue/test-utils'
+import { DOMWrapper, flushPromises, mount } from '@vue/test-utils'
 import { reactive } from 'vue'
 import PaymentChannelEdit from './PaymentChannelEdit.vue'
 import api from '@/lib/axios'
@@ -129,21 +129,28 @@ function mockDetail(detail = channelDetail) {
 
 async function mountEdit() {
   const wrapper = mount(PaymentChannelEdit, {
-    attachTo: document.body
+    attachTo: document.body,
+    props: { channelId: route.params.id }
   })
   await flushPromises()
   await flushPromises()
   return wrapper
 }
 
+// Footer actions are teleported into the layout footer, so look there as well as in the component.
+function allButtons(wrapper: ReturnType<typeof mount>) {
+  const footerButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('#page-footer-actions button'))
+  return [...wrapper.findAll('button'), ...footerButtons.map(button => new DOMWrapper(button))]
+}
+
 function buttonByText(wrapper: ReturnType<typeof mount>, text: string) {
-  const button = wrapper.findAll('button').find(item => item.text().includes(text))
+  const button = allButtons(wrapper).find(item => item.text().includes(text))
   if (!button) throw new Error(`Button not found: ${text}`)
   return button
 }
 
 function exactButtonByText(wrapper: ReturnType<typeof mount>, text: string) {
-  const button = wrapper.findAll('button').find(item => item.text().trim() === text)
+  const button = allButtons(wrapper).find(item => item.text().trim() === text)
   if (!button) throw new Error(`Button not found: ${text}`)
   return button
 }
@@ -171,6 +178,7 @@ function copyButtonByLabel(wrapper: ReturnType<typeof mount>, label: string) {
 
 describe('PaymentChannelEdit', () => {
   beforeEach(() => {
+    document.body.innerHTML = '<div id="page-footer-actions"></div>'
     vi.useFakeTimers()
     vi.clearAllMocks()
     route.params.id = 'pay-1'
@@ -254,7 +262,7 @@ describe('PaymentChannelEdit', () => {
     const wrapper = await mountEdit()
     expect(inputByValue(wrapper, '微信主渠道').exists()).toBe(true)
 
-    route.params.id = 'pay-2'
+    await wrapper.setProps({ channelId: 'pay-2' })
     await flushPromises()
     await flushPromises()
 
@@ -265,22 +273,21 @@ describe('PaymentChannelEdit', () => {
     expect(inputByValue(wrapper, 'ali-app').exists()).toBe(true)
   })
 
-  it('uses a compact mobile action footer', async () => {
+  // Inside the 收款配置 tab the actions sit in the layout footer, like the other 系统设置 tabs.
+  it('puts its actions in the layout footer with compact phone buttons', async () => {
     const wrapper = await mountEdit()
 
-    expect(wrapper.get('[data-testid="payment-channel-edit-footer"]').classes()).toEqual(expect.arrayContaining(['justify-start', 'px-3', 'sm:justify-between', 'sm:px-6']))
-    expect(wrapper.get('[data-testid="payment-channel-edit-security-status"]').classes()).toEqual(expect.arrayContaining(['hidden', 'sm:flex']))
-    const mobileBrand = wrapper.get('[data-testid="payment-channel-edit-mobile-footer-brand"]')
-    expect(mobileBrand.text()).toContain('HEXLM')
-    expect(mobileBrand.classes()).toContain('sm:hidden')
-    expect(mobileBrand.find('svg').classes()).toEqual(expect.arrayContaining(['w-7', 'h-7', 'animate-heartbeat']))
-    expect(wrapper.get('[data-testid="payment-channel-edit-actions"]').classes()).toEqual(expect.arrayContaining(['ml-auto', 'sm:ml-0']))
-    expect(wrapper.get('[data-testid="payment-channel-edit-test-button"]').classes()).toEqual(expect.arrayContaining(['w-9', 'px-0', 'sm:w-auto', 'sm:px-4']))
-    expect(wrapper.get('[data-testid="payment-channel-edit-save-button"]').classes()).toEqual(expect.arrayContaining(['w-9', 'px-0', 'sm:w-auto', 'sm:px-6']))
-    expect(wrapper.get('[data-testid="payment-channel-edit-test-button"]').attributes('title')).toBeUndefined()
-    expect(wrapper.get('[data-testid="payment-channel-edit-save-button"]').attributes('title')).toBeUndefined()
+    const footer = document.querySelector('#page-footer-actions [data-testid="payment-channel-edit-footer"]')
+    expect(footer).not.toBeNull()
+    expect(footer?.textContent).toContain('返回列表')
+    expect(wrapper.find('[data-testid="payment-channel-edit-footer"]').exists()).toBe(false)
+    const testButton = document.querySelector('[data-testid="payment-channel-edit-test-button"]')
+    const saveButton = document.querySelector('[data-testid="payment-channel-edit-save-button"]')
+    expect(Array.from(testButton?.classList ?? [])).toEqual(expect.arrayContaining(['w-9', 'px-0', 'sm:w-auto', 'sm:px-4']))
+    expect(Array.from(saveButton?.classList ?? [])).toEqual(expect.arrayContaining(['w-9', 'px-0', 'sm:w-auto', 'sm:px-6']))
+    expect(testButton?.getAttribute('title')).toBeNull()
+    expect(saveButton?.getAttribute('title')).toBeNull()
   })
-
   it('tests connection and saves channel payload', async () => {
     const wrapper = await mountEdit()
 
@@ -351,7 +358,7 @@ describe('PaymentChannelEdit', () => {
     expect(toast.success).toHaveBeenCalledWith('已复制')
 
     await buttonByText(wrapper, '返回列表').trigger('click')
-    expect(push).toHaveBeenCalledWith('/market/payment')
+    expect(push).toHaveBeenCalledWith('/system/settings?tab=payments')
   })
 
   it('uses a native password field for masked payment secrets', async () => {
@@ -438,7 +445,7 @@ describe('PaymentChannelEdit', () => {
 
     expect(mockedApiDelete).toHaveBeenCalledWith('/payment/channels/pay-1')
     expect(toast.deleted).toHaveBeenCalledWith('微信主渠道已删除')
-    expect(push).toHaveBeenCalledWith('/market/payment')
+    expect(push).toHaveBeenCalledWith('/system/settings?tab=payments')
   })
 
   it('disables channel deletion dialog while request is in flight', async () => {
@@ -462,7 +469,7 @@ describe('PaymentChannelEdit', () => {
     resolveDelete({ data: {} })
     await flushPromises()
 
-    expect(push).toHaveBeenCalledWith('/market/payment')
+    expect(push).toHaveBeenCalledWith('/system/settings?tab=payments')
   })
 
   it('loads and refreshes wxpay cert status', async () => {
@@ -505,6 +512,8 @@ describe('PaymentChannelEdit', () => {
 
     expect(toast.error).toHaveBeenCalledWith('详情失败')
     expect(wrapper.text()).toContain('加载中...')
+    // Both instances would teleport footers into the same target.
+    wrapper.unmount()
 
     mockDetail()
     const loadedWrapper = await mountEdit()

@@ -404,13 +404,13 @@ describe('CloudPush', () => {
     expect(checkModuleStatus).toHaveBeenCalled()
   })
 
-  it('opens push settings inside cloud service section', async () => {
+  it('opens the sender tab of 系统设置 from the config button', async () => {
     setupCurrentApp()
     const wrapper = await mountCloudPush()
 
     await buttonByText(wrapper, '配置').trigger('click')
 
-    expect(mockRouterPush).toHaveBeenCalledWith('/cloud/push/settings')
+    expect(mockRouterPush).toHaveBeenCalledWith('/system/settings?tab=sender')
   })
 
   it('loads cloud pushes with current app and renders messages', async () => {

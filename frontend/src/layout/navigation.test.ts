@@ -27,14 +27,9 @@ describe('layout navigation state', () => {
   });
 
   it('keeps the closest child tab active for deeper routes', () => {
-    const market = getActiveParentMenu(menuItems, '/market/payment/add');
     const docs = getActiveParentMenu(menuItems, '/docs/sdk/python');
-    const cloud = getActiveParentMenu(menuItems, '/cloud/push/settings');
 
-    expect(getActiveChildMenuPath(market?.children, '/market/payment/add')).toBe('/market/payment');
-    expect(getActiveChildMenuPath(market?.children, '/market/payment/edit/pay_001')).toBe('/market/payment');
     expect(getActiveChildMenuPath(docs?.children, '/docs/sdk/python')).toBe('/docs/sdk');
-    expect(getActiveChildMenuPath(cloud?.children, '/cloud/push/settings')).toBe('/cloud/push');
   });
 
   it('falls back to the current route when no child tab owns it', () => {

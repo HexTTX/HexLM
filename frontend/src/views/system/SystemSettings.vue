@@ -15,18 +15,25 @@
  ******************************************************************************/
 
 <script setup lang="ts">
-import { ref, watch } from 'vue';
+import { computed, defineAsyncComponent, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import type { Component } from 'vue';
-import { ShieldCheck, UserCog, Webhook } from 'lucide-vue-next';
+import { CreditCard, KeyRound, Send, ShieldCheck, UserCog, Webhook } from 'lucide-vue-next';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import ListEmptyState from '@/components/ListEmptyState.vue';
 import SystemAccountManagement from './SystemAccountManagement.vue';
 import SystemWebhooks from './SystemWebhooks.vue';
 import SystemSecuritySettings from './SystemSecuritySettings.vue';
+
+// Credentials brought in from outside services live here as tabs; the two existing pages load on demand.
+const PaymentChannel = defineAsyncComponent(() => import('@/views/market/PaymentChannel.vue'));
+const PaymentChannelAdd = defineAsyncComponent(() => import('@/views/market/PaymentChannelAdd.vue'));
+const PaymentChannelEdit = defineAsyncComponent(() => import('@/views/market/PaymentChannelEdit.vue'));
+const SystemNotify = defineAsyncComponent(() => import('./SystemNotify.vue'));
 import { useAdminViewport } from '@/composables/useAdminViewport';
 import { useScrollbarContentAlignment } from '@/composables/useScrollbarContentAlignment';
 
-type SettingsTabKey = 'account' | 'webhooks' | 'security';
+type SettingsTabKey = 'account' | 'webhooks' | 'security' | 'payments' | 'sender' | 'oauth';
 
 interface SettingsTab {
     key: SettingsTabKey;
@@ -39,15 +46,27 @@ const router = useRouter();
 const { isWideDesktopViewport } = useAdminViewport();
 const systemSettingsScrollbarAlignment = useScrollbarContentAlignment();
 
+const SETTINGS_TAB_KEYS: readonly SettingsTabKey[] = ['account', 'webhooks', 'security', 'payments', 'sender', 'oauth'];
 const isSettingsTabKey = (value: unknown): value is SettingsTabKey =>
-    value === 'account' || value === 'webhooks' || value === 'security';
+    SETTINGS_TAB_KEYS.includes(value as SettingsTabKey);
 
 const activeTab = ref<SettingsTabKey>(
     isSettingsTabKey(route.query.tab) ? route.query.tab : 'account',
 );
 
+// Picking a tab drops the payment sub-view; a link that already names the tab keeps it.
 watch(activeTab, (tab) => {
-    router.replace({ query: { ...route.query, tab: tab === 'account' ? undefined : tab } });
+    const current = isSettingsTabKey(route.query.tab) ? route.query.tab : 'account';
+    if (current === tab) return;
+    router.replace({ query: { ...route.query, tab: tab === 'account' ? undefined : tab, view: undefined, id: undefined } });
+});
+
+// The 收款配置 tab shows the list, the add form or the edit form of one config.
+const paymentEditId = computed(() => (typeof route.query.id === 'string' ? route.query.id : ''));
+const paymentView = computed<'list' | 'add' | 'edit'>(() => {
+    if (route.query.view === 'add') return 'add';
+    if (route.query.view === 'edit' && paymentEditId.value) return 'edit';
+    return 'list';
 });
 
 watch(() => route.query.tab, (tab) => {
@@ -56,9 +75,14 @@ watch(() => route.query.tab, (tab) => {
 });
 
 const settingsTabs: SettingsTab[] = [
+    // The admin console itself, then credentials from outside services in the order users meet them
+    // (sign in, pay, receive codes), then events pushed out to the owner's own systems.
     { key: 'account', label: '账户管理', icon: UserCog },
-    { key: 'webhooks', label: '网络钩子', icon: Webhook },
     { key: 'security', label: '安全配置', icon: ShieldCheck },
+    { key: 'oauth', label: '登录应用', icon: KeyRound },
+    { key: 'payments', label: '收款配置', icon: CreditCard },
+    { key: 'sender', label: '发信通道', icon: Send },
+    { key: 'webhooks', label: '网络钩子', icon: Webhook },
 ];
 </script>
 
@@ -71,7 +95,7 @@ const settingsTabs: SettingsTab[] = [
                         <TabsList
                             data-testid="system-settings-nav-list"
                             aria-label="系统设置导航"
-                            class="system-settings-nav-tabs-list grid w-full grid-cols-3 gap-1 rounded-lg border-0 bg-transparent p-2 xl:flex xl:flex-col xl:items-stretch"
+                            class="system-settings-nav-tabs-list grid w-full grid-cols-6 gap-1 rounded-lg border-0 bg-transparent p-2 xl:flex xl:flex-col xl:items-stretch"
                         >
                             <TabsTrigger
                                 v-for="tab in settingsTabs"
@@ -81,7 +105,8 @@ const settingsTabs: SettingsTab[] = [
                                 class="flex h-9 w-full items-center justify-center gap-1.5 rounded-md px-2 text-center text-xs font-medium transition-colors sm:gap-2 sm:text-sm"
                                 @click="activeTab = tab.key"
                             >
-                                <component :is="tab.icon" class="h-4 w-4 shrink-0" />
+                                <!-- One row keeps the sliding indicator on its axis; phones drop the icon so four characters fit. -->
+                                <component :is="tab.icon" class="hidden h-4 w-4 shrink-0 sm:block" />
                                 <span class="truncate">{{ tab.label }}</span>
                             </TabsTrigger>
                         </TabsList>
@@ -91,7 +116,17 @@ const settingsTabs: SettingsTab[] = [
             <section class="app-content-panel flex min-w-0 flex-1 rounded-lg border border-border/70 p-2 text-card-foreground shadow-sm" data-testid="system-settings-content">
                 <SystemAccountManagement v-if="activeTab === 'account'" />
                 <SystemWebhooks v-else-if="activeTab === 'webhooks'" />
-                <SystemSecuritySettings v-else />
+                <SystemSecuritySettings v-else-if="activeTab === 'security'" />
+                <template v-else-if="activeTab === 'payments'">
+                    <PaymentChannelAdd v-if="paymentView === 'add'" />
+                    <PaymentChannelEdit v-else-if="paymentView === 'edit'" :channel-id="paymentEditId" />
+                    <PaymentChannel v-else />
+                </template>
+                <SystemNotify v-else-if="activeTab === 'sender'" />
+                <!-- Sign-in apps (WeChat, QQ, Douyin) have no stored fields yet. -->
+                <div v-else class="flex min-w-0 flex-1 items-center justify-center" data-testid="system-settings-oauth-empty">
+                    <ListEmptyState :icon="KeyRound" message="登录应用尚未接入：扫码注册要用的微信、QQ、抖音应用凭据将在这里配置" />
+                </div>
             </section>
         </div>
     </div>

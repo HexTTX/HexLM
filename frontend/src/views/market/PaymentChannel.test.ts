@@ -18,7 +18,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { setListViewport } from '@/test/listViewport'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import { ref } from 'vue'
 import PaymentChannel from './PaymentChannel.vue'
 import ListEmptyState from '@/components/ListEmptyState.vue'
 import api from '@/lib/axios'
@@ -36,11 +35,6 @@ const toast = {
   processing: vi.fn()
 }
 
-const moduleDisabled = ref(false)
-const moduleLoading = ref(false)
-const checkModuleStatus = vi.fn()
-const goToAppConfig = vi.fn()
-
 vi.mock('vue-router', () => ({
   useRouter: () => ({ push })
 }))
@@ -56,15 +50,6 @@ vi.mock('@/lib/axios', () => ({
 
 vi.mock('@/composables/useToast', () => ({
   useToast: () => toast
-}))
-
-vi.mock('@/composables/useModuleGate', () => ({
-  useModuleGate: () => ({
-    moduleDisabled,
-    moduleLoading,
-    checkModuleStatus,
-    goToAppConfig
-  })
 }))
 
 vi.mock('@/components/ui/dialog', () => ({
@@ -187,8 +172,6 @@ describe('PaymentChannel', () => {
     setActivePinia(createPinia())
     localStorage.clear()
     document.body.innerHTML = '<div id="app-filter-actions"></div><div id="page-header-actions"></div><div id="page-footer-actions"></div>'
-    moduleDisabled.value = false
-    moduleLoading.value = false
     vi.clearAllMocks()
     vi.spyOn(console, 'error').mockImplementation(() => undefined)
     mockChannelResponses()
@@ -199,32 +182,33 @@ describe('PaymentChannel', () => {
     vi.restoreAllMocks()
   })
 
-  it('skips channel request and shows empty state without current app', async () => {
+  // Payment configs belong to the owner and exist before apps do, so no current app is needed.
+  it('loads the owner payment configs without a current app or a store switch', async () => {
     setupCurrentApp(null)
     const wrapper = await mountPaymentChannel()
 
-    expect(checkModuleStatus).toHaveBeenCalled()
-    expect(mockedApiGet).not.toHaveBeenCalledWith('payment/channels', expect.anything())
-    expect(wrapper.text()).toContain('暂无收款渠道，请先创建应用')
+    expect(mockedApiGet).toHaveBeenCalledWith('payment/channels')
+    expect(wrapper.text()).toContain('微信主渠道')
+    expect(wrapper.text()).not.toContain('请先创建应用')
+    expect(wrapper.text()).not.toContain('商城功能已禁用')
   })
 
-  it('shows module disabled and loading states', async () => {
-    setupCurrentApp()
-    moduleDisabled.value = true
+  it('puts a phone-only add action in the list where the app filter bar is missing', async () => {
+    setListViewport(false)
+    document.body.innerHTML = '<div id="page-header-actions"></div><div id="page-footer-actions"></div>'
     const wrapper = await mountPaymentChannel()
 
-    expect(wrapper.text()).toContain('商城功能已禁用')
-    expect(wrapper.text()).toContain('当前应用的商城功能未启用')
-
-    await buttonByText(wrapper, '前往配置').trigger('click')
-    expect(goToAppConfig).toHaveBeenCalled()
-
-    moduleDisabled.value = false
-    moduleLoading.value = true
-    const loadingWrapper = await mountPaymentChannel()
-    expect(loadingWrapper.find('.animate-spin').exists()).toBe(true)
+    const inline = wrapper.get('[data-testid="payment-channel-inline-add"]')
+    expect(inline.classes()).toContain('sm:hidden')
+    await wrapper.get('[data-testid="payment-channel-inline-add-button"]').trigger('click')
+    expect(push).toHaveBeenCalledWith('/system/settings?tab=payments&view=add')
   })
 
+  it('keeps the add action in the app filter bar where that bar exists', async () => {
+    const wrapper = await mountPaymentChannel()
+
+    expect(wrapper.find('[data-testid="payment-channel-inline-add"]').exists()).toBe(false)
+  })
   it('loads channels with current app and renders channel data', async () => {
     setListViewport(false)
     setupCurrentApp()
@@ -234,9 +218,7 @@ describe('PaymentChannel', () => {
     const refreshButton = teleportedButtonByText('刷新')
     expect(refreshButton.classList.contains('hidden')).toBe(true)
     expect(refreshButton.classList.contains('sm:inline-flex')).toBe(true)
-    expect(mockedApiGet).toHaveBeenCalledWith('payment/channels', {
-      params: { app_id: 'app-1' }
-    })
+    expect(mockedApiGet).toHaveBeenCalledWith('payment/channels')
     expect(wrapper.text()).toContain('微信主渠道')
     expect(wrapper.text()).toContain('已启用')
     expect(wrapper.text()).toContain('手续费 0.6%')
@@ -294,7 +276,7 @@ describe('PaymentChannel', () => {
 
     mobileAddButton.click()
 
-    expect(push).toHaveBeenCalledWith('/market/payment/add')
+    expect(push).toHaveBeenCalledWith('/system/settings?tab=payments&view=add')
   })
 
   it('keeps channel add actions when the filtered result is empty', async () => {
@@ -318,9 +300,7 @@ describe('PaymentChannel', () => {
     teleportedButtonByText('刷新').click()
     await flushPromises()
 
-    expect(mockedApiGet).toHaveBeenCalledWith('payment/channels', {
-      params: { app_id: 'app-1' }
-    })
+    expect(mockedApiGet).toHaveBeenCalledWith('payment/channels')
     expect(toast.success).toHaveBeenCalledWith('收款渠道已刷新')
   })
 
@@ -362,10 +342,10 @@ describe('PaymentChannel', () => {
     expect(toast.success).toHaveBeenCalledWith('测试成功：支付通道正常')
 
     await channelCard(wrapper, '微信主渠道').findAll('button').find(button => button.text().includes('渠道配置'))!.trigger('click')
-    expect(push).toHaveBeenCalledWith('/market/payment/edit/pay-1')
+    expect(push).toHaveBeenCalledWith('/system/settings?tab=payments&view=edit&id=pay-1')
 
     teleportedButtonByText('新建').click()
-    expect(push).toHaveBeenCalledWith('/market/payment/add')
+    expect(push).toHaveBeenCalledWith('/system/settings?tab=payments&view=add')
   })
 
   it('disables channel test action while request is in flight', async () => {
@@ -469,41 +449,5 @@ describe('PaymentChannel', () => {
     expect(cachedWrapper.text()).toContain('当前显示的是上次成功加载的收款渠道')
     expect(cachedWrapper.text()).toContain('刷新失败')
     expect(cachedWrapper.text()).toContain('微信主渠道')
-  })
-
-  it('reloads channels when current app changes', async () => {
-    setupCurrentApp()
-    await mountPaymentChannel()
-    mockedApiGet.mockClear()
-    checkModuleStatus.mockClear()
-
-    const appStore = useAppStore()
-    appStore.setCurrentApp('app-2')
-    await flushPromises()
-    await flushPromises()
-
-    expect(checkModuleStatus).toHaveBeenCalled()
-    expect(mockedApiGet).toHaveBeenCalledWith('payment/channels', {
-      params: { app_id: 'app-2' }
-    })
-  })
-
-  it('clears cached channels when current app is cleared', async () => {
-    setupCurrentApp()
-    const wrapper = await mountPaymentChannel()
-    expect(wrapper.text()).toContain('微信主渠道')
-    mockedApiGet.mockClear()
-    checkModuleStatus.mockClear()
-
-    const appStore = useAppStore()
-    appStore.setCurrentApp(null)
-    await flushPromises()
-    await flushPromises()
-
-    expect(checkModuleStatus).toHaveBeenCalled()
-    expect(mockedApiGet).not.toHaveBeenCalled()
-    expect(wrapper.text()).toContain('暂无收款渠道，请先创建应用')
-    expect(wrapper.text()).not.toContain('微信主渠道')
-    expect(teleportedButtonByText('刷新').hasAttribute('disabled')).toBe(true)
   })
 })

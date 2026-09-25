@@ -24,7 +24,6 @@ const targetFiles = [
   'src/views/Login.vue',
   'src/views/Install.vue',
   'src/views/system/SystemAbout.vue',
-  'src/views/market/PaymentChannelEdit.vue',
   'src/views/apps/components/AppInfoFooterBar.vue',
 ]
 

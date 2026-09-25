@@ -23,7 +23,7 @@ test('aligns payment channel creation panels with the shared page boundary when 
   // Reason: Firefox headless does not reserve a stable scrollbar gutter for these layout assertions.
   test.skip(browserName !== 'chromium', 'Firefox headless does not reserve a stable scrollbar gutter')
   await page.setViewportSize({ width: 1440, height: 844 })
-  await page.goto('/market/payment/add')
+  await page.goto('/system/settings?tab=payments&view=add')
 
   const scrollPage = page.getByTestId('payment-channel-add-page')
   const contentPanel = scrollPage.locator('.app-content-panel').first()

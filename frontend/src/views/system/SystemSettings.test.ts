@@ -170,7 +170,7 @@ describe('SystemSettings', () => {
     mockedApiDelete.mockResolvedValue({ data: {} })
   })
 
-  it('renders tab navigation with account management webhooks and security', async () => {
+  it('renders tab navigation with the six settings tabs', async () => {
     const wrapper = mount(SystemSettings)
     await flushPromises()
     await flushTabMeasurements()
@@ -182,16 +182,15 @@ describe('SystemSettings', () => {
     expect(wrapper.find('[data-testid="system-settings-nav"]').exists()).toBe(true)
     expect(wrapper.get('[data-testid="system-settings-nav"]').classes()).toEqual(expect.arrayContaining(['md:block', 'xl:self-stretch']))
     expect(wrapper.get('[data-testid="system-settings-nav-card"]').classes()).toContain('xl:h-full')
-    expect(wrapper.get('[data-testid="system-settings-nav-list"]').classes()).toEqual(expect.arrayContaining(['grid', 'grid-cols-3', 'xl:flex']))
+    expect(wrapper.get('[data-testid="system-settings-nav-list"]').classes()).toEqual(expect.arrayContaining(['grid', 'grid-cols-6', 'xl:flex']))
 
     const tabs = wrapper.findAll('[data-testid^="system-settings-tab-"]')
-    expect(tabs).toHaveLength(3)
+    expect(tabs).toHaveLength(6)
     const navList = wrapper.get('[data-testid="system-settings-nav-list"]')
-    expect(navList.findAll('[role="tab"]')).toHaveLength(3)
+    expect(navList.findAll('[role="tab"]')).toHaveLength(6)
     expect(navList.find('.hexlm-tabs-indicator').exists()).toBe(true)
-    expect(tabs[0]?.text()).toContain('账户管理')
-    expect(tabs[1]?.text()).toContain('网络钩子')
-    expect(tabs[2]?.text()).toContain('安全配置')
+    // The console itself, then outside credentials in the order users meet them, then outbound events.
+    expect(tabs.map(tab => tab.text().trim())).toEqual(['账户管理', '安全配置', '登录应用', '收款配置', '发信通道', '网络钩子'])
   })
 
   it('uses vertical tab semantics for the wide desktop settings sidebar', async () => {
@@ -256,5 +255,17 @@ describe('SystemSettings', () => {
     expect(wrapper.find('[data-testid="webhook-channel-panel"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="system-security-settings"]').exists()).toBe(true)
     expect(wrapper.text()).toContain('jwt-secret-preview')
+  })
+  it('shows an empty state on the sign-in apps tab until they are built', async () => {
+    const wrapper = mount(SystemSettings)
+    await flushPromises()
+    await flushTabMeasurements()
+
+    await wrapper.get('[data-testid="system-settings-tab-oauth"]').trigger('click')
+    await flushPromises()
+
+    expect(mockedRouterReplace).toHaveBeenLastCalledWith({ query: { tab: 'oauth' } })
+    expect(wrapper.get('[data-testid="system-settings-oauth-empty"]').text()).toContain('登录应用尚未接入')
+    expect(wrapper.find('[data-testid="account-management-page"]').exists()).toBe(false)
   })
 })
