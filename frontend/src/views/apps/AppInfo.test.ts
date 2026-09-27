@@ -690,6 +690,19 @@ describe('AppInfo', () => {
     expect(wrapper.text()).not.toContain('明文模式')
   })
 
+  it('keeps the tabs on their own row when the application has no description', async () => {
+    const defaultGet = mockedApiGet.getMockImplementation()
+    if (!defaultGet) throw new Error('app info responses are not mocked')
+    mockedApiGet.mockImplementation((url: string, ...rest) => {
+      if (url === '/apps/app-1') return Promise.resolve({ data: { ...appInfo, description: '' } })
+      return defaultGet(url, ...rest)
+    })
+    const wrapper = await mountAppInfo()
+
+    expect(wrapper.find('[data-testid="app-config-description"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="app-config-tabs-scroll"]').classes()).toEqual(expect.arrayContaining(['xl:col-start-1', 'xl:row-start-2']))
+  })
+
   it('keeps app configuration usable in phone portrait layout', async () => {
     const wrapper = await mountAppInfo()
 
@@ -724,6 +737,10 @@ describe('AppInfo', () => {
       'overflow-x-auto',
       'xl:overflow-visible'
     ]))
+    // Every block is pinned to its cell, so an empty description never pulls the tabs up beside the title.
+    expect(wrapper.get('[data-testid="app-config-identity"]').classes()).toEqual(expect.arrayContaining(['xl:col-start-1', 'xl:row-start-1']))
+    expect(description.classes()).toEqual(expect.arrayContaining(['xl:col-start-2', 'xl:row-start-1']))
+    expect(wrapper.get('[data-testid="app-config-tabs-scroll"]').classes()).toEqual(expect.arrayContaining(['xl:col-start-1', 'xl:row-start-2']))
     expect(wrapper.get('[data-testid="app-config-tabs-list"]').classes()).toEqual(expect.arrayContaining([
       'grid',
       'w-full',

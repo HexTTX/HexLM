@@ -1084,10 +1084,12 @@ onUnmounted(() => {
             <Tabs :modelValue="currentTab" class="w-full">
                 <!-- xl: two columns (title+id | description) over two rows, the first column driven by the
                      tabs row's own width, so the software-id badge lines up with the tabs' right edge and the
-                     description fills the rest of the row out to the full width. Below xl: plain stacked rows. -->
+                     description fills the rest of the row out to the full width. Each block is pinned to its
+                     cell: the description is optional, and without it auto-placement would pull the tabs up
+                     beside the title. Below xl: plain stacked rows. -->
                 <div data-testid="app-config-heading-group" class="xl:grid xl:w-full xl:grid-cols-[auto_1fr] xl:items-center xl:gap-x-2 xl:gap-y-2">
                     <!-- 终端标识 -->
-                    <div data-testid="app-config-identity" class="flex flex-row items-center gap-2 opacity-70 mb-2 xl:mb-0">
+                    <div data-testid="app-config-identity" class="flex flex-row items-center gap-2 opacity-70 mb-2 xl:col-start-1 xl:row-start-1 xl:mb-0">
                         <div data-testid="app-config-title-row" class="flex flex-1 min-w-0 items-center gap-2">
                             <Settings2 class="w-4 h-4 shrink-0 text-primary" />
                             <h2 class="min-w-0 truncate text-xs font-bold tracking-widest uppercase">配置管理: {{ form.name }}</h2>
@@ -1097,11 +1099,11 @@ onUnmounted(() => {
                     <HoverTooltip v-if="form.description?.trim()" :content="form.description" side="bottom">
                         <span
                             data-testid="app-config-description"
-                            class="hidden min-w-0 truncate text-right text-[10px] text-muted-foreground xl:block"
+                            class="hidden min-w-0 truncate text-right text-[10px] text-muted-foreground xl:col-start-2 xl:row-start-1 xl:block"
                         >{{ form.description }}</span>
                     </HoverTooltip>
 
-                    <div data-testid="app-config-tabs-scroll" class="mb-4 overflow-x-auto overflow-y-hidden pb-1 xl:overflow-visible">
+                    <div data-testid="app-config-tabs-scroll" class="mb-4 overflow-x-auto overflow-y-hidden pb-1 xl:col-start-1 xl:row-start-2 xl:overflow-visible">
                     <TabsList data-testid="app-config-tabs-list" class="grid h-10 w-full grid-cols-4 border xl:inline-flex xl:w-auto xl:min-w-max">
                         <TabsTrigger value="basic" class="justify-center shrink-0 text-xs sm:text-sm px-2 sm:px-3 py-1 h-8 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-none transition-all" @click="switchTab('basic')">
                             <Zap class="w-4 h-4 mr-1 sm:mr-2" /> 基础配置
