@@ -282,6 +282,8 @@ describe('PaymentChannelAdd', () => {
       wechat_private_key: 'private-key',
       channel_daily_limit: 120000
     }))
+    // Only the picked channel's own keys are stored, never another channel's empty fields.
+    expect(Object.keys(JSON.parse(payload.config)).filter(key => !key.startsWith('wechat_') && key !== 'channel_daily_limit')).toEqual([])
     expect(toast.success).toHaveBeenCalledWith('创建成功')
     expect(push).toHaveBeenCalledWith('/system/settings?tab=payments')
   })

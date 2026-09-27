@@ -168,10 +168,10 @@ function inputByIndex(wrapper: ReturnType<typeof mount>, index: number) {
 }
 
 function copyButtonByLabel(wrapper: ReturnType<typeof mount>, label: string) {
-  const block = wrapper.findAll('.rounded-md')
-    .filter(item => item.text().includes(label))
-    .sort((left, right) => left.text().length - right.text().length)[0]
-  const button = block?.find('button')
+  const block = wrapper.findAll('[data-testid="payment-channel-config-entry"]')
+    .find(item => item.text().includes(label))
+  // Copy is the last action in the label row, after the show/hide toggle of secret fields.
+  const button = block?.findAll('button').slice(-1)[0]
   if (!button) throw new Error(`Copy button not found for: ${label}`)
   return button
 }
@@ -227,7 +227,9 @@ describe('PaymentChannelEdit', () => {
     const appIdLabel = wrapper.get('label[for="payment-channel-config-wechat-app-id"]')
     expect(appIdLabel.text()).toContain('应用ID')
     expect((wrapper.get('#payment-channel-config-wechat-app-id').element as HTMLInputElement).value).toBe('wx-app')
-    expect(wrapper.findAll('[id^="payment-channel-config-"]')).toHaveLength(5)
+    // channel_daily_limit is edited as 每日限额 under 交易限制, not repeated among the config keys.
+    expect(wrapper.findAll('[id^="payment-channel-config-"]')).toHaveLength(4)
+    expect(wrapper.find('#payment-channel-config-channel-daily-limit').exists()).toBe(false)
 
     const statusGroup = wrapper.get('[data-testid="payment-channel-status-group"]')
     expect(statusGroup.element.tagName).toBe('FIELDSET')

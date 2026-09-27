@@ -28,6 +28,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/u
 import ConfirmDeleteDialog from '@/components/ConfirmDeleteDialog.vue';
 import {
     QrCode, Wallet, Landmark, Coins, CreditCard, UserCheck,
+    KeyRound, ShieldCheck, SlidersHorizontal,
     ArrowLeft, Save, TestTube2, Lightbulb, Shield, Eye, EyeOff,
     Loader2, Copy, RefreshCw, ChevronLeft, ChevronRight, AlertTriangle, Trash2
 } from 'lucide-vue-next';
@@ -206,8 +207,9 @@ const isEditableConfigValue = (value: unknown): value is string | number | boole
     return ['string', 'number', 'boolean'].includes(typeof value);
 };
 
+// The daily limit is edited under 交易限制 and written back into the config on save.
 const editableConfigEntries = computed(() => Object.entries(form.value.config)
-    .filter(([, value]) => isEditableConfigValue(value))
+    .filter(([key, value]) => key !== 'channel_daily_limit' && isEditableConfigValue(value))
     .map(([key, value]) => ({ key, value })));
 
 const structuredConfigEntries = computed(() => Object.entries(form.value.config)
@@ -332,7 +334,7 @@ watch(() => props.channelId, (id) => {
 </script>
 
 <template>
-    <div class="flex flex-col h-full">
+    <div class="flex h-full min-w-0 flex-1 flex-col">
         <div :ref="paymentChannelEditScrollbarAlignment.setScrollContainer" data-testid="payment-channel-edit-page" class="flex-1 overflow-y-auto p-3 md:p-4 animate-in fade-in duration-300">
             <div :ref="paymentChannelEditScrollbarAlignment.setContentContainer" data-testid="payment-channel-edit-content" class="space-y-3 md:space-y-4">
             <!-- 渠道类型显示 -->
@@ -368,7 +370,7 @@ watch(() => props.channelId, (id) => {
             <Card class="app-content-panel shadow-none border-muted">
                 <CardContent class="p-4">
                     <div class="flex items-center space-x-2 mb-4">
-                        <div class="w-6 h-6 rounded-full bg-primary text-primary-foreground flex items-center justify-center text-xs font-bold">1</div>
+                        <SlidersHorizontal class="h-4 w-4 text-primary" />
                         <span class="font-bold">基本配置</span>
                     </div>
                     <div class="space-y-3">
@@ -463,7 +465,7 @@ watch(() => props.channelId, (id) => {
                 <CardContent class="p-4">
                     <div class="flex items-center justify-between mb-4">
                         <div class="flex items-center space-x-2">
-                            <div class="w-6 h-6 rounded-full bg-primary text-primary-foreground flex items-center justify-center text-xs font-bold">2</div>
+                            <KeyRound class="h-4 w-4 text-primary" />
                             <span class="font-bold">渠道密钥配置</span>
                         </div>
                         <Button v-if="['wechat','alipay','unionpay'].includes(form.code)" variant="ghost" size="sm" class="h-7 text-xs" @click="autoFillNotifyUrl">
@@ -471,29 +473,30 @@ watch(() => props.channelId, (id) => {
                         </Button>
                     </div>
                     <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
-                        <div class="space-y-3">
-                            <div v-for="entry in editableConfigEntries" :key="entry.key" class="rounded-md border border-border/50 bg-background/70 p-3 space-y-2">
-                                <div class="flex items-center justify-between gap-2">
+                        <!-- Two columns like 基本配置, so fields line up with the sections above. -->
+                        <div data-testid="payment-channel-config-grid" class="grid gap-3 md:grid-cols-2">
+                            <div v-for="entry in editableConfigEntries" :key="entry.key" data-testid="payment-channel-config-entry" class="min-w-0 space-y-1.5">
+                                <div class="flex h-5 items-center justify-between gap-2">
                                     <Label :for="paymentChannelConfigInputId(entry.key)" class="truncate text-xs font-bold opacity-70 uppercase">{{ configLabels[entry.key] || entry.key }}</Label>
-                                    <StableTooltipButton label="复制配置值" variant="ghost" size="icon" class="h-5 w-5 shrink-0" @click="copyText(String(entry.value))">
-                                        <Copy class="w-3 h-3" />
-                                    </StableTooltipButton>
+                                    <div class="flex shrink-0 items-center">
+                                        <StableTooltipButton v-if="isSensitiveField(entry.key)" :label="showSecrets[entry.key] ? '隐藏密钥' : '显示密钥'" variant="ghost" size="icon" class="h-5 w-5" @click="toggleSecret(entry.key)">
+                                            <component :is="showSecrets[entry.key] ? Eye : EyeOff" class="w-3 h-3" />
+                                        </StableTooltipButton>
+                                        <StableTooltipButton label="复制配置值" variant="ghost" size="icon" class="h-5 w-5" @click="copyText(String(entry.value))">
+                                            <Copy class="w-3 h-3" />
+                                        </StableTooltipButton>
+                                    </div>
                                 </div>
-                                <div class="flex items-center gap-2">
-                                    <Input
-                                        :id="paymentChannelConfigInputId(entry.key)"
-                                        :model-value="getConfigInputValue(entry.key)"
-                                        @update:model-value="value => setConfigInputValue(entry.key, value)"
-                                        v-bind="getSecretFieldAttrs(entry.key)"
-                                        :class="cn('h-9 w-full min-w-0 rounded-md font-mono text-xs', dialogInputClass)"
-                                    />
-                                    <StableTooltipButton v-if="isSensitiveField(entry.key)" :label="showSecrets[entry.key] ? '隐藏密钥' : '显示密钥'" variant="ghost" size="icon" class="h-9 w-9 shrink-0" @click="toggleSecret(entry.key)">
-                                        <component :is="showSecrets[entry.key] ? Eye : EyeOff" class="w-4 h-4" />
-                                    </StableTooltipButton>
-                                </div>
+                                <Input
+                                    :id="paymentChannelConfigInputId(entry.key)"
+                                    :model-value="getConfigInputValue(entry.key)"
+                                    @update:model-value="value => setConfigInputValue(entry.key, value)"
+                                    v-bind="getSecretFieldAttrs(entry.key)"
+                                    :class="cn('h-9 w-full min-w-0 rounded-md font-mono text-xs', dialogInputClass)"
+                                />
                             </div>
-                            <div v-for="entry in structuredConfigEntries" :key="entry.key" class="rounded-md border border-border/50 bg-background/70 p-3 space-y-2">
-                                <div class="text-xs font-bold opacity-70 uppercase flex items-center justify-between gap-2">
+                            <div v-for="entry in structuredConfigEntries" :key="entry.key" data-testid="payment-channel-config-entry" class="min-w-0 space-y-1.5 md:col-span-2">
+                                <div class="flex h-5 items-center justify-between gap-2 text-xs font-bold opacity-70 uppercase">
                                     <span class="truncate">{{ configLabels[entry.key] || entry.key }}</span>
                                     <StableTooltipButton label="复制配置值" variant="ghost" size="icon" class="h-5 w-5 shrink-0" @click="copyText(structuredConfigValue(entry.value))">
                                         <Copy class="w-3 h-3" />
@@ -501,7 +504,7 @@ watch(() => props.channelId, (id) => {
                                 </div>
                                 <pre class="max-h-40 overflow-auto rounded-md bg-muted/50 p-2 font-mono text-xs whitespace-pre-wrap break-words">{{ structuredConfigValue(entry.value) }}</pre>
                             </div>
-                            <div v-if="Object.keys(form.config).length === 0" class="text-center py-8 text-muted-foreground text-sm">
+                            <div v-if="editableConfigEntries.length + structuredConfigEntries.length === 0" class="py-8 text-center text-sm text-muted-foreground md:col-span-2">
                                 暂无配置项
                             </div>
                         </div>
@@ -514,7 +517,7 @@ watch(() => props.channelId, (id) => {
                 <CardContent class="p-4">
                     <div class="flex items-center justify-between mb-4">
                         <div class="flex items-center space-x-2">
-                            <div class="w-6 h-6 rounded-full bg-primary text-primary-foreground flex items-center justify-center text-xs font-bold">3</div>
+                            <ShieldCheck class="h-4 w-4 text-primary" />
                             <span class="font-bold">平台证书状态</span>
                         </div>
                         <Button variant="ghost" size="sm" class="h-7 text-xs" @click="refreshCerts" :disabled="refreshingCerts">

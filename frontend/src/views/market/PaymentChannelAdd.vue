@@ -27,6 +27,7 @@ import { Separator } from '@/components/ui/separator';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import {
     QrCode, Wallet, Landmark, Coins, CreditCard, UserCheck,
+    KeyRound, LayoutGrid, SlidersHorizontal,
     ArrowLeft, Save, TestTube2, Lightbulb, Shield, Eye, EyeOff,
     Loader2, Copy, RefreshCw, ChevronLeft, ChevronRight
 } from 'lucide-vue-next';
@@ -168,7 +169,7 @@ const saveChannel = async () => {
     saving.value = true;
     try {
         const configData: Record<string, PaymentConfigValue> = {};
-        Object.entries(form.value.config).forEach(([k, v]) => { if (k.startsWith(selectedType.value) || k.startsWith('unionpay')) configData[k] = v; });
+        Object.entries(form.value.config).forEach(([k, v]) => { if (k.startsWith(`${selectedType.value}_`)) configData[k] = v; });
         configData.channel_daily_limit = form.value.daily_limit;
         await api.post('payment/channels', {
             name: form.value.name, code: form.value.code, type: form.value.type, icon: form.value.icon,
@@ -196,7 +197,7 @@ const showTips = () => { if (currentTips.value.length) { tipsDialog.value = { op
 </script>
 
 <template>
-    <div class="flex flex-col h-full">
+    <div class="flex h-full min-w-0 flex-1 flex-col">
         <div :ref="paymentChannelAddScrollbarAlignment.setScrollContainer" data-testid="payment-channel-add-page" class="flex-1 overflow-y-auto p-3 md:p-4 animate-in fade-in duration-300">
             <div :ref="paymentChannelAddScrollbarAlignment.setContentContainer" data-testid="payment-channel-add-content" class="space-y-3 md:space-y-4">
         <!-- 步骤1: 选择渠道类型 -->
@@ -204,7 +205,7 @@ const showTips = () => { if (currentTips.value.length) { tipsDialog.value = { op
             <CardContent class="p-4">
                 <div class="flex items-center justify-between mb-4">
                     <div class="flex items-center space-x-2">
-                        <div class="w-6 h-6 rounded-full bg-primary text-primary-foreground flex items-center justify-center text-xs font-bold">1</div>
+                        <LayoutGrid class="h-4 w-4 text-primary" />
                         <span class="font-bold">选择收款渠道类型</span>
                     </div>
                     <Lightbulb v-if="selectedType" @click="showTips" class="w-4 h-4 text-amber-400/60 hover:text-amber-400 cursor-pointer" />
@@ -230,7 +231,7 @@ const showTips = () => { if (currentTips.value.length) { tipsDialog.value = { op
         <Card v-if="selectedType" class="app-content-panel shadow-none border-muted animate-in slide-in-from-bottom-2 duration-300">
             <CardContent class="p-4">
                 <div class="flex items-center space-x-2 mb-4">
-                    <div class="w-6 h-6 rounded-full bg-primary text-primary-foreground flex items-center justify-center text-xs font-bold">2</div>
+                    <SlidersHorizontal class="h-4 w-4 text-primary" />
                     <span class="font-bold">基本配置</span>
                 </div>
                 <div class="grid md:grid-cols-2 gap-4">
@@ -285,7 +286,7 @@ const showTips = () => { if (currentTips.value.length) { tipsDialog.value = { op
             <CardContent class="p-4">
                 <div class="flex items-center justify-between mb-4">
                     <div class="flex items-center space-x-2">
-                        <div class="w-6 h-6 rounded-full bg-primary text-primary-foreground flex items-center justify-center text-xs font-bold">3</div>
+                        <KeyRound class="h-4 w-4 text-primary" />
                         <span class="font-bold">渠道密钥配置</span>
                     </div>
                     <Button v-if="['wechat','alipay','unionpay'].includes(selectedType)" variant="ghost" size="sm" class="h-7 text-xs" @click="autoFillNotifyUrl(selectedType)">
