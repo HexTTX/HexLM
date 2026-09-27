@@ -22,7 +22,6 @@ import (
 	"strings"
 	"time"
 
-	"hexlm/config"
 	"hexlm/database/core"
 	"hexlm/database/models"
 	"hexlm/internal/kit"
@@ -79,24 +78,11 @@ func credentialMigrationSteps() []credentialMigrationStep {
 }
 
 func migrateLegacySystemConfigStorage(time.Time) error {
-	if err := systemCredentialMigrationKeyReady(); err != nil {
-		return err
-	}
 	if err := migrateLegacySystemConfigCredentials(); err != nil {
 		return err
 	}
 	// The global email and SMS settings become each owner's own sending services.
 	return services.MigrateGlobalSenderConfigs(core.ActiveDB())
-}
-
-func systemCredentialMigrationKeyReady() error {
-	if !strings.EqualFold(config.GetAppEnvironment(), "production") {
-		return nil
-	}
-	if err := kit.ValidateConfiguredMasterSalt(); err != nil {
-		return fmt.Errorf("production credential migration requires a valid master salt: %w", err)
-	}
-	return nil
 }
 
 func hasCredentialMigrationColumns(model any, columns ...string) bool {

@@ -17,7 +17,6 @@
 package bootstrap
 
 import (
-	"encoding/base64"
 	"errors"
 	"strings"
 	"testing"
@@ -51,17 +50,18 @@ func TestStartupSecurityDiagnosticsSkipsDatabaseChecksInInstallMode(t *testing.T
 	require.Equal(t, securityDiagnosticStatusSkipped, items["admin_user"].Status)
 	require.Equal(t, securityDiagnosticStatusSkipped, items["database"].Status)
 	require.Equal(t, securityDiagnosticStatusSkipped, items["rsa_key_pair"].Status)
-	require.Equal(t, 5, report.WarningCount)
+	require.Equal(t, securityDiagnosticStatusSkipped, items["server_secrets"].Status)
+	require.Equal(t, 4, report.WarningCount)
 }
 
 func TestStartupSecurityDiagnosticsWarnsForRiskyInstalledState(t *testing.T) {
 	report := buildStartupSecurityDiagnosticReport(startupSecurityDiagnosticInput{
-		Installed:    true,
-		DatabaseType: "mysql",
-		JWTSecret:    "",
-		MasterSalt:   "",
-		TLSEnabled:   false,
-		HSTSEnabled:  false,
+		Installed:     true,
+		DatabaseType:  "mysql",
+		JWTSecret:     "",
+		SecretsLoaded: false,
+		TLSEnabled:    false,
+		HSTSEnabled:   false,
 		AdminUser: func() (bool, error) {
 			return false, nil
 		},
@@ -78,7 +78,7 @@ func TestStartupSecurityDiagnosticsWarnsForRiskyInstalledState(t *testing.T) {
 	require.Equal(t, securityDiagnosticStatusWarning, items["admin_user"].Status)
 	require.Equal(t, securityDiagnosticStatusWarning, items["database"].Status)
 	require.Equal(t, securityDiagnosticStatusWarning, items["jwt_secret"].Status)
-	require.Equal(t, securityDiagnosticStatusWarning, items["master_salt"].Status)
+	require.Equal(t, securityDiagnosticStatusWarning, items["server_secrets"].Status)
 	require.Equal(t, securityDiagnosticStatusWarning, items["rsa_key_pair"].Status)
 	require.Equal(t, securityDiagnosticStatusWarning, items["tls"].Status)
 	require.Equal(t, securityDiagnosticStatusWarning, items["hsts"].Status)
@@ -89,17 +89,17 @@ func TestStartupSecurityDiagnosticsWarnsForRiskyInstalledState(t *testing.T) {
 
 func TestStartupSecurityDiagnosticsDoesNotBlockInstallModeProduction(t *testing.T) {
 	report := buildStartupSecurityDiagnosticReport(startupSecurityDiagnosticInput{
-		Installed:    false,
-		Environment:  "production",
-		JWTSecret:    "",
-		MasterSalt:   "",
-		TLSEnabled:   false,
-		HSTSEnabled:  false,
-		AutoMigrate:  true,
-		AutoSeed:     true,
-		AdminUser:    func() (bool, error) { return false, nil },
-		DatabasePing: func() error { return errors.New("not initialized") },
-		FileExists:   func(string) bool { return false },
+		Installed:     false,
+		Environment:   "production",
+		JWTSecret:     "",
+		SecretsLoaded: false,
+		TLSEnabled:    false,
+		HSTSEnabled:   false,
+		AutoMigrate:   true,
+		AutoSeed:      true,
+		AdminUser:     func() (bool, error) { return false, nil },
+		DatabasePing:  func() error { return errors.New("not initialized") },
+		FileExists:    func(string) bool { return false },
 	})
 
 	items := diagnosticItemsByKey(report)
@@ -108,7 +108,7 @@ func TestStartupSecurityDiagnosticsDoesNotBlockInstallModeProduction(t *testing.
 	require.False(t, report.ShouldBlockStartup())
 	require.Zero(t, report.FatalCount)
 	require.Equal(t, securityDiagnosticStatusWarning, items["jwt_secret"].Status)
-	require.Equal(t, securityDiagnosticStatusWarning, items["master_salt"].Status)
+	require.Equal(t, securityDiagnosticStatusSkipped, items["server_secrets"].Status, "the installer creates the secrets")
 	require.Equal(t, securityDiagnosticStatusWarning, items["tls"].Status)
 	require.Equal(t, securityDiagnosticStatusWarning, items["hsts"].Status)
 	require.Equal(t, securityDiagnosticStatusWarning, items["production_migration"].Status)
@@ -116,17 +116,17 @@ func TestStartupSecurityDiagnosticsDoesNotBlockInstallModeProduction(t *testing.
 
 func TestStartupSecurityDiagnosticsEscalatesProductionRisksToFatal(t *testing.T) {
 	report := buildStartupSecurityDiagnosticReport(startupSecurityDiagnosticInput{
-		Installed:    true,
-		Environment:  "production",
-		JWTSecret:    "HexLm-Secret-Key-Change-Me",
-		MasterSalt:   "HexLm-Dev-Salt-Change-In-Production-2026",
-		TLSEnabled:   false,
-		HSTSEnabled:  false,
-		AutoMigrate:  true,
-		AutoSeed:     true,
-		AdminUser:    func() (bool, error) { return false, nil },
-		DatabasePing: func() error { return nil },
-		FileExists:   func(string) bool { return false },
+		Installed:     true,
+		Environment:   "production",
+		JWTSecret:     "HexLm-Secret-Key-Change-Me",
+		SecretsLoaded: false,
+		TLSEnabled:    false,
+		HSTSEnabled:   false,
+		AutoMigrate:   true,
+		AutoSeed:      true,
+		AdminUser:     func() (bool, error) { return false, nil },
+		DatabasePing:  func() error { return nil },
+		FileExists:    func(string) bool { return false },
 	})
 
 	items := diagnosticItemsByKey(report)
@@ -136,7 +136,7 @@ func TestStartupSecurityDiagnosticsEscalatesProductionRisksToFatal(t *testing.T)
 	require.Equal(t, 7, report.FatalCount)
 	require.Equal(t, securityDiagnosticStatusFatal, items["admin_user"].Status)
 	require.Equal(t, securityDiagnosticStatusFatal, items["jwt_secret"].Status)
-	require.Equal(t, securityDiagnosticStatusFatal, items["master_salt"].Status)
+	require.Equal(t, securityDiagnosticStatusFatal, items["server_secrets"].Status)
 	require.Equal(t, securityDiagnosticStatusFatal, items["rsa_key_pair"].Status)
 	require.Equal(t, securityDiagnosticStatusFatal, items["tls"].Status)
 	require.Equal(t, securityDiagnosticStatusFatal, items["hsts"].Status)
@@ -189,14 +189,13 @@ func TestStartupSecurityDiagnosticsRecognizesTLSOnlyForTrustedReverseProxies(t *
 }
 
 func TestStartupSecurityDiagnosticsKeepsHSTSAndMigrationFatalBehindTrustedProxyTLS(t *testing.T) {
-	masterSalt := base64.StdEncoding.EncodeToString([]byte("01234567890123456789012345678901"))
 	report := buildStartupSecurityDiagnosticReport(startupSecurityDiagnosticInput{
 		Installed:      true,
 		Environment:    "production",
 		ProxyMode:      "caddy",
 		TrustedProxies: []string{"172.18.0.3"},
 		JWTSecret:      "01234567890123456789012345678901",
-		MasterSalt:     masterSalt,
+		SecretsLoaded:  true,
 		PublicKeyPath:  "public.pem",
 		PrivateKeyPath: "private.pem",
 		TLSEnabled:     false,
@@ -217,13 +216,12 @@ func TestStartupSecurityDiagnosticsKeepsHSTSAndMigrationFatalBehindTrustedProxyT
 }
 
 func TestStartupSecurityDiagnosticsBlocksWhenRequiredRedisIsUnavailable(t *testing.T) {
-	masterSalt := base64.StdEncoding.EncodeToString([]byte("01234567890123456789012345678901"))
 	report := buildStartupSecurityDiagnosticReport(startupSecurityDiagnosticInput{
 		Installed:      true,
 		Environment:    "production",
 		DatabaseType:   "mysql",
 		JWTSecret:      "01234567890123456789012345678901",
-		MasterSalt:     masterSalt,
+		SecretsLoaded:  true,
 		PublicKeyPath:  "public.pem",
 		PrivateKeyPath: "private.pem",
 		TLSEnabled:     true,
@@ -244,13 +242,12 @@ func TestStartupSecurityDiagnosticsBlocksWhenRequiredRedisIsUnavailable(t *testi
 }
 
 func TestStartupSecurityDiagnosticsAllowsMemoryFallbackWhenRedisIsNotRequired(t *testing.T) {
-	masterSalt := base64.StdEncoding.EncodeToString([]byte("01234567890123456789012345678901"))
 	report := buildStartupSecurityDiagnosticReport(startupSecurityDiagnosticInput{
 		Installed:      true,
 		Environment:    "production",
 		DatabaseType:   "sqlite",
 		JWTSecret:      "01234567890123456789012345678901",
-		MasterSalt:     masterSalt,
+		SecretsLoaded:  true,
 		PublicKeyPath:  "public.pem",
 		PrivateKeyPath: "private.pem",
 		TLSEnabled:     true,
@@ -277,7 +274,7 @@ func TestStartupSecurityDiagnosticsBypassAllowsStartupButKeepsFatalEvidence(t *t
 		PreflightBypass: true,
 		BypassReason:    "maintenance-window",
 		JWTSecret:       "short-secret",
-		MasterSalt:      "not-base64-secret-salt",
+		SecretsLoaded:   false,
 		TLSEnabled:      false,
 		HSTSEnabled:     false,
 		AutoMigrate:     true,
@@ -294,7 +291,7 @@ func TestStartupSecurityDiagnosticsBypassAllowsStartupButKeepsFatalEvidence(t *t
 	require.ElementsMatch(t, []string{
 		"admin_user",
 		"jwt_secret",
-		"master_salt",
+		"server_secrets",
 		"rsa_key_pair",
 		"tls",
 		"hsts",
@@ -340,7 +337,7 @@ func TestEmitStartupSecurityDiagnosticsAuditsBypassWithoutSensitiveValues(t *tes
 		PreflightBypass: true,
 		BypassReason:    "operator-approved",
 		JWTSecret:       "short-secret",
-		MasterSalt:      "not-base64-secret-salt",
+		SecretsLoaded:   false,
 		TLSEnabled:      false,
 		HSTSEnabled:     false,
 		AutoMigrate:     true,
@@ -360,24 +357,22 @@ func TestEmitStartupSecurityDiagnosticsAuditsBypassWithoutSensitiveValues(t *tes
 	require.Equal(t, true, context["production_preflight_bypass"])
 	require.Equal(t, "operator-approved", context["bypass_reason"])
 	require.Contains(t, context["fatal_checks"], "jwt_secret")
-	require.Contains(t, context["fatal_checks"], "master_salt")
+	require.Contains(t, context["fatal_checks"], "server_secrets")
 	for _, entry := range logs {
 		rendered := entry.Message
 		for _, field := range entry.Context {
 			rendered += field.String
 		}
 		require.NotContains(t, rendered, "short-secret")
-		require.NotContains(t, rendered, "not-base64-secret-salt")
 	}
 }
 
 func TestStartupSecurityDiagnosticsPassesForSecureInstalledState(t *testing.T) {
-	masterSalt := base64.StdEncoding.EncodeToString([]byte("01234567890123456789012345678901"))
 	report := buildStartupSecurityDiagnosticReport(startupSecurityDiagnosticInput{
 		Installed:      true,
 		DatabaseType:   "sqlite",
 		JWTSecret:      "01234567890123456789012345678901",
-		MasterSalt:     masterSalt,
+		SecretsLoaded:  true,
 		PublicKeyPath:  "public.pem",
 		PrivateKeyPath: "private.pem",
 		TLSEnabled:     true,

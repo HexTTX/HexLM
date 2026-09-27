@@ -21,6 +21,7 @@ import (
 	"testing"
 
 	"hexlm/internal/kit"
+	"hexlm/internal/kit/kittest"
 )
 
 // TestMain 为 api 包测试提供与生产一致的不变量：全局限流器始终已初始化。
@@ -29,6 +30,7 @@ import (
 // 需要验证限流语义的测试应显式覆盖 kit.CurrentRateLimiter()
 // （例如设为 nil 验证 fail-closed，或设为真实限流器验证拒绝）。
 func TestMain(m *testing.M) {
+	kittest.InstallServerSecrets()
 	if kit.CurrentRateLimiter() == nil {
 		kit.SetGlobalRateLimiter(kit.NewDisabledRateLimiter())
 	}

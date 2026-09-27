@@ -215,7 +215,7 @@ git diff --check
 | `DB_PASSWORD` | MySQL 或 PostgreSQL 应用密码 |
 | `DB_NAME` | 数据库名称 |
 | `JWT_SECRET` | 可选 JWT 签名密钥 |
-| `HEXLM_MASTER_SALT` | 可选运行主盐值 |
+| `HEXLM_SECRETS_FILE` | 安装时生成的服务端秘密文件，须跟数据库分开备份 |
 
 ---
 

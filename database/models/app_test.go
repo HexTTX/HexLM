@@ -20,14 +20,12 @@ import (
 	"path/filepath"
 	"testing"
 
+	"hexlm/config"
+
 	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
-	"hexlm/config"
-	"hexlm/internal/kit"
 )
-
-const appModelTestMasterSalt = "app-model-test-master-salt-2026"
 
 func setupAppModelKeyPairStorage(t *testing.T) {
 	t.Helper()
@@ -39,13 +37,10 @@ func setupAppModelKeyPairStorage(t *testing.T) {
 	config.ConfigData = config.DefaultConfig()
 	config.ConfigPath = filepath.Join(tempDir, "config.yaml")
 	config.ConfigData.Database.Path = filepath.Join(tempDir, "data", "test.db")
-	t.Setenv("HEXLM_MASTER_SALT", appModelTestMasterSalt)
-	kit.ClearMasterKeyCache()
 	t.Cleanup(func() {
 		config.ConfigData = previousConfig
 		config.ConfigPath = previousPath
 		config.ConfigFileExists = previousConfigFileExists
-		kit.ClearMasterKeyCache()
 	})
 }
 

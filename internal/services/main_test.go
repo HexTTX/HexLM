@@ -21,6 +21,7 @@ import (
 	"testing"
 
 	"hexlm/internal/kit"
+	"hexlm/internal/kit/kittest"
 )
 
 // TestMain 初始化包级全局 kit.Logger。
@@ -28,5 +29,6 @@ import (
 // 若 logger 未初始化会 nil panic；此处统一初始化，保证包内任意子集可独立运行。
 func TestMain(m *testing.M) {
 	_ = kit.InitLogger("", "error", false)
+	kittest.InstallServerSecrets()
 	os.Exit(m.Run())
 }

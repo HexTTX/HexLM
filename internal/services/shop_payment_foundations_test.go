@@ -18,7 +18,6 @@ package services
 
 import (
 	"context"
-	"encoding/base64"
 	"errors"
 	"strings"
 	"testing"
@@ -193,7 +192,6 @@ func TestShopRecoveryNotificationProcessRetriesTheSameGenerationAndMessageID(t *
 }
 
 func TestShopRecoveryMailerDecryptsRecipientOnlyAtSendBoundary(t *testing.T) {
-	t.Setenv("HEXLM_MASTER_SALT", base64.StdEncoding.EncodeToString([]byte("shop-recovery-mailer-test-salt")))
 	db := setupShopPaymentFoundationsDB(t)
 	security := NewShopOrderSecurityService(db)
 	access, err := security.CreateOrderAccess(ShopOrderAccessInput{OrderID: "recovery-mail-order", AppID: "recovery-mail-app", BuyerEmail: "buyer@example.test", QueryPassword: "strong-pass-1"})

@@ -215,7 +215,7 @@ Common environment variables:
 | `DB_PASSWORD` | MySQL or PostgreSQL application password |
 | `DB_NAME` | Database name |
 | `JWT_SECRET` | Optional JWT signing secret |
-| `HEXLM_MASTER_SALT` | Optional master salt for sensitive runtime operations |
+| `HEXLM_SECRETS_FILE` | Server secrets file written by the installer; back it up apart from the database |
 
 ---
 

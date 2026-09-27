@@ -21,7 +21,6 @@ import (
 	"fmt"
 	"strings"
 
-	"hexlm/config"
 	"hexlm/database/models"
 	"hexlm/internal/kit"
 
@@ -208,12 +207,6 @@ func storageSystemConfigValue(key, value string) (string, error) {
 	if !models.IsSensitiveSystemConfigKey(key) || value == "" {
 		return value, nil
 	}
-	if strings.EqualFold(config.GetAppEnvironment(), "production") {
-		if err := kit.ValidateConfiguredMasterSalt(); err != nil {
-			return "", err
-		}
-	}
-
 	ciphertext, err := kit.EncryptKey(value)
 	if err != nil {
 		return "", err

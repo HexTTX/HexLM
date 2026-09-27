@@ -40,7 +40,7 @@ const (
 	shopDigestKeyDomainPrefix     = "digest/"
 )
 
-// DeriveShopDomainKey derives an isolated key from the configured master key.
+// DeriveShopDomainKey derives an isolated key from the server storage key.
 // The returned key is a copy owned by the caller and must not be persisted.
 func DeriveShopDomainKey(domain string) ([]byte, error) {
 	domain = strings.TrimSpace(domain)
@@ -48,7 +48,7 @@ func DeriveShopDomainKey(domain string) ([]byte, error) {
 		return nil, errors.New("shop crypto domain is empty")
 	}
 
-	master, err := GetMasterKey()
+	master, err := storageKey()
 	if err != nil {
 		return nil, err
 	}

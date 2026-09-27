@@ -43,10 +43,13 @@ services:
       DB_AUTO_SEED: ${DB_AUTO_SEED:-false}
       LOG_LEVEL: ${LOG_LEVEL:-info}
       JWT_SECRET: ${JWT_SECRET:-}
-      HEXLM_MASTER_SALT: ${HEXLM_MASTER_SALT:-}
+      HEXLM_SECRETS_FILE: ${HEXLM_SECRETS_FILE:-/app/secrets/hexlm-secrets.json}
     volumes:
       - hexlm-sqlite-runtime:/app/runtime
+      - hexlm-sqlite-secrets:/app/secrets
 
 volumes:
   hexlm-sqlite-runtime:
     name: hexlm-sqlite_runtime
+  hexlm-sqlite-secrets:
+    name: hexlm-sqlite_secrets

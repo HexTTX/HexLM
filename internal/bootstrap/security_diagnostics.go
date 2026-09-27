@@ -41,17 +41,18 @@ const (
 	securityDiagnosticStatusFatal   = "fatal"
 	securityDiagnosticStatusSkipped = "skipped"
 
-	legacyDefaultJWTSecretDigest  = "74563747777d23f5c36a1c68968a131312f1e121cd45f6521c875d3a9cccdbd1"
-	legacyDefaultMasterSaltDigest = "f368b836407789f8efb78933c0ad7d5774904c84eb0dad34ef854f4d94e5ddde"
+	legacyDefaultJWTSecretDigest = "74563747777d23f5c36a1c68968a131312f1e121cd45f6521c875d3a9cccdbd1"
 
 	securityKeyAdminUser            = "admin_user"
 	securityKeyJWTSecret            = "jwt_secret"
+	securityKeyServerSecrets        = "server_secrets"
 	securityKeyRSAPair              = "rsa_key_pair"
 	securityKeyTLS                  = "tls"
 	securityKeyProductionMigration  = "production_migration"
 	securityKeyRedisRequired        = "redis_required"
 	securityNameAdminUser           = "管理员账号"
 	securityNameJWTSecret           = "JWT 密钥" // #nosec G101 -- configuration display label, not a credential
+	securityNameServerSecrets       = "服务端秘密"  // #nosec G101 -- configuration display label, not a credential
 	securityNameRSAPair             = "RSA 密钥对"
 	securityNameTLS                 = "HTTPS/TLS"
 	securityNameProductionMigration = "生产迁移策略"
@@ -84,7 +85,8 @@ type startupSecurityDiagnosticInput struct {
 	BypassReason    string
 	DatabaseType    string
 	JWTSecret       string
-	MasterSalt      string
+	SecretsLoaded   bool
+	SecretsPath     string
 	PublicKeyPath   string
 	PrivateKeyPath  string
 	TLSEnabled      bool
@@ -112,7 +114,8 @@ func RunStartupSecurityDiagnostics(installed bool) (SecurityDiagnosticReport, er
 		BypassReason:    config.GetSecurityPreflightBypassReason(),
 		DatabaseType:    config.GetDatabaseType(),
 		JWTSecret:       config.GetJWTSecret(),
-		MasterSalt:      os.Getenv("HEXLM_MASTER_SALT"),
+		SecretsLoaded:   kit.ServerSecretsLoaded(),
+		SecretsPath:     config.GetSecretsFilePath(),
 		PublicKeyPath:   config.GetPublicKeyPath(),
 		PrivateKeyPath:  config.GetPrivateKeyPath(),
 		TLSEnabled:      tlsEnabled,
@@ -159,7 +162,7 @@ func startupSecurityDiagnosticItems(input startupSecurityDiagnosticInput) []Secu
 		checkAdminUser(input),
 		checkDatabaseConnection(input),
 		checkJWTSecret(input.JWTSecret),
-		checkMasterSalt(input.MasterSalt),
+		checkServerSecrets(input),
 		checkRSAKeyPair(input),
 		checkTLS(input.TLSEnabled, trustedReverseProxyTLSConfigured(input.ProxyMode, input.TrustedProxies)),
 		checkHSTS(input.HSTSEnabled),
@@ -227,7 +230,7 @@ func isProductionEnvironment(environment string) bool {
 
 func isProductionFatalCheck(key string) bool {
 	switch key {
-	case securityKeyAdminUser, securityKeyJWTSecret, "master_salt", securityKeyRSAPair, securityKeyTLS, "hsts", securityKeyProductionMigration, securityKeyRedisRequired:
+	case securityKeyAdminUser, securityKeyJWTSecret, securityKeyServerSecrets, securityKeyRSAPair, securityKeyTLS, "hsts", securityKeyProductionMigration, securityKeyRedisRequired:
 		return true
 	default:
 		return false
@@ -304,17 +307,16 @@ func hasJWTSecretEntropy(secret string) bool {
 	return entropy >= 2
 }
 
-func checkMasterSalt(salt string) SecurityDiagnosticItem {
-	if strings.TrimSpace(salt) == "" {
-		return warningItem("master_salt", "主密钥盐值", "HEXLM_MASTER_SALT 未配置，将使用开发默认盐值", "为生产环境设置 HEXLM_MASTER_SALT，并使用随机盐值")
+// checkServerSecrets reports whether the install-time secrets are active. Startup already stops
+// an installed deployment without them, so a warning here points at a broken start.
+func checkServerSecrets(input startupSecurityDiagnosticInput) SecurityDiagnosticItem {
+	if !input.Installed {
+		return skippedItem(securityKeyServerSecrets, securityNameServerSecrets, "安装模式下跳过，秘密文件在安装时生成")
 	}
-	if securityDiagnosticValueDigest(salt) == legacyDefaultMasterSaltDigest {
-		return warningItem("master_salt", "主密钥盐值", "HEXLM_MASTER_SALT 仍为开发默认值", "使用随机盐值替换默认值并按密钥轮换流程处理")
+	if !input.SecretsLoaded {
+		return warningItem(securityKeyServerSecrets, securityNameServerSecrets, "秘密文件未加载："+input.SecretsPath, "从备份恢复秘密文件；它必须跟数据库分开备份")
 	}
-	if err := kit.ValidateMasterSalt(salt); err != nil {
-		return warningItem("master_salt", "主密钥盐值", "HEXLM_MASTER_SALT 格式无效", "使用 kit.GenerateMasterSalt 或等效随机 Base64 盐值")
-	}
-	return okItem("master_salt", "主密钥盐值", "主密钥盐值已配置")
+	return okItem(securityKeyServerSecrets, securityNameServerSecrets, "秘密文件已加载，请确认它跟数据库分开备份")
 }
 
 func securityDiagnosticValueDigest(value string) string {

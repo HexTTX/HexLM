@@ -18,6 +18,7 @@ package api
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -28,12 +29,14 @@ import (
 	"hexlm/config"
 	"hexlm/database/core"
 	"hexlm/internal/kit"
+	"hexlm/internal/kit/kittest"
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 )
 
 func TestSubmitInstallPublishesCompletedSQLiteInstallation(t *testing.T) {
+	secretsPath := kittest.IsolateServerSecrets(t)
 	gin.SetMode(gin.TestMode)
 
 	dir := t.TempDir()
@@ -107,9 +110,16 @@ func TestSubmitInstallPublishesCompletedSQLiteInstallation(t *testing.T) {
 	require.NoError(t, err)
 	require.Contains(t, string(configBytes), "username: installer")
 	require.Contains(t, string(configBytes), "path: "+filepath.Join(dir, "install.db"))
+
+	// The installer leaves a secrets file behind and activates it for the running process.
+	installedSecrets, err := kit.ReadServerSecretsFile(secretsPath)
+	require.NoError(t, err)
+	require.True(t, kit.ServerSecretsLoaded())
+	require.NotContains(t, string(configBytes), base64.StdEncoding.EncodeToString(installedSecrets.StorageKey))
 }
 
 func TestSubmitInstallKeepsRecoveryStateWhenCompletionMarkerIsInvalid(t *testing.T) {
+	kittest.IsolateServerSecrets(t)
 	gin.SetMode(gin.TestMode)
 
 	dir := t.TempDir()

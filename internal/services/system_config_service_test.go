@@ -74,7 +74,7 @@ func TestSystemConfigServiceGetValue(t *testing.T) {
 func TestSystemConfigServiceSaveCategoryConfigs(t *testing.T) {
 	db := setupSystemConfigServiceTestDB(t)
 	service := NewSystemConfigService(db)
-	setSystemConfigTestEnvironment(t, "development", "")
+	setSystemConfigTestEnvironment(t, "development")
 
 	err := service.SaveCategoryConfigs("email", map[string]string{
 		models.ConfigEmailSMTPHost: "smtp.example.com",
@@ -263,7 +263,7 @@ func TestSystemConfigServiceSaveRejectsUnreadableExistingCredential(t *testing.T
 func TestSystemConfigServiceSavesCredentialThatResemblesLegacyMask(t *testing.T) {
 	db := setupSystemConfigServiceTestDB(t)
 	service := NewSystemConfigService(db)
-	setSystemConfigTestEnvironment(t, "development", "")
+	setSystemConfigTestEnvironment(t, "development")
 
 	require.NoError(t, service.SaveCategoryConfigs("sms", map[string]string{
 		models.ConfigSMSSecretKey: "aa****bb",
@@ -290,68 +290,14 @@ func TestSystemConfigServiceRejectsMalformedAndLegacySensitiveValuesAtRuntime(t 
 	require.NotContains(t, service.MapByCategory("sms"), models.ConfigSMSSecretKey)
 }
 
-func TestSystemConfigServiceRejectsSensitiveWritesWithoutProductionMasterSalt(t *testing.T) {
-	db := setupSystemConfigServiceTestDB(t)
-	service := NewSystemConfigService(db)
-	setSystemConfigTestEnvironment(t, "production", "")
-	config.ConfigData.Preflight.Bypass = true
-
-	err := service.SaveCategoryConfigs("email", map[string]string{
-		models.ConfigEmailPassword: "smtp-password",
-	})
-	require.Error(t, err)
-
-	var count int64
-	require.NoError(t, db.Model(&models.SystemConfig{}).Where("key = ?", models.ConfigEmailPassword).Count(&count).Error)
-	require.Zero(t, count)
-}
-
-func TestSystemConfigServiceRejectsDefaultAndInvalidProductionMasterSalt(t *testing.T) {
-	tests := []struct {
-		name       string
-		masterSalt string
-	}{
-		{name: "development default", masterSalt: "HexLm-Dev-Salt-Change-In-Production-2026"},
-		{name: "invalid format", masterSalt: "not-base64"},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			db := setupSystemConfigServiceTestDB(t)
-			service := NewSystemConfigService(db)
-			setSystemConfigTestEnvironment(t, "production", tt.masterSalt)
-
-			err := service.SaveCategoryConfigs("email", map[string]string{
-				models.ConfigEmailPassword: "smtp-password",
-			})
-			require.Error(t, err)
-
-			var count int64
-			require.NoError(t, db.Model(&models.SystemConfig{}).Where("key = ?", models.ConfigEmailPassword).Count(&count).Error)
-			require.Zero(t, count)
-		})
-	}
-}
-
-func setSystemConfigTestEnvironment(t *testing.T, environment, masterSalt string) {
+func setSystemConfigTestEnvironment(t *testing.T, environment string) {
 	t.Helper()
 
 	previousConfig := config.ConfigData
-	previousSalt, saltWasSet := os.LookupEnv("HEXLM_MASTER_SALT")
 	config.ConfigData = config.DefaultConfig()
 	config.ConfigData.App.Environment = environment
-	if masterSalt == "" {
-		require.NoError(t, os.Unsetenv("HEXLM_MASTER_SALT"))
-	} else {
-		require.NoError(t, os.Setenv("HEXLM_MASTER_SALT", masterSalt))
-	}
 	t.Cleanup(func() {
 		config.ConfigData = previousConfig
-		if saltWasSet {
-			require.NoError(t, os.Setenv("HEXLM_MASTER_SALT", previousSalt))
-			return
-		}
-		require.NoError(t, os.Unsetenv("HEXLM_MASTER_SALT"))
 	})
 }
 

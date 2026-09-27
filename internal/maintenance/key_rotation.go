@@ -27,7 +27,6 @@ import (
 	"log"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"hexlm/config"
@@ -216,15 +215,10 @@ func RotateKeys(rotationConfig KeyRotationConfig) error {
 	return nil
 }
 
-// validateKeyRotationRequest 校验轮换前提：确认标记与生产环境主盐。
+// validateKeyRotationRequest 校验轮换前提：确认标记。
 func validateKeyRotationRequest(rotationConfig KeyRotationConfig) error {
 	if !rotationConfig.DryRun && !rotationConfig.Confirm {
 		return fmt.Errorf("密钥轮换需要 Confirm=true")
-	}
-	if strings.EqualFold(config.GetAppEnvironment(), "production") {
-		if err := kit.ValidateConfiguredMasterSalt(); err != nil {
-			return fmt.Errorf("生产密钥轮换需要有效主盐: %w", err)
-		}
 	}
 	return nil
 }

@@ -62,7 +62,7 @@ services:
       DB_AUTO_SEED: ${DB_AUTO_SEED:-false}
       LOG_LEVEL: ${LOG_LEVEL:-info}
       JWT_SECRET: ${JWT_SECRET:-}
-      HEXLM_MASTER_SALT: ${HEXLM_MASTER_SALT:-}
+      HEXLM_SECRETS_FILE: ${HEXLM_SECRETS_FILE:-/app/secrets/hexlm-secrets.json}
       REDIS_ENABLED: ${REDIS_ENABLED:-true}
       REDIS_REQUIRED: ${REDIS_REQUIRED:-true}
       REDIS_ADDR: ${REDIS_ADDR:?set REDIS_ADDR}
@@ -70,7 +70,10 @@ services:
       REDIS_DB: ${REDIS_DB:-0}
     volumes:
       - hexlm-external-runtime:/app/runtime
+      - hexlm-external-secrets:/app/secrets
 
 volumes:
   hexlm-external-runtime:
     name: hexlm-external_runtime
+  hexlm-external-secrets:
+    name: hexlm-external_secrets

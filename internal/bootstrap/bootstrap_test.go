@@ -24,6 +24,7 @@ import (
 	"hexlm/config"
 	"hexlm/database/core"
 	"hexlm/internal/kit"
+	"hexlm/internal/kit/kittest"
 	"hexlm/internal/kit/queue"
 
 	"github.com/gin-gonic/gin"
@@ -49,20 +50,21 @@ func TestUpdateJWTSecretKeepsExistingKeyWhenValidationFails(t *testing.T) {
 	require.Equal(t, []byte(config.ConfigData.JWT.Secret), kit.SecretKey)
 }
 
-func TestInitKeyPairRejectsProductionDefaultMasterSalt(t *testing.T) {
+func TestInitKeyPairRequiresServerSecrets(t *testing.T) {
 	previousConfig := config.ConfigData
 	previousPath := config.ConfigPath
 	tempDir := t.TempDir()
 	config.ConfigData = config.DefaultConfig()
 	config.ConfigPath = filepath.Join(tempDir, "config.yaml")
 	config.ConfigData.Database.Path = filepath.Join(tempDir, "data", "test.db")
-	t.Setenv("HEXLM_MASTER_SALT", "")
+	kit.ClearServerSecrets()
 	t.Cleanup(func() {
 		config.ConfigData = previousConfig
 		config.ConfigPath = previousPath
+		kittest.RestoreServerSecrets()
 	})
 
-	require.Error(t, InitKeyPair())
+	require.ErrorIs(t, InitKeyPair(), kit.ErrServerSecretsNotLoaded)
 	_, err := os.Stat(config.GetPrivateKeyPath())
 	require.ErrorIs(t, err, os.ErrNotExist)
 }

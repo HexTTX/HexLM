@@ -18,7 +18,6 @@ package api
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -54,7 +53,6 @@ func setupShopCheckoutSecurityTestDB(t *testing.T) *gorm.DB {
 	shopCheckoutRateLimiter = kit.NewDisabledRateLimiter()
 	shopRecoveryRateLimiter = kit.NewDisabledRateLimiter()
 	shopPromotionQuoteRateLimiter = kit.NewDisabledRateLimiter()
-	t.Setenv("HEXLM_MASTER_SALT", base64.StdEncoding.EncodeToString([]byte("shop-checkout-security-test-salt")))
 	db, err := gorm.Open(sqlite.Open("file:"+strings.NewReplacer("/", "_", " ", "_").Replace(t.Name())+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
 	require.NoError(t, db.AutoMigrate(

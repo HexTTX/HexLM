@@ -17,21 +17,19 @@
 package bootstrap
 
 import (
-	"encoding/base64"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 )
 
 func TestProductionRuntimeValidationRedisReadinessMatrix(t *testing.T) {
-	masterSalt := base64.StdEncoding.EncodeToString([]byte("01234567890123456789012345678901"))
 	secureInput := func(required, ready bool) startupSecurityDiagnosticInput {
 		return startupSecurityDiagnosticInput{
 			Installed:      true,
 			Environment:    "production",
 			DatabaseType:   "mysql",
 			JWTSecret:      "01234567890123456789012345678901",
-			MasterSalt:     masterSalt,
+			SecretsLoaded:  true,
 			PublicKeyPath:  "public.pem",
 			PrivateKeyPath: "private.pem",
 			TLSEnabled:     true,

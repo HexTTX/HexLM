@@ -1,0 +1,86 @@
+package kit
+
+import (
+	"regexp"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+)
+
+func TestNormalizeContactCanonicalizesEmailAndPhone(t *testing.T) {
+	email, err := NormalizeContact(ContactEmail, "  Buyer.Name@EXAMPLE.com ")
+	require.NoError(t, err)
+	require.Equal(t, "buyer.name@example.com", email)
+
+	phone, err := NormalizeContact(ContactPhone, " +86 (138) 0013-8000 ")
+	require.NoError(t, err)
+	require.Equal(t, "+8613800138000", phone)
+
+	local, err := NormalizeContact(ContactPhone, "138.0013.8000")
+	require.NoError(t, err)
+	require.Equal(t, "13800138000", local)
+}
+
+func TestNormalizeContactRejectsMalformedInput(t *testing.T) {
+	for _, bad := range []struct {
+		kind  ContactKind
+		value string
+	}{
+		{ContactEmail, "not-an-email"},
+		{ContactEmail, ""},
+		{ContactPhone, "138x0013"},
+		{ContactPhone, "12345"},
+		{ContactPhone, "1+3800138000"},
+		{ContactPhone, "123456789012345678901"},
+		{ContactKind("wechat"), "someone"},
+	} {
+		_, err := NormalizeContact(bad.kind, bad.value)
+		require.ErrorIs(t, err, ErrContactInvalid, "%s %q", bad.kind, bad.value)
+	}
+}
+
+func TestContactDigestIsStableAcrossSpellingsAndSeparatedByKind(t *testing.T) {
+	first, err := ContactDigest(ContactEmail, "User@Example.com")
+	require.NoError(t, err)
+	second, err := ContactDigest(ContactEmail, " user@example.COM ")
+	require.NoError(t, err)
+	require.Equal(t, first, second)
+	require.Regexp(t, regexp.MustCompile(`^[0-9a-f]{64}$`), first)
+
+	phoneA, err := ContactDigest(ContactPhone, "+86 138 0013 8000")
+	require.NoError(t, err)
+	phoneB, err := ContactDigest(ContactPhone, "+8613800138000")
+	require.NoError(t, err)
+	require.Equal(t, phoneA, phoneB)
+	require.NotEqual(t, first, phoneA)
+
+	useFreshServerSecrets(t)
+	rotated, err := ContactDigest(ContactEmail, "user@example.com")
+	require.NoError(t, err)
+	require.NotEqual(t, first, rotated, "the digest must depend on the pepper")
+}
+
+func TestSealContactProducesMatchingCiphertextAndDigest(t *testing.T) {
+	ciphertext, digest, err := SealContact(ContactEmail, "User@Example.com")
+	require.NoError(t, err)
+	require.NotContains(t, ciphertext, "example")
+
+	plaintext, err := OpenContact(ciphertext)
+	require.NoError(t, err)
+	require.Equal(t, "user@example.com", plaintext)
+
+	expected, err := ContactDigest(ContactEmail, plaintext)
+	require.NoError(t, err)
+	require.Equal(t, expected, digest)
+
+	withoutServerSecrets(t)
+	_, _, err = SealContact(ContactEmail, "user@example.com")
+	require.ErrorIs(t, err, ErrServerSecretsNotLoaded)
+}
+
+func TestMaskContactHidesTheMiddle(t *testing.T) {
+	require.Equal(t, "bu***@example.com", MaskContact(ContactEmail, "buyer.name@example.com"))
+	require.Equal(t, "138****8000", MaskContact(ContactPhone, "13800138000"))
+	require.Equal(t, "+861****8000", MaskContact(ContactPhone, "+8613800138000"))
+	require.Equal(t, "****", MaskContact(ContactPhone, "1234567"))
+}

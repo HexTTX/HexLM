@@ -262,6 +262,12 @@ type PasswordConfig struct {
 	RequireLower   bool `yaml:"require_lower"`   // 是否要求包含小写字母
 	RequireDigit   bool `yaml:"require_digit"`   // 是否要求包含数字
 	RequireSpecial bool `yaml:"require_special"` // 是否要求包含特殊字符
+
+	// KdfMemory is the Argon2id memory per end-user password hash, in MiB; 0 uses the default.
+	// Every concurrent password check holds this much, so it must be sized with the login admission cap.
+	KdfMemory int `yaml:"kdf_memory"`
+	// KdfTime is the Argon2id pass count; 0 uses the default.
+	KdfTime int `yaml:"kdf_time"`
 }
 
 // AdminConfig 管理员初始配置（首次安装时使用）
@@ -849,7 +855,7 @@ func DefaultConfig() *Config {
 		},
 		Preflight: PreflightConfig{Bypass: false, BypassReason: ""},
 		App:       AppConfig{Name: "HexLM", Version: "3.2.0", Environment: "production", PublicBaseURL: "", IDPrefix: "Hex", Defaults: AppDefaults{EncryptionMode: "lightweight", LoginMode: "account,card", BillingMode: "time", Version: "1.0.0", Status: "active", MarketEnabled: true, MarketAutoDeliver: true, MarketStockAlert: 10, MarketAllowRefund: false, PromotionEnabled: true, AgentEnabled: true, CloudEnabled: true}},
-		Password:  PasswordConfig{MinLength: 8, BcryptCost: 10, RequireUpper: true, RequireLower: true, RequireDigit: true, RequireSpecial: false},
+		Password:  PasswordConfig{MinLength: 8, BcryptCost: 10, KdfMemory: DefaultKdfMemoryMiB, KdfTime: DefaultKdfTime, RequireUpper: true, RequireLower: true, RequireDigit: true, RequireSpecial: false},
 		Admin:     AdminConfig{},
 		Alert:     AlertConfig{Enabled: false, WebhookURL: "", Source: "hexlm", DedupWindow: 900, SendTimeout: 5},
 		Queue:     QueueConfig{Driver: "memory", Workers: 5, Size: 100},
@@ -1156,6 +1162,45 @@ func GetBcryptCost() int {
 		return ConfigData.Password.BcryptCost
 	}
 	return bcrypt.DefaultCost
+}
+
+// Argon2id defaults and the bounds a configured value must stay within.
+const (
+	DefaultKdfMemoryMiB = 32
+	DefaultKdfTime      = 3
+	minKdfMemoryMiB     = 8
+	maxKdfMemoryMiB     = 1024
+	minKdfTime          = 1
+	maxKdfTime          = 10
+)
+
+// GetPasswordKdfMemoryKiB returns the Argon2id memory for new end-user password hashes in KiB.
+// Out-of-range values fall back to the default rather than producing a weak or unrunnable hash.
+func GetPasswordKdfMemoryKiB() uint32 {
+	memory := DefaultKdfMemoryMiB
+	if ConfigData != nil && ConfigData.Password.KdfMemory >= minKdfMemoryMiB && ConfigData.Password.KdfMemory <= maxKdfMemoryMiB {
+		memory = ConfigData.Password.KdfMemory
+	}
+	return uint32(memory) * 1024
+}
+
+// GetPasswordKdfTime returns the Argon2id pass count for new end-user password hashes.
+func GetPasswordKdfTime() uint32 {
+	if ConfigData != nil && ConfigData.Password.KdfTime >= minKdfTime && ConfigData.Password.KdfTime <= maxKdfTime {
+		return uint32(ConfigData.Password.KdfTime)
+	}
+	return DefaultKdfTime
+}
+
+// MaxPasswordKdfMemoryKiB caps the memory a stored hash may ask for, so a corrupted row cannot
+// make verification allocate without bound.
+func MaxPasswordKdfMemoryKiB() uint32 {
+	return maxKdfMemoryMiB * 1024
+}
+
+// MaxPasswordKdfTime caps the pass count a stored hash may ask for.
+func MaxPasswordKdfTime() uint32 {
+	return maxKdfTime
 }
 
 // GetJWTSecret 获取JWT密钥
@@ -1597,6 +1642,24 @@ func HasConfigFile() bool {
 // GetConfigPath 返回当前配置路径
 func GetConfigPath() string {
 	return ConfigPath
+}
+
+// SecretsFileEnv overrides where the server secrets file lives.
+const SecretsFileEnv = "HEXLM_SECRETS_FILE"
+
+const secretsFileName = "hexlm-secrets.json"
+
+// GetSecretsFilePath returns the server secrets file. By default it sits beside config.yaml, not
+// under the data directory, so copying the database directory never copies the secrets with it.
+func GetSecretsFilePath() string {
+	if path := strings.TrimSpace(os.Getenv(SecretsFileEnv)); path != "" {
+		return path
+	}
+	configPath := ConfigPath
+	if configPath == "" {
+		configPath = GetDefaultConfigPath()
+	}
+	return filepath.Join(filepath.Dir(configPath), secretsFileName)
 }
 
 // GetTLSConfig 获取TLS配置，自动检测证书路径

@@ -35,16 +35,19 @@ COPY --from=builder /out/hexlm /app/hexlm
 COPY --from=builder /out/dbmigrate /app/dbmigrate
 COPY --from=builder /src/assets /app/assets
 COPY deploy/config/config.example.yaml /app/config.example.yaml
-RUN mkdir -p /app/runtime/data /app/runtime/logs /app/runtime/uploads /app/runtime/downloads \
-	&& chown -R hexlm:hexlm /app
+RUN mkdir -p /app/runtime/data /app/runtime/logs /app/runtime/uploads /app/runtime/downloads /app/secrets \
+	&& chown -R hexlm:hexlm /app \
+	&& chmod 700 /app/secrets
 
 USER 10001:10001
 EXPOSE 8080
 ENV GIN_MODE=release \
 	APP_ENV=production \
 	CONFIG_PATH=/app/runtime/config.yaml \
+	HEXLM_SECRETS_FILE=/app/secrets/hexlm-secrets.json \
 	ASSET_DIR=/app/assets \
 	SERVER_HOST=0.0.0.0 \
 	SERVER_PORT=8080
-VOLUME ["/app/runtime"]
+# The secrets live on their own volume so a runtime backup never carries them.
+VOLUME ["/app/runtime", "/app/secrets"]
 ENTRYPOINT ["/app/hexlm"]

@@ -17,7 +17,6 @@
 package kit
 
 import (
-	"encoding/base64"
 	"testing"
 	"time"
 
@@ -25,9 +24,7 @@ import (
 )
 
 func TestShopSecretUsesDomainSeparatedAuthenticatedEncryption(t *testing.T) {
-	t.Setenv("HEXLM_MASTER_SALT", base64.StdEncoding.EncodeToString([]byte("shop-crypto-test-master-salt-32")))
-	ClearMasterKeyCache()
-	t.Cleanup(ClearMasterKeyCache)
+	useFreshServerSecrets(t)
 
 	ciphertext, err := EncryptShopSecret("buyer@example.com", "buyer-email")
 	require.NoError(t, err)
@@ -63,9 +60,7 @@ func TestShopEmailNormalizationAndMasking(t *testing.T) {
 }
 
 func TestShopRecoveryCodeIsDeterministicPerGenerationAndExpiry(t *testing.T) {
-	t.Setenv("HEXLM_MASTER_SALT", base64.StdEncoding.EncodeToString([]byte("shop-recovery-test-master-salt")))
-	ClearMasterKeyCache()
-	t.Cleanup(ClearMasterKeyCache)
+	useFreshServerSecrets(t)
 
 	expiresAt := time.Date(2026, 8, 8, 12, 0, 0, 0, time.UTC)
 	first, err := DeriveShopRecoveryCode("order-1", "generation-1", expiresAt)

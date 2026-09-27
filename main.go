@@ -171,6 +171,7 @@ type runtimeOptions struct {
 	rollbackKeys      bool
 	rollbackPath      string
 	migrateKeys       bool
+	initSecrets       bool
 	port              string
 	portExplicitlySet bool
 }
@@ -186,6 +187,7 @@ func parseRuntimeOptions() runtimeOptions {
 	flag.BoolVar(&options.rollbackKeys, "rollback-keys", false, "回滚密钥")
 	flag.StringVar(&options.rollbackPath, "rollback-path", "", "回滚备份路径")
 	flag.BoolVar(&options.migrateKeys, "migrate-keys", false, "迁移现有密钥到加密存储")
+	flag.BoolVar(&options.initSecrets, "init-secrets", false, "生成服务端秘密文件（仅限库里还没有口令哈希和密文的部署）")
 	flag.StringVar(&options.port, "port", "8080", "服务端口")
 	flag.Parse()
 	flag.Visit(func(current *flag.Flag) {
@@ -197,6 +199,16 @@ func parseRuntimeOptions() runtimeOptions {
 }
 
 func runMaintenanceCommands(options runtimeOptions) bool {
+	if options.initSecrets {
+		runSecretsInit()
+		return true
+	}
+	if options.migrateKeys || options.rotateKeys || options.verifyKeys || options.rollbackKeys {
+		// The RSA private key file is sealed with the storage key.
+		if err := kit.LoadServerSecrets(); err != nil {
+			log.Fatalf("加载服务端秘密失败: %v", err)
+		}
+	}
 	if options.migrateKeys {
 		runKeyMigration()
 		return true
@@ -214,6 +226,21 @@ func runMaintenanceCommands(options runtimeOptions) bool {
 		return true
 	}
 	return false
+}
+
+// runSecretsInit writes a new secrets file for a deployment that never had one. It refuses to
+// replace an existing file, because every hash and ciphertext depends on the one already there.
+func runSecretsInit() {
+	path := config.GetSecretsFilePath()
+	if err := kit.InitServerSecretsFile(path); err != nil {
+		if errors.Is(err, kit.ErrServerSecretsFileExists) {
+			log.Fatalf("秘密文件已存在，拒绝覆盖: %s", path)
+		}
+		log.Fatalf("生成秘密文件失败: %v", err)
+	}
+	log.Printf("秘密文件已生成: %s", path)
+	log.Println("请把它备份到数据库备份以外的地方；丢失后口令无法验证、密文无法解密")
+	os.Exit(0)
 }
 
 func runKeyMigration() {
@@ -294,6 +321,9 @@ func initializeRuntime(installReady bool, pressureConfig pressuretest.Config, ru
 }
 
 func initializeInstalledRuntime(pressureConfig pressuretest.Config, runtimeFailures chan<- error) privatePressureListener {
+	if err := bootstrap.InitServerSecrets(); err != nil {
+		kit.SugaredLogger.Fatalf("[安全] 服务端秘密加载失败: %v", err)
+	}
 	if err := bootstrap.InitDataDirectories(); err != nil {
 		kit.SugaredLogger.Warnf("[数据] 数据目录创建失败: %v", err)
 	}

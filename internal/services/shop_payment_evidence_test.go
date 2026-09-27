@@ -17,21 +17,16 @@
 package services
 
 import (
-	"encoding/base64"
 	"testing"
 	"time"
 
 	"hexlm/database/models"
-	"hexlm/internal/kit"
 	"hexlm/payment"
 
 	"github.com/stretchr/testify/require"
 )
 
 func TestShopPaymentEvidenceIsBoundToImmutableChannelSnapshot(t *testing.T) {
-	t.Setenv("HEXLM_MASTER_SALT", base64.StdEncoding.EncodeToString([]byte("shop-payment-evidence-test-salt")))
-	kit.ClearMasterKeyCache()
-	t.Cleanup(kit.ClearMasterKeyCache)
 	now := time.Now().UTC()
 	channel := &models.PaymentChannel{ID: "snapshot-channel", Code: "wechat", Name: "Snapshot WeChat", Type: "online", Config: `{"mch_id":"snapshot-merchant"}`}
 	order := &models.Order{OrderID: "snapshot-order", OrderNo: "ORD-SNAPSHOT", AppID: "snapshot-app", Source: "shop", Status: models.OrderStatusPending, TotalAmount: 12.30}
@@ -63,9 +58,6 @@ func TestShopPaymentEvidenceIsBoundToImmutableChannelSnapshot(t *testing.T) {
 }
 
 func TestMarkShopPaymentInitializedRejectsExpiredProviderEntry(t *testing.T) {
-	t.Setenv("HEXLM_MASTER_SALT", base64.StdEncoding.EncodeToString([]byte("shop-payment-expiry-test-salt")))
-	kit.ClearMasterKeyCache()
-	t.Cleanup(kit.ClearMasterKeyCache)
 	db := setupShopPaymentFoundationsDB(t)
 	now := time.Now().UTC()
 	channel := &models.PaymentChannel{ID: "expired-entry-channel", Code: "alipay", Name: "Expired Entry", Type: "online", Config: `{}`}

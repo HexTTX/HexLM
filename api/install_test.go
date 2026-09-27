@@ -25,6 +25,7 @@ import (
 
 	"hexlm/config"
 	"hexlm/database/core"
+	"hexlm/internal/kit/kittest"
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
@@ -61,6 +62,7 @@ func TestGetInstallStatusReturnsConfiguredDatabasePath(t *testing.T) {
 }
 
 func TestSubmitInstallRejectsWeakAdminPassword(t *testing.T) {
+	kittest.IsolateServerSecrets(t)
 	gin.SetMode(gin.TestMode)
 
 	oldConfig := config.ConfigData
@@ -98,6 +100,7 @@ func TestSubmitInstallRejectsWeakAdminPassword(t *testing.T) {
 }
 
 func TestSubmitInstallAcceptsPostgresDatabaseType(t *testing.T) {
+	kittest.IsolateServerSecrets(t)
 	gin.SetMode(gin.TestMode)
 
 	oldConfig := config.ConfigData

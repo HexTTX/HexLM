@@ -153,6 +153,14 @@ func SubmitInstall(c *gin.Context) {
 		return
 	}
 
+	// Seeding already encrypts and hashes, so the secrets must exist before the database does.
+	// A file left by an interrupted install is reused; replacing it would orphan that data.
+	if err := kit.EnsureServerSecrets(); err != nil {
+		kit.Logger.Error("server secrets initialization failed during install", zap.Error(err))
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "服务端秘密文件生成失败，请检查配置目录的写权限"})
+		return
+	}
+
 	if err := core.CreateInstallPending(); err != nil {
 		kit.Logger.Error("failed to create install recovery marker", zap.Error(err))
 		c.JSON(http.StatusInternalServerError, gin.H{"error": installInitializationRetryMessage})

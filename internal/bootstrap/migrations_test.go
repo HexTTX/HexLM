@@ -17,7 +17,6 @@
 package bootstrap
 
 import (
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -26,6 +25,7 @@ import (
 	"hexlm/database/core"
 	"hexlm/database/models"
 	"hexlm/internal/kit"
+	"hexlm/internal/kit/kittest"
 
 	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/require"
@@ -282,24 +282,17 @@ func TestMigrateSensitiveCredentialStorageEncryptsLegacySystemCredentialsIdempot
 	require.Equal(t, firstMigrationValue, migrated.Value)
 }
 
-func TestMigrateSensitiveCredentialStorageLeavesLegacySystemCredentialUnchangedWithoutProductionMasterSalt(t *testing.T) {
+func TestMigrateSensitiveCredentialStorageLeavesLegacySystemCredentialUnchangedWithoutServerSecrets(t *testing.T) {
 	require.NoError(t, kit.InitLogger("", "error", false))
 	previousDB := core.DB
 	previousConfig := config.ConfigData
-	previousSalt, saltWasSet := os.LookupEnv("HEXLM_MASTER_SALT")
 	defer func() {
 		core.DB = previousDB
 		config.ConfigData = previousConfig
-		if saltWasSet {
-			require.NoError(t, os.Setenv("HEXLM_MASTER_SALT", previousSalt))
-		} else {
-			require.NoError(t, os.Unsetenv("HEXLM_MASTER_SALT"))
-		}
+		kittest.RestoreServerSecrets()
 	}()
 	config.ConfigData = config.DefaultConfig()
-	config.ConfigData.App.Environment = "production"
-	config.ConfigData.Preflight.Bypass = true
-	require.NoError(t, os.Unsetenv("HEXLM_MASTER_SALT"))
+	kit.ClearServerSecrets()
 
 	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)

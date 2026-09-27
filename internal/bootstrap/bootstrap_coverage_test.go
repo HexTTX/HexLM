@@ -82,7 +82,7 @@ func TestBootstrapInitGinModeAcceptsDebugAndRejectsUnknownValues(t *testing.T) {
 	require.Error(t, InitGinMode())
 }
 
-func TestBootstrapInitKeyPairAllowsDevelopmentWithoutMasterSalt(t *testing.T) {
+func TestBootstrapInitKeyPairSealsThePrivateKeyWithServerSecrets(t *testing.T) {
 	oldConfig := config.ConfigData
 	oldPath := config.ConfigPath
 	root := t.TempDir()
@@ -90,7 +90,6 @@ func TestBootstrapInitKeyPairAllowsDevelopmentWithoutMasterSalt(t *testing.T) {
 	config.ConfigData = config.DefaultConfig()
 	config.ConfigData.Database.Path = filepath.Join(root, "data", "hexlm.db")
 	config.ConfigData.App.Environment = "development"
-	t.Setenv("HEXLM_MASTER_SALT", "")
 	t.Cleanup(func() {
 		config.ConfigData = oldConfig
 		config.ConfigPath = oldPath
@@ -98,6 +97,7 @@ func TestBootstrapInitKeyPairAllowsDevelopmentWithoutMasterSalt(t *testing.T) {
 
 	require.NoError(t, InitDataDirectories())
 	require.NoError(t, InitKeyPair())
-	_, err := os.Stat(config.GetPrivateKeyPath())
+	privatePEM, err := os.ReadFile(config.GetPrivateKeyPath())
 	require.NoError(t, err)
+	require.Contains(t, string(privatePEM), "HEXLM ENCRYPTED RSA PRIVATE KEY")
 }

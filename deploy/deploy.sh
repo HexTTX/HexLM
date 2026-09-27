@@ -102,7 +102,6 @@ write_env_mysql() {
   set_env HEXLM_PORT "$port"
   set_env HEXLM_IMAGE "$image"
   set_env JWT_SECRET "$jwt_secret"
-  set_env HEXLM_MASTER_SALT "$master_salt"
   set_env DB_PASSWORD "$mysql_password"
   set_env HEXLM_MYSQL_ROOT_PASSWORD "$mysql_root_password"
   set_env HEXLM_MYSQL_PASSWORD "$mysql_password"
@@ -116,7 +115,6 @@ write_env_sqlite() {
   set_env HEXLM_PORT "$port"
   set_env HEXLM_IMAGE "$image"
   set_env JWT_SECRET "$jwt_secret"
-  set_env HEXLM_MASTER_SALT "$master_salt"
   write_proxy_env
 }
 
@@ -390,7 +388,6 @@ main() {
   fi
 
   jwt_secret="$(gen_secret)"
-  master_salt="$(gen_secret)"
 
   if [[ "$env_kind" == "mysql" ]]; then
     ask "MySQL root password" "$(gen_secret)" mysql_root_password
@@ -409,6 +406,7 @@ main() {
   fi
   success "HexLM is starting at http://${bind_host}:${port}"
   info "Logs: $compose --env-file .env -f $compose_file logs -f hexlm"
+  info "The installer writes /app/secrets/hexlm-secrets.json on its own volume; back it up apart from the database"
 }
 
 main "$@"

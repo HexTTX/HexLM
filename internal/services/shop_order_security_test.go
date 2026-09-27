@@ -18,7 +18,6 @@ package services
 
 import (
 	"context"
-	"encoding/base64"
 	"fmt"
 	"strings"
 	"sync"
@@ -26,7 +25,6 @@ import (
 	"time"
 
 	"hexlm/database/models"
-	"hexlm/internal/kit"
 
 	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/require"
@@ -35,12 +33,9 @@ import (
 
 func setupShopOrderSecurityTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
-	t.Setenv("HEXLM_MASTER_SALT", base64.StdEncoding.EncodeToString([]byte("shop-order-security-test-master-salt")))
-	kit.ClearMasterKeyCache()
 	db, err := gorm.Open(sqlite.Open("file:"+strings.ReplaceAll(t.Name(), "/", "-")+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
 	require.NoError(t, db.AutoMigrate(&models.ShopOrderAccess{}, &models.ShopOrderPasswordFailure{}, &models.ShopOrderSession{}))
-	t.Cleanup(kit.ClearMasterKeyCache)
 	return db
 }
 

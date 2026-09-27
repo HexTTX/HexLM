@@ -1,7 +1,6 @@
 package services
 
 import (
-	"encoding/base64"
 	"testing"
 
 	"hexlm/database/models"
@@ -13,7 +12,6 @@ import (
 
 func setupSenderConfigServiceDB(t *testing.T) *gorm.DB {
 	t.Helper()
-	t.Setenv("HEXLM_MASTER_SALT", base64.StdEncoding.EncodeToString([]byte("sender-config-service-test-salt")))
 	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
 	require.NoError(t, db.AutoMigrate(&models.App{}, &models.SystemConfig{}, &models.SenderConfig{}))

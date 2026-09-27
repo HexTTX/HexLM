@@ -34,8 +34,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-const keyPairTestMasterSalt = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY="
-
 func setupKeyPairStorageTest(t *testing.T) {
 	t.Helper()
 	previousConfig := config.ConfigData
@@ -46,8 +44,7 @@ func setupKeyPairStorageTest(t *testing.T) {
 	config.ConfigData = config.DefaultConfig()
 	config.ConfigPath = filepath.Join(tempDir, "config.yaml")
 	config.ConfigData.Database.Path = filepath.Join(tempDir, "data", "test.db")
-	t.Setenv("HEXLM_MASTER_SALT", keyPairTestMasterSalt)
-	ClearMasterKeyCache()
+	useFreshServerSecrets(t)
 	cachedPublicKey = nil
 	cachedPrivateKey = nil
 	t.Cleanup(func() {
@@ -55,7 +52,6 @@ func setupKeyPairStorageTest(t *testing.T) {
 		config.ConfigPath = previousPath
 		cachedPublicKey = previousPublicKey
 		cachedPrivateKey = previousPrivateKey
-		ClearMasterKeyCache()
 	})
 }
 

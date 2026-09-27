@@ -58,7 +58,7 @@ services:
       DB_AUTO_SEED: ${DB_AUTO_SEED:-false}
       LOG_LEVEL: ${LOG_LEVEL:-info}
       JWT_SECRET: ${JWT_SECRET:-}
-      HEXLM_MASTER_SALT: ${HEXLM_MASTER_SALT:-}
+      HEXLM_SECRETS_FILE: ${HEXLM_SECRETS_FILE:-/app/secrets/hexlm-secrets.json}
       REDIS_ENABLED: ${REDIS_ENABLED:-true}
       REDIS_REQUIRED: ${REDIS_REQUIRED:-true}
       REDIS_ADDR: ${REDIS_ADDR:-redis:6379}
@@ -66,6 +66,7 @@ services:
       REDIS_DB: ${REDIS_DB:-0}
     volumes:
       - hexlm-local-runtime:/app/runtime
+      - hexlm-local-secrets:/app/secrets
     depends_on:
       mysql:
         condition: service_healthy
@@ -129,6 +130,8 @@ networks:
 volumes:
   hexlm-local-runtime:
     name: hexlm-local_runtime
+  hexlm-local-secrets:
+    name: hexlm-local_secrets
   hexlm-local-mysql-data:
     name: hexlm-local_mysql_data
   hexlm-local-redis-data:

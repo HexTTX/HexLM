@@ -28,7 +28,6 @@ import (
 	"hexlm/internal/services"
 	"log"
 	"os"
-	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -89,12 +88,16 @@ func InitDataDirectories() error {
 	return os.MkdirAll(config.GetDataDir(), 0750)
 }
 
-// InitKeyPair 初始化 RSA 密钥对
+// InitServerSecrets activates the install-time secrets file; startup stops if it is missing.
+func InitServerSecrets() error {
+	return kit.LoadServerSecrets()
+}
+
+// InitKeyPair loads or creates the RSA key pair. The private key file is sealed with the
+// storage key, so this must run after InitServerSecrets.
 func InitKeyPair() error {
-	if strings.EqualFold(config.GetAppEnvironment(), "production") {
-		if err := kit.ValidateConfiguredMasterSalt(); err != nil {
-			return fmt.Errorf("production RSA key storage requires a valid master salt: %w", err)
-		}
+	if !kit.ServerSecretsLoaded() {
+		return fmt.Errorf("RSA key storage requires server secrets: %w", kit.ErrServerSecretsNotLoaded)
 	}
 	return kit.InitKeyPair()
 }
