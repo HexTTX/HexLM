@@ -106,7 +106,7 @@ func setupManualResetTestEnv(t *testing.T) *manualResetTestEnv {
 		UserID:               ownerID,
 		Name:                 "Manual Reset Test App",
 		Status:               "active",
-		EncryptionMode:       "stone",
+		EncryptionMode:       "plain",
 		SignKey:              "manual-reset-test-sign-key",
 		AuthMethods:          "manual",
 		ResetFailMaxAttempts: 2,

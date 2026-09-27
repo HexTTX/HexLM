@@ -15,6 +15,7 @@
  ******************************************************************************/
 
 <script setup lang="ts">
+import { computed } from 'vue';
 import { Ban, Clock, Eye, Globe, KeyRound, Mail, Monitor, MoreHorizontal, RefreshCw, Zap } from 'lucide-vue-next';
 import { Badge } from '@/components/ui/badge';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, TooltipDropdownMenuTriggerButton } from '@/components/ui/dropdown-menu';
@@ -41,6 +42,15 @@ const emit = defineEmits<{
     'toggle-ban': [user: LicenseUser];
     'toggle-mobile-summary': [userId: string];
 }>();
+
+const displayNetwork = computed(() => {
+    const hasCurrentSession = Boolean(props.user.current_session_ip?.trim());
+    return {
+        ip: hasCurrentSession ? props.user.current_session_ip : props.user.last_login_ip,
+        location: hasCurrentSession ? props.user.current_session_location : props.user.last_login_location,
+        carrier: hasCurrentSession ? props.user.current_session_carrier : props.user.last_login_carrier,
+    };
+});
 
 const handleRowClick = () => {
     if (props.isManageMode) {
@@ -76,9 +86,9 @@ const handleRowClick = () => {
             <div data-testid="user-desktop-region" class="hidden min-w-0 items-center justify-center gap-1 p-3 text-xs text-muted-foreground lg:flex lg:justify-center lg:py-2">
                 <Globe class="h-3.5 w-3.5 shrink-0" />
                 <IPLocationText
-                    :ip="user.last_login_ip"
-                    :location="user.last_login_location"
-                    :carrier="user.last_login_carrier"
+                    :ip="displayNetwork.ip"
+                    :location="displayNetwork.location"
+                    :carrier="displayNetwork.carrier"
                     location-only
                     class="px-0 py-0 font-sans text-xs"
                 />

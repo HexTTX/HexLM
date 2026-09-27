@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: database/core/scheduler_lease_coverage_test.go
+ *  Description: Supplementary coverage tests for scheduler_lease
+ *
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-08-26
+ *
+ *  Dependencies: none
+ *
+ *  Notes:
+ *    - (see code for details)
+ *
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 package core
 
 import (

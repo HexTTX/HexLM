@@ -1,5 +1,21 @@
 //go:build windows
 
+/******************************************************************************
+ *  File: api/system_windows_test.go
+ *  Description: Unit tests for system_windows
+ *
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-08-25
+ *
+ *  Dependencies: none
+ *
+ *  Notes:
+ *    - (see code for details)
+ *
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 package api
 
 import (

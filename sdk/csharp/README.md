@@ -76,7 +76,7 @@ client.Logout();
 
 | 模式 | 加密算法 | 密钥来源 |
 |---|---|---|
-| `plain` / `stone` | 无加密 | — |
+| `plain` | 无加密 | — |
 | `lightweight` | Blake3 derive-key + XOR | 宿主预置 VersionKey；GetConfig 不返回 version_key |
 | `static` | X25519 + AES-128-GCM | GetConfig 自动获取 consult_key |
 | `dynamic` | X25519 + AES-128-GCM (request/session 生命周期) | GetConfig 自动获取 consult_key |
@@ -227,7 +227,7 @@ if (result != XlmResult.Ok)
 
 ## X-Sign
 
-当加密模式不是 `plain`/`stone` 且 `SignKey` 非空时，SDK 自动写入 `X-Sign`：
+当加密模式不是 `plain` 且 `SignKey` 非空时，SDK 自动写入 `X-Sign`：
 
 ```
 Blake3(path + body + X-Timestamp + X-Nonce + SignKey)

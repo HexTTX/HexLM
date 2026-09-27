@@ -157,6 +157,25 @@ func TestGetClientConfigRejectsDisabledApp(t *testing.T) {
 	require.ErrorIs(t, err, ErrAppDisabled)
 }
 
+func TestGetClientConfigRejectsUnsupportedEncryptionMode(t *testing.T) {
+	cache := setupClientConfigCacheTest(t)
+	require.NoError(t, DB.Session(&gorm.Session{SkipHooks: true}).Create(&models.App{
+		AppID:          "app-invalid-config",
+		UserID:         "owner",
+		Name:           "Invalid Config",
+		Status:         "active",
+		EncryptionMode: "unsupported",
+	}).Error)
+
+	_, err := GetClientConfig("app-invalid-config")
+	require.ErrorIs(t, err, ErrAppDisabled)
+
+	cache.values[ClientConfigCachePrefix+"app-invalid-config"] = `{"encryption_mode":"stone"}`
+	_, err = GetClientConfig("app-invalid-config")
+	require.ErrorIs(t, err, ErrAppDisabled)
+	require.Contains(t, cache.deleted, ClientConfigCachePrefix+"app-invalid-config")
+}
+
 func TestVersionKeyAndVersionIDCacheRoundTripAndInvalidate(t *testing.T) {
 	cache := setupClientConfigCacheTest(t)
 	version := models.AppVersion{

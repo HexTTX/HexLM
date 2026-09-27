@@ -1,13 +1,29 @@
+/******************************************************************************
+ *  File: internal/services/client_auth_registration.go
+ *  Description: Client auth license user registration with validation and duplicate handling
+ *
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-08-27
+ *
+ *  Dependencies: none
+ *
+ *  Notes:
+ *    - (see code for details)
+ *
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 package services
 
 import (
 	"errors"
 	"fmt"
 	"hexlm/database/models"
+	"hexlm/internal/kit"
 	"strings"
 	"time"
 
-	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
 )
 
@@ -25,12 +41,12 @@ func (s *ClientAuthService) RegisterLicenseUser(input RegisterLicenseUserInput) 
 		return nil, err
 	}
 
-	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(input.Password), bcrypt.DefaultCost)
+	hashedPassword, err := kit.HashPassword(input.Password)
 	if err != nil {
 		return nil, err
 	}
 
-	user := newRegisteredLicenseUser(input, string(hashedPassword), giftOpen)
+	user := newRegisteredLicenseUser(input, hashedPassword, giftOpen)
 	if err := s.db.Transaction(func(tx *gorm.DB) error {
 		return registerLicenseUserInTransaction(tx, input, &user, giftOpen)
 	}); err != nil {

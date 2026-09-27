@@ -106,7 +106,8 @@ func InitDatabase() error {
 
 // InitCache 初始化缓存
 func InitCache() {
-	// core.InitCache also initializes kit.GlobalCache and adapts core cache callers.
+	// core.InitCache also initializes the shared cache runtime and adapts core
+	// cache callers.
 	core.InitCache()
 	kit.SetRateLimiterRedisClient(core.RedisClient, core.RedisEnabled, config.IsRedisRequired())
 }
@@ -140,9 +141,10 @@ func InitAlert() {
 		DedupWindow: time.Duration(config.GetAlertDedupWindow()) * time.Second,
 		SendTimeout: time.Duration(config.GetAlertSendTimeout()) * time.Second,
 	})
-	if core.DB != nil {
+	db := core.ActiveDB()
+	if db != nil {
 		alert.ConfigureOutbox(systemWebhookAlertOutbox{
-			service: services.NewSystemWebhookService(core.DB),
+			service: services.NewSystemWebhookService(db),
 		})
 	}
 }
@@ -153,7 +155,8 @@ func InitQueue() error {
 	driver := config.GetQueueDriver()
 	workers := config.GetQueueWorkers()
 	size := config.GetQueueSize()
-	if err := queue.Init(driver, core.DB, workers, size); err != nil {
+	db := core.ActiveDB()
+	if err := queue.Init(driver, db, workers, size); err != nil {
 		return fmt.Errorf("queue initialization failed: %w", err)
 	}
 	// 注册队列处理器，使告警与客户端登录日志发送走队列

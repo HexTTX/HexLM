@@ -25,7 +25,6 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { cn } from '@/lib/utils';
 import { formatDateTime } from '@/utils/formatters';
 import {
-    AlertCircle,
     Calendar,
     CheckCircle2,
     Clock,
@@ -38,6 +37,7 @@ import {
     Timer,
     Users,
     X,
+    XCircle,
 } from 'lucide-vue-next';
 
 type ScheduledTaskStatus = 'pending' | 'sending' | 'completed' | 'failed' | 'paused';
@@ -96,7 +96,7 @@ const taskStatusConfig = {
     pending: { label: '等待中', icon: Timer, color: 'text-amber-500', bg: 'bg-amber-500/10' },
     sending: { label: '发送中', icon: Rocket, color: 'text-blue-500', bg: 'bg-blue-500/10' },
     completed: { label: '已完成', icon: CheckCircle2, color: 'text-green-500', bg: 'bg-green-500/10' },
-    failed: { label: '失败', icon: AlertCircle, color: 'text-red-500', bg: 'bg-red-500/10' },
+    failed: { label: '失败', icon: XCircle, color: 'text-red-500', bg: 'bg-red-500/10' },
     paused: { label: '已暂停', icon: Pause, color: 'text-muted-foreground', bg: 'bg-muted' },
 };
 
@@ -133,7 +133,7 @@ const getCategoryLabel = (category: string) => {
                         <CheckCircle2 class="w-3 h-3 mr-1" /> {{ props.stats.completed }}
                     </span>
                     <span v-if="props.stats.failed > 0" class="flex items-center text-red-500">
-                        <AlertCircle class="w-3 h-3 mr-1" /> {{ props.stats.failed }}
+                        <XCircle class="w-3 h-3 mr-1" /> {{ props.stats.failed }}
                     </span>
                 </div>
                 <Button variant="outline" size="sm" class="h-8 shrink-0 text-xs" :disabled="props.loading" @click="emit('refresh')">
@@ -209,7 +209,7 @@ const getCategoryLabel = (category: string) => {
                                     <CheckCircle2 class="w-3.5 h-3.5 mr-1" /> 任务执行成功
                                 </div>
                                 <div v-if="task.status === 'failed'" class="flex items-center text-xs text-red-500">
-                                    <AlertCircle class="w-3.5 h-3.5 mr-1" /> 发送失败，进度 {{ Math.round(task.progress) }}%
+                                    <XCircle class="w-3.5 h-3.5 mr-1" /> 发送失败，进度 {{ Math.round(task.progress) }}%
                                 </div>
                             </div>
 

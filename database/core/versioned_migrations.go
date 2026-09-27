@@ -87,6 +87,7 @@ const (
 	lineRiskLevelMigrationVersion                           int64 = 48
 	lineRebindSettingsMigrationVersion                      int64 = 49
 	billingModePointsMigrationVersion                       int64 = 50
+	legacyEncryptionModesMigrationVersion                   int64 = 54
 	shopProductMaximumQuantityMigrationVersion              int64 = 32
 )
 

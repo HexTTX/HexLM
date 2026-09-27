@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: api/date_filters.go
+ *  Description: Shared query date-range parsing for API list endpoints
+ *
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-08-23
+ *
+ *  Dependencies: none
+ *
+ *  Notes:
+ *    - (see code for details)
+ *
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 package api
 
 import (

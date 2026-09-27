@@ -248,6 +248,7 @@ func TestAdminCardServiceBatchStatusOperations(t *testing.T) {
 	cards := []models.Card{
 		{CardID: "card-unused", AppID: "app-1", Code: "UNUSED", Type: "month", Status: models.CardStatusUnused},
 		{CardID: "card-used", AppID: "app-1", Code: "USED", Type: "month", Status: models.CardStatusBound, UsedBy: &usedBy},
+		{CardID: "card-recharged", AppID: "app-1", Code: "RECHARGED", Type: "month", Status: models.CardStatusRecharged},
 		{CardID: "card-expired", AppID: "app-1", Code: "EXPIRED", Type: "month", Status: models.CardStatusExpired},
 		{CardID: "card-disabled", AppID: "app-1", Code: "DISABLED", Type: "month", Status: models.CardStatusDisabled},
 	}
@@ -274,6 +275,11 @@ func TestAdminCardServiceBatchStatusOperations(t *testing.T) {
 	card, err = service.GetCardByID("card-used")
 	require.NoError(t, err)
 	require.Equal(t, models.CardStatusDisabled, card.Status)
+
+	invalidDisable, err := service.FindInvalidDisableCards([]string{"card-recharged", "card-unused"})
+	require.NoError(t, err)
+	require.Len(t, invalidDisable, 1)
+	require.Equal(t, "card-recharged", invalidDisable[0].CardID)
 
 	invalid, err := service.FindInvalidEnableCards([]string{"card-expired", "card-disabled"})
 	require.NoError(t, err)

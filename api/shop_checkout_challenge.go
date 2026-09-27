@@ -111,10 +111,11 @@ type shopCheckoutChallengeVerifyRequest struct {
 }
 
 func shopCheckoutCache() (*kit.CacheManager, error) {
-	if kit.GlobalCache == nil {
+	cache := kit.GlobalCacheManager()
+	if cache == nil {
 		return nil, errShopCheckoutProtectionDown
 	}
-	return kit.GlobalCache, nil
+	return cache, nil
 }
 
 func shopCheckoutScopeFor(c *gin.Context, appID, productID, normalizedEmail string, amountMinor int64, quantity int) (shopCheckoutScope, error) {

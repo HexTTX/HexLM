@@ -50,6 +50,7 @@ func GetOperationLogs(c *gin.Context) {
 	scope := c.Query("scope")
 	module := c.Query("module")
 	action := c.Query("action")
+	actionGroup := c.Query("action_group")
 	level := c.Query("level")
 	keyword := c.Query("keyword")
 	startDate := c.Query("start_date")
@@ -66,14 +67,15 @@ func GetOperationLogs(c *gin.Context) {
 
 	userID, _ := getUserID(c)
 	result, err := serviceProvider().LogManagement().ListOperationLogs(userID, services.OperationLogFilters{
-		AppID:     appID,
-		Scope:     scope,
-		Module:    module,
-		Action:    action,
-		Level:     level,
-		Keyword:   keyword,
-		StartDate: startDate,
-		EndDate:   endDate,
+		AppID:       appID,
+		Scope:       scope,
+		Module:      module,
+		Action:      action,
+		ActionGroup: actionGroup,
+		Level:       level,
+		Keyword:     keyword,
+		StartDate:   startDate,
+		EndDate:     endDate,
 	}, page, pageSize)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "查询失败"})

@@ -49,7 +49,7 @@ function setMode(value: 'light' | 'dark'): void {
 <template>
   <header
     :data-testid="testId"
-    class="app-shell-panel relative z-navigation h-12 shrink-0 border-b border-border bg-card backdrop-blur"
+    class="app-shell-panel relative z-navigation h-12 shrink-0 border-b border-border"
   >
     <div data-testid="shop-header-frame" class="mx-auto flex h-full w-full max-w-[1320px] items-stretch px-4">
       <button

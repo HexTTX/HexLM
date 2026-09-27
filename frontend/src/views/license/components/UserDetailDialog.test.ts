@@ -150,6 +150,21 @@ describe('UserDetailDialog', () => {
     expect(wrapper.emitted('update:open')?.[0]).toEqual([false])
   })
 
+  it('prefers current session network metadata over the last login value', () => {
+    const wrapper = mountDetailDialog({
+      user: {
+        ...user,
+        current_session_ip: '127.0.0.1',
+        current_session_location: '内网地址',
+        current_session_carrier: ''
+      }
+    })
+
+    const network = wrapper.get('[data-testid="user-detail-device-last-login-ip"]')
+    expect(network.text()).toContain('127.0.0.1 [内网地址]')
+    expect(network.text()).not.toContain('广西玉林')
+  })
+
   it('shows the permanent entitlement instead of a zero time balance', () => {
     const wrapper = mountDetailDialog({ user: { ...user, balance_time: 0, is_permanent: true } })
 

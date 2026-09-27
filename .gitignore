@@ -133,3 +133,4 @@ build-x86/
 sdk/csharp/**/bin/
 sdk/csharp/**/obj/
 coverage
+coverage-debug

@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: api/system/routes.go
+ *  Description: Route registration for administrative system routes
+ *
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-08-27
+ *
+ *  Dependencies: none
+ *
+ *  Notes:
+ *    - (see code for details)
+ *
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 // Package system owns registration of administrative system routes.
 package system
 

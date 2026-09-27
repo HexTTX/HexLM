@@ -1330,6 +1330,7 @@ const exportCards = async () => {
                                             <Eye class="h-4 w-4" />
                                         </TooltipButton>
                                         <TooltipButton
+                                            v-if="card.status !== 'recharged'"
                                             data-testid="card-toggle-status-button"
                                             :label="card.status === 'disabled' ? '启用卡密' : '禁用卡密'"
                                             variant="ghost"

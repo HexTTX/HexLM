@@ -83,6 +83,10 @@ logging:
     max_age: 30
     compress: true
     dir: logs
+audit_log:
+    # 数据库登录/注册审计日志保留天数；0 使用默认 90 天，负数停用清理。
+    retention_days: 90
+    cleanup_interval: 86400
 cors:
     enabled: true
     origins:
@@ -115,7 +119,7 @@ security_preflight:
     bypass_reason: ""
 app:
     name: HexLM
-    version: 3.2.0
+    version: 3.7.5
     environment: production
     id_prefix: Hex
     defaults:
@@ -133,6 +137,8 @@ app:
         cloud_enabled: true
 password:
     min_length: 8
+    # 新生成密码的 bcrypt cost；缺省或非法值使用 10。
+    bcrypt_cost: 10
     require_upper: true
     require_lower: true
     require_digit: true

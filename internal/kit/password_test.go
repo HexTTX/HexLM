@@ -17,9 +17,11 @@
 package kit
 
 import (
+	"hexlm/config"
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"golang.org/x/crypto/bcrypt"
 )
 
 func TestValidateAccountPasswordPolicy(t *testing.T) {
@@ -45,4 +47,30 @@ func TestValidateAccountPasswordPolicy(t *testing.T) {
 			require.Equal(t, AccountPasswordPolicyDescription, err.Error())
 		})
 	}
+}
+
+func TestHashPasswordUsesConfiguredBcryptCost(t *testing.T) {
+	previous := config.ConfigData
+	config.ConfigData = config.DefaultConfig()
+	config.ConfigData.Password.BcryptCost = bcrypt.MinCost
+	t.Cleanup(func() { config.ConfigData = previous })
+
+	hash, err := HashPassword("Secret123")
+	require.NoError(t, err)
+	cost, err := bcrypt.Cost([]byte(hash))
+	require.NoError(t, err)
+	require.Equal(t, bcrypt.MinCost, cost)
+}
+
+func TestGenerateBcryptHashFallsBackForInvalidConfiguredCost(t *testing.T) {
+	previous := config.ConfigData
+	config.ConfigData = config.DefaultConfig()
+	config.ConfigData.Password.BcryptCost = bcrypt.MaxCost + 1
+	t.Cleanup(func() { config.ConfigData = previous })
+
+	hash, err := GenerateBcryptHash([]byte("value"))
+	require.NoError(t, err)
+	cost, err := bcrypt.Cost(hash)
+	require.NoError(t, err)
+	require.Equal(t, bcrypt.DefaultCost, cost)
 }

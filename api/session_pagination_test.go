@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: api/session_pagination_test.go
+ *  Description: Unit tests for session_pagination
+ *
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-08-24
+ *
+ *  Dependencies: none
+ *
+ *  Notes:
+ *    - (see code for details)
+ *
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 package api
 
 import (

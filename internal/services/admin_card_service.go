@@ -53,7 +53,7 @@ type AdminCardStats struct {
 	Expired int64
 }
 
-// AdminCardInvalidStatus 无法启用的卡密状态。
+// AdminCardInvalidStatus 无法执行状态操作的卡密状态。
 type AdminCardInvalidStatus struct {
 	CardID string
 	Status string
@@ -447,6 +447,18 @@ func (s *AdminCardService) DisableCards(cardIDs []string) error {
 	}
 	invalidateClientQueryCardCaches(cards)
 	return nil
+}
+
+// FindInvalidDisableCards 查询不允许禁用的卡密。
+func (s *AdminCardService) FindInvalidDisableCards(cardIDs []string) ([]AdminCardInvalidStatus, error) {
+	var invalidCards []AdminCardInvalidStatus
+	if err := s.db.Model(&models.Card{}).
+		Where(cardIDAndStatusInPredicate, cardIDs, []string{models.CardStatusRecharged}).
+		Select("card_id, status").
+		Find(&invalidCards).Error; err != nil {
+		return nil, err
+	}
+	return invalidCards, nil
 }
 
 // CountUsedCards 统计已被使用的卡密数量。

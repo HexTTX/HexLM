@@ -250,6 +250,7 @@ func GetRegionDistribution(c *gin.Context) {
 	appIDsParam := c.Query("app_ids")
 	period := c.DefaultQuery("period", "24h")
 	scope := c.DefaultQuery("scope", "domestic")
+	province := c.Query("province")
 
 	var appIDs []string
 	if appIDsParam != "" {
@@ -261,7 +262,7 @@ func GetRegionDistribution(c *gin.Context) {
 		return
 	}
 
-	result, err := serviceProvider().Dashboard().WithContext(c.Request.Context()).GetRegionDistribution(appIDs, period, scope, time.Now())
+	result, err := serviceProvider().Dashboard().WithContext(c.Request.Context()).GetRegionDistribution(appIDs, period, scope, time.Now(), province)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": dashboardRegionStatsLoadError})
 		return
@@ -279,6 +280,7 @@ func GetAgentRegionDistribution(c *gin.Context) {
 	appIDsParam := c.Query("app_ids")
 	period := c.DefaultQuery("period", "24h")
 	scope := c.DefaultQuery("scope", "domestic")
+	province := c.Query("province")
 
 	appIDs, err := filterAgentAppIDs(agent, appIDsParam)
 	if err != nil {
@@ -286,7 +288,7 @@ func GetAgentRegionDistribution(c *gin.Context) {
 		return
 	}
 
-	result, err := serviceProvider().Dashboard().WithContext(c.Request.Context()).GetRegionDistribution(appIDs, period, scope, time.Now())
+	result, err := serviceProvider().Dashboard().WithContext(c.Request.Context()).GetRegionDistribution(appIDs, period, scope, time.Now(), province)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": dashboardRegionStatsLoadError})
 		return

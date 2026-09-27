@@ -34,7 +34,7 @@ const mcpRoutePath = "/mcp"
 // registerMCPRoutes installs the authenticated Streamable HTTP endpoint before
 // static SPA fallback registration.
 func registerMCPRoutes(r *gin.Engine) {
-	registerMCPRoutesWithDatabase(r, core.DB)
+	registerMCPRoutesWithDatabase(r, core.ActiveDB())
 }
 
 func registerMCPRoutesWithDatabase(r *gin.Engine, db *gorm.DB) {

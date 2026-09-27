@@ -34,12 +34,13 @@ func clientQueryCacheInvalidationContext() (context.Context, context.CancelFunc)
 }
 
 func invalidateClientQueryAccountCache(appID, username string) {
-	if kit.GlobalCache == nil || appID == "" || username == "" {
+	cache := kit.GlobalCacheManager()
+	if cache == nil || appID == "" || username == "" {
 		return
 	}
 	ctx, cancel := clientQueryCacheInvalidationContext()
 	defer cancel()
-	if err := kit.GlobalCache.Delete(ctx, fmt.Sprintf("account:%s:%s", appID, username)); err != nil && kit.Logger != nil {
+	if err := cache.Delete(ctx, fmt.Sprintf("account:%s:%s", appID, username)); err != nil && kit.Logger != nil {
 		kit.Logger.Warn("cache invalidation failed", zap.String("key", "account:"+appID+":"+username), zap.Error(err))
 	}
 }
@@ -51,12 +52,13 @@ func invalidateClientQueryAccountCaches(users []models.LicenseUser) {
 }
 
 func invalidateClientQueryCardCache(appID, code string) {
-	if kit.GlobalCache == nil || appID == "" || code == "" {
+	cache := kit.GlobalCacheManager()
+	if cache == nil || appID == "" || code == "" {
 		return
 	}
 	ctx, cancel := clientQueryCacheInvalidationContext()
 	defer cancel()
-	if err := kit.GlobalCache.Delete(ctx, fmt.Sprintf("card:%s:%s", appID, code)); err != nil && kit.Logger != nil {
+	if err := cache.Delete(ctx, fmt.Sprintf("card:%s:%s", appID, code)); err != nil && kit.Logger != nil {
 		kit.Logger.Warn("cache invalidation failed", zap.String("key", "card:"+appID+":"+code), zap.Error(err))
 	}
 }

@@ -26,7 +26,6 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"go.uber.org/zap"
-	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
 	"hexlm/database/core"
 	"hexlm/database/models"
@@ -276,7 +275,7 @@ func CreateAgent(c *gin.Context) {
 		Remark:         req.Remark,
 	}
 
-	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+	hashedPassword, err := kit.HashPassword(password)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "密码处理失败"})
 		return
@@ -379,7 +378,7 @@ func buildAgentIdentityUpdates(req UpdateAgentRequest, agentService *services.Ad
 	if err := kit.ValidateAccountPassword(password); err != nil {
 		return nil, http.StatusBadRequest, err.Error(), nil
 	}
-	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+	hashedPassword, err := kit.HashPassword(password)
 	if err != nil {
 		return nil, http.StatusInternalServerError, "密码处理失败", err
 	}

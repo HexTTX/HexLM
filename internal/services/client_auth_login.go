@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: internal/services/client_auth_login.go
+ *  Description: Client auth account login check, failure recording, and finalization
+ *
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-08-27
+ *
+ *  Dependencies: none
+ *
+ *  Notes:
+ *    - (see code for details)
+ *
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 package services
 
 import (

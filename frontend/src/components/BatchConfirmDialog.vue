@@ -36,10 +36,14 @@ withDefaults(defineProps<{
     objectLabel?: string;
     contentClass?: string;
     dataTestId?: string;
+    headerMetaLabel?: string;
+    headerMetaValue?: string | number;
+    headerMetaUnit?: string;
 }>(), {
     objectLabel: '个用户',
     contentClass: 'max-w-[520px] sm:p-6',
     dataTestId: 'batch-confirm',
+    headerMetaUnit: '',
 });
 
 const emit = defineEmits<{
@@ -51,14 +55,26 @@ const emit = defineEmits<{
 <template>
     <Dialog :open="open" @update:open="emit('update:open', $event)">
         <DialogContent :data-testid="`${dataTestId}-dialog`" :class="contentClass">
-            <DialogHeader class="sm:border-b sm:pb-4">
-                <DialogTitle :data-testid="`${dataTestId}-title`" class="flex items-center" :class="action?.color">
-                    <component :is="action?.icon" class="w-5 h-5 mr-2" />
-                    确认{{ action?.label }}
-                </DialogTitle>
-                <DialogDescription>
-                    确定要对 {{ selectedCount }} {{ objectLabel }}执行{{ action?.label }}操作
-                </DialogDescription>
+            <DialogHeader class="sm:border-b sm:pb-4" :class="headerMetaLabel && headerMetaValue !== undefined ? 'sm:flex-row sm:items-end sm:justify-between sm:gap-x-4' : ''">
+                <div class="min-w-0">
+                    <DialogTitle :data-testid="`${dataTestId}-title`" class="flex items-center" :class="action?.color">
+                        <component :is="action?.icon" class="w-5 h-5 mr-2" />
+                        确认{{ action?.label }}
+                    </DialogTitle>
+                    <DialogDescription>
+                        确定要对 {{ selectedCount }} {{ objectLabel }}执行{{ action?.label }}操作
+                    </DialogDescription>
+                </div>
+                <div
+                    v-if="headerMetaLabel && headerMetaValue !== undefined"
+                    :data-testid="`${dataTestId}-header-meta`"
+                    class="shrink-0 self-end whitespace-nowrap text-sm sm:pb-0.5"
+                >
+                    <span class="text-xs text-muted-foreground">{{ headerMetaLabel }}</span>
+                    <span class="ml-1 font-bold tabular-nums text-orange-600">
+                        {{ headerMetaValue }}<span v-if="headerMetaUnit" class="ml-0.5">{{ headerMetaUnit }}</span>
+                    </span>
+                </div>
             </DialogHeader>
             <div class="flex flex-col gap-3 text-sm text-muted-foreground sm:flex-row sm:items-center sm:gap-4">
                 <div :data-testid="`${dataTestId}-panel`" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 sm:space-y-1 sm:rounded-none sm:border-0 sm:bg-transparent sm:px-0 sm:py-0">

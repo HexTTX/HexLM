@@ -16,7 +16,7 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { AlertCircle, ArrowLeft, Eye, EyeOff, Loader2, Minus, Plus, ShoppingCart, Tag } from 'lucide-vue-next'
+import { XCircle, ArrowLeft, Eye, EyeOff, Loader2, Minus, Plus, ShoppingCart, Tag } from 'lucide-vue-next'
 import { useRoute } from 'vue-router'
 import { Button, TooltipButton } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -146,7 +146,7 @@ function closeCard(): void {
         <ListLoadingState v-if="loadingProduct && !product" data-testid="shop-checkout-loading" class="min-h-[220px]" />
 
         <div v-else-if="!product" class="flex min-h-[220px] flex-col items-center justify-center text-center">
-          <AlertCircle class="mb-3 h-9 w-9 text-muted-foreground" />
+          <XCircle class="mb-3 h-9 w-9 text-muted-foreground" />
           <h3 class="text-base font-semibold">暂时无法继续结算</h3>
           <p data-testid="shop-checkout-product-error" class="mt-2 text-sm text-muted-foreground">{{ productError || '商品信息不可用，请返回商城重新选择。' }}</p>
           <Button class="mt-4" variant="outline" @click="closeCard">返回商城</Button>

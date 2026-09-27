@@ -27,7 +27,6 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
-	"golang.org/x/crypto/bcrypt"
 	"hexlm/database/models"
 	"hexlm/internal/kit"
 	"hexlm/internal/services"
@@ -41,6 +40,7 @@ const (
 	licenseUserNotFoundOrDenied   = "用户不存在或无权访问"
 	licenseUserInputError         = "请检查输入的参数是否正确"
 	licenseUserOperationError     = "操作失败"
+	licenseUserNoEligibleUsers    = "没有可增加时长的用户"
 	licenseUserResetCodeError     = "生成重置码失败"
 	licenseUserListLoadError      = "获取用户列表失败"
 	licenseUserStatsLoadError     = "获取用户统计失败"
@@ -50,8 +50,12 @@ const (
 // licenseUserToDTO 将 LicenseUser 转换为安全的响应 DTO
 // 使用明确的字段映射，防止敏感数据（如 PasswordHash）泄露
 func licenseUserToDTO(user models.LicenseUser) gin.H {
+	return licenseUserToDTOWithSession(user, nil)
+}
+
+func licenseUserToDTOWithSession(user models.LicenseUser, currentSession *services.LicenseUserSessionNetwork) gin.H {
 	lastLoginIPMetadata := services.ResolveIPDisplayMetadata(user.LastLoginIP)
-	return gin.H{
+	dto := gin.H{
 		"id":                  user.UserID,
 		"app_id":              user.AppID,
 		"agent_id":            user.AgentID,
@@ -75,20 +79,70 @@ func licenseUserToDTO(user models.LicenseUser) gin.H {
 		"created_at":          user.CreatedAt,
 		"updated_at":          user.UpdatedAt,
 	}
+	if currentSession != nil && strings.TrimSpace(currentSession.IP) != "" {
+		currentSessionMetadata := services.ResolveIPDisplayMetadata(currentSession.IP)
+		dto["current_session_ip"] = currentSession.IP
+		dto["current_session_location"] = currentSessionMetadata.Location
+		dto["current_session_carrier"] = currentSessionMetadata.Carrier
+	}
+	return dto
 }
 
 func hashLicenseUserPassword(password string) (string, error) {
-	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+	hashedPassword, err := kit.HashPassword(password)
 	if err != nil {
 		return "", err
 	}
-	return string(hashedPassword), nil
+	return hashedPassword, nil
 }
 
 // LicenseUserListResponse 用户列表响应
 type LicenseUserListResponse struct {
-	Total int64                `json:"total"`
-	Items []models.LicenseUser `json:"items"`
+	Total int64                 `json:"total"`
+	Items []LicenseUserListItem `json:"items"`
+}
+
+// LicenseUserListItem is the safe list representation of a license user.
+// It preserves the model fields while adding last-login and current-session display metadata.
+type LicenseUserListItem struct {
+	models.LicenseUser
+	LastLoginLocation      string `json:"last_login_location"`
+	LastLoginCarrier       string `json:"last_login_carrier"`
+	CurrentSessionIP       string `json:"current_session_ip,omitempty"`
+	CurrentSessionLocation string `json:"current_session_location,omitempty"`
+	CurrentSessionCarrier  string `json:"current_session_carrier,omitempty"`
+}
+
+func licenseUserToListItem(user models.LicenseUser) LicenseUserListItem {
+	return licenseUserToListItemWithSession(user, nil)
+}
+
+func licenseUserToListItemWithSession(user models.LicenseUser, currentSession *services.LicenseUserSessionNetwork) LicenseUserListItem {
+	metadata := services.ResolveIPDisplayMetadata(user.LastLoginIP)
+	item := LicenseUserListItem{
+		LicenseUser:       user,
+		LastLoginLocation: metadata.Location,
+		LastLoginCarrier:  metadata.Carrier,
+	}
+	if currentSession != nil && strings.TrimSpace(currentSession.IP) != "" {
+		item.CurrentSessionIP = currentSession.IP
+		currentSessionMetadata := services.ResolveIPDisplayMetadata(currentSession.IP)
+		item.CurrentSessionLocation = currentSessionMetadata.Location
+		item.CurrentSessionCarrier = currentSessionMetadata.Carrier
+	}
+	return item
+}
+
+func licenseUsersToListItemsWithSessions(users []models.LicenseUser, currentSessions map[string]services.LicenseUserSessionNetwork) []LicenseUserListItem {
+	items := make([]LicenseUserListItem, 0, len(users))
+	for _, user := range users {
+		var currentSession *services.LicenseUserSessionNetwork
+		if network, ok := currentSessions[user.UserID]; ok {
+			currentSession = &network
+		}
+		items = append(items, licenseUserToListItemWithSession(user, currentSession))
+	}
+	return items
 }
 
 // GetLicenseUsers 获取授权用户列表
@@ -131,7 +185,7 @@ func GetLicenseUsers(c *gin.Context) {
 			return
 		}
 		if len(appIDs) == 0 {
-			c.JSON(http.StatusOK, LicenseUserListResponse{Total: 0, Items: []models.LicenseUser{}})
+			c.JSON(http.StatusOK, LicenseUserListResponse{Total: 0, Items: []LicenseUserListItem{}})
 			return
 		}
 	}
@@ -148,10 +202,15 @@ func GetLicenseUsers(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": licenseUserListLoadError})
 		return
 	}
+	currentSessions, err := service.LatestSessionNetworks(result.Items)
+	if err != nil {
+		kit.Logger.Error("获取用户当前会话网络信息失败", zap.Error(err))
+		currentSessions = nil
+	}
 
 	c.JSON(http.StatusOK, LicenseUserListResponse{
 		Total: result.Total,
-		Items: result.Items,
+		Items: licenseUsersToListItemsWithSessions(result.Items, currentSessions),
 	})
 }
 
@@ -232,7 +291,16 @@ func GetLicenseUser(c *gin.Context) {
 	} else {
 		user.Status = effectiveStatus
 	}
-	c.JSON(http.StatusOK, licenseUserToDTO(*user))
+	currentSessions, err := service.LatestSessionNetworks([]models.LicenseUser{*user})
+	if err != nil {
+		kit.Logger.Error("获取用户当前会话网络信息失败", zap.String("user_id", user.UserID), zap.Error(err))
+		currentSessions = nil
+	}
+	var currentSession *services.LicenseUserSessionNetwork
+	if network, ok := currentSessions[user.UserID]; ok {
+		currentSession = &network
+	}
+	c.JSON(http.StatusOK, licenseUserToDTOWithSession(*user, currentSession))
 }
 
 // CreateLicenseUserRequest 创建用户请求
@@ -589,12 +657,17 @@ func BatchUpdateLicenseUsers(c *gin.Context) {
 		return
 	}
 
-	if err := service.BatchUpdateLicenseUsers(stringIDs, req.Action, req.Value); err != nil {
+	updatedCount, err := service.BatchUpdateLicenseUsersWithCount(stringIDs, req.Action, req.Value)
+	if err != nil {
 		if err == services.ErrLicenseUserManagementUnknownAction {
 			kit.Logger.Warn("批量操作用户失败：未知操作",
 				zap.String("action", req.Action),
 				zap.Int("count", len(stringIDs)))
 			c.JSON(http.StatusBadRequest, gin.H{"error": "未知操作"})
+			return
+		}
+		if errors.Is(err, services.ErrLicenseUserManagementNoEligibleUsers) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": licenseUserNoEligibleUsers})
 			return
 		}
 
@@ -617,51 +690,51 @@ func BatchUpdateLicenseUsers(c *gin.Context) {
 	switch req.Action {
 	case "ban":
 		kit.Logger.Warn("批量操作用户成功：封禁",
-			zap.Int("count", len(stringIDs)))
+			zap.Int("count", updatedCount))
 	case "unban":
 		kit.Logger.Info("批量操作用户成功：解封",
-			zap.Int("count", len(stringIDs)))
+			zap.Int("count", updatedCount))
 	case "set_expired":
 		kit.Logger.Info("批量操作用户成功：设为过期",
-			zap.Int("count", len(stringIDs)))
+			zap.Int("count", updatedCount))
 	case "hide":
 		kit.Logger.Info("批量操作用户成功：隐藏",
-			zap.Int("count", len(stringIDs)))
+			zap.Int("count", updatedCount))
 	case "unhide":
 		kit.Logger.Info("批量操作用户成功：恢复显示",
-			zap.Int("count", len(stringIDs)))
+			zap.Int("count", updatedCount))
 	case "delete":
 		kit.Logger.Warn("批量删除用户成功",
-			zap.Int("count", len(stringIDs)))
+			zap.Int("count", updatedCount))
 	case "add_time":
 		kit.Logger.Info("批量操作用户成功：增加时长",
-			zap.Int("count", len(stringIDs)),
+			zap.Int("count", updatedCount),
 			zap.Int("minutes", req.Value))
 	case "add_points":
 		kit.Logger.Info("批量操作用户成功：增加点数",
-			zap.Int("count", len(stringIDs)),
+			zap.Int("count", updatedCount),
 			zap.Int("points", req.Value))
 	case "deduct_time":
 		kit.Logger.Info("批量操作用户成功：扣除时长",
-			zap.Int("count", len(stringIDs)),
+			zap.Int("count", updatedCount),
 			zap.Int("minutes", req.Value))
 	case "deduct_points":
 		kit.Logger.Info("批量操作用户成功：扣除点数",
-			zap.Int("count", len(stringIDs)),
+			zap.Int("count", updatedCount),
 			zap.Int("points", req.Value))
 	case "freeze":
 		kit.Logger.Info("批量操作用户成功：冻结",
-			zap.Int("count", len(stringIDs)))
+			zap.Int("count", updatedCount))
 	case "unfreeze":
 		kit.Logger.Info("批量操作用户成功：解冻",
-			zap.Int("count", len(stringIDs)))
+			zap.Int("count", updatedCount))
 	}
 	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
 		Module: "license_user",
 		Action: "batch_" + req.Action,
-		Detail: fmt.Sprintf("批量操作授权用户: %s，共 %d 个", req.Action, len(stringIDs)),
+		Detail: fmt.Sprintf("批量操作授权用户: %s，共 %d 个", req.Action, updatedCount),
 	})
-	c.JSON(http.StatusOK, gin.H{"message": "操作成功", "count": len(stringIDs)})
+	c.JSON(http.StatusOK, gin.H{"message": "操作成功", "count": updatedCount})
 }
 
 // UnbindDevice 解绑设备
@@ -683,6 +756,10 @@ func UnbindDevice(c *gin.Context) {
 
 	now := time.Now()
 	if err := service.AdminUnbindDevice(user, now); err != nil {
+		if errors.Is(err, services.ErrLicenseUserManagementDeviceNotBound) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "用户未绑定设备"})
+			return
+		}
 		kit.Logger.Error("管理员解绑设备失败",
 			zap.String("user_id", user.UserID),
 			zap.String("username", user.Username),

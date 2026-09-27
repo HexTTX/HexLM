@@ -139,7 +139,7 @@ func HashShopQueryPassword(password string) (string, error) {
 	if err := acquireShopBcryptSlot(); err != nil {
 		return "", err
 	}
-	hash, err := bcrypt.GenerateFromPassword(digest[:], bcrypt.DefaultCost)
+	hash, err := kit.GenerateBcryptHash(digest[:])
 	releaseShopBcryptSlot()
 	if err != nil {
 		return "", err
@@ -156,7 +156,7 @@ func VerifyShopQueryPassword(password, encoded string) (bool, error) {
 	hashValid := false
 	if strings.HasPrefix(encoded, ShopQueryPasswordHashPrefix) {
 		candidate := strings.TrimPrefix(encoded, ShopQueryPasswordHashPrefix)
-		if cost, err := bcrypt.Cost([]byte(candidate)); err == nil && cost == bcrypt.DefaultCost {
+		if cost, err := bcrypt.Cost([]byte(candidate)); err == nil && cost >= bcrypt.MinCost && cost <= bcrypt.MaxCost {
 			nativeHash = candidate
 			hashValid = true
 		}
@@ -214,7 +214,7 @@ func getShopDefaultDummyHash() (string, error) {
 	shopDummyHashOnce.Do(func() {
 		digest := sha256.Sum256([]byte("hexlm-shop-dummy-query-password-v1"))
 		var hash []byte
-		hash, shopDefaultDummyErr = bcrypt.GenerateFromPassword(digest[:], bcrypt.DefaultCost)
+		hash, shopDefaultDummyErr = kit.GenerateBcryptHash(digest[:])
 		if shopDefaultDummyErr == nil {
 			shopDefaultDummyHash = string(hash)
 		}

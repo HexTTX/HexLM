@@ -37,7 +37,7 @@ import (
 
 // RunStartupMigrations 顺序执行所有启动期迁移
 //
-// 调用前提：core.DB 已初始化、RSA 密钥对已就绪。
+// 调用前提：数据库运行时已初始化、RSA 密钥对已就绪。
 func RunStartupMigrations() error {
 	checkPlaintextAppKeys()
 	if err := clearPlaintextAppKeys(); err != nil {
@@ -63,7 +63,7 @@ func RunStartupMigrations() error {
 // backfillAdminAccountAvatars 为旧后台账户补齐稳定头像元数据。
 func backfillAdminAccountAvatars() {
 	var users []models.User
-	if err := core.DB.
+	if err := core.ActiveDB().
 		Where("avatar_seed IS NULL OR avatar_seed = '' OR avatar_color IS NULL OR avatar_color = '' OR avatar_initials IS NULL OR avatar_initials = ''").
 		Find(&users).Error; err != nil {
 		kit.SugaredLogger.Warnf("[迁移] 查询需要补齐头像的后台账户失败: %v", err)
@@ -91,7 +91,7 @@ func backfillAdminAccountAvatars() {
 			continue
 		}
 
-		if err := core.DB.Model(&models.User{}).Where("user_id = ?", user.UserID).Updates(updates).Error; err != nil {
+		if err := core.ActiveDB().Model(&models.User{}).Where("user_id = ?", user.UserID).Updates(updates).Error; err != nil {
 			kit.SugaredLogger.Warnf("[迁移] 后台账户 %s 补齐头像失败: %v", user.UserID, err)
 		}
 	}
@@ -100,7 +100,7 @@ func backfillAdminAccountAvatars() {
 // backfillAdminAccountMetadata 为旧后台账户补齐账户管理所需元数据。
 func backfillAdminAccountMetadata() {
 	var users []models.User
-	if err := core.DB.
+	if err := core.ActiveDB().
 		Where("display_name IS NULL OR display_name = '' OR status IS NULL OR status = '' OR email_state IS NULL OR email_state = '' OR locked_reason IS NULL OR locked_reason = ''").
 		Find(&users).Error; err != nil {
 		kit.SugaredLogger.Warnf("[迁移] 查询需要补齐账户管理元数据的后台账户失败: %v", err)
@@ -131,7 +131,7 @@ func backfillAdminAccountMetadata() {
 			continue
 		}
 
-		if err := core.DB.Model(&models.User{}).Where("user_id = ?", user.UserID).Updates(updates).Error; err != nil {
+		if err := core.ActiveDB().Model(&models.User{}).Where("user_id = ?", user.UserID).Updates(updates).Error; err != nil {
 			kit.SugaredLogger.Warnf("[迁移] 后台账户 %s 补齐账户管理元数据失败: %v", user.UserID, err)
 		}
 	}
@@ -141,11 +141,11 @@ func backfillAdminAccountMetadata() {
 func checkPlaintextAppKeys() {
 	var countPlain, countEncrypted int
 
-	if result := core.DB.Raw("SELECT COUNT(*) FROM apps WHERE secret_key IS NOT NULL AND secret_key != ''").Scan(&countPlain); result.Error != nil {
+	if result := core.ActiveDB().Raw("SELECT COUNT(*) FROM apps WHERE secret_key IS NOT NULL AND secret_key != ''").Scan(&countPlain); result.Error != nil {
 		kit.SugaredLogger.Warnf("[安全] 检查明文密钥失败: %v", result.Error)
 		return
 	}
-	if result := core.DB.Raw("SELECT COUNT(*) FROM apps WHERE secret_key_encrypted IS NOT NULL AND secret_key_encrypted != ''").Scan(&countEncrypted); result.Error != nil {
+	if result := core.ActiveDB().Raw("SELECT COUNT(*) FROM apps WHERE secret_key_encrypted IS NOT NULL AND secret_key_encrypted != ''").Scan(&countEncrypted); result.Error != nil {
 		kit.SugaredLogger.Warnf("[安全] 检查加密密钥失败: %v", result.Error)
 		return
 	}
@@ -174,7 +174,7 @@ func clearPlaintextAppKeys() error {
 		{name: "x25519_private_key", query: "SELECT COUNT(*) FROM apps WHERE x25519_private_key IS NOT NULL AND x25519_private_key != ''", target: &countX25519},
 	}
 	for _, item := range queries {
-		if result := core.DB.Raw(item.query).Scan(item.target); result.Error != nil {
+		if result := core.ActiveDB().Raw(item.query).Scan(item.target); result.Error != nil {
 			kit.SugaredLogger.Warnf("[安全] 检查 %s 失败: %v", item.name, result.Error)
 			return result.Error
 		}
@@ -184,7 +184,7 @@ func clearPlaintextAppKeys() error {
 		return nil
 	}
 
-	result := core.DB.Transaction(func(tx *gorm.DB) error {
+	result := core.ActiveDB().Transaction(func(tx *gorm.DB) error {
 		result := tx.Exec(`UPDATE apps SET
             secret_key = '',
             obfuscation_key = '',
@@ -215,7 +215,7 @@ func clearPlaintextAppKeys() error {
 // migrateAppX25519Keys 为现有 App 生成 X25519 密钥对
 func migrateAppX25519Keys() error {
 	var apps []models.App
-	if err := core.DB.Where("x25519_public_key IS NULL OR x25519_public_key = '' OR x25519_private_key_encrypted IS NULL OR x25519_private_key_encrypted = '' OR encrypted_session_key IS NULL OR encrypted_session_key = ''").Find(&apps).Error; err != nil {
+	if err := core.ActiveDB().Where("x25519_public_key IS NULL OR x25519_public_key = '' OR x25519_private_key_encrypted IS NULL OR x25519_private_key_encrypted = '' OR encrypted_session_key IS NULL OR encrypted_session_key = ''").Find(&apps).Error; err != nil {
 		return err
 	}
 	if len(apps) == 0 {
@@ -236,7 +236,7 @@ func migrateAppX25519Keys() error {
 			return err
 		}
 
-		if err := core.DB.Model(&models.App{}).Where("app_id = ? AND (x25519_public_key IS NULL OR x25519_public_key = '' OR x25519_private_key_encrypted IS NULL OR x25519_private_key_encrypted = '' OR encrypted_session_key IS NULL OR encrypted_session_key = '')", app.AppID).Updates(map[string]interface{}{
+		if err := core.ActiveDB().Model(&models.App{}).Where("app_id = ? AND (x25519_public_key IS NULL OR x25519_public_key = '' OR x25519_private_key_encrypted IS NULL OR x25519_private_key_encrypted = '' OR encrypted_session_key IS NULL OR encrypted_session_key = '')", app.AppID).Updates(map[string]interface{}{
 			"x25519_public_key":            x25519Pub,
 			"x25519_private_key":           "",
 			"x25519_private_key_encrypted": encryptedPriv,
@@ -255,7 +255,7 @@ func migrateAppX25519Keys() error {
 // migrateAppVersionKeys 为现有版本生成版本密钥
 func migrateAppVersionKeys() error {
 	var versions []models.AppVersion
-	if err := core.DB.Where("version_key IS NULL OR version_key = ''").Find(&versions).Error; err != nil {
+	if err := core.ActiveDB().Where("version_key IS NULL OR version_key = ''").Find(&versions).Error; err != nil {
 		return err
 	}
 	if len(versions) == 0 {
@@ -270,7 +270,7 @@ func migrateAppVersionKeys() error {
 			return err
 		}
 
-		if err := core.DB.Model(&models.AppVersion{}).Where("id = ? AND (version_key IS NULL OR version_key = '')", version.ID).Update("version_key", versionKey).Error; err != nil {
+		if err := core.ActiveDB().Model(&models.AppVersion{}).Where("id = ? AND (version_key IS NULL OR version_key = '')", version.ID).Update("version_key", versionKey).Error; err != nil {
 			return err
 		}
 	}
@@ -295,7 +295,7 @@ func scrubPlaintextVerifyCodes() error {
 	}
 
 	for _, tbl := range tables {
-		migrator := core.DB.Migrator()
+		migrator := core.ActiveDB().Migrator()
 		if !migrator.HasTable(tbl.model) || !migrator.HasColumn(tbl.model, tbl.column) {
 			continue
 		}
@@ -304,7 +304,7 @@ func scrubPlaintextVerifyCodes() error {
 			saltPredicate = " AND (verify_code_salt IS NULL OR verify_code_salt = '')"
 		}
 		var count int64
-		result := core.DB.Raw(
+		result := core.ActiveDB().Raw(
 			"SELECT COUNT(*) FROM " + tbl.name + " WHERE " + tbl.column + " IS NOT NULL AND " + tbl.column + " != ''" + saltPredicate,
 		).Scan(&count)
 		if result.Error != nil {
@@ -314,7 +314,7 @@ func scrubPlaintextVerifyCodes() error {
 			continue
 		}
 
-		result = core.DB.Exec(
+		result = core.ActiveDB().Exec(
 			"UPDATE " + tbl.name + " SET " + tbl.column + " = '' WHERE " + tbl.column + " IS NOT NULL AND " + tbl.column + " != ''" + saltPredicate,
 		)
 		if result.Error != nil {

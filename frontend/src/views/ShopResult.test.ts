@@ -77,7 +77,7 @@ describe('ShopResult', () => {
     expect(wrapper.text()).toContain('此订单链接已失效')
   })
 
-  it('reuses the storefront shell, header geometry, background, and independent theme state', async () => {
+  it('reuses the storefront shell, header structure, background, and independent theme state', async () => {
     localStorage.setItem('vueuse-color-scheme', 'dark')
     localStorage.setItem('hexlm-color-scheme:admin-shop', 'light')
 
@@ -85,7 +85,7 @@ describe('ShopResult', () => {
     await flushPromises()
 
     expect(wrapper.get('[data-testid="shop-result-page"]').classes()).toEqual(expect.arrayContaining(['h-dvh', 'overflow-hidden']))
-    expect(wrapper.get('[data-testid="shop-result-header"]').classes()).toEqual(expect.arrayContaining(['app-shell-panel', 'backdrop-blur']))
+    expect(wrapper.get('[data-testid="shop-result-header"]').classes()).toEqual(expect.arrayContaining(['app-shell-panel', 'h-12', 'border-b', 'border-border']))
     expect(wrapper.get('[data-testid="shop-header-frame"]').classes()).toEqual(expect.arrayContaining(['max-w-[1320px]', 'px-4']))
     expect(wrapper.get('[data-testid="shop-header-logo"]').classes()).toEqual(expect.arrayContaining(['h-9', 'w-9', 'animate-heartbeat']))
     expect(wrapper.get('[data-testid="shop-content"]').classes()).toEqual(expect.arrayContaining(['custom-scrollbar', 'overflow-y-auto']))

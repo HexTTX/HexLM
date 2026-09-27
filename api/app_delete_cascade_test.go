@@ -144,7 +144,7 @@ func setupAppForceDeleteTestEnv(t *testing.T) *appForceDeleteTestEnv {
 		UserID:         "admin-force",
 		Name:           "Force Delete App",
 		Status:         "active",
-		EncryptionMode: "stone",
+		EncryptionMode: "plain",
 	}
 	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(app).Error)
 	require.NoError(t, db.Create(&models.LicenseUser{UserID: "force-user", AppID: app.AppID, Username: "force", PasswordHash: "hash", Status: models.UserStatusActive}).Error)

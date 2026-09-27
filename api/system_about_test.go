@@ -21,10 +21,13 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/gin-gonic/gin"
+	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 )
 
 func TestGetSystemAboutReturnsVersionEnvironmentAndSections(t *testing.T) {
@@ -55,18 +58,58 @@ func TestGetSystemAboutReturnsVersionEnvironmentAndSections(t *testing.T) {
 	require.Equal(t, BuildNumber, body.SystemInfo["build_number"])
 	require.Equal(t, "Enterprise", body.SystemInfo["license"])
 	require.Equal(t, "Production", body.SystemInfo["environment"])
-	require.Equal(t, runtime.Version(), body.SystemInfo["go_version"])
+	require.Equal(t, strings.TrimPrefix(runtime.Version(), "go"), body.SystemInfo["go_version"])
 	require.Equal(t, runtime.GOOS+"/"+runtime.GOARCH, body.SystemInfo["platform"])
 
 	require.Len(t, body.Features, 4)
 	require.Equal(t, "安全授权", body.Features[0]["title"])
-	require.Len(t, body.TechStack, 8)
-	require.Equal(t, "Go", body.TechStack[4]["name"])
-	require.Equal(t, runtime.Version(), body.TechStack[4]["version"])
 	require.Len(t, body.Members, 4)
 	require.Equal(t, "技术团队", body.Members[0]["name"])
 	require.Len(t, body.Links, 4)
 	require.Equal(t, "/docs/api", body.Links[0]["url"])
+
+	// 技术栈按名称/分类查找，避免对位置索引的脆弱断言
+	require.Len(t, body.TechStack, 8)
+	var dbEntry map[string]string
+	for _, item := range body.TechStack {
+		if item["category"] == "数据库" {
+			dbEntry = item
+		}
+	}
+	require.NotNil(t, dbEntry)
+	require.Equal(t, "SQLite", dbEntry["name"])
+	require.Equal(t, "3.41.2", dbEntry["version"])
+
+	stack := make(map[string]map[string]string, len(body.TechStack))
+	for _, item := range body.TechStack {
+		stack[item["name"]] = item
+	}
+	require.Equal(t, "3.5.26", stack["Vue"]["version"])
+	require.Equal(t, "3.0.4", stack["Pinia"]["version"])
+	require.Equal(t, "状态管理", stack["Pinia"]["category"])
+	require.Equal(t, strings.TrimPrefix(runtime.Version(), "go"), stack["Go"]["version"])
+	require.Equal(t, strings.TrimPrefix(gin.Version, "v"), stack["Gin"]["version"])
+}
+
+func TestDetectDatabaseTech(t *testing.T) {
+	// nil DB 回退到默认 SQLite
+	name, ver := databaseTech(nil)
+	require.Equal(t, "SQLite", name)
+	require.Equal(t, "3.41.2", ver)
+
+	// 真实 SQLite 连接读取 sqlite_version()
+	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
+	require.NoError(t, err)
+	defer func() {
+		sdb, e := db.DB()
+		if e == nil {
+			_ = sdb.Close()
+		}
+	}()
+
+	name, ver = databaseTech(db)
+	require.Equal(t, "SQLite", name)
+	require.Equal(t, "3.41.2", ver)
 }
 
 func TestSystemAboutEnvironmentDetection(t *testing.T) {

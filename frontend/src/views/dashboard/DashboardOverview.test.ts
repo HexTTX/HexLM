@@ -472,6 +472,44 @@ describe('DashboardOverview', () => {
     }))
   })
 
+  it('loads the overseas map once when switching from the domestic map', async () => {
+    vi.useFakeTimers()
+    setUser('admin')
+    mockedApiGet.mockImplementation((url: string, config?: unknown) => {
+      if (typeof url === 'string' && url.includes('/dashboard/geo-map')) {
+        const params = (config as { params?: { world?: boolean } } | undefined)?.params
+        return Promise.resolve({ data: params?.world ? { features: [{ properties: { name: 'United States' } }] } : chinaGeoData })
+      }
+      if (typeof url === 'string' && url.includes('/dashboard/trends')) {
+        return Promise.resolve({ data: trendData })
+      }
+      if (typeof url === 'string' && url.includes('/dashboard/region-distribution')) {
+        return Promise.resolve({ data: { regions: [], total: 0 } })
+      }
+      if (typeof url === 'string' && url.includes('/dashboard/user-stats')) {
+        return Promise.resolve({ data: { total_users: 0, active_users: 0, new_users: 0, online_users: 0 } })
+      }
+      return Promise.resolve({ data: adminApps })
+    })
+
+    const wrapper = await mountDashboard()
+    await vi.advanceTimersByTimeAsync(300)
+    await flushPromises()
+    mockedApiGet.mockClear()
+
+    await wrapper.get('[data-testid="dashboard-region-scope-tab-international"]').trigger('click')
+    await flushPromises()
+
+    const worldMapCalls = mockedApiGet.mock.calls.filter(([url, config]) =>
+      typeof url === 'string'
+      && url.includes('/dashboard/geo-map')
+      && (config as { params?: { world?: boolean } } | undefined)?.params?.world === true
+    )
+    expect(worldMapCalls).toHaveLength(1)
+    expect(toast.error).not.toHaveBeenCalledWith('网络错误，请检查连接')
+    vi.useRealTimers()
+  })
+
   it('keeps all dashboard overview sections in the desktop xl grid', async () => {
     setUser('admin')
     const wrapper = await mountDashboard()
@@ -762,7 +800,7 @@ describe('DashboardOverview', () => {
     vi.useRealTimers()
   })
 
-  it('renders province city names after map drilldown', async () => {
+  it('renders province city names and counts after map drilldown', async () => {
     vi.useFakeTimers()
     setUser('admin')
     const fetchMock = vi.fn()
@@ -776,6 +814,15 @@ describe('DashboardOverview', () => {
         return Promise.resolve({ data: trendData })
       }
       if (typeof url === 'string' && url.includes('/dashboard/region-distribution')) {
+        const params = (config as { params?: { province?: string } } | undefined)?.params
+        if (params?.province === '广东省') {
+          return Promise.resolve({
+            data: {
+              total: 8,
+              regions: [{ name: '深圳', count: 5, percent: 62.5 }, { name: '广州', count: 3, percent: 37.5 }]
+            }
+          })
+        }
         return Promise.resolve({
           data: {
             total: 8,
@@ -806,8 +853,12 @@ describe('DashboardOverview', () => {
       },
       signal: expect.any(AbortSignal)
     }))
+    expect(mockedApiGet).toHaveBeenCalledWith('/dashboard/region-distribution', expect.objectContaining({
+      params: expect.objectContaining({ province: '广东省' })
+    }))
     expect(wrapper.text()).toContain('广州市')
     expect(wrapper.text()).toContain('深圳市')
+    expect(wrapper.text()).toContain('5')
     vi.useRealTimers()
   })
 

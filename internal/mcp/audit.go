@@ -51,7 +51,7 @@ type toolCallAuditDetail struct {
 var persistMCPToolCallAudit = func(log *models.OperationLog) error {
 	// A live MCP request is authenticated against the database before it reaches
 	// a tool handler. The nil guard keeps isolated registry unit tests database-free.
-	if core.DB == nil {
+	if core.ActiveDB() == nil {
 		return nil
 	}
 	return services.DefaultProvider().LogManagement().CreateOperationLog(log)

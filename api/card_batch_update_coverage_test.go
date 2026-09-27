@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: api/card_batch_update_coverage_test.go
+ *  Description: Supplementary coverage tests for card_batch_update
+ *
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-08-26
+ *
+ *  Dependencies: none
+ *
+ *  Notes:
+ *    - (see code for details)
+ *
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 package api
 
 import (
@@ -17,6 +33,7 @@ func TestBatchUpdateCardsCoversValidationAndStateTransitions(t *testing.T) {
 		{CardID: "batch-disable", AppID: appID, Code: "DISABLE", Status: models.CardStatusUnused},
 		{CardID: "batch-enable", AppID: appID, Code: "ENABLE", Status: models.CardStatusDisabled},
 		{CardID: "batch-used", AppID: appID, Code: "USED", Status: models.CardStatusBound},
+		{CardID: "batch-recharged", AppID: appID, Code: "RECHARGED", Status: models.CardStatusRecharged},
 	}).Error)
 	withOwner := withCardAPIUser(ownerID)
 
@@ -32,6 +49,12 @@ func TestBatchUpdateCardsCoversValidationAndStateTransitions(t *testing.T) {
 	var expired models.Card
 	require.NoError(t, db.First(&expired, "card_id = ?", "batch-expire").Error)
 	require.Equal(t, models.CardStatusExpired, expired.Status)
+
+	response = invokeJSONHandler(t, BatchUpdateCards, http.MethodPost, "/cards/batch", map[string]any{"action": "disable", "card_ids": []string{"batch-recharged"}}, withOwner)
+	require.Equal(t, http.StatusBadRequest, response.Code)
+	var recharged models.Card
+	require.NoError(t, db.First(&recharged, "card_id = ?", "batch-recharged").Error)
+	require.Equal(t, models.CardStatusRecharged, recharged.Status)
 
 	response = invokeJSONHandler(t, BatchUpdateCards, http.MethodPost, "/cards/batch", map[string]any{"action": "disable", "card_ids": []string{"batch-disable"}}, withOwner)
 	require.Equal(t, http.StatusOK, response.Code)

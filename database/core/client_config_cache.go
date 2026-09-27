@@ -39,7 +39,7 @@ const (
 
 // ClientConfig 客户端配置响应结构
 type ClientConfig struct {
-	// 加密模式: stone/efficient/obfuscation/advanced
+	// 加密模式: plain/lightweight/static/dynamic
 	EncryptionMode string `json:"encryption_mode"`
 
 	// 公钥（统一字段名）
@@ -125,7 +125,10 @@ func GetClientConfig(appID string) (*ClientConfig, error) {
 		if err == nil && cached != "" {
 			var config ClientConfig
 			if err := json.Unmarshal([]byte(cached), &config); err == nil {
-				return &config, nil
+				if models.IsSupportedEncryptionMode(config.EncryptionMode) {
+					return &config, nil
+				}
+				_ = Cache.Delete(cacheKey)
 			}
 		}
 	}
@@ -137,7 +140,7 @@ func GetClientConfig(appID string) (*ClientConfig, error) {
 	}
 
 	// 检查应用状态
-	if app.Status != "active" {
+	if app.Status != "active" || !models.IsSupportedEncryptionMode(app.EncryptionMode) {
 		return nil, ErrAppDisabled
 	}
 
@@ -154,7 +157,7 @@ func GetClientConfig(appID string) (*ClientConfig, error) {
 	// consult_key: 密钥协商公钥（静态/动态模式用 X25519）
 	// sign_key: 签名公钥（可选，用于请求签名）
 	switch app.EncryptionMode {
-	case "stone", "stoneage", "plain":
+	case "plain":
 		// 明文模式：明文传输，不需要公钥
 	case "lightweight":
 		// 轻量模式：使用版本密钥，不需要公钥

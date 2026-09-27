@@ -31,7 +31,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Textarea } from '@/components/ui/textarea';
 import {
     Bell, Plus, Send, Clock, Users, User, CheckCircle, XCircle,
-    Eye, Trash2, MessageSquare,
+    Eye, Trash2, MessageSquare, Ban,
     Lightbulb, HelpCircle, ChevronDown, ChevronLeft, ChevronRight, MoreHorizontal,
     Megaphone, Calendar, Mail, Smartphone, Terminal, RefreshCw, Settings2
 } from 'lucide-vue-next';
@@ -267,7 +267,7 @@ const statusConfig: Record<PushStatusType, { label: string; icon: Component; col
     pending: { label: '待发送', icon: Clock, color: 'text-blue-500', bg: 'bg-blue-500/10' },
     scheduled: { label: '已计划', icon: Calendar, color: 'text-amber-500', bg: 'bg-amber-500/10' },
     failed: { label: '发送失败', icon: XCircle, color: 'text-red-500', bg: 'bg-red-500/10' },
-    cancelled: { label: '已取消', icon: Trash2, color: 'text-muted-foreground', bg: 'bg-muted/50' }
+    cancelled: { label: '已取消', icon: Ban, color: 'text-muted-foreground', bg: 'bg-muted/50' }
 };
 
 const messageTypeConfig: Record<PushMessageType, { label: string; icon: Component; color: string; bg: string }> = {

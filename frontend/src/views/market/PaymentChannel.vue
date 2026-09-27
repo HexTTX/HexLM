@@ -30,7 +30,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import {
     CreditCard, Settings, Wallet, QrCode, Coins, Landmark, UserCheck, TestTube2,
-    CheckCircle, XCircle, AlertTriangle,
+    CheckCircle, XCircle,
     Lightbulb, HelpCircle, ChevronLeft, ChevronRight, Shield, RefreshCw,
     Plus, Trash2, Loader2
 } from 'lucide-vue-next';
@@ -121,7 +121,7 @@ const statusConfig: Record<PaymentChannelStatus, { label: string; icon: Componen
     active: { label: '已启用', icon: CheckCircle, color: 'text-green-500', bg: 'bg-green-500/10' },
     inactive: { label: '已禁用', icon: XCircle, color: 'text-red-500', bg: 'bg-red-500/10' },
     error: { label: '已异常', icon: XCircle, color: 'text-red-500', bg: 'bg-red-500/10' },
-    testing: { label: '测试中', icon: AlertTriangle, color: 'text-amber-500', bg: 'bg-amber-500/10' }
+    testing: { label: '测试中', icon: Loader2, color: 'text-amber-500', bg: 'bg-amber-500/10' }
 };
 
 // 健康状态配置

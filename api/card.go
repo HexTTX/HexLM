@@ -997,6 +997,14 @@ func BatchUpdateCards(c *gin.Context) {
 			})
 			return
 		}
+		var invalidDisableErr *invalidBatchCardDisableError
+		if errors.As(err, &invalidDisableErr) {
+			c.JSON(http.StatusBadRequest, gin.H{
+				"error":         "无法禁用已充值的卡密",
+				"invalid_count": invalidDisableErr.count,
+			})
+			return
+		}
 		var unsupportedErr *unsupportedBatchCardActionError
 		if errors.As(err, &unsupportedErr) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "不支持的操作: " + unsupportedErr.action})
@@ -1047,6 +1055,10 @@ type batchCardActionOutcome struct {
 type invalidBatchCardEnableError struct{ count int }
 
 func (e *invalidBatchCardEnableError) Error() string { return "invalid cards cannot be enabled" }
+
+type invalidBatchCardDisableError struct{ count int }
+
+func (e *invalidBatchCardDisableError) Error() string { return "recharged cards cannot be disabled" }
 
 type unsupportedBatchCardActionError struct{ action string }
 
@@ -1105,6 +1117,17 @@ func executeBatchCardExpire(c *gin.Context, service *services.AdminCardService, 
 }
 
 func executeBatchCardDisable(c *gin.Context, service *services.AdminCardService, cardIDs []string) (batchCardActionOutcome, error) {
+	invalidCards, err := service.FindInvalidDisableCards(cardIDs)
+	if err != nil {
+		return batchCardActionOutcome{}, err
+	}
+	if len(invalidCards) > 0 {
+		kit.Logger.Warn("尝试禁用已充值卡密",
+			zap.Int("invalid_count", len(invalidCards)),
+			zap.String("ip", c.ClientIP()))
+		return batchCardActionOutcome{}, &invalidBatchCardDisableError{count: len(invalidCards)}
+	}
+
 	usedCount, err := service.CountUsedCards(cardIDs)
 	if err != nil {
 		return batchCardActionOutcome{}, err

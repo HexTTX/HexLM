@@ -21,6 +21,7 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
+	"hexlm/internal/kit"
 	"strings"
 
 	"github.com/google/uuid"
@@ -112,7 +113,7 @@ const SecurityAnswerHashPrefix = "bcrypt-v1$"
 // HashSecurityAnswer creates a versioned, deliberately slow verifier for
 // low-entropy security answers. bcrypt carries its own random salt and cost.
 func HashSecurityAnswer(answer string) (string, error) {
-	hash, err := bcrypt.GenerateFromPassword([]byte(answer), bcrypt.DefaultCost)
+	hash, err := kit.GenerateBcryptHash([]byte(answer))
 	if err != nil {
 		return "", err
 	}

@@ -67,7 +67,7 @@ export function getOrderSourceLabel(value: string | null | undefined): string {
 export function getLicenseUserStatusLabel(value: string | null | undefined): string {
   return labelFrom(value, {
     active: '正常',
-    banned: '已封禁',
+    banned: '封禁',
     disabled: '已停用',
     expired: '已过期',
     locked: '已锁定',

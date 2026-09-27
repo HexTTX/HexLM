@@ -222,6 +222,33 @@ func TestLicenseUserManagementServiceListUsersFiltersAndPaginates(t *testing.T) 
 	}
 }
 
+func TestLicenseUserManagementServiceLatestSessionNetworksMatchesSessionMonitorOrdering(t *testing.T) {
+	db := setupLicenseUserManagementServiceTestDB(t)
+	service := NewLicenseUserManagementService(db)
+	seedLicenseUserManagementApp(t, db, "app-network", "owner-network", "time")
+	seedLicenseUserManagementApp(t, db, "app-other-network", "owner-network", "time")
+
+	users := []models.LicenseUser{
+		{UserID: "network-user", AppID: "app-network", Username: "network-user", Status: models.UserStatusActive},
+		{UserID: "network-user-other-app", AppID: "app-other-network", Username: "network-user-other-app", Status: models.UserStatusActive},
+	}
+	for _, user := range users {
+		require.NoError(t, db.Create(&user).Error)
+	}
+	base := time.Date(2026, 8, 31, 10, 0, 0, 0, time.UTC)
+	require.NoError(t, db.Create(&[]models.Session{
+		{SessionID: "network-old", AppID: "app-network", UserID: "network-user", SessionToken: "token-network-old", IP: "198.51.100.10", LastHeartbeatAt: base, Status: models.SessionStatusOffline},
+		{SessionID: "network-new", AppID: "app-network", UserID: "network-user", SessionToken: "token-network-new", IP: "203.0.113.7", LastHeartbeatAt: base.Add(time.Minute), Status: models.SessionStatusOnline},
+		{SessionID: "network-other-app", AppID: "app-other-network", UserID: "network-user-other-app", SessionToken: "token-network-other-app", IP: "203.0.113.8", LastHeartbeatAt: base.Add(2 * time.Minute), Status: models.SessionStatusOnline},
+		{SessionID: "network-unrequested", AppID: "app-other-network", UserID: "network-user", SessionToken: "token-network-unrequested", IP: "203.0.113.9", LastHeartbeatAt: base.Add(3 * time.Minute), Status: models.SessionStatusOnline},
+	}).Error)
+
+	networks, err := service.LatestSessionNetworks(users)
+	require.NoError(t, err)
+	require.Equal(t, "203.0.113.7", networks["network-user"].IP)
+	require.Equal(t, "203.0.113.8", networks["network-user-other-app"].IP)
+}
+
 func TestLicenseUserManagementServiceStats(t *testing.T) {
 	db := setupLicenseUserManagementServiceTestDB(t)
 	service := NewLicenseUserManagementService(db)
@@ -417,6 +444,43 @@ func TestLicenseUserManagementServiceBatchOperations(t *testing.T) {
 	require.ErrorIs(t, err, ErrLicenseUserManagementUnknownAction)
 }
 
+func TestLicenseUserManagementServiceBatchEntitlementReportsEffectiveCount(t *testing.T) {
+	db := setupLicenseUserManagementServiceTestDB(t)
+	oldCache := core.Cache
+	core.Cache = &recordingCache{}
+	t.Cleanup(func() { core.Cache = oldCache })
+
+	service := NewLicenseUserManagementService(db)
+	require.NoError(t, db.Create(&models.LicenseUser{
+		UserID: "batch-entitlement-unlimited", AppID: "app-1", Username: "unlimited", Status: models.UserStatusActive,
+		IsUnlimitedPoints: true, BalanceTime: 10,
+	}).Error)
+	require.NoError(t, db.Create(&models.LicenseUser{
+		UserID: "batch-entitlement-time", AppID: "app-1", Username: "time", Status: models.UserStatusActive,
+		BalanceTime: 10,
+	}).Error)
+
+	updatedCount, err := service.BatchUpdateLicenseUsersWithCount(
+		[]string{"batch-entitlement-unlimited", "batch-entitlement-time"}, "add_time", 30,
+	)
+	require.NoError(t, err)
+	require.Equal(t, 1, updatedCount)
+
+	var unlimited, timeUser models.LicenseUser
+	require.NoError(t, db.Where("user_id = ?", "batch-entitlement-unlimited").First(&unlimited).Error)
+	require.NoError(t, db.Where("user_id = ?", "batch-entitlement-time").First(&timeUser).Error)
+	require.Equal(t, 10, unlimited.BalanceTime)
+	require.Equal(t, 40, timeUser.BalanceTime)
+
+	updatedCount, err = service.BatchUpdateLicenseUsersWithCount(
+		[]string{"batch-entitlement-unlimited"}, "add_time", 30,
+	)
+	require.ErrorIs(t, err, ErrLicenseUserManagementNoEligibleUsers)
+	require.Zero(t, updatedCount)
+	require.NoError(t, db.Where("user_id = ?", unlimited.UserID).First(&unlimited).Error)
+	require.Equal(t, 10, unlimited.BalanceTime)
+}
+
 func TestLicenseUserManagementServiceBatchStatusAndSessionRevocationRollsBackTogether(t *testing.T) {
 	db := setupLicenseUserManagementServiceTestDB(t)
 	service := NewLicenseUserManagementService(db)
@@ -557,4 +621,20 @@ func TestLicenseUserManagementServiceAdminActions(t *testing.T) {
 	newQuota, err := service.AddUnbindQuota(&user, 3)
 	require.NoError(t, err)
 	require.Equal(t, 5, newQuota)
+}
+
+func TestLicenseUserManagementServiceAdminUnbindRejectsUnboundDevice(t *testing.T) {
+	db := setupLicenseUserManagementServiceTestDB(t)
+	service := NewLicenseUserManagementService(db)
+	user := &models.LicenseUser{UserID: "user-admin-unbind-empty", AppID: "app-admin-unbind-empty", Username: "empty-device"}
+	require.NoError(t, db.Create(user).Error)
+	now := time.Date(2026, 8, 31, 3, 10, 0, 0, time.UTC)
+
+	err := service.AdminUnbindDevice(user, now)
+	require.ErrorIs(t, err, ErrLicenseUserManagementDeviceNotBound)
+
+	var stored models.LicenseUser
+	require.NoError(t, db.Where("user_id = ?", user.UserID).First(&stored).Error)
+	require.Zero(t, stored.AdminUnbindCount)
+	require.Nil(t, stored.LastUnbindAt)
 }

@@ -48,7 +48,7 @@ func setupOperationLogAPITestEnv(t *testing.T) *gorm.DB {
 	return db
 }
 
-func TestGetOperationLogsPassesScopeToLogQuery(t *testing.T) {
+func TestGetOperationLogsPassesScopeAndActionGroupToLogQuery(t *testing.T) {
 	db := setupOperationLogAPITestEnv(t)
 	base := time.Date(2026, 5, 15, 10, 0, 0, 0, time.UTC)
 	require.NoError(t, db.Create(&[]models.OperationLog{
@@ -56,7 +56,7 @@ func TestGetOperationLogsPassesScopeToLogQuery(t *testing.T) {
 		{LogID: "op-app", UserID: "owner", AppID: "app-1", Module: "card", Action: "generate", Detail: "app action", Success: true, CreatedAt: base},
 	}).Error)
 
-	resp := invokeJSONHandler(t, GetOperationLogs, http.MethodGet, "/api/v1/logs/operation?scope=global", nil, withSystemWebhookAPIUser("owner"))
+	resp := invokeJSONHandler(t, GetOperationLogs, http.MethodGet, "/api/v1/logs/operation?scope=global&action_group=account_permission", nil, withSystemWebhookAPIUser("owner"))
 	require.Equal(t, http.StatusOK, resp.Code)
 
 	body := decodeJSONBody(t, resp)

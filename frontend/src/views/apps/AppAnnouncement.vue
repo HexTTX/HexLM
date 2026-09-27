@@ -24,7 +24,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
     Megaphone, Send, History, Users, Loader2,
     ArrowLeft, Settings2, ShieldCheck,
-    ListTodo, AlertCircle, Store
+    ListTodo, Store
 } from 'lucide-vue-next';
 import { useToast } from '@/composables/useToast';
 import { useSafeTimers, type SafeIntervalHandle } from '@/composables/useSafeTimers';
@@ -82,7 +82,7 @@ const historyFilter = ref<'all' | 'sent' | 'scheduled'>('all');
 
 const categoryOptions: Array<{ value: 'user' | 'system'; label: string; desc: string; icon: Component }> = [
     { value: 'user', label: '用户公告', desc: '登录后显示', icon: Users },
-    { value: 'system', label: '系统公告', desc: '启动时显示', icon: AlertCircle },
+    { value: 'system', label: '系统公告', desc: '启动时显示', icon: Megaphone },
 ];
 
 // 公告模板
@@ -683,7 +683,7 @@ onUnmounted(() => {
         </div>
 
         <!-- 底栏 -->
-        <div class="app-shell-panel h-14 border-t border-border bg-card backdrop-blur flex items-center justify-between px-6 shadow-[0_-4px_12px_rgba(0,0,0,0.02)] flex-shrink-0 relative">
+        <div class="app-shell-panel h-14 border-t border-border flex items-center justify-between px-6 flex-shrink-0 relative">
             <Button variant="ghost" size="sm" @click="router.push('/dashboard/overview')" class="h-9 text-xs font-bold text-muted-foreground hover:text-primary px-3">
                 <ArrowLeft class="w-3.5 h-3.5 mr-1.5" />返回概况
             </Button>
@@ -742,14 +742,14 @@ onUnmounted(() => {
     inset: 0;
     border-radius: inherit;
     pointer-events: none;
-    box-shadow: inset 0 0 0 2px #22c55e;
+    box-shadow: inset 0 0 0 2px hsl(var(--success));
     animation: flash-green 0.6s ease-out;
 }
 
 @keyframes flash-green {
     0% { box-shadow: inset 0 0 0 0px transparent, 0 0 0px transparent; opacity: 0; }
-    20% { box-shadow: inset 0 0 0 2px #22c55e, 0 0 15px #22c55e; opacity: 1; }
-    100% { box-shadow: inset 0 0 0 2px #22c55e, 0 0 0px transparent; opacity: 0; }
+    20% { box-shadow: inset 0 0 0 2px hsl(var(--success)), 0 0 15px hsl(var(--success)); opacity: 1; }
+    100% { box-shadow: inset 0 0 0 2px hsl(var(--success)), 0 0 0px transparent; opacity: 0; }
 }
 </style>
 

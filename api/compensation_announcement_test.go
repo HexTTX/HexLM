@@ -100,7 +100,7 @@ func setupCompensationAnnouncementTestEnv(t *testing.T) *compensationAnnouncemen
 		UserID:         admin.UserID,
 		Name:           "Test App",
 		Status:         "active",
-		EncryptionMode: "stone",
+		EncryptionMode: "plain",
 	}
 	require.NoError(t, db.Create(&app).Error)
 
@@ -109,7 +109,7 @@ func setupCompensationAnnouncementTestEnv(t *testing.T) *compensationAnnouncemen
 		UserID:         admin.UserID,
 		Name:           "Test App 2",
 		Status:         "active",
-		EncryptionMode: "stone",
+		EncryptionMode: "plain",
 	}
 	require.NoError(t, db.Create(&otherApp).Error)
 

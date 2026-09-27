@@ -28,6 +28,7 @@ import (
 	"sync"
 	"time"
 
+	"golang.org/x/crypto/bcrypt"
 	"gopkg.in/yaml.v3"
 )
 
@@ -41,6 +42,7 @@ type Config struct {
 	RateLimit   RateLimitConfig   `yaml:"rate_limit"`
 	Session     SessionConfig     `yaml:"session"`
 	Logging     LoggingConfig     `yaml:"logging"`
+	AuditLog    AuditLogConfig    `yaml:"audit_log"`
 	CORS        CORSConfig        `yaml:"cors"`
 	CSRF        CSRFConfig        `yaml:"csrf"`
 	Security    SecurityConfig    `yaml:"security_headers"`
@@ -179,6 +181,12 @@ type LoggingConfig struct {
 	Dir                  string `yaml:"dir"`         // 日志目录路径
 }
 
+// AuditLogConfig controls retention of database-backed authentication audit logs.
+type AuditLogConfig struct {
+	RetentionDays   int `yaml:"retention_days"`   // 保留天数；0 使用默认值，负数停用清理
+	CleanupInterval int `yaml:"cleanup_interval"` // 清理间隔（秒）
+}
+
 // CORSConfig CORS配置
 type CORSConfig struct {
 	Enabled bool     `yaml:"enabled"`
@@ -249,6 +257,7 @@ type AppDefaults struct {
 // PasswordConfig 密码安全配置
 type PasswordConfig struct {
 	MinLength      int  `yaml:"min_length"`      // 密码最小长度
+	BcryptCost     int  `yaml:"bcrypt_cost"`     // 新密码 bcrypt cost；0 使用默认值
 	RequireUpper   bool `yaml:"require_upper"`   // 是否要求包含大写字母
 	RequireLower   bool `yaml:"require_lower"`   // 是否要求包含小写字母
 	RequireDigit   bool `yaml:"require_digit"`   // 是否要求包含数字
@@ -444,6 +453,7 @@ func applyEnvOverrides() {
 	applyQueueEnvOverrides()
 	applyServerEnvOverrides()
 	applyLoggingEnvOverrides()
+	applyAuditLogEnvOverrides()
 	applyAppEnvOverrides()
 	applyPreflightEnvOverrides()
 }
@@ -477,10 +487,16 @@ func applyAuthEnvOverrides() {
 	applyStringEnv("JWT_SECRET", &ConfigData.JWT.Secret)
 	applyIntEnv("JWT_ACCESS_TOKEN_EXPIRE", &ConfigData.JWT.AccessTokenExpire)
 	applyIntEnv("JWT_REFRESH_TOKEN_EXPIRE", &ConfigData.JWT.RefreshTokenExpire)
+	applyIntEnv("BCRYPT_COST", &ConfigData.Password.BcryptCost)
 	applyTransformedStringEnv("CSRF_SAME_SITE", &ConfigData.CSRF.SameSite, func(value string) string {
 		return strings.ToLower(strings.TrimSpace(value))
 	})
 	applyBoolEnv("CSRF_COOKIE_SECURE", &ConfigData.CSRF.CookieSecure)
+}
+
+func applyAuditLogEnvOverrides() {
+	applyIntEnv("AUDIT_LOG_RETENTION_DAYS", &ConfigData.AuditLog.RetentionDays)
+	applyPositiveIntEnv("AUDIT_LOG_CLEANUP_INTERVAL", &ConfigData.AuditLog.CleanupInterval)
 }
 
 func applyAlertEnvOverrides() {
@@ -814,6 +830,7 @@ func DefaultConfig() *Config {
 		RateLimit:   RateLimitConfig{Enabled: true, Login: RateLimitItem{Requests: 5, Burst: 10}, API: RateLimitItem{Requests: 100, Burst: 200}, MemoryEntryTTLSeconds: 300, MemoryShards: 32},
 		Session:     SessionConfig{MaxLifetime: DefaultSessionMaxLifetime},
 		Logging:     LoggingConfig{Enabled: true, Level: "info", SlowRequestThreshold: 1000, MaxSize: 100, MaxBackups: 10, MaxAge: 30, Compress: true, Dir: "logs"},
+		AuditLog:    AuditLogConfig{RetentionDays: 90, CleanupInterval: 24 * 60 * 60},
 		CORS:        CORSConfig{Enabled: true, Origins: []string{"http://localhost:5173", "http://127.0.0.1:5173", "http://localhost:5174", "http://127.0.0.1:5174"}},
 		CSRF:        CSRFConfig{Enabled: false, SameSite: "lax", CookieSecure: false},
 		Security: SecurityConfig{
@@ -832,7 +849,7 @@ func DefaultConfig() *Config {
 		},
 		Preflight: PreflightConfig{Bypass: false, BypassReason: ""},
 		App:       AppConfig{Name: "HexLM", Version: "3.2.0", Environment: "production", PublicBaseURL: "", IDPrefix: "Hex", Defaults: AppDefaults{EncryptionMode: "lightweight", LoginMode: "account,card", BillingMode: "time", Version: "1.0.0", Status: "active", MarketEnabled: true, MarketAutoDeliver: true, MarketStockAlert: 10, MarketAllowRefund: false, PromotionEnabled: true, AgentEnabled: true, CloudEnabled: true}},
-		Password:  PasswordConfig{MinLength: 8, RequireUpper: true, RequireLower: true, RequireDigit: true, RequireSpecial: false},
+		Password:  PasswordConfig{MinLength: 8, BcryptCost: 10, RequireUpper: true, RequireLower: true, RequireDigit: true, RequireSpecial: false},
 		Admin:     AdminConfig{},
 		Alert:     AlertConfig{Enabled: false, WebhookURL: "", Source: "hexlm", DedupWindow: 900, SendTimeout: 5},
 		Queue:     QueueConfig{Driver: "memory", Workers: 5, Size: 100},
@@ -1117,6 +1134,38 @@ func GetMemoryCacheCleanupInterval() time.Duration {
 		}
 	}
 	return 1 * time.Minute // 默认 1 分钟
+}
+
+// GetAuditLogRetentionDays returns the database authentication-log retention
+// window. A negative configured value explicitly disables cleanup; zero uses
+// the safe default for backwards-compatible configuration files.
+func GetAuditLogRetentionDays() int {
+	if ConfigData != nil {
+		if ConfigData.AuditLog.RetentionDays < 0 {
+			return 0
+		}
+		if ConfigData.AuditLog.RetentionDays > 0 {
+			return ConfigData.AuditLog.RetentionDays
+		}
+	}
+	return 90
+}
+
+// GetAuditLogCleanupInterval returns the database authentication-log cleanup interval.
+func GetAuditLogCleanupInterval() time.Duration {
+	if ConfigData != nil && ConfigData.AuditLog.CleanupInterval > 0 {
+		return time.Duration(ConfigData.AuditLog.CleanupInterval) * time.Second
+	}
+	return 24 * time.Hour
+}
+
+// GetBcryptCost returns the validated cost for newly generated bcrypt hashes.
+// Existing hashes carry their own cost and are verified independently.
+func GetBcryptCost() int {
+	if ConfigData != nil && ConfigData.Password.BcryptCost >= bcrypt.MinCost && ConfigData.Password.BcryptCost <= bcrypt.MaxCost {
+		return ConfigData.Password.BcryptCost
+	}
+	return bcrypt.DefaultCost
 }
 
 // GetJWTSecret 获取JWT密钥

@@ -29,7 +29,6 @@ import (
 
 	mcpgo "github.com/modelcontextprotocol/go-sdk/mcp"
 	"go.uber.org/zap"
-	"golang.org/x/crypto/bcrypt"
 )
 
 const maxMCPCreateUserUsernameRunes = 64
@@ -95,14 +94,14 @@ func createUserHandler(ctx context.Context, invocation ToolInvocation, request *
 		Status:        models.UserStatusActive,
 	}
 	if arguments.Password != "" {
-		hash, hashErr := bcrypt.GenerateFromPassword([]byte(arguments.Password), bcrypt.DefaultCost)
+		hash, hashErr := kit.HashPassword(arguments.Password)
 		if hashErr != nil {
 			return toolErrorResult(ErrToolCreateUserUnavailable), nil
 		}
 		if err := ctx.Err(); err != nil {
 			return toolErrorResult(ErrToolCreateUserUnavailable), nil
 		}
-		user.PasswordHash = string(hash)
+		user.PasswordHash = hash
 	}
 
 	created, err := createUserForInvocation(ctx, invocation, &user)

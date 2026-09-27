@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: api/license_user_handler_coverage_test.go
+ *  Description: Supplementary coverage tests for license_user_handler
+ *
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-08-26
+ *
+ *  Dependencies: none
+ *
+ *  Notes:
+ *    - (see code for details)
+ *
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 package api
 
 import (
@@ -77,6 +93,13 @@ func TestLicenseUserHandlersFreezeUnfreezeQuotaAndResetCode(t *testing.T) {
 	user := models.LicenseUser{UserID: "license-user-actions", AppID: env.app.AppID, Username: "action-user", PasswordHash: string(passwordHash), Status: models.UserStatusActive, BalanceTime: 30, UnbindQuota: 1}
 	require.NoError(t, env.db.Create(&user).Error)
 
+	unboundResponse := invokeLicenseUserHandler(t, env, UnbindDevice, http.MethodPost, "/license/users/"+user.UserID+"/unbind", user.UserID, nil)
+	require.Equal(t, http.StatusBadRequest, unboundResponse.Code)
+	require.Equal(t, "用户未绑定设备", decodeJSONBody(t, unboundResponse)["error"])
+	reloaded := reloadLicenseUser(t, env.db, user.UserID)
+	require.Zero(t, reloaded.AdminUnbindCount)
+	require.Nil(t, reloaded.LastUnbindAt)
+
 	freezeResponse := invokeLicenseUserHandler(t, env, FreezeUser, http.MethodPost, "/license/users/"+user.UserID+"/freeze", user.UserID, map[string]any{"reason": "test"})
 	require.Equal(t, http.StatusOK, freezeResponse.Code)
 	unfreezeResponse := invokeLicenseUserHandler(t, env, UnfreezeUser, http.MethodPost, "/license/users/"+user.UserID+"/unfreeze", user.UserID, nil)
@@ -92,8 +115,42 @@ func TestLicenseUserHandlersFreezeUnfreezeQuotaAndResetCode(t *testing.T) {
 
 	resetResponse := invokeLicenseUserHandler(t, env, AdminResetPassword, http.MethodPost, "/license/users/"+user.UserID+"/reset-password", user.UserID, map[string]any{"new_password": "NewPass123"})
 	require.Equal(t, http.StatusOK, resetResponse.Code)
-	reloaded := reloadLicenseUser(t, env.db, user.UserID)
+	reloaded = reloadLicenseUser(t, env.db, user.UserID)
 	require.NoError(t, bcrypt.CompareHashAndPassword([]byte(reloaded.PasswordHash), []byte("NewPass123")))
+}
+
+func TestBatchUpdateLicenseUsersReportsEffectiveEntitlementCount(t *testing.T) {
+	env := setupManualResetTestEnv(t)
+	unlimited := models.LicenseUser{
+		UserID: "license-user-unlimited", AppID: env.app.AppID, Username: "unlimited-user",
+		Status: models.UserStatusActive, IsUnlimitedPoints: true, BalanceTime: 10,
+	}
+	timeUser := models.LicenseUser{
+		UserID: "license-user-time", AppID: env.app.AppID, Username: "time-user",
+		Status: models.UserStatusActive, BalanceTime: 10,
+	}
+	require.NoError(t, env.db.Create(&unlimited).Error)
+	require.NoError(t, env.db.Create(&timeUser).Error)
+
+	noOpResponse := invokeLicenseUserHandler(t, env, BatchUpdateLicenseUsers, http.MethodPost, "/license/users/batch", "", map[string]any{
+		"action": "add_time", "user_ids": []string{unlimited.UserID}, "value": 30,
+	})
+	require.Equal(t, http.StatusBadRequest, noOpResponse.Code)
+	require.Equal(t, "没有可增加时长的用户", decodeJSONBody(t, noOpResponse)["error"])
+
+	var unchanged models.LicenseUser
+	require.NoError(t, env.db.Where("user_id = ?", unlimited.UserID).First(&unchanged).Error)
+	require.Equal(t, 10, unchanged.BalanceTime)
+
+	mixedResponse := invokeLicenseUserHandler(t, env, BatchUpdateLicenseUsers, http.MethodPost, "/license/users/batch", "", map[string]any{
+		"action": "add_time", "user_ids": []string{unlimited.UserID, timeUser.UserID}, "value": 30,
+	})
+	require.Equal(t, http.StatusOK, mixedResponse.Code)
+	require.Equal(t, float64(1), decodeJSONBody(t, mixedResponse)["count"])
+
+	var updated models.LicenseUser
+	require.NoError(t, env.db.Where("user_id = ?", timeUser.UserID).First(&updated).Error)
+	require.Equal(t, 40, updated.BalanceTime)
 }
 
 func TestLicenseUserHandlersRejectOwnershipAndInvalidInput(t *testing.T) {

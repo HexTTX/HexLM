@@ -21,6 +21,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const mockLogout = vi.fn()
 const mockUpdateAccessToken = vi.fn()
 const mockSetLogin = vi.fn()
+const mockToastError = vi.fn()
 const mockStore = {
   token: '',
   tokenExpiresAt: 0,
@@ -46,6 +47,10 @@ vi.mock('axios', () => ({
 
 vi.mock('@/stores/user', () => ({
   useUserStore: () => mockStore,
+}))
+
+vi.mock('@/composables/useToast', () => ({
+  useToast: () => ({ error: mockToastError }),
 }))
 
 type PromiseSettlement =
@@ -78,6 +83,7 @@ describe('api response errors', () => {
     mockLogout.mockClear()
     mockUpdateAccessToken.mockClear()
     mockSetLogin.mockClear()
+    mockToastError.mockClear()
     mockAxiosInstance.get.mockReset()
     mockAxiosInstance.post.mockReset()
     mockAxiosInstance.mockReset()
@@ -277,6 +283,25 @@ describe('api response errors', () => {
     // 后端有明确响应（4xx）→ 在线
     mockAxiosInstance.get.mockRejectedValueOnce({ response: { status: 404, data: {} } })
     await expect(mod.pingBackend()).resolves.toBe(true)
+  })
+
+  it('normalizes canceled requests without reporting a network toast', async () => {
+    await import('./axios')
+    const responseUse = mockAxiosInstance.interceptors.response.use
+    const errorHandler = responseUse.mock.calls[responseUse.mock.calls.length - 1]?.[1]
+    if (!errorHandler) throw new Error('API response error interceptor was not registered')
+
+    await expect(errorHandler({
+      code: 'ERR_CANCELED',
+      name: 'CanceledError',
+      message: 'canceled',
+      config: {},
+    })).rejects.toEqual({
+      status: 0,
+      code: 'ERR_CANCELED',
+      message: '请求已取消',
+    })
+    expect(mockToastError).not.toHaveBeenCalled()
   })
 
   it('replays each concurrent 401 recovery once after a shared refresh succeeds', async () => {

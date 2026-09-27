@@ -270,7 +270,7 @@ describe('UserList', () => {
     expect(wrapper.text()).toContain('1天')
     expect(wrapper.text()).toContain('30 点')
     expect(wrapper.text()).toContain('card_demo')
-    expect(wrapper.text()).toContain('已封禁')
+    expect(wrapper.text()).toContain('封禁')
 
     const rows = wrapper.findAll('[data-testid="license-user-row"]')
     expect(rows).toHaveLength(2)
@@ -314,7 +314,8 @@ describe('UserList', () => {
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
       const rects: Record<string, DOMRect> = {
         'user-search-field': DOMRect.fromRect({ x: 64, y: 121, width: 900, height: 36 }),
-        'user-status-segmented-filters': DOMRect.fromRect({ x: 972, y: 121, width: 291, height: 36 }),
+        'user-status-segmented-filters': DOMRect.fromRect({ x: 972, y: 121, width: 200, height: 36 }),
+        'user-desktop-manage-button': DOMRect.fromRect({ x: 1180, y: 121, width: 83, height: 32 }),
         'user-desktop-grid-container': DOMRect.fromRect({ x: 64, y: 174, width: 1199, height: 96 })
       }
       return rects[this.dataset.testid || ''] || DOMRect.fromRect()
@@ -325,7 +326,47 @@ describe('UserList', () => {
     await flushPromises()
 
     expect(wrapper.get('[data-testid="user-row-grid"]').attributes('style')).toContain(
-      'grid-template-columns: 348px 140px 348px 68px 212px 83px;'
+      'grid-template-columns: 348px 140px 348px 68px 208px 87px;'
+    )
+  })
+
+  it('re-syncs desktop columns when the list container resizes without a window resize', async () => {
+    setupStores('admin', 'app-1')
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1440 })
+
+    let listWidth = 1199
+    const observerCallbacks: ResizeObserverCallback[] = []
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(callback: ResizeObserverCallback) {
+        observerCallbacks.push(callback)
+      }
+
+      observe() {}
+      disconnect() {}
+    })
+
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const rects: Record<string, DOMRect> = {
+        'user-search-field': DOMRect.fromRect({ x: 64, y: 121, width: listWidth === 1199 ? 900 : 700, height: 36 }),
+        'user-status-segmented-filters': DOMRect.fromRect({ x: listWidth === 1199 ? 972 : 772, y: 121, width: 200, height: 36 }),
+        'user-desktop-manage-button': DOMRect.fromRect({ x: listWidth === 1199 ? 1180 : 980, y: 121, width: 83, height: 32 }),
+        'user-desktop-grid-container': DOMRect.fromRect({ x: 64, y: 174, width: listWidth, height: 96 })
+      }
+      return rects[this.dataset.testid || ''] || DOMRect.fromRect()
+    })
+
+    const wrapper = await mountUserList()
+    await flushPromises()
+    expect(wrapper.get('[data-testid="user-row-grid"]').attributes('style')).toContain(
+      'grid-template-columns: 348px 140px 348px 68px 208px 87px;'
+    )
+
+    listWidth = 1000
+    observerCallbacks.forEach(callback => callback([], {} as ResizeObserver))
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="user-row-grid"]').attributes('style')).toContain(
+      'grid-template-columns: 248px 140px 248px 68px 208px 88px;'
     )
   })
 
@@ -335,7 +376,8 @@ describe('UserList', () => {
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
       const rects: Record<string, DOMRect> = {
         'user-search-field': DOMRect.fromRect({ x: 64, y: 121, width: 600, height: 36 }),
-        'user-status-segmented-filters': DOMRect.fromRect({ x: 672, y: 121, width: 291, height: 36 }),
+        'user-status-segmented-filters': DOMRect.fromRect({ x: 672, y: 121, width: 200, height: 36 }),
+        'user-desktop-manage-button': DOMRect.fromRect({ x: 880, y: 121, width: 83, height: 32 }),
         'user-desktop-grid-container': DOMRect.fromRect({ x: 64, y: 174, width: 899, height: 96 })
       }
       return rects[this.dataset.testid || ''] || DOMRect.fromRect()
@@ -346,7 +388,7 @@ describe('UserList', () => {
     await flushPromises()
 
     expect(wrapper.get('[data-testid="user-row-grid"]').attributes('style')).toContain(
-      'grid-template-columns: 198px 140px 198px 68px 212px 83px;'
+      'grid-template-columns: 198px 140px 198px 68px 208px 87px;'
     )
   })
 
@@ -717,8 +759,9 @@ describe('UserList', () => {
     await flushPromises()
 
     expect(mockedApiPut).not.toHaveBeenCalledWith('/license/users/user-1', { status: 'banned' })
-    expect(wrapper.text()).toContain('封禁用户确认')
-    expect(wrapper.text()).toContain('封禁后用户将无法继续登录')
+    expect(wrapper.text()).toContain('确认设为封禁')
+    expect(wrapper.text()).toContain('确定要对 1 个用户执行设为封禁操作')
+    expect(wrapper.text()).toContain('用户将被封禁，无法登录使用')
     expect(wrapper.get('[data-testid="user-ban-confirm-panel"]').classes()).toEqual(expect.arrayContaining([
       'sm:border-0', 'sm:bg-transparent'
     ]))
@@ -726,27 +769,27 @@ describe('UserList', () => {
       'sm:ml-auto', 'sm:shrink-0'
     ]))
 
-    await exactButtonByText(wrapper, '确认封禁').trigger('click')
+    await exactButtonByText(wrapper, '确认设为封禁').trigger('click')
     await flushPromises()
 
     expect(mockedApiPut).toHaveBeenCalledWith('/license/users/user-1', { status: 'banned' })
     expect(toast.disabled).toHaveBeenCalledWith('用户已封禁')
-    expect(wrapper.text()).toContain('已封禁')
+    expect(wrapper.text()).toContain('封禁')
 
     await buttonByText(wrapper, '解绑设备').trigger('click')
     await flushPromises()
 
     expect(mockedApiPost).not.toHaveBeenCalledWith('/license/users/user-1/unbind')
-    expect(wrapper.text()).toContain('解绑设备确认')
-    expect(wrapper.text()).toContain('device-a')
-    expect(wrapper.get('[data-testid="user-unbind-confirm-panel"]').classes()).toEqual(expect.arrayContaining([
-      'sm:border-0', 'sm:bg-transparent'
-    ]))
-    expect(wrapper.get('[data-testid="user-unbind-confirm-actions"]').classes()).toEqual(expect.arrayContaining([
-      'sm:ml-auto', 'sm:shrink-0'
-    ]))
+    expect(wrapper.text()).toContain('确认解绑设备')
+    expect(wrapper.text()).toContain('确定要对 1 个用户执行解绑设备操作')
+    expect(wrapper.text()).toContain('强制解绑设备，计入强解记录')
+    expect(wrapper.text()).toContain('强制解绑0次')
+    expect(wrapper.find('[data-testid="user-unbind-confirm-dialog"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="user-unbind-confirm-header-meta"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="user-unbind-confirm-panel"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="user-unbind-confirm-actions"]').exists()).toBe(true)
 
-    await exactButtonByText(wrapper, '确认解绑').trigger('click')
+    await exactButtonByText(wrapper, '确认解绑设备').trigger('click')
     await flushPromises()
 
     expect(mockedApiPost).toHaveBeenCalledWith('/license/users/user-1/unbind')
@@ -765,7 +808,7 @@ describe('UserList', () => {
     await buttonByText(wrapper, '封禁用户').trigger('click')
     await flushPromises()
 
-    const confirmButton = exactButtonByText(wrapper, '确认封禁')
+    const confirmButton = exactButtonByText(wrapper, '确认设为封禁')
     await confirmButton.trigger('click')
     await flushPromises()
 
@@ -775,12 +818,12 @@ describe('UserList', () => {
       .find(dialog => dialog.props('open') === true)
     activeDialog?.vm.$emit('update:open', false)
     await flushPromises()
-    expect(wrapper.text()).toContain('封禁用户确认')
+    expect(wrapper.text()).toContain('确认设为封禁')
 
     resolveBan({ data: {} })
     await flushPromises()
 
-    expect(wrapper.text()).toContain('已封禁')
+    expect(wrapper.text()).toContain('封禁')
   })
 
   it('resets password directly and shows reset result', async () => {
@@ -860,6 +903,30 @@ describe('UserList', () => {
       user_ids: ['user-1', 'user-2']
     })
     expect(toast.disabled).toHaveBeenCalledWith('已封禁 2 个用户')
+  })
+
+  it('uses the effective count returned by batch entitlement updates', async () => {
+    setupStores('admin', 'app-1')
+    const wrapper = await mountUserList()
+
+    mockedApiPost.mockResolvedValueOnce({ data: { count: 1 } })
+    await buttonByText(wrapper, '管理').trigger('click')
+    await flushPromises()
+    manageActionButtonByText('全选').click()
+    await flushPromises()
+    manageActionButtonByText('增加').click()
+    await flushPromises()
+
+    await wrapper.get<HTMLInputElement>('input[placeholder="请输入增加数量"]').setValue('5')
+    await exactButtonByText(wrapper, '确认增加').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPost).toHaveBeenCalledWith('/license/users/batch', {
+      action: 'add_time',
+      user_ids: ['user-1', 'user-2'],
+      value: 5
+    })
+    expect(toast.success).toHaveBeenCalledWith('已增加 1 个用户的时长')
   })
 
   it('emits batch confirm dialog cancel and confirm events', async () => {
@@ -1107,6 +1174,27 @@ describe('UserList', () => {
     expect(wrapper.emitted('toggle-ban')?.[0]).toEqual([rowUser])
   })
 
+  it('prefers current session region in the user row', () => {
+    const rowUser: LicenseUser = {
+      ...users[0]!,
+      last_login_ip: '198.51.100.10',
+      last_login_location: '旧地区',
+      current_session_ip: '127.0.0.1',
+      current_session_location: '内网地址'
+    }
+    const wrapper = mount(UserListRowItem, {
+      props: {
+        user: rowUser,
+        isManageMode: false,
+        isSelected: false,
+        isMobileSummaryExpanded: false
+      }
+    })
+
+    expect(wrapper.get('[data-testid="user-desktop-region"]').text()).toContain('内网地址')
+    expect(wrapper.get('[data-testid="user-desktop-region"]').text()).not.toContain('旧地区')
+  })
+
   it('renders locked user status in Chinese on mobile row item', async () => {
     const rowUser: LicenseUser = {
       ...users[0]!,
@@ -1148,7 +1236,7 @@ describe('UserList', () => {
     })
 
     expect(wrapper.text()).toContain('card_demo')
-    expect(wrapper.text()).toContain('已封禁')
+    expect(wrapper.text()).toContain('封禁')
     expect(wrapper.text()).toContain('未设置')
     expect(wrapper.text()).toContain('未绑定')
     expect(wrapper.text()).not.toContain('更多操作')

@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: internal/middleware/admin_authz.go
+ *  Description: Admin route permission mapping and authorization middleware
+ *
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-08-27
+ *
+ *  Dependencies: none
+ *
+ *  Notes:
+ *    - (see code for details)
+ *
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 package middleware
 
 import (

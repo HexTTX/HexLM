@@ -81,3 +81,25 @@ func TestCreateAppGeneratesSignKeyForEncryptedModes(t *testing.T) {
 	require.NotEmpty(t, app.SignKey, "AfterFind 应能解密出请求签名密钥")
 	require.NotEmpty(t, app.SignKeyEncrypted, "数据库中应保存加密后的请求签名密钥")
 }
+
+func TestCreateAppRejectsUnsupportedEncryptionModes(t *testing.T) {
+	db := setupCreateAppSecurityTest(t)
+
+	for _, mode := range []string{"stone", "stoneage", "unsupported"} {
+		t.Run(mode, func(t *testing.T) {
+			resp := invokeJSONHandler(t, CreateApp, http.MethodPost, "/api/v1/apps", map[string]any{
+				"name":            "Rejected App",
+				"encryption_mode": mode,
+			}, func(c *gin.Context, _ *http.Request) {
+				c.Set("user_id", "owner-create-invalid-mode")
+			})
+
+			require.Equal(t, http.StatusBadRequest, resp.Code)
+			require.Contains(t, resp.Body.String(), "不支持的加密模式")
+		})
+	}
+
+	var count int64
+	require.NoError(t, db.Model(&models.App{}).Count(&count).Error)
+	require.Zero(t, count)
+}

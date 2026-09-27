@@ -35,7 +35,7 @@ import (
 	"gorm.io/gorm"
 )
 
-const expectedMigrationCount = 53
+const expectedMigrationCount = 54
 
 func setupVersionedMigrationTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
@@ -74,6 +74,7 @@ func createLegacyVersionedMigrationTables(t *testing.T, db *gorm.DB) {
 	require.NoError(t, db.Exec(`CREATE TABLE apps (
 		app_id TEXT PRIMARY KEY,
 		user_id TEXT NOT NULL,
+		encryption_mode TEXT NOT NULL DEFAULT 'plain',
 		created_at DATETIME
 	)`).Error)
 	require.NoError(t, db.Exec(`CREATE TABLE announcement_tasks (
@@ -3166,4 +3167,59 @@ func TestLineRebindSettingsMigrationSkipsAutoMigratedColumns(t *testing.T) {
 	emptyDB := setupVersionedMigrationTestDB(t)
 	require.True(t, skipAlreadyAppliedMigrationStatement(emptyDB, migration, "ALTER TABLE apps ADD COLUMN free_rebind_quota INT NOT NULL DEFAULT 2"))
 	require.False(t, skipAlreadyAppliedMigrationStatement(db, migration, "SELECT 1"))
+}
+
+func TestLegacyEncryptionModesMigrationNormalizesOnlyLegacyValues(t *testing.T) {
+	db := setupVersionedMigrationTestDB(t)
+	require.NoError(t, db.AutoMigrate(&SchemaMigration{}))
+	require.NoError(t, db.Exec(`CREATE TABLE apps (
+		app_id TEXT PRIMARY KEY,
+		encryption_mode TEXT NOT NULL
+	)`).Error)
+	require.NoError(t, db.Exec(`INSERT INTO apps (app_id, encryption_mode) VALUES
+		('legacy-stone', 'stone'),
+		('legacy-stoneage', 'stoneage'),
+		('plain-app', 'plain'),
+		('dynamic-app', 'dynamic')`).Error)
+
+	migrations, err := LoadVersionedMigrations("sqlite")
+	require.NoError(t, err)
+	require.Len(t, migrations, expectedMigrationCount)
+	migration := migrations[53]
+	require.EqualValues(t, legacyEncryptionModesMigrationVersion, migration.Version)
+	require.Equal(t, "normalize_legacy_encryption_modes", migration.Name)
+	require.NoError(t, applySQLiteVersionedMigrationForTest(db, migration))
+
+	var modes []struct {
+		AppID          string
+		EncryptionMode string
+	}
+	require.NoError(t, db.Table("apps").Order("app_id").Find(&modes).Error)
+	require.Equal(t, []struct {
+		AppID          string
+		EncryptionMode string
+	}{
+		{AppID: "dynamic-app", EncryptionMode: "dynamic"},
+		{AppID: "legacy-stone", EncryptionMode: "plain"},
+		{AppID: "legacy-stoneage", EncryptionMode: "plain"},
+		{AppID: "plain-app", EncryptionMode: "plain"},
+	}, modes)
+
+	// The data rewrite is idempotent so a repeated migration execution is safe.
+	require.NoError(t, applySQLiteVersionedMigrationForTest(db, migration))
+}
+
+func TestLegacyEncryptionModesMigrationIsDefinedForAllDrivers(t *testing.T) {
+	for _, driver := range []string{"sqlite", "mysql", "postgres"} {
+		t.Run(driver, func(t *testing.T) {
+			migrations, err := LoadVersionedMigrations(driver)
+			require.NoError(t, err)
+			require.Len(t, migrations, expectedMigrationCount)
+			migration := migrations[53]
+			require.EqualValues(t, legacyEncryptionModesMigrationVersion, migration.Version)
+			require.Equal(t, "normalize_legacy_encryption_modes", migration.Name)
+			require.Contains(t, migration.SQL, "UPDATE apps")
+			require.Contains(t, migration.SQL, "stoneage")
+		})
+	}
 }

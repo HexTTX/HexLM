@@ -44,14 +44,15 @@ type LogDateFilters struct {
 }
 
 type OperationLogFilters struct {
-	AppID     string
-	Scope     string
-	Module    string
-	Action    string
-	Level     string
-	Keyword   string
-	StartDate string
-	EndDate   string
+	AppID       string
+	Scope       string
+	Module      string
+	Action      string
+	ActionGroup string
+	Level       string
+	Keyword     string
+	StartDate   string
+	EndDate     string
 }
 
 type OperationLogListResult struct {
@@ -242,46 +243,7 @@ func (s *LogManagementService) CreateOperationLog(log *models.OperationLog) erro
 func (s *LogManagementService) ListOperationLogs(userID string, filters OperationLogFilters, page, pageSize int) (*OperationLogListResult, error) {
 	page, pageSize = normalizeLogPage(page, pageSize)
 	query := s.db.Model(&models.OperationLog{}).Where(serviceUserIDScope, userID)
-	switch filters.Scope {
-	case "global":
-		query = query.Where(serviceAppIDScope, "")
-	case "app":
-		if filters.AppID != "" {
-			query = query.Where(serviceAppIDScope, filters.AppID)
-		} else {
-			query = query.Where("app_id <> ?", "")
-		}
-	case "all":
-		// Explicit all-scope keeps only the owner constraint above.
-	default:
-		if filters.AppID != "" {
-			query = query.Where(serviceAppIDScope, filters.AppID)
-		}
-	}
-	if filters.Module != "" {
-		query = query.Where("module = ?", filters.Module)
-	}
-	if filters.Action != "" {
-		query = query.Where("action = ?", filters.Action)
-	}
-	switch filters.Level {
-	case "error":
-		query = query.Where("success = ?", false)
-	case "warning":
-		query = query.Where("action IN ?", []string{"delete", "config"})
-	case "info":
-		query = query.Where("success = ? AND action NOT IN ?", true, []string{"delete", "config"})
-	}
-	if filters.Keyword != "" {
-		keyword := kit.SanitizeSearchKeyword(filters.Keyword)
-		if keyword != "" {
-			likeKeyword := "%" + keyword + "%"
-			query = query.Where(
-				"detail LIKE ? OR target_id LIKE ? OR ip LIKE ? OR module LIKE ? OR action LIKE ?",
-				likeKeyword, likeKeyword, likeKeyword, likeKeyword, likeKeyword,
-			)
-		}
-	}
+	query = applyOperationLogFilters(query, filters)
 	query = applyLogDateRange(query, filters.StartDate, filters.EndDate)
 
 	var total int64
@@ -298,6 +260,67 @@ func (s *LogManagementService) ListOperationLogs(userID string, filters Operatio
 		return nil, fmt.Errorf("load operation log operators: %w", err)
 	}
 	return &OperationLogListResult{Total: total, Items: dtos}, nil
+}
+
+func applyOperationLogFilters(query *gorm.DB, filters OperationLogFilters) *gorm.DB {
+	query = applyOperationLogScope(query, filters)
+	if filters.Module != "" {
+		query = query.Where("module = ?", filters.Module)
+	}
+	if filters.Action != "" {
+		query = query.Where("action = ?", filters.Action)
+	}
+	if actions := operationActionGroupActions(filters.ActionGroup); len(actions) > 0 {
+		query = query.Where("action IN ?", actions)
+	}
+	query = applyOperationLogLevel(query, filters.Level)
+	return applyOperationLogKeyword(query, filters.Keyword)
+}
+
+func applyOperationLogScope(query *gorm.DB, filters OperationLogFilters) *gorm.DB {
+	switch filters.Scope {
+	case "global":
+		query = query.Where(serviceAppIDScope, "")
+	case "app":
+		if filters.AppID != "" {
+			query = query.Where(serviceAppIDScope, filters.AppID)
+		} else {
+			query = query.Where("app_id <> ?", "")
+		}
+	case "all":
+		// Explicit all-scope keeps only the owner constraint above.
+	default:
+		if filters.AppID != "" {
+			query = query.Where(serviceAppIDScope, filters.AppID)
+		}
+	}
+	return query
+}
+
+func applyOperationLogLevel(query *gorm.DB, level string) *gorm.DB {
+	switch level {
+	case "error":
+		query = query.Where("success = ?", false)
+	case "warning":
+		query = query.Where("action IN ?", []string{"delete", "config"})
+	case "info":
+		query = query.Where("success = ? AND action NOT IN ?", true, []string{"delete", "config"})
+	}
+	return query
+}
+
+func applyOperationLogKeyword(query *gorm.DB, keyword string) *gorm.DB {
+	if keyword != "" {
+		keyword = kit.SanitizeSearchKeyword(keyword)
+		if keyword != "" {
+			likeKeyword := "%" + keyword + "%"
+			query = query.Where(
+				"detail LIKE ? OR target_id LIKE ? OR ip LIKE ? OR module LIKE ? OR action LIKE ?",
+				likeKeyword, likeKeyword, likeKeyword, likeKeyword, likeKeyword,
+			)
+		}
+	}
+	return query
 }
 
 func (s *LogManagementService) ListActivationLogs(userID string, filters ActivationLogFilters, page, pageSize int) (*ActivationLogListResult, error) {
@@ -861,15 +884,42 @@ func normalizeLogPage(page, pageSize int) (int, int) {
 }
 
 func applyLogDateRange(query *gorm.DB, startDate, endDate string) *gorm.DB {
+	useSQLiteDateFunctions := query.Name() == "sqlite"
 	if startDate != "" {
 		if t, err := time.ParseInLocation("2006-01-02", startDate, biztime.GetBizLocation()); err == nil {
-			query = query.Where("created_at >= ?", t.UTC())
+			if useSQLiteDateFunctions {
+				query = query.Where("julianday(created_at) >= julianday(?)", t.UTC().Format(time.RFC3339Nano))
+			} else {
+				query = query.Where("created_at >= ?", t.UTC())
+			}
 		}
 	}
 	if endDate != "" {
 		if t, err := time.ParseInLocation("2006-01-02", endDate, biztime.GetBizLocation()); err == nil {
-			query = query.Where("created_at < ?", t.AddDate(0, 0, 1).UTC())
+			exclusive := t.AddDate(0, 0, 1).UTC()
+			if useSQLiteDateFunctions {
+				query = query.Where("julianday(created_at) < julianday(?)", exclusive.Format(time.RFC3339Nano))
+			} else {
+				query = query.Where("created_at < ?", exclusive)
+			}
 		}
 	}
 	return query
+}
+
+func operationActionGroupActions(group string) []string {
+	switch group {
+	case "data_change":
+		return []string{"create", "update", "delete", "batch", "batch_update", "batch_delete", "generate", "status_change", "sort", "upload", "batch_ban", "batch_unban", "batch_set_expired", "batch_hide", "batch_unhide", "batch_add_time", "batch_add_points", "batch_deduct_time", "batch_deduct_points", "batch_freeze", "batch_unfreeze", "batch_disable", "batch_enable"}
+	case "account_permission":
+		return []string{"login", "logout", "reset_password", "force_password_change", "revoke_session", "revoke_sessions", "unlock", "freeze", "unfreeze", "unbind_device", "generate_reset_code", "add_unbind_quota", "kick", "kick_user", "approve", "reject"}
+	case "secrets_tokens":
+		return []string{"regenerate_secrets", "regenerate_shop_key", "get_secrets", "app_key_reencrypt", "reveal", "copy", "mcp_token_create", "mcp_token_reveal", "mcp_token_view", "mcp_token_revoke"}
+	case "payment_fulfillment":
+		return []string{"recharge", "deliver", "process", "cancel", "retry", "reconcile_receipt", "resend_notification"}
+	case "system_config":
+		return []string{"config", "export", "update_config", "test", "test_email", "test_sms", "update_shop_alias", "update_remark", "publish", "pause", "resume", "send", "clean", "run", "health_check", "health_check_all", "refresh_cert", "delete_deliveries", "replay_delivery", "reconcile_key"}
+	default:
+		return nil
+	}
 }

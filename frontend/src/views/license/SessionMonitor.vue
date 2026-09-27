@@ -671,7 +671,7 @@ const showHelp = () => {
                                         <span class="flex min-w-0 items-center truncate text-sm text-blue-600 sm:text-foreground">
                                             <Clock class="mr-1 h-3.5 w-3.5 shrink-0" /> {{ formatDuration(session.duration) }}
                                         </span>
-                                        <span data-testid="session-card-desktop-active" class="w-[5.75rem] shrink-0 truncate text-left text-[10px] text-muted-foreground">
+                                        <span data-testid="session-card-desktop-active" class="w-[5.75rem] shrink-0 truncate text-right text-[10px] text-muted-foreground">
                                             最后活跃 {{ getTimeSince(session.last_active) }}
                                         </span>
                                     </div>

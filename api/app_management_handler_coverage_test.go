@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: api/app_management_handler_coverage_test.go
+ *  Description: Supplementary coverage tests for app_management_handler
+ *
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-08-26
+ *
+ *  Dependencies: none
+ *
+ *  Notes:
+ *    - (see code for details)
+ *
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 package api
 
 import (
@@ -67,6 +83,12 @@ func TestAppManagementHandlersListSortInfoUpdateAndSecrets(t *testing.T) {
 		c.Params = gin.Params{{Key: "id", Value: appID}}
 	})
 	require.Equal(t, http.StatusBadRequest, response.Code)
+	response = invokeJSONHandler(t, UpdateAppInfo, http.MethodPatch, "/api/v1/apps/"+appID, map[string]any{"encryption_mode": "stone"}, func(c *gin.Context, req *http.Request) {
+		withOwner(c, req)
+		c.Params = gin.Params{{Key: "id", Value: appID}}
+	})
+	require.Equal(t, http.StatusBadRequest, response.Code)
+	require.Contains(t, response.Body.String(), "不支持的加密模式")
 
 	response = invokeJSONHandler(t, GetAppSecrets, http.MethodGet, "/api/v1/apps/"+appID+"/secrets", nil, func(c *gin.Context, req *http.Request) {
 		withOwner(c, req)

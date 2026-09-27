@@ -118,7 +118,7 @@ func setupAuthTestEnv(t *testing.T) *authTestEnv {
 		UserID:         admin.UserID,
 		Name:           "Test App 1",
 		Status:         "active",
-		EncryptionMode: "stone",
+		EncryptionMode: "plain",
 	}
 	require.NoError(t, db.Create(&app1).Error)
 
@@ -127,7 +127,7 @@ func setupAuthTestEnv(t *testing.T) *authTestEnv {
 		UserID:         admin.UserID,
 		Name:           "Test App 2",
 		Status:         "active",
-		EncryptionMode: "stone",
+		EncryptionMode: "plain",
 	}
 	require.NoError(t, db.Create(&app2).Error)
 

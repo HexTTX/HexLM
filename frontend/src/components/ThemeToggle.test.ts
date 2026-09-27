@@ -314,7 +314,10 @@ describe('ThemeToggle', () => {
     await buttonByLabel(wrapper, '切换主题').trigger('click')
 
     expect(document.body.querySelector('[data-appearance-controls]')).not.toBeNull()
-    expect(document.body.querySelector('[data-theme-list]')?.className).toContain('overflow-y-auto')
+    const themeList = document.body.querySelector('[data-theme-list]')
+    expect(themeList?.className).toContain('overflow-y-auto')
+    expect(themeList?.className).toContain('[scrollbar-gutter:stable]')
+    expect(themeList?.firstElementChild?.className).toContain('grid-cols-2')
     expect(document.body.textContent).toContain('背景图片')
     expect(document.body.textContent).toContain('字体设置')
     expect(document.body.textContent).toContain('背景模糊')

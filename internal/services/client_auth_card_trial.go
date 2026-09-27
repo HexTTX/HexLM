@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: internal/services/client_auth_card_trial.go
+ *  Description: Client auth card (trial) login preparation and completion
+ *
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-08-27
+ *
+ *  Dependencies: none
+ *
+ *  Notes:
+ *    - (see code for details)
+ *
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 package services
 
 import (

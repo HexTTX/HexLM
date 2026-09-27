@@ -138,6 +138,7 @@ func TestAppSchedulerLifecycleInventoryIncludesEveryDatabaseAndNetworkTask(t *te
 		"refund_retry",
 		"cloud_push",
 		"app_file_cleanup",
+		"login_log_retention",
 		"system_webhook_delivery",
 		"client_config_nonce_cleanup",
 		"health_check",

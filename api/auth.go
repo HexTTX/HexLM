@@ -582,8 +582,12 @@ func validateProfilePasswordChange(c *gin.Context, currentPasswordHash string, r
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return "", false
 	}
-	hashedPassword, _ := bcrypt.GenerateFromPassword([]byte(req.NewPassword), bcrypt.DefaultCost)
-	return string(hashedPassword), true
+	hashedPassword, err := kit.HashPassword(req.NewPassword)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "密码加密失败"})
+		return "", false
+	}
+	return hashedPassword, true
 }
 
 // RefreshToken 刷新 Token（实现 Refresh Token 轮换机制）

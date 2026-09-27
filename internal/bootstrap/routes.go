@@ -26,7 +26,7 @@ import (
 
 // RegisterRoutes 注册全部 HTTP 路由
 //
-// 调用前提：core.DB 已初始化、bootstrap.SetupMiddleware 已注册全局中间件。
+// 调用前提：数据库运行时已初始化、bootstrap.SetupMiddleware 已注册全局中间件。
 func RegisterRoutes(r *gin.Engine) {
 	registerInstallAndAuthRoutes(r)
 	registerAdminRoutes(r)

@@ -3399,7 +3399,7 @@ func TestClientAuthServiceUnbindDeviceInternalChargesBalanceAndRejectsInsufficie
 	require.EqualError(t, err, "点数不足，需要 5 点")
 }
 
-func TestClientAuthServiceUnbindDeviceInternalSupportsAdminUnbindWithoutApp(t *testing.T) {
+func TestClientAuthServiceUnbindDeviceInternalUsesAdminAccountingWithoutApp(t *testing.T) {
 	db := setupClientAuthServiceTestDB(t)
 	oldCache := core.Cache
 	cache := &recordingCache{}
@@ -3409,11 +3409,12 @@ func TestClientAuthServiceUnbindDeviceInternalSupportsAdminUnbindWithoutApp(t *t
 	service := NewClientAuthService(db)
 	now := time.Date(2026, 5, 12, 11, 0, 0, 0, time.UTC)
 	user := models.LicenseUser{
-		UserID:      "user-unbind-admin",
-		AppID:       "app-unbind-admin",
-		Username:    "unbind_admin_user",
-		DeviceID:    "old-device",
-		UnbindQuota: 1,
+		UserID:           "user-unbind-admin",
+		AppID:            "app-unbind-admin",
+		Username:         "unbind_admin_user",
+		DeviceID:         "old-device",
+		UnbindQuota:      1,
+		AdminUnbindCount: 2,
 	}
 	require.NoError(t, db.Create(&user).Error)
 	require.NoError(t, db.Create(&models.Session{
@@ -3432,20 +3433,37 @@ func TestClientAuthServiceUnbindDeviceInternalSupportsAdminUnbindWithoutApp(t *t
 	})
 	require.NoError(t, err)
 	require.Empty(t, user.DeviceID)
-	require.Equal(t, 1, user.UnbindCountToday)
-	require.Zero(t, user.UnbindQuota)
+	require.Zero(t, user.UnbindCountToday)
+	require.Equal(t, 1, user.UnbindQuota)
+	require.Equal(t, 3, user.AdminUnbindCount)
 
 	var storedUser models.LicenseUser
 	require.NoError(t, db.Where("user_id = ?", user.UserID).First(&storedUser).Error)
 	require.Empty(t, storedUser.DeviceID)
-	require.Equal(t, 1, storedUser.UnbindCountToday)
-	require.Zero(t, storedUser.UnbindQuota)
+	require.Zero(t, storedUser.UnbindCountToday)
+	require.Equal(t, 1, storedUser.UnbindQuota)
+	require.Equal(t, 3, storedUser.AdminUnbindCount)
 
 	var session models.Session
 	require.NoError(t, db.Where("session_id = ?", "session-unbind-admin").First(&session).Error)
 	require.Equal(t, models.SessionStatusOffline, session.Status)
 	require.Contains(t, cache.deleted, core.SessionCachePrefix+"token-unbind-admin")
 	require.Contains(t, cache.deleted, core.SessionAuthUserCachePrefix+"app-unbind-admin:user-unbind-admin")
+}
+
+func TestClientAuthServiceAdminUnbindRejectsUnboundDevice(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	service := NewClientAuthService(db)
+	user := &models.LicenseUser{UserID: "user-unbind-admin-empty", AppID: "app-unbind-admin-empty", Username: "empty-device", UnbindQuota: 1}
+	require.NoError(t, db.Create(user).Error)
+
+	err := service.UnbindDeviceInternal(DeviceUnbindInput{User: user, UnbindType: "admin", Now: time.Date(2026, 5, 12, 11, 0, 0, 0, time.UTC)})
+	require.ErrorIs(t, err, ErrClientAuthUnbindDeviceNotBound)
+
+	var storedUser models.LicenseUser
+	require.NoError(t, db.Where("user_id = ?", user.UserID).First(&storedUser).Error)
+	require.Zero(t, storedUser.AdminUnbindCount)
+	require.Equal(t, 1, storedUser.UnbindQuota)
 }
 
 func TestClientAuthServiceCheckDeviceUnbindLimit(t *testing.T) {

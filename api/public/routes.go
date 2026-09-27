@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: api/public/routes.go
+ *  Description: Route registration for public documentation, commerce, and client config endpoints
+ *
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-08-27
+ *
+ *  Dependencies: none
+ *
+ *  Notes:
+ *    - (see code for details)
+ *
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 // Package public owns registration of public documentation and commerce
 // routes. Health checks and static frontend serving remain bootstrap concerns.
 package public

@@ -19,6 +19,7 @@ package bootstrap
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io/fs"
 	"net/http"
 	"os"
@@ -103,7 +104,11 @@ func registerHealthRoutes(r *gin.Engine) {
 }
 
 func checkDatabaseReadiness(ctx context.Context) error {
-	sqlDB, err := core.DB.DB()
+	db := core.ActiveDB()
+	if db == nil {
+		return errors.New("database is not initialized")
+	}
+	sqlDB, err := db.DB()
 	if err != nil {
 		return err
 	}

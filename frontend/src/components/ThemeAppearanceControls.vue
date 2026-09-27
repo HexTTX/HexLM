@@ -85,7 +85,7 @@ function handleFileChange(event: Event): void {
   <div
     data-appearance-controls
     :data-surface="surface"
-    class="space-y-1.5 border-b border-border pl-4 pr-[26px] py-2.5"
+    class="space-y-1.5 border-b border-border px-4 py-2.5"
   >
     <div data-appearance-collapsible>
       <Collapsible v-model:open="backgroundOpen">

@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: internal/maintenance/key_migration_coverage_test.go
+ *  Description: Supplementary coverage tests for key_migration
+ *
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-08-26
+ *
+ *  Dependencies: none
+ *
+ *  Notes:
+ *    - (see code for details)
+ *
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 package maintenance
 
 import (

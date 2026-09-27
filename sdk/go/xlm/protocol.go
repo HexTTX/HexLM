@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: sdk/go/xlm/protocol.go
+ *  Description: Client protocol v2 canonical field encoding and signing primitives for the Go SDK
+ *
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-08-27
+ *
+ *  Dependencies: none
+ *
+ *  Notes:
+ *    - (see code for details)
+ *
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 package xlm
 
 import (

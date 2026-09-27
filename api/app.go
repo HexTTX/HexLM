@@ -360,6 +360,14 @@ func CreateApp(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "请检查输入的参数是否正确"})
 		return
 	}
+	encryptionMode := req.EncryptionMode
+	if encryptionMode == "" {
+		encryptionMode = config.GetAppDefaultEncryptionMode()
+	}
+	if !models.IsSupportedEncryptionMode(encryptionMode) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "不支持的加密模式"})
+		return
+	}
 
 	userID, err := getUserID(c)
 	if err != nil || userID == "" {
@@ -388,16 +396,11 @@ func CreateApp(c *gin.Context) {
 		X25519PrivateKey: keyMaterial.x25519Private, // 高效/混淆模式 - X25519 私钥
 		UserID:           userID,
 		// 从配置文件读取默认值
-		EncryptionMode: func() string {
-			if req.EncryptionMode != "" {
-				return req.EncryptionMode
-			}
-			return config.GetAppDefaultEncryptionMode()
-		}(),
-		Status:      config.GetAppDefaultStatus(),
-		Version:     config.GetAppDefaultVersion(),
-		LoginMode:   config.GetAppDefaultLoginMode(),
-		BillingMode: config.GetAppDefaultBillingMode(),
+		EncryptionMode: encryptionMode,
+		Status:         config.GetAppDefaultStatus(),
+		Version:        config.GetAppDefaultVersion(),
+		LoginMode:      config.GetAppDefaultLoginMode(),
+		BillingMode:    config.GetAppDefaultBillingMode(),
 		// 默认启用扩展功能（从配置文件读取）
 		MarketEnabled:     config.GetAppDefaultMarketEnabled(),
 		PromotionEnabled:  config.GetAppDefaultPromotionEnabled(),
@@ -643,6 +646,9 @@ func buildAppInfoUpdates(req UpdateAppInfoRequest, app *models.App) (map[string]
 	}
 	if req.RiskLevel != nil && !isValidAppRiskLevel(*req.RiskLevel) {
 		return nil, appRiskLevelInvalidMessage, nil
+	}
+	if req.EncryptionMode != nil && !models.IsSupportedEncryptionMode(*req.EncryptionMode) {
+		return nil, "不支持的加密模式", nil
 	}
 	updates := make(map[string]interface{})
 	value := reflect.ValueOf(req)

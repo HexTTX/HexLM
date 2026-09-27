@@ -305,6 +305,7 @@ describe('SalesFlow', () => {
     expect(wrapper.text()).toContain('wxpay')
     expect(wrapper.text()).toContain('成功')
     expect(wrapper.text()).toContain('共 42 条记录')
+    expect(wrapper.text()).not.toContain('暂无销售记录')
     const paginationBar = wrapper.get('[data-testid="sales-flow-pagination-bar"]')
     expect(paginationBar.classes()).toContain('py-2')
     expect(paginationBar.classes()).not.toContain('py-3')

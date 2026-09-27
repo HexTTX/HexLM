@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: internal/services/query_scopes.go
+ *  Description: Shared query fragment constants for consistent service predicates
+ *
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-08-29
+ *
+ *  Dependencies: none
+ *
+ *  Notes:
+ *    - (see code for details)
+ *
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 package services
 
 // Shared query fragments keep service predicates consistent and avoid

@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: internal/services/shop_card_refund_edge_coverage_test.go
+ *  Description: Supplementary coverage tests for shop_card_refund_edge
+ *
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-08-24
+ *
+ *  Dependencies: none
+ *
+ *  Notes:
+ *    - (see code for details)
+ *
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 package services
 
 import (

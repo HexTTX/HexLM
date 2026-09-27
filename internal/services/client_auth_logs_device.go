@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: internal/services/client_auth_logs_device.go
+ *  Description: Client auth register/login log creation and per-IP success counting
+ *
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-08-27
+ *
+ *  Dependencies: none
+ *
+ *  Notes:
+ *    - (see code for details)
+ *
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 package services
 
 import (
@@ -7,6 +23,7 @@ import (
 	"hexlm/internal/biztime"
 	"hexlm/internal/kit"
 	"hexlm/internal/kit/queue"
+	"strings"
 	"time"
 
 	"go.uber.org/zap"
@@ -206,24 +223,36 @@ func applyDeviceUnbindInTransaction(tx *gorm.DB, input DeviceUnbindInput, now ti
 		return nil, gorm.ErrInvalidData
 	}
 
-	input.User.DeviceID = input.NewDeviceID
-	input.User.UnbindCountToday++
-	input.User.LastUnbindAt = &now
+	isAdminUnbind := input.UnbindType == "admin"
+	if isAdminUnbind && strings.TrimSpace(input.User.DeviceID) == "" {
+		return nil, ErrClientAuthUnbindDeviceNotBound
+	}
 
-	if err := applyDeviceUnbindCost(input.User, input.App); err != nil {
-		return nil, err
+	input.User.DeviceID = input.NewDeviceID
+	if isAdminUnbind {
+		input.User.AdminUnbindCount++
+	} else {
+		input.User.UnbindCountToday++
+		input.User.LastUnbindAt = &now
+		if err := applyDeviceUnbindCost(input.User, input.App); err != nil {
+			return nil, err
+		}
+	}
+
+	updates := map[string]interface{}{"device_id": input.User.DeviceID}
+	if isAdminUnbind {
+		updates["admin_unbind_count"] = input.User.AdminUnbindCount
+	} else {
+		updates["unbind_count_today"] = input.User.UnbindCountToday
+		updates["last_unbind_at"] = input.User.LastUnbindAt
+		updates["unbind_quota"] = input.User.UnbindQuota
+		updates["balance_time"] = input.User.BalanceTime
+		updates["balance_points"] = input.User.BalancePoints
 	}
 
 	if err := tx.Model(&models.LicenseUser{}).
 		Where(clientAuthUserAppPredicate, input.User.UserID, input.User.AppID).
-		Updates(map[string]interface{}{
-			"device_id":          input.User.DeviceID,
-			"unbind_count_today": input.User.UnbindCountToday,
-			"last_unbind_at":     input.User.LastUnbindAt,
-			"unbind_quota":       input.User.UnbindQuota,
-			"balance_time":       input.User.BalanceTime,
-			"balance_points":     input.User.BalancePoints,
-		}).Error; err != nil {
+		Updates(updates).Error; err != nil {
 		return nil, err
 	}
 

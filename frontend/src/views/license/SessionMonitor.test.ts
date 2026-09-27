@@ -290,9 +290,9 @@ describe('SessionMonitor', () => {
     expect(firstSessionCard.get('[data-testid="session-card-desktop-active"]').classes()).toEqual(expect.arrayContaining([
       'w-[5.75rem]',
       'shrink-0',
-      'text-left',
+      'text-right',
     ]))
-    expect(firstSessionCard.get('[data-testid="session-card-desktop-active"]').classes()).not.toContain('text-right')
+    expect(firstSessionCard.get('[data-testid="session-card-desktop-active"]').classes()).not.toContain('text-left')
     expect(firstSessionCard.get('[data-testid="session-card-desktop-active"]').classes()).not.toContain('w-[7.25rem]')
 
     expect(firstSessionCard.get('[data-testid="session-card-version"]').classes()).toEqual(expect.arrayContaining([

@@ -294,8 +294,7 @@ func (s *AuthService) ValidatePassword(password string) (valid bool, message str
 
 // HashPassword 对密码进行哈希
 func (s *AuthService) HashPassword(password string) (string, error) {
-	bytes, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
-	return string(bytes), err
+	return kit.HashPassword(password)
 }
 
 // CheckPassword 验证密码

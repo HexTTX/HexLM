@@ -56,7 +56,7 @@ client.Authorize(xlm.AuthorizeRequest{Action: "run"})
 
 | 模式 | 加密算法 | 密钥来源 |
 |---|---|---|
-| plain / stone | 无加密 | - |
+| plain | 无加密 | - |
 | lightweight | Blake3 derive-key + XOR | 宿主预置 VersionKey；GetConfig 不返回 version_key |
 | static | X25519 + AES-128-GCM | GetConfig 获取 consult_key |
 | dynamic | X25519 + AES-128-GCM | GetConfig 获取 consult_key |

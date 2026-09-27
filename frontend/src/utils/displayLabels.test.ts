@@ -45,6 +45,7 @@ describe('display labels', () => {
     expect(getWebhookDeliveryStatusLabel('success')).toBe('成功')
     expect(getWebhookDeliveryStatusLabel('processing')).toBe('投递中')
     expect(getLicenseUserStatusLabel('active')).toBe('正常')
+    expect(getLicenseUserStatusLabel('banned')).toBe('封禁')
     expect(getLicenseUserStatusLabel('locked')).toBe('已锁定')
   })
 })
