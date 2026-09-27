@@ -1,0 +1,283 @@
+package services
+
+import (
+	"context"
+	"errors"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+
+	"hexlm/database/models"
+	"hexlm/internal/kit"
+
+	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
+)
+
+var errUnknownPurchase = errors.New("unknown purchase")
+
+// stubGrantResolver answers from a fixed table of purchases.
+type stubGrantResolver map[string]Grant
+
+func (r stubGrantResolver) GrantFor(_ context.Context, purchaseID string) (Grant, error) {
+	grant, ok := r[purchaseID]
+	if !ok {
+		return Grant{}, errUnknownPurchase
+	}
+	return grant, nil
+}
+
+var cardCodePattern = regexp.MustCompile(`^[0-9A-HJKMNP-TV-Z]{5}(-[0-9A-HJKMNP-TV-Z]{5}){3}$`)
+
+func newRedeemTestService(db *gorm.DB) *RedeemCodeService {
+	return NewRedeemCodeService(stubGrantResolver{
+		"p-month":  monthGrant,
+		"p-coins":  coinGrant(500),
+		"p-freeze": freezeGrant(7),
+		"p-trial":  weekGrant,
+	}, db)
+}
+
+func mintOne(t *testing.T, service *RedeemCodeService, purchaseID, kind string) MintedCard {
+	t.Helper()
+	cards, err := service.Mint(MintInput{
+		AppID: "line-1", PurchaseID: purchaseID, Kind: kind, Count: 1, ExpiresAt: daysAfter(identityTestNow, 90), Now: identityTestNow,
+	})
+	require.NoError(t, err)
+	require.Len(t, cards, 1)
+	return cards[0]
+}
+
+func TestMintStoresOnlyTheCodeHash(t *testing.T) {
+	db := setupIdentityServiceTestDB(t)
+	service := newRedeemTestService(db)
+	cards, err := service.Mint(MintInput{
+		AppID: "line-1", PurchaseID: "p-month", Kind: models.RedeemCodeKindPaid, Count: 3, ExpiresAt: daysAfter(identityTestNow, 90), Now: identityTestNow,
+	})
+	require.NoError(t, err)
+	require.Len(t, cards, 3)
+	seen := map[string]bool{}
+	for _, card := range cards {
+		require.Regexp(t, cardCodePattern, card.Code)
+		require.False(t, seen[card.Code], "card numbers are distinct")
+		seen[card.Code] = true
+
+		var stored models.RedeemCode
+		require.NoError(t, db.Where("redeem_code_id = ?", card.RedeemCodeID).Take(&stored).Error)
+		hash, err := kit.HashCardCode(card.Code)
+		require.NoError(t, err)
+		require.Equal(t, hash, stored.CodeHash)
+		require.NotContains(t, stored.CodeHash, strings.ReplaceAll(card.Code, "-", ""))
+		require.Equal(t, "p-month", stored.PurchaseID)
+		require.Nil(t, stored.RedeemedAt)
+
+		revealed, err := service.Reveal("line-1", card.RedeemCodeID, identityTestNow)
+		require.NoError(t, err)
+		require.Equal(t, card.Code, revealed, "an order page can derive the number again")
+	}
+	_, err = service.Reveal("line-2", cards[0].RedeemCodeID, identityTestNow)
+	require.ErrorIs(t, err, ErrRedeemCodeNotFound)
+}
+
+func TestMintRejectsBadRequests(t *testing.T) {
+	db := setupIdentityServiceTestDB(t)
+	service := newRedeemTestService(db)
+	valid := MintInput{AppID: "line-1", PurchaseID: "p-month", Kind: models.RedeemCodeKindPaid, Count: 1, ExpiresAt: daysAfter(identityTestNow, 1), Now: identityTestNow}
+	for name, edit := range map[string]func(*MintInput){
+		"no line":        func(in *MintInput) { in.AppID = " " },
+		"no purchase":    func(in *MintInput) { in.PurchaseID = "" },
+		"unknown kind":   func(in *MintInput) { in.Kind = "gift" },
+		"zero cards":     func(in *MintInput) { in.Count = 0 },
+		"too many cards": func(in *MintInput) { in.Count = maxMintCount + 1 },
+		"no deadline":    func(in *MintInput) { in.ExpiresAt = time.Time{} },
+		"past deadline":  func(in *MintInput) { in.ExpiresAt = identityTestNow },
+	} {
+		input := valid
+		edit(&input)
+		_, err := service.Mint(input)
+		require.ErrorIs(t, err, ErrMintInvalid, name)
+	}
+	var count int64
+	require.NoError(t, db.Model(&models.RedeemCode{}).Count(&count).Error)
+	require.Zero(t, count)
+}
+
+func TestRedeemGrantsOnceAndOnlyOnce(t *testing.T) {
+	db := setupIdentityServiceTestDB(t)
+	service := newRedeemTestService(db)
+	card := mintOne(t, service, "p-month", models.RedeemCodeKindPaid)
+	alice := newOAuthIdentity(t, db, "line-1").EndUser.EndUserID
+	bob := newOAuthIdentity(t, db, "line-1").EndUser.EndUserID
+
+	typed := strings.NewReplacer("-", " ", "0", "O").Replace(strings.ToLower(card.Code))
+	result, err := service.Redeem(RedeemInput{AppID: "line-1", Code: typed, EndUserID: alice, Now: identityTestNow})
+	require.NoError(t, err)
+	require.Equal(t, monthGrant, result.Grant)
+	require.Equal(t, alice, *result.Card.RedeemedByEndUserID)
+	requireSameTime(t, daysAfter(identityTestNow, 30), result.Entitlement.ExpiresAt)
+	require.False(t, result.Entitlement.TrialGrant)
+
+	var stored models.RedeemCode
+	require.NoError(t, db.Where("redeem_code_id = ?", card.RedeemCodeID).Take(&stored).Error)
+	require.Equal(t, alice, *stored.RedeemedByEndUserID)
+	requireSameTime(t, identityTestNow, stored.RedeemedAt)
+
+	_, err = service.Redeem(RedeemInput{AppID: "line-1", Code: card.Code, EndUserID: bob, Now: identityTestNow})
+	require.ErrorIs(t, err, ErrRedeemCodeRedeemed)
+	_, err = service.Redeem(RedeemInput{AppID: "line-1", Code: card.Code, EndUserID: alice, Now: identityTestNow})
+	require.ErrorIs(t, err, ErrRedeemCodeRedeemed)
+	_, err = service.Reveal("line-1", card.RedeemCodeID, identityTestNow)
+	require.ErrorIs(t, err, ErrRedeemCodeRedeemed)
+
+	entitlement, err := NewEntitlementService(db).Get("line-1", bob)
+	require.NoError(t, err)
+	require.Nil(t, entitlement.ExpiresAt)
+}
+
+func TestRedeemRefusesCardsThatCannotBeSpent(t *testing.T) {
+	db := setupIdentityServiceTestDB(t)
+	service := newRedeemTestService(db)
+	user := newOAuthIdentity(t, db, "line-1").EndUser.EndUserID
+
+	for _, code := range []string{"", "not a card", testCardCode(t, "never-minted")} {
+		_, err := service.Redeem(RedeemInput{AppID: "line-1", Code: code, EndUserID: user, Now: identityTestNow})
+		require.ErrorIs(t, err, ErrRedeemCodeNotFound, code)
+	}
+
+	card := mintOne(t, service, "p-month", models.RedeemCodeKindPaid)
+	_, err := service.Redeem(RedeemInput{AppID: "line-2", Code: card.Code, EndUserID: user, Now: identityTestNow})
+	require.ErrorIs(t, err, ErrRedeemCodeNotFound, "a card only works on its own line")
+	_, err = service.Redeem(RedeemInput{AppID: "line-1", Code: card.Code, EndUserID: user, Now: daysAfter(identityTestNow, 90)})
+	require.ErrorIs(t, err, ErrRedeemCodeExpired)
+
+	revoked := mintOne(t, service, "p-month", models.RedeemCodeKindPaid)
+	_, err = service.RevokeByCode("line-1", revoked.Code, identityTestNow)
+	require.NoError(t, err)
+	_, err = service.Redeem(RedeemInput{AppID: "line-1", Code: revoked.Code, EndUserID: user, Now: identityTestNow})
+	require.ErrorIs(t, err, ErrRedeemCodeRevoked)
+
+	orphan := mintOne(t, service, "p-unknown", models.RedeemCodeKindPaid)
+	_, err = service.Redeem(RedeemInput{AppID: "line-1", Code: orphan.Code, EndUserID: user, Now: identityTestNow})
+	require.ErrorIs(t, err, errUnknownPurchase)
+
+	stranger := mintOne(t, service, "p-month", models.RedeemCodeKindPaid)
+	_, err = service.Redeem(RedeemInput{AppID: "line-1", Code: stranger.Code, EndUserID: "nobody", Now: identityTestNow})
+	require.ErrorIs(t, err, ErrEntitlementNotFound)
+	requireCardUnspent(t, db, stranger.RedeemCodeID)
+}
+
+func requireCardUnspent(t *testing.T, db *gorm.DB, redeemCodeID string) {
+	t.Helper()
+	var stored models.RedeemCode
+	require.NoError(t, db.Where("redeem_code_id = ?", redeemCodeID).Take(&stored).Error)
+	require.Nil(t, stored.RedeemedAt, "a failed grant must not spend the card")
+	require.Nil(t, stored.RedeemedByEndUserID)
+}
+
+func TestRedeemFreezeCardThatCannotApplyStaysUnspent(t *testing.T) {
+	db := setupIdentityServiceTestDB(t)
+	service := newRedeemTestService(db)
+	user := newOAuthIdentity(t, db, "line-1").EndUser.EndUserID
+	card := mintOne(t, service, "p-freeze", models.RedeemCodeKindPaid)
+
+	_, err := service.Redeem(RedeemInput{AppID: "line-1", Code: card.Code, EndUserID: user, Now: identityTestNow})
+	require.ErrorIs(t, err, ErrFreezeNotApplicable)
+	requireCardUnspent(t, db, card.RedeemCodeID)
+
+	_, err = service.Redeem(RedeemInput{AppID: "line-1", Code: mintOne(t, service, "p-month", models.RedeemCodeKindPaid).Code, EndUserID: user, Now: identityTestNow})
+	require.NoError(t, err)
+	result, err := service.Redeem(RedeemInput{AppID: "line-1", Code: card.Code, EndUserID: user, Now: identityTestNow})
+	require.NoError(t, err)
+	requireSameTime(t, daysAfter(identityTestNow, 7), result.Entitlement.FreezeUntil)
+}
+
+func TestRedeemTrialCardMarksTheEntitlement(t *testing.T) {
+	db := setupIdentityServiceTestDB(t)
+	service := newRedeemTestService(db)
+	user := newOAuthIdentity(t, db, "line-1").EndUser.EndUserID
+	card := mintOne(t, service, "p-trial", models.RedeemCodeKindTrial)
+
+	result, err := service.Redeem(RedeemInput{AppID: "line-1", Code: card.Code, EndUserID: user, Now: identityTestNow})
+	require.NoError(t, err)
+	require.True(t, result.Grant.Trial)
+	require.True(t, result.Entitlement.TrialGrant)
+}
+
+func TestRevokeTakesBackWhatRedeemedCardsGranted(t *testing.T) {
+	db := setupIdentityServiceTestDB(t)
+	service := newRedeemTestService(db)
+	entitlements := NewEntitlementService(db)
+	cards, err := service.Mint(MintInput{
+		AppID: "line-1", PurchaseID: "p-coins", Kind: models.RedeemCodeKindPaid, Count: 3, ExpiresAt: daysAfter(identityTestNow, 90), Now: identityTestNow,
+	})
+	require.NoError(t, err)
+	spender := newOAuthIdentity(t, db, "line-1").EndUser.EndUserID
+	saver := newOAuthIdentity(t, db, "line-1").EndUser.EndUserID
+	for i, user := range []string{spender, saver} {
+		_, err := service.Redeem(RedeemInput{AppID: "line-1", Code: cards[i].Code, EndUserID: user, Now: identityTestNow})
+		require.NoError(t, err)
+	}
+	_, err = entitlements.DeductCoins(CoinDeductInput{AppID: "line-1", EndUserID: spender, OpID: "op-1", Amount: 300})
+	require.NoError(t, err)
+	_, err = entitlements.ApplyGrant("line-1", saver, coinGrant(100), identityTestNow)
+	require.NoError(t, err)
+
+	result, err := service.RevokeBatch("line-1", "p-coins", daysAfter(identityTestNow, 1))
+	require.NoError(t, err)
+	require.Equal(t, RevokeResult{Revoked: 3, Reclaimed: 2}, *result)
+	spent, err := entitlements.Get("line-1", spender)
+	require.NoError(t, err)
+	require.Zero(t, spent.CoinBalance, "reclaiming clamps at zero")
+	saved, err := entitlements.Get("line-1", saver)
+	require.NoError(t, err)
+	require.EqualValues(t, 100, saved.CoinBalance, "coins from elsewhere stay")
+
+	var revoked int64
+	require.NoError(t, db.Model(&models.RedeemCode{}).Where("revoked_at IS NOT NULL").Count(&revoked).Error)
+	require.EqualValues(t, 3, revoked)
+
+	result, err = service.RevokeBatch("line-1", "p-coins", daysAfter(identityTestNow, 2))
+	require.NoError(t, err)
+	require.Equal(t, RevokeResult{}, *result, "revoking twice takes nothing twice")
+	result, err = service.RevokeByCode("line-1", cards[0].Code, daysAfter(identityTestNow, 2))
+	require.NoError(t, err)
+	require.Equal(t, RevokeResult{}, *result)
+	_, err = service.RevokeByCode("line-1", "garbage", identityTestNow)
+	require.ErrorIs(t, err, ErrRedeemCodeNotFound)
+}
+
+func TestRevokeSkipsIdentitiesThatNoLongerExist(t *testing.T) {
+	db := setupIdentityServiceTestDB(t)
+	service := newRedeemTestService(db)
+	user := newOAuthIdentity(t, db, "line-1").EndUser.EndUserID
+	card := mintOne(t, service, "p-month", models.RedeemCodeKindPaid)
+	_, err := service.Redeem(RedeemInput{AppID: "line-1", Code: card.Code, EndUserID: user, Now: identityTestNow})
+	require.NoError(t, err)
+	require.NoError(t, db.Where("end_user_id = ?", user).Delete(&models.Entitlement{}).Error)
+
+	result, err := service.RevokeByCode("line-1", card.Code, identityTestNow)
+	require.NoError(t, err)
+	require.Equal(t, RevokeResult{Revoked: 1}, *result)
+}
+
+func TestRedeemHoldsUnderConcurrency(t *testing.T) {
+	db := openConcurrentIdentityTestDB(t)
+	service := newRedeemTestService(db)
+	card := mintOne(t, service, "p-month", models.RedeemCodeKindPaid)
+	users := make([]string, 8)
+	for i := range users {
+		users[i] = newOAuthIdentity(t, db, "line-1").EndUser.EndUserID
+	}
+
+	outcomes := runConcurrently(len(users), func(i int) error {
+		_, err := service.Redeem(RedeemInput{AppID: "line-1", Code: card.Code, EndUserID: users[i], Now: identityTestNow})
+		return err
+	})
+	require.Equal(t, 1, outcomes[nil])
+	require.Equal(t, len(users)-1, outcomes[ErrRedeemCodeRedeemed])
+
+	var granted int64
+	require.NoError(t, db.Model(&models.Entitlement{}).Where("expires_at IS NOT NULL").Count(&granted).Error)
+	require.EqualValues(t, 1, granted, "exactly one identity got the time")
+}
