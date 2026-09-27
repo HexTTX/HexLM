@@ -18,6 +18,7 @@ import { expect, test } from '@playwright/test';
 import { createPerformanceReport, summarizePerformanceSamples } from '../src/lib/performance-baseline';
 import { createPerformanceProbe } from './helpers/performance-probe';
 import { mockAuthenticatedAdminSession } from './helpers/auth';
+import { endUserFixture } from './helpers/end-user-fixtures';
 
 test.setTimeout(120_000);
 
@@ -35,18 +36,7 @@ const mobileViewport = process.env.PERF_VIEWPORT === 'mobile';
 const refreshBeforeSamples = process.env.PERF_REFRESH === '1';
 
 function createMockUser(index: number) {
-  return {
-    id: `e2e-user-${index}`,
-    username: `E2E User ${index}`,
-    email: `e2e-${index}@example.com`,
-    status: 'active',
-    balance_time: 120,
-    balance_points: 20,
-    vip_level: 0,
-    device_id: '',
-    register_time: '2026-07-23T00:00:00Z',
-    last_login: null,
-  };
+  return endUserFixture({ id: `e2e-user-${index}`, user_name: `E2E User ${index}`, entitlement: { coin_balance: 20 } });
 }
 
 function createMockCard(index: number) {
@@ -147,11 +137,11 @@ test('records a comparable local baseline while switching admin list routes', as
   }
   await page.emulateMedia({ reducedMotion: motionPreference });
   await page.goto('/license/users');
-  await expect(page.getByTestId('license-user-page')).toBeVisible();
+  await expect(page.getByTestId('end-user-page')).toBeVisible();
   if (refreshBeforeSamples) {
     await page.waitForLoadState('networkidle');
     await page.reload();
-    await expect(page.getByTestId('license-user-page')).toBeVisible();
+    await expect(page.getByTestId('end-user-page')).toBeVisible();
   }
   await waitForStablePaint(page);
   const probe = await createPerformanceProbe(page);
@@ -176,8 +166,8 @@ test('records a comparable local baseline while switching admin list routes', as
 
     await probe.beginSample();
     await page.locator('[data-page-tabs-list]').getByRole('tab', { name: '用户档案' }).click();
-    await markRouteMountedWhenVisible(page, 'license-user-page');
-    await expect(page.getByTestId('license-user-page')).toBeVisible();
+    await markRouteMountedWhenVisible(page, 'end-user-page');
+    await expect(page.getByTestId('end-user-page')).toBeVisible();
     await waitForStablePaint(page);
     await probe.markRoutePainted();
     await waitForRouteTransitionToFinish(page);

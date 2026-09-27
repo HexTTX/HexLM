@@ -16,6 +16,7 @@
 
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { mockAuthenticatedAdminSession } from './auth'
+import { endUserFixture } from './end-user-fixtures'
 
 export type AppearanceStyle = 'simple' | 'dynamic'
 export type VisualViewport = 'desktop' | 'mobile'
@@ -26,18 +27,15 @@ export const VISUAL_VIEWPORTS: Record<VisualViewport, { width: number; height: n
 }
 
 const visualUsers = [
-  {
+  endUserFixture({
     id: 'visual-user',
-    username: 'Visual User',
-    email: 'visual@example.com',
-    status: 'active',
-    balance_time: 120,
-    balance_points: 20,
-    vip_level: 0,
-    device_id: '',
-    register_time: '2026-07-23T00:00:00Z',
-    last_login: '2026-07-23T12:00:00Z',
-  },
+    app_id: 'visual-app',
+    user_name: 'Visual User',
+    email_masked: 'v***@example.com',
+    created_at: '2026-07-23T00:00:00Z',
+    last_seen_at: '2026-07-23T12:00:00Z',
+    entitlement: { expires_at: '2026-08-23T00:00:00Z', coin_balance: 20 },
+  }),
 ]
 
 const visualCards = [

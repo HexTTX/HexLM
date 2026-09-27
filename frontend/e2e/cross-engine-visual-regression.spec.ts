@@ -121,8 +121,8 @@ for (const style of styles) {
     await page.setViewportSize(VISUAL_VIEWPORTS.desktop)
     await page.goto('/license/users', { waitUntil: 'domcontentloaded' })
     await waitForVisualReady(page)
-    await expect(page.getByTestId('license-user-page')).toBeVisible({ timeout: 15_000 })
-    await expect(page.getByTestId('license-user-row')).toBeVisible({ timeout: 15_000 })
+    await expect(page.getByTestId('end-user-page')).toBeVisible({ timeout: 15_000 })
+    await expect(page.getByTestId('end-user-row')).toBeVisible({ timeout: 15_000 })
     await expectSingleRouteLayer(page)
     await expectNoHorizontalOverflow(page)
     await expectPrimaryActionVisible(page, '#page-header-actions button:visible')
@@ -149,11 +149,11 @@ for (const style of styles) {
     await page.setViewportSize(VISUAL_VIEWPORTS.mobile)
     await page.goto('/license/users', { waitUntil: 'domcontentloaded' })
     await waitForVisualReady(page)
-    await expect(page.getByTestId('license-user-page')).toBeVisible({ timeout: 15_000 })
-    await expect(page.getByTestId('license-user-row')).toBeVisible({ timeout: 15_000 })
+    await expect(page.getByTestId('end-user-page')).toBeVisible({ timeout: 15_000 })
+    await expect(page.getByTestId('end-user-row')).toBeVisible({ timeout: 15_000 })
     await expectSingleRouteLayer(page)
     await expectNoHorizontalOverflow(page)
-    await expectPrimaryActionVisible(page, '[data-testid^="user-row-actions-transition-"] button:visible')
+    await expectPrimaryActionVisible(page, '[data-testid="end-user-actions-cell"] button:visible')
     await captureVisualScreenshot(
       page,
       page.getByTestId('admin-route-stage'),

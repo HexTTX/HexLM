@@ -1,0 +1,119 @@
+import { expect, test, type Locator, type Page } from '@playwright/test'
+import { mockAuthenticatedAdminSession } from './helpers/auth'
+import { endUserFixture } from './helpers/end-user-fixtures'
+
+const profile = {
+  ...endUserFixture({
+    id: 'e2e-user',
+    user_name: 'E2E Detail User',
+    phone_masked: '138****0000',
+    level: 2,
+    entitlement: { coin_balance: 30, trial_grant: true },
+  }),
+  organization_id: null,
+  has_password: true,
+  contact_verified_at: null,
+  level_points: 120,
+  promo_opt_out: false,
+  hold: null,
+}
+
+async function mockDetailApi(page: Page) {
+  await mockAuthenticatedAdminSession(page)
+  await page.route('**/api/**', async route => {
+    const path = new URL(route.request().url()).pathname
+    const responses: Record<string, unknown> = {
+      '/api/install/status': { installed: true },
+      '/api/v1/apps': [{ app_id: 'e2e-app', name: 'E2E App', status: 'active' }],
+      '/api/v1/apps/e2e-app': { app_id: 'e2e-app', name: 'E2E App', login_mode: 'account' },
+      '/api/v1/license/users/e2e-user': profile,
+      '/api/v1/license/users/e2e-user/sessions': {
+        items: [{
+          id: 's-1',
+          device_id: 'dev-1',
+          device_info: 'Windows PC',
+          ip: '1.2.3.4',
+          location: '上海',
+          carrier: '',
+          status: 'online',
+          last_heartbeat_at: '2026-09-27T00:00:00Z',
+          created_at: '2026-09-27T00:00:00Z',
+        }],
+      },
+    }
+    await route.fulfill({ json: responses[path] ?? {} })
+  })
+}
+
+async function expectNoPageHorizontalOverflow(page: Page) {
+  const viewport = await page.evaluate(() => ({
+    clientWidth: document.documentElement.clientWidth,
+    scrollWidth: document.documentElement.scrollWidth,
+  }))
+  expect(viewport.scrollWidth).toBe(viewport.clientWidth)
+}
+
+async function centerY(locator: Locator) {
+  const box = await locator.boundingBox()
+  expect(box).not.toBeNull()
+  return box!.y + box!.height / 2
+}
+
+test.beforeEach(async ({ page }) => {
+  await mockDetailApi(page)
+})
+
+for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+  test(`lays out the end user detail header, tabs and fields at ${viewport.width}px`, async ({ page }) => {
+    await page.setViewportSize(viewport)
+    await page.goto('/license/users/e2e-user')
+
+    const header = page.getByTestId('end-user-detail-header')
+    await expect(page.getByTestId('end-user-detail-name')).toHaveText('E2E Detail User')
+
+    // The back button, the name block and the action trigger share one center line.
+    const back = header.getByTestId('end-user-detail-back')
+    const trigger = header.getByTestId('end-user-action-trigger')
+    const headerCenter = await centerY(header)
+    expect(Math.abs(await centerY(back) - headerCenter)).toBeLessThanOrEqual(1)
+    expect(Math.abs(await centerY(trigger) - headerCenter)).toBeLessThanOrEqual(1)
+
+    // Every tab label is four characters and all triggers share one top and height.
+    const tabs = page.getByTestId('end-user-detail-tabs').getByRole('tab')
+    await expect(tabs).toHaveCount(5)
+    const tabBoxes = []
+    for (let index = 0; index < 5; index += 1) {
+      const tab = tabs.nth(index)
+      expect((await tab.innerText()).trim()).toHaveLength(4)
+      tabBoxes.push(await tab.boundingBox())
+    }
+    for (const box of tabBoxes) {
+      expect(box).not.toBeNull()
+      expect(Math.abs(box!.y - tabBoxes[0]!.y)).toBeLessThanOrEqual(0.5)
+      expect(Math.abs(box!.height - tabBoxes[0]!.height)).toBeLessThanOrEqual(0.5)
+    }
+
+    // Field labels in one grid row start at the same top.
+    const fields = page.getByTestId('end-user-detail-profile').locator('p.text-\\[10px\\]')
+    const fieldBoxes = await fields.evaluateAll(elements => elements.map(element => element.getBoundingClientRect().toJSON() as DOMRect))
+    expect(fieldBoxes.length).toBe(12)
+    const rows = new Map<number, DOMRect[]>()
+    for (const box of fieldBoxes) {
+      const key = Math.round(box.y)
+      rows.set(key, [...(rows.get(key) ?? []), box])
+    }
+    const columns = viewport.width >= 1280 ? 3 : 1
+    expect([...rows.values()].every(row => row.length === columns)).toBe(true)
+    const lefts = [...rows.values()].map(row => row.map(box => Math.round(box.x)).sort((a, b) => a - b).join(','))
+    expect(new Set(lefts).size).toBe(1)
+
+    await expectNoPageHorizontalOverflow(page)
+
+    await tabs.nth(4).click()
+    await expect(page).toHaveURL(/tab=sessions/)
+    const session = page.getByTestId('end-user-session')
+    await expect(session).toBeVisible()
+    await expect(session.getByTestId('end-user-session-kick')).toBeVisible()
+    await expectNoPageHorizontalOverflow(page)
+  })
+}

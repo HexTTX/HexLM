@@ -70,6 +70,8 @@ export function getActiveChildMenuPath(children: MenuChildItem[] | undefined, ro
 }
 
 export function needsAppFilterForPath(routePath: string): boolean {
+  // A profile detail page shows one identity; switching lines there would change nothing.
+  if (routePath.startsWith('/license/users/')) return false;
   return routePath.startsWith('/license') ||
          routePath.startsWith('/cloud') ||
          routePath.startsWith('/market') ||

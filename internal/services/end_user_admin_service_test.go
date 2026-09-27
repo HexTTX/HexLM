@@ -1,0 +1,283 @@
+package services
+
+import (
+	"testing"
+	"time"
+
+	"hexlm/database/models"
+
+	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
+)
+
+func setupEndUserAdminTestDB(t *testing.T) *gorm.DB {
+	t.Helper()
+	useFastIdentityKdf(t, 8)
+	db := setupIdentityServiceTestDB(t)
+	require.NoError(t, db.AutoMigrate(&models.App{}, &models.Order{}, &models.Session{}, &models.LoginLog{}))
+	return db
+}
+
+// endUserFixture creates an identity and lets the test shape what it holds.
+func endUserFixture(t *testing.T, db *gorm.DB, input CreateEndUserInput, change func(*models.Entitlement)) string {
+	t.Helper()
+	if input.AppID == "" {
+		input.AppID = "line-1"
+	}
+	if input.Now.IsZero() {
+		input.Now = identityTestNow
+	}
+	identity, err := NewIdentityService(db).CreateEndUser(input)
+	require.NoError(t, err)
+	if change != nil {
+		entitlement := identity.Entitlement
+		change(&entitlement)
+		require.NoError(t, db.Save(&entitlement).Error)
+	}
+	return identity.EndUser.EndUserID
+}
+
+func TestEndUserListFiltersByStateModeAndSearch(t *testing.T) {
+	db := setupEndUserAdminTestDB(t)
+	service := NewEndUserAdminService(db)
+	now := identityTestNow
+	future, past := now.Add(time.Hour), now.Add(-time.Hour)
+	card := testCardCode(t, "list-card")
+
+	active := endUserFixture(t, db, CreateEndUserInput{Mode: models.EndUserModeAccount, UserName: "alice", Email: "alice@example.com", Password: "Correct-Horse-9", Now: now.Add(-3 * time.Hour)}, func(e *models.Entitlement) {
+		e.ExpiresAt, e.ActiveTier = &future, models.TimeTierMonth
+	})
+	coins := endUserFixture(t, db, CreateEndUserInput{Mode: models.EndUserModeOneCard, CardCode: card, Now: now.Add(-2 * time.Hour)}, func(e *models.Entitlement) {
+		e.CoinBalance = 5
+	})
+	paused := endUserFixture(t, db, CreateEndUserInput{Mode: models.EndUserModeHardKey, DogID: "dog-7", Now: now.Add(-time.Hour)}, func(e *models.Entitlement) {
+		e.ExpiresAt, e.FreezeUntil, e.CoinBalance = &future, &future, 3
+	})
+	expired := endUserFixture(t, db, CreateEndUserInput{Mode: models.EndUserModeOAuthID, Now: now}, func(e *models.Entitlement) {
+		e.ExpiresAt = &past
+	})
+	endUserFixture(t, db, CreateEndUserInput{AppID: "line-2", Mode: models.EndUserModeOAuthID}, nil)
+	_, err := NewEnforcementService(db).Hold("line-1", expired, now)
+	require.NoError(t, err)
+
+	list := func(filter EndUserListFilter) []string {
+		t.Helper()
+		filter.AppIDs, filter.Now = []string{"line-1"}, now
+		items, total, err := service.List(filter)
+		require.NoError(t, err)
+		require.EqualValues(t, len(items), total)
+		ids := make([]string, len(items))
+		for i, item := range items {
+			ids[i] = item.ID
+		}
+		return ids
+	}
+	require.Equal(t, []string{expired, paused, coins, active}, list(EndUserListFilter{}), "newest first")
+	require.ElementsMatch(t, []string{active, coins}, list(EndUserListFilter{Status: EndUserStateActive}), "coins keep an identity active")
+	require.Equal(t, []string{paused}, list(EndUserListFilter{Status: EndUserStatePaused}), "paused wins over coins")
+	require.Equal(t, []string{expired}, list(EndUserListFilter{Status: EndUserStateExpired}))
+	require.Equal(t, []string{expired}, list(EndUserListFilter{Status: EndUserFilterHeld}))
+	require.Equal(t, []string{paused}, list(EndUserListFilter{Mode: models.EndUserModeHardKey}))
+	require.Equal(t, []string{active}, list(EndUserListFilter{Field: EndUserSearchUserName, Keyword: "lic"}))
+	require.Equal(t, []string{active}, list(EndUserListFilter{Field: EndUserSearchEmail, Keyword: "ALICE@example.com"}))
+	require.Empty(t, list(EndUserListFilter{Field: EndUserSearchEmail, Keyword: "alice"}), "contacts only match exactly")
+	require.Equal(t, []string{coins}, list(EndUserListFilter{Field: EndUserSearchCard, Keyword: card}))
+	require.Equal(t, []string{paused}, list(EndUserListFilter{Field: EndUserSearchDog, Keyword: "dog-7"}))
+	require.Equal(t, []string{expired}, list(EndUserListFilter{Field: EndUserSearchID, Keyword: expired}))
+
+	items, total, err := service.List(EndUserListFilter{AppIDs: []string{"line-1"}, Page: 2, PageSize: 3, Now: now})
+	require.NoError(t, err)
+	require.EqualValues(t, 4, total)
+	require.Len(t, items, 1)
+	require.Equal(t, active, items[0].ID)
+
+	for _, filter := range []EndUserListFilter{{Status: "banned"}, {Mode: "guest"}, {Field: "nickname", Keyword: "x"}} {
+		filter.AppIDs = []string{"line-1"}
+		_, _, err := service.List(filter)
+		require.ErrorIs(t, err, ErrEndUserFilterInvalid)
+	}
+}
+
+func TestEndUserListItemsMaskContactsAndReportState(t *testing.T) {
+	db := setupEndUserAdminTestDB(t)
+	service := NewEndUserAdminService(db)
+	future := identityTestNow.Add(time.Hour)
+	id := endUserFixture(t, db, CreateEndUserInput{Mode: models.EndUserModeAccount, Email: "Bob@Example.com", Phone: "13800001234", Password: "Correct-Horse-9"}, func(e *models.Entitlement) {
+		e.ActiveTier, e.TrialGrant = models.TimeTierLife, true
+		e.FreezeUntil = &future
+	})
+
+	items, _, err := service.List(EndUserListFilter{AppIDs: []string{"line-1"}, Now: identityTestNow})
+	require.NoError(t, err)
+	require.Len(t, items, 1)
+	item := items[0]
+	require.Equal(t, id, item.ID)
+	require.Nil(t, item.UserName)
+	require.NotContains(t, item.EmailMasked, "bob@example.com")
+	require.Contains(t, item.EmailMasked, "*")
+	require.Equal(t, "138****1234", item.PhoneMasked)
+	require.True(t, item.Entitlement.Permanent)
+	require.True(t, item.Entitlement.TrialGrant)
+	require.Equal(t, EndUserStatePaused, item.State)
+	require.False(t, item.Held)
+}
+
+func TestEndUserProfileRedemptionsAndSessions(t *testing.T) {
+	db := setupEndUserAdminTestDB(t)
+	service := NewEndUserAdminService(db)
+	id := endUserFixture(t, db, CreateEndUserInput{Mode: models.EndUserModeAccount, UserName: "carol", Password: "Correct-Horse-9"}, nil)
+	_, err := NewEnforcementService(db).Hold("line-1", id, identityTestNow)
+	require.NoError(t, err)
+
+	require.NoError(t, db.Create(&models.Order{OrderID: "order-1", OrderNo: "ORD-1", AppID: "line-1", ProductName: "Month", Source: "shop", Status: models.OrderStatusDelivered}).Error)
+	redeemedAt := identityTestNow.Add(-time.Hour)
+	require.NoError(t, db.Create(&models.RedeemCode{
+		RedeemCodeID: "card-1", PurchaseID: "order-1", AppID: "line-1", CodeHash: "hash-card-1", Kind: models.RedeemCodeKindPaid,
+		CreatedAt: identityTestNow.Add(-24 * time.Hour), ExpiresAt: identityTestNow.Add(24 * time.Hour), RedeemedByEndUserID: &id, RedeemedAt: &redeemedAt,
+	}).Error)
+	require.NoError(t, db.Create(&[]models.Session{
+		{SessionID: "session-live", AppID: "line-1", UserID: id, SessionToken: "token-live", IP: "10.0.0.1", Status: models.SessionStatusOnline, LastHeartbeatAt: identityTestNow.Add(-time.Minute)},
+		{SessionID: "session-stale", AppID: "line-1", UserID: id, SessionToken: "token-stale", Status: models.SessionStatusOnline, LastHeartbeatAt: identityTestNow.Add(-time.Hour)},
+	}).Error)
+
+	profile, err := service.Profile("line-1", id, identityTestNow)
+	require.NoError(t, err)
+	require.True(t, profile.Held)
+	require.NotNil(t, profile.Hold)
+	require.True(t, profile.HasPassword)
+	require.Equal(t, "carol", *profile.UserName)
+	_, err = service.Profile("line-2", id, identityTestNow)
+	require.ErrorIs(t, err, ErrEndUserNotFound)
+
+	redemptions, err := service.Redemptions("line-1", id)
+	require.NoError(t, err)
+	require.Equal(t, []EndUserRedemption{{RedeemCodeID: "card-1", Kind: models.RedeemCodeKindPaid, RedeemedAt: redemptions[0].RedeemedAt, OrderNo: "ORD-1", ProductName: "Month", Source: "shop"}}, redemptions)
+
+	enforcements, err := service.Enforcements("line-1", id)
+	require.NoError(t, err)
+	require.Len(t, enforcements, 1)
+
+	sessions, err := service.Sessions("line-1", id, identityTestNow)
+	require.NoError(t, err)
+	require.Len(t, sessions, 2)
+	require.Equal(t, models.SessionStatusOnline, sessions[0].Status)
+	require.Equal(t, "内网地址", sessions[0].Location)
+	require.Equal(t, models.SessionStatusOffline, sessions[1].Status, "a session whose heartbeat stopped reads offline")
+
+	appID, err := service.AppIDOf(id)
+	require.NoError(t, err)
+	require.Equal(t, "line-1", appID)
+	_, err = service.AppIDOf("missing")
+	require.ErrorIs(t, err, ErrEndUserNotFound)
+}
+
+func TestEndUserExportCarriesPlaintextContactsButNoSecrets(t *testing.T) {
+	db := setupEndUserAdminTestDB(t)
+	service := NewEndUserAdminService(db)
+	id := endUserFixture(t, db, CreateEndUserInput{Mode: models.EndUserModeAccount, Email: "dave@example.com", Phone: "+8613900001111", Password: "Correct-Horse-9"}, func(e *models.Entitlement) {
+		e.CoinBalance = 10
+	})
+	_, err := NewEntitlementService(db).DeductCoins(CoinDeductInput{AppID: "line-1", EndUserID: id, OpID: "op-1", Amount: 4, Now: identityTestNow})
+	require.NoError(t, err)
+
+	export, err := service.Export("line-1", id, identityTestNow)
+	require.NoError(t, err)
+	require.Equal(t, id, export.Identity.ID)
+	require.Equal(t, "dave@example.com", export.Credential.Email)
+	require.Equal(t, "+8613900001111", export.Credential.Phone)
+	require.True(t, export.Credential.HasPassword)
+	require.False(t, export.Credential.HasCard)
+	require.EqualValues(t, 6, export.Entitlement.CoinBalance)
+	require.Len(t, export.CoinSpends, 1)
+	require.Empty(t, export.Redemptions)
+}
+
+func TestOwnerAppIDsListsOwnedLines(t *testing.T) {
+	db := setupEndUserAdminTestDB(t)
+	require.NoError(t, db.Create(&[]models.App{
+		{AppID: "line-a", UserID: "owner-1", Name: "A"},
+		{AppID: "line-b", UserID: "owner-2", Name: "B"},
+	}).Error)
+	appIDs, err := NewEndUserAdminService(db).OwnerAppIDs("owner-1")
+	require.NoError(t, err)
+	require.Equal(t, []string{"line-a"}, appIDs)
+}
+
+func TestResetPasswordAppliesToAccountsOnly(t *testing.T) {
+	db := setupEndUserAdminTestDB(t)
+	service := NewIdentityService(db)
+	account := endUserFixture(t, db, CreateEndUserInput{Mode: models.EndUserModeAccount, UserName: "erin", Password: "Correct-Horse-9"}, nil)
+	oauth := endUserFixture(t, db, CreateEndUserInput{Mode: models.EndUserModeOAuthID}, nil)
+
+	require.NoError(t, service.ResetPassword("line-1", account, "Fresh-Horse-7", identityTestNow))
+	identity, err := service.Get("line-1", account)
+	require.NoError(t, err)
+	ok, err := service.VerifyPassword(identity, "Fresh-Horse-7")
+	require.NoError(t, err)
+	require.True(t, ok)
+
+	require.Error(t, service.ResetPassword("line-1", account, "weak", identityTestNow))
+	require.ErrorIs(t, service.ResetPassword("line-1", oauth, "Fresh-Horse-7", identityTestNow), ErrPasswordNotApplicable)
+	require.ErrorIs(t, service.ResetPassword("line-2", account, "Fresh-Horse-7", identityTestNow), ErrEndUserNotFound)
+}
+
+func TestReportLostDogClearsTheDogOnce(t *testing.T) {
+	db := setupEndUserAdminTestDB(t)
+	service := NewIdentityService(db)
+	hardkey := endUserFixture(t, db, CreateEndUserInput{Mode: models.EndUserModeHardKey, DogID: "dog-lost"}, nil)
+	account := endUserFixture(t, db, CreateEndUserInput{Mode: models.EndUserModeAccount, UserName: "frank", Password: "Correct-Horse-9"}, nil)
+
+	require.NoError(t, service.ReportLostDog("line-1", hardkey, identityTestNow))
+	_, err := service.FindByDogID("line-1", "dog-lost")
+	require.ErrorIs(t, err, ErrEndUserNotFound, "the lost dog signs nobody in")
+	require.ErrorIs(t, service.ReportLostDog("line-1", hardkey, identityTestNow), ErrDogNotBound)
+	require.ErrorIs(t, service.ReportLostDog("line-1", account, identityTestNow), ErrDogNotBound)
+}
+
+func TestEraseDeletesTheIdentityAndUnlinksSharedFacts(t *testing.T) {
+	db := setupEndUserAdminTestDB(t)
+	service := NewIdentityService(db)
+	id := endUserFixture(t, db, CreateEndUserInput{Mode: models.EndUserModeAccount, UserName: "gina", Password: "Correct-Horse-9"}, func(e *models.Entitlement) {
+		e.CoinBalance = 5
+	})
+	_, err := NewEntitlementService(db).DeductCoins(CoinDeductInput{AppID: "line-1", EndUserID: id, OpID: "op-1", Amount: 1, Now: identityTestNow})
+	require.NoError(t, err)
+	redeemedAt := identityTestNow
+	require.NoError(t, db.Create(&models.RedeemCode{
+		RedeemCodeID: "card-erase", PurchaseID: "order", AppID: "line-1", CodeHash: "hash-erase", Kind: models.RedeemCodeKindPaid,
+		CreatedAt: identityTestNow, ExpiresAt: identityTestNow.Add(time.Hour), RedeemedByEndUserID: &id, RedeemedAt: &redeemedAt,
+	}).Error)
+	require.NoError(t, db.Create(&models.Session{SessionID: "session-erase", AppID: "line-1", UserID: id, SessionToken: "token-erase", Status: models.SessionStatusOnline, LastHeartbeatAt: identityTestNow}).Error)
+	require.NoError(t, db.Create(&models.LoginLog{AppID: "line-1", UserID: id, Username: "gina", IP: "10.0.0.1"}).Error)
+	enforcement := NewEnforcementService(db)
+	_, err = enforcement.Hold("line-1", id, identityTestNow)
+	require.NoError(t, err)
+
+	require.ErrorIs(t, service.Erase("line-1", id, identityTestNow), ErrEraseBlocked, "a running hold blocks erasure")
+	require.NoError(t, enforcement.Release("line-1", id, identityTestNow))
+	require.NoError(t, service.Erase("line-1", id, identityTestNow))
+
+	for name, model := range map[string]any{
+		"end_users": &models.EndUser{}, "credentials": &models.Credential{}, "entitlements": &models.Entitlement{},
+	} {
+		var count int64
+		require.NoError(t, db.Model(model).Where("end_user_id = ?", id).Count(&count).Error, name)
+		require.Zero(t, count, name)
+	}
+	for name, model := range map[string]any{"sessions": &models.Session{}, "login_logs": &models.LoginLog{}} {
+		var count int64
+		require.NoError(t, db.Model(model).Where("user_id = ?", id).Count(&count).Error, name)
+		require.Zero(t, count, name)
+	}
+	var card models.RedeemCode
+	require.NoError(t, db.Where("redeem_code_id = ?", "card-erase").Take(&card).Error)
+	require.Nil(t, card.RedeemedByEndUserID)
+	require.NotNil(t, card.RedeemedAt, "the redemption itself stays")
+	var spend models.CoinSpend
+	require.NoError(t, db.Where("op_id = ?", "op-1").Take(&spend).Error)
+	require.Nil(t, spend.EndUserID)
+	var record models.EnforcementRecord
+	require.NoError(t, db.Take(&record).Error)
+	require.Nil(t, record.EndUserID)
+	require.ErrorIs(t, service.Erase("line-1", id, identityTestNow), ErrEndUserNotFound)
+}

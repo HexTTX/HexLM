@@ -16,6 +16,7 @@
 
 import { expect, test, type Page } from '@playwright/test';
 import { mockAuthenticatedAdminSession } from './helpers/auth';
+import { endUserFixture } from './helpers/end-user-fixtures';
 
 async function expectNoPageHorizontalOverflow(page: Page) {
   const viewport = await page.evaluate(() => ({
@@ -307,20 +308,8 @@ test('uses the remaining compact desktop width for admin page tabs', async ({ pa
   await expectNoPageHorizontalOverflow(page);
 });
 
-test('does not create page horizontal overflow when entering license management mode', async ({ page }) => {
+test('does not create page horizontal overflow when entering card management mode', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-
-  await page.goto('/license/users');
-  await expect(page.getByTestId('user-desktop-manage-button')).toBeVisible();
-  await page.getByTestId('user-desktop-manage-button').click();
-  const userRail = page.getByTestId('user-manage-action-rail');
-  await expect(userRail).toBeVisible();
-  await expect.poll(() => userRail.evaluate(element => ({
-    clientWidth: element.clientWidth,
-    overflowX: getComputedStyle(element).overflowX,
-    overflowY: getComputedStyle(element).overflowY,
-  }))).toEqual({ clientWidth: 96, overflowX: 'hidden', overflowY: 'auto' });
-  await expectNoPageHorizontalOverflow(page);
 
   await page.route('**/api/v1/apps/e2e-app', route => route.fulfill({
     json: { login_mode: 'card', cloud_enabled: true },
@@ -513,56 +502,61 @@ test('keeps the region card height stable after drilling into a province', async
   }
 });
 
-test('moves compact user emails beneath their status badges without changing mobile or wide desktop', async ({ page }) => {
+test('keeps end user columns aligned on wide desktop and folds them into a summary below it', async ({ page }) => {
   await page.route('**/api/v1/license/users*', route => route.fulfill({
     json: {
-      items: [{
-        id: 'e2e-user',
-        app_id: 'e2e-app',
-        username: 'E2E User',
-        email: 'e2e@example.com',
-        status: 'active',
-        vip_level: 0,
-        balance_time: 120,
-        balance_points: 20,
-        device_id: 'E2E-DEVICE',
-        created_at: '2026-07-24T00:00:00Z',
-        updated_at: '2026-07-24T00:00:00Z',
-        last_login_at: null,
-      }],
-      total: 1,
+      items: [
+        endUserFixture({ id: 'e2e-user-1', user_name: 'E2E User', level: 3, entitlement: { coin_balance: 20 } }),
+        endUserFixture({
+          id: 'e2e-user-2',
+          mode: 'hardkey',
+          user_name: null,
+          email_masked: '',
+          dog_id: 'E2E-DOG-0001',
+          last_seen_at: null,
+          state: 'expired',
+          held: true,
+          entitlement: { expires_at: null, active_tier: '' },
+        }),
+      ],
+      total: 2,
     },
   }));
 
-  const row = page.getByTestId('license-user-row');
-  const legacyEmail = row.getByTestId('user-email-cell');
-  const compactStatusEmail = row.getByTestId('user-compact-status-email');
-  const compactStatusBadge = row.getByTestId('user-compact-status-badge');
+  const rows = page.getByTestId('end-user-row');
+  const cellIds = ['end-user-identity-cell', 'end-user-mode-cell', 'end-user-rights-cell', 'end-user-status-cell', 'end-user-last-seen-cell', 'end-user-actions-cell'];
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/license/users');
-  await expect(row).toBeVisible();
-  await expect(legacyEmail).toBeVisible();
-  await expect(compactStatusEmail).toBeHidden();
+  await expect(rows).toHaveCount(2);
+  await expect(rows.first().getByTestId('end-user-mobile-summary')).toBeVisible();
+  await expect(rows.first().getByTestId('end-user-rights-cell')).toBeHidden();
   await expectNoPageHorizontalOverflow(page);
 
   await page.setViewportSize({ width: 990, height: 1560 });
-  await expect(legacyEmail).toBeHidden();
-  await expect(compactStatusEmail).toBeVisible();
-  await expect(compactStatusBadge).toBeVisible();
-  const [compactStatusBadgeBox, compactStatusEmailBox] = await Promise.all([
-    compactStatusBadge.boundingBox(),
-    compactStatusEmail.boundingBox(),
-  ]);
-  expect(compactStatusBadgeBox).not.toBeNull();
-  expect(compactStatusEmailBox).not.toBeNull();
-  expect(compactStatusEmailBox!.y).toBeGreaterThanOrEqual(compactStatusBadgeBox!.y + compactStatusBadgeBox!.height);
-  expect(compactStatusEmailBox!.x + compactStatusEmailBox!.width).toBeCloseTo(compactStatusBadgeBox!.x + compactStatusBadgeBox!.width, 0);
+  await expect(rows.first().getByTestId('end-user-mobile-summary')).toBeVisible();
   await expectNoPageHorizontalOverflow(page);
 
   await page.setViewportSize({ width: 1440, height: 900 });
-  await expect(compactStatusEmail).toBeHidden();
-  await expect(row.getByTestId('user-desktop-access')).toBeVisible();
+  await expect(rows.first().getByTestId('end-user-mobile-summary')).toBeHidden();
+  await expect(rows.first().getByTestId('end-user-rights-cell')).toBeVisible();
+  const boxes = await Promise.all([0, 1].map(index => Promise.all(cellIds.map(id => rows.nth(index).getByTestId(id).boundingBox()))));
+  for (const [column, id] of cellIds.entries()) {
+    const first = boxes[0][column];
+    const second = boxes[1][column];
+    expect(first, id).not.toBeNull();
+    expect(second, id).not.toBeNull();
+    expect(Math.abs(first!.x - second!.x), `${id} left edge`).toBeLessThanOrEqual(0.5);
+    expect(Math.abs(first!.width - second!.width), `${id} width`).toBeLessThanOrEqual(0.5);
+  }
+  for (const row of boxes) {
+    const top = row[0]!.y;
+    const bottom = row[0]!.y + row[0]!.height;
+    for (const box of row) {
+      expect(Math.abs(box!.y - top)).toBeLessThanOrEqual(0.5);
+      expect(Math.abs(box!.y + box!.height - bottom)).toBeLessThanOrEqual(0.5);
+    }
+  }
   await expectNoPageHorizontalOverflow(page);
 });
 

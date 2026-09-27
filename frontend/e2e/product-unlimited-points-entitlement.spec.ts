@@ -16,6 +16,7 @@
 
 import { expect, test, type Page } from '@playwright/test'
 import { mockAuthenticatedAdminSession } from './helpers/auth'
+import { endUserFixture } from './helpers/end-user-fixtures'
 import { collectBrowserFailures, expectNoBrowserFailures } from './helpers/visual-fixtures'
 
 async function mockProductEntitlementApi(
@@ -61,20 +62,12 @@ async function mockProductEntitlementApi(
     if (path === '/api/v1/license/users') {
       await route.fulfill({
         json: {
-          items: [{
-            user_id: 'user-permanent',
+          items: [endUserFixture({
+            id: 'user-permanent',
             app_id: 'app-entitlement',
-            username: '永久用户',
-            status: 'active',
-            balance_time: 0,
-            balance_points: 0,
-            is_permanent: true,
-            is_unlimited_points: false,
-            vip_level: 0,
-            device_id: '',
-            register_time: '2026-08-08T00:00:00Z',
-            last_login: null,
-          }],
+            user_name: '永久用户',
+            entitlement: { expires_at: null, active_tier: 'Life', permanent: true },
+          })],
           total: 1,
         },
       })
@@ -185,8 +178,8 @@ test('shows a permanent entitlement on the desktop user list', async ({ page }) 
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/license/users')
 
-  const row = page.getByTestId('license-user-row')
+  const row = page.getByTestId('end-user-row')
   await expect(row).toBeVisible()
-  await expect(row.getByTestId('user-desktop-benefits')).toContainText('永久')
+  await expect(row.getByTestId('end-user-rights-cell')).toContainText('永久')
   expectNoBrowserFailures(failures)
 })

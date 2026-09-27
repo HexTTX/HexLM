@@ -77,7 +77,12 @@ func TestAdminApplicationRoutesAreRegistered(t *testing.T) {
 		http.MethodGet + " /api/v1/lines/:sid",
 		http.MethodPatch + " /api/v1/lines/:sid",
 		http.MethodGet + " /api/v1/license/users",
+		http.MethodPost + " /api/v1/license/users",
+		http.MethodGet + " /api/v1/license/users/:id",
+		http.MethodGet + " /api/v1/license/users/:id/export",
 		http.MethodPost + " /api/v1/license/users/:id/reset-password",
+		http.MethodPost + " /api/v1/license/users/:id/hold",
+		http.MethodDelete + " /api/v1/license/users/:id",
 		http.MethodGet + " /api/v1/license/cards",
 		http.MethodPost + " /api/v1/license/cards/generate",
 	} {

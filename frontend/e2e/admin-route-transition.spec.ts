@@ -16,6 +16,7 @@
 
 import { expect, test, type Page } from '@playwright/test';
 import { mockAuthenticatedAdminSession } from './helpers/auth';
+import { endUserFixture } from './helpers/end-user-fixtures';
 
 type RouteObservation = {
   minLayerCount: number;
@@ -234,18 +235,7 @@ test.beforeEach(async ({ page }) => {
     if (path === '/api/v1/license/users') {
       await route.fulfill({
         json: {
-          items: [{
-            id: 'e2e-user',
-            username: 'E2E User',
-            email: 'e2e@example.com',
-            status: 'active',
-            balance_time: 120,
-            balance_points: 20,
-            vip_level: 0,
-            device_id: '',
-            register_time: '2026-07-23T00:00:00Z',
-            last_login: null,
-          }],
+          items: [endUserFixture()],
           total: 1,
         },
       });
@@ -350,7 +340,7 @@ test('keeps the admin route stage covered while license pages switch', async ({ 
   const footerActions = page.locator('#page-footer-actions');
 
   await expect(routeStage).toBeVisible();
-  await expect(page.getByTestId('license-user-page')).toBeVisible();
+  await expect(page.getByTestId('end-user-page')).toBeVisible();
   await expect(page.getByText('E2E App', { exact: true })).toBeVisible();
   await startRouteObservation(page);
   await routeStage.screenshot({ path: testInfo.outputPath('users-before-intent.png') });
@@ -367,7 +357,7 @@ test('keeps the admin route stage covered while license pages switch', async ({ 
   releaseCardResponse();
   await prefetchedCardsResponse;
 
-  expect(await page.getByTestId('license-user-page').evaluate(element => getComputedStyle(element).animation)).toBe('none');
+  expect(await page.getByTestId('end-user-page').evaluate(element => getComputedStyle(element).animation)).toBe('none');
 
   await startFrameCadenceObservation(page);
   await cardTab.click();
@@ -392,7 +382,7 @@ test('keeps the admin route stage covered while license pages switch', async ({ 
   await waitForNextPaint(page);
   await routeStage.screenshot({ path: testInfo.outputPath('users-during-return-transition.png') });
 
-  await expect(page.getByTestId('license-user-page')).toBeVisible();
+  await expect(page.getByTestId('end-user-page')).toBeVisible();
   await expect(routeLayer).toHaveCount(1);
   await routeStage.screenshot({ path: testInfo.outputPath('users-after-return-transition.png') });
   await expect(headerActions.getByRole('button')).toHaveCount(2);
@@ -411,7 +401,7 @@ test('keeps the route stage continuously covered through a list-detail-list path
 
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/license/users');
-  await expect(page.getByTestId('license-user-page')).toBeVisible();
+  await expect(page.getByTestId('end-user-page')).toBeVisible();
   await startRouteObservation(page);
 
   // Payment configs live on the 收款配置 tab of 系统设置; adding one opens a page under the settings path.
@@ -442,7 +432,7 @@ test('keeps the target list usable when it is empty or retries after a failure',
 
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/license/users');
-  await expect(page.getByTestId('license-user-page')).toBeVisible();
+  await expect(page.getByTestId('end-user-page')).toBeVisible();
   await startRouteObservation(page);
   await page.locator('[data-page-tabs-list]').getByRole('tab', { name: '卡密管理' }).click();
   await expect(page.getByText('未找到匹配的卡密')).toBeVisible();
@@ -533,7 +523,7 @@ test('preserves continuous routing when reduced motion is enabled', async ({ pag
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/license/users');
-  await expect(page.getByTestId('license-user-page')).toBeVisible();
+  await expect(page.getByTestId('end-user-page')).toBeVisible();
   await startRouteObservation(page);
   await page.locator('[data-page-tabs-list]').getByRole('tab', { name: '卡密管理' }).click();
   await expect(page.getByTestId('license-card-page')).toBeVisible();

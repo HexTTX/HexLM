@@ -99,13 +99,13 @@ test("keeps lazy-loaded mobile actions available after Teleport targets render",
 	await expectNoPageHorizontalOverflow(page);
 
 	await page.goto("/license/users");
-	await expect(page.getByTestId("license-user-page")).toBeVisible();
-	await expect(page.getByTestId("user-mobile-export-button")).toBeVisible();
+	await expect(page.getByTestId("end-user-page")).toBeVisible();
+	await expect(page.getByTestId("end-user-mobile-create-button")).toBeVisible();
 	await expectNoPageHorizontalOverflow(page);
 
 	await page.reload();
-	await expect(page.getByTestId("license-user-page")).toBeVisible();
-	await expect(page.getByTestId("user-mobile-export-button")).toBeVisible();
+	await expect(page.getByTestId("end-user-page")).toBeVisible();
+	await expect(page.getByTestId("end-user-mobile-create-button")).toBeVisible();
 	expect(errors).toEqual([]);
 });
 

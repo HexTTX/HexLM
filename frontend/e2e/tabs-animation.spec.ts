@@ -16,6 +16,7 @@
 
 import { expect, test, type Page } from '@playwright/test'
 import { mockAuthenticatedAdminSession } from './helpers/auth'
+import { endUserFixture } from './helpers/end-user-fixtures'
 
 function collectBrowserErrors(page: Page) {
   const browserErrors: string[] = []
@@ -61,18 +62,7 @@ async function mockAdminApi(page: Page) {
     if (path === '/api/v1/license/users') {
       await route.fulfill({
         json: {
-          items: [{
-            id: 'e2e-user',
-            username: 'E2E User',
-            email: 'e2e@example.com',
-            status: 'active',
-            balance_time: 120,
-            balance_points: 20,
-            vip_level: 0,
-            device_id: '',
-            register_time: '2026-07-23T00:00:00Z',
-            last_login: null,
-          }],
+          items: [endUserFixture()],
           total: 1,
         },
       })
@@ -260,13 +250,13 @@ test('slides same-parent route layers in opposite directions on mobile', async (
   const browserErrors = collectBrowserErrors(page)
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/license/users')
-  await expect(page.getByTestId('license-user-page')).toBeVisible()
+  await expect(page.getByTestId('end-user-page')).toBeVisible()
 
   const tabs = page.locator('[data-page-tabs-list]')
   await tabs.getByRole('tab', { name: '卡密管理' }).click()
   await page.waitForFunction(() => {
     const layers = Array.from(document.querySelectorAll<HTMLElement>('[data-testid="admin-route-layer"]'))
-    const oldLayer = layers.find(layer => layer.querySelector('[data-testid="license-user-page"]'))
+    const oldLayer = layers.find(layer => layer.querySelector('[data-testid="end-user-page"]'))
     const newLayer = layers.find(layer => layer.querySelector('[data-testid="license-card-page"]'))
     if (!oldLayer || !newLayer) return false
     const translateX = (layer: HTMLElement) => {
@@ -276,7 +266,7 @@ test('slides same-parent route layers in opposite directions on mobile', async (
     return layers.length === 2 && translateX(oldLayer) < -1 && translateX(newLayer) > 1
   })
 
-  const usersToCards = await readLayerTranslateXs(page, ['license-user-page', 'license-card-page'])
+  const usersToCards = await readLayerTranslateXs(page, ['end-user-page', 'license-card-page'])
   expect(usersToCards[0]).toBeLessThan(0)
   expect(usersToCards[1]).toBeGreaterThan(0)
 
@@ -288,7 +278,7 @@ test('slides same-parent route layers in opposite directions on mobile', async (
   await page.waitForFunction(() => {
     const layers = Array.from(document.querySelectorAll<HTMLElement>('[data-testid="admin-route-layer"]'))
     const oldLayer = layers.find(layer => layer.querySelector('[data-testid="license-card-page"]'))
-    const newLayer = layers.find(layer => layer.querySelector('[data-testid="license-user-page"]'))
+    const newLayer = layers.find(layer => layer.querySelector('[data-testid="end-user-page"]'))
     if (!oldLayer || !newLayer) return false
     const translateX = (layer: HTMLElement) => {
       const transform = getComputedStyle(layer).transform
@@ -297,7 +287,7 @@ test('slides same-parent route layers in opposite directions on mobile', async (
     return layers.length === 2 && translateX(oldLayer) > 1 && translateX(newLayer) < -1
   })
 
-  const cardsToUsers = await readLayerTranslateXs(page, ['license-card-page', 'license-user-page'])
+  const cardsToUsers = await readLayerTranslateXs(page, ['license-card-page', 'end-user-page'])
   expect(cardsToUsers[0]).toBeGreaterThan(0)
   expect(cardsToUsers[1]).toBeLessThan(0)
   await expect(page).toHaveURL(/\/license\/users$/)

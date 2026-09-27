@@ -1,0 +1,526 @@
+package services
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"time"
+
+	"hexlm/database/models"
+	"hexlm/internal/kit"
+
+	"gorm.io/gorm"
+)
+
+// Identity states the admin console shows. Paused wins over the rest: while a freeze card runs,
+// time does not count, whatever else the identity holds.
+const (
+	EndUserStateActive  = "active"
+	EndUserStateExpired = "expired"
+	EndUserStatePaused  = "paused"
+)
+
+// List filters: the three states, plus held for identities under a manual hold.
+const EndUserFilterHeld = "held"
+
+// Fields the admin can search by. Contacts and card numbers are stored as digests and hashes, so
+// only the user name matches partially; everything else matches exactly.
+const (
+	EndUserSearchUserName = "user_name"
+	EndUserSearchEmail    = "email"
+	EndUserSearchPhone    = "phone"
+	EndUserSearchCard     = "card"
+	EndUserSearchDog      = "dog"
+	EndUserSearchID       = "id"
+)
+
+// ErrEndUserFilterInvalid rejects an unknown status, mode or search field.
+var ErrEndUserFilterInvalid = errors.New("invalid end user filter")
+
+// EndUserListFilter selects a page of identities across the given lines.
+type EndUserListFilter struct {
+	AppIDs   []string
+	Status   string
+	Mode     string
+	Field    string
+	Keyword  string
+	Page     int
+	PageSize int
+	Now      time.Time
+}
+
+// EndUserEntitlementView is what an identity holds, as the admin console shows it.
+type EndUserEntitlementView struct {
+	ExpiresAt       *time.Time `json:"expires_at"`
+	ActiveTier      string     `json:"active_tier"`
+	Permanent       bool       `json:"permanent"`
+	CoinBalance     int64      `json:"coin_balance"`
+	FreezeUntil     *time.Time `json:"freeze_until"`
+	TrialGrant      bool       `json:"trial_grant"`
+	ActiveEditionID *string    `json:"active_edition_id"`
+}
+
+// EndUserListItem is one identity row. Contacts are masked; card numbers are never shown.
+type EndUserListItem struct {
+	ID          string                 `json:"id"`
+	AppID       string                 `json:"app_id"`
+	Mode        string                 `json:"mode"`
+	UserName    *string                `json:"user_name"`
+	EmailMasked string                 `json:"email_masked"`
+	PhoneMasked string                 `json:"phone_masked"`
+	DogID       *string                `json:"dog_id"`
+	Level       int                    `json:"level"`
+	CreatedAt   time.Time              `json:"created_at"`
+	LastSeenAt  *time.Time             `json:"last_seen_at"`
+	State       string                 `json:"state"`
+	Held        bool                   `json:"held"`
+	Entitlement EndUserEntitlementView `json:"entitlement"`
+}
+
+// EndUserProfile is the detail page's first tab: the row plus what only the detail shows.
+type EndUserProfile struct {
+	EndUserListItem
+	OrganizationID    *string                   `json:"organization_id"`
+	HasPassword       bool                      `json:"has_password"`
+	ContactVerifiedAt *time.Time                `json:"contact_verified_at"`
+	LevelPoints       int64                     `json:"level_points"`
+	PromoOptOut       bool                      `json:"promo_opt_out"`
+	Hold              *models.EnforcementRecord `json:"hold"`
+}
+
+// EndUserRedemption is one card the identity redeemed. The card number is never shown again.
+type EndUserRedemption struct {
+	RedeemCodeID string     `json:"id"`
+	Kind         string     `json:"kind"`
+	RedeemedAt   *time.Time `json:"redeemed_at"`
+	OrderNo      string     `json:"order_no"`
+	ProductName  string     `json:"product_name"`
+	Source       string     `json:"source"`
+}
+
+// EndUserSession is one terminal session of the identity.
+type EndUserSession struct {
+	ID              string    `json:"id"`
+	DeviceID        string    `json:"device_id"`
+	DeviceInfo      string    `json:"device_info"`
+	IP              string    `json:"ip"`
+	Location        string    `json:"location"`
+	Carrier         string    `json:"carrier"`
+	Status          string    `json:"status"`
+	LastHeartbeatAt time.Time `json:"last_heartbeat_at"`
+	CreatedAt       time.Time `json:"created_at"`
+}
+
+// EndUserExport is everything the line holds about one identity, handed to that person on
+// request. Contacts are in plaintext; secrets are only marked present.
+type EndUserExport struct {
+	ExportedAt   time.Time                  `json:"exported_at"`
+	AppID        string                     `json:"app_id"`
+	Identity     EndUserExportIdentity      `json:"identity"`
+	Credential   EndUserExportCredential    `json:"credential"`
+	Entitlement  EndUserEntitlementView     `json:"entitlement"`
+	Redemptions  []EndUserRedemption        `json:"redemptions"`
+	Enforcements []models.EnforcementRecord `json:"enforcements"`
+	CoinSpends   []EndUserExportCoinSpend   `json:"coin_spends"`
+	Sessions     []EndUserSession           `json:"sessions"`
+}
+
+// EndUserExportIdentity is the identity part of an export.
+type EndUserExportIdentity struct {
+	ID          string     `json:"id"`
+	Mode        string     `json:"mode"`
+	CreatedAt   time.Time  `json:"created_at"`
+	LastSeenAt  *time.Time `json:"last_seen_at"`
+	Level       int        `json:"level"`
+	LevelPoints int64      `json:"level_points"`
+	PromoOptOut bool       `json:"promo_opt_out"`
+}
+
+// EndUserExportCredential is the credential part of an export.
+type EndUserExportCredential struct {
+	UserName          *string    `json:"user_name"`
+	Email             string     `json:"email"`
+	Phone             string     `json:"phone"`
+	DogID             *string    `json:"dog_id"`
+	OrganizationID    *string    `json:"organization_id"`
+	HasPassword       bool       `json:"has_password"`
+	HasCard           bool       `json:"has_card"`
+	ContactVerifiedAt *time.Time `json:"contact_verified_at"`
+}
+
+// EndUserExportCoinSpend is one coin deduction in an export.
+type EndUserExportCoinSpend struct {
+	OpID      string    `json:"op_id"`
+	Amount    int64     `json:"amount"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+// EndUserAdminService is the admin console's read side of identities.
+type EndUserAdminService struct {
+	db *gorm.DB
+}
+
+// NewEndUserAdminService creates the service. A DB may be injected for tests.
+func NewEndUserAdminService(db ...*gorm.DB) *EndUserAdminService {
+	return &EndUserAdminService{db: selectServiceDB(db...)}
+}
+
+// WithContext returns a service whose database work honors ctx.
+func (s *EndUserAdminService) WithContext(ctx context.Context) *EndUserAdminService {
+	if ctx == nil {
+		return s
+	}
+	return &EndUserAdminService{db: s.db.WithContext(ctx)}
+}
+
+// List returns one page of identities, newest first, with the total that matches.
+func (s *EndUserAdminService) List(filter EndUserListFilter) ([]EndUserListItem, int64, error) {
+	if len(filter.AppIDs) == 0 {
+		return []EndUserListItem{}, 0, nil
+	}
+	if filter.Now.IsZero() {
+		filter.Now = time.Now()
+	}
+	query, err := s.listQuery(filter)
+	if err != nil {
+		return nil, 0, err
+	}
+	var total int64
+	if err := query.Session(&gorm.Session{}).Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+	page, pageSize := filter.Page, filter.PageSize
+	if page < 1 {
+		page = 1
+	}
+	if pageSize < 1 || pageSize > 100 {
+		pageSize = 20
+	}
+	var endUsers []models.EndUser
+	if err := query.Select("end_users.*").Order("end_users.created_at DESC, end_users.end_user_id").
+		Offset((page - 1) * pageSize).Limit(pageSize).Find(&endUsers).Error; err != nil {
+		return nil, 0, err
+	}
+	items, err := s.buildItems(endUsers, filter.Now)
+	if err != nil {
+		return nil, 0, err
+	}
+	return items, total, nil
+}
+
+func (s *EndUserAdminService) listQuery(filter EndUserListFilter) (*gorm.DB, error) {
+	query := s.db.Model(&models.EndUser{}).
+		Joins("JOIN entitlements ON entitlements.end_user_id = end_users.end_user_id").
+		Joins("JOIN credentials ON credentials.end_user_id = end_users.end_user_id").
+		Where("end_users.app_id IN ?", filter.AppIDs)
+	switch filter.Mode {
+	case "":
+	case models.EndUserModeAccount, models.EndUserModeOneCard, models.EndUserModeHardKey, models.EndUserModeOAuthID:
+		query = query.Where("end_users.mode = ?", filter.Mode)
+	default:
+		return nil, ErrEndUserFilterInvalid
+	}
+	now := filter.Now
+	paused := "entitlements.freeze_until IS NOT NULL AND entitlements.freeze_until > ?"
+	holds := "(entitlements.active_tier = ? OR entitlements.expires_at > ? OR entitlements.coin_balance > 0)"
+	switch filter.Status {
+	case "", "all":
+	case EndUserStatePaused:
+		query = query.Where(paused, now)
+	case EndUserStateActive:
+		query = query.Where("NOT ("+paused+") AND "+holds, now, models.TimeTierLife, now)
+	case EndUserStateExpired:
+		query = query.Where("NOT ("+paused+") AND NOT "+holds, now, models.TimeTierLife, now)
+	case EndUserFilterHeld:
+		query = query.Where("end_users.end_user_id IN (?)", activeHoldsQuery(s.db).Select("end_user_id"))
+	default:
+		return nil, ErrEndUserFilterInvalid
+	}
+	return applyEndUserSearch(query, filter.Field, strings.TrimSpace(filter.Keyword))
+}
+
+func applyEndUserSearch(query *gorm.DB, field, keyword string) (*gorm.DB, error) {
+	if keyword == "" {
+		return query, nil
+	}
+	switch field {
+	case "", EndUserSearchUserName:
+		return query.Where("credentials.user_name LIKE ?", "%"+kit.SanitizeSearchKeyword(keyword)+"%"), nil
+	case EndUserSearchEmail, EndUserSearchPhone:
+		kind, column := kit.ContactEmail, "credentials.email_digest"
+		if field == EndUserSearchPhone {
+			kind, column = kit.ContactPhone, "credentials.phone_digest"
+		}
+		digest, err := kit.ContactDigest(kind, keyword)
+		if err != nil {
+			return query.Where("1 = 0"), nil
+		}
+		return query.Where(column+" = ?", digest), nil
+	case EndUserSearchCard:
+		hash, err := kit.HashCardCode(keyword)
+		if err != nil {
+			return query.Where("1 = 0"), nil
+		}
+		return query.Where("credentials.card_number = ?", hash), nil
+	case EndUserSearchDog:
+		return query.Where("credentials.dog_id = ?", keyword), nil
+	case EndUserSearchID:
+		return query.Where("end_users.end_user_id = ?", keyword), nil
+	}
+	return nil, ErrEndUserFilterInvalid
+}
+
+// activeHoldsQuery selects the manual holds in effect.
+func activeHoldsQuery(db *gorm.DB) *gorm.DB {
+	return db.Model(&models.EnforcementRecord{}).
+		Where("end_user_id IS NOT NULL AND action = ? AND triggered_by_tag = ? AND status = ?",
+			models.EnforceHold, models.EnforceTagManualHold, models.EnforceStatusActive)
+}
+
+// buildItems loads the credentials, entitlements and holds of a page of identities in three
+// queries and assembles the rows in the page's order.
+func (s *EndUserAdminService) buildItems(endUsers []models.EndUser, now time.Time) ([]EndUserListItem, error) {
+	items := make([]EndUserListItem, 0, len(endUsers))
+	if len(endUsers) == 0 {
+		return items, nil
+	}
+	ids := make([]string, len(endUsers))
+	for i := range endUsers {
+		ids[i] = endUsers[i].EndUserID
+	}
+	var credentials []models.Credential
+	if err := s.db.Where("end_user_id IN ?", ids).Find(&credentials).Error; err != nil {
+		return nil, err
+	}
+	var entitlements []models.Entitlement
+	if err := s.db.Where("end_user_id IN ?", ids).Find(&entitlements).Error; err != nil {
+		return nil, err
+	}
+	var heldIDs []string
+	if err := activeHoldsQuery(s.db).Where("end_user_id IN ?", ids).Pluck("end_user_id", &heldIDs).Error; err != nil {
+		return nil, err
+	}
+	credentialByID := make(map[string]models.Credential, len(credentials))
+	for _, credential := range credentials {
+		credentialByID[credential.EndUserID] = credential
+	}
+	entitlementByID := make(map[string]models.Entitlement, len(entitlements))
+	for _, entitlement := range entitlements {
+		entitlementByID[entitlement.EndUserID] = entitlement
+	}
+	held := make(map[string]bool, len(heldIDs))
+	for _, id := range heldIDs {
+		held[id] = true
+	}
+	for _, endUser := range endUsers {
+		credential := credentialByID[endUser.EndUserID]
+		entitlement := entitlementByID[endUser.EndUserID]
+		items = append(items, endUserListItem(endUser, credential, entitlement, held[endUser.EndUserID], now))
+	}
+	return items, nil
+}
+
+func endUserListItem(endUser models.EndUser, credential models.Credential, entitlement models.Entitlement, held bool, now time.Time) EndUserListItem {
+	return EndUserListItem{
+		ID: endUser.EndUserID, AppID: endUser.AppID, Mode: endUser.Mode,
+		UserName: credential.UserName, EmailMasked: maskedContact(kit.ContactEmail, credential.Email),
+		PhoneMasked: maskedContact(kit.ContactPhone, credential.Phone), DogID: credential.DogID,
+		Level: endUser.Level, CreatedAt: endUser.CreatedAt, LastSeenAt: endUser.LastSeenAt,
+		State: endUserState(&entitlement, now), Held: held, Entitlement: entitlementView(entitlement),
+	}
+}
+
+func endUserState(entitlement *models.Entitlement, now time.Time) string {
+	switch {
+	case entitlementFrozen(entitlement, now):
+		return EndUserStatePaused
+	case EntitlementTimeActive(entitlement, now) || entitlement.CoinBalance > 0:
+		return EndUserStateActive
+	}
+	return EndUserStateExpired
+}
+
+func entitlementView(entitlement models.Entitlement) EndUserEntitlementView {
+	return EndUserEntitlementView{
+		ExpiresAt: entitlement.ExpiresAt, ActiveTier: entitlement.ActiveTier,
+		Permanent: entitlement.ActiveTier == models.TimeTierLife, CoinBalance: entitlement.CoinBalance,
+		FreezeUntil: entitlement.FreezeUntil, TrialGrant: entitlement.TrialGrant, ActiveEditionID: entitlement.ActiveEditionID,
+	}
+}
+
+// maskedContact decrypts a sealed contact only to mask it; a contact that cannot be opened is
+// shown as masked stars rather than failing the whole page.
+func maskedContact(kind kit.ContactKind, sealed *string) string {
+	plaintext := openedContact(sealed)
+	if plaintext == "" {
+		if sealed != nil && *sealed != "" {
+			return "****"
+		}
+		return ""
+	}
+	return kit.MaskContact(kind, plaintext)
+}
+
+func openedContact(sealed *string) string {
+	if sealed == nil || *sealed == "" {
+		return ""
+	}
+	plaintext, err := kit.OpenContact(*sealed)
+	if err != nil {
+		return ""
+	}
+	return plaintext
+}
+
+// OwnerAppIDs lists the lines an administrator owns, for a list that spans all of them.
+func (s *EndUserAdminService) OwnerAppIDs(userID string) ([]string, error) {
+	appIDs := []string{}
+	err := s.db.Model(&models.App{}).Where("user_id = ?", userID).Pluck("app_id", &appIDs).Error
+	return appIDs, err
+}
+
+// AppIDOf returns the line an identity belongs to, so the caller can check ownership first.
+func (s *EndUserAdminService) AppIDOf(endUserID string) (string, error) {
+	var endUser models.EndUser
+	err := s.db.Select("app_id").Where("end_user_id = ?", endUserID).Take(&endUser).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return "", ErrEndUserNotFound
+	}
+	if err != nil {
+		return "", err
+	}
+	return endUser.AppID, nil
+}
+
+// Profile returns the detail page's first tab.
+func (s *EndUserAdminService) Profile(appID, endUserID string, now time.Time) (*EndUserProfile, error) {
+	identity, err := NewIdentityService(s.db).Get(appID, endUserID)
+	if err != nil {
+		return nil, err
+	}
+	hold, err := activeHoldInTx(s.db, appID, endUserID)
+	if err != nil {
+		return nil, err
+	}
+	credential := identity.Credential
+	return &EndUserProfile{
+		EndUserListItem:   endUserListItem(identity.EndUser, credential, identity.Entitlement, hold != nil, now),
+		OrganizationID:    credential.OrganizationID,
+		HasPassword:       credential.PasswordHash != nil && *credential.PasswordHash != "",
+		ContactVerifiedAt: credential.ContactVerifiedAt,
+		LevelPoints:       identity.EndUser.LevelPoints,
+		PromoOptOut:       identity.EndUser.PromoOptOut,
+		Hold:              hold,
+	}, nil
+}
+
+// Redemptions lists the cards the identity redeemed, newest first, with the order each came from.
+func (s *EndUserAdminService) Redemptions(appID, endUserID string) ([]EndUserRedemption, error) {
+	var cards []models.RedeemCode
+	if err := s.db.Where("app_id = ? AND redeemed_by_end_user_id = ?", appID, endUserID).
+		Order("redeemed_at DESC, redeem_code_id").Find(&cards).Error; err != nil {
+		return nil, err
+	}
+	purchaseIDs := make([]string, 0, len(cards))
+	for _, card := range cards {
+		purchaseIDs = append(purchaseIDs, card.PurchaseID)
+	}
+	orders := map[string]models.Order{}
+	if len(purchaseIDs) > 0 {
+		var found []models.Order
+		if err := s.db.Select("order_id", "order_no", "product_name", "source").
+			Where("order_id IN ?", purchaseIDs).Find(&found).Error; err != nil {
+			return nil, err
+		}
+		for _, order := range found {
+			orders[order.OrderID] = order
+		}
+	}
+	redemptions := make([]EndUserRedemption, 0, len(cards))
+	for _, card := range cards {
+		order := orders[card.PurchaseID]
+		redemptions = append(redemptions, EndUserRedemption{
+			RedeemCodeID: card.RedeemCodeID, Kind: card.Kind, RedeemedAt: card.RedeemedAt,
+			OrderNo: order.OrderNo, ProductName: order.ProductName, Source: order.Source,
+		})
+	}
+	return redemptions, nil
+}
+
+// Enforcements lists the enforcement records of the identity, newest first.
+func (s *EndUserAdminService) Enforcements(appID, endUserID string) ([]models.EnforcementRecord, error) {
+	records := []models.EnforcementRecord{}
+	err := s.db.Where("app_id = ? AND end_user_id = ?", appID, endUserID).
+		Order("occurred_at DESC, record_id").Find(&records).Error
+	return records, err
+}
+
+// Sessions lists the terminal sessions of the identity, most recent heartbeat first. A session
+// whose heartbeat stopped reads as offline, like the session monitor shows it.
+func (s *EndUserAdminService) Sessions(appID, endUserID string, now time.Time) ([]EndUserSession, error) {
+	var sessions []models.Session
+	if err := s.db.Where("app_id = ? AND user_id = ?", appID, endUserID).
+		Order("last_heartbeat_at DESC, session_id").Find(&sessions).Error; err != nil {
+		return nil, err
+	}
+	cutoff := adminSessionOnlineCutoff(now)
+	views := make([]EndUserSession, 0, len(sessions))
+	for _, session := range sessions {
+		status := session.Status
+		if status == models.SessionStatusOnline && !session.LastHeartbeatAt.After(cutoff) {
+			status = models.SessionStatusOffline
+		}
+		metadata := ResolveIPDisplayMetadata(session.IP)
+		views = append(views, EndUserSession{
+			ID: session.SessionID, DeviceID: session.DeviceID, DeviceInfo: session.DeviceInfo, IP: session.IP,
+			Location: metadata.Location, Carrier: metadata.Carrier, Status: status,
+			LastHeartbeatAt: session.LastHeartbeatAt, CreatedAt: session.CreatedAt,
+		})
+	}
+	return views, nil
+}
+
+// Export gathers everything the line holds about one identity.
+func (s *EndUserAdminService) Export(appID, endUserID string, now time.Time) (*EndUserExport, error) {
+	identity, err := NewIdentityService(s.db).Get(appID, endUserID)
+	if err != nil {
+		return nil, err
+	}
+	redemptions, err := s.Redemptions(appID, endUserID)
+	if err != nil {
+		return nil, err
+	}
+	enforcements, err := s.Enforcements(appID, endUserID)
+	if err != nil {
+		return nil, err
+	}
+	sessions, err := s.Sessions(appID, endUserID, now)
+	if err != nil {
+		return nil, err
+	}
+	var spends []models.CoinSpend
+	if err := s.db.Where("app_id = ? AND end_user_id = ?", appID, endUserID).Order("created_at").Find(&spends).Error; err != nil {
+		return nil, err
+	}
+	coinSpends := make([]EndUserExportCoinSpend, 0, len(spends))
+	for _, spend := range spends {
+		coinSpends = append(coinSpends, EndUserExportCoinSpend{OpID: spend.OpID, Amount: spend.Amount, CreatedAt: spend.CreatedAt})
+	}
+	endUser, credential := identity.EndUser, identity.Credential
+	return &EndUserExport{
+		ExportedAt: now, AppID: appID,
+		Identity: EndUserExportIdentity{
+			ID: endUser.EndUserID, Mode: endUser.Mode, CreatedAt: endUser.CreatedAt, LastSeenAt: endUser.LastSeenAt,
+			Level: endUser.Level, LevelPoints: endUser.LevelPoints, PromoOptOut: endUser.PromoOptOut,
+		},
+		Credential: EndUserExportCredential{
+			UserName: credential.UserName, Email: openedContact(credential.Email), Phone: openedContact(credential.Phone),
+			DogID: credential.DogID, OrganizationID: credential.OrganizationID,
+			HasPassword:       credential.PasswordHash != nil && *credential.PasswordHash != "",
+			HasCard:           credential.CardNumber != nil && *credential.CardNumber != "",
+			ContactVerifiedAt: credential.ContactVerifiedAt,
+		},
+		Entitlement: entitlementView(identity.Entitlement), Redemptions: redemptions,
+		Enforcements: enforcements, CoinSpends: coinSpends, Sessions: sessions,
+	}, nil
+}

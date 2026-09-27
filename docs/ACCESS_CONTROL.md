@@ -19,7 +19,7 @@
 | 操作类型 | 代表路由 | 必要 guard 或追踪 |
 |---|---|---|
 | 应用删除与密钥 | `DELETE /api/v1/apps/:id`、`POST /api/v1/apps/:id/secrets`、`POST /api/v1/apps/:id/regenerate` | 管理员认证、owner 作用域、必要时显式确认，破坏性或密钥操作写入 `OperationLog` |
-| 授权用户 | `/api/v1/license/users/*`、`/api/v1/agent/license/users/*` | 管理员 owner 作用域或代理作用域；密码重置、冻结、解绑、余额变化应有日志或业务记录可追踪 |
+| 用户档案 | `/api/v1/license/users/*`、`/api/v1/agent/license/users/*` | 管理员 owner 作用域或代理作用域；新建账号、重置口令、人工冻结与解冻、挂失硬件狗、注销和单人导出都写入 `OperationLog`；注销需在请求体里重复身份 ID |
 | 卡密 | `/api/v1/license/cards/*`、`/api/v1/agent/cards/*` | 管理员 owner 作用域或代理卡密归属；批量操作和删除不能跨应用或跨代理 |
 | 商品、订单、促销 | `/api/v1/market/*`、`/api/v1/promotions/*`、`/api/shop/*` | 写操作需要管理员 owner 作用域；公开商城只读 active 且启用商城的数据；订单状态变化使用 `OrderAuditLog` 或等价服务记录 |
 | 支付渠道 | `/api/v1/payment/channels/*` | 管理员 owner 作用域；证书、配置、删除操作不能暴露其他 owner 的渠道 |

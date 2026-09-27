@@ -1,0 +1,158 @@
+/** How an identity signs in; fixed when the identity is created. */
+export type EndUserMode = 'account' | 'onecard' | 'hardkey' | 'oauthid';
+
+export const END_USER_MODES: readonly EndUserMode[] = ['account', 'onecard', 'hardkey', 'oauthid'];
+
+export const END_USER_MODE_LABELS: Record<EndUserMode, string> = {
+    account: '账号',
+    onecard: '卡密',
+    hardkey: '硬件狗',
+    oauthid: '第三方',
+};
+
+/** Where an identity's rights stand; paused means a freeze card is running. */
+export type EndUserState = 'active' | 'expired' | 'paused';
+
+/** The status filter adds held, which cuts across the three states. */
+export type EndUserStatusFilter = 'all' | EndUserState | 'held';
+
+export const END_USER_STATUS_FILTERS: ReadonlyArray<{ value: EndUserStatusFilter; label: string }> = [
+    { value: 'all', label: '全部用户' },
+    { value: 'active', label: '权益有效' },
+    { value: 'expired', label: '权益过期' },
+    { value: 'paused', label: '暂停计时' },
+    { value: 'held', label: '人工冻结' },
+];
+
+export const END_USER_STATE_LABELS: Record<EndUserState, string> = {
+    active: '有效',
+    expired: '过期',
+    paused: '暂停计时',
+};
+
+/** Fields the list searches by; contacts and card numbers only match exactly. */
+export type EndUserSearchField = 'user_name' | 'email' | 'phone' | 'card' | 'dog' | 'id';
+
+export const END_USER_SEARCH_FIELDS: ReadonlyArray<{ value: EndUserSearchField; label: string; placeholder: string }> = [
+    { value: 'user_name', label: '用户名', placeholder: '输入用户名的一部分' },
+    { value: 'email', label: '邮箱', placeholder: '输入完整邮箱' },
+    { value: 'phone', label: '手机', placeholder: '输入完整手机号' },
+    { value: 'card', label: '卡号', placeholder: '输入完整卡号' },
+    { value: 'dog', label: '狗号', placeholder: '输入完整狗号' },
+    { value: 'id', label: '身份 ID', placeholder: '输入完整身份 ID' },
+];
+
+export const TIME_TIER_LABELS: Record<string, string> = {
+    'Time-Cstm': '自定时长',
+    Days: '天卡',
+    Week: '周卡',
+    Mont: '月卡',
+    Seas: '季卡',
+    Year: '年卡',
+    Life: '永久',
+};
+
+export interface EndUserEntitlement {
+    expires_at: string | null;
+    active_tier: string;
+    permanent: boolean;
+    coin_balance: number;
+    freeze_until: string | null;
+    trial_grant: boolean;
+    active_edition_id: string | null;
+}
+
+/** One identity row; contacts arrive masked and card numbers never arrive. */
+export interface EndUserListItem {
+    id: string;
+    app_id: string;
+    mode: EndUserMode;
+    user_name: string | null;
+    email_masked: string;
+    phone_masked: string;
+    dog_id: string | null;
+    level: number;
+    created_at: string;
+    last_seen_at: string | null;
+    state: EndUserState;
+    held: boolean;
+    entitlement: EndUserEntitlement;
+}
+
+export interface EndUserHold {
+    record_id: string;
+    occurred_at: string;
+}
+
+export interface EndUserProfile extends EndUserListItem {
+    organization_id: string | null;
+    has_password: boolean;
+    contact_verified_at: string | null;
+    level_points: number;
+    promo_opt_out: boolean;
+    hold: EndUserHold | null;
+}
+
+export interface EndUserRedemption {
+    id: string;
+    kind: 'paid' | 'trial';
+    redeemed_at: string | null;
+    order_no: string;
+    product_name: string;
+    source: string;
+}
+
+export interface EndUserEnforcement {
+    record_id: string;
+    action: string;
+    triggered_by_tag: string;
+    occurred_at: string;
+    expires_at: string | null;
+    status: string;
+    released_at: string | null;
+}
+
+export interface EndUserSession {
+    id: string;
+    device_id: string;
+    device_info: string;
+    ip: string;
+    location: string;
+    carrier: string;
+    status: string;
+    last_heartbeat_at: string;
+    created_at: string;
+}
+
+export const ENFORCEMENT_ACTION_LABELS: Record<string, string> = {
+    hold: '人工冻结',
+    notify: '提醒',
+    throttle: '限速',
+    restrict_device: '限制设备',
+    drop: '断开',
+    revoke: '吊销',
+};
+
+export const ENFORCEMENT_TAG_LABELS: Record<string, string> = {
+    manual_hold: '会长操作',
+    refund_reclaim: '退款回收',
+    card_revoke: '吊销卡密',
+};
+
+export const ENFORCEMENT_STATUS_LABELS: Record<string, string> = {
+    active: '生效中',
+    degraded: '已降级',
+    released: '已解除',
+    expired: '已到期',
+};
+
+/** The name the console shows for an identity: the user name, else a masked contact, else the kind. */
+export function endUserDisplayName(user: Pick<EndUserListItem, 'mode' | 'user_name' | 'email_masked' | 'phone_masked' | 'dog_id'>): string {
+    if (user.user_name) return user.user_name;
+    if (user.email_masked) return user.email_masked;
+    if (user.phone_masked) return user.phone_masked;
+    if (user.mode === 'hardkey') return user.dog_id || '硬件狗用户';
+    if (user.mode === 'onecard') return '卡密用户';
+    if (user.mode === 'oauthid') return '第三方用户';
+    return '账号用户';
+}

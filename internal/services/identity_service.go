@@ -27,6 +27,14 @@ var (
 	// ErrUserNameInvalid rejects an empty, overlong or whitespace-bearing user name.
 	ErrUserNameInvalid = errors.New("invalid user name")
 
+	// ErrPasswordNotApplicable is returned when resetting the password of an identity that has none.
+	ErrPasswordNotApplicable = errors.New("identity has no password")
+	// ErrDogNotBound is returned when reporting the dog of an identity that holds no dog.
+	ErrDogNotBound = errors.New("identity holds no dog")
+	// ErrEraseBlocked refuses to erase an identity under enforcement that has not run out; erasing
+	// it would let the person shed the enforcement by signing up again.
+	ErrEraseBlocked = errors.New("identity is under enforcement that has not ended")
+
 	ErrUserNameTaken   = errors.New("user name already taken on this line")
 	ErrCardNumberTaken = errors.New("card number already bound on this line")
 	ErrDogIDTaken      = errors.New("dog already bound on this line")
@@ -354,5 +362,105 @@ func (s *IdentityService) TouchLastSeen(appID, endUserID string, now time.Time) 
 	if result.RowsAffected == 0 {
 		return ErrEndUserNotFound
 	}
+	return nil
+}
+
+// ResetPassword sets a new password on an account identity. It only stops new sign-ins; sessions
+// already established run out on their own.
+func (s *IdentityService) ResetPassword(appID, endUserID, password string, now time.Time) error {
+	identity, err := s.Get(appID, endUserID)
+	if err != nil {
+		return err
+	}
+	if identity.EndUser.Mode != models.EndUserModeAccount {
+		return ErrPasswordNotApplicable
+	}
+	if err := kit.ValidateAccountPassword(password); err != nil {
+		return err
+	}
+	hash, err := kit.HashUserPass(password)
+	if err != nil {
+		return err
+	}
+	return s.db.Model(&models.Credential{}).
+		Where("credential_id = ?", identity.Credential.CredentialID).
+		Updates(map[string]any{"password_hash": hash, "updated_at": now}).Error
+}
+
+// ReportLostDog clears the dog of a hardkey identity, so the lost dog signs nobody in. The
+// replacement dog binds itself when it arrives.
+func (s *IdentityService) ReportLostDog(appID, endUserID string, now time.Time) error {
+	identity, err := s.Get(appID, endUserID)
+	if err != nil {
+		return err
+	}
+	if identity.EndUser.Mode != models.EndUserModeHardKey {
+		return ErrDogNotBound
+	}
+	result := s.db.Model(&models.Credential{}).
+		Where("credential_id = ? AND dog_id IS NOT NULL", identity.Credential.CredentialID).
+		Updates(map[string]any{"dog_id": nil, "updated_at": now})
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		return ErrDogNotBound
+	}
+	return nil
+}
+
+// Erase deletes an identity with its credential, entitlement, terminal sessions and login logs.
+// Facts other people rely on stay and only lose the link: redemptions, coin spends and ended
+// enforcement.
+func (s *IdentityService) Erase(appID, endUserID string, now time.Time) error {
+	var tokens []string
+	err := s.db.Transaction(func(tx *gorm.DB) error {
+		if _, err := getEndUserInTx(tx, appID, endUserID); err != nil {
+			return err
+		}
+		var running int64
+		if err := tx.Model(&models.EnforcementRecord{}).
+			Where("app_id = ? AND end_user_id = ? AND status = ? AND (expires_at IS NULL OR expires_at > ?)",
+				appID, endUserID, models.EnforceStatusActive, now).
+			Count(&running).Error; err != nil {
+			return err
+		}
+		if running > 0 {
+			return ErrEraseBlocked
+		}
+		if err := tx.Model(&models.Session{}).Where("app_id = ? AND user_id = ?", appID, endUserID).
+			Pluck("session_token", &tokens).Error; err != nil {
+			return err
+		}
+		for _, model := range []any{&models.Session{}, &models.LoginLog{}} {
+			if err := tx.Unscoped().Where("app_id = ? AND user_id = ?", appID, endUserID).Delete(model).Error; err != nil {
+				return err
+			}
+		}
+		for _, model := range []any{&models.Credential{}, &models.Entitlement{}, &models.EndUser{}} {
+			if err := tx.Where("app_id = ? AND end_user_id = ?", appID, endUserID).Delete(model).Error; err != nil {
+				return err
+			}
+		}
+		unlinks := []struct {
+			model  any
+			column string
+		}{
+			{&models.RedeemCode{}, "redeemed_by_end_user_id"},
+			{&models.CoinSpend{}, "end_user_id"},
+			{&models.EnforcementRecord{}, "end_user_id"},
+		}
+		for _, unlink := range unlinks {
+			if err := tx.Model(unlink.model).Where("app_id = ? AND "+unlink.column+" = ?", appID, endUserID).
+				Update(unlink.column, nil).Error; err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	deleteSessionTokenCaches(tokens)
 	return nil
 }

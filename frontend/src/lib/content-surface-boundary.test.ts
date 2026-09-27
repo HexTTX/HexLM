@@ -26,6 +26,8 @@ const batchTwoSurfaces = [
   'views/agent/AgentList.vue',
   'views/agent/AgentSupply.vue',
   'views/license/CardList.vue',
+  'views/license/EndUserDetail.vue',
+  'views/license/EndUserList.vue',
   'views/license/SessionMonitor.vue',
   'views/license/UserList.vue',
   'views/market/OrderList.vue',

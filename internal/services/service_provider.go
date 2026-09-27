@@ -107,6 +107,21 @@ func (p Provider) SenderConfig() *SenderConfigService {
 }
 
 // LicenseUserManagement creates a license user management service with the provider DB.
+// EndUserAdmin creates the admin console's identity read service with the provider DB.
+func (p Provider) EndUserAdmin() *EndUserAdminService {
+	return NewEndUserAdminService(p.DB())
+}
+
+// Identity creates an identity service with the provider DB.
+func (p Provider) Identity() *IdentityService {
+	return NewIdentityService(p.DB())
+}
+
+// Enforcement creates an enforcement service with the provider DB.
+func (p Provider) Enforcement() *EnforcementService {
+	return NewEnforcementService(p.DB())
+}
+
 func (p Provider) LicenseUserManagement() *LicenseUserManagementService {
 	return NewLicenseUserManagementService(p.DB())
 }

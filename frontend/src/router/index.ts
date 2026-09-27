@@ -88,7 +88,7 @@ type LazyComponent = () => Promise<Component>;
 // 路由组件映射 - 后台（懒加载）
 const componentMap: Record<string, LazyComponent> = {
   '/dashboard/overview': () => import('@/views/dashboard/DashboardOverview.vue'),
-  '/license/users': () => import('@/views/license/UserList.vue'),
+  '/license/users': () => import('@/views/license/EndUserList.vue'),
   '/license/cards': () => import('@/views/license/CardList.vue'),
   '/license/compensations': () => import('@/views/audit/CompensationRecord.vue'),
   '/license/monitor': () => import('@/views/license/SessionMonitor.vue'),
@@ -196,6 +196,15 @@ appendChildRoute(rootRoute, {
     title: '应用配置',
     parent: { title: '数据概况', path: '/dashboard/overview' },
     preserveQueryState: true
+  }
+});
+
+appendChildRoute(rootRoute, {
+  path: '/license/users/:id',
+  component: () => import('@/views/license/EndUserDetail.vue'),
+  meta: {
+    title: '用户详情',
+    parent: { title: '用户档案', path: '/license/users' }
   }
 });
 

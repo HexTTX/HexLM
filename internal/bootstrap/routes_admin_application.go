@@ -72,22 +72,21 @@ func registerAdminApplicationRoutes(adminAPI *gin.RouterGroup) {
 		lines.PUT("/:sid/editions", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.UpdateLineEditions)
 	}
 
-	// 授权用户管理
+	// 用户档案
 	users := adminAPI.Group("/license/users")
 	{
-		users.GET("", api.GetLicenseUsers)
-		users.GET("/stats", api.GetLicenseUserStats)
-		users.GET("/:id", api.GetLicenseUser)
-		users.POST("", middleware.GlobalRateLimitMiddleware(6*time.Second, 20), api.CreateLicenseUser)
-		users.PUT("/:id", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.UpdateLicenseUser)
-		users.DELETE("/:id", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.DeleteLicenseUser)
-		users.POST("/batch", middleware.GlobalRateLimitMiddleware(12*time.Second, 10), api.BatchUpdateLicenseUsers)
-		users.POST("/:id/unbind", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.UnbindDevice)
-		users.POST("/:id/reset-password", middleware.GlobalRateLimitMiddleware(5*time.Second, 5), api.AdminResetPassword)
-		users.POST("/:id/generate-reset-code", middleware.GlobalRateLimitMiddleware(20*time.Second, 5), api.GenerateResetCode)
-		users.POST("/:id/freeze", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.FreezeUser)
-		users.POST("/:id/unfreeze", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.UnfreezeUser)
-		users.POST("/:id/add-unbind-quota", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.AddUnbindQuota)
+		users.GET("", api.GetEndUsers)
+		users.POST("", middleware.GlobalRateLimitMiddleware(6*time.Second, 20), api.CreateEndUser)
+		users.GET("/:id", api.GetEndUser)
+		users.GET("/:id/redemptions", api.GetEndUserRedemptions)
+		users.GET("/:id/enforcements", api.GetEndUserEnforcements)
+		users.GET("/:id/sessions", api.GetEndUserSessions)
+		users.GET("/:id/export", middleware.GlobalRateLimitMiddleware(5*time.Second, 10), api.ExportEndUser)
+		users.POST("/:id/reset-password", middleware.GlobalRateLimitMiddleware(5*time.Second, 5), api.ResetEndUserPassword)
+		users.POST("/:id/hold", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.HoldEndUser)
+		users.POST("/:id/release", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.ReleaseEndUser)
+		users.POST("/:id/report-lost-dog", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.ReportEndUserLostDog)
+		users.DELETE("/:id", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.EraseEndUser)
 	}
 
 	// 卡密管理

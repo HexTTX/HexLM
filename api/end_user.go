@@ -1,0 +1,369 @@
+package api
+
+import (
+	"errors"
+	"fmt"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"hexlm/database/models"
+	"hexlm/internal/kit"
+	"hexlm/internal/services"
+
+	"github.com/gin-gonic/gin"
+	"go.uber.org/zap"
+)
+
+const (
+	endUserAuditModule     = "end_user"
+	endUserNotFoundError   = "用户不存在"
+	endUserForbiddenError  = "无权访问此用户"
+	endUserLoadError       = "用户档案暂时不可用，请稍后再试"
+	endUserOperationError  = "操作失败，请稍后再试"
+	endUserInputError      = "请求参数错误"
+	endUserFilterError     = "筛选条件无效"
+	endUserEraseConfirmMsg = "请输入身份 ID 确认注销"
+	endUserAppAccessError  = "无权访问此应用"
+)
+
+// GetEndUsers lists the identities of one line, or of every line the caller owns.
+func GetEndUsers(c *gin.Context) {
+	service := serviceProvider().EndUserAdmin().WithContext(c.Request.Context())
+	appIDs, ok := endUserListAppIDs(c, service)
+	if !ok {
+		return
+	}
+	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
+	pageSize, _ := strconv.Atoi(c.DefaultQuery("page_size", "20"))
+	items, total, err := service.List(services.EndUserListFilter{
+		AppIDs: appIDs, Status: c.Query("status"), Mode: c.Query("mode"),
+		Field: c.Query("field"), Keyword: c.Query("keyword"), Page: page, PageSize: pageSize, Now: time.Now(),
+	})
+	if errors.Is(err, services.ErrEndUserFilterInvalid) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": endUserFilterError})
+		return
+	}
+	if err != nil {
+		kit.Logger.Error("load end users failed", zap.Error(err))
+		c.JSON(http.StatusInternalServerError, gin.H{"error": endUserLoadError})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"total": total, "items": items})
+}
+
+func endUserListAppIDs(c *gin.Context, service *services.EndUserAdminService) ([]string, bool) {
+	if appID := strings.TrimSpace(c.Query("app_id")); appID != "" {
+		if !verifyAppOwnershipByAppID(c, appID) {
+			c.JSON(http.StatusForbidden, gin.H{"error": endUserAppAccessError})
+			return nil, false
+		}
+		return []string{appID}, true
+	}
+	userID, _ := getUserID(c)
+	appIDs, err := service.OwnerAppIDs(userID)
+	if err != nil {
+		kit.Logger.Error("load owner lines failed", zap.String("user_id", userID), zap.Error(err))
+		c.JSON(http.StatusInternalServerError, gin.H{"error": endUserLoadError})
+		return nil, false
+	}
+	return appIDs, true
+}
+
+// ownedEndUser resolves the identity in the path and checks that the caller owns its line.
+func ownedEndUser(c *gin.Context) (appID, endUserID string, ok bool) {
+	endUserID = c.Param("id")
+	appID, err := serviceProvider().EndUserAdmin().WithContext(c.Request.Context()).AppIDOf(endUserID)
+	if errors.Is(err, services.ErrEndUserNotFound) {
+		c.JSON(http.StatusNotFound, gin.H{"error": endUserNotFoundError})
+		return "", "", false
+	}
+	if err != nil {
+		kit.Logger.Error("load end user failed", zap.String("end_user_id", endUserID), zap.Error(err))
+		c.JSON(http.StatusInternalServerError, gin.H{"error": endUserLoadError})
+		return "", "", false
+	}
+	if !verifyAppOwnershipByAppID(c, appID) {
+		c.JSON(http.StatusForbidden, gin.H{"error": endUserForbiddenError})
+		return "", "", false
+	}
+	return appID, endUserID, true
+}
+
+type createEndUserRequest struct {
+	AppID    string `json:"app_id" binding:"required"`
+	UserName string `json:"user_name"`
+	Email    string `json:"email"`
+	Phone    string `json:"phone"`
+	Password string `json:"password" binding:"required"`
+}
+
+// CreateEndUser creates an account identity. Only accounts are created here: card, dog and
+// third-party identities come into being when they first sign in.
+func CreateEndUser(c *gin.Context) {
+	var req createEndUserRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": endUserInputError})
+		return
+	}
+	if !verifyAppOwnershipByAppID(c, req.AppID) {
+		c.JSON(http.StatusForbidden, gin.H{"error": endUserAppAccessError})
+		return
+	}
+	identity, err := serviceProvider().Identity().WithContext(c.Request.Context()).CreateEndUser(services.CreateEndUserInput{
+		AppID: req.AppID, Mode: models.EndUserModeAccount, UserName: req.UserName,
+		Email: req.Email, Phone: req.Phone, Password: req.Password, Now: time.Now(),
+	})
+	if err != nil {
+		writeEndUserCredentialError(c, err)
+		return
+	}
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		AppID: req.AppID, Module: endUserAuditModule, Action: "create", TargetID: identity.EndUser.EndUserID, Detail: "新建账号",
+	})
+	profile, err := serviceProvider().EndUserAdmin().Profile(req.AppID, identity.EndUser.EndUserID, time.Now())
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": endUserLoadError})
+		return
+	}
+	c.JSON(http.StatusCreated, profile)
+}
+
+func writeEndUserCredentialError(c *gin.Context, err error) {
+	switch {
+	case errors.Is(err, services.ErrUserNameTaken):
+		c.JSON(http.StatusConflict, gin.H{"error": "用户名已被占用"})
+	case errors.Is(err, services.ErrEmailTaken):
+		c.JSON(http.StatusConflict, gin.H{"error": "邮箱已被其他用户使用"})
+	case errors.Is(err, services.ErrPhoneTaken):
+		c.JSON(http.StatusConflict, gin.H{"error": "手机号已被其他用户使用"})
+	case errors.Is(err, services.ErrUserNameInvalid):
+		c.JSON(http.StatusBadRequest, gin.H{"error": "用户名最长 64 个字符，不能含空格"})
+	case errors.Is(err, services.ErrCredentialIncomplete):
+		c.JSON(http.StatusBadRequest, gin.H{"error": "请至少填写用户名、邮箱、手机中的一项"})
+	case errors.Is(err, kit.ErrContactInvalid):
+		c.JSON(http.StatusBadRequest, gin.H{"error": "邮箱或手机号格式不正确"})
+	case isAccountPasswordPolicyError(err):
+		c.JSON(http.StatusBadRequest, gin.H{"error": kit.AccountPasswordPolicyDescription})
+	default:
+		kit.Logger.Error("save end user credential failed", zap.Error(err))
+		c.JSON(http.StatusInternalServerError, gin.H{"error": endUserOperationError})
+	}
+}
+
+func isAccountPasswordPolicyError(err error) bool {
+	return err != nil && err.Error() == kit.AccountPasswordPolicyDescription
+}
+
+// GetEndUser returns the detail page's first tab.
+func GetEndUser(c *gin.Context) {
+	appID, endUserID, ok := ownedEndUser(c)
+	if !ok {
+		return
+	}
+	profile, err := serviceProvider().EndUserAdmin().WithContext(c.Request.Context()).Profile(appID, endUserID, time.Now())
+	if err != nil {
+		writeEndUserLoadError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, profile)
+}
+
+func writeEndUserLoadError(c *gin.Context, err error) {
+	if errors.Is(err, services.ErrEndUserNotFound) {
+		c.JSON(http.StatusNotFound, gin.H{"error": endUserNotFoundError})
+		return
+	}
+	kit.Logger.Error("load end user detail failed", zap.Error(err))
+	c.JSON(http.StatusInternalServerError, gin.H{"error": endUserLoadError})
+}
+
+// GetEndUserRedemptions lists the cards the identity redeemed.
+func GetEndUserRedemptions(c *gin.Context) {
+	appID, endUserID, ok := ownedEndUser(c)
+	if !ok {
+		return
+	}
+	items, err := serviceProvider().EndUserAdmin().WithContext(c.Request.Context()).Redemptions(appID, endUserID)
+	if err != nil {
+		writeEndUserLoadError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"items": items})
+}
+
+// GetEndUserEnforcements lists the enforcement records of the identity.
+func GetEndUserEnforcements(c *gin.Context) {
+	appID, endUserID, ok := ownedEndUser(c)
+	if !ok {
+		return
+	}
+	items, err := serviceProvider().EndUserAdmin().WithContext(c.Request.Context()).Enforcements(appID, endUserID)
+	if err != nil {
+		writeEndUserLoadError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"items": items})
+}
+
+// GetEndUserSessions lists the terminal sessions of the identity.
+func GetEndUserSessions(c *gin.Context) {
+	appID, endUserID, ok := ownedEndUser(c)
+	if !ok {
+		return
+	}
+	items, err := serviceProvider().EndUserAdmin().WithContext(c.Request.Context()).Sessions(appID, endUserID, time.Now())
+	if err != nil {
+		writeEndUserLoadError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"items": items})
+}
+
+type resetEndUserPasswordRequest struct {
+	NewPassword string `json:"new_password" binding:"required"`
+}
+
+// ResetEndUserPassword sets a new password on an account. Established sessions stay until they
+// run out; only new sign-ins need the new password.
+func ResetEndUserPassword(c *gin.Context) {
+	appID, endUserID, ok := ownedEndUser(c)
+	if !ok {
+		return
+	}
+	var req resetEndUserPasswordRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": endUserInputError})
+		return
+	}
+	err := serviceProvider().Identity().WithContext(c.Request.Context()).ResetPassword(appID, endUserID, req.NewPassword, time.Now())
+	if errors.Is(err, services.ErrPasswordNotApplicable) {
+		c.JSON(http.StatusConflict, gin.H{"error": "只有账号登录的用户可以重置口令"})
+		return
+	}
+	if err != nil {
+		writeEndUserCredentialError(c, err)
+		return
+	}
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		AppID: appID, Module: endUserAuditModule, Action: "reset_password", TargetID: endUserID, Detail: "重置口令",
+	})
+	c.JSON(http.StatusOK, gin.H{"message": "口令已重置"})
+}
+
+// HoldEndUser puts the identity under a manual hold and ends its sessions on the spot.
+func HoldEndUser(c *gin.Context) {
+	appID, endUserID, ok := ownedEndUser(c)
+	if !ok {
+		return
+	}
+	record, err := serviceProvider().Enforcement().WithContext(c.Request.Context()).Hold(appID, endUserID, time.Now())
+	if err != nil {
+		writeEndUserLoadError(c, err)
+		return
+	}
+	if _, err := serviceProvider().Session().KickUserSessions(endUserID, appID); err != nil {
+		kit.Logger.Error("end held user sessions failed", zap.String("end_user_id", endUserID), zap.Error(err))
+	}
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		AppID: appID, Module: endUserAuditModule, Action: "hold", TargetID: endUserID, Detail: "人工冻结",
+	})
+	c.JSON(http.StatusOK, record)
+}
+
+// ReleaseEndUser ends the manual hold.
+func ReleaseEndUser(c *gin.Context) {
+	appID, endUserID, ok := ownedEndUser(c)
+	if !ok {
+		return
+	}
+	err := serviceProvider().Enforcement().WithContext(c.Request.Context()).Release(appID, endUserID, time.Now())
+	if errors.Is(err, services.ErrNoActiveHold) {
+		c.JSON(http.StatusConflict, gin.H{"error": "这个用户没有被冻结"})
+		return
+	}
+	if err != nil {
+		writeEndUserLoadError(c, err)
+		return
+	}
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		AppID: appID, Module: endUserAuditModule, Action: "release", TargetID: endUserID, Detail: "解除人工冻结",
+	})
+	c.JSON(http.StatusOK, gin.H{"message": "已解冻"})
+}
+
+// ReportEndUserLostDog clears the dog of a hardkey identity and ends its sessions.
+func ReportEndUserLostDog(c *gin.Context) {
+	appID, endUserID, ok := ownedEndUser(c)
+	if !ok {
+		return
+	}
+	err := serviceProvider().Identity().WithContext(c.Request.Context()).ReportLostDog(appID, endUserID, time.Now())
+	if errors.Is(err, services.ErrDogNotBound) {
+		c.JSON(http.StatusConflict, gin.H{"error": "这个用户没有绑定硬件狗"})
+		return
+	}
+	if err != nil {
+		writeEndUserLoadError(c, err)
+		return
+	}
+	if _, err := serviceProvider().Session().KickUserSessions(endUserID, appID); err != nil {
+		kit.Logger.Error("end lost dog sessions failed", zap.String("end_user_id", endUserID), zap.Error(err))
+	}
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		AppID: appID, Module: endUserAuditModule, Action: "report_lost_dog", TargetID: endUserID, Detail: "挂失硬件狗",
+	})
+	c.JSON(http.StatusOK, gin.H{"message": "已挂失"})
+}
+
+type eraseEndUserRequest struct {
+	Confirm string `json:"confirm"`
+}
+
+// EraseEndUser deletes the identity after the caller retypes its ID.
+func EraseEndUser(c *gin.Context) {
+	appID, endUserID, ok := ownedEndUser(c)
+	if !ok {
+		return
+	}
+	var req eraseEndUserRequest
+	_ = c.ShouldBindJSON(&req)
+	if strings.TrimSpace(req.Confirm) != endUserID {
+		c.JSON(http.StatusBadRequest, gin.H{"error": endUserEraseConfirmMsg})
+		return
+	}
+	err := serviceProvider().Identity().WithContext(c.Request.Context()).Erase(appID, endUserID, time.Now())
+	if errors.Is(err, services.ErrEraseBlocked) {
+		c.JSON(http.StatusConflict, gin.H{"error": "这个用户还有未到期的处置，先解除或等到期后再注销"})
+		return
+	}
+	if err != nil {
+		writeEndUserLoadError(c, err)
+		return
+	}
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		AppID: appID, Module: endUserAuditModule, Action: "erase", TargetID: endUserID, Detail: "注销用户",
+	})
+	c.JSON(http.StatusOK, gin.H{"message": "已注销"})
+}
+
+// ExportEndUser hands out everything the line holds about the identity, for that person's
+// request. Every export is audited.
+func ExportEndUser(c *gin.Context) {
+	appID, endUserID, ok := ownedEndUser(c)
+	if !ok {
+		return
+	}
+	export, err := serviceProvider().EndUserAdmin().WithContext(c.Request.Context()).Export(appID, endUserID, time.Now())
+	if err != nil {
+		writeEndUserLoadError(c, err)
+		return
+	}
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		AppID: appID, Module: endUserAuditModule, Action: "data_export", TargetID: endUserID, Detail: "导出用户数据",
+	})
+	c.Header("Cache-Control", "no-store")
+	c.Header("Content-Disposition", fmt.Sprintf("attachment; filename=\"hexlm-user-%s.json\"", endUserID))
+	c.JSON(http.StatusOK, export)
+}
