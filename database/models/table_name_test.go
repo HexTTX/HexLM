@@ -80,6 +80,7 @@ func TestTableNames(t *testing.T) {
 		"LevelPolicy":                            {func() string { return (LevelPolicy{}).TableName() }, "level_policies"},
 		"EditionBase":                            {func() string { return (EditionBase{}).TableName() }, "edition_bases"},
 		"Edition":                                {func() string { return (Edition{}).TableName() }, "editions"},
+		"OAuthApp":                               {func() string { return (OAuthApp{}).TableName() }, "oauth_apps"},
 		"ShopLink":                              {func() string { return (ShopLink{}).TableName() }, "shop_links"},
 		"ShopNotificationDelivery":               {func() string { return (ShopNotificationDelivery{}).TableName() }, "shop_notification_deliveries"},
 		"ShopNotificationDeliverySequence":       {func() string { return (ShopNotificationDeliverySequence{}).TableName() }, "shop_notification_delivery_sequences"},

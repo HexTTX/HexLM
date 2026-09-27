@@ -20,7 +20,6 @@ import { useRoute, useRouter } from 'vue-router';
 import type { Component } from 'vue';
 import { CreditCard, KeyRound, Send, ShieldCheck, UserCog, Webhook } from 'lucide-vue-next';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import ListEmptyState from '@/components/ListEmptyState.vue';
 import SystemAccountManagement from './SystemAccountManagement.vue';
 import SystemWebhooks from './SystemWebhooks.vue';
 import SystemSecuritySettings from './SystemSecuritySettings.vue';
@@ -30,6 +29,8 @@ const PaymentChannel = defineAsyncComponent(() => import('@/views/market/Payment
 const PaymentChannelAdd = defineAsyncComponent(() => import('@/views/market/PaymentChannelAdd.vue'));
 const PaymentChannelEdit = defineAsyncComponent(() => import('@/views/market/PaymentChannelEdit.vue'));
 const SystemNotify = defineAsyncComponent(() => import('./SystemNotify.vue'));
+const SystemOAuthApps = defineAsyncComponent(() => import('./SystemOAuthApps.vue'));
+const SystemOAuthAppForm = defineAsyncComponent(() => import('./SystemOAuthAppForm.vue'));
 import { useAdminViewport } from '@/composables/useAdminViewport';
 import { useScrollbarContentAlignment } from '@/composables/useScrollbarContentAlignment';
 
@@ -54,18 +55,18 @@ const activeTab = ref<SettingsTabKey>(
     isSettingsTabKey(route.query.tab) ? route.query.tab : 'account',
 );
 
-// Picking a tab drops the payment sub-view; a link that already names the tab keeps it.
+// Picking a tab drops its add or edit sub-view; a link that already names the tab keeps it.
 watch(activeTab, (tab) => {
     const current = isSettingsTabKey(route.query.tab) ? route.query.tab : 'account';
     if (current === tab) return;
     router.replace({ query: { ...route.query, tab: tab === 'account' ? undefined : tab, view: undefined, id: undefined } });
 });
 
-// The 收款配置 tab shows the list, the add form or the edit form of one config.
-const paymentEditId = computed(() => (typeof route.query.id === 'string' ? route.query.id : ''));
-const paymentView = computed<'list' | 'add' | 'edit'>(() => {
+// The 收款配置 and 登录应用 tabs show their list, the add form or the edit form of one item.
+const subViewId = computed(() => (typeof route.query.id === 'string' ? route.query.id : ''));
+const subView = computed<'list' | 'add' | 'edit'>(() => {
     if (route.query.view === 'add') return 'add';
-    if (route.query.view === 'edit' && paymentEditId.value) return 'edit';
+    if (route.query.view === 'edit' && subViewId.value) return 'edit';
     return 'list';
 });
 
@@ -118,15 +119,16 @@ const settingsTabs: SettingsTab[] = [
                 <SystemWebhooks v-else-if="activeTab === 'webhooks'" />
                 <SystemSecuritySettings v-else-if="activeTab === 'security'" />
                 <template v-else-if="activeTab === 'payments'">
-                    <PaymentChannelAdd v-if="paymentView === 'add'" />
-                    <PaymentChannelEdit v-else-if="paymentView === 'edit'" :channel-id="paymentEditId" />
+                    <PaymentChannelAdd v-if="subView === 'add'" />
+                    <PaymentChannelEdit v-else-if="subView === 'edit'" :channel-id="subViewId" />
                     <PaymentChannel v-else />
                 </template>
                 <SystemNotify v-else-if="activeTab === 'sender'" />
-                <!-- Sign-in apps (WeChat, QQ, Douyin) have no stored fields yet. -->
-                <div v-else class="flex min-w-0 flex-1 items-center justify-center" data-testid="system-settings-oauth-empty">
-                    <ListEmptyState :icon="KeyRound" message="登录应用尚未接入：扫码注册要用的微信、QQ、抖音应用凭据将在这里配置" />
-                </div>
+                <template v-else>
+                    <SystemOAuthAppForm v-if="subView === 'add'" key="add" />
+                    <SystemOAuthAppForm v-else-if="subView === 'edit'" :key="`edit-${subViewId}`" :issuer="subViewId" />
+                    <SystemOAuthApps v-else />
+                </template>
             </section>
         </div>
     </div>

@@ -53,6 +53,8 @@ import {
     type LineSignupPolicy,
     type LineStorePolicy,
 } from '@/types/linePolicy';
+import type { OAuthAppView } from '@/types/oauthApp';
+import { OAUTH_TAB_PATH } from '@/views/system/settingsPaths';
 import { useClipboard } from '@vueuse/core';
 import { dialogInputClass, dialogSelectTriggerClass, dialogTextareaClass } from '@/lib/dialogFormStyles';
 import { useToast } from '@/composables/useToast';
@@ -326,6 +328,18 @@ const tierPoliciesLoading = computed(() => levelPolicy.loading.value || editionP
 const tierPoliciesError = computed(() => firstLoadError([levelPolicy, editionPolicy]));
 // The product line card offers the same levels as the user tier card.
 const userTierCount = computed(() => levelPolicy.draft.level_count);
+
+// The owner's sign-in apps, so 注册配置 can say which ticked scan platforms still lack one.
+// Left undefined when they cannot be read; the card then shows no status.
+const oauthApps = ref<OAuthAppView[] | undefined>(undefined);
+const loadOAuthApps = async () => {
+    try {
+        const res = await api.get<{ items: OAuthAppView[] }>('system/oauth-apps');
+        oauthApps.value = res.data.items ?? [];
+    } catch {
+        oauthApps.value = undefined;
+    }
+};
 
 const loadLinePolicies = async (appId: string) => {
     // Failures surface through each policy's loadError; the tab offers a retry.
@@ -743,6 +757,7 @@ const fetchAppInfo = async () => {
         showSecret.value = false;
         void loadDeviceSession(id);
         void loadLinePolicies(id);
+        void loadOAuthApps();
         // Versions feed the version tab; load them up front so ?tab=versions links work.
         loadVersions();
     } catch (error: unknown) {
@@ -1189,7 +1204,9 @@ onUnmounted(() => {
                     <template v-else>
                     <AppTrialConfigCard
                         :signup="signupPolicy.draft"
+                        :oauth-apps="oauthApps"
                         @update:signup="value => Object.assign(signupPolicy.draft, value)"
+                        @configure-oauth="router.push(OAUTH_TAB_PATH)"
                         :allow-register="form.allow_register !== false"
                         :allow-trial="allowTrialChecked"
                         :billing-mode="form.billing_mode"

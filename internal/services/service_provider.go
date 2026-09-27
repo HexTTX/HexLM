@@ -96,6 +96,11 @@ func (p Provider) LinePolicy() *LinePolicyService {
 	return NewLinePolicyService(p.DB())
 }
 
+// OAuthApp creates an owner sign-in app service with the provider DB.
+func (p Provider) OAuthApp() *OAuthAppService {
+	return NewOAuthAppService(p.DB())
+}
+
 // LicenseUserManagement creates a license user management service with the provider DB.
 func (p Provider) LicenseUserManagement() *LicenseUserManagementService {
 	return NewLicenseUserManagementService(p.DB())

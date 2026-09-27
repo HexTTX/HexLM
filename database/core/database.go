@@ -493,6 +493,7 @@ func databaseSchemaModels() []interface{} {
 		&models.LevelPolicy{},
 		&models.EditionBase{},
 		&models.Edition{},
+		&models.OAuthApp{},
 		&models.OutboxTask{},
 		&models.QueueTask{},
 		&models.OperationLog{},

@@ -163,6 +163,7 @@ describe('SystemSettings', () => {
       if (url === 'system/webhooks') return Promise.resolve({ data: { total: 0, items: [] } })
       if (url === 'system/webhook-deliveries') return Promise.resolve({ data: { total: 0, items: [] } })
       if (url === 'system/security') return Promise.resolve({ data: structuredClone(securityPayload) })
+      if (url === 'system/oauth-apps') return Promise.resolve({ data: { items: [] } })
       return Promise.resolve({ data: {} })
     })
     mockedApiPost.mockResolvedValue({ data: { channel_id: 'new-channel', name: 'New', provider: 'telegram', enabled: true, config: '{}' } })
@@ -256,16 +257,20 @@ describe('SystemSettings', () => {
     expect(wrapper.find('[data-testid="system-security-settings"]').exists()).toBe(true)
     expect(wrapper.text()).toContain('jwt-secret-preview')
   })
-  it('shows an empty state on the sign-in apps tab until they are built', async () => {
+  it('shows the sign-in apps on the 登录应用 tab', async () => {
     const wrapper = mount(SystemSettings)
     await flushPromises()
     await flushTabMeasurements()
 
     await wrapper.get('[data-testid="system-settings-tab-oauth"]').trigger('click')
     await flushPromises()
+    await flushPromises()
 
-    expect(mockedRouterReplace).toHaveBeenLastCalledWith({ query: { tab: 'oauth' } })
-    expect(wrapper.get('[data-testid="system-settings-oauth-empty"]').text()).toContain('登录应用尚未接入')
+    expect(mockedRouterReplace).toHaveBeenLastCalledWith({ query: { tab: 'oauth', view: undefined, id: undefined } })
+    // The tab loads its component on demand.
+    await vi.waitFor(() => expect(mockedApiGet).toHaveBeenCalledWith('system/oauth-apps'))
+    await flushPromises()
+    expect(wrapper.find('[data-testid="system-oauth-apps-page"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="account-management-page"]').exists()).toBe(false)
   })
 })

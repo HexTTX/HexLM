@@ -3128,6 +3128,242 @@
     },
     {
       "auth": true,
+      "desc": "列出当前会长的微信、QQ、抖音登录应用，每个平台一项，密钥不返回",
+      "method": "GET",
+      "name": "获取登录应用",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "获取登录应用接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        }
+      ],
+      "path": "/api/v1/system/oauth-apps",
+      "request_payload_mode": "plain",
+      "response": "{\"items\":[{\"issuer\":\"wechat\",\"configured\":true,\"app_id\":\"wx1234567890\",\"secret_set\":true,\"enabled\":true,\"callback_url\":\"https://example.com/api/oauth/callback/7d0b\",\"updated_at\":\"2026-09-25T08:00:00Z\"}]}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "登录应用列表",
+          "fields": [
+            {
+              "desc": "应用 ID",
+              "help": "获取登录应用接口中的应用 ID。列出当前会长的微信、QQ、抖音登录应用，每个平台一项，密钥不返回",
+              "name": "app_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "回调地址",
+              "help": "需要登记到第三方平台的回调地址；未配置时为空，未设置公开访问地址时为相对路径。",
+              "name": "callback_url",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "是否已配置",
+              "help": "获取登录应用接口中的是否已配置。列出当前会长的微信、QQ、抖音登录应用，每个平台一项，密钥不返回",
+              "name": "configured",
+              "required": true,
+              "type": "boolean"
+            },
+            {
+              "desc": "是否启用",
+              "help": "获取登录应用接口中的是否启用。列出当前会长的微信、QQ、抖音登录应用，每个平台一项，密钥不返回",
+              "name": "enabled",
+              "required": true,
+              "type": "boolean"
+            },
+            {
+              "desc": "登录平台",
+              "help": "获取登录应用接口中的登录平台。列出当前会长的微信、QQ、抖音登录应用，每个平台一项，密钥不返回",
+              "name": "issuer",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "是否已设置密钥",
+              "help": "密钥只加密保存、从不返回，这里只告诉是否已设置。",
+              "name": "secret_set",
+              "required": true,
+              "type": "boolean"
+            },
+            {
+              "desc": "更新时间",
+              "help": "获取登录应用接口中的更新时间。列出当前会长的微信、QQ、抖音登录应用，每个平台一项，密钥不返回",
+              "name": "updated_at",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "help": "获取登录应用接口中的登录应用列表。列出当前会长的微信、QQ、抖音登录应用，每个平台一项，密钥不返回",
+          "name": "items",
+          "required": true,
+          "type": "array"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "创建或更新一个平台的登录应用；首次配置必须填写密钥，之后不传密钥即保留原值",
+      "method": "PUT",
+      "name": "保存登录应用",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "保存登录应用接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "登录平台：wechat、qq 或 douyin",
+          "help": "保存登录应用接口中的请求字段：登录平台：wechat、qq 或 douyin。",
+          "location": "path",
+          "name": "issuer",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "path"
+        },
+        {
+          "desc": "应用 ID",
+          "help": "保存登录应用接口中的请求字段：应用 ID。",
+          "location": "body",
+          "name": "app_id",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "应用密钥，不传或留空即保留原值",
+          "help": "保存登录应用接口中的请求字段：应用密钥，不传或留空即保留原值。",
+          "location": "body",
+          "name": "app_secret",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "是否启用",
+          "help": "保存登录应用接口中的请求字段：是否启用。",
+          "location": "body",
+          "name": "enabled",
+          "required": true,
+          "requirement": "required",
+          "schema": "boolean",
+          "type": "boolean"
+        }
+      ],
+      "path": "/api/v1/system/oauth-apps/:issuer",
+      "request_payload_mode": "plain",
+      "response": "{\"issuer\":\"wechat\",\"configured\":true,\"app_id\":\"wx1234567890\",\"secret_set\":true,\"enabled\":true,\"callback_url\":\"https://example.com/api/oauth/callback/7d0b\",\"updated_at\":\"2026-09-25T08:00:00Z\"}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "应用 ID",
+          "help": "保存登录应用接口中的应用 ID。创建或更新一个平台的登录应用；首次配置必须填写密钥，之后不传密钥即保留原值",
+          "name": "app_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "回调地址",
+          "help": "需要登记到第三方平台的回调地址；未配置时为空，未设置公开访问地址时为相对路径。",
+          "name": "callback_url",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "是否已配置",
+          "help": "保存登录应用接口中的是否已配置。创建或更新一个平台的登录应用；首次配置必须填写密钥，之后不传密钥即保留原值",
+          "name": "configured",
+          "required": true,
+          "type": "boolean"
+        },
+        {
+          "desc": "是否启用",
+          "help": "保存登录应用接口中的是否启用。创建或更新一个平台的登录应用；首次配置必须填写密钥，之后不传密钥即保留原值",
+          "name": "enabled",
+          "required": true,
+          "type": "boolean"
+        },
+        {
+          "desc": "登录平台",
+          "help": "保存登录应用接口中的登录平台。创建或更新一个平台的登录应用；首次配置必须填写密钥，之后不传密钥即保留原值",
+          "name": "issuer",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "是否已设置密钥",
+          "help": "密钥只加密保存、从不返回，这里只告诉是否已设置。",
+          "name": "secret_set",
+          "required": true,
+          "type": "boolean"
+        },
+        {
+          "desc": "更新时间",
+          "help": "保存登录应用接口中的更新时间。创建或更新一个平台的登录应用；首次配置必须填写密钥，之后不传密钥即保留原值",
+          "name": "updated_at",
+          "required": true,
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "清除一个平台的登录应用；该平台未配置时同样返回成功",
+      "method": "DELETE",
+      "name": "清除登录应用",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "清除登录应用接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "登录平台：wechat、qq 或 douyin",
+          "help": "清除登录应用接口中的请求字段：登录平台：wechat、qq 或 douyin。",
+          "location": "path",
+          "name": "issuer",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "path"
+        }
+      ],
+      "path": "/api/v1/system/oauth-apps/:issuer",
+      "request_payload_mode": "plain",
+      "response": "{\"message\":\"已清除\"}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "处理结果说明",
+          "help": "清除登录应用接口中的处理结果说明。清除一个平台的登录应用；该平台未配置时同样返回成功",
+          "name": "message",
+          "required": true,
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "auth": true,
       "desc": "分页获取系统级网络钩子渠道列表，敏感配置会脱敏返回",
       "method": "GET",
       "name": "获取网络钩子渠道",

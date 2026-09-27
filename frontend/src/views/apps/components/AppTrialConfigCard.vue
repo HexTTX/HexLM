@@ -28,6 +28,7 @@ import SegmentedSlider, { type SegmentedSliderOption } from '@/components/Segmen
 import { tileBase, tileOff, tileOn } from './tileStyles';
 import { ClipboardPaste, Copy, Lightbulb, PartyPopper, UserPlus } from 'lucide-vue-next';
 import { DEFAULT_LINE_SIGNUP, type LineSignupPolicy } from '@/types/linePolicy';
+import { OAUTH_ISSUER_LABELS, type OAuthAppView } from '@/types/oauthApp';
 
 type SweepAnimation = 'none' | 'enabled' | 'disabled';
 
@@ -39,6 +40,8 @@ interface Props {
     trialTime?: number;
     trialPoints?: number;
     allowTrialAnimation: SweepAnimation;
+    // The owner's sign-in apps; left out when they could not be read, and then no status is shown.
+    oauthApps?: OAuthAppView[];
 }
 
 interface Emits {
@@ -47,6 +50,7 @@ interface Emits {
     (e: 'toggle-allow-trial', value: boolean): void;
     (e: 'update:trialTime', value: number): void;
     (e: 'update:trialPoints', value: number): void;
+    (e: 'configure-oauth'): void;
 }
 
 const props = defineProps<Props>();
@@ -93,6 +97,14 @@ const scanPlatforms = computed<ScanPlatform[]>({
     get: () => splitList<ScanPlatform>(signup.value.scan_issuers),
     set: value => setSignup('scan_issuers', joinInOrder(value, SCAN_PLATFORMS)),
 });
+// Ticked scan platforms whose sign-in app is missing or switched off in 系统设置.
+const scanPlatformsNotReady = computed(() => {
+    if (!props.oauthApps) return [];
+    return scanPlatforms.value
+        .filter(platform => !props.oauthApps!.some(app => app.issuer === platform && app.configured && app.enabled))
+        .map(platform => OAUTH_ISSUER_LABELS[platform]);
+});
+
 const accountKinds = computed<AccountKind[]>({
     get: () => splitList<AccountKind>(signup.value.account_kinds),
     set: value => setSignup('account_kinds', joinInOrder(value, ACCOUNT_KINDS)),
@@ -378,7 +390,14 @@ const changeTimeUnit = (unit: unknown) => {
                     />
                 </div>
                 <div v-if="signupMode !== 'account' || !props.allowRegister" data-testid="signup-scan-group" class="space-y-1 mt-2">
-                    <span id="signup-scan-label" :class="fieldLabelClass">扫码平台</span>
+                    <div class="flex h-4 items-center justify-between gap-2">
+                        <span id="signup-scan-label" :class="fieldLabelClass">扫码平台</span>
+                        <!-- Credentials live in 系统设置; this row only says what is missing and links there. -->
+                        <span v-if="scanPlatformsNotReady.length" data-testid="signup-scan-oauth-status" class="flex min-w-0 items-center gap-1.5 text-[10px] leading-4">
+                            <span class="truncate text-amber-600 dark:text-amber-400">未配置：{{ scanPlatformsNotReady.join('、') }}</span>
+                            <button type="button" data-testid="signup-scan-oauth-link" class="shrink-0 font-bold text-primary hover:underline" @click="emit('configure-oauth')">去配置</button>
+                        </span>
+                    </div>
                     <div role="group" aria-labelledby="signup-scan-label" class="grid grid-cols-3 gap-2">
                         <button
                             v-for="platform in SCAN_PLATFORMS"

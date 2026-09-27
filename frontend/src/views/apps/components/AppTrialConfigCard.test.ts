@@ -101,6 +101,27 @@ describe('AppTrialConfigCard', () => {
     })
   })
 
+  describe('scan platform credentials', () => {
+    const app = (issuer: 'wechat' | 'qq' | 'douyin', configured: boolean, enabled: boolean) =>
+      ({ issuer, configured, app_id: configured ? 'id-' + issuer : '', secret_set: configured, enabled, callback_url: '', updated_at: null })
+
+    it('names ticked platforms whose sign-in app is missing or off, and links to 系统设置', async () => {
+      const wrapper = mountTrialCard({ oauthApps: [app('wechat', true, true), app('qq', true, false), app('douyin', false, false)] })
+
+      // WeChat and QQ are ticked by default: QQ is switched off, 抖音 is not ticked.
+      expect(wrapper.get('[data-testid="signup-scan-oauth-status"]').text()).toContain('未配置：QQ')
+      expect(wrapper.get('[data-testid="signup-scan-oauth-status"]').text()).not.toContain('微信')
+      await wrapper.get('[data-testid="signup-scan-oauth-link"]').trigger('click')
+      expect(wrapper.emitted('configure-oauth')).toHaveLength(1)
+    })
+
+    it('shows no status when every ticked platform is ready or the apps could not be read', () => {
+      expect(mountTrialCard({ oauthApps: [app('wechat', true, true), app('qq', true, true), app('douyin', false, false)] })
+        .find('[data-testid="signup-scan-oauth-status"]').exists()).toBe(false)
+      expect(mountTrialCard().find('[data-testid="signup-scan-oauth-status"]').exists()).toBe(false)
+    })
+  })
+
   describe('gifted time unit', () => {
     const unitSelect = (wrapper: ReturnType<typeof mountTrialCard>) =>
       wrapper.findAllComponents({ name: 'Select' }).find(select => select.find('[data-testid="trial-time-unit"]').exists())!

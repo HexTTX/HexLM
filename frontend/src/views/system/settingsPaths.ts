@@ -4,8 +4,13 @@ export const SYSTEM_SETTINGS_PATH = '/system/settings';
 
 export const PAYMENT_CHANNELS_TAB_PATH = `${SYSTEM_SETTINGS_PATH}?tab=payments`;
 export const SENDER_TAB_PATH = `${SYSTEM_SETTINGS_PATH}?tab=sender`;
+export const OAUTH_TAB_PATH = `${SYSTEM_SETTINGS_PATH}?tab=oauth`;
 
 // Adding and editing a payment config happen inside the 收款配置 tab, picked by the query,
 // so the settings list stays on screen the whole time.
 export const PAYMENT_CHANNEL_ADD_PATH = `${PAYMENT_CHANNELS_TAB_PATH}&view=add`;
 export const paymentChannelEditPath = (id: string) => `${PAYMENT_CHANNELS_TAB_PATH}&view=edit&id=${encodeURIComponent(id)}`;
+
+// The 登录应用 tab works the same way; a sign-in app is named by its platform.
+export const OAUTH_APP_ADD_PATH = `${OAUTH_TAB_PATH}&view=add`;
+export const oauthAppEditPath = (issuer: string) => `${OAUTH_TAB_PATH}&view=edit&id=${encodeURIComponent(issuer)}`;
