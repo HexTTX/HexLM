@@ -88,3 +88,27 @@ func TestBuildAdminShopOrderResponsesUsesGenerationSequenceAndPreservesTimestamp
 	require.Equal(t, models.ShopNotificationDeliveryStatusSent, responses[0].Notifications["delivery"])
 	require.Equal(t, deliveredAt.UTC().Format(time.RFC3339Nano), *responses[0].Fulfillment.DeliveredAt)
 }
+
+func TestBuildAdminShopOrderResponsesReportTheCardStateWithoutItsNumber(t *testing.T) {
+	db := setupShopCheckoutSecurityTestDB(t)
+	require.NoError(t, db.AutoMigrate(&models.ShopPaymentReceipt{}, &models.RedeemCode{}))
+
+	now := time.Now().UTC()
+	revokedAt := now.Add(-time.Minute)
+	cardID := "admin-shop-card"
+	require.NoError(t, db.Create(&models.RedeemCode{
+		RedeemCodeID: cardID, PurchaseID: "admin-shop-order-card", AppID: "admin-shop-app-card", CodeHash: "admin-shop-card-hash",
+		Kind: models.RedeemCodeKindPaid, CreatedAt: now, ExpiresAt: now.Add(24 * time.Hour), RevokedAt: &revokedAt,
+	}).Error)
+	shopOrder := models.Order{OrderID: "admin-shop-order-card", OrderNo: "ORD-ADMIN-SHOP-CARD", AppID: "admin-shop-app-card", Source: "shop", ShopContractVersion: 1}
+	require.NoError(t, db.Create(&shopOrder).Error)
+	require.NoError(t, db.Create(&models.OrderFulfillment{
+		FulfillmentID: "admin-shop-fulfillment-card", OrderID: shopOrder.OrderID, AppID: shopOrder.AppID, OrderNo: shopOrder.OrderNo,
+		Status: models.OrderFulfillmentStatusDelivered, CardID: &cardID,
+	}).Error)
+
+	responses, err := buildAdminShopOrderResponses(db, []models.Order{shopOrder})
+	require.NoError(t, err)
+	require.Equal(t, "revoked", responses[0].Fulfillment.CardState)
+	require.Equal(t, cardID, *responses[0].Fulfillment.CardID)
+}

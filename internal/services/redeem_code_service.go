@@ -138,23 +138,6 @@ func mintRedeemCodesInTx(tx *gorm.DB, input MintInput) ([]MintedCard, error) {
 	return minted, nil
 }
 
-// Reveal derives the number of a card that can still be redeemed, for the order page. Whether
-// that purchase's page may show it is the caller's decision.
-func (s *RedeemCodeService) Reveal(appID, redeemCodeID string, now time.Time) (string, error) {
-	var card models.RedeemCode
-	err := s.db.Where("app_id = ? AND redeem_code_id = ?", appID, redeemCodeID).Take(&card).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return "", ErrRedeemCodeNotFound
-	}
-	if err != nil {
-		return "", err
-	}
-	if err := redeemableState(&card, now); err != nil {
-		return "", err
-	}
-	return kit.DeriveCardCode(card.RedeemCodeID)
-}
-
 func redeemableState(card *models.RedeemCode, now time.Time) error {
 	switch {
 	case card.RevokedAt != nil:
@@ -312,8 +295,8 @@ func (s *RedeemCodeService) Redeem(input RedeemInput) (*RedeemResult, error) {
 
 // RevokeResult counts what a revocation touched.
 type RevokeResult struct {
-	Revoked   int
-	Reclaimed int
+	Revoked   int `json:"revoked"`
+	Reclaimed int `json:"reclaimed"`
 }
 
 // RevokeByCode revokes one card by its number.
@@ -331,6 +314,14 @@ func (s *RedeemCodeService) RevokeByCode(appID, code string, now time.Time) (*Re
 		return nil, err
 	}
 	return s.revoke(appID, card.PurchaseID, []string{card.RedeemCodeID}, now)
+}
+
+// RevokeCard revokes one card of a purchase, picked by its ID from the batch page.
+func (s *RedeemCodeService) RevokeCard(appID, purchaseID, redeemCodeID string, now time.Time) (*RevokeResult, error) {
+	if _, err := s.FindInPurchase(appID, purchaseID, redeemCodeID); err != nil {
+		return nil, err
+	}
+	return s.revoke(appID, purchaseID, []string{redeemCodeID}, now)
 }
 
 // RevokeBatch revokes every card of one purchase that is not revoked yet.

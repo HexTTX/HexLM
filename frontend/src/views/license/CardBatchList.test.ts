@@ -1,0 +1,423 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import CardBatchList from './CardBatchList.vue'
+import api from '@/lib/axios'
+import { useAppStore } from '@/stores/app'
+import { useUserStore } from '@/stores/user'
+import type { CardBatch, CardBatchCounts, TrialCardAllowance } from '@/types/cardBatch'
+
+const prefetchMocks = vi.hoisted(() => ({
+  takeAdminRoutePrefetch: vi.fn()
+}))
+
+const routerMocks = vi.hoisted(() => ({
+  push: vi.fn(),
+  replace: vi.fn()
+}))
+
+const clipboard = vi.hoisted(() => ({ copy: vi.fn() }))
+
+const toast = {
+  success: vi.fn(),
+  error: vi.fn(),
+  warning: vi.fn(),
+  info: vi.fn()
+}
+
+vi.mock('vue-router', () => ({
+  useRouter: () => routerMocks
+}))
+
+vi.mock('@/lib/axios', () => ({
+  default: {
+    get: vi.fn(),
+    post: vi.fn()
+  }
+}))
+
+vi.mock('@/composables/useToast', () => ({
+  useToast: () => toast
+}))
+
+vi.mock('@/lib/adminRoutePrefetch', () => prefetchMocks)
+
+vi.mock('@vueuse/core', async () => {
+  const actual = await vi.importActual<typeof import('@vueuse/core')>('@vueuse/core')
+  return {
+    ...actual,
+    useClipboard: () => clipboard,
+    useDebounceFn: (fn: () => void) => fn
+  }
+})
+
+vi.mock('@/components/ui/dialog', () => ({
+  Dialog: {
+    name: 'Dialog',
+    props: ['open'],
+    emits: ['update:open'],
+    template: '<div v-if="open"><slot /></div>'
+  },
+  DialogContent: { template: '<div><slot /></div>' },
+  DialogHeader: { template: '<div><slot /></div>' },
+  DialogTitle: { template: '<div><slot /></div>' },
+  DialogDescription: { template: '<div><slot /></div>' },
+  DialogFooter: { template: '<div><slot /></div>' }
+}))
+
+vi.mock('@/components/ui/select', () => ({
+  Select: {
+    name: 'Select',
+    props: ['modelValue'],
+    emits: ['update:modelValue'],
+    template: '<div><slot /></div>'
+  },
+  SelectContent: { template: '<div><slot /></div>' },
+  SelectItem: { template: '<button type="button"><slot /></button>' },
+  SelectTrigger: { template: '<button type="button"><slot /></button>' },
+  SelectValue: { template: '<span><slot /></span>' }
+}))
+
+vi.mock('@/components/ui/dropdown-menu', () => ({
+  DropdownMenu: { template: '<div><slot /></div>' },
+  DropdownMenuContent: { template: '<div><slot /></div>' },
+  DropdownMenuItem: { template: '<button type="button"><slot /></button>' },
+  DropdownMenuSeparator: { template: '<hr />' },
+  TooltipDropdownMenuTriggerButton: { template: '<button type="button"><slot /></button>' }
+}))
+
+const mockedApiGet = vi.mocked(api.get)
+const mockedApiPost = vi.mocked(api.post)
+
+function counts(overrides: Partial<CardBatchCounts> = {}): CardBatchCounts {
+  return { total: 0, unused: 0, redeemed: 0, expired: 0, revoked: 0, ...overrides }
+}
+
+const batches: CardBatch[] = [
+  {
+    id: 'batch-trial',
+    app_id: 'app-1',
+    order_no: 'ORD-TRIAL-1',
+    source: 'trial_issue',
+    kind: 'trial',
+    product_name: '试用卡 Days',
+    grant: { kind: 'time', tier: 'Days', minutes: 1440, permanent: false, coins: 0 },
+    counts: counts({ total: 5, unused: 3, redeemed: 2 }),
+    expires_at: '2026-10-05T00:00:00Z',
+    handler_kind: 'operator',
+    handler_name: 'Owner',
+    remark: '补偿停服',
+    created_at: '2026-09-28T00:00:00Z'
+  },
+  {
+    id: 'batch-wholesale',
+    app_id: 'app-1',
+    order_no: 'ORD-WHOLESALE-1',
+    source: 'wholesale',
+    kind: 'paid',
+    product_name: '季卡',
+    grant: { kind: 'time', tier: 'Seas', minutes: 129600, permanent: false, coins: 0 },
+    counts: counts({ total: 2, revoked: 2 }),
+    expires_at: '2026-12-27T00:00:00Z',
+    handler_kind: 'agent',
+    handler_name: '老王',
+    remark: '',
+    created_at: '2026-09-27T00:00:00Z'
+  }
+]
+
+const allowance: TrialCardAllowance = { live: 3, cap: 200, remaining: 197, grant_kind: 'time', redeem_ttl_days: 7 }
+
+function setupStores(currentAppId: string | null) {
+  useUserStore().setLogin('admin-token', { username: 'admin', role: 'admin' })
+  useAppStore().setCurrentApp(currentAppId)
+}
+
+function mockResponses(items = batches, total = items.length, grantKind: 'time' | 'coin' = 'time') {
+  mockedApiGet.mockImplementation(async (url: string) => {
+    if (url === '/license/cards') return { data: { items: items.map(item => ({ ...item })), total } }
+    if (url === '/license/cards/allowance') return { data: { ...allowance, grant_kind: grantKind } }
+    throw new Error(`Unexpected GET ${url}`)
+  })
+  mockedApiPost.mockResolvedValue({ data: { revoked: 1, reclaimed: 0 } })
+}
+
+const mounted: Array<ReturnType<typeof mount>> = []
+
+async function mountList() {
+  const wrapper = mount(CardBatchList, { attachTo: document.body })
+  mounted.push(wrapper)
+  await flushPromises()
+  return wrapper
+}
+
+function rows(wrapper: ReturnType<typeof mount>) {
+  return wrapper.findAll('[data-testid="card-batch-row"]')
+}
+
+function row(wrapper: ReturnType<typeof mount>, index: number) {
+  const item = rows(wrapper)[index]
+  if (!item) throw new Error(`Row not found: ${index}`)
+  return item
+}
+
+function listCalls() {
+  return mockedApiGet.mock.calls.filter(([url]) => url === '/license/cards')
+}
+
+function lastListConfig() {
+  const calls = listCalls()
+  return calls[calls.length - 1]?.[1]
+}
+
+function buttonByText(wrapper: ReturnType<typeof mount>, text: string) {
+  const button = wrapper.findAll('button').filter(item => item.text().trim() === text).pop()
+  if (!button) throw new Error(`Button not found: ${text}`)
+  return button
+}
+
+async function clickHeader(testId: string) {
+  document.querySelector<HTMLButtonElement>(`[data-testid="${testId}"]`)?.click()
+  await flushPromises()
+}
+
+describe('CardBatchList', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    localStorage.clear()
+    document.body.innerHTML = '<div id="page-header-actions"></div><div id="page-footer-actions"></div>'
+    vi.clearAllMocks()
+    prefetchMocks.takeAdminRoutePrefetch.mockReturnValue(null)
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    mockResponses()
+  })
+
+  afterEach(() => {
+    mounted.splice(0).forEach(wrapper => wrapper.unmount())
+    document.body.innerHTML = ''
+    vi.restoreAllMocks()
+  })
+
+  it('does not request batches without a current app', async () => {
+    setupStores(null)
+    const wrapper = await mountList()
+
+    expect(mockedApiGet).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('还没有软件线，请先创建应用')
+  })
+
+  it('uses the prefetched first page without requesting the list again', async () => {
+    setupStores('app-1')
+    prefetchMocks.takeAdminRoutePrefetch.mockReturnValue({ list: { items: batches.map(batch => ({ ...batch })), total: 2 } })
+
+    const wrapper = await mountList()
+
+    expect(prefetchMocks.takeAdminRoutePrefetch).toHaveBeenCalledWith('/license/cards', 'app-1')
+    expect(listCalls()).toHaveLength(0)
+    expect(rows(wrapper)).toHaveLength(2)
+  })
+
+  it('loads batches and shows sources, grants, counts, handlers and the trial allowance', async () => {
+    setupStores('app-1')
+    const wrapper = await mountList()
+
+    expect(mockedApiGet).toHaveBeenCalledWith('/license/cards', { params: { app_id: 'app-1', page: 1, page_size: 20 } })
+    expect(mockedApiGet).toHaveBeenCalledWith('/license/cards/allowance', { params: { app_id: 'app-1' } })
+    const trial = row(wrapper, 0)
+    expect(trial.get('[data-testid="card-batch-source"]').text()).toBe('试用')
+    expect(trial.get('[data-testid="card-batch-order-no"]').text()).toBe('ORD-TRIAL-1')
+    expect(trial.get('[data-testid="card-batch-subline"]').text()).toContain('每张 天卡')
+    expect(trial.get('[data-testid="card-batch-subline"]').text()).toContain('补偿停服')
+    expect(trial.get('[data-testid="card-batch-count-unused"]').text()).toBe('未兑 3')
+    expect(trial.get('[data-testid="card-batch-count-redeemed"]').text()).toBe('已兑 2')
+    expect(trial.find('[data-testid="card-batch-count-revoked"]').exists()).toBe(false)
+    expect(trial.get('[data-testid="card-batch-handler-cell"]').text()).toBe('Owner')
+    expect(row(wrapper, 1).get('[data-testid="card-batch-handler-cell"]').text()).toBe('游商 老王')
+    expect(wrapper.text()).not.toMatch(/[0-9A-Z]{5}-[0-9A-Z]{5}-[0-9A-Z]{5}-[0-9A-Z]{5}/)
+    const footer = document.querySelector('[data-testid="card-batch-footer-count"]')?.textContent || ''
+    expect(footer.replace(/\s+/g, ' ')).toContain('全部批次 2 批')
+    expect(footer.replace(/\s+/g, ' ')).toContain('试用卡在外 3 / 200')
+  })
+
+  it('filters by source and keyword and restarts from the first page', async () => {
+    setupStores('app-1')
+    const wrapper = await mountList()
+
+    await wrapper.get('[data-testid="card-batch-source-filter-wholesale"]').trigger('click')
+    await flushPromises()
+    expect(lastListConfig()).toEqual({ params: { app_id: 'app-1', page: 1, page_size: 20, source: 'wholesale' } })
+
+    await wrapper.get('[data-testid="card-batch-search-input"]').setValue(' ORD-W ')
+    await flushPromises()
+    expect(lastListConfig()).toEqual({ params: { app_id: 'app-1', page: 1, page_size: 20, source: 'wholesale', keyword: 'ORD-W' } })
+  })
+
+  it('pages through the batches', async () => {
+    setupStores('app-1')
+    mockResponses(batches, 45)
+    const wrapper = await mountList()
+
+    await wrapper.get('[data-testid="card-batch-pagination-next"]').trigger('click')
+    await flushPromises()
+
+    expect(lastListConfig()).toEqual({ params: { app_id: 'app-1', page: 2, page_size: 20 } })
+    expect(wrapper.text()).toContain('2 / 3')
+  })
+
+  it('opens a batch from its row but not from its action cell', async () => {
+    setupStores('app-1')
+    const wrapper = await mountList()
+
+    await row(wrapper, 0).get('[data-testid="card-batch-actions-cell"]').trigger('click')
+    expect(routerMocks.push).not.toHaveBeenCalled()
+    await row(wrapper, 0).trigger('click')
+    expect(routerMocks.push).toHaveBeenCalledWith('/license/cards/batch-trial')
+  })
+
+  it('revokes a whole batch only after its order number is typed', async () => {
+    setupStores('app-1')
+    const wrapper = await mountList()
+
+    expect(row(wrapper, 1).find('[data-testid="card-batch-action-revoke"]').exists()).toBe(false)
+    await row(wrapper, 0).get('[data-testid="card-batch-action-revoke"]').trigger('click')
+    const confirm = () => buttonByText(wrapper, '吊销整批')
+    expect(wrapper.get('[data-testid="card-batch-revoke-dialog"]').text()).toContain('ORD-TRIAL-1')
+    expect(confirm().attributes('disabled')).toBeDefined()
+
+    await wrapper.get('[data-testid="card-batch-revoke-confirm"]').setValue('ORD-TRIAL-1')
+    expect(confirm().attributes('disabled')).toBeUndefined()
+    mockedApiPost.mockResolvedValueOnce({ data: { revoked: 3, reclaimed: 2 } })
+    await confirm().trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPost).toHaveBeenCalledWith('/license/cards/batch-trial/revoke', { confirm: 'ORD-TRIAL-1' })
+    expect(toast.success).toHaveBeenCalledWith('已吊销 3 张，其中 2 张已兑换、权益已扣回')
+    expect(wrapper.find('[data-testid="card-batch-revoke-dialog"]').exists()).toBe(false)
+    expect(listCalls()).toHaveLength(2)
+  })
+
+  it('issues trial cards and shows their numbers once', async () => {
+    setupStores('app-1')
+    const createObjectURL = vi.fn(() => 'blob:codes')
+    Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: createObjectURL })
+    Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: vi.fn() })
+    const downloads: string[] = []
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      downloads.push(this.download)
+    })
+    const wrapper = await mountList()
+
+    await clickHeader('card-batch-issue-button')
+    expect(wrapper.get('[data-testid="trial-card-allowance"]').text().replace(/\s+/g, ' ')).toContain('试用卡在外 3 / 200')
+    expect(wrapper.find('[data-testid="trial-card-coins"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="trial-card-issue-dialog"]').text()).not.toContain('永久')
+
+    await wrapper.get('[data-testid="trial-card-submit"]').trigger('click')
+    expect(toast.warning).toHaveBeenCalledWith('请填写用途备注')
+    expect(mockedApiPost).not.toHaveBeenCalled()
+
+    await wrapper.get('[data-testid="trial-card-count"]').setValue('2')
+    await wrapper.get('[data-testid="trial-card-remark"]').setValue(' 补偿停服 ')
+    mockedApiPost.mockResolvedValueOnce({
+      data: { batch: { ...batches[0], id: 'batch-new', order_no: 'ORD-NEW-1' }, codes: ['AAAAA-BBBBB-CCCCC-DDDDD', 'EEEEE-FFFFF-GGGGG-HHHHH'] }
+    })
+    await wrapper.get('[data-testid="trial-card-submit"]').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPost).toHaveBeenCalledWith('/license/cards/trial', { app_id: 'app-1', item_code: 'Days', count: 2, remark: '补偿停服' })
+    const result = wrapper.get('[data-testid="trial-card-result"]')
+    expect(result.text()).toContain('AAAAA-BBBBB-CCCCC-DDDDD')
+    expect(result.text()).toContain('ORD-NEW-1')
+    expect(listCalls()).toHaveLength(2)
+
+    await wrapper.get('[data-testid="trial-card-copy"]').trigger('click')
+    expect(clipboard.copy).toHaveBeenCalledWith('AAAAA-BBBBB-CCCCC-DDDDD\nEEEEE-FFFFF-GGGGG-HHHHH')
+    await wrapper.get('[data-testid="trial-card-download"]').trigger('click')
+    expect(downloads).toEqual(['hexlm-trial-ORD-NEW-1.txt'])
+
+    await buttonByText(wrapper, '我已保存，关闭').trigger('click')
+    expect(wrapper.find('[data-testid="trial-card-result"]').exists()).toBe(false)
+  })
+
+  it('issues custom minutes on a timed line and coins on a coin line', async () => {
+    setupStores('app-1')
+    const wrapper = await mountList()
+
+    await clickHeader('card-batch-issue-button')
+    const tier = wrapper.findAllComponents({ name: 'Select' }).find(select => select.props('modelValue') === 'Days')
+    if (!tier) throw new Error('Tier select not found')
+    tier.vm.$emit('update:modelValue', 'Time-Cstm')
+    await flushPromises()
+    await wrapper.get('[data-testid="trial-card-minutes"]').setValue('90')
+    await wrapper.get('[data-testid="trial-card-remark"]').setValue('活动')
+    mockedApiPost.mockResolvedValueOnce({ data: { batch: batches[0], codes: [] } })
+    await wrapper.get('[data-testid="trial-card-submit"]').trigger('click')
+    await flushPromises()
+    expect(mockedApiPost).toHaveBeenLastCalledWith('/license/cards/trial', { app_id: 'app-1', item_code: 'Time-Cstm:90', count: 1, remark: '活动' })
+
+    mounted.splice(0).forEach(item => item.unmount())
+    mockResponses(batches, 2, 'coin')
+    const coinWrapper = await mountList()
+    await clickHeader('card-batch-issue-button')
+    await coinWrapper.get('[data-testid="trial-card-coins"]').setValue('500')
+    await coinWrapper.get('[data-testid="trial-card-remark"]').setValue('活动')
+    mockedApiPost.mockResolvedValueOnce({ data: { batch: batches[0], codes: [] } })
+    await coinWrapper.get('[data-testid="trial-card-submit"]').trigger('click')
+    await flushPromises()
+    expect(mockedApiPost).toHaveBeenLastCalledWith('/license/cards/trial', { app_id: 'app-1', item_code: 'Coin-Cstm:500', count: 1, remark: '活动' })
+  })
+
+  it('looks up a card by its number and revokes it', async () => {
+    setupStores('app-1')
+    const wrapper = await mountList()
+    const lookup = (state: string) => ({
+      data: {
+        card: { id: 'card-1', index: 2, state, expires_at: '2026-10-05T00:00:00Z', redeemed_at: null, revoked_at: null, redeemed_by: null },
+        batch: batches[0]
+      }
+    })
+
+    await clickHeader('card-batch-lookup-button')
+    mockedApiPost.mockRejectedValueOnce({ response: { status: 404, data: { error: '没有找到这张卡' } } })
+    await wrapper.get('[data-testid="card-lookup-code"]').setValue('wrong')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="card-lookup-not-found"]').exists()).toBe(true)
+
+    mockedApiPost.mockResolvedValueOnce(lookup('unused'))
+    await wrapper.get('[data-testid="card-lookup-code"]').setValue('aaaaa-bbbbb-ccccc-ddddd')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(mockedApiPost).toHaveBeenLastCalledWith('/license/cards/lookup', { app_id: 'app-1', code: 'aaaaa-bbbbb-ccccc-ddddd' })
+    const result = wrapper.get('[data-testid="card-lookup-result"]')
+    expect(result.get('[data-testid="card-lookup-state"]').text()).toBe('未兑')
+    expect(result.text()).toContain('订单 ORD-TRIAL-1 的第 2 张')
+
+    await wrapper.get('[data-testid="card-lookup-revoke"]').trigger('click')
+    expect(wrapper.get('[data-testid="card-lookup-revoke-notice"]').text()).toContain('当场作废')
+    mockedApiPost.mockResolvedValueOnce({ data: { revoked: 1, reclaimed: 0 } }).mockResolvedValueOnce(lookup('revoked'))
+    await wrapper.get('[data-testid="card-lookup-revoke-confirm"]').trigger('click')
+    await flushPromises()
+    expect(mockedApiPost).toHaveBeenCalledWith('/license/cards/revoke-code', { app_id: 'app-1', code: 'aaaaa-bbbbb-ccccc-ddddd' })
+    expect(toast.success).toHaveBeenCalledWith('已吊销 1 张')
+    expect(wrapper.get('[data-testid="card-lookup-state"]').text()).toBe('吊销')
+    expect(wrapper.find('[data-testid="card-lookup-revoke"]').exists()).toBe(false)
+    expect(listCalls()).toHaveLength(2)
+
+    await wrapper.get('[data-testid="card-lookup-open-batch"]').trigger('click')
+    expect(routerMocks.push).toHaveBeenCalledWith('/license/cards/batch-trial')
+  })
+
+  it('shows the error state when batches fail to load', async () => {
+    setupStores('app-1')
+    mockedApiGet.mockImplementation(async (url: string) => {
+      if (url === '/license/cards') throw { response: { data: { error: '服务不可用' } } }
+      return { data: allowance }
+    })
+    const wrapper = await mountList()
+
+    expect(toast.error).toHaveBeenCalled()
+    expect(wrapper.text()).toContain('卡密批次暂时不可用')
+    expect(rows(wrapper)).toHaveLength(0)
+  })
+})

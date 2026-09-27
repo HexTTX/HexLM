@@ -17,6 +17,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { mockAuthenticatedAdminSession } from './helpers/auth'
 import { endUserFixture } from './helpers/end-user-fixtures'
+import { cardBatchFixture, trialAllowanceFixture } from './helpers/card-batch-fixtures'
 
 function collectBrowserErrors(page: Page) {
   const browserErrors: string[] = []
@@ -69,20 +70,15 @@ async function mockAdminApi(page: Page) {
       return
     }
 
+    if (path === '/api/v1/license/cards/allowance') {
+      await route.fulfill({ json: trialAllowanceFixture })
+      return
+    }
+
     if (path === '/api/v1/license/cards') {
       await route.fulfill({
         json: {
-          items: [{
-            id: 'e2e-card',
-            code: 'E2E-CARD-0001',
-            type: 'trial',
-            time_value: 1440,
-            points_value: 0,
-            status: 'unused',
-            used_by_name: '',
-            expires_at: null,
-            created_at: '2026-07-23T00:00:00Z',
-          }],
+          items: [cardBatchFixture()],
           total: 1,
         },
       })
@@ -139,7 +135,7 @@ test('moves the shared indicator to the active desktop tab', async ({ page }) =>
 
   await cardsTab.click()
   await expect(page).toHaveURL(/\/license\/cards$/)
-  await expect(page.getByTestId('license-card-page')).toBeVisible()
+  await expect(page.getByTestId('card-batch-page')).toBeVisible()
   await waitForRouteTransitionToFinish(page)
   await page.waitForFunction(() => {
     const indicator = document.querySelector<HTMLElement>('.hexlm-tabs-indicator')
@@ -169,7 +165,7 @@ test('keeps the desktop route fade short enough for cross-engine switching', asy
 
   await page.locator('[data-page-tabs-list]').getByRole('tab', { name: '卡密管理' }).click()
   await waitForRouteTransitionClass(page)
-  await expect(page.getByTestId('license-card-page')).toBeVisible()
+  await expect(page.getByTestId('card-batch-page')).toBeVisible()
 
   const transitionDurationMs = await activeFadeRouteLayer(page).evaluate(layer => {
     const content = layer.firstElementChild
@@ -257,7 +253,7 @@ test('slides same-parent route layers in opposite directions on mobile', async (
   await page.waitForFunction(() => {
     const layers = Array.from(document.querySelectorAll<HTMLElement>('[data-testid="admin-route-layer"]'))
     const oldLayer = layers.find(layer => layer.querySelector('[data-testid="end-user-page"]'))
-    const newLayer = layers.find(layer => layer.querySelector('[data-testid="license-card-page"]'))
+    const newLayer = layers.find(layer => layer.querySelector('[data-testid="card-batch-page"]'))
     if (!oldLayer || !newLayer) return false
     const translateX = (layer: HTMLElement) => {
       const transform = getComputedStyle(layer).transform
@@ -266,18 +262,18 @@ test('slides same-parent route layers in opposite directions on mobile', async (
     return layers.length === 2 && translateX(oldLayer) < -1 && translateX(newLayer) > 1
   })
 
-  const usersToCards = await readLayerTranslateXs(page, ['end-user-page', 'license-card-page'])
+  const usersToCards = await readLayerTranslateXs(page, ['end-user-page', 'card-batch-page'])
   expect(usersToCards[0]).toBeLessThan(0)
   expect(usersToCards[1]).toBeGreaterThan(0)
 
   await expect(page).toHaveURL(/\/license\/cards$/)
-  await expect(page.getByTestId('license-card-page')).toBeVisible()
+  await expect(page.getByTestId('card-batch-page')).toBeVisible()
   await waitForRouteTransitionToFinish(page)
 
   await tabs.getByRole('tab', { name: '用户档案' }).click()
   await page.waitForFunction(() => {
     const layers = Array.from(document.querySelectorAll<HTMLElement>('[data-testid="admin-route-layer"]'))
-    const oldLayer = layers.find(layer => layer.querySelector('[data-testid="license-card-page"]'))
+    const oldLayer = layers.find(layer => layer.querySelector('[data-testid="card-batch-page"]'))
     const newLayer = layers.find(layer => layer.querySelector('[data-testid="end-user-page"]'))
     if (!oldLayer || !newLayer) return false
     const translateX = (layer: HTMLElement) => {
@@ -287,7 +283,7 @@ test('slides same-parent route layers in opposite directions on mobile', async (
     return layers.length === 2 && translateX(oldLayer) > 1 && translateX(newLayer) < -1
   })
 
-  const cardsToUsers = await readLayerTranslateXs(page, ['license-card-page', 'end-user-page'])
+  const cardsToUsers = await readLayerTranslateXs(page, ['card-batch-page', 'end-user-page'])
   expect(cardsToUsers[0]).toBeGreaterThan(0)
   expect(cardsToUsers[1]).toBeLessThan(0)
   await expect(page).toHaveURL(/\/license\/users$/)
@@ -310,14 +306,14 @@ test('uses a desktop opacity transition and disables it for reduced motion', asy
   expect(fadeStyle.transitionProperty).toContain('opacity')
   expect(fadeStyle.transitionProperty).not.toContain('transform')
   expect(fadeStyle.transform).toBe('none')
-  await expect(page.getByTestId('license-card-page')).toBeVisible()
+  await expect(page.getByTestId('card-batch-page')).toBeVisible()
   await waitForRouteTransitionToFinish(page)
 
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.goto('/license/users')
   await waitForRouteTransitionToFinish(page)
   await page.getByRole('tab', { name: '卡密管理' }).click()
-  await expect(page.getByTestId('license-card-page')).toBeVisible()
+  await expect(page.getByTestId('card-batch-page')).toBeVisible()
   const reducedStyle = await page.getByTestId('admin-route-layer').evaluate(layer => {
     const content = layer.firstElementChild
     if (!(content instanceof HTMLElement)) throw new Error('route layer content is unavailable')

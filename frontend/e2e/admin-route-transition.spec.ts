@@ -17,6 +17,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { mockAuthenticatedAdminSession } from './helpers/auth';
 import { endUserFixture } from './helpers/end-user-fixtures';
+import { cardBatchFixture } from './helpers/card-batch-fixtures';
 
 type RouteObservation = {
   minLayerCount: number;
@@ -256,17 +257,7 @@ test.beforeEach(async ({ page }) => {
       if (delayCardResponse) await cardResponseReleased;
       await route.fulfill({
         json: {
-          items: [{
-            id: 'e2e-card',
-            code: 'E2E-CARD-0001',
-            type: 'trial',
-            time_value: 1440,
-            points_value: 0,
-            status: 'unused',
-            used_by_name: '',
-            expires_at: null,
-            created_at: '2026-07-23T00:00:00Z',
-          }],
+          items: [cardBatchFixture()],
           total: 1,
         },
       });
@@ -365,16 +356,17 @@ test('keeps the admin route stage covered while license pages switch', async ({ 
   await waitForNextPaint(page);
   await routeStage.screenshot({ path: testInfo.outputPath('cards-during-transition.png') });
 
-  await expect(page.getByTestId('license-card-page')).toBeVisible();
-  expect(await page.getByTestId('license-card-page').evaluate(element => getComputedStyle(element).animation)).toBe('none');
+  await expect(page.getByTestId('card-batch-page')).toBeVisible();
+  expect(await page.getByTestId('card-batch-page').evaluate(element => getComputedStyle(element).animation)).toBe('none');
   await expect(routeLayer).toHaveCount(1);
   await routeStage.screenshot({ path: testInfo.outputPath('cards-after-transition.png') });
   const usersToCardsCadence = await readFrameCadenceObservation(page);
   console.info('admin route frame cadence: users -> cards', usersToCardsCadence);
-  await expect(headerActions.getByRole('button', { name: '导出' })).toBeVisible();
+  await expect(headerActions.getByRole('button', { name: '按卡号查' })).toBeVisible();
+  await expect(headerActions.getByRole('button', { name: '发试用卡' })).toBeVisible();
   await expect(headerActions.getByRole('button', { name: '刷新' })).toBeVisible();
-  await expect(headerActions.getByRole('button')).toHaveCount(2);
-  await expect(footerActions).toContainText('1 张');
+  await expect(headerActions.getByRole('button')).toHaveCount(3);
+  await expect(footerActions).toContainText('1 批');
 
   await startFrameCadenceObservation(page);
   await page.locator('[data-page-tabs-list]').getByRole('tab', { name: '用户档案' }).click();
@@ -435,17 +427,17 @@ test('keeps the target list usable when it is empty or retries after a failure',
   await expect(page.getByTestId('end-user-page')).toBeVisible();
   await startRouteObservation(page);
   await page.locator('[data-page-tabs-list]').getByRole('tab', { name: '卡密管理' }).click();
-  await expect(page.getByText('未找到匹配的卡密')).toBeVisible();
+  await expect(page.getByText('还没有卡密批次')).toBeVisible();
   expectContinuousRouteStage(await readRouteObservation(page));
 
   cardResponseMode = 'fail';
   cardRequestCount = 0;
   await page.goto('/license/cards');
-  await expect(page.getByText('卡密列表暂时不可用')).toBeVisible();
+  await expect(page.getByText('卡密批次暂时不可用')).toBeVisible();
   cardResponseMode = 'data';
   await page.getByRole('button', { name: '重新加载' }).click();
-  await expect(page.getByTestId('license-card-page')).toBeVisible();
-  await expect(page.getByTestId('license-card-row')).toHaveCount(1);
+  await expect(page.getByTestId('card-batch-page')).toBeVisible();
+  await expect(page.getByTestId('card-batch-row')).toHaveCount(1);
   expect(browserErrors.filter(message => !message.includes('status of 500'))).toEqual([]);
 });
 
@@ -455,8 +447,7 @@ test('keeps restored desktop list routes free of horizontal overflow', async ({ 
     { path: '/agent/supply', contentSelector: '#supply-search' },
     { path: '/agent/audit', contentSelector: '#audit-search' },
     { path: '/agent/ledger', contentSelector: '#agent-ledger-search' },
-    { path: '/license/compensations', contentSelector: '#compensation-search' },
-    { path: '/license/cards', contentSelector: '[data-testid="license-card-page"]' },
+    { path: '/license/cards', contentSelector: '[data-testid="card-batch-page"]' },
     { path: '/license/monitor', contentSelector: '[data-testid="session-monitor-page"]' },
     { path: '/cloud/config', contentSelector: '[data-testid="cloud-config-page"]' },
     { path: '/cloud/functions', contentSelector: '[data-testid="cloud-functions-page"]' },
@@ -526,7 +517,7 @@ test('preserves continuous routing when reduced motion is enabled', async ({ pag
   await expect(page.getByTestId('end-user-page')).toBeVisible();
   await startRouteObservation(page);
   await page.locator('[data-page-tabs-list]').getByRole('tab', { name: '卡密管理' }).click();
-  await expect(page.getByTestId('license-card-page')).toBeVisible();
+  await expect(page.getByTestId('card-batch-page')).toBeVisible();
 
   expectContinuousRouteStage(await readRouteObservation(page));
   expect(browserErrors).toEqual([]);

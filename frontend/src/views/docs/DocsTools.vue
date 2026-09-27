@@ -150,8 +150,8 @@ const fallbackApiPaths: ApiPathItem[] = [
     { method: 'GET', path: '/api/v1/system/metrics', name: '系统指标' },
     { method: 'GET', path: '/api/v1/system/services', name: '服务状态' },
     { method: 'GET', path: '/api/v1/apps', name: '应用列表' },
-    { method: 'GET', path: '/api/v1/license/users/stats', name: '用户统计' },
-    { method: 'GET', path: '/api/v1/license/cards/stats', name: '卡密统计' },
+    { method: 'GET', path: '/api/v1/license/users', name: '用户档案' },
+    { method: 'GET', path: '/api/v1/license/cards', name: '卡密批次' },
     { method: 'GET', path: '/ping', name: 'Ping测试' },
 ];
 

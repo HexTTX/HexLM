@@ -84,7 +84,13 @@ func TestAdminApplicationRoutesAreRegistered(t *testing.T) {
 		http.MethodPost + " /api/v1/license/users/:id/hold",
 		http.MethodDelete + " /api/v1/license/users/:id",
 		http.MethodGet + " /api/v1/license/cards",
-		http.MethodPost + " /api/v1/license/cards/generate",
+		http.MethodGet + " /api/v1/license/cards/allowance",
+		http.MethodPost + " /api/v1/license/cards/trial",
+		http.MethodPost + " /api/v1/license/cards/lookup",
+		http.MethodPost + " /api/v1/license/cards/revoke-code",
+		http.MethodGet + " /api/v1/license/cards/:id/cards",
+		http.MethodPost + " /api/v1/license/cards/:id/revoke",
+		http.MethodPost + " /api/v1/license/cards/:id/cards/:card_id/revoke",
 	} {
 		require.True(t, routes[route], "application domain route must be registered: %s", route)
 	}
@@ -127,7 +133,6 @@ func TestAdminOperationsRoutesAreRegistered(t *testing.T) {
 		http.MethodPost + " /api/v1/sessions/:id/kick",
 		http.MethodGet + " /api/v1/logs/operation",
 		http.MethodPut + " /api/v1/logs/unbind/:id/approve",
-		http.MethodPut + " /api/v1/compensations/:id/reject",
 		http.MethodGet + " /api/v1/sales/stats",
 	} {
 		require.True(t, routes[route], "operations domain route must be registered: %s", route)

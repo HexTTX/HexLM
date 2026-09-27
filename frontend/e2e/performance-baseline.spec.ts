@@ -19,6 +19,7 @@ import { createPerformanceReport, summarizePerformanceSamples } from '../src/lib
 import { createPerformanceProbe } from './helpers/performance-probe';
 import { mockAuthenticatedAdminSession } from './helpers/auth';
 import { endUserFixture } from './helpers/end-user-fixtures';
+import { cardBatchFixture, trialAllowanceFixture } from './helpers/card-batch-fixtures';
 
 test.setTimeout(120_000);
 
@@ -40,17 +41,7 @@ function createMockUser(index: number) {
 }
 
 function createMockCard(index: number) {
-  return {
-    id: `e2e-card-${index}`,
-    code: `E2E-CARD-${String(index).padStart(4, '0')}`,
-    type: 'trial',
-    time_value: 1440,
-    points_value: 0,
-    status: 'unused',
-    used_by_name: '',
-    expires_at: null,
-    created_at: '2026-07-23T00:00:00Z',
-  };
+  return cardBatchFixture({ id: `e2e-batch-${index}`, order_no: `ORD-E2E-${String(index).padStart(4, '0')}`, counts: { total: 10, unused: 6, redeemed: 4 } });
 }
 
 const mockUsers = Array.from({ length: listCount }, (_, index) => createMockUser(index + 1));
@@ -108,6 +99,7 @@ async function setupAdminApiMocks(page: Parameters<typeof createPerformanceProbe
         items: mockCards,
         total: listCount,
       },
+      '/api/v1/license/cards/allowance': trialAllowanceFixture,
     };
 
     await route.fulfill({ json: responses[path] ?? {} });
@@ -154,8 +146,8 @@ test('records a comparable local baseline while switching admin list routes', as
   for (let cycle = 0; cycle < routeCycles; cycle += 1) {
     await probe.beginSample();
     await page.locator('[data-page-tabs-list]').getByRole('tab', { name: '卡密管理' }).click();
-    await markRouteMountedWhenVisible(page, 'license-card-page');
-    await expect(page.getByTestId('license-card-page')).toBeVisible();
+    await markRouteMountedWhenVisible(page, 'card-batch-page');
+    await expect(page.getByTestId('card-batch-page')).toBeVisible();
     await waitForStablePaint(page);
     await probe.markRoutePainted();
     await waitForRouteTransitionToFinish(page);

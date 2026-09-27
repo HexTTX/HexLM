@@ -30,6 +30,7 @@ export interface OrderFulfillment {
     status: string;
     review_reason?: string;
     card_id?: string;
+    card_state?: 'unused' | 'redeemed' | 'expired' | 'revoked';
     delivered_at?: string;
 }
 

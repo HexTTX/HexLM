@@ -89,19 +89,17 @@ func registerAdminApplicationRoutes(adminAPI *gin.RouterGroup) {
 		users.DELETE("/:id", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.EraseEndUser)
 	}
 
-	// 卡密管理
+	// 卡密管理：按批次列卡，发试用卡，吊销
 	cards := adminAPI.Group("/license/cards")
 	{
-		cards.GET("", api.GetCards)
-		cards.GET("/stats", api.GetCardStats)
-		cards.POST("", middleware.GlobalRateLimitMiddleware(3*time.Second, 40), api.CreateCard)
-		cards.POST("/generate", middleware.GlobalRateLimitMiddleware(20*time.Second, 5), api.GenerateCards)
-		cards.POST("/batch", middleware.GlobalRateLimitMiddleware(12*time.Second, 10), api.BatchUpdateCards)
-		cards.GET("/export", api.ExportCards)
-		cards.POST("/:id/reveal", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.RevealShopCardCode)
-		cards.PUT("/:id", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.UpdateCard)
-		cards.DELETE("/:id", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.DeleteCard)
-		cards.POST("/batch-delete", middleware.GlobalRateLimitMiddleware(12*time.Second, 10), api.BatchDeleteCards)
-		cards.POST("/batch-delete-by-batch", middleware.GlobalRateLimitMiddleware(12*time.Second, 10), api.BatchDeleteByBatch)
+		cards.GET("", api.GetCardBatches)
+		cards.GET("/allowance", api.GetTrialCardAllowance)
+		cards.POST("/trial", middleware.GlobalRateLimitMiddleware(10*time.Second, 10), api.IssueTrialCards)
+		cards.POST("/lookup", middleware.GlobalRateLimitMiddleware(3*time.Second, 20), api.LookupCard)
+		cards.POST("/revoke-code", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.RevokeCardByCode)
+		cards.GET("/:id", api.GetCardBatch)
+		cards.GET("/:id/cards", api.GetCardBatchCards)
+		cards.POST("/:id/revoke", middleware.GlobalRateLimitMiddleware(5*time.Second, 5), api.RevokeCardBatch)
+		cards.POST("/:id/cards/:card_id/revoke", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.RevokeBatchCard)
 	}
 }

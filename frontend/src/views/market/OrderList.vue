@@ -175,7 +175,7 @@
           <div class="flex min-w-0 items-center justify-center gap-1 border-l border-border/60 px-2 py-2 text-xs text-muted-foreground"><component :is="getPaymentIcon(order.payment_method)" class="h-3.5 w-3.5 shrink-0" /><span class="min-w-0 truncate">{{ getPaymentLabel(order.payment_method) }}</span></div>
           <div data-testid="order-desktop-status" class="flex min-w-0 flex-col items-center justify-center gap-1 border-l border-border/60 py-2"><Badge :class="cn('h-5 shrink-0 text-[10px]', getStatusStyle(order.status))">{{ getStatusLabel(order.status) }}</Badge><template v-if="isShopOrder(order) && isWideDesktopViewport"><span v-if="order.fulfillment?.status" class="block w-full max-w-full truncate text-center text-[10px] text-muted-foreground">{{ getFulfillmentLabel(order) }}</span><span v-if="order.notifications?.delivery" class="block w-full max-w-full truncate text-center text-[10px] text-muted-foreground">邮件 {{ getNotificationLabel(order.notifications.delivery) }}</span></template></div>
           <div class="min-w-0 border-l border-border/60 px-2 py-2 text-center text-[10px] text-muted-foreground">{{ formatDateTime(order.created_at) }}</div>
-          <div data-testid="order-desktop-actions" class="flex min-w-0 items-center justify-end gap-1 border-l border-border px-2 py-2" @click.stop><DropdownMenu><TooltipDropdownMenuTriggerButton label="更多操作" class="h-8 w-8"><MoreHorizontal class="w-4 h-4" /></TooltipDropdownMenuTriggerButton><DropdownMenuContent align="end"><DropdownMenuItem @click="viewOrderDetail(order)"><Eye class="w-4 h-4 mr-2" /> 查看详情</DropdownMenuItem><DropdownMenuItem v-if="!isAgent && order.status === 'paid'" :disabled="isDeliveringOrder(order.id)" @click="deliverOrder(order)"><Loader2 v-if="isDeliveringOrder(order.id)" class="w-4 h-4 mr-2 animate-spin" /><Send v-else class="w-4 h-4 mr-2" />{{ deliveryActionLabel(order) }}</DropdownMenuItem><DropdownMenuItem v-if="!isAgent && canResendNotification(order, 'order.delivered')" :disabled="isResendingNotification(order.id)" @click="resendShopNotification(order, 'order.delivered')"><RefreshCw class="w-4 h-4 mr-2" />重发发货通知</DropdownMenuItem><DropdownMenuItem v-if="!isAgent && canResendNotification(order, 'order.refunded')" :disabled="isResendingNotification(order.id)" @click="resendShopNotification(order, 'order.refunded')"><RefreshCw class="w-4 h-4 mr-2" />重发退款通知</DropdownMenuItem><DropdownMenuItem v-if="!isAgent && canResendNotification(order, 'order.refund_failed')" :disabled="isResendingNotification(order.id)" @click="resendShopNotification(order, 'order.refund_failed')"><RefreshCw class="w-4 h-4 mr-2" />重发退款异常通知</DropdownMenuItem><DropdownMenuItem v-if="!isAgent && canReconcileReceipt(order)" :disabled="isReconcilingReceipt(order.id)" @click="reconcileShopReceipt(order)"><RefreshCw class="w-4 h-4 mr-2" />核对付款收据</DropdownMenuItem><DropdownMenuItem v-if="!isAgent && isShopOrder(order) && order.fulfillment?.card_id" @click="revealShopOrderCard(order, 'view')"><Eye class="w-4 h-4 mr-2" />查看商城卡密</DropdownMenuItem><DropdownMenuItem v-if="!isAgent && isShopOrder(order) && order.fulfillment?.card_id" @click="revealShopOrderCard(order, 'copy')"><Copy class="w-4 h-4 mr-2" />复制商城卡密</DropdownMenuItem><DropdownMenuItem @click="copyOrderNo(order.order_no)"><Copy class="w-4 h-4 mr-2" />复制订单号</DropdownMenuItem></DropdownMenuContent></DropdownMenu><TooltipButton :label="expandedDesktopOrderId === order.id ? '收起详情' : '展开详情'" variant="ghost" size="icon" class="h-8 w-8" @click="toggleDesktopOrder(order.id)"><ChevronDown :class="cn('h-4 w-4 transition-transform', expandedDesktopOrderId === order.id && 'rotate-180')" /></TooltipButton></div>
+          <div data-testid="order-desktop-actions" class="flex min-w-0 items-center justify-end gap-1 border-l border-border px-2 py-2" @click.stop><DropdownMenu><TooltipDropdownMenuTriggerButton label="更多操作" class="h-8 w-8"><MoreHorizontal class="w-4 h-4" /></TooltipDropdownMenuTriggerButton><DropdownMenuContent align="end"><DropdownMenuItem @click="viewOrderDetail(order)"><Eye class="w-4 h-4 mr-2" /> 查看详情</DropdownMenuItem><DropdownMenuItem v-if="!isAgent && order.status === 'paid'" :disabled="isDeliveringOrder(order.id)" @click="deliverOrder(order)"><Loader2 v-if="isDeliveringOrder(order.id)" class="w-4 h-4 mr-2 animate-spin" /><Send v-else class="w-4 h-4 mr-2" />{{ deliveryActionLabel(order) }}</DropdownMenuItem><DropdownMenuItem v-if="!isAgent && canResendNotification(order, 'order.delivered')" :disabled="isResendingNotification(order.id)" @click="resendShopNotification(order, 'order.delivered')"><RefreshCw class="w-4 h-4 mr-2" />重发发货通知</DropdownMenuItem><DropdownMenuItem v-if="!isAgent && canResendNotification(order, 'order.refunded')" :disabled="isResendingNotification(order.id)" @click="resendShopNotification(order, 'order.refunded')"><RefreshCw class="w-4 h-4 mr-2" />重发退款通知</DropdownMenuItem><DropdownMenuItem v-if="!isAgent && canResendNotification(order, 'order.refund_failed')" :disabled="isResendingNotification(order.id)" @click="resendShopNotification(order, 'order.refund_failed')"><RefreshCw class="w-4 h-4 mr-2" />重发退款异常通知</DropdownMenuItem><DropdownMenuItem v-if="!isAgent && canReconcileReceipt(order)" :disabled="isReconcilingReceipt(order.id)" @click="reconcileShopReceipt(order)"><RefreshCw class="w-4 h-4 mr-2" />核对付款收据</DropdownMenuItem><DropdownMenuItem v-if="!isAgent && isShopOrder(order) && order.fulfillment?.card_id" @click="openCardBatch(order)"><CreditCard class="w-4 h-4 mr-2" />查看卡密批次</DropdownMenuItem><DropdownMenuItem @click="copyOrderNo(order.order_no)"><Copy class="w-4 h-4 mr-2" />复制订单号</DropdownMenuItem></DropdownMenuContent></DropdownMenu><TooltipButton :label="expandedDesktopOrderId === order.id ? '收起详情' : '展开详情'" variant="ghost" size="icon" class="h-8 w-8" @click="toggleDesktopOrder(order.id)"><ChevronDown :class="cn('h-4 w-4 transition-transform', expandedDesktopOrderId === order.id && 'rotate-180')" /></TooltipButton></div>
           <div v-if="expandedDesktopOrderId === order.id" data-testid="order-desktop-details" :style="orderDesktopGridStyle" class="col-span-full hidden border-t border-border/60 bg-muted/10 py-2 text-xs text-muted-foreground sm:grid sm:grid-cols-[minmax(0,1.35fr)_120px_minmax(130px,.8fr)_92px_128px_84px_110px_112px]"><p class="min-w-0 truncate px-3"><span class="mr-1 text-muted-foreground/70">来源</span>{{ getOrderSourceLabel(order.source) }}</p><div aria-hidden="true" /><p class="min-w-0 truncate px-2 text-center"><span class="mr-1 text-muted-foreground/70">数量</span>{{ order.quantity }}</p><p class="min-w-0 truncate px-2 text-center"><span class="mr-1 text-muted-foreground/70">优惠</span>¥{{ (order.discount ?? order.discount_amount ?? 0).toFixed(2) }}</p><div aria-hidden="true" /><p v-if="isShopOrder(order) && !isWideDesktopViewport" class="min-w-0 truncate px-2 text-center">履约 {{ getFulfillmentLabel(order) }} · 邮件 {{ getNotificationLabel(order.notifications?.delivery) }}</p><div v-else aria-hidden="true" /><p v-if="isShopOrder(order)" class="min-w-0 truncate px-2 text-center">退款邮件 {{ getNotificationLabel(order.notifications?.refund) }}</p><div v-else aria-hidden="true" /><div aria-hidden="true" /></div>
         </div>
       </div>
@@ -250,19 +250,6 @@
       </DialogContent>
     </Dialog>
 
-    <Dialog :open="showRevealedCardDialog" @update:open="showRevealedCardDialog = $event">
-      <DialogContent class="max-w-[460px] sm:gap-4">
-        <DialogHeader>
-          <DialogTitle>商城卡密</DialogTitle>
-          <DialogDescription>订单号: {{ revealedCardOrderNo }}</DialogDescription>
-        </DialogHeader>
-        <code class="block break-all rounded-md border border-border/60 bg-muted/20 p-3 font-mono text-sm text-foreground select-all">{{ revealedCardCode }}</code>
-        <DialogFooter>
-          <Button variant="outline" @click="showRevealedCardDialog = false">关闭</Button>
-          <Button @click="copyRevealedCardCode"><Copy class="mr-1.5 h-4 w-4" />复制</Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
 
     <!-- 帮助弹窗 -->
     <Dialog :open="infoDialog.open" @update:open="v => infoDialog.open = v">
@@ -304,6 +291,8 @@
 import { useTeleportTargetAvailability } from '@/composables/useTeleportTargetAvailability';
 import { ref, computed, nextTick, onMounted, onUnmounted, watch, type Component } from 'vue';
 import { useDebounceFn } from '@vueuse/core';
+import { useRouter } from 'vue-router';
+import { CARD_STATE_LABELS } from '@/types/cardBatch';
 import { Button, TooltipButton } from '@/components/ui/button';
 import CompactDesktopRefreshButton from '@/components/CompactDesktopRefreshButton.vue';
 import { Badge } from '@/components/ui/badge';
@@ -342,6 +331,7 @@ import { getErrorMessage } from '@/utils/errors';
 import { getOrderSourceLabel } from '@/utils/displayLabels';
 
 const toast = useToast();
+const router = useRouter();
 const appStore = useAppStore();
 const { isDesktopListViewport } = useListViewport();
 const { isWideDesktopViewport } = useAdminViewport();
@@ -438,9 +428,6 @@ const deliveringOrderIds = ref<Set<string>>(new Set());
 const resendingNotificationOrderIds = ref<Set<string>>(new Set());
 const reconcilingReceiptOrderIds = ref<Set<string>>(new Set());
 const refundingOrderIds = ref<Set<string>>(new Set());
-const revealedCardCode = ref('');
-const revealedCardOrderNo = ref('');
-const showRevealedCardDialog = ref(false);
 
 const totalPages = computed(() => Math.ceil(total.value / pageSize));
 
@@ -640,7 +627,9 @@ const isShopOrder = (order: Order): boolean => Boolean(order.is_shop_order || or
 const getFulfillmentLabel = (order: Order): string => {
   const status = order.fulfillment?.status;
   const labels: Record<string, string> = { pending: '待发货', processing: '发货中', delivered: '已发货', failed: '发货失败', manual_review: '待人工处理', cancelling: '撤销中', cancelled: '已取消', revoking: '撤销中', revoked: '已撤销' };
-  return status ? labels[status] || status : '-';
+  const label = status ? labels[status] || status : '-';
+  const cardState = order.fulfillment?.card_state;
+  return cardState ? `${label} · 卡${CARD_STATE_LABELS[cardState]}` : label;
 };
 const getNotificationLabel = (status?: string): string => {
   const labels: Record<string, string> = { pending: '待发送', sending: '发送中', sent: '已发送', failed: '待重试', manual_review: '发送异常' };
@@ -763,29 +752,9 @@ const requestShopRefund = async (order: Order) => {
   }
 };
 
-const revealShopOrderCard = async (order: Order, purpose: 'view' | 'copy') => {
-  const cardID = order.fulfillment?.card_id;
-  if (!cardID) return;
-  try {
-    const response = await api.post(`/license/cards/${cardID}/reveal`, { purpose });
-    const code = String(response.data?.code || '');
-    if (!code) throw new Error('商城卡密读取失败');
-    if (purpose === 'copy') {
-      await navigator.clipboard.writeText(code);
-      toast.success('卡密已复制');
-      return;
-    }
-    revealedCardCode.value = code;
-    revealedCardOrderNo.value = order.order_no;
-    showRevealedCardDialog.value = true;
-  } catch (err: unknown) {
-    toast.error(getErrorMessage(err, '读取商城卡密失败'));
-  }
-};
-
-const copyRevealedCardCode = async () => {
-  await navigator.clipboard.writeText(revealedCardCode.value);
-  toast.success('卡密已复制');
+// The console never shows a card number; the batch page shows where the order's card stands.
+const openCardBatch = (order: Order) => {
+  void router.push(`/license/cards/${encodeURIComponent(order.id)}`);
 };
 
 const copyOrderNo = async (orderNo: string) => {

@@ -25,6 +25,8 @@ const batchTwoSurfaces = [
   'views/agent/AgentLedger.vue',
   'views/agent/AgentList.vue',
   'views/agent/AgentSupply.vue',
+  'views/license/CardBatchDetail.vue',
+  'views/license/CardBatchList.vue',
   'views/license/CardList.vue',
   'views/license/EndUserDetail.vue',
   'views/license/EndUserList.vue',
@@ -71,7 +73,6 @@ const batchFourSystemAuditSurfaces = [
   'views/system/SystemAccountManagement.vue',
   'views/audit/BalanceDetail.vue',
   'views/audit/ActivationLog.vue',
-  'views/audit/CompensationRecord.vue',
   'views/audit/OperationLog.vue',
   'views/audit/SalesFlow.vue',
   'views/audit/ScriptErrorLog.vue',
@@ -85,7 +86,6 @@ const mobileListCardSurfaces = [
   ['views/cloud/CloudStorage.vue', 'cloud-storage-mobile-card'],
   ['views/market/PaymentChannel.vue', 'payment-channel-mobile-card'],
   ['views/market/ProductList.vue', 'product-mobile-card'],
-  ['views/audit/CompensationRecord.vue', 'compensation-mobile-card'],
   ['views/cloud/CloudPush.vue', 'cloud-push-card'],
   ['views/cloud/CloudFunctions.vue', 'cloud-function-card'],
 ]
@@ -93,7 +93,6 @@ const mobileListCardSurfaces = [
 const toolbarSurfaceControls = [
   ['views/license/CardList.vue', 'card-status-filter-select'],
   ['views/license/SessionMonitor.vue', 'session-status-filter-select'],
-  ['views/audit/CompensationRecord.vue', 'compensation-status-filter-select'],
   ['views/cloud/CloudFunctions.vue', 'cloud-functions-status-filter-select'],
   ['views/cloud/CloudConfig.vue', 'cloud-config-status-filter-select'],
   ['views/cloud/CloudPush.vue', 'cloud-push-status-filter-select'],

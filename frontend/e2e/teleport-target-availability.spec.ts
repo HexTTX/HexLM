@@ -69,6 +69,11 @@ test.beforeEach(async ({ page }) => {
 			json: { items: [], total: 0 },
 		}),
 	);
+	await page.route("**/api/v1/license/cards/allowance*", (route) =>
+		route.fulfill({
+			json: { live: 0, cap: 200, remaining: 200, grant_kind: "time", redeem_ttl_days: 7 },
+		}),
+	);
 	await page.route("**/api/v1/license/users*", (route) =>
 		route.fulfill({
 			json: { items: [], total: 0 },
@@ -94,8 +99,8 @@ test("keeps lazy-loaded mobile actions available after Teleport targets render",
 	await expectNoPageHorizontalOverflow(page);
 
 	await page.goto("/license/cards");
-	await expect(page.getByTestId("license-card-page")).toBeVisible();
-	await expect(page.getByTestId("card-mobile-export-button")).toBeVisible();
+	await expect(page.getByTestId("card-batch-page")).toBeVisible();
+	await expect(page.getByTestId("card-batch-mobile-issue-button")).toBeVisible();
 	await expectNoPageHorizontalOverflow(page);
 
 	await page.goto("/license/users");
@@ -124,7 +129,7 @@ test("keeps lazy-loaded header actions available across wide desktop viewports",
 	]) {
 		await page.setViewportSize(viewport);
 		await page.goto("/license/cards");
-		await expect(page.getByTestId("license-card-page")).toBeVisible();
+		await expect(page.getByTestId("card-batch-page")).toBeVisible();
 		await expect(
 			page.getByRole("button", { name: "卡密管理说明" }),
 		).toBeVisible();

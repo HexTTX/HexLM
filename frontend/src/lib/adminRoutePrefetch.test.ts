@@ -108,25 +108,21 @@ describe('adminRoutePrefetch', () => {
     expect(mockedApiGet).not.toHaveBeenCalled()
   })
 
-  it('takes a matching successful card bundle once and keeps application data isolated', async () => {
+  it('takes a matching successful card batch list once and keeps application data isolated', async () => {
     routeLoaders.set('/license/cards', vi.fn().mockResolvedValue({}))
-    mockedApiGet.mockImplementation((url: string) => {
-      if (url === '/license/cards') {
-        return Promise.resolve({ data: { items: [{ id: 'card-1' }], total: 1 } })
-      }
-      return Promise.resolve({ data: { login_mode: 'card' } })
-    })
+    mockedApiGet.mockResolvedValue({ data: { items: [{ id: 'batch-1' }], total: 1 } })
 
     prefetchAdminRoute('/license/cards', 'app-1')
     await flushPrefetch()
 
-    expect(mockedApiGet).toHaveBeenCalledWith('/apps/app-1', expect.objectContaining({
+    expect(mockedApiGet).toHaveBeenCalledTimes(1)
+    expect(mockedApiGet).toHaveBeenCalledWith('/license/cards', expect.objectContaining({
+      params: { page: 1, page_size: 20, app_id: 'app-1' },
       signal: expect.anything()
     }))
     expect(takeAdminRoutePrefetch('/license/cards', 'app-2')).toBeNull()
     expect(takeAdminRoutePrefetch('/license/cards', 'app-1')).toEqual({
-      list: { items: [{ id: 'card-1' }], total: 1 },
-      appConfig: { login_mode: 'card' }
+      list: { items: [{ id: 'batch-1' }], total: 1 }
     })
     expect(takeAdminRoutePrefetch('/license/cards', 'app-1')).toBeNull()
   })
@@ -283,7 +279,7 @@ describe('adminRoutePrefetch', () => {
     expect(takeAdminRoutePrefetch('/license/users', 'app-1')).toBeNull()
   })
 
-  it('aborts both in-flight card prefetch requests on cleanup', async () => {
+  it('aborts an in-flight card prefetch request on cleanup', async () => {
     const signals: GenericAbortSignal[] = []
     routeLoaders.set('/license/cards', vi.fn().mockResolvedValue({}))
     mockedApiGet.mockImplementation((_url, config) => {
@@ -294,7 +290,7 @@ describe('adminRoutePrefetch', () => {
     prefetchAdminRoute('/license/cards', 'app-1')
     await flushPrefetch()
 
-    expect(signals).toHaveLength(2)
+    expect(signals).toHaveLength(1)
     expect(signals.every(signal => !signal.aborted)).toBe(true)
 
     clearAdminRoutePrefetch()

@@ -25,7 +25,6 @@ export type AdminRoutePrefetchPriority = 'deferred' | 'immediate';
 
 export type AdminRoutePrefetch = {
   list?: { items: unknown[]; total: number };
-  appConfig?: { login_mode?: string };
 };
 
 interface PrefetchEntry {
@@ -38,10 +37,6 @@ interface PrefetchEntry {
 interface PagedResponse {
   items?: unknown[];
   total?: number;
-}
-
-interface AppConfigResponse {
-  login_mode?: string;
 }
 
 const prefetchedComponents = new Set<string>();
@@ -82,18 +77,6 @@ async function fetchDefaultList(path: string, appId: string, signal: AbortSignal
 }
 
 async function fetchBundle(path: string, appId: string, signal: AbortSignal): Promise<AdminRoutePrefetch> {
-  if (path === '/license/cards') {
-    const [list, appConfig] = await Promise.all([
-      fetchDefaultList(path, appId, signal),
-      api.get<AppConfigResponse>(`/apps/${appId}`, { signal })
-    ]);
-
-    return {
-      list,
-      appConfig: { login_mode: appConfig.data.login_mode }
-    };
-  }
-
   return { list: await fetchDefaultList(path, appId, signal) };
 }
 

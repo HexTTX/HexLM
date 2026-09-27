@@ -22,12 +22,8 @@ import (
 	"hexlm/database/models"
 
 	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 )
 
-// cardIDInPredicate / cardIDAndStatusInPredicate 是卡密批量操作的公共 SQL 谓词。
-const cardIDInPredicate = "card_id IN ?"
-const cardIDAndStatusInPredicate = "card_id IN ? AND status IN ?"
 const cardStatusPredicate = "cards.status = ?"
 
 // AdminCardFilters 管理后台卡密筛选条件。
@@ -51,12 +47,6 @@ type AdminCardStats struct {
 	Unused  int64
 	Used    int64
 	Expired int64
-}
-
-// AdminCardInvalidStatus 无法执行状态操作的卡密状态。
-type AdminCardInvalidStatus struct {
-	CardID string
-	Status string
 }
 
 // AgentCardFilters 代理商卡密筛选条件。
@@ -225,41 +215,6 @@ func (s *AdminCardService) CreateOperationLog(log *models.OperationLog) error {
 	return s.db.Create(log).Error
 }
 
-// ListExportCardCodes 查询导出卡密 code。
-func (s *AdminCardService) ListExportCardCodes(appID, batchNo, status string, limit int) ([]string, error) {
-	if limit <= 0 {
-		limit = 10000
-	}
-
-	query := s.db.Model(&models.Card{}).Where(serviceAppIDScope, appID)
-	if batchNo != "" {
-		query = query.Where("batch_no = ?", batchNo)
-	}
-	if status != "" && status != "all" {
-		query = query.Where(serviceStatusScope, status)
-	}
-
-	var cards []models.Card
-	if err := query.Order(serviceCreatedAtDescOrder).Limit(limit).Find(&cards).Error; err != nil {
-		return nil, err
-	}
-
-	codes := make([]string, 0, len(cards))
-	for _, card := range cards {
-		codes = append(codes, card.Code)
-	}
-	return codes, nil
-}
-
-// GetCardByID 读取卡密。
-func (s *AdminCardService) GetCardByID(id string) (*models.Card, error) {
-	var card models.Card
-	if err := s.db.Where("card_id = ?", id).First(&card).Error; err != nil {
-		return nil, err
-	}
-	return &card, nil
-}
-
 // GetCardInApps reads one card only when it belongs to the supplied apps.
 func (s *AdminCardService) GetCardInApps(id string, appIDs []string) (*models.Card, error) {
 	if len(appIDs) == 0 {
@@ -275,211 +230,6 @@ func (s *AdminCardService) GetCardInApps(id string, appIDs []string) (*models.Ca
 // DeleteCard 删除卡密。
 func (s *AdminCardService) DeleteCard(card *models.Card) error {
 	if err := s.db.Delete(card).Error; err != nil {
-		return err
-	}
-	return nil
-}
-
-// CountOwnedCards 统计指定卡密中属于给定应用集合的数量。
-func (s *AdminCardService) CountOwnedCards(cardIDs, appIDs []string) (int64, error) {
-	var count int64
-	if len(cardIDs) == 0 || len(appIDs) == 0 {
-		return 0, nil
-	}
-	if err := s.db.Model(&models.Card{}).Where("card_id IN ? AND app_id IN ?", cardIDs, appIDs).Count(&count).Error; err != nil {
-		return 0, err
-	}
-	return count, nil
-}
-
-// DeleteCardsByIDs 批量删除卡密。
-func (s *AdminCardService) DeleteCardsByIDs(cardIDs []string) error {
-	var cards []models.Card
-	if err := s.db.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
-			Where(cardIDInPredicate, cardIDs).Find(&cards).Error; err != nil {
-			return err
-		}
-		return tx.Where(cardIDInPredicate, cardIDs).Delete(&models.Card{}).Error
-	}); err != nil {
-		return err
-	}
-	return nil
-}
-
-// DeleteCardsByBatch 按批次删除卡密。
-func (s *AdminCardService) DeleteCardsByBatch(appID, batchNo string) (int64, error) {
-	var cards []models.Card
-	var deleted int64
-	if err := s.db.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
-			Where("app_id = ? AND batch_no = ?", appID, batchNo).Find(&cards).Error; err != nil {
-			return err
-		}
-		result := tx.Where("app_id = ? AND batch_no = ?", appID, batchNo).Delete(&models.Card{})
-		if result.Error != nil {
-			return result.Error
-		}
-		deleted = result.RowsAffected
-		return nil
-	}); err != nil {
-		return 0, err
-	}
-	return deleted, nil
-}
-
-// CardCodeExists 检查卡密 code 是否存在。
-func (s *AdminCardService) CardCodeExists(code string) (bool, error) {
-	var count int64
-	if err := s.db.Model(&models.Card{}).Where("code = ?", code).Count(&count).Error; err != nil {
-		return false, err
-	}
-	return count > 0, nil
-}
-
-// CreateCard 创建单张卡密。
-func (s *AdminCardService) CreateCard(card *models.Card) error {
-	contract, err := PrepareCardEntitlementContract(cardUsageContractFromCard(card))
-	if err != nil {
-		return err
-	}
-	card.UsageType = contract.UsageType
-	if IsModernProductCardType(card.Type) {
-		card.TimeValue = contract.TimeValue
-		card.PointsValue = contract.PointsValue
-		card.IsPermanent = contract.IsPermanent
-		card.IsUnlimitedPoints = contract.IsUnlimitedPoints
-		card.UnbindQuota = contract.UnbindQuota
-	}
-	return s.db.Create(card).Error
-}
-
-// UpdateCard 更新卡密字段并重新读取。
-func (s *AdminCardService) UpdateCard(card *models.Card, updates map[string]interface{}) error {
-	if len(updates) == 0 {
-		return nil
-	}
-	next := *card
-	applyCardUsageUpdates(&next, updates)
-	contract, err := PrepareCardEntitlementContract(cardUsageContractFromCard(&next))
-	if err != nil {
-		return err
-	}
-	if next.UsageType == "" {
-		updates["usage_type"] = contract.UsageType
-	}
-	if IsModernProductCardType(next.Type) {
-		updates["time_value"] = contract.TimeValue
-		updates["points_value"] = contract.PointsValue
-		updates["is_permanent"] = contract.IsPermanent
-		updates["is_unlimited_points"] = contract.IsUnlimitedPoints
-		updates["unbind_quota"] = contract.UnbindQuota
-	}
-	if err := s.db.Model(card).Updates(updates).Error; err != nil {
-		return err
-	}
-	if err := s.db.Where("card_id = ?", card.CardID).First(card).Error; err != nil {
-		return err
-	}
-	return nil
-}
-
-func applyCardUsageUpdates(card *models.Card, updates map[string]interface{}) {
-	if value, ok := updates["type"].(string); ok {
-		card.Type = value
-	}
-	if value, ok := updates["usage_type"].(string); ok {
-		card.UsageType = value
-	}
-	if value, ok := updates["time_value"].(int); ok {
-		card.TimeValue = value
-	}
-	if value, ok := updates["points_value"].(int); ok {
-		card.PointsValue = value
-	}
-	if value, ok := updates["is_permanent"].(bool); ok {
-		card.IsPermanent = value
-	}
-	if value, ok := updates["is_unlimited_points"].(bool); ok {
-		card.IsUnlimitedPoints = value
-	}
-	if value, ok := updates["unbind_quota"].(int); ok {
-		card.UnbindQuota = value
-	}
-}
-
-// GetCardsByIDs 读取卡密集合。
-func (s *AdminCardService) GetCardsByIDs(cardIDs []string) ([]models.Card, error) {
-	var cards []models.Card
-	if err := s.db.Where(cardIDInPredicate, cardIDs).Find(&cards).Error; err != nil {
-		return nil, err
-	}
-	return cards, nil
-}
-
-// ExpireCards 批量设为过期。
-func (s *AdminCardService) ExpireCards(cardIDs []string) error {
-	if err := s.db.Model(&models.Card{}).Where(cardIDAndStatusInPredicate, cardIDs, []string{models.CardStatusUnused, models.CardStatusExpired}).Update("status", models.CardStatusExpired).Error; err != nil {
-		return err
-	}
-	return nil
-}
-
-// DisableCards 批量禁用。
-func (s *AdminCardService) DisableCards(cardIDs []string) error {
-	if err := s.db.Model(&models.Card{}).Where(cardIDAndStatusInPredicate, cardIDs, []string{models.CardStatusUnused, models.CardStatusBound, models.CardStatusExpired}).Update("status", models.CardStatusDisabled).Error; err != nil {
-		return err
-	}
-	return nil
-}
-
-// FindInvalidDisableCards 查询不允许禁用的卡密。
-func (s *AdminCardService) FindInvalidDisableCards(cardIDs []string) ([]AdminCardInvalidStatus, error) {
-	var invalidCards []AdminCardInvalidStatus
-	if err := s.db.Model(&models.Card{}).
-		Where(cardIDAndStatusInPredicate, cardIDs, []string{models.CardStatusRecharged}).
-		Select("card_id, status").
-		Find(&invalidCards).Error; err != nil {
-		return nil, err
-	}
-	return invalidCards, nil
-}
-
-// CountUsedCards 统计已被使用的卡密数量。
-func (s *AdminCardService) CountUsedCards(cardIDs []string) (int64, error) {
-	var count int64
-	if err := s.db.Model(&models.Card{}).Where("card_id IN ? AND used_by IS NOT NULL", cardIDs).Count(&count).Error; err != nil {
-		return 0, err
-	}
-	return count, nil
-}
-
-// FindInvalidEnableCards 查询不允许重新启用的卡密。
-func (s *AdminCardService) FindInvalidEnableCards(cardIDs []string) ([]AdminCardInvalidStatus, error) {
-	var invalidCards []AdminCardInvalidStatus
-	if err := s.db.Model(&models.Card{}).
-		Where(cardIDAndStatusInPredicate, cardIDs, []string{models.CardStatusBound, models.CardStatusRecharged, models.CardStatusExpired}).
-		Select("card_id, status").
-		Find(&invalidCards).Error; err != nil {
-		return nil, err
-	}
-	return invalidCards, nil
-}
-
-// ListDisabledCards 查询将被启用的禁用卡密。
-func (s *AdminCardService) ListDisabledCards(cardIDs []string) ([]models.Card, error) {
-	var cards []models.Card
-	if err := s.db.Where("card_id IN ? AND status = ?", cardIDs, models.CardStatusDisabled).Find(&cards).Error; err != nil {
-		return nil, err
-	}
-	return cards, nil
-}
-
-// EnableDisabledCards 启用已禁用卡密。
-func (s *AdminCardService) EnableDisabledCards(cardIDs []string) error {
-	if err := s.db.Model(&models.Card{}).
-		Where("card_id IN ? AND status = ?", cardIDs, models.CardStatusDisabled).
-		Update("status", models.CardStatusUnused).Error; err != nil {
 		return err
 	}
 	return nil

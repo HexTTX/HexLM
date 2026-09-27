@@ -21,6 +21,11 @@ var (
 	ErrTrialCapReached = errors.New("trial card cap reached")
 	// ErrTrialIssueInvalid rejects an issue request without a known line, a count or a usable grant.
 	ErrTrialIssueInvalid = errors.New("invalid trial card request")
+	// ErrTrialPermanent rejects a trial card that would grant permanent time: free cards expire.
+	ErrTrialPermanent = errors.New("trial cards do not grant permanent time")
+	// ErrTrialGrantMismatch rejects a grant on the other billing axis than the line's: a timed
+	// line gets time, a coin line gets coins.
+	ErrTrialGrantMismatch = errors.New("trial card grant does not match the line billing mode")
 )
 
 const maxTrialRemarkLength = 255
@@ -47,10 +52,12 @@ type TrialCardIssue struct {
 	Cards []MintedCard
 }
 
-// TrialCardAllowance is how many trial cards of a line are live against its cap.
+// TrialCardAllowance is how many trial cards of a line are live against its cap, and what the
+// line's trial cards grant.
 type TrialCardAllowance struct {
-	Live int64
-	Cap  int
+	Live      int64
+	Cap       int
+	GrantKind GrantKind
 }
 
 // TrialCardService issues free trial cards under the per-line cap.
@@ -71,13 +78,21 @@ func (s *TrialCardService) WithContext(ctx context.Context) *TrialCardService {
 	return &TrialCardService{db: s.db.WithContext(ctx)}
 }
 
-// Allowance reports the live trial cards of a line and its cap.
+// Allowance reports the live trial cards of a line, its cap and the grant its cards carry.
 func (s *TrialCardService) Allowance(appID string, now time.Time) (*TrialCardAllowance, error) {
+	var app models.App
+	err := s.db.Select("app_id", "billing_mode").Where("app_id = ?", appID).Take(&app).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, fmt.Errorf("%w: unknown line", ErrTrialIssueInvalid)
+	}
+	if err != nil {
+		return nil, err
+	}
 	live, err := countLiveTrialCardsInTx(s.db, appID, now)
 	if err != nil {
 		return nil, err
 	}
-	return &TrialCardAllowance{Live: live, Cap: config.GetTrialCap()}, nil
+	return &TrialCardAllowance{Live: live, Cap: config.GetTrialCap(), GrantKind: TrialGrantKind(app.BillingMode)}, nil
 }
 
 // Issue creates the zero-amount order and mints the cards in one transaction. The line row is
@@ -86,6 +101,9 @@ func (s *TrialCardService) Issue(input IssueTrialCardsInput) (*TrialCardIssue, e
 	grant, err := ParseItemCode(input.ItemCode)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrTrialIssueInvalid, err)
+	}
+	if grant.Permanent {
+		return nil, fmt.Errorf("%w: %w", ErrTrialIssueInvalid, ErrTrialPermanent)
 	}
 	if strings.TrimSpace(input.AppID) == "" || input.Count < 1 || input.Count > maxMintCount {
 		return nil, fmt.Errorf("%w: need a line and 1-%d cards", ErrTrialIssueInvalid, maxMintCount)
@@ -102,12 +120,15 @@ func (s *TrialCardService) Issue(input IssueTrialCardsInput) (*TrialCardIssue, e
 	issue := &TrialCardIssue{}
 	err = s.db.Transaction(func(tx *gorm.DB) error {
 		var app models.App
-		lookup := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Select("app_id").Where("app_id = ?", input.AppID).Take(&app)
+		lookup := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Select("app_id", "billing_mode").Where("app_id = ?", input.AppID).Take(&app)
 		if errors.Is(lookup.Error, gorm.ErrRecordNotFound) {
 			return fmt.Errorf("%w: unknown line", ErrTrialIssueInvalid)
 		}
 		if lookup.Error != nil {
 			return lookup.Error
+		}
+		if TrialGrantKind(app.BillingMode) != grant.Kind {
+			return fmt.Errorf("%w: %w", ErrTrialIssueInvalid, ErrTrialGrantMismatch)
 		}
 		live, err := countLiveTrialCardsInTx(tx, input.AppID, now)
 		if err != nil {
@@ -138,6 +159,14 @@ func (s *TrialCardService) Issue(input IssueTrialCardsInput) (*TrialCardIssue, e
 		return nil, err
 	}
 	return issue, nil
+}
+
+// TrialGrantKind is the grant a line's trial cards carry: coins on a coin line, time otherwise.
+func TrialGrantKind(billingMode string) GrantKind {
+	if billingMode == models.BillingModePoints {
+		return GrantCoin
+	}
+	return GrantTime
 }
 
 // trialIssueOrder writes the grant into the order's product snapshot, where the order grant

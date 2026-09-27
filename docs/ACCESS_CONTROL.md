@@ -20,7 +20,7 @@
 |---|---|---|
 | 应用删除与密钥 | `DELETE /api/v1/apps/:id`、`POST /api/v1/apps/:id/secrets`、`POST /api/v1/apps/:id/regenerate` | 管理员认证、owner 作用域、必要时显式确认，破坏性或密钥操作写入 `OperationLog` |
 | 用户档案 | `/api/v1/license/users/*`、`/api/v1/agent/license/users/*` | 管理员 owner 作用域或代理作用域；新建账号、重置口令、人工冻结与解冻、挂失硬件狗、注销和单人导出都写入 `OperationLog`；注销需在请求体里重复身份 ID |
-| 卡密 | `/api/v1/license/cards/*`、`/api/v1/agent/cards/*` | 管理员 owner 作用域或代理卡密归属；批量操作和删除不能跨应用或跨代理 |
+| 卡密 | `/api/v1/license/cards/*`、`/api/v1/agent/cards/*` | 管理员 owner 作用域或代理卡密归属；后台不显示卡号，卡号只在发试用卡当次的响应里出现；发试用卡受试用卡上限约束；吊销整批要在请求体里重复订单号；发卡与吊销写入 `OperationLog` |
 | 商品、订单、促销 | `/api/v1/market/*`、`/api/v1/promotions/*`、`/api/shop/*` | 写操作需要管理员 owner 作用域；公开商城只读 active 且启用商城的数据；订单状态变化使用 `OrderAuditLog` 或等价服务记录 |
 | 支付渠道 | `/api/v1/payment/channels/*` | 管理员 owner 作用域；证书、配置、删除操作不能暴露其他 owner 的渠道 |
 | 代理与供货订单 | `/api/v1/agents/*`、`/api/v1/agent/supply/orders` | 管理员 owner 作用域管理代理；代理门户只能操作自身和授权应用；余额变化写入 `BalanceLog` |

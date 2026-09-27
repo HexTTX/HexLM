@@ -82,10 +82,6 @@
       "path": "groups/25-admin-system.json"
     },
     {
-      "id": "admin-compensations",
-      "path": "groups/26-admin-compensations.json"
-    },
-    {
       "id": "admin-sales",
       "path": "groups/27-admin-sales.json"
     }

@@ -20,7 +20,6 @@ const dashboardManagedPrefixes = ['/apps/'];
 const mobileEmptyAppToolbarModes = new Map<string, Exclude<MobileEmptyAppToolbarMode, 'default'>>([
   ['/license/users', 'collapse'],
   ['/license/cards', 'collapse'],
-  ['/license/compensations', 'collapse'],
   ['/license/monitor', 'collapse'],
   ['/cloud/functions', 'collapse'],
   ['/cloud/config', 'collapse'],
@@ -70,8 +69,8 @@ export function getActiveChildMenuPath(children: MenuChildItem[] | undefined, ro
 }
 
 export function needsAppFilterForPath(routePath: string): boolean {
-  // A profile detail page shows one identity; switching lines there would change nothing.
-  if (routePath.startsWith('/license/users/')) return false;
+  // Detail pages show one identity or one batch; switching lines there would change nothing.
+  if (routePath.startsWith('/license/users/') || routePath.startsWith('/license/cards/')) return false;
   return routePath.startsWith('/license') ||
          routePath.startsWith('/cloud') ||
          routePath.startsWith('/market') ||

@@ -27,13 +27,11 @@ import (
 	"hexlm/internal/kit"
 
 	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 )
 
 var (
 	ErrLogManagementLicenseUserNotFound = errors.New("license user not found")
 	ErrLogManagementUnbindStateConflict = errors.New("unbind log state conflict")
-	ErrLogManagementCompensationInvalid = errors.New("invalid compensation type or value")
 )
 
 const logUserAppPredicate = "user_id = ? AND app_id = ?"
@@ -152,30 +150,6 @@ type UnbindLogStats struct {
 	UserCount   int64
 	SystemCount int64
 	TodayCount  int64
-}
-
-type CompensationFilters struct {
-	AppID     string
-	Keyword   string
-	Status    string
-	StartDate string
-	EndDate   string
-}
-
-type CompensationListResult struct {
-	Total int64
-	Items []models.CompensationRecord
-}
-
-type CompensationStats struct {
-	Total       int64
-	Pending     int64
-	Approved    int64
-	Rejected    int64
-	TotalTime   int64
-	TotalPoints int64
-	TodayCount  int64
-	UserCount   int64
 }
 
 type SalesRecordFilters struct {
@@ -599,68 +573,6 @@ func (s *LogManagementService) RejectUnbindLog(item *models.UnbindLog, adminName
 	return nil
 }
 
-func (s *LogManagementService) ListCompensationRecords(userID string, filters CompensationFilters, page, pageSize int) (*CompensationListResult, error) {
-	page, pageSize = normalizeLogPage(page, pageSize)
-	query := newUserScopedLogQuery(s.db, &models.CompensationRecord{}, userID, filters.AppID)
-	switch filters.Status {
-	case models.CompensationStatusPending, models.CompensationStatusApproved, models.CompensationStatusRejected:
-		query = query.Where(serviceStatusScope, filters.Status)
-	}
-	if filters.Keyword != "" {
-		keyword := kit.SanitizeSearchKeyword(filters.Keyword)
-		if keyword != "" {
-			query = query.Where("username LIKE ? OR reason LIKE ?", "%"+keyword+"%", "%"+keyword+"%")
-		}
-	}
-	query = applyLogDateRange(query, filters.StartDate, filters.EndDate)
-
-	var total int64
-	if err := query.Count(&total).Error; err != nil {
-		return nil, err
-	}
-
-	var items []models.CompensationRecord
-	if err := query.Order(serviceCreatedAtDescOrder).Offset((page - 1) * pageSize).Limit(pageSize).Find(&items).Error; err != nil {
-		return nil, err
-	}
-	return &CompensationListResult{Total: total, Items: items}, nil
-}
-
-func (s *LogManagementService) GetCompensationStats(userID, appID string, now time.Time) (*CompensationStats, error) {
-	query := newUserScopedLogQuery(s.db, &models.CompensationRecord{}, userID, appID)
-
-	stats := &CompensationStats{}
-	today := now.Truncate(24 * time.Hour)
-	if err := query.Select(`
-		COUNT(*) AS total,
-		COALESCE(SUM(CASE WHEN status = ? THEN 1 ELSE 0 END), 0) AS pending,
-		COALESCE(SUM(CASE WHEN status = ? THEN 1 ELSE 0 END), 0) AS approved,
-		COALESCE(SUM(CASE WHEN status = ? THEN 1 ELSE 0 END), 0) AS rejected,
-		COALESCE(SUM(CASE WHEN status = ? THEN time_value ELSE 0 END), 0) AS total_time,
-		COALESCE(SUM(CASE WHEN status = ? THEN points_value ELSE 0 END), 0) AS total_points,
-		COALESCE(SUM(CASE WHEN created_at >= ? THEN 1 ELSE 0 END), 0) AS today_count,
-		COUNT(DISTINCT CASE WHEN status = ? THEN license_user_id END) AS user_count`,
-		models.CompensationStatusPending,
-		models.CompensationStatusApproved,
-		models.CompensationStatusRejected,
-		models.CompensationStatusApproved,
-		models.CompensationStatusApproved,
-		today,
-		models.CompensationStatusApproved,
-	).Scan(stats).Error; err != nil {
-		return nil, err
-	}
-	return stats, nil
-}
-
-func (s *LogManagementService) GetCompensationForUser(id, userID string) (*models.CompensationRecord, error) {
-	var record models.CompensationRecord
-	if err := s.db.Where("record_id = ? AND user_id = ?", id, userID).First(&record).Error; err != nil {
-		return nil, err
-	}
-	return &record, nil
-}
-
 func (s *LogManagementService) FindAdminName(userID string) (string, error) {
 	var admin models.User
 	err := s.db.Select("user_id", "username").Where(serviceUserIDScope, userID).First(&admin).Error
@@ -679,131 +591,6 @@ func (s *LogManagementService) FindLicenseUserForApp(userID, appID string) (*mod
 		return nil, err
 	}
 	return &licenseUser, nil
-}
-
-func (s *LogManagementService) CreateCompensationRecord(record *models.CompensationRecord) error {
-	if err := validateCompensationValues(record); err != nil {
-		return err
-	}
-	return s.db.Create(record).Error
-}
-
-func (s *LogManagementService) ApproveCompensation(record *models.CompensationRecord, operatorID, operatorName string, now time.Time) error {
-	if err := validateCompensationValues(record); err != nil {
-		return err
-	}
-
-	return s.db.Transaction(func(tx *gorm.DB) error {
-		var licenseUser models.LicenseUser
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
-			Where(logUserAppPredicate, record.LicenseUserID, record.AppID).First(&licenseUser).Error; err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return ErrLogManagementLicenseUserNotFound
-			}
-			return err
-		}
-
-		beforeTime := licenseUser.BalanceTime
-		beforePoints := licenseUser.BalancePoints
-		if err := validateCompensationBalanceUpdate(beforeTime, beforePoints, record); err != nil {
-			return err
-		}
-		afterTime := beforeTime + record.TimeValue
-		afterPoints := beforePoints + record.PointsValue
-
-		update := tx.Model(&models.CompensationRecord{}).
-			Where("record_id = ? AND status = ?", record.RecordID, models.CompensationStatusPending).
-			Updates(map[string]interface{}{
-				"status":        models.CompensationStatusApproved,
-				"processed_at":  now,
-				"operator_id":   operatorID,
-				"operator_name": operatorName,
-			})
-		if update.Error != nil {
-			return update.Error
-		}
-		if update.RowsAffected != 1 {
-			return fmt.Errorf("compensation record is no longer pending")
-		}
-
-		if err := tx.Model(&licenseUser).Updates(map[string]interface{}{
-			"balance_time":   afterTime,
-			"balance_points": afterPoints,
-		}).Error; err != nil {
-			return err
-		}
-
-		balanceLog := models.BalanceLog{
-			UserID:        operatorID,
-			AppID:         record.AppID,
-			LicenseUserID: record.LicenseUserID,
-			Username:      licenseUser.Username,
-			Type:          models.BalanceLogTypeCompensate,
-			TimeChange:    record.TimeValue,
-			PointsChange:  record.PointsValue,
-			BeforeTime:    beforeTime,
-			BeforePoints:  beforePoints,
-			AfterTime:     afterTime,
-			AfterPoints:   afterPoints,
-			RelatedType:   "compensation",
-			RelatedID:     record.RecordID,
-			Remark:        record.Reason,
-		}
-
-		return tx.Create(&balanceLog).Error
-	})
-}
-
-func validateCompensationValues(record *models.CompensationRecord) error {
-	if record == nil {
-		return ErrLogManagementCompensationInvalid
-	}
-
-	switch record.Type {
-	case "time":
-		if record.TimeValue <= 0 || record.PointsValue != 0 {
-			return ErrLogManagementCompensationInvalid
-		}
-	case "points":
-		if record.PointsValue <= 0 || record.TimeValue != 0 {
-			return ErrLogManagementCompensationInvalid
-		}
-	default:
-		return ErrLogManagementCompensationInvalid
-	}
-	return nil
-}
-
-func validateCompensationBalanceUpdate(beforeTime, beforePoints int, record *models.CompensationRecord) error {
-	maxInt := int(^uint(0) >> 1)
-	if record.TimeValue > 0 && beforeTime > maxInt-record.TimeValue {
-		return ErrLogManagementCompensationInvalid
-	}
-	if record.PointsValue > 0 && beforePoints > maxInt-record.PointsValue {
-		return ErrLogManagementCompensationInvalid
-	}
-	return nil
-}
-
-func (s *LogManagementService) RejectCompensation(record *models.CompensationRecord, operatorID, operatorName string, now time.Time) error {
-	if record == nil {
-		return ErrLogManagementCompensationInvalid
-	}
-	result := s.db.Model(&models.CompensationRecord{}).
-		Where("record_id = ? AND status = ?", record.RecordID, models.CompensationStatusPending).
-		Updates(map[string]interface{}{
-			"status":        models.CompensationStatusRejected,
-			"processed_at":  now,
-			"operator_id":   operatorID,
-			"operator_name": operatorName,
-		})
-	if result.Error != nil {
-		return result.Error
-	}
-	if result.RowsAffected != 1 {
-		return fmt.Errorf("compensation record is no longer pending")
-	}
-	return nil
 }
 
 func (s *LogManagementService) ListSalesRecords(userID string, filters SalesRecordFilters, page, pageSize int) (*SalesRecordListResult, error) {

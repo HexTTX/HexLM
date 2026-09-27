@@ -169,7 +169,6 @@ func TestLogStatisticsUseOneScopedAggregateQueryPerEndpoint(t *testing.T) {
 	now := time.Date(2026, 5, 15, 10, 0, 0, 0, time.UTC)
 
 	require.NoError(t, db.Create(&models.BalanceLog{LogID: "stats-balance", UserID: "owner", AppID: "app", CreatedAt: now, TimeChange: 1, PointsChange: 1}).Error)
-	require.NoError(t, db.Create(&models.CompensationRecord{RecordID: "stats-compensation", UserID: "owner", AppID: "app", LicenseUserID: "license", Status: models.CompensationStatusApproved, CreatedAt: now, TimeValue: 1, PointsValue: 1}).Error)
 	require.NoError(t, db.Create(&models.SalesRecord{RecordID: "stats-sales", UserID: "owner", AppID: "app", CreatedAt: now, Amount: 1, Profit: 1, Commission: 1}).Error)
 
 	var queryCount atomic.Int32
@@ -182,11 +181,9 @@ func TestLogStatisticsUseOneScopedAggregateQueryPerEndpoint(t *testing.T) {
 
 	_, err := service.GetBalanceLogStats("owner", "app", now)
 	require.NoError(t, err)
-	_, err = service.GetCompensationStats("owner", "app", now)
-	require.NoError(t, err)
 	_, err = service.GetSalesStats("owner", "app", now)
 	require.NoError(t, err)
-	require.Equal(t, int32(3), queryCount.Load())
+	require.Equal(t, int32(2), queryCount.Load())
 }
 
 func TestLogManagementServiceCreateOperationLogPersistsExplicitFailure(t *testing.T) {
@@ -463,82 +460,6 @@ func TestLogManagementServiceApproveUnbindRollsBackWhenLicenseUserIsMissing(t *t
 	var stored models.UnbindLog
 	require.NoError(t, db.Where("unbind_log_id = ?", item.UnbindLogID).First(&stored).Error)
 	require.Equal(t, models.UnbindLogStatusPending, stored.Status)
-}
-
-func TestLogManagementServiceCompensationListStatsCreateApproveAndReject(t *testing.T) {
-	db := setupLogManagementServiceTestDB(t)
-	service := NewLogManagementService(db)
-	now := time.Date(2026, 5, 15, 10, 0, 0, 0, time.UTC)
-	require.NoError(t, db.Create(&models.User{UserID: "owner", Username: "Admin", PasswordHash: "hash"}).Error)
-	require.NoError(t, db.Create(&models.LicenseUser{UserID: "license-1", AppID: "app-1", Username: "alice", PasswordHash: "hash", BalanceTime: 100, BalancePoints: 10}).Error)
-	records := []models.CompensationRecord{
-		{RecordID: "comp-pending", UserID: "owner", AppID: "app-1", LicenseUserID: "license-1", Username: "alice", Type: "time", TimeValue: 30, PointsValue: 0, Reason: "outage", Status: models.CompensationStatusPending, CreatedAt: now},
-		{RecordID: "comp-approved", UserID: "owner", AppID: "app-1", LicenseUserID: "license-1", Username: "alice", Type: "points", TimeValue: 0, PointsValue: 1, Reason: "old", Status: models.CompensationStatusApproved, CreatedAt: now.Add(-24 * time.Hour)},
-		{RecordID: "comp-rejected", UserID: "owner", AppID: "app-1", LicenseUserID: "license-1", Username: "alice", Type: "time", Reason: "bad", Status: models.CompensationStatusRejected, CreatedAt: now},
-	}
-	require.NoError(t, db.Create(&records).Error)
-
-	result, err := service.ListCompensationRecords("owner", CompensationFilters{AppID: "app-1", Keyword: "outage", Status: models.CompensationStatusPending}, 1, 10)
-	require.NoError(t, err)
-	require.Equal(t, int64(1), result.Total)
-	require.Equal(t, "comp-pending", result.Items[0].RecordID)
-
-	stats, err := service.GetCompensationStats("owner", "app-1", now)
-	require.NoError(t, err)
-	require.Equal(t, int64(3), stats.Total)
-	require.Equal(t, int64(1), stats.Pending)
-	require.Equal(t, int64(1), stats.Approved)
-	require.Equal(t, int64(1), stats.Rejected)
-	require.Equal(t, int64(0), stats.TotalTime)
-	require.Equal(t, int64(1), stats.TotalPoints)
-	require.Equal(t, int64(2), stats.TodayCount)
-	require.Equal(t, int64(1), stats.UserCount)
-
-	licenseUser, err := service.FindLicenseUserForApp("license-1", "app-1")
-	require.NoError(t, err)
-	created := &models.CompensationRecord{RecordID: "comp-created", UserID: "owner", AppID: "app-1", LicenseUserID: licenseUser.UserID, Username: licenseUser.Username, Type: "points", PointsValue: 9, Reason: "manual", Status: models.CompensationStatusPending, OperatorID: "owner", OperatorName: "Admin"}
-	require.NoError(t, service.CreateCompensationRecord(created))
-	stored, err := service.GetCompensationForUser("comp-created", "owner")
-	require.NoError(t, err)
-	require.Equal(t, "alice", stored.Username)
-
-	adminName, err := service.FindAdminName("owner")
-	require.NoError(t, err)
-	pending, err := service.GetCompensationForUser("comp-pending", "owner")
-	require.NoError(t, err)
-	require.NoError(t, service.ApproveCompensation(pending, "owner", adminName, now))
-	require.NoError(t, db.Where("user_id = ?", "license-1").First(licenseUser).Error)
-	require.Equal(t, 130, licenseUser.BalanceTime)
-	require.Equal(t, 10, licenseUser.BalancePoints)
-	var balanceLog models.BalanceLog
-	require.NoError(t, db.Where("related_id = ?", "comp-pending").First(&balanceLog).Error)
-	require.Equal(t, models.BalanceLogTypeCompensate, balanceLog.Type)
-	require.Equal(t, 100, balanceLog.BeforeTime)
-	require.Equal(t, 130, balanceLog.AfterTime)
-	err = service.ApproveCompensation(pending, "owner", adminName, now.Add(time.Minute))
-	require.Error(t, err, "已审批补偿不能再次发放")
-	require.NoError(t, db.Where("user_id = ?", "license-1").First(licenseUser).Error)
-	require.Equal(t, 130, licenseUser.BalanceTime)
-	require.Equal(t, 10, licenseUser.BalancePoints)
-
-	require.NoError(t, service.RejectCompensation(stored, "owner", adminName, now))
-	require.NoError(t, db.Where("record_id = ?", "comp-created").First(stored).Error)
-	require.Equal(t, models.CompensationStatusRejected, stored.Status)
-
-	_, err = service.FindLicenseUserForApp("missing", "app-1")
-	require.True(t, errors.Is(err, ErrLogManagementLicenseUserNotFound))
-}
-
-func TestLogManagementServiceRejectCompensationRequiresPendingState(t *testing.T) {
-	db := setupLogManagementServiceTestDB(t)
-	service := NewLogManagementService(db)
-	record := &models.CompensationRecord{RecordID: "comp-reject-race", UserID: "owner", AppID: "app-1", LicenseUserID: "license-1", Type: "time", TimeValue: 10, Status: models.CompensationStatusApproved}
-	require.NoError(t, db.Create(record).Error)
-	require.Error(t, service.RejectCompensation(record, "owner", "Admin", time.Now()))
-
-	var stored models.CompensationRecord
-	require.NoError(t, db.First(&stored, "record_id = ?", record.RecordID).Error)
-	require.Equal(t, models.CompensationStatusApproved, stored.Status)
 }
 
 func TestLogManagementServiceSalesRecordsListAndStats(t *testing.T) {

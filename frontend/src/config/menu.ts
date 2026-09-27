@@ -40,7 +40,6 @@ import {
   Truck,
   FileSearch,
   History,
-  Gift,
   Wallet,
   ScrollText,
   Book,
@@ -81,7 +80,6 @@ export const menuItems: MenuItem[] = [
     children: [
       { title: '用户档案', path: '/license/users', icon: UserCog },
       { title: '卡密管理', path: '/license/cards', icon: CreditCard },
-      { title: '补偿记录', path: '/license/compensations', icon: Gift },
       { title: '会话监控', path: '/license/monitor', icon: MonitorPlay }
     ]
   },

@@ -37,6 +37,14 @@ const moduleDisabled = ref(false)
 const moduleLoading = ref(false)
 const checkModuleStatus = vi.fn()
 const goToAppConfig = vi.fn()
+const routerMocks = vi.hoisted(() => ({
+  push: vi.fn()
+}))
+
+vi.mock('vue-router', () => ({
+  useRouter: () => ({ push: routerMocks.push })
+}))
+
 vi.mock('@/lib/axios', () => ({
   default: {
     get: vi.fn(),
@@ -650,16 +658,13 @@ describe('OrderList', () => {
         id: 'order-3',
         order_no: 'ORD-003',
         status: 'delivered',
-        fulfillment: { status: 'delivered', card_id: 'shop-card-3' },
+        fulfillment: { status: 'delivered', card_id: 'shop-card-3', card_state: 'unused' },
         receipt: { status: 'verified' },
         notifications: { delivery: 'sent', refund: 'pending' }
       }
     ]
     mockOrderResponses(shopOrders)
-    mockedApiPost.mockImplementation((url: string) => {
-      if (url === '/license/cards/shop-card-3/reveal') return Promise.resolve({ data: { code: 'SHOP-CARD-SECRET' } })
-      return Promise.resolve({ data: {} })
-    })
+    mockedApiPost.mockResolvedValue({ data: {} })
     const wrapper = await mountOrderList()
 
     const failedRow = orderRow(wrapper, 'ORD-001')
@@ -676,9 +681,12 @@ describe('OrderList', () => {
     await flushPromises()
     expect(mockedApiPost).toHaveBeenCalledWith('/market/orders/order-1/receipt/reconcile')
 
-    await rowButton(orderRow(wrapper, 'ORD-003'), '查看商城卡密').trigger('click')
-    await flushPromises()
-    expect(mockedApiPost).toHaveBeenCalledWith('/license/cards/shop-card-3/reveal', { purpose: 'view' })
+    const deliveredRow = orderRow(wrapper, 'ORD-003')
+    expect(deliveredRow.text()).toContain('卡未兑')
+    expect(deliveredRow.text()).not.toContain('查看商城卡密')
+    await rowButton(deliveredRow, '查看卡密批次').trigger('click')
+    expect(routerMocks.push).toHaveBeenCalledWith('/license/cards/order-3')
+    expect(mockedApiPost).not.toHaveBeenCalledWith(expect.stringContaining('/reveal'), expect.anything())
   })
 
   it('shows deliver error and keeps paid status when delivery fails', async () => {

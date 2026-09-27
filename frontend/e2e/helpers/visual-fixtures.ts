@@ -16,6 +16,7 @@
 
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { mockAuthenticatedAdminSession } from './auth'
+import { cardBatchFixture, trialAllowanceFixture } from './card-batch-fixtures'
 import { endUserFixture } from './end-user-fixtures'
 
 export type AppearanceStyle = 'simple' | 'dynamic'
@@ -39,18 +40,20 @@ const visualUsers = [
 ]
 
 const visualCards = [
-  {
-    id: 'visual-card',
-    code: 'VISUAL-CARD-0001',
-    type: 'trial',
-    usage_type: 'login',
-    time_value: 1440,
-    points_value: 0,
-    status: 'unused',
-    used_by_name: '',
-    expires_at: null,
+  cardBatchFixture({
+    id: 'visual-batch',
+    app_id: 'visual-app',
+    order_no: 'ORD-VISUAL-0001',
+    source: 'trial_issue',
+    kind: 'trial',
+    grant: { kind: 'time', tier: 'Days', minutes: 1440, permanent: false, coins: 0 },
+    handler_kind: 'operator',
+    handler_name: 'Visual Admin',
+    remark: 'Visual fixture',
+    counts: { total: 3, unused: 2, redeemed: 1 },
+    expires_at: '2026-07-30T00:00:00Z',
     created_at: '2026-07-23T00:00:00Z',
-  },
+  }),
 ]
 
 const visualApps = [
@@ -143,6 +146,9 @@ function responseForPath(path: string): unknown {
   }
   if (path === '/api/v1/license/cards') {
     return { items: visualCards, total: visualCards.length }
+  }
+  if (path === '/api/v1/license/cards/allowance') {
+    return trialAllowanceFixture
   }
   if (path === '/api/v1/dashboard/trends') {
     return { points: visualTrendPoints }

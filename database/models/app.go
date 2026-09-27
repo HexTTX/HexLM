@@ -182,6 +182,12 @@ func IsSupportedEncryptionMode(mode string) bool {
 	}
 }
 
+// Billing modes of a line: rights are sold as time or as coins.
+const (
+	BillingModeTime   = "time"
+	BillingModePoints = "points"
+)
+
 // TableName 指定表名
 func (App) TableName() string {
 	return "apps"

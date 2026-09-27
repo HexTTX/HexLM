@@ -18,6 +18,7 @@ func setupTrialCardTestDB(t *testing.T, db *gorm.DB, trialCap int) *TrialCardSer
 	t.Helper()
 	require.NoError(t, db.AutoMigrate(&models.App{}, &models.Order{}, &models.OrderAuditLog{}))
 	require.NoError(t, db.Create(&models.App{AppID: "line-1", UserID: "owner-1", Name: "Line"}).Error)
+	require.NoError(t, db.Create(&models.App{AppID: "coin-line", UserID: "owner-1", Name: "Coin line", BillingMode: models.BillingModePoints}).Error)
 	previous := config.ConfigData
 	cfg := config.DefaultConfig()
 	cfg.CardIssue.TrialCap = trialCap
@@ -77,10 +78,13 @@ func TestIssueTrialCardsKeepsWhatEachItemCodeGrants(t *testing.T) {
 	for code, want := range map[string]Grant{
 		"Days":         {Kind: GrantTime, Tier: models.TimeTierDays, Seconds: day},
 		"Time-Cstm:90": {Kind: GrantTime, Tier: models.TimeTierCustom, Seconds: 90 * 60},
-		"Life":         lifeGrant,
-		"Gold:100":     {Kind: GrantCoin, Tier: coinTierCustom, Coins: 100},
+		"Coin-Cstm:50": {Kind: GrantCoin, Tier: coinTierCustom, Coins: 50},
 	} {
-		issue, err := service.Issue(IssueTrialCardsInput{AppID: "line-1", ItemCode: code, Count: 1, AgentID: "agent-7", Now: identityTestNow})
+		line := "line-1"
+		if want.Kind == GrantCoin {
+			line = "coin-line"
+		}
+		issue, err := service.Issue(IssueTrialCardsInput{AppID: line, ItemCode: code, Count: 1, AgentID: "agent-7", Now: identityTestNow})
 		require.NoError(t, err, code)
 		require.Equal(t, "agent-7", *issue.Order.AgentID, "an agent's issue is credited to them")
 		grant, err := resolver.GrantFor(context.Background(), issue.Order.OrderID)
@@ -111,7 +115,10 @@ func TestIssueTrialCardsStaysUnderTheCap(t *testing.T) {
 	require.NoError(t, err)
 	allowance, err := service.Allowance("line-1", identityTestNow)
 	require.NoError(t, err)
-	require.Equal(t, TrialCardAllowance{Live: 5, Cap: 5}, *allowance)
+	require.Equal(t, TrialCardAllowance{Live: 5, Cap: 5, GrantKind: GrantTime}, *allowance)
+	coinAllowance, err := service.Allowance("coin-line", identityTestNow)
+	require.NoError(t, err)
+	require.Equal(t, GrantCoin, coinAllowance.GrantKind, "a coin line's trial cards grant coins")
 
 	// So are cards past their deadline; paid cards never count.
 	later := identityTestNow.Add(config.GetRedeemTTL(true))
@@ -129,18 +136,27 @@ func TestIssueTrialCardsRejectsBadRequests(t *testing.T) {
 	service := setupTrialCardTestDB(t, db, 10)
 	valid := IssueTrialCardsInput{AppID: "line-1", ItemCode: "Days", Count: 1, Now: identityTestNow}
 	for name, edit := range map[string]func(*IssueTrialCardsInput){
-		"unknown item code": func(in *IssueTrialCardsInput) { in.ItemCode = "Fortnight" },
-		"rebind codes":      func(in *IssueTrialCardsInput) { in.ItemCode = "ReBind:2" },
-		"no cards":          func(in *IssueTrialCardsInput) { in.Count = 0 },
-		"too many cards":    func(in *IssueTrialCardsInput) { in.Count = maxMintCount + 1 },
-		"no line":           func(in *IssueTrialCardsInput) { in.AppID = " " },
-		"unknown line":      func(in *IssueTrialCardsInput) { in.AppID = "line-9" },
-		"overlong remark":   func(in *IssueTrialCardsInput) { in.Remark = strings.Repeat("备", maxTrialRemarkLength+1) },
+		"unknown item code":     func(in *IssueTrialCardsInput) { in.ItemCode = "Fortnight" },
+		"rebind codes":          func(in *IssueTrialCardsInput) { in.ItemCode = "ReBind:2" },
+		"no cards":              func(in *IssueTrialCardsInput) { in.Count = 0 },
+		"too many cards":        func(in *IssueTrialCardsInput) { in.Count = maxMintCount + 1 },
+		"no line":               func(in *IssueTrialCardsInput) { in.AppID = " " },
+		"unknown line":          func(in *IssueTrialCardsInput) { in.AppID = "line-9" },
+		"overlong remark":       func(in *IssueTrialCardsInput) { in.Remark = strings.Repeat("备", maxTrialRemarkLength+1) },
+		"permanent time":        func(in *IssueTrialCardsInput) { in.ItemCode = "Life" },
+		"coins on a timed line": func(in *IssueTrialCardsInput) { in.ItemCode = "Coin-Cstm:100" },
+		"time on a coin line":   func(in *IssueTrialCardsInput) { in.AppID = "coin-line" },
 	} {
 		input := valid
 		edit(&input)
 		_, err := service.Issue(input)
 		require.ErrorIs(t, err, ErrTrialIssueInvalid, name)
+		switch name {
+		case "permanent time":
+			require.ErrorIs(t, err, ErrTrialPermanent)
+		case "coins on a timed line", "time on a coin line":
+			require.ErrorIs(t, err, ErrTrialGrantMismatch)
+		}
 	}
 	var orders, cards int64
 	require.NoError(t, db.Model(&models.Order{}).Count(&orders).Error)

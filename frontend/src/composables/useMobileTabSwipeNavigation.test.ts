@@ -22,7 +22,7 @@ import {
 } from './useMobileTabSwipeNavigation'
 
 describe('getAdjacentMobileTabPath', () => {
-  const tabPaths = ['/license/users', '/license/cards', '/license/compensations']
+  const tabPaths = ['/license/users', '/license/cards', '/license/monitor']
 
   it('selects the next tab after an eligible left swipe on a phone', () => {
     expect(getAdjacentMobileTabPath({
@@ -32,7 +32,7 @@ describe('getAdjacentMobileTabPath', () => {
       deltaY: 12,
       isMobileViewport: true,
       isOriginProtected: false,
-    })).toBe('/license/compensations')
+    })).toBe('/license/monitor')
   })
 
   it('selects the previous tab after an eligible right swipe on a phone', () => {
@@ -74,7 +74,7 @@ describe('getAdjacentMobileTabPath', () => {
 
     expect(getAdjacentMobileTabPath({
       tabPaths,
-      activePath: '/license/compensations',
+      activePath: '/license/monitor',
       deltaX: -90,
       deltaY: 0,
       isMobileViewport: true,
@@ -143,7 +143,7 @@ function createTouchEvent({
 }
 
 describe('useMobileTabSwipeNavigation', () => {
-  const tabPaths = ['/license/users', '/license/cards', '/license/compensations']
+  const tabPaths = ['/license/users', '/license/cards', '/license/monitor']
 
   it('navigates to the adjacent tab after an eligible touch gesture without preventing defaults', () => {
     const stage = document.createElement('div')
@@ -173,7 +173,7 @@ describe('useMobileTabSwipeNavigation', () => {
       onPreventDefault: () => { preventDefaultCalls += 1 },
     }))
 
-    expect(navigatedPaths).toEqual(['/license/compensations'])
+    expect(navigatedPaths).toEqual(['/license/monitor'])
     expect(preventDefaultCalls).toBe(0)
   })
 

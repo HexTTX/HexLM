@@ -72,11 +72,11 @@ func TestMintStoresOnlyTheCodeHash(t *testing.T) {
 		require.Equal(t, "p-month", stored.PurchaseID)
 		require.Nil(t, stored.RedeemedAt)
 
-		revealed, err := service.Reveal("line-1", card.RedeemCodeID, identityTestNow)
+		derived, err := kit.DeriveCardCode(card.RedeemCodeID)
 		require.NoError(t, err)
-		require.Equal(t, card.Code, revealed, "an order page can derive the number again")
+		require.Equal(t, card.Code, derived, "an order page can derive the number again")
 	}
-	_, err = service.Reveal("line-2", cards[0].RedeemCodeID, identityTestNow)
+	_, err = service.FindInPurchase("line-2", "p-month", cards[0].RedeemCodeID)
 	require.ErrorIs(t, err, ErrRedeemCodeNotFound)
 }
 
@@ -127,8 +127,8 @@ func TestRedeemGrantsOnceAndOnlyOnce(t *testing.T) {
 	require.ErrorIs(t, err, ErrRedeemCodeRedeemed)
 	_, err = service.Redeem(RedeemInput{AppID: "line-1", Code: card.Code, EndUserID: alice, Now: identityTestNow})
 	require.ErrorIs(t, err, ErrRedeemCodeRedeemed)
-	_, err = service.Reveal("line-1", card.RedeemCodeID, identityTestNow)
-	require.ErrorIs(t, err, ErrRedeemCodeRedeemed)
+	require.NoError(t, db.Where("redeem_code_id = ?", card.RedeemCodeID).Take(&stored).Error)
+	require.Equal(t, RedeemCodeStateRedeemed, RedeemCodeState(&stored, identityTestNow))
 
 	entitlement, err := NewEntitlementService(db).Get("line-1", bob)
 	require.NoError(t, err)
@@ -325,6 +325,7 @@ func TestRevokeUnredeemedCardsNeedsNoGrant(t *testing.T) {
 	result, err := service.RevokeBatch("line-1", "p-unknown", identityTestNow)
 	require.NoError(t, err, "nothing was redeemed, so there is nothing to take back")
 	require.Equal(t, RevokeResult{Revoked: 1}, *result)
-	_, err = service.Reveal("line-1", orphan.RedeemCodeID, identityTestNow)
-	require.ErrorIs(t, err, ErrRedeemCodeRevoked)
+	stored, err := service.FindInPurchase("line-1", "p-unknown", orphan.RedeemCodeID)
+	require.NoError(t, err)
+	require.Equal(t, RedeemCodeStateRevoked, RedeemCodeState(stored, identityTestNow))
 }

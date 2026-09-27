@@ -64,7 +64,6 @@ describe('layout navigation state', () => {
   it('collapses every other requested mobile toolbar when no application is selected', () => {
     [
       '/license/cards',
-      '/license/compensations',
       '/cloud/storage',
       '/cloud/functions',
       '/cloud/config',

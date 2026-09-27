@@ -79,8 +79,7 @@ const initialCardPrefetch = initialPrefetchAppId
 const { moduleDisabled, moduleLoading, checkModuleStatus, goToAppConfig } = useModuleGate({
     disabledWhen: app => !String(app.login_mode || '').includes('card'),
     configTab: 'basic',
-    skipForAgent: true,
-    initialAppConfig: initialCardPrefetch?.appConfig
+    skipForAgent: true
 });
 
 // 数据状态

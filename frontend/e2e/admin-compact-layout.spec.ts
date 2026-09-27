@@ -16,6 +16,7 @@
 
 import { expect, test, type Page } from '@playwright/test';
 import { mockAuthenticatedAdminSession } from './helpers/auth';
+import { cardBatchFixture, trialAllowanceFixture } from './helpers/card-batch-fixtures';
 import { endUserFixture } from './helpers/end-user-fixtures';
 
 async function expectNoPageHorizontalOverflow(page: Page) {
@@ -308,44 +309,6 @@ test('uses the remaining compact desktop width for admin page tabs', async ({ pa
   await expectNoPageHorizontalOverflow(page);
 });
 
-test('does not create page horizontal overflow when entering card management mode', async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
-
-  await page.route('**/api/v1/apps/e2e-app', route => route.fulfill({
-    json: { login_mode: 'card', cloud_enabled: true },
-  }));
-  await page.route('**/api/v1/license/cards*', route => route.fulfill({
-    json: {
-      items: [{
-        id: 'e2e-card-manage',
-        app_id: 'e2e-app',
-        code: 'E2E-CARD-MANAGE',
-        type: 'time',
-        usage_type: 'login',
-        status: 'unused',
-        time_value: 3600,
-        points_value: 0,
-        created_at: '2026-07-24T00:00:00Z',
-        updated_at: '2026-07-24T00:00:00Z',
-        expires_at: '2027-07-24T00:00:00Z',
-      }],
-      total: 1,
-    },
-  }));
-
-  await page.goto('/license/cards');
-  await expect(page.getByTestId('card-desktop-manage-button')).toBeVisible();
-  await page.getByTestId('card-desktop-manage-button').click();
-  const cardRail = page.getByTestId('card-manage-action-rail');
-  await expect(cardRail).toBeVisible();
-  await expect.poll(() => cardRail.evaluate(element => ({
-    clientWidth: element.clientWidth,
-    overflowX: getComputedStyle(element).overflowX,
-    overflowY: getComputedStyle(element).overflowY,
-  }))).toEqual({ clientWidth: 96, overflowX: 'hidden', overflowY: 'auto' });
-  await expectNoPageHorizontalOverflow(page);
-});
-
 test('keeps dashboard app actions beside app metadata on mobile', async ({ page }) => {
   await page.setViewportSize({ width: 343, height: 900 });
   await page.goto('/dashboard/overview');
@@ -560,220 +523,66 @@ test('keeps end user columns aligned on wide desktop and folds them into a summa
   await expectNoPageHorizontalOverflow(page);
 });
 
-test('aligns the compact card type divider and preserves card detail key-value spacing', async ({ page }) => {
-  await page.route('**/api/v1/apps/e2e-app', route => route.fulfill({
-    json: { login_mode: 'card', cloud_enabled: true },
-  }));
-  await page.route('**/api/v1/license/cards*', route => route.fulfill({
+test('keeps card batch columns aligned on wide desktop and folds them into a summary below it', async ({ page }) => {
+  await page.route('**/api/v1/license/cards/allowance*', route => route.fulfill({ json: trialAllowanceFixture }));
+  await page.route('**/api/v1/license/cards?*', route => route.fulfill({
     json: {
-      items: [{
-        id: 'e2e-card',
-        app_id: 'e2e-app',
-        code: 'E2E-CARD-0001',
-        type: 'time',
-        usage_type: 'login',
-        status: 'unused',
-        time_value: 43200,
-        points_value: 60,
-        created_at: '2026-07-24T00:00:00Z',
-        updated_at: '2026-07-24T00:00:00Z',
-        expires_at: '2027-07-24T00:00:00Z',
-      }],
-      total: 1,
+      items: [
+        cardBatchFixture({ id: 'e2e-batch-1', counts: { total: 3, unused: 1, redeemed: 1, revoked: 1 } }),
+        cardBatchFixture({
+          id: 'e2e-batch-2',
+          order_no: 'ORD-E2E-TRIAL-0002',
+          source: 'trial_issue',
+          kind: 'trial',
+          grant: { kind: 'time', tier: 'Days', minutes: 1440, permanent: false, coins: 0 },
+          handler_kind: 'operator',
+          handler_name: 'E2E Admin',
+          remark: 'compensation for a long outage on the east region cluster',
+          counts: { total: 200, unused: 150, redeemed: 40, expired: 10 },
+        }),
+      ],
+      total: 2,
     },
   }));
 
-  await page.setViewportSize({ width: 990, height: 1560 });
-  await page.goto('/license/cards');
-  const rowGrid = page.getByTestId('card-row-grid');
-  const actionCell = rowGrid.getByTestId('card-actions-cell');
-  const actionButton = actionCell.getByRole('button', { name: '更多操作' });
-  const manageButton = page.getByTestId('card-desktop-manage-button');
-  await expect(rowGrid).toBeVisible();
+  const rows = page.getByTestId('card-batch-row');
+  const cellIds = ['card-batch-identity-cell', 'card-batch-counts-cell', 'card-batch-deadline-cell', 'card-batch-handler-cell', 'card-batch-created-cell', 'card-batch-actions-cell'];
 
-  const [searchBox, filtersBox, manageButtonBox, rowGridBox, actionCellBox, actionButtonBox, gridColumns] = await Promise.all([
-    page.getByTestId('list-search-field').boundingBox(),
-    page.getByTestId('list-search-filters').boundingBox(),
-    manageButton.boundingBox(),
-    rowGrid.boundingBox(),
-    actionCell.boundingBox(),
-    actionButton.boundingBox(),
-    rowGrid.evaluate(element => getComputedStyle(element).gridTemplateColumns.split(' ').map(parseFloat)),
-  ]);
-  expect(searchBox).not.toBeNull();
-  expect(filtersBox).not.toBeNull();
-  expect(manageButtonBox).not.toBeNull();
-  expect(rowGridBox).not.toBeNull();
-  expect(actionCellBox).not.toBeNull();
-  expect(actionButtonBox).not.toBeNull();
-  expect(gridColumns).toHaveLength(5);
-  expect(rowGridBox!.x + gridColumns[0]!).toBeCloseTo(
-    (searchBox!.x + searchBox!.width + filtersBox!.x) / 2,
-    0,
-  );
-  expect(gridColumns[1]).toBeCloseTo(144, 0);
-  expect(gridColumns[2]).toBeCloseTo(72, 0);
-  expect(rowGridBox!.x + gridColumns.slice(0, 4).reduce((sum, width) => sum + width, 0)).toBeCloseTo(
-    (filtersBox!.x + filtersBox!.width + manageButtonBox!.x) / 2,
-    0,
-  );
-  expect(gridColumns[4]).toBeGreaterThanOrEqual(64);
-  expect(actionButtonBox!.x - actionCellBox!.x).toBeGreaterThanOrEqual(8);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/license/cards');
+  await expect(rows).toHaveCount(2);
+  await expect(rows.first().getByTestId('card-batch-mobile-summary')).toBeVisible();
+  await expect(rows.first().getByTestId('card-batch-deadline-cell')).toBeHidden();
+  // The phone footer centers the brand, so the count stays short there.
+  await expect(page.getByTestId('card-batch-footer-count')).toBeVisible();
+  await expect(page.getByTestId('card-batch-footer-allowance')).toBeHidden();
+  await expectNoPageHorizontalOverflow(page);
+
+  await page.setViewportSize({ width: 990, height: 1560 });
+  await expect(rows.first().getByTestId('card-batch-mobile-summary')).toBeVisible();
   await expectNoPageHorizontalOverflow(page);
 
   await page.setViewportSize({ width: 1440, height: 900 });
-  const [wideActionCellBox, wideActionButtonBox, wideGridColumns] = await Promise.all([
-    actionCell.boundingBox(),
-    actionButton.boundingBox(),
-    rowGrid.evaluate(element => getComputedStyle(element).gridTemplateColumns.split(' ').map(parseFloat)),
-  ]);
-  expect(wideActionCellBox).not.toBeNull();
-  expect(wideActionButtonBox).not.toBeNull();
-  expect(wideGridColumns[4]).toBeGreaterThanOrEqual(64);
-  expect(wideActionButtonBox!.x - wideActionCellBox!.x).toBeGreaterThanOrEqual(8);
-  await expectNoPageHorizontalOverflow(page);
-
-  await actionButton.click();
-  await page.getByRole('menuitem', { name: '查看详情' }).click();
-
-  const detailDialog = page.getByTestId('card-detail-content');
-  const detailHeader = detailDialog.getByTestId('card-detail-description').locator('..');
-  const detailCodeRow = detailDialog.getByTestId('card-detail-code-row');
-  const detailCodeLabel = detailCodeRow.getByText('卡密码', { exact: true });
-  const detailCodeValue = detailCodeRow.locator('code');
-  const detailSummary = detailDialog.getByTestId('card-detail-summary-grid');
-  const detailTargetRow = detailDialog.getByTestId('card-detail-target-row');
-  const detailTargetLabel = detailTargetRow.getByText('有效期', { exact: true });
-  const detailTargetValue = detailTargetRow.locator(':scope > div').nth(1);
-  await expect(detailDialog).toBeVisible();
-
-  const [
-    detailHeaderBox,
-    detailCodeRowBox,
-    detailSummaryBox,
-    detailCodeLabelBox,
-    detailCodeValueBox,
-    codeRowStyles,
-    codeRowBorderBottom,
-    summaryBorders,
-    detailTargetRowBox,
-    detailTargetLabelBox,
-    detailTargetValueBox,
-    targetRowStyles,
-    targetRowBorderTop,
-  ] = await Promise.all([
-    detailHeader.boundingBox(),
-    detailCodeRow.boundingBox(),
-    detailSummary.boundingBox(),
-    detailCodeLabel.boundingBox(),
-    detailCodeValue.boundingBox(),
-    detailCodeRow.evaluate(element => ({
-      alignItems: getComputedStyle(element).alignItems,
-      justifyContent: getComputedStyle(element).justifyContent,
-      paddingTop: getComputedStyle(element).paddingTop,
-      paddingBottom: getComputedStyle(element).paddingBottom,
-    })),
-    detailCodeRow.evaluate(element => getComputedStyle(element).borderBottomWidth),
-    detailSummary.evaluate(element => ({
-      top: getComputedStyle(element).borderTopWidth,
-      bottom: getComputedStyle(element).borderBottomWidth,
-    })),
-    detailTargetRow.boundingBox(),
-    detailTargetLabel.boundingBox(),
-    detailTargetValue.boundingBox(),
-    detailTargetRow.evaluate(element => ({
-      alignItems: getComputedStyle(element).alignItems,
-      justifyContent: getComputedStyle(element).justifyContent,
-      paddingTop: getComputedStyle(element).paddingTop,
-      paddingBottom: getComputedStyle(element).paddingBottom,
-    })),
-    detailTargetRow.evaluate(element => getComputedStyle(element).borderTopWidth),
-  ]);
-  expect(detailHeaderBox).not.toBeNull();
-  expect(detailCodeRowBox).not.toBeNull();
-  expect(detailSummaryBox).not.toBeNull();
-  expect(detailCodeLabelBox).not.toBeNull();
-  expect(detailCodeValueBox).not.toBeNull();
-  expect(detailTargetRowBox).not.toBeNull();
-  expect(detailTargetLabelBox).not.toBeNull();
-  expect(detailTargetValueBox).not.toBeNull();
-  expect(detailCodeRowBox!.y - (detailHeaderBox!.y + detailHeaderBox!.height)).toBeCloseTo(0, 0);
-  expect(detailSummaryBox!.y - (detailCodeRowBox!.y + detailCodeRowBox!.height)).toBeCloseTo(0, 0);
-  expect(detailTargetRowBox!.y - (detailSummaryBox!.y + detailSummaryBox!.height)).toBeCloseTo(0, 0);
-  expect(codeRowStyles).toEqual({
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingTop: '6px',
-    paddingBottom: '6px',
-  });
-  expect(detailCodeValueBox!.x).toBeGreaterThan(detailCodeLabelBox!.x + detailCodeLabelBox!.width);
-  expect(detailCodeLabelBox!.y + detailCodeLabelBox!.height / 2).toBeCloseTo(
-    detailCodeValueBox!.y + detailCodeValueBox!.height / 2,
-    0,
-  );
-  expect(codeRowBorderBottom).toBe('1px');
-  expect(summaryBorders).toEqual({ top: '0px', bottom: '1px' });
-  expect(targetRowStyles).toEqual({
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingTop: '4px',
-    paddingBottom: '4px',
-  });
-  expect(detailTargetValueBox!.x).toBeGreaterThan(detailTargetLabelBox!.x + detailTargetLabelBox!.width);
-  expect(detailTargetLabelBox!.y + detailTargetLabelBox!.height / 2).toBeCloseTo(
-    detailTargetValueBox!.y + detailTargetValueBox!.height / 2,
-    0,
-  );
-  expect(targetRowBorderTop).toBe('0px');
-});
-
-test('keeps compact portrait card benefits on one line without changing wide desktop columns', async ({ page }) => {
-  await page.route('**/api/v1/apps/e2e-app', route => route.fulfill({
-    json: { login_mode: 'card', cloud_enabled: true },
-  }));
-  await page.route('**/api/v1/license/cards*', route => route.fulfill({
-    json: {
-      items: [{
-        id: 'e2e-card-portrait-benefit',
-        app_id: 'e2e-app',
-        code: 'E2E-CARD-PORTRAIT',
-        type: 'time',
-        usage_type: 'login',
-        status: 'unused',
-        time_value: 86400,
-        points_value: 60,
-        created_at: '2026-07-24T00:00:00Z',
-        updated_at: '2026-07-24T00:00:00Z',
-        expires_at: '2027-07-24T00:00:00Z',
-      }],
-      total: 1,
-    },
-  }));
-
-  await page.setViewportSize({ width: 990, height: 1560 });
-  await page.goto('/license/cards');
-
-  const rowGrid = page.getByTestId('card-row-grid');
-  const benefitCell = rowGrid.getByTestId('card-desktop-benefit');
-  const benefitBadge = benefitCell.locator('div').first();
-  const benefitValue = benefitCell.locator('p');
-  const [portraitColumns, badgeBox, valueBox, badgeWhiteSpace] = await Promise.all([
-    rowGrid.evaluate(element => getComputedStyle(element).gridTemplateColumns.split(' ').map(parseFloat)),
-    benefitBadge.boundingBox(),
-    benefitValue.boundingBox(),
-    benefitBadge.evaluate(element => getComputedStyle(element).whiteSpace),
-  ]);
-
-  expect(portraitColumns[1]).toBeCloseTo(144, 0);
-  expect(badgeBox).not.toBeNull();
-  expect(valueBox).not.toBeNull();
-  expect(badgeBox!.height).toBeLessThanOrEqual(20);
-  expect(valueBox!.x).toBeGreaterThanOrEqual(badgeBox!.x + badgeBox!.width);
-  expect(badgeWhiteSpace).toBe('nowrap');
-  await expectNoPageHorizontalOverflow(page);
-
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await expect.poll(() => benefitBadge.evaluate(element => getComputedStyle(element).whiteSpace)).toBe('normal');
+  await expect(rows.first().getByTestId('card-batch-mobile-summary')).toBeHidden();
+  await expect(rows.first().getByTestId('card-batch-deadline-cell')).toBeVisible();
+  await expect(page.getByTestId('card-batch-footer-allowance')).toBeVisible();
+  const boxes = await Promise.all([0, 1].map(index => Promise.all(cellIds.map(id => rows.nth(index).getByTestId(id).boundingBox()))));
+  for (const [column, id] of cellIds.entries()) {
+    const first = boxes[0][column];
+    const second = boxes[1][column];
+    expect(first, id).not.toBeNull();
+    expect(second, id).not.toBeNull();
+    expect(Math.abs(first!.x - second!.x), `${id} left edge`).toBeLessThanOrEqual(0.5);
+    expect(Math.abs(first!.width - second!.width), `${id} width`).toBeLessThanOrEqual(0.5);
+  }
+  for (const row of boxes) {
+    const top = row[0]!.y;
+    const bottom = row[0]!.y + row[0]!.height;
+    for (const box of row) {
+      expect(Math.abs(box!.y - top)).toBeLessThanOrEqual(0.5);
+      expect(Math.abs(box!.y + box!.height - bottom)).toBeLessThanOrEqual(0.5);
+    }
+  }
   await expectNoPageHorizontalOverflow(page);
 });
 

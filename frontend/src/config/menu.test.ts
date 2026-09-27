@@ -42,7 +42,6 @@ describe('admin menu config', () => {
     expect(menuItems.find(item => item.path === '/license')?.children?.map(item => [item.title, item.path])).toEqual([
       ['用户档案', '/license/users'],
       ['卡密管理', '/license/cards'],
-      ['补偿记录', '/license/compensations'],
       ['会话监控', '/license/monitor']
     ])
 

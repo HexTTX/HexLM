@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"hexlm/database/models"
+	"hexlm/internal/services"
 
 	"gorm.io/gorm"
 )
@@ -28,7 +29,9 @@ type adminShopOrderFulfillmentDTO struct {
 	Status       string  `json:"status"`
 	ReviewReason string  `json:"review_reason,omitempty"`
 	CardID       *string `json:"card_id,omitempty"`
-	DeliveredAt  *string `json:"delivered_at,omitempty"`
+	// CardState says where the delivered card stands; its number is never shown in the console.
+	CardState   string  `json:"card_state,omitempty"`
+	DeliveredAt *string `json:"delivered_at,omitempty"`
 }
 
 type adminShopOrderReceiptDTO struct {
@@ -47,6 +50,7 @@ const adminShopOrderIDsCondition = "order_id IN ?"
 
 type adminShopOrderFacts struct {
 	fulfillments  map[string]models.OrderFulfillment
+	cardStates    map[string]string
 	receipts      map[string]models.ShopPaymentReceipt
 	notifications map[string]map[string]string
 }
@@ -79,6 +83,7 @@ func isAdminShopOrder(order models.Order) bool {
 func loadAdminShopOrderFacts(db *gorm.DB, orderIDs []string) (adminShopOrderFacts, error) {
 	facts := adminShopOrderFacts{
 		fulfillments:  make(map[string]models.OrderFulfillment, len(orderIDs)),
+		cardStates:    make(map[string]string, len(orderIDs)),
 		receipts:      make(map[string]models.ShopPaymentReceipt, len(orderIDs)),
 		notifications: make(map[string]map[string]string, len(orderIDs)),
 	}
@@ -89,8 +94,22 @@ func loadAdminShopOrderFacts(db *gorm.DB, orderIDs []string) (adminShopOrderFact
 	if err := db.Where(adminShopOrderIDsCondition, orderIDs).Find(&fulfillmentRows).Error; err != nil {
 		return adminShopOrderFacts{}, err
 	}
+	cardIDs := make([]string, 0, len(fulfillmentRows))
 	for _, fulfillment := range fulfillmentRows {
 		facts.fulfillments[fulfillment.OrderID] = fulfillment
+		if fulfillment.CardID != nil {
+			cardIDs = append(cardIDs, *fulfillment.CardID)
+		}
+	}
+	if len(cardIDs) > 0 {
+		var cards []models.RedeemCode
+		if err := db.Where("redeem_code_id IN ?", cardIDs).Find(&cards).Error; err != nil {
+			return adminShopOrderFacts{}, err
+		}
+		now := time.Now()
+		for index := range cards {
+			facts.cardStates[cards[index].RedeemCodeID] = services.RedeemCodeState(&cards[index], now)
+		}
 	}
 	var receiptRows []models.ShopPaymentReceipt
 	if err := db.Where(adminShopOrderIDsCondition, orderIDs).Find(&receiptRows).Error; err != nil {
@@ -125,6 +144,9 @@ func buildAdminShopOrderResponse(order models.Order, facts adminShopOrderFacts) 
 	}
 	if fulfillment, ok := facts.fulfillments[order.OrderID]; ok {
 		response.Fulfillment = buildAdminShopOrderFulfillmentDTO(fulfillment)
+		if fulfillment.CardID != nil {
+			response.Fulfillment.CardState = facts.cardStates[*fulfillment.CardID]
+		}
 	}
 	if receipt, ok := facts.receipts[order.OrderID]; ok {
 		response.Receipt = &adminShopOrderReceiptDTO{Status: receipt.Status}

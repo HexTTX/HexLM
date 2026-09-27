@@ -105,16 +105,6 @@ func registerAdminOperationsRoutes(adminAPI *gin.RouterGroup) {
 
 	registerAdminLogRoutes(adminAPI)
 
-	// 补偿记录
-	compensations := adminAPI.Group("/compensations")
-	{
-		compensations.GET("", api.GetCompensationRecords)
-		compensations.GET(adminOperationsStatsPath, api.GetCompensationStats)
-		compensations.POST("", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.CreateCompensation)
-		compensations.PUT("/:id/approve", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.ApproveCompensation)
-		compensations.PUT("/:id/reject", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.RejectCompensation)
-	}
-
 	// 销售流水
 	sales := adminAPI.Group("/sales")
 	{

@@ -134,8 +134,8 @@ for (const style of styles) {
     )
 
     await page.getByRole('tab', { name: '卡密管理' }).click()
-    await expect(page.getByTestId('license-card-page')).toBeVisible({ timeout: 15_000 })
-    await expect(page.getByTestId('license-card-row')).toBeVisible({ timeout: 15_000 })
+    await expect(page.getByTestId('card-batch-page')).toBeVisible({ timeout: 15_000 })
+    await expect(page.getByTestId('card-batch-row')).toBeVisible({ timeout: 15_000 })
     await expectSingleRouteLayer(page)
     await expectNoHorizontalOverflow(page)
     await expectPrimaryActionVisible(page, '#page-header-actions button:visible')
@@ -162,11 +162,11 @@ for (const style of styles) {
     )
 
     await page.getByRole('tab', { name: '卡密管理' }).click()
-    await expect(page.getByTestId('license-card-page')).toBeVisible({ timeout: 15_000 })
-    await expect(page.getByTestId('license-card-row')).toBeVisible({ timeout: 15_000 })
+    await expect(page.getByTestId('card-batch-page')).toBeVisible({ timeout: 15_000 })
+    await expect(page.getByTestId('card-batch-row')).toBeVisible({ timeout: 15_000 })
     await expectSingleRouteLayer(page)
     await expectNoHorizontalOverflow(page)
-    await expectPrimaryActionVisible(page, '[data-testid="card-actions-cell"] button:visible')
+    await expectPrimaryActionVisible(page, '[data-testid="card-batch-actions-cell"] button:visible')
     await captureVisualScreenshot(
       page,
       page.getByTestId('admin-route-stage'),
@@ -206,7 +206,7 @@ test('reduced motion keeps the card route visible without overlapping layers', a
   expect(reducedMotionStyles.fadeDuration).toBe('0s')
   expect(reducedMotionStyles.slideDuration).toBe('0s')
   await page.getByRole('tab', { name: '卡密管理' }).click()
-  await expect(page.getByTestId('license-card-page')).toBeVisible({ timeout: 15_000 })
+  await expect(page.getByTestId('card-batch-page')).toBeVisible({ timeout: 15_000 })
   await expectSingleRouteLayer(page)
   await expectNoHorizontalOverflow(page)
   await expectPrimaryActionVisible(page, '#page-header-actions button:visible')

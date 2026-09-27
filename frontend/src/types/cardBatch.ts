@@ -1,0 +1,131 @@
+import { TIME_TIER_LABELS, type EndUserListItem } from '@/types/endUser';
+
+/** Where a batch of cards came from; a batch is the order the cards hang off. */
+export type CardBatchSource = 'shop' | 'wholesale' | 'trial_issue';
+
+export type CardBatchSourceFilter = 'all' | CardBatchSource;
+
+export const CARD_BATCH_SOURCE_FILTERS: ReadonlyArray<{ value: CardBatchSourceFilter; label: string }> = [
+    { value: 'all', label: '全部批次' },
+    { value: 'shop', label: '商城订单' },
+    { value: 'wholesale', label: '游商批发' },
+    { value: 'trial_issue', label: '发放试用' },
+];
+
+export const CARD_BATCH_SOURCE_LABELS: Record<CardBatchSource, string> = {
+    shop: '商城',
+    wholesale: '批发',
+    trial_issue: '试用',
+};
+
+/** Where one card stands; revoked wins over redeemed, the same order the server uses. */
+export type CardState = 'unused' | 'redeemed' | 'expired' | 'revoked';
+
+export const CARD_STATES: readonly CardState[] = ['unused', 'redeemed', 'expired', 'revoked'];
+
+export const CARD_STATE_LABELS: Record<CardState, string> = {
+    unused: '未兑',
+    redeemed: '已兑',
+    expired: '过期',
+    revoked: '吊销',
+};
+
+export type CardStateFilter = 'all' | CardState;
+
+export const CARD_STATE_FILTERS: ReadonlyArray<{ value: CardStateFilter; label: string }> = [
+    { value: 'all', label: '全部卡片' },
+    { value: 'unused', label: '尚未兑换' },
+    { value: 'redeemed', label: '已经兑换' },
+    { value: 'expired', label: '逾期作废' },
+    { value: 'revoked', label: '已被吊销' },
+];
+
+export interface CardBatchGrant {
+    kind: 'time' | 'coin' | 'freeze';
+    tier: string;
+    minutes: number;
+    permanent: boolean;
+    coins: number;
+}
+
+export interface CardBatchCounts {
+    total: number;
+    unused: number;
+    redeemed: number;
+    expired: number;
+    revoked: number;
+}
+
+/** One batch row; card numbers never arrive. */
+export interface CardBatch {
+    id: string;
+    app_id: string;
+    order_no: string;
+    source: CardBatchSource;
+    kind: 'paid' | 'trial' | '';
+    product_name: string;
+    grant: CardBatchGrant | null;
+    counts: CardBatchCounts;
+    expires_at: string | null;
+    handler_kind: 'agent' | 'operator' | '';
+    handler_name: string;
+    remark: string;
+    created_at: string;
+}
+
+export type CardRedeemer = Pick<EndUserListItem, 'id' | 'mode' | 'user_name' | 'email_masked' | 'phone_masked' | 'dog_id'>;
+
+export interface CardBatchCard {
+    id: string;
+    index: number;
+    state: CardState;
+    expires_at: string;
+    redeemed_at: string | null;
+    revoked_at: string | null;
+    redeemed_by: CardRedeemer | null;
+}
+
+export interface CardLookup {
+    card: CardBatchCard;
+    batch: CardBatch;
+}
+
+export interface TrialCardAllowance {
+    live: number;
+    cap: number;
+    remaining: number;
+    grant_kind: 'time' | 'coin';
+    redeem_ttl_days: number;
+}
+
+export interface CardRevokeResult {
+    revoked: number;
+    reclaimed: number;
+}
+
+/** Fixed time tiers a trial card may grant; permanent time is never free. */
+export const TRIAL_TIME_TIERS: readonly string[] = ['Days', 'Week', 'Mont', 'Seas', 'Year'];
+
+export const TRIAL_CUSTOM_TIME_TIER = 'Time-Cstm';
+
+/** What each card of a batch gives, in words; falls back to the product name. */
+export function cardBatchGrantText(batch: Pick<CardBatch, 'grant' | 'product_name'>): string {
+    const grant = batch.grant;
+    if (!grant) return batch.product_name || '未知内容';
+    if (grant.kind === 'coin') return `${grant.coins} 币`;
+    if (grant.permanent) return TIME_TIER_LABELS.Life || '永久';
+    if (grant.tier === TRIAL_CUSTOM_TIME_TIER) return formatMinutes(grant.minutes);
+    return TIME_TIER_LABELS[grant.tier] || formatMinutes(grant.minutes);
+}
+
+function formatMinutes(minutes: number): string {
+    if (minutes > 0 && minutes % 1440 === 0) return `${minutes / 1440} 天`;
+    if (minutes > 0 && minutes % 60 === 0) return `${minutes / 60} 小时`;
+    return `${minutes} 分钟`;
+}
+
+/** The revocation summary a toast shows. */
+export function cardRevokeSummary(result: CardRevokeResult): string {
+    const reclaimed = result.reclaimed > 0 ? `，其中 ${result.reclaimed} 张已兑换、权益已扣回` : '';
+    return `已吊销 ${result.revoked} 张${reclaimed}`;
+}

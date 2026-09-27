@@ -89,8 +89,7 @@ type LazyComponent = () => Promise<Component>;
 const componentMap: Record<string, LazyComponent> = {
   '/dashboard/overview': () => import('@/views/dashboard/DashboardOverview.vue'),
   '/license/users': () => import('@/views/license/EndUserList.vue'),
-  '/license/cards': () => import('@/views/license/CardList.vue'),
-  '/license/compensations': () => import('@/views/audit/CompensationRecord.vue'),
+  '/license/cards': () => import('@/views/license/CardBatchList.vue'),
   '/license/monitor': () => import('@/views/license/SessionMonitor.vue'),
   '/market/products': () => import('@/views/market/ProductList.vue'),
   '/market/orders': () => import('@/views/market/OrderList.vue'),
@@ -205,6 +204,15 @@ appendChildRoute(rootRoute, {
   meta: {
     title: '用户详情',
     parent: { title: '用户档案', path: '/license/users' }
+  }
+});
+
+appendChildRoute(rootRoute, {
+  path: '/license/cards/:id',
+  component: () => import('@/views/license/CardBatchDetail.vue'),
+  meta: {
+    title: '批次详情',
+    parent: { title: '卡密管理', path: '/license/cards' }
   }
 });
 

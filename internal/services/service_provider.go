@@ -112,6 +112,16 @@ func (p Provider) EndUserAdmin() *EndUserAdminService {
 	return NewEndUserAdminService(p.DB())
 }
 
+// CardBatchAdmin creates the card batch reader with the provider DB.
+func (p Provider) CardBatchAdmin() *CardBatchAdminService {
+	return NewCardBatchAdminService(p.DB())
+}
+
+// TrialCards creates the trial card issuer with the provider DB.
+func (p Provider) TrialCards() *TrialCardService {
+	return NewTrialCardService(p.DB())
+}
+
 // Identity creates an identity service with the provider DB.
 func (p Provider) Identity() *IdentityService {
 	return NewIdentityService(p.DB())

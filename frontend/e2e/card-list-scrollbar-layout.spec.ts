@@ -20,5 +20,5 @@ test.beforeEach(async ({ page }) => { await mockScrollbarContentAlignmentApi(pag
 test('aligns card list panels with header actions when the scrollbar consumes layout width', async ({ page, browserName }) => {
   // Reason: Firefox headless does not reserve a stable scrollbar gutter for these layout assertions.
   test.skip(browserName !== 'chromium', 'Firefox headless does not reserve a stable scrollbar gutter')
-  await expectScrollbarContentAlignment(page, { contentTestId: 'license-card-content', pageTestId: 'license-card-page', path: '/license/cards' })
+  await expectScrollbarContentAlignment(page, { contentTestId: 'card-batch-content', pageTestId: 'card-batch-page', path: '/license/cards', scrollContainerTestId: 'card-batch-list-scroll' })
 })

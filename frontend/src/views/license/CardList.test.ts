@@ -265,19 +265,15 @@ describe('CardList', () => {
     expect(searchInput(wrapper).attributes('disabled')).toBeDefined()
   })
 
-  it('uses one matching card prefetch bundle for the module gate and initial list', async () => {
+  it('uses one matching card prefetch list for the initial list', async () => {
     setupStores('admin', 'app-1')
     prefetchMocks.takeAdminRoutePrefetch.mockReturnValue({
-      list: { items: cards.map(card => ({ ...card })), total: cards.length },
-      appConfig: { login_mode: 'card' }
+      list: { items: cards.map(card => ({ ...card })), total: cards.length }
     })
 
     const wrapper = await mountCardList()
 
     expect(prefetchMocks.takeAdminRoutePrefetch).toHaveBeenCalledWith('/license/cards', 'app-1')
-    expect(moduleGateMocks.useModuleGate).toHaveBeenCalledWith(expect.objectContaining({
-      initialAppConfig: { login_mode: 'card' }
-    }))
     expect(checkModuleStatus).toHaveBeenCalled()
     expect(mockedApiGet).not.toHaveBeenCalled()
     expect(wrapper.findAll('[data-testid="license-card-row"]')).toHaveLength(2)

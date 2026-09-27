@@ -2294,8 +2294,6 @@ func normalizeClientRoute(receiverName, path string) (string, bool, bool) {
 		return "/api/v1/announcements" + path, true, true
 	case "system":
 		return "/api/v1/system" + path, true, true
-	case "compensations":
-		return "/api/v1/compensations" + path, true, true
 	case "sales":
 		return "/api/v1/sales" + path, true, true
 	case "adminAPI":

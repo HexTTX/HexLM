@@ -1,0 +1,240 @@
+<script setup lang="ts">
+// TrialCardIssueDialog: issues one batch of free trial cards and shows their numbers this once.
+import { computed, reactive, ref, watch } from 'vue';
+import { useClipboard } from '@vueuse/core';
+import { Check, Copy, Download, KeyRound, Loader2, TicketPlus } from 'lucide-vue-next';
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { useToast } from '@/composables/useToast';
+import api from '@/lib/axios';
+import { dialogInputClass } from '@/lib/dialogFormStyles';
+import { TIME_TIER_LABELS } from '@/types/endUser';
+import {
+    TRIAL_CUSTOM_TIME_TIER,
+    TRIAL_TIME_TIERS,
+    cardBatchGrantText,
+    type CardBatch,
+    type TrialCardAllowance,
+} from '@/types/cardBatch';
+import { getErrorMessage } from '@/utils/errors';
+
+const MAX_CARDS = 1000;
+const MAX_REMARK = 255;
+
+const props = defineProps<{
+    open: boolean;
+    appId: string | null;
+}>();
+
+const emit = defineEmits<{
+    'update:open': [value: boolean];
+    issued: [batch: CardBatch];
+}>();
+
+const toast = useToast();
+const { copy } = useClipboard();
+
+const allowance = ref<TrialCardAllowance | null>(null);
+const loadingAllowance = ref(false);
+const submitting = ref(false);
+const result = ref<{ batch: CardBatch; codes: string[] } | null>(null);
+const form = reactive({ tier: 'Days', minutes: '60', coins: '100', count: '1', remark: '' });
+const inputClass = ['h-9 w-full min-w-0 rounded-md', dialogInputClass];
+
+const isCoin = computed(() => allowance.value?.grant_kind === 'coin');
+const maxCount = computed(() => Math.min(MAX_CARDS, allowance.value?.remaining ?? 0));
+
+watch(() => props.open, open => {
+    if (!open) return;
+    Object.assign(form, { tier: 'Days', minutes: '60', coins: '100', count: '1', remark: '' });
+    void loadAllowance();
+}, { immediate: true });
+
+async function loadAllowance() {
+    if (!props.appId) return;
+    loadingAllowance.value = true;
+    allowance.value = null;
+    try {
+        const response = await api.get('/license/cards/allowance', { params: { app_id: props.appId } });
+        allowance.value = response.data;
+    } catch (err: unknown) {
+        toast.error(getErrorMessage(err, '读取试用卡额度失败'));
+    } finally {
+        loadingAllowance.value = false;
+    }
+}
+
+function positiveInteger(text: string): number | null {
+    const value = Number(text.trim());
+    return Number.isInteger(value) && value > 0 ? value : null;
+}
+
+// Builds the item code the server reads, or returns the reason it cannot.
+function itemCode(): { code: string } | { error: string } {
+    if (isCoin.value) {
+        const coins = positiveInteger(form.coins);
+        return coins ? { code: `Coin-Cstm:${coins}` } : { error: '币数要是正整数' };
+    }
+    if (form.tier !== TRIAL_CUSTOM_TIME_TIER) return { code: form.tier };
+    const minutes = positiveInteger(form.minutes);
+    return minutes ? { code: `${TRIAL_CUSTOM_TIME_TIER}:${minutes}` } : { error: '分钟数要是正整数' };
+}
+
+async function submit() {
+    if (!props.appId || !allowance.value || submitting.value) return;
+    const grant = itemCode();
+    if ('error' in grant) {
+        toast.warning(grant.error);
+        return;
+    }
+    const count = positiveInteger(form.count);
+    if (!count || count > maxCount.value) {
+        toast.warning(maxCount.value > 0 ? `张数要在 1 到 ${maxCount.value} 之间` : '试用卡在外的张数已到上限');
+        return;
+    }
+    const remark = form.remark.trim();
+    if (!remark) {
+        toast.warning('请填写用途备注');
+        return;
+    }
+    submitting.value = true;
+    try {
+        const response = await api.post('/license/cards/trial', { app_id: props.appId, item_code: grant.code, count, remark });
+        result.value = { batch: response.data.batch, codes: response.data.codes || [] };
+        emit('update:open', false);
+        emit('issued', response.data.batch);
+    } catch (err: unknown) {
+        toast.error(getErrorMessage(err, '发放试用卡失败'));
+    } finally {
+        submitting.value = false;
+    }
+}
+
+function copyAll() {
+    copy((result.value?.codes || []).join('\n'));
+    toast.success('已复制全部卡号');
+}
+
+function downloadCodes() {
+    const current = result.value;
+    if (!current) return;
+    const blob = new Blob([current.codes.join('\r\n') + '\r\n'], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `hexlm-trial-${current.batch.order_no}.txt`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+}
+</script>
+
+<template>
+    <Dialog v-if="open" :open="true" @update:open="value => { if (!submitting) emit('update:open', value); }">
+        <DialogContent data-testid="trial-card-issue-dialog" class="max-w-[560px] sm:p-6">
+            <DialogHeader class="sm:border-b sm:pb-4">
+                <DialogTitle class="flex items-center">
+                    <TicketPlus class="w-5 h-5 mr-2 text-primary" />
+                    发试用卡
+                </DialogTitle>
+                <DialogDescription class="hidden sm:block">免费发出的卡都计进试用卡上限；给老用户送时长也在这里发，备注写明原因。</DialogDescription>
+            </DialogHeader>
+
+            <div v-if="loadingAllowance || !allowance" class="flex h-32 items-center justify-center text-sm text-muted-foreground">
+                <Loader2 v-if="loadingAllowance" class="w-4 h-4 mr-2 animate-spin" />
+                {{ loadingAllowance ? '正在读取额度' : '额度暂时读不到，请关闭后重试' }}
+            </div>
+
+            <div v-else class="space-y-3">
+                <p data-testid="trial-card-allowance" class="rounded-md border border-border/60 bg-muted/20 px-3 py-2 text-xs text-muted-foreground">
+                    试用卡在外 <span class="font-semibold text-foreground">{{ allowance.live }} / {{ allowance.cap }}</span> 张，还能发
+                    <span class="font-semibold text-foreground">{{ allowance.remaining }}</span> 张；兑换期限 {{ allowance.redeem_ttl_days }} 天，过期作废。
+                </p>
+
+                <div class="grid gap-3 sm:grid-cols-2">
+                    <div v-if="!isCoin" class="space-y-1.5">
+                        <Label id="trial-card-tier-label" class="block text-xs font-bold opacity-70">每张给</Label>
+                        <Select v-model="form.tier">
+                            <SelectTrigger data-testid="trial-card-tier" :class="inputClass" aria-labelledby="trial-card-tier-label">
+                                <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                                <SelectItem v-for="tier in TRIAL_TIME_TIERS" :key="tier" :value="tier">{{ TIME_TIER_LABELS[tier] }}</SelectItem>
+                                <SelectItem :value="TRIAL_CUSTOM_TIME_TIER">自定分钟</SelectItem>
+                            </SelectContent>
+                        </Select>
+                    </div>
+                    <div v-if="!isCoin && form.tier === TRIAL_CUSTOM_TIME_TIER" class="space-y-1.5">
+                        <Label for="trial-card-minutes" class="block text-xs font-bold opacity-70">分钟数</Label>
+                        <Input id="trial-card-minutes" v-model="form.minutes" data-testid="trial-card-minutes" inputmode="numeric" :class="inputClass" />
+                    </div>
+                    <div v-if="isCoin" class="space-y-1.5">
+                        <Label for="trial-card-coins" class="block text-xs font-bold opacity-70">每张给币</Label>
+                        <Input id="trial-card-coins" v-model="form.coins" data-testid="trial-card-coins" inputmode="numeric" :class="inputClass" />
+                    </div>
+                    <div class="space-y-1.5">
+                        <Label for="trial-card-count" class="block text-xs font-bold opacity-70">张数</Label>
+                        <Input id="trial-card-count" v-model="form.count" data-testid="trial-card-count" inputmode="numeric" :placeholder="`1 到 ${maxCount}`" :class="inputClass" />
+                    </div>
+                </div>
+
+                <div class="space-y-1.5">
+                    <div class="flex items-center justify-between gap-2">
+                        <Label for="trial-card-remark" class="block text-xs font-bold opacity-70">用途备注</Label>
+                        <span class="text-[10px] text-muted-foreground">{{ form.remark.trim().length }} / {{ MAX_REMARK }}</span>
+                    </div>
+                    <Input
+                        id="trial-card-remark"
+                        v-model="form.remark"
+                        data-testid="trial-card-remark"
+                        :maxlength="MAX_REMARK"
+                        placeholder="比如：补偿某某停服两天、活动赠送"
+                        :class="inputClass"
+                    />
+                </div>
+            </div>
+
+            <DialogFooter class="sm:border-t sm:pt-4">
+                <Button variant="outline" :disabled="submitting" @click="emit('update:open', false)">取消</Button>
+                <Button data-testid="trial-card-submit" :disabled="submitting || !allowance || maxCount < 1" @click="submit">
+                    <Loader2 v-if="submitting" class="w-4 h-4 mr-2 animate-spin" />
+                    发放
+                </Button>
+            </DialogFooter>
+        </DialogContent>
+    </Dialog>
+
+    <Dialog v-else-if="result" :open="true" @update:open="value => { if (!value) result = null; }">
+        <DialogContent data-testid="trial-card-result" class="max-w-[560px] sm:p-6">
+            <DialogHeader class="sm:border-b sm:pb-4">
+                <DialogTitle class="flex items-center text-success">
+                    <Check class="w-5 h-5 mr-2" />
+                    已发出 {{ result.codes.length }} 张试用卡
+                </DialogTitle>
+                <DialogDescription>订单 {{ result.batch.order_no }} · 每张 {{ cardBatchGrantText(result.batch) }}</DialogDescription>
+            </DialogHeader>
+            <div class="space-y-2 rounded-lg border border-warning/40 bg-warning/10 p-4">
+                <div class="flex items-center text-xs font-bold text-warning">
+                    <KeyRound class="w-3.5 h-3.5 mr-1.5" />
+                    卡号只显示这一次，关掉之后后台再也看不到
+                </div>
+                <ol data-testid="trial-card-codes" class="max-h-56 space-y-1 overflow-y-auto font-mono text-sm text-foreground">
+                    <li v-for="code in result.codes" :key="code" class="select-all">{{ code }}</li>
+                </ol>
+            </div>
+            <DialogFooter class="gap-2 sm:border-t sm:pt-4">
+                <Button variant="outline" data-testid="trial-card-download" @click="downloadCodes">
+                    <Download class="w-4 h-4 mr-1.5" /> 下载 TXT
+                </Button>
+                <Button variant="outline" data-testid="trial-card-copy" @click="copyAll">
+                    <Copy class="w-4 h-4 mr-1.5" /> 复制全部
+                </Button>
+                <Button @click="result = null">我已保存，关闭</Button>
+            </DialogFooter>
+        </DialogContent>
+    </Dialog>
+</template>
