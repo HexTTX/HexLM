@@ -27,7 +27,8 @@ import {
     type EndUserRedemption,
     type EndUserSession,
 } from '@/types/endUser';
-import { getErrorMessage } from '@/utils/errors';
+import { cardBatchGrantText } from '@/types/cardBatch';
+import { getErrorMessage, getErrorStatus } from '@/utils/errors';
 import { formatDateTime } from '@/utils/formatters';
 import EndUserActionMenu from './components/EndUserActionMenu.vue';
 import EndUserActions, { type EndUserAction } from './components/EndUserActions.vue';
@@ -84,7 +85,7 @@ async function loadProfile() {
         const response = await api.get(basePath.value);
         profile.value = response.data;
     } catch (err: unknown) {
-        const status = (err as { response?: { status?: number } }).response?.status;
+        const status = getErrorStatus(err);
         if (status === 404 || status === 403) {
             notFound.value = true;
         } else {
@@ -166,16 +167,37 @@ const rightsRows = computed(() => {
         { label: '时长档位', value: entitlement.active_tier ? TIME_TIER_LABELS[entitlement.active_tier] || entitlement.active_tier : '—' },
         { label: '币余额', value: String(entitlement.coin_balance) },
         { label: '暂停计时至', value: entitlement.freeze_until ? formatDateTime(entitlement.freeze_until) : '—' },
-        { label: '当前版本', value: entitlement.active_edition_id || '—' },
-        { label: '权益来源', value: entitlement.trial_grant ? '试用' : '付费或未开通' },
+        { label: '当前版本', value: value.active_edition_name || '—' },
+        { label: '权益来源', value: rightsSource(value) },
     ];
 });
+
+// Where the identity's rights came from: a free grant, a purchase, or nothing yet.
+function rightsSource(profile: EndUserProfile): string {
+    const entitlement = profile.entitlement;
+    if (entitlement.trial_grant) return '试用';
+    if (entitlement.permanent || entitlement.expires_at || entitlement.coin_balance > 0) return '付费';
+    return '未开通';
+}
+
+// The session's second line skips parts the server left empty, so no separator stands alone. Phones
+// get the heartbeat as a relative time so the line fits instead of being cut off.
+function sessionMeta(session: EndUserSession, short = false): string {
+    const heartbeat = short
+        ? `心跳 ${formatDateTime(session.last_heartbeat_at, 'relative')}`
+        : `最近心跳 ${formatDateTime(session.last_heartbeat_at)}`;
+    return [session.ip, session.location, heartbeat].filter(Boolean).join(' · ');
+}
+
+function openBatch(redemption: EndUserRedemption) {
+    if (redemption.purchase_id) void router.push(`/license/cards/${encodeURIComponent(redemption.purchase_id)}`);
+}
 
 const profileRows = computed(() => {
     const value = profile.value;
     if (!value) return [];
     return [
-        { label: '身份 ID', value: value.id, mono: true },
+        { label: '身份 ID', value: value.id, mono: true, wide: true },
         { label: '登录方式', value: END_USER_MODE_LABELS[value.mode] },
         { label: '用户名', value: value.user_name || '—' },
         { label: '邮箱', value: value.email_masked || '—' },
@@ -225,7 +247,8 @@ const profileRows = computed(() => {
                             :data-testid="`end-user-detail-tab-${tab.value}`"
                             :class="[pageTabsTriggerClass, 'flex-1']"
                         >
-                            <component :is="tab.icon" class="w-4 h-4 mr-1 sm:mr-2" />
+                            <!-- Five tabs only fit a phone without their icons. -->
+                            <component :is="tab.icon" class="hidden w-4 h-4 mr-1 sm:mr-2 sm:inline" />
                             {{ tab.label }}
                         </TabsTrigger>
                     </TabsList>
@@ -234,8 +257,8 @@ const profileRows = computed(() => {
                 <div class="-mx-3 min-h-0 flex-1 overflow-y-auto px-3 pt-2 md:-mx-4 md:px-4">
                     <TabsContent value="profile" class="mt-0">
                         <Card data-testid="end-user-detail-profile" class="app-content-panel shadow-none border-muted">
-                            <CardContent class="grid gap-x-6 gap-y-3 p-4 sm:grid-cols-2 xl:grid-cols-3">
-                                <div v-for="row in profileRows" :key="row.label" class="min-w-0">
+                            <CardContent data-testid="end-user-detail-profile-grid" class="grid grid-cols-2 gap-x-6 gap-y-3 p-4 xl:grid-cols-3">
+                                <div v-for="row in profileRows" :key="row.label" :class="['min-w-0', row.wide && 'col-span-2 xl:col-span-1']">
                                     <p class="text-[10px] font-bold text-muted-foreground">{{ row.label }}</p>
                                     <p :class="['mt-0.5 break-all text-sm text-foreground', row.mono && 'font-mono text-xs']">{{ row.value }}</p>
                                 </div>
@@ -245,7 +268,7 @@ const profileRows = computed(() => {
 
                     <TabsContent value="rights" class="mt-0">
                         <Card data-testid="end-user-detail-rights" class="app-content-panel shadow-none border-muted">
-                            <CardContent class="grid gap-x-6 gap-y-3 p-4 sm:grid-cols-2 xl:grid-cols-3">
+                            <CardContent data-testid="end-user-detail-rights-grid" class="grid grid-cols-2 gap-x-6 gap-y-3 p-4 xl:grid-cols-3">
                                 <div v-for="row in rightsRows" :key="row.label" class="min-w-0">
                                     <p class="text-[10px] font-bold text-muted-foreground">{{ row.label }}</p>
                                     <p class="mt-0.5 text-sm text-foreground">{{ row.value }}</p>
@@ -260,9 +283,18 @@ const profileRows = computed(() => {
                         <ListEmptyState v-else-if="redemptions.length === 0" :icon="Ticket" message="还没有兑换过卡" compact />
                         <Card v-else class="app-content-panel shadow-none border-muted">
                             <CardContent class="divide-y p-0">
-                                <div v-for="item in redemptions" :key="item.id" data-testid="end-user-redemption" class="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-sm">
+                                <div
+                                    v-for="item in redemptions"
+                                    :key="item.id"
+                                    data-testid="end-user-redemption"
+                                    role="button"
+                                    tabindex="0"
+                                    class="flex cursor-pointer flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-sm transition-colors hover:bg-muted/30 focus-visible:bg-muted/40 focus-visible:outline-none"
+                                    @click="openBatch(item)"
+                                    @keydown.enter="openBatch(item)"
+                                >
                                     <div class="min-w-0">
-                                        <p class="truncate text-foreground">{{ item.product_name || '未命名商品' }}</p>
+                                        <p data-testid="end-user-redemption-grant" class="truncate text-foreground">{{ cardBatchGrantText(item) }}</p>
                                         <p class="truncate text-xs text-muted-foreground">{{ SOURCE_LABELS[item.source] || item.source || '订单' }} · {{ item.order_no || '—' }}</p>
                                     </div>
                                     <div class="flex shrink-0 items-center gap-2">
@@ -302,13 +334,16 @@ const profileRows = computed(() => {
                         <ListEmptyState v-else-if="sessions.length === 0" :icon="MonitorSmartphone" message="没有终端会话" compact />
                         <Card v-else class="app-content-panel shadow-none border-muted">
                             <CardContent class="divide-y p-0">
-                                <div v-for="session in sessions" :key="session.id" data-testid="end-user-session" class="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-sm">
-                                    <div class="min-w-0">
+                                <div v-for="session in sessions" :key="session.id" data-testid="end-user-session" class="flex items-center justify-between gap-2 px-4 py-2.5 text-sm">
+                                    <div class="min-w-0 flex-1">
                                         <p class="truncate text-foreground">{{ session.device_info || session.device_id || '未知设备' }}</p>
-                                        <p class="truncate text-xs text-muted-foreground">{{ session.ip || '—' }} · {{ session.location }} · 最近心跳 {{ formatDateTime(session.last_heartbeat_at) }}</p>
+                                        <p class="truncate text-xs text-muted-foreground">
+                                            <span data-testid="end-user-session-meta-short" class="sm:hidden">{{ sessionMeta(session, true) }}</span>
+                                            <span data-testid="end-user-session-meta" class="hidden sm:inline">{{ sessionMeta(session) }}</span>
+                                        </p>
                                     </div>
                                     <div class="flex shrink-0 items-center gap-2">
-                                        <Badge :class="['h-5 border-transparent text-[10px] shadow-none', session.status === 'online' ? 'bg-success/10 text-success' : 'bg-muted text-muted-foreground']">
+                                        <Badge data-testid="end-user-session-status" :class="['h-5 border-transparent text-[10px] shadow-none', session.status === 'online' ? 'bg-success/10 text-success' : 'bg-muted text-muted-foreground']">
                                             {{ session.status === 'online' ? '在线' : '离线' }}
                                         </Badge>
                                         <TooltipButton
@@ -322,6 +357,7 @@ const profileRows = computed(() => {
                                         >
                                             <LogOut class="w-4 h-4" />
                                         </TooltipButton>
+                                        <span v-else class="h-8 w-8" aria-hidden="true" />
                                     </div>
                                 </div>
                             </CardContent>

@@ -40,6 +40,16 @@ describe('ActionConfirmDialog', () => {
     expect(wrapper.get('[data-testid="test-action-confirm-title"]').classes()).toContain('text-destructive')
   })
 
+  it('shows a shorter phone wording of the notice when one is given', () => {
+    const wrapper = mountActionConfirmDialog({ notice: '禁用后在线用户会立即掉线，直到重新启用', noticeShort: '禁用后在线用户立即掉线' })
+
+    const short = wrapper.get('[data-testid="test-action-confirm-notice-short"]')
+    expect(short.text()).toBe('禁用后在线用户立即掉线')
+    expect(short.classes()).toContain('sm:hidden')
+    const full = wrapper.findAll('[data-testid="test-action-confirm-panel"] span').find(span => span.text() === '禁用后在线用户会立即掉线，直到重新启用')
+    expect(full?.classes()).toEqual(expect.arrayContaining(['hidden', 'sm:inline']))
+  })
+
   it('omits the notice panel when no notice is given, keeping slot-only callers unchanged', () => {
     const wrapper = mountActionConfirmDialog()
 

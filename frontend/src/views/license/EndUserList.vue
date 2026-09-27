@@ -3,7 +3,7 @@
 import { computed, onMounted, ref, watch } from 'vue';
 import { useDebounceFn } from '@vueuse/core';
 import { useRouter } from 'vue-router';
-import { AlertTriangle, ChevronLeft, ChevronRight, Users } from 'lucide-vue-next';
+import { AlertTriangle, ChevronLeft, ChevronRight, SearchX, UserPlus, Users } from 'lucide-vue-next';
 import ListEmptyState from '@/components/ListEmptyState.vue';
 import ListErrorState from '@/components/ListErrorState.vue';
 import ListLoadingState from '@/components/ListLoadingState.vue';
@@ -63,6 +63,7 @@ const helpIndex = ref<number | null>(null);
 const actions = ref<InstanceType<typeof EndUserActions> | null>(null);
 
 const totalPages = computed(() => Math.max(1, Math.ceil(total.value / PAGE_SIZE)));
+const filtered = computed(() => statusFilter.value !== 'all' || modeFilter.value !== 'all' || keyword.value.trim() !== '');
 
 const initialPrefetchAppId = appStore.currentAppId;
 const initialPrefetchedList = initialPrefetchAppId ? takeAdminRoutePrefetch('/license/users', initialPrefetchAppId)?.list : undefined;
@@ -100,8 +101,8 @@ async function loadUsers(refresh = false) {
         return true;
     } catch (err: unknown) {
         if (!request.isCurrent()) return false;
+        // The error card or the stale-data banner already says what went wrong; no extra toast.
         loadError.value = getErrorMessage(err, '加载用户档案失败，请稍后重试');
-        toast.error(loadError.value);
         return false;
     } finally {
         if (request.isCurrent()) {
@@ -143,6 +144,12 @@ function goToPage(target: number) {
     if (target < 1 || target > totalPages.value || target === page.value) return;
     page.value = target;
     void loadUsers();
+}
+
+function clearFilters() {
+    statusFilter.value = 'all';
+    modeFilter.value = 'all';
+    keyword.value = '';
 }
 
 function openDetail(user: EndUserListItem) {
@@ -195,7 +202,14 @@ async function createAccount(payload: EndUserCreatePayload) {
                 <ListErrorState v-else-if="loadError && users.length === 0" title="用户档案暂时不可用" :message="loadError" @retry="loadUsers()" />
                 <div v-else class="space-y-4">
                     <StaleDataAlert v-if="loadError" title="当前显示的是上次成功加载的用户档案" :message="loadError" @retry="refreshUsers" />
-                    <ListEmptyState v-if="users.length === 0" :icon="Users" message="没有匹配的用户" compact />
+                    <ListEmptyState v-if="users.length === 0 && filtered" data-testid="end-user-empty-filtered" :icon="SearchX" message="没有匹配的用户" compact>
+                        <Button data-testid="end-user-clear-filters" variant="outline" size="sm" @click="clearFilters">清除筛选</Button>
+                    </ListEmptyState>
+                    <ListEmptyState v-else-if="users.length === 0" data-testid="end-user-empty" :icon="Users" message="还没有用户" compact>
+                        <Button data-testid="end-user-empty-create" variant="outline" size="sm" @click="createOpen = true">
+                            <UserPlus class="w-3.5 h-3.5 mr-1.5" /> 新建账号
+                        </Button>
+                    </ListEmptyState>
                     <Card v-else class="app-content-panel shadow-none border-muted">
                         <CardContent class="p-0">
                             <div data-testid="end-user-list" class="divide-y">

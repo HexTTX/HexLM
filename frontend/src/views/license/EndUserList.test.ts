@@ -310,6 +310,7 @@ describe('EndUserList', () => {
       password
     })
     const result = wrapper.get('[data-testid="end-user-create-result"]')
+    expect(result.attributes('dismissible')).toBe('false')
     expect(result.text()).toContain('bravo')
     expect(result.text()).toContain(password)
     expect(listCalls()).toHaveLength(2)
@@ -353,6 +354,9 @@ describe('EndUserList', () => {
     const wrapper = await mountList()
 
     await row(wrapper, 1).get('[data-testid="end-user-action-report-lost-dog"]').trigger('click')
+    const notice = wrapper.get('[data-testid="end-user-action-panel"]').text()
+    expect(notice).not.toContain('换绑')
+    expect(wrapper.get('[data-testid="end-user-action-notice-short"]').text()).toBe('挂失后这只狗不能再登录，立即下线。')
     await buttonByText(wrapper, '挂失').trigger('click')
     await flushPromises()
 
@@ -383,9 +387,38 @@ describe('EndUserList', () => {
     expect(listCalls()).toHaveLength(2)
   })
 
+  it('shows a refused erase inside the dialog instead of a toast', async () => {
+    setupStores('app-1')
+    mockedApiDelete.mockRejectedValueOnce({ status: 409, message: '这个用户还有未到期的处置，先解除或等到期后再注销' })
+    const wrapper = await mountList()
+
+    await row(wrapper, 0).get('[data-testid="end-user-action-erase"]').trigger('click')
+    await wrapper.get('[data-testid="end-user-erase-confirm"]').setValue('eu-account-1')
+    await buttonByText(wrapper, '注销').trigger('click')
+    await flushPromises()
+
+    expect(toast.error).not.toHaveBeenCalled()
+    expect(wrapper.get('[data-testid="end-user-erase-refused"]').text()).toContain('未到期的处置')
+    expect(wrapper.find('[data-testid="end-user-action-dialog"]').exists()).toBe(true)
+
+    await buttonByText(wrapper, '取消').trigger('click')
+    await row(wrapper, 0).get('[data-testid="end-user-action-erase"]').trigger('click')
+    expect(wrapper.find('[data-testid="end-user-erase-refused"]').exists()).toBe(false)
+  })
+
+  it('shows the password rule in a phone wording beside the password field', async () => {
+    setupStores('app-1')
+    const wrapper = await mountList()
+
+    await row(wrapper, 0).get('[data-testid="end-user-action-reset-password"]').trigger('click')
+    const hint = wrapper.get('[data-testid="end-user-reset-dialog"] [data-testid="password-hint-short"]')
+    expect(hint.text()).toBe('8-16 位，含大小写字母和数字')
+    expect(hint.classes()).toContain('sm:hidden')
+  })
+
   it('keeps the confirm dialog open when an action fails', async () => {
     setupStores('app-1')
-    mockedApiPost.mockRejectedValueOnce({ response: { data: { error: '用户正在被处置' } } })
+    mockedApiPost.mockRejectedValueOnce({ status: 500, message: '用户正在被处置' })
     const wrapper = await mountList()
 
     await row(wrapper, 0).get('[data-testid="end-user-action-hold"]').trigger('click')
@@ -408,6 +441,7 @@ describe('EndUserList', () => {
     expect(mockedApiPost).toHaveBeenCalledWith('/license/users/eu-account-1/reset-password', { new_password: password })
     expect(wrapper.find('[data-testid="end-user-reset-dialog"]').exists()).toBe(false)
     expect(wrapper.get('[data-testid="end-user-reset-result"]').text()).toContain(password)
+    expect(wrapper.get('[data-testid="end-user-reset-result"]').attributes('dismissible')).toBe('false')
   })
 
   it('rejects a reset password that breaks the policy', async () => {
@@ -437,8 +471,13 @@ describe('EndUserList', () => {
 
     await row(wrapper, 0).get('[data-testid="end-user-action-export"]').trigger('click')
     await flushPromises()
+    expect(mockedApiGet).not.toHaveBeenCalledWith('/license/users/eu-account-1/export')
+    expect(wrapper.get('[data-testid="end-user-action-dialog"]').text()).toContain('明文邮箱与手机')
+    await buttonByText(wrapper, '导出').trigger('click')
+    await flushPromises()
 
     expect(mockedApiGet).toHaveBeenCalledWith('/license/users/eu-account-1/export')
+    expect(wrapper.find('[data-testid="end-user-action-dialog"]').exists()).toBe(false)
     expect(createObjectURL).toHaveBeenCalledTimes(1)
     expect(clicked).toEqual(['hexlm-user-eu-account-1.json'])
     expect(revokeObjectURL).toHaveBeenCalledWith('blob:export')
@@ -447,11 +486,48 @@ describe('EndUserList', () => {
 
   it('shows the error state when the list fails to load', async () => {
     setupStores('app-1')
-    mockedApiGet.mockRejectedValueOnce({ response: { data: { error: '服务不可用' } } })
+    mockedApiGet.mockRejectedValueOnce({ status: 500, message: '服务不可用' })
     const wrapper = await mountList()
 
-    expect(toast.error).toHaveBeenCalled()
+    expect(toast.error).not.toHaveBeenCalled()
     expect(wrapper.text()).toContain('用户档案暂时不可用')
     expect(rows(wrapper)).toHaveLength(0)
+  })
+
+  it('keeps the old rows with one banner when a refresh fails', async () => {
+    setupStores('app-1')
+    const wrapper = await mountList()
+    mockedApiGet.mockRejectedValueOnce({ status: 500, message: '服务不可用' })
+
+    await wrapper.findComponent(EndUserListToolbar).vm.$emit('refresh')
+    await flushPromises()
+
+    expect(rows(wrapper)).toHaveLength(2)
+    expect(wrapper.text()).toContain('当前显示的是上次成功加载的用户档案')
+    expect(toast.error).not.toHaveBeenCalled()
+  })
+
+  it('tells an empty filter result apart from a line without users', async () => {
+    setupStores('app-1')
+    mockUsersResponse([])
+    const wrapper = await mountList()
+
+    expect(wrapper.get('[data-testid="end-user-empty"]').text()).toContain('还没有用户')
+    await wrapper.get('[data-testid="end-user-empty-create"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="end-user-create-dialog"]').exists()).toBe(true)
+    await buttonByText(wrapper, '取消').trigger('click')
+
+    const toolbar = wrapper.findComponent(EndUserListToolbar)
+    toolbar.vm.$emit('update:modeFilter', 'hardkey')
+    await wrapper.get('[data-testid="end-user-status-filter-held"]').trigger('click')
+    await wrapper.get('[data-testid="end-user-search-input"]').setValue('nobody')
+    await flushPromises()
+    expect(wrapper.get('[data-testid="end-user-empty-filtered"]').text()).toContain('没有匹配的用户')
+    expect(wrapper.find('[data-testid="end-user-empty"]').exists()).toBe(false)
+
+    await wrapper.get('[data-testid="end-user-clear-filters"]').trigger('click')
+    await flushPromises()
+    expect(lastListConfig()).toEqual({ params: { app_id: 'app-1', page: 1, page_size: 20 } })
   })
 })

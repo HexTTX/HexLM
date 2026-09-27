@@ -38,6 +38,16 @@ async function mockDetailApi(page: Page) {
           status: 'online',
           last_heartbeat_at: '2026-09-27T00:00:00Z',
           created_at: '2026-09-27T00:00:00Z',
+        }, {
+          id: 's-2',
+          device_id: 'dev-2',
+          device_info: '',
+          ip: '5.6.7.8',
+          location: '',
+          carrier: '',
+          status: 'offline',
+          last_heartbeat_at: '2026-09-20T00:00:00Z',
+          created_at: '2026-09-20T00:00:00Z',
         }],
       },
     }
@@ -91,6 +101,8 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
       expect(box).not.toBeNull()
       expect(Math.abs(box!.y - tabBoxes[0]!.y)).toBeLessThanOrEqual(0.5)
       expect(Math.abs(box!.height - tabBoxes[0]!.height)).toBeLessThanOrEqual(0.5)
+      // Every tab stays on screen; on a phone the icons give way so all five fit.
+      expect(box!.x + box!.width).toBeLessThanOrEqual(viewport.width)
     }
 
     // Field labels in one grid row start at the same top.
@@ -102,18 +114,42 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
       const key = Math.round(box.y)
       rows.set(key, [...(rows.get(key) ?? []), box])
     }
-    const columns = viewport.width >= 1280 ? 3 : 1
-    expect([...rows.values()].every(row => row.length === columns)).toBe(true)
-    const lefts = [...rows.values()].map(row => row.map(box => Math.round(box.x)).sort((a, b) => a - b).join(','))
-    expect(new Set(lefts).size).toBe(1)
+    // Three columns on wide screens, two on phones where the identity ID takes a row of its own.
+    const columns = viewport.width >= 1280 ? 3 : 2
+    const rowLefts = [...rows.values()].map(row => row.map(box => Math.round(box.x)).sort((a, b) => a - b))
+    const fullLefts = rowLefts.find(lefts => lefts.length === columns)
+    expect(fullLefts, 'a full row exists').toBeDefined()
+    for (const lefts of rowLefts) {
+      expect(lefts.length).toBeLessThanOrEqual(columns)
+      expect(lefts).toEqual(fullLefts!.slice(0, lefts.length))
+    }
+    if (columns === 2) expect(rowLefts[0]).toHaveLength(1)
 
     await expectNoPageHorizontalOverflow(page)
 
     await tabs.nth(4).click()
     await expect(page).toHaveURL(/tab=sessions/)
-    const session = page.getByTestId('end-user-session')
-    await expect(session).toBeVisible()
-    await expect(session.getByTestId('end-user-session-kick')).toBeVisible()
+    const sessions = page.getByTestId('end-user-session')
+    await expect(sessions).toHaveCount(2)
+    await expect(sessions.first().getByTestId('end-user-session-kick')).toBeVisible()
+    await expect(sessions.nth(1).getByTestId('end-user-session-meta')).toHaveText(/^5\.6\.7\.8 · 最近心跳 /)
+    // Online and offline rows keep their status on the right, one above the other.
+    const statusRights = await Promise.all([0, 1].map(async index => {
+      const box = await sessions.nth(index).getByTestId('end-user-session-status').boundingBox()
+      const row = await sessions.nth(index).boundingBox()
+      return { right: box!.x + box!.width, centerOffset: box!.y + box!.height / 2 - (row!.y + row!.height / 2) }
+    }))
+    expect(Math.abs(statusRights[0]!.right - statusRights[1]!.right)).toBeLessThanOrEqual(0.5)
+    expect(Math.abs(statusRights[0]!.centerOffset)).toBeLessThanOrEqual(1)
+    expect(Math.abs(statusRights[1]!.centerOffset)).toBeLessThanOrEqual(1)
+    if (viewport.width < 640) {
+      // The phone line is shortened rather than cut off.
+      for (let index = 0; index < 2; index += 1) {
+        const short = sessions.nth(index).getByTestId('end-user-session-meta-short')
+        await expect(short).toBeVisible()
+        expect(await short.evaluate(element => element.parentElement!.scrollWidth <= element.parentElement!.clientWidth)).toBe(true)
+      }
+    }
     await expectNoPageHorizontalOverflow(page)
   })
 }

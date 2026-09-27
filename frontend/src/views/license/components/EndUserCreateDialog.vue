@@ -9,7 +9,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useToast } from '@/composables/useToast';
 import { dialogInputClass } from '@/lib/dialogFormStyles';
-import { accountPasswordMaxLength, accountPasswordPolicyHint, generateAccountPassword, validateAccountPassword } from '@/utils/passwordPolicy';
+import { accountPasswordMaxLength, accountPasswordPolicyHint, accountPasswordPolicyHintShort, generateAccountPassword, validateAccountPassword } from '@/utils/passwordPolicy';
 import { validateEmail } from '@/utils/validators';
 
 export interface EndUserCreatePayload {
@@ -100,8 +100,11 @@ function copyPassword() {
                 </div>
                 <div class="space-y-1.5">
                     <div class="flex items-center justify-between gap-2">
-                        <Label for="end-user-create-password" class="block text-xs font-bold opacity-70">初始口令</Label>
-                        <span class="text-[10px] text-muted-foreground">{{ accountPasswordPolicyHint }}</span>
+                        <Label for="end-user-create-password" class="block shrink-0 whitespace-nowrap text-xs font-bold opacity-70">初始口令</Label>
+                        <span class="text-[10px] text-muted-foreground">
+                            <span data-testid="password-hint-short" class="sm:hidden">{{ accountPasswordPolicyHintShort }}</span>
+                            <span class="hidden sm:inline">{{ accountPasswordPolicyHint }}</span>
+                        </span>
                     </div>
                     <div class="flex gap-2">
                         <Input id="end-user-create-password" v-model="form.password" data-testid="end-user-create-password" :maxlength="accountPasswordMaxLength" :class="[...inputClass, 'flex-1 font-mono']" />
@@ -123,7 +126,7 @@ function copyPassword() {
     </Dialog>
 
     <Dialog v-else-if="created" :open="true" @update:open="value => { if (!value) emit('close-result'); }">
-        <DialogContent data-testid="end-user-create-result" class="max-w-[520px] sm:p-6">
+        <DialogContent data-testid="end-user-create-result" :dismissible="false" class="max-w-[520px] sm:p-6">
             <DialogHeader class="sm:border-b sm:pb-4">
                 <DialogTitle class="flex items-center text-success">
                     <Check class="w-5 h-5 mr-2" />

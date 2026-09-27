@@ -2,7 +2,7 @@
 // TrialCardIssueDialog: issues one batch of free trial cards and shows their numbers this once.
 import { computed, reactive, ref, watch } from 'vue';
 import { useClipboard } from '@vueuse/core';
-import { Check, Copy, Download, KeyRound, Loader2, TicketPlus } from 'lucide-vue-next';
+import { AlertTriangle, Check, Copy, Download, KeyRound, Loader2, RefreshCw, TicketPlus } from 'lucide-vue-next';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
@@ -39,6 +39,7 @@ const { copy } = useClipboard();
 
 const allowance = ref<TrialCardAllowance | null>(null);
 const loadingAllowance = ref(false);
+const allowanceFailed = ref(false);
 const submitting = ref(false);
 const result = ref<{ batch: CardBatch; codes: string[] } | null>(null);
 const form = reactive({ tier: 'Days', minutes: '60', coins: '100', count: '1', remark: '' });
@@ -46,6 +47,8 @@ const inputClass = ['h-9 w-full min-w-0 rounded-md', dialogInputClass];
 
 const isCoin = computed(() => allowance.value?.grant_kind === 'coin');
 const maxCount = computed(() => Math.min(MAX_CARDS, allowance.value?.remaining ?? 0));
+// At the cap nothing can be issued, so the form locks instead of leaving the admin to work out why.
+const capped = computed(() => allowance.value !== null && allowance.value.remaining < 1);
 
 watch(() => props.open, open => {
     if (!open) return;
@@ -53,15 +56,17 @@ watch(() => props.open, open => {
     void loadAllowance();
 }, { immediate: true });
 
+// A failed read is shown in the dialog with a retry, not as a separate toast.
 async function loadAllowance() {
     if (!props.appId) return;
     loadingAllowance.value = true;
+    allowanceFailed.value = false;
     allowance.value = null;
     try {
         const response = await api.get('/license/cards/allowance', { params: { app_id: props.appId } });
         allowance.value = response.data;
-    } catch (err: unknown) {
-        toast.error(getErrorMessage(err, '读取试用卡额度失败'));
+    } catch {
+        allowanceFailed.value = true;
     } finally {
         loadingAllowance.value = false;
     }
@@ -84,7 +89,7 @@ function itemCode(): { code: string } | { error: string } {
 }
 
 async function submit() {
-    if (!props.appId || !allowance.value || submitting.value) return;
+    if (!props.appId || !allowance.value || capped.value || submitting.value) return;
     const grant = itemCode();
     if ('error' in grant) {
         toast.warning(grant.error);
@@ -144,21 +149,37 @@ function downloadCodes() {
                 <DialogDescription class="hidden sm:block">免费发出的卡都计进试用卡上限；给老用户送时长也在这里发，备注写明原因。</DialogDescription>
             </DialogHeader>
 
-            <div v-if="loadingAllowance || !allowance" class="flex h-32 items-center justify-center text-sm text-muted-foreground">
-                <Loader2 v-if="loadingAllowance" class="w-4 h-4 mr-2 animate-spin" />
-                {{ loadingAllowance ? '正在读取额度' : '额度暂时读不到，请关闭后重试' }}
+            <div v-if="loadingAllowance" class="flex h-32 items-center justify-center text-sm text-muted-foreground">
+                <Loader2 class="w-4 h-4 mr-2 animate-spin" />
+                正在读取额度
+            </div>
+            <div v-else-if="allowanceFailed || !allowance" data-testid="trial-card-allowance-failed" class="flex h-32 flex-col items-center justify-center gap-3 text-sm text-muted-foreground">
+                试用卡额度暂时读不到
+                <Button data-testid="trial-card-allowance-retry" variant="outline" size="sm" @click="loadAllowance">
+                    <RefreshCw class="w-3.5 h-3.5 mr-1.5" /> 重新读取
+                </Button>
             </div>
 
             <div v-else class="space-y-3">
                 <p data-testid="trial-card-allowance" class="rounded-md border border-border/60 bg-muted/20 px-3 py-2 text-xs text-muted-foreground">
-                    试用卡在外 <span class="font-semibold text-foreground">{{ allowance.live }} / {{ allowance.cap }}</span> 张，还能发
-                    <span class="font-semibold text-foreground">{{ allowance.remaining }}</span> 张；兑换期限 {{ allowance.redeem_ttl_days }} 天，过期作废。
+                    <span class="sm:hidden">
+                        在外 <span class="font-semibold text-foreground">{{ allowance.live }}/{{ allowance.cap }}</span>，还能发
+                        <span class="font-semibold text-foreground">{{ allowance.remaining }}</span> 张，{{ allowance.redeem_ttl_days }} 天内兑换
+                    </span>
+                    <span class="hidden sm:inline">
+                        试用卡在外 <span class="font-semibold text-foreground">{{ allowance.live }} / {{ allowance.cap }}</span> 张，还能发
+                        <span class="font-semibold text-foreground">{{ allowance.remaining }}</span> 张；兑换期限 {{ allowance.redeem_ttl_days }} 天，过期作废。
+                    </span>
+                </p>
+                <p v-if="capped" data-testid="trial-card-capped" class="flex items-start gap-2 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs font-medium text-warning">
+                    <AlertTriangle class="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                    试用卡在外已到上限，等已发的卡兑换或过期后再发。
                 </p>
 
                 <div class="grid gap-3 sm:grid-cols-2">
                     <div v-if="!isCoin" class="space-y-1.5">
                         <Label id="trial-card-tier-label" class="block text-xs font-bold opacity-70">每张给</Label>
-                        <Select v-model="form.tier">
+                        <Select v-model="form.tier" :disabled="capped">
                             <SelectTrigger data-testid="trial-card-tier" :class="inputClass" aria-labelledby="trial-card-tier-label">
                                 <SelectValue />
                             </SelectTrigger>
@@ -170,15 +191,15 @@ function downloadCodes() {
                     </div>
                     <div v-if="!isCoin && form.tier === TRIAL_CUSTOM_TIME_TIER" class="space-y-1.5">
                         <Label for="trial-card-minutes" class="block text-xs font-bold opacity-70">分钟数</Label>
-                        <Input id="trial-card-minutes" v-model="form.minutes" data-testid="trial-card-minutes" inputmode="numeric" :class="inputClass" />
+                        <Input id="trial-card-minutes" v-model="form.minutes" data-testid="trial-card-minutes" inputmode="numeric" :disabled="capped" :class="inputClass" />
                     </div>
                     <div v-if="isCoin" class="space-y-1.5">
                         <Label for="trial-card-coins" class="block text-xs font-bold opacity-70">每张给币</Label>
-                        <Input id="trial-card-coins" v-model="form.coins" data-testid="trial-card-coins" inputmode="numeric" :class="inputClass" />
+                        <Input id="trial-card-coins" v-model="form.coins" data-testid="trial-card-coins" inputmode="numeric" :disabled="capped" :class="inputClass" />
                     </div>
                     <div class="space-y-1.5">
                         <Label for="trial-card-count" class="block text-xs font-bold opacity-70">张数</Label>
-                        <Input id="trial-card-count" v-model="form.count" data-testid="trial-card-count" inputmode="numeric" :placeholder="`1 到 ${maxCount}`" :class="inputClass" />
+                        <Input id="trial-card-count" v-model="form.count" data-testid="trial-card-count" inputmode="numeric" :placeholder="capped ? '' : `1 到 ${maxCount}`" :disabled="capped" :class="inputClass" />
                     </div>
                 </div>
 
@@ -192,6 +213,7 @@ function downloadCodes() {
                         v-model="form.remark"
                         data-testid="trial-card-remark"
                         :maxlength="MAX_REMARK"
+                        :disabled="capped"
                         placeholder="比如：补偿某某停服两天、活动赠送"
                         :class="inputClass"
                     />
@@ -200,7 +222,7 @@ function downloadCodes() {
 
             <DialogFooter class="sm:border-t sm:pt-4">
                 <Button variant="outline" :disabled="submitting" @click="emit('update:open', false)">取消</Button>
-                <Button data-testid="trial-card-submit" :disabled="submitting || !allowance || maxCount < 1" @click="submit">
+                <Button data-testid="trial-card-submit" :disabled="submitting || !allowance || capped" @click="submit">
                     <Loader2 v-if="submitting" class="w-4 h-4 mr-2 animate-spin" />
                     发放
                 </Button>
@@ -209,7 +231,7 @@ function downloadCodes() {
     </Dialog>
 
     <Dialog v-else-if="result" :open="true" @update:open="value => { if (!value) result = null; }">
-        <DialogContent data-testid="trial-card-result" class="max-w-[560px] sm:p-6">
+        <DialogContent data-testid="trial-card-result" :dismissible="false" class="max-w-[560px] sm:p-6">
             <DialogHeader class="sm:border-b sm:pb-4">
                 <DialogTitle class="flex items-center text-success">
                     <Check class="w-5 h-5 mr-2" />

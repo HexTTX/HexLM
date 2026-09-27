@@ -17,7 +17,7 @@ const cards = [
   { id: 'card-3', index: 3, state: 'revoked', expires_at: '2026-12-27T00:00:00Z', redeemed_at: null, revoked_at: '2026-09-28T09:00:00Z', redeemed_by: null },
 ]
 
-async function mockBatchApi(page: Page) {
+async function mockBatchApi(page: Page, batchResponse: unknown = batch, cardsResponse: unknown[] = cards) {
   await mockAuthenticatedAdminSession(page)
   await page.route('**/api/**', async route => {
     const path = new URL(route.request().url()).pathname
@@ -25,8 +25,8 @@ async function mockBatchApi(page: Page) {
       '/api/install/status': { installed: true },
       '/api/v1/apps': [{ app_id: 'e2e-app', name: 'E2E App', status: 'active' }],
       '/api/v1/apps/e2e-app': { app_id: 'e2e-app', name: 'E2E App', login_mode: 'account' },
-      '/api/v1/license/cards/e2e-batch': batch,
-      '/api/v1/license/cards/e2e-batch/cards': { items: cards },
+      '/api/v1/license/cards/e2e-batch': batchResponse,
+      '/api/v1/license/cards/e2e-batch/cards': { items: cardsResponse },
     }
     await route.fulfill({ json: responses[path] ?? {} })
   })
@@ -46,12 +46,9 @@ async function centerY(locator: Locator) {
   return box!.y + box!.height / 2
 }
 
-test.beforeEach(async ({ page }) => {
-  await mockBatchApi(page)
-})
-
 for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
   test(`lays out the card batch header, summary and cards at ${viewport.width}px`, async ({ page }) => {
+    await mockBatchApi(page)
     await page.setViewportSize(viewport)
     await page.goto('/license/cards/e2e-batch')
 
@@ -59,7 +56,9 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
     await expect(page.getByTestId('card-batch-detail-order-no')).toHaveText('ORD-E2E-DETAIL-0001')
     const headerCenter = await centerY(header)
     expect(Math.abs(await centerY(header.getByTestId('card-batch-detail-back')) - headerCenter)).toBeLessThanOrEqual(1)
-    expect(Math.abs(await centerY(header.getByTestId('card-batch-detail-actions')) - headerCenter)).toBeLessThanOrEqual(1)
+    const revokeId = viewport.width >= 640 ? 'card-batch-detail-revoke' : 'card-batch-detail-revoke-mobile'
+    await expect(header.getByTestId(revokeId)).toBeVisible()
+    expect(Math.abs(await centerY(header.getByTestId(revokeId)) - headerCenter)).toBeLessThanOrEqual(1)
 
     // Summary labels in one grid row start at the same top, and every row has the same lefts.
     const labels = await page.getByTestId('card-batch-summary').locator('p.text-\\[10px\\]')
@@ -98,6 +97,49 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
       }
     }
     await expect(cardRows.nth(2).getByTestId('card-batch-card-revoke')).toHaveCount(0)
+    await expectNoPageHorizontalOverflow(page)
+  })
+}
+
+const trialBatch = cardBatchFixture({
+  id: 'e2e-batch',
+  order_no: 'ORD-E2E-TRIAL-0001',
+  source: 'trial_issue',
+  kind: 'trial',
+  product_name: '试用卡 Days',
+  grant: { kind: 'time', tier: 'Days', minutes: 1440, permanent: false, coins: 0 },
+  handler_kind: 'operator',
+  handler_name: 'E2E Admin',
+  counts: { total: 120, unused: 120 },
+})
+
+const manyCards = Array.from({ length: 120 }, (_, index) => ({
+  id: `card-${index + 1}`, index: index + 1, state: 'unused', expires_at: '2026-12-27T00:00:00Z', redeemed_at: null, revoked_at: null, redeemed_by: null,
+}))
+
+for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+  test(`pages a large trial batch and keeps its controls aligned at ${viewport.width}px`, async ({ page }) => {
+    await mockBatchApi(page, trialBatch, manyCards)
+    await page.setViewportSize(viewport)
+    await page.goto('/license/cards/e2e-batch')
+
+    await expect(page.getByTestId('card-batch-card')).toHaveCount(50)
+    const summary = page.getByTestId('card-batch-summary')
+    await expect(summary).not.toContainText('商品')
+    await expect(summary.locator('p.text-\\[10px\\]')).toHaveCount(6)
+
+    const pagination = page.getByTestId('card-batch-card-pagination')
+    await pagination.scrollIntoViewIfNeeded()
+    const previous = await pagination.getByTestId('card-batch-card-previous').boundingBox()
+    const next = await pagination.getByTestId('card-batch-card-next').boundingBox()
+    expect(previous).not.toBeNull()
+    expect(next).not.toBeNull()
+    expect(Math.abs(previous!.y - next!.y)).toBeLessThanOrEqual(0.5)
+    expect(Math.abs(previous!.height - next!.height)).toBeLessThanOrEqual(0.5)
+
+    await pagination.getByTestId('card-batch-card-next').click()
+    await expect(page.getByTestId('card-batch-card-index').first()).toHaveText('#51')
+    await expect(page.getByTestId('card-batch-card-toolbar')).toBeInViewport()
     await expectNoPageHorizontalOverflow(page)
   })
 }

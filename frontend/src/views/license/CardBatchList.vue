@@ -3,7 +3,7 @@
 import { computed, onMounted, ref, watch } from 'vue';
 import { useDebounceFn } from '@vueuse/core';
 import { useRouter } from 'vue-router';
-import { AlertTriangle, ChevronLeft, ChevronRight, CreditCard } from 'lucide-vue-next';
+import { AlertTriangle, ChevronLeft, ChevronRight, CreditCard, SearchX, TicketPlus } from 'lucide-vue-next';
 import ListEmptyState from '@/components/ListEmptyState.vue';
 import ListErrorState from '@/components/ListErrorState.vue';
 import ListLoadingState from '@/components/ListLoadingState.vue';
@@ -46,6 +46,7 @@ const loading = ref(false);
 const isRefreshing = ref(false);
 const loadError = ref('');
 const allowance = ref<TrialCardAllowance | null>(null);
+const allowanceUnavailable = ref(false);
 
 const sourceFilter = ref<CardBatchSourceFilter>('all');
 const keyword = ref('');
@@ -56,6 +57,7 @@ const helpIndex = ref<number | null>(null);
 const revokeActions = ref<InstanceType<typeof CardRevokeActions> | null>(null);
 
 const totalPages = computed(() => Math.max(1, Math.ceil(total.value / PAGE_SIZE)));
+const filtered = computed(() => sourceFilter.value !== 'all' || keyword.value.trim() !== '');
 
 const initialPrefetchAppId = appStore.currentAppId;
 const initialPrefetchedList = initialPrefetchAppId ? takeAdminRoutePrefetch('/license/cards', initialPrefetchAppId)?.list : undefined;
@@ -66,6 +68,7 @@ async function loadBatches(refresh = false) {
         batches.value = [];
         total.value = 0;
         allowance.value = null;
+        allowanceUnavailable.value = false;
         loadError.value = '';
         loading.value = false;
         isRefreshing.value = false;
@@ -91,8 +94,8 @@ async function loadBatches(refresh = false) {
         return true;
     } catch (err: unknown) {
         if (!request.isCurrent()) return false;
+        // The error card or the stale-data banner already says what went wrong; no extra toast.
         loadError.value = getErrorMessage(err, '加载卡密批次失败，请稍后重试');
-        toast.error(loadError.value);
         return false;
     } finally {
         if (request.isCurrent()) {
@@ -102,14 +105,23 @@ async function loadBatches(refresh = false) {
     }
 }
 
-// The footer's trial count is a hint; failing to read it never blocks the list.
+// The footer's trial count is a hint; failing to read it says so but never blocks the list.
 async function loadAllowance(appId: string) {
     try {
         const response = await api.get('/license/cards/allowance', { params: { app_id: appId } });
-        if (appStore.currentAppId === appId) allowance.value = response.data;
+        if (appStore.currentAppId !== appId) return;
+        allowance.value = response.data;
+        allowanceUnavailable.value = false;
     } catch {
-        if (appStore.currentAppId === appId) allowance.value = null;
+        if (appStore.currentAppId !== appId) return;
+        allowance.value = null;
+        allowanceUnavailable.value = true;
     }
+}
+
+function clearFilters() {
+    sourceFilter.value = 'all';
+    keyword.value = '';
 }
 
 async function refreshBatches() {
@@ -166,6 +178,7 @@ function openUser(userId: string) {
             :current-app-id="appStore.currentAppId"
             :total="total"
             :allowance="allowance"
+            :allowance-unavailable="allowanceUnavailable"
             :is-refreshing="isRefreshing"
             @issue="issueOpen = true"
             @lookup="lookupOpen = true"
@@ -184,7 +197,14 @@ function openUser(userId: string) {
                 <ListErrorState v-else-if="loadError && batches.length === 0" title="卡密批次暂时不可用" :message="loadError" @retry="loadBatches()" />
                 <div v-else class="space-y-4">
                     <StaleDataAlert v-if="loadError" title="当前显示的是上次成功加载的卡密批次" :message="loadError" @retry="refreshBatches" />
-                    <ListEmptyState v-if="batches.length === 0" :icon="CreditCard" message="还没有卡密批次" compact />
+                    <ListEmptyState v-if="batches.length === 0 && filtered" data-testid="card-batch-empty-filtered" :icon="SearchX" message="没有匹配的批次" compact>
+                        <Button data-testid="card-batch-clear-filters" variant="outline" size="sm" @click="clearFilters">清除筛选</Button>
+                    </ListEmptyState>
+                    <ListEmptyState v-else-if="batches.length === 0" data-testid="card-batch-empty" :icon="CreditCard" message="还没有卡密批次" compact>
+                        <Button data-testid="card-batch-empty-issue" variant="outline" size="sm" @click="issueOpen = true">
+                            <TicketPlus class="w-3.5 h-3.5 mr-1.5" /> 发试用卡
+                        </Button>
+                    </ListEmptyState>
                     <Card v-else class="app-content-panel shadow-none border-muted">
                         <CardContent class="p-0">
                             <div data-testid="card-batch-list" class="divide-y">

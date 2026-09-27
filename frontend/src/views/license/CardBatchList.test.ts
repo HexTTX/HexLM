@@ -326,6 +326,7 @@ describe('CardBatchList', () => {
 
     expect(mockedApiPost).toHaveBeenCalledWith('/license/cards/trial', { app_id: 'app-1', item_code: 'Days', count: 2, remark: '补偿停服' })
     const result = wrapper.get('[data-testid="trial-card-result"]')
+    expect(result.attributes('dismissible')).toBe('false')
     expect(result.text()).toContain('AAAAA-BBBBB-CCCCC-DDDDD')
     expect(result.text()).toContain('ORD-NEW-1')
     expect(listCalls()).toHaveLength(2)
@@ -337,6 +338,30 @@ describe('CardBatchList', () => {
 
     await buttonByText(wrapper, '我已保存，关闭').trigger('click')
     expect(wrapper.find('[data-testid="trial-card-result"]').exists()).toBe(false)
+  })
+
+  it('locks the trial form at the cap and retries a failed allowance read in place', async () => {
+    setupStores('app-1')
+    let allowanceCalls = 0
+    mockedApiGet.mockImplementation(async (url: string) => {
+      if (url === '/license/cards') return { data: { items: batches.map(item => ({ ...item })), total: 2 } }
+      allowanceCalls += 1
+      if (allowanceCalls === 2) throw { status: 500, message: 'down' }
+      return { data: { ...allowance, live: 200, remaining: 0 } }
+    })
+    const wrapper = await mountList()
+
+    await clickHeader('card-batch-issue-button')
+    expect(wrapper.find('[data-testid="trial-card-allowance-failed"]').exists()).toBe(true)
+    expect(toast.error).not.toHaveBeenCalled()
+
+    await wrapper.get('[data-testid="trial-card-allowance-retry"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-testid="trial-card-capped"]').text()).toContain('试用卡在外已到上限')
+    for (const id of ['trial-card-count', 'trial-card-remark']) {
+      expect(wrapper.get(`[data-testid="${id}"]`).attributes('disabled')).toBeDefined()
+    }
+    expect(wrapper.get('[data-testid="trial-card-submit"]').attributes('disabled')).toBeDefined()
   })
 
   it('issues custom minutes on a timed line and coins on a coin line', async () => {
@@ -378,7 +403,7 @@ describe('CardBatchList', () => {
     })
 
     await clickHeader('card-batch-lookup-button')
-    mockedApiPost.mockRejectedValueOnce({ response: { status: 404, data: { error: '没有找到这张卡' } } })
+    mockedApiPost.mockRejectedValueOnce({ status: 404, message: '没有找到这张卡' })
     await wrapper.get('[data-testid="card-lookup-code"]').setValue('wrong')
     await wrapper.get('form').trigger('submit')
     await flushPromises()
@@ -408,15 +433,112 @@ describe('CardBatchList', () => {
     expect(routerMocks.push).toHaveBeenCalledWith('/license/cards/batch-trial')
   })
 
+  it('tells an empty filter result apart from a line without batches', async () => {
+    setupStores('app-1')
+    mockResponses([])
+    const wrapper = await mountList()
+
+    expect(wrapper.get('[data-testid="card-batch-empty"]').text()).toContain('还没有卡密批次')
+    expect(wrapper.find('[data-testid="card-batch-empty-filtered"]').exists()).toBe(false)
+    await wrapper.get('[data-testid="card-batch-empty-issue"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="trial-card-issue-dialog"]').exists()).toBe(true)
+    await buttonByText(wrapper, '取消').trigger('click')
+
+    await wrapper.get('[data-testid="card-batch-source-filter-wholesale"]').trigger('click')
+    await wrapper.get('[data-testid="card-batch-search-input"]').setValue('ORD-NONE')
+    await flushPromises()
+    expect(wrapper.get('[data-testid="card-batch-empty-filtered"]').text()).toContain('没有匹配的批次')
+    expect(wrapper.find('[data-testid="card-batch-empty"]').exists()).toBe(false)
+
+    await wrapper.get('[data-testid="card-batch-clear-filters"]').trigger('click')
+    await flushPromises()
+    expect(lastListConfig()).toEqual({ params: { app_id: 'app-1', page: 1, page_size: 20 } })
+    expect(wrapper.get<HTMLInputElement>('[data-testid="card-batch-search-input"]').element.value).toBe('')
+  })
+
+  it('says the trial allowance is unavailable instead of hiding it', async () => {
+    setupStores('app-1')
+    mockedApiGet.mockImplementation(async (url: string) => {
+      if (url === '/license/cards') return { data: { items: batches.map(item => ({ ...item })), total: 2 } }
+      throw { status: 500, message: 'down' }
+    })
+    const wrapper = await mountList()
+
+    expect(rows(wrapper)).toHaveLength(2)
+    expect(document.querySelector('[data-testid="card-batch-footer-allowance"]')?.textContent?.trim()).toContain('试用卡额度暂不可用')
+  })
+
+  it('styles every batch source the same and tells them apart by text only', async () => {
+    setupStores('app-1')
+    const wrapper = await mountList()
+
+    const badges = wrapper.findAll('[data-testid="card-batch-source"]')
+    expect(badges.map(badge => badge.text())).toEqual(['试用', '批发'])
+    expect(new Set(badges.map(badge => badge.classes().join(' '))).size).toBe(1)
+    expect(badges[0]?.classes().some(name => /warning|success|destructive|primary/.test(name))).toBe(false)
+  })
+
+  it('drops a lookup result once the number is edited, retries failures in place and never revokes expired cards', async () => {
+    setupStores('app-1')
+    const wrapper = await mountList()
+    const card = (state: string) => ({
+      data: {
+        card: { id: 'card-1', index: 1, state, expires_at: '2026-10-05T00:00:00Z', redeemed_at: null, revoked_at: null, redeemed_by: null },
+        batch: batches[0]
+      }
+    })
+
+    await clickHeader('card-batch-lookup-button')
+    mockedApiPost.mockResolvedValueOnce(card('unused'))
+    await wrapper.get('[data-testid="card-lookup-code"]').setValue('aaaaa-bbbbb-ccccc-ddddd')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="card-lookup-revoke"]').exists()).toBe(true)
+
+    await wrapper.get('[data-testid="card-lookup-code"]').setValue('eeeee-fffff-ggggg-hhhhh')
+    expect(wrapper.find('[data-testid="card-lookup-result"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="card-lookup-revoke"]').exists()).toBe(false)
+
+    mockedApiPost.mockRejectedValueOnce({ status: 500, message: 'down' })
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="card-lookup-failed"]').exists()).toBe(true)
+    expect(toast.error).not.toHaveBeenCalled()
+
+    mockedApiPost.mockResolvedValueOnce(card('expired'))
+    await wrapper.get('[data-testid="card-lookup-retry"]').trigger('click')
+    await flushPromises()
+    expect(mockedApiPost).toHaveBeenLastCalledWith('/license/cards/lookup', { app_id: 'app-1', code: 'eeeee-fffff-ggggg-hhhhh' })
+    expect(wrapper.get('[data-testid="card-lookup-state"]').text()).toBe('过期')
+    expect(wrapper.find('[data-testid="card-lookup-revoke"]').exists()).toBe(false)
+  })
+
+  it('keeps the old batches with one banner when a refresh fails', async () => {
+    setupStores('app-1')
+    const wrapper = await mountList()
+    mockedApiGet.mockImplementation(async (url: string) => {
+      if (url === '/license/cards') throw { status: 500, message: '服务不可用' }
+      return { data: allowance }
+    })
+
+    await wrapper.findComponent({ name: 'CardBatchListToolbar' }).vm.$emit('refresh')
+    await flushPromises()
+
+    expect(rows(wrapper)).toHaveLength(2)
+    expect(wrapper.text()).toContain('当前显示的是上次成功加载的卡密批次')
+    expect(toast.error).not.toHaveBeenCalled()
+  })
+
   it('shows the error state when batches fail to load', async () => {
     setupStores('app-1')
     mockedApiGet.mockImplementation(async (url: string) => {
-      if (url === '/license/cards') throw { response: { data: { error: '服务不可用' } } }
+      if (url === '/license/cards') throw { status: 500, message: '服务不可用' }
       return { data: allowance }
     })
     const wrapper = await mountList()
 
-    expect(toast.error).toHaveBeenCalled()
+    expect(toast.error).not.toHaveBeenCalled()
     expect(wrapper.text()).toContain('卡密批次暂时不可用')
     expect(rows(wrapper)).toHaveLength(0)
   })

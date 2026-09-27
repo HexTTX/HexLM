@@ -1,8 +1,8 @@
 <script setup lang="ts">
 // CardBatchDetail: one batch and each of its cards, without their numbers.
-import { computed, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { ArrowLeft, Ban, CreditCard, Layers, MoreHorizontal } from 'lucide-vue-next';
+import { ArrowLeft, Ban, ChevronLeft, ChevronRight, CreditCard, Layers } from 'lucide-vue-next';
 import FilterTabs from '@/components/FilterTabs.vue';
 import ListEmptyState from '@/components/ListEmptyState.vue';
 import ListErrorState from '@/components/ListErrorState.vue';
@@ -10,7 +10,6 @@ import ListLoadingState from '@/components/ListLoadingState.vue';
 import { Badge } from '@/components/ui/badge';
 import { Button, TooltipButton } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, TooltipDropdownMenuTriggerButton } from '@/components/ui/dropdown-menu';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import api from '@/lib/axios';
@@ -25,7 +24,7 @@ import {
     type CardState,
     type CardStateFilter,
 } from '@/types/cardBatch';
-import { getErrorMessage } from '@/utils/errors';
+import { getErrorMessage, getErrorStatus } from '@/utils/errors';
 import { formatDateTime } from '@/utils/formatters';
 import CardBatchCounts from './components/CardBatchCounts.vue';
 import CardBatchSourceBadge from './components/CardBatchSourceBadge.vue';
@@ -53,6 +52,13 @@ const stateClasses: Record<CardState, string> = {
     revoked: 'bg-destructive/10 text-destructive',
 };
 
+// A batch holds up to a thousand cards; the page shows them fifty at a time.
+const CARD_PAGE_SIZE = 50;
+
+const cardPage = ref(1);
+const cardToolbar = ref<HTMLElement | null>(null);
+const cardPages = computed(() => Math.max(1, Math.ceil((cards.value?.length ?? 0) / CARD_PAGE_SIZE)));
+const pagedCards = computed(() => (cards.value ?? []).slice((cardPage.value - 1) * CARD_PAGE_SIZE, cardPage.value * CARD_PAGE_SIZE));
 const revocable = computed(() => batch.value !== null && batch.value.counts.revoked < batch.value.counts.total);
 const selectTriggerClass = 'app-control-panel h-9 w-full border-muted/70 px-3 text-xs shadow-none hover:border-primary/30 hover:bg-muted/40 sm:hidden';
 
@@ -65,7 +71,8 @@ const summaryRows = computed(() => {
     return [
         { label: '每张给', value: cardBatchGrantText(value) },
         { label: '卡的种类', value: value.kind === 'trial' ? '试用卡' : '付费卡' },
-        { label: '商品', value: value.product_name || '—' },
+        // A trial batch has no product; its order name only repeats the grant as an internal code.
+        ...(value.source === 'trial_issue' ? [] : [{ label: '商品', value: value.product_name || '—' }]),
         { label: '兑换期限', value: value.expires_at ? formatDateTime(value.expires_at) : '—' },
         { label: '经手人', value: handler },
         { label: '创建时间', value: formatDateTime(value.created_at) },
@@ -80,7 +87,7 @@ async function loadBatch() {
     try {
         batch.value = (await api.get(basePath.value)).data;
     } catch (err: unknown) {
-        const status = (err as { response?: { status?: number } }).response?.status;
+        const status = getErrorStatus(err);
         if (status === 404 || status === 403) {
             notFound.value = true;
         } else {
@@ -91,12 +98,15 @@ async function loadBatch() {
     }
 }
 
-async function loadCards() {
+// keepPage leaves the admin on the page they were reading, for a reload after a revocation.
+async function loadCards(keepPage = false) {
     cardsError.value = '';
     cards.value = null;
+    if (!keepPage) cardPage.value = 1;
     try {
         const params = stateFilter.value === 'all' ? {} : { state: stateFilter.value };
         cards.value = (await api.get(`${basePath.value}/cards`, { params })).data.items || [];
+        cardPage.value = Math.min(cardPage.value, cardPages.value);
     } catch (err: unknown) {
         cardsError.value = getErrorMessage(err, '加载卡片失败，请稍后重试');
     }
@@ -128,9 +138,15 @@ function cardTimeText(card: CardBatchCard): string {
     return card.redeemed_at ? `兑换 ${formatDateTime(card.redeemed_at)}` : `期限 ${formatDateTime(card.expires_at, 'date')}`;
 }
 
+// Paging from the bottom of the list brings the next page's first card into view.
+function goToCardPage(target: number) {
+    cardPage.value = Math.min(Math.max(target, 1), cardPages.value);
+    void nextTick(() => cardToolbar.value?.scrollIntoView?.({ block: 'start' }));
+}
+
 function onRevoked() {
     void loadBatch();
-    void loadCards();
+    void loadCards(true);
 }
 </script>
 
@@ -154,16 +170,27 @@ function onRevoked() {
                     </div>
                     <CardBatchCounts :counts="batch.counts" class="mt-1" />
                 </div>
-                <DropdownMenu v-if="revocable">
-                    <TooltipDropdownMenuTriggerButton data-testid="card-batch-detail-actions" label="更多操作" class="h-8 w-8">
-                        <MoreHorizontal class="w-4 h-4" />
-                    </TooltipDropdownMenuTriggerButton>
-                    <DropdownMenuContent align="end">
-                        <DropdownMenuItem data-testid="card-batch-detail-revoke" class="text-destructive focus:text-destructive" @click="revokeActions?.revokeBatch(batch)">
-                            <Ban class="w-4 h-4 mr-2" /> 吊销整批
-                        </DropdownMenuItem>
-                    </DropdownMenuContent>
-                </DropdownMenu>
+                <template v-if="revocable">
+                    <Button
+                        data-testid="card-batch-detail-revoke"
+                        variant="outline"
+                        size="sm"
+                        class="hidden h-8 shrink-0 text-xs text-destructive hover:text-destructive sm:inline-flex"
+                        @click="revokeActions?.revokeBatch(batch)"
+                    >
+                        <Ban class="w-3.5 h-3.5 mr-1.5" /> 吊销整批
+                    </Button>
+                    <TooltipButton
+                        data-testid="card-batch-detail-revoke-mobile"
+                        label="吊销整批"
+                        variant="outline"
+                        size="icon"
+                        class="h-8 w-8 shrink-0 text-destructive hover:text-destructive sm:hidden"
+                        @click="revokeActions?.revokeBatch(batch)"
+                    >
+                        <Ban class="w-4 h-4" />
+                    </TooltipButton>
+                </template>
             </div>
 
             <div class="-mx-3 min-h-0 flex-1 space-y-3 overflow-y-auto px-3 md:-mx-4 md:space-y-4 md:px-4">
@@ -176,7 +203,7 @@ function onRevoked() {
                     </CardContent>
                 </Card>
 
-                <div data-testid="card-batch-card-toolbar" class="flex items-center gap-2">
+                <div ref="cardToolbar" data-testid="card-batch-card-toolbar" class="flex items-center gap-2">
                     <Label id="card-batch-state-filter-label" class="sr-only">筛选卡片状态</Label>
                     <Select v-model="stateFilter">
                         <SelectTrigger data-testid="card-batch-state-filter-select" :class="selectTriggerClass" aria-labelledby="card-batch-state-filter-label">
@@ -196,14 +223,16 @@ function onRevoked() {
                     />
                 </div>
 
-                <ListErrorState v-if="cardsError" title="卡片暂时不可用" :message="cardsError" @retry="loadCards" />
+                <ListErrorState v-if="cardsError" title="卡片暂时不可用" :message="cardsError" @retry="loadCards()" />
                 <ListLoadingState v-else-if="!cards" />
-                <ListEmptyState v-else-if="cards.length === 0" :icon="CreditCard" message="没有这种状态的卡" compact />
+                <ListEmptyState v-else-if="cards.length === 0" data-testid="card-batch-cards-empty" :icon="CreditCard" message="没有这种状态的卡" compact>
+                    <Button v-if="stateFilter !== 'all'" data-testid="card-batch-show-all" variant="outline" size="sm" @click="stateFilter = 'all'">看全部卡片</Button>
+                </ListEmptyState>
                 <Card v-else class="app-content-panel shadow-none border-muted">
                     <CardContent class="p-0">
                         <div data-testid="card-batch-cards" class="divide-y">
                             <div
-                                v-for="card in cards"
+                                v-for="card in pagedCards"
                                 :key="card.id"
                                 data-testid="card-batch-card"
                                 class="grid grid-cols-[48px_minmax(0,1fr)_32px] items-center gap-x-3 gap-y-1 px-3 py-2.5 text-sm lg:grid-cols-[64px_96px_minmax(200px,1.5fr)_160px_160px_56px] lg:items-stretch lg:gap-0 lg:divide-x lg:divide-border/60 lg:px-0 lg:py-0"
@@ -250,6 +279,19 @@ function onRevoked() {
                         </div>
                     </CardContent>
                 </Card>
+
+                <div v-if="cards && cardPages > 1" data-testid="card-batch-card-pagination" class="flex flex-col gap-2 text-sm sm:flex-row sm:items-center sm:justify-between">
+                    <span class="text-muted-foreground">第 {{ (cardPage - 1) * CARD_PAGE_SIZE + 1 }}–{{ Math.min(cardPage * CARD_PAGE_SIZE, cards.length) }} 张，共 {{ cards.length }} 张</span>
+                    <div class="flex items-center space-x-2">
+                        <Button data-testid="card-batch-card-previous" variant="outline" size="sm" aria-label="上一页" :disabled="cardPage <= 1" @click="goToCardPage(cardPage - 1)">
+                            <ChevronLeft class="w-4 h-4" />
+                        </Button>
+                        <span>{{ cardPage }} / {{ cardPages }}</span>
+                        <Button data-testid="card-batch-card-next" variant="outline" size="sm" aria-label="下一页" :disabled="cardPage >= cardPages" @click="goToCardPage(cardPage + 1)">
+                            <ChevronRight class="w-4 h-4" />
+                        </Button>
+                    </div>
+                </div>
             </div>
         </template>
     </div>

@@ -86,16 +86,21 @@ type EndUserProfile struct {
 	LevelPoints       int64                     `json:"level_points"`
 	PromoOptOut       bool                      `json:"promo_opt_out"`
 	Hold              *models.EnforcementRecord `json:"hold"`
+	// ActiveEditionName names the edition the identity holds, so the page never shows a raw ID.
+	ActiveEditionName *string `json:"active_edition_name"`
 }
 
-// EndUserRedemption is one card the identity redeemed. The card number is never shown again.
+// EndUserRedemption is one card the identity redeemed, with the batch it came from and what it
+// granted. The card number is never shown again.
 type EndUserRedemption struct {
-	RedeemCodeID string     `json:"id"`
-	Kind         string     `json:"kind"`
-	RedeemedAt   *time.Time `json:"redeemed_at"`
-	OrderNo      string     `json:"order_no"`
-	ProductName  string     `json:"product_name"`
-	Source       string     `json:"source"`
+	RedeemCodeID string          `json:"id"`
+	PurchaseID   string          `json:"purchase_id"`
+	Kind         string          `json:"kind"`
+	RedeemedAt   *time.Time      `json:"redeemed_at"`
+	OrderNo      string          `json:"order_no"`
+	ProductName  string          `json:"product_name"`
+	Source       string          `json:"source"`
+	Grant        *CardBatchGrant `json:"grant"`
 }
 
 // EndUserSession is one terminal session of the identity.
@@ -403,6 +408,10 @@ func (s *EndUserAdminService) Profile(appID, endUserID string, now time.Time) (*
 		return nil, err
 	}
 	credential := identity.Credential
+	editionName, err := s.editionName(appID, identity.Entitlement.ActiveEditionID)
+	if err != nil {
+		return nil, err
+	}
 	return &EndUserProfile{
 		EndUserListItem:   endUserListItem(identity.EndUser, credential, identity.Entitlement, hold != nil, now),
 		OrganizationID:    credential.OrganizationID,
@@ -411,7 +420,24 @@ func (s *EndUserAdminService) Profile(appID, endUserID string, now time.Time) (*
 		LevelPoints:       identity.EndUser.LevelPoints,
 		PromoOptOut:       identity.EndUser.PromoOptOut,
 		Hold:              hold,
+		ActiveEditionName: editionName,
 	}, nil
+}
+
+// editionName looks up the name of an edition of the line; a deleted edition has no name.
+func (s *EndUserAdminService) editionName(appID string, editionID *string) (*string, error) {
+	if editionID == nil || *editionID == "" {
+		return nil, nil
+	}
+	var edition models.Edition
+	err := s.db.Select("name").Where("app_id = ? AND edition_id = ?", appID, *editionID).Take(&edition).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &edition.Name, nil
 }
 
 // Redemptions lists the cards the identity redeemed, newest first, with the order each came from.
@@ -428,7 +454,8 @@ func (s *EndUserAdminService) Redemptions(appID, endUserID string) ([]EndUserRed
 	orders := map[string]models.Order{}
 	if len(purchaseIDs) > 0 {
 		var found []models.Order
-		if err := s.db.Select("order_id", "order_no", "product_name", "source").
+		if err := s.db.Select("order_id", "order_no", "product_name", "source", "product_type", "card_usage_type",
+			"time_value", "points_value", "is_permanent", "is_unlimited_points").
 			Where("order_id IN ?", purchaseIDs).Find(&found).Error; err != nil {
 			return nil, err
 		}
@@ -438,11 +465,15 @@ func (s *EndUserAdminService) Redemptions(appID, endUserID string) ([]EndUserRed
 	}
 	redemptions := make([]EndUserRedemption, 0, len(cards))
 	for _, card := range cards {
-		order := orders[card.PurchaseID]
-		redemptions = append(redemptions, EndUserRedemption{
-			RedeemCodeID: card.RedeemCodeID, Kind: card.Kind, RedeemedAt: card.RedeemedAt,
-			OrderNo: order.OrderNo, ProductName: order.ProductName, Source: order.Source,
-		})
+		order, found := orders[card.PurchaseID]
+		redemption := EndUserRedemption{
+			RedeemCodeID: card.RedeemCodeID, PurchaseID: card.PurchaseID, Kind: card.Kind, RedeemedAt: card.RedeemedAt,
+			OrderNo: order.OrderNo, ProductName: order.ProductName, Source: cardBatchSource(order.Source),
+		}
+		if found {
+			redemption.Grant = cardBatchGrant(&order)
+		}
+		redemptions = append(redemptions, redemption)
 	}
 	return redemptions, nil
 }

@@ -129,7 +129,10 @@ func TestEndUserProfileRedemptionsAndSessions(t *testing.T) {
 	_, err := NewEnforcementService(db).Hold("line-1", id, identityTestNow)
 	require.NoError(t, err)
 
-	require.NoError(t, db.Create(&models.Order{OrderID: "order-1", OrderNo: "ORD-1", AppID: "line-1", ProductName: "Month", Source: "shop", Status: models.OrderStatusDelivered}).Error)
+	require.NoError(t, db.Create(&models.Order{
+		OrderID: "order-1", OrderNo: "ORD-1", AppID: "line-1", ProductName: "Month", Source: "shop", Status: models.OrderStatusDelivered,
+		ProductType: models.ProductTypeTime, TimeValue: 30 * 24 * 60,
+	}).Error)
 	redeemedAt := identityTestNow.Add(-time.Hour)
 	require.NoError(t, db.Create(&models.RedeemCode{
 		RedeemCodeID: "card-1", PurchaseID: "order-1", AppID: "line-1", CodeHash: "hash-card-1", Kind: models.RedeemCodeKindPaid,
@@ -146,12 +149,17 @@ func TestEndUserProfileRedemptionsAndSessions(t *testing.T) {
 	require.NotNil(t, profile.Hold)
 	require.True(t, profile.HasPassword)
 	require.Equal(t, "carol", *profile.UserName)
+	require.Nil(t, profile.ActiveEditionName, "no edition, no name")
 	_, err = service.Profile("line-2", id, identityTestNow)
 	require.ErrorIs(t, err, ErrEndUserNotFound)
 
 	redemptions, err := service.Redemptions("line-1", id)
 	require.NoError(t, err)
-	require.Equal(t, []EndUserRedemption{{RedeemCodeID: "card-1", Kind: models.RedeemCodeKindPaid, RedeemedAt: redemptions[0].RedeemedAt, OrderNo: "ORD-1", ProductName: "Month", Source: "shop"}}, redemptions)
+	require.Equal(t, []EndUserRedemption{{
+		RedeemCodeID: "card-1", PurchaseID: "order-1", Kind: models.RedeemCodeKindPaid, RedeemedAt: redemptions[0].RedeemedAt,
+		OrderNo: "ORD-1", ProductName: "Month", Source: "shop",
+		Grant: &CardBatchGrant{Kind: GrantTime, Tier: models.TimeTierMonth, Minutes: 30 * 24 * 60},
+	}}, redemptions)
 
 	enforcements, err := service.Enforcements("line-1", id)
 	require.NoError(t, err)
@@ -280,4 +288,24 @@ func TestEraseDeletesTheIdentityAndUnlinksSharedFacts(t *testing.T) {
 	require.NoError(t, db.Take(&record).Error)
 	require.Nil(t, record.EndUserID)
 	require.ErrorIs(t, service.Erase("line-1", id, identityTestNow), ErrEndUserNotFound)
+}
+
+func TestEndUserProfileNamesTheActiveEdition(t *testing.T) {
+	db := setupEndUserAdminTestDB(t)
+	require.NoError(t, db.AutoMigrate(&models.Edition{}))
+	require.NoError(t, db.Create(&models.Edition{EditionID: "edition-pro", AppID: "line-1", Rank: 1, Code: "PRO", Name: "专业版", Kind: "tier"}).Error)
+	editionID := "edition-pro"
+	id := endUserFixture(t, db, CreateEndUserInput{Mode: models.EndUserModeOAuthID}, func(entitlement *models.Entitlement) {
+		entitlement.ActiveEditionID = &editionID
+	})
+
+	profile, err := NewEndUserAdminService(db).Profile("line-1", id, identityTestNow)
+	require.NoError(t, err)
+	require.Equal(t, "专业版", *profile.ActiveEditionName)
+
+	gone := "edition-deleted"
+	require.NoError(t, db.Model(&models.Entitlement{}).Where("end_user_id = ?", id).Update("active_edition_id", gone).Error)
+	profile, err = NewEndUserAdminService(db).Profile("line-1", id, identityTestNow)
+	require.NoError(t, err)
+	require.Nil(t, profile.ActiveEditionName, "a deleted edition has no name to show")
 }

@@ -25,6 +25,49 @@ import DialogScrollContent from './DialogScrollContent.vue'
 const scrollContentPath = resolve(process.cwd(), 'src/components/ui/dialog/DialogScrollContent.vue')
 
 describe('DialogContent', () => {
+  async function mountProbe(dismissible: boolean | undefined) {
+    const closes: boolean[] = []
+    const wrapper = mount({
+      components: { DialogRoot, DialogContent, DialogDescription, DialogTitle },
+      setup: () => ({ dismissible, onUpdate: (open: boolean) => closes.push(open) }),
+      template: `
+        <DialogRoot :open="true" @update:open="onUpdate">
+          <DialogContent data-testid="dismiss-probe" :dismissible="dismissible">
+            <DialogTitle>Probe title</DialogTitle>
+            <DialogDescription>Probe description</DialogDescription>
+          </DialogContent>
+        </DialogRoot>
+      `
+    }, { attachTo: document.body })
+    await wrapper.vm.$nextTick()
+    return { wrapper, closes }
+  }
+
+  it('closes on Escape and shows the close button by default', async () => {
+    const { wrapper, closes } = await mountProbe(undefined)
+
+    const probe = document.querySelector('[data-testid="dismiss-probe"]')
+    expect(probe?.querySelector('.sr-only')?.textContent).toBe('Close')
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+    await wrapper.vm.$nextTick()
+    expect(closes).toEqual([false])
+
+    wrapper.unmount()
+  })
+
+  it('stays open on Escape without a close button when it is not dismissible', async () => {
+    const { wrapper, closes } = await mountProbe(false)
+
+    const probe = document.querySelector('[data-testid="dismiss-probe"]')
+    expect(probe).not.toBeNull()
+    expect(probe?.querySelector('.sr-only')).toBeNull()
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+    await wrapper.vm.$nextTick()
+    expect(closes).toEqual([])
+
+    wrapper.unmount()
+  })
+
   it('forwards non-prop attributes to the inner dialog content element', async () => {
     const wrapper = mount({
       components: { DialogRoot, DialogContent, DialogDescription, DialogTitle },

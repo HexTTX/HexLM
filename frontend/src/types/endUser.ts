@@ -1,3 +1,5 @@
+import type { CardBatchGrant } from '@/types/cardBatch';
+
 /** How an identity signs in; fixed when the identity is created. */
 export type EndUserMode = 'account' | 'onecard' | 'hardkey' | 'oauthid';
 
@@ -91,10 +93,13 @@ export interface EndUserProfile extends EndUserListItem {
     level_points: number;
     promo_opt_out: boolean;
     hold: EndUserHold | null;
+    active_edition_name: string | null;
 }
 
 export interface EndUserRedemption {
     id: string;
+    purchase_id: string;
+    grant: CardBatchGrant | null;
     kind: 'paid' | 'trial';
     redeemed_at: string | null;
     order_no: string;

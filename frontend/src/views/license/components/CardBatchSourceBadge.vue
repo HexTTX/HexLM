@@ -1,22 +1,16 @@
 <script setup lang="ts">
-// CardBatchSourceBadge: which road a batch came by — shop, wholesale or a trial issue.
+// CardBatchSourceBadge: which road a batch came by. The source is a category, not a state, so every
+// source shares one neutral style and only the text differs.
 import { Badge } from '@/components/ui/badge';
-import { cn } from '@/lib/utils';
 import { CARD_BATCH_SOURCE_LABELS, type CardBatchSource } from '@/types/cardBatch';
 
 defineProps<{
     source: CardBatchSource;
 }>();
-
-const sourceClasses: Record<CardBatchSource, string> = {
-    shop: 'border-border/70 text-muted-foreground',
-    wholesale: 'border-warning/30 text-warning',
-    trial_issue: 'border-primary/30 text-primary',
-};
 </script>
 
 <template>
-    <Badge data-testid="card-batch-source" variant="outline" :class="cn('h-5 shrink-0 text-[10px]', sourceClasses[source])">
+    <Badge data-testid="card-batch-source" variant="outline" class="h-5 shrink-0 border-border/70 text-[10px] text-muted-foreground">
         {{ CARD_BATCH_SOURCE_LABELS[source] }}
     </Badge>
 </template>

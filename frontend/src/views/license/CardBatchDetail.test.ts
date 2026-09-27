@@ -208,8 +208,70 @@ describe('CardBatchDetail', () => {
     expect(mockedApiPost).toHaveBeenCalledWith('/license/cards/batch-1/revoke', { confirm: 'ORD-SHOP-1' })
   })
 
+  it('shows the product only for sold batches, not for trial issues', async () => {
+    const wrapper = await mountDetail()
+    expect(wrapper.get('[data-testid="card-batch-summary"]').text()).toContain('商品')
+
+    mounted.splice(0).forEach(item => item.unmount())
+    mockedApiGet.mockImplementation(async (url: string) => {
+      if (url === '/license/cards/batch-1') {
+        return { data: { ...batch, source: 'trial_issue', kind: 'trial', product_name: '试用卡 Time-Cstm:90', grant: { kind: 'time', tier: 'Time-Cstm', minutes: 90, permanent: false, coins: 0 } } }
+      }
+      return { data: { items: cards } }
+    })
+    const trial = await mountDetail()
+    const summary = trial.get('[data-testid="card-batch-summary"]').text()
+    expect(summary).not.toContain('商品')
+    expect(summary).not.toContain('Time-Cstm')
+    expect(summary).toContain('90 分钟')
+  })
+
+  it('offers the whole batch again when a state filter finds no card', async () => {
+    const wrapper = await mountDetail()
+
+    await wrapper.get('[data-testid="card-batch-state-filter-expired"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-testid="card-batch-cards-empty"]').text()).toContain('没有这种状态的卡')
+    await wrapper.get('[data-testid="card-batch-show-all"]').trigger('click')
+    await flushPromises()
+    expect(mockedApiGet).toHaveBeenLastCalledWith('/license/cards/batch-1/cards', { params: {} })
+    expect(wrapper.findAll('[data-testid="card-batch-card"]')).toHaveLength(3)
+  })
+
+  it('pages through a large batch fifty cards at a time', async () => {
+    const many: CardBatchCard[] = Array.from({ length: 120 }, (_, index) => ({
+      id: `card-${index + 1}`, index: index + 1, state: 'unused', expires_at: '2026-12-27T00:00:00Z', redeemed_at: null, revoked_at: null, redeemed_by: null
+    }))
+    mockedApiGet.mockImplementation(async (url: string) => {
+      if (url === '/license/cards/batch-1') return { data: { ...batch, counts: { total: 120, unused: 120, redeemed: 0, expired: 0, revoked: 0 } } }
+      return { data: { items: many } }
+    })
+    const wrapper = await mountDetail()
+    const indexes = () => wrapper.findAll('[data-testid="card-batch-card-index"]').map(item => item.text())
+
+    expect(indexes()).toHaveLength(50)
+    expect(indexes()[0]).toBe('#1')
+    await wrapper.get('[data-testid="card-batch-card-next"]').trigger('click')
+    await wrapper.get('[data-testid="card-batch-card-next"]').trigger('click')
+    expect(indexes()).toEqual(['#101', '#102', '#103', '#104', '#105', '#106', '#107', '#108', '#109', '#110', '#111', '#112', '#113', '#114', '#115', '#116', '#117', '#118', '#119', '#120'])
+    expect(wrapper.get('[data-testid="card-batch-card-pagination"]').text()).toContain('第 101–120 张，共 120 张')
+    expect(wrapper.get('[data-testid="card-batch-card-next"]').attributes('disabled')).toBeDefined()
+    expect(getCalls().filter(url => url.endsWith('/cards'))).toHaveLength(1)
+  })
+
+  it('hides the batch revoke once every card is revoked', async () => {
+    mockedApiGet.mockImplementation(async (url: string) => {
+      if (url === '/license/cards/batch-1') return { data: { ...batch, counts: { total: 3, unused: 0, redeemed: 0, expired: 0, revoked: 3 } } }
+      return { data: { items: cards } }
+    })
+    const wrapper = await mountDetail()
+
+    expect(wrapper.find('[data-testid="card-batch-detail-revoke"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="card-batch-detail-revoke-mobile"]').exists()).toBe(false)
+  })
+
   it('shows the not-found state and goes back to the list', async () => {
-    mockedApiGet.mockRejectedValueOnce({ response: { status: 404, data: { error: '批次不存在' } } })
+    mockedApiGet.mockRejectedValueOnce({ status: 404, message: '批次不存在' })
     const wrapper = await mountDetail()
 
     expect(wrapper.text()).toContain('批次不存在')

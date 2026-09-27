@@ -17,6 +17,7 @@ const props = defineProps<{
     currentAppId: string | null;
     total: number;
     allowance: TrialCardAllowance | null;
+    allowanceUnavailable: boolean;
     isRefreshing: boolean;
 }>();
 
@@ -109,6 +110,9 @@ const selectTriggerClass = 'app-control-panel h-9 shrink-0 border-muted/70 px-3 
             {{ sourceLabel }} <span class="font-bold text-foreground">{{ total }}</span> 批
             <span v-if="allowance" data-testid="card-batch-footer-allowance" class="hidden sm:inline">
                 <span class="mx-1 text-muted-foreground/40">·</span>试用卡在外 <span class="font-bold text-foreground">{{ allowance.live }} / {{ allowance.cap }}</span>
+            </span>
+            <span v-else-if="allowanceUnavailable" data-testid="card-batch-footer-allowance" class="hidden sm:inline">
+                <span class="mx-1 text-muted-foreground/40">·</span>试用卡额度暂不可用
             </span>
         </span>
     </Teleport>

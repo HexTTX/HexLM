@@ -13,6 +13,11 @@ import { getErrorMessage } from '@/utils/errors';
 
 const RECLAIM_NOTICE = '没兑换的当场作废，再拿去兑换会被拒绝；已兑换的扣回这张卡给的时长或币，最多扣到零。';
 
+// Each notice has a phone wording that fits one or two short lines and keeps what gets taken back.
+const cardNotice = computed(() => cardTarget.value?.card.state === 'redeemed'
+    ? { full: '这张卡已兑换，吊销会扣回它给的时长或币，最多扣到零。', short: '已兑换：吊销会扣回时长或币，扣到零为止。' }
+    : { full: '这张卡还没兑换，吊销后当场作废，再拿去兑换会被拒绝。', short: '吊销后当场作废，不能再兑换。' });
+
 const emit = defineEmits<{
     revoked: [result: CardRevokeResult];
 }>();
@@ -80,6 +85,7 @@ function confirmCard() {
         title="吊销整批"
         :description="`订单 ${batchTarget.order_no}`"
         :notice="`这一批还没吊销的 ${batchTarget.counts.total - batchTarget.counts.revoked} 张全部吊销。${RECLAIM_NOTICE}`"
+        :notice-short="`剩下 ${batchTarget.counts.total - batchTarget.counts.revoked} 张全部吊销：未兑作废，已兑扣回时长或币。`"
         confirm-text="吊销整批"
         confirm-variant="destructive"
         :icon="Ban"
@@ -110,7 +116,8 @@ function confirmCard() {
         :open="true"
         title="吊销这张卡"
         :description="`订单 ${cardTarget.batch.order_no} 的第 ${cardTarget.card.index} 张`"
-        :notice="RECLAIM_NOTICE"
+        :notice="cardNotice.full"
+        :notice-short="cardNotice.short"
         confirm-text="吊销"
         confirm-variant="destructive"
         :icon="Ban"

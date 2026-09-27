@@ -2,7 +2,7 @@
 // EndUserActions: the confirm dialogs and requests behind every action on an identity.
 import { computed, ref, type Component } from 'vue';
 import { useClipboard } from '@vueuse/core';
-import { Check, Copy, KeyRound, Loader2, Lock, LockOpen, RefreshCw, Trash2, Usb } from 'lucide-vue-next';
+import { Check, Copy, Download, KeyRound, Loader2, Lock, LockOpen, RefreshCw, Trash2, Usb } from 'lucide-vue-next';
 import ActionConfirmDialog from '@/components/ActionConfirmDialog.vue';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -12,16 +12,18 @@ import { useToast } from '@/composables/useToast';
 import api from '@/lib/axios';
 import { dialogInputClass } from '@/lib/dialogFormStyles';
 import { endUserDisplayName, type EndUserListItem } from '@/types/endUser';
-import { getErrorMessage } from '@/utils/errors';
-import { accountPasswordMaxLength, accountPasswordPolicyHint, generateAccountPassword, validateAccountPassword } from '@/utils/passwordPolicy';
+import { getErrorMessage, getErrorStatus } from '@/utils/errors';
+import { accountPasswordMaxLength, accountPasswordPolicyHint, accountPasswordPolicyHintShort, generateAccountPassword, validateAccountPassword } from '@/utils/passwordPolicy';
 
 export type EndUserAction = 'reset-password' | 'hold' | 'release' | 'report-lost-dog' | 'export' | 'erase';
 
-type ConfirmAction = Exclude<EndUserAction, 'reset-password' | 'export'>;
+type ConfirmAction = Exclude<EndUserAction, 'reset-password'>;
 
 interface ConfirmConfig {
     title: string;
     notice: string;
+    // A phone wording for notices that would otherwise wrap onto a second line.
+    noticeShort?: string;
     confirmText: string;
     variant: 'destructive' | 'default';
     icon: Component;
@@ -32,6 +34,7 @@ const confirmConfigs: Record<ConfirmAction, ConfirmConfig> = {
     hold: {
         title: '冻结用户',
         notice: '冻结后这个用户的所有请求都会被拒绝，在线会话立即下线，直到解冻。',
+        noticeShort: '冻结后立即下线，解冻前无法使用。',
         confirmText: '冻结',
         variant: 'destructive',
         icon: Lock,
@@ -47,7 +50,9 @@ const confirmConfigs: Record<ConfirmAction, ConfirmConfig> = {
     },
     'report-lost-dog': {
         title: '挂失硬件狗',
-        notice: '挂失后这只硬件狗再也登录不了，在线会话立即下线；补发的狗到货后自动换绑。',
+        // Rebinding a replacement dog comes with hardware key sign-in; until then the notice does not promise it.
+        notice: '挂失后这只硬件狗再也登录不了，在线会话立即下线。',
+        noticeShort: '挂失后这只狗不能再登录，立即下线。',
         confirmText: '挂失',
         variant: 'destructive',
         icon: Usb,
@@ -56,10 +61,19 @@ const confirmConfigs: Record<ConfirmAction, ConfirmConfig> = {
     erase: {
         title: '注销用户',
         notice: '注销会删除这个用户的凭据、权益、会话与登录日志，无法恢复；订单与兑换记录保留，但不再关联到这个人。',
+        noticeShort: '删除凭据、权益与会话，无法恢复；订单与兑换记录保留。',
         confirmText: '注销',
         variant: 'destructive',
         icon: Trash2,
         success: '已注销',
+    },
+    export: {
+        title: '导出数据',
+        notice: '导出的文件含明文邮箱与手机，请妥善保管。',
+        confirmText: '导出',
+        variant: 'default',
+        icon: Download,
+        success: '已导出用户数据',
     },
 };
 
@@ -76,6 +90,8 @@ const resetTarget = ref<EndUserListItem | null>(null);
 const resetResult = ref<{ name: string; password: string } | null>(null);
 const newPassword = ref('');
 const eraseConfirm = ref('');
+// Set when the server refuses to erase because an enforcement is still running; shown in the dialog.
+const eraseRefused = ref(false);
 const processing = ref(false);
 
 const confirmConfig = computed(() => pending.value ? confirmConfigs[pending.value.action] : null);
@@ -86,16 +102,13 @@ const userPath = (user: EndUserListItem) => `/license/users/${encodeURIComponent
 
 async function run(action: EndUserAction, user: EndUserListItem) {
     if (processing.value) return;
-    if (action === 'export') {
-        await exportUser(user);
-        return;
-    }
     if (action === 'reset-password') {
         newPassword.value = generateAccountPassword();
         resetTarget.value = user;
         return;
     }
     eraseConfirm.value = '';
+    eraseRefused.value = false;
     pending.value = { action, user };
 }
 
@@ -109,9 +122,12 @@ async function confirmPending() {
     const current = pending.value;
     if (!current || processing.value || eraseBlocked.value) return;
     processing.value = true;
+    eraseRefused.value = false;
     try {
         const path = userPath(current.user);
-        if (current.action === 'erase') {
+        if (current.action === 'export') {
+            await downloadExport(current.user);
+        } else if (current.action === 'erase') {
             await api.delete(path, { data: { confirm: current.user.id } });
         } else {
             await api.post(`${path}/${current.action}`);
@@ -120,11 +136,15 @@ async function confirmPending() {
         pending.value = null;
         if (current.action === 'erase') {
             emit('erased', current.user.id);
-        } else {
+        } else if (current.action !== 'export') {
             emit('changed', current.user.id);
         }
     } catch (err: unknown) {
-        toast.error(getErrorMessage(err, '操作失败，请稍后再试'));
+        if (current.action === 'erase' && getErrorStatus(err) === 409) {
+            eraseRefused.value = true;
+        } else {
+            toast.error(getErrorMessage(err, current.action === 'export' ? '导出失败' : '操作失败，请稍后再试'));
+        }
     } finally {
         processing.value = false;
     }
@@ -164,25 +184,17 @@ function copyResetPassword() {
     toast.success('已复制新口令');
 }
 
-async function exportUser(user: EndUserListItem) {
-    processing.value = true;
-    try {
-        const response = await api.get(`${userPath(user)}/export`);
-        const blob = new Blob([JSON.stringify(response.data, null, 2)], { type: 'application/json' });
-        const url = URL.createObjectURL(blob);
-        const link = document.createElement('a');
-        link.href = url;
-        link.download = `hexlm-user-${user.id}.json`;
-        document.body.appendChild(link);
-        link.click();
-        link.remove();
-        URL.revokeObjectURL(url);
-        toast.success('已导出用户数据');
-    } catch (err: unknown) {
-        toast.error(getErrorMessage(err, '导出失败'));
-    } finally {
-        processing.value = false;
-    }
+async function downloadExport(user: EndUserListItem) {
+    const response = await api.get(`${userPath(user)}/export`);
+    const blob = new Blob([JSON.stringify(response.data, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `hexlm-user-${user.id}.json`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
 }
 </script>
 
@@ -193,6 +205,7 @@ async function exportUser(user: EndUserListItem) {
         :title="confirmConfig.title"
         :description="pendingName"
         :notice="confirmConfig.notice"
+        :notice-short="confirmConfig.noticeShort"
         :confirm-text="confirmConfig.confirmText"
         :confirm-variant="confirmConfig.variant"
         :icon="confirmConfig.icon"
@@ -214,6 +227,10 @@ async function exportUser(user: EndUserListItem) {
                     autocomplete="off"
                     :class="['h-9 w-full min-w-0 rounded-md font-mono', dialogInputClass]"
                 />
+                <p v-if="eraseRefused" data-testid="end-user-erase-refused" class="rounded-md bg-destructive/10 px-3 py-2 text-xs text-destructive">
+                    <span class="sm:hidden">有未到期的处置，暂不能注销。</span>
+                    <span class="hidden sm:inline">这个用户还有未到期的处置，先解除或等到期后再注销。</span>
+                </p>
             </div>
         </template>
     </ActionConfirmDialog>
@@ -229,8 +246,11 @@ async function exportUser(user: EndUserListItem) {
             </DialogHeader>
             <div class="space-y-1.5">
                 <div class="flex items-center justify-between gap-2">
-                    <Label for="end-user-reset-password" class="block text-xs font-bold opacity-70">新口令</Label>
-                    <span class="text-[10px] text-muted-foreground">{{ accountPasswordPolicyHint }}</span>
+                    <Label for="end-user-reset-password" class="block shrink-0 whitespace-nowrap text-xs font-bold opacity-70">新口令</Label>
+                    <span class="text-[10px] text-muted-foreground">
+                        <span data-testid="password-hint-short" class="sm:hidden">{{ accountPasswordPolicyHintShort }}</span>
+                        <span class="hidden sm:inline">{{ accountPasswordPolicyHint }}</span>
+                    </span>
                 </div>
                 <div class="flex gap-2">
                     <Input
@@ -257,7 +277,7 @@ async function exportUser(user: EndUserListItem) {
     </Dialog>
 
     <Dialog v-if="resetResult" :open="true" @update:open="open => { if (!open) resetResult = null; }">
-        <DialogContent data-testid="end-user-reset-result" class="max-w-[520px] sm:p-6">
+        <DialogContent data-testid="end-user-reset-result" :dismissible="false" class="max-w-[520px] sm:p-6">
             <DialogHeader class="sm:border-b sm:pb-4">
                 <DialogTitle class="flex items-center text-success">
                     <Check class="w-5 h-5 mr-2" />

@@ -34,6 +34,8 @@ withDefaults(defineProps<{
     contentClass?: string;
     // Renders the shared "操作说明" panel used by ConfirmDeleteDialog / BatchConfirmDialog.
     notice?: string;
+    // A shorter wording of the notice for phones, where the full one would wrap onto extra lines.
+    noticeShort?: string;
     noticeLabel?: string;
     dataTestId?: string;
     // Keeps the confirm button disabled until the caller's own check passes (e.g. type-to-confirm).
@@ -84,7 +86,11 @@ const emit = defineEmits<{
             <div class="flex flex-col gap-3 text-sm text-muted-foreground sm:flex-row sm:items-center sm:gap-6 sm:space-y-0">
                 <div v-if="notice" :data-testid="`${dataTestId}-panel`" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-9 sm:space-y-1 sm:rounded-none sm:border-0 sm:bg-transparent sm:px-0 sm:py-0">
                     <p class="hidden text-xs font-semibold text-muted-foreground sm:block">{{ noticeLabel }}</p>
-                    <p class="text-xs text-muted-foreground/70">{{ notice }}</p>
+                    <p v-if="noticeShort" class="text-xs text-muted-foreground/70">
+                        <span :data-testid="`${dataTestId}-notice-short`" class="sm:hidden">{{ noticeShort }}</span>
+                        <span class="hidden sm:inline">{{ notice }}</span>
+                    </p>
+                    <p v-else class="text-xs text-muted-foreground/70">{{ notice }}</p>
                     <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary sm:hidden">
                         {{ noticeLabel }}
                     </span>

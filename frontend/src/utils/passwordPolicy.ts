@@ -15,6 +15,8 @@
  ******************************************************************************/
 
 export const accountPasswordPolicyHint = '8-16 位，需包含 ASCII 大写字母、ASCII 小写字母和 ASCII 数字'
+// The same rule worded to fit one line on a phone, next to its field label.
+export const accountPasswordPolicyHintShort = '8-16 位，含大小写字母和数字'
 export const accountPasswordPolicyMessage = '密码需为 8-16 位，且同时包含 ASCII 大写字母、ASCII 小写字母和 ASCII 数字'
 export const accountPasswordMaxLength = 16
 const accountPasswordMinLength = 8

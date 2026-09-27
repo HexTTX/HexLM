@@ -2,7 +2,7 @@
 // CardLookupDialog: finds a card by the number someone reports, shows where it stands and can
 // revoke it. The number is sent in the request body, never in the address.
 import { computed, ref, watch } from 'vue';
-import { Ban, Layers, Loader2, ScanSearch } from 'lucide-vue-next';
+import { Ban, Layers, Loader2, RefreshCw, ScanSearch } from 'lucide-vue-next';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -14,7 +14,7 @@ import { cn } from '@/lib/utils';
 import { dialogInputClass } from '@/lib/dialogFormStyles';
 import { endUserDisplayName } from '@/types/endUser';
 import { CARD_STATE_LABELS, cardBatchGrantText, cardRevokeSummary, type CardLookup, type CardState } from '@/types/cardBatch';
-import { getErrorMessage } from '@/utils/errors';
+import { getErrorMessage, getErrorStatus } from '@/utils/errors';
 import { formatDateTime } from '@/utils/formatters';
 import CardBatchSourceBadge from './CardBatchSourceBadge.vue';
 
@@ -36,6 +36,7 @@ const code = ref('');
 const searchedCode = ref('');
 const lookup = ref<CardLookup | null>(null);
 const notFound = ref(false);
+const lookupFailed = ref(false);
 const searching = ref(false);
 const confirming = ref(false);
 const revoking = ref(false);
@@ -47,33 +48,43 @@ const stateClasses: Record<CardState, string> = {
     revoked: 'bg-destructive/10 text-destructive',
 };
 
-const canRevoke = computed(() => lookup.value && lookup.value.card.state !== 'revoked');
+// Only a card still out there or already redeemed can be revoked; an expired unredeemed card is void.
+const canRevoke = computed(() => lookup.value !== null && (lookup.value.card.state === 'unused' || lookup.value.card.state === 'redeemed'));
 const busy = computed(() => searching.value || revoking.value);
 
 watch(() => props.open, open => {
     if (!open) return;
     code.value = '';
     searchedCode.value = '';
+    clearResult();
+});
+
+// A result belongs to the number it was found by; editing the number drops it, so a revocation can
+// never act on a card other than the one in the box.
+watch(code, value => {
+    if (value.trim() !== searchedCode.value) clearResult();
+});
+
+function clearResult() {
     lookup.value = null;
     notFound.value = false;
+    lookupFailed.value = false;
     confirming.value = false;
-});
+}
 
 async function search(target = code.value.trim()) {
     if (!target || !props.appId || busy.value) return;
     searching.value = true;
-    confirming.value = false;
-    notFound.value = false;
+    clearResult();
+    searchedCode.value = target;
     try {
         const response = await api.post('/license/cards/lookup', { app_id: props.appId, code: target });
         lookup.value = response.data;
-        searchedCode.value = target;
     } catch (err: unknown) {
-        lookup.value = null;
-        if ((err as { response?: { status?: number } }).response?.status === 404) {
+        if (getErrorStatus(err) === 404) {
             notFound.value = true;
         } else {
-            toast.error(getErrorMessage(err, '查卡失败，请稍后再试'));
+            lookupFailed.value = true;
         }
     } finally {
         searching.value = false;
@@ -127,6 +138,13 @@ async function revoke() {
                 </Button>
             </form>
 
+            <div v-if="lookupFailed" data-testid="card-lookup-failed" class="flex items-center justify-between gap-3 rounded-md border border-border/60 bg-muted/20 px-3 py-2 text-sm text-muted-foreground">
+                查卡暂时不可用
+                <Button data-testid="card-lookup-retry" variant="outline" size="sm" class="h-8 shrink-0" :disabled="busy" @click="search(searchedCode)">
+                    <RefreshCw class="w-3.5 h-3.5 mr-1.5" /> 重新查询
+                </Button>
+            </div>
+
             <p v-if="notFound" data-testid="card-lookup-not-found" class="rounded-md border border-border/60 bg-muted/20 px-3 py-2 text-sm text-muted-foreground">
                 这条软件线上没有这张卡，请核对卡号。
             </p>
@@ -166,7 +184,8 @@ async function revoke() {
                     </template>
                 </dl>
                 <p v-if="confirming" data-testid="card-lookup-revoke-notice" class="rounded-md bg-destructive/10 px-3 py-2 text-xs text-destructive">
-                    {{ lookup.card.state === 'redeemed' ? '这张卡已兑换，吊销会扣回它给的时长或币，最多扣到零。' : '吊销后这张卡当场作废，再拿去兑换会被拒绝。' }}
+                    <span class="sm:hidden">{{ lookup.card.state === 'redeemed' ? '已兑换：吊销会扣回时长或币，扣到零为止。' : '吊销后当场作废，不能再兑换。' }}</span>
+                    <span class="hidden sm:inline">{{ lookup.card.state === 'redeemed' ? '这张卡已兑换，吊销会扣回它给的时长或币，最多扣到零。' : '吊销后这张卡当场作废，再拿去兑换会被拒绝。' }}</span>
                 </p>
             </div>
 

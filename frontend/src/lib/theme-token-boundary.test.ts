@@ -359,3 +359,39 @@ describe('theme color tokens', () => {
     }
   });
 });
+
+// Rewritten pages color only through theme tokens: primary for decoration and emphasis, the semantic
+// tokens (destructive, success, warning, muted) for states. Hard palette classes and hex colors do
+// not follow the twenty themes, so these pages must not use them.
+const rewrittenPageSources = [
+  'views/license/EndUserList.vue',
+  'views/license/EndUserDetail.vue',
+  'views/license/components/EndUserActionMenu.vue',
+  'views/license/components/EndUserActions.vue',
+  'views/license/components/EndUserCreateDialog.vue',
+  'views/license/components/EndUserListToolbar.vue',
+  'views/license/components/EndUserRowItem.vue',
+  'views/license/components/EndUserStatusBadges.vue',
+  'views/license/CardBatchList.vue',
+  'views/license/CardBatchDetail.vue',
+  'views/license/components/CardBatchCounts.vue',
+  'views/license/components/CardBatchListToolbar.vue',
+  'views/license/components/CardBatchRowItem.vue',
+  'views/license/components/CardBatchSourceBadge.vue',
+  'views/license/components/CardLookupDialog.vue',
+  'views/license/components/CardRevokeActions.vue',
+  'views/license/components/TrialCardIssueDialog.vue',
+];
+
+const tailwindPalette = 'slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose';
+const hardPaletteClass = new RegExp(String.raw`\b[a-z-]*(?:bg|text|border|ring|outline|fill|stroke|from|via|to|divide|shadow|decoration|accent|caret)-(?:${tailwindPalette})-\d{2,3}\b`, 'g');
+const hexColor = /#[0-9a-fA-F]{3,8}\b/g;
+
+describe('rewritten page colors', () => {
+  it.each(rewrittenPageSources)('uses only theme tokens in %s', (relativePath) => {
+    const source = readFileSync(join(__dirname, '..', relativePath), 'utf8');
+
+    expect(source.match(hardPaletteClass) ?? []).toEqual([]);
+    expect(source.match(hexColor) ?? []).toEqual([]);
+  });
+});

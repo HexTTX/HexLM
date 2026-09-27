@@ -112,13 +112,17 @@ const profile: EndUserProfile = {
   contact_verified_at: null,
   level_points: 120,
   promo_opt_out: false,
-  hold: null
+  hold: null,
+  active_edition_name: '专业版'
 }
 
 const responses: Record<string, unknown> = {
   '/license/users/eu-1': profile,
   '/license/users/eu-1/redemptions': {
-    items: [{ id: 'rc-1', kind: 'trial', redeemed_at: '2026-09-10T00:00:00Z', order_no: 'ORD-1', product_name: '月卡', source: 'trial_issue' }]
+    items: [{
+      id: 'rc-1', purchase_id: 'order-1', kind: 'trial', redeemed_at: '2026-09-10T00:00:00Z', order_no: 'ORD-1', product_name: '试用卡 Days', source: 'trial_issue',
+      grant: { kind: 'time', tier: 'Days', minutes: 1440, permanent: false, coins: 0 }
+    }]
   },
   '/license/users/eu-1/enforcements': {
     items: [{ record_id: 'er-1', action: 'hold', triggered_by_tag: 'manual_hold', occurred_at: '2026-09-11T00:00:00Z', expires_at: null, status: 'released', released_at: '2026-09-12T00:00:00Z' }]
@@ -126,7 +130,7 @@ const responses: Record<string, unknown> = {
   '/license/users/eu-1/sessions': {
     items: [
       { id: 's-1', device_id: 'dev-1', device_info: 'Windows PC', ip: '1.2.3.4', location: '上海', carrier: '', status: 'online', last_heartbeat_at: '2026-09-27T00:00:00Z', created_at: '2026-09-27T00:00:00Z' },
-      { id: 's-2', device_id: 'dev-2', device_info: 'Old Laptop', ip: '5.6.7.8', location: '北京', carrier: '', status: 'offline', last_heartbeat_at: '2026-09-20T00:00:00Z', created_at: '2026-09-20T00:00:00Z' }
+      { id: 's-2', device_id: 'dev-2', device_info: 'Old Laptop', ip: '5.6.7.8', location: '', carrier: '', status: 'offline', last_heartbeat_at: '2026-09-20T00:00:00Z', created_at: '2026-09-20T00:00:00Z' }
     ]
   }
 }
@@ -206,10 +210,13 @@ describe('EndUserDetail', () => {
 
     expect(routerMocks.replace).toHaveBeenCalledWith({ query: { tab: 'redemptions' } })
     expect(getCalls()).toContain('/license/users/eu-1/redemptions')
-    const redemption = wrapper.get('[data-testid="end-user-redemption"]').text()
-    expect(redemption).toContain('发放试用卡')
-    expect(redemption).toContain('ORD-1')
-    expect(redemption).toContain('试用卡')
+    const redemption = wrapper.get('[data-testid="end-user-redemption"]')
+    expect(redemption.get('[data-testid="end-user-redemption-grant"]').text()).toBe('天卡')
+    expect(redemption.text()).not.toContain('Days')
+    expect(redemption.text()).toContain('发放试用卡')
+    expect(redemption.text()).toContain('ORD-1')
+    await redemption.trigger('click')
+    expect(routerMocks.push).toHaveBeenCalledWith('/license/cards/order-1')
 
     tabs.vm.$emit('update:modelValue', 'enforcements')
     await flushPromises()
@@ -243,8 +250,50 @@ describe('EndUserDetail', () => {
     expect(getCalls().filter(url => url.endsWith('/sessions'))).toHaveLength(2)
   })
 
+  it('names the edition and where the rights came from, and hides tab icons on phones', async () => {
+    const wrapper = await mountDetail()
+
+    const rights = wrapper.get('[data-tab="rights"]').text()
+    expect(rights).toContain('专业版')
+    expect(rights).toContain('试用')
+    expect(rights).not.toContain('付费或未开通')
+    const icons = wrapper.get('[data-testid="end-user-detail-tab-profile"]').find('svg')
+    expect(icons.classes()).toEqual(expect.arrayContaining(['hidden', 'sm:inline']))
+    const idCell = wrapper.get('[data-testid="end-user-detail-profile-grid"]').find('div')
+    expect(idCell.classes()).toEqual(expect.arrayContaining(['col-span-2', 'xl:col-span-1']))
+    expect(wrapper.get('[data-testid="end-user-detail-profile-grid"]').classes()).toContain('grid-cols-2')
+
+    for (const [entitlement, source] of [
+      [{ ...profile.entitlement, trial_grant: false }, '付费'],
+      [{ ...profile.entitlement, trial_grant: false, expires_at: null, coin_balance: 0 }, '未开通'],
+    ] as const) {
+      mounted.splice(0).forEach(item => item.unmount())
+      mockedApiGet.mockImplementation(async (url: string) => {
+        if (url === '/license/users/eu-1') return { data: { ...profile, entitlement, active_edition_name: null } }
+        return { data: JSON.parse(JSON.stringify(responses[url])) }
+      })
+      const other = await mountDetail()
+      const text = other.get('[data-tab="rights"]').text()
+      expect(text).toContain(source)
+      expect(text).not.toContain('专业版')
+    }
+  })
+
+  it('skips empty parts of a session line', async () => {
+    route.query = { tab: 'sessions' }
+    const wrapper = await mountDetail()
+
+    const metas = wrapper.findAll('[data-testid="end-user-session-meta"]').map(item => item.text())
+    expect(metas[0]).toBe('1.2.3.4 · 上海 · 最近心跳 ' + metas[0]?.split('最近心跳 ')[1])
+    expect(metas[1]).not.toContain('·  ·')
+    const shorts = wrapper.findAll('[data-testid="end-user-session-meta-short"]').map(item => item.text())
+    expect(shorts[1]).toMatch(/^5\.6\.7\.8 · 心跳 /)
+    expect(shorts[1]).not.toContain('最近心跳')
+    expect(metas[1]).toMatch(/^5\.6\.7\.8 · 最近心跳 /)
+  })
+
   it('shows the not-found state for another owner or an erased user', async () => {
-    mockedApiGet.mockRejectedValueOnce({ response: { status: 404, data: { error: 'not found' } } })
+    mockedApiGet.mockRejectedValueOnce({ status: 404, message: 'not found' })
     const wrapper = await mountDetail()
 
     expect(wrapper.text()).toContain('用户不存在或已注销')

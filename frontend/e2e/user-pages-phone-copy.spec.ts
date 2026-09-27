@@ -1,0 +1,129 @@
+import { expect, test, type Page } from '@playwright/test'
+import { mockAuthenticatedAdminSession } from './helpers/auth'
+import { endUserFixture } from './helpers/end-user-fixtures'
+
+// On phones every user profile page and dialog keeps its text on one line; long desktop wording gets a
+// shorter phone version instead of wrapping.
+const account = endUserFixture({ id: 'u-account-0001-2222-3333-444455556666', user_name: 'alpha_player', email_masked: 'a***@example.com', level: 3, entitlement: { coin_balance: 120 } })
+const dog = endUserFixture({ id: 'u-dog', mode: 'hardkey', user_name: null, email_masked: '', dog_id: 'DOG-7F3A-0001', held: true, state: 'expired', last_seen_at: null, entitlement: { expires_at: null, active_tier: '' } })
+const profile = { ...account, organization_id: null, has_password: true, contact_verified_at: null, level_points: 120, promo_opt_out: false, hold: null, active_edition_name: '专业版' }
+let listItems: unknown[] = [account, dog]
+
+async function setup(page: Page) {
+  await mockAuthenticatedAdminSession(page)
+  await page.route('**/api/**', async route => {
+    const request = route.request()
+    const path = new URL(request.url()).pathname
+    if (request.method() === 'DELETE') {
+      await route.fulfill({ status: 409, json: { error: '这个用户还有未到期的处置，先解除或等到期后再注销' } })
+      return
+    }
+    if (request.method() === 'POST') {
+      const created = { ...profile, id: 'u-new', user_name: 'bravo' }
+      await route.fulfill({ status: path === '/api/v1/license/users' ? 201 : 200, json: path === '/api/v1/license/users' ? created : { message: 'ok' } })
+      return
+    }
+    const responses: Record<string, unknown> = {
+      '/api/install/status': { installed: true },
+      '/api/v1/apps': [{ app_id: 'e2e-app', name: 'E2E App', status: 'active' }],
+      '/api/v1/apps/e2e-app': { app_id: 'e2e-app', name: 'E2E App', login_mode: 'account' },
+      '/api/v1/license/users': { items: listItems, total: listItems.length },
+      [`/api/v1/license/users/${account.id}`]: profile,
+      [`/api/v1/license/users/${account.id}/redemptions`]: { items: [
+        { id: 'r1', purchase_id: 'o1', kind: 'trial', redeemed_at: '2026-09-10T00:00:00Z', order_no: 'ORD20260910TRIAL01', product_name: '试用卡 Days', source: 'trial_issue', grant: { kind: 'time', tier: 'Days', minutes: 1440, permanent: false, coins: 0 } },
+      ] },
+      [`/api/v1/license/users/${account.id}/enforcements`]: { items: [
+        { record_id: 'e1', action: 'hold', triggered_by_tag: 'manual_hold', occurred_at: '2026-09-11T00:00:00Z', expires_at: null, status: 'released', released_at: '2026-09-12T00:00:00Z' },
+      ] },
+      [`/api/v1/license/users/${account.id}/sessions`]: { items: [
+        { id: 's1', device_id: 'dev-1', device_info: 'Windows 11 专业版 · HexClient 3.2', ip: '1.2.3.4', location: '上海 电信', carrier: '', status: 'online', last_heartbeat_at: new Date().toISOString(), created_at: new Date().toISOString() },
+        { id: 's2', device_id: 'dev-2', device_info: '', ip: '5.6.7.8', location: '', carrier: '', status: 'offline', last_heartbeat_at: '2026-09-20T00:00:00Z', created_at: '2026-09-20T00:00:00Z' },
+      ] },
+    }
+    await route.fulfill({ json: responses[path] ?? {} })
+  })
+  await page.setViewportSize({ width: 390, height: 844 })
+}
+
+// Fails on visible text that breaks onto more than one line, measuring the text nodes only.
+async function expectNoWrap(page: Page, label: string) {
+  await page.waitForTimeout(350)
+  const found = await page.evaluate(() => {
+    const out: string[] = []
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT)
+    while (walker.nextNode()) {
+      const el = walker.currentNode as HTMLElement
+      const texts = Array.from(el.childNodes).filter(n => n.nodeType === 3 && (n.textContent || '').trim())
+      if (!texts.length) continue
+      if (!el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue
+      const tops = new Set<number>()
+      for (const node of texts) {
+        const range = document.createRange()
+        range.selectNodeContents(node)
+        for (const rect of Array.from(range.getClientRects())) if (rect.width > 0 && rect.height > 0) tops.add(Math.round(rect.top))
+      }
+      if (tops.size > 1) out.push((el.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 100))
+    }
+    return out
+  })
+  expect(found, `wrapped text on ${label}`).toEqual([])
+}
+
+async function rowAction(page: Page, index: number, action: string) {
+  await page.getByTestId('end-user-row').nth(index).getByTestId('end-user-action-trigger').click()
+  await page.getByTestId(`end-user-action-${action}`).click()
+}
+
+test('keeps user profile text on one line at phone width', async ({ page }) => {
+  await setup(page)
+  await page.goto('/license/users')
+  await page.getByTestId('end-user-row').first().waitFor()
+  await expectNoWrap(page, 'list')
+
+  await page.getByTestId('end-user-mobile-create-button').click()
+  await page.getByTestId('end-user-create-dialog').waitFor()
+  await expectNoWrap(page, 'create dialog')
+  await page.getByTestId('end-user-create-name').fill('bravo')
+  await page.getByTestId('end-user-create-submit').click()
+  await page.getByTestId('end-user-create-result').waitFor()
+  await expectNoWrap(page, 'create result')
+  await page.getByRole('button', { name: '我已保存，关闭' }).click()
+
+  await rowAction(page, 0, 'reset-password')
+  await page.getByTestId('end-user-reset-dialog').waitFor()
+  await expectNoWrap(page, 'reset dialog')
+  await page.getByTestId('end-user-reset-submit').click()
+  await page.getByTestId('end-user-reset-result').waitFor()
+  await expectNoWrap(page, 'reset result')
+  await page.getByRole('button', { name: '我已保存，关闭' }).click()
+
+  for (const [index, action] of [[0, 'hold'], [1, 'release'], [1, 'report-lost-dog'], [0, 'export']] as const) {
+    await rowAction(page, index, action)
+    await page.getByTestId('end-user-action-dialog').waitFor()
+    await expectNoWrap(page, `${action} dialog`)
+    await page.keyboard.press('Escape')
+    await expect(page.getByTestId('end-user-action-dialog')).toHaveCount(0)
+  }
+
+  await rowAction(page, 0, 'erase')
+  await page.getByTestId('end-user-erase-confirm').fill(account.id)
+  await page.getByTestId('end-user-action-dialog').getByRole('button', { name: '注销' }).click()
+  await page.getByTestId('end-user-erase-refused').waitFor()
+  await expectNoWrap(page, 'erase refused')
+  await page.keyboard.press('Escape')
+
+  listItems = []
+  await page.getByTestId('end-user-search-input').fill('nobody')
+  await page.getByTestId('end-user-empty-filtered').waitFor()
+  await expectNoWrap(page, 'empty filtered')
+  listItems = [account, dog]
+
+  for (const tab of ['profile', 'rights', 'redemptions', 'enforcements', 'sessions']) {
+    await page.goto(`/license/users/${account.id}?tab=${tab}`)
+    await page.getByTestId('end-user-detail-name').waitFor()
+    await expectNoWrap(page, `detail ${tab}`)
+  }
+  await page.getByTestId('end-user-session-kick').click()
+  await page.getByTestId('end-user-kick-dialog').waitFor()
+  await expectNoWrap(page, 'kick dialog')
+})
