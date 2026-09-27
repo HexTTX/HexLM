@@ -170,11 +170,6 @@ func validateCloudConfigContract(configType, status, value string) (string, erro
 	return normalizeCloudConfigValue(configType, value)
 }
 
-func validateStoredCloudConfig(item *models.CloudConfig) error {
-	_, err := validateCloudConfigContract(item.Type, item.Status, item.Value)
-	return err
-}
-
 func validateCloudFunctionTrigger(triggerType, triggerConfig string) error {
 	if triggerType != models.CloudFunctionTriggerManual || strings.TrimSpace(triggerConfig) != "" {
 		return ErrCloudFunctionTriggerUnsupported
@@ -493,40 +488,6 @@ func (s *CloudManagementService) ResolveCloudConfigKeyReconciliation(appID, key,
 	}
 	core.InvalidateCloudConfigs(appID)
 	return &resolved, nil
-}
-
-// ListActiveClientCloudConfigs 查询客户端可用云配置。
-func (s *CloudManagementService) ListActiveClientCloudConfigs(appID, key string) ([]models.CloudConfig, error) {
-	query := s.db.Where("app_id = ? AND client_visible_key IS NOT NULL", appID)
-	if key != "" {
-		query = query.Where(clause.Eq{Column: clause.Column{Name: "client_visible_key"}, Value: key})
-	}
-
-	var configs []models.CloudConfig
-	if err := query.Order("client_visible_key ASC, id ASC").Find(&configs).Error; err != nil {
-		return nil, err
-	}
-	for index := range configs {
-		if err := validateStoredCloudConfig(&configs[index]); err != nil {
-			return nil, err
-		}
-	}
-	return configs, nil
-}
-
-// GetActiveClientCloudConfigByKey 查询客户端可用单个云配置。
-func (s *CloudManagementService) GetActiveClientCloudConfigByKey(appID, key string) (*models.CloudConfig, error) {
-	var cfg models.CloudConfig
-	if err := s.db.Where(cloudAppIDPredicate, appID).
-		Where(clause.Eq{Column: clause.Column{Name: "client_visible_key"}, Value: key}).
-		Order(cloudIDSortOrder).
-		First(&cfg).Error; err != nil {
-		return nil, err
-	}
-	if err := validateStoredCloudConfig(&cfg); err != nil {
-		return nil, err
-	}
-	return &cfg, nil
 }
 
 func cloudConfigVisibleKey(key, status string) *string {

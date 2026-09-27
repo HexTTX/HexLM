@@ -250,77 +250,6 @@ const methodOrder: Record<ApiEndpoint['method'], number> = {
     DELETE: 3,
 };
 
-const clientGroupOrder = ['public', 'session', 'account', 'password', 'cloud'];
-const clientGroupOrderMap = new Map(clientGroupOrder.map((id, index) => [id, index]));
-const clientGroupNames: Record<string, string> = {
-    public: '客户端配置',
-    session: '账号与会话',
-    account: '授权与余额',
-    password: '密码与验证',
-    cloud: '云配置数据',
-};
-const clientEndpointNames: Record<string, string> = {
-    '/public/client/config': '获取应用配置',
-};
-const clientEndpointOrder: Record<string, string[]> = {
-    public: [
-        '/public/client/config',
-        '/client/version',
-        '/client/service/status',
-        '/client/announcements',
-        '/client/announcements/:id/read',
-        '/client/announcements/:id/confirm',
-        '/client/error-mappings',
-        '/client/errors/report',
-    ],
-    session: [
-        '/client/register',
-        '/client/trial-login',
-        '/client/login',
-        '/client/verify',
-        '/client/user',
-        '/client/license/status',
-        '/client/heartbeat',
-        '/client/logout',
-    ],
-    account: [
-        '/client/account/check',
-        '/client/query/account',
-        '/client/card/check',
-        '/client/query/card',
-        '/client/device/switch/check',
-        '/client/device/switch',
-        '/client/recharge/preview',
-        '/client/recharge',
-        '/client/deduct',
-        '/client/unbind',
-    ],
-    password: [
-        '/client/auth/capabilities',
-        '/client/auth/methods',
-        '/client/send-code',
-        '/client/reset/request',
-        '/client/reset/verify',
-        '/client/reset/password',
-        '/client/change-password',
-        '/client/forget-password',
-    ],
-    cloud: [
-        '/client/configs',
-        '/client/configs/:key',
-        '/client/pushes',
-        '/client/pushes/:id/read',
-        '/client/storage',
-        '/client/storage/:key',
-    ],
-};
-const clientEndpointOrderMaps = Object.fromEntries(
-    Object.entries(clientEndpointOrder).map(([groupId, paths]) => [
-        groupId,
-        new Map(paths.map((path, index) => [path, index])),
-    ])
-) as Record<string, Map<string, number>>;
-
 const methodColors: Record<string, { text: string; bg: string }> = {
     GET: { text: 'text-green-600', bg: 'bg-green-500/10' },
     POST: { text: 'text-blue-600', bg: 'bg-blue-500/10' },
@@ -344,41 +273,19 @@ function isSelectedEndpoint(endpoint: ApiEndpoint) {
 }
 
 function normalizeApiGroups(groups: ApiGroup[]) {
-    return groups.map(group => {
-        const scope = group.scope || (group.id?.startsWith('admin-') ? 'admin' : 'client');
-        const endpointOrderMap = scope === 'client' ? clientEndpointOrderMaps[group.id] : undefined;
+    return groups.map(group => ({
+        ...group,
+        scope: group.scope || (group.id?.startsWith('admin-') ? 'admin' : 'client'),
+        endpoints: [...group.endpoints].sort((a, b) => {
+            const methodDiff = methodOrder[a.method] - methodOrder[b.method];
+            if (methodDiff !== 0) return methodDiff;
 
-        return {
-            ...group,
-            name: scope === 'client' ? (clientGroupNames[group.id] || group.name) : group.name,
-            scope,
-            endpoints: [...group.endpoints].map(endpoint => ({
-                ...endpoint,
-                name: scope === 'client' ? (clientEndpointNames[endpoint.path] || endpoint.name) : endpoint.name,
-            })).sort((a, b) => {
-                if (endpointOrderMap) {
-                    const orderDiff = (endpointOrderMap.get(a.path) ?? Number.MAX_SAFE_INTEGER) -
-                        (endpointOrderMap.get(b.path) ?? Number.MAX_SAFE_INTEGER);
-                    if (orderDiff !== 0) return orderDiff;
-                }
+            const pathDiff = a.path.localeCompare(b.path);
+            if (pathDiff !== 0) return pathDiff;
 
-                const methodDiff = methodOrder[a.method] - methodOrder[b.method];
-                if (methodDiff !== 0) return methodDiff;
-
-                const pathDiff = a.path.localeCompare(b.path);
-                if (pathDiff !== 0) return pathDiff;
-
-                return a.name.localeCompare(b.name);
-            }),
-        };
-    }).sort((a, b) => {
-        if (a.scope === 'client' && b.scope === 'client') {
-            return (clientGroupOrderMap.get(a.id) ?? Number.MAX_SAFE_INTEGER) -
-                (clientGroupOrderMap.get(b.id) ?? Number.MAX_SAFE_INTEGER);
-        }
-
-        return 0;
-    });
+            return a.name.localeCompare(b.name);
+        }),
+    }));
 }
 
 const hasApiDocsContent = computed(() =>

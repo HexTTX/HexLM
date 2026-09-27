@@ -20,15 +20,12 @@ import { Badge } from '@/components/ui/badge';
 import { TooltipButton } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { cn } from '@/lib/utils';
-import HoverTooltip from '@/components/HoverTooltip.vue';
 
 defineProps<{
     responseData: string | null;
     responseStatus: 'success' | 'error' | null;
     responseStatusCode: number;
     responseTime: number;
-    requestPayloadEncoding: 'plaintext' | 'ciphertext' | null;
-    responsePayloadEncoding: 'plaintext' | 'ciphertext' | null;
     isLoading: boolean;
 }>();
 
@@ -61,28 +58,6 @@ const emit = defineEmits<{
                     </span>
                 </div>
                 <div v-if="responseData" class="flex shrink-0 items-stretch gap-2">
-                    <div data-testid="docs-response-protocol-status" class="hidden h-7 items-stretch gap-1 sm:flex">
-                        <HoverTooltip :content="`请求${requestPayloadEncoding === 'ciphertext' ? '密文' : '明文'}`">
-                            <span class="relative flex items-center px-2 text-xs text-muted-foreground">
-                                请求
-                                <span
-                                    data-testid="docs-response-request-status"
-                                    :class="requestPayloadEncoding === 'ciphertext' ? 'bg-green-500' : 'bg-orange-500'"
-                                    class="absolute inset-x-0 bottom-0 h-0.5"
-                                />
-                            </span>
-                        </HoverTooltip>
-                        <HoverTooltip :content="`响应${responsePayloadEncoding === 'ciphertext' ? '密文' : '明文'}`">
-                            <span class="relative flex items-center px-2 text-xs text-muted-foreground">
-                                响应
-                                <span
-                                    data-testid="docs-response-response-status"
-                                    :class="responsePayloadEncoding === 'ciphertext' ? 'bg-green-500' : 'bg-orange-500'"
-                                    class="absolute inset-x-0 bottom-0 h-0.5"
-                                />
-                            </span>
-                        </HoverTooltip>
-                    </div>
                     <TooltipButton
                         data-testid="docs-response-copy-button"
                         label="复制响应"

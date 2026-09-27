@@ -17,17 +17,13 @@
 package models
 
 import (
-	"crypto/rand"
 	"crypto/sha256"
-	"crypto/subtle"
 	"encoding/hex"
-	"hexlm/internal/kit"
-	"strings"
+
+	"time"
 
 	"github.com/google/uuid"
-	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
-	"time"
 )
 
 // UserSecurityQuestion 用户密保问题
@@ -90,13 +86,6 @@ func (sql *SecurityQuestionLog) BeforeCreate(tx *gorm.DB) (err error) {
 // 工具函数
 // =====================================================
 
-// GenerateSalt 生成随机盐值（32位十六进制字符串）
-func GenerateSalt() string {
-	b := make([]byte, 16)
-	rand.Read(b)
-	return hex.EncodeToString(b)
-}
-
 // HashAnswer 哈希答案（使用 SHA256(answer + salt)）
 func HashAnswer(answer, salt string) string {
 	hash := sha256.Sum256([]byte(answer + salt))
@@ -106,31 +95,6 @@ func HashAnswer(answer, salt string) string {
 // VerifyAnswer 验证答案
 func VerifyAnswer(answer, salt, hash string) bool {
 	return HashAnswer(answer, salt) == hash
-}
-
-const SecurityAnswerHashPrefix = "bcrypt-v1$"
-
-// HashSecurityAnswer creates a versioned, deliberately slow verifier for
-// low-entropy security answers. bcrypt carries its own random salt and cost.
-func HashSecurityAnswer(answer string) (string, error) {
-	hash, err := kit.GenerateBcryptHash([]byte(answer))
-	if err != nil {
-		return "", err
-	}
-	return SecurityAnswerHashPrefix + string(hash), nil
-}
-
-// VerifySecurityAnswer accepts the current bcrypt format and legacy SHA-256
-// records. A legacy match is returned separately so callers can migrate it.
-func VerifySecurityAnswer(answer, salt, hash string) (valid bool, legacy bool) {
-	if strings.HasPrefix(hash, SecurityAnswerHashPrefix) {
-		return bcrypt.CompareHashAndPassword([]byte(strings.TrimPrefix(hash, SecurityAnswerHashPrefix)), []byte(answer)) == nil, false
-	}
-	if strings.Contains(hash, "$") || salt == "" || len(hash) != sha256.Size*2 {
-		return false, false
-	}
-	computed := HashAnswer(answer, salt)
-	return subtle.ConstantTimeCompare([]byte(computed), []byte(hash)) == 1, true
 }
 
 // =====================================================

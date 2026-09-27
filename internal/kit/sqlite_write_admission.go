@@ -29,14 +29,10 @@ var sqliteWriteAdmission = make(chan struct{}, 1)
 var sqliteWriteAdmissionHolders atomic.Int32
 
 const (
-	SQLiteWriteAdmissionOperationUnspecified              = "unspecified"
-	SQLiteWriteAdmissionOperationClientCardLogin          = "client_card_login"
-	SQLiteWriteAdmissionOperationClientAccountLoginFailed = "client_account_login_failed"
-	SQLiteWriteAdmissionOperationClientAccountFinalize    = "client_account_finalize"
-	SQLiteWriteAdmissionOperationClientLoginAudit         = "client_login_audit"
-	SQLiteWriteAdmissionOperationUsageSettlement          = "usage_settlement"
-	SQLiteWriteAdmissionOperationWebhookTestPersistence   = "webhook_test_persistence"
-	SQLiteWriteAdmissionOperationAuditLogRetention        = "audit_log_retention"
+	SQLiteWriteAdmissionOperationUnspecified            = "unspecified"
+	SQLiteWriteAdmissionOperationUsageSettlement        = "usage_settlement"
+	SQLiteWriteAdmissionOperationWebhookTestPersistence = "webhook_test_persistence"
+	SQLiteWriteAdmissionOperationAuditLogRetention      = "audit_log_retention"
 )
 
 // SQLiteWriteAdmissionOperationStats aggregates only fixed operation labels.
@@ -92,15 +88,6 @@ func TryAcquireSQLiteWriteAdmissionFor(operation string) (release func(), acquir
 			// Rejected acquisitions have no permit to release; this callback is intentionally a no-op.
 		}, false
 	}
-}
-
-// SQLiteWriteAdmissionHeld reports whether the process-wide SQLite write
-// permit is currently held. Non-SQLite deployments do not require admission.
-func SQLiteWriteAdmissionHeld() bool {
-	if !strings.EqualFold(config.GetDatabaseType(), "sqlite") {
-		return true
-	}
-	return sqliteWriteAdmissionHolders.Load() > 0
 }
 
 // RecordSQLiteWriteAdmissionTransaction records a bounded aggregate for a
@@ -162,11 +149,7 @@ func updateSQLiteWriteAdmissionStats(operation string, update func(*SQLiteWriteA
 
 func normalizeSQLiteWriteAdmissionOperation(operation string) string {
 	switch operation {
-	case SQLiteWriteAdmissionOperationClientCardLogin,
-		SQLiteWriteAdmissionOperationClientAccountLoginFailed,
-		SQLiteWriteAdmissionOperationClientAccountFinalize,
-		SQLiteWriteAdmissionOperationClientLoginAudit,
-		SQLiteWriteAdmissionOperationUsageSettlement,
+	case SQLiteWriteAdmissionOperationUsageSettlement,
 		SQLiteWriteAdmissionOperationWebhookTestPersistence,
 		SQLiteWriteAdmissionOperationAuditLogRetention:
 		return operation

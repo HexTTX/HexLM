@@ -66,14 +66,14 @@ test.beforeEach(async ({ page }) => {
         json: {
           groups: [{
             id: 'public',
-            name: '客户端公开接口',
-            desc: '客户端接口',
+            name: '公开商城',
+            desc: '公开销售页接口',
             scope: 'client',
             endpoints: [{
               method: 'GET',
-              path: '/public/client/config',
-              name: '客户端配置',
-              desc: '读取应用配置',
+              path: '/api/shop/products',
+              name: '获取商城商品',
+              desc: '读取商城商品',
               auth: false,
             }],
           }],

@@ -991,16 +991,6 @@ func GetDatabaseConnMaxIdleTime() time.Duration {
 	return 10 * time.Minute
 }
 
-// GetSessionMaxLifetime 获取客户端会话绝对寿命上限。
-// 未配置或 <=0 时使用默认值（7 天），确保即使配置缺失也强制周期性重新登录。
-func GetSessionMaxLifetime() time.Duration {
-	seconds := DefaultSessionMaxLifetime
-	if ConfigData != nil && ConfigData.Session.MaxLifetime > 0 {
-		seconds = ConfigData.Session.MaxLifetime
-	}
-	return time.Duration(seconds) * time.Second
-}
-
 // GetDatabaseSlowQueryThreshold 获取慢查询阈值（毫秒）
 func GetDatabaseSlowQueryThreshold() int {
 	if ConfigData != nil {

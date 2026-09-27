@@ -81,66 +81,6 @@ func TestHTTPSRedirectTargetRejectsMissingOrInsecurePublicBaseURL(t *testing.T) 
 	}
 }
 
-func TestShutdownServerAndHeartbeatPersistenceUsesFreshDrainContext(t *testing.T) {
-	var serverContext context.Context
-	var calls []string
-
-	shutdownErr, drainErr, pprofCloseErr := shutdownServerAndHeartbeatPersistence(
-		func(ctx context.Context) error {
-			serverContext = ctx
-			calls = append(calls, "shutdown")
-			return nil
-		},
-		func(ctx context.Context) error {
-			calls = append(calls, "drain")
-			require.NotSame(t, serverContext, ctx)
-			require.ErrorIs(t, serverContext.Err(), context.Canceled)
-			require.NoError(t, ctx.Err())
-			return context.DeadlineExceeded
-		},
-		func() error {
-			calls = append(calls, "pprof")
-			return nil
-		},
-		func() {
-			calls = append(calls, "close")
-		},
-	)
-
-	require.NoError(t, shutdownErr)
-	require.ErrorIs(t, drainErr, context.DeadlineExceeded)
-	require.NoError(t, pprofCloseErr)
-	require.Equal(t, []string{"shutdown", "drain", "pprof", "close"}, calls)
-}
-
-func TestShutdownServerAndHeartbeatPersistenceContinuesDrainAndCloseOnShutdownError(t *testing.T) {
-	shutdownFailure := errors.New("server shutdown failed")
-	drainCalls := 0
-	closeCalls := 0
-
-	shutdownErr, drainErr, pprofCloseErr := shutdownServerAndHeartbeatPersistence(
-		func(context.Context) error {
-			return shutdownFailure
-		},
-		func(context.Context) error {
-			drainCalls++
-			return nil
-		},
-		func() error {
-			return nil
-		},
-		func() {
-			closeCalls++
-		},
-	)
-
-	require.ErrorIs(t, shutdownErr, shutdownFailure)
-	require.NoError(t, drainErr)
-	require.NoError(t, pprofCloseErr)
-	require.Equal(t, 1, drainCalls)
-	require.Equal(t, 1, closeCalls)
-}
-
 func TestShutdownApplicationStopsAndWaitsLifecyclesBeforeDependentCleanup(t *testing.T) {
 	serverShutdownFailure := errors.New("server shutdown failed")
 	var calls []string
@@ -150,15 +90,11 @@ func TestShutdownApplicationStopsAndWaitsLifecyclesBeforeDependentCleanup(t *tes
 	t.Cleanup(redirectServer.Close)
 	registry.Register(bootstrap.NewHTTPServerLifecycle("https_redirect_server", redirectServer.Config))
 
-	shutdownErr, lifecycleErr, drainErr, diagnosticsErr := shutdownApplication(
+	shutdownErr, lifecycleErr, diagnosticsErr := shutdownApplication(
 		registry.StopAndWait,
 		func(context.Context) error {
 			calls = append(calls, "server.shutdown")
 			return serverShutdownFailure
-		},
-		func(context.Context) error {
-			calls = append(calls, "heartbeat.drain")
-			return nil
 		},
 		func() error {
 			calls = append(calls, "diagnostics.close")
@@ -174,13 +110,11 @@ func TestShutdownApplicationStopsAndWaitsLifecyclesBeforeDependentCleanup(t *tes
 
 	require.ErrorIs(t, shutdownErr, serverShutdownFailure)
 	require.NoError(t, lifecycleErr)
-	require.NoError(t, drainErr)
 	require.NoError(t, diagnosticsErr)
 	require.Equal(t, []string{
 		"scheduler.stop",
 		"scheduler.wait",
 		"server.shutdown",
-		"heartbeat.drain",
 		"diagnostics.close",
 		"ip-region.close",
 		"database.close",

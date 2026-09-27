@@ -17,9 +17,11 @@
 package api
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"testing"
+	"time"
 
 	"hexlm/config"
 	"hexlm/database/core"
@@ -203,8 +205,22 @@ func TestRegenerateSecretsStillRotatesX25519Keys(t *testing.T) {
 		Where("app_id = ? AND action = ? AND success = ?", env.app.AppID, "regenerate_secrets", true).
 		Count(&operationLogCount).Error)
 	require.Equal(t, int64(1), operationLogCount)
-	require.ElementsMatch(t, []string{
-		core.AppCachePrefix + env.app.AppID,
-		core.ClientConfigCachePrefix + env.app.AppID,
-	}, env.cache.deleted)
+}
+
+// apiCacheRecorder stands in for the shared cache and records the keys handlers delete.
+type apiCacheRecorder struct {
+	deleted []string
+}
+
+func (c *apiCacheRecorder) Get(string) (string, error) {
+	return "", errors.New("cache miss")
+}
+
+func (c *apiCacheRecorder) Set(string, string, time.Duration) error {
+	return nil
+}
+
+func (c *apiCacheRecorder) Delete(key string) error {
+	c.deleted = append(c.deleted, key)
+	return nil
 }

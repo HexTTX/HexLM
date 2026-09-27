@@ -11,10 +11,14 @@ import (
 	"testing"
 	"time"
 
+	"hexlm/database/core"
 	"hexlm/database/models"
+	"hexlm/internal/kit"
 
 	"github.com/gin-gonic/gin"
+	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
 )
 
@@ -325,4 +329,66 @@ func TestCleanOfflineSessionsRejectsUnownedAppsAndReportsDeleteFailures(t *testi
 		require.Equal(t, http.StatusInternalServerError, response.Code)
 		require.Equal(t, "清理失败", decodeJSONBody(t, response)["error"])
 	})
+}
+
+func setupClientSessionTestEnv(t *testing.T) (*gorm.DB, models.App, models.LicenseUser, models.Session) {
+	t.Helper()
+
+	oldDB := core.DB
+	oldLimiter := kit.CurrentRateLimiter()
+	t.Cleanup(func() {
+		if core.DB != nil {
+			if sqlDB, err := core.DB.DB(); err == nil {
+				require.NoError(t, sqlDB.Close())
+			}
+		}
+		core.DB = oldDB
+		kit.SetGlobalRateLimiter(oldLimiter)
+	})
+	kit.InitRateLimiter(true, "token_bucket", 1000, 1000, time.Minute)
+
+	gin.SetMode(gin.TestMode)
+	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(&models.App{}, &models.LicenseUser{}, &models.Session{}, &models.Card{}, &models.UnbindLog{}, &models.DeviceBlacklist{}, &models.BalanceLog{}, &models.BillingOperation{}))
+	core.DB = db
+
+	app := models.App{
+		AppID:             "app-client-heartbeat",
+		UserID:            "owner",
+		Name:              "Client Heartbeat App",
+		Status:            "active",
+		BillingMode:       "time",
+		BindDevice:        true,
+		HeartbeatInterval: 60,
+		MaxUnbindsDaily:   3,
+	}
+	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&app).Error)
+	app.UnbindCost = 0
+
+	passwordHash, err := bcrypt.GenerateFromPassword([]byte("secret"), bcrypt.DefaultCost)
+	require.NoError(t, err)
+	user := models.LicenseUser{
+		UserID:        "user-client-heartbeat",
+		AppID:         app.AppID,
+		Username:      "client_user",
+		PasswordHash:  string(passwordHash),
+		Status:        models.UserStatusActive,
+		DeviceID:      "device-client",
+		BalanceTime:   10,
+		BalancePoints: 10,
+	}
+	require.NoError(t, db.Create(&user).Error)
+
+	session := models.Session{
+		SessionID:       "session-client-heartbeat",
+		AppID:           app.AppID,
+		UserID:          user.UserID,
+		SessionToken:    "token-client-heartbeat",
+		Status:          models.SessionStatusOnline,
+		LastHeartbeatAt: time.Now().Add(-2 * time.Minute),
+	}
+	require.NoError(t, db.Create(&session).Error)
+
+	return db, app, user, session
 }

@@ -157,38 +157,3 @@ func TestLoadConfigRejectsCapacityModeWithoutAValidRunID(t *testing.T) {
 
 	require.False(t, LoadConfig().Enabled)
 }
-
-func TestConfigAppliesTheOverrideOnlyToTheDiscoveredSource(t *testing.T) {
-	t.Setenv("APP_ENV", "pressure_test")
-	t.Setenv("PRESSURE_TEST_MODE", "capacity")
-	t.Setenv("PRESSURE_TEST_ENABLED", "true")
-	t.Setenv("PRESSURE_TEST_ALLOWED_IPS", "203.0.113.9")
-	t.Setenv("PRESSURE_TEST_CLIENT_RATE", "200")
-	t.Setenv("PRESSURE_TEST_CLIENT_BURST", "400")
-	t.Setenv("PRESSURE_TEST_RUN_ID", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
-
-	config := LoadConfig()
-
-	rate, burst := config.RateLimitFor("203.0.113.9", time.Second, 60)
-	require.Equal(t, 5*time.Millisecond, rate)
-	require.Equal(t, 400, burst)
-
-	rate, burst = config.RateLimitFor("203.0.113.10", time.Second, 60)
-	require.Equal(t, time.Second, rate)
-	require.Equal(t, 60, burst)
-}
-
-func TestConfigNormalizesMappedIPv4SourceAddress(t *testing.T) {
-	t.Setenv("APP_ENV", "pressure_test")
-	t.Setenv("PRESSURE_TEST_MODE", "capacity")
-	t.Setenv("PRESSURE_TEST_ENABLED", "true")
-	t.Setenv("PRESSURE_TEST_ALLOWED_IPS", "203.0.113.9")
-	t.Setenv("PRESSURE_TEST_CLIENT_RATE", "200")
-	t.Setenv("PRESSURE_TEST_CLIENT_BURST", "400")
-	t.Setenv("PRESSURE_TEST_RUN_ID", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
-
-	config := LoadConfig()
-	rate, burst := config.RateLimitFor("::ffff:203.0.113.9", time.Second, 60)
-	require.Equal(t, 5*time.Millisecond, rate)
-	require.Equal(t, 400, burst)
-}

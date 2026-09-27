@@ -2,28 +2,8 @@
   "version": 1,
   "groups": [
     {
-      "id": "public",
-      "path": "groups/01-public.json"
-    },
-    {
       "id": "public-shop",
       "path": "groups/02-public-shop.json"
-    },
-    {
-      "id": "session",
-      "path": "groups/03-session.json"
-    },
-    {
-      "id": "account",
-      "path": "groups/04-account.json"
-    },
-    {
-      "id": "password",
-      "path": "groups/05-password.json"
-    },
-    {
-      "id": "cloud",
-      "path": "groups/06-cloud.json"
     },
     {
       "id": "admin-cloud-configs",

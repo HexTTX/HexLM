@@ -11,17 +11,6 @@ import (
 	"gorm.io/gorm"
 )
 
-// seedEnabledSender gives an owner an enabled sending service on a channel, enough for the
-// "is this channel available" checks.
-func seedEnabledSender(t *testing.T, db *gorm.DB, ownerID, channel string) {
-	t.Helper()
-	provider := models.SenderProviderSMTP
-	if channel == models.SenderChannelSMS {
-		provider = models.SMSProviderAliyun
-	}
-	seedOwnerSender(t, db, models.SenderConfig{UserID: ownerID, Channel: channel, Provider: provider, Enabled: true}, "", "")
-}
-
 // seedOwnerSender stores a sending service as given, encrypting the access key and secret.
 func seedOwnerSender(t *testing.T, db *gorm.DB, row models.SenderConfig, accessKey, secret string) models.SenderConfig {
 	t.Helper()

@@ -105,11 +105,6 @@ func buildOpenAPIDocument(docs gin.H) gin.H {
 					"scheme":       "bearer",
 					"bearerFormat": "JWT",
 				},
-				"ClientSessionToken": gin.H{
-					"type": "apiKey",
-					"in":   "header",
-					"name": "X-Session-Token",
-				},
 			},
 		},
 	}
@@ -135,7 +130,7 @@ func buildOpenAPIOperation(groupName string, endpoint gin.H) gin.H {
 		operation["parameters"] = parameters
 	}
 
-	if requestBody := buildOpenAPIRequestBody(params, stringValue(endpoint["request_payload_mode"])); requestBody != nil {
+	if requestBody := buildOpenAPIRequestBody(params); requestBody != nil {
 		operation["requestBody"] = requestBody
 	}
 
@@ -170,7 +165,7 @@ func buildOpenAPIParameters(params []gin.H) []gin.H {
 	return parameters
 }
 
-func buildOpenAPIRequestBody(params []gin.H, payloadMode string) gin.H {
+func buildOpenAPIRequestBody(params []gin.H) gin.H {
 	bodyParams := make([]gin.H, 0, len(params))
 	for _, param := range params {
 		if isOpenAPIParameterLocation(stringValue(param["type"])) {
@@ -180,15 +175,6 @@ func buildOpenAPIRequestBody(params []gin.H, payloadMode string) gin.H {
 	}
 	if len(bodyParams) == 0 {
 		return nil
-	}
-
-	if payloadMode == "encrypted" {
-		return gin.H{
-			"required": true,
-			"content": gin.H{"application/octet-stream": gin.H{
-				"schema": gin.H{"type": "string", "format": "byte", "description": "Base64-encoded encrypted request payload."},
-			}},
-		}
 	}
 
 	return gin.H{
@@ -203,10 +189,6 @@ func buildOpenAPIRequestBody(params []gin.H, payloadMode string) gin.H {
 
 func buildOpenAPIResponses(endpoint gin.H) gin.H {
 	mediaType := "application/json"
-	encrypted := stringValue(endpoint["response_payload_mode"]) == "encrypted"
-	if encrypted {
-		mediaType = "application/octet-stream"
-	}
 	if stringValue(endpoint["path"]) == "/api/v1/openapi.yaml" {
 		mediaType = "application/yaml"
 	}
@@ -217,9 +199,7 @@ func buildOpenAPIResponses(endpoint gin.H) gin.H {
 	content := gin.H{}
 	media := gin.H{}
 
-	if encrypted {
-		media["schema"] = gin.H{"type": "string", "format": "byte", "description": "Base64-encoded encrypted response payload."}
-	} else if responseSchema := schemaObjectFromFields(toGinHList(endpoint["response_schema"])); responseSchema != nil {
+	if responseSchema := schemaObjectFromFields(toGinHList(endpoint["response_schema"])); responseSchema != nil {
 		media["schema"] = responseSchema
 	} else if example, ok := responseExample(endpoint); ok {
 		media["schema"] = inferOpenAPISchema(example)
@@ -233,13 +213,6 @@ func buildOpenAPIResponses(endpoint gin.H) gin.H {
 		content[mediaType] = media
 		response["content"] = content
 	}
-	if encrypted {
-		response["headers"] = gin.H{
-			"X-Encrypted":       gin.H{"schema": gin.H{"type": "string"}, "description": "Encrypted payload marker."},
-			"X-Encryption-Mode": gin.H{"schema": gin.H{"type": "string"}},
-			"X-Timestamp":       gin.H{"schema": gin.H{"type": "string"}},
-		}
-	}
 
 	return gin.H{
 		"200": response,
@@ -250,11 +223,7 @@ func buildOpenAPISecurity(endpoint gin.H) []gin.H {
 	if !boolValue(endpoint["auth"]) {
 		return nil
 	}
-
-	if strings.HasPrefix(stringValue(endpoint["path"]), "/api/v1/") {
-		return []gin.H{{"BearerAuth": []string{}}}
-	}
-	return []gin.H{{"ClientSessionToken": []string{}}}
+	return []gin.H{{"BearerAuth": []string{}}}
 }
 
 func schemaObjectFromFields(fields []gin.H) gin.H {

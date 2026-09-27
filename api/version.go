@@ -32,7 +32,6 @@ import (
 	"time"
 
 	"hexlm/config"
-	"hexlm/database/core"
 	"hexlm/database/models"
 	"hexlm/internal/kit"
 	"hexlm/internal/services"
@@ -223,13 +222,6 @@ func isPathWithinDirectory(directory, path string) bool {
 	}
 
 	return !filepath.IsAbs(relativePath) && relativePath != ".." && !strings.HasPrefix(relativePath, ".."+string(filepath.Separator))
-}
-
-func clearVersionCaches(version *models.AppVersion) {
-	if version.VersionKey != "" {
-		core.InvalidateVersionKeyCache(version.AppID, version.VersionKey)
-	}
-	core.InvalidateVersionIDCache(version.AppID, version.Version)
 }
 
 // ========== DTO ==========
@@ -645,8 +637,6 @@ func UpdateVersion(c *gin.Context) {
 		return
 	}
 
-	clearVersionCaches(version)
-
 	reloadedVersion, err := versionService.ReloadVersion(versionID)
 	if err == nil {
 		version = reloadedVersion
@@ -741,7 +731,6 @@ func ToggleVersionStatus(c *gin.Context) {
 	}
 
 	// 清除版本密钥和版本 ID 缓存（用于配置签名）。
-	clearVersionCaches(version)
 
 	version.Status = newStatus
 	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
@@ -784,8 +773,6 @@ func DeleteVersion(c *gin.Context) {
 			}
 		}
 	}
-
-	clearVersionCaches(version)
 
 	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
 		AppID:    version.AppID,

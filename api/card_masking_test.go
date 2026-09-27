@@ -18,21 +18,6 @@ package api
 
 import "testing"
 
-func TestMaskCardCodeHandlesShortValues(t *testing.T) {
-	cases := map[string]string{
-		"":     "****",
-		"A":    "****",
-		"AB":   "****",
-		"ABC":  "****",
-		"ABCD": "ABCD****",
-	}
-	for input, expected := range cases {
-		if actual := maskCardCode(input); actual != expected {
-			t.Errorf("maskCardCode(%q) = %q, want %q", input, actual, expected)
-		}
-	}
-}
-
 func TestCardListMaskHandlesShortValues(t *testing.T) {
 	cases := map[string]string{
 		"":     "****",

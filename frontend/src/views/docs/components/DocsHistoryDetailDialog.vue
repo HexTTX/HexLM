@@ -21,7 +21,6 @@ import { Badge } from '@/components/ui/badge';
 import { Button, TooltipButton } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
 
 interface RequestHistorySnapshot {
@@ -34,9 +33,6 @@ interface RequestHistorySnapshot {
     statusCode: number;
     time: number;
     responseBody?: string;
-    responseDecryptNotice?: string;
-    requestPayloadEncoding?: 'plaintext' | 'ciphertext';
-    responsePayloadEncoding?: 'plaintext' | 'ciphertext';
     timestamp: string;
 }
 
@@ -92,24 +88,6 @@ const hasPathDifference = computed(() =>
 const isRequestBodyEmpty = computed(() =>
     !props.selectedHistoryDetail?.body?.trim() && !props.selectedHistorySnapshot?.actualBody?.trim()
 );
-const requestPayloadEncoding = computed(() => {
-    const snapshot = props.selectedHistorySnapshot;
-    if (!snapshot) {
-        return 'plaintext';
-    }
-
-    return snapshot.requestPayloadEncoding
-        || (Object.keys(snapshot.headers || {}).some(key => key.toLowerCase() === 'x-sign') ? 'ciphertext' : 'plaintext');
-});
-const responsePayloadEncoding = computed(() => {
-    const snapshot = props.selectedHistorySnapshot;
-    if (!snapshot) {
-        return 'plaintext';
-    }
-
-    return snapshot.responsePayloadEncoding
-        || (snapshot.responseDecryptNotice?.startsWith('已自动解密') ? 'ciphertext' : 'plaintext');
-});
 const requestBodyDetailsOpen = ref(false);
 
 watch(() => props.open, (open) => {
@@ -136,34 +114,6 @@ watch(() => props.open, (open) => {
                     <DialogDescription class="text-xs leading-5">
                         查看本次请求的路径、协议头、请求体、响应结果和实发快照。
                     </DialogDescription>
-                    <div data-testid="docs-history-protocol-status" class="grid h-7 w-full grid-cols-2 gap-1 md:w-[calc((100%-2.25rem)/4)]">
-                        <TooltipProvider>
-                            <Tooltip>
-                                <TooltipTrigger as-child>
-                                    <span class="relative">
-                                        <span
-                                            data-testid="docs-history-request-status"
-                                            :class="requestPayloadEncoding === 'ciphertext' ? 'bg-green-500' : 'bg-orange-500'"
-                                            class="absolute inset-x-0 bottom-0 h-0.5"
-                                        />
-                                    </span>
-                                </TooltipTrigger>
-                                <TooltipContent>请求{{ requestPayloadEncoding === 'ciphertext' ? '密文' : '明文' }}</TooltipContent>
-                            </Tooltip>
-                            <Tooltip>
-                                <TooltipTrigger as-child>
-                                    <span class="relative">
-                                        <span
-                                            data-testid="docs-history-response-status"
-                                            :class="responsePayloadEncoding === 'ciphertext' ? 'bg-green-500' : 'bg-orange-500'"
-                                            class="absolute inset-x-0 bottom-0 h-0.5"
-                                        />
-                                    </span>
-                                </TooltipTrigger>
-                                <TooltipContent>响应{{ responsePayloadEncoding === 'ciphertext' ? '密文' : '明文' }}</TooltipContent>
-                            </Tooltip>
-                        </TooltipProvider>
-                    </div>
                 </div>
 
                 <div class="grid grid-cols-2 gap-3 md:grid-cols-4">

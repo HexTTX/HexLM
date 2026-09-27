@@ -152,45 +152,6 @@ func TestRateLimitMiddlewareSeparatesClientIPCounters(t *testing.T) {
 	require.Equal(t, http.StatusOK, rec2.Code)
 }
 
-func TestGlobalRateLimitMiddlewareWithResolverUsesTheRequestClientIP(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-	oldLimiter := kit.CurrentRateLimiter()
-	t.Cleanup(func() { kit.SetGlobalRateLimiter(oldLimiter) })
-	kit.InitRateLimiter(true, "token_bucket", 100, 100, time.Minute)
-
-	type resolvedLimit struct {
-		ip       string
-		interval time.Duration
-		burst    int
-	}
-	resolved := make(chan resolvedLimit, 2)
-	router := gin.New()
-	router.Use(GlobalRateLimitMiddlewareWithResolver(func(c *gin.Context) (time.Duration, int) {
-		if c.ClientIP() == "203.0.113.9" {
-			resolved <- resolvedLimit{ip: c.ClientIP(), interval: time.Nanosecond, burst: 2}
-			return time.Nanosecond, 2
-		}
-		resolved <- resolvedLimit{ip: c.ClientIP(), interval: time.Hour, burst: 1}
-		return time.Hour, 1
-	}))
-	router.GET("/limited", func(c *gin.Context) { c.Status(http.StatusOK) })
-
-	allowed := httptest.NewRequest(http.MethodGet, "/limited", nil)
-	allowed.RemoteAddr = "203.0.113.9:1234"
-	allowedRecorder := httptest.NewRecorder()
-	router.ServeHTTP(allowedRecorder, allowed)
-	require.Equal(t, http.StatusOK, allowedRecorder.Code)
-
-	defaulted := httptest.NewRequest(http.MethodGet, "/limited", nil)
-	defaulted.RemoteAddr = "203.0.113.10:1234"
-	defaultedRecorder := httptest.NewRecorder()
-	router.ServeHTTP(defaultedRecorder, defaulted)
-	require.Equal(t, http.StatusOK, defaultedRecorder.Code)
-
-	require.Equal(t, resolvedLimit{ip: "203.0.113.9", interval: time.Nanosecond, burst: 2}, <-resolved)
-	require.Equal(t, resolvedLimit{ip: "203.0.113.10", interval: time.Hour, burst: 1}, <-resolved)
-}
-
 func TestGlobalRateLimitMiddlewareWithKeyResolverScopesBucketsByResolvedKey(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	oldLimiter := kit.CurrentRateLimiter()

@@ -23,8 +23,6 @@ import (
 	"strings"
 
 	"hexlm/database/models"
-	"hexlm/internal/kit"
-	"hexlm/internal/middleware"
 	"hexlm/internal/services"
 
 	"github.com/gin-gonic/gin"
@@ -342,94 +340,4 @@ func DeleteCloudConfig(c *gin.Context) {
 		Detail:   "删除云配置: " + item.Key,
 	})
 	c.JSON(http.StatusOK, gin.H{"message": "删除成功"})
-}
-
-// ClientGetCloudConfigs 客户端获取云配置（需要会话认证）
-func ClientGetCloudConfigs(c *gin.Context) {
-	app := middleware.GetAppFromContext(c)
-	user := middleware.GetUserFromContext(c)
-	if app == nil || user == nil {
-		kit.UserNotLogin(c)
-		return
-	}
-
-	// 支持按 key 查询单个配置
-	key := c.Query("key")
-
-	configs, err := serviceProvider().CloudManagement().WithContext(c.Request.Context()).ListActiveClientCloudConfigs(app.AppID, key)
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "查询失败"})
-		return
-	}
-
-	// 转换为 map，根据类型进行值转换
-	result := make(map[string]interface{})
-	for _, cfg := range configs {
-		result[cfg.Key] = convertConfigValue(cfg.Value, cfg.Type)
-	}
-
-	c.JSON(http.StatusOK, gin.H{
-		"code": 100,
-		"data": result,
-	})
-}
-
-// ClientGetCloudConfigByKey 客户端获取单个云配置
-func ClientGetCloudConfigByKey(c *gin.Context) {
-	app := middleware.GetAppFromContext(c)
-	user := middleware.GetUserFromContext(c)
-	if app == nil || user == nil {
-		kit.UserNotLogin(c)
-		return
-	}
-
-	key := c.Param("key")
-	if key == "" {
-		kit.ParamError(c)
-		return
-	}
-
-	cfg, err := serviceProvider().CloudManagement().WithContext(c.Request.Context()).GetActiveClientCloudConfigByKey(app.AppID, key)
-	if err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			kit.NotFound(c, "配置不存在")
-		} else {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "查询失败"})
-		}
-		return
-	}
-
-	c.JSON(http.StatusOK, gin.H{
-		"code": 100,
-		"data": gin.H{
-			"key":     cfg.Key,
-			"value":   convertConfigValue(cfg.Value, cfg.Type),
-			"type":    cfg.Type,
-			"version": cfg.Version,
-		},
-	})
-}
-
-// convertConfigValue 根据类型转换配置值
-func convertConfigValue(value string, configType string) interface{} {
-	switch configType {
-	case "number":
-		// 尝试解析为整数
-		if i, err := strconv.ParseInt(value, 10, 64); err == nil {
-			return i
-		}
-		// 尝试解析为浮点数
-		if f, err := strconv.ParseFloat(value, 64); err == nil {
-			return f
-		}
-		return value
-	case "boolean":
-		return value == "true" || value == "1" || value == "yes"
-	case "json":
-		// 返回原始 JSON 字符串，客户端自行解析
-		return value
-	default:
-		// string 或其他类型
-		return value
-	}
 }

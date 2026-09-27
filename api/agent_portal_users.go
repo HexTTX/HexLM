@@ -494,3 +494,13 @@ func GenerateAgentLicenseUserResetCode(c *gin.Context) {
 
 	c.JSON(http.StatusOK, gin.H{"reset_code": resetCode, "expires_at": expiry})
 }
+
+// UnbindDeviceInternal clears a user's device binding on behalf of an operator.
+func UnbindDeviceInternal(user *models.LicenseUser, app *models.App, newDeviceID, unbindType string) error {
+	return serviceProvider().ClientAuth().UnbindDeviceInternal(services.DeviceUnbindInput{
+		App:         app,
+		User:        user,
+		NewDeviceID: newDeviceID,
+		UnbindType:  unbindType,
+	})
+}

@@ -631,8 +631,6 @@ func UpdateAppInfo(c *gin.Context) {
 	})
 
 	invalidateAppListCache(userID)
-	core.InvalidateAppConfig(app.AppID)
-	core.InvalidateClientConfig(app.AppID)
 
 	c.JSON(http.StatusOK, gin.H{"message": "更新成功", "app": app})
 }
@@ -688,7 +686,6 @@ func buildAppInfoUpdates(req UpdateAppInfoRequest, app *models.App) (map[string]
 		}
 		updates["x25519_public_key"] = x25519Pub
 		updates["x25519_private_key"] = x25519Priv
-		core.InvalidateClientConfig(app.AppID)
 	}
 	return updates, "", nil
 }
@@ -767,8 +764,6 @@ func UpdateAppShopAlias(c *gin.Context) {
 	}
 
 	invalidateAppListCache(userID)
-	core.InvalidateAppConfig(app.AppID)
-	core.InvalidateClientConfig(app.AppID)
 	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
 		AppID:    app.AppID,
 		Module:   "app",
@@ -798,8 +793,6 @@ func RegenerateShopKey(c *gin.Context) {
 	}
 
 	invalidateAppListCache(userID)
-	core.InvalidateAppConfig(app.AppID)
-	core.InvalidateClientConfig(app.AppID)
 
 	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
 		AppID:    app.AppID,
@@ -883,8 +876,6 @@ func UpdateAppStatus(c *gin.Context) {
 
 	// 清除应用列表缓存和客户端认证/配置缓存
 	invalidateAppListCache(userID)
-	core.InvalidateAppConfig(appID)
-	core.InvalidateClientConfig(appID)
 	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
 		AppID:    appID,
 		Module:   "app",
@@ -937,8 +928,6 @@ func DeleteApp(c *gin.Context) {
 
 	// 清除应用列表缓存和客户端认证/配置缓存
 	invalidateAppListCache(userID)
-	core.InvalidateAppConfig(appID)
-	core.InvalidateClientConfig(appID)
 	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
 		AppID:    appID,
 		Module:   "app",

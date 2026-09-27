@@ -23,10 +23,11 @@ import (
 
 	"hexlm/database/models"
 
+	"hexlm/payment"
+
 	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
-	"hexlm/payment"
 )
 
 func setupShopCardRefundTestDB(t *testing.T) *gorm.DB {

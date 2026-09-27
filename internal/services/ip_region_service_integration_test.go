@@ -1,4 +1,5 @@
 //go:build integration
+
 /******************************************************************************
  *  File: internal/services/ip_region_service_integration_test.go
  *  Description: Unit tests for ip_region_service_integration module
@@ -14,7 +15,6 @@
  *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
-
 
 package services
 

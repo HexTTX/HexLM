@@ -156,30 +156,6 @@ func TestAnnouncementHandlersRejectInvalidInputAndOwnership(t *testing.T) {
 	require.Equal(t, http.StatusBadRequest, response.Code)
 }
 
-func TestAnnouncementClientHandlersRequireContextAndReportAvailability(t *testing.T) {
-	env := setupAnnouncementHandlerCoverageEnv(t)
-	response := invokeAnnouncementHandler(t, ClientGetAnnouncements, http.MethodGet, "/client/announcements", nil, "")
-	require.Equal(t, http.StatusOK, response.Code)
-	require.Equal(t, float64(200), decodeJSONBody(t, response)["code"])
-
-	response = httptest.NewRecorder()
-	c, _ := gin.CreateTestContext(response)
-	c.Request = httptest.NewRequest(http.MethodPost, "/client/announcements/missing/read", nil)
-	c.Params = gin.Params{{Key: "id", Value: "missing"}}
-	ClientMarkAnnouncementRead(c)
-	require.Equal(t, http.StatusOK, response.Code)
-	require.Equal(t, float64(200), decodeJSONBody(t, response)["code"])
-
-	now := time.Now()
-	require.NoError(t, env.db.Create(&models.Announcement{AnnouncementID: "announcement-client", AppID: env.app.AppID, UserID: env.app.UserID, Title: "Client", Status: models.AnnouncementStatusPublished, PublishedAt: &now}).Error)
-	response = httptest.NewRecorder()
-	c, _ = gin.CreateTestContext(response)
-	c.Request = httptest.NewRequest(http.MethodGet, "/client/announcements", nil)
-	c.Set("app_db_id", env.app.AppID)
-	ClientGetAnnouncements(c)
-	require.Equal(t, http.StatusOK, response.Code)
-}
-
 func TestAnnouncementTaskHandlersCoverLifecycle(t *testing.T) {
 	env := setupAnnouncementHandlerCoverageEnv(t)
 	ownerID := env.app.UserID

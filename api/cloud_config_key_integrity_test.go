@@ -17,7 +17,6 @@
 package api
 
 import (
-	"encoding/json"
 	"net/http"
 	"testing"
 
@@ -115,39 +114,6 @@ func TestResolveCloudConfigKeyReconciliationRejectsAnotherAppOwner(t *testing.T)
 	var auditCount int64
 	require.NoError(t, db.Model(&models.OperationLog{}).Count(&auditCount).Error)
 	require.Zero(t, auditCount)
-}
-
-func TestClientCloudConfigReadsUseTheSameVisibleRecord(t *testing.T) {
-	db := setupCloudConfigKeyIntegrityAPITest(t)
-	visibleKey := "feature_flag"
-	legacyDuplicate := &models.CloudConfig{ID: "legacy-duplicate", AppID: "app-1", UserID: "owner-1", Key: visibleKey, Value: "legacy", Status: models.CloudConfigStatusActive, Version: 1}
-	visibleConfig := &models.CloudConfig{ID: "visible-config", AppID: "app-1", UserID: "owner-1", Key: visibleKey, ClientVisibleKey: &visibleKey, Value: "current", Status: models.CloudConfigStatusActive, Version: 2}
-	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create([]*models.CloudConfig{legacyDuplicate, visibleConfig}).Error)
-
-	withClientContext := func(c *gin.Context, _ *http.Request) {
-		c.Set("app", &models.App{AppID: "app-1"})
-		c.Set("user", &models.LicenseUser{UserID: "license-user", AppID: "app-1"})
-	}
-	listResponse := invokeJSONHandler(t, ClientGetCloudConfigs, http.MethodGet, "/client/cloud/configs", nil, withClientContext)
-	require.Equal(t, http.StatusOK, listResponse.Code)
-	var listPayload struct {
-		Data map[string]string `json:"data"`
-	}
-	require.NoError(t, json.Unmarshal(listResponse.Body.Bytes(), &listPayload))
-	require.Equal(t, "current", listPayload.Data[visibleKey])
-
-	keyResponse := invokeJSONHandler(t, ClientGetCloudConfigByKey, http.MethodGet, "/client/cloud/configs/feature_flag", nil, func(c *gin.Context, request *http.Request) {
-		withClientContext(c, request)
-		c.Params = gin.Params{{Key: "key", Value: visibleKey}}
-	})
-	require.Equal(t, http.StatusOK, keyResponse.Code)
-	var keyPayload struct {
-		Data struct {
-			Value string `json:"value"`
-		} `json:"data"`
-	}
-	require.NoError(t, json.Unmarshal(keyResponse.Body.Bytes(), &keyPayload))
-	require.Equal(t, listPayload.Data[visibleKey], keyPayload.Data.Value)
 }
 
 func setupCloudConfigKeyIntegrityAPITest(t *testing.T) *gorm.DB {

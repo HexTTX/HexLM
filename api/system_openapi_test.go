@@ -40,7 +40,7 @@ func TestBuildOpenAPIDocumentIncludesCoreStructure(t *testing.T) {
 	components := requireGinH(t, document["components"])
 	securitySchemes := requireGinH(t, components["securitySchemes"])
 	require.Contains(t, securitySchemes, "BearerAuth")
-	require.Contains(t, securitySchemes, "ClientSessionToken")
+	require.NotContains(t, securitySchemes, "ClientSessionToken")
 }
 
 func TestBuildOpenAPIDocumentMapsPathsParametersAndSecurity(t *testing.T) {
@@ -48,16 +48,15 @@ func TestBuildOpenAPIDocumentMapsPathsParametersAndSecurity(t *testing.T) {
 
 	paths := requireGinH(t, BuildOpenAPIDocument()["paths"])
 
-	configPath := requireGinH(t, paths["/public/client/config"])
-	configGet := requireGinH(t, configPath["get"])
-	require.Equal(t, "获取客户端配置", configGet["summary"])
-	parameters := requireGinHList(t, configGet["parameters"])
-	requireOpenAPIParameter(t, parameters, "X-App-ID", "header", true)
+	productsPath := requireGinH(t, paths["/api/shop/products"])
+	productsGet := requireGinH(t, productsPath["get"])
+	require.Equal(t, "获取商城商品", productsGet["summary"])
+	require.Nil(t, productsGet["security"])
 
-	readPath := requireGinH(t, paths["/client/announcements/{id}/read"])
-	readPost := requireGinH(t, readPath["post"])
-	requireOpenAPIParameter(t, requireGinHList(t, readPost["parameters"]), "id", "path", true)
-	require.Equal(t, []gin.H{{"ClientSessionToken": []string{}}}, readPost["security"])
+	sendPath := requireGinH(t, paths["/api/v1/cloud/pushes/{id}/send"])
+	sendPost := requireGinH(t, sendPath["post"])
+	requireOpenAPIParameter(t, requireGinHList(t, sendPost["parameters"]), "id", "path", true)
+	require.Equal(t, []gin.H{{"BearerAuth": []string{}}}, sendPost["security"])
 
 	openAPIPath := requireGinH(t, paths["/api/v1/openapi.yaml"])
 	openAPIGet := requireGinH(t, openAPIPath["get"])
@@ -68,27 +67,24 @@ func TestBuildOpenAPIDocumentMapsRequestAndResponseSchemas(t *testing.T) {
 	t.Parallel()
 
 	paths := requireGinH(t, BuildOpenAPIDocument()["paths"])
-	loginPath := requireGinH(t, paths["/client/login"])
-	loginPost := requireGinH(t, loginPath["post"])
+	updatePath := requireGinH(t, paths["/api/v1/cloud/configs/{id}"])
+	updatePut := requireGinH(t, updatePath["put"])
 
-	requestBody := requireGinH(t, loginPost["requestBody"])
-	require.Equal(t, true, requestBody["required"])
+	requestBody := requireGinH(t, updatePut["requestBody"])
 	requestContent := requireGinH(t, requestBody["content"])
-	requestBinary := requireGinH(t, requestContent["application/octet-stream"])
-	requestSchema := requireGinH(t, requestBinary["schema"])
-	require.Equal(t, "string", requestSchema["type"])
-	require.Equal(t, "byte", requestSchema["format"])
-	require.Equal(t, "encrypted", loginPost["x-hexlm-request-payload-mode"])
+	requestJSON := requireGinH(t, requestContent["application/json"])
+	requestSchema := requireGinH(t, requestJSON["schema"])
+	require.Equal(t, "object", requestSchema["type"])
+	require.Contains(t, requireGinH(t, requestSchema["properties"]), "value")
+	require.Equal(t, "plain", updatePut["x-hexlm-request-payload-mode"])
 
-	responses := requireGinH(t, loginPost["responses"])
+	responses := requireGinH(t, updatePut["responses"])
 	okResponse := requireGinH(t, responses["200"])
 	responseContent := requireGinH(t, okResponse["content"])
-	responseBinary := requireGinH(t, responseContent["application/octet-stream"])
-	responseSchema := requireGinH(t, responseBinary["schema"])
-	require.Equal(t, "string", responseSchema["type"])
-	require.Equal(t, "byte", responseSchema["format"])
-	require.Equal(t, "encrypted", loginPost["x-hexlm-response-payload-mode"])
-	require.Contains(t, requireGinH(t, okResponse["headers"]), "X-Encrypted")
+	responseJSON := requireGinH(t, responseContent["application/json"])
+	require.NotNil(t, responseJSON["schema"])
+	require.Equal(t, "plain", updatePut["x-hexlm-response-payload-mode"])
+	require.Nil(t, okResponse["headers"])
 }
 
 func TestGetOpenAPIYAMLReturnsYAMLDocument(t *testing.T) {

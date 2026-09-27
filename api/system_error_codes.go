@@ -234,27 +234,3 @@ func DeleteErrorCodeMapping(c *gin.Context) {
 	// 刷新缓存
 	middleware.RefreshMappingCacheWithContext(c.Request.Context(), appID)
 }
-
-// ClientGetErrorCodeMappings 客户端获取状态码映射（公开接口）
-func ClientGetErrorCodeMappings(c *gin.Context) {
-	appID := c.GetHeader("X-App-ID")
-	if appID == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "缺少 X-App-ID"})
-		return
-	}
-
-	// 验证应用是否存在且启用
-	mappingMap, err := serviceProvider().ErrorCodeMapping().ListActiveAppMappings(appID)
-	if errors.Is(err, services.ErrErrorCodeActiveAppNotFound) {
-		c.JSON(http.StatusNotFound, gin.H{"error": "应用不存在或已禁用"})
-		return
-	}
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "获取映射失败"})
-		return
-	}
-
-	c.JSON(http.StatusOK, gin.H{
-		"mappings": mappingMap,
-	})
-}

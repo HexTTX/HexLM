@@ -21,10 +21,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/gin-gonic/gin"
 	"hexlm/database/core"
 	"hexlm/database/models"
 	"hexlm/internal/services"
+
+	"github.com/gin-gonic/gin"
 )
 
 const dashboardUserStatsLoadError = "加载用户统计失败"
@@ -82,13 +83,6 @@ type ServerLoadResponse struct {
 	AvgRPS          int64  `json:"avg_rps"`           // 平均每秒请求数
 	AvgResponseTime int64  `json:"avg_response_time"` // 平均响应时间(ms)
 	MemoryUsageMB   int64  `json:"memory_usage_mb"`   // 内存使用(MB)
-	HeartbeatConfig struct {
-		MinInterval   int     `json:"min_interval"`   // 最小心跳间隔
-		MaxInterval   int     `json:"max_interval"`   // 最大心跳间隔
-		MediumRatio   float64 `json:"medium_ratio"`   // 中负载倍率
-		HighRatio     float64 `json:"high_ratio"`     // 高负载倍率
-		CriticalRatio float64 `json:"critical_ratio"` // 危险负载倍率
-	} `json:"heartbeat_config"`
 }
 
 // GetServerLoad 获取服务器负载状态
@@ -110,14 +104,6 @@ func GetServerLoad(c *gin.Context) {
 		AvgResponseTime: stats.AvgResponseTime,
 		MemoryUsageMB:   stats.MemoryUsageMB,
 	}
-
-	// 心跳配置
-	hbConfig := core.DefaultHeartbeatConfig()
-	response.HeartbeatConfig.MinInterval = hbConfig.MinInterval
-	response.HeartbeatConfig.MaxInterval = hbConfig.MaxInterval
-	response.HeartbeatConfig.MediumRatio = hbConfig.MediumRatio
-	response.HeartbeatConfig.HighRatio = hbConfig.HighRatio
-	response.HeartbeatConfig.CriticalRatio = hbConfig.CriticalRatio
 
 	c.JSON(http.StatusOK, response)
 }

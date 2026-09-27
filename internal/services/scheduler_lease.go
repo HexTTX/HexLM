@@ -20,9 +20,10 @@ import (
 	"sync/atomic"
 	"time"
 
-	"gorm.io/gorm"
 	"hexlm/database/core"
 	"hexlm/internal/kit"
+
+	"gorm.io/gorm"
 )
 
 type SchedulerLeaseService struct{ db *gorm.DB }

@@ -77,7 +77,7 @@ const docsPayload = {
       endpoints: [
         {
           method: 'POST',
-          path: '/client/login',
+          path: '/api/app/login',
           name: '客户端登录',
           desc: '使用账号密码登录',
           auth: true,
@@ -85,7 +85,7 @@ const docsPayload = {
           response_payload_mode: 'encrypted',
           workflow: {
             previous: [
-              { path: '/public/client/config', name: '客户端配置', label: '读取启动配置' }
+              { path: '/api/app/config', name: '客户端配置', label: '读取启动配置' }
             ]
           },
           error_guidance: [
@@ -105,7 +105,7 @@ const docsPayload = {
         },
         {
           method: 'GET',
-          path: '/client/version',
+          path: '/api/app/version',
           name: '获取版本信息',
           desc: '读取当前客户端版本状态',
           auth: false,
@@ -113,7 +113,7 @@ const docsPayload = {
             since: '3.5.0',
             deprecated: true,
             deprecation_message: '兼容旧版版本查询流程，请改用获取客户端配置。',
-            replacement_path: '/public/client/config'
+            replacement_path: '/api/app/config'
           },
           params: [],
           response_schema: [
@@ -123,8 +123,8 @@ const docsPayload = {
         },
         {
           method: 'GET',
-          path: '/public/client/config',
-          name: '客户端配置',
+          path: '/api/app/config',
+          name: '获取应用配置',
           desc: '应用启动时获取加密、更新和运行配置',
           auth: false,
           auth_profile: 'client_bootstrap',
@@ -299,11 +299,11 @@ describe('DocsApi', () => {
     vi.unstubAllGlobals()
   })
 
-  it('loads api docs, normalizes client groups and renders selected endpoint detail', async () => {
+  it('loads api docs and renders selected endpoint detail', async () => {
     const wrapper = await mountDocsApi()
 
     expect(mockedDocsGet).toHaveBeenCalledWith('/api')
-    expect(wrapper.text()).toContain('客户端配置')
+    expect(wrapper.text()).toContain('公共接口')
     expect(wrapper.text()).toContain('获取应用配置')
     expect(wrapper.text()).not.toContain('响应示例')
     expect(wrapper.text()).toContain('3 个')
@@ -548,7 +548,7 @@ describe('DocsApi', () => {
     await buttonByText(wrapper, '客户端登录').trigger('click')
 
     expect(wrapper.text()).toContain('使用账号密码登录')
-    expect(wrapper.text()).toContain('/client/login')
+    expect(wrapper.text()).toContain('/api/app/login')
     expect(wrapper.text()).toContain('请求字段')
     expect(wrapper.text()).toContain('username')
     expect(wrapper.text()).toContain('password')
@@ -572,7 +572,7 @@ describe('DocsApi', () => {
     await buttonByText(wrapper, '返值解读').trigger('click')
 
     expect(wrapper.get('[data-testid="docs-api-return-overview"]').text()).toContain('应用启动时获取加密、更新和运行配置')
-    expect(wrapper.get('[data-testid="docs-api-return-overview"]').text()).toContain('/public/client/config')
+    expect(wrapper.get('[data-testid="docs-api-return-overview"]').text()).toContain('/api/app/config')
     expect(wrapper.get('[data-testid="docs-api-bootstrap-response-mode"]').text()).toContain('明文响应')
     const responseFields = wrapper.get('[data-testid="docs-api-return-response-fields"]')
     expect(responseFields.text()).toContain('data')
@@ -817,7 +817,7 @@ describe('DocsApi', () => {
           scope: 'client',
           endpoints: [{
             method: 'GET',
-            path: '/public/client/health',
+            path: '/api/app/health',
             name: '客户端健康检查',
             desc: '检查客户端公开服务状态',
             auth: false,
@@ -832,7 +832,7 @@ describe('DocsApi', () => {
 
     expect(mockedDocsGet).toHaveBeenCalledTimes(3)
     expect(wrapper.text()).toContain('客户端健康检查')
-    expect(wrapper.text()).toContain('/public/client/health')
+    expect(wrapper.text()).toContain('/api/app/health')
     expect(wrapper.text()).not.toContain('当前显示的是上次成功加载的接口文档')
     expect(wrapper.text()).not.toContain('接口文档加载失败，请确认后端服务可用')
     expect(toast.success).toHaveBeenCalledWith('接口文档已刷新')

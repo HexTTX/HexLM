@@ -32,53 +32,6 @@ import (
 	"go.uber.org/zap/zaptest/observer"
 )
 
-func TestClientDeductPointsLogsCorrelationFieldsOnInsufficientBalance(t *testing.T) {
-	_, app, user, session := setupClientSessionTestEnv(t)
-	logs := withObservedAPILogger(t, zapcore.WarnLevel)
-
-	resp := invokeJSONHandler(t, ClientDeductPoints, http.MethodPost, "/client/deduct", map[string]any{
-		"points": 99,
-	}, func(c *gin.Context, _ *http.Request) {
-		c.Set("request_id", "req-deduct-insufficient")
-		c.Set("app", &app)
-		c.Set("user", &user)
-		c.Set("session", &session)
-	})
-
-	assertBusinessError(t, resp, kit.CodeInsufficientBalance, "余额不足")
-	entry := requireObservedAPILog(t, logs, "client deduct points failed")
-	require.Equal(t, "req-deduct-insufficient", observedAPILogString(entry, "request_id"))
-	require.Equal(t, session.SessionID, observedAPILogString(entry, "operation_id"))
-	require.Equal(t, app.AppID, observedAPILogString(entry, "app_id"))
-	require.Equal(t, user.UserID, observedAPILogString(entry, "user_id"))
-	require.Equal(t, session.SessionID, observedAPILogString(entry, "session_id"))
-	require.Equal(t, int64(kit.CodeInsufficientBalance), observedAPILogInt(entry, "error_code"))
-	require.Empty(t, observedAPILogString(entry, "token"))
-	require.Empty(t, observedAPILogString(entry, "password"))
-}
-
-func TestClientLogoutLogsCorrelationFieldsWhenSessionUpdateFails(t *testing.T) {
-	db, _, _, session := setupClientSessionTestEnv(t)
-	logs := withObservedAPILogger(t, zapcore.ErrorLevel)
-	sqlDB, err := db.DB()
-	require.NoError(t, err)
-	require.NoError(t, sqlDB.Close())
-
-	resp := invokeJSONHandler(t, ClientLogout, http.MethodPost, "/client/logout", nil, func(c *gin.Context, _ *http.Request) {
-		c.Set("request_id", "req-client-logout")
-		c.Set("session", &session)
-	})
-
-	require.Equal(t, http.StatusServiceUnavailable, resp.Code)
-	entry := requireObservedAPILog(t, logs, "client logout session update failed")
-	require.Equal(t, "req-client-logout", observedAPILogString(entry, "request_id"))
-	require.Equal(t, session.SessionID, observedAPILogString(entry, "operation_id"))
-	require.Equal(t, session.AppID, observedAPILogString(entry, "app_id"))
-	require.Equal(t, session.UserID, observedAPILogString(entry, "user_id"))
-	require.Equal(t, session.SessionID, observedAPILogString(entry, "session_id"))
-	require.Equal(t, int64(kit.CodeSystemError), observedAPILogInt(entry, "error_code"))
-}
-
 func TestCreateShopOrderLogsCorrelationFieldsWhenPaymentStartFails(t *testing.T) {
 	db := setupShopPaymentLimitTestEnv(t)
 	config.ConfigData.App.PublicBaseURL = "http://localhost:5173"

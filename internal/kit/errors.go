@@ -483,8 +483,6 @@ var (
 	ErrUserNotExist           = NewAppError(CodeUserNotExist, nil)
 	ErrEmailNotBound          = NewAppError(CodeEmailNotBound, nil)
 	ErrPhoneNotBound          = NewAppError(CodePhoneNotBound, nil)
-	ErrTransferTargetNotExist = NewAppError(CodeTransferTargetNotExist, nil)
-	ErrTransferTargetBanned   = NewAppError(CodeTransferTargetBanned, nil)
 
 	// 卡密相关（500-599）
 	ErrCardNotExist       = NewAppError(CodeCardNotExist, nil)
@@ -496,7 +494,6 @@ var (
 
 	// 验证码相关（600-699）
 	ErrVerificationCodeError       = NewAppError(CodeVerificationCodeError, nil)
-	ErrVerificationCodeExpired     = NewAppError(CodeVerificationCodeExpired, nil)
 	ErrVerificationCodeTooFrequent = NewAppError(CodeVerificationCodeTooFrequent, nil)
 	ErrResetTokenInvalid           = NewAppError(CodeResetTokenInvalid, nil)
 	ErrResetTokenExpired           = NewAppError(CodeResetTokenExpired, nil)

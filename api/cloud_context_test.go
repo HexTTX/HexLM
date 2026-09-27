@@ -19,7 +19,6 @@ package api
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -235,57 +234,6 @@ func TestReviewAPI024CloudPushDispatchHonorsCanceledRequest(t *testing.T) {
 	require.NoError(t, db.First(&push, "id = ?", "push").Error)
 	require.Equal(t, models.CloudPushStatusPending, push.Status)
 	assertNoSuccessfulAPI024Audit(t, db, "cloud_push", "send")
-}
-
-func TestReviewAPI024ClientCloudPushReceiptHonorsCanceledRequest(t *testing.T) {
-	db := setupAPI024CloudContextTest(t)
-	require.NoError(t, db.Create(&models.CloudPush{ID: "push", AppID: "app", UserID: "owner", Title: "push", TargetType: "all", Status: models.CloudPushStatusSent}).Error)
-
-	callbackName := "review:api024-client-cloud-push-receipt"
-	entered := make(chan struct{}, 1)
-	release := make(chan struct{})
-	require.NoError(t, db.Callback().Create().Before("gorm:create").Register(callbackName, func(tx *gorm.DB) {
-		if _, ok := tx.Statement.Dest.(*models.CloudPushReceipt); !ok {
-			return
-		}
-		entered <- struct{}{}
-		select {
-		case <-tx.Statement.Context.Done():
-			_ = tx.AddError(tx.Statement.Context.Err())
-		case <-release:
-		}
-	}))
-	t.Cleanup(func() {
-		require.NoError(t, db.Callback().Create().Remove(callbackName))
-	})
-
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	done := make(chan struct{})
-	response := httptest.NewRecorder()
-	defer func() {
-		close(release)
-		<-done
-	}()
-	go func() {
-		ginContext, _ := gin.CreateTestContext(response)
-		ginContext.Request = httptest.NewRequest(http.MethodPost, "/client/cloud/pushes/push/read", nil).WithContext(ctx)
-		ginContext.Set("app", &models.App{AppID: "app"})
-		ginContext.Set("user", &models.LicenseUser{UserID: "user"})
-		ginContext.Params = gin.Params{{Key: "id", Value: "push"}}
-		ClientReadCloudPush(ginContext)
-		close(done)
-	}()
-
-	requireAPI024HandlerStopsAfterCancellation(t, entered, cancel, done)
-	require.Equal(t, http.StatusOK, response.Code)
-	var payload kit.BusinessResponse
-	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &payload))
-	require.Equal(t, kit.CodeSystemError, payload.Code)
-
-	var receiptCount int64
-	require.NoError(t, db.Model(&models.CloudPushReceipt{}).Where("push_id = ?", "push").Count(&receiptCount).Error)
-	require.Zero(t, receiptCount)
 }
 
 func requireAPI024HandlerStopsAfterCancellation(t *testing.T, entered <-chan struct{}, cancel context.CancelFunc, done <-chan struct{}) {

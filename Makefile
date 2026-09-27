@@ -67,7 +67,7 @@ perf-check:
 # perf-baseline-update 在有意优化性能后刷新基线。需人工复核 diff 后提交。
 # 用法: make perf-baseline-update BENCHTIME=2s COUNT=3
 perf-baseline-update:
-	go test ./internal/services/ -bench "BenchmarkSessionServiceProcessHeartbeatSQLite|BenchmarkSessionServiceBuildSessionAuthContextSQLite|BenchmarkClientAuthServiceCheckAccountLoginSQLite" -benchmem -run "^$" -count=$(or $(COUNT),3) -benchtime=$(or $(BENCHTIME),2s) | tee perf-baseline-latest.txt
+	go test ./internal/services/ -bench "BenchmarkUsageSettlementCursorBatching" -benchmem -run "^$" -count=$(or $(COUNT),3) -benchtime=$(or $(BENCHTIME),2s) | tee perf-baseline-latest.txt
 	@echo "=== 新结果已写入 perf-baseline-latest.txt，请人工对比 internal/services/perf-baseline.json 后更新基线值 ==="
 
 clean:

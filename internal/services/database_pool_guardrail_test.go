@@ -21,9 +21,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/stretchr/testify/require"
 	"hexlm/database/core"
 	"hexlm/internal/kit/alert"
+
+	"github.com/stretchr/testify/require"
 )
 
 type databasePoolAlertCapture struct {

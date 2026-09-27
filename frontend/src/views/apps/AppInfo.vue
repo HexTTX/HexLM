@@ -62,7 +62,7 @@ import { useConfirm } from '@/composables/useConfirm';
 import { useLongPressSort } from '@/composables/useLongPressSort';
 import { useScrollbarContentAlignment } from '@/composables/useScrollbarContentAlignment';
 import { getErrorMessage } from '@/utils/errors';
-import { secureRandomBase64 } from '@/utils/clientCrypto';
+import { secureRandomBase64 } from '@/utils/secureRandom';
 import { useAppStore } from '@/stores/app';
 
 const route = useRoute();

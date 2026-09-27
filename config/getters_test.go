@@ -75,7 +75,7 @@ func assertServerAndDatabaseGetters(t *testing.T, configDir string) {
 	if GetDatabaseConnMaxLifetime() != 120*time.Second || GetDatabaseConnMaxIdleTime() != 45*time.Second {
 		t.Fatal("database duration getters did not expose configured values")
 	}
-	if GetSessionMaxLifetime() != 99*time.Second || GetDatabaseSlowQueryThreshold() != 700 || GetDatabaseSlowQueryAlert() != 4 || GetDatabaseSlowQueryWindow() != 90 || GetDatabaseAutoMigrate() || GetDatabaseAutoSeed() {
+	if GetDatabaseSlowQueryThreshold() != 700 || GetDatabaseSlowQueryAlert() != 4 || GetDatabaseSlowQueryWindow() != 90 || GetDatabaseAutoMigrate() || GetDatabaseAutoSeed() {
 		t.Fatal("database policy getters did not expose configured values")
 	}
 }

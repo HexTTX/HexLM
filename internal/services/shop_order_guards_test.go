@@ -19,8 +19,9 @@ package services
 import (
 	"testing"
 
-	"github.com/stretchr/testify/require"
 	"hexlm/database/models"
+
+	"github.com/stretchr/testify/require"
 )
 
 func TestShopOrderGuardsClassifyManagedOrdersAndControlledStatusUpdates(t *testing.T) {

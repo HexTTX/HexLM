@@ -48,7 +48,7 @@ import StaleDataAlert from '@/components/StaleDataAlert.vue';
 import { formatTime, formatDateTime } from '@/utils/formatters';
 import { getErrorMessage } from '@/utils/errors';
 import { getCardTypeLabel } from '@/utils/displayLabels';
-import { secureRandomString } from '@/utils/clientCrypto';
+import { secureRandomString } from '@/utils/secureRandom';
 import type { Card as CardItem } from '@/types';
 import { cardStatusConfig, cardTypes } from '@/types';
 import ModuleDisabledState from '@/components/ModuleDisabledState.vue';

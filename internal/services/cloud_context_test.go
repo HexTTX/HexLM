@@ -95,30 +95,6 @@ func TestCloudServicesWithContextHonorCancellationWithoutMutatingSource(t *testi
 				return err
 			},
 		},
-		{
-			name: "client cloud push",
-			setup: func() {
-				require.NoError(t, db.Create(&models.CloudPush{ID: "client-push", AppID: "app", UserID: "owner", Title: "push", TargetType: "all", Status: models.CloudPushStatusSent}).Error)
-			},
-			withContext: func(ctx context.Context) func() error {
-				service := NewClientCloudPushService(db)
-				derived := service.WithContext(ctx)
-				require.NotSame(t, service, derived)
-				return func() error {
-					_, err := derived.MarkRead(ClientCloudPushReadInput{AppID: "app", UserID: "user", PushID: "client-push"})
-					return err
-				}
-			},
-			verifyCanceled: func() {
-				var count int64
-				require.NoError(t, db.Model(&models.CloudPushReceipt{}).Where("push_id = ?", "client-push").Count(&count).Error)
-				require.Zero(t, count)
-			},
-			without: func() error {
-				_, err := NewClientCloudPushService(db).MarkRead(ClientCloudPushReadInput{AppID: "app", UserID: "user", PushID: "client-push"})
-				return err
-			},
-		},
 	}
 
 	for _, test := range tests {

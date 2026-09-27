@@ -198,61 +198,6 @@ func TestApiDocsContentIsUsable(t *testing.T) {
 	}
 }
 
-func TestClientBootstrapDocumentationMetadata(t *testing.T) {
-	t.Parallel()
-
-	resp := loadApiDocsResponse(t)
-	var bootstrap *apiDocsEndpoint
-	for _, group := range resp.Groups {
-		for index := range group.Endpoints {
-			endpoint := &group.Endpoints[index]
-			if endpoint.Method == http.MethodGet && endpoint.Path == "/public/client/config" {
-				bootstrap = endpoint
-				break
-			}
-		}
-	}
-
-	require.NotNil(t, bootstrap, "接口文档缺少获取应用配置")
-	require.Equal(t, "client_bootstrap", bootstrap.AuthProfile)
-	require.Equal(t, "none", bootstrap.SessionRequirement)
-	require.Equal(t, "plain", bootstrap.RequestPayloadMode)
-	require.Equal(t, "plain", bootstrap.ResponsePayloadMode)
-	require.Len(t, bootstrap.Params, 5)
-	for _, param := range bootstrap.Params {
-		require.Equal(t, "header", param.Location, "配置接口参数 %s 必须声明为 header", param.Name)
-		require.Equal(t, "string", param.Schema, "配置接口参数 %s 必须声明 schema", param.Name)
-		require.Equal(t, "required", param.Requirement, "配置接口参数 %s 必须声明为必填", param.Name)
-		require.NotEmpty(t, param.Help, "配置接口参数 %s 必须声明帮助说明", param.Name)
-	}
-	requireResponseSchemaDescriptions(t, bootstrap.ResponseSchema, "")
-}
-
-func TestNonceDocumentationDistinguishesConfigAndClientAuthProtection(t *testing.T) {
-	bootstrap := findDocumentedApiEndpoint(t, http.MethodGet, "/public/client/config")
-	configNonce := requireApiDocsParam(t, bootstrap, "X-Nonce")
-	require.Contains(t, configNonce.Help, "数据库")
-	require.Contains(t, configNonce.Help, "跨实例")
-
-	docs, err := loadEmbeddedAPIDocs()
-	require.NoError(t, err)
-	headers := toGinHList(docs["headers"])
-	require.NotEmpty(t, headers)
-	for _, header := range headers {
-		if header["name"] != "X-Nonce" {
-			continue
-		}
-		description, ok := header["desc"].(string)
-		require.True(t, ok)
-		require.Contains(t, description, "配置接口")
-		require.Contains(t, description, "数据库")
-		require.Contains(t, description, "其他客户端认证接口")
-		require.Contains(t, description, "Redis")
-		return
-	}
-	t.Fatal("全局接口文档缺少 X-Nonce")
-}
-
 func TestCloudStorageDocumentationRequiresApplicationScope(t *testing.T) {
 	t.Parallel()
 
@@ -281,13 +226,6 @@ func TestApiDocsWorkflowLinksReferenceDocumentedEndpoints(t *testing.T) {
 		byPath[endpoint.Path] = endpoint
 	}
 
-	bootstrap := byPath["/public/client/config"]
-	require.Contains(t, bootstrap.Workflow.Next, apiDocsEndpointWorkflowLink{
-		Path:  "/client/service/status",
-		Name:  "获取服务状态",
-		Label: "检查服务可用性",
-	})
-
 	for _, endpoint := range endpoints {
 		for _, link := range append(endpoint.Workflow.Previous, endpoint.Workflow.Next...) {
 			require.NotEmpty(t, strings.TrimSpace(link.Path), "接口文档 %s %s 存在空流程路径", endpoint.Method, endpoint.Path)
@@ -304,17 +242,6 @@ func TestApiDocsWorkflowLinksReferenceDocumentedEndpoints(t *testing.T) {
 func TestApiDocsExposeStructuredFieldConstraints(t *testing.T) {
 	t.Parallel()
 
-	bootstrapTimestamp := requireApiDocsParam(t, findDocumentedApiEndpoint(t, http.MethodGet, "/public/client/config"), "X-Timestamp")
-	require.Equal(t, "unix-seconds", bootstrapTimestamp.Constraint.Format)
-	require.Equal(t, "秒", bootstrapTimestamp.Constraint.Unit)
-
-	registerPassword := requireApiDocsParam(t, findDocumentedApiEndpoint(t, http.MethodPost, "/client/register"), "password")
-	require.True(t, registerPassword.Constraint.Sensitive)
-	require.NotNil(t, registerPassword.Constraint.Minimum)
-	require.Equal(t, 8.0, *registerPassword.Constraint.Minimum)
-	require.NotNil(t, registerPassword.Constraint.Maximum)
-	require.Equal(t, 16.0, *registerPassword.Constraint.Maximum)
-
 	pageSize := requireApiDocsParam(t, findDocumentedApiEndpoint(t, http.MethodGet, "/api/v1/agents"), "page_size")
 	require.NotNil(t, pageSize.Constraint.Minimum)
 	require.NotNil(t, pageSize.Constraint.Maximum)
@@ -326,20 +253,6 @@ func TestApiDocsExposeEndpointErrorGuidance(t *testing.T) {
 	t.Parallel()
 
 	documentedCodes := documentedApiErrorCodes(t)
-	login := findDocumentedApiEndpoint(t, http.MethodPost, "/client/login")
-	require.Contains(t, login.ErrorGuidance, apiDocsEndpointErrorGuidance{
-		Code:      201,
-		Condition: "账号或密码不正确",
-		Action:    "提示用户核对凭据；连续失败时按响应中的 retry_after 限制重试。",
-	})
-
-	recharge := findDocumentedApiEndpoint(t, http.MethodPost, "/client/recharge")
-	require.Contains(t, recharge.ErrorGuidance, apiDocsEndpointErrorGuidance{
-		Code:      501,
-		Condition: "卡密已被使用",
-		Action:    "停止充值并提示用户更换卡密；不要重复提交当前卡密。",
-	})
-
 	for _, endpoint := range documentedApiEndpoints(t) {
 		for _, guidance := range endpoint.ErrorGuidance {
 			require.Contains(t, documentedCodes, guidance.Code, "接口文档 %s %s 的错误指引引用了未登记状态码 %d", endpoint.Method, endpoint.Path, guidance.Code)
@@ -351,12 +264,6 @@ func TestApiDocsExposeEndpointErrorGuidance(t *testing.T) {
 
 func TestApiDocsExposeExecutableExamples(t *testing.T) {
 	t.Parallel()
-
-	login := findDocumentedApiEndpoint(t, http.MethodPost, "/client/login")
-	require.JSONEq(t, `{"authCode":"demo_user","password":"DemoPass123","device_id":"DEVICE-001","client_version":"1.0.0"}`, login.Examples.Request)
-	require.JSONEq(t, `{"code":100,"message":"登录成功","data":{"token":"SESSION_TOKEN","is_permanent":false,"is_unlimited_points":false}}`, login.Examples.Success)
-	require.Equal(t, 201, login.Examples.FailureCode)
-	require.JSONEq(t, `{"code":201,"message":"用户名或密码错误","data":{"captcha_required":true}}`, login.Examples.Failure)
 
 	for _, endpoint := range documentedApiEndpoints(t) {
 		examples := endpoint.Examples
@@ -421,19 +328,9 @@ func TestApiDocsPayloadModesFollowProductionProtocol(t *testing.T) {
 
 	for _, endpoint := range documentedApiEndpoints(t) {
 		expectedMode := "plain"
-		if strings.HasPrefix(endpoint.Path, "/client/") {
-			expectedMode = "encrypted"
-		}
 		require.Equal(t, expectedMode, endpoint.RequestPayloadMode, "接口文档 %s %s 请求协议标注不正确", endpoint.Method, endpoint.Path)
 		require.Equal(t, expectedMode, endpoint.ResponsePayloadMode, "接口文档 %s %s 响应协议标注不正确", endpoint.Method, endpoint.Path)
 	}
-}
-
-func TestClientVersionDocumentationUsesBusinessFieldDescriptions(t *testing.T) {
-	t.Parallel()
-	endpoint := findDocumentedApiEndpoint(t, http.MethodGet, "/client/version")
-	field := findResponseSchemaField(t, endpoint.ResponseSchema, "data.has_update")
-	require.Equal(t, "是否有可用更新", field.Desc)
 }
 
 func TestEndpointDocumentationIncludesActionableHelp(t *testing.T) {
@@ -445,13 +342,6 @@ func TestEndpointDocumentationIncludesActionableHelp(t *testing.T) {
 		fieldPath    string
 		expectPhrase string
 	}{
-		{http.MethodGet, "/client/service/status", "data.app_status", "其他状态应按不可用处理"},
-		{http.MethodPost, "/client/device/switch/check", "data.can_switch", "不得调用实际换绑接口"},
-		{http.MethodPost, "/client/recharge/preview", "data.confirm_api", "使用原 cardCode 调用该路径完成充值"},
-		{http.MethodGet, "/client/auth/capabilities", "data.auth.login_modes", "仅展示服务端允许的登录入口"},
-		{http.MethodPost, "/client/reset/verify", "data.reset_token", "不能写入长期存储或日志"},
-		{http.MethodGet, "/client/configs/:key", "data.value", "由客户端自行解析"},
-		{http.MethodGet, "/client/pushes", "data.items.data", "通常是 JSON 字符串"},
 		{http.MethodGet, "/api/shop/products", "products.price", "实际支付单价"},
 		{http.MethodPost, "/api/shop/orders", "order_no", "查询支付状态时作为路径参数使用"},
 	}
@@ -481,68 +371,6 @@ func TestStructuredResponseSchemasIncludeProtocolDescriptions(t *testing.T) {
 			}
 		}
 	}
-}
-
-func TestClientLoginResponseSchemaIncludesFieldDescriptions(t *testing.T) {
-	t.Parallel()
-
-	requireClientSessionResponseSchemaDescriptions(t, "/client/login")
-}
-
-func TestClientTrialLoginResponseSchemaIncludesFieldDescriptions(t *testing.T) {
-	t.Parallel()
-
-	requireClientSessionResponseSchemaDescriptions(t, "/client/trial-login")
-}
-
-func TestClientRegistrationResponseSchemaIncludesFieldDescriptions(t *testing.T) {
-	t.Parallel()
-
-	requireClientSessionResponseSchemaDescriptions(t, "/client/register")
-}
-
-func TestClientSessionSupportingResponseSchemasIncludeFieldDescriptions(t *testing.T) {
-	t.Parallel()
-
-	for _, path := range []string{"/client/captcha-config", "/client/captcha", "/client/verify", "/client/user"} {
-		requireDocumentedResponseSchemaDescriptions(t, http.MethodGet, path)
-	}
-}
-
-func TestClientHeartbeatResponseSchemaIncludesFieldDescriptions(t *testing.T) {
-	t.Parallel()
-
-	requireDocumentedResponseSchemaDescriptions(t, http.MethodPost, "/client/heartbeat")
-}
-
-func TestClientAccessDecisionResponseSchemaIncludesFieldDescriptions(t *testing.T) {
-	t.Parallel()
-
-	requireDocumentedResponseSchemaDescriptions(t, http.MethodPost, "/client/access/decision")
-}
-
-func TestClientLicenseStatusResponseSchemaIncludesFieldDescriptions(t *testing.T) {
-	t.Parallel()
-
-	requireDocumentedResponseSchemaDescriptions(t, http.MethodGet, "/client/license/status")
-}
-
-func TestClientAccountCheckResponseSchemaIncludesFieldDescriptions(t *testing.T) {
-	t.Parallel()
-
-	requireDocumentedResponseSchemaDescriptions(t, http.MethodPost, "/client/account/check")
-}
-
-func TestClientAccountQueryResponseSchemaIncludesFieldDescriptions(t *testing.T) {
-	t.Parallel()
-
-	requireDocumentedResponseSchemaDescriptions(t, http.MethodPost, "/client/query/account")
-}
-
-func TestClientCardCheckResponseSchemaIncludesFieldDescriptions(t *testing.T) {
-	t.Parallel()
-
-	requireDocumentedResponseSchemaDescriptions(t, http.MethodPost, "/client/card/check")
 }
 
 func requireClientSessionResponseSchemaDescriptions(t *testing.T, path string) {
@@ -772,33 +600,6 @@ func TestApiDocsResponseSchemaTypesMatchExamples(t *testing.T) {
 	}
 }
 
-func TestApiDocsClientResponsesDeclareSchemas(t *testing.T) {
-	t.Parallel()
-
-	for _, endpoint := range documentedApiEndpoints(t) {
-		if !requiresClientResponseSchema(endpoint.Path) {
-			continue
-		}
-
-		require.NotEmpty(t, endpoint.ResponseSchema, "接口文档 %s %s 客户端接入响应必须声明 response_schema", endpoint.Method, endpoint.Path)
-	}
-}
-
-func TestApiDocsClientResponsesUseSuccessCode(t *testing.T) {
-	t.Parallel()
-
-	for _, endpoint := range documentedApiEndpoints(t) {
-		if !isClientDocumentedEndpoint(endpoint.Path) {
-			continue
-		}
-
-		response := apiDocsResponseExample(t, endpoint)
-		code, exists := response["code"]
-		require.True(t, exists, "接口文档 %s %s 客户端响应示例缺少 code", endpoint.Method, endpoint.Path)
-		require.EqualValues(t, 100, code, "接口文档 %s %s 客户端成功响应 code 应为 100", endpoint.Method, endpoint.Path)
-	}
-}
-
 func TestApiDocsNamedResponseFieldsMatchHandlers(t *testing.T) {
 	t.Parallel()
 
@@ -917,18 +718,6 @@ func documentedApiEndpoints(t *testing.T) []apiDocsEndpoint {
 	}
 	require.NotEmpty(t, endpoints, "接口文档缺少 endpoints")
 	return endpoints
-}
-
-func isClientDocumentedEndpoint(path string) bool {
-	if path == "/client/error-mappings" {
-		return false
-	}
-	return strings.HasPrefix(path, "/client/") ||
-		path == "/public/client/config"
-}
-
-func requiresClientResponseSchema(path string) bool {
-	return isClientDocumentedEndpoint(path)
 }
 
 func apiDocsResponseExample(t *testing.T, endpoint apiDocsEndpoint) map[string]interface{} {
@@ -2467,10 +2256,6 @@ func isHTTPRouteMethod(method string) bool {
 
 func normalizeClientRoute(receiverName, path string) (string, bool, bool) {
 	switch receiverName {
-	case "clientPublic":
-		return "/client" + path, false, true
-	case "clientAuth":
-		return "/client" + path, true, true
 	case "cloudConfigs":
 		return "/api/v1/cloud/configs" + path, true, true
 	case "cloudFunctions":
@@ -2540,7 +2325,6 @@ func routeRegistrationFiles(t *testing.T) []string {
 	require.True(t, ok)
 	apiDir := filepath.Dir(currentFile)
 	files = append(files,
-		filepath.Join(apiDir, "client", "routes.go"),
 		filepath.Join(apiDir, "cloud", "routes.go"),
 		filepath.Join(apiDir, "system", "routes.go"),
 	)

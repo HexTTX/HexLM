@@ -65,49 +65,6 @@ func TestShopRefundClaimValidationCoversLifecycleBoundaries(t *testing.T) {
 	require.ErrorIs(t, verifyShopRefundAppClaim(db, nil, refund, now), ErrShopRefundBusy)
 }
 
-func TestResolveManualShopRefundCoversSettledAndClaimStates(t *testing.T) {
-	now := time.Now().UTC()
-	base := &models.Refund{RefundID: "manual-refund", Status: models.RefundStatusPending}
-
-	settled := *base
-	settled.Status = models.RefundStatusSuccess
-	settled.ThirdPartyNo = "bank-1"
-	copy, err := resolveManualShopRefund(&settled, "bank-1", now)
-	require.NoError(t, err)
-	require.Equal(t, models.RefundStatusSuccess, copy.Status)
-	require.ErrorIs(t, func() error {
-		_, err := resolveManualShopRefund(&settled, "bank-2", now)
-		return err
-	}(), ErrRefundAlreadySettled)
-
-	cancelled := *base
-	cancelled.Status = models.RefundStatusCancelled
-	require.ErrorIs(t, func() error {
-		_, err := resolveManualShopRefund(&cancelled, "bank-1", now)
-		return err
-	}(), ErrRefundNotEligible)
-
-	for name, expiresAt := range map[string]*time.Time{
-		"claim without expiry": nil,
-		"active claim":         timePtr(now.Add(time.Minute)),
-	} {
-		t.Run(name, func(t *testing.T) {
-			claimed := *base
-			claimed.ClaimToken = "worker-claim"
-			claimed.ClaimExpiresAt = expiresAt
-			_, err := resolveManualShopRefund(&claimed, "bank-1", now)
-			require.ErrorIs(t, err, ErrShopRefundBusy)
-		})
-	}
-
-	expired := *base
-	expired.ClaimToken = "expired-claim"
-	expired.ClaimExpiresAt = timePtr(now.Add(-time.Minute))
-	resolved, err := resolveManualShopRefund(&expired, "bank-1", now)
-	require.NoError(t, err)
-	require.Nil(t, resolved)
-}
-
 func TestShopRefundReadyAmountAndFulfillmentBoundaries(t *testing.T) {
 	db := setupShopCardRefundTestDB(t)
 	app, order := seedShopRefundLifecycleOrder(t, db, "refund-ready-boundaries", "active")
@@ -236,6 +193,49 @@ func TestShopRefundNotificationCreationIsIdempotent(t *testing.T) {
 	require.ErrorIs(t, ensureShopRefundNotificationTx(db, nil, refund, ShopRefundedNotificationEvent, ShopRefundedNotificationTemplate, now), ErrShopRefundEvidence)
 }
 
+func TestResolveManualShopRefundCoversSettledAndClaimStates(t *testing.T) {
+	now := time.Now().UTC()
+	base := &models.Refund{RefundID: "manual-refund", Status: models.RefundStatusPending}
+
+	settled := *base
+	settled.Status = models.RefundStatusSuccess
+	settled.ThirdPartyNo = "bank-1"
+	copy, err := resolveManualShopRefund(&settled, "bank-1", now)
+	require.NoError(t, err)
+	require.Equal(t, models.RefundStatusSuccess, copy.Status)
+	require.ErrorIs(t, func() error {
+		_, err := resolveManualShopRefund(&settled, "bank-2", now)
+		return err
+	}(), ErrRefundAlreadySettled)
+
+	cancelled := *base
+	cancelled.Status = models.RefundStatusCancelled
+	require.ErrorIs(t, func() error {
+		_, err := resolveManualShopRefund(&cancelled, "bank-1", now)
+		return err
+	}(), ErrRefundNotEligible)
+
+	for name, expiresAt := range map[string]*time.Time{
+		"claim without expiry": nil,
+		"active claim":         timePtr(now.Add(time.Minute)),
+	} {
+		t.Run(name, func(t *testing.T) {
+			claimed := *base
+			claimed.ClaimToken = "worker-claim"
+			claimed.ClaimExpiresAt = expiresAt
+			_, err := resolveManualShopRefund(&claimed, "bank-1", now)
+			require.ErrorIs(t, err, ErrShopRefundBusy)
+		})
+	}
+
+	expired := *base
+	expired.ClaimToken = "expired-claim"
+	expired.ClaimExpiresAt = timePtr(now.Add(-time.Minute))
+	resolved, err := resolveManualShopRefund(&expired, "bank-1", now)
+	require.NoError(t, err)
+	require.Nil(t, resolved)
+}
+
 func TestPrepareRefundWithoutCardCoversLeaseAndStatusGuards(t *testing.T) {
 	db := setupShopCardRefundTestDB(t)
 	_, order := seedShopRefundLifecycleOrder(t, db, "refund-without-card", "active")
@@ -261,4 +261,8 @@ func TestPrepareRefundWithoutCardCoversLeaseAndStatusGuards(t *testing.T) {
 
 	stored.Status = models.OrderFulfillmentStatusDelivered
 	require.ErrorIs(t, NewShopCardRefundService(db).prepareRefundWithoutCard(db, order, refund, &stored), ErrShopRefundEvidence)
+}
+
+func timePtr(t time.Time) *time.Time {
+	return &t
 }

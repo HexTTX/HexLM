@@ -17,24 +17,18 @@
 package bootstrap
 
 import (
-	"encoding/hex"
 	"net/http"
 	"net/http/httptest"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"hexlm/config"
-	"hexlm/database/core"
 	"hexlm/database/models"
 	"hexlm/internal/kit"
 
 	"github.com/gin-gonic/gin"
-	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/require"
-	"github.com/zeebo/blake3"
-	"gorm.io/gorm"
 )
 
 func setupAccessBoundaryRouteTest(t *testing.T) {
@@ -137,70 +131,6 @@ func TestAgentRoutesRejectMissingAndAdminCredentialsBeforeHandlers(t *testing.T)
 	}
 }
 
-func TestClientSessionRoutesRequireSessionAfterClientAppAuth(t *testing.T) {
-	setupAccessBoundaryRouteTest(t)
-
-	oldDB := core.DB
-	oldCache := core.Cache
-	core.Cache = nil
-
-	db, err := gorm.Open(sqlite.Open("file:"+strings.NewReplacer("/", "_", " ", "_").Replace(t.Name())+"?mode=memory&cache=shared"), &gorm.Config{})
-	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&models.App{}))
-	require.NoError(t, db.Create(&models.App{
-		AppID:          "app-client-boundary",
-		UserID:         "owner-client-boundary",
-		Name:           "Client Boundary",
-		Status:         "active",
-		EncryptionMode: "plain",
-		SignKey:        "client-boundary-sign-key",
-	}).Error)
-	core.DB = db
-
-	t.Cleanup(func() {
-		if sqlDB, err := db.DB(); err == nil {
-			_ = sqlDB.Close()
-		}
-		core.DB = oldDB
-		core.Cache = oldCache
-	})
-
-	router := gin.New()
-	registerClientRoutes(router)
-
-	for _, tc := range []struct {
-		name   string
-		method string
-		path   string
-		body   string
-	}{
-		{name: "user info", method: http.MethodGet, path: "/client/user"},
-		{name: "access decision", method: http.MethodPost, path: "/client/access/decision", body: `{"action":"run"}`},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			timestamp := strconv.FormatInt(time.Now().Unix(), 10)
-			nonce := "client-session-boundary-" + strings.ReplaceAll(tc.name, " ", "-")
-			signData := []byte(tc.path + tc.body + timestamp + nonce + "client-boundary-sign-key")
-			hasher := blake3.New()
-			_, _ = hasher.Write(signData)
-			sign := hex.EncodeToString(hasher.Sum(nil))
-
-			req := httptest.NewRequest(tc.method, tc.path, strings.NewReader(tc.body))
-			req.Header.Set("X-App-ID", "app-client-boundary")
-			req.Header.Set("X-Timestamp", timestamp)
-			req.Header.Set("X-Nonce", nonce)
-			req.Header.Set("X-Sign", sign)
-			req.Header.Set("Content-Type", "application/json")
-			rec := httptest.NewRecorder()
-
-			router.ServeHTTP(rec, req)
-
-			require.Equal(t, http.StatusUnauthorized, rec.Code)
-			require.Contains(t, rec.Body.String(), "未登录")
-		})
-	}
-}
-
 func TestPublicBoundaryRoutesAreExplicitlyRegistered(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
@@ -250,4 +180,25 @@ func TestAgentRateLimitUsesAgentScopedBuckets(t *testing.T) {
 	require.Equal(t, http.StatusNoContent, request("agent-a", "203.0.113.1:1234").Code)
 	require.NotEqual(t, http.StatusNoContent, request("agent-a", "203.0.113.2:1234").Code)
 	require.Equal(t, http.StatusNoContent, request("agent-b", "203.0.113.2:1234").Code)
+}
+
+func TestWebCaptchaRoutesAreRegistered(t *testing.T) {
+	t.Parallel()
+
+	gin.SetMode(gin.TestMode)
+
+	router := gin.New()
+	registerInstallAndAuthRoutes(router)
+
+	routes := registeredRouteSet(router)
+	require.True(t, routes[http.MethodGet+" /auth/captcha-config"], "网页登录验证码配置路由应保持注册")
+	require.True(t, routes[http.MethodGet+" /auth/captcha"], "网页登录验证码图片路由应保持注册")
+}
+
+func registeredRouteSet(router *gin.Engine) map[string]bool {
+	routes := make(map[string]bool)
+	for _, route := range router.Routes() {
+		routes[route.Method+" "+route.Path] = true
+	}
+	return routes
 }

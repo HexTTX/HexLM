@@ -20,8 +20,9 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/stretchr/testify/require"
 	"hexlm/database/models"
+
+	"github.com/stretchr/testify/require"
 )
 
 func TestBatchUpdateCardsCoversValidationAndStateTransitions(t *testing.T) {

@@ -47,7 +47,6 @@ func TestDiagnosticsServerUsesLoopbackAndRequiresItsDedicatedToken(t *testing.T)
 			return RuntimeDiagnosticsSnapshot{
 				Database:             core.DatabaseRuntimeStats{Available: true, OpenConnections: 1},
 				SQLiteWriteAdmission: kit.SQLiteWriteAdmissionStats{Operations: map[string]kit.SQLiteWriteAdmissionOperationStats{}},
-				HeartbeatDiagnostics: kit.HeartbeatDiagnosticsSnapshot{},
 			}, nil
 		},
 	})

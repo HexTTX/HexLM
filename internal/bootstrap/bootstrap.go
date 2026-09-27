@@ -163,9 +163,6 @@ func InitQueue() error {
 	if err := alert.RegisterQueueHandler(); err != nil {
 		return fmt.Errorf("register alert queue handler: %w", err)
 	}
-	if err := services.RegisterClientLoginLogQueueHandler(); err != nil {
-		return fmt.Errorf("register client login log queue handler: %w", err)
-	}
 	return nil
 }
 

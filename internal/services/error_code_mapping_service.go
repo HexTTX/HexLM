@@ -34,7 +34,6 @@ const errorCodeMappingScopeCondition = "app_id = ? AND original_code = ?"
 
 var (
 	ErrErrorCodeAppNotFound         = errors.New("error code app not found")
-	ErrErrorCodeActiveAppNotFound   = errors.New("active error code app not found")
 	ErrErrorCodeMappedDuplicate     = errors.New("mapped code duplicate in request")
 	ErrErrorCodeInvalidOriginalCode = errors.New("invalid original error code")
 )
@@ -245,18 +244,6 @@ func (s *ErrorCodeMappingService) DeleteMapping(userID, appID string, originalCo
 		return err
 	}
 	return s.db.Where(errorCodeMappingScopeCondition, appID, originalCode).Delete(&models.ErrorCodeMapping{}).Error
-}
-
-// ListActiveAppMappings 获取启用应用的状态码映射。
-func (s *ErrorCodeMappingService) ListActiveAppMappings(appID string) (map[int]int, error) {
-	var app models.App
-	if err := s.db.Where("app_id = ? AND status = ?", appID, "active").First(&app).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, ErrErrorCodeActiveAppNotFound
-		}
-		return nil, err
-	}
-	return s.mappingMap(appID)
 }
 
 // ListRuntimeMappings 获取运行时中间件使用的状态码映射。

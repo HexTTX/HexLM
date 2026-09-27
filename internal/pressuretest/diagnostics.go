@@ -28,7 +28,6 @@ import (
 
 	"hexlm/database/core"
 	"hexlm/internal/kit"
-	"hexlm/internal/services"
 )
 
 const (
@@ -42,10 +41,8 @@ const (
 
 // RuntimeDiagnosticsSnapshot contains only bounded in-process counters.
 type RuntimeDiagnosticsSnapshot struct {
-	Database             core.DatabaseRuntimeStats           `json:"database"`
-	SQLiteWriteAdmission kit.SQLiteWriteAdmissionStats       `json:"sqlite_write_admission"`
-	HeartbeatDiagnostics kit.HeartbeatDiagnosticsSnapshot    `json:"heartbeat_diagnostics"`
-	HeartbeatWriteBack   services.HeartbeatWriteBackSnapshot `json:"heartbeat_write_back"`
+	Database             core.DatabaseRuntimeStats     `json:"database"`
+	SQLiteWriteAdmission kit.SQLiteWriteAdmissionStats `json:"sqlite_write_admission"`
 }
 
 type diagnosticsServerDependencies struct {
@@ -119,8 +116,6 @@ func runtimeDiagnosticsSnapshot() (RuntimeDiagnosticsSnapshot, error) {
 	return RuntimeDiagnosticsSnapshot{
 		Database:             core.GetDatabaseRuntimeStats(),
 		SQLiteWriteAdmission: kit.GetSQLiteWriteAdmissionStats(),
-		HeartbeatDiagnostics: kit.GetHeartbeatDiagnosticsSnapshot(),
-		HeartbeatWriteBack:   services.GetHeartbeatWriteBackSnapshot(time.Now()),
 	}, nil
 }
 

@@ -81,31 +81,13 @@ func httpsRedirectTarget(r *http.Request) (string, error) {
 	return target.String(), nil
 }
 
-func shutdownServerAndHeartbeatPersistence(
-	serverShutdown func(context.Context) error,
-	heartbeatDrain func(context.Context) error,
-	closeDiagnostics func() error,
-	closeDatabase func(),
-) (shutdownErr, drainErr, diagnosticsCloseErr error) {
-	shutdownErr, _, drainErr, diagnosticsCloseErr = shutdownApplication(
-		nil,
-		serverShutdown,
-		heartbeatDrain,
-		closeDiagnostics,
-		nil,
-		closeDatabase,
-	)
-	return shutdownErr, drainErr, diagnosticsCloseErr
-}
-
 func shutdownApplication(
 	lifecycleShutdown func(context.Context) error,
 	serverShutdown func(context.Context) error,
-	heartbeatDrain func(context.Context) error,
 	closeDiagnostics func() error,
 	closeIPRegion func(),
 	closeDatabase func(),
-) (shutdownErr, lifecycleErr, drainErr, diagnosticsCloseErr error) {
+) (shutdownErr, lifecycleErr, diagnosticsCloseErr error) {
 	shutdownCtx, cancelShutdown := context.WithTimeout(context.Background(), shutdownBudget)
 	if lifecycleShutdown != nil {
 		lifecycleErr = lifecycleShutdown(shutdownCtx)
@@ -113,9 +95,6 @@ func shutdownApplication(
 	shutdownErr = serverShutdown(shutdownCtx)
 	cancelShutdown()
 
-	drainCtx, cancelDrain := context.WithTimeout(context.Background(), drainBudget)
-	drainErr = heartbeatDrain(drainCtx)
-	cancelDrain()
 	if closeDiagnostics != nil {
 		diagnosticsCloseErr = closeDiagnostics()
 	}
@@ -123,13 +102,10 @@ func shutdownApplication(
 		closeIPRegion()
 	}
 	closeDatabase()
-	return shutdownErr, lifecycleErr, drainErr, diagnosticsCloseErr
+	return shutdownErr, lifecycleErr, diagnosticsCloseErr
 }
 
-const (
-	shutdownBudget = 30 * time.Second
-	drainBudget    = 30 * time.Second
-)
+const shutdownBudget = 30 * time.Second
 
 func shutdownTrigger(signals <-chan os.Signal, listenerErrors <-chan error) (signal os.Signal, listenerErr error) {
 	select {
@@ -409,8 +385,8 @@ func runApplication(options runtimeOptions) {
 	}
 	serveConfiguredServers(servers, runtimeFailures)
 	listenerErr := waitForShutdown(runtimeFailures)
-	shutdownErr, lifecycleErr, drainErr, privateListenersCloseErr := shutdownApplicationRuntime(servers, privateDiagnostics)
-	reportShutdownResult(listenerErr, shutdownErr, lifecycleErr, drainErr, privateListenersCloseErr)
+	shutdownErr, lifecycleErr, privateListenersCloseErr := shutdownApplicationRuntime(servers, privateDiagnostics)
+	reportShutdownResult(listenerErr, shutdownErr, lifecycleErr, privateListenersCloseErr)
 }
 
 type serverHandles struct {
@@ -505,7 +481,7 @@ func waitForShutdown(failures <-chan error) error {
 	return listenerErr
 }
 
-func shutdownApplicationRuntime(servers serverHandles, privateDiagnostics privatePressureListener) (error, error, error, error) {
+func shutdownApplicationRuntime(servers serverHandles, privateDiagnostics privatePressureListener) (error, error, error) {
 	return shutdownApplication(
 		func(ctx context.Context) error {
 			lifecycleErr := bootstrap.StopAppSchedulers(ctx)
@@ -515,7 +491,6 @@ func shutdownApplicationRuntime(servers serverHandles, privateDiagnostics privat
 			return lifecycleErr
 		},
 		servers.server.Shutdown,
-		services.DrainDeferredHeartbeatPersistence,
 		func() error {
 			return closePrivatePressureListener(privateDiagnostics)
 		},
@@ -538,15 +513,12 @@ func closeDatabase() {
 	}
 }
 
-func reportShutdownResult(listenerErr error, shutdownErr, lifecycleErr, drainErr, privateListenersCloseErr error) {
+func reportShutdownResult(listenerErr error, shutdownErr, lifecycleErr, privateListenersCloseErr error) {
 	if shutdownErr != nil {
 		kit.SugaredLogger.Warnf("[服务器] 强制关闭: %v", shutdownErr)
 	}
 	if lifecycleErr != nil {
 		kit.SugaredLogger.Warnf("[服务器] 后台任务关闭失败: %v", lifecycleErr)
-	}
-	if drainErr != nil {
-		kit.SugaredLogger.Warnf("[服务器] 延后心跳回写未在关闭期限内完成: %v", drainErr)
 	}
 	if privateListenersCloseErr != nil {
 		kit.SugaredLogger.Warnw("[压测] 私有压力诊断 listener 关闭失败", "event", "pressure_listener_close_failed")

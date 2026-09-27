@@ -75,13 +75,3 @@ const (
 
 // AdminConsoleAppID is the synthetic app id used for admin console sessions.
 const AdminConsoleAppID = "admin"
-
-// IsOnline 检查会话是否在线（心跳间隔内）
-func (s *Session) IsOnline(heartbeatInterval int) bool {
-	if heartbeatInterval <= 0 {
-		heartbeatInterval = 60 // 默认60秒
-	}
-	// 超过 2 倍心跳间隔视为离线
-	timeout := time.Duration(heartbeatInterval*2) * time.Second
-	return time.Since(s.LastHeartbeatAt) < timeout
-}

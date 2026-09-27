@@ -140,7 +140,6 @@ func TestAppSchedulerLifecycleInventoryIncludesEveryDatabaseAndNetworkTask(t *te
 		"app_file_cleanup",
 		"login_log_retention",
 		"system_webhook_delivery",
-		"client_config_nonce_cleanup",
 		"health_check",
 		"reconciliation",
 		"wxpay_platform_cert",

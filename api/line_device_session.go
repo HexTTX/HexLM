@@ -10,7 +10,6 @@ import (
 	"sort"
 	"strings"
 
-	"hexlm/database/core"
 	"hexlm/database/models"
 	"hexlm/internal/kit"
 
@@ -237,8 +236,6 @@ func UpdateLineDeviceSession(c *gin.Context) {
 	})
 
 	invalidateAppListCache(userID)
-	core.InvalidateAppConfig(reloadedApp.AppID)
-	core.InvalidateClientConfig(reloadedApp.AppID)
 
 	c.JSON(http.StatusOK, newLineDeviceSessionResponse(reloadedApp))
 }

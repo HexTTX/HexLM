@@ -110,15 +110,14 @@ func TestDashboardHandlersRejectMissingAuthentication(t *testing.T) {
 	}
 }
 
-func TestGetServerLoadReturnsHeartbeatConfiguration(t *testing.T) {
+func TestGetServerLoadReturnsLoadLevel(t *testing.T) {
 	setupDashboardHandlerCoverageEnv(t)
 
 	response := invokeDashboardHandler(GetServerLoad, http.MethodGet, "/dashboard/load", "owner-load")
 	require.Equal(t, http.StatusOK, response.Code)
 	body := decodeJSONBody(t, response)
 	require.Equal(t, "low", body["level"])
-	require.Equal(t, float64(30), body["heartbeat_config"].(map[string]any)["min_interval"])
-	require.Equal(t, float64(300), body["heartbeat_config"].(map[string]any)["max_interval"])
+	require.NotContains(t, body, "heartbeat_config")
 }
 
 func TestDashboardHelpersNormalizeAndFilterAppIDs(t *testing.T) {

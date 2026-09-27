@@ -49,7 +49,7 @@ test.beforeEach(async ({ page }) => {
           groups: [{
             id: 'public',
             scope: 'client',
-            endpoints: [{ method: 'GET', path: '/public/client/config', name: '客户端配置', auth: false }],
+            endpoints: [{ method: 'GET', path: '/api/shop/products', name: '获取商城商品', auth: false }],
           }],
         },
       })
@@ -213,8 +213,8 @@ test('aligns the mobile request history card with the main tabs boundary', async
     localStorage.setItem('hexlm_api_tools_history', JSON.stringify([{
       id: 1,
       method: 'GET',
-      name: '客户端配置',
-      path: '/public/client/config',
+      name: '获取商城商品',
+      path: '/api/shop/products',
       status: 'success',
       statusCode: 200,
       time: 48,
@@ -288,8 +288,8 @@ test('aligns request history content with the right scrollbar boundary', async (
     const history = Array.from({ length: 20 }, (_, index) => ({
       id: index + 1,
       method: 'GET',
-      name: '客户端配置',
-      path: `/public/client/config/${index + 1}`,
+      name: '获取商城商品',
+      path: `/api/shop/products/${index + 1}`,
       status: 'success',
       statusCode: 200,
       time: index + 10,

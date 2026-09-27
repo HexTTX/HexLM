@@ -313,12 +313,6 @@ func GlobalRateLimitMiddlewareWithHTTPStatus(interval time.Duration, burst int) 
 	}, func(c *gin.Context) string { return c.ClientIP() })
 }
 
-// GlobalRateLimitMiddlewareWithResolver applies a request-specific rate limit
-// while preserving the global limiter's fail-closed behavior.
-func GlobalRateLimitMiddlewareWithResolver(resolve func(*gin.Context) (time.Duration, int)) gin.HandlerFunc {
-	return GlobalRateLimitMiddlewareWithKeyResolver(resolve, func(c *gin.Context) string { return c.ClientIP() })
-}
-
 // GlobalRateLimitMiddlewareWithKeyResolver applies a request-specific rate limit
 // with a caller-selected bucket key.
 func GlobalRateLimitMiddlewareWithKeyResolver(resolve func(*gin.Context) (time.Duration, int), resolveKey func(*gin.Context) string) gin.HandlerFunc {

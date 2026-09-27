@@ -20,14 +20,14 @@ import { mockAuthenticatedAdminSession } from './helpers/auth'
 const docsApiFixture = {
   groups: [{
     id: 'public',
-    name: '客户端公开接口',
-    desc: '客户端接口',
+    name: '公开商城',
+    desc: '公开销售页接口',
     scope: 'client',
     endpoints: [{
       method: 'GET',
-      path: '/public/client/config',
-      name: '客户端配置',
-      desc: '读取应用配置',
+      path: '/api/shop/products',
+      name: '获取商城商品',
+      desc: '读取商城商品',
       auth: false,
       params: [{ name: 'app_id', type: 'string', required: true, desc: '应用标识' }],
       response: '{"code":0}',
@@ -63,8 +63,8 @@ const portraitDocsApiFixture = {
     ...docsApiFixture.groups[0],
     endpoints: Array.from({ length: 52 }, (_, index) => ({
       ...docsApiFixture.groups[0].endpoints[0],
-      path: `/public/client/endpoint-${index + 1}`,
-      name: `客户端接口 ${index + 1}`,
+      path: `/api/shop/endpoint-${index + 1}`,
+      name: `商城接口 ${index + 1}`,
       desc: `读取第 ${index + 1} 个接口配置`,
       params: index === 0 ? overflowingFields : [],
       response_schema: index === 0 ? overflowingFields : [],

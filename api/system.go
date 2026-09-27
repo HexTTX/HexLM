@@ -187,7 +187,7 @@ func GetSystemStatus(c *gin.Context) {
 // GetSystemMetrics 获取系统硬件指标（高频数据：CPU/内存/磁盘）
 // 建议前端 3 秒刷新一次
 func GetSystemMetrics(c *gin.Context) {
-	writeSystemMetrics(c, true)
+	writeSystemMetrics(c)
 }
 
 func agentPortalServices() []AgentPortalServiceStatus {
@@ -213,7 +213,7 @@ func GetAgentSystemServices(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"services": agentPortalServices()})
 }
 
-func writeSystemMetrics(c *gin.Context, includeHeartbeatDiagnostics bool) {
+func writeSystemMetrics(c *gin.Context) {
 	defer func() {
 		if r := recover(); r != nil {
 			// 捕获 panic，返回错误而不是崩溃
@@ -223,15 +223,11 @@ func writeSystemMetrics(c *gin.Context, includeHeartbeatDiagnostics bool) {
 		}
 	}()
 
-	response := gin.H{
-		"metrics":  getSystemMetrics(),
-		"database": core.GetDatabaseRuntimeStats(),
-	}
-	if includeHeartbeatDiagnostics {
-		response["heartbeat_diagnostics"] = kit.GetHeartbeatDiagnosticsSnapshot()
-		response["sqlite_write_admission"] = kit.GetSQLiteWriteAdmissionStats()
-	}
-	c.JSON(http.StatusOK, response)
+	c.JSON(http.StatusOK, gin.H{
+		"metrics":                getSystemMetrics(),
+		"database":               core.GetDatabaseRuntimeStats(),
+		"sqlite_write_admission": kit.GetSQLiteWriteAdmissionStats(),
+	})
 }
 
 // GetSystemServices 获取服务状态（低频探测数据：服务状态/延迟）

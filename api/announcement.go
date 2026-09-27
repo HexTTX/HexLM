@@ -23,13 +23,12 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/gin-gonic/gin"
-	"go.uber.org/zap"
-	"hexlm/database/core"
 	"hexlm/database/models"
 	"hexlm/internal/kit"
-	"hexlm/internal/middleware"
 	"hexlm/internal/services"
+
+	"github.com/gin-gonic/gin"
+	"go.uber.org/zap"
 )
 
 // AnnouncementListResponse 公告列表响应
@@ -171,7 +170,6 @@ func CreateAnnouncement(c *gin.Context) {
 		TargetID: item.AnnouncementID,
 		Detail:   "创建公告: " + item.Title,
 	})
-	invalidateAnnouncementClientConfig(item.AppID)
 
 	c.JSON(http.StatusOK, item)
 }
@@ -230,7 +228,6 @@ func UpdateAnnouncement(c *gin.Context) {
 		TargetID: item.AnnouncementID,
 		Detail:   "更新公告: " + item.Title,
 	})
-	invalidateAnnouncementClientConfig(item.AppID)
 
 	c.JSON(http.StatusOK, *item)
 }
@@ -258,7 +255,6 @@ func DeleteAnnouncement(c *gin.Context) {
 		TargetID: item.AnnouncementID,
 		Detail:   "删除公告: " + item.Title,
 	})
-	invalidateAnnouncementClientConfig(item.AppID)
 	c.JSON(http.StatusOK, gin.H{"message": "删除成功"})
 }
 
@@ -287,88 +283,8 @@ func PublishAnnouncement(c *gin.Context) {
 		TargetID: item.AnnouncementID,
 		Detail:   "发布公告: " + item.Title,
 	})
-	invalidateAnnouncementClientConfig(item.AppID)
 
 	c.JSON(http.StatusOK, gin.H{"message": "发布成功"})
-}
-
-func invalidateAnnouncementClientConfig(appID string) {
-	if appID == "" {
-		return
-	}
-	core.InvalidateClientConfig(appID)
-}
-
-// ClientGetAnnouncements 客户端获取公告（需要应用认证）
-func ClientGetAnnouncements(c *gin.Context) {
-	appIDValue, exists := c.Get("app_db_id")
-	if !exists {
-		kit.UserNotLogin(c)
-		return
-	}
-	appID := appIDValue.(string)
-
-	allowed, errMsg := checkRateLimit(c, 20*time.Millisecond, 100)
-	if !allowed {
-		kit.RateLimitedWithMessage(c, errMsg)
-		return
-	}
-
-	now := time.Now()
-	items, err := serviceProvider().Announcement().ListClientAnnouncements(appID, now)
-	if err != nil {
-		kit.SystemError(c)
-		return
-	}
-
-	c.JSON(http.StatusOK, gin.H{
-		"code": 100,
-		"data": items,
-	})
-}
-
-func ClientMarkAnnouncementRead(c *gin.Context) {
-	clientMarkAnnouncementReceipt(c, false)
-}
-
-func ClientConfirmAnnouncement(c *gin.Context) {
-	clientMarkAnnouncementReceipt(c, true)
-}
-
-func clientMarkAnnouncementReceipt(c *gin.Context, confirm bool) {
-	app := middleware.GetAppFromContext(c)
-	user := middleware.GetUserFromContext(c)
-	if app == nil || user == nil {
-		kit.UserNotLogin(c)
-		return
-	}
-
-	id := c.Param("id")
-	if id == "" {
-		kit.ParamError(c)
-		return
-	}
-
-	now := time.Now()
-	result, err := serviceProvider().Announcement().MarkClientAnnouncementReceipt(app.AppID, user.UserID, id, confirm, now)
-	if errors.Is(err, services.ErrAnnouncementNotAvailable) {
-		kit.BusinessError(c, kit.CodeDataNotExist, "公告不存在或已过期")
-		return
-	}
-	if err != nil {
-		kit.SystemError(c)
-		return
-	}
-
-	c.JSON(http.StatusOK, gin.H{
-		"code":    100,
-		"message": "操作成功",
-		"data": gin.H{
-			"announcement_id": result.AnnouncementID,
-			"read":            result.Read,
-			"confirmed":       result.Confirmed,
-		},
-	})
 }
 
 // GetAppAnnouncements 获取指定应用的公告列表

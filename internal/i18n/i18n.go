@@ -17,8 +17,6 @@
 package i18n
 
 import (
-	"sort"
-	"strconv"
 	"strings"
 	"sync"
 )
@@ -53,88 +51,6 @@ func ResolveLocale(lang string) Locale {
 	default:
 		return DefaultLocale
 	}
-}
-
-type languagePreference struct {
-	language string
-	quality  float64
-	order    int
-}
-
-// ResolveLocaleFromHeader 从 HTTP Accept-Language 头解析语言
-func ResolveLocaleFromHeader(acceptLanguage string) Locale {
-	if acceptLanguage == "" {
-		return DefaultLocale
-	}
-
-	preferences := parseLanguagePreferences(acceptLanguage)
-	sort.SliceStable(preferences, func(i, j int) bool {
-		if preferences[i].quality == preferences[j].quality {
-			return preferences[i].order < preferences[j].order
-		}
-		return preferences[i].quality > preferences[j].quality
-	})
-	for _, preference := range preferences {
-		if locale, ok := supportedLocale(preference.language); ok {
-			return locale
-		}
-	}
-
-	return DefaultLocale
-}
-
-// parseLanguagePreferences 解析 Accept-Language 的逗号分隔条目及其 q 值。
-func parseLanguagePreferences(acceptLanguage string) []languagePreference {
-	preferences := make([]languagePreference, 0)
-	for order, item := range strings.Split(acceptLanguage, ",") {
-		parts := strings.Split(item, ";")
-		language := strings.ToLower(strings.TrimSpace(parts[0]))
-		if language == "" {
-			continue
-		}
-		quality, valid := parseLanguageQuality(parts[1:])
-		if valid && quality > 0 {
-			preferences = append(preferences, languagePreference{language: language, quality: quality, order: order})
-		}
-	}
-	return preferences
-}
-
-// parseLanguageQuality 解析多个 ;q=0.5 参数，返回语言质量值与是否合法。
-func parseLanguageQuality(parameters []string) (float64, bool) {
-	quality := 1.0
-	valid := true
-	for _, parameter := range parameters {
-		keyValue := strings.SplitN(strings.TrimSpace(parameter), "=", 2)
-		if len(keyValue) != 2 || !strings.EqualFold(keyValue[0], "q") {
-			continue
-		}
-		quality, _ = strconv.ParseFloat(strings.TrimSpace(keyValue[1]), 64)
-		if quality < 0 || quality > 1 {
-			valid = false
-		}
-	}
-	return quality, valid
-}
-
-func supportedLocale(language string) (Locale, bool) {
-	language = strings.ToLower(strings.TrimSpace(language))
-	switch {
-	case strings.HasPrefix(language, "zh"), strings.HasPrefix(language, "cn"):
-		return LocaleZh, true
-	case strings.HasPrefix(language, "en"):
-		return LocaleEn, true
-	default:
-		return DefaultLocale, false
-	}
-}
-
-// PickString 根据语言选择字符串
-func PickString(locale Locale, zh, en string) string {
-	if locale == LocaleEn {
-		return en
-	}
-	return zh
 }
 
 // ========== 消息管理 ==========

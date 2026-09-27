@@ -174,8 +174,6 @@ func TestLicenseUserManagementServiceFreezeDeletesSessionCaches(t *testing.T) {
 	require.ElementsMatch(t, []string{
 		core.SessionCachePrefix + "token-freeze-cache-1",
 		core.SessionCachePrefix + "token-freeze-cache-2",
-		heartbeatFreshCachePrefix + "token-freeze-cache-1",
-		heartbeatFreshCachePrefix + "token-freeze-cache-2",
 		core.SessionAuthUserCachePrefix + user.AppID + ":" + user.UserID,
 	}, cache.deleted)
 }

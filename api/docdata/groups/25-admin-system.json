@@ -20,7 +20,7 @@
       ],
       "path": "/api/v1/openapi.yaml",
       "request_payload_mode": "plain",
-      "response": "{\"openapi\":\"3.0.3\",\"info\":{\"title\":\"HexLM API\",\"version\":\"3.3.0\"},\"paths\":{\"/public/client/config\":{\"get\":{\"summary\":\"获取客户端配置\"}}}}",
+      "response": "{\"openapi\":\"3.0.3\",\"info\":{\"title\":\"HexLM API\",\"version\":\"3.3.0\"},\"paths\":{\"/api/shop/products\":{\"get\":{\"summary\":\"获取商城商品\"}}}}",
       "response_payload_mode": "plain",
       "response_schema": [
         {
@@ -77,7 +77,7 @@
                 }
               ],
               "help": "导出 OpenAPI 文档接口中的接口路径。导出基于现有接口文档元数据生成的 OpenAPI 3.0 YAML 文档",
-              "name": "/public/client/config",
+              "name": "/api/shop/products",
               "required": true,
               "type": "object"
             }

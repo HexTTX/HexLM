@@ -24,7 +24,6 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
-	"go.uber.org/zap"
 )
 
 func TestAgentWriteRateLimitRegistry(t *testing.T) {
@@ -52,25 +51,4 @@ func TestShopSensitiveResponseHeadersSetOnContext(t *testing.T) {
 	require.Equal(t, ShopSensitiveCacheControl, ctx.Writer.Header().Get("Cache-Control"))
 	require.Equal(t, ShopSensitivePragma, ctx.Writer.Header().Get("Pragma"))
 	require.Equal(t, ShopSensitiveReferrerPolicy, ctx.Writer.Header().Get("Referrer-Policy"))
-}
-
-func TestAppendContextStringSkipsMissingOrNonStringValues(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-	w := httptest.NewRecorder()
-	ctx, _ := gin.CreateTestContext(w)
-	ctx.Request = &http.Request{}
-
-	// Missing key returns the fields unchanged.
-	fields := []zap.Field{zap.String("event", "x")}
-	require.Equal(t, fields, appendContextString(fields, ctx, "user_id"))
-
-	// A non-string value is skipped.
-	ctx.Set("app_id", 123)
-	require.Equal(t, fields, appendContextString(append([]zap.Field{}, fields...), ctx, "app_id"))
-
-	// A string value is appended.
-	ctx.Set("app_id", "app-1")
-	out := appendContextString(append([]zap.Field{}, fields...), ctx, "app_id")
-	require.Len(t, out, 2)
-	require.Equal(t, "app-1", out[1].String)
 }

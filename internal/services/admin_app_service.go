@@ -436,8 +436,6 @@ func (s *AdminAppService) ResetAppSecret(request ResetAppSecretRequest) (*ResetA
 	if err := core.CacheDelete(fmt.Sprintf("apps:%s", request.UserID)); err != nil && kit.Logger != nil {
 		kit.Logger.Warn("failed to invalidate application list cache", zap.Error(err))
 	}
-	core.InvalidateAppConfig(request.AppID)
-	core.InvalidateClientConfig(request.AppID)
 	return result, nil
 }
 

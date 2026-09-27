@@ -19,7 +19,6 @@ package api
 import (
 	"encoding/base64"
 	"hexlm/database/models"
-	"hexlm/internal/kit"
 	"net/http"
 	"strings"
 
@@ -97,12 +96,6 @@ type LoginCaptchaConfigResponse struct {
 	Complexity string `json:"complexity"`
 }
 
-type ClientCaptchaResponse struct {
-	CaptchaID string `json:"captcha_id"`
-	Image     string `json:"image"`
-	ExpiresIn int    `json:"expires_in"`
-}
-
 func GetLoginCaptchaConfig(c *gin.Context) {
 	c.JSON(http.StatusOK, LoginCaptchaConfigResponse{
 		Enabled:    isLoginCaptchaEnabled(),
@@ -140,42 +133,6 @@ func GetLoginCaptcha(c *gin.Context) {
 	c.Data(http.StatusOK, "image/png", imgData)
 }
 
-func GetClientCaptchaConfig(c *gin.Context) {
-	c.JSON(http.StatusOK, gin.H{
-		"code":    100,
-		"message": "success",
-		"data": LoginCaptchaConfigResponse{
-			Enabled:    isLoginCaptchaEnabled(),
-			Complexity: getLoginCaptchaComplexity(),
-		},
-	})
-}
-
-func GetClientCaptcha(c *gin.Context) {
-	driver, err := buildLoginCaptchaDriver()
-	if err != nil {
-		kit.SystemError(c)
-		return
-	}
-
-	captcha := base64Captcha.NewCaptcha(driver, loginCaptchaStore)
-	id, b64s, _, err := captcha.Generate()
-	if err != nil {
-		kit.SystemError(c)
-		return
-	}
-
-	c.JSON(http.StatusOK, gin.H{
-		"code":    100,
-		"message": "success",
-		"data": ClientCaptchaResponse{
-			CaptchaID: id,
-			Image:     b64s,
-			ExpiresIn: 300,
-		},
-	})
-}
-
 func VerifyLoginCaptcha(c *gin.Context, captchaValue string) bool {
 	captchaValue = strings.TrimSpace(captchaValue)
 	if captchaValue == "" {
@@ -184,28 +141,6 @@ func VerifyLoginCaptcha(c *gin.Context, captchaValue string) bool {
 
 	captchaID, err := c.Cookie(loginCaptchaCookieName)
 	if err != nil || captchaID == "" {
-		return false
-	}
-
-	if loginCaptchaStore.Verify(captchaID, captchaValue, false) {
-		loginCaptchaStore.Verify(captchaID, captchaValue, true)
-		return true
-	}
-
-	lowerValue := strings.ToLower(captchaValue)
-	if loginCaptchaStore.Verify(captchaID, lowerValue, false) {
-		loginCaptchaStore.Verify(captchaID, lowerValue, true)
-		return true
-	}
-
-	upperValue := strings.ToUpper(captchaValue)
-	return loginCaptchaStore.Verify(captchaID, upperValue, true)
-}
-
-func VerifyClientCaptcha(captchaID, captchaValue string) bool {
-	captchaID = strings.TrimSpace(captchaID)
-	captchaValue = strings.TrimSpace(captchaValue)
-	if captchaID == "" || captchaValue == "" {
 		return false
 	}
 

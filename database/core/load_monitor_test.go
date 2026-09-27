@@ -19,7 +19,6 @@ package core
 import (
 	"context"
 	"math"
-	"sync"
 	"testing"
 	"time"
 
@@ -101,57 +100,4 @@ func TestLoadMonitorCalculatesHighestLoadLevel(t *testing.T) {
 
 	monitor.DecrementActiveRequests()
 	require.Equal(t, int64(1), monitor.GetStats().ActiveRequests)
-}
-
-func TestHeartbeatManagerUsesLoadLevelAndBounds(t *testing.T) {
-	oldGlobal := globalLoadMonitor
-	globalLoadMonitor = NewLoadMonitor(LoadMonitorConfig{
-		MediumRequestThreshold:   1,
-		HighRequestThreshold:     2,
-		CriticalRequestThreshold: 3,
-		MediumSessionThreshold:   100,
-		HighSessionThreshold:     200,
-		CriticalSessionThreshold: 300,
-		MediumMemoryThreshold:    1 << 60,
-		HighMemoryThreshold:      1 << 61,
-		CriticalMemoryThreshold:  1 << 62,
-		CheckInterval:            time.Second,
-	})
-	loadMonitorOnce = sync.Once{}
-	_ = GetLoadMonitor()
-	globalLoadMonitor = NewLoadMonitor(LoadMonitorConfig{
-		MediumRequestThreshold:   1,
-		HighRequestThreshold:     2,
-		CriticalRequestThreshold: 3,
-		MediumSessionThreshold:   100,
-		HighSessionThreshold:     200,
-		CriticalSessionThreshold: 300,
-		MediumMemoryThreshold:    1 << 60,
-		HighMemoryThreshold:      1 << 61,
-		CriticalMemoryThreshold:  1 << 62,
-		CheckInterval:            time.Second,
-	})
-	t.Cleanup(func() {
-		globalLoadMonitor = oldGlobal
-		// 不保存/恢复 sync.Once 值（含 noCopy，拷贝触发 vet 警告并破坏互斥语义）；
-		// 重置为新的 Once，让后续测试可重新初始化。
-		loadMonitorOnce = sync.Once{}
-	})
-
-	GetLoadMonitor().IncrementActiveRequests()
-	GetLoadMonitor().IncrementActiveRequests()
-	GetLoadMonitor().Calculate()
-
-	manager := NewHeartbeatManager(HeartbeatConfig{
-		MinInterval:   30,
-		MaxInterval:   300,
-		MediumRatio:   1.5,
-		HighRatio:     2,
-		CriticalRatio: 3,
-	})
-
-	require.Equal(t, 120, manager.GetDynamicIntervalWithConfig(60, true, 30, 300))
-	require.Equal(t, 60, manager.GetDynamicIntervalWithConfig(60, false, 30, 300))
-	require.Equal(t, 90, manager.GetDynamicIntervalWithConfig(60, true, 30, 90))
-	require.Equal(t, 2.0, manager.GetLoadRatio())
 }

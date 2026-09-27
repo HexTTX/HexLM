@@ -67,31 +67,18 @@ func TestMainHTTPHelpersValidateRedirectAndServerSettings(t *testing.T) {
 func TestMainShutdownApplicationCallsCallbacksAndReturnsErrors(t *testing.T) {
 	var calls []string
 	shutdownErr := errors.New("server shutdown")
-	drainErr := errors.New("heartbeat drain")
 	diagnosticsErr := errors.New("diagnostics close")
-	shutdown, lifecycle, drain, diagnostics := shutdownApplication(
+	shutdown, lifecycle, diagnostics := shutdownApplication(
 		func(context.Context) error { calls = append(calls, "lifecycle"); return nil },
 		func(context.Context) error { calls = append(calls, "server"); return shutdownErr },
-		func(context.Context) error { calls = append(calls, "drain"); return drainErr },
 		func() error { calls = append(calls, "diagnostics"); return diagnosticsErr },
 		func() { calls = append(calls, "ip-region") },
 		func() { calls = append(calls, "database") },
 	)
 	require.ErrorIs(t, shutdown, shutdownErr)
 	require.NoError(t, lifecycle)
-	require.ErrorIs(t, drain, drainErr)
 	require.ErrorIs(t, diagnostics, diagnosticsErr)
-	require.Equal(t, []string{"lifecycle", "server", "drain", "diagnostics", "ip-region", "database"}, calls)
-
-	shutdown, drain, diagnostics = shutdownServerAndHeartbeatPersistence(
-		func(context.Context) error { return shutdownErr },
-		func(context.Context) error { return drainErr },
-		func() error { return diagnosticsErr },
-		func() {},
-	)
-	require.ErrorIs(t, shutdown, shutdownErr)
-	require.ErrorIs(t, drain, drainErr)
-	require.ErrorIs(t, diagnostics, diagnosticsErr)
+	require.Equal(t, []string{"lifecycle", "server", "diagnostics", "ip-region", "database"}, calls)
 }
 
 func TestMainPressureDiagnosticsHelpersHandleDisabledAndListenerErrors(t *testing.T) {

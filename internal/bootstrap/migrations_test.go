@@ -61,7 +61,7 @@ func TestScrubPlaintextVerifyCodesIsIdempotentAndSkipsHashedRows(t *testing.T) {
 	require.NoError(t, db.Create(&legacySMS).Error)
 
 	// 新格式记录：加盐哈希 —— 不应被清空。
-	salt := models.GenerateSalt()
+	salt := "0123456789abcdef0123456789abcdef"
 	hashedEmail := models.EmailLog{
 		AppID: "app-1", ToUserID: "u2", ToEmail: "b@x.com", Subject: "s",
 		VerifyCode: models.HashAnswer("333333", salt), VerifyCodeSalt: salt,

@@ -25,6 +25,19 @@ import (
 	"gorm.io/gorm"
 )
 
+func TestDefaultProviderUsesServiceDBSelector(t *testing.T) {
+	originalDB := core.DB
+	t.Cleanup(func() {
+		core.DB = originalDB
+	})
+
+	db := &gorm.DB{}
+	core.DB = db
+
+	require.Same(t, db, DefaultProvider().DB())
+	require.Same(t, db, (Provider{}).DB())
+}
+
 func TestProviderUsesInjectedDBForFactories(t *testing.T) {
 	db := &gorm.DB{}
 
@@ -43,7 +56,6 @@ func TestProviderUsesInjectedDBForFactories(t *testing.T) {
 	require.Same(t, db, provider.AdminCard().db)
 	require.Same(t, db, provider.AdminAgent().db)
 	require.Same(t, db, provider.AdminApp().db)
-	require.Same(t, db, provider.PasswordResetSupport().db)
 	require.Same(t, db, provider.AgentPortalUser().db)
 	require.Same(t, db, provider.AdminSupplyOrder().db)
 	require.Same(t, db, provider.AppVersion().db)
@@ -62,30 +74,12 @@ func TestProviderUsesInjectedDBForFactories(t *testing.T) {
 	require.Same(t, db, provider.SecurityCenter().db)
 	require.Same(t, db, provider.Auth().db)
 	require.Same(t, db, provider.PaymentCallback().db)
-	require.Same(t, db, provider.Recharge().db)
 	require.Same(t, db, provider.ScriptError().db)
 	require.Same(t, db, provider.AgentPortalAudit().db)
 	require.Same(t, db, provider.AgentPortalCard().db)
 	require.Same(t, db, provider.AppOwnership().db)
 	require.Same(t, db, provider.Card().db)
-	require.Same(t, db, provider.ClientCloudPush().db)
-	require.Same(t, db, provider.ClientPublicQuery().db)
 	require.Same(t, db, provider.SystemHealth().db)
-	require.Same(t, db, provider.Transfer().db)
-	require.Same(t, db, provider.ClientStorage().db)
 	require.Same(t, db, provider.SystemChangelog().db)
 	require.Same(t, db, provider.User().db)
-}
-
-func TestDefaultProviderUsesServiceDBSelector(t *testing.T) {
-	originalDB := core.DB
-	t.Cleanup(func() {
-		core.DB = originalDB
-	})
-
-	db := &gorm.DB{}
-	core.DB = db
-
-	require.Same(t, db, DefaultProvider().DB())
-	require.Same(t, db, (Provider{}).DB())
 }

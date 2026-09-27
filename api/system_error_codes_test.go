@@ -143,16 +143,6 @@ func TestErrorCodeMappingHandlersPersistScopedChangesAndAudit(t *testing.T) {
 	response = invokeJSONHandler(t, DeleteErrorCodeMapping, http.MethodDelete, "/api/v1/error-code-mappings?app_id="+appID+"&original_code=500", nil, setOwner)
 	require.Equal(t, http.StatusOK, response.Code)
 
-	response = invokeJSONHandler(t, ClientGetErrorCodeMappings, http.MethodGet, "/api/v1/client/error-code-mappings", nil, func(_ *gin.Context, req *http.Request) {
-		req.Header.Set("X-App-ID", appID)
-	})
-	require.Equal(t, http.StatusOK, response.Code)
-	clientMappings, ok := decodeJSONBody(t, response)["mappings"].(map[string]any)
-	require.True(t, ok)
-	require.Equal(t, float64(9003), clientMappings["501"])
-	_, deleted := clientMappings["500"]
-	require.False(t, deleted)
-
 	var logs []models.OperationLog
 	require.NoError(t, db.Where("app_id = ? AND user_id = ? AND module = ? AND success = ?", appID, ownerID, "error_code_mapping", true).Find(&logs).Error)
 	require.Len(t, logs, 4)
@@ -166,7 +156,6 @@ func TestErrorCodeMappingHandlersRejectInvalidAndUnauthorizedRequests(t *testing
 		ownerID = "error-code-rejection-owner"
 	)
 	require.NoError(t, db.Create(&models.App{AppID: appID, UserID: ownerID, Name: "Error code rejection app", Status: "active"}).Error)
-	require.NoError(t, db.Create(&models.App{AppID: "disabled-error-code-app", UserID: ownerID, Name: "Disabled error code app", Status: "disabled"}).Error)
 
 	setOwner := func(c *gin.Context, _ *http.Request) {
 		c.Set("user_id", ownerID)
@@ -203,12 +192,4 @@ func TestErrorCodeMappingHandlersRejectInvalidAndUnauthorizedRequests(t *testing
 
 	response = invokeJSONHandler(t, DeleteErrorCodeMapping, http.MethodDelete, "/api/v1/error-code-mappings?app_id="+appID, nil, setOwner)
 	require.Equal(t, http.StatusBadRequest, response.Code)
-
-	response = invokeJSONHandler(t, ClientGetErrorCodeMappings, http.MethodGet, "/api/v1/client/error-code-mappings", nil, nil)
-	require.Equal(t, http.StatusBadRequest, response.Code)
-
-	response = invokeJSONHandler(t, ClientGetErrorCodeMappings, http.MethodGet, "/api/v1/client/error-code-mappings", nil, func(_ *gin.Context, req *http.Request) {
-		req.Header.Set("X-App-ID", "disabled-error-code-app")
-	})
-	require.Equal(t, http.StatusNotFound, response.Code)
 }

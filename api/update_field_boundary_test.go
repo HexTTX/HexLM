@@ -160,9 +160,9 @@ func TestAPI003CloudConfigCannotMoveIntoAnotherApp(t *testing.T) {
 	var stored models.CloudConfig
 	require.NoError(t, db.First(&stored, "id = ?", configItem.ID).Error)
 	require.Equal(t, "app-owner", stored.AppID)
-	items, err := serviceProvider().CloudManagement().ListActiveClientCloudConfigs("app-victim", "")
-	require.NoError(t, err)
-	require.Empty(t, items)
+	var moved int64
+	require.NoError(t, db.Model(&models.CloudConfig{}).Where("app_id = ?", "app-victim").Count(&moved).Error)
+	require.Zero(t, moved)
 	assertNoSuccessfulAPI003UpdateAudits(t, db)
 }
 
@@ -183,9 +183,9 @@ func TestAPI003AnnouncementCannotMoveIntoAnotherApp(t *testing.T) {
 	var stored models.Announcement
 	require.NoError(t, db.First(&stored, "announcement_id = ?", announcement.AnnouncementID).Error)
 	require.Equal(t, "app-owner", stored.AppID)
-	items, err := serviceProvider().Announcement().ListClientAnnouncements("app-victim", time.Now())
-	require.NoError(t, err)
-	require.Empty(t, items)
+	var moved int64
+	require.NoError(t, db.Model(&models.Announcement{}).Where("app_id = ?", "app-victim").Count(&moved).Error)
+	require.Zero(t, moved)
 	assertNoSuccessfulAPI003UpdateAudits(t, db)
 }
 

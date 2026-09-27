@@ -27,9 +27,6 @@ export interface DocsToolsHistorySnapshot {
     statusCode: number;
     time: number;
     responseBody?: string;
-    responseDecryptNotice?: string;
-    requestPayloadEncoding?: 'plaintext' | 'ciphertext';
-    responsePayloadEncoding?: 'plaintext' | 'ciphertext';
     timestamp: string;
 }
 
@@ -48,9 +45,6 @@ export interface DocsToolsHistory {
     statusCode: number;
     time: number;
     responseBody?: string;
-    responseDecryptNotice?: string;
-    requestPayloadEncoding?: 'plaintext' | 'ciphertext';
-    responsePayloadEncoding?: 'plaintext' | 'ciphertext';
     timestamp: string;
     snapshots?: DocsToolsHistorySnapshot[];
 }

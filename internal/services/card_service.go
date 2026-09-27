@@ -37,29 +37,15 @@ var cardRandomReader io.Reader = rand.Reader
 
 var errCardCodeInvalid = errors.New("卡密格式无效")
 
+// ErrRechargeCardAlreadyUsed reports a card that another account already claimed.
+var ErrRechargeCardAlreadyUsed = errors.New("recharge card already used")
+
 func cardUsernameForCode(code string) (string, error) {
 	normalizedCode := strings.ReplaceAll(code, "-", "")
 	if len(normalizedCode) < 8 {
 		return "", errCardCodeInvalid
 	}
 	return "card_" + normalizedCode[:8], nil
-}
-
-// persistExpiredUnusedCard records an observed expiration without overwriting a concurrent card mutation.
-func persistExpiredUnusedCard(db *gorm.DB, card *models.Card, now time.Time) (bool, error) {
-	result := db.Model(&models.Card{}).
-		Where("card_id = ? AND status = ? AND expires_at IS NOT NULL AND expires_at < ?", card.CardID, models.CardStatusUnused, now).
-		Update("status", models.CardStatusExpired)
-	if result.Error != nil {
-		return false, result.Error
-	}
-	if result.RowsAffected == 0 {
-		return false, nil
-	}
-
-	card.Status = models.CardStatusExpired
-	invalidateClientQueryCardCache(card.AppID, card.Code)
-	return true, nil
 }
 
 // CardService 卡密服务

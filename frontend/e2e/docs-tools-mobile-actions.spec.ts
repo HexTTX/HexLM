@@ -19,10 +19,10 @@ import { mockAuthenticatedAdminSession } from './helpers/auth';
 
 const docsGroups = [
   {
-    id: 'public',
+    id: 'public-shop',
     scope: 'client',
     endpoints: [
-      { method: 'GET', path: '/public/client/config', name: '客户端配置', auth: false },
+      { method: 'GET', path: '/api/shop/products', name: '获取商城商品', auth: false },
     ],
   },
 ];
@@ -43,27 +43,18 @@ test.beforeEach(async ({ page }) => {
       return;
     }
 
-    if (path === '/api/v1/apps/e2e-app') {
-      await route.fulfill({ json: { encryption_mode: 'plain' } });
-      return;
-    }
-
-    if (path === '/api/v1/apps/e2e-app/versions') {
-      await route.fulfill({ json: { items: [] } });
-      return;
-    }
-
     if (path === '/api/docs/api') {
       await route.fulfill({ json: { groups: docsGroups } });
       return;
     }
 
+    if (path === '/api/shop/products') {
+      await route.fulfill({ json: { code: 0, message: 'ok' } });
+      return;
+    }
+
     await route.fulfill({ json: {} });
   });
-
-  await page.route('**/public/client/config**', route => route.fulfill({
-    json: { code: 0, message: 'ok' },
-  }));
 });
 
 test('keeps docs tool response and history actions usable on mobile', async ({ page }) => {
@@ -79,7 +70,6 @@ test('keeps docs tool response and history actions usable on mobile', async ({ p
   await expect(responseTitle).toBeVisible();
   await expect(copyButton).toBeVisible();
   await expect(copyButton.getByTestId('docs-response-copy-label')).toBeHidden();
-  await expect(page.getByTestId('docs-response-protocol-status')).toBeHidden();
   await expect(historyDeleteButton).toBeVisible();
 
   const [titleBox, copyBox] = await Promise.all([
@@ -95,13 +85,12 @@ test('keeps docs tool response and history actions usable on mobile', async ({ p
   });
 });
 
-test('keeps full response protocol controls in the desktop header', async ({ page }) => {
+test('keeps the full copy control in the desktop header', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/docs/tools');
 
   await page.getByTestId('docs-request-send-button').click();
 
-  await expect(page.getByTestId('docs-response-protocol-status')).toBeVisible();
   await expect(page.getByTestId('docs-response-copy-label')).toBeVisible();
   await page.getByTestId('docs-response-header').screenshot({
     path: 'test-results/docs-tools-desktop-response-header.png',

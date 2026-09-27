@@ -57,21 +57,21 @@ func TestSQLiteWriteAdmissionStatsUseFixedOperationLabels(t *testing.T) {
 		resetSQLiteWriteAdmissionStatsForTest()
 	})
 
-	release, acquired := TryAcquireSQLiteWriteAdmissionFor(SQLiteWriteAdmissionOperationClientCardLogin)
+	release, acquired := TryAcquireSQLiteWriteAdmissionFor(SQLiteWriteAdmissionOperationUsageSettlement)
 	require.True(t, acquired)
-	_, acquired = TryAcquireSQLiteWriteAdmissionFor(SQLiteWriteAdmissionOperationClientAccountFinalize)
+	_, acquired = TryAcquireSQLiteWriteAdmissionFor(SQLiteWriteAdmissionOperationWebhookTestPersistence)
 	require.False(t, acquired)
 	release()
 
-	RecordSQLiteWriteAdmissionTransaction(SQLiteWriteAdmissionOperationClientAccountFinalize, 3*time.Millisecond)
+	RecordSQLiteWriteAdmissionTransaction(SQLiteWriteAdmissionOperationWebhookTestPersistence, 3*time.Millisecond)
 	unknownRelease, acquired := TryAcquireSQLiteWriteAdmissionFor("request-controlled-operation")
 	require.True(t, acquired)
 	defer unknownRelease()
 
 	stats := GetSQLiteWriteAdmissionStats()
-	require.EqualValues(t, 1, stats.Operations[SQLiteWriteAdmissionOperationClientCardLogin].Acquired)
-	require.EqualValues(t, 1, stats.Operations[SQLiteWriteAdmissionOperationClientAccountFinalize].Rejected)
-	require.EqualValues(t, 3000, stats.Operations[SQLiteWriteAdmissionOperationClientAccountFinalize].TransactionDurationUS)
+	require.EqualValues(t, 1, stats.Operations[SQLiteWriteAdmissionOperationUsageSettlement].Acquired)
+	require.EqualValues(t, 1, stats.Operations[SQLiteWriteAdmissionOperationWebhookTestPersistence].Rejected)
+	require.EqualValues(t, 3000, stats.Operations[SQLiteWriteAdmissionOperationWebhookTestPersistence].TransactionDurationUS)
 	require.EqualValues(t, 1, stats.Operations[SQLiteWriteAdmissionOperationUnspecified].Acquired)
 	require.NotContains(t, stats.Operations, "request-controlled-operation")
 }
@@ -80,11 +80,11 @@ func TestSQLiteWriteAdmissionStatsPreserveMicrosecondDurations(t *testing.T) {
 	resetSQLiteWriteAdmissionStatsForTest()
 	t.Cleanup(resetSQLiteWriteAdmissionStatsForTest)
 
-	recordSQLiteWriteAdmissionHold(SQLiteWriteAdmissionOperationClientAccountFinalize, 65*time.Microsecond)
-	RecordSQLiteWriteAdmissionTransaction(SQLiteWriteAdmissionOperationClientAccountFinalize, 65*time.Microsecond)
+	recordSQLiteWriteAdmissionHold(SQLiteWriteAdmissionOperationWebhookTestPersistence, 65*time.Microsecond)
+	RecordSQLiteWriteAdmissionTransaction(SQLiteWriteAdmissionOperationWebhookTestPersistence, 65*time.Microsecond)
 
 	stats := GetSQLiteWriteAdmissionStats()
-	operation := stats.Operations[SQLiteWriteAdmissionOperationClientAccountFinalize]
+	operation := stats.Operations[SQLiteWriteAdmissionOperationWebhookTestPersistence]
 	require.EqualValues(t, 65, operation.HoldDurationUS)
 	require.EqualValues(t, 65, operation.TransactionDurationUS)
 }
@@ -93,10 +93,10 @@ func TestSQLiteWriteAdmissionStatsIgnoreNegativeDurations(t *testing.T) {
 	resetSQLiteWriteAdmissionStatsForTest()
 	t.Cleanup(resetSQLiteWriteAdmissionStatsForTest)
 
-	recordSQLiteWriteAdmissionHold(SQLiteWriteAdmissionOperationClientAccountFinalize, -time.Microsecond)
-	RecordSQLiteWriteAdmissionTransaction(SQLiteWriteAdmissionOperationClientAccountFinalize, -time.Microsecond)
+	recordSQLiteWriteAdmissionHold(SQLiteWriteAdmissionOperationWebhookTestPersistence, -time.Microsecond)
+	RecordSQLiteWriteAdmissionTransaction(SQLiteWriteAdmissionOperationWebhookTestPersistence, -time.Microsecond)
 
-	operation := GetSQLiteWriteAdmissionStats().Operations[SQLiteWriteAdmissionOperationClientAccountFinalize]
+	operation := GetSQLiteWriteAdmissionStats().Operations[SQLiteWriteAdmissionOperationWebhookTestPersistence]
 	require.Zero(t, operation.HoldDurationUS)
 	require.Zero(t, operation.TransactionDurationUS)
 }

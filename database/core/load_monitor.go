@@ -241,13 +241,6 @@ func saturatingUint64ToInt64(value uint64) int64 {
 	return int64(value)
 }
 
-// GetLoadLevel 获取当前负载级别
-func (m *LoadMonitor) GetLoadLevel() LoadLevel {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-	return m.currentLevel
-}
-
 // GetStats 获取负载统计
 func (m *LoadMonitor) GetStats() LoadStats {
 	m.mu.RLock()
@@ -283,147 +276,6 @@ type LoadStats struct {
 	LastCalculation time.Time `json:"last_calculation"`
 }
 
-// ========== 自适应心跳管理器 ==========
-
-// HeartbeatManager 自适应心跳管理器
-type HeartbeatManager struct {
-	mu sync.RWMutex
-
-	// 每个应用的动态心跳间隔
-	appIntervals map[uint]int // app_id -> 当前心跳间隔（秒）
-
-	// 基准心跳间隔（从 App 配置读取）
-	baseIntervals map[uint]int // app_id -> 基准间隔
-
-	// 配置
-	config HeartbeatConfig
-}
-
-// HeartbeatConfig 心跳配置
-type HeartbeatConfig struct {
-	MinInterval   int     // 最小心跳间隔（秒）
-	MaxInterval   int     // 最大心跳间隔（秒）
-	MediumRatio   float64 // 中负载时的倍率
-	HighRatio     float64 // 高负载时的倍率
-	CriticalRatio float64 // 危险负载时的倍率
-}
-
-// DefaultHeartbeatConfig 默认心跳配置
-func DefaultHeartbeatConfig() HeartbeatConfig {
-	return HeartbeatConfig{
-		MinInterval:   30,  // 最小 30 秒
-		MaxInterval:   300, // 最大 5 分钟
-		MediumRatio:   1.5, // 中负载 1.5 倍
-		HighRatio:     2.0, // 高负载 2 倍
-		CriticalRatio: 3.0, // 危险负载 3 倍
-	}
-}
-
-// 全局心跳管理器
-var globalHeartbeatManager *HeartbeatManager
-var heartbeatManagerOnce sync.Once
-
-// GetHeartbeatManager 获取全局心跳管理器
-func GetHeartbeatManager() *HeartbeatManager {
-	heartbeatManagerOnce.Do(func() {
-		globalHeartbeatManager = NewHeartbeatManager(DefaultHeartbeatConfig())
-	})
-	return globalHeartbeatManager
-}
-
-// NewHeartbeatManager 创建心跳管理器
-func NewHeartbeatManager(config HeartbeatConfig) *HeartbeatManager {
-	return &HeartbeatManager{
-		appIntervals:  make(map[uint]int),
-		baseIntervals: make(map[uint]int),
-		config:        config,
-	}
-}
-
-// AppHeartbeatConfig 应用级心跳配置
-type AppHeartbeatConfig struct {
-	BaseInterval    int  // 基准心跳间隔
-	AdaptiveEnabled bool // 是否启用自适应
-	MinInterval     int  // 最小间隔
-	MaxInterval     int  // 最大间隔
-}
-
-// GetDynamicIntervalWithConfig 使用应用级配置获取动态心跳间隔
-func (m *HeartbeatManager) GetDynamicIntervalWithConfig(baseInterval int, adaptiveEnabled bool, minInterval, maxInterval int) int {
-	// 如果未启用自适应心跳，直接返回基准间隔
-	if !adaptiveEnabled {
-		return baseInterval
-	}
-
-	loadLevel := GetLoadMonitor().GetLoadLevel()
-
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-
-	// 使用传入的基准间隔
-	base := baseInterval
-	if base <= 0 {
-		base = 60 // 默认 60 秒
-	}
-
-	// 使用应用级或全局阈值
-	minInt := minInterval
-	maxInt := maxInterval
-	if minInt <= 0 {
-		minInt = m.config.MinInterval
-	}
-	if maxInt <= 0 {
-		maxInt = m.config.MaxInterval
-	}
-
-	return clampHeartbeatInterval(int(float64(base)*heartbeatLoadRatio(loadLevel, m.config)), minInt, maxInt)
-}
-
-// GetLoadRatio 获取当前负载对应的倍率
-func (m *HeartbeatManager) GetLoadRatio() float64 {
-	loadLevel := GetLoadMonitor().GetLoadLevel()
-
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-
-	return heartbeatLoadRatio(loadLevel, m.config)
-}
-
-// UpdateAllIntervals 根据当前负载更新所有应用的心跳间隔
-func (m *HeartbeatManager) UpdateAllIntervals() {
-	loadLevel := GetLoadMonitor().GetLoadLevel()
-
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	for appID, base := range m.baseIntervals {
-		m.appIntervals[appID] = clampHeartbeatInterval(int(float64(base)*heartbeatLoadRatio(loadLevel, m.config)), m.config.MinInterval, m.config.MaxInterval)
-	}
-}
-
-func heartbeatLoadRatio(level LoadLevel, config HeartbeatConfig) float64 {
-	switch level {
-	case LoadLevelMedium:
-		return config.MediumRatio
-	case LoadLevelHigh:
-		return config.HighRatio
-	case LoadLevelCritical:
-		return config.CriticalRatio
-	default:
-		return 1.0
-	}
-}
-
-func clampHeartbeatInterval(interval, minInterval, maxInterval int) int {
-	if interval < minInterval {
-		return minInterval
-	}
-	if interval > maxInterval {
-		return maxInterval
-	}
-	return interval
-}
-
 // ========== 后台任务 ==========
 
 type taskControl struct {
@@ -451,7 +303,6 @@ func StartLoadMonitorTask() {
 	loadMonitorTaskMu.Unlock()
 
 	monitor := GetLoadMonitor()
-	hbManager := GetHeartbeatManager()
 
 	go func() {
 		defer close(task.done)
@@ -470,9 +321,6 @@ func StartLoadMonitorTask() {
 				}
 				// 计算负载
 				monitor.Calculate()
-
-				// 更新心跳间隔
-				hbManager.UpdateAllIntervals()
 			}
 		}
 	}()

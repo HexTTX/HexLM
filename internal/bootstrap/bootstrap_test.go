@@ -30,13 +30,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestInitQueueRegistersClientLoginLogHandler(t *testing.T) {
-	source, err := os.ReadFile("bootstrap.go")
-	require.NoError(t, err)
-
-	require.Contains(t, string(source), "services.RegisterClientLoginLogQueueHandler()")
-}
-
 func TestUpdateJWTSecretKeepsExistingKeyWhenValidationFails(t *testing.T) {
 	previousConfig := config.ConfigData
 	previousKey := kit.SecretKey

@@ -152,7 +152,7 @@ func TestGetSystemMetricsIncludesDatabaseRuntimeSnapshot(t *testing.T) {
 	require.True(t, ok)
 	require.Equal(t, true, database["available"])
 	require.Equal(t, "sqlite", database["database_type"])
-	require.Contains(t, body, "heartbeat_diagnostics")
+	require.NotContains(t, body, "heartbeat_diagnostics")
 	require.Contains(t, body, "sqlite_write_admission")
 }
 

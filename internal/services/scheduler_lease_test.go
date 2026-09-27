@@ -23,10 +23,11 @@ import (
 
 	"hexlm/internal/kit"
 
+	"hexlm/database/models"
+
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 	"gorm.io/gorm"
-	"hexlm/database/models"
 )
 
 type recordingSchedulerLeaseClient struct {

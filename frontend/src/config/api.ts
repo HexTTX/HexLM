@@ -46,6 +46,4 @@ export const API_PATHS = {
   auth: '/auth',
   // 文档相关（不需要版本号）
   docs: '/api/docs',
-  // 客户端API（不需要版本号）
-  client: '/client',
 } as const;

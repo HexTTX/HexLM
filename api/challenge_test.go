@@ -52,22 +52,3 @@ func TestGetChallengeScenesFallsBackForEmptyConfiguration(t *testing.T) {
 		})
 	}
 }
-
-func TestResolveChallengeTargetRequiresExplicitMethodForDualContacts(t *testing.T) {
-	db := setupSecurityCenterAPITest(t)
-	seedEnabledSender(t, db, challengeTestOwner, models.SenderChannelEmail)
-	seedEnabledSender(t, db, challengeTestOwner, models.SenderChannelSMS)
-
-	target, err := resolveChallengeTarget(challengeTestOwner, "", "user@example.com", "13800138000")
-	require.Error(t, err)
-	require.Empty(t, target.Target)
-
-	target, err = resolveChallengeTarget(challengeTestOwner, "sms", "user@example.com", "13800138000")
-	require.NoError(t, err)
-	require.Equal(t, challengeTarget{Method: "sms", Target: "13800138000"}, target)
-
-	target, err = resolveChallengeTarget(challengeTestOwner, "", "user@example.com", "")
-	require.NoError(t, err)
-	require.Equal(t, challengeTarget{Method: "email", Target: "user@example.com"}, target)
-	require.True(t, challengeTargetAvailable(challengeTestOwner, "user@example.com", "13800138000"))
-}

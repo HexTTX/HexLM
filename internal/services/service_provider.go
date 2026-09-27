@@ -56,11 +56,6 @@ func (p Provider) UsageSettlement() *UsageSettlementService {
 	return NewUsageSettlementService(p.DB())
 }
 
-// AccessDecision creates a client access decision service with the provider DB.
-func (p Provider) AccessDecision() *AccessDecisionService {
-	return NewAccessDecisionService(p.DB())
-}
-
 // CloudManagement creates a cloud management service with the provider DB.
 func (p Provider) CloudManagement() *CloudManagementService {
 	return NewCloudManagementService(p.DB())
@@ -146,11 +141,6 @@ func (p Provider) ShopCardFulfillment() *ShopCardFulfillmentService {
 
 func (p Provider) ShopNotificationDelivery() *ShopNotificationDeliveryService {
 	return NewShopNotificationDeliveryService(p.DB())
-}
-
-// PasswordResetSupport creates a password reset support service with the provider DB.
-func (p Provider) PasswordResetSupport() *PasswordResetSupportService {
-	return NewPasswordResetSupportService(p.DB())
 }
 
 // AgentPortalUser creates an agent portal user service with the provider DB.
@@ -253,11 +243,6 @@ func (p Provider) PaymentCallback() *PaymentCallbackService {
 	return NewPaymentCallbackService(p.DB())
 }
 
-// Recharge creates a recharge service with the provider DB.
-func (p Provider) Recharge() *RechargeService {
-	return NewRechargeService(p.DB())
-}
-
 // ScriptError creates a script error service with the provider DB.
 func (p Provider) ScriptError() *ScriptErrorService {
 	return NewScriptErrorService(p.DB())
@@ -283,29 +268,9 @@ func (p Provider) Card() *CardService {
 	return NewCardService(p.DB())
 }
 
-// ClientCloudPush creates a client cloud push service with the provider DB.
-func (p Provider) ClientCloudPush() *ClientCloudPushService {
-	return NewClientCloudPushService(p.DB())
-}
-
-// ClientPublicQuery creates a client public query service with the provider DB.
-func (p Provider) ClientPublicQuery() *ClientPublicQueryService {
-	return NewClientPublicQueryService(p.DB())
-}
-
 // SystemHealth creates a system health service with the provider DB.
 func (p Provider) SystemHealth() *SystemHealthService {
 	return NewSystemHealthService(p.DB())
-}
-
-// Transfer creates a transfer service with the provider DB.
-func (p Provider) Transfer() *TransferService {
-	return NewTransferService(p.DB())
-}
-
-// ClientStorage creates a client storage service with the provider DB.
-func (p Provider) ClientStorage() *ClientStorageService {
-	return NewClientStorageService(p.DB())
 }
 
 // SystemChangelog creates a system changelog service with the provider DB.

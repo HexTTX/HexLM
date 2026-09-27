@@ -25,7 +25,6 @@ import (
 	"hexlm/database/core"
 	"hexlm/internal/kit"
 	"hexlm/internal/kit/alert"
-	"hexlm/internal/middleware"
 	"hexlm/internal/services"
 	"hexlm/payment/wxpay"
 	"time"
@@ -52,7 +51,6 @@ var appSchedulers = []appScheduler{
 	{name: "app_file_cleanup", start: services.StartAppFileCleanupScheduler, stop: services.StopAppFileCleanupScheduler, wait: services.WaitAppFileCleanupScheduler},
 	{name: "login_log_retention", start: services.StartLoginLogRetentionScheduler, stop: services.StopLoginLogRetentionScheduler, wait: services.WaitLoginLogRetentionScheduler},
 	{name: "system_webhook_delivery", start: func() { services.StartSystemWebhookDeliveryScheduler(core.ActiveDB()) }, stop: services.StopSystemWebhookDeliveryScheduler, wait: services.WaitSystemWebhookDeliveryScheduler},
-	{name: "client_config_nonce_cleanup", start: func() { middleware.StartClientConfigNonceCleanupTask(core.ActiveDB()) }, stop: middleware.StopClientConfigNonceCleanupTask, wait: middleware.WaitClientConfigNonceCleanupTask},
 	{name: "health_check", start: services.StartHealthCheckScheduler, stop: services.StopHealthCheckScheduler, wait: services.WaitHealthCheckScheduler},
 	{name: "reconciliation", start: services.StartReconciliationScheduler, stop: services.StopReconciliationScheduler, wait: services.WaitReconciliationScheduler},
 	{name: "wxpay_platform_cert", start: func() { wxpay.StartPlatformCertScheduler() }, stop: wxpay.StopPlatformCertScheduler, wait: wxpay.WaitPlatformCertScheduler},
@@ -72,12 +70,6 @@ func StartBackgroundTasks() {
 		api.CheckUserStatus()
 		kit.SugaredLogger.Debug("[任务] 状态检查完成")
 	}))
-	appLifecycleRegistry.Register(newFunctionLifecycle(
-		"nonce_cleanup",
-		middleware.StartNonceCleanupTask,
-		middleware.StopNonceCleanupTask,
-		middleware.WaitNonceCleanupTask,
-	))
 	appLifecycleRegistry.Register(newFunctionLifecycle(
 		"jwt_cleanup",
 		kit.StartJWTCleanupTask,

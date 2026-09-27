@@ -128,23 +128,6 @@ func (config Config) MatchesPreflightRunID(value string) bool {
 	return subtle.ConstantTimeCompare([]byte(config.RunID), []byte(value)) == 1
 }
 
-// RateLimitFor returns the pressure-test limit only for the single discovered
-// runner address. Every other request preserves its endpoint's default limit.
-func (config Config) RateLimitFor(sourceIP string, defaultRate time.Duration, defaultBurst int) (time.Duration, int) {
-	if !config.Enabled {
-		return defaultRate, defaultBurst
-	}
-
-	parsedSource, err := netip.ParseAddr(strings.TrimSpace(sourceIP))
-	if err == nil {
-		parsedSource = parsedSource.Unmap()
-	}
-	if err != nil || parsedSource != config.AllowedIP {
-		return defaultRate, defaultBurst
-	}
-	return time.Second / time.Duration(config.Rate), config.Burst
-}
-
 func parseSingleAddress(value string) (netip.Addr, bool) {
 	parts := strings.Split(value, ",")
 	if len(parts) != 1 {

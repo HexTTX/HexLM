@@ -23,20 +23,12 @@ import (
 	"hexlm/database/models"
 
 	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 )
 
 var (
-	ErrAnnouncementNotAvailable      = errors.New("announcement not available")
 	ErrAnnouncementTaskStateConflict = errors.New("announcement task state conflict")
 	ErrAnnouncementTaskInvalidTarget = errors.New("announcement task invalid target")
 )
-
-// ClientAnnouncementAudience identifies the client context used for target filtering.
-type ClientAnnouncementAudience struct {
-	UserID  string
-	Version string
-}
 
 // AnnouncementFilters 管理后台公告筛选条件。
 type AnnouncementFilters struct {
@@ -49,13 +41,6 @@ type AnnouncementFilters struct {
 type AnnouncementListResult struct {
 	Total int64
 	Items []models.Announcement
-}
-
-// AnnouncementReceiptResult 客户端公告回执处理结果。
-type AnnouncementReceiptResult struct {
-	AnnouncementID string
-	Read           bool
-	Confirmed      bool
 }
 
 // AnnouncementService 公告 DB 访问。
@@ -142,130 +127,6 @@ func (s *AnnouncementService) PublishAnnouncement(item *models.Announcement, now
 		"status":       models.AnnouncementStatusPublished,
 		"published_at": now,
 	}).Error
-}
-
-// ListClientAnnouncements 查询客户端可见公告。
-func (s *AnnouncementService) ListClientAnnouncements(appID string, now time.Time) ([]models.Announcement, error) {
-	return s.ListClientAnnouncementsForAudience(appID, now, ClientAnnouncementAudience{})
-}
-
-// ListClientAnnouncementsForAudience limits results to the requested client's audience.
-func (s *AnnouncementService) ListClientAnnouncementsForAudience(appID string, now time.Time, audience ClientAnnouncementAudience) ([]models.Announcement, error) {
-	var items []models.Announcement
-	query := s.db.Where("app_id = ? AND status = ?", appID, models.AnnouncementStatusPublished)
-	query = applyAnnouncementAudience(query, audience)
-	if err := query.
-		Where("expires_at IS NULL OR expires_at > ?", now).
-		Order("pinned DESC, priority DESC, published_at DESC").
-		Limit(20).
-		Find(&items).Error; err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-// MarkClientAnnouncementReceipt 创建或更新客户端公告阅读 / 确认回执。
-func (s *AnnouncementService) MarkClientAnnouncementReceipt(appID, userID, announcementID string, confirm bool, now time.Time) (*AnnouncementReceiptResult, error) {
-	var result AnnouncementReceiptResult
-	err := s.db.Transaction(func(tx *gorm.DB) error {
-		announcement, err := findPublishedAnnouncement(tx, appID, announcementID, now)
-		if err != nil {
-			return err
-		}
-
-		receipt, err := lockAnnouncementReceipt(tx, announcementID, userID)
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			receipt, err = createAnnouncementReceipt(tx, announcement, appID, userID, confirm, now)
-		} else if err == nil {
-			err = updateAnnouncementReceipt(tx, announcement, receipt, confirm, now)
-		}
-		if err != nil {
-			return err
-		}
-
-		result = AnnouncementReceiptResult{
-			AnnouncementID: announcementID,
-			Read:           true,
-			Confirmed:      confirm || receipt.ConfirmedAt != nil,
-		}
-		return nil
-	})
-	if err != nil {
-		return nil, err
-	}
-	return &result, nil
-}
-
-func findPublishedAnnouncement(tx *gorm.DB, appID, announcementID string, now time.Time) (*models.Announcement, error) {
-	var announcement models.Announcement
-	err := tx.Where("announcement_id = ? AND app_id = ? AND status = ?", announcementID, appID, models.AnnouncementStatusPublished).
-		Where("expires_at IS NULL OR expires_at > ?", now).
-		First(&announcement).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, ErrAnnouncementNotAvailable
-	}
-	if err != nil {
-		return nil, err
-	}
-	return &announcement, nil
-}
-
-func lockAnnouncementReceipt(tx *gorm.DB, announcementID, userID string) (*models.AnnouncementReceipt, error) {
-	var receipt models.AnnouncementReceipt
-	err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
-		Where("announcement_id = ? AND user_id = ?", announcementID, userID).
-		First(&receipt).Error
-	if err != nil {
-		return nil, err
-	}
-	return &receipt, nil
-}
-
-func createAnnouncementReceipt(tx *gorm.DB, announcement *models.Announcement, appID, userID string, confirm bool, now time.Time) (*models.AnnouncementReceipt, error) {
-	receipt := &models.AnnouncementReceipt{
-		AppID:          appID,
-		AnnouncementID: announcement.AnnouncementID,
-		UserID:         userID,
-		ReadAt:         &now,
-	}
-	if confirm {
-		receipt.ConfirmedAt = &now
-	}
-	if err := tx.Create(receipt).Error; err != nil {
-		return nil, err
-	}
-	if err := tx.Model(announcement).Update("view_count", gorm.Expr("view_count + ?", 1)).Error; err != nil {
-		return nil, err
-	}
-	return receipt, nil
-}
-
-func updateAnnouncementReceipt(tx *gorm.DB, announcement *models.Announcement, receipt *models.AnnouncementReceipt, confirm bool, now time.Time) error {
-	if receipt.ReadAt == nil {
-		readResult := tx.Model(&models.AnnouncementReceipt{}).
-			Where("receipt_id = ? AND read_at IS NULL", receipt.ReceiptID).
-			Update("read_at", now)
-		if readResult.Error != nil {
-			return readResult.Error
-		}
-		if readResult.RowsAffected == 1 {
-			if err := tx.Model(announcement).Update("view_count", gorm.Expr("view_count + ?", 1)).Error; err != nil {
-				return err
-			}
-		}
-	}
-
-	updates := map[string]interface{}{}
-	if confirm && receipt.ConfirmedAt == nil {
-		updates["confirmed_at"] = now
-	}
-	if len(updates) == 0 {
-		return nil
-	}
-	if err := tx.Model(receipt).Updates(updates).Error; err != nil {
-		return err
-	}
-	return tx.Where("receipt_id = ?", receipt.ReceiptID).First(receipt).Error
 }
 
 // ListAppAnnouncements 查询指定应用公告列表。
@@ -493,21 +354,4 @@ func (s *AnnouncementService) distinctSessionUserIDs(appID, condition string, ar
 		return nil, err
 	}
 	return userIDs, nil
-}
-
-func applyAnnouncementAudience(query *gorm.DB, audience ClientAnnouncementAudience) *gorm.DB {
-	visibility := "(target_users = ? OR target_users = ''"
-	args := []interface{}{"all"}
-	if audience.UserID != "" {
-		visibility += " OR (target_users = ? AND EXISTS (SELECT 1 FROM license_users lu WHERE lu.user_id = ? AND lu.app_id = announcements.app_id AND lu.status != ? AND lu.vip_level > ?))"
-		args = append(args, "vip", audience.UserID, models.UserStatusBanned, 0)
-		visibility += " OR (target_users = ? AND EXISTS (SELECT 1 FROM sessions se WHERE se.user_id = ? AND se.app_id = announcements.app_id AND se.status = ?))"
-		args = append(args, "online", audience.UserID, models.SessionStatusOnline)
-	}
-	if audience.Version != "" {
-		visibility += " OR (target_users = ? AND target_version = ?)"
-		args = append(args, "version", audience.Version)
-	}
-	visibility += ")"
-	return query.Where(visibility, args...)
 }

@@ -61,35 +61,6 @@ func TestErrorCodeMappingServiceListMappingsForOwnerChecksOwnership(t *testing.T
 	require.ErrorIs(t, err, ErrErrorCodeAppNotFound)
 }
 
-func TestErrorCodeMappingServiceListActiveAppMappingsRequiresActiveApp(t *testing.T) {
-	db := setupErrorCodeMappingServiceTestDB(t)
-	service := NewErrorCodeMappingService(db)
-	createErrorCodeApp(t, db, models.App{AppID: "active-app", UserID: "owner-1", Name: "Active", Status: "active"})
-	createErrorCodeApp(t, db, models.App{AppID: "inactive-app", UserID: "owner-1", Name: "Inactive", Status: "inactive"})
-	createErrorCodeMapping(t, db, models.ErrorCodeMapping{AppID: "active-app", OriginalCode: 100, MappedCode: 9100})
-
-	mappings, err := service.ListActiveAppMappings("active-app")
-	require.NoError(t, err)
-	require.Equal(t, 9100, mappings[100])
-
-	_, err = service.ListActiveAppMappings("inactive-app")
-	require.ErrorIs(t, err, ErrErrorCodeActiveAppNotFound)
-}
-
-func TestErrorCodeMappingServiceListActiveAppMappingsPreservesDatabaseErrors(t *testing.T) {
-	db := setupErrorCodeMappingServiceTestDB(t)
-	service := NewErrorCodeMappingService(db)
-	createErrorCodeApp(t, db, models.App{AppID: "active-app", UserID: "owner-1", Name: "Active", Status: "active"})
-
-	sqlDB, err := db.DB()
-	require.NoError(t, err)
-	require.NoError(t, sqlDB.Close())
-
-	_, err = service.ListActiveAppMappings("active-app")
-	require.Error(t, err)
-	require.NotErrorIs(t, err, ErrErrorCodeActiveAppNotFound)
-}
-
 func TestErrorCodeMappingServiceListRuntimeMappingsReturnsMappings(t *testing.T) {
 	db := setupErrorCodeMappingServiceTestDB(t)
 	service := NewErrorCodeMappingService(db)
