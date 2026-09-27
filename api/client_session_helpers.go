@@ -165,16 +165,23 @@ func handleVerifyFail(app *models.App, user *models.LicenseUser) {
 	}
 }
 
-// sendEmailCode 发送邮箱验证码
-func sendEmailCode(to, code, appName string) error {
+// sendEmailCode sends a verification code through the email service of the app's owner.
+func sendEmailCode(ownerID, to, code, appName string) error {
 	subject := fmt.Sprintf("[%s] 密码重置验证码", appName)
 	body := fmt.Sprintf("您的验证码是：%s\n\n验证码10分钟内有效，请勿泄露给他人。\n\n如非本人操作，请忽略此邮件。", code)
-	return sendEmailMessage(to, subject, body)
+	configs := ownerDeliveryConfigs(ownerID, models.SenderChannelEmail)
+	if len(configs) == 0 {
+		return errEmailConfigIncomplete
+	}
+	return sendEmailMessage(configs, to, subject, body)
 }
 
-// sendSMSCode 发送短信验证码
-func sendSMSCode(phone, code string) error {
-	configs := getConfigsByCategory("sms")
+// sendSMSCode sends a verification code through the SMS service of the app's owner.
+func sendSMSCode(ownerID, phone, code string) error {
+	configs := ownerDeliveryConfigs(ownerID, models.SenderChannelSMS)
+	if len(configs) == 0 {
+		return errSMSConfigIncomplete
+	}
 	_, err := sendSMSWithMessageID(configs, phone, code)
 	return err
 }

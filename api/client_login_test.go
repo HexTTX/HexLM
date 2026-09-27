@@ -174,12 +174,7 @@ func TestClientLoginRollsBackChallengeAndAutoRebindWhenFinalizationFails(t *test
 	app.CaptchaScenes = "login"
 	require.NoError(t, db.AutoMigrate(&models.VerificationCode{}, &models.UnbindLog{}))
 	require.NoError(t, db.Model(&models.LicenseUser{}).Where("user_id = ?", user.UserID).Update("device_id", "device-old").Error)
-	require.NoError(t, db.Where("key = ?", models.ConfigEmailEnabled).Assign(models.SystemConfig{
-		ID:       models.ConfigEmailEnabled,
-		Key:      models.ConfigEmailEnabled,
-		Value:    "true",
-		Category: "email",
-	}).FirstOrCreate(&models.SystemConfig{}).Error)
+	seedEnabledSender(t, db, app.UserID, models.SenderChannelEmail)
 	verificationCode := &models.VerificationCode{
 		AppID:     app.AppID,
 		Type:      "login",

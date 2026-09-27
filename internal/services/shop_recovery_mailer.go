@@ -88,7 +88,7 @@ func (m *ShopRecoveryMailer) Send(ctx context.Context, delivery *models.ShopNoti
 	if err != nil || !active {
 		return err
 	}
-	return m.sendConfiguredMail(ctx, recipient, "HexLM 订单查询密码重置验证码", delivery.MessageID, fmt.Sprintf("您的订单查询密码重置验证码为：%s\n验证码将在 10 分钟后失效。\n如非本人操作，请忽略此邮件。\n", code), "shop recovery")
+	return m.sendConfiguredMail(ctx, delivery.AppID, recipient, "HexLM 订单查询密码重置验证码", delivery.MessageID, fmt.Sprintf("您的订单查询密码重置验证码为：%s\n验证码将在 10 分钟后失效。\n如非本人操作，请忽略此邮件。\n", code), "shop recovery")
 }
 
 func (m *ShopRecoveryMailer) sendOrderStatus(ctx context.Context, delivery *models.ShopNotificationDelivery) error {
@@ -115,11 +115,21 @@ func (m *ShopRecoveryMailer) sendOrderStatus(ctx context.Context, delivery *mode
 	if !ok {
 		return ErrShopRecoveryDeliveryInvalid
 	}
-	return m.sendConfiguredMail(ctx, recipient, subject, delivery.MessageID, body, "shop notification")
+	return m.sendConfiguredMail(ctx, delivery.AppID, recipient, subject, delivery.MessageID, body, "shop notification")
 }
 
-func (m *ShopRecoveryMailer) sendConfiguredMail(ctx context.Context, recipient, subject, messageID, body, description string) error {
-	configs, err := NewSystemConfigService(m.db).MapByCategoryWithError("email")
+// sendConfiguredMail sends through the email service of the app's owner, who is the sender of
+// the store's mail.
+func (m *ShopRecoveryMailer) sendConfiguredMail(ctx context.Context, appID, recipient, subject, messageID, body, description string) error {
+	// Only the owner column is read, so the app's key-decrypting hook does not run.
+	var owners []string
+	if err := m.db.WithContext(ctx).Model(&models.App{}).Where("app_id = ?", appID).Limit(1).Pluck("user_id", &owners).Error; err != nil {
+		return fmt.Errorf("load app owner: %w", err)
+	}
+	if len(owners) == 0 {
+		return fmt.Errorf("load app owner: %w", gorm.ErrRecordNotFound)
+	}
+	configs, err := NewSenderConfigService(m.db).DeliveryConfigs(owners[0], models.SenderChannelEmail)
 	if err != nil {
 		return fmt.Errorf("load email configuration: %w", err)
 	}

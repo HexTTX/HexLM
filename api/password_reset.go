@@ -49,7 +49,7 @@ func sendReservedEmailCode(app *models.App, user *models.LicenseUser, code strin
 		return err
 	}
 
-	if err := sendEmailCode(user.Email, code, app.Name); err != nil {
+	if err := sendEmailCode(app.UserID, user.Email, code, app.Name); err != nil {
 		if markErr := resetService.MarkEmailCodeLogFailed(emailLog, err); markErr != nil {
 			return errors.Join(err, fmt.Errorf("record email delivery failure: %w", markErr))
 		}
@@ -70,10 +70,11 @@ func sendReservedSMSCode(app *models.App, user *models.LicenseUser, code string,
 		return err
 	}
 
-	configs := getConfigsByCategory("sms")
 	var messageID string
-	var sendErr error
-	messageID, sendErr = sendSMSWithMessageID(configs, user.Phone, code)
+	sendErr := errSMSConfigIncomplete
+	if configs := ownerDeliveryConfigs(app.UserID, models.SenderChannelSMS); len(configs) > 0 {
+		messageID, sendErr = sendSMSWithMessageID(configs, user.Phone, code)
+	}
 
 	if sendErr != nil {
 		if markErr := resetService.MarkSMSCodeLogFailed(smsLog, sendErr); markErr != nil {

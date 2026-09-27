@@ -3364,6 +3364,979 @@
     },
     {
       "auth": true,
+      "desc": "列出当前会长的邮件与短信发信通道，密钥不返回",
+      "method": "GET",
+      "name": "获取发信通道",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "获取发信通道接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        }
+      ],
+      "path": "/api/v1/system/sender-configs",
+      "request_payload_mode": "plain",
+      "response": "{\"items\":[{\"id\":\"7d0b9a52-3c1e-4f1a-9a55-2f0c1d3e4b5a\",\"channel\":\"email\",\"provider\":\"smtp\",\"name\":\"主邮箱\",\"sender_name\":\"HexLM\",\"endpoint\":\"smtp.example.com\",\"port\":\"587\",\"account\":\"noreply@example.com\",\"access_key_hint\":\"\",\"access_key_set\":false,\"secret_set\":true,\"template_id\":\"\",\"app_id\":\"\",\"region\":\"\",\"template_var\":\"\",\"enabled\":true,\"updated_at\":\"2026-09-27T08:00:00Z\"}]}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "发信通道列表",
+          "fields": [
+            {
+              "desc": "访问密钥提示",
+              "help": "短信访问密钥只显示末四位，其余打码；邮件通道为空。",
+              "name": "access_key_hint",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "是否已设置访问密钥",
+              "help": "访问密钥只加密保存、从不返回，这里只告诉是否已设置。",
+              "name": "access_key_set",
+              "required": true,
+              "type": "boolean"
+            },
+            {
+              "desc": "发件邮箱",
+              "help": "获取发信通道接口中的发件邮箱。列出当前会长的邮件与短信发信通道，密钥不返回",
+              "name": "account",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "短信应用 ID",
+              "help": "获取发信通道接口中的短信应用 ID。列出当前会长的邮件与短信发信通道，密钥不返回",
+              "name": "app_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "发信渠道",
+              "help": "获取发信通道接口中的发信渠道。列出当前会长的邮件与短信发信通道，密钥不返回",
+              "name": "channel",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "是否启用",
+              "help": "同一会长每种渠道至多启用一套。",
+              "name": "enabled",
+              "required": true,
+              "type": "boolean"
+            },
+            {
+              "desc": "服务地址",
+              "help": "邮件为 SMTP 服务器，短信为可选的自定义接口地址。",
+              "name": "endpoint",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "发信通道 ID",
+              "help": "获取发信通道接口中的发信通道 ID。列出当前会长的邮件与短信发信通道，密钥不返回",
+              "name": "id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "配置名称",
+              "help": "获取发信通道接口中的配置名称。列出当前会长的邮件与短信发信通道，密钥不返回",
+              "name": "name",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "SMTP 端口",
+              "help": "获取发信通道接口中的SMTP 端口。列出当前会长的邮件与短信发信通道，密钥不返回",
+              "name": "port",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "服务商",
+              "help": "获取发信通道接口中的服务商。列出当前会长的邮件与短信发信通道，密钥不返回",
+              "name": "provider",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "地域",
+              "help": "获取发信通道接口中的地域。列出当前会长的邮件与短信发信通道，密钥不返回",
+              "name": "region",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "是否已设置密钥",
+              "help": "密钥只加密保存、从不返回，这里只告诉是否已设置。",
+              "name": "secret_set",
+              "required": true,
+              "type": "boolean"
+            },
+            {
+              "desc": "发件人名称或短信签名",
+              "help": "获取发信通道接口中的发件人名称或短信签名。列出当前会长的邮件与短信发信通道，密钥不返回",
+              "name": "sender_name",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "短信模板 ID",
+              "help": "获取发信通道接口中的短信模板 ID。列出当前会长的邮件与短信发信通道，密钥不返回",
+              "name": "template_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "短信模板变量",
+              "help": "获取发信通道接口中的短信模板变量。列出当前会长的邮件与短信发信通道，密钥不返回",
+              "name": "template_var",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "更新时间",
+              "help": "获取发信通道接口中的更新时间。列出当前会长的邮件与短信发信通道，密钥不返回",
+              "name": "updated_at",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "help": "获取发信通道接口中的发信通道列表。列出当前会长的邮件与短信发信通道，密钥不返回",
+          "name": "items",
+          "required": true,
+          "type": "array"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "为当前会长新建一套邮件或短信发信通道；启用时同渠道的其他通道自动停用",
+      "method": "POST",
+      "name": "新建发信通道",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "新建发信通道接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "发信渠道：email 或 sms；创建后不能修改",
+          "help": "新建发信通道接口中的请求字段：发信渠道：email 或 sms；创建后不能修改。",
+          "location": "body",
+          "name": "channel",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "服务商：邮件为 smtp，短信为 aliyun、tencent 或 juhe；创建后不能修改",
+          "help": "新建发信通道接口中的请求字段：服务商：邮件为 smtp，短信为 aliyun、tencent 或 juhe；创建后不能修改。",
+          "location": "body",
+          "name": "provider",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "配置名称，最长 50 个字",
+          "help": "新建发信通道接口中的请求字段：配置名称，最长 50 个字。",
+          "location": "body",
+          "name": "name",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "发件人名称或短信签名",
+          "help": "新建发信通道接口中的请求字段：发件人名称或短信签名。",
+          "location": "body",
+          "name": "sender_name",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "邮件为 SMTP 服务器，短信为可选的自定义 HTTPS 接口地址",
+          "help": "新建发信通道接口中的请求字段：邮件为 SMTP 服务器，短信为可选的自定义 HTTPS 接口地址。",
+          "location": "body",
+          "name": "endpoint",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "SMTP 端口",
+          "help": "新建发信通道接口中的请求字段：SMTP 端口。",
+          "location": "body",
+          "name": "port",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "发件邮箱，也是 SMTP 登录账号",
+          "help": "新建发信通道接口中的请求字段：发件邮箱，也是 SMTP 登录账号。",
+          "location": "body",
+          "name": "account",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "短信访问密钥，不传或留空即保留原值",
+          "help": "新建发信通道接口中的请求字段：短信访问密钥，不传或留空即保留原值。",
+          "location": "body",
+          "name": "access_key",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "SMTP 授权密码或短信密钥，不传或留空即保留原值；首次配置必填",
+          "help": "新建发信通道接口中的请求字段：SMTP 授权密码或短信密钥，不传或留空即保留原值；首次配置必填。",
+          "location": "body",
+          "name": "secret",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "短信模板 ID",
+          "help": "新建发信通道接口中的请求字段：短信模板 ID。",
+          "location": "body",
+          "name": "template_id",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "短信应用 ID，腾讯云必填",
+          "help": "新建发信通道接口中的请求字段：短信应用 ID，腾讯云必填。",
+          "location": "body",
+          "name": "app_id",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "地域，腾讯云可选",
+          "help": "新建发信通道接口中的请求字段：地域，腾讯云可选。",
+          "location": "body",
+          "name": "region",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "短信模板变量，聚合数据可选",
+          "help": "新建发信通道接口中的请求字段：短信模板变量，聚合数据可选。",
+          "location": "body",
+          "name": "template_var",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "是否启用；启用后同渠道的其他通道自动停用",
+          "help": "新建发信通道接口中的请求字段：是否启用；启用后同渠道的其他通道自动停用。",
+          "location": "body",
+          "name": "enabled",
+          "required": true,
+          "requirement": "required",
+          "schema": "boolean",
+          "type": "boolean"
+        }
+      ],
+      "path": "/api/v1/system/sender-configs",
+      "request_payload_mode": "plain",
+      "response": "{\"id\":\"7d0b9a52-3c1e-4f1a-9a55-2f0c1d3e4b5a\",\"channel\":\"email\",\"provider\":\"smtp\",\"name\":\"主邮箱\",\"sender_name\":\"HexLM\",\"endpoint\":\"smtp.example.com\",\"port\":\"587\",\"account\":\"noreply@example.com\",\"access_key_hint\":\"\",\"access_key_set\":false,\"secret_set\":true,\"template_id\":\"\",\"app_id\":\"\",\"region\":\"\",\"template_var\":\"\",\"enabled\":true,\"updated_at\":\"2026-09-27T08:00:00Z\"}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "访问密钥提示",
+          "help": "短信访问密钥只显示末四位，其余打码；邮件通道为空。",
+          "name": "access_key_hint",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "是否已设置访问密钥",
+          "help": "访问密钥只加密保存、从不返回，这里只告诉是否已设置。",
+          "name": "access_key_set",
+          "required": true,
+          "type": "boolean"
+        },
+        {
+          "desc": "发件邮箱",
+          "help": "新建发信通道接口中的发件邮箱。为当前会长新建一套邮件或短信发信通道；启用时同渠道的其他通道自动停用",
+          "name": "account",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "短信应用 ID",
+          "help": "新建发信通道接口中的短信应用 ID。为当前会长新建一套邮件或短信发信通道；启用时同渠道的其他通道自动停用",
+          "name": "app_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "发信渠道",
+          "help": "新建发信通道接口中的发信渠道。为当前会长新建一套邮件或短信发信通道；启用时同渠道的其他通道自动停用",
+          "name": "channel",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "是否启用",
+          "help": "同一会长每种渠道至多启用一套。",
+          "name": "enabled",
+          "required": true,
+          "type": "boolean"
+        },
+        {
+          "desc": "服务地址",
+          "help": "邮件为 SMTP 服务器，短信为可选的自定义接口地址。",
+          "name": "endpoint",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "发信通道 ID",
+          "help": "新建发信通道接口中的发信通道 ID。为当前会长新建一套邮件或短信发信通道；启用时同渠道的其他通道自动停用",
+          "name": "id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "配置名称",
+          "help": "新建发信通道接口中的配置名称。为当前会长新建一套邮件或短信发信通道；启用时同渠道的其他通道自动停用",
+          "name": "name",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "SMTP 端口",
+          "help": "新建发信通道接口中的SMTP 端口。为当前会长新建一套邮件或短信发信通道；启用时同渠道的其他通道自动停用",
+          "name": "port",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "服务商",
+          "help": "新建发信通道接口中的服务商。为当前会长新建一套邮件或短信发信通道；启用时同渠道的其他通道自动停用",
+          "name": "provider",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "地域",
+          "help": "新建发信通道接口中的地域。为当前会长新建一套邮件或短信发信通道；启用时同渠道的其他通道自动停用",
+          "name": "region",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "是否已设置密钥",
+          "help": "密钥只加密保存、从不返回，这里只告诉是否已设置。",
+          "name": "secret_set",
+          "required": true,
+          "type": "boolean"
+        },
+        {
+          "desc": "发件人名称或短信签名",
+          "help": "新建发信通道接口中的发件人名称或短信签名。为当前会长新建一套邮件或短信发信通道；启用时同渠道的其他通道自动停用",
+          "name": "sender_name",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "短信模板 ID",
+          "help": "新建发信通道接口中的短信模板 ID。为当前会长新建一套邮件或短信发信通道；启用时同渠道的其他通道自动停用",
+          "name": "template_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "短信模板变量",
+          "help": "新建发信通道接口中的短信模板变量。为当前会长新建一套邮件或短信发信通道；启用时同渠道的其他通道自动停用",
+          "name": "template_var",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "更新时间",
+          "help": "新建发信通道接口中的更新时间。为当前会长新建一套邮件或短信发信通道；启用时同渠道的其他通道自动停用",
+          "name": "updated_at",
+          "required": true,
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "获取当前会长的一套发信通道，密钥不返回",
+      "method": "GET",
+      "name": "获取发信通道详情",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "获取发信通道详情接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "发信通道 ID",
+          "help": "获取发信通道详情接口中的请求字段：发信通道 ID。",
+          "location": "path",
+          "name": "id",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "path"
+        }
+      ],
+      "path": "/api/v1/system/sender-configs/:id",
+      "request_payload_mode": "plain",
+      "response": "{\"id\":\"7d0b9a52-3c1e-4f1a-9a55-2f0c1d3e4b5a\",\"channel\":\"email\",\"provider\":\"smtp\",\"name\":\"主邮箱\",\"sender_name\":\"HexLM\",\"endpoint\":\"smtp.example.com\",\"port\":\"587\",\"account\":\"noreply@example.com\",\"access_key_hint\":\"\",\"access_key_set\":false,\"secret_set\":true,\"template_id\":\"\",\"app_id\":\"\",\"region\":\"\",\"template_var\":\"\",\"enabled\":true,\"updated_at\":\"2026-09-27T08:00:00Z\"}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "访问密钥提示",
+          "help": "短信访问密钥只显示末四位，其余打码；邮件通道为空。",
+          "name": "access_key_hint",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "是否已设置访问密钥",
+          "help": "访问密钥只加密保存、从不返回，这里只告诉是否已设置。",
+          "name": "access_key_set",
+          "required": true,
+          "type": "boolean"
+        },
+        {
+          "desc": "发件邮箱",
+          "help": "获取发信通道详情接口中的发件邮箱。获取当前会长的一套发信通道，密钥不返回",
+          "name": "account",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "短信应用 ID",
+          "help": "获取发信通道详情接口中的短信应用 ID。获取当前会长的一套发信通道，密钥不返回",
+          "name": "app_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "发信渠道",
+          "help": "获取发信通道详情接口中的发信渠道。获取当前会长的一套发信通道，密钥不返回",
+          "name": "channel",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "是否启用",
+          "help": "同一会长每种渠道至多启用一套。",
+          "name": "enabled",
+          "required": true,
+          "type": "boolean"
+        },
+        {
+          "desc": "服务地址",
+          "help": "邮件为 SMTP 服务器，短信为可选的自定义接口地址。",
+          "name": "endpoint",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "发信通道 ID",
+          "help": "获取发信通道详情接口中的发信通道 ID。获取当前会长的一套发信通道，密钥不返回",
+          "name": "id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "配置名称",
+          "help": "获取发信通道详情接口中的配置名称。获取当前会长的一套发信通道，密钥不返回",
+          "name": "name",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "SMTP 端口",
+          "help": "获取发信通道详情接口中的SMTP 端口。获取当前会长的一套发信通道，密钥不返回",
+          "name": "port",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "服务商",
+          "help": "获取发信通道详情接口中的服务商。获取当前会长的一套发信通道，密钥不返回",
+          "name": "provider",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "地域",
+          "help": "获取发信通道详情接口中的地域。获取当前会长的一套发信通道，密钥不返回",
+          "name": "region",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "是否已设置密钥",
+          "help": "密钥只加密保存、从不返回，这里只告诉是否已设置。",
+          "name": "secret_set",
+          "required": true,
+          "type": "boolean"
+        },
+        {
+          "desc": "发件人名称或短信签名",
+          "help": "获取发信通道详情接口中的发件人名称或短信签名。获取当前会长的一套发信通道，密钥不返回",
+          "name": "sender_name",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "短信模板 ID",
+          "help": "获取发信通道详情接口中的短信模板 ID。获取当前会长的一套发信通道，密钥不返回",
+          "name": "template_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "短信模板变量",
+          "help": "获取发信通道详情接口中的短信模板变量。获取当前会长的一套发信通道，密钥不返回",
+          "name": "template_var",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "更新时间",
+          "help": "获取发信通道详情接口中的更新时间。获取当前会长的一套发信通道，密钥不返回",
+          "name": "updated_at",
+          "required": true,
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "修改当前会长的一套发信通道；渠道与服务商不能修改，不传密钥即保留原值",
+      "method": "PUT",
+      "name": "修改发信通道",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "修改发信通道接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "发信通道 ID",
+          "help": "修改发信通道接口中的请求字段：发信通道 ID。",
+          "location": "path",
+          "name": "id",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "path"
+        },
+        {
+          "desc": "发信渠道：email 或 sms；创建后不能修改",
+          "help": "修改发信通道接口中的请求字段：发信渠道：email 或 sms；创建后不能修改。",
+          "location": "body",
+          "name": "channel",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "服务商：邮件为 smtp，短信为 aliyun、tencent 或 juhe；创建后不能修改",
+          "help": "修改发信通道接口中的请求字段：服务商：邮件为 smtp，短信为 aliyun、tencent 或 juhe；创建后不能修改。",
+          "location": "body",
+          "name": "provider",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "配置名称，最长 50 个字",
+          "help": "修改发信通道接口中的请求字段：配置名称，最长 50 个字。",
+          "location": "body",
+          "name": "name",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "发件人名称或短信签名",
+          "help": "修改发信通道接口中的请求字段：发件人名称或短信签名。",
+          "location": "body",
+          "name": "sender_name",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "邮件为 SMTP 服务器，短信为可选的自定义 HTTPS 接口地址",
+          "help": "修改发信通道接口中的请求字段：邮件为 SMTP 服务器，短信为可选的自定义 HTTPS 接口地址。",
+          "location": "body",
+          "name": "endpoint",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "SMTP 端口",
+          "help": "修改发信通道接口中的请求字段：SMTP 端口。",
+          "location": "body",
+          "name": "port",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "发件邮箱，也是 SMTP 登录账号",
+          "help": "修改发信通道接口中的请求字段：发件邮箱，也是 SMTP 登录账号。",
+          "location": "body",
+          "name": "account",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "短信访问密钥，不传或留空即保留原值",
+          "help": "修改发信通道接口中的请求字段：短信访问密钥，不传或留空即保留原值。",
+          "location": "body",
+          "name": "access_key",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "SMTP 授权密码或短信密钥，不传或留空即保留原值；首次配置必填",
+          "help": "修改发信通道接口中的请求字段：SMTP 授权密码或短信密钥，不传或留空即保留原值；首次配置必填。",
+          "location": "body",
+          "name": "secret",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "短信模板 ID",
+          "help": "修改发信通道接口中的请求字段：短信模板 ID。",
+          "location": "body",
+          "name": "template_id",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "短信应用 ID，腾讯云必填",
+          "help": "修改发信通道接口中的请求字段：短信应用 ID，腾讯云必填。",
+          "location": "body",
+          "name": "app_id",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "地域，腾讯云可选",
+          "help": "修改发信通道接口中的请求字段：地域，腾讯云可选。",
+          "location": "body",
+          "name": "region",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "短信模板变量，聚合数据可选",
+          "help": "修改发信通道接口中的请求字段：短信模板变量，聚合数据可选。",
+          "location": "body",
+          "name": "template_var",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "是否启用；启用后同渠道的其他通道自动停用",
+          "help": "修改发信通道接口中的请求字段：是否启用；启用后同渠道的其他通道自动停用。",
+          "location": "body",
+          "name": "enabled",
+          "required": true,
+          "requirement": "required",
+          "schema": "boolean",
+          "type": "boolean"
+        }
+      ],
+      "path": "/api/v1/system/sender-configs/:id",
+      "request_payload_mode": "plain",
+      "response": "{\"id\":\"7d0b9a52-3c1e-4f1a-9a55-2f0c1d3e4b5a\",\"channel\":\"email\",\"provider\":\"smtp\",\"name\":\"主邮箱\",\"sender_name\":\"HexLM\",\"endpoint\":\"smtp.example.com\",\"port\":\"587\",\"account\":\"noreply@example.com\",\"access_key_hint\":\"\",\"access_key_set\":false,\"secret_set\":true,\"template_id\":\"\",\"app_id\":\"\",\"region\":\"\",\"template_var\":\"\",\"enabled\":true,\"updated_at\":\"2026-09-27T08:00:00Z\"}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "访问密钥提示",
+          "help": "短信访问密钥只显示末四位，其余打码；邮件通道为空。",
+          "name": "access_key_hint",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "是否已设置访问密钥",
+          "help": "访问密钥只加密保存、从不返回，这里只告诉是否已设置。",
+          "name": "access_key_set",
+          "required": true,
+          "type": "boolean"
+        },
+        {
+          "desc": "发件邮箱",
+          "help": "修改发信通道接口中的发件邮箱。修改当前会长的一套发信通道；渠道与服务商不能修改，不传密钥即保留原值",
+          "name": "account",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "短信应用 ID",
+          "help": "修改发信通道接口中的短信应用 ID。修改当前会长的一套发信通道；渠道与服务商不能修改，不传密钥即保留原值",
+          "name": "app_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "发信渠道",
+          "help": "修改发信通道接口中的发信渠道。修改当前会长的一套发信通道；渠道与服务商不能修改，不传密钥即保留原值",
+          "name": "channel",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "是否启用",
+          "help": "同一会长每种渠道至多启用一套。",
+          "name": "enabled",
+          "required": true,
+          "type": "boolean"
+        },
+        {
+          "desc": "服务地址",
+          "help": "邮件为 SMTP 服务器，短信为可选的自定义接口地址。",
+          "name": "endpoint",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "发信通道 ID",
+          "help": "修改发信通道接口中的发信通道 ID。修改当前会长的一套发信通道；渠道与服务商不能修改，不传密钥即保留原值",
+          "name": "id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "配置名称",
+          "help": "修改发信通道接口中的配置名称。修改当前会长的一套发信通道；渠道与服务商不能修改，不传密钥即保留原值",
+          "name": "name",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "SMTP 端口",
+          "help": "修改发信通道接口中的SMTP 端口。修改当前会长的一套发信通道；渠道与服务商不能修改，不传密钥即保留原值",
+          "name": "port",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "服务商",
+          "help": "修改发信通道接口中的服务商。修改当前会长的一套发信通道；渠道与服务商不能修改，不传密钥即保留原值",
+          "name": "provider",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "地域",
+          "help": "修改发信通道接口中的地域。修改当前会长的一套发信通道；渠道与服务商不能修改，不传密钥即保留原值",
+          "name": "region",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "是否已设置密钥",
+          "help": "密钥只加密保存、从不返回，这里只告诉是否已设置。",
+          "name": "secret_set",
+          "required": true,
+          "type": "boolean"
+        },
+        {
+          "desc": "发件人名称或短信签名",
+          "help": "修改发信通道接口中的发件人名称或短信签名。修改当前会长的一套发信通道；渠道与服务商不能修改，不传密钥即保留原值",
+          "name": "sender_name",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "短信模板 ID",
+          "help": "修改发信通道接口中的短信模板 ID。修改当前会长的一套发信通道；渠道与服务商不能修改，不传密钥即保留原值",
+          "name": "template_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "短信模板变量",
+          "help": "修改发信通道接口中的短信模板变量。修改当前会长的一套发信通道；渠道与服务商不能修改，不传密钥即保留原值",
+          "name": "template_var",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "更新时间",
+          "help": "修改发信通道接口中的更新时间。修改当前会长的一套发信通道；渠道与服务商不能修改，不传密钥即保留原值",
+          "name": "updated_at",
+          "required": true,
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "删除当前会长的一套发信通道",
+      "method": "DELETE",
+      "name": "删除发信通道",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "删除发信通道接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "发信通道 ID",
+          "help": "删除发信通道接口中的请求字段：发信通道 ID。",
+          "location": "path",
+          "name": "id",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "path"
+        }
+      ],
+      "path": "/api/v1/system/sender-configs/:id",
+      "request_payload_mode": "plain",
+      "response": "{\"message\":\"已删除\"}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "处理结果说明",
+          "help": "删除发信通道接口中的处理结果说明。删除当前会长的一套发信通道",
+          "name": "message",
+          "required": true,
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "用指定的发信通道向邮箱或手机号发送一条测试消息，未启用的通道也可测试",
+      "method": "POST",
+      "name": "测试发信通道",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "测试发信通道接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "发信通道 ID",
+          "help": "测试发信通道接口中的请求字段：发信通道 ID。",
+          "location": "path",
+          "name": "id",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "path"
+        },
+        {
+          "desc": "接收测试消息的邮箱或手机号",
+          "help": "测试发信通道接口中的请求字段：接收测试消息的邮箱或手机号。",
+          "location": "body",
+          "name": "target",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        }
+      ],
+      "path": "/api/v1/system/sender-configs/:id/test",
+      "request_payload_mode": "plain",
+      "response": "{\"message\":\"测试消息已发送\"}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "处理结果说明",
+          "help": "测试发信通道接口中的处理结果说明。用指定的发信通道向邮箱或手机号发送一条测试消息，未启用的通道也可测试",
+          "name": "message",
+          "required": true,
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "auth": true,
       "desc": "分页获取系统级网络钩子渠道列表，敏感配置会脱敏返回",
       "method": "GET",
       "name": "获取网络钩子渠道",
@@ -4979,139 +5952,6 @@
           "name": "email.smtp_host",
           "required": true,
           "type": "object"
-        }
-      ]
-    },
-    {
-      "auth": true,
-      "desc": "批量更新指定类别的系统配置",
-      "method": "PUT",
-      "name": "更新系统配置",
-      "params": [
-        {
-          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
-          "help": "更新系统配置接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
-          "location": "header",
-          "name": "Authorization",
-          "required": true,
-          "requirement": "required",
-          "schema": "string",
-          "type": "header"
-        },
-        {
-          "desc": "配置类别，仅支持 email 或 sms",
-          "help": "更新系统配置接口中的请求字段：配置类别，仅支持 email 或 sms。",
-          "location": "path",
-          "name": "category",
-          "required": true,
-          "requirement": "required",
-          "schema": "string",
-          "type": "path"
-        },
-        {
-          "desc": "配置键值对",
-          "help": "更新系统配置接口中的请求字段：配置键值对。",
-          "location": "body",
-          "name": "configs",
-          "required": true,
-          "requirement": "required",
-          "schema": "object",
-          "type": "object"
-        }
-      ],
-      "path": "/api/v1/system/configs/:category",
-      "request_payload_mode": "plain",
-      "response": "{\"message\":\"配置已保存\"}",
-      "response_payload_mode": "plain",
-      "response_schema": [
-        {
-          "desc": "处理结果说明",
-          "help": "更新系统配置接口中的处理结果说明。批量更新指定类别的系统配置",
-          "name": "message",
-          "required": true,
-          "type": "string"
-        }
-      ]
-    },
-    {
-      "auth": true,
-      "desc": "使用当前邮件配置向指定邮箱发送测试邮件",
-      "method": "POST",
-      "name": "测试邮件配置",
-      "params": [
-        {
-          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
-          "help": "测试邮件配置接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
-          "location": "header",
-          "name": "Authorization",
-          "required": true,
-          "requirement": "required",
-          "schema": "string",
-          "type": "header"
-        },
-        {
-          "desc": "测试接收邮箱",
-          "help": "测试邮件配置接口中的请求字段：测试接收邮箱。",
-          "location": "body",
-          "name": "to",
-          "required": true,
-          "requirement": "required",
-          "schema": "string",
-          "type": "string"
-        }
-      ],
-      "path": "/api/v1/system/configs/test-email",
-      "request_payload_mode": "plain",
-      "response": "{\"message\":\"测试邮件已发送\"}",
-      "response_payload_mode": "plain",
-      "response_schema": [
-        {
-          "desc": "处理结果说明",
-          "help": "测试邮件配置接口中的处理结果说明。使用当前邮件配置向指定邮箱发送测试邮件",
-          "name": "message",
-          "required": true,
-          "type": "string"
-        }
-      ]
-    },
-    {
-      "auth": true,
-      "desc": "使用当前短信配置向指定手机号发送测试短信",
-      "method": "POST",
-      "name": "测试短信配置",
-      "params": [
-        {
-          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
-          "help": "测试短信配置接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
-          "location": "header",
-          "name": "Authorization",
-          "required": true,
-          "requirement": "required",
-          "schema": "string",
-          "type": "header"
-        },
-        {
-          "desc": "测试手机号",
-          "help": "测试短信配置接口中的请求字段：测试手机号。",
-          "location": "body",
-          "name": "phone",
-          "required": true,
-          "requirement": "required",
-          "schema": "string",
-          "type": "string"
-        }
-      ],
-      "path": "/api/v1/system/configs/test-sms",
-      "request_payload_mode": "plain",
-      "response": "{\"message\":\"测试短信已发送\"}",
-      "response_payload_mode": "plain",
-      "response_schema": [
-        {
-          "desc": "处理结果说明",
-          "help": "测试短信配置接口中的处理结果说明。使用当前短信配置向指定手机号发送测试短信",
-          "name": "message",
-          "required": true,
-          "type": "string"
         }
       ]
     },

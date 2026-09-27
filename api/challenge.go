@@ -58,29 +58,32 @@ func appChallengeSceneEnabled(app *models.App, scene string) bool {
 	return false
 }
 
-func hasChallengeChannel() bool {
-	return GetConfigValue(models.ConfigEmailEnabled) == "true" || GetConfigValue(models.ConfigSMSEnabled) == "true"
+// hasChallengeChannel reports whether an owner has an enabled email or SMS sending service.
+func hasChallengeChannel(ownerID string) bool {
+	return ownerChannelEnabled(ownerID, models.SenderChannelEmail) || ownerChannelEnabled(ownerID, models.SenderChannelSMS)
 }
 
-func pickChallengeTarget(email, phone string) string {
-	target, err := resolveChallengeTarget("", email, phone)
+func pickChallengeTarget(ownerID, email, phone string) string {
+	target, err := resolveChallengeTarget(ownerID, "", email, phone)
 	if err != nil {
 		return ""
 	}
 	return target.Target
 }
 
-func challengeTargetAvailable(email, phone string) bool {
-	if _, err := resolveChallengeTarget("email", email, phone); err == nil {
+func challengeTargetAvailable(ownerID, email, phone string) bool {
+	if _, err := resolveChallengeTarget(ownerID, "email", email, phone); err == nil {
 		return true
 	}
-	if _, err := resolveChallengeTarget("sms", email, phone); err == nil {
+	if _, err := resolveChallengeTarget(ownerID, "sms", email, phone); err == nil {
 		return true
 	}
 	return false
 }
 
-func resolveChallengeTarget(method, email, phone string) (challengeTarget, error) {
+// resolveChallengeTarget picks where to send a code; a channel counts only when the app's owner
+// has an enabled sending service on it.
+func resolveChallengeTarget(ownerID, method, email, phone string) (challengeTarget, error) {
 	method = strings.ToLower(strings.TrimSpace(method))
 	email = strings.TrimSpace(email)
 	phone = strings.TrimSpace(phone)
@@ -97,12 +100,12 @@ func resolveChallengeTarget(method, email, phone string) (challengeTarget, error
 
 	switch method {
 	case "email":
-		if email == "" || GetConfigValue(models.ConfigEmailEnabled) != "true" {
+		if email == "" || !ownerChannelEnabled(ownerID, models.SenderChannelEmail) {
 			return challengeTarget{}, &ValidationError{Field: "verification_method", Message: "邮箱验证不可用"}
 		}
 		return challengeTarget{Method: method, Target: email}, nil
 	case "sms":
-		if phone == "" || GetConfigValue(models.ConfigSMSEnabled) != "true" {
+		if phone == "" || !ownerChannelEnabled(ownerID, models.SenderChannelSMS) {
 			return challengeTarget{}, &ValidationError{Field: "verification_method", Message: "短信验证不可用"}
 		}
 		return challengeTarget{Method: method, Target: phone}, nil
@@ -131,11 +134,11 @@ func verifyAppChallengeForScene(app *models.App, scene, email, phone, code strin
 	if !appChallengeSceneEnabled(app, scene) {
 		return nil
 	}
-	return verifyChallengeCode(app.AppID, scene, email, phone, code, methods...)
+	return verifyChallengeCode(app.UserID, app.AppID, scene, email, phone, code, methods...)
 }
 
-func verifyChallengeCode(appID, scene, email, phone, code string, methods ...string) error {
-	input, err := prepareChallengeCodeConsumption(appID, scene, email, phone, code, methods...)
+func verifyChallengeCode(ownerID, appID, scene, email, phone, code string, methods ...string) error {
+	input, err := prepareChallengeCodeConsumption(ownerID, appID, scene, email, phone, code, methods...)
 	if err != nil {
 		return err
 	}
@@ -153,10 +156,10 @@ func prepareAppChallengeForScene(app *models.App, scene, email, phone, code stri
 	if !appChallengeSceneEnabled(app, scene) {
 		return nil, nil
 	}
-	return prepareChallengeCodeConsumption(app.AppID, scene, email, phone, code, methods...)
+	return prepareChallengeCodeConsumption(app.UserID, app.AppID, scene, email, phone, code, methods...)
 }
 
-func prepareChallengeCodeConsumption(appID, scene, email, phone, code string, methods ...string) (*services.ConsumeVerificationCodeInput, error) {
+func prepareChallengeCodeConsumption(ownerID, appID, scene, email, phone, code string, methods ...string) (*services.ConsumeVerificationCodeInput, error) {
 	if code == "" {
 		return nil, &ValidationError{Field: "verification_code", Message: "当前场景需要验证码"}
 	}
@@ -165,7 +168,7 @@ func prepareChallengeCodeConsumption(appID, scene, email, phone, code string, me
 	if len(methods) > 0 {
 		method = methods[0]
 	}
-	target, err := resolveChallengeTarget(method, email, phone)
+	target, err := resolveChallengeTarget(ownerID, method, email, phone)
 	if err != nil {
 		return nil, err
 	}

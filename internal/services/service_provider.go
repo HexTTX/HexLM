@@ -101,6 +101,11 @@ func (p Provider) OAuthApp() *OAuthAppService {
 	return NewOAuthAppService(p.DB())
 }
 
+// SenderConfig creates an owner email and SMS sending service store with the provider DB.
+func (p Provider) SenderConfig() *SenderConfigService {
+	return NewSenderConfigService(p.DB())
+}
+
 // LicenseUserManagement creates a license user management service with the provider DB.
 func (p Provider) LicenseUserManagement() *LicenseUserManagementService {
 	return NewLicenseUserManagementService(p.DB())

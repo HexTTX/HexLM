@@ -494,6 +494,7 @@ func databaseSchemaModels() []interface{} {
 		&models.EditionBase{},
 		&models.Edition{},
 		&models.OAuthApp{},
+		&models.SenderConfig{},
 		&models.OutboxTask{},
 		&models.QueueTask{},
 		&models.OperationLog{},

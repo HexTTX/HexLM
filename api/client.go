@@ -124,9 +124,9 @@ func ClientGetAuthMethods(c *gin.Context) {
 		}
 	}
 
-	// 检查系统级配置（邮箱/短信是否已配置）
-	emailEnabled := GetConfigValue("email_enabled") == "true"
-	smsEnabled := GetConfigValue("sms_enabled") == "true"
+	// Email and SMS are offered only when the app's owner has an enabled sending service.
+	emailEnabled := ownerChannelEnabled(app.UserID, models.SenderChannelEmail)
+	smsEnabled := ownerChannelEnabled(app.UserID, models.SenderChannelSMS)
 
 	// 构建可用方式列表
 	available := []gin.H{}
@@ -204,8 +204,8 @@ func ClientGetAuthCapabilities(c *gin.Context) {
 	authMethods := splitConfigList(app.AuthMethods)
 	captchaScenes := splitConfigList(app.CaptchaScenes)
 
-	emailEnabled := GetConfigValue("email_enabled") == "true"
-	smsEnabled := GetConfigValue("sms_enabled") == "true"
+	emailEnabled := ownerChannelEnabled(app.UserID, models.SenderChannelEmail)
+	smsEnabled := ownerChannelEnabled(app.UserID, models.SenderChannelSMS)
 
 	// The trial is offered only while the sign-up gift window is open. If the window cannot be
 	// read, the switch alone decides; the trial login itself still checks the window.

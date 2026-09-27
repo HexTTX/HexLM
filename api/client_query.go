@@ -108,7 +108,7 @@ type accountCheckDecision struct {
 func evaluateAccountCheck(app *models.App, user *models.LicenseUser, deviceBanned, deviceMatched bool, now time.Time) accountCheckDecision {
 	decision := accountCheckDecision{
 		CanLogin: true, VerificationRequired: appChallengeSceneEnabled(app, authQueryActionLogin),
-		VerificationAvailable: challengeTargetAvailable(user.Email, user.Phone), DeviceMatched: deviceMatched,
+		VerificationAvailable: challengeTargetAvailable(app.UserID, user.Email, user.Phone), DeviceMatched: deviceMatched,
 		Expired: accountExpired(app, user), NeedsDeviceSwitch: app.BindDevice && user.DeviceID != "" && !deviceMatched,
 	}
 	decision.Locked = user.LockedUntil != nil && user.LockedUntil.After(now)

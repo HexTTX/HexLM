@@ -80,9 +80,11 @@ type UpdateSecurityCenterRequest struct {
 	RegistrationIPDailyLimit *int      `json:"registration_ip_daily_limit"`
 }
 
-func validateSecurityCenterRequest(req UpdateSecurityCenterRequest) string {
-	if req.Scenes != nil && len(*req.Scenes) > 0 && !hasChallengeChannel() {
-		return "请先在通知配置中启用至少一种可用的邮箱或短信通道，再开启验证场景"
+// Challenge scenes need a way to send codes: the admin saving them must have an enabled sending
+// service of their own.
+func validateSecurityCenterRequest(ownerID string, req UpdateSecurityCenterRequest) string {
+	if req.Scenes != nil && len(*req.Scenes) > 0 && !hasChallengeChannel(ownerID) {
+		return "请先在系统设置的发信通道中启用一套邮件或短信通道，再开启验证场景"
 	}
 	if req.CaptchaComplexity != nil {
 		complexity := strings.TrimSpace(strings.ToLower(*req.CaptchaComplexity))
@@ -149,8 +151,7 @@ func buildSecurityCenterConfigInputs(req UpdateSecurityCenterRequest) []services
 }
 
 func GetSecurityCenterStatus(c *gin.Context) {
-	configs := getConfigsByCategory("email")
-	smsConfigs := getConfigsByCategory("sms")
+	userID, _ := getUserID(c)
 
 	var status SecurityCenterStatus
 	status.JWT.Version = config.GetJWTVersion()
@@ -167,8 +168,8 @@ func GetSecurityCenterStatus(c *gin.Context) {
 	status.Captcha.IPMaxFails = getIntConfigValue(models.ConfigLoginCaptchaLockIPMaxFails, defaultLoginCaptchaLockIPMaxFails)
 	status.Captcha.IPLock = getIntConfigValue(models.ConfigLoginCaptchaLockIPLockSeconds, defaultLoginCaptchaLockIPSeconds)
 	status.Captcha.RegistrationIPDailyLimit = getIntConfigValue(models.ConfigRegistrationIPDailyLimit, 0)
-	status.Challenges.EmailEnabled = configs[models.ConfigEmailEnabled] == "true"
-	status.Challenges.SMSEnabled = smsConfigs[models.ConfigSMSEnabled] == "true"
+	status.Challenges.EmailEnabled = ownerChannelEnabled(userID, models.SenderChannelEmail)
+	status.Challenges.SMSEnabled = ownerChannelEnabled(userID, models.SenderChannelSMS)
 	status.Challenges.Scenes = getChallengeScenes()
 
 	c.JSON(http.StatusOK, status)
@@ -181,7 +182,8 @@ func UpdateSecurityCenter(c *gin.Context) {
 		return
 	}
 
-	if validationMessage := validateSecurityCenterRequest(req); validationMessage != "" {
+	userID, _ := getUserID(c)
+	if validationMessage := validateSecurityCenterRequest(userID, req); validationMessage != "" {
 		c.JSON(http.StatusBadRequest, gin.H{"error": validationMessage})
 		return
 	}

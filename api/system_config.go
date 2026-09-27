@@ -40,9 +40,7 @@ import (
 	dysmsapi "github.com/alibabacloud-go/dysmsapi-20170525/v5/client"
 	"github.com/alibabacloud-go/tea/tea"
 	"github.com/gin-gonic/gin"
-	"go.uber.org/zap"
 	"hexlm/database/models"
-	"hexlm/internal/kit"
 	"hexlm/internal/services"
 )
 
@@ -109,141 +107,14 @@ func maskSystemConfigValue(value string) string {
 	return "****"
 }
 
-// UpdateSystemConfigRequest 更新系统配置请求
-type UpdateSystemConfigRequest struct {
-	Configs map[string]string `json:"configs" binding:"required"`
-}
-
-// UpdateSystemConfigs 批量更新系统配置
-func UpdateSystemConfigs(c *gin.Context) {
-	if !requireSystemDeliverySuperAdmin(c) {
-		return
-	}
-
-	category := c.Param("category") // email, sms
-
-	var req UpdateSystemConfigRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "参数错误"})
-		return
-	}
-
-	if err := serviceProvider().SystemConfig().SaveCategoryConfigs(category, req.Configs); err != nil {
-		if errors.Is(err, services.ErrInvalidSystemConfigCategory) {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "无效的配置类别"})
-			return
-		}
-		if errors.Is(err, services.ErrUnsafeSystemDeliveryTarget) {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "投递目标不安全或格式无效"})
-			return
-		}
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "保存配置失败"})
-		return
-	}
-
-	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
-		Module:   "system_config",
-		Action:   "update",
-		TargetID: category,
-		Detail:   "更新系统配置: " + category,
-	})
-
-	c.JSON(http.StatusOK, gin.H{"message": "配置已保存"})
-}
-
-// TestEmailRequest 测试邮件请求
-type TestEmailRequest struct {
-	To string `json:"to" binding:"required,email"`
-}
-
-// TestEmail 测试邮件发送
-func TestEmail(c *gin.Context) {
-	if !requireSystemDeliverySuperAdmin(c) {
-		return
-	}
-
-	var req TestEmailRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "请输入有效的邮箱地址"})
-		return
-	}
-
-	subject := "HexLM 邮件配置测试"
-	body := "这是一封测试邮件，如果您收到此邮件，说明邮件配置正确。"
-
-	if err := sendEmailMessage(req.To, subject, body); err != nil {
-		if errors.Is(err, errEmailConfigIncomplete) {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-			return
-		}
-		c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf(systemConfigSendFailureFormat, err)})
-		return
-	}
-
-	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
-		Module: "system_config",
-		Action: "test_email",
-		Detail: "测试邮件发送",
-	})
-
-	c.JSON(http.StatusOK, gin.H{"message": "测试邮件已发送"})
-}
-
-// TestSMSRequest 测试短信请求
-type TestSMSRequest struct {
-	Phone string `json:"phone" binding:"required"`
-}
-
-// TestSMS 测试短信发送
-func TestSMS(c *gin.Context) {
-	if !requireSystemDeliverySuperAdmin(c) {
-		return
-	}
-
-	var req TestSMSRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "请输入有效的手机号"})
-		return
-	}
-
-	configs := getConfigsByCategory("sms")
-	if !isSupportedSMSProvider(configs[models.ConfigSMSProvider]) {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "不支持的短信服务商"})
-		return
-	}
-
-	_, err := sendSMSWithMessageID(configs, req.Phone, "123456")
-	if err != nil {
-		if errors.Is(err, errSMSConfigIncomplete) {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-			return
-		}
-		c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf(systemConfigSendFailureFormat, err)})
-		return
-	}
-
-	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
-		Module: "system_config",
-		Action: "test_sms",
-		Detail: "测试短信发送",
-	})
-
-	c.JSON(http.StatusOK, gin.H{"message": "测试短信已发送"})
-}
-
-// getConfigsByCategory 获取指定类别的配置
-func getConfigsByCategory(category string) map[string]string {
-	return serviceProvider().SystemConfig().MapByCategory(category)
-}
-
 // GetConfigValue 获取单个配置值（内部使用）
 func GetConfigValue(key string) string {
 	return serviceProvider().SystemConfig().GetValue(key)
 }
 
-func sendEmailMessage(to, subject, body string) error {
-	configs := getConfigsByCategory("email")
-
+// sendEmailMessage sends one plain-text mail through the SMTP service described by configs, the
+// key/value form of an owner's email sending service.
+func sendEmailMessage(configs map[string]string, to, subject, body string) error {
 	host := configs[models.ConfigEmailSMTPHost]
 	port := configs[models.ConfigEmailSMTPPort]
 	username := configs[models.ConfigEmailUsername]
@@ -282,24 +153,6 @@ func normalizeSystemDeliverySMTPHost(host string) string {
 		return host
 	}
 	return address
-}
-
-func requireSystemDeliverySuperAdmin(c *gin.Context) bool {
-	userID, err := getUserID(c)
-	if err != nil {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "登录已过期，请重新登录"})
-		return false
-	}
-	if err := serviceProvider().AdminAccount().RequireSuperAdmin(userID); err != nil {
-		if errors.Is(err, services.ErrAdminAccountForbidden) {
-			c.JSON(http.StatusForbidden, gin.H{"error": "无权操作系统投递配置"})
-			return false
-		}
-		kit.Logger.Error("验证系统投递配置权限失败", zap.Error(err))
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "验证权限失败"})
-		return false
-	}
-	return true
 }
 
 func sendSystemDeliverySMTPMail(addr string, auth smtp.Auth, from string, recipients []string, message []byte) error {

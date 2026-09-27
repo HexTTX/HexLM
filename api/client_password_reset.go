@@ -132,11 +132,11 @@ func appendResetMethodOption(available *[]gin.H, method string, app *models.App,
 func resetMethodOption(method string, app *models.App, user *models.LicenseUser) (gin.H, bool) {
 	switch method {
 	case "email":
-		if user.Email != "" && GetConfigValue(models.ConfigEmailEnabled) == "true" {
+		if user.Email != "" && ownerChannelEnabled(app.UserID, models.SenderChannelEmail) {
 			return gin.H{"method": "email", "hint": maskEmail(user.Email)}, true
 		}
 	case "sms":
-		if user.Phone != "" && GetConfigValue(models.ConfigSMSEnabled) == "true" {
+		if user.Phone != "" && ownerChannelEnabled(app.UserID, models.SenderChannelSMS) {
 			return gin.H{"method": "sms", "hint": maskPhone(user.Phone)}, true
 		}
 	case "security":
@@ -190,7 +190,7 @@ func ClientSendResetCode(c *gin.Context) {
 	code := generateVerifyCode()
 	provider := ""
 	if req.Method == "sms" {
-		provider = GetConfigValue(models.ConfigSMSProvider)
+		provider = ownerDeliveryConfigs(app.UserID, models.SenderChannelSMS)[models.ConfigSMSProvider]
 	}
 
 	authService := serviceProvider().ClientAuth()

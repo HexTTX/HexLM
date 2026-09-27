@@ -871,12 +871,7 @@ func TestSendVerificationCodeCooldownKeepsResponseShape(t *testing.T) {
 	env.app.CaptchaScenes = "register"
 	env.app.ResetCodeCooldown = 60
 	env.app.ResetCodeDailyLimit = 5
-	require.NoError(t, env.db.Where("key = ?", models.ConfigEmailEnabled).Assign(models.SystemConfig{
-		ID:       models.ConfigEmailEnabled,
-		Key:      models.ConfigEmailEnabled,
-		Value:    "true",
-		Category: "email",
-	}).FirstOrCreate(&models.SystemConfig{}).Error)
+	seedEnabledSender(t, env.db, env.app.UserID, models.SenderChannelEmail)
 	require.NoError(t, env.db.Create(&models.VerificationCode{
 		AppID:     env.app.AppID,
 		Code:      "123456",
@@ -907,12 +902,7 @@ func TestSendVerificationCodeDailyLimitKeepsResponseShape(t *testing.T) {
 	env.app.CaptchaScenes = "register"
 	env.app.ResetCodeCooldown = 0
 	env.app.ResetCodeDailyLimit = 1
-	require.NoError(t, env.db.Where("key = ?", models.ConfigEmailEnabled).Assign(models.SystemConfig{
-		ID:       models.ConfigEmailEnabled,
-		Key:      models.ConfigEmailEnabled,
-		Value:    "true",
-		Category: "email",
-	}).FirstOrCreate(&models.SystemConfig{}).Error)
+	seedEnabledSender(t, env.db, env.app.UserID, models.SenderChannelEmail)
 
 	now := time.Now()
 	createdAt := now.Add(-time.Minute)

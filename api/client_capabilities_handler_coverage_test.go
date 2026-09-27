@@ -42,12 +42,8 @@ func TestClientGetAuthMethodsAndCapabilitiesReportConfiguredOptions(t *testing.T
 		"captcha_scenes": app.CaptchaScenes, "reset_code_cooldown": app.ResetCodeCooldown,
 		"reset_code_daily_limit": app.ResetCodeDailyLimit, "reset_daily_limit": app.ResetDailyLimit,
 	}).Error)
-	for _, cfg := range []models.SystemConfig{
-		{ID: "cfg-email-enabled", Key: "email_enabled", Value: "true", Category: "email"},
-		{ID: "cfg-sms-enabled", Key: "sms_enabled", Value: "true", Category: "sms"},
-	} {
-		require.NoError(t, db.Create(&cfg).Error)
-	}
+	seedEnabledSender(t, db, app.UserID, models.SenderChannelEmail)
+	seedEnabledSender(t, db, app.UserID, models.SenderChannelSMS)
 	withApp := func(c *gin.Context, _ *http.Request) { c.Set("app", &app) }
 
 	response := invokeJSONHandler(t, ClientGetAuthMethods, http.MethodGet, "/client/auth/methods", nil, withApp)

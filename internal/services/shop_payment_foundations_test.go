@@ -40,7 +40,7 @@ func setupShopPaymentFoundationsDB(t *testing.T) *gorm.DB {
 		&models.App{}, &models.Order{}, &models.Refund{}, &models.Card{},
 		&models.ShopOrderAccess{}, &models.ShopOrderPasswordFailure{}, &models.ShopOrderSession{}, &models.ShopPaymentReceipt{},
 		&models.OrderFulfillment{}, &models.ShopNotificationDelivery{}, &models.ShopNotificationDeliverySequence{},
-		&models.SystemConfig{},
+		&models.SystemConfig{}, &models.SenderConfig{},
 		&models.PaymentLimitBucket{}, &models.PaymentLimitReservation{},
 		&models.PromotionUsage{}, &models.OrderAuditLog{},
 	))
@@ -198,10 +198,15 @@ func TestShopRecoveryMailerDecryptsRecipientOnlyAtSendBoundary(t *testing.T) {
 	security := NewShopOrderSecurityService(db)
 	access, err := security.CreateOrderAccess(ShopOrderAccessInput{OrderID: "recovery-mail-order", AppID: "recovery-mail-app", BuyerEmail: "buyer@example.test", QueryPassword: "strong-pass-1"})
 	require.NoError(t, err)
-	require.NoError(t, NewSystemConfigService(db).SaveCategoryConfigs("email", map[string]string{
-		models.ConfigEmailSMTPHost: "smtp.example.test", models.ConfigEmailSMTPPort: "587",
-		models.ConfigEmailUsername: "sender@example.test", models.ConfigEmailPassword: "smtp-secret",
-	}))
+	// Store mail goes out through the email service of the app's owner.
+	// Only the owner matters here, so the app's key-generating hook is skipped.
+	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&models.App{AppID: "recovery-mail-app", UserID: "recovery-mail-owner", Name: "Recovery"}).Error)
+	secret := "smtp-secret"
+	_, err = NewSenderConfigService(db).SaveSenderConfig("recovery-mail-owner", "", SenderConfigInput{
+		Channel: models.SenderChannelEmail, Provider: models.SenderProviderSMTP, Name: "主邮箱",
+		Endpoint: "smtp.example.test", Port: "587", Account: "sender@example.test", Secret: &secret, Enabled: true,
+	})
+	require.NoError(t, err)
 	recovery, err := security.BeginRecovery("recovery-mail-order", "buyer@example.test", time.Now().UTC())
 	require.NoError(t, err)
 	require.NotNil(t, recovery)

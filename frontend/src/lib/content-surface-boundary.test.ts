@@ -64,7 +64,6 @@ const batchFourAppsDocsSurfaces = [
 const batchFourSystemAuditSurfaces = [
   'views/system/SystemAbout.vue',
   'views/system/SystemChangelog.vue',
-  'views/system/SystemNotify.vue',
   'views/system/SystemStatus.vue',
   'views/system/SystemSettings.vue',
   'views/system/SystemAccountManagement.vue',

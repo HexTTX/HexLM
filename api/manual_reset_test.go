@@ -97,7 +97,7 @@ func setupManualResetTestEnv(t *testing.T) *manualResetTestEnv {
 	dsn := fmt.Sprintf("file:%s?mode=memory&cache=shared", t.Name())
 	db, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&models.App{}, &models.User{}, &models.LicenseUser{}, &models.Session{}, &models.Card{}, &models.EmailLog{}, &models.SMSLog{}, &models.VerificationCode{}, &models.VerificationCodeDeliveryLock{}, &models.SystemConfig{}, &models.OperationLog{}))
+	require.NoError(t, db.AutoMigrate(&models.App{}, &models.User{}, &models.LicenseUser{}, &models.Session{}, &models.Card{}, &models.EmailLog{}, &models.SMSLog{}, &models.VerificationCode{}, &models.VerificationCodeDeliveryLock{}, &models.SystemConfig{}, &models.OperationLog{}, &models.SenderConfig{}))
 	core.DB = db
 
 	ownerID := "admin-test-user"
@@ -338,18 +338,7 @@ func configureEmailResetTest(t *testing.T, env *manualResetTestEnv, sendErr erro
 	}).Error)
 	env.user.Email = "reset@example.com"
 
-	configs := []models.SystemConfig{
-		{Key: models.ConfigEmailEnabled, Value: "true", Category: "email"},
-		{Key: models.ConfigEmailSMTPHost, Value: "smtp.example.com", Category: "email"},
-		{Key: models.ConfigEmailSMTPPort, Value: "587", Category: "email"},
-		{Key: models.ConfigEmailUsername, Value: "noreply@example.com", Category: "email"},
-		{Key: models.ConfigEmailPassword, Value: encryptedSystemConfigAPITestValue(t, "smtp-password"), Category: "email", Encrypted: true},
-		{Key: models.ConfigEmailFromName, Value: "HexLM", Category: "email"},
-	}
-	for _, cfg := range configs {
-		cfg.ID = cfg.Key
-		require.NoError(t, env.db.Where("key = ?", cfg.Key).Assign(cfg).FirstOrCreate(&cfg).Error)
-	}
+	seedOwnerSMTPSender(t, env.db, env.app.UserID)
 
 	captured := &capturedSMTPMail{}
 	oldSendMail := smtpSendMail
@@ -408,22 +397,11 @@ func configureSMSResetTest(t *testing.T, env *manualResetTestEnv, provider strin
 	if provider == "" {
 		provider = models.SMSProviderAliyun
 	}
-	configs := []models.SystemConfig{
-		{Key: models.ConfigSMSEnabled, Value: "true", Category: "sms"},
-		{Key: models.ConfigSMSProvider, Value: provider, Category: "sms"},
-		{Key: models.ConfigSMSAccessKey, Value: encryptedSystemConfigAPITestValue(t, "aliyun-access-key"), Category: "sms", Encrypted: true},
-		{Key: models.ConfigSMSSecretKey, Value: encryptedSystemConfigAPITestValue(t, "aliyun-secret-key"), Category: "sms", Encrypted: true},
-		{Key: models.ConfigSMSSignName, Value: "HexLM", Category: "sms"},
-		{Key: models.ConfigSMSTemplateID, Value: "SMS_123456789", Category: "sms"},
-		{Key: models.ConfigSMSAppID, Value: "1400000000", Category: "sms"},
-		{Key: models.ConfigSMSRegion, Value: "ap-guangzhou", Category: "sms"},
-		{Key: models.ConfigSMSEndpoint, Value: "", Category: "sms"},
-		{Key: models.ConfigSMSTemplateVar, Value: "#code#", Category: "sms"},
-	}
-	for _, cfg := range configs {
-		cfg.ID = cfg.Key
-		require.NoError(t, env.db.Where("key = ?", cfg.Key).Assign(cfg).FirstOrCreate(&cfg).Error)
-	}
+	seedOwnerSender(t, env.db, models.SenderConfig{
+		UserID: env.app.UserID, Channel: models.SenderChannelSMS, Provider: provider,
+		SenderName: "HexLM", TemplateID: "SMS_123456789", AppID: "1400000000", Region: "ap-guangzhou",
+		TemplateVar: "#code#", Enabled: true,
+	}, "aliyun-access-key", "aliyun-secret-key")
 
 	captured := &capturedAliyunSMS{}
 	oldSender := sendAliyunSMSMessage
@@ -749,7 +727,8 @@ func TestClientEmailResetCodeSendFailureCreatesFailedLog(t *testing.T) {
 func TestClientEmailResetCodeMissingSMTPConfigCreatesFailedLog(t *testing.T) {
 	env := setupManualResetTestEnv(t)
 	configureEmailResetTest(t, env, nil)
-	require.NoError(t, env.db.Where("key = ?", models.ConfigEmailSMTPHost).Delete(&models.SystemConfig{}).Error)
+	// An owner service missing its SMTP host cannot send.
+	require.NoError(t, env.db.Model(&models.SenderConfig{}).Where("user_id = ?", env.app.UserID).Update("endpoint", "").Error)
 
 	sendResp := invokeJSONHandler(t, ClientSendResetCode, http.MethodPost, "/client/reset/send-code", map[string]any{
 		"username": env.user.Username,
@@ -870,7 +849,7 @@ func TestClientSMSResetCodeSendFailureCreatesFailedLog(t *testing.T) {
 func TestClientSMSResetCodeMissingAliyunConfigCreatesFailedLog(t *testing.T) {
 	env := setupManualResetTestEnv(t)
 	configureSMSResetTest(t, env, models.SMSProviderAliyun, nil)
-	require.NoError(t, env.db.Where("key = ?", models.ConfigSMSTemplateID).Delete(&models.SystemConfig{}).Error)
+	require.NoError(t, env.db.Model(&models.SenderConfig{}).Where("user_id = ?", env.app.UserID).Update("template_id", "").Error)
 
 	sendResp := invokeJSONHandler(t, ClientSendResetCode, http.MethodPost, "/client/reset/send-code", map[string]any{
 		"username": env.user.Username,

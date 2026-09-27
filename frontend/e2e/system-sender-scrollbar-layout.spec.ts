@@ -1,40 +1,17 @@
-/******************************************************************************
- *  File: frontend/e2e/system-notify-scrollbar-layout.spec.ts
- *  Description: Frontend module for system-notify-scrollbar-layout spec, with helpers and types
- *  
- *  Author: Devin Bell
- *  Email: DevinTTX@Gmail.com
- *  Created: 2026-08-01
- *  
- *  Dependencies: none
- *  
- *  Notes:
- *    - (see code for details)
- *  
- *  (c) 2026 Devin Bell. All rights reserved.
- ******************************************************************************/
-
 import { expect, test } from '@playwright/test'
 import { mockScrollbarContentAlignmentApi } from './helpers/scrollbar-content-alignment'
 
 test.beforeEach(async ({ page }) => {
   await mockScrollbarContentAlignmentApi(page)
-  await page.route('**/api/system/configs', route => route.fulfill({
-    json: {
-      email_smtp_host: { value: 'smtp.example.com' },
-      email_username: { value: 'noreply@example.com' },
-      email_password: { value: 'secret' },
-    },
-  }))
 })
 
-test('aligns notification panels with the shared page boundary when the scrollbar consumes layout width', async ({ page, browserName }) => {
+test('aligns the sender form panels with the shared page boundary when the scrollbar consumes layout width', async ({ page, browserName }) => {
   // Reason: Firefox headless does not reserve a stable scrollbar gutter for these layout assertions.
   test.skip(browserName !== 'chromium', 'Firefox headless does not reserve a stable scrollbar gutter')
   await page.setViewportSize({ width: 1440, height: 844 })
-  await page.goto('/system/settings?tab=sender')
+  await page.goto('/system/settings?tab=sender&view=add')
 
-  const scrollPage = page.getByTestId('system-notify-page')
+  const scrollPage = page.getByTestId('system-sender-add-page')
   const contentPanel = scrollPage.locator('.app-content-panel').first()
   await expect(scrollPage).toBeVisible()
   await expect(contentPanel).toBeVisible()

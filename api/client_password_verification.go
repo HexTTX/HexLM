@@ -82,7 +82,7 @@ func SendVerificationCode(c *gin.Context) {
 	verificationCode := reserveResult.VerificationCode
 	authService := serviceProvider().ClientAuth()
 
-	sendErr := sendVerificationCode(req, isEmail, app.Name, code)
+	sendErr := sendVerificationCode(app, req, isEmail, code)
 
 	if sendErr != nil {
 		_ = authService.FailVerificationCode(services.FailVerificationCodeInput{ID: verificationCode.ID, Error: sendErr})
@@ -119,7 +119,7 @@ func parseVerificationCodeRequest(c *gin.Context, app *models.App) (verification
 		return req, false, false
 	}
 	req.Method = method
-	if !validateVerificationTarget(c, req.Target, isEmail) {
+	if !validateVerificationTarget(c, app.UserID, req.Target, isEmail) {
 		return req, false, false
 	}
 	return req, isEmail, true
@@ -153,13 +153,13 @@ func normalizeVerificationMethod(c *gin.Context, requested string, isEmail bool)
 	return method, true
 }
 
-func validateVerificationTarget(c *gin.Context, target string, isEmail bool) bool {
+func validateVerificationTarget(c *gin.Context, ownerID, target string, isEmail bool) bool {
 	if isEmail {
 		if !regexp.MustCompile(`^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$`).MatchString(target) {
 			kit.EmailFormatError(c)
 			return false
 		}
-		if GetConfigValue(models.ConfigEmailEnabled) != "true" {
+		if !ownerChannelEnabled(ownerID, models.SenderChannelEmail) {
 			kit.EmailVerifyDisabled(c)
 			return false
 		}
@@ -169,7 +169,7 @@ func validateVerificationTarget(c *gin.Context, target string, isEmail bool) boo
 		kit.PhoneFormatError(c)
 		return false
 	}
-	if GetConfigValue(models.ConfigSMSEnabled) != "true" {
+	if !ownerChannelEnabled(ownerID, models.SenderChannelSMS) {
 		kit.SmsVerifyDisabled(c)
 		return false
 	}
@@ -196,11 +196,11 @@ func handleVerificationCodeGate(c *gin.Context, app *models.App, result *service
 	return true
 }
 
-func sendVerificationCode(req verificationCodeRequest, isEmail bool, appName, code string) error {
+func sendVerificationCode(app *models.App, req verificationCodeRequest, isEmail bool, code string) error {
 	if isEmail {
-		return sendEmailCode(req.Target, code, appName)
+		return sendEmailCode(app.UserID, req.Target, code, app.Name)
 	}
-	return sendSMSCode(req.Target, code)
+	return sendSMSCode(app.UserID, req.Target, code)
 }
 
 // VerifyVerificationCode 验证验证码

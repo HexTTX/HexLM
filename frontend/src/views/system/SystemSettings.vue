@@ -28,7 +28,8 @@ import SystemSecuritySettings from './SystemSecuritySettings.vue';
 const PaymentChannel = defineAsyncComponent(() => import('@/views/market/PaymentChannel.vue'));
 const PaymentChannelAdd = defineAsyncComponent(() => import('@/views/market/PaymentChannelAdd.vue'));
 const PaymentChannelEdit = defineAsyncComponent(() => import('@/views/market/PaymentChannelEdit.vue'));
-const SystemNotify = defineAsyncComponent(() => import('./SystemNotify.vue'));
+const SystemSenderConfigs = defineAsyncComponent(() => import('./SystemSenderConfigs.vue'));
+const SystemSenderConfigForm = defineAsyncComponent(() => import('./SystemSenderConfigForm.vue'));
 const SystemOAuthApps = defineAsyncComponent(() => import('./SystemOAuthApps.vue'));
 const SystemOAuthAppForm = defineAsyncComponent(() => import('./SystemOAuthAppForm.vue'));
 import { useAdminViewport } from '@/composables/useAdminViewport';
@@ -62,7 +63,7 @@ watch(activeTab, (tab) => {
     router.replace({ query: { ...route.query, tab: tab === 'account' ? undefined : tab, view: undefined, id: undefined } });
 });
 
-// The 收款配置 and 登录应用 tabs show their list, the add form or the edit form of one item.
+// The 收款配置, 发信通道 and 登录应用 tabs show their list, the add form or the edit form of one item.
 const subViewId = computed(() => (typeof route.query.id === 'string' ? route.query.id : ''));
 const subView = computed<'list' | 'add' | 'edit'>(() => {
     if (route.query.view === 'add') return 'add';
@@ -123,7 +124,11 @@ const settingsTabs: SettingsTab[] = [
                     <PaymentChannelEdit v-else-if="subView === 'edit'" :channel-id="subViewId" />
                     <PaymentChannel v-else />
                 </template>
-                <SystemNotify v-else-if="activeTab === 'sender'" />
+                <template v-else-if="activeTab === 'sender'">
+                    <SystemSenderConfigForm v-if="subView === 'add'" key="add" />
+                    <SystemSenderConfigForm v-else-if="subView === 'edit'" :key="`edit-${subViewId}`" :config-id="subViewId" />
+                    <SystemSenderConfigs v-else />
+                </template>
                 <template v-else>
                     <SystemOAuthAppForm v-if="subView === 'add'" key="add" />
                     <SystemOAuthAppForm v-else-if="subView === 'edit'" :key="`edit-${subViewId}`" :issuer="subViewId" />

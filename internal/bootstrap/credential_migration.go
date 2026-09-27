@@ -26,6 +26,7 @@ import (
 	"hexlm/database/core"
 	"hexlm/database/models"
 	"hexlm/internal/kit"
+	"hexlm/internal/services"
 
 	"go.uber.org/zap"
 	"gorm.io/gorm"
@@ -80,7 +81,11 @@ func migrateLegacySystemConfigStorage(time.Time) error {
 	if err := systemCredentialMigrationKeyReady(); err != nil {
 		return err
 	}
-	return migrateLegacySystemConfigCredentials()
+	if err := migrateLegacySystemConfigCredentials(); err != nil {
+		return err
+	}
+	// The global email and SMS settings become each owner's own sending services.
+	return services.MigrateGlobalSenderConfigs(core.DB)
 }
 
 func systemCredentialMigrationKeyReady() error {

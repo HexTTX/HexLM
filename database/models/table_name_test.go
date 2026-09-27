@@ -81,6 +81,7 @@ func TestTableNames(t *testing.T) {
 		"EditionBase":                            {func() string { return (EditionBase{}).TableName() }, "edition_bases"},
 		"Edition":                                {func() string { return (Edition{}).TableName() }, "editions"},
 		"OAuthApp":                               {func() string { return (OAuthApp{}).TableName() }, "oauth_apps"},
+		"SenderConfig":                           {func() string { return (SenderConfig{}).TableName() }, "sender_configs"},
 		"ShopLink":                              {func() string { return (ShopLink{}).TableName() }, "shop_links"},
 		"ShopNotificationDelivery":               {func() string { return (ShopNotificationDelivery{}).TableName() }, "shop_notification_deliveries"},
 		"ShopNotificationDeliverySequence":       {func() string { return (ShopNotificationDeliverySequence{}).TableName() }, "shop_notification_delivery_sequences"},
