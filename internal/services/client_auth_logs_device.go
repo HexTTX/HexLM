@@ -46,7 +46,6 @@ func (s *ClientAuthService) UnbindDeviceInternal(input DeviceUnbindInput) error 
 		return err
 	}
 	deleteSessionTokenCaches(sessionTokens)
-	invalidateSessionAuthUserCache(input.User.AppID, input.User.UserID)
 	return nil
 }
 

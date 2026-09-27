@@ -347,7 +347,6 @@ func TestClientAuthServiceUnbindDeviceInternalUsesAdminAccountingWithoutApp(t *t
 	require.NoError(t, db.Where("session_id = ?", "session-unbind-admin").First(&session).Error)
 	require.Equal(t, models.SessionStatusOffline, session.Status)
 	require.Contains(t, cache.deleted, core.SessionCachePrefix+"token-unbind-admin")
-	require.Contains(t, cache.deleted, core.SessionAuthUserCachePrefix+"app-unbind-admin:user-unbind-admin")
 }
 
 func TestClientAuthServiceAdminUnbindRejectsUnboundDevice(t *testing.T) {

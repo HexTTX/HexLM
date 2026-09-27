@@ -66,7 +66,8 @@ func setupCloudPushTestDB(t *testing.T) *gorm.DB {
 	require.NoError(t, err)
 	require.NoError(t, db.AutoMigrate(
 		&models.CloudPush{},
-		&models.LicenseUser{},
+		&models.EndUser{},
+		&models.EnforcementRecord{},
 		&models.Session{},
 	))
 
@@ -77,12 +78,13 @@ func TestCloudPushDispatchServiceDispatchCloudPushByID(t *testing.T) {
 	db := setupCloudPushTestDB(t)
 	service := NewCloudPushDispatchService(db)
 
-	require.NoError(t, db.Create(&models.LicenseUser{
-		UserID:   "user-1",
-		AppID:    "app-1",
-		Username: "tester",
-		Status:   models.UserStatusActive,
+	now := time.Now()
+	require.NoError(t, db.Create(&[]models.EndUser{
+		{EndUserID: "user-1", AppID: "app-1", Mode: models.EndUserModeAccount, CreatedAt: now},
+		{EndUserID: "user-held", AppID: "app-1", Mode: models.EndUserModeAccount, CreatedAt: now},
 	}).Error)
+	_, err := NewEnforcementService(db).Hold("app-1", "user-held", now)
+	require.NoError(t, err)
 
 	push := models.CloudPush{
 		ID:         "push-1",
@@ -113,7 +115,7 @@ func TestCloudPushDispatchServiceKeepsPendingWhenTargetCountQueryFails(t *testin
 		targetValue string
 		table       string
 	}{
-		{name: "all users", targetType: CloudPushTargetAll, table: (&models.LicenseUser{}).TableName()},
+		{name: "all users", targetType: CloudPushTargetAll, table: (&models.EndUser{}).TableName()},
 		{name: "devices", targetType: CloudPushTargetDevice, targetValue: "device-1", table: (&models.Session{}).TableName()},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -245,7 +247,7 @@ func TestCloudPushDispatchServiceProcessDueCloudPushesReturnsDispatchErrors(t *t
 	injectedErr := errors.New("scheduled target count failed")
 	callbackName := "test:cloud-push-process-due-error"
 	require.NoError(t, db.Callback().Query().Before("gorm:query").Register(callbackName, func(tx *gorm.DB) {
-		if tx.Statement.Table == (&models.LicenseUser{}).TableName() {
+		if tx.Statement.Table == (&models.EndUser{}).TableName() {
 			_ = tx.AddError(injectedErr)
 		}
 	}))

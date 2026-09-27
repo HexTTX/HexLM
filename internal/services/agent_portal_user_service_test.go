@@ -446,7 +446,6 @@ func TestAgentPortalUserServiceRuntimeChangesRevokeSessionsAndCaches(t *testing.
 	require.NoError(t, db.Where("session_id = ?", "session-status").First(&session).Error)
 	require.Equal(t, models.SessionStatusOffline, session.Status)
 	require.Contains(t, cache.deleted, core.SessionCachePrefix+"token-status")
-	require.Contains(t, cache.deleted, core.SessionAuthUserCachePrefix+"app-1:user-status")
 
 	cache.deleted = nil
 	require.NoError(t, service.BatchUpdateUsers("agent-1", []string{"app-1"}, AgentPortalBatchUserUpdateRequest{Action: "freeze", UserIDs: []string{"user-batch"}}))
@@ -454,7 +453,6 @@ func TestAgentPortalUserServiceRuntimeChangesRevokeSessionsAndCaches(t *testing.
 	require.NoError(t, db.Where("session_id = ?", "session-batch").First(&session).Error)
 	require.Equal(t, models.SessionStatusOffline, session.Status)
 	require.Contains(t, cache.deleted, core.SessionCachePrefix+"token-batch")
-	require.Contains(t, cache.deleted, core.SessionAuthUserCachePrefix+"app-1:user-batch")
 
 	cache.deleted = nil
 	require.NoError(t, service.BatchUpdateUsers("agent-1", []string{"app-1"}, AgentPortalBatchUserUpdateRequest{Action: "deduct_time", UserIDs: []string{"user-deduct"}, Value: 8}))
@@ -462,7 +460,6 @@ func TestAgentPortalUserServiceRuntimeChangesRevokeSessionsAndCaches(t *testing.
 	require.NoError(t, db.Where("session_id = ?", "session-deduct").First(&session).Error)
 	require.Equal(t, models.SessionStatusOnline, session.Status)
 	require.NotContains(t, cache.deleted, core.SessionCachePrefix+"token-deduct")
-	require.Contains(t, cache.deleted, core.SessionAuthUserCachePrefix+"app-1:user-deduct")
 
 	cache.deleted = nil
 	require.NoError(t, service.UpdatePasswordHash("agent-1", "user-password", "hash-value"))
@@ -470,7 +467,6 @@ func TestAgentPortalUserServiceRuntimeChangesRevokeSessionsAndCaches(t *testing.
 	require.NoError(t, db.Where("session_id = ?", "session-password").First(&session).Error)
 	require.Equal(t, models.SessionStatusOffline, session.Status)
 	require.Contains(t, cache.deleted, core.SessionCachePrefix+"token-password")
-	require.Contains(t, cache.deleted, core.SessionAuthUserCachePrefix+"app-1:user-password")
 
 	cache.deleted = nil
 	require.NoError(t, service.DeleteUser("agent-1", "user-delete"))
@@ -478,7 +474,6 @@ func TestAgentPortalUserServiceRuntimeChangesRevokeSessionsAndCaches(t *testing.
 	require.NoError(t, db.Model(&models.Session{}).Where("user_id = ?", "user-delete").Count(&sessionCount).Error)
 	require.Zero(t, sessionCount)
 	require.Contains(t, cache.deleted, core.SessionCachePrefix+"token-delete")
-	require.Contains(t, cache.deleted, core.SessionAuthUserCachePrefix+"app-1:user-delete")
 }
 
 func TestAgentPortalUserServicePasswordAndManualResetCode(t *testing.T) {

@@ -264,9 +264,7 @@ func (s *AnnouncementService) ExecuteAnnouncementTask(task *models.AnnouncementT
 		return 0, ErrAnnouncementTaskInvalidTarget
 	}
 	var targetCount int64
-	query := s.db.Model(&models.LicenseUser{}).
-		Where("app_id = ? AND status != ?", task.AppID, models.UserStatusBanned)
-	query, hasTargets, err := s.applyAnnouncementTaskTarget(query, task)
+	query, hasTargets, err := s.applyAnnouncementTaskTarget(reachableEndUsers(s.db, task.AppID), task)
 	if err != nil {
 		return 0, err
 	}
@@ -303,25 +301,23 @@ func (s *AnnouncementService) applyAnnouncementTaskTarget(query *gorm.DB, task *
 	case "all":
 		return query, true, nil
 	case "vip":
-		return query.Where("is_vip = ?", true), true, nil
-	case "online", "version":
-		condition := serviceStatusScope
-		value := interface{}(models.SessionStatusOnline)
-		if task.Target == "version" {
-			if task.TargetVersion == "" {
-				return nil, false, ErrAnnouncementTaskInvalidTarget
-			}
-			condition = "version = ?"
-			value = task.TargetVersion
+		// VIP means a level above the base one.
+		return query.Where("level > ?", 0), true, nil
+	case "version":
+		if task.TargetVersion == "" {
+			return nil, false, ErrAnnouncementTaskInvalidTarget
 		}
-		userIDs, err := s.distinctSessionUserIDs(task.AppID, condition, value)
+		// Terminal sessions do not record the client version yet, so no identity matches one.
+		return query, false, nil
+	case "online":
+		userIDs, err := s.distinctSessionUserIDs(task.AppID, serviceStatusScope, models.SessionStatusOnline)
 		if err != nil {
 			return nil, false, err
 		}
 		if len(userIDs) == 0 {
 			return query, false, nil
 		}
-		return query.Where(serviceUserIDsScope, userIDs), true, nil
+		return query.Where("end_user_id IN ?", userIDs), true, nil
 	default:
 		return nil, false, ErrAnnouncementTaskInvalidTarget
 	}

@@ -1,6 +1,6 @@
 /******************************************************************************
  *  File: database/core/user_cache.go
- *  Description: Core database for user, exposing GetUserInfoBatch, GetSessionAuthUser, SetSessionAuthUserCache
+ *  Description: Core database for admin and agent caches, exposing GetAdminInfo, EnsureAdminSessionActive, GetAgentInfo
  *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
@@ -26,77 +26,13 @@ import (
 )
 
 const (
-	UserCachePrefix            = "user:info:"
-	UserCacheTTL               = 2 * time.Minute
-	SessionAuthUserCachePrefix = "session:user:"
-	SessionAuthUserCacheTTL    = 2 * time.Minute
-	AdminCachePrefix           = "admin:info:"
-	AdminCacheTTL              = 5 * time.Minute
-	AgentCachePrefix           = "agent:info:"
-	AgentCacheTTL              = 5 * time.Minute
+	AdminCachePrefix = "admin:info:"
+	AdminCacheTTL    = 5 * time.Minute
+	AgentCachePrefix = "agent:info:"
+	AgentCacheTTL    = 5 * time.Minute
 )
 
 var ErrAdminSessionInvalid = errors.New("admin session invalid")
-
-// GetUserInfoBatch 批量获取用户信息（带缓存）
-func GetUserInfoBatch(userIDs []string) (map[string]*models.LicenseUser, error) {
-	result := make(map[string]*models.LicenseUser)
-	missingIDs := []string{}
-
-	// 1. 尝试从缓存批量获取
-	if Cache != nil {
-		for _, userID := range userIDs {
-			cacheKey := UserCachePrefix + userID
-			if user, ok := loadCachedModel[models.LicenseUser](cacheKey); ok {
-				result[userID] = user
-				continue
-			}
-			missingIDs = append(missingIDs, userID)
-		}
-	} else {
-		missingIDs = userIDs
-	}
-
-	// 2. 缓存未命中的批量查询数据库
-	if len(missingIDs) > 0 {
-		var users []models.LicenseUser
-		if err := DB.Where("user_id IN ?", missingIDs).Find(&users).Error; err != nil {
-			return nil, err
-		}
-
-		// 3. 填充结果并写入缓存
-		for i := range users {
-			result[users[i].UserID] = &users[i]
-
-			// 写入缓存
-			cacheModel(UserCachePrefix+users[i].UserID, &users[i], "user", UserCacheTTL)
-		}
-	}
-
-	return result, nil
-}
-
-// SetSessionAuthUserCache 写入会话认证用户缓存。
-func SetSessionAuthUserCache(user *models.LicenseUser) {
-	if Cache == nil || user == nil || user.AppID == "" || user.UserID == "" {
-		return
-	}
-	if data, err := json.Marshal(user); err == nil {
-		_ = Cache.Set(sessionAuthUserCacheKey(user.AppID, user.UserID), string(data), SessionAuthUserCacheTTL)
-	}
-}
-
-// InvalidateSessionAuthUserCache 删除会话认证用户缓存。
-func InvalidateSessionAuthUserCache(appID, userID string) {
-	if Cache == nil || appID == "" || userID == "" {
-		return
-	}
-	_ = Cache.Delete(sessionAuthUserCacheKey(appID, userID))
-}
-
-func sessionAuthUserCacheKey(appID, userID string) string {
-	return SessionAuthUserCachePrefix + appID + ":" + userID
-}
 
 // GetAdminInfo 获取管理员信息（带缓存）
 func GetAdminInfo(userID string) (*models.User, error) {

@@ -90,7 +90,6 @@ func (s *AgentPortalCardService) deleteCard(ctx context.Context, agentID, cardID
 		return nil, err
 	}
 
-	invalidateClientQueryCardCache(card.AppID, card.Code)
 	return card, nil
 }
 
@@ -150,7 +149,6 @@ func (s *AgentPortalCardService) UpdateCardStatus(ctx context.Context, agentID, 
 	}); err != nil {
 		return nil, err
 	}
-	invalidateClientQueryCardCache(card.AppID, card.Code)
 	return &card, nil
 }
 

@@ -20,6 +20,7 @@ import (
 	"context"
 	"encoding/json"
 	"testing"
+	"time"
 
 	"hexlm/database/models"
 	"hexlm/internal/services"
@@ -50,10 +51,10 @@ func TestDashboardStatsHandlerScopesStatisticsToAdministrator(t *testing.T) {
 	} {
 		require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&app).Error)
 	}
-	for _, user := range []models.LicenseUser{
-		{UserID: "user-owned-a", AppID: "app-owned-active", Username: "owned-a"},
-		{UserID: "user-owned-b", AppID: "app-owned-inactive", Username: "owned-b"},
-		{UserID: "user-other", AppID: "app-other", Username: "other"},
+	for _, user := range []models.EndUser{
+		{EndUserID: "user-owned-a", AppID: "app-owned-active", Mode: models.EndUserModeAccount, CreatedAt: time.Now()},
+		{EndUserID: "user-owned-b", AppID: "app-owned-inactive", Mode: models.EndUserModeAccount, CreatedAt: time.Now()},
+		{EndUserID: "user-other", AppID: "app-other", Mode: models.EndUserModeAccount, CreatedAt: time.Now()},
 	} {
 		require.NoError(t, db.Create(&user).Error)
 	}

@@ -41,7 +41,7 @@ func setupAgentAuditHandlerCoverageTest(t *testing.T) *gorm.DB {
 	require.NoError(t, kit.InitLogger("", "error", false))
 	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&models.AgentAuditRecord{}, &models.OperationLog{}, &models.Card{}, &models.LicenseUser{}))
+	require.NoError(t, db.AutoMigrate(&models.AgentAuditRecord{}, &models.OperationLog{}, &models.RedeemCode{}, &models.Credential{}))
 	core.DB = db
 	t.Cleanup(func() {
 		if sqlDB, err := db.DB(); err == nil {
@@ -69,9 +69,12 @@ func TestAgentAuditHandlersListStatsDetailAndSync(t *testing.T) {
 		CardID: "audit-card-used", CardCode: "USED-CARD", AgentName: "Agent", FetchTime: usedAt,
 		Status: models.AuditRecordStatusUsed,
 	}).Error)
-	usedBy := "license-handler-user"
-	require.NoError(t, db.Create(&models.LicenseUser{UserID: usedBy, Username: "handler-user", AppID: "audit-app"}).Error)
-	require.NoError(t, db.Create(&models.Card{CardID: "audit-card-unused", AppID: "audit-app", Status: models.CardStatusBound, UsedBy: &usedBy, UsedAt: &usedAt}).Error)
+	usedBy, userName := "end-user-handler", "handler-user"
+	require.NoError(t, db.Create(&models.Credential{CredentialID: "credential-handler", AppID: "audit-app", EndUserID: usedBy, UserName: &userName, CreatedAt: usedAt, UpdatedAt: usedAt}).Error)
+	require.NoError(t, db.Create(&models.RedeemCode{
+		RedeemCodeID: "audit-card-unused", PurchaseID: "audit-purchase", AppID: "audit-app", CodeHash: "audit-card-hash", Kind: models.RedeemCodeKindPaid,
+		CreatedAt: usedAt.Add(-time.Hour), ExpiresAt: usedAt.Add(24 * time.Hour), RedeemedByEndUserID: &usedBy, RedeemedAt: &usedAt,
+	}).Error)
 
 	withOwner := func(c *gin.Context, _ *http.Request) { c.Set("user_id", ownerID) }
 	response := invokeJSONHandler(t, GetAgentAuditRecords, http.MethodGet,

@@ -119,19 +119,4 @@ func TestShopCardFulfillmentLeavesOrdersWhoseCardsNobodyCouldUse(t *testing.T) {
 	require.Zero(t, cardCount)
 }
 
-func TestShopCardConsumptionCompletesDeliveredOrder(t *testing.T) {
-	db := setupShopCardFulfillmentDB(t)
-	require.NoError(t, db.Create(&models.App{AppID: "shop-complete-app", UserID: "owner", LifecycleState: "active", MarketAutoDeliver: true}).Error)
-	require.NoError(t, db.Create(&models.Order{OrderID: "shop-complete-order", OrderNo: "ORD-SHOP-COMPLETE", AppID: "shop-complete-app", Status: models.OrderStatusDelivered, Source: "shop", ShopContractVersion: 1}).Error)
-	fulfillmentID := "complete-fulfillment"
-	require.NoError(t, db.Create(&models.OrderFulfillment{FulfillmentID: fulfillmentID, AppID: "shop-complete-app", OrderID: "shop-complete-order", OrderNo: "ORD-SHOP-COMPLETE", Status: models.OrderFulfillmentStatusDelivered, CardID: strPtr("complete-card")}).Error)
-	require.NoError(t, db.Create(&models.Card{CardID: "complete-card", AppID: "shop-complete-app", Code: "COMPLETE-CARD", Type: models.ProductTypeTime, UsageType: models.CardUsageLogin, Status: models.CardStatusUnused, Source: "shop", SourceFulfillmentID: &fulfillmentID}).Error)
-
-	card := &models.Card{CardID: "complete-card", AppID: "shop-complete-app", Code: "COMPLETE-CARD", Type: models.ProductTypeTime, UsageType: models.CardUsageLogin, Status: models.CardStatusUnused}
-	require.NoError(t, NewCardService(db).MarkCardBound(card, "buyer"))
-	var order models.Order
-	require.NoError(t, db.First(&order, "order_id = ?", "shop-complete-order").Error)
-	require.Equal(t, models.OrderStatusCompleted, order.Status)
-}
-
 func strPtr(value string) *string { return &value }

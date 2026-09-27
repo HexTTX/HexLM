@@ -31,7 +31,7 @@ import (
 func TestDashboardHandlersReturnScopedStatisticsForOwner(t *testing.T) {
 	db := setupDashboardHandlerCoverageEnv(t)
 	require.NoError(t, db.AutoMigrate(
-		&models.LicenseUser{},
+		&models.EndUser{},
 		&models.Session{},
 		&models.LoginLog{},
 		&models.Order{},
@@ -48,9 +48,9 @@ func TestDashboardHandlersReturnScopedStatisticsForOwner(t *testing.T) {
 		{AppID: ownedID, UserID: ownerID, Name: "Owned dashboard app", Status: "active", HeartbeatInterval: 60},
 		{AppID: otherID, UserID: "another-dashboard-owner", Name: "Other dashboard app", Status: "active", HeartbeatInterval: 60},
 	}).Error)
-	require.NoError(t, db.Create([]models.LicenseUser{
-		{UserID: "dashboard-data-user", AppID: ownedID, Username: "owned-user", CreatedAt: now, LastLoginAt: dashboardOwnerTimePtr(now.Add(-30 * time.Second))},
-		{UserID: "dashboard-data-other-user", AppID: otherID, Username: "other-user", CreatedAt: now, LastLoginAt: dashboardOwnerTimePtr(now.Add(-30 * time.Second))},
+	require.NoError(t, db.Create([]models.EndUser{
+		{EndUserID: "dashboard-data-user", AppID: ownedID, Mode: models.EndUserModeAccount, CreatedAt: now, LastSeenAt: dashboardOwnerTimePtr(now.Add(-30 * time.Second))},
+		{EndUserID: "dashboard-data-other-user", AppID: otherID, Mode: models.EndUserModeAccount, CreatedAt: now, LastSeenAt: dashboardOwnerTimePtr(now.Add(-30 * time.Second))},
 	}).Error)
 	require.NoError(t, db.Create([]models.Session{
 		{SessionID: "dashboard-data-session", AppID: ownedID, UserID: "dashboard-data-user", SessionToken: "dashboard-data-token", Status: models.SessionStatusOnline, LastHeartbeatAt: now.Add(-30 * time.Second)},

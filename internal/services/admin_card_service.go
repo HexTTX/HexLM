@@ -277,7 +277,6 @@ func (s *AdminCardService) DeleteCard(card *models.Card) error {
 	if err := s.db.Delete(card).Error; err != nil {
 		return err
 	}
-	invalidateClientQueryCardCache(card.AppID, card.Code)
 	return nil
 }
 
@@ -305,7 +304,6 @@ func (s *AdminCardService) DeleteCardsByIDs(cardIDs []string) error {
 	}); err != nil {
 		return err
 	}
-	invalidateClientQueryCardCaches(cards)
 	return nil
 }
 
@@ -327,7 +325,6 @@ func (s *AdminCardService) DeleteCardsByBatch(appID, batchNo string) (int64, err
 	}); err != nil {
 		return 0, err
 	}
-	invalidateClientQueryCardCaches(cards)
 	return deleted, nil
 }
 
@@ -378,15 +375,12 @@ func (s *AdminCardService) UpdateCard(card *models.Card, updates map[string]inte
 		updates["is_unlimited_points"] = contract.IsUnlimitedPoints
 		updates["unbind_quota"] = contract.UnbindQuota
 	}
-	oldCode := card.Code
 	if err := s.db.Model(card).Updates(updates).Error; err != nil {
 		return err
 	}
 	if err := s.db.Where("card_id = ?", card.CardID).First(card).Error; err != nil {
 		return err
 	}
-	invalidateClientQueryCardCache(card.AppID, oldCode)
-	invalidateClientQueryCardCache(card.AppID, card.Code)
 	return nil
 }
 
@@ -425,27 +419,17 @@ func (s *AdminCardService) GetCardsByIDs(cardIDs []string) ([]models.Card, error
 
 // ExpireCards 批量设为过期。
 func (s *AdminCardService) ExpireCards(cardIDs []string) error {
-	cards, err := s.GetCardsByIDs(cardIDs)
-	if err != nil {
-		return err
-	}
 	if err := s.db.Model(&models.Card{}).Where(cardIDAndStatusInPredicate, cardIDs, []string{models.CardStatusUnused, models.CardStatusExpired}).Update("status", models.CardStatusExpired).Error; err != nil {
 		return err
 	}
-	invalidateClientQueryCardCaches(cards)
 	return nil
 }
 
 // DisableCards 批量禁用。
 func (s *AdminCardService) DisableCards(cardIDs []string) error {
-	cards, err := s.GetCardsByIDs(cardIDs)
-	if err != nil {
-		return err
-	}
 	if err := s.db.Model(&models.Card{}).Where(cardIDAndStatusInPredicate, cardIDs, []string{models.CardStatusUnused, models.CardStatusBound, models.CardStatusExpired}).Update("status", models.CardStatusDisabled).Error; err != nil {
 		return err
 	}
-	invalidateClientQueryCardCaches(cards)
 	return nil
 }
 
@@ -493,16 +477,11 @@ func (s *AdminCardService) ListDisabledCards(cardIDs []string) ([]models.Card, e
 
 // EnableDisabledCards 启用已禁用卡密。
 func (s *AdminCardService) EnableDisabledCards(cardIDs []string) error {
-	cards, err := s.GetCardsByIDs(cardIDs)
-	if err != nil {
-		return err
-	}
 	if err := s.db.Model(&models.Card{}).
 		Where("card_id IN ? AND status = ?", cardIDs, models.CardStatusDisabled).
 		Update("status", models.CardStatusUnused).Error; err != nil {
 		return err
 	}
-	invalidateClientQueryCardCaches(cards)
 	return nil
 }
 

@@ -40,6 +40,7 @@ func setupAdminAppServiceTestDB(t *testing.T) *gorm.DB {
 		&models.App{},
 		&models.ShopLink{},
 		&models.LicenseUser{},
+		&models.EndUser{}, &models.Credential{}, &models.Entitlement{}, &models.EnforcementRecord{}, &models.RedeemCode{}, &models.CoinSpend{},
 		&models.Session{},
 		&models.Card{},
 		&models.Order{},
@@ -172,8 +173,6 @@ func TestAdminAppServiceDeletePathsBlockUnsettledShopObligations(t *testing.T) {
 	require.Equal(t, int64(1), conflict.Blockers.FulfillmentCount)
 	require.Equal(t, int64(1), conflict.Blockers.ActiveClaimCount)
 
-	_, err = service.ForceDeleteAppCascade(app)
-	require.ErrorIs(t, err, ErrAppShopObligationsUnsettled)
 	var stored models.App
 	require.NoError(t, db.Where("app_id = ?", app.AppID).First(&stored).Error)
 	require.Equal(t, "active", stored.LifecycleState)
@@ -298,15 +297,10 @@ func TestAdminAppServiceDeletePathsBlockActiveTerminalRefundClaim(t *testing.T) 
 		ClaimToken: "active-refund-claim", ClaimExpiresAt: &claimExpiresAt,
 	}).Error)
 
-	for _, deleteApp := range []func() error{
-		func() error { return service.DeleteAppCascade(app) },
-		func() error { _, err := service.ForceDeleteAppCascade(app); return err },
-	} {
-		err := deleteApp()
-		var conflict *AppShopDeleteConflictError
-		require.ErrorAs(t, err, &conflict)
-		require.Equal(t, int64(1), conflict.Blockers.ActiveClaimCount)
-	}
+	err := service.DeleteAppCascade(app)
+	var conflict *AppShopDeleteConflictError
+	require.ErrorAs(t, err, &conflict)
+	require.Equal(t, int64(1), conflict.Blockers.ActiveClaimCount)
 	var stored models.App
 	require.NoError(t, db.Where("app_id = ?", app.AppID).First(&stored).Error)
 }
@@ -447,16 +441,14 @@ func TestAdminAppServiceListAndStats(t *testing.T) {
 		{AppID: "app-stats-2", UserID: "admin-stats", Name: "Stats 2", Status: "active", CreatedAt: now},
 		{AppID: "app-other", UserID: "other-admin", Name: "Other", Status: "active", CreatedAt: now},
 	}).Error)
-	require.NoError(t, db.Create(&[]models.LicenseUser{
-		{UserID: "license-user-1", AppID: "app-stats-1", Username: "one", PasswordHash: "hash", Status: models.UserStatusActive},
-		{UserID: "license-user-2", AppID: "app-stats-1", Username: "two", PasswordHash: "hash", Status: models.UserStatusActive},
+	require.NoError(t, db.Create(&[]models.EndUser{
+		{EndUserID: "end-user-1", AppID: "app-stats-1", Mode: models.EndUserModeOneCard, CreatedAt: now},
+		{EndUserID: "end-user-2", AppID: "app-stats-1", Mode: models.EndUserModeOneCard, CreatedAt: now},
+		{EndUserID: "end-user-other", AppID: "app-other", Mode: models.EndUserModeOneCard, CreatedAt: now},
 	}).Error)
-	require.NoError(t, db.Create(&models.Session{
-		SessionID:       "session-online",
-		AppID:           "app-stats-1",
-		UserID:          "license-user-1",
-		Status:          models.SessionStatusOnline,
-		LastHeartbeatAt: now,
+	require.NoError(t, db.Create(&[]models.Session{
+		{SessionID: "session-online", AppID: "app-stats-1", UserID: "end-user-1", SessionToken: "token-online", Status: models.SessionStatusOnline, LastHeartbeatAt: now},
+		{SessionID: "session-stale", AppID: "app-stats-1", UserID: "end-user-2", SessionToken: "token-stale", Status: models.SessionStatusOnline, LastHeartbeatAt: now.Add(-time.Hour)},
 	}).Error)
 
 	apps, err := service.ListAppsForUser("admin-stats")
@@ -466,13 +458,10 @@ func TestAdminAppServiceListAndStats(t *testing.T) {
 
 	stats, err := service.GetAppStats([]string{"app-stats-1", "app-stats-2"}, now.Add(-time.Minute))
 	require.NoError(t, err)
-	require.Len(t, stats, 1)
-	require.Equal(t, int64(2), stats[0].UserCount)
-	require.Equal(t, int64(1), stats[0].OnlineCount)
-
-	online, err := service.GetOnlineCount("app-stats-1", 60)
-	require.NoError(t, err)
-	require.Equal(t, int64(1), online)
+	require.Equal(t, []AdminAppStats{
+		{AppID: "app-stats-1", UserCount: 2, OnlineCount: 1},
+		{AppID: "app-stats-2"},
+	}, stats)
 }
 
 func TestAdminAppServiceSortAppsForUser(t *testing.T) {
@@ -575,13 +564,6 @@ func TestAdminAppServiceDeleteBlockersAndCascade(t *testing.T) {
 	db := setupAdminAppServiceTestDB(t)
 	service := NewAdminAppService(db)
 	require.NoError(t, db.Create(&models.App{AppID: "app-delete", UserID: "admin-delete", Name: "Delete", Status: "active"}).Error)
-	require.NoError(t, db.Create(&models.LicenseUser{UserID: "delete-user", AppID: "app-delete", Username: "delete", PasswordHash: "hash", Status: models.UserStatusActive}).Error)
-
-	blockers, err := service.CountDeleteBlockers("app-delete")
-	require.NoError(t, err)
-	require.Equal(t, int64(1), blockers.UserCount)
-
-	require.NoError(t, db.Where("app_id = ?", "app-delete").Delete(&models.LicenseUser{}).Error)
 	require.NoError(t, db.Create(&models.UserStorage{ID: "storage-delete", AppID: "app-delete", LicenseUserID: "delete-user", Key: "file", Value: "content"}).Error)
 	require.NoError(t, db.Create(&models.OperationLog{LogID: "operation-delete", AppID: "app-delete", UserID: "admin-delete", Module: "app", Action: "delete", Success: true}).Error)
 
@@ -674,7 +656,7 @@ func TestAdminAppServiceDeleteAppCascadeRollsBackWhenCleanupTasksCannotPersist(t
 	require.EqualValues(t, 1, functionCount)
 }
 
-func TestAdminAppServiceForceDeleteAppCascadeRemovesLinkedRecords(t *testing.T) {
+func TestAdminAppServiceDeleteAppCascadeRemovesLinkedRecords(t *testing.T) {
 	db := setupAdminAppServiceTestDB(t)
 	service := NewAdminAppService(db)
 	now := time.Now()
@@ -707,17 +689,25 @@ func TestAdminAppServiceForceDeleteAppCascadeRemovesLinkedRecords(t *testing.T) 
 	require.NoError(t, db.Create(&models.CloudPush{ID: "force-push", AppID: app.AppID, UserID: app.UserID, Title: "cleanup", TargetType: "all", Status: models.CloudPushStatusPending}).Error)
 	require.NoError(t, db.Create(&models.CloudStorage{ID: "force-storage", AppID: app.AppID, UserID: app.UserID, Name: "cleanup.txt", Path: "apps/" + app.AppID + "/cleanup.txt"}).Error)
 	require.NoError(t, db.Create(&models.ShopLink{ID: "force-shop", AppID: app.AppID, OwnerType: models.ShopLinkOwnerAdmin, OwnerID: app.UserID, Sequence: 1, RawKey: "force-shop-raw", PublicCode: "force-shop-public"}).Error)
-
-	summary, err := service.ForceDeleteAppCascade(app)
+	identity, err := NewIdentityService(db).CreateEndUser(CreateEndUserInput{AppID: app.AppID, Mode: models.EndUserModeOAuthID, Now: now})
 	require.NoError(t, err)
-	require.Equal(t, app.AppID, summary.AppID)
-	require.Equal(t, app.Name, summary.AppName)
-	require.Equal(t, int64(1), summary.UserCount)
-	require.Equal(t, int64(1), summary.CardCount)
-	require.Equal(t, int64(1), summary.OrderCount)
+	_, err = NewEnforcementService(db).Hold(app.AppID, identity.EndUser.EndUserID, now)
+	require.NoError(t, err)
+	_, err = mintRedeemCodesInTx(db, MintInput{AppID: app.AppID, PurchaseID: "force-order", Kind: models.RedeemCodeKindPaid, Count: 1, ExpiresAt: now.Add(time.Hour), Now: now})
+	require.NoError(t, err)
+	spender := identity.EndUser.EndUserID
+	require.NoError(t, db.Create(&models.CoinSpend{SpendID: "force-spend", EndUserID: &spender, AppID: app.AppID, OpID: "op-1", Amount: 1, CreatedAt: now}).Error)
+
+	require.NoError(t, service.DeleteAppCascade(app))
 
 	for name, model := range map[string]any{
 		"apps":                                   &models.App{},
+		"end_users":                              &models.EndUser{},
+		"credentials":                            &models.Credential{},
+		"entitlements":                           &models.Entitlement{},
+		"enforcement_records":                    &models.EnforcementRecord{},
+		"redeem_codes":                           &models.RedeemCode{},
+		"coin_spends":                            &models.CoinSpend{},
 		"license_users":                          &models.LicenseUser{},
 		"cards":                                  &models.Card{},
 		"orders":                                 &models.Order{},
@@ -759,7 +749,7 @@ func TestAdminAppServiceForceDeleteAppCascadeRemovesLinkedRecords(t *testing.T) 
 	require.EqualValues(t, 2, completedCleanupTaskCount)
 }
 
-func TestAdminAppServiceForceDeleteAppCascadeSkipsMissingOptionalTables(t *testing.T) {
+func TestAdminAppServiceDeleteAppCascadeSkipsMissingOptionalTables(t *testing.T) {
 	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
 	require.NoError(t, db.AutoMigrate(
@@ -776,11 +766,7 @@ func TestAdminAppServiceForceDeleteAppCascadeSkipsMissingOptionalTables(t *testi
 	require.NoError(t, db.Create(&models.Card{CardID: "missing-card", AppID: app.AppID, Code: "MISSING-CARD", Type: "month", Status: models.CardStatusUnused}).Error)
 	require.NoError(t, db.Create(&models.Order{OrderID: "missing-order", AppID: app.AppID, OrderNo: "MISSING-ORDER", UserID: "missing-user", Username: "missing", Status: models.OrderStatusPaid}).Error)
 
-	summary, err := service.ForceDeleteAppCascade(app)
-	require.NoError(t, err)
-	require.Equal(t, int64(1), summary.UserCount)
-	require.Equal(t, int64(1), summary.CardCount)
-	require.Equal(t, int64(1), summary.OrderCount)
+	require.NoError(t, service.DeleteAppCascade(app))
 
 	var appCount int64
 	require.NoError(t, db.Model(&models.App{}).Where("app_id = ?", app.AppID).Count(&appCount).Error)

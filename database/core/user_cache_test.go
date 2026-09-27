@@ -17,7 +17,6 @@
 package core
 
 import (
-	"encoding/json"
 	"testing"
 
 	"hexlm/database/models"
@@ -48,23 +47,6 @@ func setupUserCacheTest(t *testing.T) *testCache {
 	})
 
 	return cache
-}
-
-func TestGetUserInfoBatchMergesCacheHitsAndDatabaseMisses(t *testing.T) {
-	cache := setupUserCacheTest(t)
-	cachedUser := models.LicenseUser{UserID: "cached-user", AppID: "app-user-cache", Username: "cached"}
-	cachedData, err := json.Marshal(cachedUser)
-	require.NoError(t, err)
-	cache.values[UserCachePrefix+"cached-user"] = string(cachedData)
-	require.NoError(t, DB.Create(&models.LicenseUser{UserID: "db-user", AppID: "app-user-cache", Username: "from-db"}).Error)
-
-	result, err := GetUserInfoBatch([]string{"cached-user", "db-user", "missing-user"})
-	require.NoError(t, err)
-
-	require.Len(t, result, 2)
-	require.Equal(t, "cached", result["cached-user"].Username)
-	require.Equal(t, "from-db", result["db-user"].Username)
-	require.NotEmpty(t, cache.values[UserCachePrefix+"db-user"])
 }
 
 func TestGetAdminInfoCachesAndRefreshDeletesEntry(t *testing.T) {

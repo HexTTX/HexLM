@@ -39,7 +39,7 @@ func setupMCPAgentAppsTestDB(t *testing.T) *gorm.DB {
 	if sqlDB, err := db.DB(); err == nil {
 		sqlDB.SetMaxOpenConns(1)
 	}
-	require.NoError(t, db.AutoMigrate(&models.App{}, &models.Agent{}, &models.LicenseUser{}, &models.Session{}))
+	require.NoError(t, db.AutoMigrate(&models.App{}, &models.Agent{}, &models.LicenseUser{}, &models.EndUser{}, &models.Session{}, &models.Order{}, &models.RedeemCode{}))
 	t.Cleanup(func() {
 		if sqlDB, err := db.DB(); err == nil {
 			_ = sqlDB.Close()
@@ -85,13 +85,19 @@ func TestListAppsHandlerReturnsOnlyAuthorizedAppsAndAgentStatistics(t *testing.T
 		Where("app_id = ?", "app-disabled").
 		Update("agent_enabled", false).Error)
 
-	users := []models.LicenseUser{
-		{UserID: "user-authorized", AppID: "app-authorized", AgentID: "agent-a", Username: "authorized"},
-		{UserID: "user-other-agent", AppID: "app-authorized", AgentID: "agent-b", Username: "other-agent"},
-		{UserID: "user-unassigned", AppID: "app-unassigned", AgentID: "agent-a", Username: "unassigned"},
-	}
-	for _, user := range users {
-		require.NoError(t, db.Create(&user).Error)
+	// A customer of an agent is whoever redeemed a card sold under that agent's order.
+	for _, customer := range []struct{ userID, appID, agentID string }{
+		{"user-authorized", "app-authorized", "agent-a"},
+		{"user-other-agent", "app-authorized", "agent-b"},
+		{"user-unassigned", "app-unassigned", "agent-a"},
+	} {
+		agentID, userID := customer.agentID, customer.userID
+		orderID := "order-" + customer.userID
+		require.NoError(t, db.Create(&models.Order{OrderID: orderID, OrderNo: "ORD-" + customer.userID, AppID: customer.appID, AgentID: &agentID, Source: models.OrderSourceWholesale, Status: models.OrderStatusDelivered}).Error)
+		require.NoError(t, db.Create(&models.RedeemCode{
+			RedeemCodeID: "card-" + customer.userID, PurchaseID: orderID, AppID: customer.appID, CodeHash: "hash-" + customer.userID,
+			Kind: models.RedeemCodeKindPaid, CreatedAt: now, ExpiresAt: now.Add(time.Hour), RedeemedByEndUserID: &userID, RedeemedAt: &now,
+		}).Error)
 	}
 	sessions := []models.Session{
 		{SessionID: "session-authorized", AppID: "app-authorized", UserID: "user-authorized", SessionToken: "authorized", Status: models.SessionStatusOnline, LastHeartbeatAt: now.Add(-time.Minute)},

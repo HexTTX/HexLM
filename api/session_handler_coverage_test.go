@@ -188,15 +188,15 @@ func TestKickUserSessionsValidatesRequestAndRecordsSuccessfulAudit(t *testing.T)
 	t.Run("kicks all online sessions", func(t *testing.T) {
 		db, app, _, _ := setupClientSessionTestEnv(t)
 		require.NoError(t, db.AutoMigrate(&models.OperationLog{}))
-		user := models.LicenseUser{UserID: "1", AppID: app.AppID, Username: "numeric-session-user", Status: models.UserStatusActive}
+		user := models.EndUser{EndUserID: "end-user-kick", AppID: app.AppID, Mode: models.EndUserModeOneCard, CreatedAt: time.Now()}
 		require.NoError(t, db.Create(&user).Error)
 		sessions := []models.Session{
-			{SessionID: "session-handler-kick-user-a", AppID: app.AppID, UserID: user.UserID, SessionToken: "token-handler-kick-user-a", Status: models.SessionStatusOnline, LastHeartbeatAt: time.Now()},
-			{SessionID: "session-handler-kick-user-b", AppID: app.AppID, UserID: user.UserID, SessionToken: "token-handler-kick-user-b", Status: models.SessionStatusOnline, LastHeartbeatAt: time.Now()},
+			{SessionID: "session-handler-kick-user-a", AppID: app.AppID, UserID: user.EndUserID, SessionToken: "token-handler-kick-user-a", Status: models.SessionStatusOnline, LastHeartbeatAt: time.Now()},
+			{SessionID: "session-handler-kick-user-b", AppID: app.AppID, UserID: user.EndUserID, SessionToken: "token-handler-kick-user-b", Status: models.SessionStatusOnline, LastHeartbeatAt: time.Now()},
 		}
 		require.NoError(t, db.Create(&sessions).Error)
 
-		response := invokeJSONHandler(t, KickUserSessions, http.MethodPost, "/sessions/kick-user", map[string]any{"user_id": 1}, func(c *gin.Context, _ *http.Request) {
+		response := invokeJSONHandler(t, KickUserSessions, http.MethodPost, "/sessions/kick-user", map[string]any{"user_id": user.EndUserID}, func(c *gin.Context, _ *http.Request) {
 			c.Set("user_id", app.UserID)
 		})
 		body := decodeJSONBody(t, response)
@@ -205,10 +205,10 @@ func TestKickUserSessionsValidatesRequestAndRecordsSuccessfulAudit(t *testing.T)
 		require.EqualValues(t, 2, body["count"])
 
 		var online int64
-		require.NoError(t, db.Model(&models.Session{}).Where("user_id = ? AND status = ?", user.UserID, models.SessionStatusOnline).Count(&online).Error)
+		require.NoError(t, db.Model(&models.Session{}).Where("user_id = ? AND status = ?", user.EndUserID, models.SessionStatusOnline).Count(&online).Error)
 		require.Zero(t, online)
 		var audit models.OperationLog
-		require.NoError(t, db.Where("module = ? AND action = ? AND target_id = ? AND success = ?", "session", "kick_user", user.UserID, true).First(&audit).Error)
+		require.NoError(t, db.Where("module = ? AND action = ? AND target_id = ? AND success = ?", "session", "kick_user", user.EndUserID, true).First(&audit).Error)
 		require.Contains(t, audit.Detail, "共 2 个")
 	})
 }
@@ -216,17 +216,17 @@ func TestKickUserSessionsValidatesRequestAndRecordsSuccessfulAudit(t *testing.T)
 func TestKickUserSessionsRejectsMissingUnownedAndFailedRequests(t *testing.T) {
 	t.Run("rejects missing users", func(t *testing.T) {
 		setupClientSessionTestEnv(t)
-		response := invokeJSONHandler(t, KickUserSessions, http.MethodPost, "/sessions/kick-user", map[string]any{"user_id": 99}, nil)
+		response := invokeJSONHandler(t, KickUserSessions, http.MethodPost, "/sessions/kick-user", map[string]any{"user_id": "missing"}, nil)
 		require.Equal(t, http.StatusNotFound, response.Code)
 		require.Equal(t, "用户不存在", decodeJSONBody(t, response)["error"])
 	})
 
 	t.Run("rejects unowned users", func(t *testing.T) {
 		db, app, _, _ := setupClientSessionTestEnv(t)
-		user := models.LicenseUser{UserID: "1", AppID: app.AppID, Username: "numeric-unowned-session-user", Status: models.UserStatusActive}
+		user := models.EndUser{EndUserID: "end-user-unowned", AppID: app.AppID, Mode: models.EndUserModeOneCard, CreatedAt: time.Now()}
 		require.NoError(t, db.Create(&user).Error)
 
-		response := invokeJSONHandler(t, KickUserSessions, http.MethodPost, "/sessions/kick-user", map[string]any{"user_id": 1}, func(c *gin.Context, _ *http.Request) {
+		response := invokeJSONHandler(t, KickUserSessions, http.MethodPost, "/sessions/kick-user", map[string]any{"user_id": user.EndUserID}, func(c *gin.Context, _ *http.Request) {
 			c.Set("user_id", "other-owner")
 		})
 		require.Equal(t, http.StatusForbidden, response.Code)
@@ -235,12 +235,12 @@ func TestKickUserSessionsRejectsMissingUnownedAndFailedRequests(t *testing.T) {
 
 	t.Run("reports session update failures", func(t *testing.T) {
 		db, app, _, _ := setupClientSessionTestEnv(t)
-		user := models.LicenseUser{UserID: "1", AppID: app.AppID, Username: "numeric-failing-session-user", Status: models.UserStatusActive}
+		user := models.EndUser{EndUserID: "end-user-failing", AppID: app.AppID, Mode: models.EndUserModeOneCard, CreatedAt: time.Now()}
 		require.NoError(t, db.Create(&user).Error)
 		require.NoError(t, db.Create(&models.Session{
 			SessionID:       "session-handler-kick-user-failure",
 			AppID:           app.AppID,
-			UserID:          user.UserID,
+			UserID:          user.EndUserID,
 			SessionToken:    "token-handler-kick-user-failure",
 			Status:          models.SessionStatusOnline,
 			LastHeartbeatAt: time.Now(),
@@ -253,7 +253,7 @@ func TestKickUserSessionsRejectsMissingUnownedAndFailedRequests(t *testing.T) {
 		}))
 		t.Cleanup(func() { require.NoError(t, db.Callback().Update().Remove(callbackName)) })
 
-		response := invokeJSONHandler(t, KickUserSessions, http.MethodPost, "/sessions/kick-user", map[string]any{"user_id": 1}, func(c *gin.Context, _ *http.Request) {
+		response := invokeJSONHandler(t, KickUserSessions, http.MethodPost, "/sessions/kick-user", map[string]any{"user_id": user.EndUserID}, func(c *gin.Context, _ *http.Request) {
 			c.Set("user_id", app.UserID)
 		})
 		require.Equal(t, http.StatusInternalServerError, response.Code)
@@ -350,7 +350,7 @@ func setupClientSessionTestEnv(t *testing.T) (*gorm.DB, models.App, models.Licen
 	gin.SetMode(gin.TestMode)
 	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&models.App{}, &models.LicenseUser{}, &models.Session{}, &models.Card{}, &models.UnbindLog{}, &models.DeviceBlacklist{}, &models.BalanceLog{}, &models.BillingOperation{}))
+	require.NoError(t, db.AutoMigrate(&models.App{}, &models.LicenseUser{}, &models.EndUser{}, &models.Credential{}, &models.Session{}, &models.Card{}, &models.UnbindLog{}, &models.DeviceBlacklist{}, &models.BalanceLog{}, &models.BillingOperation{}))
 	core.DB = db
 
 	app := models.App{
@@ -379,6 +379,10 @@ func setupClientSessionTestEnv(t *testing.T) (*gorm.DB, models.App, models.Licen
 		BalancePoints: 10,
 	}
 	require.NoError(t, db.Create(&user).Error)
+	// The admin session monitor lists sessions of identities, so the session owner exists there too.
+	now := time.Now()
+	require.NoError(t, db.Create(&models.EndUser{EndUserID: user.UserID, AppID: app.AppID, Mode: models.EndUserModeAccount, CreatedAt: now}).Error)
+	require.NoError(t, db.Create(&models.Credential{CredentialID: "credential-client-heartbeat", AppID: app.AppID, EndUserID: user.UserID, UserName: &user.Username, CreatedAt: now, UpdatedAt: now}).Error)
 
 	session := models.Session{
 		SessionID:       "session-client-heartbeat",

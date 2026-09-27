@@ -176,13 +176,9 @@ func (s *AgentAuditService) SyncStatuses(userID string, now time.Time) (int, err
 func (s *AgentAuditService) loadAgentAuditStatusSyncRecords(userID string, now time.Time) ([]models.AgentAuditRecord, error) {
 	var records []models.AgentAuditRecord
 	if err := s.db.Model(&models.AgentAuditRecord{}).
-		Joins("JOIN cards ON cards.card_id = agent_audit_records.card_id AND cards.deleted_at IS NULL").
+		Joins("JOIN redeem_codes ON redeem_codes.redeem_code_id = agent_audit_records.card_id").
 		Where("agent_audit_records.user_id = ? AND agent_audit_records.status = ?", userID, models.AuditRecordStatusUnused).
-		Where("cards.status IN ? OR (cards.expires_at IS NOT NULL AND cards.expires_at < ?)", []string{
-			models.CardStatusBound,
-			models.CardStatusRecharged,
-			models.CardStatusExpired,
-		}, now).
+		Where("redeem_codes.redeemed_at IS NOT NULL OR redeem_codes.expires_at <= ?", now).
 		Order("agent_audit_records.record_id ASC").
 		Limit(agentAuditStatusSyncBatchSize).
 		Find(&records).Error; err != nil {
@@ -191,44 +187,53 @@ func (s *AgentAuditService) loadAgentAuditStatusSyncRecords(userID string, now t
 	return records, nil
 }
 
-func (s *AgentAuditService) loadAgentAuditStatusSyncLookups(records []models.AgentAuditRecord) (map[string]models.Card, map[string]string, error) {
+// loadAgentAuditStatusSyncLookups loads the cards behind the records and a display name for each
+// identity that redeemed one: the account's user name, or the identity ID when it has none.
+func (s *AgentAuditService) loadAgentAuditStatusSyncLookups(records []models.AgentAuditRecord) (map[string]models.RedeemCode, map[string]string, error) {
 	cardIDs := make([]string, 0, len(records))
 	for _, record := range records {
 		cardIDs = append(cardIDs, record.CardID)
 	}
-	var cards []models.Card
-	if err := s.db.Where("card_id IN ?", cardIDs).Find(&cards).Error; err != nil {
+	var cards []models.RedeemCode
+	if err := s.db.Where("redeem_code_id IN ?", cardIDs).Find(&cards).Error; err != nil {
 		return nil, nil, err
 	}
-	cardsByID := make(map[string]models.Card, len(cards))
-	usedByIDs := make([]string, 0, len(cards))
+	cardsByID := make(map[string]models.RedeemCode, len(cards))
+	redeemerIDs := make([]string, 0, len(cards))
 	for _, card := range cards {
-		cardsByID[card.CardID] = card
-		if card.UsedBy != nil {
-			usedByIDs = append(usedByIDs, *card.UsedBy)
+		cardsByID[card.RedeemCodeID] = card
+		if card.RedeemedByEndUserID != nil {
+			redeemerIDs = append(redeemerIDs, *card.RedeemedByEndUserID)
 		}
 	}
-	usernamesByID := make(map[string]string)
-	if len(usedByIDs) > 0 {
-		var users []models.LicenseUser
-		if err := s.db.Select("user_id", "username").Where("user_id IN ?", usedByIDs).Find(&users).Error; err != nil {
+	namesByID := make(map[string]string, len(redeemerIDs))
+	if len(redeemerIDs) > 0 {
+		var credentials []models.Credential
+		if err := s.db.Select("end_user_id", "user_name").Where("end_user_id IN ?", redeemerIDs).Find(&credentials).Error; err != nil {
 			return nil, nil, err
 		}
-		for _, user := range users {
-			usernamesByID[user.UserID] = user.Username
+		for _, credential := range credentials {
+			if credential.UserName != nil {
+				namesByID[credential.EndUserID] = *credential.UserName
+			}
+		}
+		for _, id := range redeemerIDs {
+			if _, ok := namesByID[id]; !ok {
+				namesByID[id] = id
+			}
 		}
 	}
-	return cardsByID, usernamesByID, nil
+	return cardsByID, namesByID, nil
 }
 
-func (s *AgentAuditService) applyAgentAuditStatusUpdates(records []models.AgentAuditRecord, cardsByID map[string]models.Card, usernamesByID map[string]string, now time.Time) (int, error) {
+func (s *AgentAuditService) applyAgentAuditStatusUpdates(records []models.AgentAuditRecord, cardsByID map[string]models.RedeemCode, namesByID map[string]string, now time.Time) (int, error) {
 	updatedCount := 0
 	for _, record := range records {
 		card, found := cardsByID[record.CardID]
 		if !found {
 			continue
 		}
-		updates, ok := agentAuditStatusUpdates(card, usernamesByID, now)
+		updates, ok := agentAuditStatusUpdates(card, namesByID, now)
 		if !ok {
 			continue
 		}
@@ -322,25 +327,18 @@ func applyAgentAuditScopeFilters(query *gorm.DB, filters AgentAuditExportFilters
 	return query
 }
 
-func agentAuditStatusUpdates(card models.Card, usernamesByID map[string]string, now time.Time) (map[string]interface{}, bool) {
-	switch card.Status {
-	case models.CardStatusBound, models.CardStatusRecharged:
-		updates := map[string]interface{}{
-			"status":   models.AuditRecordStatusUsed,
-			"use_time": card.UsedAt,
-		}
-		if card.UsedBy != nil && usernamesByID != nil {
-			if username, ok := usernamesByID[*card.UsedBy]; ok {
-				updates["use_user"] = username
-			}
+// agentAuditStatusUpdates maps a card onto its audit record: redeemed means used, by whom and
+// when; past its deadline unredeemed means expired.
+func agentAuditStatusUpdates(card models.RedeemCode, namesByID map[string]string, now time.Time) (map[string]interface{}, bool) {
+	if card.RedeemedAt != nil {
+		updates := map[string]interface{}{"status": models.AuditRecordStatusUsed, "use_time": card.RedeemedAt}
+		if card.RedeemedByEndUserID != nil {
+			updates["use_user"] = namesByID[*card.RedeemedByEndUserID]
 		}
 		return updates, true
-	case models.CardStatusExpired:
+	}
+	if !card.ExpiresAt.After(now) {
 		return map[string]interface{}{"status": models.AuditRecordStatusExpired}, true
-	default:
-		if card.ExpiresAt != nil && card.ExpiresAt.Before(now) {
-			return map[string]interface{}{"status": models.AuditRecordStatusExpired}, true
-		}
 	}
 	return nil, false
 }

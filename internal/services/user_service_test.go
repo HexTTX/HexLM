@@ -89,7 +89,6 @@ func loadUserServiceUser(t *testing.T, db *gorm.DB, userID string) models.Licens
 func TestUserServiceCheckUserStatusMaintainsUsers(t *testing.T) {
 	db := setupUserServiceTestDB(t)
 	service := NewUserService(db)
-	useClientQueryMemoryCache(t)
 	seedUserServiceApp(t, db, "app-time", "time")
 	seedUserServiceApp(t, db, "app-points", "points")
 
@@ -115,17 +114,9 @@ func TestUserServiceCheckUserStatusMaintainsUsers(t *testing.T) {
 	for _, user := range users {
 		require.NoError(t, db.Create(&user).Error)
 	}
-	seedClientQueryCache(t, "account:app-time:time-empty", users[0])
-	seedClientQueryCache(t, "account:app-points:points-empty", users[2])
-	seedClientQueryCache(t, "account:app-time:locked-active", users[3])
-	seedClientQueryCache(t, "account:app-points:locked-expired", users[4])
 
 	updated := service.CheckUserStatus()
 	require.Equal(t, 7, updated)
-	requireClientQueryCacheMissing(t, "account:app-time:time-empty")
-	requireClientQueryCacheMissing(t, "account:app-points:points-empty")
-	requireClientQueryCacheMissing(t, "account:app-time:locked-active")
-	requireClientQueryCacheMissing(t, "account:app-points:locked-expired")
 
 	user := loadUserServiceUser(t, db, "time-empty")
 	require.Equal(t, models.UserStatusExpired, user.Status)
@@ -206,71 +197,4 @@ func TestUserServiceCheckUserStatusProcessesExpiredUsersInBoundedBatches(t *test
 			require.Contains(t, query, fmt.Sprintf("LIMIT %d", maintenanceBatchSize))
 		}
 	}
-}
-
-func TestUserServiceFreezeAndUnfreezeUser(t *testing.T) {
-	db := setupUserServiceTestDB(t)
-	service := NewUserService(db)
-	seedUserServiceApp(t, db, "app-time", "time")
-	seedUserServiceApp(t, db, "app-points", "points")
-	require.NoError(t, db.Create(&models.LicenseUser{UserID: "time-ok", AppID: "app-time", Username: "time-ok", Status: models.UserStatusActive, BalanceTime: 10}).Error)
-	require.NoError(t, db.Create(&models.LicenseUser{UserID: "points-empty", AppID: "app-points", Username: "points-empty", Status: models.UserStatusActive, BalancePoints: 0}).Error)
-	require.NoError(t, db.Create(&models.LicenseUser{UserID: "points-unlimited", AppID: "app-points", Username: "points-unlimited", Status: models.UserStatusActive, IsUnlimitedPoints: true}).Error)
-
-	require.NoError(t, service.FreezeUser("time-ok", time.Hour, "test"))
-	user := loadUserServiceUser(t, db, "time-ok")
-	require.Equal(t, models.UserStatusFrozen, user.Status)
-	require.NotNil(t, user.LockedUntil)
-
-	require.NoError(t, service.UnfreezeUser("time-ok"))
-	user = loadUserServiceUser(t, db, "time-ok")
-	require.Equal(t, models.UserStatusActive, user.Status)
-	require.Nil(t, user.LockedUntil)
-
-	require.NoError(t, service.FreezeUser("points-empty", time.Hour, "test"))
-	require.NoError(t, service.UnfreezeUser("points-empty"))
-	user = loadUserServiceUser(t, db, "points-empty")
-	require.Equal(t, models.UserStatusExpired, user.Status)
-
-	require.NoError(t, service.FreezeUser("points-unlimited", time.Hour, "test"))
-	user = loadUserServiceUser(t, db, "points-unlimited")
-	require.Equal(t, models.UserStatusFrozen, user.Status)
-	require.NotNil(t, user.LockedUntil)
-}
-
-func TestUserServiceGetUser(t *testing.T) {
-	db := setupUserServiceTestDB(t)
-	service := NewUserService(db)
-	require.NoError(t, db.Create(&models.LicenseUser{UserID: "user-1", AppID: "app-1", Username: "alice", Status: models.UserStatusActive}).Error)
-
-	user, err := service.GetUserByID("user-1")
-	require.NoError(t, err)
-	require.Equal(t, "alice", user.Username)
-
-	user, err = service.GetUserByUsername("app-1", "alice")
-	require.NoError(t, err)
-	require.Equal(t, "user-1", user.UserID)
-}
-
-func TestUserServiceBalanceOperations(t *testing.T) {
-	db := setupUserServiceTestDB(t)
-	service := NewUserService(db)
-	require.NoError(t, db.Create(&models.LicenseUser{UserID: "user-1", AppID: "app-1", Username: "alice", Status: models.UserStatusActive, BalanceTime: 100, BalancePoints: 50}).Error)
-
-	require.NoError(t, service.UpdateUserBalance("user-1", 20, 5))
-	user := loadUserServiceUser(t, db, "user-1")
-	require.Equal(t, 120, user.BalanceTime)
-	require.Equal(t, 55, user.BalancePoints)
-
-	require.NoError(t, service.DeductUserTime("user-1", 30))
-	require.NoError(t, service.DeductUserPoints("user-1", 10))
-	user = loadUserServiceUser(t, db, "user-1")
-	require.Equal(t, 90, user.BalanceTime)
-	require.Equal(t, 45, user.BalancePoints)
-
-	require.NoError(t, service.DeductUserTime("user-1", 1000))
-	require.NoError(t, service.DeductUserPoints("user-1", 1000))
-	user = loadUserServiceUser(t, db, "user-1")
-	require.Equal(t, 90, user.BalanceTime)
-	require.Equal(t, 45, user.BalancePoints)
 }

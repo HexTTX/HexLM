@@ -36,7 +36,7 @@ func setupDashboardServiceTestDB(t *testing.T) *gorm.DB {
 	require.NoError(t, err)
 	require.NoError(t, db.AutoMigrate(
 		&models.App{},
-		&models.LicenseUser{},
+		&models.EndUser{},
 		&models.Session{},
 		&models.Order{},
 		&models.Card{},
@@ -68,12 +68,12 @@ func TestDashboardServiceGetDashboardStats(t *testing.T) {
 	}
 	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&apps).Error)
 
-	users := []models.LicenseUser{
-		{UserID: "user-dashboard-today-a", AppID: "app-dashboard-a", Username: "today_a", CreatedAt: now, LastLoginAt: dashboardTimePtr(now)},
-		{UserID: "user-dashboard-today-b", AppID: "app-dashboard-b", Username: "today_b", CreatedAt: now},
-		{UserID: "user-dashboard-yesterday", AppID: "app-dashboard-a", Username: "yesterday", CreatedAt: yesterday, LastLoginAt: dashboardTimePtr(now.Add(-time.Hour))},
-		{UserID: "user-dashboard-old", AppID: "app-dashboard-b", Username: "old", CreatedAt: now.AddDate(0, 0, -3)},
-		{UserID: "user-dashboard-other", AppID: "app-dashboard-other", Username: "other", CreatedAt: now, LastLoginAt: dashboardTimePtr(now)},
+	users := []models.EndUser{
+		{EndUserID: "user-dashboard-today-a", AppID: "app-dashboard-a", Mode: models.EndUserModeAccount, CreatedAt: now, LastSeenAt: dashboardTimePtr(now)},
+		{EndUserID: "user-dashboard-today-b", AppID: "app-dashboard-b", Mode: models.EndUserModeAccount, CreatedAt: now},
+		{EndUserID: "user-dashboard-yesterday", AppID: "app-dashboard-a", Mode: models.EndUserModeAccount, CreatedAt: yesterday, LastSeenAt: dashboardTimePtr(now.Add(-time.Hour))},
+		{EndUserID: "user-dashboard-old", AppID: "app-dashboard-b", Mode: models.EndUserModeAccount, CreatedAt: now.AddDate(0, 0, -3)},
+		{EndUserID: "user-dashboard-other", AppID: "app-dashboard-other", Mode: models.EndUserModeAccount, CreatedAt: now, LastSeenAt: dashboardTimePtr(now)},
 	}
 	require.NoError(t, db.Create(&users).Error)
 
@@ -106,7 +106,7 @@ func TestDashboardServiceGetDashboardStatsUsesBusinessTimezone(t *testing.T) {
 	appID, ownerID := "app-dashboard-biztime", "owner-dashboard-biztime"
 	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&models.App{AppID: appID, UserID: ownerID, Name: "Business time", Status: "active"}).Error)
 	createdAt := time.Date(2026, 5, 15, 23, 30, 0, 0, time.UTC)
-	require.NoError(t, db.Create(&models.LicenseUser{UserID: "user-dashboard-biztime", AppID: appID, Username: "biztime", CreatedAt: createdAt}).Error)
+	require.NoError(t, db.Create(&models.EndUser{EndUserID: "user-dashboard-biztime", AppID: appID, Mode: models.EndUserModeAccount, CreatedAt: createdAt}).Error)
 
 	stats, err := service.GetDashboardStats(ownerID, time.Date(2026, 5, 16, 0, 30, 0, 0, time.UTC))
 	require.NoError(t, err)
@@ -189,12 +189,12 @@ func TestDashboardServiceGetRealtimeStats(t *testing.T) {
 		{AppID: "app-dashboard-realtime-other", UserID: "other-owner", Name: "Other App", Status: "active", HeartbeatInterval: 30},
 	}
 	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&apps).Error)
-	require.NoError(t, db.Create([]models.LicenseUser{
-		{UserID: "user-realtime-a", AppID: "app-dashboard-realtime-a", Username: "realtime-a"},
-		{UserID: "user-realtime-b", AppID: "app-dashboard-realtime-a", Username: "realtime-b"},
-		{UserID: "user-realtime-c", AppID: "app-dashboard-realtime-b", Username: "realtime-c"},
-		{UserID: "user-realtime-d", AppID: "app-dashboard-realtime-inactive", Username: "realtime-d"},
-		{UserID: "user-realtime-other", AppID: "app-dashboard-realtime-other", Username: "realtime-other"},
+	require.NoError(t, db.Create([]models.EndUser{
+		{EndUserID: "user-realtime-a", AppID: "app-dashboard-realtime-a", Mode: models.EndUserModeAccount},
+		{EndUserID: "user-realtime-b", AppID: "app-dashboard-realtime-a", Mode: models.EndUserModeAccount},
+		{EndUserID: "user-realtime-c", AppID: "app-dashboard-realtime-b", Mode: models.EndUserModeAccount},
+		{EndUserID: "user-realtime-d", AppID: "app-dashboard-realtime-inactive", Mode: models.EndUserModeAccount},
+		{EndUserID: "user-realtime-other", AppID: "app-dashboard-realtime-other", Mode: models.EndUserModeAccount},
 	}).Error)
 
 	sessions := []models.Session{
@@ -291,4 +291,21 @@ func TestDashboardServiceGetTrendsSupportsSQLite(t *testing.T) {
 
 func dashboardTimePtr(t time.Time) *time.Time {
 	return &t
+}
+
+func TestDashboardServiceGetUserStatsCountsIdentities(t *testing.T) {
+	db := setupDashboardServiceTestDB(t)
+	service := NewDashboardService(db)
+	now := time.Date(2026, 5, 15, 10, 0, 0, 0, time.UTC)
+	require.NoError(t, db.Create(&[]models.EndUser{
+		{EndUserID: "stats-new-active", AppID: "app-stats", Mode: models.EndUserModeAccount, CreatedAt: now.Add(-time.Hour), LastSeenAt: dashboardTimePtr(now.Add(-time.Minute))},
+		{EndUserID: "stats-old-active", AppID: "app-stats", Mode: models.EndUserModeOneCard, CreatedAt: now.AddDate(0, 0, -10), LastSeenAt: dashboardTimePtr(now.Add(-2 * time.Hour))},
+		{EndUserID: "stats-old-idle", AppID: "app-stats", Mode: models.EndUserModeOneCard, CreatedAt: now.AddDate(0, 0, -10), LastSeenAt: dashboardTimePtr(now.AddDate(0, 0, -3))},
+		{EndUserID: "stats-other-line", AppID: "app-other", Mode: models.EndUserModeOneCard, CreatedAt: now, LastSeenAt: dashboardTimePtr(now)},
+	}).Error)
+	require.NoError(t, db.Create(&models.Session{SessionID: "stats-online", AppID: "app-stats", UserID: "stats-old-active", SessionToken: "stats-online-token", Status: models.SessionStatusOnline, LastHeartbeatAt: now.Add(-time.Minute)}).Error)
+
+	stats, err := service.GetUserStats([]string{"app-stats"}, "24h", now)
+	require.NoError(t, err)
+	require.Equal(t, UserStatsResponse{TotalUsers: 3, ActiveUsers: 2, NewUsers: 1, OnlineUsers: 1}, stats)
 }

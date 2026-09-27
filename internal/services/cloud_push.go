@@ -325,9 +325,7 @@ func calculateCloudPushTargetCount(tx *gorm.DB, push *models.CloudPush) (int64, 
 
 	switch push.TargetType {
 	case CloudPushTargetAll:
-		if err := tx.Model(&models.LicenseUser{}).
-			Where("app_id = ? AND status = ?", push.AppID, "active").
-			Count(&targetCount).Error; err != nil {
+		if err := reachableEndUsers(tx, push.AppID).Count(&targetCount).Error; err != nil {
 			return 0, err
 		}
 	case CloudPushTargetUser:

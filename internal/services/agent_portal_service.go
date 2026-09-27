@@ -28,8 +28,6 @@ import (
 	"gorm.io/gorm"
 )
 
-const agentPortalAppScopeCondition = "app_id IN ? AND agent_id = ?"
-
 // AgentAppSummary 是代理门户应用概览项。
 type AgentAppSummary struct {
 	AppID       string `json:"app_id"`
@@ -171,9 +169,9 @@ func (s *AgentPortalService) BuildAppSummaries(agent *models.Agent, apps []model
 		return []AgentAppSummary{}, nil
 	}
 
-	userCountMap, err := s.countLicenseUsersByApp(appIDs, agent.AgentID)
+	userCountMap, err := s.countAgentCustomersByApp(appIDs, agent.AgentID)
 	if err != nil {
-		return nil, fmt.Errorf("count agent license users: %w", err)
+		return nil, fmt.Errorf("count agent customers: %w", err)
 	}
 	fiveMinAgo := now.Add(-5 * time.Minute)
 	onlineCountMap, err := s.countOnlineSessionsByApp(appIDs, agent.AgentID, fiveMinAgo)
@@ -239,13 +237,12 @@ func (s *AgentPortalService) GetDashboardStats(agent *models.Agent, appIDs []str
 	}
 
 	if len(appIDs) > 0 {
-		if err := s.db.Model(&models.LicenseUser{}).
-			Where(agentPortalAppScopeCondition, appIDs, agent.AgentID).
+		if err := agentCustomersQuery(s.db, appIDs, agent.AgentID).
+			Distinct("redeemed_by_end_user_id").
 			Count(&stats.UserCount).Error; err != nil {
 			return AgentPortalDashboardStats{}, fmt.Errorf("count agent users: %w", err)
 		}
-		if err := s.db.Model(&models.Card{}).
-			Where(agentPortalAppScopeCondition, appIDs, agent.AgentID).
+		if err := agentRedeemCodesQuery(s.db, appIDs, agent.AgentID).
 			Count(&stats.CardCount).Error; err != nil {
 			return AgentPortalDashboardStats{}, fmt.Errorf("count agent cards: %w", err)
 		}
@@ -290,7 +287,21 @@ func intersectAgentAuthorizedAppIDs(agent *models.Agent, requested []string) []s
 	return result
 }
 
-func (s *AgentPortalService) countLicenseUsersByApp(appIDs []string, agentID string) (map[string]int64, error) {
+// agentRedeemCodesQuery selects the cards issued under the agent's orders: wholesale cards the
+// agent bought and trial cards the agent issued. The order carries the agent, the card its order.
+func agentRedeemCodesQuery(db *gorm.DB, appIDs []string, agentID string) *gorm.DB {
+	return db.Model(&models.RedeemCode{}).
+		Where("app_id IN ?", appIDs).
+		Where("purchase_id IN (?)", db.Model(&models.Order{}).Select("order_id").Where("agent_id = ?", agentID))
+}
+
+// agentCustomersQuery selects the redemptions of the agent's cards. Whoever redeems one of them is
+// a customer the agent brought in; attribution lives on the order, never on the identity.
+func agentCustomersQuery(db *gorm.DB, appIDs []string, agentID string) *gorm.DB {
+	return agentRedeemCodesQuery(db, appIDs, agentID).Where("redeemed_by_end_user_id IS NOT NULL")
+}
+
+func (s *AgentPortalService) countAgentCustomersByApp(appIDs []string, agentID string) (map[string]int64, error) {
 	type userCountAgg struct {
 		AppID string
 		Count int64
@@ -301,9 +312,8 @@ func (s *AgentPortalService) countLicenseUsersByApp(appIDs []string, agentID str
 		return result, nil
 	}
 
-	query := s.db.Model(&models.LicenseUser{}).
-		Select("app_id, COUNT(*) as count").
-		Where(agentPortalAppScopeCondition, appIDs, agentID)
+	query := agentCustomersQuery(s.db, appIDs, agentID).
+		Select("app_id, COUNT(DISTINCT redeemed_by_end_user_id) AS count")
 
 	var aggs []userCountAgg
 	if err := query.Group("app_id").Scan(&aggs).Error; err != nil {
@@ -326,14 +336,13 @@ func (s *AgentPortalService) countOnlineSessionsByApp(appIDs []string, agentID s
 		return result, nil
 	}
 
+	customers := agentCustomersQuery(s.db, appIDs, agentID).Select("redeemed_by_end_user_id")
 	var aggs []sessionCountAgg
 	if err := s.db.Model(&models.Session{}).
-		Select("sessions.app_id, COUNT(DISTINCT sessions.user_id) as count").
-		Joins("INNER JOIN license_users ON sessions.user_id = license_users.user_id AND sessions.app_id = license_users.app_id").
-		Where("sessions.app_id IN ? AND license_users.agent_id = ?", appIDs, agentID).
-		Where("sessions.status = ? AND sessions.last_heartbeat_at > ?", models.SessionStatusOnline, heartbeatAfter).
-		Where("license_users.deleted_at IS NULL").
-		Group("sessions.app_id").
+		Select("app_id, COUNT(DISTINCT user_id) AS count").
+		Where("app_id IN ? AND user_id IN (?)", appIDs, customers).
+		Where("status = ? AND last_heartbeat_at > ?", models.SessionStatusOnline, heartbeatAfter).
+		Group("app_id").
 		Scan(&aggs).Error; err != nil {
 		return nil, err
 	}

@@ -17,7 +17,6 @@
 package services
 
 import (
-	"context"
 	"errors"
 	"testing"
 	"time"
@@ -174,7 +173,6 @@ func TestLicenseUserManagementServiceFreezeDeletesSessionCaches(t *testing.T) {
 	require.ElementsMatch(t, []string{
 		core.SessionCachePrefix + "token-freeze-cache-1",
 		core.SessionCachePrefix + "token-freeze-cache-2",
-		core.SessionAuthUserCachePrefix + user.AppID + ":" + user.UserID,
 	}, cache.deleted)
 }
 
@@ -309,10 +307,8 @@ func TestLicenseUserManagementServiceCRUD(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "new@example.com", updated.Email)
 	require.Equal(t, 42, updated.BalanceTime)
-	require.Contains(t, cache.deleted, core.SessionAuthUserCachePrefix+user.AppID+":"+user.UserID)
 
 	cache.deleted = nil
-	require.NoError(t, kit.GlobalCache.Set(context.Background(), "account:app-1:new-user", *updated, time.Minute))
 	require.NoError(t, db.Create(&models.Session{SessionID: "session-status", AppID: "app-1", UserID: user.UserID, SessionToken: "token-status", Status: models.SessionStatusOnline}).Error)
 	updated, err = service.UpdateLicenseUser(updated, map[string]interface{}{"status": models.UserStatusBanned})
 	require.NoError(t, err)
@@ -321,13 +317,8 @@ func TestLicenseUserManagementServiceCRUD(t *testing.T) {
 	require.NoError(t, db.Where("session_id = ?", "session-status").First(&statusSession).Error)
 	require.Equal(t, models.SessionStatusOffline, statusSession.Status)
 	require.Contains(t, cache.deleted, core.SessionCachePrefix+"token-status")
-	require.Contains(t, cache.deleted, core.SessionAuthUserCachePrefix+user.AppID+":"+user.UserID)
-	exists, err = kit.GlobalCache.Exists(context.Background(), "account:app-1:new-user")
-	require.NoError(t, err)
-	require.False(t, exists)
 
 	cache.deleted = nil
-	require.NoError(t, kit.GlobalCache.Set(context.Background(), "account:app-1:new-user", *updated, time.Minute))
 	require.NoError(t, db.Create(&models.Session{SessionID: "session-delete", AppID: "app-1", UserID: user.UserID, SessionToken: "token-delete"}).Error)
 	require.NoError(t, db.Create(&models.UserStorage{ID: "storage-delete", AppID: "app-1", LicenseUserID: user.UserID, Key: "settings", Value: "{}"}).Error)
 	require.NoError(t, service.DeleteLicenseUser(updated))
@@ -340,10 +331,6 @@ func TestLicenseUserManagementServiceCRUD(t *testing.T) {
 	require.Equal(t, int64(0), sessionCount)
 	require.Equal(t, int64(0), storageCount)
 	require.Contains(t, cache.deleted, core.SessionCachePrefix+"token-delete")
-	require.Contains(t, cache.deleted, core.SessionAuthUserCachePrefix+user.AppID+":"+user.UserID)
-	exists, err = kit.GlobalCache.Exists(context.Background(), "account:app-1:new-user")
-	require.NoError(t, err)
-	require.False(t, exists)
 }
 
 func TestLicenseUserManagementServiceRejectsDuplicateUsernameInSameApp(t *testing.T) {
@@ -402,7 +389,6 @@ func TestLicenseUserManagementServiceBatchOperations(t *testing.T) {
 	require.NoError(t, db.Where("session_id = ?", "session-batch-1").First(&session).Error)
 	require.Equal(t, models.SessionStatusOffline, session.Status)
 	require.Contains(t, cache.deleted, core.SessionCachePrefix+"token-batch-1")
-	require.Contains(t, cache.deleted, core.SessionAuthUserCachePrefix+"app-1:user-1")
 
 	cache.deleted = nil
 	require.NoError(t, service.BatchUpdateLicenseUsers([]string{"user-1", "user-2"}, "deduct_time", 8))
@@ -411,7 +397,6 @@ func TestLicenseUserManagementServiceBatchOperations(t *testing.T) {
 	require.NoError(t, db.Where("user_id = ?", "user-2").First(&user2).Error)
 	require.Equal(t, 2, user1.BalanceTime)
 	require.Equal(t, 0, user2.BalanceTime)
-	require.Contains(t, cache.deleted, core.SessionAuthUserCachePrefix+"app-1:user-1")
 	require.NotContains(t, cache.deleted, core.SessionCachePrefix+"token-batch-1")
 
 	require.NoError(t, service.BatchUpdateLicenseUsers([]string{"user-1", "user-2"}, "deduct_points", 3))
@@ -436,7 +421,6 @@ func TestLicenseUserManagementServiceBatchOperations(t *testing.T) {
 	require.Equal(t, int64(0), sessionCount)
 	require.Equal(t, int64(0), storageCount)
 	require.Contains(t, cache.deleted, core.SessionCachePrefix+"batch-token")
-	require.Contains(t, cache.deleted, core.SessionAuthUserCachePrefix+"app-1:user-1")
 
 	err = service.BatchUpdateLicenseUsers([]string{"user-3"}, "unknown", 0)
 	require.ErrorIs(t, err, ErrLicenseUserManagementUnknownAction)
@@ -569,7 +553,6 @@ func TestLicenseUserManagementServiceAdminActions(t *testing.T) {
 	require.NoError(t, db.Where("session_id = ?", "session-1").First(&session).Error)
 	require.Equal(t, models.SessionStatusOffline, session.Status)
 	require.Contains(t, cache.deleted, core.SessionCachePrefix+"token-1")
-	require.Contains(t, cache.deleted, core.SessionAuthUserCachePrefix+"app-1:user-1")
 
 	require.NoError(t, db.Model(&session).Update("status", models.SessionStatusOnline).Error)
 	cache.deleted = nil

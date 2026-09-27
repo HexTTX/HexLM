@@ -78,14 +78,17 @@ func TestAnnouncementServiceExecuteTaskHandlesEmptyAudienceAndFailures(t *testin
 		require.Empty(t, announcements)
 	})
 
-	t.Run("version audience query failure", func(t *testing.T) {
+	t.Run("version audience matches nobody yet", func(t *testing.T) {
 		db := setupAnnouncementServiceTestDB(t)
 		service := NewAnnouncementService(db)
 		count, err := service.ExecuteAnnouncementTask(&models.AnnouncementTask{
 			AppID: "app-1", Target: "version", TargetVersion: "3.7.1",
 		}, time.Now())
-		require.Error(t, err)
+		require.NoError(t, err)
 		require.Zero(t, count)
+		var announcements []models.Announcement
+		require.NoError(t, db.Find(&announcements).Error)
+		require.Empty(t, announcements)
 	})
 
 	t.Run("online audience query failure", func(t *testing.T) {
@@ -99,7 +102,7 @@ func TestAnnouncementServiceExecuteTaskHandlesEmptyAudienceAndFailures(t *testin
 	t.Run("target count query failure", func(t *testing.T) {
 		db := setupAnnouncementServiceTestDB(t)
 		service := NewAnnouncementService(db)
-		require.NoError(t, db.Migrator().DropTable(&models.LicenseUser{}))
+		require.NoError(t, db.Migrator().DropTable(&models.EndUser{}))
 		_, err := service.ExecuteAnnouncementTask(&models.AnnouncementTask{AppID: "app-1", Target: "all"}, time.Now())
 		require.Error(t, err)
 	})
@@ -107,8 +110,8 @@ func TestAnnouncementServiceExecuteTaskHandlesEmptyAudienceAndFailures(t *testin
 	t.Run("announcement persistence failure", func(t *testing.T) {
 		db := setupAnnouncementServiceTestDB(t)
 		service := NewAnnouncementService(db)
-		require.NoError(t, db.Create(&models.LicenseUser{
-			UserID: "user-active", AppID: "app-1", Username: "active", Status: models.UserStatusActive,
+		require.NoError(t, db.Create(&models.EndUser{
+			EndUserID: "user-active", AppID: "app-1", Mode: models.EndUserModeAccount, CreatedAt: time.Now(),
 		}).Error)
 		require.NoError(t, db.Migrator().DropTable(&models.Announcement{}))
 		_, err := service.ExecuteAnnouncementTask(&models.AnnouncementTask{AppID: "app-1", Target: "all"}, time.Now())

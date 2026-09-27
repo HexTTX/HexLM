@@ -30,7 +30,7 @@ import (
 
 func TestSendAnnouncementTaskReconcilesCompletionFailure(t *testing.T) {
 	env := setupCompensationAnnouncementTestEnv(t)
-	require.NoError(t, env.db.AutoMigrate(&models.Announcement{}))
+	require.NoError(t, env.db.AutoMigrate(&models.Announcement{}, &models.EndUser{}, &models.EnforcementRecord{}))
 	task := models.AnnouncementTask{
 		TaskID: "task-reconcile-handler",
 		AppID:  env.app.AppID,

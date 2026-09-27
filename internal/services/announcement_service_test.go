@@ -36,10 +36,10 @@ func setupAnnouncementServiceTestDB(t *testing.T) *gorm.DB {
 		&models.Announcement{},
 		&models.AnnouncementReceipt{},
 		&models.AnnouncementTask{},
-		&models.LicenseUser{},
+		&models.EndUser{},
+		&models.EnforcementRecord{},
 		&models.Session{},
 	))
-	require.NoError(t, db.Exec("ALTER TABLE license_users ADD COLUMN is_vip boolean DEFAULT false").Error)
 	return db
 }
 
@@ -182,17 +182,16 @@ func TestAnnouncementServiceExecuteTaskCountsTargetsAndCreatesAnnouncement(t *te
 	db := setupAnnouncementServiceTestDB(t)
 	service := NewAnnouncementService(db)
 	now := time.Date(2026, 5, 15, 10, 0, 0, 0, time.UTC)
-	users := []models.LicenseUser{
-		{UserID: "user-active", AppID: "app-1", Username: "active", Status: models.UserStatusActive},
-		{UserID: "user-banned", AppID: "app-1", Username: "banned", Status: models.UserStatusBanned},
-		{UserID: "user-vip", AppID: "app-1", Username: "vip", Status: models.UserStatusActive, VipLevel: 1},
-		{UserID: "user-other", AppID: "app-2", Username: "other", Status: models.UserStatusActive},
-	}
-	for _, user := range users {
-		require.NoError(t, db.Create(&user).Error)
-	}
-	require.NoError(t, db.Model(&models.LicenseUser{}).Where("user_id = ?", "user-vip").Update("is_vip", true).Error)
+	require.NoError(t, db.Create(&[]models.EndUser{
+		{EndUserID: "user-active", AppID: "app-1", Mode: models.EndUserModeAccount, CreatedAt: now},
+		{EndUserID: "user-held", AppID: "app-1", Mode: models.EndUserModeAccount, CreatedAt: now, Level: 2},
+		{EndUserID: "user-vip", AppID: "app-1", Mode: models.EndUserModeAccount, CreatedAt: now, Level: 1},
+		{EndUserID: "user-other", AppID: "app-2", Mode: models.EndUserModeAccount, CreatedAt: now},
+	}).Error)
+	_, err := NewEnforcementService(db).Hold("app-1", "user-held", now)
+	require.NoError(t, err)
 	require.NoError(t, db.Create(&models.Session{SessionID: "session-online", AppID: "app-1", UserID: "user-active", SessionToken: "token-online", Status: models.SessionStatusOnline}).Error)
+	require.NoError(t, db.Create(&models.Session{SessionID: "session-held", AppID: "app-1", UserID: "user-held", SessionToken: "token-held", Status: models.SessionStatusOnline}).Error)
 	require.NoError(t, db.Create(&models.Session{SessionID: "session-offline", AppID: "app-1", UserID: "user-vip", SessionToken: "token-offline", Status: models.SessionStatusOffline}).Error)
 
 	allTask := &models.AnnouncementTask{TaskID: "task-all", UserID: "owner", AppID: "app-1", Title: "All", Content: "All Content", Type: models.AnnouncementTypePopup, Target: "all"}
@@ -223,6 +222,11 @@ func TestAnnouncementServiceExecuteTaskCountsTargetsAndCreatesAnnouncement(t *te
 	require.Empty(t, byTitle[onlineTask.Title].TargetVersion)
 	require.Equal(t, "vip", byTitle[vipTask.Title].TargetUsers)
 	require.Empty(t, byTitle[vipTask.Title].TargetVersion)
+
+	versionTask := &models.AnnouncementTask{TaskID: "task-version", UserID: "owner", AppID: "app-1", Title: "Version", Type: models.AnnouncementTypeBanner, Target: "version", TargetVersion: "2.4.1"}
+	count, err = service.ExecuteAnnouncementTask(versionTask, now)
+	require.NoError(t, err)
+	require.Zero(t, count, "sessions do not record the client version yet")
 }
 
 func TestAnnouncementServiceExecuteTaskPreservesCategory(t *testing.T) {

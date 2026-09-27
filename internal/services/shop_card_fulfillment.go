@@ -393,22 +393,3 @@ func ensureShopDeliveryNotificationTx(tx *gorm.DB, order *models.Order, lifecycl
 	}
 	return true, nil
 }
-
-func completeShopOrderForCardTx(tx *gorm.DB, cardID string, now time.Time) error {
-	if cardID == "" {
-		return nil
-	}
-	var card models.Card
-	if err := tx.Select("card_id", "source_fulfillment_id").Where("card_id = ?", cardID).First(&card).Error; err != nil {
-		return err
-	}
-	if card.SourceFulfillmentID == nil || *card.SourceFulfillmentID == "" {
-		return nil
-	}
-	var task models.OrderFulfillment
-	if err := tx.Where("fulfillment_id = ?", *card.SourceFulfillmentID).First(&task).Error; err != nil {
-		return err
-	}
-	completedAt := now
-	return tx.Model(&models.Order{}).Where("order_id = ? AND status = ?", task.OrderID, models.OrderStatusDelivered).Updates(map[string]interface{}{"status": models.OrderStatusCompleted, "completed_at": completedAt, "updated_at": now}).Error
-}

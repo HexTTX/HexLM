@@ -17,7 +17,6 @@
 package services
 
 import (
-	"context"
 	"testing"
 	"time"
 
@@ -161,13 +160,9 @@ func TestAdminCardServiceCreateExportAndDelete(t *testing.T) {
 	require.Equal(t, "card-c", ownedCard.CardID)
 	_, err = service.GetCardInApps("card-c", []string{"app-2"})
 	require.ErrorIs(t, err, gorm.ErrRecordNotFound)
-	require.NoError(t, kit.GlobalCache.Set(context.Background(), "card:app-1:CODE-C", *card, time.Minute))
 	require.NoError(t, service.DeleteCard(card))
 	_, err = service.GetCardByID("card-c")
 	require.Error(t, err)
-	exists, err = kit.GlobalCache.Exists(context.Background(), "card:app-1:CODE-C")
-	require.NoError(t, err)
-	require.False(t, exists)
 
 	count, err := service.CountOwnedCards([]string{"card-a", "card-b", "card-manual"}, []string{"app-1"})
 	require.NoError(t, err)
@@ -200,8 +195,6 @@ func TestAdminCardServiceUpdateCardEditableFields(t *testing.T) {
 
 	card, err := service.GetCardByID("card-edit")
 	require.NoError(t, err)
-	require.NoError(t, kit.GlobalCache.Set(context.Background(), "card:app-1:EDIT-OLD", *card, time.Minute))
-	require.NoError(t, kit.GlobalCache.Set(context.Background(), "card:app-1:EDIT-NEW", *card, time.Minute))
 	require.NoError(t, service.UpdateCard(card, map[string]interface{}{
 		"code":         "EDIT-NEW",
 		"type":         "points_100",
@@ -224,12 +217,6 @@ func TestAdminCardServiceUpdateCardEditableFields(t *testing.T) {
 	require.Equal(t, "updated remark", updated.Remark)
 	require.NotNil(t, updated.ExpiresAt)
 	require.True(t, updated.ExpiresAt.Equal(expiresAt))
-	exists, err := kit.GlobalCache.Exists(context.Background(), "card:app-1:EDIT-OLD")
-	require.NoError(t, err)
-	require.False(t, exists)
-	exists, err = kit.GlobalCache.Exists(context.Background(), "card:app-1:EDIT-NEW")
-	require.NoError(t, err)
-	require.False(t, exists)
 }
 
 func TestAdminCardServiceBatchStatusOperations(t *testing.T) {
@@ -258,14 +245,10 @@ func TestAdminCardServiceBatchStatusOperations(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, int64(1), usedCount)
 
-	require.NoError(t, kit.GlobalCache.Set(context.Background(), "card:app-1:UNUSED", cards[0], time.Minute))
 	require.NoError(t, service.ExpireCards([]string{"card-unused"}))
 	card, err := service.GetCardByID("card-unused")
 	require.NoError(t, err)
 	require.Equal(t, models.CardStatusExpired, card.Status)
-	exists, err := kit.GlobalCache.Exists(context.Background(), "card:app-1:UNUSED")
-	require.NoError(t, err)
-	require.False(t, exists)
 	require.NoError(t, service.ExpireCards([]string{"card-used"}))
 	card, err = service.GetCardByID("card-used")
 	require.NoError(t, err)

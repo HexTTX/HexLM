@@ -460,7 +460,6 @@ func (s *PaymentCallbackService) executePaymentSuccessTransaction(order *models.
 func (s *PaymentCallbackService) finalizePaymentSuccess(order *models.Order, notification *payment.PaymentNotification, autoDeliver bool) {
 	NewOrderService(s.db).ClearOrderStatsCache(order.AppID)
 	if autoDeliver && order.Status == models.OrderStatusDelivered && order.UserID != "" {
-		refreshSessionAuthUserCache(s.db, order.AppID, order.UserID)
 	}
 	if autoDeliver && order.Source != "shop" && order.Status == models.OrderStatusPaid {
 		var fulfillment models.OrderFulfillment

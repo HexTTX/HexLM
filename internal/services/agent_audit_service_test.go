@@ -36,7 +36,7 @@ func setupAgentAuditServiceTestDB(t *testing.T) *gorm.DB {
 
 	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&models.AgentAuditRecord{}, &models.Card{}, &models.LicenseUser{}, &models.OperationLog{}))
+	require.NoError(t, db.AutoMigrate(&models.AgentAuditRecord{}, &models.Card{}, &models.LicenseUser{}, &models.RedeemCode{}, &models.Credential{}, &models.OperationLog{}))
 	return db
 }
 
@@ -129,61 +129,67 @@ func TestAgentAuditServiceGetRecord(t *testing.T) {
 	require.ErrorIs(t, err, ErrAgentAuditRecordNotFound)
 }
 
+// auditCard builds a card for an audit record; state is one of the redeem code states.
+func auditCard(id, state string, now time.Time, redeemer string) models.RedeemCode {
+	card := models.RedeemCode{RedeemCodeID: id, PurchaseID: "purchase", AppID: "app", CodeHash: "hash-" + id, Kind: models.RedeemCodeKindPaid, CreatedAt: now.Add(-24 * time.Hour), ExpiresAt: now.Add(time.Hour)}
+	switch state {
+	case RedeemCodeStateRedeemed:
+		redeemedAt := now.Add(-time.Hour)
+		card.RedeemedAt, card.RedeemedByEndUserID = &redeemedAt, &redeemer
+	case RedeemCodeStateExpired:
+		card.ExpiresAt = now.Add(-time.Minute)
+	}
+	return card
+}
+
+func auditRecordFor(card models.RedeemCode, owner string) models.AgentAuditRecord {
+	return models.AgentAuditRecord{RecordID: card.RedeemCodeID + "-record", UserID: owner, AppID: card.AppID, AgentID: "agent", CardID: card.RedeemCodeID, Status: models.AuditRecordStatusUnused}
+}
+
 func TestAgentAuditServiceSyncStatuses(t *testing.T) {
 	db := setupAgentAuditServiceTestDB(t)
 	service := NewAgentAuditService(db)
 	now := time.Date(2026, 5, 14, 10, 0, 0, 0, time.UTC)
-	usedAt := now.Add(-time.Hour)
-	usedBy := "user-1"
-	require.NoError(t, db.Create(&models.LicenseUser{UserID: usedBy, AppID: "app-1", Username: "alice"}).Error)
-	cards := []models.Card{
-		{CardID: "card-bound", AppID: "app-1", Code: "CARD-BOUND", Type: "month", Status: models.CardStatusBound, UsedAt: &usedAt, UsedBy: &usedBy},
-		{CardID: "card-recharged", AppID: "app-1", Code: "CARD-RECHARGED", Type: "month", Status: models.CardStatusRecharged, UsedAt: &usedAt, UsedBy: &usedBy},
-		{CardID: "card-expired", AppID: "app-1", Code: "CARD-EXPIRED", Type: "month", Status: models.CardStatusExpired},
-		{CardID: "card-expired-by-time", AppID: "app-1", Code: "CARD-TIME", Type: "month", Status: models.CardStatusUnused, ExpiresAt: ptrTime(now.Add(-time.Minute))},
-		{CardID: "card-active", AppID: "app-1", Code: "CARD-ACTIVE", Type: "month", Status: models.CardStatusUnused, ExpiresAt: ptrTime(now.Add(time.Hour))},
+	alice := "alice"
+	require.NoError(t, db.Create(&models.Credential{CredentialID: "credential-alice", AppID: "app", EndUserID: "user-alice", UserName: &alice, CreatedAt: now, UpdatedAt: now}).Error)
+	cards := []models.RedeemCode{
+		auditCard("card-redeemed", RedeemCodeStateRedeemed, now, "user-alice"),
+		auditCard("card-redeemed-by-card-user", RedeemCodeStateRedeemed, now, "user-onecard"),
+		auditCard("card-expired", RedeemCodeStateExpired, now, ""),
+		auditCard("card-active", RedeemCodeStateUnused, now, ""),
 	}
+	require.NoError(t, db.Create(&cards).Error)
 	for _, card := range cards {
-		require.NoError(t, db.Create(&card).Error)
-		createAgentAuditRecord(t, db, models.AgentAuditRecord{
-			RecordID: card.CardID + "-record",
-			UserID:   "owner-1",
-			AppID:    "app-1",
-			AgentID:  "agent-1",
-			CardID:   card.CardID,
-			CardCode: card.Code,
-			Status:   models.AuditRecordStatusUnused,
-		})
+		createAgentAuditRecord(t, db, auditRecordFor(card, "owner-1"))
 	}
 
 	updated, err := service.SyncStatuses("owner-1", now)
 	require.NoError(t, err)
-	require.Equal(t, 4, updated)
+	require.Equal(t, 3, updated)
 
-	var boundRecord models.AgentAuditRecord
-	require.NoError(t, db.Where("record_id = ?", "card-bound-record").First(&boundRecord).Error)
-	require.Equal(t, models.AuditRecordStatusUsed, boundRecord.Status)
-	require.Equal(t, "alice", boundRecord.UseUser)
-	require.NotNil(t, boundRecord.UseTime)
-
-	var expiredRecord models.AgentAuditRecord
-	require.NoError(t, db.Where("record_id = ?", "card-expired-by-time-record").First(&expiredRecord).Error)
-	require.Equal(t, models.AuditRecordStatusExpired, expiredRecord.Status)
-
-	var activeRecord models.AgentAuditRecord
-	require.NoError(t, db.Where("record_id = ?", "card-active-record").First(&activeRecord).Error)
-	require.Equal(t, models.AuditRecordStatusUnused, activeRecord.Status)
+	load := func(recordID string) models.AgentAuditRecord {
+		var record models.AgentAuditRecord
+		require.NoError(t, db.Where("record_id = ?", recordID).First(&record).Error)
+		return record
+	}
+	redeemed := load("card-redeemed-record")
+	require.Equal(t, models.AuditRecordStatusUsed, redeemed.Status)
+	require.Equal(t, "alice", redeemed.UseUser)
+	require.NotNil(t, redeemed.UseTime)
+	require.Equal(t, "user-onecard", load("card-redeemed-by-card-user-record").UseUser, "an identity without a user name shows its ID")
+	require.Equal(t, models.AuditRecordStatusExpired, load("card-expired-record").Status)
+	require.Equal(t, models.AuditRecordStatusUnused, load("card-active-record").Status)
 }
 
 func TestAgentAuditServiceSyncStatusesSkipsUnchangedCards(t *testing.T) {
 	db := setupAgentAuditServiceTestDB(t)
 	service := NewAgentAuditService(db)
 	now := time.Date(2026, 5, 14, 10, 0, 0, 0, time.UTC)
-	cards := make([]models.Card, 50)
+	cards := make([]models.RedeemCode, 50)
 	records := make([]models.AgentAuditRecord, 50)
 	for i := range cards {
-		cards[i] = models.Card{CardID: fmt.Sprintf("card-batch-%d", i), AppID: "app", Code: fmt.Sprintf("CODE-%d", i), Type: "month", Status: models.CardStatusUnused, ExpiresAt: ptrTime(now.Add(time.Hour))}
-		records[i] = models.AgentAuditRecord{RecordID: fmt.Sprintf("record-batch-%d", i), UserID: "owner", AppID: "app", AgentID: "agent", CardID: cards[i].CardID, CardCode: cards[i].Code, Status: models.AuditRecordStatusUnused}
+		cards[i] = auditCard(fmt.Sprintf("card-batch-%d", i), RedeemCodeStateUnused, now, "")
+		records[i] = auditRecordFor(cards[i], "owner")
 	}
 	require.NoError(t, db.Create(&cards).Error)
 	require.NoError(t, db.Create(&records).Error)
@@ -208,51 +214,23 @@ func TestAgentAuditServiceSyncStatusesReachesChangedRecordAfterUnchangedBatch(t 
 	service := NewAgentAuditService(db)
 	now := time.Date(2026, 5, 14, 10, 0, 0, 0, time.UTC)
 
-	cards := make([]models.Card, agentAuditStatusSyncBatchSize+1)
+	cards := make([]models.RedeemCode, agentAuditStatusSyncBatchSize+1)
 	records := make([]models.AgentAuditRecord, agentAuditStatusSyncBatchSize+1)
 	for i := 0; i < agentAuditStatusSyncBatchSize; i++ {
-		cards[i] = models.Card{
-			CardID: fmt.Sprintf("card-unchanged-%03d", i),
-			AppID:  "app",
-			Code:   fmt.Sprintf("UNCHANGED-%03d", i),
-			Type:   "month",
-			Status: models.CardStatusUnused,
-		}
-		records[i] = models.AgentAuditRecord{
-			RecordID: fmt.Sprintf("record-%03d", i),
-			UserID:   "owner",
-			AppID:    "app",
-			AgentID:  "agent",
-			CardID:   cards[i].CardID,
-			CardCode: cards[i].Code,
-			Status:   models.AuditRecordStatusUnused,
-		}
+		cards[i] = auditCard(fmt.Sprintf("card-unchanged-%03d", i), RedeemCodeStateUnused, now, "")
+		records[i] = auditRecordFor(cards[i], "owner")
 	}
-	cards[agentAuditStatusSyncBatchSize] = models.Card{
-		CardID: "card-expired",
-		AppID:  "app",
-		Code:   "EXPIRED",
-		Type:   "month",
-		Status: models.CardStatusExpired,
-	}
-	records[agentAuditStatusSyncBatchSize] = models.AgentAuditRecord{
-		RecordID: "record-expired",
-		UserID:   "owner",
-		AppID:    "app",
-		AgentID:  "agent",
-		CardID:   "card-expired",
-		CardCode: "EXPIRED",
-		Status:   models.AuditRecordStatusUnused,
-	}
-	require.NoError(t, db.Create(&cards).Error)
-	require.NoError(t, db.Create(&records).Error)
+	cards[agentAuditStatusSyncBatchSize] = auditCard("card-expired", RedeemCodeStateExpired, now, "")
+	records[agentAuditStatusSyncBatchSize] = auditRecordFor(cards[agentAuditStatusSyncBatchSize], "owner")
+	require.NoError(t, db.CreateInBatches(&cards, 100).Error)
+	require.NoError(t, db.CreateInBatches(&records, 100).Error)
 
 	updated, err := service.SyncStatuses("owner", now)
 
 	require.NoError(t, err)
 	require.Equal(t, 1, updated)
 	var record models.AgentAuditRecord
-	require.NoError(t, db.Where("record_id = ?", "record-expired").First(&record).Error)
+	require.NoError(t, db.Where("record_id = ?", "card-expired-record").First(&record).Error)
 	require.Equal(t, models.AuditRecordStatusExpired, record.Status)
 }
 
@@ -262,29 +240,14 @@ func TestAgentAuditServiceSyncStatusesDrainsEligibleBatches(t *testing.T) {
 	now := time.Date(2026, 5, 14, 10, 0, 0, 0, time.UTC)
 	const count = agentAuditStatusSyncBatchSize + 1
 
-	cards := make([]models.Card, count)
+	cards := make([]models.RedeemCode, count)
 	records := make([]models.AgentAuditRecord, count)
 	for i := range cards {
-		cardID := fmt.Sprintf("card-drain-%03d", i)
-		cards[i] = models.Card{
-			CardID: cardID,
-			AppID:  "app",
-			Code:   fmt.Sprintf("DRAIN-%03d", i),
-			Type:   "month",
-			Status: models.CardStatusExpired,
-		}
-		records[i] = models.AgentAuditRecord{
-			RecordID: fmt.Sprintf("record-drain-%03d", i),
-			UserID:   "owner",
-			AppID:    "app",
-			AgentID:  "agent",
-			CardID:   cardID,
-			CardCode: cards[i].Code,
-			Status:   models.AuditRecordStatusUnused,
-		}
+		cards[i] = auditCard(fmt.Sprintf("card-drain-%03d", i), RedeemCodeStateExpired, now, "")
+		records[i] = auditRecordFor(cards[i], "owner")
 	}
-	require.NoError(t, db.Create(&cards).Error)
-	require.NoError(t, db.Create(&records).Error)
+	require.NoError(t, db.CreateInBatches(&cards, 100).Error)
+	require.NoError(t, db.CreateInBatches(&records, 100).Error)
 
 	updated, err := service.SyncStatuses("owner", now)
 

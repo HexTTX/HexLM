@@ -287,7 +287,7 @@
     },
     {
       "auth": true,
-      "desc": "根据授权用户主键踢出其所有会话",
+      "desc": "根据终端身份 ID 踢出其所有会话",
       "method": "POST",
       "name": "踢出用户所有会话",
       "params": [
@@ -302,14 +302,14 @@
           "type": "header"
         },
         {
-          "desc": "授权用户主键 ID",
-          "help": "踢出用户所有会话接口中的请求字段：授权用户主键 ID。",
+          "desc": "终端身份 ID",
+          "help": "踢出用户所有会话接口中的请求字段：终端身份 ID。",
           "location": "body",
           "name": "user_id",
           "required": true,
           "requirement": "required",
-          "schema": "number",
-          "type": "number"
+          "schema": "string",
+          "type": "string"
         }
       ],
       "path": "/api/v1/sessions/kick-user",
@@ -319,14 +319,14 @@
       "response_schema": [
         {
           "desc": "数量",
-          "help": "踢出用户所有会话接口中的数量。根据授权用户主键踢出其所有会话",
+          "help": "踢出用户所有会话接口中的数量。根据终端身份 ID 踢出其所有会话",
           "name": "count",
           "required": true,
           "type": "number"
         },
         {
           "desc": "处理结果说明",
-          "help": "踢出用户所有会话接口中的处理结果说明。根据授权用户主键踢出其所有会话",
+          "help": "踢出用户所有会话接口中的处理结果说明。根据终端身份 ID 踢出其所有会话",
           "name": "message",
           "required": true,
           "type": "string"

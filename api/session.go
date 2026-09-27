@@ -156,7 +156,7 @@ func KickSession(c *gin.Context) {
 // KickUserSessions 踢出用户所有会话
 func KickUserSessions(c *gin.Context) {
 	var req struct {
-		UserID uint `json:"user_id" binding:"required"`
+		UserID string `json:"user_id" binding:"required"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "参数错误"})
@@ -166,29 +166,29 @@ func KickUserSessions(c *gin.Context) {
 	sessionService := serviceProvider().Session()
 
 	// 验证用户归属
-	user, err := sessionService.FindLicenseUserByNumericID(req.UserID)
+	endUser, err := sessionService.FindEndUser(req.UserID)
 	if err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "用户不存在"})
 		return
 	}
 
-	if !verifyAppOwnershipByAppID(c, user.AppID) {
+	if !verifyAppOwnershipByAppID(c, endUser.AppID) {
 		c.JSON(http.StatusForbidden, gin.H{"error": sessionOperationForbiddenMessage})
 		return
 	}
 
-	count, err := sessionService.KickUserSessions(user.UserID, user.AppID)
+	count, err := sessionService.KickUserSessions(endUser.EndUserID, endUser.AppID)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "踢出失败"})
 		return
 	}
 
 	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
-		AppID:    user.AppID,
+		AppID:    endUser.AppID,
 		Module:   "session",
 		Action:   "kick_user",
-		TargetID: user.UserID,
-		Detail:   fmt.Sprintf("踢出用户全部会话: %s，共 %d 个", user.Username, count),
+		TargetID: endUser.EndUserID,
+		Detail:   fmt.Sprintf("踢出用户全部会话: %s，共 %d 个", endUser.EndUserID, count),
 	})
 
 	c.JSON(http.StatusOK, gin.H{

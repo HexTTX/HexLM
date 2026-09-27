@@ -104,6 +104,10 @@ func (s *DashboardService) WithContext(ctx context.Context) *DashboardService {
 	return &DashboardService{db: s.db.WithContext(ctx)}
 }
 
+// onlineTerminalUsersQuery counts the identities with an online terminal session on the given
+// lines. The owner console's own sessions sit on a line of their own and never match.
+const onlineTerminalUsersQuery = "SELECT COUNT(DISTINCT user_id) FROM sessions WHERE app_id IN ? AND status = ?"
+
 // GetDashboardStats 获取基础仪表盘统计。
 func (s *DashboardService) GetDashboardStats(userID string, now time.Time) (DashboardStats, error) {
 	now = now.UTC()
@@ -153,23 +157,14 @@ func (s *DashboardService) GetDashboardStats(userID string, now time.Time) (Dash
 
 	queryInt64(&stats.TotalApps, "SELECT COUNT(*) FROM apps WHERE user_id = ? AND deleted_at IS NULL", userID)
 	queryInt64(&stats.ActiveApps, "SELECT COUNT(*) FROM apps WHERE user_id = ? AND deleted_at IS NULL AND status = ?", userID, "active")
-	queryInt64(&stats.TotalUsers, "SELECT COUNT(*) FROM license_users WHERE app_id IN ? AND deleted_at IS NULL", appIDs)
-	queryInt64(&stats.OnlineUsers, `
-		SELECT COUNT(DISTINCT sessions.user_id)
-		FROM sessions
-		INNER JOIN license_users ON sessions.user_id = license_users.user_id AND sessions.app_id = license_users.app_id AND license_users.deleted_at IS NULL
-		WHERE sessions.app_id IN ? AND sessions.status = ? AND sessions.last_heartbeat_at > ?
-	`, appIDs, models.SessionStatusOnline, cutoff)
+	queryInt64(&stats.TotalUsers, "SELECT COUNT(*) FROM end_users WHERE app_id IN ?", appIDs)
+	queryInt64(&stats.OnlineUsers, onlineTerminalUsersQuery+" AND last_heartbeat_at > ?", appIDs, models.SessionStatusOnline, cutoff)
 	var previousOnlineUsers int64
-	queryInt64(&previousOnlineUsers, `
-		SELECT COUNT(DISTINCT sessions.user_id)
-		FROM sessions
-		INNER JOIN license_users ON sessions.user_id = license_users.user_id AND sessions.app_id = license_users.app_id AND license_users.deleted_at IS NULL
-		WHERE sessions.app_id IN ? AND sessions.status = ? AND sessions.last_heartbeat_at > ? AND sessions.last_heartbeat_at <= ?
-	`, appIDs, models.SessionStatusOnline, previousOnlineCutoff, previousOnlineAt)
-	queryInt64(&stats.TodayNewUsers, "SELECT COUNT(*) FROM license_users WHERE app_id IN ? AND deleted_at IS NULL AND created_at >= ? AND created_at < ?", appIDs, todayStart.UTC(), tomorrowStart.UTC())
-	queryInt64(&stats.TodayActiveUsers, "SELECT COUNT(*) FROM license_users WHERE app_id IN ? AND deleted_at IS NULL AND last_login_at >= ? AND last_login_at < ?", appIDs, todayStart.UTC(), tomorrowStart.UTC())
-	queryInt64(&stats.YesterdayNewUsers, "SELECT COUNT(*) FROM license_users WHERE app_id IN ? AND deleted_at IS NULL AND created_at >= ? AND created_at < ?", appIDs, yesterdayStart.UTC(), todayStart.UTC())
+	queryInt64(&previousOnlineUsers, onlineTerminalUsersQuery+" AND last_heartbeat_at > ? AND last_heartbeat_at <= ?", appIDs, models.SessionStatusOnline, previousOnlineCutoff, previousOnlineAt)
+	queryInt64(&stats.TodayNewUsers, "SELECT COUNT(*) FROM end_users WHERE app_id IN ? AND created_at >= ? AND created_at < ?", appIDs, todayStart.UTC(), tomorrowStart.UTC())
+	// Active means authenticated or rebuilt a session; heartbeats never touch last_seen_at.
+	queryInt64(&stats.TodayActiveUsers, "SELECT COUNT(*) FROM end_users WHERE app_id IN ? AND last_seen_at >= ? AND last_seen_at < ?", appIDs, todayStart.UTC(), tomorrowStart.UTC())
+	queryInt64(&stats.YesterdayNewUsers, "SELECT COUNT(*) FROM end_users WHERE app_id IN ? AND created_at >= ? AND created_at < ?", appIDs, yesterdayStart.UTC(), todayStart.UTC())
 
 	wg.Wait()
 	if queryErr != nil {
@@ -321,10 +316,8 @@ func (s *DashboardService) getOnlineCount(appID string, heartbeatInterval int, n
 	timeout := heartbeatInterval * 2
 	cutoff := now.Add(-time.Duration(timeout) * time.Second)
 	if err := s.db.Model(&models.Session{}).
-		Joins("INNER JOIN license_users ON sessions.user_id = license_users.user_id AND sessions.app_id = license_users.app_id").
-		Where("sessions.app_id = ? AND sessions.status = ? AND sessions.last_heartbeat_at > ? AND license_users.deleted_at IS NULL",
-			appID, models.SessionStatusOnline, cutoff).
-		Distinct("sessions.user_id").
+		Where("app_id = ? AND status = ? AND last_heartbeat_at > ?", appID, models.SessionStatusOnline, cutoff).
+		Distinct("user_id").
 		Count(&count).Error; err != nil {
 		return 0, err
 	}
@@ -501,17 +494,14 @@ func (s *DashboardService) GetUserStats(appIDs []string, period string, now time
 	}
 
 	queryInt64(&stats.TotalUsers,
-		"SELECT COUNT(*) FROM license_users WHERE app_id IN ? AND deleted_at IS NULL", appIDs)
+		"SELECT COUNT(*) FROM end_users WHERE app_id IN ?", appIDs)
+	// last_seen_at keeps only the latest authentication, and that one falls in the period
+	// exactly when the identity authenticated at least once during it.
 	queryInt64(&stats.ActiveUsers,
-		"SELECT COUNT(DISTINCT user_id) FROM login_logs WHERE app_id IN ? AND created_at >= ? AND created_at < ? AND deleted_at IS NULL", appIDs, start, now)
+		"SELECT COUNT(*) FROM end_users WHERE app_id IN ? AND last_seen_at >= ? AND last_seen_at < ?", appIDs, start, now)
 	queryInt64(&stats.NewUsers,
-		"SELECT COUNT(*) FROM license_users WHERE app_id IN ? AND created_at >= ? AND created_at < ? AND deleted_at IS NULL", appIDs, start, now)
-	queryInt64(&stats.OnlineUsers, `
-		SELECT COUNT(DISTINCT sessions.user_id)
-		FROM sessions
-		INNER JOIN license_users ON sessions.user_id = license_users.user_id AND sessions.app_id = license_users.app_id AND license_users.deleted_at IS NULL
-		WHERE sessions.app_id IN ? AND sessions.status = ? AND sessions.last_heartbeat_at > ?
-	`, appIDs, models.SessionStatusOnline, cutoff)
+		"SELECT COUNT(*) FROM end_users WHERE app_id IN ? AND created_at >= ? AND created_at < ?", appIDs, start, now)
+	queryInt64(&stats.OnlineUsers, onlineTerminalUsersQuery+" AND last_heartbeat_at > ?", appIDs, models.SessionStatusOnline, cutoff)
 
 	wg.Wait()
 	if queryErr != nil {

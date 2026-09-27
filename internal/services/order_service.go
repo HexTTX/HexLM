@@ -357,7 +357,6 @@ func (s *OrderService) AutoDeliverPendingOrder(order *models.Order, adminRemark 
 		return fmt.Errorf("%w: %v", ErrOrderFulfillmentRecovering, deliveryErr)
 	}
 	if order.UserID != "" {
-		refreshSessionAuthUserCache(s.db, order.AppID, order.UserID)
 	}
 	logOrderDeliverySuccess(order)
 	return nil
@@ -462,7 +461,6 @@ func (s *OrderService) deliverOrder(order *models.Order, adminRemark, rechargeRe
 	// 清除订单统计缓存
 	s.ClearOrderStatsCache(order.AppID)
 	if order.UserID != "" {
-		refreshSessionAuthUserCache(s.db, order.AppID, order.UserID)
 	}
 	logOrderDeliverySuccess(order)
 

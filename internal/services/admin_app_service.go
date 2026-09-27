@@ -83,22 +83,6 @@ type adminAppLatestVersion struct {
 	Version string
 }
 
-// AdminAppDeleteBlockers 描述阻止删除应用的关联数据计数。
-type AdminAppDeleteBlockers struct {
-	UserCount  int64
-	CardCount  int64
-	OrderCount int64
-}
-
-// AdminAppDeleteSummary 描述强制删除应用后的影响范围。
-type AdminAppDeleteSummary struct {
-	AppID      string `json:"app_id"`
-	AppName    string `json:"app_name"`
-	UserCount  int64  `json:"user_count"`
-	CardCount  int64  `json:"card_count"`
-	OrderCount int64  `json:"order_count"`
-}
-
 // AdminAppShopDeleteBlockers contains only aggregate counts safe to return to
 // an administrator. It never includes buyer, payment or credential details.
 type AdminAppShopDeleteBlockers struct {
@@ -338,43 +322,39 @@ func isLegacyShopKey(shopKey string) bool {
 	return true
 }
 
-// GetAppStats 批量统计应用授权用户数和在线会话数。
+// GetAppStats counts the identities and the online terminal sessions of each line, one entry per
+// requested line.
 func (s *AdminAppService) GetAppStats(appIDs []string, cutoff time.Time) ([]AdminAppStats, error) {
-	var stats []AdminAppStats
 	if len(appIDs) == 0 {
-		return stats, nil
+		return nil, nil
 	}
-
-	err := s.db.Raw(`
-		SELECT
-			l.app_id,
-			COUNT(DISTINCT l.user_id) as user_count,
-			COUNT(DISTINCT CASE
-				WHEN s.status = ? AND s.last_heartbeat_at > ?
-				THEN s.session_id
-			END) as online_count
-		FROM license_users l
-		LEFT JOIN sessions s ON l.user_id = s.user_id AND l.app_id = s.app_id
-		WHERE l.app_id IN ? AND l.deleted_at IS NULL
-		GROUP BY l.app_id
-	`, models.SessionStatusOnline, cutoff, appIDs).Scan(&stats).Error
-	return stats, err
-}
-
-// GetOnlineCount 获取应用在线人数。
-func (s *AdminAppService) GetOnlineCount(appID string, heartbeatInterval int) (int64, error) {
-	if heartbeatInterval <= 0 {
-		heartbeatInterval = 60
+	type appCount struct {
+		AppID string
+		Count int64
 	}
-	timeout := heartbeatInterval * 2
-	cutoff := time.Now().Add(-time.Duration(timeout) * time.Second)
-
-	var count int64
-	err := s.db.Model(&models.Session{}).
-		Where("app_id = ? AND status = ? AND last_heartbeat_at > ?",
-			appID, models.SessionStatusOnline, cutoff).
-		Count(&count).Error
-	return count, err
+	var users, online []appCount
+	if err := s.db.Model(&models.EndUser{}).Select("app_id, COUNT(*) AS count").
+		Where("app_id IN ?", appIDs).Group("app_id").Scan(&users).Error; err != nil {
+		return nil, err
+	}
+	if err := s.db.Model(&models.Session{}).Select("app_id, COUNT(*) AS count").
+		Where("app_id IN ? AND status = ? AND last_heartbeat_at > ?", appIDs, models.SessionStatusOnline, cutoff).
+		Group("app_id").Scan(&online).Error; err != nil {
+		return nil, err
+	}
+	stats := make([]AdminAppStats, len(appIDs))
+	index := make(map[string]int, len(appIDs))
+	for i, appID := range appIDs {
+		stats[i].AppID = appID
+		index[appID] = i
+	}
+	for _, row := range users {
+		stats[index[row.AppID]].UserCount = row.Count
+	}
+	for _, row := range online {
+		stats[index[row.AppID]].OnlineCount = row.Count
+	}
+	return stats, nil
 }
 
 // UpdateApp 更新应用字段。
@@ -469,21 +449,6 @@ func (s *AdminAppService) UpdateAppStatus(appID, userID, status string) (int64, 
 	return result.RowsAffected, result.Error
 }
 
-// CountDeleteBlockers 统计阻止删除应用的关联数据。
-func (s *AdminAppService) CountDeleteBlockers(appID string) (AdminAppDeleteBlockers, error) {
-	var blockers AdminAppDeleteBlockers
-	if err := s.db.Model(&models.LicenseUser{}).Where(serviceAppIDScope, appID).Count(&blockers.UserCount).Error; err != nil {
-		return blockers, err
-	}
-	if err := s.db.Model(&models.Card{}).Where(serviceAppIDScope, appID).Count(&blockers.CardCount).Error; err != nil {
-		return blockers, err
-	}
-	if err := s.db.Model(&models.Order{}).Where(serviceAppIDScope, appID).Count(&blockers.OrderCount).Error; err != nil {
-		return blockers, err
-	}
-	return blockers, nil
-}
-
 func deleteAppLinkedRecords(tx *gorm.DB, appID string) error {
 	if tx.Migrator().HasTable(&models.LicenseUser{}) {
 		if err := lockLicenseUsersBeforeSessionMutation(tx, serviceAppIDScope, appID); err != nil {
@@ -507,6 +472,12 @@ func deleteAppLinkedRecords(tx *gorm.DB, appID string) error {
 		&models.UserStorage{},
 		&models.AppVersion{},
 		&models.Session{},
+		&models.CoinSpend{},
+		&models.EnforcementRecord{},
+		&models.RedeemCode{},
+		&models.Entitlement{},
+		&models.Credential{},
+		&models.EndUser{},
 		&models.LicenseUser{},
 		&models.Card{},
 		&models.Product{},
@@ -600,28 +571,6 @@ func (s *AdminAppService) processAppFileCleanupTasksAfterCommit(appID string) {
 			zap.Error(err),
 		)
 	}
-}
-
-// ForceDeleteAppCascade 强制删除应用及关联数据，并返回核心阻断数据摘要。
-func (s *AdminAppService) ForceDeleteAppCascade(app *models.App) (AdminAppDeleteSummary, error) {
-	blockers, err := s.CountDeleteBlockers(app.AppID)
-	if err != nil {
-		return AdminAppDeleteSummary{}, err
-	}
-
-	summary := AdminAppDeleteSummary{
-		AppID:      app.AppID,
-		AppName:    app.Name,
-		UserCount:  blockers.UserCount,
-		CardCount:  blockers.CardCount,
-		OrderCount: blockers.OrderCount,
-	}
-	err = s.deleteAppCascadeTransaction(app)
-	if err != nil {
-		return AdminAppDeleteSummary{}, err
-	}
-	s.processAppFileCleanupTasksAfterCommit(app.AppID)
-	return summary, nil
 }
 
 func (s *AdminAppService) deleteAppCascadeTransaction(app *models.App) error {

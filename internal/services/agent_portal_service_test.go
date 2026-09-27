@@ -33,8 +33,22 @@ func setupAgentPortalServiceTestDB(t *testing.T) *gorm.DB {
 
 	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&models.App{}, &models.Agent{}, &models.LicenseUser{}, &models.Session{}, &models.Card{}, &models.SupplyOrder{}))
+	require.NoError(t, db.AutoMigrate(&models.App{}, &models.Agent{}, &models.LicenseUser{}, &models.Session{}, &models.Card{}, &models.SupplyOrder{}, &models.Order{}, &models.RedeemCode{}))
 	return db
+}
+
+// seedAgentCard issues a card under an order credited to agentID; a non-empty redeemer marks it
+// redeemed by that identity, which makes the identity one of the agent's customers.
+func seedAgentCard(t *testing.T, db *gorm.DB, appID, agentID, cardID, redeemer string) {
+	t.Helper()
+	now := time.Now()
+	order := models.Order{OrderID: "order-" + cardID, OrderNo: "ORD-" + cardID, AppID: appID, AgentID: &agentID, Source: models.OrderSourceWholesale, Status: models.OrderStatusDelivered}
+	require.NoError(t, db.Create(&order).Error)
+	card := models.RedeemCode{RedeemCodeID: cardID, PurchaseID: order.OrderID, AppID: appID, CodeHash: "hash-" + cardID, Kind: models.RedeemCodeKindPaid, CreatedAt: now, ExpiresAt: now.Add(time.Hour)}
+	if redeemer != "" {
+		card.RedeemedByEndUserID, card.RedeemedAt = &redeemer, &now
+	}
+	require.NoError(t, db.Create(&card).Error)
 }
 
 func TestAgentPortalServiceListAuthorizedAppsFiltersAuthorizedAndEnabled(t *testing.T) {
@@ -109,15 +123,11 @@ func TestAgentPortalServiceBuildAppSummariesAggregatesUserCounts(t *testing.T) {
 		require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&app).Error)
 	}
 
-	users := []models.LicenseUser{
-		{UserID: "user-1", AppID: "app-1", AgentID: "agent-1", Username: "u1", LastLoginAt: ptrTime(now)},
-		{UserID: "user-2", AppID: "app-1", AgentID: "agent-1", Username: "u2"},
-		{UserID: "user-3", AppID: "app-2", AgentID: "agent-1", Username: "u3"},
-		{UserID: "user-4", AppID: "app-1", AgentID: "agent-2", Username: "u4"},
-	}
-	for _, user := range users {
-		require.NoError(t, db.Create(&user).Error)
-	}
+	seedAgentCard(t, db, "app-1", "agent-1", "card-1", "user-1")
+	seedAgentCard(t, db, "app-1", "agent-1", "card-2", "user-2")
+	seedAgentCard(t, db, "app-1", "agent-1", "card-unredeemed", "")
+	seedAgentCard(t, db, "app-2", "agent-1", "card-3", "user-3")
+	seedAgentCard(t, db, "app-1", "agent-2", "card-4", "user-4")
 
 	sessions := []models.Session{
 		{SessionID: "session-1", AppID: "app-1", UserID: "user-1", SessionToken: "token-1", Status: models.SessionStatusOnline, LastHeartbeatAt: now.Add(-time.Minute)},
@@ -148,8 +158,8 @@ func TestAgentPortalServiceBuildAppSummariesReturnsErrorWhenAggregateQueryFails(
 	}).Error)
 
 	require.NoError(t, db.Callback().Row().Before("gorm:row").Register("agent-summary-license-user-query-failure", func(tx *gorm.DB) {
-		if tx.Statement.Schema != nil && tx.Statement.Schema.Table == "license_users" {
-			_ = tx.AddError(errors.New("license user aggregate unavailable"))
+		if tx.Statement.Schema != nil && tx.Statement.Schema.Table == "redeem_codes" {
+			_ = tx.AddError(errors.New("customer aggregate unavailable"))
 		}
 	}))
 
@@ -176,12 +186,12 @@ func TestAgentPortalServiceGetDashboardStats(t *testing.T) {
 		require.NoError(t, db.Create(&order).Error)
 	}
 
-	require.NoError(t, db.Create(&models.LicenseUser{UserID: "user-1", AppID: "app-1", AgentID: "agent-1", Username: "u1"}).Error)
-	require.NoError(t, db.Create(&models.LicenseUser{UserID: "user-2", AppID: "app-2", AgentID: "agent-1", Username: "u2"}).Error)
-	require.NoError(t, db.Create(&models.LicenseUser{UserID: "user-3", AppID: "app-3", AgentID: "agent-1", Username: "u3"}).Error)
-	require.NoError(t, db.Create(&models.Card{CardID: "card-1", AppID: "app-1", AgentID: "agent-1", Code: "CARD-1", Type: "month"}).Error)
-	require.NoError(t, db.Create(&models.Card{CardID: "card-2", AppID: "app-2", AgentID: "agent-1", Code: "CARD-2", Type: "month"}).Error)
-	require.NoError(t, db.Create(&models.Card{CardID: "card-3", AppID: "app-1", AgentID: "agent-2", Code: "CARD-3", Type: "month"}).Error)
+	seedAgentCard(t, db, "app-1", "agent-1", "card-1", "user-1")
+	seedAgentCard(t, db, "app-1", "agent-1", "card-1b", "user-1")
+	seedAgentCard(t, db, "app-1", "agent-1", "card-unredeemed", "")
+	seedAgentCard(t, db, "app-2", "agent-1", "card-2", "user-2")
+	seedAgentCard(t, db, "app-3", "agent-1", "card-other-line", "user-3")
+	seedAgentCard(t, db, "app-1", "agent-2", "card-3", "user-9")
 
 	stats, err := service.GetDashboardStats(agent, []string{"app-1", "app-2"}, now)
 	require.NoError(t, err)
@@ -190,8 +200,8 @@ func TestAgentPortalServiceGetDashboardStats(t *testing.T) {
 	require.Equal(t, int64(1), stats.PendingOrders)
 	require.Equal(t, int64(3), stats.CompletedOrders)
 	require.Equal(t, 120.0, stats.MonthSales)
-	require.Equal(t, int64(2), stats.UserCount)
-	require.Equal(t, int64(2), stats.CardCount)
+	require.Equal(t, int64(2), stats.UserCount, "one customer per identity, on the agent's lines only")
+	require.Equal(t, int64(4), stats.CardCount, "every card under the agent's orders, redeemed or not")
 	require.Len(t, stats.RecentOrders, 4)
 	require.Equal(t, "SUP-1", stats.RecentOrders[0].OrderNo)
 }
@@ -250,8 +260,4 @@ func TestAgentPortalServiceDashboardMonthSalesExcludesFutureOrders(t *testing.T)
 	stats, err := service.GetDashboardStats(agent, []string{"app-future"}, now)
 	require.NoError(t, err)
 	require.Zero(t, stats.MonthSales)
-}
-
-func ptrTime(t time.Time) *time.Time {
-	return &t
 }

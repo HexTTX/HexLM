@@ -140,16 +140,11 @@ func (s *LicenseUserManagementService) SyncExhaustedLicenseUsers(appIDs []string
 		return nil
 	}
 
-	affectedUsers, err := s.sessionAuthCacheUsersByIDs(userIDs)
-	if err != nil {
-		return err
-	}
 	if err := s.db.Model(&models.LicenseUser{}).
 		Where(serviceUserIDsScope, userIDs).
 		Update("status", models.UserStatusExpired).Error; err != nil {
 		return err
 	}
-	invalidateSessionAuthUserCaches(affectedUsers)
 	return nil
 }
 
@@ -495,7 +490,6 @@ func isLicenseUserManagementDuplicateError(err error) bool {
 
 // UpdateLicenseUser 更新终端用户并重新加载。
 func (s *LicenseUserManagementService) UpdateLicenseUser(user *models.LicenseUser, updates map[string]interface{}) (*models.LicenseUser, error) {
-	oldUsername := user.Username
 	if len(updates) > 0 {
 		if err := s.db.Model(user).Updates(updates).Error; err != nil {
 			return nil, err
@@ -505,11 +499,6 @@ func (s *LicenseUserManagementService) UpdateLicenseUser(user *models.LicenseUse
 	if err != nil {
 		return nil, err
 	}
-	if licenseUserUpdatesAffectRuntimeAuth(updates) {
-		invalidateSessionAuthUserCache(updatedUser.AppID, updatedUser.UserID)
-	}
-	invalidateClientQueryAccountCache(updatedUser.AppID, oldUsername)
-	invalidateClientQueryAccountCache(updatedUser.AppID, updatedUser.Username)
 	if status, ok := updates["status"].(string); ok && licenseUserStatusShouldRevokeSessions(status) {
 		if err := s.revokeUserSessions([]string{updatedUser.UserID}); err != nil {
 			return nil, err
@@ -571,8 +560,6 @@ func (s *LicenseUserManagementService) GrantTrial(user *models.LicenseUser, time
 	if err != nil {
 		return nil, err
 	}
-	invalidateSessionAuthUserCache(updated.AppID, updated.UserID)
-	invalidateClientQueryAccountCache(updated.AppID, updated.Username)
 	return &updated, nil
 }
 
@@ -599,8 +586,6 @@ func (s *LicenseUserManagementService) DeleteLicenseUser(user *models.LicenseUse
 		return err
 	}
 	deleteSessionTokenCaches(sessionTokens)
-	invalidateSessionAuthUserCache(user.AppID, user.UserID)
-	invalidateClientQueryAccountCache(user.AppID, user.Username)
 	return nil
 }
 
@@ -624,10 +609,6 @@ func (s *LicenseUserManagementService) BatchUpdateLicenseUsers(userIDs []string,
 
 // BatchUpdateLicenseUsersWithCount 批量操作终端用户并返回实际受影响数量。
 func (s *LicenseUserManagementService) BatchUpdateLicenseUsersWithCount(userIDs []string, action string, value int) (int, error) {
-	affectedUsers, err := s.sessionAuthCacheUsersByIDs(userIDs)
-	if err != nil {
-		return 0, err
-	}
 	if isLicenseUserEntitlementAction(action) && value < 0 {
 		return 0, ErrLicenseUserManagementBatchValue
 	}
@@ -635,8 +616,6 @@ func (s *LicenseUserManagementService) BatchUpdateLicenseUsersWithCount(userIDs 
 	if err != nil {
 		return 0, err
 	}
-	invalidateSessionAuthUserCaches(affectedUsers)
-	invalidateClientQueryAccountCaches(affectedUsers)
 	if len(sessionTokens) > 0 {
 		deleteSessionTokenCaches(sessionTokens)
 	}
@@ -743,7 +722,6 @@ func (s *LicenseUserManagementService) AdminUnbindDevice(user *models.LicenseUse
 	user.AdminUnbindCount++
 	user.LastUnbindAt = &now
 	deleteSessionTokenCaches(sessionTokens)
-	invalidateSessionAuthUserCache(user.AppID, user.UserID)
 	return nil
 }
 
@@ -772,7 +750,6 @@ func (s *LicenseUserManagementService) AdminResetPassword(user *models.LicenseUs
 		return err
 	}
 	deleteSessionTokenCaches(sessionTokens)
-	refreshSessionAuthUserCache(s.db, user.AppID, user.UserID)
 	return nil
 }
 
@@ -809,8 +786,6 @@ func (s *LicenseUserManagementService) FreezeLicenseUser(user *models.LicenseUse
 		return err
 	}
 	deleteSessionTokenCaches(sessionTokens)
-	invalidateSessionAuthUserCache(user.AppID, user.UserID)
-	invalidateClientQueryAccountCache(user.AppID, user.Username)
 	return nil
 }
 
@@ -852,8 +827,6 @@ func (s *LicenseUserManagementService) SuspendLicenseUser(user *models.LicenseUs
 		return err
 	}
 	deleteSessionTokenCaches(sessionTokens)
-	invalidateSessionAuthUserCache(user.AppID, user.UserID)
-	invalidateClientQueryAccountCache(user.AppID, user.Username)
 	return nil
 }
 
@@ -893,8 +866,6 @@ func (s *LicenseUserManagementService) UnfreezeLicenseUser(user *models.LicenseU
 	if err != nil {
 		return "", err
 	}
-	refreshSessionAuthUserCache(s.db, updated.AppID, updated.UserID)
-	invalidateClientQueryAccountCache(updated.AppID, updated.Username)
 	return newStatus, nil
 }
 
@@ -958,17 +929,6 @@ func (s *LicenseUserManagementService) batchDeleteUsers(userIDs []string) error 
 	return nil
 }
 
-func (s *LicenseUserManagementService) sessionAuthCacheUsersByIDs(userIDs []string) ([]models.LicenseUser, error) {
-	if len(userIDs) == 0 {
-		return nil, nil
-	}
-	var users []models.LicenseUser
-	if err := s.db.Select("user_id", "app_id", "username").Where(serviceUserIDsScope, userIDs).Find(&users).Error; err != nil {
-		return nil, err
-	}
-	return users, nil
-}
-
 func (s *LicenseUserManagementService) revokeUserSessions(userIDs []string) error {
 	if len(userIDs) == 0 {
 		return nil
@@ -988,15 +948,6 @@ func (s *LicenseUserManagementService) revokeUserSessions(userIDs []string) erro
 	}
 	deleteSessionTokenCaches(sessionTokens)
 	return nil
-}
-
-func licenseUserUpdatesAffectRuntimeAuth(updates map[string]interface{}) bool {
-	for _, key := range []string{"status", "balance_time", "balance_points", "is_permanent", "is_unlimited_points"} {
-		if _, ok := updates[key]; ok {
-			return true
-		}
-	}
-	return false
 }
 
 func licenseUserStatusShouldRevokeSessions(status string) bool {

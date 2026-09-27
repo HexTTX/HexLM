@@ -107,3 +107,12 @@ func getEndUserInTx(tx *gorm.DB, appID, endUserID string) (*models.EndUser, erro
 	}
 	return &endUser, nil
 }
+
+// reachableEndUsers selects the identities of a line that are not under a manual hold, the
+// audience of anything the owner sends to the whole line.
+func reachableEndUsers(db *gorm.DB, appID string) *gorm.DB {
+	held := db.Model(&models.EnforcementRecord{}).Select("end_user_id").
+		Where("app_id = ? AND end_user_id IS NOT NULL AND action = ? AND triggered_by_tag = ? AND status = ?",
+			appID, models.EnforceHold, models.EnforceTagManualHold, models.EnforceStatusActive)
+	return db.Model(&models.EndUser{}).Where("app_id = ? AND end_user_id NOT IN (?)", appID, held)
+}
