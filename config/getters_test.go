@@ -152,3 +152,30 @@ func assertTLSConfigFiles(t *testing.T, configDir string) {
 		t.Fatalf("GetTLSConfig() missing files = %q, %q, %v", cert, key, enabled)
 	}
 }
+
+func TestCardIssueGettersFallBackOutsideTheirBounds(t *testing.T) {
+	preserveConfigGlobals(t)
+	ConfigData = nil
+	if GetTrialCap() != DefaultTrialCap || GetRedeemTTL(false) != DefaultRedeemTTLPaidDays*24*time.Hour || GetRedeemTTL(true) != DefaultRedeemTTLTrialDays*24*time.Hour {
+		t.Fatal("defaults apply without a configuration")
+	}
+
+	ConfigData = DefaultConfig()
+	ConfigData.CardIssue.TrialCap = 50
+	ConfigData.StorePayment = StorePaymentConfig{RedeemTTLPaidDays: 30, RedeemTTLTrialDays: 3}
+	if got := GetTrialCap(); got != 50 {
+		t.Fatalf("GetTrialCap() = %d, want 50", got)
+	}
+	if got := GetRedeemTTL(false); got != 30*24*time.Hour {
+		t.Fatalf("GetRedeemTTL(paid) = %s, want 720h", got)
+	}
+	if got := GetRedeemTTL(true); got != 3*24*time.Hour {
+		t.Fatalf("GetRedeemTTL(trial) = %s, want 72h", got)
+	}
+
+	ConfigData.CardIssue.TrialCap = -1
+	ConfigData.StorePayment = StorePaymentConfig{RedeemTTLPaidDays: 0, RedeemTTLTrialDays: maxRedeemTTLDays + 1}
+	if GetTrialCap() != DefaultTrialCap || GetRedeemTTL(false) != DefaultRedeemTTLPaidDays*24*time.Hour || GetRedeemTTL(true) != DefaultRedeemTTLTrialDays*24*time.Hour {
+		t.Fatal("out-of-range values fall back to the defaults")
+	}
+}

@@ -143,6 +143,16 @@ password:
     require_lower: true
     require_digit: true
     require_special: false
+    # 终端用户口令的 Argon2id 内存（MiB，8-1024）与迭代次数（1-10）；缺省或越界取 32 与 3。
+    kdf_memory: 32
+    kdf_time: 3
+# 试用卡发放上限：一条软件线同时在外、未兑换未吊销未过期的试用卡张数；缺省或越界取 200。
+card_issue:
+    trial_cap: 200
+# 兑换期限：卡从发出到必须兑换的天数，逾期作废；缺省或越界时付费卡取 90、试用卡取 7。
+store_payment:
+    redeem_ttl_paid_days: 90
+    redeem_ttl_trial_days: 7
 # 首次安装时通过安装向导设置管理员账号
 # 此处配置仅用于首次初始化，安装后请删除
 admin:

@@ -24,11 +24,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/gin-gonic/gin"
-	"go.uber.org/zap"
 	"hexlm/database/models"
 	"hexlm/internal/kit"
 	"hexlm/internal/services"
+
+	"github.com/gin-gonic/gin"
+	"go.uber.org/zap"
 )
 
 // SupplyOrderListResponse 供货订单列表响应
@@ -45,6 +46,7 @@ const (
 	supplyOrderSnapshotReviewError     = "订单快照待核对，请先修复或取消订单"
 	supplyOrderCannotCancelError       = "只能取消待处理或快照待核对的失败订单"
 	supplyOrderCannotDeleteError       = "只能删除待处理或失败的订单"
+	supplyOrderUnissuableError         = "这个商品发不成卡：一张卡只发时长或点数，且不发无限点数"
 )
 
 // GetSupplyOrders 获取供货订单列表
@@ -70,6 +72,9 @@ func GetSupplyOrders(c *gin.Context) {
 		Status:  status,
 		Keyword: keyword,
 	}, page, pageSize)
+	if err == nil {
+		err = serviceProvider().AdminSupplyOrder().AttachLiveCards(result.Items, time.Now())
+	}
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "获取供货订单列表失败"})
 		return
@@ -112,8 +117,13 @@ func GetSupplyOrder(c *gin.Context) {
 		c.JSON(http.StatusNotFound, gin.H{"error": supplyOrderNotFoundError})
 		return
 	}
+	orders := []models.SupplyOrder{*order}
+	if err := serviceProvider().AdminSupplyOrder().AttachLiveCards(orders, time.Now()); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "获取供货订单失败"})
+		return
+	}
 
-	c.JSON(http.StatusOK, *order)
+	c.JSON(http.StatusOK, orders[0])
 }
 
 // CreateSupplyOrderRequest 创建供货订单请求
@@ -298,13 +308,7 @@ func ProcessSupplyOrder(c *gin.Context) {
 		return
 	}
 
-	cards, err := generateSupplyCardCodes(order.Quantity)
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "生成卡密失败"})
-		return
-	}
-
-	cards, err = supplyOrderService.ProcessSupplyOrder(order, cards, time.Now())
+	cards, err := supplyOrderService.ProcessSupplyOrder(order, time.Now())
 	if err != nil {
 		writeProcessSupplyOrderError(c, err)
 		return
@@ -345,18 +349,6 @@ func validateProcessSupplyOrder(c *gin.Context, order *models.SupplyOrder) bool 
 	return true
 }
 
-func generateSupplyCardCodes(quantity int) ([]string, error) {
-	cards := make([]string, quantity)
-	for index := range cards {
-		cardCode, err := generateSupplyCardCode()
-		if err != nil {
-			return nil, err
-		}
-		cards[index] = cardCode
-	}
-	return cards, nil
-}
-
 func writeProcessSupplyOrderError(c *gin.Context, err error) {
 	if errors.Is(err, services.ErrSupplyOrderQuantityExceeded) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": supplyOrderQuantityValidationError})
@@ -368,6 +360,10 @@ func writeProcessSupplyOrderError(c *gin.Context, err error) {
 	}
 	if errors.Is(err, services.ErrSupplyOrderSnapshotNotReady) || isProductCardContractError(err) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": supplyOrderSnapshotInvalidError})
+		return
+	}
+	if errors.Is(err, services.ErrItemCodeInvalid) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": supplyOrderUnissuableError})
 		return
 	}
 	c.JSON(http.StatusInternalServerError, gin.H{"error": "生成卡密失败"})
@@ -539,14 +535,4 @@ func RetrySupplyOrder(c *gin.Context) {
 		Detail:   "重试供货订单: " + order.OrderNo,
 	})
 	c.JSON(http.StatusOK, gin.H{"message": "已重新加入处理队列"})
-}
-
-// generateSupplyCardCode 生成供货卡密码
-func generateSupplyCardCode() (string, error) {
-	hexCode, err := generateRandomHex(8)
-	if err != nil {
-		return "", err
-	}
-	code := strings.ToUpper(hexCode)
-	return fmt.Sprintf("%s-%s-%s-%s", code[0:4], code[4:8], code[8:12], code[12:16]), nil
 }

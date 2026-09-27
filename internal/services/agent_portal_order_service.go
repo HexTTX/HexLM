@@ -19,6 +19,7 @@ package services
 import (
 	"context"
 	"errors"
+	"time"
 
 	"hexlm/database/models"
 	"hexlm/internal/kit"
@@ -85,6 +86,12 @@ type AgentPortalOrderService struct {
 func NewAgentPortalOrderService(db ...*gorm.DB) *AgentPortalOrderService {
 	selectedDB := selectServiceDB(db...)
 	return &AgentPortalOrderService{db: selectedDB}
+}
+
+// AttachLiveCards fills each supply order with the numbers of its cards that can still be
+// redeemed. The agent bought them, so this is their order page.
+func (s *AgentPortalOrderService) AttachLiveCards(orders []models.SupplyOrder, now time.Time) error {
+	return attachLiveSupplyCards(s.db, orders, now)
 }
 
 // WithContext returns an immutable request-scoped service instance.

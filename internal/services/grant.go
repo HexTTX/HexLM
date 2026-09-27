@@ -52,9 +52,12 @@ var timeTiers = map[string]struct {
 	models.TimeTierLife:   {0, 6},
 }
 
+// coinTierCustom is the COIN tier for an arbitrary coin count.
+const coinTierCustom = "Coin-Cstm"
+
 // COIN tiers; every one of them carries its coin count in the item code.
 var coinTiers = map[string]bool{
-	"Coin-Cstm": true, "King": true, "Star": true, "Diam": true, "Plat": true, "Gold": true, "Silv": true,
+	coinTierCustom: true, "King": true, "Star": true, "Diam": true, "Plat": true, "Gold": true, "Silv": true,
 }
 
 const maxGrantAmount = int64(1) << 40

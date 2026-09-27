@@ -1426,32 +1426,50 @@ func addShopOrderCardResponse(c *gin.Context, db *gorm.DB, order *models.Order, 
 		response[shopResponseFulfillment] = models.OrderFulfillmentStatusManualReview
 		return true
 	}
-	var card models.Card
-	err := db.Where("card_id = ? AND app_id = ? AND source_fulfillment_id = ?", *fulfillment.CardID, order.AppID, fulfillment.FulfillmentID).First(&card).Error
-	if err == nil {
-		addShopOrderCardDetails(response, &card)
-		return true
-	}
-	if errors.Is(err, gorm.ErrRecordNotFound) {
+	card, err := services.NewOrderRedeemCodeService(db).FindInPurchase(order.AppID, order.OrderID, *fulfillment.CardID)
+	if errors.Is(err, services.ErrRedeemCodeNotFound) {
 		response[shopResponseFulfillment] = models.OrderFulfillmentStatusManualReview
 		return true
 	}
-	writeShopOrderTemporarilyUnavailable(c)
-	return false
+	if err != nil {
+		writeShopOrderTemporarilyUnavailable(c)
+		return false
+	}
+	if err := addShopOrderCardDetails(response, order, card, time.Now()); err != nil {
+		writeShopOrderTemporarilyUnavailable(c)
+		return false
+	}
+	return true
 }
 
-func addShopOrderCardDetails(response gin.H, card *models.Card) {
-	response["card_code"] = card.Code
-	response["card_status"] = card.Status
-	response["card_expires_at"] = formatTime(card.ExpiresAt)
-	response["card_usage_type"] = card.UsageType
-	response["card"] = gin.H{
-		"id": card.CardID, "code": card.Code, "usage_type": card.UsageType,
-		"type": card.Type, "time_value": card.TimeValue, "points_value": card.PointsValue,
-		"is_permanent": card.IsPermanent, "is_unlimited_points": card.IsUnlimitedPoints,
-		"unbind_quota": card.UnbindQuota, "status": card.Status,
-		shopResponseExpiresAt: formatTime(card.ExpiresAt),
+// addShopOrderCardDetails describes the order's card. The number is derived only while the card
+// can still be redeemed; once it is redeemed, revoked or past its deadline it is not shown again.
+func addShopOrderCardDetails(response gin.H, order *models.Order, card *models.RedeemCode, now time.Time) error {
+	state := services.RedeemCodeState(card, now)
+	code := ""
+	if state == services.RedeemCodeStateUnused {
+		derived, err := kit.DeriveCardCode(card.RedeemCodeID)
+		if err != nil {
+			return err
+		}
+		code = derived
 	}
+	response["card_status"] = state
+	response["card_expires_at"] = formatTime(&card.ExpiresAt)
+	response["card_usage_type"] = order.CardUsageType
+	details := gin.H{
+		"id": card.RedeemCodeID, "usage_type": order.CardUsageType,
+		"type": order.ProductType, "time_value": order.TimeValue, "points_value": order.PointsValue,
+		"is_permanent": order.IsPermanent, "is_unlimited_points": order.IsUnlimitedPoints,
+		"unbind_quota": order.UnbindQuota, "status": state,
+		shopResponseExpiresAt: formatTime(&card.ExpiresAt),
+	}
+	if code != "" {
+		response["card_code"] = code
+		details["code"] = code
+	}
+	response["card"] = details
+	return nil
 }
 
 func shopNotificationResponseBucket(eventType string) (string, bool) {

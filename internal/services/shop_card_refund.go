@@ -279,7 +279,7 @@ func (s *ShopCardRefundService) prepareRefundWithCard(tx *gorm.DB, order *models
 	if err := validateRefundableFulfillmentCard(order, lockedTask, card); err != nil {
 		return err
 	}
-	if err := disableRefundFulfillmentCard(tx, card); err != nil {
+	if err := revokeRefundFulfillmentCard(tx, card); err != nil {
 		return err
 	}
 	if lockedTask.Status != models.OrderFulfillmentStatusDelivered && lockedTask.Status != models.OrderFulfillmentStatusRevoking {
@@ -288,39 +288,42 @@ func (s *ShopCardRefundService) prepareRefundWithCard(tx *gorm.DB, order *models
 	return transitionShopOrderRefunding(tx, order, refund, lockedTask, models.OrderFulfillmentStatusRevoking)
 }
 
-func lockRefundFulfillmentCard(tx *gorm.DB, task *models.OrderFulfillment) (*models.Card, *models.OrderFulfillment, error) {
-	var card models.Card
-	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("card_id = ?", *task.CardID).First(&card).Error; err != nil {
+func lockRefundFulfillmentCard(tx *gorm.DB, task *models.OrderFulfillment) (*models.RedeemCode, *models.OrderFulfillment, error) {
+	var card models.RedeemCode
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("redeem_code_id = ?", *task.CardID).First(&card).Error; err != nil {
 		return nil, nil, ErrShopRefundEvidence
 	}
 	var lockedTask models.OrderFulfillment
 	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("fulfillment_id = ?", task.FulfillmentID).First(&lockedTask).Error; err != nil {
 		return nil, nil, err
 	}
-	if lockedTask.CardID == nil || strings.TrimSpace(*lockedTask.CardID) != card.CardID {
+	if lockedTask.CardID == nil || strings.TrimSpace(*lockedTask.CardID) != card.RedeemCodeID {
 		return nil, nil, ErrShopRefundEvidence
 	}
 	return &card, &lockedTask, nil
 }
 
-func validateRefundableFulfillmentCard(order *models.Order, task *models.OrderFulfillment, card *models.Card) error {
-	if card.AppID != order.AppID || card.SourceFulfillmentID == nil || *card.SourceFulfillmentID != task.FulfillmentID {
+// validateRefundableFulfillmentCard allows a refund while the order's card is unredeemed. A card
+// past its redemption deadline is refundable too: it was paid for and can no longer be used.
+func validateRefundableFulfillmentCard(order *models.Order, task *models.OrderFulfillment, card *models.RedeemCode) error {
+	if card.AppID != order.AppID || card.PurchaseID != order.OrderID {
 		return ErrShopRefundEvidence
 	}
-	if order.Status == models.OrderStatusCompleted || card.Status == models.CardStatusBound || card.Status == models.CardStatusRecharged {
+	if order.Status == models.OrderStatusCompleted || card.RedeemedAt != nil {
 		return ErrShopRefundCardConsumed
 	}
-	if card.Status == models.CardStatusExpired {
-		return ErrRefundNotEligible
-	}
-	if card.Status != models.CardStatusUnused {
+	if card.RevokedAt != nil {
 		return ErrShopRefundEvidence
 	}
 	return nil
 }
 
-func disableRefundFulfillmentCard(tx *gorm.DB, card *models.Card) error {
-	result := tx.Model(&models.Card{}).Where("card_id = ? AND status = ?", card.CardID, models.CardStatusUnused).Update("status", models.CardStatusDisabled)
+// revokeRefundFulfillmentCard revokes the card as the refund is requested, so nobody can redeem
+// it while the money is on its way back.
+func revokeRefundFulfillmentCard(tx *gorm.DB, card *models.RedeemCode) error {
+	result := tx.Model(&models.RedeemCode{}).
+		Where("redeem_code_id = ? AND redeemed_at IS NULL AND revoked_at IS NULL", card.RedeemCodeID).
+		Update("revoked_at", time.Now())
 	if result.Error != nil {
 		return result.Error
 	}
@@ -423,6 +426,12 @@ func validateLegacyShopRefundEvidence(tx *gorm.DB, order *models.Order) error {
 	}
 	var cardCount int64
 	if err := tx.Model(&models.Card{}).Where("app_id = ? AND (batch_no = ? OR source_fulfillment_id IN (SELECT fulfillment_id FROM order_fulfillments WHERE order_id = ?))", order.AppID, order.OrderNo, order.OrderID).Count(&cardCount).Error; err != nil {
+		return err
+	}
+	if cardCount != 0 {
+		return ErrShopRefundEvidence
+	}
+	if err := tx.Model(&models.RedeemCode{}).Where("app_id = ? AND purchase_id = ?", order.AppID, order.OrderID).Count(&cardCount).Error; err != nil {
 		return err
 	}
 	if cardCount != 0 {
@@ -924,26 +933,21 @@ func validateShopRefundFulfillmentReady(db *gorm.DB, refund *models.Refund, task
 	if task.Status != models.OrderFulfillmentStatusRevoking || task.CardID == nil {
 		return ErrShopRefundEvidence
 	}
-	return disableAndValidateShopRefundCard(db, *task.CardID)
+	return revokeAndValidateShopRefundCard(db, *task.CardID)
 }
 
-func disableAndValidateShopRefundCard(db *gorm.DB, cardID string) error {
-	var card models.Card
-	if err := db.Clauses(clause.Locking{Strength: "UPDATE"}).Where("card_id = ?", cardID).First(&card).Error; err != nil {
+// revokeAndValidateShopRefundCard makes sure the order's card is revoked and unredeemed before the
+// refund goes to the payment platform.
+func revokeAndValidateShopRefundCard(db *gorm.DB, redeemCodeID string) error {
+	var card models.RedeemCode
+	if err := db.Clauses(clause.Locking{Strength: "UPDATE"}).Where("redeem_code_id = ?", redeemCodeID).First(&card).Error; err != nil {
 		return err
 	}
-	if card.Status == models.CardStatusUnused {
-		result := db.Model(&models.Card{}).Where("card_id = ? AND status = ?", card.CardID, models.CardStatusUnused).Update("status", models.CardStatusDisabled)
-		if result.Error != nil {
-			return result.Error
-		}
-		if result.RowsAffected != 1 {
-			return ErrShopRefundCardConsumed
-		}
-		card.Status = models.CardStatusDisabled
-	}
-	if card.Status != models.CardStatusDisabled {
+	if card.RedeemedAt != nil {
 		return ErrShopRefundCardConsumed
+	}
+	if card.RevokedAt == nil {
+		return revokeRefundFulfillmentCard(db, &card)
 	}
 	return nil
 }

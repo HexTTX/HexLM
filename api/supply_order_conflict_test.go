@@ -47,7 +47,7 @@ func setupSupplyOrderConflictAPITest(t *testing.T) *gorm.DB {
 
 	db, err := gorm.Open(sqlite.Open("file:"+strings.NewReplacer("/", "_", " ", "_").Replace(t.Name())+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&models.Agent{}, &models.App{}, &models.Product{}, &models.SupplyOrder{}, &models.BalanceLog{}, &models.Card{}, &models.AgentAuditRecord{}, &models.OperationLog{}))
+	require.NoError(t, db.AutoMigrate(&models.Agent{}, &models.App{}, &models.Product{}, &models.SupplyOrder{}, &models.BalanceLog{}, &models.Card{}, &models.AgentAuditRecord{}, &models.OperationLog{}, &models.Order{}, &models.RedeemCode{}))
 	core.DB = db
 
 	t.Cleanup(func() {

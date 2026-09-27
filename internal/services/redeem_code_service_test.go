@@ -281,3 +281,50 @@ func TestRedeemHoldsUnderConcurrency(t *testing.T) {
 	require.NoError(t, db.Model(&models.Entitlement{}).Where("expires_at IS NOT NULL").Count(&granted).Error)
 	require.EqualValues(t, 1, granted, "exactly one identity got the time")
 }
+
+func TestRedeemCodeStateAndLiveCodesFollowTheCard(t *testing.T) {
+	db := setupIdentityServiceTestDB(t)
+	service := newRedeemTestService(db)
+	user := newOAuthIdentity(t, db, "line-1").EndUser.EndUserID
+	live := mintOne(t, service, "p-month", models.RedeemCodeKindPaid)
+	redeemed := mintOne(t, service, "p-month", models.RedeemCodeKindPaid)
+	revoked := mintOne(t, service, "p-coins", models.RedeemCodeKindPaid)
+	_, err := service.Redeem(RedeemInput{AppID: "line-1", Code: redeemed.Code, EndUserID: user, Now: identityTestNow})
+	require.NoError(t, err)
+	_, err = service.RevokeByCode("line-1", revoked.Code, identityTestNow)
+	require.NoError(t, err)
+
+	for id, want := range map[string]string{
+		live.RedeemCodeID: RedeemCodeStateUnused, redeemed.RedeemCodeID: RedeemCodeStateRedeemed, revoked.RedeemCodeID: RedeemCodeStateRevoked,
+	} {
+		card, err := service.Get(id)
+		require.NoError(t, err)
+		require.Equal(t, want, RedeemCodeState(card, identityTestNow))
+	}
+	card, err := service.FindInPurchase("line-1", "p-month", live.RedeemCodeID)
+	require.NoError(t, err)
+	require.Equal(t, RedeemCodeStateExpired, RedeemCodeState(card, daysAfter(identityTestNow, 90)))
+	_, err = service.FindInPurchase("line-1", "p-coins", live.RedeemCodeID)
+	require.ErrorIs(t, err, ErrRedeemCodeNotFound, "a card is only found under its own order")
+	_, err = service.Get("missing")
+	require.ErrorIs(t, err, ErrRedeemCodeNotFound)
+
+	codes, err := service.LiveCodesByPurchase("line-1", []string{"p-month", "p-coins"}, identityTestNow)
+	require.NoError(t, err)
+	require.Equal(t, map[string][]string{"p-month": {live.Code}}, codes)
+	codes, err = service.LiveCodesByPurchase("line-2", []string{"p-month"}, identityTestNow)
+	require.NoError(t, err)
+	require.Empty(t, codes)
+}
+
+func TestRevokeUnredeemedCardsNeedsNoGrant(t *testing.T) {
+	db := setupIdentityServiceTestDB(t)
+	service := newRedeemTestService(db)
+	orphan := mintOne(t, service, "p-unknown", models.RedeemCodeKindPaid)
+
+	result, err := service.RevokeBatch("line-1", "p-unknown", identityTestNow)
+	require.NoError(t, err, "nothing was redeemed, so there is nothing to take back")
+	require.Equal(t, RevokeResult{Revoked: 1}, *result)
+	_, err = service.Reveal("line-1", orphan.RedeemCodeID, identityTestNow)
+	require.ErrorIs(t, err, ErrRedeemCodeRevoked)
+}

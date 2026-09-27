@@ -128,7 +128,16 @@ MySQL 和 PostgreSQL Docker Compose 默认启动 Redis，并设置 `REDIS_ENABLE
 
 运行配置文件中的 `password.bcrypt_cost` 控制新生成账号、密保答案和商城查询密码的 bcrypt cost，默认值为 10。bcrypt 哈希自带 cost，修改配置不会使历史哈希失效。
 
+终端用户口令用 Argon2id：`password.kdf_memory` 是每次哈希占用的内存（MiB，8 到 1024，默认 32），`password.kdf_time` 是迭代次数（1 到 10，默认 3），越界取默认值。改了参数之后，旧哈希在用户下次登录校验通过时按新参数重算。
+
 `audit_log.retention_days` 和 `audit_log.cleanup_interval` 控制数据库登录/注册审计日志清理；两者也可用上表中的环境变量覆盖。保留窗口应先按部署的审计与合规要求确定。
+
+## 卡密发放
+
+- `card_issue.trial_cap`：一条软件线同时在外的试用卡上限，只数没兑换、没吊销、没过兑换期限的，默认 200。发试用卡时超过上限即拒绝。
+- `store_payment.redeem_ttl_paid_days` 与 `store_payment.redeem_ttl_trial_days`：卡从发出到必须兑换的天数，逾期作废，默认付费卡 90 天、试用卡 7 天。
+
+三项缺省或越界时都取默认值。
 
 ## 安全预检
 

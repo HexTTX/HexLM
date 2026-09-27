@@ -35,7 +35,7 @@ func setupShopCardRefundTestDB(t *testing.T) *gorm.DB {
 	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
 	require.NoError(t, db.AutoMigrate(
-		&models.App{}, &models.Order{}, &models.Refund{}, &models.OrderFulfillment{}, &models.Card{},
+		&models.App{}, &models.Order{}, &models.Refund{}, &models.OrderFulfillment{}, &models.Card{}, &models.RedeemCode{},
 		&models.OrderAuditLog{}, &models.ShopNotificationDelivery{}, &models.ShopNotificationDeliverySequence{}, &models.RefundReconciliationCase{}, &models.PaymentChannel{},
 		&models.WebhookChannel{}, &models.WebhookDelivery{},
 	))
@@ -53,7 +53,7 @@ func TestShopCardRefundSuccessSettlesFrozenFactsAndNotification(t *testing.T) {
 	require.NoError(t, db.Create(&order).Error)
 	fulfillment := models.OrderFulfillment{FulfillmentID: "refund-success-fulfillment", AppID: app.AppID, OrderID: order.OrderID, OrderNo: order.OrderNo, Status: models.OrderFulfillmentStatusDelivered, CardID: strPtr("refund-success-card")}
 	require.NoError(t, db.Create(&fulfillment).Error)
-	require.NoError(t, db.Create(&models.Card{CardID: "refund-success-card", AppID: app.AppID, Code: "REFUND-SUCCESS-CARD", Type: models.ProductTypeTime, Status: models.CardStatusUnused, Source: "shop", SourceFulfillmentID: &fulfillment.FulfillmentID}).Error)
+	seedShopOrderCard(t, db, "refund-success-card", app.AppID, order.OrderID, RedeemCodeStateUnused)
 	service := NewRefundRetryService(db)
 	refund, err := service.RequestRefund(order.OrderID, 10, "customer request", "admin")
 	require.NoError(t, err)
@@ -87,9 +87,8 @@ func TestShopCardRefundRequestFreezesUnusedCardAndIsIdempotent(t *testing.T) {
 	require.NoError(t, db.Create(&order).Error)
 	fulfillment := models.OrderFulfillment{FulfillmentID: "refund-shop-fulfillment", AppID: app.AppID, OrderID: order.OrderID, OrderNo: order.OrderNo, Status: models.OrderFulfillmentStatusDelivered}
 	require.NoError(t, db.Create(&fulfillment).Error)
-	card := models.Card{CardID: "refund-shop-card", AppID: app.AppID, Code: "REFUND-SHOP-CARD", Type: models.ProductTypeTime, Status: models.CardStatusUnused, Source: "shop", SourceFulfillmentID: &fulfillment.FulfillmentID}
-	require.NoError(t, db.Create(&card).Error)
-	require.NoError(t, db.Model(&models.OrderFulfillment{}).Where("fulfillment_id = ?", fulfillment.FulfillmentID).Update("card_id", card.CardID).Error)
+	card := seedShopOrderCard(t, db, "refund-shop-card", app.AppID, order.OrderID, RedeemCodeStateUnused)
+	require.NoError(t, db.Model(&models.OrderFulfillment{}).Where("fulfillment_id = ?", fulfillment.FulfillmentID).Update("card_id", card.RedeemCodeID).Error)
 
 	service := NewRefundRetryService(db)
 	refund, err := service.RequestRefund(order.OrderID, 12.34, "customer request", "admin")
@@ -101,9 +100,9 @@ func TestShopCardRefundRequestFreezesUnusedCardAndIsIdempotent(t *testing.T) {
 	var storedOrder models.Order
 	require.NoError(t, db.First(&storedOrder, "order_id = ?", order.OrderID).Error)
 	require.Equal(t, models.OrderStatusRefunding, storedOrder.Status)
-	var storedCard models.Card
-	require.NoError(t, db.First(&storedCard, "card_id = ?", card.CardID).Error)
-	require.Equal(t, models.CardStatusDisabled, storedCard.Status)
+	var storedCard models.RedeemCode
+	require.NoError(t, db.First(&storedCard, "redeem_code_id = ?", card.RedeemCodeID).Error)
+	require.NotNil(t, storedCard.RevokedAt, "nobody can redeem the card while the money goes back")
 	var storedTask models.OrderFulfillment
 	require.NoError(t, db.First(&storedTask, "fulfillment_id = ?", fulfillment.FulfillmentID).Error)
 	require.Equal(t, models.OrderFulfillmentStatusRevoking, storedTask.Status)
@@ -125,7 +124,7 @@ func TestShopCardRefundRejectsPartialAmountAndConsumedCardWithoutMutation(t *tes
 	require.NoError(t, db.Create(&order).Error)
 	fulfillment := models.OrderFulfillment{FulfillmentID: "refund-shop-partial-fulfillment", AppID: app.AppID, OrderID: order.OrderID, OrderNo: order.OrderNo, Status: models.OrderFulfillmentStatusDelivered, CardID: strPtr("refund-shop-partial-card")}
 	require.NoError(t, db.Create(&fulfillment).Error)
-	require.NoError(t, db.Create(&models.Card{CardID: "refund-shop-partial-card", AppID: app.AppID, Code: "REFUND-PARTIAL-CARD", Type: models.ProductTypeTime, Status: models.CardStatusBound, Source: "shop", SourceFulfillmentID: &fulfillment.FulfillmentID}).Error)
+	seedShopOrderCard(t, db, "refund-shop-partial-card", app.AppID, order.OrderID, RedeemCodeStateRedeemed)
 
 	service := NewRefundRetryService(db)
 	_, err := service.RequestRefund(order.OrderID, 9.99, "partial", "admin")
@@ -279,9 +278,9 @@ func TestShopCardRefundRequestRejectsActiveApplicationClaimWithoutMutation(t *te
 	var refundCount int64
 	require.NoError(t, db.Model(&models.Refund{}).Where("app_id = ?", app.AppID).Count(&refundCount).Error)
 	require.Zero(t, refundCount)
-	var storedCard models.Card
-	require.NoError(t, db.First(&storedCard, "card_id = ?", app.AppID+"-card").Error)
-	require.Equal(t, models.CardStatusUnused, storedCard.Status)
+	var storedCard models.RedeemCode
+	require.NoError(t, db.First(&storedCard, "redeem_code_id = ?", app.AppID+"-card").Error)
+	require.Nil(t, storedCard.RevokedAt)
 }
 
 func TestShopCardRefundRequestRejectsApplicationClaimWithoutExpiry(t *testing.T) {
@@ -498,6 +497,28 @@ func seedShopRefundLifecycleOrder(t *testing.T, db *gorm.DB, appID, lifecycleSta
 	require.NoError(t, db.Create(order).Error)
 	fulfillment := &models.OrderFulfillment{FulfillmentID: appID + "-fulfillment", AppID: app.AppID, OrderID: order.OrderID, OrderNo: order.OrderNo, Status: models.OrderFulfillmentStatusDelivered, CardID: strPtr(appID + "-card")}
 	require.NoError(t, db.Create(fulfillment).Error)
-	require.NoError(t, db.Create(&models.Card{CardID: appID + "-card", AppID: app.AppID, Code: appID + "-card-code", Type: models.ProductTypeTime, Status: models.CardStatusUnused, Source: "shop", SourceFulfillmentID: &fulfillment.FulfillmentID}).Error)
+	seedShopOrderCard(t, db, appID+"-card", app.AppID, order.OrderID, RedeemCodeStateUnused)
 	return app, order
+}
+
+// seedShopOrderCard stands in for the card fulfillment issued to an order; state says whether it
+// has been redeemed, revoked or run past its deadline since.
+func seedShopOrderCard(t *testing.T, db *gorm.DB, redeemCodeID, appID, orderID, state string) models.RedeemCode {
+	t.Helper()
+	now := time.Now()
+	card := models.RedeemCode{
+		RedeemCodeID: redeemCodeID, PurchaseID: orderID, AppID: appID, CodeHash: "hash-" + redeemCodeID,
+		Kind: models.RedeemCodeKindPaid, CreatedAt: now, ExpiresAt: now.Add(24 * time.Hour),
+	}
+	switch state {
+	case RedeemCodeStateRedeemed:
+		redeemer := "end-user"
+		card.RedeemedByEndUserID, card.RedeemedAt = &redeemer, &now
+	case RedeemCodeStateRevoked:
+		card.RevokedAt = &now
+	case RedeemCodeStateExpired:
+		card.ExpiresAt = now.Add(-time.Hour)
+	}
+	require.NoError(t, db.Create(&card).Error)
+	return card
 }

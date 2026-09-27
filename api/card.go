@@ -24,14 +24,15 @@ import (
 	"strings"
 	"time"
 
-	"github.com/gin-gonic/gin"
-	"github.com/google/uuid"
-	"go.uber.org/zap"
-	"gorm.io/gorm"
 	"hexlm/database/models"
 	"hexlm/internal/kit"
 	"hexlm/internal/middleware"
 	"hexlm/internal/services"
+
+	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
+	"go.uber.org/zap"
+	"gorm.io/gorm"
 )
 
 // CardListResponse 卡密列表响应
@@ -198,10 +199,12 @@ type revealShopCardCodeRequest struct {
 	Purpose string `json:"purpose"`
 }
 
-// RevealShopCardCode exposes one shop-issued code only after an explicit,
-// auditable administrator action. Listing endpoints never return that value.
+// RevealShopCardCode derives the number of a shop order's card after an explicit, audited
+// administrator action. Listings never carry it, and only a card that can still be redeemed has a
+// number to show.
 func RevealShopCardCode(c *gin.Context) {
-	card, err := serviceProvider().AdminCard().GetCardByID(c.Param("id"))
+	cards := serviceProvider().RedeemCodes()
+	card, err := cards.Get(c.Param("id"))
 	if err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "卡密不存在"})
 		return
@@ -210,8 +213,14 @@ func RevealShopCardCode(c *gin.Context) {
 		c.JSON(http.StatusForbidden, gin.H{"error": "无权访问此卡密"})
 		return
 	}
-	if card.Source != "shop" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "仅商城来源卡密需要单独查看"})
+	order, err := serviceProvider().Order().GetOrderByID(card.PurchaseID)
+	if err != nil || order.AppID != card.AppID || (order.Source != "shop" && order.ShopContractVersion <= 0) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "仅商城订单的卡密可以在这里查看"})
+		return
+	}
+	code, err := cards.Reveal(card.AppID, card.RedeemCodeID, time.Now())
+	if err != nil {
+		writeRevealShopCardError(c, err)
 		return
 	}
 	var request revealShopCardCodeRequest
@@ -223,12 +232,27 @@ func RevealShopCardCode(c *gin.Context) {
 		detail = "复制商城来源卡密"
 	}
 	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
-		AppID: card.AppID, Module: "card", Action: action, TargetID: card.CardID, Detail: detail,
+		AppID: card.AppID, Module: "card", Action: action, TargetID: card.RedeemCodeID, Detail: detail,
 	})
 	c.Header("Cache-Control", "no-store")
 	c.Header("Pragma", "no-cache")
 	c.Header("Referrer-Policy", "no-referrer")
-	c.JSON(http.StatusOK, gin.H{"code": card.Code})
+	c.JSON(http.StatusOK, gin.H{"code": code})
+}
+
+func writeRevealShopCardError(c *gin.Context, err error) {
+	switch {
+	case errors.Is(err, services.ErrRedeemCodeRedeemed):
+		c.JSON(http.StatusConflict, gin.H{"error": "卡密已兑换，不再显示卡号"})
+	case errors.Is(err, services.ErrRedeemCodeRevoked):
+		c.JSON(http.StatusConflict, gin.H{"error": "卡密已吊销，不再显示卡号"})
+	case errors.Is(err, services.ErrRedeemCodeExpired):
+		c.JSON(http.StatusConflict, gin.H{"error": "卡密已过兑换期限，不再显示卡号"})
+	case errors.Is(err, services.ErrRedeemCodeNotFound):
+		c.JSON(http.StatusNotFound, gin.H{"error": "卡密不存在"})
+	default:
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "读取卡密失败"})
+	}
 }
 
 // GetCardStats 获取卡密统计

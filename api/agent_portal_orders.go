@@ -21,6 +21,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"hexlm/database/models"
 	"hexlm/internal/kit"
@@ -171,6 +172,9 @@ func GetAgentSupplyOrders(c *gin.Context) {
 		Status:  status,
 		Keyword: keyword,
 	}, page, pageSize)
+	if err == nil {
+		err = serviceProvider().AgentPortalOrder().AttachLiveCards(result.Items, time.Now())
+	}
 	if err != nil {
 		kit.Logger.Error("获取代理供货订单失败",
 			zap.String("agent_id", agent.AgentID),

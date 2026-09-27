@@ -58,7 +58,7 @@ func setupShopCheckoutSecurityTestDB(t *testing.T) *gorm.DB {
 	require.NoError(t, db.AutoMigrate(
 		&models.App{}, &models.Product{}, &models.PaymentChannel{}, &models.Order{},
 		&models.PaymentLimitBucket{}, &models.PaymentLimitReservation{}, &models.Promotion{}, &models.PromotionUsage{},
-		&models.ShopOrderAccess{}, &models.ShopOrderSession{}, &models.OrderFulfillment{}, &models.Card{}, &models.ShopNotificationDelivery{}, &models.ShopNotificationDeliverySequence{},
+		&models.ShopOrderAccess{}, &models.ShopOrderSession{}, &models.OrderFulfillment{}, &models.Card{}, &models.RedeemCode{}, &models.ShopNotificationDelivery{}, &models.ShopNotificationDeliverySequence{},
 		&models.ShopOrderPasswordFailure{},
 	))
 	core.DB = db
@@ -514,10 +514,10 @@ func TestShopOrderStatusRequiresBearerSessionAndReturnsDeliveredCard(t *testing.
 	require.NoError(t, db.Create(order).Error)
 	require.NoError(t, db.Create(&models.ShopOrderAccess{OrderID: order.OrderID, AppID: order.AppID, EmailCiphertext: "cipher", EmailDigest: "digest", EmailPreview: "b***@example.com", QueryPasswordHash: "hash"}).Error)
 	fulfillmentID := "checkout-status-fulfillment"
-	card := &models.Card{CardID: "checkout-status-card", AppID: order.AppID, Code: "SHOP-CARD-SECRET", Type: models.ProductTypeTime, UsageType: models.CardUsageLogin, TimeValue: 43200, Status: models.CardStatusUnused, SourceFulfillmentID: &fulfillmentID}
-	require.NoError(t, db.Create(card).Error)
-	require.NoError(t, db.Create(&models.OrderFulfillment{FulfillmentID: fulfillmentID, OrderID: order.OrderID, AppID: order.AppID, OrderNo: order.OrderNo, CardID: &card.CardID, Status: models.OrderFulfillmentStatusDelivered}).Error)
 	now := time.Now().UTC()
+	card := &models.RedeemCode{RedeemCodeID: "checkout-status-card", PurchaseID: order.OrderID, AppID: order.AppID, CodeHash: "checkout-status-hash", Kind: models.RedeemCodeKindPaid, CreatedAt: now, ExpiresAt: now.Add(time.Hour)}
+	require.NoError(t, db.Create(card).Error)
+	require.NoError(t, db.Create(&models.OrderFulfillment{FulfillmentID: fulfillmentID, OrderID: order.OrderID, AppID: order.AppID, OrderNo: order.OrderNo, CardID: &card.RedeemCodeID, Status: models.OrderFulfillmentStatusDelivered}).Error)
 	require.NoError(t, db.Create(&models.ShopNotificationDelivery{
 		DeliveryID: "checkout-status-delivery-old", AppID: order.AppID, OrderID: order.OrderID,
 		EventType: "order.delivered", GenerationID: "generation-old", MessageID: "message-old",
@@ -545,8 +545,21 @@ func TestShopOrderStatusRequiresBearerSessionAndReturnsDeliveredCard(t *testing.
 	notifications := body["notifications"].(map[string]any)
 	require.Equal(t, models.ShopNotificationDeliveryStatusSent, notifications["delivery"])
 	require.NotContains(t, notifications, "order.delivered")
-	require.Equal(t, "SHOP-CARD-SECRET", body["card"].(map[string]any)["code"])
+	code, err := kit.DeriveCardCode(card.RedeemCodeID)
+	require.NoError(t, err)
+	require.Equal(t, code, body["card_code"])
+	require.Equal(t, code, body["card"].(map[string]any)["code"])
+	require.Equal(t, services.RedeemCodeStateUnused, body["card_status"])
 	require.Equal(t, "no-store", authorized.Header().Get("Cache-Control"))
+
+	// Once redeemed, the order page reports the card but never shows its number again.
+	require.NoError(t, db.Model(&models.RedeemCode{}).Where("redeem_code_id = ?", card.RedeemCodeID).Update("redeemed_at", now).Error)
+	redeemed := performJSONRequest(t, router, http.MethodGet, "/api/shop/orders/"+order.OrderNo, nil, map[string]string{"Authorization": "Bearer " + token})
+	require.Equal(t, http.StatusOK, redeemed.Code)
+	body = decodeJSONBody(t, redeemed)
+	require.Equal(t, services.RedeemCodeStateRedeemed, body["card_status"])
+	require.NotContains(t, body, "card_code")
+	require.NotContains(t, body["card"].(map[string]any), "code")
 }
 
 func TestShopOrderStatusDoesNotExposeExpiredPaymentEntry(t *testing.T) {
@@ -580,7 +593,8 @@ func TestShopOrderStatusDoesNotExposeCardFromDifferentFulfillment(t *testing.T) 
 	require.NoError(t, db.Create(order).Error)
 	require.NoError(t, db.Create(&models.ShopOrderAccess{OrderID: order.OrderID, AppID: order.AppID, EmailCiphertext: "cipher", EmailDigest: "digest", EmailPreview: "b***@example.com", QueryPasswordHash: "hash"}).Error)
 	cardID, fulfillmentID, otherFulfillmentID := "checkout-mismatched-card", "checkout-mismatched-fulfillment", "checkout-other-fulfillment"
-	require.NoError(t, db.Create(&models.Card{CardID: cardID, AppID: order.AppID, Code: "OTHER-ORDER-CARD", Type: models.ProductTypeTime, UsageType: models.CardUsageLogin, Status: models.CardStatusUnused, SourceFulfillmentID: &otherFulfillmentID}).Error)
+	now := time.Now().UTC()
+	require.NoError(t, db.Create(&models.RedeemCode{RedeemCodeID: cardID, PurchaseID: otherFulfillmentID, AppID: order.AppID, CodeHash: "other-order-hash", Kind: models.RedeemCodeKindPaid, CreatedAt: now, ExpiresAt: now.Add(time.Hour)}).Error)
 	require.NoError(t, db.Create(&models.OrderFulfillment{FulfillmentID: fulfillmentID, OrderID: order.OrderID, AppID: order.AppID, OrderNo: order.OrderNo, CardID: &cardID, Status: models.OrderFulfillmentStatusDelivered}).Error)
 	security := services.NewShopOrderSecurityService(db)
 	_, token, err := security.IssueOrderSession(order.OrderID, order.AppID, time.Now().UTC(), time.Hour)

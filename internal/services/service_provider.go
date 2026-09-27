@@ -139,6 +139,11 @@ func (p Provider) ShopCardFulfillment() *ShopCardFulfillmentService {
 	return NewShopCardFulfillmentService(p.DB())
 }
 
+// RedeemCodes creates a card store whose grants come from orders, with the provider DB.
+func (p Provider) RedeemCodes() *RedeemCodeService {
+	return NewOrderRedeemCodeService(p.DB())
+}
+
 func (p Provider) ShopNotificationDelivery() *ShopNotificationDeliveryService {
 	return NewShopNotificationDeliveryService(p.DB())
 }

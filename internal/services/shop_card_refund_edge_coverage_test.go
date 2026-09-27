@@ -80,9 +80,9 @@ func TestShopRefundReadyAmountAndFulfillmentBoundaries(t *testing.T) {
 	cardID := app.AppID + "-card"
 	task := &models.OrderFulfillment{FulfillmentID: app.AppID + "-fulfillment", RefundFreezeID: strPtr(refund.RefundID), Status: models.OrderFulfillmentStatusRevoking, CardID: strPtr(cardID)}
 	require.NoError(t, validateShopRefundFulfillmentReady(db, refund, task))
-	var card models.Card
-	require.NoError(t, db.First(&card, "card_id = ?", cardID).Error)
-	require.Equal(t, models.CardStatusDisabled, card.Status)
+	var card models.RedeemCode
+	require.NoError(t, db.First(&card, "redeem_code_id = ?", cardID).Error)
+	require.NotNil(t, card.RevokedAt)
 
 	task.Status = models.OrderFulfillmentStatusCancelled
 	task.CardID = nil
@@ -93,10 +93,10 @@ func TestShopRefundReadyAmountAndFulfillmentBoundaries(t *testing.T) {
 	task.RefundFreezeID = strPtr("other-refund")
 	require.ErrorIs(t, validateShopRefundFulfillmentReady(db, refund, task), ErrShopRefundEvidence)
 
-	require.ErrorIs(t, disableAndValidateShopRefundCard(db, "missing-card"), gorm.ErrRecordNotFound)
-	require.NoError(t, disableAndValidateShopRefundCard(db, cardID))
-	require.NoError(t, db.Model(&models.Card{}).Where("card_id = ?", cardID).Update("status", models.CardStatusBound).Error)
-	require.ErrorIs(t, disableAndValidateShopRefundCard(db, cardID), ErrShopRefundCardConsumed)
+	require.ErrorIs(t, revokeAndValidateShopRefundCard(db, "missing-card"), gorm.ErrRecordNotFound)
+	require.NoError(t, revokeAndValidateShopRefundCard(db, cardID))
+	require.NoError(t, db.Model(&models.RedeemCode{}).Where("redeem_code_id = ?", cardID).Update("redeemed_at", time.Now()).Error)
+	require.ErrorIs(t, revokeAndValidateShopRefundCard(db, cardID), ErrShopRefundCardConsumed)
 }
 
 func TestCanonicalShopOrderTotalMinorRejectsInconsistentPaymentFacts(t *testing.T) {

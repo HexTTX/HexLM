@@ -34,24 +34,26 @@ import (
 
 // Config 应用配置
 type Config struct {
-	Server      ServerConfig      `yaml:"server"`
-	Database    DatabaseConfig    `yaml:"database"`
-	Redis       RedisConfig       `yaml:"redis"`
-	MemoryCache MemoryCacheConfig `yaml:"memory_cache"`
-	JWT         JWTConfig         `yaml:"jwt"`
-	RateLimit   RateLimitConfig   `yaml:"rate_limit"`
-	Session     SessionConfig     `yaml:"session"`
-	Logging     LoggingConfig     `yaml:"logging"`
-	AuditLog    AuditLogConfig    `yaml:"audit_log"`
-	CORS        CORSConfig        `yaml:"cors"`
-	CSRF        CSRFConfig        `yaml:"csrf"`
-	Security    SecurityConfig    `yaml:"security_headers"`
-	Preflight   PreflightConfig   `yaml:"security_preflight"`
-	App         AppConfig         `yaml:"app"`
-	Password    PasswordConfig    `yaml:"password"`
-	Admin       AdminConfig       `yaml:"admin"` // 管理员初始配置
-	Alert       AlertConfig       `yaml:"alert"` // 运维告警通道
-	Queue       QueueConfig       `yaml:"queue"` // 任务队列配置
+	Server       ServerConfig       `yaml:"server"`
+	Database     DatabaseConfig     `yaml:"database"`
+	Redis        RedisConfig        `yaml:"redis"`
+	MemoryCache  MemoryCacheConfig  `yaml:"memory_cache"`
+	JWT          JWTConfig          `yaml:"jwt"`
+	RateLimit    RateLimitConfig    `yaml:"rate_limit"`
+	Session      SessionConfig      `yaml:"session"`
+	Logging      LoggingConfig      `yaml:"logging"`
+	AuditLog     AuditLogConfig     `yaml:"audit_log"`
+	CORS         CORSConfig         `yaml:"cors"`
+	CSRF         CSRFConfig         `yaml:"csrf"`
+	Security     SecurityConfig     `yaml:"security_headers"`
+	Preflight    PreflightConfig    `yaml:"security_preflight"`
+	App          AppConfig          `yaml:"app"`
+	Password     PasswordConfig     `yaml:"password"`
+	Admin        AdminConfig        `yaml:"admin"` // 管理员初始配置
+	CardIssue    CardIssueConfig    `yaml:"card_issue"`
+	StorePayment StorePaymentConfig `yaml:"store_payment"`
+	Alert        AlertConfig        `yaml:"alert"` // 运维告警通道
+	Queue        QueueConfig        `yaml:"queue"` // 任务队列配置
 }
 
 // QueueConfig 任务队列配置
@@ -268,6 +270,21 @@ type PasswordConfig struct {
 	KdfMemory int `yaml:"kdf_memory"`
 	// KdfTime is the Argon2id pass count; 0 uses the default.
 	KdfTime int `yaml:"kdf_time"`
+}
+
+// CardIssueConfig bounds the free trial cards a line can have outstanding.
+type CardIssueConfig struct {
+	// TrialCap is how many live trial cards one line may hold at once: not redeemed, not revoked
+	// and not past their redemption deadline. It is counted per line; 0 uses the default.
+	TrialCap int `yaml:"trial_cap"`
+}
+
+// StorePaymentConfig holds the card redemption windows.
+type StorePaymentConfig struct {
+	// RedeemTTLPaidDays is how long a paid card stays redeemable after issue; 0 uses the default.
+	RedeemTTLPaidDays int `yaml:"redeem_ttl_paid_days"`
+	// RedeemTTLTrialDays is how long a trial card stays redeemable after issue; 0 uses the default.
+	RedeemTTLTrialDays int `yaml:"redeem_ttl_trial_days"`
 }
 
 // AdminConfig 管理员初始配置（首次安装时使用）
@@ -857,8 +874,12 @@ func DefaultConfig() *Config {
 		App:       AppConfig{Name: "HexLM", Version: "3.2.0", Environment: "production", PublicBaseURL: "", IDPrefix: "Hex", Defaults: AppDefaults{EncryptionMode: "lightweight", LoginMode: "account,card", BillingMode: "time", Version: "1.0.0", Status: "active", MarketEnabled: true, MarketAutoDeliver: true, MarketStockAlert: 10, MarketAllowRefund: false, PromotionEnabled: true, AgentEnabled: true, CloudEnabled: true}},
 		Password:  PasswordConfig{MinLength: 8, BcryptCost: 10, KdfMemory: DefaultKdfMemoryMiB, KdfTime: DefaultKdfTime, RequireUpper: true, RequireLower: true, RequireDigit: true, RequireSpecial: false},
 		Admin:     AdminConfig{},
-		Alert:     AlertConfig{Enabled: false, WebhookURL: "", Source: "hexlm", DedupWindow: 900, SendTimeout: 5},
-		Queue:     QueueConfig{Driver: "memory", Workers: 5, Size: 100},
+		CardIssue: CardIssueConfig{TrialCap: DefaultTrialCap},
+		StorePayment: StorePaymentConfig{
+			RedeemTTLPaidDays: DefaultRedeemTTLPaidDays, RedeemTTLTrialDays: DefaultRedeemTTLTrialDays,
+		},
+		Alert: AlertConfig{Enabled: false, WebhookURL: "", Source: "hexlm", DedupWindow: 900, SendTimeout: 5},
+		Queue: QueueConfig{Driver: "memory", Workers: 5, Size: 100},
 	}
 }
 
@@ -1201,6 +1222,42 @@ func MaxPasswordKdfMemoryKiB() uint32 {
 // MaxPasswordKdfTime caps the pass count a stored hash may ask for.
 func MaxPasswordKdfTime() uint32 {
 	return maxKdfTime
+}
+
+// Card issue defaults and the bounds a configured value must stay within.
+const (
+	DefaultTrialCap           = 200
+	DefaultRedeemTTLPaidDays  = 90
+	DefaultRedeemTTLTrialDays = 7
+	maxTrialCap               = 100000
+	maxRedeemTTLDays          = 3650
+)
+
+// GetTrialCap returns how many live trial cards one line may hold at once.
+func GetTrialCap() int {
+	if ConfigData != nil && ConfigData.CardIssue.TrialCap >= 1 && ConfigData.CardIssue.TrialCap <= maxTrialCap {
+		return ConfigData.CardIssue.TrialCap
+	}
+	return DefaultTrialCap
+}
+
+// GetRedeemTTL returns how long a newly issued card stays redeemable.
+func GetRedeemTTL(trial bool) time.Duration {
+	days := DefaultRedeemTTLPaidDays
+	configured := 0
+	if trial {
+		days = DefaultRedeemTTLTrialDays
+	}
+	if ConfigData != nil {
+		configured = ConfigData.StorePayment.RedeemTTLPaidDays
+		if trial {
+			configured = ConfigData.StorePayment.RedeemTTLTrialDays
+		}
+	}
+	if configured >= 1 && configured <= maxRedeemTTLDays {
+		days = configured
+	}
+	return time.Duration(days) * 24 * time.Hour
 }
 
 // GetJWTSecret 获取JWT密钥

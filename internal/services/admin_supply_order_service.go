@@ -343,8 +343,10 @@ func (s *AdminSupplyOrderService) CreateSupplyOrder(userID string, input AdminCr
 	return nil, gorm.ErrDuplicatedKey
 }
 
-// ProcessSupplyOrder 处理供货订单，生成卡密和审计记录。
-func (s *AdminSupplyOrderService) ProcessSupplyOrder(order *models.SupplyOrder, cardCodes []string, now time.Time) ([]string, error) { // NOSONAR: inventory claims remain linear to preserve rollback ordering.
+// ProcessSupplyOrder fulfills a supply order: it records the wholesale order the cards belong to,
+// mints them and writes the audit records, all in one transaction. The card numbers are returned
+// here and derived again only while the cards are unredeemed; they are never stored.
+func (s *AdminSupplyOrderService) ProcessSupplyOrder(order *models.SupplyOrder, now time.Time) ([]string, error) { // NOSONAR: inventory claims remain linear to preserve rollback ordering.
 	if err := ValidateSupplyOrderQuantity(order.Quantity); err != nil {
 		return nil, err
 	}
@@ -368,10 +370,10 @@ func (s *AdminSupplyOrderService) ProcessSupplyOrder(order *models.SupplyOrder, 
 		if err := ValidateSupplyOrderQuantity(processedOrder.Quantity); err != nil {
 			return err
 		}
-		if len(cardCodes) != processedOrder.Quantity {
-			return ErrSupplyOrderQuantityExceeded
-		}
 		if err := ValidateProductCardContract(ProductCardContractFromSupplyOrder(&processedOrder)); err != nil {
+			return err
+		}
+		if err := requireMintableSnapshot(supplyOrderSnapshot(&processedOrder)); err != nil {
 			return err
 		}
 
@@ -385,39 +387,26 @@ func (s *AdminSupplyOrderService) ProcessSupplyOrder(order *models.SupplyOrder, 
 			return ErrSupplyOrderNotPending
 		}
 
-		cards = make([]string, processedOrder.Quantity)
-		cardModels := make([]models.Card, processedOrder.Quantity)
-		for i := 0; i < processedOrder.Quantity; i++ {
-			code := cardCodes[i]
-			cards[i] = code
-			cardModels[i] = models.Card{
-				AppID:             processedOrder.AppID,
-				AgentID:           processedOrder.AgentID,
-				Code:              code,
-				Type:              processedOrder.ProductType,
-				UsageType:         processedOrder.CardUsageType,
-				TimeValue:         processedOrder.TimeValue,
-				PointsValue:       processedOrder.PointsValue,
-				IsPermanent:       processedOrder.IsPermanent,
-				IsUnlimitedPoints: processedOrder.IsUnlimitedPoints,
-				UnbindQuota:       processedOrder.UnbindQuota,
-				Status:            models.CardStatusUnused,
-				BatchNo:           processedOrder.OrderNo,
-				Remark:            fmt.Sprintf("代理商供货: %s", processedOrder.AgentName),
-			}
+		wholesale := wholesaleOrderFor(&processedOrder, now)
+		if err := tx.Create(&wholesale).Error; err != nil {
+			return err
 		}
-
-		if err := tx.CreateInBatches(cardModels, 100).Error; err != nil {
+		minted, err := mintRedeemCodesInTx(tx, MintInput{
+			AppID: processedOrder.AppID, PurchaseID: wholesale.OrderID, Kind: models.RedeemCodeKindPaid,
+			Count: processedOrder.Quantity, ExpiresAt: RedeemDeadline(models.RedeemCodeKindPaid, now), Now: now,
+		})
+		if err != nil {
 			return err
 		}
 
-		auditRecords := make([]models.AgentAuditRecord, processedOrder.Quantity)
-		for i, card := range cardModels {
+		cards = make([]string, len(minted))
+		auditRecords := make([]models.AgentAuditRecord, len(minted))
+		for i, card := range minted {
+			cards[i] = card.Code
 			auditRecords[i] = models.AgentAuditRecord{
 				RecordID:      uuid.New().String(),
 				UserID:        processedOrder.UserID,
-				CardID:        card.CardID,
-				CardCode:      card.Code,
+				CardID:        card.RedeemCodeID,
 				AppID:         processedOrder.AppID,
 				AgentID:       processedOrder.AgentID,
 				AgentName:     processedOrder.AgentName,
@@ -436,7 +425,6 @@ func (s *AdminSupplyOrderService) ProcessSupplyOrder(order *models.SupplyOrder, 
 			Where(supplyOrderIDPredicate+" AND status = ?", processedOrder.ID, models.SupplyOrderStatusProcessing).
 			Updates(map[string]interface{}{
 				"status":       models.SupplyOrderStatusCompleted,
-				"cards":        models.StringArray(cards),
 				"completed_at": now,
 			})
 		if complete.Error != nil {
@@ -473,6 +461,83 @@ func (s *AdminSupplyOrderService) ProcessSupplyOrder(order *models.SupplyOrder, 
 	processedOrder.CompletedAt = &now
 	*order = processedOrder
 	return cards, nil
+}
+
+// AttachLiveCards fills each supply order's cards with the numbers of its wholesale cards that can
+// still be redeemed. The numbers are derived for the response only; redeemed, revoked and expired
+// cards drop out, and an order that was never processed has none.
+func (s *AdminSupplyOrderService) AttachLiveCards(orders []models.SupplyOrder, now time.Time) error {
+	return attachLiveSupplyCards(s.db, orders, now)
+}
+
+func attachLiveSupplyCards(db *gorm.DB, orders []models.SupplyOrder, now time.Time) error {
+	for i := range orders {
+		orders[i].Cards = models.StringArray{}
+	}
+	if len(orders) == 0 {
+		return nil
+	}
+	orderNos := make([]string, len(orders))
+	for i := range orders {
+		orderNos[i] = orders[i].OrderNo
+	}
+	var wholesale []models.Order
+	err := db.Select("order_id", "order_no", "app_id").
+		Where("source = ? AND order_no IN ?", models.OrderSourceWholesale, orderNos).Find(&wholesale).Error
+	if err != nil {
+		return err
+	}
+	purchasesByApp := make(map[string][]string)
+	orderNoByPurchase := make(map[string]string, len(wholesale))
+	for _, order := range wholesale {
+		purchasesByApp[order.AppID] = append(purchasesByApp[order.AppID], order.OrderID)
+		orderNoByPurchase[order.OrderID] = order.OrderNo
+	}
+	cards := NewOrderRedeemCodeService(db)
+	codesByOrderNo := make(map[string][]string, len(wholesale))
+	for appID, purchaseIDs := range purchasesByApp {
+		codes, err := cards.LiveCodesByPurchase(appID, purchaseIDs, now)
+		if err != nil {
+			return err
+		}
+		for purchaseID, list := range codes {
+			codesByOrderNo[orderNoByPurchase[purchaseID]] = list
+		}
+	}
+	for i := range orders {
+		if codes, ok := codesByOrderNo[orders[i].OrderNo]; ok {
+			orders[i].Cards = models.StringArray(codes)
+		}
+	}
+	return nil
+}
+
+// wholesaleOrderFor records a processed supply order as the wholesale order its cards belong to.
+// It shares the supply order's number, the agent is its buyer, and it was paid from the agent's
+// balance when the supply order was placed.
+func wholesaleOrderFor(supply *models.SupplyOrder, now time.Time) models.Order {
+	paidAt := models.NormalizePaymentTime(supply.CreatedAt)
+	paidAtUnixMS := paidAt.UTC().UnixMilli()
+	agentID := supply.AgentID
+	return models.Order{
+		AppID: supply.AppID, OrderNo: supply.OrderNo,
+		ProductID: supply.ProductID, ProductName: supply.ProductName, ProductType: supply.ProductType,
+		TimeValue: supply.TimeValue, PointsValue: supply.PointsValue, IsPermanent: supply.IsPermanent,
+		IsUnlimitedPoints: supply.IsUnlimitedPoints, CardUsageType: supply.CardUsageType, UnbindQuota: supply.UnbindQuota,
+		Quantity: float64(supply.Quantity), UnitPrice: supply.UnitPrice, TotalAmount: supply.TotalPrice,
+		TotalAmountMinor: NewAmountFromYuan(supply.TotalPrice).Fen(), Currency: "CNY",
+		PaymentMethod: models.PaymentMethodBalance, PaidAt: &paidAt, PaidAtUnixMS: &paidAtUnixMS,
+		Status: models.OrderStatusDelivered, DeliveredAt: &now,
+		Source: models.OrderSourceWholesale, Remark: "游商批发: " + supply.AgentName, AgentID: &agentID,
+	}
+}
+
+// supplyOrderSnapshot returns the grant-deciding part of a supply order.
+func supplyOrderSnapshot(order *models.SupplyOrder) productSnapshot {
+	return productSnapshot{
+		productType: order.ProductType, usageType: order.CardUsageType, minutes: order.TimeValue,
+		points: order.PointsValue, permanent: order.IsPermanent, unlimitedPoints: order.IsUnlimitedPoints,
+	}
 }
 
 func isSupplyOrderSnapshotError(err error) bool {

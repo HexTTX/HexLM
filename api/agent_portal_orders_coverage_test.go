@@ -29,7 +29,7 @@ import (
 func setupAgentPortalOrderHandlerData(t *testing.T) *agentPortalCardsTestEnv {
 	t.Helper()
 	env := setupAgentPortalCardsTestEnv(t)
-	require.NoError(t, env.db.AutoMigrate(&models.Product{}, &models.SupplyOrder{}, &models.BalanceLog{}))
+	require.NoError(t, env.db.AutoMigrate(&models.Product{}, &models.SupplyOrder{}, &models.BalanceLog{}, &models.Order{}, &models.RedeemCode{}))
 	return env
 }
 

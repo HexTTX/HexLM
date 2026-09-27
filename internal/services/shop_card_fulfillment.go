@@ -284,14 +284,14 @@ func (s *ShopCardFulfillmentService) deliverClaimedShopOrder(tx *gorm.DB, order 
 	if err := PrepareOrderCardContract(order); err != nil {
 		return false, err
 	}
-	card, err := s.findOrCreateShopCard(tx, order, task, now)
+	redeemCodeID, err := findOrMintShopRedeemCode(tx, order, now)
 	if err != nil {
 		return false, err
 	}
 	if err := markShopOrderDelivered(tx, order, now, adminRemark); err != nil {
 		return false, err
 	}
-	if err := markShopFulfillmentDelivered(tx, task, card.CardID, claimToken, now); err != nil {
+	if err := markShopFulfillmentDelivered(tx, task, redeemCodeID, claimToken, now); err != nil {
 		return false, err
 	}
 	if err := createShopFulfillmentAudit(tx, order); err != nil {
@@ -332,29 +332,29 @@ func createShopFulfillmentAudit(tx *gorm.DB, order *models.Order) error {
 	return tx.Create(&models.OrderAuditLog{OrderID: order.OrderID, OrderNo: order.OrderNo, Action: models.OrderAuditDelivered, Detail: "商城履约发卡成功", BeforeStatus: models.OrderStatusPaid, AfterStatus: models.OrderStatusDelivered, OperatorID: "system", OperatorName: "商城履约", OperatorType: "system", Source: "shop_fulfillment", IP: paymentCallbackLoopbackHost, AppID: order.AppID}).Error
 }
 
-func (s *ShopCardFulfillmentService) findOrCreateShopCard(tx *gorm.DB, order *models.Order, task *models.OrderFulfillment, now time.Time) (*models.Card, error) {
-	var existing models.Card
-	if err := tx.Where("source_fulfillment_id = ?", task.FulfillmentID).First(&existing).Error; err == nil {
-		return &existing, nil
-	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, err
+// findOrMintShopRedeemCode issues the one paid card of a shop order. The order is the card's
+// purchase, so a retry after a lost claim finds the card it already minted instead of a second one.
+// The fulfillment keeps the card's ID in card_id.
+func findOrMintShopRedeemCode(tx *gorm.DB, order *models.Order, now time.Time) (string, error) {
+	var existing models.RedeemCode
+	err := tx.Where("app_id = ? AND purchase_id = ?", order.AppID, order.OrderID).Order("created_at").Take(&existing).Error
+	if err == nil {
+		return existing.RedeemCodeID, nil
 	}
-	for attempt := 0; attempt < 5; attempt++ {
-		code, err := NewCardService(s.db).GenerateCardCode("")
-		if err != nil {
-			return nil, err
-		}
-		fulfillmentID := task.FulfillmentID
-		card := &models.Card{AppID: order.AppID, Code: code, Type: order.ProductType, UsageType: order.CardUsageType, TimeValue: order.TimeValue, PointsValue: order.PointsValue, IsPermanent: order.IsPermanent, IsUnlimitedPoints: order.IsUnlimitedPoints, UnbindQuota: order.UnbindQuota, Status: models.CardStatusUnused, BatchNo: order.OrderNo, SourceFulfillmentID: &fulfillmentID, Source: "shop", Remark: "商城订单自动发卡"}
-		if err := tx.Create(card).Error; err != nil {
-			if strings.Contains(strings.ToLower(err.Error()), "unique") {
-				continue
-			}
-			return nil, err
-		}
-		return card, nil
+	if !errors.Is(err, gorm.ErrRecordNotFound) {
+		return "", err
 	}
-	return nil, fmt.Errorf("shop card code collision after retries")
+	if err := requireMintableSnapshot(orderSnapshot(order)); err != nil {
+		return "", err
+	}
+	cards, err := mintRedeemCodesInTx(tx, MintInput{
+		AppID: order.AppID, PurchaseID: order.OrderID, Kind: models.RedeemCodeKindPaid, Count: 1,
+		ExpiresAt: RedeemDeadline(models.RedeemCodeKindPaid, now), Now: now,
+	})
+	if err != nil {
+		return "", err
+	}
+	return cards[0].RedeemCodeID, nil
 }
 
 func verifyShopAppClaim(tx *gorm.DB, appID string, expectedFence int64, token string) error {

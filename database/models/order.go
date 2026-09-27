@@ -158,6 +158,13 @@ const (
 	OrderStatusCancelled    = "cancelled"
 )
 
+// Order sources written by card issuing. A trial issue is a zero-amount order that gives a batch
+// of trial cards its purchase; a wholesale order records the cards an agent bought from the owner.
+const (
+	OrderSourceTrialIssue = "trial_issue"
+	OrderSourceWholesale  = "wholesale"
+)
+
 // PaymentMethod 支付方式枚举
 const (
 	PaymentMethodAlipay  = "alipay"

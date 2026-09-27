@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"hexlm/config"
 	"hexlm/database/models"
 	"hexlm/internal/kit"
 
@@ -88,8 +89,19 @@ func (s *RedeemCodeService) WithContext(ctx context.Context) *RedeemCodeService 
 	return &RedeemCodeService{db: s.db.WithContext(ctx), ctx: ctx, resolver: s.resolver}
 }
 
+// RedeemDeadline is when a card of this kind issued at now stops being redeemable.
+func RedeemDeadline(kind string, now time.Time) time.Time {
+	return now.Add(config.GetRedeemTTL(kind == models.RedeemCodeKindTrial))
+}
+
 // Mint creates cards whose numbers are derived from their IDs; only the hash is stored.
 func (s *RedeemCodeService) Mint(input MintInput) ([]MintedCard, error) {
+	return mintRedeemCodesInTx(s.db, input)
+}
+
+// mintRedeemCodesInTx mints inside the caller's transaction, so issuing the cards and moving the
+// order they belong to happen together.
+func mintRedeemCodesInTx(tx *gorm.DB, input MintInput) ([]MintedCard, error) {
 	if strings.TrimSpace(input.AppID) == "" || strings.TrimSpace(input.PurchaseID) == "" ||
 		(input.Kind != models.RedeemCodeKindPaid && input.Kind != models.RedeemCodeKindTrial) ||
 		input.Count < 1 || input.Count > maxMintCount || input.ExpiresAt.IsZero() {
@@ -120,7 +132,7 @@ func (s *RedeemCodeService) Mint(input MintInput) ([]MintedCard, error) {
 		})
 		minted = append(minted, MintedCard{RedeemCodeID: id, Code: code})
 	}
-	if err := s.db.CreateInBatches(&cards, 200).Error; err != nil {
+	if err := tx.CreateInBatches(&cards, 200).Error; err != nil {
 		return nil, err
 	}
 	return minted, nil
@@ -153,6 +165,87 @@ func redeemableState(card *models.RedeemCode, now time.Time) error {
 		return ErrRedeemCodeExpired
 	}
 	return nil
+}
+
+// Card states as order pages report them.
+const (
+	RedeemCodeStateUnused   = "unused"
+	RedeemCodeStateRedeemed = "redeemed"
+	RedeemCodeStateRevoked  = "revoked"
+	RedeemCodeStateExpired  = "expired"
+)
+
+// RedeemCodeState names where a card stands at now.
+func RedeemCodeState(card *models.RedeemCode, now time.Time) string {
+	switch redeemableState(card, now) {
+	case ErrRedeemCodeRevoked:
+		return RedeemCodeStateRevoked
+	case ErrRedeemCodeRedeemed:
+		return RedeemCodeStateRedeemed
+	case ErrRedeemCodeExpired:
+		return RedeemCodeStateExpired
+	}
+	return RedeemCodeStateUnused
+}
+
+// Get loads one card by ID; callers check which line and order it belongs to.
+func (s *RedeemCodeService) Get(redeemCodeID string) (*models.RedeemCode, error) {
+	var card models.RedeemCode
+	err := s.db.Where("redeem_code_id = ?", redeemCodeID).Take(&card).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, ErrRedeemCodeNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &card, nil
+}
+
+// FindInPurchase loads one card of an order, so a caller holding a card ID from elsewhere cannot
+// reach a card of another order or line.
+func (s *RedeemCodeService) FindInPurchase(appID, purchaseID, redeemCodeID string) (*models.RedeemCode, error) {
+	var card models.RedeemCode
+	err := s.db.Where("app_id = ? AND purchase_id = ? AND redeem_code_id = ?", appID, purchaseID, redeemCodeID).Take(&card).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, ErrRedeemCodeNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &card, nil
+}
+
+// LiveCodesByPurchase derives the numbers of the cards of each order that can still be redeemed.
+// Redeemed, revoked and expired cards are left out: their numbers are never shown again.
+func (s *RedeemCodeService) LiveCodesByPurchase(appID string, purchaseIDs []string, now time.Time) (map[string][]string, error) {
+	codes := make(map[string][]string, len(purchaseIDs))
+	if len(purchaseIDs) == 0 {
+		return codes, nil
+	}
+	var cards []models.RedeemCode
+	err := s.db.Where("app_id = ? AND purchase_id IN ? AND redeemed_at IS NULL AND revoked_at IS NULL AND expires_at > ?", appID, purchaseIDs, now).
+		Order("created_at, redeem_code_id").Find(&cards).Error
+	if err != nil {
+		return nil, err
+	}
+	for _, card := range cards {
+		code, err := kit.DeriveCardCode(card.RedeemCodeID)
+		if err != nil {
+			return nil, err
+		}
+		codes[card.PurchaseID] = append(codes[card.PurchaseID], code)
+	}
+	return codes, nil
+}
+
+// countLiveTrialCardsInTx counts the trial cards of a line that are still out there: not
+// redeemed, not revoked and not past their deadline. This is what the trial cap bounds.
+func countLiveTrialCardsInTx(tx *gorm.DB, appID string, now time.Time) (int64, error) {
+	var count int64
+	err := tx.Model(&models.RedeemCode{}).
+		Where("app_id = ? AND kind = ? AND redeemed_at IS NULL AND revoked_at IS NULL AND expires_at > ?", appID, models.RedeemCodeKindTrial, now).
+		Count(&count).Error
+	return count, err
 }
 
 // Redeem spends a card on an identity. The card flips in one conditional update, so two
@@ -253,16 +346,15 @@ func (s *RedeemCodeService) RevokeBatch(appID, purchaseID string, now time.Time)
 }
 
 // revoke marks the cards revoked and takes back what the redeemed ones granted, all or nothing.
+// The grant is only looked up when a redeemed card needs it, so unredeemed cards of a purchase
+// whose grant cannot be resolved can still be revoked.
 func (s *RedeemCodeService) revoke(appID, purchaseID string, ids []string, now time.Time) (*RevokeResult, error) {
 	result := &RevokeResult{}
 	if len(ids) == 0 {
 		return result, nil
 	}
-	grant, err := s.resolver.GrantFor(s.ctx, purchaseID)
-	if err != nil {
-		return nil, err
-	}
-	err = s.db.Transaction(func(tx *gorm.DB) error {
+	var grant *Grant
+	err := s.db.Transaction(func(tx *gorm.DB) error {
 		for _, id := range ids {
 			var card models.RedeemCode
 			if err := tx.Where("app_id = ? AND redeem_code_id = ?", appID, id).Take(&card).Error; err != nil {
@@ -280,7 +372,14 @@ func (s *RedeemCodeService) revoke(appID, purchaseID string, ids []string, now t
 			if card.RedeemedByEndUserID == nil {
 				continue
 			}
-			if _, err := reclaimGrantInTx(tx, appID, *card.RedeemedByEndUserID, grant, now); err != nil {
+			if grant == nil {
+				resolved, err := s.resolver.GrantFor(s.ctx, purchaseID)
+				if err != nil {
+					return err
+				}
+				grant = &resolved
+			}
+			if _, err := reclaimGrantInTx(tx, appID, *card.RedeemedByEndUserID, *grant, now); err != nil {
 				if errors.Is(err, ErrEntitlementNotFound) {
 					// The identity was deleted since; there is nothing left to take back.
 					continue

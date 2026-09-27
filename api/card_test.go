@@ -20,6 +20,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -262,29 +263,43 @@ func TestCreateCardAPIRejectsInvalidExpiryAndDuplicateCode(t *testing.T) {
 	require.Equal(t, int64(1), count)
 }
 
-func TestShopCardsAreMaskedUntilExplicitlyRevealedAndAudited(t *testing.T) {
+func TestShopOrderCardIsRevealedOnlyByAnAuditedActionWhileRedeemable(t *testing.T) {
 	db := setupCardAPITestEnv(t)
-	require.NoError(t, db.AutoMigrate(&models.Order{}, &models.OrderFulfillment{}))
+	require.NoError(t, db.AutoMigrate(&models.Order{}, &models.OrderFulfillment{}, &models.RedeemCode{}))
 	app := &models.App{AppID: "shop-card-app", UserID: "owner-card", Name: "Shop Card App"}
 	require.NoError(t, db.Create(app).Error)
-	order := &models.Order{OrderID: "shop-card-order", OrderNo: "ORD-SHOP-CARD", AppID: app.AppID, Status: models.OrderStatusDelivered, Source: "shop", ShopContractVersion: 1}
-	require.NoError(t, db.Create(order).Error)
-	fulfillmentID := "shop-card-fulfillment"
-	deliveredAt := time.Now().UTC()
-	require.NoError(t, db.Create(&models.OrderFulfillment{FulfillmentID: fulfillmentID, AppID: app.AppID, OrderID: order.OrderID, OrderNo: order.OrderNo, Status: models.OrderFulfillmentStatusDelivered, DeliveredAt: &deliveredAt}).Error)
-	require.NoError(t, db.Create(&models.Card{CardID: "shop-card", AppID: app.AppID, Code: "SHOP-CARD-SECRET", Type: models.ProductTypeTime, UsageType: models.CardUsageLogin, Status: models.CardStatusUnused, Source: "shop", SourceFulfillmentID: &fulfillmentID}).Error)
+	now := time.Now().UTC()
+	orders := []models.Order{
+		{OrderID: "shop-card-order", OrderNo: "ORD-SHOP-CARD", AppID: app.AppID, Status: models.OrderStatusDelivered, Source: "shop", ShopContractVersion: 1},
+		{OrderID: "trial-card-order", OrderNo: "ORD-TRIAL-CARD", AppID: app.AppID, Status: models.OrderStatusDelivered, Source: models.OrderSourceTrialIssue},
+	}
+	require.NoError(t, db.Create(&orders).Error)
+	require.NoError(t, db.Create(&[]models.RedeemCode{
+		{RedeemCodeID: "shop-card", PurchaseID: "shop-card-order", AppID: app.AppID, CodeHash: "shop-card-hash", Kind: models.RedeemCodeKindPaid, CreatedAt: now, ExpiresAt: now.Add(time.Hour)},
+		{RedeemCodeID: "trial-card", PurchaseID: "trial-card-order", AppID: app.AppID, CodeHash: "trial-card-hash", Kind: models.RedeemCodeKindTrial, CreatedAt: now, ExpiresAt: now.Add(time.Hour)},
+	}).Error)
+	code, err := kit.DeriveCardCode("shop-card")
+	require.NoError(t, err)
+	reveal := func(owner, id string) *httptest.ResponseRecorder {
+		return invokeJSONHandler(t, RevealShopCardCode, http.MethodPost, "/api/v1/license/cards/"+id+"/reveal", map[string]any{"purpose": "copy"}, withCardAPIUser(owner, gin.Param{Key: "id", Value: id}))
+	}
 
 	listed := invokeJSONHandler(t, GetCards, http.MethodGet, "/api/v1/license/cards?app_id="+app.AppID, nil, withCardAPIUser("owner-card"))
 	require.Equal(t, http.StatusOK, listed.Code)
-	require.NotContains(t, listed.Body.String(), "SHOP-CARD-SECRET")
-	require.Contains(t, listed.Body.String(), "ORD-SHOP-CARD")
+	require.NotContains(t, listed.Body.String(), code)
 
-	revealed := invokeJSONHandler(t, RevealShopCardCode, http.MethodPost, "/api/v1/license/cards/shop-card/reveal", map[string]any{"purpose": "copy"}, withCardAPIUser("owner-card", gin.Param{Key: "id", Value: "shop-card"}))
+	revealed := reveal("owner-card", "shop-card")
 	require.Equal(t, http.StatusOK, revealed.Code)
 	require.Equal(t, "no-store", revealed.Header().Get("Cache-Control"))
-	require.Contains(t, revealed.Body.String(), "SHOP-CARD-SECRET")
+	require.Equal(t, code, decodeJSONBody(t, revealed)["code"])
 	var audit models.OperationLog
 	require.NoError(t, db.Where("module = ? AND action = ? AND target_id = ?", "card", "copy", "shop-card").First(&audit).Error)
+
+	require.Equal(t, http.StatusForbidden, reveal("someone-else", "shop-card").Code)
+	require.Equal(t, http.StatusBadRequest, reveal("owner-card", "trial-card").Code, "only shop orders reveal here")
+	require.Equal(t, http.StatusNotFound, reveal("owner-card", "missing-card").Code)
+	require.NoError(t, db.Model(&models.RedeemCode{}).Where("redeem_code_id = ?", "shop-card").Update("redeemed_at", now).Error)
+	require.Equal(t, http.StatusConflict, reveal("owner-card", "shop-card").Code, "a redeemed card has no number to show")
 }
 
 func TestUpdateCardAPIRejectsUsedAndDuplicateCards(t *testing.T) {
@@ -358,16 +373,4 @@ func TestGenerateCardsAPIFailsWhenRandomSourceFails(t *testing.T) {
 	var count int64
 	require.NoError(t, db.Model(&models.Card{}).Count(&count).Error)
 	require.Zero(t, count)
-}
-
-func TestGenerateSupplyCardCodeFailsWhenRandomSourceFails(t *testing.T) {
-	oldReader := randomReader
-	randomReader = failingAPICardRandomReader{}
-	t.Cleanup(func() {
-		randomReader = oldReader
-	})
-
-	code, err := generateSupplyCardCode()
-	require.Error(t, err)
-	require.Empty(t, code)
 }
