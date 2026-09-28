@@ -9,11 +9,11 @@
 | 管理员 API | `/api/v1/*` | 管理后台管理员 | `AdminAuthMiddleware`、owner/app 作用域检查、写操作限流 |
 | 代理门户 API | `/api/v1/agent/*` | 已登录代理 | `AgentAuthMiddleware`、代理身份、授权应用范围 |
 | MCP | `/mcp` | 持有 MCP Token 的管理员或代理 | `MCPAuthMiddleware` 每次请求复核令牌与账户；按角色与令牌权限发现工具；作用域同后台与代理门户，见下文「MCP 工具」 |
-| 客户端公开 API | `/client/register`、`/client/login`、公开账号/卡密查询、重置流程 | 带应用凭据的 SDK 客户端 | `ClientAuth`，按应用配置走响应加密 |
-| 客户端会话 API | `/client/user`、`/client/access/decision`、`/client/recharge`、`/client/deduct`、云配置、云推送、用户存储 | 带应用凭据和 session token 的 SDK 客户端 | `ClientAuth`、`SessionAuth`，按应用配置走响应加密 |
 | 公开商城 | `/api/shop/*` | 未登录购买页访问者 | 应用 active、商城启用、仅 active 记录、限流 |
 | 支付回调 | `/payment/callback/*` | 支付平台 | 公开入口、渠道配置查询、平台通知验签、订单幂等处理 |
 | 文档与健康检查 | `/api/docs/*`、`/ping`、`/health`、`/ready` | 浏览器、工具、探针 | 限流和最小响应字段 |
+
+原有的 `/client`、`/public/client` 终端接口已经移除，新终端协议上线时再把它的边界补进这张表。
 
 ## 敏感操作清单
 
@@ -28,7 +28,6 @@
 | 系统安全 | `/api/v1/system/security*`、`/api/v1/system/configs/*`、`/api/v1/system/error-code-mappings/*` | 管理员认证、限流，安全配置和密钥动作需要操作日志 |
 | 后台账户管理 | `/api/v1/system/accounts/*` | 管理员认证；角色、状态、密码、会话和验证邮件等敏感操作写入 `OperationLog`，禁止绕过最后管理员保护 |
 | 系统网络钩子 | `/api/v1/system/webhooks/*`、`/api/v1/system/webhook-deliveries/*` | 管理员认证、限流；敏感渠道配置脱敏，测试、重放和删除操作写入 `OperationLog` |
-| 客户端账号状态 | `/client/access/decision`、`/client/recharge`、`/client/deduct`、`/client/unbind`、`/client/storage/*` | 应用认证、会话认证、用户/app 作用域，授权决策只读；充值、扣点、解绑需要业务记录 |
 
 ## MCP 工具
 

@@ -21,14 +21,14 @@
   <img src="https://img.shields.io/badge/Docker-Ready-2496ED?style=for-the-badge&logo=docker&logoColor=white" alt="Docker">
 </p>
 
-**HexLM helps software vendors operate licensing and client services from one unified backend.** It covers application management, license users, device binding, activation cards, subscriptions, reseller distribution, order/payment workflows, version delivery, client configuration, cloud functions, push messages, storage, and operational audit logs.
+**HexLM helps software vendors operate licensing and client services from one unified backend.** It covers software lines, end-user identities and entitlements, redeem cards, reseller distribution, order/payment workflows, version delivery, cloud functions, push messages, storage, and operational audit logs.
 
 Run it as a full **MySQL** or **PostgreSQL** deployment for production-style environments, or as a lightweight **SQLite** deployment for single-node installations. The Vue admin console is built into the Go service for production images, so HexLM can be deployed as a compact service or container stack.
 
 <table>
-<tr><td width="210"><b>License operations</b></td><td>Manage applications, users, devices, sessions, trials, activation cards, balances, version releases, and client access policies.</td></tr>
-<tr><td><b>Commerce workflows</b></td><td>Operate products, plans, orders, payment channels, refunds, promotions, reseller supply orders, and account ledgers.</td></tr>
-<tr><td><b>Client-cloud services</b></td><td>Expose client authentication, heartbeat, recharge, transfer, configuration, cloud functions, push messages, and object storage APIs.</td></tr>
+<tr><td width="210"><b>License operations</b></td><td>Manage software lines, end-user identities (account, one-card, hardware key, and third-party sign-in), calendar-based time or coin entitlements, redeem card batches, sessions, and version releases.</td></tr>
+<tr><td><b>Commerce workflows</b></td><td>Operate products, orders, payment channels, refunds, promotions, reseller wholesale orders, and reseller prepaid ledgers.</td></tr>
+<tr><td><b>Client-cloud services</b></td><td>A new terminal protocol for client authentication, heartbeat, and daily requests is being built; the former JSON client API has been removed. Cloud configuration, functions, push messages, and storage are managed from the console.</td></tr>
 <tr><td><b>Visual admin console</b></td><td>Use the embedded Vue dashboard for daily operation, audit review, system configuration, API reference, and runtime monitoring.</td></tr>
 <tr><td><b>Flexible deployment</b></td><td>Use Docker images, local source container builds, SQLite lightweight mode, or local Go + Vite development.</td></tr>
 </table>
@@ -221,13 +221,13 @@ Common environment variables:
 
 ## Public API
 
-HexLM exposes backend APIs for the admin console, agent portal, public shop pages, and client applications. Main API groups include:
+HexLM exposes backend APIs for the admin console, agent portal, and public shop pages; client applications will connect through the new terminal protocol. Main API groups include:
 
 | Area | Capabilities |
 | --- | --- |
-| Admin | Dashboard, applications, users, cards, orders, payments, agents, audit logs, system settings |
-| Client | Login, registration, heartbeat, device binding, recharge, transfer, trial, configuration, storage |
-| Agent | Agent accounts, supply orders, user/order views, finance ledger, audit records |
+| Admin | Dashboard, software lines, end users, card batches, orders, payments, agents, audit logs, system settings |
+| Terminal | New terminal protocol in progress; the former JSON client API has been removed |
+| Agent | Agent accounts, wholesale orders, customer and card batch views, prepaid ledger, card fetch records |
 | Cloud | Cloud configuration, cloud functions, push messages, storage |
 | System | Health checks, changelog, API guide, OpenAPI metadata, runtime diagnostics |
 
@@ -241,7 +241,8 @@ The admin console is built with Vue 3 and Vite, then served by the Go backend in
 | --- | --- |
 | Dashboard | Overview, trend panels, operation status |
 | Applications | Application settings, versions, announcements |
-| License users | Users, devices, sessions, balances, reset flows |
+| End users | Identities, credentials, entitlements, sessions, holds, data export |
+| Cards | Card batches, trial issuing, lookup by number, revocation |
 | Market | Products, orders, payment channels, promotions |
 | Agents | Reseller accounts, supply orders, ledgers, audits |
 | Cloud | Configuration, functions, push messages, storage |
@@ -253,19 +254,19 @@ The admin console is built with Vue 3 and Vite, then served by the Go backend in
 
 ### Application and License Lifecycle
 
-HexLM models each software product as an application. An application can have its own client configuration, version records, device policy, trial policy, and operational settings.
+HexLM models each software product as a software line. A line has its own sign-in methods, billing mode, device and session policy, sign-up settings, version records, and operational switches.
 
-### Users, Cards, and Sessions
+### Identities, Entitlements, and Cards
 
-The platform supports license users, activation cards, device binding, login sessions, heartbeat tracking, balance changes, and recharge records.
+Each line keeps its own end-user identities. An identity signs in with an account, a one-card number, a hardware key, or a third-party account, and holds one entitlement: calendar-based time up to a permanent tier, or a coin balance. Card numbers are never stored; only a hash is kept, and a number is shown once when issued or derived again on the buyer's order page. Free trial cards are capped per line, and paid cards come from shop orders or reseller wholesale.
 
 ### Commerce and Reseller Operations
 
-HexLM includes product plans, orders, payment channels, refund handling, promotions, reseller accounts, reseller supply orders, and account ledgers.
+HexLM includes products, orders, payment channels, refund handling, promotions, reseller accounts, reseller wholesale orders, and reseller prepaid ledgers.
 
 ### Cloud Runtime Services
 
-Client applications can use cloud configuration, cloud functions, push messages, and storage features through HexLM-managed endpoints.
+Cloud configuration, cloud functions, push messages, and storage are managed per line from the console; client applications will reach them through the new terminal protocol.
 
 ### Single-Service Deployment
 

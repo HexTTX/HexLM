@@ -2,6 +2,8 @@
 
 HexLM capacity testing uses the real client protocol through Caddy HTTPS. The k6 suite, its environment file, generated accounts, and result data intentionally remain in the Git-local `.local/k6/` directory.
 
+> The workloads and the reference run below drove the former JSON client API (`/client`), which has been removed. They will be rewritten and re-measured for the new terminal protocol; until then the numbers are a historical baseline.
+
 ## Prerequisites
 
 - Use an isolated server whose SQLite data may be reset.

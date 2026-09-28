@@ -4,6 +4,8 @@
 
 > 重要：下述注册用户区间是基于当前运行策略和容量告警阈值的工程估算，不是注册用户规模的 SLA 承诺。已完成两轮真实 HTTPS k6 阶梯压测：**2026-07-15（3.6.x，lightweight 轻量协议，短时）** 与 **2026-08-30（3.7.5，plain 协议 v2 HMAC 签名，2000 在线会话、60-1024 QPS 分档 + 注册风暴 + 30min soak，详见 `OpenSpec/Pressure Test Report.md`）**。本文档以 2026-08-30 复测为准，旧测保留作 3.6.x 基线对照；压测不能替代真实工作日业务比例下的长时容量验证。
 
+> 协议变更：两轮压测测的都是已经移除的 JSON 客户端协议（`/client`）。新终端协议上线后要按新协议重测；在那之前，本文的数字只作量级参考，“前提条件”里关于 SDK 调用方式的几条也要随新协议改写。
+
 ## 结论
 
 在当前服务端策略下，轻量单机适合小规模商业软件授权服务：
@@ -57,7 +59,6 @@
 - SDK 按 `verify_interval` 做低频兜底校验，不固定 30 秒轮询 `/client/verify`。
 - SDK 对 `/client/access/decision` 采用事件触发，而不是固定轮询。
 - SQLite 使用 WAL、busy timeout、受控连接池和合理 cache size。
-- `/public/client/config` 的 nonce 防重放使用数据库唯一约束和 5 分钟过期清理，不依赖 Redis；其他客户端认证 nonce 仍使用专用缓存，不挤占通用 session/user/app 缓存。
 
 如果任一条件不成立，尤其是 SDK 固定轮询 verify/access decision，注册用户临界值应按 1,000-3,000 重新评估。
 
@@ -65,10 +66,10 @@
 
 主要瓶颈不是单一物理硬件，而是物理资源与逻辑写放大的叠加：
 
-- SQLite 单写者模型：突发登录、扣点、会话更新和结算会排队。
+- SQLite 单写者模型：突发登录、扣点和会话更新会排队。
 - 单核 CPU：签名校验、JSON、GORM、日志和 TLS 共享同一个核心。
 - 1G 内存：缓存、连接、Go runtime、SQLite page cache 和前后端进程共同占用；SQLite production Compose 默认将 `hexlm` 容器限制为 `384m`。
-- 内存缓存一致性：除数据库保存的 `/public/client/config` nonce 外，单实例可用，多实例不可共享认证 nonce、限流和 session 热状态。
+- 内存缓存一致性：单实例可用，多实例不可共享认证 nonce、限流和 session 热状态。
 
 ## 应用容器内存上限
 
@@ -85,11 +86,11 @@ SQLite production Compose 的 `HEXLM_MEM_LIMIT` 默认值为 `384m`，限制 `he
 - 工作日开工后 10 分钟内 CPU 长时间超过 70%。
 - 应用 RSS 持续接近 `HEXLM_MEM_LIMIT`，或系统开始频繁换页、出现容器重启循环。
 - 需要多实例部署、跨机容灾或滚动升级。
-- 扣点、充值、转账、订单等写路径成为主要流量。
+- 扣点、订单等写路径成为主要流量。
 
 推荐升级顺序：
 
-1. 启用 Redis，承载 session、认证 nonce、限流和热点缓存；`/public/client/config` nonce 已由数据库跨实例保存。
+1. 启用 Redis，承载 session、认证 nonce、限流和热点缓存。
 2. 把数据库迁移到 MySQL/PostgreSQL，避免 SQLite 写锁成为主瓶颈。
 3. 机器升级到至少 2C4G，并为数据库、Redis 和应用进程分别设置监控。
 
@@ -102,7 +103,6 @@ SQLite production Compose 的 `HEXLM_MEM_LIMIT` 默认值为 `384m`，限制 `he
 - 管理员运行时指标中的数据库连接池 `WaitCount`、`WaitDurationMS`、`InUse`、`Idle` 与 SQLite lock conflict；必须与 k6 窗口同时间采集。
 - 管理员运行时指标中的 heartbeat diagnostics `stage/reason` 分布；401 必须先按认证或会话阶段归类。
 - `GetMemoryCachePressureStats` 暴露的通用缓存压力。
-- 数据库中 `client_config_nonces` 的过期记录清理耗时和积压；`GetNonceStoreStats` 仅反映其他客户端认证 nonce store 使用率。
 - 在线 session 数、每分钟心跳数、每分钟登录数。
 - CPU、RSS、磁盘 I/O 和可用内存。
 

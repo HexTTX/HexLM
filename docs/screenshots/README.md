@@ -8,7 +8,7 @@ Recommended filenames:
 | --- | --- |
 | `dashboard.png` | Admin dashboard overview |
 | `applications.png` | Application settings and version management |
-| `license-users.png` | License users, devices, and sessions |
+| `license-users.png` | End users, their entitlements, and sessions |
 | `market.png` | Products, orders, and payment channels |
 | `agents.png` | Agent accounts and supply orders |
 | `docs-api.png` | Built-in API documentation |
