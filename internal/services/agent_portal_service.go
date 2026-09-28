@@ -89,6 +89,20 @@ func (s *AgentPortalService) ListAuthorizedApps(agent *models.Agent) ([]models.A
 	return apps, nil
 }
 
+// HasGrant reports whether the owner has granted the agent a delegated write, read from the agent
+// record each time so a change takes effect on the next call. An unknown agent has no grants.
+func (s *AgentPortalService) HasGrant(agentID, grant string) (bool, error) {
+	var agent models.Agent
+	err := s.db.Select("agent_id", "granted_cfg").Where("agent_id = ?", agentID).Take(&agent).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return agent.HasGrant(grant), nil
+}
+
 // ListAuthorizedAppsContext is the request-scoped variant used by cancellable API paths.
 func (s *AgentPortalService) ListAuthorizedAppsContext(ctx context.Context, agent *models.Agent) ([]models.App, error) {
 	return s.WithContext(ctx).ListAuthorizedApps(agent)

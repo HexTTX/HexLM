@@ -142,15 +142,3 @@ func ValidateCardUsageContract(contract CardUsageContract) error {
 func IsModernProductCardType(cardType string) bool {
 	return isModernProductType(cardType)
 }
-
-func cardUsageContractFromCard(card *models.Card) CardUsageContract {
-	return CardUsageContract{
-		CardType:          card.Type,
-		UsageType:         card.UsageType,
-		TimeValue:         card.TimeValue,
-		PointsValue:       card.PointsValue,
-		IsPermanent:       card.IsPermanent,
-		IsUnlimitedPoints: card.IsUnlimitedPoints,
-		UnbindQuota:       card.UnbindQuota,
-	}
-}

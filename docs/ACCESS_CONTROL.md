@@ -8,6 +8,7 @@
 |---|---|---|---|
 | 管理员 API | `/api/v1/*` | 管理后台管理员 | `AdminAuthMiddleware`、owner/app 作用域检查、写操作限流 |
 | 代理门户 API | `/api/v1/agent/*` | 已登录代理 | `AgentAuthMiddleware`、代理身份、授权应用范围 |
+| MCP | `/mcp` | 持有 MCP Token 的管理员或代理 | `MCPAuthMiddleware` 每次请求复核令牌与账户；按角色与令牌权限发现工具；作用域同后台与代理门户，见下文「MCP 工具」 |
 | 客户端公开 API | `/client/register`、`/client/login`、公开账号/卡密查询、重置流程 | 带应用凭据的 SDK 客户端 | `ClientAuth`，按应用配置走响应加密 |
 | 客户端会话 API | `/client/user`、`/client/access/decision`、`/client/recharge`、`/client/deduct`、云配置、云推送、用户存储 | 带应用凭据和 session token 的 SDK 客户端 | `ClientAuth`、`SessionAuth`，按应用配置走响应加密 |
 | 公开商城 | `/api/shop/*` | 未登录购买页访问者 | 应用 active、商城启用、仅 active 记录、限流 |
@@ -28,6 +29,29 @@
 | 后台账户管理 | `/api/v1/system/accounts/*` | 管理员认证；角色、状态、密码、会话和验证邮件等敏感操作写入 `OperationLog`，禁止绕过最后管理员保护 |
 | 系统网络钩子 | `/api/v1/system/webhooks/*`、`/api/v1/system/webhook-deliveries/*` | 管理员认证、限流；敏感渠道配置脱敏，测试、重放和删除操作写入 `OperationLog` |
 | 客户端账号状态 | `/client/access/decision`、`/client/recharge`、`/client/deduct`、`/client/unbind`、`/client/storage/*` | 应用认证、会话认证、用户/app 作用域，授权决策只读；充值、扣点、解绑需要业务记录 |
+
+## MCP 工具
+
+MCP 令牌只做后台与代理门户本来就能做的事，作用域相同：管理员只到自己名下的应用，代理只到授权应用上自己带来的客户与自己的批次，别人的用户或卡与不存在一样回"未找到"。`read_only` 令牌只能发现读工具；写工具要 `operations` 令牌，代理的写工具与门户共用限流；标为破坏性的工具要 `confirm:true` 和 `reason`。每次调用都写一行 `mcp`/`tools_call` 的 `OperationLog`（不记参数），写工具成功后另写一行与后台同样的业务 `OperationLog`（详情带"（MCP）"），代理的这两行都进会长的操作日志。
+
+后台需要重新认证的能力（吊销卡密、注销用户、退款、登记收款、轮换应用密钥、重置应用密钥）不对 MCP 令牌开放。
+
+| 工具 | 角色 | 级别 | 说明 |
+|---|---|---|---|
+| `list_users`、`get_user`、`search_user` | 管理员、代理 | 读 | 用户档案，联系方式打码，不显示卡号 |
+| `list_card_batches`、`card_stats` | 管理员、代理 | 读 | 按批次列卡、按状态计张数，不含卡号 |
+| `query_card` | 管理员、代理 | 读 | 按卡号查状态与所在批次，不回卡号 |
+| `audit_records` | 管理员 | 读 | 提卡记录（`card_fetch_records`），不含卡号 |
+| `list_supply_orders` | 管理员、代理 | 读 | 供货单，不含卡号 |
+| `dashboard_stats`、`sales_stats`、`balance_records`、`system_status` | 按工具 | 读 | 统计与状态 |
+| `agent_dashboard_stats`、`list_apps`、`list_products`、`product_stats`、`supply_order_stats`、`sales_records`、`balance_stats` | 代理 | 读 | 只算这个代理自己的数据 |
+| `create_user` | 管理员 | 低风险 | 同后台新建账号，不带权益；不传口令时生成一个，只在返回里给一次 |
+| `reset_password` | 管理员、代理 | 低风险 | 仅账号；新口令由服务端生成，只在返回里给一次；代理要有 `UserPwdReset` 委托权限 |
+| `issue_trial_cards` | 管理员、代理 | 低风险 | 发试用卡，计入试用卡上限，卡号只在返回里给一次；代理只在授权应用上发，批次记在他名下 |
+| `hold_user` | 管理员 | 破坏性 | 人工冻结并下线会话，写处置记录 |
+| `release_user` | 管理员 | 低风险 | 解除人工冻结 |
+| `create_supply_order` | 代理 | 低风险 | 用余额下供货单 |
+| `reconcile_payment`、`cancel_order` | 管理员 | 破坏性 | 按支付渠道结果核对订单、取消未付订单 |
 
 ## 公开入口规则
 

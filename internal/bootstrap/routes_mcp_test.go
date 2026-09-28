@@ -178,7 +178,7 @@ func TestMCPRouteInitializesAndListsReadOnlyAdminTools(t *testing.T) {
 		"card_stats",
 		"dashboard_stats",
 		"get_user",
-		"list_cards",
+		"list_card_batches",
 		"list_supply_orders",
 		"list_users",
 		"query_card",
@@ -198,30 +198,30 @@ func TestMCPRouteToolCatalogRespectsRoleAndPermission(t *testing.T) {
 		{
 			name:     "admin read only",
 			issue:    issueMCPRouteTestToken,
-			includes: []string{"dashboard_stats", "list_users"},
-			excludes: []string{"create_card", "grant_trial", "agent_dashboard_stats"},
+			includes: []string{"dashboard_stats", "list_users", "list_card_batches"},
+			excludes: []string{"create_user", "issue_trial_cards", "agent_dashboard_stats"},
 		},
 		{
 			name:     "admin operations",
 			issue:    issueMCPRouteOperationsToken,
-			includes: []string{"dashboard_stats", "create_card", "create_card_batch", "grant_trial", "reconcile_payment"},
-			excludes: []string{"agent_dashboard_stats", "create_supply_order"},
+			includes: []string{"dashboard_stats", "create_user", "issue_trial_cards", "hold_user", "release_user", "reconcile_payment"},
+			excludes: []string{"agent_dashboard_stats", "create_supply_order", "create_card", "grant_trial", "refund_order", "rotate_app_keys"},
 		},
 		{
 			name: "agent read only",
 			issue: func(t *testing.T, db *gorm.DB) services.IssuedMCPToken {
 				return issueMCPRouteAgentToken(t, db, models.MCPTokenPermissionReadOnly)
 			},
-			includes: []string{"agent_dashboard_stats", "list_apps", "list_users"},
-			excludes: []string{"create_card", "create_supply_order", "grant_trial", "reconcile_payment"},
+			includes: []string{"agent_dashboard_stats", "list_apps", "list_users", "query_card"},
+			excludes: []string{"audit_records", "create_supply_order", "issue_trial_cards", "reconcile_payment"},
 		},
 		{
 			name: "agent operations",
 			issue: func(t *testing.T, db *gorm.DB) services.IssuedMCPToken {
 				return issueMCPRouteAgentToken(t, db, models.MCPTokenPermissionOperations)
 			},
-			includes: []string{"agent_dashboard_stats", "create_supply_order"},
-			excludes: []string{"create_card", "create_card_batch", "batch_create_cards", "grant_trial", "reconcile_payment"},
+			includes: []string{"agent_dashboard_stats", "create_supply_order", "reset_password", "issue_trial_cards"},
+			excludes: []string{"create_user", "hold_user", "update_user", "delete_card", "unbind_device", "reconcile_payment"},
 		},
 	}
 
@@ -267,7 +267,7 @@ func TestMCPRouteRejectsToolHiddenByReadOnlyPermission(t *testing.T) {
 	router := gin.New()
 	registerMCPRoutesWithDatabase(router, db)
 
-	rec := callMCPRoute(t, router, issued.Plaintext, `{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"create_card","arguments":{}}}`)
+	rec := callMCPRoute(t, router, issued.Plaintext, `{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"create_user","arguments":{}}}`)
 	require.Equal(t, http.StatusOK, rec.Code)
 	var body struct {
 		Error struct {

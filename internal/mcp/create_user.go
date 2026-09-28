@@ -1,26 +1,10 @@
-/******************************************************************************
- *  File: internal/mcp/create_user.go
- *  Description: MCP tools for user, providing createUserArguments
- *
- *  Author: Devin Bell
- *  Email: DevinTTX@Gmail.com
- *  Created: 2026-08-20
- *
- *  Dependencies: none
- *
- *  Notes:
- *    - (see code for details)
- *
- *  (c) 2026 Devin Bell. All rights reserved.
- ******************************************************************************/
-
 package mcp
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"hexlm/database/models"
@@ -31,215 +15,136 @@ import (
 	"go.uber.org/zap"
 )
 
-const maxMCPCreateUserUsernameRunes = 64
+const maxMCPContactRunes = 128
 
 var (
-	ErrToolCreateUserInvalidArguments = errors.New("MCP create_user requires a valid app_id, username, and optional user details")
-	ErrToolCreateUserConflict         = errors.New("MCP user already exists in this application")
+	ErrToolCreateUserInvalidArguments = errors.New("MCP create_user requires app_id and at least one of user_name, email or phone")
+	ErrToolCreateUserConflict         = errors.New("MCP user name, email or phone is already taken on this line")
 	ErrToolCreateUserUnavailable      = errors.New("MCP create_user is temporarily unavailable")
+	ErrToolPasswordPolicy             = errors.New("MCP password must be 8-16 characters with ASCII upper case, lower case and digits")
 )
 
 type createUserArguments struct {
-	AppID         string
-	Username      string
-	Password      string
-	Email         string
-	VipLevel      int
-	BalanceTime   int
-	BalancePoints int
+	AppID    string
+	UserName string
+	Email    string
+	Phone    string
+	Password string
+}
+
+type createUserResult struct {
+	User *services.EndUserProfile `json:"user"`
+	// Password is set only when the server made it up; it is shown this once.
+	Password string `json:"password,omitempty"`
 }
 
 func createUserTool() ToolDefinition {
 	return ToolDefinition{
 		Name:        "create_user",
-		Description: "创建授权用户",
+		Description: "新建账号（不带权益；不传口令时由服务端生成，只在返回里给一次）",
 		InputSchema: map[string]any{
 			"type":                 "object",
 			"additionalProperties": false,
-			"required":             []string{"app_id", "username"},
+			"required":             []string{"app_id"},
 			"properties": map[string]any{
-				"app_id":         map[string]any{"type": "string", "minLength": 1, "maxLength": 36},
-				"username":       map[string]any{"type": "string", "minLength": 1, "maxLength": maxMCPCreateUserUsernameRunes},
-				"password":       map[string]any{"type": "string", "maxLength": 16},
-				"email":          map[string]any{"type": "string", "maxLength": 128},
-				"vip_level":      map[string]any{"type": "integer"},
-				"balance_time":   map[string]any{"type": "integer"},
-				"balance_points": map[string]any{"type": "integer"},
+				"app_id":    map[string]any{"type": "string", "minLength": 1, "maxLength": 36},
+				"user_name": map[string]any{"type": "string", "maxLength": 64},
+				"email":     map[string]any{"type": "string", "maxLength": maxMCPContactRunes},
+				"phone":     map[string]any{"type": "string", "maxLength": maxMCPContactRunes},
+				"password":  map[string]any{"type": "string", "minLength": 8, "maxLength": 16},
 			},
 		},
 		Handler:      createUserHandler,
-		Role:         ToolRoleBoth,
-		Scope:        ToolScopeRoleScoped,
+		Role:         ToolRoleAdmin,
+		Scope:        ToolScopeGlobal,
 		Severity:     ToolSeverityLowRisk,
-		RateLimitKey: "agent.user.create",
+		RateLimitKey: "end_user.create",
 	}
 }
 
+// createUserHandler creates an account identity on one of the owner's lines, the same as the
+// console's 新建账号: no entitlement comes with it.
 func createUserHandler(ctx context.Context, invocation ToolInvocation, request *mcpgo.CallToolRequest) (*mcpgo.CallToolResult, error) {
 	arguments, err := parseCreateUserArguments(request)
 	if err != nil {
 		return toolErrorResult(err), nil
 	}
-	if err := ctx.Err(); err != nil {
+	if ctx.Err() != nil {
 		return toolErrorResult(ErrToolCreateUserUnavailable), nil
 	}
-
-	user := models.LicenseUser{
-		AppID:         arguments.AppID,
-		Username:      arguments.Username,
-		Email:         arguments.Email,
-		VipLevel:      arguments.VipLevel,
-		BalanceTime:   arguments.BalanceTime,
-		BalancePoints: arguments.BalancePoints,
-		Status:        models.UserStatusActive,
+	if _, err := resolveMCPScope(ctx, invocation, arguments.AppID); err != nil {
+		logUnexpectedScopeError("MCP 新建账号失败", invocation, err)
+		return toolErrorResult(scopeError(err, ErrToolCreateUserUnavailable)), nil
 	}
-	if arguments.Password != "" {
-		hash, hashErr := kit.HashPassword(arguments.Password)
-		if hashErr != nil {
+	generated := ""
+	if arguments.Password == "" {
+		if generated, err = kit.GenerateAccountPassword(); err != nil {
+			logMCPFailure("MCP 生成账号口令失败", invocation, err)
 			return toolErrorResult(ErrToolCreateUserUnavailable), nil
 		}
-		if err := ctx.Err(); err != nil {
-			return toolErrorResult(ErrToolCreateUserUnavailable), nil
-		}
-		user.PasswordHash = hash
+		arguments.Password = generated
 	}
-
-	created, err := createUserForInvocation(ctx, invocation, &user)
+	now := time.Now()
+	identity, err := mcpProvider().Identity().WithContext(ctx).CreateEndUser(services.CreateEndUserInput{
+		AppID: arguments.AppID, Mode: models.EndUserModeAccount, UserName: arguments.UserName,
+		Email: arguments.Email, Phone: arguments.Phone, Password: arguments.Password, Now: now,
+	})
 	if err != nil {
-		switch {
-		case errors.Is(err, ErrToolAppNotAuthorized), errors.Is(err, ErrToolCreateUserConflict):
-			return toolErrorResult(err), nil
-		default:
-			kit.Logger.Error("MCP 创建授权用户失败", zap.String("role", invocation.Principal.Role), zap.String("app_id", user.AppID), zap.Error(err))
-			return toolErrorResult(ErrToolCreateUserUnavailable), nil
+		if refusal := credentialRefusal(err); refusal != nil {
+			return toolErrorResult(refusal), nil
 		}
-	}
-
-	payload, err := json.Marshal(mcpUserSummaryFor(*created))
-	if err != nil {
-		kit.Logger.Error("MCP 序列化创建授权用户响应失败", zap.String("role", invocation.Principal.Role), zap.String("app_id", user.AppID), zap.Error(err))
+		logMCPFailure("MCP 新建账号失败", invocation, err, zap.String("app_id", arguments.AppID))
 		return toolErrorResult(ErrToolCreateUserUnavailable), nil
 	}
-	return &mcpgo.CallToolResult{
-		Content: []mcpgo.Content{&mcpgo.TextContent{Text: string(payload)}},
-	}, nil
+	endUserID := identity.EndUser.EndUserID
+	recordMCPOperation(ctx, invocation, arguments.AppID, "end_user", "create", endUserID, "新建账号")
+	profile, err := mcpProvider().EndUserAdmin().WithContext(ctx).Profile(arguments.AppID, endUserID, now)
+	if err != nil {
+		logMCPFailure("MCP 读取新建账号失败", invocation, err, zap.String("user_id", endUserID))
+		return toolErrorResult(ErrToolCreateUserUnavailable), nil
+	}
+	return jsonToolResult(createUserResult{User: profile, Password: generated}, ErrToolCreateUserUnavailable), nil
 }
 
-func createUserForInvocation(ctx context.Context, invocation ToolInvocation, user *models.LicenseUser) (*models.LicenseUser, error) {
-	if invocation.Principal.Role == models.UserRoleAgent {
-		return createAgentUser(ctx, invocation, user)
+// credentialRefusal turns the identity service's refusals of a credential into the tool errors
+// the caller sees; any other error is unexpected and returns nil.
+func credentialRefusal(err error) error {
+	switch {
+	case errors.Is(err, services.ErrUserNameTaken), errors.Is(err, services.ErrEmailTaken), errors.Is(err, services.ErrPhoneTaken):
+		return ErrToolCreateUserConflict
+	case errors.Is(err, services.ErrUserNameInvalid), errors.Is(err, services.ErrCredentialIncomplete), errors.Is(err, kit.ErrContactInvalid):
+		return ErrToolCreateUserInvalidArguments
+	case err != nil && err.Error() == kit.AccountPasswordPolicyDescription:
+		return ErrToolPasswordPolicy
+	default:
+		return nil
 	}
-	return createAdminUser(ctx, invocation, user)
-}
-
-func createAgentUser(ctx context.Context, invocation ToolInvocation, user *models.LicenseUser) (*models.LicenseUser, error) {
-	agent, err := agentFromInvocation(invocation)
-	if err != nil {
-		return nil, err
-	}
-	app, ok, err := mcpAgentPortalService().WithContext(ctx).GetAuthorizedAppWithError(agent, user.AppID)
-	if err != nil {
-		return nil, err
-	}
-	if !ok {
-		return nil, ErrToolAppNotAuthorized
-	}
-	user.AgentID = agent.AgentID
-	user.UnbindQuota = app.DefaultUnbindQuota
-	created, err := mcpAgentPortalUserService().WithContext(ctx).CreateUser(*user)
-	if errors.Is(err, services.ErrAgentPortalUserConflict) {
-		return nil, ErrToolCreateUserConflict
-	}
-	return created, err
-}
-
-func createAdminUser(ctx context.Context, invocation ToolInvocation, user *models.LicenseUser) (*models.LicenseUser, error) {
-	service := mcpLicenseUserManagementService().WithContext(ctx)
-	appIDs, err := service.ListOwnerAppIDs(invocation.Principal.UserID)
-	if err != nil {
-		return nil, err
-	}
-	if !containsAppID(appIDs, user.AppID) {
-		return nil, ErrToolAppNotAuthorized
-	}
-	if err := service.CreateLicenseUser(user); err != nil {
-		if errors.Is(err, services.ErrLicenseUserManagementUsernameExists) {
-			return nil, ErrToolCreateUserConflict
-		}
-		return nil, err
-	}
-	return user, nil
 }
 
 func parseCreateUserArguments(request *mcpgo.CallToolRequest) (createUserArguments, error) {
-	if request == nil || request.Params == nil || len(request.Params.Arguments) == 0 {
+	raw, err := parseMCPRawArguments(request)
+	if err != nil || raw == nil || !hasOnlyMCPArguments(raw, "app_id", "user_name", "email", "phone", "password") {
 		return createUserArguments{}, ErrToolCreateUserInvalidArguments
 	}
-
-	var raw map[string]json.RawMessage
-	if err := json.Unmarshal(request.Params.Arguments, &raw); err != nil || raw == nil {
-		return createUserArguments{}, ErrToolCreateUserInvalidArguments
-	}
-	return parseCreateUserRaw(raw)
-}
-
-func parseCreateUserRaw(raw map[string]json.RawMessage) (createUserArguments, error) {
-	if raw == nil {
-		return createUserArguments{}, ErrToolCreateUserInvalidArguments
-	}
-	for key := range raw {
-		switch key {
-		case "app_id", "username", "password", "email", "vip_level", "balance_time", "balance_points":
-		default:
-			return createUserArguments{}, ErrToolCreateUserInvalidArguments
-		}
-	}
-
-	arguments := createUserArguments{}
+	var arguments createUserArguments
 	if !decodeRequiredMCPString(raw, "app_id", &arguments.AppID) ||
-		!decodeRequiredMCPString(raw, "username", &arguments.Username) ||
-		!decodeOptionalMCPString(raw, "password", &arguments.Password) ||
-		!decodeOptionalMCPString(raw, "email", &arguments.Email) ||
-		!decodeOptionalMCPInteger(raw, "vip_level", &arguments.VipLevel) ||
-		!decodeOptionalMCPInteger(raw, "balance_time", &arguments.BalanceTime) ||
-		!decodeOptionalMCPInteger(raw, "balance_points", &arguments.BalancePoints) {
+		!decodeMCPOptionalString(raw, "user_name", &arguments.UserName) ||
+		!decodeMCPOptionalString(raw, "email", &arguments.Email) ||
+		!decodeMCPOptionalString(raw, "phone", &arguments.Phone) ||
+		!decodeMCPOptionalString(raw, "password", &arguments.Password) {
 		return createUserArguments{}, ErrToolCreateUserInvalidArguments
 	}
-
 	arguments.AppID = strings.TrimSpace(arguments.AppID)
-	arguments.Username = strings.TrimSpace(arguments.Username)
+	arguments.UserName = strings.TrimSpace(arguments.UserName)
 	arguments.Email = strings.TrimSpace(arguments.Email)
-	if arguments.AppID == "" || arguments.Username == "" ||
-		utf8.RuneCountInString(arguments.AppID) > 36 ||
-		utf8.RuneCountInString(arguments.Username) > maxMCPCreateUserUsernameRunes ||
-		utf8.RuneCountInString(arguments.Password) > 16 {
+	arguments.Phone = strings.TrimSpace(arguments.Phone)
+	if arguments.AppID == "" || utf8.RuneCountInString(arguments.AppID) > 36 ||
+		utf8.RuneCountInString(arguments.Email) > maxMCPContactRunes || utf8.RuneCountInString(arguments.Phone) > maxMCPContactRunes ||
+		(arguments.UserName == "" && arguments.Email == "" && arguments.Phone == "") {
 		return createUserArguments{}, ErrToolCreateUserInvalidArguments
 	}
-	if arguments.VipLevel < 0 || arguments.BalanceTime < 0 || arguments.BalancePoints < 0 {
-		return createUserArguments{}, ErrToolCreateUserInvalidArguments
-	}
-	if err := services.ValidateLicenseUserEmail(arguments.Email); err != nil {
-		return createUserArguments{}, ErrToolCreateUserInvalidArguments
-	}
-	if arguments.Password != "" {
-		if err := kit.ValidateAccountPassword(arguments.Password); err != nil {
-			return createUserArguments{}, ErrToolCreateUserInvalidArguments
-		}
+	if arguments.Password != "" && kit.ValidateAccountPassword(arguments.Password) != nil {
+		return createUserArguments{}, ErrToolPasswordPolicy
 	}
 	return arguments, nil
-}
-
-func decodeRequiredMCPString(raw map[string]json.RawMessage, key string, target *string) bool {
-	value, ok := raw[key]
-	return ok && !isJSONNull(value) && json.Unmarshal(value, target) == nil
-}
-
-func decodeOptionalMCPString(raw map[string]json.RawMessage, key string, target *string) bool {
-	value, ok := raw[key]
-	return !ok || (!isJSONNull(value) && json.Unmarshal(value, target) == nil)
-}
-
-func decodeOptionalMCPInteger(raw map[string]json.RawMessage, key string, target *int) bool {
-	value, ok := raw[key]
-	return !ok || (!isJSONNull(value) && json.Unmarshal(value, target) == nil)
 }

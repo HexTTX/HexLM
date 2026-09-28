@@ -137,15 +137,6 @@ func (p Provider) Enforcement() *EnforcementService {
 	return NewEnforcementService(p.DB())
 }
 
-func (p Provider) LicenseUserManagement() *LicenseUserManagementService {
-	return NewLicenseUserManagementService(p.DB())
-}
-
-// AdminCard creates an admin card service with the provider DB.
-func (p Provider) AdminCard() *AdminCardService {
-	return NewAdminCardService(p.DB())
-}
-
 // AdminAgent creates an admin agent service with the provider DB.
 func (p Provider) AdminAgent() *AdminAgentService {
 	return NewAdminAgentService(p.DB())
@@ -176,11 +167,6 @@ func (p Provider) RedeemCodes() *RedeemCodeService {
 
 func (p Provider) ShopNotificationDelivery() *ShopNotificationDeliveryService {
 	return NewShopNotificationDeliveryService(p.DB())
-}
-
-// AgentPortalUser creates an agent portal user service with the provider DB.
-func (p Provider) AgentPortalUser() *AgentPortalUserService {
-	return NewAgentPortalUserService(p.DB())
 }
 
 // AdminSupplyOrder creates an admin supply order service with the provider DB.
@@ -216,11 +202,6 @@ func (p Provider) Shop() *ShopService {
 // ErrorCodeMapping creates an error code mapping service with the provider DB.
 func (p Provider) ErrorCodeMapping() *ErrorCodeMappingService {
 	return NewErrorCodeMappingService(p.DB())
-}
-
-// AgentAudit creates an agent audit service with the provider DB.
-func (p Provider) AgentAudit() *AgentAuditService {
-	return NewAgentAuditService(p.DB())
 }
 
 // AgentPortalOrder creates an agent portal order service with the provider DB.
@@ -281,16 +262,6 @@ func (p Provider) PaymentCallback() *PaymentCallbackService {
 // ScriptError creates a script error service with the provider DB.
 func (p Provider) ScriptError() *ScriptErrorService {
 	return NewScriptErrorService(p.DB())
-}
-
-// AgentPortalAudit creates an agent portal audit service with the provider DB.
-func (p Provider) AgentPortalAudit() *AgentPortalAuditService {
-	return NewAgentPortalAuditService(p.DB())
-}
-
-// AgentPortalCard creates an agent portal card service with the provider DB.
-func (p Provider) AgentPortalCard() *AgentPortalCardService {
-	return NewAgentPortalCardService(p.DB())
 }
 
 // AppOwnership creates an app ownership service with the provider DB.

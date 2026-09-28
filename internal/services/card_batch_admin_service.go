@@ -179,6 +179,30 @@ func (s *CardBatchAdminService) List(filter CardBatchListFilter) ([]CardBatch, i
 	return batches, total, nil
 }
 
+// StateCounts counts the cards of the given lines by state, with the precedence the batches use.
+// A non-empty agentID counts only the agent's own batches.
+func (s *CardBatchAdminService) StateCounts(appIDs []string, agentID string, now time.Time) (CardBatchCounts, error) {
+	if len(appIDs) == 0 {
+		return CardBatchCounts{}, nil
+	}
+	scope := s.db.Model(&models.RedeemCode{}).Where("app_id IN ?", appIDs)
+	if agentID != "" {
+		scope = agentRedeemCodesQuery(s.db, appIDs, agentID)
+	}
+	var row cardBatchCountRow
+	if err := scope.Select(`COUNT(*) AS total,
+			COALESCE(SUM(CASE WHEN revoked_at IS NULL AND redeemed_at IS NOT NULL THEN 1 ELSE 0 END), 0) AS redeemed,
+			COALESCE(SUM(CASE WHEN revoked_at IS NULL AND redeemed_at IS NULL AND expires_at <= ? THEN 1 ELSE 0 END), 0) AS expired,
+			COALESCE(SUM(CASE WHEN revoked_at IS NOT NULL THEN 1 ELSE 0 END), 0) AS revoked`, now).
+		Scan(&row).Error; err != nil {
+		return CardBatchCounts{}, err
+	}
+	return CardBatchCounts{
+		Total: row.Total, Redeemed: row.Redeemed, Expired: row.Expired, Revoked: row.Revoked,
+		Unused: row.Total - row.Redeemed - row.Expired - row.Revoked,
+	}, nil
+}
+
 // AppIDOf returns the line of the batch in the path, so the caller can check ownership first.
 func (s *CardBatchAdminService) AppIDOf(batchID string) (string, error) {
 	var card models.RedeemCode

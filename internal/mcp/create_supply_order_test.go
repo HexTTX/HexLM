@@ -34,7 +34,7 @@ func TestCreateSupplyOrderHandlerCreatesScopedOrderAndConsumesBalance(t *testing
 	useMCPAgentAppsTestService(t, db)
 	useMCPSupplyOrderTestServices(t, db)
 	discardMCPToolCallAudit(t)
-	allowMCPAgentUserCreationForTest(t)
+	allowMCPAgentWritesForTest(t)
 
 	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&models.App{
 		AppID: "app-authorized", UserID: "owner-a", Name: "Authorized", AgentEnabled: true,
@@ -81,7 +81,7 @@ func TestCreateSupplyOrderHandlerRejectsUnauthorizedAppAndInsufficientFunds(t *t
 	useMCPAgentAppsTestService(t, db)
 	useMCPSupplyOrderTestServices(t, db)
 	discardMCPToolCallAudit(t)
-	allowMCPAgentUserCreationForTest(t)
+	allowMCPAgentWritesForTest(t)
 
 	for _, app := range []models.App{
 		{AppID: "app-authorized", UserID: "owner-a", Name: "Authorized", AgentEnabled: true},
@@ -124,7 +124,7 @@ func TestCreateSupplyOrderHandlerRejectsInvalidArgumentsBeforeQuerying(t *testin
 	}
 	t.Cleanup(func() { mcpAgentPortalOrderService = original })
 	discardMCPToolCallAudit(t)
-	allowMCPAgentUserCreationForTest(t)
+	allowMCPAgentWritesForTest(t)
 
 	for _, arguments := range []string{
 		`{"app_id":"app-authorized","product_id":"product-month","quantity":0}`,

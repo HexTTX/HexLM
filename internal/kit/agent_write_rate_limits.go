@@ -27,19 +27,11 @@ type AgentWriteRateLimit struct {
 }
 
 var agentWriteRateLimits = map[string]AgentWriteRateLimit{
-	"agent.card.delete":              {Interval: 3 * time.Second, Burst: 10},
-	"agent.card.issue_trial":         {Interval: 10 * time.Second, Burst: 10},
-	"agent.card.update_status":       {Interval: 2 * time.Second, Burst: 10},
-	"agent.supply_order.codes":       {Interval: 5 * time.Second, Burst: 10},
-	"agent.supply_order.create":      {Interval: 3 * time.Second, Burst: 10},
-	"agent.user.create":              {Interval: 6 * time.Second, Burst: 20},
-	"agent.user.batch_update":        {Interval: 12 * time.Second, Burst: 10},
-	"agent.user.delete":              {Interval: 3 * time.Second, Burst: 10},
-	"agent.user.generate_reset_code": {Interval: 20 * time.Second, Burst: 5},
-	"agent.user.report_lost_dog":     {Interval: 5 * time.Second, Burst: 5},
-	"agent.user.reset_password":      {Interval: 5 * time.Second, Burst: 5},
-	"agent.user.unbind":              {Interval: 3 * time.Second, Burst: 10},
-	"agent.user.update":              {Interval: 2 * time.Second, Burst: 10},
+	"agent.card.issue_trial":     {Interval: 10 * time.Second, Burst: 10},
+	"agent.supply_order.codes":   {Interval: 5 * time.Second, Burst: 10},
+	"agent.supply_order.create":  {Interval: 3 * time.Second, Burst: 10},
+	"agent.user.report_lost_dog": {Interval: 5 * time.Second, Burst: 5},
+	"agent.user.reset_password":  {Interval: 5 * time.Second, Burst: 5},
 }
 
 // AgentWriteRateLimitFor returns the shared policy for an agent write action.

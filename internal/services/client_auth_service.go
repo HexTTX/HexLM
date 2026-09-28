@@ -19,10 +19,6 @@ package services
 import (
 	"context"
 	"errors"
-	"fmt"
-	"time"
-
-	"hexlm/database/models"
 
 	"gorm.io/gorm"
 )
@@ -31,8 +27,6 @@ var (
 	// ErrSQLiteWriteAdmissionBusy distinguishes application admission saturation
 	// from an SQLite engine busy or locked error.
 	ErrSQLiteWriteAdmissionBusy = errors.New("SQLite write admission busy")
-	// ErrClientAuthUnbindDeviceNotBound indicates an administrative unbind was requested without a current device.
-	ErrClientAuthUnbindDeviceNotBound = errors.New("client auth unbind requested without a bound device")
 )
 
 // ClientAuthService 客户端认证服务
@@ -59,25 +53,3 @@ func (s *ClientAuthService) WithContext(ctx context.Context) *ClientAuthService 
 	return &ClientAuthService{db: db, userService: NewUserService(db)}
 }
 
-// DeviceUnbindInput 客户端设备转绑提交上下文。
-type DeviceUnbindInput struct {
-	App         *models.App
-	User        *models.LicenseUser
-	NewDeviceID string
-	UnbindType  string
-	Now         time.Time
-}
-
-var errDeviceUnbindLimitReached = errors.New("device unbind limit reached")
-
-type deviceUnbindLimitReachedError struct {
-	maxDaily int
-}
-
-func (err deviceUnbindLimitReachedError) Error() string {
-	return fmt.Sprintf("今日转绑次数已达上限（%d次）", err.maxDaily)
-}
-
-func (err deviceUnbindLimitReachedError) Is(target error) bool {
-	return target == errDeviceUnbindLimitReached
-}

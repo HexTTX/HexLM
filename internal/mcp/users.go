@@ -1,36 +1,17 @@
-/******************************************************************************
- *  File: internal/mcp/users.go
- *  Description: MCP tools for users, providing listUsersArguments and related types
- *
- *  Author: Devin Bell
- *  Email: DevinTTX@Gmail.com
- *  Created: 2026-08-20
- *
- *  Dependencies: none
- *
- *  Notes:
- *    - (see code for details)
- *
- *  (c) 2026 Devin Bell. All rights reserved.
- ******************************************************************************/
-
 package mcp
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"hexlm/database/models"
-	"hexlm/internal/kit"
 	"hexlm/internal/services"
 
 	mcpgo "github.com/modelcontextprotocol/go-sdk/mcp"
 	"go.uber.org/zap"
-	"gorm.io/gorm"
 )
 
 const (
@@ -49,363 +30,163 @@ var (
 	ErrToolUserNotFound              = errors.New("MCP user was not found in the authorized scope")
 )
 
+// The statuses and modes the user tools filter by, the same as the user profile page.
+var (
+	mcpUserStatuses = []string{"all", services.EndUserStateActive, services.EndUserStateExpired, services.EndUserStatePaused, services.EndUserFilterHeld}
+	mcpUserModes    = []string{models.EndUserModeAccount, models.EndUserModeOneCard, models.EndUserModeHardKey, models.EndUserModeOAuthID}
+	mcpUserFields   = []string{services.EndUserSearchUserName, services.EndUserSearchEmail, services.EndUserSearchPhone, services.EndUserSearchCard, services.EndUserSearchDog, services.EndUserSearchID}
+)
+
 type listUsersArguments struct {
 	AppID    string
 	Status   string
+	Mode     string
+	Field    string
 	Keyword  string
 	Page     int
 	PageSize int
 }
 
 type listUsersResult struct {
-	Total int64            `json:"total"`
-	Items []mcpUserSummary `json:"items"`
+	Total int64                      `json:"total"`
+	Items []services.EndUserListItem `json:"items"`
 }
 
-// mcpUserSummary intentionally omits contact, device, IP, password, and reset
-// fields that are unnecessary for a list operation.
-type mcpUserSummary struct {
-	UserID            string     `json:"id"`
-	AppID             string     `json:"app_id"`
-	Username          string     `json:"username"`
-	Status            string     `json:"status"`
-	VipLevel          int        `json:"vip_level"`
-	BalanceTime       int        `json:"balance_time"`
-	BalancePoints     int        `json:"balance_points"`
-	IsPermanent       bool       `json:"is_permanent"`
-	IsUnlimitedPoints bool       `json:"is_unlimited_points"`
-	UnbindQuota       int        `json:"unbind_quota"`
-	LoginCount        int        `json:"login_count"`
-	LastLoginAt       *time.Time `json:"last_login_at"`
-	CreatedAt         time.Time  `json:"created_at"`
-	UpdatedAt         time.Time  `json:"updated_at"`
-}
-
-var mcpAgentPortalUserService = func() *services.AgentPortalUserService {
-	return services.DefaultProvider().AgentPortalUser()
-}
-
-var mcpLicenseUserManagementService = func() *services.LicenseUserManagementService {
-	return services.DefaultProvider().LicenseUserManagement()
-}
-
-// listUsersHandler returns user summaries in the caller's server-derived
-// role scope. Agents are additionally limited to users they created.
-func listUsersHandler(_ context.Context, invocation ToolInvocation, request *mcpgo.CallToolRequest) (*mcpgo.CallToolResult, error) {
-	arguments, err := parseListUsersArguments(request)
+// listUsersHandler lists identities the way the user profile page does: contacts masked, card
+// numbers never shown. An agent sees only his customers.
+func listUsersHandler(ctx context.Context, invocation ToolInvocation, request *mcpgo.CallToolRequest) (*mcpgo.CallToolResult, error) {
+	arguments, err := parseListUsersArguments(request, false)
 	if err != nil {
 		return toolErrorResult(err), nil
 	}
-
-	result, err := listUsersForInvocation(invocation, arguments)
-	if err != nil {
-		if errors.Is(err, ErrToolAppNotAuthorized) || errors.Is(err, ErrToolAgentScopeRequired) {
-			return toolErrorResult(err), nil
-		}
-		kit.Logger.Error("MCP 获取终端用户列表失败", zap.String("role", invocation.Principal.Role), zap.Error(err))
-		return toolErrorResult(ErrToolListUsersUnavailable), nil
-	}
-
-	payload, err := json.Marshal(listUsersResult{Total: result.Total, Items: mcpUserSummaries(result.Items)})
-	if err != nil {
-		kit.Logger.Error("MCP 序列化用户列表失败", zap.String("role", invocation.Principal.Role), zap.Error(err))
-		return toolErrorResult(ErrToolListUsersUnavailable), nil
-	}
-	return &mcpgo.CallToolResult{
-		Content: []mcpgo.Content{&mcpgo.TextContent{Text: string(payload)}},
-	}, nil
+	return listUsers(ctx, invocation, arguments, ErrToolListUsersUnavailable), nil
 }
 
-func searchUsersHandler(_ context.Context, invocation ToolInvocation, request *mcpgo.CallToolRequest) (*mcpgo.CallToolResult, error) {
-	arguments, err := parseSearchUsersArguments(request)
+// searchUsersHandler finds identities by one field: the user name partially, the other fields
+// exactly. An agent's card search matches only cards from his own batches.
+func searchUsersHandler(ctx context.Context, invocation ToolInvocation, request *mcpgo.CallToolRequest) (*mcpgo.CallToolResult, error) {
+	arguments, err := parseListUsersArguments(request, true)
 	if err != nil {
 		return toolErrorResult(err), nil
 	}
-
-	result, err := listUsersForInvocation(invocation, arguments)
-	if err != nil {
-		if errors.Is(err, ErrToolAppNotAuthorized) {
-			return toolErrorResult(err), nil
-		}
-		kit.Logger.Error("MCP 搜索终端用户失败", zap.String("role", invocation.Principal.Role), zap.Error(err))
-		return toolErrorResult(ErrToolSearchUsersUnavailable), nil
-	}
-
-	payload, err := json.Marshal(listUsersResult{Total: result.Total, Items: mcpUserSummaries(result.Items)})
-	if err != nil {
-		kit.Logger.Error("MCP 序列化用户搜索结果失败", zap.String("role", invocation.Principal.Role), zap.Error(err))
-		return toolErrorResult(ErrToolSearchUsersUnavailable), nil
-	}
-	return &mcpgo.CallToolResult{
-		Content: []mcpgo.Content{&mcpgo.TextContent{Text: string(payload)}},
-	}, nil
+	return listUsers(ctx, invocation, arguments, ErrToolSearchUsersUnavailable), nil
 }
 
-func getUserHandler(_ context.Context, invocation ToolInvocation, request *mcpgo.CallToolRequest) (*mcpgo.CallToolResult, error) {
-	userID, err := parseGetUserArguments(request)
+func listUsers(ctx context.Context, invocation ToolInvocation, arguments listUsersArguments, unavailable error) *mcpgo.CallToolResult {
+	scope, err := resolveMCPScope(ctx, invocation, arguments.AppID)
+	if err != nil {
+		logUnexpectedScopeError("MCP 获取用户档案失败", invocation, err)
+		return toolErrorResult(scopeError(err, unavailable))
+	}
+	items, total, err := mcpProvider().EndUserAdmin().WithContext(ctx).List(services.EndUserListFilter{
+		AppIDs: scope.Lines, AgentID: scope.AgentID, Status: arguments.Status, Mode: arguments.Mode,
+		Field: arguments.Field, Keyword: arguments.Keyword, Page: arguments.Page, PageSize: arguments.PageSize, Now: time.Now(),
+	})
+	if err != nil {
+		logMCPFailure("MCP 获取用户档案失败", invocation, err)
+		return toolErrorResult(unavailable)
+	}
+	return jsonToolResult(listUsersResult{Total: total, Items: items}, unavailable)
+}
+
+// getUserHandler returns one identity's profile: what it holds, its contacts masked and a manual
+// hold if one is in effect.
+func getUserHandler(ctx context.Context, invocation ToolInvocation, request *mcpgo.CallToolRequest) (*mcpgo.CallToolResult, error) {
+	endUserID, err := parseUserIDArgument(request, ErrToolGetUserInvalidArguments)
 	if err != nil {
 		return toolErrorResult(err), nil
 	}
-
-	user, err := getUserForInvocation(invocation, userID)
+	scope, err := resolveMCPScope(ctx, invocation, "")
+	var appID string
+	if err == nil {
+		appID, err = scope.endUserLine(ctx, endUserID)
+	}
 	if err != nil {
-		if errors.Is(err, ErrToolUserNotFound) {
-			return toolErrorResult(err), nil
-		}
-		kit.Logger.Error("MCP 获取终端用户详情失败", zap.String("role", invocation.Principal.Role), zap.String("user_id", userID), zap.Error(err))
+		logUnexpectedScopeError("MCP 获取用户档案详情失败", invocation, err, zap.String("user_id", endUserID))
+		return toolErrorResult(scopeError(err, ErrToolGetUserUnavailable)), nil
+	}
+	profile, err := mcpProvider().EndUserAdmin().WithContext(ctx).Profile(appID, endUserID, time.Now())
+	if errors.Is(err, services.ErrEndUserNotFound) {
+		return toolErrorResult(ErrToolUserNotFound), nil
+	}
+	if err != nil {
+		logMCPFailure("MCP 获取用户档案详情失败", invocation, err, zap.String("user_id", endUserID))
 		return toolErrorResult(ErrToolGetUserUnavailable), nil
 	}
-
-	payload, err := json.Marshal(mcpUserSummaryFor(*user))
-	if err != nil {
-		kit.Logger.Error("MCP 序列化用户详情失败", zap.String("role", invocation.Principal.Role), zap.String("user_id", userID), zap.Error(err))
-		return toolErrorResult(ErrToolGetUserUnavailable), nil
-	}
-	return &mcpgo.CallToolResult{
-		Content: []mcpgo.Content{&mcpgo.TextContent{Text: string(payload)}},
-	}, nil
+	return jsonToolResult(profile, ErrToolGetUserUnavailable), nil
 }
 
-func listUsersForInvocation(invocation ToolInvocation, arguments listUsersArguments) (*services.AgentPortalUserListResult, error) {
-	if invocation.Principal.Role == models.UserRoleAgent {
-		return listAgentUsers(invocation, arguments)
+// logUnexpectedScopeError logs a scope failure unless it is a refusal the caller is told about.
+func logUnexpectedScopeError(message string, invocation ToolInvocation, err error, fields ...zap.Field) {
+	if errors.Is(err, ErrToolAppNotAuthorized) || errors.Is(err, ErrToolAgentScopeRequired) || errors.Is(err, ErrToolUserNotFound) {
+		return
 	}
-	return listAdminUsers(invocation, arguments)
+	logMCPFailure(message, invocation, err, fields...)
 }
 
-func listAgentUsers(invocation ToolInvocation, arguments listUsersArguments) (*services.AgentPortalUserListResult, error) {
-	agent, err := agentFromInvocation(invocation)
-	if err != nil {
-		return nil, err
+// parseListUsersArguments reads list_users arguments, or search_user ones when search is set: a
+// keyword is then required and may name the field it matches.
+func parseListUsersArguments(request *mcpgo.CallToolRequest, search bool) (listUsersArguments, error) {
+	invalid := ErrToolListUsersInvalidArguments
+	allowed := []string{"app_id", "status", "mode", "keyword", "page", "page_size"}
+	if search {
+		invalid = ErrToolSearchUsersInvalidArgs
+		allowed = []string{"app_id", "status", "mode", "field", "keyword", "page", "page_size"}
 	}
-	portal := mcpAgentPortalService()
-	apps, err := portal.ListAuthorizedApps(agent)
-	if err != nil {
-		kit.Logger.Error("MCP 获取代理授权应用失败", zap.String("agent_id", agent.AgentID), zap.Error(err))
-		return nil, ErrToolListUsersUnavailable
-	}
-	appIDs := agentDashboardAppIDs(apps)
-	if arguments.AppID != "" {
-		if !containsAppID(appIDs, arguments.AppID) {
-			return nil, ErrToolAppNotAuthorized
-		}
-		appIDs = []string{arguments.AppID}
-	}
-
-	result, err := mcpAgentPortalUserService().ListUsers(agent.AgentID, appIDs, services.AgentPortalUserFilters{
-		Status:  arguments.Status,
-		Keyword: arguments.Keyword,
-	}, arguments.Page, arguments.PageSize)
-	if err != nil {
-		kit.Logger.Error("MCP 获取代理终端用户列表失败", zap.String("agent_id", agent.AgentID), zap.Error(err))
-		return nil, ErrToolListUsersUnavailable
-	}
-	if err := mcpLicenseUserManagementService().ApplyEffectiveStatuses(result.Items); err != nil {
-		kit.Logger.Error("MCP 映射代理终端用户有效状态失败", zap.String("agent_id", agent.AgentID), zap.Error(err))
-		return nil, ErrToolListUsersUnavailable
-	}
-	return result, nil
-}
-
-func listAdminUsers(invocation ToolInvocation, arguments listUsersArguments) (*services.AgentPortalUserListResult, error) {
-	management := mcpLicenseUserManagementService()
-	appIDs, err := management.ListOwnerAppIDs(invocation.Principal.UserID)
-	if err != nil {
-		kit.Logger.Error("MCP 获取管理员应用范围失败", zap.String("user_id", invocation.Principal.UserID), zap.Error(err))
-		return nil, ErrToolListUsersUnavailable
-	}
-	if arguments.AppID != "" {
-		if !containsAppID(appIDs, arguments.AppID) {
-			return nil, ErrToolAppNotAuthorized
-		}
-		appIDs = []string{arguments.AppID}
-	}
-
-	result, err := management.ListLicenseUsers(appIDs, services.LicenseUserFilters{
-		Status:  arguments.Status,
-		Keyword: arguments.Keyword,
-	}, arguments.Page, arguments.PageSize)
-	if err != nil {
-		kit.Logger.Error("MCP 获取管理员终端用户列表失败", zap.String("user_id", invocation.Principal.UserID), zap.Error(err))
-		return nil, ErrToolListUsersUnavailable
-	}
-	return &services.AgentPortalUserListResult{Total: result.Total, Items: result.Items}, nil
-}
-
-func getUserForInvocation(invocation ToolInvocation, userID string) (*models.LicenseUser, error) {
-	if invocation.Principal.Role == models.UserRoleAgent {
-		return getAgentUser(invocation, userID)
-	}
-	return getAdminUser(invocation, userID)
-}
-
-func getAgentUser(invocation ToolInvocation, userID string) (*models.LicenseUser, error) {
-	agent, err := agentFromInvocation(invocation)
-	if err != nil {
-		return nil, err
-	}
-	apps, err := mcpAgentPortalService().ListAuthorizedApps(agent)
-	if err != nil {
-		return nil, err
-	}
-	user, err := mcpAgentPortalUserService().GetUser(agent.AgentID, userID)
-	if err != nil {
-		if errors.Is(err, services.ErrAgentPortalUserNotFound) {
-			return nil, ErrToolUserNotFound
-		}
-		return nil, err
-	}
-	if !containsAppID(agentDashboardAppIDs(apps), user.AppID) {
-		return nil, ErrToolUserNotFound
-	}
-	return applyMCPUserEffectiveStatus(user)
-}
-
-func getAdminUser(invocation ToolInvocation, userID string) (*models.LicenseUser, error) {
-	return getAdminUserWithManagement(mcpLicenseUserManagementService(), invocation, userID)
-}
-
-func getAdminUserWithContext(ctx context.Context, invocation ToolInvocation, userID string) (*models.LicenseUser, error) {
-	return getAdminUserWithManagement(mcpLicenseUserManagementService().WithContext(ctx), invocation, userID)
-}
-
-func getAdminUserWithManagement(management *services.LicenseUserManagementService, invocation ToolInvocation, userID string) (*models.LicenseUser, error) {
-	user, err := management.GetLicenseUser(userID)
-	if err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, ErrToolUserNotFound
-		}
-		return nil, err
-	}
-	appIDs, err := management.ListOwnerAppIDs(invocation.Principal.UserID)
-	if err != nil {
-		return nil, err
-	}
-	if !containsAppID(appIDs, user.AppID) {
-		return nil, ErrToolUserNotFound
-	}
-	return applyMCPUserEffectiveStatusWithManagement(management, user)
-}
-
-func applyMCPUserEffectiveStatus(user *models.LicenseUser) (*models.LicenseUser, error) {
-	return applyMCPUserEffectiveStatusWithManagement(mcpLicenseUserManagementService(), user)
-}
-
-func applyMCPUserEffectiveStatusWithManagement(management *services.LicenseUserManagementService, user *models.LicenseUser) (*models.LicenseUser, error) {
-	items := []models.LicenseUser{*user}
-	if err := management.ApplyEffectiveStatuses(items); err != nil {
-		return nil, err
-	}
-	return &items[0], nil
-}
-
-func parseListUsersArguments(request *mcpgo.CallToolRequest) (listUsersArguments, error) {
 	arguments := listUsersArguments{Page: 1, PageSize: defaultMCPListUsersPageSize}
 	raw, err := parseMCPRawArguments(request)
-	if err != nil {
-		return listUsersArguments{}, ErrToolListUsersInvalidArguments
+	if err != nil || !hasOnlyMCPArguments(raw, allowed...) {
+		return listUsersArguments{}, invalid
 	}
-	if raw == nil {
-		return arguments, nil
-	}
-	if !hasOnlyMCPArguments(raw, "app_id", "status", "keyword", "page", "page_size") {
-		return listUsersArguments{}, ErrToolListUsersInvalidArguments
-	}
-
 	if !decodeMCPOptionalString(raw, "app_id", &arguments.AppID) ||
 		!decodeMCPOptionalString(raw, "status", &arguments.Status) ||
+		!decodeMCPOptionalString(raw, "mode", &arguments.Mode) ||
+		!decodeMCPOptionalString(raw, "field", &arguments.Field) ||
 		!decodeMCPOptionalString(raw, "keyword", &arguments.Keyword) ||
 		!decodeMCPOptionalInt(raw, "page", &arguments.Page) ||
 		!decodeMCPOptionalInt(raw, "page_size", &arguments.PageSize) {
-		return listUsersArguments{}, ErrToolListUsersInvalidArguments
+		return listUsersArguments{}, invalid
 	}
-
 	arguments.AppID = strings.TrimSpace(arguments.AppID)
 	arguments.Status = strings.TrimSpace(arguments.Status)
+	arguments.Mode = strings.TrimSpace(arguments.Mode)
+	arguments.Field = strings.TrimSpace(arguments.Field)
 	arguments.Keyword = strings.TrimSpace(arguments.Keyword)
 	if utf8.RuneCountInString(arguments.AppID) > 36 ||
 		utf8.RuneCountInString(arguments.Keyword) > maxMCPProductKeywordRunes ||
 		arguments.Page < 1 || arguments.Page > maxMCPListUsersPage ||
 		arguments.PageSize < 1 || arguments.PageSize > maxMCPListUsersPageSize ||
-		!isMCPListUserStatus(arguments.Status) {
-		return listUsersArguments{}, ErrToolListUsersInvalidArguments
+		(arguments.Status != "" && !containsAppID(mcpUserStatuses, arguments.Status)) ||
+		(arguments.Mode != "" && !containsAppID(mcpUserModes, arguments.Mode)) ||
+		(arguments.Field != "" && !containsAppID(mcpUserFields, arguments.Field)) ||
+		(search && arguments.Keyword == "") {
+		return listUsersArguments{}, invalid
 	}
 	return arguments, nil
 }
 
-func parseSearchUsersArguments(request *mcpgo.CallToolRequest) (listUsersArguments, error) {
-	arguments, err := parseListUsersArguments(request)
-	if err != nil || arguments.Keyword == "" {
-		return listUsersArguments{}, ErrToolSearchUsersInvalidArgs
+// parseUserIDArgument reads the one argument user_id of the tools that act on one identity.
+func parseUserIDArgument(request *mcpgo.CallToolRequest, invalid error, extra ...string) (string, error) {
+	raw, err := parseMCPRawArguments(request)
+	if err != nil || raw == nil || !hasOnlyMCPArguments(raw, append([]string{"user_id"}, extra...)...) {
+		return "", invalid
 	}
-	return arguments, nil
+	var endUserID string
+	if !decodeRequiredMCPString(raw, "user_id", &endUserID) {
+		return "", invalid
+	}
+	endUserID = strings.TrimSpace(endUserID)
+	if endUserID == "" || utf8.RuneCountInString(endUserID) > 36 {
+		return "", invalid
+	}
+	return endUserID, nil
 }
 
-func parseGetUserArguments(request *mcpgo.CallToolRequest) (string, error) {
-	if request == nil || request.Params == nil || len(request.Params.Arguments) == 0 {
-		return "", ErrToolGetUserInvalidArguments
-	}
-
-	var raw map[string]json.RawMessage
-	if err := json.Unmarshal(request.Params.Arguments, &raw); err != nil || raw == nil || len(raw) != 1 {
-		return "", ErrToolGetUserInvalidArguments
-	}
-	userIDRaw, ok := raw["user_id"]
-	if !ok || isJSONNull(userIDRaw) {
-		return "", ErrToolGetUserInvalidArguments
-	}
-	var userID string
-	if err := json.Unmarshal(userIDRaw, &userID); err != nil {
-		return "", ErrToolGetUserInvalidArguments
-	}
-	userID = strings.TrimSpace(userID)
-	if userID == "" || utf8.RuneCountInString(userID) > 36 {
-		return "", ErrToolGetUserInvalidArguments
-	}
-	return userID, nil
-}
-
-func isMCPListUserStatus(status string) bool {
-	switch status {
-	case "", "all", models.UserStatusActive, models.UserStatusExpired, models.UserStatusBanned, models.UserStatusFrozen, models.UserStatusHidden:
-		return true
-	default:
-		return false
-	}
-}
-
-func containsAppID(appIDs []string, target string) bool {
-	for _, appID := range appIDs {
-		if appID == target {
+func containsAppID(values []string, target string) bool {
+	for _, value := range values {
+		if value == target {
 			return true
 		}
 	}
 	return false
-}
-
-func mcpUserSummaries(users []models.LicenseUser) []mcpUserSummary {
-	items := make([]mcpUserSummary, 0, len(users))
-	for _, user := range users {
-		items = append(items, mcpUserSummaryFor(user))
-	}
-	return items
-}
-
-func mcpUserSummaryFor(user models.LicenseUser) mcpUserSummary {
-	return mcpUserSummary{
-		UserID:            user.UserID,
-		AppID:             user.AppID,
-		Username:          user.Username,
-		Status:            user.Status,
-		VipLevel:          user.VipLevel,
-		BalanceTime:       user.BalanceTime,
-		BalancePoints:     user.BalancePoints,
-		IsPermanent:       user.IsPermanent,
-		IsUnlimitedPoints: user.IsUnlimitedPoints,
-		UnbindQuota:       user.UnbindQuota,
-		LoginCount:        user.LoginCount,
-		LastLoginAt:       user.LastLoginAt,
-		CreatedAt:         user.CreatedAt,
-		UpdatedAt:         user.UpdatedAt,
-	}
 }

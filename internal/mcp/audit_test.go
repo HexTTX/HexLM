@@ -63,7 +63,7 @@ func TestMCPToolAuditPersistsMetadataWithoutToolArguments(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, result.IsError)
 
-	rejectedTool := destructiveTool("audit_persist_rejected", "test", ToolRoleAgent, ToolScopeAgentApp, "agent.card.delete")
+	rejectedTool := destructiveTool("audit_persist_rejected", "test", ToolRoleAgent, ToolScopeAgentApp, "agent.card.issue_trial")
 	result, err = rejectedTool.call(ctx, principal, toolCallRequest(`{"confirm":false,"reason":"never-persist-this"}`))
 	require.NoError(t, err)
 	require.True(t, result.IsError)

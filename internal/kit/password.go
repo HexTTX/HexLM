@@ -17,8 +17,10 @@
 package kit
 
 import (
+	"crypto/rand"
 	"errors"
 	"hexlm/config"
+	"math/big"
 	"regexp"
 
 	"golang.org/x/crypto/bcrypt"
@@ -49,6 +51,52 @@ func ValidateAccountPassword(password string) error {
 		return errors.New(AccountPasswordPolicyDescription)
 	}
 	return nil
+}
+
+// Generated passwords leave out characters that read alike (0/O, 1/l/I).
+const (
+	generatedPasswordLength = 12
+	generatedPasswordUpper  = "ABCDEFGHJKLMNPQRSTUVWXYZ"
+	generatedPasswordLower  = "abcdefghijkmnpqrstuvwxyz"
+	generatedPasswordDigits = "23456789"
+)
+
+// GenerateAccountPassword returns a random password that meets the account password policy, for
+// a password the server hands out once, such as one reset or created through MCP.
+func GenerateAccountPassword() (string, error) {
+	all := generatedPasswordUpper + generatedPasswordLower + generatedPasswordDigits
+	password := make([]byte, generatedPasswordLength)
+	// One character of each required class, the rest from all of them, then shuffled.
+	for i, set := range []string{generatedPasswordUpper, generatedPasswordLower, generatedPasswordDigits} {
+		c, err := randomChar(set)
+		if err != nil {
+			return "", err
+		}
+		password[i] = c
+	}
+	for i := 3; i < generatedPasswordLength; i++ {
+		c, err := randomChar(all)
+		if err != nil {
+			return "", err
+		}
+		password[i] = c
+	}
+	for i := len(password) - 1; i > 0; i-- {
+		j, err := rand.Int(rand.Reader, big.NewInt(int64(i+1)))
+		if err != nil {
+			return "", err
+		}
+		password[i], password[j.Int64()] = password[j.Int64()], password[i]
+	}
+	return string(password), nil
+}
+
+func randomChar(set string) (byte, error) {
+	index, err := rand.Int(rand.Reader, big.NewInt(int64(len(set))))
+	if err != nil {
+		return 0, err
+	}
+	return set[index.Int64()], nil
 }
 
 // HashPassword creates a bcrypt hash using the configured cost for newly

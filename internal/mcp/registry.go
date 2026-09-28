@@ -255,12 +255,15 @@ func allowAgentWriteTool(ctx context.Context, principal Principal, rateLimitKey 
 	return nil
 }
 
+// toolRegistry is the whole MCP catalog. Capabilities that need re-authentication in the console
+// (revoking cards, erasing users, refunds, recording payments, rotating keys and secrets) are never
+// offered to MCP tokens.
 var toolRegistry = []ToolDefinition{
 	dashboardStatsTool(),
 	listUsersTool(),
 	getUserTool(),
 	searchUsersTool(),
-	listCardsTool(),
+	listCardBatchesTool(),
 	queryCardTool(),
 	cardStatsTool(),
 	listSupplyOrdersTool(),
@@ -275,27 +278,14 @@ var toolRegistry = []ToolDefinition{
 	salesRecordsTool(),
 	balanceStatsTool(),
 	listAppsTool(),
-	createCardTool(),
-	createCardBatchTool(),
 	createUserTool(),
-	batchCreateUsersTool(),
-	grantTrialTool(),
-	updateUserTool(),
-	deleteUserTool(),
-	unbindDeviceTool(),
 	resetPasswordTool(),
-	generateResetCodeTool(),
-	updateCardStatusTool(),
-	deleteCardTool(),
+	issueTrialCardsTool(),
+	holdUserTool(),
+	releaseUserTool(),
 	createSupplyOrderTool(),
 	reconcilePaymentTool(),
-	refundOrderTool(),
 	cancelOrderTool(),
-	manualFulfillOrderTool(),
-	rotateAppKeysTool(),
-	resetSecretTool(),
-	restoreUserActivationTool(),
-	suspendUserTool(),
 }
 
 func readTool(name, description string, role ToolRole, scope ToolScope) ToolDefinition {
@@ -447,14 +437,15 @@ func balanceStatsTool() ToolDefinition {
 func listUsersTool() ToolDefinition {
 	return ToolDefinition{
 		Name:        "list_users",
-		Description: "列出授权用户",
+		Description: "列出用户档案（游商只看他带来的客户）",
 		InputSchema: map[string]any{
 			"type":                 "object",
 			"additionalProperties": false,
 			"properties": map[string]any{
 				"app_id":    map[string]any{"type": "string", "maxLength": 36},
-				"status":    map[string]any{"type": "string", "enum": []string{"all", models.UserStatusActive, models.UserStatusExpired, models.UserStatusBanned, models.UserStatusFrozen, models.UserStatusHidden}},
-				"keyword":   map[string]any{"type": "string", "maxLength": maxMCPProductKeywordRunes},
+				"status":    map[string]any{"type": "string", "enum": mcpUserStatuses},
+				"mode":      map[string]any{"type": "string", "enum": mcpUserModes},
+				"keyword":   map[string]any{"type": "string", "maxLength": maxMCPProductKeywordRunes, "description": "按用户名包含匹配"},
 				"page":      map[string]any{"type": "integer", "minimum": 1, "maximum": maxMCPListUsersPage},
 				"page_size": map[string]any{"type": "integer", "minimum": 1, "maximum": maxMCPListUsersPageSize},
 			},
@@ -469,7 +460,7 @@ func listUsersTool() ToolDefinition {
 func getUserTool() ToolDefinition {
 	return ToolDefinition{
 		Name:        "get_user",
-		Description: "获取授权用户详情",
+		Description: "获取用户档案详情",
 		InputSchema: map[string]any{
 			"type":                 "object",
 			"additionalProperties": false,
@@ -488,14 +479,17 @@ func getUserTool() ToolDefinition {
 func searchUsersTool() ToolDefinition {
 	return ToolDefinition{
 		Name:        "search_user",
-		Description: "搜索授权用户",
+		Description: "搜索用户档案（用户名包含匹配，邮箱、手机、卡号、硬件狗与 ID 精确匹配）",
 		InputSchema: map[string]any{
 			"type":                 "object",
 			"additionalProperties": false,
 			"required":             []string{"keyword"},
 			"properties": map[string]any{
 				"app_id":    map[string]any{"type": "string", "maxLength": 36},
+				"field":     map[string]any{"type": "string", "enum": mcpUserFields},
 				"keyword":   map[string]any{"type": "string", "minLength": 1, "maxLength": maxMCPProductKeywordRunes},
+				"status":    map[string]any{"type": "string", "enum": mcpUserStatuses},
+				"mode":      map[string]any{"type": "string", "enum": mcpUserModes},
 				"page":      map[string]any{"type": "integer", "minimum": 1, "maximum": maxMCPListUsersPage},
 				"page_size": map[string]any{"type": "integer", "minimum": 1, "maximum": maxMCPListUsersPageSize},
 			},
@@ -507,24 +501,22 @@ func searchUsersTool() ToolDefinition {
 	}
 }
 
-func listCardsTool() ToolDefinition {
+func listCardBatchesTool() ToolDefinition {
 	return ToolDefinition{
-		Name:        "list_cards",
-		Description: "列出卡密",
+		Name:        "list_card_batches",
+		Description: "列出卡密批次（不含卡号，游商只看自己的批次）",
 		InputSchema: map[string]any{
 			"type":                 "object",
 			"additionalProperties": false,
-			"required":             []string{"app_id"},
 			"properties": map[string]any{
-				"app_id":    map[string]any{"type": "string", "minLength": 1, "maxLength": 36},
-				"status":    map[string]any{"type": "string", "enum": []string{"all", models.CardStatusUnused, models.CardStatusBound, models.CardStatusRecharged, models.CardStatusExpired, models.CardStatusDisabled}},
-				"type":      map[string]any{"type": "string", "maxLength": 32},
-				"batch_no":  map[string]any{"type": "string", "maxLength": 32},
+				"app_id":    map[string]any{"type": "string", "maxLength": 36},
+				"source":    map[string]any{"type": "string", "enum": mcpCardBatchSources},
+				"keyword":   map[string]any{"type": "string", "maxLength": maxMCPProductKeywordRunes, "description": "按订单号或备注包含匹配"},
 				"page":      map[string]any{"type": "integer", "minimum": 1, "maximum": maxMCPListUsersPage},
 				"page_size": map[string]any{"type": "integer", "minimum": 1, "maximum": maxMCPListUsersPageSize},
 			},
 		},
-		Handler:  listCardsHandler,
+		Handler:  listCardBatchesHandler,
 		Role:     ToolRoleBoth,
 		Scope:    ToolScopeRoleScoped,
 		Severity: ToolSeverityRead,
@@ -534,15 +526,14 @@ func listCardsTool() ToolDefinition {
 func queryCardTool() ToolDefinition {
 	return ToolDefinition{
 		Name:        "query_card",
-		Description: "查询卡密状态",
+		Description: "按卡号查询卡密状态与所在批次（不回卡号）",
 		InputSchema: map[string]any{
 			"type":                 "object",
 			"additionalProperties": false,
-			"required":             []string{"app_id", "card_id"},
+			"required":             []string{"code"},
 			"properties": map[string]any{
-				"app_id":  map[string]any{"type": "string", "minLength": 1, "maxLength": 36},
-				"card_id": map[string]any{"type": "string", "minLength": 1, "maxLength": 36},
-				"reveal":  map[string]any{"type": "boolean", "description": "管理员 operations Token 显式请求返回卡密原文"},
+				"app_id": map[string]any{"type": "string", "maxLength": 36},
+				"code":   map[string]any{"type": "string", "minLength": 1, "maxLength": maxMCPCardCodeRunes},
 			},
 		},
 		Handler:  queryCardHandler,
@@ -555,7 +546,7 @@ func queryCardTool() ToolDefinition {
 func cardStatsTool() ToolDefinition {
 	return ToolDefinition{
 		Name:        "card_stats",
-		Description: "获取卡密统计",
+		Description: "获取卡密统计（按未兑、已兑、过期、吊销计张数）",
 		InputSchema: map[string]any{
 			"type":                 "object",
 			"additionalProperties": false,
@@ -654,29 +645,20 @@ func balanceRecordsTool() ToolDefinition {
 func auditRecordsTool() ToolDefinition {
 	return ToolDefinition{
 		Name:        "audit_records",
-		Description: "列出代理提卡审计记录",
+		Description: "列出提卡审计记录（游商取卡号的记录，不含卡号）",
 		InputSchema: map[string]any{
 			"type":                 "object",
 			"additionalProperties": false,
 			"properties": map[string]any{
-				"app_id":   map[string]any{"type": "string", "maxLength": 36},
-				"agent_id": map[string]any{"type": "string", "maxLength": 36},
-				"status": map[string]any{"type": "string", "enum": []string{
-					"all",
-					models.AuditRecordStatusUnused,
-					models.AuditRecordStatusUsed,
-					models.AuditRecordStatusExpired,
-				}},
-				"keyword":    map[string]any{"type": "string", "maxLength": maxMCPProductKeywordRunes},
-				"start_date": map[string]any{"type": "string", "maxLength": 10},
-				"end_date":   map[string]any{"type": "string", "maxLength": 10},
-				"page":       map[string]any{"type": "integer", "minimum": 1, "maximum": maxMCPListUsersPage},
-				"page_size":  map[string]any{"type": "integer", "minimum": 1, "maximum": maxMCPListUsersPageSize},
+				"app_id":    map[string]any{"type": "string", "maxLength": 36},
+				"keyword":   map[string]any{"type": "string", "maxLength": maxMCPProductKeywordRunes, "description": "按代理商名称或供货单号包含匹配"},
+				"page":      map[string]any{"type": "integer", "minimum": 1, "maximum": maxMCPListUsersPage},
+				"page_size": map[string]any{"type": "integer", "minimum": 1, "maximum": maxMCPListUsersPageSize},
 			},
 		},
 		Handler:  auditRecordsHandler,
-		Role:     ToolRoleBoth,
-		Scope:    ToolScopeRoleScoped,
+		Role:     ToolRoleAdmin,
+		Scope:    ToolScopeGlobal,
 		Severity: ToolSeverityRead,
 	}
 }

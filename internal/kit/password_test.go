@@ -74,3 +74,17 @@ func TestGenerateBcryptHashFallsBackForInvalidConfiguredCost(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, bcrypt.DefaultCost, cost)
 }
+
+func TestGenerateAccountPasswordMeetsThePolicy(t *testing.T) {
+	seen := map[string]bool{}
+	for i := 0; i < 200; i++ {
+		password, err := GenerateAccountPassword()
+		require.NoError(t, err)
+		require.NoError(t, ValidateAccountPassword(password))
+		require.NotContains(t, password, "0")
+		require.NotContains(t, password, "O")
+		require.NotContains(t, password, "l")
+		seen[password] = true
+	}
+	require.Len(t, seen, 200)
+}
