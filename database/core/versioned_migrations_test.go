@@ -35,7 +35,7 @@ import (
 	"gorm.io/gorm"
 )
 
-const expectedMigrationCount = 59
+const expectedMigrationCount = 60
 
 func setupVersionedMigrationTestDB(t *testing.T) *gorm.DB {
 	t.Helper()

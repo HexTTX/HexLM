@@ -77,38 +77,9 @@ type App struct {
 	LoginMode   string `gorm:"default:'account,card';size:50;column:login_mode" json:"login_mode"`
 	BillingMode string `gorm:"default:'time';size:20;column:billing_mode" json:"billing_mode"`
 
-	// 安全风控
-	HeartbeatInterval  int    `gorm:"default:60;column:heartbeat_interval" json:"heartbeat_interval"`
-	AdaptiveHeartbeat  bool   `gorm:"default:false;column:adaptive_heartbeat" json:"adaptive_heartbeat"`
-	MinHeartbeat       int    `gorm:"default:30;column:min_heartbeat" json:"min_heartbeat"`
-	MaxHeartbeat       int    `gorm:"default:300;column:max_heartbeat" json:"max_heartbeat"`
-	BindDevice         bool   `gorm:"default:true;column:bind_device" json:"bind_device"`
-	MaxUnbindsDaily    int    `gorm:"default:3;column:max_unbinds_daily" json:"max_unbinds_daily"`
-	UnbindCost         int    `gorm:"default:30;column:unbind_cost" json:"unbind_cost"`           // 转绑扣除点数
-	UnbindCostTime     int    `gorm:"default:60;column:unbind_cost_time" json:"unbind_cost_time"` // 转绑扣除时长（分钟）
-	DefaultUnbindQuota int    `gorm:"default:3;column:default_unbind_quota" json:"default_unbind_quota"`
-	LogCost            bool   `gorm:"default:true;column:log_cost" json:"log_cost"`
-	AllowExpiredLogin  bool   `gorm:"default:false;column:allow_expired_login" json:"allow_expired_login"`
-	CaptchaScenes      string `gorm:"default:'register';size:50;column:captcha_scenes" json:"captcha_scenes"`
-
-	// 用户鉴权
-	AuthMethods          string `gorm:"default:'device,card,manual';size:50;column:auth_methods" json:"auth_methods"`
-	ResetCodeCooldown    int    `gorm:"default:60;column:reset_code_cooldown" json:"reset_code_cooldown"`
-	ResetCodeDailyLimit  int    `gorm:"default:5;column:reset_code_daily_limit" json:"reset_code_daily_limit"`
-	ResetFailLockMinutes int    `gorm:"default:30;column:reset_fail_lock_minutes" json:"reset_fail_lock_minutes"`
-	ResetFailMaxAttempts int    `gorm:"default:5;column:reset_fail_max_attempts" json:"reset_fail_max_attempts"`
-	ResetDailyLimit      int    `gorm:"default:3;column:reset_daily_limit" json:"reset_daily_limit"`
-	ResetLimitCycleDays  int    `gorm:"default:1;column:reset_limit_cycle_days" json:"reset_limit_cycle_days"` // ⭐ 重置周期（天）
-
-	// 并发控制
-	AllowMultiInstance bool `gorm:"default:false;column:allow_multi_instance" json:"allow_multi_instance"` // 允许同设备多开
-	AllowMultiDevice   bool `gorm:"default:false;column:allow_multi_device" json:"allow_multi_device"`     // 允许多设备登录
-	MaxInstances       int  `gorm:"default:1;column:max_instances" json:"max_instances"`                   // 最大实例数
-	MaxDevices         int  `gorm:"default:1;column:max_devices" json:"max_devices"`                       // 最大设备数
-
 	// Device and session settings per software line. These are stored and
 	// exposed through the admin API only; the current client protocol does not
-	// read them yet, so bind_device/max_devices above remain authoritative.
+	// read them yet.
 	DeviceQuota        int    `gorm:"not null;default:1;column:device_quota" json:"device_quota"`                 // Devices one identity may bind
 	SessionQuota       *int   `gorm:"column:session_quota" json:"session_quota"`                                  // Concurrent online devices; nil means no hard cap
 	ReissueTTLSeconds  *int   `gorm:"column:reissue_ttl_seconds" json:"reissue_ttl_seconds"`                      // Session reissue lifetime; nil means platform default
@@ -117,8 +88,7 @@ type App struct {
 	PinPolicy          string `gorm:"not null;default:'strict';size:10;column:pin_policy" json:"pin_policy"`      // strict or permit
 
 	// Rebind (device switch) settings per software line. They are stored and
-	// exposed through the admin API only; client unbind still follows
-	// bind_device/default_unbind_quota/unbind_cost/unbind_cost_time/max_unbinds_daily.
+	// exposed through the admin API only; the client protocol does not read them yet.
 	FreeRebindQuota   int    `gorm:"not null;default:2;column:free_rebind_quota" json:"free_rebind_quota"`               // Free device switches per reset period (single-device mode)
 	RebindResetCount  int    `gorm:"not null;default:1;column:rebind_reset_count" json:"rebind_reset_count"`             // Reset period length, in RebindResetUnit
 	RebindResetUnit   string `gorm:"not null;default:'month';size:16;column:rebind_reset_unit" json:"rebind_reset_unit"` // month|quarter|year
@@ -140,28 +110,24 @@ type App struct {
 	// read it yet.
 	RiskLevel string `gorm:"not null;default:'standard';size:16;column:risk_level" json:"risk_level"`
 
-	// 试用与营销
-	AllowRegister     bool   `gorm:"default:true;column:allow_register" json:"allow_register"`
-	AllowTrial        bool   `gorm:"default:false;column:allow_trial" json:"allow_trial"`
-	TrialTime         int    `gorm:"default:0;column:trial_time" json:"trial_time"`
-	TrialPoints       int    `gorm:"default:0;column:trial_points" json:"trial_points"`
-	TrialCardType     string `gorm:"default:'none';size:20;column:trial_card_type" json:"trial_card_type"`
-	TrialLimitEnabled bool   `gorm:"default:false;column:trial_limit_enabled" json:"trial_limit_enabled"`
-	TrialLimit        int    `gorm:"default:1;column:trial_limit" json:"trial_limit"`
-	MarketEnabled     bool   `gorm:"default:true;column:market_enabled" json:"market_enabled"`
-	MarketAutoDeliver bool   `gorm:"default:true;column:market_auto_deliver" json:"market_auto_deliver"`
-	MarketAllowRefund bool   `gorm:"default:false;column:market_allow_refund" json:"market_allow_refund"`
-	MarketStockAlert  int    `gorm:"default:10;column:market_stock_alert" json:"market_stock_alert"`
-	PromotionEnabled  bool   `gorm:"default:true;column:promotion_enabled" json:"promotion_enabled"`
-	AgentEnabled      bool   `gorm:"default:true;column:agent_enabled" json:"agent_enabled"`
-	CloudEnabled      bool   `gorm:"default:true;column:cloud_enabled" json:"cloud_enabled"`
+	// OAuthSignup is how far third-party sign-in is open on this line: off, bind_only (existing
+	// identities may add a key) or full (new identities may sign up too). The admin page only
+	// offers bind_only and full. It is stored only; the client protocol does not read it yet.
+	OAuthSignup string `gorm:"not null;default:'bind_only';size:16;column:oauth_signup" json:"oauth_signup"`
 
-	// 版本与状态
-	Version     string `gorm:"default:'1.0.0';size:20;column:version" json:"version"`
-	MinVersion  string `gorm:"default:'1.0.0';size:20;column:min_version" json:"min_version"`
-	ForceUpdate bool   `gorm:"default:false;column:force_update" json:"force_update"`
-	Status      string `gorm:"index:idx_app_user_status,priority:2;default:'active';size:20;column:status" json:"status"`
-	SortOrder   int    `gorm:"default:0;column:sort_order" json:"sort_order"`
+	// 营销与扩展
+	MarketEnabled     bool `gorm:"default:true;column:market_enabled" json:"market_enabled"`
+	MarketAllowRefund bool `gorm:"default:false;column:market_allow_refund" json:"market_allow_refund"`
+	PromotionEnabled  bool `gorm:"default:true;column:promotion_enabled" json:"promotion_enabled"`
+	AgentEnabled      bool `gorm:"default:true;column:agent_enabled" json:"agent_enabled"`
+	CloudEnabled      bool `gorm:"default:true;column:cloud_enabled" json:"cloud_enabled"`
+
+	// 状态
+	Status    string `gorm:"index:idx_app_user_status,priority:2;default:'active';size:20;column:status" json:"status"`
+	SortOrder int    `gorm:"default:0;column:sort_order" json:"sort_order"`
+
+	// LatestVersion is the newest active client version, filled when listing lines; not stored.
+	LatestVersion string `gorm:"-" json:"-"`
 
 	// LifecycleState/Fence protect app-owned asynchronous work from deletion
 	// races. Existing applications begin in the active state with fence zero.
@@ -181,6 +147,13 @@ func IsSupportedEncryptionMode(mode string) bool {
 		return false
 	}
 }
+
+// How far third-party sign-in is open on a line.
+const (
+	OAuthSignupOff      = "off"
+	OAuthSignupBindOnly = "bind_only"
+	OAuthSignupFull     = "full"
+)
 
 // Billing modes of a line: rights are sold as time or as coins.
 const (

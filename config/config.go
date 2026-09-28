@@ -34,25 +34,26 @@ import (
 
 // Config 应用配置
 type Config struct {
-	Server       ServerConfig       `yaml:"server"`
-	Database     DatabaseConfig     `yaml:"database"`
-	Redis        RedisConfig        `yaml:"redis"`
-	MemoryCache  MemoryCacheConfig  `yaml:"memory_cache"`
-	JWT          JWTConfig          `yaml:"jwt"`
-	RateLimit    RateLimitConfig    `yaml:"rate_limit"`
-	Logging      LoggingConfig      `yaml:"logging"`
-	AuditLog     AuditLogConfig     `yaml:"audit_log"`
-	CORS         CORSConfig         `yaml:"cors"`
-	CSRF         CSRFConfig         `yaml:"csrf"`
-	Security     SecurityConfig     `yaml:"security_headers"`
-	Preflight    PreflightConfig    `yaml:"security_preflight"`
-	App          AppConfig          `yaml:"app"`
-	Password     PasswordConfig     `yaml:"password"`
-	Admin        AdminConfig        `yaml:"admin"` // 管理员初始配置
-	CardIssue    CardIssueConfig    `yaml:"card_issue"`
-	StorePayment StorePaymentConfig `yaml:"store_payment"`
-	Alert        AlertConfig        `yaml:"alert"` // 运维告警通道
-	Queue        QueueConfig        `yaml:"queue"` // 任务队列配置
+	Server          ServerConfig          `yaml:"server"`
+	Database        DatabaseConfig        `yaml:"database"`
+	Redis           RedisConfig           `yaml:"redis"`
+	MemoryCache     MemoryCacheConfig     `yaml:"memory_cache"`
+	JWT             JWTConfig             `yaml:"jwt"`
+	RateLimit       RateLimitConfig       `yaml:"rate_limit"`
+	Logging         LoggingConfig         `yaml:"logging"`
+	AuditLog        AuditLogConfig        `yaml:"audit_log"`
+	CORS            CORSConfig            `yaml:"cors"`
+	CSRF            CSRFConfig            `yaml:"csrf"`
+	Security        SecurityConfig        `yaml:"security_headers"`
+	Preflight       PreflightConfig       `yaml:"security_preflight"`
+	App             AppConfig             `yaml:"app"`
+	Password        PasswordConfig        `yaml:"password"`
+	Admin           AdminConfig           `yaml:"admin"` // 管理员初始配置
+	CardIssue       CardIssueConfig       `yaml:"card_issue"`
+	StorePayment    StorePaymentConfig    `yaml:"store_payment"`
+	TerminalSession TerminalSessionConfig `yaml:"terminal_session"`
+	Alert           AlertConfig           `yaml:"alert"` // 运维告警通道
+	Queue           QueueConfig           `yaml:"queue"` // 任务队列配置
 }
 
 // QueueConfig 任务队列配置
@@ -234,11 +235,8 @@ type AppDefaults struct {
 	EncryptionMode    string `yaml:"encryption_mode"`     // 默认加密模式
 	LoginMode         string `yaml:"login_mode"`          // 默认登录模式
 	BillingMode       string `yaml:"billing_mode"`        // 默认计费模式
-	Version           string `yaml:"version"`             // 默认版本号
 	Status            string `yaml:"status"`              // 默认状态
 	MarketEnabled     bool   `yaml:"market_enabled"`      // 是否启用商城
-	MarketAutoDeliver bool   `yaml:"market_auto_deliver"` // 是否自动发货
-	MarketStockAlert  int    `yaml:"market_stock_alert"`  // 库存预警数量
 	MarketAllowRefund bool   `yaml:"market_allow_refund"` // 是否允许退款
 	PromotionEnabled  bool   `yaml:"promotion_enabled"`   // 是否启用推广
 	AgentEnabled      bool   `yaml:"agent_enabled"`       // 是否启用代理商
@@ -274,6 +272,13 @@ type StorePaymentConfig struct {
 	RedeemTTLPaidDays int `yaml:"redeem_ttl_paid_days"`
 	// RedeemTTLTrialDays is how long a trial card stays redeemable after issue; 0 uses the default.
 	RedeemTTLTrialDays int `yaml:"redeem_ttl_trial_days"`
+}
+
+// TerminalSessionConfig holds the platform-wide terminal session parameters.
+type TerminalSessionConfig struct {
+	// HeartbeatInterval is how often a terminal sends a keepalive, in seconds. A session with no
+	// heartbeat for twice this long counts as offline. 0 uses the default.
+	HeartbeatInterval int `yaml:"heartbeat_interval"`
 }
 
 // AdminConfig 管理员初始配置（首次安装时使用）
@@ -859,15 +864,16 @@ func DefaultConfig() *Config {
 			},
 		},
 		Preflight: PreflightConfig{Bypass: false, BypassReason: ""},
-		App:       AppConfig{Name: "HexLM", Version: "3.2.0", Environment: "production", PublicBaseURL: "", IDPrefix: "Hex", Defaults: AppDefaults{EncryptionMode: "lightweight", LoginMode: "account,card", BillingMode: "time", Version: "1.0.0", Status: "active", MarketEnabled: true, MarketAutoDeliver: true, MarketStockAlert: 10, MarketAllowRefund: false, PromotionEnabled: true, AgentEnabled: true, CloudEnabled: true}},
+		App:       AppConfig{Name: "HexLM", Version: "3.2.0", Environment: "production", PublicBaseURL: "", IDPrefix: "Hex", Defaults: AppDefaults{EncryptionMode: "lightweight", LoginMode: "account,card", BillingMode: "time", Status: "active", MarketEnabled: true, MarketAllowRefund: false, PromotionEnabled: true, AgentEnabled: true, CloudEnabled: true}},
 		Password:  PasswordConfig{MinLength: 8, BcryptCost: 10, KdfMemory: DefaultKdfMemoryMiB, KdfTime: DefaultKdfTime, RequireUpper: true, RequireLower: true, RequireDigit: true, RequireSpecial: false},
 		Admin:     AdminConfig{},
 		CardIssue: CardIssueConfig{TrialCap: DefaultTrialCap},
 		StorePayment: StorePaymentConfig{
 			RedeemTTLPaidDays: DefaultRedeemTTLPaidDays, RedeemTTLTrialDays: DefaultRedeemTTLTrialDays,
 		},
-		Alert: AlertConfig{Enabled: false, WebhookURL: "", Source: "hexlm", DedupWindow: 900, SendTimeout: 5},
-		Queue: QueueConfig{Driver: "memory", Workers: 5, Size: 100},
+		TerminalSession: TerminalSessionConfig{HeartbeatInterval: DefaultTerminalHeartbeatIntervalSeconds},
+		Alert:           AlertConfig{Enabled: false, WebhookURL: "", Source: "hexlm", DedupWindow: 900, SendTimeout: 5},
+		Queue:           QueueConfig{Driver: "memory", Workers: 5, Size: 100},
 	}
 }
 
@@ -1229,6 +1235,23 @@ func GetTrialCap() int {
 	return DefaultTrialCap
 }
 
+// Terminal heartbeat interval bounds, in seconds.
+const (
+	DefaultTerminalHeartbeatIntervalSeconds = 60
+	maxTerminalHeartbeatIntervalSeconds     = 3600
+)
+
+// GetTerminalHeartbeatInterval returns the platform heartbeat interval of terminal sessions.
+func GetTerminalHeartbeatInterval() time.Duration {
+	seconds := DefaultTerminalHeartbeatIntervalSeconds
+	if ConfigData != nil {
+		if configured := ConfigData.TerminalSession.HeartbeatInterval; configured >= 1 && configured <= maxTerminalHeartbeatIntervalSeconds {
+			seconds = configured
+		}
+	}
+	return time.Duration(seconds) * time.Second
+}
+
 // GetRedeemTTL returns how long a newly issued card stays redeemable.
 func GetRedeemTTL(trial bool) time.Duration {
 	days := DefaultRedeemTTLPaidDays
@@ -1581,14 +1604,6 @@ func GetAppDefaultBillingMode() string {
 	return "time" // 默认时间计费
 }
 
-// GetAppDefaultVersion 获取默认应用版本号
-func GetAppDefaultVersion() string {
-	if ConfigData != nil && ConfigData.App.Defaults.Version != "" {
-		return ConfigData.App.Defaults.Version
-	}
-	return "1.0.0" // 默认版本号
-}
-
 // GetAppDefaultStatus 获取默认应用状态
 // active: 激活
 // suspended: 暂停
@@ -1605,22 +1620,6 @@ func GetAppDefaultMarketEnabled() bool {
 		return ConfigData.App.Defaults.MarketEnabled
 	}
 	return true // 默认启用
-}
-
-// GetAppDefaultMarketAutoDeliver 获取是否默认自动发货
-func GetAppDefaultMarketAutoDeliver() bool {
-	if ConfigData != nil {
-		return ConfigData.App.Defaults.MarketAutoDeliver
-	}
-	return true // 默认自动发货
-}
-
-// GetAppDefaultMarketStockAlert 获取默认库存预警数量
-func GetAppDefaultMarketStockAlert() int {
-	if ConfigData != nil {
-		return ConfigData.App.Defaults.MarketStockAlert
-	}
-	return 10 // 默认预警数量
 }
 
 // GetAppDefaultMarketAllowRefund 获取是否默认允许退款

@@ -52,9 +52,8 @@ func NewShopCardFulfillmentService(db ...*gorm.DB) *ShopCardFulfillmentService {
 	return &ShopCardFulfillmentService{db: selectServiceDB(db...)}
 }
 
-// ProcessDueTasks claims and delivers a bounded number of automatically
-// deliverable tasks. Applications with MarketAutoDeliver disabled are not
-// claimed by ShopFulfillmentService.
+// ProcessDueTasks claims and delivers a bounded number of due tasks. Paid shop
+// orders are always delivered automatically on active lines.
 func (s *ShopCardFulfillmentService) ProcessDueTasks(ctx context.Context, now time.Time, limit int) (int, error) {
 	if s == nil || s.db == nil || limit <= 0 {
 		return 0, nil

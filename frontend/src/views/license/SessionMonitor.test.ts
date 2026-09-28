@@ -132,11 +132,8 @@ function setupCurrentApp(currentAppId: string | null) {
   appStore.setCurrentApp(currentAppId)
 }
 
-function mockSessionResponses(items = sessions, bindDevice = true) {
+function mockSessionResponses(items = sessions) {
   mockedApiGet.mockImplementation((url: string) => {
-    if (url === '/apps/app-1') {
-      return Promise.resolve({ data: { bind_device: bindDevice } })
-    }
     if (url === 'sessions') {
       return Promise.resolve({ data: { items } })
     }
@@ -192,13 +189,11 @@ describe('SessionMonitor', () => {
     expect(searchInput(wrapper).attributes('disabled')).toBeDefined()
   })
 
-  it('loads app config and sessions with current app', async () => {
+  it('loads sessions with current app', async () => {
     setupCurrentApp('app-1')
     const wrapper = await mountSessionMonitor()
 
-    expect(mockedApiGet).toHaveBeenCalledWith('/apps/app-1', expect.objectContaining({
-      signal: expect.any(AbortSignal)
-    }))
+    expect(mockedApiGet).not.toHaveBeenCalledWith('/apps/app-1', expect.anything())
     expect(mockedApiGet).toHaveBeenCalledWith('sessions', expect.objectContaining({
       params: {
         app_id: 'app-1'
@@ -570,36 +565,13 @@ describe('SessionMonitor', () => {
     expect(wrapper.text()).not.toContain(' - ')
   })
 
-  it('shows bind device warning and navigates to app config', async () => {
+  it('shows no device binding banner because binding always applies', async () => {
     setupCurrentApp('app-1')
-    mockSessionResponses(sessions, false)
+    mockSessionResponses(sessions)
     const wrapper = await mountSessionMonitor()
 
-    expect(wrapper.text()).toContain('设备绑定未启用')
-    expect(wrapper.text()).toContain('用户可在多设备同时登录')
-
-    await buttonByText(wrapper, '前往配置').trigger('click')
-
-    expect(push).toHaveBeenCalledWith({
-      path: '/apps/info',
-      query: { id: 'app-1', tab: 'security' }
-    })
-  })
-
-  it('stacks the bind device warning controls on narrow screens', async () => {
-    setupCurrentApp('app-1')
-    mockSessionResponses(sessions, false)
-    const wrapper = await mountSessionMonitor()
-
-    expect(wrapper.get('[data-testid="session-bind-warning"]').classes()).toEqual(expect.arrayContaining([
-      'flex-col',
-      'sm:flex-row',
-      'sm:items-center'
-    ]))
-    expect(wrapper.get('[data-testid="session-bind-warning-actions"]').classes()).toEqual(expect.arrayContaining([
-      'w-full',
-      'sm:w-auto'
-    ]))
+    expect(wrapper.text()).not.toContain('设备绑定未启用')
+    expect(wrapper.find('[data-testid="session-bind-warning"]').exists()).toBe(false)
   })
 
   it('opens detail and kicks a session', async () => {
@@ -744,9 +716,6 @@ describe('SessionMonitor', () => {
   it('shows error state and toast when sessions request fails', async () => {
     setupCurrentApp('app-1')
     mockedApiGet.mockImplementation((url: string) => {
-      if (url === '/apps/app-1') {
-        return Promise.resolve({ data: { bind_device: true } })
-      }
       if (url === 'sessions') {
         return Promise.reject({ response: { data: { message: '会话失败' } } })
       }
@@ -788,9 +757,6 @@ describe('SessionMonitor', () => {
     setupCurrentApp('app-1')
     let rejectSessions!: (reason?: unknown) => void
     mockedApiGet.mockImplementation((url: string) => {
-      if (url === '/apps/app-1') {
-        return Promise.resolve({ data: { bind_device: true } })
-      }
       if (url === 'sessions') {
         return new Promise((_, reject) => {
           rejectSessions = reject
@@ -816,9 +782,6 @@ describe('SessionMonitor', () => {
     setupCurrentApp('app-1')
     const wrapper = await mountSessionMonitor()
     mockedApiGet.mockImplementation((url: string) => {
-      if (url === '/apps/app-1') {
-        return Promise.resolve({ data: { bind_device: true } })
-      }
       if (url === 'sessions') {
         return Promise.reject({ response: { data: { message: '刷新会话失败' } } })
       }
@@ -834,13 +797,10 @@ describe('SessionMonitor', () => {
     mockSessionResponses()
   })
 
-  it('reloads app config and sessions when current app changes', async () => {
+  it('reloads sessions when current app changes', async () => {
     setupCurrentApp('app-1')
     await mountSessionMonitor()
     mockedApiGet.mockImplementation((url: string) => {
-      if (url === '/apps/app-2') {
-        return Promise.resolve({ data: { bind_device: true } })
-      }
       if (url === 'sessions') {
         return Promise.resolve({ data: { items: sessions } })
       }
@@ -852,9 +812,6 @@ describe('SessionMonitor', () => {
     appStore.setCurrentApp('app-2')
     await flushPromises()
 
-    expect(mockedApiGet).toHaveBeenCalledWith('/apps/app-2', expect.objectContaining({
-      signal: expect.any(AbortSignal)
-    }))
     expect(mockedApiGet).toHaveBeenCalledWith('sessions', expect.objectContaining({
       params: {
         app_id: 'app-2'

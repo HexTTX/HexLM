@@ -35,7 +35,7 @@ async function mockApi(page: Page) {
       '/api/v1/apps': [{ app_id: 'app-e2e', name: 'E2E App', status: 'active' }],
       '/api/v1/apps/app-e2e': {
         app_id: 'app-e2e', name: 'E2E App', status: 'active', agent_enabled: true, cloud_enabled: true,
-        market_enabled: true, promotion_enabled: true, auth_methods: 'device,card,manual', login_mode: 'account,card',
+        market_enabled: true, promotion_enabled: true, login_mode: 'account,card',
       },
       '/api/v1/agents/supply': { total: 1, items: [manualReviewOrder] },
       '/api/v1/system/accounts': { total: 1, items: [account] },

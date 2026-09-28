@@ -123,11 +123,15 @@ const mockedApiDelete = vi.mocked(api.delete)
 const mockedApiPatch = vi.mocked(api.patch)
 
 const lineSignupPolicy = {
+  oauth_signup: 'full',
   signup_mode: 'scan',
   scan_issuers: 'wechat,qq',
   account_kinds: 'email,phone',
   idle_purge_days: 0,
   agreement_url: '',
+  gift_enabled: true,
+  gift_minutes: 60,
+  gift_coin: 10,
   gift_start: '',
   gift_end: ''
 }
@@ -175,48 +179,14 @@ const appInfo = {
   ed_public_key: '',
   login_mode: 'account,card',
   billing_mode: 'time',
-  heartbeat_interval: 120,
-  bind_device: true,
-  max_unbinds_daily: 3,
-  unbind_cost: 30,
-  unbind_cost_time: 60,
-  log_cost: false,
-  allow_expired_login: false,
-  captcha_scenes: 'login',
-  trial_time: 60,
-  trial_points: 10,
-  trial_card_type: 'none',
   market_enabled: true,
   shop_key: 'shop-public-key',
   app_id: 'app-1',
   updated_at: '2026-05-17T00:00:00Z',
-  min_version: '1.0.0',
-  force_update: false,
-  trial_limit_enabled: true,
-  trial_limit: 1,
-  allow_register: true,
-  allow_trial: true,
-  adaptive_heartbeat: false,
-  min_heartbeat: 30,
-  max_heartbeat: 300,
-  allow_multi_instance: false,
-  allow_multi_device: false,
-  max_instances: 1,
-  max_devices: 1,
-  market_auto_deliver: true,
-  market_stock_alert: 10,
   market_allow_refund: false,
   promotion_enabled: true,
   agent_enabled: true,
-  cloud_enabled: true,
-  auth_methods: 'email,device,card',
-  reset_code_cooldown: 60,
-  reset_code_daily_limit: 5,
-  reset_fail_lock_minutes: 30,
-  reset_fail_max_attempts: 5,
-  reset_daily_limit: 3,
-  reset_limit_cycle_days: 1,
-  default_unbind_quota: 3
+  cloud_enabled: true
 }
 
 const secrets = {
@@ -591,6 +561,24 @@ describe('AppInfo', () => {
       await buttonByText(wrapper, '放弃更改').trigger('click')
       await flushPromises()
       expect(toast.info).toHaveBeenCalledWith('配置没有更改，无需放弃')
+    })
+
+    it('saves the sign-up switch and gift with the sign-up settings, not the app', async () => {
+      const wrapper = await mountAppInfo()
+      await buttonByText(wrapper, '营销策略').trigger('click')
+      await flushPromises()
+      mockedApiPut.mockImplementation((url: string, body: unknown) =>
+        Promise.resolve({ data: url.startsWith('/lines/') ? body : { app: { ...(body as object) } } }))
+
+      await wrapper.get('[data-testid="signup-register-toggle"]').trigger('click')
+      await exactButtonByText(wrapper, '保存配置').trigger('click')
+      await flushPromises()
+
+      // Closing sign-up keeps binding open for existing identities.
+      expect(mockedApiPut).toHaveBeenCalledWith('/lines/app-1/signup', { ...lineSignupPolicy, oauth_signup: 'bind_only' })
+      const appSave = mockedApiPut.mock.calls.find(([url]) => url === '/apps/app-1')
+      expect(appSave?.[1]).not.toHaveProperty('allow_register')
+      expect(appSave?.[1]).not.toHaveProperty('trial_time')
     })
 
     it('saves the user level settings as a whole row', async () => {

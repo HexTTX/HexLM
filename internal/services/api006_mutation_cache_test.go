@@ -69,7 +69,6 @@ func TestAPI006PaymentCallbackInvalidatesOrderStatsAfterCommit(t *testing.T) {
 	service := NewPaymentCallbackService(db)
 	const appID = "api006-payment-app"
 	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&models.App{AppID: appID, UserID: "api006-payment-owner", Name: "Payment App"}).Error)
-	require.NoError(t, db.Model(&models.App{}).Where("app_id = ?", appID).Update("market_auto_deliver", false).Error)
 	require.NoError(t, db.Create(&models.Order{OrderID: "api006-payment-order", OrderNo: "API006-PAYMENT", AppID: appID, Status: models.OrderStatusPending, TotalAmount: 10}).Error)
 	seedAPI006OrderStatsCache(t, appID, "payment")
 

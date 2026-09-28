@@ -1,6 +1,6 @@
 /******************************************************************************
  *  File: frontend/src/types/app.ts
- *  Description: Frontend module for application, exporting AppStatus, App, AppConfig
+ *  Description: Frontend module for application, exporting AppStatus, App
  *  
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
@@ -33,24 +33,6 @@ export interface App {
     online_count?: number;
     created_at?: string;
     updated_at?: string;
-}
-
-// 应用配置
-export interface AppConfig {
-    app_name: string;
-    id: string;
-    version: string;
-    min_version: string;
-    force_update: boolean;
-    maintenance: boolean;
-    maintenance_message: string;
-    api_endpoint: string;
-    cdn_endpoint: string;
-    allow_multi_device: boolean;
-    max_devices: number;
-    session_timeout: number;
-    trial_enabled: boolean;
-    trial_duration: number;
 }
 
 // 公告类型

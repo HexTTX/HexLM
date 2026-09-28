@@ -22,6 +22,7 @@ import (
 	"testing"
 	"time"
 
+	"hexlm/config"
 	"hexlm/database/models"
 
 	"github.com/glebarez/sqlite"
@@ -43,35 +44,58 @@ func openSessionLivenessTestDB(t *testing.T) *gorm.DB {
 	return db
 }
 
+func useTerminalHeartbeatInterval(t *testing.T, seconds int) {
+	t.Helper()
+	previous := config.ConfigData
+	t.Cleanup(func() { config.ConfigData = previous })
+	config.ConfigData = config.DefaultConfig()
+	config.ConfigData.TerminalSession.HeartbeatInterval = seconds
+}
+
 func TestCountLiveOnlineSessionsAndExpireStaleSessions(t *testing.T) {
 	db := openSessionLivenessTestDB(t)
-	require.NoError(t, db.AutoMigrate(&models.App{}, &models.Session{}))
+	require.NoError(t, db.AutoMigrate(&models.Session{}))
+	useTerminalHeartbeatInterval(t, 60)
 
 	now := time.Date(2026, 7, 14, 12, 0, 0, 0, time.UTC)
-	staticApp := models.App{AppID: "app-static", UserID: "owner", HeartbeatInterval: 60}
-	adaptiveApp := models.App{AppID: "app-adaptive", UserID: "owner", HeartbeatInterval: 60, AdaptiveHeartbeat: true, MaxHeartbeat: 300}
-	require.NoError(t, db.Create(&staticApp).Error)
-	require.NoError(t, db.Create(&adaptiveApp).Error)
-
 	sessions := []models.Session{
-		{SessionID: "static-live", AppID: staticApp.AppID, UserID: "user-static-live", SessionToken: "token-static-live", Status: models.SessionStatusOnline, LastHeartbeatAt: now.Add(-90 * time.Second)},
-		{SessionID: "static-stale", AppID: staticApp.AppID, UserID: "user-static-stale", SessionToken: "token-static-stale", Status: models.SessionStatusOnline, LastHeartbeatAt: now.Add(-121 * time.Second)},
-		{SessionID: "adaptive-live", AppID: adaptiveApp.AppID, UserID: "user-adaptive-live", SessionToken: "token-adaptive-live", Status: models.SessionStatusOnline, LastHeartbeatAt: now.Add(-9 * time.Minute)},
-		{SessionID: "adaptive-stale", AppID: adaptiveApp.AppID, UserID: "user-adaptive-stale", SessionToken: "token-adaptive-stale", Status: models.SessionStatusOnline, LastHeartbeatAt: now.Add(-11 * time.Minute)},
+		{SessionID: "live", AppID: "app-a", UserID: "user-live", SessionToken: "token-live", Status: models.SessionStatusOnline, LastHeartbeatAt: now.Add(-90 * time.Second)},
+		{SessionID: "stale", AppID: "app-a", UserID: "user-stale", SessionToken: "token-stale", Status: models.SessionStatusOnline, LastHeartbeatAt: now.Add(-121 * time.Second)},
+		{SessionID: "other-line-live", AppID: "app-b", UserID: "user-other-live", SessionToken: "token-other-live", Status: models.SessionStatusOnline, LastHeartbeatAt: now.Add(-time.Minute)},
+		{SessionID: "other-line-stale", AppID: "app-b", UserID: "user-other-stale", SessionToken: "token-other-stale", Status: models.SessionStatusOnline, LastHeartbeatAt: now.Add(-3 * time.Minute)},
 	}
 	require.NoError(t, db.Create(&sessions).Error)
 
-	live, err := CountLiveOnlineSessions(db, "sqlite", now)
+	live, err := CountLiveOnlineSessions(db, now)
 	require.NoError(t, err)
 	require.EqualValues(t, 2, live)
 
-	expired, err := ExpireStaleOnlineSessions(db, "sqlite", now)
+	expired, err := ExpireStaleOnlineSessions(db, now)
 	require.NoError(t, err)
 	require.EqualValues(t, 2, expired)
 
 	var offline int64
 	require.NoError(t, db.Model(&models.Session{}).Where("status = ?", models.SessionStatusOffline).Count(&offline).Error)
 	require.EqualValues(t, 2, offline)
+}
+
+func TestSessionLivenessFollowsTheConfiguredHeartbeatInterval(t *testing.T) {
+	db := openSessionLivenessTestDB(t)
+	require.NoError(t, db.AutoMigrate(&models.Session{}))
+	useTerminalHeartbeatInterval(t, 300)
+
+	now := time.Date(2026, 7, 14, 12, 0, 0, 0, time.UTC)
+	require.NoError(t, db.Create(&[]models.Session{
+		{SessionID: "slow-live", AppID: "app-a", UserID: "user-slow-live", SessionToken: "token-slow-live", Status: models.SessionStatusOnline, LastHeartbeatAt: now.Add(-9 * time.Minute)},
+		{SessionID: "slow-stale", AppID: "app-a", UserID: "user-slow-stale", SessionToken: "token-slow-stale", Status: models.SessionStatusOnline, LastHeartbeatAt: now.Add(-11 * time.Minute)},
+	}).Error)
+
+	live, err := CountLiveOnlineSessions(db, now)
+	require.NoError(t, err)
+	require.EqualValues(t, 1, live)
+	expired, err := ExpireStaleOnlineSessions(db, now)
+	require.NoError(t, err)
+	require.EqualValues(t, 1, expired)
 }
 
 func TestExpireStaleOnlineSessionsKeepsAdminSessionsOnline(t *testing.T) {
@@ -89,7 +113,7 @@ func TestExpireStaleOnlineSessionsKeepsAdminSessionsOnline(t *testing.T) {
 	}
 	require.NoError(t, db.Create(&adminSession).Error)
 
-	expired, err := ExpireStaleOnlineSessions(db, "sqlite", now)
+	expired, err := ExpireStaleOnlineSessions(db, now)
 	require.NoError(t, err)
 	require.Zero(t, expired)
 
@@ -98,26 +122,13 @@ func TestExpireStaleOnlineSessionsKeepsAdminSessionsOnline(t *testing.T) {
 	require.Equal(t, models.SessionStatusOnline, stored.Status)
 }
 
-func TestLiveOnlineSessionQueryUsesPostgresDialect(t *testing.T) {
-	db := openSessionLivenessTestDB(t)
-	require.NoError(t, db.AutoMigrate(&models.App{}, &models.Session{}))
-
-	query, err := liveOnlineSessionQuery(db, "postgres", time.Date(2026, 7, 15, 0, 0, 0, 0, time.UTC))
-	require.NoError(t, err)
-
-	sql := query.ToSQL(func(tx *gorm.DB) *gorm.DB { return tx.Find(&[]models.Session{}) })
-	require.Contains(t, sql, "apps.adaptive_heartbeat = TRUE")
-	require.Contains(t, sql, "INTERVAL '1 second'")
-	require.NotContains(t, sql, "julianday")
-}
-
 func TestExpireStaleOnlineSessionsProcessesFixedBatches(t *testing.T) {
 	db := openSessionLivenessTestDB(t)
-	require.NoError(t, db.AutoMigrate(&models.App{}, &models.Session{}))
+	require.NoError(t, db.AutoMigrate(&models.Session{}))
+	useTerminalHeartbeatInterval(t, 60)
 
 	now := time.Date(2026, 7, 16, 12, 0, 0, 0, time.UTC)
-	app := models.App{AppID: "app-batch", UserID: "owner", HeartbeatInterval: 60}
-	require.NoError(t, db.Create(&app).Error)
+	app := models.App{AppID: "app-batch"}
 
 	sessions := make([]models.Session, sessionLivenessBatchSize+1)
 	for i := range sessions {
@@ -132,7 +143,7 @@ func TestExpireStaleOnlineSessionsProcessesFixedBatches(t *testing.T) {
 	}
 	require.NoError(t, db.Create(&sessions).Error)
 
-	expired, err := ExpireStaleOnlineSessions(db, "sqlite", now)
+	expired, err := ExpireStaleOnlineSessions(db, now)
 	require.NoError(t, err)
 	require.EqualValues(t, sessionLivenessBatchSize, expired)
 
@@ -140,7 +151,7 @@ func TestExpireStaleOnlineSessionsProcessesFixedBatches(t *testing.T) {
 	require.NoError(t, db.Model(&models.Session{}).Where("status = ?", models.SessionStatusOnline).Count(&online).Error)
 	require.EqualValues(t, 1, online)
 
-	expired, err = ExpireStaleOnlineSessions(db, "sqlite", now)
+	expired, err = ExpireStaleOnlineSessions(db, now)
 	require.NoError(t, err)
 	require.EqualValues(t, 1, expired)
 }

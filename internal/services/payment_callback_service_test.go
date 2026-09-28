@@ -386,12 +386,10 @@ func TestPaymentCallbackServiceHandlePaymentSuccessMarksPaid(t *testing.T) {
 	service := NewPaymentCallbackService(db)
 	paidAt := time.Date(2026, 5, 15, 10, 0, 0, 0, time.UTC)
 	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&models.App{
-		AppID:             "app-payment-paid",
-		UserID:            "owner-payment",
-		Name:              "Payment App",
-		MarketAutoDeliver: false,
+		AppID:  "app-payment-paid",
+		UserID: "owner-payment",
+		Name:   "Payment App",
 	}).Error)
-	require.NoError(t, db.Model(&models.App{}).Where("app_id = ?", "app-payment-paid").Update("market_auto_deliver", false).Error)
 	require.NoError(t, db.Create(&models.Order{
 		OrderID:     "order-payment-paid",
 		OrderNo:     "ORD-PAYMENT-PAID",
@@ -441,10 +439,9 @@ func TestReviewFUL020TwoPublicShopOrdersCannotBothSettlePastDailyLimits(t *testi
 		DefaultPaymentLimitConfig = previousConfig
 	})
 	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&models.App{
-		AppID:             "app-ful020-daily-limit",
-		UserID:            "owner-ful020-daily-limit",
-		Name:              "Daily Limit App",
-		MarketAutoDeliver: false,
+		AppID:  "app-ful020-daily-limit",
+		UserID: "owner-ful020-daily-limit",
+		Name:   "Daily Limit App",
 	}).Error)
 	require.NoError(t, db.Create(&models.PaymentChannel{
 		ID:        "channel-ful020-daily-limit",
@@ -537,10 +534,9 @@ func TestReviewFUL020LateCallbackAfterReleasedReservationIsAuditedWithoutFulfill
 	db := setupPaymentCallbackServiceTestDB(t)
 	service := NewPaymentCallbackService(db)
 	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&models.App{
-		AppID:             "app-ful020-released",
-		UserID:            "owner-ful020-released",
-		Name:              "Released Reservation App",
-		MarketAutoDeliver: true,
+		AppID:  "app-ful020-released",
+		UserID: "owner-ful020-released",
+		Name:   "Released Reservation App",
 	}).Error)
 	order := &models.Order{
 		OrderID:     "order-ful020-released",
@@ -584,10 +580,9 @@ func TestFUL010PaymentCallbackConsumesPromotionUsage(t *testing.T) {
 	service := NewPaymentCallbackService(db)
 	paidAt := time.Date(2026, 7, 22, 10, 0, 0, 0, time.UTC)
 	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&models.App{
-		AppID:             "app-ful010-payment",
-		UserID:            "owner-ful010-payment",
-		Name:              "Promotion Payment App",
-		MarketAutoDeliver: false,
+		AppID:  "app-ful010-payment",
+		UserID: "owner-ful010-payment",
+		Name:   "Promotion Payment App",
 	}).Error)
 	order := &models.Order{
 		OrderID:     "order-ful010-payment",

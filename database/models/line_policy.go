@@ -11,8 +11,7 @@ const (
 
 // SignupPolicy holds the sign-up settings of one software line (at most one row per app).
 //
-// The sign-up switch, the gift switch and the gift amounts still live on apps
-// (allow_register, allow_trial, trial_time, trial_points); this row carries the rest.
+// The sign-up switch is the line's OAuthSignup (apps.oauth_signup); this row carries the rest.
 // The settings are stored only: the client protocol does not read them yet.
 type SignupPolicy struct {
 	AppID     string    `gorm:"primaryKey;size:36;column:app_id" json:"-"`
@@ -27,6 +26,11 @@ type SignupPolicy struct {
 	// Never-paid identities idle this many days are purged; 0 turns the purge off.
 	IdlePurgeDays int    `gorm:"not null;default:0;column:idle_purge_days" json:"idle_purge_days"`
 	AgreementURL  string `gorm:"size:500;not null;default:'';column:agreement_url" json:"agreement_url"`
+	// Sign-up gift, granted once when an identity is first created: minutes on time-billed
+	// lines, coins on coin-billed lines. The other amount is kept but not granted.
+	GiftEnabled bool  `gorm:"not null;default:false;column:gift_enabled" json:"gift_enabled"`
+	GiftMinutes int   `gorm:"not null;default:0;column:gift_minutes" json:"gift_minutes"`
+	GiftCoin    int64 `gorm:"not null;default:0;column:gift_coin" json:"gift_coin"`
 	// Sign-up gift window as business dates (YYYY-MM-DD); empty leaves that side open.
 	GiftStart string `gorm:"size:10;not null;default:'';column:gift_start" json:"gift_start"`
 	GiftEnd   string `gorm:"size:10;not null;default:'';column:gift_end" json:"gift_end"`

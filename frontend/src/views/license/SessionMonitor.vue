@@ -18,7 +18,7 @@
 import { useTeleportTargetAvailability } from '@/composables/useTeleportTargetAvailability';
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useDebounceFn } from '@vueuse/core';
-import { useRoute, useRouter } from 'vue-router';
+import { useRoute } from 'vue-router';
 import api from '@/lib/axios';
 import { formatDateTime } from '@/utils/formatters';
 import { Card, CardContent } from '@/components/ui/card';
@@ -47,8 +47,7 @@ import {
 import {
     MonitorPlay, RefreshCw,
     Eye, LogOut, AlertTriangle, Smartphone, Monitor,
-    Laptop, Globe, Clock, Zap, HelpCircle, Lightbulb, ChevronLeft, ChevronRight, XCircle,
-    Settings, Info
+    Laptop, Globe, Clock, Zap, HelpCircle, Lightbulb, ChevronLeft, ChevronRight
 } from 'lucide-vue-next';
 import { cn } from '@/lib/utils';
 import { useToast } from '@/composables/useToast';
@@ -57,50 +56,13 @@ import { useAdminViewport } from '@/composables/useAdminViewport';
 import { useScrollbarContentAlignment } from '@/composables/useScrollbarContentAlignment';
 import { getErrorMessage } from '@/utils/errors';
 
-const router = useRouter();
 const route = useRoute();
 const toast = useToast();
 const appStore = useAppStore();
 const { isWideDesktopViewport } = useAdminViewport();
 const sessionMonitorScrollbarAlignment = useScrollbarContentAlignment();
 
-// 设备绑定状态提示
-const bindDeviceDisabled = ref(false);
-const showBindWarning = ref(true);
 let componentActive = true;
-let bindDeviceRequestController: AbortController | null = null;
-let bindDeviceRequestSeq = 0;
-
-const checkBindDeviceStatus = async () => {
-    if (!appStore.currentAppId) {
-        bindDeviceRequestController?.abort();
-        bindDeviceRequestController = null;
-        bindDeviceRequestSeq += 1;
-        return;
-    }
-    const requestSeq = ++bindDeviceRequestSeq;
-    bindDeviceRequestController?.abort();
-    const requestController = new AbortController();
-    bindDeviceRequestController = requestController;
-    try {
-        const res = await api.get(`/apps/${appStore.currentAppId}`, { signal: requestController.signal });
-        if (!componentActive || requestController.signal.aborted || requestSeq !== bindDeviceRequestSeq) return;
-        bindDeviceDisabled.value = !res.data.bind_device;
-    } catch (error) {
-        if (!componentActive || requestController.signal.aborted || requestSeq !== bindDeviceRequestSeq || (error as { code?: string } | null)?.code === 'ERR_CANCELED') return;
-        console.error('检查设备绑定状态失败:', error);
-    } finally {
-        if (bindDeviceRequestController === requestController) bindDeviceRequestController = null;
-    }
-};
-
-const goToAppConfig = () => {
-    router.push({ path: '/apps/info', query: { id: appStore.currentAppId, tab: 'security' } });
-};
-
-const dismissWarning = () => {
-    showBindWarning.value = false;
-};
 
 interface Session {
     id: string;
@@ -267,7 +229,6 @@ const loadSessions = async (refresh = false) => {
 // 自动刷新
 let refreshInterval: number | null = null;
 onMounted(() => {
-    checkBindDeviceStatus();
     loadSessions();
     window.addEventListener('resize', syncSessionDesktopGrid);
     void nextTick(syncSessionDesktopGrid);
@@ -277,19 +238,14 @@ onMounted(() => {
 });
 onUnmounted(() => {
     sessionsRequestController?.abort();
-    bindDeviceRequestController?.abort();
     sessionsRequestController = null;
-    bindDeviceRequestController = null;
     componentActive = false;
     sessionsRequestSeq += 1;
-    bindDeviceRequestSeq += 1;
     if (refreshInterval) clearInterval(refreshInterval);
     window.removeEventListener('resize', syncSessionDesktopGrid);
 });
 
 watch(() => appStore.currentAppId, () => {
-    checkBindDeviceStatus();
-    showBindWarning.value = true;
     loadSessions();
 });
 
@@ -504,27 +460,6 @@ const showHelp = () => {
                 <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': isRefreshing }" /> 刷新
             </Button>
         </CompactDesktopRefreshButton>
-
-        <!-- 设备绑定未启用提示横幅 -->
-        <div v-if="bindDeviceDisabled && showBindWarning"
-            data-testid="session-bind-warning"
-            class="flex flex-col items-start gap-3 p-3 rounded-lg bg-amber-500/10 border border-amber-500/30 animate-in slide-in-from-top duration-300 sm:flex-row sm:items-center sm:justify-between">
-            <div class="flex min-w-0 items-start gap-3 sm:items-center">
-                <Info class="w-5 h-5 text-amber-500 flex-shrink-0" />
-                <div>
-                    <p class="text-sm font-medium text-amber-700">设备绑定未启用</p>
-                    <p class="text-xs text-amber-600/80">用户可在多设备同时登录，会话监控仅供参考</p>
-                </div>
-            </div>
-            <div data-testid="session-bind-warning-actions" class="flex w-full items-center justify-end gap-2 sm:w-auto">
-                <Button variant="outline" size="sm" class="app-control-panel h-7 text-xs border-amber-500/30 text-amber-700 hover:bg-amber-500/10" @click="goToAppConfig">
-                    <Settings class="w-3 h-3 mr-1" /> 前往配置
-                </Button>
-                <TooltipButton label="关闭提示" variant="ghost" size="icon" class="h-7 w-7 text-amber-600 hover:text-amber-700 hover:bg-amber-500/10" @click="dismissWarning">
-                    <XCircle class="w-4 h-4" />
-                </TooltipButton>
-            </div>
-        </div>
 
         <!-- 搜索和筛选 -->
         <ListSearchToolbar

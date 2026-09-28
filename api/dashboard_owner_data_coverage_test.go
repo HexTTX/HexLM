@@ -45,8 +45,8 @@ func TestDashboardHandlersReturnScopedStatisticsForOwner(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Second)
 
 	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create([]models.App{
-		{AppID: ownedID, UserID: ownerID, Name: "Owned dashboard app", Status: "active", HeartbeatInterval: 60},
-		{AppID: otherID, UserID: "another-dashboard-owner", Name: "Other dashboard app", Status: "active", HeartbeatInterval: 60},
+		{AppID: ownedID, UserID: ownerID, Name: "Owned dashboard app", Status: "active"},
+		{AppID: otherID, UserID: "another-dashboard-owner", Name: "Other dashboard app", Status: "active"},
 	}).Error)
 	require.NoError(t, db.Create([]models.EndUser{
 		{EndUserID: "dashboard-data-user", AppID: ownedID, Mode: models.EndUserModeAccount, CreatedAt: now, LastSeenAt: dashboardOwnerTimePtr(now.Add(-30 * time.Second))},

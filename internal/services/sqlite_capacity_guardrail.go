@@ -176,7 +176,7 @@ func BuildSQLiteCapacitySnapshot(db *gorm.DB, databaseType string, now time.Time
 	}
 
 	var err error
-	if snapshot.OnlineSessions, err = core.CountLiveOnlineSessions(selectedDB, snapshot.DatabaseType, now); err != nil {
+	if snapshot.OnlineSessions, err = core.CountLiveOnlineSessions(selectedDB, now); err != nil {
 		return snapshot, err
 	}
 

@@ -25,6 +25,7 @@ import (
 	"sync"
 	"time"
 
+	"hexlm/config"
 	"hexlm/database/models"
 	"hexlm/internal/biztime"
 
@@ -310,7 +311,7 @@ func (s *DashboardService) GetRealtimeStats(userID string, now time.Time) (Realt
 	}
 
 	for i, app := range apps {
-		onlineCount, err := s.getOnlineCount(app.AppID, app.HeartbeatInterval, now)
+		onlineCount, err := s.getOnlineCount(app.AppID, now)
 		if err != nil {
 			return RealtimeStats{}, fmt.Errorf("query application online users: %w", err)
 		}
@@ -333,14 +334,9 @@ func (s *DashboardService) appIDsForUser(userID string) ([]string, error) {
 	return appIDs, nil
 }
 
-func (s *DashboardService) getOnlineCount(appID string, heartbeatInterval int, now time.Time) (int64, error) {
-	if heartbeatInterval <= 0 {
-		heartbeatInterval = 60
-	}
-
+func (s *DashboardService) getOnlineCount(appID string, now time.Time) (int64, error) {
 	var count int64
-	timeout := heartbeatInterval * 2
-	cutoff := now.Add(-time.Duration(timeout) * time.Second)
+	cutoff := now.Add(-2 * config.GetTerminalHeartbeatInterval())
 	if err := s.db.Model(&models.Session{}).
 		Where("app_id = ? AND status = ? AND last_heartbeat_at > ?", appID, models.SessionStatusOnline, cutoff).
 		Distinct("user_id").

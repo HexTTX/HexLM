@@ -14,8 +14,29 @@ import (
 	"gorm.io/gorm"
 )
 
-const validLineSignupBody = `{"signup_mode":"mixed","scan_issuers":"douyin,wechat","account_kinds":"phone",` +
-	`"idle_purge_days":365,"agreement_url":" https://example.com/terms ","gift_start":"2026-10-01","gift_end":"2026-10-31"}`
+const validLineSignupBody = `{"oauth_signup":"full","signup_mode":"mixed","scan_issuers":"douyin,wechat","account_kinds":"phone",` +
+	`"idle_purge_days":365,"agreement_url":" https://example.com/terms ","gift_enabled":true,"gift_minutes":60,"gift_coin":5,` +
+	`"gift_start":"2026-10-01","gift_end":"2026-10-31"}`
+
+// lineSignupBody is a complete, valid sign-up request with some fields replaced.
+func lineSignupBody(t *testing.T, overrides map[string]any) string {
+	t.Helper()
+	body := map[string]any{
+		"oauth_signup": "bind_only", "signup_mode": "scan", "scan_issuers": "qq", "account_kinds": "email",
+		"idle_purge_days": 0, "agreement_url": "", "gift_enabled": false, "gift_minutes": 0, "gift_coin": 0,
+		"gift_start": "", "gift_end": "",
+	}
+	for key, value := range overrides {
+		if value == nil {
+			delete(body, key)
+			continue
+		}
+		body[key] = value
+	}
+	encoded, err := json.Marshal(body)
+	require.NoError(t, err)
+	return string(encoded)
+}
 
 func setupLinePolicyTest(t *testing.T) *gorm.DB {
 	t.Helper()
@@ -25,11 +46,11 @@ func setupLinePolicyTest(t *testing.T) *gorm.DB {
 	return db
 }
 
-func decodeLineSignup(t *testing.T, body []byte) models.SignupPolicy {
+func decodeLineSignup(t *testing.T, body []byte) services.LineSignupSettings {
 	t.Helper()
-	var policy models.SignupPolicy
-	require.NoError(t, json.Unmarshal(body, &policy))
-	return policy
+	var settings services.LineSignupSettings
+	require.NoError(t, json.Unmarshal(body, &settings))
+	return settings
 }
 
 func TestGetLineSignupPolicyReturnsDefaultsBeforeFirstSave(t *testing.T) {
@@ -37,12 +58,16 @@ func TestGetLineSignupPolicyReturnsDefaultsBeforeFirstSave(t *testing.T) {
 
 	recorder := invokeLineHandler(t, GetLineSignupPolicy, http.MethodGet, lineTestOwnerID, lineTestAppID, "")
 	require.Equal(t, http.StatusOK, recorder.Code)
-	policy := decodeLineSignup(t, recorder.Body.Bytes())
-	require.Equal(t, models.SignupModeScan, policy.SignupMode)
-	require.Equal(t, "wechat,qq", policy.ScanIssuers)
-	require.Equal(t, "email,phone", policy.AccountKinds)
-	require.Zero(t, policy.IdlePurgeDays)
-	require.Empty(t, policy.AgreementURL)
+	settings := decodeLineSignup(t, recorder.Body.Bytes())
+	require.Equal(t, models.OAuthSignupBindOnly, settings.OAuthSignup, "a new line does not open sign-up")
+	require.Equal(t, models.SignupModeScan, settings.SignupMode)
+	require.Equal(t, "wechat,qq", settings.ScanIssuers)
+	require.Equal(t, "email,phone", settings.AccountKinds)
+	require.Zero(t, settings.IdlePurgeDays)
+	require.Empty(t, settings.AgreementURL)
+	require.False(t, settings.GiftEnabled)
+	require.Zero(t, settings.GiftMinutes)
+	require.Zero(t, settings.GiftCoin)
 }
 
 func TestUpdateLineSignupPolicySavesNormalizedRowAndAudits(t *testing.T) {
@@ -51,23 +76,32 @@ func TestUpdateLineSignupPolicySavesNormalizedRowAndAudits(t *testing.T) {
 	recorder := invokeLineHandler(t, UpdateLineSignupPolicy, http.MethodPut, lineTestOwnerID, lineTestAppID, validLineSignupBody)
 	require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
 	saved := decodeLineSignup(t, recorder.Body.Bytes())
+	require.Equal(t, models.OAuthSignupFull, saved.OAuthSignup)
 	require.Equal(t, models.SignupModeMixed, saved.SignupMode)
 	require.Equal(t, "wechat,douyin", saved.ScanIssuers, "issuers keep the fixed order")
 	require.Equal(t, "https://example.com/terms", saved.AgreementURL)
 	require.Equal(t, 365, saved.IdlePurgeDays)
+	require.True(t, saved.GiftEnabled)
+	require.Equal(t, 60, saved.GiftMinutes)
+	require.EqualValues(t, 5, saved.GiftCoin)
 
 	recorder = invokeLineHandler(t, GetLineSignupPolicy, http.MethodGet, lineTestOwnerID, lineTestAppID, "")
-	require.Equal(t, saved.ScanIssuers, decodeLineSignup(t, recorder.Body.Bytes()).ScanIssuers)
+	reread := decodeLineSignup(t, recorder.Body.Bytes())
+	require.Equal(t, saved.ScanIssuers, reread.ScanIssuers)
+	require.Equal(t, models.OAuthSignupFull, reread.OAuthSignup)
 
 	var row models.SignupPolicy
 	require.NoError(t, db.Where("app_id = ?", lineTestAppID).First(&row).Error)
 	require.Equal(t, lineTestOwnerID, row.UpdatedBy)
+	var app models.App
+	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Select("oauth_signup").Where("app_id = ?", lineTestAppID).First(&app).Error)
+	require.Equal(t, models.OAuthSignupFull, app.OAuthSignup)
 	require.Equal(t, int64(1), countLineAuditLogs(t, db))
 
-	// Saving again replaces the same row instead of adding one.
-	recorder = invokeLineHandler(t, UpdateLineSignupPolicy, http.MethodPut, lineTestOwnerID, lineTestAppID,
-		`{"signup_mode":"scan","scan_issuers":"qq","account_kinds":"email","idle_purge_days":0,"agreement_url":"","gift_start":"","gift_end":""}`)
+	// Saving again replaces the same row instead of adding one, and turning the switch off keeps binding open.
+	recorder = invokeLineHandler(t, UpdateLineSignupPolicy, http.MethodPut, lineTestOwnerID, lineTestAppID, lineSignupBody(t, nil))
 	require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
+	require.Equal(t, models.OAuthSignupBindOnly, decodeLineSignup(t, recorder.Body.Bytes()).OAuthSignup)
 	var count int64
 	require.NoError(t, db.Model(&models.SignupPolicy{}).Count(&count).Error)
 	require.Equal(t, int64(1), count)
@@ -77,16 +111,21 @@ func TestUpdateLineSignupPolicyRejectsInvalidRows(t *testing.T) {
 	db := setupLinePolicyTest(t)
 
 	cases := map[string]string{
-		"missing field": `{"signup_mode":"scan"}`,
-		"unknown field": `{"signup_mode":"scan","scan_issuers":"qq","account_kinds":"email","idle_purge_days":0,` +
-			`"agreement_url":"","gift_start":"","gift_end":"","extra":1}`,
-		"bad mode":      `{"signup_mode":"open","scan_issuers":"qq","account_kinds":"email","idle_purge_days":0,"agreement_url":"","gift_start":"","gift_end":""}`,
-		"no issuer":     `{"signup_mode":"scan","scan_issuers":"","account_kinds":"email","idle_purge_days":0,"agreement_url":"","gift_start":"","gift_end":""}`,
-		"bad issuer":    `{"signup_mode":"scan","scan_issuers":"github","account_kinds":"email","idle_purge_days":0,"agreement_url":"","gift_start":"","gift_end":""}`,
-		"bad idle days": `{"signup_mode":"scan","scan_issuers":"qq","account_kinds":"email","idle_purge_days":30,"agreement_url":"","gift_start":"","gift_end":""}`,
-		"script link":   `{"signup_mode":"scan","scan_issuers":"qq","account_kinds":"email","idle_purge_days":0,"agreement_url":"javascript:alert(1)","gift_start":"","gift_end":""}`,
-		"bad date":      `{"signup_mode":"scan","scan_issuers":"qq","account_kinds":"email","idle_purge_days":0,"agreement_url":"","gift_start":"2026-02-30","gift_end":""}`,
-		"end before":    `{"signup_mode":"scan","scan_issuers":"qq","account_kinds":"email","idle_purge_days":0,"agreement_url":"","gift_start":"2026-10-02","gift_end":"2026-10-01"}`,
+		"missing field":  `{"signup_mode":"scan"}`,
+		"missing switch": lineSignupBody(t, map[string]any{"oauth_signup": nil}),
+		"missing gift":   lineSignupBody(t, map[string]any{"gift_coin": nil}),
+		"unknown field":  lineSignupBody(t, map[string]any{"extra": 1}),
+		"old switch":     lineSignupBody(t, map[string]any{"allow_register": true}),
+		"bad switch":     lineSignupBody(t, map[string]any{"oauth_signup": "open"}),
+		"bad mode":       lineSignupBody(t, map[string]any{"signup_mode": "open"}),
+		"no issuer":      lineSignupBody(t, map[string]any{"scan_issuers": ""}),
+		"bad issuer":     lineSignupBody(t, map[string]any{"scan_issuers": "github"}),
+		"bad idle days":  lineSignupBody(t, map[string]any{"idle_purge_days": 30}),
+		"script link":    lineSignupBody(t, map[string]any{"agreement_url": "javascript:alert(1)"}),
+		"negative gift":  lineSignupBody(t, map[string]any{"gift_minutes": -1}),
+		"negative coin":  lineSignupBody(t, map[string]any{"gift_coin": -1}),
+		"bad date":       lineSignupBody(t, map[string]any{"gift_start": "2026-02-30"}),
+		"end before":     lineSignupBody(t, map[string]any{"gift_start": "2026-10-02", "gift_end": "2026-10-01"}),
 	}
 	for name, body := range cases {
 		recorder := invokeLineHandler(t, UpdateLineSignupPolicy, http.MethodPut, lineTestOwnerID, lineTestAppID, body)
@@ -97,6 +136,9 @@ func TestUpdateLineSignupPolicyRejectsInvalidRows(t *testing.T) {
 	require.NoError(t, db.Model(&models.SignupPolicy{}).Count(&count).Error)
 	require.Zero(t, count)
 	require.Zero(t, countLineAuditLogs(t, db))
+	var app models.App
+	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Select("oauth_signup").Where("app_id = ?", lineTestAppID).First(&app).Error)
+	require.Equal(t, models.OAuthSignupBindOnly, app.OAuthSignup, "a rejected save leaves the switch alone")
 }
 
 func TestLineStorePolicyDefaultsSavesAndBoundsRefundWindow(t *testing.T) {

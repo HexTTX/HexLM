@@ -353,17 +353,13 @@ func setupClientSessionTestEnv(t *testing.T) (*gorm.DB, models.App, models.EndUs
 	core.DB = db
 
 	app := models.App{
-		AppID:             "app-client-heartbeat",
-		UserID:            "owner",
-		Name:              "Client Heartbeat App",
-		Status:            "active",
-		BillingMode:       "time",
-		BindDevice:        true,
-		HeartbeatInterval: 60,
-		MaxUnbindsDaily:   3,
+		AppID:       "app-client-heartbeat",
+		UserID:      "owner",
+		Name:        "Client Heartbeat App",
+		Status:      "active",
+		BillingMode: "time",
 	}
 	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&app).Error)
-	app.UnbindCost = 0
 
 	// The admin session monitor lists sessions of identities, so the session owner exists there too.
 	now := time.Now()

@@ -91,6 +91,7 @@ const (
 	agentGrantedCfgMigrationVersion                         int64 = 56
 	legacyIdentityTablesDropMigrationVersion                int64 = 58
 	unlimitedPointsDropMigrationVersion                     int64 = 59
+	appConfigCleanupMigrationVersion                        int64 = 60
 	shopProductMaximumQuantityMigrationVersion              int64 = 32
 )
 
@@ -467,6 +468,7 @@ var migrationStatementSkippers = map[int64]migrationStatementSkipper{
 	agentGrantedCfgMigrationVersion:                         skipRecentMigrationStatement,
 	legacyIdentityTablesDropMigrationVersion:                skipRecentMigrationStatement,
 	unlimitedPointsDropMigrationVersion:                     skipRecentMigrationStatement,
+	appConfigCleanupMigrationVersion:                        skipRecentMigrationStatement,
 	productLegacyRestrictionRecoveryMigrationVersion:        skipRecentMigrationStatement,
 	cloudConfigReconciliationRecoveryMigrationVersion:       skipRecentMigrationStatement,
 	40: skipRecentMigrationStatement,
@@ -528,6 +530,7 @@ var recentMigrationStatementSkippers = map[int64]normalizedMigrationStatementSki
 	agentGrantedCfgMigrationVersion:                         skipMigration56Statement,
 	legacyIdentityTablesDropMigrationVersion:                skipMigration58Statement,
 	unlimitedPointsDropMigrationVersion:                     skipMigration59Statement,
+	appConfigCleanupMigrationVersion:                        skipMigration60Statement,
 	productLegacyRestrictionRecoveryMigrationVersion:        skipMigration43Statement,
 	cloudConfigReconciliationRecoveryMigrationVersion:       skipMigration42Statement,
 	40: skipMigration40Statement,
@@ -703,6 +706,28 @@ func skipMigration59Statement(db *gorm.DB, normalized string) bool {
 		if strings.HasPrefix(normalized, "alter table "+table+" drop column") {
 			return !db.Migrator().HasTable(table) || !db.Migrator().HasColumn(table, migrationColumnUnlimitedPoints)
 		}
+	}
+	return false
+}
+
+// skipMigration60Statement keeps the app config clean-up idempotent: AutoMigrate adds the new
+// columns before this runs, and a new install never had the dropped ones.
+func skipMigration60Statement(db *gorm.DB, normalized string) bool {
+	normalized = strings.Replace(normalized, " if not exists ", " ", 1)
+	normalized = strings.Replace(normalized, " if exists ", " ", 1)
+	fields := strings.Fields(normalized)
+	if len(fields) < 6 || fields[0] != "alter" || fields[1] != "table" || fields[4] != "column" {
+		return false
+	}
+	table, column := fields[2], strings.TrimSuffix(fields[5], ";")
+	if !db.Migrator().HasTable(table) {
+		return true
+	}
+	switch fields[3] {
+	case "add":
+		return db.Migrator().HasColumn(table, column)
+	case "drop":
+		return !db.Migrator().HasColumn(table, column)
 	}
 	return false
 }

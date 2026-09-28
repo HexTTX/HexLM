@@ -17,11 +17,15 @@ const linePolicyBadRequest = "参数错误"
 
 // Per-line policies are saved as whole rows: every field is required and unknown fields are rejected.
 type updateLineSignupRequest struct {
+	OAuthSignup   *string `json:"oauth_signup"`
 	SignupMode    *string `json:"signup_mode"`
 	ScanIssuers   *string `json:"scan_issuers"`
 	AccountKinds  *string `json:"account_kinds"`
 	IdlePurgeDays *int    `json:"idle_purge_days"`
 	AgreementURL  *string `json:"agreement_url"`
+	GiftEnabled   *bool   `json:"gift_enabled"`
+	GiftMinutes   *int    `json:"gift_minutes"`
+	GiftCoin      *int64  `json:"gift_coin"`
 	GiftStart     *string `json:"gift_start"`
 	GiftEnd       *string `json:"gift_end"`
 }
@@ -54,7 +58,8 @@ type updateLineLevelRequest struct {
 	MainDiscountRate   *int    `json:"main_discount_rate"`
 }
 
-// GetLineSignupPolicy returns the sign-up settings of one owned line, or the defaults before the first save.
+// GetLineSignupPolicy returns the sign-up switch and settings of one owned line; the policy row
+// takes its defaults before the first save.
 func GetLineSignupPolicy(c *gin.Context) {
 	app, ok := loadOwnedLineApp(c)
 	if !ok {
@@ -65,7 +70,7 @@ func GetLineSignupPolicy(c *gin.Context) {
 		respondLinePolicyReadError(c, app.AppID, "注册配置", err)
 		return
 	}
-	c.JSON(http.StatusOK, policy)
+	c.JSON(http.StatusOK, services.LineSignupSettings{SignupPolicy: policy, OAuthSignup: app.OAuthSignup})
 }
 
 // UpdateLineSignupPolicy replaces the sign-up settings of one owned line.
@@ -80,20 +85,27 @@ func UpdateLineSignupPolicy(c *gin.Context) {
 		return
 	}
 	userID, _ := getUserID(c)
-	saved, err := serviceProvider().LinePolicy().SaveSignupPolicy(models.SignupPolicy{
-		AppID:         app.AppID,
-		SignupMode:    *req.SignupMode,
-		ScanIssuers:   *req.ScanIssuers,
-		AccountKinds:  *req.AccountKinds,
-		IdlePurgeDays: *req.IdlePurgeDays,
-		AgreementURL:  *req.AgreementURL,
-		GiftStart:     *req.GiftStart,
-		GiftEnd:       *req.GiftEnd,
-		UpdatedBy:     userID,
+	saved, err := serviceProvider().LinePolicy().SaveSignupSettings(services.LineSignupSettings{
+		OAuthSignup: *req.OAuthSignup,
+		SignupPolicy: models.SignupPolicy{
+			AppID:         app.AppID,
+			SignupMode:    *req.SignupMode,
+			ScanIssuers:   *req.ScanIssuers,
+			AccountKinds:  *req.AccountKinds,
+			IdlePurgeDays: *req.IdlePurgeDays,
+			AgreementURL:  *req.AgreementURL,
+			GiftEnabled:   *req.GiftEnabled,
+			GiftMinutes:   *req.GiftMinutes,
+			GiftCoin:      *req.GiftCoin,
+			GiftStart:     *req.GiftStart,
+			GiftEnd:       *req.GiftEnd,
+			UpdatedBy:     userID,
+		},
 	})
 	if !finishLinePolicySave(c, app, "注册配置", err) {
 		return
 	}
+	invalidateAppListCache(userID)
 	c.JSON(http.StatusOK, saved)
 }
 
@@ -228,6 +240,7 @@ func UpdateLineLevelPolicy(c *gin.Context) {
 	}
 	c.JSON(http.StatusOK, saved)
 }
+
 // updateLineEditionsRequest replaces the whole product line list; both lists must be present,
 // so a truncated body cannot silently delete every edition.
 type updateLineEditionsRequest struct {

@@ -273,7 +273,7 @@ func (s *AdminAppService) applyLatestVersions(apps []models.App) error {
 
 	for i := range apps {
 		if version, ok := versionByAppID[apps[i].AppID]; ok && version != "" {
-			apps[i].Version = version
+			apps[i].LatestVersion = version
 		}
 	}
 

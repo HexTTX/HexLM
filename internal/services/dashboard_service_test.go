@@ -182,10 +182,10 @@ func TestDashboardServiceGetRealtimeStats(t *testing.T) {
 	now := time.Date(2026, 5, 15, 10, 0, 0, 0, time.UTC)
 
 	apps := []models.App{
-		{AppID: "app-dashboard-realtime-a", UserID: "owner-dashboard-realtime", Name: "App A", Status: "active", HeartbeatInterval: 30},
-		{AppID: "app-dashboard-realtime-b", UserID: "owner-dashboard-realtime", Name: "App B", Status: "active", HeartbeatInterval: 90},
-		{AppID: "app-dashboard-realtime-inactive", UserID: "owner-dashboard-realtime", Name: "Inactive App", Status: "inactive", HeartbeatInterval: 30},
-		{AppID: "app-dashboard-realtime-other", UserID: "other-owner", Name: "Other App", Status: "active", HeartbeatInterval: 30},
+		{AppID: "app-dashboard-realtime-a", UserID: "owner-dashboard-realtime", Name: "App A", Status: "active"},
+		{AppID: "app-dashboard-realtime-b", UserID: "owner-dashboard-realtime", Name: "App B", Status: "active"},
+		{AppID: "app-dashboard-realtime-inactive", UserID: "owner-dashboard-realtime", Name: "Inactive App", Status: "inactive"},
+		{AppID: "app-dashboard-realtime-other", UserID: "other-owner", Name: "Other App", Status: "active"},
 	}
 	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&apps).Error)
 	require.NoError(t, db.Create([]models.EndUser{
@@ -196,9 +196,10 @@ func TestDashboardServiceGetRealtimeStats(t *testing.T) {
 		{EndUserID: "user-realtime-other", AppID: "app-dashboard-realtime-other", Mode: models.EndUserModeAccount},
 	}).Error)
 
+	// With the default 60-second heartbeat a session stays online for two minutes after its last beat.
 	sessions := []models.Session{
 		{SessionID: "session-dashboard-realtime-a-online", AppID: "app-dashboard-realtime-a", UserID: "user-realtime-a", SessionToken: "token-dashboard-realtime-a-online", Status: models.SessionStatusOnline, LastHeartbeatAt: now.Add(-50 * time.Second)},
-		{SessionID: "session-dashboard-realtime-a-stale", AppID: "app-dashboard-realtime-a", UserID: "user-realtime-b", SessionToken: "token-dashboard-realtime-a-stale", Status: models.SessionStatusOnline, LastHeartbeatAt: now.Add(-70 * time.Second)},
+		{SessionID: "session-dashboard-realtime-a-stale", AppID: "app-dashboard-realtime-a", UserID: "user-realtime-b", SessionToken: "token-dashboard-realtime-a-stale", Status: models.SessionStatusOnline, LastHeartbeatAt: now.Add(-130 * time.Second)},
 		{SessionID: "session-dashboard-realtime-b-online", AppID: "app-dashboard-realtime-b", UserID: "user-realtime-c", SessionToken: "token-dashboard-realtime-b-online", Status: models.SessionStatusOnline, LastHeartbeatAt: now.Add(-100 * time.Second)},
 		{SessionID: "session-dashboard-realtime-inactive", AppID: "app-dashboard-realtime-inactive", UserID: "user-realtime-d", SessionToken: "token-dashboard-realtime-inactive", Status: models.SessionStatusOnline, LastHeartbeatAt: now},
 		{SessionID: "session-dashboard-realtime-other", AppID: "app-dashboard-realtime-other", UserID: "user-realtime-other", SessionToken: "token-dashboard-realtime-other", Status: models.SessionStatusOnline, LastHeartbeatAt: now},

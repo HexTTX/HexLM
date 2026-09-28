@@ -24,7 +24,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"hexlm/config"
 	"hexlm/internal/kit"
 )
 
@@ -377,11 +376,11 @@ func StartSessionCountTask() {
 				default:
 				}
 				now := time.Now()
-				if _, err := ExpireStaleOnlineSessions(DB, config.GetDatabaseType(), now); err != nil {
+				if _, err := ExpireStaleOnlineSessions(DB, now); err != nil {
 					kit.SugaredLogger.Warnf("expire stale sessions failed: %v", err)
 					continue
 				}
-				count, err := CountLiveOnlineSessions(DB, config.GetDatabaseType(), now)
+				count, err := CountLiveOnlineSessions(DB, now)
 				if err != nil {
 					kit.SugaredLogger.Warnf("count live sessions failed: %v", err)
 					continue

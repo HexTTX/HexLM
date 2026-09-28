@@ -47,7 +47,7 @@ func setupShopCardFulfillmentDB(t *testing.T) *gorm.DB {
 func TestShopCardFulfillmentIssuesOneCardAndIsIdempotent(t *testing.T) {
 	db := setupShopCardFulfillmentDB(t)
 	now := time.Now().UTC()
-	require.NoError(t, db.Create(&models.App{AppID: "shop-fulfillment-app", UserID: "owner", LifecycleState: "active", MarketAutoDeliver: true}).Error)
+	require.NoError(t, db.Create(&models.App{AppID: "shop-fulfillment-app", UserID: "owner", LifecycleState: "active"}).Error)
 	require.NoError(t, db.Create(&models.Order{
 		OrderID: "shop-fulfillment-order", OrderNo: "ORD-SHOP-FULFILLMENT", AppID: "shop-fulfillment-app", ProductType: models.ProductTypeTime,
 		ProductName: "Month", CardUsageType: models.CardUsageLogin, TimeValue: 43200, Status: models.OrderStatusPaid, Source: "shop", ShopContractVersion: 1,
@@ -80,9 +80,9 @@ func TestShopCardFulfillmentIssuesOneCardAndIsIdempotent(t *testing.T) {
 	require.EqualValues(t, 1, notificationCount)
 }
 
-func TestShopCardFulfillmentManualDeliveryWorksWhenAutomaticDeliveryDisabled(t *testing.T) {
+func TestShopCardFulfillmentManualDeliveryDeliversThePaidOrder(t *testing.T) {
 	db := setupShopCardFulfillmentDB(t)
-	require.NoError(t, db.Create(&models.App{AppID: "shop-manual-app", UserID: "owner", LifecycleState: "active", MarketAutoDeliver: false}).Error)
+	require.NoError(t, db.Create(&models.App{AppID: "shop-manual-app", UserID: "owner", LifecycleState: "active"}).Error)
 	require.NoError(t, db.Create(&models.Order{OrderID: "shop-manual-order", OrderNo: "ORD-SHOP-MANUAL", AppID: "shop-manual-app", ProductType: models.ProductTypePoints, CardUsageType: models.CardUsageRecharge, PointsValue: 64, Status: models.OrderStatusPaid, Source: "shop", ShopContractVersion: 1}).Error)
 	require.NoError(t, db.Create(&models.OrderFulfillment{FulfillmentID: "manual-fulfillment", AppID: "shop-manual-app", OrderID: "shop-manual-order", OrderNo: "ORD-SHOP-MANUAL", Status: models.OrderFulfillmentStatusPending}).Error)
 

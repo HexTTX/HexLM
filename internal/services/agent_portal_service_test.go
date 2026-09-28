@@ -81,12 +81,11 @@ func TestAgentPortalServiceGetAuthorizedApp(t *testing.T) {
 	agent := &models.Agent{AgentID: "agent-1", UserID: "owner-1", AuthorizedApps: models.StringArray{"app-ok", "app-disabled"}}
 
 	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&models.App{
-		AppID:              "app-ok",
-		UserID:             "owner-1",
-		Name:               "OK",
-		Status:             "active",
-		AgentEnabled:       true,
-		DefaultUnbindQuota: 3,
+		AppID:        "app-ok",
+		UserID:       "owner-1",
+		Name:         "OK",
+		Status:       "active",
+		AgentEnabled: true,
 	}).Error)
 	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&models.App{
 		AppID:        "app-disabled",
@@ -102,7 +101,6 @@ func TestAgentPortalServiceGetAuthorizedApp(t *testing.T) {
 	app, ok := service.GetAuthorizedApp(agent, "app-ok")
 	require.True(t, ok)
 	require.Equal(t, "app-ok", app.AppID)
-	require.Equal(t, 3, app.DefaultUnbindQuota)
 
 	_, ok = service.GetAuthorizedApp(agent, "app-disabled")
 	require.False(t, ok)

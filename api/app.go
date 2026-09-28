@@ -72,61 +72,21 @@ type AppResponse struct {
 	LoginMode   string `json:"login_mode"`
 	BillingMode string `json:"billing_mode"`
 
-	// 安全风控
-	HeartbeatInterval  int    `json:"heartbeat_interval"`
-	AdaptiveHeartbeat  bool   `json:"adaptive_heartbeat"`
-	MinHeartbeat       int    `json:"min_heartbeat"`
-	MaxHeartbeat       int    `json:"max_heartbeat"`
-	BindDevice         bool   `json:"bind_device"`
-	MaxUnbindsDaily    int    `json:"max_unbinds_daily"`
-	UnbindCost         int    `json:"unbind_cost"`
-	UnbindCostTime     int    `json:"unbind_cost_time"`
-	DefaultUnbindQuota int    `json:"default_unbind_quota"`
-	LogCost            bool   `json:"log_cost"`
-	AllowExpiredLogin  bool   `json:"allow_expired_login"`
-	CaptchaScenes      string `json:"captcha_scenes"`
-
-	// 并发会话控制
-	AllowMultiInstance bool `json:"allow_multi_instance"`
-	AllowMultiDevice   bool `json:"allow_multi_device"`
-	MaxInstances       int  `json:"max_instances"`
-	MaxDevices         int  `json:"max_devices"`
-
-	// 用户鉴权
-	AuthMethods          string `json:"auth_methods"`
-	ResetCodeCooldown    int    `json:"reset_code_cooldown"`
-	ResetCodeDailyLimit  int    `json:"reset_code_daily_limit"`
-	ResetFailLockMinutes int    `json:"reset_fail_lock_minutes"`
-	ResetFailMaxAttempts int    `json:"reset_fail_max_attempts"`
-	ResetDailyLimit      int    `json:"reset_daily_limit"`
-	ResetLimitCycleDays  int    `json:"reset_limit_cycle_days"`
-
-	// 试用与营销
-	AllowRegister     bool   `json:"allow_register"`
-	AllowTrial        bool   `json:"allow_trial"`
-	TrialTime         int    `json:"trial_time"`
-	TrialPoints       int    `json:"trial_points"`
-	TrialCardType     string `json:"trial_card_type"`
-	TrialLimitEnabled bool   `json:"trial_limit_enabled"`
-	TrialLimit        int    `json:"trial_limit"`
-	MarketEnabled     bool   `json:"market_enabled"`
-	MarketAutoDeliver bool   `json:"market_auto_deliver"`
-	MarketAllowRefund bool   `json:"market_allow_refund"`
-	MarketStockAlert  int    `json:"market_stock_alert"`
-	PromotionEnabled  bool   `json:"promotion_enabled"`
-	AgentEnabled      bool   `json:"agent_enabled"`
-	CloudEnabled      bool   `json:"cloud_enabled"`
+	// 营销与扩展
+	MarketEnabled     bool `json:"market_enabled"`
+	MarketAllowRefund bool `json:"market_allow_refund"`
+	PromotionEnabled  bool `json:"promotion_enabled"`
+	AgentEnabled      bool `json:"agent_enabled"`
+	CloudEnabled      bool `json:"cloud_enabled"`
 
 	// EnterpriseEnabled is stored for the admin config page only.
 	EnterpriseEnabled bool `json:"enterprise_enabled"`
 	// RiskLevel is stored for the admin config page only.
 	RiskLevel string `json:"risk_level"`
 
-	// 版本与状态
-	Version     string `json:"version"`
-	MinVersion  string `json:"min_version"`
-	ForceUpdate bool   `json:"force_update"`
-	Status      string `json:"status"`
+	// Version is the newest active client version; only the application list fills it.
+	Version string `json:"version"`
+	Status  string `json:"status"`
 }
 
 func invalidateAppListCache(userID string) {
@@ -168,44 +128,8 @@ func toAppResponse(app models.App) AppResponse {
 		LoginMode:   app.LoginMode,
 		BillingMode: app.BillingMode,
 
-		HeartbeatInterval:  app.HeartbeatInterval,
-		AdaptiveHeartbeat:  app.AdaptiveHeartbeat,
-		MinHeartbeat:       app.MinHeartbeat,
-		MaxHeartbeat:       app.MaxHeartbeat,
-		BindDevice:         app.BindDevice,
-		MaxUnbindsDaily:    app.MaxUnbindsDaily,
-		UnbindCost:         app.UnbindCost,
-		UnbindCostTime:     app.UnbindCostTime,
-		DefaultUnbindQuota: app.DefaultUnbindQuota,
-		LogCost:            app.LogCost,
-		AllowExpiredLogin:  app.AllowExpiredLogin,
-		CaptchaScenes:      app.CaptchaScenes,
-
-		// 并发会话控制
-		AllowMultiInstance: app.AllowMultiInstance,
-		AllowMultiDevice:   app.AllowMultiDevice,
-		MaxInstances:       app.MaxInstances,
-		MaxDevices:         app.MaxDevices,
-
-		AuthMethods:          app.AuthMethods,
-		ResetCodeCooldown:    app.ResetCodeCooldown,
-		ResetCodeDailyLimit:  app.ResetCodeDailyLimit,
-		ResetFailLockMinutes: app.ResetFailLockMinutes,
-		ResetFailMaxAttempts: app.ResetFailMaxAttempts,
-		ResetDailyLimit:      app.ResetDailyLimit,
-		ResetLimitCycleDays:  app.ResetLimitCycleDays,
-
-		TrialTime:         app.TrialTime,
-		TrialPoints:       app.TrialPoints,
-		TrialCardType:     app.TrialCardType,
-		AllowRegister:     app.AllowRegister,
-		AllowTrial:        app.AllowTrial,
-		TrialLimitEnabled: app.TrialLimitEnabled,
-		TrialLimit:        app.TrialLimit,
 		MarketEnabled:     app.MarketEnabled,
-		MarketAutoDeliver: app.MarketAutoDeliver,
 		MarketAllowRefund: app.MarketAllowRefund,
-		MarketStockAlert:  app.MarketStockAlert,
 		PromotionEnabled:  app.PromotionEnabled,
 		AgentEnabled:      app.AgentEnabled,
 		CloudEnabled:      app.CloudEnabled,
@@ -213,48 +137,20 @@ func toAppResponse(app models.App) AppResponse {
 		EnterpriseEnabled: app.EnterpriseEnabled,
 		RiskLevel:         app.RiskLevel,
 
-		Version:     app.Version,
-		MinVersion:  app.MinVersion,
-		ForceUpdate: app.ForceUpdate,
-		Status:      app.Status,
+		Version: app.LatestVersion,
+		Status:  app.Status,
 	}
 }
 
 type UpdateAppInfoRequest struct {
-	Name              *string `json:"name"`
-	Description       *string `json:"description"`
-	Icon              *string `json:"icon"`
-	EncryptionMode    *string `json:"encryption_mode"`
-	LoginMode         *string `json:"login_mode"`
-	BillingMode       *string `json:"billing_mode"`
-	HeartbeatInterval *int    `json:"heartbeat_interval"`
-	BindDevice        *bool   `json:"bind_device"`
-	MaxUnbindsDaily   *int    `json:"max_unbinds_daily"`
-	UnbindCost        *int    `json:"unbind_cost"`
-	UnbindCostTime    *int    `json:"unbind_cost_time"`
-	LogCost           *bool   `json:"log_cost"`
-	AllowExpiredLogin *bool   `json:"allow_expired_login"`
-	CaptchaScenes     *string `json:"captcha_scenes"`
-	TrialTime         *int    `json:"trial_time"`
-	TrialPoints       *int    `json:"trial_points"`
-	TrialCardType     *string `json:"trial_card_type"`
-	MarketEnabled     *bool   `json:"market_enabled"`
-	// 自适应心跳
-	AdaptiveHeartbeat *bool `json:"adaptive_heartbeat"`
-	MinHeartbeat      *int  `json:"min_heartbeat"`
-	MaxHeartbeat      *int  `json:"max_heartbeat"`
-	// 版本控制
-	MinVersion  *string `json:"min_version"`
-	ForceUpdate *bool   `json:"force_update"`
-	// 试用限制
-	TrialLimitEnabled *bool `json:"trial_limit_enabled"`
-	TrialLimit        *int  `json:"trial_limit"`
-	// 注册与试用
-	AllowRegister *bool `json:"allow_register"`
-	AllowTrial    *bool `json:"allow_trial"`
+	Name           *string `json:"name"`
+	Description    *string `json:"description"`
+	Icon           *string `json:"icon"`
+	EncryptionMode *string `json:"encryption_mode"`
+	LoginMode      *string `json:"login_mode"`
+	BillingMode    *string `json:"billing_mode"`
+	MarketEnabled  *bool   `json:"market_enabled"`
 	// 商城扩展
-	MarketAutoDeliver *bool `json:"market_auto_deliver"`
-	MarketStockAlert  *int  `json:"market_stock_alert"`
 	MarketAllowRefund *bool `json:"market_allow_refund"`
 	PromotionEnabled  *bool `json:"promotion_enabled"`
 	// 代理商和云功能
@@ -264,20 +160,6 @@ type UpdateAppInfoRequest struct {
 	EnterpriseEnabled *bool `json:"enterprise_enabled"`
 	// Risk control strictness: relaxed, standard or strict; stored only.
 	RiskLevel *string `json:"risk_level"`
-	// 用户鉴权
-	AuthMethods          *string `json:"auth_methods"`
-	ResetCodeCooldown    *int    `json:"reset_code_cooldown"`
-	ResetCodeDailyLimit  *int    `json:"reset_code_daily_limit"`
-	ResetFailLockMinutes *int    `json:"reset_fail_lock_minutes"`
-	ResetFailMaxAttempts *int    `json:"reset_fail_max_attempts"`
-	ResetDailyLimit      *int    `json:"reset_daily_limit"`
-	ResetLimitCycleDays  *int    `json:"reset_limit_cycle_days"` // 重置周期（天）
-	DefaultUnbindQuota   *int    `json:"default_unbind_quota"`
-	// 并发会话控制
-	AllowMultiInstance *bool `json:"allow_multi_instance"`
-	AllowMultiDevice   *bool `json:"allow_multi_device"`
-	MaxInstances       *int  `json:"max_instances"`
-	MaxDevices         *int  `json:"max_devices"`
 }
 
 const (
@@ -398,7 +280,6 @@ func CreateApp(c *gin.Context) {
 		// 从配置文件读取默认值
 		EncryptionMode: encryptionMode,
 		Status:         config.GetAppDefaultStatus(),
-		Version:        config.GetAppDefaultVersion(),
 		LoginMode:      config.GetAppDefaultLoginMode(),
 		BillingMode:    config.GetAppDefaultBillingMode(),
 		// 默认启用扩展功能（从配置文件读取）
@@ -406,9 +287,9 @@ func CreateApp(c *gin.Context) {
 		PromotionEnabled:  config.GetAppDefaultPromotionEnabled(),
 		AgentEnabled:      config.GetAppDefaultAgentEnabled(),
 		CloudEnabled:      config.GetAppDefaultCloudEnabled(),
-		MarketAutoDeliver: config.GetAppDefaultMarketAutoDeliver(),
-		MarketStockAlert:  config.GetAppDefaultMarketStockAlert(),
 		MarketAllowRefund: config.GetAppDefaultMarketAllowRefund(),
+		// Sign-up stays closed until the owner opens it on the sign-up card.
+		OAuthSignup: models.OAuthSignupBindOnly,
 	}
 
 	appService := serviceProvider().AdminApp()
@@ -638,9 +519,6 @@ func UpdateAppInfo(c *gin.Context) {
 func buildAppInfoUpdates(req UpdateAppInfoRequest, app *models.App) (map[string]interface{}, string, error) {
 	if req.Name != nil && *req.Name == "" {
 		return nil, "应用名称不能为空", nil
-	}
-	if req.HeartbeatInterval != nil && *req.HeartbeatInterval <= 0 {
-		return nil, "心跳间隔必须大于 0", nil
 	}
 	if req.RiskLevel != nil && !isValidAppRiskLevel(*req.RiskLevel) {
 		return nil, appRiskLevelInvalidMessage, nil

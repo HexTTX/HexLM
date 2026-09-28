@@ -63,9 +63,8 @@ func TestAppManagementHandlersListSortInfoUpdateAndSecrets(t *testing.T) {
 	require.Equal(t, "Managed App", decodeJSONBody(t, response)["name"])
 
 	newName := "Updated App"
-	interval := 45
 	response = invokeJSONHandler(t, UpdateAppInfo, http.MethodPatch, "/api/v1/apps/"+appID, map[string]any{
-		"name": newName, "heartbeat_interval": interval, "cloud_enabled": false,
+		"name": newName, "cloud_enabled": false,
 	}, func(c *gin.Context, req *http.Request) {
 		withOwner(c, req)
 		c.Params = gin.Params{{Key: "id", Value: appID}}
@@ -78,11 +77,13 @@ func TestAppManagementHandlersListSortInfoUpdateAndSecrets(t *testing.T) {
 		c.Params = gin.Params{{Key: "id", Value: appID}}
 	})
 	require.Equal(t, http.StatusBadRequest, response.Code)
+	// The heartbeat interval is a platform setting now, so the line update ignores it.
 	response = invokeJSONHandler(t, UpdateAppInfo, http.MethodPatch, "/api/v1/apps/"+appID, map[string]any{"heartbeat_interval": 0}, func(c *gin.Context, req *http.Request) {
 		withOwner(c, req)
 		c.Params = gin.Params{{Key: "id", Value: appID}}
 	})
-	require.Equal(t, http.StatusBadRequest, response.Code)
+	require.Equal(t, http.StatusOK, response.Code)
+	require.Contains(t, response.Body.String(), "未检测到配置变更")
 	response = invokeJSONHandler(t, UpdateAppInfo, http.MethodPatch, "/api/v1/apps/"+appID, map[string]any{"encryption_mode": "stone"}, func(c *gin.Context, req *http.Request) {
 		withOwner(c, req)
 		c.Params = gin.Params{{Key: "id", Value: appID}}

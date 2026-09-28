@@ -34,7 +34,7 @@ func TestConfiguredGettersExposeRuntimeValues(t *testing.T) {
 	ConfigData.Security.HSTS.MaxAge = 42
 	ConfigData.App = AppConfig{
 		Name: "Runtime", Version: "9.1.0", Environment: "staging", PublicBaseURL: " https://example.test/// ", IDPrefix: "Run",
-		Defaults: AppDefaults{EncryptionMode: "static", LoginMode: "card", BillingMode: "points", Version: "2.0.0", Status: "suspended", MarketEnabled: false, MarketAutoDeliver: false, MarketStockAlert: 3, MarketAllowRefund: true, PromotionEnabled: false, AgentEnabled: false, CloudEnabled: false},
+		Defaults: AppDefaults{EncryptionMode: "static", LoginMode: "card", BillingMode: "points", Status: "suspended", MarketEnabled: false, MarketAllowRefund: true, PromotionEnabled: false, AgentEnabled: false, CloudEnabled: false},
 	}
 	ConfigData.Admin = AdminConfig{Username: "admin", Password: "secret", Email: "admin@example.test"}
 	ConfigData.Alert = AlertConfig{Enabled: true, WebhookURL: "https://hooks.example.test", Source: "ops", DedupWindow: 31, SendTimeout: 6}
@@ -116,7 +116,7 @@ func assertWebAndApplicationGetters(t *testing.T) {
 	if GetAppName() != "Runtime" || GetAppVersion() != "9.1.0" || GetAppEnvironment() != "staging" || GetAppPublicBaseURL() != "https://example.test" || GetAppIDPrefix() != "Run" {
 		t.Fatal("application getters did not expose configured values")
 	}
-	if GetAppDefaultEncryptionMode() != "static" || GetAppDefaultLoginMode() != "card" || GetAppDefaultBillingMode() != "points" || GetAppDefaultVersion() != "2.0.0" || GetAppDefaultStatus() != "suspended" || GetAppDefaultMarketEnabled() || GetAppDefaultMarketAutoDeliver() || GetAppDefaultMarketStockAlert() != 3 || !GetAppDefaultMarketAllowRefund() || GetAppDefaultPromotionEnabled() || GetAppDefaultAgentEnabled() || GetAppDefaultCloudEnabled() {
+	if GetAppDefaultEncryptionMode() != "static" || GetAppDefaultLoginMode() != "card" || GetAppDefaultBillingMode() != "points" || GetAppDefaultStatus() != "suspended" || GetAppDefaultMarketEnabled() || !GetAppDefaultMarketAllowRefund() || GetAppDefaultPromotionEnabled() || GetAppDefaultAgentEnabled() || GetAppDefaultCloudEnabled() {
 		t.Fatal("application defaults getters did not expose configured values")
 	}
 }
@@ -176,5 +176,26 @@ func TestCardIssueGettersFallBackOutsideTheirBounds(t *testing.T) {
 	ConfigData.StorePayment = StorePaymentConfig{RedeemTTLPaidDays: 0, RedeemTTLTrialDays: maxRedeemTTLDays + 1}
 	if GetTrialCap() != DefaultTrialCap || GetRedeemTTL(false) != DefaultRedeemTTLPaidDays*24*time.Hour || GetRedeemTTL(true) != DefaultRedeemTTLTrialDays*24*time.Hour {
 		t.Fatal("out-of-range values fall back to the defaults")
+	}
+}
+
+func TestTerminalHeartbeatIntervalFallsBackOutsideItsBounds(t *testing.T) {
+	preserveConfigGlobals(t)
+	ConfigData = nil
+	if got := GetTerminalHeartbeatInterval(); got != DefaultTerminalHeartbeatIntervalSeconds*time.Second {
+		t.Fatalf("GetTerminalHeartbeatInterval() without a configuration = %s", got)
+	}
+
+	ConfigData = DefaultConfig()
+	ConfigData.TerminalSession.HeartbeatInterval = 180
+	if got := GetTerminalHeartbeatInterval(); got != 3*time.Minute {
+		t.Fatalf("GetTerminalHeartbeatInterval() = %s, want 3m", got)
+	}
+
+	for _, invalid := range []int{0, -1, maxTerminalHeartbeatIntervalSeconds + 1} {
+		ConfigData.TerminalSession.HeartbeatInterval = invalid
+		if got := GetTerminalHeartbeatInterval(); got != DefaultTerminalHeartbeatIntervalSeconds*time.Second {
+			t.Fatalf("GetTerminalHeartbeatInterval() with %d = %s, want the default", invalid, got)
+		}
 	}
 }

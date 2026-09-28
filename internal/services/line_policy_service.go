@@ -32,6 +32,7 @@ var (
 	signupScanIssuers   = []string{"wechat", "qq", "douyin"}
 	signupAccountKinds  = []string{"email", "phone"}
 	signupIdlePurgeDays = []int{0, 90, 365, 730}
+	oauthSignupModes    = []string{models.OAuthSignupOff, models.OAuthSignupBindOnly, models.OAuthSignupFull}
 )
 
 const (
@@ -44,6 +45,13 @@ const (
 // LinePolicyService reads and saves the per-line policy rows that sit next to apps.
 type LinePolicyService struct {
 	db *gorm.DB
+}
+
+// LineSignupSettings is what the sign-up card edits: the line's OAuthSignup switch and its
+// SignupPolicy row, sent and saved together.
+type LineSignupSettings struct {
+	models.SignupPolicy
+	OAuthSignup string `json:"oauth_signup"`
 }
 
 // NewLinePolicyService creates a line policy service. A DB may be injected for tests.
@@ -86,17 +94,32 @@ func (s *LinePolicyService) GetStorePolicy(appID string) (models.StorePolicy, er
 	return policy, err
 }
 
-// SaveSignupPolicy validates the whole row and replaces the stored one.
-func (s *LinePolicyService) SaveSignupPolicy(policy models.SignupPolicy) (models.SignupPolicy, error) {
-	normalized, err := normalizeSignupPolicy(policy)
+// SaveSignupSettings validates the switch and the whole policy row, then saves both in one transaction.
+func (s *LinePolicyService) SaveSignupSettings(settings LineSignupSettings) (LineSignupSettings, error) {
+	if !slices.Contains(oauthSignupModes, settings.OAuthSignup) {
+		return LineSignupSettings{}, linePolicyInvalid("注册开关只能是关闭、只许绑定或开放注册")
+	}
+	normalized, err := normalizeSignupPolicy(settings.SignupPolicy)
 	if err != nil {
-		return models.SignupPolicy{}, err
+		return LineSignupSettings{}, err
 	}
-	if err := s.upsert(&normalized, "signup_mode", "scan_issuers", "account_kinds", "idle_purge_days",
-		"agreement_url", "gift_start", "gift_end"); err != nil {
-		return models.SignupPolicy{}, err
+	err = s.db.Transaction(func(tx *gorm.DB) error {
+		// A map update on the table skips the App hooks, which re-encrypt keys on save.
+		if err := tx.Table((models.App{}).TableName()).Where("app_id = ?", normalized.AppID).
+			Updates(map[string]any{"oauth_signup": settings.OAuthSignup, "updated_at": time.Now()}).Error; err != nil {
+			return err
+		}
+		return (&LinePolicyService{db: tx}).upsert(&normalized, "signup_mode", "scan_issuers", "account_kinds",
+			"idle_purge_days", "agreement_url", "gift_enabled", "gift_minutes", "gift_coin", "gift_start", "gift_end")
+	})
+	if err != nil {
+		return LineSignupSettings{}, err
 	}
-	return s.GetSignupPolicy(normalized.AppID)
+	stored, err := s.GetSignupPolicy(normalized.AppID)
+	if err != nil {
+		return LineSignupSettings{}, err
+	}
+	return LineSignupSettings{SignupPolicy: stored, OAuthSignup: settings.OAuthSignup}, nil
 }
 
 // SaveStorePolicy validates the whole row and replaces the stored one.
@@ -232,6 +255,10 @@ func normalizeSignupPolicy(policy models.SignupPolicy) (models.SignupPolicy, err
 		return policy, linePolicyInvalid("闲号清理只能是关闭、一季、一年或两年")
 	}
 	policy.ScanIssuers, policy.AccountKinds = issuers, kinds
+
+	if policy.GiftMinutes < 0 || policy.GiftCoin < 0 {
+		return policy, linePolicyInvalid("注册福利的时长和点数不能是负数")
+	}
 
 	policy.AgreementURL = strings.TrimSpace(policy.AgreementURL)
 	if len([]rune(policy.AgreementURL)) > signupAgreementURLMaxLen ||

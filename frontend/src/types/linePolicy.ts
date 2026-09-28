@@ -1,5 +1,7 @@
-/** Sign-up settings of one line (`GET/PUT /lines/:sid/signup`); the switch and gift amounts stay on the app. */
+/** Sign-up settings of one line (`GET/PUT /lines/:sid/signup`), including the line's sign-up switch. */
 export interface LineSignupPolicy {
+    // full opens sign-up; bind_only only lets existing identities add a key. off exists in storage only.
+    oauth_signup: LineOAuthSignup;
     signup_mode: LineSignupMode;
     // Comma-separated, in the fixed order wechat, qq, douyin
     scan_issuers: string;
@@ -8,6 +10,10 @@ export interface LineSignupPolicy {
     // 0 = off; otherwise 90, 365 or 730
     idle_purge_days: number;
     agreement_url: string;
+    gift_enabled: boolean;
+    // Granted once to a new identity: minutes on time-billed lines, coins on coin-billed lines
+    gift_minutes: number;
+    gift_coin: number;
     // Business dates (YYYY-MM-DD); empty leaves that side open
     gift_start: string;
     gift_end: string;
@@ -15,22 +21,32 @@ export interface LineSignupPolicy {
 
 export type LineSignupMode = 'scan' | 'account' | 'mixed';
 
+export type LineOAuthSignup = 'off' | 'bind_only' | 'full';
+
 export const LINE_SIGNUP_KEYS = [
+    'oauth_signup',
     'signup_mode',
     'scan_issuers',
     'account_kinds',
     'idle_purge_days',
     'agreement_url',
+    'gift_enabled',
+    'gift_minutes',
+    'gift_coin',
     'gift_start',
     'gift_end',
 ] as const satisfies readonly (keyof LineSignupPolicy)[];
 
 export const DEFAULT_LINE_SIGNUP: LineSignupPolicy = {
+    oauth_signup: 'bind_only',
     signup_mode: 'scan',
     scan_issuers: 'wechat,qq',
     account_kinds: 'email,phone',
     idle_purge_days: 0,
     agreement_url: '',
+    gift_enabled: false,
+    gift_minutes: 0,
+    gift_coin: 0,
     gift_start: '',
     gift_end: '',
 };

@@ -470,7 +470,6 @@ func TestAdminAppServiceListAppsUsesLatestReleasedVersion(t *testing.T) {
 		UserID:    "admin-latest-version",
 		Name:      "Latest Version",
 		Status:    "active",
-		Version:   "1.0.0",
 		CreatedAt: now,
 	}).Error)
 	require.NoError(t, db.Create(&[]models.AppVersion{
@@ -501,7 +500,7 @@ func TestAdminAppServiceListAppsUsesLatestReleasedVersion(t *testing.T) {
 	apps, err := service.ListAppsForUser("admin-latest-version")
 	require.NoError(t, err)
 	require.Len(t, apps, 1)
-	require.Equal(t, "2.3.0", apps[0].Version)
+	require.Equal(t, "2.3.0", apps[0].LatestVersion)
 }
 
 func TestAdminAppServiceUpdateSaveAndStatus(t *testing.T) {

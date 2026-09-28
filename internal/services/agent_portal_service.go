@@ -126,7 +126,7 @@ func (s *AgentPortalService) GetAuthorizedAppWithError(agent *models.Agent, appI
 
 	var app models.App
 	if err := s.db.
-		Select("app_id", "user_id", "name", "status", "agent_enabled", "default_unbind_quota").
+		Select("app_id", "user_id", "name", "status", "agent_enabled").
 		Where("app_id = ? AND user_id = ? AND agent_enabled = ?", appID, agent.UserID, true).
 		First(&app).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {

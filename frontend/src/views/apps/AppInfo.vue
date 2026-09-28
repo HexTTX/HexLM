@@ -79,25 +79,8 @@ interface AppConfig {
     obfuscation_key: string; // 混淆模式独立密钥
     x25519_public_key: string; // X25519 公钥（高效/混淆模式）
     mlkem_public_key: string; ed_public_key: string; login_mode: string; billing_mode: string;
-    heartbeat_interval: number; bind_device: boolean; max_unbinds_daily: number; unbind_cost: number; unbind_cost_time: number;
-    log_cost: boolean; allow_expired_login: boolean; captcha_scenes: string; trial_time: number;
-    trial_points: number; trial_card_type: string; market_enabled: boolean; app_id: string; shop_key?: string; updated_at: string;
-    min_version: string; force_update: boolean; trial_limit_enabled: boolean; trial_limit: number;
-    // 注册与试用配置
-    allow_register: boolean;      // 允许注册
-    allow_trial: boolean;         // 允许试用
-    // 自适应心跳配置
-    adaptive_heartbeat: boolean;   // 是否启用自适应心跳
-    min_heartbeat: number;         // 最小心跳间隔（秒）
-    max_heartbeat: number;         // 最大心跳间隔（秒）
-    // 并发会话配置
-    allow_multi_instance: boolean;  // 允许同设备多开
-    allow_multi_device: boolean;    // 允许多设备登录
-    max_instances: number;          // 最大实例数
-    max_devices: number;            // 最大设备数
+    market_enabled: boolean; app_id: string; shop_key?: string; updated_at: string;
     // 商城扩展配置
-    market_auto_deliver: boolean;  // 自动发卡
-    market_stock_alert: number;    // 库存预警阈值
     market_allow_refund: boolean;  // 允许退款
     promotion_enabled: boolean;    // 优惠活动
     enterprise_enabled: boolean;   // Accepts enterprise (floating-seat) authorization; stored only for now
@@ -106,15 +89,6 @@ interface AppConfig {
     agent_enabled: boolean;        // 代理商系统
     // 云功能配置
     cloud_enabled: boolean;        // 云功能
-    // 用户鉴权配置
-    auth_methods: string;          // 鉴权方式（逗号分隔）
-    reset_code_cooldown: number;   // 验证码冷却时间（秒）
-    reset_code_daily_limit: number;// 每日验证码上限
-    reset_fail_lock_minutes: number;// 验证失败锁定时间（分钟）
-    reset_fail_max_attempts: number;// 最大验证失败次数
-    reset_daily_limit: number;     // 每日重置密码上限
-    reset_limit_cycle_days: number;// 重置次数周期（天）
-    default_unbind_quota: number;  // 新用户默认换绑配额
 }
 
 type AnimationState = 'none' | 'enabled' | 'disabled';
@@ -156,41 +130,12 @@ const infoDialog = ref<{ open: boolean; title: string; content: string[]; paged:
 });
 const form = reactive<Partial<AppConfig>>({
     login_mode: 'account,card',
-    captcha_scenes: '',
-    min_version: '1.0.0',
-    force_update: false,
-    trial_limit_enabled: false,
-    trial_limit: 1,
-    trial_card_type: 'none',
-    allow_register: true,   // 默认允许注册
-    allow_trial: false,     // 默认不允许试用
-    adaptive_heartbeat: false,
-    min_heartbeat: 30,
-    max_heartbeat: 300,
-    market_auto_deliver: true,
-    market_stock_alert: 10,
     market_allow_refund: false,
     promotion_enabled: true,
     agent_enabled: true,
     cloud_enabled: true,
     enterprise_enabled: false,
-    risk_level: 'standard',
-    // 用户鉴权默认值
-    auth_methods: 'device,card,manual',
-    reset_code_cooldown: 60,
-    reset_code_daily_limit: 5,
-    reset_fail_lock_minutes: 30,
-    reset_fail_max_attempts: 5,
-    reset_daily_limit: 3,
-    reset_limit_cycle_days: 1,
-    default_unbind_quota: 3,
-    unbind_cost_time: 60,
-    unbind_cost: 30,
-    // 并发控制
-    allow_multi_instance: false,
-    allow_multi_device: false,
-    max_instances: 1,
-    max_devices: 1
+    risk_level: 'standard'
 });
 
 // 商城配置动画
@@ -715,7 +660,7 @@ watch(() => form.login_mode, (v) => {
     loginModeList.value = v?.split(',').filter(Boolean) || [];
 }, { immediate: true });
 
-const allowTrialChecked = computed(() => form.allow_trial === true);
+const allowTrialChecked = computed(() => signupPolicy.draft.gift_enabled === true);
 const marketEnabledChecked = computed(() => form.market_enabled === true);
 
 const resolveAppId = async (): Promise<string | null> => {
@@ -746,9 +691,6 @@ const fetchAppInfo = async () => {
         app.value = res.data;
         shopAliasDraft.value = res.data.shop_key || '';
         Object.assign(form, res.data);
-        // 确保布尔值正确
-        form.force_update = form.force_update === true;
-        form.trial_limit_enabled = form.trial_limit_enabled === true;
         // 密钥不再返回，需要验证后才能获取
         form.secret_key = '';
         form.obfuscation_key = '';
@@ -807,17 +749,8 @@ const hasChanges = () => {
 
     // 需要比较的字段列表
     const fieldsToCompare: (keyof AppConfig)[] = [
-        'name', 'description', 'encryption_mode', 'login_mode', 'billing_mode',
-        'heartbeat_interval', 'bind_device', 'max_unbinds_daily', 'unbind_cost',
-        'log_cost', 'allow_expired_login', 'captcha_scenes', 'trial_time',
-        'trial_points', 'trial_card_type', 'market_enabled', 'min_version',
-        'force_update', 'trial_limit_enabled', 'trial_limit', 'allow_register', 'allow_trial', 'adaptive_heartbeat',
-        'min_heartbeat', 'max_heartbeat', 'allow_multi_instance', 'allow_multi_device', 'max_instances', 'max_devices',
-        'market_auto_deliver', 'market_stock_alert',
-        'market_allow_refund', 'promotion_enabled', 'agent_enabled', 'cloud_enabled', 'enterprise_enabled', 'risk_level',
-        'auth_methods', 'reset_code_cooldown', 'reset_code_daily_limit',
-        'reset_fail_lock_minutes', 'reset_fail_max_attempts', 'reset_daily_limit',
-        'reset_limit_cycle_days', 'default_unbind_quota', 'unbind_cost_time'
+        'name', 'description', 'encryption_mode', 'login_mode', 'billing_mode', 'market_enabled',
+        'market_allow_refund', 'promotion_enabled', 'agent_enabled', 'cloud_enabled', 'enterprise_enabled', 'risk_level'
     ];
 
     for (const field of fieldsToCompare) {
@@ -922,13 +855,14 @@ const switchBillingMode = (mode: 'time' | 'points') => {
     toast.success(`已切换为「${mode === 'time' ? '计时' : '计点'}」模式`);
 };
 
+// The switch only offers full and bind_only; with sign-up off, existing identities can still bind.
 const toggleAllowRegister = (v: boolean) => {
-    form.allow_register = v;
+    signupPolicy.update('oauth_signup', v ? 'full' : 'bind_only');
     v ? toast.enabled('已开启注册') : toast.disabled('已关闭注册');
 };
 
 const toggleAllowTrial = (v: boolean) => {
-    form.allow_trial = v;
+    signupPolicy.update('gift_enabled', v);
     allowTrialAnimation.value = v ? 'enabled' : 'disabled';
     setTimeout(() => allowTrialAnimation.value = 'none', 600);
     v ? toast.enabled('已开启注册福利') : toast.disabled('已关闭注册福利');
@@ -1209,17 +1143,17 @@ onUnmounted(() => {
                         :oauth-apps="oauthApps"
                         @update:signup="value => Object.assign(signupPolicy.draft, value)"
                         @configure-oauth="router.push(OAUTH_TAB_PATH)"
-                        :allow-register="form.allow_register !== false"
+                        :allow-register="signupPolicy.draft.oauth_signup === 'full'"
                         :allow-trial="allowTrialChecked"
                         :billing-mode="form.billing_mode"
-                        :trial-time="form.trial_time"
-                        :trial-points="form.trial_points"
+                        :trial-time="signupPolicy.draft.gift_minutes"
+                        :trial-points="signupPolicy.draft.gift_coin"
                         :allow-trial-animation="allowTrialAnimation"
                         @show-help="showHelp('trial')"
                         @toggle-allow-register="toggleAllowRegister"
                         @toggle-allow-trial="toggleAllowTrial"
-                        @update:trial-time="form.trial_time = $event"
-                        @update:trial-points="form.trial_points = $event"
+                        @update:trial-time="signupPolicy.update('gift_minutes', $event)"
+                        @update:trial-points="signupPolicy.update('gift_coin', $event)"
                     />
                     <AppExtensionFeaturesCard
                         :refund-window-hours="storePolicy.draft.refund_window_hours"
