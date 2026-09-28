@@ -47,7 +47,7 @@ func setupSupplyOrderConflictAPITest(t *testing.T) *gorm.DB {
 
 	db, err := gorm.Open(sqlite.Open("file:"+strings.NewReplacer("/", "_", " ", "_").Replace(t.Name())+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&models.Agent{}, &models.App{}, &models.Product{}, &models.SupplyOrder{}, &models.BalanceLog{}, &models.Card{}, &models.AgentAuditRecord{}, &models.OperationLog{}, &models.Order{}, &models.RedeemCode{}))
+	require.NoError(t, db.AutoMigrate(&models.Agent{}, &models.App{}, &models.Product{}, &models.SupplyOrder{}, &models.BalanceLog{}, &models.OperationLog{}, &models.Order{}, &models.RedeemCode{}))
 	core.DB = db
 
 	t.Cleanup(func() {
@@ -429,11 +429,9 @@ func TestFUL017ProcessSupplyOrderRejectsOversizedOrderBeforeCardCodeGeneration(t
 
 	require.Equal(t, http.StatusBadRequest, resp.Code)
 
-	var cardCount, auditCount, successfulOperationLogCount int64
-	require.NoError(t, db.Model(&models.Card{}).Count(&cardCount).Error)
-	require.NoError(t, db.Model(&models.AgentAuditRecord{}).Count(&auditCount).Error)
+	var cardCount, successfulOperationLogCount int64
+	require.NoError(t, db.Model(&models.RedeemCode{}).Count(&cardCount).Error)
 	require.NoError(t, db.Model(&models.OperationLog{}).Where("success = ?", true).Count(&successfulOperationLogCount).Error)
 	require.Zero(t, cardCount)
-	require.Zero(t, auditCount)
 	require.Zero(t, successfulOperationLogCount)
 }

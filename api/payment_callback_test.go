@@ -102,7 +102,7 @@ func setupPaymentCallbackAPITestEnv(t *testing.T) *gorm.DB {
 
 	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&models.PaymentChannel{}, &models.Order{}, &models.App{}, &models.LicenseUser{}, &models.BalanceLog{}, &models.OrderAuditLog{}))
+	require.NoError(t, db.AutoMigrate(&models.PaymentChannel{}, &models.Order{}, &models.App{}, &models.BalanceLog{}, &models.OrderAuditLog{}))
 	core.DB = db
 
 	t.Cleanup(func() {

@@ -104,11 +104,11 @@ func TestBuildAdminShopOrderResponsesReportTheCardStateWithoutItsNumber(t *testi
 	require.NoError(t, db.Create(&shopOrder).Error)
 	require.NoError(t, db.Create(&models.OrderFulfillment{
 		FulfillmentID: "admin-shop-fulfillment-card", OrderID: shopOrder.OrderID, AppID: shopOrder.AppID, OrderNo: shopOrder.OrderNo,
-		Status: models.OrderFulfillmentStatusDelivered, CardID: &cardID,
+		Status: models.OrderFulfillmentStatusDelivered, RedeemCodeID: &cardID,
 	}).Error)
 
 	responses, err := buildAdminShopOrderResponses(db, []models.Order{shopOrder})
 	require.NoError(t, err)
 	require.Equal(t, "revoked", responses[0].Fulfillment.CardState)
-	require.Equal(t, cardID, *responses[0].Fulfillment.CardID)
+	require.Equal(t, cardID, *responses[0].Fulfillment.RedeemCodeID)
 }

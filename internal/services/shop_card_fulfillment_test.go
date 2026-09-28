@@ -37,11 +37,10 @@ func setupShopCardFulfillmentDB(t *testing.T) *gorm.DB {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = sqlDB.Close() })
 	require.NoError(t, db.AutoMigrate(
-		&models.App{}, &models.Order{}, &models.Card{}, &models.RedeemCode{}, &models.OrderFulfillment{},
+		&models.App{}, &models.Order{}, &models.RedeemCode{}, &models.OrderFulfillment{},
 		&models.ShopNotificationDelivery{}, &models.ShopNotificationDeliverySequence{}, &models.OrderAuditLog{},
 		&models.WebhookChannel{}, &models.WebhookDelivery{},
 	))
-	require.NoError(t, db.Exec("ALTER TABLE cards ADD COLUMN bound_at datetime").Error)
 	return db
 }
 
@@ -75,7 +74,7 @@ func TestShopCardFulfillmentIssuesOneCardAndIsIdempotent(t *testing.T) {
 	var task models.OrderFulfillment
 	require.NoError(t, db.First(&task, "fulfillment_id = ?", "fulfillment-1").Error)
 	require.Equal(t, models.OrderFulfillmentStatusDelivered, task.Status)
-	require.Equal(t, cards[0].RedeemCodeID, *task.CardID)
+	require.Equal(t, cards[0].RedeemCodeID, *task.RedeemCodeID)
 	var notificationCount int64
 	require.NoError(t, db.Model(&models.ShopNotificationDelivery{}).Where("order_id = ? AND event_type = ?", order.OrderID, "order.delivered").Count(&notificationCount).Error)
 	require.EqualValues(t, 1, notificationCount)

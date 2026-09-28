@@ -36,7 +36,7 @@ func setupShopPaymentFoundationsDB(t *testing.T) *gorm.DB {
 	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
 	require.NoError(t, db.AutoMigrate(
-		&models.App{}, &models.Order{}, &models.Refund{}, &models.Card{},
+		&models.App{}, &models.Order{}, &models.Refund{},
 		&models.ShopOrderAccess{}, &models.ShopOrderPasswordFailure{}, &models.ShopOrderSession{}, &models.ShopPaymentReceipt{},
 		&models.OrderFulfillment{}, &models.ShopNotificationDelivery{}, &models.ShopNotificationDeliverySequence{},
 		&models.SystemConfig{}, &models.SenderConfig{},

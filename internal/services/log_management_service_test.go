@@ -38,12 +38,8 @@ func setupLogManagementServiceTestDB(t *testing.T) *gorm.DB {
 	require.NoError(t, err)
 	require.NoError(t, db.AutoMigrate(
 		&models.OperationLog{},
-		&models.ActivationLog{},
 		&models.BalanceLog{},
-		&models.UnbindLog{},
-		&models.CompensationRecord{},
 		&models.SalesRecord{},
-		&models.LicenseUser{},
 		&models.Agent{},
 		&models.User{},
 	))
@@ -108,10 +104,7 @@ func TestLogPaginationQueriesUseScopedChronologicalIndexes(t *testing.T) {
 		index string
 	}{
 		{"operation_logs", "idx_operation_logs_user_app_created"},
-		{"activation_logs", "idx_activation_logs_user_app_created"},
 		{"balance_logs", "idx_balance_logs_user_app_created"},
-		{"unbind_logs", "idx_unbind_logs_user_app_created"},
-		{"compensation_records", "idx_compensation_records_user_app_created"},
 		{"sales_records", "idx_sales_records_user_app_created"},
 	} {
 		t.Run(test.table, func(t *testing.T) {
@@ -136,10 +129,7 @@ func TestLogPaginationQueriesUseCrossApplicationChronologicalIndexes(t *testing.
 		index string
 	}{
 		{"operation_logs", "idx_operation_logs_user_created"},
-		{"activation_logs", "idx_activation_logs_user_created"},
 		{"balance_logs", "idx_balance_logs_user_created"},
-		{"unbind_logs", "idx_unbind_logs_user_created"},
-		{"compensation_records", "idx_compensation_records_user_created"},
 		{"sales_records", "idx_sales_records_user_created"},
 	} {
 		t.Run(test.table, func(t *testing.T) {

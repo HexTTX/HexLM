@@ -634,7 +634,7 @@ describe('OrderList', () => {
       {
         ...shopBaseOrder,
         is_shop_order: true,
-        fulfillment: { status: 'failed', card_id: 'shop-card-1' },
+        fulfillment: { status: 'failed', redeem_code_id: 'shop-card-1' },
         receipt: { status: 'manual_review' },
         notifications: { delivery: 'failed', refund: 'failed' }
       },
@@ -643,7 +643,7 @@ describe('OrderList', () => {
         id: 'order-3',
         order_no: 'ORD-003',
         status: 'delivered',
-        fulfillment: { status: 'delivered', card_id: 'shop-card-3', card_state: 'unused' },
+        fulfillment: { status: 'delivered', redeem_code_id: 'shop-card-3', card_state: 'unused' },
         receipt: { status: 'verified' },
         notifications: { delivery: 'sent', refund: 'pending' }
       }

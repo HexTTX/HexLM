@@ -39,7 +39,7 @@ func setupMCPAgentAppsTestDB(t *testing.T) *gorm.DB {
 	if sqlDB, err := db.DB(); err == nil {
 		sqlDB.SetMaxOpenConns(1)
 	}
-	require.NoError(t, db.AutoMigrate(&models.App{}, &models.Agent{}, &models.LicenseUser{}, &models.EndUser{}, &models.Session{}, &models.Order{}, &models.RedeemCode{}))
+	require.NoError(t, db.AutoMigrate(&models.App{}, &models.Agent{}, &models.EndUser{}, &models.Session{}, &models.Order{}, &models.RedeemCode{}))
 	t.Cleanup(func() {
 		if sqlDB, err := db.DB(); err == nil {
 			_ = sqlDB.Close()

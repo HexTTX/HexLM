@@ -29,7 +29,7 @@ export type OrderStatus = 'pending' | 'paid' | 'delivered' | 'completed' | 'refu
 export interface OrderFulfillment {
     status: string;
     review_reason?: string;
-    card_id?: string;
+    redeem_code_id?: string;
     card_state?: 'unused' | 'redeemed' | 'expired' | 'revoked';
     delivered_at?: string;
 }

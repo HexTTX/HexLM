@@ -28,7 +28,7 @@ import (
 type adminShopOrderFulfillmentDTO struct {
 	Status       string  `json:"status"`
 	ReviewReason string  `json:"review_reason,omitempty"`
-	CardID       *string `json:"card_id,omitempty"`
+	RedeemCodeID *string `json:"redeem_code_id,omitempty"`
 	// CardState says where the delivered card stands; its number is never shown in the console.
 	CardState   string  `json:"card_state,omitempty"`
 	DeliveredAt *string `json:"delivered_at,omitempty"`
@@ -97,8 +97,8 @@ func loadAdminShopOrderFacts(db *gorm.DB, orderIDs []string) (adminShopOrderFact
 	cardIDs := make([]string, 0, len(fulfillmentRows))
 	for _, fulfillment := range fulfillmentRows {
 		facts.fulfillments[fulfillment.OrderID] = fulfillment
-		if fulfillment.CardID != nil {
-			cardIDs = append(cardIDs, *fulfillment.CardID)
+		if fulfillment.RedeemCodeID != nil {
+			cardIDs = append(cardIDs, *fulfillment.RedeemCodeID)
 		}
 	}
 	if len(cardIDs) > 0 {
@@ -144,8 +144,8 @@ func buildAdminShopOrderResponse(order models.Order, facts adminShopOrderFacts) 
 	}
 	if fulfillment, ok := facts.fulfillments[order.OrderID]; ok {
 		response.Fulfillment = buildAdminShopOrderFulfillmentDTO(fulfillment)
-		if fulfillment.CardID != nil {
-			response.Fulfillment.CardState = facts.cardStates[*fulfillment.CardID]
+		if fulfillment.RedeemCodeID != nil {
+			response.Fulfillment.CardState = facts.cardStates[*fulfillment.RedeemCodeID]
 		}
 	}
 	if receipt, ok := facts.receipts[order.OrderID]; ok {
@@ -156,7 +156,7 @@ func buildAdminShopOrderResponse(order models.Order, facts adminShopOrderFacts) 
 }
 
 func buildAdminShopOrderFulfillmentDTO(fulfillment models.OrderFulfillment) *adminShopOrderFulfillmentDTO {
-	item := &adminShopOrderFulfillmentDTO{Status: fulfillment.Status, ReviewReason: fulfillment.ReviewReason, CardID: fulfillment.CardID}
+	item := &adminShopOrderFulfillmentDTO{Status: fulfillment.Status, ReviewReason: fulfillment.ReviewReason, RedeemCodeID: fulfillment.RedeemCodeID}
 	if fulfillment.DeliveredAt != nil {
 		formatted := fulfillment.DeliveredAt.UTC().Format(time.RFC3339Nano)
 		item.DeliveredAt = &formatted

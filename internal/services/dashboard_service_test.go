@@ -39,7 +39,6 @@ func setupDashboardServiceTestDB(t *testing.T) *gorm.DB {
 		&models.EndUser{},
 		&models.Session{},
 		&models.Order{},
-		&models.Card{},
 		&models.LoginLog{},
 	))
 	return db

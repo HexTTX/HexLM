@@ -89,6 +89,7 @@ const (
 	billingModePointsMigrationVersion                       int64 = 50
 	legacyEncryptionModesMigrationVersion                   int64 = 54
 	agentGrantedCfgMigrationVersion                         int64 = 56
+	legacyIdentityTablesDropMigrationVersion                int64 = 58
 	shopProductMaximumQuantityMigrationVersion              int64 = 32
 )
 
@@ -439,9 +440,9 @@ func skipAlreadyAppliedMigrationStatement(db *gorm.DB, migration VersionedMigrat
 	if migration.Version == 6 && normalizeMigrationDriver(migration.Driver) == "mysql" {
 		switch {
 		case strings.Contains(normalized, "create unique index idx_client_config_nonces_app_hash"):
-			return db.Migrator().HasIndex(&models.ClientConfigNonce{}, "idx_client_config_nonces_app_hash")
+			return db.Migrator().HasIndex("client_config_nonces", "idx_client_config_nonces_app_hash")
 		case strings.Contains(normalized, "create index idx_client_config_nonces_expires_at"):
-			return db.Migrator().HasIndex(&models.ClientConfigNonce{}, "idx_client_config_nonces_expires_at")
+			return db.Migrator().HasIndex("client_config_nonces", "idx_client_config_nonces_expires_at")
 		}
 	}
 
@@ -463,6 +464,7 @@ var migrationStatementSkippers = map[int64]migrationStatementSkipper{
 	lineRebindSettingsMigrationVersion:                      skipRecentMigrationStatement,
 	billingModePointsMigrationVersion:                       skipRecentMigrationStatement,
 	agentGrantedCfgMigrationVersion:                         skipRecentMigrationStatement,
+	legacyIdentityTablesDropMigrationVersion:                skipRecentMigrationStatement,
 	productLegacyRestrictionRecoveryMigrationVersion:        skipRecentMigrationStatement,
 	cloudConfigReconciliationRecoveryMigrationVersion:       skipRecentMigrationStatement,
 	40: skipRecentMigrationStatement,
@@ -522,6 +524,7 @@ var recentMigrationStatementSkippers = map[int64]normalizedMigrationStatementSki
 	lineRebindSettingsMigrationVersion:                      skipMigration49Statement,
 	billingModePointsMigrationVersion:                       skipMigration50Statement,
 	agentGrantedCfgMigrationVersion:                         skipMigration56Statement,
+	legacyIdentityTablesDropMigrationVersion:                skipMigration58Statement,
 	productLegacyRestrictionRecoveryMigrationVersion:        skipMigration43Statement,
 	cloudConfigReconciliationRecoveryMigrationVersion:       skipMigration42Statement,
 	40: skipMigration40Statement,
@@ -664,6 +667,31 @@ func skipMigration56Statement(db *gorm.DB, normalized string) bool {
 		return true
 	}
 	return db.Migrator().HasColumn(&models.Agent{}, "granted_cfg")
+}
+
+// skipMigration58Statement keeps the legacy table drop idempotent: MySQL has no IF EXISTS for
+// dropping columns and indexes, and AutoMigrate adds redeem_code_id and its index before this runs.
+func skipMigration58Statement(db *gorm.DB, normalized string) bool {
+	migrator := db.Migrator()
+	switch {
+	case strings.HasPrefix(normalized, "drop index") && strings.Contains(normalized, "idx_session_settlement"):
+		return !migrator.HasTable("sessions") || !migrator.HasIndex("sessions", "idx_session_settlement")
+	case strings.HasPrefix(normalized, "alter table sessions drop column"):
+		return !migrator.HasTable("sessions") || !migrator.HasColumn("sessions", "last_settled_at")
+	case strings.HasPrefix(normalized, "alter table supply_orders drop column"):
+		return !migrator.HasTable("supply_orders") || !migrator.HasColumn("supply_orders", "cards")
+	case strings.HasPrefix(normalized, "alter table order_fulfillments add column"):
+		return !migrator.HasTable("order_fulfillments") || migrator.HasColumn("order_fulfillments", "redeem_code_id")
+	case strings.HasPrefix(normalized, "update order_fulfillments"):
+		return !migrator.HasTable("order_fulfillments") || !migrator.HasColumn("order_fulfillments", "card_id")
+	case strings.HasPrefix(normalized, "drop index") && strings.Contains(normalized, "idx_order_fulfillment_card"):
+		return !migrator.HasTable("order_fulfillments") || !migrator.HasIndex("order_fulfillments", "idx_order_fulfillment_card")
+	case strings.Contains(normalized, "create unique index") && strings.Contains(normalized, "idx_order_fulfillment_redeem_code"):
+		return !migrator.HasTable("order_fulfillments") || migrator.HasIndex("order_fulfillments", "idx_order_fulfillment_redeem_code")
+	case strings.HasPrefix(normalized, "alter table order_fulfillments drop column"):
+		return !migrator.HasTable("order_fulfillments") || !migrator.HasColumn("order_fulfillments", "card_id")
+	}
+	return false
 }
 
 func skipMigration42Statement(db *gorm.DB, normalized string) bool {
@@ -812,7 +840,7 @@ func skipMigration31Statement(db *gorm.DB, normalized string) bool {
 	case strings.HasPrefix(normalized, "alter table apps"):
 		return !db.Migrator().HasTable(&models.App{}) || hasMigration31AppColumn(db, normalized)
 	case strings.HasPrefix(normalized, "alter table cards"):
-		return !db.Migrator().HasTable(&models.Card{}) || hasMigration31CardColumn(db, normalized)
+		return !db.Migrator().HasTable("cards") || hasMigration31CardColumn(db, normalized)
 	case strings.Contains(normalized, migrationCreateTable):
 		return migration31TableAlreadyExists(db, normalized)
 	case strings.Contains(normalized, "create unique index") || strings.Contains(normalized, "create index"):
@@ -960,9 +988,9 @@ func skipMigration28Statement(db *gorm.DB, normalized string) bool {
 	case strings.Contains(normalized, migrationAlterSupplyOrders) && strings.Contains(normalized, migrationAddPermanent):
 		return !db.Migrator().HasTable(&models.SupplyOrder{}) || db.Migrator().HasColumn(&models.SupplyOrder{}, migrationColumnPermanent)
 	case strings.Contains(normalized, migrationAlterCards) && strings.Contains(normalized, migrationAddPermanent):
-		return !db.Migrator().HasTable(&models.Card{}) || db.Migrator().HasColumn(&models.Card{}, migrationColumnPermanent)
+		return !db.Migrator().HasTable("cards") || db.Migrator().HasColumn("cards", migrationColumnPermanent)
 	case strings.Contains(normalized, "alter table license_users") && strings.Contains(normalized, migrationAddPermanent):
-		return !db.Migrator().HasTable(&models.LicenseUser{}) || db.Migrator().HasColumn(&models.LicenseUser{}, migrationColumnPermanent)
+		return !db.Migrator().HasTable("license_users") || db.Migrator().HasColumn("license_users", migrationColumnPermanent)
 	}
 	return false
 }
@@ -980,9 +1008,9 @@ func skipMigration29Statement(db *gorm.DB, normalized string) bool {
 	case strings.Contains(normalized, migrationAlterSupplyOrders) && strings.Contains(normalized, migrationAddUnlimitedPoints):
 		return !db.Migrator().HasTable(&models.SupplyOrder{}) || db.Migrator().HasColumn(&models.SupplyOrder{}, migrationColumnUnlimitedPoints)
 	case strings.Contains(normalized, migrationAlterCards) && strings.Contains(normalized, migrationAddUnlimitedPoints):
-		return !db.Migrator().HasTable(&models.Card{}) || db.Migrator().HasColumn(&models.Card{}, migrationColumnUnlimitedPoints)
+		return !db.Migrator().HasTable("cards") || db.Migrator().HasColumn("cards", migrationColumnUnlimitedPoints)
 	case strings.Contains(normalized, "alter table license_users") && strings.Contains(normalized, migrationAddUnlimitedPoints):
-		return !db.Migrator().HasTable(&models.LicenseUser{}) || db.Migrator().HasColumn(&models.LicenseUser{}, migrationColumnUnlimitedPoints)
+		return !db.Migrator().HasTable("license_users") || db.Migrator().HasColumn("license_users", migrationColumnUnlimitedPoints)
 	}
 	return false
 }
@@ -1036,13 +1064,13 @@ func skipMigration18Statement(db *gorm.DB, normalized string) bool {
 	case strings.Contains(normalized, "idx_operation_logs_user_created"):
 		return !db.Migrator().HasTable(&models.OperationLog{}) || db.Migrator().HasIndex(&models.OperationLog{}, "idx_operation_logs_user_created")
 	case strings.Contains(normalized, "idx_activation_logs_user_created"):
-		return !db.Migrator().HasTable(&models.ActivationLog{}) || db.Migrator().HasIndex(&models.ActivationLog{}, "idx_activation_logs_user_created")
+		return !db.Migrator().HasTable("activation_logs") || db.Migrator().HasIndex("activation_logs", "idx_activation_logs_user_created")
 	case strings.Contains(normalized, "idx_balance_logs_user_created"):
 		return !db.Migrator().HasTable(&models.BalanceLog{}) || db.Migrator().HasIndex(&models.BalanceLog{}, "idx_balance_logs_user_created")
 	case strings.Contains(normalized, "idx_unbind_logs_user_created"):
-		return !db.Migrator().HasTable(&models.UnbindLog{}) || db.Migrator().HasIndex(&models.UnbindLog{}, "idx_unbind_logs_user_created")
+		return !db.Migrator().HasTable("unbind_logs") || db.Migrator().HasIndex("unbind_logs", "idx_unbind_logs_user_created")
 	case strings.Contains(normalized, "idx_compensation_records_user_created"):
-		return !db.Migrator().HasTable(&models.CompensationRecord{}) || db.Migrator().HasIndex(&models.CompensationRecord{}, "idx_compensation_records_user_created")
+		return !db.Migrator().HasTable("compensation_records") || db.Migrator().HasIndex("compensation_records", "idx_compensation_records_user_created")
 	case strings.Contains(normalized, "idx_sales_records_user_created"):
 		return !db.Migrator().HasTable(&models.SalesRecord{}) || db.Migrator().HasIndex(&models.SalesRecord{}, "idx_sales_records_user_created")
 	case strings.Contains(normalized, "idx_script_error_user_created"):
@@ -1078,7 +1106,7 @@ func skipMigration14Statement(db *gorm.DB, normalized string) bool {
 
 func skipMigration13Statement(db *gorm.DB, normalized string) bool {
 	return strings.Contains(normalized, "idx_agent_audit_records_user_status") &&
-		(!db.Migrator().HasTable(&models.AgentAuditRecord{}) || db.Migrator().HasIndex(&models.AgentAuditRecord{}, "idx_agent_audit_records_user_status"))
+		(!db.Migrator().HasTable("agent_audit_records") || db.Migrator().HasIndex("agent_audit_records", "idx_agent_audit_records_user_status"))
 }
 
 func skipMigration12Statement(db *gorm.DB, normalized string) bool {
@@ -1103,13 +1131,13 @@ func skipMigration10Statement(db *gorm.DB, normalized string) bool {
 	case strings.Contains(normalized, "idx_operation_logs_user_app_created"):
 		return !db.Migrator().HasTable(&models.OperationLog{}) || db.Migrator().HasIndex(&models.OperationLog{}, "idx_operation_logs_user_app_created")
 	case strings.Contains(normalized, "idx_activation_logs_user_app_created"):
-		return !db.Migrator().HasTable(&models.ActivationLog{}) || db.Migrator().HasIndex(&models.ActivationLog{}, "idx_activation_logs_user_app_created")
+		return !db.Migrator().HasTable("activation_logs") || db.Migrator().HasIndex("activation_logs", "idx_activation_logs_user_app_created")
 	case strings.Contains(normalized, "idx_balance_logs_user_app_created"):
 		return !db.Migrator().HasTable(&models.BalanceLog{}) || db.Migrator().HasIndex(&models.BalanceLog{}, "idx_balance_logs_user_app_created")
 	case strings.Contains(normalized, "idx_unbind_logs_user_app_created"):
-		return !db.Migrator().HasTable(&models.UnbindLog{}) || db.Migrator().HasIndex(&models.UnbindLog{}, "idx_unbind_logs_user_app_created")
+		return !db.Migrator().HasTable("unbind_logs") || db.Migrator().HasIndex("unbind_logs", "idx_unbind_logs_user_app_created")
 	case strings.Contains(normalized, "idx_compensation_records_user_app_created"):
-		return !db.Migrator().HasTable(&models.CompensationRecord{}) || db.Migrator().HasIndex(&models.CompensationRecord{}, "idx_compensation_records_user_app_created")
+		return !db.Migrator().HasTable("compensation_records") || db.Migrator().HasIndex("compensation_records", "idx_compensation_records_user_app_created")
 	case strings.Contains(normalized, "idx_sales_records_user_app_created"):
 		return !db.Migrator().HasTable(&models.SalesRecord{}) || db.Migrator().HasIndex(&models.SalesRecord{}, "idx_sales_records_user_app_created")
 	}
@@ -1225,7 +1253,7 @@ func hasMigration31AppColumn(db *gorm.DB, statement string) bool {
 func hasMigration31CardColumn(db *gorm.DB, statement string) bool {
 	for _, column := range []string{"source_fulfillment_id", "source"} {
 		if strings.Contains(statement, migrationAddColumnPrefix+column) {
-			return db.Migrator().HasColumn(&models.Card{}, column)
+			return db.Migrator().HasColumn("cards", column)
 		}
 	}
 	return false
@@ -1280,7 +1308,7 @@ func migration31IndexAlreadyExists(db *gorm.DB, statement string) bool {
 		"idx_refunds_shop_order_key":                        &models.Refund{},
 		"idx_refunds_claim_token":                           &models.Refund{},
 		"idx_refunds_claim_expires_at":                      &models.Refund{},
-		"idx_cards_source_fulfillment_id":                   &models.Card{},
+		"idx_cards_source_fulfillment_id":                   "cards",
 		"idx_orders_shop_contract_version":                  &models.Order{},
 		"idx_orders_expires_at":                             &models.Order{},
 		"idx_orders_payment_init_status":                    &models.Order{},
@@ -1290,7 +1318,7 @@ func migration31IndexAlreadyExists(db *gorm.DB, statement string) bool {
 		"idx_apps_lifecycle_state":                          &models.App{},
 		"idx_apps_lifecycle_claim_token":                    &models.App{},
 		"idx_apps_lifecycle_claim_expires_at":               &models.App{},
-		"idx_cards_source":                                  &models.Card{},
+		"idx_cards_source":                                  "cards",
 	}
 	fields := strings.Fields(statement)
 	indexPosition := -1
@@ -1319,7 +1347,28 @@ func migration31IndexAlreadyExists(db *gorm.DB, statement string) bool {
 	if !db.Migrator().HasTable(model) {
 		return true
 	}
+	if !migrationIndexColumnsExist(db, model, statement) {
+		return true
+	}
 	return db.Migrator().HasIndex(model, indexName)
+}
+
+// migrationIndexColumnsExist reports whether every column an index statement covers is present. A
+// later migration may have dropped or renamed the column, and on a fresh install AutoMigrate only
+// creates the current schema, so such an index is skipped instead of failing on a missing column.
+func migrationIndexColumnsExist(db *gorm.DB, model interface{}, statement string) bool {
+	open := strings.Index(statement, "(")
+	end := strings.LastIndex(statement, ")")
+	if open < 0 || end <= open {
+		return true
+	}
+	for _, column := range strings.Split(statement[open+1:end], ",") {
+		column = strings.Trim(strings.TrimSpace(column), "`\"")
+		if column != "" && !db.Migrator().HasColumn(model, column) {
+			return false
+		}
+	}
+	return true
 }
 
 func credentialVerifierCodeColumnHasCapacity(db *gorm.DB) bool {

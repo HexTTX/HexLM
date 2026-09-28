@@ -18,7 +18,6 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/require"
-	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
 )
 
@@ -82,7 +81,7 @@ func TestGetSessionStatsReportsOwnedAppCountsAndServiceFailures(t *testing.T) {
 		require.NoError(t, db.Create(&models.Session{
 			SessionID:       "session-handler-stats-offline",
 			AppID:           app.AppID,
-			UserID:          user.UserID,
+			UserID:          user.EndUserID,
 			SessionToken:    "token-handler-stats-offline",
 			Status:          models.SessionStatusOffline,
 			LastHeartbeatAt: now.Add(-time.Hour),
@@ -268,7 +267,7 @@ func TestCleanOfflineSessionsDeletesExpiredRecordsAndReportsNoData(t *testing.T)
 		expired := models.Session{
 			SessionID:       "session-handler-clean-expired",
 			AppID:           app.AppID,
-			UserID:          user.UserID,
+			UserID:          user.EndUserID,
 			SessionToken:    "token-handler-clean-expired",
 			Status:          models.SessionStatusOffline,
 			LastHeartbeatAt: time.Now().AddDate(0, 0, -8),
@@ -331,7 +330,7 @@ func TestCleanOfflineSessionsRejectsUnownedAppsAndReportsDeleteFailures(t *testi
 	})
 }
 
-func setupClientSessionTestEnv(t *testing.T) (*gorm.DB, models.App, models.LicenseUser, models.Session) {
+func setupClientSessionTestEnv(t *testing.T) (*gorm.DB, models.App, models.EndUser, models.Session) {
 	t.Helper()
 
 	oldDB := core.DB
@@ -350,7 +349,7 @@ func setupClientSessionTestEnv(t *testing.T) (*gorm.DB, models.App, models.Licen
 	gin.SetMode(gin.TestMode)
 	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&models.App{}, &models.LicenseUser{}, &models.EndUser{}, &models.Credential{}, &models.Session{}, &models.Card{}, &models.UnbindLog{}, &models.DeviceBlacklist{}, &models.BalanceLog{}, &models.BillingOperation{}))
+	require.NoError(t, db.AutoMigrate(&models.App{}, &models.EndUser{}, &models.Credential{}, &models.Session{}, &models.DeviceBlacklist{}, &models.BalanceLog{}))
 	core.DB = db
 
 	app := models.App{
@@ -366,28 +365,17 @@ func setupClientSessionTestEnv(t *testing.T) (*gorm.DB, models.App, models.Licen
 	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&app).Error)
 	app.UnbindCost = 0
 
-	passwordHash, err := bcrypt.GenerateFromPassword([]byte("secret"), bcrypt.DefaultCost)
-	require.NoError(t, err)
-	user := models.LicenseUser{
-		UserID:        "user-client-heartbeat",
-		AppID:         app.AppID,
-		Username:      "client_user",
-		PasswordHash:  string(passwordHash),
-		Status:        models.UserStatusActive,
-		DeviceID:      "device-client",
-		BalanceTime:   10,
-		BalancePoints: 10,
-	}
-	require.NoError(t, db.Create(&user).Error)
 	// The admin session monitor lists sessions of identities, so the session owner exists there too.
 	now := time.Now()
-	require.NoError(t, db.Create(&models.EndUser{EndUserID: user.UserID, AppID: app.AppID, Mode: models.EndUserModeAccount, CreatedAt: now}).Error)
-	require.NoError(t, db.Create(&models.Credential{CredentialID: "credential-client-heartbeat", AppID: app.AppID, EndUserID: user.UserID, UserName: &user.Username, CreatedAt: now, UpdatedAt: now}).Error)
+	userName := "client_user"
+	user := models.EndUser{EndUserID: "user-client-heartbeat", AppID: app.AppID, Mode: models.EndUserModeAccount, CreatedAt: now}
+	require.NoError(t, db.Create(&user).Error)
+	require.NoError(t, db.Create(&models.Credential{CredentialID: "credential-client-heartbeat", AppID: app.AppID, EndUserID: user.EndUserID, UserName: &userName, CreatedAt: now, UpdatedAt: now}).Error)
 
 	session := models.Session{
 		SessionID:       "session-client-heartbeat",
 		AppID:           app.AppID,
-		UserID:          user.UserID,
+		UserID:          user.EndUserID,
 		SessionToken:    "token-client-heartbeat",
 		Status:          models.SessionStatusOnline,
 		LastHeartbeatAt: time.Now().Add(-2 * time.Minute),

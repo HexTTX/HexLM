@@ -84,8 +84,8 @@ func setupAppIdentifierImmutabilityTest(t *testing.T) *appIdentifierImmutability
 	require.NoError(t, db.AutoMigrate(
 		&models.App{},
 		&models.ShopLink{},
-		&models.LicenseUser{},
-		&models.Card{},
+		&models.EndUser{},
+		&models.RedeemCode{},
 		&models.Order{},
 		&models.OperationLog{},
 	))
@@ -116,19 +116,20 @@ func setupAppIdentifierImmutabilityTest(t *testing.T) *appIdentifierImmutability
 		PublicCode: shopKey,
 		Status:     models.ShopLinkStatusActive,
 	}).Error)
-	require.NoError(t, db.Create(&models.LicenseUser{
-		UserID:       "identifier-license-user",
-		AppID:        app.AppID,
-		Username:     "identifier-user",
-		PasswordHash: "hash",
-		Status:       models.UserStatusActive,
+	require.NoError(t, db.Create(&models.EndUser{
+		EndUserID: "identifier-license-user",
+		AppID:     app.AppID,
+		Mode:      models.EndUserModeAccount,
+		CreatedAt: time.Now(),
 	}).Error)
-	require.NoError(t, db.Create(&models.Card{
-		CardID: "identifier-card",
-		AppID:  app.AppID,
-		Code:   "IDENTIFIER-CARD",
-		Type:   "month",
-		Status: models.CardStatusUnused,
+	require.NoError(t, db.Create(&models.RedeemCode{
+		RedeemCodeID: "identifier-card",
+		PurchaseID:   "identifier-purchase",
+		AppID:        app.AppID,
+		CodeHash:     "identifier-card-hash",
+		Kind:         models.RedeemCodeKindPaid,
+		CreatedAt:    time.Now(),
+		ExpiresAt:    time.Now().Add(time.Hour),
 	}).Error)
 	require.NoError(t, db.Create(&models.Order{
 		OrderID:  "identifier-order",
@@ -164,12 +165,12 @@ func TestRegenerateSecretsRejectsAppIDRotationWithoutSideEffects(t *testing.T) {
 	require.Len(t, apps, 1)
 	require.Equal(t, env.app.AppID, apps[0].AppID)
 
-	var licenseUser models.LicenseUser
-	require.NoError(t, env.db.First(&licenseUser, "user_id = ?", "identifier-license-user").Error)
-	require.Equal(t, env.app.AppID, licenseUser.AppID)
+	var endUser models.EndUser
+	require.NoError(t, env.db.First(&endUser, "end_user_id = ?", "identifier-license-user").Error)
+	require.Equal(t, env.app.AppID, endUser.AppID)
 
-	var card models.Card
-	require.NoError(t, env.db.First(&card, "card_id = ?", "identifier-card").Error)
+	var card models.RedeemCode
+	require.NoError(t, env.db.First(&card, "redeem_code_id = ?", "identifier-card").Error)
 	require.Equal(t, env.app.AppID, card.AppID)
 
 	var order models.Order

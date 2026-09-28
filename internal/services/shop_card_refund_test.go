@@ -35,7 +35,7 @@ func setupShopCardRefundTestDB(t *testing.T) *gorm.DB {
 	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
 	require.NoError(t, db.AutoMigrate(
-		&models.App{}, &models.Order{}, &models.Refund{}, &models.OrderFulfillment{}, &models.Card{}, &models.RedeemCode{},
+		&models.App{}, &models.Order{}, &models.Refund{}, &models.OrderFulfillment{}, &models.RedeemCode{},
 		&models.OrderAuditLog{}, &models.ShopNotificationDelivery{}, &models.ShopNotificationDeliverySequence{}, &models.RefundReconciliationCase{}, &models.PaymentChannel{},
 		&models.WebhookChannel{}, &models.WebhookDelivery{},
 	))
@@ -51,7 +51,7 @@ func TestShopCardRefundSuccessSettlesFrozenFactsAndNotification(t *testing.T) {
 	require.NoError(t, db.Create(&app).Error)
 	order := models.Order{OrderID: "refund-success-order", OrderNo: "ORD-REFUND-SUCCESS", AppID: app.AppID, Source: "shop", ShopContractVersion: 1, Currency: "CNY", TotalAmount: 10, TotalAmountMinor: 1000, Status: models.OrderStatusDelivered}
 	require.NoError(t, db.Create(&order).Error)
-	fulfillment := models.OrderFulfillment{FulfillmentID: "refund-success-fulfillment", AppID: app.AppID, OrderID: order.OrderID, OrderNo: order.OrderNo, Status: models.OrderFulfillmentStatusDelivered, CardID: strPtr("refund-success-card")}
+	fulfillment := models.OrderFulfillment{FulfillmentID: "refund-success-fulfillment", AppID: app.AppID, OrderID: order.OrderID, OrderNo: order.OrderNo, Status: models.OrderFulfillmentStatusDelivered, RedeemCodeID: strPtr("refund-success-card")}
 	require.NoError(t, db.Create(&fulfillment).Error)
 	seedShopOrderCard(t, db, "refund-success-card", app.AppID, order.OrderID, RedeemCodeStateUnused)
 	service := NewRefundRetryService(db)
@@ -88,7 +88,7 @@ func TestShopCardRefundRequestFreezesUnusedCardAndIsIdempotent(t *testing.T) {
 	fulfillment := models.OrderFulfillment{FulfillmentID: "refund-shop-fulfillment", AppID: app.AppID, OrderID: order.OrderID, OrderNo: order.OrderNo, Status: models.OrderFulfillmentStatusDelivered}
 	require.NoError(t, db.Create(&fulfillment).Error)
 	card := seedShopOrderCard(t, db, "refund-shop-card", app.AppID, order.OrderID, RedeemCodeStateUnused)
-	require.NoError(t, db.Model(&models.OrderFulfillment{}).Where("fulfillment_id = ?", fulfillment.FulfillmentID).Update("card_id", card.RedeemCodeID).Error)
+	require.NoError(t, db.Model(&models.OrderFulfillment{}).Where("fulfillment_id = ?", fulfillment.FulfillmentID).Update("redeem_code_id", card.RedeemCodeID).Error)
 
 	service := NewRefundRetryService(db)
 	refund, err := service.RequestRefund(order.OrderID, 12.34, "customer request", "admin")
@@ -122,7 +122,7 @@ func TestShopCardRefundRejectsPartialAmountAndConsumedCardWithoutMutation(t *tes
 	require.NoError(t, db.Create(&app).Error)
 	order := models.Order{OrderID: "refund-shop-partial-order", OrderNo: "ORD-REFUND-SHOP-PARTIAL", AppID: app.AppID, Source: "shop", ShopContractVersion: 1, Currency: "CNY", TotalAmount: 10, TotalAmountMinor: 1000, Status: models.OrderStatusDelivered}
 	require.NoError(t, db.Create(&order).Error)
-	fulfillment := models.OrderFulfillment{FulfillmentID: "refund-shop-partial-fulfillment", AppID: app.AppID, OrderID: order.OrderID, OrderNo: order.OrderNo, Status: models.OrderFulfillmentStatusDelivered, CardID: strPtr("refund-shop-partial-card")}
+	fulfillment := models.OrderFulfillment{FulfillmentID: "refund-shop-partial-fulfillment", AppID: app.AppID, OrderID: order.OrderID, OrderNo: order.OrderNo, Status: models.OrderFulfillmentStatusDelivered, RedeemCodeID: strPtr("refund-shop-partial-card")}
 	require.NoError(t, db.Create(&fulfillment).Error)
 	seedShopOrderCard(t, db, "refund-shop-partial-card", app.AppID, order.OrderID, RedeemCodeStateRedeemed)
 
@@ -495,7 +495,7 @@ func seedShopRefundLifecycleOrder(t *testing.T, db *gorm.DB, appID, lifecycleSta
 	require.NoError(t, db.Create(app).Error)
 	order := &models.Order{OrderID: appID + "-order", OrderNo: appID + "-order-no", AppID: app.AppID, Source: "shop", ShopContractVersion: 1, Currency: "CNY", TotalAmount: 10, TotalAmountMinor: 1000, Status: models.OrderStatusDelivered}
 	require.NoError(t, db.Create(order).Error)
-	fulfillment := &models.OrderFulfillment{FulfillmentID: appID + "-fulfillment", AppID: app.AppID, OrderID: order.OrderID, OrderNo: order.OrderNo, Status: models.OrderFulfillmentStatusDelivered, CardID: strPtr(appID + "-card")}
+	fulfillment := &models.OrderFulfillment{FulfillmentID: appID + "-fulfillment", AppID: app.AppID, OrderID: order.OrderID, OrderNo: order.OrderNo, Status: models.OrderFulfillmentStatusDelivered, RedeemCodeID: strPtr(appID + "-card")}
 	require.NoError(t, db.Create(fulfillment).Error)
 	seedShopOrderCard(t, db, appID+"-card", app.AppID, order.OrderID, RedeemCodeStateUnused)
 	return app, order

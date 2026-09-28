@@ -33,7 +33,7 @@ func setupUserCacheTest(t *testing.T) *testCache {
 
 	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&models.LicenseUser{}, &models.User{}, &models.Agent{}))
+	require.NoError(t, db.AutoMigrate(&models.User{}, &models.Agent{}))
 	DB = db
 	cache := &testCache{values: map[string]string{}}
 	Cache = cache

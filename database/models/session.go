@@ -45,7 +45,6 @@ type Session struct {
 
 	// 心跳
 	LastHeartbeatAt time.Time `gorm:"index:idx_session_heartbeat;index:idx_sessions_status_heartbeat,priority:2;column:last_heartbeat_at" json:"last_heartbeat_at"`
-	LastSettledAt   time.Time `gorm:"index:idx_session_settlement;column:last_settled_at" json:"last_settled_at"`
 
 	// 状态: online, offline
 	Status string `gorm:"index:idx_session_app_user_status,priority:3;index:idx_sessions_status_heartbeat,priority:1;size:20;default:'online';column:status" json:"status"`
@@ -60,9 +59,6 @@ func (Session) TableName() string {
 func (s *Session) BeforeCreate(tx *gorm.DB) (err error) {
 	if s.SessionID == "" {
 		s.SessionID = uuid.New().String()
-	}
-	if s.LastSettledAt.IsZero() {
-		s.LastSettledAt = s.LastHeartbeatAt
 	}
 	return nil
 }

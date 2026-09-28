@@ -39,10 +39,8 @@ func setupAdminAppServiceTestDB(t *testing.T) *gorm.DB {
 	require.NoError(t, db.AutoMigrate(
 		&models.App{},
 		&models.ShopLink{},
-		&models.LicenseUser{},
 		&models.EndUser{}, &models.Credential{}, &models.Entitlement{}, &models.EnforcementRecord{}, &models.RedeemCode{}, &models.CoinSpend{},
 		&models.Session{},
-		&models.Card{},
 		&models.Order{},
 		&models.ShopOrderAccess{},
 		&models.ShopOrderSession{},
@@ -61,18 +59,7 @@ func setupAdminAppServiceTestDB(t *testing.T) *gorm.DB {
 		&models.Announcement{},
 		&models.AnnouncementTask{},
 		&models.AnnouncementReceipt{},
-		&models.BillingOperation{},
-		&models.IPBlacklist{},
-		&models.UserBlacklist{},
 		&models.DeviceBlacklist{},
-		&models.ClientConfigNonce{},
-		&models.Coupon{},
-		&models.UserCoupon{},
-		&models.InviteCode{},
-		&models.InviteRecord{},
-		&models.Device{},
-		&models.UserSecurityQuestion{},
-		&models.SecurityQuestionLog{},
 		&models.Notification{},
 		&models.EmailLog{},
 		&models.SMSLog{},
@@ -91,23 +78,12 @@ func setupAdminAppServiceTestDB(t *testing.T) *gorm.DB {
 		&models.Edition{},
 		&models.AppFileCleanupTask{},
 		&models.ErrorCodeMapping{},
-		&models.AgentAuditRecord{},
 		&models.SupplyOrder{},
 		&models.Refund{},
-		&models.Statistics{},
 		&models.LoginLog{},
 		&models.ScriptErrorLog{},
 		&models.RegisterLog{},
-		&models.AuthQueryLog{},
-		&models.TrialRecord{},
-		&models.ChangePasswordLog{},
-		&models.ForgetPasswordLog{},
-		&models.RechargeLog{},
-		&models.TransferLog{},
 		&models.BalanceLog{},
-		&models.ActivationLog{},
-		&models.UnbindLog{},
-		&models.CompensationRecord{},
 		&models.SalesRecord{},
 		&models.OrderAuditLog{},
 		&models.VerificationCode{},
@@ -230,7 +206,7 @@ func TestAdminAppServiceDeleteTerminalShopRecordsChildToParent(t *testing.T) {
 		AppID:         app.AppID,
 		OrderID:       order.OrderID,
 		OrderNo:       order.OrderNo,
-		CardID:        &cardID,
+		RedeemCodeID:  &cardID,
 		Status:        models.OrderFulfillmentStatusCancelled,
 	}).Error)
 	require.NoError(t, db.Create(&models.ShopNotificationDelivery{
@@ -592,12 +568,7 @@ func TestAdminAppServiceDeleteAppCascadeRemovesCloudResourcesAndCreatesCleanupTa
 	require.NoError(t, db.Create(&models.CloudConfigKeyReconciliationCase{AppID: app.AppID, Key: "cleanup_key", ConfigIDs: "cleanup-a,cleanup-b", Status: models.CloudConfigKeyReconciliationStatusPending}).Error)
 	require.NoError(t, db.Create(&models.ShopLink{ID: "shop-delete-cloud", AppID: app.AppID, OwnerType: models.ShopLinkOwnerAdmin, OwnerID: app.UserID, Sequence: 1, RawKey: "shop-delete-cloud-raw", PublicCode: "shop-delete-cloud-public"}).Error)
 	require.NoError(t, db.Create(&models.AnnouncementReceipt{ReceiptID: "receipt-delete-cloud", AppID: app.AppID, AnnouncementID: "announcement-delete-cloud", UserID: "user-delete-cloud"}).Error)
-	require.NoError(t, db.Create(&models.BillingOperation{OperationID: "billing-delete-cloud", AppID: app.AppID, UserID: "user-delete-cloud", IdempotencyKey: "delete-cloud", Type: models.BillingOperationTypeDeductPoints, Status: models.BillingOperationStatusSuccess}).Error)
-	require.NoError(t, db.Create(&models.ClientConfigNonce{ID: "nonce-delete-cloud", AppID: app.AppID, NonceHash: "delete-cloud-nonce"}).Error)
 	require.NoError(t, db.Create(&models.Promotion{ChannelID: "promotion-delete-cloud", AppID: app.AppID, Name: "Delete Cloud Promotion", Type: models.PromotionTypeDiscount, UserID: app.UserID}).Error)
-	require.NoError(t, db.Create(&models.ActivationLog{LogID: "activation-delete-cloud", AppID: app.AppID, CardID: "card-delete-cloud", LicenseUserID: "user-delete-cloud", UserID: app.UserID}).Error)
-	require.NoError(t, db.Create(&models.UnbindLog{UnbindLogID: "unbind-delete-cloud", AppID: app.AppID, LicenseUserID: "user-delete-cloud", UserID: app.UserID}).Error)
-	require.NoError(t, db.Create(&models.CompensationRecord{RecordID: "compensation-delete-cloud", AppID: app.AppID, LicenseUserID: "user-delete-cloud", UserID: app.UserID}).Error)
 	require.NoError(t, db.Create(&models.SalesRecord{RecordID: "sales-delete-cloud", AppID: app.AppID, UserID: app.UserID}).Error)
 
 	require.NoError(t, service.DeleteAppCascade(app))
@@ -610,12 +581,7 @@ func TestAdminAppServiceDeleteAppCascadeRemovesCloudResourcesAndCreatesCleanupTa
 		"cloud_config_key_reconciliation_cases": &models.CloudConfigKeyReconciliationCase{},
 		"shop_links":                            &models.ShopLink{},
 		"announcement_receipts":                 &models.AnnouncementReceipt{},
-		"billing_operations":                    &models.BillingOperation{},
-		"client_config_nonces":                  &models.ClientConfigNonce{},
 		"promotions":                            &models.Promotion{},
-		"activation_logs":                       &models.ActivationLog{},
-		"unbind_logs":                           &models.UnbindLog{},
-		"compensation_records":                  &models.CompensationRecord{},
 		"sales_records":                         &models.SalesRecord{},
 	} {
 		var count int64
@@ -679,7 +645,6 @@ func TestAdminAppServiceDeleteAppCascadeRemovesLinkedRecords(t *testing.T) {
 	require.NoError(t, db.Create(&models.EditionBase{AppID: app.AppID, FeatCodes: "export"}).Error)
 	require.NoError(t, db.Create(&models.Edition{EditionID: "force-edition", AppID: app.AppID, Rank: 1, Code: "pro", Name: "Pro", Kind: models.EditionKindSale}).Error)
 	require.NoError(t, db.Create(&models.SupplyOrder{AppID: app.AppID, UserID: app.UserID, AgentID: "force-agent", AgentName: "Agent", ProductID: "force-product", ProductName: "Product", ProductType: models.ProductTypeTime, Quantity: 1, Status: models.SupplyOrderStatusPending}).Error)
-	require.NoError(t, db.Create(&models.AuthQueryLog{LogID: "force-auth-log", AppID: app.AppID, QueryType: "account", Target: "force", Status: "success"}).Error)
 	require.NoError(t, db.Create(&models.OperationLog{LogID: "force-operation-log", AppID: app.AppID, UserID: app.UserID, Module: "app", Action: "delete", Success: true}).Error)
 	require.NoError(t, db.Create(&models.CloudFunction{ID: "force-function", AppID: app.AppID, UserID: app.UserID, Name: "cleanup", Status: models.CloudFunctionStatusActive}).Error)
 	require.NoError(t, db.Create(&models.CloudPush{ID: "force-push", AppID: app.AppID, UserID: app.UserID, Title: "cleanup", TargetType: "all", Status: models.CloudPushStatusPending}).Error)
@@ -727,7 +692,6 @@ func TestAdminAppServiceDeleteAppCascadeRemovesLinkedRecords(t *testing.T) {
 		"edition_bases":                          &models.EditionBase{},
 		"editions":                               &models.Edition{},
 		"supply_orders":                          &models.SupplyOrder{},
-		"auth_query_logs":                        &models.AuthQueryLog{},
 		"operation_logs":                         &models.OperationLog{},
 	} {
 		var count int64
@@ -749,15 +713,11 @@ func TestAdminAppServiceDeleteAppCascadeSkipsMissingOptionalTables(t *testing.T)
 	require.NoError(t, db.AutoMigrate(
 		&models.App{},
 		&models.AppFileCleanupTask{},
-		&models.LicenseUser{},
-		&models.Card{},
 		&models.Order{},
 	))
 	service := NewAdminAppService(db)
 	app := &models.App{AppID: "app-force-missing-tables", UserID: "admin-force", Name: "Missing Optional Tables", Status: "active"}
 	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(app).Error)
-	require.NoError(t, db.Create(&models.LicenseUser{UserID: "missing-user", AppID: app.AppID, Username: "missing", PasswordHash: "hash", Status: models.UserStatusActive}).Error)
-	require.NoError(t, db.Create(&models.Card{CardID: "missing-card", AppID: app.AppID, Code: "MISSING-CARD", Type: "month", Status: models.CardStatusUnused}).Error)
 	require.NoError(t, db.Create(&models.Order{OrderID: "missing-order", AppID: app.AppID, OrderNo: "MISSING-ORDER", UserID: "missing-user", Username: "missing", Status: models.OrderStatusPaid}).Error)
 
 	require.NoError(t, service.DeleteAppCascade(app))

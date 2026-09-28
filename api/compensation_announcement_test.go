@@ -23,6 +23,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"hexlm/config"
 	"hexlm/database/core"
@@ -40,7 +41,6 @@ type compensationAnnouncementTestEnv struct {
 	db       *gorm.DB
 	admin    models.User
 	app      models.App
-	user     models.LicenseUser
 	otherApp models.App
 }
 
@@ -79,11 +79,8 @@ func setupCompensationAnnouncementTestEnv(t *testing.T) *compensationAnnouncemen
 	require.NoError(t, db.AutoMigrate(
 		&models.User{},
 		&models.App{},
-		&models.LicenseUser{},
 		&models.Agent{},
 		&models.BalanceLog{},
-		&models.CompensationRecord{},
-		&models.UnbindLog{},
 		&models.AnnouncementTask{},
 	))
 	core.DB = db
@@ -113,22 +110,10 @@ func setupCompensationAnnouncementTestEnv(t *testing.T) *compensationAnnouncemen
 	}
 	require.NoError(t, db.Create(&otherApp).Error)
 
-	user := models.LicenseUser{
-		UserID:        "license-user-001",
-		AppID:         app.AppID,
-		Username:      "alice",
-		Status:        models.UserStatusActive,
-		BalanceTime:   10,
-		BalancePoints: 5,
-		DeviceID:      "DEVICE-001",
-	}
-	require.NoError(t, db.Create(&user).Error)
-
 	return &compensationAnnouncementTestEnv{
 		db:       db,
 		admin:    admin,
 		app:      app,
-		user:     user,
 		otherApp: otherApp,
 	}
 }
@@ -165,7 +150,7 @@ func TestUpdateAnnouncementTaskStatusUsesTaskID(t *testing.T) {
 		AppID:       env.app.AppID,
 		Title:       "公告任务",
 		Content:     "内容",
-		ScheduledAt: env.user.CreatedAt,
+		ScheduledAt: time.Now(),
 		Status:      models.AnnouncementTaskStatusPending,
 		UserID:      env.admin.UserID,
 	}
@@ -193,7 +178,7 @@ func TestGetAgentLedgerReturnsOnlyAgentMoneyLogs(t *testing.T) {
 	require.NoError(t, env.db.Create(&[]models.BalanceLog{
 		{LogID: "ledger-agent-recharge", UserID: env.admin.UserID, AppID: "", LicenseUserID: agent.AgentID, Username: agent.Name, Type: models.BalanceLogTypeRecharge, MoneyChange: 100, BeforeMoney: 10, AfterMoney: 110, Remark: "top up"},
 		{LogID: "ledger-agent-consume", UserID: env.admin.UserID, AppID: env.app.AppID, LicenseUserID: agent.AgentID, Username: agent.Name, Type: models.BalanceLogTypeConsume, MoneyChange: -30, BeforeMoney: 110, AfterMoney: 80, RelatedID: "SUP-001"},
-		{LogID: "ledger-license-user", UserID: env.admin.UserID, AppID: env.app.AppID, LicenseUserID: env.user.UserID, Username: env.user.Username, Type: models.BalanceLogTypeRecharge, TimeChange: 60, PointsChange: 10},
+		{LogID: "ledger-license-user", UserID: env.admin.UserID, AppID: env.app.AppID, LicenseUserID: "license-user-001", Username: "alice", Type: models.BalanceLogTypeRecharge, TimeChange: 60, PointsChange: 10},
 	}).Error)
 
 	recorder := invokeHandler(t, GetAgentLedger, http.MethodGet, "/agents/ledger?keyword=SUP-001&type=consume", nil, func(c *gin.Context) {

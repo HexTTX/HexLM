@@ -107,7 +107,7 @@
       ],
       "path": "/api/v1/market/orders",
       "request_payload_mode": "plain",
-      "response": "{\"total\":1,\"items\":[{\"id\":\"order_001\",\"app_id\":\"app_001\",\"order_no\":\"ORD202604211000000001\",\"user_id\":\"user_001\",\"username\":\"alice\",\"product_id\":\"prod_001\",\"product_name\":\"月卡\",\"product_type\":\"time\",\"time_value\":30,\"points_value\":0,\"is_permanent\":false,\"is_unlimited_points\":false,\"quantity\":1,\"unit_price\":30,\"total_amount\":30,\"discount_amount\":0,\"payment_method\":\"wechat\",\"payment_no\":\"wx_001\",\"status\":\"delivered\",\"paid_at\":\"2026-04-21T10:05:00Z\",\"delivered_at\":\"2026-04-21T10:06:00Z\",\"completed_at\":null,\"refunded_at\":null,\"cancelled_at\":null,\"source\":\"shop\",\"ip\":\"127.0.0.1\",\"remark\":\"\",\"admin_remark\":\"\",\"agent_id\":null,\"created_at\":\"2026-04-21T10:00:00Z\",\"updated_at\":\"2026-04-21T10:06:00Z\",\"is_shop_order\":true,\"fulfillment\":{\"status\":\"delivered\",\"review_reason\":\"\",\"card_id\":\"card_001\",\"card_state\":\"unused\",\"delivered_at\":\"2026-04-21T10:06:00Z\"},\"receipt\":{\"status\":\"verified\"},\"notifications\":{\"delivery\":\"sent\"}}]}",
+      "response": "{\"total\":1,\"items\":[{\"id\":\"order_001\",\"app_id\":\"app_001\",\"order_no\":\"ORD202604211000000001\",\"user_id\":\"user_001\",\"username\":\"alice\",\"product_id\":\"prod_001\",\"product_name\":\"月卡\",\"product_type\":\"time\",\"time_value\":30,\"points_value\":0,\"is_permanent\":false,\"is_unlimited_points\":false,\"quantity\":1,\"unit_price\":30,\"total_amount\":30,\"discount_amount\":0,\"payment_method\":\"wechat\",\"payment_no\":\"wx_001\",\"status\":\"delivered\",\"paid_at\":\"2026-04-21T10:05:00Z\",\"delivered_at\":\"2026-04-21T10:06:00Z\",\"completed_at\":null,\"refunded_at\":null,\"cancelled_at\":null,\"source\":\"shop\",\"ip\":\"127.0.0.1\",\"remark\":\"\",\"admin_remark\":\"\",\"agent_id\":null,\"created_at\":\"2026-04-21T10:00:00Z\",\"updated_at\":\"2026-04-21T10:06:00Z\",\"is_shop_order\":true,\"fulfillment\":{\"status\":\"delivered\",\"review_reason\":\"\",\"redeem_code_id\":\"card_001\",\"card_state\":\"unused\",\"delivered_at\":\"2026-04-21T10:06:00Z\"},\"receipt\":{\"status\":\"verified\"},\"notifications\":{\"delivery\":\"sent\"}}]}",
       "response_payload_mode": "plain",
       "response_schema": [
         {
@@ -175,7 +175,7 @@
                 {
                   "desc": "已发放的兑换卡 ID",
                   "help": "用于定位这一单的兑换卡；后台不显示卡号，卡号只在买家订单页出现。",
-                  "name": "card_id",
+                  "name": "redeem_code_id",
                   "required": true,
                   "type": "string"
                 },
@@ -554,7 +554,7 @@
       ],
       "path": "/api/v1/market/orders/:id",
       "request_payload_mode": "plain",
-      "response": "{\"id\":\"order_001\",\"app_id\":\"app_001\",\"order_no\":\"ORD202604211000000001\",\"user_id\":\"user_001\",\"username\":\"alice\",\"product_id\":\"prod_001\",\"product_name\":\"月卡\",\"product_type\":\"time\",\"time_value\":30,\"points_value\":0,\"is_permanent\":false,\"is_unlimited_points\":false,\"quantity\":1,\"unit_price\":30,\"total_amount\":30,\"discount_amount\":0,\"payment_method\":\"wechat\",\"payment_no\":\"wx_001\",\"status\":\"delivered\",\"paid_at\":\"2026-04-21T10:05:00Z\",\"delivered_at\":\"2026-04-21T10:06:00Z\",\"completed_at\":null,\"refunded_at\":null,\"cancelled_at\":null,\"source\":\"shop\",\"ip\":\"127.0.0.1\",\"remark\":\"\",\"admin_remark\":\"\",\"agent_id\":null,\"created_at\":\"2026-04-21T10:00:00Z\",\"updated_at\":\"2026-04-21T10:06:00Z\",\"is_shop_order\":true,\"fulfillment\":{\"status\":\"delivered\",\"review_reason\":\"\",\"card_id\":\"card_001\",\"card_state\":\"unused\",\"delivered_at\":\"2026-04-21T10:06:00Z\"},\"receipt\":{\"status\":\"verified\"},\"notifications\":{\"delivery\":\"sent\"}}",
+      "response": "{\"id\":\"order_001\",\"app_id\":\"app_001\",\"order_no\":\"ORD202604211000000001\",\"user_id\":\"user_001\",\"username\":\"alice\",\"product_id\":\"prod_001\",\"product_name\":\"月卡\",\"product_type\":\"time\",\"time_value\":30,\"points_value\":0,\"is_permanent\":false,\"is_unlimited_points\":false,\"quantity\":1,\"unit_price\":30,\"total_amount\":30,\"discount_amount\":0,\"payment_method\":\"wechat\",\"payment_no\":\"wx_001\",\"status\":\"delivered\",\"paid_at\":\"2026-04-21T10:05:00Z\",\"delivered_at\":\"2026-04-21T10:06:00Z\",\"completed_at\":null,\"refunded_at\":null,\"cancelled_at\":null,\"source\":\"shop\",\"ip\":\"127.0.0.1\",\"remark\":\"\",\"admin_remark\":\"\",\"agent_id\":null,\"created_at\":\"2026-04-21T10:00:00Z\",\"updated_at\":\"2026-04-21T10:06:00Z\",\"is_shop_order\":true,\"fulfillment\":{\"status\":\"delivered\",\"review_reason\":\"\",\"redeem_code_id\":\"card_001\",\"card_state\":\"unused\",\"delivered_at\":\"2026-04-21T10:06:00Z\"},\"receipt\":{\"status\":\"verified\"},\"notifications\":{\"delivery\":\"sent\"}}",
       "response_payload_mode": "plain",
       "response_schema": [
         {
@@ -619,7 +619,7 @@
             {
               "desc": "已发放的兑换卡 ID",
               "help": "用于定位这一单的兑换卡；后台不显示卡号，卡号只在买家订单页出现。",
-              "name": "card_id",
+              "name": "redeem_code_id",
               "required": true,
               "type": "string"
             },

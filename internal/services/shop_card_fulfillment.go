@@ -174,7 +174,7 @@ func (s *ShopCardFulfillmentService) claimByID(ctx context.Context, fulfillmentI
 }
 
 func shopFulfillmentWasDelivered(task *models.OrderFulfillment) bool {
-	return task.Status == models.OrderFulfillmentStatusDelivered && task.CardID != nil
+	return task.Status == models.OrderFulfillmentStatusDelivered && task.RedeemCodeID != nil
 }
 
 func shopFulfillmentCanClaim(task *models.OrderFulfillment, now time.Time) bool {
@@ -318,7 +318,7 @@ func markShopOrderDelivered(tx *gorm.DB, order *models.Order, now time.Time, adm
 func markShopFulfillmentDelivered(tx *gorm.DB, task *models.OrderFulfillment, cardID, claimToken string, now time.Time) error {
 	result := tx.Model(&models.OrderFulfillment{}).
 		Where("fulfillment_id = ? AND status = ? AND claim_token = ?", task.FulfillmentID, models.OrderFulfillmentStatusProcessing, claimToken).
-		Updates(map[string]interface{}{"status": models.OrderFulfillmentStatusDelivered, "card_id": cardID, "delivered_at": now, "claim_token": "", "claim_expires_at": nil, "updated_at": now})
+		Updates(map[string]interface{}{"status": models.OrderFulfillmentStatusDelivered, "redeem_code_id": cardID, "delivered_at": now, "claim_token": "", "claim_expires_at": nil, "updated_at": now})
 	if result.Error != nil {
 		return result.Error
 	}
@@ -334,7 +334,7 @@ func createShopFulfillmentAudit(tx *gorm.DB, order *models.Order) error {
 
 // findOrMintShopRedeemCode issues the one paid card of a shop order. The order is the card's
 // purchase, so a retry after a lost claim finds the card it already minted instead of a second one.
-// The fulfillment keeps the card's ID in card_id.
+// The fulfillment keeps the card's ID in redeem_code_id.
 func findOrMintShopRedeemCode(tx *gorm.DB, order *models.Order, now time.Time) (string, error) {
 	var existing models.RedeemCode
 	err := tx.Where("app_id = ? AND purchase_id = ?", order.AppID, order.OrderID).Order("created_at").Take(&existing).Error
@@ -369,7 +369,7 @@ func verifyShopAppClaim(tx *gorm.DB, appID string, expectedFence int64, token st
 }
 
 func releaseShopClaimAndMarkDelivered(tx *gorm.DB, task *models.OrderFulfillment, now time.Time) error {
-	if task.CardID == nil {
+	if task.RedeemCodeID == nil {
 		return ErrShopFulfillmentStateInvalid
 	}
 	if err := tx.Model(&models.OrderFulfillment{}).Where("fulfillment_id = ? AND claim_token = ?", task.FulfillmentID, task.ClaimToken).Updates(map[string]interface{}{"status": models.OrderFulfillmentStatusDelivered, "claim_token": "", "claim_expires_at": nil, "updated_at": now}).Error; err != nil {

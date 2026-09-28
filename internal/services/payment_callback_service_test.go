@@ -46,7 +46,6 @@ func setupPaymentCallbackServiceTestDB(t *testing.T) *gorm.DB {
 		&models.PaymentLimitBucket{},
 		&models.PaymentLimitReservation{},
 		&models.App{},
-		&models.LicenseUser{},
 		&models.BalanceLog{},
 		&models.OrderAuditLog{},
 		&models.PromotionUsage{},
@@ -543,11 +542,6 @@ func TestReviewFUL020LateCallbackAfterReleasedReservationIsAuditedWithoutFulfill
 		Name:              "Released Reservation App",
 		MarketAutoDeliver: true,
 	}).Error)
-	require.NoError(t, db.Create(&models.LicenseUser{
-		UserID:   "user-ful020-released",
-		AppID:    "app-ful020-released",
-		Username: "buyer-ful020-released",
-	}).Error)
 	order := &models.Order{
 		OrderID:     "order-ful020-released",
 		OrderNo:     "ORD-FUL020-RELEASED",
@@ -577,10 +571,9 @@ func TestReviewFUL020LateCallbackAfterReleasedReservationIsAuditedWithoutFulfill
 	require.Equal(t, models.OrderStatusCancelled, storedOrder.Status)
 	require.Nil(t, storedOrder.DeliveredAt)
 	requireReviewFUL020ReservationStatus(t, db, storedOrder.OrderID, "released")
-	var user models.LicenseUser
-	require.NoError(t, db.Where("user_id = ?", "user-ful020-released").First(&user).Error)
-	require.Zero(t, user.BalanceTime)
-	require.Zero(t, user.BalancePoints)
+	var fulfillmentCount int64
+	require.NoError(t, db.Model(&models.OrderFulfillment{}).Where("order_id = ?", storedOrder.OrderID).Count(&fulfillmentCount).Error)
+	require.Zero(t, fulfillmentCount)
 	var auditCount int64
 	require.NoError(t, db.Model(&models.OrderAuditLog{}).Where("order_no = ?", "ORD-FUL020-RELEASED").Count(&auditCount).Error)
 	require.Equal(t, int64(1), auditCount)

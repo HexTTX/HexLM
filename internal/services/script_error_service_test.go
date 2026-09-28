@@ -35,7 +35,7 @@ func setupScriptErrorServiceTestDB(t *testing.T) *gorm.DB {
 
 	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&models.ScriptErrorLog{}, &models.Session{}, &models.LicenseUser{}))
+	require.NoError(t, db.AutoMigrate(&models.ScriptErrorLog{}, &models.Session{}))
 	return db
 }
 

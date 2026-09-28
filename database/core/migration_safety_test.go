@@ -22,6 +22,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/require"
@@ -29,7 +30,7 @@ import (
 )
 
 // TestAutoMigratePreservesUserData 验证 AutoMigrate 作为升级路径时
-// 不丢失用户业务数据（余额、卡密、授权用户行数与字段）。
+// 不丢失用户业务数据（币余额、卡密、终端身份行数与字段）。
 //
 // 模拟场景：一个已经在新 schema 上有数据的库，再次跑 AutoMigrate（升级时发生的事），
 // 数据应原样保留。
@@ -42,61 +43,60 @@ func TestAutoMigratePreservesUserData(t *testing.T) {
 	sqlDB, _ := db.DB()
 	defer func() { _ = sqlDB.Close() }()
 
+	schema := []interface{}{
+		&models.User{}, &models.App{}, &models.EndUser{}, &models.Entitlement{}, &models.RedeemCode{},
+	}
 	// 第一次 AutoMigrate：建立 schema
-	require.NoError(t, db.AutoMigrate(
-		&models.User{}, &models.App{}, &models.LicenseUser{}, &models.Card{},
-	))
+	require.NoError(t, db.AutoMigrate(schema...))
 
 	// 插入业务数据
+	now := time.Now()
 	require.NoError(t, db.Create(&models.User{
 		Username: "testuser", PasswordHash: "hash", Email: "t@e.com", Role: "admin",
 	}).Error)
-	require.NoError(t, db.Create(&models.LicenseUser{
-		UserID: "lu-1", AppID: "app-1", Username: "licensee-1",
-		BalanceTime: 3600, BalancePoints: 100,
+	require.NoError(t, db.Create(&models.EndUser{
+		EndUserID: "eu-1", AppID: "app-1", Mode: models.EndUserModeAccount, CreatedAt: now,
 	}).Error)
-	require.NoError(t, db.Create(&models.Card{
-		CardID: "card-1", AppID: "app-1", Code: "CARD-001", Type: "time", TimeValue: 30, Status: "unused",
+	require.NoError(t, db.Create(&models.Entitlement{
+		EntitlementID: "ent-1", AppID: "app-1", EndUserID: "eu-1", CreatedAt: now, UpdatedAt: now, CoinBalance: 100,
+	}).Error)
+	require.NoError(t, db.Create(&models.RedeemCode{
+		RedeemCodeID: "card-1", PurchaseID: "purchase-1", AppID: "app-1", CodeHash: "card-1-hash",
+		Kind: models.RedeemCodeKindPaid, CreatedAt: now, ExpiresAt: now.Add(time.Hour),
 	}).Error)
 
 	// 记录迁移前快照
 	var (
-		userCount, licCount, cardCount int64
-		balanceTime, balancePoints     int
+		userCount, endUserCount, cardCount int64
+		coinBalance                        int64
 	)
 	db.Model(&models.User{}).Count(&userCount)
-	db.Model(&models.LicenseUser{}).Count(&licCount)
-	db.Model(&models.Card{}).Count(&cardCount)
-	require.NoError(t, db.Model(&models.LicenseUser{}).Select("balance_time").Row().Scan(&balanceTime))
-	require.NoError(t, db.Model(&models.LicenseUser{}).Select("balance_points").Row().Scan(&balancePoints))
+	db.Model(&models.EndUser{}).Count(&endUserCount)
+	db.Model(&models.RedeemCode{}).Count(&cardCount)
+	require.NoError(t, db.Model(&models.Entitlement{}).Select("coin_balance").Row().Scan(&coinBalance))
 
 	require.Equal(t, int64(1), userCount)
-	require.Equal(t, int64(1), licCount)
+	require.Equal(t, int64(1), endUserCount)
 	require.Equal(t, int64(1), cardCount)
-	require.Equal(t, 3600, balanceTime)
-	require.Equal(t, 100, balancePoints)
+	require.Equal(t, int64(100), coinBalance)
 
 	// 第二次 AutoMigrate：模拟升级——schema 已存在，应幂等
-	require.NoError(t, db.AutoMigrate(
-		&models.User{}, &models.App{}, &models.LicenseUser{}, &models.Card{},
-	))
+	require.NoError(t, db.AutoMigrate(schema...))
 
 	// 断言数据未变
 	var (
-		userCount2, licCount2, cardCount2 int64
-		balanceTime2, balancePoints2      int
+		userCount2, endUserCount2, cardCount2 int64
+		coinBalance2                          int64
 	)
 	db.Model(&models.User{}).Count(&userCount2)
-	db.Model(&models.LicenseUser{}).Count(&licCount2)
-	db.Model(&models.Card{}).Count(&cardCount2)
-	require.NoError(t, db.Model(&models.LicenseUser{}).Select("balance_time").Row().Scan(&balanceTime2))
-	require.NoError(t, db.Model(&models.LicenseUser{}).Select("balance_points").Row().Scan(&balancePoints2))
+	db.Model(&models.EndUser{}).Count(&endUserCount2)
+	db.Model(&models.RedeemCode{}).Count(&cardCount2)
+	require.NoError(t, db.Model(&models.Entitlement{}).Select("coin_balance").Row().Scan(&coinBalance2))
 
 	require.Equal(t, userCount, userCount2, "user count must not change after re-migration")
-	require.Equal(t, licCount, licCount2, "license user count must not change")
+	require.Equal(t, endUserCount, endUserCount2, "end user count must not change")
 	require.Equal(t, cardCount, cardCount2, "card count must not change")
-	require.Equal(t, balanceTime, balanceTime2, "balance_time must not change")
-	require.Equal(t, balancePoints, balancePoints2, "balance_points must not change")
+	require.Equal(t, coinBalance, coinBalance2, "coin_balance must not change")
 }
 
 // TestAutoMigrateIdempotent 验证连续三次 AutoMigrate 不报错、不丢数据。
@@ -111,8 +111,8 @@ func TestAutoMigrateIdempotent(t *testing.T) {
 	defer func() { _ = sqlDB.Close() }()
 
 	allModels := []interface{}{
-		&models.User{}, &models.App{}, &models.LicenseUser{},
-		&models.Card{}, &models.Order{}, &models.Agent{},
+		&models.User{}, &models.App{}, &models.EndUser{},
+		&models.RedeemCode{}, &models.Order{}, &models.Agent{},
 	}
 
 	for i := 0; i < 3; i++ {

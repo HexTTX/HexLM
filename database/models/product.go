@@ -88,3 +88,10 @@ const (
 	ProductTypeCombo  = "combo"
 	ProductTypeUnbind = "unbind"
 )
+
+// CardUsageType 卡密用途类型
+const (
+	CardUsageLogin    = "login"    // 登录卡：允许登录，首次登录绑定用户后可二次登录
+	CardUsageRecharge = "recharge" // 充值卡：仅允许充值，不可登录
+	CardUsageUnbind   = "unbind"   // 解绑卡：用于设备转绑
+)

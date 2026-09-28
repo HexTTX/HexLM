@@ -60,14 +60,7 @@ func PrepareOrderCardContract(order *models.Order) error {
 		return nil
 	}
 
-	if _, ok := models.CardTypes[canonical.ProductType]; !ok {
-		return fmt.Errorf("%w: 未知历史卡类型", ErrInvalidProductCardContract)
-	}
-	if err := prepareHistoricalOrderCardContract(&canonical); err != nil {
-		return err
-	}
-	*order = canonical
-	return nil
+	return fmt.Errorf("%w: 未知商品类型", ErrInvalidProductCardContract)
 }
 
 func prepareLegacyOrderCardContract(order *models.Order) error {
@@ -96,36 +89,6 @@ func prepareLegacyOrderCardContract(order *models.Order) error {
 		UnbindQuota:       order.UnbindQuota,
 	})
 	return err
-}
-
-func prepareHistoricalOrderCardContract(order *models.Order) error {
-	// Historical order snapshots used values such as month and points_100.
-	timeValue, pointsValue, err := NormalizeProductEntitlements(
-		order.ProductType,
-		order.IsPermanent,
-		order.IsUnlimitedPoints,
-		order.TimeValue,
-		order.PointsValue,
-	)
-	if err != nil {
-		return err
-	}
-	contract, err := PrepareCardUsageContract(CardUsageContract{
-		CardType:          order.ProductType,
-		UsageType:         order.CardUsageType,
-		TimeValue:         timeValue,
-		PointsValue:       pointsValue,
-		IsPermanent:       order.IsPermanent,
-		IsUnlimitedPoints: order.IsUnlimitedPoints,
-		UnbindQuota:       order.UnbindQuota,
-	})
-	if err != nil {
-		return err
-	}
-	order.TimeValue = contract.TimeValue
-	order.PointsValue = contract.PointsValue
-	order.CardUsageType = contract.UsageType
-	return nil
 }
 
 func applyOrderCardContract(order *models.Order, contract ProductCardContract) {

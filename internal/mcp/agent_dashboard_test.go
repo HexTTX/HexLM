@@ -31,7 +31,7 @@ import (
 
 func TestAgentDashboardStatsHandlerScopesOrdersAndRedactsSensitiveFields(t *testing.T) {
 	db := setupMCPAgentAppsTestDB(t)
-	require.NoError(t, db.AutoMigrate(&models.SupplyOrder{}, &models.Card{}))
+	require.NoError(t, db.AutoMigrate(&models.SupplyOrder{}))
 	useMCPAgentAppsTestService(t, db)
 	discardMCPToolCallAudit(t)
 
@@ -48,7 +48,7 @@ func TestAgentDashboardStatsHandlerScopesOrdersAndRedactsSensitiveFields(t *test
 			OrderNo: "SUP-AUTHORIZED", UserID: "owner-a", AgentID: "agent-a", AppID: "app-authorized",
 			ProductID: "product-authorized", ProductName: "Authorized", ProductType: models.ProductTypeTime,
 			Quantity: 1, UnitPrice: 10, TotalPrice: 10, Status: models.SupplyOrderStatusCompleted,
-			Cards: models.StringArray{"MCP-MUST-NOT-LEAK"}, AdminRemark: "MCP-MUST-NOT-LEAK", CreatedAt: now.Add(-time.Minute),
+			AdminRemark: "MCP-MUST-NOT-LEAK", CreatedAt: now.Add(-time.Minute),
 		},
 		{
 			OrderNo: "SUP-UNASSIGNED", UserID: "owner-a", AgentID: "agent-a", AppID: "app-unassigned",

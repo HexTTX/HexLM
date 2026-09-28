@@ -252,7 +252,7 @@ func (s *ShopCardRefundService) prepareFreeze(tx *gorm.DB, order *models.Order, 
 	if err := tx.Where(shopRefundOrderIDScope, order.OrderID).First(&task).Error; err != nil {
 		return prepareRefundWithoutFulfillment(tx, order, refund, err)
 	}
-	if task.CardID != nil && strings.TrimSpace(*task.CardID) != "" {
+	if task.RedeemCodeID != nil && strings.TrimSpace(*task.RedeemCodeID) != "" {
 		return s.prepareRefundWithCard(tx, order, refund, &task)
 	}
 	return s.prepareRefundWithoutCard(tx, order, refund, &task)
@@ -290,14 +290,14 @@ func (s *ShopCardRefundService) prepareRefundWithCard(tx *gorm.DB, order *models
 
 func lockRefundFulfillmentCard(tx *gorm.DB, task *models.OrderFulfillment) (*models.RedeemCode, *models.OrderFulfillment, error) {
 	var card models.RedeemCode
-	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("redeem_code_id = ?", *task.CardID).First(&card).Error; err != nil {
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("redeem_code_id = ?", *task.RedeemCodeID).First(&card).Error; err != nil {
 		return nil, nil, ErrShopRefundEvidence
 	}
 	var lockedTask models.OrderFulfillment
 	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("fulfillment_id = ?", task.FulfillmentID).First(&lockedTask).Error; err != nil {
 		return nil, nil, err
 	}
-	if lockedTask.CardID == nil || strings.TrimSpace(*lockedTask.CardID) != card.RedeemCodeID {
+	if lockedTask.RedeemCodeID == nil || strings.TrimSpace(*lockedTask.RedeemCodeID) != card.RedeemCodeID {
 		return nil, nil, ErrShopRefundEvidence
 	}
 	return &card, &lockedTask, nil
@@ -367,7 +367,7 @@ func cancelRefundFulfillmentWithoutCard(tx *gorm.DB, task *models.OrderFulfillme
 		return nil
 	}
 	result := tx.Model(&models.OrderFulfillment{}).
-		Where("fulfillment_id = ? AND card_id IS NULL AND status IN ?", task.FulfillmentID, []string{
+		Where("fulfillment_id = ? AND redeem_code_id IS NULL AND status IN ?", task.FulfillmentID, []string{
 			models.OrderFulfillmentStatusPending, models.OrderFulfillmentStatusFailed,
 			models.OrderFulfillmentStatusManualReview, models.OrderFulfillmentStatusCancelling,
 			models.OrderFulfillmentStatusProcessing,
@@ -919,15 +919,15 @@ func validateShopRefundFulfillmentReady(db *gorm.DB, refund *models.Refund, task
 		return ErrShopRefundEvidence
 	}
 	if task.Status == models.OrderFulfillmentStatusCancelled {
-		if task.CardID != nil {
+		if task.RedeemCodeID != nil {
 			return ErrShopRefundEvidence
 		}
 		return nil
 	}
-	if task.Status != models.OrderFulfillmentStatusRevoking || task.CardID == nil {
+	if task.Status != models.OrderFulfillmentStatusRevoking || task.RedeemCodeID == nil {
 		return ErrShopRefundEvidence
 	}
-	return revokeAndValidateShopRefundCard(db, *task.CardID)
+	return revokeAndValidateShopRefundCard(db, *task.RedeemCodeID)
 }
 
 // revokeAndValidateShopRefundCard makes sure the order's card is revoked and unredeemed before the
@@ -951,7 +951,7 @@ func revokeShopFulfillment(tx *gorm.DB, task *models.OrderFulfillment, refundID 
 		return nil
 	}
 	if task.Status == models.OrderFulfillmentStatusCancelled {
-		if task.CardID != nil {
+		if task.RedeemCodeID != nil {
 			return ErrShopRefundEvidence
 		}
 		return nil
@@ -963,7 +963,7 @@ func revokeShopFulfillment(tx *gorm.DB, task *models.OrderFulfillment, refundID 
 		return nil
 	}
 	result := tx.Model(&models.OrderFulfillment{}).
-		Where("fulfillment_id = ? AND status = ? AND refund_freeze_id = ? AND card_id IS NOT NULL", task.FulfillmentID, models.OrderFulfillmentStatusRevoking, refundID).
+		Where("fulfillment_id = ? AND status = ? AND refund_freeze_id = ? AND redeem_code_id IS NOT NULL", task.FulfillmentID, models.OrderFulfillmentStatusRevoking, refundID).
 		Updates(map[string]interface{}{"status": models.OrderFulfillmentStatusRevoked, "revoked_at": now, "updated_at": now})
 	if result.Error != nil {
 		return result.Error

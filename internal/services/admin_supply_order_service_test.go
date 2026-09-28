@@ -37,7 +37,7 @@ func setupAdminSupplyOrderServiceTestDB(t *testing.T) *gorm.DB {
 
 	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&models.Agent{}, &models.Product{}, &models.SupplyOrder{}, &models.BalanceLog{}, &models.Card{}, &models.AgentAuditRecord{}, &models.Order{}, &models.RedeemCode{}, &models.CardFetchRecord{}))
+	require.NoError(t, db.AutoMigrate(&models.Agent{}, &models.Product{}, &models.SupplyOrder{}, &models.BalanceLog{}, &models.Order{}, &models.RedeemCode{}, &models.CardFetchRecord{}))
 	return db
 }
 
@@ -385,16 +385,13 @@ func TestAdminSupplyOrderServiceProcessSupplyOrderMintsWholesaleCards(t *testing
 		require.True(t, now.Add(config.GetRedeemTTL(false)).Equal(card.ExpiresAt))
 	}
 
-	var auditCount, fetchCount int64
-	require.NoError(t, db.Model(&models.AgentAuditRecord{}).Count(&auditCount).Error)
+	var fetchCount int64
 	require.NoError(t, db.Model(&models.CardFetchRecord{}).Count(&fetchCount).Error)
-	require.Zero(t, auditCount, "processing no longer writes a row per card")
 	require.Zero(t, fetchCount, "nobody fetched the numbers yet")
 
 	var stored models.SupplyOrder
 	require.NoError(t, db.Where("order_id = ?", "SUP-PROCESS").Take(&stored).Error)
 	require.Equal(t, models.SupplyOrderStatusCompleted, stored.Status)
-	require.Empty(t, stored.Cards, "no card number is stored")
 	require.NotNil(t, stored.CompletedAt)
 
 	batches, err := service.Batches([]models.SupplyOrder{stored}, now)
@@ -515,11 +512,9 @@ func TestFUL017AdminSupplyOrderServiceRejectsOversizedStoredOrderBeforeAllocatio
 	require.Zero(t, minted)
 	require.EqualError(t, processErr, "supply order quantity exceeds limit")
 
-	var cardCount, auditCount int64
+	var cardCount int64
 	require.NoError(t, db.Model(&models.RedeemCode{}).Count(&cardCount).Error)
-	require.NoError(t, db.Model(&models.AgentAuditRecord{}).Count(&auditCount).Error)
 	require.Zero(t, cardCount)
-	require.Zero(t, auditCount)
 
 	var stored models.SupplyOrder
 	require.NoError(t, db.Where("supply_order_id = ?", order.ID).First(&stored).Error)
@@ -607,7 +602,6 @@ func TestAdminSupplyOrderServiceProcessSupplyOrderRollsBackCardsWhenCompletingFa
 	require.NoError(t, err)
 	require.Equal(t, models.SupplyOrderStatusFailed, reloaded.Status)
 	require.Equal(t, "生成卡密失败", reloaded.AdminRemark)
-	require.Empty(t, reloaded.Cards)
 	require.Nil(t, reloaded.CompletedAt)
 
 	var agent models.Agent
@@ -716,7 +710,6 @@ func TestReviewFUL027DeleteSupplyOrderRejectsStaleCompletedOrder(t *testing.T) {
 	reloaded, err := service.GetSupplyOrderByOrderNo("owner-ful027", order.OrderNo)
 	require.NoError(t, err)
 	require.Equal(t, models.SupplyOrderStatusCompleted, reloaded.Status)
-	require.Empty(t, reloaded.Cards, "no card number is stored")
 
 	var cardCount int64
 	require.NoError(t, db.Model(&models.RedeemCode{}).Count(&cardCount).Error)

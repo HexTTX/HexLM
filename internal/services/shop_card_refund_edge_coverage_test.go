@@ -78,16 +78,16 @@ func TestShopRefundReadyAmountAndFulfillmentBoundaries(t *testing.T) {
 	require.ErrorIs(t, validateShopRefundReadyAmount(order, refund), ErrRefundAmountInvalid)
 
 	cardID := app.AppID + "-card"
-	task := &models.OrderFulfillment{FulfillmentID: app.AppID + "-fulfillment", RefundFreezeID: strPtr(refund.RefundID), Status: models.OrderFulfillmentStatusRevoking, CardID: strPtr(cardID)}
+	task := &models.OrderFulfillment{FulfillmentID: app.AppID + "-fulfillment", RefundFreezeID: strPtr(refund.RefundID), Status: models.OrderFulfillmentStatusRevoking, RedeemCodeID: strPtr(cardID)}
 	require.NoError(t, validateShopRefundFulfillmentReady(db, refund, task))
 	var card models.RedeemCode
 	require.NoError(t, db.First(&card, "redeem_code_id = ?", cardID).Error)
 	require.NotNil(t, card.RevokedAt)
 
 	task.Status = models.OrderFulfillmentStatusCancelled
-	task.CardID = nil
+	task.RedeemCodeID = nil
 	require.NoError(t, validateShopRefundFulfillmentReady(db, refund, task))
-	task.CardID = strPtr(cardID)
+	task.RedeemCodeID = strPtr(cardID)
 	require.ErrorIs(t, validateShopRefundFulfillmentReady(db, refund, task), ErrShopRefundEvidence)
 	task.Status = models.OrderFulfillmentStatusRevoking
 	task.RefundFreezeID = strPtr("other-refund")
@@ -162,14 +162,14 @@ func TestRevokeShopFulfillmentPreservesIdempotencyAndEvidence(t *testing.T) {
 	require.NoError(t, revokeShopFulfillment(db, nil, "refund-1", now))
 	cancelled := &models.OrderFulfillment{Status: models.OrderFulfillmentStatusCancelled}
 	require.NoError(t, revokeShopFulfillment(db, cancelled, "refund-1", now))
-	cancelled.CardID = strPtr("card-1")
+	cancelled.RedeemCodeID = strPtr("card-1")
 	require.ErrorIs(t, revokeShopFulfillment(db, cancelled, "refund-1", now), ErrShopRefundEvidence)
 
 	revoked := &models.OrderFulfillment{Status: models.OrderFulfillmentStatusRevoked, RefundFreezeID: strPtr("refund-1")}
 	require.NoError(t, revokeShopFulfillment(db, revoked, "refund-1", now))
 	require.ErrorIs(t, revokeShopFulfillment(db, revoked, "refund-2", now), ErrShopRefundEvidence)
 
-	task := &models.OrderFulfillment{FulfillmentID: "revoke-task", Status: models.OrderFulfillmentStatusRevoking, RefundFreezeID: strPtr("refund-1"), CardID: strPtr("card-1")}
+	task := &models.OrderFulfillment{FulfillmentID: "revoke-task", Status: models.OrderFulfillmentStatusRevoking, RefundFreezeID: strPtr("refund-1"), RedeemCodeID: strPtr("card-1")}
 	require.NoError(t, db.Create(task).Error)
 	require.NoError(t, revokeShopFulfillment(db, task, "refund-1", now))
 	var stored models.OrderFulfillment
@@ -244,7 +244,7 @@ func TestPrepareRefundWithoutCardCoversLeaseAndStatusGuards(t *testing.T) {
 	require.NoError(t, db.Where("order_id = ?", order.OrderID).First(&task).Error)
 	require.NoError(t, db.Model(&task).Updates(map[string]interface{}{
 		"status":           models.OrderFulfillmentStatusProcessing,
-		"card_id":          nil,
+		"redeem_code_id":   nil,
 		"claim_expires_at": timePtr(time.Now().UTC().Add(time.Minute)),
 	}).Error)
 	require.ErrorIs(t, NewShopCardRefundService(db).prepareRefundWithoutCard(db, order, refund, &task), ErrShopRefundBusy)

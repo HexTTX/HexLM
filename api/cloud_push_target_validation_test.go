@@ -58,7 +58,7 @@ func TestCloudPushCreateRejectsUnsupportedTargetsWithoutSuccessAudit(t *testing.
 
 func TestCloudPushSendReturnsErrorWithoutSuccessAuditWhenTargetCountQueryFails(t *testing.T) {
 	db := setupAPI024CloudContextTest(t)
-	require.NoError(t, db.AutoMigrate(&models.LicenseUser{}))
+	require.NoError(t, db.AutoMigrate(&models.EndUser{}))
 	require.NoError(t, db.Create(&models.App{AppID: "app", UserID: "owner", Name: "app"}).Error)
 	require.NoError(t, db.Create(&models.CloudPush{
 		ID:         "push",
@@ -72,7 +72,7 @@ func TestCloudPushSendReturnsErrorWithoutSuccessAuditWhenTargetCountQueryFails(t
 	injectedErr := errors.New("target count query failed")
 	callbackName := "test:cloud-push-send-target-count-failure"
 	require.NoError(t, db.Callback().Query().Before("gorm:query").Register(callbackName, func(tx *gorm.DB) {
-		if tx.Statement.Table == (&models.LicenseUser{}).TableName() {
+		if tx.Statement.Table == (&models.EndUser{}).TableName() {
 			_ = tx.AddError(injectedErr)
 		}
 	}))

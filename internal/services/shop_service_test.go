@@ -40,7 +40,6 @@ func setupShopServiceTestDB(t *testing.T) *gorm.DB {
 		&models.Product{},
 		&models.Promotion{},
 		&models.PromotionUsage{},
-		&models.LicenseUser{},
 		&models.PaymentChannel{},
 		&models.Order{},
 		&models.ShopOrderAccess{},
@@ -1133,13 +1132,6 @@ func TestShopServicePromotionCheckoutRejectsNonVIPBuyer(t *testing.T) {
 		Price:     20,
 		Status:    models.ProductStatusActive,
 		Stock:     1,
-	}).Error)
-	require.NoError(t, db.Create(&models.LicenseUser{
-		UserID:   "buyer-non-vip",
-		AppID:    "shop-app",
-		Username: "buyer-non-vip",
-		VipLevel: 0,
-		Status:   models.UserStatusActive,
 	}).Error)
 	require.NoError(t, db.Create(&models.Promotion{
 		ChannelID:       "promotion-vip-eligibility",

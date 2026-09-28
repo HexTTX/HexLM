@@ -35,7 +35,7 @@ import (
 	"gorm.io/gorm"
 )
 
-const expectedMigrationCount = 57
+const expectedMigrationCount = 58
 
 func setupVersionedMigrationTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
@@ -68,7 +68,7 @@ func createLegacyVersionedMigrationTables(t *testing.T, db *gorm.DB) {
 	require.NoError(t, db.AutoMigrate(
 		&models.CloudStorage{}, &models.CloudConfig{}, &models.CloudConfigKeyReconciliationCase{}, &models.CloudPush{},
 		&models.PaymentChannel{}, &models.PaymentChannelReconciliationCase{},
-		&models.Product{}, &models.Order{}, &models.Refund{}, &models.SupplyOrder{}, &models.Card{}, &models.LicenseUser{},
+		&models.Product{}, &models.Order{}, &models.Refund{}, &models.SupplyOrder{},
 	))
 	createLegacyWebhookDeliveriesTable(t, db)
 	require.NoError(t, db.Exec(`CREATE TABLE apps (
@@ -172,9 +172,9 @@ func TestApplyVersionedMigrationsCreatesBaseline(t *testing.T) {
 	require.Equal(t, "promotion_codes", records[32].Name)
 	require.NotEmpty(t, records[32].Checksum)
 	require.False(t, records[32].AppliedAt.IsZero())
-	require.True(t, db.Migrator().HasTable(&models.ClientConfigNonce{}))
-	require.True(t, db.Migrator().HasIndex(&models.ClientConfigNonce{}, "idx_client_config_nonces_app_hash"))
-	require.True(t, db.Migrator().HasIndex(&models.ClientConfigNonce{}, "idx_client_config_nonces_expires_at"))
+	for _, table := range []string{"client_config_nonces", "cards", "license_users", "activation_logs", "unbind_logs", "compensation_records"} {
+		require.False(t, db.Migrator().HasTable(table), table)
+	}
 	require.True(t, db.Migrator().HasColumn(&models.VerificationCode{}, "code_salt"))
 	require.True(t, db.Migrator().HasColumn(&models.VerificationCode{}, "code_version"))
 	require.True(t, db.Migrator().HasColumn(&models.VerificationCode{}, "status"))
@@ -187,15 +187,11 @@ func TestApplyVersionedMigrationsCreatesBaseline(t *testing.T) {
 	require.True(t, db.Migrator().HasColumn(&models.Product{}, "is_permanent"))
 	require.True(t, db.Migrator().HasColumn(&models.Order{}, "is_permanent"))
 	require.True(t, db.Migrator().HasColumn(&models.SupplyOrder{}, "is_permanent"))
-	require.True(t, db.Migrator().HasColumn(&models.Card{}, "is_permanent"))
-	require.True(t, db.Migrator().HasColumn(&models.LicenseUser{}, "is_permanent"))
 	require.True(t, db.Migrator().HasColumn(&models.Product{}, "is_unlimited_points"))
 	require.True(t, db.Migrator().HasColumn(&models.Order{}, "is_unlimited_points"))
 	require.True(t, db.Migrator().HasColumn(&models.SupplyOrder{}, "time_value"))
 	require.True(t, db.Migrator().HasColumn(&models.SupplyOrder{}, "points_value"))
 	require.True(t, db.Migrator().HasColumn(&models.SupplyOrder{}, "is_unlimited_points"))
-	require.True(t, db.Migrator().HasColumn(&models.Card{}, "is_unlimited_points"))
-	require.True(t, db.Migrator().HasColumn(&models.LicenseUser{}, "is_unlimited_points"))
 	require.True(t, db.Migrator().HasColumn(&models.Product{}, "card_usage_type"))
 	require.True(t, db.Migrator().HasColumn(&models.Product{}, "unbind_quota"))
 	require.True(t, db.Migrator().HasColumn(&models.Order{}, "card_usage_type"))
@@ -607,7 +603,7 @@ func TestGuestOrderSecurityMigrationResourcesCoverEveryDriver(t *testing.T) {
 func TestGuestOrderSecurityAutoMigrateKeepsRequiredColumnsNonNullable(t *testing.T) {
 	db := setupVersionedMigrationTestDB(t)
 	require.NoError(t, db.AutoMigrate(
-		&models.Order{}, &models.Refund{}, &models.App{}, &models.Card{},
+		&models.Order{}, &models.Refund{}, &models.App{},
 		&models.ShopOrderAccess{}, &models.ShopOrderSession{}, &models.ShopPaymentReceipt{},
 		&models.OrderFulfillment{}, &models.ShopNotificationDelivery{},
 	))
@@ -635,7 +631,6 @@ func TestGuestOrderSecurityAutoMigrateKeepsRequiredColumnsNonNullable(t *testing
 	)
 	requireNotNullable(&models.Refund{}, "currency", "claim_token", "lifecycle_fence")
 	requireNotNullable(&models.App{}, "lifecycle_state", "lifecycle_fence", "lifecycle_claim_token")
-	requireNotNullable(&models.Card{}, "source")
 	requireNotNullable(&models.ShopOrderAccess{}, "recovery_generation_id")
 	requireNotNullable(&models.ShopPaymentReceipt{}, "verified_by", "failure_reason", "lifecycle_fence")
 	requireNotNullable(&models.OrderFulfillment{}, "review_reason", "claim_token", "lifecycle_fence", "last_error")
@@ -678,7 +673,7 @@ func TestGuestOrderSecurityMigrationAddsSchemaToLegacyTables(t *testing.T) {
 		require.True(t, db.Migrator().HasColumn(&models.App{}, column), "apps.%s", column)
 	}
 	for _, column := range []string{"source_fulfillment_id", "source"} {
-		require.True(t, db.Migrator().HasColumn(&models.Card{}, column), "cards.%s", column)
+		require.True(t, db.Migrator().HasColumn("cards", column), "cards.%s", column)
 	}
 	for _, model := range []interface{}{
 		&models.ShopOrderAccess{}, &models.ShopOrderSession{}, &models.ShopPaymentReceipt{},
@@ -688,7 +683,7 @@ func TestGuestOrderSecurityMigrationAddsSchemaToLegacyTables(t *testing.T) {
 	}
 	require.True(t, db.Migrator().HasIndex(&models.ShopPaymentReceipt{}, "idx_shop_payment_receipts_key"))
 	require.True(t, db.Migrator().HasIndex(&models.ShopNotificationDelivery{}, "idx_shop_notification_deliveries_event_generation"))
-	require.True(t, db.Migrator().HasIndex(&models.Card{}, "idx_cards_source_fulfillment_id"))
+	require.True(t, db.Migrator().HasIndex("cards", "idx_cards_source_fulfillment_id"))
 	for _, indexedModel := range []struct {
 		model interface{}
 		index string
@@ -705,7 +700,7 @@ func TestGuestOrderSecurityMigrationAddsSchemaToLegacyTables(t *testing.T) {
 		{&models.App{}, "idx_apps_lifecycle_state"},
 		{&models.App{}, "idx_apps_lifecycle_claim_token"},
 		{&models.App{}, "idx_apps_lifecycle_claim_expires_at"},
-		{&models.Card{}, "idx_cards_source"},
+		{"cards", "idx_cards_source"},
 	} {
 		require.True(t, db.Migrator().HasIndex(indexedModel.model, indexedModel.index), indexedModel.index)
 	}
@@ -741,10 +736,10 @@ func TestGuestOrderSecurityMigrationUpgradesFromVersion30Idempotently(t *testing
 
 func TestGuestOrderSecurityMigrationIndexSkipMatchesExactName(t *testing.T) {
 	db := setupVersionedMigrationTestDB(t)
-	require.NoError(t, db.AutoMigrate(&models.Card{}))
-	require.NoError(t, db.Migrator().DropIndex(&models.Card{}, "idx_cards_source_fulfillment_id"))
-	require.True(t, db.Migrator().HasIndex(&models.Card{}, "idx_cards_source"))
-	require.False(t, db.Migrator().HasIndex(&models.Card{}, "idx_cards_source_fulfillment_id"))
+	require.NoError(t, db.Exec("CREATE TABLE cards (card_id TEXT PRIMARY KEY, source TEXT NOT NULL DEFAULT '', source_fulfillment_id TEXT)").Error)
+	require.NoError(t, db.Exec("CREATE INDEX idx_cards_source ON cards(source)").Error)
+	require.True(t, db.Migrator().HasIndex("cards", "idx_cards_source"))
+	require.False(t, db.Migrator().HasIndex("cards", "idx_cards_source_fulfillment_id"))
 
 	migration := VersionedMigration{Version: 31}
 	require.False(t, skipAlreadyAppliedMigrationStatement(
@@ -1315,7 +1310,15 @@ func TestMySQLWebhookMigrationSkipsAlreadyAppliedDDLAfterPartialFailure(t *testi
 
 func TestMySQLClientConfigNonceMigrationSkipsAutoMigratedIndexes(t *testing.T) {
 	db := setupVersionedMigrationTestDB(t)
-	require.NoError(t, db.AutoMigrate(&models.ClientConfigNonce{}))
+	require.NoError(t, db.Exec(`CREATE TABLE client_config_nonces (
+		id VARCHAR(36) PRIMARY KEY,
+		app_id VARCHAR(36) NOT NULL,
+		nonce_hash CHAR(64) NOT NULL,
+		expires_at DATETIME NOT NULL,
+		created_at DATETIME NOT NULL
+	)`).Error)
+	require.NoError(t, db.Exec("CREATE UNIQUE INDEX idx_client_config_nonces_app_hash ON client_config_nonces(app_id, nonce_hash)").Error)
+	require.NoError(t, db.Exec("CREATE INDEX idx_client_config_nonces_expires_at ON client_config_nonces(expires_at)").Error)
 
 	migration := VersionedMigration{Driver: "mysql", Version: 6, Name: "client_config_nonces"}
 	require.True(t, skipAlreadyAppliedMigrationStatement(db, migration, "CREATE UNIQUE INDEX idx_client_config_nonces_app_hash ON client_config_nonces(app_id, nonce_hash)"))
@@ -1411,12 +1414,13 @@ func TestMySQLClientConfigNonceMigrationAddsMissingIndexesToExistingTable(t *tes
 	migrations, err := LoadVersionedMigrations("mysql")
 	require.NoError(t, err)
 	require.NoError(t, applyVersionedMigration(db, migrations[5]))
-	require.True(t, db.Migrator().HasIndex(&models.ClientConfigNonce{}, "idx_client_config_nonces_app_hash"))
-	require.True(t, db.Migrator().HasIndex(&models.ClientConfigNonce{}, "idx_client_config_nonces_expires_at"))
+	require.True(t, db.Migrator().HasIndex("client_config_nonces", "idx_client_config_nonces_app_hash"))
+	require.True(t, db.Migrator().HasIndex("client_config_nonces", "idx_client_config_nonces_expires_at"))
 
 	now := time.Now().UTC()
-	require.NoError(t, db.Create(&models.ClientConfigNonce{AppID: "app-mysql-migration", NonceHash: "hash", ExpiresAt: now, CreatedAt: now}).Error)
-	require.Error(t, db.Create(&models.ClientConfigNonce{AppID: "app-mysql-migration", NonceHash: "hash", ExpiresAt: now, CreatedAt: now}).Error)
+	insertNonce := "INSERT INTO client_config_nonces (id, app_id, nonce_hash, expires_at, created_at) VALUES (?, ?, ?, ?, ?)"
+	require.NoError(t, db.Exec(insertNonce, "nonce-a", "app-mysql-migration", "hash", now, now).Error)
+	require.Error(t, db.Exec(insertNonce, "nonce-b", "app-mysql-migration", "hash", now, now).Error)
 
 	var applied int64
 	require.NoError(t, db.Model(&SchemaMigration{}).Where("version = ?", 6).Count(&applied).Error)
@@ -2218,19 +2222,13 @@ func TestCrossApplicationLogIndexMigrationAppliesAndSkipsAutoMigratedIndexes(t *
 		name  string
 	}{
 		{&models.OperationLog{}, "idx_operation_logs_user_created"},
-		{&models.ActivationLog{}, "idx_activation_logs_user_created"},
 		{&models.BalanceLog{}, "idx_balance_logs_user_created"},
-		{&models.UnbindLog{}, "idx_unbind_logs_user_created"},
-		{&models.CompensationRecord{}, "idx_compensation_records_user_created"},
 		{&models.SalesRecord{}, "idx_sales_records_user_created"},
 		{&models.ScriptErrorLog{}, "idx_script_error_user_created"},
 	}
 	require.NoError(t, db.AutoMigrate(
 		&models.OperationLog{},
-		&models.ActivationLog{},
 		&models.BalanceLog{},
-		&models.UnbindLog{},
-		&models.CompensationRecord{},
 		&models.SalesRecord{},
 		&models.ScriptErrorLog{},
 	))

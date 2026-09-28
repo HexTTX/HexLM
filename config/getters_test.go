@@ -26,7 +26,6 @@ func TestConfiguredGettersExposeRuntimeValues(t *testing.T) {
 	ConfigData.MemoryCache = MemoryCacheConfig{MaxSize: 321, CleanupInterval: 17}
 	ConfigData.JWT = JWTConfig{Secret: "runtime-secret", Version: 8, AccessTokenExpire: 61, RefreshTokenExpire: 123}
 	ConfigData.RateLimit = RateLimitConfig{Enabled: false, Login: RateLimitItem{Requests: 7, Burst: 11}, MemoryMaxEntries: 222, MemoryEntryTTLSeconds: 333, MemoryShards: 5}
-	ConfigData.Session.MaxLifetime = 99
 	ConfigData.Logging = LoggingConfig{Enabled: false, Level: "debug", SlowRequestThreshold: 250, MaxSize: 12, MaxBackups: 4, MaxAge: 8, Compress: false, Dir: "runtime-logs"}
 	ConfigData.AuditLog = AuditLogConfig{RetentionDays: 17, CleanupInterval: 23}
 	ConfigData.CORS = CORSConfig{Enabled: false, Origins: []string{"https://example.test"}}

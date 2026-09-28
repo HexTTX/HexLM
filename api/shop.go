@@ -1422,11 +1422,11 @@ func addShopOrderCardResponse(c *gin.Context, db *gorm.DB, order *models.Order, 
 	if order.Status != models.OrderStatusDelivered && order.Status != models.OrderStatusCompleted {
 		return true
 	}
-	if fulfillment == nil || fulfillment.Status != models.OrderFulfillmentStatusDelivered || fulfillment.CardID == nil || strings.TrimSpace(*fulfillment.CardID) == "" {
+	if fulfillment == nil || fulfillment.Status != models.OrderFulfillmentStatusDelivered || fulfillment.RedeemCodeID == nil || strings.TrimSpace(*fulfillment.RedeemCodeID) == "" {
 		response[shopResponseFulfillment] = models.OrderFulfillmentStatusManualReview
 		return true
 	}
-	card, err := services.NewOrderRedeemCodeService(db).FindInPurchase(order.AppID, order.OrderID, *fulfillment.CardID)
+	card, err := services.NewOrderRedeemCodeService(db).FindInPurchase(order.AppID, order.OrderID, *fulfillment.RedeemCodeID)
 	if errors.Is(err, services.ErrRedeemCodeNotFound) {
 		response[shopResponseFulfillment] = models.OrderFulfillmentStatusManualReview
 		return true

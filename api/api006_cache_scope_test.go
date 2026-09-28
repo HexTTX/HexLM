@@ -50,7 +50,7 @@ func setupAPI006CacheScopeTestEnv(t *testing.T) *gorm.DB {
 
 	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&models.App{}, &models.Product{}, &models.Order{}, &models.OrderFulfillment{}, &models.OrderAuditLog{}, &models.LicenseUser{}, &models.OperationLog{}))
+	require.NoError(t, db.AutoMigrate(&models.App{}, &models.Product{}, &models.Order{}, &models.OrderFulfillment{}, &models.OrderAuditLog{}, &models.OperationLog{}))
 	core.DB = db
 
 	t.Cleanup(func() {

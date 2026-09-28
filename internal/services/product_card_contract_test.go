@@ -38,7 +38,7 @@ func TestPrepareOrderCardContractRejectsUnknownProductTypeWithoutMutation(t *tes
 	require.Equal(t, original, *order)
 }
 
-func TestPrepareOrderCardContractDoesNotMutateOnLegacyValidationFailure(t *testing.T) {
+func TestPrepareOrderCardContractRejectsHistoricalProductTypeWithoutMutation(t *testing.T) {
 	order := &models.Order{
 		ProductType: "month", CardUsageType: "invalid", TimeValue: 30,
 	}
@@ -46,7 +46,7 @@ func TestPrepareOrderCardContractDoesNotMutateOnLegacyValidationFailure(t *testi
 
 	err := PrepareOrderCardContract(order)
 	require.Error(t, err)
-	require.True(t, errors.Is(err, ErrInvalidCardUsageContract))
+	require.True(t, errors.Is(err, ErrInvalidProductCardContract))
 	require.Equal(t, original, *order)
 }
 

@@ -34,7 +34,7 @@ func setupOrderServiceTestDB(t *testing.T) *gorm.DB {
 
 	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&models.App{}, &models.Order{}, &models.Product{}, &models.LicenseUser{}, &models.BalanceLog{}))
+	require.NoError(t, db.AutoMigrate(&models.App{}, &models.Order{}, &models.Product{}, &models.BalanceLog{}))
 	return db
 }
 

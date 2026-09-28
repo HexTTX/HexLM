@@ -62,9 +62,10 @@ func TestScrubPlaintextVerifyCodesIsIdempotentAndSkipsHashedRows(t *testing.T) {
 
 	// 新格式记录：加盐哈希 —— 不应被清空。
 	salt := "0123456789abcdef0123456789abcdef"
+	hashedCode := "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
 	hashedEmail := models.EmailLog{
 		AppID: "app-1", ToUserID: "u2", ToEmail: "b@x.com", Subject: "s",
-		VerifyCode: models.HashAnswer("333333", salt), VerifyCodeSalt: salt,
+		VerifyCode: hashedCode, VerifyCodeSalt: salt,
 		VerifyCodeExpiresAt: &expiresAt, Status: models.EmailStatusSuccess, CreatedAt: now,
 	}
 	require.NoError(t, db.Create(&hashedEmail).Error)
@@ -81,12 +82,12 @@ func TestScrubPlaintextVerifyCodesIsIdempotentAndSkipsHashedRows(t *testing.T) {
 
 	var gotHashed models.EmailLog
 	require.NoError(t, db.Where("log_id = ?", hashedEmail.LogID).First(&gotHashed).Error)
-	require.Equal(t, models.HashAnswer("333333", salt), gotHashed.VerifyCode, "hashed code must be preserved")
+	require.Equal(t, hashedCode, gotHashed.VerifyCode, "hashed code must be preserved")
 	require.Equal(t, salt, gotHashed.VerifyCodeSalt)
 
 	// 再次执行应为 no-op（无遗留明文行）。
 	require.NoError(t, scrubPlaintextVerifyCodes())
-	require.Equal(t, models.HashAnswer("333333", salt), gotHashed.VerifyCode)
+	require.Equal(t, hashedCode, gotHashed.VerifyCode)
 }
 
 func TestMigrateSensitiveCredentialStorageEncryptsLegacySystemCredentialsIdempotently(t *testing.T) {

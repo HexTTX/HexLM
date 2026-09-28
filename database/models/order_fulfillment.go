@@ -42,7 +42,7 @@ type OrderFulfillment struct {
 	AppID         string  `gorm:"index:idx_order_fulfillment_app;not null;type:varchar(36);column:app_id" json:"app_id"`
 	OrderID       string  `gorm:"uniqueIndex:idx_order_fulfillment_order;not null;type:varchar(36);column:order_id" json:"order_id"`
 	OrderNo       string  `gorm:"size:32;not null;index:idx_order_fulfillment_order_no;column:order_no" json:"order_no"`
-	CardID        *string `gorm:"uniqueIndex:idx_order_fulfillment_card;type:varchar(36);column:card_id" json:"card_id,omitempty"`
+	RedeemCodeID  *string `gorm:"uniqueIndex:idx_order_fulfillment_redeem_code;type:varchar(36);column:redeem_code_id" json:"redeem_code_id,omitempty"`
 
 	Status       string `gorm:"size:20;not null;default:'pending';index:idx_order_fulfillment_status;column:status" json:"status"`
 	ReviewReason string `gorm:"size:255;not null;default:'';column:review_reason" json:"review_reason,omitempty"`

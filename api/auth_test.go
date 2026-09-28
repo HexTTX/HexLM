@@ -92,7 +92,6 @@ func setupAuthTestEnv(t *testing.T) *authTestEnv {
 	require.NoError(t, db.AutoMigrate(
 		&models.App{},
 		&models.User{},
-		&models.LicenseUser{},
 		&models.Session{},
 		&models.SystemConfig{},
 		&models.Agent{},
@@ -406,49 +405,6 @@ func TestUpdateProfileRejectsAgentPasswordOutsidePolicy(t *testing.T) {
 	var agent models.Agent
 	require.NoError(t, env.db.Where("agent_id = ?", "agent-profile-weak-password").First(&agent).Error)
 	require.NoError(t, bcrypt.CompareHashAndPassword([]byte(agent.PasswordHash), []byte("Agent123")))
-}
-
-// ========== 应用隔离测试 ==========
-
-func TestAppIsolation(t *testing.T) {
-	env := setupAuthTestEnv(t)
-
-	// 为 app1 创建用户
-	passwordHash, _ := bcrypt.GenerateFromPassword([]byte("User123"), bcrypt.DefaultCost)
-	user1 := models.LicenseUser{
-		UserID:       "user-app1-001",
-		AppID:        env.app1.AppID,
-		Username:     "testuser",
-		PasswordHash: string(passwordHash),
-		Status:       models.UserStatusActive,
-	}
-	require.NoError(t, env.db.Create(&user1).Error)
-
-	// 为 app2 创建同名用户
-	user2 := models.LicenseUser{
-		UserID:       "user-app2-001",
-		AppID:        env.app2.AppID,
-		Username:     "testuser",
-		PasswordHash: string(passwordHash),
-		Status:       models.UserStatusActive,
-	}
-	require.NoError(t, env.db.Create(&user2).Error)
-
-	// 验证两个应用有独立的用户
-	var count int64
-	env.db.Model(&models.LicenseUser{}).Where("username = ?", "testuser").Count(&count)
-	assert.Equal(t, int64(2), count)
-
-	// 验证应用隔离查询
-	var app1Users []models.LicenseUser
-	env.db.Where("app_id = ?", env.app1.AppID).Find(&app1Users)
-	assert.Len(t, app1Users, 1)
-	assert.Equal(t, "user-app1-001", app1Users[0].UserID)
-
-	var app2Users []models.LicenseUser
-	env.db.Where("app_id = ?", env.app2.AppID).Find(&app2Users)
-	assert.Len(t, app2Users, 1)
-	assert.Equal(t, "user-app2-001", app2Users[0].UserID)
 }
 
 // ========== JWT Token 验证测试 ==========

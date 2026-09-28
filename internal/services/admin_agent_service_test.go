@@ -38,10 +38,7 @@ func setupAdminAgentServiceTestDB(t *testing.T) *gorm.DB {
 	require.NoError(t, db.AutoMigrate(
 		&models.User{},
 		&models.Agent{},
-		&models.AgentAuditRecord{},
 		&models.SupplyOrder{},
-		&models.Card{},
-		&models.LicenseUser{},
 		&models.OperationLog{},
 		&models.BalanceLog{},
 		&models.SalesRecord{},

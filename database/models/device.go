@@ -20,59 +20,6 @@ import (
 	"time"
 )
 
-// Device 设备信息
-type Device struct {
-	DeviceID string `gorm:"primaryKey;type:varchar(128);column:device_id" json:"id"`
-	AppID    string `gorm:"not null;type:varchar(36);column:app_id;index" json:"app_id"`
-
-	// 设备基本信息
-	DeviceType     string `gorm:"size:20;column:device_type" json:"device_type"`
-	DeviceBrand    string `gorm:"size:50;column:device_brand" json:"device_brand"`
-	DeviceModel    string `gorm:"size:100;column:device_model" json:"device_model"`
-	OSName         string `gorm:"size:50;column:os_name" json:"os_name"`
-	OSVersion      string `gorm:"size:50;column:os_version" json:"os_version"`
-	BrowserName    string `gorm:"size:50;column:browser_name" json:"browser_name"`
-	BrowserVersion string `gorm:"size:50;column:browser_version" json:"browser_version"`
-
-	// 设备指纹
-	Fingerprint string `gorm:"size:64;column:fingerprint;index" json:"fingerprint"`
-
-	// 统计信息
-	FirstSeenAt time.Time `gorm:"not null;column:first_seen_at" json:"first_seen_at"`
-	LastSeenAt  time.Time `gorm:"not null;column:last_seen_at;index" json:"last_seen_at"`
-	UserCount   int       `gorm:"default:0;column:user_count" json:"user_count"`
-
-	// 状态
-	Status string `gorm:"size:20;default:'normal';column:status;index" json:"status"`
-
-	// 备注
-	Remark string `gorm:"size:500;column:remark" json:"remark"`
-
-	// 时间戳
-	CreatedAt time.Time `gorm:"column:created_at" json:"created_at"`
-	UpdatedAt time.Time `gorm:"column:updated_at" json:"updated_at"`
-}
-
-// TableName 指定表名
-func (Device) TableName() string {
-	return "devices"
-}
-
-// DeviceType 设备类型枚举
-const (
-	DeviceTypeMobile  = "mobile"
-	DeviceTypeDesktop = "desktop"
-	DeviceTypeLaptop  = "laptop"
-	DeviceTypeTablet  = "tablet"
-)
-
-// DeviceStatus 设备状态枚举
-const (
-	DeviceStatusNormal      = "normal"
-	DeviceStatusBlacklisted = "blacklisted"
-	DeviceStatusSuspicious  = "suspicious"
-)
-
 // DeviceBlacklist 设备黑名单
 type DeviceBlacklist struct {
 	BlacklistID string `gorm:"primaryKey;type:varchar(36);column:blacklist_id" json:"blacklist_id"`
