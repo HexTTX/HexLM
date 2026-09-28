@@ -66,6 +66,7 @@ vi.mock('vue-router', () => ({
 
 vi.mock('@/components/ui/dialog', () => ({
   Dialog: { props: ['open'], template: '<div v-if="open"><slot /></div>' },
+  DialogClose: { template: '<button type="button"><slot /></button>' },
   DialogContent: { template: '<div><slot /></div>' },
   DialogDescription: { template: '<div><slot /></div>' },
   DialogHeader: { template: '<div><slot /></div>' },
@@ -648,16 +649,15 @@ describe('CloudPush', () => {
 
     const createDialog = document.body
     const content = createDialog.querySelector('[data-testid="cloud-push-create-content"]')
+    const desktopForm = createDialog.querySelector('[data-testid="cloud-push-desktop-form"]')
     const primaryGrid = createDialog.querySelector('[data-testid="cloud-push-desktop-primary-grid"]')
     const dataToggle = createDialog.querySelector<HTMLButtonElement>('[data-testid="cloud-push-desktop-data-toggle"]')
     const scheduleToggle = createDialog.querySelector<HTMLButtonElement>('[data-testid="cloud-push-desktop-schedule-toggle"]')
 
-    expect(Array.from(content?.classList ?? [])).toEqual(expect.arrayContaining(['sm:max-w-[760px]', 'sm:gap-3']))
-    expect(Array.from(primaryGrid?.classList ?? [])).toEqual(expect.arrayContaining([
-      'grid-cols-[minmax(0,1fr)_140px_160px]',
-      'border-t',
-      'pt-3'
-    ]))
+    expect(Array.from(content?.classList ?? [])).toEqual(expect.arrayContaining(['sm:max-w-[760px]', 'sm:gap-2']))
+    expect(Array.from(desktopForm?.classList ?? [])).toEqual(expect.arrayContaining(['divide-y', 'border-y']))
+    expect(Array.from(primaryGrid?.classList ?? [])).toContain('grid-cols-[minmax(0,1fr)_140px_160px]')
+    expect(createDialog.querySelector('[data-testid="cloud-push-create-close"]')).not.toBeNull()
     expect(createDialog.querySelector('[data-testid="cloud-push-desktop-data-field"]')).toBeNull()
     expect(createDialog.querySelector('[data-testid="cloud-push-desktop-schedule-field"]')).toBeNull()
 

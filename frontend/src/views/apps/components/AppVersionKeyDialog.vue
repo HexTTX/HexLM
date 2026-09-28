@@ -16,7 +16,8 @@
 
 <script setup lang="ts">
 import { Button, TooltipButton } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import DialogHeaderRow from '@/components/DialogHeaderRow.vue';
+import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Copy, Key, Shuffle } from 'lucide-vue-next';
@@ -41,13 +42,8 @@ const emit = defineEmits<Emits>();
 
 <template>
     <Dialog :open="props.open" @update:open="emit('update:open', $event)">
-        <DialogContent class="max-w-[520px]">
-            <DialogHeader>
-                <DialogTitle class="flex items-center">
-                    <Key class="w-5 h-5 mr-2 text-primary" />
-                    编辑版本密钥
-                </DialogTitle>
-            </DialogHeader>
+        <DialogContent :show-close="false" class="max-w-[520px]">
+            <DialogHeaderRow test-id="app-version-key" :icon="Key" title="编辑版本密钥" description="设置客户端请求使用的版本密钥" class="pr-1" />
             <div class="max-h-[72vh] space-y-3 overflow-y-auto pr-1">
                 <div class="rounded-lg border border-border/60 bg-muted/10 p-3 text-sm text-muted-foreground">
                     <div class="flex items-start justify-between gap-3">
@@ -66,14 +62,14 @@ const emit = defineEmits<Emits>();
                                 id="app-version-key"
                                 :model-value="props.modelValue"
                                 placeholder="输入版本密钥"
-                                :class="['h-9 min-w-0 flex-1 rounded-md font-mono', props.inputClass]"
+                                :class="['h-9 min-w-0 flex-1 rounded-md font-mono sm:h-8', props.inputClass]"
                                 @update:model-value="emit('update:model-value', String($event))"
                             />
                             <TooltipButton
                                 label="随机生成"
                                 variant="outline"
                                 size="icon"
-                                class="h-9 w-9 shrink-0"
+                                class="h-9 w-9 shrink-0 sm:h-8 sm:w-8"
                                 @click="emit('randomize')"
                             >
                                 <Shuffle class="h-4 w-4" />
@@ -82,7 +78,7 @@ const emit = defineEmits<Emits>();
                                 label="复制密钥"
                                 variant="outline"
                                 size="icon"
-                                class="h-9 w-9 shrink-0"
+                                class="h-9 w-9 shrink-0 sm:h-8 sm:w-8"
                                 :disabled="!props.modelValue"
                                 @click="emit('copy', props.modelValue)"
                             >
@@ -92,8 +88,8 @@ const emit = defineEmits<Emits>();
                     </div>
                 </div>
                 <div class="flex flex-row-reverse justify-start gap-2 pt-1 sm:flex-row sm:justify-end">
-                    <Button variant="outline" size="sm" @click="emit('update:open', false)">取消</Button>
-                    <Button size="sm" @click="emit('save')">确认</Button>
+                    <Button variant="outline" class="sm:h-8 sm:px-3 sm:py-0" @click="emit('update:open', false)">取消</Button>
+                    <Button class="sm:h-8 sm:px-3 sm:py-0" @click="emit('save')">确认</Button>
                 </div>
             </div>
         </DialogContent>

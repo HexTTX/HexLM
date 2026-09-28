@@ -622,7 +622,7 @@ watch(() => props.channelId, (id) => {
                 <TooltipButton data-testid="payment-channel-edit-save-button" label="保存配置" @click="saveChannel" :disabled="saving" size="sm"
                     class="h-9 w-9 px-0 text-xs font-bold shadow-md transition-all duration-200 bg-primary text-primary-foreground hover:bg-primary/90 hover:shadow-lg hover:shadow-primary/20 sm:w-auto sm:px-6">
                     <Loader2 v-if="saving" class="mr-0 h-3.5 w-3.5 animate-spin sm:mr-1.5" />
-                    <Save v-else class="mr-0 h-3.5 w-3.5 sm:mr-1.5" />
+                    <Save v-else class="h-3.5 w-3.5 sm:hidden" />
                     <span class="hidden sm:inline">保存配置</span>
                 </TooltipButton>
             </div>

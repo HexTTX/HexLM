@@ -62,6 +62,7 @@ vi.mock('@/composables/useModuleGate', () => ({
 
 vi.mock('@/components/ui/dialog', () => ({
   Dialog: { props: ['open'], template: '<div v-if="open"><slot /></div>' },
+  DialogClose: { template: '<button type="button"><slot /></button>' },
   DialogContent: { template: '<div role="dialog"><slot /></div>' },
   DialogDescription: { template: '<div><slot /></div>' },
   DialogHeader: { template: '<div><slot /></div>' },
@@ -540,6 +541,11 @@ describe('CloudFunctions', () => {
     await flushPromises()
 
     expect(wrapper.get('[data-testid="cloud-function-edit-description"]').classes()).toContain('max-sm:hidden')
+    const editHeader = wrapper.get('[data-testid="cloud-function-edit-header"]')
+    expect(editHeader.classes()).toEqual(expect.arrayContaining(['flex-row', 'justify-between', 'items-center']))
+    expect(editHeader.find('[data-testid="cloud-function-edit-close"]').exists()).toBe(true)
+    expect(wrapper.get('[role="dialog"]').attributes('show-close')).toBe('false')
+    expect(wrapper.get('[data-testid="cloud-function-edit-description"]').classes()).toEqual(expect.arrayContaining(['text-xs', 'whitespace-nowrap']))
     expect(wrapper.get('[data-testid="cloud-function-edit-basic-panel"]').classes()).toContain('max-sm:p-3')
     expect(wrapper.get('[data-testid="cloud-function-edit-runtime-panel"]').classes()).toContain('max-sm:p-3')
     expect(wrapper.get('[data-testid="cloud-function-edit-basic-fields"]').classes()).toContain('sm:grid-cols-2')

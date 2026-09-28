@@ -25,6 +25,7 @@ import FilterTabs from '@/components/FilterTabs.vue';
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
+import DialogHeaderRow from '@/components/DialogHeaderRow.vue';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import {
@@ -35,7 +36,7 @@ import {
     TooltipDropdownMenuTriggerButton,
 } from '@/components/ui/dropdown-menu';
 import {
-    Sliders, Plus, Edit, Trash2, Save, Copy, RefreshCw,
+    Sliders, Plus, Edit, Trash2, Copy, RefreshCw,
     Lightbulb, HelpCircle, ChevronLeft, ChevronRight, FileJson, MoreHorizontal
 } from 'lucide-vue-next';
 import { cn } from '@/lib/utils';
@@ -783,26 +784,20 @@ onUnmounted(() => {
 
     <!-- 编辑配置弹窗 -->
     <Dialog :open="editDialogOpen" @update:open="v => editDialogOpen = v">
-        <DialogContent class="max-w-[620px] sm:max-w-[660px] sm:px-6 sm:py-5">
-            <DialogHeader class="max-sm:-mb-1 sm:border-b sm:pb-3">
-                <DialogTitle class="flex items-center">
-                    <Sliders class="w-5 h-5 mr-2 text-primary" />
-                    {{ isNewConfig ? '添加配置' : '编辑配置' }}
-                </DialogTitle>
-                <DialogDescription data-testid="cloud-config-edit-description" class="sr-only">设置配置键名、数据类型和值</DialogDescription>
-            </DialogHeader>
-            <div data-testid="cloud-config-edit-form" class="max-h-[72vh] space-y-3 overflow-y-auto pr-1 max-sm:space-y-2 sm:space-y-0 sm:divide-y sm:divide-border">
-                <div data-testid="cloud-config-edit-basic-panel" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 max-sm:p-3 sm:rounded-none sm:border-0 sm:bg-transparent sm:p-0 sm:pb-3">
+        <DialogContent :show-close="false" class="max-w-[620px] sm:max-w-[660px] sm:gap-2 sm:px-6 sm:py-5">
+            <DialogHeaderRow test-id="cloud-config-edit" :icon="Sliders" :title="isNewConfig ? '添加配置' : '编辑配置'" description="设置配置键名、数据类型和值" class="pr-1" />
+            <div data-testid="cloud-config-edit-form" class="max-h-[72vh] space-y-3 overflow-y-auto pr-1 max-sm:space-y-2 sm:space-y-0 sm:divide-y sm:divide-border/60 sm:border-y sm:border-border/60">
+                <div data-testid="cloud-config-edit-basic-panel" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 max-sm:p-3 sm:rounded-none sm:border-0 sm:bg-transparent sm:px-0 sm:py-2">
                     <div data-testid="cloud-config-edit-basic-layout" class="space-y-3 sm:grid sm:grid-cols-[1.35fr_1fr] sm:gap-3 sm:space-y-0">
                         <div class="space-y-1.5">
                             <Label for="cloud-config-key" class="block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100">配置键名</Label>
-                            <Input id="cloud-config-key" v-model="editingConfig.key" :class="['h-9 w-full min-w-0 rounded-md font-mono', dialogInputClass]" placeholder="如: app_name" :disabled="!isNewConfig" />
+                            <Input id="cloud-config-key" v-model="editingConfig.key" :class="['h-9 w-full min-w-0 rounded-md sm:h-8 font-mono', dialogInputClass]" placeholder="如: app_name" :disabled="!isNewConfig" />
                         </div>
                         <div data-testid="cloud-config-edit-basic-fields" class="grid grid-cols-2 gap-2">
                             <div class="space-y-1.5">
                                 <Label id="cloud-config-type-label" for="cloud-config-type" class="block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100">数据类型</Label>
                                 <Select id="cloud-config-type" v-model="editingConfig.type">
-                                    <SelectTrigger id="cloud-config-type-trigger" aria-labelledby="cloud-config-type-label" :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]"><SelectValue /></SelectTrigger>
+                                    <SelectTrigger id="cloud-config-type-trigger" aria-labelledby="cloud-config-type-label" :class="['h-9 w-full min-w-0 sm:h-8 sm:py-0', dialogSelectTriggerClass]"><SelectValue /></SelectTrigger>
                                     <SelectContent>
                                         <SelectItem value="string">字符串</SelectItem>
                                         <SelectItem value="number">数字</SelectItem>
@@ -814,7 +809,7 @@ onUnmounted(() => {
                             <div class="space-y-1.5">
                                 <Label id="cloud-config-status-label" for="cloud-config-status" class="block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100">配置状态</Label>
                                 <Select id="cloud-config-status" v-model="editingConfig.status">
-                                    <SelectTrigger id="cloud-config-status-trigger" aria-labelledby="cloud-config-status-label" :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]"><SelectValue /></SelectTrigger>
+                                    <SelectTrigger id="cloud-config-status-trigger" aria-labelledby="cloud-config-status-label" :class="['h-9 w-full min-w-0 sm:h-8 sm:py-0', dialogSelectTriggerClass]"><SelectValue /></SelectTrigger>
                                     <SelectContent>
                                         <SelectItem value="active">启用</SelectItem>
                                         <SelectItem value="inactive">停用</SelectItem>
@@ -825,26 +820,24 @@ onUnmounted(() => {
                     </div>
                 </div>
 
-                <div data-testid="cloud-config-edit-content-panel" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 max-sm:p-3 sm:rounded-none sm:border-0 sm:bg-transparent sm:p-0 sm:pt-3">
+                <div data-testid="cloud-config-edit-content-panel" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 max-sm:p-3 sm:rounded-none sm:border-0 sm:bg-transparent sm:px-0 sm:py-2">
                     <div data-testid="cloud-config-edit-content-layout" class="space-y-3 sm:grid sm:grid-cols-2 sm:gap-3 sm:space-y-0">
                         <div :class="cn('space-y-1.5', editingConfig.type === 'json' && 'sm:col-span-2')">
                             <Label for="cloud-config-value" class="block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100">配置值</Label>
                             <Textarea v-if="editingConfig.type === 'json'" id="cloud-config-value" v-model="editingConfig.value" rows="4" :class="['w-full min-w-0 rounded-md font-mono text-sm', dialogTextareaClass]" placeholder='{"key": "value"}' />
-                            <Input v-else-if="editingConfig.type === 'boolean'" id="cloud-config-value" v-model="editingConfig.value" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" placeholder="true 或 false" />
-                            <Input v-else id="cloud-config-value" v-model="editingConfig.value" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" :type="editingConfig.type === 'number' ? 'number' : 'text'" />
+                            <Input v-else-if="editingConfig.type === 'boolean'" id="cloud-config-value" v-model="editingConfig.value" :class="['h-9 w-full min-w-0 rounded-md sm:h-8', dialogInputClass]" placeholder="true 或 false" />
+                            <Input v-else id="cloud-config-value" v-model="editingConfig.value" :class="['h-9 w-full min-w-0 rounded-md sm:h-8', dialogInputClass]" :type="editingConfig.type === 'number' ? 'number' : 'text'" />
                         </div>
                         <div :class="cn('space-y-1.5', editingConfig.type === 'json' && 'sm:col-span-2')">
                             <Label for="cloud-config-description" class="block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100">描述说明</Label>
-                            <Input id="cloud-config-description" v-model="editingConfig.description" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" placeholder="配置项用途说明..." />
+                            <Input id="cloud-config-description" v-model="editingConfig.description" :class="['h-9 w-full min-w-0 rounded-md sm:h-8', dialogInputClass]" placeholder="配置项用途说明..." />
                         </div>
                     </div>
                 </div>
             </div>
-            <DialogFooter class="sm:border-t sm:pt-3">
-                <Button variant="outline" @click="editDialogOpen = false">取消</Button>
-                <Button @click="saveConfig">
-                    <Save class="w-4 h-4 mr-1.5" /> 保存
-                </Button>
+            <DialogFooter>
+                <Button variant="outline" class="sm:h-8 sm:px-3 sm:py-0" @click="editDialogOpen = false">取消</Button>
+                <Button class="sm:h-8 sm:px-3 sm:py-0" @click="saveConfig">保存</Button>
             </DialogFooter>
         </DialogContent>
     </Dialog>

@@ -21,10 +21,11 @@ import { useUserStore } from '@/stores/user';
 import { useAppStore } from '@/stores/app';
 import { authApi } from '@/lib/axios';
 import { getErrorMessage, getErrorStatus } from '@/utils/errors';
-import { accountPasswordMaxLength, accountPasswordPolicyHint, validateAccountPassword } from '@/utils/passwordPolicy';
+import { accountPasswordMaxLength, accountPasswordPolicyHint, accountPasswordPolicyHintShort, validateAccountPassword } from '@/utils/passwordPolicy';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogFooter } from '@/components/ui/dialog';
+import DialogHeaderRow from '@/components/DialogHeaderRow.vue';
 import { Hexagon, Loader2, User, Lock, Sparkles, Shield, Sun, Moon } from 'lucide-vue-next';
 import { getApiBaseUrl } from '@/config/api';
 import { usePublicEntryTheme } from '@/composables/usePublicEntryTheme';
@@ -500,14 +501,9 @@ const submitForcePasswordChange = async () => {
     </div>
 
     <Dialog :open="forcePasswordDialogOpen" @update:open="updateForcePasswordDialogOpen">
-      <DialogContent class="max-w-md">
+      <DialogContent :show-close="false" class="max-w-md">
         <div data-testid="force-password-change-dialog">
-          <DialogHeader>
-            <DialogTitle>必须修改密码</DialogTitle>
-            <DialogDescription>
-              管理员已要求此账户在继续使用前更新登录密码。
-            </DialogDescription>
-          </DialogHeader>
+          <DialogHeaderRow test-id="force-password-change" :icon="Lock" title="必须修改密码" description="管理员要求先更新登录密码再继续" />
           <div class="mt-4 space-y-3">
             <div class="space-y-2">
               <label class="text-sm font-medium text-slate-700 dark:text-slate-200" for="force-password-change-old">当前密码</label>
@@ -518,12 +514,16 @@ const submitForcePasswordChange = async () => {
                 autocomplete="current-password"
                 placeholder="请输入当前密码"
                 data-testid="force-password-change-old"
+                class="sm:h-8"
               />
             </div>
             <div class="space-y-2">
               <div class="flex items-center justify-between gap-3">
-                <label class="text-sm font-medium text-slate-700 dark:text-slate-200" for="force-password-change-new">新密码</label>
-                <span class="text-xs text-muted-foreground">{{ accountPasswordPolicyHint }}</span>
+                <label class="shrink-0 whitespace-nowrap text-sm font-medium text-slate-700 dark:text-slate-200" for="force-password-change-new">新密码</label>
+                <span class="text-xs text-muted-foreground">
+                  <span class="sm:hidden">{{ accountPasswordPolicyHintShort }}</span>
+                  <span class="hidden sm:inline">{{ accountPasswordPolicyHint }}</span>
+                </span>
               </div>
               <Input
                 id="force-password-change-new"
@@ -532,6 +532,7 @@ const submitForcePasswordChange = async () => {
                 autocomplete="new-password"
                 :maxlength="accountPasswordMaxLength"
                 data-testid="force-password-change-new"
+                class="sm:h-8"
               />
             </div>
             <div class="space-y-2">
@@ -544,6 +545,7 @@ const submitForcePasswordChange = async () => {
                 :maxlength="accountPasswordMaxLength"
                 placeholder="请再次输入新密码"
                 data-testid="force-password-change-confirm"
+                class="sm:h-8"
               />
             </div>
             <p v-if="forcePasswordError" class="text-sm text-destructive">{{ forcePasswordError }}</p>
@@ -551,7 +553,7 @@ const submitForcePasswordChange = async () => {
           <DialogFooter class="mt-5">
             <Button
               :disabled="forcePasswordSaving"
-              class="w-full"
+              class="w-full sm:h-8 sm:px-3 sm:py-0"
               data-testid="force-password-change-submit"
               @click="submitForcePasswordChange"
             >

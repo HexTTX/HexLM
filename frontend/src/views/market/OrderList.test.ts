@@ -685,7 +685,7 @@ describe('OrderList', () => {
     expect(deliveredRow.text()).toContain('卡未兑')
     expect(deliveredRow.text()).not.toContain('查看商城卡密')
     await rowButton(deliveredRow, '查看卡密批次').trigger('click')
-    expect(routerMocks.push).toHaveBeenCalledWith('/license/cards/order-3')
+    expect(routerMocks.push).toHaveBeenCalledWith({ path: '/license/cards', query: { batch: 'order-3' } })
     expect(mockedApiPost).not.toHaveBeenCalledWith(expect.stringContaining('/reveal'), expect.anything())
   })
 

@@ -66,6 +66,7 @@ vi.mock('@/composables/useModuleGate', () => ({
 
 vi.mock('@/components/ui/dialog', () => ({
   Dialog: { props: ['open'], template: '<div v-if="open"><slot /></div>' },
+  DialogClose: { template: '<button type="button"><slot /></button>' },
   DialogContent: { template: '<div><slot /></div>' },
   DialogDescription: { template: '<div><slot /></div>' },
   DialogHeader: { template: '<div><slot /></div>' },
@@ -679,8 +680,9 @@ describe('CloudStorage', () => {
     const formGrid = editDialog.querySelector('[data-testid="cloud-storage-edit-form-grid"]')
     const footer = editDialog.querySelector('[data-testid="cloud-storage-edit-footer"]')
 
-    expect(Array.from(editContent?.classList ?? [])).toEqual(expect.arrayContaining(['sm:max-w-[560px]', 'sm:gap-3']))
-    expect(Array.from(description?.classList ?? [])).toContain('max-sm:hidden')
+    expect(Array.from(editContent?.classList ?? [])).toEqual(expect.arrayContaining(['sm:max-w-[560px]', 'sm:gap-2']))
+    expect(Array.from(description?.classList ?? [])).toEqual(expect.arrayContaining(['max-sm:hidden', 'text-xs', 'whitespace-nowrap']))
+    expect(editDialog.querySelector('[data-testid="cloud-storage-edit-close"]')).not.toBeNull()
     expect(Array.from(formSection?.classList ?? [])).toEqual(expect.arrayContaining([
       'rounded-lg',
       'border',
@@ -689,15 +691,13 @@ describe('CloudStorage', () => {
       'pt-3',
       'sm:rounded-none',
       'sm:border-x-0',
-      'sm:border-b-0',
-      'sm:border-t',
+      'sm:border-y',
       'sm:bg-transparent',
       'sm:px-0',
-      'sm:pb-0',
-      'sm:pt-3'
+      'sm:py-2'
     ]))
     expect(Array.from(formGrid?.classList ?? [])).toEqual(expect.arrayContaining(['sm:grid-cols-[minmax(0,1fr)_160px]', 'sm:gap-3']))
-    expect(Array.from(footer?.classList ?? [])).toContain('sm:pt-0')
+    expect(footer).not.toBeNull()
     expect(editDialog.querySelector('[data-testid="cloud-storage-edit-section-label"]')).toBeNull()
     expect(editDialog.querySelector('label[for="cloud-storage-edit-name"]')?.textContent).toContain('文件名称')
     expect(editDialog.querySelector('#cloud-storage-edit-name')).not.toBeNull()

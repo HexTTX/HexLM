@@ -19,11 +19,10 @@ import { toRef } from "vue";
 import {
     Dialog,
     DialogContent,
-    DialogDescription,
     DialogFooter,
-    DialogHeader,
-    DialogTitle,
 } from "@/components/ui/dialog";
+import DialogHeaderRow from "@/components/DialogHeaderRow.vue";
+import { SlidersHorizontal } from "lucide-vue-next";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
@@ -81,15 +80,16 @@ const slackAdvancedConfigFields: {
 <template>
     <Dialog :open="open" @update:open="emit('update:open', $event)">
         <DialogContent
+            :show-close="false"
             class="max-w-2xl"
             data-testid="webhook-slack-advanced-dialog"
         >
-            <DialogHeader>
-                <DialogTitle>Slack 更多配置</DialogTitle>
-                <DialogDescription>
-                    频道、机器人展示和附件颜色；不填写时使用 Slack 默认行为。
-                </DialogDescription>
-            </DialogHeader>
+            <DialogHeaderRow
+                test-id="webhook-slack-advanced"
+                :icon="SlidersHorizontal"
+                title="Slack 更多配置"
+                description="频道、机器人展示和附件颜色；不填写时使用 Slack 默认行为"
+            />
 
             <div class="grid gap-3 md:grid-cols-2">
                 <div
@@ -107,7 +107,7 @@ const slackAdvancedConfigFields: {
                         :model-value="String(config[field.key] ?? '')"
                         :id="`webhook-slack-advanced-${fieldIndex}`"
                         :name="`hexlm-slack-advanced-${fieldIndex}`"
-                        class="h-8 min-w-0 bg-card/50 pl-3.5 text-xs"
+                        class="h-9 min-w-0 bg-card/50 pl-3.5 text-xs sm:h-8"
                         :type="field.kind"
                         autocomplete="off"
                         :placeholder="field.placeholder"
@@ -120,8 +120,7 @@ const slackAdvancedConfigFields: {
             <DialogFooter>
                 <Button
                     type="button"
-                    size="sm"
-                    class="h-8 px-3 text-xs"
+                    class="sm:h-8 sm:px-3 sm:py-0"
                     data-testid="webhook-slack-advanced-confirm-button"
                     @click="emit('update:open', false)"
                 >

@@ -27,6 +27,7 @@ import FilterTabs from '@/components/FilterTabs.vue';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
+import DialogHeaderRow from '@/components/DialogHeaderRow.vue';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import {
     Users, Plus, Edit, Trash2, Eye, MoreHorizontal, TrendingUp,
@@ -691,52 +692,47 @@ const showHelp = () => {
 
     <!-- 编辑代理商弹窗 -->
     <Dialog :open="editDialogOpen" @update:open="v => editDialogOpen = v">
-        <DialogContent data-testid="agent-edit-dialog" class="max-w-[620px] max-sm:grid-rows-[auto_minmax(0,1fr)_auto] max-sm:gap-3 max-sm:overflow-hidden max-sm:p-3 sm:max-w-[560px] sm:gap-3">
-            <DialogHeader data-testid="agent-edit-header" class="-mb-1 sm:mb-0">
-                <DialogTitle class="flex items-center">
-                    <Users class="w-5 h-5 mr-2 text-primary" />
-                    {{ isNewAgent ? '添加代理商' : '编辑代理商' }}
-                </DialogTitle>
-            </DialogHeader>
-            <div data-testid="agent-edit-scroll-area" class="max-h-[72vh] min-h-0 space-y-3 overflow-y-auto pr-1 max-sm:max-h-none max-sm:space-y-2 sm:max-h-[60vh] sm:space-y-2">
-                <div data-testid="agent-edit-basic-panel" class="rounded-lg border border-border/60 bg-muted/10 p-3 sm:rounded-none sm:border-0 sm:bg-transparent sm:p-0">
+        <DialogContent data-testid="agent-edit-dialog" :show-close="false" class="max-w-[620px] max-sm:grid-rows-[auto_minmax(0,1fr)_auto] max-sm:gap-3 max-sm:overflow-hidden max-sm:p-3 sm:max-w-[560px] sm:gap-2">
+            <DialogHeaderRow test-id="agent-edit" :icon="Users" :title="isNewAgent ? '添加代理商' : '编辑代理商'" description="设置代理商资料、登录账号和授权应用" class="pr-1" />
+            <div data-testid="agent-edit-scroll-area" class="max-h-[72vh] min-h-0 space-y-3 overflow-y-auto pr-1 max-sm:max-h-none max-sm:space-y-2 sm:max-h-[60vh] sm:space-y-0 sm:divide-y sm:divide-border/60 sm:border-y sm:border-border/60">
+                <div data-testid="agent-edit-basic-panel" class="rounded-lg border border-border/60 bg-muted/10 p-3 sm:rounded-none sm:border-0 sm:bg-transparent sm:px-0 sm:py-2">
                     <div data-testid="agent-edit-basic-fields" class="grid grid-cols-2 gap-2 sm:grid-cols-2">
                         <div class="space-y-1.5">
                             <Label id="agent-name-label" for="agent-name" class="block text-xs font-bold opacity-70 uppercase">代理名称</Label>
-                            <Input id="agent-name" v-model="editingAgent.name" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" placeholder="代理商名称" />
+                            <Input id="agent-name" v-model="editingAgent.name" :class="['h-9 w-full min-w-0 rounded-md sm:h-8', dialogInputClass]" placeholder="代理商名称" />
                         </div>
                         <div class="space-y-1.5">
                             <Label id="agent-contact-label" for="agent-contact" class="block text-xs font-bold opacity-70 uppercase">联系人</Label>
-                            <Input id="agent-contact" v-model="editingAgent.contact" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" placeholder="联系人姓名" />
+                            <Input id="agent-contact" v-model="editingAgent.contact" :class="['h-9 w-full min-w-0 rounded-md sm:h-8', dialogInputClass]" placeholder="联系人姓名" />
                         </div>
                         <div class="space-y-1.5 max-sm:col-span-2">
                             <Label id="agent-phone-label" for="agent-phone" class="block text-xs font-bold opacity-70 uppercase">联系电话</Label>
-                            <Input id="agent-phone" v-model="editingAgent.phone" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" placeholder="手机号码" />
+                            <Input id="agent-phone" v-model="editingAgent.phone" :class="['h-9 w-full min-w-0 rounded-md sm:h-8', dialogInputClass]" placeholder="手机号码" />
                         </div>
                         <div class="space-y-1.5 max-sm:col-span-2">
                             <Label id="agent-email-label" for="agent-email" class="block text-xs font-bold opacity-70 uppercase">邮箱</Label>
-                            <Input id="agent-email" v-model="editingAgent.email" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" placeholder="电子邮箱" />
+                            <Input id="agent-email" v-model="editingAgent.email" :class="['h-9 w-full min-w-0 rounded-md sm:h-8', dialogInputClass]" placeholder="电子邮箱" />
                         </div>
                     </div>
                 </div>
 
-                <div data-testid="agent-edit-account-panel" class="rounded-lg border border-border/60 bg-muted/10 p-3 sm:rounded-none sm:border-x-0 sm:border-b-0 sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-2">
+                <div data-testid="agent-edit-account-panel" class="rounded-lg border border-border/60 bg-muted/10 p-3 sm:rounded-none sm:border-0 sm:bg-transparent sm:px-0 sm:py-2">
                     <div class="space-y-3">
                         <div class="grid gap-2 sm:grid-cols-2">
                             <div class="space-y-1.5">
                                 <Label id="agent-username-label" for="agent-username" class="block text-xs font-bold opacity-70 uppercase">登录账号</Label>
-                                <Input id="agent-username" v-model="editingAgent.username" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" placeholder="代理登录账号" />
+                                <Input id="agent-username" v-model="editingAgent.username" :class="['h-9 w-full min-w-0 rounded-md sm:h-8', dialogInputClass]" placeholder="代理登录账号" />
                             </div>
                             <div class="space-y-1.5">
                                 <Label id="agent-password-label" for="agent-password" class="block text-xs font-bold opacity-70 uppercase">登录密码</Label>
-                                <Input id="agent-password" v-model="editingAgent.password" type="password" data-testid="agent-password-input" :maxlength="accountPasswordMaxLength" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" :placeholder="isNewAgent ? '' : '留空则不修改'" />
+                                <Input id="agent-password" v-model="editingAgent.password" type="password" data-testid="agent-password-input" :maxlength="accountPasswordMaxLength" :class="['h-9 w-full min-w-0 rounded-md sm:h-8', dialogInputClass]" :placeholder="isNewAgent ? '' : '留空则不修改'" />
                             </div>
                         </div>
                         <div data-testid="agent-edit-account-fields" class="grid grid-cols-2 gap-2 sm:grid-cols-3">
                             <div class="space-y-1.5">
                                 <Label id="agent-level-label" for="agent-level" class="block text-xs font-bold opacity-70 uppercase">代理等级</Label>
                                 <Select id="agent-level" v-model="editingAgent.level">
-                                    <SelectTrigger id="agent-level-trigger" aria-labelledby="agent-level-label" :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]"><SelectValue /></SelectTrigger>
+                                    <SelectTrigger id="agent-level-trigger" aria-labelledby="agent-level-label" :class="['h-9 w-full min-w-0 sm:h-8 sm:py-0', dialogSelectTriggerClass]"><SelectValue /></SelectTrigger>
                                     <SelectContent>
                                         <SelectItem value="gold">金牌代理</SelectItem>
                                         <SelectItem value="silver">银牌代理</SelectItem>
@@ -747,7 +743,7 @@ const showHelp = () => {
                             <div class="space-y-1.5">
                                 <Label id="agent-status-label" for="agent-status" class="block text-xs font-bold opacity-70 uppercase">账号状态</Label>
                                 <Select id="agent-status" v-model="editingAgent.status">
-                                    <SelectTrigger id="agent-status-trigger" aria-labelledby="agent-status-label" :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]"><SelectValue /></SelectTrigger>
+                                    <SelectTrigger id="agent-status-trigger" aria-labelledby="agent-status-label" :class="['h-9 w-full min-w-0 sm:h-8 sm:py-0', dialogSelectTriggerClass]"><SelectValue /></SelectTrigger>
                                     <SelectContent>
                                         <SelectItem value="active">正常</SelectItem>
                                         <SelectItem value="pending">待审核</SelectItem>
@@ -757,13 +753,13 @@ const showHelp = () => {
                             </div>
                             <div class="space-y-1.5 max-sm:col-span-2">
                                 <Label id="agent-commission-label" for="agent-commission" class="block text-xs font-bold opacity-70 uppercase">佣金比例(%)</Label>
-                                <Input id="agent-commission" type="number" v-model.number="editingAgent.commission_rate" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
+                                <Input id="agent-commission" type="number" v-model.number="editingAgent.commission_rate" :class="['h-9 w-full min-w-0 rounded-md sm:h-8', dialogInputClass]" />
                             </div>
                         </div>
                     </div>
                 </div>
 
-                <div class="rounded-lg border border-border/60 bg-muted/10 p-3 sm:rounded-none sm:border-x-0 sm:border-b-0 sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-2">
+                <div class="rounded-lg border border-border/60 bg-muted/10 p-3 sm:rounded-none sm:border-0 sm:bg-transparent sm:px-0 sm:py-2">
                     <div class="mb-3 flex items-center justify-between gap-2">
                         <div id="agent-authorized-apps-label" class="flex items-center text-xs font-bold opacity-70 uppercase">
                             <Package class="mr-1.5 h-3.5 w-3.5" /> 授权应用
@@ -798,8 +794,8 @@ const showHelp = () => {
                 </div>
             </div>
             <DialogFooter data-testid="agent-edit-footer" class="shrink-0 max-sm:flex-row max-sm:justify-between max-sm:gap-3">
-                <Button variant="outline" class="max-sm:order-2 max-sm:flex-1" @click="editDialogOpen = false">取消</Button>
-                <Button class="max-sm:order-1 max-sm:flex-1" @click="saveAgent" :disabled="saving">
+                <Button variant="outline" class="max-sm:order-2 max-sm:flex-1 sm:h-8 sm:px-3 sm:py-0" @click="editDialogOpen = false">取消</Button>
+                <Button class="max-sm:order-1 max-sm:flex-1 sm:h-8 sm:px-3 sm:py-0" @click="saveAgent" :disabled="saving">
                     <Loader2 v-if="saving" class="w-4 h-4 mr-2 animate-spin" />
                     保存
                 </Button>

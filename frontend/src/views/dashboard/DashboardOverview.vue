@@ -23,7 +23,8 @@ import { Button, TooltipButton } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogFooter } from '@/components/ui/dialog';
+import DialogHeaderRow from '@/components/DialogHeaderRow.vue';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import {
     Package, AppWindow, Loader2, Plus, Megaphone, ChevronRight,
@@ -1665,22 +1666,15 @@ const handleDeleteApp = async () => {
 
     <!-- 创建应用弹窗 -->
     <Dialog :open="isCreateDialogOpen" @update:open="v => !createSuccess && (isCreateDialogOpen = v)">
-        <DialogContent :class="cn('max-w-md transition-all duration-300', createSuccess && 'border-green-500 ring-2 ring-green-500/30 success-fade-out')">
-            <DialogHeader>
-                <DialogTitle class="flex items-center">
-                    <Plus class="w-5 h-5 mr-2 text-primary" /> 创建新应用
-                </DialogTitle>
-                <DialogDescription>
-                    填写应用基本信息，AppID 和密钥将在创建后自动生成。
-                </DialogDescription>
-            </DialogHeader>
+        <DialogContent :show-close="false" :class="cn('max-w-md transition-all duration-300', createSuccess && 'border-green-500 ring-2 ring-green-500/30 success-fade-out')">
+            <DialogHeaderRow test-id="dashboard-create-app" :icon="Plus" title="创建新应用" description="填写应用名称，密钥创建后自动生成" />
             <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 py-3">
                 <div class="space-y-4">
                     <div class="space-y-1.5">
                         <Label for="dashboard-create-app-name" class="text-xs font-bold opacity-70 uppercase">应用名称</Label>
                         <div class="flex items-center gap-2">
                             <Input id="dashboard-create-app-name" v-model="newAppForm.name" placeholder="例如：我的应用"
-                                :class="cn(dialogInputClass, 'h-9 min-w-0 flex-1', nameInputShake && 'shake-warning border-yellow-500 ring-2 ring-yellow-500/30')" />
+                                :class="cn(dialogInputClass, 'h-9 min-w-0 flex-1 sm:h-8', nameInputShake && 'shake-warning border-yellow-500 ring-2 ring-yellow-500/30')" />
                             <TooltipProvider>
                                 <Tooltip>
                                     <TooltipTrigger as-child>
@@ -1688,7 +1682,7 @@ const handleDeleteApp = async () => {
                                             type="button"
                                             :aria-label="createPrereleaseVersionTooltip"
                                             :class="cn(
-                                                'inline-flex h-9 shrink-0 items-center gap-2 rounded-md border px-2.5 text-[11px] font-bold uppercase tracking-wide transition-colors',
+                                                'inline-flex h-9 shrink-0 items-center gap-2 rounded-md border px-2.5 text-[11px] font-bold uppercase tracking-wide transition-colors sm:h-8',
                                                 createPrereleaseVersion
                                                     ? 'border-primary/30 bg-primary/10 text-primary hover:bg-primary/15'
                                                     : 'border-border/60 bg-background/70 text-muted-foreground hover:bg-muted/50'
@@ -1721,8 +1715,8 @@ const handleDeleteApp = async () => {
                 </div>
             </div>
             <DialogFooter>
-                <Button variant="outline" @click="isCreateDialogOpen = false" :disabled="createSuccess">取消</Button>
-                <Button @click="handleCreateApp" :disabled="creating || createSuccess">
+                <Button variant="outline" class="sm:h-8 sm:px-3 sm:py-0" @click="isCreateDialogOpen = false" :disabled="createSuccess">取消</Button>
+                <Button class="sm:h-8 sm:px-3 sm:py-0" @click="handleCreateApp" :disabled="creating || createSuccess">
                     <Loader2 v-if="creating" class="w-4 h-4 mr-2 animate-spin" />
                     立即创建
                 </Button>

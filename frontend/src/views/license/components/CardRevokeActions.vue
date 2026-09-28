@@ -43,7 +43,16 @@ function revokeCard(batch: CardBatch, card: CardBatchCard) {
     cardTarget.value = { batch, card };
 }
 
-defineExpose({ revokeBatch, revokeCard });
+// Drops an open confirm when the view it came from goes away, such as the batch dialog closing on
+// browser back. A request in flight finishes on its own.
+function dismiss() {
+    if (processing.value) return;
+    batchTarget.value = null;
+    cardTarget.value = null;
+    confirmText.value = '';
+}
+
+defineExpose({ revokeBatch, revokeCard, dismiss });
 
 async function submit(request: () => Promise<{ data: CardRevokeResult }>, close: () => void) {
     processing.value = true;

@@ -68,6 +68,7 @@ vi.mock('@/composables/useModuleGate', () => ({
 
 vi.mock('@/components/ui/dialog', () => ({
   Dialog: { props: ['open'], template: '<div v-if="open"><slot /></div>' },
+  DialogClose: { template: '<button type="button"><slot /></button>' },
   DialogContent: { template: '<div><slot /></div>' },
   DialogDescription: { template: '<div><slot /></div>' },
   DialogHeader: { template: '<div><slot /></div>' },
@@ -617,7 +618,7 @@ describe('CloudConfig', () => {
     mobileAddButton.click()
     await flushPromises()
 
-    expect(wrapper.get('[data-testid="cloud-config-edit-description"]').classes()).toContain('sr-only')
+    expect(wrapper.get('[data-testid="cloud-config-edit-description"]').classes()).toEqual(expect.arrayContaining(['text-xs', 'whitespace-nowrap', 'max-sm:hidden']))
     expect(wrapper.get('[data-testid="cloud-config-edit-basic-panel"]').classes()).toContain('max-sm:p-3')
     expect(wrapper.get('[data-testid="cloud-config-edit-content-panel"]').classes()).toContain('max-sm:p-3')
     expect(wrapper.get('[data-testid="cloud-config-edit-basic-fields"]').classes()).toContain('grid-cols-2')
@@ -631,13 +632,13 @@ describe('CloudConfig', () => {
     await flushPromises()
 
     expect(wrapper.get('[data-testid="cloud-config-edit-form"]').classes()).toEqual(expect.arrayContaining([
-      'sm:divide-y', 'sm:divide-border'
+      'sm:divide-y', 'sm:border-y'
     ]))
     expect(wrapper.get('[data-testid="cloud-config-edit-basic-panel"]').classes()).toEqual(expect.arrayContaining([
-      'sm:border-0', 'sm:bg-transparent', 'sm:p-0'
+      'sm:border-0', 'sm:bg-transparent', 'sm:px-0', 'sm:py-2'
     ]))
     expect(wrapper.get('[data-testid="cloud-config-edit-content-panel"]').classes()).toEqual(expect.arrayContaining([
-      'sm:border-0', 'sm:bg-transparent', 'sm:p-0'
+      'sm:border-0', 'sm:bg-transparent', 'sm:px-0', 'sm:py-2'
     ]))
     expect(wrapper.get('[data-testid="cloud-config-edit-basic-layout"]').classes()).toEqual(expect.arrayContaining([
       'sm:grid', 'sm:grid-cols-[1.35fr_1fr]'

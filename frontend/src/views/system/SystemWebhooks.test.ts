@@ -78,6 +78,7 @@ vi.mock('@/components/ui/dialog', () => ({
     emits: ['update:open'],
     template: '<div v-if="open" data-testid="dialog-root"><slot /></div>'
   },
+  DialogClose: { template: '<button type="button"><slot /></button>' },
   DialogContent: { template: '<div><slot /></div>' },
   DialogDescription: { template: '<p><slot /></p>' },
   DialogFooter: { template: '<div><slot /></div>' },

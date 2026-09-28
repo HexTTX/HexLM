@@ -42,8 +42,13 @@ describe('admin menu config', () => {
     expect(menuItems.find(item => item.path === '/license')?.children?.map(item => [item.title, item.path])).toEqual([
       ['用户档案', '/license/users'],
       ['卡密管理', '/license/cards'],
+      ['企业用户', '/license/enterprises'],
       ['会话监控', '/license/monitor']
     ])
+    // The user and batch detail dialogs live in their list's query, so opening one must not remount the list.
+    for (const path of ['/license/users', '/license/cards']) {
+      expect(menuItems.find(item => item.path === '/license')?.children?.find(item => item.path === path)?.preserveQueryState).toBe(true)
+    }
 
     expect(menuItems.find(item => item.path === '/market')?.children?.map(item => [item.title, item.path])).toEqual([
       ['商品管理', '/market/products'],

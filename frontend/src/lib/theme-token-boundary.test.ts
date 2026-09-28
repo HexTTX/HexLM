@@ -365,22 +365,26 @@ describe('theme color tokens', () => {
 // not follow the twenty themes, so these pages must not use them.
 const rewrittenPageSources = [
   'views/license/EndUserList.vue',
-  'views/license/EndUserDetail.vue',
+  'views/license/EnterpriseList.vue',
   'views/license/components/EndUserActionMenu.vue',
   'views/license/components/EndUserActions.vue',
   'views/license/components/EndUserCreateDialog.vue',
+  'views/license/components/EndUserDetailDialog.vue',
   'views/license/components/EndUserListToolbar.vue',
   'views/license/components/EndUserRowItem.vue',
   'views/license/components/EndUserStatusBadges.vue',
   'views/license/CardBatchList.vue',
-  'views/license/CardBatchDetail.vue',
   'views/license/components/CardBatchCounts.vue',
+  'views/license/components/CardBatchDetailDialog.vue',
   'views/license/components/CardBatchListToolbar.vue',
   'views/license/components/CardBatchRowItem.vue',
   'views/license/components/CardBatchSourceBadge.vue',
   'views/license/components/CardLookupDialog.vue',
   'views/license/components/CardRevokeActions.vue',
   'views/license/components/TrialCardIssueDialog.vue',
+  'views/license/components/detailDialogClass.ts',
+  'composables/useQueryDialog.ts',
+  'components/DialogHeaderRow.vue',
 ];
 
 const tailwindPalette = 'slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose';

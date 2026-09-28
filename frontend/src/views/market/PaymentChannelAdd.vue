@@ -28,7 +28,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/u
 import {
     QrCode, Wallet, Landmark, Coins, CreditCard, UserCheck,
     KeyRound, LayoutGrid, SlidersHorizontal,
-    ArrowLeft, Save, TestTube2, Lightbulb, Shield, Eye, EyeOff,
+    ArrowLeft, TestTube2, Lightbulb, Shield, Eye, EyeOff,
     Loader2, Copy, RefreshCw, ChevronLeft, ChevronRight
 } from 'lucide-vue-next';
 import { cn } from '@/lib/utils';
@@ -526,7 +526,6 @@ const showTips = () => { if (currentTips.value.length) { tipsDialog.value = { op
                 <Button @click="saveChannel" :disabled="saving || !selectedType" size="sm"
                     class="h-9 text-xs px-6 font-bold shadow-md bg-primary hover:bg-primary/90 hover:shadow-lg hover:shadow-primary/20 text-primary-foreground transition-all duration-200">
                     <Loader2 v-if="saving" class="w-3.5 h-3.5 mr-1.5 animate-spin" />
-                    <Save v-else class="w-3.5 h-3.5 mr-1.5" />
                     保存渠道
                 </Button>
             </div>

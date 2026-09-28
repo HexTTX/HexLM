@@ -71,6 +71,7 @@ vi.mock('@vueuse/core', async importOriginal => {
 
 vi.mock('@/components/ui/dialog', () => ({
   Dialog: { props: ['open'], template: '<div v-if="open"><slot /></div>' },
+  DialogClose: { template: '<button type="button"><slot /></button>' },
   DialogContent: { template: '<div><slot /></div>' },
   DialogDescription: { template: '<div><slot /></div>' },
   DialogFooter: { template: '<div><slot /></div>' },
@@ -389,7 +390,8 @@ describe('ProductList', () => {
     const description = document.body.querySelector('[data-testid="market-product-edit-description"]')
     const header = document.body.querySelector('[data-testid="market-product-edit-header"]')
     expect(Array.from(description?.classList ?? [])).toContain('max-sm:hidden')
-    expect(Array.from(header?.classList ?? [])).toContain('max-sm:space-y-0')
+    expect(Array.from(header?.classList ?? [])).toEqual(expect.arrayContaining(['flex-row', 'items-center', 'justify-between']))
+    expect(document.body.querySelector('[data-testid="market-product-edit-close"]')).not.toBeNull()
   })
 
   it('keeps product add actions when the filtered result is empty', async () => {

@@ -41,6 +41,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/u
 import { Textarea } from '@/components/ui/textarea';
 import { Separator } from '@/components/ui/separator';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import DialogHeaderRow from '@/components/DialogHeaderRow.vue';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import IdenticonAvatar from '@/components/IdenticonAvatar.vue';
 import ConfirmDeleteDialog from '@/components/ConfirmDeleteDialog.vue';
@@ -50,7 +51,7 @@ import { cn } from '@/lib/utils';
 import { useUserStore } from '@/stores/user';
 import { useListViewport } from '@/composables/useListViewport';
 import { useScrollbarContentAlignment } from '@/composables/useScrollbarContentAlignment';
-import { accountPasswordMaxLength, accountPasswordPolicyHint, validateAccountPassword } from '@/utils/passwordPolicy';
+import { accountPasswordMaxLength, accountPasswordPolicyHint, accountPasswordPolicyHintShort, validateAccountPassword } from '@/utils/passwordPolicy';
 import { useToast } from '@/composables/useToast';
 
 type AccountRole = 'super_admin' | 'admin' | 'auditor' | 'readonly_ops';
@@ -1807,13 +1808,10 @@ onMounted(loadAccounts);
         </Teleport>
 
         <Dialog :open="mcpTokenCreateDialogOpen" @update:open="value => mcpTokenCreateDialogOpen = value">
-            <DialogContent class="max-w-md">
-                <div data-testid="account-mcp-token-create-dialog">
-                    <DialogHeader class="sm:border-b sm:pb-4">
-                        <DialogTitle>MCP Token</DialogTitle>
-                        <DialogDescription>为 {{ selectedAccount?.username }} 创建新的 MCP 访问凭据。</DialogDescription>
-                    </DialogHeader>
-                    <div class="mt-4 grid gap-3 sm:grid-cols-2">
+            <DialogContent :show-close="false" class="max-w-md">
+                <div data-testid="account-mcp-token-create-dialog" class="grid gap-4 sm:gap-2">
+                    <DialogHeaderRow test-id="account-mcp-token-form" :icon="KeyRound" title="MCP Token" description="为该账户创建新的 MCP 访问凭据" />
+                    <div data-testid="account-mcp-token-form-body" class="grid gap-3 sm:grid-cols-2 sm:border-y sm:border-border/60 sm:py-2">
                         <label class="space-y-2 text-sm font-medium sm:col-span-2" for="account-mcp-token-name">
                             <span>名称</span>
                             <Input
@@ -1823,12 +1821,13 @@ onMounted(loadAccounts);
                                 autocomplete="off"
                                 placeholder="例如：生产自动化"
                                 data-testid="account-mcp-token-name"
+                                class="sm:h-8"
                             />
                         </label>
                         <div class="space-y-2 text-sm font-medium">
                             <label for="account-mcp-token-permission">权限级别</label>
                             <Select v-model="mcpTokenForm.permissionLevel" aria-label="权限级别">
-                                <SelectTrigger id="account-mcp-token-permission" class="h-9 bg-background text-sm" data-testid="account-mcp-token-permission">
+                                <SelectTrigger id="account-mcp-token-permission" class="h-9 bg-background text-sm sm:h-8 sm:py-0" data-testid="account-mcp-token-permission">
                                     <span>{{ formatMCPTokenPermission(mcpTokenForm.permissionLevel) }}</span>
                                 </SelectTrigger>
                                 <SelectContent>
@@ -1844,15 +1843,16 @@ onMounted(loadAccounts);
                                 v-model="mcpTokenForm.expiresAt"
                                 type="date"
                                 data-testid="account-mcp-token-expires-at"
+                                class="sm:h-8"
                             />
                         </label>
                         <p v-if="mcpTokenCreateError" class="text-sm text-destructive sm:col-span-2" data-testid="account-mcp-token-create-error">
                             {{ mcpTokenCreateError }}
                         </p>
                     </div>
-                    <DialogFooter class="mt-5 sm:border-t sm:pt-4">
-                        <Button variant="outline" :disabled="issuingMCPToken" @click="mcpTokenCreateDialogOpen = false">取消</Button>
-                        <Button :disabled="issuingMCPToken" data-testid="account-mcp-token-issue" @click="issueMCPToken">
+                    <DialogFooter>
+                        <Button variant="outline" class="sm:h-8 sm:px-3 sm:py-0" :disabled="issuingMCPToken" @click="mcpTokenCreateDialogOpen = false">取消</Button>
+                        <Button class="sm:h-8 sm:px-3 sm:py-0" :disabled="issuingMCPToken" data-testid="account-mcp-token-issue" @click="issueMCPToken">
                             <Loader2 v-if="issuingMCPToken" class="h-4 w-4 animate-spin" />
                             创建 Token
                         </Button>
@@ -2008,19 +2008,17 @@ onMounted(loadAccounts);
         </Dialog>
 
         <Dialog :open="resetPasswordDialogOpen" @update:open="value => resetPasswordDialogOpen = value">
-            <DialogContent class="max-w-md">
+            <DialogContent :show-close="false" class="max-w-md">
                 <div data-testid="account-reset-password-dialog">
-                    <DialogHeader>
-                        <DialogTitle>重置密码</DialogTitle>
-                        <DialogDescription>
-                            为 {{ selectedAccount?.username }} 设置新的登录密码。
-                        </DialogDescription>
-                    </DialogHeader>
+                    <DialogHeaderRow test-id="account-reset-password" :icon="LockKeyhole" title="重置密码" description="为该账户设置新的登录密码" />
                     <div class="mt-4 space-y-3">
                         <div class="space-y-2">
                             <div class="flex items-center justify-between gap-3">
-                                <label class="text-sm font-medium" for="account-reset-password-input">新密码</label>
-                                <span class="text-xs text-muted-foreground">{{ accountPasswordPolicyHint }}</span>
+                                <label class="shrink-0 whitespace-nowrap text-sm font-medium" for="account-reset-password-input">新密码</label>
+                                <span class="text-xs text-muted-foreground">
+                                    <span class="sm:hidden">{{ accountPasswordPolicyHintShort }}</span>
+                                    <span class="hidden sm:inline">{{ accountPasswordPolicyHint }}</span>
+                                </span>
                             </div>
                             <Input
                                 id="account-reset-password-input"
@@ -2029,6 +2027,7 @@ onMounted(loadAccounts);
                                 autocomplete="new-password"
                                 :maxlength="accountPasswordMaxLength"
                                 data-testid="account-reset-password-input"
+                                class="sm:h-8"
                             />
                         </div>
                         <div class="space-y-2">
@@ -2040,13 +2039,15 @@ onMounted(loadAccounts);
                                 autocomplete="new-password"
                                 :maxlength="accountPasswordMaxLength"
                                 data-testid="account-reset-password-confirm"
+                                class="sm:h-8"
                             />
                         </div>
                         <p v-if="resetPasswordError" class="text-sm text-destructive">{{ resetPasswordError }}</p>
                     </div>
                     <DialogFooter class="mt-5">
-                        <Button variant="outline" @click="resetPasswordDialogOpen = false">取消</Button>
+                        <Button variant="outline" class="sm:h-8 sm:px-3 sm:py-0" @click="resetPasswordDialogOpen = false">取消</Button>
                         <Button
+                            class="sm:h-8 sm:px-3 sm:py-0"
                             :disabled="resettingPassword"
                             data-testid="account-reset-password-submit"
                             @click="submitResetPassword"

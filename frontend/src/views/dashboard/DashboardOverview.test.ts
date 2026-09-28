@@ -69,6 +69,9 @@ vi.mock('@/components/ui/dialog', () => ({
     props: ['open'],
     template: '<div v-if="open"><slot /></div>'
   },
+  DialogClose: {
+    template: '<button type="button"><slot /></button>'
+  },
   DialogContent: {
     template: '<div><slot /></div>'
   },

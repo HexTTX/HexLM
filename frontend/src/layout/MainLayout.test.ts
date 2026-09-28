@@ -278,7 +278,7 @@ describe('MainLayout', () => {
       'app-control-panel',
       'grid',
       'w-full',
-      'grid-cols-3',
+      'grid-cols-4',
       'p-[3px]',
       'sm:max-xl:grid',
       'sm:max-xl:w-full',
@@ -597,6 +597,7 @@ describe('MainLayout', () => {
 
     expect(prefetchMocks.preloadAdminRouteComponents).toHaveBeenCalledWith([
       '/license/cards',
+      '/license/enterprises',
       '/license/monitor'
     ])
   })

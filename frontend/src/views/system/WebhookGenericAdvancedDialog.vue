@@ -19,11 +19,10 @@ import { toRef } from "vue";
 import {
     Dialog,
     DialogContent,
-    DialogDescription,
     DialogFooter,
-    DialogHeader,
-    DialogTitle,
 } from "@/components/ui/dialog";
+import DialogHeaderRow from "@/components/DialogHeaderRow.vue";
+import { SlidersHorizontal } from "lucide-vue-next";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
@@ -57,15 +56,16 @@ const genericAdvancedConfigFields: {
 <template>
     <Dialog :open="open" @update:open="emit('update:open', $event)">
         <DialogContent
+            :show-close="false"
             class="max-w-2xl"
             data-testid="webhook-generic-advanced-dialog"
         >
-            <DialogHeader>
-                <DialogTitle>通用钩子更多配置</DialogTitle>
-                <DialogDescription>
-                    自定义请求头；不填写时只发送默认 Webhook 请求。
-                </DialogDescription>
-            </DialogHeader>
+            <DialogHeaderRow
+                test-id="webhook-generic-advanced"
+                :icon="SlidersHorizontal"
+                title="通用钩子更多配置"
+                description="自定义请求头；不填写时只发送默认 Webhook 请求"
+            />
 
             <div class="grid gap-3 md:grid-cols-2">
                 <div
@@ -83,7 +83,7 @@ const genericAdvancedConfigFields: {
                         :model-value="String(config[field.key] ?? '')"
                         :id="`webhook-generic-advanced-${fieldIndex}`"
                         :name="`hexlm-generic-advanced-${fieldIndex}`"
-                        class="h-8 min-w-0 bg-card/50 pl-3.5 text-xs"
+                        class="h-9 min-w-0 bg-card/50 pl-3.5 text-xs sm:h-8"
                         :type="field.kind"
                         autocomplete="off"
                         :placeholder="field.placeholder"
@@ -96,8 +96,7 @@ const genericAdvancedConfigFields: {
             <DialogFooter>
                 <Button
                     type="button"
-                    size="sm"
-                    class="h-8 px-3 text-xs"
+                    class="sm:h-8 sm:px-3 sm:py-0"
                     data-testid="webhook-generic-advanced-confirm-button"
                     @click="emit('update:open', false)"
                 >

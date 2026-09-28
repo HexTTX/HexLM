@@ -4,6 +4,7 @@ import { reactive, watch } from 'vue';
 import { useClipboard } from '@vueuse/core';
 import { Check, Copy, KeyRound, Loader2, RefreshCw, UserPlus } from 'lucide-vue-next';
 import { Button } from '@/components/ui/button';
+import DialogHeaderRow from '@/components/DialogHeaderRow.vue';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -34,7 +35,7 @@ const emit = defineEmits<{
 const toast = useToast();
 const { copy } = useClipboard();
 const form = reactive<EndUserCreatePayload>({ user_name: '', email: '', phone: '', password: '' });
-const inputClass = ['h-9 w-full min-w-0 rounded-md', dialogInputClass];
+const inputClass = ['h-9 w-full min-w-0 rounded-md sm:h-8', dialogInputClass];
 
 watch(() => props.open, open => {
     if (!open) return;
@@ -75,15 +76,14 @@ function copyPassword() {
 
 <template>
     <Dialog v-if="open" :open="true" @update:open="value => { if (!isCreating) emit('update:open', value); }">
-        <DialogContent data-testid="end-user-create-dialog" class="max-w-[620px] sm:p-6">
-            <DialogHeader class="sm:border-b sm:pb-4">
-                <DialogTitle class="flex items-center">
-                    <UserPlus class="w-5 h-5 mr-2 text-primary" />
-                    新建账号
-                </DialogTitle>
-                <DialogDescription class="hidden sm:block">用户名、邮箱、手机至少填一项，用户凭任一项加口令登录。要送时长请到卡密管理发试用卡。</DialogDescription>
-            </DialogHeader>
-            <div class="space-y-3">
+        <DialogContent data-testid="end-user-create-dialog" :show-close="false" class="max-w-[620px] sm:gap-2 sm:p-6">
+            <DialogHeaderRow
+                test-id="end-user-create"
+                :icon="UserPlus"
+                title="新建账号"
+                description="用户名、邮箱、手机至少填一项；不带时长"
+            />
+            <div data-testid="end-user-create-body" class="space-y-3 sm:border-y sm:border-border/60 sm:py-2">
                 <div class="grid gap-3 sm:grid-cols-3">
                     <div class="space-y-1.5">
                         <Label for="end-user-create-name" class="block text-xs font-bold opacity-70">用户名</Label>
@@ -108,16 +108,16 @@ function copyPassword() {
                     </div>
                     <div class="flex gap-2">
                         <Input id="end-user-create-password" v-model="form.password" data-testid="end-user-create-password" :maxlength="accountPasswordMaxLength" :class="[...inputClass, 'flex-1 font-mono']" />
-                        <Button variant="outline" size="sm" class="h-9 px-3" aria-label="重新生成口令" @click="form.password = generateAccountPassword()">
+                        <Button variant="outline" size="sm" class="h-9 px-3 sm:h-8" aria-label="重新生成口令" @click="form.password = generateAccountPassword()">
                             <RefreshCw class="w-3.5 h-3.5" />
                         </Button>
                     </div>
                     <p class="text-[10px] text-muted-foreground">创建后口令只显示一次，请交给用户保存。</p>
                 </div>
             </div>
-            <DialogFooter class="sm:border-t sm:pt-4">
-                <Button variant="outline" :disabled="isCreating" @click="emit('update:open', false)">取消</Button>
-                <Button data-testid="end-user-create-submit" :disabled="isCreating" @click="submit">
+            <DialogFooter>
+                <Button variant="outline" class="sm:h-8 sm:px-3 sm:py-0" :disabled="isCreating" @click="emit('update:open', false)">取消</Button>
+                <Button data-testid="end-user-create-submit" class="sm:h-8 sm:px-3 sm:py-0" :disabled="isCreating" @click="submit">
                     <Loader2 v-if="isCreating" class="w-4 h-4 mr-2 animate-spin" />
                     创建
                 </Button>

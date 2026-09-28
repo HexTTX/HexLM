@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
+import { reactive } from 'vue'
 import CardBatchList from './CardBatchList.vue'
 import api from '@/lib/axios'
 import { useAppStore } from '@/stores/app'
@@ -13,8 +14,16 @@ const prefetchMocks = vi.hoisted(() => ({
 
 const routerMocks = vi.hoisted(() => ({
   push: vi.fn(),
-  replace: vi.fn()
+  replace: vi.fn(),
+  back: vi.fn(),
+  resolve: vi.fn(),
+  options: { history: { state: {} as Record<string, unknown> } }
 }))
+
+const route = reactive<{ path: string; query: Record<string, string> }>({
+  path: '/license/cards',
+  query: {}
+})
 
 const clipboard = vi.hoisted(() => ({ copy: vi.fn() }))
 
@@ -26,6 +35,7 @@ const toast = {
 }
 
 vi.mock('vue-router', () => ({
+  useRoute: () => route,
   useRouter: () => routerMocks
 }))
 
@@ -58,6 +68,7 @@ vi.mock('@/components/ui/dialog', () => ({
     emits: ['update:open'],
     template: '<div v-if="open"><slot /></div>'
   },
+  DialogClose: { template: '<button type="button"><slot /></button>' },
   DialogContent: { template: '<div><slot /></div>' },
   DialogHeader: { template: '<div><slot /></div>' },
   DialogTitle: { template: '<div><slot /></div>' },
@@ -133,10 +144,20 @@ function setupStores(currentAppId: string | null) {
   useAppStore().setCurrentApp(currentAppId)
 }
 
+const detailCards = Array.from({ length: 120 }, (_, index) => ({
+  id: `card-${index + 1}`, index: index + 1, state: index < 100 ? 'unused' : 'redeemed', expires_at: '2026-10-05T00:00:00Z', redeemed_at: null, revoked_at: null, redeemed_by: null
+}))
+
 function mockResponses(items = batches, total = items.length, grantKind: 'time' | 'coin' = 'time') {
-  mockedApiGet.mockImplementation(async (url: string) => {
+  mockedApiGet.mockImplementation(async (url: string, config?: { params?: { state?: string } }) => {
     if (url === '/license/cards') return { data: { items: items.map(item => ({ ...item })), total } }
     if (url === '/license/cards/allowance') return { data: { ...allowance, grant_kind: grantKind } }
+    // The batch dialog over the list.
+    if (url === '/license/cards/batch-trial') return { data: { ...batches[0], counts: counts({ total: 120, unused: 100, redeemed: 20 }) } }
+    if (url === '/license/cards/batch-trial/cards') {
+      const state = config?.params?.state
+      return { data: { items: detailCards.filter(card => !state || card.state === state) } }
+    }
     throw new Error(`Unexpected GET ${url}`)
   })
   mockedApiPost.mockResolvedValue({ data: { revoked: 1, reclaimed: 0 } })
@@ -176,6 +197,16 @@ function buttonByText(wrapper: ReturnType<typeof mount>, text: string) {
   return button
 }
 
+// Keeps the mocked route in step with the list's own navigation.
+function followNavigation() {
+  routerMocks.push.mockImplementation((target: { query?: Record<string, string> }) => {
+    route.query = { ...(target.query || {}) }
+  })
+  routerMocks.replace.mockImplementation((target: { query?: Record<string, string> }) => {
+    route.query = { ...(target.query || {}) }
+  })
+}
+
 async function clickHeader(testId: string) {
   document.querySelector<HTMLButtonElement>(`[data-testid="${testId}"]`)?.click()
   await flushPromises()
@@ -187,6 +218,15 @@ describe('CardBatchList', () => {
     localStorage.clear()
     document.body.innerHTML = '<div id="page-header-actions"></div><div id="page-footer-actions"></div>'
     vi.clearAllMocks()
+    route.path = '/license/cards'
+    route.query = {}
+    routerMocks.options.history.state = {}
+    routerMocks.push.mockReset()
+    routerMocks.replace.mockReset()
+    routerMocks.resolve.mockImplementation((to: { path: string; query?: Record<string, string> }) => {
+      const search = new URLSearchParams(to.query || {}).toString()
+      return { fullPath: search ? `${to.path}?${search}` : to.path }
+    })
     prefetchMocks.takeAdminRoutePrefetch.mockReturnValue(null)
     vi.spyOn(console, 'error').mockImplementation(() => undefined)
     mockResponses()
@@ -264,14 +304,81 @@ describe('CardBatchList', () => {
     expect(wrapper.text()).toContain('2 / 3')
   })
 
-  it('opens a batch from its row but not from its action cell', async () => {
+  it('opens the batch dialog from its row or its menu but not from its action cell, keeping the list query', async () => {
     setupStores('app-1')
+    route.query = { keep: '1' }
     const wrapper = await mountList()
 
     await row(wrapper, 0).get('[data-testid="card-batch-actions-cell"]').trigger('click')
     expect(routerMocks.push).not.toHaveBeenCalled()
     await row(wrapper, 0).trigger('click')
-    expect(routerMocks.push).toHaveBeenCalledWith('/license/cards/batch-trial')
+    expect(routerMocks.push).toHaveBeenCalledWith({ query: { keep: '1', batch: 'batch-trial' } })
+    await row(wrapper, 1).get('[data-testid="card-batch-action-open"]').trigger('click')
+    expect(routerMocks.push).toHaveBeenLastCalledWith({ query: { keep: '1', batch: 'batch-wholesale' } })
+  })
+
+  it('shows the batch, filter and page named in the URL over the list and keeps changes there', async () => {
+    setupStores('app-1')
+    followNavigation()
+    route.query = { batch: 'batch-trial', batch_state: 'unused', batch_page: '2' }
+    const wrapper = await mountList()
+
+    expect(rows(wrapper)).toHaveLength(2)
+    expect(wrapper.get('[data-testid="card-batch-detail-order-no"]').text()).toBe('ORD-TRIAL-1')
+    expect(mockedApiGet).toHaveBeenCalledWith('/license/cards/batch-trial/cards', { params: { state: 'unused' } })
+    expect(wrapper.findAll('[data-testid="card-batch-card-index"]')[0]?.text()).toBe('#51')
+
+    await wrapper.get('[data-testid="card-batch-card-previous"]').trigger('click')
+    await flushPromises()
+    expect(routerMocks.replace).toHaveBeenLastCalledWith({ query: { batch: 'batch-trial', batch_state: 'unused' } })
+    expect(wrapper.findAll('[data-testid="card-batch-card-index"]')[0]?.text()).toBe('#1')
+
+    await wrapper.get('[data-testid="card-batch-card-next"]').trigger('click')
+    await flushPromises()
+    expect(routerMocks.replace).toHaveBeenLastCalledWith({ query: { batch: 'batch-trial', batch_state: 'unused', batch_page: '2' } })
+
+    // A new filter starts from the first page, and "all" leaves the filter out of the URL.
+    await wrapper.get('[data-testid="card-batch-state-filter-redeemed"]').trigger('click')
+    await flushPromises()
+    expect(routerMocks.replace).toHaveBeenLastCalledWith({ query: { batch: 'batch-trial', batch_state: 'redeemed' } })
+    expect(mockedApiGet).toHaveBeenLastCalledWith('/license/cards/batch-trial/cards', { params: { state: 'redeemed' } })
+    await wrapper.get('[data-testid="card-batch-state-filter-all"]').trigger('click')
+    await flushPromises()
+    expect(routerMocks.replace).toHaveBeenLastCalledWith({ query: { batch: 'batch-trial' } })
+    expect(routerMocks.push).not.toHaveBeenCalled()
+  })
+
+  it('steps back to close a dialog opened from the list and drops it in place otherwise', async () => {
+    setupStores('app-1')
+    route.query = { keep: '1', batch: 'batch-trial', batch_state: 'unused', batch_page: '2' }
+    routerMocks.options.history.state = { back: '/license/cards?keep=1' }
+    const wrapper = await mountList()
+
+    await wrapper.get('[data-testid="card-batch-detail-close"]').trigger('click')
+    await wrapper.get('[data-testid="card-batch-detail-close"]').trigger('click')
+    expect(routerMocks.back).toHaveBeenCalledTimes(1)
+    expect(routerMocks.replace).not.toHaveBeenCalled()
+
+    mounted.splice(0).forEach(item => item.unmount())
+    routerMocks.options.history.state = { back: '/license/users?user=user-1&tab=redemptions' }
+    const fromUser = await mountList()
+    await fromUser.get('[data-testid="card-batch-detail-close"]').trigger('click')
+    expect(routerMocks.back).toHaveBeenCalledTimes(1)
+    expect(routerMocks.replace).toHaveBeenCalledWith({ query: { keep: '1' } })
+  })
+
+  it('refreshes the list after a revocation inside the dialog', async () => {
+    setupStores('app-1')
+    route.query = { batch: 'batch-trial' }
+    const wrapper = await mountList()
+
+    await wrapper.get('[data-testid="card-batch-detail-dialog"]').get('[data-testid="card-batch-card-revoke"]').trigger('click')
+    await buttonByText(wrapper, '吊销').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPost).toHaveBeenCalledWith('/license/cards/batch-trial/cards/card-1/revoke')
+    expect(listCalls()).toHaveLength(2)
+    expect(mockedApiGet.mock.calls.filter(([url]) => url === '/license/cards/batch-trial')).toHaveLength(2)
   })
 
   it('revokes a whole batch only after its order number is typed', async () => {
@@ -311,6 +418,8 @@ describe('CardBatchList', () => {
     expect(wrapper.get('[data-testid="trial-card-allowance"]').text().replace(/\s+/g, ' ')).toContain('试用卡在外 3 / 200')
     expect(wrapper.find('[data-testid="trial-card-coins"]').exists()).toBe(false)
     expect(wrapper.get('[data-testid="trial-card-issue-dialog"]').text()).not.toContain('永久')
+    expect(wrapper.get('[data-testid="trial-card-issue-dialog"]').attributes('show-close')).toBe('false')
+    expect(wrapper.find('[data-testid="trial-card-issue-close"]').exists()).toBe(true)
 
     await wrapper.get('[data-testid="trial-card-submit"]').trigger('click')
     expect(toast.warning).toHaveBeenCalledWith('请填写用途备注')
@@ -327,6 +436,7 @@ describe('CardBatchList', () => {
     expect(mockedApiPost).toHaveBeenCalledWith('/license/cards/trial', { app_id: 'app-1', item_code: 'Days', count: 2, remark: '补偿停服' })
     const result = wrapper.get('[data-testid="trial-card-result"]')
     expect(result.attributes('dismissible')).toBe('false')
+    expect(result.find('[data-dialog-header-close]').exists()).toBe(false)
     expect(result.text()).toContain('AAAAA-BBBBB-CCCCC-DDDDD')
     expect(result.text()).toContain('ORD-NEW-1')
     expect(listCalls()).toHaveLength(2)
@@ -430,7 +540,8 @@ describe('CardBatchList', () => {
     expect(listCalls()).toHaveLength(2)
 
     await wrapper.get('[data-testid="card-lookup-open-batch"]').trigger('click')
-    expect(routerMocks.push).toHaveBeenCalledWith('/license/cards/batch-trial')
+    expect(routerMocks.push).toHaveBeenCalledWith({ query: { batch: 'batch-trial' } })
+    expect(wrapper.find('[data-testid="card-lookup-dialog"]').exists()).toBe(false)
   })
 
   it('tells an empty filter result apart from a line without batches', async () => {
@@ -512,6 +623,29 @@ describe('CardBatchList', () => {
     expect(mockedApiPost).toHaveBeenLastCalledWith('/license/cards/lookup', { app_id: 'app-1', code: 'eeeee-fffff-ggggg-hhhhh' })
     expect(wrapper.get('[data-testid="card-lookup-state"]').text()).toBe('过期')
     expect(wrapper.find('[data-testid="card-lookup-revoke"]').exists()).toBe(false)
+  })
+
+  it('opens the redeemer of a looked-up card in the user profile dialog', async () => {
+    setupStores('app-1')
+    const wrapper = await mountList()
+
+    await clickHeader('card-batch-lookup-button')
+    mockedApiPost.mockResolvedValueOnce({
+      data: {
+        card: {
+          id: 'card-1', index: 1, state: 'redeemed', expires_at: '2026-10-05T00:00:00Z', redeemed_at: '2026-09-20T00:00:00Z', revoked_at: null,
+          redeemed_by: { id: 'user-1', mode: 'account', user_name: 'alice', email_masked: '', phone_masked: '', dog_id: null }
+        },
+        batch: batches[0]
+      }
+    })
+    await wrapper.get('[data-testid="card-lookup-code"]').setValue('aaaaa-bbbbb-ccccc-ddddd')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    await wrapper.get('[data-testid="card-lookup-redeemer"]').trigger('click')
+
+    expect(routerMocks.push).toHaveBeenCalledWith({ path: '/license/users', query: { user: 'user-1' } })
+    expect(wrapper.find('[data-testid="card-lookup-dialog"]').exists()).toBe(false)
   })
 
   it('keeps the old batches with one banner when a refresh fails', async () => {

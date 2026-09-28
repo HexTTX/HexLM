@@ -27,6 +27,7 @@ import FilterTabs from '@/components/FilterTabs.vue';
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
+import DialogHeaderRow from '@/components/DialogHeaderRow.vue';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import {
@@ -978,15 +979,9 @@ onUnmounted(() => {
 
     <!-- 新建推送弹窗 -->
     <Dialog :open="createDialogOpen" @update:open="v => createDialogOpen = v">
-        <DialogContent data-testid="cloud-push-create-content" class="max-w-[620px] sm:max-w-[760px] sm:gap-3">
-            <DialogHeader class="sm:space-y-1">
-                <DialogTitle class="flex items-center text-base font-semibold">
-                    <Megaphone class="w-5 h-5 mr-2 text-primary" />
-                    新建推送
-                </DialogTitle>
-                <DialogDescription>配置推送标题、内容和目标范围</DialogDescription>
-            </DialogHeader>
-            <div class="max-h-[72vh] space-y-3 overflow-y-auto pr-1 sm:overflow-visible sm:pr-0">
+        <DialogContent data-testid="cloud-push-create-content" :show-close="false" class="max-w-[620px] sm:max-w-[760px] sm:gap-2">
+            <DialogHeaderRow test-id="cloud-push-create" :icon="Megaphone" title="新建推送" description="配置推送标题、内容和目标范围" class="max-sm:pr-1" />
+            <div class="max-h-[72vh] overflow-y-auto pr-1 sm:overflow-visible sm:pr-0">
                 <div class="space-y-3 sm:hidden">
                 <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
                     <div class="space-y-3">
@@ -1072,71 +1067,73 @@ onUnmounted(() => {
                 </div>
                 </div>
 
-                <div class="hidden space-y-3 sm:block">
-                    <div data-testid="cloud-push-desktop-primary-grid" class="grid grid-cols-[minmax(0,1fr)_140px_160px] gap-3 border-t border-border/60 pt-3">
-                        <div class="space-y-1.5">
-                            <Label id="cloud-push-desktop-title-label" for="cloud-push-desktop-title" class="block text-xs font-bold opacity-70 uppercase">推送标题</Label>
-                            <Input id="cloud-push-desktop-title" v-model="newMessage.title" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" placeholder="输入推送标题..." />
+                <div data-testid="cloud-push-desktop-form" class="hidden divide-y divide-border/60 border-y border-border/60 sm:block">
+                    <div class="space-y-3 py-2">
+                        <div data-testid="cloud-push-desktop-primary-grid" class="grid grid-cols-[minmax(0,1fr)_140px_160px] gap-3">
+                            <div class="space-y-1.5">
+                                <Label id="cloud-push-desktop-title-label" for="cloud-push-desktop-title" class="block text-xs font-bold opacity-70 uppercase">推送标题</Label>
+                                <Input id="cloud-push-desktop-title" v-model="newMessage.title" :class="['h-8 w-full min-w-0 rounded-md', dialogInputClass]" placeholder="输入推送标题..." />
+                            </div>
+                            <div class="space-y-1.5">
+                                <Label id="cloud-push-desktop-type-label" for="cloud-push-desktop-type" class="block text-xs font-bold opacity-70 uppercase">推送类型</Label>
+                                <Select id="cloud-push-desktop-type" v-model="newMessage.type">
+                                    <SelectTrigger id="cloud-push-desktop-type-trigger" aria-labelledby="cloud-push-desktop-type-label" :class="['h-8 w-full min-w-0 py-0', dialogSelectTriggerClass]"><SelectValue /></SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem value="notification">通知</SelectItem>
+                                        <SelectItem value="message">消息</SelectItem>
+                                        <SelectItem value="command">命令</SelectItem>
+                                    </SelectContent>
+                                </Select>
+                            </div>
+                            <div class="space-y-1.5">
+                                <Label id="cloud-push-desktop-target-label" for="cloud-push-desktop-target" class="block text-xs font-bold opacity-70 uppercase">推送目标</Label>
+                                <Select id="cloud-push-desktop-target" v-model="newMessage.target">
+                                    <SelectTrigger id="cloud-push-desktop-target-trigger" aria-labelledby="cloud-push-desktop-target-label" :class="['h-8 w-full min-w-0 py-0', dialogSelectTriggerClass]"><SelectValue /></SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem value="all">全体用户</SelectItem>
+                                        <SelectItem value="user">指定用户</SelectItem>
+                                        <SelectItem value="device">指定设备</SelectItem>
+                                    </SelectContent>
+                                </Select>
+                            </div>
+                            <div v-if="newMessage.target !== 'all'" class="col-span-3 grid grid-cols-[140px_minmax(0,1fr)] items-center gap-3">
+                                <Label id="cloud-push-desktop-target-value-label" for="cloud-push-desktop-target-value" class="text-xs font-bold opacity-70 uppercase">{{ newMessage.target === 'device' ? '设备ID' : '用户ID' }}</Label>
+                                <Input id="cloud-push-desktop-target-value" v-model="newMessage.target_value" :class="['h-8 w-full min-w-0 rounded-md', dialogInputClass]" :placeholder="newMessage.target === 'device' ? 'device_12345' : 'user_12345'" />
+                            </div>
                         </div>
+
                         <div class="space-y-1.5">
-                            <Label id="cloud-push-desktop-type-label" for="cloud-push-desktop-type" class="block text-xs font-bold opacity-70 uppercase">推送类型</Label>
-                            <Select id="cloud-push-desktop-type" v-model="newMessage.type">
-                                <SelectTrigger id="cloud-push-desktop-type-trigger" aria-labelledby="cloud-push-desktop-type-label" :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]"><SelectValue /></SelectTrigger>
-                                <SelectContent>
-                                    <SelectItem value="notification">通知</SelectItem>
-                                    <SelectItem value="message">消息</SelectItem>
-                                    <SelectItem value="command">命令</SelectItem>
-                                </SelectContent>
-                            </Select>
-                        </div>
-                        <div class="space-y-1.5">
-                            <Label id="cloud-push-desktop-target-label" for="cloud-push-desktop-target" class="block text-xs font-bold opacity-70 uppercase">推送目标</Label>
-                            <Select id="cloud-push-desktop-target" v-model="newMessage.target">
-                                <SelectTrigger id="cloud-push-desktop-target-trigger" aria-labelledby="cloud-push-desktop-target-label" :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]"><SelectValue /></SelectTrigger>
-                                <SelectContent>
-                                    <SelectItem value="all">全体用户</SelectItem>
-                                    <SelectItem value="user">指定用户</SelectItem>
-                                    <SelectItem value="device">指定设备</SelectItem>
-                                </SelectContent>
-                            </Select>
-                        </div>
-                        <div v-if="newMessage.target !== 'all'" class="col-span-3 grid grid-cols-[140px_minmax(0,1fr)] items-center gap-3">
-                            <Label id="cloud-push-desktop-target-value-label" for="cloud-push-desktop-target-value" class="text-xs font-bold opacity-70 uppercase">{{ newMessage.target === 'device' ? '设备ID' : '用户ID' }}</Label>
-                            <Input id="cloud-push-desktop-target-value" v-model="newMessage.target_value" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" :placeholder="newMessage.target === 'device' ? 'device_12345' : 'user_12345'" />
+                            <Label id="cloud-push-desktop-content-label" for="cloud-push-desktop-content" class="block text-xs font-bold opacity-70 uppercase">推送内容</Label>
+                            <Textarea id="cloud-push-desktop-content" v-model="newMessage.content" rows="3" :class="['w-full min-w-0 rounded-md', dialogTextareaClass]" placeholder="输入推送内容..." />
                         </div>
                     </div>
 
-                    <div class="space-y-1.5">
-                        <Label id="cloud-push-desktop-content-label" for="cloud-push-desktop-content" class="block text-xs font-bold opacity-70 uppercase">推送内容</Label>
-                        <Textarea id="cloud-push-desktop-content" v-model="newMessage.content" rows="3" :class="['w-full min-w-0 rounded-md', dialogTextareaClass]" placeholder="输入推送内容..." />
-                    </div>
-
-                    <div class="border-t border-border/60">
-                        <button data-testid="cloud-push-desktop-data-toggle" type="button" class="flex h-10 w-full items-center justify-between text-sm font-medium transition-colors hover:text-primary" @click="desktopDataExpanded = !desktopDataExpanded">
+                    <div class="py-2">
+                        <button data-testid="cloud-push-desktop-data-toggle" type="button" class="flex h-6 w-full items-center justify-between text-sm font-medium transition-colors hover:text-primary" @click="desktopDataExpanded = !desktopDataExpanded">
                             <span>附加数据</span>
                             <ChevronDown :class="cn('h-4 w-4 text-muted-foreground transition-transform', desktopDataExpanded && 'rotate-180')" />
                         </button>
-                        <div v-if="desktopDataExpanded" data-testid="cloud-push-desktop-data-field" class="pb-3">
+                        <div v-if="desktopDataExpanded" data-testid="cloud-push-desktop-data-field" class="pt-2">
                             <Label id="cloud-push-desktop-data-label" for="cloud-push-desktop-data" class="sr-only">附加数据</Label>
                             <Textarea id="cloud-push-desktop-data" v-model="newMessage.data" rows="2" :class="['w-full min-w-0 rounded-md', dialogTextareaClass]" :placeholder="dataPlaceholder" />
                         </div>
                     </div>
 
-                    <div class="border-t border-border/60">
-                        <button data-testid="cloud-push-desktop-schedule-toggle" type="button" class="flex h-10 w-full items-center justify-between text-sm font-medium transition-colors hover:text-primary" @click="newMessage.scheduled = !newMessage.scheduled">
+                    <div class="py-2">
+                        <button data-testid="cloud-push-desktop-schedule-toggle" type="button" class="flex h-6 w-full items-center justify-between text-sm font-medium transition-colors hover:text-primary" @click="newMessage.scheduled = !newMessage.scheduled">
                             <span class="flex items-center gap-2"><Clock class="h-4 w-4 text-muted-foreground" /> 定时发送</span>
                             <span class="flex items-center gap-2 text-xs text-muted-foreground">{{ newMessage.scheduled ? '已开启' : '立即发送' }}<ChevronDown :class="cn('h-4 w-4 transition-transform', newMessage.scheduled && 'rotate-180')" /></span>
                         </button>
-                        <div v-if="newMessage.scheduled" data-testid="cloud-push-desktop-schedule-field" class="grid grid-cols-[96px_minmax(0,1fr)] items-center gap-3 pb-3">
+                        <div v-if="newMessage.scheduled" data-testid="cloud-push-desktop-schedule-field" class="grid grid-cols-[96px_minmax(0,1fr)] items-center gap-3 pt-2">
                             <Label id="cloud-push-desktop-scheduled-at-label" for="cloud-push-desktop-scheduled-at" class="text-xs font-bold opacity-70 uppercase">发送时间</Label>
-                            <Input id="cloud-push-desktop-scheduled-at" type="datetime-local" v-model="newMessage.scheduled_at" :class="['cloud-push-datetime-input h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
+                            <Input id="cloud-push-desktop-scheduled-at" type="datetime-local" v-model="newMessage.scheduled_at" :class="['cloud-push-datetime-input h-8 w-full min-w-0 rounded-md', dialogInputClass]" />
                         </div>
                     </div>
                 </div>
             </div>
-            <DialogFooter class="sm:pt-0">
-                <Button variant="outline" @click="createDialogOpen = false">取消</Button>
-                <Button @click="sendPush">
+            <DialogFooter>
+                <Button variant="outline" class="sm:h-8 sm:px-3 sm:py-0" @click="createDialogOpen = false">取消</Button>
+                <Button class="sm:h-8 sm:px-3 sm:py-0" @click="sendPush">
                     <Send class="w-4 h-4 mr-1.5" />
                     {{ newMessage.scheduled ? '计划推送' : '立即发送' }}
                 </Button>

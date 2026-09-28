@@ -14,6 +14,10 @@ async function setup(page: Page) {
   await page.route('**/api/**', async route => {
     const request = route.request()
     const path = new URL(request.url()).pathname
+    if (path === '/api/v1/license/users/u-missing') {
+      await route.fulfill({ status: 404, json: { error: 'not found' } })
+      return
+    }
     if (request.method() === 'DELETE') {
       await route.fulfill({ status: 409, json: { error: '这个用户还有未到期的处置，先解除或等到期后再注销' } })
       return
@@ -119,11 +123,16 @@ test('keeps user profile text on one line at phone width', async ({ page }) => {
   listItems = [account, dog]
 
   for (const tab of ['profile', 'rights', 'redemptions', 'enforcements', 'sessions']) {
-    await page.goto(`/license/users/${account.id}?tab=${tab}`)
+    await page.goto(`/license/users?user=${account.id}&tab=${tab}`)
     await page.getByTestId('end-user-detail-name').waitFor()
     await expectNoWrap(page, `detail ${tab}`)
   }
   await page.getByTestId('end-user-session-kick').click()
   await page.getByTestId('end-user-kick-dialog').waitFor()
   await expectNoWrap(page, 'kick dialog')
+  await page.keyboard.press('Escape')
+
+  await page.goto('/license/users?user=u-missing')
+  await page.getByTestId('end-user-detail-not-found-close').waitFor()
+  await expectNoWrap(page, 'detail not found')
 })

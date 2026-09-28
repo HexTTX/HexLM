@@ -36,10 +36,9 @@ import {
 import {
     Dialog,
     DialogContent,
-    DialogHeader,
-    DialogTitle,
     DialogFooter,
 } from '@/components/ui/dialog';
+import DialogHeaderRow from '@/components/DialogHeaderRow.vue';
 import {
     Code2, Search, ChevronRight, ChevronDown, Copy, Lock,
     CheckCircle, AlertCircle, ArrowLeft, ArrowRight, CircleHelp, Hash, Loader2, MessageSquare,
@@ -1373,10 +1372,8 @@ onBeforeUnmount(() => {
 
     <!-- 编辑映射对话框 -->
     <Dialog v-model:open="editDialogOpen">
-        <DialogContent class="sm:max-w-md">
-            <DialogHeader>
-                <DialogTitle>编辑状态码映射</DialogTitle>
-            </DialogHeader>
+        <DialogContent :show-close="false" class="sm:max-w-md">
+            <DialogHeaderRow test-id="docs-api-mapping" :icon="Hash" title="编辑状态码映射" description="为状态码设置自定义映射值" />
             <div class="space-y-4 py-4">
                 <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
                     <div class="flex items-center justify-between gap-4">
@@ -1391,7 +1388,7 @@ onBeforeUnmount(() => {
                                 id="docs-api-mapped-code"
                                 v-model.number="editingMappedCode"
                                 type="number"
-                                class="w-24 text-center font-mono"
+                                class="w-24 text-center font-mono sm:h-8"
                                 :min="1000"
                                 :max="9999"
                             />
@@ -1410,15 +1407,16 @@ onBeforeUnmount(() => {
                 </div>
             </div>
             <DialogFooter>
-                <Button variant="outline" @click="editDialogOpen = false">取消</Button>
+                <Button variant="outline" class="sm:h-8 sm:px-3 sm:py-0" @click="editDialogOpen = false">取消</Button>
                 <Button
                     v-if="hasMapping(editingCode?.code || 0)"
                     variant="destructive"
+                    class="sm:h-8 sm:px-3 sm:py-0"
                     @click="deleteMapping(editingCode?.code || 0); editDialogOpen = false"
                 >
                     删除映射
                 </Button>
-                <Button @click="saveMapping" :disabled="saving">
+                <Button class="sm:h-8 sm:px-3 sm:py-0" @click="saveMapping" :disabled="saving">
                     <Loader2 v-if="saving" class="w-4 h-4 mr-2 animate-spin" />
                     保存
                 </Button>

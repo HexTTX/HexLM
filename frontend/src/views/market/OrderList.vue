@@ -752,9 +752,9 @@ const requestShopRefund = async (order: Order) => {
   }
 };
 
-// The console never shows a card number; the batch page shows where the order's card stands.
+// The console never shows a card number; the batch dialog on 卡密管理 shows where the order's card stands.
 const openCardBatch = (order: Order) => {
-  void router.push(`/license/cards/${encodeURIComponent(order.id)}`);
+  void router.push({ path: '/license/cards', query: { batch: order.id } });
 };
 
 const copyOrderNo = async (orderNo: string) => {

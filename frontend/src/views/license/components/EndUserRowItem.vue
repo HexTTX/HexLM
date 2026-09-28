@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// EndUserRowItem: one identity in the profile list; the whole row opens the detail page.
+// EndUserRowItem: one identity in the profile list; the whole row opens the detail dialog.
 import { computed } from 'vue';
 import { CalendarClock, Coins } from 'lucide-vue-next';
 import { Badge } from '@/components/ui/badge';

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
+import { reactive } from 'vue'
 import EndUserList from './EndUserList.vue'
 import EndUserListToolbar from './components/EndUserListToolbar.vue'
 import api from '@/lib/axios'
@@ -14,8 +15,16 @@ const prefetchMocks = vi.hoisted(() => ({
 
 const routerMocks = vi.hoisted(() => ({
   push: vi.fn(),
-  replace: vi.fn()
+  replace: vi.fn(),
+  back: vi.fn(),
+  resolve: vi.fn(),
+  options: { history: { state: {} as Record<string, unknown> } }
 }))
+
+const route = reactive<{ path: string; query: Record<string, string> }>({
+  path: '/license/users',
+  query: {}
+})
 
 const toast = {
   success: vi.fn(),
@@ -25,6 +34,7 @@ const toast = {
 }
 
 vi.mock('vue-router', () => ({
+  useRoute: () => route,
   useRouter: () => routerMocks
 }))
 
@@ -58,6 +68,7 @@ vi.mock('@/components/ui/dialog', () => ({
     emits: ['update:open'],
     template: '<div v-if="open"><slot /></div>'
   },
+  DialogClose: { template: '<button type="button"><slot /></button>' },
   DialogContent: { template: '<div><slot /></div>' },
   DialogHeader: { template: '<div><slot /></div>' },
   DialogTitle: { template: '<div><slot /></div>' },
@@ -142,6 +153,37 @@ function mockUsersResponse(items = users, total = items.length) {
   mockedApiDelete.mockResolvedValue({ data: {} })
 }
 
+// The list and the detail dialog on top of it read different paths.
+function mockListAndDetail() {
+  const profile = {
+    ...users[0],
+    organization_id: null,
+    has_password: true,
+    contact_verified_at: null,
+    level_points: 120,
+    promo_opt_out: false,
+    hold: null,
+    active_edition_name: null
+  }
+  mockedApiGet.mockImplementation(async (url: string) => {
+    if (url === '/license/users') return { data: { items: users.map(item => ({ ...item })), total: users.length } }
+    if (url === '/license/users/eu-account-1') return { data: { ...profile } }
+    if (url === '/license/users/eu-account-1/sessions') return { data: { items: [] } }
+    throw new Error(`Unexpected GET ${url}`)
+  })
+}
+
+// Keeps the mocked route in step with the list's own navigation.
+function followNavigation() {
+  routerMocks.push.mockImplementation((target: { query?: Record<string, string> }) => {
+    route.query = { ...(target.query || {}) }
+  })
+  routerMocks.replace.mockImplementation((target: { query?: Record<string, string> }) => {
+    route.query = { ...(target.query || {}) }
+  })
+}
+
+
 const mounted: Array<ReturnType<typeof mount>> = []
 
 async function mountList() {
@@ -182,6 +224,15 @@ describe('EndUserList', () => {
     localStorage.clear()
     document.body.innerHTML = '<div id="page-header-actions"></div><div id="page-footer-actions"></div>'
     vi.clearAllMocks()
+    route.path = '/license/users'
+    route.query = {}
+    routerMocks.options.history.state = {}
+    routerMocks.push.mockReset()
+    routerMocks.replace.mockReset()
+    routerMocks.resolve.mockImplementation((to: { path: string; query?: Record<string, string> }) => {
+      const search = new URLSearchParams(to.query || {}).toString()
+      return { fullPath: search ? `${to.path}?${search}` : to.path }
+    })
     prefetchMocks.takeAdminRoutePrefetch.mockReturnValue(null)
     vi.spyOn(console, 'error').mockImplementation(() => undefined)
     mockUsersResponse()
@@ -260,15 +311,90 @@ describe('EndUserList', () => {
     expect(wrapper.text()).toContain('2 / 3')
   })
 
-  it('opens the detail page from a row but not from its action cell', async () => {
+  it('opens the detail dialog from a row but not from its action cell, keeping the list query', async () => {
     setupStores('app-1')
+    route.query = { keep: '1' }
     const wrapper = await mountList()
 
     await row(wrapper, 1).get('[data-testid="end-user-actions-cell"]').trigger('click')
     expect(routerMocks.push).not.toHaveBeenCalled()
 
     await row(wrapper, 1).trigger('click')
-    expect(routerMocks.push).toHaveBeenCalledWith('/license/users/eu-hardkey-2')
+    expect(routerMocks.push).toHaveBeenCalledWith({ query: { keep: '1', user: 'eu-hardkey-2', tab: 'profile' } })
+
+    await row(wrapper, 0).get('[data-testid="end-user-action-detail"]').trigger('click')
+    expect(routerMocks.push).toHaveBeenLastCalledWith({ query: { keep: '1', user: 'eu-account-1', tab: 'profile' } })
+  })
+
+  it('shows the identity and tab named in the URL over the list and keeps the tab there', async () => {
+    setupStores('app-1')
+    mockListAndDetail()
+    followNavigation()
+    route.query = { user: 'eu-account-1', tab: 'sessions' }
+    const wrapper = await mountList()
+
+    expect(rows(wrapper)).toHaveLength(2)
+    expect(wrapper.get('[data-testid="end-user-detail-name"]').text()).toBe('alpha')
+    expect(mockedApiGet).toHaveBeenCalledWith('/license/users/eu-account-1/sessions')
+    expect(wrapper.text()).toContain('没有终端会话')
+
+    await wrapper.get('[data-testid="end-user-detail-tab-rights"]').trigger('mousedown', { button: 0 })
+    await flushPromises()
+    expect(routerMocks.replace).toHaveBeenCalledWith({ query: { user: 'eu-account-1', tab: 'rights' } })
+    expect(routerMocks.push).not.toHaveBeenCalled()
+  })
+
+  it('steps back to close a dialog opened from the list', async () => {
+    setupStores('app-1')
+    mockListAndDetail()
+    route.query = { keep: '1', user: 'eu-account-1', tab: 'profile' }
+    routerMocks.options.history.state = { back: '/license/users?keep=1' }
+    const wrapper = await mountList()
+
+    await wrapper.get('[data-testid="end-user-detail-close"]').trigger('click')
+    await wrapper.get('[data-testid="end-user-detail-close"]').trigger('click')
+
+    expect(routerMocks.back).toHaveBeenCalledTimes(1)
+    expect(routerMocks.replace).not.toHaveBeenCalled()
+  })
+
+  it('drops the dialog from the address in place when it was opened from a link or another page', async () => {
+    setupStores('app-1')
+    mockListAndDetail()
+    route.query = { keep: '1', user: 'eu-account-1', tab: 'profile' }
+    routerMocks.options.history.state = { back: '/license/cards/batch-1' }
+    const wrapper = await mountList()
+
+    await wrapper.get('[data-testid="end-user-detail-close"]').trigger('click')
+
+    expect(routerMocks.back).not.toHaveBeenCalled()
+    expect(routerMocks.replace).toHaveBeenCalledWith({ query: { keep: '1' } })
+  })
+
+  it('refreshes the row after an action in the dialog and closes the dialog after an erase', async () => {
+    setupStores('app-1')
+    mockListAndDetail()
+    followNavigation()
+    route.query = { user: 'eu-account-1', tab: 'profile' }
+    const wrapper = await mountList()
+    const dialog = () => wrapper.get('[data-testid="end-user-detail-dialog"]')
+
+    await dialog().get('[data-testid="end-user-action-hold"]').trigger('click')
+    await buttonByText(wrapper, '冻结').trigger('click')
+    await flushPromises()
+    expect(mockedApiPost).toHaveBeenCalledWith('/license/users/eu-account-1/hold')
+    expect(listCalls()).toHaveLength(2)
+    expect(mockedApiGet.mock.calls.filter(([url]) => url === '/license/users/eu-account-1')).toHaveLength(2)
+
+    await dialog().get('[data-testid="end-user-action-erase"]').trigger('click')
+    await wrapper.get('[data-testid="end-user-erase-confirm"]').setValue('eu-account-1')
+    await buttonByText(wrapper, '注销').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiDelete).toHaveBeenCalledWith('/license/users/eu-account-1', { data: { confirm: 'eu-account-1' } })
+    expect(routerMocks.replace).toHaveBeenCalledWith({ query: {} })
+    expect(wrapper.find('[data-testid="end-user-detail-dialog"]').exists()).toBe(false)
+    expect(listCalls()).toHaveLength(3)
   })
 
   it('offers actions by sign-in mode and hold state', async () => {
@@ -295,6 +421,9 @@ describe('EndUserList', () => {
 
     document.querySelector<HTMLButtonElement>('[data-testid="end-user-create-button"]')?.click()
     await flushPromises()
+    expect(wrapper.get('[data-testid="end-user-create-dialog"]').attributes('show-close')).toBe('false')
+    expect(wrapper.find('[data-testid="end-user-create-close"]').exists()).toBe(true)
+    expect(wrapper.get('[data-testid="end-user-create-description"]').classes()).toContain('max-sm:hidden')
     await wrapper.get('[data-testid="end-user-create-name"]').setValue(' bravo ')
     const password = wrapper.get<HTMLInputElement>('[data-testid="end-user-create-password"]').element.value
     expect(password.length).toBeGreaterThanOrEqual(8)
@@ -311,6 +440,8 @@ describe('EndUserList', () => {
     })
     const result = wrapper.get('[data-testid="end-user-create-result"]')
     expect(result.attributes('dismissible')).toBe('false')
+    // The one-time result keeps its own conventions: no header close button, only the saved-and-close button.
+    expect(result.find('[data-dialog-header-close]').exists()).toBe(false)
     expect(result.text()).toContain('bravo')
     expect(result.text()).toContain(password)
     expect(listCalls()).toHaveLength(2)
@@ -434,6 +565,8 @@ describe('EndUserList', () => {
     const wrapper = await mountList()
 
     await row(wrapper, 0).get('[data-testid="end-user-action-reset-password"]').trigger('click')
+    expect(wrapper.find('[data-testid="end-user-reset-close"]').exists()).toBe(true)
+    expect(wrapper.get('[data-testid="end-user-reset-title"]').text()).toContain('重置口令')
     const password = wrapper.get<HTMLInputElement>('[data-testid="end-user-reset-password"]').element.value
     await wrapper.get('[data-testid="end-user-reset-submit"]').trigger('click')
     await flushPromises()
@@ -442,6 +575,7 @@ describe('EndUserList', () => {
     expect(wrapper.find('[data-testid="end-user-reset-dialog"]').exists()).toBe(false)
     expect(wrapper.get('[data-testid="end-user-reset-result"]').text()).toContain(password)
     expect(wrapper.get('[data-testid="end-user-reset-result"]').attributes('dismissible')).toBe('false')
+    expect(wrapper.get('[data-testid="end-user-reset-result"]').find('[data-dialog-header-close]').exists()).toBe(false)
   })
 
   it('rejects a reset password that breaks the policy', async () => {

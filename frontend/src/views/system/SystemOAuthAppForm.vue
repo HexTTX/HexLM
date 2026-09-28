@@ -19,7 +19,7 @@ import { getErrorMessage } from '@/utils/errors';
 import { OAUTH_ISSUERS, OAUTH_ISSUER_HINTS, OAUTH_ISSUER_LABELS, isOAuthIssuer, type OAuthAppView, type OAuthIssuer } from '@/types/oauthApp';
 import { OAUTH_TAB_PATH, oauthAppEditPath } from './settingsPaths';
 import { oauthCallbackUrl, oauthIssuerStyles } from './oauthAppDisplay';
-import { ArrowLeft, Copy, Eye, EyeOff, KeyRound, LayoutGrid, Loader2, Save, Shield } from 'lucide-vue-next';
+import { ArrowLeft, Copy, Eye, EyeOff, KeyRound, LayoutGrid, Loader2, Shield } from 'lucide-vue-next';
 
 const props = defineProps<{ issuer?: string }>();
 
@@ -259,7 +259,6 @@ const save = async () => {
                     @click="save"
                 >
                     <Loader2 v-if="saving" class="w-3.5 h-3.5 mr-1.5 animate-spin" />
-                    <Save v-else class="w-3.5 h-3.5 mr-1.5" />
                     保存应用
                 </Button>
             </div>

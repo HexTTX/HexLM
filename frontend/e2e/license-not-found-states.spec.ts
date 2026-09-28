@@ -18,6 +18,7 @@ async function mockApi(page: Page) {
       '/api/v1/apps/e2e-app': { app_id: 'e2e-app', name: 'E2E App', login_mode: 'account' },
       '/api/v1/license/cards': { items: [cardBatchFixture()], total: 1 },
       '/api/v1/license/cards/allowance': trialAllowanceFixture,
+      '/api/v1/license/users': { items: [], total: 0 },
     }
     await route.fulfill({ json: responses[path] ?? {} })
   })
@@ -28,15 +29,26 @@ test.beforeEach(async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
 })
 
-test('shows a missing batch as not found', async ({ page }) => {
-  await page.goto('/license/cards/missing')
-  await expect(page.getByText('批次不存在')).toBeVisible()
-  await expect(page.getByRole('button', { name: '返回卡密管理' })).toBeVisible()
+test('shows a missing batch as not found in the batch dialog and closes it', async ({ page }) => {
+  await page.goto('/license/cards?batch=missing')
+  const dialog = page.getByTestId('card-batch-detail-dialog')
+  await expect(dialog.getByText('批次不存在')).toBeVisible()
+  const close = dialog.getByTestId('card-batch-detail-not-found-close')
+  await expect(close).toHaveText('关闭')
+  await close.click()
+  await expect(dialog).toHaveCount(0)
+  await expect(page).toHaveURL(/\/license\/cards$/)
 })
 
-test('shows a missing identity as not found', async ({ page }) => {
-  await page.goto('/license/users/missing')
-  await expect(page.getByText('用户不存在或已注销')).toBeVisible()
+test('shows a missing identity as not found in the detail dialog and closes it', async ({ page }) => {
+  await page.goto('/license/users?user=missing')
+  const dialog = page.getByTestId('end-user-detail-dialog')
+  await expect(dialog.getByText('用户不存在或已注销')).toBeVisible()
+  const close = dialog.getByTestId('end-user-detail-not-found-close')
+  await expect(close).toHaveText('关闭')
+  await close.click()
+  await expect(dialog).toHaveCount(0)
+  await expect(page).toHaveURL(/\/license\/users$/)
 })
 
 test('shows an unknown card number as not found rather than as a failure', async ({ page }) => {

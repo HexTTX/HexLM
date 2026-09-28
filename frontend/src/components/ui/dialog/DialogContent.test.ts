@@ -14,9 +14,10 @@
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 import { DialogDescription, DialogRoot, DialogTitle } from 'reka-ui'
+import DialogHeaderRow from '@/components/DialogHeaderRow.vue'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import DialogContent from './DialogContent.vue'
@@ -25,14 +26,14 @@ import DialogScrollContent from './DialogScrollContent.vue'
 const scrollContentPath = resolve(process.cwd(), 'src/components/ui/dialog/DialogScrollContent.vue')
 
 describe('DialogContent', () => {
-  async function mountProbe(dismissible: boolean | undefined) {
+  async function mountProbe(dismissible: boolean | undefined, showClose?: boolean) {
     const closes: boolean[] = []
     const wrapper = mount({
       components: { DialogRoot, DialogContent, DialogDescription, DialogTitle },
-      setup: () => ({ dismissible, onUpdate: (open: boolean) => closes.push(open) }),
+      setup: () => ({ dismissible, showClose, onUpdate: (open: boolean) => closes.push(open) }),
       template: `
         <DialogRoot :open="true" @update:open="onUpdate">
-          <DialogContent data-testid="dismiss-probe" :dismissible="dismissible">
+          <DialogContent data-testid="dismiss-probe" :dismissible="dismissible" :show-close="showClose">
             <DialogTitle>Probe title</DialogTitle>
             <DialogDescription>Probe description</DialogDescription>
           </DialogContent>
@@ -64,6 +65,101 @@ describe('DialogContent', () => {
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
     await wrapper.vm.$nextTick()
     expect(closes).toEqual([])
+
+    wrapper.unmount()
+  })
+
+  it('drops only the corner close button when the dialog brings its own', async () => {
+    const { wrapper, closes } = await mountProbe(undefined, false)
+
+    const probe = document.querySelector('[data-testid="dismiss-probe"]')
+    expect(probe).not.toBeNull()
+    expect(probe?.querySelector('.sr-only')).toBeNull()
+    expect(probe?.hasAttribute('show-close')).toBe(false)
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+    await wrapper.vm.$nextTick()
+    expect(closes).toEqual([false])
+
+    wrapper.unmount()
+  })
+
+  async function mountFocusProbe(body: string) {
+    const wrapper = mount({
+      components: { DialogRoot, DialogContent, DialogHeaderRow },
+      template: `
+        <DialogRoot :open="true">
+          <DialogContent :show-close="false" data-testid="focus-probe">
+            ${body}
+          </DialogContent>
+        </DialogRoot>
+      `
+    }, { attachTo: document.body })
+    await flushPromises()
+    await wrapper.vm.$nextTick()
+    return wrapper
+  }
+
+  it('opens a form dialog on its first field rather than the header close button', async () => {
+    const wrapper = await mountFocusProbe(`
+      <DialogHeaderRow title="Form" description="Form probe" test-id="form-probe" />
+      <input id="first-field" value="abc" />
+      <input id="second-field" />
+      <button id="save-button">Save</button>
+    `)
+
+    const first = document.getElementById('first-field') as HTMLInputElement
+    expect(document.activeElement).toBe(first)
+    expect(first.selectionStart).toBe(0)
+    expect(first.selectionEnd).toBe(3)
+    expect(document.querySelector('[data-testid="form-probe-close"]')?.hasAttribute('data-dialog-header-close')).toBe(true)
+
+    wrapper.unmount()
+  })
+
+  it('opens a form dialog without fields on its first footer button', async () => {
+    const wrapper = await mountFocusProbe(`
+      <DialogHeaderRow title="Form" description="Form probe" />
+      <p>Nothing to fill in</p>
+      <button id="cancel-button">Cancel</button>
+      <button id="confirm-button">Confirm</button>
+    `)
+
+    expect(document.activeElement?.id).toBe('cancel-button')
+
+    wrapper.unmount()
+  })
+
+  it('leaves the initial focus to dialogs that set their own', async () => {
+    const focusSelf = (event: Event) => {
+      event.preventDefault();
+      (event.target as HTMLElement).focus()
+    }
+    const wrapper = mount({
+      components: { DialogRoot, DialogContent, DialogHeaderRow },
+      setup: () => ({ focusSelf }),
+      template: `
+        <DialogRoot :open="true">
+          <DialogContent :show-close="false" data-testid="self-focus-probe" tabindex="-1" @open-auto-focus="focusSelf">
+            <DialogHeaderRow title="Detail" description="Detail probe" />
+            <input id="detail-field" />
+          </DialogContent>
+        </DialogRoot>
+      `
+    }, { attachTo: document.body })
+    await flushPromises()
+
+    expect(document.activeElement?.getAttribute('data-testid')).toBe('self-focus-probe')
+
+    wrapper.unmount()
+  })
+
+  it('keeps the default first-element focus for dialogs without a header close button', async () => {
+    const wrapper = await mountFocusProbe(`
+      <button id="plain-first">First</button>
+      <input id="plain-field" />
+    `)
+
+    expect(document.activeElement?.id).toBe('plain-first')
 
     wrapper.unmount()
   })

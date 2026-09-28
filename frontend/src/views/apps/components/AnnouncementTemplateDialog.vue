@@ -16,7 +16,8 @@
 
 <script setup lang="ts">
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import DialogHeaderRow from '@/components/DialogHeaderRow.vue';
+import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -66,13 +67,14 @@ const paramInputId = (key: string) => `announcement-param-${key}`;
 
 <template>
     <Dialog :open="props.open" @update:open="emit('update:open', $event)">
-        <DialogContent class="max-w-[620px]">
-            <DialogHeader>
-                <DialogTitle class="flex items-center">
-                    <MessageSquare class="w-5 h-5 mr-2 text-primary" />
-                    {{ props.template?.name }} - 参数配置
-                </DialogTitle>
-            </DialogHeader>
+        <DialogContent :show-close="false" class="max-w-[620px]">
+            <DialogHeaderRow
+                test-id="announcement-template"
+                :icon="MessageSquare"
+                :title="`${props.template?.name ?? ''} - 参数配置`"
+                description="填写模板参数并预览公告内容"
+                class="pr-1"
+            />
 
             <div class="max-h-[72vh] space-y-3 overflow-y-auto py-2 pr-1">
                 <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 text-sm text-muted-foreground">
@@ -92,7 +94,7 @@ const paramInputId = (key: string) => `announcement-param-${key}`;
                                 :id="paramInputId(key)"
                                 :model-value="props.params[key]"
                                 :placeholder="`请选择${key}`"
-                                :class="['h-9 flex-1 rounded-md', dialogInputClass]"
+                                :class="['h-9 flex-1 rounded-md sm:h-8', dialogInputClass]"
                                 readonly
                                 @update:model-value="updateParam(key, $event)"
                             />
@@ -100,7 +102,7 @@ const paramInputId = (key: string) => `announcement-param-${key}`;
                                 :id="`${paramInputId(key)}-date`"
                                 type="date"
                                 :aria-label="`${key}日期`"
-                                :class="['h-9 px-3 rounded-md cursor-pointer', dialogInputClass]"
+                                :class="['h-9 px-3 rounded-md cursor-pointer sm:h-8', dialogInputClass]"
                                 @change="updateParam(key, ($event.target as HTMLInputElement).value)"
                             />
                         </div>
@@ -110,7 +112,7 @@ const paramInputId = (key: string) => `announcement-param-${key}`;
                                 :id="paramInputId(key)"
                                 :model-value="props.params[key]"
                                 :placeholder="`请选择${key}`"
-                                :class="['h-9 flex-1 rounded-md', dialogInputClass]"
+                                :class="['h-9 flex-1 rounded-md sm:h-8', dialogInputClass]"
                                 readonly
                                 @update:model-value="updateParam(key, $event)"
                             />
@@ -118,7 +120,7 @@ const paramInputId = (key: string) => `announcement-param-${key}`;
                                 :id="`${paramInputId(key)}-time`"
                                 type="time"
                                 :aria-label="`${key}时间`"
-                                :class="['h-9 px-3 rounded-md cursor-pointer', dialogInputClass]"
+                                :class="['h-9 px-3 rounded-md cursor-pointer sm:h-8', dialogInputClass]"
                                 @change="updateParam(key, ($event.target as HTMLInputElement).value)"
                             />
                         </div>
@@ -128,12 +130,12 @@ const paramInputId = (key: string) => `announcement-param-${key}`;
                                 :id="paramInputId(key)"
                                 :model-value="props.params[key]"
                                 :placeholder="`请选择${key}`"
-                                :class="['h-9 flex-1 rounded-md', dialogInputClass]"
+                                :class="['h-9 flex-1 rounded-md sm:h-8', dialogInputClass]"
                                 readonly
                                 @update:model-value="updateParam(key, $event)"
                             />
                             <Select :aria-label="key" :model-value="props.params[key]" @update:model-value="updateParam(key, $event)">
-                                <SelectTrigger :aria-label="key" :class="['w-32 h-9', dialogSelectTriggerClass]">
+                                <SelectTrigger :aria-label="key" :class="['w-32 h-9 sm:h-8 sm:py-0', dialogSelectTriggerClass]">
                                     <SelectValue placeholder="选择" />
                                 </SelectTrigger>
                                 <SelectContent>
@@ -149,7 +151,7 @@ const paramInputId = (key: string) => `announcement-param-${key}`;
                             :id="paramInputId(key)"
                             :model-value="props.params[key]"
                             :placeholder="`请输入${key}`"
-                            :class="['h-9 rounded-md', dialogInputClass]"
+                            :class="['h-9 rounded-md sm:h-8', dialogInputClass]"
                             @update:model-value="updateParam(key, $event)"
                         />
                     </div>
@@ -169,8 +171,8 @@ const paramInputId = (key: string) => `announcement-param-${key}`;
             </div>
 
             <div class="flex flex-row-reverse justify-start gap-2 mt-4 sm:flex-row sm:justify-end">
-                <Button variant="outline" @click="emit('update:open', false)">取消</Button>
-                <Button @click="emit('apply')">
+                <Button variant="outline" class="sm:h-8 sm:px-3 sm:py-0" @click="emit('update:open', false)">取消</Button>
+                <Button class="sm:h-8 sm:px-3 sm:py-0" @click="emit('apply')">
                     <CheckCircle2 class="w-4 h-4 mr-1" />
                     应用模板
                 </Button>

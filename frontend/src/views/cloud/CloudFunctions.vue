@@ -25,6 +25,7 @@ import FilterTabs from '@/components/FilterTabs.vue';
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
+import DialogHeaderRow from '@/components/DialogHeaderRow.vue';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import {
@@ -1053,16 +1054,10 @@ onUnmounted(() => {
 
     <!-- 配置弹窗 -->
     <Dialog :open="editDialogOpen" @update:open="v => editDialogOpen = v">
-        <DialogContent class="max-w-[620px] sm:max-w-[580px] sm:gap-3">
-            <DialogHeader class="max-sm:-mb-1 sm:space-y-1">
-                <DialogTitle class="flex items-center text-base font-semibold">
-                    <Code2 class="mr-2 h-4 w-4 text-primary" />
-                    {{ isNewFunction ? '创建函数' : '函数配置' }}
-                </DialogTitle>
-                <DialogDescription data-testid="cloud-function-edit-description" class="max-sm:hidden">配置云函数的基本信息和运行环境</DialogDescription>
-            </DialogHeader>
+        <DialogContent :show-close="false" class="max-w-[620px] sm:max-w-[580px] sm:gap-2">
+            <DialogHeaderRow test-id="cloud-function-edit" :icon="Code2" :title="isNewFunction ? '创建函数' : '函数配置'" description="配置云函数的基本信息和运行环境" class="pr-1" />
             <div class="max-h-[72vh] space-y-3 overflow-y-auto pr-1 max-sm:space-y-2 sm:space-y-0 sm:divide-y sm:divide-border/60 sm:border-y sm:border-border/60">
-                <div data-testid="cloud-function-edit-basic-panel" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 max-sm:p-3 sm:rounded-none sm:border-0 sm:bg-transparent sm:px-0 sm:py-3">
+                <div data-testid="cloud-function-edit-basic-panel" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 max-sm:p-3 sm:rounded-none sm:border-0 sm:bg-transparent sm:px-0 sm:py-2">
                     <div data-testid="cloud-function-edit-basic-heading" class="mb-2 hidden items-center justify-between sm:flex">
                         <p class="text-sm font-semibold text-foreground">基础信息</p>
                         <span class="text-xs text-muted-foreground">函数标识与说明</span>
@@ -1070,16 +1065,16 @@ onUnmounted(() => {
                     <div data-testid="cloud-function-edit-basic-fields" class="space-y-3 sm:grid sm:grid-cols-2 sm:gap-3 sm:space-y-0">
                         <div class="space-y-1.5">
                             <Label id="cloud-function-name-label" for="cloud-function-name" class="block text-xs font-semibold text-muted-foreground">函数名称</Label>
-                            <Input id="cloud-function-name" v-model="editingFunction.name" :class="['h-9 w-full min-w-0 rounded-md font-mono', dialogInputClass]" placeholder="myFunction" />
+                            <Input id="cloud-function-name" v-model="editingFunction.name" :class="['h-9 w-full min-w-0 rounded-md sm:h-8 font-mono', dialogInputClass]" placeholder="myFunction" />
                         </div>
                         <div class="space-y-1.5">
                             <Label id="cloud-function-description-label" for="cloud-function-description" class="block text-xs font-semibold text-muted-foreground">描述说明</Label>
-                            <Input id="cloud-function-description" v-model="editingFunction.description" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" placeholder="函数功能描述..." />
+                            <Input id="cloud-function-description" v-model="editingFunction.description" :class="['h-9 w-full min-w-0 rounded-md sm:h-8', dialogInputClass]" placeholder="函数功能描述..." />
                         </div>
                     </div>
                 </div>
 
-                <div data-testid="cloud-function-edit-runtime-panel" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 max-sm:p-3 sm:rounded-none sm:border-0 sm:bg-transparent sm:px-0 sm:py-3">
+                <div data-testid="cloud-function-edit-runtime-panel" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 max-sm:p-3 sm:rounded-none sm:border-0 sm:bg-transparent sm:px-0 sm:py-2">
                     <div data-testid="cloud-function-edit-runtime-heading" class="mb-2 hidden items-center justify-between sm:flex">
                         <p class="text-sm font-semibold text-foreground">运行配置</p>
                         <span class="text-xs text-muted-foreground">运行方式与限制</span>
@@ -1088,7 +1083,7 @@ onUnmounted(() => {
                         <div class="space-y-1.5">
                             <Label id="cloud-function-runtime-label" for="cloud-function-runtime" class="block text-xs font-semibold text-muted-foreground">运行时</Label>
                             <Select id="cloud-function-runtime" v-model="editingFunction.runtime">
-                                <SelectTrigger id="cloud-function-runtime-trigger" aria-labelledby="cloud-function-runtime-label" :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]"><SelectValue /></SelectTrigger>
+                                <SelectTrigger id="cloud-function-runtime-trigger" aria-labelledby="cloud-function-runtime-label" :class="['h-9 w-full min-w-0 sm:h-8 sm:py-0', dialogSelectTriggerClass]"><SelectValue /></SelectTrigger>
                                 <SelectContent>
                                     <SelectItem value="javascript">JavaScript</SelectItem>
                                 </SelectContent>
@@ -1096,21 +1091,21 @@ onUnmounted(() => {
                         </div>
                         <div class="space-y-1.5">
                             <Label id="cloud-function-trigger-label" for="cloud-function-trigger" class="block text-xs font-semibold text-muted-foreground">触发方式</Label>
-                            <div id="cloud-function-trigger" data-testid="cloud-function-trigger-manual" class="flex h-9 w-full min-w-0 items-center gap-2 rounded-md border border-input bg-muted/30 px-3 text-sm text-foreground">
+                            <div id="cloud-function-trigger" data-testid="cloud-function-trigger-manual" class="flex h-9 w-full min-w-0 items-center gap-2 sm:h-8 rounded-md border border-input bg-muted/30 px-3 text-sm text-foreground">
                                 <span id="cloud-function-trigger-trigger" aria-labelledby="cloud-function-trigger-label" class="sr-only">手动运行</span>
                                 <Play class="h-3.5 w-3.5" />
                                 手动运行
                             </div>
                         </div>
                         <div class="space-y-1.5">
-                            <Label id="cloud-function-timeout-label" for="cloud-function-timeout" class="block text-xs font-semibold text-muted-foreground">超时时间<span class="ml-1 hidden text-[10px] font-normal sm:inline">上限 {{ CLOUD_FUNCTION_MAX_TIMEOUT_SECONDS }} 秒</span></Label>
-                            <Input id="cloud-function-timeout" type="number" :max="CLOUD_FUNCTION_MAX_TIMEOUT_SECONDS" v-model.number="editingFunction.timeout" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
+                            <Label id="cloud-function-timeout-label" for="cloud-function-timeout" class="block text-xs font-semibold text-muted-foreground">超时时间<span class="ml-1 hidden text-[10px] font-normal leading-none sm:inline">上限 {{ CLOUD_FUNCTION_MAX_TIMEOUT_SECONDS }} 秒</span></Label>
+                            <Input id="cloud-function-timeout" type="number" :max="CLOUD_FUNCTION_MAX_TIMEOUT_SECONDS" v-model.number="editingFunction.timeout" :class="['h-9 w-full min-w-0 rounded-md sm:h-8', dialogInputClass]" />
                             <p class="text-[11px] text-muted-foreground sm:hidden">最多 {{ CLOUD_FUNCTION_MAX_TIMEOUT_SECONDS }} 秒</p>
                         </div>
                         <div class="space-y-1.5">
                             <Label id="cloud-function-status-label" for="cloud-function-status" class="block text-xs font-semibold text-muted-foreground">初始状态</Label>
                             <Select id="cloud-function-status" v-model="editingFunction.status">
-                                <SelectTrigger id="cloud-function-status-trigger" aria-labelledby="cloud-function-status-label" :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]"><SelectValue /></SelectTrigger>
+                                <SelectTrigger id="cloud-function-status-trigger" aria-labelledby="cloud-function-status-label" :class="['h-9 w-full min-w-0 sm:h-8 sm:py-0', dialogSelectTriggerClass]"><SelectValue /></SelectTrigger>
                                 <SelectContent>
                                     <SelectItem value="inactive">已停用</SelectItem>
                                     <SelectItem value="active">运行中</SelectItem>
@@ -1120,23 +1115,17 @@ onUnmounted(() => {
                     </div>
                 </div>
             </div>
-            <DialogFooter class="sm:pt-1">
-                <Button variant="outline" @click="editDialogOpen = false">取消</Button>
-                <Button @click="saveFunction">保存</Button>
+            <DialogFooter>
+                <Button variant="outline" class="sm:h-8 sm:px-3 sm:py-0" @click="editDialogOpen = false">取消</Button>
+                <Button class="sm:h-8 sm:px-3 sm:py-0" @click="saveFunction">保存</Button>
             </DialogFooter>
         </DialogContent>
     </Dialog>
 
     <!-- 代码编辑弹窗 -->
     <Dialog :open="codeDialogOpen" @update:open="v => codeDialogOpen = v">
-        <DialogContent class="max-w-3xl max-h-[80vh] overflow-hidden flex flex-col">
-            <DialogHeader>
-                <DialogTitle class="flex items-center">
-                    <Terminal class="w-5 h-5 mr-2 text-primary" />
-                    编辑代码 - {{ editingFunction.name }}
-                </DialogTitle>
-                <DialogDescription class="sr-only">编辑云函数代码</DialogDescription>
-            </DialogHeader>
+        <DialogContent :show-close="false" class="max-w-3xl max-h-[80vh] overflow-hidden flex flex-col">
+            <DialogHeaderRow test-id="cloud-function-code" :icon="Terminal" :title="`编辑代码 - ${editingFunction.name}`" description="编写云函数的运行代码" class="flex-shrink-0 pr-1" />
             <div class="min-h-0 flex-1 space-y-4 overflow-y-auto pr-1">
                 <Label id="cloud-function-code-label" for="cloud-function-code" class="sr-only">云函数代码</Label>
                 <Textarea id="cloud-function-code" v-model="editingFunction.code" rows="16" class="max-h-[48vh] min-h-[320px] font-mono text-sm bg-zinc-950 text-zinc-100 border-zinc-800" />
@@ -1145,8 +1134,8 @@ onUnmounted(() => {
                 </div>
             </div>
             <DialogFooter class="flex-shrink-0 pt-4">
-                <Button variant="outline" @click="codeDialogOpen = false">取消</Button>
-                <Button @click="saveCode">保存代码</Button>
+                <Button variant="outline" class="sm:h-8 sm:px-3 sm:py-0" @click="codeDialogOpen = false">取消</Button>
+                <Button class="sm:h-8 sm:px-3 sm:py-0" @click="saveCode">保存代码</Button>
             </DialogFooter>
         </DialogContent>
     </Dialog>

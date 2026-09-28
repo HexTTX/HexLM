@@ -4,6 +4,7 @@ import { computed, ref, type Component } from 'vue';
 import { useClipboard } from '@vueuse/core';
 import { Check, Copy, Download, KeyRound, Loader2, Lock, LockOpen, RefreshCw, Trash2, Usb } from 'lucide-vue-next';
 import ActionConfirmDialog from '@/components/ActionConfirmDialog.vue';
+import DialogHeaderRow from '@/components/DialogHeaderRow.vue';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
@@ -112,7 +113,17 @@ async function run(action: EndUserAction, user: EndUserListItem) {
     pending.value = { action, user };
 }
 
-defineExpose({ run });
+// Drops an open confirm or reset form when the view it came from goes away, such as the detail
+// dialog closing on browser back. A request in flight finishes on its own, and a new password on
+// screen stays until it is saved.
+function dismiss() {
+    if (processing.value) return;
+    pending.value = null;
+    resetTarget.value = null;
+    newPassword.value = '';
+}
+
+defineExpose({ run, dismiss });
 
 function closeConfirm(open: boolean) {
     if (!open && !processing.value) pending.value = null;
@@ -236,15 +247,11 @@ async function downloadExport(user: EndUserListItem) {
     </ActionConfirmDialog>
 
     <Dialog v-if="resetTarget" :open="true" @update:open="closeReset">
-        <DialogContent data-testid="end-user-reset-dialog" class="max-w-[520px] sm:p-6">
-            <DialogHeader class="sm:border-b sm:pb-4">
-                <DialogTitle class="flex items-center">
-                    <KeyRound class="w-5 h-5 mr-2 text-primary" />
-                    重置口令
-                </DialogTitle>
-                <DialogDescription>{{ endUserDisplayName(resetTarget) }}</DialogDescription>
-            </DialogHeader>
-            <div class="space-y-1.5">
+        <DialogContent data-testid="end-user-reset-dialog" :show-close="false" class="max-w-[520px] sm:gap-2 sm:p-6">
+            <DialogHeaderRow test-id="end-user-reset" :icon="KeyRound" title="重置口令" description="为该用户设置新的登录口令">
+                <span data-testid="end-user-reset-name" class="ml-2 text-sm font-normal text-muted-foreground">{{ endUserDisplayName(resetTarget) }}</span>
+            </DialogHeaderRow>
+            <div data-testid="end-user-reset-body" class="space-y-1.5 sm:border-y sm:border-border/60 sm:py-2">
                 <div class="flex items-center justify-between gap-2">
                     <Label for="end-user-reset-password" class="block shrink-0 whitespace-nowrap text-xs font-bold opacity-70">新口令</Label>
                     <span class="text-[10px] text-muted-foreground">
@@ -258,17 +265,17 @@ async function downloadExport(user: EndUserListItem) {
                         v-model="newPassword"
                         data-testid="end-user-reset-password"
                         :maxlength="accountPasswordMaxLength"
-                        :class="['h-9 w-full min-w-0 flex-1 rounded-md font-mono', dialogInputClass]"
+                        :class="['h-9 w-full min-w-0 flex-1 rounded-md font-mono sm:h-8', dialogInputClass]"
                     />
-                    <Button variant="outline" size="sm" class="h-9 px-3" aria-label="重新生成口令" @click="newPassword = generateAccountPassword()">
+                    <Button variant="outline" size="sm" class="h-9 px-3 sm:h-8" aria-label="重新生成口令" @click="newPassword = generateAccountPassword()">
                         <RefreshCw class="w-3.5 h-3.5" />
                     </Button>
                 </div>
                 <p class="text-[10px] text-muted-foreground">新口令只挡新登录，已经登录的会话到期前照常可用。</p>
             </div>
-            <DialogFooter class="sm:border-t sm:pt-4">
-                <Button variant="outline" :disabled="processing" @click="closeReset(false)">取消</Button>
-                <Button data-testid="end-user-reset-submit" :disabled="processing" @click="submitReset">
+            <DialogFooter>
+                <Button variant="outline" class="sm:h-8 sm:px-3 sm:py-0" :disabled="processing" @click="closeReset(false)">取消</Button>
+                <Button data-testid="end-user-reset-submit" class="sm:h-8 sm:px-3 sm:py-0" :disabled="processing" @click="submitReset">
                     <Loader2 v-if="processing" class="w-4 h-4 mr-2 animate-spin" />
                     确认重置
                 </Button>

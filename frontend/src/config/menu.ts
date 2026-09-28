@@ -28,6 +28,7 @@ import {
   Info,
   UserCog,
   CreditCard,
+  Building2,
   MonitorPlay,
   Sliders,
   Code2,
@@ -54,6 +55,7 @@ export interface MenuChildItem {
   title: string;
   path: string;
   icon: Component;
+  // Keeps the page mounted when only its query changes, for tabs or a dialog kept in the URL.
   preserveQueryState?: boolean;
 }
 
@@ -78,8 +80,9 @@ export const menuItems: MenuItem[] = [
     icon: ShieldCheck,
     path: '/license',
     children: [
-      { title: '用户档案', path: '/license/users', icon: UserCog },
-      { title: '卡密管理', path: '/license/cards', icon: CreditCard },
+      { title: '用户档案', path: '/license/users', icon: UserCog, preserveQueryState: true },
+      { title: '卡密管理', path: '/license/cards', icon: CreditCard, preserveQueryState: true },
+      { title: '企业用户', path: '/license/enterprises', icon: Building2 },
       { title: '会话监控', path: '/license/monitor', icon: MonitorPlay }
     ]
   },

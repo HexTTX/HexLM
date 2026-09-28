@@ -20,16 +20,14 @@ import { cn } from "@/lib/utils";
 import {
     Dialog,
     DialogContent,
-    DialogDescription,
     DialogFooter,
-    DialogHeader,
-    DialogTitle,
 } from "@/components/ui/dialog";
+import DialogHeaderRow from "@/components/DialogHeaderRow.vue";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger } from "@/components/ui/select";
-import { ChevronDown } from "lucide-vue-next";
+import { ChevronDown, SlidersHorizontal } from "lucide-vue-next";
 
 const props = defineProps<{
     open: boolean;
@@ -224,15 +222,17 @@ const applyRecommendedBarkConfig = () => {
         @update:open="emit('update:open', $event)"
     >
         <DialogContent
+            :show-close="false"
             class="max-w-2xl"
             data-testid="webhook-bark-advanced-dialog"
         >
-            <DialogHeader>
-                <DialogTitle>Bark 通知设置</DialogTitle>
-                <DialogDescription>
-                    先设置常用通知效果；高级参数保持默认也可以正常使用。
-                </DialogDescription>
-            </DialogHeader>
+            <DialogHeaderRow
+                test-id="webhook-bark-advanced"
+                :icon="SlidersHorizontal"
+                title="Bark 通知设置"
+                description="先设置常用通知效果；高级参数保持默认也可以正常使用"
+                class="pr-1"
+            />
             <div class="max-h-[66vh] space-y-3 overflow-y-auto pr-1">
                 <div
                     class="rounded-md border border-primary/20 bg-primary/5 px-3 py-2"
@@ -264,7 +264,7 @@ const applyRecommendedBarkConfig = () => {
                         <div class="min-w-0 space-y-1.5">
                             <Label
                                 for="webhook-bark-advanced-icon"
-                                class="text-xs text-muted-foreground"
+                                class="block text-xs text-muted-foreground"
                             >
                                 通知图标
                             </Label>
@@ -272,7 +272,7 @@ const applyRecommendedBarkConfig = () => {
                                 :model-value="String(config.icon ?? '')"
                                 id="webhook-bark-advanced-icon"
                                 name="hexlm-bark-advanced-icon"
-                                class="h-8 min-w-0 bg-card/50 pl-3.5 text-xs"
+                                class="h-9 min-w-0 bg-card/50 pl-3.5 text-xs sm:h-8"
                                 type="url"
                                 autocomplete="off"
                                 placeholder="https://example.com/icon.png"
@@ -323,7 +323,7 @@ const applyRecommendedBarkConfig = () => {
                                     </Label>
                                     <SelectTrigger
                                         aria-labelledby="webhook-bark-advanced-level-mobile-label"
-                                        class="h-8 min-w-0 bg-card/50 px-3 text-xs md:hidden"
+                                        class="h-9 min-w-0 bg-card/50 px-3 text-xs sm:h-8 sm:py-0 md:hidden"
                                         data-testid="webhook-bark-advanced-field-level-mobile"
                                     >
                                         <span class="truncate">
@@ -387,7 +387,7 @@ const applyRecommendedBarkConfig = () => {
                                     </Label>
                                     <SelectTrigger
                                         aria-labelledby="webhook-bark-advanced-sound-mobile-label"
-                                        class="h-8 min-w-0 bg-card/50 px-3 text-xs md:hidden"
+                                        class="h-9 min-w-0 bg-card/50 px-3 text-xs sm:h-8 sm:py-0 md:hidden"
                                         data-testid="webhook-bark-advanced-field-sound-mobile"
                                     >
                                         <span class="truncate">
@@ -425,7 +425,7 @@ const applyRecommendedBarkConfig = () => {
                                 :model-value="String(config.url ?? '')"
                                 id="webhook-bark-advanced-url"
                                 name="hexlm-bark-advanced-url"
-                                class="h-8 min-w-0 bg-card/50 pl-3.5 text-xs"
+                                class="h-9 min-w-0 bg-card/50 pl-3.5 text-xs sm:h-8"
                                 type="url"
                                 autocomplete="off"
                                 placeholder="https://..."
@@ -447,7 +447,7 @@ const applyRecommendedBarkConfig = () => {
                                 :model-value="String(config.group ?? '')"
                                 id="webhook-bark-advanced-group"
                                 name="hexlm-bark-advanced-group"
-                                class="h-8 min-w-0 bg-card/50 pl-3.5 text-xs"
+                                class="h-9 min-w-0 bg-card/50 pl-3.5 text-xs sm:h-8"
                                 autocomplete="off"
                                 placeholder="例如 HexLM、订单告警"
                                 data-testid="webhook-bark-advanced-field-group"
@@ -511,7 +511,7 @@ const applyRecommendedBarkConfig = () => {
                                 :model-value="String(config[field.key] ?? '')"
                                 :id="`webhook-bark-group-${fieldIndex}`"
                                 :name="`hexlm-bark-group-${fieldIndex}`"
-                                class="h-8 min-w-0 bg-card/50 pl-3.5 text-xs"
+                                class="h-9 min-w-0 bg-card/50 pl-3.5 text-xs sm:h-8"
                                 autocomplete="off"
                                 :placeholder="field.placeholder"
                                 :data-testid="`webhook-bark-advanced-field-${field.key}`"
@@ -569,7 +569,7 @@ const applyRecommendedBarkConfig = () => {
                                 </p>
                                 <label
                                     :for="`webhook-bark-expert-${fieldIndex}`"
-                                    class="flex h-8 items-center gap-2 rounded-md border border-input bg-card/50 px-3 text-xs text-muted-foreground"
+                                    class="flex h-9 items-center gap-2 rounded-md border border-input bg-card/50 px-3 text-xs text-muted-foreground sm:h-8"
                                 >
                                     <input
                                         :id="`webhook-bark-expert-${fieldIndex}`"
@@ -601,7 +601,7 @@ const applyRecommendedBarkConfig = () => {
                                     :model-value="String(config[field.key] ?? '')"
                                     :id="`webhook-bark-expert-${fieldIndex}`"
                                     :name="`hexlm-bark-expert-${fieldIndex}`"
-                                    class="h-8 min-w-0 bg-card/50 pl-3.5 text-xs"
+                                    class="h-9 min-w-0 bg-card/50 pl-3.5 text-xs sm:h-8"
                                     :type="field.kind === 'url' ? 'url' : 'text'"
                                     autocomplete="off"
                                     :placeholder="field.placeholder"
@@ -620,8 +620,7 @@ const applyRecommendedBarkConfig = () => {
                 <Button
                     type="button"
                     variant="outline"
-                    size="sm"
-                    class="h-8 px-3 text-xs"
+                    class="sm:h-8 sm:px-3 sm:py-0"
                     data-testid="webhook-bark-recommended-button"
                     @click="applyRecommendedBarkConfig"
                 >
@@ -629,8 +628,7 @@ const applyRecommendedBarkConfig = () => {
                 </Button>
                 <Button
                     type="button"
-                    size="sm"
-                    class="h-8 px-3 text-xs"
+                    class="sm:h-8 sm:px-3 sm:py-0"
                     data-testid="webhook-bark-advanced-confirm-button"
                     @click="emit('update:open', false)"
                 >

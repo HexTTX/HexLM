@@ -70,6 +70,7 @@ vi.mock('@vueuse/core', async importOriginal => {
 
 vi.mock('@/components/ui/dialog', () => ({
   Dialog: { props: ['open'], template: '<div v-if="open"><slot /></div>' },
+  DialogClose: { template: '<button type="button"><slot /></button>' },
   DialogContent: { template: '<div><slot /></div>' },
   DialogDescription: { template: '<div><slot /></div>' },
   DialogFooter: { template: '<div><slot /></div>' },
@@ -730,7 +731,7 @@ describe('PromotionList', () => {
 
     expect(wrapper.get('[data-testid="market-promotion-edit-dialog"]').classes()).toContain('max-sm:grid-rows-[auto_minmax(0,1fr)_auto]')
     expect(wrapper.get('[data-testid="market-promotion-edit-dialog"]').classes()).toContain('sm:max-w-[580px]')
-    expect(wrapper.find('[data-testid="market-promotion-edit-description"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="market-promotion-edit-description"]').classes()).toContain('max-sm:hidden')
     expect(wrapper.get('[data-testid="market-promotion-edit-scroll-area"]').classes()).toEqual(expect.arrayContaining([
       'min-h-0',
       'overflow-y-auto',

@@ -26,6 +26,7 @@ import FilterTabs from '@/components/FilterTabs.vue';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
+import DialogHeaderRow from '@/components/DialogHeaderRow.vue';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import {
     Database, Eye, Trash2, RefreshCw, FileJson, Copy,
@@ -845,25 +846,19 @@ onUnmounted(() => {
     </Dialog>
 
     <Dialog :open="editDialogOpen" @update:open="v => editDialogOpen = v">
-        <DialogContent data-testid="cloud-storage-edit-content" class="max-w-[620px] sm:max-w-[560px] sm:gap-3" v-if="viewingFile">
-            <DialogHeader class="max-sm:space-y-0 sm:space-y-1">
-                <DialogTitle class="flex items-center text-base font-semibold">
-                    <Pencil class="w-5 h-5 mr-2 text-primary" />
-                    编辑文件信息
-                </DialogTitle>
-                <DialogDescription data-testid="cloud-storage-edit-description" class="max-sm:hidden">调整文件名称和分类，不会修改实际文件内容。</DialogDescription>
-            </DialogHeader>
+        <DialogContent data-testid="cloud-storage-edit-content" :show-close="false" class="max-w-[620px] sm:max-w-[560px] sm:gap-2" v-if="viewingFile">
+            <DialogHeaderRow test-id="cloud-storage-edit" :icon="Pencil" title="编辑文件信息" description="调整文件名称和分类，不会修改实际文件内容" class="max-sm:pr-1" />
             <div class="max-h-[72vh] space-y-3 overflow-y-auto pr-1 sm:overflow-visible sm:pr-0">
-                <div data-testid="cloud-storage-edit-form-section" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-3 sm:rounded-none sm:border-x-0 sm:border-b-0 sm:border-t sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-3">
+                <div data-testid="cloud-storage-edit-form-section" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-3 sm:rounded-none sm:border-x-0 sm:border-y sm:bg-transparent sm:px-0 sm:py-2">
                     <div data-testid="cloud-storage-edit-form-grid" class="grid gap-2 sm:grid-cols-[minmax(0,1fr)_160px] sm:gap-3">
                         <div class="space-y-1.5">
                             <Label for="cloud-storage-edit-name" class="block text-xs font-bold opacity-70 uppercase">文件名称</Label>
-                            <Input id="cloud-storage-edit-name" v-model="editingFile.name" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" placeholder="输入文件名称" />
+                            <Input id="cloud-storage-edit-name" v-model="editingFile.name" :class="['h-9 w-full min-w-0 rounded-md sm:h-8', dialogInputClass]" placeholder="输入文件名称" />
                         </div>
                         <div class="space-y-1.5">
                             <Label id="cloud-storage-edit-category-label" for="cloud-storage-edit-category" class="block text-xs font-bold opacity-70 uppercase">文件分类</Label>
                             <Select id="cloud-storage-edit-category" v-model="editingFile.category">
-                                <SelectTrigger id="cloud-storage-edit-category-trigger" aria-labelledby="cloud-storage-edit-category-label" :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]"><SelectValue /></SelectTrigger>
+                                <SelectTrigger id="cloud-storage-edit-category-trigger" aria-labelledby="cloud-storage-edit-category-label" :class="['h-9 w-full min-w-0 sm:h-8 sm:py-0', dialogSelectTriggerClass]"><SelectValue /></SelectTrigger>
                                 <SelectContent>
                                     <SelectItem value="image">图片</SelectItem>
                                     <SelectItem value="document">文档</SelectItem>
@@ -876,9 +871,9 @@ onUnmounted(() => {
                     </div>
                 </div>
             </div>
-            <DialogFooter data-testid="cloud-storage-edit-footer" class="sm:pt-0">
-                <Button variant="outline" @click="editDialogOpen = false">取消</Button>
-                <Button @click="saveFile">保存</Button>
+            <DialogFooter data-testid="cloud-storage-edit-footer">
+                <Button variant="outline" class="sm:h-8 sm:px-3 sm:py-0" @click="editDialogOpen = false">取消</Button>
+                <Button class="sm:h-8 sm:px-3 sm:py-0" @click="saveFile">保存</Button>
             </DialogFooter>
         </DialogContent>
     </Dialog>

@@ -69,8 +69,6 @@ export function getActiveChildMenuPath(children: MenuChildItem[] | undefined, ro
 }
 
 export function needsAppFilterForPath(routePath: string): boolean {
-  // Detail pages show one identity or one batch; switching lines there would change nothing.
-  if (routePath.startsWith('/license/users/') || routePath.startsWith('/license/cards/')) return false;
   return routePath.startsWith('/license') ||
          routePath.startsWith('/cloud') ||
          routePath.startsWith('/market') ||

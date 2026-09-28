@@ -11,13 +11,15 @@ import StaleDataAlert from '@/components/StaleDataAlert.vue';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { useLatestAppRequest } from '@/composables/useLatestAppRequest';
+import { useQueryDialog } from '@/composables/useQueryDialog';
 import { useScrollbarContentAlignment } from '@/composables/useScrollbarContentAlignment';
 import { useToast } from '@/composables/useToast';
 import { takeAdminRoutePrefetch } from '@/lib/adminRoutePrefetch';
 import api from '@/lib/axios';
 import { useAppStore } from '@/stores/app';
-import type { CardBatch, CardBatchSourceFilter, TrialCardAllowance } from '@/types/cardBatch';
+import type { CardBatch, CardBatchSourceFilter, CardStateFilter, TrialCardAllowance } from '@/types/cardBatch';
 import { getErrorMessage } from '@/utils/errors';
+import CardBatchDetailDialog from './components/CardBatchDetailDialog.vue';
 import CardBatchListToolbar from './components/CardBatchListToolbar.vue';
 import CardBatchRowItem from './components/CardBatchRowItem.vue';
 import CardLookupDialog from './components/CardLookupDialog.vue';
@@ -159,14 +161,33 @@ function goToPage(target: number) {
     void loadBatches();
 }
 
+// The open batch, its card filter and its card page live in the URL next to the list's own query,
+// under names the list does not use.
+const detail = useQueryDialog(['batch', 'batch_state', 'batch_page']);
+const detailBatchId = detail.openId;
+const detailState = computed(() => detail.param('batch_state'));
+const detailPage = computed(() => {
+    const value = Number(detail.param('batch_page'));
+    return Number.isInteger(value) && value > 1 ? value : 1;
+});
+
 function openBatch(batchId: string) {
     lookupOpen.value = false;
-    void router.push(`/license/cards/${encodeURIComponent(batchId)}`);
+    detail.open(batchId);
+}
+
+// A new filter starts from the first page.
+function switchDetailState(state: CardStateFilter) {
+    detail.update({ batch_state: state === 'all' ? '' : state, batch_page: '' });
+}
+
+function switchDetailPage(page: number) {
+    detail.update({ batch_page: page > 1 ? String(page) : '' });
 }
 
 function openUser(userId: string) {
     lookupOpen.value = false;
-    void router.push(`/license/users/${encodeURIComponent(userId)}`);
+    void router.push({ path: '/license/users', query: { user: userId } });
 }
 </script>
 
@@ -237,6 +258,16 @@ function openUser(userId: string) {
     </div>
 
     <CardRevokeActions ref="revokeActions" @revoked="loadBatches(true)" />
+
+    <CardBatchDetailDialog
+        :batch-id="detailBatchId"
+        :state="detailState"
+        :page="detailPage"
+        @update:state="switchDetailState"
+        @update:page="switchDetailPage"
+        @close="detail.close"
+        @revoked="loadBatches(true)"
+    />
 
     <TrialCardIssueDialog
         :open="issueOpen"

@@ -30,6 +30,7 @@ import FilterTabs from '@/components/FilterTabs.vue';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
+import DialogHeaderRow from '@/components/DialogHeaderRow.vue';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import {
     Truck, Plus, Package, Clock, CheckCircle, XCircle, Loader2,
@@ -851,18 +852,18 @@ const showHelp = () => {
 
     <!-- 历史供货快照修复弹窗 -->
     <Dialog :open="snapshotRepairDialogOpen" @update:open="v => snapshotRepairDialogOpen = v">
-        <DialogContent v-if="snapshotRepairOrder" data-testid="agent-supply-snapshot-repair-dialog" class="max-w-[620px] sm:max-w-[520px] sm:gap-3">
-            <DialogHeader>
-                <DialogTitle class="flex items-center">
-                    <Wrench class="mr-2 h-5 w-5 text-primary" />
-                    修复供货快照
-                </DialogTitle>
-                <DialogDescription>选择当前应用的在售商品，为该供货单冻结一份新的制卡快照。</DialogDescription>
-            </DialogHeader>
+        <DialogContent v-if="snapshotRepairOrder" data-testid="agent-supply-snapshot-repair-dialog" :show-close="false" class="max-w-[620px] sm:max-w-[520px] sm:gap-3">
+            <DialogHeaderRow
+                test-id="agent-supply-snapshot-repair"
+                :icon="Wrench"
+                title="修复供货快照"
+                description="选择在售商品，为该供货单重新冻结制卡快照"
+                phone-description="选择在售商品，重新冻结制卡快照"
+            />
             <div class="space-y-2">
                 <Label id="agent-supply-snapshot-product-label" for="agent-supply-snapshot-product">商品</Label>
                 <Select id="agent-supply-snapshot-product" v-model="snapshotRepairProductId" :disabled="snapshotRepairLoading">
-                    <SelectTrigger id="agent-supply-snapshot-product-trigger" aria-labelledby="agent-supply-snapshot-product-label" :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]">
+                    <SelectTrigger id="agent-supply-snapshot-product-trigger" aria-labelledby="agent-supply-snapshot-product-label" :class="['h-9 w-full min-w-0 sm:h-8 sm:py-0', dialogSelectTriggerClass]">
                         <SelectValue placeholder="选择在售商品" />
                     </SelectTrigger>
                     <SelectContent>
@@ -875,29 +876,23 @@ const showHelp = () => {
                 <p v-else-if="snapshotRepairProducts.length === 0" class="text-xs text-muted-foreground">当前应用暂无可用的在售商品</p>
             </div>
             <DialogFooter>
-                <Button variant="outline" :disabled="snapshotRepairSaving" @click="snapshotRepairDialogOpen = false">关闭</Button>
-                <Button :disabled="snapshotRepairLoading || snapshotRepairSaving || !snapshotRepairProductId" @click="repairSnapshot">确认修复</Button>
+                <Button variant="outline" class="sm:h-8 sm:px-3 sm:py-0" :disabled="snapshotRepairSaving" @click="snapshotRepairDialogOpen = false">关闭</Button>
+                <Button class="sm:h-8 sm:px-3 sm:py-0" :disabled="snapshotRepairLoading || snapshotRepairSaving || !snapshotRepairProductId" @click="repairSnapshot">确认修复</Button>
             </DialogFooter>
         </DialogContent>
     </Dialog>
 
     <!-- 新建供货弹窗 -->
     <Dialog :open="createDialogOpen" @update:open="v => createDialogOpen = v">
-        <DialogContent class="max-w-[620px] sm:max-w-[560px] sm:gap-3">
-            <DialogHeader>
-                <DialogTitle class="flex items-center">
-                    <Truck class="w-5 h-5 mr-2 text-primary" />
-                    新建供货
-                </DialogTitle>
-                <DialogDescription class="max-sm:block sm:sr-only">选择代理商和商品，配置供货数量</DialogDescription>
-            </DialogHeader>
+        <DialogContent data-testid="agent-supply-create-dialog" :show-close="false" class="max-w-[620px] sm:max-w-[560px] sm:gap-2">
+            <DialogHeaderRow test-id="agent-supply-create" :icon="Truck" title="新建供货" description="选择代理商和商品，配置供货数量" class="pr-1" />
             <div class="max-h-[72vh] space-y-3 overflow-y-auto pr-1 sm:max-h-[60vh] sm:space-y-2">
-                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 sm:rounded-none sm:border-x-0 sm:border-b-0 sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-2">
+                <div data-testid="agent-supply-create-panel" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 sm:rounded-none sm:border-x-0 sm:border-y sm:bg-transparent sm:px-0 sm:py-2">
                     <div class="space-y-3 sm:grid sm:grid-cols-2 sm:gap-x-3 sm:gap-y-2 sm:space-y-0">
                         <div class="space-y-1.5">
                             <Label id="agent-supply-order-agent-label" for="agent-supply-order-agent" class="block text-xs font-bold opacity-70 uppercase">选择代理商</Label>
                             <Select id="agent-supply-order-agent" v-model="newOrder.agent_id">
-                                <SelectTrigger id="agent-supply-order-agent-trigger" aria-labelledby="agent-supply-order-agent-label" :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]"><SelectValue placeholder="选择代理商" /></SelectTrigger>
+                                <SelectTrigger id="agent-supply-order-agent-trigger" aria-labelledby="agent-supply-order-agent-label" :class="['h-9 w-full min-w-0 sm:h-8 sm:py-0', dialogSelectTriggerClass]"><SelectValue placeholder="选择代理商" /></SelectTrigger>
                                 <SelectContent>
                                     <SelectItem v-for="agent in agents" :key="agent.id" :value="agent.id">
                                         {{ agent.name }} - 余额 {{ formatMoney(agent.balance) }}
@@ -908,7 +903,7 @@ const showHelp = () => {
                         <div class="space-y-1.5">
                             <Label id="agent-supply-order-product-label" for="agent-supply-order-product" class="block text-xs font-bold opacity-70 uppercase">选择商品</Label>
                             <Select id="agent-supply-order-product" v-model="newOrder.product_id">
-                                <SelectTrigger id="agent-supply-order-product-trigger" aria-labelledby="agent-supply-order-product-label" :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]"><SelectValue placeholder="选择商品" /></SelectTrigger>
+                                <SelectTrigger id="agent-supply-order-product-trigger" aria-labelledby="agent-supply-order-product-label" :class="['h-9 w-full min-w-0 sm:h-8 sm:py-0', dialogSelectTriggerClass]"><SelectValue placeholder="选择商品" /></SelectTrigger>
                                 <SelectContent>
                                     <SelectItem v-for="product in products" :key="product.id" :value="product.id">
                                         {{ product.name }} - {{ formatMoney(product.price) }}
@@ -919,11 +914,11 @@ const showHelp = () => {
                         <div class="grid gap-2 sm:col-span-2 sm:grid-cols-[180px_minmax(0,1fr)]">
                             <div class="space-y-1.5">
                                 <Label for="agent-supply-order-quantity" class="block text-xs font-bold opacity-70 uppercase">数量</Label>
-                                <Input id="agent-supply-order-quantity" type="number" v-model.number="newOrder.quantity" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" min="1" />
+                                <Input id="agent-supply-order-quantity" type="number" v-model.number="newOrder.quantity" :class="['h-9 w-full min-w-0 rounded-md sm:h-8', dialogInputClass]" min="1" />
                             </div>
                             <div class="space-y-1.5">
                                 <Label for="agent-supply-order-remark" class="block text-xs font-bold opacity-70 uppercase">备注</Label>
-                                <Input id="agent-supply-order-remark" v-model="newOrder.remark" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" placeholder="可选" />
+                                <Input id="agent-supply-order-remark" v-model="newOrder.remark" :class="['h-9 w-full min-w-0 rounded-md sm:h-8', dialogInputClass]" placeholder="可选" />
                             </div>
                         </div>
                         <div v-if="createOptionsLoading" class="text-xs text-muted-foreground sm:col-span-2">正在加载可供货代理商和商品...</div>
@@ -938,8 +933,8 @@ const showHelp = () => {
                 </div>
             </div>
             <DialogFooter>
-                <Button variant="outline" @click="createDialogOpen = false">取消</Button>
-                <Button @click="createOrder" :disabled="createSaving || createOptionsLoading">创建订单</Button>
+                <Button variant="outline" class="sm:h-8 sm:px-3 sm:py-0" @click="createDialogOpen = false">取消</Button>
+                <Button class="sm:h-8 sm:px-3 sm:py-0" @click="createOrder" :disabled="createSaving || createOptionsLoading">创建订单</Button>
             </DialogFooter>
         </DialogContent>
     </Dialog>

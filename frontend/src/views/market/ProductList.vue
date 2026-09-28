@@ -26,6 +26,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
+import DialogHeaderRow from '@/components/DialogHeaderRow.vue';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import {
     Package, Plus, Edit, Trash2, Eye, EyeOff,
@@ -1265,21 +1266,15 @@ const showHelp = () => {
 
     <!-- 编辑商品弹窗 -->
     <Dialog :open="editDialogOpen" @update:open="v => editDialogOpen = v">
-        <DialogContent data-testid="market-product-edit-dialog" class="max-w-[620px] max-sm:grid-rows-[auto_minmax(0,1fr)_auto] max-sm:gap-3 max-sm:overflow-hidden max-sm:p-3 sm:max-w-[680px] sm:gap-3">
-            <DialogHeader data-testid="market-product-edit-header" class="max-sm:space-y-0">
-                <DialogTitle class="flex items-center">
-                    <Package class="w-5 h-5 mr-2 text-primary" />
-                    {{ isNewProduct ? '添加商品' : '编辑商品' }}
-                </DialogTitle>
-                <DialogDescription data-testid="market-product-edit-description" class="max-sm:hidden">配置商品的基本信息、价格和库存</DialogDescription>
-            </DialogHeader>
+        <DialogContent data-testid="market-product-edit-dialog" :show-close="false" class="max-w-[620px] max-sm:grid-rows-[auto_minmax(0,1fr)_auto] max-sm:gap-3 max-sm:overflow-hidden max-sm:p-3 sm:max-w-[680px] sm:gap-3">
+            <DialogHeaderRow test-id="market-product-edit" :icon="Package" :title="isNewProduct ? '添加商品' : '编辑商品'" description="配置商品的基本信息、价格和库存" class="pr-1" />
             <div data-testid="market-product-edit-scroll-area" class="max-h-[74vh] min-h-0 space-y-3 overflow-y-auto pr-1 max-sm:max-h-none max-sm:space-y-2 sm:max-h-[60vh] sm:space-y-2">
                 <!-- 商品类型 -->
                 <div data-testid="market-product-edit-types" class="grid grid-cols-2 gap-2 sm:grid-cols-4">
                     <button v-for="card in typeCards" :key="card.code" type="button" :data-testid="`market-product-type-${card.code}`"
                         @click="selectProductType(card.code)"
                         :class="cn(
-                            'flex h-10 items-center justify-center gap-1.5 rounded-lg border px-3 text-sm transition-all cursor-pointer max-sm:h-9 max-sm:gap-1 max-sm:px-2 sm:h-9 sm:rounded-md',
+                            'flex h-10 items-center justify-center gap-1.5 rounded-lg border px-3 text-sm transition-all cursor-pointer max-sm:h-9 max-sm:gap-1 max-sm:px-2 sm:h-8 sm:rounded-md',
                             currentProductType === card.code
                                 ? `${card.border} ${card.bg}`
                                 : 'border-transparent bg-muted/40 hover:bg-muted/60'
@@ -1306,7 +1301,7 @@ const showHelp = () => {
                                 <div v-if="currentProductType === 'combo'" data-testid="market-product-combo-time-preset-field" class="space-y-1.5">
                                     <Label id="market-product-combo-time-preset-label" for="market-product-combo-time-preset" class="block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100">时长方案</Label>
                                     <Select id="market-product-combo-time-preset" :model-value="timeProductPreset" @update:model-value="selectTimeProductPreset(String($event))">
-                                        <SelectTrigger id="market-product-combo-time-preset-trigger" aria-labelledby="market-product-combo-time-preset-label" :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]"><SelectValue /></SelectTrigger>
+                                        <SelectTrigger id="market-product-combo-time-preset-trigger" aria-labelledby="market-product-combo-time-preset-label" :class="['h-9 w-full min-w-0 sm:h-8 sm:py-0', dialogSelectTriggerClass]"><SelectValue /></SelectTrigger>
                                         <SelectContent>
                                             <SelectItem v-for="preset in timeProductPresets" :key="`combo-${preset.value}`" :value="preset.value">{{ preset.label }}</SelectItem>
                                             <SelectItem value="permanent">永久</SelectItem>
@@ -1317,7 +1312,7 @@ const showHelp = () => {
                                 <div v-if="currentProductType === 'combo'" data-testid="market-product-combo-points-preset-field" class="space-y-1.5">
                                     <Label id="market-product-combo-points-preset-label" for="market-product-combo-points-preset" class="block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100">点数方案</Label>
                                     <Select id="market-product-combo-points-preset" :model-value="pointsProductPreset" @update:model-value="selectPointsProductPreset(String($event))">
-                                        <SelectTrigger id="market-product-combo-points-preset-trigger" aria-labelledby="market-product-combo-points-preset-label" :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]"><SelectValue /></SelectTrigger>
+                                        <SelectTrigger id="market-product-combo-points-preset-trigger" aria-labelledby="market-product-combo-points-preset-label" :class="['h-9 w-full min-w-0 sm:h-8 sm:py-0', dialogSelectTriggerClass]"><SelectValue /></SelectTrigger>
                                         <SelectContent>
                                             <SelectItem v-for="preset in pointsProductPresets" :key="`combo-${preset.value}`" :value="String(preset.value)">{{ preset.label }}</SelectItem>
                                             <SelectItem value="supreme">无上</SelectItem>
@@ -1328,7 +1323,7 @@ const showHelp = () => {
                                 <div v-if="currentProductType === 'time'" class="space-y-1.5">
                                     <Label id="market-product-time-preset-label" for="market-product-time-preset" class="block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100">时长方案</Label>
                                     <Select id="market-product-time-preset" :model-value="timeProductPreset" @update:model-value="selectTimeProductPreset(String($event))">
-                                        <SelectTrigger id="market-product-time-preset-trigger" aria-labelledby="market-product-time-preset-label" :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]"><SelectValue /></SelectTrigger>
+                                        <SelectTrigger id="market-product-time-preset-trigger" aria-labelledby="market-product-time-preset-label" :class="['h-9 w-full min-w-0 sm:h-8 sm:py-0', dialogSelectTriggerClass]"><SelectValue /></SelectTrigger>
                                         <SelectContent>
                                             <SelectItem v-for="preset in timeProductPresets" :key="preset.value" :value="preset.value">{{ preset.label }}</SelectItem>
                                             <SelectItem value="permanent">永久</SelectItem>
@@ -1339,7 +1334,7 @@ const showHelp = () => {
                                 <div v-else-if="currentProductType === 'points'" class="space-y-1.5">
                                     <Label id="market-product-points-preset-label" for="market-product-points-preset" class="block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100">点数方案</Label>
                                     <Select id="market-product-points-preset" :model-value="pointsProductPreset" @update:model-value="selectPointsProductPreset(String($event))">
-                                        <SelectTrigger id="market-product-points-preset-trigger" aria-labelledby="market-product-points-preset-label" :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]"><SelectValue /></SelectTrigger>
+                                        <SelectTrigger id="market-product-points-preset-trigger" aria-labelledby="market-product-points-preset-label" :class="['h-9 w-full min-w-0 sm:h-8 sm:py-0', dialogSelectTriggerClass]"><SelectValue /></SelectTrigger>
                                         <SelectContent>
                                             <SelectItem v-for="preset in pointsProductPresets" :key="preset.value" :value="String(preset.value)">{{ preset.label }}</SelectItem>
                                             <SelectItem value="supreme">无上</SelectItem>
@@ -1349,12 +1344,12 @@ const showHelp = () => {
                                 </div>
                                 <div class="space-y-1.5">
                                     <Label for="market-product-name" class="block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100">商品名称</Label>
-                                    <Input id="market-product-name" v-model="editingProduct.name" :class="['h-9 w-full min-w-0 rounded-md font-mono', dialogInputClass]" placeholder="输入商品名称..." />
+                                    <Input id="market-product-name" v-model="editingProduct.name" :class="['h-9 w-full min-w-0 rounded-md sm:h-8 font-mono', dialogInputClass]" placeholder="输入商品名称..." />
                                 </div>
                                 <div class="space-y-1.5">
                                     <Label id="market-product-status-label" for="market-product-status" class="block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100">销售状态</Label>
                                     <Select id="market-product-status" v-model="editingProduct.status">
-                                    <SelectTrigger id="market-product-status-trigger" aria-labelledby="market-product-status-label" :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]"><SelectValue /></SelectTrigger>
+                                    <SelectTrigger id="market-product-status-trigger" aria-labelledby="market-product-status-label" :class="['h-9 w-full min-w-0 sm:h-8 sm:py-0', dialogSelectTriggerClass]"><SelectValue /></SelectTrigger>
                                         <SelectContent>
                                             <SelectItem value="active">在售</SelectItem>
                                             <SelectItem value="inactive">下架</SelectItem>
@@ -1378,26 +1373,26 @@ const showHelp = () => {
                             <div data-testid="market-product-sales-fields" class="grid max-w-[368px] grid-cols-2 gap-2 sm:max-w-none sm:grid-cols-4">
                                 <div class="space-y-1.5 sm:order-1">
                                     <Label for="market-product-price" class="block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100">现价 (¥)</Label>
-                                    <Input id="market-product-price" type="number" v-model.number="editingProduct.price" :class="['h-9 w-full min-w-0 rounded-md font-mono', dialogInputClass]" step="0.01" min="0" placeholder="9.90" />
+                                    <Input id="market-product-price" type="number" v-model.number="editingProduct.price" :class="['h-9 w-full min-w-0 rounded-md sm:h-8 font-mono', dialogInputClass]" step="0.01" min="0" placeholder="9.90" />
                                 </div>
                                 <div class="space-y-1.5 sm:order-3">
                                     <Label for="market-product-stock" class="block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100">库存</Label>
-                                    <Input id="market-product-stock" type="number" v-model.number="editingProduct.stock" :class="['h-9 w-full min-w-0 rounded-md font-mono', dialogInputClass]" min="0" placeholder="999" />
+                                    <Input id="market-product-stock" type="number" v-model.number="editingProduct.stock" :class="['h-9 w-full min-w-0 rounded-md sm:h-8 font-mono', dialogInputClass]" min="0" placeholder="999" />
                                 </div>
                                 <div class="space-y-1.5 sm:order-2">
                                     <Label for="market-product-original-price" class="block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100">原价 (¥)</Label>
-                                    <Input id="market-product-original-price" type="number" v-model.number="editingProduct.original_price" :class="['h-9 w-full min-w-0 rounded-md font-mono', dialogInputClass]" step="0.01" min="0" placeholder="19.90" />
+                                    <Input id="market-product-original-price" type="number" v-model.number="editingProduct.original_price" :class="['h-9 w-full min-w-0 rounded-md sm:h-8 font-mono', dialogInputClass]" step="0.01" min="0" placeholder="19.90" />
                                 </div>
                                 <div class="space-y-1.5 sm:order-4">
                                     <Label for="market-product-max-quantity-per-order" class="block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100">单笔最大数量</Label>
-                                    <Input id="market-product-max-quantity-per-order" type="number" v-model.number="editingProduct.max_quantity_per_order" :class="['h-9 w-full min-w-0 rounded-md font-mono', dialogInputClass]" min="1" placeholder="1" />
+                                    <Input id="market-product-max-quantity-per-order" type="number" v-model.number="editingProduct.max_quantity_per_order" :class="['h-9 w-full min-w-0 rounded-md sm:h-8 font-mono', dialogInputClass]" min="1" placeholder="1" />
                                 </div>
                             </div>
                         </div>
 
                     </div>
 
-                    <div data-testid="market-product-edit-benefit-section" class="min-h-[64px] rounded-lg border border-border/60 bg-muted/10 p-2.5 sm:grid sm:grid-cols-4 sm:items-end sm:gap-2 sm:rounded-none sm:border-x-0 sm:border-b-0 sm:border-t sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-3">
+                    <div data-testid="market-product-edit-benefit-section" class="min-h-[64px] sm:min-h-0 rounded-lg border border-border/60 bg-muted/10 p-2.5 sm:grid sm:grid-cols-4 sm:items-end sm:gap-2 sm:rounded-none sm:border-x-0 sm:border-b-0 sm:border-t sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-2">
                             <div data-testid="market-product-edit-benefit-title" class="mb-2 sm:hidden">
                                 <p class="block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100">商品权益</p>
                             </div>
@@ -1413,7 +1408,7 @@ const showHelp = () => {
                                         id="market-product-card-usage-type-trigger"
                                         aria-labelledby="market-product-card-usage-type-label"
                                         :disabled="currentProductType === 'unbind'"
-                                        :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]"
+                                        :class="['h-9 w-full min-w-0 sm:h-8 sm:py-0', dialogSelectTriggerClass]"
                                     >
                                         <SelectValue />
                                     </SelectTrigger>
@@ -1429,14 +1424,14 @@ const showHelp = () => {
                             <div
                                 data-testid="market-product-benefit-transition"
                                 :class="[
-                                    'min-h-[58px] sm:min-w-0',
+                                    'min-h-[58px] sm:min-h-[54px] sm:min-w-0',
                                     currentProductType === 'combo'
                                         ? 'sm:col-span-2'
                                         : 'sm:col-span-1'
                                 ]"
                             >
                                 <Transition name="field-fade" mode="out-in">
-                                <div v-if="currentProductType === 'combo'" key="combo" data-testid="market-product-benefit-combo" class="grid min-h-[58px] max-w-[168px] gap-2 max-sm:grid-cols-2 max-sm:max-w-none sm:w-full sm:max-w-none sm:grid-cols-2">
+                                <div v-if="currentProductType === 'combo'" key="combo" data-testid="market-product-benefit-combo" class="grid min-h-[58px] max-w-[168px] sm:min-h-[54px] gap-2 max-sm:grid-cols-2 max-sm:max-w-none sm:w-full sm:max-w-none sm:grid-cols-2">
                                     <div class="space-y-1.5">
                                         <Label for="market-product-combo-time-value" class="block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100">{{ editingProduct.is_permanent ? '永久权益' : '时长 (分钟)' }}</Label>
                                         <Input
@@ -1446,9 +1441,9 @@ const showHelp = () => {
                                             model-value="∞"
                                             aria-label="永久权益"
                                             disabled
-                                            :class="['h-9 w-full min-w-0 rounded-md text-center text-lg font-semibold', dialogInputClass]"
+                                            :class="['h-9 w-full min-w-0 rounded-md sm:h-8 text-center text-lg font-semibold', dialogInputClass]"
                                         />
-                                        <Input v-else id="market-product-combo-time-value" type="number" v-model.number="editingProduct.time_value" :class="['h-9 w-full min-w-0 rounded-md font-mono', dialogInputClass]" min="0" placeholder="43200" />
+                                        <Input v-else id="market-product-combo-time-value" type="number" v-model.number="editingProduct.time_value" :class="['h-9 w-full min-w-0 rounded-md sm:h-8 font-mono', dialogInputClass]" min="0" placeholder="43200" />
                                     </div>
                                     <div class="space-y-1.5">
                                         <Label for="market-product-combo-points-value" class="block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100">{{ editingProduct.is_unlimited_points ? '无限点数' : '点数' }}</Label>
@@ -1459,9 +1454,9 @@ const showHelp = () => {
                                             model-value="∞"
                                             aria-label="无限点数"
                                             disabled
-                                            :class="['h-9 w-full min-w-0 rounded-md text-center text-lg font-semibold', dialogInputClass]"
+                                            :class="['h-9 w-full min-w-0 rounded-md sm:h-8 text-center text-lg font-semibold', dialogInputClass]"
                                         />
-                                        <Input v-else id="market-product-combo-points-value" type="number" v-model.number="editingProduct.points_value" :class="['h-9 w-full min-w-0 rounded-md font-mono', dialogInputClass]" min="0" placeholder="100" />
+                                        <Input v-else id="market-product-combo-points-value" type="number" v-model.number="editingProduct.points_value" :class="['h-9 w-full min-w-0 rounded-md sm:h-8 font-mono', dialogInputClass]" min="0" placeholder="100" />
                                     </div>
                                 </div>
                                 <div v-else-if="currentProductType === 'time'" key="time" data-testid="market-product-benefit-time" class="max-w-[168px] space-y-1.5 max-sm:max-w-none sm:w-full sm:max-w-none">
@@ -1473,9 +1468,9 @@ const showHelp = () => {
                                         model-value="∞"
                                         aria-label="永久权益"
                                         disabled
-                                        :class="['h-9 w-full min-w-0 rounded-md text-center text-lg font-semibold', dialogInputClass]"
+                                        :class="['h-9 w-full min-w-0 rounded-md sm:h-8 text-center text-lg font-semibold', dialogInputClass]"
                                     />
-                                    <Input v-else id="market-product-time-only-value" type="number" v-model.number="editingProduct.time_value" :class="['h-9 w-full min-w-0 rounded-md font-mono', dialogInputClass]" min="0" placeholder="43200" />
+                                    <Input v-else id="market-product-time-only-value" type="number" v-model.number="editingProduct.time_value" :class="['h-9 w-full min-w-0 rounded-md sm:h-8 font-mono', dialogInputClass]" min="0" placeholder="43200" />
                                 </div>
                                 <div v-else-if="currentProductType === 'points'" key="points" data-testid="market-product-benefit-points" class="max-w-[168px] space-y-1.5 max-sm:max-w-none sm:w-full sm:max-w-none">
                                     <Label for="market-product-points-only-value" class="block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100">{{ editingProduct.is_unlimited_points ? '无限点数' : '点数' }}</Label>
@@ -1486,13 +1481,13 @@ const showHelp = () => {
                                         model-value="∞"
                                         aria-label="无限点数"
                                         disabled
-                                        :class="['h-9 w-full min-w-0 rounded-md text-center text-lg font-semibold', dialogInputClass]"
+                                        :class="['h-9 w-full min-w-0 rounded-md sm:h-8 text-center text-lg font-semibold', dialogInputClass]"
                                     />
-                                    <Input v-else id="market-product-points-only-value" type="number" v-model.number="editingProduct.points_value" :class="['h-9 w-full min-w-0 rounded-md font-mono', dialogInputClass]" min="0" placeholder="100" />
+                                    <Input v-else id="market-product-points-only-value" type="number" v-model.number="editingProduct.points_value" :class="['h-9 w-full min-w-0 rounded-md sm:h-8 font-mono', dialogInputClass]" min="0" placeholder="100" />
                                 </div>
                                 <div v-else key="unbind" data-testid="market-product-benefit-unbind" class="max-w-[168px] space-y-1.5 max-sm:max-w-none sm:w-full sm:max-w-none">
                                     <Label for="market-product-unbind-quota" class="block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100">换绑次数</Label>
-                                    <Input id="market-product-unbind-quota" type="number" v-model.number="editingProduct.unbind_quota" :class="['h-9 w-full min-w-0 rounded-md font-mono', dialogInputClass]" min="1" placeholder="1" />
+                                    <Input id="market-product-unbind-quota" type="number" v-model.number="editingProduct.unbind_quota" :class="['h-9 w-full min-w-0 rounded-md sm:h-8 font-mono', dialogInputClass]" min="1" placeholder="1" />
                                 </div>
                                 </Transition>
                             </div>
@@ -1503,8 +1498,8 @@ const showHelp = () => {
                                 currentProductType === 'combo' ? 'sm:col-span-1' : 'sm:col-span-2'
                             ]"
                         >
-                            <Button variant="outline" class="h-9 max-sm:order-2" @click="editDialogOpen = false">取消</Button>
-                            <Button class="h-9 max-sm:order-1" @click="saveProduct" :disabled="saving">
+                            <Button variant="outline" class="max-sm:order-2 sm:h-8 sm:px-3 sm:py-0" @click="editDialogOpen = false">取消</Button>
+                            <Button class="max-sm:order-1 sm:h-8 sm:px-3 sm:py-0" @click="saveProduct" :disabled="saving">
                                 <Loader2 v-if="saving" class="w-4 h-4 mr-2 animate-spin" />
                                 保存
                             </Button>

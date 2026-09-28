@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
-import { reactive } from 'vue'
-import EndUserDetail from './EndUserDetail.vue'
+import EndUserDetailDialog from './EndUserDetailDialog.vue'
 import api from '@/lib/axios'
 import type { EndUserProfile } from '@/types/endUser'
 
@@ -9,11 +8,6 @@ const routerMocks = vi.hoisted(() => ({
   push: vi.fn(),
   replace: vi.fn()
 }))
-
-const route = reactive<{ params: Record<string, string>; query: Record<string, string> }>({
-  params: { id: 'eu-1' },
-  query: {}
-})
 
 const toast = {
   success: vi.fn(),
@@ -23,7 +17,6 @@ const toast = {
 }
 
 vi.mock('vue-router', () => ({
-  useRoute: () => route,
   useRouter: () => routerMocks
 }))
 
@@ -54,9 +47,9 @@ vi.mock('@/components/ui/dialog', () => ({
     emits: ['update:open'],
     template: '<div v-if="open"><slot /></div>'
   },
-  DialogContent: { template: '<div><slot /></div>' },
+  DialogContent: { name: 'DialogContent', template: '<div><slot /></div>' },
   DialogHeader: { template: '<div><slot /></div>' },
-  DialogTitle: { template: '<div><slot /></div>' },
+  DialogTitle: { template: '<h2><slot /></h2>' },
   DialogDescription: { template: '<div><slot /></div>' },
   DialogFooter: { template: '<div><slot /></div>' }
 }))
@@ -118,6 +111,7 @@ const profile: EndUserProfile = {
 
 const responses: Record<string, unknown> = {
   '/license/users/eu-1': profile,
+  '/license/users/eu-2': { ...profile, id: 'eu-2', user_name: 'bravo' },
   '/license/users/eu-1/redemptions': {
     items: [{
       id: 'rc-1', purchase_id: 'order-1', kind: 'trial', redeemed_at: '2026-09-10T00:00:00Z', order_no: 'ORD-1', product_name: '试用卡 Days', source: 'trial_issue',
@@ -146,8 +140,8 @@ function mockResponses() {
 
 const mounted: Array<ReturnType<typeof mount>> = []
 
-async function mountDetail() {
-  const wrapper = mount(EndUserDetail, { attachTo: document.body })
+async function mountDialog(props: { userId?: string; tab?: string } = {}) {
+  const wrapper = mount(EndUserDetailDialog, { props: { userId: 'eu-1', ...props }, attachTo: document.body })
   mounted.push(wrapper)
   await flushPromises()
   return wrapper
@@ -163,15 +157,10 @@ function buttonByText(wrapper: ReturnType<typeof mount>, text: string) {
   return button
 }
 
-describe('EndUserDetail', () => {
+describe('EndUserDetailDialog', () => {
   beforeEach(() => {
     document.body.innerHTML = ''
     vi.clearAllMocks()
-    route.params = { id: 'eu-1' }
-    route.query = {}
-    routerMocks.replace.mockImplementation((target: { query?: Record<string, string> } | string) => {
-      if (typeof target !== 'string') route.query = { ...(target.query || {}) }
-    })
     vi.spyOn(console, 'error').mockImplementation(() => undefined)
     mockResponses()
   })
@@ -182,10 +171,19 @@ describe('EndUserDetail', () => {
     vi.restoreAllMocks()
   })
 
+  it('stays closed and reads nothing without an identity', async () => {
+    const wrapper = await mountDialog({ userId: '' })
+
+    expect(wrapper.find('[data-testid="end-user-detail-dialog"]').exists()).toBe(false)
+    expect(mockedApiGet).not.toHaveBeenCalled()
+  })
+
   it('loads the profile and shows masked contacts with four-character tabs', async () => {
-    const wrapper = await mountDetail()
+    const wrapper = await mountDialog()
 
     expect(getCalls()).toEqual(['/license/users/eu-1'])
+    const dialog = wrapper.getComponent({ name: 'DialogContent' })
+    expect(dialog.attributes('show-close')).toBe('false')
     expect(wrapper.get('[data-testid="end-user-detail-name"]').text()).toBe('alpha')
     const profileTab = wrapper.get('[data-tab="profile"]').text()
     expect(profileTab).toContain('a***@example.com')
@@ -201,14 +199,15 @@ describe('EndUserDetail', () => {
     expect(labels.every(label => label.length === 4)).toBe(true)
   })
 
-  it('keeps the tab in the query and loads each list once', async () => {
-    const wrapper = await mountDetail()
+  it('asks the list to change the tab and loads each list once', async () => {
+    const wrapper = await mountDialog()
     const tabs = wrapper.findComponent({ name: 'Tabs' })
 
     tabs.vm.$emit('update:modelValue', 'redemptions')
+    expect(wrapper.emitted('update:tab')).toEqual([['redemptions']])
+    await wrapper.setProps({ tab: 'redemptions' })
     await flushPromises()
 
-    expect(routerMocks.replace).toHaveBeenCalledWith({ query: { tab: 'redemptions' } })
     expect(getCalls()).toContain('/license/users/eu-1/redemptions')
     const redemption = wrapper.get('[data-testid="end-user-redemption"]')
     expect(redemption.get('[data-testid="end-user-redemption-grant"]').text()).toBe('天卡')
@@ -216,21 +215,20 @@ describe('EndUserDetail', () => {
     expect(redemption.text()).toContain('发放试用卡')
     expect(redemption.text()).toContain('ORD-1')
     await redemption.trigger('click')
-    expect(routerMocks.push).toHaveBeenCalledWith('/license/cards/order-1')
+    expect(routerMocks.push).toHaveBeenCalledWith({ path: '/license/cards', query: { batch: 'order-1' } })
 
-    tabs.vm.$emit('update:modelValue', 'enforcements')
+    await wrapper.setProps({ tab: 'enforcements' })
     await flushPromises()
     expect(wrapper.get('[data-testid="end-user-enforcement"]').text()).toContain('人工冻结')
     expect(wrapper.get('[data-testid="end-user-enforcement"]').text()).toContain('已解除')
 
-    tabs.vm.$emit('update:modelValue', 'redemptions')
+    await wrapper.setProps({ tab: 'redemptions' })
     await flushPromises()
     expect(getCalls().filter(url => url.endsWith('/redemptions'))).toHaveLength(1)
   })
 
-  it('opens on the tab named in the query and kicks an online session', async () => {
-    route.query = { tab: 'sessions' }
-    const wrapper = await mountDetail()
+  it('opens on the tab it is given and kicks an online session', async () => {
+    const wrapper = await mountDialog({ tab: 'sessions' })
 
     expect(getCalls()).toEqual(['/license/users/eu-1', '/license/users/eu-1/sessions'])
     const sessions = wrapper.findAll('[data-testid="end-user-session"]')
@@ -250,8 +248,15 @@ describe('EndUserDetail', () => {
     expect(getCalls().filter(url => url.endsWith('/sessions'))).toHaveLength(2)
   })
 
+  it('falls back to the first tab for an unknown tab', async () => {
+    const wrapper = await mountDialog({ tab: 'nonsense' })
+
+    expect(wrapper.getComponent({ name: 'Tabs' }).props('modelValue')).toBe('profile')
+    expect(getCalls()).toEqual(['/license/users/eu-1'])
+  })
+
   it('names the edition and where the rights came from, and hides tab icons on phones', async () => {
-    const wrapper = await mountDetail()
+    const wrapper = await mountDialog()
 
     const rights = wrapper.get('[data-tab="rights"]').text()
     expect(rights).toContain('专业版')
@@ -272,7 +277,7 @@ describe('EndUserDetail', () => {
         if (url === '/license/users/eu-1') return { data: { ...profile, entitlement, active_edition_name: null } }
         return { data: JSON.parse(JSON.stringify(responses[url])) }
       })
-      const other = await mountDetail()
+      const other = await mountDialog()
       const text = other.get('[data-tab="rights"]').text()
       expect(text).toContain(source)
       expect(text).not.toContain('专业版')
@@ -280,8 +285,7 @@ describe('EndUserDetail', () => {
   })
 
   it('skips empty parts of a session line', async () => {
-    route.query = { tab: 'sessions' }
-    const wrapper = await mountDetail()
+    const wrapper = await mountDialog({ tab: 'sessions' })
 
     const metas = wrapper.findAll('[data-testid="end-user-session-meta"]').map(item => item.text())
     expect(metas[0]).toBe('1.2.3.4 · 上海 · 最近心跳 ' + metas[0]?.split('最近心跳 ')[1])
@@ -292,18 +296,40 @@ describe('EndUserDetail', () => {
     expect(metas[1]).toMatch(/^5\.6\.7\.8 · 最近心跳 /)
   })
 
-  it('shows the not-found state for another owner or an erased user', async () => {
-    mockedApiGet.mockRejectedValueOnce({ status: 404, message: 'not found' })
-    const wrapper = await mountDetail()
+  it('shows the not-found state for another owner or an erased user and closes from it', async () => {
+    mockedApiGet.mockRejectedValueOnce({ status: 404, code: 'not_found', message: 'not found' })
+    const wrapper = await mountDialog({ tab: 'sessions' })
 
     expect(wrapper.text()).toContain('用户不存在或已注销')
-    expect(wrapper.find('[data-testid="end-user-detail-header"]').exists()).toBe(false)
-    await buttonByText(wrapper, '返回用户档案').trigger('click')
-    expect(routerMocks.push).toHaveBeenCalledWith('/license/users')
+    expect(wrapper.find('[data-testid="end-user-detail-name"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="end-user-action-trigger"]').exists()).toBe(false)
+    expect(getCalls()).toEqual(['/license/users/eu-1'])
+    await buttonByText(wrapper, '关闭').trigger('click')
+    expect(wrapper.emitted('close')).toHaveLength(1)
   })
 
-  it('reloads the profile after a hold and leaves the page after an erase', async () => {
-    const wrapper = await mountDetail()
+  it('shows a failed profile read with a retry that also loads the tab', async () => {
+    mockedApiGet.mockRejectedValueOnce({ status: 500, code: 'internal', message: '服务不可用' })
+    const wrapper = await mountDialog({ tab: 'sessions' })
+
+    expect(wrapper.text()).toContain('用户档案暂时不可用')
+    await buttonByText(wrapper, '重新加载').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="end-user-detail-name"]').text()).toBe('alpha')
+    expect(getCalls()).toEqual(['/license/users/eu-1', '/license/users/eu-1', '/license/users/eu-1/sessions'])
+  })
+
+  it('closes from its own button and from the dialog', async () => {
+    const wrapper = await mountDialog()
+
+    await wrapper.get('[data-testid="end-user-detail-close"]').trigger('click')
+    wrapper.getComponent({ name: 'Dialog' }).vm.$emit('update:open', false)
+    expect(wrapper.emitted('close')).toHaveLength(2)
+  })
+
+  it('reloads the profile after a hold and reports the erase to the list', async () => {
+    const wrapper = await mountDialog()
 
     expect(wrapper.find('[data-testid="end-user-action-detail"]').exists()).toBe(false)
     await wrapper.get('[data-testid="end-user-action-hold"]').trigger('click')
@@ -312,6 +338,7 @@ describe('EndUserDetail', () => {
 
     expect(mockedApiPost).toHaveBeenCalledWith('/license/users/eu-1/hold')
     expect(getCalls().filter(url => url === '/license/users/eu-1')).toHaveLength(2)
+    expect(wrapper.emitted('changed')).toEqual([['eu-1']])
 
     await wrapper.get('[data-testid="end-user-action-erase"]').trigger('click')
     await wrapper.get('[data-testid="end-user-erase-confirm"]').setValue('eu-1')
@@ -319,6 +346,44 @@ describe('EndUserDetail', () => {
     await flushPromises()
 
     expect(mockedApiDelete).toHaveBeenCalledWith('/license/users/eu-1', { data: { confirm: 'eu-1' } })
-    expect(routerMocks.replace).toHaveBeenCalledWith('/license/users')
+    expect(wrapper.emitted('erased')).toEqual([['eu-1']])
+  })
+
+  it('takes an open confirm with it when the list closes the dialog', async () => {
+    const wrapper = await mountDialog({ tab: 'sessions' })
+
+    await wrapper.get('[data-testid="end-user-action-hold"]').trigger('click')
+    expect(wrapper.find('[data-testid="end-user-action-dialog"]').exists()).toBe(true)
+    await wrapper.setProps({ userId: '', tab: '' })
+    expect(wrapper.find('[data-testid="end-user-action-dialog"]').exists()).toBe(false)
+
+    await wrapper.setProps({ userId: 'eu-1', tab: 'sessions' })
+    await flushPromises()
+    await wrapper.get('[data-testid="end-user-session-kick"]').trigger('click')
+    expect(wrapper.find('[data-testid="end-user-kick-dialog"]').exists()).toBe(true)
+    await wrapper.setProps({ userId: '', tab: '' })
+    expect(wrapper.find('[data-testid="end-user-kick-dialog"]').exists()).toBe(false)
+  })
+
+  it('reads fresh data on every open and ignores a late answer for an identity no longer shown', async () => {
+    const wrapper = await mountDialog({ tab: 'sessions' })
+    await wrapper.setProps({ userId: '', tab: '' })
+    await wrapper.setProps({ userId: 'eu-1', tab: 'sessions' })
+    await flushPromises()
+    expect(getCalls().filter(url => url === '/license/users/eu-1')).toHaveLength(2)
+    expect(getCalls().filter(url => url.endsWith('/sessions'))).toHaveLength(2)
+
+    let answerFirst: (value: unknown) => void = () => undefined
+    mockedApiGet.mockImplementationOnce(() => new Promise(resolve => { answerFirst = resolve }))
+    await wrapper.setProps({ userId: '', tab: '' })
+    await wrapper.setProps({ userId: 'eu-late', tab: '' })
+    expect(wrapper.find('[data-testid="end-user-detail-name"]').exists()).toBe(false)
+    await wrapper.setProps({ userId: '', tab: '' })
+    await wrapper.setProps({ userId: 'eu-2', tab: '' })
+    await flushPromises()
+    answerFirst({ data: { ...profile, id: 'eu-late', user_name: 'late' } })
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="end-user-detail-name"]').text()).toBe('bravo')
   })
 })

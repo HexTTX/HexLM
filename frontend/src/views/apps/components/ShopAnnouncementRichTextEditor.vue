@@ -17,7 +17,8 @@
 <script setup lang="ts">
 import { nextTick, onMounted, ref, watch } from 'vue'
 import { Button, TooltipButton } from '@/components/ui/button'
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Dialog, DialogContent } from '@/components/ui/dialog'
+import DialogHeaderRow from '@/components/DialogHeaderRow.vue'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Separator } from '@/components/ui/separator'
@@ -183,11 +184,8 @@ onMounted(() => { void syncEditor(props.modelValue) })
   </div>
 
   <Dialog :open="linkDialogOpen" @update:open="open => { if (!open) closeLinkDialog() }">
-    <DialogContent class="max-w-sm" data-testid="shop-announcement-link-dialog">
-      <DialogHeader>
-        <DialogTitle>插入链接</DialogTitle>
-        <DialogDescription class="sr-only">为选中的公告正文添加链接</DialogDescription>
-      </DialogHeader>
+    <DialogContent :show-close="false" class="max-w-sm" data-testid="shop-announcement-link-dialog">
+      <DialogHeaderRow test-id="shop-announcement-link" :icon="Link" title="插入链接" description="为选中的公告正文添加链接" />
       <form class="space-y-2" @submit.prevent="insertLink">
         <Label for="shop-announcement-link-url">链接地址</Label>
         <Input
@@ -199,6 +197,7 @@ onMounted(() => { void syncEditor(props.modelValue) })
           autocomplete="url"
           maxlength="500"
           placeholder="https://example.com"
+          class="sm:h-8"
           :aria-invalid="Boolean(linkError)"
           @input="linkError = ''"
         />
@@ -210,7 +209,7 @@ onMounted(() => { void syncEditor(props.modelValue) })
               id="shop-announcement-link-text"
               v-model="linkText"
               data-testid="shop-announcement-link-text-input"
-              class="pr-10"
+              class="pr-10 sm:h-8"
               maxlength="200"
               placeholder="链接文本"
               :aria-invalid="Boolean(linkError)"
@@ -218,8 +217,8 @@ onMounted(() => { void syncEditor(props.modelValue) })
             />
             <span class="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">可选</span>
           </div>
-          <Button type="button" variant="outline" @click="closeLinkDialog">取消</Button>
-          <Button type="submit">插入</Button>
+          <Button type="button" variant="outline" class="sm:h-8 sm:px-3 sm:py-0" @click="closeLinkDialog">取消</Button>
+          <Button type="submit" class="sm:h-8 sm:px-3 sm:py-0">插入</Button>
         </div>
       </form>
     </DialogContent>

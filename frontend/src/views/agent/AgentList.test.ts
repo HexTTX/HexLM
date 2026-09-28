@@ -72,6 +72,7 @@ vi.mock('@vueuse/core', async () => {
 
 vi.mock('@/components/ui/dialog', () => ({
   Dialog: { props: ['open'], template: '<div v-if="open"><slot /></div>' },
+  DialogClose: { template: '<button type="button"><slot /></button>' },
   DialogContent: { template: '<div><slot /></div>' },
   DialogDescription: { template: '<div><slot /></div>' },
   DialogHeader: { template: '<div><slot /></div>' },
@@ -688,8 +689,8 @@ describe('AgentList', () => {
     await flushPromises()
 
     expect(wrapper.get('[data-testid="agent-edit-dialog"]').classes()).toContain('max-sm:grid-rows-[auto_minmax(0,1fr)_auto]')
-    expect(wrapper.get('[data-testid="agent-edit-header"]').classes()).toContain('-mb-1')
-    expect(wrapper.find('[data-testid="agent-edit-description"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="agent-edit-header"]').classes()).toContain('max-sm:-mb-1')
+    expect(wrapper.get('[data-testid="agent-edit-description"]').classes()).toContain('max-sm:hidden')
     expect(wrapper.get('[data-testid="agent-edit-scroll-area"]').classes()).toEqual(expect.arrayContaining([
       'min-h-0',
       'overflow-y-auto',

@@ -20,6 +20,9 @@ async function setup(page: Page) {
       return route.fulfill({ json: { card: redeemed, batch } })
     }
     if (path === '/api/v1/license/cards/allowance') return route.fulfill({ status: allowanceStatus, json: allowance })
+    if (path === '/api/v1/license/cards/b-missing') return route.fulfill({ status: 404, json: { error: 'not found' } })
+    // Any card filter finds nothing here, so the dialog's empty filter state can be measured.
+    if (path === '/api/v1/license/cards/b-1/cards') return route.fulfill({ json: { items: new URL(route.request().url()).searchParams.get('state') ? [] : cards } })
     if (path === '/api/v1/license/cards/trial') return route.fulfill({ status: 201, json: { batch, codes: ['7K2QD-9XWMA-3PH8N-TZ4RB', 'M4VXC-8Q2JH-KD7PW-1RN9S'] } })
     const map: Record<string, unknown> = {
       '/api/install/status': { installed: true },
@@ -122,7 +125,7 @@ test('keeps card management text on one line at phone width', async ({ page }) =
   await wrapped(page, 'lookup failed')
   await page.keyboard.press('Escape')
 
-  await page.goto('/license/cards/b-1')
+  await page.goto('/license/cards?batch=b-1')
   await page.getByTestId('card-batch-card').first().waitFor()
   await wrapped(page, 'detail')
   await page.getByTestId('card-batch-card').nth(1).getByTestId('card-batch-card-revoke').click()
@@ -132,4 +135,12 @@ test('keeps card management text on one line at phone width', async ({ page }) =
   await page.getByTestId('card-batch-detail-revoke-mobile').click()
   await page.getByTestId('card-batch-revoke-dialog').waitFor()
   await wrapped(page, 'detail batch revoke dialog')
+  await page.keyboard.press('Escape')
+
+  await page.goto('/license/cards?batch=b-1&batch_state=expired')
+  await page.getByTestId('card-batch-show-all').waitFor()
+  await wrapped(page, 'detail empty filter')
+  await page.goto('/license/cards?batch=b-missing')
+  await page.getByTestId('card-batch-detail-not-found-close').waitFor()
+  await wrapped(page, 'detail not found')
 })

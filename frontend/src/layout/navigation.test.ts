@@ -47,6 +47,11 @@ describe('layout navigation state', () => {
     expect(audit?.children?.some(item => item.title === '资金明细')).toBe(false);
   });
 
+  it('keeps the app selector on the license lists under their detail dialogs', () => {
+    expect(needsAppFilterForPath('/license/cards')).toBe(true);
+    expect(needsAppFilterForPath('/license/users')).toBe(true);
+  });
+
   it('shows the global app selector for agent ledger like agent audit', () => {
     expect(needsAppFilterForPath('/agent/audit')).toBe(true);
     expect(needsAppFilterForPath('/agent/ledger')).toBe(true);

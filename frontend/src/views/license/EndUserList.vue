@@ -2,7 +2,6 @@
 // EndUserList: the owner's user profile list over the identity tables.
 import { computed, onMounted, ref, watch } from 'vue';
 import { useDebounceFn } from '@vueuse/core';
-import { useRouter } from 'vue-router';
 import { AlertTriangle, ChevronLeft, ChevronRight, SearchX, UserPlus, Users } from 'lucide-vue-next';
 import ListEmptyState from '@/components/ListEmptyState.vue';
 import ListErrorState from '@/components/ListErrorState.vue';
@@ -11,6 +10,7 @@ import StaleDataAlert from '@/components/StaleDataAlert.vue';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { useLatestAppRequest } from '@/composables/useLatestAppRequest';
+import { useQueryDialog } from '@/composables/useQueryDialog';
 import { useScrollbarContentAlignment } from '@/composables/useScrollbarContentAlignment';
 import { useToast } from '@/composables/useToast';
 import { takeAdminRoutePrefetch } from '@/lib/adminRoutePrefetch';
@@ -26,6 +26,7 @@ import {
 import { getErrorMessage } from '@/utils/errors';
 import EndUserActions, { type EndUserAction } from './components/EndUserActions.vue';
 import EndUserCreateDialog, { type EndUserCreatePayload } from './components/EndUserCreateDialog.vue';
+import EndUserDetailDialog from './components/EndUserDetailDialog.vue';
 import EndUserListToolbar from './components/EndUserListToolbar.vue';
 import EndUserRowItem from './components/EndUserRowItem.vue';
 import UserHelpDialog from './components/UserHelpDialog.vue';
@@ -38,7 +39,6 @@ const HELP_PAGES = [
     '【送时长与送币】\n• 用户档案不再直接改余额\n• 要给用户送时长或币，到卡密管理发一张试用卡，让用户在客户端兑换；试用卡计入这条线的试用卡上限',
 ];
 
-const router = useRouter();
 const toast = useToast();
 const appStore = useAppStore();
 const latestAppRequest = useLatestAppRequest(() => appStore.currentAppId);
@@ -152,8 +152,22 @@ function clearFilters() {
     keyword.value = '';
 }
 
+// The open identity and its tab live in the URL next to the list's own query.
+const detail = useQueryDialog(['user', 'tab']);
+const detailUserId = detail.openId;
+const detailTab = computed(() => detail.param('tab'));
+
 function openDetail(user: EndUserListItem) {
-    void router.push(`/license/users/${encodeURIComponent(user.id)}`);
+    detail.open(user.id, { tab: 'profile' });
+}
+
+function switchDetailTab(tab: string) {
+    detail.update({ tab });
+}
+
+function onDetailErased() {
+    detail.close();
+    void loadUsers(true);
 }
 
 function runAction(action: EndUserAction, user: EndUserListItem) {
@@ -236,6 +250,15 @@ async function createAccount(payload: EndUserCreatePayload) {
     </div>
 
     <EndUserActions ref="actions" @changed="loadUsers(true)" @erased="loadUsers(true)" />
+
+    <EndUserDetailDialog
+        :user-id="detailUserId"
+        :tab="detailTab"
+        @update:tab="switchDetailTab"
+        @close="detail.close"
+        @changed="loadUsers(true)"
+        @erased="onDetailErased"
+    />
 
     <EndUserCreateDialog
         :open="createOpen"

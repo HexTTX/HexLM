@@ -21,7 +21,8 @@ import { Badge } from '@/components/ui/badge';
 import { Button, TooltipButton } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogFooter } from '@/components/ui/dialog';
+import DialogHeaderRow from '@/components/DialogHeaderRow.vue';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import ListEmptyState from '@/components/ListEmptyState.vue';
@@ -629,15 +630,8 @@ const handleDelete = async () => {
 
     <!-- 发布日志弹窗 -->
     <Dialog :open="publishDialogOpen" @update:open="v => publishDialogOpen = v">
-        <DialogContent class="max-w-2xl max-h-[85vh] overflow-hidden flex flex-col">
-            <DialogHeader class="flex-shrink-0">
-                <DialogTitle class="flex items-center">
-                    <GitCommit class="w-5 h-5 mr-2 text-primary" /> 发布更新日志
-                </DialogTitle>
-                <DialogDescription class="text-xs">
-                    填写版本信息和更新内容，支持拖拽排序、回车快速添加
-                </DialogDescription>
-            </DialogHeader>
+        <DialogContent data-testid="changelog-publish-dialog" :show-close="false" class="max-w-2xl max-h-[85vh] overflow-hidden flex flex-col sm:gap-2">
+            <DialogHeaderRow test-id="changelog-publish" :icon="GitCommit" title="发布更新日志" description="填写版本信息和更新内容，支持拖拽排序、回车快速添加" class="flex-shrink-0 pr-1" />
 
             <div class="flex-1 overflow-y-auto space-y-4 pr-1">
                 <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
@@ -649,7 +643,7 @@ const handleDelete = async () => {
                                     id="changelog-version"
                                     v-model="publishForm.version"
                                     :placeholder="suggestedVersion"
-                                    :class="cn('h-9 w-full min-w-0 rounded-md font-mono', versionError && 'border-red-500 focus-visible:ring-red-500')"
+                                    :class="cn('h-9 w-full min-w-0 rounded-md font-mono sm:h-8', versionError && 'border-red-500 focus-visible:ring-red-500')"
                                 />
                                 <Check v-if="publishForm.version && !versionError" class="absolute right-2.5 top-1/2 -translate-y-1/2 w-4 h-4 text-green-500" />
                             </div>
@@ -658,12 +652,12 @@ const handleDelete = async () => {
                         </div>
                         <div class="space-y-1.5">
                             <Label for="changelog-date" class="block text-xs font-bold opacity-70 uppercase">发布日期</Label>
-                            <Input id="changelog-date" v-model="publishForm.date" type="date" :class="['changelog-date-input h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
+                            <Input id="changelog-date" v-model="publishForm.date" type="date" :class="['changelog-date-input h-9 w-full min-w-0 rounded-md sm:h-8', dialogInputClass]" />
                         </div>
                         <div class="space-y-1.5">
                             <Label for="changelog-tag" class="block text-xs font-bold opacity-70 uppercase">版本标签</Label>
                             <Select id="changelog-tag" v-model="publishForm.tag">
-                                <SelectTrigger :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]"><SelectValue placeholder="无标签" /></SelectTrigger>
+                                <SelectTrigger :class="['h-9 w-full min-w-0 sm:h-8 sm:py-0', dialogSelectTriggerClass]"><SelectValue placeholder="无标签" /></SelectTrigger>
                                 <SelectContent>
                                     <SelectItem value="none">无标签</SelectItem>
                                     <SelectItem value="latest">
@@ -749,7 +743,7 @@ const handleDelete = async () => {
                                 :id="`changelog-change-${index}`"
                                 v-model="item.desc"
                                 placeholder="输入更新内容，按 Enter 添加新行..."
-                                :class="['h-8 flex-1 change-input rounded-md', dialogInputClass]"
+                                :class="['h-9 flex-1 change-input rounded-md sm:h-8', dialogInputClass]"
                                 @keydown="(e: KeyboardEvent) => handleInputKeydown(e, index)"
                             />
 
@@ -758,7 +752,7 @@ const handleDelete = async () => {
                                 v-if="publishForm.changes.length > 1"
                                 label="删除更新条目"
                                 variant="ghost" size="icon"
-                                class="h-8 w-8 text-muted-foreground hover:text-destructive flex-shrink-0"
+                                class="h-9 w-9 text-muted-foreground hover:text-destructive flex-shrink-0 sm:h-8 sm:w-8"
                                 @click="removeChangeItem(index)"
                             >
                                 <Trash2 class="w-4 h-4" />
@@ -813,15 +807,16 @@ const handleDelete = async () => {
                 </div>
             </div>
 
-            <DialogFooter class="flex-shrink-0 pt-4 border-t mt-4">
+            <DialogFooter data-testid="changelog-publish-footer" class="flex-shrink-0 pt-4 border-t mt-4 sm:mt-0 sm:pt-2">
                 <div class="flex items-center justify-between w-full">
                     <p class="text-xs text-muted-foreground">
                         <Lightbulb class="w-3 h-3 inline mr-1 text-amber-400/60" />
-                        点击类型标签可快速切换类型
+                        <span class="max-sm:hidden">点击类型标签可快速切换类型</span>
+                        <span class="sm:hidden">点标签可切换类型</span>
                     </p>
                     <div class="flex items-center gap-2">
-                        <Button variant="outline" @click="publishDialogOpen = false">取消</Button>
-                        <Button @click="handlePublish" :disabled="publishing || !canPublish">
+                        <Button variant="outline" class="sm:h-8 sm:px-3 sm:py-0" @click="publishDialogOpen = false">取消</Button>
+                        <Button class="sm:h-8 sm:px-3 sm:py-0" @click="handlePublish" :disabled="publishing || !canPublish">
                             <Loader2 v-if="publishing" class="w-4 h-4 mr-1.5 animate-spin" />
                             <Check v-else class="w-4 h-4 mr-1.5" />
                             发布 v{{ publishForm.version || suggestedVersion }}

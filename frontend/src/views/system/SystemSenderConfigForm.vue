@@ -22,7 +22,7 @@ import {
 import { SENDER_TAB_PATH } from './settingsPaths';
 import { senderProviderHints, senderProviderStyles } from './senderDisplay';
 import SenderTestDialog from './SenderTestDialog.vue';
-import { ArrowLeft, Eye, EyeOff, KeyRound, LayoutGrid, Loader2, Save, Send } from 'lucide-vue-next';
+import { ArrowLeft, Eye, EyeOff, KeyRound, LayoutGrid, Loader2, Send } from 'lucide-vue-next';
 
 const props = defineProps<{ configId?: string }>();
 
@@ -314,7 +314,6 @@ const save = async () => {
                         @click="save"
                     >
                         <Loader2 v-if="saving" class="w-3.5 h-3.5 mr-1.5 animate-spin" />
-                        <Save v-else class="w-3.5 h-3.5 mr-1.5" />
                         保存通道
                     </Button>
                 </div>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// CardBatchRowItem: one batch in the card list; the whole row opens the batch page.
+// CardBatchRowItem: one batch in the card list; the whole row opens the batch dialog.
 import { computed } from 'vue';
 import { Ban, CalendarClock, Eye, MoreHorizontal } from 'lucide-vue-next';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, TooltipDropdownMenuTriggerButton } from '@/components/ui/dropdown-menu';
