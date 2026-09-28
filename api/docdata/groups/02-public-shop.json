@@ -229,7 +229,7 @@
       ],
       "path": "/api/shop/products",
       "request_payload_mode": "plain",
-      "response": "{\"products\":[{\"id\":\"prod_001\",\"name\":\"月卡\",\"description\":\"30 天时长商品\",\"type\":\"time\",\"price\":25.5,\"original_price\":30,\"time_value\":30,\"points_value\":0,\"is_permanent\":false,\"is_unlimited_points\":false,\"card_usage_type\":\"login\",\"unbind_quota\":0,\"stock\":100,\"sold\":18,\"sort_order\":10,\"max_quantity_per_order\":1,\"has_discount\":true,\"discount_rate\":0.85,\"promotion_id\":\"promo_001\",\"display_amount_minor\":2550,\"currency\":\"CNY\",\"quote_expires_at\":\"2026-05-01T00:00:00Z\",\"checkout_available\":false,\"checkout_unavailable_code\":\"checkout_unavailable\"}],\"app_name\":\"示例应用\",\"app_icon\":\"data:image/svg+xml;base64,...\",\"total\":1,\"promotion_enabled\":true,\"checkout_available\":false}",
+      "response": "{\"products\":[{\"id\":\"prod_001\",\"name\":\"月卡\",\"description\":\"30 天时长商品\",\"type\":\"time\",\"price\":25.5,\"original_price\":30,\"time_value\":30,\"points_value\":0,\"is_permanent\":false,\"card_usage_type\":\"login\",\"unbind_quota\":0,\"stock\":100,\"sold\":18,\"sort_order\":10,\"max_quantity_per_order\":1,\"has_discount\":true,\"discount_rate\":0.85,\"promotion_id\":\"promo_001\",\"display_amount_minor\":2550,\"currency\":\"CNY\",\"quote_expires_at\":\"2026-05-01T00:00:00Z\",\"checkout_available\":false,\"checkout_unavailable_code\":\"checkout_unavailable\"}],\"app_name\":\"示例应用\",\"app_icon\":\"data:image/svg+xml;base64,...\",\"total\":1,\"promotion_enabled\":true,\"checkout_available\":false}",
       "response_payload_mode": "plain",
       "response_schema": [
         {
@@ -295,13 +295,6 @@
               "desc": "是否为永久时长权益",
               "help": "为 true 时权益为永久，time_value 固定为 0，展示层应优先显示永久。",
               "name": "is_permanent",
-              "required": true,
-              "type": "boolean"
-            },
-            {
-              "desc": "是否拥有无限点数权益",
-              "help": "获取商城商品接口中的是否拥有无限点数权益。获取指定应用当前上架商品，并返回已应用促销后的展示价格",
-              "name": "is_unlimited_points",
               "required": true,
               "type": "boolean"
             },
@@ -1813,7 +1806,7 @@
       ],
       "path": "/api/shop/orders/:order_no",
       "request_payload_mode": "plain",
-      "response": "{\"order_no\":\"ORD202604211000000001\",\"data\":\"1 月\",\"status\":\"paid\",\"total_amount\":25.5,\"currency\":\"CNY\",\"total_amount_minor\":2550,\"payment_init_status\":\"ready\",\"payment_method\":\"wxpay\",\"product_name\":\"月卡\",\"pay_url\":\"https://pay.example.com/order/ORD202604211000000001\",\"qr_code\":\"weixin://wxpay/bizpayurl?pr=abc\",\"created_at\":\"2026-04-21 10:00:00\",\"paid_at\":\"2026-04-21 10:05:00\",\"delivered_at\":\"2026-04-21 10:06:00\",\"completed_at\":\"\",\"expires_at\":\"2026-04-21T11:00:00Z\",\"fulfillment_status\":\"delivered\",\"notifications\":{\"delivery\":\"sent\",\"refund\":\"\"},\"notification_status\":\"sent\",\"card_code\":\"masked-until-authorized\",\"card_status\":\"unused\",\"card_expires_at\":\"2026-05-21 10:05:00\",\"card_usage_type\":\"login\",\"card\":{\"id\":\"card_001\",\"code\":\"masked-until-authorized\",\"usage_type\":\"login\",\"type\":\"month\",\"time_value\":2592000,\"points_value\":0,\"is_permanent\":false,\"is_unlimited_points\":false,\"unbind_quota\":0,\"status\":\"unused\",\"expires_at\":\"2026-05-21 10:05:00\"}}",
+      "response": "{\"order_no\":\"ORD202604211000000001\",\"data\":\"1 月\",\"status\":\"paid\",\"total_amount\":25.5,\"currency\":\"CNY\",\"total_amount_minor\":2550,\"payment_init_status\":\"ready\",\"payment_method\":\"wxpay\",\"product_name\":\"月卡\",\"pay_url\":\"https://pay.example.com/order/ORD202604211000000001\",\"qr_code\":\"weixin://wxpay/bizpayurl?pr=abc\",\"created_at\":\"2026-04-21 10:00:00\",\"paid_at\":\"2026-04-21 10:05:00\",\"delivered_at\":\"2026-04-21 10:06:00\",\"completed_at\":\"\",\"expires_at\":\"2026-04-21T11:00:00Z\",\"fulfillment_status\":\"delivered\",\"notifications\":{\"delivery\":\"sent\",\"refund\":\"\"},\"notification_status\":\"sent\",\"card_code\":\"masked-until-authorized\",\"card_status\":\"unused\",\"card_expires_at\":\"2026-05-21 10:05:00\",\"card_usage_type\":\"login\",\"card\":{\"id\":\"card_001\",\"code\":\"masked-until-authorized\",\"usage_type\":\"login\",\"type\":\"month\",\"time_value\":2592000,\"points_value\":0,\"is_permanent\":false,\"unbind_quota\":0,\"status\":\"unused\",\"expires_at\":\"2026-05-21 10:05:00\"}}",
       "response_payload_mode": "plain",
       "response_schema": [
         {
@@ -2042,13 +2035,6 @@
               "desc": "是否为永久权益",
               "help": "是否为永久权益。",
               "name": "is_permanent",
-              "required": true,
-              "type": "boolean"
-            },
-            {
-              "desc": "是否为无限点数权益",
-              "help": "是否为无限点数权益。",
-              "name": "is_unlimited_points",
               "required": true,
               "type": "boolean"
             },

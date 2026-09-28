@@ -44,13 +44,12 @@ func PrepareOrderCardContract(order *models.Order) error {
 
 	if isModernProductType(canonical.ProductType) {
 		contract, err := PrepareProductCardContract(ProductCardContract{
-			ProductType:       canonical.ProductType,
-			CardUsageType:     canonical.CardUsageType,
-			TimeValue:         canonical.TimeValue,
-			PointsValue:       canonical.PointsValue,
-			IsPermanent:       canonical.IsPermanent,
-			IsUnlimitedPoints: canonical.IsUnlimitedPoints,
-			UnbindQuota:       canonical.UnbindQuota,
+			ProductType:   canonical.ProductType,
+			CardUsageType: canonical.CardUsageType,
+			TimeValue:     canonical.TimeValue,
+			PointsValue:   canonical.PointsValue,
+			IsPermanent:   canonical.IsPermanent,
+			UnbindQuota:   canonical.UnbindQuota,
 		})
 		if err != nil {
 			return err
@@ -70,23 +69,16 @@ func prepareLegacyOrderCardContract(order *models.Order) error {
 	if order.TimeValue < 0 || order.PointsValue < 0 {
 		return fmt.Errorf("%w: 权益值不能为负数", ErrInvalidProductCardContract)
 	}
-	if order.IsPermanent && order.IsUnlimitedPoints {
-		return ErrEntitlementKindsConflict
-	}
 	if order.IsPermanent {
 		order.TimeValue = 0
 	}
-	if order.IsUnlimitedPoints {
-		order.PointsValue = 0
-	}
 	_, err := PrepareCardUsageContract(CardUsageContract{
-		CardType:          "",
-		UsageType:         order.CardUsageType,
-		TimeValue:         order.TimeValue,
-		PointsValue:       order.PointsValue,
-		IsPermanent:       order.IsPermanent,
-		IsUnlimitedPoints: order.IsUnlimitedPoints,
-		UnbindQuota:       order.UnbindQuota,
+		CardType:    "",
+		UsageType:   order.CardUsageType,
+		TimeValue:   order.TimeValue,
+		PointsValue: order.PointsValue,
+		IsPermanent: order.IsPermanent,
+		UnbindQuota: order.UnbindQuota,
 	})
 	return err
 }
@@ -96,7 +88,6 @@ func applyOrderCardContract(order *models.Order, contract ProductCardContract) {
 	order.TimeValue = contract.TimeValue
 	order.PointsValue = contract.PointsValue
 	order.IsPermanent = contract.IsPermanent
-	order.IsUnlimitedPoints = contract.IsUnlimitedPoints
 	order.CardUsageType = contract.CardUsageType
 	order.UnbindQuota = contract.UnbindQuota
 }

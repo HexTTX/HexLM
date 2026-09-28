@@ -38,7 +38,6 @@ export interface Product {
 	time_value: number;
 	points_value: number;
 	is_permanent?: boolean;
-	is_unlimited_points?: boolean;
 	card_usage_type?: ProductCardUsageType;
 	unbind_quota?: number;
 	stock: number;

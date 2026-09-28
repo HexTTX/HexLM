@@ -495,7 +495,7 @@ watch(() => readRouteValue(route.query.filter), value => {
                         </div>
                         <div class="mt-2 flex min-w-0 items-center justify-between gap-2 text-[11px] text-muted-foreground">
                           <span class="flex min-w-0 items-center gap-1 truncate"><ShoppingCart class="h-3 w-3 shrink-0" aria-hidden="true" />{{ product.sold ?? 0 }} 已售</span>
-                          <span class="shrink-0 truncate">{{ product.type === 'unbind' ? `${product.unbind_quota || 0}次换绑` : product.is_permanent ? '永久' : product.is_unlimited_points ? '无上' : product.time_value ? formatTime(product.time_value, '-') : product.points_value ? `${product.points_value}点` : '暂无权益' }}</span>
+                          <span class="shrink-0 truncate">{{ product.type === 'unbind' ? `${product.unbind_quota || 0}次换绑` : product.is_permanent ? '永久' : product.time_value ? formatTime(product.time_value, '-') : product.points_value ? `${product.points_value}点` : '暂无权益' }}</span>
                         </div>
                         <Button data-testid="shop-product-buy" class="shop-product-buy mt-3 h-8 w-full text-xs" size="sm" :disabled="!isProductCheckoutAvailable(product)" @click="openCheckout(product)">
                           <ShoppingCart class="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />

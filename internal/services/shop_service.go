@@ -887,7 +887,6 @@ func applyProductCardSnapshotToOrder(order *models.Order, product *models.Produc
 	order.TimeValue = product.TimeValue
 	order.PointsValue = product.PointsValue
 	order.IsPermanent = product.IsPermanent
-	order.IsUnlimitedPoints = product.IsUnlimitedPoints
 	order.CardUsageType = product.CardUsageType
 	order.UnbindQuota = product.UnbindQuota
 }

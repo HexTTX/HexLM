@@ -46,12 +46,11 @@ func (r *OrderGrantResolver) GrantFor(ctx context.Context, purchaseID string) (G
 
 // productSnapshot is the part of a product an order or supply order freezes that decides a grant.
 type productSnapshot struct {
-	productType     string
-	usageType       string
-	minutes         int
-	points          int
-	permanent       bool
-	unlimitedPoints bool
+	productType string
+	usageType   string
+	minutes     int
+	points      int
+	permanent   bool
 }
 
 // fixedTiersByMinutes maps a snapshot length back to the fixed tier of the same length.
@@ -65,14 +64,10 @@ var fixedTiersByMinutes = map[int64]string{
 
 // orderSnapshotGrant maps a legacy product snapshot onto one grant. Rebind cards are real cards
 // but spent during first authentication, never redeemed onto an entitlement. A product that
-// grants time and coins together, or unlimited coins, has no single grant: the design sells
-// permanent time as Life and gives coins no unlimited tier.
+// grants time and coins together has no single grant: the design sells permanent time as Life.
 func orderSnapshotGrant(snapshot productSnapshot) (Grant, error) {
 	if snapshot.usageType == models.CardUsageUnbind || snapshot.productType == models.ProductTypeUnbind {
 		return Grant{}, ErrItemCodeNotRedeemable
-	}
-	if snapshot.unlimitedPoints {
-		return Grant{}, fmt.Errorf("%w: unlimited coins are not granted", ErrItemCodeInvalid)
 	}
 	hasTime := snapshot.permanent || snapshot.minutes > 0
 	hasCoins := snapshot.points > 0
@@ -109,6 +104,6 @@ func requireMintableSnapshot(snapshot productSnapshot) error {
 func orderSnapshot(order *models.Order) productSnapshot {
 	return productSnapshot{
 		productType: order.ProductType, usageType: order.CardUsageType, minutes: order.TimeValue,
-		points: order.PointsValue, permanent: order.IsPermanent, unlimitedPoints: order.IsUnlimitedPoints,
+		points: order.PointsValue, permanent: order.IsPermanent,
 	}
 }

@@ -465,7 +465,6 @@ func TestAgentPortalOrderServiceFetchCodesGivesOnlyRedeemableCardsAndRecordsEach
 
 func TestAdminSupplyOrderServiceProcessSupplyOrderRefusesCardsNobodyCanUse(t *testing.T) {
 	cases := map[string]*models.SupplyOrder{
-		"unlimited coins":     {ProductType: models.ProductTypePoints, IsUnlimitedPoints: true},
 		"time and coins both": {ProductType: models.ProductTypeCombo, TimeValue: 60, PointsValue: 5},
 	}
 	for name, order := range cases {

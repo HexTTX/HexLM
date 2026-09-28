@@ -28,13 +28,12 @@ var ErrInvalidCardUsageContract = errors.New("card usage contract invalid")
 // CardUsageContract describes only the usage-sensitive part of a Card. CardType
 // intentionally remains open so historical values such as month and trial stay valid.
 type CardUsageContract struct {
-	CardType          string
-	UsageType         string
-	TimeValue         int
-	PointsValue       int
-	IsPermanent       bool
-	IsUnlimitedPoints bool
-	UnbindQuota       int
+	CardType    string
+	UsageType   string
+	TimeValue   int
+	PointsValue int
+	IsPermanent bool
+	UnbindQuota int
 }
 
 // PrepareCardUsageContract applies the historical default usage before validation.
@@ -53,9 +52,6 @@ func PrepareCardUsageContract(contract CardUsageContract) (CardUsageContract, er
 
 // ValidateCardUsageContract validates unbind semantics without restricting legacy Card.Type values.
 func ValidateCardUsageContract(contract CardUsageContract) error {
-	if contract.IsPermanent && contract.IsUnlimitedPoints {
-		return ErrEntitlementKindsConflict
-	}
 	switch contract.UsageType {
 	case models.CardUsageLogin, models.CardUsageRecharge:
 		if contract.CardType == models.ProductTypeUnbind {
@@ -67,7 +63,7 @@ func ValidateCardUsageContract(contract CardUsageContract) error {
 		return nil
 	case models.CardUsageUnbind:
 		if contract.CardType != models.ProductTypeUnbind || contract.UnbindQuota <= 0 ||
-			contract.TimeValue != 0 || contract.PointsValue != 0 || contract.IsPermanent || contract.IsUnlimitedPoints {
+			contract.TimeValue != 0 || contract.PointsValue != 0 || contract.IsPermanent {
 			return fmt.Errorf("%w: 换绑卡只能携带正数换绑次数", ErrInvalidCardUsageContract)
 		}
 		return nil

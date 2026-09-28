@@ -1,6 +1,6 @@
 /******************************************************************************
- *  File: frontend/e2e/product-unlimited-points-entitlement.spec.ts
- *  Description: Frontend module for product-unlimited-points-entitlement spec, with helpers and types
+ *  File: frontend/e2e/product-entitlement.spec.ts
+ *  Description: Frontend module for product-entitlement spec, with helpers and types
  *  
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
@@ -46,7 +46,7 @@ async function mockProductEntitlementApi(
         createdPayload.value = request.postDataJSON()
         await route.fulfill({
           json: {
-            id: 'product-supreme',
+            id: 'product-created',
             app_id: 'app-entitlement',
             ...createdPayload.value as object,
             status: 'active',
@@ -122,7 +122,7 @@ test('aligns the compact product action divider to the filter and manage midpoin
   expect(actionsBox!.x).toBeCloseTo(expectedActionDivider, 0)
 })
 
-test('creates the supreme points product as an unlimited entitlement', async ({ page }) => {
+test('offers finite points presets only and saves the chosen points', async ({ page }) => {
   const createdPayload: { value?: unknown } = {}
   await mockProductEntitlementApi(page, createdPayload)
   const failures = collectBrowserFailures(page)
@@ -135,22 +135,21 @@ test('creates the supreme points product as an unlimited entitlement', async ({ 
 
   await dialog.getByTestId('market-product-type-points').click()
   await dialog.locator('#market-product-points-preset-trigger').click()
-  await page.getByRole('option', { name: '无上', exact: true }).click()
-  await expect(dialog.locator('#market-product-points-only-value')).toHaveValue('∞')
-  await expect(dialog.locator('#market-product-points-only-value')).toBeDisabled()
+  await expect(page.getByRole('option', { name: '无上', exact: true })).toHaveCount(0)
+  await page.getByRole('option', { name: '专业', exact: true }).click()
+  await expect(dialog.locator('#market-product-points-only-value')).toHaveValue('512')
 
-  await dialog.locator('#market-product-name').fill('无上点数权益')
+  await dialog.locator('#market-product-name').fill('专业点数')
   await dialog.getByRole('button', { name: '保存', exact: true }).click()
 
   await expect.poll(() => createdPayload.value).toEqual(expect.objectContaining({
-    name: '无上点数权益',
+    name: '专业点数',
     type: 'points',
     is_permanent: false,
-    is_unlimited_points: true,
     time_value: 0,
-    points_value: 0,
+    points_value: 512,
   }))
-  await expect(page.getByTestId('product-desktop-row')).toContainText('无上')
+  expect(createdPayload.value).not.toHaveProperty('is_unlimited_points')
   expectNoBrowserFailures(failures)
 })
 

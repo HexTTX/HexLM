@@ -78,7 +78,6 @@ export interface SupplyOrder {
     time_value?: number;
     points_value?: number;
     is_permanent?: boolean;
-    is_unlimited_points?: boolean;
     card_usage_type?: 'login' | 'recharge' | 'unbind';
     unbind_quota?: number;
     snapshot_status?: SupplyOrderSnapshotStatus;

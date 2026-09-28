@@ -51,7 +51,6 @@ export interface Order {
     time_value: number;
     points_value: number;
     is_permanent?: boolean;
-    is_unlimited_points?: boolean;
     quantity: number;
     unit_price: number;
     total_amount: number;

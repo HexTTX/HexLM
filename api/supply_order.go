@@ -46,7 +46,7 @@ const (
 	supplyOrderSnapshotReviewError     = "订单快照待核对，请先修复或取消订单"
 	supplyOrderCannotCancelError       = "只能取消待处理或快照待核对的失败订单"
 	supplyOrderCannotDeleteError       = "只能删除待处理或失败的订单"
-	supplyOrderUnissuableError         = "这个商品发不成卡：一张卡只发时长或点数，且不发无限点数"
+	supplyOrderUnissuableError         = "这个商品发不成卡：一张卡只发时长或点数"
 )
 
 // GetSupplyOrders 获取供货订单列表

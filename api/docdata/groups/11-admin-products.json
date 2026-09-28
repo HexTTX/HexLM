@@ -87,7 +87,7 @@
       ],
       "path": "/api/v1/market/products",
       "request_payload_mode": "plain",
-      "response": "{\"total\":1,\"items\":[{\"id\":\"prod_001\",\"app_id\":\"app_001\",\"name\":\"月卡\",\"description\":\"30 天时长商品\",\"type\":\"time\",\"price\":30,\"original_price\":45,\"time_value\":30,\"points_value\":0,\"is_permanent\":false,\"is_unlimited_points\":false,\"stock\":-1,\"sold\":18,\"status\":\"active\",\"sort_order\":10,\"max_quantity_per_order\":1,\"created_at\":\"2026-04-21T10:00:00Z\",\"updated_at\":\"2026-04-21T10:00:00Z\"}]}",
+      "response": "{\"total\":1,\"items\":[{\"id\":\"prod_001\",\"app_id\":\"app_001\",\"name\":\"月卡\",\"description\":\"30 天时长商品\",\"type\":\"time\",\"price\":30,\"original_price\":45,\"time_value\":30,\"points_value\":0,\"is_permanent\":false,\"stock\":-1,\"sold\":18,\"status\":\"active\",\"sort_order\":10,\"max_quantity_per_order\":1,\"created_at\":\"2026-04-21T10:00:00Z\",\"updated_at\":\"2026-04-21T10:00:00Z\"}]}",
       "response_payload_mode": "plain",
       "response_schema": [
         {
@@ -125,13 +125,6 @@
               "desc": "是否为永久时长权益",
               "help": "仅 time 商品可为 true；为 true 表示永久时长权益。",
               "name": "is_permanent",
-              "required": true,
-              "type": "boolean"
-            },
-            {
-              "desc": "是否拥有无限点数权益",
-              "help": "获取商品列表接口中的是否拥有无限点数权益。按应用、状态、商品类型和关键字检索商品",
-              "name": "is_unlimited_points",
               "required": true,
               "type": "boolean"
             },
@@ -325,7 +318,7 @@
       ],
       "path": "/api/v1/market/products/:id",
       "request_payload_mode": "plain",
-      "response": "{\"id\":\"prod_001\",\"app_id\":\"app_001\",\"name\":\"月卡\",\"description\":\"30 天时长商品\",\"type\":\"time\",\"price\":30,\"original_price\":45,\"time_value\":30,\"points_value\":0,\"is_permanent\":false,\"is_unlimited_points\":false,\"stock\":-1,\"sold\":18,\"status\":\"active\",\"sort_order\":10,\"max_quantity_per_order\":1,\"created_at\":\"2026-04-21T10:00:00Z\",\"updated_at\":\"2026-04-21T10:00:00Z\"}",
+      "response": "{\"id\":\"prod_001\",\"app_id\":\"app_001\",\"name\":\"月卡\",\"description\":\"30 天时长商品\",\"type\":\"time\",\"price\":30,\"original_price\":45,\"time_value\":30,\"points_value\":0,\"is_permanent\":false,\"stock\":-1,\"sold\":18,\"status\":\"active\",\"sort_order\":10,\"max_quantity_per_order\":1,\"created_at\":\"2026-04-21T10:00:00Z\",\"updated_at\":\"2026-04-21T10:00:00Z\"}",
       "response_payload_mode": "plain",
       "response_schema": [
         {
@@ -360,13 +353,6 @@
           "desc": "是否拥有永久时长权益",
           "help": "获取单个商品接口中的是否拥有永久时长权益。根据商品 ID 获取商品详情",
           "name": "is_permanent",
-          "required": true,
-          "type": "boolean"
-        },
-        {
-          "desc": "是否拥有无限点数权益",
-          "help": "获取单个商品接口中的是否拥有无限点数权益。根据商品 ID 获取商品详情",
-          "name": "is_unlimited_points",
           "required": true,
           "type": "boolean"
         },
@@ -563,16 +549,6 @@
           "type": "boolean"
         },
         {
-          "desc": "仅点数卡可为 true；为 true 时保存无限点数权益并将点数归零",
-          "help": "创建商品接口中的请求字段：仅点数卡可为 true；为 true 时保存无限点数权益并将点数归零。",
-          "location": "body",
-          "name": "is_unlimited_points",
-          "required": false,
-          "requirement": "optional",
-          "schema": "boolean",
-          "type": "boolean"
-        },
-        {
           "desc": "生成卡用途，支持 login/recharge/unbind；默认 login",
           "help": "创建商品接口中的请求字段：生成卡用途，支持 login/recharge/unbind；默认 login。",
           "location": "body",
@@ -635,7 +611,7 @@
       ],
       "path": "/api/v1/market/products",
       "request_payload_mode": "plain",
-      "response": "{\"id\":\"prod_001\",\"app_id\":\"app_001\",\"name\":\"月卡\",\"description\":\"30 天时长商品\",\"type\":\"time\",\"price\":30,\"original_price\":45,\"time_value\":30,\"points_value\":0,\"is_permanent\":false,\"is_unlimited_points\":false,\"stock\":-1,\"sold\":0,\"status\":\"active\",\"sort_order\":10,\"max_quantity_per_order\":1,\"created_at\":\"2026-04-21T10:00:00Z\",\"updated_at\":\"2026-04-21T10:00:00Z\"}",
+      "response": "{\"id\":\"prod_001\",\"app_id\":\"app_001\",\"name\":\"月卡\",\"description\":\"30 天时长商品\",\"type\":\"time\",\"price\":30,\"original_price\":45,\"time_value\":30,\"points_value\":0,\"is_permanent\":false,\"stock\":-1,\"sold\":0,\"status\":\"active\",\"sort_order\":10,\"max_quantity_per_order\":1,\"created_at\":\"2026-04-21T10:00:00Z\",\"updated_at\":\"2026-04-21T10:00:00Z\"}",
       "response_payload_mode": "plain",
       "response_schema": [
         {
@@ -670,13 +646,6 @@
           "desc": "是否拥有永久时长权益",
           "help": "创建商品接口中的是否拥有永久时长权益。创建销售商品，未传 status 时默认 active，stock=0 时会按无限库存处理为 -1",
           "name": "is_permanent",
-          "required": true,
-          "type": "boolean"
-        },
-        {
-          "desc": "是否拥有无限点数权益",
-          "help": "创建商品接口中的是否拥有无限点数权益。创建销售商品，未传 status 时默认 active，stock=0 时会按无限库存处理为 -1",
-          "name": "is_unlimited_points",
           "required": true,
           "type": "boolean"
         },
@@ -873,16 +842,6 @@
           "type": "boolean"
         },
         {
-          "desc": "仅点数卡可为 true；为 true 时保存无限点数权益并将点数归零",
-          "help": "更新商品接口中的请求字段：仅点数卡可为 true；为 true 时保存无限点数权益并将点数归零。",
-          "location": "body",
-          "name": "is_unlimited_points",
-          "required": false,
-          "requirement": "optional",
-          "schema": "boolean",
-          "type": "boolean"
-        },
-        {
           "desc": "新的生成卡用途",
           "help": "更新商品接口中的请求字段：新的生成卡用途。",
           "location": "body",
@@ -945,7 +904,7 @@
       ],
       "path": "/api/v1/market/products/:id",
       "request_payload_mode": "plain",
-      "response": "{\"id\":\"prod_001\",\"app_id\":\"app_001\",\"name\":\"季卡\",\"description\":\"90 天时长商品\",\"type\":\"time\",\"price\":88,\"original_price\":128,\"time_value\":90,\"points_value\":0,\"is_permanent\":false,\"is_unlimited_points\":false,\"stock\":-1,\"sold\":18,\"status\":\"active\",\"sort_order\":5,\"max_quantity_per_order\":1,\"created_at\":\"2026-04-21T10:00:00Z\",\"updated_at\":\"2026-04-21T10:10:00Z\"}",
+      "response": "{\"id\":\"prod_001\",\"app_id\":\"app_001\",\"name\":\"季卡\",\"description\":\"90 天时长商品\",\"type\":\"time\",\"price\":88,\"original_price\":128,\"time_value\":90,\"points_value\":0,\"is_permanent\":false,\"stock\":-1,\"sold\":18,\"status\":\"active\",\"sort_order\":5,\"max_quantity_per_order\":1,\"created_at\":\"2026-04-21T10:00:00Z\",\"updated_at\":\"2026-04-21T10:10:00Z\"}",
       "response_payload_mode": "plain",
       "response_schema": [
         {
@@ -980,13 +939,6 @@
           "desc": "是否拥有永久时长权益",
           "help": "更新商品接口中的是否拥有永久时长权益。局部更新商品字段",
           "name": "is_permanent",
-          "required": true,
-          "type": "boolean"
-        },
-        {
-          "desc": "是否拥有无限点数权益",
-          "help": "更新商品接口中的是否拥有无限点数权益。局部更新商品字段",
-          "name": "is_unlimited_points",
           "required": true,
           "type": "boolean"
         },

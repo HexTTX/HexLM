@@ -90,6 +90,7 @@ const (
 	legacyEncryptionModesMigrationVersion                   int64 = 54
 	agentGrantedCfgMigrationVersion                         int64 = 56
 	legacyIdentityTablesDropMigrationVersion                int64 = 58
+	unlimitedPointsDropMigrationVersion                     int64 = 59
 	shopProductMaximumQuantityMigrationVersion              int64 = 32
 )
 
@@ -465,6 +466,7 @@ var migrationStatementSkippers = map[int64]migrationStatementSkipper{
 	billingModePointsMigrationVersion:                       skipRecentMigrationStatement,
 	agentGrantedCfgMigrationVersion:                         skipRecentMigrationStatement,
 	legacyIdentityTablesDropMigrationVersion:                skipRecentMigrationStatement,
+	unlimitedPointsDropMigrationVersion:                     skipRecentMigrationStatement,
 	productLegacyRestrictionRecoveryMigrationVersion:        skipRecentMigrationStatement,
 	cloudConfigReconciliationRecoveryMigrationVersion:       skipRecentMigrationStatement,
 	40: skipRecentMigrationStatement,
@@ -525,6 +527,7 @@ var recentMigrationStatementSkippers = map[int64]normalizedMigrationStatementSki
 	billingModePointsMigrationVersion:                       skipMigration50Statement,
 	agentGrantedCfgMigrationVersion:                         skipMigration56Statement,
 	legacyIdentityTablesDropMigrationVersion:                skipMigration58Statement,
+	unlimitedPointsDropMigrationVersion:                     skipMigration59Statement,
 	productLegacyRestrictionRecoveryMigrationVersion:        skipMigration43Statement,
 	cloudConfigReconciliationRecoveryMigrationVersion:       skipMigration42Statement,
 	40: skipMigration40Statement,
@@ -690,6 +693,16 @@ func skipMigration58Statement(db *gorm.DB, normalized string) bool {
 		return !migrator.HasTable("order_fulfillments") || migrator.HasIndex("order_fulfillments", "idx_order_fulfillment_redeem_code")
 	case strings.HasPrefix(normalized, "alter table order_fulfillments drop column"):
 		return !migrator.HasTable("order_fulfillments") || !migrator.HasColumn("order_fulfillments", "card_id")
+	}
+	return false
+}
+
+// skipMigration59Statement skips dropping the unlimited-points flag from a table that no longer has it.
+func skipMigration59Statement(db *gorm.DB, normalized string) bool {
+	for _, table := range []string{"products", "orders", "supply_orders"} {
+		if strings.HasPrefix(normalized, "alter table "+table+" drop column") {
+			return !db.Migrator().HasTable(table) || !db.Migrator().HasColumn(table, migrationColumnUnlimitedPoints)
+		}
 	}
 	return false
 }

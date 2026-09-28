@@ -346,9 +346,6 @@ const selectProductType = (type: ProductType) => {
     if (type !== 'time' && type !== 'combo') {
         editingProduct.value.is_permanent = false;
     }
-    if (type !== 'points' && type !== 'combo') {
-        editingProduct.value.is_unlimited_points = false;
-    }
 };
 
 const timeProductPreset = computed(() => {
@@ -366,9 +363,6 @@ const selectTimeProductPreset = (value: string) => {
     if (value === 'permanent') {
         editingProduct.value.is_permanent = true;
         editingProduct.value.time_value = 0;
-        if (currentProductType.value === 'combo') {
-            editingProduct.value.is_unlimited_points = false;
-        }
         return;
     }
     const preset = timeProductPresets.find(item => item.value === value);
@@ -379,33 +373,20 @@ const selectTimeProductPreset = (value: string) => {
 };
 
 const pointsProductPreset = computed(() => {
-    if (editingProduct.value.is_unlimited_points) {
-        return 'supreme';
-    }
     const preset = pointsProductPresets.find(item => item.value === editingProduct.value.points_value);
     return preset ? String(preset.value) : 'custom';
 });
 
 const selectPointsProductPreset = (value: string) => {
-    if (value === 'supreme') {
-        editingProduct.value.is_unlimited_points = true;
-        editingProduct.value.points_value = 0;
-        if (currentProductType.value === 'combo') {
-            editingProduct.value.is_permanent = false;
-        }
-        return;
-    }
-    editingProduct.value.is_unlimited_points = false;
     const preset = pointsProductPresets.find(item => String(item.value) === value);
     if (preset) {
         editingProduct.value.points_value = preset.value;
     }
 };
 
-const productBenefitLabel = (product: Pick<Product, 'is_permanent' | 'is_unlimited_points' | 'time_value' | 'points_value' | 'unbind_quota'>) => {
+const productBenefitLabel = (product: Pick<Product, 'is_permanent' | 'time_value' | 'points_value' | 'unbind_quota'>) => {
     if ((product.unbind_quota || 0) > 0) return `${product.unbind_quota}次换绑`;
     if (product.is_permanent) return '永久';
-    if (product.is_unlimited_points) return '无上';
     if (product.time_value > 0) return formatTime(product.time_value, '-');
     if (product.points_value > 0) return `${product.points_value}点`;
     return '-';
@@ -462,7 +443,6 @@ const materializeProduct = (
         time_value: Number(candidate.time_value ?? 0),
         points_value: Number(candidate.points_value ?? 0),
         is_permanent: Boolean(candidate.is_permanent),
-        is_unlimited_points: Boolean(candidate.is_unlimited_points),
         card_usage_type: (candidate.type === 'unbind' ? 'unbind' : candidate.card_usage_type || 'login') as ProductCardUsageType,
         unbind_quota: Number(candidate.unbind_quota ?? 0),
         stock: Number(candidate.stock ?? 0),
@@ -617,7 +597,6 @@ const openEditDialog = (product?: Product) => {
             time_value: 43200,
             points_value: 0,
             is_permanent: false,
-            is_unlimited_points: false,
             card_usage_type: 'login',
             unbind_quota: 0,
             stock: 999,
@@ -643,17 +622,14 @@ const buildProductPayload = (productType: ProductType, unbindQuota: number) => {
     const product = editingProduct.value;
     const isUnbindProduct = productType === 'unbind';
     const isTimeProduct = productType === 'time' || productType === 'combo';
-    const isPointsProduct = productType === 'points' || productType === 'combo';
     const isPermanent = isTimeProduct && Boolean(product.is_permanent);
-    const isUnlimitedPoints = isPointsProduct && Boolean(product.is_unlimited_points);
     return {
         ...product,
         card_usage_type: resolveCardUsageType(productType, product.card_usage_type),
         unbind_quota: unbindQuota,
         is_permanent: isPermanent,
-        is_unlimited_points: isUnlimitedPoints,
         time_value: productType === 'points' || isUnbindProduct || isPermanent ? 0 : Number(product.time_value || 0),
-        points_value: productType === 'time' || isUnbindProduct || isUnlimitedPoints ? 0 : Number(product.points_value || 0),
+        points_value: productType === 'time' || isUnbindProduct ? 0 : Number(product.points_value || 0),
         stock: Number(product.stock || 0),
         price: Number(product.price || 0),
         original_price: Number(product.original_price || 0),
@@ -1081,7 +1057,7 @@ const showHelp = () => {
                             </div>
                             <div class="min-w-0 border-l border-border/60 px-2 py-2 text-center text-xs text-muted-foreground">
                                 <p class="truncate">{{ product.type === 'unbind' ? `${product.unbind_quota || 0} 次换绑` : product.is_permanent ? '永久' : product.time_value > 0 ? formatTime(product.time_value, '-') : '-' }}</p>
-                                <p class="truncate text-[10px]">{{ product.type === 'unbind' ? '换绑权益' : product.is_unlimited_points ? '无上' : product.points_value > 0 ? `${product.points_value} 点` : '无点数权益' }}</p>
+                                <p class="truncate text-[10px]">{{ product.type === 'unbind' ? '换绑权益' : product.points_value > 0 ? `${product.points_value} 点` : '无点数权益' }}</p>
                             </div>
                             <div class="min-w-0 border-l border-border/60 px-2 py-2 text-center">
                                 <p class="truncate text-sm font-semibold text-foreground">{{ product.sold || 0 }}</p>
@@ -1245,8 +1221,8 @@ const showHelp = () => {
                             <span v-if="product.is_permanent || product.time_value > 0" class="flex min-w-0 items-center truncate">
                                 <Clock class="w-3 h-3 mr-1" /> {{ product.is_permanent ? '永久' : formatTime(product.time_value, '-') }}
                             </span>
-                            <span v-if="product.is_unlimited_points || product.points_value > 0" class="flex min-w-0 items-center truncate">
-                                <Zap class="w-3 h-3 mr-1" /> {{ product.is_unlimited_points ? '无上' : `${product.points_value}点` }}
+                            <span v-if="product.points_value > 0" class="flex min-w-0 items-center truncate">
+                                <Zap class="w-3 h-3 mr-1" /> {{ `${product.points_value}点` }}
                             </span>
                         </div>
                         <span class="flex shrink-0 items-center">
@@ -1315,7 +1291,6 @@ const showHelp = () => {
                                         <SelectTrigger id="market-product-combo-points-preset-trigger" aria-labelledby="market-product-combo-points-preset-label" :class="['h-9 w-full min-w-0 sm:h-8 sm:py-0', dialogSelectTriggerClass]"><SelectValue /></SelectTrigger>
                                         <SelectContent>
                                             <SelectItem v-for="preset in pointsProductPresets" :key="`combo-${preset.value}`" :value="String(preset.value)">{{ preset.label }}</SelectItem>
-                                            <SelectItem value="supreme">无上</SelectItem>
                                             <SelectItem value="custom">自定义</SelectItem>
                                         </SelectContent>
                                     </Select>
@@ -1337,7 +1312,6 @@ const showHelp = () => {
                                         <SelectTrigger id="market-product-points-preset-trigger" aria-labelledby="market-product-points-preset-label" :class="['h-9 w-full min-w-0 sm:h-8 sm:py-0', dialogSelectTriggerClass]"><SelectValue /></SelectTrigger>
                                         <SelectContent>
                                             <SelectItem v-for="preset in pointsProductPresets" :key="preset.value" :value="String(preset.value)">{{ preset.label }}</SelectItem>
-                                            <SelectItem value="supreme">无上</SelectItem>
                                             <SelectItem value="custom">自定义</SelectItem>
                                         </SelectContent>
                                     </Select>
@@ -1446,17 +1420,8 @@ const showHelp = () => {
                                         <Input v-else id="market-product-combo-time-value" type="number" v-model.number="editingProduct.time_value" :class="['h-9 w-full min-w-0 rounded-md sm:h-8 font-mono', dialogInputClass]" min="0" placeholder="43200" />
                                     </div>
                                     <div class="space-y-1.5">
-                                        <Label for="market-product-combo-points-value" class="block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100">{{ editingProduct.is_unlimited_points ? '无限点数' : '点数' }}</Label>
-                                        <Input
-                                            v-if="editingProduct.is_unlimited_points"
-                                            id="market-product-combo-points-value"
-                                            type="text"
-                                            model-value="∞"
-                                            aria-label="无限点数"
-                                            disabled
-                                            :class="['h-9 w-full min-w-0 rounded-md sm:h-8 text-center text-lg font-semibold', dialogInputClass]"
-                                        />
-                                        <Input v-else id="market-product-combo-points-value" type="number" v-model.number="editingProduct.points_value" :class="['h-9 w-full min-w-0 rounded-md sm:h-8 font-mono', dialogInputClass]" min="0" placeholder="100" />
+                                        <Label for="market-product-combo-points-value" class="block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100">点数</Label>
+                                        <Input id="market-product-combo-points-value" type="number" v-model.number="editingProduct.points_value" :class="['h-9 w-full min-w-0 rounded-md sm:h-8 font-mono', dialogInputClass]" min="0" placeholder="100" />
                                     </div>
                                 </div>
                                 <div v-else-if="currentProductType === 'time'" key="time" data-testid="market-product-benefit-time" class="max-w-[168px] space-y-1.5 max-sm:max-w-none sm:w-full sm:max-w-none">
@@ -1473,17 +1438,8 @@ const showHelp = () => {
                                     <Input v-else id="market-product-time-only-value" type="number" v-model.number="editingProduct.time_value" :class="['h-9 w-full min-w-0 rounded-md sm:h-8 font-mono', dialogInputClass]" min="0" placeholder="43200" />
                                 </div>
                                 <div v-else-if="currentProductType === 'points'" key="points" data-testid="market-product-benefit-points" class="max-w-[168px] space-y-1.5 max-sm:max-w-none sm:w-full sm:max-w-none">
-                                    <Label for="market-product-points-only-value" class="block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100">{{ editingProduct.is_unlimited_points ? '无限点数' : '点数' }}</Label>
-                                    <Input
-                                        v-if="editingProduct.is_unlimited_points"
-                                        id="market-product-points-only-value"
-                                        type="text"
-                                        model-value="∞"
-                                        aria-label="无限点数"
-                                        disabled
-                                        :class="['h-9 w-full min-w-0 rounded-md sm:h-8 text-center text-lg font-semibold', dialogInputClass]"
-                                    />
-                                    <Input v-else id="market-product-points-only-value" type="number" v-model.number="editingProduct.points_value" :class="['h-9 w-full min-w-0 rounded-md sm:h-8 font-mono', dialogInputClass]" min="0" placeholder="100" />
+                                    <Label for="market-product-points-only-value" class="block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100">点数</Label>
+                                    <Input id="market-product-points-only-value" type="number" v-model.number="editingProduct.points_value" :class="['h-9 w-full min-w-0 rounded-md sm:h-8 font-mono', dialogInputClass]" min="0" placeholder="100" />
                                 </div>
                                 <div v-else key="unbind" data-testid="market-product-benefit-unbind" class="max-w-[168px] space-y-1.5 max-sm:max-w-none sm:w-full sm:max-w-none">
                                     <Label for="market-product-unbind-quota" class="block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100">换绑次数</Label>

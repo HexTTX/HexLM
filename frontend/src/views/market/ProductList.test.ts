@@ -638,38 +638,7 @@ describe('ProductList', () => {
     }))
   })
 
-  it('saves the supreme points preset as an unlimited entitlement', async () => {
-    setupCurrentApp()
-    const wrapper = await mountProductList()
-
-    teleportedButtonByText('添加').click()
-    await flushPromises()
-    await wrapper.get('[data-testid="market-product-type-points"]').trigger('click')
-    await nextTick()
-
-    const pointsPreset = wrapper.findAllComponents({ name: 'Select' }).find(select => select.attributes('id') === 'market-product-points-preset')
-    if (!pointsPreset) throw new Error('Points preset select not found')
-    pointsPreset.vm.$emit('update:modelValue', 'supreme')
-    await nextTick()
-    const unlimitedPointsInput = wrapper.get<HTMLInputElement>('#market-product-points-only-value')
-    expect(unlimitedPointsInput.element.value).toBe('∞')
-    expect(unlimitedPointsInput.attributes('disabled')).toBeDefined()
-
-    await wrapper.get<HTMLInputElement>('#market-product-name').setValue('无上点数权益')
-    await exactButtonByText(wrapper, '保存').trigger('click')
-    await flushPromises()
-
-    expect(mockedApiPost).toHaveBeenCalledWith('market/products', expect.objectContaining({
-      name: '无上点数权益',
-      type: 'points',
-      is_permanent: false,
-      is_unlimited_points: true,
-      time_value: 0,
-      points_value: 0,
-    }))
-  })
-
-  it('keeps combo permanent and unlimited entitlements independent', async () => {
+  it('keeps combo permanent time next to finite points', async () => {
     setupCurrentApp()
     const wrapper = await mountProductList()
 
@@ -695,22 +664,10 @@ describe('ProductList', () => {
     expect(mockedApiPost).toHaveBeenCalledWith('market/products', expect.objectContaining({
       type: 'combo',
       is_permanent: true,
-      is_unlimited_points: false,
       time_value: 0,
       points_value: 512
     }))
-
-    mockedApiPost.mockClear()
-    teleportedButtonByText('添加').click()
-    await flushPromises()
-    await wrapper.get('[data-testid="market-product-type-combo"]').trigger('click')
-    await nextTick()
-    const secondComboPointsPreset = wrapper.findAllComponents({ name: 'Select' }).find(select => select.attributes('id') === 'market-product-combo-points-preset')
-    if (!secondComboPointsPreset) throw new Error('Combo points preset not found')
-    secondComboPointsPreset.vm.$emit('update:modelValue', 'supreme')
-    await nextTick()
-    expect(wrapper.get<HTMLInputElement>('#market-product-combo-points-value').element.value).toBe('∞')
-    expect(wrapper.get<HTMLInputElement>('#market-product-combo-time-value').element.value).not.toBe('∞')
+    expect(mockedApiPost.mock.calls[0]?.[1]).not.toHaveProperty('is_unlimited_points')
   })
 
   it('locks unbind products to positive unbind-only benefits without replacing the scroll area', async () => {
@@ -748,8 +705,7 @@ describe('ProductList', () => {
       unbind_quota: 3,
       time_value: 0,
       points_value: 0,
-      is_permanent: false,
-      is_unlimited_points: false
+      is_permanent: false
     }))
   })
 

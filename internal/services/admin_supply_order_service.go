@@ -307,27 +307,26 @@ func (s *AdminSupplyOrderService) CreateSupplyOrder(userID string, input AdminCr
 			}
 
 			order = models.SupplyOrder{
-				OrderNo:           orderNo,
-				UserID:            userID,
-				AppID:             input.AppID,
-				AgentID:           input.AgentID,
-				AgentName:         agent.Name,
-				ProductID:         product.ProductID,
-				ProductName:       product.Name,
-				ProductType:       product.Type,
-				TimeValue:         product.TimeValue,
-				PointsValue:       product.PointsValue,
-				IsPermanent:       product.IsPermanent,
-				IsUnlimitedPoints: product.IsUnlimitedPoints,
-				CardUsageType:     product.CardUsageType,
-				UnbindQuota:       product.UnbindQuota,
-				SnapshotStatus:    models.SupplyOrderSnapshotReady,
-				SnapshotSource:    models.SupplyOrderSnapshotSourceSelf,
-				Quantity:          input.Quantity,
-				UnitPrice:         unitPrice,
-				TotalPrice:        totalPrice,
-				Status:            models.SupplyOrderStatusPending,
-				Remark:            input.Remark,
+				OrderNo:        orderNo,
+				UserID:         userID,
+				AppID:          input.AppID,
+				AgentID:        input.AgentID,
+				AgentName:      agent.Name,
+				ProductID:      product.ProductID,
+				ProductName:    product.Name,
+				ProductType:    product.Type,
+				TimeValue:      product.TimeValue,
+				PointsValue:    product.PointsValue,
+				IsPermanent:    product.IsPermanent,
+				CardUsageType:  product.CardUsageType,
+				UnbindQuota:    product.UnbindQuota,
+				SnapshotStatus: models.SupplyOrderSnapshotReady,
+				SnapshotSource: models.SupplyOrderSnapshotSourceSelf,
+				Quantity:       input.Quantity,
+				UnitPrice:      unitPrice,
+				TotalPrice:     totalPrice,
+				Status:         models.SupplyOrderStatusPending,
+				Remark:         input.Remark,
 			}
 			return tx.Create(&order).Error
 		})
@@ -451,7 +450,7 @@ func wholesaleOrderFor(supply *models.SupplyOrder, now time.Time) models.Order {
 		AppID: supply.AppID, OrderNo: supply.OrderNo,
 		ProductID: supply.ProductID, ProductName: supply.ProductName, ProductType: supply.ProductType,
 		TimeValue: supply.TimeValue, PointsValue: supply.PointsValue, IsPermanent: supply.IsPermanent,
-		IsUnlimitedPoints: supply.IsUnlimitedPoints, CardUsageType: supply.CardUsageType, UnbindQuota: supply.UnbindQuota,
+		CardUsageType: supply.CardUsageType, UnbindQuota: supply.UnbindQuota,
 		Quantity: float64(supply.Quantity), UnitPrice: supply.UnitPrice, TotalAmount: supply.TotalPrice,
 		TotalAmountMinor: NewAmountFromYuan(supply.TotalPrice).Fen(), Currency: "CNY",
 		PaymentMethod: models.PaymentMethodBalance, PaidAt: &paidAt, PaidAtUnixMS: &paidAtUnixMS,
@@ -464,16 +463,14 @@ func wholesaleOrderFor(supply *models.SupplyOrder, now time.Time) models.Order {
 func supplyOrderSnapshot(order *models.SupplyOrder) productSnapshot {
 	return productSnapshot{
 		productType: order.ProductType, usageType: order.CardUsageType, minutes: order.TimeValue,
-		points: order.PointsValue, permanent: order.IsPermanent, unlimitedPoints: order.IsUnlimitedPoints,
+		points: order.PointsValue, permanent: order.IsPermanent,
 	}
 }
 
 func isSupplyOrderSnapshotError(err error) bool {
 	return errors.Is(err, ErrSupplyOrderSnapshotNotReady) ||
 		errors.Is(err, ErrInvalidProductCardContract) ||
-		errors.Is(err, ErrEntitlementKindsConflict) ||
-		errors.Is(err, ErrPermanentEntitlementRequiresTimeProduct) ||
-		errors.Is(err, ErrUnlimitedPointsEntitlementRequiresPointsProduct)
+		errors.Is(err, ErrPermanentEntitlementRequiresTimeProduct)
 }
 
 func IsDuplicateSupplyOrderNoError(err error) bool {
@@ -760,18 +757,17 @@ func findActiveSupplyOrderRepairProduct(tx *gorm.DB, productID, appID string) (*
 
 func applySupplyOrderSnapshotRepair(tx *gorm.DB, order *models.SupplyOrder, userID string, product *models.Product) error {
 	updates := map[string]interface{}{
-		"product_id":          product.ProductID,
-		"product_name":        product.Name,
-		"product_type":        product.Type,
-		"time_value":          product.TimeValue,
-		"points_value":        product.PointsValue,
-		"is_permanent":        product.IsPermanent,
-		"is_unlimited_points": product.IsUnlimitedPoints,
-		"card_usage_type":     product.CardUsageType,
-		"unbind_quota":        product.UnbindQuota,
-		"snapshot_status":     models.SupplyOrderSnapshotReady,
-		"snapshot_source":     models.SupplyOrderSnapshotSourceAdminProduct,
-		"admin_remark":        "",
+		"product_id":      product.ProductID,
+		"product_name":    product.Name,
+		"product_type":    product.Type,
+		"time_value":      product.TimeValue,
+		"points_value":    product.PointsValue,
+		"is_permanent":    product.IsPermanent,
+		"card_usage_type": product.CardUsageType,
+		"unbind_quota":    product.UnbindQuota,
+		"snapshot_status": models.SupplyOrderSnapshotReady,
+		"snapshot_source": models.SupplyOrderSnapshotSourceAdminProduct,
+		"admin_remark":    "",
 	}
 	result := tx.Model(&models.SupplyOrder{}).
 		Where(supplyOrderIDPredicate+" AND user_id = ? AND snapshot_status = ? AND status IN ?", order.ID, userID, models.SupplyOrderSnapshotManualReview, []string{models.SupplyOrderStatusPending, models.SupplyOrderStatusFailed}).

@@ -35,7 +35,7 @@ import (
 	"gorm.io/gorm"
 )
 
-const expectedMigrationCount = 58
+const expectedMigrationCount = 59
 
 func setupVersionedMigrationTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
@@ -187,11 +187,11 @@ func TestApplyVersionedMigrationsCreatesBaseline(t *testing.T) {
 	require.True(t, db.Migrator().HasColumn(&models.Product{}, "is_permanent"))
 	require.True(t, db.Migrator().HasColumn(&models.Order{}, "is_permanent"))
 	require.True(t, db.Migrator().HasColumn(&models.SupplyOrder{}, "is_permanent"))
-	require.True(t, db.Migrator().HasColumn(&models.Product{}, "is_unlimited_points"))
-	require.True(t, db.Migrator().HasColumn(&models.Order{}, "is_unlimited_points"))
 	require.True(t, db.Migrator().HasColumn(&models.SupplyOrder{}, "time_value"))
 	require.True(t, db.Migrator().HasColumn(&models.SupplyOrder{}, "points_value"))
-	require.True(t, db.Migrator().HasColumn(&models.SupplyOrder{}, "is_unlimited_points"))
+	for _, table := range []string{"products", "orders", "supply_orders"} {
+		require.False(t, db.Migrator().HasColumn(table, "is_unlimited_points"), table)
+	}
 	require.True(t, db.Migrator().HasColumn(&models.Product{}, "card_usage_type"))
 	require.True(t, db.Migrator().HasColumn(&models.Product{}, "unbind_quota"))
 	require.True(t, db.Migrator().HasColumn(&models.Order{}, "card_usage_type"))
@@ -709,6 +709,10 @@ func TestGuestOrderSecurityMigrationAddsSchemaToLegacyTables(t *testing.T) {
 func TestGuestOrderSecurityMigrationUpgradesFromVersion30Idempotently(t *testing.T) {
 	db := setupVersionedMigrationTestDB(t)
 	require.NoError(t, db.AutoMigrate(append(databaseSchemaModels(), &SchemaMigration{})...))
+	// A database at version 29 carries the flag 000029 added; 000059 drops it again.
+	for _, table := range []string{"products", "orders", "supply_orders"} {
+		require.NoError(t, db.Exec("ALTER TABLE "+table+" ADD COLUMN is_unlimited_points BOOLEAN NOT NULL DEFAULT FALSE").Error)
+	}
 	migrations, err := LoadVersionedMigrations("sqlite")
 	require.NoError(t, err)
 	require.Len(t, migrations, expectedMigrationCount)

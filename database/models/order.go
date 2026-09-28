@@ -43,15 +43,14 @@ type Order struct {
 	Username string `gorm:"index:idx_order_username;size:64;column:username" json:"username"`
 
 	// 商品信息（冗余存储，防止商品修改影响历史订单）
-	ProductID         string `gorm:"index;type:varchar(36);column:product_id" json:"product_id"`
-	ProductName       string `gorm:"size:100;column:product_name" json:"product_name"`
-	ProductType       string `gorm:"size:20;column:product_type" json:"product_type"`
-	TimeValue         int    `gorm:"column:time_value" json:"time_value"`
-	PointsValue       int    `gorm:"column:points_value" json:"points_value"`
-	IsPermanent       bool   `gorm:"default:false;column:is_permanent" json:"is_permanent"`
-	IsUnlimitedPoints bool   `gorm:"default:false;column:is_unlimited_points" json:"is_unlimited_points"`
-	CardUsageType     string `gorm:"size:20;not null;default:'login';column:card_usage_type" json:"card_usage_type"`
-	UnbindQuota       int    `gorm:"not null;default:0;column:unbind_quota" json:"unbind_quota"`
+	ProductID     string `gorm:"index;type:varchar(36);column:product_id" json:"product_id"`
+	ProductName   string `gorm:"size:100;column:product_name" json:"product_name"`
+	ProductType   string `gorm:"size:20;column:product_type" json:"product_type"`
+	TimeValue     int    `gorm:"column:time_value" json:"time_value"`
+	PointsValue   int    `gorm:"column:points_value" json:"points_value"`
+	IsPermanent   bool   `gorm:"default:false;column:is_permanent" json:"is_permanent"`
+	CardUsageType string `gorm:"size:20;not null;default:'login';column:card_usage_type" json:"card_usage_type"`
+	UnbindQuota   int    `gorm:"not null;default:0;column:unbind_quota" json:"unbind_quota"`
 
 	// 金额
 	Quantity       float64 `gorm:"default:1;column:quantity" json:"quantity"`

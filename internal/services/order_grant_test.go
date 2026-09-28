@@ -34,7 +34,6 @@ func TestOrderSnapshotGrantMapsLegacyProducts(t *testing.T) {
 
 func TestOrderSnapshotGrantRefusesWhatNoCardCanCarry(t *testing.T) {
 	for name, snapshot := range map[string]productSnapshot{
-		"unlimited coins":     {productType: models.ProductTypePoints, unlimitedPoints: true},
 		"time and coins both": {productType: models.ProductTypeCombo, minutes: 60, points: 5},
 		"life and coins both": {productType: models.ProductTypeCombo, permanent: true, points: 5},
 		"nothing":             {productType: models.ProductTypeTime},

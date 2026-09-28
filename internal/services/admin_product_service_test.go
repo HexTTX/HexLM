@@ -199,46 +199,6 @@ func TestAdminProductServicePersistsPermanentTimeEntitlement(t *testing.T) {
 	require.ErrorIs(t, err, ErrPermanentEntitlementRequiresTimeProduct)
 }
 
-func TestAdminProductServicePersistsUnlimitedPointsEntitlement(t *testing.T) {
-	db := setupAdminProductServiceTestDB(t)
-	service := NewAdminProductService(db)
-
-	product, err := service.CreateProduct(AdminProductCreateInput{
-		AppID:             "app-product-unlimited-points",
-		Name:              "Supreme",
-		Type:              models.ProductTypePoints,
-		Price:             99,
-		PointsValue:       1024,
-		IsUnlimitedPoints: true,
-	})
-	require.NoError(t, err)
-	require.True(t, product.IsUnlimitedPoints)
-	require.Zero(t, product.PointsValue)
-
-	_, err = service.CreateProduct(AdminProductCreateInput{
-		AppID:             "app-product-unlimited-points",
-		Name:              "Invalid Time Unlimited",
-		Type:              models.ProductTypeTime,
-		Price:             99,
-		IsUnlimitedPoints: true,
-	})
-	require.ErrorIs(t, err, ErrUnlimitedPointsEntitlementRequiresPointsProduct)
-
-	_, err = service.CreateProduct(AdminProductCreateInput{
-		AppID:             "app-product-unlimited-points",
-		Name:              "Conflicting Entitlements",
-		Type:              models.ProductTypeTime,
-		Price:             99,
-		IsPermanent:       true,
-		IsUnlimitedPoints: true,
-	})
-	require.ErrorIs(t, err, ErrEntitlementKindsConflict)
-
-	timeType := models.ProductTypeTime
-	_, err = service.UpdateProduct(product, AdminProductUpdateInput{Type: &timeType})
-	require.ErrorIs(t, err, ErrUnlimitedPointsEntitlementRequiresPointsProduct)
-}
-
 func TestAdminProductServiceUpdateDeleteAndStatus(t *testing.T) {
 	db := setupAdminProductServiceTestDB(t)
 	service := NewAdminProductService(db)

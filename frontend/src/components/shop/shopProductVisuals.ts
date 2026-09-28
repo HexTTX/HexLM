@@ -22,7 +22,6 @@ export interface ShopProductVisualSource {
   time_value?: number
   points_value?: number
   is_permanent?: boolean
-  is_unlimited_points?: boolean
 }
 
 export interface ProductVisualTheme {
@@ -56,14 +55,6 @@ const permanentProductVisualTheme: ProductVisualTheme = {
   background: 'linear-gradient(135deg, #F4F7FA 0%, #CBD5E1 100%)',
   foreground: '#374151',
   border: '#AEBBCB',
-}
-
-const supremePointsProductVisualTheme: ProductVisualTheme = {
-  id: 'supreme',
-  label: '无上',
-  background: 'linear-gradient(135deg, #21131A 0%, #0F090D 100%)',
-  foreground: '#E9C46A',
-  border: '#6B5630',
 }
 
 const customTimeProductVisualTheme: ProductVisualTheme = {
@@ -107,7 +98,6 @@ export function productVisualTheme(product: ShopProductVisualSource): ProductVis
     return timeProductVisualThemes[product.time_value ?? 0] ?? customTimeProductVisualTheme
   }
   if (product.type === 'points') {
-    if (product.is_unlimited_points) return supremePointsProductVisualTheme
     return pointsProductVisualThemes[product.points_value ?? 0] ?? customPointsProductVisualTheme
   }
   return comboProductVisualTheme

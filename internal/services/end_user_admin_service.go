@@ -515,7 +515,7 @@ func (s *EndUserAdminService) redemptions(cardScope *gorm.DB, endUserID string) 
 	if len(purchaseIDs) > 0 {
 		var found []models.Order
 		if err := s.db.Select("order_id", "order_no", "product_name", "source", "product_type", "card_usage_type",
-			"time_value", "points_value", "is_permanent", "is_unlimited_points").
+			"time_value", "points_value", "is_permanent").
 			Where("order_id IN ?", purchaseIDs).Find(&found).Error; err != nil {
 			return nil, err
 		}

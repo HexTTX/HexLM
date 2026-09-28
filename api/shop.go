@@ -82,7 +82,6 @@ type ShopProductResponse struct {
 	TimeValue               int     `json:"time_value"`
 	PointsValue             int     `json:"points_value"`
 	IsPermanent             bool    `json:"is_permanent"`
-	IsUnlimitedPoints       bool    `json:"is_unlimited_points"`
 	CardUsageType           string  `json:"card_usage_type"`
 	UnbindQuota             int     `json:"unbind_quota"`
 	Stock                   int     `json:"stock"`
@@ -447,7 +446,6 @@ func buildShopProductResponse(product models.Product, quote services.ShopGuestQu
 		TimeValue:               product.TimeValue,
 		PointsValue:             product.PointsValue,
 		IsPermanent:             product.IsPermanent,
-		IsUnlimitedPoints:       product.IsUnlimitedPoints,
 		CardUsageType:           product.CardUsageType,
 		UnbindQuota:             product.UnbindQuota,
 		Stock:                   product.Stock,
@@ -888,29 +886,28 @@ func reservePreparedShopOrder(c *gin.Context, state *shopOrderPreparation) (mode
 	var err error
 	for attempt := 0; attempt < shopCheckoutOrderCreateAttempts; attempt++ {
 		order = models.Order{
-			OrderNo:           generateShopCheckoutOrderNo(),
-			AppID:             state.app.AppID,
-			UserID:            "",
-			Username:          "",
-			ProductID:         state.product.ProductID,
-			ProductName:       state.product.Name,
-			ProductType:       state.product.Type,
-			TimeValue:         state.product.TimeValue,
-			PointsValue:       state.product.PointsValue,
-			IsPermanent:       state.product.IsPermanent,
-			IsUnlimitedPoints: state.product.IsUnlimitedPoints,
-			CardUsageType:     state.product.CardUsageType,
-			UnbindQuota:       state.product.UnbindQuota,
-			Quantity:          float64(state.req.Quantity),
-			UnitPrice:         state.quote.Amount / float64(state.req.Quantity),
-			TotalAmount:       state.finalAmount,
-			TotalAmountMinor:  state.quote.AmountMinor,
-			Currency:          state.quote.Currency,
-			PaymentMethod:     state.channel.Code,
-			PaymentChannelID:  &channelID,
-			Status:            models.OrderStatusPending,
-			Source:            "shop",
-			IP:                c.ClientIP(),
+			OrderNo:          generateShopCheckoutOrderNo(),
+			AppID:            state.app.AppID,
+			UserID:           "",
+			Username:         "",
+			ProductID:        state.product.ProductID,
+			ProductName:      state.product.Name,
+			ProductType:      state.product.Type,
+			TimeValue:        state.product.TimeValue,
+			PointsValue:      state.product.PointsValue,
+			IsPermanent:      state.product.IsPermanent,
+			CardUsageType:    state.product.CardUsageType,
+			UnbindQuota:      state.product.UnbindQuota,
+			Quantity:         float64(state.req.Quantity),
+			UnitPrice:        state.quote.Amount / float64(state.req.Quantity),
+			TotalAmount:      state.finalAmount,
+			TotalAmountMinor: state.quote.AmountMinor,
+			Currency:         state.quote.Currency,
+			PaymentMethod:    state.channel.Code,
+			PaymentChannelID: &channelID,
+			Status:           models.OrderStatusPending,
+			Source:           "shop",
+			IP:               c.ClientIP(),
 		}
 		returnURL, err = shopPaymentReturnURL(c, state.shopKey, order.OrderNo)
 		if err != nil {
@@ -1358,9 +1355,7 @@ func shopOrderData(order *models.Order) string {
 	} else if order.TimeValue > 0 {
 		parts = append(parts, formatShopOrderMinutes(order.TimeValue*quantity))
 	}
-	if order.IsUnlimitedPoints {
-		parts = append(parts, "无限点数")
-	} else if order.PointsValue > 0 {
+	if order.PointsValue > 0 {
 		parts = append(parts, fmt.Sprintf("%d 点", order.PointsValue*quantity))
 	}
 	if order.UnbindQuota > 0 {
@@ -1460,7 +1455,7 @@ func addShopOrderCardDetails(response gin.H, order *models.Order, card *models.R
 	details := gin.H{
 		"id": card.RedeemCodeID, "usage_type": order.CardUsageType,
 		"type": order.ProductType, "time_value": order.TimeValue, "points_value": order.PointsValue,
-		"is_permanent": order.IsPermanent, "is_unlimited_points": order.IsUnlimitedPoints,
+		"is_permanent": order.IsPermanent,
 		"unbind_quota": order.UnbindQuota, "status": state,
 		shopResponseExpiresAt: formatTime(&card.ExpiresAt),
 	}

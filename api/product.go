@@ -132,7 +132,6 @@ type CreateProductRequest struct {
 	TimeValue           int     `json:"time_value"`
 	PointsValue         int     `json:"points_value"`
 	IsPermanent         bool    `json:"is_permanent"`
-	IsUnlimitedPoints   bool    `json:"is_unlimited_points"`
 	CardUsageType       string  `json:"card_usage_type"`
 	UnbindQuota         int     `json:"unbind_quota"`
 	Stock               int     `json:"stock"`
@@ -156,13 +155,12 @@ func CreateProduct(c *gin.Context) {
 	}
 
 	contract, err := services.PrepareProductCardContract(services.ProductCardContract{
-		ProductType:       req.Type,
-		CardUsageType:     req.CardUsageType,
-		TimeValue:         req.TimeValue,
-		PointsValue:       req.PointsValue,
-		IsPermanent:       req.IsPermanent,
-		IsUnlimitedPoints: req.IsUnlimitedPoints,
-		UnbindQuota:       req.UnbindQuota,
+		ProductType:   req.Type,
+		CardUsageType: req.CardUsageType,
+		TimeValue:     req.TimeValue,
+		PointsValue:   req.PointsValue,
+		IsPermanent:   req.IsPermanent,
+		UnbindQuota:   req.UnbindQuota,
 	})
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
@@ -180,7 +178,6 @@ func CreateProduct(c *gin.Context) {
 		TimeValue:           contract.TimeValue,
 		PointsValue:         contract.PointsValue,
 		IsPermanent:         contract.IsPermanent,
-		IsUnlimitedPoints:   contract.IsUnlimitedPoints,
 		CardUsageType:       contract.CardUsageType,
 		UnbindQuota:         contract.UnbindQuota,
 		Stock:               req.Stock,
@@ -217,7 +214,6 @@ type UpdateProductRequest struct {
 	TimeValue           *int     `json:"time_value"`
 	PointsValue         *int     `json:"points_value"`
 	IsPermanent         *bool    `json:"is_permanent"`
-	IsUnlimitedPoints   *bool    `json:"is_unlimited_points"`
 	CardUsageType       *string  `json:"card_usage_type"`
 	UnbindQuota         *int     `json:"unbind_quota"`
 	Stock               *int     `json:"stock"`
@@ -256,7 +252,6 @@ func UpdateProduct(c *gin.Context) {
 	req.TimeValue = &contract.TimeValue
 	req.PointsValue = &contract.PointsValue
 	req.IsPermanent = &contract.IsPermanent
-	req.IsUnlimitedPoints = &contract.IsUnlimitedPoints
 	req.CardUsageType = &contract.CardUsageType
 	req.UnbindQuota = &contract.UnbindQuota
 
@@ -269,7 +264,6 @@ func UpdateProduct(c *gin.Context) {
 		TimeValue:           req.TimeValue,
 		PointsValue:         req.PointsValue,
 		IsPermanent:         req.IsPermanent,
-		IsUnlimitedPoints:   req.IsUnlimitedPoints,
 		CardUsageType:       req.CardUsageType,
 		UnbindQuota:         req.UnbindQuota,
 		Stock:               req.Stock,
@@ -302,13 +296,12 @@ func UpdateProduct(c *gin.Context) {
 
 func prepareProductUpdateContract(product *models.Product, req UpdateProductRequest) (services.ProductCardContract, error) {
 	contract := services.ProductCardContract{
-		ProductType:       product.Type,
-		CardUsageType:     product.CardUsageType,
-		TimeValue:         product.TimeValue,
-		PointsValue:       product.PointsValue,
-		IsPermanent:       product.IsPermanent,
-		IsUnlimitedPoints: product.IsUnlimitedPoints,
-		UnbindQuota:       product.UnbindQuota,
+		ProductType:   product.Type,
+		CardUsageType: product.CardUsageType,
+		TimeValue:     product.TimeValue,
+		PointsValue:   product.PointsValue,
+		IsPermanent:   product.IsPermanent,
+		UnbindQuota:   product.UnbindQuota,
 	}
 	if req.Type != nil {
 		contract.ProductType = *req.Type
@@ -325,9 +318,6 @@ func prepareProductUpdateContract(product *models.Product, req UpdateProductRequ
 	if req.IsPermanent != nil {
 		contract.IsPermanent = *req.IsPermanent
 	}
-	if req.IsUnlimitedPoints != nil {
-		contract.IsUnlimitedPoints = *req.IsUnlimitedPoints
-	}
 	if req.UnbindQuota != nil {
 		contract.UnbindQuota = *req.UnbindQuota
 	}
@@ -336,8 +326,6 @@ func prepareProductUpdateContract(product *models.Product, req UpdateProductRequ
 
 func isProductCardContractError(err error) bool {
 	return errors.Is(err, services.ErrPermanentEntitlementRequiresTimeProduct) ||
-		errors.Is(err, services.ErrUnlimitedPointsEntitlementRequiresPointsProduct) ||
-		errors.Is(err, services.ErrEntitlementKindsConflict) ||
 		errors.Is(err, services.ErrInvalidProductCardContract)
 }
 

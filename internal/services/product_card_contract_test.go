@@ -61,25 +61,22 @@ func TestPrepareCardUsageContractCanonicalizesModernQuota(t *testing.T) {
 
 func TestValidateProductCardContract(t *testing.T) {
 	tests := []struct {
-		name              string
-		productType       string
-		usageType         string
-		timeValue         int
-		pointsValue       int
-		isPermanent       bool
-		isUnlimitedPoints bool
-		unbindQuota       int
-		wantErr           bool
+		name        string
+		productType string
+		usageType   string
+		timeValue   int
+		pointsValue int
+		isPermanent bool
+		unbindQuota int
+		wantErr     bool
 	}{
 		{name: "login time", productType: models.ProductTypeTime, usageType: models.CardUsageLogin, timeValue: 1440},
 		{name: "recharge permanent", productType: models.ProductTypeTime, usageType: models.CardUsageRecharge, isPermanent: true},
 		{name: "login points", productType: models.ProductTypePoints, usageType: models.CardUsageLogin, pointsValue: 64},
-		{name: "recharge unlimited", productType: models.ProductTypePoints, usageType: models.CardUsageRecharge, isUnlimitedPoints: true},
 		{name: "combo time", productType: models.ProductTypeCombo, usageType: models.CardUsageLogin, timeValue: 1440},
 		{name: "combo points", productType: models.ProductTypeCombo, usageType: models.CardUsageRecharge, pointsValue: 64},
 		{name: "combo both", productType: models.ProductTypeCombo, usageType: models.CardUsageLogin, timeValue: 1440, pointsValue: 64},
 		{name: "combo permanent", productType: models.ProductTypeCombo, usageType: models.CardUsageLogin, pointsValue: 64, isPermanent: true},
-		{name: "combo unlimited", productType: models.ProductTypeCombo, usageType: models.CardUsageRecharge, timeValue: 1440, isUnlimitedPoints: true},
 		{name: "unbind quota", productType: models.ProductTypeUnbind, usageType: models.CardUsageUnbind, unbindQuota: 2},
 		{name: "time without entitlement", productType: models.ProductTypeTime, usageType: models.CardUsageLogin, wantErr: true},
 		{name: "points without entitlement", productType: models.ProductTypePoints, usageType: models.CardUsageRecharge, wantErr: true},
@@ -87,7 +84,6 @@ func TestValidateProductCardContract(t *testing.T) {
 		{name: "time carrying points", productType: models.ProductTypeTime, usageType: models.CardUsageLogin, timeValue: 1440, pointsValue: 1, wantErr: true},
 		{name: "points carrying time", productType: models.ProductTypePoints, usageType: models.CardUsageLogin, timeValue: 1, pointsValue: 64, wantErr: true},
 		{name: "permanent with minutes", productType: models.ProductTypeTime, usageType: models.CardUsageLogin, timeValue: 1, isPermanent: true, wantErr: true},
-		{name: "unlimited with points", productType: models.ProductTypePoints, usageType: models.CardUsageLogin, pointsValue: 1, isUnlimitedPoints: true, wantErr: true},
 		{name: "login unbind product", productType: models.ProductTypeUnbind, usageType: models.CardUsageLogin, unbindQuota: 1, wantErr: true},
 		{name: "unbind time product", productType: models.ProductTypeTime, usageType: models.CardUsageUnbind, timeValue: 1440, unbindQuota: 1, wantErr: true},
 		{name: "unbind missing quota", productType: models.ProductTypeUnbind, usageType: models.CardUsageUnbind, wantErr: true},
@@ -100,13 +96,12 @@ func TestValidateProductCardContract(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			err := ValidateProductCardContract(ProductCardContract{
-				ProductType:       tt.productType,
-				CardUsageType:     tt.usageType,
-				TimeValue:         tt.timeValue,
-				PointsValue:       tt.pointsValue,
-				IsPermanent:       tt.isPermanent,
-				IsUnlimitedPoints: tt.isUnlimitedPoints,
-				UnbindQuota:       tt.unbindQuota,
+				ProductType:   tt.productType,
+				CardUsageType: tt.usageType,
+				TimeValue:     tt.timeValue,
+				PointsValue:   tt.pointsValue,
+				IsPermanent:   tt.isPermanent,
+				UnbindQuota:   tt.unbindQuota,
 			})
 			if tt.wantErr {
 				require.Error(t, err)
@@ -115,23 +110,4 @@ func TestValidateProductCardContract(t *testing.T) {
 			require.NoError(t, err)
 		})
 	}
-}
-
-func TestNormalizeProductEntitlementsKeepsLegacyCardTypesCompatible(t *testing.T) {
-	timeValue, pointsValue, err := NormalizeProductEntitlements("month", false, false, 43200, 0)
-	require.NoError(t, err)
-	require.Equal(t, 43200, timeValue)
-	require.Zero(t, pointsValue)
-}
-
-func TestNormalizeProductEntitlementsAllowsModernComboFlags(t *testing.T) {
-	timeValue, pointsValue, err := NormalizeProductEntitlements(models.ProductTypeCombo, true, false, 120, 64)
-	require.NoError(t, err)
-	require.Zero(t, timeValue)
-	require.Equal(t, 64, pointsValue)
-
-	timeValue, pointsValue, err = NormalizeProductEntitlements(models.ProductTypeCombo, false, true, 120, 64)
-	require.NoError(t, err)
-	require.Equal(t, 120, timeValue)
-	require.Zero(t, pointsValue)
 }
