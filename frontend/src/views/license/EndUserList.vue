@@ -1,5 +1,6 @@
 <script setup lang="ts">
-// EndUserList: the owner's user profile list over the identity tables.
+// EndUserList: the user profile list over the identity tables, for the owner's console and, scoped to
+// the customers an agent brought in, for the agent portal.
 import { computed, onMounted, ref, watch } from 'vue';
 import { useDebounceFn } from '@vueuse/core';
 import { AlertTriangle, ChevronLeft, ChevronRight, SearchX, UserPlus, Users } from 'lucide-vue-next';
@@ -30,6 +31,7 @@ import EndUserDetailDialog from './components/EndUserDetailDialog.vue';
 import EndUserListToolbar from './components/EndUserListToolbar.vue';
 import EndUserRowItem from './components/EndUserRowItem.vue';
 import UserHelpDialog from './components/UserHelpDialog.vue';
+import { useEndUserPortal } from './components/endUserPortal';
 
 const PAGE_SIZE = 20;
 
@@ -43,6 +45,7 @@ const toast = useToast();
 const appStore = useAppStore();
 const latestAppRequest = useLatestAppRequest(() => appStore.currentAppId);
 const scrollbarAlignment = useScrollbarContentAlignment();
+const portal = useEndUserPortal();
 
 const users = ref<EndUserListItem[]>([]);
 const total = ref(0);
@@ -65,7 +68,8 @@ const actions = ref<InstanceType<typeof EndUserActions> | null>(null);
 const totalPages = computed(() => Math.max(1, Math.ceil(total.value / PAGE_SIZE)));
 const filtered = computed(() => statusFilter.value !== 'all' || modeFilter.value !== 'all' || keyword.value.trim() !== '');
 
-const initialPrefetchAppId = appStore.currentAppId;
+// Only the owner's console prefetches the first page; the agent portal reads its own API.
+const initialPrefetchAppId = portal.value.agent ? null : appStore.currentAppId;
 const initialPrefetchedList = initialPrefetchAppId ? takeAdminRoutePrefetch('/license/users', initialPrefetchAppId)?.list : undefined;
 
 async function loadUsers(refresh = false) {
@@ -94,7 +98,7 @@ async function loadUsers(refresh = false) {
             params.field = searchField.value;
             params.keyword = keyword.value.trim();
         }
-        const response = await api.get('/license/users', { params });
+        const response = await api.get(portal.value.apiBase, { params });
         if (!request.isCurrent()) return false;
         users.value = response.data.items || [];
         total.value = response.data.total || 0;
@@ -200,6 +204,7 @@ async function createAccount(payload: EndUserCreatePayload) {
             :current-app-id="appStore.currentAppId"
             :total="total"
             :is-refreshing="isRefreshing"
+            :can-create="portal.create"
             @create="createOpen = true"
             @refresh="refreshUsers"
             @help="helpIndex = 0"
@@ -212,6 +217,7 @@ async function createAccount(payload: EndUserCreatePayload) {
         >
             <div :ref="scrollbarAlignment.setContentContainer" data-testid="end-user-content" class="space-y-3 md:space-y-4">
                 <ListLoadingState v-if="loading" />
+                <ListEmptyState v-else-if="!appStore.currentAppId && portal.agent" data-testid="end-user-empty-lines" :icon="AlertTriangle" message="还没有授权的软件线，请联系会长" compact />
                 <ListEmptyState v-else-if="!appStore.currentAppId" :icon="AlertTriangle" message="还没有软件线，请先创建应用" compact />
                 <ListErrorState v-else-if="loadError && users.length === 0" title="用户档案暂时不可用" :message="loadError" @retry="loadUsers()" />
                 <div v-else class="space-y-4">
@@ -219,6 +225,14 @@ async function createAccount(payload: EndUserCreatePayload) {
                     <ListEmptyState v-if="users.length === 0 && filtered" data-testid="end-user-empty-filtered" :icon="SearchX" message="没有匹配的用户" compact>
                         <Button data-testid="end-user-clear-filters" variant="outline" size="sm" @click="clearFilters">清除筛选</Button>
                     </ListEmptyState>
+                    <ListEmptyState
+                        v-else-if="users.length === 0 && portal.agent"
+                        data-testid="end-user-empty"
+                        :icon="Users"
+                        message="还没有你带来的用户"
+                        description="你发出的卡被兑换后，兑换的人会出现在这里"
+                        compact
+                    />
                     <ListEmptyState v-else-if="users.length === 0" data-testid="end-user-empty" :icon="Users" message="还没有用户" compact>
                         <Button data-testid="end-user-empty-create" variant="outline" size="sm" @click="createOpen = true">
                             <UserPlus class="w-3.5 h-3.5 mr-1.5" /> 新建账号
@@ -227,7 +241,7 @@ async function createAccount(payload: EndUserCreatePayload) {
                     <Card v-else class="app-content-panel shadow-none border-muted">
                         <CardContent class="p-0">
                             <div data-testid="end-user-list" class="divide-y">
-                                <EndUserRowItem v-for="user in users" :key="user.id" :user="user" @open="openDetail" @action="runAction" />
+                                <EndUserRowItem v-for="user in users" :key="user.id" :user="user" :portal="portal" @open="openDetail" @action="runAction" />
                             </div>
                         </CardContent>
                     </Card>
@@ -249,11 +263,12 @@ async function createAccount(payload: EndUserCreatePayload) {
         </div>
     </div>
 
-    <EndUserActions ref="actions" @changed="loadUsers(true)" @erased="loadUsers(true)" />
+    <EndUserActions ref="actions" :api-base="portal.apiBase" @changed="loadUsers(true)" @erased="loadUsers(true)" />
 
     <EndUserDetailDialog
         :user-id="detailUserId"
         :tab="detailTab"
+        :portal="portal"
         @update:tab="switchDetailTab"
         @close="detail.close"
         @changed="loadUsers(true)"
@@ -261,6 +276,7 @@ async function createAccount(payload: EndUserCreatePayload) {
     />
 
     <EndUserCreateDialog
+        v-if="portal.create"
         :open="createOpen"
         :is-creating="isCreating"
         :created="created"

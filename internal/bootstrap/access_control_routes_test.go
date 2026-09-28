@@ -113,9 +113,12 @@ func TestAgentRoutesRejectMissingAndAdminCredentialsBeforeHandlers(t *testing.T)
 		method string
 		path   string
 	}{
-		{name: "create agent user", method: http.MethodPost, path: "/api/v1/agent/license/users"},
-		{name: "batch create cards", method: http.MethodPost, path: "/api/v1/agent/cards/batch"},
-		{name: "delete card", method: http.MethodDelete, path: "/api/v1/agent/cards/card-1"},
+		{name: "list agent customers", method: http.MethodGet, path: "/api/v1/agent/license/users"},
+		{name: "reset customer password", method: http.MethodPost, path: "/api/v1/agent/license/users/user-1/reset-password"},
+		{name: "report customer dog lost", method: http.MethodPost, path: "/api/v1/agent/license/users/user-1/report-lost-dog"},
+		{name: "issue trial cards", method: http.MethodPost, path: "/api/v1/agent/license/cards/trial"},
+		{name: "look up a card", method: http.MethodPost, path: "/api/v1/agent/license/cards/lookup"},
+		{name: "fetch supply order codes", method: http.MethodPost, path: "/api/v1/agent/supply/orders/SUP-1/codes"},
 		{name: "create supply order", method: http.MethodPost, path: "/api/v1/agent/supply/orders"},
 	} {
 		t.Run(tc.name+"/missing token", func(t *testing.T) {

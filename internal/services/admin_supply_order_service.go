@@ -27,7 +27,6 @@ import (
 	"hexlm/database/models"
 	"hexlm/internal/kit"
 
-	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -343,15 +342,15 @@ func (s *AdminSupplyOrderService) CreateSupplyOrder(userID string, input AdminCr
 	return nil, gorm.ErrDuplicatedKey
 }
 
-// ProcessSupplyOrder fulfills a supply order: it records the wholesale order the cards belong to,
-// mints them and writes the audit records, all in one transaction. The card numbers are returned
-// here and derived again only while the cards are unredeemed; they are never stored.
-func (s *AdminSupplyOrderService) ProcessSupplyOrder(order *models.SupplyOrder, now time.Time) ([]string, error) { // NOSONAR: inventory claims remain linear to preserve rollback ordering.
+// ProcessSupplyOrder fulfills a supply order: it records the wholesale order the cards belong to
+// and mints them, in one transaction, and returns how many were minted. The numbers are neither
+// returned nor stored: the agent fetches the redeemable ones from the supply order later.
+func (s *AdminSupplyOrderService) ProcessSupplyOrder(order *models.SupplyOrder, now time.Time) (int, error) { // NOSONAR: inventory claims remain linear to preserve rollback ordering.
 	if err := ValidateSupplyOrderQuantity(order.Quantity); err != nil {
-		return nil, err
+		return 0, err
 	}
 
-	var cards []string
+	minted := 0
 	var processedOrder models.SupplyOrder
 	processErr := s.db.Transaction(func(tx *gorm.DB) error {
 		query := tx.Where(supplyOrderOrderUserPredicate, order.OrderNo, order.UserID)
@@ -391,35 +390,14 @@ func (s *AdminSupplyOrderService) ProcessSupplyOrder(order *models.SupplyOrder, 
 		if err := tx.Create(&wholesale).Error; err != nil {
 			return err
 		}
-		minted, err := mintRedeemCodesInTx(tx, MintInput{
+		cards, err := mintRedeemCodesInTx(tx, MintInput{
 			AppID: processedOrder.AppID, PurchaseID: wholesale.OrderID, Kind: models.RedeemCodeKindPaid,
 			Count: processedOrder.Quantity, ExpiresAt: RedeemDeadline(models.RedeemCodeKindPaid, now), Now: now,
 		})
 		if err != nil {
 			return err
 		}
-
-		cards = make([]string, len(minted))
-		auditRecords := make([]models.AgentAuditRecord, len(minted))
-		for i, card := range minted {
-			cards[i] = card.Code
-			auditRecords[i] = models.AgentAuditRecord{
-				RecordID:      uuid.New().String(),
-				UserID:        processedOrder.UserID,
-				CardID:        card.RedeemCodeID,
-				AppID:         processedOrder.AppID,
-				AgentID:       processedOrder.AgentID,
-				AgentName:     processedOrder.AgentName,
-				ProductName:   processedOrder.ProductName,
-				SupplyOrderID: fmt.Sprintf("%d", processedOrder.ID),
-				SupplyOrder:   processedOrder.OrderNo,
-				FetchTime:     now,
-				Status:        models.AuditRecordStatusUnused,
-			}
-		}
-		if err := tx.CreateInBatches(auditRecords, 100).Error; err != nil {
-			return err
-		}
+		minted = len(cards)
 
 		complete := tx.Model(&models.SupplyOrder{}).
 			Where(supplyOrderIDPredicate+" AND status = ?", processedOrder.ID, models.SupplyOrderStatusProcessing).
@@ -453,63 +431,13 @@ func (s *AdminSupplyOrderService) ProcessSupplyOrder(order *models.SupplyOrder, 
 					"admin_remark": "生成卡密失败",
 				}).Error
 		}
-		return nil, processErr
+		return 0, processErr
 	}
 
 	processedOrder.Status = models.SupplyOrderStatusCompleted
-	processedOrder.Cards = models.StringArray(cards)
 	processedOrder.CompletedAt = &now
 	*order = processedOrder
-	return cards, nil
-}
-
-// AttachLiveCards fills each supply order's cards with the numbers of its wholesale cards that can
-// still be redeemed. The numbers are derived for the response only; redeemed, revoked and expired
-// cards drop out, and an order that was never processed has none.
-func (s *AdminSupplyOrderService) AttachLiveCards(orders []models.SupplyOrder, now time.Time) error {
-	return attachLiveSupplyCards(s.db, orders, now)
-}
-
-func attachLiveSupplyCards(db *gorm.DB, orders []models.SupplyOrder, now time.Time) error {
-	for i := range orders {
-		orders[i].Cards = models.StringArray{}
-	}
-	if len(orders) == 0 {
-		return nil
-	}
-	orderNos := make([]string, len(orders))
-	for i := range orders {
-		orderNos[i] = orders[i].OrderNo
-	}
-	var wholesale []models.Order
-	err := db.Select("order_id", "order_no", "app_id").
-		Where("source = ? AND order_no IN ?", models.OrderSourceWholesale, orderNos).Find(&wholesale).Error
-	if err != nil {
-		return err
-	}
-	purchasesByApp := make(map[string][]string)
-	orderNoByPurchase := make(map[string]string, len(wholesale))
-	for _, order := range wholesale {
-		purchasesByApp[order.AppID] = append(purchasesByApp[order.AppID], order.OrderID)
-		orderNoByPurchase[order.OrderID] = order.OrderNo
-	}
-	cards := NewOrderRedeemCodeService(db)
-	codesByOrderNo := make(map[string][]string, len(wholesale))
-	for appID, purchaseIDs := range purchasesByApp {
-		codes, err := cards.LiveCodesByPurchase(appID, purchaseIDs, now)
-		if err != nil {
-			return err
-		}
-		for purchaseID, list := range codes {
-			codesByOrderNo[orderNoByPurchase[purchaseID]] = list
-		}
-	}
-	for i := range orders {
-		if codes, ok := codesByOrderNo[orders[i].OrderNo]; ok {
-			orders[i].Cards = models.StringArray(codes)
-		}
-	}
-	return nil
+	return minted, nil
 }
 
 // wholesaleOrderFor records a processed supply order as the wholesale order its cards belong to.

@@ -43,12 +43,22 @@ func GetCardBatches(c *gin.Context) {
 	if !ok {
 		return
 	}
+	writeCardBatchList(c, service, cardBatchListFilter(c, appIDs, ""))
+}
+
+// cardBatchListFilter reads the list's filters from the query; agentID narrows it to one agent's
+// batches for the agent portal.
+func cardBatchListFilter(c *gin.Context, appIDs []string, agentID string) services.CardBatchListFilter {
 	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
 	pageSize, _ := strconv.Atoi(c.DefaultQuery("page_size", "20"))
-	items, total, err := service.List(services.CardBatchListFilter{
-		AppIDs: appIDs, Source: c.Query("source"), Keyword: c.Query("keyword"),
+	return services.CardBatchListFilter{
+		AppIDs: appIDs, AgentID: agentID, Source: c.Query("source"), Keyword: c.Query("keyword"),
 		Page: page, PageSize: pageSize, Now: time.Now(),
-	})
+	}
+}
+
+func writeCardBatchList(c *gin.Context, service *services.CardBatchAdminService, filter services.CardBatchListFilter) {
+	items, total, err := service.List(filter)
 	if errors.Is(err, services.ErrCardBatchFilterInvalid) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": cardBatchFilterError})
 		return
@@ -106,6 +116,10 @@ func GetCardBatch(c *gin.Context) {
 	if !ok {
 		return
 	}
+	writeCardBatch(c, appID, batchID)
+}
+
+func writeCardBatch(c *gin.Context, appID, batchID string) {
 	batch, err := serviceProvider().CardBatchAdmin().WithContext(c.Request.Context()).Batch(appID, batchID, time.Now())
 	if errors.Is(err, services.ErrCardBatchNotFound) {
 		c.JSON(http.StatusNotFound, gin.H{"error": cardBatchNotFoundError})
@@ -125,6 +139,10 @@ func GetCardBatchCards(c *gin.Context) {
 	if !ok {
 		return
 	}
+	writeCardBatchCards(c, appID, batchID)
+}
+
+func writeCardBatchCards(c *gin.Context, appID, batchID string) {
 	cards, err := serviceProvider().CardBatchAdmin().WithContext(c.Request.Context()).
 		Cards(appID, batchID, c.Query("state"), time.Now())
 	switch {
@@ -152,6 +170,12 @@ func GetTrialCardAllowance(c *gin.Context) {
 		c.JSON(http.StatusForbidden, gin.H{"error": cardBatchAppAccessError})
 		return
 	}
+	writeTrialCardAllowance(c, appID)
+}
+
+// writeTrialCardAllowance reports the line-wide allowance: the owner's and every agent's live
+// trial cards count against one cap.
+func writeTrialCardAllowance(c *gin.Context, appID string) {
 	allowance, err := serviceProvider().TrialCards().WithContext(c.Request.Context()).Allowance(appID, time.Now())
 	if errors.Is(err, services.ErrTrialIssueInvalid) {
 		c.JSON(http.StatusNotFound, gin.H{"error": "应用不存在"})
@@ -183,18 +207,8 @@ type issueTrialCardsRequest struct {
 // IssueTrialCards issues one batch of free trial cards. The card numbers are in this response
 // only; the console cannot show them again.
 func IssueTrialCards(c *gin.Context) {
-	var req issueTrialCardsRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": cardBatchInputError})
-		return
-	}
-	remark := strings.TrimSpace(req.Remark)
-	switch {
-	case remark == "":
-		c.JSON(http.StatusBadRequest, gin.H{"error": trialRemarkRequiredError})
-		return
-	case utf8.RuneCountInString(remark) > 255:
-		c.JSON(http.StatusBadRequest, gin.H{"error": trialRemarkTooLongError})
+	req, ok := bindTrialIssueRequest(c)
+	if !ok {
 		return
 	}
 	if !verifyAppOwnershipByAppID(c, req.AppID) {
@@ -202,24 +216,50 @@ func IssueTrialCards(c *gin.Context) {
 		return
 	}
 	operatorID, _ := getUserID(c)
-	now := time.Now()
-	issue, err := serviceProvider().TrialCards().WithContext(c.Request.Context()).Issue(services.IssueTrialCardsInput{
-		AppID: req.AppID, ItemCode: req.ItemCode, Count: req.Count, Remark: remark,
-		OperatorID: operatorID, OperatorName: c.GetString("username"), OperatorType: "admin", Now: now,
+	issueTrialCards(c, services.IssueTrialCardsInput{
+		AppID: req.AppID, ItemCode: req.ItemCode, Count: req.Count, Remark: req.Remark,
+		OperatorID: operatorID, OperatorName: c.GetString("username"), OperatorType: "admin",
 	})
+}
+
+// bindTrialIssueRequest reads the issue request and checks its remark, which comes back trimmed.
+func bindTrialIssueRequest(c *gin.Context) (issueTrialCardsRequest, bool) {
+	var req issueTrialCardsRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": cardBatchInputError})
+		return req, false
+	}
+	req.Remark = strings.TrimSpace(req.Remark)
+	switch {
+	case req.Remark == "":
+		c.JSON(http.StatusBadRequest, gin.H{"error": trialRemarkRequiredError})
+		return req, false
+	case utf8.RuneCountInString(req.Remark) > 255:
+		c.JSON(http.StatusBadRequest, gin.H{"error": trialRemarkTooLongError})
+		return req, false
+	}
+	return req, true
+}
+
+// issueTrialCards issues the batch, records the operator (the owner, or the agent on the portal)
+// and answers with the batch and its numbers, shown this once.
+func issueTrialCards(c *gin.Context, input services.IssueTrialCardsInput) {
+	now := time.Now()
+	input.Now = now
+	issue, err := serviceProvider().TrialCards().WithContext(c.Request.Context()).Issue(input)
 	if err != nil {
 		writeTrialIssueError(c, err)
 		return
 	}
 	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
-		AppID: req.AppID, Module: cardAuditModule, Action: "issue_trial", TargetID: issue.Order.OrderID,
-		Detail: fmt.Sprintf("发放试用卡 %d 张（%s）：%s", len(issue.Cards), req.ItemCode, remark),
+		AppID: input.AppID, Module: cardAuditModule, Action: "issue_trial", TargetID: issue.Order.OrderID,
+		Detail: fmt.Sprintf("发放试用卡 %d 张（%s）：%s", len(issue.Cards), input.ItemCode, input.Remark),
 	})
 	codes := make([]string, len(issue.Cards))
 	for i, card := range issue.Cards {
 		codes[i] = card.Code
 	}
-	batch, err := serviceProvider().CardBatchAdmin().WithContext(c.Request.Context()).Batch(req.AppID, issue.Order.OrderID, now)
+	batch, err := serviceProvider().CardBatchAdmin().WithContext(c.Request.Context()).Batch(input.AppID, issue.Order.OrderID, now)
 	if err != nil {
 		kit.Logger.Error("load issued batch failed", zap.String("batch_id", issue.Order.OrderID), zap.Error(err))
 		c.JSON(http.StatusInternalServerError, gin.H{"error": cardBatchLoadError})
@@ -264,16 +304,24 @@ func lookupCardByCode(c *gin.Context) (*services.CardLookup, string, bool) {
 		return nil, "", false
 	}
 	lookup, err := service.LookupByCode(appIDs, req.Code, time.Now())
-	if errors.Is(err, services.ErrRedeemCodeNotFound) {
-		c.JSON(http.StatusNotFound, gin.H{"error": cardNotFoundError})
-		return nil, "", false
-	}
-	if err != nil {
-		kit.Logger.Error("look up card failed", zap.Error(err))
-		c.JSON(http.StatusInternalServerError, gin.H{"error": cardBatchLoadError})
+	if !writeCardLookupError(c, err, cardNotFoundError) {
 		return nil, "", false
 	}
 	return lookup, req.Code, true
+}
+
+// writeCardLookupError answers a failed lookup and reports whether the caller goes on.
+func writeCardLookupError(c *gin.Context, err error, notFound string) bool {
+	switch {
+	case errors.Is(err, services.ErrRedeemCodeNotFound):
+		c.JSON(http.StatusNotFound, gin.H{"error": notFound})
+		return false
+	case err != nil:
+		kit.Logger.Error("look up card failed", zap.Error(err))
+		c.JSON(http.StatusInternalServerError, gin.H{"error": cardBatchLoadError})
+		return false
+	}
+	return true
 }
 
 // LookupCard shows where a card stands and which batch it belongs to.

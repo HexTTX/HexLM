@@ -65,11 +65,6 @@ func (s *AgentPortalCardService) CreateCards(cards []models.Card) error {
 	return s.db.Create(&cards).Error
 }
 
-// DeleteCard 删除代理卡密及关联审计记录。
-func (s *AgentPortalCardService) DeleteCard(ctx context.Context, agentID, cardID string) (*models.Card, error) {
-	return s.deleteCard(ctx, agentID, cardID, nil)
-}
-
 // DeleteCardWithAudit deletes an agent card and its legacy audit records together with an operation log.
 func (s *AgentPortalCardService) DeleteCardWithAudit(ctx context.Context, agentID, cardID string, audit AgentPortalCardDeleteAudit) (*models.Card, error) {
 	return s.deleteCard(ctx, agentID, cardID, &audit)

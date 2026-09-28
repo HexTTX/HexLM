@@ -427,6 +427,27 @@ describe('OperationLog', () => {
     expect(wrapper.text()).toContain('处理配置键冲突')
   })
 
+  it('shows an agent operator as 游商 with the agent name and labels his actions', async () => {
+    setupCurrentApp()
+    mockLogResponses([{
+      ...logs[0]!,
+      log_id: 'log-agent-fetch',
+      module: 'supply_order',
+      action: 'fetch_codes',
+      detail: '取卡号 8 张：供货单 SUP-1',
+      operator_role: 'agent',
+      operator_username: 'east-agent',
+      operator_display_name: '华东总代',
+    }], 1)
+
+    const wrapper = await mountOperationLog()
+
+    expect(wrapper.text()).toContain('游商 华东总代')
+    expect(wrapper.text()).toContain('供货订单')
+    expect(wrapper.text()).toContain('取卡号')
+    expect(wrapper.text()).not.toContain('fetch_codes')
+  })
+
   it('renders compact mobile operation cards with a single expanded detail', async () => {
     setupCurrentApp()
     setListViewport(false)

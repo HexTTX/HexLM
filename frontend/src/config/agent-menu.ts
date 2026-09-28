@@ -47,8 +47,8 @@ export const agentMenuItems: MenuItem[] = [
     icon: ShieldCheck,
     path: '/agent-portal/users',
     children: [
-      { title: '用户档案', path: '/agent-portal/users', icon: UserCog },
-      { title: '卡密管理', path: '/agent-portal/cards', icon: CreditCard }
+      { title: '用户档案', path: '/agent-portal/users', icon: UserCog, preserveQueryState: true },
+      { title: '卡密管理', path: '/agent-portal/cards', icon: CreditCard, preserveQueryState: true }
     ]
   },
   {

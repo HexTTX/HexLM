@@ -137,32 +137,6 @@ func TestAgentPortalAuditServiceListRecordsReturnsEmptyForCappedPage(t *testing.
 	require.Empty(t, result.Items)
 }
 
-func TestAgentPortalAuditServiceGetStats(t *testing.T) {
-	db := setupAgentPortalAuditServiceTestDB(t)
-	service := NewAgentPortalAuditService(db)
-	now := time.Date(2026, 5, 14, 10, 0, 0, 0, time.UTC)
-
-	records := []models.AgentAuditRecord{
-		{RecordID: "record-unused", UserID: "owner-1", AgentID: "agent-1", AppID: "app-1", CardID: "card-1", CardCode: "CARD-1", Status: models.AuditRecordStatusUnused, FetchTime: now},
-		{RecordID: "record-used-1", UserID: "owner-1", AgentID: "agent-1", AppID: "app-1", CardID: "card-2", CardCode: "CARD-2", Status: models.AuditRecordStatusUsed, FetchTime: now},
-		{RecordID: "record-used-2", UserID: "owner-1", AgentID: "agent-1", AppID: "app-2", CardID: "card-3", CardCode: "CARD-3", Status: models.AuditRecordStatusUsed, FetchTime: now},
-		{RecordID: "record-expired", UserID: "owner-1", AgentID: "agent-1", AppID: "app-1", CardID: "card-4", CardCode: "CARD-4", Status: models.AuditRecordStatusExpired, FetchTime: now},
-		{RecordID: "record-outside-app", UserID: "owner-1", AgentID: "agent-1", AppID: "app-3", CardID: "card-5", CardCode: "CARD-5", Status: models.AuditRecordStatusUsed, FetchTime: now},
-	}
-	for _, record := range records {
-		createAgentPortalAuditRecord(t, db, record)
-	}
-
-	stats, err := service.GetStats("owner-1", "agent-1", []string{"app-1", "app-2"})
-	require.NoError(t, err)
-	require.Equal(t, int64(4), stats.Total)
-	require.Equal(t, int64(1), stats.Unused)
-	require.Equal(t, int64(2), stats.Used)
-	require.Equal(t, int64(1), stats.Expired)
-	require.Equal(t, 50.0, stats.UseRate)
-	require.Equal(t, stats.Total, stats.Unused+stats.Used+stats.Expired)
-}
-
 func TestAgentPortalAuditServiceReturnsEmptyForEmptyAppIDs(t *testing.T) {
 	db := setupAgentPortalAuditServiceTestDB(t)
 	service := NewAgentPortalAuditService(db)
@@ -171,9 +145,4 @@ func TestAgentPortalAuditServiceReturnsEmptyForEmptyAppIDs(t *testing.T) {
 	require.NoError(t, err)
 	require.Zero(t, result.Total)
 	require.Empty(t, result.Items)
-
-	stats, err := service.GetStats("owner-1", "agent-1", nil)
-	require.NoError(t, err)
-	require.Zero(t, stats.Total)
-	require.Zero(t, stats.UseRate)
 }

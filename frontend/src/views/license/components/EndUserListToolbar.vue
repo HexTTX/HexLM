@@ -19,7 +19,7 @@ import {
     type EndUserStatusFilter,
 } from '@/types/endUser';
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
     statusFilter: EndUserStatusFilter;
     modeFilter: EndUserMode | 'all';
     searchField: EndUserSearchField;
@@ -27,7 +27,11 @@ const props = defineProps<{
     currentAppId: string | null;
     total: number;
     isRefreshing: boolean;
-}>();
+    // False where accounts cannot be created here, such as the agent portal.
+    canCreate?: boolean;
+}>(), {
+    canCreate: true,
+});
 
 const emit = defineEmits<{
     'update:statusFilter': [value: EndUserStatusFilter];
@@ -48,7 +52,7 @@ const selectTriggerClass = 'app-control-panel h-9 shrink-0 border-muted/70 px-3 
 </script>
 
 <template>
-    <Teleport to="#page-header-actions" defer>
+    <Teleport v-if="canCreate" to="#page-header-actions" defer>
         <Button
             data-testid="end-user-create-button"
             variant="outline"
@@ -61,7 +65,7 @@ const selectTriggerClass = 'app-control-panel h-9 shrink-0 border-muted/70 px-3 
         </Button>
     </Teleport>
 
-    <Teleport v-if="hasAppFilterActions && currentAppId" to="#app-filter-actions" defer>
+    <Teleport v-if="canCreate && hasAppFilterActions && currentAppId" to="#app-filter-actions" defer>
         <Button
             data-testid="end-user-mobile-create-button"
             variant="outline"

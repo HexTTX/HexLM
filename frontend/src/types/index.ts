@@ -25,7 +25,6 @@ export * from './common';
 export * from './user';
 
 // 卡密相关
-export * from './card';
 
 // 商品相关
 export * from './product';

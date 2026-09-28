@@ -23,7 +23,7 @@ const account = {
 const manualReviewOrder = {
   id: 'supply-1', order_no: 'SUP-20260901-0001', app_id: 'app-e2e', agent_id: 'agent-1', agent_name: '华东代理',
   product_name: '月卡', product_type: 'time', snapshot_status: 'manual_review', quantity: 10, unit_price: 9.9,
-  total_price: 99, status: 'pending', cards: [], created_at: '2026-09-01T08:00:00Z', completed_at: null,
+  total_price: 99, status: 'pending', batch_id: null, counts: null, created_at: '2026-09-01T08:00:00Z', completed_at: null,
 }
 
 async function mockApi(page: Page) {

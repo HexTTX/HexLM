@@ -1,15 +1,15 @@
 {
-  "desc": "管理后台 `/api/v1/agents/audit` 的真实接口，用于追踪代理商提卡和使用情况",
+  "desc": "管理后台 `/api/v1/agents/audit` 的真实接口：游商在供货订单里取卡号的记录，每取一次一行，不含卡号",
   "endpoints": [
     {
       "auth": true,
-      "desc": "按应用、代理商、状态、关键字和日期范围检索代理审计记录",
+      "desc": "按应用与关键字（代理商名称或供货单号）检索游商取卡号的记录，新的在前",
       "method": "GET",
-      "name": "获取审计记录列表",
+      "name": "获取提卡审计列表",
       "params": [
         {
           "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
-          "help": "获取审计记录列表接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "help": "获取提卡审计列表接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
           "location": "header",
           "name": "Authorization",
           "required": true,
@@ -18,8 +18,8 @@
           "type": "header"
         },
         {
-          "desc": "按应用 ID 过滤",
-          "help": "获取审计记录列表接口中的请求字段：按应用 ID 过滤。",
+          "desc": "按应用 ID 过滤，不传则为会长名下全部应用",
+          "help": "获取提卡审计列表接口中的请求字段：按应用 ID 过滤，不传则为会长名下全部应用；不属于会长的应用回 403。",
           "location": "query",
           "name": "app_id",
           "required": false,
@@ -28,50 +28,10 @@
           "type": "query"
         },
         {
-          "desc": "按代理商 ID 过滤",
-          "help": "获取审计记录列表接口中的请求字段：按代理商 ID 过滤。",
-          "location": "query",
-          "name": "agent_id",
-          "required": false,
-          "requirement": "optional",
-          "schema": "string",
-          "type": "query"
-        },
-        {
-          "desc": "按状态过滤，支持 active/inactive/pending/sent/cancelled/failed",
-          "help": "获取审计记录列表接口中的请求字段：按状态过滤，支持 active/inactive/pending/sent/cancelled/failed。",
-          "location": "query",
-          "name": "status",
-          "required": false,
-          "requirement": "optional",
-          "schema": "string",
-          "type": "query"
-        },
-        {
-          "desc": "关键字搜索",
-          "help": "获取审计记录列表接口中的请求字段：关键字搜索。",
+          "desc": "搜索代理商名称或供货单号，包含匹配",
+          "help": "获取提卡审计列表接口中的请求字段：搜索代理商名称或供货单号，包含匹配。",
           "location": "query",
           "name": "keyword",
-          "required": false,
-          "requirement": "optional",
-          "schema": "string",
-          "type": "query"
-        },
-        {
-          "desc": "开始日期，格式 2006-01-02",
-          "help": "获取审计记录列表接口中的请求字段：开始日期，格式 2006-01-02。",
-          "location": "query",
-          "name": "start_date",
-          "required": false,
-          "requirement": "optional",
-          "schema": "string",
-          "type": "query"
-        },
-        {
-          "desc": "结束日期，格式 2006-01-02",
-          "help": "获取审计记录列表接口中的请求字段：结束日期，格式 2006-01-02。",
-          "location": "query",
-          "name": "end_date",
           "required": false,
           "requirement": "optional",
           "schema": "string",
@@ -82,7 +42,7 @@
             "minimum": 1
           },
           "desc": "页码，默认 1",
-          "help": "获取审计记录列表接口中的请求字段：页码，默认 1。",
+          "help": "获取提卡审计列表接口中的请求字段：页码，默认 1。",
           "location": "query",
           "name": "page",
           "required": false,
@@ -96,7 +56,7 @@
             "maximum": 100
           },
           "desc": "每页数量，默认 20，最大 100",
-          "help": "获取审计记录列表接口中的请求字段：每页数量，默认 20，最大 100。",
+          "help": "获取提卡审计列表接口中的请求字段：每页数量，默认 20，最大 100。",
           "location": "query",
           "name": "page_size",
           "required": false,
@@ -107,518 +67,87 @@
       ],
       "path": "/api/v1/agents/audit",
       "request_payload_mode": "plain",
-      "response": "{\"total\":1,\"items\":[{\"id\":\"audit_001\",\"card_id\":\"card_001\",\"card_code\":\"ABCD-EFGH-IJKL-MNOP\",\"app_id\":\"app_001\",\"agent_id\":\"agent_001\",\"agent_name\":\"华东总代\",\"product_name\":\"月卡\",\"supply_order_id\":\"1\",\"supply_order\":\"SUP202604211000000001\",\"fetch_time\":\"2026-04-21T10:05:00Z\",\"use_time\":\"2026-04-21T10:20:00Z\",\"use_user\":\"alice\",\"status\":\"used\",\"user_id\":\"admin_001\",\"created_at\":\"2026-04-21T10:05:00Z\",\"updated_at\":\"2026-04-21T10:20:00Z\"}]}",
+      "response": "{\"total\":1,\"items\":[{\"id\":\"fetch_001\",\"created_at\":\"2026-04-21T10:05:00Z\",\"app_id\":\"app_001\",\"agent_id\":\"agent_001\",\"agent_name\":\"华东总代\",\"supply_order_no\":\"SUP202604211000000001\",\"batch_id\":\"order_001\",\"product_name\":\"月卡\",\"count\":8}]}",
       "response_payload_mode": "plain",
       "response_schema": [
         {
-          "desc": "代理提卡审计记录",
+          "desc": "提卡记录",
           "fields": [
             {
               "desc": "代理商标识",
-              "help": "获取审计记录列表接口中的代理商标识。按应用、代理商、状态、关键字和日期范围检索代理审计记录",
+              "help": "取卡号的游商。",
               "name": "agent_id",
               "required": true,
               "type": "string"
             },
             {
               "desc": "代理商名称",
-              "help": "获取审计记录列表接口中的代理商名称。按应用、代理商、状态、关键字和日期范围检索代理审计记录",
+              "help": "取卡号时游商的名称。",
               "name": "agent_name",
               "required": true,
               "type": "string"
             },
             {
               "desc": "所属应用标识",
-              "help": "获取审计记录列表接口中的所属应用标识。按应用、代理商、状态、关键字和日期范围检索代理审计记录",
+              "help": "供货单所在的应用。",
               "name": "app_id",
               "required": true,
               "type": "string"
             },
             {
-              "desc": "卡密值",
-              "help": "原始卡密值，属于敏感信息，界面展示和导出均应遵循权限控制。",
-              "name": "card_code",
+              "desc": "批次号",
+              "help": "供货单铸卡所在的批次，用于打开卡密管理里的批次详情。",
+              "name": "batch_id",
               "required": true,
               "type": "string"
             },
             {
-              "desc": "卡密记录标识",
-              "help": "卡密内部主键，用于审计关联。",
-              "name": "card_id",
+              "desc": "张数",
+              "help": "这次取到的还能兑换的卡张数。",
+              "name": "count",
               "required": true,
-              "type": "string"
+              "type": "number"
             },
             {
-              "desc": "创建时间",
-              "help": "获取审计记录列表接口中的创建时间。按应用、代理商、状态、关键字和日期范围检索代理审计记录",
+              "desc": "取卡时间",
+              "help": "游商取卡号的服务端时间。",
               "name": "created_at",
               "required": true,
               "type": "string"
             },
             {
-              "desc": "提卡时间",
-              "help": "卡密被提取或交付给代理的服务端时间。",
-              "name": "fetch_time",
-              "required": true,
-              "type": "string"
-            },
-            {
               "desc": "记录唯一标识",
-              "help": "获取审计记录列表接口中的记录唯一标识。按应用、代理商、状态、关键字和日期范围检索代理审计记录",
+              "help": "提卡记录的标识。",
               "name": "id",
               "required": true,
               "type": "string"
             },
             {
               "desc": "商品名称",
-              "help": "获取审计记录列表接口中的商品名称。按应用、代理商、状态、关键字和日期范围检索代理审计记录",
+              "help": "供货单的商品名称。",
               "name": "product_name",
               "required": true,
               "type": "string"
             },
             {
-              "desc": "当前状态",
-              "help": "unused、used 或 expired，反映卡密当前审计状态。",
-              "name": "status",
-              "required": true,
-              "type": "string"
-            },
-            {
-              "desc": "关联供货订单号",
-              "help": "关联供货订单号，便于运营人员查找。",
-              "name": "supply_order",
-              "required": true,
-              "type": "string"
-            },
-            {
-              "desc": "关联供货订单标识",
-              "help": "关联供货订单的内部 ID。",
-              "name": "supply_order_id",
-              "required": true,
-              "type": "string"
-            },
-            {
-              "desc": "更新时间",
-              "help": "获取审计记录列表接口中的更新时间。按应用、代理商、状态、关键字和日期范围检索代理审计记录",
-              "name": "updated_at",
-              "required": true,
-              "type": "string"
-            },
-            {
-              "desc": "使用时间",
-              "help": "卡密实际完成使用的服务端时间；未使用时为空。",
-              "name": "use_time",
-              "required": true,
-              "type": "string"
-            },
-            {
-              "desc": "使用卡密的用户",
-              "help": "实际消耗该卡密的终端用户名；未使用时为空。",
-              "name": "use_user",
-              "required": true,
-              "type": "string"
-            },
-            {
-              "desc": "关联用户标识",
-              "help": "获取审计记录列表接口中的关联用户标识。按应用、代理商、状态、关键字和日期范围检索代理审计记录",
-              "name": "user_id",
+              "desc": "供货单号",
+              "help": "游商取卡号的那张供货单。",
+              "name": "supply_order_no",
               "required": true,
               "type": "string"
             }
           ],
-          "help": "一条记录表示代理取得的一张卡密及后续实际使用状态。",
+          "help": "一条记录表示游商取了一次卡号；只记张数，不记卡号。",
           "name": "items",
           "required": true,
           "type": "array"
         },
         {
           "desc": "记录总数",
-          "help": "符合筛选条件的代理审计记录总数。",
+          "help": "符合筛选条件的提卡记录总数。",
           "name": "total",
           "required": true,
           "type": "number"
-        }
-      ]
-    },
-    {
-      "auth": true,
-      "desc": "返回审计记录总数、未使用、已使用和已过期数量",
-      "method": "GET",
-      "name": "获取审计记录统计",
-      "params": [
-        {
-          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
-          "help": "获取审计记录统计接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
-          "location": "header",
-          "name": "Authorization",
-          "required": true,
-          "requirement": "required",
-          "schema": "string",
-          "type": "header"
-        },
-        {
-          "desc": "按应用 ID 过滤",
-          "help": "获取审计记录统计接口中的请求字段：按应用 ID 过滤。",
-          "location": "query",
-          "name": "app_id",
-          "required": false,
-          "requirement": "optional",
-          "schema": "string",
-          "type": "query"
-        },
-        {
-          "desc": "按代理商 ID 过滤",
-          "help": "获取审计记录统计接口中的请求字段：按代理商 ID 过滤。",
-          "location": "query",
-          "name": "agent_id",
-          "required": false,
-          "requirement": "optional",
-          "schema": "string",
-          "type": "query"
-        }
-      ],
-      "path": "/api/v1/agents/audit/stats",
-      "request_payload_mode": "plain",
-      "response": "{\"total\":120,\"unused\":48,\"used\":65,\"expired\":7}",
-      "response_payload_mode": "plain",
-      "response_schema": [
-        {
-          "desc": "已过期",
-          "help": "获取审计记录统计接口中的已过期。返回审计记录总数、未使用、已使用和已过期数量",
-          "name": "expired",
-          "required": true,
-          "type": "number"
-        },
-        {
-          "desc": "记录总数",
-          "help": "获取审计记录统计接口中的记录总数。返回审计记录总数、未使用、已使用和已过期数量",
-          "name": "total",
-          "required": true,
-          "type": "number"
-        },
-        {
-          "desc": "未使用",
-          "help": "获取审计记录统计接口中的未使用。返回审计记录总数、未使用、已使用和已过期数量",
-          "name": "unused",
-          "required": true,
-          "type": "number"
-        },
-        {
-          "desc": "已使用",
-          "help": "获取审计记录统计接口中的已使用。返回审计记录总数、未使用、已使用和已过期数量",
-          "name": "used",
-          "required": true,
-          "type": "number"
-        }
-      ]
-    },
-    {
-      "auth": true,
-      "desc": "根据审计记录 ID 获取详情",
-      "method": "GET",
-      "name": "获取单个审计记录",
-      "params": [
-        {
-          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
-          "help": "获取单个审计记录接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
-          "location": "header",
-          "name": "Authorization",
-          "required": true,
-          "requirement": "required",
-          "schema": "string",
-          "type": "header"
-        },
-        {
-          "desc": "资源 ID",
-          "help": "获取单个审计记录接口中的请求字段：资源 ID。",
-          "location": "path",
-          "name": "id",
-          "required": true,
-          "requirement": "required",
-          "schema": "string",
-          "type": "path"
-        }
-      ],
-      "path": "/api/v1/agents/audit/:id",
-      "request_payload_mode": "plain",
-      "response": "{\"id\":\"audit_001\",\"card_id\":\"card_001\",\"card_code\":\"ABCD-EFGH-IJKL-MNOP\",\"app_id\":\"app_001\",\"agent_id\":\"agent_001\",\"agent_name\":\"华东总代\",\"product_name\":\"月卡\",\"supply_order_id\":\"1\",\"supply_order\":\"SUP202604211000000001\",\"fetch_time\":\"2026-04-21T10:05:00Z\",\"use_time\":\"2026-04-21T10:20:00Z\",\"use_user\":\"alice\",\"status\":\"used\",\"user_id\":\"admin_001\",\"created_at\":\"2026-04-21T10:05:00Z\",\"updated_at\":\"2026-04-21T10:20:00Z\"}",
-      "response_payload_mode": "plain",
-      "response_schema": [
-        {
-          "desc": "代理商标识",
-          "help": "获取单个审计记录接口中的代理商标识。根据审计记录 ID 获取详情",
-          "name": "agent_id",
-          "required": true,
-          "type": "string"
-        },
-        {
-          "desc": "代理商名称",
-          "help": "获取单个审计记录接口中的代理商名称。根据审计记录 ID 获取详情",
-          "name": "agent_name",
-          "required": true,
-          "type": "string"
-        },
-        {
-          "desc": "所属应用标识",
-          "help": "获取单个审计记录接口中的所属应用标识。根据审计记录 ID 获取详情",
-          "name": "app_id",
-          "required": true,
-          "type": "string"
-        },
-        {
-          "desc": "卡密代码",
-          "help": "获取单个审计记录接口中的卡密代码。根据审计记录 ID 获取详情",
-          "name": "card_code",
-          "required": true,
-          "type": "string"
-        },
-        {
-          "desc": "卡密标识",
-          "help": "获取单个审计记录接口中的卡密标识。根据审计记录 ID 获取详情",
-          "name": "card_id",
-          "required": true,
-          "type": "string"
-        },
-        {
-          "desc": "创建时间",
-          "help": "获取单个审计记录接口中的创建时间。根据审计记录 ID 获取详情",
-          "name": "created_at",
-          "required": true,
-          "type": "string"
-        },
-        {
-          "desc": "获取时间",
-          "help": "获取单个审计记录接口中的获取时间。根据审计记录 ID 获取详情",
-          "name": "fetch_time",
-          "required": true,
-          "type": "string"
-        },
-        {
-          "desc": "记录唯一标识",
-          "help": "获取单个审计记录接口中的记录唯一标识。根据审计记录 ID 获取详情",
-          "name": "id",
-          "required": true,
-          "type": "string"
-        },
-        {
-          "desc": "商品名称",
-          "help": "获取单个审计记录接口中的商品名称。根据审计记录 ID 获取详情",
-          "name": "product_name",
-          "required": true,
-          "type": "string"
-        },
-        {
-          "desc": "当前状态",
-          "help": "获取单个审计记录接口中的当前状态。根据审计记录 ID 获取详情",
-          "name": "status",
-          "required": true,
-          "type": "string"
-        },
-        {
-          "desc": "供货订单",
-          "help": "获取单个审计记录接口中的供货订单。根据审计记录 ID 获取详情",
-          "name": "supply_order",
-          "required": true,
-          "type": "string"
-        },
-        {
-          "desc": "供货订单标识",
-          "help": "获取单个审计记录接口中的供货订单标识。根据审计记录 ID 获取详情",
-          "name": "supply_order_id",
-          "required": true,
-          "type": "string"
-        },
-        {
-          "desc": "更新时间",
-          "help": "获取单个审计记录接口中的更新时间。根据审计记录 ID 获取详情",
-          "name": "updated_at",
-          "required": true,
-          "type": "string"
-        },
-        {
-          "desc": "使用时间",
-          "help": "获取单个审计记录接口中的使用时间。根据审计记录 ID 获取详情",
-          "name": "use_time",
-          "required": true,
-          "type": "string"
-        },
-        {
-          "desc": "使用用户",
-          "help": "获取单个审计记录接口中的使用用户。根据审计记录 ID 获取详情",
-          "name": "use_user",
-          "required": true,
-          "type": "string"
-        },
-        {
-          "desc": "关联用户标识",
-          "help": "获取单个审计记录接口中的关联用户标识。根据审计记录 ID 获取详情",
-          "name": "user_id",
-          "required": true,
-          "type": "string"
-        }
-      ]
-    },
-    {
-      "auth": true,
-      "desc": "从卡密实际状态同步代理审计记录状态",
-      "method": "POST",
-      "name": "同步审计记录状态",
-      "params": [
-        {
-          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
-          "help": "同步审计记录状态接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
-          "location": "header",
-          "name": "Authorization",
-          "required": true,
-          "requirement": "required",
-          "schema": "string",
-          "type": "header"
-        }
-      ],
-      "path": "/api/v1/agents/audit/sync",
-      "request_payload_mode": "plain",
-      "response": "{\"message\":\"同步完成\",\"updated\":18}",
-      "response_payload_mode": "plain",
-      "response_schema": [
-        {
-          "desc": "处理结果说明",
-          "help": "同步审计记录状态接口中的处理结果说明。从卡密实际状态同步代理审计记录状态",
-          "name": "message",
-          "required": true,
-          "type": "string"
-        },
-        {
-          "desc": "更新",
-          "help": "同步审计记录状态接口中的更新。从卡密实际状态同步代理审计记录状态",
-          "name": "updated",
-          "required": true,
-          "type": "number"
-        }
-      ]
-    },
-    {
-      "auth": true,
-      "desc": "导出最多 10000 条筛选后的代理审计记录简化数据；卡密字段为脱敏值，truncated 表示仍有匹配记录未导出",
-      "method": "GET",
-      "name": "导出审计记录",
-      "params": [
-        {
-          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
-          "help": "导出审计记录接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
-          "location": "header",
-          "name": "Authorization",
-          "required": true,
-          "requirement": "required",
-          "schema": "string",
-          "type": "header"
-        },
-        {
-          "desc": "按应用 ID 过滤",
-          "help": "导出审计记录接口中的请求字段：按应用 ID 过滤。",
-          "location": "query",
-          "name": "app_id",
-          "required": false,
-          "requirement": "optional",
-          "schema": "string",
-          "type": "query"
-        },
-        {
-          "desc": "按代理商 ID 过滤",
-          "help": "导出审计记录接口中的请求字段：按代理商 ID 过滤。",
-          "location": "query",
-          "name": "agent_id",
-          "required": false,
-          "requirement": "optional",
-          "schema": "string",
-          "type": "query"
-        },
-        {
-          "desc": "按状态过滤，支持 active/inactive/pending/sent/cancelled/failed",
-          "help": "导出审计记录接口中的请求字段：按状态过滤，支持 active/inactive/pending/sent/cancelled/failed。",
-          "location": "query",
-          "name": "status",
-          "required": false,
-          "requirement": "optional",
-          "schema": "string",
-          "type": "query"
-        }
-      ],
-      "path": "/api/v1/agents/audit/export",
-      "request_payload_mode": "plain",
-      "response": "{\"count\":2,\"limit\":10000,\"truncated\":false,\"records\":[{\"card_code\":\"ABCD****MNOP\",\"agent_name\":\"华东总代\",\"product_name\":\"月卡\",\"fetch_time\":\"2026-04-21 10:05:00\",\"status\":\"used\",\"use_user\":\"alice\"}]}",
-      "response_payload_mode": "plain",
-      "response_schema": [
-        {
-          "desc": "本次实际导出记录数",
-          "help": "等于 records 中实际返回的条数。",
-          "name": "count",
-          "required": true,
-          "type": "number"
-        },
-        {
-          "desc": "单次导出最大记录数",
-          "help": "固定为 10000；筛选结果超过此值时不会返回更多记录。",
-          "name": "limit",
-          "required": true,
-          "type": "number"
-        },
-        {
-          "desc": "本次导出的代理审计记录",
-          "fields": [
-            {
-              "desc": "提取卡密的代理商名称",
-              "help": "用于按代理商核查卡密发放记录。",
-              "name": "agent_name",
-              "required": true,
-              "type": "string"
-            },
-            {
-              "desc": "脱敏后的卡密标识",
-              "help": "该值保留稳定前后缀，不能恢复或使用原始卡密。",
-              "name": "card_code",
-              "required": true,
-              "type": "string"
-            },
-            {
-              "desc": "卡密提取时间",
-              "help": "采用服务端格式化后的提取时间。",
-              "name": "fetch_time",
-              "required": true,
-              "type": "string"
-            },
-            {
-              "desc": "关联商品名称",
-              "help": "用于识别该卡密对应的商品。",
-              "name": "product_name",
-              "required": true,
-              "type": "string"
-            },
-            {
-              "desc": "审计记录当前状态",
-              "help": "用于区分未使用、已使用或已过期记录。",
-              "name": "status",
-              "required": true,
-              "type": "string"
-            },
-            {
-              "desc": "卡密使用用户",
-              "help": "未使用时为空字符串。",
-              "name": "use_user",
-              "required": true,
-              "type": "string"
-            }
-          ],
-          "help": "卡密字段已经脱敏，可直接用于 CSV 审计但不能用于充值或登录。",
-          "name": "records",
-          "required": true,
-          "type": "array"
-        },
-        {
-          "desc": "导出结果是否已截断",
-          "help": "为 true 时仍有匹配记录未包含在本次导出中。",
-          "name": "truncated",
-          "required": true,
-          "type": "boolean"
         }
       ]
     }

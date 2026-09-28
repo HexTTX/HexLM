@@ -20,8 +20,11 @@ import type { Component } from 'vue';
 withDefaults(defineProps<{
     icon: Component;
     message: string;
+    // Optional second line that says why the list is empty.
+    description?: string;
     compact?: boolean;
 }>(), {
+    description: '',
     compact: false,
 });
 </script>
@@ -31,6 +34,9 @@ withDefaults(defineProps<{
         <component :is="icon" class="w-12 h-12 mx-auto mb-4 text-muted-foreground/30" />
         <p class="mx-auto max-w-full break-words text-sm">
             {{ message }}
+        </p>
+        <p v-if="description" data-testid="list-empty-description" class="mx-auto mt-1 max-w-full break-words text-xs text-muted-foreground/80">
+            {{ description }}
         </p>
         <div v-if="$slots.default" class="mt-4">
             <slot />

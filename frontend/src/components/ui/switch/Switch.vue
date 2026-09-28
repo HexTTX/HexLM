@@ -45,6 +45,7 @@ const checkedModel = computed({
 <template>
   <SwitchRoot
     v-model="checkedModel"
+    :id="props.id"
     :disabled="props.disabled"
     :required="props.required"
     :name="props.name"

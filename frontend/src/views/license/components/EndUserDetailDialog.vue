@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// EndUserDetailDialog: one identity's profile over the user list, in five tabs; the list keeps the identity and tab in its URL.
+// EndUserDetailDialog: one identity's profile over the user list, in the tabs the portal shows; the list keeps the identity and tab in its URL.
 import { computed, ref, watch, type Component } from 'vue';
 import { useRouter } from 'vue-router';
 import { CalendarClock, IdCard, LogOut, MonitorSmartphone, ShieldAlert, Ticket, UserX, X } from 'lucide-vue-next';
@@ -36,10 +36,9 @@ import EndUserActionMenu from './EndUserActionMenu.vue';
 import EndUserActions, { type EndUserAction } from './EndUserActions.vue';
 import EndUserStatusBadges from './EndUserStatusBadges.vue';
 import { LICENSE_DETAIL_DIALOG_CLASS, focusDetailDialog } from './detailDialogClass';
+import { OWNER_END_USER_PORTAL, type EndUserDetailTab as DetailTab, type EndUserPortal } from './endUserPortal';
 
-type DetailTab = 'profile' | 'rights' | 'redemptions' | 'enforcements' | 'sessions';
-
-const TABS: ReadonlyArray<{ value: DetailTab; label: string; icon: Component }> = [
+const ALL_TABS: ReadonlyArray<{ value: DetailTab; label: string; icon: Component }> = [
     { value: 'profile', label: '基本信息', icon: IdCard },
     { value: 'rights', label: '权益明细', icon: CalendarClock },
     { value: 'redemptions', label: '兑换记录', icon: Ticket },
@@ -58,8 +57,10 @@ const props = withDefaults(defineProps<{
     // The identity to show; empty closes the dialog.
     userId: string;
     tab?: string;
+    portal?: EndUserPortal;
 }>(), {
     tab: '',
+    portal: () => OWNER_END_USER_PORTAL,
 });
 
 const emit = defineEmits<{
@@ -74,7 +75,9 @@ const toast = useToast();
 // The content reaches under the scrollbar so its edges stay on the header and tabs' edges.
 const scrollbarAlignment = useScrollbarContentAlignment();
 
-const activeTab = computed<DetailTab>(() => TABS.some(item => item.value === props.tab) ? props.tab as DetailTab : 'profile');
+const tabs = computed(() => ALL_TABS.filter(item => props.portal.tabs.includes(item.value)));
+// A tab the portal does not show, such as one from an owner's link, falls back to the first tab.
+const activeTab = computed<DetailTab>(() => tabs.value.some(item => item.value === props.tab) ? props.tab as DetailTab : 'profile');
 
 // The identity whose data is on screen. It outlives a close so the content stays put while the
 // dialog fades out, and it guards against a late answer for an identity no longer shown.
@@ -94,7 +97,7 @@ const kicking = ref(false);
 const displayName = computed(() => profile.value ? endUserDisplayName(profile.value) : '');
 
 function userPath(id: string) {
-    return `/license/users/${encodeURIComponent(id)}`;
+    return `${props.portal.apiBase}/${encodeURIComponent(id)}`;
 }
 
 // Without a profile the dialog shows loading until one of notFound or loadError is set.
@@ -168,7 +171,7 @@ watch([() => props.userId, activeTab], ([id, tab], previous) => {
 }, { immediate: true });
 
 function switchTab(tab: string) {
-    if (TABS.some(item => item.value === tab)) emit('update:tab', tab as DetailTab);
+    if (tabs.value.some(item => item.value === tab)) emit('update:tab', tab as DetailTab);
 }
 
 function onOpenChange(open: boolean) {
@@ -234,10 +237,10 @@ function sessionMeta(session: EndUserSession, short = false): string {
     return [session.ip, session.location, heartbeat].filter(Boolean).join(' · ');
 }
 
-// A redemption leads to its batch's dialog on the card list; this dialog's state stays in the user
-// list URL, so going back reopens it on this tab.
+// A redemption leads to its batch's dialog on the portal's card list; this dialog's state stays in
+// the user list URL, so going back reopens it on this tab.
 function openBatch(redemption: EndUserRedemption) {
-    if (redemption.purchase_id) void router.push({ path: '/license/cards', query: { batch: redemption.purchase_id } });
+    if (redemption.purchase_id) void router.push({ path: props.portal.cardsPath, query: { batch: redemption.purchase_id } });
 }
 
 const profileRows = computed(() => {
@@ -275,7 +278,7 @@ const profileRows = computed(() => {
                             <EndUserStatusBadges :user="profile" />
                         </DialogDescription>
                     </div>
-                    <EndUserActionMenu :user="profile" :show-detail="false" trigger-class="h-8 w-8" @action="runAction" />
+                    <EndUserActionMenu :user="profile" :show-detail="false" :portal="portal" trigger-class="h-8 w-8" @action="runAction" />
                 </template>
                 <template v-else>
                     <DialogTitle class="sr-only">用户详情</DialogTitle>
@@ -300,7 +303,7 @@ const profileRows = computed(() => {
                 <div data-testid="end-user-detail-tabs-scroll" class="shrink-0 overflow-x-auto overflow-y-hidden px-4 pb-1 pt-3 [scrollbar-width:none] sm:px-6 [&::-webkit-scrollbar]:hidden">
                     <TabsList data-testid="end-user-detail-tabs" class="inline-flex h-10 w-max min-w-full border p-[3px] xl:min-w-0">
                         <TabsTrigger
-                            v-for="item in TABS"
+                            v-for="item in tabs"
                             :key="item.value"
                             :value="item.value"
                             :data-testid="`end-user-detail-tab-${item.value}`"
@@ -434,7 +437,7 @@ const profileRows = computed(() => {
     </Dialog>
 
     <!-- The confirm dialogs open after the detail dialog, so they stack on top of it. -->
-    <EndUserActions ref="actions" @changed="onChanged" @erased="emit('erased', $event)" />
+    <EndUserActions ref="actions" :api-base="portal.apiBase" @changed="onChanged" @erased="emit('erased', $event)" />
 
     <ActionConfirmDialog
         v-if="kickTarget"

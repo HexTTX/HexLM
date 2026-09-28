@@ -34,8 +34,8 @@ import (
 
 // SupplyOrderListResponse 供货订单列表响应
 type SupplyOrderListResponse struct {
-	Total int64                `json:"total"`
-	Items []models.SupplyOrder `json:"items"`
+	Total int64             `json:"total"`
+	Items []SupplyOrderView `json:"items"`
 }
 
 const (
@@ -72,8 +72,9 @@ func GetSupplyOrders(c *gin.Context) {
 		Status:  status,
 		Keyword: keyword,
 	}, page, pageSize)
+	var batches map[string]services.SupplyOrderBatch
 	if err == nil {
-		err = serviceProvider().AdminSupplyOrder().AttachLiveCards(result.Items, time.Now())
+		batches, err = serviceProvider().AdminSupplyOrder().Batches(result.Items, time.Now())
 	}
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "获取供货订单列表失败"})
@@ -82,7 +83,7 @@ func GetSupplyOrders(c *gin.Context) {
 
 	c.JSON(http.StatusOK, SupplyOrderListResponse{
 		Total: result.Total,
-		Items: result.Items,
+		Items: supplyOrderViews(result.Items, batches),
 	})
 }
 
@@ -118,12 +119,13 @@ func GetSupplyOrder(c *gin.Context) {
 		return
 	}
 	orders := []models.SupplyOrder{*order}
-	if err := serviceProvider().AdminSupplyOrder().AttachLiveCards(orders, time.Now()); err != nil {
+	batches, err := serviceProvider().AdminSupplyOrder().Batches(orders, time.Now())
+	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "获取供货订单失败"})
 		return
 	}
 
-	c.JSON(http.StatusOK, orders[0])
+	c.JSON(http.StatusOK, supplyOrderViews(orders, batches)[0])
 }
 
 // CreateSupplyOrderRequest 创建供货订单请求
@@ -308,7 +310,7 @@ func ProcessSupplyOrder(c *gin.Context) {
 		return
 	}
 
-	cards, err := supplyOrderService.ProcessSupplyOrder(order, time.Now())
+	minted, err := supplyOrderService.ProcessSupplyOrder(order, time.Now())
 	if err != nil {
 		writeProcessSupplyOrderError(c, err)
 		return
@@ -319,13 +321,13 @@ func ProcessSupplyOrder(c *gin.Context) {
 		Module:   "supply_order",
 		Action:   "process",
 		TargetID: order.OrderNo,
-		Detail:   fmt.Sprintf("处理供货订单: %s，共生成 %d 张卡密", order.OrderNo, len(cards)),
+		Detail:   fmt.Sprintf("处理供货订单: %s，共生成 %d 张卡密", order.OrderNo, minted),
 	})
 
+	// 卡号不在这里给：游商在供货订单里按单取还能兑换的卡号
 	c.JSON(http.StatusOK, gin.H{
-		"message": "处理成功",
-		"cards":   cards,
-		"count":   len(cards),
+		"message": fmt.Sprintf(supplyOrderProcessedNote, minted),
+		"count":   minted,
 	})
 }
 

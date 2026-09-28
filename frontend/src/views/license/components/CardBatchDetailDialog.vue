@@ -31,6 +31,7 @@ import { formatDateTime } from '@/utils/formatters';
 import CardBatchCounts from './CardBatchCounts.vue';
 import CardBatchSourceBadge from './CardBatchSourceBadge.vue';
 import CardRevokeActions from './CardRevokeActions.vue';
+import { OWNER_CARD_BATCH_PORTAL, type CardBatchPortal } from './cardBatchPortal';
 import { LICENSE_DETAIL_DIALOG_CLASS, focusDetailDialog } from './detailDialogClass';
 
 // A batch holds up to a thousand cards; the dialog shows them fifty at a time.
@@ -51,9 +52,11 @@ const props = withDefaults(defineProps<{
     // The card state filter and the card page, as the list keeps them in its URL.
     state?: string;
     page?: number;
+    portal?: CardBatchPortal;
 }>(), {
     state: '',
     page: 1,
+    portal: () => OWNER_CARD_BATCH_PORTAL,
 });
 
 const emit = defineEmits<{
@@ -83,7 +86,11 @@ const cardToolbar = ref<HTMLElement | null>(null);
 const cardPages = computed(() => Math.max(1, Math.ceil((cards.value?.length ?? 0) / CARD_PAGE_SIZE)));
 const cardPage = computed(() => Math.min(Math.max(props.page, 1), cardPages.value));
 const pagedCards = computed(() => (cards.value ?? []).slice((cardPage.value - 1) * CARD_PAGE_SIZE, cardPage.value * CARD_PAGE_SIZE));
-const revocable = computed(() => batch.value !== null && batch.value.counts.revoked < batch.value.counts.total);
+const revocable = computed(() => props.portal.revoke && batch.value !== null && batch.value.counts.revoked < batch.value.counts.total);
+// Without revoking, the card rows drop their action column instead of keeping it empty.
+const cardGridClass = computed(() => props.portal.revoke
+    ? 'grid-cols-[48px_minmax(0,1fr)_32px] lg:grid-cols-[64px_96px_minmax(200px,1.5fr)_160px_160px_56px]'
+    : 'grid-cols-[48px_minmax(0,1fr)] lg:grid-cols-[64px_96px_minmax(200px,1.5fr)_160px_160px]');
 
 const summaryRows = computed(() => {
     const value = batch.value;
@@ -104,7 +111,7 @@ const summaryRows = computed(() => {
 });
 
 function batchPath(id: string) {
-    return `/license/cards/${encodeURIComponent(id)}`;
+    return `${props.portal.apiBase}/${encodeURIComponent(id)}`;
 }
 
 // Without a batch the dialog shows loading until one of notFound or loadError is set.
@@ -201,7 +208,7 @@ watch(cardPage, () => {
 // The redeemer's profile opens over the user list; this dialog's state stays in the card list URL,
 // so going back reopens it where it was.
 function openUser(userId: string) {
-    void router.push({ path: '/license/users', query: { user: userId } });
+    void router.push({ path: props.portal.usersPath, query: { user: userId } });
 }
 
 function cardTimeText(card: CardBatchCard): string {
@@ -319,7 +326,7 @@ function onRevoked() {
                                     v-for="card in pagedCards"
                                     :key="card.id"
                                     data-testid="card-batch-card"
-                                    class="grid grid-cols-[48px_minmax(0,1fr)_32px] items-center gap-x-3 gap-y-1 px-3 py-2.5 text-sm lg:grid-cols-[64px_96px_minmax(200px,1.5fr)_160px_160px_56px] lg:items-stretch lg:gap-0 lg:divide-x lg:divide-border/60 lg:px-0 lg:py-0"
+                                    :class="['grid items-center gap-x-3 gap-y-1 px-3 py-2.5 text-sm lg:items-stretch lg:gap-0 lg:divide-x lg:divide-border/60 lg:px-0 lg:py-0', cardGridClass]"
                                 >
                                     <div data-testid="card-batch-card-index" class="row-span-2 text-xs font-semibold text-muted-foreground lg:row-span-1 lg:flex lg:items-center lg:justify-center lg:p-3 lg:py-2">#{{ card.index }}</div>
                                     <div data-testid="card-batch-card-state" class="flex min-w-0 items-center gap-2 lg:justify-center lg:p-3 lg:py-2">
@@ -345,7 +352,7 @@ function onRevoked() {
                                     <div data-testid="card-batch-card-revoked-at" class="hidden min-w-0 text-xs text-muted-foreground lg:flex lg:items-center lg:p-3 lg:py-2">
                                         <span class="truncate">{{ card.revoked_at ? `吊销 ${formatDateTime(card.revoked_at)}` : '—' }}</span>
                                     </div>
-                                    <div data-testid="card-batch-card-actions" class="col-start-3 row-span-2 row-start-1 flex justify-end lg:col-auto lg:row-auto lg:items-center lg:p-3 lg:py-2">
+                                    <div v-if="portal.revoke" data-testid="card-batch-card-actions" class="col-start-3 row-span-2 row-start-1 flex justify-end lg:col-auto lg:row-auto lg:items-center lg:p-3 lg:py-2">
                                         <TooltipButton
                                             v-if="card.state === 'unused' || card.state === 'redeemed'"
                                             data-testid="card-batch-card-revoke"
@@ -382,5 +389,5 @@ function onRevoked() {
     </Dialog>
 
     <!-- The confirm dialogs open after the detail dialog, so they stack on top of it. -->
-    <CardRevokeActions ref="revokeActions" @revoked="onRevoked" />
+    <CardRevokeActions v-if="portal.revoke" ref="revokeActions" @revoked="onRevoked" />
 </template>

@@ -73,10 +73,6 @@ func TestAdminCardServiceListCardsStatsAndUsernames(t *testing.T) {
 	require.Equal(t, "card-new", result.Items[0].CardID)
 	require.Equal(t, "card-used", result.Items[1].CardID)
 
-	usernames, err := service.GetCardUsernames(result.Items)
-	require.NoError(t, err)
-	require.Equal(t, "alice", usernames[usedBy])
-
 	stats, err := service.GetCardStats([]string{"app-1", "app-2"})
 	require.NoError(t, err)
 	require.Equal(t, int64(4), stats.Total)
@@ -113,18 +109,6 @@ func TestAdminCardServiceAgentCardsAndStats(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, int64(2), result.Total)
 	require.Equal(t, "card-agent-new", result.Items[0].CardID)
-
-	usernames, err := service.GetCardUsernames(result.Items)
-	require.NoError(t, err)
-	require.Equal(t, "bob", usernames[usedBy])
-
-	stats, err := service.GetAgentCardStats("agent-1", "")
-	require.NoError(t, err)
-	require.Equal(t, int64(3), stats.Total)
-	require.Equal(t, int64(1), stats.Unused)
-	require.Equal(t, int64(1), stats.Bound)
-	require.Equal(t, int64(1), stats.Recharged)
-	require.ElementsMatch(t, []AgentCardAppCount{{AppID: "app-1", Count: 2}, {AppID: "app-2", Count: 1}}, stats.ByApp)
 
 	scopedStats, err := service.GetAgentCardStatsForApps("agent-1", []string{"app-1"})
 	require.NoError(t, err)

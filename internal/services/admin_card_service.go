@@ -132,36 +132,6 @@ func (s *AdminCardService) ListCards(filters AdminCardFilters, page, pageSize in
 	return &AdminCardListResult{Total: total, Items: items}, nil
 }
 
-// GetCardUsernames 批量读取卡密使用者用户名。
-func (s *AdminCardService) GetCardUsernames(cards []models.Card) (map[string]string, error) {
-	userIDs := make([]string, 0)
-	seen := make(map[string]struct{})
-	for _, card := range cards {
-		if card.UsedBy == nil || *card.UsedBy == "" {
-			continue
-		}
-		if _, ok := seen[*card.UsedBy]; ok {
-			continue
-		}
-		seen[*card.UsedBy] = struct{}{}
-		userIDs = append(userIDs, *card.UsedBy)
-	}
-
-	usersMap := make(map[string]string)
-	if len(userIDs) == 0 {
-		return usersMap, nil
-	}
-
-	var users []models.LicenseUser
-	if err := s.db.Where(serviceUserIDsScope, userIDs).Find(&users).Error; err != nil {
-		return nil, err
-	}
-	for _, user := range users {
-		usersMap[user.UserID] = user.Username
-	}
-	return usersMap, nil
-}
-
 // GetCardStats 获取管理后台卡密统计。
 func (s *AdminCardService) GetCardStats(appIDs []string) (*AdminCardStats, error) {
 	stats := &AdminCardStats{}
@@ -261,14 +231,6 @@ func (s *AdminCardService) ListAgentCards(agentID string, filters AgentCardFilte
 	}
 
 	return &AdminCardListResult{Total: total, Items: items}, nil
-}
-
-// GetAgentCardStats 查询代理商卡密统计。
-func (s *AdminCardService) GetAgentCardStats(agentID, appID string) (*AgentCardStats, error) {
-	if appID == "" {
-		return s.getAgentCardStats(agentID, nil)
-	}
-	return s.getAgentCardStats(agentID, []string{appID})
 }
 
 // GetAgentCardStatsForApps aggregates an agent's cards inside an already

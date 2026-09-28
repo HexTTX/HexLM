@@ -18,12 +18,12 @@ package api
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
 	"time"
 
-	"hexlm/database/models"
 	"hexlm/internal/kit"
 	"hexlm/internal/services"
 
@@ -114,7 +114,7 @@ func GetAgentProductStats(c *gin.Context) {
 		return
 	}
 
-	stats, err := serviceProvider().AgentPortalOrder().GetProductStats(appID)
+	stats, err := serviceProvider().AgentPortalOrder().GetProductStats(agent, appID)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "查询商品统计失败"})
 		return
@@ -125,8 +125,8 @@ func GetAgentProductStats(c *gin.Context) {
 		"active":       stats.Active,
 		"inactive":     stats.Inactive,
 		"soldout":      stats.Soldout,
-		"totalSold":    stats.TotalSold,    // 代理模式暂不统计销量
-		"totalRevenue": stats.TotalRevenue, // 代理模式暂不统计营收
+		"totalSold":    stats.TotalSold,    // 只算这个游商自己已完成的供货单
+		"totalRevenue": stats.TotalRevenue, // 同上，别的游商的量不算
 	})
 }
 
@@ -164,7 +164,7 @@ func GetAgentSupplyOrders(c *gin.Context) {
 	}
 
 	if len(allowedAppIDs) == 0 {
-		c.JSON(http.StatusOK, SupplyOrderListResponse{Total: 0, Items: []models.SupplyOrder{}})
+		c.JSON(http.StatusOK, SupplyOrderListResponse{Total: 0, Items: []SupplyOrderView{}})
 		return
 	}
 
@@ -172,8 +172,9 @@ func GetAgentSupplyOrders(c *gin.Context) {
 		Status:  status,
 		Keyword: keyword,
 	}, page, pageSize)
+	var batches map[string]services.SupplyOrderBatch
 	if err == nil {
-		err = serviceProvider().AgentPortalOrder().AttachLiveCards(result.Items, time.Now())
+		batches, err = serviceProvider().AgentPortalOrder().Batches(result.Items, time.Now())
 	}
 	if err != nil {
 		kit.Logger.Error("获取代理供货订单失败",
@@ -183,7 +184,7 @@ func GetAgentSupplyOrders(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, SupplyOrderListResponse{Total: result.Total, Items: result.Items})
+	c.JSON(http.StatusOK, SupplyOrderListResponse{Total: result.Total, Items: supplyOrderViews(result.Items, batches)})
 }
 
 func GetAgentSupplyOrderStats(c *gin.Context) {
@@ -300,6 +301,14 @@ func CreateAgentSupplyOrder(c *gin.Context) {
 		zap.String("order_no", order.OrderNo),
 		zap.String("product_id", order.ProductID),
 		zap.Int("quantity", req.Quantity))
+	// 记进会长的操作日志，操作人是这个游商
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		AppID:    order.AppID,
+		Module:   "supply_order",
+		Action:   "create",
+		TargetID: order.OrderNo,
+		Detail:   fmt.Sprintf("创建供货订单: %s，%d 张", order.OrderNo, order.Quantity),
+	})
 
 	c.JSON(http.StatusOK, order)
 }

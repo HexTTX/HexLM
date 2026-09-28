@@ -8,9 +8,13 @@ import { formatDateTime } from '@/utils/formatters';
 import CardBatchCounts from './CardBatchCounts.vue';
 import CardBatchSourceBadge from './CardBatchSourceBadge.vue';
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
     batch: CardBatch;
-}>();
+    // False where batches cannot be revoked, such as the agent portal.
+    canRevoke?: boolean;
+}>(), {
+    canRevoke: true,
+});
 
 const emit = defineEmits<{
     open: [batch: CardBatch];
@@ -25,7 +29,7 @@ const handlerText = computed(() => {
     if (batch.handler_kind === 'operator') return batch.handler_name || '后台';
     return '—';
 });
-const revocable = computed(() => props.batch.counts.revoked < props.batch.counts.total);
+const revocable = computed(() => props.canRevoke && props.batch.counts.revoked < props.batch.counts.total);
 </script>
 
 <template>

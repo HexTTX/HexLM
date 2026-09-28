@@ -40,14 +40,17 @@ test.beforeEach(async ({ page }) => {
     if (path === '/api/v1/agents/audit') {
       await route.fulfill({
         json: {
+          total: 1,
           items: [{
-            record_id: 'audit-scrollbar-1',
-            card_code: 'CARD-SCROLLBAR',
+            id: 'fetch-scrollbar-1',
+            created_at: '2026-08-01T00:00:00Z',
+            app_id: 'app-scrollbar',
+            agent_id: 'agent-scrollbar',
             agent_name: 'Agent Scrollbar',
+            supply_order_no: 'SUP20260801000001',
+            batch_id: 'batch-scrollbar',
             product_name: 'Monthly License',
-            fetch_time: '2026-08-01T00:00:00Z',
-            status: 'unused',
-            use_user: '',
+            count: 8,
           }],
         },
       })
@@ -91,51 +94,4 @@ test('aligns agent audit panels with header actions when the scrollbar consumes 
     const cardRight = (cardBox?.x ?? 0) + (cardBox?.width ?? 0)
     return Math.abs(refreshRight - cardRight)
   }).toBeLessThanOrEqual(0.5)
-})
-
-test('aligns audit fetch time to the toolbar midpoint and centers the detail action', async ({ page, browserName }) => {
-  test.skip(browserName !== 'chromium', 'Firefox headless does not reserve a stable scrollbar gutter for these layout assertions') // NOSONAR: Chromium-only browser layout contract.
-
-  await page.setViewportSize({ width: 1440, height: 844 })
-  await page.goto('/agent/audit')
-
-  const row = page.getByTestId('agent-audit-desktop-row').first()
-  await expect(row).toBeVisible()
-
-  const refreshButton = page.locator('#page-header-actions button').last()
-  await refreshButton.click()
-  await expect(row).toBeVisible()
-  await expect(page.getByText('暂无提卡审计，请先创建应用')).toHaveCount(0)
-
-  const geometry = await page.evaluate(() => {
-    const search = document.querySelector<HTMLElement>('[data-testid="list-search-field"]')
-    const filters = document.querySelector<HTMLElement>('[data-testid="list-search-filters"]')
-    const row = document.querySelector<HTMLElement>('[data-testid="agent-audit-desktop-row"]')
-    const time = row?.children[3] as HTMLElement | undefined
-    const actions = document.querySelector<HTMLElement>('[data-testid="agent-audit-desktop-actions"]')
-    const detailButton = actions?.querySelector('button')
-    if (!search || !filters || !row || !time || !actions || !detailButton) return null
-
-    const searchRect = search.getBoundingClientRect()
-    const filtersRect = filters.getBoundingClientRect()
-    const timeRect = time.getBoundingClientRect()
-    const actionsRect = actions.getBoundingClientRect()
-    const buttonRect = detailButton.getBoundingClientRect()
-    return {
-      toolbarMidpoint: (searchRect.right + filtersRect.left) / 2,
-      timeLeft: timeRect.left,
-      actionCenter: actionsRect.left + actionsRect.width / 2,
-      buttonCenter: buttonRect.left + buttonRect.width / 2,
-      timeWidth: timeRect.width,
-      actionWidth: actionsRect.width,
-      timeFits: time.scrollWidth <= time.clientWidth,
-    }
-  })
-
-  expect(geometry).not.toBeNull()
-  expect(Math.abs((geometry?.timeLeft ?? 0) - (geometry?.toolbarMidpoint ?? 0))).toBeLessThanOrEqual(1)
-  expect(Math.abs((geometry?.buttonCenter ?? 0) - (geometry?.actionCenter ?? 0))).toBeLessThanOrEqual(1)
-  expect(geometry?.timeWidth).toBeGreaterThanOrEqual(112)
-  expect(geometry?.actionWidth).toBeGreaterThanOrEqual(52)
-  expect(geometry?.timeFits).toBe(true)
 })

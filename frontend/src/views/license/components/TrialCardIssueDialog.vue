@@ -25,10 +25,14 @@ import { getErrorMessage } from '@/utils/errors';
 const MAX_CARDS = 1000;
 const MAX_REMARK = 255;
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
     open: boolean;
     appId: string | null;
-}>();
+    // Base path of the card API: the owner's by default, the agent portal's there.
+    apiBase?: string;
+}>(), {
+    apiBase: '/license/cards',
+});
 
 const emit = defineEmits<{
     'update:open': [value: boolean];
@@ -66,7 +70,7 @@ async function loadAllowance() {
     allowance.value = null;
     let loaded = false;
     try {
-        const response = await api.get('/license/cards/allowance', { params: { app_id: props.appId } });
+        const response = await api.get(`${props.apiBase}/allowance`, { params: { app_id: props.appId } });
         allowance.value = response.data;
         loaded = true;
     } catch {
@@ -120,7 +124,7 @@ async function submit() {
     }
     submitting.value = true;
     try {
-        const response = await api.post('/license/cards/trial', { app_id: props.appId, item_code: grant.code, count, remark });
+        const response = await api.post(`${props.apiBase}/trial`, { app_id: props.appId, item_code: grant.code, count, remark });
         result.value = { batch: response.data.batch, codes: response.data.codes || [] };
         emit('update:open', false);
         emit('issued', response.data.batch);

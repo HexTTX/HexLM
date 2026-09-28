@@ -1724,7 +1724,7 @@ const handleDeleteApp = async () => {
         </DialogContent>
     </Dialog>
 
-    <!-- Mounted only while a target exists (same as UserList overlays), so the exit phase never renders an empty name. -->
+    <!-- Mounted only while a target exists (same as the user profile action dialogs), so the exit phase never renders an empty name. -->
     <ActionConfirmDialog
         v-if="disableTarget"
         :open="true"

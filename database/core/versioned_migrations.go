@@ -88,6 +88,7 @@ const (
 	lineRebindSettingsMigrationVersion                      int64 = 49
 	billingModePointsMigrationVersion                       int64 = 50
 	legacyEncryptionModesMigrationVersion                   int64 = 54
+	agentGrantedCfgMigrationVersion                         int64 = 56
 	shopProductMaximumQuantityMigrationVersion              int64 = 32
 )
 
@@ -461,6 +462,7 @@ var migrationStatementSkippers = map[int64]migrationStatementSkipper{
 	lineRiskLevelMigrationVersion:                           skipRecentMigrationStatement,
 	lineRebindSettingsMigrationVersion:                      skipRecentMigrationStatement,
 	billingModePointsMigrationVersion:                       skipRecentMigrationStatement,
+	agentGrantedCfgMigrationVersion:                         skipRecentMigrationStatement,
 	productLegacyRestrictionRecoveryMigrationVersion:        skipRecentMigrationStatement,
 	cloudConfigReconciliationRecoveryMigrationVersion:       skipRecentMigrationStatement,
 	40: skipRecentMigrationStatement,
@@ -519,6 +521,7 @@ var recentMigrationStatementSkippers = map[int64]normalizedMigrationStatementSki
 	lineRiskLevelMigrationVersion:                           skipMigration48Statement,
 	lineRebindSettingsMigrationVersion:                      skipMigration49Statement,
 	billingModePointsMigrationVersion:                       skipMigration50Statement,
+	agentGrantedCfgMigrationVersion:                         skipMigration56Statement,
 	productLegacyRestrictionRecoveryMigrationVersion:        skipMigration43Statement,
 	cloudConfigReconciliationRecoveryMigrationVersion:       skipMigration42Statement,
 	40: skipMigration40Statement,
@@ -649,6 +652,18 @@ func skipMigration50Statement(db *gorm.DB, normalized string) bool {
 		return true
 	}
 	return !db.Migrator().HasColumn(&models.App{}, "billing_mode")
+}
+
+// skipMigration56Statement skips the granted_cfg column when the agents table is
+// missing or AutoMigrate already created the column.
+func skipMigration56Statement(db *gorm.DB, normalized string) bool {
+	if !strings.HasPrefix(normalized, "alter table agents "+migrationAddColumnPrefix+"granted_cfg ") {
+		return false
+	}
+	if !db.Migrator().HasTable(&models.Agent{}) {
+		return true
+	}
+	return db.Migrator().HasColumn(&models.Agent{}, "granted_cfg")
 }
 
 func skipMigration42Statement(db *gorm.DB, normalized string) bool {

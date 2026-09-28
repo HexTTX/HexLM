@@ -89,6 +89,9 @@ type Agent struct {
 	// 授权应用 (JSON 数组，存储 app_id 字符串)
 	AuthorizedApps StringArray `gorm:"type:text;column:authorized_apps" json:"authorized_apps"`
 
+	// 委托权限 (JSON 数组，存储能力格名称)：会长放给游商代做的操作，取值见 AgentGrants
+	GrantedCfg StringArray `gorm:"type:text;column:granted_cfg" json:"granted_cfg"`
+
 	// 最后活跃时间
 	LastActive *time.Time `gorm:"column:last_active" json:"last_active_at"`
 
@@ -129,3 +132,35 @@ const (
 	AgentStatusInactive = "inactive"
 	AgentStatusPending  = "pending"
 )
+
+// 委托权限能力格：这一期只有重置口令与挂失补发两项
+const (
+	AgentGrantUserPwdReset = "UserPwdReset"
+	AgentGrantDogSwap      = "DogSwap"
+)
+
+// AgentGrants 列出会长可以放给游商的全部能力格
+var AgentGrants = []string{AgentGrantUserPwdReset, AgentGrantDogSwap}
+
+// IsAgentGrant 判断名称是否为可委托的能力格
+func IsAgentGrant(name string) bool {
+	for _, grant := range AgentGrants {
+		if grant == name {
+			return true
+		}
+	}
+	return false
+}
+
+// HasGrant 判断会长是否给这个游商开了某项委托权限
+func (a *Agent) HasGrant(name string) bool {
+	if a == nil {
+		return false
+	}
+	for _, grant := range a.GrantedCfg {
+		if grant == name {
+			return true
+		}
+	}
+	return false
+}

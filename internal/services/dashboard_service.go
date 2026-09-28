@@ -108,6 +108,12 @@ func (s *DashboardService) WithContext(ctx context.Context) *DashboardService {
 // lines. The owner console's own sessions sit on a line of their own and never match.
 const onlineTerminalUsersQuery = "SELECT COUNT(DISTINCT user_id) FROM sessions WHERE app_id IN ? AND status = ?"
 
+// agentCustomerIDs selects the identities an agent brought in on the given lines: whoever redeemed
+// a card from his trial or wholesale batches, the same attribution as his user profile page.
+func agentCustomerIDs(db *gorm.DB, appIDs []string, agentID string) *gorm.DB {
+	return agentCustomersQuery(db, appIDs, agentID).Select("redeemed_by_end_user_id")
+}
+
 // GetDashboardStats 获取基础仪表盘统计。
 func (s *DashboardService) GetDashboardStats(userID string, now time.Time) (DashboardStats, error) {
 	now = now.UTC()
@@ -212,6 +218,19 @@ var periodConfigs = map[string]periodConfig{
 
 // GetTrends 获取请求趋势数据。
 func (s *DashboardService) GetTrends(appIDs []string, period string, now time.Time) (TrendResponse, error) {
+	return s.trends(appIDs, "", period, now)
+}
+
+// GetAgentTrends is GetTrends over the login records of the agent's own customers only.
+func (s *DashboardService) GetAgentTrends(appIDs []string, agentID, period string, now time.Time) (TrendResponse, error) {
+	if agentID == "" {
+		appIDs = nil
+	}
+	return s.trends(appIDs, agentID, period, now)
+}
+
+// trends counts login records by time bucket; a non-empty agentID keeps only his customers' records.
+func (s *DashboardService) trends(appIDs []string, agentID, period string, now time.Time) (TrendResponse, error) {
 	now = now.UTC()
 	cfg, ok := periodConfigs[period]
 	if !ok {
@@ -232,6 +251,13 @@ func (s *DashboardService) GetTrends(appIDs []string, period string, now time.Ti
 		IPs      int64
 	}
 
+	customerFilter := ""
+	args := []any{bucketSeconds, bucketSeconds, appIDs, start, now}
+	if agentID != "" {
+		customerFilter = " AND user_id IN (?)"
+		args = append(args, agentCustomerIDs(s.db, appIDs, agentID))
+	}
+
 	var rows []row
 	result := s.db.Raw(fmt.Sprintf(`
 		SELECT
@@ -240,10 +266,10 @@ func (s *DashboardService) GetTrends(appIDs []string, period string, now time.Ti
 			COUNT(DISTINCT user_id) AS users,
 			COUNT(DISTINCT ip) AS ips
 		FROM login_logs
-		WHERE app_id IN ? AND created_at >= ? AND created_at < ? AND deleted_at IS NULL
+		WHERE app_id IN ? AND created_at >= ? AND created_at < ? AND deleted_at IS NULL%s
 		GROUP BY bucket
 		ORDER BY bucket
-	`, trendBucketExpression(s.db, "created_at")), bucketSeconds, bucketSeconds, appIDs, start, now).Scan(&rows)
+	`, trendBucketExpression(s.db, "created_at"), customerFilter), args...).Scan(&rows)
 	if result.Error != nil {
 		return TrendResponse{}, fmt.Errorf("query request trends: %w", result.Error)
 	}
@@ -340,6 +366,19 @@ type RegionDistributionResponse struct {
 // GetRegionDistribution 获取地区分布数据。
 // province 为空时按省份/国家聚合；指定国内省份后按城市聚合。
 func (s *DashboardService) GetRegionDistribution(appIDs []string, period string, scope string, now time.Time, province ...string) (RegionDistributionResponse, error) {
+	return s.regionDistribution(appIDs, "", period, scope, now, province...)
+}
+
+// GetAgentRegionDistribution is GetRegionDistribution over the login records of the agent's own
+// customers only.
+func (s *DashboardService) GetAgentRegionDistribution(appIDs []string, agentID, period, scope string, now time.Time, province ...string) (RegionDistributionResponse, error) {
+	if agentID == "" {
+		appIDs = nil
+	}
+	return s.regionDistribution(appIDs, agentID, period, scope, now, province...)
+}
+
+func (s *DashboardService) regionDistribution(appIDs []string, agentID, period, scope string, now time.Time, province ...string) (RegionDistributionResponse, error) {
 	now = now.UTC()
 	if len(appIDs) == 0 {
 		return RegionDistributionResponse{Regions: []RegionItem{}}, nil
@@ -357,9 +396,12 @@ func (s *DashboardService) GetRegionDistribution(appIDs []string, period string,
 	start := now.Add(-cfg.duration)
 
 	var ips []string
-	if err := s.db.Model(&models.LoginLog{}).
-		Where(dashboardAppScope+" AND created_at >= ? AND created_at < ? AND deleted_at IS NULL AND ip != ''", appIDs, start, now).
-		Pluck("ip", &ips).Error; err != nil {
+	query := s.db.Model(&models.LoginLog{}).
+		Where(dashboardAppScope+" AND created_at >= ? AND created_at < ? AND deleted_at IS NULL AND ip != ''", appIDs, start, now)
+	if agentID != "" {
+		query = query.Where("user_id IN (?)", agentCustomerIDs(s.db, appIDs, agentID))
+	}
+	if err := query.Pluck("ip", &ips).Error; err != nil {
 		return RegionDistributionResponse{}, fmt.Errorf("query region distribution IPs: %w", err)
 	}
 
@@ -462,6 +504,18 @@ type UserStatsResponse struct {
 
 // GetUserStats 获取用户统计数据。
 func (s *DashboardService) GetUserStats(appIDs []string, period string, now time.Time) (UserStatsResponse, error) {
+	return s.userStats(appIDs, "", period, now)
+}
+
+// GetAgentUserStats is GetUserStats over the agent's own customers only.
+func (s *DashboardService) GetAgentUserStats(appIDs []string, agentID, period string, now time.Time) (UserStatsResponse, error) {
+	if agentID == "" {
+		appIDs = nil
+	}
+	return s.userStats(appIDs, agentID, period, now)
+}
+
+func (s *DashboardService) userStats(appIDs []string, agentID, period string, now time.Time) (UserStatsResponse, error) {
 	now = now.UTC()
 	if len(appIDs) == 0 {
 		return UserStatsResponse{}, nil
@@ -493,15 +547,24 @@ func (s *DashboardService) GetUserStats(appIDs []string, period string, now time
 		})
 	}
 
+	// For an agent every count is limited to his customers. Each query gets its own subquery,
+	// since the queries run concurrently.
+	endUserFilter, sessionFilter := "", ""
+	customers := func(args ...any) []any { return args }
+	if agentID != "" {
+		endUserFilter, sessionFilter = " AND end_user_id IN (?)", " AND user_id IN (?)"
+		customers = func(args ...any) []any { return append(args, agentCustomerIDs(s.db, appIDs, agentID)) }
+	}
+
 	queryInt64(&stats.TotalUsers,
-		"SELECT COUNT(*) FROM end_users WHERE app_id IN ?", appIDs)
+		"SELECT COUNT(*) FROM end_users WHERE app_id IN ?"+endUserFilter, customers(appIDs)...)
 	// last_seen_at keeps only the latest authentication, and that one falls in the period
 	// exactly when the identity authenticated at least once during it.
 	queryInt64(&stats.ActiveUsers,
-		"SELECT COUNT(*) FROM end_users WHERE app_id IN ? AND last_seen_at >= ? AND last_seen_at < ?", appIDs, start, now)
+		"SELECT COUNT(*) FROM end_users WHERE app_id IN ? AND last_seen_at >= ? AND last_seen_at < ?"+endUserFilter, customers(appIDs, start, now)...)
 	queryInt64(&stats.NewUsers,
-		"SELECT COUNT(*) FROM end_users WHERE app_id IN ? AND created_at >= ? AND created_at < ?", appIDs, start, now)
-	queryInt64(&stats.OnlineUsers, onlineTerminalUsersQuery+" AND last_heartbeat_at > ?", appIDs, models.SessionStatusOnline, cutoff)
+		"SELECT COUNT(*) FROM end_users WHERE app_id IN ? AND created_at >= ? AND created_at < ?"+endUserFilter, customers(appIDs, start, now)...)
+	queryInt64(&stats.OnlineUsers, onlineTerminalUsersQuery+" AND last_heartbeat_at > ?"+sessionFilter, customers(appIDs, models.SessionStatusOnline, cutoff)...)
 
 	wg.Wait()
 	if queryErr != nil {

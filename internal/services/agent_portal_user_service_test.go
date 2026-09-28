@@ -19,7 +19,6 @@ package services
 import (
 	"context"
 	"errors"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -38,6 +37,14 @@ func setupAgentPortalUserServiceTestDB(t *testing.T) *gorm.DB {
 	require.NoError(t, err)
 	require.NoError(t, db.AutoMigrate(&models.App{}, &models.LicenseUser{}, &models.Session{}, &models.UserStorage{}))
 	return db
+}
+
+// seedAgentPortalUpdateScope authorizes agent-1 of owner-1 on app-1, the scope UpdateUserForAgent checks.
+func seedAgentPortalUpdateScope(t *testing.T, db *gorm.DB) {
+	t.Helper()
+	require.NoError(t, db.AutoMigrate(&models.Agent{}))
+	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&models.App{AppID: "app-1", UserID: "owner-1", Name: "App", AgentEnabled: true}).Error)
+	require.NoError(t, db.Create(&models.Agent{AgentID: "agent-1", UserID: "owner-1", Username: "agent-1", AuthorizedApps: models.StringArray{"app-1"}}).Error)
 }
 
 func TestAgentPortalUserServiceListUsersFiltersAndPaginates(t *testing.T) {
@@ -204,13 +211,14 @@ func TestAgentPortalUserServiceUpdateUserForAgentRechecksCurrentAuthorization(t 
 
 func TestAgentPortalUserServiceNormalizesIntegerBalanceUpdates(t *testing.T) {
 	db := setupAgentPortalUserServiceTestDB(t)
+	seedAgentPortalUpdateScope(t, db)
 	service := NewAgentPortalUserService(db)
 	require.NoError(t, db.Create(&models.LicenseUser{
-		UserID: "balance-normalization-user", AppID: "balance-normalization-app", AgentID: "balance-normalization-agent",
+		UserID: "balance-normalization-user", AppID: "app-1", AgentID: "agent-1",
 		Username: "balance-normalization-user", Status: models.UserStatusActive,
 	}).Error)
 
-	updated, err := service.UpdateUser("balance-normalization-agent", "balance-normalization-user", map[string]interface{}{
+	updated, err := service.UpdateUserForAgent("agent-1", "owner-1", "balance-normalization-user", map[string]interface{}{
 		"balance_time": 71, "balance_points": int64(19),
 	})
 	require.NoError(t, err)
@@ -223,7 +231,7 @@ func TestAgentPortalUserServiceNormalizesIntegerBalanceUpdates(t *testing.T) {
 		{"balance_time": int32(1)},
 		{"balance_points": float64(1)},
 	} {
-		_, err := service.UpdateUser("balance-normalization-agent", "balance-normalization-user", updates)
+		_, err := service.UpdateUserForAgent("agent-1", "owner-1", "balance-normalization-user", updates)
 		require.ErrorIs(t, err, ErrAgentPortalUserInvalidUpdate)
 	}
 
@@ -235,6 +243,7 @@ func TestAgentPortalUserServiceNormalizesIntegerBalanceUpdates(t *testing.T) {
 
 func TestAgentPortalUserServiceGetAndUpdateUser(t *testing.T) {
 	db := setupAgentPortalUserServiceTestDB(t)
+	seedAgentPortalUpdateScope(t, db)
 	service := NewAgentPortalUserService(db)
 	require.NoError(t, db.Create(&models.LicenseUser{UserID: "user-1", AppID: "app-1", AgentID: "agent-1", Username: "u1", Email: "old@example.com"}).Error)
 	require.NoError(t, db.Create(&models.LicenseUser{UserID: "user-2", AppID: "app-1", AgentID: "agent-2", Username: "u2"}).Error)
@@ -243,7 +252,7 @@ func TestAgentPortalUserServiceGetAndUpdateUser(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "u1", user.Username)
 
-	updated, err := service.UpdateUser("agent-1", "user-1", map[string]interface{}{"email": "new@example.com", "balance_time": 42, "balance_points": 7, "vip_level": 2, "unbind_quota": 3})
+	updated, err := service.UpdateUserForAgent("agent-1", "owner-1", "user-1", map[string]interface{}{"email": "new@example.com", "balance_time": 42, "balance_points": 7, "vip_level": 2, "unbind_quota": 3})
 	require.NoError(t, err)
 	require.Equal(t, "new@example.com", updated.Email)
 	require.Equal(t, 42, updated.BalanceTime)
@@ -286,38 +295,9 @@ func TestAgentPortalUserServiceDeleteUserRejectsOtherAgentUser(t *testing.T) {
 	require.Equal(t, "agent-2", stored.AgentID)
 }
 
-func TestAgentPortalUserServiceBatchUpdateUsersValidatesScopeAndAction(t *testing.T) {
-	db := setupAgentPortalUserServiceTestDB(t)
-	service := NewAgentPortalUserService(db)
-	require.NoError(t, db.Create(&models.LicenseUser{UserID: "user-1", AppID: "app-1", AgentID: "agent-1", Username: "u1"}).Error)
-	require.NoError(t, db.Create(&models.LicenseUser{UserID: "user-2", AppID: "app-2", AgentID: "agent-1", Username: "u2"}).Error)
-
-	err := service.BatchUpdateUsers("agent-1", []string{"app-1"}, AgentPortalBatchUserUpdateRequest{Action: "ban", UserIDs: []string{"user-1", "user-2"}})
-	require.ErrorIs(t, err, ErrAgentPortalUserForbidden)
-
-	err = service.BatchUpdateUsers("agent-1", []string{"app-1"}, AgentPortalBatchUserUpdateRequest{Action: "unknown", UserIDs: []string{"user-1"}})
-	require.ErrorIs(t, err, ErrAgentPortalUserUnknownAction)
-
-	err = service.BatchUpdateUsers("agent-1", []string{"app-1"}, AgentPortalBatchUserUpdateRequest{Action: "freeze", UserIDs: []string{"user-1", "user-1"}})
-	require.NoError(t, err)
-}
-
-func TestAgentPortalUserServiceRejectsNegativeBatchEntitlements(t *testing.T) {
-	db := setupAgentPortalUserServiceTestDB(t)
-	service := NewAgentPortalUserService(db)
-	require.NoError(t, db.Create(&models.LicenseUser{UserID: "user-negative", AppID: "app-1", AgentID: "agent-1", Username: "negative", BalanceTime: 10, BalancePoints: 10}).Error)
-	for _, action := range []string{"add_time", "add_points", "deduct_time", "deduct_points"} {
-		err := service.BatchUpdateUsers("agent-1", []string{"app-1"}, AgentPortalBatchUserUpdateRequest{Action: action, UserIDs: []string{"user-negative"}, Value: -1})
-		require.ErrorIs(t, err, ErrAgentPortalUserBatchValue, action)
-	}
-	var stored models.LicenseUser
-	require.NoError(t, db.First(&stored, "user_id = ?", "user-negative").Error)
-	require.Equal(t, 10, stored.BalanceTime)
-	require.Equal(t, 10, stored.BalancePoints)
-}
-
 func TestAgentPortalUserServiceRejectsInvalidDirectUpdates(t *testing.T) {
 	db := setupAgentPortalUserServiceTestDB(t)
+	seedAgentPortalUpdateScope(t, db)
 	service := NewAgentPortalUserService(db)
 	require.NoError(t, db.Create(&models.LicenseUser{UserID: "user-invalid-update", AppID: "app-1", AgentID: "agent-1", Username: "invariant", BalanceTime: 10}).Error)
 	for _, updates := range []map[string]interface{}{
@@ -328,7 +308,7 @@ func TestAgentPortalUserServiceRejectsInvalidDirectUpdates(t *testing.T) {
 		{"status": "unknown"},
 		{"password_hash": "changed"},
 	} {
-		_, err := service.UpdateUser("agent-1", "user-invalid-update", updates)
+		_, err := service.UpdateUserForAgent("agent-1", "owner-1", "user-invalid-update", updates)
 		require.ErrorIs(t, err, ErrAgentPortalUserInvalidUpdate)
 	}
 	var stored models.LicenseUser
@@ -338,6 +318,7 @@ func TestAgentPortalUserServiceRejectsInvalidDirectUpdates(t *testing.T) {
 
 func TestAgentPortalUserServiceStatusAndSessionRevocationRollBackTogether(t *testing.T) {
 	db := setupAgentPortalUserServiceTestDB(t)
+	seedAgentPortalUpdateScope(t, db)
 	service := NewAgentPortalUserService(db)
 	require.NoError(t, db.Create(&models.LicenseUser{UserID: "user-status-rollback", AppID: "app-1", AgentID: "agent-1", Username: "rollback", Status: models.UserStatusActive}).Error)
 	require.NoError(t, db.Create(&models.Session{SessionID: "session-status-rollback", AppID: "app-1", UserID: "user-status-rollback", SessionToken: "token-status-rollback", Status: models.SessionStatusOnline}).Error)
@@ -349,7 +330,7 @@ func TestAgentPortalUserServiceStatusAndSessionRevocationRollBackTogether(t *tes
 		}
 	}))
 
-	_, err := service.UpdateUser("agent-1", "user-status-rollback", map[string]interface{}{"status": models.UserStatusBanned})
+	_, err := service.UpdateUserForAgent("agent-1", "owner-1", "user-status-rollback", map[string]interface{}{"status": models.UserStatusBanned})
 	require.ErrorIs(t, err, sessionUpdateErr)
 
 	var user models.LicenseUser
@@ -360,63 +341,6 @@ func TestAgentPortalUserServiceStatusAndSessionRevocationRollBackTogether(t *tes
 	require.Equal(t, models.SessionStatusOnline, session.Status)
 }
 
-func TestAgentPortalUserServiceStopsBatchWriteWhenCacheTargetLookupFails(t *testing.T) {
-	db := setupAgentPortalUserServiceTestDB(t)
-	service := NewAgentPortalUserService(db)
-	require.NoError(t, db.Create(&models.LicenseUser{
-		UserID: "user-cache-target-failure", AppID: "app-1", AgentID: "agent-1", Username: "cache-target", Status: models.UserStatusActive,
-	}).Error)
-
-	var userQueryCount atomic.Int32
-	require.NoError(t, db.Callback().Query().Before("gorm:query").Register("fail_cache_target_lookup", func(tx *gorm.DB) {
-		if tx.Statement.Table == "license_users" && userQueryCount.Add(1) == 2 {
-			_ = tx.AddError(errors.New("cache target lookup failed"))
-		}
-	}))
-
-	err := service.BatchUpdateUsers("agent-1", []string{"app-1"}, AgentPortalBatchUserUpdateRequest{
-		Action: "ban", UserIDs: []string{"user-cache-target-failure"},
-	})
-	require.EqualError(t, err, "cache target lookup failed")
-
-	var stored models.LicenseUser
-	require.NoError(t, db.Where("user_id = ?", "user-cache-target-failure").First(&stored).Error)
-	require.Equal(t, models.UserStatusActive, stored.Status)
-}
-
-func TestAgentPortalUserServiceBatchUpdateUsersAppliesMutations(t *testing.T) {
-	db := setupAgentPortalUserServiceTestDB(t)
-	service := NewAgentPortalUserService(db)
-	users := []models.LicenseUser{
-		{UserID: "user-1", AppID: "app-1", AgentID: "agent-1", Username: "u1", BalanceTime: 10, BalancePoints: 5, Status: models.UserStatusActive},
-		{UserID: "user-2", AppID: "app-1", AgentID: "agent-1", Username: "u2", BalanceTime: 3, BalancePoints: 1, Status: models.UserStatusActive},
-	}
-	for _, user := range users {
-		require.NoError(t, db.Create(&user).Error)
-	}
-
-	require.NoError(t, service.BatchUpdateUsers("agent-1", []string{"app-1"}, AgentPortalBatchUserUpdateRequest{Action: "freeze", UserIDs: []string{"user-1", "user-2"}}))
-	var frozenCount int64
-	require.NoError(t, db.Model(&models.LicenseUser{}).Where("status = ?", models.UserStatusFrozen).Count(&frozenCount).Error)
-	require.Equal(t, int64(2), frozenCount)
-
-	require.NoError(t, service.BatchUpdateUsers("agent-1", []string{"app-1"}, AgentPortalBatchUserUpdateRequest{Action: "deduct_time", UserIDs: []string{"user-1", "user-2"}, Value: 8}))
-	var user1, user2 models.LicenseUser
-	require.NoError(t, db.Where("user_id = ?", "user-1").First(&user1).Error)
-	require.NoError(t, db.Where("user_id = ?", "user-2").First(&user2).Error)
-	require.Equal(t, 2, user1.BalanceTime)
-	require.Equal(t, 0, user2.BalanceTime)
-
-	require.NoError(t, service.BatchUpdateUsers("agent-1", []string{"app-1"}, AgentPortalBatchUserUpdateRequest{Action: "add_points", UserIDs: []string{"user-1"}, Value: 7}))
-	require.NoError(t, db.Where("user_id = ?", "user-1").First(&user1).Error)
-	require.Equal(t, 12, user1.BalancePoints)
-
-	require.NoError(t, service.BatchUpdateUsers("agent-1", []string{"app-1"}, AgentPortalBatchUserUpdateRequest{Action: "delete", UserIDs: []string{"user-1", "user-2"}}))
-	var remaining int64
-	require.NoError(t, db.Model(&models.LicenseUser{}).Count(&remaining).Error)
-	require.Equal(t, int64(0), remaining)
-}
-
 func TestAgentPortalUserServiceRuntimeChangesRevokeSessionsAndCaches(t *testing.T) {
 	db := setupAgentPortalUserServiceTestDB(t)
 	oldCache := core.Cache
@@ -424,42 +348,25 @@ func TestAgentPortalUserServiceRuntimeChangesRevokeSessionsAndCaches(t *testing.
 	core.Cache = cache
 	t.Cleanup(func() { core.Cache = oldCache })
 
+	seedAgentPortalUpdateScope(t, db)
 	service := NewAgentPortalUserService(db)
 	require.NoError(t, db.Create(&[]models.LicenseUser{
 		{UserID: "user-status", AppID: "app-1", AgentID: "agent-1", Username: "status", Status: models.UserStatusActive, BalanceTime: 10},
-		{UserID: "user-batch", AppID: "app-1", AgentID: "agent-1", Username: "batch", Status: models.UserStatusActive, BalanceTime: 10},
 		{UserID: "user-delete", AppID: "app-1", AgentID: "agent-1", Username: "delete", Status: models.UserStatusActive, BalanceTime: 10},
 		{UserID: "user-password", AppID: "app-1", AgentID: "agent-1", Username: "password", Status: models.UserStatusActive, BalanceTime: 10},
-		{UserID: "user-deduct", AppID: "app-1", AgentID: "agent-1", Username: "deduct", Status: models.UserStatusActive, BalanceTime: 10},
 	}).Error)
 	require.NoError(t, db.Create(&[]models.Session{
 		{SessionID: "session-status", AppID: "app-1", UserID: "user-status", SessionToken: "token-status", Status: models.SessionStatusOnline},
-		{SessionID: "session-batch", AppID: "app-1", UserID: "user-batch", SessionToken: "token-batch", Status: models.SessionStatusOnline},
 		{SessionID: "session-delete", AppID: "app-1", UserID: "user-delete", SessionToken: "token-delete", Status: models.SessionStatusOnline},
 		{SessionID: "session-password", AppID: "app-1", UserID: "user-password", SessionToken: "token-password", Status: models.SessionStatusOnline},
-		{SessionID: "session-deduct", AppID: "app-1", UserID: "user-deduct", SessionToken: "token-deduct", Status: models.SessionStatusOnline},
 	}).Error)
 
-	_, err := service.UpdateUser("agent-1", "user-status", map[string]interface{}{"status": models.UserStatusBanned})
+	_, err := service.UpdateUserForAgent("agent-1", "owner-1", "user-status", map[string]interface{}{"status": models.UserStatusBanned})
 	require.NoError(t, err)
 	var session models.Session
 	require.NoError(t, db.Where("session_id = ?", "session-status").First(&session).Error)
 	require.Equal(t, models.SessionStatusOffline, session.Status)
 	require.Contains(t, cache.deleted, core.SessionCachePrefix+"token-status")
-
-	cache.deleted = nil
-	require.NoError(t, service.BatchUpdateUsers("agent-1", []string{"app-1"}, AgentPortalBatchUserUpdateRequest{Action: "freeze", UserIDs: []string{"user-batch"}}))
-	session = models.Session{}
-	require.NoError(t, db.Where("session_id = ?", "session-batch").First(&session).Error)
-	require.Equal(t, models.SessionStatusOffline, session.Status)
-	require.Contains(t, cache.deleted, core.SessionCachePrefix+"token-batch")
-
-	cache.deleted = nil
-	require.NoError(t, service.BatchUpdateUsers("agent-1", []string{"app-1"}, AgentPortalBatchUserUpdateRequest{Action: "deduct_time", UserIDs: []string{"user-deduct"}, Value: 8}))
-	session = models.Session{}
-	require.NoError(t, db.Where("session_id = ?", "session-deduct").First(&session).Error)
-	require.Equal(t, models.SessionStatusOnline, session.Status)
-	require.NotContains(t, cache.deleted, core.SessionCachePrefix+"token-deduct")
 
 	cache.deleted = nil
 	require.NoError(t, service.UpdatePasswordHash("agent-1", "user-password", "hash-value"))

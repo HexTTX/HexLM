@@ -24,6 +24,7 @@ import IdenticonAvatar from '@/components/IdenticonAvatar.vue'
 import ListEmptyState from '@/components/ListEmptyState.vue'
 import api from '@/lib/axios'
 import { useAppStore } from '@/stores/app'
+import { useUserStore } from '@/stores/user'
 import type { Agent, Product, SupplyOrder } from '@/types'
 
 const toast = {
@@ -33,6 +34,16 @@ const toast = {
   processing: vi.fn(),
   info: vi.fn()
 }
+
+const routerPush = vi.fn()
+
+vi.mock('vue-router', async importOriginal => {
+  const actual = await importOriginal<typeof import('vue-router')>()
+  return {
+    ...actual,
+    useRouter: () => ({ push: routerPush })
+  }
+})
 
 const moduleDisabled = ref(false)
 const moduleLoading = ref(false)
@@ -115,7 +126,8 @@ const orders: SupplyOrder[] = [
     unit_price: 20.93,
     total_price: 418.6,
     status: 'pending',
-    cards: ['CARD-001', 'CARD-002'],
+    batch_id: null,
+    counts: null,
     created_at: '2026-05-17T01:02:03Z',
     completed_at: null
   },
@@ -132,7 +144,8 @@ const orders: SupplyOrder[] = [
     unit_price: 27.93,
     total_price: 139.65,
     status: 'failed',
-    cards: [],
+    batch_id: null,
+    counts: null,
     created_at: '2026-05-17T02:03:04Z',
     completed_at: null
   }
@@ -143,9 +156,19 @@ const manualReviewOrder = {
   id: 'order-manual-review',
   order_no: 'SUP-20260517-MANUAL',
   status: 'failed' as const,
-  cards: [],
   snapshot_status: 'manual_review' as const,
   snapshot_source: 'self' as const,
+}
+
+// A processed order: its cards minted into a batch, counted by state; the numbers never arrive.
+const completedOrder: SupplyOrder = {
+  ...orders[0]!,
+  id: 'order-completed',
+  order_no: 'SUP-20260517-DONE',
+  status: 'completed',
+  batch_id: 'batch-done',
+  counts: { total: 20, unused: 14, redeemed: 4, expired: 1, revoked: 1 },
+  completed_at: '2026-05-17T03:00:00Z'
 }
 
 const supplyAgents: Agent[] = [
@@ -239,6 +262,10 @@ async function mountAgentSupply() {
   return wrapper
 }
 
+function signInAsAgent() {
+  useUserStore().setLogin('token', { username: 'gold-agent', role: 'agent' })
+}
+
 function setupAppStore(currentAppId: string | null = 'app-1') {
   const appStore = useAppStore()
   appStore.apps = [
@@ -250,12 +277,19 @@ function setupAppStore(currentAppId: string | null = 'app-1') {
 function mockSupplyResponses(items = orders) {
   const cloneOrders = () => items.map(item => ({
     ...item,
-    cards: [...(item.cards || [])]
+    counts: item.counts ? { ...item.counts } : null
   }))
 
   mockedApiGet.mockImplementation((url: string) => {
-    if (url === 'agents/supply') {
+    if (url === 'agents/supply' || url === '/agent/supply/orders') {
       return Promise.resolve({ data: { items: cloneOrders() } })
+    }
+    const detail = cloneOrders().find(item => url === `agents/supply/${item.order_no}` || url === `/agent/supply/orders/${item.order_no}`)
+    if (detail) {
+      return Promise.resolve({ data: detail })
+    }
+    if (url === '/agent/products') {
+      return Promise.resolve({ data: { items: supplyProducts.map(item => ({ ...item })) } })
     }
     if (url === 'agents') {
       return Promise.resolve({ data: { items: supplyAgents.map(item => ({ ...item, authorized_apps: [...item.authorized_apps] })) } })
@@ -632,12 +666,13 @@ describe('AgentSupply', () => {
   it('processes pending order and retries failed order', async () => {
     setupAppStore()
     const wrapper = await mountAgentSupply()
+    mockedApiPost.mockResolvedValueOnce({ data: { message: '已铸 20 张，游商在供货订单里取卡号', count: 20 } })
 
     await exactButtonByText(wrapper, '处理').trigger('click')
     await flushPromises()
 
     expect(mockedApiPost).toHaveBeenCalledWith('/agents/supply/SUP-20260517-0001/process')
-    expect(toast.processing).toHaveBeenCalledWith('开始处理订单...')
+    expect(toast.success).toHaveBeenCalledWith('已铸 20 张，游商在供货订单里取卡号')
 
     await exactButtonByText(wrapper, '重试').trigger('click')
     await flushPromises()
@@ -720,9 +755,9 @@ describe('AgentSupply', () => {
     expect(wrapper.text()).toContain('订单详情')
     expect(wrapper.text()).toContain('订单信息')
     expect(wrapper.text()).toContain('订单概况')
-    expect(wrapper.text()).toContain('卡密列表 (2张)')
-    expect(wrapper.text()).toContain('CARD-001')
-    expect(wrapper.text()).toContain('CARD-002')
+    expect(mockedApiGet).toHaveBeenCalledWith('agents/supply/SUP-20260517-0001')
+    expect(wrapper.text()).toContain('未铸卡')
+    expect(wrapper.find('[data-testid="supply-order-cards"]').exists()).toBe(false)
     const mobileInfo = wrapper.get('[data-testid="agent-supply-detail-mobile-info"]')
     expect(mobileInfo.classes()).toContain('sm:hidden')
     expect(mobileInfo.classes()).not.toContain('hidden')
@@ -736,6 +771,27 @@ describe('AgentSupply', () => {
     expect(wrapper.get('[data-testid="agent-supply-detail-mobile-total"]').text()).toContain('总金额')
     expect(wrapper.get('[data-testid="agent-supply-detail-mobile-total"]').classes()).toContain('mt-1')
     expect(wrapper.get('[data-testid="agent-supply-detail-time-created"]').classes()).toContain('max-sm:pr-20')
+  })
+
+  it('shows a processed order by state counts and its batch without card numbers', async () => {
+    setupAppStore()
+    mockSupplyResponses([completedOrder])
+    const wrapper = await mountAgentSupply()
+
+    await wrapper.get('button[aria-label="查看详情"]').trigger('click')
+    await flushPromises()
+
+    const cards = wrapper.get('[data-testid="supply-order-cards"]')
+    expect(cards.get('[data-testid="supply-order-cards-total"]').text()).toContain('20')
+    expect(cards.get('[data-testid="supply-order-count-unused"]').text()).toBe('14未兑')
+    expect(cards.get('[data-testid="supply-order-count-redeemed"]').text()).toBe('4已兑')
+    expect(cards.get('[data-testid="supply-order-count-expired"]').text()).toBe('1过期')
+    expect(cards.get('[data-testid="supply-order-count-revoked"]').text()).toBe('1吊销')
+    expect(cards.find('[data-testid="supply-order-fetch-codes"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('CARD-')
+
+    await cards.get('[data-testid="supply-order-view-batch"]').trigger('click')
+    expect(routerPush).toHaveBeenCalledWith({ path: '/license/cards', query: { batch: 'batch-done' } })
   })
 
   it('refreshes supply orders successfully', async () => {
@@ -780,5 +836,125 @@ describe('AgentSupply', () => {
 
     expect(checkModuleStatus).toHaveBeenCalled()
     expect(mockedApiGet).toHaveBeenCalledWith('agents/supply', { params: { app_id: 'app-2' } })
+  })
+})
+
+describe('AgentSupply on the agent portal', () => {
+  beforeEach(() => {
+    setListViewport(true)
+    setActivePinia(createPinia())
+    localStorage.clear()
+    document.body.innerHTML = '<div id="app-filter-actions"></div><div id="page-header-actions"></div>'
+    moduleDisabled.value = false
+    moduleLoading.value = false
+    vi.clearAllMocks()
+    mockSupplyResponses([orders[0]!, manualReviewOrder, completedOrder])
+    mockedApiPost.mockResolvedValue({ data: {} })
+    signInAsAgent()
+    setupAppStore()
+  })
+
+  afterEach(() => {
+    document.body.innerHTML = ''
+    vi.restoreAllMocks()
+  })
+
+  it('lists only his own orders through the agent API without owner actions', async () => {
+    const wrapper = await mountAgentSupply()
+
+    expect(mockedApiGet).toHaveBeenCalledWith('/agent/supply/orders', { params: { app_id: 'app-1' } })
+    expect(mockedApiGet).not.toHaveBeenCalledWith('agents/supply', expect.anything())
+    const rows = wrapper.findAll('[data-testid="agent-supply-desktop-row"]')
+    expect(rows).toHaveLength(3)
+    for (const row of rows) {
+      expect(row.get('[data-testid="agent-supply-desktop-actions"]').findAll('button').map(button => button.attributes('aria-label'))).toEqual(['查看详情'])
+    }
+  })
+
+  it('fetches the redeemable card numbers of a processed order each time he asks', async () => {
+    mockedApiPost.mockResolvedValue({ data: { batch_id: 'batch-done', codes: ['CARD-A', 'CARD-B'], count: 2 } })
+    const wrapper = await mountAgentSupply()
+
+    await wrapper.findAll('button[aria-label="查看详情"]')[2]!.trigger('click')
+    await flushPromises()
+    expect(mockedApiGet).toHaveBeenCalledWith('/agent/supply/orders/SUP-20260517-DONE')
+
+    await wrapper.get('[data-testid="supply-order-view-batch"]').trigger('click')
+    expect(routerPush).toHaveBeenCalledWith({ path: '/agent-portal/cards', query: { batch: 'batch-done' } })
+
+    await wrapper.get('[data-testid="supply-order-fetch-codes"]').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPost).toHaveBeenCalledTimes(1)
+    expect(mockedApiPost).toHaveBeenCalledWith('/agent/supply/orders/SUP-20260517-DONE/codes')
+    const dialog = wrapper.get('[data-testid="supply-order-codes-dialog"]')
+    expect(dialog.get('[data-testid="supply-order-codes-summary"]').text()).toContain('还能兑换 2 张')
+    expect(dialog.findAll('[data-testid="supply-order-codes-list"] li').map(item => item.text())).toEqual(['CARD-A', 'CARD-B'])
+    expect(dialog.find('[data-testid="supply-order-codes-copy"]').exists()).toBe(true)
+    expect(dialog.find('[data-testid="supply-order-codes-download"]').exists()).toBe(true)
+
+    await dialog.get('[data-testid="supply-order-codes-done"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="supply-order-codes-dialog"]').exists()).toBe(false)
+
+    await wrapper.get('[data-testid="supply-order-fetch-codes"]').trigger('click')
+    await flushPromises()
+    expect(mockedApiPost).toHaveBeenCalledTimes(2)
+  })
+
+  it('says when no card is left to fetch and retries after an error', async () => {
+    mockedApiPost
+      .mockRejectedValueOnce({ response: { status: 500, data: { error: '取卡号失败，请稍后再试' } } })
+      .mockResolvedValueOnce({ data: { batch_id: 'batch-done', codes: [], count: 0 } })
+    const wrapper = await mountAgentSupply()
+
+    await wrapper.findAll('button[aria-label="查看详情"]')[2]!.trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-testid="supply-order-fetch-codes"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="supply-order-codes-error"]').text()).toContain('取卡号失败，请稍后再试')
+    await wrapper.get('[data-testid="supply-order-codes-retry"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="supply-order-codes-empty"]').text()).toContain('没有还能兑换的卡')
+    expect(wrapper.find('[data-testid="supply-order-codes-copy"]').exists()).toBe(false)
+  })
+
+  it('offers neither batch nor numbers before the order is processed', async () => {
+    const wrapper = await mountAgentSupply()
+
+    await wrapper.findAll('button[aria-label="查看详情"]')[0]!.trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('订单详情')
+    expect(wrapper.find('[data-testid="supply-order-cards"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="supply-order-fetch-codes"]').exists()).toBe(false)
+  })
+
+  it('creates his own supply order with only a product to pick', async () => {
+    const wrapper = await mountAgentSupply()
+
+    headerButtonByText('新建').click()
+    await flushPromises()
+
+    expect(mockedApiGet).toHaveBeenCalledWith('/agent/products', { params: { app_id: 'app-1' } })
+    expect(mockedApiGet).not.toHaveBeenCalledWith('agents', expect.anything())
+    const dialog = wrapper.get('[data-testid="agent-supply-create-dialog"]')
+    expect(dialog.find('#agent-supply-order-agent-label').exists()).toBe(false)
+    expect(dialog.text()).not.toContain('下架商品')
+
+    await buttonByText(wrapper, '月度会员').trigger('click')
+    await wrapper.get('#agent-supply-order-quantity').setValue('5')
+    await exactButtonByText(wrapper, '创建订单').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPost).toHaveBeenCalledWith('/agent/supply/orders', {
+      app_id: 'app-1',
+      product_id: 'product-1',
+      quantity: 5,
+      remark: ''
+    })
+    expect(toast.success).toHaveBeenCalledWith('供货订单已创建')
   })
 })

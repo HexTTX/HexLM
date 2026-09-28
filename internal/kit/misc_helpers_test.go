@@ -27,10 +27,10 @@ import (
 )
 
 func TestAgentWriteRateLimitRegistry(t *testing.T) {
-	limit, ok := AgentWriteRateLimitFor("agent.card.create")
+	limit, ok := AgentWriteRateLimitFor("agent.card.issue_trial")
 	require.True(t, ok)
-	require.Equal(t, 3*time.Second, limit.Interval)
-	require.Equal(t, 40, limit.Burst)
+	require.Equal(t, 10*time.Second, limit.Interval)
+	require.Equal(t, 10, limit.Burst)
 
 	_, ok = AgentWriteRateLimitFor("agent.card.unknown")
 	require.False(t, ok)

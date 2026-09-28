@@ -77,7 +77,7 @@
       ],
       "path": "/api/v1/agents",
       "request_payload_mode": "plain",
-      "response": "{\"total\":1,\"items\":[{\"id\":\"agent_001\",\"name\":\"华东总代\",\"contact\":\"张三\",\"phone\":\"13800000000\",\"email\":\"agent@example.com\",\"level\":\"gold\",\"status\":\"active\",\"discount_rate\":85,\"balance\":5200,\"total_sales\":18800,\"total_orders\":36,\"commission_rate\":12,\"authorized_apps\":[\"app_001\"],\"last_active_at\":\"2026-04-21T10:00:00Z\",\"user_id\":\"admin_001\",\"username\":\"east-agent\",\"remark\":\"主渠道代理\",\"created_at\":\"2026-04-21T09:00:00Z\",\"updated_at\":\"2026-04-21T10:00:00Z\"}]}",
+      "response": "{\"total\":1,\"items\":[{\"id\":\"agent_001\",\"name\":\"华东总代\",\"contact\":\"张三\",\"phone\":\"13800000000\",\"email\":\"agent@example.com\",\"level\":\"gold\",\"status\":\"active\",\"discount_rate\":85,\"balance\":5200,\"total_sales\":18800,\"total_orders\":36,\"commission_rate\":12,\"authorized_apps\":[\"app_001\"],\"granted_cfg\":[\"UserPwdReset\"],\"last_active_at\":\"2026-04-21T10:00:00Z\",\"user_id\":\"admin_001\",\"username\":\"east-agent\",\"remark\":\"主渠道代理\",\"created_at\":\"2026-04-21T09:00:00Z\",\"updated_at\":\"2026-04-21T10:00:00Z\"}]}",
       "response_payload_mode": "plain",
       "response_schema": [
         {
@@ -87,6 +87,13 @@
               "desc": "已授权应用列表",
               "help": "代理可经营的应用 ID 集合，供货操作必须在此范围内。",
               "name": "authorized_apps",
+              "required": true,
+              "type": "array"
+            },
+            {
+              "desc": "委托权限",
+              "help": "会长放给代理代做的能力格：UserPwdReset 重置口令、DogSwap 挂失补发；空数组表示都没开。",
+              "name": "granted_cfg",
               "required": true,
               "type": "array"
             },
@@ -579,13 +586,20 @@
       ],
       "path": "/api/v1/agents/:id",
       "request_payload_mode": "plain",
-      "response": "{\"id\":\"agent_001\",\"name\":\"华东总代\",\"contact\":\"张三\",\"phone\":\"13800000000\",\"email\":\"agent@example.com\",\"level\":\"gold\",\"status\":\"active\",\"discount_rate\":85,\"balance\":5200,\"total_sales\":18800,\"total_orders\":36,\"commission_rate\":12,\"authorized_apps\":[\"app_001\"],\"last_active_at\":\"2026-04-21T10:00:00Z\",\"user_id\":\"admin_001\",\"username\":\"east-agent\",\"remark\":\"主渠道代理\",\"created_at\":\"2026-04-21T09:00:00Z\",\"updated_at\":\"2026-04-21T10:00:00Z\"}",
+      "response": "{\"id\":\"agent_001\",\"name\":\"华东总代\",\"contact\":\"张三\",\"phone\":\"13800000000\",\"email\":\"agent@example.com\",\"level\":\"gold\",\"status\":\"active\",\"discount_rate\":85,\"balance\":5200,\"total_sales\":18800,\"total_orders\":36,\"commission_rate\":12,\"authorized_apps\":[\"app_001\"],\"granted_cfg\":[\"UserPwdReset\"],\"last_active_at\":\"2026-04-21T10:00:00Z\",\"user_id\":\"admin_001\",\"username\":\"east-agent\",\"remark\":\"主渠道代理\",\"created_at\":\"2026-04-21T09:00:00Z\",\"updated_at\":\"2026-04-21T10:00:00Z\"}",
       "response_payload_mode": "plain",
       "response_schema": [
         {
           "desc": "已授权应用",
           "help": "获取单个代理商接口中的已授权应用。根据代理商 ID 获取详情",
           "name": "authorized_apps",
+          "required": true,
+          "type": "array"
+        },
+        {
+          "desc": "委托权限",
+          "help": "获取单个代理商接口中的委托权限：UserPwdReset 重置口令、DogSwap 挂失补发；空数组表示都没开。",
+          "name": "granted_cfg",
           "required": true,
           "type": "array"
         },
@@ -824,6 +838,16 @@
           "type": "array"
         },
         {
+          "desc": "委托权限，可选 UserPwdReset、DogSwap；不传或空数组表示都不开",
+          "help": "创建代理商接口中的请求字段：委托权限，可选 UserPwdReset、DogSwap；不传或空数组表示都不开。其他取值回 400。",
+          "location": "body",
+          "name": "granted_cfg",
+          "required": false,
+          "requirement": "optional",
+          "schema": "array",
+          "type": "array"
+        },
+        {
           "desc": "代理登录账号",
           "help": "创建代理商接口中的请求字段：代理登录账号。",
           "location": "body",
@@ -861,13 +885,20 @@
       ],
       "path": "/api/v1/agents",
       "request_payload_mode": "plain",
-      "response": "{\"id\":\"agent_001\",\"name\":\"华东总代\",\"contact\":\"张三\",\"phone\":\"13800000000\",\"email\":\"agent@example.com\",\"level\":\"gold\",\"status\":\"pending\",\"discount_rate\":85,\"balance\":0,\"total_sales\":0,\"total_orders\":0,\"commission_rate\":12,\"authorized_apps\":[\"app_001\"],\"last_active_at\":null,\"user_id\":\"admin_001\",\"username\":\"east-agent\",\"remark\":\"主渠道代理\",\"created_at\":\"2026-04-21T10:00:00Z\",\"updated_at\":\"2026-04-21T10:00:00Z\"}",
+      "response": "{\"id\":\"agent_001\",\"name\":\"华东总代\",\"contact\":\"张三\",\"phone\":\"13800000000\",\"email\":\"agent@example.com\",\"level\":\"gold\",\"status\":\"pending\",\"discount_rate\":85,\"balance\":0,\"total_sales\":0,\"total_orders\":0,\"commission_rate\":12,\"authorized_apps\":[\"app_001\"],\"granted_cfg\":[],\"last_active_at\":null,\"user_id\":\"admin_001\",\"username\":\"east-agent\",\"remark\":\"主渠道代理\",\"created_at\":\"2026-04-21T10:00:00Z\",\"updated_at\":\"2026-04-21T10:00:00Z\"}",
       "response_payload_mode": "plain",
       "response_schema": [
         {
           "desc": "已授权应用",
           "help": "创建代理商接口中的已授权应用。创建代理商并初始化登录账号，未传 level 时默认 bronze，未传 status 时默认 pending",
           "name": "authorized_apps",
+          "required": true,
+          "type": "array"
+        },
+        {
+          "desc": "委托权限",
+          "help": "创建代理商接口中的委托权限：UserPwdReset 重置口令、DogSwap 挂失补发；空数组表示都没开。",
+          "name": "granted_cfg",
           "required": true,
           "type": "array"
         },
@@ -1116,6 +1147,16 @@
           "type": "array"
         },
         {
+          "desc": "新的委托权限，可选 UserPwdReset、DogSwap；空数组关闭全部，不传则不改",
+          "help": "更新代理商接口中的请求字段：新的委托权限，可选 UserPwdReset、DogSwap；空数组关闭全部，不传则不改。其他取值回 400。",
+          "location": "body",
+          "name": "granted_cfg",
+          "required": false,
+          "requirement": "optional",
+          "schema": "array",
+          "type": "array"
+        },
+        {
           "desc": "新的登录账号",
           "help": "更新代理商接口中的请求字段：新的登录账号。",
           "location": "body",
@@ -1153,13 +1194,20 @@
       ],
       "path": "/api/v1/agents/:id",
       "request_payload_mode": "plain",
-      "response": "{\"id\":\"agent_001\",\"name\":\"华东总代\",\"contact\":\"李四\",\"phone\":\"13800000000\",\"email\":\"agent@example.com\",\"level\":\"gold\",\"status\":\"active\",\"discount_rate\":82,\"balance\":5200,\"total_sales\":18800,\"total_orders\":36,\"commission_rate\":12,\"authorized_apps\":[\"app_001\",\"app_002\"],\"last_active_at\":\"2026-04-21T10:00:00Z\",\"user_id\":\"admin_001\",\"username\":\"east-agent\",\"remark\":\"核心代理\",\"created_at\":\"2026-04-21T09:00:00Z\",\"updated_at\":\"2026-04-21T10:15:00Z\"}",
+      "response": "{\"id\":\"agent_001\",\"name\":\"华东总代\",\"contact\":\"李四\",\"phone\":\"13800000000\",\"email\":\"agent@example.com\",\"level\":\"gold\",\"status\":\"active\",\"discount_rate\":82,\"balance\":5200,\"total_sales\":18800,\"total_orders\":36,\"commission_rate\":12,\"authorized_apps\":[\"app_001\",\"app_002\"],\"granted_cfg\":[\"UserPwdReset\",\"DogSwap\"],\"last_active_at\":\"2026-04-21T10:00:00Z\",\"user_id\":\"admin_001\",\"username\":\"east-agent\",\"remark\":\"核心代理\",\"created_at\":\"2026-04-21T09:00:00Z\",\"updated_at\":\"2026-04-21T10:15:00Z\"}",
       "response_payload_mode": "plain",
       "response_schema": [
         {
           "desc": "已授权应用",
           "help": "更新代理商接口中的已授权应用。局部更新代理商资料、授权应用和登录信息",
           "name": "authorized_apps",
+          "required": true,
+          "type": "array"
+        },
+        {
+          "desc": "委托权限",
+          "help": "更新代理商接口中的委托权限：UserPwdReset 重置口令、DogSwap 挂失补发；空数组表示都没开。",
+          "name": "granted_cfg",
           "required": true,
           "type": "array"
         },

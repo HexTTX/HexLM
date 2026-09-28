@@ -19,7 +19,6 @@ package services
 import (
 	"context"
 	"errors"
-	"time"
 
 	"hexlm/database/models"
 	"hexlm/internal/kit"
@@ -88,12 +87,6 @@ func NewAgentPortalOrderService(db ...*gorm.DB) *AgentPortalOrderService {
 	return &AgentPortalOrderService{db: selectedDB}
 }
 
-// AttachLiveCards fills each supply order with the numbers of its cards that can still be
-// redeemed. The agent bought them, so this is their order page.
-func (s *AgentPortalOrderService) AttachLiveCards(orders []models.SupplyOrder, now time.Time) error {
-	return attachLiveSupplyCards(s.db, orders, now)
-}
-
 // WithContext returns an immutable request-scoped service instance.
 func (s *AgentPortalOrderService) WithContext(ctx context.Context) *AgentPortalOrderService {
 	if ctx == nil {
@@ -129,12 +122,43 @@ func (s *AgentPortalOrderService) ListProducts(agent *models.Agent, appID, keywo
 	if err := query.Order("sort_order ASC, created_at DESC").Find(&products).Error; err != nil {
 		return nil, err
 	}
+	// A product's sold count covers the whole line; the agent sees only how many he was supplied.
+	supplied, err := s.suppliedQuantities(agent, appID)
+	if err != nil {
+		return nil, err
+	}
+	for i := range products {
+		products[i].Sold = int(supplied[products[i].ProductID])
+	}
 	return products, nil
 }
 
-// GetProductStats 获取代理商品统计。
-func (s *AgentPortalOrderService) GetProductStats(appID string) (AgentPortalProductStats, error) {
+// suppliedQuantities sums the agent's own completed supply orders on the line by product.
+func (s *AgentPortalOrderService) suppliedQuantities(agent *models.Agent, appID string) (map[string]int64, error) {
+	var rows []struct {
+		ProductID string
+		Quantity  int64
+	}
+	if err := s.supplyOrderBaseQuery(agent.UserID, agent.AgentID, []string{appID}).
+		Where("status = ?", models.SupplyOrderStatusCompleted).
+		Select("product_id, COALESCE(SUM(quantity), 0) AS quantity").
+		Group("product_id").
+		Scan(&rows).Error; err != nil {
+		return nil, err
+	}
+	supplied := make(map[string]int64, len(rows))
+	for _, row := range rows {
+		supplied[row.ProductID] = row.Quantity
+	}
+	return supplied, nil
+}
+
+// GetProductStats 获取代理商品统计：商品数按这条线的商品目录算，销量与销售额只算这个游商自己已完成的供货单。
+func (s *AgentPortalOrderService) GetProductStats(agent *models.Agent, appID string) (AgentPortalProductStats, error) {
 	var stats AgentPortalProductStats
+	if agent == nil {
+		return stats, ErrAgentPortalOrderAppUnauthorized
+	}
 	productCounts := []*int64{&stats.Total, &stats.Active, &stats.Inactive, &stats.Soldout}
 	statuses := []string{"", models.ProductStatusActive, models.ProductStatusInactive, models.ProductStatusSoldout}
 	for index, status := range statuses {
@@ -150,8 +174,8 @@ func (s *AgentPortalOrderService) GetProductStats(appID string) (AgentPortalProd
 		TotalSold    int64
 		TotalRevenue float64
 	}
-	if err := s.db.Model(&models.SupplyOrder{}).
-		Where("app_id = ? AND status = ?", appID, models.SupplyOrderStatusCompleted).
+	if err := s.supplyOrderBaseQuery(agent.UserID, agent.AgentID, []string{appID}).
+		Where("status = ?", models.SupplyOrderStatusCompleted).
 		Select("COALESCE(SUM(quantity), 0) AS total_sold, COALESCE(SUM(total_price), 0) AS total_revenue").
 		Scan(&sales).Error; err != nil {
 		return stats, err

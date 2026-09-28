@@ -31,8 +31,6 @@ func TestAPI018StatsRejectDatabaseFailures(t *testing.T) {
 		handler gin.HandlerFunc
 		setup   func(*gin.Context, *agentPortalCardsTestEnv)
 	}{
-		{"admin audit", GetAgentAuditStats, func(c *gin.Context, env *agentPortalCardsTestEnv) { c.Set("user_id", env.agent.UserID) }},
-		{"portal audit", GetAgentAuditStatsPortal, func(c *gin.Context, env *agentPortalCardsTestEnv) { c.Set("agent", &env.agent) }},
 		{"portal sales", GetAgentSalesStats, func(c *gin.Context, env *agentPortalCardsTestEnv) { c.Set("agent", &env.agent) }},
 		{"portal balance", GetAgentBalanceStats, func(c *gin.Context, env *agentPortalCardsTestEnv) { c.Set("agent", &env.agent) }},
 		{"portal product", GetAgentProductStats, func(c *gin.Context, env *agentPortalCardsTestEnv) { c.Set("agent", &env.agent) }},

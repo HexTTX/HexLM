@@ -124,8 +124,8 @@ export function getAdminRouteLoader(path: string): LazyComponent | undefined {
 // 路由组件映射 - 代理商（复用后台组件）
 const agentComponentMap: Record<string, LazyComponent> = {
   '/agent-portal/dashboard': () => import('@/views/dashboard/DashboardOverview.vue'),
-  '/agent-portal/users': () => import('@/views/license/UserList.vue'),
-  '/agent-portal/cards': () => import('@/views/license/CardList.vue'),
+  '/agent-portal/users': () => import('@/views/license/EndUserList.vue'),
+  '/agent-portal/cards': () => import('@/views/license/CardBatchList.vue'),
   '/agent-portal/products': () => import('@/views/market/ProductList.vue'),
   '/agent-portal/supply': () => import('@/views/agent/AgentSupply.vue'),
   '/agent-portal/sales': () => import('@/views/audit/SalesFlow.vue'),
@@ -175,7 +175,8 @@ function appendMenuRoutes(
         component: components[sub.path] ?? PlaceholderComponent,
         meta: {
           title: sub.title,
-          ...(agentRoute ? { isAgent: true } : { preserveQueryState: sub.preserveQueryState }),
+          ...(agentRoute ? { isAgent: true } : {}),
+          preserveQueryState: sub.preserveQueryState,
         },
       });
     }

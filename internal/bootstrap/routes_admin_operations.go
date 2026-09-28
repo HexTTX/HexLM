@@ -67,14 +67,8 @@ func registerAdminOperationsRoutes(adminAPI *gin.RouterGroup) {
 			supply.DELETE("/:id", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.DeleteSupplyOrder)
 		}
 
-		audit := agents.Group("/audit")
-		{
-			audit.GET("", api.GetAgentAuditRecords)
-			audit.GET(adminOperationsStatsPath, api.GetAgentAuditStats)
-			audit.GET("/:id", api.GetAgentAuditRecord)
-			audit.POST("/sync", middleware.GlobalRateLimitMiddleware(10*time.Second, 5), api.SyncAuditRecordStatus)
-			audit.GET("/export", api.ExportAgentAuditRecords)
-		}
+		// 提卡审计：游商在供货订单里取卡号的记录
+		agents.GET("/audit", api.GetCardFetchRecords)
 	}
 
 	// 公告管理

@@ -27,7 +27,6 @@ const (
 	serviceAppIDsStatusScope         = "app_id IN ? AND status = ?"
 	serviceUserIDScope               = "user_id = ?"
 	serviceUserIDsScope              = "user_id IN ?"
-	serviceUserIDsAgentScope         = "user_id IN ? AND agent_id = ?"
 	serviceUserIDsStatusScope        = "user_id IN ? AND status = ?"
 	serviceSessionIDScope            = "session_id = ?"
 	serviceCreatedAtDescOrder        = "created_at DESC"

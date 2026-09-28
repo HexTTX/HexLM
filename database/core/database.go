@@ -500,6 +500,7 @@ func databaseSchemaModels() []interface{} {
 		&models.EnforcementRecord{},
 		&models.RedeemCode{},
 		&models.CoinSpend{},
+		&models.CardFetchRecord{},
 		&models.OutboxTask{},
 		&models.QueueTask{},
 		&models.OperationLog{},

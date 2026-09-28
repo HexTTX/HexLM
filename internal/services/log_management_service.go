@@ -216,7 +216,10 @@ func (s *LogManagementService) CreateOperationLog(log *models.OperationLog) erro
 
 func (s *LogManagementService) ListOperationLogs(userID string, filters OperationLogFilters, page, pageSize int) (*OperationLogListResult, error) {
 	page, pageSize = normalizeLogPage(page, pageSize)
-	query := s.db.Model(&models.OperationLog{}).Where(serviceUserIDScope, userID)
+	// An owner also sees what his agents did (agent portal writes and MCP calls, whose operator
+	// is the agent), deleted agents included; other owners' agents never match.
+	ownAgents := s.db.Unscoped().Model(&models.Agent{}).Select("agent_id").Where(serviceUserIDScope, userID)
+	query := s.db.Model(&models.OperationLog{}).Where("user_id = ? OR user_id IN (?)", userID, ownAgents)
 	query = applyOperationLogFilters(query, filters)
 	query = applyLogDateRange(query, filters.StartDate, filters.EndDate)
 
@@ -350,6 +353,18 @@ func newOperationLogDTOs(db *gorm.DB, logs []models.OperationLog) ([]OperationLo
 		}
 	}
 
+	// An operator missing from the console accounts is an agent: show the agent's name as agent.
+	agentByID := make(map[string]models.Agent)
+	if missing := missingOperatorIDs(operatorIDs, operatorByID); len(missing) > 0 {
+		var agents []models.Agent
+		if err := db.Unscoped().Select("agent_id", "name", "username").Where("agent_id IN ?", missing).Find(&agents).Error; err != nil {
+			return nil, err
+		}
+		for _, agent := range agents {
+			agentByID[agent.AgentID] = agent
+		}
+	}
+
 	for _, log := range logs {
 		metadata := ResolveIPDisplayMetadata(log.IP)
 		item := OperationLogDTO{
@@ -361,10 +376,24 @@ func newOperationLogDTOs(db *gorm.DB, logs []models.OperationLog) ([]OperationLo
 			item.OperatorUsername = operator.Username
 			item.OperatorDisplayName = operator.DisplayName
 			item.OperatorRole = operator.Role
+		} else if agent, ok := agentByID[log.UserID]; ok {
+			item.OperatorUsername = agent.Username
+			item.OperatorDisplayName = agent.Name
+			item.OperatorRole = models.UserRoleAgent
 		}
 		items = append(items, item)
 	}
 	return items, nil
+}
+
+func missingOperatorIDs(operatorIDs []string, found map[string]models.User) []string {
+	missing := make([]string, 0, len(operatorIDs))
+	for _, id := range operatorIDs {
+		if _, ok := found[id]; !ok {
+			missing = append(missing, id)
+		}
+	}
+	return missing
 }
 
 func newActivationLogDTOs(logs []models.ActivationLog) []ActivationLogDTO {

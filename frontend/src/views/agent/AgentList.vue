@@ -29,11 +29,12 @@ import { Label } from '@/components/ui/label';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import DialogHeaderRow from '@/components/DialogHeaderRow.vue';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Switch } from '@/components/ui/switch';
 import {
     Users, Plus, Edit, Trash2, Eye, MoreHorizontal, TrendingUp,
     ShoppingCart, Crown, Medal, Award, UserCheck, UserX,
     Lightbulb, HelpCircle, ChevronLeft, ChevronRight, Phone, Mail, Calendar, Package,
-    Check, RefreshCw, Loader2
+    Check, RefreshCw, Loader2, KeyRound
 } from 'lucide-vue-next';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, TooltipDropdownMenuTriggerButton } from '@/components/ui/dropdown-menu';
 import { cn } from '@/lib/utils';
@@ -44,8 +45,8 @@ import { useListViewport } from '@/composables/useListViewport';
 import { useAdminViewport } from '@/composables/useAdminViewport';
 import { useScrollbarContentAlignment } from '@/composables/useScrollbarContentAlignment';
 import { formatMoneyShort, formatDateTime } from '@/utils/formatters';
-import type { Agent, AgentStatus } from '@/types';
-import { agentLevelConfig, agentStatusConfig } from '@/types';
+import type { Agent, AgentGrant, AgentStatus } from '@/types';
+import { AGENT_GRANT_OPTIONS, agentLevelConfig, agentStatusConfig } from '@/types';
 import ModuleDisabledState from '@/components/ModuleDisabledState.vue';
 import ListLoadingState from '@/components/ListLoadingState.vue';
 import ListEmptyState from '@/components/ListEmptyState.vue';
@@ -273,7 +274,7 @@ const syncAndObserveAgentDesktopGrid = () => {
 
 const openEditDialog = (agent?: Agent) => {
     if (agent) {
-        editingAgent.value = { ...agent, password: '', authorized_apps: [...(agent.authorized_apps || [])] };
+        editingAgent.value = { ...agent, password: '', authorized_apps: [...(agent.authorized_apps || [])], granted_cfg: [...(agent.granted_cfg || [])] };
         isNewAgent.value = false;
     } else {
         editingAgent.value = {
@@ -287,7 +288,8 @@ const openEditDialog = (agent?: Agent) => {
             status: 'active',
             commission_rate: 3,
             balance: 0,
-            authorized_apps: []
+            authorized_apps: [],
+            granted_cfg: []
         };
         isNewAgent.value = true;
     }
@@ -310,6 +312,13 @@ const toggleAppAuth = (appId: string, checked: boolean | 'indeterminate') => {
             editingAgent.value.authorized_apps.splice(index, 1);
         }
     }
+};
+
+// 委托权限开关：默认关闭，保存时随代理商资料一起提交
+const hasGrant = (grant: AgentGrant) => editingAgent.value.granted_cfg?.includes(grant) ?? false;
+const setGrant = (grant: AgentGrant, enabled: boolean) => {
+    const current = (editingAgent.value.granted_cfg || []).filter(item => item !== grant);
+    editingAgent.value.granted_cfg = enabled ? [...current, grant] : current;
 };
 
 // 获取应用名称
@@ -353,6 +362,7 @@ const saveAgent = async () => {
         username: editingAgent.value.username?.trim(),
         password,
         authorized_apps: [...(editingAgent.value.authorized_apps || [])],
+        granted_cfg: AGENT_GRANT_OPTIONS.map(option => option.value).filter(hasGrant),
     };
 
     saving.value = true;
@@ -693,7 +703,7 @@ const showHelp = () => {
     <!-- 编辑代理商弹窗 -->
     <Dialog :open="editDialogOpen" @update:open="v => editDialogOpen = v">
         <DialogContent data-testid="agent-edit-dialog" :show-close="false" class="max-w-[620px] max-sm:grid-rows-[auto_minmax(0,1fr)_auto] max-sm:gap-3 max-sm:overflow-hidden max-sm:p-3 sm:max-w-[560px] sm:gap-2">
-            <DialogHeaderRow test-id="agent-edit" :icon="Users" :title="isNewAgent ? '添加代理商' : '编辑代理商'" description="设置代理商资料、登录账号和授权应用" class="pr-1" />
+            <DialogHeaderRow test-id="agent-edit" :icon="Users" :title="isNewAgent ? '添加代理商' : '编辑代理商'" description="设置代理商资料、账号、授权应用与委托权限" class="pr-1" />
             <div data-testid="agent-edit-scroll-area" class="max-h-[72vh] min-h-0 space-y-3 overflow-y-auto pr-1 max-sm:max-h-none max-sm:space-y-2 sm:max-h-[60vh] sm:space-y-0 sm:divide-y sm:divide-border/60 sm:border-y sm:border-border/60">
                 <div data-testid="agent-edit-basic-panel" class="rounded-lg border border-border/60 bg-muted/10 p-3 sm:rounded-none sm:border-0 sm:bg-transparent sm:px-0 sm:py-2">
                     <div data-testid="agent-edit-basic-fields" class="grid grid-cols-2 gap-2 sm:grid-cols-2">
@@ -791,6 +801,32 @@ const showHelp = () => {
                             <span class="min-w-0 truncate text-sm">{{ app.name }}</span>
                         </button>
                     </fieldset>
+                </div>
+
+                <div data-testid="agent-edit-grants-panel" class="rounded-lg border border-border/60 bg-muted/10 p-3 sm:rounded-none sm:border-0 sm:bg-transparent sm:px-0 sm:py-2">
+                    <div class="mb-3 flex items-center justify-between gap-2">
+                        <div id="agent-grants-label" class="flex items-center text-xs font-bold opacity-70 uppercase">
+                            <KeyRound class="mr-1.5 h-3.5 w-3.5" /> 委托权限
+                        </div>
+                        <span class="text-[11px] text-muted-foreground">开启后游商可以代做</span>
+                    </div>
+                    <div data-testid="agent-edit-grants" role="group" aria-labelledby="agent-grants-label" class="grid grid-cols-2 gap-2">
+                        <label
+                            v-for="grant in AGENT_GRANT_OPTIONS"
+                            :key="grant.value"
+                            :for="`agent-grant-${grant.value}`"
+                            :data-testid="`agent-grant-row-${grant.value}`"
+                            class="flex h-9 min-w-0 cursor-pointer items-center justify-between gap-2 rounded-md border border-border/50 bg-background/70 px-3 sm:h-8"
+                        >
+                            <span class="min-w-0 truncate text-sm">{{ grant.label }}</span>
+                            <Switch
+                                :id="`agent-grant-${grant.value}`"
+                                :data-testid="`agent-grant-${grant.value}`"
+                                :model-value="hasGrant(grant.value)"
+                                @update:model-value="setGrant(grant.value, $event)"
+                            />
+                        </label>
+                    </div>
                 </div>
             </div>
             <DialogFooter data-testid="agent-edit-footer" class="shrink-0 max-sm:flex-row max-sm:justify-between max-sm:gap-3">

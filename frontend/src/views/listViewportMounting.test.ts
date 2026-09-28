@@ -39,7 +39,6 @@ const viewportListPages: ViewportListPage[] = [
   { path: 'agent/AgentList.vue' },
   { path: 'agent/AgentSupply.vue' },
   { path: 'agent/AgentLedger.vue', removesLegacyLedgerTable: true },
-  { path: 'agent/AgentAudit.vue' },
   { path: 'system/SystemAccountManagement.vue', query: "'(min-width: 768px)'" },
 ]
 

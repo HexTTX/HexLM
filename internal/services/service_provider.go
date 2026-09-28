@@ -117,6 +117,11 @@ func (p Provider) CardBatchAdmin() *CardBatchAdminService {
 	return NewCardBatchAdminService(p.DB())
 }
 
+// CardFetch creates the card fetch record reader with the provider DB.
+func (p Provider) CardFetch() *CardFetchService {
+	return NewCardFetchService(p.DB())
+}
+
 // TrialCards creates the trial card issuer with the provider DB.
 func (p Provider) TrialCards() *TrialCardService {
 	return NewTrialCardService(p.DB())

@@ -60,8 +60,8 @@ type SupplyOrder struct {
 	// 状态: pending, processing, completed, failed
 	Status string `gorm:"index:idx_supply_orders_user_agent_app_status,priority:4;size:20;default:'pending'" json:"status"`
 
-	// 生成的卡密 (JSON 数组)
-	Cards StringArray `gorm:"type:text" json:"cards"`
+	// 旧流程存过的卡密 (JSON 数组)，列随 C6 删除；卡号不再出现在任何供货单响应里，由游商按单取卡号
+	Cards StringArray `gorm:"type:text" json:"-"`
 
 	// 完成时间
 	CompletedAt *time.Time `json:"completed_at"`

@@ -90,8 +90,12 @@ func TestAgentPortalOrderServiceGetProductStats(t *testing.T) {
 	}
 	require.NoError(t, db.Create(&models.SupplyOrder{OrderNo: "SUP-STATS-1", UserID: "owner-1", AgentID: "agent-1", AppID: "app-1", ProductID: "product-active", Quantity: 2, TotalPrice: 18, Status: models.SupplyOrderStatusCompleted}).Error)
 	require.NoError(t, db.Create(&models.SupplyOrder{OrderNo: "SUP-STATS-2", UserID: "owner-1", AgentID: "agent-1", AppID: "app-1", ProductID: "product-inactive", Quantity: 3, TotalPrice: 27, Status: models.SupplyOrderStatusPending}).Error)
+	// Another agent's completed volume on the same line never counts toward agent-1's figures.
+	require.NoError(t, db.Create(&models.SupplyOrder{OrderNo: "SUP-STATS-OTHER", UserID: "owner-1", AgentID: "agent-2", AppID: "app-1", ProductID: "product-active", Quantity: 50, TotalPrice: 450, Status: models.SupplyOrderStatusCompleted}).Error)
+	require.NoError(t, db.Create(&models.SupplyOrder{OrderNo: "SUP-STATS-LINE-2", UserID: "owner-1", AgentID: "agent-1", AppID: "app-2", ProductID: "product-other", Quantity: 7, TotalPrice: 63, Status: models.SupplyOrderStatusCompleted}).Error)
+	agent := &models.Agent{AgentID: "agent-1", UserID: "owner-1", AuthorizedApps: models.StringArray{"app-1"}}
 
-	stats, err := service.GetProductStats("app-1")
+	stats, err := service.GetProductStats(agent, "app-1")
 	require.NoError(t, err)
 	require.Equal(t, int64(3), stats.Total)
 	require.Equal(t, int64(1), stats.Active)
@@ -99,6 +103,41 @@ func TestAgentPortalOrderServiceGetProductStats(t *testing.T) {
 	require.Equal(t, int64(1), stats.Soldout)
 	require.Equal(t, int64(2), stats.TotalSold)
 	require.Equal(t, 18.0, stats.TotalRevenue)
+
+	other, err := service.GetProductStats(&models.Agent{AgentID: "agent-2", UserID: "owner-1"}, "app-1")
+	require.NoError(t, err)
+	require.Equal(t, int64(50), other.TotalSold)
+	require.Equal(t, 450.0, other.TotalRevenue)
+
+	_, err = service.GetProductStats(nil, "app-1")
+	require.ErrorIs(t, err, ErrAgentPortalOrderAppUnauthorized)
+}
+
+func TestAgentPortalOrderServiceListProductsShowsOnlyTheAgentsOwnSoldCount(t *testing.T) {
+	db := setupAgentPortalOrderServiceTestDB(t)
+	service := NewAgentPortalOrderService(db)
+	agent := &models.Agent{AgentID: "agent-1", UserID: "owner-1", AuthorizedApps: models.StringArray{"app-1"}}
+	require.NoError(t, db.Create(agent).Error)
+	require.NoError(t, db.Create(&models.App{AppID: "app-1", UserID: "owner-1", Name: "App", AgentEnabled: true, Status: "active"}).Error)
+	// The stored sold count is the whole line's shop sales; the agent must not see it.
+	require.NoError(t, db.Create(&models.Product{ProductID: "product-month", AppID: "app-1", Name: "Month", Type: models.ProductTypeTime, Price: 10, Status: models.ProductStatusActive, Sold: 900}).Error)
+	require.NoError(t, db.Create(&models.Product{ProductID: "product-year", AppID: "app-1", Name: "Year", Type: models.ProductTypeTime, Price: 10, Status: models.ProductStatusActive, Sold: 400}).Error)
+	for _, order := range []models.SupplyOrder{
+		{OrderNo: "SUP-SOLD-1", UserID: "owner-1", AgentID: "agent-1", AppID: "app-1", ProductID: "product-month", Quantity: 4, Status: models.SupplyOrderStatusCompleted},
+		{OrderNo: "SUP-SOLD-2", UserID: "owner-1", AgentID: "agent-1", AppID: "app-1", ProductID: "product-month", Quantity: 6, Status: models.SupplyOrderStatusCompleted},
+		{OrderNo: "SUP-SOLD-PENDING", UserID: "owner-1", AgentID: "agent-1", AppID: "app-1", ProductID: "product-year", Quantity: 3, Status: models.SupplyOrderStatusPending},
+		{OrderNo: "SUP-SOLD-OTHER", UserID: "owner-1", AgentID: "agent-2", AppID: "app-1", ProductID: "product-year", Quantity: 80, Status: models.SupplyOrderStatusCompleted},
+	} {
+		require.NoError(t, db.Create(&order).Error)
+	}
+
+	products, err := service.ListProducts(agent, "app-1", "")
+	require.NoError(t, err)
+	sold := map[string]int{}
+	for _, product := range products {
+		sold[product.ProductID] = product.Sold
+	}
+	require.Equal(t, map[string]int{"product-month": 10, "product-year": 0}, sold)
 }
 
 func TestAgentPortalOrderServiceListSupplyOrdersFiltersAndPaginates(t *testing.T) {

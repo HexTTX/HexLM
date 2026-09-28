@@ -180,7 +180,8 @@ func GetAgentStatsTrends(c *gin.Context) {
 		}
 	}
 
-	trends, err := serviceProvider().Dashboard().WithContext(c.Request.Context()).GetTrends(appIDs, period, time.Now())
+	// 只算他带来的客户的登录记录
+	trends, err := serviceProvider().Dashboard().WithContext(c.Request.Context()).GetAgentTrends(appIDs, agent.AgentID, period, time.Now())
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "趋势数据查询失败"})
 		return
@@ -274,7 +275,8 @@ func GetAgentRegionDistribution(c *gin.Context) {
 		return
 	}
 
-	result, err := serviceProvider().Dashboard().WithContext(c.Request.Context()).GetRegionDistribution(appIDs, period, scope, time.Now(), province)
+	// 只算他带来的客户的登录记录
+	result, err := serviceProvider().Dashboard().WithContext(c.Request.Context()).GetAgentRegionDistribution(appIDs, agent.AgentID, period, scope, time.Now(), province)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": dashboardRegionStatsLoadError})
 		return
@@ -327,7 +329,8 @@ func GetAgentUserStats(c *gin.Context) {
 		return
 	}
 
-	result, err := serviceProvider().Dashboard().WithContext(c.Request.Context()).GetUserStats(appIDs, period, time.Now())
+	// 只算他带来的客户：兑换过他那些批次里的卡的身份，与用户档案页同一口径
+	result, err := serviceProvider().Dashboard().WithContext(c.Request.Context()).GetAgentUserStats(appIDs, agent.AgentID, period, time.Now())
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": dashboardUserStatsLoadError})
 		return

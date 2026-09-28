@@ -35,6 +35,7 @@ func TestTableNames(t *testing.T) {
 		"IPBlacklist":                            {func() string { return (IPBlacklist{}).TableName() }, "ip_blacklist"},
 		"UserBlacklist":                          {func() string { return (UserBlacklist{}).TableName() }, "user_blacklist"},
 		"Card":                                   {func() string { return (Card{}).TableName() }, "cards"},
+		"CardFetchRecord":                        {func() string { return (CardFetchRecord{}).TableName() }, "card_fetch_records"},
 		"ChangePasswordLog":                      {func() string { return (ChangePasswordLog{}).TableName() }, "change_password_logs"},
 		"ClientConfigNonce":                      {func() string { return (ClientConfigNonce{}).TableName() }, "client_config_nonces"},
 		"CloudConfig":                            {func() string { return (CloudConfig{}).TableName() }, "cloud_configs"},

@@ -20,10 +20,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
-	"time"
 
 	"hexlm/database/models"
-	"hexlm/internal/services"
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
@@ -99,54 +97,4 @@ func TestSupplyOrderHandlersRejectInvalidLifecycleRequests(t *testing.T) {
 		require.False(t, validateProcessSupplyOrder(c, order))
 		require.Equal(t, http.StatusBadRequest, response.Code)
 	}
-}
-
-func TestSupplyOrderHandlersShowCardsOnlyWhileRedeemable(t *testing.T) {
-	db := setupSupplyOrderConflictAPITest(t)
-	ownerID := "supply-cards-owner"
-	appID := "supply-cards-app"
-	require.NoError(t, db.Create(&models.App{AppID: appID, UserID: ownerID, Name: "Cards"}).Error)
-	require.NoError(t, db.Create(&models.Agent{AgentID: "supply-cards-agent", UserID: ownerID, Name: "Cards Agent", Status: models.AgentStatusActive}).Error)
-	require.NoError(t, db.Create(&models.SupplyOrder{
-		OrderNo: "SUP-CARDS", UserID: ownerID, AppID: appID, AgentID: "supply-cards-agent", AgentName: "Cards Agent",
-		ProductType: models.ProductTypeTime, CardUsageType: models.CardUsageLogin, TimeValue: 43200, Quantity: 2, TotalPrice: 20,
-		Status: models.SupplyOrderStatusPending, SnapshotStatus: models.SupplyOrderSnapshotReady,
-	}).Error)
-	invoke := func(handler gin.HandlerFunc, method, path, id string) *httptest.ResponseRecorder {
-		return invokeJSONHandler(t, handler, method, path, nil, func(c *gin.Context, _ *http.Request) {
-			c.Set("user_id", ownerID)
-			if id != "" {
-				c.Params = gin.Params{{Key: "id", Value: id}}
-			}
-		})
-	}
-	cardsOf := func(body map[string]any) []string {
-		raw, _ := body["cards"].([]any)
-		cards := make([]string, len(raw))
-		for i, card := range raw {
-			cards[i] = card.(string)
-		}
-		return cards
-	}
-
-	response := invoke(ProcessSupplyOrder, http.MethodPost, "/supply/orders/SUP-CARDS/process", "SUP-CARDS")
-	require.Equal(t, http.StatusOK, response.Code)
-	issued := cardsOf(decodeJSONBody(t, response))
-	require.Len(t, issued, 2)
-
-	response = invoke(GetSupplyOrder, http.MethodGet, "/supply/orders/SUP-CARDS", "SUP-CARDS")
-	require.Equal(t, http.StatusOK, response.Code)
-	require.ElementsMatch(t, issued, cardsOf(decodeJSONBody(t, response)))
-
-	_, err := services.NewOrderRedeemCodeService(db).RevokeByCode(appID, issued[0], time.Now())
-	require.NoError(t, err)
-	response = invoke(GetSupplyOrders, http.MethodGet, "/supply/orders?app_id="+appID, "")
-	require.Equal(t, http.StatusOK, response.Code)
-	items := decodeJSONBody(t, response)["items"].([]any)
-	require.Len(t, items, 1)
-	require.Equal(t, []string{issued[1]}, cardsOf(items[0].(map[string]any)), "a revoked card is not shown again")
-
-	var stored models.SupplyOrder
-	require.NoError(t, db.Where("order_id = ?", "SUP-CARDS").Take(&stored).Error)
-	require.Empty(t, stored.Cards, "card numbers are never stored")
 }

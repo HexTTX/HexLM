@@ -42,7 +42,7 @@ func TestAdminAgentRoutesCoexistStaticAndParam(t *testing.T) {
 	require.True(t, routes[http.MethodGet+" /api/v1/agents/supply"], "/agents/supply static route must be registered")
 	require.True(t, routes[http.MethodGet+" /api/v1/agents/supply/:id"], "/agents/supply/:id param route must be registered")
 	require.True(t, routes[http.MethodGet+" /api/v1/agents/audit"], "/agents/audit static route must be registered")
-	require.True(t, routes[http.MethodGet+" /api/v1/agents/audit/:id"], "/agents/audit/:id param route must be registered")
+	require.False(t, routes[http.MethodGet+" /api/v1/agents/audit/:id"], "per-card audit records are gone")
 }
 
 func TestAdminRoutesHavePermissionMappings(t *testing.T) {

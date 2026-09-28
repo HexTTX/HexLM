@@ -60,7 +60,7 @@ func productStatsHandler(ctx context.Context, invocation ToolInvocation, request
 		return toolErrorResult(ErrToolAppNotAuthorized), nil
 	}
 
-	stats, err := mcpAgentPortalOrderService().WithContext(ctx).GetProductStats(appID)
+	stats, err := mcpAgentPortalOrderService().WithContext(ctx).GetProductStats(agent, appID)
 	if err != nil {
 		kit.Logger.Error("MCP 获取代理商品统计失败", zap.String("agent_id", agent.AgentID), zap.String("app_id", appID), zap.Error(err))
 		return toolErrorResult(ErrToolProductStatsUnavailable), nil

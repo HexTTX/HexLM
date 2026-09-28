@@ -357,7 +357,7 @@ describe('AgentLayout', () => {
     expect(routeLayer.classes()).toEqual(expect.arrayContaining([
       'absolute', 'inset-0', 'flex', 'min-h-0', 'flex-col'
     ]))
-    expect(source).toContain(':key="routeRecord.fullPath"')
+    expect(source).toContain(':key="routeRecord.meta?.preserveQueryState ? routeRecord.path : routeRecord.fullPath"')
   })
 
   it('navigates through agent sidebar parent items and child tabs', async () => {

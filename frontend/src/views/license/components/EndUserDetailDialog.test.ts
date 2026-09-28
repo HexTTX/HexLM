@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import EndUserDetailDialog from './EndUserDetailDialog.vue'
+import { agentEndUserPortal, type EndUserPortal } from './endUserPortal'
 import api from '@/lib/axios'
 import type { EndUserProfile } from '@/types/endUser'
 
@@ -47,6 +48,7 @@ vi.mock('@/components/ui/dialog', () => ({
     emits: ['update:open'],
     template: '<div v-if="open"><slot /></div>'
   },
+  DialogClose: { template: '<button type="button"><slot /></button>' },
   DialogContent: { name: 'DialogContent', template: '<div><slot /></div>' },
   DialogHeader: { template: '<div><slot /></div>' },
   DialogTitle: { template: '<h2><slot /></h2>' },
@@ -140,7 +142,7 @@ function mockResponses() {
 
 const mounted: Array<ReturnType<typeof mount>> = []
 
-async function mountDialog(props: { userId?: string; tab?: string } = {}) {
+async function mountDialog(props: { userId?: string; tab?: string; portal?: EndUserPortal } = {}) {
   const wrapper = mount(EndUserDetailDialog, { props: { userId: 'eu-1', ...props }, attachTo: document.body })
   mounted.push(wrapper)
   await flushPromises()
@@ -385,5 +387,76 @@ describe('EndUserDetailDialog', () => {
     await flushPromises()
 
     expect(wrapper.get('[data-testid="end-user-detail-name"]').text()).toBe('bravo')
+  })
+
+  describe('in the agent portal', () => {
+    // The agent's API answers under its own prefix with the same shapes.
+    function mockAgentResponses() {
+      mockedApiGet.mockImplementation(async (url: string) => {
+        const ownerUrl = url.replace(/^\/agent\/license\/users/, '/license/users')
+        if (!url.startsWith('/agent/') || !(ownerUrl in responses)) throw new Error(`Unexpected GET ${url}`)
+        return { data: JSON.parse(JSON.stringify(responses[ownerUrl])) }
+      })
+    }
+
+    it('shows only the three agent tabs and reads the agent API', async () => {
+      mockAgentResponses()
+      const wrapper = await mountDialog({ portal: agentEndUserPortal() })
+
+      expect(getCalls()).toEqual(['/agent/license/users/eu-1'])
+      const labels = wrapper.findAll('[data-testid^="end-user-detail-tab-"]').map(item => item.text().trim())
+      expect(labels).toEqual(['基本信息', '权益明细', '兑换记录'])
+      expect(wrapper.find('[data-tab="enforcements"]').exists()).toBe(true)
+      expect(wrapper.get('[data-tab="profile"]').text()).toContain('a***@example.com')
+    })
+
+    it('falls back to the first tab for a tab the agent does not have', async () => {
+      mockAgentResponses()
+      const wrapper = await mountDialog({ tab: 'sessions', portal: agentEndUserPortal() })
+
+      expect(wrapper.getComponent({ name: 'Tabs' }).props('modelValue')).toBe('profile')
+      expect(getCalls()).toEqual(['/agent/license/users/eu-1'])
+      wrapper.getComponent({ name: 'Tabs' }).vm.$emit('update:modelValue', 'enforcements')
+      expect(wrapper.emitted('update:tab')).toBeUndefined()
+    })
+
+    it('opens a redemption on the agent card page', async () => {
+      mockAgentResponses()
+      const wrapper = await mountDialog({ tab: 'redemptions', portal: agentEndUserPortal() })
+
+      expect(getCalls()).toEqual(['/agent/license/users/eu-1', '/agent/license/users/eu-1/redemptions'])
+      const redemption = wrapper.get('[data-testid="end-user-redemption"]')
+      expect(redemption.text()).toContain('ORD-1')
+      expect(redemption.attributes('role')).toBe('button')
+      await redemption.trigger('click')
+      expect(routerMocks.push).toHaveBeenCalledWith({ path: '/agent-portal/cards', query: { batch: 'order-1' } })
+    })
+
+    it('has no action menu without grants', async () => {
+      mockAgentResponses()
+      const wrapper = await mountDialog({ portal: agentEndUserPortal() })
+
+      expect(wrapper.find('[data-testid="end-user-action-trigger"]').exists()).toBe(false)
+      expect(wrapper.find('[data-testid="end-user-detail-close"]').exists()).toBe(true)
+    })
+
+    it('offers only the granted reset and posts it to the agent API', async () => {
+      mockAgentResponses()
+      mockedApiPost.mockResolvedValue({ data: {} })
+      const wrapper = await mountDialog({ portal: agentEndUserPortal(['UserPwdReset', 'DogSwap']) })
+
+      expect(wrapper.find('[data-testid="end-user-action-reset-password"]').exists()).toBe(true)
+      for (const hidden of ['hold', 'release', 'export', 'erase', 'report-lost-dog', 'detail']) {
+        expect(wrapper.find(`[data-testid="end-user-action-${hidden}"]`).exists()).toBe(false)
+      }
+      await wrapper.get('[data-testid="end-user-action-reset-password"]').trigger('click')
+      await wrapper.get('[data-testid="end-user-reset-password"]').setValue('Fresh-Horse-7')
+      await wrapper.get('[data-testid="end-user-reset-submit"]').trigger('click')
+      await flushPromises()
+
+      expect(mockedApiPost).toHaveBeenCalledWith('/agent/license/users/eu-1/reset-password', { new_password: 'Fresh-Horse-7' })
+      expect(wrapper.get('[data-testid="end-user-reset-result"]').text()).toContain('Fresh-Horse-7')
+      expect(getCalls().filter(url => url === '/agent/license/users/eu-1')).toHaveLength(2)
+    })
   })
 })

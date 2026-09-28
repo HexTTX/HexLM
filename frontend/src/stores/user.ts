@@ -23,6 +23,8 @@ export interface UserInfo {
   role: string;
   email?: string;
   force_password_change?: boolean;
+  // 游商的委托权限（能力格名称），只在游商登录时有
+  granted_cfg?: string[];
 }
 
 export const useUserStore = defineStore('user', () => {

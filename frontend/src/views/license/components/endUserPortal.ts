@@ -1,0 +1,69 @@
+import { computed, type ComputedRef } from 'vue';
+import { useUserStore } from '@/stores/user';
+import type { AgentGrant } from '@/types/agent';
+
+export type EndUserDetailTab = 'profile' | 'rights' | 'redemptions' | 'enforcements' | 'sessions';
+
+/**
+ * What the user profile page offers where it is mounted: the owner's console or an agent's portal.
+ * The server enforces the same limits; these flags only keep unusable actions off the screen.
+ */
+export interface EndUserPortal {
+    agent: boolean;
+    /** Base path of the identity API, without a trailing slash. */
+    apiBase: string;
+    create: boolean;
+    resetPassword: boolean;
+    reportLostDog: boolean;
+    hold: boolean;
+    exportData: boolean;
+    erase: boolean;
+    /** The detail dialog's tabs, in order. */
+    tabs: readonly EndUserDetailTab[];
+    /** The card page a redemption row opens its batch on. */
+    cardsPath: string;
+}
+
+export const OWNER_END_USER_PORTAL: EndUserPortal = Object.freeze<EndUserPortal>({
+    agent: false,
+    apiBase: '/license/users',
+    create: true,
+    resetPassword: true,
+    reportLostDog: true,
+    hold: true,
+    exportData: true,
+    erase: true,
+    tabs: ['profile', 'rights', 'redemptions', 'enforcements', 'sessions'],
+    cardsPath: '/license/cards',
+});
+
+const AGENT_TABS: readonly EndUserDetailTab[] = ['profile', 'rights', 'redemptions'];
+
+/**
+ * The agent's view: read-only apart from the writes the owner granted. Enforcement records and
+ * sessions stay with the owner; redemptions open the batch on the agent's own card page.
+ */
+export function agentEndUserPortal(grants: readonly string[] = []): EndUserPortal {
+    const granted = (grant: AgentGrant) => grants.includes(grant);
+    return {
+        agent: true,
+        apiBase: '/agent/license/users',
+        create: false,
+        resetPassword: granted('UserPwdReset'),
+        reportLostDog: granted('DogSwap'),
+        hold: false,
+        exportData: false,
+        erase: false,
+        tabs: AGENT_TABS,
+        cardsPath: '/agent-portal/cards',
+    };
+}
+
+/** The portal of whoever is signed in: agents get their own view with their grants. */
+export function useEndUserPortal(): ComputedRef<EndUserPortal> {
+    const userStore = useUserStore();
+    return computed(() => {
+        const user = userStore.user;
+        return user?.role === 'agent' ? agentEndUserPortal(user.granted_cfg ?? []) : OWNER_END_USER_PORTAL;
+    });
+}

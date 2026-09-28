@@ -39,7 +39,10 @@ var ErrEndUserFilterInvalid = errors.New("invalid end user filter")
 
 // EndUserListFilter selects a page of identities across the given lines.
 type EndUserListFilter struct {
-	AppIDs   []string
+	AppIDs []string
+	// AgentID narrows the page to the customers of one agent, for the agent portal: the identities
+	// that redeemed a card from one of the agent's batches on these lines.
+	AgentID  string
 	Status   string
 	Mode     string
 	Field    string
@@ -218,6 +221,9 @@ func (s *EndUserAdminService) listQuery(filter EndUserListFilter) (*gorm.DB, err
 		Joins("JOIN entitlements ON entitlements.end_user_id = end_users.end_user_id").
 		Joins("JOIN credentials ON credentials.end_user_id = end_users.end_user_id").
 		Where("end_users.app_id IN ?", filter.AppIDs)
+	if filter.AgentID != "" {
+		query = query.Where("end_users.end_user_id IN (?)", agentCustomersQuery(s.db, filter.AppIDs, filter.AgentID).Select("redeemed_by_end_user_id"))
+	}
 	switch filter.Mode {
 	case "":
 	case models.EndUserModeAccount, models.EndUserModeOneCard, models.EndUserModeHardKey, models.EndUserModeOAuthID:
@@ -241,7 +247,27 @@ func (s *EndUserAdminService) listQuery(filter EndUserListFilter) (*gorm.DB, err
 	default:
 		return nil, ErrEndUserFilterInvalid
 	}
-	return applyEndUserSearch(query, filter.Field, strings.TrimSpace(filter.Keyword))
+	keyword := strings.TrimSpace(filter.Keyword)
+	if filter.AgentID != "" && filter.Field == EndUserSearchCard && keyword != "" {
+		return s.applyAgentCardSearch(query, filter, keyword), nil
+	}
+	return applyEndUserSearch(query, filter.Field, keyword)
+}
+
+// applyAgentCardSearch looks a card number up among the agent's own cards only: it finds the
+// customer who redeemed the card or signs in with it. A card from anyone else's batch finds
+// nobody, so the agent cannot learn who holds a card he did not issue.
+func (s *EndUserAdminService) applyAgentCardSearch(query *gorm.DB, filter EndUserListFilter, keyword string) *gorm.DB {
+	hash, err := kit.HashCardCode(keyword)
+	if err != nil {
+		return query.Where("1 = 0")
+	}
+	// Each subquery gets its own chain: gorm statements are shared by chained calls.
+	agentCard := func() *gorm.DB {
+		return agentRedeemCodesQuery(s.db, filter.AppIDs, filter.AgentID).Where("code_hash = ?", hash)
+	}
+	return query.Where("end_users.end_user_id IN (?) OR (credentials.card_number = ? AND EXISTS (?))",
+		agentCard().Select("redeemed_by_end_user_id"), hash, agentCard().Select("1"))
 }
 
 func applyEndUserSearch(query *gorm.DB, field, keyword string) (*gorm.DB, error) {
@@ -440,10 +466,44 @@ func (s *EndUserAdminService) editionName(appID string, editionID *string) (*str
 	return &edition.Name, nil
 }
 
+// AgentCustomerAppID returns the line of an identity the agent brought in on one of appIDs. Anyone
+// else, an identity on a line the agent may not see included, reads as ErrEndUserNotFound, so the
+// agent cannot tell someone else's customer from an identity that does not exist.
+func (s *EndUserAdminService) AgentCustomerAppID(agentID string, appIDs []string, endUserID string) (string, error) {
+	if agentID == "" || len(appIDs) == 0 || endUserID == "" {
+		return "", ErrEndUserNotFound
+	}
+	var endUser models.EndUser
+	err := s.db.Select("app_id").
+		Where("end_user_id = ? AND app_id IN ?", endUserID, appIDs).
+		Where("end_user_id IN (?)", agentCustomersQuery(s.db, appIDs, agentID).Select("redeemed_by_end_user_id")).
+		Take(&endUser).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return "", ErrEndUserNotFound
+	}
+	if err != nil {
+		return "", err
+	}
+	return endUser.AppID, nil
+}
+
 // Redemptions lists the cards the identity redeemed, newest first, with the order each came from.
 func (s *EndUserAdminService) Redemptions(appID, endUserID string) ([]EndUserRedemption, error) {
+	return s.redemptions(s.db.Model(&models.RedeemCode{}).Where("app_id = ?", appID), endUserID)
+}
+
+// AgentRedemptions lists only the cards from the agent's own batches that the identity redeemed;
+// what the owner's store sold it stays out of the agent's view.
+func (s *EndUserAdminService) AgentRedemptions(agentID, appID, endUserID string) ([]EndUserRedemption, error) {
+	if agentID == "" {
+		return []EndUserRedemption{}, nil
+	}
+	return s.redemptions(agentRedeemCodesQuery(s.db, []string{appID}, agentID), endUserID)
+}
+
+func (s *EndUserAdminService) redemptions(cardScope *gorm.DB, endUserID string) ([]EndUserRedemption, error) {
 	var cards []models.RedeemCode
-	if err := s.db.Where("app_id = ? AND redeemed_by_end_user_id = ?", appID, endUserID).
+	if err := cardScope.Where("redeemed_by_end_user_id = ?", endUserID).
 		Order("redeemed_at DESC, redeem_code_id").Find(&cards).Error; err != nil {
 		return nil, err
 	}

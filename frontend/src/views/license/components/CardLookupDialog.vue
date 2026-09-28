@@ -1,6 +1,6 @@
 <script setup lang="ts">
-// CardLookupDialog: finds a card by the number someone reports, shows where it stands and can
-// revoke it. The number is sent in the request body, never in the address.
+// CardLookupDialog: finds a card by the number someone reports, shows where it stands and, where the
+// portal allows it, can revoke it. The number is sent in the request body, never in the address.
 import { computed, ref, watch } from 'vue';
 import { Ban, Layers, Loader2, RefreshCw, ScanSearch } from 'lucide-vue-next';
 import { Badge } from '@/components/ui/badge';
@@ -17,11 +17,15 @@ import { CARD_STATE_LABELS, cardBatchGrantText, cardRevokeSummary, type CardLook
 import { getErrorMessage, getErrorStatus } from '@/utils/errors';
 import { formatDateTime } from '@/utils/formatters';
 import CardBatchSourceBadge from './CardBatchSourceBadge.vue';
+import { OWNER_CARD_BATCH_PORTAL, type CardBatchPortal } from './cardBatchPortal';
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
     open: boolean;
     appId: string | null;
-}>();
+    portal?: CardBatchPortal;
+}>(), {
+    portal: () => OWNER_CARD_BATCH_PORTAL,
+});
 
 const emit = defineEmits<{
     'update:open': [value: boolean];
@@ -49,7 +53,7 @@ const stateClasses: Record<CardState, string> = {
 };
 
 // Only a card still out there or already redeemed can be revoked; an expired unredeemed card is void.
-const canRevoke = computed(() => lookup.value !== null && (lookup.value.card.state === 'unused' || lookup.value.card.state === 'redeemed'));
+const canRevoke = computed(() => props.portal.revoke && lookup.value !== null && (lookup.value.card.state === 'unused' || lookup.value.card.state === 'redeemed'));
 const busy = computed(() => searching.value || revoking.value);
 
 watch(() => props.open, open => {
@@ -78,7 +82,7 @@ async function search(target = code.value.trim()) {
     clearResult();
     searchedCode.value = target;
     try {
-        const response = await api.post('/license/cards/lookup', { app_id: props.appId, code: target });
+        const response = await api.post(`${props.portal.apiBase}/lookup`, { app_id: props.appId, code: target });
         lookup.value = response.data;
     } catch (err: unknown) {
         if (getErrorStatus(err) === 404) {
@@ -146,7 +150,7 @@ async function revoke() {
             </div>
 
             <p v-if="notFound" data-testid="card-lookup-not-found" class="rounded-md border border-border/60 bg-muted/20 px-3 py-2 text-sm text-muted-foreground">
-                这条软件线上没有这张卡，请核对卡号。
+                {{ portal.lookupNotFound }}
             </p>
 
             <div v-if="lookup" data-testid="card-lookup-result" class="space-y-3 rounded-lg border border-border/60 p-3 text-sm">

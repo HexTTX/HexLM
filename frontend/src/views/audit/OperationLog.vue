@@ -992,6 +992,8 @@ const getModuleLabel = (module: string) => {
     app_version: '应用版本',
     agent: '代理管理',
     agent_audit: '提卡审计',
+    end_user: '用户档案',
+    mcp: 'MCP 调用',
     announcement: '公告管理',
     announcement_task: '公告任务',
     card: '卡密管理',
@@ -1035,6 +1037,8 @@ const getOperatorRoleLabel = (role?: string) => {
 };
 
 const getOperatorLabel = (log: OperationLog) => {
+  // 游商的操作记在会长的日志里，操作人显示为"游商 名称"
+  if (log.operator_role === 'agent') return `游商 ${log.operator_display_name || log.operator_username || '已删除'}`;
   return getOperatorRoleLabel(log.operator_role) || log.operator_display_name || log.operator_username || '管理员';
 };
 
@@ -1141,6 +1145,9 @@ const getActionIcon = (action: string) => {
 		resend_notification: Activity,
 		reveal: Eye,
     copy: Copy,
+    fetch_codes: KeyRound,
+    issue_trial: Plus,
+    report_lost_dog: Settings,
 		mcp_token_create: KeyRound,
 		mcp_token_reveal: Eye,
 		mcp_token_view: Eye,
@@ -1210,6 +1217,10 @@ const getActionLabel = (action: string) => {
 		resend_notification: '重发通知',
 		reveal: '查看',
 		copy: '复制',
+    // 游商在门户里做的操作
+    fetch_codes: '取卡号',
+    issue_trial: '发试用卡',
+    report_lost_dog: '挂失硬件狗',
 		mcp_token_create: '创建 MCP Token',
 		mcp_token_reveal: '展示 MCP Token',
 		mcp_token_view: '查看 MCP Token',

@@ -36,7 +36,10 @@ var (
 
 // CardBatchListFilter selects a page of batches across the given lines.
 type CardBatchListFilter struct {
-	AppIDs   []string
+	AppIDs []string
+	// AgentID narrows the page to one agent's batches, for the agent portal: the trial cards the
+	// agent issued and the wholesale cards the agent bought, whose orders record the agent.
+	AgentID  string
 	Source   string
 	Keyword  string
 	Page     int
@@ -138,6 +141,9 @@ func (s *CardBatchAdminService) List(filter CardBatchListFilter) ([]CardBatch, i
 	query := s.db.Model(&models.Order{}).
 		Where("app_id IN ?", filter.AppIDs).
 		Where("order_id IN (?)", s.db.Model(&models.RedeemCode{}).Select("purchase_id").Where("app_id IN ?", filter.AppIDs))
+	if filter.AgentID != "" {
+		query = query.Where("agent_id = ?", filter.AgentID)
+	}
 	switch filter.Source {
 	case "", "all":
 	case CardBatchSourceWholesale, CardBatchSourceTrial:
@@ -177,6 +183,24 @@ func (s *CardBatchAdminService) List(filter CardBatchListFilter) ([]CardBatch, i
 func (s *CardBatchAdminService) AppIDOf(batchID string) (string, error) {
 	var card models.RedeemCode
 	err := s.db.Select("app_id").Where("purchase_id = ?", batchID).Take(&card).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return "", ErrCardBatchNotFound
+	}
+	if err != nil {
+		return "", err
+	}
+	return card.AppID, nil
+}
+
+// AgentBatchAppID returns the line of a batch that belongs to the agent on one of appIDs. Anyone
+// else's batch, one on a line the agent may not see included, reads as ErrCardBatchNotFound, so the
+// agent cannot tell another batch from a missing one.
+func (s *CardBatchAdminService) AgentBatchAppID(agentID string, appIDs []string, batchID string) (string, error) {
+	if agentID == "" || len(appIDs) == 0 || batchID == "" {
+		return "", ErrCardBatchNotFound
+	}
+	var card models.RedeemCode
+	err := agentRedeemCodesQuery(s.db, appIDs, agentID).Select("app_id").Where("purchase_id = ?", batchID).Take(&card).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return "", ErrCardBatchNotFound
 	}
@@ -237,12 +261,29 @@ func (s *CardBatchAdminService) Cards(appID, batchID, state string, now time.Tim
 
 // LookupByCode finds a card by its number among the given lines.
 func (s *CardBatchAdminService) LookupByCode(appIDs []string, code string, now time.Time) (*CardLookup, error) {
+	return s.lookupByCode(appIDs, "", code, now)
+}
+
+// AgentLookupByCode finds a card by its number among the agent's own batches only; any other card
+// reads as ErrRedeemCodeNotFound.
+func (s *CardBatchAdminService) AgentLookupByCode(agentID string, appIDs []string, code string, now time.Time) (*CardLookup, error) {
+	if agentID == "" {
+		return nil, ErrRedeemCodeNotFound
+	}
+	return s.lookupByCode(appIDs, agentID, code, now)
+}
+
+func (s *CardBatchAdminService) lookupByCode(appIDs []string, agentID, code string, now time.Time) (*CardLookup, error) {
 	hash, err := kit.HashCardCode(code)
 	if err != nil || len(appIDs) == 0 {
 		return nil, ErrRedeemCodeNotFound
 	}
+	scope := s.db.Model(&models.RedeemCode{}).Where("app_id IN ?", appIDs)
+	if agentID != "" {
+		scope = agentRedeemCodesQuery(s.db, appIDs, agentID)
+	}
 	var card models.RedeemCode
-	err = s.db.Where("app_id IN ? AND code_hash = ?", appIDs, hash).Take(&card).Error
+	err = scope.Where("code_hash = ?", hash).Take(&card).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, ErrRedeemCodeNotFound
 	}

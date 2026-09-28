@@ -676,4 +676,117 @@ describe('CardBatchList', () => {
     expect(wrapper.text()).toContain('卡密批次暂时不可用')
     expect(rows(wrapper)).toHaveLength(0)
   })
+
+  describe('in the agent portal', () => {
+    const agentBatch: CardBatch = { ...batches[0]!, id: 'agent-trial', order_no: 'ORD-AGENT-1', handler_kind: 'agent', handler_name: '华东代理' }
+
+    function setupAgent(currentAppId: string | null) {
+      useUserStore().setLogin('agent-token', { username: 'agent', role: 'agent', granted_cfg: [] })
+      useAppStore().setCurrentApp(currentAppId)
+    }
+
+    function mockAgentResponses(items: CardBatch[] = [agentBatch]) {
+      mockedApiGet.mockImplementation(async (url: string, config?: { params?: { state?: string } }) => {
+        if (url === '/agent/license/cards') return { data: { items: items.map(item => ({ ...item })), total: items.length } }
+        if (url === '/agent/license/cards/allowance') return { data: { ...allowance } }
+        if (url === '/agent/license/cards/agent-trial') return { data: { ...agentBatch } }
+        if (url === '/agent/license/cards/agent-trial/cards') {
+          return { data: { items: [
+            { id: 'card-1', index: 1, state: 'redeemed', expires_at: '2026-10-05T00:00:00Z', redeemed_at: '2026-09-20T00:00:00Z', revoked_at: null,
+              redeemed_by: { id: 'user-1', mode: 'account', user_name: 'alice', email_masked: '', phone_masked: '', dog_id: null } },
+            { id: 'card-2', index: 2, state: 'unused', expires_at: '2026-10-05T00:00:00Z', redeemed_at: null, revoked_at: null, redeemed_by: null },
+          ].filter(card => !config?.params?.state || card.state === config.params.state) } }
+        }
+        throw new Error(`Unexpected GET ${url}`)
+      })
+    }
+
+    function agentListCalls() {
+      return mockedApiGet.mock.calls.filter(([url]) => url === '/agent/license/cards')
+    }
+
+    it('lists his batches from the agent API with three source filters and no revoking', async () => {
+      setupAgent('app-1')
+      mockAgentResponses()
+      prefetchMocks.takeAdminRoutePrefetch.mockReturnValue({ list: { items: [], total: 0 } })
+      const wrapper = await mountList()
+
+      expect(prefetchMocks.takeAdminRoutePrefetch).not.toHaveBeenCalled()
+      expect(agentListCalls()).toEqual([['/agent/license/cards', { params: { app_id: 'app-1', page: 1, page_size: 20 } }]])
+      expect(listCalls()).toHaveLength(0)
+      expect(mockedApiGet).toHaveBeenCalledWith('/agent/license/cards/allowance', { params: { app_id: 'app-1' } })
+      const sources = wrapper.findAll('[data-testid^="card-batch-source-filter-"]')
+        .filter(item => item.attributes('data-testid') !== 'card-batch-source-filter-select')
+        .map(item => item.text().trim())
+      expect(sources).toEqual(['全部批次', '发放试用', '游商批发'])
+      expect(rows(wrapper)).toHaveLength(1)
+      expect(row(wrapper, 0).find('[data-testid="card-batch-action-revoke"]').exists()).toBe(false)
+      expect(document.querySelector('[data-testid="card-batch-issue-button"]')).not.toBeNull()
+      expect(document.querySelector('[data-testid="card-batch-lookup-button"]')).not.toBeNull()
+    })
+
+    it('opens a batch without revoking and sends its redeemer to his own user page', async () => {
+      setupAgent('app-1')
+      mockAgentResponses()
+      route.query = { batch: 'agent-trial' }
+      const wrapper = await mountList()
+
+      const dialog = wrapper.get('[data-testid="card-batch-detail-dialog"]')
+      expect(dialog.text()).toContain('ORD-AGENT-1')
+      expect(dialog.find('[data-testid="card-batch-detail-revoke"]').exists()).toBe(false)
+      expect(dialog.find('[data-testid="card-batch-detail-revoke-mobile"]').exists()).toBe(false)
+      expect(dialog.find('[data-testid="card-batch-card-revoke"]').exists()).toBe(false)
+      expect(dialog.find('[data-testid="card-batch-card-actions"]').exists()).toBe(false)
+      await dialog.get('[data-testid="card-batch-card-redeemer-link"]').trigger('click')
+      expect(routerMocks.push).toHaveBeenCalledWith({ path: '/agent-portal/users', query: { user: 'user-1' } })
+    })
+
+    it('looks a card up among his batches without offering to revoke it', async () => {
+      setupAgent('app-1')
+      mockAgentResponses()
+      const wrapper = await mountList()
+
+      await clickHeader('card-batch-lookup-button')
+      mockedApiPost.mockRejectedValueOnce({ status: 404, message: '没有这张卡，或者它不是你发出的' })
+      await wrapper.get('[data-testid="card-lookup-code"]').setValue('someone-elses-card')
+      await wrapper.get('form').trigger('submit')
+      await flushPromises()
+      expect(mockedApiPost).toHaveBeenLastCalledWith('/agent/license/cards/lookup', { app_id: 'app-1', code: 'someone-elses-card' })
+      expect(wrapper.get('[data-testid="card-lookup-not-found"]').text()).toBe('没有这张卡，或者它不是你发出的。')
+
+      mockedApiPost.mockResolvedValueOnce({ data: {
+        card: { id: 'card-2', index: 2, state: 'unused', expires_at: '2026-10-05T00:00:00Z', redeemed_at: null, revoked_at: null, redeemed_by: null },
+        batch: agentBatch
+      } })
+      await wrapper.get('[data-testid="card-lookup-code"]').setValue('aaaaa-bbbbb-ccccc-ddddd')
+      await wrapper.get('form').trigger('submit')
+      await flushPromises()
+      expect(wrapper.get('[data-testid="card-lookup-state"]').text()).toBe('未兑')
+      expect(wrapper.find('[data-testid="card-lookup-revoke"]').exists()).toBe(false)
+      expect(wrapper.find('[data-testid="card-lookup-open-batch"]').exists()).toBe(true)
+    })
+
+    it('issues trial cards through the agent API', async () => {
+      setupAgent('app-1')
+      mockAgentResponses([])
+      mockedApiPost.mockResolvedValueOnce({ data: { batch: agentBatch, codes: ['AAAAA-BBBBB-CCCCC-DDDDD'] } })
+      const wrapper = await mountList()
+
+      await wrapper.get('[data-testid="card-batch-empty-issue"]').trigger('click')
+      await flushPromises()
+      expect(mockedApiGet).toHaveBeenCalledWith('/agent/license/cards/allowance', { params: { app_id: 'app-1' } })
+      await wrapper.get('[data-testid="trial-card-remark"]').setValue('推广')
+      await wrapper.get('[data-testid="trial-card-submit"]').trigger('click')
+      await flushPromises()
+      expect(mockedApiPost).toHaveBeenCalledWith('/agent/license/cards/trial', { app_id: 'app-1', item_code: 'Days', count: 1, remark: '推广' })
+    })
+
+    it('says when he has no authorized line', async () => {
+      setupAgent(null)
+      const wrapper = await mountList()
+
+      expect(mockedApiGet).not.toHaveBeenCalled()
+      expect(wrapper.get('[data-testid="card-batch-empty-lines"]').text()).toBe('还没有授权的软件线，请联系会长')
+    })
+  })
 })

@@ -58,7 +58,7 @@ func TestAgentPortalSalesAndUsersRejectAuthorizationLookupFailures(t *testing.T)
 	}{
 		{name: "sales stats", handler: GetAgentSalesStats, path: "/api/v1/agent/sales/stats?app_id=app-agent-card-test", wantError: "加载销售统计失败"},
 		{name: "sales records", handler: GetAgentSalesRecords, path: "/api/v1/agent/sales?app_id=app-agent-card-test", wantError: agentPortalSalesLoadError},
-		{name: "license users", handler: GetAgentLicenseUsers, path: "/api/v1/agent/users?app_id=app-agent-card-test", wantError: agentPortalUsersLoadError},
+		{name: "user profile", handler: GetAgentEndUsers, path: "/api/v1/agent/license/users?app_id=app-agent-card-test", wantError: endUserLoadError},
 	}
 
 	for _, testCase := range tests {
@@ -75,34 +75,25 @@ func TestAgentPortalSalesAndUsersRejectAuthorizationLookupFailures(t *testing.T)
 
 func TestAgentPortalWriteHandlersRejectAuthorizationLookupFailures(t *testing.T) {
 	tests := []struct {
-		name    string
-		handler gin.HandlerFunc
-		path    string
-		body    map[string]any
+		name      string
+		handler   gin.HandlerFunc
+		path      string
+		body      map[string]any
+		wantError string
 	}{
 		{
-			name:    "supply order",
-			handler: CreateAgentSupplyOrder,
-			path:    "/api/v1/agent/supply/orders",
-			body:    map[string]any{"app_id": "app-agent-card-test", "product_id": "product-coverage", "quantity": 1},
+			name:      "supply order",
+			handler:   CreateAgentSupplyOrder,
+			path:      "/api/v1/agent/supply/orders",
+			body:      map[string]any{"app_id": "app-agent-card-test", "product_id": "product-coverage", "quantity": 1},
+			wantError: agentPortalVerifyAppErrorMessage,
 		},
 		{
-			name:    "license user",
-			handler: CreateAgentLicenseUser,
-			path:    "/api/v1/agent/users",
-			body:    map[string]any{"app_id": "app-agent-card-test", "username": "authorization-coverage-user"},
-		},
-		{
-			name:    "single card",
-			handler: CreateAgentCard,
-			path:    "/api/v1/agent/cards",
-			body:    map[string]any{"app_id": "app-agent-card-test", "type": "month"},
-		},
-		{
-			name:    "batch cards",
-			handler: BatchCreateAgentCards,
-			path:    "/api/v1/agent/cards/batch",
-			body:    map[string]any{"app_id": "app-agent-card-test", "type": "month", "generate_count": 1},
+			name:      "trial cards",
+			handler:   IssueAgentTrialCards,
+			path:      "/api/v1/agent/license/cards/trial",
+			body:      map[string]any{"app_id": "app-agent-card-test", "item_code": "Days", "count": 1, "remark": "coverage"},
+			wantError: cardBatchLoadError,
 		},
 	}
 
@@ -115,7 +106,7 @@ func TestAgentPortalWriteHandlersRejectAuthorizationLookupFailures(t *testing.T)
 				c.Set("agent", &env.agent)
 			})
 			require.Equal(t, http.StatusInternalServerError, response.Code)
-			require.Equal(t, "验证应用权限失败", decodeJSONBody(t, response)["error"])
+			require.Equal(t, testCase.wantError, decodeJSONBody(t, response)["error"])
 		})
 	}
 }

@@ -37,6 +37,9 @@ func setupAgentPortalCardServiceTestDB(t *testing.T) *gorm.DB {
 	return db
 }
 
+// testCardDeleteAudit is the operator note the deletions below record.
+var testCardDeleteAudit = AgentPortalCardDeleteAudit{UserID: "owner-1", Reason: "test"}
+
 func TestAgentPortalCardIDQueryCondition(t *testing.T) {
 	require.Equal(t, "card_id = ?", agentPortalCardIDCondition)
 }
@@ -78,11 +81,11 @@ func TestAgentPortalCardServiceDeleteCardChecksAgentIDOwnership(t *testing.T) {
 	require.NoError(t, db.Create(&models.Card{CardID: "card-owned", AppID: "app-1", AgentID: "agent-1", Code: "CARD-OWNED", Type: "month", Status: models.CardStatusUnused}).Error)
 	require.NoError(t, db.Create(&models.Card{CardID: "card-other", AppID: "app-1", AgentID: "agent-2", Code: "CARD-OTHER", Type: "month", Status: models.CardStatusUnused}).Error)
 
-	deleted, err := service.DeleteCard(context.Background(), "agent-1", "card-owned")
+	deleted, err := service.DeleteCardWithAudit(context.Background(), "agent-1", "card-owned", testCardDeleteAudit)
 	require.NoError(t, err)
 	require.Equal(t, "card-owned", deleted.CardID)
 
-	_, err = service.DeleteCard(context.Background(), "agent-1", "card-other")
+	_, err = service.DeleteCardWithAudit(context.Background(), "agent-1", "card-other", testCardDeleteAudit)
 	require.ErrorIs(t, err, ErrAgentPortalCardForbidden)
 }
 
@@ -114,7 +117,7 @@ func TestAgentPortalCardServiceRejectsImmutableCards(t *testing.T) {
 	require.NoError(t, db.Create(&models.Card{CardID: "card-bound", AppID: "app-1", AgentID: "agent-1", Code: "CARD-BOUND", Type: "month", Status: models.CardStatusBound}).Error)
 	require.NoError(t, db.Create(&models.Card{CardID: "card-recharged", AppID: "app-1", AgentID: "agent-1", Code: "CARD-RECHARGED", Type: "month", Status: models.CardStatusRecharged}).Error)
 
-	_, err := service.DeleteCard(context.Background(), "agent-1", "card-bound")
+	_, err := service.DeleteCardWithAudit(context.Background(), "agent-1", "card-bound", testCardDeleteAudit)
 	require.ErrorIs(t, err, ErrAgentPortalCardImmutable)
 	_, err = service.UpdateCardStatus(context.Background(), "agent-1", "card-recharged", models.CardStatusDisabled)
 	require.ErrorIs(t, err, ErrAgentPortalCardImmutable)
@@ -134,7 +137,7 @@ func TestAgentPortalCardServiceDeleteCardRemovesAuditRecord(t *testing.T) {
 		Status:   models.AuditRecordStatusUnused,
 	}).Error)
 
-	_, err := service.DeleteCard(context.Background(), "agent-1", "card-delete")
+	_, err := service.DeleteCardWithAudit(context.Background(), "agent-1", "card-delete", testCardDeleteAudit)
 	require.NoError(t, err)
 
 	var cardCount int64

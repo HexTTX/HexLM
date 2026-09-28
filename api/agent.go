@@ -38,6 +38,7 @@ const (
 	agentNotFoundMessage      = "代理商不存在"
 	agentLoginExistsMessage   = "登录账号已存在，请更换后重试"
 	agentUpdateFailedMessage  = "更新代理商失败"
+	agentGrantInvalidMessage  = "委托权限无效"
 )
 
 // logAgentOperation 记录代理商操作日志
@@ -151,9 +152,29 @@ type CreateAgentRequest struct {
 	Discount       float64  `json:"discount"`
 	CommissionRate float64  `json:"commission_rate"`
 	AuthorizedApps []string `json:"authorized_apps"`
+	GrantedCfg     []string `json:"granted_cfg"`
 	Username       string   `json:"username"`
 	Password       string   `json:"password"`
 	Remark         string   `json:"remark"`
+}
+
+// normalizeAgentGrantedCfg 校验委托权限：只接受已知能力格，去重后按固定顺序保存；nil 视为全部关闭
+func normalizeAgentGrantedCfg(values []string) (models.StringArray, bool) {
+	requested := make(map[string]bool, len(values))
+	for _, value := range values {
+		name := strings.TrimSpace(value)
+		if !models.IsAgentGrant(name) {
+			return nil, false
+		}
+		requested[name] = true
+	}
+	granted := models.StringArray{}
+	for _, grant := range models.AgentGrants {
+		if requested[grant] {
+			granted = append(granted, grant)
+		}
+	}
+	return granted, true
 }
 
 func isValidAgentLevel(level string) bool {
@@ -249,6 +270,11 @@ func CreateAgent(c *gin.Context) {
 		return
 	}
 	username, password := normalized.username, normalized.password
+	grantedCfg, validGrants := normalizeAgentGrantedCfg(req.GrantedCfg)
+	if !validGrants {
+		c.JSON(http.StatusBadRequest, gin.H{"error": agentGrantInvalidMessage})
+		return
+	}
 
 	conflicted, err := hasConflictingLoginUsername(username, "")
 	if err != nil {
@@ -271,6 +297,7 @@ func CreateAgent(c *gin.Context) {
 		DiscountRate:   normalized.discountRate,
 		CommissionRate: req.CommissionRate,
 		AuthorizedApps: req.AuthorizedApps,
+		GrantedCfg:     grantedCfg,
 		Username:       username,
 		Remark:         req.Remark,
 	}
@@ -323,6 +350,7 @@ type UpdateAgentRequest struct {
 	Discount       *float64  `json:"discount"`
 	CommissionRate *float64  `json:"commission_rate"`
 	AuthorizedApps *[]string `json:"authorized_apps"`
+	GrantedCfg     *[]string `json:"granted_cfg"`
 	Username       *string   `json:"username"`
 	Password       *string   `json:"password"`
 	Remark         *string   `json:"remark"`
@@ -351,6 +379,13 @@ func buildAgentFieldUpdates(req UpdateAgentRequest) (map[string]interface{}, str
 	}
 	if req.AuthorizedApps != nil {
 		updates["authorized_apps"] = models.StringArray(*req.AuthorizedApps)
+	}
+	if req.GrantedCfg != nil {
+		grantedCfg, ok := normalizeAgentGrantedCfg(*req.GrantedCfg)
+		if !ok {
+			return nil, agentGrantInvalidMessage
+		}
+		updates["granted_cfg"] = grantedCfg
 	}
 	return updates, ""
 }

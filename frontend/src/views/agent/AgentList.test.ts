@@ -755,4 +755,75 @@ describe('AgentList', () => {
     expect(wrapper.get<HTMLInputElement>('input[placeholder="代理商名称"]').element.value).toBe('Gold Agent Failed')
     expect(wrapper.get<HTMLInputElement>('input[placeholder="联系人姓名"]').element.value).toBe('Alice Failed')
   })
+
+  describe('delegated grants', () => {
+    function grantSwitch(wrapper: ReturnType<typeof mount>, grant: string) {
+      return wrapper.get(`[data-testid="agent-grant-${grant}"]`)
+    }
+
+    it('starts a new agent with both grants off and saves the ones switched on', async () => {
+      setupAppStore()
+      mockAgentResponses([])
+      const wrapper = await mountAgentList()
+
+      headerButtonByText('添加').click()
+      await flushPromises()
+
+      const panel = wrapper.get('[data-testid="agent-edit-grants-panel"]')
+      expect(panel.text()).toContain('委托权限')
+      const labels = wrapper.findAll('[data-testid^="agent-grant-row-"]').map(item => item.text().trim())
+      expect(labels).toEqual(['重置口令', '挂失补发'])
+      expect(grantSwitch(wrapper, 'UserPwdReset').attributes('aria-checked')).toBe('false')
+      expect(grantSwitch(wrapper, 'DogSwap').attributes('aria-checked')).toBe('false')
+      expect(grantSwitch(wrapper, 'UserPwdReset').attributes('id')).toBe('agent-grant-UserPwdReset')
+      expect(wrapper.get('[data-testid="agent-grant-row-UserPwdReset"]').attributes('for')).toBe('agent-grant-UserPwdReset')
+
+      await grantSwitch(wrapper, 'DogSwap').trigger('click')
+      expect(grantSwitch(wrapper, 'DogSwap').attributes('aria-checked')).toBe('true')
+      await wrapper.get<HTMLInputElement>('input[placeholder="代理商名称"]').setValue('New Agent')
+      await wrapper.get<HTMLInputElement>('input[placeholder="代理登录账号"]').setValue('new_agent')
+      await agentPasswordInput(wrapper).setValue('Agent123')
+      await exactButtonByText(wrapper, '保存').trigger('click')
+      await flushPromises()
+
+      expect(mockedApiPost).toHaveBeenCalledWith('agents', expect.objectContaining({ granted_cfg: ['DogSwap'] }))
+    })
+
+    it("shows an agent's grants and saves them in a fixed order", async () => {
+      setupAppStore()
+      mockAgentResponses([{ ...agents[0]!, granted_cfg: ['DogSwap'] }])
+      const wrapper = await mountAgentList()
+
+      await wrapper.get('[data-testid="agent-desktop-edit-button"]').trigger('click')
+      await flushPromises()
+
+      expect(grantSwitch(wrapper, 'DogSwap').attributes('aria-checked')).toBe('true')
+      expect(grantSwitch(wrapper, 'UserPwdReset').attributes('aria-checked')).toBe('false')
+      await grantSwitch(wrapper, 'UserPwdReset').trigger('click')
+      await exactButtonByText(wrapper, '保存').trigger('click')
+      await flushPromises()
+      expect(mockedApiPut).toHaveBeenCalledWith('/agents/agent-1', expect.objectContaining({ granted_cfg: ['UserPwdReset', 'DogSwap'] }))
+
+      mockedApiPut.mockClear()
+      await wrapper.get('[data-testid="agent-desktop-edit-button"]').trigger('click')
+      await flushPromises()
+      await grantSwitch(wrapper, 'DogSwap').trigger('click')
+      await exactButtonByText(wrapper, '保存').trigger('click')
+      await flushPromises()
+      expect(mockedApiPut).toHaveBeenCalledWith('/agents/agent-1', expect.objectContaining({ granted_cfg: [] }))
+    })
+
+    it('treats an agent without the field as having no grants', async () => {
+      setupAppStore()
+      const wrapper = await mountAgentList()
+
+      await wrapper.get('[data-testid="agent-desktop-edit-button"]').trigger('click')
+      await flushPromises()
+      await exactButtonByText(wrapper, '保存').trigger('click')
+      await flushPromises()
+
+      expect(mockedApiPut).toHaveBeenCalledWith('/agents/agent-1', expect.objectContaining({ granted_cfg: [] }))
+    })
+  })
 })
+

@@ -241,17 +241,30 @@ func Login(c *gin.Context) {
 
 	setRefreshTokenCookie(c, refreshToken)
 
+	user := gin.H{
+		"id":                    loginResult.UserID,
+		"username":              loginResult.Username,
+		"email":                 loginResult.Email,
+		"role":                  loginResult.Role,
+		"force_password_change": loginResult.ForcePasswordChange,
+	}
+	// 游商门户按委托权限显示可代做的操作
+	if loginResult.IsAgent && loginResult.AgentInfo != nil {
+		user["granted_cfg"] = agentGrantedCfgView(loginResult.AgentInfo)
+	}
 	c.JSON(http.StatusOK, gin.H{
 		"access_token": accessToken,
 		"expires_in":   int(config.GetJWTAccessTokenExpire().Seconds()),
-		"user": gin.H{
-			"id":                    loginResult.UserID,
-			"username":              loginResult.Username,
-			"email":                 loginResult.Email,
-			"role":                  loginResult.Role,
-			"force_password_change": loginResult.ForcePasswordChange,
-		},
+		"user":         user,
 	})
+}
+
+// agentGrantedCfgView 返回游商的委托权限，没有时为空数组而不是 null
+func agentGrantedCfgView(agent *models.Agent) []string {
+	if agent == nil || agent.GrantedCfg == nil {
+		return []string{}
+	}
+	return agent.GrantedCfg
 }
 
 // GetProfile 获取当前登录用户信息
@@ -279,16 +292,17 @@ func GetProfile(c *gin.Context) {
 			return
 		}
 		c.JSON(http.StatusOK, gin.H{
-			"id":         agent.AgentID,
-			"username":   agent.Username,
-			"role":       models.UserRoleAgent,
-			"email":      agent.Email,
-			"name":       agent.Name,
-			"contact":    agent.Contact,
-			"phone":      agent.Phone,
-			"status":     agent.Status,
-			"created_at": agent.CreatedAt,
-			"updated_at": agent.UpdatedAt,
+			"id":          agent.AgentID,
+			"username":    agent.Username,
+			"role":        models.UserRoleAgent,
+			"email":       agent.Email,
+			"name":        agent.Name,
+			"contact":     agent.Contact,
+			"phone":       agent.Phone,
+			"status":      agent.Status,
+			"granted_cfg": agentGrantedCfgView(agent),
+			"created_at":  agent.CreatedAt,
+			"updated_at":  agent.UpdatedAt,
 		})
 		return
 	}

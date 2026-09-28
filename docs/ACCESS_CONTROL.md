@@ -19,11 +19,11 @@
 | 操作类型 | 代表路由 | 必要 guard 或追踪 |
 |---|---|---|
 | 应用删除与密钥 | `DELETE /api/v1/apps/:id`、`POST /api/v1/apps/:id/secrets`、`POST /api/v1/apps/:id/regenerate` | 管理员认证、owner 作用域、必要时显式确认，破坏性或密钥操作写入 `OperationLog` |
-| 用户档案 | `/api/v1/license/users/*`、`/api/v1/agent/license/users/*` | 管理员 owner 作用域或代理作用域；新建账号、重置口令、人工冻结与解冻、挂失硬件狗、注销和单人导出都写入 `OperationLog`；注销需在请求体里重复身份 ID |
-| 卡密 | `/api/v1/license/cards/*`、`/api/v1/agent/cards/*` | 管理员 owner 作用域或代理卡密归属；后台不显示卡号，卡号只在发试用卡当次的响应里出现；发试用卡受试用卡上限约束；吊销整批要在请求体里重复订单号；发卡与吊销写入 `OperationLog` |
+| 用户档案 | `/api/v1/license/users/*`、`/api/v1/agent/license/users/*` | 管理员 owner 作用域；新建账号、重置口令、人工冻结与解冻、挂失硬件狗、注销和单人导出都写入 `OperationLog`；注销需在请求体里重复身份 ID。代理只看授权应用上兑换过自己批次卡密的身份，未授权的应用回 403，别人的用户与不存在一样回 404；兑换记录只含自己批次的卡；重置口令与挂失硬件狗分别要会长在代理的 `granted_cfg` 里开 `UserPwdReset`、`DogSwap`，否则回 403，成功时写入以代理为操作人的 `OperationLog` |
+| 卡密 | `/api/v1/license/cards/*`、`/api/v1/agent/license/cards/*` | 管理员 owner 作用域；后台不显示卡号，卡号只在发试用卡当次的响应里出现；发试用卡受试用卡上限约束（按线算，会长与游商合计）；吊销整批要在请求体里重复订单号；发卡与吊销写入 `OperationLog`。代理只看授权应用上自己的批次（订单记着这个代理），别的批次与不存在一样回 404；代理可以发试用卡、按卡号查自己批次的卡，不能吊销 |
 | 商品、订单、促销 | `/api/v1/market/*`、`/api/v1/promotions/*`、`/api/shop/*` | 写操作需要管理员 owner 作用域；公开商城只读 active 且启用商城的数据；订单状态变化使用 `OrderAuditLog` 或等价服务记录 |
 | 支付渠道 | `/api/v1/payment/channels/*` | 管理员 owner 作用域；证书、配置、删除操作不能暴露其他 owner 的渠道 |
-| 代理与供货订单 | `/api/v1/agents/*`、`/api/v1/agent/supply/orders` | 管理员 owner 作用域管理代理；代理门户只能操作自身和授权应用；余额变化写入 `BalanceLog` |
+| 代理与供货订单 | `/api/v1/agents/*`、`/api/v1/agent/supply/orders/*` | 管理员 owner 作用域管理代理；委托权限 `granted_cfg` 只接受 `UserPwdReset`、`DogSwap`；代理门户只能操作自身和授权应用；余额变化写入 `BalanceLog`。供货单响应不含卡号，只有批次号与各状态张数；代理按单取还能兑换的卡号（`POST /api/v1/agent/supply/orders/:id/codes`），每次取到卡号都写一行提卡记录（`/api/v1/agents/audit` 列出，不含卡号）和以代理为操作人的 `OperationLog` |
 | 系统安全 | `/api/v1/system/security*`、`/api/v1/system/configs/*`、`/api/v1/system/error-code-mappings/*` | 管理员认证、限流，安全配置和密钥动作需要操作日志 |
 | 后台账户管理 | `/api/v1/system/accounts/*` | 管理员认证；角色、状态、密码、会话和验证邮件等敏感操作写入 `OperationLog`，禁止绕过最后管理员保护 |
 | 系统网络钩子 | `/api/v1/system/webhooks/*`、`/api/v1/system/webhook-deliveries/*` | 管理员认证、限流；敏感渠道配置脱敏，测试、重放和删除操作写入 `OperationLog` |

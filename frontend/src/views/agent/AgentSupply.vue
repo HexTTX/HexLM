@@ -19,6 +19,7 @@ import { useTeleportTargetAvailability } from '@/composables/useTeleportTargetAv
 import { ref, computed, nextTick, onMounted, onUnmounted, onUpdated, watch } from 'vue';
 import { useDebounceFn } from '@vueuse/core';
 import { useAppStore } from '@/stores/app';
+import { useUserStore } from '@/stores/user';
 import { useListViewport } from '@/composables/useListViewport';
 import { useAdminViewport } from '@/composables/useAdminViewport';
 import { useScrollbarContentAlignment } from '@/composables/useScrollbarContentAlignment';
@@ -54,9 +55,15 @@ import { useModuleGate } from '@/composables/useModuleGate';
 import api from '@/lib/axios';
 import { getErrorMessage } from '@/utils/errors';
 import HoverTooltip from '@/components/HoverTooltip.vue';
+import SupplyOrderCardSummary from './components/SupplyOrderCardSummary.vue';
+import SupplyOrderCodesDialog from './components/SupplyOrderCodesDialog.vue';
 
 const toast = useToast();
 const appStore = useAppStore();
+const userStore = useUserStore();
+// 游商门户挂的也是这一页：只看他自己的供货单，不能处理、重试、修复或取消，能取卡号
+const isAgent = computed(() => userStore.user?.role === 'agent');
+const supplyApiBase = computed(() => isAgent.value ? '/agent/supply/orders' : 'agents/supply');
 const { isDesktopListViewport } = useListViewport();
 const { isWideDesktopViewport } = useAdminViewport();
 const agentSupplyScrollbarAlignment = useScrollbarContentAlignment();
@@ -64,7 +71,8 @@ const { hasAppHeaderActions, hasAppFilterActions } = useTeleportTargetAvailabili
 
 const { moduleDisabled, moduleLoading, checkModuleStatus, goToAppConfig } = useModuleGate({
     disabledWhen: app => !app.agent_enabled,
-    configTab: 'trial'
+    configTab: 'trial',
+    skipForAgent: true
 });
 
 // 数据状态
@@ -82,11 +90,11 @@ interface SupplyOrderParams {
     keyword?: string;
 }
 const statusOptions: Array<{ value: SupplyStatusFilter; label: string }> = [
-    { value: 'all', label: '全部' },
-    { value: 'pending', label: '待处理' },
-    { value: 'processing', label: '处理中' },
-    { value: 'completed', label: '已完成' },
-    { value: 'failed', label: '失败' },
+    { value: 'all', label: '全部订单' },
+    { value: 'pending', label: '等待处理' },
+    { value: 'processing', label: '正在处理' },
+    { value: 'completed', label: '已经完成' },
+    { value: 'failed', label: '处理失败' },
 ];
 const statusFilter = ref<SupplyStatusFilter>('all');
 
@@ -122,7 +130,7 @@ const loadOrders = async (refresh = false) => {
         if (statusFilter.value !== 'all') params.status = statusFilter.value;
         if (searchQuery.value.trim()) params.keyword = searchQuery.value.trim();
 
-        const res = await api.get('agents/supply', { params });
+        const res = await api.get(supplyApiBase.value, { params });
         orders.value = res.data.items || [];
         return true;
     } catch (err: unknown) {
@@ -397,9 +405,23 @@ const cancelManualReviewOrder = async (order: SupplyOrder) => {
     }
 };
 
-const viewDetail = (order: SupplyOrder) => {
+const viewDetail = async (order: SupplyOrder) => {
     viewingOrder.value = order;
     detailDialogOpen.value = true;
+    try {
+        const res = await api.get(`${supplyApiBase.value}/${encodeURIComponent(order.order_no)}`);
+        if (viewingOrder.value?.order_no === order.order_no && res.data?.order_no === order.order_no) {
+            viewingOrder.value = res.data as SupplyOrder;
+        }
+    } catch {
+        // 刷新失败时保留列表里的这一行
+    }
+};
+
+// 取卡号：每打开一次向服务端取一次，服务端记一行提卡审计
+const codesOrderNo = ref('');
+const openCodesDialog = () => {
+    if (viewingOrder.value) codesOrderNo.value = viewingOrder.value.order_no;
 };
 
 const toggleDesktopOrder = (orderId: SupplyOrder['id']) => {
@@ -415,6 +437,20 @@ const loadCreateOptions = async () => {
 
     createOptionsLoading.value = true;
     createOptionsError.value = '';
+    if (isAgent.value) {
+        try {
+            const res = await api.get('/agent/products', { params: { app_id: appStore.currentAppId } });
+            agents.value = [];
+            products.value = ((res.data.items || []) as Product[]).filter(product => product.status === 'active');
+            return true;
+        } catch (err: unknown) {
+            createOptionsError.value = getErrorMessage(err, '加载商品失败，请稍后重试');
+            toast.error(createOptionsError.value);
+            return false;
+        } finally {
+            createOptionsLoading.value = false;
+        }
+    }
     try {
         const [agentRes, productRes] = await Promise.all([
             loadAllOptionPages<Agent>(page => api.get('agents', {
@@ -460,8 +496,8 @@ const createOrder = async () => {
         toast.warning('请先选择应用');
         return;
     }
-    if (!newOrder.value.agent_id || !newOrder.value.product_id) {
-        toast.warning('请选择代理商和商品');
+    if (isAgent.value ? !newOrder.value.product_id : !newOrder.value.agent_id || !newOrder.value.product_id) {
+        toast.warning(isAgent.value ? '请选择商品' : '请选择代理商和商品');
         return;
     }
     if (!Number.isFinite(newOrder.value.quantity) || newOrder.value.quantity < 1) {
@@ -471,9 +507,9 @@ const createOrder = async () => {
 
     createSaving.value = true;
     try {
-        await api.post('agents/supply', {
+        await api.post(supplyApiBase.value, {
             app_id: appStore.currentAppId,
-            agent_id: newOrder.value.agent_id,
+            ...(isAgent.value ? {} : { agent_id: newOrder.value.agent_id }),
             product_id: newOrder.value.product_id,
             quantity: Number(newOrder.value.quantity),
             remark: newOrder.value.remark || ''
@@ -490,9 +526,8 @@ const createOrder = async () => {
 
 const processOrder = async (order: SupplyOrder) => {
     try {
-        await api.post(`/agents/supply/${order.order_no}/process`);
-        order.status = 'processing';
-        toast.processing('开始处理订单...');
+        const res = await api.post(`/agents/supply/${order.order_no}/process`);
+        toast.success(res.data?.message || '供货订单已处理');
         loadOrders();
     } catch (err: unknown) {
         toast.error(getErrorMessage(err, '处理失败'));
@@ -520,7 +555,7 @@ const showHelp = () => {
         open: true,
         title: '供货管理说明',
         content: [
-            '【供货流程】\n1. 代理商提交供货申请\n2. 系统自动扣除代理商余额\n3. 生成卡密并发放给代理商',
+            '【供货流程】\n1. 代理商提交供货申请\n2. 系统自动扣除代理商余额\n3. 处理后铸卡，代理商在供货订单详情里取卡号',
             '【价格计算】\n供货价格 = 商品原价 × 代理折扣\n例: 月卡29.9元 × 70% = 20.93元',
             '【失败处理】\n供货失败时余额会自动退回，可点击重试重新处理。',
             '【注意事项】\n• 请确保代理商余额充足\n• 大批量供货建议分批处理\n• 供货完成后卡密即时生效'
@@ -652,7 +687,7 @@ const showHelp = () => {
 
             <div v-if="!isDesktopListViewport" class="space-y-3 sm:hidden">
                 <Card v-for="order in filteredOrders" :key="order.id" data-testid="agent-supply-mobile-card" class="app-content-panel overflow-hidden border-muted shadow-none sm:hidden">
-                    <CardContent class="p-3"><div class="flex min-w-0 items-start justify-between gap-3"><div class="min-w-0 flex-1"><p class="truncate font-mono text-sm font-medium">{{ order.order_no }}</p><p class="mt-1 truncate text-xs text-muted-foreground">{{ order.agent_name }} · {{ order.product_name }}</p><div class="mt-2 flex items-center justify-between text-xs"><span>数量 {{ order.quantity }}</span><b>{{ formatMoney(order.total_price) }}</b></div></div><Badge :class="cn('shrink-0 text-[10px]', supplyStatusConfigFor(order).bg, supplyStatusConfigFor(order).color)">{{ supplyStatusConfigFor(order).label }}</Badge></div><div class="mt-3 flex items-center justify-between border-t pt-2 text-xs text-muted-foreground"><span>{{ formatDateTime(order.created_at) }}</span><div v-if="order.snapshot_status === 'manual_review'" class="flex items-center gap-1"><Button size="sm" variant="outline" class="h-7 px-2 text-xs" @click="openSnapshotRepairDialog(order)">修复</Button><Button size="sm" variant="destructive" class="h-7 px-2 text-xs" :disabled="snapshotActionOrderId !== null" @click="cancelManualReviewOrder(order)">取消</Button></div><Button v-else size="sm" variant="ghost" class="h-7" @click="viewDetail(order)">详情</Button></div></CardContent>
+                    <CardContent class="p-3"><div class="flex min-w-0 items-start justify-between gap-3"><div class="min-w-0 flex-1"><p class="truncate font-mono text-sm font-medium">{{ order.order_no }}</p><p class="mt-1 truncate text-xs text-muted-foreground">{{ order.agent_name }} · {{ order.product_name }}</p><div class="mt-2 flex items-center justify-between text-xs"><span>数量 {{ order.quantity }}</span><b>{{ formatMoney(order.total_price) }}</b></div></div><Badge :class="cn('shrink-0 text-[10px]', supplyStatusConfigFor(order).bg, supplyStatusConfigFor(order).color)">{{ supplyStatusConfigFor(order).label }}</Badge></div><div class="mt-3 flex items-center justify-between border-t pt-2 text-xs text-muted-foreground"><span>{{ formatDateTime(order.created_at) }}</span><div v-if="!isAgent && order.snapshot_status === 'manual_review'" class="flex items-center gap-1"><Button size="sm" variant="outline" class="h-7 px-2 text-xs" @click="openSnapshotRepairDialog(order)">修复</Button><Button size="sm" variant="destructive" class="h-7 px-2 text-xs" :disabled="snapshotActionOrderId !== null" @click="cancelManualReviewOrder(order)">取消</Button></div><Button v-else size="sm" variant="ghost" class="h-7" @click="viewDetail(order)">详情</Button></div></CardContent>
                 </Card>
             </div>
             <Card v-if="isDesktopListViewport" class="app-content-panel hidden shadow-none border-muted sm:block">
@@ -686,13 +721,13 @@ const showHelp = () => {
                         <div class="min-w-0 border-l border-border/60 px-2 py-2 text-center"><p class="truncate text-sm font-semibold tabular-nums">{{ formatMoney(order.total_price) }}</p><p class="truncate text-[10px] text-muted-foreground">{{ formatMoney(order.unit_price) }}/张</p></div>
                         <div class="flex min-w-0 items-center justify-center border-l border-border/60 py-2"><Badge :class="cn('h-5 shrink-0 text-[10px]', supplyStatusConfigFor(order).bg, supplyStatusConfigFor(order).color)"><component :is="supplyStatusIconFor(order)" class="mr-1 h-3 w-3" />{{ supplyStatusConfigFor(order).label }}</Badge></div>
                         <div data-testid="agent-supply-desktop-actions" class="flex min-w-0 items-center justify-around gap-0 border-l border-border py-2" @click.stop>
-                            <template v-if="order.snapshot_status === 'manual_review'">
+                            <template v-if="!isAgent && order.snapshot_status === 'manual_review'">
                                 <TooltipButton label="修复快照" variant="outline" size="icon" class="h-7 w-7" @click="openSnapshotRepairDialog(order)"><Wrench class="h-3.5 w-3.5" /></TooltipButton>
                                 <TooltipButton label="取消供货订单" variant="destructive" size="icon" class="h-7 w-7" :disabled="snapshotActionOrderId !== null" @click="cancelManualReviewOrder(order)"><X class="h-3.5 w-3.5" /></TooltipButton>
                             </template>
                             <template v-else>
-                                <Button v-if="order.status === 'pending'" size="sm" class="h-7 px-2 text-xs" @click="processOrder(order)">处理</Button>
-                                <Button v-if="order.status === 'failed'" size="sm" variant="outline" class="h-7 px-2 text-xs" @click="retryOrder(order)">重试</Button>
+                                <Button v-if="!isAgent && order.status === 'pending'" size="sm" class="h-7 px-2 text-xs" @click="processOrder(order)">处理</Button>
+                                <Button v-if="!isAgent && order.status === 'failed'" size="sm" variant="outline" class="h-7 px-2 text-xs" @click="retryOrder(order)">重试</Button>
                                 <TooltipButton label="查看详情" variant="ghost" size="icon" class="h-7 w-7" @click="viewDetail(order)"><Eye class="h-4 w-4" /></TooltipButton>
                             </template>
                         </div>
@@ -701,7 +736,7 @@ const showHelp = () => {
                             <p class="min-w-0 truncate px-2"><span class="mr-1 text-muted-foreground/70">商品类型</span>{{ productTypeConfig[order.product_type]?.label || order.product_type }}</p>
                             <p class="min-w-0 truncate px-2 text-center"><span class="mr-1 text-muted-foreground/70">完成</span>{{ order.completed_at ? formatDateTime(order.completed_at) : '-' }}</p>
                             <div aria-hidden="true" />
-                            <p class="min-w-0 truncate px-2 text-center"><span class="mr-1 text-muted-foreground/70">卡密</span>{{ order.cards.length }} 张</p>
+                            <p class="min-w-0 truncate px-2 text-center"><span class="mr-1 text-muted-foreground/70">卡密</span>{{ order.counts?.total ?? 0 }} 张</p>
                             <div aria-hidden="true" />
                             <p class="min-w-0 truncate px-2 text-center"><span class="mr-1 text-muted-foreground/70">单价</span>{{ formatMoney(order.unit_price) }}</p>
                         </div>
@@ -724,7 +759,7 @@ const showHelp = () => {
                     <Package class="w-5 h-5 mr-2 text-primary" />
                     订单详情
                 </DialogTitle>
-                <DialogDescription class="sr-only">查看供货订单详细信息和卡密列表</DialogDescription>
+                <DialogDescription class="sr-only">查看供货订单详细信息和卡密张数</DialogDescription>
             </DialogHeader>
             <div class="space-y-4 max-sm:space-y-2 sm:hidden">
                 <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 py-3 max-sm:px-2.5">
@@ -786,17 +821,6 @@ const showHelp = () => {
                         订单概况
                     </span>
                 </div>
-                <div v-if="viewingOrder.cards.length > 0" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-9 max-sm:px-2.5 max-sm:pb-2.5 max-sm:pt-8">
-                    <div class="max-h-[200px] overflow-y-auto rounded-lg bg-zinc-950 p-3 max-sm:max-h-36 max-sm:p-2.5">
-                        <code class="text-xs text-zinc-100 font-mono">
-                            <div v-for="card in viewingOrder.cards.slice(0, 10)" :key="card" class="break-all">{{ card }}</div>
-                            <div v-if="viewingOrder.cards.length > 10" class="text-muted-foreground">... 等 {{ viewingOrder.cards.length }} 张</div>
-                        </code>
-                    </div>
-                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-amber-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-amber-600 dark:text-amber-400">
-                        卡密列表 ({{ viewingOrder.cards.length }}张)
-                    </span>
-                </div>
                 <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 py-3 text-xs text-muted-foreground max-sm:px-2.5">
                     <div data-testid="agent-supply-detail-time-row" class="flex items-center justify-between gap-3 pr-24 max-sm:block max-sm:pr-0">
                         <span data-testid="agent-supply-detail-time-created" class="block whitespace-nowrap max-sm:pr-20">创建: {{ formatDateTime(viewingOrder.created_at) }}</span>
@@ -821,7 +845,7 @@ const showHelp = () => {
                     </div>
                     <div class="grid grid-cols-2 gap-x-6 py-2">
                         <p class="grid min-w-0 grid-cols-[72px_minmax(0,1fr)] gap-2"><span class="text-xs text-muted-foreground">商品类型</span><span>{{ productTypeConfig[viewingOrder.product_type]?.label || viewingOrder.product_type }}</span></p>
-                        <p class="grid min-w-0 grid-cols-[72px_minmax(0,1fr)] gap-2"><span class="text-xs text-muted-foreground">卡密数量</span><span class="tabular-nums">{{ viewingOrder.cards.length }} 张</span></p>
+                        <p class="grid min-w-0 grid-cols-[72px_minmax(0,1fr)] gap-2"><span class="text-xs text-muted-foreground">卡密数量</span><span class="tabular-nums">{{ viewingOrder.counts ? `${viewingOrder.counts.total} 张` : '未铸卡' }}</span></p>
                     </div>
                     <div class="grid grid-cols-2 gap-x-6 py-2">
                         <p class="grid min-w-0 grid-cols-[72px_minmax(0,1fr)] gap-2"><span class="text-xs text-muted-foreground">供货数量</span><span class="tabular-nums">{{ viewingOrder.quantity }} 张</span></p>
@@ -836,19 +860,21 @@ const showHelp = () => {
                         <p class="grid min-w-0 grid-cols-[72px_minmax(0,1fr)] gap-2"><span class="text-xs text-muted-foreground">备注</span><span class="truncate">{{ viewingOrder.remark || '-' }}</span></p>
                     </div>
                 </div>
-                <div v-if="viewingOrder.cards.length > 0" class="mt-3 border-t border-border/60 pt-2">
-                    <p class="mb-1 text-xs text-muted-foreground">卡密列表（{{ viewingOrder.cards.length }} 张）</p>
-                    <div class="max-h-32 overflow-y-auto font-mono text-xs leading-5 text-muted-foreground">
-                        <p v-for="card in viewingOrder.cards.slice(0, 10)" :key="card" class="break-all">{{ card }}</p>
-                        <p v-if="viewingOrder.cards.length > 10">... 等 {{ viewingOrder.cards.length }} 张</p>
-                    </div>
-                </div>
             </div>
+            <SupplyOrderCardSummary
+                v-if="viewingOrder.batch_id && viewingOrder.counts"
+                :batch-id="viewingOrder.batch_id"
+                :counts="viewingOrder.counts"
+                :agent="isAgent"
+                @fetch-codes="openCodesDialog"
+            />
             <DialogFooter>
                 <Button variant="outline" @click="detailDialogOpen = false">关闭</Button>
             </DialogFooter>
         </DialogContent>
     </Dialog>
+
+    <SupplyOrderCodesDialog v-if="isAgent" :order-no="codesOrderNo" @close="codesOrderNo = ''" />
 
     <!-- 历史供货快照修复弹窗 -->
     <Dialog :open="snapshotRepairDialogOpen" @update:open="v => snapshotRepairDialogOpen = v">
@@ -885,11 +911,11 @@ const showHelp = () => {
     <!-- 新建供货弹窗 -->
     <Dialog :open="createDialogOpen" @update:open="v => createDialogOpen = v">
         <DialogContent data-testid="agent-supply-create-dialog" :show-close="false" class="max-w-[620px] sm:max-w-[560px] sm:gap-2">
-            <DialogHeaderRow test-id="agent-supply-create" :icon="Truck" title="新建供货" description="选择代理商和商品，配置供货数量" class="pr-1" />
+            <DialogHeaderRow test-id="agent-supply-create" :icon="Truck" title="新建供货" :description="isAgent ? '选择商品，配置供货数量' : '选择代理商和商品，配置供货数量'" class="pr-1" />
             <div class="max-h-[72vh] space-y-3 overflow-y-auto pr-1 sm:max-h-[60vh] sm:space-y-2">
                 <div data-testid="agent-supply-create-panel" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 sm:rounded-none sm:border-x-0 sm:border-y sm:bg-transparent sm:px-0 sm:py-2">
                     <div class="space-y-3 sm:grid sm:grid-cols-2 sm:gap-x-3 sm:gap-y-2 sm:space-y-0">
-                        <div class="space-y-1.5">
+                        <div v-if="!isAgent" class="space-y-1.5">
                             <Label id="agent-supply-order-agent-label" for="agent-supply-order-agent" class="block text-xs font-bold opacity-70 uppercase">选择代理商</Label>
                             <Select id="agent-supply-order-agent" v-model="newOrder.agent_id">
                                 <SelectTrigger id="agent-supply-order-agent-trigger" aria-labelledby="agent-supply-order-agent-label" :class="['h-9 w-full min-w-0 sm:h-8 sm:py-0', dialogSelectTriggerClass]"><SelectValue placeholder="选择代理商" /></SelectTrigger>
@@ -900,7 +926,7 @@ const showHelp = () => {
                                 </SelectContent>
                             </Select>
                         </div>
-                        <div class="space-y-1.5">
+                        <div :class="['space-y-1.5', isAgent && 'sm:col-span-2']">
                             <Label id="agent-supply-order-product-label" for="agent-supply-order-product" class="block text-xs font-bold opacity-70 uppercase">选择商品</Label>
                             <Select id="agent-supply-order-product" v-model="newOrder.product_id">
                                 <SelectTrigger id="agent-supply-order-product-trigger" aria-labelledby="agent-supply-order-product-label" :class="['h-9 w-full min-w-0 sm:h-8 sm:py-0', dialogSelectTriggerClass]"><SelectValue placeholder="选择商品" /></SelectTrigger>
@@ -923,8 +949,8 @@ const showHelp = () => {
                         </div>
                         <div v-if="createOptionsLoading" class="text-xs text-muted-foreground sm:col-span-2">正在加载可供货代理商和商品...</div>
                         <div v-else-if="createOptionsError" class="text-xs text-destructive sm:col-span-2">{{ createOptionsError }}</div>
-                        <div v-else-if="agents.length === 0 || products.length === 0" class="text-xs text-muted-foreground sm:col-span-2">
-                            当前应用暂无可供货的正常代理商或在售商品
+                        <div v-else-if="isAgent ? products.length === 0 : agents.length === 0 || products.length === 0" class="text-xs text-muted-foreground sm:col-span-2">
+                            {{ isAgent ? '当前应用暂无可下单的在售商品' : '当前应用暂无可供货的正常代理商或在售商品' }}
                         </div>
                     </div>
                     <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary sm:hidden">

@@ -664,4 +664,115 @@ describe('EndUserList', () => {
     await flushPromises()
     expect(lastListConfig()).toEqual({ params: { app_id: 'app-1', page: 1, page_size: 20 } })
   })
+
+  describe('in the agent portal', () => {
+    function setupAgent(currentAppId: string | null, grants: string[] = []) {
+      useUserStore().setLogin('agent-token', { username: 'agent', role: 'agent', granted_cfg: grants })
+      useAppStore().setCurrentApp(currentAppId)
+    }
+
+    function agentListCalls() {
+      return mockedApiGet.mock.calls.filter(([url]) => url === '/agent/license/users')
+    }
+
+    function menuItems(wrapper: ReturnType<typeof mount>, index: number) {
+      return row(wrapper, index).findAll('[data-testid^="end-user-action-"]')
+        .map(item => item.attributes('data-testid'))
+        .filter(id => id !== 'end-user-action-trigger' && id !== 'end-user-action-menu')
+    }
+
+    it('lists his customers from the agent API without the owner prefetch or create button', async () => {
+      setupAgent('app-1')
+      prefetchMocks.takeAdminRoutePrefetch.mockReturnValue({ list: { items: [], total: 0 } })
+      const wrapper = await mountList()
+
+      expect(prefetchMocks.takeAdminRoutePrefetch).not.toHaveBeenCalled()
+      expect(agentListCalls()).toEqual([['/agent/license/users', { params: { app_id: 'app-1', page: 1, page_size: 20 } }]])
+      expect(listCalls()).toHaveLength(0)
+      expect(rows(wrapper)).toHaveLength(2)
+      expect(document.querySelector('[data-testid="end-user-create-button"]')).toBeNull()
+      expect(wrapper.find('[data-testid="end-user-create-dialog"]').exists()).toBe(false)
+    })
+
+    it('offers only the detail without grants', async () => {
+      setupAgent('app-1')
+      const wrapper = await mountList()
+
+      expect(menuItems(wrapper, 0)).toEqual(['end-user-action-detail'])
+      expect(menuItems(wrapper, 1)).toEqual(['end-user-action-detail'])
+    })
+
+    it('adds the granted actions by sign-in mode and never hold, export or erase', async () => {
+      setupAgent('app-1', ['UserPwdReset', 'DogSwap'])
+      const wrapper = await mountList()
+
+      expect(menuItems(wrapper, 0)).toEqual(['end-user-action-detail', 'end-user-action-reset-password'])
+      expect(menuItems(wrapper, 1)).toEqual(['end-user-action-detail', 'end-user-action-report-lost-dog'])
+    })
+
+    it('keeps an action off the menu when only the other one is granted', async () => {
+      setupAgent('app-1', ['DogSwap'])
+      const wrapper = await mountList()
+
+      expect(menuItems(wrapper, 0)).toEqual(['end-user-action-detail'])
+      expect(menuItems(wrapper, 1)).toEqual(['end-user-action-detail', 'end-user-action-report-lost-dog'])
+    })
+
+    it('reports a lost dog through the agent API', async () => {
+      setupAgent('app-1', ['DogSwap'])
+      const wrapper = await mountList()
+
+      await row(wrapper, 1).get('[data-testid="end-user-action-report-lost-dog"]').trigger('click')
+      await buttonByText(wrapper, '挂失').trigger('click')
+      await flushPromises()
+
+      expect(mockedApiPost).toHaveBeenCalledWith('/agent/license/users/eu-hardkey-2/report-lost-dog')
+      expect(agentListCalls()).toHaveLength(2)
+    })
+
+    it('says there is no authorized line and asks for none', async () => {
+      setupAgent(null)
+      const wrapper = await mountList()
+
+      expect(mockedApiGet).not.toHaveBeenCalled()
+      expect(wrapper.get('[data-testid="end-user-empty-lines"]').text()).toBe('还没有授权的软件线，请联系会长')
+      expect(wrapper.text()).not.toContain('请先创建应用')
+    })
+
+    it('explains an empty customer list and tells it apart from an empty filter', async () => {
+      setupAgent('app-1')
+      mockUsersResponse([])
+      const wrapper = await mountList()
+
+      const empty = wrapper.get('[data-testid="end-user-empty"]')
+      expect(empty.text()).toContain('还没有你带来的用户')
+      expect(empty.get('[data-testid="list-empty-description"]').text()).toBe('你发出的卡被兑换后，兑换的人会出现在这里')
+      expect(wrapper.find('[data-testid="end-user-empty-create"]').exists()).toBe(false)
+
+      await wrapper.get('[data-testid="end-user-status-filter-held"]').trigger('click')
+      await flushPromises()
+      expect(wrapper.get('[data-testid="end-user-empty-filtered"]').text()).toContain('没有匹配的用户')
+      await wrapper.get('[data-testid="end-user-clear-filters"]').trigger('click')
+      await flushPromises()
+      const calls = agentListCalls()
+      expect(calls[calls.length - 1]).toEqual(['/agent/license/users', { params: { app_id: 'app-1', page: 1, page_size: 20 } }])
+    })
+
+    it('opens the detail from the URL with the agent tabs', async () => {
+      setupAgent('app-1')
+      route.query = { user: 'eu-account-1', tab: 'sessions' }
+      mockedApiGet.mockImplementation(async (url: string) => {
+        if (url === '/agent/license/users') return { data: { items: users.map(item => ({ ...item })), total: users.length } }
+        if (url === '/agent/license/users/eu-account-1') {
+          return { data: { ...users[0], organization_id: null, has_password: true, contact_verified_at: null, level_points: 0, promo_opt_out: false, hold: null, active_edition_name: null } }
+        }
+        throw new Error(`Unexpected GET ${url}`)
+      })
+      const wrapper = await mountList()
+
+      const labels = wrapper.findAll('[data-testid^="end-user-detail-tab-"]').map(item => item.text().trim())
+      expect(labels).toEqual(['基本信息', '权益明细', '兑换记录'])
+      expect(mockedApiGet.mock.calls.map(([url]) => url)).not.toContain('/agent/license/users/eu-account-1/sessions')
+    })
+  })
 })

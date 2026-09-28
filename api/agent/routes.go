@@ -1,6 +1,6 @@
 /******************************************************************************
  *  File: api/agent/routes.go
- *  Description: Route registration for the agent portal API (agent license users, write rate limiting)
+ *  Description: Route registration for the agent portal API (user profile, cards, supply orders, write rate limiting)
  *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
@@ -29,7 +29,11 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-const agentLicenseUserIDPath = "/license/users/:id"
+const (
+	agentLicenseUserIDPath = "/license/users/:id"
+	agentCardBatchIDPath   = "/license/cards/:id"
+	agentSupplyOrderIDPath = "/supply/orders/:id"
+)
 
 // RegisterRoutes registers the agent portal routes and their authentication,
 // read, write, and diagnostics rate-limit boundaries.
@@ -44,31 +48,26 @@ func RegisterRoutes(r *gin.Engine) {
 	agentAPI.GET("/dashboard/user-stats", api.GetAgentUserStats)
 	agentAPI.GET("/dashboard/geo-map", AgentRateLimit(10*time.Second, 6, "agent.dashboard.geo_map"), api.GetDashboardGeoMap)
 
-	agentAPI.GET("/license/users", api.GetAgentLicenseUsers)
-	agentAPI.POST("/license/users", AgentWriteRateLimit("agent.user.create"), api.CreateAgentLicenseUser)
-	agentAPI.POST("/license/users/batch", AgentWriteRateLimit("agent.user.batch_update"), api.BatchUpdateAgentLicenseUsers)
-	agentAPI.GET(agentLicenseUserIDPath, api.GetAgentLicenseUser)
-	agentAPI.PUT(agentLicenseUserIDPath, AgentWriteRateLimit("agent.user.update"), api.UpdateAgentLicenseUser)
-	agentAPI.DELETE(agentLicenseUserIDPath, AgentWriteRateLimit("agent.user.delete"), api.DeleteAgentLicenseUser)
-	agentAPI.POST("/license/users/:id/unbind", AgentWriteRateLimit("agent.user.unbind"), api.UnbindAgentLicenseUser)
-	agentAPI.POST("/license/users/:id/reset-password", AgentWriteRateLimit("agent.user.reset_password"), api.ResetAgentLicenseUserPassword)
-	agentAPI.POST("/license/users/:id/generate-reset-code", AgentWriteRateLimit("agent.user.generate_reset_code"), api.GenerateAgentLicenseUserResetCode)
+	agentAPI.GET("/license/users", api.GetAgentEndUsers)
+	agentAPI.GET(agentLicenseUserIDPath, api.GetAgentEndUser)
+	agentAPI.GET(agentLicenseUserIDPath+"/redemptions", api.GetAgentEndUserRedemptions)
+	agentAPI.POST(agentLicenseUserIDPath+"/reset-password", AgentWriteRateLimit("agent.user.reset_password"), api.ResetAgentEndUserPassword)
+	agentAPI.POST(agentLicenseUserIDPath+"/report-lost-dog", AgentWriteRateLimit("agent.user.report_lost_dog"), api.ReportAgentEndUserLostDog)
 
-	agentAPI.GET("/cards", api.GetAgentCards)
-	agentAPI.GET("/cards/stats", api.GetAgentCardStats)
-	agentAPI.POST("/cards", AgentWriteRateLimit("agent.card.create"), api.CreateAgentCard)
-	agentAPI.POST("/cards/batch", AgentWriteRateLimit("agent.card.batch_create"), api.BatchCreateAgentCards)
-	agentAPI.DELETE("/cards/:id", AgentWriteRateLimit("agent.card.delete"), api.DeleteAgentCard)
-	agentAPI.PUT("/cards/:id/status", AgentWriteRateLimit("agent.card.update_status"), api.UpdateAgentCardStatus)
+	agentAPI.GET("/license/cards", api.GetAgentCardBatches)
+	agentAPI.GET("/license/cards/allowance", api.GetAgentTrialCardAllowance)
+	agentAPI.POST("/license/cards/trial", AgentWriteRateLimit("agent.card.issue_trial"), api.IssueAgentTrialCards)
+	agentAPI.POST("/license/cards/lookup", AgentRateLimit(3*time.Second, 20, "agent.card.lookup"), api.LookupAgentCard)
+	agentAPI.GET(agentCardBatchIDPath, api.GetAgentCardBatch)
+	agentAPI.GET(agentCardBatchIDPath+"/cards", api.GetAgentCardBatchCards)
 
 	agentAPI.GET("/products", api.GetAgentProducts)
 	agentAPI.GET("/products/stats", api.GetAgentProductStats)
 	agentAPI.GET("/supply/orders", api.GetAgentSupplyOrders)
 	agentAPI.GET("/supply/orders/stats", api.GetAgentSupplyOrderStats)
 	agentAPI.POST("/supply/orders", AgentWriteRateLimit("agent.supply_order.create"), api.CreateAgentSupplyOrder)
-
-	agentAPI.GET("/audit/records", api.GetAgentAuditRecordsPortal)
-	agentAPI.GET("/audit/records/stats", api.GetAgentAuditStatsPortal)
+	agentAPI.GET(agentSupplyOrderIDPath, api.GetAgentSupplyOrder)
+	agentAPI.POST(agentSupplyOrderIDPath+"/codes", AgentWriteRateLimit("agent.supply_order.codes"), api.FetchAgentSupplyOrderCodes)
 
 	agentAPI.GET("/sales/stats", api.GetAgentSalesStats)
 	agentAPI.GET("/sales/records", api.GetAgentSalesRecords)

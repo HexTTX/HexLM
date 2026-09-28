@@ -11,7 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { useTeleportTargetAvailability } from '@/composables/useTeleportTargetAvailability';
 import { CARD_BATCH_SOURCE_FILTERS, type CardBatchSourceFilter, type TrialCardAllowance } from '@/types/cardBatch';
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
     sourceFilter: CardBatchSourceFilter;
     keyword: string;
     currentAppId: string | null;
@@ -19,7 +19,11 @@ const props = defineProps<{
     allowance: TrialCardAllowance | null;
     allowanceUnavailable: boolean;
     isRefreshing: boolean;
-}>();
+    // The source filters to offer; the agent portal has no shop batches.
+    sources?: ReadonlyArray<{ value: CardBatchSourceFilter; label: string }>;
+}>(), {
+    sources: () => CARD_BATCH_SOURCE_FILTERS,
+});
 
 const emit = defineEmits<{
     'update:sourceFilter': [value: CardBatchSourceFilter];
@@ -33,7 +37,7 @@ const emit = defineEmits<{
 const { hasAppHeaderActions, hasAppFilterActions } = useTeleportTargetAvailability();
 
 const disabled = computed(() => !props.currentAppId);
-const sourceLabel = computed(() => CARD_BATCH_SOURCE_FILTERS.find(option => option.value === props.sourceFilter)?.label ?? '全部批次');
+const sourceLabel = computed(() => props.sources.find(option => option.value === props.sourceFilter)?.label ?? '全部批次');
 const selectTriggerClass = 'app-control-panel h-9 shrink-0 border-muted/70 px-3 text-xs shadow-none hover:border-primary/30 hover:bg-muted/40';
 </script>
 
@@ -138,12 +142,12 @@ const selectTriggerClass = 'app-control-panel h-9 shrink-0 border-muted/70 px-3 
                 <SelectValue />
             </SelectTrigger>
             <SelectContent align="end">
-                <SelectItem v-for="option in CARD_BATCH_SOURCE_FILTERS" :key="option.value" :value="option.value">{{ option.label }}</SelectItem>
+                <SelectItem v-for="option in sources" :key="option.value" :value="option.value">{{ option.label }}</SelectItem>
             </SelectContent>
         </Select>
         <FilterTabs
             :model-value="sourceFilter"
-            :options="CARD_BATCH_SOURCE_FILTERS"
+            :options="sources"
             ariaLabel="筛选批次来源"
             test-id="card-batch-source-filters"
             option-test-id-prefix="card-batch-source-filter"

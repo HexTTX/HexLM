@@ -35,15 +35,6 @@ type AgentPortalAuditListResult struct {
 	Items []models.AgentAuditRecord
 }
 
-// AgentPortalAuditStats 是代理门户审计统计结果。
-type AgentPortalAuditStats struct {
-	Total   int64
-	Unused  int64
-	Used    int64
-	Expired int64
-	UseRate float64
-}
-
 const (
 	agentPortalAuditStatusFilter = "status = ?"
 	maxAgentPortalAuditOffset    = 10_000
@@ -84,42 +75,6 @@ func (s *AgentPortalAuditService) ListRecords(userID, agentID string, appIDs []s
 	}
 
 	return &AgentPortalAuditListResult{Total: total, Items: records}, nil
-}
-
-// GetStats 统计代理门户可见审计记录。
-func (s *AgentPortalAuditService) GetStats(userID, agentID string, appIDs []string) (AgentPortalAuditStats, error) {
-	if userID == "" || agentID == "" || len(appIDs) == 0 {
-		return AgentPortalAuditStats{}, nil
-	}
-
-	var aggregates struct {
-		Total   int64 `gorm:"column:total"`
-		Unused  int64 `gorm:"column:unused"`
-		Used    int64 `gorm:"column:used"`
-		Expired int64 `gorm:"column:expired"`
-	}
-	if err := s.baseQuery(userID, agentID, appIDs).
-		Select(`COUNT(*) AS total,
-			COALESCE(SUM(CASE WHEN status = ? THEN 1 ELSE 0 END), 0) AS unused,
-			COALESCE(SUM(CASE WHEN status = ? THEN 1 ELSE 0 END), 0) AS used,
-			COALESCE(SUM(CASE WHEN status = ? THEN 1 ELSE 0 END), 0) AS expired`,
-			models.AuditRecordStatusUnused, models.AuditRecordStatusUsed, models.AuditRecordStatusExpired).
-		Scan(&aggregates).Error; err != nil {
-		return AgentPortalAuditStats{}, err
-	}
-
-	useRate := 0.0
-	if aggregates.Total > 0 {
-		useRate = float64(aggregates.Used) * 100 / float64(aggregates.Total)
-	}
-
-	return AgentPortalAuditStats{
-		Total:   aggregates.Total,
-		Unused:  aggregates.Unused,
-		Used:    aggregates.Used,
-		Expired: aggregates.Expired,
-		UseRate: useRate,
-	}, nil
 }
 
 func (s *AgentPortalAuditService) baseQuery(userID, agentID string, appIDs []string) *gorm.DB {

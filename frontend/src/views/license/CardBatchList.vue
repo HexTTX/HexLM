@@ -1,5 +1,6 @@
 <script setup lang="ts">
-// CardBatchList: the owner's cards, one row per batch; card numbers are never shown here.
+// CardBatchList: cards one row per batch, for the owner's console and, scoped to the agent's own
+// batches without revoking, for the agent portal; card numbers are never shown here.
 import { computed, onMounted, ref, watch } from 'vue';
 import { useDebounceFn } from '@vueuse/core';
 import { useRouter } from 'vue-router';
@@ -26,6 +27,7 @@ import CardLookupDialog from './components/CardLookupDialog.vue';
 import CardRevokeActions from './components/CardRevokeActions.vue';
 import TrialCardIssueDialog from './components/TrialCardIssueDialog.vue';
 import UserHelpDialog from './components/UserHelpDialog.vue';
+import { useCardBatchPortal } from './components/cardBatchPortal';
 
 const PAGE_SIZE = 20;
 
@@ -40,6 +42,7 @@ const toast = useToast();
 const appStore = useAppStore();
 const latestAppRequest = useLatestAppRequest(() => appStore.currentAppId);
 const scrollbarAlignment = useScrollbarContentAlignment();
+const portal = useCardBatchPortal();
 
 const batches = ref<CardBatch[]>([]);
 const total = ref(0);
@@ -61,7 +64,8 @@ const revokeActions = ref<InstanceType<typeof CardRevokeActions> | null>(null);
 const totalPages = computed(() => Math.max(1, Math.ceil(total.value / PAGE_SIZE)));
 const filtered = computed(() => sourceFilter.value !== 'all' || keyword.value.trim() !== '');
 
-const initialPrefetchAppId = appStore.currentAppId;
+// Only the owner's console prefetches the first page; the agent portal reads its own API.
+const initialPrefetchAppId = portal.value.agent ? null : appStore.currentAppId;
 const initialPrefetchedList = initialPrefetchAppId ? takeAdminRoutePrefetch('/license/cards', initialPrefetchAppId)?.list : undefined;
 
 async function loadBatches(refresh = false) {
@@ -89,7 +93,7 @@ async function loadBatches(refresh = false) {
         const params: Record<string, string | number> = { app_id: request.appId, page: page.value, page_size: PAGE_SIZE };
         if (sourceFilter.value !== 'all') params.source = sourceFilter.value;
         if (keyword.value.trim()) params.keyword = keyword.value.trim();
-        const response = await api.get('/license/cards', { params });
+        const response = await api.get(portal.value.apiBase, { params });
         if (!request.isCurrent()) return false;
         batches.value = response.data.items || [];
         total.value = response.data.total || 0;
@@ -110,7 +114,7 @@ async function loadBatches(refresh = false) {
 // The footer's trial count is a hint; failing to read it says so but never blocks the list.
 async function loadAllowance(appId: string) {
     try {
-        const response = await api.get('/license/cards/allowance', { params: { app_id: appId } });
+        const response = await api.get(`${portal.value.apiBase}/allowance`, { params: { app_id: appId } });
         if (appStore.currentAppId !== appId) return;
         allowance.value = response.data;
         allowanceUnavailable.value = false;
@@ -187,7 +191,7 @@ function switchDetailPage(page: number) {
 
 function openUser(userId: string) {
     lookupOpen.value = false;
-    void router.push({ path: '/license/users', query: { user: userId } });
+    void router.push({ path: portal.value.usersPath, query: { user: userId } });
 }
 </script>
 
@@ -201,6 +205,7 @@ function openUser(userId: string) {
             :allowance="allowance"
             :allowance-unavailable="allowanceUnavailable"
             :is-refreshing="isRefreshing"
+            :sources="portal.sources"
             @issue="issueOpen = true"
             @lookup="lookupOpen = true"
             @refresh="refreshBatches"
@@ -214,7 +219,7 @@ function openUser(userId: string) {
         >
             <div :ref="scrollbarAlignment.setContentContainer" data-testid="card-batch-content" class="space-y-3 md:space-y-4">
                 <ListLoadingState v-if="loading" />
-                <ListEmptyState v-else-if="!appStore.currentAppId" :icon="AlertTriangle" message="还没有软件线，请先创建应用" compact />
+                <ListEmptyState v-else-if="!appStore.currentAppId" data-testid="card-batch-empty-lines" :icon="AlertTriangle" :message="portal.noLines" compact />
                 <ListErrorState v-else-if="loadError && batches.length === 0" title="卡密批次暂时不可用" :message="loadError" @retry="loadBatches()" />
                 <div v-else class="space-y-4">
                     <StaleDataAlert v-if="loadError" title="当前显示的是上次成功加载的卡密批次" :message="loadError" @retry="refreshBatches" />
@@ -233,6 +238,7 @@ function openUser(userId: string) {
                                     v-for="batch in batches"
                                     :key="batch.id"
                                     :batch="batch"
+                                    :can-revoke="portal.revoke"
                                     @open="openBatch($event.id)"
                                     @revoke="revokeActions?.revokeBatch($event)"
                                 />
@@ -257,12 +263,13 @@ function openUser(userId: string) {
         </div>
     </div>
 
-    <CardRevokeActions ref="revokeActions" @revoked="loadBatches(true)" />
+    <CardRevokeActions v-if="portal.revoke" ref="revokeActions" @revoked="loadBatches(true)" />
 
     <CardBatchDetailDialog
         :batch-id="detailBatchId"
         :state="detailState"
         :page="detailPage"
+        :portal="portal"
         @update:state="switchDetailState"
         @update:page="switchDetailPage"
         @close="detail.close"
@@ -272,6 +279,7 @@ function openUser(userId: string) {
     <TrialCardIssueDialog
         :open="issueOpen"
         :app-id="appStore.currentAppId"
+        :api-base="portal.apiBase"
         @update:open="issueOpen = $event"
         @issued="loadBatches(true)"
     />
@@ -279,6 +287,7 @@ function openUser(userId: string) {
     <CardLookupDialog
         :open="lookupOpen"
         :app-id="appStore.currentAppId"
+        :portal="portal"
         @update:open="lookupOpen = $event"
         @open-batch="openBatch"
         @open-user="openUser"

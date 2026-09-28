@@ -122,33 +122,6 @@ func TestLicenseUserManagementServiceListUsersFiltersAndPaginates(t *testing.T) 
 	}
 }
 
-func TestLicenseUserManagementServiceLatestSessionNetworksMatchesSessionMonitorOrdering(t *testing.T) {
-	db := setupLicenseUserManagementServiceTestDB(t)
-	service := NewLicenseUserManagementService(db)
-	seedLicenseUserManagementApp(t, db, "app-network", "owner-network", "time")
-	seedLicenseUserManagementApp(t, db, "app-other-network", "owner-network", "time")
-
-	users := []models.LicenseUser{
-		{UserID: "network-user", AppID: "app-network", Username: "network-user", Status: models.UserStatusActive},
-		{UserID: "network-user-other-app", AppID: "app-other-network", Username: "network-user-other-app", Status: models.UserStatusActive},
-	}
-	for _, user := range users {
-		require.NoError(t, db.Create(&user).Error)
-	}
-	base := time.Date(2026, 8, 31, 10, 0, 0, 0, time.UTC)
-	require.NoError(t, db.Create(&[]models.Session{
-		{SessionID: "network-old", AppID: "app-network", UserID: "network-user", SessionToken: "token-network-old", IP: "198.51.100.10", LastHeartbeatAt: base, Status: models.SessionStatusOffline},
-		{SessionID: "network-new", AppID: "app-network", UserID: "network-user", SessionToken: "token-network-new", IP: "203.0.113.7", LastHeartbeatAt: base.Add(time.Minute), Status: models.SessionStatusOnline},
-		{SessionID: "network-other-app", AppID: "app-other-network", UserID: "network-user-other-app", SessionToken: "token-network-other-app", IP: "203.0.113.8", LastHeartbeatAt: base.Add(2 * time.Minute), Status: models.SessionStatusOnline},
-		{SessionID: "network-unrequested", AppID: "app-other-network", UserID: "network-user", SessionToken: "token-network-unrequested", IP: "203.0.113.9", LastHeartbeatAt: base.Add(3 * time.Minute), Status: models.SessionStatusOnline},
-	}).Error)
-
-	networks, err := service.LatestSessionNetworks(users)
-	require.NoError(t, err)
-	require.Equal(t, "203.0.113.7", networks["network-user"].IP)
-	require.Equal(t, "203.0.113.8", networks["network-user-other-app"].IP)
-}
-
 func TestLicenseUserManagementServiceRejectsDuplicateUsernameInSameApp(t *testing.T) {
 	db := setupLicenseUserManagementServiceTestDB(t)
 	service := NewLicenseUserManagementService(db)

@@ -9,10 +9,14 @@ import { END_USER_MODE_LABELS, TIME_TIER_LABELS, endUserDisplayName, type EndUse
 import type { EndUserAction } from './EndUserActions.vue';
 import EndUserActionMenu from './EndUserActionMenu.vue';
 import EndUserStatusBadges from './EndUserStatusBadges.vue';
+import { OWNER_END_USER_PORTAL, type EndUserPortal } from './endUserPortal';
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
     user: EndUserListItem;
-}>();
+    portal?: EndUserPortal;
+}>(), {
+    portal: () => OWNER_END_USER_PORTAL,
+});
 
 const emit = defineEmits<{
     open: [user: EndUserListItem];
@@ -97,7 +101,7 @@ const lastSeenText = computed(() => props.user.last_seen_at ? formatDateTime(pro
             </div>
 
             <div data-testid="end-user-actions-cell" class="col-start-3 row-span-2 row-start-1 flex items-start justify-end lg:col-auto lg:row-auto lg:items-center lg:p-3 lg:py-2" @click.stop @keydown.enter.stop>
-                <EndUserActionMenu :user="user" @detail="emit('open', $event)" @action="(action, target) => emit('action', action, target)" />
+                <EndUserActionMenu :user="user" :portal="portal" @detail="emit('open', $event)" @action="(action, target) => emit('action', action, target)" />
             </div>
         </div>
     </div>

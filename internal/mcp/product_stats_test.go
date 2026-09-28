@@ -59,6 +59,17 @@ func TestProductStatsHandlerScopesStatisticsToAuthorizedApplication(t *testing.T
 		TotalPrice: 18,
 		Status:     models.SupplyOrderStatusCompleted,
 	}).Error)
+	// Another agent's volume on the same line stays out of agent-a's figures.
+	require.NoError(t, db.Create(&models.SupplyOrder{
+		OrderNo:    "SUP-PRODUCT-STATS-OTHER-AGENT",
+		UserID:     "owner-a",
+		AgentID:    "agent-b",
+		AppID:      "app-authorized",
+		ProductID:  "product-active",
+		Quantity:   40,
+		TotalPrice: 360,
+		Status:     models.SupplyOrderStatusCompleted,
+	}).Error)
 
 	principal := Principal{
 		OwnerType:        models.MCPTokenOwnerTypeAgent,

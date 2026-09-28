@@ -35,12 +35,22 @@ func GetEndUsers(c *gin.Context) {
 	if !ok {
 		return
 	}
+	writeEndUserList(c, service, endUserListFilter(c, appIDs, ""))
+}
+
+// endUserListFilter reads the list's filters from the query; agentID narrows it to one agent's
+// customers for the agent portal.
+func endUserListFilter(c *gin.Context, appIDs []string, agentID string) services.EndUserListFilter {
 	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
 	pageSize, _ := strconv.Atoi(c.DefaultQuery("page_size", "20"))
-	items, total, err := service.List(services.EndUserListFilter{
-		AppIDs: appIDs, Status: c.Query("status"), Mode: c.Query("mode"),
+	return services.EndUserListFilter{
+		AppIDs: appIDs, AgentID: agentID, Status: c.Query("status"), Mode: c.Query("mode"),
 		Field: c.Query("field"), Keyword: c.Query("keyword"), Page: page, PageSize: pageSize, Now: time.Now(),
-	})
+	}
+}
+
+func writeEndUserList(c *gin.Context, service *services.EndUserAdminService, filter services.EndUserListFilter) {
+	items, total, err := service.List(filter)
 	if errors.Is(err, services.ErrEndUserFilterInvalid) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": endUserFilterError})
 		return
@@ -162,6 +172,10 @@ func GetEndUser(c *gin.Context) {
 	if !ok {
 		return
 	}
+	writeEndUserProfile(c, appID, endUserID)
+}
+
+func writeEndUserProfile(c *gin.Context, appID, endUserID string) {
 	profile, err := serviceProvider().EndUserAdmin().WithContext(c.Request.Context()).Profile(appID, endUserID, time.Now())
 	if err != nil {
 		writeEndUserLoadError(c, err)
@@ -232,6 +246,12 @@ func ResetEndUserPassword(c *gin.Context) {
 	if !ok {
 		return
 	}
+	resetEndUserPassword(c, appID, endUserID)
+}
+
+// resetEndUserPassword sets the new password and records the operator, whoever passed the checks
+// before: the owner on the admin console or a granted agent on the portal.
+func resetEndUserPassword(c *gin.Context, appID, endUserID string) {
 	var req resetEndUserPasswordRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": endUserInputError})
@@ -299,6 +319,12 @@ func ReportEndUserLostDog(c *gin.Context) {
 	if !ok {
 		return
 	}
+	reportEndUserLostDog(c, appID, endUserID)
+}
+
+// reportEndUserLostDog clears the dog, ends the sessions and records the operator, whoever passed
+// the checks before: the owner on the admin console or a granted agent on the portal.
+func reportEndUserLostDog(c *gin.Context, appID, endUserID string) {
 	err := serviceProvider().Identity().WithContext(c.Request.Context()).ReportLostDog(appID, endUserID, time.Now())
 	if errors.Is(err, services.ErrDogNotBound) {
 		c.JSON(http.StatusConflict, gin.H{"error": "这个用户没有绑定硬件狗"})

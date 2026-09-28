@@ -17,6 +17,7 @@
 package api
 
 import (
+	"fmt"
 	"net/http"
 	"testing"
 
@@ -95,9 +96,22 @@ func TestAgentPortalSupplyOrderHandlersCoverListStatsAndCreate(t *testing.T) {
 		Status: models.ProductStatusActive,
 	}).Error)
 
-	response = invokeJSONHandler(t, CreateAgentSupplyOrder, http.MethodPost, "/api/v1/agent/supply/orders", map[string]any{"app_id": env.app.AppID, "product_id": "portal-create-product", "quantity": 2, "remark": "coverage"}, func(c *gin.Context, _ *http.Request) { c.Set("agent", &env.agent) })
+	require.NoError(t, env.db.AutoMigrate(&models.OperationLog{}))
+	response = invokeJSONHandler(t, CreateAgentSupplyOrder, http.MethodPost, "/api/v1/agent/supply/orders", map[string]any{"app_id": env.app.AppID, "product_id": "portal-create-product", "quantity": 2, "remark": "coverage"}, func(c *gin.Context, _ *http.Request) {
+		c.Set("agent", &env.agent)
+		c.Set("user_id", env.agent.AgentID)
+	})
 	require.Equal(t, http.StatusOK, response.Code)
-	require.Equal(t, "portal-create-product", decodeJSONBody(t, response)["product_id"])
+	created := decodeJSONBody(t, response)
+	require.Equal(t, "portal-create-product", created["product_id"])
+
+	// The agent's own order goes into the owner's operation log with the agent as operator.
+	var logs []models.OperationLog
+	require.NoError(t, env.db.Where("module = ? AND action = ?", "supply_order", "create").Find(&logs).Error)
+	require.Len(t, logs, 1)
+	require.Equal(t, env.agent.AgentID, logs[0].UserID)
+	require.Equal(t, created["order_no"], logs[0].TargetID)
+	require.Equal(t, fmt.Sprintf("创建供货订单: %s，2 张", created["order_no"]), logs[0].Detail)
 }
 
 func TestAgentPortalSupplyOrderCreateValidation(t *testing.T) {

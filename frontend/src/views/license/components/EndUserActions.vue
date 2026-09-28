@@ -78,6 +78,13 @@ const confirmConfigs: Record<ConfirmAction, ConfirmConfig> = {
     },
 };
 
+const props = withDefaults(defineProps<{
+    // Base path of the identity API: the owner's by default, the agent portal's there.
+    apiBase?: string;
+}>(), {
+    apiBase: '/license/users',
+});
+
 const emit = defineEmits<{
     changed: [id: string];
     erased: [id: string];
@@ -99,7 +106,7 @@ const confirmConfig = computed(() => pending.value ? confirmConfigs[pending.valu
 const pendingName = computed(() => pending.value ? endUserDisplayName(pending.value.user) : '');
 const eraseBlocked = computed(() => pending.value?.action === 'erase' && eraseConfirm.value.trim() !== pending.value.user.id);
 
-const userPath = (user: EndUserListItem) => `/license/users/${encodeURIComponent(user.id)}`;
+const userPath = (user: EndUserListItem) => `${props.apiBase}/${encodeURIComponent(user.id)}`;
 
 async function run(action: EndUserAction, user: EndUserListItem) {
     if (processing.value) return;
