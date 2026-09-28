@@ -48,7 +48,6 @@ func TestShopOrderGuardsClassifyManagedOrdersAndControlledStatusUpdates(t *testi
 			models.OrderStatusPaid,
 			models.OrderStatusDelivered,
 			models.OrderStatusCompleted,
-			models.OrderStatusRecharging,
 			models.OrderStatusRefunding,
 			models.OrderStatusRefunded,
 			models.OrderStatusRefundFailed,

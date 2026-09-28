@@ -55,55 +55,7 @@ vi.mock('@/components/ui/dialog', () => ({
 
 const mockedApiGet = vi.mocked(api.get)
 
-const adminRecords = [
-  {
-    log_id: 'bal-1',
-    created_at: '2026-05-18T08:30:00Z',
-    app_id: 'app-1',
-    license_user_id: 'license-user-1',
-    username: 'HexUser',
-    type: 'recharge',
-    time_change: 60,
-    points_change: 10,
-    before_time: 0,
-    before_points: 0,
-    after_time: 60,
-    after_points: 10,
-    related_type: 'card',
-    related_id: 'card-1',
-    remark: '激活月卡',
-    user_id: 'admin-1'
-  },
-  {
-    log_id: 'bal-2',
-    created_at: '2026-05-18T09:00:00Z',
-    app_id: 'app-1',
-    license_user_id: 'license-user-2',
-    username: 'CostUser',
-    type: 'deduct',
-    time_change: -15,
-    points_change: -3,
-    before_time: 60,
-    before_points: 10,
-    after_time: 45,
-    after_points: 7,
-    related_type: 'admin',
-    related_id: 'adjust-1',
-    remark: '违规扣除',
-    user_id: 'admin-1'
-  }
-]
 
-const adminStats = {
-  total: 2,
-  time_in: 60,
-  time_out: 15,
-  points_in: 10,
-  points_out: 3,
-  balance: 0,
-  total_income: 0,
-  total_expense: 0
-}
 
 const agentRecords = [
   {
@@ -135,7 +87,7 @@ function setupCurrentApp(currentAppId: string | null = 'app-1') {
   appStore.setCurrentApp(currentAppId)
 }
 
-function setupUser(role: 'admin' | 'agent' = 'admin') {
+function setupUser(role: 'agent' = 'agent') {
   const userStore = useUserStore()
   userStore.setLogin(`${role}-token`, {
     id: `${role}-1`,
@@ -146,12 +98,6 @@ function setupUser(role: 'admin' | 'agent' = 'admin') {
 
 function mockBalanceResponses() {
   mockedApiGet.mockImplementation((url: string) => {
-    if (url === '/logs/balance') {
-      return Promise.resolve({ data: { items: adminRecords.map(item => ({ ...item })) } })
-    }
-    if (url === '/logs/balance/stats') {
-      return Promise.resolve({ data: { ...adminStats } })
-    }
     if (url === '/agent/balance/records') {
       return Promise.resolve({ data: { items: agentRecords.map(item => ({ ...item })) } })
     }
@@ -226,65 +172,6 @@ describe('BalanceDetail', () => {
     expect(teleportedButtonByText('刷新').hasAttribute('disabled')).toBe(true)
   })
 
-  it('loads admin balance details and renders rows', async () => {
-    setupUser('admin')
-    setupCurrentApp()
-    const wrapper = await mountBalanceDetail()
-
-    expect(mockedApiGet).toHaveBeenCalledWith('/logs/balance', {
-      params: {
-        app_id: 'app-1'
-      }
-    })
-    expect(wrapper.text()).toContain('充值')
-    expect(wrapper.text()).toContain('HexUser')
-    expect(wrapper.text()).toContain('ID: license-user-1')
-    expect(wrapper.text()).toContain('+60 分钟')
-    expect(wrapper.text()).toContain('+10')
-    expect(wrapper.text()).toContain('激活月卡')
-    expect(wrapper.text()).toContain('扣除')
-    expect(wrapper.text()).toContain('CostUser')
-    expect(wrapper.text()).toContain('-15 分钟')
-    expect(wrapper.text()).toContain('-3')
-    expect(wrapper.text()).toContain('违规扣除')
-    expect(searchInput(wrapper).classes()).toContain('app-control-panel')
-    expect(wrapper.get('[data-testid="balance-type-filter-tabs"]').classes()).toContain('app-control-panel')
-    expect(wrapper.get('[data-testid="balance-detail-page"]').classes()).toContain('overflow-hidden')
-    expect(wrapper.get('[data-testid="balance-detail-list-scroll"]').classes()).toEqual(
-      expect.arrayContaining(['-mx-3', 'overflow-y-auto', 'px-3', 'md:-mx-4', 'md:px-4'])
-    )
-    expect(wrapper.get('[data-testid="balance-detail-content"]').classes()).toContain('space-y-3')
-    expect(wrapper.findAll('th').every(header => header.attributes('scope') === 'col')).toBe(true)
-  })
-
-  it('reloads admin records with keyword and type filters', async () => {
-    setupUser('admin')
-    setupCurrentApp()
-    const wrapper = await mountBalanceDetail()
-    mockedApiGet.mockClear()
-
-    await searchInput(wrapper).setValue('月卡')
-    await flushPromises()
-
-    expect(mockedApiGet).toHaveBeenLastCalledWith('/logs/balance', {
-      params: {
-        app_id: 'app-1',
-        keyword: '月卡'
-      }
-    })
-
-    await wrapper.get('[data-testid="balance-type-filter-chip-deduct"]').trigger('mousedown', { button: 0, ctrlKey: false })
-    await flushPromises()
-
-    expect(mockedApiGet).toHaveBeenLastCalledWith('/logs/balance', {
-      params: {
-        app_id: 'app-1',
-        type: 'deduct',
-        keyword: '月卡'
-      }
-    })
-  })
-
   it('loads agent balance records with agent endpoints', async () => {
     setupUser('agent')
     setupCurrentApp()
@@ -299,6 +186,13 @@ describe('BalanceDetail', () => {
     expect(wrapper.text()).toContain('支出')
     expect(wrapper.text()).toContain('-25.50')
     expect(wrapper.text()).toContain('购买月卡套餐')
+    expect(searchInput(wrapper).classes()).toContain('app-control-panel')
+    expect(wrapper.get('[data-testid="balance-type-filter-tabs"]').classes()).toContain('app-control-panel')
+    expect(wrapper.get('[data-testid="balance-detail-page"]').classes()).toContain('overflow-hidden')
+    expect(wrapper.get('[data-testid="balance-detail-list-scroll"]').classes()).toEqual(
+      expect.arrayContaining(['-mx-3', 'overflow-y-auto', 'px-3', 'md:-mx-4', 'md:px-4'])
+    )
+    expect(wrapper.get('[data-testid="balance-detail-content"]').classes()).toContain('space-y-3')
 
     mockedApiGet.mockClear()
     await wrapper.get('[data-testid="balance-type-filter-chip-expense"]').trigger('mousedown', { button: 0, ctrlKey: false })
@@ -313,7 +207,7 @@ describe('BalanceDetail', () => {
   })
 
   it('refreshes records successfully', async () => {
-    setupUser('admin')
+    setupUser()
     setupCurrentApp()
     await mountBalanceDetail()
     mockedApiGet.mockClear()
@@ -321,16 +215,16 @@ describe('BalanceDetail', () => {
     teleportedButtonByText('刷新').click()
     await flushPromises()
 
-    expect(mockedApiGet).toHaveBeenCalledWith('/logs/balance', {
+    expect(mockedApiGet).toHaveBeenCalledWith('/agent/balance/records', {
       params: {
         app_id: 'app-1'
       }
     })
-    expect(toast.success).toHaveBeenCalledWith('余额明细已刷新')
+    expect(toast.success).toHaveBeenCalledWith('余额记录已刷新')
   })
 
-  it('exports admin balance details as csv', async () => {
-    setupUser('admin')
+  it('exports balance records as csv', async () => {
+    setupUser()
     setupCurrentApp()
     await mountBalanceDetail()
     mockedApiGet.mockClear()
@@ -338,7 +232,7 @@ describe('BalanceDetail', () => {
     teleportedButtonByText('导出').click()
     await flushPromises()
 
-    expect(mockedApiGet).toHaveBeenCalledWith('/logs/balance', {
+    expect(mockedApiGet).toHaveBeenCalledWith('/agent/balance/records', {
       params: {
         page: 1,
         page_size: 100,
@@ -348,19 +242,19 @@ describe('BalanceDetail', () => {
     expect(createObjectURL).toHaveBeenCalledWith(expect.any(Blob))
     expect(clickSpy).toHaveBeenCalled()
     expect(revokeObjectURL).toHaveBeenCalledWith('blob:balance-detail')
-    expect(toast.success).toHaveBeenCalledWith('已导出 2 条余额明细')
+    expect(toast.success).toHaveBeenCalledWith('已导出 1 条余额明细')
   })
 
   it('shows export error and skips csv download when export request fails', async () => {
-    setupUser('admin')
+    setupUser()
     setupCurrentApp()
     await mountBalanceDetail()
     mockedApiGet.mockImplementation((url: string) => {
-      if (url === '/logs/balance') {
+      if (url === '/agent/balance/records') {
         return Promise.reject({ response: { data: { message: '导出余额明细失败' } } })
       }
-      if (url === '/logs/balance/stats') {
-        return Promise.resolve({ data: { ...adminStats } })
+      if (url === '/agent/balance/stats') {
+        return Promise.resolve({ data: { ...agentStats } })
       }
       return Promise.resolve({ data: {} })
     })
@@ -368,7 +262,7 @@ describe('BalanceDetail', () => {
     teleportedButtonByText('导出').click()
     await flushPromises()
 
-    expect(mockedApiGet).toHaveBeenCalledWith('/logs/balance', {
+    expect(mockedApiGet).toHaveBeenCalledWith('/agent/balance/records', {
       params: {
         page: 1,
         page_size: 100,
@@ -382,21 +276,21 @@ describe('BalanceDetail', () => {
   })
 
   it('shows initial load error and stale data on refresh failure', async () => {
-    setupUser('admin')
+    setupUser()
     setupCurrentApp()
     mockedApiGet.mockImplementation((url: string) => {
-      if (url === '/logs/balance') {
+      if (url === '/agent/balance/records') {
         return Promise.reject({ response: { data: { message: '余额明细失败' } } })
       }
-      if (url === '/logs/balance/stats') {
-        return Promise.resolve({ data: { ...adminStats } })
+      if (url === '/agent/balance/stats') {
+        return Promise.resolve({ data: { ...agentStats } })
       }
       return Promise.resolve({ data: {} })
     })
 
     const wrapper = await mountBalanceDetail()
 
-    expect(wrapper.text()).toContain('余额明细暂时不可用')
+    expect(wrapper.text()).toContain('余额记录暂时不可用')
     expect(wrapper.text()).toContain('余额明细失败')
     expect(toast.error).toHaveBeenCalledWith('余额明细失败')
     wrapper.unmount()
@@ -405,11 +299,11 @@ describe('BalanceDetail', () => {
     mockBalanceResponses()
     const cachedWrapper = await mountBalanceDetail()
     mockedApiGet.mockImplementation((url: string) => {
-      if (url === '/logs/balance') {
+      if (url === '/agent/balance/records') {
         return Promise.reject({ response: { data: { message: '刷新失败' } } })
       }
-      if (url === '/logs/balance/stats') {
-        return Promise.resolve({ data: { ...adminStats } })
+      if (url === '/agent/balance/stats') {
+        return Promise.resolve({ data: { ...agentStats } })
       }
       return Promise.resolve({ data: {} })
     })
@@ -417,13 +311,13 @@ describe('BalanceDetail', () => {
     teleportedButtonByText('刷新').click()
     await flushPromises()
 
-    expect(cachedWrapper.text()).toContain('当前显示的是上次成功加载的余额明细')
+    expect(cachedWrapper.text()).toContain('当前显示的是上次成功加载的余额记录')
     expect(cachedWrapper.text()).toContain('刷新失败')
-    expect(cachedWrapper.text()).toContain('HexUser')
+    expect(cachedWrapper.text()).toContain('购买月卡套餐')
   })
 
-  it('reloads admin balance records when current app changes', async () => {
-    setupUser('admin')
+  it('reloads balance records when current app changes', async () => {
+    setupUser()
     setupCurrentApp()
     await mountBalanceDetail()
     mockedApiGet.mockClear()
@@ -433,7 +327,7 @@ describe('BalanceDetail', () => {
     await flushPromises()
     await flushPromises()
 
-    expect(mockedApiGet).toHaveBeenCalledWith('/logs/balance', {
+    expect(mockedApiGet).toHaveBeenCalledWith('/agent/balance/records', {
       params: {
         app_id: 'app-2'
       }
@@ -441,10 +335,10 @@ describe('BalanceDetail', () => {
   })
 
   it('clears cached balance records and stats when current app is cleared', async () => {
-    setupUser('admin')
+    setupUser()
     setupCurrentApp()
     const wrapper = await mountBalanceDetail()
-    expect(wrapper.text()).toContain('HexUser')
+    expect(wrapper.text()).toContain('购买月卡套餐')
     mockedApiGet.mockClear()
 
     const appStore = useAppStore()
@@ -454,7 +348,7 @@ describe('BalanceDetail', () => {
 
     expect(mockedApiGet).not.toHaveBeenCalled()
     expect(wrapper.text()).toContain('暂无数据，请先创建应用')
-    expect(wrapper.text()).not.toContain('HexUser')
+    expect(wrapper.text()).not.toContain('购买月卡套餐')
     expect(teleportedButtonByText('刷新').hasAttribute('disabled')).toBe(true)
   })
 })

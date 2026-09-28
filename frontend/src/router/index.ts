@@ -104,7 +104,6 @@ const componentMap: Record<string, LazyComponent> = {
   '/agent/audit': () => import('@/views/agent/AgentAudit.vue'),
   '/agent/ledger': () => import('@/views/agent/AgentLedger.vue'),
   '/audit/sales': () => import('@/views/audit/SalesFlow.vue'),
-  '/audit/activations': () => import('@/views/audit/ActivationLog.vue'),
   '/audit/script-errors': () => import('@/views/audit/ScriptErrorLog.vue'),
   '/audit/logs': () => import('@/views/audit/OperationLog.vue'),
   '/docs/guide': () => import('@/views/docs/DocsGuide.vue'),

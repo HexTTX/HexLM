@@ -62,18 +62,6 @@
       "path": "groups/20-admin-script-error-logs.json"
     },
     {
-      "id": "admin-activation-logs",
-      "path": "groups/21-admin-activation-logs.json"
-    },
-    {
-      "id": "admin-balance-logs",
-      "path": "groups/22-admin-balance-logs.json"
-    },
-    {
-      "id": "admin-unbind-logs",
-      "path": "groups/23-admin-unbind-logs.json"
-    },
-    {
       "id": "admin-announcements",
       "path": "groups/24-admin-announcements.json"
     },

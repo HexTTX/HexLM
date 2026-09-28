@@ -28,7 +28,6 @@ import (
 
 	"hexlm/database/models"
 	"hexlm/internal/kit"
-	"hexlm/internal/kit/alert"
 	"hexlm/payment"
 
 	"gorm.io/gorm"
@@ -383,8 +382,7 @@ func (s *PaymentCallbackService) HandlePaymentSuccess(notification *payment.Paym
 	}
 
 	paidAt := paymentCallbackPaidAt(notification)
-	autoDeliver := s.shouldAutoDeliverPaymentOrder(order)
-	processed, err := s.executePaymentSuccessTransaction(order, notification, paidAt, autoDeliver)
+	processed, err := s.executePaymentSuccessTransaction(order, notification, paidAt)
 	if err != nil {
 		return err
 	}
@@ -392,7 +390,7 @@ func (s *PaymentCallbackService) HandlePaymentSuccess(notification *payment.Paym
 		return nil
 	}
 
-	s.finalizePaymentSuccess(order, notification, autoDeliver)
+	s.finalizePaymentSuccess(order, notification)
 	return nil
 }
 
@@ -426,7 +424,7 @@ func paymentCallbackPaidAt(notification *payment.PaymentNotification) *time.Time
 	return &now
 }
 
-func (s *PaymentCallbackService) executePaymentSuccessTransaction(order *models.Order, notification *payment.PaymentNotification, paidAt *time.Time, autoDeliver bool) (processed bool, err error) {
+func (s *PaymentCallbackService) executePaymentSuccessTransaction(order *models.Order, notification *payment.PaymentNotification, paidAt *time.Time) (processed bool, err error) {
 	tx := s.db.Begin()
 	if tx.Error != nil {
 		return false, tx.Error
@@ -439,7 +437,7 @@ func (s *PaymentCallbackService) executePaymentSuccessTransaction(order *models.
 		}
 	}()
 
-	processed, err = s.processPaymentSuccessTransaction(tx, order, notification, order.Status, paidAt, autoDeliver)
+	processed, err = s.processPaymentSuccessTransaction(tx, order, notification, order.Status, paidAt)
 	if err != nil {
 		tx.Rollback()
 		if errors.Is(err, ErrPaymentLimitReservationUnavailable) && order.Source == "shop" {
@@ -457,30 +455,17 @@ func (s *PaymentCallbackService) executePaymentSuccessTransaction(order *models.
 	return true, nil
 }
 
-func (s *PaymentCallbackService) finalizePaymentSuccess(order *models.Order, notification *payment.PaymentNotification, autoDeliver bool) {
+func (s *PaymentCallbackService) finalizePaymentSuccess(order *models.Order, notification *payment.PaymentNotification) {
 	NewOrderService(s.db).ClearOrderStatsCache(order.AppID)
-	if autoDeliver && order.Status == models.OrderStatusDelivered && order.UserID != "" {
-	}
-	if autoDeliver && order.Source != "shop" && order.Status == models.OrderStatusPaid {
-		var fulfillment models.OrderFulfillment
-		if err := s.db.Where("order_id = ?", order.OrderID).First(&fulfillment).Error; err == nil &&
-			(fulfillment.Status == models.OrderFulfillmentStatusFailed || fulfillment.Status == models.OrderFulfillmentStatusManualReview) {
-			alert.SendEvent("payment.fulfillment_failed", alert.LevelCritical,
-				"payment_fulfillment_failed:"+order.OrderNo, "支付订单履约失败",
-				"自动充值失败，订单已支付但权益尚未发放",
-				alert.Field{Key: "order_no", Value: order.OrderNo}, alert.Field{Key: "app_id", Value: order.AppID})
-		}
-	}
-
-	logPaymentCallbackInfo("payment success: order_no=%s, trade_no=%s, amount=%.2f, auto_deliver=%v",
-		order.OrderNo, notification.TradeNo, notification.Amount, autoDeliver)
+	logPaymentCallbackInfo("payment success: order_no=%s, trade_no=%s, amount=%.2f",
+		order.OrderNo, notification.TradeNo, notification.Amount)
 	_ = NewSystemWebhookService(s.db).PublishBusinessEvent(NewSystemWebhookBusinessEvent(
 		SystemWebhookEventPaymentSucceeded, order.OrderID, "支付成功", "订单支付已确认",
 		map[string]string{"app_id": order.AppID, "order_id": order.OrderID, "order_no": order.OrderNo, "amount": fmt.Sprintf("%.2f", notification.Amount), "status": order.Status},
 	))
 }
 
-func (s *PaymentCallbackService) processPaymentSuccessTransaction(tx *gorm.DB, order *models.Order, notification *payment.PaymentNotification, beforeStatus string, paidAt *time.Time, autoDeliver bool) (bool, error) {
+func (s *PaymentCallbackService) processPaymentSuccessTransaction(tx *gorm.DB, order *models.Order, notification *payment.PaymentNotification, beforeStatus string, paidAt *time.Time) (bool, error) {
 	if order.Source == "shop" {
 		settled, err := NewPaymentLimitService(DefaultPaymentLimitConfig, s.db).SettleReservation(tx, order, *paidAt)
 		if err != nil || !settled {
@@ -496,10 +481,7 @@ func (s *PaymentCallbackService) processPaymentSuccessTransaction(tx *gorm.DB, o
 	if err := s.writePaymentAuditLog(tx, order, beforeStatus, notification); err != nil {
 		return false, err
 	}
-	if !autoDeliver || order.UserID == "" {
-		return true, nil
-	}
-	return s.autoDeliverPaymentOrder(tx, order)
+	return true, nil
 }
 
 func (s *PaymentCallbackService) writeRejectedPaymentCallbackAudit(order *models.Order, detail string) error {
@@ -607,11 +589,6 @@ func (s *PaymentCallbackService) paymentTradeNumberAvailable(order *models.Order
 	return true, nil
 }
 
-func (s *PaymentCallbackService) shouldAutoDeliverPaymentOrder(order *models.Order) bool {
-	var app models.App
-	return s.db.Where("app_id = ?", order.AppID).First(&app).Error == nil && app.MarketAutoDeliver
-}
-
 func (s *PaymentCallbackService) markPaymentOrderPaid(tx *gorm.DB, order *models.Order, tradeNo string, paidAt *time.Time) (bool, error) {
 	if paidAt == nil {
 		now := time.Now().UTC()
@@ -663,121 +640,6 @@ func (s *PaymentCallbackService) writePaymentAuditLog(tx *gorm.DB, order *models
 		AppID:        order.AppID,
 	}
 	return tx.Create(auditLog).Error
-}
-
-func (s *PaymentCallbackService) autoDeliverPaymentOrder(tx *gorm.DB, order *models.Order) (bool, error) {
-	// Isolate balance mutation from the payment fact transaction. If the
-	// ledger insert fails after the user update, the nested transaction/savepoint
-	// rolls the partial balance change back while leaving room to persist the
-	// paid order's durable fulfillment failure below.
-	if err := tx.Transaction(func(rechargeTx *gorm.DB) error {
-		return s.rechargeUserFromOrder(rechargeTx, order)
-	}); err != nil {
-		logPaymentCallbackError("auto deliver failed: %v", err)
-		if order.Source == "shop" {
-			return false, err
-		}
-		if recordErr := s.recordPaymentFulfillmentFailure(tx, order, err); recordErr != nil {
-			return false, recordErr
-		}
-		return true, nil
-	}
-	if order.Source != "shop" {
-		if err := s.clearPaymentFulfillmentFailure(tx, order); err != nil {
-			return false, err
-		}
-	}
-
-	deliveredAt := time.Now()
-	result := tx.Model(&models.Order{}).
-		Where("order_no = ? AND status = ?", order.OrderNo, models.OrderStatusPaid).
-		Updates(map[string]interface{}{
-			"status":       models.OrderStatusDelivered,
-			"delivered_at": deliveredAt,
-		})
-	if result.Error != nil {
-		return false, result.Error
-	}
-	if result.RowsAffected == 0 {
-		return false, nil
-	}
-	order.Status = models.OrderStatusDelivered
-	order.DeliveredAt = &deliveredAt
-
-	deliverLog := &models.OrderAuditLog{
-		OrderID:      order.OrderID,
-		OrderNo:      order.OrderNo,
-		Action:       models.OrderAuditDelivered,
-		Detail:       fmt.Sprintf("自动发货：时长 +%d 天，点数 +%d", order.TimeValue, order.PointsValue),
-		BeforeStatus: models.OrderStatusPaid,
-		AfterStatus:  models.OrderStatusDelivered,
-		OperatorID:   "system",
-		OperatorName: "自动发货",
-		OperatorType: "system",
-		Source:       "auto_deliver",
-		IP:           paymentCallbackLoopbackHost,
-		AppID:        order.AppID,
-	}
-	if err := tx.Create(deliverLog).Error; err != nil {
-		return false, err
-	}
-
-	logPaymentCallbackInfo("order auto delivered: order_no=%s, user_id=%s, time=%d, points=%d",
-		order.OrderNo, order.UserID, order.TimeValue, order.PointsValue)
-	return true, nil
-}
-
-func (s *PaymentCallbackService) rechargeUserFromOrder(tx *gorm.DB, order *models.Order) error {
-	var user models.LicenseUser
-	if err := tx.Where("user_id = ?", order.UserID).First(&user).Error; err != nil {
-		return err
-	}
-
-	beforeTime := user.BalanceTime
-	beforePoints := user.BalancePoints
-	afterTime := beforeTime + order.TimeValue
-	afterPoints := beforePoints + order.PointsValue
-	if _, _, err := NormalizeProductEntitlements(order.ProductType, order.IsPermanent, order.IsUnlimitedPoints, order.TimeValue, order.PointsValue); err != nil {
-		return err
-	}
-
-	updates := map[string]interface{}{
-		"balance_time":   gorm.Expr("balance_time + ?", order.TimeValue),
-		"balance_points": gorm.Expr("balance_points + ?", order.PointsValue),
-	}
-	if order.IsPermanent {
-		updates["is_permanent"] = true
-		if user.Status == models.UserStatusExpired {
-			updates["status"] = models.UserStatusActive
-		}
-	}
-	if order.IsUnlimitedPoints {
-		updates["is_unlimited_points"] = true
-		if user.Status == models.UserStatusExpired {
-			updates["status"] = models.UserStatusActive
-		}
-	}
-	if err := tx.Model(&user).Updates(updates).Error; err != nil {
-		return err
-	}
-
-	balanceLog := models.BalanceLog{
-		UserID:        user.UserID,
-		AppID:         order.AppID,
-		LicenseUserID: user.UserID,
-		Username:      user.Username,
-		Type:          models.BalanceLogTypeRecharge,
-		TimeChange:    order.TimeValue,
-		PointsChange:  order.PointsValue,
-		BeforeTime:    beforeTime,
-		BeforePoints:  beforePoints,
-		AfterTime:     afterTime,
-		AfterPoints:   afterPoints,
-		RelatedType:   "order",
-		RelatedID:     order.OrderID,
-		Remark:        "订单自动充值",
-	}
-	return tx.Create(&balanceLog).Error
 }
 
 func logPaymentCallbackError(template string, args ...interface{}) {

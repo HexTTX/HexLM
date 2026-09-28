@@ -225,7 +225,6 @@ func TestAdminAppServiceDeleteTerminalShopRecordsChildToParent(t *testing.T) {
 	}).Error)
 	cardID := "card-shop-delete-terminal"
 	fulfillmentID := "fulfillment-shop-delete-terminal"
-	require.NoError(t, db.Create(&models.Card{CardID: cardID, AppID: app.AppID, Code: "CARD-SHOP-DELETE-TERMINAL", Type: models.ProductTypeTime, Status: models.CardStatusDisabled, Source: "shop", SourceFulfillmentID: &fulfillmentID}).Error)
 	require.NoError(t, db.Create(&models.OrderFulfillment{
 		FulfillmentID: fulfillmentID,
 		AppID:         app.AppID,
@@ -265,7 +264,6 @@ func TestAdminAppServiceDeleteTerminalShopRecordsChildToParent(t *testing.T) {
 		"notifications": &models.ShopNotificationDelivery{},
 		"refunds":       &models.Refund{},
 		"orders":        &models.Order{},
-		"cards":         &models.Card{},
 	} {
 		var count int64
 		require.NoError(t, db.Model(model).Where("app_id = ?", app.AppID).Count(&count).Error, name)
@@ -662,8 +660,6 @@ func TestAdminAppServiceDeleteAppCascadeRemovesLinkedRecords(t *testing.T) {
 	now := time.Now()
 	app := &models.App{AppID: "app-force-delete", UserID: "admin-force-delete", Name: "Force Delete", Status: "active"}
 	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(app).Error)
-	require.NoError(t, db.Create(&models.LicenseUser{UserID: "force-user", AppID: app.AppID, Username: "force", PasswordHash: "hash", Status: models.UserStatusActive}).Error)
-	require.NoError(t, db.Create(&models.Card{CardID: "force-card", AppID: app.AppID, Code: "FORCE-CARD", Type: "month", Status: models.CardStatusUnused}).Error)
 	require.NoError(t, db.Create(&models.Order{OrderID: "force-order", AppID: app.AppID, OrderNo: "FORCE-ORDER", UserID: "force-user", Username: "force", Status: models.OrderStatusPaid}).Error)
 	require.NoError(t, db.Create(&models.Session{SessionID: "force-session", AppID: app.AppID, UserID: "force-user", SessionToken: "force-token", LastHeartbeatAt: now, Status: models.SessionStatusOnline}).Error)
 	require.NoError(t, db.Create(&models.CloudConfig{ID: "force-cloud", AppID: app.AppID, UserID: app.UserID, Key: "feature", Value: "on", Status: "active"}).Error)
@@ -708,8 +704,6 @@ func TestAdminAppServiceDeleteAppCascadeRemovesLinkedRecords(t *testing.T) {
 		"enforcement_records":                    &models.EnforcementRecord{},
 		"redeem_codes":                           &models.RedeemCode{},
 		"coin_spends":                            &models.CoinSpend{},
-		"license_users":                          &models.LicenseUser{},
-		"cards":                                  &models.Card{},
 		"orders":                                 &models.Order{},
 		"sessions":                               &models.Session{},
 		"cloud_configs":                          &models.CloudConfig{},

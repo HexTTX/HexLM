@@ -130,14 +130,13 @@ func init() {
 		"delivery_failed":      "发货失败",
 
 		// 订单状态
-		"order_status_pending":    "待支付",
-		"order_status_paid":       "已支付",
-		"order_status_recharging": "充值中",
-		"order_status_delivered":  "已发货",
-		"order_status_completed":  "已完成",
-		"order_status_refunding":  "退款中",
-		"order_status_refunded":   "已退款",
-		"order_status_cancelled":  "已取消",
+		"order_status_pending":   "待支付",
+		"order_status_paid":      "已支付",
+		"order_status_delivered": "已发货",
+		"order_status_completed": "已完成",
+		"order_status_refunding": "退款中",
+		"order_status_refunded":  "已退款",
+		"order_status_cancelled": "已取消",
 	})
 
 	RegisterMessages(LocaleEn, map[MessageKey]string{ // #nosec G101 -- localized user-facing messages, not credentials
@@ -198,14 +197,13 @@ func init() {
 		"delivery_failed":      "Delivery failed",
 
 		// Order Status
-		"order_status_pending":    "Pending",
-		"order_status_paid":       "Paid",
-		"order_status_recharging": "Recharging",
-		"order_status_delivered":  "Delivered",
-		"order_status_completed":  "Completed",
-		"order_status_refunding":  "Refunding",
-		"order_status_refunded":   "Refunded",
-		"order_status_cancelled":  "Cancelled",
+		"order_status_pending":   "Pending",
+		"order_status_paid":      "Paid",
+		"order_status_delivered": "Delivered",
+		"order_status_completed": "Completed",
+		"order_status_refunding": "Refunding",
+		"order_status_refunded":  "Refunded",
+		"order_status_cancelled": "Cancelled",
 	})
 }
 

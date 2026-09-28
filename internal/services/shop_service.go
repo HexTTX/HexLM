@@ -1017,17 +1017,7 @@ func validatePromotionBuyerScope(tx *gorm.DB, promotion models.Promotion, order 
 		if order.Username == "" {
 			return ErrShopPromotionBuyerRequired
 		}
-
-		var vipUserCount int64
-		if err := tx.Model(&models.LicenseUser{}).
-			Where("app_id = ? AND username = ? AND vip_level > 0", order.AppID, order.Username).
-			Count(&vipUserCount).Error; err != nil {
-			return err
-		}
-		if vipUserCount == 0 {
-			return ErrShopPromotionUserNotEligible
-		}
-		return nil
+		return ErrShopPromotionUserNotEligible
 	case "new":
 		if order.Username == "" {
 			return ErrShopPromotionBuyerRequired

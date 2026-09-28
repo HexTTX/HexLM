@@ -149,7 +149,6 @@ func (o *Order) BeforeCreate(tx *gorm.DB) error {
 const (
 	OrderStatusPending      = "pending"
 	OrderStatusPaid         = "paid"
-	OrderStatusRecharging   = "recharging" // 充值处理中（防止并发）
 	OrderStatusDelivered    = "delivered"
 	OrderStatusCompleted    = "completed"
 	OrderStatusRefunding    = "refunding"

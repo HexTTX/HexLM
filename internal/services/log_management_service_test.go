@@ -168,7 +168,6 @@ func TestLogStatisticsUseOneScopedAggregateQueryPerEndpoint(t *testing.T) {
 	service := NewLogManagementService(db)
 	now := time.Date(2026, 5, 15, 10, 0, 0, 0, time.UTC)
 
-	require.NoError(t, db.Create(&models.BalanceLog{LogID: "stats-balance", UserID: "owner", AppID: "app", CreatedAt: now, TimeChange: 1, PointsChange: 1}).Error)
 	require.NoError(t, db.Create(&models.SalesRecord{RecordID: "stats-sales", UserID: "owner", AppID: "app", CreatedAt: now, Amount: 1, Profit: 1, Commission: 1}).Error)
 
 	var queryCount atomic.Int32
@@ -179,11 +178,9 @@ func TestLogStatisticsUseOneScopedAggregateQueryPerEndpoint(t *testing.T) {
 		queryCount.Add(1)
 	}))
 
-	_, err := service.GetBalanceLogStats("owner", "app", now)
+	_, err := service.GetSalesStats("owner", "app", now)
 	require.NoError(t, err)
-	_, err = service.GetSalesStats("owner", "app", now)
-	require.NoError(t, err)
-	require.Equal(t, int32(2), queryCount.Load())
+	require.Equal(t, int32(1), queryCount.Load())
 }
 
 func TestLogManagementServiceCreateOperationLogPersistsExplicitFailure(t *testing.T) {
@@ -244,28 +241,12 @@ func TestLogManagementServiceEnrichesIPMetadata(t *testing.T) {
 		IP:      "127.0.0.1",
 		Success: true,
 	}).Error)
-	require.NoError(t, db.Create(&models.ActivationLog{
-		LogID:         "activation-ip",
-		AppID:         "app-ip",
-		CardID:        "card-ip",
-		CardCode:      "CARD-IP",
-		LicenseUserID: "user-ip",
-		Username:      "ip_user",
-		UserID:        "owner-ip",
-		IP:            "127.0.0.1",
-	}).Error)
 
 	operationLogs, err := service.ListOperationLogs("owner-ip", OperationLogFilters{}, 1, 20)
 	require.NoError(t, err)
 	require.Len(t, operationLogs.Items, 1)
 	require.Equal(t, "内网地址", operationLogs.Items[0].Location)
 	require.Empty(t, operationLogs.Items[0].Carrier)
-
-	activationLogs, err := service.ListActivationLogs("owner-ip", ActivationLogFilters{}, 1, 20)
-	require.NoError(t, err)
-	require.Len(t, activationLogs.Items, 1)
-	require.Equal(t, "内网地址", activationLogs.Items[0].Location)
-	require.Empty(t, activationLogs.Items[0].Carrier)
 }
 
 func TestLogManagementServiceEnrichesOperationLogOperatorAccount(t *testing.T) {
@@ -313,31 +294,7 @@ func TestLogManagementServicePropagatesOperatorLookupFailure(t *testing.T) {
 	require.ErrorContains(t, err, "load operation log operators")
 }
 
-func TestLogManagementServiceActivationLogsListAndStats(t *testing.T) {
-	db := setupLogManagementServiceTestDB(t)
-	service := NewLogManagementService(db)
-	now := time.Date(2026, 5, 15, 10, 0, 0, 0, time.UTC)
-	logs := []models.ActivationLog{
-		{LogID: "act-1", UserID: "owner", AppID: "app-1", CardID: "card-1", CardCode: "ALPHA", CardType: "time", Source: "client", Username: "alice", TimeValue: 10, PointsValue: 1, CreatedAt: now},
-		{LogID: "act-2", UserID: "owner", AppID: "app-1", CardID: "card-2", CardCode: "BETA", CardType: "points", Source: "admin", Username: "bob", TimeValue: 20, PointsValue: 2, CreatedAt: now.Add(-24 * time.Hour)},
-		{LogID: "act-3", UserID: "owner", AppID: "app-2", CardID: "card-3", CardCode: "ALPHA2", CardType: "time", Source: "client", Username: "alice", TimeValue: 30, PointsValue: 3, CreatedAt: now},
-	}
-	require.NoError(t, db.Create(&logs).Error)
-
-	result, err := service.ListActivationLogs("owner", ActivationLogFilters{AppID: "app-1", CardType: "time", Source: "client", Keyword: "ali"}, 1, 10)
-	require.NoError(t, err)
-	require.Equal(t, int64(1), result.Total)
-	require.Equal(t, "act-1", result.Items[0].LogID)
-
-	stats, err := service.GetActivationLogStats("owner", "app-1", now)
-	require.NoError(t, err)
-	require.Equal(t, int64(2), stats.Total)
-	require.Equal(t, int64(30), stats.TotalTime)
-	require.Equal(t, int64(3), stats.TotalPoints)
-	require.Equal(t, int64(1), stats.TodayCount)
-}
-
-func TestLogManagementServiceBalanceLogsListAndStats(t *testing.T) {
+func TestLogManagementServiceBalanceLogsList(t *testing.T) {
 	db := setupLogManagementServiceTestDB(t)
 	service := NewLogManagementService(db)
 	now := time.Date(2026, 5, 15, 10, 0, 0, 0, time.UTC)
@@ -352,15 +309,6 @@ func TestLogManagementServiceBalanceLogsListAndStats(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, int64(1), result.Total)
 	require.Equal(t, "bal-in", result.Items[0].LogID)
-
-	stats, err := service.GetBalanceLogStats("owner", "app-1", now)
-	require.NoError(t, err)
-	require.Equal(t, int64(2), stats.Total)
-	require.Equal(t, int64(30), stats.TotalTimeIn)
-	require.Equal(t, int64(10), stats.TotalTimeOut)
-	require.Equal(t, int64(5), stats.TotalPointsIn)
-	require.Equal(t, int64(2), stats.TotalPointsOut)
-	require.Equal(t, int64(1), stats.TodayCount)
 }
 
 func TestLogManagementServiceListAgentLedgerFiltersAgentMoneyOnly(t *testing.T) {
@@ -397,69 +345,6 @@ func TestLogManagementServiceListAgentLedgerFiltersAgentMoneyOnly(t *testing.T) 
 	require.NoError(t, err)
 	require.Equal(t, int64(1), result.Total)
 	require.Equal(t, "agent-refund", result.Items[0].LogID)
-}
-
-func TestLogManagementServiceUnbindLogsListStatsApproveAndReject(t *testing.T) {
-	db := setupLogManagementServiceTestDB(t)
-	service := NewLogManagementService(db)
-	now := time.Date(2026, 5, 15, 10, 0, 0, 0, time.UTC)
-	require.NoError(t, db.Create(&models.User{UserID: "owner", Username: "Admin", PasswordHash: "hash"}).Error)
-	require.NoError(t, db.Create(&models.LicenseUser{UserID: "license-1", AppID: "app-1", Username: "alice", PasswordHash: "hash", DeviceID: "device-old"}).Error)
-	logs := []models.UnbindLog{
-		{UnbindLogID: "unbind-approve", UserID: "owner", AppID: "app-1", LicenseUserID: "license-1", Username: "alice", OldDeviceID: "device-old", Method: "admin", Status: models.UnbindLogStatusPending, CreatedAt: now},
-		{UnbindLogID: "unbind-reject", UserID: "owner", AppID: "app-1", LicenseUserID: "license-1", Username: "alice", OldDeviceID: "device-two", Method: "user", Status: models.UnbindLogStatusPending, CreatedAt: now.Add(-24 * time.Hour)},
-		{UnbindLogID: "unbind-system", UserID: "owner", AppID: "app-1", LicenseUserID: "license-1", Username: "alice", Method: "system", Status: models.UnbindLogStatusApproved, CreatedAt: now},
-	}
-	require.NoError(t, db.Create(&logs).Error)
-
-	result, err := service.ListUnbindLogs("owner", UnbindLogFilters{AppID: "app-1", Keyword: "device", Method: "admin"}, 1, 10)
-	require.NoError(t, err)
-	require.Equal(t, int64(1), result.Total)
-	require.Equal(t, "unbind-approve", result.Items[0].UnbindLogID)
-
-	stats, err := service.GetUnbindLogStats("owner", "app-1", now)
-	require.NoError(t, err)
-	require.Equal(t, int64(3), stats.Total)
-	require.Equal(t, int64(1), stats.AdminCount)
-	require.Equal(t, int64(1), stats.UserCount)
-	require.Equal(t, int64(1), stats.SystemCount)
-	require.Equal(t, int64(2), stats.TodayCount)
-
-	adminName, err := service.FindAdminName("owner")
-	require.NoError(t, err)
-	approveItem, err := service.GetUnbindLogForUser("unbind-approve", "owner")
-	require.NoError(t, err)
-	require.NoError(t, service.ApproveUnbindLog(approveItem, adminName, now))
-	var licenseUser models.LicenseUser
-	require.NoError(t, db.Where("user_id = ?", "license-1").First(&licenseUser).Error)
-	require.Empty(t, licenseUser.DeviceID)
-	require.NoError(t, db.Where("unbind_log_id = ?", "unbind-approve").First(approveItem).Error)
-	require.Equal(t, models.UnbindLogStatusApproved, approveItem.Status)
-	require.Equal(t, "Admin", approveItem.ProcessedBy)
-
-	rejectItem, err := service.GetUnbindLogForUser("unbind-reject", "owner")
-	require.NoError(t, err)
-	require.NoError(t, service.RejectUnbindLog(rejectItem, adminName, now))
-	require.NoError(t, db.Where("unbind_log_id = ?", "unbind-reject").First(rejectItem).Error)
-	require.Equal(t, models.UnbindLogStatusRejected, rejectItem.Status)
-	require.ErrorIs(t, service.ApproveUnbindLog(approveItem, adminName, now.Add(time.Minute)), ErrLogManagementUnbindStateConflict)
-	require.ErrorIs(t, service.RejectUnbindLog(rejectItem, adminName, now.Add(time.Minute)), ErrLogManagementUnbindStateConflict)
-}
-
-func TestLogManagementServiceApproveUnbindRollsBackWhenLicenseUserIsMissing(t *testing.T) {
-	db := setupLogManagementServiceTestDB(t)
-	service := NewLogManagementService(db)
-	now := time.Date(2026, 5, 15, 10, 0, 0, 0, time.UTC)
-	item := &models.UnbindLog{
-		UnbindLogID: "unbind-missing-user", UserID: "owner", AppID: "app-1", LicenseUserID: "missing",
-		Status: models.UnbindLogStatusPending,
-	}
-	require.NoError(t, db.Create(item).Error)
-
-	require.ErrorIs(t, service.ApproveUnbindLog(item, "Admin", now), ErrLogManagementLicenseUserNotFound)
-	var stored models.UnbindLog
-	require.NoError(t, db.Where("unbind_log_id = ?", item.UnbindLogID).First(&stored).Error)
-	require.Equal(t, models.UnbindLogStatusPending, stored.Status)
 }
 
 func TestLogManagementServiceSalesRecordsListAndStats(t *testing.T) {

@@ -49,8 +49,6 @@ func registerAdminCommerceRoutes(adminAPI *gin.RouterGroup) {
 		orders.GET("", api.GetOrders)
 		orders.GET(adminCommerceStatsPath, api.GetOrderStats)
 		orders.GET("/:id", api.GetOrder)
-		orders.POST("", middleware.GlobalRateLimitMiddleware(6*time.Second, 20), api.CreateOrder)
-		orders.PUT("/:id/status", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.UpdateOrderStatus)
 		orders.POST("/:id/refund", middleware.GlobalRateLimitMiddleware(5*time.Second, 5), api.RequestOrderRefund)
 		orders.POST("/:id/refund/reconcile", middleware.GlobalRateLimitMiddleware(5*time.Second, 5), api.ReconcileOrderRefund)
 		orders.POST("/:id/receipt/reconcile", middleware.GlobalRateLimitMiddleware(5*time.Second, 5), api.ReconcileShopOrderReceipt)

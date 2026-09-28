@@ -350,7 +350,7 @@ onBeforeUnmount(() => {
             <div class="text-center">
               <CheckCircle v-if="success" class="mx-auto mb-3 h-12 w-12 text-emerald-500" />
               <Loader2
-                v-else-if="['pending', 'paid', 'recharging', 'refunding'].includes(orderInfo.status || '')"
+                v-else-if="['pending', 'paid', 'refunding'].includes(orderInfo.status || '')"
                 data-testid="shop-result-progress"
                 class="mx-auto mb-3 h-12 w-12 animate-spin text-amber-500"
               />

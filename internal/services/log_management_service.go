@@ -67,33 +67,6 @@ type OperationLogDTO struct {
 	Carrier             string `json:"carrier"`
 }
 
-type ActivationLogFilters struct {
-	AppID     string
-	CardType  string
-	Source    string
-	Keyword   string
-	StartDate string
-	EndDate   string
-}
-
-type ActivationLogListResult struct {
-	Total int64
-	Items []ActivationLogDTO
-}
-
-type ActivationLogDTO struct {
-	models.ActivationLog
-	Location string `json:"location"`
-	Carrier  string `json:"carrier"`
-}
-
-type ActivationLogStats struct {
-	Total       int64
-	TotalTime   int64
-	TotalPoints int64
-	TodayCount  int64
-}
-
 type BalanceLogFilters struct {
 	AppID         string
 	LicenseUserID string
@@ -120,36 +93,6 @@ type AgentLedgerFilters struct {
 type AgentLedgerListResult struct {
 	Total int64
 	Items []models.BalanceLog
-}
-
-type BalanceLogStats struct {
-	Total          int64
-	TotalTimeIn    int64
-	TotalTimeOut   int64
-	TotalPointsIn  int64
-	TotalPointsOut int64
-	TodayCount     int64
-}
-
-type UnbindLogFilters struct {
-	AppID     string
-	Keyword   string
-	Method    string
-	StartDate string
-	EndDate   string
-}
-
-type UnbindLogListResult struct {
-	Total int64
-	Items []models.UnbindLog
-}
-
-type UnbindLogStats struct {
-	Total       int64
-	AdminCount  int64
-	UserCount   int64
-	SystemCount int64
-	TodayCount  int64
 }
 
 type SalesRecordFilters struct {
@@ -300,35 +243,6 @@ func applyOperationLogKeyword(query *gorm.DB, keyword string) *gorm.DB {
 	return query
 }
 
-func (s *LogManagementService) ListActivationLogs(userID string, filters ActivationLogFilters, page, pageSize int) (*ActivationLogListResult, error) {
-	page, pageSize = normalizeLogPage(page, pageSize)
-	query := newUserScopedLogQuery(s.db, &models.ActivationLog{}, userID, filters.AppID)
-	if filters.CardType != "" {
-		query = query.Where("card_type = ?", filters.CardType)
-	}
-	if filters.Source != "" {
-		query = query.Where("source = ?", filters.Source)
-	}
-	if filters.Keyword != "" {
-		keyword := kit.SanitizeSearchKeyword(filters.Keyword)
-		if keyword != "" {
-			query = query.Where("card_code LIKE ? OR username LIKE ?", "%"+keyword+"%", "%"+keyword+"%")
-		}
-	}
-	query = applyLogDateRange(query, filters.StartDate, filters.EndDate)
-
-	var total int64
-	if err := query.Count(&total).Error; err != nil {
-		return nil, err
-	}
-
-	var items []models.ActivationLog
-	if err := query.Order(serviceCreatedAtDescOrder).Offset((page - 1) * pageSize).Limit(pageSize).Find(&items).Error; err != nil {
-		return nil, err
-	}
-	return &ActivationLogListResult{Total: total, Items: newActivationLogDTOs(items)}, nil
-}
-
 func newOperationLogDTOs(db *gorm.DB, logs []models.OperationLog) ([]OperationLogDTO, error) {
 	items := make([]OperationLogDTO, 0, len(logs))
 	operatorIDs := make([]string, 0, len(logs))
@@ -396,34 +310,6 @@ func missingOperatorIDs(operatorIDs []string, found map[string]models.User) []st
 	return missing
 }
 
-func newActivationLogDTOs(logs []models.ActivationLog) []ActivationLogDTO {
-	items := make([]ActivationLogDTO, 0, len(logs))
-	for _, log := range logs {
-		metadata := ResolveIPDisplayMetadata(log.IP)
-		items = append(items, ActivationLogDTO{
-			ActivationLog: log,
-			Location:      metadata.Location,
-			Carrier:       metadata.Carrier,
-		})
-	}
-	return items
-}
-
-func (s *LogManagementService) GetActivationLogStats(userID, appID string, now time.Time) (*ActivationLogStats, error) {
-	query := newUserScopedLogQuery(s.db, &models.ActivationLog{}, userID, appID)
-
-	stats := &ActivationLogStats{}
-	today := now.Truncate(24 * time.Hour)
-	if err := query.Select(`
-		COUNT(*) AS total,
-		COALESCE(SUM(time_value), 0) AS total_time,
-		COALESCE(SUM(points_value), 0) AS total_points,
-		COALESCE(SUM(CASE WHEN created_at >= ? THEN 1 ELSE 0 END), 0) AS today_count`, today).Scan(stats).Error; err != nil {
-		return nil, err
-	}
-	return stats, nil
-}
-
 func (s *LogManagementService) ListBalanceLogs(userID string, filters BalanceLogFilters, page, pageSize int) (*BalanceLogListResult, error) {
 	page, pageSize = normalizeLogPage(page, pageSize)
 	query := newUserScopedLogQuery(s.db, &models.BalanceLog{}, userID, filters.AppID)
@@ -487,128 +373,6 @@ func (s *LogManagementService) ListAgentLedger(userID string, filters AgentLedge
 		return nil, err
 	}
 	return &AgentLedgerListResult{Total: total, Items: items}, nil
-}
-
-func (s *LogManagementService) GetBalanceLogStats(userID, appID string, now time.Time) (*BalanceLogStats, error) {
-	query := newUserScopedLogQuery(s.db, &models.BalanceLog{}, userID, appID)
-
-	stats := &BalanceLogStats{}
-	today := now.Truncate(24 * time.Hour)
-	if err := query.Select(`
-		COUNT(*) AS total,
-		COALESCE(SUM(CASE WHEN time_change > 0 THEN time_change ELSE 0 END), 0) AS total_time_in,
-		COALESCE(SUM(CASE WHEN time_change < 0 THEN ABS(time_change) ELSE 0 END), 0) AS total_time_out,
-		COALESCE(SUM(CASE WHEN points_change > 0 THEN points_change ELSE 0 END), 0) AS total_points_in,
-		COALESCE(SUM(CASE WHEN points_change < 0 THEN ABS(points_change) ELSE 0 END), 0) AS total_points_out,
-		COALESCE(SUM(CASE WHEN created_at >= ? THEN 1 ELSE 0 END), 0) AS today_count`, today).Scan(stats).Error; err != nil {
-		return nil, err
-	}
-	return stats, nil
-}
-
-func (s *LogManagementService) ListUnbindLogs(userID string, filters UnbindLogFilters, page, pageSize int) (*UnbindLogListResult, error) {
-	page, pageSize = normalizeLogPage(page, pageSize)
-	query := newUserScopedLogQuery(s.db, &models.UnbindLog{}, userID, filters.AppID)
-	if filters.Keyword != "" {
-		keyword := kit.SanitizeSearchKeyword(filters.Keyword)
-		if keyword != "" {
-			query = query.Where("username LIKE ? OR old_device_id LIKE ?", "%"+keyword+"%", "%"+keyword+"%")
-		}
-	}
-	if filters.Method != "" {
-		query = query.Where("method = ?", filters.Method)
-	}
-	query = applyLogDateRange(query, filters.StartDate, filters.EndDate)
-
-	var total int64
-	if err := query.Count(&total).Error; err != nil {
-		return nil, err
-	}
-
-	var items []models.UnbindLog
-	if err := query.Order(serviceCreatedAtDescOrder).Offset((page - 1) * pageSize).Limit(pageSize).Find(&items).Error; err != nil {
-		return nil, err
-	}
-	return &UnbindLogListResult{Total: total, Items: items}, nil
-}
-
-func (s *LogManagementService) GetUnbindLogStats(userID, appID string, now time.Time) (*UnbindLogStats, error) {
-	query := newUserScopedLogQuery(s.db, &models.UnbindLog{}, userID, appID)
-
-	stats := &UnbindLogStats{}
-	today := now.Truncate(24 * time.Hour)
-	if err := query.Select(`
-		COUNT(*) AS total,
-		COALESCE(SUM(CASE WHEN method = ? THEN 1 ELSE 0 END), 0) AS admin_count,
-		COALESCE(SUM(CASE WHEN method = ? THEN 1 ELSE 0 END), 0) AS user_count,
-		COALESCE(SUM(CASE WHEN method = ? THEN 1 ELSE 0 END), 0) AS system_count,
-		COALESCE(SUM(CASE WHEN created_at >= ? THEN 1 ELSE 0 END), 0) AS today_count`,
-		"admin", "user", "system", today).Scan(stats).Error; err != nil {
-		return nil, err
-	}
-	return stats, nil
-}
-
-func (s *LogManagementService) GetUnbindLogForUser(id, userID string) (*models.UnbindLog, error) {
-	var item models.UnbindLog
-	if err := s.db.Where("unbind_log_id = ? AND user_id = ?", id, userID).First(&item).Error; err != nil {
-		return nil, err
-	}
-	return &item, nil
-}
-
-func (s *LogManagementService) ApproveUnbindLog(item *models.UnbindLog, adminName string, now time.Time) error {
-	return s.db.Transaction(func(tx *gorm.DB) error {
-		result := tx.Model(&models.UnbindLog{}).
-			Where("unbind_log_id = ? AND status = ?", item.UnbindLogID, models.UnbindLogStatusPending).
-			Updates(map[string]interface{}{
-				"status":       models.UnbindLogStatusApproved,
-				"processed_at": now,
-				"processed_by": adminName,
-			})
-		if result.Error != nil {
-			return result.Error
-		}
-		if result.RowsAffected != 1 {
-			return ErrLogManagementUnbindStateConflict
-		}
-		licenseUpdate := tx.Model(&models.LicenseUser{}).
-			Where(logUserAppPredicate, item.LicenseUserID, item.AppID).
-			Update("device_id", "")
-		if licenseUpdate.Error != nil {
-			return licenseUpdate.Error
-		}
-		if licenseUpdate.RowsAffected != 1 {
-			return ErrLogManagementLicenseUserNotFound
-		}
-		return nil
-	})
-}
-
-func (s *LogManagementService) RejectUnbindLog(item *models.UnbindLog, adminName string, now time.Time) error {
-	result := s.db.Model(&models.UnbindLog{}).
-		Where("unbind_log_id = ? AND status = ?", item.UnbindLogID, models.UnbindLogStatusPending).
-		Updates(map[string]interface{}{
-			"status":       models.UnbindLogStatusRejected,
-			"processed_at": now,
-			"processed_by": adminName,
-		})
-	if result.Error != nil {
-		return result.Error
-	}
-	if result.RowsAffected != 1 {
-		return ErrLogManagementUnbindStateConflict
-	}
-	return nil
-}
-
-func (s *LogManagementService) FindAdminName(userID string) (string, error) {
-	var admin models.User
-	err := s.db.Select("user_id", "username").Where(serviceUserIDScope, userID).First(&admin).Error
-	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
-		return "", err
-	}
-	return admin.Username, nil
 }
 
 func (s *LogManagementService) ListSalesRecords(userID string, filters SalesRecordFilters, page, pageSize int) (*SalesRecordListResult, error) {

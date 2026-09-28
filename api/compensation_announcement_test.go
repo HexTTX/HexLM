@@ -208,28 +208,3 @@ func TestGetAgentLedgerReturnsOnlyAgentMoneyLogs(t *testing.T) {
 	assert.Equal(t, "ledger-agent-consume", payload.Items[0].LogID)
 	assert.Equal(t, -30.0, payload.Items[0].MoneyChange)
 }
-
-func TestApproveUnbindLogClearsDeviceByUserIDAndAppID(t *testing.T) {
-	env := setupCompensationAnnouncementTestEnv(t)
-
-	unbind := models.UnbindLog{
-		UnbindLogID:   "unbind-001",
-		AppID:         env.app.AppID,
-		LicenseUserID: env.user.UserID,
-		Username:      env.user.Username,
-		Status:        models.UnbindLogStatusPending,
-		UserID:        env.admin.UserID,
-	}
-	require.NoError(t, env.db.Create(&unbind).Error)
-
-	recorder := invokeHandler(t, ApproveUnbindLog, http.MethodPut, "/logs/unbind/unbind-001/approve", nil, func(c *gin.Context) {
-		c.Set("user_id", env.admin.UserID)
-		c.Params = gin.Params{{Key: "id", Value: unbind.UnbindLogID}}
-	})
-
-	require.Equal(t, http.StatusOK, recorder.Code)
-
-	var updatedUser models.LicenseUser
-	require.NoError(t, env.db.Where("user_id = ?", env.user.UserID).First(&updatedUser).Error)
-	assert.Equal(t, "", updatedUser.DeviceID)
-}

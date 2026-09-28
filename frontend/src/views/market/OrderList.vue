@@ -175,7 +175,7 @@
           <div class="flex min-w-0 items-center justify-center gap-1 border-l border-border/60 px-2 py-2 text-xs text-muted-foreground"><component :is="getPaymentIcon(order.payment_method)" class="h-3.5 w-3.5 shrink-0" /><span class="min-w-0 truncate">{{ getPaymentLabel(order.payment_method) }}</span></div>
           <div data-testid="order-desktop-status" class="flex min-w-0 flex-col items-center justify-center gap-1 border-l border-border/60 py-2"><Badge :class="cn('h-5 shrink-0 text-[10px]', getStatusStyle(order.status))">{{ getStatusLabel(order.status) }}</Badge><template v-if="isShopOrder(order) && isWideDesktopViewport"><span v-if="order.fulfillment?.status" class="block w-full max-w-full truncate text-center text-[10px] text-muted-foreground">{{ getFulfillmentLabel(order) }}</span><span v-if="order.notifications?.delivery" class="block w-full max-w-full truncate text-center text-[10px] text-muted-foreground">邮件 {{ getNotificationLabel(order.notifications.delivery) }}</span></template></div>
           <div class="min-w-0 border-l border-border/60 px-2 py-2 text-center text-[10px] text-muted-foreground">{{ formatDateTime(order.created_at) }}</div>
-          <div data-testid="order-desktop-actions" class="flex min-w-0 items-center justify-end gap-1 border-l border-border px-2 py-2" @click.stop><DropdownMenu><TooltipDropdownMenuTriggerButton label="更多操作" class="h-8 w-8"><MoreHorizontal class="w-4 h-4" /></TooltipDropdownMenuTriggerButton><DropdownMenuContent align="end"><DropdownMenuItem @click="viewOrderDetail(order)"><Eye class="w-4 h-4 mr-2" /> 查看详情</DropdownMenuItem><DropdownMenuItem v-if="!isAgent && order.status === 'paid'" :disabled="isDeliveringOrder(order.id)" @click="deliverOrder(order)"><Loader2 v-if="isDeliveringOrder(order.id)" class="w-4 h-4 mr-2 animate-spin" /><Send v-else class="w-4 h-4 mr-2" />{{ deliveryActionLabel(order) }}</DropdownMenuItem><DropdownMenuItem v-if="!isAgent && canResendNotification(order, 'order.delivered')" :disabled="isResendingNotification(order.id)" @click="resendShopNotification(order, 'order.delivered')"><RefreshCw class="w-4 h-4 mr-2" />重发发货通知</DropdownMenuItem><DropdownMenuItem v-if="!isAgent && canResendNotification(order, 'order.refunded')" :disabled="isResendingNotification(order.id)" @click="resendShopNotification(order, 'order.refunded')"><RefreshCw class="w-4 h-4 mr-2" />重发退款通知</DropdownMenuItem><DropdownMenuItem v-if="!isAgent && canResendNotification(order, 'order.refund_failed')" :disabled="isResendingNotification(order.id)" @click="resendShopNotification(order, 'order.refund_failed')"><RefreshCw class="w-4 h-4 mr-2" />重发退款异常通知</DropdownMenuItem><DropdownMenuItem v-if="!isAgent && canReconcileReceipt(order)" :disabled="isReconcilingReceipt(order.id)" @click="reconcileShopReceipt(order)"><RefreshCw class="w-4 h-4 mr-2" />核对付款收据</DropdownMenuItem><DropdownMenuItem v-if="!isAgent && isShopOrder(order) && order.fulfillment?.card_id" @click="openCardBatch(order)"><CreditCard class="w-4 h-4 mr-2" />查看卡密批次</DropdownMenuItem><DropdownMenuItem @click="copyOrderNo(order.order_no)"><Copy class="w-4 h-4 mr-2" />复制订单号</DropdownMenuItem></DropdownMenuContent></DropdownMenu><TooltipButton :label="expandedDesktopOrderId === order.id ? '收起详情' : '展开详情'" variant="ghost" size="icon" class="h-8 w-8" @click="toggleDesktopOrder(order.id)"><ChevronDown :class="cn('h-4 w-4 transition-transform', expandedDesktopOrderId === order.id && 'rotate-180')" /></TooltipButton></div>
+          <div data-testid="order-desktop-actions" class="flex min-w-0 items-center justify-end gap-1 border-l border-border px-2 py-2" @click.stop><DropdownMenu><TooltipDropdownMenuTriggerButton label="更多操作" class="h-8 w-8"><MoreHorizontal class="w-4 h-4" /></TooltipDropdownMenuTriggerButton><DropdownMenuContent align="end"><DropdownMenuItem @click="viewOrderDetail(order)"><Eye class="w-4 h-4 mr-2" /> 查看详情</DropdownMenuItem><DropdownMenuItem v-if="order.status === 'paid'" :disabled="isDeliveringOrder(order.id)" @click="deliverOrder(order)"><Loader2 v-if="isDeliveringOrder(order.id)" class="w-4 h-4 mr-2 animate-spin" /><Send v-else class="w-4 h-4 mr-2" />{{ deliveryActionLabel(order) }}</DropdownMenuItem><DropdownMenuItem v-if="canResendNotification(order, 'order.delivered')" :disabled="isResendingNotification(order.id)" @click="resendShopNotification(order, 'order.delivered')"><RefreshCw class="w-4 h-4 mr-2" />重发发货通知</DropdownMenuItem><DropdownMenuItem v-if="canResendNotification(order, 'order.refunded')" :disabled="isResendingNotification(order.id)" @click="resendShopNotification(order, 'order.refunded')"><RefreshCw class="w-4 h-4 mr-2" />重发退款通知</DropdownMenuItem><DropdownMenuItem v-if="canResendNotification(order, 'order.refund_failed')" :disabled="isResendingNotification(order.id)" @click="resendShopNotification(order, 'order.refund_failed')"><RefreshCw class="w-4 h-4 mr-2" />重发退款异常通知</DropdownMenuItem><DropdownMenuItem v-if="canReconcileReceipt(order)" :disabled="isReconcilingReceipt(order.id)" @click="reconcileShopReceipt(order)"><RefreshCw class="w-4 h-4 mr-2" />核对付款收据</DropdownMenuItem><DropdownMenuItem v-if="isShopOrder(order) && order.fulfillment?.card_id" @click="openCardBatch(order)"><CreditCard class="w-4 h-4 mr-2" />查看卡密批次</DropdownMenuItem><DropdownMenuItem @click="copyOrderNo(order.order_no)"><Copy class="w-4 h-4 mr-2" />复制订单号</DropdownMenuItem></DropdownMenuContent></DropdownMenu><TooltipButton :label="expandedDesktopOrderId === order.id ? '收起详情' : '展开详情'" variant="ghost" size="icon" class="h-8 w-8" @click="toggleDesktopOrder(order.id)"><ChevronDown :class="cn('h-4 w-4 transition-transform', expandedDesktopOrderId === order.id && 'rotate-180')" /></TooltipButton></div>
           <div v-if="expandedDesktopOrderId === order.id" data-testid="order-desktop-details" :style="orderDesktopGridStyle" class="col-span-full hidden border-t border-border/60 bg-muted/10 py-2 text-xs text-muted-foreground sm:grid sm:grid-cols-[minmax(0,1.35fr)_120px_minmax(130px,.8fr)_92px_128px_84px_110px_112px]"><p class="min-w-0 truncate px-3"><span class="mr-1 text-muted-foreground/70">来源</span>{{ getOrderSourceLabel(order.source) }}</p><div aria-hidden="true" /><p class="min-w-0 truncate px-2 text-center"><span class="mr-1 text-muted-foreground/70">数量</span>{{ order.quantity }}</p><p class="min-w-0 truncate px-2 text-center"><span class="mr-1 text-muted-foreground/70">优惠</span>¥{{ (order.discount ?? order.discount_amount ?? 0).toFixed(2) }}</p><div aria-hidden="true" /><p v-if="isShopOrder(order) && !isWideDesktopViewport" class="min-w-0 truncate px-2 text-center">履约 {{ getFulfillmentLabel(order) }} · 邮件 {{ getNotificationLabel(order.notifications?.delivery) }}</p><div v-else aria-hidden="true" /><p v-if="isShopOrder(order)" class="min-w-0 truncate px-2 text-center">退款邮件 {{ getNotificationLabel(order.notifications?.refund) }}</p><div v-else aria-hidden="true" /><div aria-hidden="true" /></div>
         </div>
       </div>
@@ -312,7 +312,6 @@ import { useListViewport } from '@/composables/useListViewport';
 import { useAdminViewport } from '@/composables/useAdminViewport';
 import { useScrollbarContentAlignment } from '@/composables/useScrollbarContentAlignment';
 import { useLatestAppRequest } from '@/composables/useLatestAppRequest';
-import { useUserStore } from '@/stores/user';
 import { formatDateTime } from '@/utils/formatters';
 import { collectPagedCsvRows, downloadCsv } from '@/utils/pagedCsvExport';
 import { useToast } from '@/composables/useToast';
@@ -337,11 +336,7 @@ const { isDesktopListViewport } = useListViewport();
 const { isWideDesktopViewport } = useAdminViewport();
 const orderListScrollbarAlignment = useScrollbarContentAlignment();
 const latestAppRequest = useLatestAppRequest(() => appStore.currentAppId);
-const userStore = useUserStore();
 const { hasAppHeaderActions, hasAppFilterActions } = useTeleportTargetAvailability();
-
-// 判断是否为代理商
-const isAgent = computed(() => userStore.user?.role === 'agent');
 
 const { moduleDisabled, moduleLoading, checkModuleStatus, goToAppConfig } = useModuleGate({
   disabledWhen: app => !app.market_enabled,
@@ -363,14 +358,13 @@ type QueryParamValue = string | number | boolean | null | undefined;
 type QueryParams = Record<string, QueryParamValue>;
 
 // 筛选
-type OrderStatusFilter = 'all' | 'pending' | 'paid' | 'recharging' | 'delivered' | 'completed' | 'refunding' | 'refunded' | 'refund_failed' | 'cancelled';
+type OrderStatusFilter = 'all' | 'pending' | 'paid' | 'delivered' | 'completed' | 'refunding' | 'refunded' | 'refund_failed' | 'cancelled';
 type OrderStatusOption = { value: OrderStatusFilter; label: string };
 
 const statusOptions: OrderStatusOption[] = [
   { value: 'all', label: '全部' },
   { value: 'pending', label: '待支付' },
   { value: 'paid', label: '待发货' },
-  { value: 'recharging', label: '处理中' },
   { value: 'delivered', label: '已发货' },
   { value: 'completed', label: '已完成' },
   { value: 'refunding', label: '退款中' },
@@ -386,7 +380,6 @@ const orderQuickStatusOptions: OrderStatusOption[] = [
 ];
 const orderAdditionalStatusOptions: OrderStatusOption[] = [
   { value: 'pending', label: '待支付' },
-  { value: 'recharging', label: '处理中' },
   { value: 'delivered', label: '已发货' },
   { value: 'completed', label: '已完成' },
   { value: 'refunded', label: '已退款' },
@@ -535,8 +528,7 @@ const loadOrders = async (refresh = false) => {
     if (statusFilter.value !== 'all') params.status = statusFilter.value;
     if (searchQuery.value.trim()) params.keyword = searchQuery.value.trim();
 
-    const endpoint = isAgent.value ? '/agent/supply/orders' : '/market/orders';
-    const res = await api.get(endpoint, { params });
+    const res = await api.get('/market/orders', { params });
     if (!request.isCurrent()) return false;
     orders.value = res.data.items || [];
     total.value = res.data.total || 0;
@@ -770,7 +762,7 @@ const exportOrders = async () => {
     if (statusFilter.value !== 'all') params.status = statusFilter.value;
     if (searchQuery.value.trim()) params.keyword = searchQuery.value;
 
-    const endpoint = isAgent.value ? '/agent/supply/orders' : '/market/orders';
+    const endpoint = '/market/orders';
     const headers = ['订单号', '用户名', '商品名称', '数量', '金额', '优惠', '支付方式', '状态', '来源', '创建时间'];
     const { rows, count } = await collectPagedCsvRows<Order>(
       async (page, pageSize) => {
@@ -810,7 +802,7 @@ const showHelp = () => {
     content: [
       '【订单状态】\n• 待支付：用户下单未支付\n• 待发货：已支付待处理\n• 已发货：商品已发出\n• 退款中：用户申请退款',
       '【支付方式】支持支付宝、微信、余额、卡密等多种支付方式。',
-      '【发货操作】订单支付成功后，点击「立即发货」完成订单。发货后会自动为用户充值时长或点数。',
+      '【发货操作】商城订单支付成功后会自动发卡；发卡失败时可点「立即发货」重试。',
       '【订单统计】顶部卡片显示今日订单数、今日收入、待发货数量等关键指标。',
       '【导出功能】可将订单数据导出为 CSV 格式，便于财务对账和数据分析。'
     ],

@@ -425,12 +425,6 @@ func validateLegacyShopRefundEvidence(tx *gorm.DB, order *models.Order) error {
 		return ErrShopRefundEvidence
 	}
 	var cardCount int64
-	if err := tx.Model(&models.Card{}).Where("app_id = ? AND (batch_no = ? OR source_fulfillment_id IN (SELECT fulfillment_id FROM order_fulfillments WHERE order_id = ?))", order.AppID, order.OrderNo, order.OrderID).Count(&cardCount).Error; err != nil {
-		return err
-	}
-	if cardCount != 0 {
-		return ErrShopRefundEvidence
-	}
 	if err := tx.Model(&models.RedeemCode{}).Where("app_id = ? AND purchase_id = ?", order.AppID, order.OrderID).Count(&cardCount).Error; err != nil {
 		return err
 	}

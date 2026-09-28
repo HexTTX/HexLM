@@ -42,7 +42,6 @@ import {
   FileSearch,
   History,
   Wallet,
-  ScrollText,
   Book,
   Download,
   Wrench,
@@ -124,7 +123,6 @@ export const menuItems: MenuItem[] = [
     path: '/audit',
     children: [
       { title: '销售流水', path: '/audit/sales', icon: History },
-      { title: '激活日志', path: '/audit/activations', icon: ScrollText },
       { title: '脚本错误', path: '/audit/script-errors', icon: Bug },
       { title: '操作日志', path: '/audit/logs', icon: FileText }
     ]

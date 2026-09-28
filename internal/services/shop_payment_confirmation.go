@@ -608,7 +608,6 @@ func isIdempotentConfirmedShopPaymentState(order *models.Order, tradeNo string) 
 	}
 	switch order.Status {
 	case models.OrderStatusPaid,
-		models.OrderStatusRecharging,
 		models.OrderStatusDelivered,
 		models.OrderStatusCompleted,
 		models.OrderStatusRefunding,

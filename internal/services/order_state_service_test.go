@@ -42,7 +42,6 @@ func TestDeriveOrderStateByStatus(t *testing.T) {
 	}{
 		{name: "pending", order: models.Order{Status: models.OrderStatusPending}, rechargeStatus: RechargeStatusNotPaid},
 		{name: "paid", order: models.Order{Status: models.OrderStatusPaid, PaidAt: orderStateTimePtr(now)}, rechargeStatus: RechargeStatusPaidPending, paymentSuccess: true},
-		{name: "recharging", order: models.Order{Status: models.OrderStatusRecharging, PaidAt: orderStateTimePtr(now)}, rechargeStatus: RechargeStatusRecharging, paymentSuccess: true},
 		{name: "delivered", order: models.Order{Status: models.OrderStatusDelivered, PaidAt: orderStateTimePtr(now), DeliveredAt: orderStateTimePtr(now)}, rechargeStatus: RechargeStatusSuccess, paymentSuccess: true, rechargeSuccess: true, final: true},
 		{name: "completed", order: models.Order{Status: models.OrderStatusCompleted, PaidAt: orderStateTimePtr(now)}, rechargeStatus: RechargeStatusSuccess, paymentSuccess: true, rechargeSuccess: true, final: true},
 		{name: "refunding", order: models.Order{Status: models.OrderStatusRefunding, PaidAt: orderStateTimePtr(now)}, rechargeStatus: RechargeStatusFailed, paymentSuccess: true, final: false},
@@ -76,7 +75,6 @@ func TestOrderDisplayStateAndProgress(t *testing.T) {
 	}{
 		{name: "pending", status: models.OrderStatusPending, label: "待支付", color: "text-yellow-600", icon: "⏳", message: "请完成支付", progress: 0},
 		{name: "paid", status: models.OrderStatusPaid, label: "待充值", color: "text-blue-600", icon: "💳", message: "支付成功，等待系统充值", progress: 33},
-		{name: "recharging", status: models.OrderStatusRecharging, label: "充值中", color: "text-blue-600", icon: "🔄", message: "系统正在处理充值", progress: 66},
 		{name: "completed", status: models.OrderStatusCompleted, label: "充值成功", color: "text-green-600", icon: "✓", message: "余额已到账", progress: 100},
 		{name: "refunded", status: models.OrderStatusRefunded, label: "充值失败", color: "text-red-600", icon: "✗", message: "充值失败，请联系客服", progress: 100},
 		{name: "cancelled", status: models.OrderStatusCancelled, label: "已关闭", color: "text-gray-600", icon: "⊘", message: "订单已关闭", progress: 100},
@@ -117,7 +115,6 @@ func TestOrderTransitionAndStatusSets(t *testing.T) {
 
 	require.ElementsMatch(t, []string{
 		models.OrderStatusPaid,
-		models.OrderStatusRecharging,
 		models.OrderStatusDelivered,
 		models.OrderStatusCompleted,
 		models.OrderStatusRefunding,

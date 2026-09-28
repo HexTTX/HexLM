@@ -463,21 +463,6 @@ describe('OrderList', () => {
     expect(statuses[1]!.text()).toContain('邮件 已发送')
   })
 
-  it('uses agent endpoints and hides deliver action for agent user', async () => {
-    setupUser('agent')
-    setupCurrentApp()
-    const wrapper = await mountOrderList()
-
-    expect(mockedApiGet).toHaveBeenCalledWith('/agent/supply/orders', {
-      params: {
-        page: 1,
-        page_size: 20,
-        app_id: 'app-1'
-      }
-    })
-    expect(orderRow(wrapper, 'ORD-001').text()).not.toContain('立即发货')
-  })
-
   it('filters by keyword and status', async () => {
     setupCurrentApp()
     const wrapper = await mountOrderList()

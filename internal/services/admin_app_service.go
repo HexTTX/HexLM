@@ -450,12 +450,6 @@ func (s *AdminAppService) UpdateAppStatus(appID, userID, status string) (int64, 
 }
 
 func deleteAppLinkedRecords(tx *gorm.DB, appID string) error {
-	if tx.Migrator().HasTable(&models.LicenseUser{}) {
-		if err := lockLicenseUsersBeforeSessionMutation(tx, serviceAppIDScope, appID); err != nil {
-			return err
-		}
-	}
-
 	modelsToDelete := []interface{}{
 		// Shop records are ordered from leaf work/session rows to their parent
 		// transaction records. This also cleans orphaned upgrade rows by app_id.
@@ -478,8 +472,6 @@ func deleteAppLinkedRecords(tx *gorm.DB, appID string) error {
 		&models.Entitlement{},
 		&models.Credential{},
 		&models.EndUser{},
-		&models.LicenseUser{},
-		&models.Card{},
 		&models.Product{},
 		&models.Refund{},
 		&models.Order{},
@@ -517,7 +509,6 @@ func deleteAppLinkedRecords(tx *gorm.DB, appID string) error {
 		&models.Edition{},
 		&models.ShopLink{},
 		&models.ErrorCodeMapping{},
-		&models.AgentAuditRecord{},
 		&models.CardFetchRecord{},
 		&models.SupplyOrder{},
 		&models.Statistics{},
@@ -671,7 +662,7 @@ func countAdminAppOrderBlockers(tx *gorm.DB, appID string, now time.Time, blocke
 	}
 	shopOrder := tx.Model(&models.Order{}).Where("app_id = ? AND (shop_contract_version > 0 OR source = ?)", appID, "shop")
 	if err := shopOrder.Where("status IN ?", []string{
-		models.OrderStatusPending, models.OrderStatusPaid, models.OrderStatusRecharging,
+		models.OrderStatusPending, models.OrderStatusPaid,
 		models.OrderStatusDelivered, models.OrderStatusRefunding, models.OrderStatusRefundFailed,
 	}).Count(&blockers.OrderCount).Error; err != nil {
 		return blockers, err

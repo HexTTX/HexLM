@@ -179,22 +179,6 @@ describe('ShopResult', () => {
     expect(mockedPublicGet).toHaveBeenCalledTimes(1)
   })
 
-  it('renders recharging as an in-progress state instead of a payment failure', async () => {
-    route.path = '/shop/store-a/orders/ORDER-RECHARGING'
-    route.params = { shopKey: 'store-a', orderNo: 'ORDER-RECHARGING' }
-    sessionStorage.setItem('hexlm-shop-order-token:ORDER-RECHARGING', 'token-recharging')
-    mockedPublicGet.mockResolvedValueOnce({ data: {
-      order_no: 'ORDER-RECHARGING', status: 'recharging', payment_init_status: 'ready',
-    } })
-
-    const wrapper = mountResult()
-    await flushPromises()
-
-    expect(wrapper.text()).toContain('充值中')
-    expect(wrapper.text()).toContain('系统正在处理充值')
-    expect(wrapper.find('[data-testid="shop-result-progress"]').exists()).toBe(true)
-  })
-
   it('renders a real QR image for a QR-only pending order', async () => {
     route.path = '/shop/store-a/orders/ORDER-QR'
     route.params = { shopKey: 'store-a', orderNo: 'ORDER-QR' }

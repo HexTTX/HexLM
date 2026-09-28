@@ -655,7 +655,14 @@ func validateSupplyOrderDeletion(tx *gorm.DB, order *models.SupplyOrder) error {
 	if order.Status != models.SupplyOrderStatusPending && order.Status != models.SupplyOrderStatusFailed {
 		return ErrSupplyOrderNotDeletable
 	}
-	if order.SnapshotStatus == models.SupplyOrderSnapshotManualReview || order.TotalPrice != 0 || order.ProductID != "" || len(order.Cards) > 0 {
+	if order.SnapshotStatus == models.SupplyOrderSnapshotManualReview || order.TotalPrice != 0 || order.ProductID != "" {
+		return ErrSupplyOrderNotDeletable
+	}
+	var wholesaleOrders int64
+	if err := tx.Model(&models.Order{}).Where("order_no = ? AND source = ?", order.OrderNo, models.OrderSourceWholesale).Count(&wholesaleOrders).Error; err != nil {
+		return err
+	}
+	if wholesaleOrders > 0 {
 		return ErrSupplyOrderNotDeletable
 	}
 	cancelled, err := hasSupplyOrderCancellationLog(tx, order.OrderNo)

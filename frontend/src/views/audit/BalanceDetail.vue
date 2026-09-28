@@ -16,23 +16,21 @@
 
 ﻿<script setup lang="ts">
 import { useTeleportTargetAvailability } from '@/composables/useTeleportTargetAvailability';
-import { ref, watch, onMounted, computed, type Component } from 'vue';
+import { ref, watch, onMounted, type Component } from 'vue';
 import { useDebounceFn } from '@vueuse/core';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button, TooltipButton } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import TableStatusRow from '@/components/TableStatusRow.vue';
 import StaleDataAlert from '@/components/StaleDataAlert.vue';
-import UserIdentity from '@/components/UserIdentity.vue';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import {
-    Wallet, Search, Download, TrendingUp, TrendingDown, ArrowDownRight,
-    CreditCard, RefreshCw, Gift, ShoppingCart, Lightbulb, HelpCircle, ChevronLeft, ChevronRight, XCircle
+    Wallet, Search, Download, ArrowDownRight,
+    RefreshCw, Lightbulb, HelpCircle, ChevronLeft, ChevronRight, XCircle
 } from 'lucide-vue-next';
 import { cn } from '@/lib/utils';
 import { useToast } from '@/composables/useToast';
 import { useAppStore } from '@/stores/app';
-import { useUserStore } from '@/stores/user';
 import { useScrollbarContentAlignment } from '@/composables/useScrollbarContentAlignment';
 import { formatDateTime } from '@/utils/formatters';
 import { getErrorMessage } from '@/utils/errors';
@@ -42,37 +40,16 @@ import FilterTabs from '@/components/FilterTabs.vue';
 
 const toast = useToast();
 const appStore = useAppStore();
-const userStore = useUserStore();
 const balanceDetailScrollbarAlignment = useScrollbarContentAlignment();
 const { hasAppHeaderActions } = useTeleportTargetAvailability();
 
-// 判断是否为代理商
-const isAgent = computed(() => userStore.user?.role === 'agent');
+// 代理商余额记录（供货下单从预存款扣款）
+const balanceApiPath = '/agent/balance/records';
 
-// API 路径：管理员和代理商的后端路由不同
-// 管理员：/logs/balance
-// 代理商：/agent/balance/records
-const balanceApiPath = computed(() => isAgent.value ? '/agent/balance/records' : '/logs/balance');
-
-// 接口（兼容管理员 BalanceLog 与代理商余额记录）
 interface BalanceRecord {
-    log_id?: string;
     id?: string;
     created_at: string;
-    app_id?: string | null;
-    license_user_id?: string;
-    username?: string;
     type: string;
-    time_change?: number;
-    points_change?: number;
-    before_time?: number;
-    before_points?: number;
-    after_time?: number;
-    after_points?: number;
-    related_type?: string;
-    related_id?: string;
-    remark?: string;
-    user_id?: string;
     amount?: number;
     balance_after?: number;
     description?: string;
@@ -92,29 +69,13 @@ const loadError = ref('');
 const isRefreshing = ref(false);
 const searchQuery = ref('');
 const typeFilter = ref('all');
-const adminTypeOptions = [
-    { value: 'all', label: '全部' },
-    { value: 'recharge', label: '充值' },
-    { value: 'consume', label: '消费' },
-    { value: 'deduct', label: '扣除' },
-    { value: 'compensate', label: '补偿' },
-    { value: 'expire', label: '过期' },
-    { value: 'admin', label: '调整' },
-];
-const agentTypeOptions = [
+const typeOptions = [
     { value: 'all', label: '全部' },
     { value: 'expense', label: '支出' },
 ];
-const typeOptions = computed(() => isAgent.value ? agentTypeOptions : adminTypeOptions);
 
 // 类型配置
 const typeConfig: Record<string, { label: string; icon: Component; color: string }> = {
-    recharge: { label: '充值', icon: CreditCard, color: 'text-green-500' },
-    consume: { label: '消费', icon: ShoppingCart, color: 'text-blue-500' },
-    deduct: { label: '扣除', icon: TrendingDown, color: 'text-red-500' },
-    compensate: { label: '补偿', icon: Gift, color: 'text-purple-500' },
-    expire: { label: '过期', icon: RefreshCw, color: 'text-gray-500' },
-    admin: { label: '调整', icon: TrendingUp, color: 'text-amber-500' },
     expense: { label: '支出', icon: ArrowDownRight, color: 'text-red-500' }
 };
 
@@ -142,7 +103,7 @@ const loadRecords = async (refresh = false) => {
         if (typeFilter.value !== 'all') params.type = typeFilter.value;
         if (searchQuery.value.trim()) params.keyword = searchQuery.value.trim();
 
-        const res = await api.get(balanceApiPath.value, { params });
+        const res = await api.get(balanceApiPath, { params });
         records.value = res.data.items || [];
         return true;
     } catch (err: unknown) {
@@ -163,35 +124,19 @@ const exportRecords = async () => {
         if (typeFilter.value !== 'all') params.type = typeFilter.value;
         if (searchQuery.value.trim()) params.keyword = searchQuery.value;
 
-        const headers = isAgent.value
-            ? ['类型', '金额', '余额', '说明', '时间']
-            : ['类型', '用户名', '用户ID', '时长变化(分钟)', '点数变化', '变化前时长', '变化前点数', '变化后时长', '变化后点数', '备注', '时间'];
+        const headers = ['类型', '金额', '余额', '说明', '时间'];
         const { rows, count } = await collectPagedCsvRows<BalanceRecord>(
             async (page, pageSize) => {
-                const res = await api.get(balanceApiPath.value, { params: { ...params, page, page_size: pageSize } });
+                const res = await api.get(balanceApiPath, { params: { ...params, page, page_size: pageSize } });
                 return { items: res.data.items || [], total: res.data.total };
             },
-            (record) => isAgent.value
-                ? [
-                    typeConfig[record.type]?.label || record.type,
-                    record.type === 'expense' ? -(record.amount || 0) : (record.amount || 0),
-                    record.balance_after || 0,
-                    record.description || '',
-                    record.created_at || ''
-                ]
-                : [
-                    typeConfig[record.type]?.label || record.type,
-                    record.username || '',
-                    record.license_user_id || '',
-                    record.time_change || 0,
-                    record.points_change || 0,
-                    record.before_time || 0,
-                    record.before_points || 0,
-                    record.after_time || 0,
-                    record.after_points || 0,
-                    record.remark || '',
-                    record.created_at || ''
-                ],
+            (record) => [
+                typeConfig[record.type]?.label || record.type,
+                record.type === 'expense' ? -(record.amount || 0) : (record.amount || 0),
+                record.balance_after || 0,
+                record.description || '',
+                record.created_at || ''
+            ],
         );
 
         downloadCsv(`余额明细_${new Date().toISOString().slice(0, 10)}.csv`, headers, rows);
@@ -211,10 +156,9 @@ const showHelp = () => {
         open: true,
         title: '余额明细说明',
         content: [
-            '【变动类型】\n• 充值：用户购买或激活卡密\n• 消费：正常使用扣时长/点数\n• 扣除：管理员手动扣除\n• 补偿：系统补偿或管理员赠送\n• 过期：时长/点数过期清零\n• 调整：管理员批量调整',
-            '【时长和点数】系统支持双计费模式，时长按分钟计算，点数按次数扣减。',
-            '【余额记录】每次余额变化都会生成详细记录，包含变化前后的余额快照。',
-            '【数据导出】可将余额明细导出为 CSV 格式，用于财务审计和数据分析。'
+            '【支出记录】每笔供货下单都从预存款扣款，记一条支出，显示扣款金额和扣后余额。',
+            '【余额来源】预存款由会长在后台充值，充值情况请与会长核对。',
+            '【数据导出】可将余额记录导出为 CSV 格式，便于对账。'
         ],
         paged: true,
         currentIndex: 0
@@ -225,7 +169,7 @@ const showHelp = () => {
 const refreshRecords = async () => {
     const loaded = await loadRecords(true);
     if (loaded) {
-        toast.success(isAgent.value ? '余额记录已刷新' : '余额明细已刷新');
+        toast.success('余额记录已刷新');
     }
 };
 
@@ -267,7 +211,7 @@ onMounted(() => {
         <div class="flex items-center gap-2" :class="{ 'opacity-50 pointer-events-none': !appStore.currentAppId }">
             <div class="relative flex-1">
                 <Search class="pointer-events-none absolute left-3 top-1/2 z-10 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                <Input id="balance-search" aria-label="搜索余额明细" v-model="searchQuery" :placeholder="isAgent ? '搜索订单号或商品...' : '搜索描述或单号...'" class="app-control-panel h-9 pl-9" :disabled="!appStore.currentAppId" />
+                <Input id="balance-search" aria-label="搜索余额明细" v-model="searchQuery" placeholder="搜索订单号或商品..." class="app-control-panel h-9 pl-9" :disabled="!appStore.currentAppId" />
             </div>
             <FilterTabs
                 :model-value="typeFilter"
@@ -284,7 +228,7 @@ onMounted(() => {
         <div :ref="balanceDetailScrollbarAlignment.setContentContainer" data-testid="balance-detail-content" class="space-y-3 md:space-y-4">
         <StaleDataAlert
             v-if="loadError && records.length > 0"
-            :title="`当前显示的是上次成功加载的${isAgent ? '余额记录' : '余额明细'}`"
+            title="当前显示的是上次成功加载的余额记录"
             :message="loadError"
             @retry="refreshRecords"
         />
@@ -294,33 +238,25 @@ onMounted(() => {
                 <div class="overflow-x-auto">
                 <table class="w-full">
                     <thead class="bg-muted/30">
-                        <tr v-if="isAgent" class="text-xs text-muted-foreground">
+                        <tr class="text-xs text-muted-foreground">
                             <th scope="col" class="text-left p-3 font-medium">类型</th>
                             <th scope="col" class="text-center p-3 font-medium">金额</th>
                             <th scope="col" class="text-center p-3 font-medium">余额</th>
                             <th scope="col" class="text-left p-3 font-medium">说明</th>
                             <th scope="col" class="text-center p-3 font-medium">时间</th>
                         </tr>
-                        <tr v-else class="text-xs text-muted-foreground">
-                            <th scope="col" class="text-left p-3 font-medium">类型</th>
-                            <th scope="col" class="text-left p-3 font-medium">用户</th>
-                            <th scope="col" class="text-center p-3 font-medium">时长变化</th>
-                            <th scope="col" class="text-center p-3 font-medium">点数变化</th>
-                            <th scope="col" class="text-left p-3 font-medium">备注</th>
-                            <th scope="col" class="text-center p-3 font-medium">时间</th>
-                        </tr>
                     </thead>
                     <tbody class="divide-y">
-                        <TableStatusRow v-if="loading" :col-span="isAgent ? 5 : 6" loading />
-                        <TableStatusRow v-else-if="!appStore.currentAppId" :col-span="isAgent ? 5 : 6" message="暂无数据，请先创建应用" />
-                        <TableStatusRow v-else-if="loadError && records.length === 0" :col-span="isAgent ? 5 : 6" :icon="XCircle" :title="isAgent ? '余额记录暂时不可用' : '余额明细暂时不可用'" :message="loadError">
+                        <TableStatusRow v-if="loading" :col-span="5" loading />
+                        <TableStatusRow v-else-if="!appStore.currentAppId" :col-span="5" message="暂无数据，请先创建应用" />
+                        <TableStatusRow v-else-if="loadError && records.length === 0" :col-span="5" :icon="XCircle" title="余额记录暂时不可用" :message="loadError">
                             <Button variant="outline" size="sm" @click="refreshRecords">
                                 <RefreshCw class="w-3.5 h-3.5 mr-1.5" />
                                 重新加载
                             </Button>
                         </TableStatusRow>
-                        <TableStatusRow v-else-if="records.length === 0" :col-span="isAgent ? 5 : 6" message="暂无数据" />
-                        <template v-else-if="isAgent">
+                        <TableStatusRow v-else-if="records.length === 0" :col-span="5" message="暂无数据" />
+                        <template v-else>
                             <tr v-for="record in records" :key="record.id || record.created_at" class="hover:bg-muted/30 transition-colors">
                                 <td class="p-3">
                                     <div class="flex items-center space-x-2">
@@ -339,35 +275,6 @@ onMounted(() => {
                                     <span class="text-sm text-muted-foreground">{{ Number(record.balance_after || 0).toFixed(2) }}</span>
                                 </td>
                                 <td class="p-3 text-sm text-muted-foreground">{{ record.description || '-' }}</td>
-                                <td class="p-3 text-center text-xs text-muted-foreground">{{ formatDateTime(record.created_at) }}</td>
-                            </tr>
-                        </template>
-                        <template v-else>
-                            <tr v-for="record in records" :key="record.log_id || record.created_at" class="hover:bg-muted/30 transition-colors">
-                                <td class="p-3">
-                                    <div class="flex items-center space-x-2">
-                                        <div :class="cn('p-1.5 rounded-lg', typeConfig[record.type]?.color ? 'bg-opacity-10' : 'bg-muted')">
-                                            <component :is="typeConfig[record.type]?.icon || Wallet" :class="cn('w-4 h-4', typeConfig[record.type]?.color || 'text-muted-foreground')" />
-                                        </div>
-                                        <span class="text-sm">{{ typeConfig[record.type]?.label || record.type }}</span>
-                                    </div>
-                                </td>
-                                <td class="p-3">
-                                    <UserIdentity :seed="record.license_user_id" :name="record.username" :id-text="record.license_user_id" id-prefix="ID:" />
-                                </td>
-                                <td class="p-3 text-center">
-                                    <span v-if="record.time_change !== 0" :class="cn('font-bold text-sm', (record.time_change || 0) > 0 ? 'text-green-600' : 'text-red-600')">
-                                        {{ (record.time_change || 0) > 0 ? '+' : '' }}{{ record.time_change || 0 }} 分钟
-                                    </span>
-                                    <span v-else class="text-muted-foreground">-</span>
-                                </td>
-                                <td class="p-3 text-center">
-                                    <span v-if="record.points_change !== 0" :class="cn('font-bold text-sm', (record.points_change || 0) > 0 ? 'text-green-600' : 'text-red-600')">
-                                        {{ (record.points_change || 0) > 0 ? '+' : '' }}{{ record.points_change || 0 }}
-                                    </span>
-                                    <span v-else class="text-muted-foreground">-</span>
-                                </td>
-                                <td class="p-3 text-sm text-muted-foreground">{{ record.remark || '-' }}</td>
                                 <td class="p-3 text-center text-xs text-muted-foreground">{{ formatDateTime(record.created_at) }}</td>
                             </tr>
                         </template>

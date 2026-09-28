@@ -106,7 +106,7 @@ func TestAdminCommerceRoutesAreRegistered(t *testing.T) {
 
 	for _, route := range []string{
 		http.MethodGet + " /api/v1/market/products",
-		http.MethodPost + " /api/v1/market/orders",
+		http.MethodPost + " /api/v1/market/orders/:id/deliver",
 		http.MethodPost + " /api/v1/market/orders/:id/refund/reconcile",
 		http.MethodGet + " /api/v1/payment/channels",
 		http.MethodPost + " /api/v1/payment/channels/health-check",
@@ -132,7 +132,7 @@ func TestAdminOperationsRoutesAreRegistered(t *testing.T) {
 		http.MethodPost + " /api/v1/announcements/:id/publish",
 		http.MethodPost + " /api/v1/sessions/:id/kick",
 		http.MethodGet + " /api/v1/logs/operation",
-		http.MethodPut + " /api/v1/logs/unbind/:id/approve",
+		http.MethodGet + " /api/v1/logs/script-errors",
 		http.MethodGet + " /api/v1/sales/stats",
 	} {
 		require.True(t, routes[route], "operations domain route must be registered: %s", route)

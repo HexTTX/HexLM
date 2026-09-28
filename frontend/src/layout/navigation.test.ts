@@ -80,7 +80,6 @@ describe('layout navigation state', () => {
       '/agent/ledger',
       '/agent/supply',
       '/audit/sales',
-      '/audit/activations',
       '/audit/script-errors',
       '/docs/api',
       '/system/settings',

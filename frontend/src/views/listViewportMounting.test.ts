@@ -28,7 +28,6 @@ type ViewportListPage = {
 const viewportListPages: ViewportListPage[] = [
   { path: 'audit/OperationLog.vue', viewport: 'wide' },
   { path: 'audit/ScriptErrorLog.vue', viewport: 'wide' },
-  { path: 'audit/ActivationLog.vue', viewport: 'wide' },
   { path: 'audit/SalesFlow.vue', viewport: 'wide' },
   { path: 'cloud/CloudFunctions.vue' },
   { path: 'cloud/CloudPush.vue' },

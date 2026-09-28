@@ -1,6 +1,6 @@
 /******************************************************************************
  *  File: frontend/src/utils/displayLabels.ts
- *  Description: Frontend module for displayLabels, exporting getCardTypeLabel, getActivationSourceLabel, getOrderSourceLabel
+ *  Description: Frontend module for displayLabels, exporting getOrderSourceLabel
  *  
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
@@ -22,35 +22,6 @@ function labelFrom(value: string | null | undefined, labels: Record<string, stri
   return labels[normalized] ?? (chineseTextPattern.test(normalized) ? normalized : fallback)
 }
 
-export function getCardTypeLabel(value: string | null | undefined): string {
-  return labelFrom(value, {
-    time: '时卡',
-    points: '点卡',
-    trial: '体验卡',
-    week: '周卡',
-    month: '月卡',
-    quarter: '季卡',
-    year: '年卡',
-    points_100: '100点数卡',
-    points_500: '500点数卡',
-    unbind: '换绑卡',
-    none: '不赠送卡密'
-  }, '其他卡密')
-}
-
-export function getActivationSourceLabel(value: string | null | undefined): string {
-  return labelFrom(value, {
-    admin: '后台',
-    agent: '代理',
-    card: '卡密激活',
-    client: '客户端',
-    manual: '手动激活',
-    auto_deliver: '自动发货',
-    payment_callback: '支付回调',
-    shop: '商城'
-  }, '其他来源')
-}
-
 export function getOrderSourceLabel(value: string | null | undefined): string {
   if (!value?.trim()) return '官方商城'
   return labelFrom(value, {
@@ -62,17 +33,6 @@ export function getOrderSourceLabel(value: string | null | undefined): string {
     payment_callback: '支付回调',
     shop: '商城'
   }, '其他来源')
-}
-
-export function getLicenseUserStatusLabel(value: string | null | undefined): string {
-  return labelFrom(value, {
-    active: '正常',
-    banned: '封禁',
-    disabled: '已停用',
-    expired: '已过期',
-    locked: '已锁定',
-    pending: '待审核'
-  }, '未知状态')
 }
 
 export function getWebhookDeliveryStatusLabel(value: string | null | undefined): string {

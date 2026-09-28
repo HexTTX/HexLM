@@ -151,10 +151,7 @@ func TestAdminAgentServiceDeleteCascadeAndStatus(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, models.AgentStatusActive, reloaded.Status)
 
-	require.NoError(t, db.Create(&models.AgentAuditRecord{RecordID: "audit-agent-delete", CardID: "card-agent-delete", CardCode: "CARDAGENTDELETE", AppID: "app-delete", AgentID: "agent-delete", UserID: "admin-agent"}).Error)
 	require.NoError(t, db.Create(&models.SupplyOrder{OrderNo: "supply-agent-delete", AppID: "app-delete", AgentID: "agent-delete", UserID: "admin-agent"}).Error)
-	require.NoError(t, db.Create(&models.Card{CardID: "card-agent-delete", AppID: "app-delete", AgentID: "agent-delete", Code: "CARDAGENTDELETE", Type: "day"}).Error)
-	require.NoError(t, db.Create(&models.LicenseUser{UserID: "license-agent-delete", AppID: "app-delete", AgentID: "agent-delete", Username: "agent-user", PasswordHash: "hash", Status: models.UserStatusActive}).Error)
 	require.NoError(t, db.Create(&models.OperationLog{LogID: "operation-agent-delete", UserID: "admin-agent", Module: "agent", Action: "update", TargetID: "agent-delete", Success: true}).Error)
 	require.NoError(t, db.Create(&models.BalanceLog{LogID: "balance-agent-delete", AppID: "", UserID: "admin-agent", LicenseUserID: "agent-delete", Username: "Delete", Type: models.BalanceLogTypeRecharge}).Error)
 	require.NoError(t, db.Create(&models.SalesRecord{RecordID: "sales-agent-delete", AppID: "app-delete", UserID: "admin-agent", BuyerType: "agent", BuyerID: "agent-delete"}).Error)
@@ -166,17 +163,9 @@ func TestAdminAgentServiceDeleteCascadeAndStatus(t *testing.T) {
 	_, err = service.GetAgentForUser("agent-delete", "admin-agent")
 	require.Error(t, err)
 
-	var auditRecordCount int64
-	require.NoError(t, db.Model(&models.AgentAuditRecord{}).Where("agent_id = ?", "agent-delete").Count(&auditRecordCount).Error)
-	require.Equal(t, int64(0), auditRecordCount)
-
 	var supplyOrderCount int64
 	require.NoError(t, db.Model(&models.SupplyOrder{}).Where("agent_id = ?", "agent-delete").Count(&supplyOrderCount).Error)
 	require.Equal(t, int64(0), supplyOrderCount)
-
-	var cardCount int64
-	require.NoError(t, db.Model(&models.Card{}).Where("agent_id = ?", "agent-delete").Count(&cardCount).Error)
-	require.Equal(t, int64(0), cardCount)
 
 	var logCount int64
 	require.NoError(t, db.Model(&models.OperationLog{}).Where("target_id = ?", "agent-delete").Count(&logCount).Error)

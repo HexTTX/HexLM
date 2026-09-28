@@ -117,23 +117,4 @@ func registerAdminLogRoutes(adminAPI *gin.RouterGroup) {
 		scriptErrorLogs.GET(adminOperationsStatsPath, api.GetScriptErrorLogStats)
 	}
 
-	activationLogs := adminAPI.Group("/logs/activation")
-	{
-		activationLogs.GET("", api.GetActivationLogs)
-		activationLogs.GET(adminOperationsStatsPath, api.GetActivationLogStats)
-	}
-
-	balanceLogs := adminAPI.Group("/logs/balance")
-	{
-		balanceLogs.GET("", api.GetBalanceLogs)
-		balanceLogs.GET(adminOperationsStatsPath, api.GetBalanceLogStats)
-	}
-
-	unbindLogs := adminAPI.Group("/logs/unbind")
-	{
-		unbindLogs.GET("", api.GetUnbindLogs)
-		unbindLogs.GET(adminOperationsStatsPath, api.GetUnbindLogStats)
-		unbindLogs.PUT("/:id/approve", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.ApproveUnbindLog)
-		unbindLogs.PUT("/:id/reject", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.RejectUnbindLog)
-	}
 }

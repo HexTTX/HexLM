@@ -73,7 +73,6 @@ func (l *OrderAuditLog) BeforeCreate(tx *gorm.DB) error {
 const (
 	OrderAuditCreated           = "ORDER_CREATED"        // 订单创建
 	OrderAuditPaid              = "ORDER_PAID"           // 订单支付
-	OrderAuditRecharging        = "ORDER_RECHARGING"     // 开始充值
 	OrderAuditDelivered         = "ORDER_DELIVERED"      // 订单发货
 	OrderAuditCompleted         = "ORDER_COMPLETED"      // 订单完成
 	OrderAuditCancelled         = "ORDER_CANCELLED"      // 订单取消

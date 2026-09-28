@@ -236,7 +236,5 @@ func TestOrderServiceBlocksShopStateAndDeleteBypasses(t *testing.T) {
 	}
 	require.NoError(t, db.Create(order).Error)
 	service := NewOrderService(db)
-	require.ErrorIs(t, service.UpdateOrderStatus(order, models.OrderStatusDelivered, ""), ErrShopOrderStateManaged)
-	require.ErrorIs(t, service.DeliverOrder(order), ErrShopOrderFulfillmentRequired)
 	require.ErrorIs(t, service.DeleteOrder(order), ErrShopOrderDeletionForbidden)
 }

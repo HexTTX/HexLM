@@ -87,18 +87,6 @@ test.beforeEach(async ({ page }) => {
       return;
     }
 
-    if (path === '/api/v1/logs/activation') {
-      await route.fulfill({ json: { items: [], total: 0 } });
-      return;
-    }
-
-    if (path === '/api/v1/logs/activation/stats') {
-      await route.fulfill({
-        json: { total_count: 0, total_time: 0, total_points: 0, today_count: 0 },
-      });
-      return;
-    }
-
     if (path === '/api/v1/logs/operation') {
       await route.fulfill({ json: { items: [], total: 0 } });
       return;
@@ -943,53 +931,6 @@ test('uses aligned compact cards for sales records', async ({ page }) => {
   await expectNoPageHorizontalOverflow(page);
 });
 
-test('uses aligned activation cards on compact desktop', async ({ page }) => {
-  await page.setViewportSize({ width: 990, height: 1560 });
-  await page.route('**/api/v1/logs/activation*', route => route.fulfill({
-    json: {
-      items: [{
-        log_id: 'compact-activation-001',
-        card_code: 'COMPACT-ACTIVATION-CARD-001',
-        card_type: 'time',
-        license_user_id: 'compact-user-001',
-        username: 'Compact User',
-        time_value: 1440,
-        points_value: 0,
-        before_time: 0,
-        before_points: 0,
-        after_time: 1440,
-        after_points: 0,
-        source: 'manual',
-        created_at: '2026-07-24T03:28:00Z',
-      }],
-      total: 1,
-    },
-  }));
-  await page.goto('/audit/activations');
-
-  const cards = page.getByTestId('activation-log-compact-card');
-  const valueRow = page.getByTestId('activation-log-compact-value-row');
-  await expect(cards).toHaveCount(1);
-  await expect(page.getByTestId('activation-log-desktop-table')).toHaveCount(0);
-
-  const [valueRowBox, labelBox, valueBox] = await Promise.all([
-    valueRow.boundingBox(),
-    valueRow.locator('span').first().boundingBox(),
-    valueRow.locator('span').last().boundingBox(),
-  ]);
-  expect(valueRowBox).not.toBeNull();
-  expect(labelBox).not.toBeNull();
-  expect(valueBox).not.toBeNull();
-  expect(labelBox!.x).toBeLessThan(valueBox!.x);
-  expect(valueBox!.x + valueBox!.width).toBeCloseTo(valueRowBox!.x + valueRowBox!.width, 0);
-  await expectNoPageHorizontalOverflow(page);
-
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await expect(cards).toHaveCount(0);
-  await expect(page.getByTestId('activation-log-desktop-table')).toBeVisible();
-  await expectNoPageHorizontalOverflow(page);
-});
-
 test('uses aligned script error cards on compact desktop', async ({ page }) => {
   await page.setViewportSize({ width: 990, height: 1560 });
   await page.route('**/api/v1/logs/script-errors*', route => route.fulfill({
@@ -1310,41 +1251,6 @@ test('stacks the system about tech stack and team cards on compact desktop', asy
   expect(wideTeamBox).not.toBeNull();
   expect(wideTeamBox!.x).toBeGreaterThanOrEqual(wideTechBox!.x + wideTechBox!.width);
   expect(Math.abs(wideTeamBox!.y - wideTechBox!.y)).toBeLessThanOrEqual(1);
-  await expectNoPageHorizontalOverflow(page);
-});
-
-test('keeps activation log search and source filter aligned on compact desktop', async ({ page }) => {
-  await page.setViewportSize({ width: 990, height: 1560 });
-  await page.goto('/audit/activations');
-
-  const search = page.getByLabel('搜索激活记录');
-  const sourceSelect = page.getByTestId('activation-source-filter-select');
-  const sourceChip = page.getByTestId('activation-source-filter-chip-client');
-  const exportButton = page.locator('#page-header-actions button').filter({ hasText: '导出' });
-  await expect(page.getByTestId('activation-log-page')).toBeVisible();
-  await expect(search).toBeVisible();
-  await expect(sourceSelect).toBeVisible();
-  await expect(sourceChip).toBeHidden();
-  await expect(exportButton).toBeVisible();
-
-  const [searchBox, sourceSelectBox, exportBox] = await Promise.all([
-    search.boundingBox(),
-    sourceSelect.boundingBox(),
-    exportButton.boundingBox(),
-  ]);
-  expect(searchBox).not.toBeNull();
-  expect(sourceSelectBox).not.toBeNull();
-  expect(exportBox).not.toBeNull();
-  expect(Math.abs(
-    searchBox!.y + searchBox!.height / 2 - (sourceSelectBox!.y + sourceSelectBox!.height / 2),
-  )).toBeLessThanOrEqual(1);
-  expect(sourceSelectBox!.x).toBeGreaterThanOrEqual(searchBox!.x + searchBox!.width);
-  expect(sourceSelectBox!.width).toBeCloseTo(exportBox!.width, 0);
-  await expectNoPageHorizontalOverflow(page);
-
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await expect(sourceSelect).toBeHidden();
-  await expect(sourceChip).toBeVisible();
   await expectNoPageHorizontalOverflow(page);
 });
 

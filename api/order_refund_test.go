@@ -57,44 +57,6 @@ func setupReviewFUL021APITestDB(t *testing.T) *gorm.DB {
 	return db
 }
 
-func TestReviewFUL021StatusEndpointRequiresRefundSettlement(t *testing.T) {
-	db := setupReviewFUL021APITestDB(t)
-	const ownerID = "owner-ful021"
-	const appID = "app-ful021"
-	const orderID = "order-ful021"
-	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&models.App{
-		AppID:             appID,
-		UserID:            ownerID,
-		Name:              "FUL-021 refund app",
-		MarketAllowRefund: false,
-	}).Error)
-	require.NoError(t, db.Create(&models.Order{
-		OrderID:     orderID,
-		OrderNo:     "ORD-FUL021",
-		AppID:       appID,
-		PaymentNo:   "TRADE-FUL021",
-		TotalAmount: 20,
-		Status:      models.OrderStatusPaid,
-	}).Error)
-
-	for _, target := range []string{models.OrderStatusRefunding, models.OrderStatusRefunded, models.OrderStatusRefundFailed} {
-		response := invokeJSONHandler(t, UpdateOrderStatus, http.MethodPut, "/api/orders/"+orderID+"/status", map[string]any{
-			"status": target,
-		}, withAPI006User(ownerID, gin.Param{Key: "id", Value: orderID}))
-		require.Equal(t, http.StatusConflict, response.Code, target)
-	}
-
-	var storedOrder models.Order
-	require.NoError(t, db.Where("order_id = ?", orderID).First(&storedOrder).Error)
-	require.Equal(t, models.OrderStatusPaid, storedOrder.Status)
-	var refundCount int64
-	require.NoError(t, db.Model(&models.Refund{}).Where("order_id = ?", orderID).Count(&refundCount).Error)
-	require.Zero(t, refundCount)
-	var auditCount int64
-	require.NoError(t, db.Model(&models.OrderAuditLog{}).Where("order_id = ?", orderID).Count(&auditCount).Error)
-	require.Zero(t, auditCount)
-}
-
 func TestReviewFUL021RefundHandlersUseControlledWorkflow(t *testing.T) {
 	db := setupReviewFUL021APITestDB(t)
 	const ownerID = "owner-ful021-handler"

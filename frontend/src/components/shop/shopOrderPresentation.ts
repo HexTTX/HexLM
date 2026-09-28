@@ -37,7 +37,6 @@ export function isTerminalShopOrder(order: ShopOrderPresentationSource | null): 
 export function shopOrderStatusLabel(order: ShopOrderPresentationSource): string {
   if (isSuccessfulShopOrder(order)) return '支付成功，商品已发放'
   if (order.status === 'delivered' || order.status === 'completed') return '支付成功，发货待核对'
-  if (order.status === 'recharging') return '充值中'
   if (order.status === 'paid') {
     return order.fulfillment_status === 'failed' || order.fulfillment_status === 'manual_review'
       ? '支付成功，发货待处理'
@@ -70,7 +69,6 @@ export function shopOrderStatusMessage(order: ShopOrderPresentationSource | null
   if (!order) return fallback
   if (isSuccessfulShopOrder(order)) return '订单已完成，请确认并保存下方卡密。'
   if (order.status === 'delivered' || order.status === 'completed') return '付款已确认，商品发放状态正在核对，请稍后手动刷新。'
-  if (order.status === 'recharging') return '系统正在处理充值，请稍候刷新查看结果。'
   if (order.status === 'paid') return '付款已确认，系统正在处理发货。'
   if (order.status === 'pending') {
     return order.payment_init_status === 'ready'

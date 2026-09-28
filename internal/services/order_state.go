@@ -27,7 +27,6 @@ type RechargeStatus string
 const (
 	RechargeStatusNotPaid     RechargeStatus = "not_paid"     // 未支付
 	RechargeStatusPaidPending RechargeStatus = "paid_pending" // 已支付待充值
-	RechargeStatusRecharging  RechargeStatus = "recharging"   // 充值中
 	RechargeStatusSuccess     RechargeStatus = "success"      // 充值成功
 	RechargeStatusFailed      RechargeStatus = "failed"       // 充值失败
 	RechargeStatusClosed      RechargeStatus = "closed"       // 已关闭
@@ -67,8 +66,6 @@ func deriveRechargeStatus(status string, delivered bool) (RechargeStatus, bool) 
 	switch status {
 	case models.OrderStatusPaid:
 		return RechargeStatusPaidPending, false
-	case models.OrderStatusRecharging:
-		return RechargeStatusRecharging, false
 	case models.OrderStatusDelivered, models.OrderStatusCompleted:
 		return RechargeStatusSuccess, true
 	case models.OrderStatusRefunding:
@@ -106,14 +103,6 @@ func GetOrderDisplayState(order *models.Order) OrderDisplayState {
 			Color:   "text-blue-600",
 			Icon:    "💳",
 			Message: "支付成功，等待系统充值",
-		}
-
-	case RechargeStatusRecharging:
-		return OrderDisplayState{
-			Label:   "充值中",
-			Color:   "text-blue-600",
-			Icon:    "🔄",
-			Message: "系统正在处理充值",
 		}
 
 	case RechargeStatusSuccess:
@@ -167,8 +156,7 @@ func CanTransitionTo(currentStatus, targetStatus string) bool {
 
 var orderStateTransitions = map[string][]string{
 	models.OrderStatusPending:      {models.OrderStatusPaid, models.OrderStatusCancelled},
-	models.OrderStatusPaid:         {models.OrderStatusRecharging, models.OrderStatusDelivered, models.OrderStatusRefunding, models.OrderStatusCancelled},
-	models.OrderStatusRecharging:   {models.OrderStatusDelivered, models.OrderStatusCompleted, models.OrderStatusRefunding},
+	models.OrderStatusPaid:         {models.OrderStatusDelivered, models.OrderStatusRefunding, models.OrderStatusCancelled},
 	models.OrderStatusDelivered:    {models.OrderStatusCompleted, models.OrderStatusRefunding},
 	models.OrderStatusCompleted:    {},
 	models.OrderStatusRefunding:    {models.OrderStatusRefunded, models.OrderStatusRefundFailed, models.OrderStatusDelivered},
@@ -195,7 +183,6 @@ var finalOrderStatuses = map[string]bool{
 
 var paidOrderStatuses = map[string]bool{
 	models.OrderStatusPaid:         true,
-	models.OrderStatusRecharging:   true,
 	models.OrderStatusDelivered:    true,
 	models.OrderStatusCompleted:    true,
 	models.OrderStatusRefunding:    true,
@@ -207,7 +194,6 @@ var paidOrderStatuses = map[string]bool{
 func GetPaidStatuses() []string {
 	return []string{
 		models.OrderStatusPaid,
-		models.OrderStatusRecharging,
 		models.OrderStatusDelivered,
 		models.OrderStatusCompleted,
 		models.OrderStatusRefunding,
@@ -253,8 +239,6 @@ func GetOrderProgress(order *models.Order) int {
 		return 0
 	case RechargeStatusPaidPending:
 		return 33
-	case RechargeStatusRecharging:
-		return 66
 	case RechargeStatusSuccess:
 		return 100
 	case RechargeStatusFailed, RechargeStatusClosed:

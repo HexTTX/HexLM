@@ -147,8 +147,6 @@ func setupAppForceDeleteTestEnv(t *testing.T) *appForceDeleteTestEnv {
 		EncryptionMode: "plain",
 	}
 	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(app).Error)
-	require.NoError(t, db.Create(&models.LicenseUser{UserID: "force-user", AppID: app.AppID, Username: "force", PasswordHash: "hash", Status: models.UserStatusActive}).Error)
-	require.NoError(t, db.Create(&models.Card{CardID: "force-card", AppID: app.AppID, Code: "FORCE-CARD", Type: "month", Status: models.CardStatusUnused}).Error)
 	require.NoError(t, db.Create(&models.Order{OrderID: "force-order", AppID: app.AppID, OrderNo: "FORCE-ORDER", UserID: "force-user", Username: "force", Status: models.OrderStatusPaid}).Error)
 
 	return &appForceDeleteTestEnv{app: app, db: db, storageRoot: storageRoot}
@@ -190,10 +188,8 @@ func TestDeleteAppCascadesLinkedRecordsWhenBlockersExist(t *testing.T) {
 	require.Equal(t, "已删除", body["message"])
 
 	for name, model := range map[string]any{
-		"apps":          &models.App{},
-		"license_users": &models.LicenseUser{},
-		"cards":         &models.Card{},
-		"orders":        &models.Order{},
+		"apps":   &models.App{},
+		"orders": &models.Order{},
 	} {
 		var count int64
 		require.NoError(t, env.db.Model(model).Where("app_id = ?", env.app.AppID).Count(&count).Error, name)

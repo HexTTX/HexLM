@@ -24,7 +24,7 @@ import type { ProductType } from './product';
 export type PaymentMethod = 'alipay' | 'wechat' | 'balance' | 'card';
 
 // 订单状态
-export type OrderStatus = 'pending' | 'paid' | 'recharging' | 'delivered' | 'completed' | 'refunding' | 'refunded' | 'refund_failed' | 'cancelled';
+export type OrderStatus = 'pending' | 'paid' | 'delivered' | 'completed' | 'refunding' | 'refunded' | 'refund_failed' | 'cancelled';
 
 export interface OrderFulfillment {
     status: string;
@@ -85,7 +85,6 @@ export interface Order {
 export const orderStatusConfig: Record<OrderStatus, { label: string; color: string; bg: string }> = {
     pending: { label: '待支付', color: 'text-amber-600', bg: 'bg-amber-500/10' },
     paid: { label: '已支付', color: 'text-blue-600', bg: 'bg-blue-500/10' },
-    recharging: { label: '处理中', color: 'text-blue-600', bg: 'bg-blue-500/10' },
     delivered: { label: '已发货', color: 'text-cyan-600', bg: 'bg-cyan-500/10' },
     completed: { label: '已完成', color: 'text-green-600', bg: 'bg-green-500/10' },
     refunding: { label: '退款中', color: 'text-orange-600', bg: 'bg-orange-500/10' },

@@ -1172,7 +1172,7 @@ func TestShopServicePromotionCheckoutRejectsNonVIPBuyer(t *testing.T) {
 	require.Zero(t, orderCount)
 }
 
-func TestShopServicePromotionCheckoutAllowsVIPBuyer(t *testing.T) {
+func TestShopServicePromotionCheckoutRejectsVIPScopedPromotion(t *testing.T) {
 	db := setupShopServiceTestDB(t)
 	service := NewShopService(db)
 	now := time.Now()
@@ -1188,13 +1188,6 @@ func TestShopServicePromotionCheckoutAllowsVIPBuyer(t *testing.T) {
 		Price:     20,
 		Status:    models.ProductStatusActive,
 		Stock:     1,
-	}).Error)
-	require.NoError(t, db.Create(&models.LicenseUser{
-		UserID:   "vip-buyer",
-		AppID:    "shop-app",
-		Username: "vip-buyer",
-		VipLevel: 1,
-		Status:   models.UserStatusActive,
 	}).Error)
 	require.NoError(t, db.Create(&models.Promotion{
 		ChannelID:       "promotion-vip-buyer",
@@ -1220,8 +1213,8 @@ func TestShopServicePromotionCheckoutAllowsVIPBuyer(t *testing.T) {
 		Status:        models.OrderStatusPending,
 		Source:        "shop",
 	}
-	require.NoError(t, service.CreateOrderAndReserveProductWithPromotion(order, "promotion-vip-buyer", now))
-	require.Equal(t, 15.0, order.TotalAmount)
+	err := service.CreateOrderAndReserveProductWithPromotion(order, "promotion-vip-buyer", now)
+	require.ErrorIs(t, err, ErrShopPromotionUserNotEligible)
 }
 
 func TestShopServicePromotionCheckoutRejectsExistingPaidBuyerForNewScope(t *testing.T) {

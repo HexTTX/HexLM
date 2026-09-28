@@ -32,7 +32,6 @@ const mobileEmptyAppToolbarModes = new Map<string, Exclude<MobileEmptyAppToolbar
   ['/agent/audit', 'collapse'],
   ['/agent/ledger', 'collapse'],
   ['/audit/sales', 'collapse'],
-  ['/audit/activations', 'collapse'],
   ['/audit/script-errors', 'collapse'],
   ['/audit/logs', 'full-width-global-action'],
   ['/docs/api', 'collapse'],

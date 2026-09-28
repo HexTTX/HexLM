@@ -22,13 +22,13 @@ import {
 } from './shopOrderPresentation'
 
 describe('shop order presentation', () => {
-  it('presents recharging as an independent processing state', () => {
+  it('presents a paid order as still being delivered', () => {
     const order = {
-      status: 'recharging',
+      status: 'paid',
       payment_init_status: 'ready',
     }
 
-    expect(shopOrderStatusLabel(order)).toBe('充值中')
-    expect(shopOrderStatusMessage(order, 'fallback')).toBe('系统正在处理充值，请稍候刷新查看结果。')
+    expect(shopOrderStatusLabel(order)).toBe('支付成功，正在发货')
+    expect(shopOrderStatusMessage(order, 'fallback')).toBe('付款已确认，系统正在处理发货。')
   })
 })

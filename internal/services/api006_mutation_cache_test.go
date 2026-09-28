@@ -203,61 +203,14 @@ func TestAPI006OrderServiceWritesInvalidateStatsCacheAfterSuccess(t *testing.T) 
 	setupAPI006MutationCache(t)
 	service := NewOrderService(db)
 
-	tests := []struct {
-		name   string
-		order  *models.Order
-		mutate func(*models.Order) error
-	}{
-		{
-			name:  "create",
-			order: &models.Order{OrderID: "api006-order-service-create", OrderNo: "API006-SERVICE-CREATE", AppID: "api006-order-service-create-app", Status: models.OrderStatusPending},
-			mutate: func(order *models.Order) error {
-				return service.CreateOrder(order)
-			},
-		},
-		{
-			name:  "deliver",
-			order: &models.Order{OrderID: "api006-order-service-deliver", OrderNo: "API006-SERVICE-DELIVER", AppID: "api006-order-service-deliver-app", Status: models.OrderStatusPaid},
-			mutate: func(order *models.Order) error {
-				return service.DeliverOrder(order)
-			},
-		},
-		{
-			name:  "update status",
-			order: &models.Order{OrderID: "api006-order-service-status", OrderNo: "API006-SERVICE-STATUS", AppID: "api006-order-service-status-app", Status: models.OrderStatusPending},
-			mutate: func(order *models.Order) error {
-				return service.UpdateOrderStatus(order, models.OrderStatusPaid, "api006")
-			},
-		},
-		{
-			name:  "update",
-			order: &models.Order{OrderID: "api006-order-service-update", OrderNo: "API006-SERVICE-UPDATE", AppID: "api006-order-service-update-app", Status: models.OrderStatusPending},
-			mutate: func(order *models.Order) error {
-				return service.UpdateOrder(order, map[string]interface{}{"status": models.OrderStatusPaid})
-			},
-		},
-		{
-			name:  "compare and set update",
-			order: &models.Order{OrderID: "api006-order-service-cas", OrderNo: "API006-SERVICE-CAS", AppID: "api006-order-service-cas-app", Status: models.OrderStatusPaid},
-			mutate: func(order *models.Order) error {
-				return service.UpdateOrderWithExpectedStatus(order, models.OrderStatusPaid, map[string]interface{}{"status": models.OrderStatusDelivered})
-			},
-		},
-	}
+	order := &models.Order{OrderID: "api006-order-service-delete", OrderNo: "API006-SERVICE-DELETE", AppID: "api006-order-service-delete-app", Status: models.OrderStatusCancelled}
+	require.NoError(t, db.Create(order).Error)
+	seedAPI006OrderStatsCache(t, order.AppID, "order-service-delete")
 
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			if test.name != "create" {
-				require.NoError(t, db.Create(test.order).Error)
-			}
-			seedAPI006OrderStatsCache(t, test.order.AppID, "order-service-"+test.name)
+	require.NoError(t, service.DeleteOrder(order))
 
-			require.NoError(t, test.mutate(test.order))
-
-			requireAPI006CacheMissing(t, "order_stats:"+test.order.AppID)
-			requireAPI006CacheMissing(t, "order_stats:scope:order-service-"+test.name)
-		})
-	}
+	requireAPI006CacheMissing(t, "order_stats:"+order.AppID)
+	requireAPI006CacheMissing(t, "order_stats:scope:order-service-delete")
 }
 
 func TestAPI006OrderServiceZeroRowWritesPreserveStatsCache(t *testing.T) {
@@ -265,38 +218,14 @@ func TestAPI006OrderServiceZeroRowWritesPreserveStatsCache(t *testing.T) {
 	setupAPI006MutationCache(t)
 	service := NewOrderService(db)
 
-	tests := []struct {
-		name   string
-		mutate func() error
-	}{
-		{
-			name: "update",
-			mutate: func() error {
-				return service.UpdateOrder(&models.Order{OrderID: "api006-order-missing-update"}, map[string]interface{}{"status": models.OrderStatusPaid})
-			},
-		},
-		{
-			name: "compare and set update",
-			mutate: func() error {
-				err := service.UpdateOrderWithExpectedStatus(&models.Order{OrderID: "api006-order-missing-cas"}, models.OrderStatusPaid, map[string]interface{}{"status": models.OrderStatusDelivered})
-				require.ErrorIs(t, err, ErrOrderStatusChanged)
-				return nil
-			},
-		},
-	}
+	const appID = "api006-order-zero-row-app"
+	const scopeID = "order-zero-row-delete"
+	seedAPI006OrderStatsCache(t, appID, scopeID)
 
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			const appID = "api006-order-zero-row-app"
-			scopeID := "order-zero-row-" + test.name
-			seedAPI006OrderStatsCache(t, appID, scopeID)
+	require.NoError(t, service.DeleteOrder(&models.Order{OrderID: "api006-order-missing-delete", AppID: appID}))
 
-			require.NoError(t, test.mutate())
-
-			requireAPI006CachePresent(t, "order_stats:"+appID)
-			requireAPI006CachePresent(t, "order_stats:scope:"+scopeID)
-		})
-	}
+	requireAPI006CachePresent(t, "order_stats:"+appID)
+	requireAPI006CachePresent(t, "order_stats:scope:"+scopeID)
 }
 
 func TestAPI006AdminProductServiceZeroRowWritesPreserveListCache(t *testing.T) {
