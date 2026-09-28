@@ -34,8 +34,6 @@ const (
 	serviceTaskNameScope             = "task_name = ?"
 	serviceAppUserStatusScope        = "app_id = ? AND user_id = ? AND status = ?"
 	serviceSessionOnlineScope        = "app_id = ? AND user_id = ? AND status = ? AND last_heartbeat_at > ?"
-	serviceCardsStatusScope          = "cards.status = ?"
 	serviceSumTotalAmountExpression  = "COALESCE(SUM(total_amount), 0)"
-	serviceJoinLicenseUsersApps      = "JOIN apps ON apps.app_id = license_users.app_id"
 	serviceIDUserScope               = "id = ? AND user_id = ?"
 )

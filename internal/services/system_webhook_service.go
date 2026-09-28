@@ -40,6 +40,9 @@ var (
 	ErrInvalidWebhookRetryPolicy    = errors.New("invalid webhook retry policy")
 	ErrInvalidWebhookChannelSort    = errors.New("invalid webhook channel sort request")
 	ErrWebhookDeliveryClaimLost     = errors.New("webhook delivery claim lost")
+	// ErrSQLiteWriteAdmissionBusy distinguishes application admission saturation
+	// from an SQLite engine busy or locked error.
+	ErrSQLiteWriteAdmissionBusy = errors.New("SQLite write admission busy")
 )
 
 const MaxWebhookDeliveryAttempts = 3

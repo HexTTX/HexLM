@@ -43,7 +43,7 @@ func TestProviderFactoryBuildsAllServicesAgainstSharedDatabase(t *testing.T) {
 	require.Same(t, db, provider.DB())
 
 	services := []any{
-		provider.ClientAuth(), provider.Session(), provider.UsageSettlement(),
+		provider.Session(),
 		provider.CloudManagement(), provider.AdminPayment(), provider.Reconciliation(), provider.LogManagement(),
 		provider.Announcement(), provider.ShopAnnouncement(), provider.LinePolicy(), provider.OAuthApp(), provider.SenderConfig(),
 		provider.AdminAgent(), provider.AdminApp(), provider.AppFileCleanup(), provider.ShopFulfillment(),
@@ -54,8 +54,7 @@ func TestProviderFactoryBuildsAllServicesAgainstSharedDatabase(t *testing.T) {
 		provider.AdminAccount(), provider.MCPToken(), provider.AgentPortalFinance(), provider.AgentPortal(),
 		provider.Dashboard(), provider.SecurityCenter(), provider.Auth(), provider.PaymentCallback(),
 		provider.ScriptError(), provider.AppOwnership(),
-		provider.Card(), provider.SystemHealth(),
-		provider.SystemChangelog(), provider.User(),
+		provider.SystemHealth(), provider.SystemChangelog(),
 	}
 	for _, service := range services {
 		require.NotNil(t, service)

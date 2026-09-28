@@ -131,7 +131,6 @@ func TestAppSchedulerLifecycleInventoryIncludesEveryDatabaseAndNetworkTask(t *te
 		"session_count",
 		"sqlite_capacity_guardrail",
 		"database_pool_guardrail",
-		"usage_settlement",
 		"order_timeout",
 		"shop_fulfillment",
 		"shop_notification_delivery",
@@ -143,7 +142,6 @@ func TestAppSchedulerLifecycleInventoryIncludesEveryDatabaseAndNetworkTask(t *te
 		"health_check",
 		"reconciliation",
 		"wxpay_platform_cert",
-		"status_check",
 	}, appSchedulerLifecycleNames())
 }
 
@@ -218,8 +216,8 @@ func TestAppLifecycleRegistryAllowsCallbackReentrancy(t *testing.T) {
 
 func TestAppLifecycleRegistryDeduplicatesLifecycleNames(t *testing.T) {
 	registry := NewAppLifecycleRegistry()
-	first := &countingLifecycle{name: "status_check"}
-	second := &countingLifecycle{name: "status_check"}
+	first := &countingLifecycle{name: "sample_job"}
+	second := &countingLifecycle{name: "sample_job"}
 	registry.Register(first)
 	registry.Start()
 	registry.Register(second)

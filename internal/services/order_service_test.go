@@ -133,17 +133,12 @@ func TestOrderServiceCreateOrderLookupAndRemark(t *testing.T) {
 		PointsValue: 7,
 		Price:       19.9,
 	}).Error)
-	require.NoError(t, db.Create(&models.LicenseUser{UserID: "user-1", AppID: "app-1", Username: "alice"}).Error)
 
 	product, err := service.FindProduct("product-1")
 	require.NoError(t, err)
 	require.Equal(t, "Month", product.Name)
 
-	user, err := service.FindLicenseUser("user-1")
-	require.NoError(t, err)
-	require.Equal(t, "alice", user.Username)
-
-	order := &models.Order{AppID: "app-1", UserID: user.UserID, Username: user.Username, ProductID: product.ProductID, ProductName: product.Name, Status: models.OrderStatusPending, TotalAmount: 19.9}
+	order := &models.Order{AppID: "app-1", ProductID: product.ProductID, ProductName: product.Name, Status: models.OrderStatusPending, TotalAmount: 19.9}
 	require.NoError(t, service.CreateOrder(order))
 	require.NotEmpty(t, order.OrderID)
 

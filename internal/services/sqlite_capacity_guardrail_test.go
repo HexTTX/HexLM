@@ -67,40 +67,37 @@ func setupSQLiteCapacityGuardrailTestDB(t *testing.T) *gorm.DB {
 	return db
 }
 
-func TestBuildSQLiteCapacitySnapshotCountsOnlineAndDueSettlementPressure(t *testing.T) {
+func TestBuildSQLiteCapacitySnapshotCountsOnlineSessions(t *testing.T) {
 	db := setupSQLiteCapacityGuardrailTestDB(t)
 	now := time.Date(2026, 7, 8, 9, 0, 0, 0, time.UTC)
 	require.NoError(t, db.Create(&models.App{AppID: "app-time", UserID: "owner", Name: "Time", BillingMode: "time"}).Error)
 	require.NoError(t, db.Create(&models.App{AppID: "app-points", UserID: "owner", Name: "Points", BillingMode: "points"}).Error)
-	require.NoError(t, db.Create(&models.Session{SessionID: "session-due-online", AppID: "app-time", UserID: "user-1", SessionToken: "token-1", Status: models.SessionStatusOnline, LastHeartbeatAt: now, LastSettledAt: now.Add(-time.Minute)}).Error)
-	require.NoError(t, db.Create(&models.Session{SessionID: "session-due-offline", AppID: "app-time", UserID: "user-2", SessionToken: "token-2", Status: models.SessionStatusOffline, LastHeartbeatAt: now, LastSettledAt: now.Add(-time.Minute)}).Error)
-	require.NoError(t, db.Create(&models.Session{SessionID: "session-points", AppID: "app-points", UserID: "user-3", SessionToken: "token-3", Status: models.SessionStatusOnline, LastHeartbeatAt: now, LastSettledAt: now.Add(-time.Minute)}).Error)
-	require.NoError(t, db.Create(&models.Session{SessionID: "session-not-due", AppID: "app-time", UserID: "user-4", SessionToken: "token-4", Status: models.SessionStatusOnline, LastHeartbeatAt: now, LastSettledAt: now}).Error)
+	require.NoError(t, db.Create(&models.Session{SessionID: "session-online-1", AppID: "app-time", UserID: "user-1", SessionToken: "token-1", Status: models.SessionStatusOnline, LastHeartbeatAt: now}).Error)
+	require.NoError(t, db.Create(&models.Session{SessionID: "session-offline", AppID: "app-time", UserID: "user-2", SessionToken: "token-2", Status: models.SessionStatusOffline, LastHeartbeatAt: now}).Error)
+	require.NoError(t, db.Create(&models.Session{SessionID: "session-points", AppID: "app-points", UserID: "user-3", SessionToken: "token-3", Status: models.SessionStatusOnline, LastHeartbeatAt: now}).Error)
+	require.NoError(t, db.Create(&models.Session{SessionID: "session-online-2", AppID: "app-time", UserID: "user-4", SessionToken: "token-4", Status: models.SessionStatusOnline, LastHeartbeatAt: now}).Error)
 
 	snapshot, err := BuildSQLiteCapacitySnapshot(db, "sqlite", now)
 
 	require.NoError(t, err)
 	require.Equal(t, "sqlite", snapshot.DatabaseType)
 	require.Equal(t, int64(3), snapshot.OnlineSessions)
-	require.Equal(t, int64(2), snapshot.DueSettlements)
 	require.Equal(t, now, snapshot.CapturedAt)
 }
 
 func TestEvaluateSQLiteCapacityWarningsOnlyAppliesToSQLite(t *testing.T) {
 	thresholds := SQLiteCapacityThresholds{
 		OnlineSessionsWarning:             10,
-		DueSettlementsWarning:             5,
 		MemoryCacheUsageWarningPercentage: 80,
 	}
 	snapshot := SQLiteCapacitySnapshot{
 		DatabaseType:     "sqlite",
 		OnlineSessions:   11,
-		DueSettlements:   6,
 		MemoryCacheStats: core.MemoryCachePressureStats{Enabled: true, UsagePercent: 85, ActiveItems: 85, MaxSize: 100},
 	}
 
 	warnings := EvaluateSQLiteCapacityWarnings(snapshot, thresholds)
-	require.ElementsMatch(t, []string{"online_sessions", "due_settlements", "memory_cache_usage"}, sqliteCapacityWarningCodes(warnings))
+	require.ElementsMatch(t, []string{"online_sessions", "memory_cache_usage"}, sqliteCapacityWarningCodes(warnings))
 
 	snapshot.DatabaseType = "mysql"
 	require.Empty(t, EvaluateSQLiteCapacityWarnings(snapshot, thresholds))
@@ -110,7 +107,6 @@ func TestDefaultSQLiteCapacityThresholdsMatchLightModeGuardrails(t *testing.T) {
 	thresholds := DefaultSQLiteCapacityThresholds()
 
 	require.Equal(t, int64(800), thresholds.OnlineSessionsWarning)
-	require.Equal(t, int64(500), thresholds.DueSettlementsWarning)
 	require.Equal(t, float64(80), thresholds.MemoryCacheUsageWarningPercentage)
 }
 
@@ -148,8 +144,6 @@ func TestSQLiteCapacityGuardrailDocsDescribeThresholds(t *testing.T) {
 	require.Contains(t, content, "SQLite light-mode guardrails")
 	require.Contains(t, content, "`online_sessions`")
 	require.Contains(t, content, "800")
-	require.Contains(t, content, "`due_settlements`")
-	require.Contains(t, content, "500")
 	require.Contains(t, content, "`memory_cache_usage`")
 	require.Contains(t, content, "80%")
 }
@@ -162,7 +156,7 @@ func TestEmitSQLiteCapacityAlertsSendsWarningEvents(t *testing.T) {
 		restoreSender()
 		alert.ResetForTest()
 	})
-	snapshot := SQLiteCapacitySnapshot{DatabaseType: "sqlite", OnlineSessions: 11, DueSettlements: 0, CapturedAt: time.Date(2026, 7, 8, 9, 0, 0, 0, time.UTC)}
+	snapshot := SQLiteCapacitySnapshot{DatabaseType: "sqlite", OnlineSessions: 11, CapturedAt: time.Date(2026, 7, 8, 9, 0, 0, 0, time.UTC)}
 	warnings := []SQLiteCapacityWarning{{
 		Code:      "online_sessions",
 		Threshold: "10",

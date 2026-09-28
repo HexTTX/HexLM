@@ -349,10 +349,3 @@ func enrichAdminSessionLocations(items []AdminSessionWithUser) {
 		items[i].Carrier = metadata.Carrier
 	}
 }
-
-func (s *SessionService) resetDailyUnbindCount(user *models.LicenseUser, now time.Time) {
-	today := now.Truncate(24 * time.Hour)
-	if user.LastUnbindAt == nil || !user.LastUnbindAt.After(today) {
-		user.UnbindCountToday = 0
-	}
-}

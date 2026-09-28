@@ -27,7 +27,6 @@ import (
 func TestProductionRuntimeValidationSQLiteCapacityGuardrailMatrix(t *testing.T) {
 	thresholds := SQLiteCapacityThresholds{
 		OnlineSessionsWarning:             800,
-		DueSettlementsWarning:             500,
 		MemoryCacheUsageWarningPercentage: 80,
 	}
 
@@ -41,7 +40,6 @@ func TestProductionRuntimeValidationSQLiteCapacityGuardrailMatrix(t *testing.T) 
 			snapshot: SQLiteCapacitySnapshot{
 				DatabaseType:     "sqlite",
 				OnlineSessions:   799,
-				DueSettlements:   499,
 				MemoryCacheStats: core.MemoryCachePressureStats{Enabled: true, UsagePercent: 79.9},
 			},
 			wantCodes: nil,
@@ -51,17 +49,15 @@ func TestProductionRuntimeValidationSQLiteCapacityGuardrailMatrix(t *testing.T) 
 			snapshot: SQLiteCapacitySnapshot{
 				DatabaseType:     "sqlite",
 				OnlineSessions:   800,
-				DueSettlements:   500,
 				MemoryCacheStats: core.MemoryCachePressureStats{Enabled: true, UsagePercent: 80},
 			},
-			wantCodes: []string{"online_sessions", "due_settlements", "memory_cache_usage"},
+			wantCodes: []string{"online_sessions", "memory_cache_usage"},
 		},
 		{
 			name: "server-database-skips-sqlite-guardrails",
 			snapshot: SQLiteCapacitySnapshot{
 				DatabaseType:     "mysql",
 				OnlineSessions:   800,
-				DueSettlements:   500,
 				MemoryCacheStats: core.MemoryCachePressureStats{Enabled: true, UsagePercent: 80},
 			},
 			wantCodes: nil,
@@ -82,7 +78,6 @@ func BenchmarkSQLiteCapacityWarningEvaluation(b *testing.B) {
 	snapshot := SQLiteCapacitySnapshot{
 		DatabaseType:     "sqlite",
 		OnlineSessions:   thresholds.OnlineSessionsWarning,
-		DueSettlements:   thresholds.DueSettlementsWarning,
 		MemoryCacheStats: core.MemoryCachePressureStats{Enabled: true, UsagePercent: thresholds.MemoryCacheUsageWarningPercentage},
 	}
 

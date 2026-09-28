@@ -251,72 +251,6 @@ func (s *OrderService) GetOrderStats(appIDs []string, today time.Time) (AdminOrd
 	return stats, nil
 }
 
-// StartRecharging 开始充值处理（防止并发充值）
-// 使用 CAS 更新确保只有一个请求能成功
-func (s *OrderService) StartRecharging(orderID string) (bool, error) {
-	var current models.Order
-	if err := s.db.Select("order_id", "source", "shop_contract_version").Where(orderServiceOrderIDScope, orderID).First(&current).Error; err == nil && isManagedShopOrder(&current) {
-		return false, ErrShopOrderStateManaged
-	} else if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
-		return false, err
-	}
-	appID, found, err := s.orderAppIDWithStatus(orderID, models.OrderStatusPaid)
-	if err != nil {
-		return false, err
-	}
-	if !found {
-		return false, nil
-	}
-
-	result := s.db.Model(&models.Order{}).
-		Where(orderServiceOrderStatusScope, orderID, models.OrderStatusPaid).
-		Update("status", models.OrderStatusRecharging)
-
-	if result.Error != nil {
-		return false, result.Error
-	}
-	if result.RowsAffected > 0 {
-		s.ClearOrderStatsCache(appID)
-	}
-
-	return result.RowsAffected > 0, nil
-}
-
-// FinishRecharging 完成充值处理
-func (s *OrderService) FinishRecharging(orderID string, success bool) error {
-	var current models.Order
-	if err := s.db.Select("order_id", "source", "shop_contract_version").Where(orderServiceOrderIDScope, orderID).First(&current).Error; err == nil && isManagedShopOrder(&current) {
-		return ErrShopOrderStateManaged
-	} else if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
-		return err
-	}
-	var newStatus string
-	if success {
-		newStatus = models.OrderStatusDelivered
-	} else {
-		newStatus = models.OrderStatusPaid // 充值失败，回退到已支付状态
-	}
-
-	appID, found, err := s.orderAppIDWithStatus(orderID, models.OrderStatusRecharging)
-	if err != nil {
-		return err
-	}
-	if !found {
-		return nil
-	}
-
-	result := s.db.Model(&models.Order{}).
-		Where(orderServiceOrderStatusScope, orderID, models.OrderStatusRecharging).
-		Update("status", newStatus)
-	if result.Error != nil {
-		return result.Error
-	}
-	if result.RowsAffected > 0 {
-		s.ClearOrderStatsCache(appID)
-	}
-	return nil
-}
-
 // DeliverOrder 发货订单
 // 如果订单关联用户，为用户充值余额
 func (s *OrderService) DeliverOrder(order *models.Order) error {
@@ -704,15 +638,6 @@ func (s *OrderService) FindProductForApp(appID, productID string) (*models.Produ
 		return nil, err
 	}
 	return &product, nil
-}
-
-// FindLicenseUser 按授权用户 ID 查询用户。
-func (s *OrderService) FindLicenseUser(userID string) (*models.LicenseUser, error) {
-	var user models.LicenseUser
-	if err := s.db.Where(serviceUserIDScope, userID).First(&user).Error; err != nil {
-		return nil, err
-	}
-	return &user, nil
 }
 
 // FindLicenseUserForApp 按应用 ID 和授权用户 ID 查询用户。

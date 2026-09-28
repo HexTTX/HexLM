@@ -59,15 +59,6 @@ func TestPrepareCardUsageContractCanonicalizesModernQuota(t *testing.T) {
 	require.Zero(t, contract.UnbindQuota)
 }
 
-func TestPrepareCardEntitlementContractWrapsConflictingKinds(t *testing.T) {
-	_, err := PrepareCardEntitlementContract(CardUsageContract{
-		CardType: models.ProductTypeCombo, UsageType: models.CardUsageLogin,
-		IsPermanent: true, IsUnlimitedPoints: true,
-	})
-	require.ErrorIs(t, err, ErrInvalidCardUsageContract)
-	require.ErrorIs(t, err, ErrEntitlementKindsConflict)
-}
-
 func TestValidateProductCardContract(t *testing.T) {
 	tests := []struct {
 		name              string

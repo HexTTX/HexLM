@@ -28,7 +28,6 @@ import (
 
 	"hexlm/config"
 	"hexlm/database/core"
-	"hexlm/database/models"
 	"hexlm/internal/kit"
 	"hexlm/internal/kit/alert"
 
@@ -37,7 +36,6 @@ import (
 
 const (
 	DefaultSQLiteOnlineSessionsWarning             int64   = 800
-	DefaultSQLiteDueSettlementsWarning             int64   = 500
 	DefaultSQLiteMemoryCacheUsageWarningPercentage float64 = 80
 	SQLiteCapacityGuardrailCheckInterval                   = time.Minute
 )
@@ -53,7 +51,6 @@ type SQLiteCapacityGuardrailScheduler struct {
 // SQLiteCapacityThresholds defines lightweight SQLite capacity warning thresholds.
 type SQLiteCapacityThresholds struct {
 	OnlineSessionsWarning             int64
-	DueSettlementsWarning             int64
 	MemoryCacheUsageWarningPercentage float64
 }
 
@@ -61,7 +58,6 @@ type SQLiteCapacityThresholds struct {
 type SQLiteCapacitySnapshot struct {
 	DatabaseType     string
 	OnlineSessions   int64
-	DueSettlements   int64
 	MemoryCacheStats core.MemoryCachePressureStats
 	CapturedAt       time.Time
 }
@@ -79,7 +75,6 @@ type SQLiteCapacityWarning struct {
 func DefaultSQLiteCapacityThresholds() SQLiteCapacityThresholds {
 	return SQLiteCapacityThresholds{
 		OnlineSessionsWarning:             DefaultSQLiteOnlineSessionsWarning,
-		DueSettlementsWarning:             DefaultSQLiteDueSettlementsWarning,
 		MemoryCacheUsageWarningPercentage: DefaultSQLiteMemoryCacheUsageWarningPercentage,
 	}
 }
@@ -184,14 +179,6 @@ func BuildSQLiteCapacitySnapshot(db *gorm.DB, databaseType string, now time.Time
 	if snapshot.OnlineSessions, err = core.CountLiveOnlineSessions(selectedDB, snapshot.DatabaseType, now); err != nil {
 		return snapshot, err
 	}
-	if err := selectedDB.Model(&models.Session{}).
-		Joins("INNER JOIN apps ON apps.app_id = sessions.app_id").
-		Where("sessions.status IN ?", []string{models.SessionStatusOnline, models.SessionStatusOffline}).
-		Where("apps.billing_mode = ?", "time").
-		Where("sessions.last_heartbeat_at > sessions.last_settled_at").
-		Count(&snapshot.DueSettlements).Error; err != nil {
-		return snapshot, err
-	}
 
 	return snapshot, nil
 }
@@ -203,7 +190,7 @@ func EvaluateSQLiteCapacityWarnings(snapshot SQLiteCapacitySnapshot, thresholds 
 	}
 	thresholds = normalizeSQLiteCapacityThresholds(thresholds)
 
-	warnings := make([]SQLiteCapacityWarning, 0, 3)
+	warnings := make([]SQLiteCapacityWarning, 0, 2)
 	if snapshot.OnlineSessions >= thresholds.OnlineSessionsWarning {
 		warnings = append(warnings, SQLiteCapacityWarning{
 			Code:      "online_sessions",
@@ -211,15 +198,6 @@ func EvaluateSQLiteCapacityWarnings(snapshot SQLiteCapacitySnapshot, thresholds 
 			Current:   strconv.FormatInt(snapshot.OnlineSessions, 10),
 			Title:     "SQLite online sessions are near capacity",
 			Message:   "SQLite mode is carrying too many online sessions for lightweight deployment.",
-		})
-	}
-	if snapshot.DueSettlements >= thresholds.DueSettlementsWarning {
-		warnings = append(warnings, SQLiteCapacityWarning{
-			Code:      "due_settlements",
-			Threshold: strconv.FormatInt(thresholds.DueSettlementsWarning, 10),
-			Current:   strconv.FormatInt(snapshot.DueSettlements, 10),
-			Title:     "SQLite usage settlement backlog is near capacity",
-			Message:   "SQLite mode has too many due usage settlements waiting for the writer path.",
 		})
 	}
 	if snapshot.MemoryCacheStats.Enabled && snapshot.MemoryCacheStats.UsagePercent >= thresholds.MemoryCacheUsageWarningPercentage {
@@ -247,7 +225,6 @@ func EmitSQLiteCapacityAlerts(snapshot SQLiteCapacitySnapshot, warnings []SQLite
 			alert.Field{Key: "current", Value: warning.Current},
 			alert.Field{Key: "threshold", Value: warning.Threshold},
 			alert.Field{Key: "online_sessions", Value: strconv.FormatInt(snapshot.OnlineSessions, 10)},
-			alert.Field{Key: "due_settlements", Value: strconv.FormatInt(snapshot.DueSettlements, 10)},
 			alert.Field{Key: "memory_cache_usage_percent", Value: formatSQLiteCapacityPercentage(snapshot.MemoryCacheStats.UsagePercent)},
 			alert.Field{Key: "captured_at", Value: snapshot.CapturedAt.Format(time.RFC3339)},
 		)
@@ -269,9 +246,6 @@ func normalizeSQLiteCapacityThresholds(thresholds SQLiteCapacityThresholds) SQLi
 	defaults := DefaultSQLiteCapacityThresholds()
 	if thresholds.OnlineSessionsWarning <= 0 {
 		thresholds.OnlineSessionsWarning = defaults.OnlineSessionsWarning
-	}
-	if thresholds.DueSettlementsWarning <= 0 {
-		thresholds.DueSettlementsWarning = defaults.DueSettlementsWarning
 	}
 	if thresholds.MemoryCacheUsageWarningPercentage <= 0 ||
 		math.IsNaN(thresholds.MemoryCacheUsageWarningPercentage) ||

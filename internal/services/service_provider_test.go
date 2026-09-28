@@ -44,10 +44,7 @@ func TestProviderUsesInjectedDBForFactories(t *testing.T) {
 	provider := NewProvider(db)
 
 	require.Same(t, db, provider.DB())
-	require.Same(t, db, provider.ClientAuth().db)
-	require.Same(t, db, provider.ClientAuth().userService.db)
 	require.Same(t, db, provider.Session().db)
-	require.Same(t, db, provider.UsageSettlement().db)
 	require.Same(t, db, provider.CloudManagement().db)
 	require.Same(t, db, provider.AdminPayment().db)
 	require.Same(t, db, provider.LogManagement().db)
@@ -72,8 +69,6 @@ func TestProviderUsesInjectedDBForFactories(t *testing.T) {
 	require.Same(t, db, provider.PaymentCallback().db)
 	require.Same(t, db, provider.ScriptError().db)
 	require.Same(t, db, provider.AppOwnership().db)
-	require.Same(t, db, provider.Card().db)
 	require.Same(t, db, provider.SystemHealth().db)
 	require.Same(t, db, provider.SystemChangelog().db)
-	require.Same(t, db, provider.User().db)
 }

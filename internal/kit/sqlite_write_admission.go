@@ -30,7 +30,6 @@ var sqliteWriteAdmissionHolders atomic.Int32
 
 const (
 	SQLiteWriteAdmissionOperationUnspecified            = "unspecified"
-	SQLiteWriteAdmissionOperationUsageSettlement        = "usage_settlement"
 	SQLiteWriteAdmissionOperationWebhookTestPersistence = "webhook_test_persistence"
 	SQLiteWriteAdmissionOperationAuditLogRetention      = "audit_log_retention"
 )
@@ -149,8 +148,7 @@ func updateSQLiteWriteAdmissionStats(operation string, update func(*SQLiteWriteA
 
 func normalizeSQLiteWriteAdmissionOperation(operation string) string {
 	switch operation {
-	case SQLiteWriteAdmissionOperationUsageSettlement,
-		SQLiteWriteAdmissionOperationWebhookTestPersistence,
+	case SQLiteWriteAdmissionOperationWebhookTestPersistence,
 		SQLiteWriteAdmissionOperationAuditLogRetention:
 		return operation
 	default:

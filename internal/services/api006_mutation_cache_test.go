@@ -216,22 +216,6 @@ func TestAPI006OrderServiceWritesInvalidateStatsCacheAfterSuccess(t *testing.T) 
 			},
 		},
 		{
-			name:  "start recharging",
-			order: &models.Order{OrderID: "api006-order-service-start", OrderNo: "API006-SERVICE-START", AppID: "api006-order-service-start-app", Status: models.OrderStatusPaid},
-			mutate: func(order *models.Order) error {
-				started, err := service.StartRecharging(order.OrderID)
-				require.True(t, started)
-				return err
-			},
-		},
-		{
-			name:  "finish recharging",
-			order: &models.Order{OrderID: "api006-order-service-finish", OrderNo: "API006-SERVICE-FINISH", AppID: "api006-order-service-finish-app", Status: models.OrderStatusRecharging},
-			mutate: func(order *models.Order) error {
-				return service.FinishRecharging(order.OrderID, true)
-			},
-		},
-		{
 			name:  "deliver",
 			order: &models.Order{OrderID: "api006-order-service-deliver", OrderNo: "API006-SERVICE-DELIVER", AppID: "api006-order-service-deliver-app", Status: models.OrderStatusPaid},
 			mutate: func(order *models.Order) error {
@@ -285,20 +269,6 @@ func TestAPI006OrderServiceZeroRowWritesPreserveStatsCache(t *testing.T) {
 		name   string
 		mutate func() error
 	}{
-		{
-			name: "start recharging",
-			mutate: func() error {
-				started, err := service.StartRecharging("api006-order-missing-start")
-				require.False(t, started)
-				return err
-			},
-		},
-		{
-			name: "finish recharging",
-			mutate: func() error {
-				return service.FinishRecharging("api006-order-missing-finish", true)
-			},
-		},
 		{
 			name: "update",
 			mutate: func() error {

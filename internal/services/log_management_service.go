@@ -611,17 +611,6 @@ func (s *LogManagementService) FindAdminName(userID string) (string, error) {
 	return admin.Username, nil
 }
 
-func (s *LogManagementService) FindLicenseUserForApp(userID, appID string) (*models.LicenseUser, error) {
-	var licenseUser models.LicenseUser
-	if err := s.db.Where(logUserAppPredicate, userID, appID).First(&licenseUser).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, ErrLogManagementLicenseUserNotFound
-		}
-		return nil, err
-	}
-	return &licenseUser, nil
-}
-
 func (s *LogManagementService) ListSalesRecords(userID string, filters SalesRecordFilters, page, pageSize int) (*SalesRecordListResult, error) {
 	page, pageSize = normalizeLogPage(page, pageSize)
 	query := newUserScopedLogQuery(s.db, &models.SalesRecord{}, userID, filters.AppID)

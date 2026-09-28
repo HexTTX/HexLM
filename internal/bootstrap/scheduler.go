@@ -20,14 +20,12 @@ package bootstrap
 import (
 	"context"
 	"fmt"
-	"hexlm/api"
 	"hexlm/config"
 	"hexlm/database/core"
 	"hexlm/internal/kit"
 	"hexlm/internal/kit/alert"
 	"hexlm/internal/services"
 	"hexlm/payment/wxpay"
-	"time"
 )
 
 type appScheduler struct {
@@ -42,7 +40,6 @@ var appSchedulers = []appScheduler{
 	{name: "session_count", start: core.StartSessionCountTask, stop: core.StopSessionCountTask, wait: core.WaitSessionCountTask},
 	{name: "sqlite_capacity_guardrail", start: services.StartSQLiteCapacityGuardrailScheduler, stop: services.StopSQLiteCapacityGuardrailScheduler, wait: services.WaitSQLiteCapacityGuardrailScheduler},
 	{name: "database_pool_guardrail", start: services.StartDatabasePoolGuardrailScheduler, stop: services.StopDatabasePoolGuardrailScheduler, wait: services.WaitDatabasePoolGuardrailScheduler},
-	{name: "usage_settlement", start: services.StartUsageSettlementScheduler, stop: services.StopUsageSettlementScheduler, wait: services.WaitUsageSettlementScheduler},
 	{name: "order_timeout", start: services.StartOrderTimeoutScheduler, stop: services.StopOrderTimeoutScheduler, wait: services.WaitOrderTimeoutScheduler},
 	{name: "shop_fulfillment", start: services.StartShopFulfillmentScheduler, stop: services.StopShopFulfillmentScheduler, wait: services.WaitShopFulfillmentScheduler},
 	{name: "shop_notification_delivery", start: services.StartShopNotificationDeliveryScheduler, stop: services.StopShopNotificationDeliveryScheduler, wait: services.WaitShopNotificationDeliveryScheduler},
@@ -64,12 +61,6 @@ func RegisterAppLifecycle(lifecycle AppLifecycle) {
 
 // StartBackgroundTasks 启动所有后台定时任务
 func StartBackgroundTasks() {
-	// 状态检查任务（依赖数据库，纳入统一生命周期）
-	appLifecycleRegistry.Register(newTickerSchedulerLifecycle("status_check", time.Hour, func() {
-		api.CheckCardStatus()
-		api.CheckUserStatus()
-		kit.SugaredLogger.Debug("[任务] 状态检查完成")
-	}))
 	appLifecycleRegistry.Register(newFunctionLifecycle(
 		"jwt_cleanup",
 		kit.StartJWTCleanupTask,
@@ -103,11 +94,10 @@ func StopAppSchedulers(ctx context.Context) error {
 }
 
 func appSchedulerLifecycleNames() []string {
-	names := make([]string, 0, len(appSchedulers)+1)
+	names := make([]string, 0, len(appSchedulers))
 	for _, scheduler := range appSchedulers {
 		names = append(names, scheduler.name)
 	}
-	names = append(names, "status_check")
 	return names
 }
 

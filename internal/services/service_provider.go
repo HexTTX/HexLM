@@ -41,19 +41,9 @@ func (p Provider) DB() *gorm.DB {
 	return selectServiceDB(p.db)
 }
 
-// ClientAuth creates a client auth service with the provider DB.
-func (p Provider) ClientAuth() *ClientAuthService {
-	return NewClientAuthService(p.DB())
-}
-
 // Session creates a session service with the provider DB.
 func (p Provider) Session() *SessionService {
 	return NewSessionService(p.DB())
-}
-
-// UsageSettlement creates a usage settlement service with the provider DB.
-func (p Provider) UsageSettlement() *UsageSettlementService {
-	return NewUsageSettlementService(p.DB())
 }
 
 // CloudManagement creates a cloud management service with the provider DB.
@@ -269,11 +259,6 @@ func (p Provider) AppOwnership() *AppOwnershipService {
 	return NewAppOwnershipService(p.DB())
 }
 
-// Card creates a card service with the provider DB.
-func (p Provider) Card() *CardService {
-	return NewCardService(p.DB())
-}
-
 // SystemHealth creates a system health service with the provider DB.
 func (p Provider) SystemHealth() *SystemHealthService {
 	return NewSystemHealthService(p.DB())
@@ -282,9 +267,4 @@ func (p Provider) SystemHealth() *SystemHealthService {
 // SystemChangelog creates a system changelog service with the provider DB.
 func (p Provider) SystemChangelog() *SystemChangelogService {
 	return NewSystemChangelogService(p.DB())
-}
-
-// User creates a user service with the provider DB.
-func (p Provider) User() *UserService {
-	return NewUserService(p.DB())
 }
