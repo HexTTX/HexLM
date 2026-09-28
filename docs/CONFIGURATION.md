@@ -141,7 +141,7 @@ MySQL 和 PostgreSQL Docker Compose 默认启动 Redis，并设置 `REDIS_ENABLE
 
 ## 终端会话
 
-- `terminal_session.heartbeat_interval`：终端心跳间隔，单位秒，默认 60。超过两个间隔没有心跳的会话算离线，后台在线数与会话状态都按它算；缺省或不在 1–3600 之间时取默认值。
+- `terminal_session.heartbeat_interval`：终端心跳间隔，单位秒，默认 120。超过两个间隔没有心跳的会话算离线，后台各处的在线数与会话状态都按它算；缺省或不在 1–3600 之间时取默认值。
 
 ## 安全预检
 

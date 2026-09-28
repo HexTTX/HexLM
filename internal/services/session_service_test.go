@@ -286,10 +286,10 @@ func TestSessionServiceGetAdminSessionStats(t *testing.T) {
 
 	sessions := []models.Session{
 		{SessionID: "session-admin-stats-online", AppID: "app-admin-stats-a", UserID: "user-admin-stats-a", SessionToken: "token-admin-stats-online", Status: models.SessionStatusOnline, LastHeartbeatAt: now.Add(-30 * time.Second)},
-		{SessionID: "session-admin-stats-stale", AppID: "app-admin-stats-a", UserID: "user-admin-stats-b", SessionToken: "token-admin-stats-stale", Status: models.SessionStatusOnline, LastHeartbeatAt: now.Add(-3 * time.Minute)},
+		{SessionID: "session-admin-stats-stale", AppID: "app-admin-stats-a", UserID: "user-admin-stats-b", SessionToken: "token-admin-stats-stale", Status: models.SessionStatusOnline, LastHeartbeatAt: now.Add(-5 * time.Minute)},
 		{SessionID: "session-admin-stats-offline", AppID: "app-admin-stats-a", UserID: "user-admin-stats-c", SessionToken: "token-admin-stats-offline", Status: models.SessionStatusOffline, LastHeartbeatAt: now.Add(-5 * time.Minute)},
 		{SessionID: "session-admin-stats-other", AppID: "app-admin-stats-other", UserID: "user-admin-stats-other", SessionToken: "token-admin-stats-other", Status: models.SessionStatusOnline, LastHeartbeatAt: now},
-		{SessionID: "session-admin-stats-other-stale", AppID: "app-admin-stats-other", UserID: "user-admin-stats-other-stale", SessionToken: "token-admin-stats-other-stale", Status: models.SessionStatusOnline, LastHeartbeatAt: now.Add(-3 * time.Minute)},
+		{SessionID: "session-admin-stats-other-stale", AppID: "app-admin-stats-other", UserID: "user-admin-stats-other-stale", SessionToken: "token-admin-stats-other-stale", Status: models.SessionStatusOnline, LastHeartbeatAt: now.Add(-5 * time.Minute)},
 	}
 	require.NoError(t, db.Create(&sessions).Error)
 

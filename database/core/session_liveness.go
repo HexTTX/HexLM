@@ -36,9 +36,9 @@ type staleSessionSnapshot struct {
 	LastHeartbeatAt time.Time
 }
 
-// sessionLivenessCutoff is the oldest heartbeat that still keeps a session online: twice the
-// platform heartbeat interval before now.
-func sessionLivenessCutoff(now time.Time) time.Time {
+// SessionOnlineCutoff is the oldest heartbeat that still keeps a terminal session online: twice
+// the platform heartbeat interval before now. Every online count and status reads this window.
+func SessionOnlineCutoff(now time.Time) time.Time {
 	if now.IsZero() {
 		now = time.Now()
 	}
@@ -55,7 +55,7 @@ func CountLiveOnlineSessions(db *gorm.DB, now time.Time) (int64, error) {
 	err := db.Model(&models.Session{}).
 		Where(sessionLivenessOnlineStatusCondition, models.SessionStatusOnline).
 		Where(sessionLivenessNonAdminAppCondition, models.AdminConsoleAppID).
-		Where("sessions.last_heartbeat_at > ?", sessionLivenessCutoff(now)).
+		Where("sessions.last_heartbeat_at > ?", SessionOnlineCutoff(now)).
 		Count(&count).Error
 	return count, err
 }
@@ -71,7 +71,7 @@ func ExpireStaleOnlineSessions(db *gorm.DB, now time.Time) (int64, error) {
 	if err := db.Model(&models.Session{}).
 		Where(sessionLivenessOnlineStatusCondition, models.SessionStatusOnline).
 		Where(sessionLivenessNonAdminAppCondition, models.AdminConsoleAppID).
-		Where("sessions.last_heartbeat_at <= ?", sessionLivenessCutoff(now)).
+		Where("sessions.last_heartbeat_at <= ?", SessionOnlineCutoff(now)).
 		Order("sessions.last_heartbeat_at ASC").
 		Limit(sessionLivenessBatchSize).
 		Select("sessions.session_id, sessions.last_heartbeat_at").

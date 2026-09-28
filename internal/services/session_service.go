@@ -76,8 +76,6 @@ type AdminSessionStats struct {
 	PeakToday int64
 }
 
-const adminSessionOnlineWindow = 120 * time.Second
-
 // CleanAdminOfflineSessionsResult 管理后台离线会话清理结果。
 type CleanAdminOfflineSessionsResult struct {
 	Deleted int64
@@ -330,7 +328,7 @@ func (s *SessionService) applyAdminSessionFilters(query *gorm.DB, filters AdminS
 }
 
 func adminSessionOnlineCutoff(now time.Time) time.Time {
-	return now.Add(-adminSessionOnlineWindow)
+	return core.SessionOnlineCutoff(now)
 }
 
 func normalizeAdminSessionStatuses(items []AdminSessionWithUser, now time.Time) {

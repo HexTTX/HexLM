@@ -25,7 +25,7 @@ import (
 	"sync"
 	"time"
 
-	"hexlm/config"
+	"hexlm/database/core"
 	"hexlm/database/models"
 	"hexlm/internal/biztime"
 
@@ -134,9 +134,9 @@ func (s *DashboardService) GetDashboardStats(userID string, now time.Time) (Dash
 	todayStart := biztime.GetBizDayStart(now)
 	tomorrowStart := todayStart.AddDate(0, 0, 1)
 	yesterdayStart := todayStart.AddDate(0, 0, -1)
-	cutoff := now.Add(-120 * time.Second)
+	cutoff := core.SessionOnlineCutoff(now)
 	previousOnlineAt := now.Add(-24 * time.Hour)
-	previousOnlineCutoff := previousOnlineAt.Add(-120 * time.Second)
+	previousOnlineCutoff := core.SessionOnlineCutoff(previousOnlineAt)
 
 	queryInt64 := func(target *int64, query string, args ...interface{}) {
 		execute := func() {
@@ -336,7 +336,7 @@ func (s *DashboardService) appIDsForUser(userID string) ([]string, error) {
 
 func (s *DashboardService) getOnlineCount(appID string, now time.Time) (int64, error) {
 	var count int64
-	cutoff := now.Add(-2 * config.GetTerminalHeartbeatInterval())
+	cutoff := core.SessionOnlineCutoff(now)
 	if err := s.db.Model(&models.Session{}).
 		Where("app_id = ? AND status = ? AND last_heartbeat_at > ?", appID, models.SessionStatusOnline, cutoff).
 		Distinct("user_id").
@@ -522,7 +522,7 @@ func (s *DashboardService) userStats(appIDs []string, agentID, period string, no
 		cfg = periodConfigs["24h"]
 	}
 	start := now.Add(-cfg.duration)
-	cutoff := now.Add(-120 * time.Second)
+	cutoff := core.SessionOnlineCutoff(now)
 
 	var stats UserStatsResponse
 	var wg sync.WaitGroup

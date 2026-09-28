@@ -358,7 +358,7 @@ func GetApps(c *gin.Context) {
 		appIDs[i] = app.AppID
 	}
 
-	cutoff := time.Now().Add(-120 * time.Second)
+	cutoff := core.SessionOnlineCutoff(time.Now())
 	stats, err := appService.GetAppStats(appIDs, cutoff)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "查询应用统计失败，请稍后再试"})

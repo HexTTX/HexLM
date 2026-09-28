@@ -1237,7 +1237,7 @@ func GetTrialCap() int {
 
 // Terminal heartbeat interval bounds, in seconds.
 const (
-	DefaultTerminalHeartbeatIntervalSeconds = 60
+	DefaultTerminalHeartbeatIntervalSeconds = 120
 	maxTerminalHeartbeatIntervalSeconds     = 3600
 )
 

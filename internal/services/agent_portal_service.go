@@ -23,6 +23,7 @@ import (
 	"strings"
 	"time"
 
+	"hexlm/database/core"
 	"hexlm/database/models"
 
 	"gorm.io/gorm"
@@ -187,8 +188,7 @@ func (s *AgentPortalService) BuildAppSummaries(agent *models.Agent, apps []model
 	if err != nil {
 		return nil, fmt.Errorf("count agent customers: %w", err)
 	}
-	fiveMinAgo := now.Add(-5 * time.Minute)
-	onlineCountMap, err := s.countOnlineSessionsByApp(appIDs, agent.AgentID, fiveMinAgo)
+	onlineCountMap, err := s.countOnlineSessionsByApp(appIDs, agent.AgentID, core.SessionOnlineCutoff(now))
 	if err != nil {
 		return nil, fmt.Errorf("count agent online sessions: %w", err)
 	}

@@ -145,9 +145,9 @@ card_issue:
 store_payment:
     redeem_ttl_paid_days: 90
     redeem_ttl_trial_days: 7
-# 终端心跳间隔（秒）：超过两个间隔没有心跳的会话算离线；缺省或越界（1-3600 以外）取 60。
+# 终端心跳间隔（秒）：超过两个间隔没有心跳的会话算离线；缺省或越界（1-3600 以外）取 120。
 terminal_session:
-    heartbeat_interval: 60
+    heartbeat_interval: 120
 # 首次安装时通过安装向导设置管理员账号
 # 此处配置仅用于首次初始化，安装后请删除
 admin:
