@@ -186,56 +186,6 @@ const (
 	appRiskLevelInvalidMessage = "风控档位只能是宽松、标准或严格"
 )
 
-type appKeyMaterial struct {
-	mlkemPublic    string
-	mlkemPrivate   string
-	edPublic       string
-	edPrivate      string
-	x25519Public   string
-	x25519Private  string
-	secretKey      string
-	obfuscationKey string
-	signKey        string
-}
-
-func generateAppKeyMaterial() (appKeyMaterial, error) {
-	mlkemPublic, mlkemPrivate, err := kit.GenerateMLKEM768Keys()
-	if err != nil {
-		return appKeyMaterial{}, err
-	}
-	edPublic, edPrivate, err := kit.GenerateEd25519Keys()
-	if err != nil {
-		return appKeyMaterial{}, err
-	}
-	x25519Public, x25519Private, err := kit.GenerateX25519Keys()
-	if err != nil {
-		return appKeyMaterial{}, err
-	}
-	secretKey, err := kit.GenerateSecretKey()
-	if err != nil {
-		return appKeyMaterial{}, err
-	}
-	obfuscationKey, err := kit.GenerateSecretKey()
-	if err != nil {
-		return appKeyMaterial{}, err
-	}
-	signKey, err := kit.GenerateSecretKey()
-	if err != nil {
-		return appKeyMaterial{}, err
-	}
-	return appKeyMaterial{
-		mlkemPublic:    mlkemPublic,
-		mlkemPrivate:   mlkemPrivate,
-		edPublic:       edPublic,
-		edPrivate:      edPrivate,
-		x25519Public:   x25519Public,
-		x25519Private:  x25519Private,
-		secretKey:      secretKey,
-		obfuscationKey: obfuscationKey,
-		signKey:        signKey,
-	}, nil
-}
-
 func CreateApp(c *gin.Context) {
 	var req CreateAppRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -257,26 +207,11 @@ func CreateApp(c *gin.Context) {
 		return
 	}
 
-	keyMaterial, err := generateAppKeyMaterial()
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": appKeyGenerationErrorMessage})
-		return
-	}
-
 	app := models.App{
-		Name:             req.Name,
-		Description:      req.Description,
-		AppID:            kit.GenerateAppID(),
-		SecretKey:        keyMaterial.secretKey,      // 向后兼容
-		ObfuscationKey:   keyMaterial.obfuscationKey, // 向后兼容
-		SignKey:          keyMaterial.signKey,
-		MLKEMPublicKey:   keyMaterial.mlkemPublic,   // 超前模式 - MLKEM 公钥
-		MLKEMPrivateKey:  keyMaterial.mlkemPrivate,  // 超前模式 - MLKEM 私钥
-		EdPublicKey:      keyMaterial.edPublic,      // 所有模式 - Ed25519 公钥
-		EdPrivateKey:     keyMaterial.edPrivate,     // 所有模式 - Ed25519 私钥
-		X25519PublicKey:  keyMaterial.x25519Public,  // 高效/混淆模式 - X25519 公钥
-		X25519PrivateKey: keyMaterial.x25519Private, // 高效/混淆模式 - X25519 私钥
-		UserID:           userID,
+		Name:        req.Name,
+		Description: req.Description,
+		AppID:       kit.GenerateAppID(),
+		UserID:      userID,
 		// 从配置文件读取默认值
 		EncryptionMode: encryptionMode,
 		Status:         config.GetAppDefaultStatus(),
@@ -290,6 +225,10 @@ func CreateApp(c *gin.Context) {
 		MarketAllowRefund: config.GetAppDefaultMarketAllowRefund(),
 		// Sign-up stays closed until the owner opens it on the sign-up card.
 		OAuthSignup: models.OAuthSignupBindOnly,
+	}
+	if err := services.GenerateAppKeys(&app); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": appKeyGenerationErrorMessage})
+		return
 	}
 
 	appService := serviceProvider().AdminApp()

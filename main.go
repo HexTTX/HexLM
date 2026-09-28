@@ -26,6 +26,7 @@ import (
 	"hexlm/config"
 	"hexlm/database/core"
 	"hexlm/internal/bootstrap"
+	"hexlm/internal/devseed"
 	"hexlm/internal/kit"
 	"hexlm/internal/kit/queue"
 	"hexlm/internal/maintenance"
@@ -172,6 +173,7 @@ type runtimeOptions struct {
 	rollbackPath      string
 	migrateKeys       bool
 	initSecrets       bool
+	seedDemo          bool
 	port              string
 	portExplicitlySet bool
 }
@@ -188,6 +190,7 @@ func parseRuntimeOptions() runtimeOptions {
 	flag.StringVar(&options.rollbackPath, "rollback-path", "", "回滚备份路径")
 	flag.BoolVar(&options.migrateKeys, "migrate-keys", false, "迁移现有密钥到加密存储")
 	flag.BoolVar(&options.initSecrets, "init-secrets", false, "生成服务端秘密文件（仅限库里还没有口令哈希和密文的部署）")
+	flag.BoolVar(&options.seedDemo, "seed-demo", false, "往已安装、还没有软件线的开发库里写入示例数据")
 	flag.StringVar(&options.port, "port", "8080", "服务端口")
 	flag.Parse()
 	flag.Visit(func(current *flag.Flag) {
@@ -303,7 +306,40 @@ func main() {
 	if err := config.LoadConfig(config.GetDefaultConfigPath()); err != nil {
 		log.Fatalf("加载配置文件失败: %v", err)
 	}
+	if options.seedDemo {
+		runDemoSeed()
+		return
+	}
 	runApplication(options)
+}
+
+// runDemoSeed fills an installed development database with sample data and exits. It refuses a
+// database that already has a software line. HEXLM_DEMO_AGENT_PASSWORD sets the sample agent's
+// password; without it the agent gets a random one that is not shown.
+func runDemoSeed() {
+	_ = bootstrap.InitLogger()
+	defer kit.SyncLogger()
+	if !bootstrap.CheckInstallStatus() {
+		log.Fatalf("系统尚未安装，先完成安装再生成示例数据")
+	}
+	if err := bootstrap.InitServerSecrets(); err != nil {
+		log.Fatalf("加载服务端秘密失败: %v", err)
+	}
+	if err := bootstrap.InitKeyPair(); err != nil {
+		log.Fatalf("初始化 RSA 密钥失败: %v", err)
+	}
+	if err := bootstrap.InitDatabase(); err != nil {
+		log.Fatalf("初始化数据库失败: %v", err)
+	}
+	summary, err := devseed.Run(context.Background(), core.ActiveDB(), devseed.Options{AgentPassword: os.Getenv("HEXLM_DEMO_AGENT_PASSWORD")})
+	if err != nil {
+		log.Fatalf("生成示例数据失败: %v", err)
+	}
+	log.Printf("示例数据已生成（归属 %s）：软件线 %d 条、商品 %d 个、身份 %d 个、卡批次 %d 个、商城订单 %d 张、会话 %d 个",
+		summary.Owner, summary.Lines, summary.Products, summary.Identities, summary.CardBatches, summary.ShopOrders, summary.Sessions)
+	if summary.AgentPasswordGenerated {
+		log.Printf("游商 %s 的口令是随机生成的，需要登录时在后台重置", devseed.DemoAgentUsername)
+	}
 }
 
 func initializeRuntime(installReady bool, pressureConfig pressuretest.Config, runtimeFailures chan<- error) privatePressureListener {
