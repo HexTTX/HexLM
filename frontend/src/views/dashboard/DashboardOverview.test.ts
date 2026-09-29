@@ -996,7 +996,11 @@ describe('DashboardOverview', () => {
     await wrapper.get('button[aria-label^="在线会话"]').trigger('click')
 
     expect(appStore.currentAppId).toBe('app-active')
-    expect(push).toHaveBeenCalledWith({ path: '/license/monitor', query: { status: 'online' } })
+    expect(push).toHaveBeenCalledWith({ path: '/license/monitor' })
+
+    // Offline people have no session to list; their shortcut opens the user profiles.
+    await wrapper.get('button[aria-label^="离线用户"]').trigger('click')
+    expect(push).toHaveBeenLastCalledWith({ path: '/license/users' })
   })
 
   it('loads agent dashboard and hides admin-only controls', async () => {
@@ -1138,7 +1142,7 @@ describe('DashboardOverview', () => {
     await flushPromises()
 
     const onlineButton = wrapper.find('button[aria-label^="在线会话"]')
-    const offlineButton = wrapper.find('button[aria-label^="离线会话"]')
+    const offlineButton = wrapper.find('button[aria-label^="离线用户"]')
 
     expect(onlineButton.exists()).toBe(true)
     expect(onlineButton.attributes('title')).toBeUndefined()

@@ -132,7 +132,7 @@ func TestAdminOperationsRoutesAreRegistered(t *testing.T) {
 		http.MethodGet + " /api/v1/agents",
 		http.MethodPost + " /api/v1/agents/supply/:id/process",
 		http.MethodPost + " /api/v1/announcements/:id/publish",
-		http.MethodPost + " /api/v1/sessions/:id/kick",
+		http.MethodPost + " /api/v1/sessions/:id/disconnect",
 		http.MethodGet + " /api/v1/logs/operation",
 		http.MethodGet + " /api/v1/logs/script-errors",
 		http.MethodGet + " /api/v1/sales/stats",

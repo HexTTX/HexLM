@@ -2,8 +2,8 @@
 // EndUserDetailDialog: one identity's profile over the user list, in the tabs the portal shows; the list keeps the identity and tab in its URL.
 import { computed, ref, watch, type Component } from 'vue';
 import { useRouter } from 'vue-router';
-import { CalendarClock, IdCard, LogOut, MonitorSmartphone, ShieldAlert, Ticket, UserX, X } from 'lucide-vue-next';
-import ActionConfirmDialog from '@/components/ActionConfirmDialog.vue';
+import { CalendarClock, IdCard, MonitorSmartphone, ShieldAlert, Ticket, Unplug, UserX, X } from 'lucide-vue-next';
+import HoverTooltip from '@/components/HoverTooltip.vue';
 import IdenticonAvatar from '@/components/IdenticonAvatar.vue';
 import ListEmptyState from '@/components/ListEmptyState.vue';
 import ListErrorState from '@/components/ListErrorState.vue';
@@ -14,7 +14,6 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useScrollbarContentAlignment } from '@/composables/useScrollbarContentAlignment';
-import { useToast } from '@/composables/useToast';
 import { pageTabsTriggerClass } from '@/layout/pageActions';
 import api from '@/lib/axios';
 import {
@@ -30,11 +29,13 @@ import {
     type EndUserSession,
 } from '@/types/endUser';
 import { cardBatchGrantText } from '@/types/cardBatch';
+import { lostSessionHint, SESSION_STATUS_CLASSES, SESSION_STATUS_LABELS, sessionDeviceLabel } from '@/types/session';
 import { getErrorMessage, getErrorStatus } from '@/utils/errors';
 import { formatDateTime } from '@/utils/formatters';
 import EndUserActionMenu from './EndUserActionMenu.vue';
 import EndUserActions, { type EndUserAction } from './EndUserActions.vue';
 import EndUserStatusBadges from './EndUserStatusBadges.vue';
+import SessionDisconnectDialog from './SessionDisconnectDialog.vue';
 import { LICENSE_DETAIL_DIALOG_CLASS, focusDetailDialog } from './detailDialogClass';
 import { OWNER_END_USER_PORTAL, type EndUserDetailTab as DetailTab, type EndUserPortal } from './endUserPortal';
 
@@ -71,7 +72,6 @@ const emit = defineEmits<{
 }>();
 
 const router = useRouter();
-const toast = useToast();
 // The content reaches under the scrollbar so its edges stay on the header and tabs' edges.
 const scrollbarAlignment = useScrollbarContentAlignment();
 
@@ -91,8 +91,7 @@ const redemptions = ref<EndUserRedemption[] | null>(null);
 const enforcements = ref<EndUserEnforcement[] | null>(null);
 const sessions = ref<EndUserSession[] | null>(null);
 const tabError = ref('');
-const kickTarget = ref<EndUserSession | null>(null);
-const kicking = ref(false);
+const disconnectTarget = ref<EndUserSession | null>(null);
 
 const displayName = computed(() => profile.value ? endUserDisplayName(profile.value) : '');
 
@@ -159,7 +158,7 @@ function openIdentity(id: string) {
 watch([() => props.userId, activeTab], ([id, tab], previous) => {
     if (!id) {
         // Closing by browser back also closes the confirms opened from the dialog.
-        if (!kicking.value) kickTarget.value = null;
+        disconnectTarget.value = null;
         actions.value?.dismiss();
         return;
     }
@@ -190,20 +189,8 @@ function onChanged(id: string) {
     emit('changed', id);
 }
 
-async function confirmKick() {
-    const target = kickTarget.value;
-    if (!target || kicking.value) return;
-    kicking.value = true;
-    try {
-        await api.post(`/sessions/${encodeURIComponent(target.id)}/kick`);
-        toast.success('已踢下线');
-        kickTarget.value = null;
-        void loadTab('sessions', true);
-    } catch (err: unknown) {
-        toast.error(getErrorMessage(err, '踢下线失败'));
-    } finally {
-        kicking.value = false;
-    }
+function onDisconnected() {
+    void loadTab('sessions', true);
 }
 
 const rightsRows = computed(() => {
@@ -403,28 +390,28 @@ const profileRows = computed(() => {
                                 <CardContent class="divide-y p-0">
                                     <div v-for="session in sessions" :key="session.id" data-testid="end-user-session" class="flex items-center justify-between gap-2 px-4 py-2.5 text-sm">
                                         <div class="min-w-0 flex-1">
-                                            <p class="truncate text-foreground">{{ session.device_info || session.device_id || '未知设备' }}</p>
+                                            <p class="truncate text-foreground">{{ sessionDeviceLabel(session) }}</p>
                                             <p class="truncate text-xs text-muted-foreground">
                                                 <span data-testid="end-user-session-meta-short" class="sm:hidden">{{ sessionMeta(session, true) }}</span>
                                                 <span data-testid="end-user-session-meta" class="hidden sm:inline">{{ sessionMeta(session) }}</span>
                                             </p>
                                         </div>
                                         <div class="flex shrink-0 items-center gap-2">
-                                            <Badge data-testid="end-user-session-status" :class="['h-5 border-transparent text-[10px] shadow-none', session.status === 'online' ? 'bg-success/10 text-success' : 'bg-muted text-muted-foreground']">
-                                                {{ session.status === 'online' ? '在线' : '离线' }}
-                                            </Badge>
+                                            <HoverTooltip :content="session.status === 'lost' ? lostSessionHint(session) : ''">
+                                                <Badge data-testid="end-user-session-status" :class="['h-5 border-transparent text-[10px] shadow-none', SESSION_STATUS_CLASSES[session.status]]">
+                                                    {{ SESSION_STATUS_LABELS[session.status] }}
+                                                </Badge>
+                                            </HoverTooltip>
                                             <TooltipButton
-                                                v-if="session.status === 'online'"
-                                                data-testid="end-user-session-kick"
-                                                label="踢下线"
+                                                data-testid="end-user-session-disconnect"
+                                                label="断开这台设备…"
                                                 variant="ghost"
                                                 size="icon"
                                                 class="h-8 w-8 text-muted-foreground hover:text-destructive"
-                                                @click="kickTarget = session"
+                                                @click="disconnectTarget = session"
                                             >
-                                                <LogOut class="w-4 h-4" />
+                                                <Unplug class="w-4 h-4" />
                                             </TooltipButton>
-                                            <span v-else class="h-8 w-8" aria-hidden="true" />
                                         </div>
                                     </div>
                                 </CardContent>
@@ -439,19 +426,11 @@ const profileRows = computed(() => {
     <!-- The confirm dialogs open after the detail dialog, so they stack on top of it. -->
     <EndUserActions ref="actions" :api-base="portal.apiBase" @changed="onChanged" @erased="emit('erased', $event)" />
 
-    <ActionConfirmDialog
-        v-if="kickTarget"
-        :open="true"
-        title="踢下线"
-        :description="kickTarget.device_info || kickTarget.device_id || '未知设备'"
-        notice="这台设备的会话立即结束，用户需要重新登录。"
-        confirm-text="踢下线"
-        confirm-variant="destructive"
-        :icon="LogOut"
-        icon-class="text-destructive"
-        :is-processing="kicking"
-        data-test-id="end-user-kick"
-        @update:open="open => { if (!open && !kicking) kickTarget = null; }"
-        @confirm="confirmKick"
+    <SessionDisconnectDialog
+        v-if="disconnectTarget"
+        :session-id="disconnectTarget.id"
+        :description="`${sessionDeviceLabel(disconnectTarget)} · ${displayName}`"
+        @close="disconnectTarget = null"
+        @disconnected="onDisconnected"
     />
 </template>

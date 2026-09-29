@@ -6,15 +6,20 @@ import (
 	"strconv"
 	"time"
 
+	"hexlm/internal/kit"
 	"hexlm/internal/services"
+	"hexlm/internal/termsession"
 
 	"github.com/gin-gonic/gin"
+	"go.uber.org/zap"
 )
 
-// SessionListResponse is one page of the session monitor.
+// SessionListResponse is one page of the session monitor. Total counts the sessions and
+// OnlineUsers the identities with a live heartbeat, both over the whole filtered list.
 type SessionListResponse struct {
-	Total int64                   `json:"total"`
-	Items []services.AdminSession `json:"items"`
+	Total       int64                   `json:"total"`
+	OnlineUsers int64                   `json:"online_users"`
+	Items       []services.AdminSession `json:"items"`
 }
 
 const sessionOperationForbiddenMessage = "无权操作"
@@ -27,7 +32,7 @@ func requireSessionAppAccess(c *gin.Context, appID string) bool {
 	return false
 }
 
-// GetSessions lists the terminal sessions on the caller's lines, one row per identity.
+// GetSessions lists the terminal sessions on the caller's lines, one row per session.
 func GetSessions(c *gin.Context) {
 	appID := c.Query("app_id")
 	page, pageSize, err := parseSessionPagination(c)
@@ -47,15 +52,15 @@ func GetSessions(c *gin.Context) {
 
 	userID, _ := getUserID(c)
 	result, err := serviceProvider().Session().ListAdminSessions(userID, services.AdminSessionFilters{
-		AppID:   appID,
-		Status:  c.Query("status"),
-		Keyword: c.Query("keyword"),
+		AppID:     appID,
+		VersionID: c.Query("version_id"),
+		Keyword:   c.Query("keyword"),
 	}, page, pageSize, time.Now())
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "获取会话列表失败"})
 		return
 	}
-	c.JSON(http.StatusOK, SessionListResponse{Total: result.Total, Items: result.Items})
+	c.JSON(http.StatusOK, SessionListResponse{Total: result.Total, OnlineUsers: result.OnlineUsers, Items: result.Items})
 }
 
 func parseSessionPagination(c *gin.Context) (int, int, error) {
@@ -70,9 +75,10 @@ func parseSessionPagination(c *gin.Context) (int, int, error) {
 	return page, pageSize, nil
 }
 
-// KickSession ends one terminal session on a line the caller owns; the terminal is told it was
-// kicked on its next request.
-func KickSession(c *gin.Context) {
+// DisconnectSession disconnects the device a session runs on, on a line the caller owns: the
+// session ends and its device chain is revoked, so that device has to sign in again. The
+// identity's other devices keep their sessions.
+func DisconnectSession(c *gin.Context) {
 	id := c.Param("id")
 	now := time.Now()
 	sessionService := serviceProvider().Session()
@@ -85,17 +91,26 @@ func KickSession(c *gin.Context) {
 		c.JSON(http.StatusForbidden, gin.H{"error": sessionOperationForbiddenMessage})
 		return
 	}
-	if !sessionService.KickSession(id, now) {
-		c.JSON(http.StatusNotFound, gin.H{"error": "会话不存在"})
+	if _, err := sessionService.DisconnectSession(id, now); err != nil {
+		if errors.Is(err, termsession.ErrNotFound) {
+			c.JSON(http.StatusNotFound, gin.H{"error": "会话不存在"})
+			return
+		}
+		kit.Logger.Error("disconnect session failed", zap.String("session_id", id), zap.Error(err))
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "断开失败"})
 		return
 	}
 
+	device := session.DeviceInfo
+	if device == "" {
+		device = "未上报设备"
+	}
 	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
 		AppID:    session.AppID,
 		Module:   "session",
-		Action:   "kick",
-		TargetID: session.SessionID,
-		Detail:   "踢出会话: " + session.EndUserID,
+		Action:   "disconnect",
+		TargetID: session.EndUserID,
+		Detail:   "断开设备: " + device + "，会话 " + session.SessionID,
 	})
-	c.JSON(http.StatusOK, gin.H{"message": "已踢出"})
+	c.JSON(http.StatusOK, gin.H{"message": "已断开"})
 }

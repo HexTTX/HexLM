@@ -91,7 +91,7 @@ func registerAdminOperationsRoutes(adminAPI *gin.RouterGroup) {
 	sessions := adminAPI.Group("/sessions")
 	{
 		sessions.GET("", api.GetSessions)
-		sessions.POST("/:id/kick", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.KickSession)
+		sessions.POST("/:id/disconnect", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.DisconnectSession)
 	}
 
 	registerAdminLogRoutes(adminAPI)

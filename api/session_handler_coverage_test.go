@@ -37,7 +37,7 @@ func setupSessionMonitorTest(t *testing.T) (*gorm.DB, *termsession.MemoryStore, 
 
 	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&models.App{}, &models.EndUser{}, &models.Credential{}, &models.OperationLog{}))
+	require.NoError(t, db.AutoMigrate(&models.App{}, &models.EndUser{}, &models.Credential{}, &models.OperationLog{}, &models.Version{}, &models.Device{}, &models.ReissueCredential{}))
 	core.DB = db
 
 	app := models.App{AppID: "line-monitored", UserID: "owner", Name: "Monitored", Status: "active", BillingMode: "time"}
@@ -46,6 +46,8 @@ func setupSessionMonitorTest(t *testing.T) (*gorm.DB, *termsession.MemoryStore, 
 	userName := "client_user"
 	require.NoError(t, db.Create(&models.EndUser{EndUserID: "user-monitored", AppID: app.AppID, Mode: models.EndUserModeAccount, CreatedAt: now}).Error)
 	require.NoError(t, db.Create(&models.Credential{CredentialID: "credential-monitored", AppID: app.AppID, EndUserID: "user-monitored", UserName: &userName, CreatedAt: now, UpdatedAt: now}).Error)
+	require.NoError(t, db.Create(&models.ReissueCredential{ChainID: "chain-monitored", EndUserID: "user-monitored", AppID: app.AppID,
+		DeviceID: "device-monitored", ReissueKeyID: "key-monitored", ReissueKey: "sealed", CreatedAt: now, ExpiresAt: now.Add(time.Hour)}).Error)
 
 	store := termsession.NewMemoryStore()
 	t.Cleanup(termsession.SetDefault(store))
@@ -61,18 +63,19 @@ func setupSessionMonitorTest(t *testing.T) (*gorm.DB, *termsession.MemoryStore, 
 func TestGetSessionsListsOwnedSessionsAndRejectsMalformedPagination(t *testing.T) {
 	_, _, app := setupSessionMonitorTest(t)
 
-	response := invokeJSONHandler(t, GetSessions, http.MethodGet, "/sessions?app_id="+app.AppID+"&status=online&keyword=client&page=-1&page_size=101", nil, func(c *gin.Context, _ *http.Request) {
+	response := invokeJSONHandler(t, GetSessions, http.MethodGet, "/sessions?app_id="+app.AppID+"&keyword=client&page=-1&page_size=101", nil, func(c *gin.Context, _ *http.Request) {
 		c.Set("user_id", app.UserID)
 	})
 	require.Equal(t, http.StatusOK, response.Code)
 	body := decodeJSONBody(t, response)
 	require.EqualValues(t, 1, body["total"])
+	require.EqualValues(t, 1, body["online_users"])
 	items, ok := body["items"].([]any)
 	require.True(t, ok)
 	require.Len(t, items, 1)
 	item := items[0].(map[string]any)
 	require.Equal(t, monitoredSessionID, item["id"])
-	require.Equal(t, "client_user", item["username"])
+	require.Equal(t, "client_user", item["user"].(map[string]any)["user_name"])
 	require.Equal(t, "online", item["status"])
 	require.NotContains(t, item, "session_key", "keys never leave the store")
 
@@ -98,12 +101,12 @@ func TestGetSessionsRejectsUnownedAppsAndReportsDatabaseFailures(t *testing.T) {
 	t.Run("reports database failures", func(t *testing.T) {
 		db, _, app := setupSessionMonitorTest(t)
 		callbackName := "test:session-handler-name-query-failure"
-		require.NoError(t, db.Callback().Row().Before("gorm:row").Register(callbackName, func(tx *gorm.DB) {
+		require.NoError(t, db.Callback().Query().Before("gorm:query").Register(callbackName, func(tx *gorm.DB) {
 			if tx.Statement != nil && tx.Statement.Table == "credentials" {
 				_ = tx.AddError(errors.New("forced user name failure"))
 			}
 		}))
-		t.Cleanup(func() { require.NoError(t, db.Callback().Row().Remove(callbackName)) })
+		t.Cleanup(func() { require.NoError(t, db.Callback().Query().Remove(callbackName)) })
 
 		response := invokeJSONHandler(t, GetSessions, http.MethodGet, "/sessions?app_id="+app.AppID, nil, func(c *gin.Context, _ *http.Request) {
 			c.Set("user_id", app.UserID)
@@ -113,40 +116,47 @@ func TestGetSessionsRejectsUnownedAppsAndReportsDatabaseFailures(t *testing.T) {
 	})
 }
 
-func TestKickSessionEndsTheSessionAndRecordsSuccessfulAudit(t *testing.T) {
+func TestDisconnectSessionEndsTheSessionRevokesTheChainAndAudits(t *testing.T) {
 	db, store, app := setupSessionMonitorTest(t)
 
-	response := invokeJSONHandler(t, KickSession, http.MethodPost, "/sessions/"+monitoredSessionID+"/kick", nil, func(c *gin.Context, _ *http.Request) {
+	response := invokeJSONHandler(t, DisconnectSession, http.MethodPost, "/sessions/"+monitoredSessionID+"/disconnect", nil, func(c *gin.Context, _ *http.Request) {
 		c.Set("user_id", app.UserID)
 		c.Params = gin.Params{{Key: "id", Value: monitoredSessionID}}
 	})
 	require.Equal(t, http.StatusOK, response.Code)
-	require.Equal(t, "已踢出", decodeJSONBody(t, response)["message"])
+	require.Equal(t, "已断开", decodeJSONBody(t, response)["message"])
 
 	_, err := store.Get(monitoredSessionID, time.Now())
 	var ended *termsession.EndedError
-	require.ErrorAs(t, err, &ended, "the terminal learns it was kicked")
-	require.Equal(t, termsession.EndKicked, ended.Reason)
+	require.ErrorAs(t, err, &ended)
+	require.Equal(t, termsession.EndDisconnected, ended.Reason)
+	var chain models.ReissueCredential
+	require.NoError(t, db.Take(&chain, "chain_id = ?", "chain-monitored").Error)
+	require.NotNil(t, chain.RevokedAt, "the device has to sign in again")
 
 	var audit models.OperationLog
-	require.NoError(t, db.Where("module = ? AND action = ? AND target_id = ? AND success = ?", "session", "kick", monitoredSessionID, true).First(&audit).Error)
+	require.NoError(t, db.Where("module = ? AND action = ? AND target_id = ? AND success = ?", "session", "disconnect", "user-monitored", true).First(&audit).Error)
 	require.Equal(t, app.AppID, audit.AppID)
 	require.Equal(t, app.UserID, audit.UserID)
+	require.Contains(t, audit.Detail, monitoredSessionID)
 }
 
-func TestKickSessionRejectsUnownedAndUnknownSessions(t *testing.T) {
-	_, store, _ := setupSessionMonitorTest(t)
+func TestDisconnectSessionRejectsUnownedAndUnknownSessions(t *testing.T) {
+	db, store, _ := setupSessionMonitorTest(t)
 
-	response := invokeJSONHandler(t, KickSession, http.MethodPost, "/sessions/"+monitoredSessionID+"/kick", nil, func(c *gin.Context, _ *http.Request) {
+	response := invokeJSONHandler(t, DisconnectSession, http.MethodPost, "/sessions/"+monitoredSessionID+"/disconnect", nil, func(c *gin.Context, _ *http.Request) {
 		c.Set("user_id", "other-owner")
 		c.Params = gin.Params{{Key: "id", Value: monitoredSessionID}}
 	})
 	require.Equal(t, http.StatusForbidden, response.Code)
 	require.Equal(t, "无权操作", decodeJSONBody(t, response)["error"])
 	_, err := store.Get(monitoredSessionID, time.Now())
-	require.NoError(t, err, "a refused kick leaves the session alone")
+	require.NoError(t, err, "a refused disconnect leaves the session alone")
+	var chain models.ReissueCredential
+	require.NoError(t, db.Take(&chain, "chain_id = ?", "chain-monitored").Error)
+	require.Nil(t, chain.RevokedAt)
 
-	missing := invokeJSONHandler(t, KickSession, http.MethodPost, "/sessions/missing/kick", nil, func(c *gin.Context, _ *http.Request) {
+	missing := invokeJSONHandler(t, DisconnectSession, http.MethodPost, "/sessions/missing/disconnect", nil, func(c *gin.Context, _ *http.Request) {
 		c.Set("user_id", "owner")
 		c.Params = gin.Params{{Key: "id", Value: "missing"}}
 	})

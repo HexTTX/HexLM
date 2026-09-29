@@ -397,6 +397,11 @@ const rewrittenPageSources = [
   'views/apps/components/AppVersionManagementPanel.vue',
   'views/apps/components/AppVersionPublishCard.vue',
   'views/apps/components/AppVersionRowItem.vue',
+  'types/session.ts',
+  'views/license/SessionMonitor.vue',
+  'views/license/components/SessionDisconnectDialog.vue',
+  'views/license/components/SessionMonitorToolbar.vue',
+  'views/license/components/SessionRowItem.vue',
 ];
 
 const tailwindPalette = 'slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose';

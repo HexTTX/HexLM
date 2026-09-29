@@ -125,8 +125,8 @@ const responses: Record<string, unknown> = {
   },
   '/license/users/eu-1/sessions': {
     items: [
-      { id: 's-1', device_id: 'dev-1', device_info: 'Windows PC', ip: '1.2.3.4', location: '上海', carrier: '', status: 'online', last_heartbeat_at: '2026-09-27T00:00:00Z', created_at: '2026-09-27T00:00:00Z' },
-      { id: 's-2', device_id: 'dev-2', device_info: 'Old Laptop', ip: '5.6.7.8', location: '', carrier: '', status: 'offline', last_heartbeat_at: '2026-09-20T00:00:00Z', created_at: '2026-09-20T00:00:00Z' }
+      { id: 's-1', device_id: 'dev-1', device_info: 'Windows PC', ip: '1.2.3.4', location: '上海', carrier: '', status: 'online', last_heartbeat_at: '2026-09-27T00:00:00Z', expires_at: '2026-09-27T00:06:00Z', created_at: '2026-09-27T00:00:00Z' },
+      { id: 's-2', device_id: 'dev-2', device_info: 'Old Laptop', ip: '5.6.7.8', location: '', carrier: '', status: 'lost', last_heartbeat_at: '2026-09-20T00:00:00Z', expires_at: '2026-09-20T00:06:00Z', created_at: '2026-09-20T00:00:00Z' }
     ]
   }
 }
@@ -229,24 +229,28 @@ describe('EndUserDetailDialog', () => {
     expect(getCalls().filter(url => url.endsWith('/redemptions'))).toHaveLength(1)
   })
 
-  it('opens on the tab it is given and kicks an online session', async () => {
+  it('opens on the tab it is given and disconnects a device', async () => {
     const wrapper = await mountDialog({ tab: 'sessions' })
 
     expect(getCalls()).toEqual(['/license/users/eu-1', '/license/users/eu-1/sessions'])
     const sessions = wrapper.findAll('[data-testid="end-user-session"]')
     expect(sessions).toHaveLength(2)
-    const [online, offline] = sessions
-    if (!online || !offline) throw new Error('Sessions not rendered')
-    expect(online.text()).toContain('在线')
-    expect(offline.find('[data-testid="end-user-session-kick"]').exists()).toBe(false)
+    const [online, lost] = sessions
+    if (!online || !lost) throw new Error('Sessions not rendered')
+    expect(online.get('[data-testid="end-user-session-status"]').text()).toBe('在线')
+    expect(lost.get('[data-testid="end-user-session-status"]').text()).toBe('失联')
+    // A lost session is still live until it expires, so it can be disconnected too.
+    expect(lost.find('[data-testid="end-user-session-disconnect"]').exists()).toBe(true)
 
-    await online.get('[data-testid="end-user-session-kick"]').trigger('click')
-    expect(wrapper.get('[data-testid="end-user-kick-dialog"]').text()).toContain('Windows PC')
-    await buttonByText(wrapper, '踢下线').trigger('click')
+    await online.get('[data-testid="end-user-session-disconnect"]').trigger('click')
+    const dialog = wrapper.get('[data-testid="session-disconnect-dialog"]')
+    expect(dialog.text()).toContain('Windows PC')
+    expect(dialog.text()).toContain('收回它的设备链')
+    await buttonByText(wrapper, '断开').trigger('click')
     await flushPromises()
 
-    expect(mockedApiPost).toHaveBeenCalledWith('/sessions/s-1/kick')
-    expect(toast.success).toHaveBeenCalledWith('已踢下线')
+    expect(mockedApiPost).toHaveBeenCalledWith('/sessions/s-1/disconnect')
+    expect(toast.success).toHaveBeenCalledWith('已断开这台设备')
     expect(getCalls().filter(url => url.endsWith('/sessions'))).toHaveLength(2)
   })
 
@@ -361,10 +365,10 @@ describe('EndUserDetailDialog', () => {
 
     await wrapper.setProps({ userId: 'eu-1', tab: 'sessions' })
     await flushPromises()
-    await wrapper.get('[data-testid="end-user-session-kick"]').trigger('click')
-    expect(wrapper.find('[data-testid="end-user-kick-dialog"]').exists()).toBe(true)
+    await wrapper.get('[data-testid="end-user-session-disconnect"]').trigger('click')
+    expect(wrapper.find('[data-testid="session-disconnect-dialog"]').exists()).toBe(true)
     await wrapper.setProps({ userId: '', tab: '' })
-    expect(wrapper.find('[data-testid="end-user-kick-dialog"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="session-disconnect-dialog"]').exists()).toBe(false)
   })
 
   it('reads fresh data on every open and ignores a late answer for an identity no longer shown', async () => {

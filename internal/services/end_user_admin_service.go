@@ -116,6 +116,7 @@ type EndUserSession struct {
 	Carrier         string    `json:"carrier"`
 	Status          string    `json:"status"`
 	LastHeartbeatAt time.Time `json:"last_heartbeat_at"`
+	ExpiresAt       time.Time `json:"expires_at"`
 	CreatedAt       time.Time `json:"created_at"`
 }
 
@@ -547,7 +548,7 @@ func (s *EndUserAdminService) Enforcements(appID, endUserID string) ([]models.En
 }
 
 // Sessions lists the terminal sessions of the identity, most recent heartbeat first. A session
-// whose heartbeat stopped reads as offline until it expires, like the session monitor shows it.
+// whose heartbeat stopped reads as lost until it expires, like the session monitor shows it.
 func (s *EndUserAdminService) Sessions(appID, endUserID string, now time.Time) ([]EndUserSession, error) {
 	sessions := EndUserSessions(appID, endUserID, now)
 	cutoff := adminSessionOnlineCutoff(now)
@@ -557,7 +558,7 @@ func (s *EndUserAdminService) Sessions(appID, endUserID string, now time.Time) (
 		views = append(views, EndUserSession{
 			ID: session.SessionID, DeviceID: session.DeviceID, DeviceInfo: session.DeviceInfo, IP: session.IP,
 			Location: metadata.Location, Carrier: metadata.Carrier, Status: sessionStatus(session, cutoff),
-			LastHeartbeatAt: session.LastSeenAt, CreatedAt: session.CreatedAt,
+			LastHeartbeatAt: session.LastSeenAt, ExpiresAt: session.ExpiresAt, CreatedAt: session.CreatedAt,
 		})
 	}
 	return views, nil

@@ -37,8 +37,12 @@ type EndReason string
 
 // End reasons.
 const (
-	// EndKicked is a session displaced by a newer login or ended by an administrator.
+	// EndKicked is a session displaced by a newer login, or ended with its identity, such as by
+	// a hold.
 	EndKicked EndReason = "kicked"
+	// EndDisconnected is a session whose device an administrator disconnected; its device chain
+	// is revoked with it, so the terminal has to authenticate again.
+	EndDisconnected EndReason = "disconnected"
 	// EndRevoked is a session ended because what it stood on was withdrawn, such as its version.
 	EndRevoked EndReason = "revoked"
 )

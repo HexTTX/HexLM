@@ -577,15 +577,17 @@ const fetchUserStats = async () => {
     }
 };
 
-type SessionMonitorStatus = 'online' | 'offline';
+// Online people are listed by the session monitor; offline ones have no session to list, so their
+// shortcut opens the user profiles instead.
+type DashboardUserTarget = 'online' | 'offline';
 
-const openSessionMonitor = (status: SessionMonitorStatus) => {
+const openSessionMonitor = (target: DashboardUserTarget) => {
     const selectedIds = checkedAppIdsArray.value;
     const firstSelectedId = selectedIds[0];
     if (firstSelectedId && (!appStore.currentAppId || !selectedIds.includes(appStore.currentAppId))) {
         appStore.setCurrentApp(firstSelectedId);
     }
-    router.push({ path: '/license/monitor', query: { status } });
+    router.push({ path: target === 'online' ? '/license/monitor' : '/license/users' });
 };
 
 let cardsDebounceTimer: SafeTimeoutHandle | null = null;
@@ -1324,12 +1326,12 @@ const handleDeleteApp = async () => {
                                                         <button
                                                             type="button"
                                                             class="rounded px-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                                                            :aria-label="`离线会话 ${(userStats.total_users - userStats.online_users).toLocaleString()}`"
+                                                            :aria-label="`离线用户 ${(userStats.total_users - userStats.online_users).toLocaleString()}`"
                                                             @click="openSessionMonitor('offline')">
                                                             {{ (userStats.total_users - userStats.online_users).toLocaleString() }}
                                                         </button>
                                                     </TooltipTrigger>
-                                                    <TooltipContent side="bottom" class="text-xs">查看离线会话</TooltipContent>
+                                                    <TooltipContent side="bottom" class="text-xs">查看用户档案</TooltipContent>
                                                 </Tooltip>
                                             </TooltipProvider>
                                         </span>

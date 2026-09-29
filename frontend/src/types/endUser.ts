@@ -1,4 +1,5 @@
 import type { CardBatchGrant } from '@/types/cardBatch';
+import type { SessionStatus } from '@/types/session';
 
 /** How an identity signs in; fixed when the identity is created. */
 export type EndUserMode = 'account' | 'onecard' | 'hardkey' | 'oauthid';
@@ -124,8 +125,9 @@ export interface EndUserSession {
     ip: string;
     location: string;
     carrier: string;
-    status: string;
+    status: SessionStatus;
     last_heartbeat_at: string;
+    expires_at: string;
     created_at: string;
 }
 

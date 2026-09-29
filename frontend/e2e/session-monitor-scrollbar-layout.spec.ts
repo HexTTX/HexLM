@@ -22,5 +22,5 @@ test.beforeEach(async ({ page }) => { await mockScrollbarContentAlignmentApi(pag
 test('aligns session monitor panels with header actions when the scrollbar consumes layout width', async ({ page, browserName }) => {
   // Reason: Firefox headless does not reserve a stable scrollbar gutter for these layout assertions.
   test.skip(browserName !== 'chromium', 'Firefox headless does not reserve a stable scrollbar gutter')
-  await expectScrollbarContentAlignment(page, { contentTestId: 'session-monitor-content', pageTestId: 'session-monitor-page', path: '/license/monitor' })
+  await expectScrollbarContentAlignment(page, { contentTestId: 'session-monitor-content', pageTestId: 'session-monitor-page', path: '/license/monitor', scrollContainerTestId: 'session-monitor-list-scroll' })
 })

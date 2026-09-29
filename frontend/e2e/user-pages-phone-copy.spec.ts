@@ -40,8 +40,8 @@ async function setup(page: Page) {
         { record_id: 'e1', action: 'hold', triggered_by_tag: 'manual_hold', occurred_at: '2026-09-11T00:00:00Z', expires_at: null, status: 'released', released_at: '2026-09-12T00:00:00Z' },
       ] },
       [`/api/v1/license/users/${account.id}/sessions`]: { items: [
-        { id: 's1', device_id: 'dev-1', device_info: 'Windows 11 专业版 · HexClient 3.2', ip: '1.2.3.4', location: '上海 电信', carrier: '', status: 'online', last_heartbeat_at: new Date().toISOString(), created_at: new Date().toISOString() },
-        { id: 's2', device_id: 'dev-2', device_info: '', ip: '5.6.7.8', location: '', carrier: '', status: 'offline', last_heartbeat_at: '2026-09-20T00:00:00Z', created_at: '2026-09-20T00:00:00Z' },
+        { id: 's1', device_id: 'dev-1', device_info: 'Windows 11 专业版 · HexClient 3.2', ip: '1.2.3.4', location: '上海 电信', carrier: '', status: 'online', last_heartbeat_at: new Date().toISOString(), expires_at: new Date(Date.now() + 360000).toISOString(), created_at: new Date().toISOString() },
+        { id: 's2', device_id: 'dev-2', device_info: '', ip: '5.6.7.8', location: '', carrier: '', status: 'lost', last_heartbeat_at: '2026-09-20T00:00:00Z', expires_at: '2026-09-20T00:06:00Z', created_at: '2026-09-20T00:00:00Z' },
       ] },
     }
     await route.fulfill({ json: responses[path] ?? {} })
@@ -127,9 +127,9 @@ test('keeps user profile text on one line at phone width', async ({ page }) => {
     await page.getByTestId('end-user-detail-name').waitFor()
     await expectNoWrap(page, `detail ${tab}`)
   }
-  await page.getByTestId('end-user-session-kick').click()
-  await page.getByTestId('end-user-kick-dialog').waitFor()
-  await expectNoWrap(page, 'kick dialog')
+  await page.getByTestId('end-user-session-disconnect').first().click()
+  await page.getByTestId('session-disconnect-dialog').waitFor()
+  await expectNoWrap(page, 'disconnect dialog')
   await page.keyboard.press('Escape')
 
   await page.goto('/license/users?user=u-missing')

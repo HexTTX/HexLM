@@ -85,14 +85,7 @@ type CardBatch struct {
 }
 
 // CardRedeemer is the identity that redeemed a card, with what the console needs to name it.
-type CardRedeemer struct {
-	ID          string  `json:"id"`
-	Mode        string  `json:"mode"`
-	UserName    *string `json:"user_name"`
-	EmailMasked string  `json:"email_masked"`
-	PhoneMasked string  `json:"phone_masked"`
-	DogID       *string `json:"dog_id"`
-}
+type CardRedeemer = IdentitySummary
 
 // CardBatchCard is one card of a batch. Index counts from one in a stable order, so the admin
 // can tell cards apart without their numbers.
@@ -357,31 +350,7 @@ func (s *CardBatchAdminService) redeemers(codes []models.RedeemCode) (map[string
 			ids = append(ids, *code.RedeemedByEndUserID)
 		}
 	}
-	redeemers := make(map[string]*CardRedeemer, len(ids))
-	if len(ids) == 0 {
-		return redeemers, nil
-	}
-	var endUsers []models.EndUser
-	if err := s.db.Select("end_user_id", "mode").Where("end_user_id IN ?", ids).Find(&endUsers).Error; err != nil {
-		return nil, err
-	}
-	var credentials []models.Credential
-	if err := s.db.Where("end_user_id IN ?", ids).Find(&credentials).Error; err != nil {
-		return nil, err
-	}
-	credentialByID := make(map[string]models.Credential, len(credentials))
-	for _, credential := range credentials {
-		credentialByID[credential.EndUserID] = credential
-	}
-	for _, endUser := range endUsers {
-		credential := credentialByID[endUser.EndUserID]
-		redeemers[endUser.EndUserID] = &CardRedeemer{
-			ID: endUser.EndUserID, Mode: endUser.Mode, UserName: credential.UserName,
-			EmailMasked: maskedContact(kit.ContactEmail, credential.Email),
-			PhoneMasked: maskedContact(kit.ContactPhone, credential.Phone), DogID: credential.DogID,
-		}
-	}
-	return redeemers, nil
+	return loadIdentitySummaries(s.db, ids)
 }
 
 type cardBatchCountRow struct {

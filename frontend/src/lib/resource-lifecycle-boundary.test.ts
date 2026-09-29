@@ -117,7 +117,6 @@ describe('resource lifecycle boundary', () => {
     expect(matchingFiles(/\b(?:window\.)?setInterval\s*\(/)).toEqual([
       'composables/useSafeTimers.ts',
       'views/apps/AppInfo.vue',
-      'views/license/SessionMonitor.vue',
       'views/system/SystemStatus.vue',
     ]);
   });

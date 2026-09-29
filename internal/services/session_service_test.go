@@ -127,7 +127,7 @@ func setupSessionServiceTestDB(t *testing.T) *gorm.DB {
 	sqlDB, err := db.DB()
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, sqlDB.Close()) })
-	require.NoError(t, db.AutoMigrate(&models.App{}, &models.EndUser{}, &models.Credential{}))
+	require.NoError(t, db.AutoMigrate(&models.App{}, &models.EndUser{}, &models.Credential{}, &models.Version{}, &models.Device{}, &models.ReissueCredential{}))
 	core.DB = db
 	kit.Logger = zap.NewNop()
 	return db
@@ -152,6 +152,8 @@ func TestSessionServiceListAdminSessionsFiltersAndPaginates(t *testing.T) {
 		{AppID: "line-b", UserID: "owner", Name: "B", Status: "active"},
 		{AppID: "line-other", UserID: "someone-else", Name: "Other", Status: "active"},
 	}).Error)
+	require.NoError(t, db.Create(&models.Version{VersionID: "vr-aaaa-1111", AppID: "line-a", VersionNumber: "1.2.0",
+		PublicKey: "hlmv1:x", PrivateKey: "sealed", VersionCode: 120, CreatedAt: now}).Error)
 	seedSessionIdentity(t, db, "alice", "line-a", "alice")
 	seedSessionIdentity(t, db, "bob", "line-b", "bob")
 	seedSessionIdentity(t, db, "card-user", "line-a", "")
@@ -162,28 +164,35 @@ func TestSessionServiceListAdminSessionsFiltersAndPaginates(t *testing.T) {
 	addTestSession(t, store, "s3", "line-b", "bob", now.Add(-30*time.Second), now)
 	addTestSession(t, store, "s4", "line-a", "card-user", now.Add(-20*time.Minute), now)
 	addTestSession(t, store, "s5", "line-other", "stranger", now, now)
+	_, err := store.Create(termsession.Session{SessionID: "s6", AppID: "line-a", EndUserID: "alice", ChainID: "chain-s6",
+		VersionID: "vr-aaaa-1111", IP: "192.0.2.6", CreatedAt: now.Add(-time.Hour), LastSeenAt: now.Add(-2 * time.Minute),
+		ExpiresAt: now.Add(10 * time.Minute), HardExpiresAt: now.Add(24 * time.Hour)}, 0, now)
+	require.NoError(t, err)
 
 	service := NewSessionService(db)
 	all, err := service.ListAdminSessions("owner", AdminSessionFilters{}, 1, 20, now)
 	require.NoError(t, err)
-	require.EqualValues(t, 3, all.Total, "one row per identity, other owners' lines left out")
-	require.Equal(t, []string{"s3", "s2", "s4"}, []string{all.Items[0].ID, all.Items[1].ID, all.Items[2].ID})
-	require.Equal(t, "alice", all.Items[1].Username)
-	require.Empty(t, all.Items[2].Username, "a card identity has no user name")
+	require.EqualValues(t, 5, all.Total, "one row per session, other owners' lines left out")
+	require.Equal(t, []string{"s3", "s2", "s6", "s4", "s1"}, adminSessionIDs(all.Items))
+	require.EqualValues(t, 2, all.OnlineUsers, "alice and bob have a live heartbeat; the card user lost contact")
+	require.Equal(t, "alice", *all.Items[1].User.UserName)
+	require.Equal(t, models.EndUserModeAccount, all.Items[1].User.Mode)
+	require.Nil(t, all.Items[3].User.UserName, "a card identity has no user name")
 	require.Equal(t, SessionStatusOnline, all.Items[0].Status)
-	require.Equal(t, SessionStatusOffline, all.Items[2].Status, "a stopped heartbeat reads as offline")
+	require.Equal(t, SessionStatusLost, all.Items[3].Status, "a stopped heartbeat reads as lost")
+	require.Equal(t, "1.2.0", all.Items[2].VersionNumber)
+	require.Equal(t, now.Add(10*time.Minute).Unix(), all.Items[3].ExpiresAt.Unix())
 
-	online, err := service.ListAdminSessions("owner", AdminSessionFilters{Status: SessionStatusOnline}, 1, 20, now)
+	byVersion, err := service.ListAdminSessions("owner", AdminSessionFilters{VersionID: "vr-aaaa-1111"}, 1, 20, now)
 	require.NoError(t, err)
-	require.EqualValues(t, 2, online.Total)
-	offline, err := service.ListAdminSessions("owner", AdminSessionFilters{Status: SessionStatusOffline}, 1, 20, now)
-	require.NoError(t, err)
-	require.EqualValues(t, 1, offline.Total)
+	require.Equal(t, []string{"s6"}, adminSessionIDs(byVersion.Items))
 
 	byName, err := service.ListAdminSessions("owner", AdminSessionFilters{Keyword: "ALI"}, 1, 20, now)
 	require.NoError(t, err)
-	require.Len(t, byName.Items, 1)
-	require.Equal(t, "alice", byName.Items[0].UserID)
+	require.Equal(t, []string{"s2", "s6", "s1"}, adminSessionIDs(byName.Items))
+	byIP, err := service.ListAdminSessions("owner", AdminSessionFilters{Keyword: "192.0.2.6"}, 1, 20, now)
+	require.NoError(t, err)
+	require.Equal(t, []string{"s6"}, adminSessionIDs(byIP.Items))
 
 	lineB, err := service.ListAdminSessions("owner", AdminSessionFilters{AppID: "line-b"}, 1, 20, now)
 	require.NoError(t, err)
@@ -194,40 +203,60 @@ func TestSessionServiceListAdminSessionsFiltersAndPaginates(t *testing.T) {
 
 	second, err := service.ListAdminSessions("owner", AdminSessionFilters{}, 2, 2, now)
 	require.NoError(t, err)
-	require.EqualValues(t, 3, second.Total)
-	require.Len(t, second.Items, 1)
-	require.Equal(t, "s4", second.Items[0].ID)
+	require.EqualValues(t, 5, second.Total)
+	require.Equal(t, []string{"s6", "s4"}, adminSessionIDs(second.Items))
 	beyond, err := service.ListAdminSessions("owner", AdminSessionFilters{}, 9, 2, now)
 	require.NoError(t, err)
 	require.Empty(t, beyond.Items)
 }
 
-func TestSessionServiceKicksSessionsAndTellsTheTerminal(t *testing.T) {
+func adminSessionIDs(rows []AdminSession) []string {
+	ids := make([]string, 0, len(rows))
+	for _, row := range rows {
+		ids = append(ids, row.ID)
+	}
+	return ids
+}
+
+func TestSessionServiceDisconnectsOneDevice(t *testing.T) {
 	db := setupSessionServiceTestDB(t)
 	store := useSessionStore(t)
 	now := time.Now()
 	addTestSession(t, store, "s1", "line-a", "alice", now, now)
 	addTestSession(t, store, "s2", "line-a", "alice", now, now)
-	addTestSession(t, store, "s3", "line-a", "bob", now, now)
+	for _, id := range []string{"s1", "s2"} {
+		require.NoError(t, db.Create(&models.ReissueCredential{ChainID: "chain-" + id, EndUserID: "alice", AppID: "line-a",
+			DeviceID: "device-" + id, ReissueKeyID: "key-" + id, ReissueKey: "sealed", CreatedAt: now, ExpiresAt: now.Add(time.Hour)}).Error)
+	}
 	service := NewSessionService(db)
 
 	session, err := service.GetSession("s1", now)
 	require.NoError(t, err)
 	require.Equal(t, "alice", session.EndUserID)
-	require.True(t, service.KickSession("s1", now))
-	require.False(t, service.KickSession("s1", now), "a kicked session cannot be kicked again")
-	_, err = service.GetSession("s1", now)
-	require.ErrorIs(t, err, termsession.ErrNotFound)
+	disconnected, err := service.DisconnectSession("s1", now)
+	require.NoError(t, err)
+	require.Equal(t, "chain-s1", disconnected.ChainID)
+
 	_, err = store.Get("s1", now)
 	var ended *termsession.EndedError
 	require.ErrorAs(t, err, &ended)
-	require.Equal(t, termsession.EndKicked, ended.Reason)
+	require.Equal(t, termsession.EndDisconnected, ended.Reason)
+	var chain models.ReissueCredential
+	require.NoError(t, db.Take(&chain, "chain_id = ?", "chain-s1").Error)
+	require.NotNil(t, chain.RevokedAt, "the device chain goes with the session, so it cannot be rebuilt")
+
+	_, err = service.GetSession("s2", now)
+	require.NoError(t, err, "the identity's other device keeps its session")
+	var other models.ReissueCredential
+	require.NoError(t, db.Take(&other, "chain_id = ?", "chain-s2").Error)
+	require.Nil(t, other.RevokedAt)
+
+	_, err = service.DisconnectSession("s1", now)
+	require.ErrorIs(t, err, termsession.ErrNotFound, "an ended session cannot be disconnected again")
 
 	count, err := service.KickUserSessions("alice", "line-a")
 	require.NoError(t, err)
 	require.EqualValues(t, 1, count)
-	_, err = service.GetSession("s3", now)
-	require.NoError(t, err, "another identity keeps its session")
 }
 
 func TestOnlineCountsReadTheSessionStore(t *testing.T) {

@@ -48,8 +48,9 @@ const sessions = Array.from({ length: 24 }, (_, index) => ({
   ip: index === 0 ? '1.2.3.4' : '5.6.7.8',
   location: index === 0 ? '上海' : '',
   carrier: '',
-  status: index % 2 === 0 ? 'online' : 'offline',
+  status: index % 2 === 0 ? 'online' : 'lost',
   last_heartbeat_at: '2026-09-27T00:00:00Z',
+  expires_at: '2026-09-27T00:06:00Z',
   created_at: '2026-09-27T00:00:00Z',
 }))
 
@@ -180,9 +181,9 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
       await expect(page).toHaveURL(/tab=sessions/)
       const sessionRows = dialog.getByTestId('end-user-session')
       await expect(sessionRows).toHaveCount(sessions.length)
-      await expect(sessionRows.first().getByTestId('end-user-session-kick')).toBeVisible()
+      await expect(sessionRows.first().getByTestId('end-user-session-disconnect')).toBeVisible()
       if (viewport.width >= 640) await expect(sessionRows.nth(1).getByTestId('end-user-session-meta')).toHaveText(/^5\.6\.7\.8 · 最近心跳 /)
-      // Online and offline rows keep their status on the right, one above the other.
+      // Online and lost rows keep their status on the right, one above the other.
       const statusRights = await Promise.all([0, 1].map(async index => {
         const status = await box(sessionRows.nth(index).getByTestId('end-user-session-status'))
         const row = await box(sessionRows.nth(index))

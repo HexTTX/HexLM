@@ -1,9 +1,9 @@
 {
-  "desc": "管理后台 `/api/v1/sessions` 的真实接口，用于查看在线状态、踢会话和清理离线数据",
+  "desc": "管理后台 `/api/v1/sessions` 的真实接口，用于查看终端会话与断开设备",
   "endpoints": [
     {
       "auth": true,
-      "desc": "按应用、在线状态和关键字检索会话",
+      "desc": "按应用、版本和关键字检索终端会话，一行一个会话",
       "method": "GET",
       "name": "获取会话列表",
       "params": [
@@ -28,18 +28,18 @@
           "type": "query"
         },
         {
-          "desc": "按状态过滤，支持 active/inactive/pending/sent/cancelled/failed",
-          "help": "获取会话列表接口中的请求字段：按状态过滤，支持 active/inactive/pending/sent/cancelled/failed。",
+          "desc": "按版本 ID 过滤",
+          "help": "获取会话列表接口中的请求字段：按版本 ID 过滤，只列这个版本的会话。",
           "location": "query",
-          "name": "status",
+          "name": "version_id",
           "required": false,
           "requirement": "optional",
           "schema": "string",
           "type": "query"
         },
         {
-          "desc": "关键字搜索",
-          "help": "获取会话列表接口中的请求字段：关键字搜索。",
+          "desc": "按用户名或 IP 搜索",
+          "help": "获取会话列表接口中的请求字段：用户名或 IP 的一部分，不区分大小写。",
           "location": "query",
           "name": "keyword",
           "required": false,
@@ -77,11 +77,11 @@
       ],
       "path": "/api/v1/sessions",
       "request_payload_mode": "plain",
-      "response": "{\"total\":1,\"items\":[{\"id\":\"sess_001\",\"app_id\":\"app_001\",\"user_id\":\"user_001\",\"username\":\"alice\",\"version_id\":\"ver_001\",\"device_id\":\"dev_001\",\"device_info\":\"Windows 11\",\"ip\":\"127.0.0.1\",\"location\":\"\",\"carrier\":\"\",\"status\":\"online\",\"last_heartbeat_at\":\"2026-04-21T10:20:00Z\",\"created_at\":\"2026-04-21T10:00:00Z\"}]}",
+      "response": "{\"total\":1,\"online_users\":1,\"items\":[{\"id\":\"sess_001\",\"app_id\":\"app_001\",\"user\":{\"id\":\"user_001\",\"mode\":\"account\",\"user_name\":\"alice\",\"email_masked\":\"\",\"phone_masked\":\"\",\"dog_id\":null},\"version_id\":\"vr-8kQm-2xTz\",\"version_number\":\"1.2.0\",\"device_id\":\"dev_001\",\"device_info\":\"Windows 11\",\"ip\":\"127.0.0.1\",\"location\":\"\",\"carrier\":\"\",\"status\":\"online\",\"last_heartbeat_at\":\"2026-04-21T10:20:00Z\",\"expires_at\":\"2026-04-21T10:26:00Z\",\"created_at\":\"2026-04-21T10:00:00Z\"}]}",
       "response_payload_mode": "plain",
       "response_schema": [
         {
-          "desc": "客户端会话列表",
+          "desc": "终端会话列表",
           "fields": [
             {
               "desc": "所属应用标识",
@@ -119,6 +119,13 @@
               "type": "string"
             },
             {
+              "desc": "过期时间",
+              "help": "会话到期时刻；心跳会把它往后推，失联的会话到这一刻从列表消失。",
+              "name": "expires_at",
+              "required": true,
+              "type": "string"
+            },
+            {
               "desc": "记录唯一标识",
               "help": "获取会话列表接口中的记录唯一标识。按应用、在线状态和关键字检索会话",
               "name": "id",
@@ -147,42 +154,93 @@
               "type": "string"
             },
             {
-              "desc": "会话在线状态",
-              "help": "online 表示最近两个心跳间隔内有心跳；offline 表示心跳已停，会话到期前仍会列出。",
+              "desc": "会话状态",
+              "help": "online 表示最近两个心跳间隔内有心跳；lost 表示心跳已停，会话到期前仍会列出。",
               "name": "status",
               "required": true,
               "type": "string"
             },
             {
-              "desc": "关联用户标识",
-              "help": "获取会话列表接口中的关联用户标识。按应用、在线状态和关键字检索会话",
-              "name": "user_id",
+              "desc": "所属身份",
+              "fields": [
+                {
+                  "desc": "硬件狗号",
+                  "help": "硬件狗身份的狗号，其他身份为空。",
+                  "name": "dog_id",
+                  "required": true,
+                  "type": "string"
+                },
+                {
+                  "desc": "打码邮箱",
+                  "help": "账号绑定的邮箱，打码显示；没有时为空。",
+                  "name": "email_masked",
+                  "required": true,
+                  "type": "string"
+                },
+                {
+                  "desc": "身份 ID",
+                  "help": "这条会话所属身份的 ID。",
+                  "name": "id",
+                  "required": true,
+                  "type": "string"
+                },
+                {
+                  "desc": "登录方式",
+                  "help": "身份的登录方式：account、onecard、hardkey 或 oauthid。",
+                  "name": "mode",
+                  "required": true,
+                  "type": "string"
+                },
+                {
+                  "desc": "打码手机",
+                  "help": "账号绑定的手机号，打码显示；没有时为空。",
+                  "name": "phone_masked",
+                  "required": true,
+                  "type": "string"
+                },
+                {
+                  "desc": "用户名",
+                  "help": "账号身份的用户名，其他身份为空。",
+                  "name": "user_name",
+                  "required": true,
+                  "type": "string"
+                }
+              ],
+              "help": "用来给身份起名：有用户名显示用户名，否则依次显示打码邮箱、打码手机、狗号或登录方式。",
+              "name": "user",
               "required": true,
-              "type": "string"
-            },
-            {
-              "desc": "用户名",
-              "help": "获取会话列表接口中的用户名。按应用、在线状态和关键字检索会话",
-              "name": "username",
-              "required": true,
-              "type": "string"
+              "type": "object"
             },
             {
               "desc": "软件版本",
-              "help": "会话所用软件版本的标识。",
+              "help": "会话所用版本的 ID，可作 version_id 参数筛选。",
               "name": "version_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "版本号",
+              "help": "会话所用版本的版本号；版本已删除时为空，只剩 version_id。",
+              "name": "version_number",
               "required": true,
               "type": "string"
             }
           ],
-          "help": "用于会话监控；强制下线时使用 items.id 调用踢出接口。",
+          "help": "用于会话监控；断开设备时用 items.id 调用断开接口。",
           "name": "items",
           "required": true,
           "type": "array"
         },
         {
-          "desc": "记录总数",
-          "help": "符合应用、在线状态和关键字筛选的会话总数。",
+          "desc": "在线人数",
+          "help": "筛选结果里最近两个心跳间隔内有心跳的身份数，同一个人多台设备只算一个。",
+          "name": "online_users",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "会话总数",
+          "help": "符合应用、版本和关键字筛选的会话总数。",
           "name": "total",
           "required": true,
           "type": "number"
@@ -191,13 +249,13 @@
     },
     {
       "auth": true,
-      "desc": "根据会话 ID 强制踢出一个会话",
+      "desc": "断开一条会话所在的设备：结束会话并收回它的设备链，这台设备要重新登录，名额空出，同一身份的其他设备不受影响",
       "method": "POST",
-      "name": "踢出单个会话",
+      "name": "断开这台设备",
       "params": [
         {
           "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
-          "help": "踢出单个会话接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "help": "断开这台设备接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
           "location": "header",
           "name": "Authorization",
           "required": true,
@@ -206,8 +264,8 @@
           "type": "header"
         },
         {
-          "desc": "资源 ID",
-          "help": "踢出单个会话接口中的请求字段：资源 ID。",
+          "desc": "会话 ID",
+          "help": "断开这台设备接口中的请求字段：会话列表里的 items.id。",
           "location": "path",
           "name": "id",
           "required": true,
@@ -216,14 +274,14 @@
           "type": "path"
         }
       ],
-      "path": "/api/v1/sessions/:id/kick",
+      "path": "/api/v1/sessions/:id/disconnect",
       "request_payload_mode": "plain",
-      "response": "{\"message\":\"已踢出\"}",
+      "response": "{\"message\":\"已断开\"}",
       "response_payload_mode": "plain",
       "response_schema": [
         {
           "desc": "处理结果说明",
-          "help": "踢出单个会话接口中的处理结果说明。根据会话 ID 强制踢出一个会话",
+          "help": "断开这台设备接口中的处理结果说明。",
           "name": "message",
           "required": true,
           "type": "string"

@@ -171,7 +171,7 @@ func TestEndUserProfileRedemptionsAndSessions(t *testing.T) {
 	require.Len(t, sessions, 2)
 	require.Equal(t, SessionStatusOnline, sessions[0].Status)
 	require.Equal(t, "内网地址", sessions[0].Location)
-	require.Equal(t, SessionStatusOffline, sessions[1].Status, "a session whose heartbeat stopped reads offline")
+	require.Equal(t, SessionStatusLost, sessions[1].Status, "a session whose heartbeat stopped reads as lost")
 
 	appID, err := service.AppIDOf(id)
 	require.NoError(t, err)

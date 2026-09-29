@@ -13,16 +13,16 @@ import (
 	"gorm.io/gorm"
 )
 
-// Session list statuses: a session whose last heartbeat is older than the online window reads
-// as offline until it expires.
+// Session statuses: a session whose last heartbeat is older than the online window has lost
+// contact and stays listed until it expires.
 const (
-	SessionStatusOnline  = "online"
-	SessionStatusOffline = "offline"
+	SessionStatusOnline = "online"
+	SessionStatusLost   = "lost"
 )
 
-// SessionService reads and ends terminal sessions for the admin console. The sessions live in
-// the terminal session store; the database only answers who owns which line and what an
-// identity is called.
+// SessionService reads terminal sessions for the admin console and disconnects devices. The
+// sessions live in the terminal session store; the database answers who owns which line, what
+// an identity and a version are called, and holds the device chains.
 type SessionService struct {
 	db *gorm.DB
 }
@@ -34,32 +34,37 @@ func NewSessionService(db ...*gorm.DB) *SessionService {
 
 // AdminSessionFilters narrows the admin session list.
 type AdminSessionFilters struct {
-	AppID   string
-	Status  string
+	AppID     string
+	VersionID string
+	// Keyword matches part of the user name or the IP.
 	Keyword string
 }
 
-// AdminSession is one row of the admin session list.
+// AdminSession is one row of the admin session list: one session, that is one device of an
+// identity.
 type AdminSession struct {
-	ID              string    `json:"id"`
-	AppID           string    `json:"app_id"`
-	UserID          string    `json:"user_id"`
-	Username        string    `json:"username"`
-	VersionID       string    `json:"version_id"`
-	DeviceID        string    `json:"device_id"`
-	DeviceInfo      string    `json:"device_info"`
-	IP              string    `json:"ip"`
-	Location        string    `json:"location"`
-	Carrier         string    `json:"carrier"`
-	Status          string    `json:"status"`
-	LastHeartbeatAt time.Time `json:"last_heartbeat_at"`
-	CreatedAt       time.Time `json:"created_at"`
+	ID              string          `json:"id"`
+	AppID           string          `json:"app_id"`
+	User            IdentitySummary `json:"user"`
+	VersionID       string          `json:"version_id"`
+	VersionNumber   string          `json:"version_number"`
+	DeviceID        string          `json:"device_id"`
+	DeviceInfo      string          `json:"device_info"`
+	IP              string          `json:"ip"`
+	Location        string          `json:"location"`
+	Carrier         string          `json:"carrier"`
+	Status          string          `json:"status"`
+	LastHeartbeatAt time.Time       `json:"last_heartbeat_at"`
+	ExpiresAt       time.Time       `json:"expires_at"`
+	CreatedAt       time.Time       `json:"created_at"`
 }
 
-// AdminSessionListResult is one page of the admin session list.
+// AdminSessionListResult is one page of the admin session list. Total counts sessions and
+// OnlineUsers the identities with a live heartbeat, both over the whole filtered list.
 type AdminSessionListResult struct {
-	Total int64
-	Items []AdminSession
+	Total       int64
+	OnlineUsers int64
+	Items       []AdminSession
 }
 
 func adminSessionOnlineCutoff(now time.Time) time.Time {
@@ -71,11 +76,11 @@ func sessionStatus(session termsession.Session, cutoff time.Time) string {
 	if session.LastSeenAt.After(cutoff) {
 		return SessionStatusOnline
 	}
-	return SessionStatusOffline
+	return SessionStatusLost
 }
 
-// ListAdminSessions lists the sessions on the lines the administrator owns, one row per
-// identity with its most recent session, most recent heartbeat first.
+// ListAdminSessions lists the sessions on the lines the administrator owns, one row per session,
+// most recent heartbeat first.
 func (s *SessionService) ListAdminSessions(userID string, filters AdminSessionFilters, page, pageSize int, now time.Time) (*AdminSessionListResult, error) {
 	if now.IsZero() {
 		now = time.Now()
@@ -95,37 +100,36 @@ func (s *SessionService) ListAdminSessions(userID string, filters AdminSessionFi
 		return result, nil
 	}
 
-	latest := map[string]termsession.Session{}
-	for _, session := range termsession.Default().List(termsession.Match{AppIDs: appIDs}, now) {
-		key := session.AppID + "\x00" + session.EndUserID
-		if current, ok := latest[key]; !ok || session.LastSeenAt.After(current.LastSeenAt) {
-			latest[key] = session
-		}
-	}
-	endUserIDs := make([]string, 0, len(latest))
-	for _, session := range latest {
+	sessions := termsession.Default().List(termsession.Match{AppIDs: appIDs, VersionID: filters.VersionID}, now)
+	endUserIDs := make([]string, 0, len(sessions))
+	for _, session := range sessions {
 		endUserIDs = append(endUserIDs, session.EndUserID)
 	}
-	usernames, err := s.usernames(endUserIDs)
+	identities, err := loadIdentitySummaries(s.db, endUserIDs)
 	if err != nil {
 		return nil, err
 	}
 
 	cutoff := adminSessionOnlineCutoff(now)
 	keyword := strings.ToLower(kit.SanitizeSearchKeyword(filters.Keyword))
-	rows := make([]AdminSession, 0, len(latest))
-	for _, session := range latest {
+	rows := make([]AdminSession, 0, len(sessions))
+	online := map[string]struct{}{}
+	for _, session := range sessions {
 		row := AdminSession{
-			ID: session.SessionID, AppID: session.AppID, UserID: session.EndUserID, Username: usernames[session.EndUserID],
+			ID: session.SessionID, AppID: session.AppID, User: IdentitySummary{ID: session.EndUserID},
 			VersionID: session.VersionID, DeviceID: session.DeviceID, DeviceInfo: session.DeviceInfo, IP: session.IP,
-			Status: sessionStatus(session, cutoff), LastHeartbeatAt: session.LastSeenAt, CreatedAt: session.CreatedAt,
+			Status: sessionStatus(session, cutoff), LastHeartbeatAt: session.LastSeenAt, ExpiresAt: session.ExpiresAt,
+			CreatedAt: session.CreatedAt,
 		}
-		if filters.Status != "" && filters.Status != row.Status {
+		if identity := identities[session.EndUserID]; identity != nil {
+			row.User = *identity
+		}
+		if keyword != "" && !strings.Contains(row.IP, keyword) &&
+			(row.User.UserName == nil || !strings.Contains(strings.ToLower(*row.User.UserName), keyword)) {
 			continue
 		}
-		if keyword != "" && !strings.Contains(strings.ToLower(row.Username), keyword) &&
-			!strings.Contains(strings.ToLower(row.DeviceID), keyword) && !strings.Contains(row.IP, keyword) {
-			continue
+		if row.Status == SessionStatusOnline {
+			online[row.AppID+"\x00"+row.User.ID] = struct{}{}
 		}
 		rows = append(rows, row)
 	}
@@ -136,9 +140,13 @@ func (s *SessionService) ListAdminSessions(userID string, filters AdminSessionFi
 		return rows[i].ID < rows[j].ID
 	})
 	result.Total = int64(len(rows))
+	result.OnlineUsers = int64(len(online))
 	start := min((page-1)*pageSize, len(rows))
 	end := min(start+pageSize, len(rows))
 	result.Items = rows[start:end]
+	if err := s.fillVersionNumbers(result.Items); err != nil {
+		return nil, err
+	}
 	for i := range result.Items {
 		metadata := ResolveIPDisplayMetadata(result.Items[i].IP)
 		result.Items[i].Location, result.Items[i].Carrier = metadata.Location, metadata.Carrier
@@ -146,28 +154,29 @@ func (s *SessionService) ListAdminSessions(userID string, filters AdminSessionFi
 	return result, nil
 }
 
-// usernames maps identities to the user name of their account credential; other login methods
-// have none.
-func (s *SessionService) usernames(endUserIDs []string) (map[string]string, error) {
-	names := map[string]string{}
-	if len(endUserIDs) == 0 {
-		return names, nil
-	}
-	type row struct {
-		EndUserID string
-		UserName  *string
-	}
-	var rows []row
-	if err := s.db.Model(&models.Credential{}).Select("end_user_id, user_name").
-		Where("end_user_id IN ?", endUserIDs).Scan(&rows).Error; err != nil {
-		return nil, err
-	}
-	for _, r := range rows {
-		if r.UserName != nil {
-			names[r.EndUserID] = *r.UserName
+// fillVersionNumbers names the version of each row; a deleted version keeps only its ID.
+func (s *SessionService) fillVersionNumbers(rows []AdminSession) error {
+	ids := make([]string, 0, len(rows))
+	for _, row := range rows {
+		if row.VersionID != "" {
+			ids = append(ids, row.VersionID)
 		}
 	}
-	return names, nil
+	if len(ids) == 0 {
+		return nil
+	}
+	var versions []models.Version
+	if err := s.db.Select("version_id", "version_number").Where("version_id IN ?", ids).Find(&versions).Error; err != nil {
+		return err
+	}
+	numbers := make(map[string]string, len(versions))
+	for _, version := range versions {
+		numbers[version.VersionID] = version.VersionNumber
+	}
+	for i := range rows {
+		rows[i].VersionNumber = numbers[rows[i].VersionID]
+	}
+	return nil
 }
 
 // GetSession returns a live session; an unknown or ended one is termsession.ErrNotFound.
@@ -179,9 +188,22 @@ func (s *SessionService) GetSession(sessionID string, now time.Time) (*termsessi
 	return &session, nil
 }
 
-// KickSession ends one session; the terminal is told it was kicked.
-func (s *SessionService) KickSession(sessionID string, now time.Time) bool {
-	return termsession.Default().EndOne(sessionID, termsession.EndKicked, now)
+// DisconnectSession disconnects the device a session runs on: it revokes the session's device
+// chain, then ends the session. The terminal cannot rebuild the session from that chain and has
+// to authenticate again, the device slot frees up, and the identity's other devices carry on.
+// It returns the session as it was, or termsession.ErrNotFound.
+func (s *SessionService) DisconnectSession(sessionID string, now time.Time) (*termsession.Session, error) {
+	session, err := termsession.Default().Get(sessionID, now)
+	if err != nil {
+		return nil, termsession.ErrNotFound
+	}
+	// The chain goes first: were the session ended first and the revocation failed, the terminal
+	// would just rebuild it.
+	if err := NewDeviceChainService(s.db).RevokeChain(session.ChainID, now); err != nil {
+		return nil, err
+	}
+	termsession.Default().End(termsession.Match{AppIDs: []string{session.AppID}, ChainID: session.ChainID}, termsession.EndDisconnected, now)
+	return &session, nil
 }
 
 // KickUserSessions ends every session of an identity on a line and returns how many it ended.
