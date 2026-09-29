@@ -11,7 +11,7 @@ RUN apt-get update \
     && mv "/opt/sonar-scanner-${SONAR_SCANNER_VERSION}-linux-x64" /opt/sonar-scanner \
     && rm -rf /tmp/sonar-scanner.zip /var/lib/apt/lists/*
 
-FROM golang:1.25.13-bookworm
+FROM golang:1.27.1-bookworm
 
 ARG NODE_VERSION=22.14.0
 ARG TEA_VERSION=0.14.2
