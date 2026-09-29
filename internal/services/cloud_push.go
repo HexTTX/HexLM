@@ -331,13 +331,21 @@ func calculateCloudPushTargetCount(tx *gorm.DB, push *models.CloudPush) (int64, 
 	case CloudPushTargetUser:
 		targetCount = int64(len(uniqueCSVValues(splitCSVValues(push.TargetValue))))
 	case CloudPushTargetDevice:
-		deviceIDs := splitCSVValues(push.TargetValue)
-		if len(deviceIDs) == 0 {
+		// A device target names the identifiers terminals report; the identities bound to those
+		// devices by a live chain are the audience.
+		var fingerprints []string
+		for _, reported := range splitCSVValues(push.TargetValue) {
+			if fingerprint, err := kit.DeviceFingerprint(reported); err == nil {
+				fingerprints = append(fingerprints, fingerprint)
+			}
+		}
+		if len(fingerprints) == 0 {
 			return 0, nil
 		}
-		if err := tx.Model(&models.Session{}).
-			Where("app_id = ? AND device_id IN ?", push.AppID, deviceIDs).
-			Distinct("user_id").
+		devices := tx.Model(&models.Device{}).Select("device_id").Where("fingerprint_hash IN ?", fingerprints)
+		if err := tx.Model(&models.ReissueCredential{}).
+			Where("app_id = ? AND device_id IN (?) AND revoked_at IS NULL AND expires_at > ?", push.AppID, devices, time.Now()).
+			Distinct("end_user_id").
 			Count(&targetCount).Error; err != nil {
 			return 0, err
 		}

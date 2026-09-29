@@ -1,142 +1,81 @@
-/******************************************************************************
- *  File: internal/services/session_service.go
- *  Description: Business service for session / service, providing SessionAuthFailure and related types
- *
- *  Author: Devin Bell
- *  Email: DevinTTX@Gmail.com
- *  Created: 2026-05-27
- *
- *  Dependencies: none
- *
- *  Notes:
- *    - (see code for details)
- *
- *  (c) 2026 Devin Bell. All rights reserved.
- ******************************************************************************/
-
 package services
 
 import (
-	"errors"
+	"sort"
+	"strings"
 	"time"
 
 	"hexlm/database/core"
 	"hexlm/database/models"
 	"hexlm/internal/kit"
+	"hexlm/internal/termsession"
 
 	"gorm.io/gorm"
 )
 
-var (
-	ErrSessionInsufficientBalance  = errors.New("insufficient balance")
-	ErrSessionUnbindQuotaExhausted = errors.New("unbind quota exhausted")
-)
-
+// Session list statuses: a session whose last heartbeat is older than the online window reads
+// as offline until it expires.
 const (
-	sessionUserIDCondition = serviceUserIDScope
+	SessionStatusOnline  = "online"
+	SessionStatusOffline = "offline"
 )
 
-// SessionService 会话服务
+// SessionService reads and ends terminal sessions for the admin console. The sessions live in
+// the terminal session store; the database only answers who owns which line and what an
+// identity is called.
 type SessionService struct {
 	db *gorm.DB
 }
 
-// NewSessionService 创建会话服务实例。允许注入 DB，便于测试和后续迁移；无参时使用默认 DB。
+// NewSessionService creates a session service; tests may inject the DB.
 func NewSessionService(db ...*gorm.DB) *SessionService {
-	selectedDB := selectServiceDB(db...)
-	return &SessionService{db: selectedDB}
+	return &SessionService{db: selectServiceDB(db...)}
 }
 
-// AdminSessionFilters 管理后台会话列表筛选条件。
+// AdminSessionFilters narrows the admin session list.
 type AdminSessionFilters struct {
 	AppID   string
 	Status  string
 	Keyword string
 }
 
-// AdminSessionWithUser 管理后台会话列表项。
-type AdminSessionWithUser struct {
-	models.Session
-	Username string `json:"username"`
-	Location string `json:"location"`
-	Carrier  string `json:"carrier"`
+// AdminSession is one row of the admin session list.
+type AdminSession struct {
+	ID              string    `json:"id"`
+	AppID           string    `json:"app_id"`
+	UserID          string    `json:"user_id"`
+	Username        string    `json:"username"`
+	VersionID       string    `json:"version_id"`
+	DeviceID        string    `json:"device_id"`
+	DeviceInfo      string    `json:"device_info"`
+	IP              string    `json:"ip"`
+	Location        string    `json:"location"`
+	Carrier         string    `json:"carrier"`
+	Status          string    `json:"status"`
+	LastHeartbeatAt time.Time `json:"last_heartbeat_at"`
+	CreatedAt       time.Time `json:"created_at"`
 }
 
-// AdminSessionListResult 管理后台会话列表查询结果。
+// AdminSessionListResult is one page of the admin session list.
 type AdminSessionListResult struct {
 	Total int64
-	Items []AdminSessionWithUser
+	Items []AdminSession
 }
 
-// AdminSessionStats 管理后台会话统计。
-type AdminSessionStats struct {
-	Total     int64
-	Online    int64
-	Offline   int64
-	PeakToday int64
+func adminSessionOnlineCutoff(now time.Time) time.Time {
+	return core.SessionOnlineCutoff(now)
 }
 
-// CleanAdminOfflineSessionsResult 管理后台离线会话清理结果。
-type CleanAdminOfflineSessionsResult struct {
-	Deleted int64
-	HasApps bool
-}
-
-// KickSession 踢出会话
-func (s *SessionService) KickSession(sessionID string) error {
-	var session models.Session
-	if err := s.db.Where(serviceSessionIDScope, sessionID).First(&session).Error; err != nil {
-		return err
+// sessionStatus reads a live session as online while its last heartbeat is inside the window.
+func sessionStatus(session termsession.Session, cutoff time.Time) string {
+	if session.LastSeenAt.After(cutoff) {
+		return SessionStatusOnline
 	}
-	if err := s.db.Model(&models.Session{}).
-		Where(serviceSessionIDScope, sessionID).
-		Update("status", models.SessionStatusOffline).Error; err != nil {
-		return err
-	}
-	deleteSessionTokenCache(session.SessionToken)
-	return nil
+	return SessionStatusOffline
 }
 
-func deleteSessionTokenCache(token string) {
-	if token == "" {
-		return
-	}
-	core.DeleteSessionCache(token)
-}
-
-func deleteSessionTokenCaches(tokens []string) {
-	for _, token := range tokens {
-		deleteSessionTokenCache(token)
-	}
-}
-
-func (s *SessionService) markSessionsOffline(where string, args ...interface{}) (int64, error) {
-	return s.markSessionsOfflineWithDB(s.db, where, args...)
-}
-
-func (s *SessionService) markSessionsOfflineWithDB(db *gorm.DB, where string, args ...interface{}) (int64, error) {
-	var tokens []string
-	if err := db.Model(&models.Session{}).
-		Where(where, args...).
-		Pluck("session_token", &tokens).Error; err != nil {
-		return 0, err
-	}
-	result := db.Model(&models.Session{}).
-		Where(where, args...).
-		Update("status", models.SessionStatusOffline)
-	if result.Error != nil {
-		return result.RowsAffected, result.Error
-	}
-	deleteSessionTokenCaches(tokens)
-	return result.RowsAffected, nil
-}
-
-// KickUserSessions 踢出用户所有会话
-func (s *SessionService) KickUserSessions(userID, appID string) (int64, error) {
-	return s.markSessionsOffline("user_id = ? AND app_id = ? AND status = ?", userID, appID, models.SessionStatusOnline)
-}
-
-// ListAdminSessions 查询管理后台可见的会话列表。
+// ListAdminSessions lists the sessions on the lines the administrator owns, one row per
+// identity with its most recent session, most recent heartbeat first.
 func (s *SessionService) ListAdminSessions(userID string, filters AdminSessionFilters, page, pageSize int, now time.Time) (*AdminSessionListResult, error) {
 	if now.IsZero() {
 		now = time.Now()
@@ -147,125 +86,150 @@ func (s *SessionService) ListAdminSessions(userID string, filters AdminSessionFi
 	if pageSize < 1 {
 		pageSize = 20
 	}
-
 	appIDs, err := s.adminSessionAppIDs(userID, filters.AppID)
 	if err != nil {
 		return nil, err
 	}
+	result := &AdminSessionListResult{Items: []AdminSession{}}
 	if len(appIDs) == 0 {
-		return &AdminSessionListResult{Items: []AdminSessionWithUser{}}, nil
-	}
-	return s.listAdminSessionsByUser(appIDs, filters, page, pageSize, now)
-}
-
-func (s *SessionService) listAdminSessionsByUser(appIDs []string, filters AdminSessionFilters, page, pageSize int, now time.Time) (*AdminSessionListResult, error) {
-	filtered := s.adminSessionBaseQuery(appIDs)
-	filtered = s.applyAdminSessionFilters(filtered, filters, now)
-
-	distinctUsers := filtered.Session(&gorm.Session{}).
-		Select("sessions.app_id, sessions.user_id").
-		Group("sessions.app_id, sessions.user_id")
-
-	var total int64
-	if err := s.db.Table("(?) AS session_users", distinctUsers).Count(&total).Error; err != nil {
-		return nil, err
+		return result, nil
 	}
 
-	ranked := filtered.Session(&gorm.Session{}).
-		Select("sessions.*, credentials.user_name AS username, ROW_NUMBER() OVER (PARTITION BY sessions.app_id, sessions.user_id ORDER BY sessions.last_heartbeat_at DESC, sessions.session_id DESC) AS session_rank")
-
-	var items []AdminSessionWithUser
-	if err := s.db.Table("(?) AS ranked_sessions", ranked).
-		Where("session_rank = ?", 1).
-		Order("last_heartbeat_at DESC").
-		Offset((page - 1) * pageSize).
-		Limit(pageSize).
-		Scan(&items).Error; err != nil {
-		return nil, err
+	latest := map[string]termsession.Session{}
+	for _, session := range termsession.Default().List(termsession.Match{AppIDs: appIDs}, now) {
+		key := session.AppID + "\x00" + session.EndUserID
+		if current, ok := latest[key]; !ok || session.LastSeenAt.After(current.LastSeenAt) {
+			latest[key] = session
+		}
 	}
-	normalizeAdminSessionStatuses(items, now)
-	enrichAdminSessionLocations(items)
-
-	return &AdminSessionListResult{Total: total, Items: items}, nil
-}
-
-// GetAdminSessionStats 统计管理后台可见的会话状态。
-func (s *SessionService) GetAdminSessionStats(userID, appID string, now time.Time) (AdminSessionStats, error) {
-	if now.IsZero() {
-		now = time.Now()
+	endUserIDs := make([]string, 0, len(latest))
+	for _, session := range latest {
+		endUserIDs = append(endUserIDs, session.EndUserID)
 	}
-
-	appIDs, err := s.adminSessionAppIDs(userID, appID)
-	if err != nil {
-		return AdminSessionStats{}, err
-	}
-	if len(appIDs) == 0 {
-		return AdminSessionStats{}, nil
-	}
-
-	timeout := adminSessionOnlineCutoff(now)
-	baseQuery := s.adminSessionModelQuery(appIDs)
-
-	var stats AdminSessionStats
-	if err := baseQuery.Count(&stats.Total).Error; err != nil {
-		return AdminSessionStats{}, err
-	}
-	if err := s.adminSessionModelQuery(appIDs).
-		Where("sessions.status = ? AND sessions.last_heartbeat_at > ?", models.SessionStatusOnline, timeout).
-		Count(&stats.Online).Error; err != nil {
-		return AdminSessionStats{}, err
-	}
-	if err := s.adminSessionModelQuery(appIDs).
-		Where("sessions.status = ? OR (sessions.status = ? AND sessions.last_heartbeat_at <= ?)", models.SessionStatusOffline, models.SessionStatusOnline, timeout).
-		Count(&stats.Offline).Error; err != nil {
-		return AdminSessionStats{}, err
-	}
-	stats.PeakToday = stats.Online
-
-	return stats, nil
-}
-
-// FindEndUser loads the identity whose sessions an administrator wants to end.
-func (s *SessionService) FindEndUser(endUserID string) (*models.EndUser, error) {
-	var endUser models.EndUser
-	if err := s.db.Where("end_user_id = ?", endUserID).Take(&endUser).Error; err != nil {
-		return nil, err
-	}
-	return &endUser, nil
-}
-
-// CleanAdminOfflineSessions 清理管理后台可见应用下超过 7 天的离线会话。
-func (s *SessionService) CleanAdminOfflineSessions(userID, appID string, now time.Time) (*CleanAdminOfflineSessionsResult, error) {
-	if now.IsZero() {
-		now = time.Now()
-	}
-
-	appIDs, err := s.adminSessionAppIDs(userID, appID)
+	usernames, err := s.usernames(endUserIDs)
 	if err != nil {
 		return nil, err
 	}
-	if len(appIDs) == 0 {
-		return &CleanAdminOfflineSessionsResult{HasApps: false}, nil
-	}
 
-	expireTime := now.AddDate(0, 0, -7)
-	result := s.db.Where("app_id IN ? AND status = ? AND last_heartbeat_at < ?",
-		appIDs, models.SessionStatusOffline, expireTime).
-		Delete(&models.Session{})
-	if result.Error != nil {
-		return nil, result.Error
+	cutoff := adminSessionOnlineCutoff(now)
+	keyword := strings.ToLower(kit.SanitizeSearchKeyword(filters.Keyword))
+	rows := make([]AdminSession, 0, len(latest))
+	for _, session := range latest {
+		row := AdminSession{
+			ID: session.SessionID, AppID: session.AppID, UserID: session.EndUserID, Username: usernames[session.EndUserID],
+			VersionID: session.VersionID, DeviceID: session.DeviceID, DeviceInfo: session.DeviceInfo, IP: session.IP,
+			Status: sessionStatus(session, cutoff), LastHeartbeatAt: session.LastSeenAt, CreatedAt: session.CreatedAt,
+		}
+		if filters.Status != "" && filters.Status != row.Status {
+			continue
+		}
+		if keyword != "" && !strings.Contains(strings.ToLower(row.Username), keyword) &&
+			!strings.Contains(strings.ToLower(row.DeviceID), keyword) && !strings.Contains(row.IP, keyword) {
+			continue
+		}
+		rows = append(rows, row)
 	}
-
-	return &CleanAdminOfflineSessionsResult{Deleted: result.RowsAffected, HasApps: true}, nil
+	sort.Slice(rows, func(i, j int) bool {
+		if !rows[i].LastHeartbeatAt.Equal(rows[j].LastHeartbeatAt) {
+			return rows[i].LastHeartbeatAt.After(rows[j].LastHeartbeatAt)
+		}
+		return rows[i].ID < rows[j].ID
+	})
+	result.Total = int64(len(rows))
+	start := min((page-1)*pageSize, len(rows))
+	end := min(start+pageSize, len(rows))
+	result.Items = rows[start:end]
+	for i := range result.Items {
+		metadata := ResolveIPDisplayMetadata(result.Items[i].IP)
+		result.Items[i].Location, result.Items[i].Carrier = metadata.Location, metadata.Carrier
+	}
+	return result, nil
 }
 
-// GetSessionByID 根据ID获取会话
-func (s *SessionService) GetSessionByID(sessionID string) (*models.Session, error) {
-	var session models.Session
-	if err := s.db.Where(serviceSessionIDScope, sessionID).First(&session).Error; err != nil {
+// usernames maps identities to the user name of their account credential; other login methods
+// have none.
+func (s *SessionService) usernames(endUserIDs []string) (map[string]string, error) {
+	names := map[string]string{}
+	if len(endUserIDs) == 0 {
+		return names, nil
+	}
+	type row struct {
+		EndUserID string
+		UserName  *string
+	}
+	var rows []row
+	if err := s.db.Model(&models.Credential{}).Select("end_user_id, user_name").
+		Where("end_user_id IN ?", endUserIDs).Scan(&rows).Error; err != nil {
 		return nil, err
+	}
+	for _, r := range rows {
+		if r.UserName != nil {
+			names[r.EndUserID] = *r.UserName
+		}
+	}
+	return names, nil
+}
+
+// GetSession returns a live session; an unknown or ended one is termsession.ErrNotFound.
+func (s *SessionService) GetSession(sessionID string, now time.Time) (*termsession.Session, error) {
+	session, err := termsession.Default().Get(sessionID, now)
+	if err != nil {
+		return nil, termsession.ErrNotFound
 	}
 	return &session, nil
+}
+
+// KickSession ends one session; the terminal is told it was kicked.
+func (s *SessionService) KickSession(sessionID string, now time.Time) bool {
+	return termsession.Default().EndOne(sessionID, termsession.EndKicked, now)
+}
+
+// KickUserSessions ends every session of an identity on a line and returns how many it ended.
+func (s *SessionService) KickUserSessions(endUserID, appID string) (int64, error) {
+	ended := termsession.Default().End(termsession.Match{AppIDs: []string{appID}, EndUserID: endUserID}, termsession.EndKicked, time.Now())
+	return int64(ended), nil
+}
+
+// EndUserSessions lists the sessions of an identity, most recent heartbeat first.
+func EndUserSessions(appID, endUserID string, now time.Time) []termsession.Session {
+	sessions := termsession.Default().List(termsession.Match{AppIDs: []string{appID}, EndUserID: endUserID}, now)
+	sort.Slice(sessions, func(i, j int) bool {
+		if !sessions[i].LastSeenAt.Equal(sessions[j].LastSeenAt) {
+			return sessions[i].LastSeenAt.After(sessions[j].LastSeenAt)
+		}
+		return sessions[i].SessionID < sessions[j].SessionID
+	})
+	return sessions
+}
+
+// OnlineEndUsers returns, per line, the identities with a session whose last heartbeat is inside
+// the online window.
+func OnlineEndUsers(appIDs []string, now time.Time) map[string]map[string]struct{} {
+	online := map[string]map[string]struct{}{}
+	cutoff := core.SessionOnlineCutoff(now)
+	for _, session := range termsession.Default().List(termsession.Match{AppIDs: appIDs}, now) {
+		if !session.LastSeenAt.After(cutoff) {
+			continue
+		}
+		if online[session.AppID] == nil {
+			online[session.AppID] = map[string]struct{}{}
+		}
+		online[session.AppID][session.EndUserID] = struct{}{}
+	}
+	return online
+}
+
+// CountOnlineSessions counts, per line, the sessions whose last heartbeat is inside the online
+// window. A nil appIDs counts every line.
+func CountOnlineSessions(appIDs []string, now time.Time) map[string]int64 {
+	counts := map[string]int64{}
+	cutoff := core.SessionOnlineCutoff(now)
+	for _, session := range termsession.Default().List(termsession.Match{AppIDs: appIDs}, now) {
+		if session.LastSeenAt.After(cutoff) {
+			counts[session.AppID]++
+		}
+	}
+	return counts
 }
 
 func (s *SessionService) adminSessionAppIDs(userID, appID string) ([]string, error) {
@@ -283,67 +247,6 @@ func (s *SessionService) adminSessionAppIDs(userID, appID string) ([]string, err
 	}
 
 	var appIDs []string
-	err := s.db.Model(&models.App{}).Where(sessionUserIDCondition, userID).Pluck("app_id", &appIDs).Error
+	err := s.db.Model(&models.App{}).Where(serviceUserIDScope, userID).Pluck("app_id", &appIDs).Error
 	return appIDs, err
-}
-
-func (s *SessionService) adminSessionBaseQuery(appIDs []string) *gorm.DB {
-	return s.db.Table("sessions").
-		Select("sessions.*, credentials.user_name AS username").
-		Joins(adminSessionEndUserJoin).
-		Joins(adminSessionCredentialJoin).
-		Where("sessions.app_id IN ?", appIDs)
-}
-
-func (s *SessionService) adminSessionModelQuery(appIDs []string) *gorm.DB {
-	return s.db.Model(&models.Session{}).
-		Joins(adminSessionEndUserJoin).
-		Where("sessions.app_id IN ?", appIDs)
-}
-
-// Terminal sessions belong to identities; only an account identity has a user name to show.
-const (
-	adminSessionEndUserJoin    = "INNER JOIN end_users ON sessions.user_id = end_users.end_user_id AND sessions.app_id = end_users.app_id"
-	adminSessionCredentialJoin = "LEFT JOIN credentials ON credentials.end_user_id = end_users.end_user_id"
-)
-
-func (s *SessionService) applyAdminSessionFilters(query *gorm.DB, filters AdminSessionFilters, now time.Time) *gorm.DB {
-	timeout := adminSessionOnlineCutoff(now)
-	switch filters.Status {
-	case "online":
-		query = query.Where("sessions.status = ? AND sessions.last_heartbeat_at > ?", models.SessionStatusOnline, timeout)
-	case "offline":
-		query = query.Where("sessions.status = ? OR (sessions.status = ? AND sessions.last_heartbeat_at <= ?)", models.SessionStatusOffline, models.SessionStatusOnline, timeout)
-	}
-
-	if filters.Keyword == "" {
-		return query
-	}
-	keyword := kit.SanitizeSearchKeyword(filters.Keyword)
-	if keyword == "" {
-		return query
-	}
-	likeKeyword := "%" + keyword + "%"
-	return query.Where("credentials.user_name LIKE ? OR sessions.device_id LIKE ? OR sessions.ip LIKE ?", likeKeyword, likeKeyword, likeKeyword)
-}
-
-func adminSessionOnlineCutoff(now time.Time) time.Time {
-	return core.SessionOnlineCutoff(now)
-}
-
-func normalizeAdminSessionStatuses(items []AdminSessionWithUser, now time.Time) {
-	timeout := adminSessionOnlineCutoff(now)
-	for i := range items {
-		if items[i].Status == models.SessionStatusOnline && !items[i].LastHeartbeatAt.After(timeout) {
-			items[i].Status = models.SessionStatusOffline
-		}
-	}
-}
-
-func enrichAdminSessionLocations(items []AdminSessionWithUser) {
-	for i := range items {
-		metadata := ResolveIPDisplayMetadata(items[i].IP)
-		items[i].Location = metadata.Location
-		items[i].Carrier = metadata.Carrier
-	}
 }

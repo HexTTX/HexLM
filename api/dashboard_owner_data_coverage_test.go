@@ -52,10 +52,10 @@ func TestDashboardHandlersReturnScopedStatisticsForOwner(t *testing.T) {
 		{EndUserID: "dashboard-data-user", AppID: ownedID, Mode: models.EndUserModeAccount, CreatedAt: now, LastSeenAt: dashboardOwnerTimePtr(now.Add(-30 * time.Second))},
 		{EndUserID: "dashboard-data-other-user", AppID: otherID, Mode: models.EndUserModeAccount, CreatedAt: now, LastSeenAt: dashboardOwnerTimePtr(now.Add(-30 * time.Second))},
 	}).Error)
-	require.NoError(t, db.Create([]models.Session{
+	seedTerminalSessions(t, []models.Session{
 		{SessionID: "dashboard-data-session", AppID: ownedID, UserID: "dashboard-data-user", SessionToken: "dashboard-data-token", Status: models.SessionStatusOnline, LastHeartbeatAt: now.Add(-30 * time.Second)},
 		{SessionID: "dashboard-data-other-session", AppID: otherID, UserID: "dashboard-data-other-user", SessionToken: "dashboard-data-other-token", Status: models.SessionStatusOnline, LastHeartbeatAt: now.Add(-30 * time.Second)},
-	}).Error)
+	}...)
 	require.NoError(t, db.Create([]models.LoginLog{
 		{AppID: ownedID, UserID: "dashboard-data-user", Username: "owned-user", IP: "192.0.2.10", CreatedAt: now.Add(-5 * time.Minute)},
 		{AppID: otherID, UserID: "dashboard-data-other-user", Username: "other-user", IP: "192.0.2.11", CreatedAt: now.Add(-5 * time.Minute)},

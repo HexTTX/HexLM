@@ -69,6 +69,8 @@ func setupCloudPushTestDB(t *testing.T) *gorm.DB {
 		&models.EndUser{},
 		&models.EnforcementRecord{},
 		&models.Session{},
+		&models.Device{},
+		&models.ReissueCredential{},
 	))
 
 	return db
@@ -116,7 +118,7 @@ func TestCloudPushDispatchServiceKeepsPendingWhenTargetCountQueryFails(t *testin
 		table       string
 	}{
 		{name: "all users", targetType: CloudPushTargetAll, table: (&models.EndUser{}).TableName()},
-		{name: "devices", targetType: CloudPushTargetDevice, targetValue: "device-1", table: (&models.Session{}).TableName()},
+		{name: "devices", targetType: CloudPushTargetDevice, targetValue: "device-1", table: (&models.ReissueCredential{}).TableName()},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			db := setupCloudPushTestDB(t)

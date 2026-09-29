@@ -116,12 +116,10 @@ func TestEndUserAPICreatesListsAndShowsAccounts(t *testing.T) {
 func TestEndUserAPIHoldsReleasesAndResetsPasswords(t *testing.T) {
 	db := setupEndUserAPITest(t)
 	id := createEndUserThroughAPI(t, map[string]any{"app_id": "end-user-line", "user_name": "dave", "password": "Correct-Horse-9"})
-	require.NoError(t, db.Create(&models.Session{SessionID: "dave-session", AppID: "end-user-line", UserID: id, SessionToken: "dave-token", Status: models.SessionStatusOnline, LastHeartbeatAt: time.Now()}).Error)
+	sessionStore := seedTerminalSessions(t, models.Session{SessionID: "dave-session", AppID: "end-user-line", UserID: id, LastHeartbeatAt: time.Now()})
 
 	require.Equal(t, http.StatusOK, callEndUserAPI(t, HoldEndUser, http.MethodPost, "/hold", id, endUserTestOwner, nil).Code)
-	var session models.Session
-	require.NoError(t, db.Where("session_id = ?", "dave-session").Take(&session).Error)
-	require.Equal(t, models.SessionStatusOffline, session.Status, "a hold ends the sessions on the spot")
+	requireSessionEnded(t, sessionStore, "dave-session") // a hold ends the sessions on the spot
 	listed := decodeJSONBody(t, callEndUserAPI(t, GetEndUsers, http.MethodGet, "/license/users?app_id=end-user-line&status=held", "", endUserTestOwner, nil))
 	require.EqualValues(t, 1, listed["total"])
 

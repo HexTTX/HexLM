@@ -52,7 +52,6 @@ func TestRunSeedsEveryDemoState(t *testing.T) {
 	require.Equal(t, 2, summary.Lines)
 	require.Equal(t, 7, summary.Products)
 	require.Equal(t, 18, summary.Identities)
-	require.Equal(t, 8, summary.Sessions)
 	require.False(t, summary.AgentPasswordGenerated)
 
 	var lines []models.App

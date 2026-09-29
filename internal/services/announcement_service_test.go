@@ -190,9 +190,11 @@ func TestAnnouncementServiceExecuteTaskCountsTargetsAndCreatesAnnouncement(t *te
 	}).Error)
 	_, err := NewEnforcementService(db).Hold("app-1", "user-held", now)
 	require.NoError(t, err)
-	require.NoError(t, db.Create(&models.Session{SessionID: "session-online", AppID: "app-1", UserID: "user-active", SessionToken: "token-online", Status: models.SessionStatusOnline}).Error)
-	require.NoError(t, db.Create(&models.Session{SessionID: "session-held", AppID: "app-1", UserID: "user-held", SessionToken: "token-held", Status: models.SessionStatusOnline}).Error)
-	require.NoError(t, db.Create(&models.Session{SessionID: "session-offline", AppID: "app-1", UserID: "user-vip", SessionToken: "token-offline", Status: models.SessionStatusOffline}).Error)
+	seedTerminalSessions(t, useSessionStore(t),
+		models.Session{SessionID: "session-online", AppID: "app-1", UserID: "user-active", Status: models.SessionStatusOnline, LastHeartbeatAt: now},
+		models.Session{SessionID: "session-held", AppID: "app-1", UserID: "user-held", Status: models.SessionStatusOnline, LastHeartbeatAt: now},
+		models.Session{SessionID: "session-offline", AppID: "app-1", UserID: "user-vip", Status: models.SessionStatusOffline, LastHeartbeatAt: now},
+	)
 
 	allTask := &models.AnnouncementTask{TaskID: "task-all", UserID: "owner", AppID: "app-1", Title: "All", Content: "All Content", Type: models.AnnouncementTypePopup, Target: "all"}
 	count, err := service.ExecuteAnnouncementTask(allTask, now)

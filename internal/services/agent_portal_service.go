@@ -23,7 +23,6 @@ import (
 	"strings"
 	"time"
 
-	"hexlm/database/core"
 	"hexlm/database/models"
 
 	"gorm.io/gorm"
@@ -188,7 +187,7 @@ func (s *AgentPortalService) BuildAppSummaries(agent *models.Agent, apps []model
 	if err != nil {
 		return nil, fmt.Errorf("count agent customers: %w", err)
 	}
-	onlineCountMap, err := s.countOnlineSessionsByApp(appIDs, agent.AgentID, core.SessionOnlineCutoff(now))
+	onlineCountMap, err := s.countOnlineCustomersByApp(appIDs, agent.AgentID, now)
 	if err != nil {
 		return nil, fmt.Errorf("count agent online sessions: %w", err)
 	}
@@ -339,29 +338,25 @@ func (s *AgentPortalService) countAgentCustomersByApp(appIDs []string, agentID s
 	return result, nil
 }
 
-func (s *AgentPortalService) countOnlineSessionsByApp(appIDs []string, agentID string, heartbeatAfter time.Time) (map[string]int64, error) {
-	type sessionCountAgg struct {
-		AppID string
-		Count int64
-	}
-
+// countOnlineCustomersByApp counts, per line, the agent's customers who are online now.
+func (s *AgentPortalService) countOnlineCustomersByApp(appIDs []string, agentID string, now time.Time) (map[string]int64, error) {
 	result := make(map[string]int64)
 	if len(appIDs) == 0 || agentID == "" {
 		return result, nil
 	}
-
-	customers := agentCustomersQuery(s.db, appIDs, agentID).Select("redeemed_by_end_user_id")
-	var aggs []sessionCountAgg
-	if err := s.db.Model(&models.Session{}).
-		Select("app_id, COUNT(DISTINCT user_id) AS count").
-		Where("app_id IN ? AND user_id IN (?)", appIDs, customers).
-		Where("status = ? AND last_heartbeat_at > ?", models.SessionStatusOnline, heartbeatAfter).
-		Group("app_id").
-		Scan(&aggs).Error; err != nil {
-		return nil, err
-	}
-	for _, agg := range aggs {
-		result[agg.AppID] = agg.Count
+	for appID, users := range OnlineEndUsers(appIDs, now) {
+		ids := make([]string, 0, len(users))
+		for id := range users {
+			ids = append(ids, id)
+		}
+		var count int64
+		if err := agentCustomersQuery(s.db, []string{appID}, agentID).
+			Where("redeemed_by_end_user_id IN ?", ids).Distinct("redeemed_by_end_user_id").Count(&count).Error; err != nil {
+			return nil, err
+		}
+		if count > 0 {
+			result[appID] = count
+		}
 	}
 	return result, nil
 }

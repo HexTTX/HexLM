@@ -24,7 +24,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"hexlm/internal/kit"
+	"hexlm/internal/termsession"
 )
 
 // ========== 负载级别定义 ==========
@@ -349,7 +349,10 @@ func WaitLoadMonitorTask(ctx context.Context) error {
 	}
 }
 
-// StartSessionCountTask 启动会话计数任务
+// StartSessionCountTask sweeps expired terminal sessions and records the online count every 30
+// seconds.
+//
+// Lifecycle: Runs until StopSessionCountTask closes its stop channel.
 func StartSessionCountTask() {
 	sessionCountTaskMu.Lock()
 	if sessionCountTask != nil {
@@ -376,17 +379,8 @@ func StartSessionCountTask() {
 				default:
 				}
 				now := time.Now()
-				if _, err := ExpireStaleOnlineSessions(DB, now); err != nil {
-					kit.SugaredLogger.Warnf("expire stale sessions failed: %v", err)
-					continue
-				}
-				count, err := CountLiveOnlineSessions(DB, now)
-				if err != nil {
-					kit.SugaredLogger.Warnf("count live sessions failed: %v", err)
-					continue
-				}
-
-				GetLoadMonitor().SetOnlineSessions(count)
+				termsession.Default().Sweep(now)
+				GetLoadMonitor().SetOnlineSessions(CountOnlineTerminalSessions(now))
 			}
 		}
 	}()

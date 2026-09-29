@@ -26,6 +26,7 @@ func seedAgentDashboardScope(t *testing.T, env *agentPortalCardsTestEnv) {
 	} {
 		require.NoError(t, env.db.Create(&order).Error)
 	}
+	var sessions []models.Session
 	for i, pair := range [][2]string{{"order-mine", "user-mine"}, {"order-other-agent", "user-other-agent"}, {"order-shop", "user-shop"}} {
 		purchaseID, endUserID := pair[0], pair[1]
 		redeemedAt := now.Add(-time.Hour)
@@ -38,14 +39,14 @@ func seedAgentDashboardScope(t *testing.T, env *agentPortalCardsTestEnv) {
 		require.NoError(t, env.db.Create(&models.EndUser{
 			EndUserID: endUserID, AppID: env.app.AppID, Mode: models.EndUserModeOneCard, CreatedAt: now.Add(-time.Hour), LastSeenAt: &lastSeen,
 		}).Error)
-		require.NoError(t, env.db.Create(&models.Session{
-			SessionID: "session-" + endUserID, AppID: env.app.AppID, UserID: endUserID, SessionToken: "token-" + endUserID,
-			Status: models.SessionStatusOnline, LastHeartbeatAt: lastSeen,
-		}).Error)
+		sessions = append(sessions, models.Session{
+			SessionID: "session-" + endUserID, AppID: env.app.AppID, UserID: endUserID, LastHeartbeatAt: lastSeen,
+		})
 		require.NoError(t, env.db.Create(&models.LoginLog{
 			AppID: env.app.AppID, UserID: endUserID, IP: []string{"192.0.2.1", "192.0.2.2", "192.0.2.3"}[i], CreatedAt: now.Add(-10 * time.Minute),
 		}).Error)
 	}
+	seedTerminalSessions(t, sessions...)
 }
 
 func TestAgentDashboardUserStatsCountOnlyHisCustomers(t *testing.T) {

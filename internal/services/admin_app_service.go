@@ -24,6 +24,7 @@ import (
 
 	"hexlm/database/models"
 	"hexlm/internal/kit"
+	"hexlm/internal/termsession"
 
 	"go.uber.org/zap"
 	"gorm.io/gorm"
@@ -298,7 +299,7 @@ func isLegacyShopKey(shopKey string) bool {
 
 // GetAppStats counts the identities and the online terminal sessions of each line, one entry per
 // requested line.
-func (s *AdminAppService) GetAppStats(appIDs []string, cutoff time.Time) ([]AdminAppStats, error) {
+func (s *AdminAppService) GetAppStats(appIDs []string, now time.Time) ([]AdminAppStats, error) {
 	if len(appIDs) == 0 {
 		return nil, nil
 	}
@@ -306,16 +307,12 @@ func (s *AdminAppService) GetAppStats(appIDs []string, cutoff time.Time) ([]Admi
 		AppID string
 		Count int64
 	}
-	var users, online []appCount
+	var users []appCount
 	if err := s.db.Model(&models.EndUser{}).Select("app_id, COUNT(*) AS count").
 		Where("app_id IN ?", appIDs).Group("app_id").Scan(&users).Error; err != nil {
 		return nil, err
 	}
-	if err := s.db.Model(&models.Session{}).Select("app_id, COUNT(*) AS count").
-		Where("app_id IN ? AND status = ? AND last_heartbeat_at > ?", appIDs, models.SessionStatusOnline, cutoff).
-		Group("app_id").Scan(&online).Error; err != nil {
-		return nil, err
-	}
+	online := CountOnlineSessions(appIDs, now)
 	stats := make([]AdminAppStats, len(appIDs))
 	index := make(map[string]int, len(appIDs))
 	for i, appID := range appIDs {
@@ -325,8 +322,8 @@ func (s *AdminAppService) GetAppStats(appIDs []string, cutoff time.Time) ([]Admi
 	for _, row := range users {
 		stats[index[row.AppID]].UserCount = row.Count
 	}
-	for _, row := range online {
-		stats[index[row.AppID]].OnlineCount = row.Count
+	for appID, count := range online {
+		stats[index[appID]].OnlineCount = count
 	}
 	return stats, nil
 }
@@ -363,7 +360,6 @@ func deleteAppLinkedRecords(tx *gorm.DB, appID string) error {
 		&models.PromotionUsage{},
 		&models.UserStorage{},
 		&models.AppVersion{},
-		&models.Session{},
 		&models.CoinSpend{},
 		&models.ReissueCredential{},
 		&models.EnforcementRecord{},
@@ -424,6 +420,7 @@ func (s *AdminAppService) DeleteAppCascade(app *models.App) error {
 	if err := s.deleteAppCascadeTransaction(app); err != nil {
 		return err
 	}
+	termsession.Default().Remove(termsession.Match{AppIDs: []string{app.AppID}})
 	s.processAppFileCleanupTasksAfterCommit(app.AppID)
 	return nil
 }

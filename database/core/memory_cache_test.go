@@ -112,14 +112,14 @@ func TestMemoryCachePressureStatsCountsRuntimePrefixes(t *testing.T) {
 		maxSize: 10,
 	}
 
-	require.NoError(t, MemoryCacheSet(SessionCachePrefix+"token-a", "session-a", time.Minute))
-	require.NoError(t, MemoryCacheSet(SessionCachePrefix+"token-b", "session-b", time.Minute))
+	require.NoError(t, MemoryCacheSet("session:token:"+"token-a", "session-a", time.Minute))
+	require.NoError(t, MemoryCacheSet("session:token:"+"token-b", "session-b", time.Minute))
 	require.NoError(t, MemoryCacheSet(AdminCachePrefix+"app:user", "user", time.Minute))
 	require.NoError(t, MemoryCacheSet("app:"+"app", "app", time.Minute))
 	require.NoError(t, MemoryCacheSet("other:key", "other", time.Minute))
 
 	stats := GetMemoryCachePressureStats(
-		SessionCachePrefix,
+		"session:token:",
 		AdminCachePrefix,
 		"app:",
 	)
@@ -128,7 +128,7 @@ func TestMemoryCachePressureStatsCountsRuntimePrefixes(t *testing.T) {
 	require.Equal(t, 5, stats.TotalItems)
 	require.Equal(t, 5, stats.ActiveItems)
 	require.Equal(t, 10, stats.MaxSize)
-	require.Equal(t, 2, stats.PrefixCounts[SessionCachePrefix])
+	require.Equal(t, 2, stats.PrefixCounts["session:token:"])
 	require.Equal(t, 1, stats.PrefixCounts[AdminCachePrefix])
 	require.Equal(t, 1, stats.PrefixCounts["app:"])
 }

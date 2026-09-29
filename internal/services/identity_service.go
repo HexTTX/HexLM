@@ -11,6 +11,7 @@ import (
 
 	"hexlm/database/models"
 	"hexlm/internal/kit"
+	"hexlm/internal/termsession"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -417,7 +418,6 @@ func (s *IdentityService) ReportLostDog(appID, endUserID string, now time.Time) 
 // Facts other people rely on stay and only lose the link: redemptions, coin spends and ended
 // enforcement.
 func (s *IdentityService) Erase(appID, endUserID string, now time.Time) error {
-	var tokens []string
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		if _, err := getEndUserInTx(tx, appID, endUserID); err != nil {
 			return err
@@ -432,14 +432,8 @@ func (s *IdentityService) Erase(appID, endUserID string, now time.Time) error {
 		if running > 0 {
 			return ErrEraseBlocked
 		}
-		if err := tx.Model(&models.Session{}).Where("app_id = ? AND user_id = ?", appID, endUserID).
-			Pluck("session_token", &tokens).Error; err != nil {
+		if err := tx.Unscoped().Where("app_id = ? AND user_id = ?", appID, endUserID).Delete(&models.LoginLog{}).Error; err != nil {
 			return err
-		}
-		for _, model := range []any{&models.Session{}, &models.LoginLog{}} {
-			if err := tx.Unscoped().Where("app_id = ? AND user_id = ?", appID, endUserID).Delete(model).Error; err != nil {
-				return err
-			}
 		}
 		for _, model := range []any{&models.ReissueCredential{}, &models.Credential{}, &models.Entitlement{}, &models.EndUser{}} {
 			if err := tx.Where("app_id = ? AND end_user_id = ?", appID, endUserID).Delete(model).Error; err != nil {
@@ -465,6 +459,7 @@ func (s *IdentityService) Erase(appID, endUserID string, now time.Time) error {
 	if err != nil {
 		return err
 	}
-	deleteSessionTokenCaches(tokens)
+	// Sessions go without a trace: an erased identity has nobody left to tell it was kicked.
+	termsession.Default().Remove(termsession.Match{AppIDs: []string{appID}, EndUserID: endUserID})
 	return nil
 }

@@ -91,14 +91,6 @@ func TestAnnouncementServiceExecuteTaskHandlesEmptyAudienceAndFailures(t *testin
 		require.Empty(t, announcements)
 	})
 
-	t.Run("online audience query failure", func(t *testing.T) {
-		db := setupAnnouncementServiceTestDB(t)
-		service := NewAnnouncementService(db)
-		require.NoError(t, db.Migrator().DropTable(&models.Session{}))
-		_, err := service.ExecuteAnnouncementTask(&models.AnnouncementTask{AppID: "app-1", Target: "online"}, time.Now())
-		require.Error(t, err)
-	})
-
 	t.Run("target count query failure", func(t *testing.T) {
 		db := setupAnnouncementServiceTestDB(t)
 		service := NewAnnouncementService(db)

@@ -72,10 +72,12 @@ func TestBuildSQLiteCapacitySnapshotCountsOnlineSessions(t *testing.T) {
 	now := time.Date(2026, 7, 8, 9, 0, 0, 0, time.UTC)
 	require.NoError(t, db.Create(&models.App{AppID: "app-time", UserID: "owner", Name: "Time", BillingMode: "time"}).Error)
 	require.NoError(t, db.Create(&models.App{AppID: "app-points", UserID: "owner", Name: "Points", BillingMode: "points"}).Error)
-	require.NoError(t, db.Create(&models.Session{SessionID: "session-online-1", AppID: "app-time", UserID: "user-1", SessionToken: "token-1", Status: models.SessionStatusOnline, LastHeartbeatAt: now}).Error)
-	require.NoError(t, db.Create(&models.Session{SessionID: "session-offline", AppID: "app-time", UserID: "user-2", SessionToken: "token-2", Status: models.SessionStatusOffline, LastHeartbeatAt: now}).Error)
-	require.NoError(t, db.Create(&models.Session{SessionID: "session-points", AppID: "app-points", UserID: "user-3", SessionToken: "token-3", Status: models.SessionStatusOnline, LastHeartbeatAt: now}).Error)
-	require.NoError(t, db.Create(&models.Session{SessionID: "session-online-2", AppID: "app-time", UserID: "user-4", SessionToken: "token-4", Status: models.SessionStatusOnline, LastHeartbeatAt: now}).Error)
+	seedTerminalSessions(t, useSessionStore(t),
+		models.Session{SessionID: "session-online-1", AppID: "app-time", UserID: "user-1", Status: models.SessionStatusOnline, LastHeartbeatAt: now},
+		models.Session{SessionID: "session-offline", AppID: "app-time", UserID: "user-2", Status: models.SessionStatusOffline, LastHeartbeatAt: now},
+		models.Session{SessionID: "session-points", AppID: "app-points", UserID: "user-3", Status: models.SessionStatusOnline, LastHeartbeatAt: now},
+		models.Session{SessionID: "session-online-2", AppID: "app-time", UserID: "user-4", Status: models.SessionStatusOnline, LastHeartbeatAt: now},
+	)
 
 	snapshot, err := BuildSQLiteCapacitySnapshot(db, "sqlite", now)
 

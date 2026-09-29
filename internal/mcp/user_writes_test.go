@@ -122,9 +122,7 @@ func TestHoldAndReleaseUserUseEnforcementRecords(t *testing.T) {
 	db := setupMCPScopeTestDB(t)
 	f := seedMCPScope(t, db)
 	owner := mcpOwnerPrincipal("owner-a")
-	require.NoError(t, db.Create(&models.Session{
-		SessionID: "session-store", AppID: "line-1", UserID: f.store, SessionToken: "token-store", Status: models.SessionStatusOnline,
-	}).Error)
+	sessionStore := seedTerminalSessions(t, models.Session{SessionID: "session-store", AppID: "line-1", UserID: f.store})
 
 	// Holding cuts sessions, so it needs confirm:true and a reason.
 	requireMCPError(t, callMCPTool(t, holdUserTool(), owner, `{"user_id":"`+f.store+`"}`), ErrToolConfirmationRequired)
@@ -138,9 +136,7 @@ func TestHoldAndReleaseUserUseEnforcementRecords(t *testing.T) {
 	profile, err := services.NewEndUserAdminService(db).Profile("line-1", f.store, held.Hold.OccurredAt)
 	require.NoError(t, err)
 	require.True(t, profile.Held)
-	var session models.Session
-	require.NoError(t, db.Where("session_id = ?", "session-store").Take(&session).Error)
-	require.NotEqual(t, models.SessionStatusOnline, session.Status)
+	requireSessionEnded(t, sessionStore, "session-store")
 
 	var released releaseUserResult
 	decodeMCPResult(t, callMCPTool(t, releaseUserTool(), owner, `{"user_id":"`+f.store+`"}`), &released)

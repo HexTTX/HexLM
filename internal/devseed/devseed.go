@@ -47,7 +47,6 @@ type Summary struct {
 	Identities             int
 	CardBatches            int
 	ShopOrders             int
-	Sessions               int
 	AgentPasswordGenerated bool
 }
 
@@ -406,12 +405,8 @@ func (s *seeder) seedTimeLine(l *line, agentCards []string) error {
 		return err
 	}
 
-	return s.addSessions(appID, []sessionSpec{
-		{ids["lin_xiao"], "Windows 11 · 绘图工坊 2.1", "116.228.111.18", true},
-		{ids["wang_lei"], "macOS 14 · 绘图工坊 2.1", "183.62.14.9", true},
-		{ids["dog-1"], "Windows 10 · 绘图工坊 2.0", "222.66.10.42", true},
-		{ids["card-agent-month"], "Windows 11 · 绘图工坊 2.1", "223.104.63.5", true},
-		{ids["zhou_min"], "Windows 11 · 绘图工坊 2.0", "58.246.20.7", false},
+	return s.markSeen(appID, map[string]bool{
+		ids["lin_xiao"]: true, ids["wang_lei"]: true, ids["dog-1"]: true, ids["card-agent-month"]: true, ids["zhou_min"]: false,
 	})
 }
 
@@ -482,11 +477,7 @@ func (s *seeder) seedCoinLine(l *line) error {
 		return err
 	}
 
-	return s.addSessions(appID, []sessionSpec{
-		{ids["fang_yi"], "Chrome 129 · 译文助手 1.4", "112.65.8.16", true},
-		{ids["oauth-2"], "Edge 129 · 译文助手 1.4", "121.35.2.77", true},
-		{ids["gu_chen"], "Chrome 128 · 译文助手 1.3", "59.46.18.3", false},
-	})
+	return s.markSeen(appID, map[string]bool{ids["fang_yi"]: true, ids["oauth-2"]: true, ids["gu_chen"]: false})
 }
 
 func (s *seeder) createIdentity(input services.CreateEndUserInput) (*services.Identity, error) {
@@ -603,35 +594,18 @@ func (s *seeder) cardsOf(purchaseID string) ([]string, error) {
 	return codes, nil
 }
 
-type sessionSpec struct {
-	endUserID string
-	device    string
-	ip        string
-	online    bool
-}
-
-// addSessions opens terminal sessions: online ones beat half a minute ago, offline ones
-// stopped yesterday. Their last-seen time follows, so the dashboard counts them as active.
-func (s *seeder) addSessions(appID string, specs []sessionSpec) error {
-	for _, spec := range specs {
-		beat := s.now.Add(-30 * time.Second)
-		status := models.SessionStatusOnline
-		if !spec.online {
-			beat = s.now.Add(-day)
-			status = models.SessionStatusOffline
+// markSeen sets when identities last authenticated: today for those marked true, yesterday for
+// the rest, so the dashboards have activity to show. Terminal sessions live only in the running
+// server's memory, so a seed run cannot open any.
+func (s *seeder) markSeen(appID string, today map[string]bool) error {
+	for endUserID, recent := range today {
+		seen := s.now.Add(-2 * time.Hour)
+		if !recent {
+			seen = s.now.Add(-day)
 		}
-		session := models.Session{
-			AppID: appID, UserID: spec.endUserID, SessionToken: randomHex(32), DeviceID: "DEV-" + randomHex(6),
-			DeviceInfo: spec.device, IP: spec.ip, LastHeartbeatAt: beat, Status: status,
-			CreatedAt: beat.Add(-2 * time.Hour), UpdatedAt: beat,
-		}
-		if err := s.db.Create(&session).Error; err != nil {
-			return fmt.Errorf("create session: %w", err)
-		}
-		if err := s.identities.TouchLastSeen(appID, spec.endUserID, beat.Add(-2*time.Hour)); err != nil {
+		if err := s.identities.TouchLastSeen(appID, endUserID, seen); err != nil {
 			return fmt.Errorf("touch last seen: %w", err)
 		}
-		s.summary.Sessions++
 	}
 	return nil
 }

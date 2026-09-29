@@ -264,7 +264,7 @@ func (s *AnnouncementService) ExecuteAnnouncementTask(task *models.AnnouncementT
 		return 0, ErrAnnouncementTaskInvalidTarget
 	}
 	var targetCount int64
-	query, hasTargets, err := s.applyAnnouncementTaskTarget(reachableEndUsers(s.db, task.AppID), task)
+	query, hasTargets, err := s.applyAnnouncementTaskTarget(reachableEndUsers(s.db, task.AppID), task, now)
 	if err != nil {
 		return 0, err
 	}
@@ -296,7 +296,7 @@ func (s *AnnouncementService) ExecuteAnnouncementTask(task *models.AnnouncementT
 	return targetCount, nil
 }
 
-func (s *AnnouncementService) applyAnnouncementTaskTarget(query *gorm.DB, task *models.AnnouncementTask) (*gorm.DB, bool, error) {
+func (s *AnnouncementService) applyAnnouncementTaskTarget(query *gorm.DB, task *models.AnnouncementTask, now time.Time) (*gorm.DB, bool, error) {
 	switch task.Target {
 	case "all":
 		return query, true, nil
@@ -310,9 +310,9 @@ func (s *AnnouncementService) applyAnnouncementTaskTarget(query *gorm.DB, task *
 		// Terminal sessions do not record the client version yet, so no identity matches one.
 		return query, false, nil
 	case "online":
-		userIDs, err := s.distinctSessionUserIDs(task.AppID, serviceStatusScope, models.SessionStatusOnline)
-		if err != nil {
-			return nil, false, err
+		var userIDs []string
+		for id := range OnlineEndUsers([]string{task.AppID}, now)[task.AppID] {
+			userIDs = append(userIDs, id)
 		}
 		if len(userIDs) == 0 {
 			return query, false, nil
@@ -339,15 +339,4 @@ func (s *AnnouncementService) applyAnnouncementFilters(query *gorm.DB, filters A
 		query = query.Where("type = ?", filters.Type)
 	}
 	return query
-}
-
-func (s *AnnouncementService) distinctSessionUserIDs(appID, condition string, args ...interface{}) ([]string, error) {
-	query := s.db.Model(&models.Session{}).Where(serviceAppIDScope, appID)
-	query = query.Where(condition, args...)
-
-	var userIDs []string
-	if err := query.Distinct().Pluck("user_id", &userIDs).Error; err != nil {
-		return nil, err
-	}
-	return userIDs, nil
 }

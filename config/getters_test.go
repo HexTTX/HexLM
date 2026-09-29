@@ -227,3 +227,26 @@ func TestTerminalReissueTTLAndJitterFallBackOutsideTheirBounds(t *testing.T) {
 		}
 	}
 }
+
+func TestTerminalSessionTimingFollowsLiveVsTTL(t *testing.T) {
+	preserveConfigGlobals(t)
+	ConfigData = DefaultConfig()
+	if GetTerminalSessionTTL() != DefaultTerminalSessionTTLSeconds*time.Second {
+		t.Fatal("default session TTL")
+	}
+	if warning, err := CheckTerminalSessionTiming(); warning != "" || err != nil {
+		t.Fatalf("defaults: %q %v", warning, err)
+	}
+	ConfigData.TerminalSession.SessionTTL = 200
+	if warning, err := CheckTerminalSessionTiming(); warning == "" || err != nil {
+		t.Fatalf("under two heartbeats must warn: %q %v", warning, err)
+	}
+	ConfigData.TerminalSession.SessionTTL = 120
+	if _, err := CheckTerminalSessionTiming(); err == nil {
+		t.Fatal("a session TTL no longer than the heartbeat must be refused")
+	}
+	ConfigData.TerminalSession.SessionTTL = maxTerminalSessionTTLSeconds + 1
+	if GetTerminalSessionTTL() != DefaultTerminalSessionTTLSeconds*time.Second {
+		t.Fatal("out-of-range session TTL falls back to the default")
+	}
+}

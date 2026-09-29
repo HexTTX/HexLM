@@ -278,6 +278,9 @@ type TerminalSessionConfig struct {
 	// HeartbeatInterval is how often a terminal sends a keepalive, in seconds. A session with no
 	// heartbeat for twice this long counts as offline. 0 uses the default.
 	HeartbeatInterval int `yaml:"heartbeat_interval"`
+	// SessionTTL is how long a session stays alive after its last heartbeat, in seconds. 0 uses
+	// the default.
+	SessionTTL int `yaml:"session_ttl"`
 	// ReissueTTL is how long a device chain lasts before the terminal must authenticate from
 	// scratch again, in seconds, for lines that do not set their own. 0 uses the default.
 	ReissueTTL int `yaml:"reissue_ttl"`
@@ -878,6 +881,7 @@ func DefaultConfig() *Config {
 		},
 		TerminalSession: TerminalSessionConfig{
 			HeartbeatInterval: DefaultTerminalHeartbeatIntervalSeconds,
+			SessionTTL:        DefaultTerminalSessionTTLSeconds,
 			ReissueTTL:        DefaultTerminalReissueTTLSeconds,
 			TTLJitterPercent:  DefaultTerminalTTLJitterPercent,
 		},
@@ -1259,6 +1263,38 @@ func GetTerminalHeartbeatInterval() time.Duration {
 		}
 	}
 	return time.Duration(seconds) * time.Second
+}
+
+// Terminal session lifetime bounds, in seconds.
+const (
+	DefaultTerminalSessionTTLSeconds = 360
+	maxTerminalSessionTTLSeconds     = 24 * 3600
+)
+
+// GetTerminalSessionTTL returns how long a terminal session lives after its last heartbeat.
+func GetTerminalSessionTTL() time.Duration {
+	seconds := DefaultTerminalSessionTTLSeconds
+	if ConfigData != nil {
+		if configured := ConfigData.TerminalSession.SessionTTL; configured >= 1 && configured <= maxTerminalSessionTTLSeconds {
+			seconds = configured
+		}
+	}
+	return time.Duration(seconds) * time.Second
+}
+
+// CheckTerminalSessionTiming compares the session lifetime with the heartbeat interval. A
+// lifetime no longer than one interval ends live sessions between two heartbeats, which is an
+// error; one shorter than two intervals ends them after a single lost heartbeat, which is a
+// warning.
+func CheckTerminalSessionTiming() (warning string, err error) {
+	ttl, beat := GetTerminalSessionTTL(), GetTerminalHeartbeatInterval()
+	switch {
+	case ttl <= beat:
+		return "", fmt.Errorf("terminal_session.session_ttl (%s) must be longer than heartbeat_interval (%s)", ttl, beat)
+	case ttl < 2*beat:
+		return fmt.Sprintf("terminal_session.session_ttl (%s) is shorter than two heartbeat intervals (%s); one lost heartbeat ends a session", ttl, 2*beat), nil
+	}
+	return "", nil
 }
 
 // Terminal device chain lifetime bounds, in seconds; a line may override the default within them.

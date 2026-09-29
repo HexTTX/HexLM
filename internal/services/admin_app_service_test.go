@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"hexlm/database/models"
+	"hexlm/internal/termsession"
 
 	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/require"
@@ -414,17 +415,17 @@ func TestAdminAppServiceListAndStats(t *testing.T) {
 		{EndUserID: "end-user-2", AppID: "app-stats-1", Mode: models.EndUserModeOneCard, CreatedAt: now},
 		{EndUserID: "end-user-other", AppID: "app-other", Mode: models.EndUserModeOneCard, CreatedAt: now},
 	}).Error)
-	require.NoError(t, db.Create(&[]models.Session{
+	seedTerminalSessions(t, useSessionStore(t), []models.Session{
 		{SessionID: "session-online", AppID: "app-stats-1", UserID: "end-user-1", SessionToken: "token-online", Status: models.SessionStatusOnline, LastHeartbeatAt: now},
 		{SessionID: "session-stale", AppID: "app-stats-1", UserID: "end-user-2", SessionToken: "token-stale", Status: models.SessionStatusOnline, LastHeartbeatAt: now.Add(-time.Hour)},
-	}).Error)
+	}...)
 
 	apps, err := service.ListAppsForUser("admin-stats")
 	require.NoError(t, err)
 	require.Len(t, apps, 2)
 	require.Equal(t, "app-stats-2", apps[0].AppID)
 
-	stats, err := service.GetAppStats([]string{"app-stats-1", "app-stats-2"}, now.Add(-time.Minute))
+	stats, err := service.GetAppStats([]string{"app-stats-1", "app-stats-2"}, now)
 	require.NoError(t, err)
 	require.Equal(t, []AdminAppStats{
 		{AppID: "app-stats-1", UserCount: 2, OnlineCount: 1},
@@ -620,7 +621,8 @@ func TestAdminAppServiceDeleteAppCascadeRemovesLinkedRecords(t *testing.T) {
 	app := &models.App{AppID: "app-force-delete", UserID: "admin-force-delete", Name: "Force Delete", Status: "active"}
 	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(app).Error)
 	require.NoError(t, db.Create(&models.Order{OrderID: "force-order", AppID: app.AppID, OrderNo: "FORCE-ORDER", UserID: "force-user", Username: "force", Status: models.OrderStatusPaid}).Error)
-	require.NoError(t, db.Create(&models.Session{SessionID: "force-session", AppID: app.AppID, UserID: "force-user", SessionToken: "force-token", LastHeartbeatAt: now, Status: models.SessionStatusOnline}).Error)
+	sessionStore := useSessionStore(t)
+	seedTerminalSessions(t, sessionStore, models.Session{SessionID: "force-session", AppID: app.AppID, UserID: "force-user", LastHeartbeatAt: now, Status: models.SessionStatusOnline})
 	require.NoError(t, db.Create(&models.CloudConfig{ID: "force-cloud", AppID: app.AppID, UserID: app.UserID, Key: "feature", Value: "on", Status: "active"}).Error)
 	require.NoError(t, db.Create(&models.CloudConfigKeyReconciliationCase{AppID: app.AppID, Key: "feature", ConfigIDs: "force-cloud,force-cloud-history", Status: models.CloudConfigKeyReconciliationStatusPending}).Error)
 	require.NoError(t, db.Create(&models.Announcement{AnnouncementID: "force-announcement", AppID: app.AppID, UserID: app.UserID, Title: "Notice", Type: models.AnnouncementTypePopup, Status: models.AnnouncementStatusDraft}).Error)
@@ -653,6 +655,7 @@ func TestAdminAppServiceDeleteAppCascadeRemovesLinkedRecords(t *testing.T) {
 	require.NoError(t, db.Create(&models.CoinSpend{SpendID: "force-spend", EndUserID: &spender, AppID: app.AppID, OpID: "op-1", Amount: 1, CreatedAt: now}).Error)
 
 	require.NoError(t, service.DeleteAppCascade(app))
+	require.Empty(t, sessionStore.List(termsession.Match{AppIDs: []string{app.AppID}}, now), "the line's sessions go with it")
 
 	for name, model := range map[string]any{
 		"apps":                                   &models.App{},
@@ -663,7 +666,6 @@ func TestAdminAppServiceDeleteAppCascadeRemovesLinkedRecords(t *testing.T) {
 		"redeem_codes":                           &models.RedeemCode{},
 		"coin_spends":                            &models.CoinSpend{},
 		"orders":                                 &models.Order{},
-		"sessions":                               &models.Session{},
 		"cloud_configs":                          &models.CloudConfig{},
 		"cloud_config_key_reconciliation_cases":  &models.CloudConfigKeyReconciliationCase{},
 		"cloud_functions":                        &models.CloudFunction{},

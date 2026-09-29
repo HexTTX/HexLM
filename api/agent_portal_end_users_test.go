@@ -167,14 +167,12 @@ func TestAgentEndUserWritesNeedTheOwnersGrant(t *testing.T) {
 	require.Equal(t, http.StatusForbidden, reset(env.account, "Other-Horse-8").Code, "a dog grant does not cover passwords")
 	require.Equal(t, http.StatusConflict, lostDog(env.account).Code, "only hardkey identities hold a dog")
 	require.Equal(t, http.StatusNotFound, lostDog(env.rival).Code)
-	require.NoError(t, env.db.Create(&models.Session{SessionID: "agent-dog-session", AppID: "end-user-line", UserID: env.dog, SessionToken: "agent-dog-token", Status: models.SessionStatusOnline, LastHeartbeatAt: time.Now()}).Error)
+	sessionStore := seedTerminalSessions(t, models.Session{SessionID: "agent-dog-session", AppID: "end-user-line", UserID: env.dog, LastHeartbeatAt: time.Now()})
 	require.Equal(t, http.StatusOK, lostDog(env.dog).Code)
 	var dogCredential models.Credential
 	require.NoError(t, env.db.Where("end_user_id = ?", env.dog).Take(&dogCredential).Error)
 	require.Nil(t, dogCredential.DogID)
-	var session models.Session
-	require.NoError(t, env.db.Where("session_id = ?", "agent-dog-session").Take(&session).Error)
-	require.Equal(t, models.SessionStatusOffline, session.Status, "a lost dog ends its sessions")
+	requireSessionEnded(t, sessionStore, "agent-dog-session") // a lost dog ends its sessions
 	require.Equal(t, http.StatusConflict, lostDog(env.dog).Code, "the dog is already gone")
 
 	var logs []models.OperationLog

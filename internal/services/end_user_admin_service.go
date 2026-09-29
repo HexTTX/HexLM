@@ -547,25 +547,17 @@ func (s *EndUserAdminService) Enforcements(appID, endUserID string) ([]models.En
 }
 
 // Sessions lists the terminal sessions of the identity, most recent heartbeat first. A session
-// whose heartbeat stopped reads as offline, like the session monitor shows it.
+// whose heartbeat stopped reads as offline until it expires, like the session monitor shows it.
 func (s *EndUserAdminService) Sessions(appID, endUserID string, now time.Time) ([]EndUserSession, error) {
-	var sessions []models.Session
-	if err := s.db.Where("app_id = ? AND user_id = ?", appID, endUserID).
-		Order("last_heartbeat_at DESC, session_id").Find(&sessions).Error; err != nil {
-		return nil, err
-	}
+	sessions := EndUserSessions(appID, endUserID, now)
 	cutoff := adminSessionOnlineCutoff(now)
 	views := make([]EndUserSession, 0, len(sessions))
 	for _, session := range sessions {
-		status := session.Status
-		if status == models.SessionStatusOnline && !session.LastHeartbeatAt.After(cutoff) {
-			status = models.SessionStatusOffline
-		}
 		metadata := ResolveIPDisplayMetadata(session.IP)
 		views = append(views, EndUserSession{
 			ID: session.SessionID, DeviceID: session.DeviceID, DeviceInfo: session.DeviceInfo, IP: session.IP,
-			Location: metadata.Location, Carrier: metadata.Carrier, Status: status,
-			LastHeartbeatAt: session.LastHeartbeatAt, CreatedAt: session.CreatedAt,
+			Location: metadata.Location, Carrier: metadata.Carrier, Status: sessionStatus(session, cutoff),
+			LastHeartbeatAt: session.LastSeenAt, CreatedAt: session.CreatedAt,
 		})
 	}
 	return views, nil

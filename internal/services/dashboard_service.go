@@ -25,7 +25,6 @@ import (
 	"sync"
 	"time"
 
-	"hexlm/database/core"
 	"hexlm/database/models"
 	"hexlm/internal/biztime"
 
@@ -105,10 +104,6 @@ func (s *DashboardService) WithContext(ctx context.Context) *DashboardService {
 	return &DashboardService{db: s.db.WithContext(ctx)}
 }
 
-// onlineTerminalUsersQuery counts the identities with an online terminal session on the given
-// lines. The owner console's own sessions sit on a line of their own and never match.
-const onlineTerminalUsersQuery = "SELECT COUNT(DISTINCT user_id) FROM sessions WHERE app_id IN ? AND status = ?"
-
 // agentCustomerIDs selects the identities an agent brought in on the given lines: whoever redeemed
 // a card from his trial or wholesale batches, the same attribution as his user profile page.
 func agentCustomerIDs(db *gorm.DB, appIDs []string, agentID string) *gorm.DB {
@@ -134,9 +129,6 @@ func (s *DashboardService) GetDashboardStats(userID string, now time.Time) (Dash
 	todayStart := biztime.GetBizDayStart(now)
 	tomorrowStart := todayStart.AddDate(0, 0, 1)
 	yesterdayStart := todayStart.AddDate(0, 0, -1)
-	cutoff := core.SessionOnlineCutoff(now)
-	previousOnlineAt := now.Add(-24 * time.Hour)
-	previousOnlineCutoff := core.SessionOnlineCutoff(previousOnlineAt)
 
 	queryInt64 := func(target *int64, query string, args ...interface{}) {
 		execute := func() {
@@ -165,9 +157,6 @@ func (s *DashboardService) GetDashboardStats(userID string, now time.Time) (Dash
 	queryInt64(&stats.TotalApps, "SELECT COUNT(*) FROM apps WHERE user_id = ? AND deleted_at IS NULL", userID)
 	queryInt64(&stats.ActiveApps, "SELECT COUNT(*) FROM apps WHERE user_id = ? AND deleted_at IS NULL AND status = ?", userID, "active")
 	queryInt64(&stats.TotalUsers, "SELECT COUNT(*) FROM end_users WHERE app_id IN ?", appIDs)
-	queryInt64(&stats.OnlineUsers, onlineTerminalUsersQuery+" AND last_heartbeat_at > ?", appIDs, models.SessionStatusOnline, cutoff)
-	var previousOnlineUsers int64
-	queryInt64(&previousOnlineUsers, onlineTerminalUsersQuery+" AND last_heartbeat_at > ? AND last_heartbeat_at <= ?", appIDs, models.SessionStatusOnline, previousOnlineCutoff, previousOnlineAt)
 	queryInt64(&stats.TodayNewUsers, "SELECT COUNT(*) FROM end_users WHERE app_id IN ? AND created_at >= ? AND created_at < ?", appIDs, todayStart.UTC(), tomorrowStart.UTC())
 	// Active means authenticated or rebuilt a session; heartbeats never touch last_seen_at.
 	queryInt64(&stats.TodayActiveUsers, "SELECT COUNT(*) FROM end_users WHERE app_id IN ? AND last_seen_at >= ? AND last_seen_at < ?", appIDs, todayStart.UTC(), tomorrowStart.UTC())
@@ -181,10 +170,10 @@ func (s *DashboardService) GetDashboardStats(userID string, now time.Time) (Dash
 	if stats.YesterdayNewUsers > 0 {
 		stats.UserGrowth = float64(stats.TodayNewUsers-stats.YesterdayNewUsers) / float64(stats.YesterdayNewUsers) * 100
 	}
-	if previousOnlineUsers > 0 {
-		stats.OnlineChange = float64(stats.OnlineUsers-previousOnlineUsers) / float64(previousOnlineUsers) * 100
-	} else if stats.OnlineUsers > 0 {
-		stats.OnlineChange = 100
+	// Sessions live only in the cache, so who was online a day ago is not known and OnlineChange
+	// stays 0.
+	if stats.OnlineUsers, err = s.onlineUserCount(appIDs, "", now); err != nil {
+		return DashboardStats{}, fmt.Errorf("count online users: %w", err)
 	}
 
 	return stats, nil
@@ -335,15 +324,24 @@ func (s *DashboardService) appIDsForUser(userID string) ([]string, error) {
 }
 
 func (s *DashboardService) getOnlineCount(appID string, now time.Time) (int64, error) {
-	var count int64
-	cutoff := core.SessionOnlineCutoff(now)
-	if err := s.db.Model(&models.Session{}).
-		Where("app_id = ? AND status = ? AND last_heartbeat_at > ?", appID, models.SessionStatusOnline, cutoff).
-		Distinct("user_id").
-		Count(&count).Error; err != nil {
-		return 0, err
+	return s.onlineUserCount([]string{appID}, "", now)
+}
+
+// onlineUserCount counts the identities online on the lines; for an agent, only his customers.
+func (s *DashboardService) onlineUserCount(appIDs []string, agentID string, now time.Time) (int64, error) {
+	var ids []string
+	for _, users := range OnlineEndUsers(appIDs, now) {
+		for id := range users {
+			ids = append(ids, id)
+		}
 	}
-	return count, nil
+	if len(ids) == 0 || agentID == "" {
+		return int64(len(ids)), nil
+	}
+	var count int64
+	err := agentCustomersQuery(s.db, appIDs, agentID).
+		Where("redeemed_by_end_user_id IN ?", ids).Distinct("redeemed_by_end_user_id").Count(&count).Error
+	return count, err
 }
 
 // RegionItem 地区分布项。
@@ -522,8 +520,6 @@ func (s *DashboardService) userStats(appIDs []string, agentID, period string, no
 		cfg = periodConfigs["24h"]
 	}
 	start := now.Add(-cfg.duration)
-	cutoff := core.SessionOnlineCutoff(now)
-
 	var stats UserStatsResponse
 	var wg sync.WaitGroup
 	var mu sync.Mutex
@@ -545,10 +541,10 @@ func (s *DashboardService) userStats(appIDs []string, agentID, period string, no
 
 	// For an agent every count is limited to his customers. Each query gets its own subquery,
 	// since the queries run concurrently.
-	endUserFilter, sessionFilter := "", ""
+	endUserFilter := ""
 	customers := func(args ...any) []any { return args }
 	if agentID != "" {
-		endUserFilter, sessionFilter = " AND end_user_id IN (?)", " AND user_id IN (?)"
+		endUserFilter = " AND end_user_id IN (?)"
 		customers = func(args ...any) []any { return append(args, agentCustomerIDs(s.db, appIDs, agentID)) }
 	}
 
@@ -560,12 +556,15 @@ func (s *DashboardService) userStats(appIDs []string, agentID, period string, no
 		"SELECT COUNT(*) FROM end_users WHERE app_id IN ? AND last_seen_at >= ? AND last_seen_at < ?"+endUserFilter, customers(appIDs, start, now)...)
 	queryInt64(&stats.NewUsers,
 		"SELECT COUNT(*) FROM end_users WHERE app_id IN ? AND created_at >= ? AND created_at < ?"+endUserFilter, customers(appIDs, start, now)...)
-	queryInt64(&stats.OnlineUsers, onlineTerminalUsersQuery+" AND last_heartbeat_at > ?"+sessionFilter, customers(appIDs, models.SessionStatusOnline, cutoff)...)
-
 	wg.Wait()
 	if queryErr != nil {
 		return UserStatsResponse{}, fmt.Errorf("query user statistics: %w", queryErr)
 	}
+	online, err := s.onlineUserCount(appIDs, agentID, now)
+	if err != nil {
+		return UserStatsResponse{}, fmt.Errorf("count online users: %w", err)
+	}
+	stats.OnlineUsers = online
 	return stats, nil
 }
 

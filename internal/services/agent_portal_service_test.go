@@ -133,9 +133,7 @@ func TestAgentPortalServiceBuildAppSummariesAggregatesUserCounts(t *testing.T) {
 		{SessionID: "session-3", AppID: "app-2", UserID: "user-3", SessionToken: "token-3", Status: models.SessionStatusOnline, LastHeartbeatAt: now.Add(-2 * time.Minute)},
 		{SessionID: "session-4", AppID: "app-1", UserID: "user-4", SessionToken: "token-4", Status: models.SessionStatusOnline, LastHeartbeatAt: now.Add(-time.Minute)},
 	}
-	for _, session := range sessions {
-		require.NoError(t, db.Create(&session).Error)
-	}
+	seedTerminalSessions(t, useSessionStore(t), sessions...)
 
 	summaries, err := service.BuildAppSummaries(agent, apps, now)
 	require.NoError(t, err)

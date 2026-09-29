@@ -242,8 +242,8 @@ func runDemoSeed() {
 	if err != nil {
 		log.Fatalf("生成示例数据失败: %v", err)
 	}
-	log.Printf("示例数据已生成（归属 %s）：软件线 %d 条、商品 %d 个、身份 %d 个、卡批次 %d 个、商城订单 %d 张、会话 %d 个",
-		summary.Owner, summary.Lines, summary.Products, summary.Identities, summary.CardBatches, summary.ShopOrders, summary.Sessions)
+	log.Printf("示例数据已生成（归属 %s）：软件线 %d 条、商品 %d 个、身份 %d 个、卡批次 %d 个、商城订单 %d 张",
+		summary.Owner, summary.Lines, summary.Products, summary.Identities, summary.CardBatches, summary.ShopOrders)
 	if summary.AgentPasswordGenerated {
 		log.Printf("游商 %s 的口令是随机生成的，需要登录时在后台重置", devseed.DemoAgentUsername)
 	}
@@ -266,6 +266,11 @@ func initializeRuntime(installReady bool, pressureConfig pressuretest.Config, ru
 func initializeInstalledRuntime(pressureConfig pressuretest.Config, runtimeFailures chan<- error) privatePressureListener {
 	if err := bootstrap.InitServerSecrets(); err != nil {
 		kit.SugaredLogger.Fatalf("[安全] 服务端秘密加载失败: %v", err)
+	}
+	if warning, err := config.CheckTerminalSessionTiming(); err != nil {
+		kit.SugaredLogger.Fatalf("[配置] 终端会话参数无效: %v", err)
+	} else if warning != "" {
+		kit.SugaredLogger.Warnf("[配置] %s", warning)
 	}
 	if err := bootstrap.InitDataDirectories(); err != nil {
 		kit.SugaredLogger.Warnf("[数据] 数据目录创建失败: %v", err)

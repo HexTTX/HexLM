@@ -83,7 +83,7 @@ func TestDashboardServiceGetDashboardStats(t *testing.T) {
 		{SessionID: "session-dashboard-stale", AppID: "app-dashboard-b", UserID: "user-dashboard-old", SessionToken: "token-dashboard-stale", Status: models.SessionStatusOnline, LastHeartbeatAt: now.Add(-5 * time.Minute)},
 		{SessionID: "session-dashboard-other", AppID: "app-dashboard-other", UserID: "user-dashboard-other", SessionToken: "token-dashboard-other", Status: models.SessionStatusOnline, LastHeartbeatAt: now},
 	}
-	require.NoError(t, db.Create(&sessions).Error)
+	seedTerminalSessions(t, useSessionStore(t), sessions...)
 
 	stats, err := service.GetDashboardStats("owner-dashboard", now)
 
@@ -92,7 +92,8 @@ func TestDashboardServiceGetDashboardStats(t *testing.T) {
 	require.Equal(t, int64(1), stats.ActiveApps)
 	require.Equal(t, int64(4), stats.TotalUsers)
 	require.Equal(t, int64(2), stats.OnlineUsers)
-	require.Equal(t, 100.0, stats.OnlineChange)
+	// Who was online a day ago is not kept, so there is nothing to compare with.
+	require.Zero(t, stats.OnlineChange)
 	require.Equal(t, int64(2), stats.TodayNewUsers)
 	require.Equal(t, int64(2), stats.TodayActiveUsers)
 	require.Equal(t, int64(1), stats.YesterdayNewUsers)
@@ -204,7 +205,7 @@ func TestDashboardServiceGetRealtimeStats(t *testing.T) {
 		{SessionID: "session-dashboard-realtime-inactive", AppID: "app-dashboard-realtime-inactive", UserID: "user-realtime-d", SessionToken: "token-dashboard-realtime-inactive", Status: models.SessionStatusOnline, LastHeartbeatAt: now},
 		{SessionID: "session-dashboard-realtime-other", AppID: "app-dashboard-realtime-other", UserID: "user-realtime-other", SessionToken: "token-dashboard-realtime-other", Status: models.SessionStatusOnline, LastHeartbeatAt: now},
 	}
-	require.NoError(t, db.Create(&sessions).Error)
+	seedTerminalSessions(t, useSessionStore(t), sessions...)
 
 	stats, err := service.GetRealtimeStats("owner-dashboard-realtime", now)
 
@@ -303,7 +304,7 @@ func TestDashboardServiceGetUserStatsCountsIdentities(t *testing.T) {
 		{EndUserID: "stats-old-idle", AppID: "app-stats", Mode: models.EndUserModeOneCard, CreatedAt: now.AddDate(0, 0, -10), LastSeenAt: dashboardTimePtr(now.AddDate(0, 0, -3))},
 		{EndUserID: "stats-other-line", AppID: "app-other", Mode: models.EndUserModeOneCard, CreatedAt: now, LastSeenAt: dashboardTimePtr(now)},
 	}).Error)
-	require.NoError(t, db.Create(&models.Session{SessionID: "stats-online", AppID: "app-stats", UserID: "stats-old-active", SessionToken: "stats-online-token", Status: models.SessionStatusOnline, LastHeartbeatAt: now.Add(-time.Minute)}).Error)
+	seedTerminalSessions(t, useSessionStore(t), models.Session{SessionID: "stats-online", AppID: "app-stats", UserID: "stats-old-active", Status: models.SessionStatusOnline, LastHeartbeatAt: now.Add(-time.Minute)})
 
 	stats, err := service.GetUserStats([]string{"app-stats"}, "24h", now)
 	require.NoError(t, err)

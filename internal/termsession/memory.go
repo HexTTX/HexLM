@@ -1,0 +1,305 @@
+package termsession
+
+import (
+	"errors"
+	"slices"
+	"sort"
+	"sync"
+	"time"
+
+	"hexlm/internal/termcrypto"
+)
+
+// ErrDuplicate is a session ID the store already holds.
+var ErrDuplicate = errors.New("terminal session already exists")
+
+type memoryEntry struct {
+	session Session
+	// lastSeq is the last server-to-client sequence number handed out; 0 means none yet.
+	lastSeq uint64
+}
+
+type endRecord struct {
+	reason EndReason
+	until  time.Time
+}
+
+// MemoryStore keeps sessions in process memory, so a restart ends every session at once and
+// terminals rebuild them.
+//
+// Concurrency: Safe for concurrent use; one mutex guards all maps.
+type MemoryStore struct {
+	mu       sync.Mutex
+	sessions map[string]*memoryEntry        // Guarded by mu: live sessions by ID
+	byUser   map[string]map[string]struct{} // Guarded by mu: session IDs by identity
+	byChain  map[string]string              // Guarded by mu: session ID by device chain
+	ended    map[string]endRecord           // Guarded by mu: why a session ended early, until it would have expired
+}
+
+// NewMemoryStore creates an empty in-memory store.
+func NewMemoryStore() *MemoryStore {
+	return &MemoryStore{
+		sessions: map[string]*memoryEntry{},
+		byUser:   map[string]map[string]struct{}{},
+		byChain:  map[string]string{},
+		ended:    map[string]endRecord{},
+	}
+}
+
+func live(s *Session, now time.Time) bool {
+	return now.Before(s.ExpiresAt) && now.Before(s.HardExpiresAt)
+}
+
+func clone(s Session) Session {
+	s.SessionKey = slices.Clone(s.SessionKey)
+	s.SignKey = slices.Clone(s.SignKey)
+	return s
+}
+
+func (m Match) matches(s *Session) bool {
+	if m.AppIDs != nil && !slices.Contains(m.AppIDs, s.AppID) {
+		return false
+	}
+	return (m.EndUserID == "" || m.EndUserID == s.EndUserID) &&
+		(m.VersionID == "" || m.VersionID == s.VersionID) &&
+		(m.ChainID == "" || m.ChainID == s.ChainID)
+}
+
+// drop removes a session and its index entries; the caller holds mu.
+func (m *MemoryStore) drop(id string) *memoryEntry {
+	entry, ok := m.sessions[id]
+	if !ok {
+		return nil
+	}
+	delete(m.sessions, id)
+	if ids := m.byUser[entry.session.EndUserID]; ids != nil {
+		delete(ids, id)
+		if len(ids) == 0 {
+			delete(m.byUser, entry.session.EndUserID)
+		}
+	}
+	if m.byChain[entry.session.ChainID] == id {
+		delete(m.byChain, entry.session.ChainID)
+	}
+	return entry
+}
+
+// end drops a session and remembers why until it would have expired; the caller holds mu.
+func (m *MemoryStore) end(id string, reason EndReason) (Session, bool) {
+	entry := m.drop(id)
+	if entry == nil {
+		return Session{}, false
+	}
+	until := entry.session.ExpiresAt
+	if entry.session.HardExpiresAt.Before(until) {
+		until = entry.session.HardExpiresAt
+	}
+	m.ended[id] = endRecord{reason: reason, until: until}
+	return clone(entry.session), true
+}
+
+// Create implements Store.
+func (m *MemoryStore) Create(session Session, quota int, now time.Time) ([]Session, error) {
+	if session.SessionID == "" || session.EndUserID == "" {
+		return nil, errors.New("terminal session needs an ID and an identity")
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, exists := m.sessions[session.SessionID]; exists {
+		return nil, ErrDuplicate
+	}
+	var displaced []Session
+	// A chain holds one session: the session it rebuilt is replaced, not kicked, because the
+	// same terminal holds the new one.
+	if session.ChainID != "" {
+		if previous, ok := m.byChain[session.ChainID]; ok {
+			if entry := m.drop(previous); entry != nil {
+				displaced = append(displaced, clone(entry.session))
+			}
+		}
+	}
+	if quota > 0 {
+		var mine []*memoryEntry
+		for id := range m.byUser[session.EndUserID] {
+			if entry := m.sessions[id]; entry != nil && entry.session.AppID == session.AppID && live(&entry.session, now) {
+				mine = append(mine, entry)
+			}
+		}
+		sort.Slice(mine, func(i, j int) bool { return mine[i].session.CreatedAt.Before(mine[j].session.CreatedAt) })
+		for len(mine) >= quota {
+			if kicked, ok := m.end(mine[0].session.SessionID, EndKicked); ok {
+				displaced = append(displaced, kicked)
+			}
+			mine = mine[1:]
+		}
+	}
+	m.sessions[session.SessionID] = &memoryEntry{session: clone(session)}
+	if m.byUser[session.EndUserID] == nil {
+		m.byUser[session.EndUserID] = map[string]struct{}{}
+	}
+	m.byUser[session.EndUserID][session.SessionID] = struct{}{}
+	if session.ChainID != "" {
+		m.byChain[session.ChainID] = session.SessionID
+	}
+	delete(m.ended, session.SessionID)
+	return displaced, nil
+}
+
+// lookup returns a live entry or the error for a missing one; the caller holds mu.
+func (m *MemoryStore) lookup(id string, now time.Time) (*memoryEntry, error) {
+	if entry, ok := m.sessions[id]; ok {
+		if live(&entry.session, now) {
+			return entry, nil
+		}
+		m.drop(id)
+	}
+	if record, ok := m.ended[id]; ok {
+		if now.Before(record.until) {
+			return nil, &EndedError{Reason: record.reason}
+		}
+		delete(m.ended, id)
+	}
+	return nil, ErrNotFound
+}
+
+// Get implements Store.
+func (m *MemoryStore) Get(sessionID string, now time.Time) (Session, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	entry, err := m.lookup(sessionID, now)
+	if err != nil {
+		return Session{}, err
+	}
+	return clone(entry.session), nil
+}
+
+// Touch implements Store.
+func (m *MemoryStore) Touch(sessionID string, now time.Time, ttl time.Duration) (Session, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	entry, err := m.lookup(sessionID, now)
+	if err != nil {
+		return Session{}, err
+	}
+	entry.session.LastSeenAt = now
+	entry.session.ExpiresAt = now.Add(ttl)
+	if entry.session.ExpiresAt.After(entry.session.HardExpiresAt) {
+		entry.session.ExpiresAt = entry.session.HardExpiresAt
+	}
+	return clone(entry.session), nil
+}
+
+// NextSeq implements Store. Sequence numbers start at 1 and stop below termcrypto.SeqLimit;
+// past it the session must be rebuilt under a new key.
+func (m *MemoryStore) NextSeq(sessionID string) (uint64, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	entry, ok := m.sessions[sessionID]
+	if !ok {
+		return 0, ErrNotFound
+	}
+	if entry.lastSeq+1 >= termcrypto.SeqLimit {
+		return 0, termcrypto.ErrSeqExhausted
+	}
+	entry.lastSeq++
+	return entry.lastSeq, nil
+}
+
+// End implements Store.
+func (m *MemoryStore) End(match Match, reason EndReason, now time.Time) int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	count := 0
+	for id, entry := range m.sessions {
+		if match.matches(&entry.session) && live(&entry.session, now) {
+			if _, ok := m.end(id, reason); ok {
+				count++
+			}
+		}
+	}
+	return count
+}
+
+// EndOne implements Store.
+func (m *MemoryStore) EndOne(sessionID string, reason EndReason, now time.Time) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, err := m.lookup(sessionID, now); err != nil {
+		return false
+	}
+	_, ok := m.end(sessionID, reason)
+	return ok
+}
+
+// Remove implements Store.
+func (m *MemoryStore) Remove(match Match) int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	count := 0
+	for id, entry := range m.sessions {
+		if match.matches(&entry.session) {
+			m.drop(id)
+			delete(m.ended, id)
+			count++
+		}
+	}
+	return count
+}
+
+// List implements Store.
+func (m *MemoryStore) List(match Match, now time.Time) []Session {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []Session
+	for _, entry := range m.sessions {
+		if match.matches(&entry.session) && live(&entry.session, now) {
+			out = append(out, clone(entry.session))
+		}
+	}
+	return out
+}
+
+// Sweep implements Store.
+func (m *MemoryStore) Sweep(now time.Time) int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	count := 0
+	for id, entry := range m.sessions {
+		if !live(&entry.session, now) {
+			m.drop(id)
+			count++
+		}
+	}
+	for id, record := range m.ended {
+		if !now.Before(record.until) {
+			delete(m.ended, id)
+		}
+	}
+	return count
+}
+
+var (
+	defaultMu    sync.RWMutex
+	defaultStore Store = NewMemoryStore()
+)
+
+// Default returns the process-wide session store.
+func Default() Store {
+	defaultMu.RLock()
+	defer defaultMu.RUnlock()
+	return defaultStore
+}
+
+// SetDefault replaces the process-wide store and returns a function that puts the previous one
+// back; tests use it to start from an empty store.
+func SetDefault(store Store) (restore func()) {
+	defaultMu.Lock()
+	previous := defaultStore
+	defaultStore = store
+	defaultMu.Unlock()
+	return func() {
+		defaultMu.Lock()
+		defaultStore = previous
+		defaultMu.Unlock()
+	}
+}

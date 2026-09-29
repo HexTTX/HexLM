@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"hexlm/database/models"
+	"hexlm/internal/termsession"
 
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
@@ -138,10 +139,10 @@ func TestEndUserProfileRedemptionsAndSessions(t *testing.T) {
 		RedeemCodeID: "card-1", PurchaseID: "order-1", AppID: "line-1", CodeHash: "hash-card-1", Kind: models.RedeemCodeKindPaid,
 		CreatedAt: identityTestNow.Add(-24 * time.Hour), ExpiresAt: identityTestNow.Add(24 * time.Hour), RedeemedByEndUserID: &id, RedeemedAt: &redeemedAt,
 	}).Error)
-	require.NoError(t, db.Create(&[]models.Session{
+	seedTerminalSessions(t, useSessionStore(t), []models.Session{
 		{SessionID: "session-live", AppID: "line-1", UserID: id, SessionToken: "token-live", IP: "10.0.0.1", Status: models.SessionStatusOnline, LastHeartbeatAt: identityTestNow.Add(-time.Minute)},
 		{SessionID: "session-stale", AppID: "line-1", UserID: id, SessionToken: "token-stale", Status: models.SessionStatusOnline, LastHeartbeatAt: identityTestNow.Add(-time.Hour)},
-	}).Error)
+	}...)
 
 	profile, err := service.Profile("line-1", id, identityTestNow)
 	require.NoError(t, err)
@@ -168,9 +169,9 @@ func TestEndUserProfileRedemptionsAndSessions(t *testing.T) {
 	sessions, err := service.Sessions("line-1", id, identityTestNow)
 	require.NoError(t, err)
 	require.Len(t, sessions, 2)
-	require.Equal(t, models.SessionStatusOnline, sessions[0].Status)
+	require.Equal(t, SessionStatusOnline, sessions[0].Status)
 	require.Equal(t, "内网地址", sessions[0].Location)
-	require.Equal(t, models.SessionStatusOffline, sessions[1].Status, "a session whose heartbeat stopped reads offline")
+	require.Equal(t, SessionStatusOffline, sessions[1].Status, "a session whose heartbeat stopped reads offline")
 
 	appID, err := service.AppIDOf(id)
 	require.NoError(t, err)
@@ -255,7 +256,8 @@ func TestEraseDeletesTheIdentityAndUnlinksSharedFacts(t *testing.T) {
 		RedeemCodeID: "card-erase", PurchaseID: "order", AppID: "line-1", CodeHash: "hash-erase", Kind: models.RedeemCodeKindPaid,
 		CreatedAt: identityTestNow, ExpiresAt: identityTestNow.Add(time.Hour), RedeemedByEndUserID: &id, RedeemedAt: &redeemedAt,
 	}).Error)
-	require.NoError(t, db.Create(&models.Session{SessionID: "session-erase", AppID: "line-1", UserID: id, SessionToken: "token-erase", Status: models.SessionStatusOnline, LastHeartbeatAt: identityTestNow}).Error)
+	sessionStore := useSessionStore(t)
+	seedTerminalSessions(t, sessionStore, models.Session{SessionID: "session-erase", AppID: "line-1", UserID: id, Status: models.SessionStatusOnline, LastHeartbeatAt: identityTestNow})
 	require.NoError(t, db.Create(&models.LoginLog{AppID: "line-1", UserID: id, Username: "gina", IP: "10.0.0.1"}).Error)
 	enforcement := NewEnforcementService(db)
 	_, err = enforcement.Hold("line-1", id, identityTestNow)
@@ -272,7 +274,8 @@ func TestEraseDeletesTheIdentityAndUnlinksSharedFacts(t *testing.T) {
 		require.NoError(t, db.Model(model).Where("end_user_id = ?", id).Count(&count).Error, name)
 		require.Zero(t, count, name)
 	}
-	for name, model := range map[string]any{"sessions": &models.Session{}, "login_logs": &models.LoginLog{}} {
+	require.Empty(t, sessionStore.List(termsession.Match{EndUserID: id}, identityTestNow), "erasure takes the sessions")
+	for name, model := range map[string]any{"login_logs": &models.LoginLog{}} {
 		var count int64
 		require.NoError(t, db.Model(model).Where("user_id = ?", id).Count(&count).Error, name)
 		require.Zero(t, count, name)

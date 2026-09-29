@@ -1,0 +1,92 @@
+// Package termsession keeps terminal sessions. A session lives only in the store, never in the
+// database: losing one costs the terminal a reissue, not data. The store here keeps them in
+// process memory; a shared store for several instances can implement the same interface.
+package termsession
+
+import (
+	"errors"
+	"time"
+)
+
+// Session is one terminal session: an identity on one device chain, with the keys the frame
+// protocol derives from.
+type Session struct {
+	SessionID string
+	AppID     string
+	EndUserID string
+	VersionID string
+	ChainID   string
+	DeviceID  string
+
+	SessionKey []byte
+	SignKey    []byte
+
+	IP         string
+	DeviceInfo string
+
+	CreatedAt  time.Time
+	LastSeenAt time.Time
+	// ExpiresAt is pushed forward by heartbeats, never past HardExpiresAt.
+	ExpiresAt time.Time
+	// HardExpiresAt is set by the first authentication and inherited by reissues.
+	HardExpiresAt time.Time
+}
+
+// EndReason says why a session ended before it expired; the terminal is told which.
+type EndReason string
+
+// End reasons.
+const (
+	// EndKicked is a session displaced by a newer login or ended by an administrator.
+	EndKicked EndReason = "kicked"
+	// EndRevoked is a session ended because what it stood on was withdrawn, such as its version.
+	EndRevoked EndReason = "revoked"
+)
+
+// ErrNotFound is a session the store does not hold: never created, expired or removed.
+var ErrNotFound = errors.New("terminal session not found")
+
+// EndedError is a session that was ended early; it is reported until the session would have
+// expired on its own, so the terminal learns why instead of just seeing it gone.
+type EndedError struct {
+	Reason EndReason
+}
+
+func (e *EndedError) Error() string {
+	return "terminal session ended: " + string(e.Reason)
+}
+
+// Match selects sessions. Empty fields match everything; a nil AppIDs matches every line, and
+// an empty non-nil AppIDs matches none.
+type Match struct {
+	AppIDs    []string
+	EndUserID string
+	VersionID string
+	ChainID   string
+}
+
+// Store keeps terminal sessions.
+type Store interface {
+	// Create stores a session. It first removes any session of the same chain, then, when quota
+	// is above zero and the identity already has quota sessions, ends the oldest ones as kicked.
+	// It returns the sessions it ended or removed.
+	Create(session Session, quota int, now time.Time) ([]Session, error)
+	// Get returns a live session, ErrNotFound, or *EndedError.
+	Get(sessionID string, now time.Time) (Session, error)
+	// Touch records a heartbeat: LastSeenAt becomes now and ExpiresAt now plus ttl, capped at
+	// HardExpiresAt.
+	Touch(sessionID string, now time.Time, ttl time.Duration) (Session, error)
+	// NextSeq allocates the next server-to-client sequence number of a session.
+	NextSeq(sessionID string) (uint64, error)
+	// End ends the matching live sessions for reason and returns how many it ended.
+	End(match Match, reason EndReason, now time.Time) int
+	// EndOne ends one live session for reason and reports whether it existed.
+	EndOne(sessionID string, reason EndReason, now time.Time) bool
+	// Remove drops the matching sessions and their end records without a trace, for data that is
+	// being erased.
+	Remove(match Match) int
+	// List returns copies of the matching live sessions.
+	List(match Match, now time.Time) []Session
+	// Sweep drops expired sessions and end records.
+	Sweep(now time.Time) int
+}

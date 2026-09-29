@@ -28,6 +28,7 @@ func agentDashboardProvinces(f agentScopeFixture) map[string]string {
 func seedAgentDashboard(t *testing.T, db *gorm.DB, f agentScopeFixture) {
 	t.Helper()
 	regions := map[string]string{}
+	sessionStore := useSessionStore(t)
 	i := 0
 	for id, province := range agentDashboardProvinces(f) {
 		i++
@@ -38,10 +39,10 @@ func seedAgentDashboard(t *testing.T, db *gorm.DB, f agentScopeFixture) {
 		ip := fmt.Sprintf("192.0.2.%d", i)
 		regions[ip] = "中国|" + province + "|城市|电信|CN"
 		require.NoError(t, db.Model(&models.EndUser{}).Where("end_user_id = ?", id).Update("last_seen_at", agentDashboardNow.Add(-time.Minute)).Error)
-		require.NoError(t, db.Create(&models.Session{
-			SessionID: "session-" + id, AppID: appID, UserID: id, SessionToken: "token-" + id,
+		seedTerminalSessions(t, sessionStore, models.Session{
+			SessionID: "session-" + id, AppID: appID, UserID: id,
 			Status: models.SessionStatusOnline, LastHeartbeatAt: agentDashboardNow.Add(-time.Minute),
-		}).Error)
+		})
 		require.NoError(t, db.Create(&models.LoginLog{AppID: appID, UserID: id, IP: ip, CreatedAt: agentDashboardNow.Add(-10 * time.Minute)}).Error)
 	}
 

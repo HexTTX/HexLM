@@ -103,9 +103,7 @@ func TestListAppsHandlerReturnsOnlyAuthorizedAppsAndAgentStatistics(t *testing.T
 		{SessionID: "session-authorized", AppID: "app-authorized", UserID: "user-authorized", SessionToken: "authorized", Status: models.SessionStatusOnline, LastHeartbeatAt: now.Add(-time.Minute)},
 		{SessionID: "session-other-agent", AppID: "app-authorized", UserID: "user-other-agent", SessionToken: "other-agent", Status: models.SessionStatusOnline, LastHeartbeatAt: now.Add(-time.Minute)},
 	}
-	for _, session := range sessions {
-		require.NoError(t, db.Create(&session).Error)
-	}
+	seedTerminalSessions(t, sessions...)
 
 	result, err := listAppsTool().call(context.Background(), Principal{
 		OwnerType:        models.MCPTokenOwnerTypeAgent,
