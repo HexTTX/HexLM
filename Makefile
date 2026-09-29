@@ -1,4 +1,4 @@
-.PHONY: build build-dev build-release build-linux build-windows build-darwin build-all clean frontend test test-backend test-frontend test-release-facts test-coverage test-all lint-api-boundaries release-preflight run
+.PHONY: build build-dev build-release build-linux build-windows build-darwin build-all clean frontend test test-backend test-frontend test-release-facts test-coverage test-all lint-api-boundaries release-preflight run proto
 
 VERSION ?= $(shell powershell -NoProfile -Command "$$m = Select-String -Path 'api/system_about.go' -Pattern 'Version\s+=' | Select-Object -First 1; if ($$m) { ($$m.Line -split '\"')[1] }")
 BUILD_DATE := $(shell powershell -NoProfile -Command "Get-Date -Format yyyy-MM-dd")
@@ -44,6 +44,10 @@ test: test-backend
 
 lint-api-boundaries:
 	golangci-lint run --enable-only depguard ./api/...
+
+# Regenerates the terminal payload code; needs protoc and protoc-gen-go on PATH.
+proto:
+	protoc --proto_path=proto --go_out=. --go_opt=module=hexlm proto/hexlm/term/v1/term.proto
 
 test-coverage: frontend
 	go test -coverprofile=coverage.out ./...

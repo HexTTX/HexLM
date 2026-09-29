@@ -1,0 +1,273 @@
+// Payloads carried inside terminal frames. The frame header is not Protobuf;
+// it is encoded by internal/termwire. Field numbers are fixed once published:
+// a removed field keeps its number reserved and the number is never reused.
+syntax = "proto3";
+
+package hexlm.term.v1;
+
+option go_package = "hexlm/proto/hexlm/term/v1;termv1";
+
+// Status is the one-byte outcome in every response header. The values copy
+// the status code table of the terminal protocol contract, which stays the
+// authority; SDKs generate their constants from this enum. A client treats a
+// value it does not know by the range it falls in: 1-19 frame protocol,
+// 20-39 authentication and session, 40-59 business, 60-79 rate and risk,
+// anything else as 255.
+enum Status {
+  STATUS_SUCCESS = 0;
+
+  STATUS_MAGIC_MISMATCH = 1;
+  STATUS_VER_UNSUPPORTED = 2;
+  STATUS_SIZE_EXCEEDED = 3;
+
+  STATUS_VERSION_REVOKED = 20;
+  STATUS_TENANT_GATE_CLOSED = 21;
+  STATUS_SESSION_EXPIRED = 22;
+  STATUS_REISSUE_KEY_INVALID = 23;
+  STATUS_SEAT_UNASSIGNED = 24;
+  STATUS_CHAIN_CAP_REACHED = 25;
+  STATUS_SEAT_POOL_FULL = 26;
+  STATUS_AUTH_PENDING = 27;
+  STATUS_AUTH_EXPIRED = 28;
+  STATUS_SESSION_KICKED = 29;
+  STATUS_DEVICE_QUOTA_FULL = 30;
+  STATUS_IDP_UNREACHABLE = 31;
+  STATUS_SIGNUP_CLOSED = 32;
+  STATUS_AUTH_FAILED = 33;
+  STATUS_VERSION_UNKNOWN = 34;
+  STATUS_CERT_PIN_REFUSED = 35;
+  // STATUS_VERIFY_CODE_SENT accepts a verification code request; it is not a failure.
+  STATUS_VERIFY_CODE_SENT = 36;
+
+  STATUS_SUBJECT_TAKEN = 40;
+  STATUS_LAST_KEY_LOCKED = 41;
+  STATUS_REDEEM_INVALID = 42;
+  STATUS_COIN_NOT_ENOUGH = 43;
+  STATUS_SHARED_CRED_LOCKED = 44;
+  STATUS_AMOUNT_INVALID = 45;
+  STATUS_OP_ID_CONFLICT = 46;
+  STATUS_PASSWORD_REJECTED = 47;
+  STATUS_STORAGE_QUOTA_FULL = 48;
+  STATUS_DATA_SIZE_EXCEEDED = 49;
+  STATUS_RESOURCE_NOT_FOUND = 50;
+  STATUS_FUNC_TICKET_REFUSED = 51;
+  STATUS_APPEAL_NOT_ALLOWED = 52;
+  STATUS_FEATURE_LOCKED = 53;
+  STATUS_ITEM_UNAVAILABLE = 54;
+  STATUS_PAY_UNAVAILABLE = 55;
+  STATUS_VERIFY_CODE_INVALID = 56;
+
+  STATUS_SRC_GATE_THROTTLED = 60;
+  STATUS_BOOTSTRAP_ADMIT_FULL = 61;
+  STATUS_MANUAL_HOLD_FROZEN = 62;
+  STATUS_AUTH_THROTTLED = 63;
+  STATUS_RATE_LIMITED = 64;
+  STATUS_TEMPORARILY_UNAVAILABLE = 65;
+  STATUS_HUMAN_CHECK_FAILED = 66;
+
+  STATUS_INTERNAL_ERROR = 255;
+}
+
+// AcctIntent says what an Account identity asks for. The zero value is a
+// plain sign-in, so a client that never sets it keeps signing in.
+enum AcctIntent {
+  ACCT_INTENT_LOGIN = 0;
+  // ACCT_INTENT_SIGNUP_CODE asks for a sign-up code; it carries human_proof and no password.
+  ACCT_INTENT_SIGNUP_CODE = 1;
+  // ACCT_INTENT_SIGNUP carries the code and the new password.
+  ACCT_INTENT_SIGNUP = 2;
+  // ACCT_INTENT_RECOVER_CODE asks for a password recovery code, the same way as a sign-up code.
+  ACCT_INTENT_RECOVER_CODE = 3;
+  // ACCT_INTENT_RECOVER carries the code and the new password.
+  ACCT_INTENT_RECOVER = 4;
+}
+
+// AccountIdentity signs in with a user name and a password on one device.
+// Sign-up and password recovery use the same shape; see AcctIntent.
+message AccountIdentity {
+  // user_name is an email address or a phone number and doubles as the login name.
+  string user_name = 1;
+  string user_pass = 2;
+  string device_id = 3;
+  AcctIntent acct_intent = 4;
+  string verify_code = 5;
+  // human_proof is the pass ticket of the human check, required when asking for a code.
+  string human_proof = 6;
+}
+
+// OneCardIdentity signs in with a card number on one device.
+message OneCardIdentity {
+  string card_number = 1;
+  string device_id = 2;
+}
+
+// HardKeyIdentity signs in with a hardware key. The key is the device, so
+// there is no device_id.
+message HardKeyIdentity {
+  string dog_id = 1;
+  // dog_sig signs inner_nonce (16 bytes), reply_pub (32 bytes) and the frame
+  // timestamp (8 bytes, big-endian) concatenated in that order.
+  bytes dog_sig = 2;
+  string dog_key_ver = 3;
+}
+
+// OAuthIdentity signs in through a third-party provider. auth_ticket is empty
+// on the request that starts the flow and carries the issued ticket on every
+// request that polls for its outcome.
+message OAuthIdentity {
+  string provider_id = 1;
+  string auth_ticket = 2;
+  string device_id = 3;
+}
+
+// IdentityPlain is the plaintext sealed into FirstAuthReq.identity_cipher.
+message IdentityPlain {
+  oneof mode {
+    AccountIdentity account = 1;
+    OneCardIdentity one_card = 2;
+    HardKeyIdentity hard_key = 3;
+    OAuthIdentity oauth = 4;
+  }
+  // inner_nonce must equal the 16-byte nonce of the frame header.
+  bytes inner_nonce = 5;
+  // reply_pub is a one-time X25519 public key (32 bytes) generated for this
+  // request; the response key envelope is sealed to it.
+  bytes reply_pub = 6;
+  // rebind_code is only read for Account and OneCard identities.
+  string rebind_code = 7;
+  // observed_pin is the server certificate fingerprint the client saw, sent
+  // only when it did not match the expected one. Empty means nothing was
+  // reported, not that the check passed.
+  string observed_pin = 8;
+}
+
+// FirstAuthReq is the payload of a first authentication frame (BOOT=1 REIS=0).
+message FirstAuthReq {
+  string software_id = 1;
+  string version_id = 2;
+  // identity_cipher is the 32-byte HPKE enc followed by the sealed IdentityPlain.
+  bytes identity_cipher = 3;
+}
+
+// ReissueReq is the payload of a reissue frame (BOOT=1 REIS=1).
+message ReissueReq {
+  string software_id = 1;
+  string version_id = 2;
+  string reissue_key_id = 3;
+  // nonce_cipher seals the 16-byte frame nonce under the reissue request key.
+  bytes nonce_cipher = 4;
+}
+
+// HeartbeatReq is the payload of a heartbeat frame (BOOT=0 PING=1).
+message HeartbeatReq {
+  string session_id = 1;
+}
+
+// DailyReq is the payload of a daily request frame (BOOT=0 PING=0).
+message DailyReq {
+  string session_id = 1;
+  // cipher seals the request content under the client-to-server key.
+  bytes cipher = 2;
+}
+
+// FirstAuthResp is the payload of a successful first authentication response.
+// A successful reissue response uses the same message; only the sealing of
+// key_envelope differs.
+message FirstAuthResp {
+  // sig is the 64-byte Ed25519 signature of the version key over the response
+  // header without its Signature, followed by the received payload bytes with
+  // this field removed. It must stay field 1: verifiers cut it out by number.
+  bytes sig = 1;
+  // key_envelope seals a KeyEnvelopePlain.
+  bytes key_envelope = 2;
+  string latest_version_id = 3;
+  string download_url = 4;
+  bytes manifest = 5;
+}
+
+// KeyEnvelopePlain is the session material inside FirstAuthResp.key_envelope.
+message KeyEnvelopePlain {
+  bytes sign_key = 1;
+  bytes session_key = 2;
+  string session_id = 3;
+  string new_reissue_key_id = 4;
+  bytes new_reissue_key = 5;
+  RightsSnapshot rights_snapshot = 6;
+  bool promo_opt_out = 7;
+}
+
+// TimeTier is a TIME entitlement tier, numbered from lowest to highest.
+enum TimeTier {
+  TIME_TIER_UNSPECIFIED = 0;
+  TIME_TIER_CUSTOM = 1;
+  TIME_TIER_DAYS = 2;
+  TIME_TIER_WEEK = 3;
+  TIME_TIER_MONTH = 4;
+  TIME_TIER_SEASON = 5;
+  TIME_TIER_YEAR = 6;
+  TIME_TIER_LIFE = 7;
+}
+
+// RightsSnapshot shows the current entitlement. It is for display only and
+// never decides access.
+message RightsSnapshot {
+  optional TimeTier active_tier = 1;
+  // expires_at is Unix milliseconds.
+  optional uint64 expires_at = 2;
+  optional int64 coin_balance = 3;
+  optional int32 level = 4;
+  optional int64 level_points = 5;
+  optional int64 next_level_gap = 6;
+  repeated string feat_codes = 7;
+}
+
+// HeartbeatResp is the payload of a successful heartbeat response.
+message HeartbeatResp {
+  // hint_flag is nonzero while the identity has pending messages not yet acknowledged.
+  uint32 hint_flag = 1;
+}
+
+// DailyResp is the payload of a successful daily response.
+message DailyResp {
+  // cipher seals the response content under the server-to-client key.
+  bytes cipher = 1;
+}
+
+// MsgPriority separates messages a person must see from marketing they can opt out of.
+enum MsgPriority {
+  MSG_PRIORITY_UNSPECIFIED = 0;
+  MSG_PRIORITY_MANDATORY = 1;
+  MSG_PRIORITY_PROMO = 2;
+}
+
+// PendingMsg is an in-client message waiting to be shown.
+message PendingMsg {
+  string msg_id = 1;
+  // style_id picks a style preset shipped with the SDK; 0 is plain text and
+  // an unknown value renders as 0.
+  uint32 style_id = 2;
+  string content = 3;
+  MsgPriority priority = 4;
+  // record_id names the enforcement a notice is about, for an appeal.
+  string record_id = 5;
+}
+
+// RejectPayload is the plaintext payload of a response whose status is not 0.
+// It is neither signed nor MAC'd, so every field is advisory.
+message RejectPayload {
+  // retry_after is the suggested retry moment in Unix milliseconds, not a duration.
+  uint64 retry_after = 1;
+  // The next three are set with STATUS_VERSION_REVOKED.
+  string latest_version_id = 2;
+  string download_url = 3;
+  bytes manifest = 4;
+  // The next six are set with STATUS_AUTH_PENDING.
+  string issuer = 5;
+  string app_id = 6;
+  string auth_ticket = 7;
+  string state = 8;
+  string nonce = 9;
+  string code_challenge = 10;
+  // agreement_url may come with STATUS_AUTH_PENDING and STATUS_VERIFY_CODE_SENT.
+  string agreement_url = 11;
+}
