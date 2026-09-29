@@ -252,7 +252,8 @@ func storageKey() ([]byte, error) {
 	return append([]byte(nil), secrets.StorageKey...), nil
 }
 
-// passwordPepper returns a copy of the pepper mixed into password hashes and contact digests.
+/// passwordPepper returns a copy of the pepper mixed into password hashes, contact digests and
+// device fingerprints.
 func passwordPepper() ([]byte, error) {
 	secrets, err := currentServerSecrets()
 	if err != nil {

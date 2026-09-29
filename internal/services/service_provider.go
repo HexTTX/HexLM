@@ -122,6 +122,11 @@ func (p Provider) Identity() *IdentityService {
 	return NewIdentityService(p.DB())
 }
 
+// DeviceChain creates a device chain service with the provider DB.
+func (p Provider) DeviceChain() *DeviceChainService {
+	return NewDeviceChainService(p.DB())
+}
+
 // Enforcement creates an enforcement service with the provider DB.
 func (p Provider) Enforcement() *EnforcementService {
 	return NewEnforcementService(p.DB())

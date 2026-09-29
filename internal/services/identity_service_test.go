@@ -20,6 +20,7 @@ var identityTestNow = time.Date(2026, 9, 1, 12, 0, 0, 0, time.UTC)
 
 var identityTestModels = []any{
 	&models.EndUser{}, &models.Credential{}, &models.Entitlement{}, &models.EnforcementRecord{}, &models.RedeemCode{}, &models.CoinSpend{},
+	&models.Device{}, &models.ReissueCredential{},
 }
 
 func setupIdentityServiceTestDB(t *testing.T) *gorm.DB {

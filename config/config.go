@@ -278,6 +278,12 @@ type TerminalSessionConfig struct {
 	// HeartbeatInterval is how often a terminal sends a keepalive, in seconds. A session with no
 	// heartbeat for twice this long counts as offline. 0 uses the default.
 	HeartbeatInterval int `yaml:"heartbeat_interval"`
+	// ReissueTTL is how long a device chain lasts before the terminal must authenticate from
+	// scratch again, in seconds, for lines that do not set their own. 0 uses the default.
+	ReissueTTL int `yaml:"reissue_ttl"`
+	// TTLJitterPercent spreads session, chain and hard expiries by a random 0 to N percent, so
+	// sessions opened together after a cold start do not fall due together. 0 uses the default.
+	TTLJitterPercent int `yaml:"ttl_jitter_percent"`
 }
 
 // AdminConfig 管理员初始配置（首次安装时使用）
@@ -870,9 +876,13 @@ func DefaultConfig() *Config {
 		StorePayment: StorePaymentConfig{
 			RedeemTTLPaidDays: DefaultRedeemTTLPaidDays, RedeemTTLTrialDays: DefaultRedeemTTLTrialDays,
 		},
-		TerminalSession: TerminalSessionConfig{HeartbeatInterval: DefaultTerminalHeartbeatIntervalSeconds},
-		Alert:           AlertConfig{Enabled: false, WebhookURL: "", Source: "hexlm", DedupWindow: 900, SendTimeout: 5},
-		Queue:           QueueConfig{Driver: "memory", Workers: 5, Size: 100},
+		TerminalSession: TerminalSessionConfig{
+			HeartbeatInterval: DefaultTerminalHeartbeatIntervalSeconds,
+			ReissueTTL:        DefaultTerminalReissueTTLSeconds,
+			TTLJitterPercent:  DefaultTerminalTTLJitterPercent,
+		},
+		Alert: AlertConfig{Enabled: false, WebhookURL: "", Source: "hexlm", DedupWindow: 900, SendTimeout: 5},
+		Queue: QueueConfig{Driver: "memory", Workers: 5, Size: 100},
 	}
 }
 
@@ -1249,6 +1259,40 @@ func GetTerminalHeartbeatInterval() time.Duration {
 		}
 	}
 	return time.Duration(seconds) * time.Second
+}
+
+// Terminal device chain lifetime bounds, in seconds; a line may override the default within them.
+const (
+	DefaultTerminalReissueTTLSeconds = 30 * 24 * 3600
+	MinTerminalReissueTTLSeconds     = 3600
+	MaxTerminalReissueTTLSeconds     = 365 * 24 * 3600
+)
+
+// GetTerminalReissueTTL returns the platform default lifetime of a terminal device chain.
+func GetTerminalReissueTTL() time.Duration {
+	seconds := DefaultTerminalReissueTTLSeconds
+	if ConfigData != nil {
+		if configured := ConfigData.TerminalSession.ReissueTTL; configured >= MinTerminalReissueTTLSeconds && configured <= MaxTerminalReissueTTLSeconds {
+			seconds = configured
+		}
+	}
+	return time.Duration(seconds) * time.Second
+}
+
+// Terminal expiry jitter bounds, in percent of the lifetime.
+const (
+	DefaultTerminalTTLJitterPercent = 10
+	maxTerminalTTLJitterPercent     = 50
+)
+
+// GetTerminalTTLJitterPercent returns the largest random share added to terminal expiries.
+func GetTerminalTTLJitterPercent() int {
+	if ConfigData != nil {
+		if configured := ConfigData.TerminalSession.TTLJitterPercent; configured >= 1 && configured <= maxTerminalTTLJitterPercent {
+			return configured
+		}
+	}
+	return DefaultTerminalTTLJitterPercent
 }
 
 // GetRedeemTTL returns how long a newly issued card stays redeemable.

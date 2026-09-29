@@ -199,3 +199,31 @@ func TestTerminalHeartbeatIntervalFallsBackOutsideItsBounds(t *testing.T) {
 		}
 	}
 }
+
+func TestTerminalReissueTTLAndJitterFallBackOutsideTheirBounds(t *testing.T) {
+	preserveConfigGlobals(t)
+	ConfigData = nil
+	if GetTerminalReissueTTL() != DefaultTerminalReissueTTLSeconds*time.Second || GetTerminalTTLJitterPercent() != DefaultTerminalTTLJitterPercent {
+		t.Fatal("defaults without a configuration")
+	}
+
+	ConfigData = DefaultConfig()
+	ConfigData.TerminalSession.ReissueTTL = 7 * 24 * 3600
+	ConfigData.TerminalSession.TTLJitterPercent = 25
+	if GetTerminalReissueTTL() != 7*24*time.Hour || GetTerminalTTLJitterPercent() != 25 {
+		t.Fatal("configured values are not used")
+	}
+
+	for _, invalid := range []int{0, -1, MinTerminalReissueTTLSeconds - 1, MaxTerminalReissueTTLSeconds + 1} {
+		ConfigData.TerminalSession.ReissueTTL = invalid
+		if GetTerminalReissueTTL() != DefaultTerminalReissueTTLSeconds*time.Second {
+			t.Fatalf("reissue TTL %d does not fall back to the default", invalid)
+		}
+	}
+	for _, invalid := range []int{0, -5, maxTerminalTTLJitterPercent + 1} {
+		ConfigData.TerminalSession.TTLJitterPercent = invalid
+		if GetTerminalTTLJitterPercent() != DefaultTerminalTTLJitterPercent {
+			t.Fatalf("jitter %d does not fall back to the default", invalid)
+		}
+	}
+}

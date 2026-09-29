@@ -33,6 +33,7 @@ func setupEndUserAPITest(t *testing.T) *gorm.DB {
 	require.NoError(t, db.AutoMigrate(
 		&models.App{}, &models.EndUser{}, &models.Credential{}, &models.Entitlement{}, &models.EnforcementRecord{},
 		&models.RedeemCode{}, &models.CoinSpend{}, &models.Order{}, &models.Session{}, &models.LoginLog{}, &models.OperationLog{},
+		&models.Device{}, &models.ReissueCredential{},
 	))
 	core.DB = db
 	t.Cleanup(func() {
