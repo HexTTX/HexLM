@@ -84,21 +84,6 @@ func TestAppManagementHandlersListSortInfoUpdateAndSecrets(t *testing.T) {
 	})
 	require.Equal(t, http.StatusOK, response.Code)
 	require.Contains(t, response.Body.String(), "未检测到配置变更")
-	response = invokeJSONHandler(t, UpdateAppInfo, http.MethodPatch, "/api/v1/apps/"+appID, map[string]any{"encryption_mode": "stone"}, func(c *gin.Context, req *http.Request) {
-		withOwner(c, req)
-		c.Params = gin.Params{{Key: "id", Value: appID}}
-	})
-	require.Equal(t, http.StatusBadRequest, response.Code)
-	require.Contains(t, response.Body.String(), "不支持的加密模式")
-
-	response = invokeJSONHandler(t, GetAppSecrets, http.MethodGet, "/api/v1/apps/"+appID+"/secrets", nil, func(c *gin.Context, req *http.Request) {
-		withOwner(c, req)
-		c.Params = gin.Params{{Key: "id", Value: appID}}
-	})
-	require.Equal(t, http.StatusOK, response.Code)
-	require.Empty(t, decodeJSONBody(t, response)["secret_key"])
-	var log models.OperationLog
-	require.NoError(t, db.Where("module = ? AND action = ?", "app", "get_secrets").First(&log).Error)
 }
 
 func TestAppManagementHandlersRejectMissingOwnershipAndInvalidSort(t *testing.T) {
@@ -110,9 +95,4 @@ func TestAppManagementHandlersRejectMissingOwnershipAndInvalidSort(t *testing.T)
 		c.Params = gin.Params{{Key: "id", Value: "missing"}}
 	})
 	require.Equal(t, http.StatusUnauthorized, response.Code)
-	response = invokeJSONHandler(t, GetAppSecrets, http.MethodGet, "/api/v1/apps/missing/secrets", nil, func(c *gin.Context, _ *http.Request) {
-		c.Set("user_id", "missing-owner")
-		c.Params = gin.Params{{Key: "id", Value: "missing"}}
-	})
-	require.Equal(t, http.StatusNotFound, response.Code)
 }

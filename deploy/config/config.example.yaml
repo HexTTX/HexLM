@@ -118,7 +118,6 @@ app:
     environment: production
     id_prefix: Hex
     defaults:
-        encryption_mode: lightweight
         login_mode: account,card
         billing_mode: time
         status: active

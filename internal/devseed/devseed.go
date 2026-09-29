@@ -153,16 +153,13 @@ func (s *seeder) loadOwner() error {
 func (s *seeder) createLine(name, description, billingMode, loginMode string, products []services.AdminProductCreateInput) (*line, error) {
 	app := models.App{
 		Name: name, Description: description, AppID: kit.GenerateAppID(), UserID: s.owner.UserID,
-		EncryptionMode: "lightweight", Status: "active", LoginMode: loginMode, BillingMode: billingMode,
+		Status: "active", LoginMode: loginMode, BillingMode: billingMode,
 		MarketEnabled: true, PromotionEnabled: true, AgentEnabled: true, CloudEnabled: true,
 		OAuthSignup: models.OAuthSignupBindOnly,
 	}
 	if loginModeHasHardkey(loginMode) {
 		// Hardware-key lines get the default offline grace, as the line page gives them.
 		app.GraceWindowSeconds = 3 * 86400
-	}
-	if err := services.GenerateAppKeys(&app); err != nil {
-		return nil, fmt.Errorf("generate keys of %s: %w", name, err)
 	}
 	if err := services.NewAdminAppService(s.db).CreateApp(&app); err != nil {
 		return nil, fmt.Errorf("create line %s: %w", name, err)

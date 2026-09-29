@@ -43,7 +43,6 @@ func RegisterAdminRoutes(adminAPI *gin.RouterGroup) {
 		system.GET("/security", api.GetSecurityCenterStatus)
 		system.PUT("/security", middleware.GlobalRateLimitMiddleware(5*time.Second, 5), api.UpdateSecurityCenter)
 		system.POST("/security/jwt", middleware.GlobalRateLimitMiddleware(10*time.Second, 3), api.ExecuteJWTAction)
-		system.POST("/security/app-keys/reencrypt", middleware.GlobalRateLimitMiddleware(30*time.Second, 2), api.ExecuteAppKeyReencryption)
 		system.GET("/changelog", api.GetSystemChangelog)
 		system.POST("/changelog", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.CreateChangelog)
 		system.DELETE("/changelog/:id", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.DeleteChangelog)

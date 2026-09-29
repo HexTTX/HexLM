@@ -75,10 +75,7 @@ const appInfoScrollbarAlignment = useScrollbarContentAlignment();
 
 // Types & State
 interface AppConfig {
-    name: string; description: string; encryption_mode: string; secret_key: string;
-    obfuscation_key: string; // 混淆模式独立密钥
-    x25519_public_key: string; // X25519 公钥（高效/混淆模式）
-    mlkem_public_key: string; ed_public_key: string; login_mode: string; billing_mode: string;
+    name: string; description: string; login_mode: string; billing_mode: string;
     market_enabled: boolean; app_id: string; shop_key?: string; updated_at: string;
     // 商城扩展配置
     market_allow_refund: boolean;  // 允许退款
@@ -691,11 +688,6 @@ const fetchAppInfo = async () => {
         app.value = res.data;
         shopAliasDraft.value = res.data.shop_key || '';
         Object.assign(form, res.data);
-        // 密钥不再返回，需要验证后才能获取
-        form.secret_key = '';
-        form.obfuscation_key = '';
-        form.mlkem_public_key = '';
-        form.ed_public_key = '';
         showSecret.value = false;
         void loadDeviceSession(id);
         void loadLinePolicies(id);
@@ -749,7 +741,7 @@ const hasChanges = () => {
 
     // 需要比较的字段列表
     const fieldsToCompare: (keyof AppConfig)[] = [
-        'name', 'description', 'encryption_mode', 'login_mode', 'billing_mode', 'market_enabled',
+        'name', 'description', 'login_mode', 'billing_mode', 'market_enabled',
         'market_allow_refund', 'promotion_enabled', 'agent_enabled', 'cloud_enabled', 'enterprise_enabled', 'risk_level'
     ];
 

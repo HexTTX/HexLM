@@ -84,7 +84,6 @@ func TestAdminRoutesRejectMissingAndCrossRoleCredentialsBeforeHandlers(t *testin
 		{name: "create payment channel", method: http.MethodPost, path: "/api/v1/payment/channels"},
 		{name: "agent recharge", method: http.MethodPost, path: "/api/v1/agents/agent-1/recharge"},
 		{name: "system security update", method: http.MethodPut, path: "/api/v1/system/security"},
-		{name: "app key reencrypt", method: http.MethodPost, path: "/api/v1/system/security/app-keys/reencrypt"},
 	} {
 		t.Run(tc.name+"/missing token", func(t *testing.T) {
 			rec := performRouteBoundaryRequest(router, tc.method, tc.path, "")

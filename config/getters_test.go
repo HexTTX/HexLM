@@ -34,7 +34,7 @@ func TestConfiguredGettersExposeRuntimeValues(t *testing.T) {
 	ConfigData.Security.HSTS.MaxAge = 42
 	ConfigData.App = AppConfig{
 		Name: "Runtime", Version: "9.1.0", Environment: "staging", PublicBaseURL: " https://example.test/// ", IDPrefix: "Run",
-		Defaults: AppDefaults{EncryptionMode: "static", LoginMode: "card", BillingMode: "points", Status: "suspended", MarketEnabled: false, MarketAllowRefund: true, PromotionEnabled: false, AgentEnabled: false, CloudEnabled: false},
+		Defaults: AppDefaults{LoginMode: "card", BillingMode: "points", Status: "suspended", MarketEnabled: false, MarketAllowRefund: true, PromotionEnabled: false, AgentEnabled: false, CloudEnabled: false},
 	}
 	ConfigData.Admin = AdminConfig{Username: "admin", Password: "secret", Email: "admin@example.test"}
 	ConfigData.Alert = AlertConfig{Enabled: true, WebhookURL: "https://hooks.example.test", Source: "ops", DedupWindow: 31, SendTimeout: 6}
@@ -103,7 +103,7 @@ func assertLoggingAndPathGetters(t *testing.T, configDir string) {
 	if IsLoggingEnabled() || GetLoggingLevel() != "debug" || GetSlowRequestThreshold() != 250*time.Millisecond || GetLogMaxSize() != 12 || GetLogMaxBackups() != 4 || GetLogMaxAge() != 8 || GetLogCompress() || GetLogDir() != filepath.Join(configDir, "runtime-logs") {
 		t.Fatal("logging getters did not expose configured values")
 	}
-	if GetDataDir() != filepath.Join(configDir, "data") || GetPublicKeyPath() != filepath.Join(configDir, "data", "hexlm_public.pem") || GetPrivateKeyPath() != filepath.Join(configDir, "data", "hexlm_private.pem") || GetKeyBackupDir() != filepath.Join(configDir, "data", "backups", "keys") || GetWebDir() != filepath.Join(configDir, "web") || GetVersionUploadDir() != filepath.Join(configDir, "uploads", "versions") {
+	if GetDataDir() != filepath.Join(configDir, "data") || GetWebDir() != filepath.Join(configDir, "web") || GetVersionUploadDir() != filepath.Join(configDir, "uploads", "versions") {
 		t.Fatal("runtime path getters did not resolve relative paths")
 	}
 }
@@ -116,7 +116,7 @@ func assertWebAndApplicationGetters(t *testing.T) {
 	if GetAppName() != "Runtime" || GetAppVersion() != "9.1.0" || GetAppEnvironment() != "staging" || GetAppPublicBaseURL() != "https://example.test" || GetAppIDPrefix() != "Run" {
 		t.Fatal("application getters did not expose configured values")
 	}
-	if GetAppDefaultEncryptionMode() != "static" || GetAppDefaultLoginMode() != "card" || GetAppDefaultBillingMode() != "points" || GetAppDefaultStatus() != "suspended" || GetAppDefaultMarketEnabled() || !GetAppDefaultMarketAllowRefund() || GetAppDefaultPromotionEnabled() || GetAppDefaultAgentEnabled() || GetAppDefaultCloudEnabled() {
+	if GetAppDefaultLoginMode() != "card" || GetAppDefaultBillingMode() != "points" || GetAppDefaultStatus() != "suspended" || GetAppDefaultMarketEnabled() || !GetAppDefaultMarketAllowRefund() || GetAppDefaultPromotionEnabled() || GetAppDefaultAgentEnabled() || GetAppDefaultCloudEnabled() {
 		t.Fatal("application defaults getters did not expose configured values")
 	}
 }

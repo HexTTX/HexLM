@@ -93,20 +93,18 @@ func setupCompensationAnnouncementTestEnv(t *testing.T) *compensationAnnouncemen
 	require.NoError(t, db.Create(&admin).Error)
 
 	app := models.App{
-		AppID:          "app-001",
-		UserID:         admin.UserID,
-		Name:           "Test App",
-		Status:         "active",
-		EncryptionMode: "plain",
+		AppID:  "app-001",
+		UserID: admin.UserID,
+		Name:   "Test App",
+		Status: "active",
 	}
 	require.NoError(t, db.Create(&app).Error)
 
 	otherApp := models.App{
-		AppID:          "app-002",
-		UserID:         admin.UserID,
-		Name:           "Test App 2",
-		Status:         "active",
-		EncryptionMode: "plain",
+		AppID:  "app-002",
+		UserID: admin.UserID,
+		Name:   "Test App 2",
+		Status: "active",
 	}
 	require.NoError(t, db.Create(&otherApp).Error)
 

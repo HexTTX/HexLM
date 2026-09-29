@@ -64,42 +64,22 @@ func setupCreateAppSecurityTest(t *testing.T) *gorm.DB {
 	return db
 }
 
-func TestCreateAppGeneratesSignKeyForEncryptedModes(t *testing.T) {
+// A new line carries no per-line client keys, so neither the stored row nor the response can leak one.
+func TestCreateAppReturnsNoClientKeys(t *testing.T) {
 	db := setupCreateAppSecurityTest(t)
 
 	resp := invokeJSONHandler(t, CreateApp, http.MethodPost, "/api/v1/apps", map[string]any{
-		"name":            "Signed App",
+		"name":            "Plain App",
 		"encryption_mode": "dynamic",
 	}, func(c *gin.Context, _ *http.Request) {
-		c.Set("user_id", "owner-create-sign")
+		c.Set("user_id", "owner-create-plain")
 	})
 
 	require.Equal(t, http.StatusOK, resp.Code)
-
-	var app models.App
-	require.NoError(t, db.Where("user_id = ?", "owner-create-sign").First(&app).Error)
-	require.NotEmpty(t, app.SignKey, "AfterFind 应能解密出请求签名密钥")
-	require.NotEmpty(t, app.SignKeyEncrypted, "数据库中应保存加密后的请求签名密钥")
-}
-
-func TestCreateAppRejectsUnsupportedEncryptionModes(t *testing.T) {
-	db := setupCreateAppSecurityTest(t)
-
-	for _, mode := range []string{"stone", "stoneage", "unsupported"} {
-		t.Run(mode, func(t *testing.T) {
-			resp := invokeJSONHandler(t, CreateApp, http.MethodPost, "/api/v1/apps", map[string]any{
-				"name":            "Rejected App",
-				"encryption_mode": mode,
-			}, func(c *gin.Context, _ *http.Request) {
-				c.Set("user_id", "owner-create-invalid-mode")
-			})
-
-			require.Equal(t, http.StatusBadRequest, resp.Code)
-			require.Contains(t, resp.Body.String(), "不支持的加密模式")
-		})
+	for _, field := range []string{"encryption_mode", "secret_key", "obfuscation_key", "x25519_public_key"} {
+		require.NotContains(t, resp.Body.String(), field)
 	}
-
 	var count int64
-	require.NoError(t, db.Model(&models.App{}).Count(&count).Error)
-	require.Zero(t, count)
+	require.NoError(t, db.Model(&models.App{}).Where("user_id = ?", "owner-create-plain").Count(&count).Error)
+	require.EqualValues(t, 1, count)
 }

@@ -67,149 +67,6 @@ func TestConcurrentGenerateAppID(t *testing.T) {
 	assert.Equal(t, totalIDs, len(uniqueIDs), "All IDs should be unique")
 }
 
-// TestConcurrentGenerateSecretKey 测试并发生成密钥
-func TestConcurrentGenerateSecretKey(t *testing.T) {
-	const goroutines = 500
-	const iterations = 50
-
-	var wg sync.WaitGroup
-	keys := make(chan string, goroutines*iterations)
-	uniqueKeys := make(map[string]bool)
-	var mu sync.Mutex
-
-	startTime := time.Now()
-
-	for i := 0; i < goroutines; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for j := 0; j < iterations; j++ {
-				key, err := GenerateSecretKey()
-				assert.NoError(t, err)
-				keys <- key
-
-				mu.Lock()
-				if uniqueKeys[key] {
-					t.Errorf("Duplicate secret key generated")
-				}
-				uniqueKeys[key] = true
-				mu.Unlock()
-			}
-		}()
-	}
-
-	wg.Wait()
-	close(keys)
-
-	duration := time.Since(startTime)
-	totalKeys := goroutines * iterations
-
-	t.Logf("Generated %d unique keys in %v (%.2f keys/ms)", totalKeys, duration, float64(totalKeys)/float64(duration.Milliseconds()))
-	assert.Equal(t, totalKeys, len(uniqueKeys), "All keys should be unique")
-}
-
-// TestConcurrentGenerateMLKEM768Keys 测试并发生成 MLKEM-768 密钥对
-func TestConcurrentGenerateMLKEM768Keys(t *testing.T) {
-	const goroutines = 100
-	const iterations = 10
-
-	var wg sync.WaitGroup
-	var successCount int64
-	var errorCount int64
-	var mu sync.Mutex
-	keyPairs := make(map[string]bool)
-
-	startTime := time.Now()
-
-	for i := 0; i < goroutines; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for j := 0; j < iterations; j++ {
-				pubKey, privKey, err := GenerateMLKEM768Keys()
-				if err != nil {
-					atomic.AddInt64(&errorCount, 1)
-					continue
-				}
-
-				atomic.AddInt64(&successCount, 1)
-
-				mu.Lock()
-				keyPair := pubKey + privKey
-				if keyPairs[keyPair] {
-					t.Errorf("Duplicate MLKEM-768 key pair generated")
-				}
-				keyPairs[keyPair] = true
-				mu.Unlock()
-			}
-		}()
-	}
-
-	wg.Wait()
-
-	duration := time.Since(startTime)
-	totalAttempts := goroutines * iterations
-
-	t.Logf("Generated %d/%d MLKEM-768 key pairs in %v (%.2f pairs/ms)",
-		successCount, totalAttempts, duration, float64(successCount)/float64(duration.Milliseconds()))
-	t.Logf("Errors: %d", errorCount)
-
-	assert.Equal(t, int64(0), errorCount, "No errors should occur")
-	assert.Equal(t, int64(totalAttempts), successCount, "All attempts should succeed")
-	assert.Equal(t, int(totalAttempts), len(keyPairs), "All key pairs should be unique")
-}
-
-// TestConcurrentGenerateEd25519Keys 测试并发生成 Ed25519 密钥对
-func TestConcurrentGenerateEd25519Keys(t *testing.T) {
-	const goroutines = 100
-	const iterations = 10
-
-	var wg sync.WaitGroup
-	var successCount int64
-	var errorCount int64
-	var mu sync.Mutex
-	keyPairs := make(map[string]bool)
-
-	startTime := time.Now()
-
-	for i := 0; i < goroutines; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for j := 0; j < iterations; j++ {
-				pubKey, privKey, err := GenerateEd25519Keys()
-				if err != nil {
-					atomic.AddInt64(&errorCount, 1)
-					continue
-				}
-
-				atomic.AddInt64(&successCount, 1)
-
-				mu.Lock()
-				keyPair := pubKey + privKey
-				if keyPairs[keyPair] {
-					t.Errorf("Duplicate Ed25519 key pair generated")
-				}
-				keyPairs[keyPair] = true
-				mu.Unlock()
-			}
-		}()
-	}
-
-	wg.Wait()
-
-	duration := time.Since(startTime)
-	totalAttempts := goroutines * iterations
-
-	t.Logf("Generated %d/%d Ed25519 key pairs in %v (%.2f pairs/ms)",
-		successCount, totalAttempts, duration, float64(successCount)/float64(duration.Milliseconds()))
-	t.Logf("Errors: %d", errorCount)
-
-	assert.Equal(t, int64(0), errorCount, "No errors should occur")
-	assert.Equal(t, int64(totalAttempts), successCount, "All attempts should succeed")
-	assert.Equal(t, int(totalAttempts), len(keyPairs), "All key pairs should be unique")
-}
-
 // TestConcurrentEncryptDecrypt 测试并发加密解密
 func TestConcurrentEncryptDecrypt(t *testing.T) {
 	const goroutines = 100
@@ -423,10 +280,6 @@ func TestConcurrentStress(t *testing.T) {
 
 func runStressOperation(id, iteration int) bool {
 	appID := GenerateAppID()
-	secretKey, err := GenerateSecretKey()
-	if err != nil {
-		return false
-	}
 	encrypted, err := EncryptKey(fmt.Sprintf("data-%d-%d", id, iteration))
 	if err != nil {
 		return false
@@ -434,7 +287,7 @@ func runStressOperation(id, iteration int) bool {
 	if _, err = DecryptKey(encrypted); err != nil {
 		return false
 	}
-	return len(appID) > 0 && len(secretKey) == 64
+	return len(appID) > 0
 }
 
 // TestConcurrentRaceCondition 测试竞态条件
@@ -465,27 +318,6 @@ func TestConcurrentRaceCondition(t *testing.T) {
 func BenchmarkGenerateAppID(b *testing.B) {
 	for i := 0; i < b.N; i++ {
 		GenerateAppID()
-	}
-}
-
-// BenchmarkGenerateSecretKey 基准测试：生成密钥
-func BenchmarkGenerateSecretKey(b *testing.B) {
-	for i := 0; i < b.N; i++ {
-		_, _ = GenerateSecretKey()
-	}
-}
-
-// BenchmarkGenerateMLKEM768Keys 基准测试：生成 MLKEM-768 密钥对
-func BenchmarkGenerateMLKEM768Keys(b *testing.B) {
-	for i := 0; i < b.N; i++ {
-		_, _, _ = GenerateMLKEM768Keys()
-	}
-}
-
-// BenchmarkGenerateEd25519Keys 基准测试：生成 Ed25519 密钥对
-func BenchmarkGenerateEd25519Keys(b *testing.B) {
-	for i := 0; i < b.N; i++ {
-		_, _, _ = GenerateEd25519Keys()
 	}
 }
 

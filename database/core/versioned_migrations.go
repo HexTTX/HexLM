@@ -92,6 +92,7 @@ const (
 	legacyIdentityTablesDropMigrationVersion                int64 = 58
 	unlimitedPointsDropMigrationVersion                     int64 = 59
 	appConfigCleanupMigrationVersion                        int64 = 60
+	appClientKeysDropMigrationVersion                       int64 = 62
 	shopProductMaximumQuantityMigrationVersion              int64 = 32
 )
 
@@ -465,10 +466,12 @@ var migrationStatementSkippers = map[int64]migrationStatementSkipper{
 	lineRiskLevelMigrationVersion:                           skipRecentMigrationStatement,
 	lineRebindSettingsMigrationVersion:                      skipRecentMigrationStatement,
 	billingModePointsMigrationVersion:                       skipRecentMigrationStatement,
+	legacyEncryptionModesMigrationVersion:                   skipRecentMigrationStatement,
 	agentGrantedCfgMigrationVersion:                         skipRecentMigrationStatement,
 	legacyIdentityTablesDropMigrationVersion:                skipRecentMigrationStatement,
 	unlimitedPointsDropMigrationVersion:                     skipRecentMigrationStatement,
 	appConfigCleanupMigrationVersion:                        skipRecentMigrationStatement,
+	appClientKeysDropMigrationVersion:                       skipRecentMigrationStatement,
 	productLegacyRestrictionRecoveryMigrationVersion:        skipRecentMigrationStatement,
 	cloudConfigReconciliationRecoveryMigrationVersion:       skipRecentMigrationStatement,
 	40: skipRecentMigrationStatement,
@@ -527,10 +530,12 @@ var recentMigrationStatementSkippers = map[int64]normalizedMigrationStatementSki
 	lineRiskLevelMigrationVersion:                           skipMigration48Statement,
 	lineRebindSettingsMigrationVersion:                      skipMigration49Statement,
 	billingModePointsMigrationVersion:                       skipMigration50Statement,
+	legacyEncryptionModesMigrationVersion:                   skipMigration54Statement,
 	agentGrantedCfgMigrationVersion:                         skipMigration56Statement,
 	legacyIdentityTablesDropMigrationVersion:                skipMigration58Statement,
 	unlimitedPointsDropMigrationVersion:                     skipMigration59Statement,
-	appConfigCleanupMigrationVersion:                        skipMigration60Statement,
+	appConfigCleanupMigrationVersion:                        skipColumnPresenceStatement,
+	appClientKeysDropMigrationVersion:                       skipColumnPresenceStatement,
 	productLegacyRestrictionRecoveryMigrationVersion:        skipMigration43Statement,
 	cloudConfigReconciliationRecoveryMigrationVersion:       skipMigration42Statement,
 	40: skipMigration40Statement,
@@ -700,6 +705,12 @@ func skipMigration58Statement(db *gorm.DB, normalized string) bool {
 	return false
 }
 
+// skipMigration54Statement skips normalizing encryption modes once 000062 has dropped the column,
+// which a new install never had.
+func skipMigration54Statement(db *gorm.DB, _ string) bool {
+	return !db.Migrator().HasTable("apps") || !db.Migrator().HasColumn("apps", "encryption_mode")
+}
+
 // skipMigration59Statement skips dropping the unlimited-points flag from a table that no longer has it.
 func skipMigration59Statement(db *gorm.DB, normalized string) bool {
 	for _, table := range []string{"products", "orders", "supply_orders"} {
@@ -710,9 +721,10 @@ func skipMigration59Statement(db *gorm.DB, normalized string) bool {
 	return false
 }
 
-// skipMigration60Statement keeps the app config clean-up idempotent: AutoMigrate adds the new
-// columns before this runs, and a new install never had the dropped ones.
-func skipMigration60Statement(db *gorm.DB, normalized string) bool {
+// skipColumnPresenceStatement keeps column additions and drops idempotent (000060, 000062):
+// AutoMigrate adds new columns before the migration runs, and a new install never had the
+// dropped ones.
+func skipColumnPresenceStatement(db *gorm.DB, normalized string) bool {
 	normalized = strings.Replace(normalized, " if not exists ", " ", 1)
 	normalized = strings.Replace(normalized, " if exists ", " ", 1)
 	fields := strings.Fields(normalized)

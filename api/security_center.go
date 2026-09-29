@@ -61,11 +61,6 @@ type JWTActionRequest struct {
 	Action string `json:"action" binding:"required,oneof=rotate invalidate"`
 }
 
-type AppKeyReencryptionRequest struct {
-	DryRun  bool `json:"dry_run"`
-	Confirm bool `json:"confirm"`
-}
-
 type UpdateSecurityCenterRequest struct {
 	Scenes                   *[]string `json:"scenes"`
 	CaptchaEnabled           *bool     `json:"captcha_enabled"`
@@ -243,32 +238,4 @@ func ExecuteJWTAction(c *gin.Context) {
 	})
 
 	c.JSON(http.StatusOK, gin.H{"message": "操作成功", "version": version})
-}
-
-func ExecuteAppKeyReencryption(c *gin.Context) {
-	var req AppKeyReencryptionRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "参数错误"})
-		return
-	}
-	if !req.DryRun && !req.Confirm {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "执行应用密钥重加密前必须先确认"})
-		return
-	}
-
-	userID, _ := getUserID(c)
-	result, err := serviceProvider().SecurityCenter().ReencryptAppKeys(services.AppKeyReencryptionRequest{
-		DryRun:    req.DryRun,
-		Confirm:   req.Confirm,
-		UserID:    userID,
-		IP:        c.ClientIP(),
-		UserAgent: c.Request.UserAgent(),
-	})
-	if err != nil {
-		kit.Logger.Error("应用密钥重加密失败", zap.Error(err))
-		c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("应用密钥重加密失败: %v", err)})
-		return
-	}
-
-	c.JSON(http.StatusOK, result)
 }

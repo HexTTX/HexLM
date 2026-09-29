@@ -232,7 +232,6 @@ type AppConfig struct {
 
 // AppDefaults 新建应用默认配置
 type AppDefaults struct {
-	EncryptionMode    string `yaml:"encryption_mode"`     // 默认加密模式
 	LoginMode         string `yaml:"login_mode"`          // 默认登录模式
 	BillingMode       string `yaml:"billing_mode"`        // 默认计费模式
 	Status            string `yaml:"status"`              // 默认状态
@@ -864,7 +863,7 @@ func DefaultConfig() *Config {
 			},
 		},
 		Preflight: PreflightConfig{Bypass: false, BypassReason: ""},
-		App:       AppConfig{Name: "HexLM", Version: "3.2.0", Environment: "production", PublicBaseURL: "", IDPrefix: "Hex", Defaults: AppDefaults{EncryptionMode: "lightweight", LoginMode: "account,card", BillingMode: "time", Status: "active", MarketEnabled: true, MarketAllowRefund: false, PromotionEnabled: true, AgentEnabled: true, CloudEnabled: true}},
+		App:       AppConfig{Name: "HexLM", Version: "3.2.0", Environment: "production", PublicBaseURL: "", IDPrefix: "Hex", Defaults: AppDefaults{LoginMode: "account,card", BillingMode: "time", Status: "active", MarketEnabled: true, MarketAllowRefund: false, PromotionEnabled: true, AgentEnabled: true, CloudEnabled: true}},
 		Password:  PasswordConfig{MinLength: 8, BcryptCost: 10, KdfMemory: DefaultKdfMemoryMiB, KdfTime: DefaultKdfTime, RequireUpper: true, RequireLower: true, RequireDigit: true, RequireSpecial: false},
 		Admin:     AdminConfig{},
 		CardIssue: CardIssueConfig{TrialCap: DefaultTrialCap},
@@ -1463,21 +1462,6 @@ func GetDataDir() string {
 	return filepath.Dir(GetDatabasePath())
 }
 
-// GetPublicKeyPath 获取公钥文件路径
-func GetPublicKeyPath() string {
-	return ResolvePath(filepath.Join("data", "hexlm_public.pem"))
-}
-
-// GetPrivateKeyPath 获取私钥文件路径
-func GetPrivateKeyPath() string {
-	return ResolvePath(filepath.Join("data", "hexlm_private.pem"))
-}
-
-// GetKeyBackupDir 获取密钥备份目录路径
-func GetKeyBackupDir() string {
-	return ResolvePath(filepath.Join("data", "backups", "keys"))
-}
-
 // GetWebDir 获取前端静态资源目录路径
 func GetWebDir() string {
 	return ResolvePath("web")
@@ -1571,18 +1555,6 @@ func GetAppIDPrefix() string {
 }
 
 // ========== 新建应用默认配置 ==========
-
-// GetAppDefaultEncryptionMode 获取默认加密模式
-// plain: 明文模式
-// lightweight: 轻量模式（XOR 混淆）
-// static: 静态模式（服务端公钥直接加密）
-// dynamic: 动态模式（X25519 ECDH + AES-128-GCM）
-func GetAppDefaultEncryptionMode() string {
-	if ConfigData != nil && ConfigData.App.Defaults.EncryptionMode != "" {
-		return ConfigData.App.Defaults.EncryptionMode
-	}
-	return "dynamic" // 默认动态模式
-}
 
 // GetAppDefaultLoginMode 获取默认登录模式
 // account: 账号密码登录

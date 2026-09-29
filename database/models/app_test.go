@@ -17,32 +17,10 @@
 package models
 
 import (
-	"path/filepath"
 	"testing"
 
-	"hexlm/config"
-
-	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/require"
-	"gorm.io/gorm"
 )
-
-func setupAppModelKeyPairStorage(t *testing.T) {
-	t.Helper()
-
-	previousConfig := config.ConfigData
-	previousPath := config.ConfigPath
-	previousConfigFileExists := config.ConfigFileExists
-	tempDir := t.TempDir()
-	config.ConfigData = config.DefaultConfig()
-	config.ConfigPath = filepath.Join(tempDir, "config.yaml")
-	config.ConfigData.Database.Path = filepath.Join(tempDir, "data", "test.db")
-	t.Cleanup(func() {
-		config.ConfigData = previousConfig
-		config.ConfigPath = previousPath
-		config.ConfigFileExists = previousConfigFileExists
-	})
-}
 
 func TestAppBeforeCreateAssignsStablePublicIdentifiers(t *testing.T) {
 	app := App{}
@@ -59,56 +37,4 @@ func TestAppBeforeCreateAssignsStablePublicIdentifiers(t *testing.T) {
 	require.NoError(t, existing.BeforeCreate(nil))
 	require.Equal(t, "app-existing", existing.AppID)
 	require.Same(t, &existingShopKey, existing.ShopKey)
-}
-
-func TestAppLifecycleEncryptsPersistedKeysAndRestoresThemOnRead(t *testing.T) {
-	setupAppModelKeyPairStorage(t)
-
-	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
-	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&App{}))
-
-	app := App{
-		UserID:           "owner-app-keys",
-		Name:             "Encrypted application",
-		SecretKey:        "secret-key",
-		ObfuscationKey:   "obfuscation-key",
-		SignKey:          "sign-key",
-		MLKEMPrivateKey:  "mlkem-private-key",
-		EdPrivateKey:     "ed-private-key",
-		X25519PrivateKey: "x25519-private-key",
-	}
-	require.NoError(t, db.Create(&app).Error)
-
-	require.Empty(t, app.SecretKey)
-	require.Empty(t, app.ObfuscationKey)
-	require.Empty(t, app.SignKey)
-	require.Empty(t, app.MLKEMPrivateKey)
-	require.Empty(t, app.EdPrivateKey)
-	require.Empty(t, app.X25519PrivateKey)
-	require.NotEmpty(t, app.EncryptedSessionKey)
-	require.NotEmpty(t, app.SecretKeyEncrypted)
-	require.NotEmpty(t, app.ObfuscationKeyEncrypted)
-	require.NotEmpty(t, app.SignKeyEncrypted)
-	require.NotEmpty(t, app.MLKEMPrivateKeyEncrypted)
-	require.NotEmpty(t, app.EdPrivateKeyEncrypted)
-	require.NotEmpty(t, app.X25519PrivateKeyEncrypted)
-
-	var persisted App
-	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).First(&persisted, "app_id = ?", app.AppID).Error)
-	require.Empty(t, persisted.SecretKey)
-	require.Empty(t, persisted.ObfuscationKey)
-	require.Empty(t, persisted.SignKey)
-	require.Empty(t, persisted.MLKEMPrivateKey)
-	require.Empty(t, persisted.EdPrivateKey)
-	require.Empty(t, persisted.X25519PrivateKey)
-
-	var restored App
-	require.NoError(t, db.First(&restored, "app_id = ?", app.AppID).Error)
-	require.Equal(t, "secret-key", restored.SecretKey)
-	require.Equal(t, "obfuscation-key", restored.ObfuscationKey)
-	require.Equal(t, "sign-key", restored.SignKey)
-	require.Equal(t, "mlkem-private-key", restored.MLKEMPrivateKey)
-	require.Equal(t, "ed-private-key", restored.EdPrivateKey)
-	require.Equal(t, "x25519-private-key", restored.X25519PrivateKey)
 }

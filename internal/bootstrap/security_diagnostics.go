@@ -46,14 +46,12 @@ const (
 	securityKeyAdminUser            = "admin_user"
 	securityKeyJWTSecret            = "jwt_secret"
 	securityKeyServerSecrets        = "server_secrets"
-	securityKeyRSAPair              = "rsa_key_pair"
 	securityKeyTLS                  = "tls"
 	securityKeyProductionMigration  = "production_migration"
 	securityKeyRedisRequired        = "redis_required"
 	securityNameAdminUser           = "管理员账号"
 	securityNameJWTSecret           = "JWT 密钥" // #nosec G101 -- configuration display label, not a credential
 	securityNameServerSecrets       = "服务端秘密"  // #nosec G101 -- configuration display label, not a credential
-	securityNameRSAPair             = "RSA 密钥对"
 	securityNameTLS                 = "HTTPS/TLS"
 	securityNameProductionMigration = "生产迁移策略"
 	securityNameRedisRequired       = "Redis 必需模式"
@@ -87,8 +85,6 @@ type startupSecurityDiagnosticInput struct {
 	JWTSecret       string
 	SecretsLoaded   bool
 	SecretsPath     string
-	PublicKeyPath   string
-	PrivateKeyPath  string
 	TLSEnabled      bool
 	ProxyMode       string
 	TrustedProxies  []string
@@ -116,8 +112,6 @@ func RunStartupSecurityDiagnostics(installed bool) (SecurityDiagnosticReport, er
 		JWTSecret:       config.GetJWTSecret(),
 		SecretsLoaded:   kit.ServerSecretsLoaded(),
 		SecretsPath:     config.GetSecretsFilePath(),
-		PublicKeyPath:   config.GetPublicKeyPath(),
-		PrivateKeyPath:  config.GetPrivateKeyPath(),
 		TLSEnabled:      tlsEnabled,
 		ProxyMode:       config.GetServerProxyMode(),
 		TrustedProxies:  config.GetServerTrustedProxies(),
@@ -163,7 +157,6 @@ func startupSecurityDiagnosticItems(input startupSecurityDiagnosticInput) []Secu
 		checkDatabaseConnection(input),
 		checkJWTSecret(input.JWTSecret),
 		checkServerSecrets(input),
-		checkRSAKeyPair(input),
 		checkTLS(input.TLSEnabled, trustedReverseProxyTLSConfigured(input.ProxyMode, input.TrustedProxies)),
 		checkHSTS(input.HSTSEnabled),
 		checkProductionMigration(input.AutoMigrate, input.AutoSeed),
@@ -230,7 +223,7 @@ func isProductionEnvironment(environment string) bool {
 
 func isProductionFatalCheck(key string) bool {
 	switch key {
-	case securityKeyAdminUser, securityKeyJWTSecret, securityKeyServerSecrets, securityKeyRSAPair, securityKeyTLS, "hsts", securityKeyProductionMigration, securityKeyRedisRequired:
+	case securityKeyAdminUser, securityKeyJWTSecret, securityKeyServerSecrets, securityKeyTLS, "hsts", securityKeyProductionMigration, securityKeyRedisRequired:
 		return true
 	default:
 		return false
@@ -322,18 +315,6 @@ func checkServerSecrets(input startupSecurityDiagnosticInput) SecurityDiagnostic
 func securityDiagnosticValueDigest(value string) string {
 	sum := sha256.Sum256([]byte(value))
 	return hex.EncodeToString(sum[:])
-}
-
-func checkRSAKeyPair(input startupSecurityDiagnosticInput) SecurityDiagnosticItem {
-	if !input.Installed {
-		return skippedItem(securityKeyRSAPair, securityNameRSAPair, "安装模式下跳过 RSA 密钥对检查")
-	}
-	publicExists := input.FileExists(input.PublicKeyPath)
-	privateExists := input.FileExists(input.PrivateKeyPath)
-	if !publicExists || !privateExists {
-		return warningItem(securityKeyRSAPair, securityNameRSAPair, "RSA 公私钥文件不完整", "确认 data/hexlm_public.pem 和 data/hexlm_private.pem 存在且权限正确")
-	}
-	return okItem(securityKeyRSAPair, securityNameRSAPair, "RSA 公私钥文件存在")
 }
 
 func checkTLS(enabled, trustedProxyTLS bool) SecurityDiagnosticItem {

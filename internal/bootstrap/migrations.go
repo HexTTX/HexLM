@@ -17,8 +17,6 @@
 // Package bootstrap 提供启动期一次性数据迁移
 //
 // 这些函数在数据库初始化完成后、HTTP 服务启动前执行：
-//   - 历史明文密钥的检测与清空
-//   - 旧 App 补齐 X25519 密钥对
 //   - 旧 AppVersion 补齐版本密钥
 //
 // 设计原则：函数应当幂等且零数据时尽快返回，避免在每次启动时引入显著开销。
@@ -27,27 +25,17 @@ package bootstrap
 import (
 	"time"
 
-	"hexlm/config"
 	"hexlm/database/core"
 	"hexlm/database/models"
 	"hexlm/internal/kit"
-
-	"gorm.io/gorm"
 )
 
 // RunStartupMigrations 顺序执行所有启动期迁移
 //
-// 调用前提：数据库运行时已初始化、RSA 密钥对已就绪。
+// 调用前提：数据库运行时已初始化。
 func RunStartupMigrations() error {
-	checkPlaintextAppKeys()
-	if err := clearPlaintextAppKeys(); err != nil {
-		return err
-	}
 	backfillAdminAccountAvatars()
 	backfillAdminAccountMetadata()
-	if err := migrateAppX25519Keys(); err != nil {
-		return err
-	}
 	if err := migrateAppVersionKeys(); err != nil {
 		return err
 	}
@@ -135,121 +123,6 @@ func backfillAdminAccountMetadata() {
 			kit.SugaredLogger.Warnf("[迁移] 后台账户 %s 补齐账户管理元数据失败: %v", user.UserID, err)
 		}
 	}
-}
-
-// checkPlaintextAppKeys 检查数据库中的明文密钥状态
-func checkPlaintextAppKeys() {
-	var countPlain, countEncrypted int
-
-	if result := core.ActiveDB().Raw("SELECT COUNT(*) FROM apps WHERE secret_key IS NOT NULL AND secret_key != ''").Scan(&countPlain); result.Error != nil {
-		kit.SugaredLogger.Warnf("[安全] 检查明文密钥失败: %v", result.Error)
-		return
-	}
-	if result := core.ActiveDB().Raw("SELECT COUNT(*) FROM apps WHERE secret_key_encrypted IS NOT NULL AND secret_key_encrypted != ''").Scan(&countEncrypted); result.Error != nil {
-		kit.SugaredLogger.Warnf("[安全] 检查加密密钥失败: %v", result.Error)
-		return
-	}
-
-	if countPlain > 0 {
-		kit.SugaredLogger.Warnf("[安全] 发现 %d 个应用包含明文密钥，将自动清空", countPlain)
-	} else if config.GetLoggingLevel() == "debug" {
-		kit.SugaredLogger.Debugf("[安全] 数据库安全检查通过（%d 个应用使用加密密钥）", countEncrypted)
-	}
-}
-
-// clearPlaintextAppKeys 清空数据库中遗留的明文密钥字段（安全加固）
-func clearPlaintextAppKeys() error {
-	// 先统计明文密钥数量，没有则跳过所有 UPDATE
-	var countSecretKey, countObfuscationKey, countSignKey, countMLKEM, countEd, countX25519 int
-	queries := []struct {
-		name   string
-		query  string
-		target *int
-	}{
-		{name: "secret_key", query: "SELECT COUNT(*) FROM apps WHERE secret_key IS NOT NULL AND secret_key != ''", target: &countSecretKey},
-		{name: "obfuscation_key", query: "SELECT COUNT(*) FROM apps WHERE obfuscation_key IS NOT NULL AND obfuscation_key != ''", target: &countObfuscationKey},
-		{name: "sign_key", query: "SELECT COUNT(*) FROM apps WHERE sign_key IS NOT NULL AND sign_key != ''", target: &countSignKey},
-		{name: "mlkem_private_key", query: "SELECT COUNT(*) FROM apps WHERE mlkem_private_key IS NOT NULL AND mlkem_private_key != ''", target: &countMLKEM},
-		{name: "ed_private_key", query: "SELECT COUNT(*) FROM apps WHERE ed_private_key IS NOT NULL AND ed_private_key != ''", target: &countEd},
-		{name: "x25519_private_key", query: "SELECT COUNT(*) FROM apps WHERE x25519_private_key IS NOT NULL AND x25519_private_key != ''", target: &countX25519},
-	}
-	for _, item := range queries {
-		if result := core.ActiveDB().Raw(item.query).Scan(item.target); result.Error != nil {
-			kit.SugaredLogger.Warnf("[安全] 检查 %s 失败: %v", item.name, result.Error)
-			return result.Error
-		}
-	}
-
-	if countSecretKey == 0 && countObfuscationKey == 0 && countSignKey == 0 && countMLKEM == 0 && countEd == 0 && countX25519 == 0 {
-		return nil
-	}
-
-	result := core.ActiveDB().Transaction(func(tx *gorm.DB) error {
-		result := tx.Exec(`UPDATE apps SET
-            secret_key = '',
-            obfuscation_key = '',
-            sign_key = '',
-            mlkem_private_key = '',
-            ed_private_key = '',
-            x25519_private_key = ''
-			WHERE (secret_key IS NOT NULL AND secret_key != '')
-			   OR (obfuscation_key IS NOT NULL AND obfuscation_key != '')
-			   OR (sign_key IS NOT NULL AND sign_key != '')
-			   OR (mlkem_private_key IS NOT NULL AND mlkem_private_key != '')
-			   OR (ed_private_key IS NOT NULL AND ed_private_key != '')
-			   OR (x25519_private_key IS NOT NULL AND x25519_private_key != '')`)
-		if result.Error != nil {
-			return result.Error
-		}
-		if result.RowsAffected > 0 {
-			kit.SugaredLogger.Debugf("[安全] 已在事务中清空 %d 条 App 明文凭据记录", result.RowsAffected)
-		}
-		return nil
-	})
-	if result != nil {
-		kit.SugaredLogger.Errorw("[安全] 清空 App 明文凭据事务失败", "error", result)
-	}
-	return result
-}
-
-// migrateAppX25519Keys 为现有 App 生成 X25519 密钥对
-func migrateAppX25519Keys() error {
-	var apps []models.App
-	if err := core.ActiveDB().Where("x25519_public_key IS NULL OR x25519_public_key = '' OR x25519_private_key_encrypted IS NULL OR x25519_private_key_encrypted = '' OR encrypted_session_key IS NULL OR encrypted_session_key = ''").Find(&apps).Error; err != nil {
-		return err
-	}
-	if len(apps) == 0 {
-		return nil
-	}
-
-	kit.SugaredLogger.Debugf("[迁移] 发现 %d 个 App 需要生成 X25519 密钥", len(apps))
-
-	for _, app := range apps {
-		x25519Pub, x25519Priv, err := kit.GenerateX25519Keys()
-		if err != nil {
-			return err
-		}
-
-		// 加密私钥（使用 RSA 混合加密）
-		encryptedSessionKey, encryptedPriv, err := kit.EncryptAppKey(x25519Priv)
-		if err != nil {
-			return err
-		}
-
-		if err := core.ActiveDB().Model(&models.App{}).Where("app_id = ? AND (x25519_public_key IS NULL OR x25519_public_key = '' OR x25519_private_key_encrypted IS NULL OR x25519_private_key_encrypted = '' OR encrypted_session_key IS NULL OR encrypted_session_key = '')", app.AppID).Updates(map[string]interface{}{
-			"x25519_public_key":            x25519Pub,
-			"x25519_private_key":           "",
-			"x25519_private_key_encrypted": encryptedPriv,
-			"encrypted_session_key":        encryptedSessionKey,
-		}).Error; err != nil {
-			return err
-		}
-
-		kit.SugaredLogger.Debugf("[迁移] App %s 已生成 X25519 密钥", app.AppID)
-	}
-
-	kit.SugaredLogger.Debug("[迁移] X25519 密钥迁移完成")
-	return nil
 }
 
 // migrateAppVersionKeys 为现有版本生成版本密钥

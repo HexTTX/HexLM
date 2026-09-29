@@ -49,7 +49,6 @@ func TestStartupSecurityDiagnosticsSkipsDatabaseChecksInInstallMode(t *testing.T
 	require.Equal(t, securityDiagnosticStatusWarning, items["install"].Status)
 	require.Equal(t, securityDiagnosticStatusSkipped, items["admin_user"].Status)
 	require.Equal(t, securityDiagnosticStatusSkipped, items["database"].Status)
-	require.Equal(t, securityDiagnosticStatusSkipped, items["rsa_key_pair"].Status)
 	require.Equal(t, securityDiagnosticStatusSkipped, items["server_secrets"].Status)
 	require.Equal(t, 4, report.WarningCount)
 }
@@ -79,10 +78,9 @@ func TestStartupSecurityDiagnosticsWarnsForRiskyInstalledState(t *testing.T) {
 	require.Equal(t, securityDiagnosticStatusWarning, items["database"].Status)
 	require.Equal(t, securityDiagnosticStatusWarning, items["jwt_secret"].Status)
 	require.Equal(t, securityDiagnosticStatusWarning, items["server_secrets"].Status)
-	require.Equal(t, securityDiagnosticStatusWarning, items["rsa_key_pair"].Status)
 	require.Equal(t, securityDiagnosticStatusWarning, items["tls"].Status)
 	require.Equal(t, securityDiagnosticStatusWarning, items["hsts"].Status)
-	require.Equal(t, 7, report.WarningCount)
+	require.Equal(t, 6, report.WarningCount)
 	require.Zero(t, report.FatalCount)
 	require.False(t, report.ShouldBlockStartup())
 }
@@ -133,11 +131,10 @@ func TestStartupSecurityDiagnosticsEscalatesProductionRisksToFatal(t *testing.T)
 	require.True(t, report.Production)
 	require.True(t, report.PreflightEnforced)
 	require.True(t, report.ShouldBlockStartup())
-	require.Equal(t, 7, report.FatalCount)
+	require.Equal(t, 6, report.FatalCount)
 	require.Equal(t, securityDiagnosticStatusFatal, items["admin_user"].Status)
 	require.Equal(t, securityDiagnosticStatusFatal, items["jwt_secret"].Status)
 	require.Equal(t, securityDiagnosticStatusFatal, items["server_secrets"].Status)
-	require.Equal(t, securityDiagnosticStatusFatal, items["rsa_key_pair"].Status)
 	require.Equal(t, securityDiagnosticStatusFatal, items["tls"].Status)
 	require.Equal(t, securityDiagnosticStatusFatal, items["hsts"].Status)
 	require.Equal(t, securityDiagnosticStatusFatal, items["production_migration"].Status)
@@ -196,8 +193,6 @@ func TestStartupSecurityDiagnosticsKeepsHSTSAndMigrationFatalBehindTrustedProxyT
 		TrustedProxies: []string{"172.18.0.3"},
 		JWTSecret:      "01234567890123456789012345678901",
 		SecretsLoaded:  true,
-		PublicKeyPath:  "public.pem",
-		PrivateKeyPath: "private.pem",
 		TLSEnabled:     false,
 		HSTSEnabled:    false,
 		AutoMigrate:    true,
@@ -217,19 +212,17 @@ func TestStartupSecurityDiagnosticsKeepsHSTSAndMigrationFatalBehindTrustedProxyT
 
 func TestStartupSecurityDiagnosticsBlocksWhenRequiredRedisIsUnavailable(t *testing.T) {
 	report := buildStartupSecurityDiagnosticReport(startupSecurityDiagnosticInput{
-		Installed:      true,
-		Environment:    "production",
-		DatabaseType:   "mysql",
-		JWTSecret:      "01234567890123456789012345678901",
-		SecretsLoaded:  true,
-		PublicKeyPath:  "public.pem",
-		PrivateKeyPath: "private.pem",
-		TLSEnabled:     true,
-		HSTSEnabled:    true,
-		RedisRequired:  true,
-		RedisReady:     false,
-		AdminUser:      func() (bool, error) { return true, nil },
-		DatabasePing:   func() error { return nil },
+		Installed:     true,
+		Environment:   "production",
+		DatabaseType:  "mysql",
+		JWTSecret:     "01234567890123456789012345678901",
+		SecretsLoaded: true,
+		TLSEnabled:    true,
+		HSTSEnabled:   true,
+		RedisRequired: true,
+		RedisReady:    false,
+		AdminUser:     func() (bool, error) { return true, nil },
+		DatabasePing:  func() error { return nil },
 		FileExists: func(path string) bool {
 			return path == "public.pem" || path == "private.pem"
 		},
@@ -243,19 +236,17 @@ func TestStartupSecurityDiagnosticsBlocksWhenRequiredRedisIsUnavailable(t *testi
 
 func TestStartupSecurityDiagnosticsAllowsMemoryFallbackWhenRedisIsNotRequired(t *testing.T) {
 	report := buildStartupSecurityDiagnosticReport(startupSecurityDiagnosticInput{
-		Installed:      true,
-		Environment:    "production",
-		DatabaseType:   "sqlite",
-		JWTSecret:      "01234567890123456789012345678901",
-		SecretsLoaded:  true,
-		PublicKeyPath:  "public.pem",
-		PrivateKeyPath: "private.pem",
-		TLSEnabled:     true,
-		HSTSEnabled:    true,
-		RedisRequired:  false,
-		RedisReady:     false,
-		AdminUser:      func() (bool, error) { return true, nil },
-		DatabasePing:   func() error { return nil },
+		Installed:     true,
+		Environment:   "production",
+		DatabaseType:  "sqlite",
+		JWTSecret:     "01234567890123456789012345678901",
+		SecretsLoaded: true,
+		TLSEnabled:    true,
+		HSTSEnabled:   true,
+		RedisRequired: false,
+		RedisReady:    false,
+		AdminUser:     func() (bool, error) { return true, nil },
+		DatabasePing:  func() error { return nil },
 		FileExists: func(path string) bool {
 			return path == "public.pem" || path == "private.pem"
 		},
@@ -287,12 +278,11 @@ func TestStartupSecurityDiagnosticsBypassAllowsStartupButKeepsFatalEvidence(t *t
 	require.True(t, report.PreflightEnforced)
 	require.True(t, report.PreflightBypassed)
 	require.False(t, report.ShouldBlockStartup())
-	require.Equal(t, 7, report.FatalCount)
+	require.Equal(t, 6, report.FatalCount)
 	require.ElementsMatch(t, []string{
 		"admin_user",
 		"jwt_secret",
 		"server_secrets",
-		"rsa_key_pair",
 		"tls",
 		"hsts",
 		"production_migration",
@@ -369,14 +359,12 @@ func TestEmitStartupSecurityDiagnosticsAuditsBypassWithoutSensitiveValues(t *tes
 
 func TestStartupSecurityDiagnosticsPassesForSecureInstalledState(t *testing.T) {
 	report := buildStartupSecurityDiagnosticReport(startupSecurityDiagnosticInput{
-		Installed:      true,
-		DatabaseType:   "sqlite",
-		JWTSecret:      "01234567890123456789012345678901",
-		SecretsLoaded:  true,
-		PublicKeyPath:  "public.pem",
-		PrivateKeyPath: "private.pem",
-		TLSEnabled:     true,
-		HSTSEnabled:    true,
+		Installed:     true,
+		DatabaseType:  "sqlite",
+		JWTSecret:     "01234567890123456789012345678901",
+		SecretsLoaded: true,
+		TLSEnabled:    true,
+		HSTSEnabled:   true,
 		AdminUser: func() (bool, error) {
 			return true, nil
 		},

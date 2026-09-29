@@ -229,9 +229,6 @@ func initializeStagedDatabase(db *gorm.DB, dbCfg config.DatabaseConfig) error {
 		if err := initializeDatabaseSchema(db, dbCfg.Type); err != nil {
 			return fmt.Errorf("failed to initialize database schema: %w", err)
 		}
-		if err := ensureAppKeyColumns(db); err != nil {
-			return fmt.Errorf("failed to ensure application key columns: %w", err)
-		}
 		if err := backfillMissingShopKeys(db); err != nil {
 			return fmt.Errorf("failed to backfill shop keys: %w", err)
 		}
@@ -863,31 +860,6 @@ func HasAdminUser() (bool, error) {
 		return false, err
 	}
 	return count > 0, nil
-}
-
-// ensureAppKeyColumns 确保 apps 表有后量子密钥列和注册验证字段
-func ensureAppKeyColumns(db *gorm.DB) error {
-	if db == nil {
-		return errors.New("database is required")
-	}
-	columns := []string{
-		"mlkem_public_key",
-		"mlkem_private_key",
-		"ed_public_key",
-		"ed_private_key",
-		"obfuscation_key",
-	}
-	for _, col := range columns {
-		if !db.Migrator().HasColumn(&models.App{}, col) {
-			if err := db.Migrator().AddColumn(&models.App{}, col); err != nil {
-				return fmt.Errorf("add apps column %s: %w", col, err)
-			}
-			if config.GetLoggingLevel() == "debug" {
-				kit.Logger.Info("added missing apps column", zap.String("column", col))
-			}
-		}
-	}
-	return nil
 }
 
 // seedAdminUser 创建默认管理员账号

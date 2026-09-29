@@ -17,7 +17,6 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue';
 import { Button } from '@/components/ui/button';
-import { Textarea } from '@/components/ui/textarea';
 import { Switch } from '@/components/ui/switch';
 import { Label } from '@/components/ui/label';
 import {
@@ -36,31 +35,8 @@ import api from '@/lib/axios';
 import { useToast } from '@/composables/useToast';
 import { getErrorMessage } from '@/utils/errors';
 
-interface AppKeyReencryptionFailure {
-    app_id: string;
-    name: string;
-    field: string;
-    error: string;
-}
-
-interface AppKeyReencryptionResult {
-    dry_run: boolean;
-    total_apps: number;
-    checked_apps: number;
-    reencrypted_apps: number;
-    skipped_apps: number;
-    total_fields: number;
-    checked_fields: number;
-    reencrypted_fields: number;
-    failed_fields: number;
-    failures: AppKeyReencryptionFailure[];
-}
-
     const toast = useToast();
     const jwtActing = ref<'rotate' | 'invalidate' | ''>('');
-const appKeyActing = ref<'dry-run' | 'execute' | ''>('');
-const appKeyConfirmText = ref('');
-const appKeyReencryptResult = ref<AppKeyReencryptionResult | null>(null);
 const jwtState = ref({
     version: 1,
     secret_preview: '',
@@ -141,32 +117,6 @@ const doJWTAction = async (action: 'rotate' | 'invalidate') => {
     }
 };
 
-const runAppKeyReencryption = async (dryRun: boolean) => {
-    if (appKeyActing.value) return;
-    if (!dryRun && appKeyConfirmText.value.trim() !== 'REENCRYPT') {
-        toast.error('请输入 REENCRYPT 后再执行');
-        return;
-    }
-
-    appKeyActing.value = dryRun ? 'dry-run' : 'execute';
-    try {
-        const res = await api.post<AppKeyReencryptionResult>('system/security/app-keys/reencrypt', {
-            dry_run: dryRun,
-            confirm: !dryRun,
-        });
-        appKeyReencryptResult.value = res.data;
-        if (dryRun) {
-            toast.success(res.data.failed_fields === 0 ? '应用密钥 dry-run 通过' : '应用密钥 dry-run 存在失败字段');
-        } else {
-            toast.success(res.data.failed_fields === 0 ? '应用密钥已重加密' : '应用密钥重加密完成但存在失败字段');
-        }
-    } catch (error: unknown) {
-        toast.error(getErrorMessage(error, '应用密钥重加密失败'));
-    } finally {
-        appKeyActing.value = '';
-    }
-};
-
 onMounted(() => {
     void loadJWTState();
 });
@@ -174,7 +124,6 @@ onMounted(() => {
 defineExpose({
     updateCaptchaSetting,
     doJWTAction,
-    runAppKeyReencryption,
 });
 </script>
 
@@ -271,7 +220,7 @@ defineExpose({
             </div>
         </div>
 
-        <!-- ===== Right: JWT + App Key Reencryption ===== -->
+        <!-- ===== Right: JWT ===== -->
         <div class="flex flex-col gap-3 min-h-0">
 
             <!-- JWT stats -->
@@ -308,67 +257,6 @@ defineExpose({
                             失效
                         </Button>
                     </div>
-                </div>
-            </div>
-
-            <!-- App key reencryption -->
-            <div class="flex-1 rounded-lg border border-border/60 bg-muted/10 p-3 space-y-2.5">
-
-                <div class="flex items-center justify-between gap-2">
-                    <p class="text-[11px] text-muted-foreground leading-relaxed">重新封装应用通信密钥、签名密钥和动态模式私钥密文</p>
-                    <div class="flex gap-1.5 shrink-0">
-                        <Button size="sm" variant="outline" class="h-7 text-[11px] px-2.5" @click="runAppKeyReencryption(true)" :disabled="appKeyActing !== ''">
-                            <Loader2 v-if="appKeyActing === 'dry-run'" class="w-3 h-3 mr-1 animate-spin" />
-                            Dry-run
-                        </Button>
-                        <Button size="sm" variant="destructive" class="h-7 text-[11px] px-2.5" @click="runAppKeyReencryption(false)" :disabled="appKeyActing !== '' || appKeyConfirmText.trim() !== 'REENCRYPT'">
-                            <Loader2 v-if="appKeyActing === 'execute'" class="w-3 h-3 mr-1 animate-spin" />
-                            执行
-                        </Button>
-                    </div>
-                </div>
-
-                <div class="grid grid-cols-1 gap-2.5">
-                    <div class="grid grid-cols-2 lg:grid-cols-4 gap-2">
-                        <div class="rounded border bg-background/40 px-2 py-1.5">
-                            <div class="text-[10px] text-muted-foreground">应用</div>
-                            <div class="text-xs font-semibold mt-0.5">{{ appKeyReencryptResult?.checked_apps ?? 0 }}/{{ appKeyReencryptResult?.total_apps ?? 0 }}</div>
-                        </div>
-                        <div class="rounded border bg-background/40 px-2 py-1.5">
-                            <div class="text-[10px] text-muted-foreground">字段</div>
-                            <div class="text-xs font-semibold mt-0.5">{{ appKeyReencryptResult?.checked_fields ?? 0 }}/{{ appKeyReencryptResult?.total_fields ?? 0 }}</div>
-                        </div>
-                        <div class="rounded border bg-background/40 px-2 py-1.5">
-                            <div class="text-[10px] text-muted-foreground">已写回</div>
-                            <div class="text-xs font-semibold mt-0.5">{{ appKeyReencryptResult?.reencrypted_fields ?? 0 }}</div>
-                        </div>
-                        <div class="rounded border bg-background/40 px-2 py-1.5">
-                            <div class="text-[10px] text-muted-foreground">失败</div>
-                            <div class="text-xs font-semibold mt-0.5">{{ appKeyReencryptResult?.failed_fields ?? 0 }}</div>
-                        </div>
-                    </div>
-
-                    <div class="flex items-center gap-2">
-                        <Label for="app-key-reencrypt-confirm" class="sr-only">输入 REENCRYPT 确认</Label>
-                        <input
-                            id="app-key-reencrypt-confirm"
-                            v-model="appKeyConfirmText"
-                            type="text"
-                            autocomplete="off"
-                            class="flex-1 rounded border bg-background px-2 py-1.5 text-[11px] text-foreground placeholder:text-muted-foreground"
-                            placeholder="输入 REENCRYPT 确认"
-                        />
-                    </div>
-                </div>
-
-                <div v-if="appKeyReencryptResult?.failures.length" class="space-y-1.5">
-                    <Label for="app-key-reencrypt-failures" class="text-[11px] font-medium text-destructive">失败明细</Label>
-                    <Textarea
-                        id="app-key-reencrypt-failures"
-                        readonly
-                        class="min-h-[56px] font-mono text-[11px]"
-                        :model-value="appKeyReencryptResult.failures.map(item => `${item.app_id} ${item.field}: ${item.error}`).join('\n')"
-                    />
                 </div>
             </div>
         </div>

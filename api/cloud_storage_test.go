@@ -90,11 +90,10 @@ func setupCloudStorageAPITestEnv(t *testing.T) *cloudStorageAPITestEnv {
 
 	ownerID := "owner-cloud-storage"
 	require.NoError(t, db.Create(&models.App{
-		AppID:          "app-cloud-storage",
-		UserID:         ownerID,
-		Name:           "Cloud Storage App",
-		Status:         "active",
-		EncryptionMode: "lightweight",
+		AppID:  "app-cloud-storage",
+		UserID: ownerID,
+		Name:   "Cloud Storage App",
+		Status: "active",
 	}).Error)
 
 	return &cloudStorageAPITestEnv{db: db, storageRoot: storageRoot, ownerID: ownerID}

@@ -29,7 +29,6 @@ import (
 	"hexlm/internal/devseed"
 	"hexlm/internal/kit"
 	"hexlm/internal/kit/queue"
-	"hexlm/internal/maintenance"
 	"hexlm/internal/pressuretest"
 	"hexlm/internal/services"
 	"io/fs"
@@ -163,15 +162,6 @@ func closePrivatePressureListener(listener privatePressureListener) error {
 }
 
 type runtimeOptions struct {
-	rotateKeys        bool
-	confirm           bool
-	backupPath        string
-	keepOld           bool
-	dryRun            bool
-	verifyKeys        bool
-	rollbackKeys      bool
-	rollbackPath      string
-	migrateKeys       bool
 	initSecrets       bool
 	seedDemo          bool
 	port              string
@@ -180,15 +170,6 @@ type runtimeOptions struct {
 
 func parseRuntimeOptions() runtimeOptions {
 	options := runtimeOptions{}
-	flag.BoolVar(&options.rotateKeys, "rotate-keys", false, "执行密钥轮换")
-	flag.BoolVar(&options.confirm, "confirm", false, "确认执行密钥轮换")
-	flag.StringVar(&options.backupPath, "backup", config.GetKeyBackupDir(), "密钥备份路径")
-	flag.BoolVar(&options.keepOld, "keep-old", false, "保留旧密钥备份")
-	flag.BoolVar(&options.dryRun, "dry-run", false, "模拟运行密钥轮换")
-	flag.BoolVar(&options.verifyKeys, "verify-keys", false, "验证密钥")
-	flag.BoolVar(&options.rollbackKeys, "rollback-keys", false, "回滚密钥")
-	flag.StringVar(&options.rollbackPath, "rollback-path", "", "回滚备份路径")
-	flag.BoolVar(&options.migrateKeys, "migrate-keys", false, "迁移现有密钥到加密存储")
 	flag.BoolVar(&options.initSecrets, "init-secrets", false, "生成服务端秘密文件（仅限库里还没有口令哈希和密文的部署）")
 	flag.BoolVar(&options.seedDemo, "seed-demo", false, "往已安装、还没有软件线的开发库里写入示例数据")
 	flag.StringVar(&options.port, "port", "8080", "服务端口")
@@ -206,28 +187,6 @@ func runMaintenanceCommands(options runtimeOptions) bool {
 		runSecretsInit()
 		return true
 	}
-	if options.migrateKeys || options.rotateKeys || options.verifyKeys || options.rollbackKeys {
-		// The RSA private key file is sealed with the storage key.
-		if err := kit.LoadServerSecrets(); err != nil {
-			log.Fatalf("加载服务端秘密失败: %v", err)
-		}
-	}
-	if options.migrateKeys {
-		runKeyMigration()
-		return true
-	}
-	if options.rotateKeys {
-		runKeyRotation(options)
-		return true
-	}
-	if options.verifyKeys {
-		runKeyVerification()
-		return true
-	}
-	if options.rollbackKeys {
-		runKeyRollback(options.rollbackPath)
-		return true
-	}
 	return false
 }
 
@@ -243,55 +202,6 @@ func runSecretsInit() {
 	}
 	log.Printf("秘密文件已生成: %s", path)
 	log.Println("请把它备份到数据库备份以外的地方；丢失后口令无法验证、密文无法解密")
-	os.Exit(0)
-}
-
-func runKeyMigration() {
-	if err := maintenance.MigrateExistingKeys(); err != nil {
-		log.Fatalf("密钥迁移失败: %v", err)
-	}
-	log.Println("密钥迁移成功完成")
-	os.Exit(0)
-}
-
-func runKeyRotation(options runtimeOptions) {
-	if !options.confirm {
-		log.Println("警告: 密钥轮换将重新加密所有应用密钥")
-		log.Println("请使用 --confirm 参数确认执行")
-		log.Println("示例: main.exe --rotate-keys --confirm")
-		os.Exit(1)
-	}
-	rotation := maintenance.KeyRotationConfig{
-		Confirm:    options.confirm,
-		BackupPath: options.backupPath,
-		KeepOld:    options.keepOld,
-		DryRun:     options.dryRun,
-	}
-	if err := maintenance.RotateKeys(rotation); err != nil {
-		log.Fatalf("密钥轮换失败: %v", err)
-	}
-	log.Println("密钥轮换成功完成")
-	os.Exit(0)
-}
-
-func runKeyVerification() {
-	if err := maintenance.VerifyKeys(); err != nil {
-		log.Fatalf("密钥验证失败: %v", err)
-	}
-	log.Println("密钥验证通过")
-	os.Exit(0)
-}
-
-func runKeyRollback(rollbackPath string) {
-	if rollbackPath == "" {
-		log.Println("错误: 回滚需要指定备份路径")
-		log.Println("示例: main.exe --rollback-keys --rollback-path data/backups/keys/key_rotation_20250103_150405")
-		os.Exit(1)
-	}
-	if err := maintenance.RollbackKeys(rollbackPath); err != nil {
-		log.Fatalf("密钥回滚失败: %v", err)
-	}
-	log.Println("密钥回滚成功完成")
 	os.Exit(0)
 }
 
@@ -324,9 +234,6 @@ func runDemoSeed() {
 	}
 	if err := bootstrap.InitServerSecrets(); err != nil {
 		log.Fatalf("加载服务端秘密失败: %v", err)
-	}
-	if err := bootstrap.InitKeyPair(); err != nil {
-		log.Fatalf("初始化 RSA 密钥失败: %v", err)
 	}
 	if err := bootstrap.InitDatabase(); err != nil {
 		log.Fatalf("初始化数据库失败: %v", err)
@@ -362,11 +269,6 @@ func initializeInstalledRuntime(pressureConfig pressuretest.Config, runtimeFailu
 	}
 	if err := bootstrap.InitDataDirectories(); err != nil {
 		kit.SugaredLogger.Warnf("[数据] 数据目录创建失败: %v", err)
-	}
-	if err := bootstrap.InitKeyPair(); err != nil {
-		kit.SugaredLogger.Warnf("[安全] RSA 密钥初始化失败: %v (将使用内存密钥)", err)
-	} else if config.GetAppEnvironment() == "development" {
-		kit.SugaredLogger.Debug("[安全] RSA 密钥对初始化完成")
 	}
 	if err := bootstrap.InitDatabase(); err != nil {
 		kit.SugaredLogger.Fatalf("[数据库] 初始化失败: %v", err)

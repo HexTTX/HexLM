@@ -25,19 +25,17 @@ import (
 func TestProductionRuntimeValidationRedisReadinessMatrix(t *testing.T) {
 	secureInput := func(required, ready bool) startupSecurityDiagnosticInput {
 		return startupSecurityDiagnosticInput{
-			Installed:      true,
-			Environment:    "production",
-			DatabaseType:   "mysql",
-			JWTSecret:      "01234567890123456789012345678901",
-			SecretsLoaded:  true,
-			PublicKeyPath:  "public.pem",
-			PrivateKeyPath: "private.pem",
-			TLSEnabled:     true,
-			HSTSEnabled:    true,
-			RedisRequired:  required,
-			RedisReady:     ready,
-			AdminUser:      func() (bool, error) { return true, nil },
-			DatabasePing:   func() error { return nil },
+			Installed:     true,
+			Environment:   "production",
+			DatabaseType:  "mysql",
+			JWTSecret:     "01234567890123456789012345678901",
+			SecretsLoaded: true,
+			TLSEnabled:    true,
+			HSTSEnabled:   true,
+			RedisRequired: required,
+			RedisReady:    ready,
+			AdminUser:     func() (bool, error) { return true, nil },
+			DatabasePing:  func() error { return nil },
 			FileExists: func(path string) bool {
 				return path == "public.pem" || path == "private.pem"
 			},

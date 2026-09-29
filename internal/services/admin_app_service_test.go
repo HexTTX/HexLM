@@ -282,18 +282,13 @@ func TestAdminAppServiceCreateAndRead(t *testing.T) {
 	db := setupAdminAppServiceTestDB(t)
 	service := NewAdminAppService(db)
 	app := &models.App{
-		AppID:           "admin-app-create",
-		UserID:          "admin-create",
-		Name:            "Create App",
-		Status:          "active",
-		MarketEnabled:   true,
-		EncryptionMode:  "plain",
-		LoginMode:       "account",
-		BillingMode:     "time",
-		SecretKey:       "",
-		ObfuscationKey:  "",
-		MLKEMPrivateKey: "",
-		EdPrivateKey:    "",
+		AppID:         "admin-app-create",
+		UserID:        "admin-create",
+		Name:          "Create App",
+		Status:        "active",
+		MarketEnabled: true,
+		LoginMode:     "account",
+		BillingMode:   "time",
 	}
 
 	require.NoError(t, service.CreateApp(app))
@@ -520,7 +515,7 @@ func TestAdminAppServiceUpdateSaveAndStatus(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "After", reloaded.Name)
 
-	reloaded.SecretKey = "new-secret"
+	reloaded.Description = "saved"
 	require.NoError(t, service.SaveApp(reloaded))
 
 	rows, err := service.UpdateAppStatus("app-update", "admin-update", "inactive")
@@ -742,60 +737,4 @@ func TestAdminAppServiceCreateOperationLog(t *testing.T) {
 	var log models.OperationLog
 	require.NoError(t, db.Where("log_id = ?", "operation-create").First(&log).Error)
 	require.Equal(t, "get_secrets", log.Action)
-}
-
-func TestAdminAppServiceResetAppSecretRotatesAndAudits(t *testing.T) {
-	db := setupAdminAppServiceTestDB(t)
-	service := NewAdminAppService(db)
-	app := &models.App{AppID: "app-reset-secret", UserID: "owner-reset-secret", Name: "Reset Secret", Status: "active", LifecycleState: "active", EncryptionMode: "lightweight"}
-	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(app).Error)
-
-	result, err := service.ResetAppSecret(ResetAppSecretRequest{AppID: app.AppID, UserID: app.UserID, Type: "lightweight", Reason: "rotate compromised secret", IP: "127.0.0.1", UserAgent: "test"})
-	require.NoError(t, err)
-	require.Equal(t, app.AppID, result.AppID)
-	require.Equal(t, "lightweight", result.Type)
-	require.NotEmpty(t, result.SecretKey)
-
-	var audit models.OperationLog
-	require.NoError(t, db.Where("app_id = ? AND action = ?", app.AppID, "regenerate_secrets").First(&audit).Error)
-	require.True(t, audit.Success)
-	require.Contains(t, audit.Detail, "rotate compromised secret")
-	require.Contains(t, audit.Detail, "lightweight")
-
-	var stored models.App
-	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).First(&stored, "app_id = ?", app.AppID).Error)
-	require.NotEmpty(t, stored.SecretKeyEncrypted)
-	require.Empty(t, stored.SecretKey)
-}
-
-func TestAdminAppServiceResetAppSecretRollsBackWhenAuditWriteFails(t *testing.T) {
-	db := setupAdminAppServiceTestDB(t)
-	service := NewAdminAppService(db)
-	app := &models.App{AppID: "app-reset-secret-audit-failure", UserID: "owner-reset-secret-audit-failure", Name: "Reset Secret Audit Failure", Status: "active", LifecycleState: "active", EncryptionMode: "lightweight"}
-	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(app).Error)
-	originalSecret := app.SecretKeyEncrypted
-	callbackName := "test_fail_reset_secret_audit"
-	require.NoError(t, db.Callback().Create().Before("gorm:create").Register(callbackName, func(tx *gorm.DB) {
-		if tx.Statement.Schema != nil && tx.Statement.Schema.Name == "OperationLog" {
-			_ = tx.AddError(errors.New("forced audit write failure"))
-		}
-	}))
-	t.Cleanup(func() { _ = db.Callback().Create().Remove(callbackName) })
-
-	_, err := service.ResetAppSecret(ResetAppSecretRequest{AppID: app.AppID, UserID: app.UserID, Type: "lightweight", Reason: "audit failure"})
-	require.ErrorContains(t, err, "forced audit write failure")
-
-	var stored models.App
-	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).First(&stored, "app_id = ?", app.AppID).Error)
-	require.Equal(t, originalSecret, stored.SecretKeyEncrypted)
-	var auditCount int64
-	require.NoError(t, db.Model(&models.OperationLog{}).Where("app_id = ? AND action = ?", app.AppID, "regenerate_secrets").Count(&auditCount).Error)
-	require.Zero(t, auditCount)
-}
-
-func TestAdminAppServiceResetAppSecretRejectsUnsupportedType(t *testing.T) {
-	db := setupAdminAppServiceTestDB(t)
-	service := NewAdminAppService(db)
-	_, err := service.ResetAppSecret(ResetAppSecretRequest{AppID: "app-reset-secret", UserID: "owner", Type: "appid"})
-	require.ErrorIs(t, err, ErrInvalidAppSecretType)
 }

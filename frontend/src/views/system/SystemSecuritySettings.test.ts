@@ -121,8 +121,6 @@ describe('SystemSecuritySettings', () => {
     expect(wrapper.get('#captcha-complexity-trigger').attributes('aria-labelledby')).toBe('captcha-complexity-label')
     expect(wrapper.get('#registration-ip-daily-limit').attributes('id')).toBe('registration-ip-daily-limit')
     expect(wrapper.get('label[for="registration-ip-daily-limit"]').attributes('for')).toBe('registration-ip-daily-limit')
-    expect(wrapper.get('#app-key-reencrypt-confirm').attributes('id')).toBe('app-key-reencrypt-confirm')
-    expect(wrapper.get('label[for="app-key-reencrypt-confirm"]').attributes('for')).toBe('app-key-reencrypt-confirm')
   })
 
   it('loads and saves the daily registration IP limit before failure lock', async () => {
@@ -199,81 +197,5 @@ describe('SystemSecuritySettings', () => {
 
     expect(mockedApiPost).toHaveBeenCalledWith('system/security/jwt', { action: 'invalidate' })
     expect(toast.success).toHaveBeenCalledWith('现有令牌已失效')
-  })
-
-  it('runs app key dry-run before confirmed re-encryption', async () => {
-    mockedApiPost.mockImplementation((url: string, body: unknown) => {
-      if (url === 'system/security/app-keys/reencrypt') {
-        return Promise.resolve({
-          data: {
-            dry_run: (body as { dry_run?: boolean }).dry_run,
-            total_apps: 1,
-            checked_apps: 1,
-            reencrypted_apps: (body as { dry_run?: boolean }).dry_run ? 0 : 1,
-            skipped_apps: 0,
-            total_fields: 6,
-            checked_fields: 6,
-            reencrypted_fields: (body as { dry_run?: boolean }).dry_run ? 0 : 6,
-            failed_fields: 0,
-            failures: []
-          }
-        })
-      }
-      return Promise.resolve({ data: {} })
-    })
-    const wrapper = await mountSecuritySettings()
-
-    await buttonByText(wrapper, 'Dry-run').trigger('click')
-    await flushPromises()
-
-    expect(mockedApiPost).toHaveBeenCalledWith('system/security/app-keys/reencrypt', {
-      dry_run: true,
-      confirm: false
-    })
-    expect(toast.success).toHaveBeenCalledWith('应用密钥 dry-run 通过')
-    expect(wrapper.text()).toContain('6/6')
-
-    await wrapper.get('input[placeholder="输入 REENCRYPT 确认"]').setValue('REENCRYPT')
-    await buttonByText(wrapper, '执行').trigger('click')
-    await flushPromises()
-
-    expect(mockedApiPost).toHaveBeenCalledWith('system/security/app-keys/reencrypt', {
-      dry_run: false,
-      confirm: true
-    })
-    expect(toast.success).toHaveBeenCalledWith('应用密钥已重加密')
-  })
-
-  it('requires app key confirmation and renders failure details', async () => {
-    mockedApiPost.mockResolvedValueOnce({
-      data: {
-        dry_run: true,
-        total_apps: 1,
-        checked_apps: 1,
-        reencrypted_apps: 0,
-        skipped_apps: 0,
-        total_fields: 1,
-        checked_fields: 0,
-        reencrypted_fields: 0,
-        failed_fields: 1,
-        failures: [{ app_id: 'app-1', name: 'App', field: 'secret_key_encrypted', error: 'failed to decrypt app key' }]
-      }
-    })
-    const wrapper = await mountSecuritySettings()
-
-    await (wrapper.vm as unknown as { runAppKeyReencryption: (dryRun: boolean) => Promise<void> }).runAppKeyReencryption(false)
-    await flushPromises()
-
-    expect(toast.error).toHaveBeenCalledWith('请输入 REENCRYPT 后再执行')
-
-    await buttonByText(wrapper, 'Dry-run').trigger('click')
-    await flushPromises()
-
-    expect(toast.success).toHaveBeenCalledWith('应用密钥 dry-run 存在失败字段')
-    expect(wrapper.text()).toContain('失败明细')
-    const textarea = wrapper.find('textarea')
-    expect(textarea.attributes('id')).toBe('app-key-reencrypt-failures')
-    expect(wrapper.get('label[for="app-key-reencrypt-failures"]').attributes('for')).toBe('app-key-reencrypt-failures')
-    expect(textarea.element.value).toContain('app-1 secret_key_encrypted')
   })
 })

@@ -93,15 +93,6 @@ func InitServerSecrets() error {
 	return kit.LoadServerSecrets()
 }
 
-// InitKeyPair loads or creates the RSA key pair. The private key file is sealed with the
-// storage key, so this must run after InitServerSecrets.
-func InitKeyPair() error {
-	if !kit.ServerSecretsLoaded() {
-		return fmt.Errorf("RSA key storage requires server secrets: %w", kit.ErrServerSecretsNotLoaded)
-	}
-	return kit.InitKeyPair()
-}
-
 // InitDatabase 初始化数据库连接
 func InitDatabase() error {
 	return core.InitDatabase()

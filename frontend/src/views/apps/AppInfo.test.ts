@@ -171,12 +171,6 @@ const lineDeviceSession = {
 const appInfo = {
   name: 'Dragon App',
   description: 'Main app config',
-  encryption_mode: 'lightweight',
-  secret_key: '',
-  obfuscation_key: '',
-  x25519_public_key: '',
-  mlkem_public_key: '',
-  ed_public_key: '',
   login_mode: 'account,card',
   billing_mode: 'time',
   market_enabled: true,
@@ -187,13 +181,6 @@ const appInfo = {
   promotion_enabled: true,
   agent_enabled: true,
   cloud_enabled: true
-}
-
-const secrets = {
-  secret_key: 'lightweight-secret-key',
-  x25519_public_key: 'x25519-public-key',
-  mlkem_public_key: 'mlkem-public-key',
-  ed_public_key: 'ed-public-key'
 }
 
 const versions = [
@@ -271,9 +258,6 @@ function mockAppInfoResponses() {
     data: { ...structuredClone(lineDeviceSession), line: { ...lineDeviceSession.line, ...(body as object) } }
   }))
   mockedApiPost.mockImplementation((url: string) => {
-    if (url === '/apps/app-1/secrets') {
-      return Promise.resolve({ data: secrets })
-    }
     if (url === '/apps/app-1/shop-key/regenerate') {
       return Promise.resolve({ data: { app: { ...appInfo, shop_key: 'mora-8567' } } })
     }
@@ -664,11 +648,10 @@ describe('AppInfo', () => {
     expect(mockedApiGet).toHaveBeenCalledWith('/apps/app-1')
   })
 
-  it('loads app info and versions without fetching per-app secrets', async () => {
+  it('loads app info and versions', async () => {
     const wrapper = await mountAppInfo()
 
     expect(mockedApiGet).toHaveBeenCalledWith('/apps/app-1')
-    expect(mockedApiPost).not.toHaveBeenCalledWith('/apps/app-1/secrets', {})
     expect(mockedApiGet).toHaveBeenCalledWith('/apps/app-1/versions')
     expect(wrapper.text()).toContain('配置管理: Dragon App')
     expect(wrapper.text()).toContain('Main app config')
@@ -778,8 +761,7 @@ describe('AppInfo', () => {
 
     expect(mockedApiPut).toHaveBeenCalledWith('/apps/app-1', expect.objectContaining({
       name: 'Dragon App',
-      app_id: 'app-1',
-      encryption_mode: 'lightweight'
+      app_id: 'app-1'
     }))
     expect(toast.success).toHaveBeenCalledWith('配置已成功保存')
   })
@@ -794,8 +776,7 @@ describe('AppInfo', () => {
 
     expect(mockedApiPut).toHaveBeenCalledWith('/apps/app-1', expect.objectContaining({
       name: 'Dragon App',
-      app_id: 'app-1',
-      encryption_mode: 'lightweight'
+      app_id: 'app-1'
     }))
     expect(toast.error).toHaveBeenCalledWith('保存失败: 保存配置失败')
     expect(toast.success).not.toHaveBeenCalledWith('配置已成功保存')
@@ -1118,7 +1099,6 @@ describe('AppInfo', () => {
 
     expect(copy).toHaveBeenCalledWith('app-1')
     expect(toast.success).toHaveBeenCalledWith('已复制软件标识')
-    expect(mockedApiPost).not.toHaveBeenCalledWith('/apps/app-1/regenerate', { type: 'app_id' })
   })
 
   it('saves version drag sort order', async () => {

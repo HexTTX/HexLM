@@ -81,23 +81,3 @@ func TestBootstrapInitGinModeAcceptsDebugAndRejectsUnknownValues(t *testing.T) {
 	t.Setenv("GIN_MODE", "test")
 	require.Error(t, InitGinMode())
 }
-
-func TestBootstrapInitKeyPairSealsThePrivateKeyWithServerSecrets(t *testing.T) {
-	oldConfig := config.ConfigData
-	oldPath := config.ConfigPath
-	root := t.TempDir()
-	config.ConfigPath = filepath.Join(root, "config.yaml")
-	config.ConfigData = config.DefaultConfig()
-	config.ConfigData.Database.Path = filepath.Join(root, "data", "hexlm.db")
-	config.ConfigData.App.Environment = "development"
-	t.Cleanup(func() {
-		config.ConfigData = oldConfig
-		config.ConfigPath = oldPath
-	})
-
-	require.NoError(t, InitDataDirectories())
-	require.NoError(t, InitKeyPair())
-	privatePEM, err := os.ReadFile(config.GetPrivateKeyPath())
-	require.NoError(t, err)
-	require.Contains(t, string(privatePEM), "HEXLM ENCRYPTED RSA PRIVATE KEY")
-}

@@ -65,40 +65,6 @@ func TestGenerateSessionID(t *testing.T) {
 	assert.Contains(t, sessionID, "SES-")
 }
 
-// TestGenerateSecretKey 测试生成密钥
-func TestGenerateSecretKey(t *testing.T) {
-	secretKey, err := GenerateSecretKey()
-	require.NoError(t, err)
-	assert.NotEmpty(t, secretKey)
-	assert.Len(t, secretKey, 64) // 32 bytes = 64 hex chars
-}
-
-func TestGenerateSecretKeyReturnsErrorWhenRandomSourceFails(t *testing.T) {
-	withFailingRandomReader(t)
-
-	secretKey, err := GenerateSecretKey()
-	require.Error(t, err)
-	assert.Empty(t, secretKey)
-}
-
-// TestGenerateMLKEM768Keys 测试生成 MLKEM-768 密钥对
-func TestGenerateMLKEM768Keys(t *testing.T) {
-	pubKey, privKey, err := GenerateMLKEM768Keys()
-	require.NoError(t, err)
-	assert.NotEmpty(t, pubKey)
-	assert.NotEmpty(t, privKey)
-	assert.NotEqual(t, pubKey, privKey)
-}
-
-// TestGenerateEd25519Keys 测试生成 Ed25519 密钥对
-func TestGenerateEd25519Keys(t *testing.T) {
-	pubKey, privKey, err := GenerateEd25519Keys()
-	require.NoError(t, err)
-	assert.NotEmpty(t, pubKey)
-	assert.NotEmpty(t, privKey)
-	assert.NotEqual(t, pubKey, privKey)
-}
-
 // TestGenerateBatchNo 测试生成批次号
 func TestGenerateBatchNo(t *testing.T) {
 	batchNo, err := GenerateBatchNo()
@@ -131,16 +97,5 @@ func TestGenerateAppIDUniqueness(t *testing.T) {
 		appID := GenerateAppID()
 		assert.False(t, ids[appID], "Generated duplicate app ID: %s", appID)
 		ids[appID] = true
-	}
-}
-
-// TestGenerateSecretKeyUniqueness 测试生成的密钥是否唯一
-func TestGenerateSecretKeyUniqueness(t *testing.T) {
-	keys := make(map[string]bool)
-	for i := 0; i < 100; i++ {
-		key, err := GenerateSecretKey()
-		require.NoError(t, err)
-		assert.False(t, keys[key], "Generated duplicate secret key")
-		keys[key] = true
 	}
 }

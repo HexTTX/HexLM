@@ -31,15 +31,13 @@ import (
 	"hexlm/internal/services"
 
 	"github.com/gin-gonic/gin"
-	"github.com/google/uuid"
 	"go.uber.org/zap"
 	"gorm.io/gorm"
 )
 
 type CreateAppRequest struct {
-	Name           string `json:"name" binding:"required"`
-	Description    string `json:"description"`
-	EncryptionMode string `json:"encryption_mode"`
+	Name        string `json:"name" binding:"required"`
+	Description string `json:"description"`
 }
 
 // AppWithStats 带统计数据的应用响应
@@ -59,14 +57,6 @@ type AppResponse struct {
 	Name        string `json:"name"`
 	Description string `json:"description"`
 	Icon        string `json:"icon"`
-
-	// 加密模式和密钥（注意：密钥仅返回给已认证的管理员，前端应妥善保护）
-	EncryptionMode  string `json:"encryption_mode"`
-	SecretKey       string `json:"secret_key"`
-	ObfuscationKey  string `json:"obfuscation_key"`
-	MLKEMPublicKey  string `json:"mlkem_public_key"`
-	EDPublicKey     string `json:"ed_public_key"`
-	X25519PublicKey string `json:"x25519_public_key"`
 
 	// 业务规则
 	LoginMode   string `json:"login_mode"`
@@ -118,13 +108,6 @@ func toAppResponse(app models.App) AppResponse {
 		Description: app.Description,
 		Icon:        app.Icon,
 
-		EncryptionMode:  app.EncryptionMode,
-		SecretKey:       app.SecretKey,
-		ObfuscationKey:  app.ObfuscationKey,
-		MLKEMPublicKey:  app.MLKEMPublicKey,
-		EDPublicKey:     app.EdPublicKey,
-		X25519PublicKey: app.X25519PublicKey,
-
 		LoginMode:   app.LoginMode,
 		BillingMode: app.BillingMode,
 
@@ -143,13 +126,12 @@ func toAppResponse(app models.App) AppResponse {
 }
 
 type UpdateAppInfoRequest struct {
-	Name           *string `json:"name"`
-	Description    *string `json:"description"`
-	Icon           *string `json:"icon"`
-	EncryptionMode *string `json:"encryption_mode"`
-	LoginMode      *string `json:"login_mode"`
-	BillingMode    *string `json:"billing_mode"`
-	MarketEnabled  *bool   `json:"market_enabled"`
+	Name          *string `json:"name"`
+	Description   *string `json:"description"`
+	Icon          *string `json:"icon"`
+	LoginMode     *string `json:"login_mode"`
+	BillingMode   *string `json:"billing_mode"`
+	MarketEnabled *bool   `json:"market_enabled"`
 	// 商城扩展
 	MarketAllowRefund *bool `json:"market_allow_refund"`
 	PromotionEnabled  *bool `json:"promotion_enabled"`
@@ -164,7 +146,6 @@ type UpdateAppInfoRequest struct {
 
 const (
 	appUnauthorizedAccessMessage = "无权访问此应用"
-	appKeyGenerationErrorMessage = "生成应用密钥失败，请稍后再试"
 	appQueryFailedMessage        = "查询应用失败，请稍后再试"
 	appNotFoundOrUnauthorized    = "应用不存在或无权访问"
 )
@@ -192,15 +173,6 @@ func CreateApp(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "请检查输入的参数是否正确"})
 		return
 	}
-	encryptionMode := req.EncryptionMode
-	if encryptionMode == "" {
-		encryptionMode = config.GetAppDefaultEncryptionMode()
-	}
-	if !models.IsSupportedEncryptionMode(encryptionMode) {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "不支持的加密模式"})
-		return
-	}
-
 	userID, err := getUserID(c)
 	if err != nil || userID == "" {
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "未登录，请先登录"})
@@ -213,10 +185,9 @@ func CreateApp(c *gin.Context) {
 		AppID:       kit.GenerateAppID(),
 		UserID:      userID,
 		// 从配置文件读取默认值
-		EncryptionMode: encryptionMode,
-		Status:         config.GetAppDefaultStatus(),
-		LoginMode:      config.GetAppDefaultLoginMode(),
-		BillingMode:    config.GetAppDefaultBillingMode(),
+		Status:      config.GetAppDefaultStatus(),
+		LoginMode:   config.GetAppDefaultLoginMode(),
+		BillingMode: config.GetAppDefaultBillingMode(),
 		// 默认启用扩展功能（从配置文件读取）
 		MarketEnabled:     config.GetAppDefaultMarketEnabled(),
 		PromotionEnabled:  config.GetAppDefaultPromotionEnabled(),
@@ -226,11 +197,6 @@ func CreateApp(c *gin.Context) {
 		// Sign-up stays closed until the owner opens it on the sign-up card.
 		OAuthSignup: models.OAuthSignupBindOnly,
 	}
-	if err := services.GenerateAppKeys(&app); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": appKeyGenerationErrorMessage})
-		return
-	}
-
 	appService := serviceProvider().AdminApp()
 	if err := appService.CreateApp(&app); err != nil {
 		kit.Logger.Error("创建应用失败",
@@ -241,24 +207,10 @@ func CreateApp(c *gin.Context) {
 		return
 	}
 
-	// 修复: Create后app对象的密钥已被BeforeSave清空,需要重新查询以解密密钥
-	// 这样返回给前端的数据才包含密钥
-	reloadedApp, err := appService.GetAppByID(app.AppID)
-	if err != nil {
-		kit.Logger.Error("创建应用后查询应用失败",
-			zap.String("user_id", userID),
-			zap.String("app_id", app.AppID),
-			zap.Error(err))
-		c.JSON(http.StatusInternalServerError, gin.H{"error": appQueryFailedMessage})
-		return
-	}
-	app = *reloadedApp
-
 	kit.Logger.Info("创建应用成功",
 		zap.String("user_id", userID),
 		zap.String("app_id", app.AppID),
-		zap.String("app_name", app.Name),
-		zap.String("encryption_mode", app.EncryptionMode))
+		zap.String("app_name", app.Name))
 	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
 		AppID:    app.AppID,
 		Module:   "app",
@@ -462,9 +414,6 @@ func buildAppInfoUpdates(req UpdateAppInfoRequest, app *models.App) (map[string]
 	if req.RiskLevel != nil && !isValidAppRiskLevel(*req.RiskLevel) {
 		return nil, appRiskLevelInvalidMessage, nil
 	}
-	if req.EncryptionMode != nil && !models.IsSupportedEncryptionMode(*req.EncryptionMode) {
-		return nil, "不支持的加密模式", nil
-	}
 	updates := make(map[string]interface{})
 	value := reflect.ValueOf(req)
 	typeOfRequest := value.Type()
@@ -495,14 +444,6 @@ func buildAppInfoUpdates(req UpdateAppInfoRequest, app *models.App) (map[string]
 		case hasHardkey && !hadHardkey && app.GraceWindowSeconds == 0:
 			updates[appGraceWindowSecondsColumn] = lineGraceWindowDefaultSeconds
 		}
-	}
-	if req.EncryptionMode != nil && (*req.EncryptionMode == "static" || *req.EncryptionMode == "dynamic") && app.X25519PrivateKey == "" {
-		x25519Pub, x25519Priv, err := kit.GenerateX25519Keys()
-		if err != nil {
-			return nil, "", err
-		}
-		updates["x25519_public_key"] = x25519Pub
-		updates["x25519_private_key"] = x25519Priv
 	}
 	return updates, "", nil
 }
@@ -622,52 +563,6 @@ func RegenerateShopKey(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"message": "商城短码已重新生成", "app": app})
 }
 
-func RegenerateSecrets(c *gin.Context) {
-	appID := c.Param("id")
-	userID, _ := getUserID(c)
-
-	type RegenRequest struct {
-		Type string `json:"type"`
-	}
-	var req RegenRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		kit.ParamError(c)
-		return
-	}
-	if req.Type == "appid" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "应用标识不可重新生成"})
-		return
-	}
-
-	result, err := serviceProvider().AdminApp().ResetAppSecret(services.ResetAppSecretRequest{
-		AppID:     appID,
-		UserID:    userID,
-		Type:      req.Type,
-		IP:        c.ClientIP(),
-		UserAgent: c.GetHeader("User-Agent"),
-	})
-	if err != nil {
-		switch {
-		case errors.Is(err, services.ErrInvalidAppSecretType):
-			c.JSON(http.StatusBadRequest, gin.H{"error": "不支持的操作类型"})
-		case errors.Is(err, gorm.ErrRecordNotFound):
-			c.JSON(http.StatusNotFound, gin.H{"error": appNotFoundOrUnauthorized})
-		default:
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "保存失败，请稍后再试"})
-		}
-		return
-	}
-
-	updates := map[string]interface{}{}
-	if result.SecretKey != "" {
-		updates["secret_key"] = result.SecretKey
-	}
-	if result.X25519PublicKey != "" {
-		updates["x25519_public_key"] = result.X25519PublicKey
-	}
-	c.JSON(http.StatusOK, gin.H{"message": "重置成功", "updates": updates})
-}
-
 func UpdateAppStatus(c *gin.Context) {
 	appID := c.Param("id")
 	userID, _ := getUserID(c)
@@ -754,86 +649,4 @@ func DeleteApp(c *gin.Context) {
 	})
 
 	c.JSON(http.StatusOK, gin.H{"message": "已删除"})
-}
-
-// GetAppSecrets 获取应用密钥（支持会话级验证）
-// 支持密码验证和会话token验证，提供更安全的密钥访问方式
-func GetAppSecrets(c *gin.Context) {
-	appID := c.Param("id")
-	userID, _ := getUserID(c)
-
-	// 记录敏感操作日志
-	appService := serviceProvider().AdminApp()
-	if err := appService.CreateOperationLog(&models.OperationLog{
-		LogID:     uuid.New().String(),
-		AppID:     appID,
-		UserID:    userID,
-		Module:    "app",
-		Action:    "get_secrets",
-		Detail:    "获取应用密钥",
-		IP:        c.ClientIP(),
-		UserAgent: c.GetHeader("User-Agent"),
-		Success:   true,
-	}); err != nil {
-		kit.Logger.Warn("failed to persist application secret access audit log", zap.Error(err))
-	}
-
-	// JWT认证已经通过（通过AdminAuthMiddleware），直接返回密钥
-	returnSecrets(c, appID, userID, "", 0)
-}
-
-// returnSecrets 返回密钥信息
-func returnSecrets(c *gin.Context, appID, userID string, sessionToken string, expiresIn int64) {
-	app, err := serviceProvider().AdminApp().GetAppForUser(appID, userID)
-	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "应用不存在"})
-		return
-	}
-
-	secretKey, obfuscationKey, signKey, err := decryptAppSecrets(app)
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "解密 SecretKey 失败"})
-		return
-	}
-
-	response := gin.H{
-		"secret_key":        secretKey,
-		"obfuscation_key":   obfuscationKey,
-		"sign_key":          signKey,
-		"x25519_public_key": app.X25519PublicKey,
-		"mlkem_public_key":  app.MLKEMPublicKey,
-		"ed_public_key":     app.EdPublicKey,
-	}
-
-	// 如果有会话token，返回它
-	if sessionToken != "" {
-		response["session_token"] = sessionToken
-		response["expires_in"] = expiresIn
-	}
-
-	c.JSON(http.StatusOK, response)
-}
-
-func decryptAppSecrets(app *models.App) (string, string, string, error) {
-	if app.SecretKeyEncrypted == "" || app.EncryptedSessionKey == "" {
-		return "", "", "", nil
-	}
-	secretKey, err := kit.DecryptAppKey(app.EncryptedSessionKey, app.SecretKeyEncrypted)
-	if err != nil {
-		return "", "", "", err
-	}
-	obfuscationKey := decryptOptionalAppSecret(app.EncryptedSessionKey, app.ObfuscationKeyEncrypted)
-	signKey := decryptOptionalAppSecret(app.EncryptedSessionKey, app.SignKeyEncrypted)
-	return secretKey, obfuscationKey, signKey, nil
-}
-
-func decryptOptionalAppSecret(sessionKey, encrypted string) string {
-	if encrypted == "" {
-		return ""
-	}
-	value, err := kit.DecryptAppKey(sessionKey, encrypted)
-	if err != nil {
-		return ""
-	}
-	return value
 }

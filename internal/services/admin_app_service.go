@@ -1,6 +1,6 @@
 /******************************************************************************
  *  File: internal/services/admin_app_service.go
- *  Description: Business service for admin / application / service, providing ResetAppSecretResult and related types
+ *  Description: Business service for admin / application / service, providing AdminAppService and related types
  *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
@@ -22,41 +22,15 @@ import (
 	"fmt"
 	"time"
 
-	"hexlm/database/core"
 	"hexlm/database/models"
 	"hexlm/internal/kit"
 
-	"github.com/google/uuid"
 	"go.uber.org/zap"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
 
 var ErrInvalidAppSort = errors.New("invalid app sort order")
-
-var ErrInvalidAppSecretType = errors.New("unsupported app secret type")
-
-// ResetAppSecretResult contains the safe result of an application secret reset.
-// SecretKey is intentionally excluded from JSON so MCP callers can never
-// accidentally serialize the one-time REST credential response.
-type ResetAppSecretResult struct {
-	AppID           string `json:"app_id"`
-	Type            string `json:"type"`
-	SecretKey       string `json:"-"`
-	X25519PublicKey string `json:"x25519_public_key,omitempty"`
-}
-
-// ResetAppSecretRequest describes an administrator-initiated application
-// secret reset. The service owns generation, persistence, audit and cache
-// invalidation so REST and MCP share exactly the same behavior.
-type ResetAppSecretRequest struct {
-	AppID     string
-	UserID    string
-	Type      string
-	Reason    string
-	IP        string
-	UserAgent string
-}
 
 type AppSortOrder struct {
 	AppID     string
@@ -365,82 +339,6 @@ func (s *AdminAppService) UpdateApp(app *models.App, updates map[string]interfac
 // SaveApp 保存应用。
 func (s *AdminAppService) SaveApp(app *models.App) error {
 	return s.db.Save(app).Error
-}
-
-// ResetAppSecret rotates one of the supported application encryption secrets.
-// It deliberately does not support app-id rotation, which is an immutable
-// identifier rather than a credential.
-func (s *AdminAppService) ResetAppSecret(request ResetAppSecretRequest) (*ResetAppSecretResult, error) {
-	if request.AppID == "" || request.UserID == "" {
-		return nil, gorm.ErrRecordNotFound
-	}
-	if request.Type == "appid" {
-		return nil, ErrInvalidAppSecretType
-	}
-
-	var result *ResetAppSecretResult
-	err := s.db.Transaction(func(tx *gorm.DB) error {
-		var app models.App
-		if err := tx.Where(serviceAppUserScope, request.AppID, request.UserID).First(&app).Error; err != nil {
-			return err
-		}
-
-		result = &ResetAppSecretResult{AppID: app.AppID, Type: request.Type}
-		if err := applySecretRegeneration(&app, request.Type, result); err != nil {
-			return err
-		}
-
-		if err := tx.Save(&app).Error; err != nil {
-			return err
-		}
-		detail := fmt.Sprintf("重置应用密钥, 类型: %s", request.Type)
-		if request.Reason != "" {
-			detail += fmt.Sprintf(", 原因: %s", request.Reason)
-		}
-		return tx.Create(&models.OperationLog{
-			LogID:     uuid.New().String(),
-			AppID:     request.AppID,
-			UserID:    request.UserID,
-			Module:    "app",
-			Action:    "regenerate_secrets",
-			Detail:    detail,
-			IP:        request.IP,
-			UserAgent: request.UserAgent,
-			Success:   true,
-		}).Error
-	})
-	if err != nil {
-		return nil, err
-	}
-
-	if err := core.CacheDelete(fmt.Sprintf("apps:%s", request.UserID)); err != nil && kit.Logger != nil {
-		kit.Logger.Warn("failed to invalidate application list cache", zap.Error(err))
-	}
-	return result, nil
-}
-
-// applySecretRegeneration 按类型生成新密钥并写入结果与模型。
-func applySecretRegeneration(app *models.App, secretType string, result *ResetAppSecretResult) error {
-	switch secretType {
-	case "lightweight":
-		secretKey, err := kit.GenerateSecretKey()
-		if err != nil {
-			return fmt.Errorf("generate lightweight secret: %w", err)
-		}
-		app.SecretKey = secretKey
-		result.SecretKey = secretKey
-	case "static", "dynamic", "x25519":
-		publicKey, privateKey, err := kit.GenerateX25519Keys()
-		if err != nil {
-			return fmt.Errorf("generate x25519 secret: %w", err)
-		}
-		app.X25519PrivateKey = privateKey
-		app.X25519PublicKey = publicKey
-		result.X25519PublicKey = publicKey
-	default:
-		return ErrInvalidAppSecretType
-	}
-	return nil
 }
 
 // UpdateAppStatus 更新应用状态，返回影响行数。

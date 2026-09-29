@@ -17,13 +17,11 @@
 package models
 
 import (
-	"fmt"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
-	"hexlm/internal/kit"
 )
 
 // App 应用模型
@@ -39,39 +37,6 @@ type App struct {
 	Icon          string  `gorm:"type:text;column:icon" json:"icon"`
 	ShopKey       *string `gorm:"uniqueIndex;size:32;column:shop_key" json:"shop_key"`
 	LegacyShopKey *string `gorm:"uniqueIndex;size:32;column:legacy_shop_key" json:"legacy_shop_key,omitempty"`
-
-	// 加密模式与凭证: plain(明文), lightweight(轻量), static(静态), dynamic(动态)
-	EncryptionMode string `gorm:"default:'dynamic';size:20;column:encryption_mode" json:"encryption_mode"`
-
-	// 对称密钥 (高效模式和混淆模式各自独立)
-	SecretKey      string `gorm:"size:64;column:secret_key" json:"-"`
-	ObfuscationKey string `gorm:"size:64;column:obfuscation_key" json:"-"`
-
-	// 签名密钥 (用于请求和响应签名验证，与加密密钥分开)
-	SignKey          string `gorm:"size:64;column:sign_key" json:"-"`
-	SignKeyEncrypted string `gorm:"column:sign_key_encrypted;type:text" json:"-"`
-
-	// 加密存储的密钥（使用 RSA 加密）
-	SecretKeyEncrypted       string `gorm:"column:secret_key_encrypted;type:text" json:"-"`
-	ObfuscationKeyEncrypted  string `gorm:"column:obfuscation_key_encrypted;type:text" json:"-"`
-	MLKEMPrivateKeyEncrypted string `gorm:"column:mlkem_private_key_encrypted;type:text" json:"-"`
-	EdPrivateKeyEncrypted    string `gorm:"column:ed_private_key_encrypted;type:text" json:"-"`
-	EncryptedSessionKey      string `gorm:"column:encrypted_session_key;type:text" json:"-"`
-
-	// 后量子/非对称密钥 (用于超前模式)
-	// MLKEM768 密钥对 (后量子密钥交换)
-	MLKEMPublicKey  string `gorm:"column:mlkem_public_key;type:text" json:"mlkem_public_key"`
-	MLKEMPrivateKey string `gorm:"column:mlkem_private_key;type:text" json:"-"`
-
-	// Ed25519 密钥对 (顶级签名)
-	EdPublicKey  string `gorm:"column:ed_public_key;type:text" json:"ed_public_key"`
-	EdPrivateKey string `gorm:"column:ed_private_key;type:text" json:"-"`
-
-	// X25519 密钥对 (用于高效模式和混淆模式的密钥协商)
-	// 经典 ECDH 密钥交换，性能优于 Kyber768
-	X25519PublicKey           string `gorm:"column:x25519_public_key;type:text" json:"x25519_public_key"`
-	X25519PrivateKey          string `gorm:"column:x25519_private_key;type:text" json:"-"`
-	X25519PrivateKeyEncrypted string `gorm:"column:x25519_private_key_encrypted;type:text" json:"-"`
 
 	// 业务规则
 	LoginMode   string `gorm:"default:'account,card';size:50;column:login_mode" json:"login_mode"`
@@ -138,16 +103,6 @@ type App struct {
 	LifecycleClaimExpiresAt *time.Time `gorm:"column:lifecycle_claim_expires_at;index:idx_apps_lifecycle_claim_expires_at" json:"-"`
 }
 
-// IsSupportedEncryptionMode 判断模式是否属于公开应用加密契约。
-func IsSupportedEncryptionMode(mode string) bool {
-	switch mode {
-	case "plain", "lightweight", "static", "dynamic":
-		return true
-	default:
-		return false
-	}
-}
-
 // How far third-party sign-in is open on a line.
 const (
 	OAuthSignupOff      = "off"
@@ -204,87 +159,4 @@ func GenerateShortShopKey() string {
 		builder.WriteByte(alphabet[int(value)%len(alphabet)])
 	}
 	return builder.String()
-}
-
-// BeforeSave 保存前的钩子：加密密钥
-func (app *App) BeforeSave(tx *gorm.DB) (err error) {
-	// 确保初始化 RSA 密钥对
-	if err := kit.InitKeyPair(); err != nil {
-		return fmt.Errorf("初始化 RSA 密钥对失败: %w", err)
-	}
-
-	if app.SecretKey != "" {
-		encryptedSessionKey, encryptedAppKey, err := kit.EncryptAppKey(app.SecretKey)
-		if err != nil {
-			return fmt.Errorf("加密 SecretKey 失败: %w", err)
-		}
-		app.SecretKeyEncrypted = encryptedAppKey
-		app.EncryptedSessionKey = encryptedSessionKey
-		app.SecretKey = "" // 清空明文
-	}
-	for _, key := range app.privateKeyFields() {
-		if err := key.encrypt(app.EncryptedSessionKey); err != nil {
-			return err
-		}
-	}
-
-	return nil
-}
-
-// AfterFind 查询后的钩子：解密密钥
-func (app *App) AfterFind(tx *gorm.DB) (err error) {
-	// 确保初始化 RSA 密钥对
-	if err := kit.InitKeyPair(); err != nil {
-		return fmt.Errorf("初始化 RSA 密钥对失败: %w", err)
-	}
-
-	for _, key := range app.privateKeyFields() {
-		if err := key.decrypt(app.EncryptedSessionKey); err != nil {
-			return err
-		}
-	}
-
-	return nil
-}
-
-type appPrivateKeyField struct {
-	name      string
-	plaintext *string
-	encrypted *string
-}
-
-func (app *App) privateKeyFields() []appPrivateKeyField {
-	return []appPrivateKeyField{
-		{name: "SecretKey", plaintext: &app.SecretKey, encrypted: &app.SecretKeyEncrypted},
-		{name: "ObfuscationKey", plaintext: &app.ObfuscationKey, encrypted: &app.ObfuscationKeyEncrypted},
-		{name: "SignKey", plaintext: &app.SignKey, encrypted: &app.SignKeyEncrypted},
-		{name: "MLKEMPrivateKey", plaintext: &app.MLKEMPrivateKey, encrypted: &app.MLKEMPrivateKeyEncrypted},
-		{name: "EdPrivateKey", plaintext: &app.EdPrivateKey, encrypted: &app.EdPrivateKeyEncrypted},
-		{name: "X25519PrivateKey", plaintext: &app.X25519PrivateKey, encrypted: &app.X25519PrivateKeyEncrypted},
-	}
-}
-
-func (field appPrivateKeyField) encrypt(sessionKey string) error {
-	if *field.plaintext == "" || sessionKey == "" {
-		return nil
-	}
-	encrypted, err := kit.EncryptAppKeyWithSessionKey(*field.plaintext, sessionKey)
-	if err != nil {
-		return fmt.Errorf("加密 %s 失败: %w", field.name, err)
-	}
-	*field.encrypted = encrypted
-	*field.plaintext = ""
-	return nil
-}
-
-func (field appPrivateKeyField) decrypt(sessionKey string) error {
-	if *field.encrypted == "" || sessionKey == "" {
-		return nil
-	}
-	decrypted, err := kit.DecryptAppKey(sessionKey, *field.encrypted)
-	if err != nil {
-		return fmt.Errorf("解密 %s 失败: %w", field.name, err)
-	}
-	*field.plaintext = decrypted
-	return nil
 }

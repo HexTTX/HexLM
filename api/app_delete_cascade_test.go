@@ -120,11 +120,10 @@ func setupAppForceDeleteTestEnv(t *testing.T) *appForceDeleteTestEnv {
 	t.Setenv("STORAGE_PATH", storageRoot)
 
 	app := &models.App{
-		AppID:          "app-force-delete",
-		UserID:         "admin-force",
-		Name:           "Force Delete App",
-		Status:         "active",
-		EncryptionMode: "plain",
+		AppID:  "app-force-delete",
+		UserID: "admin-force",
+		Name:   "Force Delete App",
+		Status: "active",
 	}
 	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(app).Error)
 	require.NoError(t, db.Create(&models.Order{OrderID: "force-order", AppID: app.AppID, OrderNo: "FORCE-ORDER", UserID: "force-user", Username: "force", Status: models.OrderStatusPaid}).Error)

@@ -17,7 +17,6 @@
 package kit
 
 import (
-	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
@@ -31,9 +30,6 @@ import (
 	"sync/atomic"
 	"time"
 	"unicode/utf8"
-
-	"github.com/cloudflare/circl/kem/mlkem/mlkem768"
-	"golang.org/x/crypto/curve25519"
 )
 
 var (
@@ -101,88 +97,6 @@ func GenerateSessionID() (string, error) {
 	part1 := hex.EncodeToString(b[0:4])
 	part2 := hex.EncodeToString(b[4:6])
 	return fmt.Sprintf("SES-%s-%s", part1, part2), nil
-}
-
-// GenerateSecretKey 生成 32 字节 (64 hex chars) 的随机密钥
-// 用于高效模式(AES-128-GCM)和混淆模式(XChaCha20-Poly1305)
-func GenerateSecretKey() (string, error) {
-	b, err := randomBytes(32)
-	if err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(b), nil
-}
-
-// GenerateMLKEM768Keys 生成 MLKEM-768 密钥对 (NIST FIPS 203 后量子密钥封装)
-// 返回: 公钥(Base64), 私钥(Base64), 错误
-func GenerateMLKEM768Keys() (string, string, error) {
-	// 生成 MLKEM-768 密钥对
-	publicKey, privateKey, err := mlkem768.GenerateKeyPair(rand.Reader)
-	if err != nil {
-		return "", "", fmt.Errorf("生成 MLKEM-768 密钥失败: %w", err)
-	}
-
-	// 序列化为字节
-	pubBytes, err := publicKey.MarshalBinary()
-	if err != nil {
-		return "", "", fmt.Errorf("序列化 MLKEM 公钥失败: %w", err)
-	}
-
-	privBytes, err := privateKey.MarshalBinary()
-	if err != nil {
-		return "", "", fmt.Errorf("序列化 MLKEM 私钥失败: %w", err)
-	}
-
-	// 转为 Base64 存储
-	pubB64 := base64.StdEncoding.EncodeToString(pubBytes)
-	privB64 := base64.StdEncoding.EncodeToString(privBytes)
-
-	return pubB64, privB64, nil
-}
-
-// GenerateEd25519Keys 生成 Ed25519 签名密钥对
-// 返回: 公钥(Base64), 私钥(Base64), 错误
-func GenerateEd25519Keys() (string, string, error) {
-	// 生成 Ed25519 密钥对
-	publicKey, privateKey, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		return "", "", fmt.Errorf("生成 Ed25519 密钥失败: %w", err)
-	}
-
-	// 转为 Base64 存储
-	pubB64 := base64.StdEncoding.EncodeToString(publicKey)
-	privB64 := base64.StdEncoding.EncodeToString(privateKey)
-
-	return pubB64, privB64, nil
-}
-
-// GenerateX25519Keys 生成 X25519 密钥交换密钥对
-// 用于高效模式和混淆模式的 ECDH 密钥协商
-// 返回: 公钥(Base64), 私钥(Base64), 错误
-func GenerateX25519Keys() (string, string, error) {
-	// 生成 X25519 私钥（32字节随机数）
-	privateKey := make([]byte, curve25519.ScalarSize)
-	if _, err := io.ReadFull(randomReader, privateKey); err != nil {
-		return "", "", fmt.Errorf("生成 X25519 私钥失败: %w", err)
-	}
-
-	// 曲线25519需要特殊处理私钥
-	// 参考: https://cr.yp.to/ecdh.html
-	privateKey[0] &= 248
-	privateKey[31] &= 127
-	privateKey[31] |= 64
-
-	// 计算公钥
-	publicKey, err := curve25519.X25519(privateKey, curve25519.Basepoint)
-	if err != nil {
-		return "", "", fmt.Errorf("计算 X25519 公钥失败: %w", err)
-	}
-
-	// 转为 Base64 存储
-	pubB64 := base64.StdEncoding.EncodeToString(publicKey)
-	privB64 := base64.StdEncoding.EncodeToString(privateKey)
-
-	return pubB64, privB64, nil
 }
 
 // GenerateBatchNo 生成批次号

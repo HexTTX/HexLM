@@ -50,14 +50,12 @@ func setupSecurityCenterAPITest(t *testing.T) *gorm.DB {
 	config.ConfigPath = filepath.Join(tempDir, "config.yaml")
 	config.ConfigData.Database.Path = filepath.Join(tempDir, "data", "test.db")
 	require.NoError(t, os.MkdirAll(filepath.Dir(config.ConfigData.Database.Path), 0755))
-	require.NoError(t, kit.InitKeyPair())
 	require.NoError(t, kit.InitLogger("", "error", false))
 	t.Cleanup(func() {
 		config.ConfigData = previousConfig
 		config.ConfigPath = previousPath
 		kit.Logger = previousLogger
 		kit.SugaredLogger = previousSugaredLogger
-		_ = kit.ReloadKeyPair()
 	})
 
 	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
@@ -69,18 +67,6 @@ func setupSecurityCenterAPITest(t *testing.T) *gorm.DB {
 		core.DB = previousDB
 	})
 	return db
-}
-
-func performAppKeyReencryptionRequest(body map[string]interface{}) *httptest.ResponseRecorder {
-	data, _ := json.Marshal(body)
-	recorder := httptest.NewRecorder()
-	c, _ := gin.CreateTestContext(recorder)
-	c.Request = httptest.NewRequest(http.MethodPost, "/api/v1/system/security/app-keys/reencrypt", bytes.NewReader(data))
-	c.Request.Header.Set("Content-Type", "application/json")
-	c.Request.Header.Set("User-Agent", "api-test")
-	c.Set("user_id", "admin-api")
-	ExecuteAppKeyReencryption(c)
-	return recorder
 }
 
 func performUpdateSecurityCenterRequest(body map[string]interface{}) *httptest.ResponseRecorder {
@@ -149,80 +135,4 @@ func TestUpdateSecurityCenterRollsBackConfigBatchAndSkipsAuditOnWriteFailure(t *
 	var logs int64
 	require.NoError(t, db.Model(&models.OperationLog{}).Where("module = ? AND action = ?", "security_center", "update_config").Count(&logs).Error)
 	require.Zero(t, logs)
-}
-
-func TestExecuteAppKeyReencryptionRejectsInvalidJSON(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-	recorder := httptest.NewRecorder()
-	c, _ := gin.CreateTestContext(recorder)
-	c.Request = httptest.NewRequest(http.MethodPost, "/api/v1/system/security/app-keys/reencrypt", bytes.NewBufferString("{"))
-	c.Request.Header.Set("Content-Type", "application/json")
-
-	ExecuteAppKeyReencryption(c)
-
-	require.Equal(t, http.StatusBadRequest, recorder.Code)
-	require.Contains(t, recorder.Body.String(), "参数错误")
-}
-
-func TestExecuteAppKeyReencryptionRequiresConfirmForExecute(t *testing.T) {
-	setupSecurityCenterAPITest(t)
-
-	recorder := performAppKeyReencryptionRequest(map[string]interface{}{"dry_run": false})
-
-	require.Equal(t, http.StatusBadRequest, recorder.Code)
-	require.Contains(t, recorder.Body.String(), "必须先确认")
-}
-
-func TestExecuteAppKeyReencryptionDryRunAndExecute(t *testing.T) {
-	db := setupSecurityCenterAPITest(t)
-	app := models.App{
-		AppID:          "app-api",
-		UserID:         "owner-api",
-		Name:           "API App",
-		SecretKey:      "secret-api",
-		ObfuscationKey: "obfuscation-api",
-		SignKey:        "sign-api",
-		EncryptionMode: "dynamic",
-		Status:         "active",
-	}
-	require.NoError(t, db.Create(&app).Error)
-
-	recorder := performAppKeyReencryptionRequest(map[string]interface{}{"dry_run": true})
-
-	require.Equal(t, http.StatusOK, recorder.Code)
-	require.Contains(t, recorder.Body.String(), `"dry_run":true`)
-	require.Contains(t, recorder.Body.String(), `"checked_fields":3`)
-
-	recorder = performAppKeyReencryptionRequest(map[string]interface{}{"dry_run": false, "confirm": true})
-
-	require.Equal(t, http.StatusOK, recorder.Code)
-	require.Contains(t, recorder.Body.String(), `"dry_run":false`)
-	require.Contains(t, recorder.Body.String(), `"reencrypted_fields":3`)
-
-	var log models.OperationLog
-	require.NoError(t, db.Where("module = ? AND action = ?", "security_center", "app_key_reencrypt").First(&log).Error)
-	require.Equal(t, "admin-api", log.UserID)
-	require.True(t, log.Success)
-}
-
-func TestExecuteAppKeyReencryptionRedactsFailureDetails(t *testing.T) {
-	db := setupSecurityCenterAPITest(t)
-	app := models.App{
-		AppID:          "app-api-failure",
-		UserID:         "owner-api",
-		Name:           "API App Failure",
-		SecretKey:      "secret-api-failure",
-		ObfuscationKey: "obfuscation-api-failure",
-		SignKey:        "sign-api-failure",
-		EncryptionMode: "dynamic",
-		Status:         "active",
-	}
-	require.NoError(t, db.Create(&app).Error)
-	require.NoError(t, db.Table("apps").Where("app_id = ?", "app-api-failure").Update("secret_key_encrypted", "bad-ciphertext").Error)
-
-	recorder := performAppKeyReencryptionRequest(map[string]interface{}{"dry_run": false, "confirm": true})
-
-	require.Equal(t, http.StatusOK, recorder.Code)
-	require.Contains(t, recorder.Body.String(), `"error":"密钥重加密失败"`)
-	require.NotContains(t, recorder.Body.String(), "bad-ciphertext")
 }

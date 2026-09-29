@@ -113,20 +113,18 @@ func setupAuthTestEnv(t *testing.T) *authTestEnv {
 
 	// 创建测试应用
 	app1 := models.App{
-		AppID:          "app-test-001",
-		UserID:         admin.UserID,
-		Name:           "Test App 1",
-		Status:         "active",
-		EncryptionMode: "plain",
+		AppID:  "app-test-001",
+		UserID: admin.UserID,
+		Name:   "Test App 1",
+		Status: "active",
 	}
 	require.NoError(t, db.Create(&app1).Error)
 
 	app2 := models.App{
-		AppID:          "app-test-002",
-		UserID:         admin.UserID,
-		Name:           "Test App 2",
-		Status:         "active",
-		EncryptionMode: "plain",
+		AppID:  "app-test-002",
+		UserID: admin.UserID,
+		Name:   "Test App 2",
+		Status: "active",
 	}
 	require.NoError(t, db.Create(&app2).Error)
 
