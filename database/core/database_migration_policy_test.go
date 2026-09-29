@@ -103,68 +103,6 @@ func TestInitializeDatabaseSchemaEnforcesSchedulerLeaseExpiry(t *testing.T) {
 	).Error)
 }
 
-func TestInitializeDatabaseSchemaAppliesAppVersionUniquenessAfterLegacyDeduplication(t *testing.T) {
-	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
-	require.NoError(t, err)
-
-	modelsToMigrate := append(databaseSchemaModels(), &SchemaMigration{})
-	require.NoError(t, db.AutoMigrate(modelsToMigrate...))
-	require.False(t, db.Migrator().HasIndex(&models.AppVersion{}, "idx_app_versions_app_version"))
-
-	now := time.Now().UTC().Truncate(time.Microsecond)
-	require.NoError(t, db.Create([]models.AppVersion{
-		{
-			ID:          "version-legacy-old",
-			AppID:       "app-version-legacy",
-			UserID:      "owner-version-legacy",
-			Version:     "1.0.0",
-			VersionKey:  "version-key-legacy-old",
-			DownloadURL: "https://example.invalid/legacy.zip",
-			FileHash:    "legacy-hash",
-			CreatedAt:   now.Add(-time.Hour),
-			UpdatedAt:   now.Add(-time.Hour),
-		},
-		{
-			ID:         "version-legacy-new",
-			AppID:      "app-version-legacy",
-			UserID:     "owner-version-legacy",
-			Version:    "1.0.0",
-			VersionKey: "version-key-legacy-new",
-			CreatedAt:  now,
-			UpdatedAt:  now,
-		},
-	}).Error)
-
-	migrations, err := LoadVersionedMigrations("sqlite")
-	require.NoError(t, err)
-	for _, migration := range migrations[:38] {
-		require.NoError(t, db.Create(&SchemaMigration{
-			Version:   migration.Version,
-			Name:      migration.Name,
-			Checksum:  migration.Checksum,
-			AppliedAt: now,
-		}).Error)
-	}
-
-	require.NoError(t, InitializeDatabaseSchema(db, "sqlite"))
-
-	var versions []models.AppVersion
-	require.NoError(t, db.Where("app_id = ? AND version = ?", "app-version-legacy", "1.0.0").Find(&versions).Error)
-	require.Len(t, versions, 1)
-	require.Equal(t, "version-legacy-new", versions[0].ID)
-	require.True(t, db.Migrator().HasIndex(&models.AppVersion{}, "idx_app_versions_app_version"))
-	require.NoError(t, requireVersionedMigrationStatus(db, "sqlite"))
-
-	err = db.Create(&models.AppVersion{
-		ID:         "version-legacy-duplicate",
-		AppID:      "app-version-legacy",
-		UserID:     "owner-version-legacy",
-		Version:    "1.0.0",
-		VersionKey: "version-key-legacy-duplicate",
-	}).Error
-	require.Error(t, err)
-}
-
 func TestInitializeDatabaseSchemaSerializesConcurrentEmptySQLiteRunners(t *testing.T) {
 	databasePath := filepath.Join(t.TempDir(), "empty-schema-initialization.db")
 	first, err := gorm.Open(sqlite.Open(databasePath), &gorm.Config{})

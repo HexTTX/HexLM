@@ -24,7 +24,6 @@ import (
 	"strings"
 	"time"
 
-	"hexlm/config"
 	"hexlm/database/models"
 	"hexlm/internal/kit"
 	"hexlm/internal/kit/alert"
@@ -63,7 +62,6 @@ type AppFileCleanupService struct {
 	now              func() time.Time
 	removeAll        func(string) error
 	removeFile       func(string) error
-	versionUploadDir func() string
 	cloudStorageRoot func() string
 }
 
@@ -74,7 +72,6 @@ func NewAppFileCleanupService(db ...*gorm.DB) *AppFileCleanupService {
 		time.Now,
 		os.RemoveAll,
 		os.Remove,
-		config.GetVersionUploadDir,
 		configuredCloudStorageRoot,
 	)
 }
@@ -84,7 +81,6 @@ func newAppFileCleanupService(
 	now func() time.Time,
 	removeAll func(string) error,
 	removeFile func(string) error,
-	versionUploadDir func() string,
 	cloudStorageRoot func() string,
 ) *AppFileCleanupService {
 	return &AppFileCleanupService{
@@ -92,7 +88,6 @@ func newAppFileCleanupService(
 		now:              now,
 		removeAll:        removeAll,
 		removeFile:       removeFile,
-		versionUploadDir: versionUploadDir,
 		cloudStorageRoot: cloudStorageRoot,
 	}
 }
@@ -144,12 +139,6 @@ func (s *AppFileCleanupService) CreateTasks(tx *gorm.DB, appID string) ([]models
 	}
 	now := s.now().UTC()
 	tasks := []models.AppFileCleanupTask{
-		{
-			AppID:         appID,
-			ResourceType:  models.AppFileCleanupResourceVersionUpload,
-			Status:        models.AppFileCleanupStatusPending,
-			NextAttemptAt: now,
-		},
 		{
 			AppID:         appID,
 			ResourceType:  models.AppFileCleanupResourceCloudStorage,
@@ -493,9 +482,6 @@ func (s *AppFileCleanupService) resolveTaskDirectory(task *models.AppFileCleanup
 	var root string
 	var components []string
 	switch task.ResourceType {
-	case models.AppFileCleanupResourceVersionUpload:
-		root = s.versionUploadDir()
-		components = []string{task.AppID}
 	case models.AppFileCleanupResourceCloudStorage:
 		root = s.cloudStorageRoot()
 		components = []string{"apps", task.AppID}

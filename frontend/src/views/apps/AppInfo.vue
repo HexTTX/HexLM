@@ -29,8 +29,6 @@ import AppProductLineCard from './components/AppProductLineCard.vue';
 import AppUserTierCard from './components/AppUserTierCard.vue';
 import AppTrialConfigCard from './components/AppTrialConfigCard.vue';
 import AppVersionManagementPanel from './components/AppVersionManagementPanel.vue';
-import AppVersionKeyDialog from './components/AppVersionKeyDialog.vue';
-import ConfirmDeleteDialog from '@/components/ConfirmDeleteDialog.vue';
 import ListLoadingState from '@/components/ListLoadingState.vue';
 import ListErrorState from '@/components/ListErrorState.vue';
 import { Badge } from '@/components/ui/badge';
@@ -56,13 +54,11 @@ import {
 import type { OAuthAppView } from '@/types/oauthApp';
 import { OAUTH_TAB_PATH } from '@/views/system/settingsPaths';
 import { useClipboard } from '@vueuse/core';
-import { dialogInputClass, dialogSelectTriggerClass, dialogTextareaClass } from '@/lib/dialogFormStyles';
+import { dialogInputClass } from '@/lib/dialogFormStyles';
 import { useToast } from '@/composables/useToast';
 import { useConfirm } from '@/composables/useConfirm';
-import { useLongPressSort } from '@/composables/useLongPressSort';
 import { useScrollbarContentAlignment } from '@/composables/useScrollbarContentAlignment';
 import { getErrorMessage } from '@/utils/errors';
-import { secureRandomBase64 } from '@/utils/secureRandom';
 import { useAppStore } from '@/stores/app';
 
 const route = useRoute();
@@ -95,26 +91,12 @@ type LoginModeAnimation = 'none' | 'account' | 'card' | 'hardkey';
 // 卡类选项（模拟数据）
 const loading = ref(true);
 const saving = ref(false);
-const showSecret = ref(false); // 默认隐藏，加载完成后再显示
 const shopLinkEncrypted = ref(false);
 const shopAliasDraft = ref('');
 const shopAliasDialogDraft = ref('');
 const shopAliasSaving = ref(false);
 const shopAliasDialogOpen = ref(false);
-let secretAutoHideTimer: ReturnType<typeof setTimeout> | null = null;
 let shopLinkAnimationTimer: ReturnType<typeof setTimeout> | null = null;
-
-// 显示密钥明文，5秒后自动隐藏
-const startSecretAutoHide = () => {
-    if (secretAutoHideTimer) clearTimeout(secretAutoHideTimer);
-    // 延迟一帧确保数据已渲染
-    setTimeout(() => {
-        showSecret.value = true;
-        secretAutoHideTimer = setTimeout(() => {
-            showSecret.value = false;
-        }, 5000);
-    }, 100);
-};
 
 const allowTrialAnimation = ref<AnimationState>('none');
 const marketAnimation = ref<AnimationState>('none');
@@ -290,362 +272,6 @@ const loadLinePolicies = async (appId: string) => {
 
 const switchTab = (tab: string) => {
     router.replace({ query: { ...route.query, tab } });
-    if (tab === 'versions') {
-        loadVersions();
-    }
-};
-
-// ========== 版本管理 ==========
-interface AppVersion {
-    id: string;
-    app_id: string;
-    version: string;
-    version_code: number;
-    version_key: string;  // 版本密钥，用于 API 请求方式变更
-    title: string;
-    description: string;
-    download_url: string;
-    file_size: number;
-    file_hash: string;
-    platform: string;
-    force_update: boolean;
-    min_version: string;
-    status: string;
-    published_at: string;
-    created_at: string;
-}
-
-const versions = ref<AppVersion[]>([]);
-const versionLoadError = ref('');
-const versionDragging = ref(false);
-const versionUploading = ref(false);
-const versionUploadProgress = ref(0);
-const selectedVersionFile = ref<File | null>(null);
-const deletingVersionId = ref('');
-const resettingVersionKeyId = ref('');
-
-const newVersion = reactive({
-    version: '',
-    platform: 'all',
-    description: '',
-    download_url: '',
-    file_size: 0,
-    force_update: false,
-    min_version: ''
-});
-const newVersionPublishType = ref<'upload' | 'link'>('upload');
-
-const updateNewVersionField = (field: keyof typeof newVersion, value: string | number | boolean) => {
-    switch (field) {
-        case 'version':
-        case 'platform':
-        case 'description':
-        case 'download_url':
-        case 'min_version':
-            newVersion[field] = String(value);
-            break;
-        case 'file_size':
-            newVersion.file_size = Number(value) || 0;
-            break;
-        case 'force_update':
-            newVersion.force_update = Boolean(value);
-            break;
-    }
-};
-
-const loadVersions = async () => {
-    if (!app.value) return;
-    versionLoadError.value = '';
-    try {
-        const res = await api.get(`/apps/${app.value.app_id}/versions`);
-        versions.value = res.data.items || [];
-        if (versions.value.length === 0) {
-            selectedVersionId.value = '';
-            return;
-        }
-
-        const hasSelectedVersion = versions.value.some(v => v.id === selectedVersionId.value);
-        if (!hasSelectedVersion) {
-            selectedVersionId.value = versions.value[0]?.id ?? '';
-        }
-    } catch (error: unknown) {
-        versionLoadError.value = '版本列表加载失败，请稍后重试';
-        toast.error(getErrorMessage(error, versionLoadError.value));
-    }
-};
-
-const uploadSelectedFile = async () => {
-    if (versionUploading.value) return;
-    if (!selectedVersionFile.value) return;
-    await uploadVersionFile(selectedVersionFile.value);
-};
-
-const uploadVersionFile = async (file: File) => {
-    if (!app.value) return;
-    if (versionUploading.value) return;
-    if (!newVersion.version) {
-        toast.warning('请先填写版本号');
-        return;
-    }
-
-    versionUploading.value = true;
-    versionUploadProgress.value = 0;
-
-    const formData = new FormData();
-    formData.append('file', file);
-    formData.append('version', newVersion.version);
-    formData.append('platform', newVersion.platform);
-    formData.append('description', newVersion.description);
-    formData.append('force_update', String(newVersion.force_update));
-    if (newVersion.min_version) {
-        formData.append('min_version', newVersion.min_version);
-    }
-
-    try {
-        const res = await api.post(`/apps/${app.value.app_id}/versions/upload`, formData, {
-            headers: { 'Content-Type': 'multipart/form-data' },
-            onUploadProgress: (e) => {
-                if (e.total) {
-                    versionUploadProgress.value = Math.round((e.loaded / e.total) * 100);
-                }
-            }
-        });
-        toast.success('版本发布成功');
-        versions.value.unshift(res.data);
-        // 重置表单
-        newVersion.version = '';
-        newVersion.description = '';
-        newVersion.force_update = false;
-        newVersion.min_version = '';
-        selectedVersionFile.value = null;
-    } catch (error: unknown) {
-        toast.error(getErrorMessage(error, '上传失败'));
-    } finally {
-        versionUploading.value = false;
-        versionUploadProgress.value = 0;
-    }
-};
-
-const handleCreateVersion = async () => {
-    if (!app.value) return;
-    if (versionUploading.value) return;
-    if (!newVersion.version) {
-        toast.warning('请填写版本号');
-        return;
-    }
-    if (newVersionPublishType.value === 'link' && !newVersion.download_url) {
-        toast.warning('请填写下载链接');
-        return;
-    }
-
-    versionUploading.value = true;
-    try {
-        const res = await api.post(`/apps/${app.value.app_id}/versions`, newVersion);
-        toast.success('版本发布成功');
-        versions.value.unshift(res.data);
-        // 重置表单
-        newVersion.version = '';
-        newVersion.download_url = '';
-        newVersion.file_size = 0;
-        newVersion.description = '';
-        newVersion.force_update = false;
-        newVersion.min_version = '';
-    } catch (error: unknown) {
-        toast.error(getErrorMessage(error, '发布失败'));
-    } finally {
-        versionUploading.value = false;
-    }
-};
-
-// 删除版本确认弹窗
-const deleteVersionDialogOpen = ref(false);
-const versionToDelete = ref<AppVersion | null>(null);
-
-const requestDeleteVersion = (v: AppVersion) => {
-    versionToDelete.value = v;
-    deleteVersionDialogOpen.value = true;
-};
-
-const doDeleteVersion = async () => {
-    const v = versionToDelete.value;
-    if (!v || deletingVersionId.value) return;
-    deletingVersionId.value = v.id;
-    try {
-        await api.delete(`/apps/versions/${v.id}`);
-        versions.value = versions.value.filter(item => item.id !== v.id);
-        if (selectedVersionId.value === v.id) {
-            selectedVersionId.value = versions.value[0]?.id ?? '';
-        }
-        toast.deleted('版本已删除');
-    } catch (error: unknown) {
-        toast.error(getErrorMessage(error, '删除失败'));
-    } finally {
-        deletingVersionId.value = '';
-        deleteVersionDialogOpen.value = false;
-        versionToDelete.value = null;
-    }
-};
-
-// 长按排序和删除
-const versionDragMode = ref(false);
-const versionDragIndex = ref<number | null>(null);
-const versionDragOverIndex = ref<number | null>(null);
-
-const { handlers: versionLongPressHandlers } = useLongPressSort({
-    onTrigger: () => {
-        versionDragMode.value = true;
-        toast.processing('进入排序模式，拖拽调整顺序，点击右上角删除');
-    },
-});
-
-const onVersionDragStart = (e: DragEvent, index: number) => {
-    if (!versionDragMode.value) { e.preventDefault(); return; }
-    versionDragIndex.value = index;
-    if (e.dataTransfer) { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', index.toString()); }
-};
-
-const onVersionDragOver = (e: DragEvent, index: number) => {
-    e.preventDefault();
-    if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
-    versionDragOverIndex.value = index;
-};
-
-const onVersionDragLeave = () => { versionDragOverIndex.value = null; };
-
-const onVersionDrop = async (e: DragEvent, toIndex: number) => {
-    e.preventDefault();
-    const fromIndex = versionDragIndex.value;
-    if (fromIndex === null || fromIndex === toIndex) { versionDragIndex.value = null; versionDragOverIndex.value = null; return; }
-    const item = versions.value.splice(fromIndex, 1)[0];
-    if (!item) {
-        versionDragIndex.value = null;
-        versionDragOverIndex.value = null;
-        return;
-    }
-    versions.value.splice(toIndex, 0, item);
-    versionDragIndex.value = null;
-    versionDragOverIndex.value = null;
-    await saveVersionSort();
-};
-
-const onVersionDragEnd = () => { versionDragIndex.value = null; versionDragOverIndex.value = null; };
-
-const exitVersionDragMode = () => { versionDragMode.value = false; versionDragIndex.value = null; versionDragOverIndex.value = null; };
-
-const saveVersionSort = async () => {
-    try {
-        const orders = versions.value.map((v, idx) => ({ id: v.id, sort_order: idx }));
-        await api.post('apps/versions/sort', { orders });
-        toast.success('排序已保存');
-    } catch (error: unknown) {
-        toast.error(getErrorMessage(error, '保存排序失败'));
-        await loadVersions();
-    }
-};
-
-// 强制更新开关
-const toggleVersionForceUpdate = async (v: AppVersion) => {
-    try {
-        const newValue = !v.force_update;
-        await api.put(`/apps/versions/${v.id}`, { force_update: newValue });
-        v.force_update = newValue;
-        newValue ? toast.enabled('已开启强制更新') : toast.disabled('已关闭强制更新');
-    } catch (error: unknown) {
-        toast.error(getErrorMessage(error, '操作失败'));
-    }
-};
-
-const toggleVersionStatus = async (v: AppVersion) => {
-    try {
-        const res = await api.post(`/apps/versions/${v.id}/toggle`);
-        v.status = res.data.status;
-        v.status === 'active' ? toast.enabled('版本已启用') : toast.disabled('版本已禁用');
-    } catch (error: unknown) {
-        toast.error(getErrorMessage(error, '操作失败'));
-    }
-};
-
-// 编辑版本密钥
-const editingVersionKey = ref<AppVersion | null>(null);
-const versionKeyInput = ref('');
-
-// 版本密钥选择器
-const selectedVersionId = ref<string>('');
-const resetVersionKey = async () => {
-    if (!selectedVersionId.value) return;
-    const version = versions.value.find(v => v.id === selectedVersionId.value);
-    if (!version) return;
-    if (resettingVersionKeyId.value) return;
-
-    resettingVersionKeyId.value = version.id;
-    try {
-        const confirmed = await confirm({
-            title: '重置版本密钥',
-            message: `确定要重置版本 ${version.version} 的密钥吗？\n重置后旧密钥将立即失效，\n使用该版本的客户端将无法正常连接。`,
-            type: 'warning',
-            confirmText: '重置',
-            cancelText: '取消'
-        });
-        if (!confirmed) return;
-
-        const newKey = generateVersionKey();
-        await api.put(`/apps/versions/${version.id}`, {
-            version_key: newKey
-        });
-        // 更新本地数据
-        const idx = versions.value.findIndex(v => v.id === version.id);
-        if (idx !== -1) {
-            const currentVersion = versions.value[idx];
-            if (currentVersion) {
-                currentVersion.version_key = newKey;
-            }
-        }
-        toast.success('版本密钥已重置');
-    } catch (error: unknown) {
-        toast.error(getErrorMessage(error, '重置失败'));
-    } finally {
-        resettingVersionKeyId.value = '';
-    }
-};
-
-const resetVersionKeyFor = async (v: AppVersion) => {
-    selectedVersionId.value = v.id;
-    await resetVersionKey();
-};
-
-const revealVersionKey = () => {
-    startSecretAutoHide();
-};
-
-const generateVersionKey = () => {
-    return secureRandomBase64(32);
-};
-
-const editVersionKey = (v: AppVersion) => {
-    editingVersionKey.value = v;
-    versionKeyInput.value = v.version_key || '';
-};
-
-const saveVersionKey = async () => {
-    if (!editingVersionKey.value) return;
-    
-    try {
-        await api.put(`/apps/versions/${editingVersionKey.value.id}`, {
-            version_key: versionKeyInput.value
-        });
-        // 更新本地数据
-        const idx = versions.value.findIndex(item => item.id === editingVersionKey.value!.id);
-        if (idx !== -1) {
-            const currentVersion = versions.value[idx];
-            if (currentVersion) {
-                currentVersion.version_key = versionKeyInput.value;
-            }
-        }
-        toast.success('版本密钥已更新');
-        editingVersionKey.value = null;
-    } catch (error: unknown) {
-        toast.error(getErrorMessage(error, '更新失败'));
-    }
 };
 
 // ========== 其他 ==========
@@ -688,12 +314,9 @@ const fetchAppInfo = async () => {
         app.value = res.data;
         shopAliasDraft.value = res.data.shop_key || '';
         Object.assign(form, res.data);
-        showSecret.value = false;
         void loadDeviceSession(id);
         void loadLinePolicies(id);
         void loadOAuthApps();
-        // Versions feed the version tab; load them up front so ?tab=versions links work.
-        loadVersions();
     } catch (error: unknown) {
         toast.error(`加载失败: ${getErrorMessage(error, '应用不存在')}`);
     } finally {
@@ -962,15 +585,6 @@ const handleCopyAppId = () => {
     toast.success('已复制软件标识');
 };
 
-const copyToClipboard = (text: string, label: string) => {
-    if (!text) {
-        toast.warning('内容为空');
-        return;
-    }
-    copy(text);
-    toast.success(`已复制${label}`);
-};
-
 // 配置向导轮播
 const guideTips = [
     '建议全开登录方式，以满足不同用户群体的需求',
@@ -1177,48 +791,9 @@ onUnmounted(() => {
                     </template>
                 </TabsContent>
 
-                <!-- Versions Tab -->
+                <!-- 版本管理: the panel loads and edits the line's versions on its own. -->
                 <TabsContent value="versions" class="mt-0">
-                    <AppVersionManagementPanel
-                        :versions="versions"
-                        :version-load-error="versionLoadError"
-                        :version-drag-mode="versionDragMode"
-                        :version-drag-index="versionDragIndex"
-                        :version-drag-over-index="versionDragOverIndex"
-                        :version-long-press-handlers="versionLongPressHandlers"
-                        :show-secret="showSecret"
-                        :publish-type="newVersionPublishType"
-                        :new-version="newVersion"
-                        :version-dragging="versionDragging"
-                        :version-uploading="versionUploading"
-                        :version-upload-progress="versionUploadProgress"
-                        :selected-version-file="selectedVersionFile"
-                        :version-deleting-id="deletingVersionId"
-                        :version-key-resetting-id="resettingVersionKeyId"
-                        :dialog-input-class="dialogInputClass"
-                        :dialog-select-trigger-class="dialogSelectTriggerClass"
-                        :dialog-textarea-class="dialogTextareaClass"
-                        @retry-load="loadVersions"
-                        @exit-drag-mode="exitVersionDragMode"
-                        @drag-start="onVersionDragStart"
-                        @drag-over="onVersionDragOver"
-                        @drag-leave="onVersionDragLeave"
-                        @drop-version="onVersionDrop"
-                        @drag-end="onVersionDragEnd"
-                        @delete-version="requestDeleteVersion"
-                        @toggle-version-status="toggleVersionStatus"
-                        @toggle-version-force-update="toggleVersionForceUpdate"
-                        @reveal-version-key="revealVersionKey"
-                        @edit-version-key="editVersionKey"
-                        @reset-version-key="resetVersionKeyFor"
-                        @copy-version-key="copyToClipboard($event, '版本密钥')"
-                        @update:publish-type="newVersionPublishType = $event"
-                        @update:new-version-field="updateNewVersionField"
-                        @update:version-dragging="versionDragging = $event"
-                        @select-version-file="selectedVersionFile = $event"
-                        @upload-selected-file="uploadSelectedFile"
-                        @create-version="handleCreateVersion"
-                    />
+                    <AppVersionManagementPanel :app-id="app.app_id" />
                 </TabsContent>
             </Tabs>
             </div>
@@ -1242,17 +817,6 @@ onUnmounted(() => {
         @update:current-index="infoDialog.currentIndex = $event"
     />
 
-    <AppVersionKeyDialog
-        :open="!!editingVersionKey"
-        :model-value="versionKeyInput"
-        :input-class="dialogInputClass"
-        @update:open="v => !v && (editingVersionKey = null)"
-        @update:model-value="versionKeyInput = $event"
-        @randomize="versionKeyInput = generateVersionKey()"
-        @copy="copyToClipboard($event, '版本密钥')"
-        @save="saveVersionKey"
-    />
-
     <AppShopLinkDialog
         :open="shopAliasDialogOpen"
         :prefix="shopUrlPrefix"
@@ -1263,15 +827,5 @@ onUnmounted(() => {
         @update:model-value="shopAliasDialogDraft = $event"
         @randomize="randomizeShopAliasDraft"
         @save="confirmShopUrl"
-    />
-
-    <!-- 删除版本确认弹窗 -->
-    <ConfirmDeleteDialog
-        :open="deleteVersionDialogOpen"
-        :object-name="versionToDelete?.version ?? ''"
-        object-label="版本"
-        :is-processing="deletingVersionId !== ''"
-        @update:open="v => deleteVersionDialogOpen = v"
-        @confirm="doDeleteVersion"
     />
 </template>

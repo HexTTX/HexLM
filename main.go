@@ -242,8 +242,8 @@ func runDemoSeed() {
 	if err != nil {
 		log.Fatalf("生成示例数据失败: %v", err)
 	}
-	log.Printf("示例数据已生成（归属 %s）：软件线 %d 条、商品 %d 个、身份 %d 个、卡批次 %d 个、商城订单 %d 张",
-		summary.Owner, summary.Lines, summary.Products, summary.Identities, summary.CardBatches, summary.ShopOrders)
+	log.Printf("示例数据已生成（归属 %s）：软件线 %d 条、商品 %d 个、版本 %d 个、身份 %d 个、卡批次 %d 个、商城订单 %d 张",
+		summary.Owner, summary.Lines, summary.Products, summary.Versions, summary.Identities, summary.CardBatches, summary.ShopOrders)
 	if summary.AgentPasswordGenerated {
 		log.Printf("游商 %s 的口令是随机生成的，需要登录时在后台重置", devseed.DemoAgentUsername)
 	}

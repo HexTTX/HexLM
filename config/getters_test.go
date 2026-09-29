@@ -103,7 +103,7 @@ func assertLoggingAndPathGetters(t *testing.T, configDir string) {
 	if IsLoggingEnabled() || GetLoggingLevel() != "debug" || GetSlowRequestThreshold() != 250*time.Millisecond || GetLogMaxSize() != 12 || GetLogMaxBackups() != 4 || GetLogMaxAge() != 8 || GetLogCompress() || GetLogDir() != filepath.Join(configDir, "runtime-logs") {
 		t.Fatal("logging getters did not expose configured values")
 	}
-	if GetDataDir() != filepath.Join(configDir, "data") || GetWebDir() != filepath.Join(configDir, "web") || GetVersionUploadDir() != filepath.Join(configDir, "uploads", "versions") {
+	if GetDataDir() != filepath.Join(configDir, "data") || GetWebDir() != filepath.Join(configDir, "web") {
 		t.Fatal("runtime path getters did not resolve relative paths")
 	}
 }

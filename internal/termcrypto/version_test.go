@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/ed25519"
 	"errors"
+	"strings"
 	"testing"
 
 	termv1 "hexlm/proto/hexlm/term/v1"
@@ -97,5 +98,36 @@ func TestBootRespRejects(t *testing.T) {
 	}
 	if _, err := SignBootResp(keys.Sign, header, payload); err == nil {
 		t.Error("signed a payload that already has a sig field")
+	}
+}
+
+func TestVersionPublicKeyRoundTrip(t *testing.T) {
+	keys, err := DeriveVersionKeys(pattern(0x60, SecretSize))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := keys.PublicKey()
+	if !strings.HasPrefix(s, PublicKeyPrefix) || len(s) != len(PublicKeyPrefix)+88 {
+		t.Fatalf("public key string %q", s)
+	}
+	sign, exchange, err := ParsePublicKey(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !sign.Equal(keys.Sign.Public()) || !exchange.Equal(keys.Exchange.PublicKey()) {
+		t.Fatal("parsed keys differ from the derived ones")
+	}
+	for name, bad := range map[string]string{
+		"no prefix":   strings.TrimPrefix(s, PublicKeyPrefix),
+		"other tag":   "hlmv2:" + strings.TrimPrefix(s, PublicKeyPrefix),
+		"short":       s[:len(s)-4],
+		"not base64":  s[:len(s)-2] + "!!",
+		"url base64":  PublicKeyPrefix + strings.NewReplacer("+", "-", "/", "_").Replace(strings.TrimPrefix(s, PublicKeyPrefix)) + "x",
+		"empty":       "",
+		"only prefix": PublicKeyPrefix,
+	} {
+		if _, _, err := ParsePublicKey(bad); !errors.Is(err, ErrBadPublicKey) {
+			t.Errorf("%s: got %v, want ErrBadPublicKey", name, err)
+		}
 	}
 }

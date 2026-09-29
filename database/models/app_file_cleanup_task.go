@@ -24,7 +24,6 @@ import (
 )
 
 const (
-	AppFileCleanupResourceVersionUpload    = "version_upload"
 	AppFileCleanupResourceCloudStorage     = "cloud_storage"
 	AppFileCleanupResourceCloudStorageFile = "cloud_storage_file"
 )

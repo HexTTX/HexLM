@@ -294,59 +294,6 @@ func (item *UserStorage) BeforeCreate(tx *gorm.DB) (err error) {
 	return nil
 }
 
-// AppVersion 应用版本信息
-type AppVersion struct {
-	ID        string         `gorm:"primaryKey;type:varchar(36)" json:"id"`
-	CreatedAt time.Time      `json:"created_at"`
-	UpdatedAt time.Time      `json:"updated_at"`
-	DeletedAt gorm.DeletedAt `gorm:"index" json:"-"`
-
-	// 归属应用
-	AppID string `gorm:"index;not null;type:varchar(36)" json:"app_id"`
-
-	// 版本信息
-	Version     string `gorm:"size:50;not null" json:"version"` // 版本号 如 1.2.3
-	VersionCode int    `gorm:"not null" json:"version_code"`    // 版本代码 如 123
-	Title       string `gorm:"size:200" json:"title"`           // 更新标题
-	Description string `gorm:"type:text" json:"description"`    // 更新说明
-	DownloadURL string `gorm:"size:500" json:"download_url"`    // 下载地址
-	FileSize    int64  `gorm:"default:0" json:"file_size"`      // 文件大小
-	FileHash    string `gorm:"size:64" json:"file_hash"`        // 文件哈希
-
-	// 版本密钥（双重用途）
-	// 1. 客户端版本身份标识（验证客户端版本）
-	// 2. 配置签名密钥（签名 /public/client/config 响应，防中间人攻击）
-	// 客户端内置此密钥，永不传输
-	// 管理后台可见，客户端接口不返回
-	VersionKey string `gorm:"size:64;uniqueIndex" json:"version_key"`
-
-	// 更新策略
-	ForceUpdate bool   `gorm:"default:false" json:"force_update"`     // 是否强制更新
-	MinVersion  string `gorm:"size:50" json:"min_version"`            // 最低兼容版本
-	Platform    string `gorm:"size:50;default:'all'" json:"platform"` // 平台 all/windows/macos/linux/android/ios
-
-	// 状态
-	Status      string     `gorm:"size:20;default:'active'" json:"status"` // active/inactive
-	SortOrder   int        `gorm:"default:0;column:sort_order" json:"sort_order"`
-	PublishedAt *time.Time `json:"published_at"`
-
-	// 所属管理员
-	UserID string `gorm:"index;not null;type:varchar(36)" json:"user_id"`
-}
-
-// TableName 指定表名
-func (AppVersion) TableName() string {
-	return "app_versions"
-}
-
-// BeforeCreate 创建前的钩子：生成 UUID
-func (v *AppVersion) BeforeCreate(tx *gorm.DB) (err error) {
-	if v.ID == "" {
-		v.ID = uuid.New().String()
-	}
-	return nil
-}
-
 // ========== 常量定义 ==========
 
 // CloudConfigStatus 云配置状态
@@ -367,10 +314,4 @@ const (
 
 	CloudFunctionTriggerReconciliationStatusPending  = "pending"
 	CloudFunctionTriggerReconciliationStatusResolved = "resolved"
-)
-
-// AppVersionStatus 应用版本状态
-const (
-	AppVersionStatusActive   = "active"
-	AppVersionStatusInactive = "inactive"
 )

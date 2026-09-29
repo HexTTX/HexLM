@@ -809,11 +809,12 @@ func skipMigration38Statement(db *gorm.DB, normalized string) bool {
 }
 
 func skipMigration39Statement(db *gorm.DB, normalized string) bool {
+	// app_versions is gone from the models; migration 64 drops the table.
 	if strings.Contains(normalized, "delete from app_versions") {
-		return !db.Migrator().HasTable(&models.AppVersion{})
+		return !db.Migrator().HasTable("app_versions")
 	}
 	if strings.Contains(normalized, "create unique index idx_app_versions_app_version") {
-		return !db.Migrator().HasTable(&models.AppVersion{}) || db.Migrator().HasIndex(&models.AppVersion{}, "idx_app_versions_app_version")
+		return !db.Migrator().HasTable("app_versions") || db.Migrator().HasIndex("app_versions", "idx_app_versions_app_version")
 	}
 	return false
 }

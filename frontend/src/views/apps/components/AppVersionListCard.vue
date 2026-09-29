@@ -1,0 +1,99 @@
+<script setup lang="ts">
+// AppVersionListCard: the versions of a line, newest code first, with copy, revoke and delete actions.
+import { computed, ref } from 'vue';
+import { useElementSize, useMediaQuery } from '@vueuse/core';
+import { History, Package } from 'lucide-vue-next';
+import ListEmptyState from '@/components/ListEmptyState.vue';
+import ListErrorState from '@/components/ListErrorState.vue';
+import ListLoadingState from '@/components/ListLoadingState.vue';
+import StaleDataAlert from '@/components/StaleDataAlert.vue';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import type { AppVersion } from '@/types/version';
+import AppVersionRowItem from './AppVersionRowItem.vue';
+
+const props = defineProps<{
+    versions: AppVersion[];
+    loading: boolean;
+    loadError: string;
+    // The version an action is running on; its buttons stay disabled until it finishes.
+    busyId: string;
+}>();
+
+const emit = defineEmits<{
+    retry: [];
+    'copy-public-key': [version: AppVersion];
+    'copy-version-id': [version: AppVersion];
+    revoke: [version: AppVersion];
+    delete: [version: AppVersion];
+}>();
+
+// Tablets and phones list cards; wide screens a table. The table needs about 520px for its six
+// columns, which the half-width card on a wide screen only has from about 1200px, so below that it
+// keeps the cards too.
+const TABLE_MIN_WIDTH = 520;
+const wideScreen = useMediaQuery('(min-width: 1024px)');
+const listBox = ref<HTMLElement | null>(null);
+const { width } = useElementSize(listBox);
+const layout = computed(() => wideScreen.value && width.value >= TABLE_MIN_WIDTH ? 'table' : 'card');
+</script>
+
+<template>
+    <Card data-testid="app-version-list-card" class="app-content-panel min-w-0 shadow-none border-muted/50 hover:border-primary/30 hover:shadow-md hover:shadow-primary/5 transition-all duration-200">
+        <CardHeader class="pb-2">
+            <CardTitle class="flex items-center justify-between text-lg font-bold">
+                <span class="flex items-center">
+                    <History class="mr-2 h-5 w-5 text-primary" /> 版本列表
+                </span>
+                <span v-if="versions.length > 0" data-testid="app-version-count" class="text-xs font-normal text-muted-foreground">共 {{ versions.length }} 个</span>
+            </CardTitle>
+        </CardHeader>
+        <CardContent class="space-y-3 pt-1">
+            <div ref="listBox" data-testid="app-version-list-box" class="min-w-0">
+                <ListLoadingState v-if="loading && versions.length === 0" class="py-10" message="正在加载版本列表..." />
+                <ListErrorState
+                    v-else-if="loadError && versions.length === 0"
+                    title="版本列表暂时不可用"
+                    :message="loadError"
+                    @retry="emit('retry')"
+                />
+                <template v-else>
+                    <StaleDataAlert
+                        v-if="loadError"
+                        class="mb-3"
+                        title="当前显示的是上次成功加载的版本列表"
+                        :message="loadError"
+                        @retry="emit('retry')"
+                    />
+                    <ListEmptyState v-if="versions.length === 0" data-testid="app-version-empty" :icon="Package" message="还没有发布版本" compact />
+                    <div v-else data-testid="app-version-list" :data-layout="layout" class="overflow-hidden rounded-lg border border-border/60">
+                        <div
+                            v-if="layout === 'table'"
+                            data-testid="app-version-list-head"
+                            class="grid grid-cols-[minmax(0,1fr)_64px_76px_64px_88px_104px] items-center gap-x-2 border-b border-border/60 bg-muted/30 px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-muted-foreground"
+                        >
+                            <span>版本号</span>
+                            <span>版本码</span>
+                            <span>平台</span>
+                            <span>状态</span>
+                            <span>发布时间</span>
+                            <span class="text-right">操作</span>
+                        </div>
+                        <div class="divide-y divide-border/60">
+                            <AppVersionRowItem
+                                v-for="version in props.versions"
+                                :key="version.version_id"
+                                :version="version"
+                                :layout="layout"
+                                :busy="busyId === version.version_id"
+                                @copy-public-key="emit('copy-public-key', $event)"
+                                @copy-version-id="emit('copy-version-id', $event)"
+                                @revoke="emit('revoke', $event)"
+                                @delete="emit('delete', $event)"
+                            />
+                        </div>
+                    </div>
+                </template>
+            </div>
+        </CardContent>
+    </Card>
+</template>

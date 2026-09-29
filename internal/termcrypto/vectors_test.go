@@ -54,6 +54,7 @@ type cryptoVectors struct {
 		Ed25519Public string `json:"ed25519_public"`
 		X25519Private string `json:"x25519_private"`
 		X25519Public  string `json:"x25519_public"`
+		PublicKey     string `json:"public_key"`
 		SignedHeader  string `json:"signed_header"`
 		Unsigned      string `json:"unsigned_payload"`
 		Signed        string `json:"signed_payload"`
@@ -173,6 +174,7 @@ func buildDeterministic(t *testing.T) cryptoVectors {
 	v.Version.Ed25519Public = h(keys.Sign.Public().(ed25519.PublicKey))
 	v.Version.X25519Private = h(keys.Exchange.Bytes())
 	v.Version.X25519Public = h(keys.Exchange.PublicKey().Bytes())
+	v.Version.PublicKey = keys.PublicKey()
 	v.Version.SignedHeader, v.Version.Unsigned, v.Version.Signed = h(header), h(unsigned), h(signed)
 	return v
 }

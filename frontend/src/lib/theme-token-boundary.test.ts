@@ -392,6 +392,11 @@ const rewrittenPageSources = [
   'views/agent/components/CardFetchRowItem.vue',
   'composables/useQueryDialog.ts',
   'components/DialogHeaderRow.vue',
+  'types/version.ts',
+  'views/apps/components/AppVersionListCard.vue',
+  'views/apps/components/AppVersionManagementPanel.vue',
+  'views/apps/components/AppVersionPublishCard.vue',
+  'views/apps/components/AppVersionRowItem.vue',
 ];
 
 const tailwindPalette = 'slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose';

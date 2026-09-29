@@ -782,6 +782,7 @@ import {
   Database,
   Copy,
   KeyRound,
+  Ban,
 } from 'lucide-vue-next';
 
 interface OperationLog {
@@ -1112,6 +1113,7 @@ const getActionIcon = (action: string) => {
     cancel: XCircle,
     retry: RefreshCw,
     publish: CheckCircle,
+    revoke: Ban,
     pause: XCircle,
     resume: CheckCircle,
     send: Activity,
@@ -1181,6 +1183,7 @@ const getActionLabel = (action: string) => {
     cancel: '取消',
     retry: '重试',
     publish: '发布',
+    revoke: '吊销',
     pause: '暂停',
     resume: '恢复',
     send: '发送',

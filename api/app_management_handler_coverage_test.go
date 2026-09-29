@@ -33,12 +33,12 @@ func TestAppManagementHandlersListSortInfoUpdateAndSecrets(t *testing.T) {
 	appID := "app-management-handler"
 	ownerID := "app-management-owner"
 	shopCode := "baba-1234"
-	require.NoError(t, db.AutoMigrate(&models.AppVersion{}, &models.EndUser{}, &models.Session{}))
+	require.NoError(t, db.AutoMigrate(&models.Version{}, &models.EndUser{}, &models.Session{}))
 	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&models.App{
 		AppID: appID, UserID: ownerID, Name: "Managed App", ShopKey: &shopCode, SortOrder: 1,
 	}).Error)
 	require.NoError(t, db.Create(&models.ShopLink{AppID: appID, OwnerType: models.ShopLinkOwnerAdmin, OwnerID: ownerID, Sequence: 1, RawKey: "management-raw", PublicCode: shopCode, Status: models.ShopLinkStatusActive}).Error)
-	require.NoError(t, db.Create(&models.AppVersion{ID: "management-version", AppID: appID, Version: "2.0.0", VersionCode: 2, Status: models.AppVersionStatusActive, UserID: ownerID}).Error)
+	require.NoError(t, db.Create(&models.Version{VersionID: "vr-mana-gemt", AppID: appID, VersionNumber: "2.0.0", VersionCode: 2, PublicKey: "hlmv1:x", PrivateKey: "sealed", Status: models.VersionStatusActive}).Error)
 
 	withOwner := func(c *gin.Context, _ *http.Request) { c.Set("user_id", ownerID) }
 	response := invokeJSONHandler(t, GetApps, http.MethodGet, "/api/v1/apps", nil, withOwner)
@@ -88,7 +88,7 @@ func TestAppManagementHandlersListSortInfoUpdateAndSecrets(t *testing.T) {
 
 func TestAppManagementHandlersRejectMissingOwnershipAndInvalidSort(t *testing.T) {
 	db := setupCreateAppSecurityTest(t)
-	require.NoError(t, db.AutoMigrate(&models.ShopLink{}, &models.AppVersion{}, &models.EndUser{}, &models.Session{}))
+	require.NoError(t, db.AutoMigrate(&models.ShopLink{}, &models.Version{}, &models.EndUser{}, &models.Session{}))
 	response := invokeJSONHandler(t, SortApps, http.MethodPut, "/api/v1/apps/sort", map[string]any{"orders": []map[string]any{{"id": "missing", "sort_order": 1}}}, nil)
 	require.Equal(t, http.StatusUnauthorized, response.Code)
 	response = invokeJSONHandler(t, GetAppInfo, http.MethodGet, "/api/v1/apps/missing", nil, func(c *gin.Context, _ *http.Request) {

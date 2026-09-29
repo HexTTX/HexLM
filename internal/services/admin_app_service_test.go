@@ -53,7 +53,7 @@ func setupAdminAppServiceTestDB(t *testing.T) *gorm.DB {
 		&models.RefundReconciliationCase{},
 		&models.ShopNotificationDelivery{},
 		&models.UserStorage{},
-		&models.AppVersion{},
+		&models.Version{},
 		&models.Product{},
 		&models.CloudConfig{},
 		&models.CloudConfigKeyReconciliationCase{},
@@ -467,35 +467,19 @@ func TestAdminAppServiceListAppsUsesLatestReleasedVersion(t *testing.T) {
 		Status:    "active",
 		CreatedAt: now,
 	}).Error)
-	require.NoError(t, db.Create(&[]models.AppVersion{
-		{
-			ID:          "version-old",
-			AppID:       "app-latest-version",
-			UserID:      "admin-latest-version",
-			Version:     "1.0.0",
-			VersionCode: 10000,
-			VersionKey:  "version-key-old",
-			Status:      models.AppVersionStatusActive,
-			SortOrder:   1,
-			CreatedAt:   now.Add(-time.Hour),
-		},
-		{
-			ID:          "version-new",
-			AppID:       "app-latest-version",
-			UserID:      "admin-latest-version",
-			Version:     "2.3.0",
-			VersionCode: 20300,
-			VersionKey:  "version-key-new",
-			Status:      models.AppVersionStatusActive,
-			SortOrder:   2,
-			CreatedAt:   now,
-		},
+	require.NoError(t, db.Create(&[]models.Version{
+		{VersionID: "vr-old1-old1", AppID: "app-latest-version", VersionNumber: "1.0.0", VersionCode: 10000,
+			PublicKey: "hlmv1:old", PrivateKey: "sealed", Status: models.VersionStatusActive, CreatedAt: now.Add(-time.Hour)},
+		{VersionID: "vr-new1-new1", AppID: "app-latest-version", VersionNumber: "2.3.0", VersionCode: 20300,
+			PublicKey: "hlmv1:new", PrivateKey: "sealed", Status: models.VersionStatusActive, CreatedAt: now},
+		{VersionID: "vr-rev1-rev1", AppID: "app-latest-version", VersionNumber: "3.0.0", VersionCode: 30000,
+			PublicKey: "hlmv1:rev", PrivateKey: "sealed", Status: models.VersionStatusRevoked, CreatedAt: now},
 	}).Error)
 
 	apps, err := service.ListAppsForUser("admin-latest-version")
 	require.NoError(t, err)
 	require.Len(t, apps, 1)
-	require.Equal(t, "2.3.0", apps[0].LatestVersion)
+	require.Equal(t, "2.3.0", apps[0].LatestVersion, "a revoked version is never the latest")
 }
 
 func TestAdminAppServiceUpdateSaveAndStatus(t *testing.T) {
@@ -585,11 +569,8 @@ func TestAdminAppServiceDeleteAppCascadeRemovesCloudResourcesAndCreatesCleanupTa
 
 	var tasks []models.AppFileCleanupTask
 	require.NoError(t, db.Where("app_id = ?", app.AppID).Order("resource_type ASC").Find(&tasks).Error)
-	require.Len(t, tasks, 2)
-	require.Equal(t, []string{
-		models.AppFileCleanupResourceCloudStorage,
-		models.AppFileCleanupResourceVersionUpload,
-	}, []string{tasks[0].ResourceType, tasks[1].ResourceType})
+	require.Len(t, tasks, 1)
+	require.Equal(t, models.AppFileCleanupResourceCloudStorage, tasks[0].ResourceType)
 	for _, task := range tasks {
 		require.Equal(t, models.AppFileCleanupStatusCompleted, task.Status)
 	}
@@ -653,6 +634,7 @@ func TestAdminAppServiceDeleteAppCascadeRemovesLinkedRecords(t *testing.T) {
 	require.NoError(t, err)
 	spender := identity.EndUser.EndUserID
 	require.NoError(t, db.Create(&models.CoinSpend{SpendID: "force-spend", EndUserID: &spender, AppID: app.AppID, OpID: "op-1", Amount: 1, CreatedAt: now}).Error)
+	require.NoError(t, db.Create(&models.Version{VersionID: "vr-forc-edel", AppID: app.AppID, VersionNumber: "1.0.0", VersionCode: 1, PublicKey: "hlmv1:x", PrivateKey: "sealed", CreatedAt: now}).Error)
 
 	require.NoError(t, service.DeleteAppCascade(app))
 	require.Empty(t, sessionStore.List(termsession.Match{AppIDs: []string{app.AppID}}, now), "the line's sessions go with it")
@@ -688,6 +670,7 @@ func TestAdminAppServiceDeleteAppCascadeRemovesLinkedRecords(t *testing.T) {
 		"editions":                               &models.Edition{},
 		"supply_orders":                          &models.SupplyOrder{},
 		"operation_logs":                         &models.OperationLog{},
+		"versions":                               &models.Version{},
 	} {
 		var count int64
 		require.NoError(t, db.Model(model).Where("app_id = ?", app.AppID).Count(&count).Error, name)
@@ -696,10 +679,10 @@ func TestAdminAppServiceDeleteAppCascadeRemovesLinkedRecords(t *testing.T) {
 
 	var cleanupTaskCount int64
 	require.NoError(t, db.Model(&models.AppFileCleanupTask{}).Where("app_id = ?", app.AppID).Count(&cleanupTaskCount).Error)
-	require.EqualValues(t, 2, cleanupTaskCount)
+	require.EqualValues(t, 1, cleanupTaskCount)
 	var completedCleanupTaskCount int64
 	require.NoError(t, db.Model(&models.AppFileCleanupTask{}).Where("app_id = ? AND status = ?", app.AppID, models.AppFileCleanupStatusCompleted).Count(&completedCleanupTaskCount).Error)
-	require.EqualValues(t, 2, completedCleanupTaskCount)
+	require.EqualValues(t, 1, completedCleanupTaskCount)
 }
 
 func TestAdminAppServiceDeleteAppCascadeSkipsMissingOptionalTables(t *testing.T) {

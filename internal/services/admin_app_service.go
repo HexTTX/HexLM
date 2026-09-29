@@ -231,10 +231,10 @@ func (s *AdminAppService) applyLatestVersions(apps []models.App) error {
 	}
 
 	var latestVersions []adminAppLatestVersion
-	if err := s.db.Model(&models.AppVersion{}).
-		Select("app_id, version").
-		Where(serviceAppIDsStatusScope, appIDs, models.AppVersionStatusActive).
-		Order("app_id ASC, version_code DESC, sort_order DESC, created_at DESC").
+	if err := s.db.Model(&models.Version{}).
+		Select("app_id, version_number AS version").
+		Where(serviceAppIDsStatusScope, appIDs, models.VersionStatusActive).
+		Order("app_id ASC, version_code DESC").
 		Find(&latestVersions).Error; err != nil {
 		return err
 	}
@@ -359,7 +359,7 @@ func deleteAppLinkedRecords(tx *gorm.DB, appID string) error {
 		&models.RefundReconciliationCase{},
 		&models.PromotionUsage{},
 		&models.UserStorage{},
-		&models.AppVersion{},
+		&models.Version{},
 		&models.CoinSpend{},
 		&models.ReissueCredential{},
 		&models.EnforcementRecord{},

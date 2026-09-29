@@ -1,256 +1,316 @@
-/******************************************************************************
- *  File: frontend/src/views/apps/components/AppVersionManagementPanel.test.ts
- *  Description: Frontend module for AppVersionManagementPanel test, with helpers and types
- *  
- *  Author: Devin Bell
- *  Email: DevinTTX@Gmail.com
- *  Created: 2026-05-30
- *  
- *  Dependencies: none
- *  
- *  Notes:
- *    - (see code for details)
- *  
- *  (c) 2026 Devin Bell. All rights reserved.
- ******************************************************************************/
-
-import { describe, expect, it, vi } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import { ref } from 'vue'
 import AppVersionManagementPanel from './AppVersionManagementPanel.vue'
+import api from '@/lib/axios'
+import type { AppVersion } from '@/types/version'
 
-vi.mock('@vueuse/core', async () => {
-  const actual = await vi.importActual<typeof import('@vueuse/core')>('@vueuse/core')
-  const vue = await vi.importActual<typeof import('vue')>('vue')
-  return {
-    ...actual,
-    useElementSize: () => ({ height: vue.ref(480) }),
-    useWindowSize: () => ({ width: vue.ref(1440) })
-  }
-})
+const copy = vi.hoisted(() => vi.fn())
+const listWidth = vi.hoisted(() => ({ value: 0 }))
+const wideScreen = vi.hoisted(() => ({ value: false }))
 
-vi.mock('@/components/DecryptedText.vue', () => ({
+const toast = {
+  success: vi.fn(),
+  error: vi.fn(),
+  warning: vi.fn(),
+  deleted: vi.fn()
+}
+
+vi.mock('@/lib/axios', () => ({
   default: {
-    props: ['text'],
-    template: '<span>{{ text }}</span>'
+    get: vi.fn(),
+    post: vi.fn(),
+    delete: vi.fn()
   }
 }))
 
+vi.mock('@/composables/useToast', () => ({
+  useToast: () => toast
+}))
+
+vi.mock('@vueuse/core', async () => {
+  const actual = await vi.importActual<typeof import('@vueuse/core')>('@vueuse/core')
+  return {
+    ...actual,
+    useClipboard: () => ({ copy }),
+    useElementSize: () => ({ width: ref(listWidth.value), height: ref(0) }),
+    useMediaQuery: () => ref(wideScreen.value)
+  }
+})
+
+vi.mock('@/components/ui/dialog', () => ({
+  Dialog: {
+    name: 'Dialog',
+    props: ['open'],
+    emits: ['update:open'],
+    template: '<div v-if="open"><slot /></div>'
+  },
+  DialogContent: { template: '<div><slot /></div>' },
+  DialogHeader: { template: '<div><slot /></div>' },
+  DialogTitle: { template: '<h2><slot /></h2>' },
+  DialogDescription: { template: '<div><slot /></div>' }
+}))
+
 vi.mock('@/components/ui/select', () => ({
-  Select: { template: '<div><slot /></div>' },
+  Select: {
+    name: 'Select',
+    props: ['modelValue'],
+    emits: ['update:modelValue'],
+    template: '<div><slot /></div>'
+  },
   SelectContent: { template: '<div><slot /></div>' },
-  SelectItem: { props: ['value'], template: '<button type="button" :data-value="value"><slot /></button>' },
+  SelectItem: { template: '<button type="button"><slot /></button>' },
   SelectTrigger: { template: '<button type="button"><slot /></button>' },
   SelectValue: { template: '<span><slot /></span>' }
 }))
 
-const version = {
-  id: 'version-1',
-  app_id: 'app-1',
-  version: '1.0.0',
-  version_code: 1,
-  version_key: 'version-key-1',
-  title: 'First version',
-  description: 'first release',
-  download_url: 'https://example.test/app.zip',
-  file_size: 1048576,
-  file_hash: 'hash',
-  platform: 'windows',
-  force_update: true,
-  min_version: '',
-  status: 'active',
-  published_at: '2026-05-17T00:00:00Z',
-  created_at: '2026-05-17T00:00:00Z'
+const mockedGet = vi.mocked(api.get)
+const mockedPost = vi.mocked(api.post)
+const mockedDelete = vi.mocked(api.delete)
+
+function version(overrides: Partial<AppVersion>): AppVersion {
+  return {
+    version_id: 'vr-aaaa-1111',
+    app_id: 'line-1',
+    version_number: '1.0.0',
+    version_code: 100,
+    public_key: 'hlmv1:first-key',
+    status: 'active',
+    platform: 'all',
+    title: '',
+    notes: '',
+    download_url: '',
+    digest: '',
+    size_bytes: 0,
+    min_version: '',
+    created_at: '2026-09-01T08:00:00Z',
+    ...overrides
+  }
 }
 
-const newVersion = {
-  version: '',
-  platform: 'all',
-  description: '',
-  download_url: '',
-  file_size: 0,
-  force_update: false,
-  min_version: ''
+const released = () => [
+  version({ version_id: 'vr-bbbb-2222', version_number: '1.1.0', version_code: 110, platform: 'windows', title: 'Faster canvas', notes: 'Zoom is smoother.' }),
+  version({ version_id: 'vr-aaaa-1111', version_number: '1.0.0', version_code: 100, status: 'revoked' })
+]
+
+async function mountPanel(items: AppVersion[] = released()) {
+  mockedGet.mockResolvedValue({ data: { items } })
+  const wrapper = mount(AppVersionManagementPanel, { props: { appId: 'line-1' }, attachTo: document.body })
+  await flushPromises()
+  return wrapper
 }
 
-function mountVersionPanel(overrides: Partial<InstanceType<typeof AppVersionManagementPanel>['$props']> = {}) {
-  return mount(AppVersionManagementPanel, {
-    props: {
-      versions: [version],
-      versionLoadError: '',
-      versionDragMode: false,
-      versionDragIndex: null,
-      versionDragOverIndex: null,
-      versionLongPressHandlers: {},
-      showSecret: true,
-      publishType: 'upload',
-      newVersion: { ...newVersion },
-      versionDragging: false,
-      versionUploading: false,
-      versionUploadProgress: 0,
-      selectedVersionFile: null,
-      dialogInputClass: '',
-      dialogSelectTriggerClass: '',
-      dialogTextareaClass: '',
-      ...overrides
-    }
-  })
+function row(wrapper: ReturnType<typeof mount>, versionId: string) {
+  return wrapper.get(`[data-testid="app-version-row"][data-version-id="${versionId}"]`)
 }
 
-function buttonByText(wrapper: ReturnType<typeof mount>, text: string) {
-  const button = wrapper.findAll('button').find(item => item.text().includes(text))
-  if (!button) throw new Error(`Button not found: ${text}`)
-  return button
+// The confirm button is the last of a confirm dialog's action buttons.
+function confirmButton(wrapper: ReturnType<typeof mount>, dialog: string) {
+  const buttons = wrapper.get(`[data-testid="${dialog}-actions"]`).findAll('button')
+  return buttons[buttons.length - 1]!
 }
 
-function firstTitleButton(wrapper: ReturnType<typeof mount>, title: string) {
-  const button = wrapper.findAll('button')
-    .find(item => item.attributes('aria-label') === title || item.attributes('title') === title)
-  if (!button) throw new Error(`Button not found: ${title}`)
-  return button
-}
-
-function inputByPlaceholder(wrapper: ReturnType<typeof mount>, text: string) {
-  const input = wrapper.findAll('input').find(item => item.attributes('placeholder') === text)
-  if (!input) throw new Error(`Input not found: ${text}`)
-  return input
+function codeInput(wrapper: ReturnType<typeof mount>) {
+  return wrapper.get<HTMLInputElement>('[data-testid="app-version-code-input"]')
 }
 
 describe('AppVersionManagementPanel', () => {
-  it('renders version summary and emits version card actions', async () => {
-    const wrapper = mountVersionPanel()
-
-    expect(wrapper.text()).toContain('版本总数')
-    expect(wrapper.text()).toContain('已启用')
-    expect(wrapper.text()).toContain('强制更新')
-    expect(wrapper.text()).toContain('v1.0.0')
-    expect(wrapper.text()).toContain('version-key-1')
-    expect(wrapper.text()).toContain('1.0 MB')
-
-    await firstTitleButton(wrapper, '禁用版本').trigger('click')
-    await firstTitleButton(wrapper, '关闭强制更新').trigger('click')
-    await firstTitleButton(wrapper, '隐藏密钥').trigger('click')
-    await firstTitleButton(wrapper, '重置密钥').trigger('click')
-    await firstTitleButton(wrapper, '编辑密钥').trigger('click')
-    await firstTitleButton(wrapper, '复制密钥').trigger('click')
-
-    expect(wrapper.emitted('toggle-version-status')?.[0]).toEqual([version])
-    expect(wrapper.emitted('toggle-version-force-update')?.[0]).toEqual([version])
-    expect(wrapper.emitted('reveal-version-key')).toHaveLength(1)
-    expect(wrapper.emitted('reset-version-key')?.[0]).toEqual([version])
-    expect(wrapper.emitted('edit-version-key')?.[0]).toEqual([version])
-    expect(wrapper.emitted('copy-version-key')?.[0]).toEqual(['version-key-1'])
+  beforeEach(() => {
+    vi.clearAllMocks()
+    listWidth.value = 0
+    wideScreen.value = false
+    document.body.innerHTML = ''
   })
 
-  it('emits publish form updates and file selection actions', async () => {
-    const file = new File(['package'], 'app.zip', { type: 'application/zip' })
-    const wrapper = mountVersionPanel()
+  afterEach(() => {
+    document.body.innerHTML = ''
+  })
 
-    await inputByPlaceholder(wrapper, '1.0.0').setValue('1.2.3')
-    await wrapper.find('textarea').setValue('版本说明')
-    const fileInput = wrapper.get('input[type="file"]')
-    Object.defineProperty(fileInput.element, 'files', {
-      value: [file],
-      configurable: true
+  it('lists the versions and suggests the next version code', async () => {
+    const wrapper = await mountPanel()
+
+    expect(mockedGet).toHaveBeenCalledWith('/apps/line-1/versions')
+    expect(wrapper.get('[data-testid="app-version-count"]').text()).toBe('共 2 个')
+    expect(row(wrapper, 'vr-bbbb-2222').get('[data-testid="app-version-status"]').text()).toBe('有效')
+    expect(row(wrapper, 'vr-aaaa-1111').get('[data-testid="app-version-status"]').text()).toBe('已吊销')
+    expect(row(wrapper, 'vr-bbbb-2222').get('[data-testid="app-version-meta"]').text()).toContain('Windows')
+    expect(row(wrapper, 'vr-bbbb-2222').get('[data-testid="app-version-notes"]').text()).toBe('Zoom is smoother.')
+    // An active version can be revoked; only a revoked one can be deleted.
+    expect(row(wrapper, 'vr-bbbb-2222').find('[data-testid="app-version-revoke"]').exists()).toBe(true)
+    expect(row(wrapper, 'vr-bbbb-2222').find('[data-testid="app-version-delete"]').exists()).toBe(false)
+    expect(row(wrapper, 'vr-aaaa-1111').find('[data-testid="app-version-delete"]').exists()).toBe(true)
+    expect(codeInput(wrapper).element.value).toBe('111')
+    expect(wrapper.get('[data-testid="app-version-code-hint"]').text()).toBe('须大于 110')
+  })
+
+  it('keeps cards on a narrow screen however wide the list is', async () => {
+    listWidth.value = 640
+    const wrapper = await mountPanel()
+
+    expect(wrapper.get('[data-testid="app-version-list"]').attributes('data-layout')).toBe('card')
+  })
+
+  it('switches to a table with column heads on a wide screen when the list is wide enough', async () => {
+    wideScreen.value = true
+    listWidth.value = 480
+    const narrow = await mountPanel()
+    expect(narrow.get('[data-testid="app-version-list"]').attributes('data-layout')).toBe('card')
+    narrow.unmount()
+
+    listWidth.value = 640
+    const wrapper = await mountPanel()
+
+    expect(wrapper.get('[data-testid="app-version-list"]').attributes('data-layout')).toBe('table')
+    expect(wrapper.get('[data-testid="app-version-list-head"]').text()).toContain('发布时间')
+    expect(row(wrapper, 'vr-bbbb-2222').get('[data-testid="app-version-title"]').text()).toContain('Faster canvas')
+    expect(row(wrapper, 'vr-bbbb-2222').find('[data-testid="app-version-notes-mark"]').exists()).toBe(true)
+    expect(row(wrapper, 'vr-aaaa-1111').get('[data-testid="app-version-title"]').text()).toBe('—')
+  })
+
+  it('copies the public key and the version id', async () => {
+    const wrapper = await mountPanel()
+
+    await row(wrapper, 'vr-bbbb-2222').get('[data-testid="app-version-copy-key"]').trigger('click')
+    await row(wrapper, 'vr-bbbb-2222').get('[data-testid="app-version-id"]').trigger('click')
+
+    expect(copy).toHaveBeenCalledWith('hlmv1:first-key')
+    expect(copy).toHaveBeenCalledWith('vr-bbbb-2222')
+    expect(toast.success).toHaveBeenCalledWith('已复制公钥')
+    expect(toast.success).toHaveBeenCalledWith('已复制版本 ID')
+  })
+
+  it('checks the form before it asks for confirmation', async () => {
+    const wrapper = await mountPanel()
+    const publish = wrapper.get('[data-testid="app-version-publish"]')
+
+    await publish.trigger('click')
+    expect(toast.warning).toHaveBeenLastCalledWith('请输入版本号')
+    expect(wrapper.get('[data-testid="app-version-number-input"]').attributes('aria-invalid')).toBe('true')
+
+    await wrapper.get('[data-testid="app-version-number-input"]').setValue('1.2')
+    await publish.trigger('click')
+    expect(toast.warning).toHaveBeenLastCalledWith('版本号须为语义化版本，如 1.0.0')
+
+    await wrapper.get('[data-testid="app-version-number-input"]').setValue('1.2.0')
+    await codeInput(wrapper).setValue('110')
+    await publish.trigger('click')
+    expect(toast.warning).toHaveBeenLastCalledWith('版本码须大于 110，否则不会被识别为升级')
+    expect(codeInput(wrapper).attributes('aria-invalid')).toBe('true')
+    expect(wrapper.find('[data-testid="app-version-publish-confirm-dialog"]').exists()).toBe(false)
+    expect(mockedPost).not.toHaveBeenCalled()
+  })
+
+  it('publishes after confirmation and suggests the following code', async () => {
+    const wrapper = await mountPanel()
+    mockedPost.mockResolvedValue({ data: version({ version_id: 'vr-cccc-3333', version_number: '1.2.0', version_code: 120 }) })
+
+    await wrapper.get('[data-testid="app-version-number-input"]').setValue('1.2.0')
+    await codeInput(wrapper).setValue('120')
+    await wrapper.get('[data-testid="app-version-title-input"]').setValue(' Layers ')
+    await wrapper.get('[data-testid="app-version-publish"]').trigger('click')
+
+    const summary = wrapper.get('[data-testid="app-version-publish-summary"]').text()
+    expect(summary).toContain('1.2.0')
+    expect(summary).toContain('120')
+    expect(summary).toContain('全平台')
+    expect(summary).toContain('Layers')
+
+    await confirmButton(wrapper, 'app-version-publish-confirm').trigger('click')
+    await flushPromises()
+
+    expect(mockedPost).toHaveBeenCalledWith('/apps/line-1/versions', {
+      version_number: '1.2.0',
+      version_code: 120,
+      platform: 'all',
+      title: 'Layers',
+      notes: ''
     })
-    await fileInput.trigger('change')
-
-    expect(wrapper.emitted('update:new-version-field')?.[0]).toEqual(['version', '1.2.3'])
-    expect(wrapper.emitted('update:new-version-field')?.[1]).toEqual(['description', '版本说明'])
-    expect(wrapper.emitted('select-version-file')?.[0]).toEqual([file])
-
-    const uploadButton = buttonByText(wrapper, '发布版本')
-    expect(uploadButton.attributes('disabled')).toBeDefined()
-
-    const readyWrapper = mountVersionPanel({ selectedVersionFile: file })
-    await buttonByText(readyWrapper, '发布版本').trigger('click')
-    expect(readyWrapper.emitted('upload-selected-file')).toHaveLength(1)
-    expect(readyWrapper.get('#new-version-number').attributes('id')).toBe('new-version-number')
-    expect(readyWrapper.get('label[for="new-version-number"]').attributes('for')).toBe('new-version-number')
-    expect(readyWrapper.get('#new-version-description').attributes('id')).toBe('new-version-description')
-    expect(readyWrapper.get('#new-version-description').classes()).toContain('rounded-md')
-    expect(readyWrapper.get('label[for="new-version-description"]').attributes('for')).toBe('new-version-description')
-    expect(readyWrapper.get('#new-version-file').attributes('aria-label')).toBe('上传安装包')
+    expect(toast.success).toHaveBeenCalledWith('已发布 1.2.0，可在列表里复制公钥')
+    expect(wrapper.findAll('[data-testid="app-version-row"]')[0]!.attributes('data-version-id')).toBe('vr-cccc-3333')
+    expect(wrapper.get<HTMLInputElement>('[data-testid="app-version-number-input"]').element.value).toBe('')
+    expect(codeInput(wrapper).element.value).toBe('121')
+    expect(wrapper.find('[data-testid="app-version-publish-confirm-dialog"]').exists()).toBe(false)
   })
 
-  it('switches to link publishing and emits direct-link creation', async () => {
-    const wrapper = mountVersionPanel({
-      publishType: 'link',
-      newVersion: {
-        ...newVersion,
-        download_url: 'https://example.test/app.zip',
-        file_size: 1024
-      }
-    })
+  it('keeps the form and marks the field when the server refuses the version', async () => {
+    const wrapper = await mountPanel()
+    mockedPost.mockRejectedValue({ response: { status: 409, data: { error: '该版本号已存在' } } })
 
-    expect(wrapper.text()).toContain('直链配置')
+    await wrapper.get('[data-testid="app-version-number-input"]').setValue('1.1.0')
+    await wrapper.get('[data-testid="app-version-publish"]').trigger('click')
+    await confirmButton(wrapper, 'app-version-publish-confirm').trigger('click')
+    await flushPromises()
 
-    await inputByPlaceholder(wrapper, 'https://example.com/app-v1.0.exe').setValue('https://cdn.test/app.exe')
-    await inputByPlaceholder(wrapper, '10485760').setValue('2048')
-    await buttonByText(wrapper, '发布版本').trigger('click')
-
-    expect(wrapper.emitted('update:new-version-field')?.[0]).toEqual(['download_url', 'https://cdn.test/app.exe'])
-    expect(wrapper.emitted('update:new-version-field')?.[1]).toEqual(['file_size', 2048])
-    expect(wrapper.emitted('create-version')).toHaveLength(1)
+    expect(toast.error).toHaveBeenCalledWith('该版本号已存在')
+    expect(wrapper.get<HTMLInputElement>('[data-testid="app-version-number-input"]').element.value).toBe('1.1.0')
+    expect(wrapper.get('[data-testid="app-version-number-input"]').attributes('aria-invalid')).toBe('true')
   })
 
-  it('uses drag mode for destructive version actions', async () => {
-    const wrapper = mountVersionPanel({ versionDragMode: true })
+  it('revokes only after the version number is typed', async () => {
+    const wrapper = await mountPanel()
+    mockedPost.mockResolvedValue({ data: { version: version({ version_id: 'vr-bbbb-2222', version_number: '1.1.0', version_code: 110, status: 'revoked' }), ended_sessions: 3 } })
 
-    expect(wrapper.text()).toContain('退出排序')
+    await row(wrapper, 'vr-bbbb-2222').get('[data-testid="app-version-revoke"]').trigger('click')
+    expect(wrapper.get('[data-testid="app-version-revoke-confirm-dialog"]').text()).toContain('该版本的在线会话立即作废，新登录被拒；不可恢复。')
+    const revokeButton = () => confirmButton(wrapper, 'app-version-revoke-confirm')
+    expect(revokeButton().attributes('disabled')).toBeDefined()
 
-    await buttonByText(wrapper, '退出排序').trigger('click')
-    await firstTitleButton(wrapper, '删除版本').trigger('click')
+    await wrapper.get('[data-testid="app-version-revoke-input"]').setValue('1.1.0')
+    expect(revokeButton().attributes('disabled')).toBeUndefined()
+    await revokeButton().trigger('click')
+    await flushPromises()
 
-    expect(wrapper.emitted('exit-drag-mode')).toHaveLength(1)
-    expect(wrapper.emitted('delete-version')?.[0]).toEqual([version])
+    expect(mockedPost).toHaveBeenCalledWith('/apps/versions/vr-bbbb-2222/revoke')
+    expect(toast.success).toHaveBeenCalledWith('已吊销 1.1.0，结束在线会话 3 个')
+    expect(row(wrapper, 'vr-bbbb-2222').get('[data-testid="app-version-status"]').text()).toBe('已吊销')
+    expect(row(wrapper, 'vr-bbbb-2222').find('[data-testid="app-version-delete"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="app-version-revoke-confirm-dialog"]').exists()).toBe(false)
   })
 
-  it('keeps version management usable in phone portrait layout', () => {
-    const wrapper = mountVersionPanel()
+  it('deletes a revoked version after confirmation', async () => {
+    const wrapper = await mountPanel()
+    mockedDelete.mockResolvedValue({ data: { message: '删除成功' } })
 
-    expect(wrapper.get('[data-testid="version-history-header"]').classes()).toEqual(expect.arrayContaining([
-      'flex-col',
-      'sm:flex-row',
-      'items-stretch',
-      'sm:items-center'
-    ]))
-    expect(wrapper.get('[data-testid="version-history-helper"]').classes()).toEqual(expect.arrayContaining([
-      'flex-col',
-      'sm:flex-row',
-      'items-stretch',
-      'sm:items-center'
-    ]))
-    expect(wrapper.get('[data-testid="version-summary-grid"]').classes()).toEqual(expect.arrayContaining([
-      'grid-cols-3',
-      'sm:gap-2'
-    ]))
-    const summaryCards = wrapper.findAll('[data-testid="version-summary-card"]')
-    expect(summaryCards).toHaveLength(3)
-    for (const card of summaryCards) {
-      expect(card.classes()).toEqual(expect.arrayContaining([
-        'flex',
-        'items-center',
-        'justify-between'
-      ]))
-      expect(card.classes()).not.toContain('flex-col')
-    }
-    expect(wrapper.get('[data-testid="version-key-row"]').classes()).toEqual(expect.arrayContaining([
-      'flex-col',
-      'sm:flex-row'
-    ]))
-    const keyValue = wrapper.get('[data-testid="version-key-value"]')
-    expect(keyValue.classes()).toContain('truncate')
-    expect(keyValue.classes()).not.toContain('break-all')
-    expect(wrapper.get('[data-testid="version-key-actions"]').classes()).toEqual(expect.arrayContaining([
-      'grid',
-      'grid-cols-4',
-      'sm:flex'
-    ]))
-    expect(wrapper.get('[data-testid="version-publish-grid"]').classes()).toEqual(expect.arrayContaining([
-      'grid',
-      'gap-2',
-      'sm:grid-cols-2',
-      'md:grid-cols-3'
-    ]))
+    await row(wrapper, 'vr-aaaa-1111').get('[data-testid="app-version-delete"]').trigger('click')
+    expect(wrapper.get('[data-testid="app-version-delete-confirm-dialog"]').text()).toContain('删除后，仍在用这个版本的客户端收不到升级提示；平时建议只吊销。')
+    await confirmButton(wrapper, 'app-version-delete-confirm').trigger('click')
+    await flushPromises()
+
+    expect(mockedDelete).toHaveBeenCalledWith('/apps/versions/vr-aaaa-1111')
+    expect(toast.deleted).toHaveBeenCalledWith('版本 1.0.0 已删除')
+    expect(wrapper.find('[data-version-id="vr-aaaa-1111"]').exists()).toBe(false)
+  })
+
+  it('shows the empty state and a first-load error with retry', async () => {
+    const empty = await mountPanel([])
+    expect(empty.get('[data-testid="app-version-empty"]').text()).toContain('还没有发布版本')
+    expect(codeInput(empty).element.value).toBe('1')
+    expect(empty.find('[data-testid="app-version-code-hint"]').exists()).toBe(false)
+    empty.unmount()
+
+    mockedGet.mockRejectedValueOnce({ response: { status: 500, data: { error: '获取版本列表失败' } } })
+    const failed = mount(AppVersionManagementPanel, { props: { appId: 'line-1' }, attachTo: document.body })
+    await flushPromises()
+    expect(failed.text()).toContain('版本列表暂时不可用')
+    expect(failed.text()).toContain('获取版本列表失败')
+
+    mockedGet.mockResolvedValue({ data: { items: released() } })
+    await failed.findAll('button').find(button => button.text().includes('重新加载'))!.trigger('click')
+    await flushPromises()
+    expect(failed.findAll('[data-testid="app-version-row"]')).toHaveLength(2)
+  })
+
+  it('starts over when the line changes', async () => {
+    const wrapper = await mountPanel()
+    await wrapper.get('[data-testid="app-version-title-input"]').setValue('Draft')
+    mockedGet.mockResolvedValue({ data: { items: [] } })
+
+    await wrapper.setProps({ appId: 'line-2' })
+    await flushPromises()
+
+    expect(mockedGet).toHaveBeenLastCalledWith('/apps/line-2/versions')
+    expect(wrapper.find('[data-testid="app-version-row"]').exists()).toBe(false)
+    expect(wrapper.get<HTMLInputElement>('[data-testid="app-version-title-input"]').element.value).toBe('')
+    expect(codeInput(wrapper).element.value).toBe('1')
   })
 })

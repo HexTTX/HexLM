@@ -48,7 +48,7 @@ func TestProviderFactoryBuildsAllServicesAgainstSharedDatabase(t *testing.T) {
 		provider.Announcement(), provider.ShopAnnouncement(), provider.LinePolicy(), provider.OAuthApp(), provider.SenderConfig(),
 		provider.AdminAgent(), provider.AdminApp(), provider.AppFileCleanup(), provider.ShopFulfillment(),
 		provider.ShopCardFulfillment(), provider.ShopNotificationDelivery(),
-		provider.AdminSupplyOrder(), provider.AppVersion(), provider.Order(),
+		provider.AdminSupplyOrder(), provider.Version(), provider.Order(),
 		provider.RefundRetry(), provider.AdminProduct(), provider.Shop(),
 		provider.AgentPortalOrder(), provider.SystemConfig(), provider.SystemWebhook(),
 		provider.AdminAccount(), provider.MCPToken(), provider.AgentPortalFinance(), provider.AgentPortal(),

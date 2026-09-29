@@ -379,3 +379,12 @@ func shopAnnouncementImageContentType(ext string) string {
 		return "application/octet-stream"
 	}
 }
+
+// isPathWithinDirectory reports whether path stays inside directory once both are cleaned.
+func isPathWithinDirectory(directory, path string) bool {
+	relativePath, err := filepath.Rel(directory, path)
+	if err != nil {
+		return false
+	}
+	return !filepath.IsAbs(relativePath) && relativePath != ".." && !strings.HasPrefix(relativePath, ".."+string(filepath.Separator))
+}

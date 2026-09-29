@@ -21,7 +21,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"sort"
 	"testing"
 	"time"
 
@@ -35,7 +34,6 @@ import (
 type appFileCleanupTestEnv struct {
 	db             *gorm.DB
 	now            time.Time
-	versionRoot    string
 	storageRoot    string
 	removeAll      func(string) error
 	removeAllCalls []string
@@ -57,7 +55,6 @@ func setupAppFileCleanupTestEnv(t *testing.T) *appFileCleanupTestEnv {
 	env := &appFileCleanupTestEnv{
 		db:          db,
 		now:         time.Date(2026, time.July, 22, 2, 30, 0, 0, time.UTC),
-		versionRoot: filepath.Join(t.TempDir(), "versions"),
 		storageRoot: filepath.Join(t.TempDir(), "storage"),
 	}
 	env.removeAll = func(path string) error {
@@ -69,7 +66,6 @@ func setupAppFileCleanupTestEnv(t *testing.T) *appFileCleanupTestEnv {
 		func() time.Time { return env.now },
 		func(path string) error { return env.removeAll(path) },
 		os.Remove,
-		func() string { return env.versionRoot },
 		func() string { return env.storageRoot },
 	)
 	return env
@@ -80,14 +76,8 @@ func TestAppFileCleanupServiceCreatesOneTaskForEachOwnedDirectory(t *testing.T) 
 
 	tasks, err := env.cleanupService.CreateTasks(env.db, "app-cleanup")
 	require.NoError(t, err)
-	require.Len(t, tasks, 2)
-
-	resourceTypes := []string{tasks[0].ResourceType, tasks[1].ResourceType}
-	sort.Strings(resourceTypes)
-	require.Equal(t, []string{
-		models.AppFileCleanupResourceCloudStorage,
-		models.AppFileCleanupResourceVersionUpload,
-	}, resourceTypes)
+	require.Len(t, tasks, 1)
+	require.Equal(t, models.AppFileCleanupResourceCloudStorage, tasks[0].ResourceType)
 
 	for _, task := range tasks {
 		require.Equal(t, "app-cleanup", task.AppID)
@@ -97,15 +87,14 @@ func TestAppFileCleanupServiceCreatesOneTaskForEachOwnedDirectory(t *testing.T) 
 
 	var count int64
 	require.NoError(t, env.db.Model(&models.AppFileCleanupTask{}).Where("app_id = ?", "app-cleanup").Count(&count).Error)
-	require.EqualValues(t, 2, count)
+	require.EqualValues(t, 1, count)
 }
 
 func TestAppFileCleanupServiceProcessesOwnedDirectoriesAndTreatsMissingAsComplete(t *testing.T) {
 	env := setupAppFileCleanupTestEnv(t)
 	appID := "app-cleanup-success"
-	require.NoError(t, os.MkdirAll(filepath.Join(env.versionRoot, appID), 0750))
 	require.NoError(t, os.MkdirAll(filepath.Join(env.storageRoot, "apps", appID), 0750))
-	require.NoError(t, os.WriteFile(filepath.Join(env.versionRoot, appID, "release.zip"), []byte("version"), 0600))
+	require.NoError(t, os.WriteFile(filepath.Join(env.storageRoot, "apps", appID, "report.txt"), []byte("stored"), 0600))
 
 	tasks, err := env.cleanupService.CreateTasks(env.db, appID)
 	require.NoError(t, err)
@@ -115,12 +104,11 @@ func TestAppFileCleanupServiceProcessesOwnedDirectoriesAndTreatsMissingAsComplet
 		require.True(t, processed)
 	}
 
-	require.NoDirExists(t, filepath.Join(env.versionRoot, appID))
 	require.NoDirExists(t, filepath.Join(env.storageRoot, "apps", appID))
 
 	var completed int64
 	require.NoError(t, env.db.Model(&models.AppFileCleanupTask{}).Where("status = ?", models.AppFileCleanupStatusCompleted).Count(&completed).Error)
-	require.EqualValues(t, 2, completed)
+	require.EqualValues(t, 1, completed)
 }
 
 func TestAppFileCleanupServicePersistsFailureThenRetries(t *testing.T) {
@@ -146,7 +134,7 @@ func TestAppFileCleanupServicePersistsFailureThenRetries(t *testing.T) {
 	env.removeAll = os.RemoveAll
 	result, err := env.cleanupService.ProcessDueTasks(10)
 	require.NoError(t, err)
-	require.Equal(t, 2, result.Completed)
+	require.Equal(t, 1, result.Completed)
 
 	require.NoError(t, env.db.First(&failed, "id = ?", tasks[0].ID).Error)
 	require.Equal(t, models.AppFileCleanupStatusCompleted, failed.Status)
@@ -166,7 +154,7 @@ func TestAppFileCleanupServiceReclaimsStaleProcessingTask(t *testing.T) {
 
 	result, err := env.cleanupService.ProcessDueTasks(10)
 	require.NoError(t, err)
-	require.Equal(t, 2, result.Completed)
+	require.Equal(t, 1, result.Completed)
 
 	var task models.AppFileCleanupTask
 	require.NoError(t, env.db.First(&task, "id = ?", tasks[0].ID).Error)
@@ -178,7 +166,7 @@ func TestAppFileCleanupServiceRejectsUnsafeTaskBeforeFilesystemDeletion(t *testi
 	env := setupAppFileCleanupTestEnv(t)
 	unsafeTask := models.AppFileCleanupTask{
 		AppID:         "..\\outside",
-		ResourceType:  models.AppFileCleanupResourceVersionUpload,
+		ResourceType:  models.AppFileCleanupResourceCloudStorage,
 		Status:        models.AppFileCleanupStatusPending,
 		NextAttemptAt: env.now,
 	}
@@ -285,7 +273,7 @@ func TestAppFileCleanupSchedulerProcessesDueTasksOnStartupAndStops(t *testing.T)
 	require.Eventually(t, func() bool {
 		var completed int64
 		err := env.db.Model(&models.AppFileCleanupTask{}).Where("status = ?", models.AppFileCleanupStatusCompleted).Count(&completed).Error
-		return err == nil && completed == 2
+		return err == nil && completed == 1
 	}, time.Second, time.Millisecond)
 
 	scheduler.stop()

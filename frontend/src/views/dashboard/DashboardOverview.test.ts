@@ -1040,7 +1040,7 @@ describe('DashboardOverview', () => {
         return Promise.resolve({ data: { app_id: 'app-new' } })
       }
       if (url === '/apps/app-new/versions') {
-        return Promise.resolve({ data: { id: 'version-new', version: '0.0.1' } })
+        return Promise.resolve({ data: { version_id: 'vr-new1-new1', version_number: '0.0.1' } })
       }
       return Promise.resolve({ data: {} })
     })
@@ -1062,11 +1062,11 @@ describe('DashboardOverview', () => {
       description: 'new app description'
     })
     expect(mockedApiPost).toHaveBeenCalledWith('/apps/app-new/versions', {
-      version: '0.0.1',
-      title: '预发版本',
-      description: '创建应用时自动生成的预发版本',
+      version_number: '0.0.1',
+      version_code: 1,
       platform: 'all',
-      force_update: false
+      title: '预发版本',
+      notes: '创建应用时自动发布的预发版本'
     })
     expect(toast.success).toHaveBeenCalledWith('应用创建成功')
   })
@@ -1102,11 +1102,11 @@ describe('DashboardOverview', () => {
     const prereleaseButton = buttonByText(wrapper, '预发版本')
 
     expect(prereleaseButton.attributes('title')).toBeUndefined()
-    expect(prereleaseButton.attributes('aria-label')).toBe('自动生成0.0.1的版本密钥')
+    expect(prereleaseButton.attributes('aria-label')).toBe('自动发布 0.0.1 预发版本')
 
     await prereleaseButton.trigger('click')
 
-    expect(prereleaseButton.attributes('aria-label')).toBe('不自动生成0.0.1的版本密钥')
+    expect(prereleaseButton.attributes('aria-label')).toBe('不自动发布 0.0.1 预发版本')
   })
 
   it('uses themed hover text for user session shortcuts and delete autofill', async () => {

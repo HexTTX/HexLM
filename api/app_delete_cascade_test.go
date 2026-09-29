@@ -84,7 +84,7 @@ func setupAppForceDeleteTestEnv(t *testing.T) *appForceDeleteTestEnv {
 		&models.App{},
 		&models.ShopLink{},
 		&models.UserStorage{},
-		&models.AppVersion{},
+		&models.Version{},
 		&models.Session{},
 		&models.Product{},
 		&models.Order{},
@@ -213,18 +213,14 @@ func TestDeleteAppCleansCloudResourcesAndApplicationDirectoriesAfterCommit(t *te
 	require.NoError(t, env.db.Create(&models.CloudPush{ID: "api-delete-push", AppID: appID, UserID: env.app.UserID, Title: "cleanup", TargetType: "all", Status: models.CloudPushStatusPending}).Error)
 	require.NoError(t, env.db.Create(&models.CloudStorage{ID: "api-delete-storage", AppID: appID, UserID: env.app.UserID, Name: "cleanup.txt", Path: "apps/" + appID + "/cleanup.txt"}).Error)
 	require.NoError(t, env.db.Create(&models.ShopLink{ID: "api-delete-shop", AppID: appID, OwnerType: models.ShopLinkOwnerAdmin, OwnerID: env.app.UserID, Sequence: 1, RawKey: "api-delete-shop-raw", PublicCode: "api-delete-shop-public"}).Error)
-	require.NoError(t, env.db.Create(&models.AppVersion{ID: "api-delete-version", AppID: appID, UserID: env.app.UserID, Version: "1.0.0", VersionCode: 10000, VersionKey: "api-delete-version-key", Status: models.AppVersionStatusActive}).Error)
+	require.NoError(t, env.db.Create(&models.Version{VersionID: "vr-apid-elet", AppID: appID, VersionNumber: "1.0.0", VersionCode: 10000, PublicKey: "hlmv1:x", PrivateKey: "sealed", Status: models.VersionStatusActive}).Error)
 
-	versionDir := filepath.Join(getVersionUploadDir(), appID)
 	storageDir := filepath.Join(env.storageRoot, "apps", appID)
-	require.NoError(t, os.MkdirAll(versionDir, 0750))
 	require.NoError(t, os.MkdirAll(storageDir, 0750))
-	require.NoError(t, os.WriteFile(filepath.Join(versionDir, "release.zip"), []byte("version"), 0600))
 	require.NoError(t, os.WriteFile(filepath.Join(storageDir, "cleanup.txt"), []byte("storage"), 0600))
 
 	response := invokeDeleteAppRequest(t, appID, false, nil)
 	require.Equal(t, http.StatusOK, response.Code)
-	require.NoDirExists(t, versionDir)
 	require.NoDirExists(t, storageDir)
 
 	for name, model := range map[string]any{
@@ -232,7 +228,7 @@ func TestDeleteAppCleansCloudResourcesAndApplicationDirectoriesAfterCommit(t *te
 		"cloud_pushes":    &models.CloudPush{},
 		"cloud_storage":   &models.CloudStorage{},
 		"shop_links":      &models.ShopLink{},
-		"app_versions":    &models.AppVersion{},
+		"versions":        &models.Version{},
 	} {
 		var count int64
 		require.NoError(t, env.db.Model(model).Where("app_id = ?", appID).Count(&count).Error, name)
@@ -241,7 +237,7 @@ func TestDeleteAppCleansCloudResourcesAndApplicationDirectoriesAfterCommit(t *te
 
 	var cleanupTasks []models.AppFileCleanupTask
 	require.NoError(t, env.db.Where("app_id = ?", appID).Find(&cleanupTasks).Error)
-	require.Len(t, cleanupTasks, 2)
+	require.Len(t, cleanupTasks, 1)
 	for _, task := range cleanupTasks {
 		require.Equal(t, models.AppFileCleanupStatusCompleted, task.Status)
 	}

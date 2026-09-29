@@ -42,7 +42,6 @@ func TestBeforeCreateHooksInitializeIdentifiers(t *testing.T) {
 		"CloudPush":          {func() (string, error) { v := CloudPush{}; err := v.BeforeCreate(nil); return v.ID, err }, ""},
 		"CloudStorage":       {func() (string, error) { v := CloudStorage{}; err := v.BeforeCreate(nil); return v.ID, err }, ""},
 		"UserStorage":        {func() (string, error) { v := UserStorage{}; err := v.BeforeCreate(nil); return v.ID, err }, ""},
-		"AppVersion":         {func() (string, error) { v := AppVersion{}; err := v.BeforeCreate(nil); return v.ID, err }, ""},
 		"CloudPushReceipt":   {func() (string, error) { v := CloudPushReceipt{}; err := v.BeforeCreate(nil); return v.ID, err }, ""},
 		"BalanceLog":         {func() (string, error) { v := BalanceLog{}; err := v.BeforeCreate(nil); return v.LogID, err }, ""},
 		"MCPToken":           {func() (string, error) { v := MCPToken{}; err := v.BeforeCreate(nil); return v.TokenID, err }, ""},

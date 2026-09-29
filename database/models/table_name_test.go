@@ -37,7 +37,7 @@ func TestTableNames(t *testing.T) {
 		"CloudPush":                              {func() string { return (CloudPush{}).TableName() }, "cloud_pushes"},
 		"CloudStorage":                           {func() string { return (CloudStorage{}).TableName() }, "cloud_storage"},
 		"UserStorage":                            {func() string { return (UserStorage{}).TableName() }, "user_storage"},
-		"AppVersion":                             {func() string { return (AppVersion{}).TableName() }, "app_versions"},
+		"Version":                                {func() string { return (Version{}).TableName() }, "versions"},
 		"CloudPushReceipt":                       {func() string { return (CloudPushReceipt{}).TableName() }, "cloud_push_receipts"},
 		"DeviceBlacklist":                        {func() string { return (DeviceBlacklist{}).TableName() }, "device_blacklist"},
 		"LoginLog":                               {func() string { return (LoginLog{}).TableName() }, "login_logs"},

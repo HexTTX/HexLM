@@ -51,6 +51,7 @@ func TestRunSeedsEveryDemoState(t *testing.T) {
 	require.Equal(t, "owner", summary.Owner)
 	require.Equal(t, 2, summary.Lines)
 	require.Equal(t, 7, summary.Products)
+	require.Equal(t, 4, summary.Versions)
 	require.Equal(t, 18, summary.Identities)
 	require.False(t, summary.AgentPasswordGenerated)
 
@@ -81,6 +82,12 @@ func TestRunSeedsEveryDemoState(t *testing.T) {
 	require.True(t, paused.After(now), "time paused")
 	require.Zero(t, entitlementOf(coinLine.AppID, "he_jia").CoinBalance, "coins used up")
 	require.EqualValues(t, 1024-50, entitlementOf(coinLine.AppID, "fang_yi").CoinBalance)
+
+	var liveVersions, revokedVersions int64
+	require.NoError(t, db.Model(&models.Version{}).Where("app_id = ? AND status = ?", timeLine.AppID, models.VersionStatusActive).Count(&liveVersions).Error)
+	require.NoError(t, db.Model(&models.Version{}).Where("app_id = ? AND status = ?", timeLine.AppID, models.VersionStatusRevoked).Count(&revokedVersions).Error)
+	require.EqualValues(t, 2, liveVersions)
+	require.EqualValues(t, 1, revokedVersions)
 
 	var held int64
 	require.NoError(t, db.Model(&models.EnforcementRecord{}).Where("app_id = ?", timeLine.AppID).Count(&held).Error)

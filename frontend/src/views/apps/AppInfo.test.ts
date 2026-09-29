@@ -40,7 +40,6 @@ const toast = {
   deleted: vi.fn(),
   processing: vi.fn()
 }
-let triggerVersionSortMode: (() => void) | undefined
 
 vi.mock('vue-router', () => ({
   useRoute: () => routerMocks.route,
@@ -74,15 +73,6 @@ vi.mock('@/composables/useToast', () => ({
 
 vi.mock('@/composables/useConfirm', () => ({
   useConfirm: () => ({ confirm })
-}))
-
-vi.mock('@/composables/useLongPressSort', () => ({
-  useLongPressSort: (options: { onTrigger: () => void }) => {
-    triggerVersionSortMode = options.onTrigger
-    return {
-      handlers: {}
-    }
-  }
 }))
 
 vi.mock('@/components/DecryptedText.vue', () => ({
@@ -185,40 +175,20 @@ const appInfo = {
 
 const versions = [
   {
-    id: 'version-1',
+    version_id: 'vr-aaaa-1111',
     app_id: 'app-1',
-    version: '1.0.0',
-    version_code: 1,
-    version_key: 'version-key-1',
-    title: 'v1',
-    description: 'first',
-    download_url: 'https://example.test/app.zip',
-    file_size: 1024,
-    file_hash: 'hash',
-    platform: 'all',
-    force_update: false,
-    min_version: '',
+    version_number: '1.0.0',
+    version_code: 100,
+    public_key: 'hlmv1:first',
     status: 'active',
-    published_at: '2026-05-17T00:00:00Z',
-    created_at: '2026-05-17T00:00:00Z'
-  },
-  {
-    id: 'version-2',
-    app_id: 'app-1',
-    version: '0.9.0',
-    version_code: 0,
-    version_key: 'version-key-2',
-    title: 'v0.9',
-    description: 'previous',
-    download_url: 'https://example.test/app-old.zip',
-    file_size: 512,
-    file_hash: 'old-hash',
-    platform: 'windows',
-    force_update: false,
+    platform: 'all',
+    title: 'First build',
+    notes: '',
+    download_url: '',
+    digest: '',
+    size_bytes: 0,
     min_version: '',
-    status: 'inactive',
-    published_at: '2026-05-16T00:00:00Z',
-    created_at: '2026-05-16T00:00:00Z'
+    created_at: '2026-05-17T00:00:00Z'
   }
 ]
 
@@ -290,12 +260,6 @@ function firstTitleButton(wrapper: ReturnType<typeof mount>, title: string, scop
   return button
 }
 
-function inputByPlaceholder(wrapper: ReturnType<typeof mount>, placeholder: string) {
-  const input = wrapper.find(`input[placeholder="${placeholder}"]`)
-  if (!input.exists()) throw new Error(`Input not found: ${placeholder}`)
-  return input
-}
-
 function inputByAriaLabel(wrapper: ReturnType<typeof mount>, label: string) {
   const input = wrapper.find(`input[aria-label="${label}"]`)
   if (!input.exists()) throw new Error(`Input not found: ${label}`)
@@ -306,16 +270,6 @@ function elementByAriaLabel(wrapper: ReturnType<typeof mount>, label: string) {
   const element = wrapper.find(`[aria-label="${label}"]`)
   if (!element.exists()) throw new Error(`Element not found: ${label}`)
   return element
-}
-
-function versionCardByText(wrapper: ReturnType<typeof mount>, text: string) {
-  const card = wrapper.findAll('[draggable="true"]').find(item => item.text().includes(text))
-  if (!card) throw new Error(`Version card not found: ${text}`)
-  return card
-}
-
-function versionSection(wrapper: ReturnType<typeof mount>) {
-  return sectionByText(wrapper, '版本历史', 'v1.0.0', '发布版本')
 }
 
 function sectionByText(wrapper: ReturnType<typeof mount>, ...texts: string[]) {
@@ -333,7 +287,6 @@ describe('AppInfo', () => {
     document.body.innerHTML = ''
     routerMocks.route.query = { id: 'app-1' }
     vi.clearAllMocks()
-    triggerVersionSortMode = undefined
     vi.spyOn(console, 'error').mockImplementation(() => undefined)
     confirm.mockResolvedValue(true)
     mockAppInfoResponses()
@@ -940,139 +893,17 @@ describe('AppInfo', () => {
     expect(toast.success).toHaveBeenCalledWith('销售链接已重新生成')
   })
 
-  it('switches to versions tab and requests version list', async () => {
+  it('switches to the versions tab, whose panel lists the line versions', async () => {
     const wrapper = await mountAppInfo()
-    mockedApiGet.mockClear()
 
     await buttonByText(wrapper, '版本管理').trigger('click')
 
     expect(routerMocks.replace).toHaveBeenCalledWith({ query: { id: 'app-1', tab: 'versions' } })
     expect(mockedApiGet).toHaveBeenCalledWith('/apps/app-1/versions')
-  })
-
-  it('toggles version status and force update flags', async () => {
-    const wrapper = await mountAppInfo()
-    const versionsArea = versionSection(wrapper)
-    mockedApiPost.mockImplementation((url: string) => {
-      if (url === '/apps/versions/version-1/toggle') {
-        return Promise.resolve({ data: { status: 'inactive' } })
-      }
-      return Promise.resolve({ data: {} })
-    })
-
-    await firstTitleButton(wrapper, '禁用版本', versionsArea).trigger('click')
-    await firstTitleButton(wrapper, '开启强制更新', versionsArea).trigger('click')
-    await flushPromises()
-
-    expect(mockedApiPost).toHaveBeenCalledWith('/apps/versions/version-1/toggle')
-    expect(mockedApiPut).toHaveBeenCalledWith('/apps/versions/version-1', { force_update: true })
-    expect(toast.disabled).toHaveBeenCalledWith('版本已禁用')
-    expect(toast.enabled).toHaveBeenCalledWith('已开启强制更新')
-  })
-
-  it('edits and saves an existing version key', async () => {
-    const wrapper = await mountAppInfo()
-    const versionsArea = versionSection(wrapper)
-
-    await firstTitleButton(wrapper, '编辑密钥', versionsArea).trigger('click')
-    expect(wrapper.get('#app-version-key').attributes('id')).toBe('app-version-key')
-    expect(wrapper.get('label[for="app-version-key"]').attributes('for')).toBe('app-version-key')
-    await firstTitleButton(wrapper, '复制密钥').trigger('click')
-    const getRandomValues = vi.spyOn(globalThis.crypto, 'getRandomValues')
-
-    await firstTitleButton(wrapper, '随机生成').trigger('click')
-    const generatedKey = (inputByPlaceholder(wrapper, '输入版本密钥').element as HTMLInputElement).value
-    await exactButtonByText(wrapper, '确认').trigger('click')
-    await flushPromises()
-
-    expect(copy).toHaveBeenCalledWith('version-key-1')
-    expect(toast.success).toHaveBeenCalledWith('已复制版本密钥')
-    expect(mockedApiPut).toHaveBeenCalledWith('/apps/versions/version-1', {
-      version_key: generatedKey
-    })
-    expect(toast.success).toHaveBeenCalledWith('版本密钥已更新')
-    expect(generatedKey).toHaveLength(44)
-    expect(getRandomValues).toHaveBeenCalled()
-    expect(wrapper.text()).toContain(generatedKey)
-  })
-
-  it('resets copies and deletes a version key flow item', async () => {
-    const wrapper = await mountAppInfo()
-    const versionsArea = versionSection(wrapper)
-
-    await firstTitleButton(wrapper, '重置密钥', versionsArea).trigger('click')
-    await flushPromises()
-    await firstTitleButton(wrapper, '复制密钥', versionsArea).trigger('click')
-    await triggerVersionSortMode?.()
-    await flushPromises()
-    await versionCardByText(wrapper, 'v1.0.0').find('button.text-destructive').trigger('click')
-    await flushPromises()
-
-    expect(wrapper.text()).toContain('确定要对 1.0.0 版本执行删除操作')
-    await exactButtonByText(wrapper, '确认删除').trigger('click')
-    await flushPromises()
-
-    expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ title: '重置版本密钥' }))
-    expect(mockedApiPut).toHaveBeenCalledWith('/apps/versions/version-1', {
-      version_key: expect.any(String)
-    })
-    expect(copy).toHaveBeenCalled()
-    expect(mockedApiDelete).toHaveBeenCalledWith('/apps/versions/version-1')
-    expect(toast.success).toHaveBeenCalledWith('版本密钥已重置')
-    expect(toast.success).toHaveBeenCalledWith('已复制版本密钥')
-    expect(toast.deleted).toHaveBeenCalledWith('版本已删除')
-    expect(wrapper.text()).not.toContain('version-key-1')
-  })
-
-  it('disables version delete while request is pending and prevents duplicate submissions', async () => {
-    let resolveDelete: (value: { data: Record<string, never> }) => void = () => undefined
-    mockedApiDelete.mockReturnValue(new Promise(resolve => {
-      resolveDelete = resolve
-    }))
-    const wrapper = await mountAppInfo()
-
-    await triggerVersionSortMode?.()
-    await flushPromises()
-    const deleteButton = versionCardByText(wrapper, 'v1.0.0').find('button.text-destructive')
-
-    await deleteButton.trigger('click')
-    await flushPromises()
-    await exactButtonByText(wrapper, '确认删除').trigger('click')
-    await flushPromises()
-
-    // pending 期间再次点击列表删除按钮不应重复提交
-    await deleteButton.trigger('click')
-    await flushPromises()
-
-    expect(mockedApiDelete).toHaveBeenCalledTimes(1)
-    expect(versionCardByText(wrapper, 'v1.0.0').find('button.text-destructive').attributes('disabled')).toBeDefined()
-
-    resolveDelete({ data: {} })
-    await flushPromises()
-
-    expect(wrapper.text()).not.toContain('v1.0.0')
-  })
-
-  it('disables version key reset while request is pending and prevents duplicate submissions', async () => {
-    let resolveReset: (value: { data: Record<string, never> }) => void = () => undefined
-    mockedApiPut.mockReturnValue(new Promise(resolve => {
-      resolveReset = resolve
-    }))
-    const wrapper = await mountAppInfo()
-    const versionsArea = versionSection(wrapper)
-
-    await firstTitleButton(wrapper, '重置密钥', versionsArea).trigger('click')
-    await flushPromises()
-    await firstTitleButton(wrapper, '重置密钥', versionsArea).trigger('click')
-    await flushPromises()
-
-    expect(mockedApiPut).toHaveBeenCalledTimes(1)
-    expect(firstTitleButton(wrapper, '重置密钥', versionsArea).attributes('disabled')).toBeDefined()
-
-    resolveReset({ data: {} })
-    await flushPromises()
-
-    expect(firstTitleButton(wrapper, '重置密钥', versionsArea).attributes('disabled')).toBeUndefined()
+    expect(wrapper.get('[data-testid="app-version-list"]').text()).toContain('1.0.0')
+    // The old key editing, upload and sort controls are gone with the old version model.
+    expect(wrapper.text()).not.toContain('强制更新')
+    expect(wrapper.text()).not.toContain('编辑密钥')
   })
 
   it('keeps app id readable and copyable without a regeneration path', async () => {
@@ -1099,32 +930,5 @@ describe('AppInfo', () => {
 
     expect(copy).toHaveBeenCalledWith('app-1')
     expect(toast.success).toHaveBeenCalledWith('已复制软件标识')
-  })
-
-  it('saves version drag sort order', async () => {
-    const wrapper = await mountAppInfo()
-    const dataTransfer = {
-      effectAllowed: '',
-      dropEffect: '',
-      setData: vi.fn()
-    }
-
-    triggerVersionSortMode?.()
-    await flushPromises()
-    await versionCardByText(wrapper, 'v1.0.0').trigger('dragstart', { dataTransfer })
-    await versionCardByText(wrapper, 'v0.9.0').trigger('drop', {
-      dataTransfer,
-      preventDefault: vi.fn()
-    })
-    await flushPromises()
-
-    expect(toast.processing).toHaveBeenCalledWith('进入排序模式，拖拽调整顺序，点击右上角删除')
-    expect(mockedApiPost).toHaveBeenCalledWith('apps/versions/sort', {
-      orders: [
-        { id: 'version-2', sort_order: 0 },
-        { id: 'version-1', sort_order: 1 }
-      ]
-    })
-    expect(toast.success).toHaveBeenCalledWith('排序已保存')
   })
 })

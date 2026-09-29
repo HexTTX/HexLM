@@ -169,9 +169,9 @@ func (p Provider) AdminSupplyOrder() *AdminSupplyOrderService {
 	return NewAdminSupplyOrderService(p.DB())
 }
 
-// AppVersion creates an app version service with the provider DB.
-func (p Provider) AppVersion() *AppVersionService {
-	return NewAppVersionService(p.DB())
+// Version creates a version service with the provider DB.
+func (p Provider) Version() *VersionService {
+	return NewVersionService(p.DB())
 }
 
 // Order creates an order service with the provider DB.

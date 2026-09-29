@@ -522,7 +522,7 @@ func databaseSchemaModels() []interface{} {
 		&models.CloudPushReceipt{},
 		&models.CloudStorage{},
 		&models.UserStorage{},
-		&models.AppVersion{},
+		&models.Version{},
 		&models.AppFileCleanupTask{},
 		&models.Changelog{},
 		&models.SystemConfig{},

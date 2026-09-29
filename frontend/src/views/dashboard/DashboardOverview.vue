@@ -1098,7 +1098,7 @@ const newAppForm = ref({ name: '', description: '' });
 const showAppDescription = ref(false);
 const createPrereleaseVersion = ref(true);
 const createPrereleaseVersionTooltip = computed(() =>
-    createPrereleaseVersion.value ? '自动生成0.0.1的版本密钥' : '不自动生成0.0.1的版本密钥'
+    createPrereleaseVersion.value ? '自动发布 0.0.1 预发版本' : '不自动发布 0.0.1 预发版本'
 );
 const nameInputShake = ref(false);
 
@@ -1115,14 +1115,14 @@ const handleCreateApp = async () => {
         if (createPrereleaseVersion.value && createdAppID) {
             try {
                 await api.post(`/apps/${createdAppID}/versions`, {
-                    version: '0.0.1',
-                    title: '预发版本',
-                    description: '创建应用时自动生成的预发版本',
+                    version_number: '0.0.1',
+                    version_code: 1,
                     platform: 'all',
-                    force_update: false
+                    title: '预发版本',
+                    notes: '创建应用时自动发布的预发版本'
                 });
             } catch (error: unknown) {
-                toast.error(getErrorMessage(error, '应用已创建，预发版本创建失败'));
+                toast.error(getErrorMessage(error, '应用已创建，预发版本发布失败'));
             }
         }
         createSuccess.value = true;

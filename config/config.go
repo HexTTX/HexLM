@@ -1547,11 +1547,6 @@ func GetWebDir() string {
 	return ResolvePath("web")
 }
 
-// GetVersionUploadDir 获取版本上传目录路径
-func GetVersionUploadDir() string {
-	return ResolvePath(filepath.Join("uploads", "versions"))
-}
-
 // IsCORSEnabled 检查CORS是否启用
 func IsCORSEnabled() bool {
 	if ConfigData != nil {

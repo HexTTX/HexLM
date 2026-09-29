@@ -45,14 +45,9 @@ func registerAdminApplicationRoutes(adminAPI *gin.RouterGroup) {
 		appGroup.PUT("/:id/shop-announcement", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.UpdateAppShopAnnouncement)
 		appGroup.POST("/:id/shop-announcement/qr", middleware.RequestBodyLimit(api.MaxShopAnnouncementQRBodySize), middleware.GlobalRateLimitMiddleware(5*time.Second, 5), api.UploadShopAnnouncementQR)
 		appGroup.GET("/:id/versions", api.GetVersions)
-		appGroup.POST("/:id/versions", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.CreateVersion)
-		appGroup.POST("/:id/versions/upload", middleware.RequestBodyLimit(api.MaxVersionUploadBodySize), middleware.GlobalRateLimitMiddleware(20*time.Second, 3), api.UploadVersion)
-		appGroup.POST("/versions/sort", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.SortVersions)
-		appGroup.GET(adminVersionByIDPath, api.GetVersion)
-		appGroup.PUT(adminVersionByIDPath, middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.UpdateVersion)
-		appGroup.POST(adminVersionByIDPath+"/toggle", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.ToggleVersionStatus)
+		appGroup.POST("/:id/versions", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.PublishVersion)
+		appGroup.POST(adminVersionByIDPath+"/revoke", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.RevokeVersion)
 		appGroup.DELETE(adminVersionByIDPath, middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.DeleteVersion)
-		adminAPI.GET("/versions/download/:app_id/:filename", api.DownloadVersion)
 	}
 
 	// Software line device and session settings (stored only; not yet enforced by the client protocol).

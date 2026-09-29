@@ -44,6 +44,7 @@ type Summary struct {
 	Owner                  string
 	Lines                  int
 	Products               int
+	Versions               int
 	Identities             int
 	CardBatches            int
 	ShopOrders             int
@@ -108,6 +109,9 @@ func Run(ctx context.Context, db *gorm.DB, opts Options) (*Summary, error) {
 		return nil, err
 	}
 	if err := s.configureLines(timeLine, coinLine); err != nil {
+		return nil, err
+	}
+	if err := s.seedVersions(timeLine, coinLine); err != nil {
 		return nil, err
 	}
 	agentCards, err := s.seedAgent(timeLine, opts.AgentPassword)
@@ -185,6 +189,36 @@ func (s *seeder) createLine(name, description, billingMode, loginMode string, pr
 
 func loginModeHasHardkey(loginMode string) bool {
 	return loginMode == "account,card,hardkey"
+}
+
+// seedVersions publishes a short release history: the timed line has an old revoked build and
+// two live ones, the coin line a single build.
+func (s *seeder) seedVersions(timeLine, coinLine *line) error {
+	versions := services.NewVersionService(s.db)
+	releases := []struct {
+		line    *line
+		input   services.PublishVersionInput
+		ago     time.Duration
+		revoked bool
+	}{
+		{timeLine, services.PublishVersionInput{VersionNumber: "1.0.0", VersionCode: 100, Title: "首个版本"}, 90 * day, true},
+		{timeLine, services.PublishVersionInput{VersionNumber: "1.1.0", VersionCode: 110, Title: "画布性能优化", Notes: "大画布缩放更流畅；修复导出 PNG 偶发空白。"}, 30 * day, false},
+		{timeLine, services.PublishVersionInput{VersionNumber: "1.2.0", VersionCode: 120, Platform: "windows", Title: "新增图层分组"}, 3 * day, false},
+		{coinLine, services.PublishVersionInput{VersionNumber: "2.0.0", VersionCode: 200, Title: "插件首发"}, 60 * day, false},
+	}
+	for _, release := range releases {
+		version, err := versions.PublishVersion(release.line.app.AppID, release.input, s.now.Add(-release.ago))
+		if err != nil {
+			return fmt.Errorf("publish version %s: %w", release.input.VersionNumber, err)
+		}
+		if release.revoked {
+			if _, _, err := versions.RevokeVersion(version.VersionID, s.now); err != nil {
+				return fmt.Errorf("revoke version %s: %w", release.input.VersionNumber, err)
+			}
+		}
+		s.summary.Versions++
+	}
+	return nil
 }
 
 // configureLines opens sign-up with a gift on the timed line and posts the notices.

@@ -3,7 +3,9 @@ package termcrypto
 import (
 	"crypto/ecdh"
 	"crypto/ed25519"
+	"encoding/base64"
 	"errors"
+	"strings"
 
 	"google.golang.org/protobuf/encoding/protowire"
 )
@@ -32,6 +34,39 @@ func DeriveVersionKeys(seed []byte) (*VersionKeys, error) {
 		Sign:     ed25519.NewKeyFromSeed(derive(seed, LabelEd25519Seed, ed25519.SeedSize)),
 		Exchange: exchange,
 	}, nil
+}
+
+// PublicKeyPrefix marks the format of a version public key string.
+const PublicKeyPrefix = "hlmv1:"
+
+// ErrBadPublicKey reports a version public key string that does not parse.
+var ErrBadPublicKey = errors.New("termcrypto: malformed version public key")
+
+// PublicKey returns the public key string SDK builds embed: the prefix, then
+// standard base64 of the Ed25519 public key followed by the X25519 public key.
+func (k *VersionKeys) PublicKey() string {
+	raw := make([]byte, 0, ed25519.PublicKeySize+SecretSize)
+	raw = append(raw, k.Sign.Public().(ed25519.PublicKey)...)
+	raw = append(raw, k.Exchange.PublicKey().Bytes()...)
+	return PublicKeyPrefix + base64.StdEncoding.EncodeToString(raw)
+}
+
+// ParsePublicKey splits a version public key string into its signing and
+// exchange public keys.
+func ParsePublicKey(s string) (ed25519.PublicKey, *ecdh.PublicKey, error) {
+	body, ok := strings.CutPrefix(s, PublicKeyPrefix)
+	if !ok {
+		return nil, nil, ErrBadPublicKey
+	}
+	raw, err := base64.StdEncoding.Strict().DecodeString(body)
+	if err != nil || len(raw) != ed25519.PublicKeySize+SecretSize {
+		return nil, nil, ErrBadPublicKey
+	}
+	exchange, err := ecdh.X25519().NewPublicKey(raw[ed25519.PublicKeySize:])
+	if err != nil {
+		return nil, nil, ErrBadPublicKey
+	}
+	return ed25519.PublicKey(raw[:ed25519.PublicKeySize]), exchange, nil
 }
 
 // SigField is the field number of FirstAuthResp.sig. Verifiers cut this

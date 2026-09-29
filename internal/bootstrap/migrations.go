@@ -16,8 +16,7 @@
 
 // Package bootstrap 提供启动期一次性数据迁移
 //
-// 这些函数在数据库初始化完成后、HTTP 服务启动前执行：
-//   - 旧 AppVersion 补齐版本密钥
+// 这些函数在数据库初始化完成后、HTTP 服务启动前执行。
 //
 // 设计原则：函数应当幂等且零数据时尽快返回，避免在每次启动时引入显著开销。
 package bootstrap
@@ -36,9 +35,6 @@ import (
 func RunStartupMigrations() error {
 	backfillAdminAccountAvatars()
 	backfillAdminAccountMetadata()
-	if err := migrateAppVersionKeys(); err != nil {
-		return err
-	}
 	if err := scrubPlaintextVerifyCodes(); err != nil {
 		return err
 	}
@@ -123,33 +119,6 @@ func backfillAdminAccountMetadata() {
 			kit.SugaredLogger.Warnf("[迁移] 后台账户 %s 补齐账户管理元数据失败: %v", user.UserID, err)
 		}
 	}
-}
-
-// migrateAppVersionKeys 为现有版本生成版本密钥
-func migrateAppVersionKeys() error {
-	var versions []models.AppVersion
-	if err := core.ActiveDB().Where("version_key IS NULL OR version_key = ''").Find(&versions).Error; err != nil {
-		return err
-	}
-	if len(versions) == 0 {
-		return nil
-	}
-
-	kit.SugaredLogger.Debugf("[迁移] 发现 %d 个版本需要生成版本密钥", len(versions))
-
-	for _, version := range versions {
-		versionKey, err := kit.GenerateRandomKey(32)
-		if err != nil {
-			return err
-		}
-
-		if err := core.ActiveDB().Model(&models.AppVersion{}).Where("id = ? AND (version_key IS NULL OR version_key = '')", version.ID).Update("version_key", versionKey).Error; err != nil {
-			return err
-		}
-	}
-
-	kit.SugaredLogger.Debug("[迁移] 版本密钥迁移完成")
-	return nil
 }
 
 // scrubPlaintextVerifyCodes 清空历史明文验证码。
