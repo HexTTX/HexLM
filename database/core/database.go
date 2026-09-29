@@ -538,7 +538,6 @@ func databaseSchemaModels() []interface{} {
 		&models.Notification{},
 		&models.EmailLog{},
 		&models.SMSLog{},
-		&models.ErrorCodeMapping{},
 	}
 }
 

@@ -497,7 +497,6 @@ func deleteAppLinkedRecords(tx *gorm.DB, appID string) error {
 		&models.EditionBase{},
 		&models.Edition{},
 		&models.ShopLink{},
-		&models.ErrorCodeMapping{},
 		&models.CardFetchRecord{},
 		&models.SupplyOrder{},
 		&models.LoginLog{},

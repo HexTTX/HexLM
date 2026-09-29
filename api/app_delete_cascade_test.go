@@ -105,7 +105,6 @@ func setupAppForceDeleteTestEnv(t *testing.T) *appForceDeleteTestEnv {
 		&models.CloudPush{},
 		&models.CloudStorage{},
 		&models.AppFileCleanupTask{},
-		&models.ErrorCodeMapping{},
 		&models.SupplyOrder{},
 		&models.Refund{},
 		&models.LoginLog{},

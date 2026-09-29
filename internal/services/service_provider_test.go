@@ -56,7 +56,6 @@ func TestProviderUsesInjectedDBForFactories(t *testing.T) {
 	require.Same(t, db, provider.Order().db)
 	require.Same(t, db, provider.AdminProduct().db)
 	require.Same(t, db, provider.Shop().db)
-	require.Same(t, db, provider.ErrorCodeMapping().db)
 	require.Same(t, db, provider.AgentPortalOrder().db)
 	require.Same(t, db, provider.SystemConfig().db)
 	require.Same(t, db, provider.AdminAccount().db)

@@ -189,11 +189,6 @@ func (p Provider) Shop() *ShopService {
 	return NewShopService(p.DB())
 }
 
-// ErrorCodeMapping creates an error code mapping service with the provider DB.
-func (p Provider) ErrorCodeMapping() *ErrorCodeMappingService {
-	return NewErrorCodeMappingService(p.DB())
-}
-
 // AgentPortalOrder creates an agent portal order service with the provider DB.
 func (p Provider) AgentPortalOrder() *AgentPortalOrderService {
 	return NewAgentPortalOrderService(p.DB())

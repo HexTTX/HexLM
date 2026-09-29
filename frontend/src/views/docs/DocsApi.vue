@@ -27,30 +27,16 @@ import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
-    Select,
-    SelectContent,
-    SelectItem,
-    SelectTrigger,
-    SelectValue,
-} from '@/components/ui/select';
-import {
-    Dialog,
-    DialogContent,
-    DialogFooter,
-} from '@/components/ui/dialog';
-import DialogHeaderRow from '@/components/DialogHeaderRow.vue';
-import {
     Code2, Search, ChevronRight, ChevronDown, Copy, Lock,
     CheckCircle, AlertCircle, ArrowLeft, ArrowRight, CircleHelp, Hash, Loader2, MessageSquare,
-    ShieldCheck, CircleDot, Activity, Database, CircleX, GitBranch, AlertTriangle,
-    Edit2, Shuffle, RefreshCw
+    ShieldCheck, CircleDot, Activity, Database, CircleX, GitBranch, AlertTriangle, RefreshCw
 } from 'lucide-vue-next';
 import { cn } from '@/lib/utils';
 import { useToast } from '@/composables/useToast';
 import { useAdminViewport } from '@/composables/useAdminViewport';
 import { useScrollbarContentAlignment } from '@/composables/useScrollbarContentAlignment';
-import api, { docsApi } from '@/lib/axios';
-import { getErrorMessage, getLoadErrorMessage } from '@/utils/errors';
+import { docsApi } from '@/lib/axios';
+import { getLoadErrorMessage } from '@/utils/errors';
 
 const toast = useToast();
 const { isWideDesktopViewport } = useAdminViewport();
@@ -199,11 +185,6 @@ interface SignAlgorithm {
     example: string;
 }
 
-interface App {
-    app_id: string;
-    name: string;
-}
-
 // 数据
 const loading = ref(true);
 const isRefreshing = ref(false);
@@ -212,19 +193,6 @@ const apiGroups = ref<ApiGroup[]>([]);
 const errorCodes = ref<ErrorCodeGroup[]>([]);
 const headers = ref<HeaderInfo[]>([]);
 const signAlgorithm = ref<SignAlgorithm | null>(null);
-
-// 状态码映射相关
-const apps = ref<App[]>([]);
-const appsLoadError = ref('');
-const selectedAppId = ref<string>('__global__');
-const mappings = ref<Record<number, number>>({});
-const loadingMappings = ref(false);
-const mappingsLoadError = ref('');
-const editDialogOpen = ref(false);
-const editingCode = ref<ErrorCode | null>(null);
-const editingMappedCode = ref<number>(0);
-const saving = ref(false);
-const generating = ref(false);
 
 // 状态
 const searchQuery = ref('');
@@ -325,147 +293,11 @@ async function fetchApiDocs(refresh = false) {
     }
 }
 
-// 获取应用列表
-async function fetchApps() {
-    appsLoadError.value = '';
-    try {
-        const res = await api.get('/apps');
-        if (res.data) {
-            // API 返回的是数组
-            apps.value = Array.isArray(res.data) ? res.data : (res.data.apps || []);
-        }
-    } catch (error) {
-        console.error('获取应用列表失败:', error);
-        appsLoadError.value = '应用列表加载失败，当前仅支持查看原始状态码';
-    }
-}
-
-// 获取状态码映射
-async function fetchMappings() {
-    if (!selectedAppId.value || selectedAppId.value === '__global__') {
-        mappings.value = {};
-        mappingsLoadError.value = '';
-        return;
-    }
-
-    loadingMappings.value = true;
-    mappingsLoadError.value = '';
-    try {
-        const res = await api.get(`/system/error-code-mappings?app_id=${selectedAppId.value}`);
-        if (res.data) {
-            mappings.value = res.data.mappings || {};
-        }
-    } catch (error) {
-        console.error('获取映射失败:', error);
-        mappings.value = {};
-        mappingsLoadError.value = '映射加载失败，当前显示原始状态码';
-        toast.error('获取映射失败');
-    } finally {
-        loadingMappings.value = false;
-    }
-}
-
 async function refreshDocs() {
     const loaded = await fetchApiDocs(true);
     if (loaded) {
         toast.success('接口文档已刷新');
     }
-}
-
-async function refreshApps() {
-    await fetchApps();
-    if (!appsLoadError.value) {
-        toast.success('应用列表已刷新');
-    }
-}
-
-async function refreshMappings() {
-    await fetchMappings();
-    if (!mappingsLoadError.value) {
-        toast.success('状态码映射已刷新');
-    }
-}
-
-// 生成随机映射
-async function generateMappings() {
-    if (!selectedAppId.value || selectedAppId.value === '__global__') return;
-
-    generating.value = true;
-    try {
-        const res = await api.post(`/system/error-code-mappings/generate?app_id=${selectedAppId.value}`);
-        if (res.data) {
-            mappings.value = res.data.mappings || {};
-            toast.success('已生成随机映射');
-        }
-    } catch (error) {
-        console.error('生成映射失败:', error);
-        toast.error('生成映射失败');
-    } finally {
-        generating.value = false;
-    }
-}
-
-// 打开编辑对话框
-function openEditDialog(err: ErrorCode) {
-    editingCode.value = err;
-    editingMappedCode.value = mappings.value[err.code] || err.code;
-    editDialogOpen.value = true;
-}
-
-// 保存单个映射
-async function saveMapping() {
-    if (!selectedAppId.value || selectedAppId.value === '__global__' || !editingCode.value) return;
-
-    saving.value = true;
-    try {
-        await api.post('/system/error-code-mappings', {
-            app_id: selectedAppId.value,
-            original_code: editingCode.value.code,
-            mapped_code: editingMappedCode.value,
-        });
-        mappings.value[editingCode.value.code] = editingMappedCode.value;
-        toast.success('保存成功');
-        editDialogOpen.value = false;
-    } catch (error: unknown) {
-        console.error('保存映射失败:', error);
-        toast.error(getErrorMessage(error, '保存失败'));
-    } finally {
-        saving.value = false;
-    }
-}
-
-// 删除映射
-async function deleteMapping(code: number) {
-    if (!selectedAppId.value || selectedAppId.value === '__global__') return;
-
-    try {
-        await api.delete(`/system/error-code-mappings?app_id=${selectedAppId.value}&original_code=${code}`);
-        delete mappings.value[code];
-        toast.deleted('已删除映射');
-    } catch (error) {
-        console.error('删除映射失败:', error);
-        toast.error('删除失败');
-    }
-}
-
-// 监听应用选择变化
-watch(selectedAppId, () => {
-    if (activeTab.value === 'errors') {
-        fetchMappings();
-    }
-});
-
-// 获取显示的状态码（映射后或原始）
-function getDisplayCode(code: number): number {
-    if (selectedAppId.value && selectedAppId.value !== '__global__' && mappings.value[code]) {
-        return mappings.value[code];
-    }
-    return code;
-}
-
-// 检查是否有映射
-function hasMapping(code: number): boolean {
-    return !!(selectedAppId.value && selectedAppId.value !== '__global__' && mappings.value[code] !== undefined);
 }
 
 const scopedGroups = computed(() =>
@@ -664,12 +496,6 @@ watch(activeTab, (newTab) => {
         return;
     }
 
-    if (newTab === 'errors' && apps.value.length === 0) {
-        fetchApps();
-    }
-    if (newTab === 'errors' && selectedAppId.value) {
-        fetchMappings();
-    }
 });
 
 const toggleGroup = (id: string) => {
@@ -1237,86 +1063,14 @@ onBeforeUnmount(() => {
                  <div v-else-if="activeTab === 'errors'" class="space-y-4">
                      <Card class="app-content-panel shadow-none border-muted">
                          <CardContent class="p-4">
-                             <!-- 标题栏和应用选择 -->
-                             <div data-testid="docs-api-error-header" class="mb-4 flex flex-col gap-3 md:flex-row md:items-center md:justify-between md:gap-0">
+                             <div data-testid="docs-api-error-header" class="mb-4 flex items-center">
                                  <h4 class="font-bold flex items-center">
                                      <AlertCircle class="w-4 h-4 mr-2 text-amber-500" /> 状态码说明
                                  </h4>
-                                 <div data-testid="docs-api-error-actions" class="grid grid-cols-[minmax(0,1fr)_auto] gap-2 md:flex md:items-center">
-                                     <div data-testid="docs-api-app-select-trigger" class="min-w-0 w-full md:w-48">
-                                         <Label id="docs-api-status-mapping-app-label" for="docs-api-status-mapping-app" class="sr-only">选择应用查看映射</Label>
-                                         <Select id="docs-api-status-mapping-app" v-model="selectedAppId">
-                                             <SelectTrigger id="docs-api-status-mapping-app-trigger" aria-labelledby="docs-api-status-mapping-app-label" class="h-8 w-full">
-                                                 <SelectValue placeholder="选择应用查看映射" />
-                                             </SelectTrigger>
-                                             <SelectContent>
-                                                 <SelectItem value="__global__">全局（原始状态码）</SelectItem>
-                                                 <SelectItem v-for="app in apps" :key="app.app_id" :value="app.app_id">
-                                                     {{ app.name }}
-                                                 </SelectItem>
-                                             </SelectContent>
-                                         </Select>
-                                     </div>
-                                     <Button
-                                         data-testid="docs-api-refresh-status-button"
-                                         variant="outline"
-                                         size="sm"
-                                         class="app-control-panel order-2 h-8 w-8 shrink-0 justify-center px-0 md:order-3 md:w-auto md:px-3"
-                                         @click="selectedAppId === '__global__' ? refreshApps() : refreshMappings()"
-                                         :disabled="loadingMappings"
-                                     >
-                                         <RefreshCw class="w-3 h-3 md:mr-1" :class="{ 'animate-spin': loadingMappings }" />
-                                         <span data-testid="docs-api-refresh-status-label" class="sr-only md:not-sr-only">
-                                             {{ selectedAppId === '__global__' ? '刷新应用' : '刷新映射' }}
-                                         </span>
-                                     </Button>
-                                     <Button
-                                         v-if="selectedAppId !== '__global__'"
-                                         variant="outline"
-                                         size="sm"
-                                         class="order-3 col-span-2 h-8 w-full justify-center md:order-2 md:col-span-1 md:w-auto"
-                                         @click="generateMappings"
-                                         :disabled="generating"
-                                     >
-                                         <Shuffle v-if="!generating" class="w-3 h-3 mr-1" />
-                                         <RefreshCw v-else class="w-3 h-3 mr-1 animate-spin" />
-                                         生成随机映射
-                                     </Button>
-                                 </div>
-                             </div>
-
-                             <!-- 映射说明 -->
-                             <div v-if="selectedAppId !== '__global__'" class="mb-4 p-3 bg-blue-500/10 rounded-lg text-sm text-blue-600">
-                                 <strong>映射模式：</strong>显示的是对外传输的状态码，客户端可通过映射表还原真实含义。
-                             </div>
-
-                             <div v-if="appsLoadError" class="mb-4 p-3 bg-amber-500/10 rounded-lg text-sm text-amber-600">
-                                 <div class="flex items-center justify-between gap-3">
-                                     <span>{{ appsLoadError }}</span>
-                                     <Button variant="outline" size="sm" class="h-7 text-xs" @click="refreshApps">
-                                         <RefreshCw class="w-3 h-3 mr-1" />
-                                         重试
-                                     </Button>
-                                 </div>
-                             </div>
-
-                             <div v-if="mappingsLoadError" class="mb-4 p-3 bg-amber-500/10 rounded-lg text-sm text-amber-600">
-                                 <div class="flex items-center justify-between gap-3">
-                                     <span>{{ mappingsLoadError }}</span>
-                                     <Button variant="outline" size="sm" class="h-7 text-xs" @click="refreshMappings">
-                                         <RefreshCw class="w-3 h-3 mr-1" />
-                                         重试
-                                     </Button>
-                                 </div>
-                             </div>
-
-                             <!-- 加载中 -->
-                             <div v-if="loadingMappings" class="flex items-center justify-center py-8">
-                                 <Loader2 class="w-6 h-6 animate-spin text-muted-foreground" />
                              </div>
 
                              <!-- 状态码列表 -->
-                             <ListEmptyState v-else-if="errorCodes.length === 0" :icon="AlertCircle" message="暂无状态码说明" compact />
+                             <ListEmptyState v-if="errorCodes.length === 0" :icon="AlertCircle" message="暂无状态码说明" compact />
 
                              <div v-else v-for="group in errorCodes" :key="group.group" class="mb-6 last:mb-0">
                                  <div class="flex items-center justify-between mb-3">
@@ -1325,31 +1079,14 @@ onBeforeUnmount(() => {
                                  </div>
                                  <div data-testid="docs-api-error-code-grid" class="grid grid-cols-1 gap-2 md:grid-cols-2">
                                      <div v-for="err in group.codes" :key="err.code"
-                                         :class="cn('group relative flex min-w-0 items-center justify-between gap-3 rounded-lg border p-3',
+                                         :class="cn('flex min-w-0 items-center justify-between gap-3 rounded-lg border p-3',
                                              err.code === 100 ? 'border-green-500/20 bg-green-500/10' : 'border-border/50 bg-background/70')">
                                          <div class="flex min-w-0 items-center gap-2">
-                                             <code :class="cn('font-mono font-medium',
-                                                 err.code === 100 ? 'text-green-600' : '',
-                                                 hasMapping(err.code) ? 'text-primary' : '')">
-                                                 {{ getDisplayCode(err.code) }}
+                                             <code :class="cn('font-mono font-medium', err.code === 100 ? 'text-green-600' : '')">
+                                                 {{ err.code }}
                                              </code>
-                                             <Badge v-if="hasMapping(err.code)" variant="outline" class="text-[9px] h-4 px-1">
-                                                 映射
-                                             </Badge>
                                          </div>
                                          <span class="min-w-0 text-sm text-muted-foreground">{{ err.message }}</span>
-
-                                         <!-- 编辑按钮（仅选中应用时显示） -->
-                                         <TooltipButton
-                                             v-if="selectedAppId !== '__global__'"
-                                             variant="ghost"
-                                             size="icon"
-                                             label="编辑映射"
-                                             class="h-6 w-6 opacity-0 group-hover:opacity-100 transition-opacity"
-                                             @click="openEditDialog(err)"
-                                         >
-                                             <Edit2 class="w-3 h-3" />
-                                         </TooltipButton>
                                      </div>
                                  </div>
                              </div>
@@ -1369,58 +1106,4 @@ onBeforeUnmount(() => {
             </div>
         </template>
     </div>
-
-    <!-- 编辑映射对话框 -->
-    <Dialog v-model:open="editDialogOpen">
-        <DialogContent :show-close="false" class="sm:max-w-md">
-            <DialogHeaderRow test-id="docs-api-mapping" :icon="Hash" title="编辑状态码映射" description="为状态码设置自定义映射值" />
-            <div class="space-y-4 py-4">
-                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
-                    <div class="flex items-center justify-between gap-4">
-                        <div>
-                            <div class="text-xs text-muted-foreground">原始状态码</div>
-                            <code class="font-mono font-bold text-lg">{{ editingCode?.code }}</code>
-                        </div>
-                        <div class="text-muted-foreground">→</div>
-                        <div>
-                            <Label for="docs-api-mapped-code" class="text-xs text-muted-foreground">映射状态码</Label>
-                            <Input
-                                id="docs-api-mapped-code"
-                                v-model.number="editingMappedCode"
-                                type="number"
-                                class="w-24 text-center font-mono sm:h-8"
-                                :min="1000"
-                                :max="9999"
-                            />
-                        </div>
-                    </div>
-                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary">
-                        映射配置
-                    </span>
-                </div>
-                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-9 text-sm text-muted-foreground">
-                    <p><strong>说明：</strong>{{ editingCode?.message }}</p>
-                    <p class="mt-2 text-xs">建议映射值范围：1000-9999，避免与原始状态码冲突</p>
-                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-cyan-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-cyan-600 dark:text-cyan-400">
-                        规则说明
-                    </span>
-                </div>
-            </div>
-            <DialogFooter>
-                <Button variant="outline" class="sm:h-8 sm:px-3 sm:py-0" @click="editDialogOpen = false">取消</Button>
-                <Button
-                    v-if="hasMapping(editingCode?.code || 0)"
-                    variant="destructive"
-                    class="sm:h-8 sm:px-3 sm:py-0"
-                    @click="deleteMapping(editingCode?.code || 0); editDialogOpen = false"
-                >
-                    删除映射
-                </Button>
-                <Button class="sm:h-8 sm:px-3 sm:py-0" @click="saveMapping" :disabled="saving">
-                    <Loader2 v-if="saving" class="w-4 h-4 mr-2 animate-spin" />
-                    保存
-                </Button>
-            </DialogFooter>
-        </DialogContent>
-    </Dialog>
 </template>

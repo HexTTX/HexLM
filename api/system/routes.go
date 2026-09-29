@@ -27,13 +27,12 @@ import (
 )
 
 const (
-	systemAccountIDPath         = "/accounts/:id"
-	systemWebhookIDPath         = "/webhooks/:id"
-	systemErrorCodeMappingsPath = "/error-code-mappings"
+	systemAccountIDPath = "/accounts/:id"
+	systemWebhookIDPath = "/webhooks/:id"
 )
 
 // RegisterAdminRoutes registers system status, security, account, config,
-// webhook, and error-code endpoints under an authenticated admin group.
+// and webhook endpoints under an authenticated admin group.
 func RegisterAdminRoutes(adminAPI *gin.RouterGroup) {
 	system := adminAPI.Group("/system")
 	{
@@ -86,10 +85,5 @@ func RegisterAdminRoutes(adminAPI *gin.RouterGroup) {
 		system.GET("/webhook-deliveries", api.GetSystemWebhookDeliveries)
 		system.POST("/webhook-deliveries/:id/replay", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.ReplaySystemWebhookDelivery)
 		system.DELETE("/webhook-deliveries", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.DeleteSystemWebhookDeliveries)
-		system.GET(systemErrorCodeMappingsPath, api.GetErrorCodeMappings)
-		system.POST(systemErrorCodeMappingsPath, middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.SaveErrorCodeMapping)
-		system.POST("/error-code-mappings/batch", middleware.GlobalRateLimitMiddleware(5*time.Second, 5), api.BatchSaveErrorCodeMappings)
-		system.POST("/error-code-mappings/generate", middleware.GlobalRateLimitMiddleware(10*time.Second, 3), api.GenerateRandomMappings)
-		system.DELETE(systemErrorCodeMappingsPath, middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.DeleteErrorCodeMapping)
 	}
 }

@@ -40,7 +40,6 @@ func TestTableNames(t *testing.T) {
 		"AppVersion":                             {func() string { return (AppVersion{}).TableName() }, "app_versions"},
 		"CloudPushReceipt":                       {func() string { return (CloudPushReceipt{}).TableName() }, "cloud_push_receipts"},
 		"DeviceBlacklist":                        {func() string { return (DeviceBlacklist{}).TableName() }, "device_blacklist"},
-		"ErrorCodeMapping":                       {func() string { return (ErrorCodeMapping{}).TableName() }, "error_code_mappings"},
 		"LoginLog":                               {func() string { return (LoginLog{}).TableName() }, "login_logs"},
 		"OperationLog":                           {func() string { return (OperationLog{}).TableName() }, "operation_logs"},
 		"BalanceLog":                             {func() string { return (BalanceLog{}).TableName() }, "balance_logs"},

@@ -77,7 +77,6 @@ func setupAdminAppServiceTestDB(t *testing.T) *gorm.DB {
 		&models.EditionBase{},
 		&models.Edition{},
 		&models.AppFileCleanupTask{},
-		&models.ErrorCodeMapping{},
 		&models.SupplyOrder{},
 		&models.Refund{},
 		&models.LoginLog{},

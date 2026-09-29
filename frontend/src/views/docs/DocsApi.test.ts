@@ -17,22 +17,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import DocsApi from './DocsApi.vue'
-import api, { docsApi } from '@/lib/axios'
+import { docsApi } from '@/lib/axios'
 
 const toast = {
   success: vi.fn(),
   error: vi.fn(),
-  warning: vi.fn(),
-  deleted: vi.fn()
+  warning: vi.fn()
 }
 const writeText = vi.fn()
 
 vi.mock('@/lib/axios', () => ({
-  default: {
-    get: vi.fn(),
-    post: vi.fn(),
-    delete: vi.fn()
-  },
   docsApi: {
     get: vi.fn()
   }
@@ -42,31 +36,6 @@ vi.mock('@/composables/useToast', () => ({
   useToast: () => toast
 }))
 
-vi.mock('@/components/ui/select', () => ({
-  Select: {
-    props: ['id', 'modelValue'],
-    emits: ['update:modelValue'],
-    template: '<select :id="id" :value="modelValue" @change="$emit(\'update:modelValue\', $event.target.value)"><slot /></select>'
-  },
-  SelectContent: { template: '<slot />' },
-  SelectItem: { props: ['value'], template: '<option :value="value"><slot /></option>' },
-  SelectTrigger: { props: ['class', 'id'], template: '<span :id="$props.id" :class="$props.class" v-bind="$attrs"><slot /></span>' },
-  SelectValue: { template: '<span><slot /></span>' }
-}))
-
-vi.mock('@/components/ui/dialog', () => ({
-  Dialog: { props: ['open'], emits: ['update:open'], template: '<div v-if="open"><slot /></div>' },
-  DialogClose: { template: '<button type="button"><slot /></button>' },
-  DialogContent: { template: '<div><slot /></div>' },
-  DialogDescription: { template: '<div><slot /></div>' },
-  DialogFooter: { template: '<div><slot /></div>' },
-  DialogHeader: { template: '<div><slot /></div>' },
-  DialogTitle: { template: '<div><slot /></div>' }
-}))
-
-const mockedApiGet = vi.mocked(api.get)
-const mockedApiPost = vi.mocked(api.post)
-const mockedApiDelete = vi.mocked(api.delete)
 const mockedDocsGet = vi.mocked(docsApi.get)
 
 const docsPayload = {
@@ -274,25 +243,6 @@ describe('DocsApi', () => {
       value: { writeText }
     })
     mockApiDocsResponse()
-    mockedApiGet.mockImplementation((url: string) => {
-      if (url === '/apps') {
-        return Promise.resolve({ data: [{ app_id: 'app-1', name: '主应用' }] })
-      }
-      if (url === '/system/error-code-mappings?app_id=app-1') {
-        return Promise.resolve({ data: { mappings: { 101: 9001 } } })
-      }
-      return Promise.resolve({ data: {} })
-    })
-    mockedApiPost.mockImplementation((url: string, body?: unknown) => {
-      if (url === '/system/error-code-mappings/generate?app_id=app-1') {
-        return Promise.resolve({ data: { mappings: { 100: 8000, 101: 9001 } } })
-      }
-      if (url === '/system/error-code-mappings') {
-        return Promise.resolve({ data: body })
-      }
-      return Promise.resolve({ data: {} })
-    })
-    mockedApiDelete.mockResolvedValue({ data: {} })
   })
 
   afterEach(() => {
@@ -664,7 +614,7 @@ describe('DocsApi', () => {
     expect(toast.success).toHaveBeenCalledWith('已复制')
   })
 
-  it('loads apps and applies status code mappings in error tab', async () => {
+  it('shows the status code table without any per-line mapping', async () => {
     const wrapper = await mountDocsApi()
 
     const button = statusCodeButton(wrapper)
@@ -672,47 +622,11 @@ describe('DocsApi', () => {
     await button.trigger('click')
     await flushPromises()
 
-    expect(mockedApiGet).toHaveBeenCalledWith('/apps')
     expect(wrapper.text()).toContain('状态码说明')
-    expect(wrapper.text()).toContain('全局（原始状态码）')
     expect(wrapper.text()).toContain('100')
     expect(wrapper.text()).toContain('参数错误')
-    expect(wrapper.get('[data-testid="docs-api-error-actions"]').classes()).toEqual(expect.arrayContaining([
-      'grid',
-      'grid-cols-[minmax(0,1fr)_auto]',
-      'md:flex'
-    ]))
-    expect(wrapper.get('[data-testid="docs-api-app-select-trigger"]').classes()).toEqual(expect.arrayContaining([
-      'min-w-0',
-      'w-full',
-      'md:w-48'
-    ]))
-    expect(wrapper.find('label[for="docs-api-status-mapping-app"]').text()).toBe('选择应用查看映射')
-    expect(wrapper.find('#docs-api-status-mapping-app').exists()).toBe(true)
-    expect(wrapper.get('[data-testid="docs-api-refresh-status-button"]').classes()).toEqual(expect.arrayContaining([
-      'w-8',
-      'px-0',
-      'md:w-auto',
-      'md:px-3'
-    ]))
-    expect(wrapper.get('[data-testid="docs-api-refresh-status-label"]').classes()).toEqual(expect.arrayContaining([
-      'sr-only',
-      'md:not-sr-only'
-    ]))
-
-    await wrapper.find('select').setValue('app-1')
-    await flushPromises()
-    await flushPromises()
-
-    expect(mockedApiGet).toHaveBeenCalledWith('/system/error-code-mappings?app_id=app-1')
-    expect(wrapper.text()).toContain('映射模式')
-    expect(wrapper.text()).toContain('9001')
-    expect(wrapper.text()).toContain('映射')
-    expect(wrapper.get('[data-testid="docs-api-error-header"]').classes()).toEqual(expect.arrayContaining([
-      'flex-col',
-      'md:flex-row',
-      'md:gap-0'
-    ]))
+    expect(wrapper.find('select').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('映射')
     expect(wrapper.get('[data-testid="docs-api-error-code-grid"]').classes()).toEqual(expect.arrayContaining([
       'grid-cols-1',
       'md:grid-cols-2'
@@ -736,48 +650,6 @@ describe('DocsApi', () => {
     expect(wrapper.text()).toContain('请求头')
     expect(wrapper.text()).not.toContain('状态码说明')
     expect(button.classes()).not.toContain('border-primary')
-  })
-
-  it('generates saves and deletes status code mappings', async () => {
-    const wrapper = await mountDocsApi()
-
-    await statusCodeButton(wrapper).trigger('click')
-    await flushPromises()
-    await wrapper.find('select').setValue('app-1')
-    await flushPromises()
-
-    await buttonByText(wrapper, '生成随机映射').trigger('click')
-    await flushPromises()
-    expect(mockedApiPost).toHaveBeenCalledWith('/system/error-code-mappings/generate?app_id=app-1')
-    expect(toast.success).toHaveBeenCalledWith('已生成随机映射')
-    expect(wrapper.text()).toContain('8000')
-
-    const editButton = wrapper.findAll('button').find(item =>
-      item.text().trim() === '' && item.classes().includes('h-6')
-    )
-    await editButton?.trigger('click')
-    await flushPromises()
-
-    expect(wrapper.text()).toContain('编辑状态码映射')
-    expect(wrapper.find('label[for="docs-api-mapped-code"]').text()).toBe('映射状态码')
-    await wrapper.find('input#docs-api-mapped-code').setValue('8100')
-    await buttonByText(wrapper, '保存').trigger('click')
-    await flushPromises()
-
-    expect(mockedApiPost).toHaveBeenCalledWith('/system/error-code-mappings', {
-      app_id: 'app-1',
-      original_code: 100,
-      mapped_code: 8100
-    })
-    expect(toast.success).toHaveBeenCalledWith('保存成功')
-
-    await editButton?.trigger('click')
-    await flushPromises()
-    await buttonByText(wrapper, '删除映射').trigger('click')
-    await flushPromises()
-
-    expect(mockedApiDelete).toHaveBeenCalledWith('/system/error-code-mappings?app_id=app-1&original_code=100')
-    expect(toast.deleted).toHaveBeenCalledWith('已删除映射')
   })
 
   it('shows load error and retries successfully', async () => {

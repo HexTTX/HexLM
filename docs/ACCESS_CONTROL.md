@@ -25,7 +25,7 @@
 | 商品、订单、促销 | `/api/v1/market/*`、`/api/v1/promotions/*`、`/api/shop/*` | 写操作需要管理员 owner 作用域；公开商城只读 active 且启用商城的数据；订单状态变化使用 `OrderAuditLog` 或等价服务记录 |
 | 支付渠道 | `/api/v1/payment/channels/*` | 管理员 owner 作用域；证书、配置、删除操作不能暴露其他 owner 的渠道 |
 | 代理与供货订单 | `/api/v1/agents/*`、`/api/v1/agent/supply/orders/*` | 管理员 owner 作用域管理代理；委托权限 `granted_cfg` 只接受 `UserPwdReset`、`DogSwap`；代理门户只能操作自身和授权应用；余额变化写入 `BalanceLog`。供货单响应不含卡号，只有批次号与各状态张数；代理按单取还能兑换的卡号（`POST /api/v1/agent/supply/orders/:id/codes`），每次取到卡号都写一行提卡记录（`/api/v1/agents/audit` 列出，不含卡号）和以代理为操作人的 `OperationLog` |
-| 系统安全 | `/api/v1/system/security*`、`/api/v1/system/configs/*`、`/api/v1/system/error-code-mappings/*` | 管理员认证、限流，安全配置和密钥动作需要操作日志 |
+| 系统安全 | `/api/v1/system/security*`、`/api/v1/system/configs/*` | 管理员认证、限流，安全配置和密钥动作需要操作日志 |
 | 后台账户管理 | `/api/v1/system/accounts/*` | 管理员认证；角色、状态、密码、会话和验证邮件等敏感操作写入 `OperationLog`，禁止绕过最后管理员保护 |
 | 系统网络钩子 | `/api/v1/system/webhooks/*`、`/api/v1/system/webhook-deliveries/*` | 管理员认证、限流；敏感渠道配置脱敏，测试、重放和删除操作写入 `OperationLog` |
 
