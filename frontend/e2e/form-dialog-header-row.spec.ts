@@ -42,7 +42,13 @@ async function mockApi(page: Page) {
       '/api/v1/system/accounts/e2e-root': account,
       '/api/v1/system/accounts/e2e-root/mcp-tokens': { total: 0, items: [] },
       '/api/v1/system/changelog': { items: [] },
-      '/api/v1/license/users': { items: [endUserFixture({ user_name: 'alpha_player' })], total: 1 },
+      '/api/v1/license/users': {
+        items: [
+          endUserFixture({ user_name: 'alpha_player' }),
+          endUserFixture({ id: 'e2e-dog', mode: 'hardkey', user_name: null, email_masked: '', dog_serial: 'HK-E2E-0001' }),
+        ],
+        total: 2,
+      },
       '/api/v1/license/cards': { items: [cardBatchFixture()], total: 1 },
       '/api/v1/license/cards/allowance': trialAllowanceFixture,
     }
@@ -298,6 +304,22 @@ test.describe('focus order', () => {
       'end-user-dog-enroll-tab-single',
     ])
   })
+
+  test('dog swap dialog opens on its first field and reaches the close button last', async ({ page }) => {
+    await page.setViewportSize(DESKTOP)
+    await page.goto('/license/users')
+    await page.getByTestId('end-user-row').nth(1).getByTestId('end-user-action-trigger').click()
+    await openDialog(page, () => page.getByTestId('end-user-action-swap-dog').click())
+
+    await expectFocusRing(page, [
+      'end-user-dog-swap-serial',
+      'end-user-dog-swap-key-ver',
+      'end-user-dog-swap-public-key',
+      '取消',
+      'end-user-dog-swap-submit',
+      'end-user-dog-swap-close',
+    ])
+  })
 })
 
 test.describe('license form dialogs', () => {
@@ -342,6 +364,38 @@ test.describe('license form dialogs', () => {
     await expectHeaderRow(dialog, 'end-user-dog-enroll', { phone: true, bodyEdge: dialog.getByTestId('end-user-dog-public-key') })
     await expectControlRow([dialog.getByTestId('end-user-dog-serial')], 36)
     await expectControlRow([dialog.getByTestId('end-user-dog-key-ver')], 36)
+    await expectNoWrappedText(dialog)
+  })
+
+  test('dog swap dialog on desktop and phone', async ({ page }) => {
+    const open = async () => {
+      await page.getByTestId('end-user-row').nth(1).getByTestId('end-user-action-trigger').click()
+      return openDialog(page, () => page.getByTestId('end-user-action-swap-dog').click())
+    }
+    await page.setViewportSize(DESKTOP)
+    await page.goto('/license/users')
+    let dialog = await open()
+
+    await expectHeaderRow(dialog, 'end-user-dog-swap', { bodyEdge: dialog.getByTestId('end-user-dog-swap-public-key') })
+    await expect(dialog.getByTestId('end-user-dog-swap-current')).toHaveText('当前 HK-E2E-0001')
+    await expect(dialog.getByTestId('end-user-dog-swap-warning')).toBeVisible()
+    await expectControlRow([dialog.getByTestId('end-user-dog-swap-serial'), dialog.getByTestId('end-user-dog-swap-key-ver')], 32)
+    await expectControlRow([dialog.getByTestId('end-user-dog-swap-public-key')], 32)
+    const footer = dialog.getByTestId('end-user-dog-swap-submit').locator('..')
+    await expectControlRow([footer.getByRole('button', { name: '取消' }), dialog.getByTestId('end-user-dog-swap-submit')], 32)
+    await expect(dialog.getByTestId('end-user-dog-swap-submit').locator('svg')).toHaveCount(0)
+    await expectDividerGaps(dialog.getByTestId('end-user-dog-swap-header'), dialog.getByTestId('end-user-dog-swap-body'), footer)
+
+    await page.keyboard.press('Escape')
+    await page.setViewportSize(PHONE)
+    dialog = await open()
+    // The warning moves under the title, shortened, so it is read before swapping.
+    await expect(dialog.getByTestId('end-user-dog-swap-warning')).toBeHidden()
+    await expect(dialog.getByTestId('end-user-dog-swap-description')).toHaveText('旧狗作废，要用新狗重新登录', { useInnerText: true })
+    await expectHeaderRow(dialog, 'end-user-dog-swap', { phone: true, bodyEdge: dialog.getByTestId('end-user-dog-swap-public-key') })
+    for (const field of ['end-user-dog-swap-serial', 'end-user-dog-swap-key-ver', 'end-user-dog-swap-public-key']) {
+      await expectControlRow([dialog.getByTestId(field)], 36)
+    }
     await expectNoWrappedText(dialog)
   })
 

@@ -15,6 +15,8 @@ export interface EndUserPortal {
     create: boolean;
     resetPassword: boolean;
     reportLostDog: boolean;
+    /** Binds a replacement dog; the same DogSwap grant covers it and reporting a dog lost. */
+    swapDog: boolean;
     hold: boolean;
     exportData: boolean;
     erase: boolean;
@@ -30,6 +32,7 @@ export const OWNER_END_USER_PORTAL: EndUserPortal = Object.freeze<EndUserPortal>
     create: true,
     resetPassword: true,
     reportLostDog: true,
+    swapDog: true,
     hold: true,
     exportData: true,
     erase: true,
@@ -51,6 +54,7 @@ export function agentEndUserPortal(grants: readonly string[] = []): EndUserPorta
         create: false,
         resetPassword: granted('UserPwdReset'),
         reportLostDog: granted('DogSwap'),
+        swapDog: granted('DogSwap'),
         hold: false,
         exportData: false,
         erase: false,

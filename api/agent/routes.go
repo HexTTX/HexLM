@@ -53,6 +53,7 @@ func RegisterRoutes(r *gin.Engine) {
 	agentAPI.GET(agentLicenseUserIDPath+"/redemptions", api.GetAgentEndUserRedemptions)
 	agentAPI.POST(agentLicenseUserIDPath+"/reset-password", AgentWriteRateLimit("agent.user.reset_password"), api.ResetAgentEndUserPassword)
 	agentAPI.POST(agentLicenseUserIDPath+"/report-lost-dog", AgentWriteRateLimit("agent.user.report_lost_dog"), api.ReportAgentEndUserLostDog)
+	agentAPI.POST(agentLicenseUserIDPath+"/swap-dog", AgentWriteRateLimit("agent.user.swap_dog"), api.SwapAgentEndUserDog)
 
 	agentAPI.GET("/license/cards", api.GetAgentCardBatches)
 	agentAPI.GET("/license/cards/allowance", api.GetAgentTrialCardAllowance)

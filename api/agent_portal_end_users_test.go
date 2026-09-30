@@ -8,6 +8,8 @@ import (
 
 	"hexlm/database/models"
 	"hexlm/internal/kit"
+	"hexlm/internal/termclient"
+	"hexlm/internal/termcrypto"
 	"hexlm/internal/termsession"
 
 	"github.com/gin-gonic/gin"
@@ -187,9 +189,35 @@ func TestAgentEndUserWritesNeedTheOwnersGrant(t *testing.T) {
 	require.Equal(t, []string{env.account, env.dog}, []string{logs[0].TargetID, logs[1].TargetID})
 }
 
+func TestAgentEndUserDogSwapNeedsTheDogGrant(t *testing.T) {
+	env := setupAgentPortalUserAPITest(t)
+	replacement, err := termclient.NewSoftDog(termcrypto.DogKeyEd25519)
+	require.NoError(t, err)
+	swap := func(id string) *httptest.ResponseRecorder {
+		return env.call(t, SwapAgentEndUserDog, http.MethodPost, "/swap-dog", id,
+			map[string]any{"serial": "hk-new", "key_ver": "ed25519", "public_key": replacement.PublicKey})
+	}
+
+	require.Equal(t, http.StatusForbidden, swap(env.dog).Code, "no grant, no swap")
+	env.agent.GrantedCfg = models.StringArray{models.AgentGrantDogSwap}
+	require.Equal(t, http.StatusNotFound, swap(env.rival).Code, "another agent's customer stays out of reach")
+	require.Equal(t, http.StatusConflict, swap(env.account).Code, "an account holds no dog")
+	sessionStore := seedTerminalSessions(t, models.Session{SessionID: "agent-dog-session", AppID: "end-user-line", UserID: env.dog, LastHeartbeatAt: time.Now()})
+	response := swap(env.dog)
+	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+	require.Equal(t, "HK-NEW", decodeJSONBody(t, response)["serial"])
+	var credential models.Credential
+	require.NoError(t, env.db.Where("end_user_id = ?", env.dog).Take(&credential).Error)
+	require.Equal(t, replacement.PublicKey, *credential.DogID)
+	requireSessionEnded(t, sessionStore, "agent-dog-session", termsession.EndDisconnected)
+	var audit models.OperationLog
+	require.NoError(t, env.db.Where("action = ? AND target_id = ?", "swap_dog", env.dog).Take(&audit).Error)
+	require.Equal(t, env.agent.AgentID, audit.UserID, "the agent is the operator")
+}
+
 func TestAgentEndUserHandlersRejectMissingAgent(t *testing.T) {
 	setupAgentPortalUserAPITest(t)
-	for _, handler := range []gin.HandlerFunc{GetAgentEndUsers, GetAgentEndUser, GetAgentEndUserRedemptions, ResetAgentEndUserPassword, ReportAgentEndUserLostDog} {
+	for _, handler := range []gin.HandlerFunc{GetAgentEndUsers, GetAgentEndUser, GetAgentEndUserRedemptions, ResetAgentEndUserPassword, ReportAgentEndUserLostDog, SwapAgentEndUserDog} {
 		response := invokeJSONHandler(t, handler, http.MethodGet, "/agent/license/users", nil, nil)
 		require.Equal(t, http.StatusUnauthorized, response.Code)
 	}

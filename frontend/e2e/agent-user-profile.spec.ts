@@ -185,7 +185,7 @@ for (const viewport of [DESKTOP, PHONE]) {
       await expect(page.getByTestId('end-user-row')).toHaveCount(2)
 
       expect(await menuItems(page, 0)).toEqual(['end-user-action-detail', 'end-user-action-reset-password'])
-      expect(await menuItems(page, 1)).toEqual(['end-user-action-detail', 'end-user-action-report-lost-dog'])
+      expect(await menuItems(page, 1)).toEqual(['end-user-action-detail', 'end-user-action-report-lost-dog', 'end-user-action-swap-dog'])
 
       await page.getByTestId('end-user-row').nth(0).getByTestId('end-user-action-trigger').click()
       await page.getByTestId('end-user-action-reset-password').click()
@@ -204,6 +204,13 @@ for (const viewport of [DESKTOP, PHONE]) {
       await page.getByTestId('end-user-action-report-lost-dog').click()
       await expect(page.getByTestId('end-user-action-dialog')).toBeVisible()
       if (phone) await expectNoWrap(page, 'agent lost dog confirm')
+      await page.keyboard.press('Escape')
+      await expect(page.getByTestId('end-user-action-dialog')).toHaveCount(0)
+
+      await page.getByTestId('end-user-row').nth(1).getByTestId('end-user-action-trigger').click()
+      await page.getByTestId('end-user-action-swap-dog').click()
+      await expect(page.getByTestId('end-user-dog-swap-dialog')).toBeVisible()
+      if (phone) await expectNoWrap(page, 'agent dog swap dialog')
     })
 
     for (const [name, user, filled] of [['filled', account, true], ['sparse', dog, false]] as const) {

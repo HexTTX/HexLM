@@ -277,3 +277,39 @@ func TestEndUserAPIEnrollsDogsOneByOne(t *testing.T) {
 	require.Equal(t, http.StatusBadRequest, enroll(endUserTestOwner, map[string]any{"app_id": "end-user-line", "dogs": tooMany}).Code)
 	require.Equal(t, http.StatusBadRequest, enroll(endUserTestOwner, map[string]any{"app_id": "end-user-line", "dogs": []map[string]any{}}).Code)
 }
+
+func TestEndUserAPISwapsTheDogOfAHardwareKey(t *testing.T) {
+	db := setupEndUserAPITest(t)
+	old, err := termclient.NewSoftDog(termcrypto.DogKeyEd25519)
+	require.NoError(t, err)
+	replacement, err := termclient.NewSoftDog(termcrypto.DogKeySM2)
+	require.NoError(t, err)
+	enrolled := decodeJSONBody(t, callEndUserAPI(t, EnrollEndUserDogs, http.MethodPost, "/license/users/dogs", "", endUserTestOwner, map[string]any{
+		"app_id": "end-user-line", "dogs": []map[string]any{{"serial": "HK-OLD", "key_ver": "ed25519", "public_key": old.PublicKey}},
+	}))
+	id := enrolled["created"].([]any)[0].(map[string]any)["id"].(string)
+	account := createEndUserThroughAPI(t, map[string]any{"app_id": "end-user-line", "user_name": "ivan", "password": "Correct-Horse-9"})
+	swap := func(target string, body map[string]any) *httptest.ResponseRecorder {
+		return callEndUserAPI(t, SwapEndUserDog, http.MethodPost, "/swap-dog", target, endUserTestOwner, body)
+	}
+	valid := map[string]any{"serial": "hk-new", "key_ver": "sm2", "public_key": replacement.PublicKey}
+
+	require.Equal(t, http.StatusForbidden, callEndUserAPI(t, SwapEndUserDog, http.MethodPost, "/swap-dog", id, "someone-else", valid).Code)
+	require.Equal(t, http.StatusConflict, swap(account, valid).Code, "an account holds no dog")
+	bad := swap(id, map[string]any{"serial": "HK-NEW", "key_ver": "p256", "public_key": old.PublicKey})
+	require.Equal(t, http.StatusBadRequest, bad.Code)
+	require.Equal(t, "公钥与算法对不上", decodeJSONBody(t, bad)["error"])
+	store := seedTerminalSessions(t, models.Session{SessionID: "dog-session", AppID: "end-user-line", UserID: id, LastHeartbeatAt: time.Now()})
+
+	response := swap(id, valid)
+	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+	require.Equal(t, "HK-NEW", decodeJSONBody(t, response)["serial"])
+	requireSessionEnded(t, store, "dog-session", termsession.EndDisconnected)
+	profile := decodeJSONBody(t, callEndUserAPI(t, GetEndUser, http.MethodGet, "/license/users/"+id, id, endUserTestOwner, nil))
+	require.Equal(t, "HK-NEW", profile["dog_serial"])
+	require.Equal(t, replacement.PublicKey, profile["dog_id"])
+	require.Equal(t, "sm2", profile["dog_key_ver"])
+	var audits int64
+	require.NoError(t, db.Model(&models.OperationLog{}).Where("action = ? AND target_id = ?", "swap_dog", id).Count(&audits).Error)
+	require.EqualValues(t, 1, audits)
+}

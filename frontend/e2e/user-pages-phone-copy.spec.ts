@@ -7,6 +7,7 @@ import { endUserFixture } from './helpers/end-user-fixtures'
 const account = endUserFixture({ id: 'u-account-0001-2222-3333-444455556666', user_name: 'alpha_player', email_masked: 'a***@example.com', level: 3, entitlement: { coin_balance: 120 } })
 const dog = endUserFixture({ id: 'u-dog', mode: 'hardkey', user_name: null, email_masked: '', dog_serial: 'DOG-7F3A-0001', held: true, state: 'expired', last_seen_at: null, entitlement: { expires_at: null, active_tier: '' } })
 const profile = { ...account, organization_id: null, has_password: true, contact_verified_at: null, level_points: 120, promo_opt_out: false, hold: null, active_edition_name: '专业版' }
+const dogProfile = { ...dog, dog_id: `46df47${'0'.repeat(54)}9fdd`, dog_key_ver: 'sm2', organization_id: null, has_password: false, contact_verified_at: null, level_points: 0, promo_opt_out: false, hold: null, active_edition_name: null }
 let listItems: unknown[] = [account, dog]
 
 async function setup(page: Page) {
@@ -33,6 +34,7 @@ async function setup(page: Page) {
       '/api/v1/apps/e2e-app': { app_id: 'e2e-app', name: 'E2E App', login_mode: 'account' },
       '/api/v1/license/users': { items: listItems, total: listItems.length },
       [`/api/v1/license/users/${account.id}`]: profile,
+      [`/api/v1/license/users/${dog.id}`]: dogProfile,
       [`/api/v1/license/users/${account.id}/redemptions`]: { items: [
         { id: 'r1', purchase_id: 'o1', kind: 'trial', redeemed_at: '2026-09-10T00:00:00Z', order_no: 'ORD20260910TRIAL01', product_name: '试用卡 Days', source: 'trial_issue', grant: { kind: 'time', tier: 'Days', minutes: 1440, permanent: false, coins: 0 } },
       ] },
@@ -130,6 +132,12 @@ test('keeps user profile text on one line at phone width', async ({ page }) => {
     await expect(page.getByTestId('end-user-action-dialog')).toHaveCount(0)
   }
 
+  await rowAction(page, 1, 'swap-dog')
+  await page.getByTestId('end-user-dog-swap-dialog').waitFor()
+  await expectNoWrap(page, 'dog swap dialog')
+  await page.keyboard.press('Escape')
+  await expect(page.getByTestId('end-user-dog-swap-dialog')).toHaveCount(0)
+
   await rowAction(page, 0, 'erase')
   await page.getByTestId('end-user-erase-confirm').fill(account.id)
   await page.getByTestId('end-user-action-dialog').getByRole('button', { name: '注销' }).click()
@@ -152,6 +160,10 @@ test('keeps user profile text on one line at phone width', async ({ page }) => {
   await page.getByTestId('end-user-device-unbind-dialog').waitFor()
   await expectNoWrap(page, 'unbind dialog')
   await page.keyboard.press('Escape')
+
+  await page.goto(`/license/users?user=${dog.id}&tab=profile`)
+  await page.getByTestId('end-user-detail-dog-key').waitFor()
+  await expectNoWrap(page, 'dog profile')
 
   await page.goto('/license/users?user=u-missing')
   await page.getByTestId('end-user-detail-not-found-close').waitFor()

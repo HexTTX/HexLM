@@ -81,6 +81,7 @@ func registerAdminApplicationRoutes(adminAPI *gin.RouterGroup) {
 		users.POST("/:id/hold", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.HoldEndUser)
 		users.POST("/:id/release", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.ReleaseEndUser)
 		users.POST("/:id/report-lost-dog", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.ReportEndUserLostDog)
+		users.POST("/:id/swap-dog", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.SwapEndUserDog)
 		users.DELETE("/:id", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.EraseEndUser)
 	}
 

@@ -129,3 +129,16 @@ func ReportAgentEndUserLostDog(c *gin.Context) {
 	}
 	reportEndUserLostDog(c, appID, endUserID)
 }
+
+// SwapAgentEndUserDog binds a replacement dog to a hardkey customer; it needs DogSwap, like
+// reporting the dog lost. The operation log names the agent as the operator.
+func SwapAgentEndUserDog(c *gin.Context) {
+	if !requireAgentGrant(c, models.AgentGrantDogSwap) {
+		return
+	}
+	_, appID, endUserID, ok := agentCustomer(c)
+	if !ok {
+		return
+	}
+	swapEndUserDog(c, appID, endUserID)
+}

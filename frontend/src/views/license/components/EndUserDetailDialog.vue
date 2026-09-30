@@ -2,7 +2,8 @@
 // EndUserDetailDialog: one identity's profile over the user list, in the tabs the portal shows; the list keeps the identity and tab in its URL.
 import { computed, ref, watch, type Component } from 'vue';
 import { useRouter } from 'vue-router';
-import { CalendarClock, IdCard, MonitorSmartphone, ShieldAlert, Ticket, Unlink, UserX, X } from 'lucide-vue-next';
+import { useClipboard } from '@vueuse/core';
+import { CalendarClock, Copy, IdCard, MonitorSmartphone, ShieldAlert, Ticket, Unlink, UserX, X } from 'lucide-vue-next';
 import HoverTooltip from '@/components/HoverTooltip.vue';
 import IdenticonAvatar from '@/components/IdenticonAvatar.vue';
 import ListEmptyState from '@/components/ListEmptyState.vue';
@@ -14,9 +15,11 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useScrollbarContentAlignment } from '@/composables/useScrollbarContentAlignment';
+import { useToast } from '@/composables/useToast';
 import { pageTabsTriggerClass } from '@/layout/pageActions';
 import api from '@/lib/axios';
 import {
+    DOG_KEY_VERSIONS,
     END_USER_MODE_LABELS,
     END_USER_DEVICE_STATUS_CLASSES,
     END_USER_DEVICE_STATUS_LABELS,
@@ -76,6 +79,8 @@ const emit = defineEmits<{
 }>();
 
 const router = useRouter();
+const toast = useToast();
+const { copy } = useClipboard();
 // The content reaches under the scrollbar so its edges stay on the header and tabs' edges.
 const scrollbarAlignment = useScrollbarContentAlignment();
 
@@ -257,6 +262,22 @@ function openBatch(redemption: EndUserRedemption) {
     if (redemption.purchase_id) void router.push({ path: props.portal.cardsPath, query: { batch: redemption.purchase_id } });
 }
 
+// The dog's algorithm and a short form of its public key, for checking against the vendor's list;
+// the copy button next to it takes the whole key.
+const dogKey = computed(() => {
+    const value = profile.value;
+    if (!value?.dog_id) return null;
+    const algorithm = DOG_KEY_VERSIONS.find(item => item.value === value.dog_key_ver)?.label ?? value.dog_key_ver ?? '';
+    const key = value.dog_id;
+    return { text: [algorithm, `${key.slice(0, 6)}…${key.slice(-4)}`].filter(Boolean).join(' · '), key };
+});
+
+function copyDogKey() {
+    if (!dogKey.value) return;
+    copy(dogKey.value.key);
+    toast.success('已复制公钥');
+}
+
 const profileRows = computed(() => {
     const value = profile.value;
     if (!value) return [];
@@ -266,7 +287,7 @@ const profileRows = computed(() => {
         { label: '用户名', value: value.user_name || '—' },
         { label: '邮箱', value: value.email_masked || '—' },
         { label: '手机', value: value.phone_masked || '—' },
-        { label: '硬件狗', value: value.dog_serial || '—', mono: Boolean(value.dog_serial) },
+        { label: '硬件狗', value: value.dog_serial || '—', mono: Boolean(value.dog_serial), dogKey: true },
         { label: '登录口令', value: value.has_password ? '已设置' : '无' },
         { label: '所属企业', value: value.organization_id || '—' },
         { label: '等级', value: `${value.level}（积分 ${value.level_points}）` },
@@ -342,6 +363,19 @@ const profileRows = computed(() => {
                                     <div v-for="row in profileRows" :key="row.label" :class="['min-w-0', row.wide && 'col-span-2 xl:col-span-1']">
                                         <p class="text-[10px] font-bold text-muted-foreground">{{ row.label }}</p>
                                         <p :class="['mt-0.5 break-all text-sm text-foreground', row.mono && 'font-mono text-xs']">{{ row.value }}</p>
+                                        <div v-if="row.dogKey && dogKey" class="mt-0.5 flex min-w-0 items-center gap-1 text-[10px] text-muted-foreground">
+                                            <span data-testid="end-user-detail-dog-key" class="truncate font-mono">{{ dogKey.text }}</span>
+                                            <TooltipButton
+                                                data-testid="end-user-detail-dog-key-copy"
+                                                label="复制公钥"
+                                                variant="ghost"
+                                                size="icon"
+                                                class="h-5 w-5 shrink-0 text-muted-foreground hover:text-foreground"
+                                                @click="copyDogKey"
+                                            >
+                                                <Copy class="h-3 w-3" />
+                                            </TooltipButton>
+                                        </div>
                                     </div>
                                 </CardContent>
                             </Card>

@@ -405,11 +405,13 @@ describe('EndUserList', () => {
 
     expect(account.find('[data-testid="end-user-action-reset-password"]').exists()).toBe(true)
     expect(account.find('[data-testid="end-user-action-report-lost-dog"]').exists()).toBe(false)
+    expect(account.find('[data-testid="end-user-action-swap-dog"]').exists()).toBe(false)
     expect(account.find('[data-testid="end-user-action-hold"]').exists()).toBe(true)
     expect(account.find('[data-testid="end-user-action-release"]').exists()).toBe(false)
 
     expect(hardkey.find('[data-testid="end-user-action-reset-password"]').exists()).toBe(false)
     expect(hardkey.find('[data-testid="end-user-action-report-lost-dog"]').exists()).toBe(true)
+    expect(hardkey.find('[data-testid="end-user-action-swap-dog"]').exists()).toBe(true)
     expect(hardkey.find('[data-testid="end-user-action-hold"]').exists()).toBe(false)
     expect(hardkey.find('[data-testid="end-user-action-release"]').exists()).toBe(true)
   })
@@ -485,14 +487,52 @@ describe('EndUserList', () => {
     const wrapper = await mountList()
 
     await row(wrapper, 1).get('[data-testid="end-user-action-report-lost-dog"]').trigger('click')
-    const notice = wrapper.get('[data-testid="end-user-action-panel"]').text()
-    expect(notice).not.toContain('换绑')
-    expect(wrapper.get('[data-testid="end-user-action-notice-short"]').text()).toBe('挂失后这只狗不能再登录，立即下线。')
+    // The notice says where the replacement dog goes once it arrives.
+    expect(wrapper.get('[data-testid="end-user-action-panel"]').text()).toContain('补发的狗到了用"换绑新狗"录入')
+    expect(wrapper.get('[data-testid="end-user-action-notice-short"]').text()).toBe('旧狗作废，补发后换绑新狗')
     await buttonByText(wrapper, '挂失').trigger('click')
     await flushPromises()
 
     expect(mockedApiPost).toHaveBeenCalledWith('/license/users/eu-hardkey-2/report-lost-dog')
     expect(toast.success).toHaveBeenCalledWith('已挂失')
+  })
+
+  it('swaps in a new dog and reloads the list', async () => {
+    setupStores('app-1')
+    mockedApiPost.mockResolvedValueOnce({ data: { message: '已换绑', serial: 'DOG-0002' } })
+    const wrapper = await mountList()
+
+    await row(wrapper, 1).get('[data-testid="end-user-action-swap-dog"]').trigger('click')
+    expect(wrapper.get('[data-testid="end-user-dog-swap-current"]').text()).toBe('当前 DOG-0001')
+    await wrapper.get('[data-testid="end-user-dog-swap-submit"]').trigger('click')
+    expect(toast.warning).toHaveBeenCalledWith('新狗的序列号与公钥都要填')
+    expect(mockedApiPost).not.toHaveBeenCalled()
+
+    await wrapper.get('[data-testid="end-user-dog-swap-serial"]').setValue(' dog-0002 ')
+    await wrapper.get('[data-testid="end-user-dog-swap-public-key"]').setValue(` ${'b'.repeat(64)} `)
+    await wrapper.get('[data-testid="end-user-dog-swap-submit"]').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPost).toHaveBeenCalledWith('/license/users/eu-hardkey-2/swap-dog', { serial: 'dog-0002', key_ver: 'ed25519', public_key: 'b'.repeat(64) })
+    expect(toast.success).toHaveBeenCalledWith('已换绑 DOG-0002')
+    expect(wrapper.find('[data-testid="end-user-dog-swap-dialog"]').exists()).toBe(false)
+    expect(listCalls()).toHaveLength(2)
+  })
+
+  it('keeps the swap form open when the server refuses the new dog', async () => {
+    setupStores('app-1')
+    mockedApiPost.mockRejectedValueOnce({ status: 409, code: 'conflict', message: '序列号已登记' })
+    const wrapper = await mountList()
+
+    await row(wrapper, 1).get('[data-testid="end-user-action-swap-dog"]').trigger('click')
+    await wrapper.get('[data-testid="end-user-dog-swap-serial"]').setValue('DOG-0001')
+    await wrapper.get('[data-testid="end-user-dog-swap-public-key"]').setValue('b'.repeat(64))
+    await wrapper.get('[data-testid="end-user-dog-swap-submit"]').trigger('click')
+    await flushPromises()
+
+    expect(toast.error).toHaveBeenCalledWith('序列号已登记')
+    expect(wrapper.get<HTMLInputElement>('[data-testid="end-user-dog-swap-serial"]').element.value).toBe('DOG-0001')
+    expect(listCalls()).toHaveLength(1)
   })
 
   it('erases a user only after the identity ID is typed', async () => {
@@ -707,7 +747,7 @@ describe('EndUserList', () => {
       const wrapper = await mountList()
 
       expect(menuItems(wrapper, 0)).toEqual(['end-user-action-detail', 'end-user-action-reset-password'])
-      expect(menuItems(wrapper, 1)).toEqual(['end-user-action-detail', 'end-user-action-report-lost-dog'])
+      expect(menuItems(wrapper, 1)).toEqual(['end-user-action-detail', 'end-user-action-report-lost-dog', 'end-user-action-swap-dog'])
     })
 
     it('keeps an action off the menu when only the other one is granted', async () => {
@@ -715,7 +755,22 @@ describe('EndUserList', () => {
       const wrapper = await mountList()
 
       expect(menuItems(wrapper, 0)).toEqual(['end-user-action-detail'])
-      expect(menuItems(wrapper, 1)).toEqual(['end-user-action-detail', 'end-user-action-report-lost-dog'])
+      expect(menuItems(wrapper, 1)).toEqual(['end-user-action-detail', 'end-user-action-report-lost-dog', 'end-user-action-swap-dog'])
+    })
+
+    it('swaps a dog through the agent API', async () => {
+      setupAgent('app-1', ['DogSwap'])
+      mockedApiPost.mockResolvedValueOnce({ data: { message: '已换绑', serial: 'DOG-0002' } })
+      const wrapper = await mountList()
+
+      await row(wrapper, 1).get('[data-testid="end-user-action-swap-dog"]').trigger('click')
+      await wrapper.get('[data-testid="end-user-dog-swap-serial"]').setValue('DOG-0002')
+      await wrapper.get('[data-testid="end-user-dog-swap-public-key"]').setValue('b'.repeat(64))
+      await wrapper.get('[data-testid="end-user-dog-swap-submit"]').trigger('click')
+      await flushPromises()
+
+      expect(mockedApiPost).toHaveBeenCalledWith('/agent/license/users/eu-hardkey-2/swap-dog', { serial: 'DOG-0002', key_ver: 'ed25519', public_key: 'b'.repeat(64) })
+      expect(agentListCalls()).toHaveLength(2)
     })
 
     it('reports a lost dog through the agent API', async () => {

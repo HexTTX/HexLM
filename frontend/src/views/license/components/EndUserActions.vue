@@ -15,10 +15,11 @@ import { dialogInputClass } from '@/lib/dialogFormStyles';
 import { endUserDisplayName, type EndUserListItem } from '@/types/endUser';
 import { getErrorMessage, getErrorStatus } from '@/utils/errors';
 import { accountPasswordMaxLength, accountPasswordPolicyHint, accountPasswordPolicyHintShort, generateAccountPassword, validateAccountPassword } from '@/utils/passwordPolicy';
+import EndUserDogSwapDialog from './EndUserDogSwapDialog.vue';
 
-export type EndUserAction = 'reset-password' | 'hold' | 'release' | 'report-lost-dog' | 'export' | 'erase';
+export type EndUserAction = 'reset-password' | 'hold' | 'release' | 'report-lost-dog' | 'swap-dog' | 'export' | 'erase';
 
-type ConfirmAction = Exclude<EndUserAction, 'reset-password'>;
+type ConfirmAction = Exclude<EndUserAction, 'reset-password' | 'swap-dog'>;
 
 interface ConfirmConfig {
     title: string;
@@ -51,9 +52,8 @@ const confirmConfigs: Record<ConfirmAction, ConfirmConfig> = {
     },
     'report-lost-dog': {
         title: '挂失硬件狗',
-        // Rebinding a replacement dog comes with hardware key sign-in; until then the notice does not promise it.
-        notice: '挂失后这只硬件狗再也登录不了，在线会话立即下线。',
-        noticeShort: '挂失后这只狗不能再登录，立即下线。',
+        notice: '挂失后这只硬件狗再也登录不了，在线会话立即下线；补发的狗到了用"换绑新狗"录入。',
+        noticeShort: '旧狗作废，补发后换绑新狗',
         confirmText: '挂失',
         variant: 'destructive',
         icon: Usb,
@@ -95,6 +95,7 @@ const { copy } = useClipboard();
 
 const pending = ref<{ action: ConfirmAction; user: EndUserListItem } | null>(null);
 const resetTarget = ref<EndUserListItem | null>(null);
+const swapTarget = ref<EndUserListItem | null>(null);
 const resetResult = ref<{ name: string; password: string } | null>(null);
 const newPassword = ref('');
 const eraseConfirm = ref('');
@@ -115,6 +116,10 @@ async function run(action: EndUserAction, user: EndUserListItem) {
         resetTarget.value = user;
         return;
     }
+    if (action === 'swap-dog') {
+        swapTarget.value = user;
+        return;
+    }
     eraseConfirm.value = '';
     eraseRefused.value = false;
     pending.value = { action, user };
@@ -127,6 +132,7 @@ function dismiss() {
     if (processing.value) return;
     pending.value = null;
     resetTarget.value = null;
+    swapTarget.value = null;
     newPassword.value = '';
 }
 
@@ -289,6 +295,14 @@ async function downloadExport(user: EndUserListItem) {
             </DialogFooter>
         </DialogContent>
     </Dialog>
+
+    <EndUserDogSwapDialog
+        v-if="swapTarget"
+        :user="swapTarget"
+        :api-base="apiBase"
+        @close="swapTarget = null"
+        @swapped="emit('changed', $event)"
+    />
 
     <Dialog v-if="resetResult" :open="true" @update:open="open => { if (!open) resetResult = null; }">
         <DialogContent data-testid="end-user-reset-result" :dismissible="false" class="max-w-[520px] sm:p-6">

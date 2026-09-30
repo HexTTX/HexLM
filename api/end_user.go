@@ -426,6 +426,49 @@ func ReportEndUserLostDog(c *gin.Context) {
 	reportEndUserLostDog(c, appID, endUserID)
 }
 
+// SwapEndUserDog binds a replacement dog to a hardkey identity, lost or not.
+func SwapEndUserDog(c *gin.Context) {
+	appID, endUserID, ok := ownedEndUser(c)
+	if !ok {
+		return
+	}
+	swapEndUserDog(c, appID, endUserID)
+}
+
+// swapEndUserDog overwrites the dog, revokes the chains, ends the sessions and records the operator,
+// whoever passed the checks before: the owner on the admin console or a granted agent on the portal.
+func swapEndUserDog(c *gin.Context, appID, endUserID string) {
+	var req enrollDogRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": endUserInputError})
+		return
+	}
+	identity, err := serviceProvider().Identity().WithContext(c.Request.Context()).SwapDog(appID, endUserID,
+		services.DogInput{Serial: req.Serial, PublicKey: req.PublicKey, KeyVer: req.KeyVer}, time.Now())
+	switch {
+	case errors.Is(err, services.ErrNotHardKey):
+		c.JSON(http.StatusConflict, gin.H{"error": "这个用户不是硬件狗用户"})
+		return
+	case errors.Is(err, services.ErrDogSerialTaken), errors.Is(err, services.ErrDogIDTaken):
+		c.JSON(http.StatusConflict, gin.H{"error": dogFailureReason(err)})
+		return
+	case errors.Is(err, termcrypto.ErrDogKeyInvalid), errors.Is(err, services.ErrDogSerialInvalid), errors.Is(err, services.ErrCredentialIncomplete):
+		c.JSON(http.StatusBadRequest, gin.H{"error": dogFailureReason(err)})
+		return
+	case err != nil:
+		writeEndUserLoadError(c, err)
+		return
+	}
+	if _, err := serviceProvider().Session().EndIdentitySessions(endUserID, appID, termsession.EndDisconnected); err != nil {
+		kit.Logger.Error("end swapped dog sessions failed", zap.String("end_user_id", endUserID), zap.Error(err))
+	}
+	serial := *identity.Credential.DogSerial
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		AppID: appID, Module: endUserAuditModule, Action: "swap_dog", TargetID: endUserID, Detail: "换绑新狗 " + serial,
+	})
+	c.JSON(http.StatusOK, gin.H{"message": "已换绑", "serial": serial})
+}
+
 // reportEndUserLostDog clears the dog, ends the sessions and records the operator, whoever passed
 // the checks before: the owner on the admin console or a granted agent on the portal.
 func reportEndUserLostDog(c *gin.Context, appID, endUserID string) {

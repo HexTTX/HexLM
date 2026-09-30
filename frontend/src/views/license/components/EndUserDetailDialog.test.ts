@@ -33,13 +33,23 @@ vi.mock('@/composables/useToast', () => ({
   useToast: () => toast
 }))
 
+const clipboard = vi.hoisted(() => ({ copy: vi.fn() }))
+
 vi.mock('@vueuse/core', async () => {
   const actual = await vi.importActual<typeof import('@vueuse/core')>('@vueuse/core')
   return {
     ...actual,
-    useClipboard: () => ({ copy: vi.fn() })
+    useClipboard: () => clipboard
   }
 })
+
+vi.mock('@/components/ui/select', () => ({
+  Select: { template: '<div><slot /></div>' },
+  SelectContent: { template: '<div><slot /></div>' },
+  SelectItem: { template: '<div><slot /></div>' },
+  SelectTrigger: { template: '<button type="button"><slot /></button>' },
+  SelectValue: { template: '<span />' }
+}))
 
 vi.mock('@/components/ui/dialog', () => ({
   Dialog: {
@@ -219,6 +229,42 @@ describe('EndUserDetailDialog', () => {
     const labels = wrapper.findAll('[data-testid^="end-user-detail-tab-"]').map(item => item.text().trim())
     expect(labels).toEqual(['基本信息', '权益明细', '兑换记录', '处置记录', '绑定设备'])
     expect(labels.every(label => label.length === 4)).toBe(true)
+  })
+
+  it('shows the dog under its serial, copies the whole key and swaps it from the menu', async () => {
+    const dogKey = `46df47${'0'.repeat(54)}9fdd`
+    const hardkey = { ...profile, mode: 'hardkey' as const, user_name: null, email_masked: '', phone_masked: '', dog_serial: 'HK-0001', dog_id: dogKey, dog_key_ver: 'sm2' as const }
+    mockedApiGet.mockImplementation(async (url: string) => {
+      if (url === '/license/users/eu-1') return { data: hardkey }
+      throw new Error(`Unexpected GET ${url}`)
+    })
+    mockedApiPost.mockResolvedValue({ data: { message: '已换绑', serial: 'HK-0002' } })
+    const wrapper = await mountDialog()
+
+    const labels = wrapper.get('[data-testid="end-user-detail-profile-grid"]').findAll('p.text-\\[10px\\]').map(item => item.text())
+    expect(labels).toHaveLength(12)
+    expect(wrapper.get('[data-tab="profile"]').text()).toContain('HK-0001')
+    expect(wrapper.get('[data-testid="end-user-detail-dog-key"]').text()).toBe('SM2 · 46df47…9fdd')
+    await wrapper.get('[data-testid="end-user-detail-dog-key-copy"]').trigger('click')
+    expect(clipboard.copy).toHaveBeenCalledWith(dogKey)
+    expect(toast.success).toHaveBeenCalledWith('已复制公钥')
+
+    await wrapper.get('[data-testid="end-user-action-swap-dog"]').trigger('click')
+    await wrapper.get('[data-testid="end-user-dog-swap-serial"]').setValue('HK-0002')
+    await wrapper.get('[data-testid="end-user-dog-swap-public-key"]').setValue('b'.repeat(64))
+    await wrapper.get('[data-testid="end-user-dog-swap-submit"]').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPost).toHaveBeenCalledWith('/license/users/eu-1/swap-dog', { serial: 'HK-0002', key_ver: 'ed25519', public_key: 'b'.repeat(64) })
+    expect(getCalls().filter(url => url === '/license/users/eu-1')).toHaveLength(2)
+    expect(wrapper.emitted('changed')).toEqual([['eu-1']])
+  })
+
+  it('leaves the key line out for an identity without a dog', async () => {
+    const wrapper = await mountDialog()
+
+    expect(wrapper.find('[data-testid="end-user-detail-dog-key"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="end-user-action-swap-dog"]').exists()).toBe(false)
   })
 
   it('asks the list to change the tab and loads each list once', async () => {
@@ -526,7 +572,7 @@ describe('EndUserDetailDialog', () => {
       const wrapper = await mountDialog({ portal: agentEndUserPortal(['UserPwdReset', 'DogSwap']) })
 
       expect(wrapper.find('[data-testid="end-user-action-reset-password"]').exists()).toBe(true)
-      for (const hidden of ['hold', 'release', 'export', 'erase', 'report-lost-dog', 'detail']) {
+      for (const hidden of ['hold', 'release', 'export', 'erase', 'report-lost-dog', 'swap-dog', 'detail']) {
         expect(wrapper.find(`[data-testid="end-user-action-${hidden}"]`).exists()).toBe(false)
       }
       await wrapper.get('[data-testid="end-user-action-reset-password"]').trigger('click')
