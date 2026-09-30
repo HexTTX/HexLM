@@ -43,6 +43,11 @@ type Options struct {
 	// Clock measures how long a request has taken, for the miss floor; Sleep waits it out.
 	Clock func() time.Time
 	Sleep func(ctx context.Context, d time.Duration)
+	// HumanCheck asks and checks the question of a code request; nil uses the picture check.
+	HumanCheck HumanCheck
+	// Codes sends sign-up and recovery codes; nil sends them in the background through the
+	// owner's own mail or SMS service.
+	Codes CodeDelivery
 }
 
 // Bootstrap holds what the two bootstrap paths share: the admission caps and the account gate.
@@ -70,7 +75,14 @@ func New(opts Options) *Bootstrap {
 	if opts.Sleep == nil {
 		opts.Sleep = sleep
 	}
-	return &Bootstrap{opts: opts, admission: newAdmission(limits), gate: newAcctGate(backoff)}
+	if opts.Codes == nil {
+		opts.Codes = newBackgroundDelivery(opts.DB)
+	}
+	b := &Bootstrap{opts: opts, admission: newAdmission(limits), gate: newAcctGate(backoff)}
+	if b.opts.HumanCheck == nil {
+		b.opts.HumanCheck = imageHumanCheck{cache: b.cache}
+	}
+	return b
 }
 
 // CheckPassword checks the password of an account the way first authentication does: behind the

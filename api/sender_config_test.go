@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"hexlm/database/models"
+	"hexlm/internal/delivery"
 	"hexlm/internal/kit"
 	"hexlm/internal/services"
 
@@ -165,12 +166,12 @@ func TestTestSenderConfigSendsThroughThatService(t *testing.T) {
 	require.NoError(t, db.Model(&models.SenderConfig{}).Where("id = ?", email.ID).Update("enabled", false).Error)
 
 	var mailTo []string
-	oldSendMail := smtpSendMail
-	smtpSendMail = func(_ string, _ smtp.Auth, _ string, to []string, _ []byte) error {
+	oldSendMail := messageSender.SMTP
+	messageSender.SMTP = func(_ string, _ smtp.Auth, _ string, to []string, _ []byte) error {
 		mailTo = to
 		return nil
 	}
-	t.Cleanup(func() { smtpSendMail = oldSendMail })
+	t.Cleanup(func() { messageSender.SMTP = oldSendMail })
 
 	sent := invokeSenderHandler(t, TestSenderConfig, http.MethodPost, senderTestOwner, email.ID, `{"target":"me@example.com"}`)
 	require.Equal(t, http.StatusOK, sent.Code, sent.Body.String())
@@ -181,22 +182,22 @@ func TestTestSenderConfigSendsThroughThatService(t *testing.T) {
 	for _, provider := range []string{models.SMSProviderTencent, models.SMSProviderJuhe} {
 		t.Run(provider, func(t *testing.T) {
 			sms := seedOwnerSMSSender(t, db, senderTestOwner, provider)
-			stub := func(config smsProviderConfig, phone, code string) (string, error) {
+			stub := func(config delivery.SMSConfig, phone, code string) (string, error) {
 				assert.Equal(t, "sms-access-key", config.AccessKey)
 				assert.Equal(t, "SMS_123456789", config.TemplateID)
 				assert.Equal(t, "13800000000", phone)
 				assert.Equal(t, senderTestCode, code)
 				return "message-id", nil
 			}
-			oldTencent, oldJuhe := sendTencentSMSMessage, sendJuheSMSMessage
-			sendTencentSMSMessage, sendJuheSMSMessage = stub, stub
-			t.Cleanup(func() { sendTencentSMSMessage, sendJuheSMSMessage = oldTencent, oldJuhe })
+			oldTencent, oldJuhe := messageSender.Tencent, messageSender.Juhe
+			messageSender.Tencent, messageSender.Juhe = stub, stub
+			t.Cleanup(func() { messageSender.Tencent, messageSender.Juhe = oldTencent, oldJuhe })
 
 			recorder := invokeSenderHandler(t, TestSenderConfig, http.MethodPost, senderTestOwner, sms.ID, `{"target":"13800000000"}`)
 			require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
 
-			failing := func(smsProviderConfig, string, string) (string, error) { return "", assert.AnError }
-			sendTencentSMSMessage, sendJuheSMSMessage = failing, failing
+			failing := func(delivery.SMSConfig, string, string) (string, error) { return "", assert.AnError }
+			messageSender.Tencent, messageSender.Juhe = failing, failing
 			recorder = invokeSenderHandler(t, TestSenderConfig, http.MethodPost, senderTestOwner, sms.ID, `{"target":"13800000000"}`)
 			require.Equal(t, http.StatusBadGateway, recorder.Code)
 			require.Contains(t, decodeJSONBody(t, recorder)["error"], "发送失败")
@@ -208,12 +209,12 @@ func TestTestSenderConfigRejectsMalformedStoredSecret(t *testing.T) {
 	db := setupSenderConfigTest(t)
 	sms := seedOwnerSMSSender(t, db, senderTestOwner, models.SMSProviderTencent)
 	require.NoError(t, db.Model(&models.SenderConfig{}).Where("id = ?", sms.ID).Update("secret", "malformed").Error)
-	oldSender := sendTencentSMSMessage
-	sendTencentSMSMessage = func(smsProviderConfig, string, string) (string, error) {
+	oldSender := messageSender.Tencent
+	messageSender.Tencent = func(delivery.SMSConfig, string, string) (string, error) {
 		t.Fatalf("malformed credentials must not reach the provider")
 		return "", nil
 	}
-	t.Cleanup(func() { sendTencentSMSMessage = oldSender })
+	t.Cleanup(func() { messageSender.Tencent = oldSender })
 
 	recorder := invokeSenderHandler(t, TestSenderConfig, http.MethodPost, senderTestOwner, sms.ID, `{"target":"13800000000"}`)
 	require.Equal(t, http.StatusInternalServerError, recorder.Code)

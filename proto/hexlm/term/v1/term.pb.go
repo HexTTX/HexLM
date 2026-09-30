@@ -478,7 +478,7 @@ type AccountIdentity struct {
 	DeviceId   string     `protobuf:"bytes,3,opt,name=device_id,json=deviceId,proto3" json:"device_id,omitempty"`
 	AcctIntent AcctIntent `protobuf:"varint,4,opt,name=acct_intent,json=acctIntent,proto3,enum=hexlm.term.v1.AcctIntent" json:"acct_intent,omitempty"`
 	VerifyCode string     `protobuf:"bytes,5,opt,name=verify_code,json=verifyCode,proto3" json:"verify_code,omitempty"`
-	// human_proof is the pass ticket of the human check, required when asking for a code.
+	// human_proof answers the human check, "<human_id>:<answer>", required when asking for a code.
 	HumanProof    string `protobuf:"bytes,6,opt,name=human_proof,json=humanProof,proto3" json:"human_proof,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -2329,8 +2329,16 @@ type RejectPayload struct {
 	State         string `protobuf:"bytes,8,opt,name=state,proto3" json:"state,omitempty"`
 	Nonce         string `protobuf:"bytes,9,opt,name=nonce,proto3" json:"nonce,omitempty"`
 	CodeChallenge string `protobuf:"bytes,10,opt,name=code_challenge,json=codeChallenge,proto3" json:"code_challenge,omitempty"`
-	// agreement_url may come with STATUS_AUTH_PENDING and STATUS_VERIFY_CODE_SENT.
-	AgreementUrl  string `protobuf:"bytes,11,opt,name=agreement_url,json=agreementUrl,proto3" json:"agreement_url,omitempty"`
+	// agreement_url may come with STATUS_AUTH_PENDING, STATUS_VERIFY_CODE_SENT and
+	// STATUS_HUMAN_CHECK_FAILED.
+	AgreementUrl string `protobuf:"bytes,11,opt,name=agreement_url,json=agreementUrl,proto3" json:"agreement_url,omitempty"`
+	// The next two are set with STATUS_HUMAN_CHECK_FAILED: a new question of the human check. The
+	// client shows the PNG and asks again with human_proof "<human_id>:<answer>".
+	HumanId    string `protobuf:"bytes,12,opt,name=human_id,json=humanId,proto3" json:"human_id,omitempty"`
+	HumanImage []byte `protobuf:"bytes,13,opt,name=human_image,json=humanImage,proto3" json:"human_image,omitempty"`
+	// account_kinds lists the kinds ("email", "phone") a code request with an empty user_name may
+	// use on this line; it comes with STATUS_HUMAN_CHECK_FAILED.
+	AccountKinds  []string `protobuf:"bytes,14,rep,name=account_kinds,json=accountKinds,proto3" json:"account_kinds,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2440,6 +2448,27 @@ func (x *RejectPayload) GetAgreementUrl() string {
 		return x.AgreementUrl
 	}
 	return ""
+}
+
+func (x *RejectPayload) GetHumanId() string {
+	if x != nil {
+		return x.HumanId
+	}
+	return ""
+}
+
+func (x *RejectPayload) GetHumanImage() []byte {
+	if x != nil {
+		return x.HumanImage
+	}
+	return nil
+}
+
+func (x *RejectPayload) GetAccountKinds() []string {
+	if x != nil {
+		return x.AccountKinds
+	}
+	return nil
 }
 
 var File_hexlm_term_v1_term_proto protoreflect.FileDescriptor
@@ -2597,7 +2626,7 @@ const file_hexlm_term_v1_term_proto_rawDesc = "" +
 	"\bstyle_id\x18\x02 \x01(\rR\astyleId\x12\x18\n" +
 	"\acontent\x18\x03 \x01(\tR\acontent\x126\n" +
 	"\bpriority\x18\x04 \x01(\x0e2\x1a.hexlm.term.v1.MsgPriorityR\bpriority\x12\x1b\n" +
-	"\trecord_id\x18\x05 \x01(\tR\brecordId\"\xe3\x02\n" +
+	"\trecord_id\x18\x05 \x01(\tR\brecordId\"\xc4\x03\n" +
 	"\rRejectPayload\x12\x1f\n" +
 	"\vretry_after\x18\x01 \x01(\x04R\n" +
 	"retryAfter\x12*\n" +
@@ -2612,7 +2641,11 @@ const file_hexlm_term_v1_term_proto_rawDesc = "" +
 	"\x05nonce\x18\t \x01(\tR\x05nonce\x12%\n" +
 	"\x0ecode_challenge\x18\n" +
 	" \x01(\tR\rcodeChallenge\x12#\n" +
-	"\ragreement_url\x18\v \x01(\tR\fagreementUrl*\x8c\v\n" +
+	"\ragreement_url\x18\v \x01(\tR\fagreementUrl\x12\x19\n" +
+	"\bhuman_id\x18\f \x01(\tR\ahumanId\x12\x1f\n" +
+	"\vhuman_image\x18\r \x01(\fR\n" +
+	"humanImage\x12#\n" +
+	"\raccount_kinds\x18\x0e \x03(\tR\faccountKinds*\x8c\v\n" +
 	"\x06Status\x12\x12\n" +
 	"\x0eSTATUS_SUCCESS\x10\x00\x12\x19\n" +
 	"\x15STATUS_MAGIC_MISMATCH\x10\x01\x12\x1a\n" +

@@ -118,6 +118,16 @@ func (g *acctGate) pass(appID, subject, source string) {
 	delete(g.counts, accountSource)
 }
 
+// clear drops both counts of the account and source: the owner just proved the account through
+// its verified contact. Counts other sources ran up stay.
+func (g *acctGate) clear(appID, subject, source string) {
+	account, accountSource := acctKeys(appID, subject, source)
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	delete(g.counts, account)
+	delete(g.counts, accountSource)
+}
+
 // prune drops counts whose window and delay have both run out; the caller holds mu.
 func (g *acctGate) prune(now time.Time) {
 	for key, count := range g.counts {

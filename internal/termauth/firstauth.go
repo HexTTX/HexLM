@@ -198,11 +198,26 @@ func (a *attempt) padMissFloor() {
 	}
 }
 
+// account serves the account shape: a sign-in, or one of the steps of sign-up and password
+// recovery, which ride the same frame.
 func (a *attempt) account(identity *termv1.AccountIdentity) termserver.Outcome {
-	if identity.GetAcctIntent() != termv1.AcctIntent_ACCT_INTENT_LOGIN {
-		// Sign-up and password recovery are not served yet.
-		return reject(termv1.Status_STATUS_INTERNAL_ERROR)
+	switch identity.GetAcctIntent() {
+	case termv1.AcctIntent_ACCT_INTENT_LOGIN:
+		return a.login(identity)
+	case termv1.AcctIntent_ACCT_INTENT_SIGNUP_CODE:
+		return a.requestCode(identity, models.VerifyPurposeSignup)
+	case termv1.AcctIntent_ACCT_INTENT_RECOVER_CODE:
+		return a.requestCode(identity, models.VerifyPurposeRecover)
+	case termv1.AcctIntent_ACCT_INTENT_SIGNUP:
+		return a.signUp(identity)
+	case termv1.AcctIntent_ACCT_INTENT_RECOVER:
+		return a.recover(identity)
+	default:
+		return reject(termv1.Status_STATUS_FRAME_MALFORMED)
 	}
+}
+
+func (a *attempt) login(identity *termv1.AccountIdentity) termserver.Outcome {
 	name, password, deviceID := strings.TrimSpace(identity.GetUserName()), identity.GetUserPass(), strings.TrimSpace(identity.GetDeviceId())
 	if name == "" || password == "" || deviceID == "" {
 		return reject(termv1.Status_STATUS_FRAME_MALFORMED)

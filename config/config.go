@@ -58,6 +58,7 @@ type Config struct {
 	TerminalAuth     TerminalAuthConfig     `yaml:"terminal_auth"`
 	Reach            ReachConfig            `yaml:"reach"`
 	PushMessage      PushMessageConfig      `yaml:"push_message"`
+	VerifyCode       VerifyCodeConfig       `yaml:"verify_code"`
 	Alert            AlertConfig            `yaml:"alert"` // 运维告警通道
 	Queue            QueueConfig            `yaml:"queue"` // 任务队列配置
 }
@@ -935,8 +936,9 @@ func DefaultConfig() *Config {
 			MaxChars: DefaultPushMaxChars, MaxPending: DefaultPushMaxPending,
 			ManualTTLDays: DefaultPushManualTTLDays, RetentionDays: DefaultPushRetentionDays,
 		},
-		Alert: AlertConfig{Enabled: false, WebhookURL: "", Source: "hexlm", DedupWindow: 900, SendTimeout: 5},
-		Queue: QueueConfig{Driver: "memory", Workers: 5, Size: 100},
+		VerifyCode: VerifyCodeConfig{DailyCap: DefaultVerifyCodeDailyCap},
+		Alert:      AlertConfig{Enabled: false, WebhookURL: "", Source: "hexlm", DedupWindow: 900, SendTimeout: 5},
+		Queue:      QueueConfig{Driver: "memory", Workers: 5, Size: 100},
 	}
 }
 

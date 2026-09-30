@@ -174,6 +174,38 @@ func (s *SenderConfigService) DeliveryConfigs(userID, channel string) (map[strin
 	return senderDeliveryMap(&row)
 }
 
+// EnabledSender returns the owner's enabled service of a channel with its sender key/value form,
+// or a nil service when the owner has none enabled on that channel.
+func (s *SenderConfigService) EnabledSender(userID, channel string) (*models.SenderConfig, map[string]string, error) {
+	var row models.SenderConfig
+	err := s.db.Where("user_id = ? AND channel = ? AND enabled = ?", userID, channel, true).Order("updated_at DESC").First(&row).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil, nil
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	values, err := senderDeliveryMap(&row)
+	if err != nil {
+		return nil, nil, err
+	}
+	return &row, values, nil
+}
+
+// EnabledChannels reports which channels the owner has a service enabled on.
+func (s *SenderConfigService) EnabledChannels(userID string) (map[string]bool, error) {
+	var channels []string
+	if err := s.db.Model(&models.SenderConfig{}).Where("user_id = ? AND enabled = ?", userID, true).
+		Distinct().Pluck("channel", &channels).Error; err != nil {
+		return nil, err
+	}
+	enabled := make(map[string]bool, len(channels))
+	for _, channel := range channels {
+		enabled[channel] = true
+	}
+	return enabled, nil
+}
+
 // DeliveryConfigsByID returns one of the owner's services in the sender key/value form, enabled
 // or not, so it can be tested before it is switched on.
 func (s *SenderConfigService) DeliveryConfigsByID(userID, id string) (models.SenderConfig, map[string]string, error) {

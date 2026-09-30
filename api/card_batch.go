@@ -174,7 +174,7 @@ func GetTrialCardAllowance(c *gin.Context) {
 }
 
 // writeTrialCardAllowance reports the line-wide allowance: the owner's and every agent's live
-// trial cards count against one cap.
+// trial cards count against one cap, together with the sign-up gifts still being used.
 func writeTrialCardAllowance(c *gin.Context, appID string) {
 	allowance, err := serviceProvider().TrialCards().WithContext(c.Request.Context()).Allowance(appID, time.Now())
 	if errors.Is(err, services.ErrTrialIssueInvalid) {
@@ -191,7 +191,7 @@ func writeTrialCardAllowance(c *gin.Context, appID string) {
 		remaining = 0
 	}
 	c.JSON(http.StatusOK, gin.H{
-		"live": allowance.Live, "cap": allowance.Cap, "remaining": remaining,
+		"live": allowance.Live, "cards": allowance.Cards, "gifts": allowance.Gifts, "cap": allowance.Cap, "remaining": remaining,
 		"grant_kind":      allowance.GrantKind,
 		"redeem_ttl_days": int(config.GetRedeemTTL(true) / (24 * time.Hour)),
 	})

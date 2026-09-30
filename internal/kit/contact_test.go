@@ -16,9 +16,13 @@ func TestNormalizeContactCanonicalizesEmailAndPhone(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "+8613800138000", phone)
 
-	local, err := NormalizeContact(ContactPhone, "138.0013.8000")
-	require.NoError(t, err)
-	require.Equal(t, "13800138000", local)
+	// With or without the country code, a mainland number is one number.
+	for _, spelling := range []string{"138.0013.8000", "8613800138000", "0086 138 0013 8000"} {
+		local, err := NormalizeContact(ContactPhone, spelling)
+		require.NoError(t, err, spelling)
+		require.Equal(t, "+8613800138000", local, spelling)
+	}
+	require.Equal(t, "13800138000", NationalPhone(phone))
 }
 
 func TestNormalizeContactRejectsMalformedInput(t *testing.T) {
@@ -32,6 +36,10 @@ func TestNormalizeContactRejectsMalformedInput(t *testing.T) {
 		{ContactPhone, "12345"},
 		{ContactPhone, "1+3800138000"},
 		{ContactPhone, "123456789012345678901"},
+		// Only mainland mobile numbers: eleven digits starting with 1.
+		{ContactPhone, "+1 415 555 0100"},
+		{ContactPhone, "23800138000"},
+		{ContactPhone, "1380013800"},
 		{ContactKind("wechat"), "someone"},
 	} {
 		_, err := NormalizeContact(bad.kind, bad.value)
@@ -81,6 +89,6 @@ func TestSealContactProducesMatchingCiphertextAndDigest(t *testing.T) {
 func TestMaskContactHidesTheMiddle(t *testing.T) {
 	require.Equal(t, "bu***@example.com", MaskContact(ContactEmail, "buyer.name@example.com"))
 	require.Equal(t, "138****8000", MaskContact(ContactPhone, "13800138000"))
-	require.Equal(t, "+861****8000", MaskContact(ContactPhone, "+8613800138000"))
+	require.Equal(t, "138****8000", MaskContact(ContactPhone, "+8613800138000"))
 	require.Equal(t, "****", MaskContact(ContactPhone, "1234567"))
 }

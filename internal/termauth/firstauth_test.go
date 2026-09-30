@@ -112,6 +112,11 @@ type harness struct {
 	slept   []time.Duration
 	backoff config.PasswordBackoff
 	cache   *memoryCache
+	// human and codes replace the picture check and the background sending when set.
+	human termauth.HumanCheck
+	codes termauth.CodeDelivery
+	// lastStatus is the status of the last code request.
+	lastStatus termv1.Status
 }
 
 func newHarness(t *testing.T, configure func(*harness)) *harness {
@@ -126,7 +131,7 @@ func newHarness(t *testing.T, configure func(*harness)) *harness {
 		&models.App{}, &models.Version{}, &models.EndUser{}, &models.Credential{}, &models.Entitlement{},
 		&models.EnforcementRecord{}, &models.RedeemCode{}, &models.Order{}, &models.Device{}, &models.ReissueCredential{},
 		&models.BootNonce{}, &models.LoginLog{}, &models.EditionBase{}, &models.Edition{}, &models.CoinSpend{}, &models.TimeSpend{},
-		&models.PushMessage{},
+		&models.PushMessage{}, &models.SignupPolicy{}, &models.SenderConfig{}, &models.VerifyCode{}, &models.CodeSendLog{},
 	))
 	h := &harness{
 		t: t, db: db, now: time.Now().Truncate(time.Millisecond), store: termsession.NewMemoryStore(),
@@ -155,8 +160,10 @@ func newHarness(t *testing.T, configure func(*harness)) *harness {
 		DB: db, Store: h.store, Cache: h.cache,
 		Admission: &admission, Backoff: &h.backoff,
 		// The clock stands still, so every unknown name waits out the whole floor.
-		Clock: func() time.Time { return h.now },
-		Sleep: func(_ context.Context, d time.Duration) { h.slept = append(h.slept, d) },
+		Clock:      func() time.Time { return h.now },
+		Sleep:      func(_ context.Context, d time.Duration) { h.slept = append(h.slept, d) },
+		HumanCheck: h.human,
+		Codes:      h.codes,
 	})
 	h.server = termserver.New(termserver.Options{
 		Store: h.store, Limiter: allowAll{}, Now: func() time.Time { return h.now },

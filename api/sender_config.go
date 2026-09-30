@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"hexlm/database/models"
+	"hexlm/internal/delivery"
 	"hexlm/internal/kit"
 	"hexlm/internal/services"
 
@@ -16,6 +17,10 @@ import (
 )
 
 const senderTestCode = "123456"
+
+// messageSender sends the api package's mail and text messages through an owner's services.
+// Tests replace its function fields to stub the providers.
+var messageSender = delivery.NewSender()
 
 // channel, provider, name and enabled are required; access_key and secret may be left out to
 // keep the stored ones.
@@ -135,16 +140,16 @@ func TestSenderConfig(c *gin.Context) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "请输入有效的邮箱地址"})
 			return
 		}
-		err = sendEmailMessage(values, target, "HexLM 邮件配置测试", "这是一封测试邮件，如果您收到此邮件，说明邮件配置正确。")
+		err = messageSender.Email(values, target, "HexLM 邮件配置测试", "这是一封测试邮件，如果您收到此邮件，说明邮件配置正确。")
 	} else {
 		if target == "" {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "请输入有效的手机号"})
 			return
 		}
-		_, err = sendSMSWithMessageID(values, target, senderTestCode)
+		_, err = messageSender.SMS(values, target, senderTestCode)
 	}
 	if err != nil {
-		if errors.Is(err, errEmailConfigIncomplete) || errors.Is(err, errSMSConfigIncomplete) {
+		if errors.Is(err, delivery.ErrEmailConfigIncomplete) || errors.Is(err, delivery.ErrSMSConfigIncomplete) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 			return
 		}

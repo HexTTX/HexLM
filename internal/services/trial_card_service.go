@@ -55,7 +55,11 @@ type TrialCardIssue struct {
 // TrialCardAllowance is how many trial cards of a line are live against its cap, and what the
 // line's trial cards grant.
 type TrialCardAllowance struct {
+	// Live is every free grant still out on the line: Cards live trial cards and Gifts sign-up
+	// gifts still being used. The cap bounds the sum.
 	Live      int64
+	Cards     int64
+	Gifts     int64
 	Cap       int
 	GrantKind GrantKind
 }
@@ -88,11 +92,15 @@ func (s *TrialCardService) Allowance(appID string, now time.Time) (*TrialCardAll
 	if err != nil {
 		return nil, err
 	}
-	live, err := countLiveTrialCardsInTx(s.db, appID, now)
+	cards, err := countLiveTrialCardsInTx(s.db, appID, now)
 	if err != nil {
 		return nil, err
 	}
-	return &TrialCardAllowance{Live: live, Cap: config.GetTrialCap(), GrantKind: TrialGrantKind(app.BillingMode)}, nil
+	gifts, err := countLiveGiftsInTx(s.db, appID, now)
+	if err != nil {
+		return nil, err
+	}
+	return &TrialCardAllowance{Live: cards + gifts, Cards: cards, Gifts: gifts, Cap: config.GetTrialCap(), GrantKind: TrialGrantKind(app.BillingMode)}, nil
 }
 
 // Issue creates the zero-amount order and mints the cards in one transaction. The line row is
@@ -130,11 +138,15 @@ func (s *TrialCardService) Issue(input IssueTrialCardsInput) (*TrialCardIssue, e
 		if TrialGrantKind(app.BillingMode) != grant.Kind {
 			return fmt.Errorf("%w: %w", ErrTrialIssueInvalid, ErrTrialGrantMismatch)
 		}
-		live, err := countLiveTrialCardsInTx(tx, input.AppID, now)
+		liveCards, err := countLiveTrialCardsInTx(tx, input.AppID, now)
 		if err != nil {
 			return err
 		}
-		if limit := config.GetTrialCap(); live+int64(input.Count) > int64(limit) {
+		liveGifts, err := countLiveGiftsInTx(tx, input.AppID, now)
+		if err != nil {
+			return err
+		}
+		if live, limit := liveCards+liveGifts, config.GetTrialCap(); live+int64(input.Count) > int64(limit) {
 			return fmt.Errorf("%w: %d of %d live", ErrTrialCapReached, live, limit)
 		}
 		if err := tx.Create(&order).Error; err != nil {

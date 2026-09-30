@@ -499,6 +499,8 @@ func databaseSchemaModels() []interface{} {
 		&models.PushMessage{},
 		&models.PushSend{},
 		&models.ReachSceneText{},
+		&models.VerifyCode{},
+		&models.CodeSendLog{},
 		&models.OutboxTask{},
 		&models.QueueTask{},
 		&models.OperationLog{},

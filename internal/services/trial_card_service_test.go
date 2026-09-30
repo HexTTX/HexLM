@@ -115,7 +115,7 @@ func TestIssueTrialCardsStaysUnderTheCap(t *testing.T) {
 	require.NoError(t, err)
 	allowance, err := service.Allowance("line-1", identityTestNow)
 	require.NoError(t, err)
-	require.Equal(t, TrialCardAllowance{Live: 5, Cap: 5, GrantKind: GrantTime}, *allowance)
+	require.Equal(t, TrialCardAllowance{Live: 5, Cards: 5, Cap: 5, GrantKind: GrantTime}, *allowance)
 	coinAllowance, err := service.Allowance("coin-line", identityTestNow)
 	require.NoError(t, err)
 	require.Equal(t, GrantCoin, coinAllowance.GrantKind, "a coin line's trial cards grant coins")

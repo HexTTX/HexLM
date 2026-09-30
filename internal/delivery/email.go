@@ -1,0 +1,132 @@
+package delivery
+
+import (
+	"context"
+	"crypto/tls"
+	"errors"
+	"fmt"
+	"net"
+	"net/netip"
+	"net/smtp"
+	"strings"
+
+	"hexlm/database/models"
+	"hexlm/internal/services"
+)
+
+// Email sends one plain-text mail through the SMTP service that configs describes: the key/value
+// form services.SenderConfigService.DeliveryConfigs returns, keyed by the models.ConfigEmail*
+// constants.
+//
+// Returns ErrEmailConfigIncomplete when a required setting is empty. An unsafe host or port is
+// rejected before any connection is made, so the credentials never reach it.
+func (s *Sender) Email(configs map[string]string, to, subject, body string) error {
+	host := configs[models.ConfigEmailSMTPHost]
+	port := configs[models.ConfigEmailSMTPPort]
+	username := configs[models.ConfigEmailUsername]
+	password := configs[models.ConfigEmailPassword]
+	fromName := configs[models.ConfigEmailFromName]
+	if fromName == "" {
+		fromName = "HexLM"
+	}
+
+	if host == "" || port == "" || username == "" || password == "" {
+		return ErrEmailConfigIncomplete
+	}
+	if err := services.ValidateSystemDeliverySMTPHost(host); err != nil {
+		return err
+	}
+	if err := services.ValidateSystemDeliverySMTPPort(port); err != nil {
+		return err
+	}
+	smtpHost := normalizeSMTPHost(host)
+
+	msg := fmt.Sprintf("From: %s <%s>\r\nTo: %s\r\nSubject: %s\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n%s",
+		fromName, username, to, subject, body)
+	auth := smtp.PlainAuth("", username, password, smtpHost)
+	addr := net.JoinHostPort(smtpHost, port)
+
+	return s.SMTP(addr, auth, username, []string{to}, []byte(msg))
+}
+
+// normalizeSMTPHost strips the brackets from an IPv6 literal so that PlainAuth compares the bare
+// address with the server name; any other host is returned as it is.
+func normalizeSMTPHost(host string) string {
+	if !strings.HasPrefix(host, "[") || !strings.HasSuffix(host, "]") {
+		return host
+	}
+
+	address := strings.TrimSuffix(strings.TrimPrefix(host, "["), "]")
+	if _, err := netip.ParseAddr(address); err != nil {
+		return host
+	}
+	return address
+}
+
+// sendSMTPMail does what smtp.SendMail does, but dials through the delivery dialer so that a host
+// resolving to an unsafe address is refused.
+func sendSMTPMail(addr string, auth smtp.Auth, from string, recipients []string, message []byte) error {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return err
+	}
+	connection, err := services.DialSystemDeliveryContext(context.Background(), "tcp", addr)
+	if err != nil {
+		return err
+	}
+	client, err := smtp.NewClient(connection, host)
+	if err != nil {
+		_ = connection.Close()
+		return err
+	}
+	defer func() { _ = client.Close() }()
+	if err := configureSMTP(client, host, auth); err != nil {
+		return err
+	}
+	if err := sendSMTPRecipients(client, from, recipients); err != nil {
+		return err
+	}
+	if err := writeSMTPMessage(client, message); err != nil {
+		return err
+	}
+	return client.Quit()
+}
+
+func configureSMTP(client *smtp.Client, host string, auth smtp.Auth) error {
+	if ok, _ := client.Extension("STARTTLS"); ok {
+		if err := client.StartTLS(&tls.Config{ServerName: host}); err != nil {
+			return err
+		}
+	}
+	if auth == nil {
+		return nil
+	}
+	if ok, _ := client.Extension("AUTH"); !ok {
+		return errors.New("smtp: server doesn't support AUTH")
+	}
+	return client.Auth(auth)
+}
+
+func sendSMTPRecipients(client *smtp.Client, from string, recipients []string) error {
+	if err := client.Mail(from); err != nil {
+		return err
+	}
+	for _, recipient := range recipients {
+		if err := client.Rcpt(recipient); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func writeSMTPMessage(client *smtp.Client, message []byte) error {
+	writer, err := client.Data()
+	if err != nil {
+		return err
+	}
+	if _, err := writer.Write(message); err != nil {
+		_ = writer.Close()
+		return err
+	}
+	return writer.Close()
+}

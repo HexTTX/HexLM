@@ -20,15 +20,14 @@ const (
 // ErrContactInvalid rejects a contact that cannot be normalized.
 var ErrContactInvalid = errors.New("invalid contact")
 
-const (
-	minPhoneDigits = 6
-	maxPhoneDigits = 20
-)
+// mainlandPrefix is the country code every stored phone number carries.
+const mainlandPrefix = "+86"
 
 // NormalizeContact returns the canonical form that both the ciphertext and the digest are made
 // from. Emails are lowercased entirely: they double as login names, and two accounts differing
-// only in letter case would be one person locked out of the other. Phones keep an optional
-// leading "+" and their digits; spaces, dashes, dots and parentheses are dropped.
+// only in letter case would be one person locked out of the other. Phones must be mainland China
+// mobile numbers and become +86 and eleven digits, so a number typed with or without the country
+// code is one number; spaces, dashes, dots and parentheses are dropped.
 func NormalizeContact(kind ContactKind, value string) (string, error) {
 	switch kind {
 	case ContactEmail:
@@ -59,11 +58,26 @@ func normalizePhone(value string) (string, error) {
 		}
 	}
 	phone := builder.String()
-	digits := len(strings.TrimPrefix(phone, "+"))
-	if digits < minPhoneDigits || digits > maxPhoneDigits {
-		return "", fmt.Errorf("%w: phone must have %d-%d digits", ErrContactInvalid, minPhoneDigits, maxPhoneDigits)
+	switch {
+	case strings.HasPrefix(phone, mainlandPrefix):
+		phone = strings.TrimPrefix(phone, mainlandPrefix)
+	case strings.HasPrefix(phone, "+"):
+		return "", fmt.Errorf("%w: only mainland China numbers are taken", ErrContactInvalid)
+	case len(phone) == 15 && strings.HasPrefix(phone, "0086"):
+		phone = phone[4:]
+	case len(phone) == 13 && strings.HasPrefix(phone, "86"):
+		phone = phone[2:]
 	}
-	return phone, nil
+	if len(phone) != 11 || phone[0] != '1' {
+		return "", fmt.Errorf("%w: a phone number has 11 digits and starts with 1", ErrContactInvalid)
+	}
+	return mainlandPrefix + phone, nil
+}
+
+// NationalPhone returns a stored phone number without its country code, the form mainland SMS
+// services take.
+func NationalPhone(normalized string) string {
+	return strings.TrimPrefix(normalized, mainlandPrefix)
 }
 
 // ContactDigest is the peppered fast hash that EmailDigest and PhoneDigest store. Duplicate
@@ -114,7 +128,7 @@ func MaskContact(kind ContactKind, plaintext string) string {
 		return MaskShopBuyerEmail(plaintext)
 	}
 	prefix := ""
-	digits := plaintext
+	digits := NationalPhone(plaintext)
 	if strings.HasPrefix(digits, "+") {
 		prefix, digits = "+", digits[1:]
 	}

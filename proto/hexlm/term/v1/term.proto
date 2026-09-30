@@ -101,7 +101,7 @@ message AccountIdentity {
   string device_id = 3;
   AcctIntent acct_intent = 4;
   string verify_code = 5;
-  // human_proof is the pass ticket of the human check, required when asking for a code.
+  // human_proof answers the human check, "<human_id>:<answer>", required when asking for a code.
   string human_proof = 6;
 }
 
@@ -386,6 +386,14 @@ message RejectPayload {
   string state = 8;
   string nonce = 9;
   string code_challenge = 10;
-  // agreement_url may come with STATUS_AUTH_PENDING and STATUS_VERIFY_CODE_SENT.
+  // agreement_url may come with STATUS_AUTH_PENDING, STATUS_VERIFY_CODE_SENT and
+  // STATUS_HUMAN_CHECK_FAILED.
   string agreement_url = 11;
+  // The next two are set with STATUS_HUMAN_CHECK_FAILED: a new question of the human check. The
+  // client shows the PNG and asks again with human_proof "<human_id>:<answer>".
+  string human_id = 12;
+  bytes human_image = 13;
+  // account_kinds lists the kinds ("email", "phone") a code request with an empty user_name may
+  // use on this line; it comes with STATUS_HUMAN_CHECK_FAILED.
+  repeated string account_kinds = 14;
 }
