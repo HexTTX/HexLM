@@ -55,7 +55,7 @@ export interface LineDeviceSessionLimits {
 export interface LineDeviceSessionResponse {
     line: LineDeviceSessionLine;
     limits: LineDeviceSessionLimits;
-    // false while the client protocol still enforces the legacy per-app rules
+    // false until the terminal protocol reads every setting here; the grace window is still stored only
     enforced: boolean;
 }
 

@@ -129,9 +129,9 @@ type lineDeviceSessionLimits struct {
 }
 
 // lineDeviceSessionResponse reports enforced=false until the terminal protocol
-// reads every setting on the card: first authentication already applies the
-// device and session quotas, the session rate and the pin policy, but the
-// rebind and overflow settings are still stored only.
+// reads every setting on the card: sign-in applies the device and session
+// quotas, the session rate, the pin policy and the switch settings, but the
+// grace window is still stored only.
 type lineDeviceSessionResponse struct {
 	Line     lineDeviceSessionSettings `json:"line"`
 	Limits   lineDeviceSessionLimits   `json:"limits"`
