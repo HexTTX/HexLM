@@ -32,6 +32,7 @@ import (
 // terminal protocol entry.
 func RegisterRoutes(r *gin.Engine) {
 	r.POST("/term", api.TermFrame)
+	r.GET("/api/oauth/callback/:issuer", middleware.GlobalRateLimitMiddleware(100*time.Millisecond, 30), api.OAuthCallback)
 	RegisterDocsRoutes(r)
 	api.RegisterPaymentCallbackRoutes(r)
 	api.RegisterShopRoutes(r)

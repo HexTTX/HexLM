@@ -40,6 +40,9 @@ type TerminalAuthConfig struct {
 	// MissFloorMS is how long after the request an unknown user name is answered, so the answer
 	// takes about as long as a password check and does not tell which names exist.
 	MissFloorMS int `yaml:"miss_floor_ms"`
+	// AuthWindowSeconds is how long a third-party sign-in ticket lives: long enough to take out a
+	// phone and scan, short enough that a code left on screen is not photographed and used.
+	AuthWindowSeconds int `yaml:"auth_window_seconds"`
 }
 
 // Bootstrap defaults and bounds. A configured value outside its bounds uses the default.
@@ -63,6 +66,9 @@ const (
 	maxBackoffThreshold            = 10_000
 	DefaultMissFloorMS             = 300
 	maxMissFloorMS                 = 10_000
+	DefaultAuthWindowSeconds       = 300
+	minAuthWindowSeconds           = 60
+	maxAuthWindowSeconds           = 1800
 	DefaultTerminalBootWindowHours = 48
 	maxTerminalBootWindowHours     = 30 * 24
 )
@@ -137,6 +143,11 @@ func GetPasswordBackoff() PasswordBackoff {
 		backoff.Max = backoff.Base
 	}
 	return backoff
+}
+
+// GetAuthWindow returns how long a third-party sign-in ticket lives.
+func GetAuthWindow() time.Duration {
+	return time.Duration(boundedInt(terminalAuth().AuthWindowSeconds, DefaultAuthWindowSeconds, minAuthWindowSeconds, maxAuthWindowSeconds)) * time.Second
 }
 
 // Session rebuild replay window bounds, in seconds.

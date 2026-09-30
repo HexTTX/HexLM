@@ -542,8 +542,8 @@ func (s *IdentityService) SwapDog(appID, endUserID string, dog DogInput, now tim
 	return identity, nil
 }
 
-// Erase deletes an identity with its credential, entitlement, device chains, terminal sessions and
-// login logs.
+// Erase deletes an identity with its credential, third-party keys, entitlement, device chains,
+// terminal sessions and login logs.
 // Facts other people rely on stay and only lose the link: redemptions, coin spends and ended
 // enforcement.
 func (s *IdentityService) Erase(appID, endUserID string, now time.Time) error {
@@ -564,7 +564,7 @@ func (s *IdentityService) Erase(appID, endUserID string, now time.Time) error {
 		if err := tx.Unscoped().Where("app_id = ? AND user_id = ?", appID, endUserID).Delete(&models.LoginLog{}).Error; err != nil {
 			return err
 		}
-		for _, model := range []any{&models.ReissueCredential{}, &models.PushMessage{}, &models.Credential{}, &models.Entitlement{}, &models.EndUser{}} {
+		for _, model := range []any{&models.ReissueCredential{}, &models.PushMessage{}, &models.OAuthBinding{}, &models.Credential{}, &models.Entitlement{}, &models.EndUser{}} {
 			if err := tx.Where("app_id = ? AND end_user_id = ?", appID, endUserID).Delete(model).Error; err != nil {
 				return err
 			}

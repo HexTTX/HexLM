@@ -36,6 +36,16 @@ type OAuthAppView struct {
 	// The address to register on the platform; empty until the app is saved.
 	CallbackURL string     `json:"callback_url"`
 	UpdatedAt   *time.Time `json:"updated_at"`
+	// BoundCount is how many identities across the owner's lines hold a key of this issuer. They
+	// have to bind again if the app is replaced, so the console says so before a change.
+	BoundCount int64 `json:"bound_count"`
+}
+
+// OAuthAppSecret is an enabled app with its secret, for exchanging an authorization code.
+type OAuthAppSecret struct {
+	Issuer string
+	AppID  string
+	Secret string
 }
 
 // OAuthAppService reads and saves the sign-in apps of one owner.
@@ -54,6 +64,10 @@ func (s *OAuthAppService) ListOAuthApps(userID string) ([]OAuthAppView, error) {
 	if err := s.db.Where("user_id = ?", userID).Find(&rows).Error; err != nil {
 		return nil, err
 	}
+	counts, err := s.OAuthBindingCounts(userID)
+	if err != nil {
+		return nil, err
+	}
 	views := make([]OAuthAppView, 0, len(OAuthIssuers))
 	for _, issuer := range OAuthIssuers {
 		view := OAuthAppView{Issuer: issuer}
@@ -62,9 +76,31 @@ func (s *OAuthAppService) ListOAuthApps(userID string) ([]OAuthAppView, error) {
 				view = oauthAppView(&rows[i])
 			}
 		}
+		view.BoundCount = counts[issuer]
 		views = append(views, view)
 	}
 	return views, nil
+}
+
+// EnabledOAuthApp returns the owner's app of one issuer with its secret opened, or nil when the
+// owner has none or switched it off.
+func (s *OAuthAppService) EnabledOAuthApp(userID, issuer string) (*OAuthAppSecret, error) {
+	var row models.OAuthApp
+	err := s.db.Where("user_id = ? AND issuer = ?", userID, issuer).Take(&row).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !row.Enabled {
+		return nil, nil
+	}
+	secret, err := kit.DecryptKey(row.AppSecret)
+	if err != nil {
+		return nil, err
+	}
+	return &OAuthAppSecret{Issuer: row.Issuer, AppID: row.AppID, Secret: secret}, nil
 }
 
 // SaveOAuthApp creates or updates the app of one issuer. A nil or empty secret keeps the stored
@@ -132,13 +168,15 @@ func oauthAppView(row *models.OAuthApp) OAuthAppView {
 		AppID:       row.AppID,
 		SecretSet:   row.AppSecret != "",
 		Enabled:     row.Enabled,
-		CallbackURL: oauthCallbackURL(row.ID),
+		CallbackURL: OAuthCallbackURL(row.Issuer),
 		UpdatedAt:   &updatedAt,
 	}
 }
 
-// oauthCallbackURL is absolute when the public base URL is configured; otherwise it is a path
-// and the console prefixes its own origin.
-func oauthCallbackURL(id string) string {
-	return strings.TrimRight(config.GetAppPublicBaseURL(), "/") + oauthCallbackPathStart + id
+// OAuthCallbackURL is the fixed callback of one issuer. It carries no row ID, so deleting and
+// setting an app up again keeps the address registered on the platform; the state parameter finds
+// the ticket and the app. It is absolute when the public base URL is configured; otherwise it is a
+// path, which the console prefixes with its own origin and terminals cannot use.
+func OAuthCallbackURL(issuer string) string {
+	return strings.TrimRight(config.GetAppPublicBaseURL(), "/") + oauthCallbackPathStart + issuer
 }

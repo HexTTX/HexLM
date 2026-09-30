@@ -15,6 +15,7 @@ import (
 	"hexlm/database/models"
 	"hexlm/internal/kit"
 	"hexlm/internal/kit/kittest"
+	"hexlm/internal/oauthlogin"
 	"hexlm/internal/services"
 	"hexlm/internal/termauth"
 	"hexlm/internal/termclient"
@@ -93,6 +94,8 @@ type harness struct {
 	store  *termsession.MemoryStore
 	cache  *memoryCache
 	server *termserver.Server
+	// tickets are the third-party tickets binding and the callback share.
+	tickets *oauthlogin.Tickets
 }
 
 func newHarness(t *testing.T) *harness {
@@ -104,7 +107,7 @@ func newHarness(t *testing.T) *harness {
 		}
 	})
 	require.NoError(t, db.AutoMigrate(
-		&models.App{}, &models.EndUser{}, &models.Credential{}, &models.Entitlement{}, &models.EnforcementRecord{},
+		&models.App{}, &models.EndUser{}, &models.Credential{}, &models.OAuthBinding{}, &models.OAuthApp{}, &models.SignupPolicy{}, &models.Entitlement{}, &models.EnforcementRecord{},
 		&models.RedeemCode{}, &models.Order{}, &models.CoinSpend{}, &models.EditionBase{}, &models.Edition{},
 		&models.PushMessage{}, &models.PushSend{},
 	))
@@ -117,9 +120,10 @@ func newHarness(t *testing.T) *harness {
 	t.Cleanup(termsession.SetDefault(h.store))
 	backoff := config.PasswordBackoff{Window: 15 * time.Minute, SourceThreshold: 2, AccountThreshold: 20, Base: 30 * time.Second, Max: 15 * time.Minute, MissFloor: time.Millisecond}
 	passwords := termauth.New(termauth.Options{DB: db, Store: h.store, Cache: h.cache, Backoff: &backoff})
+	h.tickets = passwords.Tickets()
 	h.server = termserver.New(termserver.Options{
 		Store: h.store, Cache: h.cache, Limiter: allowAll{}, Now: func() time.Time { return h.now },
-		Daily: termops.New(termops.Options{DB: db, Cache: h.cache, Passwords: passwords}),
+		Daily: termops.New(termops.Options{DB: db, Cache: h.cache, Passwords: passwords, Tickets: passwords.Tickets()}),
 	})
 	return h
 }

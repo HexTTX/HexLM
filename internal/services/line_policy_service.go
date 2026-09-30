@@ -29,7 +29,7 @@ func linePolicyInvalid(message string) error {
 // provisional until the platform refund guard period is wired in from the parameter registry.
 var (
 	signupModes         = []string{models.SignupModeScan, models.SignupModeAccount, models.SignupModeMixed}
-	signupScanIssuers   = []string{"wechat", "qq", "douyin"}
+	signupScanIssuers   = OAuthIssuers
 	signupAccountKinds  = []string{"email", "phone"}
 	signupIdlePurgeDays = []int{0, 90, 365, 730}
 	oauthSignupModes    = []string{models.OAuthSignupOff, models.OAuthSignupBindOnly, models.OAuthSignupFull}

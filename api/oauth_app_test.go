@@ -21,7 +21,7 @@ const oauthTestOwner = "oauth-owner"
 func setupOAuthAppTest(t *testing.T) *gorm.DB {
 	t.Helper()
 	db := setupCreateAppSecurityTest(t)
-	require.NoError(t, db.AutoMigrate(&models.OAuthApp{}))
+	require.NoError(t, db.AutoMigrate(&models.OAuthApp{}, &models.OAuthBinding{}))
 	return db
 }
 
@@ -80,7 +80,7 @@ func TestUpdateOAuthAppStoresEncryptedSecretAndNeverReturnsIt(t *testing.T) {
 	require.True(t, items[0].Configured)
 	require.True(t, items[0].SecretSet)
 	require.True(t, items[0].Enabled)
-	require.Equal(t, "/api/oauth/callback/"+row.ID, items[0].CallbackURL)
+	require.Equal(t, "/api/oauth/callback/wechat", items[0].CallbackURL, "the address is fixed per issuer")
 	require.NotContains(t, mustJSON(t, items), "secret-value-1")
 
 	// Leaving the secret out keeps it; false is stored as false.

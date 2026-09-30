@@ -19,7 +19,7 @@ var identityUniqueIndexes = []string{
 }
 
 var identityModels = []any{
-	&models.EndUser{}, &models.Credential{}, &models.Entitlement{}, &models.EnforcementRecord{}, &models.RedeemCode{}, &models.CoinSpend{},
+	&models.EndUser{}, &models.Credential{}, &models.OAuthBinding{}, &models.Entitlement{}, &models.EnforcementRecord{}, &models.RedeemCode{}, &models.CoinSpend{},
 }
 
 func identityMigrationFor(t *testing.T, driver string) VersionedMigration {

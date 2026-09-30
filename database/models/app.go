@@ -76,8 +76,8 @@ type App struct {
 	RiskLevel string `gorm:"not null;default:'standard';size:16;column:risk_level" json:"risk_level"`
 
 	// OAuthSignup is how far third-party sign-in is open on this line: off, bind_only (existing
-	// identities may add a key) or full (new identities may sign up too). The admin page only
-	// offers bind_only and full. It is stored only; the client protocol does not read it yet.
+	// identities may sign in and add a key) or full (new identities may sign up too, by scan or by
+	// account as the sign-up policy offers). The admin page only offers bind_only and full.
 	OAuthSignup string `gorm:"not null;default:'bind_only';size:16;column:oauth_signup" json:"oauth_signup"`
 
 	// 营销与扩展

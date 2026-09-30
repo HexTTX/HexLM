@@ -6,6 +6,7 @@ package termauth
 
 import (
 	"context"
+	"crypto/subtle"
 	"errors"
 	"strings"
 	"time"
@@ -14,6 +15,7 @@ import (
 	"hexlm/config"
 	"hexlm/database/models"
 	"hexlm/internal/kit"
+	"hexlm/internal/oauthlogin"
 	"hexlm/internal/services"
 	"hexlm/internal/termserver"
 	"hexlm/internal/termsession"
@@ -48,6 +50,9 @@ type Options struct {
 	// Codes sends sign-up and recovery codes; nil sends them in the background through the
 	// owner's own mail or SMS service.
 	Codes CodeDelivery
+	// Tickets keeps third-party sign-in tickets; nil keeps them in Cache, where the callback finds
+	// them too.
+	Tickets *oauthlogin.Tickets
 }
 
 // Bootstrap holds what the two bootstrap paths share: the admission caps and the account gate.
@@ -82,7 +87,20 @@ func New(opts Options) *Bootstrap {
 	if b.opts.HumanCheck == nil {
 		b.opts.HumanCheck = imageHumanCheck{cache: b.cache}
 	}
+	if b.opts.Tickets == nil {
+		b.opts.Tickets = oauthlogin.NewTickets(func() oauthlogin.Cache {
+			if cache := b.cache(); cache != nil {
+				return cache
+			}
+			return nil
+		})
+	}
 	return b
+}
+
+// Tickets returns the third-party sign-in tickets, which in-session binding shares.
+func (b *Bootstrap) Tickets() *oauthlogin.Tickets {
+	return b.opts.Tickets
 }
 
 // CheckPassword checks the password of an account the way first authentication does: behind the
@@ -100,6 +118,31 @@ func (b *Bootstrap) CheckPassword(ctx context.Context, identity *services.Identi
 		return internalError("password check failed", err)
 	}
 	if !matched {
+		b.gate.fail(appID, subject, source, now)
+		return reject(termv1.Status_STATUS_AUTH_FAILED)
+	}
+	b.gate.pass(appID, subject, source)
+	return termserver.Outcome{}
+}
+
+// CheckNativeProof checks the identity's own credential before a third-party key is removed: the
+// password of an account, the card number of a card identity. It runs behind the same account
+// gate as a password and answers the same way: 0 on a match, 33 on a mismatch, which counts
+// against the gate, and 63 while the gate holds the identity back.
+func (b *Bootstrap) CheckNativeProof(ctx context.Context, identity *services.Identity, proof, source string, now time.Time) termserver.Outcome {
+	credential := identity.Credential
+	if credential.PasswordHash != nil && *credential.PasswordHash != "" {
+		return b.CheckPassword(ctx, identity, proof, source, now)
+	}
+	if credential.CardNumber == nil {
+		return reject(termv1.Status_STATUS_AUTH_FAILED)
+	}
+	appID, subject := identity.EndUser.AppID, idSubject(identity.EndUser.EndUserID)
+	if until, blocked := b.gate.wait(appID, subject, source, now); blocked {
+		return retryAt(termv1.Status_STATUS_AUTH_THROTTLED, until)
+	}
+	hash, err := kit.HashCardCode(strings.TrimSpace(proof))
+	if err != nil || subtle.ConstantTimeCompare([]byte(hash), []byte(*credential.CardNumber)) != 1 {
 		b.gate.fail(appID, subject, source, now)
 		return reject(termv1.Status_STATUS_AUTH_FAILED)
 	}

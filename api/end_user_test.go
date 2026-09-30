@@ -35,7 +35,7 @@ func setupEndUserAPITest(t *testing.T) *gorm.DB {
 	db, err := gorm.Open(sqlite.Open("file:"+strings.NewReplacer("/", "_", " ", "_").Replace(t.Name())+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
 	require.NoError(t, db.AutoMigrate(
-		&models.App{}, &models.EndUser{}, &models.Credential{}, &models.Entitlement{}, &models.EnforcementRecord{},
+		&models.App{}, &models.EndUser{}, &models.Credential{}, &models.OAuthBinding{}, &models.Entitlement{}, &models.EnforcementRecord{},
 		&models.RedeemCode{}, &models.CoinSpend{}, &models.TimeSpend{}, &models.Order{}, &models.Session{}, &models.LoginLog{}, &models.OperationLog{},
 		&models.Device{}, &models.ReissueCredential{}, &models.EditionBase{}, &models.Edition{},
 		&models.PushMessage{}, &models.PushSend{},

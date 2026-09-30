@@ -12,22 +12,23 @@ const (
 // SignupPolicy holds the sign-up settings of one software line (at most one row per app).
 //
 // The sign-up switch is the line's OAuthSignup (apps.oauth_signup); this row carries the rest.
-// The settings are stored only: the client protocol does not read them yet.
+// Idle purging is stored only; nothing reads IdlePurgeDays yet.
 type SignupPolicy struct {
 	AppID     string    `gorm:"primaryKey;size:36;column:app_id" json:"-"`
 	CreatedAt time.Time `gorm:"column:created_at" json:"-"`
 	UpdatedAt time.Time `gorm:"column:updated_at" json:"updated_at"`
 
 	SignupMode string `gorm:"size:16;not null;default:'scan';column:signup_mode" json:"signup_mode"`
-	// Comma-separated issuers offered for scan sign-up, e.g. "wechat,qq".
+	// Comma-separated issuers the line offers for scanning, e.g. "wechat,qq": third-party sign-in,
+	// binding inside a session and scan sign-up all take only these.
 	ScanIssuers string `gorm:"size:64;not null;default:'wechat,qq';column:scan_issuers" json:"scan_issuers"`
 	// Comma-separated account kinds offered for account sign-up, e.g. "email,phone".
 	AccountKinds string `gorm:"size:32;not null;default:'email,phone';column:account_kinds" json:"account_kinds"`
 	// Never-paid identities idle this many days are purged; 0 turns the purge off.
 	IdlePurgeDays int    `gorm:"not null;default:0;column:idle_purge_days" json:"idle_purge_days"`
 	AgreementURL  string `gorm:"size:500;not null;default:'';column:agreement_url" json:"agreement_url"`
-	// Sign-up gift, granted once when an identity is first created: minutes on time-billed
-	// lines, coins on coin-billed lines. The other amount is kept but not granted.
+	// Sign-up gift, granted once when someone signs up by scan or by account: minutes on
+	// time-billed lines, coins on coin-billed lines. The other amount is kept but not granted.
 	GiftEnabled bool  `gorm:"not null;default:false;column:gift_enabled" json:"gift_enabled"`
 	GiftMinutes int   `gorm:"not null;default:0;column:gift_minutes" json:"gift_minutes"`
 	GiftCoin    int64 `gorm:"not null;default:0;column:gift_coin" json:"gift_coin"`

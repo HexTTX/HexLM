@@ -41,7 +41,7 @@ func setupAdminAppServiceTestDB(t *testing.T) *gorm.DB {
 	require.NoError(t, db.AutoMigrate(
 		&models.App{},
 		&models.ShopLink{},
-		&models.EndUser{}, &models.Credential{}, &models.Entitlement{}, &models.EnforcementRecord{}, &models.RedeemCode{}, &models.CoinSpend{}, &models.TimeSpend{},
+		&models.EndUser{}, &models.Credential{}, &models.OAuthBinding{}, &models.Entitlement{}, &models.EnforcementRecord{}, &models.RedeemCode{}, &models.CoinSpend{}, &models.TimeSpend{},
 		&models.Session{},
 		&models.Order{},
 		&models.ShopOrderAccess{},

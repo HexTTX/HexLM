@@ -123,7 +123,8 @@ message HardKeyIdentity {
 
 // OAuthIdentity signs in through a third-party provider. auth_ticket is empty
 // on the request that starts the flow and carries the issued ticket on every
-// request that polls for its outcome.
+// request that polls for its outcome. provider_id is "wechat", "qq" or "douyin"
+// for the personal providers.
 message OAuthIdentity {
   string provider_id = 1;
   string auth_ticket = 2;
@@ -143,8 +144,9 @@ message IdentityPlain {
   // reply_pub is a one-time X25519 public key (32 bytes) generated for this
   // request; the response key envelope is sealed to it.
   bytes reply_pub = 6;
-  // rebind_code is a rebind card, read for Account and OneCard identities when
-  // the device quota is full; handing one in also confirms the switch.
+  // rebind_code is a rebind card, read for Account, OneCard and OAuth identities
+  // when the device quota is full; handing one in also confirms the switch. An
+  // OAuth sign-in refused for a full quota keeps its ticket for the resend.
   string rebind_code = 7;
   // observed_pin is the server certificate fingerprint the client saw, sent
   // only when it did not match the expected one. Empty means nothing was
@@ -269,6 +271,11 @@ enum Action {
   ACTION_UNFREEZE = 5;
   // ACTION_MSG_FETCH takes the pending message that is due; it only reads, so it carries no op_id.
   ACTION_MSG_FETCH = 6;
+  // ACTION_OAUTH_BIND adds a third-party key; it polls with a ticket like a third-party sign-in.
+  ACTION_OAUTH_BIND = 7;
+  ACTION_OAUTH_UNBIND = 8;
+  // ACTION_OAUTH_LIST lists the keys of the identity; it only reads, so it carries no op_id.
+  ACTION_OAUTH_LIST = 9;
 }
 
 // DailyPlain is the plaintext sealed into DailyReq.cipher.
@@ -290,6 +297,9 @@ message DailyPlain {
     PromoOptOutReq promo_opt_out = 19;
     UnfreezeReq unfreeze = 20;
     MsgFetchReq msg_fetch = 21;
+    OAuthBindReq oauth_bind = 22;
+    OAuthUnbindReq oauth_unbind = 23;
+    OAuthListReq oauth_list = 24;
   }
 }
 
@@ -320,6 +330,24 @@ message UnfreezeReq {}
 // MsgFetchReq is empty: the message comes back in DailyResult.pending_msg like any ride-along.
 message MsgFetchReq {}
 
+// OAuthBindReq adds a third-party key to the identity of the session. auth_ticket is empty on the
+// request that starts the flow and carries the issued ticket on every poll; the ticket only works
+// in the session that asked for it.
+message OAuthBindReq {
+  string provider_id = 1;
+  string auth_ticket = 2;
+}
+
+// OAuthUnbindReq removes the key of one provider. native_proof is the identity's own password or
+// card number, proving it can still sign in; an identity with neither leaves it empty.
+message OAuthUnbindReq {
+  string provider_id = 1;
+  string native_proof = 2;
+}
+
+// OAuthListReq is empty: the keys of the session's identity come back in OAuthListResp.
+message OAuthListReq {}
+
 // DailyResult is the plaintext sealed into DailyResp.cipher.
 message DailyResult {
   // pending_msg carries the one message due to be shown: mandatory before promotional, older
@@ -333,7 +361,28 @@ message DailyResult {
     CoinSpendResp coin_spend = 17;
     PromoOptOutResp promo_opt_out = 19;
     UnfreezeResp unfreeze = 20;
+    OAuthBindResp oauth_bind = 22;
+    OAuthListResp oauth_list = 24;
   }
+}
+
+// OAuthBindResp says the identity already held a key of that provider, in which case nothing was
+// authorized and nothing changed. Changing to another account of the same provider is an unbind
+// followed by a bind.
+message OAuthBindResp {
+  bool already_bound = 1;
+}
+
+// OAuthBindingInfo is one key of the identity; the provider's ID of the person stays on the server.
+message OAuthBindingInfo {
+  string provider_id = 1;
+  // bound_at is Unix milliseconds.
+  uint64 bound_at = 2;
+}
+
+// OAuthListResp lists the keys of the identity in the order the providers are shown.
+message OAuthListResp {
+  repeated OAuthBindingInfo bindings = 1;
 }
 
 // CoinSpendResp is the balance after a coin spend.
@@ -379,7 +428,8 @@ message RejectPayload {
   string latest_version_id = 2;
   string download_url = 3;
   bytes manifest = 4;
-  // The next six are set with STATUS_AUTH_PENDING.
+  // The next six and redirect_uri are set with STATUS_AUTH_PENDING. The personal
+  // providers use state only; nonce and code_challenge stay empty for them.
   string issuer = 5;
   string app_id = 6;
   string auth_ticket = 7;
@@ -396,4 +446,6 @@ message RejectPayload {
   // account_kinds lists the kinds ("email", "phone") a code request with an empty user_name may
   // use on this line; it comes with STATUS_HUMAN_CHECK_FAILED.
   repeated string account_kinds = 14;
+  // redirect_uri is the callback the client puts into the authorization request it builds.
+  string redirect_uri = 15;
 }

@@ -10,6 +10,7 @@ import (
 
 	"hexlm/config"
 	"hexlm/internal/kit"
+	"hexlm/internal/oauthlogin"
 	"hexlm/internal/services"
 	"hexlm/internal/termserver"
 	"hexlm/internal/termwire"
@@ -31,10 +32,12 @@ const (
 	opCacheEntries = 10_000
 )
 
-// Passwords checks an account password behind the account gate first authentication uses, so
-// guessing inside a stolen session is as slow as guessing at the login.
+// Passwords checks an account password, or the card number of a card identity, behind the account
+// gate first authentication uses, so guessing inside a stolen session is as slow as guessing at
+// the login.
 type Passwords interface {
 	CheckPassword(ctx context.Context, identity *services.Identity, password, source string, now time.Time) termserver.Outcome
+	CheckNativeProof(ctx context.Context, identity *services.Identity, proof, source string, now time.Time) termserver.Outcome
 }
 
 // Cache holds the OpID records.
@@ -53,6 +56,9 @@ type Options struct {
 	// replay entries.
 	Cache     Cache
 	Passwords Passwords
+	// Tickets keeps third-party tickets for in-session binding; it must be the store the callback
+	// settles, so nil uses the process-wide cache rather than the private one.
+	Tickets *oauthlogin.Tickets
 }
 
 // Dispatcher runs daily actions.
@@ -68,6 +74,9 @@ func New(opts Options) *Dispatcher {
 	d := &Dispatcher{opts: opts}
 	if opts.Cache == nil && !config.IsRedisEnabled() {
 		d.private = kit.NewMemoryCacheWithMax(opCacheEntries)
+	}
+	if d.opts.Tickets == nil {
+		d.opts.Tickets = oauthlogin.NewTickets(nil)
 	}
 	return d
 }
@@ -109,6 +118,9 @@ var actions = map[termv1.Action]action{
 	termv1.Action_ACTION_PROMO_OPT_OUT: {matches: func(p *termv1.DailyPlain) bool { return p.GetPromoOptOut() != nil }, run: (*Dispatcher).promoOptOut},
 	termv1.Action_ACTION_UNFREEZE:      {matches: func(p *termv1.DailyPlain) bool { return p.GetUnfreeze() != nil }, run: (*Dispatcher).unfreeze},
 	termv1.Action_ACTION_MSG_FETCH:     {matches: func(p *termv1.DailyPlain) bool { return p.GetMsgFetch() != nil }, run: (*Dispatcher).msgFetch, readOnly: true},
+	termv1.Action_ACTION_OAUTH_BIND:    {matches: func(p *termv1.DailyPlain) bool { return p.GetOauthBind() != nil }, run: (*Dispatcher).oauthBind},
+	termv1.Action_ACTION_OAUTH_UNBIND:  {matches: func(p *termv1.DailyPlain) bool { return p.GetOauthUnbind() != nil }, run: (*Dispatcher).oauthUnbind},
+	termv1.Action_ACTION_OAUTH_LIST:    {matches: func(p *termv1.DailyPlain) bool { return p.GetOauthList() != nil }, run: (*Dispatcher).oauthList, readOnly: true},
 }
 
 func reject(status termv1.Status) termserver.Outcome {

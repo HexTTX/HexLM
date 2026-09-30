@@ -2974,7 +2974,7 @@
       ],
       "path": "/api/v1/system/oauth-apps",
       "request_payload_mode": "plain",
-      "response": "{\"items\":[{\"issuer\":\"wechat\",\"configured\":true,\"app_id\":\"wx1234567890\",\"secret_set\":true,\"enabled\":true,\"callback_url\":\"https://example.com/api/oauth/callback/7d0b\",\"updated_at\":\"2026-09-25T08:00:00Z\"}]}",
+      "response": "{\"items\":[{\"issuer\":\"wechat\",\"configured\":true,\"app_id\":\"wx1234567890\",\"secret_set\":true,\"enabled\":true,\"callback_url\":\"https://example.com/api/oauth/callback/wechat\",\"updated_at\":\"2026-09-25T08:00:00Z\",\"bound_count\":3}]}",
       "response_payload_mode": "plain",
       "response_schema": [
         {
@@ -2988,8 +2988,15 @@
               "type": "string"
             },
             {
+              "desc": "绑定人数",
+              "help": "会长名下各条线绑定了这一平台的终端用户数；换 AppID 或删除前据此提示他们要重新绑定。",
+              "name": "bound_count",
+              "required": true,
+              "type": "number"
+            },
+            {
               "desc": "回调地址",
-              "help": "需要登记到第三方平台的回调地址；未配置时为空，未设置公开访问地址时为相对路径。",
+              "help": "需要登记到第三方平台的回调地址，按平台固定为 /api/oauth/callback/ 加平台名，删了重建不变；未配置时为空，未设置公开访问地址时为相对路径，终端扫码登录用不了。",
               "name": "callback_url",
               "required": true,
               "type": "string"
@@ -3096,7 +3103,7 @@
       ],
       "path": "/api/v1/system/oauth-apps/:issuer",
       "request_payload_mode": "plain",
-      "response": "{\"issuer\":\"wechat\",\"configured\":true,\"app_id\":\"wx1234567890\",\"secret_set\":true,\"enabled\":true,\"callback_url\":\"https://example.com/api/oauth/callback/7d0b\",\"updated_at\":\"2026-09-25T08:00:00Z\"}",
+      "response": "{\"issuer\":\"wechat\",\"configured\":true,\"app_id\":\"wx1234567890\",\"secret_set\":true,\"enabled\":true,\"callback_url\":\"https://example.com/api/oauth/callback/wechat\",\"updated_at\":\"2026-09-25T08:00:00Z\",\"bound_count\":0}",
       "response_payload_mode": "plain",
       "response_schema": [
         {
@@ -3107,8 +3114,15 @@
           "type": "string"
         },
         {
+          "desc": "绑定人数",
+          "help": "会长名下各条线绑定了这一平台的终端用户数；换 AppID 或删除前据此提示他们要重新绑定。",
+          "name": "bound_count",
+          "required": true,
+          "type": "number"
+        },
+        {
           "desc": "回调地址",
-          "help": "需要登记到第三方平台的回调地址；未配置时为空，未设置公开访问地址时为相对路径。",
+          "help": "需要登记到第三方平台的回调地址，按平台固定为 /api/oauth/callback/ 加平台名，删了重建不变；未配置时为空，未设置公开访问地址时为相对路径，终端扫码登录用不了。",
           "name": "callback_url",
           "required": true,
           "type": "string"

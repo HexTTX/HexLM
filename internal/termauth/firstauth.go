@@ -138,11 +138,10 @@ func (f firstAuth) Boot(ctx context.Context, req *termserver.BootRequest) termse
 		return a.oneCard(mode.OneCard)
 	case *termv1.IdentityPlain_HardKey:
 		return a.hardKey(mode.HardKey)
-	case nil:
-		return reject(termv1.Status_STATUS_FRAME_MALFORMED)
+	case *termv1.IdentityPlain_Oauth:
+		return a.oauth(mode.Oauth)
 	default:
-		// Third-party sign-in is not served yet.
-		return reject(termv1.Status_STATUS_INTERNAL_ERROR)
+		return reject(termv1.Status_STATUS_FRAME_MALFORMED)
 	}
 }
 
@@ -252,6 +251,14 @@ func (a *attempt) login(identity *termv1.AccountIdentity) termserver.Outcome {
 	a.log.UserID = found.EndUser.EndUserID
 	if found.Credential.UserName != nil {
 		a.log.Username = truncate(*found.Credential.UserName, 50)
+	}
+	// A sign-up gift is a trial grant too, and waits in the trial share like a trial card.
+	if found.Entitlement.TrialGrant {
+		releaseTrial, ok := a.f.admission.trial.enter()
+		if !ok {
+			return retryAt(termv1.Status_STATUS_BOOTSTRAP_ADMIT_FULL, a.f.admission.retryAt(a.now, true))
+		}
+		defer releaseTrial()
 	}
 	switch outcome := a.f.CheckPassword(a.ctx, found, password, a.req.Source, a.now); outcome.Status {
 	case termv1.Status_STATUS_SUCCESS:

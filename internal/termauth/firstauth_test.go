@@ -14,6 +14,7 @@ import (
 	"hexlm/database/models"
 	"hexlm/internal/kit"
 	"hexlm/internal/kit/kittest"
+	"hexlm/internal/oauthlogin"
 	"hexlm/internal/services"
 	"hexlm/internal/termauth"
 	"hexlm/internal/termclient"
@@ -117,6 +118,8 @@ type harness struct {
 	codes termauth.CodeDelivery
 	// lastStatus is the status of the last code request.
 	lastStatus termv1.Status
+	// tickets are the third-party tickets the bootstrap and the callback share.
+	tickets *oauthlogin.Tickets
 }
 
 func newHarness(t *testing.T, configure func(*harness)) *harness {
@@ -128,7 +131,7 @@ func newHarness(t *testing.T, configure func(*harness)) *harness {
 		}
 	})
 	require.NoError(t, db.AutoMigrate(
-		&models.App{}, &models.Version{}, &models.EndUser{}, &models.Credential{}, &models.Entitlement{},
+		&models.App{}, &models.Version{}, &models.EndUser{}, &models.Credential{}, &models.OAuthBinding{}, &models.OAuthApp{}, &models.Entitlement{},
 		&models.EnforcementRecord{}, &models.RedeemCode{}, &models.Order{}, &models.Device{}, &models.ReissueCredential{},
 		&models.BootNonce{}, &models.LoginLog{}, &models.EditionBase{}, &models.Edition{}, &models.CoinSpend{}, &models.TimeSpend{},
 		&models.PushMessage{}, &models.SignupPolicy{}, &models.SenderConfig{}, &models.VerifyCode{}, &models.CodeSendLog{},
@@ -156,6 +159,7 @@ func newHarness(t *testing.T, configure func(*harness)) *harness {
 		RetryBase: 2 * time.Second, JitterCap: 3 * time.Second,
 	}
 	h.cache = &memoryCache{values: map[string]string{}}
+	h.tickets = oauthlogin.NewTickets(func() oauthlogin.Cache { return h.cache })
 	bootstrap := termauth.New(termauth.Options{
 		DB: db, Store: h.store, Cache: h.cache,
 		Admission: &admission, Backoff: &h.backoff,
@@ -164,6 +168,7 @@ func newHarness(t *testing.T, configure func(*harness)) *harness {
 		Sleep:      func(_ context.Context, d time.Duration) { h.slept = append(h.slept, d) },
 		HumanCheck: h.human,
 		Codes:      h.codes,
+		Tickets:    h.tickets,
 	})
 	h.server = termserver.New(termserver.Options{
 		Store: h.store, Limiter: allowAll{}, Now: func() time.Time { return h.now },
@@ -406,7 +411,7 @@ func TestClosedLoginModesAnswerAuthFailed(t *testing.T) {
 
 	oauth := &termv1.IdentityPlain{Mode: &termv1.IdentityPlain_Oauth{Oauth: &termv1.OAuthIdentity{ProviderId: "wechat", DeviceId: "pc-1"}}}
 	result, _ = h.signIn(h.wireVersion(), oauth)
-	require.Equal(t, termv1.Status_STATUS_INTERNAL_ERROR, result.Status, "third-party sign-in is not served yet")
+	require.Equal(t, termv1.Status_STATUS_AUTH_FAILED, result.Status, "a line whose owner has no WeChat app offers no WeChat sign-in")
 }
 
 func TestFirstCardLoginOpensAnIdentityAndRedeemsTheCard(t *testing.T) {

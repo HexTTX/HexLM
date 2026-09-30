@@ -926,6 +926,7 @@ func DefaultConfig() *Config {
 			BackoffBaseSeconds:      DefaultBackoffBaseSeconds,
 			BackoffMaxSeconds:       DefaultBackoffMaxSeconds,
 			MissFloorMS:             DefaultMissFloorMS,
+			AuthWindowSeconds:       DefaultAuthWindowSeconds,
 		},
 		Risk: RiskConfig{AnomalyStreak: DefaultRiskAnomalyStreak, SrcGateFactor: DefaultRiskSrcGateFactor},
 		Reach: ReachConfig{

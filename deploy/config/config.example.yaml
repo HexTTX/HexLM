@@ -199,6 +199,8 @@ terminal_auth:
     backoff_max_seconds: 900
     # 查无此用户名时补时延到收到请求后多少毫秒再回，免得响应快慢泄露用户名是否存在
     miss_floor_ms: 300
+    # 第三方扫码登录的授权票据有效期（秒），60 到 1800
+    auth_window_seconds: 300
 # 风控阈值
 risk:
     # 协议失败连续多少次算异常；非正数取默认

@@ -367,6 +367,11 @@ const (
 	Action_ACTION_UNFREEZE      Action = 5
 	// ACTION_MSG_FETCH takes the pending message that is due; it only reads, so it carries no op_id.
 	Action_ACTION_MSG_FETCH Action = 6
+	// ACTION_OAUTH_BIND adds a third-party key; it polls with a ticket like a third-party sign-in.
+	Action_ACTION_OAUTH_BIND   Action = 7
+	Action_ACTION_OAUTH_UNBIND Action = 8
+	// ACTION_OAUTH_LIST lists the keys of the identity; it only reads, so it carries no op_id.
+	Action_ACTION_OAUTH_LIST Action = 9
 )
 
 // Enum value maps for Action.
@@ -379,6 +384,9 @@ var (
 		4: "ACTION_PROMO_OPT_OUT",
 		5: "ACTION_UNFREEZE",
 		6: "ACTION_MSG_FETCH",
+		7: "ACTION_OAUTH_BIND",
+		8: "ACTION_OAUTH_UNBIND",
+		9: "ACTION_OAUTH_LIST",
 	}
 	Action_value = map[string]int32{
 		"ACTION_UNSPECIFIED":   0,
@@ -388,6 +396,9 @@ var (
 		"ACTION_PROMO_OPT_OUT": 4,
 		"ACTION_UNFREEZE":      5,
 		"ACTION_MSG_FETCH":     6,
+		"ACTION_OAUTH_BIND":    7,
+		"ACTION_OAUTH_UNBIND":  8,
+		"ACTION_OAUTH_LIST":    9,
 	}
 )
 
@@ -675,7 +686,8 @@ func (x *HardKeyIdentity) GetDogKeyVer() string {
 
 // OAuthIdentity signs in through a third-party provider. auth_ticket is empty
 // on the request that starts the flow and carries the issued ticket on every
-// request that polls for its outcome.
+// request that polls for its outcome. provider_id is "wechat", "qq" or "douyin"
+// for the personal providers.
 type OAuthIdentity struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	ProviderId    string                 `protobuf:"bytes,1,opt,name=provider_id,json=providerId,proto3" json:"provider_id,omitempty"`
@@ -751,8 +763,9 @@ type IdentityPlain struct {
 	// reply_pub is a one-time X25519 public key (32 bytes) generated for this
 	// request; the response key envelope is sealed to it.
 	ReplyPub []byte `protobuf:"bytes,6,opt,name=reply_pub,json=replyPub,proto3" json:"reply_pub,omitempty"`
-	// rebind_code is a rebind card, read for Account and OneCard identities when
-	// the device quota is full; handing one in also confirms the switch.
+	// rebind_code is a rebind card, read for Account, OneCard and OAuth identities
+	// when the device quota is full; handing one in also confirms the switch. An
+	// OAuth sign-in refused for a full quota keeps its ticket for the resend.
 	RebindCode string `protobuf:"bytes,7,opt,name=rebind_code,json=rebindCode,proto3" json:"rebind_code,omitempty"`
 	// observed_pin is the server certificate fingerprint the client saw, sent
 	// only when it did not match the expected one. Empty means nothing was
@@ -1556,6 +1569,9 @@ type DailyPlain struct {
 	//	*DailyPlain_PromoOptOut
 	//	*DailyPlain_Unfreeze
 	//	*DailyPlain_MsgFetch
+	//	*DailyPlain_OauthBind
+	//	*DailyPlain_OauthUnbind
+	//	*DailyPlain_OauthList
 	Body          isDailyPlain_Body `protobuf_oneof:"body"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1673,6 +1689,33 @@ func (x *DailyPlain) GetMsgFetch() *MsgFetchReq {
 	return nil
 }
 
+func (x *DailyPlain) GetOauthBind() *OAuthBindReq {
+	if x != nil {
+		if x, ok := x.Body.(*DailyPlain_OauthBind); ok {
+			return x.OauthBind
+		}
+	}
+	return nil
+}
+
+func (x *DailyPlain) GetOauthUnbind() *OAuthUnbindReq {
+	if x != nil {
+		if x, ok := x.Body.(*DailyPlain_OauthUnbind); ok {
+			return x.OauthUnbind
+		}
+	}
+	return nil
+}
+
+func (x *DailyPlain) GetOauthList() *OAuthListReq {
+	if x != nil {
+		if x, ok := x.Body.(*DailyPlain_OauthList); ok {
+			return x.OauthList
+		}
+	}
+	return nil
+}
+
 type isDailyPlain_Body interface {
 	isDailyPlain_Body()
 }
@@ -1701,6 +1744,18 @@ type DailyPlain_MsgFetch struct {
 	MsgFetch *MsgFetchReq `protobuf:"bytes,21,opt,name=msg_fetch,json=msgFetch,proto3,oneof"`
 }
 
+type DailyPlain_OauthBind struct {
+	OauthBind *OAuthBindReq `protobuf:"bytes,22,opt,name=oauth_bind,json=oauthBind,proto3,oneof"`
+}
+
+type DailyPlain_OauthUnbind struct {
+	OauthUnbind *OAuthUnbindReq `protobuf:"bytes,23,opt,name=oauth_unbind,json=oauthUnbind,proto3,oneof"`
+}
+
+type DailyPlain_OauthList struct {
+	OauthList *OAuthListReq `protobuf:"bytes,24,opt,name=oauth_list,json=oauthList,proto3,oneof"`
+}
+
 func (*DailyPlain_Redeem) isDailyPlain_Body() {}
 
 func (*DailyPlain_CoinSpend) isDailyPlain_Body() {}
@@ -1712,6 +1767,12 @@ func (*DailyPlain_PromoOptOut) isDailyPlain_Body() {}
 func (*DailyPlain_Unfreeze) isDailyPlain_Body() {}
 
 func (*DailyPlain_MsgFetch) isDailyPlain_Body() {}
+
+func (*DailyPlain_OauthBind) isDailyPlain_Body() {}
+
+func (*DailyPlain_OauthUnbind) isDailyPlain_Body() {}
+
+func (*DailyPlain_OauthList) isDailyPlain_Body() {}
 
 // RedeemReq redeems a card onto the identity of the session.
 type RedeemReq struct {
@@ -1975,6 +2036,152 @@ func (*MsgFetchReq) Descriptor() ([]byte, []int) {
 	return file_hexlm_term_v1_term_proto_rawDescGZIP(), []int{20}
 }
 
+// OAuthBindReq adds a third-party key to the identity of the session. auth_ticket is empty on the
+// request that starts the flow and carries the issued ticket on every poll; the ticket only works
+// in the session that asked for it.
+type OAuthBindReq struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	ProviderId    string                 `protobuf:"bytes,1,opt,name=provider_id,json=providerId,proto3" json:"provider_id,omitempty"`
+	AuthTicket    string                 `protobuf:"bytes,2,opt,name=auth_ticket,json=authTicket,proto3" json:"auth_ticket,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *OAuthBindReq) Reset() {
+	*x = OAuthBindReq{}
+	mi := &file_hexlm_term_v1_term_proto_msgTypes[21]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *OAuthBindReq) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*OAuthBindReq) ProtoMessage() {}
+
+func (x *OAuthBindReq) ProtoReflect() protoreflect.Message {
+	mi := &file_hexlm_term_v1_term_proto_msgTypes[21]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use OAuthBindReq.ProtoReflect.Descriptor instead.
+func (*OAuthBindReq) Descriptor() ([]byte, []int) {
+	return file_hexlm_term_v1_term_proto_rawDescGZIP(), []int{21}
+}
+
+func (x *OAuthBindReq) GetProviderId() string {
+	if x != nil {
+		return x.ProviderId
+	}
+	return ""
+}
+
+func (x *OAuthBindReq) GetAuthTicket() string {
+	if x != nil {
+		return x.AuthTicket
+	}
+	return ""
+}
+
+// OAuthUnbindReq removes the key of one provider. native_proof is the identity's own password or
+// card number, proving it can still sign in; an identity with neither leaves it empty.
+type OAuthUnbindReq struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	ProviderId    string                 `protobuf:"bytes,1,opt,name=provider_id,json=providerId,proto3" json:"provider_id,omitempty"`
+	NativeProof   string                 `protobuf:"bytes,2,opt,name=native_proof,json=nativeProof,proto3" json:"native_proof,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *OAuthUnbindReq) Reset() {
+	*x = OAuthUnbindReq{}
+	mi := &file_hexlm_term_v1_term_proto_msgTypes[22]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *OAuthUnbindReq) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*OAuthUnbindReq) ProtoMessage() {}
+
+func (x *OAuthUnbindReq) ProtoReflect() protoreflect.Message {
+	mi := &file_hexlm_term_v1_term_proto_msgTypes[22]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use OAuthUnbindReq.ProtoReflect.Descriptor instead.
+func (*OAuthUnbindReq) Descriptor() ([]byte, []int) {
+	return file_hexlm_term_v1_term_proto_rawDescGZIP(), []int{22}
+}
+
+func (x *OAuthUnbindReq) GetProviderId() string {
+	if x != nil {
+		return x.ProviderId
+	}
+	return ""
+}
+
+func (x *OAuthUnbindReq) GetNativeProof() string {
+	if x != nil {
+		return x.NativeProof
+	}
+	return ""
+}
+
+// OAuthListReq is empty: the keys of the session's identity come back in OAuthListResp.
+type OAuthListReq struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *OAuthListReq) Reset() {
+	*x = OAuthListReq{}
+	mi := &file_hexlm_term_v1_term_proto_msgTypes[23]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *OAuthListReq) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*OAuthListReq) ProtoMessage() {}
+
+func (x *OAuthListReq) ProtoReflect() protoreflect.Message {
+	mi := &file_hexlm_term_v1_term_proto_msgTypes[23]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use OAuthListReq.ProtoReflect.Descriptor instead.
+func (*OAuthListReq) Descriptor() ([]byte, []int) {
+	return file_hexlm_term_v1_term_proto_rawDescGZIP(), []int{23}
+}
+
 // DailyResult is the plaintext sealed into DailyResp.cipher.
 type DailyResult struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -1991,6 +2198,8 @@ type DailyResult struct {
 	//	*DailyResult_CoinSpend
 	//	*DailyResult_PromoOptOut
 	//	*DailyResult_Unfreeze
+	//	*DailyResult_OauthBind
+	//	*DailyResult_OauthList
 	Body          isDailyResult_Body `protobuf_oneof:"body"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1998,7 +2207,7 @@ type DailyResult struct {
 
 func (x *DailyResult) Reset() {
 	*x = DailyResult{}
-	mi := &file_hexlm_term_v1_term_proto_msgTypes[21]
+	mi := &file_hexlm_term_v1_term_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2010,7 +2219,7 @@ func (x *DailyResult) String() string {
 func (*DailyResult) ProtoMessage() {}
 
 func (x *DailyResult) ProtoReflect() protoreflect.Message {
-	mi := &file_hexlm_term_v1_term_proto_msgTypes[21]
+	mi := &file_hexlm_term_v1_term_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2023,7 +2232,7 @@ func (x *DailyResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DailyResult.ProtoReflect.Descriptor instead.
 func (*DailyResult) Descriptor() ([]byte, []int) {
-	return file_hexlm_term_v1_term_proto_rawDescGZIP(), []int{21}
+	return file_hexlm_term_v1_term_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *DailyResult) GetPendingMsg() *PendingMsg {
@@ -2074,6 +2283,24 @@ func (x *DailyResult) GetUnfreeze() *UnfreezeResp {
 	return nil
 }
 
+func (x *DailyResult) GetOauthBind() *OAuthBindResp {
+	if x != nil {
+		if x, ok := x.Body.(*DailyResult_OauthBind); ok {
+			return x.OauthBind
+		}
+	}
+	return nil
+}
+
+func (x *DailyResult) GetOauthList() *OAuthListResp {
+	if x != nil {
+		if x, ok := x.Body.(*DailyResult_OauthList); ok {
+			return x.OauthList
+		}
+	}
+	return nil
+}
+
 type isDailyResult_Body interface {
 	isDailyResult_Body()
 }
@@ -2090,11 +2317,169 @@ type DailyResult_Unfreeze struct {
 	Unfreeze *UnfreezeResp `protobuf:"bytes,20,opt,name=unfreeze,proto3,oneof"`
 }
 
+type DailyResult_OauthBind struct {
+	OauthBind *OAuthBindResp `protobuf:"bytes,22,opt,name=oauth_bind,json=oauthBind,proto3,oneof"`
+}
+
+type DailyResult_OauthList struct {
+	OauthList *OAuthListResp `protobuf:"bytes,24,opt,name=oauth_list,json=oauthList,proto3,oneof"`
+}
+
 func (*DailyResult_CoinSpend) isDailyResult_Body() {}
 
 func (*DailyResult_PromoOptOut) isDailyResult_Body() {}
 
 func (*DailyResult_Unfreeze) isDailyResult_Body() {}
+
+func (*DailyResult_OauthBind) isDailyResult_Body() {}
+
+func (*DailyResult_OauthList) isDailyResult_Body() {}
+
+// OAuthBindResp says the identity already held a key of that provider, in which case nothing was
+// authorized and nothing changed. Changing to another account of the same provider is an unbind
+// followed by a bind.
+type OAuthBindResp struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	AlreadyBound  bool                   `protobuf:"varint,1,opt,name=already_bound,json=alreadyBound,proto3" json:"already_bound,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *OAuthBindResp) Reset() {
+	*x = OAuthBindResp{}
+	mi := &file_hexlm_term_v1_term_proto_msgTypes[25]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *OAuthBindResp) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*OAuthBindResp) ProtoMessage() {}
+
+func (x *OAuthBindResp) ProtoReflect() protoreflect.Message {
+	mi := &file_hexlm_term_v1_term_proto_msgTypes[25]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use OAuthBindResp.ProtoReflect.Descriptor instead.
+func (*OAuthBindResp) Descriptor() ([]byte, []int) {
+	return file_hexlm_term_v1_term_proto_rawDescGZIP(), []int{25}
+}
+
+func (x *OAuthBindResp) GetAlreadyBound() bool {
+	if x != nil {
+		return x.AlreadyBound
+	}
+	return false
+}
+
+// OAuthBindingInfo is one key of the identity; the provider's ID of the person stays on the server.
+type OAuthBindingInfo struct {
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	ProviderId string                 `protobuf:"bytes,1,opt,name=provider_id,json=providerId,proto3" json:"provider_id,omitempty"`
+	// bound_at is Unix milliseconds.
+	BoundAt       uint64 `protobuf:"varint,2,opt,name=bound_at,json=boundAt,proto3" json:"bound_at,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *OAuthBindingInfo) Reset() {
+	*x = OAuthBindingInfo{}
+	mi := &file_hexlm_term_v1_term_proto_msgTypes[26]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *OAuthBindingInfo) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*OAuthBindingInfo) ProtoMessage() {}
+
+func (x *OAuthBindingInfo) ProtoReflect() protoreflect.Message {
+	mi := &file_hexlm_term_v1_term_proto_msgTypes[26]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use OAuthBindingInfo.ProtoReflect.Descriptor instead.
+func (*OAuthBindingInfo) Descriptor() ([]byte, []int) {
+	return file_hexlm_term_v1_term_proto_rawDescGZIP(), []int{26}
+}
+
+func (x *OAuthBindingInfo) GetProviderId() string {
+	if x != nil {
+		return x.ProviderId
+	}
+	return ""
+}
+
+func (x *OAuthBindingInfo) GetBoundAt() uint64 {
+	if x != nil {
+		return x.BoundAt
+	}
+	return 0
+}
+
+// OAuthListResp lists the keys of the identity in the order the providers are shown.
+type OAuthListResp struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Bindings      []*OAuthBindingInfo    `protobuf:"bytes,1,rep,name=bindings,proto3" json:"bindings,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *OAuthListResp) Reset() {
+	*x = OAuthListResp{}
+	mi := &file_hexlm_term_v1_term_proto_msgTypes[27]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *OAuthListResp) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*OAuthListResp) ProtoMessage() {}
+
+func (x *OAuthListResp) ProtoReflect() protoreflect.Message {
+	mi := &file_hexlm_term_v1_term_proto_msgTypes[27]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use OAuthListResp.ProtoReflect.Descriptor instead.
+func (*OAuthListResp) Descriptor() ([]byte, []int) {
+	return file_hexlm_term_v1_term_proto_rawDescGZIP(), []int{27}
+}
+
+func (x *OAuthListResp) GetBindings() []*OAuthBindingInfo {
+	if x != nil {
+		return x.Bindings
+	}
+	return nil
+}
 
 // CoinSpendResp is the balance after a coin spend.
 type CoinSpendResp struct {
@@ -2106,7 +2491,7 @@ type CoinSpendResp struct {
 
 func (x *CoinSpendResp) Reset() {
 	*x = CoinSpendResp{}
-	mi := &file_hexlm_term_v1_term_proto_msgTypes[22]
+	mi := &file_hexlm_term_v1_term_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2118,7 +2503,7 @@ func (x *CoinSpendResp) String() string {
 func (*CoinSpendResp) ProtoMessage() {}
 
 func (x *CoinSpendResp) ProtoReflect() protoreflect.Message {
-	mi := &file_hexlm_term_v1_term_proto_msgTypes[22]
+	mi := &file_hexlm_term_v1_term_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2131,7 +2516,7 @@ func (x *CoinSpendResp) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CoinSpendResp.ProtoReflect.Descriptor instead.
 func (*CoinSpendResp) Descriptor() ([]byte, []int) {
-	return file_hexlm_term_v1_term_proto_rawDescGZIP(), []int{22}
+	return file_hexlm_term_v1_term_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *CoinSpendResp) GetCoinBalance() int64 {
@@ -2151,7 +2536,7 @@ type PromoOptOutResp struct {
 
 func (x *PromoOptOutResp) Reset() {
 	*x = PromoOptOutResp{}
-	mi := &file_hexlm_term_v1_term_proto_msgTypes[23]
+	mi := &file_hexlm_term_v1_term_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2163,7 +2548,7 @@ func (x *PromoOptOutResp) String() string {
 func (*PromoOptOutResp) ProtoMessage() {}
 
 func (x *PromoOptOutResp) ProtoReflect() protoreflect.Message {
-	mi := &file_hexlm_term_v1_term_proto_msgTypes[23]
+	mi := &file_hexlm_term_v1_term_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2176,7 +2561,7 @@ func (x *PromoOptOutResp) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PromoOptOutResp.ProtoReflect.Descriptor instead.
 func (*PromoOptOutResp) Descriptor() ([]byte, []int) {
-	return file_hexlm_term_v1_term_proto_rawDescGZIP(), []int{23}
+	return file_hexlm_term_v1_term_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *PromoOptOutResp) GetPromoOptOut() bool {
@@ -2197,7 +2582,7 @@ type UnfreezeResp struct {
 
 func (x *UnfreezeResp) Reset() {
 	*x = UnfreezeResp{}
-	mi := &file_hexlm_term_v1_term_proto_msgTypes[24]
+	mi := &file_hexlm_term_v1_term_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2209,7 +2594,7 @@ func (x *UnfreezeResp) String() string {
 func (*UnfreezeResp) ProtoMessage() {}
 
 func (x *UnfreezeResp) ProtoReflect() protoreflect.Message {
-	mi := &file_hexlm_term_v1_term_proto_msgTypes[24]
+	mi := &file_hexlm_term_v1_term_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2222,7 +2607,7 @@ func (x *UnfreezeResp) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UnfreezeResp.ProtoReflect.Descriptor instead.
 func (*UnfreezeResp) Descriptor() ([]byte, []int) {
-	return file_hexlm_term_v1_term_proto_rawDescGZIP(), []int{24}
+	return file_hexlm_term_v1_term_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *UnfreezeResp) GetUnusedMs() uint64 {
@@ -2249,7 +2634,7 @@ type PendingMsg struct {
 
 func (x *PendingMsg) Reset() {
 	*x = PendingMsg{}
-	mi := &file_hexlm_term_v1_term_proto_msgTypes[25]
+	mi := &file_hexlm_term_v1_term_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2261,7 +2646,7 @@ func (x *PendingMsg) String() string {
 func (*PendingMsg) ProtoMessage() {}
 
 func (x *PendingMsg) ProtoReflect() protoreflect.Message {
-	mi := &file_hexlm_term_v1_term_proto_msgTypes[25]
+	mi := &file_hexlm_term_v1_term_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2274,7 +2659,7 @@ func (x *PendingMsg) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PendingMsg.ProtoReflect.Descriptor instead.
 func (*PendingMsg) Descriptor() ([]byte, []int) {
-	return file_hexlm_term_v1_term_proto_rawDescGZIP(), []int{25}
+	return file_hexlm_term_v1_term_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *PendingMsg) GetMsgId() string {
@@ -2322,7 +2707,8 @@ type RejectPayload struct {
 	LatestVersionId string `protobuf:"bytes,2,opt,name=latest_version_id,json=latestVersionId,proto3" json:"latest_version_id,omitempty"`
 	DownloadUrl     string `protobuf:"bytes,3,opt,name=download_url,json=downloadUrl,proto3" json:"download_url,omitempty"`
 	Manifest        []byte `protobuf:"bytes,4,opt,name=manifest,proto3" json:"manifest,omitempty"`
-	// The next six are set with STATUS_AUTH_PENDING.
+	// The next six and redirect_uri are set with STATUS_AUTH_PENDING. The personal
+	// providers use state only; nonce and code_challenge stay empty for them.
 	Issuer        string `protobuf:"bytes,5,opt,name=issuer,proto3" json:"issuer,omitempty"`
 	AppId         string `protobuf:"bytes,6,opt,name=app_id,json=appId,proto3" json:"app_id,omitempty"`
 	AuthTicket    string `protobuf:"bytes,7,opt,name=auth_ticket,json=authTicket,proto3" json:"auth_ticket,omitempty"`
@@ -2338,14 +2724,16 @@ type RejectPayload struct {
 	HumanImage []byte `protobuf:"bytes,13,opt,name=human_image,json=humanImage,proto3" json:"human_image,omitempty"`
 	// account_kinds lists the kinds ("email", "phone") a code request with an empty user_name may
 	// use on this line; it comes with STATUS_HUMAN_CHECK_FAILED.
-	AccountKinds  []string `protobuf:"bytes,14,rep,name=account_kinds,json=accountKinds,proto3" json:"account_kinds,omitempty"`
+	AccountKinds []string `protobuf:"bytes,14,rep,name=account_kinds,json=accountKinds,proto3" json:"account_kinds,omitempty"`
+	// redirect_uri is the callback the client puts into the authorization request it builds.
+	RedirectUri   string `protobuf:"bytes,15,opt,name=redirect_uri,json=redirectUri,proto3" json:"redirect_uri,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *RejectPayload) Reset() {
 	*x = RejectPayload{}
-	mi := &file_hexlm_term_v1_term_proto_msgTypes[26]
+	mi := &file_hexlm_term_v1_term_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2357,7 +2745,7 @@ func (x *RejectPayload) String() string {
 func (*RejectPayload) ProtoMessage() {}
 
 func (x *RejectPayload) ProtoReflect() protoreflect.Message {
-	mi := &file_hexlm_term_v1_term_proto_msgTypes[26]
+	mi := &file_hexlm_term_v1_term_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2370,7 +2758,7 @@ func (x *RejectPayload) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RejectPayload.ProtoReflect.Descriptor instead.
 func (*RejectPayload) Descriptor() ([]byte, []int) {
-	return file_hexlm_term_v1_term_proto_rawDescGZIP(), []int{26}
+	return file_hexlm_term_v1_term_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *RejectPayload) GetRetryAfter() uint64 {
@@ -2469,6 +2857,13 @@ func (x *RejectPayload) GetAccountKinds() []string {
 		return x.AccountKinds
 	}
 	return nil
+}
+
+func (x *RejectPayload) GetRedirectUri() string {
+	if x != nil {
+		return x.RedirectUri
+	}
+	return ""
 }
 
 var File_hexlm_term_v1_term_proto protoreflect.FileDescriptor
@@ -2578,7 +2973,7 @@ const file_hexlm_term_v1_term_proto_rawDesc = "" +
 	"\rHeartbeatResp\x12\x1b\n" +
 	"\thint_flag\x18\x01 \x01(\rR\bhintFlag\"#\n" +
 	"\tDailyResp\x12\x16\n" +
-	"\x06cipher\x18\x01 \x01(\fR\x06cipher\"\xe3\x03\n" +
+	"\x06cipher\x18\x01 \x01(\fR\x06cipher\"\xa3\x05\n" +
 	"\n" +
 	"DailyPlain\x12-\n" +
 	"\x06action\x18\x01 \x01(\x0e2\x15.hexlm.term.v1.ActionR\x06action\x12\x13\n" +
@@ -2592,7 +2987,12 @@ const file_hexlm_term_v1_term_proto_rawDesc = "" +
 	"changePass\x12C\n" +
 	"\rpromo_opt_out\x18\x13 \x01(\v2\x1d.hexlm.term.v1.PromoOptOutReqH\x00R\vpromoOptOut\x128\n" +
 	"\bunfreeze\x18\x14 \x01(\v2\x1a.hexlm.term.v1.UnfreezeReqH\x00R\bunfreeze\x129\n" +
-	"\tmsg_fetch\x18\x15 \x01(\v2\x1a.hexlm.term.v1.MsgFetchReqH\x00R\bmsgFetchB\x06\n" +
+	"\tmsg_fetch\x18\x15 \x01(\v2\x1a.hexlm.term.v1.MsgFetchReqH\x00R\bmsgFetch\x12<\n" +
+	"\n" +
+	"oauth_bind\x18\x16 \x01(\v2\x1b.hexlm.term.v1.OAuthBindReqH\x00R\toauthBind\x12B\n" +
+	"\foauth_unbind\x18\x17 \x01(\v2\x1d.hexlm.term.v1.OAuthUnbindReqH\x00R\voauthUnbind\x12<\n" +
+	"\n" +
+	"oauth_list\x18\x18 \x01(\v2\x1b.hexlm.term.v1.OAuthListReqH\x00R\toauthListB\x06\n" +
 	"\x04body\"(\n" +
 	"\tRedeemReq\x12\x1b\n" +
 	"\tcard_code\x18\x01 \x01(\tR\bcardCode\"&\n" +
@@ -2604,7 +3004,17 @@ const file_hexlm_term_v1_term_proto_rawDesc = "" +
 	"\x0ePromoOptOutReq\x12\x17\n" +
 	"\aopt_out\x18\x01 \x01(\bR\x06optOut\"\r\n" +
 	"\vUnfreezeReq\"\r\n" +
-	"\vMsgFetchReq\"\xd9\x02\n" +
+	"\vMsgFetchReq\"P\n" +
+	"\fOAuthBindReq\x12\x1f\n" +
+	"\vprovider_id\x18\x01 \x01(\tR\n" +
+	"providerId\x12\x1f\n" +
+	"\vauth_ticket\x18\x02 \x01(\tR\n" +
+	"authTicket\"T\n" +
+	"\x0eOAuthUnbindReq\x12\x1f\n" +
+	"\vprovider_id\x18\x01 \x01(\tR\n" +
+	"providerId\x12!\n" +
+	"\fnative_proof\x18\x02 \x01(\tR\vnativeProof\"\x0e\n" +
+	"\fOAuthListReq\"\xd7\x03\n" +
 	"\vDailyResult\x12:\n" +
 	"\vpending_msg\x18\x01 \x01(\v2\x19.hexlm.term.v1.PendingMsgR\n" +
 	"pendingMsg\x12F\n" +
@@ -2612,8 +3022,20 @@ const file_hexlm_term_v1_term_proto_rawDesc = "" +
 	"\n" +
 	"coin_spend\x18\x11 \x01(\v2\x1c.hexlm.term.v1.CoinSpendRespH\x00R\tcoinSpend\x12D\n" +
 	"\rpromo_opt_out\x18\x13 \x01(\v2\x1e.hexlm.term.v1.PromoOptOutRespH\x00R\vpromoOptOut\x129\n" +
-	"\bunfreeze\x18\x14 \x01(\v2\x1b.hexlm.term.v1.UnfreezeRespH\x00R\bunfreezeB\x06\n" +
-	"\x04body\"2\n" +
+	"\bunfreeze\x18\x14 \x01(\v2\x1b.hexlm.term.v1.UnfreezeRespH\x00R\bunfreeze\x12=\n" +
+	"\n" +
+	"oauth_bind\x18\x16 \x01(\v2\x1c.hexlm.term.v1.OAuthBindRespH\x00R\toauthBind\x12=\n" +
+	"\n" +
+	"oauth_list\x18\x18 \x01(\v2\x1c.hexlm.term.v1.OAuthListRespH\x00R\toauthListB\x06\n" +
+	"\x04body\"4\n" +
+	"\rOAuthBindResp\x12#\n" +
+	"\ralready_bound\x18\x01 \x01(\bR\falreadyBound\"N\n" +
+	"\x10OAuthBindingInfo\x12\x1f\n" +
+	"\vprovider_id\x18\x01 \x01(\tR\n" +
+	"providerId\x12\x19\n" +
+	"\bbound_at\x18\x02 \x01(\x04R\aboundAt\"L\n" +
+	"\rOAuthListResp\x12;\n" +
+	"\bbindings\x18\x01 \x03(\v2\x1f.hexlm.term.v1.OAuthBindingInfoR\bbindings\"2\n" +
 	"\rCoinSpendResp\x12!\n" +
 	"\fcoin_balance\x18\x01 \x01(\x03R\vcoinBalance\"5\n" +
 	"\x0fPromoOptOutResp\x12\"\n" +
@@ -2626,7 +3048,7 @@ const file_hexlm_term_v1_term_proto_rawDesc = "" +
 	"\bstyle_id\x18\x02 \x01(\rR\astyleId\x12\x18\n" +
 	"\acontent\x18\x03 \x01(\tR\acontent\x126\n" +
 	"\bpriority\x18\x04 \x01(\x0e2\x1a.hexlm.term.v1.MsgPriorityR\bpriority\x12\x1b\n" +
-	"\trecord_id\x18\x05 \x01(\tR\brecordId\"\xc4\x03\n" +
+	"\trecord_id\x18\x05 \x01(\tR\brecordId\"\xe7\x03\n" +
 	"\rRejectPayload\x12\x1f\n" +
 	"\vretry_after\x18\x01 \x01(\x04R\n" +
 	"retryAfter\x12*\n" +
@@ -2645,7 +3067,8 @@ const file_hexlm_term_v1_term_proto_rawDesc = "" +
 	"\bhuman_id\x18\f \x01(\tR\ahumanId\x12\x1f\n" +
 	"\vhuman_image\x18\r \x01(\fR\n" +
 	"humanImage\x12#\n" +
-	"\raccount_kinds\x18\x0e \x03(\tR\faccountKinds*\x8c\v\n" +
+	"\raccount_kinds\x18\x0e \x03(\tR\faccountKinds\x12!\n" +
+	"\fredirect_uri\x18\x0f \x01(\tR\vredirectUri*\x8c\v\n" +
 	"\x06Status\x12\x12\n" +
 	"\x0eSTATUS_SUCCESS\x10\x00\x12\x19\n" +
 	"\x15STATUS_MAGIC_MISMATCH\x10\x01\x12\x1a\n" +
@@ -2712,7 +3135,7 @@ const file_hexlm_term_v1_term_proto_rawDesc = "" +
 	"\x0fTIME_TIER_MONTH\x10\x04\x12\x14\n" +
 	"\x10TIME_TIER_SEASON\x10\x05\x12\x12\n" +
 	"\x0eTIME_TIER_YEAR\x10\x06\x12\x12\n" +
-	"\x0eTIME_TIER_LIFE\x10\a*\xa7\x01\n" +
+	"\x0eTIME_TIER_LIFE\x10\a*\xee\x01\n" +
 	"\x06Action\x12\x16\n" +
 	"\x12ACTION_UNSPECIFIED\x10\x00\x12\x11\n" +
 	"\rACTION_REDEEM\x10\x01\x12\x15\n" +
@@ -2720,7 +3143,10 @@ const file_hexlm_term_v1_term_proto_rawDesc = "" +
 	"\x12ACTION_CHANGE_PASS\x10\x03\x12\x18\n" +
 	"\x14ACTION_PROMO_OPT_OUT\x10\x04\x12\x13\n" +
 	"\x0fACTION_UNFREEZE\x10\x05\x12\x14\n" +
-	"\x10ACTION_MSG_FETCH\x10\x06*_\n" +
+	"\x10ACTION_MSG_FETCH\x10\x06\x12\x15\n" +
+	"\x11ACTION_OAUTH_BIND\x10\a\x12\x17\n" +
+	"\x13ACTION_OAUTH_UNBIND\x10\b\x12\x15\n" +
+	"\x11ACTION_OAUTH_LIST\x10\t*_\n" +
 	"\vMsgPriority\x12\x1c\n" +
 	"\x18MSG_PRIORITY_UNSPECIFIED\x10\x00\x12\x1a\n" +
 	"\x16MSG_PRIORITY_MANDATORY\x10\x01\x12\x16\n" +
@@ -2739,7 +3165,7 @@ func file_hexlm_term_v1_term_proto_rawDescGZIP() []byte {
 }
 
 var file_hexlm_term_v1_term_proto_enumTypes = make([]protoimpl.EnumInfo, 5)
-var file_hexlm_term_v1_term_proto_msgTypes = make([]protoimpl.MessageInfo, 27)
+var file_hexlm_term_v1_term_proto_msgTypes = make([]protoimpl.MessageInfo, 33)
 var file_hexlm_term_v1_term_proto_goTypes = []any{
 	(Status)(0),              // 0: hexlm.term.v1.Status
 	(AcctIntent)(0),          // 1: hexlm.term.v1.AcctIntent
@@ -2767,12 +3193,18 @@ var file_hexlm_term_v1_term_proto_goTypes = []any{
 	(*PromoOptOutReq)(nil),   // 23: hexlm.term.v1.PromoOptOutReq
 	(*UnfreezeReq)(nil),      // 24: hexlm.term.v1.UnfreezeReq
 	(*MsgFetchReq)(nil),      // 25: hexlm.term.v1.MsgFetchReq
-	(*DailyResult)(nil),      // 26: hexlm.term.v1.DailyResult
-	(*CoinSpendResp)(nil),    // 27: hexlm.term.v1.CoinSpendResp
-	(*PromoOptOutResp)(nil),  // 28: hexlm.term.v1.PromoOptOutResp
-	(*UnfreezeResp)(nil),     // 29: hexlm.term.v1.UnfreezeResp
-	(*PendingMsg)(nil),       // 30: hexlm.term.v1.PendingMsg
-	(*RejectPayload)(nil),    // 31: hexlm.term.v1.RejectPayload
+	(*OAuthBindReq)(nil),     // 26: hexlm.term.v1.OAuthBindReq
+	(*OAuthUnbindReq)(nil),   // 27: hexlm.term.v1.OAuthUnbindReq
+	(*OAuthListReq)(nil),     // 28: hexlm.term.v1.OAuthListReq
+	(*DailyResult)(nil),      // 29: hexlm.term.v1.DailyResult
+	(*OAuthBindResp)(nil),    // 30: hexlm.term.v1.OAuthBindResp
+	(*OAuthBindingInfo)(nil), // 31: hexlm.term.v1.OAuthBindingInfo
+	(*OAuthListResp)(nil),    // 32: hexlm.term.v1.OAuthListResp
+	(*CoinSpendResp)(nil),    // 33: hexlm.term.v1.CoinSpendResp
+	(*PromoOptOutResp)(nil),  // 34: hexlm.term.v1.PromoOptOutResp
+	(*UnfreezeResp)(nil),     // 35: hexlm.term.v1.UnfreezeResp
+	(*PendingMsg)(nil),       // 36: hexlm.term.v1.PendingMsg
+	(*RejectPayload)(nil),    // 37: hexlm.term.v1.RejectPayload
 }
 var file_hexlm_term_v1_term_proto_depIdxs = []int32{
 	1,  // 0: hexlm.term.v1.AccountIdentity.acct_intent:type_name -> hexlm.term.v1.AcctIntent
@@ -2789,17 +3221,23 @@ var file_hexlm_term_v1_term_proto_depIdxs = []int32{
 	23, // 11: hexlm.term.v1.DailyPlain.promo_opt_out:type_name -> hexlm.term.v1.PromoOptOutReq
 	24, // 12: hexlm.term.v1.DailyPlain.unfreeze:type_name -> hexlm.term.v1.UnfreezeReq
 	25, // 13: hexlm.term.v1.DailyPlain.msg_fetch:type_name -> hexlm.term.v1.MsgFetchReq
-	30, // 14: hexlm.term.v1.DailyResult.pending_msg:type_name -> hexlm.term.v1.PendingMsg
-	16, // 15: hexlm.term.v1.DailyResult.rights_snapshot:type_name -> hexlm.term.v1.RightsSnapshot
-	27, // 16: hexlm.term.v1.DailyResult.coin_spend:type_name -> hexlm.term.v1.CoinSpendResp
-	28, // 17: hexlm.term.v1.DailyResult.promo_opt_out:type_name -> hexlm.term.v1.PromoOptOutResp
-	29, // 18: hexlm.term.v1.DailyResult.unfreeze:type_name -> hexlm.term.v1.UnfreezeResp
-	4,  // 19: hexlm.term.v1.PendingMsg.priority:type_name -> hexlm.term.v1.MsgPriority
-	20, // [20:20] is the sub-list for method output_type
-	20, // [20:20] is the sub-list for method input_type
-	20, // [20:20] is the sub-list for extension type_name
-	20, // [20:20] is the sub-list for extension extendee
-	0,  // [0:20] is the sub-list for field type_name
+	26, // 14: hexlm.term.v1.DailyPlain.oauth_bind:type_name -> hexlm.term.v1.OAuthBindReq
+	27, // 15: hexlm.term.v1.DailyPlain.oauth_unbind:type_name -> hexlm.term.v1.OAuthUnbindReq
+	28, // 16: hexlm.term.v1.DailyPlain.oauth_list:type_name -> hexlm.term.v1.OAuthListReq
+	36, // 17: hexlm.term.v1.DailyResult.pending_msg:type_name -> hexlm.term.v1.PendingMsg
+	16, // 18: hexlm.term.v1.DailyResult.rights_snapshot:type_name -> hexlm.term.v1.RightsSnapshot
+	33, // 19: hexlm.term.v1.DailyResult.coin_spend:type_name -> hexlm.term.v1.CoinSpendResp
+	34, // 20: hexlm.term.v1.DailyResult.promo_opt_out:type_name -> hexlm.term.v1.PromoOptOutResp
+	35, // 21: hexlm.term.v1.DailyResult.unfreeze:type_name -> hexlm.term.v1.UnfreezeResp
+	30, // 22: hexlm.term.v1.DailyResult.oauth_bind:type_name -> hexlm.term.v1.OAuthBindResp
+	32, // 23: hexlm.term.v1.DailyResult.oauth_list:type_name -> hexlm.term.v1.OAuthListResp
+	31, // 24: hexlm.term.v1.OAuthListResp.bindings:type_name -> hexlm.term.v1.OAuthBindingInfo
+	4,  // 25: hexlm.term.v1.PendingMsg.priority:type_name -> hexlm.term.v1.MsgPriority
+	26, // [26:26] is the sub-list for method output_type
+	26, // [26:26] is the sub-list for method input_type
+	26, // [26:26] is the sub-list for extension type_name
+	26, // [26:26] is the sub-list for extension extendee
+	0,  // [0:26] is the sub-list for field type_name
 }
 
 func init() { file_hexlm_term_v1_term_proto_init() }
@@ -2821,11 +3259,16 @@ func file_hexlm_term_v1_term_proto_init() {
 		(*DailyPlain_PromoOptOut)(nil),
 		(*DailyPlain_Unfreeze)(nil),
 		(*DailyPlain_MsgFetch)(nil),
+		(*DailyPlain_OauthBind)(nil),
+		(*DailyPlain_OauthUnbind)(nil),
+		(*DailyPlain_OauthList)(nil),
 	}
-	file_hexlm_term_v1_term_proto_msgTypes[21].OneofWrappers = []any{
+	file_hexlm_term_v1_term_proto_msgTypes[24].OneofWrappers = []any{
 		(*DailyResult_CoinSpend)(nil),
 		(*DailyResult_PromoOptOut)(nil),
 		(*DailyResult_Unfreeze)(nil),
+		(*DailyResult_OauthBind)(nil),
+		(*DailyResult_OauthList)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
@@ -2833,7 +3276,7 @@ func file_hexlm_term_v1_term_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_hexlm_term_v1_term_proto_rawDesc), len(file_hexlm_term_v1_term_proto_rawDesc)),
 			NumEnums:      5,
-			NumMessages:   27,
+			NumMessages:   33,
 			NumExtensions: 0,
 			NumServices:   0,
 		},
