@@ -242,7 +242,7 @@ describe('SessionMonitor', () => {
     const wrapper = await mountPage()
 
     await row(wrapper, 's-2').trigger('click')
-    expect(routerMocks.push).toHaveBeenCalledWith({ path: '/license/users', query: { user: 'eu-2', tab: 'sessions' } })
+    expect(routerMocks.push).toHaveBeenCalledWith({ path: '/license/users', query: { user: 'eu-2', tab: 'devices' } })
   })
 
   it('disconnects a device after confirmation and reloads the list', async () => {

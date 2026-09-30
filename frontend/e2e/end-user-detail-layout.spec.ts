@@ -40,19 +40,29 @@ const sparse = {
   active_edition_name: null,
 }
 
-// Enough sessions that the content scrolls under the header and tabs on every screen.
-const sessions = Array.from({ length: 24 }, (_, index) => ({
-  id: `s-${index + 1}`,
-  device_id: `dev-${index + 1}`,
-  device_info: index === 0 ? 'Windows PC' : index === 1 ? '' : `Device ${index + 1}`,
-  ip: index === 0 ? '1.2.3.4' : '5.6.7.8',
-  location: index === 0 ? '上海' : '',
-  carrier: '',
-  status: index % 2 === 0 ? 'online' : 'lost',
-  last_heartbeat_at: '2026-09-27T00:00:00Z',
-  expires_at: '2026-09-27T00:06:00Z',
-  created_at: '2026-09-27T00:00:00Z',
-}))
+// Enough devices that the content scrolls under the header and tabs on every screen; the rows take
+// turns being online, lost and offline.
+const statuses = ['online', 'lost', 'offline'] as const
+const devices = {
+  items: Array.from({ length: 24 }, (_, index) => {
+    const status = statuses[index % statuses.length]!
+    const session = status !== 'offline'
+    return {
+      chain_id: `c-${index + 1}`,
+      device_id: `dev-${index + 1}`,
+      device_info: index === 0 ? 'Windows PC' : index === 1 ? '' : `Device ${index + 1}`,
+      bound_at: '2026-09-01T12:00:00Z',
+      expires_at: '2026-12-30T12:00:00Z',
+      status,
+      ip: session ? (index === 0 ? '1.2.3.4' : '5.6.7.8') : '',
+      location: index === 0 ? '上海' : '',
+      carrier: '',
+      last_heartbeat_at: session ? '2026-09-27T00:00:00Z' : null,
+      session_expires_at: session ? '2026-09-27T00:06:00Z' : null,
+    }
+  }),
+  summary: { bound: 24, quota: 24, free_used: 1, free_quota: 2, next_free_at: '2026-10-08T12:00:00Z' },
+}
 
 async function mockDetailApi(page: Page) {
   await mockAuthenticatedAdminSession(page)
@@ -65,8 +75,8 @@ async function mockDetailApi(page: Page) {
       '/api/v1/license/users': { items: [filled, sparse], total: 2 },
       '/api/v1/license/users/e2e-user': filled,
       '/api/v1/license/users/e2e-sparse': sparse,
-      '/api/v1/license/users/e2e-user/sessions': { items: sessions },
-      '/api/v1/license/users/e2e-sparse/sessions': { items: sessions },
+      '/api/v1/license/users/e2e-user/devices': devices,
+      '/api/v1/license/users/e2e-sparse/devices': devices,
     }
     await route.fulfill({ json: responses[path] ?? {} })
   })
@@ -178,24 +188,41 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
       await expectNoPageHorizontalOverflow(page)
 
       await tabs.nth(4).click()
-      await expect(page).toHaveURL(/tab=sessions/)
-      const sessionRows = dialog.getByTestId('end-user-session')
-      await expect(sessionRows).toHaveCount(sessions.length)
-      await expect(sessionRows.first().getByTestId('end-user-session-disconnect')).toBeVisible()
-      if (viewport.width >= 640) await expect(sessionRows.nth(1).getByTestId('end-user-session-meta')).toHaveText(/^5\.6\.7\.8 · 最近心跳 /)
-      // Online and lost rows keep their status on the right, one above the other.
-      const statusRights = await Promise.all([0, 1].map(async index => {
-        const status = await box(sessionRows.nth(index).getByTestId('end-user-session-status'))
-        const row = await box(sessionRows.nth(index))
-        return { right: status.x + status.width, centerOffset: status.y + status.height / 2 - (row.y + row.height / 2) }
+      await expect(page).toHaveURL(/tab=devices/)
+      const deviceRows = dialog.getByTestId('end-user-device')
+      await expect(deviceRows).toHaveCount(devices.items.length)
+      await expect(deviceRows.first().getByTestId('end-user-device-unbind')).toBeVisible()
+      await expect(deviceRows.first().getByTestId('end-user-device-earliest')).toHaveText('最早绑定')
+      await expect(dialog.getByTestId('end-user-device-earliest')).toHaveCount(1)
+      await expect(deviceRows.nth(1)).toContainText('未上报设备')
+      if (viewport.width >= 640) {
+        await expect(deviceRows.nth(1).getByTestId('end-user-device-meta')).toHaveText(/^绑定于 (\d{4}-)?09-0\d \d\d:\d\d · 到期 (\d{4}-)?12-\d\d · 5\.6\.7\.8 · 心跳 /)
+        await expect(deviceRows.nth(2).getByTestId('end-user-device-meta')).toHaveText(/^绑定于 (\d{4}-)?09-0\d \d\d:\d\d · 到期 (\d{4}-)?12-\d\d$/)
+      }
+      // Online, lost and offline rows keep their status on the right, one above the other, and the
+      // unbind buttons line up the same way.
+      const rights = await Promise.all([0, 1, 2].map(async index => {
+        const row = await box(deviceRows.nth(index))
+        const status = await box(deviceRows.nth(index).getByTestId('end-user-device-status'))
+        const unbind = await box(deviceRows.nth(index).getByTestId('end-user-device-unbind'))
+        return {
+          status: status.x + status.width,
+          unbind: unbind.x + unbind.width,
+          centerOffset: status.y + status.height / 2 - (row.y + row.height / 2),
+        }
       }))
-      expect(Math.abs(statusRights[0]!.right - statusRights[1]!.right)).toBeLessThanOrEqual(0.5)
-      expect(Math.abs(statusRights[0]!.centerOffset)).toBeLessThanOrEqual(1)
-      expect(Math.abs(statusRights[1]!.centerOffset)).toBeLessThanOrEqual(1)
+      for (const right of rights) {
+        expect(Math.abs(right.status - rights[0]!.status)).toBeLessThanOrEqual(0.5)
+        expect(Math.abs(right.unbind - rights[0]!.unbind)).toBeLessThanOrEqual(0.5)
+        expect(Math.abs(right.centerOffset)).toBeLessThanOrEqual(1)
+      }
+      // The summary and, on phones, each row's line are shortened rather than cut off.
+      const summary = dialog.getByTestId(viewport.width < 640 ? 'end-user-device-summary-short' : 'end-user-device-summary-full')
+      await expect(summary).toBeVisible()
+      expect(await summary.evaluate(element => element.parentElement!.scrollWidth <= element.parentElement!.clientWidth)).toBe(true)
       if (viewport.width < 640) {
-        // The phone line is shortened rather than cut off.
-        for (let index = 0; index < 2; index += 1) {
-          const short = sessionRows.nth(index).getByTestId('end-user-session-meta-short')
+        for (let index = 0; index < 3; index += 1) {
+          const short = deviceRows.nth(index).getByTestId('end-user-device-meta-short')
           await expect(short).toBeVisible()
           expect(await short.evaluate(element => element.parentElement!.scrollWidth <= element.parentElement!.clientWidth)).toBe(true)
         }
@@ -213,10 +240,10 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
       expect(await box(header)).toEqual(before.header)
       expect(await box(dialog.getByTestId('end-user-detail-tabs'))).toEqual(before.tabs)
       // The scrollbar does not pull the rows in from the header's and tabs' right edge.
-      const sessionCard = await box(dialog.getByTestId('end-user-detail-content').locator('[data-testid="end-user-session"]').first())
-      expect(Math.abs(sessionCard.x + sessionCard.width - (closeBox.x + closeBox.width))).toBeLessThanOrEqual(1.5)
-      expect(Math.abs(sessionCard.x - avatar.x)).toBeLessThanOrEqual(1.5)
-      const lastRow = await box(sessionRows.last())
+      const deviceCard = await box(dialog.getByTestId('end-user-detail-content').locator('[data-testid="end-user-device"]').first())
+      expect(Math.abs(deviceCard.x + deviceCard.width - (closeBox.x + closeBox.width))).toBeLessThanOrEqual(1.5)
+      expect(Math.abs(deviceCard.x - avatar.x)).toBeLessThanOrEqual(1.5)
+      const lastRow = await box(deviceRows.last())
       const bodyBox = await box(body)
       expect(lastRow.y + lastRow.height).toBeLessThanOrEqual(bodyBox.y + bodyBox.height)
       expect(lastRow.y).toBeGreaterThanOrEqual(before.tabs.y + before.tabs.height)

@@ -123,12 +123,29 @@ const responses: Record<string, unknown> = {
   '/license/users/eu-1/enforcements': {
     items: [{ record_id: 'er-1', action: 'hold', triggered_by_tag: 'manual_hold', occurred_at: '2026-09-11T00:00:00Z', expires_at: null, status: 'released', released_at: '2026-09-12T00:00:00Z' }]
   },
-  '/license/users/eu-1/sessions': {
+  '/license/users/eu-1/devices': {
     items: [
-      { id: 's-1', device_id: 'dev-1', device_info: 'Windows PC', ip: '1.2.3.4', location: '上海', carrier: '', status: 'online', last_heartbeat_at: '2026-09-27T00:00:00Z', expires_at: '2026-09-27T00:06:00Z', created_at: '2026-09-27T00:00:00Z' },
-      { id: 's-2', device_id: 'dev-2', device_info: 'Old Laptop', ip: '5.6.7.8', location: '', carrier: '', status: 'lost', last_heartbeat_at: '2026-09-20T00:00:00Z', expires_at: '2026-09-20T00:06:00Z', created_at: '2026-09-20T00:00:00Z' }
-    ]
+      {
+        chain_id: 'c-1', device_id: 'dev-1', device_info: 'Windows PC', bound_at: '2026-09-01T12:00:00Z', expires_at: '2027-01-05T12:00:00Z', status: 'online',
+        ip: '1.2.3.4', location: '上海', carrier: '', last_heartbeat_at: '2026-09-27T00:00:00Z', session_expires_at: '2026-09-27T00:06:00Z'
+      },
+      {
+        chain_id: 'c-2', device_id: 'dev-2', device_info: 'Old Laptop', bound_at: '2026-09-10T12:00:00Z', expires_at: '2026-12-09T12:00:00Z', status: 'lost',
+        ip: '5.6.7.8', location: '', carrier: '', last_heartbeat_at: '2026-09-20T00:00:00Z', session_expires_at: '2026-09-20T00:06:00Z'
+      },
+      {
+        chain_id: 'c-3', device_id: 'dev-3', device_info: '', bound_at: '2026-09-20T12:00:00Z', expires_at: '2026-12-19T12:00:00Z', status: 'offline',
+        ip: '', location: '', carrier: '', last_heartbeat_at: null, session_expires_at: null
+      }
+    ],
+    summary: { bound: 3, quota: 3, free_used: 1, free_quota: 2, next_free_at: '2026-10-08T12:00:00Z' }
   }
+}
+
+// Pins today inside 2026, so dates of this year show without their year.
+function pinToday() {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date('2026-09-30T12:00:00Z'))
 }
 
 function mockResponses() {
@@ -171,6 +188,7 @@ describe('EndUserDetailDialog', () => {
     mounted.splice(0).forEach(wrapper => wrapper.unmount())
     document.body.innerHTML = ''
     vi.restoreAllMocks()
+    vi.useRealTimers()
   })
 
   it('stays closed and reads nothing without an identity', async () => {
@@ -197,7 +215,7 @@ describe('EndUserDetailDialog', () => {
     expect(rightsTab).toContain('试用')
 
     const labels = wrapper.findAll('[data-testid^="end-user-detail-tab-"]').map(item => item.text().trim())
-    expect(labels).toEqual(['基本信息', '权益明细', '兑换记录', '处置记录', '在线会话'])
+    expect(labels).toEqual(['基本信息', '权益明细', '兑换记录', '处置记录', '绑定设备'])
     expect(labels.every(label => label.length === 4)).toBe(true)
   })
 
@@ -229,29 +247,83 @@ describe('EndUserDetailDialog', () => {
     expect(getCalls().filter(url => url.endsWith('/redemptions'))).toHaveLength(1)
   })
 
-  it('opens on the tab it is given and disconnects a device', async () => {
-    const wrapper = await mountDialog({ tab: 'sessions' })
+  it('opens on the tab it is given and unbinds a device', async () => {
+    pinToday()
+    const wrapper = await mountDialog({ tab: 'devices' })
 
-    expect(getCalls()).toEqual(['/license/users/eu-1', '/license/users/eu-1/sessions'])
-    const sessions = wrapper.findAll('[data-testid="end-user-session"]')
-    expect(sessions).toHaveLength(2)
-    const [online, lost] = sessions
-    if (!online || !lost) throw new Error('Sessions not rendered')
-    expect(online.get('[data-testid="end-user-session-status"]').text()).toBe('在线')
-    expect(lost.get('[data-testid="end-user-session-status"]').text()).toBe('失联')
-    // A lost session is still live until it expires, so it can be disconnected too.
-    expect(lost.find('[data-testid="end-user-session-disconnect"]').exists()).toBe(true)
+    expect(getCalls()).toEqual(['/license/users/eu-1', '/license/users/eu-1/devices'])
+    expect(wrapper.get('[data-testid="end-user-device-summary-full"]').text()).toBe('已绑 3 / 名额 3 台 · 本期免费换机已用 1 / 2 次 · 下次最早 10-08')
+    expect(wrapper.get('[data-testid="end-user-device-summary-short"]').text()).toBe('已绑 3/3 台 · 免费换机 1/2')
+    const devices = wrapper.findAll('[data-testid="end-user-device"]')
+    expect(devices).toHaveLength(3)
+    const [online, lost, offline] = devices
+    if (!online || !lost || !offline) throw new Error('Devices not rendered')
+    expect(online.get('[data-testid="end-user-device-status"]').text()).toBe('在线')
+    expect(lost.get('[data-testid="end-user-device-status"]').text()).toBe('失联')
+    expect(offline.get('[data-testid="end-user-device-status"]').text()).toBe('离线')
+    expect(offline.text()).toContain('未上报设备')
+    // The earliest device is the one a switch replaces, so only it carries the tag.
+    expect(online.find('[data-testid="end-user-device-earliest"]').text()).toBe('最早绑定')
+    expect(wrapper.findAll('[data-testid="end-user-device-earliest"]')).toHaveLength(1)
+    // An offline device still holds a slot, so it can be unbound too.
+    expect(offline.find('[data-testid="end-user-device-unbind"]').exists()).toBe(true)
 
-    await online.get('[data-testid="end-user-session-disconnect"]').trigger('click')
-    const dialog = wrapper.get('[data-testid="session-disconnect-dialog"]')
-    expect(dialog.text()).toContain('Windows PC')
-    expect(dialog.text()).toContain('收回它的设备链')
-    await buttonByText(wrapper, '断开').trigger('click')
+    await online.get('[data-testid="end-user-device-unbind"]').trigger('click')
+    const dialog = wrapper.get('[data-testid="end-user-device-unbind-dialog"]')
+    expect(dialog.text()).toContain('Windows PC · alpha')
+    expect(dialog.text()).toContain('不占这个人的免费换机次数')
+    await buttonByText(wrapper, '解绑').trigger('click')
     await flushPromises()
 
-    expect(mockedApiPost).toHaveBeenCalledWith('/sessions/s-1/disconnect')
-    expect(toast.success).toHaveBeenCalledWith('已断开这台设备')
-    expect(getCalls().filter(url => url.endsWith('/sessions'))).toHaveLength(2)
+    expect(mockedApiPost).toHaveBeenCalledWith('/license/users/eu-1/devices/c-1/unbind')
+    expect(toast.success).toHaveBeenCalledWith('已解绑这台设备')
+    expect(getCalls().filter(url => url.endsWith('/devices'))).toHaveLength(2)
+    expect(wrapper.find('[data-testid="end-user-device-unbind-dialog"]').exists()).toBe(false)
+  })
+
+  it('reloads the devices when the one to unbind is already gone', async () => {
+    mockedApiPost.mockRejectedValueOnce({ status: 404, code: 'not_found', message: '这台设备已经不在绑定列表里' })
+    const wrapper = await mountDialog({ tab: 'devices' })
+
+    await wrapper.get('[data-testid="end-user-device-unbind"]').trigger('click')
+    await buttonByText(wrapper, '解绑').trigger('click')
+    await flushPromises()
+
+    expect(toast.error).toHaveBeenCalledWith('这台设备已经不在绑定列表里')
+    expect(getCalls().filter(url => url.endsWith('/devices'))).toHaveLength(2)
+    expect(wrapper.find('[data-testid="end-user-device-unbind-dialog"]').exists()).toBe(false)
+  })
+
+  it('summarizes paid-only lines and enterprise identities, and shows no devices', async () => {
+    const summaries = [
+      [{ bound: 1, quota: 1, free_used: null, free_quota: null, next_free_at: null }, '已绑 1 / 名额 1 台', '已绑 1/1 台'],
+      [{ bound: 0, quota: null, free_used: null, free_quota: null, next_free_at: null }, '企业身份不受设备名额限制', '企业身份不受设备名额限制'],
+    ] as const
+    for (const [summary, full, short] of summaries) {
+      mounted.splice(0).forEach(item => item.unmount())
+      mockedApiGet.mockImplementation(async (url: string) => {
+        if (url === '/license/users/eu-1/devices') return { data: { items: [], summary } }
+        return { data: JSON.parse(JSON.stringify(responses[url])) }
+      })
+      const wrapper = await mountDialog({ tab: 'devices' })
+      expect(wrapper.get('[data-testid="end-user-device-summary-full"]').text()).toBe(full)
+      expect(wrapper.get('[data-testid="end-user-device-summary-short"]').text()).toBe(short)
+      expect(wrapper.get('[data-tab="devices"]').text()).toContain('还没有绑定设备')
+    }
+  })
+
+  it('shows a failed devices read with a retry', async () => {
+    mockedApiGet.mockImplementation(async (url: string) => {
+      if (url === '/license/users/eu-1/devices') throw { status: 500, code: 'internal', message: '服务不可用' }
+      return { data: JSON.parse(JSON.stringify(responses[url])) }
+    })
+    const wrapper = await mountDialog({ tab: 'devices' })
+
+    expect(wrapper.get('[data-tab="devices"]').text()).toContain('绑定设备暂时不可用')
+    mockResponses()
+    await buttonByText(wrapper, '重新加载').trigger('click')
+    await flushPromises()
+    expect(wrapper.findAll('[data-testid="end-user-device"]')).toHaveLength(3)
   })
 
   it('falls back to the first tab for an unknown tab', async () => {
@@ -290,21 +362,23 @@ describe('EndUserDetailDialog', () => {
     }
   })
 
-  it('skips empty parts of a session line', async () => {
-    const wrapper = await mountDialog({ tab: 'sessions' })
+  it('skips empty parts of a device line and keeps phones to the bind date and heartbeat', async () => {
+    pinToday()
+    const wrapper = await mountDialog({ tab: 'devices' })
 
-    const metas = wrapper.findAll('[data-testid="end-user-session-meta"]').map(item => item.text())
-    expect(metas[0]).toBe('1.2.3.4 · 上海 · 最近心跳 ' + metas[0]?.split('最近心跳 ')[1])
-    expect(metas[1]).not.toContain('·  ·')
-    const shorts = wrapper.findAll('[data-testid="end-user-session-meta-short"]').map(item => item.text())
-    expect(shorts[1]).toMatch(/^5\.6\.7\.8 · 心跳 /)
-    expect(shorts[1]).not.toContain('最近心跳')
-    expect(metas[1]).toMatch(/^5\.6\.7\.8 · 最近心跳 /)
+    const metas = wrapper.findAll('[data-testid="end-user-device-meta"]').map(item => item.text())
+    // Dates of this year leave the year out; a date in another year keeps it.
+    expect(metas[0]).toMatch(/^绑定于 09-0\d \d\d:\d\d · 到期 2027-01-0\d · 1\.2\.3\.4 · 上海 · 心跳 /)
+    expect(metas[1]).toMatch(/^绑定于 09-1\d \d\d:\d\d · 到期 12-\d\d · 5\.6\.7\.8 · 心跳 /)
+    expect(metas[2]).toMatch(/^绑定于 09-2\d \d\d:\d\d · 到期 12-\d\d$/)
+    const shorts = wrapper.findAll('[data-testid="end-user-device-meta-short"]').map(item => item.text())
+    expect(shorts[0]).toMatch(/^绑定于 09-0\d · 心跳 /)
+    expect(shorts[2]).toMatch(/^绑定于 09-2\d$/)
   })
 
   it('shows the not-found state for another owner or an erased user and closes from it', async () => {
     mockedApiGet.mockRejectedValueOnce({ status: 404, code: 'not_found', message: 'not found' })
-    const wrapper = await mountDialog({ tab: 'sessions' })
+    const wrapper = await mountDialog({ tab: 'devices' })
 
     expect(wrapper.text()).toContain('用户不存在或已注销')
     expect(wrapper.find('[data-testid="end-user-detail-name"]').exists()).toBe(false)
@@ -316,14 +390,14 @@ describe('EndUserDetailDialog', () => {
 
   it('shows a failed profile read with a retry that also loads the tab', async () => {
     mockedApiGet.mockRejectedValueOnce({ status: 500, code: 'internal', message: '服务不可用' })
-    const wrapper = await mountDialog({ tab: 'sessions' })
+    const wrapper = await mountDialog({ tab: 'devices' })
 
     expect(wrapper.text()).toContain('用户档案暂时不可用')
     await buttonByText(wrapper, '重新加载').trigger('click')
     await flushPromises()
 
     expect(wrapper.get('[data-testid="end-user-detail-name"]').text()).toBe('alpha')
-    expect(getCalls()).toEqual(['/license/users/eu-1', '/license/users/eu-1', '/license/users/eu-1/sessions'])
+    expect(getCalls()).toEqual(['/license/users/eu-1', '/license/users/eu-1', '/license/users/eu-1/devices'])
   })
 
   it('closes from its own button and from the dialog', async () => {
@@ -356,28 +430,28 @@ describe('EndUserDetailDialog', () => {
   })
 
   it('takes an open confirm with it when the list closes the dialog', async () => {
-    const wrapper = await mountDialog({ tab: 'sessions' })
+    const wrapper = await mountDialog({ tab: 'devices' })
 
     await wrapper.get('[data-testid="end-user-action-hold"]').trigger('click')
     expect(wrapper.find('[data-testid="end-user-action-dialog"]').exists()).toBe(true)
     await wrapper.setProps({ userId: '', tab: '' })
     expect(wrapper.find('[data-testid="end-user-action-dialog"]').exists()).toBe(false)
 
-    await wrapper.setProps({ userId: 'eu-1', tab: 'sessions' })
+    await wrapper.setProps({ userId: 'eu-1', tab: 'devices' })
     await flushPromises()
-    await wrapper.get('[data-testid="end-user-session-disconnect"]').trigger('click')
-    expect(wrapper.find('[data-testid="session-disconnect-dialog"]').exists()).toBe(true)
+    await wrapper.get('[data-testid="end-user-device-unbind"]').trigger('click')
+    expect(wrapper.find('[data-testid="end-user-device-unbind-dialog"]').exists()).toBe(true)
     await wrapper.setProps({ userId: '', tab: '' })
-    expect(wrapper.find('[data-testid="session-disconnect-dialog"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="end-user-device-unbind-dialog"]').exists()).toBe(false)
   })
 
   it('reads fresh data on every open and ignores a late answer for an identity no longer shown', async () => {
-    const wrapper = await mountDialog({ tab: 'sessions' })
+    const wrapper = await mountDialog({ tab: 'devices' })
     await wrapper.setProps({ userId: '', tab: '' })
-    await wrapper.setProps({ userId: 'eu-1', tab: 'sessions' })
+    await wrapper.setProps({ userId: 'eu-1', tab: 'devices' })
     await flushPromises()
     expect(getCalls().filter(url => url === '/license/users/eu-1')).toHaveLength(2)
-    expect(getCalls().filter(url => url.endsWith('/sessions'))).toHaveLength(2)
+    expect(getCalls().filter(url => url.endsWith('/devices'))).toHaveLength(2)
 
     let answerFirst: (value: unknown) => void = () => undefined
     mockedApiGet.mockImplementationOnce(() => new Promise(resolve => { answerFirst = resolve }))
@@ -416,7 +490,7 @@ describe('EndUserDetailDialog', () => {
 
     it('falls back to the first tab for a tab the agent does not have', async () => {
       mockAgentResponses()
-      const wrapper = await mountDialog({ tab: 'sessions', portal: agentEndUserPortal() })
+      const wrapper = await mountDialog({ tab: 'devices', portal: agentEndUserPortal() })
 
       expect(wrapper.getComponent({ name: 'Tabs' }).props('modelValue')).toBe('profile')
       expect(getCalls()).toEqual(['/agent/license/users/eu-1'])

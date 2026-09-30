@@ -1,5 +1,5 @@
 import type { CardBatchGrant } from '@/types/cardBatch';
-import type { SessionStatus } from '@/types/session';
+import { SESSION_STATUS_CLASSES, SESSION_STATUS_LABELS, type SessionStatus } from '@/types/session';
 
 /** How an identity signs in; fixed when the identity is created. */
 export type EndUserMode = 'account' | 'onecard' | 'hardkey' | 'oauthid';
@@ -118,17 +118,50 @@ export interface EndUserEnforcement {
     released_at: string | null;
 }
 
-export interface EndUserSession {
-    id: string;
+/** A bound device runs a session that is online or lost, or is offline: bound with no session. */
+export type EndUserDeviceStatus = SessionStatus | 'offline';
+
+export const END_USER_DEVICE_STATUS_LABELS: Record<EndUserDeviceStatus, string> = {
+    ...SESSION_STATUS_LABELS,
+    offline: '离线',
+};
+
+export const END_USER_DEVICE_STATUS_CLASSES: Record<EndUserDeviceStatus, string> = {
+    ...SESSION_STATUS_CLASSES,
+    offline: 'bg-muted text-muted-foreground',
+};
+
+/** One device the identity has bound: a live device chain, with the session on it when there is one. */
+export interface EndUserDevice {
+    chain_id: string;
     device_id: string;
     device_info: string;
+    bound_at: string;
+    expires_at: string;
+    status: EndUserDeviceStatus;
     ip: string;
     location: string;
     carrier: string;
-    status: SessionStatus;
-    last_heartbeat_at: string;
-    expires_at: string;
-    created_at: string;
+    last_heartbeat_at: string | null;
+    session_expires_at: string | null;
+}
+
+/** Where the identity stands with its device slots and free switches. */
+export interface EndUserDeviceSummary {
+    bound: number;
+    /** Null for enterprise identities, which the device quota does not bind. */
+    quota: number | null;
+    /** Null when the line only sells switches. */
+    free_used: number | null;
+    free_quota: number | null;
+    /** Set while the switch interval holds the next free switch back. */
+    next_free_at: string | null;
+}
+
+/** The bound devices, earliest bound first: the first is the one a switch replaces. */
+export interface EndUserDevices {
+    items: EndUserDevice[];
+    summary: EndUserDeviceSummary;
 }
 
 export const ENFORCEMENT_ACTION_LABELS: Record<string, string> = {

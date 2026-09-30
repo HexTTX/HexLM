@@ -2,7 +2,7 @@
 // EndUserDetailDialog: one identity's profile over the user list, in the tabs the portal shows; the list keeps the identity and tab in its URL.
 import { computed, ref, watch, type Component } from 'vue';
 import { useRouter } from 'vue-router';
-import { CalendarClock, IdCard, MonitorSmartphone, ShieldAlert, Ticket, Unplug, UserX, X } from 'lucide-vue-next';
+import { CalendarClock, IdCard, MonitorSmartphone, ShieldAlert, Ticket, Unlink, UserX, X } from 'lucide-vue-next';
 import HoverTooltip from '@/components/HoverTooltip.vue';
 import IdenticonAvatar from '@/components/IdenticonAvatar.vue';
 import ListEmptyState from '@/components/ListEmptyState.vue';
@@ -18,24 +18,28 @@ import { pageTabsTriggerClass } from '@/layout/pageActions';
 import api from '@/lib/axios';
 import {
     END_USER_MODE_LABELS,
+    END_USER_DEVICE_STATUS_CLASSES,
+    END_USER_DEVICE_STATUS_LABELS,
     ENFORCEMENT_ACTION_LABELS,
     ENFORCEMENT_STATUS_LABELS,
     ENFORCEMENT_TAG_LABELS,
     TIME_TIER_LABELS,
     endUserDisplayName,
+    type EndUserDevice,
+    type EndUserDevices,
+    type EndUserDeviceSummary,
     type EndUserEnforcement,
     type EndUserProfile,
     type EndUserRedemption,
-    type EndUserSession,
 } from '@/types/endUser';
 import { cardBatchGrantText } from '@/types/cardBatch';
-import { lostSessionHint, SESSION_STATUS_CLASSES, SESSION_STATUS_LABELS, sessionDeviceLabel } from '@/types/session';
+import { lostSessionHint, sessionDeviceLabel } from '@/types/session';
 import { getErrorMessage, getErrorStatus } from '@/utils/errors';
 import { formatDateTime } from '@/utils/formatters';
 import EndUserActionMenu from './EndUserActionMenu.vue';
 import EndUserActions, { type EndUserAction } from './EndUserActions.vue';
+import EndUserDeviceUnbindDialog from './EndUserDeviceUnbindDialog.vue';
 import EndUserStatusBadges from './EndUserStatusBadges.vue';
-import SessionDisconnectDialog from './SessionDisconnectDialog.vue';
 import { LICENSE_DETAIL_DIALOG_CLASS, focusDetailDialog } from './detailDialogClass';
 import { OWNER_END_USER_PORTAL, type EndUserDetailTab as DetailTab, type EndUserPortal } from './endUserPortal';
 
@@ -44,7 +48,7 @@ const ALL_TABS: ReadonlyArray<{ value: DetailTab; label: string; icon: Component
     { value: 'rights', label: '权益明细', icon: CalendarClock },
     { value: 'redemptions', label: '兑换记录', icon: Ticket },
     { value: 'enforcements', label: '处置记录', icon: ShieldAlert },
-    { value: 'sessions', label: '在线会话', icon: MonitorSmartphone },
+    { value: 'devices', label: '绑定设备', icon: MonitorSmartphone },
 ];
 
 const SOURCE_LABELS: Record<string, string> = {
@@ -89,9 +93,9 @@ const actions = ref<InstanceType<typeof EndUserActions> | null>(null);
 
 const redemptions = ref<EndUserRedemption[] | null>(null);
 const enforcements = ref<EndUserEnforcement[] | null>(null);
-const sessions = ref<EndUserSession[] | null>(null);
+const devices = ref<EndUserDevices | null>(null);
 const tabError = ref('');
-const disconnectTarget = ref<EndUserSession | null>(null);
+const unbindTarget = ref<EndUserDevice | null>(null);
 
 const displayName = computed(() => profile.value ? endUserDisplayName(profile.value) : '');
 
@@ -130,9 +134,9 @@ async function loadTab(tab: DetailTab, force = false) {
         } else if (tab === 'enforcements' && (force || !enforcements.value)) {
             const items = (await api.get(`${path}/enforcements`)).data.items || [];
             if (id === shownId.value) enforcements.value = items;
-        } else if (tab === 'sessions' && (force || !sessions.value)) {
-            const items = (await api.get(`${path}/sessions`)).data.items || [];
-            if (id === shownId.value) sessions.value = items;
+        } else if (tab === 'devices' && (force || !devices.value)) {
+            const data = (await api.get(`${path}/devices`)).data;
+            if (id === shownId.value) devices.value = { items: data.items || [], summary: data.summary };
         }
     } catch (err: unknown) {
         if (id === shownId.value) tabError.value = getErrorMessage(err, '加载失败，请稍后重试');
@@ -150,7 +154,7 @@ async function loadShown() {
 function openIdentity(id: string) {
     if (id !== shownId.value) profile.value = null;
     shownId.value = id;
-    redemptions.value = enforcements.value = sessions.value = null;
+    redemptions.value = enforcements.value = devices.value = null;
     tabError.value = '';
     void loadShown();
 }
@@ -158,7 +162,7 @@ function openIdentity(id: string) {
 watch([() => props.userId, activeTab], ([id, tab], previous) => {
     if (!id) {
         // Closing by browser back also closes the confirms opened from the dialog.
-        disconnectTarget.value = null;
+        unbindTarget.value = null;
         actions.value?.dismiss();
         return;
     }
@@ -189,8 +193,8 @@ function onChanged(id: string) {
     emit('changed', id);
 }
 
-function onDisconnected() {
-    void loadTab('sessions', true);
+function onUnbound() {
+    void loadTab('devices', true);
 }
 
 const rightsRows = computed(() => {
@@ -215,13 +219,36 @@ function rightsSource(profile: EndUserProfile): string {
     return '未开通';
 }
 
-// The session's second line skips parts the server left empty, so no separator stands alone. Phones
-// get the heartbeat as a relative time so the line fits instead of being cut off.
-function sessionMeta(session: EndUserSession, short = false): string {
-    const heartbeat = short
-        ? `心跳 ${formatDateTime(session.last_heartbeat_at, 'relative')}`
-        : `最近心跳 ${formatDateTime(session.last_heartbeat_at)}`;
-    return [session.ip, session.location, heartbeat].filter(Boolean).join(' · ');
+// Month and day, and the time when asked; the year only shows when it is not this year's.
+function monthDay(value: string, withTime = false): string {
+    const text = formatDateTime(value, withTime ? 'datetime' : 'date');
+    return text.startsWith(`${new Date().getFullYear()}-`) ? text.slice(5) : text;
+}
+
+// The line above the devices: slots in use and free switches left. Phones get the short form, which
+// leaves out when the next free switch comes.
+function deviceSummary(summary: EndUserDeviceSummary, short = false): string {
+    if (summary.quota === null) return '企业身份不受设备名额限制';
+    const parts = [short ? `已绑 ${summary.bound}/${summary.quota} 台` : `已绑 ${summary.bound} / 名额 ${summary.quota} 台`];
+    if (summary.free_used !== null && summary.free_quota !== null) {
+        parts.push(short ? `免费换机 ${summary.free_used}/${summary.free_quota}` : `本期免费换机已用 ${summary.free_used} / ${summary.free_quota} 次`);
+        if (!short && summary.next_free_at) parts.push(`下次最早 ${monthDay(summary.next_free_at)}`);
+    }
+    return parts.join(' · ');
+}
+
+// The device's second line: when it was bound and until when, then where its session runs from.
+// Empty parts are skipped so no separator stands alone; phones keep the bind date and heartbeat.
+function deviceMeta(device: EndUserDevice, short = false): string {
+    const heartbeat = device.last_heartbeat_at ? `心跳 ${formatDateTime(device.last_heartbeat_at, 'relative')}` : '';
+    if (short) return [`绑定于 ${monthDay(device.bound_at)}`, heartbeat].filter(Boolean).join(' · ');
+    return [`绑定于 ${monthDay(device.bound_at, true)}`, `到期 ${monthDay(device.expires_at)}`, device.ip, device.location, heartbeat]
+        .filter(Boolean).join(' · ');
+}
+
+function deviceStatusHint(device: EndUserDevice): string {
+    if (device.status !== 'lost' || !device.last_heartbeat_at || !device.session_expires_at) return '';
+    return lostSessionHint({ last_heartbeat_at: device.last_heartbeat_at, expires_at: device.session_expires_at });
 }
 
 // A redemption leads to its batch's dialog on the portal's card list; this dialog's state stays in
@@ -382,40 +409,57 @@ const profileRows = computed(() => {
                             </Card>
                         </TabsContent>
 
-                        <TabsContent value="sessions" class="mt-0 space-y-3">
-                            <ListErrorState v-if="tabError" title="在线会话暂时不可用" :message="tabError" @retry="loadTab('sessions', true)" />
-                            <ListLoadingState v-else-if="!sessions" />
-                            <ListEmptyState v-else-if="sessions.length === 0" :icon="MonitorSmartphone" message="没有终端会话" compact />
-                            <Card v-else class="shadow-none border-border/60">
-                                <CardContent class="divide-y p-0">
-                                    <div v-for="session in sessions" :key="session.id" data-testid="end-user-session" class="flex items-center justify-between gap-2 px-4 py-2.5 text-sm">
-                                        <div class="min-w-0 flex-1">
-                                            <p class="truncate text-foreground">{{ sessionDeviceLabel(session) }}</p>
-                                            <p class="truncate text-xs text-muted-foreground">
-                                                <span data-testid="end-user-session-meta-short" class="sm:hidden">{{ sessionMeta(session, true) }}</span>
-                                                <span data-testid="end-user-session-meta" class="hidden sm:inline">{{ sessionMeta(session) }}</span>
-                                            </p>
+                        <TabsContent value="devices" class="mt-0 space-y-3">
+                            <ListErrorState v-if="tabError" title="绑定设备暂时不可用" :message="tabError" @retry="loadTab('devices', true)" />
+                            <ListLoadingState v-else-if="!devices" />
+                            <template v-else>
+                                <p data-testid="end-user-device-summary" class="truncate text-xs text-muted-foreground">
+                                    <span data-testid="end-user-device-summary-short" class="sm:hidden">{{ deviceSummary(devices.summary, true) }}</span>
+                                    <span data-testid="end-user-device-summary-full" class="hidden sm:inline">{{ deviceSummary(devices.summary) }}</span>
+                                </p>
+                                <ListEmptyState v-if="devices.items.length === 0" :icon="MonitorSmartphone" message="还没有绑定设备" compact />
+                                <Card v-else class="shadow-none border-border/60">
+                                    <CardContent class="divide-y p-0">
+                                        <div v-for="(device, index) in devices.items" :key="device.chain_id" data-testid="end-user-device" class="flex items-center justify-between gap-2 px-4 py-2.5 text-sm">
+                                            <div class="min-w-0 flex-1">
+                                                <div class="flex min-w-0 items-center gap-2">
+                                                    <p class="truncate text-foreground">{{ sessionDeviceLabel(device) }}</p>
+                                                    <!-- A switch into a full quota takes this device's slot first. -->
+                                                    <Badge
+                                                        v-if="index === 0 && devices.summary.quota !== null"
+                                                        data-testid="end-user-device-earliest"
+                                                        variant="outline"
+                                                        class="h-5 shrink-0 border-border/70 text-[10px] text-muted-foreground"
+                                                    >
+                                                        最早绑定
+                                                    </Badge>
+                                                </div>
+                                                <p class="truncate text-xs text-muted-foreground">
+                                                    <span data-testid="end-user-device-meta-short" class="sm:hidden">{{ deviceMeta(device, true) }}</span>
+                                                    <span data-testid="end-user-device-meta" class="hidden sm:inline">{{ deviceMeta(device) }}</span>
+                                                </p>
+                                            </div>
+                                            <div class="flex shrink-0 items-center gap-2">
+                                                <HoverTooltip :content="deviceStatusHint(device)">
+                                                    <Badge data-testid="end-user-device-status" :class="['h-5 border-transparent text-[10px] shadow-none', END_USER_DEVICE_STATUS_CLASSES[device.status]]">
+                                                        {{ END_USER_DEVICE_STATUS_LABELS[device.status] }}
+                                                    </Badge>
+                                                </HoverTooltip>
+                                                <TooltipButton
+                                                    data-testid="end-user-device-unbind"
+                                                    label="解绑这台设备…"
+                                                    variant="ghost"
+                                                    size="icon"
+                                                    class="h-8 w-8 text-muted-foreground hover:text-destructive"
+                                                    @click="unbindTarget = device"
+                                                >
+                                                    <Unlink class="w-4 h-4" />
+                                                </TooltipButton>
+                                            </div>
                                         </div>
-                                        <div class="flex shrink-0 items-center gap-2">
-                                            <HoverTooltip :content="session.status === 'lost' ? lostSessionHint(session) : ''">
-                                                <Badge data-testid="end-user-session-status" :class="['h-5 border-transparent text-[10px] shadow-none', SESSION_STATUS_CLASSES[session.status]]">
-                                                    {{ SESSION_STATUS_LABELS[session.status] }}
-                                                </Badge>
-                                            </HoverTooltip>
-                                            <TooltipButton
-                                                data-testid="end-user-session-disconnect"
-                                                label="断开这台设备…"
-                                                variant="ghost"
-                                                size="icon"
-                                                class="h-8 w-8 text-muted-foreground hover:text-destructive"
-                                                @click="disconnectTarget = session"
-                                            >
-                                                <Unplug class="w-4 h-4" />
-                                            </TooltipButton>
-                                        </div>
-                                    </div>
-                                </CardContent>
-                            </Card>
+                                    </CardContent>
+                                </Card>
+                            </template>
                         </TabsContent>
                     </div>
                 </div>
@@ -426,11 +470,13 @@ const profileRows = computed(() => {
     <!-- The confirm dialogs open after the detail dialog, so they stack on top of it. -->
     <EndUserActions ref="actions" :api-base="portal.apiBase" @changed="onChanged" @erased="emit('erased', $event)" />
 
-    <SessionDisconnectDialog
-        v-if="disconnectTarget"
-        :session-id="disconnectTarget.id"
-        :description="`${sessionDeviceLabel(disconnectTarget)} · ${displayName}`"
-        @close="disconnectTarget = null"
-        @disconnected="onDisconnected"
+    <EndUserDeviceUnbindDialog
+        v-if="unbindTarget"
+        :api-base="portal.apiBase"
+        :user-id="shownId"
+        :chain-id="unbindTarget.chain_id"
+        :description="`${sessionDeviceLabel(unbindTarget)} · ${displayName}`"
+        @close="unbindTarget = null"
+        @unbound="onUnbound"
     />
 </template>

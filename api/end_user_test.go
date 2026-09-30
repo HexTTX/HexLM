@@ -11,6 +11,7 @@ import (
 	"hexlm/database/core"
 	"hexlm/database/models"
 	"hexlm/internal/kit"
+	"hexlm/internal/services"
 	"hexlm/internal/termsession"
 
 	"github.com/gin-gonic/gin"
@@ -34,7 +35,7 @@ func setupEndUserAPITest(t *testing.T) *gorm.DB {
 	require.NoError(t, db.AutoMigrate(
 		&models.App{}, &models.EndUser{}, &models.Credential{}, &models.Entitlement{}, &models.EnforcementRecord{},
 		&models.RedeemCode{}, &models.CoinSpend{}, &models.TimeSpend{}, &models.Order{}, &models.Session{}, &models.LoginLog{}, &models.OperationLog{},
-		&models.Device{}, &models.ReissueCredential{},
+		&models.Device{}, &models.ReissueCredential{}, &models.EditionBase{}, &models.Edition{},
 	))
 	core.DB = db
 	t.Cleanup(func() {
@@ -104,7 +105,7 @@ func TestEndUserAPICreatesListsAndShowsAccounts(t *testing.T) {
 	require.Equal(t, "alice", decodeJSONBody(t, response)["user_name"])
 	require.Equal(t, http.StatusForbidden, callEndUserAPI(t, GetEndUser, http.MethodGet, "/license/users/"+id, id, "someone-else", nil).Code)
 	require.Equal(t, http.StatusNotFound, callEndUserAPI(t, GetEndUser, http.MethodGet, "/license/users/missing", "missing", endUserTestOwner, nil).Code)
-	for _, handler := range []gin.HandlerFunc{GetEndUserRedemptions, GetEndUserEnforcements, GetEndUserSessions} {
+	for _, handler := range []gin.HandlerFunc{GetEndUserRedemptions, GetEndUserEnforcements, GetEndUserDevices} {
 		response := callEndUserAPI(t, handler, http.MethodGet, "/license/users/"+id, id, endUserTestOwner, nil)
 		require.Equal(t, http.StatusOK, response.Code)
 		require.Empty(t, decodeJSONBody(t, response)["items"])
@@ -176,4 +177,56 @@ func TestEndUserAPIExportsAndErases(t *testing.T) {
 	var eraseAudit int64
 	require.NoError(t, db.Model(&models.OperationLog{}).Where("action = ? AND target_id = ?", "erase", id).Count(&eraseAudit).Error)
 	require.EqualValues(t, 1, eraseAudit)
+}
+
+func TestEndUserAPIListsAndUnbindsDevices(t *testing.T) {
+	db := setupEndUserAPITest(t)
+	id := createEndUserThroughAPI(t, map[string]any{"app_id": "end-user-line", "user_name": "gina", "password": "Correct-Horse-9"})
+	var app models.App
+	require.NoError(t, db.Take(&app, "app_id = ?", "end-user-line").Error)
+	now := time.Now()
+	chains := services.NewDeviceChainService(db)
+	first, err := chains.OpenChain(services.OpenChainInput{App: &app, EndUserID: id, DeviceID: "pc-1", Now: now.Add(-time.Hour)})
+	require.NoError(t, err)
+	second, err := chains.OpenChain(services.OpenChainInput{App: &app, EndUserID: id, DeviceID: "pc-2", Now: now})
+	require.NoError(t, err)
+	store := seedTerminalSessions(t)
+	_, err = store.Create(termsession.Session{
+		SessionID: "gina-session", AppID: "end-user-line", EndUserID: id, ChainID: second.Chain.ChainID, IP: "203.0.113.7",
+		CreatedAt: now, LastSeenAt: now, ExpiresAt: now.Add(time.Hour), HardExpiresAt: now.Add(24 * time.Hour),
+	}, 0, now)
+	require.NoError(t, err)
+
+	response := callEndUserAPI(t, GetEndUserDevices, http.MethodGet, "/devices", id, endUserTestOwner, nil)
+	require.Equal(t, http.StatusOK, response.Code)
+	body := decodeJSONBody(t, response)
+	items := body["items"].([]any)
+	require.Len(t, items, 2)
+	require.Equal(t, first.Chain.ChainID, items[0].(map[string]any)["chain_id"], "earliest bound first")
+	require.Equal(t, "offline", items[0].(map[string]any)["status"])
+	require.Equal(t, "online", items[1].(map[string]any)["status"])
+	require.Equal(t, "203.0.113.7", items[1].(map[string]any)["ip"])
+	summary := body["summary"].(map[string]any)
+	require.EqualValues(t, 2, summary["bound"])
+	require.EqualValues(t, 1, summary["quota"], "the line keeps its default of one device")
+	require.EqualValues(t, 0, summary["free_used"])
+	require.EqualValues(t, 2, summary["free_quota"])
+
+	unbind := func(owner, chainID string) *httptest.ResponseRecorder {
+		return invokeJSONHandler(t, UnbindEndUserDevice, http.MethodPost, "/unbind", nil, func(c *gin.Context, _ *http.Request) {
+			c.Set("user_id", owner)
+			c.Params = gin.Params{{Key: "id", Value: id}, {Key: "chain_id", Value: chainID}}
+		})
+	}
+	require.Equal(t, http.StatusForbidden, unbind("someone-else", second.Chain.ChainID).Code)
+	require.Equal(t, http.StatusOK, unbind(endUserTestOwner, second.Chain.ChainID).Code)
+	requireSessionEnded(t, store, "gina-session", termsession.EndDisconnected)
+	require.Equal(t, http.StatusNotFound, unbind(endUserTestOwner, second.Chain.ChainID).Code, "a device is unbound once")
+
+	body = decodeJSONBody(t, callEndUserAPI(t, GetEndUserDevices, http.MethodGet, "/devices", id, endUserTestOwner, nil))
+	require.Len(t, body["items"].([]any), 1)
+	require.EqualValues(t, 0, body["summary"].(map[string]any)["free_used"], "an unbind on the owner's side takes no free switch")
+	var audits int64
+	require.NoError(t, db.Model(&models.OperationLog{}).Where("action = ? AND target_id = ?", "unbind_device", id).Count(&audits).Error)
+	require.EqualValues(t, 1, audits)
 }

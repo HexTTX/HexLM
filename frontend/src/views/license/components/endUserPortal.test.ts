@@ -13,7 +13,7 @@ describe('endUserPortal', () => {
       agent: false, apiBase: '/license/users', create: true, resetPassword: true, reportLostDog: true,
       hold: true, exportData: true, erase: true, cardsPath: '/license/cards',
     })
-    expect(OWNER_END_USER_PORTAL.tabs).toEqual(['profile', 'rights', 'redemptions', 'enforcements', 'sessions'])
+    expect(OWNER_END_USER_PORTAL.tabs).toEqual(['profile', 'rights', 'redemptions', 'enforcements', 'devices'])
     expect(Object.isFrozen(OWNER_END_USER_PORTAL)).toBe(true)
   })
 

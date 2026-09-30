@@ -312,3 +312,58 @@ func TestEndUserProfileNamesTheActiveEdition(t *testing.T) {
 	require.NoError(t, err)
 	require.Nil(t, profile.ActiveEditionName, "a deleted edition has no name to show")
 }
+
+func TestEndUserDevicesSummarizeSlotsAndFreeSwitches(t *testing.T) {
+	db := setupEndUserAdminTestDB(t)
+	require.NoError(t, db.AutoMigrate(&models.EditionBase{}, &models.Edition{}))
+	useSessionStore(t)
+	app := models.App{AppID: "line-1", UserID: "owner", Name: "Line", DeviceQuota: 2}
+	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&app).Error)
+	now := identityTestNow
+	periodStart := FreeSwitchesAt(&app, &models.Entitlement{}, 0, now).PeriodStart
+	lastSwitch := now.Add(-24 * time.Hour)
+	id := endUserFixture(t, db, CreateEndUserInput{Mode: models.EndUserModeAccount, UserName: "erin", Password: "Correct-Horse-9"}, func(e *models.Entitlement) {
+		e.RebindFreeUsed, e.RebindPeriodStart, e.RebindLastAt = 1, &periodStart, &lastSwitch
+	})
+	chains := NewDeviceChainService(db)
+	first, err := chains.OpenChain(OpenChainInput{App: &app, EndUserID: id, DeviceID: "pc-1", Now: now.Add(-2 * time.Hour)})
+	require.NoError(t, err)
+	_, err = chains.OpenChain(OpenChainInput{App: &app, EndUserID: id, DeviceID: "pc-2", Now: now.Add(-time.Hour)})
+	require.NoError(t, err)
+
+	service := NewEndUserAdminService(db)
+	devices, err := service.Devices("line-1", id, now)
+	require.NoError(t, err)
+	require.Len(t, devices.Items, 2)
+	require.Equal(t, first.Chain.ChainID, devices.Items[0].ChainID, "earliest bound first")
+	require.Equal(t, SessionStatusOffline, devices.Items[0].Status, "a bound device without a session is offline")
+	require.Nil(t, devices.Items[0].LastHeartbeatAt)
+	summary := devices.Summary
+	require.Equal(t, 2, summary.Bound)
+	require.Equal(t, 2, *summary.Quota)
+	require.Equal(t, 1, *summary.FreeUsed)
+	require.Equal(t, 2, *summary.FreeQuota)
+	require.NotNil(t, summary.NextFreeAt, "ten days must pass between free switches")
+	require.True(t, summary.NextFreeAt.Equal(lastSwitch.AddDate(0, 0, 10)))
+
+	require.NoError(t, service.UnbindDevice("line-1", id, first.Chain.ChainID, now))
+	require.ErrorIs(t, service.UnbindDevice("line-1", id, first.Chain.ChainID, now), ErrDeviceNotBound)
+	require.ErrorIs(t, service.UnbindDevice("line-2", id, "missing", now), ErrDeviceNotBound)
+	devices, err = service.Devices("line-1", id, now)
+	require.NoError(t, err)
+	require.Len(t, devices.Items, 1)
+	require.Equal(t, 1, *devices.Summary.FreeUsed, "unbinding takes no free switch")
+
+	require.NoError(t, db.Model(&models.App{}).Where("app_id = ?", "line-1").Update("rebind_strategy", RebindStrategyPaid).Error)
+	devices, err = service.Devices("line-1", id, now)
+	require.NoError(t, err)
+	require.NotNil(t, devices.Summary.Quota)
+	require.Nil(t, devices.Summary.FreeUsed, "a line that only sells switches has no free ones to count")
+
+	enterprise := endUserFixture(t, db, CreateEndUserInput{Mode: models.EndUserModeAccount, UserName: "frank", Password: "Correct-Horse-9", OrganizationID: "org-1"}, nil)
+	devices, err = service.Devices("line-1", enterprise, now)
+	require.NoError(t, err)
+	require.Empty(t, devices.Items)
+	require.Nil(t, devices.Summary.Quota, "the device quota does not bind enterprise identities")
+	require.Nil(t, devices.Summary.FreeQuota)
+}

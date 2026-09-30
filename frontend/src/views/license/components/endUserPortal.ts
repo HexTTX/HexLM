@@ -2,7 +2,7 @@ import { computed, type ComputedRef } from 'vue';
 import { useUserStore } from '@/stores/user';
 import type { AgentGrant } from '@/types/agent';
 
-export type EndUserDetailTab = 'profile' | 'rights' | 'redemptions' | 'enforcements' | 'sessions';
+export type EndUserDetailTab = 'profile' | 'rights' | 'redemptions' | 'enforcements' | 'devices';
 
 /**
  * What the user profile page offers where it is mounted: the owner's console or an agent's portal.
@@ -33,7 +33,7 @@ export const OWNER_END_USER_PORTAL: EndUserPortal = Object.freeze<EndUserPortal>
     hold: true,
     exportData: true,
     erase: true,
-    tabs: ['profile', 'rights', 'redemptions', 'enforcements', 'sessions'],
+    tabs: ['profile', 'rights', 'redemptions', 'enforcements', 'devices'],
     cardsPath: '/license/cards',
 });
 
@@ -41,7 +41,7 @@ const AGENT_TABS: readonly EndUserDetailTab[] = ['profile', 'rights', 'redemptio
 
 /**
  * The agent's view: read-only apart from the writes the owner granted. Enforcement records and
- * sessions stay with the owner; redemptions open the batch on the agent's own card page.
+ * bound devices stay with the owner; redemptions open the batch on the agent's own card page.
  */
 export function agentEndUserPortal(grants: readonly string[] = []): EndUserPortal {
     const granted = (grant: AgentGrant) => grants.includes(grant);

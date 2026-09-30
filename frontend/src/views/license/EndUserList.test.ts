@@ -168,7 +168,7 @@ function mockListAndDetail() {
   mockedApiGet.mockImplementation(async (url: string) => {
     if (url === '/license/users') return { data: { items: users.map(item => ({ ...item })), total: users.length } }
     if (url === '/license/users/eu-account-1') return { data: { ...profile } }
-    if (url === '/license/users/eu-account-1/sessions') return { data: { items: [] } }
+    if (url === '/license/users/eu-account-1/devices') return { data: { items: [], summary: { bound: 0, quota: 1, free_used: 0, free_quota: 2, next_free_at: null } } }
     throw new Error(`Unexpected GET ${url}`)
   })
 }
@@ -330,13 +330,13 @@ describe('EndUserList', () => {
     setupStores('app-1')
     mockListAndDetail()
     followNavigation()
-    route.query = { user: 'eu-account-1', tab: 'sessions' }
+    route.query = { user: 'eu-account-1', tab: 'devices' }
     const wrapper = await mountList()
 
     expect(rows(wrapper)).toHaveLength(2)
     expect(wrapper.get('[data-testid="end-user-detail-name"]').text()).toBe('alpha')
-    expect(mockedApiGet).toHaveBeenCalledWith('/license/users/eu-account-1/sessions')
-    expect(wrapper.text()).toContain('没有终端会话')
+    expect(mockedApiGet).toHaveBeenCalledWith('/license/users/eu-account-1/devices')
+    expect(wrapper.text()).toContain('还没有绑定设备')
 
     await wrapper.get('[data-testid="end-user-detail-tab-rights"]').trigger('mousedown', { button: 0 })
     await flushPromises()
@@ -760,7 +760,7 @@ describe('EndUserList', () => {
 
     it('opens the detail from the URL with the agent tabs', async () => {
       setupAgent('app-1')
-      route.query = { user: 'eu-account-1', tab: 'sessions' }
+      route.query = { user: 'eu-account-1', tab: 'devices' }
       mockedApiGet.mockImplementation(async (url: string) => {
         if (url === '/agent/license/users') return { data: { items: users.map(item => ({ ...item })), total: users.length } }
         if (url === '/agent/license/users/eu-account-1') {
@@ -772,7 +772,7 @@ describe('EndUserList', () => {
 
       const labels = wrapper.findAll('[data-testid^="end-user-detail-tab-"]').map(item => item.text().trim())
       expect(labels).toEqual(['基本信息', '权益明细', '兑换记录'])
-      expect(mockedApiGet.mock.calls.map(([url]) => url)).not.toContain('/agent/license/users/eu-account-1/sessions')
+      expect(mockedApiGet.mock.calls.map(([url]) => url)).not.toContain('/agent/license/users/eu-account-1/devices')
     })
   })
 })

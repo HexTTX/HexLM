@@ -39,10 +39,23 @@ async function setup(page: Page) {
       [`/api/v1/license/users/${account.id}/enforcements`]: { items: [
         { record_id: 'e1', action: 'hold', triggered_by_tag: 'manual_hold', occurred_at: '2026-09-11T00:00:00Z', expires_at: null, status: 'released', released_at: '2026-09-12T00:00:00Z' },
       ] },
-      [`/api/v1/license/users/${account.id}/sessions`]: { items: [
-        { id: 's1', device_id: 'dev-1', device_info: 'Windows 11 专业版 · HexClient 3.2', ip: '1.2.3.4', location: '上海 电信', carrier: '', status: 'online', last_heartbeat_at: new Date().toISOString(), expires_at: new Date(Date.now() + 360000).toISOString(), created_at: new Date().toISOString() },
-        { id: 's2', device_id: 'dev-2', device_info: '', ip: '5.6.7.8', location: '', carrier: '', status: 'lost', last_heartbeat_at: '2026-09-20T00:00:00Z', expires_at: '2026-09-20T00:06:00Z', created_at: '2026-09-20T00:00:00Z' },
-      ] },
+      [`/api/v1/license/users/${account.id}/devices`]: {
+        items: [
+          {
+            chain_id: 'c1', device_id: 'dev-1', device_info: 'Windows 11 专业版 · HexClient 3.2', bound_at: '2026-09-01T08:30:00Z', expires_at: '2027-03-01T08:30:00Z', status: 'online',
+            ip: '1.2.3.4', location: '上海 电信', carrier: '', last_heartbeat_at: new Date().toISOString(), session_expires_at: new Date(Date.now() + 360000).toISOString(),
+          },
+          {
+            chain_id: 'c2', device_id: 'dev-2', device_info: '', bound_at: '2026-09-12T08:30:00Z', expires_at: '2026-12-12T08:30:00Z', status: 'lost',
+            ip: '5.6.7.8', location: '', carrier: '', last_heartbeat_at: '2026-09-20T00:00:00Z', session_expires_at: '2026-09-20T00:06:00Z',
+          },
+          {
+            chain_id: 'c3', device_id: 'dev-3', device_info: 'MacBook Pro 14 英寸 · HexClient 3.2', bound_at: '2026-09-25T08:30:00Z', expires_at: '2026-12-25T08:30:00Z', status: 'offline',
+            ip: '', location: '', carrier: '', last_heartbeat_at: null, session_expires_at: null,
+          },
+        ],
+        summary: { bound: 3, quota: 3, free_used: 12, free_quota: 12, next_free_at: '2026-12-08T00:00:00Z' },
+      },
     }
     await route.fulfill({ json: responses[path] ?? {} })
   })
@@ -122,14 +135,14 @@ test('keeps user profile text on one line at phone width', async ({ page }) => {
   await expectNoWrap(page, 'empty filtered')
   listItems = [account, dog]
 
-  for (const tab of ['profile', 'rights', 'redemptions', 'enforcements', 'sessions']) {
+  for (const tab of ['profile', 'rights', 'redemptions', 'enforcements', 'devices']) {
     await page.goto(`/license/users?user=${account.id}&tab=${tab}`)
     await page.getByTestId('end-user-detail-name').waitFor()
     await expectNoWrap(page, `detail ${tab}`)
   }
-  await page.getByTestId('end-user-session-disconnect').first().click()
-  await page.getByTestId('session-disconnect-dialog').waitFor()
-  await expectNoWrap(page, 'disconnect dialog')
+  await page.getByTestId('end-user-device-unbind').first().click()
+  await page.getByTestId('end-user-device-unbind-dialog').waitFor()
+  await expectNoWrap(page, 'unbind dialog')
   await page.keyboard.press('Escape')
 
   await page.goto('/license/users?user=u-missing')

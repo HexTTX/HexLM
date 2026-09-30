@@ -23,9 +23,15 @@ async function mockApi(page: Page) {
       '/api/v1/license/users/e2e-user/redemptions': { items: [
         { id: 'r1', purchase_id: 'e2e-batch', kind: 'trial', redeemed_at: '2026-09-10T00:00:00Z', order_no: 'ORD-E2E-URL-0001', product_name: '试用卡 Days', source: 'trial_issue', grant: { kind: 'time', tier: 'Days', minutes: 1440, permanent: false, coins: 0 } },
       ] },
-      '/api/v1/license/users/e2e-user/sessions': { items: [
-        { id: 's1', device_id: 'dev-1', device_info: 'Windows PC', ip: '1.2.3.4', location: '上海', carrier: '', status: 'online', last_heartbeat_at: '2026-09-27T00:00:00Z', created_at: '2026-09-27T00:00:00Z' },
-      ] },
+      '/api/v1/license/users/e2e-user/devices': {
+        items: [
+          {
+            chain_id: 'c1', device_id: 'dev-1', device_info: 'Windows PC', bound_at: '2026-09-01T00:00:00Z', expires_at: '2026-12-30T00:00:00Z', status: 'online',
+            ip: '1.2.3.4', location: '上海', carrier: '', last_heartbeat_at: '2026-09-27T00:00:00Z', session_expires_at: '2026-09-27T00:06:00Z',
+          },
+        ],
+        summary: { bound: 1, quota: 1, free_used: 0, free_quota: 2, next_free_at: null },
+      },
       '/api/v1/license/cards/e2e-batch': batch,
       '/api/v1/license/cards/e2e-batch/cards': { items: [
         {
@@ -63,9 +69,9 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
     await expect(page).toHaveURL(/\/license\/users\?user=e2e-user&tab=profile$/)
     await expectOpenOn(page, 'profile')
 
-    await detailDialog(page).getByTestId('end-user-detail-tab-sessions').click()
-    await expect(page).toHaveURL(/\/license\/users\?user=e2e-user&tab=sessions$/)
-    await expect(detailDialog(page).getByTestId('end-user-session')).toHaveCount(1)
+    await detailDialog(page).getByTestId('end-user-detail-tab-devices').click()
+    await expect(page).toHaveURL(/\/license\/users\?user=e2e-user&tab=devices$/)
+    await expect(detailDialog(page).getByTestId('end-user-device')).toHaveCount(1)
 
     // Tabs replace the entry, so one back closes the dialog and leaves the list as it was.
     await page.goBack()
@@ -76,7 +82,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
 
     // Forward reopens it where it was.
     await page.goForward()
-    await expectOpenOn(page, 'sessions')
+    await expectOpenOn(page, 'devices')
 
     // Closing from the dialog steps back too, so back afterwards does not reopen it.
     await detailDialog(page).getByTestId('end-user-detail-close').click()
@@ -94,13 +100,13 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
 
   test(`opens a copied link on its tab, survives a refresh and closes in place at ${viewport.width}px`, async ({ page }) => {
     await page.setViewportSize(viewport)
-    await page.goto('/license/users?user=e2e-user&tab=sessions')
-    await expectOpenOn(page, 'sessions')
-    await expect(detailDialog(page).getByTestId('end-user-session')).toHaveCount(1)
+    await page.goto('/license/users?user=e2e-user&tab=devices')
+    await expectOpenOn(page, 'devices')
+    await expect(detailDialog(page).getByTestId('end-user-device')).toHaveCount(1)
     await expect(page.getByTestId('end-user-row')).toHaveCount(2)
 
     await page.reload()
-    await expectOpenOn(page, 'sessions')
+    await expectOpenOn(page, 'devices')
 
     // Nothing before it in the history belongs to the list, so closing drops it from the address.
     await detailDialog(page).getByTestId('end-user-detail-close').click()

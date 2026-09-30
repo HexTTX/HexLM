@@ -161,9 +161,9 @@ function goToPage(target: number) {
     void loadSessions();
 }
 
-// A row leads to the identity's profile, on the tab that lists its sessions.
+// A row leads to the identity's profile, on the tab that lists its bound devices.
 function openUser(session: AdminSession) {
-    void router.push({ path: '/license/users', query: { user: session.user.id, tab: 'sessions' } });
+    void router.push({ path: '/license/users', query: { user: session.user.id, tab: 'devices' } });
 }
 
 const disconnectDescription = computed(() => {

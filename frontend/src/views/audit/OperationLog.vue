@@ -783,6 +783,7 @@ import {
   Copy,
   KeyRound,
   Ban,
+  Unlink,
   Unplug,
 } from 'lucide-vue-next';
 
@@ -1116,6 +1117,7 @@ const getActionIcon = (action: string) => {
     publish: CheckCircle,
     revoke: Ban,
     disconnect: Unplug,
+    unbind_device: Unlink,
     pause: XCircle,
     resume: CheckCircle,
     send: Activity,
@@ -1187,6 +1189,7 @@ const getActionLabel = (action: string) => {
     publish: '发布',
     revoke: '吊销',
     disconnect: '断开设备',
+    unbind_device: '解绑设备',
     pause: '暂停',
     resume: '恢复',
     send: '发送',

@@ -222,18 +222,42 @@ func GetEndUserEnforcements(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"items": items})
 }
 
-// GetEndUserSessions lists the terminal sessions of the identity.
-func GetEndUserSessions(c *gin.Context) {
+// GetEndUserDevices lists the devices the identity has bound, with its slots and free switches.
+func GetEndUserDevices(c *gin.Context) {
 	appID, endUserID, ok := ownedEndUser(c)
 	if !ok {
 		return
 	}
-	items, err := serviceProvider().EndUserAdmin().WithContext(c.Request.Context()).Sessions(appID, endUserID, time.Now())
+	devices, err := serviceProvider().EndUserAdmin().WithContext(c.Request.Context()).Devices(appID, endUserID, time.Now())
 	if err != nil {
 		writeEndUserLoadError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"items": items})
+	c.JSON(http.StatusOK, devices)
+}
+
+// UnbindEndUserDevice switches one device out on the owner's behalf: its chain is revoked, its
+// session ends and the slot frees without using a free switch.
+func UnbindEndUserDevice(c *gin.Context) {
+	appID, endUserID, ok := ownedEndUser(c)
+	if !ok {
+		return
+	}
+	chainID := c.Param("chain_id")
+	err := serviceProvider().EndUserAdmin().WithContext(c.Request.Context()).UnbindDevice(appID, endUserID, chainID, time.Now())
+	if errors.Is(err, services.ErrDeviceNotBound) {
+		c.JSON(http.StatusNotFound, gin.H{"error": "这台设备已经不在绑定列表里"})
+		return
+	}
+	if err != nil {
+		kit.Logger.Error("unbind end user device failed", zap.String("end_user_id", endUserID), zap.Error(err))
+		c.JSON(http.StatusInternalServerError, gin.H{"error": endUserOperationError})
+		return
+	}
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		AppID: appID, Module: endUserAuditModule, Action: "unbind_device", TargetID: endUserID, Detail: "解绑设备",
+	})
+	c.JSON(http.StatusOK, gin.H{"message": "已解绑这台设备"})
 }
 
 type resetEndUserPasswordRequest struct {
