@@ -75,3 +75,25 @@ func TestCheckAdmission(t *testing.T) {
 		t.Fatalf("a pool cap not above both admission caps: warning %q, err %v", warning, err)
 	}
 }
+
+func TestReissueReplayWindowFallsBackOutsideItsBounds(t *testing.T) {
+	preserveConfigGlobals(t)
+	ConfigData = nil
+	if GetTerminalReissueReplayWindow() != time.Minute {
+		t.Fatal("default without a configuration")
+	}
+	ConfigData = DefaultConfig()
+	if GetTerminalReissueReplayWindow() != time.Minute {
+		t.Fatal("the default configuration differs from the built-in default")
+	}
+	ConfigData.TerminalSession.ReissueReplaySeconds = 90
+	if GetTerminalReissueReplayWindow() != 90*time.Second {
+		t.Fatal("configured window is not used")
+	}
+	for _, invalid := range []int{0, 4, 3601} {
+		ConfigData.TerminalSession.ReissueReplaySeconds = invalid
+		if GetTerminalReissueReplayWindow() != time.Minute {
+			t.Fatalf("window %d does not fall back", invalid)
+		}
+	}
+}

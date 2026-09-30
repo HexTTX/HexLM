@@ -13,7 +13,8 @@ import (
 // configuration has loaded, because the bootstrap caps are read once; the session store, cache
 // and rate limiter still resolve at each request.
 var termFrameServer = sync.OnceValue(func() *termserver.Server {
-	return termserver.New(termserver.Options{FirstAuth: termauth.NewFirstAuth(termauth.Options{})})
+	bootstrap := termauth.New(termauth.Options{})
+	return termserver.New(termserver.Options{FirstAuth: bootstrap.FirstAuth(), Reissue: bootstrap.Reissue()})
 })
 
 // TermFrame serves POST /term, the one entry of the terminal protocol. Anything that can be

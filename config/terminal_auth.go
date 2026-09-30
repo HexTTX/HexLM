@@ -139,6 +139,23 @@ func GetPasswordBackoff() PasswordBackoff {
 	return backoff
 }
 
+// Session rebuild replay window bounds, in seconds.
+const (
+	DefaultTerminalReissueReplaySeconds = 60
+	minTerminalReissueReplaySeconds     = 5
+	maxTerminalReissueReplaySeconds     = 3600
+)
+
+// GetTerminalReissueReplayWindow returns how long a resent session rebuild is answered with its
+// first response. Past it, the reused key counts as stolen.
+func GetTerminalReissueReplayWindow() time.Duration {
+	seconds := DefaultTerminalReissueReplaySeconds
+	if ConfigData != nil {
+		seconds = boundedInt(ConfigData.TerminalSession.ReissueReplaySeconds, DefaultTerminalReissueReplaySeconds, minTerminalReissueReplaySeconds, maxTerminalReissueReplaySeconds)
+	}
+	return time.Duration(seconds) * time.Second
+}
+
 // GetTerminalBootWindow returns how far a first authentication timestamp may be from the server
 // clock, either way. It is also how long a passed inner nonce is remembered.
 func GetTerminalBootWindow() time.Duration {

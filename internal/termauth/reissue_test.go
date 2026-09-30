@@ -1,0 +1,199 @@
+package termauth_test
+
+import (
+	"bytes"
+	"context"
+	"net/http"
+	"testing"
+	"time"
+
+	"hexlm/database/models"
+	"hexlm/internal/services"
+	"hexlm/internal/termclient"
+	"hexlm/internal/termsession"
+	termv1 "hexlm/proto/hexlm/term/v1"
+
+	"github.com/stretchr/testify/require"
+)
+
+func (h *harness) sendReissue(req *termclient.Reissue) (*termclient.Result, *termclient.Bootstrap) {
+	h.t.Helper()
+	status, frame := h.server.Serve(context.Background(), source, bytes.NewReader(req.Frame))
+	require.Equal(h.t, http.StatusOK, status)
+	result, boot, err := req.Read(frame)
+	require.NoError(h.t, err)
+	return result, boot
+}
+
+func (h *harness) rebuild(boot *termclient.Bootstrap) (*termclient.Result, *termclient.Bootstrap) {
+	h.t.Helper()
+	req, err := termclient.NewReissue(h.wireVersion(), boot.ReissueKeyID, boot.ReissueKey, h.now)
+	require.NoError(h.t, err)
+	return h.sendReissue(req)
+}
+
+func (h *harness) chainOf(sessionID string) models.ReissueCredential {
+	h.t.Helper()
+	var chain models.ReissueCredential
+	require.NoError(h.t, h.db.Joins("JOIN devices ON devices.device_id = reissue_credentials.device_id").
+		Where("reissue_credentials.chain_id = ?", h.sessionChain(sessionID)).Take(&chain).Error)
+	return chain
+}
+
+func (h *harness) sessionChain(sessionID string) string {
+	h.t.Helper()
+	for _, session := range h.store.List(termsession.Match{}, h.now) {
+		if session.SessionID == sessionID {
+			return session.ChainID
+		}
+	}
+	h.t.Fatalf("no live session %s", sessionID)
+	return ""
+}
+
+func TestReissueTurnsTheKeyOverOnTheSameChain(t *testing.T) {
+	h := newHarness(t, nil)
+	alice := h.createAccount("alice")
+	first := h.mustSignIn(accountIdentity("alice", password, "pc-1"))
+	firstSession, err := h.store.Get(first.Session.ID, h.now)
+	require.NoError(t, err)
+
+	h.now = h.now.Add(10 * time.Minute)
+	result, second := h.rebuild(first)
+	require.Equal(t, termv1.Status_STATUS_SUCCESS, result.Status, "reject %v", result.Reject)
+	require.NotEqual(t, first.Session.ID, second.Session.ID)
+	require.NotEqual(t, first.ReissueKeyID, second.ReissueKeyID)
+	require.NotEqual(t, first.ReissueKey, second.ReissueKey)
+	require.NotNil(t, second.Rights)
+
+	session, err := h.store.Get(second.Session.ID, h.now)
+	require.NoError(t, err)
+	require.Equal(t, firstSession.ChainID, session.ChainID, "a rebuild stays on its chain")
+	require.True(t, session.HardExpiresAt.Equal(firstSession.HardExpiresAt), "and keeps its hard end")
+	require.Equal(t, alice.EndUser.EndUserID, session.EndUserID)
+	chain := h.chainOf(second.Session.ID)
+	require.EqualValues(t, 2, chain.Generation)
+	require.Equal(t, second.ReissueKeyID, chain.ReissueKeyID)
+
+	_, err = h.store.Get(first.Session.ID, h.now)
+	require.ErrorIs(t, err, termsession.ErrNotFound, "the chain's old session is replaced")
+	require.Equal(t, termv1.Status_STATUS_SUCCESS, h.heartbeat(second.Session))
+	var endUser models.EndUser
+	require.NoError(t, h.db.Take(&endUser, "end_user_id = ?", alice.EndUser.EndUserID).Error)
+	require.True(t, endUser.LastSeenAt.Equal(h.now))
+	require.Len(t, h.loginLogs(), 1, "a rebuild is not a sign-in")
+
+	h.now = h.now.Add(time.Minute)
+	result, third := h.rebuild(second)
+	require.Equal(t, termv1.Status_STATUS_SUCCESS, result.Status, "the new key rebuilds in turn")
+	require.EqualValues(t, 3, h.chainOf(third.Session.ID).Generation)
+}
+
+func TestResentReissueGetsTheFirstAnswerWithinTheWindow(t *testing.T) {
+	h := newHarness(t, nil)
+	h.createAccount("alice")
+	first := h.mustSignIn(accountIdentity("alice", password, "pc-1"))
+	req, err := termclient.NewReissue(h.wireVersion(), first.ReissueKeyID, first.ReissueKey, h.now)
+	require.NoError(t, err)
+	result, second := h.sendReissue(req)
+	require.Equal(t, termv1.Status_STATUS_SUCCESS, result.Status)
+
+	// The answer was lost; the terminal sends the very same frame again a little later.
+	h.now = h.now.Add(20 * time.Second)
+	again, resent := h.sendReissue(req)
+	require.Equal(t, termv1.Status_STATUS_SUCCESS, again.Status)
+	require.Equal(t, second.Session.ID, resent.Session.ID, "the first answer, not a second rotation")
+	require.Equal(t, second.ReissueKeyID, resent.ReissueKeyID)
+	require.Equal(t, result.SrvTime, again.SrvTime, "with the time its signature covers")
+
+	// Another frame with the used key inside the window is no proof of theft.
+	other, err := termclient.NewReissue(h.wireVersion(), first.ReissueKeyID, first.ReissueKey, h.now)
+	require.NoError(t, err)
+	result, _ = h.sendReissue(other)
+	require.Equal(t, termv1.Status_STATUS_REISSUE_KEY_INVALID, result.Status)
+	require.Equal(t, termv1.Status_STATUS_SUCCESS, h.heartbeat(second.Session), "the chain carries on")
+	require.Nil(t, h.chainOf(second.Session.ID).RevokedAt)
+}
+
+func TestAUsedKeyBackAfterTheWindowEndsTheChain(t *testing.T) {
+	h := newHarness(t, nil)
+	h.createAccount("alice")
+	first := h.mustSignIn(accountIdentity("alice", password, "pc-1"))
+	result, second := h.rebuild(first)
+	require.Equal(t, termv1.Status_STATUS_SUCCESS, result.Status)
+	chainID := h.sessionChain(second.Session.ID)
+
+	// A made-up frame naming the used key without holding it burns nothing.
+	forged, err := termclient.NewReissue(h.wireVersion(), first.ReissueKeyID, bytes.Repeat([]byte{9}, 32), h.now)
+	require.NoError(t, err)
+	result, _ = h.sendReissue(forged)
+	require.Equal(t, termv1.Status_STATUS_REISSUE_KEY_INVALID, result.Status)
+	require.Equal(t, termv1.Status_STATUS_SUCCESS, h.heartbeat(second.Session))
+
+	// The window runs out; then the old key shows up again, proven: it was copied.
+	h.now = h.now.Add(2 * time.Minute)
+	h.cache.forget("term:reissue:answer:")
+	result, _ = h.rebuild(first)
+	require.Equal(t, termv1.Status_STATUS_REISSUE_KEY_INVALID, result.Status)
+	var chain models.ReissueCredential
+	require.NoError(t, h.db.Take(&chain, "chain_id = ?", chainID).Error)
+	require.NotNil(t, chain.RevokedAt, "the copied chain is revoked")
+	require.Equal(t, termv1.Status_STATUS_SESSION_EXPIRED, h.heartbeat(second.Session), "its session ends with it")
+	result, _ = h.rebuild(second)
+	require.Equal(t, termv1.Status_STATUS_REISSUE_KEY_INVALID, result.Status, "the current key is gone too")
+}
+
+func TestReissueNeedsTheKeyItNames(t *testing.T) {
+	h := newHarness(t, nil)
+	h.createAccount("alice")
+	boot := h.mustSignIn(accountIdentity("alice", password, "pc-1"))
+
+	unknown, err := termclient.NewReissue(h.wireVersion(), "no-such-key", boot.ReissueKey, h.now)
+	require.NoError(t, err)
+	result, _ := h.sendReissue(unknown)
+	require.Equal(t, termv1.Status_STATUS_REISSUE_KEY_INVALID, result.Status)
+
+	wrongKey, err := termclient.NewReissue(h.wireVersion(), boot.ReissueKeyID, bytes.Repeat([]byte{7}, 32), h.now)
+	require.NoError(t, err)
+	result, _ = h.sendReissue(wrongKey)
+	require.Equal(t, termv1.Status_STATUS_VERIFY_FAILED, result.Status)
+
+	// While the key is being turned over, a second frame with it waits instead of racing.
+	h.cache.values["term:reissue:claim:"+boot.ReissueKeyID] = "1"
+	result, _ = h.rebuild(boot)
+	require.Equal(t, termv1.Status_STATUS_TEMPORARILY_UNAVAILABLE, result.Status)
+	require.NotZero(t, result.Reject.GetRetryAfter())
+	delete(h.cache.values, "term:reissue:claim:"+boot.ReissueKeyID)
+	result, _ = h.rebuild(boot)
+	require.Equal(t, termv1.Status_STATUS_SUCCESS, result.Status)
+}
+
+func TestReissueIsRefusedLikeASignIn(t *testing.T) {
+	h := newHarness(t, nil)
+	alice := h.createAccount("alice")
+	boot := h.mustSignIn(accountIdentity("alice", password, "pc-1"))
+	chainID := h.sessionChain(boot.Session.ID)
+
+	holds := services.NewEnforcementService(h.db)
+	_, err := holds.Hold(lineID, alice.EndUser.EndUserID, h.now)
+	require.NoError(t, err)
+	result, _ := h.rebuild(boot)
+	require.Equal(t, termv1.Status_STATUS_MANUAL_HOLD_FROZEN, result.Status, "a hold blocks rebuilds too")
+	require.NoError(t, holds.Release(lineID, alice.EndUser.EndUserID, h.now))
+
+	require.NoError(t, h.db.Model(&models.App{}).Where("app_id = ?", lineID).Update("status", "inactive").Error)
+	result, _ = h.rebuild(boot)
+	require.Equal(t, termv1.Status_STATUS_TENANT_GATE_CLOSED, result.Status)
+	require.NoError(t, h.db.Model(&models.App{}).Where("app_id = ?", lineID).Update("status", models.AppStatusActive).Error)
+
+	// A disconnected device lost its chain: the terminal has to sign in again.
+	require.NoError(t, services.NewDeviceChainService(h.db).RevokeChain(chainID, h.now))
+	result, _ = h.rebuild(boot)
+	require.Equal(t, termv1.Status_STATUS_REISSUE_KEY_INVALID, result.Status)
+
+	fresh := h.mustSignIn(accountIdentity("alice", password, "pc-1"))
+	_, _, err = services.NewVersionService(h.db).RevokeVersion(h.version.VersionID, h.now)
+	require.NoError(t, err)
+	result, _ = h.rebuild(fresh)
+	require.Equal(t, termv1.Status_STATUS_VERSION_REVOKED, result.Status)
+}

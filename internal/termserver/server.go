@@ -48,6 +48,9 @@ type Outcome struct {
 	Status termv1.Status
 	Result []byte
 	Reject *termv1.RejectPayload
+	// SrvTime, when set, replaces the time in a bootstrap response header: a replayed answer
+	// must carry the time its signature covers.
+	SrvTime time.Time
 }
 
 // DailyRequest is a daily request that passed every pipeline check.
@@ -265,7 +268,11 @@ func (s *Server) boot(x *exchange, handler BootHandler) []byte {
 	default:
 		return x.reject(outcome.Status, outcome.Reject)
 	}
-	header := termwire.ResponseHeader{NonceEcho: x.req.Header.Nonce, SrvTime: UnixMilli(x.now)}
+	srvTime := x.now
+	if !outcome.SrvTime.IsZero() {
+		srvTime = outcome.SrvTime
+	}
+	header := termwire.ResponseHeader{NonceEcho: x.req.Header.Nonce, SrvTime: UnixMilli(srvTime)}
 	return termwire.EncodeResponse(&header, outcome.Result)
 }
 

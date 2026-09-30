@@ -36,32 +36,65 @@ const (
 func TestMain(m *testing.M) {
 	_ = kit.InitLogger("", "error", false)
 	kittest.InstallServerSecrets()
+	// Device chains remember turned-over keys in the process-wide cache, as they do in production.
+	kit.SetGlobalCacheManager(kit.NewCacheManager(kit.NewMemoryCache(), nil))
 	config.ConfigData = config.DefaultConfig()
 	// Fast password hashing keeps the suite quick; the cost is not what is under test.
 	config.ConfigData.Password.KdfMemory, config.ConfigData.Password.KdfTime = 8, 1
 	os.Exit(m.Run())
 }
 
-type memoryClaims struct {
-	mu   sync.Mutex
-	keys map[string]bool
+// memoryCache keeps strings only, which is all the bootstrap paths store. Expiry is up to the
+// test, which drops entries to act out a window running out.
+type memoryCache struct {
+	mu     sync.Mutex
+	values map[string]string
 }
 
-func (c *memoryClaims) SetNX(_ context.Context, key string, _ any, _ time.Duration) (bool, error) {
+func (c *memoryCache) SetNX(_ context.Context, key string, value any, _ time.Duration) (bool, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.keys[key] {
+	if _, ok := c.values[key]; ok {
 		return false, nil
 	}
-	c.keys[key] = true
+	c.values[key] = value.(string)
 	return true, nil
 }
 
-func (c *memoryClaims) Delete(_ context.Context, key string) error {
+func (c *memoryCache) Set(_ context.Context, key string, value any, _ time.Duration) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	delete(c.keys, key)
+	c.values[key] = value.(string)
 	return nil
+}
+
+func (c *memoryCache) Get(_ context.Context, key string, dest any) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	value, ok := c.values[key]
+	if !ok {
+		return kit.ErrCacheMiss
+	}
+	*dest.(*string) = value
+	return nil
+}
+
+func (c *memoryCache) Delete(_ context.Context, key string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	delete(c.values, key)
+	return nil
+}
+
+// forget drops every entry whose key starts with prefix.
+func (c *memoryCache) forget(prefix string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for key := range c.values {
+		if strings.HasPrefix(key, prefix) {
+			delete(c.values, key)
+		}
+	}
 }
 
 type allowAll struct{}
@@ -78,6 +111,7 @@ type harness struct {
 	version *models.Version
 	slept   []time.Duration
 	backoff config.PasswordBackoff
+	cache   *memoryCache
 }
 
 func newHarness(t *testing.T, configure func(*harness)) *harness {
@@ -115,8 +149,9 @@ func newHarness(t *testing.T, configure func(*harness)) *harness {
 		AdmitCapAccount: 4, AdmitCapLookup: 4, TrialAdmit: 2, Argon2Pool: 2, PoolCap: 8, PerLine: 8,
 		RetryBase: 2 * time.Second, JitterCap: 3 * time.Second,
 	}
-	firstAuth := termauth.NewFirstAuth(termauth.Options{
-		DB: db, Store: h.store, Claims: &memoryClaims{keys: map[string]bool{}},
+	h.cache = &memoryCache{values: map[string]string{}}
+	bootstrap := termauth.New(termauth.Options{
+		DB: db, Store: h.store, Cache: h.cache,
 		Admission: &admission, Backoff: &h.backoff,
 		// The clock stands still, so every unknown name waits out the whole floor.
 		Clock: func() time.Time { return h.now },
@@ -129,7 +164,8 @@ func newHarness(t *testing.T, configure func(*harness)) *harness {
 			limits.SrcGateThreshold = 1000
 			return limits
 		},
-		FirstAuth: firstAuth,
+		FirstAuth: bootstrap.FirstAuth(),
+		Reissue:   bootstrap.Reissue(),
 	})
 	return h
 }

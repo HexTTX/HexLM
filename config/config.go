@@ -291,6 +291,9 @@ type TerminalSessionConfig struct {
 	// TTLJitterPercent spreads session, chain and hard expiries by a random 0 to N percent, so
 	// sessions opened together after a cold start do not fall due together. 0 uses the default.
 	TTLJitterPercent int `yaml:"ttl_jitter_percent"`
+	// ReissueReplaySeconds is how long a resent session rebuild gets the first answer again
+	// instead of being judged a stolen key. 0 uses the default.
+	ReissueReplaySeconds int `yaml:"reissue_replay_seconds"`
 }
 
 // AdminConfig 管理员初始配置（首次安装时使用）
@@ -884,10 +887,11 @@ func DefaultConfig() *Config {
 			RedeemTTLPaidDays: DefaultRedeemTTLPaidDays, RedeemTTLTrialDays: DefaultRedeemTTLTrialDays,
 		},
 		TerminalSession: TerminalSessionConfig{
-			HeartbeatInterval: DefaultTerminalHeartbeatIntervalSeconds,
-			SessionTTL:        DefaultTerminalSessionTTLSeconds,
-			ReissueTTL:        DefaultTerminalReissueTTLSeconds,
-			TTLJitterPercent:  DefaultTerminalTTLJitterPercent,
+			HeartbeatInterval:    DefaultTerminalHeartbeatIntervalSeconds,
+			SessionTTL:           DefaultTerminalSessionTTLSeconds,
+			ReissueTTL:           DefaultTerminalReissueTTLSeconds,
+			TTLJitterPercent:     DefaultTerminalTTLJitterPercent,
+			ReissueReplaySeconds: DefaultTerminalReissueReplaySeconds,
 		},
 		TerminalProtocol: TerminalProtocolConfig{
 			SourcePerMinute:     DefaultTerminalRatePerMinute,

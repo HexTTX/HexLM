@@ -153,6 +153,8 @@ terminal_session:
     reissue_ttl: 2592000
     # 会话、设备链与绝对上限到期时刻的随机偏移上限（百分比），避免冷启动后集中到期
     ttl_jitter_percent: 10
+    # 会话重建原样重发时，多少秒内回放第一次的结果；过了这个时间旧钥匙再出现就按被盗处理
+    reissue_replay_seconds: 60
 # 终端帧校验管线；各项缺省或越界取默认值
 terminal_protocol:
     # 每个来源地址的令牌桶（验签之前）：每分钟补多少、最多攒多少

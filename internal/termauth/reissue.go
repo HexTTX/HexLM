@@ -1,0 +1,224 @@
+package termauth
+
+import (
+	"bytes"
+	"context"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"time"
+
+	"hexlm/config"
+	"hexlm/internal/kit"
+	"hexlm/internal/services"
+	"hexlm/internal/termcrypto"
+	"hexlm/internal/termserver"
+	"hexlm/internal/termsession"
+	"hexlm/internal/termwire"
+	termv1 "hexlm/proto/hexlm/term/v1"
+
+	"go.uber.org/zap"
+	"google.golang.org/protobuf/proto"
+)
+
+const (
+	reissueClaimPrefix  = "term:reissue:claim:"
+	reissueAnswerPrefix = "term:reissue:answer:"
+)
+
+// reissueAnswer is the first answer to a session rebuild, kept for the replay window so a resend
+// of the same frame gets it again.
+type reissueAnswer struct {
+	// Nonce is the hex header nonce of the frame it answered.
+	Nonce string `json:"nonce"`
+	// SrvTime is the response time in Unix milliseconds; the signature covers it.
+	SrvTime int64  `json:"srv_time"`
+	Payload []byte `json:"payload"`
+}
+
+// reissue answers session rebuild frames. The frame proves the chain's current reissue key by
+// the nonce sealed under it; the key is then turned over and a new session opened on the same
+// chain, keeping its hard end. A key that was already turned over comes back in one of two ways:
+// the same frame resent within the replay window gets the first answer again, and anything else
+// holding it later proves it was copied, which ends the chain.
+type reissue struct {
+	*Bootstrap
+}
+
+// Boot implements termserver.BootHandler.
+func (r reissue) Boot(ctx context.Context, req *termserver.BootRequest) termserver.Outcome {
+	var body termv1.ReissueReq
+	if err := proto.Unmarshal(req.Request.Payload, &body); err != nil || body.GetSoftwareId() == "" ||
+		body.GetVersionId() == "" || body.GetReissueKeyId() == "" || len(body.GetNonceCipher()) == 0 {
+		return reject(termv1.Status_STATUS_FRAME_MALFORMED)
+	}
+	app, version, refused := r.line(body.GetSoftwareId(), body.GetVersionId())
+	if refused != nil {
+		return *refused
+	}
+	release, ok := r.admission.enterPool(app.AppID)
+	if !ok {
+		return retryAt(termv1.Status_STATUS_BOOTSTRAP_ADMIT_FULL, r.admission.retryAt(req.Now, false))
+	}
+	defer release()
+	aad, err := termwire.BootAAD(req.Request.Header.SignedBytes(), body.GetSoftwareId(), body.GetVersionId())
+	if err != nil {
+		return reject(termv1.Status_STATUS_FRAME_MALFORMED)
+	}
+	cache := r.cache()
+	if cache == nil {
+		return retryAt(termv1.Status_STATUS_TEMPORARILY_UNAVAILABLE, r.admission.retryAt(req.Now, false))
+	}
+
+	chains := services.NewDeviceChainService(r.opts.DB).WithContext(ctx)
+	chain, key, err := chains.FindByKeyID(body.GetReissueKeyId(), req.Now)
+	var stale *services.StaleReissueKeyError
+	switch {
+	case errors.As(err, &stale):
+		return r.usedKey(ctx, cache, req, stale, aad, &body)
+	case errors.Is(err, services.ErrReissueKeyUnknown), errors.Is(err, services.ErrChainGone):
+		// Revoked, expired, disconnected, or never issued: the terminal authenticates again.
+		return reject(termv1.Status_STATUS_REISSUE_KEY_INVALID)
+	case err != nil:
+		return internalError("session rebuild could not find its chain", err)
+	}
+	if chain.AppID != app.AppID {
+		return reject(termv1.Status_STATUS_REISSUE_KEY_INVALID)
+	}
+	if !holdsKey(key, aad, &body, req) {
+		return reject(termv1.Status_STATUS_VERIFY_FAILED)
+	}
+
+	claimKey := reissueClaimPrefix + body.GetReissueKeyId()
+	claimed, err := cache.SetNX(ctx, claimKey, "1", bootClaimTTL)
+	if err != nil || !claimed {
+		// The same key is being turned over right now; a resend is answered once that ends.
+		return retryAt(termv1.Status_STATUS_TEMPORARILY_UNAVAILABLE, r.admission.retryAt(req.Now, false))
+	}
+	defer func() { _ = cache.Delete(context.WithoutCancel(ctx), claimKey) }()
+
+	release, ok = r.admission.lookup.enter()
+	if !ok {
+		return retryAt(termv1.Status_STATUS_BOOTSTRAP_ADMIT_FULL, r.admission.retryAt(req.Now, false))
+	}
+	defer release()
+	identity, err := services.NewIdentityService(r.opts.DB).WithContext(ctx).Get(app.AppID, chain.EndUserID)
+	if errors.Is(err, services.ErrEndUserNotFound) {
+		return reject(termv1.Status_STATUS_REISSUE_KEY_INVALID)
+	}
+	if err != nil {
+		return internalError("session rebuild could not load the identity", err)
+	}
+	if identity.Entitlement.TrialGrant {
+		releaseTrial, ok := r.admission.trial.enter()
+		if !ok {
+			return retryAt(termv1.Status_STATUS_BOOTSTRAP_ADMIT_FULL, r.admission.retryAt(req.Now, true))
+		}
+		defer releaseTrial()
+	}
+	hold, err := services.NewEnforcementService(r.opts.DB).WithContext(ctx).ActiveHold(app.AppID, chain.EndUserID)
+	if err != nil {
+		return internalError("session rebuild could not read holds", err)
+	}
+	if hold != nil {
+		return reject(termv1.Status_STATUS_MANUAL_HOLD_FROZEN)
+	}
+	keys, err := services.OpenVersionKeys(version)
+	if err != nil {
+		return internalError("session rebuild could not open a version key", err, zap.String("version_id", version.VersionID))
+	}
+	rights, err := services.NewLinePolicyService(r.opts.DB).TerminalRightsFor(app, identity, req.Now)
+	if err != nil {
+		return internalError("session rebuild could not work out the rights", err)
+	}
+
+	// Everything that can refuse has run: turning the key over is the point of no return.
+	issued, err := chains.RotateChain(chain.ChainID, chain.Generation, req.Now)
+	if errors.Is(err, services.ErrChainMoved) || errors.Is(err, services.ErrChainGone) {
+		return reject(termv1.Status_STATUS_REISSUE_KEY_INVALID)
+	}
+	if err != nil {
+		return internalError("session rebuild could not turn the key over", err)
+	}
+	session, err := newSession(app, version, chain.EndUserID, issued.Chain, req.Source, req.Now)
+	if err != nil {
+		return internalError("session rebuild could not make session keys", err)
+	}
+	// Creating the session replaces the one this chain had.
+	if _, err := r.store().Create(session, sessionQuota(app, rights), req.Now); err != nil {
+		return internalError("session rebuild could not store the session", err)
+	}
+	signedHeader := responseHeader(req, req.Now)
+	plain, err := envelopePlain(session, issued, rights, identity)
+	if err != nil {
+		return internalError("session rebuild could not build its envelope", err)
+	}
+	// The new chain material is sealed under the old key, never under the new session keys.
+	envelope, err := termcrypto.SealReissueEnvelope(key, signedHeader, plain)
+	if err != nil {
+		return internalError("session rebuild could not seal its envelope", err)
+	}
+	payload, err := signedResponse(keys, signedHeader, envelope)
+	if err != nil {
+		return internalError("session rebuild could not sign its response", err)
+	}
+	r.remember(ctx, cache, body.GetReissueKeyId(), req, payload)
+	if err := services.NewIdentityService(r.opts.DB).WithContext(ctx).TouchLastSeen(app.AppID, chain.EndUserID, req.Now); err != nil && kit.Logger != nil {
+		kit.Logger.Warn("session rebuild could not record the last rebuild", zap.Error(err))
+	}
+	return termserver.Outcome{Result: payload}
+}
+
+// holdsKey reports whether the frame's sealed nonce opens under key and matches the header
+// nonce, which proves the sender holds the key for this very frame.
+func holdsKey(key, aad []byte, body *termv1.ReissueReq, req *termserver.BootRequest) bool {
+	opened, err := termcrypto.OpenReissueNonce(key, aad, body.GetNonceCipher())
+	return err == nil && bytes.Equal(opened, req.Request.Header.Nonce[:])
+}
+
+// remember keeps the answer for the replay window. Losing it only means a resend is treated as
+// a key used twice.
+func (r reissue) remember(ctx context.Context, cache Cache, keyID string, req *termserver.BootRequest, payload []byte) {
+	nonce := req.Request.Header.Nonce
+	answer, err := json.Marshal(reissueAnswer{Nonce: hex.EncodeToString(nonce[:]), SrvTime: req.Now.UnixMilli(), Payload: payload})
+	if err == nil {
+		err = cache.Set(ctx, reissueAnswerPrefix+keyID, string(answer), config.GetTerminalReissueReplayWindow())
+	}
+	if err != nil && kit.Logger != nil {
+		kit.Logger.Warn("session rebuild could not keep its answer for resends", zap.Error(err))
+	}
+}
+
+// usedKey answers a frame holding a key its chain already turned over. Holding it has to be
+// proven first: a key ID is no secret, and naming one must never end someone else's chain.
+func (r reissue) usedKey(ctx context.Context, cache Cache, req *termserver.BootRequest, stale *services.StaleReissueKeyError, aad []byte, body *termv1.ReissueReq) termserver.Outcome {
+	if !holdsKey(stale.Key, aad, body, req) {
+		return reject(termv1.Status_STATUS_REISSUE_KEY_INVALID)
+	}
+	var stored string
+	err := cache.Get(ctx, reissueAnswerPrefix+body.GetReissueKeyId(), &stored)
+	switch {
+	case err == nil:
+		var answer reissueAnswer
+		nonce := req.Request.Header.Nonce
+		if json.Unmarshal([]byte(stored), &answer) == nil && answer.Nonce == hex.EncodeToString(nonce[:]) {
+			return termserver.Outcome{Result: answer.Payload, SrvTime: time.UnixMilli(answer.SrvTime)}
+		}
+		// Another frame with a key used moments ago: inside the window that is no proof of
+		// theft, but there is no answer to give it either.
+		return reject(termv1.Status_STATUS_REISSUE_KEY_INVALID)
+	case !kit.IsCacheMiss(err):
+		return retryAt(termv1.Status_STATUS_TEMPORARILY_UNAVAILABLE, r.admission.retryAt(req.Now, false))
+	}
+	// Past the window a turned-over key came back and its holder proved it: it was copied. The
+	// chain ends, and so does the session built on it; both sides authenticate again.
+	if err := services.NewDeviceChainService(r.opts.DB).WithContext(ctx).RevokeChain(stale.ChainID, req.Now); err != nil {
+		return internalError("session rebuild could not revoke a copied chain", err)
+	}
+	r.store().End(termsession.Match{ChainID: stale.ChainID}, termsession.EndInvalidated, req.Now)
+	if kit.Logger != nil {
+		kit.Logger.Warn("reissue key reused outside the replay window; chain revoked",
+			zap.String("chain_id", stale.ChainID), zap.Int64("generation", stale.Generation), zap.String("source", req.Source))
+	}
+	return reject(termv1.Status_STATUS_REISSUE_KEY_INVALID)
+}

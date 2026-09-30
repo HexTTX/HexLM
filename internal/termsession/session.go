@@ -53,8 +53,9 @@ const (
 	EndHeld EndReason = "held"
 	// EndGateClosed is a session whose line stopped serving terminals.
 	EndGateClosed EndReason = "gate_closed"
-	// EndInvalidated is a session the frame pipeline gave up on, such as after a sequence number
-	// came back with another nonce; the terminal rebuilds it under a new key.
+	// EndInvalidated is a session the protocol gave up on: a sequence number came back with another
+	// nonce, or a turned-over reissue key of its chain was used again, which revokes the chain. The
+	// terminal rebuilds the session, or signs in again when the chain is gone.
 	EndInvalidated EndReason = "invalidated"
 )
 

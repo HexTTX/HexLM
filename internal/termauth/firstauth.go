@@ -1,5 +1,3 @@
-// Package termauth answers the bootstrap paths of the terminal protocol. First authentication
-// proves an identity with a credential and opens a device chain and a session for it.
 package termauth
 
 import (
@@ -12,7 +10,6 @@ import (
 	"errors"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"hexlm/config"
 	"hexlm/database/models"
@@ -24,10 +21,8 @@ import (
 	"hexlm/internal/termwire"
 	termv1 "hexlm/proto/hexlm/term/v1"
 
-	"github.com/google/uuid"
 	"go.uber.org/zap"
 	"google.golang.org/protobuf/proto"
-	"gorm.io/gorm"
 )
 
 // bootClaimTTL bounds how long an in-flight mark outlives a process that died mid-bootstrap.
@@ -39,85 +34,17 @@ const (
 	loginModeCard    = "card"
 )
 
-// Claims keeps the in-flight marks that stop one frame from being worked on twice at once.
-type Claims interface {
-	SetNX(ctx context.Context, key string, value any, expiration time.Duration) (bool, error)
-	Delete(ctx context.Context, key string) error
-}
-
-// Options wires a FirstAuth. Zero values take the configuration and the process-wide stores; the
-// limits are read once, when the handler is built.
-type Options struct {
-	DB        *gorm.DB
-	Store     termsession.Store
-	Claims    Claims
-	Admission *config.AdmissionLimits
-	Backoff   *config.PasswordBackoff
-	// Clock measures how long a request has taken, for the miss floor; Sleep waits it out.
-	Clock func() time.Time
-	Sleep func(ctx context.Context, d time.Duration)
-}
-
-// FirstAuth answers first authentication frames: version check, the cap before decryption,
+// firstAuth answers first authentication frames: version check, the cap before decryption,
 // decryption, replay check, the credential with its admission cap and account gate, then the
 // hold, the pin report, the device quota, and a new device chain and session sealed to the
 // client's reply key.
-//
-// Concurrency: Safe for concurrent use.
-type FirstAuth struct {
-	opts      Options
-	admission *admission
-	gate      *acctGate
-}
-
-// NewFirstAuth builds the handler.
-func NewFirstAuth(opts Options) *FirstAuth {
-	limits := config.GetAdmissionLimits()
-	if opts.Admission != nil {
-		limits = *opts.Admission
-	}
-	backoff := config.GetPasswordBackoff()
-	if opts.Backoff != nil {
-		backoff = *opts.Backoff
-	}
-	if opts.Clock == nil {
-		opts.Clock = time.Now
-	}
-	if opts.Sleep == nil {
-		opts.Sleep = sleep
-	}
-	return &FirstAuth{opts: opts, admission: newAdmission(limits), gate: newAcctGate(backoff)}
-}
-
-func sleep(ctx context.Context, d time.Duration) {
-	timer := time.NewTimer(d)
-	defer timer.Stop()
-	select {
-	case <-timer.C:
-	case <-ctx.Done():
-	}
-}
-
-func (f *FirstAuth) store() termsession.Store {
-	if f.opts.Store != nil {
-		return f.opts.Store
-	}
-	return termsession.Default()
-}
-
-func (f *FirstAuth) claims() Claims {
-	if f.opts.Claims != nil {
-		return f.opts.Claims
-	}
-	if manager := kit.GlobalCacheManager(); manager != nil {
-		return manager
-	}
-	return nil
+type firstAuth struct {
+	*Bootstrap
 }
 
 // attempt is one first authentication on its way through the checks.
 type attempt struct {
-	f         *FirstAuth
+	f         *Bootstrap
 	ctx       context.Context
 	req       *termserver.BootRequest
 	now       time.Time
@@ -128,32 +55,6 @@ type attempt struct {
 	plain     *termv1.IdentityPlain
 	nonceHash string
 	log       models.LoginLog
-}
-
-func reject(status termv1.Status) termserver.Outcome {
-	return termserver.Outcome{Status: status}
-}
-
-func retryAt(status termv1.Status, at time.Time) termserver.Outcome {
-	return termserver.Outcome{Status: status, Reject: &termv1.RejectPayload{RetryAfter: termserver.UnixMilli(at)}}
-}
-
-func internalError(message string, err error, fields ...zap.Field) termserver.Outcome {
-	if kit.Logger != nil {
-		kit.Logger.Error(message, append(fields, zap.Error(err))...)
-	}
-	return reject(termv1.Status_STATUS_INTERNAL_ERROR)
-}
-
-// storedID turns an ID as the wire carries it, its groups joined without hyphens, into the form
-// the database stores: the prefix, then two groups of four. An ID that already has hyphens is
-// taken as it is.
-func storedID(wire string) string {
-	if strings.Contains(wire, "-") || len(wire) <= 8 {
-		return wire
-	}
-	n := len(wire)
-	return wire[:n-8] + "-" + wire[n-8:n-4] + "-" + wire[n-4:]
 }
 
 func lineAllows(app *models.App, mode string) bool {
@@ -180,20 +81,9 @@ func usableReplyKey(raw []byte) bool {
 	return err == nil
 }
 
-func truncate(value string, limit int) string {
-	if len(value) <= limit {
-		return value
-	}
-	cut := value[:limit]
-	for !utf8.ValidString(cut) {
-		cut = cut[:len(cut)-1]
-	}
-	return cut
-}
-
 // Boot implements termserver.BootHandler.
-func (f *FirstAuth) Boot(ctx context.Context, req *termserver.BootRequest) termserver.Outcome {
-	a := &attempt{f: f, ctx: ctx, req: req, now: req.Now, started: f.opts.Clock()}
+func (f firstAuth) Boot(ctx context.Context, req *termserver.BootRequest) termserver.Outcome {
+	a := &attempt{f: f.Bootstrap, ctx: ctx, req: req, now: req.Now, started: f.opts.Clock()}
 	var body termv1.FirstAuthReq
 	if err := proto.Unmarshal(req.Request.Payload, &body); err != nil ||
 		body.GetSoftwareId() == "" || body.GetVersionId() == "" || len(body.GetIdentityCipher()) == 0 {
@@ -203,16 +93,9 @@ func (f *FirstAuth) Boot(ctx context.Context, req *termserver.BootRequest) terms
 		return reject(termv1.Status_STATUS_CLOCK_SKEW)
 	}
 
-	app, version, err := services.LoadTerminalLine(f.opts.DB, storedID(body.GetSoftwareId()), storedID(body.GetVersionId()))
-	switch {
-	case errors.Is(err, services.ErrTerminalLineUnknown):
-		return reject(termv1.Status_STATUS_VERSION_UNKNOWN)
-	case err != nil:
-		return internalError("first authentication could not load its line", err)
-	case app.Status != models.AppStatusActive:
-		return reject(termv1.Status_STATUS_TENANT_GATE_CLOSED)
-	case version.Status != models.VersionStatusActive:
-		return reject(termv1.Status_STATUS_VERSION_REVOKED)
+	app, version, refused := f.line(body.GetSoftwareId(), body.GetVersionId())
+	if refused != nil {
+		return *refused
 	}
 	a.app, a.version = app, version
 	a.log = models.LoginLog{AppID: app.AppID, IP: req.Source, ClientIP: req.Source, ClientVersion: truncate(version.VersionNumber, 20)}
@@ -226,19 +109,19 @@ func (f *FirstAuth) Boot(ctx context.Context, req *termserver.BootRequest) terms
 	if outcome, ok := a.open(&body); !ok {
 		return outcome
 	}
-	claims := f.claims()
-	if claims == nil {
+	cache := f.cache()
+	if cache == nil {
 		return retryAt(termv1.Status_STATUS_TEMPORARILY_UNAVAILABLE, f.admission.retryAt(a.now, false))
 	}
 	claimKey := "term:boot:" + app.AppID + ":" + a.nonceHash
-	claimed, err := claims.SetNX(ctx, claimKey, "1", bootClaimTTL)
+	claimed, err := cache.SetNX(ctx, claimKey, "1", bootClaimTTL)
 	if err != nil {
 		return retryAt(termv1.Status_STATUS_TEMPORARILY_UNAVAILABLE, f.admission.retryAt(a.now, false))
 	}
 	if !claimed {
 		return reject(termv1.Status_STATUS_REPLAYED)
 	}
-	defer func() { _ = claims.Delete(context.WithoutCancel(ctx), claimKey) }()
+	defer func() { _ = cache.Delete(context.WithoutCancel(ctx), claimKey) }()
 	seen, err := services.NewBootNonceService(f.opts.DB).WithContext(ctx).Seen(app.AppID, a.nonceHash)
 	if err != nil {
 		return internalError("first authentication could not read the boot nonces", err)
@@ -513,15 +396,11 @@ func (a *attempt) issue(identity *services.Identity, deviceID string) termserver
 		return internalError(message, err)
 	}
 
-	session, err := a.newSession(identity, issued)
+	session, err := newSession(a.app, a.version, identity.EndUser.EndUserID, issued.Chain, a.req.Source, a.now)
 	if err != nil {
 		return abandon("first authentication could not make session keys", err)
 	}
-	sessionQuota := 0
-	if a.app.SessionQuota != nil {
-		sessionQuota = *a.app.SessionQuota + rights.SessionBonus
-	}
-	if _, err := a.f.store().Create(session, sessionQuota, a.now); err != nil {
+	if _, err := a.f.store().Create(session, sessionQuota(a.app, rights), a.now); err != nil {
 		return abandon("first authentication could not store the session", err)
 	}
 	payload, err := a.response(session, issued, rights, identity)
@@ -537,42 +416,10 @@ func (a *attempt) issue(identity *services.Identity, deviceID string) termserver
 	return termserver.Outcome{Result: payload}
 }
 
-func (a *attempt) newSession(identity *services.Identity, issued *services.IssuedChain) (termsession.Session, error) {
-	sessionKey, signKey := make([]byte, termcrypto.SecretSize), make([]byte, termcrypto.SecretSize)
-	if _, err := rand.Read(sessionKey); err != nil {
-		return termsession.Session{}, err
-	}
-	if _, err := rand.Read(signKey); err != nil {
-		return termsession.Session{}, err
-	}
-	// The chain's end is the session's hard end: past it the terminal must prove itself again.
-	hard := issued.Chain.ExpiresAt
-	expires := a.now.Add(services.JitteredTTL(config.GetTerminalSessionTTL()))
-	if expires.After(hard) {
-		expires = hard
-	}
-	rate := 0
-	if a.app.RateLimitRate != nil {
-		rate = *a.app.RateLimitRate
-	}
-	return termsession.Session{
-		SessionID: uuid.NewString(), AppID: a.app.AppID, EndUserID: identity.EndUser.EndUserID,
-		VersionID: a.version.VersionID, ChainID: issued.Chain.ChainID, DeviceID: issued.Chain.DeviceID,
-		SessionKey: sessionKey, SignKey: signKey, IP: a.req.Source,
-		CreatedAt: a.now, LastSeenAt: a.now, ExpiresAt: expires, HardExpiresAt: hard, RateLimit: rate,
-	}, nil
-}
-
-// response seals the session material to the client's reply key, binding the response header,
-// and signs the whole payload with the version key.
+// response seals the session material to the client's reply key and signs the payload.
 func (a *attempt) response(session termsession.Session, issued *services.IssuedChain, rights *services.TerminalRights, identity *services.Identity) ([]byte, error) {
-	header := termwire.ResponseHeader{NonceEcho: a.req.Request.Header.Nonce, SrvTime: termserver.UnixMilli(a.now)}
-	signedHeader := header.SignedBytes()
-	plain, err := proto.Marshal(&termv1.KeyEnvelopePlain{
-		SignKey: session.SignKey, SessionKey: session.SessionKey, SessionId: session.SessionID,
-		NewReissueKeyId: issued.Chain.ReissueKeyID, NewReissueKey: issued.ReissueKey,
-		RightsSnapshot: snapshot(rights), PromoOptOut: identity.EndUser.PromoOptOut,
-	})
+	signedHeader := responseHeader(a.req, a.now)
+	plain, err := envelopePlain(session, issued, rights, identity)
 	if err != nil {
 		return nil, err
 	}
@@ -580,9 +427,5 @@ func (a *attempt) response(session termsession.Session, issued *services.IssuedC
 	if err != nil {
 		return nil, err
 	}
-	payload, err := proto.Marshal(&termv1.FirstAuthResp{KeyEnvelope: envelope})
-	if err != nil {
-		return nil, err
-	}
-	return termcrypto.SignBootResp(a.keys.Sign, signedHeader, payload)
+	return signedResponse(a.keys, signedHeader, envelope)
 }

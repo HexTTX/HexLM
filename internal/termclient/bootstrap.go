@@ -82,22 +82,78 @@ func NewFirstAuth(version Version, identity *termv1.IdentityPlain, now time.Time
 	}, nil
 }
 
+// Reissue is a session rebuild request, kept with the key it proves, which also opens its
+// response.
+type Reissue struct {
+	Request
+	key     []byte
+	signPub ed25519.PublicKey
+}
+
+// NewReissue builds a session rebuild frame stamped with now that proves the reissue key: it
+// seals the frame nonce under the key's request sub-key.
+func NewReissue(version Version, keyID string, key []byte, now time.Time) (*Reissue, error) {
+	return NewReissueWithNonce(version, keyID, key, now, NewNonce())
+}
+
+// NewReissueWithNonce builds a session rebuild frame with a chosen nonce, which replay tests need.
+func NewReissueWithNonce(version Version, keyID string, key []byte, now time.Time, nonce [termwire.NonceSize]byte) (*Reissue, error) {
+	signPub, _, err := termcrypto.ParsePublicKey(version.PublicKey)
+	if err != nil {
+		return nil, err
+	}
+	header := termwire.RequestHeader{Flag: termwire.FlagBoot | termwire.FlagReis, Timestamp: unixMilli(now), Nonce: nonce}
+	aad, err := termwire.BootAAD(header.SignedBytes(), version.SoftwareID, version.VersionID)
+	if err != nil {
+		return nil, err
+	}
+	cipher, err := termcrypto.SealReissueNonce(key, aad, header.Nonce[:])
+	if err != nil {
+		return nil, err
+	}
+	payload, err := proto.Marshal(&termv1.ReissueReq{SoftwareId: version.SoftwareID, VersionId: version.VersionID, ReissueKeyId: keyID, NonceCipher: cipher})
+	if err != nil {
+		return nil, err
+	}
+	return &Reissue{
+		Request: Request{Frame: termwire.EncodeRequest(&header, payload), Header: header},
+		key:     key,
+		signPub: signPub,
+	}, nil
+}
+
+// Read checks the response to a session rebuild: the version key's signature first, then the
+// envelope, which is sealed under the key the request proved.
+func (r *Reissue) Read(frame []byte) (*Result, *Bootstrap, error) {
+	return readBoot(&r.Request, r.signPub, frame, func(signedHeader, envelope []byte) ([]byte, error) {
+		return termcrypto.OpenReissueEnvelope(r.key, signedHeader, envelope)
+	})
+}
+
 // Read checks the response to a first authentication. A success must carry the version key's
 // signature over the header and payload; only then is the key envelope opened.
 func (f *FirstAuth) Read(frame []byte) (*Result, *Bootstrap, error) {
-	resp, result, err := read(&f.Request, frame)
+	return readBoot(&f.Request, f.signPub, frame, func(signedHeader, envelope []byte) ([]byte, error) {
+		return termcrypto.OpenEnvelope(f.replyKey, signedHeader, envelope)
+	})
+}
+
+// readBoot checks a bootstrap response against its request and, on success, verifies the version
+// signature before open unseals the key envelope.
+func readBoot(req *Request, signPub ed25519.PublicKey, frame []byte, open func(signedHeader, envelope []byte) ([]byte, error)) (*Result, *Bootstrap, error) {
+	resp, result, err := read(req, frame)
 	if err != nil || result.Status != termv1.Status_STATUS_SUCCESS {
 		return result, nil, err
 	}
 	signedHeader := resp.Header.SignedBytes()
-	if err := termcrypto.VerifyBootResp(f.signPub, signedHeader, resp.Payload); err != nil {
+	if err := termcrypto.VerifyBootResp(signPub, signedHeader, resp.Payload); err != nil {
 		return nil, nil, err
 	}
 	var body termv1.FirstAuthResp
 	if err := proto.Unmarshal(resp.Payload, &body); err != nil {
 		return nil, nil, err
 	}
-	raw, err := termcrypto.OpenEnvelope(f.replyKey, signedHeader, body.GetKeyEnvelope())
+	raw, err := open(signedHeader, body.GetKeyEnvelope())
 	if err != nil {
 		return nil, nil, err
 	}
