@@ -96,16 +96,19 @@ type action struct {
 	// matches reports whether the request carries this action's fields.
 	matches func(*termv1.DailyPlain) bool
 	run     func(*Dispatcher, *call) termserver.Outcome
+	// readOnly actions change nothing, so they need no OpID: an exact resend of the frame is
+	// caught by the sequence check, and running a read twice is harmless.
+	readOnly bool
 }
 
-// actions are the actions this server knows. Every one of them changes something, so every one
-// needs an OpID.
+// actions are the actions this server knows. Every one that changes something needs an OpID.
 var actions = map[termv1.Action]action{
-	termv1.Action_ACTION_REDEEM:        {func(p *termv1.DailyPlain) bool { return p.GetRedeem() != nil }, (*Dispatcher).redeem},
-	termv1.Action_ACTION_COIN_SPEND:    {func(p *termv1.DailyPlain) bool { return p.GetCoinSpend() != nil }, (*Dispatcher).coinSpend},
-	termv1.Action_ACTION_CHANGE_PASS:   {func(p *termv1.DailyPlain) bool { return p.GetChangePass() != nil }, (*Dispatcher).changePass},
-	termv1.Action_ACTION_PROMO_OPT_OUT: {func(p *termv1.DailyPlain) bool { return p.GetPromoOptOut() != nil }, (*Dispatcher).promoOptOut},
-	termv1.Action_ACTION_UNFREEZE:      {func(p *termv1.DailyPlain) bool { return p.GetUnfreeze() != nil }, (*Dispatcher).unfreeze},
+	termv1.Action_ACTION_REDEEM:        {matches: func(p *termv1.DailyPlain) bool { return p.GetRedeem() != nil }, run: (*Dispatcher).redeem},
+	termv1.Action_ACTION_COIN_SPEND:    {matches: func(p *termv1.DailyPlain) bool { return p.GetCoinSpend() != nil }, run: (*Dispatcher).coinSpend},
+	termv1.Action_ACTION_CHANGE_PASS:   {matches: func(p *termv1.DailyPlain) bool { return p.GetChangePass() != nil }, run: (*Dispatcher).changePass},
+	termv1.Action_ACTION_PROMO_OPT_OUT: {matches: func(p *termv1.DailyPlain) bool { return p.GetPromoOptOut() != nil }, run: (*Dispatcher).promoOptOut},
+	termv1.Action_ACTION_UNFREEZE:      {matches: func(p *termv1.DailyPlain) bool { return p.GetUnfreeze() != nil }, run: (*Dispatcher).unfreeze},
+	termv1.Action_ACTION_MSG_FETCH:     {matches: func(p *termv1.DailyPlain) bool { return p.GetMsgFetch() != nil }, run: (*Dispatcher).msgFetch, readOnly: true},
 }
 
 func reject(status termv1.Status) termserver.Outcome {
@@ -124,7 +127,9 @@ func internalError(message string, err error) termserver.Outcome {
 }
 
 // Dispatch implements termserver.Dispatcher. An action the server does not know, or one whose
-// fields do not match it, is refused rather than guessed at.
+// fields do not match it, is refused rather than guessed at. The acknowledgement a request carries
+// is settled first, whatever becomes of the action; a successful answer then carries the message
+// that is due, picked afresh even when the result is replayed from an earlier run.
 func (d *Dispatcher) Dispatch(ctx context.Context, req *termserver.DailyRequest) termserver.Outcome {
 	var plain termv1.DailyPlain
 	if err := proto.Unmarshal(req.Plaintext, &plain); err != nil {
@@ -134,12 +139,18 @@ func (d *Dispatcher) Dispatch(ctx context.Context, req *termserver.DailyRequest)
 	if !ok || !act.matches(&plain) {
 		return reject(termv1.Status_STATUS_FRAME_MALFORMED)
 	}
-	if opID := plain.GetOpId(); opID == "" || len(opID) > opIDMaxLength {
+	if opID := plain.GetOpId(); !act.readOnly && (opID == "" || len(opID) > opIDMaxLength) {
 		return reject(termv1.Status_STATUS_FRAME_MALFORMED)
 	}
-	// Pending messages are not stored yet, so an acknowledgement has nothing to clear.
 	c := &call{ctx: ctx, req: req, plain: &plain}
-	return d.once(c, func() termserver.Outcome { return act.run(d, c) })
+	d.ack(c)
+	var outcome termserver.Outcome
+	if act.readOnly {
+		outcome = act.run(d, c)
+	} else {
+		outcome = d.once(c, func() termserver.Outcome { return act.run(d, c) })
+	}
+	return d.attach(c, outcome)
 }
 
 // opRecord is what an OpID remembers: a keyed digest of the request, and once the action is done

@@ -460,6 +460,7 @@ func (a *attempt) issue(identity *services.Identity, deviceID string) termserver
 	if err != nil {
 		return abandon("first authentication could not make session keys", err)
 	}
+	session.Hint = pendingHint(a.ctx, a.f.opts.DB, a.app.AppID, identity.EndUser.EndUserID)
 	if _, err := a.f.store().Create(session, sessionQuota(a.app, rights), a.now); err != nil {
 		return abandon("first authentication could not store the session", err)
 	}

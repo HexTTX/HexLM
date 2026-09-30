@@ -65,15 +65,20 @@ func (s *Server) heartbeat(x *exchange) []byte {
 	if rejection != nil {
 		return rejection
 	}
-	if _, err := s.store().Touch(session.SessionID, x.now, x.limits.SessionTTL); err != nil {
+	touched, err := s.store().Touch(session.SessionID, x.now, x.limits.SessionTTL)
+	if err != nil {
 		return x.reject(endStatus(err), nil)
 	}
 	keys, err := termcrypto.NewSession(session.SessionKey)
 	if err != nil {
 		return x.reject(termv1.Status_STATUS_INTERNAL_ERROR, nil)
 	}
-	// The hint stays 0 until pending in-client messages exist to fetch.
-	payload, err := proto.Marshal(&termv1.HeartbeatResp{HintFlag: 0})
+	// The hint rides on the session the heartbeat reads anyway; messages set and clear it.
+	var hint uint32
+	if touched.Hint {
+		hint = 1
+	}
+	payload, err := proto.Marshal(&termv1.HeartbeatResp{HintFlag: hint})
 	if err != nil {
 		return x.reject(termv1.Status_STATUS_INTERNAL_ERROR, nil)
 	}

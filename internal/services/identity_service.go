@@ -564,7 +564,7 @@ func (s *IdentityService) Erase(appID, endUserID string, now time.Time) error {
 		if err := tx.Unscoped().Where("app_id = ? AND user_id = ?", appID, endUserID).Delete(&models.LoginLog{}).Error; err != nil {
 			return err
 		}
-		for _, model := range []any{&models.ReissueCredential{}, &models.Credential{}, &models.Entitlement{}, &models.EndUser{}} {
+		for _, model := range []any{&models.ReissueCredential{}, &models.PushMessage{}, &models.Credential{}, &models.Entitlement{}, &models.EndUser{}} {
 			if err := tx.Where("app_id = ? AND end_user_id = ?", appID, endUserID).Delete(model).Error; err != nil {
 				return err
 			}
@@ -577,6 +577,8 @@ func (s *IdentityService) Erase(appID, endUserID string, now time.Time) error {
 			{&models.CoinSpend{}, "end_user_id"},
 			{&models.TimeSpend{}, "end_user_id"},
 			{&models.EnforcementRecord{}, "end_user_id"},
+			// A send to this one identity keeps its counts; only who it went to is gone.
+			{&models.PushSend{}, "end_user_id"},
 		}
 		for _, unlink := range unlinks {
 			if err := tx.Model(unlink.model).Where("app_id = ? AND "+unlink.column+" = ?", appID, endUserID).

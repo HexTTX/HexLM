@@ -96,6 +96,7 @@ const (
 	rebindSwitchMigrationVersion                            int64 = 66
 	deviceLabelMigrationVersion                             int64 = 67
 	dogSerialMigrationVersion                               int64 = 68
+	pushMessagesMigrationVersion                            int64 = 69
 	shopProductMaximumQuantityMigrationVersion              int64 = 32
 )
 
@@ -478,6 +479,7 @@ var migrationStatementSkippers = map[int64]migrationStatementSkipper{
 	rebindSwitchMigrationVersion:                            skipRecentMigrationStatement,
 	deviceLabelMigrationVersion:                             skipRecentMigrationStatement,
 	dogSerialMigrationVersion:                               skipRecentMigrationStatement,
+	pushMessagesMigrationVersion:                            skipRecentMigrationStatement,
 	productLegacyRestrictionRecoveryMigrationVersion:        skipRecentMigrationStatement,
 	cloudConfigReconciliationRecoveryMigrationVersion:       skipRecentMigrationStatement,
 	40: skipRecentMigrationStatement,
@@ -545,6 +547,7 @@ var recentMigrationStatementSkippers = map[int64]normalizedMigrationStatementSki
 	rebindSwitchMigrationVersion:                            skipColumnPresenceStatement,
 	deviceLabelMigrationVersion:                             skipColumnPresenceStatement,
 	dogSerialMigrationVersion:                               skipMigration68Statement,
+	pushMessagesMigrationVersion:                            skipMigration69Statement,
 	productLegacyRestrictionRecoveryMigrationVersion:        skipMigration43Statement,
 	cloudConfigReconciliationRecoveryMigrationVersion:       skipMigration42Statement,
 	40: skipMigration40Statement,
@@ -760,6 +763,17 @@ func skipMigration68Statement(db *gorm.DB, normalized string) bool {
 		return !db.Migrator().HasTable("credentials") || db.Migrator().HasIndex("credentials", "idx_credentials_app_dog_serial")
 	}
 	return skipColumnPresenceStatement(db, normalized)
+}
+
+// skipMigration69Statement skips the two entitlement indexes where AutoMigrate already made them;
+// MySQL cannot say IF NOT EXISTS for an index. The new tables use IF NOT EXISTS themselves.
+func skipMigration69Statement(db *gorm.DB, normalized string) bool {
+	for _, index := range []string{"idx_entitlements_expires", "idx_entitlements_freeze"} {
+		if strings.Contains(normalized, index) {
+			return !db.Migrator().HasTable("entitlements") || db.Migrator().HasIndex("entitlements", index)
+		}
+	}
+	return false
 }
 
 func skipMigration42Statement(db *gorm.DB, normalized string) bool {

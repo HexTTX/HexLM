@@ -95,14 +95,16 @@ type Entitlement struct {
 	CreatedAt     time.Time `gorm:"not null;column:created_at" json:"created_at"`
 	UpdatedAt     time.Time `gorm:"not null;column:updated_at" json:"updated_at"`
 
-	ExpiresAt *time.Time `gorm:"column:expires_at" json:"expires_at,omitempty"`
+	// Indexed for the expiry reminder, which scans for expiries coming up.
+	ExpiresAt *time.Time `gorm:"index:idx_entitlements_expires;column:expires_at" json:"expires_at,omitempty"`
 	// The highest TIME tier bought so far; it only ever goes up, empty when there is no time.
 	ActiveTier  string `gorm:"size:16;not null;column:active_tier" json:"active_tier"`
 	CoinBalance int64  `gorm:"not null;column:coin_balance" json:"coin_balance"`
 	// Comma-separated feature codes bought outright.
 	FeatCodes string `gorm:"size:700;not null;column:feat_codes" json:"feat_codes"`
 	// While frozen the time counts as expired; ExpiresAt already includes the frozen span.
-	FreezeUntil *time.Time `gorm:"column:freeze_until" json:"freeze_until,omitempty"`
+	// Indexed for the freeze reminder, which scans for freezes about to end.
+	FreezeUntil *time.Time `gorm:"index:idx_entitlements_freeze;column:freeze_until" json:"freeze_until,omitempty"`
 	// Empty means the main line.
 	ActiveEditionID   *string    `gorm:"size:36;column:active_edition_id" json:"active_edition_id,omitempty"`
 	RebindFreeUsed    int        `gorm:"not null;column:rebind_free_used" json:"rebind_free_used"`

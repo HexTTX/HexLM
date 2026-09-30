@@ -56,6 +56,8 @@ type Config struct {
 	Risk             RiskConfig             `yaml:"risk"`
 	Admission        AdmissionConfig        `yaml:"admission"`
 	TerminalAuth     TerminalAuthConfig     `yaml:"terminal_auth"`
+	Reach            ReachConfig            `yaml:"reach"`
+	PushMessage      PushMessageConfig      `yaml:"push_message"`
 	Alert            AlertConfig            `yaml:"alert"` // 运维告警通道
 	Queue            QueueConfig            `yaml:"queue"` // 任务队列配置
 }
@@ -924,7 +926,15 @@ func DefaultConfig() *Config {
 			BackoffMaxSeconds:       DefaultBackoffMaxSeconds,
 			MissFloorMS:             DefaultMissFloorMS,
 		},
-		Risk:  RiskConfig{AnomalyStreak: DefaultRiskAnomalyStreak, SrcGateFactor: DefaultRiskSrcGateFactor},
+		Risk: RiskConfig{AnomalyStreak: DefaultRiskAnomalyStreak, SrcGateFactor: DefaultRiskSrcGateFactor},
+		Reach: ReachConfig{
+			PromoPerDay: DefaultReachPromoPerDay, QuietDays: DefaultReachQuietDays,
+			ExpiryLeadHours: DefaultReachExpiryLeadHours, FreezeLeadHours: DefaultReachFreezeLeadHours,
+		},
+		PushMessage: PushMessageConfig{
+			MaxChars: DefaultPushMaxChars, MaxPending: DefaultPushMaxPending,
+			ManualTTLDays: DefaultPushManualTTLDays, RetentionDays: DefaultPushRetentionDays,
+		},
 		Alert: AlertConfig{Enabled: false, WebhookURL: "", Source: "hexlm", DedupWindow: 900, SendTimeout: 5},
 		Queue: QueueConfig{Driver: "memory", Workers: 5, Size: 100},
 	}

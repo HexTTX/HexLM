@@ -205,6 +205,26 @@ risk:
     anomaly_streak: 5
     # 来源倍数：同一来源一分钟内失败满 anomaly_streak 乘它次，丢弃该来源 5 分钟
     src_gate_factor: 4
+# 端内消息的发送约束与场景提醒；各项缺省或越界取默认值
+reach:
+    # 每个身份 24 小时内最多收几条营销消息；必须告知的不计
+    promo_per_day: 1
+    # 同一场景触达过之后静默几天
+    quiet_days: 7
+    # 到期前多少小时写到期前提醒
+    expiry_lead_hours: 72
+    # 暂停计时结束前多少小时写冻结将满；暂停计时本身短于两倍的不写
+    freeze_lead_hours: 24
+# 端内消息的体积与留存；各项缺省或越界取默认值
+push_message:
+    # 单条正文最多多少个字符
+    max_chars: 500
+    # 每个身份最多挂几条没回执的
+    max_pending: 20
+    # 会长手动发的消息挂几天没回执就不再带
+    manual_ttl_days: 30
+    # 回执、撤回或失效之后的消息再留几天
+    retention_days: 30
 # 首次安装时通过安装向导设置管理员账号
 # 此处配置仅用于首次初始化，安装后请删除
 admin:

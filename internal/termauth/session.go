@@ -1,11 +1,13 @@
 package termauth
 
 import (
+	"context"
 	"crypto/rand"
 	"time"
 
 	"hexlm/config"
 	"hexlm/database/models"
+	"hexlm/internal/kit"
 	"hexlm/internal/services"
 	"hexlm/internal/termcrypto"
 	"hexlm/internal/termserver"
@@ -14,7 +16,9 @@ import (
 	termv1 "hexlm/proto/hexlm/term/v1"
 
 	"github.com/google/uuid"
+	"go.uber.org/zap"
 	"google.golang.org/protobuf/proto"
+	"gorm.io/gorm"
 )
 
 // newSession makes a session on a device chain with fresh keys. The chain's end is the session's
@@ -43,6 +47,17 @@ func newSession(app *models.App, version *models.Version, endUserID string, chai
 		SessionKey: sessionKey, SignKey: signKey, IP: source,
 		CreatedAt: now, LastSeenAt: now, ExpiresAt: expires, HardExpiresAt: hard, RateLimit: rate,
 	}, nil
+}
+
+// pendingHint reports whether the identity has messages waiting, for the hint a new session starts
+// with. A failed read starts it off: the hint only invites a fetch, and the terminal fetches once
+// after signing in anyway.
+func pendingHint(ctx context.Context, db *gorm.DB, appID, endUserID string) bool {
+	pending, err := services.NewPushService(db).WithContext(ctx).HasPending(appID, endUserID)
+	if err != nil && kit.Logger != nil {
+		kit.Logger.Warn("new session could not read pending messages", zap.Error(err))
+	}
+	return pending
 }
 
 // sessionQuota is how many sessions the identity may hold at once, or 0 for no cap.

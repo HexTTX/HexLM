@@ -45,6 +45,7 @@ var appSchedulers = []appScheduler{
 	{name: "shop_notification_delivery", start: services.StartShopNotificationDeliveryScheduler, stop: services.StopShopNotificationDeliveryScheduler, wait: services.WaitShopNotificationDeliveryScheduler},
 	{name: "refund_retry", start: services.StartRefundRetryScheduler, stop: services.StopRefundRetryScheduler, wait: services.WaitRefundRetryScheduler},
 	{name: "cloud_push", start: services.StartCloudPushScheduler, stop: services.StopCloudPushScheduler, wait: services.WaitCloudPushScheduler},
+	{name: "reach", start: services.StartReachScheduler, stop: services.StopReachScheduler, wait: services.WaitReachScheduler},
 	{name: "app_file_cleanup", start: services.StartAppFileCleanupScheduler, stop: services.StopAppFileCleanupScheduler, wait: services.WaitAppFileCleanupScheduler},
 	{name: "login_log_retention", start: services.StartLoginLogRetentionScheduler, stop: services.StopLoginLogRetentionScheduler, wait: services.WaitLoginLogRetentionScheduler},
 	{name: "system_webhook_delivery", start: func() { services.StartSystemWebhookDeliveryScheduler(core.ActiveDB()) }, stop: services.StopSystemWebhookDeliveryScheduler, wait: services.WaitSystemWebhookDeliveryScheduler},

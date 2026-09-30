@@ -28,6 +28,10 @@ type Session struct {
 	// when the session is created; 0 uses the platform default.
 	RateLimit int
 
+	// Hint is set while the identity has in-client messages waiting; heartbeats carry it so an
+	// idle terminal comes to fetch them. It is only a hint: the queue in storage decides.
+	Hint bool
+
 	CreatedAt  time.Time
 	LastSeenAt time.Time
 	// ExpiresAt is pushed forward by heartbeats, never past HardExpiresAt.
@@ -103,6 +107,9 @@ type Store interface {
 	Remove(match Match) int
 	// List returns copies of the matching live sessions.
 	List(match Match, now time.Time) []Session
+	// SetHint sets the message hint of every session of the identity on the line and returns how
+	// many sessions it set.
+	SetHint(appID, endUserID string, on bool) int
 	// Sweep drops expired sessions and end records.
 	Sweep(now time.Time) int
 }

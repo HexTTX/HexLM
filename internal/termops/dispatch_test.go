@@ -106,12 +106,15 @@ func newHarness(t *testing.T) *harness {
 	require.NoError(t, db.AutoMigrate(
 		&models.App{}, &models.EndUser{}, &models.Credential{}, &models.Entitlement{}, &models.EnforcementRecord{},
 		&models.RedeemCode{}, &models.Order{}, &models.CoinSpend{}, &models.EditionBase{}, &models.Edition{},
+		&models.PushMessage{}, &models.PushSend{},
 	))
 	require.NoError(t, db.Create(&models.App{
 		AppID: lineID, UserID: "owner", Name: "Line", LoginMode: "account,card", BillingMode: models.BillingModeTime,
 		Status: models.AppStatusActive, DeviceQuota: 1, PinPolicy: "strict",
 	}).Error)
 	h := &harness{t: t, db: db, now: time.Now().Truncate(time.Millisecond), store: termsession.NewMemoryStore(), cache: &memoryCache{values: map[string]string{}}}
+	// Messages set the hint on the process-wide store, as they do in the server.
+	t.Cleanup(termsession.SetDefault(h.store))
 	backoff := config.PasswordBackoff{Window: 15 * time.Minute, SourceThreshold: 2, AccountThreshold: 20, Base: 30 * time.Second, Max: 15 * time.Minute, MissFloor: time.Millisecond}
 	passwords := termauth.New(termauth.Options{DB: db, Store: h.store, Cache: h.cache, Backoff: &backoff})
 	h.server = termserver.New(termserver.Options{

@@ -259,6 +259,20 @@ func (m *MemoryStore) List(match Match, now time.Time) []Session {
 	return out
 }
 
+// SetHint implements Store.
+func (m *MemoryStore) SetHint(appID, endUserID string, on bool) int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	count := 0
+	for id := range m.byUser[endUserID] {
+		if entry := m.sessions[id]; entry != nil && entry.session.AppID == appID {
+			entry.session.Hint = on
+			count++
+		}
+	}
+	return count
+}
+
 // Sweep implements Store.
 func (m *MemoryStore) Sweep(now time.Time) int {
 	m.mu.Lock()
