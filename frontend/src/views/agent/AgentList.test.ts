@@ -761,7 +761,7 @@ describe('AgentList', () => {
       return wrapper.get(`[data-testid="agent-grant-${grant}"]`)
     }
 
-    it('starts a new agent with both grants off and saves the ones switched on', async () => {
+    it('starts a new agent with every grant off and saves the ones switched on', async () => {
       setupAppStore()
       mockAgentResponses([])
       const wrapper = await mountAgentList()
@@ -772,7 +772,8 @@ describe('AgentList', () => {
       const panel = wrapper.get('[data-testid="agent-edit-grants-panel"]')
       expect(panel.text()).toContain('委托权限')
       const labels = wrapper.findAll('[data-testid^="agent-grant-row-"]').map(item => item.text().trim())
-      expect(labels).toEqual(['重置口令', '挂失补发'])
+      expect(labels).toEqual(['重置口令', '挂失补发', '解绑第三方'])
+      expect(grantSwitch(wrapper, 'OAuthUnbind').attributes('aria-checked')).toBe('false')
       expect(grantSwitch(wrapper, 'UserPwdReset').attributes('aria-checked')).toBe('false')
       expect(grantSwitch(wrapper, 'DogSwap').attributes('aria-checked')).toBe('false')
       expect(grantSwitch(wrapper, 'UserPwdReset').attributes('id')).toBe('agent-grant-UserPwdReset')

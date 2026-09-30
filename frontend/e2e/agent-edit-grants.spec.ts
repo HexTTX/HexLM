@@ -79,6 +79,14 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
     expect(Math.abs(first.x - name.x)).toBeLessThanOrEqual(0.5)
     expect(Math.abs(second.x + second.width - (contact.x + contact.width))).toBeLessThanOrEqual(0.5)
     expect(Math.abs(first.width - second.width)).toBeLessThanOrEqual(0.5)
+    // The third grant starts a second line under the first, one gap below, in the same column.
+    const unbindRow = dialog.getByTestId('agent-grant-row-OAuthUnbind')
+    await expect(unbindRow).toHaveText('解绑第三方')
+    const third = await box(unbindRow)
+    expect(Math.abs(third.height - rowHeight)).toBeLessThanOrEqual(0.5)
+    expect(Math.abs(third.x - first.x)).toBeLessThanOrEqual(0.5)
+    expect(Math.abs(third.width - first.width)).toBeLessThanOrEqual(0.5)
+    expect(Math.abs(third.y - (first.y + first.height + 8))).toBeLessThanOrEqual(0.5)
     // Each switch sits centered in its row, against the row's right edge padding.
     for (const [row, grant] of [[first, 'UserPwdReset'], [second, 'DogSwap']] as const) {
       const toggle = await box(dialog.getByTestId(`agent-grant-${grant}`))
@@ -105,7 +113,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
   })
 }
 
-test('starts a new agent with both grants off', async ({ page }) => {
+test('starts a new agent with every grant off', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   await mockAgentAdmin(page, [])
   await page.goto('/agent/list')
@@ -114,4 +122,5 @@ test('starts a new agent with both grants off', async ({ page }) => {
   await waitForDialogSettled(dialog)
   await expect(dialog.getByTestId('agent-grant-UserPwdReset')).toHaveAttribute('aria-checked', 'false')
   await expect(dialog.getByTestId('agent-grant-DogSwap')).toHaveAttribute('aria-checked', 'false')
+  await expect(dialog.getByTestId('agent-grant-OAuthUnbind')).toHaveAttribute('aria-checked', 'false')
 })

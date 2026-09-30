@@ -122,7 +122,7 @@ const users: EndUserListItem[] = [
     created_at: '2026-09-01T00:00:00Z',
     last_seen_at: '2026-09-20T03:04:00Z',
     state: 'active',
-    held: false,
+    held: false, oauth_bindings: [], account_login_open: true,
     entitlement: entitlement({ coin_balance: 30 })
   },
   {
@@ -137,7 +137,7 @@ const users: EndUserListItem[] = [
     created_at: '2026-09-02T00:00:00Z',
     last_seen_at: null,
     state: 'expired',
-    held: true,
+    held: true, oauth_bindings: [], account_login_open: true,
     entitlement: entitlement({ expires_at: null, active_tier: '' })
   }
 ]

@@ -28,12 +28,13 @@ export type AgentLevel = 'gold' | 'silver' | 'bronze';
 export type AgentStatus = 'active' | 'inactive' | 'pending';
 
 // 委托权限：会长放给游商代做的操作（能力格名称）
-export type AgentGrant = 'UserPwdReset' | 'DogSwap';
+export type AgentGrant = 'UserPwdReset' | 'DogSwap' | 'OAuthUnbind';
 
 // 委托权限开关，按"编辑代理商"弹窗里的顺序
 export const AGENT_GRANT_OPTIONS: ReadonlyArray<{ value: AgentGrant; label: string }> = [
     { value: 'UserPwdReset', label: '重置口令' },
     { value: 'DogSwap', label: '挂失补发' },
+    { value: 'OAuthUnbind', label: '解绑第三方' },
 ];
 
 // 代理商信息

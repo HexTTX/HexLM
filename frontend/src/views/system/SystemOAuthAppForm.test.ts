@@ -16,11 +16,11 @@ const mockedGet = vi.mocked(api.get)
 const mockedPut = vi.mocked(api.put)
 
 const empty = (issuer: OAuthAppView['issuer']): OAuthAppView => ({
-  issuer, configured: false, app_id: '', secret_set: false, enabled: false, callback_url: '', updated_at: null
+  issuer, configured: false, app_id: '', secret_set: false, enabled: false, callback_url: '', updated_at: null, bound_count: 0
 })
 const wechat: OAuthAppView = {
   issuer: 'wechat', configured: true, app_id: 'wx123456', secret_set: true, enabled: true,
-  callback_url: '/api/oauth/callback/abc', updated_at: '2026-09-25T08:00:00Z'
+  callback_url: '/api/oauth/callback/wechat', updated_at: '2026-09-25T08:00:00Z', bound_count: 0
 }
 
 const mountForm = async (issuer?: string) => {
@@ -72,7 +72,7 @@ describe('SystemOAuthAppForm', () => {
     expect((secret.element as HTMLInputElement).value).toBe('')
     expect(secret.attributes('placeholder')).toBe('已设置，留空则不修改')
     expect((wrapper.get('[data-testid="system-oauth-app-form-callback"]').element as HTMLInputElement).value)
-      .toBe(`${window.location.origin}/api/oauth/callback/abc`)
+      .toBe(`${window.location.origin}/api/oauth/callback/wechat`)
 
     await wrapper.get('[data-testid="system-oauth-app-form-app-id"]').setValue('wx999999')
     await wrapper.get('#system-oauth-app-form-disabled').setValue(true)
@@ -81,6 +81,38 @@ describe('SystemOAuthAppForm', () => {
 
     expect(mockedPut).toHaveBeenCalledWith('system/oauth-apps/wechat', { app_id: 'wx999999', enabled: false })
     expect(push).toHaveBeenCalledWith('/system/settings?tab=oauth')
+  })
+
+  it('warns before a new AppID leaves the people who bound it behind', async () => {
+    mockedGet.mockResolvedValue({ data: { items: [{ ...wechat, bound_count: 3 }, empty('qq'), empty('douyin')] } })
+    mockedPut.mockResolvedValue({ data: { ...wechat, bound_count: 3 } })
+    // Mounted for real, with the footer target, so the confirm dialog's portal renders into the page.
+    const footer = document.createElement('div')
+    footer.id = 'page-footer-actions'
+    document.body.appendChild(footer)
+    const wrapper = mount(SystemOAuthAppForm, { props: { issuer: 'wechat' }, attachTo: document.body })
+    await flushPromises()
+    const save = () => document.body.querySelector<HTMLButtonElement>('[data-testid="system-oauth-app-form-save"]')!.click()
+
+    // A new secret for the same app keeps every key working, so it saves straight away.
+    await wrapper.get('[data-testid="system-oauth-app-form-secret"]').setValue('fresh-secret')
+    save()
+    await flushPromises()
+    expect(document.body.querySelector('[data-testid="system-oauth-app-replace-dialog"]')).toBeNull()
+    expect(mockedPut).toHaveBeenCalledTimes(1)
+
+    mockedPut.mockClear()
+    await wrapper.get('[data-testid="system-oauth-app-form-app-id"]').setValue('wx999999')
+    save()
+    await flushPromises()
+    const dialog = document.body.querySelector('[data-testid="system-oauth-app-replace-dialog"]')
+    expect(dialog?.textContent).toContain('已有 3 人绑定了微信，换了 AppID 他们要重新绑定')
+    expect(mockedPut).not.toHaveBeenCalled()
+
+    Array.from(dialog!.querySelectorAll('button')).find(button => button.textContent?.trim() === '仍然保存')!.click()
+    await flushPromises()
+    expect(mockedPut).toHaveBeenCalledWith('system/oauth-apps/wechat', { app_id: 'wx999999', enabled: true })
+    wrapper.unmount()
   })
 
   it('goes back to the list when the platform has no app to edit', async () => {

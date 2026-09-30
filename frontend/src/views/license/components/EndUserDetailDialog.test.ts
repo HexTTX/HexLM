@@ -104,7 +104,7 @@ const profile: EndUserProfile = {
   created_at: '2026-09-01T00:00:00Z',
   last_seen_at: '2026-09-20T03:04:00Z',
   state: 'active',
-  held: false,
+  held: false, oauth_bindings: [], account_login_open: true,
   entitlement: {
     expires_at: '2026-12-31T00:00:00Z',
     active_tier: 'Mont',
@@ -242,7 +242,7 @@ describe('EndUserDetailDialog', () => {
     const wrapper = await mountDialog()
 
     const labels = wrapper.get('[data-testid="end-user-detail-profile-grid"]').findAll('p.text-\\[10px\\]').map(item => item.text())
-    expect(labels).toHaveLength(12)
+    expect(labels).toHaveLength(13)
     expect(wrapper.get('[data-tab="profile"]').text()).toContain('HK-0001')
     expect(wrapper.get('[data-testid="end-user-detail-dog-key"]').text()).toBe('SM2 · 46df47…9fdd')
     await wrapper.get('[data-testid="end-user-detail-dog-key-copy"]').trigger('click')

@@ -17,11 +17,11 @@ const mockedGet = vi.mocked(api.get)
 const mockedDelete = vi.mocked(api.delete)
 
 const empty = (issuer: OAuthAppView['issuer']): OAuthAppView => ({
-  issuer, configured: false, app_id: '', secret_set: false, enabled: false, callback_url: '', updated_at: null
+  issuer, configured: false, app_id: '', secret_set: false, enabled: false, callback_url: '', updated_at: null, bound_count: 0
 })
 const wechat: OAuthAppView = {
   issuer: 'wechat', configured: true, app_id: 'wx123456', secret_set: true, enabled: true,
-  callback_url: '/api/oauth/callback/abc', updated_at: '2026-09-25T08:00:00Z'
+  callback_url: '/api/oauth/callback/wechat', updated_at: '2026-09-25T08:00:00Z', bound_count: 0
 }
 const qq: OAuthAppView = { ...wechat, issuer: 'qq', app_id: '101010', enabled: false, callback_url: 'https://hex.example/api/oauth/callback/def' }
 
@@ -57,7 +57,7 @@ describe('SystemOAuthApps', () => {
     expect(wrapper.get('[data-testid="system-oauth-app-wechat-status"]').text()).toBe('已启用')
     expect(wrapper.get('[data-testid="system-oauth-app-qq-status"]').text()).toBe('已停用')
     // The server path is completed with the console's own origin.
-    expect(wrapper.get('[data-testid="system-oauth-app-wechat-callback"]').text()).toBe(`${window.location.origin}/api/oauth/callback/abc`)
+    expect(wrapper.get('[data-testid="system-oauth-app-wechat-callback"]').text()).toBe(`${window.location.origin}/api/oauth/callback/wechat`)
     expect(wrapper.get('[data-testid="system-oauth-app-qq-callback"]').text()).toBe('https://hex.example/api/oauth/callback/def')
   })
 
@@ -96,6 +96,14 @@ describe('SystemOAuthApps', () => {
     expect(mockedDelete).toHaveBeenCalledWith('system/oauth-apps/wechat')
     expect(wrapper.find('[data-testid="system-oauth-app-row-wechat"]').exists()).toBe(false)
     expect(wrapper.text()).toContain('暂无登录应用')
+  })
+
+  it('says how many people a deleted app leaves without its sign-in', async () => {
+    mockedGet.mockResolvedValue({ data: { items: [{ ...wechat, bound_count: 5 }, empty('qq'), empty('douyin')] } })
+    const wrapper = await mountList()
+
+    await wrapper.get('[data-testid="system-oauth-app-wechat-delete"]').trigger('click')
+    expect(document.body.textContent).toContain('已有 5 人绑定了微信，删除后他们暂时不能用微信登录，重新配回同一个应用即可恢复。')
   })
 
   it('shows a retryable error when the list cannot be loaded', async () => {

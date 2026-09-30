@@ -1,4 +1,5 @@
 import type { CardBatchGrant } from '@/types/cardBatch';
+import type { OAuthIssuer } from '@/types/oauthApp';
 import { SESSION_STATUS_CLASSES, SESSION_STATUS_LABELS, type SessionStatus } from '@/types/session';
 
 /** How an identity signs in; fixed when the identity is created. */
@@ -81,6 +82,19 @@ export interface EndUserListItem {
     state: EndUserState;
     held: boolean;
     entitlement: EndUserEntitlement;
+    // Third-party keys in the order the platforms are shown; the platform's ID of the person stays on the server.
+    oauth_bindings: EndUserOAuthBinding[];
+    // Whether the identity's line takes account sign-ins, which setting an account needs.
+    account_login_open: boolean;
+}
+
+/** Why a pure third-party identity cannot be given an account on its line. */
+export const ACCOUNT_LOGIN_CLOSED = '这条线没开账密登录';
+
+/** One third-party key of an identity. */
+export interface EndUserOAuthBinding {
+    issuer: OAuthIssuer;
+    bound_at: string;
 }
 
 export interface EndUserHold {

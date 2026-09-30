@@ -14,6 +14,10 @@ export interface EndUserPortal {
     apiBase: string;
     create: boolean;
     resetPassword: boolean;
+    /** Gives a pure third-party identity a user name and a password; the password grant covers it. */
+    setAccount: boolean;
+    /** Removes one third-party key of an identity. */
+    unbindOAuth: boolean;
     reportLostDog: boolean;
     /** Binds a replacement dog; the same DogSwap grant covers it and reporting a dog lost. */
     swapDog: boolean;
@@ -33,6 +37,8 @@ export const OWNER_END_USER_PORTAL: EndUserPortal = Object.freeze<EndUserPortal>
     apiBase: '/license/users',
     create: true,
     resetPassword: true,
+    setAccount: true,
+    unbindOAuth: true,
     reportLostDog: true,
     swapDog: true,
     sendMessage: true,
@@ -56,6 +62,8 @@ export function agentEndUserPortal(grants: readonly string[] = []): EndUserPorta
         apiBase: '/agent/license/users',
         create: false,
         resetPassword: granted('UserPwdReset'),
+        setAccount: granted('UserPwdReset'),
+        unbindOAuth: granted('OAuthUnbind'),
         reportLostDog: granted('DogSwap'),
         swapDog: granted('DogSwap'),
         sendMessage: false,

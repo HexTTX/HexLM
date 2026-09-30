@@ -28,4 +28,7 @@ export interface OAuthAppView {
     // Absolute when the server knows its public address, otherwise a path; empty until saved
     callback_url: string;
     updated_at: string | null;
+    // Identities across the owner's lines that hold a key of this platform; they must bind again
+    // if the app is replaced, so the console warns before that.
+    bound_count: number;
 }

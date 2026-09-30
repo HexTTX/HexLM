@@ -43,6 +43,7 @@ import EndUserActionMenu from './EndUserActionMenu.vue';
 import EndUserActions, { type EndUserAction } from './EndUserActions.vue';
 import EndUserDeviceUnbindDialog from './EndUserDeviceUnbindDialog.vue';
 import EndUserStatusBadges from './EndUserStatusBadges.vue';
+import { oauthBindingDetail, oauthBindingSummary } from './endUserOAuth';
 import { LICENSE_DETAIL_DIALOG_CLASS, focusDetailDialog } from './detailDialogClass';
 import { OWNER_END_USER_PORTAL, type EndUserDetailTab as DetailTab, type EndUserPortal } from './endUserPortal';
 
@@ -289,6 +290,7 @@ const profileRows = computed(() => {
         { label: '手机', value: value.phone_masked || '—' },
         { label: '硬件狗', value: value.dog_serial || '—', mono: Boolean(value.dog_serial), dogKey: true },
         { label: '登录口令', value: value.has_password ? '已设置' : '无' },
+        { label: '第三方', value: oauthBindingSummary(value.oauth_bindings), tooltip: oauthBindingDetail(value.oauth_bindings), testId: 'end-user-detail-oauth' },
         { label: '所属企业', value: value.organization_id || '—' },
         { label: '等级', value: `${value.level}（积分 ${value.level_points}）` },
         { label: '创建时间', value: formatDateTime(value.created_at) },
@@ -362,7 +364,10 @@ const profileRows = computed(() => {
                                 <CardContent data-testid="end-user-detail-profile-grid" class="grid grid-cols-2 gap-x-6 gap-y-3 p-4 xl:grid-cols-3">
                                     <div v-for="row in profileRows" :key="row.label" :class="['min-w-0', row.wide && 'col-span-2 xl:col-span-1']">
                                         <p class="text-[10px] font-bold text-muted-foreground">{{ row.label }}</p>
-                                        <p :class="['mt-0.5 break-all text-sm text-foreground', row.mono && 'font-mono text-xs']">{{ row.value }}</p>
+                                        <HoverTooltip v-if="row.tooltip" :content="row.tooltip">
+                                            <p :data-testid="row.testId" class="mt-0.5 w-fit max-w-full break-all text-sm text-foreground">{{ row.value }}</p>
+                                        </HoverTooltip>
+                                        <p v-else :data-testid="row.testId" :class="['mt-0.5 break-all text-sm text-foreground', row.mono && 'font-mono text-xs']">{{ row.value }}</p>
                                         <div v-if="row.dogKey && dogKey" class="mt-0.5 flex min-w-0 items-center gap-1 text-[10px] text-muted-foreground">
                                             <span data-testid="end-user-detail-dog-key" class="truncate font-mono">{{ dogKey.text }}</span>
                                             <TooltipButton
@@ -502,7 +507,7 @@ const profileRows = computed(() => {
     </Dialog>
 
     <!-- The confirm dialogs open after the detail dialog, so they stack on top of it. -->
-    <EndUserActions ref="actions" :api-base="portal.apiBase" @changed="onChanged" @erased="emit('erased', $event)" />
+    <EndUserActions ref="actions" :api-base="portal.apiBase" :portal="portal" @changed="onChanged" @erased="emit('erased', $event)" />
 
     <EndUserDeviceUnbindDialog
         v-if="unbindTarget"

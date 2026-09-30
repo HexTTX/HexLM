@@ -2,9 +2,10 @@
 // EndUserActions: the confirm dialogs and requests behind every action on an identity.
 import { computed, ref, type Component } from 'vue';
 import { useClipboard } from '@vueuse/core';
-import { Check, Copy, Download, KeyRound, Loader2, Lock, LockOpen, RefreshCw, Trash2, Usb } from 'lucide-vue-next';
+import { Check, Copy, Download, KeyRound, KeySquare, Loader2, Lock, LockOpen, RefreshCw, Trash2, Unlink, Usb } from 'lucide-vue-next';
 import ActionConfirmDialog from '@/components/ActionConfirmDialog.vue';
 import DialogHeaderRow from '@/components/DialogHeaderRow.vue';
+import HoverTooltip from '@/components/HoverTooltip.vue';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
@@ -12,15 +13,19 @@ import { Label } from '@/components/ui/label';
 import { useToast } from '@/composables/useToast';
 import api from '@/lib/axios';
 import { dialogInputClass } from '@/lib/dialogFormStyles';
-import { endUserDisplayName, type EndUserListItem } from '@/types/endUser';
+import { ACCOUNT_LOGIN_CLOSED, endUserDisplayName, type EndUserListItem } from '@/types/endUser';
+import { OAUTH_ISSUER_LABELS, type OAuthIssuer } from '@/types/oauthApp';
 import { getErrorMessage, getErrorStatus } from '@/utils/errors';
 import { accountPasswordMaxLength, accountPasswordPolicyHint, accountPasswordPolicyHintShort, generateAccountPassword, validateAccountPassword } from '@/utils/passwordPolicy';
 import PushSendDialog from '@/views/cloud/components/PushSendDialog.vue';
 import EndUserDogSwapDialog from './EndUserDogSwapDialog.vue';
+import { isLastOAuthKey, oauthBindingLine } from './endUserOAuth';
+import { OWNER_END_USER_PORTAL, type EndUserPortal } from './endUserPortal';
 
-export type EndUserAction = 'reset-password' | 'hold' | 'release' | 'report-lost-dog' | 'swap-dog' | 'send-message' | 'export' | 'erase';
+export type EndUserAction =
+    | 'reset-password' | 'set-account' | 'unbind-oauth' | 'hold' | 'release' | 'report-lost-dog' | 'swap-dog' | 'send-message' | 'export' | 'erase';
 
-type ConfirmAction = Exclude<EndUserAction, 'reset-password' | 'swap-dog' | 'send-message'>;
+type ConfirmAction = Exclude<EndUserAction, 'reset-password' | 'set-account' | 'unbind-oauth' | 'swap-dog' | 'send-message'>;
 
 interface ConfirmConfig {
     title: string;
@@ -82,8 +87,11 @@ const confirmConfigs: Record<ConfirmAction, ConfirmConfig> = {
 const props = withDefaults(defineProps<{
     // Base path of the identity API: the owner's by default, the agent portal's there.
     apiBase?: string;
+    // What the portal allows, for the way out a refused unbind offers and the devices it points to.
+    portal?: EndUserPortal;
 }>(), {
     apiBase: '/license/users',
+    portal: () => OWNER_END_USER_PORTAL,
 });
 
 const emit = defineEmits<{
@@ -99,6 +107,11 @@ const resetTarget = ref<EndUserListItem | null>(null);
 const swapTarget = ref<EndUserListItem | null>(null);
 const messageTarget = ref<EndUserListItem | null>(null);
 const resetResult = ref<{ name: string; password: string } | null>(null);
+const accountTarget = ref<EndUserListItem | null>(null);
+const accountName = ref('');
+const accountResult = ref<{ name: string; userName: string; password: string } | null>(null);
+const unbindTarget = ref<EndUserListItem | null>(null);
+const unbindIssuer = ref<OAuthIssuer | null>(null);
 const newPassword = ref('');
 const eraseConfirm = ref('');
 // Set when the server refuses to erase because an enforcement is still running; shown in the dialog.
@@ -122,6 +135,16 @@ async function run(action: EndUserAction, user: EndUserListItem) {
         swapTarget.value = user;
         return;
     }
+    if (action === 'set-account') {
+        openSetAccount(user);
+        return;
+    }
+    if (action === 'unbind-oauth') {
+        // With one key there is nothing to choose; with several the owner picks one on purpose.
+        unbindIssuer.value = user.oauth_bindings.length === 1 ? user.oauth_bindings[0]?.issuer ?? null : null;
+        unbindTarget.value = user;
+        return;
+    }
     if (action === 'send-message') {
         messageTarget.value = user;
         return;
@@ -140,6 +163,8 @@ function dismiss() {
     resetTarget.value = null;
     swapTarget.value = null;
     messageTarget.value = null;
+    accountTarget.value = null;
+    unbindTarget.value = null;
     newPassword.value = '';
 }
 
@@ -213,6 +238,92 @@ async function submitReset() {
 function copyResetPassword() {
     copy(resetResult.value?.password || '');
     toast.success('已复制新口令');
+}
+
+function openSetAccount(user: EndUserListItem) {
+    accountName.value = '';
+    newPassword.value = generateAccountPassword();
+    accountTarget.value = user;
+}
+
+function closeSetAccount(open: boolean) {
+    if (open || processing.value) return;
+    accountTarget.value = null;
+    newPassword.value = '';
+}
+
+async function submitSetAccount() {
+    const target = accountTarget.value;
+    if (!target || processing.value) return;
+    const userName = accountName.value.trim();
+    if (!userName || /\s/.test(userName)) {
+        toast.warning('用户名不能为空，也不能有空格');
+        return;
+    }
+    const password = newPassword.value.trim();
+    const policyError = validateAccountPassword(password);
+    if (policyError) {
+        toast.warning(policyError);
+        return;
+    }
+    processing.value = true;
+    try {
+        await api.post(`${userPath(target)}/set-account`, { user_name: userName, password });
+        accountResult.value = { name: endUserDisplayName(target), userName, password };
+        accountTarget.value = null;
+        newPassword.value = '';
+        emit('changed', target.id);
+    } catch (err: unknown) {
+        toast.error(getErrorMessage(err, '设置账密失败'));
+    } finally {
+        processing.value = false;
+    }
+}
+
+function copyAccountValue(value: string, label: string) {
+    copy(value);
+    toast.success(`已复制${label}`);
+}
+
+// Removing the only key of a pure third-party identity would lock it out; the dialog then offers
+// setting an account instead, which the server insists on as well.
+const unbindLastKey = computed(() => Boolean(unbindTarget.value && isLastOAuthKey(unbindTarget.value)));
+const unbindNotice = computed(() => {
+    if (unbindLastKey.value) return '这是他唯一的登录方式，先设置账密再解绑';
+    // Agents have no devices tab, so the note only points there on the owner's console.
+    return props.portal.tabs.includes('devices')
+        ? '解绑后他不能再用这个账号登录；已登着的设备不受影响，要断开请到“绑定设备”。'
+        : '解绑后他不能再用这个账号登录；已登着的设备不受影响。';
+});
+const unbindNoticeShort = computed(() => unbindLastKey.value ? '唯一的登录方式，先设置账密' : '解绑后不能再用它登录，已登设备不受影响');
+const setAccountFromUnbind = computed(() => props.portal.setAccount && unbindTarget.value?.mode === 'oauthid');
+
+function closeUnbind(open: boolean) {
+    if (!open && !processing.value) unbindTarget.value = null;
+}
+
+function switchToSetAccount() {
+    const target = unbindTarget.value;
+    if (!target || !target.account_login_open) return;
+    unbindTarget.value = null;
+    openSetAccount(target);
+}
+
+async function confirmUnbind() {
+    const target = unbindTarget.value;
+    const issuer = unbindIssuer.value;
+    if (!target || !issuer || unbindLastKey.value || processing.value) return;
+    processing.value = true;
+    try {
+        await api.post(`${userPath(target)}/unbind-oauth`, { issuer });
+        toast.success(`已解绑${OAUTH_ISSUER_LABELS[issuer]}`);
+        unbindTarget.value = null;
+        emit('changed', target.id);
+    } catch (err: unknown) {
+        toast.error(getErrorMessage(err, '解绑失败，请稍后再试'));
+    } finally {
+        processing.value = false;
+    }
 }
 
 async function downloadExport(user: EndUserListItem) {
@@ -299,6 +410,155 @@ async function downloadExport(user: EndUserListItem) {
                     <Loader2 v-if="processing" class="w-4 h-4 mr-2 animate-spin" />
                     确认重置
                 </Button>
+            </DialogFooter>
+        </DialogContent>
+    </Dialog>
+
+    <ActionConfirmDialog
+        v-if="unbindTarget"
+        :open="true"
+        title="解绑第三方"
+        :description="endUserDisplayName(unbindTarget)"
+        :notice="unbindNotice"
+        :notice-short="unbindNoticeShort"
+        confirm-text="解绑"
+        confirm-variant="destructive"
+        :icon="Unlink"
+        icon-class="text-destructive"
+        :is-processing="processing"
+        :confirm-disabled="unbindLastKey || !unbindIssuer"
+        data-test-id="end-user-unbind-oauth"
+        @update:open="closeUnbind"
+        @confirm="confirmUnbind"
+    >
+        <template #body>
+            <div class="space-y-2">
+                <div
+                    v-if="unbindTarget.oauth_bindings.length > 1"
+                    data-testid="end-user-unbind-oauth-choices"
+                    role="radiogroup"
+                    aria-label="解绑哪一家"
+                    class="grid gap-2"
+                >
+                    <button
+                        v-for="binding in unbindTarget.oauth_bindings"
+                        :key="binding.issuer"
+                        type="button"
+                        role="radio"
+                        :aria-checked="unbindIssuer === binding.issuer"
+                        :data-testid="`end-user-unbind-oauth-${binding.issuer}`"
+                        :class="[
+                            'flex h-9 w-full items-center gap-2 rounded-md border px-3 text-left text-sm sm:h-8',
+                            unbindIssuer === binding.issuer ? 'border-primary bg-primary/10 text-foreground' : 'border-border/60 text-muted-foreground hover:bg-muted/30',
+                        ]"
+                        @click="unbindIssuer = binding.issuer"
+                    >
+                        <span :class="['h-3.5 w-3.5 shrink-0 rounded-full border', unbindIssuer === binding.issuer ? 'border-4 border-primary' : 'border-muted-foreground/50']" />
+                        {{ oauthBindingLine(binding) }}
+                    </button>
+                </div>
+                <!-- The only key sits on one row with the way out a last key offers: setting an account. -->
+                <div v-else-if="unbindTarget.oauth_bindings[0]" class="flex min-h-9 items-center justify-between gap-2 sm:min-h-8">
+                    <p data-testid="end-user-unbind-oauth-only" class="min-w-0 truncate text-sm text-foreground">
+                        {{ oauthBindingLine(unbindTarget.oauth_bindings[0]) }}
+                    </p>
+                    <HoverTooltip v-if="unbindLastKey && setAccountFromUnbind" :content="ACCOUNT_LOGIN_CLOSED" :disabled="unbindTarget.account_login_open">
+                        <span class="shrink-0">
+                            <Button
+                                data-testid="end-user-unbind-oauth-set-account"
+                                variant="outline"
+                                size="sm"
+                                class="h-9 sm:h-8"
+                                :disabled="!unbindTarget.account_login_open"
+                                @click="switchToSetAccount"
+                            >
+                                <KeySquare class="w-3.5 h-3.5 mr-1.5" /> 设置账密
+                            </Button>
+                        </span>
+                    </HoverTooltip>
+                </div>
+            </div>
+        </template>
+    </ActionConfirmDialog>
+
+    <Dialog v-if="accountTarget" :open="true" @update:open="closeSetAccount">
+        <DialogContent data-testid="end-user-account-dialog" :show-close="false" class="max-w-[520px] sm:gap-2 sm:p-6">
+            <DialogHeaderRow test-id="end-user-account" :icon="KeySquare" title="设置账密" description="给他一套账密，用来登录后换绑">
+                <span data-testid="end-user-account-name-label" class="ml-2 text-sm font-normal text-muted-foreground">{{ endUserDisplayName(accountTarget) }}</span>
+            </DialogHeaderRow>
+            <div data-testid="end-user-account-body" class="space-y-2 sm:border-y sm:border-border/60 sm:py-2">
+                <div class="space-y-1.5">
+                    <Label for="end-user-account-name" class="block text-xs font-bold opacity-70">用户名</Label>
+                    <Input
+                        id="end-user-account-name"
+                        v-model="accountName"
+                        data-testid="end-user-account-name"
+                        autocomplete="off"
+                        maxlength="64"
+                        :class="['h-9 w-full min-w-0 rounded-md sm:h-8', dialogInputClass]"
+                    />
+                </div>
+                <div class="space-y-1.5">
+                    <div class="flex items-center justify-between gap-2">
+                        <Label for="end-user-account-password" class="block shrink-0 whitespace-nowrap text-xs font-bold opacity-70">新口令</Label>
+                        <span class="text-[10px] text-muted-foreground">
+                            <span data-testid="password-hint-short" class="sm:hidden">{{ accountPasswordPolicyHintShort }}</span>
+                            <span class="hidden sm:inline">{{ accountPasswordPolicyHint }}</span>
+                        </span>
+                    </div>
+                    <div class="flex gap-2">
+                        <Input
+                            id="end-user-account-password"
+                            v-model="newPassword"
+                            data-testid="end-user-account-password"
+                            :maxlength="accountPasswordMaxLength"
+                            :class="['h-9 w-full min-w-0 flex-1 rounded-md font-mono sm:h-8', dialogInputClass]"
+                        />
+                        <Button variant="outline" size="sm" class="h-9 px-3 sm:h-8" aria-label="重新生成口令" @click="newPassword = generateAccountPassword()">
+                            <RefreshCw class="w-3.5 h-3.5" />
+                        </Button>
+                    </div>
+                </div>
+            </div>
+            <DialogFooter>
+                <Button variant="outline" class="sm:h-8 sm:px-3 sm:py-0" :disabled="processing" @click="closeSetAccount(false)">取消</Button>
+                <Button data-testid="end-user-account-submit" class="sm:h-8 sm:px-3 sm:py-0" :disabled="processing" @click="submitSetAccount">
+                    <Loader2 v-if="processing" class="w-4 h-4 mr-2 animate-spin" />
+                    保存
+                </Button>
+            </DialogFooter>
+        </DialogContent>
+    </Dialog>
+
+    <Dialog v-if="accountResult" :open="true" @update:open="open => { if (!open) accountResult = null; }">
+        <DialogContent data-testid="end-user-account-result" :dismissible="false" class="max-w-[520px] sm:p-6">
+            <DialogHeader class="sm:border-b sm:pb-4">
+                <DialogTitle class="flex items-center text-success">
+                    <Check class="w-5 h-5 mr-2" />
+                    账密已设置
+                </DialogTitle>
+                <DialogDescription>{{ accountResult.name }}</DialogDescription>
+            </DialogHeader>
+            <div class="space-y-3 rounded-lg border border-warning/40 bg-warning/10 p-4">
+                <div class="flex items-center text-xs font-bold text-warning">
+                    <KeyRound class="w-3.5 h-3.5 mr-1.5" />
+                    用户名与新口令（仅显示一次）
+                </div>
+                <div class="flex items-center gap-2">
+                    <code data-testid="end-user-account-result-name" class="flex-1 select-all break-all font-mono text-base font-bold text-foreground">{{ accountResult.userName }}</code>
+                    <Button variant="outline" size="sm" class="h-8" @click="copyAccountValue(accountResult.userName, '用户名')">
+                        <Copy class="w-3.5 h-3.5 mr-1" /> 复制
+                    </Button>
+                </div>
+                <div class="flex items-center gap-2">
+                    <code data-testid="end-user-account-result-password" class="flex-1 select-all font-mono text-lg font-bold text-foreground">{{ accountResult.password }}</code>
+                    <Button variant="outline" size="sm" class="h-8" @click="copyAccountValue(accountResult.password, '新口令')">
+                        <Copy class="w-3.5 h-3.5 mr-1" /> 复制
+                    </Button>
+                </div>
+            </div>
+            <DialogFooter class="sm:border-t sm:pt-4">
+                <Button @click="accountResult = null">我已保存，关闭</Button>
             </DialogFooter>
         </DialogContent>
     </Dialog>

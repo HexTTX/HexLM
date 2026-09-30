@@ -2,9 +2,11 @@
 // EndUserActionMenu: the dropdown of actions an identity offers, by its sign-in mode, its hold and
 // what the portal allows; it is left out when nothing would be in it.
 import { computed } from 'vue';
-import { Download, Eye, KeyRound, Lock, LockOpen, MessageSquarePlus, MoreHorizontal, Replace, Trash2, Usb } from 'lucide-vue-next';
+import { Download, Eye, KeyRound, KeySquare, Lock, LockOpen, MessageSquarePlus, MoreHorizontal, Replace, Trash2, Unlink, Usb } from 'lucide-vue-next';
+import HoverTooltip from '@/components/HoverTooltip.vue';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, TooltipDropdownMenuTriggerButton } from '@/components/ui/dropdown-menu';
-import type { EndUserListItem } from '@/types/endUser';
+import { useToast } from '@/composables/useToast';
+import { ACCOUNT_LOGIN_CLOSED, type EndUserListItem } from '@/types/endUser';
 import type { EndUserAction } from './EndUserActions.vue';
 import { OWNER_END_USER_PORTAL, type EndUserPortal } from './endUserPortal';
 
@@ -24,12 +26,29 @@ const emit = defineEmits<{
     action: [action: EndUserAction, user: EndUserListItem];
 }>();
 
+const toast = useToast();
+
+
 const canResetPassword = computed(() => props.portal.resetPassword && props.user.mode === 'account');
+// Only a pure third-party identity lacks a credential of its own; the item stays visible but
+// greyed out on a line that takes no account sign-ins, so the owner learns why it cannot be used.
+const canSetAccount = computed(() => props.portal.setAccount && props.user.mode === 'oauthid');
+const canUnbindOAuth = computed(() => props.portal.unbindOAuth && (props.user.oauth_bindings?.length ?? 0) > 0);
 const canReportLostDog = computed(() => props.portal.reportLostDog && props.user.mode === 'hardkey' && Boolean(props.user.dog_serial));
 // A lost dog is swapped as well as one still in hand, so this does not wait for a serial.
 const canSwapDog = computed(() => props.portal.swapDog && props.user.mode === 'hardkey');
-const hasItems = computed(() => props.showDetail || canResetPassword.value || canReportLostDog.value || canSwapDog.value
-    || props.portal.sendMessage || props.portal.hold || props.portal.exportData || props.portal.erase);
+const hasItems = computed(() => props.showDetail || canResetPassword.value || canSetAccount.value || canUnbindOAuth.value
+    || canReportLostDog.value || canSwapDog.value || props.portal.sendMessage || props.portal.hold || props.portal.exportData || props.portal.erase);
+
+// A closed line keeps the menu open and says why, since a phone has no hover to show the tooltip.
+function selectSetAccount(event: Event) {
+    if (!props.user.account_login_open) {
+        event.preventDefault();
+        toast.info(ACCOUNT_LOGIN_CLOSED);
+        return;
+    }
+    emit('action', 'set-account', props.user);
+}
 </script>
 
 <template>
@@ -43,6 +62,19 @@ const hasItems = computed(() => props.showDetail || canResetPassword.value || ca
             </DropdownMenuItem>
             <DropdownMenuItem v-if="canResetPassword" data-testid="end-user-action-reset-password" @click="emit('action', 'reset-password', user)">
                 <KeyRound class="w-4 h-4 mr-2" /> 重置口令
+            </DropdownMenuItem>
+            <HoverTooltip v-if="canSetAccount" :content="ACCOUNT_LOGIN_CLOSED" :disabled="user.account_login_open" side="left">
+                <DropdownMenuItem
+                    data-testid="end-user-action-set-account"
+                    :aria-disabled="!user.account_login_open"
+                    :class="!user.account_login_open && 'opacity-50'"
+                    @select="selectSetAccount"
+                >
+                    <KeySquare class="w-4 h-4 mr-2" /> 设置账密
+                </DropdownMenuItem>
+            </HoverTooltip>
+            <DropdownMenuItem v-if="canUnbindOAuth" data-testid="end-user-action-unbind-oauth" @click="emit('action', 'unbind-oauth', user)">
+                <Unlink class="w-4 h-4 mr-2" /> 解绑第三方
             </DropdownMenuItem>
             <DropdownMenuItem v-if="canReportLostDog" data-testid="end-user-action-report-lost-dog" @click="emit('action', 'report-lost-dog', user)">
                 <Usb class="w-4 h-4 mr-2" /> 挂失硬件狗

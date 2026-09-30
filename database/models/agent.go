@@ -133,14 +133,15 @@ const (
 	AgentStatusPending  = "pending"
 )
 
-// 委托权限能力格：这一期只有重置口令与挂失补发两项
+// 委托权限能力格：重置口令（含给纯第三方身份设置账密）、挂失补发与解绑第三方
 const (
 	AgentGrantUserPwdReset = "UserPwdReset"
 	AgentGrantDogSwap      = "DogSwap"
+	AgentGrantOAuthUnbind  = "OAuthUnbind"
 )
 
 // AgentGrants 列出会长可以放给游商的全部能力格
-var AgentGrants = []string{AgentGrantUserPwdReset, AgentGrantDogSwap}
+var AgentGrants = []string{AgentGrantUserPwdReset, AgentGrantDogSwap, AgentGrantOAuthUnbind}
 
 // IsAgentGrant 判断名称是否为可委托的能力格
 func IsAgentGrant(name string) bool {

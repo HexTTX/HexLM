@@ -78,6 +78,16 @@ const confirmDelete = async () => {
     }
 };
 
+// Deleting keeps the keys people bound: setting the same app up again brings them back, while
+// another app means binding again.
+const deleteDescription = (app: OAuthAppView) => {
+    const label = OAUTH_ISSUER_LABELS[app.issuer];
+    const bound = app.bound_count > 0
+        ? `已有 ${app.bound_count} 人绑定了${label}，删除后他们暂时不能用${label}登录，重新配回同一个应用即可恢复。`
+        : '';
+    return `确定要删除「${label}」登录应用？${bound}勾选了这个平台的软件线将无法再扫码登录或注册。`;
+};
+
 const closeDeleteDialog = (open: boolean) => {
     if (!open && !deleting.value) deleteTarget.value = null;
 };
@@ -197,7 +207,7 @@ const closeDeleteDialog = (open: boolean) => {
             :open="deleteTarget !== null"
             :object-name="deleteTarget ? OAUTH_ISSUER_LABELS[deleteTarget.issuer] : ''"
             object-label="登录应用"
-            :description="deleteTarget ? `确定要删除「${OAUTH_ISSUER_LABELS[deleteTarget.issuer]}」登录应用？勾选了这个平台的软件线将无法再扫码注册或登录。` : ''"
+            :description="deleteTarget ? deleteDescription(deleteTarget) : ''"
             :is-processing="deleting"
             @update:open="closeDeleteDialog"
             @confirm="confirmDelete"

@@ -76,6 +76,8 @@ func registerAdminApplicationRoutes(adminAPI *gin.RouterGroup) {
 		users.POST("/:id/devices/:chain_id/unbind", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.UnbindEndUserDevice)
 		users.GET("/:id/export", middleware.GlobalRateLimitMiddleware(5*time.Second, 10), api.ExportEndUser)
 		users.POST("/:id/reset-password", middleware.GlobalRateLimitMiddleware(5*time.Second, 5), api.ResetEndUserPassword)
+		users.POST("/:id/set-account", middleware.GlobalRateLimitMiddleware(5*time.Second, 5), api.SetEndUserAccount)
+		users.POST("/:id/unbind-oauth", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.UnbindEndUserOAuth)
 		users.POST("/:id/hold", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.HoldEndUser)
 		users.POST("/:id/release", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.ReleaseEndUser)
 		users.POST("/:id/report-lost-dog", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.ReportEndUserLostDog)

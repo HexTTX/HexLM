@@ -75,7 +75,8 @@ describe('AppTrialConfigCard', () => {
       const wrapper = mountTrialCard()
 
       await optionButton(wrapper, '账号注册').trigger('click')
-      expect(wrapper.find('[data-testid="signup-scan-group"]').exists()).toBe(false)
+      // Scan platforms also decide which platforms sign in and bind, so they never hide.
+      expect(wrapper.find('[data-testid="signup-scan-group"]').exists()).toBe(true)
       expect(wrapper.get('[data-testid="signup-account-group"]').text()).toContain('邮箱')
       expect(wrapper.get('[data-testid="signup-account-group"]').text()).toContain('手机')
 
@@ -107,7 +108,7 @@ describe('AppTrialConfigCard', () => {
 
   describe('scan platform credentials', () => {
     const app = (issuer: 'wechat' | 'qq' | 'douyin', configured: boolean, enabled: boolean) =>
-      ({ issuer, configured, app_id: configured ? 'id-' + issuer : '', secret_set: configured, enabled, callback_url: '', updated_at: null })
+      ({ issuer, configured, app_id: configured ? 'id-' + issuer : '', secret_set: configured, enabled, callback_url: '', updated_at: null, bound_count: 0 })
 
     it('names ticked platforms whose sign-in app is missing or off, and links to 系统设置', async () => {
       const wrapper = mountTrialCard({ oauthApps: [app('wechat', true, true), app('qq', true, false), app('douyin', false, false)] })
@@ -243,10 +244,10 @@ describe('AppTrialConfigCard', () => {
       await wrapper.get('[data-testid="signup-scan-douyin"]').trigger('click')
       expect(wrapper.get('[data-testid="signup-scan-douyin"]').attributes('aria-pressed')).toBe('true')
 
-      // Account-only sign-up still lists scan platforms once sign-up is off; account types stay greyed out.
+      // Account-only sign-up lists scan platforms too; with sign-up off the account types stay greyed out.
       await wrapper.setProps({ allowRegister: true })
       await wrapper.findAll('[data-testid="signup-mode"] button').find(option => option.text() === '账号注册')!.trigger('click')
-      expect(wrapper.find('[data-testid="signup-scan-group"]').exists()).toBe(false)
+      expect(wrapper.find('[data-testid="signup-scan-group"]').exists()).toBe(true)
       await wrapper.setProps({ allowRegister: false })
       expect(wrapper.find('[data-testid="signup-scan-group"]').exists()).toBe(true)
       expect(wrapper.get('[data-testid="signup-account-group"]').attributes('inert')).toBeDefined()

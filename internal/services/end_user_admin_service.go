@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -78,6 +79,11 @@ type EndUserListItem struct {
 	State       string                 `json:"state"`
 	Held        bool                   `json:"held"`
 	Entitlement EndUserEntitlementView `json:"entitlement"`
+	// OAuthBindings are the third-party keys, in the order the issuers are shown.
+	OAuthBindings []OAuthBindingView `json:"oauth_bindings"`
+	// AccountLoginOpen says whether the identity's line takes account sign-ins, which setting an
+	// account on a pure third-party identity needs.
+	AccountLoginOpen bool `json:"account_login_open"`
 }
 
 // EndUserProfile is the detail page's first tab: the row plus what only the detail shows.
@@ -135,6 +141,8 @@ type EndUserExport struct {
 	Enforcements []models.EnforcementRecord `json:"enforcements"`
 	CoinSpends   []EndUserExportCoinSpend   `json:"coin_spends"`
 	Sessions     []EndUserSession           `json:"sessions"`
+	// OAuthBindings names the third-party keys; the provider's ID of the person stays inside.
+	OAuthBindings []OAuthBindingView `json:"oauth_bindings"`
 }
 
 // EndUserExportIdentity is the identity part of an export.
@@ -390,12 +398,46 @@ func (s *EndUserAdminService) buildItems(endUsers []models.EndUser, now time.Tim
 	for _, id := range heldIDs {
 		held[id] = true
 	}
+	var bindings []models.OAuthBinding
+	if err := s.db.Where("end_user_id IN ?", ids).Find(&bindings).Error; err != nil {
+		return nil, err
+	}
+	bindingsByID := make(map[string][]models.OAuthBinding, len(bindings))
+	for _, binding := range bindings {
+		bindingsByID[binding.EndUserID] = append(bindingsByID[binding.EndUserID], binding)
+	}
+	accountOpen, err := s.accountLoginOpen(endUsers)
+	if err != nil {
+		return nil, err
+	}
 	for _, endUser := range endUsers {
 		credential := credentialByID[endUser.EndUserID]
 		entitlement := entitlementByID[endUser.EndUserID]
-		items = append(items, endUserListItem(endUser, credential, entitlement, held[endUser.EndUserID], now))
+		item := endUserListItem(endUser, credential, entitlement, held[endUser.EndUserID], now)
+		item.OAuthBindings = bindingViews(bindingsByID[endUser.EndUserID])
+		item.AccountLoginOpen = accountOpen[endUser.AppID]
+		items = append(items, item)
 	}
 	return items, nil
+}
+
+// accountLoginOpen reports, for each line of the identities, whether it takes account sign-ins.
+func (s *EndUserAdminService) accountLoginOpen(endUsers []models.EndUser) (map[string]bool, error) {
+	appIDs := make([]string, 0, len(endUsers))
+	for _, endUser := range endUsers {
+		if !slices.Contains(appIDs, endUser.AppID) {
+			appIDs = append(appIDs, endUser.AppID)
+		}
+	}
+	var apps []models.App
+	if err := s.db.Select("app_id", "login_mode").Where("app_id IN ?", appIDs).Find(&apps).Error; err != nil {
+		return nil, err
+	}
+	open := make(map[string]bool, len(apps))
+	for i := range apps {
+		open[apps[i].AppID] = LineOffersLogin(&apps[i], "account")
+	}
+	return open, nil
 }
 
 func endUserListItem(endUser models.EndUser, credential models.Credential, entitlement models.Entitlement, held bool, now time.Time) EndUserListItem {
@@ -485,8 +527,17 @@ func (s *EndUserAdminService) Profile(appID, endUserID string, now time.Time) (*
 	if err != nil {
 		return nil, err
 	}
+	item := endUserListItem(identity.EndUser, credential, identity.Entitlement, hold != nil, now)
+	if item.OAuthBindings, err = NewIdentityService(s.db).OAuthBindings(appID, endUserID); err != nil {
+		return nil, err
+	}
+	accountOpen, err := s.accountLoginOpen([]models.EndUser{identity.EndUser})
+	if err != nil {
+		return nil, err
+	}
+	item.AccountLoginOpen = accountOpen[appID]
 	return &EndUserProfile{
-		EndUserListItem:   endUserListItem(identity.EndUser, credential, identity.Entitlement, hold != nil, now),
+		EndUserListItem:   item,
 		DogID:             credential.DogID,
 		DogKeyVer:         credential.DogKeyVer,
 		OrganizationID:    credential.OrganizationID,
@@ -634,6 +685,10 @@ func (s *EndUserAdminService) Export(appID, endUserID string, now time.Time) (*E
 	if err := s.db.Where("app_id = ? AND end_user_id = ?", appID, endUserID).Order("created_at").Find(&spends).Error; err != nil {
 		return nil, err
 	}
+	bindings, err := NewIdentityService(s.db).OAuthBindings(appID, endUserID)
+	if err != nil {
+		return nil, err
+	}
 	coinSpends := make([]EndUserExportCoinSpend, 0, len(spends))
 	for _, spend := range spends {
 		coinSpends = append(coinSpends, EndUserExportCoinSpend{OpID: spend.OpID, Amount: spend.Amount, CreatedAt: spend.CreatedAt})
@@ -654,6 +709,6 @@ func (s *EndUserAdminService) Export(appID, endUserID string, now time.Time) (*E
 			ContactVerifiedAt: credential.ContactVerifiedAt,
 		},
 		Entitlement: entitlementView(identity.Entitlement), Redemptions: redemptions,
-		Enforcements: enforcements, CoinSpends: coinSpends, Sessions: sessions,
+		Enforcements: enforcements, CoinSpends: coinSpends, Sessions: sessions, OAuthBindings: bindings,
 	}, nil
 }

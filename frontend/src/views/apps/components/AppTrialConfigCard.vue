@@ -390,7 +390,7 @@ const changeTimeUnit = (unit: unknown) => {
                 </div>
             </div>
 
-            <!-- With sign-up off only scan platforms stay live: existing users still bind WeChat or QQ to log in. -->
+            <!-- Scan platforms stay live and visible whatever the mode: they decide which platforms sign in and bind; the mode only decides whether scanning signs up. -->
             <div data-testid="signup-mode-section" class="p-3 rounded-lg border">
                 <span id="signup-mode-label" class="text-[10px] font-bold text-primary uppercase tracking-wider flex items-center mb-2">
                     <UserPlus class="w-3 h-3 mr-1.5" /> 注册方式
@@ -403,7 +403,7 @@ const changeTimeUnit = (unit: unknown) => {
                         data-test-id="signup-mode"
                     />
                 </div>
-                <div v-if="signupMode !== 'account' || !props.allowRegister" data-testid="signup-scan-group" class="space-y-1 mt-2">
+                <div data-testid="signup-scan-group" class="space-y-1 mt-2">
                     <div class="flex h-4 items-center justify-between gap-2">
                         <span id="signup-scan-label" :class="fieldLabelClass">扫码平台</span>
                         <!-- Credentials live in 系统设置; this row only says what is missing and links there. -->

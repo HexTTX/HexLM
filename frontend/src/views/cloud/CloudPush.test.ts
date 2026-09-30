@@ -75,7 +75,7 @@ const sends: PushSend[] = [
     end_user_id: 'eu-1', filter: '', status: '', mode: '', withdrawn_at: '2026-09-30T09:00:00Z',
     target: {
       id: 'eu-1', app_id: 'app-1', mode: 'account', user_name: 'alice', email_masked: '', phone_masked: '', dog_serial: null, level: 0,
-      created_at: '2026-09-01T00:00:00Z', last_seen_at: null, state: 'active', held: false,
+      created_at: '2026-09-01T00:00:00Z', last_seen_at: null, state: 'active', held: false, oauth_bindings: [], account_login_open: true,
       entitlement: { expires_at: null, active_tier: '', permanent: false, coin_balance: 0, freeze_until: null, trial_grant: false, active_edition_id: null }
     }
   })

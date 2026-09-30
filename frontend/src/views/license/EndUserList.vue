@@ -272,7 +272,7 @@ async function createAccount(payload: EndUserCreatePayload) {
         </div>
     </div>
 
-    <EndUserActions ref="actions" :api-base="portal.apiBase" @changed="loadUsers(true)" @erased="loadUsers(true)" />
+    <EndUserActions ref="actions" :api-base="portal.apiBase" :portal="portal" @changed="loadUsers(true)" @erased="loadUsers(true)" />
 
     <EndUserDetailDialog
         :user-id="detailUserId"

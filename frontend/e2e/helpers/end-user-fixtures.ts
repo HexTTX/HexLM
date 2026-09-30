@@ -12,6 +12,8 @@ export interface EndUserFixtureOverrides {
   last_seen_at?: string | null
   state?: 'active' | 'expired' | 'paused'
   held?: boolean
+  oauth_bindings?: Array<{ issuer: 'wechat' | 'qq' | 'douyin'; bound_at: string }>
+  account_login_open?: boolean
   entitlement?: Partial<{
     expires_at: string | null
     active_tier: string
@@ -38,6 +40,8 @@ export function endUserFixture(overrides: EndUserFixtureOverrides = {}) {
     last_seen_at: '2026-09-20T12:00:00Z',
     state: 'active',
     held: false,
+    oauth_bindings: [],
+    account_login_open: true,
     ...rest,
     entitlement: {
       expires_at: '2026-12-31T00:00:00Z',

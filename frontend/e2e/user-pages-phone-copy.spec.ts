@@ -8,7 +8,10 @@ const account = endUserFixture({ id: 'u-account-0001-2222-3333-444455556666', us
 const dog = endUserFixture({ id: 'u-dog', mode: 'hardkey', user_name: null, email_masked: '', dog_serial: 'DOG-7F3A-0001', held: true, state: 'expired', last_seen_at: null, entitlement: { expires_at: null, active_tier: '' } })
 const profile = { ...account, organization_id: null, has_password: true, contact_verified_at: null, level_points: 120, promo_opt_out: false, hold: null, active_edition_name: '专业版' }
 const dogProfile = { ...dog, dog_id: `46df47${'0'.repeat(54)}9fdd`, dog_key_ver: 'sm2', organization_id: null, has_password: false, contact_verified_at: null, level_points: 0, promo_opt_out: false, hold: null, active_edition_name: null }
-let listItems: unknown[] = [account, dog]
+const keys = [{ issuer: 'wechat' as const, bound_at: '2026-10-01T02:00:00Z' }, { issuer: 'qq' as const, bound_at: '2026-10-03T02:00:00Z' }]
+const scanned = endUserFixture({ id: 'u-scan', mode: 'oauthid', user_name: null, email_masked: '', oauth_bindings: keys })
+const scannedOnce = endUserFixture({ id: 'u-scan-once', mode: 'oauthid', user_name: null, email_masked: '', oauth_bindings: [keys[0]!] })
+let listItems: unknown[] = [account, dog, scanned, scannedOnce]
 
 async function setup(page: Page) {
   await mockAuthenticatedAdminSession(page)
@@ -144,6 +147,26 @@ test('keeps user profile text on one line at phone width', async ({ page }) => {
   await page.getByTestId('end-user-erase-refused').waitFor()
   await expectNoWrap(page, 'erase refused')
   await page.keyboard.press('Escape')
+
+  // Third-party keys: pick one of two to unbind, the last one is kept, and an account is set instead.
+  await rowAction(page, 2, 'unbind-oauth')
+  await page.getByTestId('end-user-unbind-oauth-dialog').waitFor()
+  await expectNoWrap(page, 'unbind dialog')
+  await page.getByTestId('end-user-unbind-oauth-qq').click()
+  await page.getByTestId('end-user-unbind-oauth-dialog').getByRole('button', { name: '解绑' }).click()
+  await expect(page.getByTestId('end-user-unbind-oauth-dialog')).toHaveCount(0)
+  await rowAction(page, 3, 'unbind-oauth')
+  await page.getByTestId('end-user-unbind-oauth-dialog').waitFor()
+  await expect(page.getByTestId('end-user-unbind-oauth-dialog')).toContainText('唯一的登录方式，先设置账密')
+  await expectNoWrap(page, 'last key dialog')
+  await page.getByTestId('end-user-unbind-oauth-set-account').click()
+  await page.getByTestId('end-user-account-dialog').waitFor()
+  await expectNoWrap(page, 'set account dialog')
+  await page.getByTestId('end-user-account-name').fill('scan_user')
+  await page.getByTestId('end-user-account-submit').click()
+  await page.getByTestId('end-user-account-result').waitFor()
+  await expectNoWrap(page, 'set account result')
+  await page.getByRole('button', { name: '我已保存，关闭' }).click()
 
   listItems = []
   await page.getByTestId('end-user-search-input').fill('nobody')

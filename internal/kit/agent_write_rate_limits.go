@@ -32,7 +32,9 @@ var agentWriteRateLimits = map[string]AgentWriteRateLimit{
 	"agent.supply_order.create":  {Interval: 3 * time.Second, Burst: 10},
 	"agent.user.report_lost_dog": {Interval: 5 * time.Second, Burst: 5},
 	"agent.user.reset_password":  {Interval: 5 * time.Second, Burst: 5},
+	"agent.user.set_account":     {Interval: 5 * time.Second, Burst: 5},
 	"agent.user.swap_dog":        {Interval: 5 * time.Second, Burst: 5},
+	"agent.user.unbind_oauth":    {Interval: 5 * time.Second, Burst: 5},
 }
 
 // AgentWriteRateLimitFor returns the shared policy for an agent write action.

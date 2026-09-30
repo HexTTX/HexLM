@@ -46,8 +46,9 @@ async function mockApi(page: Page) {
         items: [
           endUserFixture({ user_name: 'alpha_player' }),
           endUserFixture({ id: 'e2e-dog', mode: 'hardkey', user_name: null, email_masked: '', dog_serial: 'HK-E2E-0001' }),
+          endUserFixture({ id: 'e2e-scan', mode: 'oauthid', user_name: null, email_masked: '', oauth_bindings: [{ issuer: 'wechat', bound_at: '2026-10-01T02:00:00Z' }] }),
         ],
-        total: 2,
+        total: 3,
       },
       '/api/v1/license/cards': { items: [cardBatchFixture()], total: 1 },
       '/api/v1/cloud/pushes': { items: [], total: 0 },
@@ -344,6 +345,40 @@ test.describe('focus order', () => {
 })
 
 test.describe('license form dialogs', () => {
+  test('set account dialog opens on its first field and lines up on desktop and phone', async ({ page }) => {
+    const open = async () => {
+      await page.getByTestId('end-user-row').nth(2).getByTestId('end-user-action-trigger').click()
+      return openDialog(page, () => page.getByTestId('end-user-action-set-account').click())
+    }
+    await page.setViewportSize(DESKTOP)
+    await page.goto('/license/users')
+    let dialog = await open()
+    await expectFocusRing(page, [
+      'end-user-account-name',
+      'end-user-account-password',
+      '重新生成口令',
+      '取消',
+      'end-user-account-submit',
+      'end-user-account-close',
+    ])
+    await expectHeaderRow(dialog, 'end-user-account', { bodyEdge: dialog.getByTestId('end-user-account-name') })
+    await expectControlRow([dialog.getByTestId('end-user-account-name')], 32)
+    await expectControlRow([dialog.getByTestId('end-user-account-password'), dialog.getByRole('button', { name: '重新生成口令' })], 32)
+    const footer = dialog.getByTestId('end-user-account-submit').locator('..')
+    await expectControlRow([footer.getByRole('button', { name: '取消' }), dialog.getByTestId('end-user-account-submit')], 32)
+    await expect(dialog.getByTestId('end-user-account-submit').locator('svg')).toHaveCount(0)
+    await expectDividerGaps(dialog.getByTestId('end-user-account-header'), dialog.getByTestId('end-user-account-body'), footer)
+
+    await page.keyboard.press('Escape')
+    await page.setViewportSize(PHONE)
+    dialog = await open()
+    await expect(dialog.getByTestId('end-user-account-description')).toBeHidden()
+    await expectHeaderRow(dialog, 'end-user-account', { phone: true, bodyEdge: dialog.getByTestId('end-user-account-name') })
+    await expectControlRow([dialog.getByTestId('end-user-account-name')], 36)
+    await expectControlRow([dialog.getByTestId('end-user-account-password'), dialog.getByRole('button', { name: '重新生成口令' })], 36)
+    await expectNoWrappedText(dialog)
+  })
+
   test('new account dialog on desktop and phone', async ({ page }) => {
     await page.setViewportSize(DESKTOP)
     await page.goto('/license/users')
