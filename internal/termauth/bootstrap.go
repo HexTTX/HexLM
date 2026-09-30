@@ -73,6 +73,28 @@ func New(opts Options) *Bootstrap {
 	return &Bootstrap{opts: opts, admission: newAdmission(limits), gate: newAcctGate(backoff)}
 }
 
+// CheckPassword checks the password of an account the way first authentication does: behind the
+// account gate, whose counts the two share, and inside the password pool. It answers status 0 on
+// a match, 33 on a wrong password, which counts against the gate, and 63 with a retry time while
+// the gate holds the account back.
+func (b *Bootstrap) CheckPassword(ctx context.Context, identity *services.Identity, password, source string, now time.Time) termserver.Outcome {
+	appID, subject := identity.EndUser.AppID, idSubject(identity.EndUser.EndUserID)
+	if until, blocked := b.gate.wait(appID, subject, source, now); blocked {
+		return retryAt(termv1.Status_STATUS_AUTH_THROTTLED, until)
+	}
+	identities := services.NewIdentityService(b.opts.DB).WithContext(ctx)
+	matched, err := b.admission.hash(ctx, func() (bool, error) { return identities.VerifyPassword(identity, password) })
+	if err != nil {
+		return internalError("password check failed", err)
+	}
+	if !matched {
+		b.gate.fail(appID, subject, source, now)
+		return reject(termv1.Status_STATUS_AUTH_FAILED)
+	}
+	b.gate.pass(appID, subject, source)
+	return termserver.Outcome{}
+}
+
 // FirstAuth returns the handler of first authentication frames.
 func (b *Bootstrap) FirstAuth() termserver.BootHandler {
 	return firstAuth{b}

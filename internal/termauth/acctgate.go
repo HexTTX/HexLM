@@ -37,15 +37,25 @@ func newAcctGate(backoff config.PasswordBackoff) *acctGate {
 	return &acctGate{backoff: backoff, counts: map[string]*acctCount{}}
 }
 
-func acctKeys(appID, name, source string) (account, accountSource string) {
-	name = strings.ToLower(strings.TrimSpace(name))
-	account = appID + "\x00" + name
+// idSubject names a known account by its identity, so every login name it has and every
+// in-session check count against one bucket.
+func idSubject(endUserID string) string {
+	return "id:" + endUserID
+}
+
+// nameSubject names an unknown login name, compared trimmed and case-folded.
+func nameSubject(name string) string {
+	return "name:" + strings.ToLower(strings.TrimSpace(name))
+}
+
+func acctKeys(appID, subject, source string) (account, accountSource string) {
+	account = appID + "\x00" + subject
 	return account, account + "\x00" + source
 }
 
-// wait returns when the account may be tried again, and false when it may be tried now.
-func (g *acctGate) wait(appID, name, source string, now time.Time) (time.Time, bool) {
-	account, accountSource := acctKeys(appID, name, source)
+// wait returns when the subject may be tried again, and false when it may be tried now.
+func (g *acctGate) wait(appID, subject, source string, now time.Time) (time.Time, bool) {
+	account, accountSource := acctKeys(appID, subject, source)
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	until := g.until(accountSource, g.backoff.SourceThreshold, now)
@@ -75,8 +85,8 @@ func (g *acctGate) until(key string, threshold int, now time.Time) time.Time {
 }
 
 // fail counts a wrong password or an unknown name.
-func (g *acctGate) fail(appID, name, source string, now time.Time) {
-	account, accountSource := acctKeys(appID, name, source)
+func (g *acctGate) fail(appID, subject, source string, now time.Time) {
+	account, accountSource := acctKeys(appID, subject, source)
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	for _, key := range []string{account, accountSource} {
@@ -101,8 +111,8 @@ func (g *acctGate) fail(appID, name, source string, now time.Time) {
 
 // pass clears the count of the account and source after a right password. The account-wide count
 // stays: the owner signing in from home must not reset what someone else ran up elsewhere.
-func (g *acctGate) pass(appID, name, source string) {
-	_, accountSource := acctKeys(appID, name, source)
+func (g *acctGate) pass(appID, subject, source string) {
+	_, accountSource := acctKeys(appID, subject, source)
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	delete(g.counts, accountSource)

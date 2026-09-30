@@ -213,14 +213,16 @@ func (a *attempt) account(identity *termv1.AccountIdentity) termserver.Outcome {
 		return retryAt(termv1.Status_STATUS_BOOTSTRAP_ADMIT_FULL, a.f.admission.retryAt(a.now, false))
 	}
 	defer release()
-	if until, blocked := a.f.gate.wait(a.app.AppID, name, a.req.Source, a.now); blocked {
-		return a.fail(retryAt(termv1.Status_STATUS_AUTH_THROTTLED, until), "throttled")
-	}
 
 	identities := services.NewIdentityService(a.f.opts.DB).WithContext(a.ctx)
 	found, err := findAccount(identities, a.app.AppID, name)
 	if errors.Is(err, services.ErrEndUserNotFound) {
-		a.f.gate.fail(a.app.AppID, name, a.req.Source, a.now)
+		// Unknown names are held back and counted like accounts, so neither tells them apart.
+		subject := nameSubject(name)
+		if until, blocked := a.f.gate.wait(a.app.AppID, subject, a.req.Source, a.now); blocked {
+			return a.fail(retryAt(termv1.Status_STATUS_AUTH_THROTTLED, until), "throttled")
+		}
+		a.f.gate.fail(a.app.AppID, subject, a.req.Source, a.now)
 		a.padMissFloor()
 		return a.fail(reject(termv1.Status_STATUS_AUTH_FAILED), "unknown_user")
 	}
@@ -233,16 +235,16 @@ func (a *attempt) account(identity *termv1.AccountIdentity) termserver.Outcome {
 	if found.Credential.UserName != nil {
 		a.log.Username = truncate(*found.Credential.UserName, 50)
 	}
-	matched, err := a.f.admission.hash(a.ctx, func() (bool, error) { return identities.VerifyPassword(found, password) })
-	if err != nil {
-		return internalError("first authentication could not check a password", err)
+	switch outcome := a.f.CheckPassword(a.ctx, found, password, a.req.Source, a.now); outcome.Status {
+	case termv1.Status_STATUS_SUCCESS:
+		return a.issue(found, deviceID)
+	case termv1.Status_STATUS_AUTH_FAILED:
+		return a.fail(outcome, "wrong_password")
+	case termv1.Status_STATUS_AUTH_THROTTLED:
+		return a.fail(outcome, "throttled")
+	default:
+		return outcome
 	}
-	if !matched {
-		a.f.gate.fail(a.app.AppID, name, a.req.Source, a.now)
-		return a.fail(reject(termv1.Status_STATUS_AUTH_FAILED), "wrong_password")
-	}
-	a.f.gate.pass(a.app.AppID, name, a.req.Source)
-	return a.issue(found, deviceID)
 }
 
 // findAccount looks an account up by its user name, then by email or phone, which double as

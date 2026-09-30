@@ -1,0 +1,220 @@
+// Package termops runs the actions of daily terminal requests. It reads the action a request
+// names, keeps every action that changes something idempotent by its OpID, and hands the result
+// back for the pipeline to seal under the session's keys.
+package termops
+
+import (
+	"context"
+	"encoding/json"
+	"time"
+
+	"hexlm/config"
+	"hexlm/internal/kit"
+	"hexlm/internal/services"
+	"hexlm/internal/termserver"
+	"hexlm/internal/termwire"
+	termv1 "hexlm/proto/hexlm/term/v1"
+
+	"go.uber.org/zap"
+	"google.golang.org/protobuf/proto"
+	"gorm.io/gorm"
+)
+
+const (
+	// opIDMaxLength bounds the key space a client can make the server keep.
+	opIDMaxLength = 64
+	// opClaimTTL bounds how long an in-flight mark outlives a process that died mid-action.
+	opClaimTTL = 30 * time.Second
+	// opRetry is how far ahead a request that has to wait is told to come back.
+	opRetry        = 2 * time.Second
+	opKeyPrefix    = "term:op:"
+	opCacheEntries = 10_000
+)
+
+// Passwords checks an account password behind the account gate first authentication uses, so
+// guessing inside a stolen session is as slow as guessing at the login.
+type Passwords interface {
+	CheckPassword(ctx context.Context, identity *services.Identity, password, source string, now time.Time) termserver.Outcome
+}
+
+// Cache holds the OpID records.
+type Cache interface {
+	SetNX(ctx context.Context, key string, value any, expiration time.Duration) (bool, error)
+	Set(ctx context.Context, key string, value any, expiration time.Duration) error
+	Get(ctx context.Context, key string, dest any) error
+	Delete(ctx context.Context, key string) error
+}
+
+// Options wires a Dispatcher.
+type Options struct {
+	DB *gorm.DB
+	// Cache holds the OpID records. Nil uses the shared cache when Redis is on, and otherwise a
+	// memory cache of its own capped at 10,000 records, so they never crowd out sessions and
+	// replay entries.
+	Cache     Cache
+	Passwords Passwords
+}
+
+// Dispatcher runs daily actions.
+//
+// Concurrency: Safe for concurrent use; OpID records serialize retries of one action.
+type Dispatcher struct {
+	opts    Options
+	private Cache
+}
+
+// New builds a Dispatcher.
+func New(opts Options) *Dispatcher {
+	d := &Dispatcher{opts: opts}
+	if opts.Cache == nil && !config.IsRedisEnabled() {
+		d.private = kit.NewMemoryCacheWithMax(opCacheEntries)
+	}
+	return d
+}
+
+func (d *Dispatcher) cache() Cache {
+	switch {
+	case d.opts.Cache != nil:
+		return d.opts.Cache
+	case d.private != nil:
+		return d.private
+	}
+	if manager := kit.GlobalCacheManager(); manager != nil {
+		return manager
+	}
+	return nil
+}
+
+// call is one action on its way through.
+type call struct {
+	ctx   context.Context
+	req   *termserver.DailyRequest
+	plain *termv1.DailyPlain
+}
+
+type action struct {
+	// matches reports whether the request carries this action's fields.
+	matches func(*termv1.DailyPlain) bool
+	run     func(*Dispatcher, *call) termserver.Outcome
+}
+
+// actions are the actions this server knows. Every one of them changes something, so every one
+// needs an OpID.
+var actions = map[termv1.Action]action{
+	termv1.Action_ACTION_REDEEM:        {func(p *termv1.DailyPlain) bool { return p.GetRedeem() != nil }, (*Dispatcher).redeem},
+	termv1.Action_ACTION_COIN_SPEND:    {func(p *termv1.DailyPlain) bool { return p.GetCoinSpend() != nil }, (*Dispatcher).coinSpend},
+	termv1.Action_ACTION_CHANGE_PASS:   {func(p *termv1.DailyPlain) bool { return p.GetChangePass() != nil }, (*Dispatcher).changePass},
+	termv1.Action_ACTION_PROMO_OPT_OUT: {func(p *termv1.DailyPlain) bool { return p.GetPromoOptOut() != nil }, (*Dispatcher).promoOptOut},
+}
+
+func reject(status termv1.Status) termserver.Outcome {
+	return termserver.Outcome{Status: status}
+}
+
+func retryAt(status termv1.Status, at time.Time) termserver.Outcome {
+	return termserver.Outcome{Status: status, Reject: &termv1.RejectPayload{RetryAfter: termserver.UnixMilli(at)}}
+}
+
+func internalError(message string, err error) termserver.Outcome {
+	if kit.Logger != nil {
+		kit.Logger.Error(message, zap.Error(err))
+	}
+	return reject(termv1.Status_STATUS_INTERNAL_ERROR)
+}
+
+// Dispatch implements termserver.Dispatcher. An action the server does not know, or one whose
+// fields do not match it, is refused rather than guessed at.
+func (d *Dispatcher) Dispatch(ctx context.Context, req *termserver.DailyRequest) termserver.Outcome {
+	var plain termv1.DailyPlain
+	if err := proto.Unmarshal(req.Plaintext, &plain); err != nil {
+		return reject(termv1.Status_STATUS_FRAME_MALFORMED)
+	}
+	act, ok := actions[plain.GetAction()]
+	if !ok || !act.matches(&plain) {
+		return reject(termv1.Status_STATUS_FRAME_MALFORMED)
+	}
+	if opID := plain.GetOpId(); opID == "" || len(opID) > opIDMaxLength {
+		return reject(termv1.Status_STATUS_FRAME_MALFORMED)
+	}
+	// Pending messages are not stored yet, so an acknowledgement has nothing to clear.
+	c := &call{ctx: ctx, req: req, plain: &plain}
+	return d.once(c, func() termserver.Outcome { return act.run(d, c) })
+}
+
+// opRecord is what an OpID remembers: a keyed digest of the request, and once the action is done
+// its outcome. Only the digest of the request is kept, never the request: it may carry a password.
+type opRecord struct {
+	Digest string `json:"digest"`
+	Done   bool   `json:"done"`
+	Status int32  `json:"status,omitempty"`
+	Result []byte `json:"result,omitempty"`
+}
+
+// settled reports whether an outcome is the action's answer for good: success, or a business
+// refusal. Throttling, a wrong password and internal errors are not; a retry runs again.
+func settled(status termv1.Status) bool {
+	return status == termv1.Status_STATUS_SUCCESS || termwire.CategoryOf(status) == termwire.CategoryBizLogic
+}
+
+// once runs an action at most once per OpID of the identity. A retry with the same request gets
+// the first outcome; the same OpID with another request is refused, since answering it with the
+// first outcome would be answering a question nobody asked.
+func (d *Dispatcher) once(c *call, run func() termserver.Outcome) termserver.Outcome {
+	cache := d.cache()
+	if cache == nil {
+		return retryAt(termv1.Status_STATUS_TEMPORARILY_UNAVAILABLE, c.req.Now.Add(opRetry))
+	}
+	request := proto.CloneOf(c.plain)
+	request.OpId, request.AckMsgId = "", ""
+	canonical, err := proto.MarshalOptions{Deterministic: true}.Marshal(request)
+	if err != nil {
+		return internalError("daily action could not encode its request", err)
+	}
+	digest, err := kit.OpDigest(canonical)
+	if err != nil {
+		return internalError("daily action could not digest its request", err)
+	}
+	key := opKeyPrefix + c.req.Session.AppID + ":" + c.req.Session.EndUserID + ":" + c.plain.GetOpId()
+	pending, _ := json.Marshal(opRecord{Digest: digest})
+	claimed, err := cache.SetNX(c.ctx, key, string(pending), opClaimTTL)
+	if err != nil {
+		return retryAt(termv1.Status_STATUS_TEMPORARILY_UNAVAILABLE, c.req.Now.Add(opRetry))
+	}
+	if !claimed {
+		return d.replay(c, cache, key, digest)
+	}
+
+	outcome := run()
+	if !settled(outcome.Status) {
+		_ = cache.Delete(context.WithoutCancel(c.ctx), key)
+		return outcome
+	}
+	done, _ := json.Marshal(opRecord{Digest: digest, Done: true, Status: int32(outcome.Status), Result: outcome.Result})
+	if err := cache.Set(context.WithoutCancel(c.ctx), key, string(done), config.GetTerminalOpIDTTL()); err != nil && kit.Logger != nil {
+		// Losing the record means a retry runs the action again; coins and cards are guarded in
+		// storage as well, so only the switch and the password would change twice, harmlessly.
+		kit.Logger.Warn("daily action could not remember its outcome", zap.Error(err))
+	}
+	return outcome
+}
+
+// replay answers a request whose OpID already has a record.
+func (d *Dispatcher) replay(c *call, cache Cache, key, digest string) termserver.Outcome {
+	var stored string
+	if err := cache.Get(c.ctx, key, &stored); err != nil {
+		// The record lapsed between the two reads, or the cache failed: try again shortly.
+		return retryAt(termv1.Status_STATUS_TEMPORARILY_UNAVAILABLE, c.req.Now.Add(opRetry))
+	}
+	var record opRecord
+	if err := json.Unmarshal([]byte(stored), &record); err != nil {
+		return internalError("daily action found a corrupt OpID record", err)
+	}
+	switch {
+	case record.Digest != digest:
+		return reject(termv1.Status_STATUS_OP_ID_CONFLICT)
+	case !record.Done:
+		// The first request is still running; a retry is answered once it ends.
+		return retryAt(termv1.Status_STATUS_TEMPORARILY_UNAVAILABLE, c.req.Now.Add(opRetry))
+	}
+	return termserver.Outcome{Status: termv1.Status(record.Status), Result: record.Result}
+}

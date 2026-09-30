@@ -4,6 +4,7 @@ import (
 	"sync"
 
 	"hexlm/internal/termauth"
+	"hexlm/internal/termops"
 	"hexlm/internal/termserver"
 
 	"github.com/gin-gonic/gin"
@@ -14,7 +15,11 @@ import (
 // and rate limiter still resolve at each request.
 var termFrameServer = sync.OnceValue(func() *termserver.Server {
 	bootstrap := termauth.New(termauth.Options{})
-	return termserver.New(termserver.Options{FirstAuth: bootstrap.FirstAuth(), Reissue: bootstrap.Reissue()})
+	return termserver.New(termserver.Options{
+		FirstAuth: bootstrap.FirstAuth(),
+		Reissue:   bootstrap.Reissue(),
+		Daily:     termops.New(termops.Options{Passwords: bootstrap}),
+	})
 })
 
 // TermFrame serves POST /term, the one entry of the terminal protocol. Anything that can be

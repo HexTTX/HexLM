@@ -21,10 +21,10 @@ var timeTiers = map[string]termv1.TimeTier{
 	models.TimeTierLife:   termv1.TimeTier_TIME_TIER_LIFE,
 }
 
-// snapshot turns what an identity holds into the rights snapshot its terminal displays. Only the
+// Snapshot turns what an identity holds into the rights snapshot its terminal displays. Only the
 // half that fits the line's billing is filled; the gap to the next level is left out until level
 // thresholds reach the server.
-func snapshot(rights *services.TerminalRights) *termv1.RightsSnapshot {
+func Snapshot(rights *services.TerminalRights) *termv1.RightsSnapshot {
 	out := &termv1.RightsSnapshot{FeatCodes: rights.FeatCodes}
 	if rights.TimeBilled {
 		if tier, ok := timeTiers[rights.ActiveTier]; ok {

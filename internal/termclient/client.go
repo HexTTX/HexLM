@@ -127,6 +127,28 @@ func (s *Session) DailyAt(now time.Time, seq uint64, nonce [termwire.NonceSize]b
 	return s.sign(&header, payload), nil
 }
 
+// Act seals one daily action at the next sequence number.
+func (s *Session) Act(now time.Time, plain *termv1.DailyPlain) (*Request, error) {
+	raw, err := proto.Marshal(plain)
+	if err != nil {
+		return nil, err
+	}
+	return s.Daily(now, raw, false)
+}
+
+// ReadAct checks the response to an action and decodes its result on success.
+func (s *Session) ReadAct(req *Request, frame []byte) (*Result, *termv1.DailyResult, error) {
+	result, err := s.ReadDaily(req, frame)
+	if err != nil || result.Status != termv1.Status_STATUS_SUCCESS {
+		return result, nil, err
+	}
+	var body termv1.DailyResult
+	if err := proto.Unmarshal(result.Plaintext, &body); err != nil {
+		return nil, nil, err
+	}
+	return result, &body, nil
+}
+
 // read parses a response and checks what every response must pass: the frame format and the
 // nonce echo. A rejection's payload is read here, since it carries no MAC.
 func read(req *Request, frame []byte) (*termwire.Response, *Result, error) {

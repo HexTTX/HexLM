@@ -139,7 +139,7 @@ func (s *Server) daily(x *exchange) []byte {
 		}
 	}
 
-	outcome := s.dispatch(x, &DailyRequest{Session: session, Header: x.req.Header, Plaintext: plaintext, Now: x.now})
+	outcome := s.dispatch(x, &DailyRequest{Session: session, Header: x.req.Header, Plaintext: plaintext, Source: x.source, Now: x.now})
 	if outcome.Status != termv1.Status_STATUS_SUCCESS {
 		return x.reject(outcome.Status, outcome.Reject)
 	}

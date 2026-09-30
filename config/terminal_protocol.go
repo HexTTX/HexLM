@@ -29,6 +29,9 @@ type TerminalProtocolConfig struct {
 	// BootTimeWindowHours is how far a first authentication timestamp may be from the server
 	// clock, either way; it is also how long a passed inner nonce is remembered.
 	BootTimeWindowHours int `yaml:"boot_time_window_hours"`
+	// OpIDTTLHours is how long a daily action is remembered by its OpID, so a retry gets the
+	// first result instead of running twice.
+	OpIDTTLHours int `yaml:"op_id_ttl_hours"`
 }
 
 // RiskConfig holds the thresholds of risk handling.
@@ -118,6 +121,18 @@ func GetTerminalSizeCap() int {
 // GetTerminalUnzipCap returns the largest inflated daily plaintext in bytes.
 func GetTerminalUnzipCap() int {
 	return boundedInt(terminalProtocol().UnzipCapBytes, DefaultTerminalUnzipCapBytes, minTerminalCapBytes, maxTerminalUnzipCapBytes)
+}
+
+// OpID retention bounds, in hours.
+const (
+	DefaultTerminalOpIDTTLHours = 24
+	maxTerminalOpIDTTLHours     = 30 * 24
+)
+
+// GetTerminalOpIDTTL returns how long a daily action is remembered by its OpID.
+func GetTerminalOpIDTTL() time.Duration {
+	hours := boundedInt(terminalProtocol().OpIDTTLHours, DefaultTerminalOpIDTTLHours, 1, maxTerminalOpIDTTLHours)
+	return time.Duration(hours) * time.Hour
 }
 
 // GetRiskAnomalyStreak returns how many protocol failures in a row count as an anomaly.

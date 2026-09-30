@@ -76,3 +76,22 @@ func TestCheckTerminalProtocol(t *testing.T) {
 		t.Fatalf("entries shorter than two windows: warning %q, err %v", warning, err)
 	}
 }
+
+func TestOpIDTTLFallsBackOutsideItsBounds(t *testing.T) {
+	preserveConfigGlobals(t)
+	ConfigData = nil
+	if GetTerminalOpIDTTL() != 24*time.Hour {
+		t.Fatal("default without a configuration")
+	}
+	ConfigData = DefaultConfig()
+	ConfigData.TerminalProtocol.OpIDTTLHours = 6
+	if GetTerminalOpIDTTL() != 6*time.Hour {
+		t.Fatal("configured retention is not used")
+	}
+	for _, invalid := range []int{0, -1, 721} {
+		ConfigData.TerminalProtocol.OpIDTTLHours = invalid
+		if GetTerminalOpIDTTL() != 24*time.Hour {
+			t.Fatalf("retention %d does not fall back", invalid)
+		}
+	}
+}

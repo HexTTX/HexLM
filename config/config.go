@@ -904,6 +904,7 @@ func DefaultConfig() *Config {
 			SizeCapBytes:        DefaultTerminalSizeCapBytes,
 			UnzipCapBytes:       DefaultTerminalUnzipCapBytes,
 			BootTimeWindowHours: DefaultTerminalBootWindowHours,
+			OpIDTTLHours:        DefaultTerminalOpIDTTLHours,
 		},
 		Admission: AdmissionConfig{
 			AdmitCapAccount:  DefaultAdmitCapAccount,

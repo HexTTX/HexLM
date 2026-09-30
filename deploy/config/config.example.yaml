@@ -173,6 +173,8 @@ terminal_protocol:
     unzip_cap_bytes: 1048576
     # 首次认证时间戳与服务端时钟最多差几小时（前后各算），也是内层 Nonce 去重记多久
     boot_time_window_hours: 48
+    # 日常请求按 OpID 记住结果多少小时，期间同一 OpID 重试拿到第一次的结果
+    op_id_ttl_hours: 24
 # 首次认证与会话重建的并发名额（同时在跑的个数，不是每秒几个）；各项缺省或越界取默认值
 admission:
     # 账密（要跑口令慢哈希）与只查表的两条路各一份

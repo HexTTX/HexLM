@@ -527,3 +527,17 @@ func TestFirstAuthResponsesAreSignedByTheVersion(t *testing.T) {
 	_, _, err = req.Read(frame)
 	require.Error(t, err, "a changed byte breaks the version signature")
 }
+
+func TestLoginNamesOfOneAccountShareItsBackoff(t *testing.T) {
+	h := newHarness(t, nil)
+	_, err := services.NewIdentityService(h.db).CreateEndUser(services.CreateEndUserInput{
+		AppID: lineID, Mode: models.EndUserModeAccount, UserName: "bob", Email: "bob@example.com", Password: password, Now: h.now,
+	})
+	require.NoError(t, err)
+	result, _ := h.signIn(h.wireVersion(), accountIdentity("bob@example.com", "Wrong-Horse-1", "pc-1"))
+	require.Equal(t, termv1.Status_STATUS_AUTH_FAILED, result.Status)
+	result, _ = h.signIn(h.wireVersion(), accountIdentity("bob", "Wrong-Horse-2", "pc-1"))
+	require.Equal(t, termv1.Status_STATUS_AUTH_FAILED, result.Status)
+	result, _ = h.signIn(h.wireVersion(), accountIdentity("bob", password, "pc-1"))
+	require.Equal(t, termv1.Status_STATUS_AUTH_THROTTLED, result.Status, "switching login names does not reset the count")
+}

@@ -19,6 +19,18 @@ var ErrBootNonceSeen = errors.New("first authentication nonce already used")
 // version of another line. The two are one error, so the answer does not tell which lines exist.
 var ErrTerminalLineUnknown = errors.New("terminal line or version unknown")
 
+// LoadTerminalApp loads the line a session belongs to.
+func LoadTerminalApp(db *gorm.DB, appID string) (*models.App, error) {
+	var app models.App
+	if err := selectServiceDB(db).Where("app_id = ?", appID).Take(&app).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, ErrTerminalLineUnknown
+		}
+		return nil, err
+	}
+	return &app, nil
+}
+
 // LoadTerminalLine loads the line and the version a bootstrap frame names.
 func LoadTerminalLine(db *gorm.DB, appID, versionID string) (*models.App, *models.Version, error) {
 	db = selectServiceDB(db)

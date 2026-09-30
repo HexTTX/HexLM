@@ -65,7 +65,7 @@ func envelopePlain(session termsession.Session, issued *services.IssuedChain, ri
 	return proto.Marshal(&termv1.KeyEnvelopePlain{
 		SignKey: session.SignKey, SessionKey: session.SessionKey, SessionId: session.SessionID,
 		NewReissueKeyId: issued.Chain.ReissueKeyID, NewReissueKey: issued.ReissueKey,
-		RightsSnapshot: snapshot(rights), PromoOptOut: identity.EndUser.PromoOptOut,
+		RightsSnapshot: Snapshot(rights), PromoOptOut: identity.EndUser.PromoOptOut,
 	})
 }
 

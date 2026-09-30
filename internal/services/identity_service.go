@@ -366,6 +366,20 @@ func (s *IdentityService) TouchLastSeen(appID, endUserID string, now time.Time) 
 	return nil
 }
 
+// SetPromoOptOut records whether the identity turned marketing messages off. Only the identity
+// itself changes it, from its own session.
+func (s *IdentityService) SetPromoOptOut(appID, endUserID string, optOut bool) error {
+	result := s.db.Model(&models.EndUser{}).Where("app_id = ? AND end_user_id = ?", appID, endUserID).
+		Update("promo_opt_out", optOut)
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		return ErrEndUserNotFound
+	}
+	return nil
+}
+
 // ResetPassword sets a new password on an account identity. It only stops new sign-ins; sessions
 // already established run out on their own.
 func (s *IdentityService) ResetPassword(appID, endUserID, password string, now time.Time) error {

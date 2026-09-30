@@ -58,6 +58,7 @@ type DailyRequest struct {
 	Session   termsession.Session
 	Header    termwire.RequestHeader
 	Plaintext []byte
+	Source    string
 	Now       time.Time
 }
 
