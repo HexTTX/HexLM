@@ -39,8 +39,6 @@ func registerAdminApplicationRoutes(adminAPI *gin.RouterGroup) {
 		appGroup.POST("/:id/shop-key/regenerate", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.RegenerateShopKey)
 		appGroup.PUT("/:id/status", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.UpdateAppStatus)
 		appGroup.DELETE("/:id", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.DeleteApp)
-		appGroup.GET("/:id/announcements", api.GetAppAnnouncements)
-		appGroup.GET("/:id/announcements/tasks", api.GetAppAnnouncementTasks)
 		appGroup.GET("/:id/shop-announcement", api.GetAppShopAnnouncement)
 		appGroup.PUT("/:id/shop-announcement", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.UpdateAppShopAnnouncement)
 		appGroup.POST("/:id/shop-announcement/qr", middleware.RequestBodyLimit(api.MaxShopAnnouncementQRBodySize), middleware.GlobalRateLimitMiddleware(5*time.Second, 5), api.UploadShopAnnouncementQR)

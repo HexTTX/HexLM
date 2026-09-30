@@ -26,6 +26,8 @@ export interface App {
     status: 'active' | 'inactive' | 'maintenance';
     // Comma-separated login modes the line serves, when the list carries them.
     login_mode?: string;
+    // Whether the line's cloud primitives are open; manual in-client messages need them.
+    cloud_enabled?: boolean;
 }
 
 export const useAppStore = defineStore('app', () => {

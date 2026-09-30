@@ -44,9 +44,6 @@ const batchThreeSurfaces = [
 ]
 
 const batchFourAppsDocsSurfaces = [
-  'views/apps/components/AnnouncementHistoryPanel.vue',
-  'views/apps/components/AnnouncementPublishPanel.vue',
-  'views/apps/components/AnnouncementQueuePanel.vue',
   'views/apps/components/AppBusinessConfigCard.vue',
   'views/apps/components/AppDeviceSessionCard.vue',
   'views/apps/components/AppExtensionFeaturesCard.vue',
@@ -82,7 +79,6 @@ const mobileListCardSurfaces = [
   ['views/cloud/CloudStorage.vue', 'cloud-storage-mobile-card'],
   ['views/market/PaymentChannel.vue', 'payment-channel-mobile-card'],
   ['views/market/ProductList.vue', 'product-mobile-card'],
-  ['views/cloud/CloudPush.vue', 'cloud-push-card'],
   ['views/cloud/CloudFunctions.vue', 'cloud-function-card'],
 ]
 
@@ -90,7 +86,6 @@ const toolbarSurfaceControls = [
   ['views/license/components/SessionMonitorToolbar.vue', 'session-search-input'],
   ['views/cloud/CloudFunctions.vue', 'cloud-functions-status-filter-select'],
   ['views/cloud/CloudConfig.vue', 'cloud-config-status-filter-select'],
-  ['views/cloud/CloudPush.vue', 'cloud-push-status-filter-select'],
   ['views/cloud/CloudStorage.vue', 'cloud-storage-category-filter-select'],
   ['views/market/ProductList.vue', 'product-status-filter-select'],
   ['views/market/PromotionList.vue', 'promotion-status-filter-select'],

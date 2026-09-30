@@ -71,22 +71,6 @@ func registerAdminOperationsRoutes(adminAPI *gin.RouterGroup) {
 		agents.GET("/audit", api.GetCardFetchRecords)
 	}
 
-	// 公告管理
-	announcements := adminAPI.Group("/announcements")
-	{
-		announcements.GET("", api.GetAnnouncements)
-		announcements.GET("/:id", api.GetAnnouncement)
-		announcements.POST("", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.CreateAnnouncement)
-		announcements.PUT("/:id", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.UpdateAnnouncement)
-		announcements.POST("/:id/publish", middleware.GlobalRateLimitMiddleware(5*time.Second, 5), api.PublishAnnouncement)
-		announcements.DELETE("/:id", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.DeleteAnnouncement)
-		announcements.POST("/tasks", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.CreateAnnouncementTask)
-		announcements.POST("/tasks/:id/:action", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.UpdateAnnouncementTaskStatus)
-		announcements.POST("/tasks/:id/retry", middleware.GlobalRateLimitMiddleware(5*time.Second, 5), api.RetryAnnouncementTask)
-		announcements.POST("/tasks/:id/send", middleware.GlobalRateLimitMiddleware(5*time.Second, 5), api.SendAnnouncementTask)
-		announcements.DELETE("/tasks/:id", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.DeleteAnnouncementTask)
-	}
-
 	// 会话监控
 	sessions := adminAPI.Group("/sessions")
 	{

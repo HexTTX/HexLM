@@ -2,7 +2,7 @@
 // EndUserActionMenu: the dropdown of actions an identity offers, by its sign-in mode, its hold and
 // what the portal allows; it is left out when nothing would be in it.
 import { computed } from 'vue';
-import { Download, Eye, KeyRound, Lock, LockOpen, MoreHorizontal, Replace, Trash2, Usb } from 'lucide-vue-next';
+import { Download, Eye, KeyRound, Lock, LockOpen, MessageSquarePlus, MoreHorizontal, Replace, Trash2, Usb } from 'lucide-vue-next';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, TooltipDropdownMenuTriggerButton } from '@/components/ui/dropdown-menu';
 import type { EndUserListItem } from '@/types/endUser';
 import type { EndUserAction } from './EndUserActions.vue';
@@ -29,7 +29,7 @@ const canReportLostDog = computed(() => props.portal.reportLostDog && props.user
 // A lost dog is swapped as well as one still in hand, so this does not wait for a serial.
 const canSwapDog = computed(() => props.portal.swapDog && props.user.mode === 'hardkey');
 const hasItems = computed(() => props.showDetail || canResetPassword.value || canReportLostDog.value || canSwapDog.value
-    || props.portal.hold || props.portal.exportData || props.portal.erase);
+    || props.portal.sendMessage || props.portal.hold || props.portal.exportData || props.portal.erase);
 </script>
 
 <template>
@@ -49,6 +49,9 @@ const hasItems = computed(() => props.showDetail || canResetPassword.value || ca
             </DropdownMenuItem>
             <DropdownMenuItem v-if="canSwapDog" data-testid="end-user-action-swap-dog" @click="emit('action', 'swap-dog', user)">
                 <Replace class="w-4 h-4 mr-2" /> 换绑新狗
+            </DropdownMenuItem>
+            <DropdownMenuItem v-if="portal.sendMessage" data-testid="end-user-action-send-message" @click="emit('action', 'send-message', user)">
+                <MessageSquarePlus class="w-4 h-4 mr-2" /> 发消息
             </DropdownMenuItem>
             <template v-if="portal.hold">
                 <DropdownMenuItem v-if="user.held" data-testid="end-user-action-release" @click="emit('action', 'release', user)">

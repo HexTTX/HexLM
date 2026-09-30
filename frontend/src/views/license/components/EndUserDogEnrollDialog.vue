@@ -12,7 +12,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import { useToast } from '@/composables/useToast';
-import { pageTabsTriggerClass } from '@/layout/pageActions';
+import { compactTabsListClass, compactTabsTriggerClass } from '@/layout/pageActions';
 import api from '@/lib/axios';
 import { dialogInputClass, dialogSelectTriggerClass, dialogTextareaClass } from '@/lib/dialogFormStyles';
 import { DOG_KEY_VERSIONS, type DogKeyVersion } from '@/types/endUser';
@@ -177,9 +177,9 @@ async function submit() {
                     这条线还没开硬件狗登录，登记后到应用配置里开启才能登录
                 </p>
                 <Tabs v-model="mode">
-                    <TabsList data-testid="end-user-dog-enroll-tabs" class="grid h-9 w-full grid-cols-2 border p-[3px] sm:h-8">
-                        <TabsTrigger value="single" data-testid="end-user-dog-enroll-tab-single" :class="pageTabsTriggerClass">逐只登记</TabsTrigger>
-                        <TabsTrigger value="batch" data-testid="end-user-dog-enroll-tab-batch" :class="pageTabsTriggerClass">批量粘贴</TabsTrigger>
+                    <TabsList data-testid="end-user-dog-enroll-tabs" :class="compactTabsListClass">
+                        <TabsTrigger value="single" data-testid="end-user-dog-enroll-tab-single" :class="compactTabsTriggerClass">逐只登记</TabsTrigger>
+                        <TabsTrigger value="batch" data-testid="end-user-dog-enroll-tab-batch" :class="compactTabsTriggerClass">批量粘贴</TabsTrigger>
                     </TabsList>
                 </Tabs>
 

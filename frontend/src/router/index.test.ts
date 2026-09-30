@@ -217,7 +217,6 @@ describe('router public shop routes', () => {
       ['/market/payment/add', '/system/settings?tab=payments&view=add'],
       ['/market/payment/edit/pay-1', '/system/settings?tab=payments&view=edit&id=pay-1'],
       ['/system/notify', '/system/settings?tab=sender'],
-      ['/cloud/push/settings', '/system/settings?tab=sender'],
     ]
     for (const [from, to] of redirects) {
       // resolve() does not follow redirects, so apply the matched record's redirect by hand.

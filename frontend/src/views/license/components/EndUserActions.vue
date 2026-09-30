@@ -15,11 +15,12 @@ import { dialogInputClass } from '@/lib/dialogFormStyles';
 import { endUserDisplayName, type EndUserListItem } from '@/types/endUser';
 import { getErrorMessage, getErrorStatus } from '@/utils/errors';
 import { accountPasswordMaxLength, accountPasswordPolicyHint, accountPasswordPolicyHintShort, generateAccountPassword, validateAccountPassword } from '@/utils/passwordPolicy';
+import PushSendDialog from '@/views/cloud/components/PushSendDialog.vue';
 import EndUserDogSwapDialog from './EndUserDogSwapDialog.vue';
 
-export type EndUserAction = 'reset-password' | 'hold' | 'release' | 'report-lost-dog' | 'swap-dog' | 'export' | 'erase';
+export type EndUserAction = 'reset-password' | 'hold' | 'release' | 'report-lost-dog' | 'swap-dog' | 'send-message' | 'export' | 'erase';
 
-type ConfirmAction = Exclude<EndUserAction, 'reset-password' | 'swap-dog'>;
+type ConfirmAction = Exclude<EndUserAction, 'reset-password' | 'swap-dog' | 'send-message'>;
 
 interface ConfirmConfig {
     title: string;
@@ -96,6 +97,7 @@ const { copy } = useClipboard();
 const pending = ref<{ action: ConfirmAction; user: EndUserListItem } | null>(null);
 const resetTarget = ref<EndUserListItem | null>(null);
 const swapTarget = ref<EndUserListItem | null>(null);
+const messageTarget = ref<EndUserListItem | null>(null);
 const resetResult = ref<{ name: string; password: string } | null>(null);
 const newPassword = ref('');
 const eraseConfirm = ref('');
@@ -120,6 +122,10 @@ async function run(action: EndUserAction, user: EndUserListItem) {
         swapTarget.value = user;
         return;
     }
+    if (action === 'send-message') {
+        messageTarget.value = user;
+        return;
+    }
     eraseConfirm.value = '';
     eraseRefused.value = false;
     pending.value = { action, user };
@@ -133,6 +139,7 @@ function dismiss() {
     pending.value = null;
     resetTarget.value = null;
     swapTarget.value = null;
+    messageTarget.value = null;
     newPassword.value = '';
 }
 
@@ -302,6 +309,13 @@ async function downloadExport(user: EndUserListItem) {
         :api-base="apiBase"
         @close="swapTarget = null"
         @swapped="emit('changed', $event)"
+    />
+
+    <PushSendDialog
+        :open="Boolean(messageTarget)"
+        :app-id="messageTarget?.app_id ?? null"
+        :user="messageTarget"
+        @update:open="open => { if (!open) messageTarget = null; }"
     />
 
     <Dialog v-if="resetResult" :open="true" @update:open="open => { if (!open) resetResult = null; }">

@@ -24,14 +24,14 @@ test.beforeEach(async ({ page }) => {
   await mockScrollbarContentAlignmentApi(page)
 })
 
-test('aligns cloud push panels with header actions when the scrollbar consumes layout width', async ({ page, browserName }) => {
+test('aligns the message push content with header actions when the scrollbar consumes layout width', async ({ page, browserName }) => {
   // Reason: Firefox headless does not reserve a stable scrollbar gutter for these layout assertions.
   test.skip(browserName !== 'chromium', 'Firefox headless does not reserve a stable scrollbar gutter')
 
   await expectScrollbarContentAlignment(page, {
-    contentTestId: 'cloud-push-content',
-    pageTestId: 'cloud-push-page',
-    scrollContainerTestId: 'cloud-push-list-scroll',
+    contentTestId: 'push-content',
+    pageTestId: 'push-page',
+    scrollContainerTestId: 'push-scroll',
     path: '/cloud/push',
   })
 })

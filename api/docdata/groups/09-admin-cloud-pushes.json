@@ -1,15 +1,15 @@
 {
-  "desc": "管理后台 `/api/v1/cloud/pushes` 的真实接口，用于创建、发送和重试云推送",
+  "desc": "管理后台 `/api/v1/cloud/pushes` 与 `/api/v1/cloud/scene-texts` 的真实接口，用于给客户端发消息、撤回发送和维护服务端自动场景的文案",
   "endpoints": [
     {
       "auth": true,
-      "desc": "按应用和状态检索云推送任务",
+      "desc": "按软件线分页列出管理员发出的消息，最新的在前",
       "method": "GET",
-      "name": "获取云推送列表",
+      "name": "获取发送记录",
       "params": [
         {
           "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
-          "help": "获取云推送列表接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "help": "获取发送记录接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
           "location": "header",
           "name": "Authorization",
           "required": true,
@@ -18,22 +18,12 @@
           "type": "header"
         },
         {
-          "desc": "按应用 ID 过滤",
-          "help": "获取云推送列表接口中的请求字段：按应用 ID 过滤。",
+          "desc": "软件线 ID",
+          "help": "获取发送记录接口中的请求字段：只返回这条软件线的发送记录，必须是当前管理员可管理的软件线。",
           "location": "query",
           "name": "app_id",
-          "required": false,
-          "requirement": "optional",
-          "schema": "string",
-          "type": "query"
-        },
-        {
-          "desc": "按状态过滤，支持 active/inactive/pending/sent/cancelled/failed",
-          "help": "获取云推送列表接口中的请求字段：按状态过滤，支持 active/inactive/pending/sent/cancelled/failed。",
-          "location": "query",
-          "name": "status",
-          "required": false,
-          "requirement": "optional",
+          "required": true,
+          "requirement": "required",
           "schema": "string",
           "type": "query"
         },
@@ -42,7 +32,7 @@
             "minimum": 1
           },
           "desc": "页码，默认 1",
-          "help": "获取云推送列表接口中的请求字段：页码，默认 1。",
+          "help": "获取发送记录接口中的请求字段：页码，默认 1。",
           "location": "query",
           "name": "page",
           "required": false,
@@ -56,7 +46,7 @@
             "maximum": 100
           },
           "desc": "每页数量，默认 20，最大 100",
-          "help": "获取云推送列表接口中的请求字段：每页数量，默认 20，最大 100。",
+          "help": "获取发送记录接口中的请求字段：每页数量，默认 20，超出 1～100 时按 20 处理。",
           "location": "query",
           "name": "page_size",
           "required": false,
@@ -67,147 +57,312 @@
       ],
       "path": "/api/v1/cloud/pushes",
       "request_payload_mode": "plain",
-      "response": "{\"total\":1,\"items\":[{\"id\":\"push_001\",\"app_id\":\"app_001\",\"title\":\"版本更新提醒\",\"content\":\"请升级到 3.2.0\",\"data\":\"{\\\"version\\\":\\\"3.2.0\\\"}\",\"type\":\"notification\",\"target_type\":\"all\",\"target_value\":\"\",\"status\":\"pending\",\"scheduled_at\":\"2026-04-21T12:00:00Z\",\"sent_at\":null,\"total_count\":0,\"success_count\":0,\"fail_count\":0,\"read_count\":0,\"created_at\":\"2026-04-21T10:00:00Z\",\"updated_at\":\"2026-04-21T10:00:00Z\",\"user_id\":\"admin_001\"}]}",
+      "response": "{\"total\":2,\"items\":[{\"send_id\":\"5b1f0c2e-7d4a-4c1e-9a3b-2f6d8e1c0a47\",\"app_id\":\"app_001\",\"sender_account_id\":\"admin_001\",\"sender_name\":\"admin\",\"priority\":\"mandatory\",\"style_id\":0,\"content\":\"服务器今晚 23:00 维护 30 分钟，请提前保存进度。\",\"target_count\":1,\"queued_count\":1,\"skip_opt_out\":0,\"skip_capped\":0,\"skip_full\":0,\"skip_held\":0,\"seen_count\":0,\"created_at\":\"2026-09-30T10:00:00+08:00\",\"end_user_id\":\"eu_001\",\"filter\":\"\",\"withdrawn_at\":\"2026-09-30T10:05:00+08:00\",\"status\":\"\",\"mode\":\"\",\"target\":{\"id\":\"eu_001\",\"app_id\":\"app_001\",\"mode\":\"account\",\"user_name\":\"alice\",\"email_masked\":\"al***@example.com\",\"phone_masked\":\"\",\"dog_serial\":null,\"level\":1,\"created_at\":\"2026-08-01T09:00:00+08:00\",\"last_seen_at\":\"2026-09-30T09:40:00+08:00\",\"state\":\"active\",\"held\":false,\"entitlement\":{\"expires_at\":\"2026-12-31T23:59:59+08:00\",\"active_tier\":\"Mont\",\"permanent\":false,\"coin_balance\":0,\"freeze_until\":null,\"trial_grant\":false,\"active_edition_id\":null}}},{\"send_id\":\"9d2e4a61-3c7b-4f08-b5a2-6e1d0c9f7b35\",\"app_id\":\"app_001\",\"sender_account_id\":\"admin_001\",\"sender_name\":\"admin\",\"priority\":\"promo\",\"style_id\":0,\"content\":\"国庆期间续费月卡立减 10 元。\",\"target_count\":120,\"queued_count\":96,\"skip_opt_out\":12,\"skip_capped\":8,\"skip_full\":1,\"skip_held\":3,\"seen_count\":40,\"created_at\":\"2026-09-29T20:00:00+08:00\",\"filter\":\"{\\\"status\\\":\\\"active\\\",\\\"mode\\\":\\\"\\\"}\",\"status\":\"active\",\"mode\":\"\"}]}",
       "response_payload_mode": "plain",
       "response_schema": [
         {
-          "desc": "云推送任务列表",
+          "desc": "发送记录列表",
           "fields": [
             {
-              "desc": "所属应用标识",
-              "help": "获取云推送列表接口中的所属应用标识。按应用和状态检索云推送任务",
+              "desc": "所属软件线 ID",
+              "help": "这次发送所属的软件线（应用）ID。",
               "name": "app_id",
               "required": true,
               "type": "string"
             },
             {
-              "desc": "内容",
-              "help": "获取云推送列表接口中的内容。按应用和状态检索云推送任务",
+              "desc": "消息正文",
+              "help": "纯文本，客户端原样显示。",
               "name": "content",
               "required": true,
               "type": "string"
             },
             {
-              "desc": "创建时间",
-              "help": "获取云推送列表接口中的创建时间。按应用和状态检索云推送任务",
+              "desc": "发送时间",
+              "help": "服务端记录这次发送的时间。",
               "name": "created_at",
               "required": true,
               "type": "string"
             },
             {
-              "desc": "推送附加业务数据",
-              "help": "通常为 JSON 字符串，客户端仅在对应推送类型需要时解析。",
-              "name": "data",
+              "desc": "单发对象 ID",
+              "help": "单发时为对方的用户 ID；条件群发或对方已注销时不返回。",
+              "name": "end_user_id",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "desc": "群发条件",
+              "help": "条件群发时为含 status 与 mode 的 JSON 字符串；单发时为空字符串。",
+              "name": "filter",
               "required": true,
               "type": "string"
             },
             {
-              "desc": "投递失败数",
-              "help": "投递失败数，可作为重试决策参考。",
-              "name": "fail_count",
+              "desc": "登录方式条件",
+              "help": "从 filter 读出的登录方式：account、onecard、hardkey 或 oauthid，空字符串表示不限；单发时为空。",
+              "name": "mode",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "消息类别",
+              "help": "mandatory 为通知，不受本人关营销与 24 小时 1 条营销的限制；promo 为营销，受这些限制。",
+              "name": "priority",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "挂上条数",
+              "help": "实际挂到用户名下、等客户端带走的消息条数。",
+              "name": "queued_count",
               "required": true,
               "type": "number"
             },
             {
-              "desc": "记录唯一标识",
-              "help": "获取云推送列表接口中的记录唯一标识。按应用和状态检索云推送任务",
-              "name": "id",
-              "required": true,
-              "type": "string"
-            },
-            {
-              "desc": "已读数",
-              "help": "客户端已读回执数，不等同于客户端接收确认。",
-              "name": "read_count",
+              "desc": "已看条数",
+              "help": "客户端已展示并回执的消息条数，随回执增长。",
+              "name": "seen_count",
               "required": true,
               "type": "number"
             },
             {
-              "desc": "计划发送时间",
-              "help": "非空表示定时发送时间；为空的 pending 任务可立即发送。",
-              "name": "scheduled_at",
+              "desc": "发送记录 ID",
+              "help": "查看详情和撤回时作为路径参数 id 使用。",
+              "name": "send_id",
               "required": true,
               "type": "string"
             },
             {
-              "desc": "发送时间",
-              "help": "任务实际开始或完成发送的服务端时间。",
-              "name": "sent_at",
+              "desc": "发送人账号 ID",
+              "help": "发起这次发送的后台账号 ID。",
+              "name": "sender_account_id",
               "required": true,
               "type": "string"
             },
             {
-              "desc": "当前状态",
-              "help": "获取云推送列表接口中的当前状态。按应用和状态检索云推送任务",
+              "desc": "发送人",
+              "help": "发起这次发送的后台账号用户名；该账号已删除时为空字符串。",
+              "name": "sender_name",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "营销限额跳过数",
+              "help": "24 小时内已收过一条营销而跳过的人数。",
+              "name": "skip_capped",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "未读已满跳过数",
+              "help": "名下未读消息已达上限（默认 20 条）而跳过的人数。",
+              "name": "skip_full",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "人工冻结跳过数",
+              "help": "条件群发时处于人工冻结的人数；冻结的用户登录不了，一律跳过。",
+              "name": "skip_held",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "关营销跳过数",
+              "help": "本人关了营销消息而跳过的人数，只有营销消息会有。",
+              "name": "skip_opt_out",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "权益状态条件",
+              "help": "从 filter 读出的权益状态：active、expired 或 paused，空字符串表示不限；单发时为空。",
               "name": "status",
               "required": true,
               "type": "string"
             },
             {
-              "desc": "可拉取数",
-              "help": "服务端已匹配、可供客户端拉取的目标数；不代表设备已收到。",
-              "name": "success_count",
+              "desc": "消息样式编号",
+              "help": "客户端展示消息所用的样式编号，0 为默认样式。",
+              "name": "style_id",
               "required": true,
               "type": "number"
             },
             {
-              "desc": "推送目标类型",
-              "help": "仅支持 all、user、device，决定 target_value 的解释方式。",
-              "name": "target_type",
-              "required": true,
-              "type": "string"
+              "desc": "单发对象",
+              "fields": [
+                {
+                  "desc": "所属软件线 ID",
+                  "help": "用户所属的软件线（应用）ID。",
+                  "name": "app_id",
+                  "required": true,
+                  "type": "string"
+                },
+                {
+                  "desc": "注册时间",
+                  "help": "该用户在本软件线下创建的时间。",
+                  "name": "created_at",
+                  "required": true,
+                  "type": "string"
+                },
+                {
+                  "desc": "硬件狗序列号",
+                  "help": "硬件狗登录的序列号；其他登录方式为 null。",
+                  "name": "dog_serial",
+                  "required": true,
+                  "type": "string"
+                },
+                {
+                  "desc": "脱敏邮箱",
+                  "help": "只显示部分字符的邮箱，未绑定时为空字符串。",
+                  "name": "email_masked",
+                  "required": true,
+                  "type": "string"
+                },
+                {
+                  "desc": "权益概况",
+                  "fields": [
+                    {
+                      "desc": "所持版本 ID",
+                      "help": "所持版本的 ID，主线版本为 null。",
+                      "name": "active_edition_id",
+                      "required": true,
+                      "type": "string"
+                    },
+                    {
+                      "desc": "时长档位",
+                      "help": "买过的最高时长档位，如 Days、Week、Mont、Seas、Year、Life；没有时长时为空字符串。",
+                      "name": "active_tier",
+                      "required": true,
+                      "type": "string"
+                    },
+                    {
+                      "desc": "币余额",
+                      "help": "用户当前持有的币数量。",
+                      "name": "coin_balance",
+                      "required": true,
+                      "type": "number"
+                    },
+                    {
+                      "desc": "到期时间",
+                      "help": "时长权益的到期时间，没有时长时为 null；已包含暂停计时的时长。",
+                      "name": "expires_at",
+                      "required": true,
+                      "type": "string"
+                    },
+                    {
+                      "desc": "暂停计时至",
+                      "help": "暂停计时的结束时间，未暂停时为 null。",
+                      "name": "freeze_until",
+                      "required": true,
+                      "type": "string"
+                    },
+                    {
+                      "desc": "是否永久",
+                      "help": "为 true 时权益永久有效。",
+                      "name": "permanent",
+                      "required": true,
+                      "type": "boolean"
+                    },
+                    {
+                      "desc": "是否试用所得",
+                      "help": "为 true 表示当前权益是赠送（试用）而非购买所得。",
+                      "name": "trial_grant",
+                      "required": true,
+                      "type": "boolean"
+                    }
+                  ],
+                  "help": "用户当前的时长、永久、币余额与暂停计时情况。",
+                  "name": "entitlement",
+                  "required": true,
+                  "type": "object"
+                },
+                {
+                  "desc": "是否人工冻结",
+                  "help": "为 true 时该用户处于人工冻结，登录不了。",
+                  "name": "held",
+                  "required": true,
+                  "type": "boolean"
+                },
+                {
+                  "desc": "用户 ID",
+                  "help": "用户在本软件线下的身份 ID，与 end_user_id 相同。",
+                  "name": "id",
+                  "required": true,
+                  "type": "string"
+                },
+                {
+                  "desc": "最近在线时间",
+                  "help": "客户端最近一次在线的时间，从未上线时为 null。",
+                  "name": "last_seen_at",
+                  "required": true,
+                  "type": "string"
+                },
+                {
+                  "desc": "用户等级",
+                  "help": "用户当前所在的等级。",
+                  "name": "level",
+                  "required": true,
+                  "type": "number"
+                },
+                {
+                  "desc": "登录方式",
+                  "help": "account 账号、onecard 卡密、hardkey 硬件狗、oauthid 第三方。",
+                  "name": "mode",
+                  "required": true,
+                  "type": "string"
+                },
+                {
+                  "desc": "脱敏手机号",
+                  "help": "只显示部分数字的手机号，未绑定时为空字符串。",
+                  "name": "phone_masked",
+                  "required": true,
+                  "type": "string"
+                },
+                {
+                  "desc": "权益状态",
+                  "help": "active 权益有效、expired 权益过期、paused 暂停计时。",
+                  "name": "state",
+                  "required": true,
+                  "type": "string"
+                },
+                {
+                  "desc": "用户名",
+                  "help": "账号登录的用户名；其他登录方式可能为 null。",
+                  "name": "user_name",
+                  "required": true,
+                  "type": "string"
+                }
+              ],
+              "help": "单发且对方仍存在时返回对方的用户列表行，字段与用户列表一致；条件群发或对方已注销时不返回。",
+              "name": "target",
+              "required": false,
+              "type": "object"
             },
             {
-              "desc": "推送目标值",
-              "help": "多个目标通常使用逗号分隔；all 类型必须为空。",
-              "name": "target_value",
-              "required": true,
-              "type": "string"
-            },
-            {
-              "desc": "标题",
-              "help": "获取云推送列表接口中的标题。按应用和状态检索云推送任务",
-              "name": "title",
-              "required": true,
-              "type": "string"
-            },
-            {
-              "desc": "目标总数",
-              "help": "本次下发命中的目标数，用作成功率分母。",
-              "name": "total_count",
+              "desc": "目标人数",
+              "help": "发送时匹配到的用户数；单发为 1。",
+              "name": "target_count",
               "required": true,
               "type": "number"
             },
             {
-              "desc": "类型",
-              "help": "获取云推送列表接口中的类型。按应用和状态检索云推送任务",
-              "name": "type",
-              "required": true,
-              "type": "string"
-            },
-            {
-              "desc": "更新时间",
-              "help": "获取云推送列表接口中的更新时间。按应用和状态检索云推送任务",
-              "name": "updated_at",
-              "required": true,
-              "type": "string"
-            },
-            {
-              "desc": "关联用户标识",
-              "help": "获取云推送列表接口中的关联用户标识。按应用和状态检索云推送任务",
-              "name": "user_id",
-              "required": true,
+              "desc": "撤回时间",
+              "help": "撤回后返回撤回的时间；未撤回时不返回。",
+              "name": "withdrawn_at",
+              "required": false,
               "type": "string"
             }
           ],
-          "help": "用于后台任务列表；状态转换和投递统计以服务端记录为准。",
+          "help": "当前页的发送记录，最新的在前。",
           "name": "items",
           "required": true,
           "type": "array"
         },
         {
           "desc": "记录总数",
-          "help": "符合筛选条件的推送任务总数。",
+          "help": "该软件线的发送记录总数，用于分页。",
           "name": "total",
           "required": true,
           "type": "number"
@@ -216,13 +371,13 @@
     },
     {
       "auth": true,
-      "desc": "返回推送总数、待发送数、已发送数和已取消数",
+      "desc": "返回一次发送的记录；单发且对方仍存在时附带对方的用户列表行",
       "method": "GET",
-      "name": "获取云推送统计",
+      "name": "获取发送详情",
       "params": [
         {
           "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
-          "help": "获取云推送统计接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "help": "获取发送详情接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
           "location": "header",
           "name": "Authorization",
           "required": true,
@@ -231,430 +386,8 @@
           "type": "header"
         },
         {
-          "desc": "按应用 ID 过滤",
-          "help": "获取云推送统计接口中的请求字段：按应用 ID 过滤。",
-          "location": "query",
-          "name": "app_id",
-          "required": false,
-          "requirement": "optional",
-          "schema": "string",
-          "type": "query"
-        }
-      ],
-      "path": "/api/v1/cloud/pushes/stats",
-      "request_payload_mode": "plain",
-      "response": "{\"total\":8,\"pending\":2,\"sent\":5,\"cancelled\":1}",
-      "response_payload_mode": "plain",
-      "response_schema": [
-        {
-          "desc": "已取消",
-          "help": "获取云推送统计接口中的已取消。返回推送总数、待发送数、已发送数和已取消数",
-          "name": "cancelled",
-          "required": true,
-          "type": "number"
-        },
-        {
-          "desc": "待处理",
-          "help": "获取云推送统计接口中的待处理。返回推送总数、待发送数、已发送数和已取消数",
-          "name": "pending",
-          "required": true,
-          "type": "number"
-        },
-        {
-          "desc": "已发送",
-          "help": "获取云推送统计接口中的已发送。返回推送总数、待发送数、已发送数和已取消数",
-          "name": "sent",
-          "required": true,
-          "type": "number"
-        },
-        {
-          "desc": "记录总数",
-          "help": "获取云推送统计接口中的记录总数。返回推送总数、待发送数、已发送数和已取消数",
-          "name": "total",
-          "required": true,
-          "type": "number"
-        }
-      ]
-    },
-    {
-      "auth": true,
-      "desc": "创建新的云推送任务，支持立即发送前的待发送状态和定时发送",
-      "method": "POST",
-      "name": "创建云推送",
-      "params": [
-        {
-          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
-          "help": "创建云推送接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
-          "location": "header",
-          "name": "Authorization",
-          "required": true,
-          "requirement": "required",
-          "schema": "string",
-          "type": "header"
-        },
-        {
-          "desc": "归属应用 ID",
-          "help": "创建云推送接口中的请求字段：归属应用 ID。",
-          "location": "body",
-          "name": "app_id",
-          "required": true,
-          "requirement": "required",
-          "schema": "string",
-          "type": "string"
-        },
-        {
-          "desc": "推送标题",
-          "help": "创建云推送接口中的请求字段：推送标题。",
-          "location": "body",
-          "name": "title",
-          "required": true,
-          "requirement": "required",
-          "schema": "string",
-          "type": "string"
-        },
-        {
-          "desc": "推送正文",
-          "help": "创建云推送接口中的请求字段：推送正文。",
-          "location": "body",
-          "name": "content",
-          "required": false,
-          "requirement": "optional",
-          "schema": "string",
-          "type": "string"
-        },
-        {
-          "desc": "附加数据 JSON 字符串",
-          "help": "创建云推送接口中的请求字段：附加数据 JSON 字符串。",
-          "location": "body",
-          "name": "data",
-          "required": false,
-          "requirement": "optional",
-          "schema": "string",
-          "type": "string"
-        },
-        {
-          "desc": "推送类型，支持 notification/message/command",
-          "help": "创建云推送接口中的请求字段：推送类型，支持 notification/message/command。",
-          "location": "body",
-          "name": "type",
-          "required": false,
-          "requirement": "optional",
-          "schema": "string",
-          "type": "string"
-        },
-        {
-          "desc": "目标类型，支持 all/user/device",
-          "help": "创建云推送接口中的请求字段：目标类型，支持 all/user/device。",
-          "location": "body",
-          "name": "target_type",
-          "required": true,
-          "requirement": "required",
-          "schema": "string",
-          "type": "string"
-        },
-        {
-          "desc": "目标值，多个值使用逗号分隔",
-          "help": "创建云推送接口中的请求字段：目标值，多个值使用逗号分隔。",
-          "location": "body",
-          "name": "target_value",
-          "required": false,
-          "requirement": "optional",
-          "schema": "string",
-          "type": "string"
-        },
-        {
-          "desc": "定时发送时间，格式 2006-01-02 15:04:05，按 Asia/Shanghai 业务时区解释",
-          "help": "创建云推送接口中的请求字段：定时发送时间，格式 2006-01-02 15:04:05，按 Asia/Shanghai 业务时区解释。",
-          "location": "body",
-          "name": "scheduled_at",
-          "required": false,
-          "requirement": "optional",
-          "schema": "string",
-          "type": "string"
-        }
-      ],
-      "path": "/api/v1/cloud/pushes",
-      "request_payload_mode": "plain",
-      "response": "{\"id\":\"push_001\",\"app_id\":\"app_001\",\"title\":\"版本更新提醒\",\"content\":\"请升级到 3.2.0\",\"data\":\"{\\\"version\\\":\\\"3.2.0\\\"}\",\"type\":\"notification\",\"target_type\":\"all\",\"target_value\":\"\",\"status\":\"pending\",\"scheduled_at\":\"2026-04-21T12:00:00Z\",\"sent_at\":null,\"total_count\":0,\"success_count\":0,\"fail_count\":0,\"read_count\":0,\"created_at\":\"2026-04-21T10:00:00Z\",\"updated_at\":\"2026-04-21T10:00:00Z\",\"user_id\":\"admin_001\"}",
-      "response_payload_mode": "plain",
-      "response_schema": [
-        {
-          "desc": "所属应用标识",
-          "help": "创建云推送接口中的所属应用标识。创建新的云推送任务，支持立即发送前的待发送状态和定时发送",
-          "name": "app_id",
-          "required": true,
-          "type": "string"
-        },
-        {
-          "desc": "内容",
-          "help": "创建云推送接口中的内容。创建新的云推送任务，支持立即发送前的待发送状态和定时发送",
-          "name": "content",
-          "required": true,
-          "type": "string"
-        },
-        {
-          "desc": "创建时间",
-          "help": "创建云推送接口中的创建时间。创建新的云推送任务，支持立即发送前的待发送状态和定时发送",
-          "name": "created_at",
-          "required": true,
-          "type": "string"
-        },
-        {
-          "desc": "接口业务数据",
-          "help": "创建云推送接口中的接口业务数据。创建新的云推送任务，支持立即发送前的待发送状态和定时发送",
-          "name": "data",
-          "required": true,
-          "type": "string"
-        },
-        {
-          "desc": "失败次数",
-          "help": "创建云推送接口中的失败次数。创建新的云推送任务，支持立即发送前的待发送状态和定时发送",
-          "name": "fail_count",
-          "required": true,
-          "type": "number"
-        },
-        {
-          "desc": "记录唯一标识",
-          "help": "创建云推送接口中的记录唯一标识。创建新的云推送任务，支持立即发送前的待发送状态和定时发送",
-          "name": "id",
-          "required": true,
-          "type": "string"
-        },
-        {
-          "desc": "已读数量",
-          "help": "创建云推送接口中的已读数量。创建新的云推送任务，支持立即发送前的待发送状态和定时发送",
-          "name": "read_count",
-          "required": true,
-          "type": "number"
-        },
-        {
-          "desc": "计划执行时间",
-          "help": "创建云推送接口中的计划执行时间。创建新的云推送任务，支持立即发送前的待发送状态和定时发送",
-          "name": "scheduled_at",
-          "required": true,
-          "type": "string"
-        },
-        {
-          "desc": "发送时间",
-          "help": "创建云推送接口中的发送时间。创建新的云推送任务，支持立即发送前的待发送状态和定时发送",
-          "name": "sent_at",
-          "required": true,
-          "type": "string"
-        },
-        {
-          "desc": "当前状态",
-          "help": "创建云推送接口中的当前状态。创建新的云推送任务，支持立即发送前的待发送状态和定时发送",
-          "name": "status",
-          "required": true,
-          "type": "string"
-        },
-        {
-          "desc": "成功数量",
-          "help": "创建云推送接口中的成功数量。创建新的云推送任务，支持立即发送前的待发送状态和定时发送",
-          "name": "success_count",
-          "required": true,
-          "type": "number"
-        },
-        {
-          "desc": "目标类型",
-          "help": "创建云推送接口中的目标类型。创建新的云推送任务，支持立即发送前的待发送状态和定时发送",
-          "name": "target_type",
-          "required": true,
-          "type": "string"
-        },
-        {
-          "desc": "目标值",
-          "help": "创建云推送接口中的目标值。创建新的云推送任务，支持立即发送前的待发送状态和定时发送",
-          "name": "target_value",
-          "required": true,
-          "type": "string"
-        },
-        {
-          "desc": "标题",
-          "help": "创建云推送接口中的标题。创建新的云推送任务，支持立即发送前的待发送状态和定时发送",
-          "name": "title",
-          "required": true,
-          "type": "string"
-        },
-        {
-          "desc": "总数量",
-          "help": "创建云推送接口中的总数量。创建新的云推送任务，支持立即发送前的待发送状态和定时发送",
-          "name": "total_count",
-          "required": true,
-          "type": "number"
-        },
-        {
-          "desc": "类型",
-          "help": "创建云推送接口中的类型。创建新的云推送任务，支持立即发送前的待发送状态和定时发送",
-          "name": "type",
-          "required": true,
-          "type": "string"
-        },
-        {
-          "desc": "更新时间",
-          "help": "创建云推送接口中的更新时间。创建新的云推送任务，支持立即发送前的待发送状态和定时发送",
-          "name": "updated_at",
-          "required": true,
-          "type": "string"
-        },
-        {
-          "desc": "关联用户标识",
-          "help": "创建云推送接口中的关联用户标识。创建新的云推送任务，支持立即发送前的待发送状态和定时发送",
-          "name": "user_id",
-          "required": true,
-          "type": "string"
-        }
-      ]
-    },
-    {
-      "auth": true,
-      "desc": "对待发送状态的推送执行实际下发",
-      "method": "POST",
-      "name": "立即发送云推送",
-      "params": [
-        {
-          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
-          "help": "立即发送云推送接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
-          "location": "header",
-          "name": "Authorization",
-          "required": true,
-          "requirement": "required",
-          "schema": "string",
-          "type": "header"
-        },
-        {
-          "desc": "资源 ID",
-          "help": "填写待发送状态的云推送任务 ID；非待发送任务会被服务端拒绝。",
-          "location": "path",
-          "name": "id",
-          "required": true,
-          "requirement": "required",
-          "schema": "string",
-          "type": "path"
-        }
-      ],
-      "path": "/api/v1/cloud/pushes/:id/send",
-      "request_payload_mode": "plain",
-      "response": "{\"message\":\"推送成功\",\"target_count\":128}",
-      "response_payload_mode": "plain",
-      "response_schema": [
-        {
-          "desc": "处理结果说明",
-          "help": "立即发送云推送接口中的处理结果说明。对待发送状态的推送执行实际下发",
-          "name": "message",
-          "required": true,
-          "type": "string"
-        },
-        {
-          "desc": "目标数量",
-          "help": "本次实际匹配的目标数量，不代表所有目标都已成功送达。",
-          "name": "target_count",
-          "required": true,
-          "type": "number"
-        }
-      ]
-    },
-    {
-      "auth": true,
-      "desc": "将待发送推送标记为已取消",
-      "method": "POST",
-      "name": "取消云推送",
-      "params": [
-        {
-          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
-          "help": "取消云推送接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
-          "location": "header",
-          "name": "Authorization",
-          "required": true,
-          "requirement": "required",
-          "schema": "string",
-          "type": "header"
-        },
-        {
-          "desc": "资源 ID",
-          "help": "取消云推送接口中的请求字段：资源 ID。",
-          "location": "path",
-          "name": "id",
-          "required": true,
-          "requirement": "required",
-          "schema": "string",
-          "type": "path"
-        }
-      ],
-      "path": "/api/v1/cloud/pushes/:id/cancel",
-      "request_payload_mode": "plain",
-      "response": "{\"message\":\"已取消\"}",
-      "response_payload_mode": "plain",
-      "response_schema": [
-        {
-          "desc": "处理结果说明",
-          "help": "取消云推送接口中的处理结果说明。将待发送推送标记为已取消",
-          "name": "message",
-          "required": true,
-          "type": "string"
-        }
-      ]
-    },
-    {
-      "auth": true,
-      "desc": "将失败或已取消的推送重新置为待发送",
-      "method": "POST",
-      "name": "重试云推送",
-      "params": [
-        {
-          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
-          "help": "重试云推送接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
-          "location": "header",
-          "name": "Authorization",
-          "required": true,
-          "requirement": "required",
-          "schema": "string",
-          "type": "header"
-        },
-        {
-          "desc": "资源 ID",
-          "help": "重试云推送接口中的请求字段：资源 ID。",
-          "location": "path",
-          "name": "id",
-          "required": true,
-          "requirement": "required",
-          "schema": "string",
-          "type": "path"
-        }
-      ],
-      "path": "/api/v1/cloud/pushes/:id/retry",
-      "request_payload_mode": "plain",
-      "response": "{\"message\":\"已重新加入发送队列\"}",
-      "response_payload_mode": "plain",
-      "response_schema": [
-        {
-          "desc": "处理结果说明",
-          "help": "重试云推送接口中的处理结果说明。将失败或已取消的推送重新置为待发送",
-          "name": "message",
-          "required": true,
-          "type": "string"
-        }
-      ]
-    },
-    {
-      "auth": true,
-      "desc": "删除指定推送任务",
-      "method": "DELETE",
-      "name": "删除云推送",
-      "params": [
-        {
-          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
-          "help": "删除云推送接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
-          "location": "header",
-          "name": "Authorization",
-          "required": true,
-          "requirement": "required",
-          "schema": "string",
-          "type": "header"
-        },
-        {
-          "desc": "资源 ID",
-          "help": "删除云推送接口中的请求字段：资源 ID。",
+          "desc": "发送记录 ID",
+          "help": "获取发送详情接口中的路径参数：发送记录的 send_id。",
           "location": "path",
           "name": "id",
           "required": true,
@@ -665,13 +398,1089 @@
       ],
       "path": "/api/v1/cloud/pushes/:id",
       "request_payload_mode": "plain",
-      "response": "{\"message\":\"删除成功\"}",
+      "response": "{\"send_id\":\"5b1f0c2e-7d4a-4c1e-9a3b-2f6d8e1c0a47\",\"app_id\":\"app_001\",\"sender_account_id\":\"admin_001\",\"sender_name\":\"admin\",\"priority\":\"mandatory\",\"style_id\":0,\"content\":\"服务器今晚 23:00 维护 30 分钟，请提前保存进度。\",\"target_count\":1,\"queued_count\":1,\"skip_opt_out\":0,\"skip_capped\":0,\"skip_full\":0,\"skip_held\":0,\"seen_count\":0,\"created_at\":\"2026-09-30T10:00:00+08:00\",\"end_user_id\":\"eu_001\",\"filter\":\"\",\"withdrawn_at\":\"2026-09-30T10:05:00+08:00\",\"status\":\"\",\"mode\":\"\",\"target\":{\"id\":\"eu_001\",\"app_id\":\"app_001\",\"mode\":\"account\",\"user_name\":\"alice\",\"email_masked\":\"al***@example.com\",\"phone_masked\":\"\",\"dog_serial\":null,\"level\":1,\"created_at\":\"2026-08-01T09:00:00+08:00\",\"last_seen_at\":\"2026-09-30T09:40:00+08:00\",\"state\":\"active\",\"held\":false,\"entitlement\":{\"expires_at\":\"2026-12-31T23:59:59+08:00\",\"active_tier\":\"Mont\",\"permanent\":false,\"coin_balance\":0,\"freeze_until\":null,\"trial_grant\":false,\"active_edition_id\":null}}}",
       "response_payload_mode": "plain",
       "response_schema": [
         {
-          "desc": "处理结果说明",
-          "help": "删除云推送接口中的处理结果说明。删除指定推送任务",
-          "name": "message",
+          "desc": "所属软件线 ID",
+          "help": "这次发送所属的软件线（应用）ID。",
+          "name": "app_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "消息正文",
+          "help": "纯文本，客户端原样显示。",
+          "name": "content",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "发送时间",
+          "help": "服务端记录这次发送的时间。",
+          "name": "created_at",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "单发对象 ID",
+          "help": "单发时为对方的用户 ID；条件群发或对方已注销时不返回。",
+          "name": "end_user_id",
+          "required": false,
+          "type": "string"
+        },
+        {
+          "desc": "群发条件",
+          "help": "条件群发时为含 status 与 mode 的 JSON 字符串；单发时为空字符串。",
+          "name": "filter",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "登录方式条件",
+          "help": "从 filter 读出的登录方式：account、onecard、hardkey 或 oauthid，空字符串表示不限；单发时为空。",
+          "name": "mode",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "消息类别",
+          "help": "mandatory 为通知，不受本人关营销与 24 小时 1 条营销的限制；promo 为营销，受这些限制。",
+          "name": "priority",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "挂上条数",
+          "help": "实际挂到用户名下、等客户端带走的消息条数。",
+          "name": "queued_count",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "已看条数",
+          "help": "客户端已展示并回执的消息条数，随回执增长。",
+          "name": "seen_count",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "发送记录 ID",
+          "help": "查看详情和撤回时作为路径参数 id 使用。",
+          "name": "send_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "发送人账号 ID",
+          "help": "发起这次发送的后台账号 ID。",
+          "name": "sender_account_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "发送人",
+          "help": "发起这次发送的后台账号用户名；该账号已删除时为空字符串。",
+          "name": "sender_name",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "营销限额跳过数",
+          "help": "24 小时内已收过一条营销而跳过的人数。",
+          "name": "skip_capped",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "未读已满跳过数",
+          "help": "名下未读消息已达上限（默认 20 条）而跳过的人数。",
+          "name": "skip_full",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "人工冻结跳过数",
+          "help": "条件群发时处于人工冻结的人数；冻结的用户登录不了，一律跳过。",
+          "name": "skip_held",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "关营销跳过数",
+          "help": "本人关了营销消息而跳过的人数，只有营销消息会有。",
+          "name": "skip_opt_out",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "权益状态条件",
+          "help": "从 filter 读出的权益状态：active、expired 或 paused，空字符串表示不限；单发时为空。",
+          "name": "status",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "消息样式编号",
+          "help": "客户端展示消息所用的样式编号，0 为默认样式。",
+          "name": "style_id",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "单发对象",
+          "fields": [
+            {
+              "desc": "所属软件线 ID",
+              "help": "用户所属的软件线（应用）ID。",
+              "name": "app_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "注册时间",
+              "help": "该用户在本软件线下创建的时间。",
+              "name": "created_at",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "硬件狗序列号",
+              "help": "硬件狗登录的序列号；其他登录方式为 null。",
+              "name": "dog_serial",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "脱敏邮箱",
+              "help": "只显示部分字符的邮箱，未绑定时为空字符串。",
+              "name": "email_masked",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "权益概况",
+              "fields": [
+                {
+                  "desc": "所持版本 ID",
+                  "help": "所持版本的 ID，主线版本为 null。",
+                  "name": "active_edition_id",
+                  "required": true,
+                  "type": "string"
+                },
+                {
+                  "desc": "时长档位",
+                  "help": "买过的最高时长档位，如 Days、Week、Mont、Seas、Year、Life；没有时长时为空字符串。",
+                  "name": "active_tier",
+                  "required": true,
+                  "type": "string"
+                },
+                {
+                  "desc": "币余额",
+                  "help": "用户当前持有的币数量。",
+                  "name": "coin_balance",
+                  "required": true,
+                  "type": "number"
+                },
+                {
+                  "desc": "到期时间",
+                  "help": "时长权益的到期时间，没有时长时为 null；已包含暂停计时的时长。",
+                  "name": "expires_at",
+                  "required": true,
+                  "type": "string"
+                },
+                {
+                  "desc": "暂停计时至",
+                  "help": "暂停计时的结束时间，未暂停时为 null。",
+                  "name": "freeze_until",
+                  "required": true,
+                  "type": "string"
+                },
+                {
+                  "desc": "是否永久",
+                  "help": "为 true 时权益永久有效。",
+                  "name": "permanent",
+                  "required": true,
+                  "type": "boolean"
+                },
+                {
+                  "desc": "是否试用所得",
+                  "help": "为 true 表示当前权益是赠送（试用）而非购买所得。",
+                  "name": "trial_grant",
+                  "required": true,
+                  "type": "boolean"
+                }
+              ],
+              "help": "用户当前的时长、永久、币余额与暂停计时情况。",
+              "name": "entitlement",
+              "required": true,
+              "type": "object"
+            },
+            {
+              "desc": "是否人工冻结",
+              "help": "为 true 时该用户处于人工冻结，登录不了。",
+              "name": "held",
+              "required": true,
+              "type": "boolean"
+            },
+            {
+              "desc": "用户 ID",
+              "help": "用户在本软件线下的身份 ID，与 end_user_id 相同。",
+              "name": "id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "最近在线时间",
+              "help": "客户端最近一次在线的时间，从未上线时为 null。",
+              "name": "last_seen_at",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "用户等级",
+              "help": "用户当前所在的等级。",
+              "name": "level",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "登录方式",
+              "help": "account 账号、onecard 卡密、hardkey 硬件狗、oauthid 第三方。",
+              "name": "mode",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "脱敏手机号",
+              "help": "只显示部分数字的手机号，未绑定时为空字符串。",
+              "name": "phone_masked",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "权益状态",
+              "help": "active 权益有效、expired 权益过期、paused 暂停计时。",
+              "name": "state",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "用户名",
+              "help": "账号登录的用户名；其他登录方式可能为 null。",
+              "name": "user_name",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "help": "单发且对方仍存在时返回对方的用户列表行，字段与用户列表一致；条件群发或对方已注销时不返回。",
+          "name": "target",
+          "required": false,
+          "type": "object"
+        },
+        {
+          "desc": "目标人数",
+          "help": "发送时匹配到的用户数；单发为 1。",
+          "name": "target_count",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "撤回时间",
+          "help": "撤回后返回撤回的时间；未撤回时不返回。",
+          "name": "withdrawn_at",
+          "required": false,
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "按与发消息相同的对象和类别，算出会发给多少人、各因什么原因跳过多少人，不挂任何消息",
+      "method": "POST",
+      "name": "预估发送人数",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "预估发送人数接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "软件线 ID",
+          "help": "预估发送人数接口中的请求字段：要发消息的软件线（应用）ID，必须是当前管理员可管理的软件线。",
+          "location": "body",
+          "name": "app_id",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "单发对象的用户 ID",
+          "help": "预估发送人数接口中的请求字段：填写时只发给这一个用户，status 与 mode 被忽略；留空时按 status 与 mode 条件群发。",
+          "location": "body",
+          "name": "end_user_id",
+          "required": false,
+          "requirement": "conditional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "constraint": {
+            "enum": [
+              "active",
+              "expired",
+              "paused"
+            ]
+          },
+          "desc": "群发的权益状态条件，留空表示不限",
+          "help": "预估发送人数接口中的请求字段：未填 end_user_id 时生效，可选 active、expired、paused；人工冻结的用户登录不了，不能作为条件。",
+          "location": "body",
+          "name": "status",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "constraint": {
+            "enum": [
+              "account",
+              "onecard",
+              "hardkey",
+              "oauthid"
+            ]
+          },
+          "desc": "群发的登录方式条件，留空表示不限",
+          "help": "预估发送人数接口中的请求字段：未填 end_user_id 时生效，可选 account、onecard、hardkey、oauthid。",
+          "location": "body",
+          "name": "mode",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "constraint": {
+            "enum": [
+              "mandatory",
+              "promo"
+            ]
+          },
+          "desc": "消息类别：mandatory 通知、promo 营销",
+          "help": "预估发送人数接口中的请求字段：mandatory 为通知，不受本人关营销与 24 小时 1 条营销的限制；promo 为营销，受这些限制。",
+          "location": "body",
+          "name": "priority",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        }
+      ],
+      "path": "/api/v1/cloud/pushes/preview",
+      "request_payload_mode": "plain",
+      "response": "{\"target_count\":120,\"queued_count\":96,\"skip_opt_out\":12,\"skip_capped\":8,\"skip_full\":1,\"skip_held\":3}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "预计挂上条数",
+          "help": "扣除下列跳过后预计能挂上的消息条数。",
+          "name": "queued_count",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "营销限额跳过数",
+          "help": "24 小时内已收过一条营销而会跳过的人数。",
+          "name": "skip_capped",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "未读已满跳过数",
+          "help": "名下未读消息已达上限（默认 20 条）而会跳过的人数。",
+          "name": "skip_full",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "人工冻结跳过数",
+          "help": "处于人工冻结而会跳过的人数；冻结的用户登录不了。",
+          "name": "skip_held",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "关营销跳过数",
+          "help": "本人关了营销消息而会跳过的人数，只有营销消息会有。",
+          "name": "skip_opt_out",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "目标人数",
+          "help": "按条件匹配到的用户数；单个用户时为 1。",
+          "name": "target_count",
+          "required": true,
+          "type": "number"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "给单个用户或按权益状态、登录方式条件群发一条客户端内消息；消息挂在用户名下，客户端下次在线时带走。软件线关闭云端服务时返回 409；单发被关营销、营销限额或未读已满拦下时返回 409 与 reason，不留记录",
+      "method": "POST",
+      "name": "发消息",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "发消息接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "软件线 ID",
+          "help": "发消息接口中的请求字段：要发消息的软件线（应用）ID，必须是当前管理员可管理的软件线。",
+          "location": "body",
+          "name": "app_id",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "单发对象的用户 ID",
+          "help": "发消息接口中的请求字段：填写时只发给这一个用户，status 与 mode 被忽略；留空时按 status 与 mode 条件群发。",
+          "location": "body",
+          "name": "end_user_id",
+          "required": false,
+          "requirement": "conditional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "constraint": {
+            "enum": [
+              "active",
+              "expired",
+              "paused"
+            ]
+          },
+          "desc": "群发的权益状态条件，留空表示不限",
+          "help": "发消息接口中的请求字段：未填 end_user_id 时生效，可选 active、expired、paused；人工冻结的用户登录不了，不能作为条件。",
+          "location": "body",
+          "name": "status",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "constraint": {
+            "enum": [
+              "account",
+              "onecard",
+              "hardkey",
+              "oauthid"
+            ]
+          },
+          "desc": "群发的登录方式条件，留空表示不限",
+          "help": "发消息接口中的请求字段：未填 end_user_id 时生效，可选 account、onecard、hardkey、oauthid。",
+          "location": "body",
+          "name": "mode",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "constraint": {
+            "enum": [
+              "mandatory",
+              "promo"
+            ]
+          },
+          "desc": "消息类别：mandatory 通知、promo 营销",
+          "help": "发消息接口中的请求字段：mandatory 为通知，不受本人关营销与 24 小时 1 条营销的限制；promo 为营销，受这些限制。",
+          "location": "body",
+          "name": "priority",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "消息正文，纯文本",
+          "help": "发消息接口中的请求字段：不能为空，长度上限由服务端配置决定，默认 500 字。",
+          "location": "body",
+          "name": "content",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        }
+      ],
+      "path": "/api/v1/cloud/pushes",
+      "request_payload_mode": "plain",
+      "response": "{\"send_id\":\"5b1f0c2e-7d4a-4c1e-9a3b-2f6d8e1c0a47\",\"app_id\":\"app_001\",\"sender_account_id\":\"admin_001\",\"sender_name\":\"admin\",\"priority\":\"mandatory\",\"style_id\":0,\"content\":\"服务器今晚 23:00 维护 30 分钟，请提前保存进度。\",\"target_count\":1,\"queued_count\":1,\"skip_opt_out\":0,\"skip_capped\":0,\"skip_full\":0,\"skip_held\":0,\"seen_count\":0,\"created_at\":\"2026-09-30T10:00:00+08:00\",\"end_user_id\":\"eu_001\",\"filter\":\"\",\"status\":\"\",\"mode\":\"\",\"target\":{\"id\":\"eu_001\",\"app_id\":\"app_001\",\"mode\":\"account\",\"user_name\":\"alice\",\"email_masked\":\"al***@example.com\",\"phone_masked\":\"\",\"dog_serial\":null,\"level\":1,\"created_at\":\"2026-08-01T09:00:00+08:00\",\"last_seen_at\":\"2026-09-30T09:40:00+08:00\",\"state\":\"active\",\"held\":false,\"entitlement\":{\"expires_at\":\"2026-12-31T23:59:59+08:00\",\"active_tier\":\"Mont\",\"permanent\":false,\"coin_balance\":0,\"freeze_until\":null,\"trial_grant\":false,\"active_edition_id\":null}}}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "所属软件线 ID",
+          "help": "这次发送所属的软件线（应用）ID。",
+          "name": "app_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "消息正文",
+          "help": "纯文本，客户端原样显示。",
+          "name": "content",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "发送时间",
+          "help": "服务端记录这次发送的时间。",
+          "name": "created_at",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "单发对象 ID",
+          "help": "单发时为对方的用户 ID；条件群发或对方已注销时不返回。",
+          "name": "end_user_id",
+          "required": false,
+          "type": "string"
+        },
+        {
+          "desc": "群发条件",
+          "help": "条件群发时为含 status 与 mode 的 JSON 字符串；单发时为空字符串。",
+          "name": "filter",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "登录方式条件",
+          "help": "从 filter 读出的登录方式：account、onecard、hardkey 或 oauthid，空字符串表示不限；单发时为空。",
+          "name": "mode",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "消息类别",
+          "help": "mandatory 为通知，不受本人关营销与 24 小时 1 条营销的限制；promo 为营销，受这些限制。",
+          "name": "priority",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "挂上条数",
+          "help": "实际挂到用户名下、等客户端带走的消息条数。",
+          "name": "queued_count",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "已看条数",
+          "help": "客户端已展示并回执的消息条数，随回执增长。",
+          "name": "seen_count",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "发送记录 ID",
+          "help": "查看详情和撤回时作为路径参数 id 使用。",
+          "name": "send_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "发送人账号 ID",
+          "help": "发起这次发送的后台账号 ID。",
+          "name": "sender_account_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "发送人",
+          "help": "发起这次发送的后台账号用户名；该账号已删除时为空字符串。",
+          "name": "sender_name",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "营销限额跳过数",
+          "help": "24 小时内已收过一条营销而跳过的人数。",
+          "name": "skip_capped",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "未读已满跳过数",
+          "help": "名下未读消息已达上限（默认 20 条）而跳过的人数。",
+          "name": "skip_full",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "人工冻结跳过数",
+          "help": "条件群发时处于人工冻结的人数；冻结的用户登录不了，一律跳过。",
+          "name": "skip_held",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "关营销跳过数",
+          "help": "本人关了营销消息而跳过的人数，只有营销消息会有。",
+          "name": "skip_opt_out",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "权益状态条件",
+          "help": "从 filter 读出的权益状态：active、expired 或 paused，空字符串表示不限；单发时为空。",
+          "name": "status",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "消息样式编号",
+          "help": "客户端展示消息所用的样式编号，0 为默认样式。",
+          "name": "style_id",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "单发对象",
+          "fields": [
+            {
+              "desc": "所属软件线 ID",
+              "help": "用户所属的软件线（应用）ID。",
+              "name": "app_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "注册时间",
+              "help": "该用户在本软件线下创建的时间。",
+              "name": "created_at",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "硬件狗序列号",
+              "help": "硬件狗登录的序列号；其他登录方式为 null。",
+              "name": "dog_serial",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "脱敏邮箱",
+              "help": "只显示部分字符的邮箱，未绑定时为空字符串。",
+              "name": "email_masked",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "权益概况",
+              "fields": [
+                {
+                  "desc": "所持版本 ID",
+                  "help": "所持版本的 ID，主线版本为 null。",
+                  "name": "active_edition_id",
+                  "required": true,
+                  "type": "string"
+                },
+                {
+                  "desc": "时长档位",
+                  "help": "买过的最高时长档位，如 Days、Week、Mont、Seas、Year、Life；没有时长时为空字符串。",
+                  "name": "active_tier",
+                  "required": true,
+                  "type": "string"
+                },
+                {
+                  "desc": "币余额",
+                  "help": "用户当前持有的币数量。",
+                  "name": "coin_balance",
+                  "required": true,
+                  "type": "number"
+                },
+                {
+                  "desc": "到期时间",
+                  "help": "时长权益的到期时间，没有时长时为 null；已包含暂停计时的时长。",
+                  "name": "expires_at",
+                  "required": true,
+                  "type": "string"
+                },
+                {
+                  "desc": "暂停计时至",
+                  "help": "暂停计时的结束时间，未暂停时为 null。",
+                  "name": "freeze_until",
+                  "required": true,
+                  "type": "string"
+                },
+                {
+                  "desc": "是否永久",
+                  "help": "为 true 时权益永久有效。",
+                  "name": "permanent",
+                  "required": true,
+                  "type": "boolean"
+                },
+                {
+                  "desc": "是否试用所得",
+                  "help": "为 true 表示当前权益是赠送（试用）而非购买所得。",
+                  "name": "trial_grant",
+                  "required": true,
+                  "type": "boolean"
+                }
+              ],
+              "help": "用户当前的时长、永久、币余额与暂停计时情况。",
+              "name": "entitlement",
+              "required": true,
+              "type": "object"
+            },
+            {
+              "desc": "是否人工冻结",
+              "help": "为 true 时该用户处于人工冻结，登录不了。",
+              "name": "held",
+              "required": true,
+              "type": "boolean"
+            },
+            {
+              "desc": "用户 ID",
+              "help": "用户在本软件线下的身份 ID，与 end_user_id 相同。",
+              "name": "id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "最近在线时间",
+              "help": "客户端最近一次在线的时间，从未上线时为 null。",
+              "name": "last_seen_at",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "用户等级",
+              "help": "用户当前所在的等级。",
+              "name": "level",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "登录方式",
+              "help": "account 账号、onecard 卡密、hardkey 硬件狗、oauthid 第三方。",
+              "name": "mode",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "脱敏手机号",
+              "help": "只显示部分数字的手机号，未绑定时为空字符串。",
+              "name": "phone_masked",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "权益状态",
+              "help": "active 权益有效、expired 权益过期、paused 暂停计时。",
+              "name": "state",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "用户名",
+              "help": "账号登录的用户名；其他登录方式可能为 null。",
+              "name": "user_name",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "help": "单发且对方仍存在时返回对方的用户列表行，字段与用户列表一致；条件群发或对方已注销时不返回。",
+          "name": "target",
+          "required": false,
+          "type": "object"
+        },
+        {
+          "desc": "目标人数",
+          "help": "发送时匹配到的用户数；单发为 1。",
+          "name": "target_count",
+          "required": true,
+          "type": "number"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "撤回一次发送中客户端还没展示的消息；已展示的收不回，同一次发送只能撤回一次",
+      "method": "POST",
+      "name": "撤回发送",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "撤回发送接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "发送记录 ID",
+          "help": "撤回发送接口中的路径参数：发送记录的 send_id。",
+          "location": "path",
+          "name": "id",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "path"
+        }
+      ],
+      "path": "/api/v1/cloud/pushes/:id/withdraw",
+      "request_payload_mode": "plain",
+      "response": "{\"withdrawn\":3}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "撤回条数",
+          "help": "这次撤回掉的、客户端还没展示的消息条数。",
+          "name": "withdrawn",
+          "required": true,
+          "type": "number"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "返回软件线在服务端自动发消息的各场景下的文案，每个场景一条；没写过的场景返回空文案且未开启",
+      "method": "GET",
+      "name": "获取场景文案",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "获取场景文案接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "软件线 ID",
+          "help": "获取场景文案接口中的请求字段：要查看文案的软件线（应用）ID，必须是当前管理员可管理的软件线。",
+          "location": "query",
+          "name": "app_id",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "query"
+        }
+      ],
+      "path": "/api/v1/cloud/scene-texts",
+      "request_payload_mode": "plain",
+      "response": "{\"items\":[{\"text_id\":\"3f6a2c1d-8e4b-4a7f-9c0d-1b2e3f4a5b6c\",\"app_id\":\"app_001\",\"scene\":\"expiry_ahead\",\"variant\":\"\",\"enabled\":true,\"style_id\":0,\"content\":\"你的时长将在 {到期时间} 到期，还剩 {剩余天数} 天，记得及时续费。\",\"updated_at\":\"2026-09-28T15:00:00+08:00\"},{\"text_id\":\"\",\"app_id\":\"app_001\",\"scene\":\"freeze_ending\",\"variant\":\"\",\"enabled\":false,\"style_id\":0,\"content\":\"\",\"updated_at\":\"0001-01-01T00:00:00Z\"}]}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "场景文案列表",
+          "fields": [
+            {
+              "desc": "所属软件线 ID",
+              "help": "文案所属的软件线（应用）ID。",
+              "name": "app_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "文案正文",
+              "help": "可含该场景的占位符，写消息时替换成实际值。",
+              "name": "content",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "是否开启",
+              "help": "为 true 时服务端到点按这段文案给用户写消息；关闭或没写文案的场景不发。",
+              "name": "enabled",
+              "required": true,
+              "type": "boolean"
+            },
+            {
+              "desc": "场景",
+              "help": "expiry_ahead 为到期前提醒，freeze_ending 为冻结将满（恢复计时前）提醒。",
+              "name": "scene",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "消息样式编号",
+              "help": "客户端展示消息所用的样式编号，0 为默认样式。",
+              "name": "style_id",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "文案 ID",
+              "help": "文案的记录 ID；场景还没写过文案时为空字符串。",
+              "name": "text_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "更新时间",
+              "help": "文案最近一次保存的时间；没写过文案时为零值时间。",
+              "name": "updated_at",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "文案变体",
+              "help": "当前固定为空字符串，表示场景的默认文案。",
+              "name": "variant",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "help": "依次为 expiry_ahead 与 freeze_ending 两个场景的文案。",
+          "name": "items",
+          "required": true,
+          "type": "array"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "保存软件线某个场景的文案；正文留空即删除文案并关闭该场景，开启时正文不能为空，占位符只能用该场景支持的",
+      "method": "PUT",
+      "name": "保存场景文案",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "保存场景文案接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "constraint": {
+            "enum": [
+              "expiry_ahead",
+              "freeze_ending"
+            ]
+          },
+          "desc": "场景：expiry_ahead 或 freeze_ending",
+          "help": "保存场景文案接口中的路径参数：expiry_ahead 为到期前提醒，freeze_ending 为冻结将满提醒；其他值返回 404。",
+          "location": "path",
+          "name": "scene",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "path"
+        },
+        {
+          "desc": "软件线 ID",
+          "help": "保存场景文案接口中的请求字段：文案所属的软件线（应用）ID，必须是当前管理员可管理的软件线。",
+          "location": "body",
+          "name": "app_id",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "是否开启该场景，默认 false",
+          "help": "保存场景文案接口中的请求字段：为 true 时服务端到点按这段文案给用户写消息；正文为空时不能开启。",
+          "location": "body",
+          "name": "enabled",
+          "required": false,
+          "requirement": "optional",
+          "schema": "boolean",
+          "type": "boolean"
+        },
+        {
+          "desc": "文案正文，留空表示删除文案",
+          "help": "保存场景文案接口中的请求字段：expiry_ahead 可用 {到期时间}、{剩余天数}，freeze_ending 可用 {恢复计时时间}；用了其他占位符返回 400，长度上限同消息正文。",
+          "location": "body",
+          "name": "content",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        }
+      ],
+      "path": "/api/v1/cloud/scene-texts/:scene",
+      "request_payload_mode": "plain",
+      "response": "{\"text_id\":\"3f6a2c1d-8e4b-4a7f-9c0d-1b2e3f4a5b6c\",\"app_id\":\"app_001\",\"scene\":\"expiry_ahead\",\"variant\":\"\",\"enabled\":true,\"style_id\":0,\"content\":\"你的时长将在 {到期时间} 到期，还剩 {剩余天数} 天，记得及时续费。\",\"updated_at\":\"2026-09-30T11:00:00+08:00\"}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "所属软件线 ID",
+          "help": "文案所属的软件线（应用）ID。",
+          "name": "app_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "文案正文",
+          "help": "可含该场景的占位符，写消息时替换成实际值。",
+          "name": "content",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "是否开启",
+          "help": "为 true 时服务端到点按这段文案给用户写消息；关闭或没写文案的场景不发。",
+          "name": "enabled",
+          "required": true,
+          "type": "boolean"
+        },
+        {
+          "desc": "场景",
+          "help": "expiry_ahead 为到期前提醒，freeze_ending 为冻结将满（恢复计时前）提醒。",
+          "name": "scene",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "消息样式编号",
+          "help": "客户端展示消息所用的样式编号，0 为默认样式。",
+          "name": "style_id",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "文案 ID",
+          "help": "文案的记录 ID；场景还没写过文案时为空字符串。",
+          "name": "text_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "更新时间",
+          "help": "文案最近一次保存的时间；没写过文案时为零值时间。",
+          "name": "updated_at",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "文案变体",
+          "help": "当前固定为空字符串，表示场景的默认文案。",
+          "name": "variant",
           "required": true,
           "type": "string"
         }
@@ -679,6 +1488,6 @@
     }
   ],
   "id": "admin-cloud-pushes",
-  "name": "管理端云推送",
+  "name": "管理端消息推送",
   "scope": "admin"
 }

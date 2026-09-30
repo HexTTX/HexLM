@@ -26,17 +26,16 @@ const appFixture = {
 test.beforeEach(async ({ page }) => {
   await mockScrollbarContentAlignmentApi(page)
   await page.route('**/api/apps/app-scrollbar', route => route.fulfill({ json: appFixture }))
-  await page.route('**/api/apps/app-scrollbar/announcements', route => route.fulfill({ json: { items: [] } }))
-  await page.route('**/api/apps/app-scrollbar/announcements/tasks', route => route.fulfill({ json: { items: [] } }))
+  await page.route('**/api/v1/apps/app-scrollbar/shop-announcement', route => route.fulfill({ json: { app_id: 'app-scrollbar', enabled: false, title: '', content: '' } }))
 })
 
-test('aligns announcement panels with the shared page boundary when the scrollbar consumes layout width', async ({ page, browserName }) => {
+test('aligns the store notice with the shared page boundary when the scrollbar consumes layout width', async ({ page, browserName }) => {
   // Reason: Firefox headless does not reserve a stable scrollbar gutter for these layout assertions.
   test.skip(browserName !== 'chromium', 'Firefox headless does not reserve a stable scrollbar gutter')
   await page.setViewportSize({ width: 1440, height: 844 })
   await page.goto('/apps/announcement?id=app-scrollbar')
 
-  const contentPanel = page.getByTestId('announcement-publish-root')
+  const contentPanel = page.getByTestId('shop-announcement-panel')
   const scrollPage = page.getByTestId('announcement-page')
   await expect(scrollPage).toBeVisible()
   await expect(contentPanel).toBeVisible()

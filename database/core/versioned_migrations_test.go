@@ -35,7 +35,7 @@ import (
 	"gorm.io/gorm"
 )
 
-const expectedMigrationCount = 69
+const expectedMigrationCount = 70
 
 func setupVersionedMigrationTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
@@ -66,7 +66,7 @@ func createLegacyVersionedMigrationTables(t *testing.T, db *gorm.DB) {
 	// Complete versioned-migration runs happen after all current models are
 	// auto-migrated; include the schema models constrained by later migrations.
 	require.NoError(t, db.AutoMigrate(
-		&models.CloudStorage{}, &models.CloudConfig{}, &models.CloudConfigKeyReconciliationCase{}, &models.CloudPush{},
+		&models.CloudStorage{}, &models.CloudConfig{}, &models.CloudConfigKeyReconciliationCase{},
 		&models.PaymentChannel{}, &models.PaymentChannelReconciliationCase{},
 		&models.Product{}, &models.Order{}, &models.Refund{}, &models.SupplyOrder{},
 	))
@@ -1372,7 +1372,6 @@ func TestVersionedMigrationsSkipColumnsAlreadyCreatedByCurrentModels(t *testing.
 	require.NoError(t, db.AutoMigrate(
 		&models.WebhookDelivery{},
 		&models.App{},
-		&models.AnnouncementTask{},
 	))
 
 	testCases := []struct {
@@ -1972,12 +1971,12 @@ func TestCloudPushTargetMigrationMarksHistoricalTagsFailed(t *testing.T) {
 	now := time.Date(2026, 7, 30, 10, 0, 0, 0, time.UTC)
 	require.NoError(t, db.Exec(
 		"INSERT INTO cloud_pushes (id, app_id, title, target_type, target_value, status, sent_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-		"tag-pending", "app-1", "pending tag", "tag", "vip", models.CloudPushStatusPending, nil, now, now,
-		"tag-sent", "app-1", "sent tag", "tag", "vip", models.CloudPushStatusSent, now, now, now,
-		"tag-failed", "app-1", "failed tag", "tag", "vip", models.CloudPushStatusFailed, nil, now, now,
-		"supported-all", "app-1", "all users", "all", "", models.CloudPushStatusPending, nil, now, now,
-		"supported-user", "app-1", "one user", "user", "user-1", models.CloudPushStatusPending, nil, now, now,
-		"supported-device", "app-1", "one device", "device", "device-1", models.CloudPushStatusPending, nil, now, now,
+		"tag-pending", "app-1", "pending tag", "tag", "vip", "pending", nil, now, now,
+		"tag-sent", "app-1", "sent tag", "tag", "vip", "sent", now, now, now,
+		"tag-failed", "app-1", "failed tag", "tag", "vip", "failed", nil, now, now,
+		"supported-all", "app-1", "all users", "all", "", "pending", nil, now, now,
+		"supported-user", "app-1", "one user", "user", "user-1", "pending", nil, now, now,
+		"supported-device", "app-1", "one device", "device", "device-1", "pending", nil, now, now,
 	).Error)
 
 	migrations, err := LoadVersionedMigrations("sqlite")
@@ -2008,12 +2007,12 @@ func TestCloudPushTargetMigrationMarksHistoricalTagsFailed(t *testing.T) {
 	}
 	for _, id := range []string{"supported-all", "supported-user", "supported-device"} {
 		state := stateByID[id]
-		require.Equal(t, models.CloudPushStatusPending, state.Status)
+		require.Equal(t, "pending", state.Status)
 		require.Empty(t, state.FailureReason)
 	}
 	for _, id := range []string{"tag-pending", "tag-failed", "tag-sent"} {
 		state := stateByID[id]
-		require.Equal(t, models.CloudPushStatusFailed, state.Status)
+		require.Equal(t, "failed", state.Status)
 		require.Equal(t, "unsupported_target_type", state.FailureReason)
 	}
 	require.Nil(t, stateByID["tag-pending"].SentAt)

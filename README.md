@@ -240,7 +240,7 @@ The admin console is built with Vue 3 and Vite, then served by the Go backend in
 | Area | Capabilities |
 | --- | --- |
 | Dashboard | Overview, trend panels, operation status |
-| Applications | Application settings, versions, announcements |
+| Applications | Application settings, versions, shop announcements |
 | End users | Identities, credentials, entitlements, sessions, holds, data export |
 | Cards | Card batches, trial issuing, lookup by number, revocation |
 | Market | Products, orders, payment channels, promotions |

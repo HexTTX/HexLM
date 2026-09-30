@@ -1630,14 +1630,14 @@ const handleDeleteApp = async () => {
                                                     <Tooltip>
                                                         <TooltipTrigger as-child>
                                                             <Button variant="ghost" size="sm" class="h-7 w-7 justify-center gap-1 px-1.5 text-[11px] sm:w-auto"
-                                                                aria-label="公告管理"
+                                                                aria-label="商城公告"
                                                                 @click="router.push('/apps/announcement?id=' + app.app_id)"
                                                                 :disabled="app.status !== 'active'">
                                                                 <Megaphone class="w-3 h-3" />
                                                                 <span class="hidden sm:inline">公告</span>
                                                             </Button>
                                                         </TooltipTrigger>
-                                                        <TooltipContent side="bottom" class="text-xs">公告管理</TooltipContent>
+                                                        <TooltipContent side="bottom" class="text-xs">商城公告</TooltipContent>
                                                     </Tooltip>
                                                 </template>
                                             </TooltipProvider>

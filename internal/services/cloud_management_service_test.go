@@ -42,7 +42,6 @@ func setupCloudManagementServiceTestDB(t *testing.T) *gorm.DB {
 		&models.CloudConfigKeyReconciliationCase{},
 		&models.CloudFunction{},
 		&models.CloudFunctionTriggerReconciliationCase{},
-		&models.CloudPush{},
 		&models.CloudStorage{},
 	))
 	return db
@@ -292,50 +291,6 @@ func TestCloudManagementServiceResolvesCloudFunctionTriggerReconciliationWhenRee
 	require.Equal(t, models.CloudFunctionTriggerReconciliationStatusResolved, stored.Status)
 }
 
-func TestCloudManagementServiceCreateCloudPushRejectsUnsupportedTarget(t *testing.T) {
-	db := setupCloudManagementServiceTestDB(t)
-	service := NewCloudManagementService(db)
-	push := &models.CloudPush{
-		ID:         "push-unsupported-target",
-		AppID:      "app-1",
-		UserID:     "owner-1",
-		Title:      "unsupported target",
-		TargetType: "tag",
-		Status:     models.CloudPushStatusPending,
-	}
-
-	err := service.CreateCloudPush(push)
-
-	require.Error(t, err)
-	var count int64
-	require.NoError(t, db.Model(&models.CloudPush{}).Count(&count).Error)
-	require.Zero(t, count)
-}
-
-func TestCloudManagementServiceRetryCloudPushRejectsUnsupportedTarget(t *testing.T) {
-	db := setupCloudManagementServiceTestDB(t)
-	service := NewCloudManagementService(db)
-	push := &models.CloudPush{
-		ID:            "push-retry-unsupported-target",
-		AppID:         "app-1",
-		UserID:        "owner-1",
-		Title:         "unsupported target",
-		TargetType:    "tag",
-		TargetValue:   "vip",
-		Status:        models.CloudPushStatusFailed,
-		FailureReason: CloudPushFailureReasonUnsupportedTargetType,
-	}
-	require.NoError(t, db.Create(push).Error)
-
-	err := service.RetryCloudPush(push)
-
-	require.ErrorIs(t, err, ErrCloudPushTargetUnsupported)
-	var stored models.CloudPush
-	require.NoError(t, db.First(&stored, "id = ?", push.ID).Error)
-	require.Equal(t, models.CloudPushStatusFailed, stored.Status)
-	require.Equal(t, CloudPushFailureReasonUnsupportedTargetType, stored.FailureReason)
-}
-
 func TestCloudManagementServiceRecordCloudFunctionRunUpdatesWeightedAverage(t *testing.T) {
 	db := setupCloudManagementServiceTestDB(t)
 	service := NewCloudManagementService(db)
@@ -409,83 +364,6 @@ func TestCloudManagementServiceRecordCloudFunctionRunRejectsDeletedFunction(t *t
 	require.ErrorIs(t, err, gorm.ErrRecordNotFound)
 }
 
-func TestCloudManagementServiceCloudPushListStatsCreateCancelDeleteAndRetry(t *testing.T) {
-	db := setupCloudManagementServiceTestDB(t)
-	service := NewCloudManagementService(db)
-	now := time.Date(2026, 5, 15, 10, 0, 0, 0, time.UTC)
-
-	pushes := []models.CloudPush{
-		{ID: "push-old", UserID: "owner-1", AppID: "app-1", Title: "old", TargetType: "all", Status: models.CloudPushStatusPending, CreatedAt: now.Add(-time.Hour)},
-		{ID: "push-new", UserID: "owner-1", AppID: "app-1", Title: "new", TargetType: "all", Status: models.CloudPushStatusSent, CreatedAt: now},
-		{ID: "push-cancelled", UserID: "owner-1", AppID: "app-1", Title: "cancelled", TargetType: "all", Status: models.CloudPushStatusCancelled, CreatedAt: now.Add(-2 * time.Hour)},
-		{ID: "push-failed", UserID: "owner-1", AppID: "app-2", Title: "failed", TargetType: "all", Status: models.CloudPushStatusFailed, CreatedAt: now},
-		{ID: "push-other", UserID: "owner-2", AppID: "app-1", Title: "other", TargetType: "all", Status: models.CloudPushStatusPending, CreatedAt: now},
-	}
-	require.NoError(t, db.Create(&pushes).Error)
-
-	result, err := service.ListCloudPushes("owner-1", CloudPushFilters{AppID: "app-1", Status: "all"}, 1, 10)
-	require.NoError(t, err)
-	require.Equal(t, int64(3), result.Total)
-	require.Equal(t, "push-new", result.Items[0].ID)
-
-	stats, err := service.GetCloudPushStats("owner-1", "app-1")
-	require.NoError(t, err)
-	require.Equal(t, int64(3), stats.Total)
-	require.Equal(t, int64(1), stats.Pending)
-	require.Equal(t, int64(1), stats.Sent)
-	require.Equal(t, int64(1), stats.Cancelled)
-
-	created := &models.CloudPush{ID: "push-created", UserID: "owner-1", AppID: "app-1", Title: "created", TargetType: "all", Status: models.CloudPushStatusPending}
-	require.NoError(t, service.CreateCloudPush(created))
-	stored, err := service.GetCloudPushForUser("push-created", "owner-1")
-	require.NoError(t, err)
-	require.NoError(t, service.CancelCloudPush(stored))
-	stored, err = service.GetCloudPushForUser("push-created", "owner-1")
-	require.NoError(t, err)
-	require.Equal(t, models.CloudPushStatusCancelled, stored.Status)
-	require.NoError(t, service.RetryCloudPush(stored))
-	stored, err = service.GetCloudPushForUser("push-created", "owner-1")
-	require.NoError(t, err)
-	require.Equal(t, models.CloudPushStatusPending, stored.Status)
-	require.NoError(t, service.DeleteCloudPush(stored))
-	_, err = service.GetCloudPushForUser("push-created", "owner-1")
-	require.Error(t, err)
-}
-
-func TestCloudManagementServiceRetryCloudPushRequiresRetryableState(t *testing.T) {
-	db := setupCloudManagementServiceTestDB(t)
-	service := NewCloudManagementService(db)
-	push := &models.CloudPush{ID: "push-retry-sent", UserID: "owner", AppID: "app", Title: "sent", TargetType: "all", Status: models.CloudPushStatusSent}
-	require.NoError(t, db.Create(push).Error)
-	require.ErrorIs(t, service.RetryCloudPush(push), ErrCloudPushStatusInvalid)
-	require.ErrorIs(t, service.DeleteCloudConfig(nil), ErrCloudConfigValueInvalid)
-}
-
-func TestCloudManagementServiceCancelCloudPushDoesNotOverwriteCompletedPush(t *testing.T) {
-	db := setupCloudManagementServiceTestDB(t)
-	service := NewCloudManagementService(db)
-
-	stalePush := &models.CloudPush{
-		ID:         "push-cancel-conflict",
-		UserID:     "owner-1",
-		AppID:      "app-1",
-		Title:      "pending push",
-		TargetType: "all",
-		Status:     models.CloudPushStatusPending,
-	}
-	require.NoError(t, db.Create(stalePush).Error)
-	require.NoError(t, db.Model(&models.CloudPush{}).
-		Where("id = ?", stalePush.ID).
-		Update("status", models.CloudPushStatusSent).Error)
-
-	err := service.CancelCloudPush(stalePush)
-	require.True(t, errors.Is(err, ErrCloudPushStatusInvalid))
-
-	var stored models.CloudPush
-	require.NoError(t, db.First(&stored, "id = ?", stalePush.ID).Error)
-	require.Equal(t, models.CloudPushStatusSent, stored.Status)
-}
-
 func TestCloudManagementServiceCloudStorageListStatsDeleteUpdatePathCreateAndListByApp(t *testing.T) {
 	db := setupCloudManagementServiceTestDB(t)
 	service := NewCloudManagementService(db)
@@ -553,24 +431,19 @@ func TestCloudManagementServiceDeleteMutationsScopeOwnership(t *testing.T) {
 
 	config := &models.CloudConfig{ID: "cfg-owner-boundary", UserID: "owner-1", AppID: "app-1", Key: "owner-boundary", Value: "value", Status: models.CloudConfigStatusActive, Version: 1}
 	function := &models.CloudFunction{ID: "fn-owner-boundary", UserID: "owner-1", AppID: "app-1", Name: "owner-boundary", Status: models.CloudFunctionStatusActive}
-	push := &models.CloudPush{ID: "push-owner-boundary", UserID: "owner-1", AppID: "app-1", Title: "owner-boundary", TargetType: "all", Status: models.CloudPushStatusPending}
 	storage := &models.CloudStorage{ID: "storage-owner-boundary", UserID: "owner-1", AppID: "app-1", Name: "owner-boundary", Path: "apps/app-1/owner-boundary.txt"}
 	require.NoError(t, db.Create(config).Error)
 	require.NoError(t, db.Create(function).Error)
-	require.NoError(t, db.Create(push).Error)
 	require.NoError(t, db.Create(storage).Error)
 
 	require.ErrorIs(t, service.DeleteCloudConfig(&models.CloudConfig{ID: config.ID, UserID: "owner-2", AppID: config.AppID, Key: config.Key}), gorm.ErrRecordNotFound)
 	require.ErrorIs(t, service.DeleteCloudFunction(&models.CloudFunction{ID: function.ID, UserID: "owner-2", AppID: function.AppID}), gorm.ErrRecordNotFound)
-	require.ErrorIs(t, service.DeleteCloudPush(&models.CloudPush{ID: push.ID, UserID: "owner-2", AppID: push.AppID}), gorm.ErrRecordNotFound)
 	require.ErrorIs(t, service.DeleteCloudStorageFile(&models.CloudStorage{ID: storage.ID, UserID: "owner-2", AppID: storage.AppID}), gorm.ErrRecordNotFound)
 
 	var count int64
 	require.NoError(t, db.Model(&models.CloudConfig{}).Where("id = ?", config.ID).Count(&count).Error)
 	require.EqualValues(t, 1, count)
 	require.NoError(t, db.Model(&models.CloudFunction{}).Where("id = ?", function.ID).Count(&count).Error)
-	require.EqualValues(t, 1, count)
-	require.NoError(t, db.Model(&models.CloudPush{}).Where("id = ?", push.ID).Count(&count).Error)
 	require.EqualValues(t, 1, count)
 	require.NoError(t, db.Model(&models.CloudStorage{}).Where("id = ?", storage.ID).Count(&count).Error)
 	require.EqualValues(t, 1, count)

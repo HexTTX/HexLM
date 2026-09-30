@@ -1102,11 +1102,13 @@ func skipMigration22Statement(db *gorm.DB, _ string) bool {
 	return !db.Migrator().HasTable(&models.CloudFunction{})
 }
 
+// skipMigration21Statement names the table rather than a model: cloud pushes were dropped by
+// 000070, so a new install never has the table and the statement is skipped.
 func skipMigration21Statement(db *gorm.DB, normalized string) bool {
-	if !db.Migrator().HasTable(&models.CloudPush{}) {
+	if !db.Migrator().HasTable("cloud_pushes") {
 		return true
 	}
-	return strings.Contains(normalized, "add column failure_reason") && db.Migrator().HasColumn(&models.CloudPush{}, "failure_reason")
+	return strings.Contains(normalized, "add column failure_reason") && db.Migrator().HasColumn("cloud_pushes", "failure_reason")
 }
 
 func skipMigration20Statement(db *gorm.DB, normalized string) bool {
@@ -1182,7 +1184,7 @@ func skipMigration14Statement(db *gorm.DB, normalized string) bool {
 	case strings.Contains(normalized, "idx_orders_status_created_at"):
 		return !db.Migrator().HasTable(&models.Order{}) || db.Migrator().HasIndex(&models.Order{}, "idx_orders_status_created_at")
 	case strings.Contains(normalized, "idx_cloud_pushes_status_scheduled_at"):
-		return !db.Migrator().HasTable(&models.CloudPush{}) || db.Migrator().HasIndex(&models.CloudPush{}, "idx_cloud_pushes_status_scheduled_at")
+		return !db.Migrator().HasTable("cloud_pushes") || db.Migrator().HasIndex("cloud_pushes", "idx_cloud_pushes_status_scheduled_at")
 	}
 	return false
 }
@@ -1266,8 +1268,9 @@ func skipFoundationalMigrationStatement(db *gorm.DB, migration VersionedMigratio
 			return db.Migrator().HasIndex(&models.App{}, "idx_apps_user_sort_order")
 		}
 	case 5:
+		// Announcement tasks were dropped by 000070; a new install never has the table.
 		if strings.Contains(normalized, "add column category") {
-			return db.Migrator().HasColumn(&models.AnnouncementTask{}, "category")
+			return !db.Migrator().HasTable("announcement_tasks") || db.Migrator().HasColumn("announcement_tasks", "category")
 		}
 	case 7:
 		switch {

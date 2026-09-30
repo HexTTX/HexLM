@@ -94,15 +94,13 @@ func setupAppForceDeleteTestEnv(t *testing.T) *appForceDeleteTestEnv {
 		&models.OrderFulfillment{},
 		&models.ShopNotificationDelivery{},
 		&models.CloudConfig{},
-		&models.Announcement{},
-		&models.AnnouncementTask{},
 		&models.DeviceBlacklist{},
-		&models.Notification{},
 		&models.EmailLog{},
 		&models.SMSLog{},
-		&models.CloudPushReceipt{},
 		&models.CloudFunction{},
-		&models.CloudPush{},
+		&models.PushMessage{},
+		&models.PushSend{},
+		&models.ReachSceneText{},
 		&models.CloudStorage{},
 		&models.AppFileCleanupTask{},
 		&models.SupplyOrder{},
@@ -210,7 +208,8 @@ func TestDeleteAppCleansCloudResourcesAndApplicationDirectoriesAfterCommit(t *te
 	env := setupAppForceDeleteTestEnv(t)
 	appID := env.app.AppID
 	require.NoError(t, env.db.Create(&models.CloudFunction{ID: "api-delete-function", AppID: appID, UserID: env.app.UserID, Name: "cleanup", Status: models.CloudFunctionStatusActive}).Error)
-	require.NoError(t, env.db.Create(&models.CloudPush{ID: "api-delete-push", AppID: appID, UserID: env.app.UserID, Title: "cleanup", TargetType: "all", Status: models.CloudPushStatusPending}).Error)
+	require.NoError(t, env.db.Create(&models.PushSend{SendID: "api-delete-send", AppID: appID, SenderAccountID: env.app.UserID, Priority: models.PushPriorityMandatory, Content: "cleanup"}).Error)
+	require.NoError(t, env.db.Create(&models.ReachSceneText{TextID: "api-delete-text", AppID: appID, Scene: models.PushSceneExpiryAhead, Content: "cleanup"}).Error)
 	require.NoError(t, env.db.Create(&models.CloudStorage{ID: "api-delete-storage", AppID: appID, UserID: env.app.UserID, Name: "cleanup.txt", Path: "apps/" + appID + "/cleanup.txt"}).Error)
 	require.NoError(t, env.db.Create(&models.ShopLink{ID: "api-delete-shop", AppID: appID, OwnerType: models.ShopLinkOwnerAdmin, OwnerID: env.app.UserID, Sequence: 1, RawKey: "api-delete-shop-raw", PublicCode: "api-delete-shop-public"}).Error)
 	require.NoError(t, env.db.Create(&models.Version{VersionID: "vr-apid-elet", AppID: appID, VersionNumber: "1.0.0", VersionCode: 10000, PublicKey: "hlmv1:x", PrivateKey: "sealed", Status: models.VersionStatusActive}).Error)
@@ -224,11 +223,12 @@ func TestDeleteAppCleansCloudResourcesAndApplicationDirectoriesAfterCommit(t *te
 	require.NoDirExists(t, storageDir)
 
 	for name, model := range map[string]any{
-		"cloud_functions": &models.CloudFunction{},
-		"cloud_pushes":    &models.CloudPush{},
-		"cloud_storage":   &models.CloudStorage{},
-		"shop_links":      &models.ShopLink{},
-		"versions":        &models.Version{},
+		"cloud_functions":   &models.CloudFunction{},
+		"push_sends":        &models.PushSend{},
+		"reach_scene_texts": &models.ReachSceneText{},
+		"cloud_storage":     &models.CloudStorage{},
+		"shop_links":        &models.ShopLink{},
+		"versions":          &models.Version{},
 	} {
 		var count int64
 		require.NoError(t, env.db.Model(model).Where("app_id = ?", appID).Count(&count).Error, name)

@@ -62,7 +62,6 @@ func AdminRoutePermission(method, path string) (string, bool) {
 		{"/api/v1/market/products", models.PermissionProductView, models.PermissionProductUpdate},
 		{"/api/v1/market/orders", models.PermissionOrderView, models.PermissionOrderUpdate},
 		{"/api/v1/agents", models.PermissionAgentView, models.PermissionAgentUpdate},
-		{"/api/v1/announcements", "announcement:view", "announcement:update"},
 		{"/api/v1/sessions", "session:view", "session:update"},
 		{"/api/v1/logs", models.PermissionAuditView, models.PermissionAuditView},
 		{"/api/v1/sales", "sales:view", "sales:view"},
@@ -71,6 +70,7 @@ func AdminRoutePermission(method, path string) (string, bool) {
 		{"/api/v1/cloud/configs", "cloud:config:view", "cloud:config:update"},
 		{"/api/v1/cloud/functions", "cloud:function:view", "cloud:function:update"},
 		{"/api/v1/cloud/pushes", "cloud:push:view", "cloud:push:update"},
+		{"/api/v1/cloud/scene-texts", "cloud:push:view", "cloud:push:update"},
 		{"/api/v1/cloud/storage", "cloud:storage:view", "cloud:storage:update"},
 		{"/api/v1/system", models.PermissionSystemView, models.PermissionSystemUpdate},
 	}

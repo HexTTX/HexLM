@@ -39,6 +39,9 @@ func TestAdminRoutePermissionMapsKnownDomainsAndDiagnostics(t *testing.T) {
 		{http.MethodPost, "/api/v1/license/users/:id/hold", models.PermissionUserUpdate},
 		{http.MethodDelete, "/api/v1/license/users/:id", models.PermissionUserUpdate},
 		{http.MethodDelete, "/api/v1/market/orders/:id", models.PermissionOrderUpdate},
+		{http.MethodPost, "/api/v1/cloud/pushes/:id/withdraw", "cloud:push:update"},
+		{http.MethodGet, "/api/v1/cloud/scene-texts", "cloud:push:view"},
+		{http.MethodPut, "/api/v1/cloud/scene-texts/:scene", "cloud:push:update"},
 		{http.MethodGet, "/api/v1/system/debug", "system:diagnostic"},
 		{http.MethodPost, "/api/v1/payment/channels/health-check", "payment:health:check"},
 	}

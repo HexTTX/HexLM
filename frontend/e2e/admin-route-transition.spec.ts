@@ -377,7 +377,9 @@ test('keeps the admin route stage covered while license pages switch', async ({ 
   await expect(page.getByTestId('end-user-page')).toBeVisible();
   await expect(routeLayer).toHaveCount(1);
   await routeStage.screenshot({ path: testInfo.outputPath('users-after-return-transition.png') });
-  await expect(headerActions.getByRole('button')).toHaveCount(2);
+  await expect(headerActions.getByRole('button', { name: '新建账号' })).toBeVisible();
+  await expect(headerActions.getByRole('button', { name: '登记硬件狗' })).toBeVisible();
+  await expect(headerActions.getByRole('button')).toHaveCount(3);
   await expect(footerActions).toContainText('1 人');
   await expect(footerActions).not.toContainText('张');
   const cardsToUsersCadence = await readFrameCadenceObservation(page);
@@ -451,7 +453,7 @@ test('keeps restored desktop list routes free of horizontal overflow', async ({ 
     { path: '/license/monitor', contentSelector: '[data-testid="session-monitor-page"]' },
     { path: '/cloud/config', contentSelector: '[data-testid="cloud-config-page"]' },
     { path: '/cloud/functions', contentSelector: '[data-testid="cloud-functions-page"]' },
-    { path: '/cloud/push', contentSelector: '[data-testid="cloud-push-page"]' },
+    { path: '/cloud/push', contentSelector: '[data-testid="push-page"]' },
     { path: '/cloud/storage', contentSelector: '[data-testid="cloud-storage-page"]' },
     { path: '/market/orders', contentSelector: '[data-testid="order-list-page"]' },
     { path: '/market/promotions', contentSelector: '[data-testid="promotion-list-page"]' },

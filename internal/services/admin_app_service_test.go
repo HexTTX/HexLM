@@ -58,17 +58,14 @@ func setupAdminAppServiceTestDB(t *testing.T) *gorm.DB {
 		&models.Product{},
 		&models.CloudConfig{},
 		&models.CloudConfigKeyReconciliationCase{},
-		&models.Announcement{},
-		&models.AnnouncementTask{},
-		&models.AnnouncementReceipt{},
 		&models.DeviceBlacklist{},
-		&models.Notification{},
 		&models.EmailLog{},
 		&models.SMSLog{},
-		&models.CloudPushReceipt{},
 		&models.CloudFunction{},
 		&models.CloudFunctionTriggerReconciliationCase{},
-		&models.CloudPush{},
+		&models.PushMessage{},
+		&models.PushSend{},
+		&models.ReachSceneText{},
 		&models.CloudStorage{},
 		&models.Promotion{},
 		&models.PromotionUsage{},
@@ -580,11 +577,11 @@ func TestAdminAppServiceDeleteAppCascadeRemovesCloudResourcesAndCreatesCleanupTa
 	app := &models.App{AppID: "app-delete-cloud-resources", UserID: "admin-delete-cloud", Name: "Delete Cloud Resources", Status: "active"}
 	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(app).Error)
 	require.NoError(t, db.Create(&models.CloudFunction{ID: "function-delete-cloud", AppID: app.AppID, UserID: app.UserID, Name: "cleanup", Status: models.CloudFunctionStatusActive}).Error)
-	require.NoError(t, db.Create(&models.CloudPush{ID: "push-delete-cloud", AppID: app.AppID, UserID: app.UserID, Title: "cleanup", TargetType: "all", Status: models.CloudPushStatusPending}).Error)
+	require.NoError(t, db.Create(&models.PushSend{SendID: "send-delete-cloud", AppID: app.AppID, SenderAccountID: app.UserID, Priority: models.PushPriorityMandatory, Content: "cleanup"}).Error)
 	require.NoError(t, db.Create(&models.CloudStorage{ID: "storage-delete-cloud", AppID: app.AppID, UserID: app.UserID, Name: "cleanup.txt", Path: "apps/" + app.AppID + "/cleanup.txt"}).Error)
 	require.NoError(t, db.Create(&models.CloudConfigKeyReconciliationCase{AppID: app.AppID, Key: "cleanup_key", ConfigIDs: "cleanup-a,cleanup-b", Status: models.CloudConfigKeyReconciliationStatusPending}).Error)
 	require.NoError(t, db.Create(&models.ShopLink{ID: "shop-delete-cloud", AppID: app.AppID, OwnerType: models.ShopLinkOwnerAdmin, OwnerID: app.UserID, Sequence: 1, RawKey: "shop-delete-cloud-raw", PublicCode: "shop-delete-cloud-public"}).Error)
-	require.NoError(t, db.Create(&models.AnnouncementReceipt{ReceiptID: "receipt-delete-cloud", AppID: app.AppID, AnnouncementID: "announcement-delete-cloud", UserID: "user-delete-cloud"}).Error)
+	require.NoError(t, db.Create(&models.ReachSceneText{TextID: "text-delete-cloud", AppID: app.AppID, Scene: models.PushSceneExpiryAhead, Content: "cleanup"}).Error)
 	require.NoError(t, db.Create(&models.Promotion{ChannelID: "promotion-delete-cloud", AppID: app.AppID, Name: "Delete Cloud Promotion", Type: models.PromotionTypeDiscount, UserID: app.UserID}).Error)
 	require.NoError(t, db.Create(&models.SalesRecord{RecordID: "sales-delete-cloud", AppID: app.AppID, UserID: app.UserID}).Error)
 
@@ -593,11 +590,11 @@ func TestAdminAppServiceDeleteAppCascadeRemovesCloudResourcesAndCreatesCleanupTa
 	for name, model := range map[string]any{
 		"cloud_functions": &models.CloudFunction{},
 		"cloud_function_trigger_reconciliation_cases": &models.CloudFunctionTriggerReconciliationCase{},
-		"cloud_pushes":                          &models.CloudPush{},
+		"push_sends":                            &models.PushSend{},
 		"cloud_storage":                         &models.CloudStorage{},
 		"cloud_config_key_reconciliation_cases": &models.CloudConfigKeyReconciliationCase{},
 		"shop_links":                            &models.ShopLink{},
-		"announcement_receipts":                 &models.AnnouncementReceipt{},
+		"reach_scene_texts":                     &models.ReachSceneText{},
 		"promotions":                            &models.Promotion{},
 		"sales_records":                         &models.SalesRecord{},
 	} {
@@ -645,7 +642,7 @@ func TestAdminAppServiceDeleteAppCascadeRemovesLinkedRecords(t *testing.T) {
 	seedTerminalSessions(t, sessionStore, models.Session{SessionID: "force-session", AppID: app.AppID, UserID: "force-user", LastHeartbeatAt: now, Status: models.SessionStatusOnline})
 	require.NoError(t, db.Create(&models.CloudConfig{ID: "force-cloud", AppID: app.AppID, UserID: app.UserID, Key: "feature", Value: "on", Status: "active"}).Error)
 	require.NoError(t, db.Create(&models.CloudConfigKeyReconciliationCase{AppID: app.AppID, Key: "feature", ConfigIDs: "force-cloud,force-cloud-history", Status: models.CloudConfigKeyReconciliationStatusPending}).Error)
-	require.NoError(t, db.Create(&models.Announcement{AnnouncementID: "force-announcement", AppID: app.AppID, UserID: app.UserID, Title: "Notice", Type: models.AnnouncementTypePopup, Status: models.AnnouncementStatusDraft}).Error)
+	require.NoError(t, db.Create(&models.PushMessage{MsgID: "force-message", AppID: app.AppID, EndUserID: "force-user", Priority: models.PushPriorityMandatory, Content: "Notice"}).Error)
 	require.NoError(t, db.Create(&models.Product{ProductID: "force-product", AppID: app.AppID, Name: "Product", Type: models.ProductTypeTime, Price: 10, Status: models.ProductStatusActive}).Error)
 	require.NoError(t, db.Create(&models.Refund{RefundID: "force-refund", AppID: app.AppID, OrderID: "force-order", OrderNo: "FORCE-ORDER", RefundNo: "FORCE-REFUND", RefundAmount: 10, Status: models.RefundStatusPending}).Error)
 	require.NoError(t, db.Create(&models.OrderFulfillmentReconciliationCase{CaseID: "force-fulfillment-case", OrderID: "force-order", OrderNo: "FORCE-ORDER", AppID: app.AppID, OriginalStatus: models.OrderFulfillmentStatusPending, Reason: "review"}).Error)
@@ -662,7 +659,7 @@ func TestAdminAppServiceDeleteAppCascadeRemovesLinkedRecords(t *testing.T) {
 	require.NoError(t, db.Create(&models.SupplyOrder{AppID: app.AppID, UserID: app.UserID, AgentID: "force-agent", AgentName: "Agent", ProductID: "force-product", ProductName: "Product", ProductType: models.ProductTypeTime, Quantity: 1, Status: models.SupplyOrderStatusPending}).Error)
 	require.NoError(t, db.Create(&models.OperationLog{LogID: "force-operation-log", AppID: app.AppID, UserID: app.UserID, Module: "app", Action: "delete", Success: true}).Error)
 	require.NoError(t, db.Create(&models.CloudFunction{ID: "force-function", AppID: app.AppID, UserID: app.UserID, Name: "cleanup", Status: models.CloudFunctionStatusActive}).Error)
-	require.NoError(t, db.Create(&models.CloudPush{ID: "force-push", AppID: app.AppID, UserID: app.UserID, Title: "cleanup", TargetType: "all", Status: models.CloudPushStatusPending}).Error)
+	require.NoError(t, db.Create(&models.PushSend{SendID: "force-send", AppID: app.AppID, SenderAccountID: app.UserID, Priority: models.PushPriorityMandatory, Content: "cleanup"}).Error)
 	require.NoError(t, db.Create(&models.CloudStorage{ID: "force-storage", AppID: app.AppID, UserID: app.UserID, Name: "cleanup.txt", Path: "apps/" + app.AppID + "/cleanup.txt"}).Error)
 	require.NoError(t, db.Create(&models.ShopLink{ID: "force-shop", AppID: app.AppID, OwnerType: models.ShopLinkOwnerAdmin, OwnerID: app.UserID, Sequence: 1, RawKey: "force-shop-raw", PublicCode: "force-shop-public"}).Error)
 	identity, err := NewIdentityService(db).CreateEndUser(CreateEndUserInput{AppID: app.AppID, Mode: models.EndUserModeOAuthID, Now: now})
@@ -690,10 +687,10 @@ func TestAdminAppServiceDeleteAppCascadeRemovesLinkedRecords(t *testing.T) {
 		"cloud_configs":                          &models.CloudConfig{},
 		"cloud_config_key_reconciliation_cases":  &models.CloudConfigKeyReconciliationCase{},
 		"cloud_functions":                        &models.CloudFunction{},
-		"cloud_pushes":                           &models.CloudPush{},
+		"push_sends":                             &models.PushSend{},
 		"cloud_storage":                          &models.CloudStorage{},
 		"shop_links":                             &models.ShopLink{},
-		"announcements":                          &models.Announcement{},
+		"push_messages":                          &models.PushMessage{},
 		"products":                               &models.Product{},
 		"refunds":                                &models.Refund{},
 		"order_fulfillment_reconciliation_cases": &models.OrderFulfillmentReconciliationCase{},

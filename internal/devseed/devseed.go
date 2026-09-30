@@ -257,20 +257,18 @@ func (s *seeder) configureLines(timeLine, coinLine *line) error {
 		return fmt.Errorf("save shop notice: %w", err)
 	}
 
-	published := s.now.Add(-day)
-	notices := []models.Announcement{
-		{AppID: timeLine.app.AppID, Title: "2.1 版本更新", Content: "新增图层分组与导出预设，修复了高分屏下的缩放问题。",
-			Type: models.AnnouncementTypePopup, Status: models.AnnouncementStatusPublished, PublishedAt: &published, TargetUsers: "all"},
-		{AppID: timeLine.app.AppID, Title: "国庆活动预告", Content: "十月一日起年卡八折，活动详情以商城公告为准。",
-			Type: models.AnnouncementTypeBanner, Status: models.AnnouncementStatusDraft, TargetUsers: "all"},
-		{AppID: coinLine.app.AppID, Title: "术语库上线", Content: "现在可以导入自己的术语表，翻译时优先采用。",
-			Type: models.AnnouncementTypePopup, Status: models.AnnouncementStatusPublished, PublishedAt: &published, TargetUsers: "all"},
+	// The time line reminds its users before their time runs out, and its owner sent the whole
+	// line one notice, so the message page has a text and a record to show.
+	push := services.NewPushService(s.db)
+	if _, err := push.SaveSceneText(timeLine.app.AppID, models.PushSceneExpiryAhead, true,
+		"你的时长将在 {到期时间} 到期，还剩 {剩余天数} 天，记得及时续费。", s.now); err != nil {
+		return fmt.Errorf("save scene text: %w", err)
 	}
-	for i := range notices {
-		notices[i].UserID = s.owner.UserID
-		if err := s.db.Create(&notices[i]).Error; err != nil {
-			return fmt.Errorf("create notice: %w", err)
-		}
+	if _, err := push.Send(services.PushSendInput{
+		AppID: timeLine.app.AppID, SenderAccountID: s.owner.UserID, Priority: models.PushPriorityMandatory,
+		Content: "2.1 版本已上线：新增图层分组与导出预设，修复了高分屏下的缩放问题。", Now: s.now.Add(-day),
+	}); err != nil {
+		return fmt.Errorf("send notice: %w", err)
 	}
 	return nil
 }

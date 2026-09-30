@@ -66,26 +66,6 @@ type CloudFunctionListResult struct {
 	Items []models.CloudFunction
 }
 
-// CloudPushFilters 云推送筛选条件。
-type CloudPushFilters struct {
-	AppID  string
-	Status string
-}
-
-// CloudPushListResult 云推送列表结果。
-type CloudPushListResult struct {
-	Total int64
-	Items []models.CloudPush
-}
-
-// CloudPushStats 云推送统计。
-type CloudPushStats struct {
-	Total     int64
-	Pending   int64
-	Sent      int64
-	Cancelled int64
-}
-
 // CloudStorageFilters 云存储筛选条件。
 type CloudStorageFilters struct {
 	AppID    string
@@ -743,105 +723,6 @@ func (s *CloudManagementService) UpdateCloudFunctionStatus(item *models.CloudFun
 	})
 }
 
-// ListCloudPushes 查询云推送列表。
-func (s *CloudManagementService) ListCloudPushes(userID string, filters CloudPushFilters, page, pageSize int) (*CloudPushListResult, error) {
-	page, pageSize = normalizeCloudPage(page, pageSize)
-	query := s.applyCloudPushFilters(newCloudUserQuery(s.db, &models.CloudPush{}, userID), filters)
-	total, items, err := listCloudRecords[models.CloudPush](query, page, pageSize, serviceCreatedAtDescOrder)
-	if err != nil {
-		return nil, err
-	}
-	return &CloudPushListResult{Total: total, Items: items}, nil
-}
-
-// GetCloudPushStats 获取云推送统计。
-func (s *CloudManagementService) GetCloudPushStats(userID, appID string) (*CloudPushStats, error) {
-	query := newCloudUserQuery(s.db, &models.CloudPush{}, userID)
-	if appID != "" {
-		query = query.Where(cloudAppIDPredicate, appID)
-	}
-
-	stats := &CloudPushStats{}
-	if err := query.Select(`
-		COUNT(*) AS total,
-		COALESCE(SUM(CASE WHEN status = ? THEN 1 ELSE 0 END), 0) AS pending,
-		COALESCE(SUM(CASE WHEN status = ? THEN 1 ELSE 0 END), 0) AS sent,
-		COALESCE(SUM(CASE WHEN status = ? THEN 1 ELSE 0 END), 0) AS cancelled`,
-		models.CloudPushStatusPending, models.CloudPushStatusSent, models.CloudPushStatusCancelled).Scan(stats).Error; err != nil {
-		return nil, err
-	}
-	return stats, nil
-}
-
-// GetCloudPushForUser 读取管理员名下云推送。
-func (s *CloudManagementService) GetCloudPushForUser(id, userID string) (*models.CloudPush, error) {
-	var item models.CloudPush
-	if err := s.db.Where(serviceIDUserScope, id, userID).First(&item).Error; err != nil {
-		return nil, err
-	}
-	return &item, nil
-}
-
-// CreateCloudPush 创建云推送。
-func (s *CloudManagementService) CreateCloudPush(item *models.CloudPush) error {
-	if err := ValidateCloudPushTarget(item); err != nil {
-		return err
-	}
-	return s.db.Create(item).Error
-}
-
-// CancelCloudPush 取消云推送。
-func (s *CloudManagementService) CancelCloudPush(item *models.CloudPush) error {
-	result := s.db.Model(&models.CloudPush{}).
-		Where("id = ? AND user_id = ? AND status = ?", item.ID, item.UserID, models.CloudPushStatusPending).
-		Update("status", models.CloudPushStatusCancelled)
-	if result.Error != nil {
-		return result.Error
-	}
-	if result.RowsAffected == 0 {
-		return ErrCloudPushStatusInvalid
-	}
-	item.Status = models.CloudPushStatusCancelled
-	return nil
-}
-
-// DeleteCloudPush 删除云推送。
-func (s *CloudManagementService) DeleteCloudPush(item *models.CloudPush) error {
-	result := s.db.Where(cloudItemOwnershipPredicate, item.ID, item.AppID, item.UserID).Delete(&models.CloudPush{})
-	if result.Error != nil {
-		return result.Error
-	}
-	if result.RowsAffected != 1 {
-		return gorm.ErrRecordNotFound
-	}
-	return nil
-}
-
-// RetryCloudPush 将失败或取消的云推送重置为待发送。
-func (s *CloudManagementService) RetryCloudPush(item *models.CloudPush) error {
-	if item == nil {
-		return ErrCloudPushStatusInvalid
-	}
-	if err := ValidateCloudPushTarget(item); err != nil {
-		return err
-	}
-	result := s.db.Model(&models.CloudPush{}).
-		Where("id = ? AND user_id = ? AND status IN ?", item.ID, item.UserID, []string{models.CloudPushStatusFailed, models.CloudPushStatusCancelled}).
-		Updates(map[string]interface{}{
-			"status":         models.CloudPushStatusPending,
-			"failure_reason": "",
-		})
-	if result.Error != nil {
-		return result.Error
-	}
-	if result.RowsAffected != 1 {
-		return ErrCloudPushStatusInvalid
-	}
-	item.Status = models.CloudPushStatusPending
-	item.FailureReason = ""
-	return nil
-}
-
 // ListCloudStorageFiles 查询云存储文件列表。
 func (s *CloudManagementService) ListCloudStorageFiles(userID string, filters CloudStorageFilters, page, pageSize int) (*CloudStorageListResult, error) {
 	page, pageSize = normalizeCloudPage(page, pageSize)
@@ -1165,16 +1046,6 @@ func (s *CloudManagementService) applyCloudConfigFilters(query *gorm.DB, filters
 }
 
 func (s *CloudManagementService) applyCloudFunctionFilters(query *gorm.DB, filters CloudFunctionFilters) *gorm.DB {
-	if filters.AppID != "" {
-		query = query.Where(cloudAppIDPredicate, filters.AppID)
-	}
-	if filters.Status != "" && filters.Status != "all" {
-		query = query.Where(serviceStatusScope, filters.Status)
-	}
-	return query
-}
-
-func (s *CloudManagementService) applyCloudPushFilters(query *gorm.DB, filters CloudPushFilters) *gorm.DB {
 	if filters.AppID != "" {
 		query = query.Where(cloudAppIDPredicate, filters.AppID)
 	}

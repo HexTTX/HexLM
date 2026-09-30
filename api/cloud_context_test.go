@@ -188,54 +188,6 @@ func TestReviewAPI024CloudConfigWriteHonorsCanceledRequest(t *testing.T) {
 	assertNoSuccessfulAPI024Audit(t, db, "cloud_config", "create")
 }
 
-func TestReviewAPI024CloudPushDispatchHonorsCanceledRequest(t *testing.T) {
-	db := setupAPI024CloudContextTest(t)
-	require.NoError(t, db.Create(&models.CloudPush{ID: "push", AppID: "app", UserID: "owner", Title: "push", TargetType: "user", TargetValue: "user", Status: models.CloudPushStatusPending}).Error)
-
-	callbackName := "review:api024-cloud-push-dispatch"
-	entered := make(chan struct{}, 1)
-	release := make(chan struct{})
-	require.NoError(t, db.Callback().Update().Before("gorm:update").Register(callbackName, func(tx *gorm.DB) {
-		if tx.Statement.Schema == nil || tx.Statement.Schema.Table != "cloud_pushes" {
-			return
-		}
-		entered <- struct{}{}
-		select {
-		case <-tx.Statement.Context.Done():
-			_ = tx.AddError(tx.Statement.Context.Err())
-		case <-release:
-		}
-	}))
-	t.Cleanup(func() {
-		require.NoError(t, db.Callback().Update().Remove(callbackName))
-	})
-
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	done := make(chan struct{})
-	response := httptest.NewRecorder()
-	defer func() {
-		close(release)
-		<-done
-	}()
-	go func() {
-		ginContext, _ := gin.CreateTestContext(response)
-		ginContext.Request = httptest.NewRequest(http.MethodPost, "/cloud/pushes/push/send", nil).WithContext(ctx)
-		ginContext.Set("user_id", "owner")
-		ginContext.Params = gin.Params{{Key: "id", Value: "push"}}
-		SendCloudPush(ginContext)
-		close(done)
-	}()
-
-	requireAPI024HandlerStopsAfterCancellation(t, entered, cancel, done)
-	require.Equal(t, http.StatusInternalServerError, response.Code)
-
-	var push models.CloudPush
-	require.NoError(t, db.First(&push, "id = ?", "push").Error)
-	require.Equal(t, models.CloudPushStatusPending, push.Status)
-	assertNoSuccessfulAPI024Audit(t, db, "cloud_push", "send")
-}
-
 func requireAPI024HandlerStopsAfterCancellation(t *testing.T, entered <-chan struct{}, cancel context.CancelFunc, done <-chan struct{}) {
 	t.Helper()
 
@@ -277,8 +229,6 @@ func setupAPI024CloudContextTest(t *testing.T) *gorm.DB {
 		&models.CloudConfig{},
 		&models.CloudFunction{},
 		&models.CloudFunctionTriggerReconciliationCase{},
-		&models.CloudPush{},
-		&models.CloudPushReceipt{},
 		&models.CloudStorage{},
 		&models.OperationLog{},
 	))

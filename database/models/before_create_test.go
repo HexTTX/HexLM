@@ -26,29 +26,19 @@ func TestBeforeCreateHooksInitializeIdentifiers(t *testing.T) {
 		run  func() (string, error)
 		want string
 	}{
-		"Agent":            {func() (string, error) { v := Agent{}; err := v.BeforeCreate(nil); return v.AgentID, err }, ""},
-		"Announcement":     {func() (string, error) { v := Announcement{}; err := v.BeforeCreate(nil); return v.AnnouncementID, err }, ""},
-		"AnnouncementTask": {func() (string, error) { v := AnnouncementTask{}; err := v.BeforeCreate(nil); return v.TaskID, err }, ""},
-		"AnnouncementReceipt": {func() (string, error) {
-			v := AnnouncementReceipt{}
-			err := v.BeforeCreate(nil)
-			return v.ReceiptID, err
-		}, ""},
+		"Agent":              {func() (string, error) { v := Agent{}; err := v.BeforeCreate(nil); return v.AgentID, err }, ""},
 		"App":                {func() (string, error) { v := App{}; err := v.BeforeCreate(nil); return v.AppID, err }, ""},
 		"AppFileCleanupTask": {func() (string, error) { v := AppFileCleanupTask{}; err := v.BeforeCreate(nil); return v.ID, err }, ""},
 		"Changelog":          {func() (string, error) { v := Changelog{}; err := v.BeforeCreate(nil); return v.ChangelogID, err }, ""},
 		"CloudConfig":        {func() (string, error) { v := CloudConfig{Key: "feature"}; err := v.BeforeCreate(nil); return v.ID, err }, ""},
 		"CloudFunction":      {func() (string, error) { v := CloudFunction{}; err := v.BeforeCreate(nil); return v.ID, err }, ""},
-		"CloudPush":          {func() (string, error) { v := CloudPush{}; err := v.BeforeCreate(nil); return v.ID, err }, ""},
 		"CloudStorage":       {func() (string, error) { v := CloudStorage{}; err := v.BeforeCreate(nil); return v.ID, err }, ""},
 		"UserStorage":        {func() (string, error) { v := UserStorage{}; err := v.BeforeCreate(nil); return v.ID, err }, ""},
-		"CloudPushReceipt":   {func() (string, error) { v := CloudPushReceipt{}; err := v.BeforeCreate(nil); return v.ID, err }, ""},
 		"BalanceLog":         {func() (string, error) { v := BalanceLog{}; err := v.BeforeCreate(nil); return v.LogID, err }, ""},
 		"MCPToken":           {func() (string, error) { v := MCPToken{}; err := v.BeforeCreate(nil); return v.TokenID, err }, ""},
 		"Order":              {func() (string, error) { v := Order{}; err := v.BeforeCreate(nil); return v.OrderID, err }, ""},
 		"EmailLog":           {func() (string, error) { v := EmailLog{}; err := v.BeforeCreate(nil); return v.LogID, err }, ""},
 		"SMSLog":             {func() (string, error) { v := SMSLog{}; err := v.BeforeCreate(nil); return v.LogID, err }, ""},
-		"Notification":       {func() (string, error) { v := Notification{}; err := v.BeforeCreate(nil); return v.NotificationID, err }, ""},
 		"OrderAuditLog":      {func() (string, error) { v := OrderAuditLog{}; err := v.BeforeCreate(nil); return v.ID, err }, ""},
 		"OrderFulfillment": {func() (string, error) {
 			v := OrderFulfillment{}

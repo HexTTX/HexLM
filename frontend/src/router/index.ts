@@ -140,7 +140,6 @@ const rootRoute: RouteRecordRaw = {
     { path: '/profile', component: EmptyRouteView, meta: { title: '个人资料' } },
     // Credentials from outside services live only in 系统设置; their old pages redirect to the tabs.
     { path: '/system/notify', redirect: SENDER_TAB_PATH },
-    { path: '/cloud/push/settings', redirect: SENDER_TAB_PATH },
     { path: '/market/payment', redirect: PAYMENT_CHANNELS_TAB_PATH },
     { path: '/market/payment/add', redirect: PAYMENT_CHANNEL_ADD_PATH },
     { path: '/market/payment/edit/:id', redirect: to => paymentChannelEditPath(String(to.params.id)) }

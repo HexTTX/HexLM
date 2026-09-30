@@ -54,9 +54,6 @@ func TestNoArgServiceConstructorsOnlyRemainInCompatibilityHelpers(t *testing.T) 
 		"channel_health.go": {
 			"NewChannelHealthService()": 1,
 		},
-		"cloud_push.go": {
-			"NewCloudPushDispatchService()": 1,
-		},
 		"order_timeout.go": {
 			"NewOrderTimeoutService()": 1,
 		},

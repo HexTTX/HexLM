@@ -19,10 +19,8 @@ package api
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
 	"reflect"
 	"strings"
-	"time"
 )
 
 func hasPartialUpdates(updates map[string]interface{}) bool {
@@ -96,48 +94,6 @@ type cloudFunctionUpdateRequest struct {
 
 func (request cloudFunctionUpdateRequest) updates() map[string]interface{} {
 	return pointerFieldUpdates(request)
-}
-
-type announcementUpdateRequest struct {
-	Title         *string                    `json:"title"`
-	Content       *string                    `json:"content"`
-	Category      *string                    `json:"category"`
-	Type          *string                    `json:"type"`
-	Priority      *int                       `json:"priority"`
-	Status        *string                    `json:"status"`
-	ExpiresAt     optionalNullableDateString `json:"expires_at"`
-	Pinned        *bool                      `json:"pinned"`
-	TargetUsers   *string                    `json:"target_users"`
-	TargetVersion *string                    `json:"target_version"`
-	TriggerType   *string                    `json:"trigger_type"`
-	TriggerValue  *int                       `json:"trigger_value"`
-	IdleMinutes   *int                       `json:"idle_minutes"`
-}
-
-func (request announcementUpdateRequest) updates() (map[string]interface{}, error) {
-	updates := pointerFieldUpdates(request)
-	if !request.ExpiresAt.present {
-		return updates, nil
-	}
-	if request.ExpiresAt.value == nil || *request.ExpiresAt.value == "" {
-		updates["expires_at"] = nil
-		return updates, nil
-	}
-	expiresAt, err := parseAnnouncementDate(*request.ExpiresAt.value)
-	if err != nil {
-		return nil, err
-	}
-	updates["expires_at"] = expiresAt
-	return updates, nil
-}
-
-func parseAnnouncementDate(value string) (*time.Time, error) {
-	for _, layout := range []string{time.RFC3339, "2006-01-02 15:04:05"} {
-		if parsed, err := time.Parse(layout, value); err == nil {
-			return &parsed, nil
-		}
-	}
-	return nil, fmt.Errorf("invalid announcement date")
 }
 
 type paymentChannelUpdateRequest struct {

@@ -32,7 +32,7 @@ func setupCloudContextTestDB(t *testing.T) *gorm.DB {
 
 	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&models.CloudConfig{}, &models.CloudFunction{}, &models.CloudPush{}, &models.CloudPushReceipt{}))
+	require.NoError(t, db.AutoMigrate(&models.CloudConfig{}, &models.CloudFunction{}))
 	t.Cleanup(func() {
 		if sqlDB, err := db.DB(); err == nil {
 			_ = sqlDB.Close()
@@ -69,30 +69,6 @@ func TestCloudServicesWithContextHonorCancellationWithoutMutatingSource(t *testi
 			},
 			without: func() error {
 				return NewCloudManagementService(db).CreateCloudConfig(&models.CloudConfig{ID: "source-config", AppID: "app", UserID: "owner", Key: "source"})
-			},
-		},
-		{
-			name: "cloud push dispatch",
-			setup: func() {
-				require.NoError(t, db.Create(&models.CloudPush{ID: "dispatch-push", AppID: "app", UserID: "owner", Title: "push", TargetType: "user", TargetValue: "user", Status: models.CloudPushStatusPending}).Error)
-			},
-			withContext: func(ctx context.Context) func() error {
-				service := NewCloudPushDispatchService(db)
-				derived := service.WithContext(ctx)
-				require.NotSame(t, service, derived)
-				return func() error {
-					_, err := derived.DispatchCloudPushByID("dispatch-push")
-					return err
-				}
-			},
-			verifyCanceled: func() {
-				var push models.CloudPush
-				require.NoError(t, db.First(&push, "id = ?", "dispatch-push").Error)
-				require.Equal(t, models.CloudPushStatusPending, push.Status)
-			},
-			without: func() error {
-				_, err := NewCloudPushDispatchService(db).DispatchCloudPushByID("dispatch-push")
-				return err
 			},
 		},
 	}

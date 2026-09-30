@@ -53,10 +53,10 @@ func TestBuildOpenAPIDocumentMapsPathsParametersAndSecurity(t *testing.T) {
 	require.Equal(t, "获取商城商品", productsGet["summary"])
 	require.Nil(t, productsGet["security"])
 
-	sendPath := requireGinH(t, paths["/api/v1/cloud/pushes/{id}/send"])
-	sendPost := requireGinH(t, sendPath["post"])
-	requireOpenAPIParameter(t, requireGinHList(t, sendPost["parameters"]), "id", "path", true)
-	require.Equal(t, []gin.H{{"BearerAuth": []string{}}}, sendPost["security"])
+	withdrawPath := requireGinH(t, paths["/api/v1/cloud/pushes/{id}/withdraw"])
+	withdrawPost := requireGinH(t, withdrawPath["post"])
+	requireOpenAPIParameter(t, requireGinHList(t, withdrawPost["parameters"]), "id", "path", true)
+	require.Equal(t, []gin.H{{"BearerAuth": []string{}}}, withdrawPost["security"])
 
 	openAPIPath := requireGinH(t, paths["/api/v1/openapi.yaml"])
 	openAPIGet := requireGinH(t, openAPIPath["get"])

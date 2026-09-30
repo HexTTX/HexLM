@@ -181,7 +181,7 @@ func TestAuthoritativeShopExpiryReconciliationExcludesLegacyShopOrders(t *testin
 	require.False(t, requiresAuthoritativeShopExpiryReconciliation(nonShopContractOrder))
 }
 
-func TestScheduledOrderAndCloudPushQueriesUseCompositeIndexes(t *testing.T) {
+func TestScheduledOrderQueriesUseCompositeIndexes(t *testing.T) {
 	orderDB := setupOrderTimeoutServiceTestDB(t)
 	var orderPlan []struct{ Detail string }
 	require.NoError(t, orderDB.Raw(
@@ -191,16 +191,6 @@ func TestScheduledOrderAndCloudPushQueriesUseCompositeIndexes(t *testing.T) {
 	).Scan(&orderPlan).Error)
 	require.Contains(t, queryPlanDetails(orderPlan), "idx_orders_status_created_at")
 	require.NotContains(t, queryPlanDetails(orderPlan), "USE TEMP B-TREE FOR ORDER BY")
-
-	pushDB := setupCloudPushTestDB(t)
-	var pushPlan []struct{ Detail string }
-	require.NoError(t, pushDB.Raw(
-		"EXPLAIN QUERY PLAN SELECT * FROM cloud_pushes WHERE status = ? AND scheduled_at IS NOT NULL AND scheduled_at <= ? AND deleted_at IS NULL ORDER BY scheduled_at ASC LIMIT 100",
-		models.CloudPushStatusPending,
-		time.Now(),
-	).Scan(&pushPlan).Error)
-	require.Contains(t, queryPlanDetails(pushPlan), "idx_cloud_pushes_status_scheduled_at")
-	require.NotContains(t, queryPlanDetails(pushPlan), "USE TEMP B-TREE FOR ORDER BY")
 }
 
 func queryPlanDetails(plan []struct{ Detail string }) string {

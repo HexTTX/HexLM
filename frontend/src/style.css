@@ -54,7 +54,9 @@
     inset-block-start: 0.125rem;
   }
 
-  .hexlm-tabs-list[data-page-tabs-list] .hexlm-tabs-indicator {
+  /* Both lists pad their triggers by 3px, so the indicator starts there too. */
+  .hexlm-tabs-list[data-page-tabs-list] .hexlm-tabs-indicator,
+  .hexlm-compact-tabs-list .hexlm-tabs-indicator {
     inset-block-start: calc(0.25rem - 1px);
   }
 

@@ -30,7 +30,6 @@ const viewportListPages: ViewportListPage[] = [
   { path: 'audit/ScriptErrorLog.vue', viewport: 'wide' },
   { path: 'audit/SalesFlow.vue', viewport: 'wide' },
   { path: 'cloud/CloudFunctions.vue' },
-  { path: 'cloud/CloudPush.vue' },
   { path: 'cloud/CloudStorage.vue' },
   { path: 'market/ProductList.vue' },
   { path: 'market/PaymentChannel.vue' },

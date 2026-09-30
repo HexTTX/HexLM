@@ -50,6 +50,8 @@ async function mockApi(page: Page) {
         total: 2,
       },
       '/api/v1/license/cards': { items: [cardBatchFixture()], total: 1 },
+      '/api/v1/cloud/pushes': { items: [], total: 0 },
+      '/api/v1/cloud/pushes/preview': { target_count: 12, queued_count: 10, skip_opt_out: 0, skip_capped: 0, skip_full: 0, skip_held: 2 },
       '/api/v1/license/cards/allowance': trialAllowanceFixture,
     }
     const path = new URL(route.request().url()).pathname
@@ -305,6 +307,25 @@ test.describe('focus order', () => {
     ])
   })
 
+  test('message dialog opens on its first field and reaches the close button after the footer', async ({ page }) => {
+    await page.setViewportSize(DESKTOP)
+    await page.goto('/cloud/push')
+    await openDialog(page, () => page.getByTestId('push-send-button').click())
+
+    // The target tabs sit above the fields, so the ring comes back through them after the close button;
+    // the search button waits for a keyword.
+    await expectFocusRing(page, [
+      'push-send-field',
+      'push-send-keyword',
+      'push-send-priority',
+      'push-send-content',
+      '取消',
+      'push-send-submit',
+      'push-send-close',
+      'push-send-tab-one',
+    ])
+  })
+
   test('dog swap dialog opens on its first field and reaches the close button last', async ({ page }) => {
     await page.setViewportSize(DESKTOP)
     await page.goto('/license/users')
@@ -364,6 +385,33 @@ test.describe('license form dialogs', () => {
     await expectHeaderRow(dialog, 'end-user-dog-enroll', { phone: true, bodyEdge: dialog.getByTestId('end-user-dog-public-key') })
     await expectControlRow([dialog.getByTestId('end-user-dog-serial')], 36)
     await expectControlRow([dialog.getByTestId('end-user-dog-key-ver')], 36)
+    await expectNoWrappedText(dialog)
+  })
+
+  test('message dialog on desktop and phone', async ({ page }) => {
+    await page.setViewportSize(DESKTOP)
+    await page.goto('/cloud/push')
+    let dialog = await openDialog(page, () => page.getByTestId('push-send-button').click())
+
+    await expectHeaderRow(dialog, 'push-send', { bodyEdge: dialog.getByTestId('push-send-content') })
+    await expectControlRow([dialog.getByTestId('push-send-tabs')], 32)
+    await expectControlRow([dialog.getByTestId('push-send-field'), dialog.getByTestId('push-send-keyword'), dialog.getByTestId('push-send-search')], 32)
+    await expectControlRow([dialog.getByTestId('push-send-priority')], 32)
+    const footer = dialog.getByTestId('push-send-submit').locator('..')
+    await expectControlRow([footer.getByRole('button', { name: '取消' }), dialog.getByTestId('push-send-submit')], 32)
+    await expect(dialog.getByTestId('push-send-submit').locator('svg')).toHaveCount(0)
+    await expectDividerGaps(dialog.getByTestId('push-send-header'), dialog.getByTestId('push-send-body'), footer)
+    await dialog.getByTestId('push-send-tab-filter').click()
+    await expectControlRow([dialog.getByTestId('push-send-status'), dialog.getByTestId('push-send-mode')], 32)
+    await expect(dialog.getByTestId('push-send-preview')).toContainText('将发给 12 人')
+
+    await page.keyboard.press('Escape')
+    await page.setViewportSize(PHONE)
+    dialog = await openDialog(page, () => page.getByTestId('push-mobile-send-button').click())
+    await expect(dialog.getByTestId('push-send-description')).toBeHidden()
+    await expectHeaderRow(dialog, 'push-send', { phone: true, bodyEdge: dialog.getByTestId('push-send-content') })
+    await expectControlRow([dialog.getByTestId('push-send-field'), dialog.getByTestId('push-send-keyword'), dialog.getByTestId('push-send-search')], 36)
+    await expectControlRow([dialog.getByTestId('push-send-priority')], 36)
     await expectNoWrappedText(dialog)
   })
 

@@ -58,15 +58,19 @@ func RegisterAdminRoutes(adminAPI *gin.RouterGroup) {
 		cloudFunctions.DELETE(cloudResourceIDPath, middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.DeleteCloudFunction)
 	}
 
+	// In-client messages: the owner's sends and the texts of the scenes the server writes itself.
 	cloudPushes := adminAPI.Group("/cloud/pushes")
 	{
-		cloudPushes.GET("", api.GetCloudPushes)
-		cloudPushes.GET(cloudStatsPath, api.GetCloudPushStats)
-		cloudPushes.POST("", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.CreateCloudPush)
-		cloudPushes.POST("/:id/send", middleware.GlobalRateLimitMiddleware(10*time.Second, 5), api.SendCloudPush)
-		cloudPushes.POST("/:id/cancel", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.CancelCloudPush)
-		cloudPushes.POST("/:id/retry", middleware.GlobalRateLimitMiddleware(5*time.Second, 5), api.RetryCloudPush)
-		cloudPushes.DELETE(cloudResourceIDPath, middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.DeleteCloudPush)
+		cloudPushes.GET("", api.GetPushSends)
+		cloudPushes.GET(cloudResourceIDPath, api.GetPushSend)
+		cloudPushes.POST("/preview", middleware.GlobalRateLimitMiddleware(time.Second, 20), api.PreviewPushSend)
+		cloudPushes.POST("", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.CreatePushSend)
+		cloudPushes.POST("/:id/withdraw", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.WithdrawPushSend)
+	}
+	sceneTexts := adminAPI.Group("/cloud/scene-texts")
+	{
+		sceneTexts.GET("", api.GetSceneTexts)
+		sceneTexts.PUT("/:scene", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.SaveSceneText)
 	}
 
 	cloudStorage := adminAPI.Group("/cloud/storage")

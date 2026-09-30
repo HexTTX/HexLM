@@ -158,66 +158,6 @@ func (item *CloudFunction) BeforeCreate(tx *gorm.DB) (err error) {
 	return nil
 }
 
-// CloudPush 云推送消息
-type CloudPush struct {
-	ID        string         `gorm:"primaryKey;type:varchar(36)" json:"id"`
-	CreatedAt time.Time      `json:"created_at"`
-	UpdatedAt time.Time      `json:"updated_at"`
-	DeletedAt gorm.DeletedAt `gorm:"index" json:"-"`
-
-	// 归属应用
-	AppID string `gorm:"index;not null;type:varchar(36)" json:"app_id"`
-
-	// 推送内容
-	Title   string `gorm:"size:200;not null" json:"title"`
-	Content string `gorm:"type:text" json:"content"`
-	Data    string `gorm:"type:text" json:"data"` // 附加数据JSON
-
-	// 推送类型
-	Type string `gorm:"size:20;default:'notification'" json:"type"` // notification, message, command
-
-	// 目标
-	TargetType  string `gorm:"size:20;not null" json:"target_type"` // all, user, device
-	TargetValue string `gorm:"type:text" json:"target_value"`       // 目标值
-
-	// 定时
-	ScheduledAt *time.Time `gorm:"index:idx_cloud_pushes_status_scheduled_at,priority:2" json:"scheduled_at"`
-	SentAt      *time.Time `json:"sent_at"`
-
-	// 状态
-	Status        string `gorm:"size:20;default:'pending';index:idx_cloud_pushes_status_scheduled_at,priority:1" json:"status"` // pending, sent, failed, cancelled
-	FailureReason string `gorm:"size:64;default:''" json:"failure_reason,omitempty"`
-
-	// 统计
-	TotalCount   int `gorm:"default:0" json:"total_count"`   // 目标用户数
-	SuccessCount int `gorm:"default:0" json:"success_count"` // 服务端已匹配、可供客户端拉取的目标数
-	FailCount    int `gorm:"default:0" json:"fail_count"`    // 失败数
-	ReadCount    int `gorm:"default:0" json:"read_count"`    // 已读数
-
-	// 所属管理员
-	UserID string `gorm:"index;not null;type:varchar(36)" json:"user_id"`
-}
-
-// TableName 指定表名
-func (CloudPush) TableName() string {
-	return "cloud_pushes"
-}
-
-func (item *CloudPush) BeforeCreate(tx *gorm.DB) (err error) {
-	if item.ID == "" {
-		item.ID = uuid.New().String()
-	}
-	return nil
-}
-
-// CloudPushStatus 推送状态
-const (
-	CloudPushStatusPending   = "pending"
-	CloudPushStatusSent      = "sent"
-	CloudPushStatusFailed    = "failed"
-	CloudPushStatusCancelled = "cancelled"
-)
-
 // CloudStorage 云存储文件
 type CloudStorage struct {
 	ID        string         `gorm:"primaryKey;type:varchar(36)" json:"id"`

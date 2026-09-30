@@ -260,6 +260,46 @@ func (s *EndUserAdminService) listQuery(filter EndUserListFilter) (*gorm.DB, err
 	return applyEndUserSearch(query, filter.Field, keyword)
 }
 
+// MatchingIDs returns the IDs of every identity the filter matches, for a send to all of them.
+// The filter takes the line, the status and the mode; search fields do not apply.
+func (s *EndUserAdminService) MatchingIDs(filter EndUserListFilter) ([]string, error) {
+	if len(filter.AppIDs) == 0 {
+		return nil, nil
+	}
+	if filter.Now.IsZero() {
+		filter.Now = time.Now()
+	}
+	filter.Field, filter.Keyword = "", ""
+	query, err := s.listQuery(filter)
+	if err != nil {
+		return nil, err
+	}
+	var ids []string
+	err = query.Order("end_users.end_user_id").Pluck("end_users.end_user_id", &ids).Error
+	return ids, err
+}
+
+// ItemsByIDs returns the rows of the given identities of one line, keyed by ID; identities
+// erased since are missing.
+func (s *EndUserAdminService) ItemsByIDs(appID string, ids []string, now time.Time) (map[string]EndUserListItem, error) {
+	out := map[string]EndUserListItem{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	var endUsers []models.EndUser
+	if err := s.db.Where("app_id = ? AND end_user_id IN ?", appID, ids).Find(&endUsers).Error; err != nil {
+		return nil, err
+	}
+	items, err := s.buildItems(endUsers, now)
+	if err != nil {
+		return nil, err
+	}
+	for _, item := range items {
+		out[item.ID] = item
+	}
+	return out, nil
+}
+
 // applyAgentCardSearch looks a card number up among the agent's own cards only: it finds the
 // customer who redeemed the card or signs in with it. A card from anyone else's batch finds
 // nobody, so the agent cannot learn who holds a card he did not issue.

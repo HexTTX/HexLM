@@ -43,7 +43,7 @@ func setupAPI002AdministrativeWriteTest(t *testing.T) *gorm.DB {
 
 	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&models.CloudConfig{}, &models.CloudFunction{}, &models.CloudPush{}, &models.OperationLog{}))
+	require.NoError(t, db.AutoMigrate(&models.CloudConfig{}, &models.CloudFunction{}, &models.OperationLog{}))
 	core.DB = db
 	t.Cleanup(func() {
 		if sqlDB, err := db.DB(); err == nil {
@@ -130,66 +130,6 @@ func TestAPI002AdministrativeWriteFailureReturns500WithoutSuccessAudit(t *testin
 			module: "cloud_function",
 			action: "status_change",
 		},
-		{
-			name:     "cancel cloud push",
-			table:    "cloud_pushes",
-			callback: "api002-cloud-push-cancel-failure",
-			register: func(db *gorm.DB, name string, callback func(*gorm.DB)) error {
-				return db.Callback().Update().Before("gorm:update").Register(name, callback)
-			},
-			handler: CancelCloudPush,
-			method:  http.MethodPost,
-			seed: func(t *testing.T, db *gorm.DB) {
-				require.NoError(t, db.Create(&models.CloudPush{ID: "push", AppID: "app", UserID: "owner", Title: "Push", TargetType: "all", Status: models.CloudPushStatusPending}).Error)
-			},
-			verifyItem: func(t *testing.T, db *gorm.DB) {
-				var item models.CloudPush
-				require.NoError(t, db.First(&item, "id = ?", "push").Error)
-				require.Equal(t, models.CloudPushStatusPending, item.Status)
-			},
-			module: "cloud_push",
-			action: "cancel",
-		},
-		{
-			name:     "delete cloud push",
-			table:    "cloud_pushes",
-			callback: "api002-cloud-push-delete-failure",
-			register: func(db *gorm.DB, name string, callback func(*gorm.DB)) error {
-				return db.Callback().Delete().Before("gorm:delete").Register(name, callback)
-			},
-			handler: DeleteCloudPush,
-			method:  http.MethodDelete,
-			seed: func(t *testing.T, db *gorm.DB) {
-				require.NoError(t, db.Create(&models.CloudPush{ID: "push", AppID: "app", UserID: "owner", Title: "Push", TargetType: "all", Status: models.CloudPushStatusSent}).Error)
-			},
-			verifyItem: func(t *testing.T, db *gorm.DB) {
-				var count int64
-				require.NoError(t, db.Unscoped().Model(&models.CloudPush{}).Where("id = ?", "push").Count(&count).Error)
-				require.Equal(t, int64(1), count)
-			},
-			module: "cloud_push",
-			action: "delete",
-		},
-		{
-			name:     "retry cloud push",
-			table:    "cloud_pushes",
-			callback: "api002-cloud-push-retry-failure",
-			register: func(db *gorm.DB, name string, callback func(*gorm.DB)) error {
-				return db.Callback().Update().Before("gorm:update").Register(name, callback)
-			},
-			handler: RetryCloudPush,
-			method:  http.MethodPost,
-			seed: func(t *testing.T, db *gorm.DB) {
-				require.NoError(t, db.Create(&models.CloudPush{ID: "push", AppID: "app", UserID: "owner", Title: "Push", TargetType: "all", Status: models.CloudPushStatusFailed}).Error)
-			},
-			verifyItem: func(t *testing.T, db *gorm.DB) {
-				var item models.CloudPush
-				require.NoError(t, db.First(&item, "id = ?", "push").Error)
-				require.Equal(t, models.CloudPushStatusFailed, item.Status)
-			},
-			module: "cloud_push",
-			action: "retry",
-		},
 	}
 
 	for _, test := range tests {
@@ -204,7 +144,7 @@ func TestAPI002AdministrativeWriteFailureReturns500WithoutSuccessAudit(t *testin
 
 			response := invokeJSONHandler(t, test.handler, test.method, "/", test.body, func(c *gin.Context, _ *http.Request) {
 				c.Set("user_id", "owner")
-				c.Params = gin.Params{{Key: "id", Value: map[string]string{"cloud_configs": "config", "cloud_functions": "function", "cloud_pushes": "push"}[test.table]}}
+				c.Params = gin.Params{{Key: "id", Value: map[string]string{"cloud_configs": "config", "cloud_functions": "function"}[test.table]}}
 			})
 
 			require.Equal(t, http.StatusInternalServerError, response.Code)

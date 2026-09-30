@@ -23,7 +23,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
-	"time"
 
 	"hexlm/config"
 	"hexlm/database/core"
@@ -81,7 +80,6 @@ func setupCompensationAnnouncementTestEnv(t *testing.T) *compensationAnnouncemen
 		&models.App{},
 		&models.Agent{},
 		&models.BalanceLog{},
-		&models.AnnouncementTask{},
 	))
 	core.DB = db
 
@@ -138,35 +136,6 @@ func invokeHandler(t *testing.T, handler gin.HandlerFunc, method, path string, b
 
 	handler(c)
 	return recorder
-}
-
-func TestUpdateAnnouncementTaskStatusUsesTaskID(t *testing.T) {
-	env := setupCompensationAnnouncementTestEnv(t)
-
-	task := models.AnnouncementTask{
-		TaskID:      "task-001",
-		AppID:       env.app.AppID,
-		Title:       "公告任务",
-		Content:     "内容",
-		ScheduledAt: time.Now(),
-		Status:      models.AnnouncementTaskStatusPending,
-		UserID:      env.admin.UserID,
-	}
-	require.NoError(t, env.db.Create(&task).Error)
-
-	recorder := invokeHandler(t, UpdateAnnouncementTaskStatus, http.MethodPut, "/announcements/tasks/task-001/pause", nil, func(c *gin.Context) {
-		c.Set("user_id", env.admin.UserID)
-		c.Params = gin.Params{
-			{Key: "id", Value: task.TaskID},
-			{Key: "action", Value: "pause"},
-		}
-	})
-
-	require.Equal(t, http.StatusOK, recorder.Code)
-
-	var updated models.AnnouncementTask
-	require.NoError(t, env.db.Where("task_id = ?", task.TaskID).First(&updated).Error)
-	assert.Equal(t, models.AnnouncementTaskStatusPaused, updated.Status)
 }
 
 func TestGetAgentLedgerReturnsOnlyAgentMoneyLogs(t *testing.T) {

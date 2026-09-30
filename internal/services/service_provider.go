@@ -71,11 +71,6 @@ func (p Provider) LoginLogRetention() *LoginLogRetentionService {
 	return NewLoginLogRetentionService(p.DB())
 }
 
-// Announcement creates an announcement service with the provider DB.
-func (p Provider) Announcement() *AnnouncementService {
-	return NewAnnouncementService(p.DB())
-}
-
 // ShopAnnouncement creates a shop storefront announcement service with the provider DB.
 func (p Provider) ShopAnnouncement() *ShopAnnouncementService {
 	return NewShopAnnouncementService(p.DB())
@@ -120,6 +115,11 @@ func (p Provider) TrialCards() *TrialCardService {
 // Identity creates an identity service with the provider DB.
 func (p Provider) Identity() *IdentityService {
 	return NewIdentityService(p.DB())
+}
+
+// Push creates the in-client message service with the provider DB.
+func (p Provider) Push() *PushService {
+	return NewPushService(p.DB())
 }
 
 // DeviceChain creates a device chain service with the provider DB.

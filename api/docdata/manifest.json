@@ -62,10 +62,6 @@
       "path": "groups/20-admin-script-error-logs.json"
     },
     {
-      "id": "admin-announcements",
-      "path": "groups/24-admin-announcements.json"
-    },
-    {
       "id": "admin-system",
       "path": "groups/25-admin-system.json"
     },
