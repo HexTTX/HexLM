@@ -155,19 +155,20 @@ func TestUnfreezeReturnsOnlyTheUsedFrozenDays(t *testing.T) {
 	service := NewEntitlementService(db)
 	id := newOAuthIdentity(t, db, "line-1").EndUser.EndUserID
 
-	_, err := service.Unfreeze("line-1", id, identityTestNow)
+	_, _, err := service.Unfreeze("line-1", id, identityTestNow)
 	require.ErrorIs(t, err, ErrNotFrozen)
 	_, err = service.ApplyGrant("line-1", id, monthGrant, identityTestNow)
 	require.NoError(t, err)
 	_, err = service.ApplyGrant("line-1", id, freezeGrant(7), identityTestNow)
 	require.NoError(t, err)
 
-	entitlement, err := service.Unfreeze("line-1", id, daysAfter(identityTestNow, 2))
+	entitlement, unused, err := service.Unfreeze("line-1", id, daysAfter(identityTestNow, 2))
 	require.NoError(t, err)
+	require.Equal(t, 5*24*time.Hour, unused, "five of the seven frozen days were not used")
 	require.Nil(t, entitlement.FreezeUntil)
 	requireSameTime(t, daysAfter(identityTestNow, 32), entitlement.ExpiresAt)
 	require.True(t, EntitlementTimeActive(entitlement, daysAfter(identityTestNow, 2)))
-	_, err = service.Unfreeze("line-1", id, daysAfter(identityTestNow, 2))
+	_, _, err = service.Unfreeze("line-1", id, daysAfter(identityTestNow, 2))
 	require.ErrorIs(t, err, ErrNotFrozen)
 }
 

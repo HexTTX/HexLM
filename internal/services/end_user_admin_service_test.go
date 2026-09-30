@@ -326,7 +326,7 @@ func TestEndUserDevicesSummarizeSlotsAndFreeSwitches(t *testing.T) {
 		e.RebindFreeUsed, e.RebindPeriodStart, e.RebindLastAt = 1, &periodStart, &lastSwitch
 	})
 	chains := NewDeviceChainService(db)
-	first, err := chains.OpenChain(OpenChainInput{App: &app, EndUserID: id, DeviceID: "pc-1", Now: now.Add(-2 * time.Hour)})
+	first, err := chains.OpenChain(OpenChainInput{App: &app, EndUserID: id, DeviceID: "pc-1", DeviceLabel: " Office PC\t", Now: now.Add(-2 * time.Hour)})
 	require.NoError(t, err)
 	_, err = chains.OpenChain(OpenChainInput{App: &app, EndUserID: id, DeviceID: "pc-2", Now: now.Add(-time.Hour)})
 	require.NoError(t, err)
@@ -337,6 +337,7 @@ func TestEndUserDevicesSummarizeSlotsAndFreeSwitches(t *testing.T) {
 	require.Len(t, devices.Items, 2)
 	require.Equal(t, first.Chain.ChainID, devices.Items[0].ChainID, "earliest bound first")
 	require.Equal(t, SessionStatusOffline, devices.Items[0].Status, "a bound device without a session is offline")
+	require.Equal(t, "Office PC", devices.Items[0].DeviceInfo, "the reported name stays on the chain while offline")
 	require.Nil(t, devices.Items[0].LastHeartbeatAt)
 	summary := devices.Summary
 	require.Equal(t, 2, summary.Bound)

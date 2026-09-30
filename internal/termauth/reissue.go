@@ -149,7 +149,7 @@ func (r reissue) Boot(ctx context.Context, req *termserver.BootRequest) termserv
 		return internalError("session rebuild could not store the session", err)
 	}
 	signedHeader := responseHeader(req, req.Now)
-	plain, err := envelopePlain(session, issued, rights, identity)
+	plain, err := envelopePlain(app, session, issued, rights, identity)
 	if err != nil {
 		return internalError("session rebuild could not build its envelope", err)
 	}

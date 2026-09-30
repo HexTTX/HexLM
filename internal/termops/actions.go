@@ -167,3 +167,30 @@ func (d *Dispatcher) promoOptOut(c *call) termserver.Outcome {
 	}
 	return result(&termv1.DailyResult{Body: &termv1.DailyResult_PromoOptOut{PromoOptOut: &termv1.PromoOptOutResp{PromoOptOut: optOut}}})
 }
+
+// unfreeze ends the running freeze early and takes the unused frozen time back off the expiry.
+// With nothing frozen it changes nothing and answers zero, so a tap just as the freeze ends is no
+// error either.
+func (d *Dispatcher) unfreeze(c *call) termserver.Outcome {
+	identity, refused := d.identity(c)
+	if refused != nil {
+		return *refused
+	}
+	updated, unused, err := services.NewEntitlementService(d.opts.DB).WithContext(c.ctx).Unfreeze(c.req.Session.AppID, c.req.Session.EndUserID, c.req.Now)
+	switch {
+	case errors.Is(err, services.ErrNotFrozen):
+		unused = 0
+	case err != nil:
+		return internalError("daily action could not end a freeze", err)
+	default:
+		identity.Entitlement = *updated
+	}
+	snapshot, err := d.rights(c, identity)
+	if err != nil {
+		return internalError("daily action could not work out the rights", err)
+	}
+	return result(&termv1.DailyResult{
+		RightsSnapshot: snapshot,
+		Body:           &termv1.DailyResult_Unfreeze{Unfreeze: &termv1.UnfreezeResp{UnusedMs: uint64(unused.Milliseconds())}}, // #nosec G115 -- a freeze never runs backwards
+	})
+}

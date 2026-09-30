@@ -42,6 +42,8 @@ type Bootstrap struct {
 	ReissueKey   []byte
 	Rights       *termv1.RightsSnapshot
 	PromoOptOut  bool
+	// GraceWindowMs is how long the terminal may work offline; zero allows no offline use.
+	GraceWindowMs uint64
 }
 
 // NewFirstAuth builds a first authentication frame stamped with now. identity names the mode and
@@ -166,10 +168,11 @@ func readBoot(req *Request, signPub ed25519.PublicKey, frame []byte, open func(s
 		return nil, nil, err
 	}
 	return result, &Bootstrap{
-		Session:      session,
-		ReissueKeyID: plain.GetNewReissueKeyId(),
-		ReissueKey:   plain.GetNewReissueKey(),
-		Rights:       plain.GetRightsSnapshot(),
-		PromoOptOut:  plain.GetPromoOptOut(),
+		Session:       session,
+		ReissueKeyID:  plain.GetNewReissueKeyId(),
+		ReissueKey:    plain.GetNewReissueKey(),
+		Rights:        plain.GetRightsSnapshot(),
+		PromoOptOut:   plain.GetPromoOptOut(),
+		GraceWindowMs: plain.GetGraceWindowMs(),
 	}, nil
 }

@@ -79,13 +79,13 @@ func (s *EndUserAdminService) Devices(appID, endUserID string, now time.Time) (*
 	devices := &EndUserDevices{Items: make([]EndUserDevice, 0, len(chains))}
 	for _, chain := range chains {
 		device := EndUserDevice{
-			ChainID: chain.ChainID, DeviceID: chain.DeviceID, BoundAt: chain.CreatedAt, ExpiresAt: chain.ExpiresAt,
-			Status: SessionStatusOffline,
+			ChainID: chain.ChainID, DeviceID: chain.DeviceID, DeviceInfo: chain.DeviceLabel,
+			BoundAt: chain.CreatedAt, ExpiresAt: chain.ExpiresAt, Status: SessionStatusOffline,
 		}
 		if session, ok := sessions[chain.ChainID]; ok {
 			metadata := ResolveIPDisplayMetadata(session.IP)
 			lastSeen, expires := session.LastSeenAt, session.ExpiresAt
-			device.DeviceInfo, device.Status = session.DeviceInfo, sessionStatus(session, cutoff)
+			device.Status = sessionStatus(session, cutoff)
 			device.IP, device.Location, device.Carrier = session.IP, metadata.Location, metadata.Carrier
 			device.LastHeartbeatAt, device.SessionExpiresAt = &lastSeen, &expires
 		}

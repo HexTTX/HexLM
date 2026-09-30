@@ -105,6 +105,7 @@ var actions = map[termv1.Action]action{
 	termv1.Action_ACTION_COIN_SPEND:    {func(p *termv1.DailyPlain) bool { return p.GetCoinSpend() != nil }, (*Dispatcher).coinSpend},
 	termv1.Action_ACTION_CHANGE_PASS:   {func(p *termv1.DailyPlain) bool { return p.GetChangePass() != nil }, (*Dispatcher).changePass},
 	termv1.Action_ACTION_PROMO_OPT_OUT: {func(p *termv1.DailyPlain) bool { return p.GetPromoOptOut() != nil }, (*Dispatcher).promoOptOut},
+	termv1.Action_ACTION_UNFREEZE:      {func(p *termv1.DailyPlain) bool { return p.GetUnfreeze() != nil }, (*Dispatcher).unfreeze},
 }
 
 func reject(status termv1.Status) termserver.Outcome {

@@ -39,7 +39,7 @@ func newSession(app *models.App, version *models.Version, endUserID string, chai
 	}
 	return termsession.Session{
 		SessionID: uuid.NewString(), AppID: app.AppID, EndUserID: endUserID,
-		VersionID: version.VersionID, ChainID: chain.ChainID, DeviceID: chain.DeviceID,
+		VersionID: version.VersionID, ChainID: chain.ChainID, DeviceID: chain.DeviceID, DeviceInfo: chain.DeviceLabel,
 		SessionKey: sessionKey, SignKey: signKey, IP: source,
 		CreatedAt: now, LastSeenAt: now, ExpiresAt: expires, HardExpiresAt: hard, RateLimit: rate,
 	}, nil
@@ -61,12 +61,23 @@ func responseHeader(req *termserver.BootRequest, now time.Time) []byte {
 }
 
 // envelopePlain is the session material both bootstrap responses seal.
-func envelopePlain(session termsession.Session, issued *services.IssuedChain, rights *services.TerminalRights, identity *services.Identity) ([]byte, error) {
+func envelopePlain(app *models.App, session termsession.Session, issued *services.IssuedChain, rights *services.TerminalRights, identity *services.Identity) ([]byte, error) {
 	return proto.Marshal(&termv1.KeyEnvelopePlain{
 		SignKey: session.SignKey, SessionKey: session.SessionKey, SessionId: session.SessionID,
 		NewReissueKeyId: issued.Chain.ReissueKeyID, NewReissueKey: issued.ReissueKey,
 		RightsSnapshot: Snapshot(rights), PromoOptOut: identity.EndUser.PromoOptOut,
+		GraceWindowMs: graceWindowMs(app, identity),
 	})
+}
+
+// graceWindowMs is the offline grace the terminal is told on every successful bootstrap, so a
+// smaller window reaches it without a new sign-in. Only a hardware key works offline: its
+// credential is on the dog. Every other mode gets zero, even on a line that also serves dogs.
+func graceWindowMs(app *models.App, identity *services.Identity) uint64 {
+	if identity.EndUser.Mode != models.EndUserModeHardKey || app.GraceWindowSeconds <= 0 {
+		return 0
+	}
+	return uint64(app.GraceWindowSeconds) * 1000 // #nosec G115 -- positive, checked above
 }
 
 // signedResponse puts a sealed envelope in the response payload and signs the header and the

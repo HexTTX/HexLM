@@ -18,6 +18,7 @@ package services
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -507,6 +508,18 @@ func TestAdminAppServiceUpdateSaveAndStatus(t *testing.T) {
 	now := time.Now()
 	addTestSession(t, store, "s1", "app-update", "alice", now, now)
 	addTestSession(t, store, "s2", "app-other", "bob", now, now)
+	require.NoError(t, db.AutoMigrate(&models.ReissueCredential{}))
+	for i, appID := range []string{"app-update", "app-update", "app-other"} {
+		require.NoError(t, db.Create(&models.ReissueCredential{
+			ChainID: fmt.Sprintf("chain-%d", i), EndUserID: "alice", AppID: appID, DeviceID: fmt.Sprintf("device-%d", i),
+			ReissueKeyID: fmt.Sprintf("key-%d", i), ReissueKey: "sealed", Generation: 1, CreatedAt: now, ExpiresAt: now.Add(time.Hour),
+		}).Error)
+	}
+	liveChains := func(appID string) int64 {
+		var count int64
+		require.NoError(t, db.Model(&models.ReissueCredential{}).Where("app_id = ? AND revoked_at IS NULL", appID).Count(&count).Error)
+		return count
+	}
 
 	rows, err := service.UpdateAppStatus("app-update", "admin-update", models.AppStatusActive)
 	require.NoError(t, err)
@@ -529,6 +542,9 @@ func TestAdminAppServiceUpdateSaveAndStatus(t *testing.T) {
 	require.Equal(t, termsession.EndGateClosed, ended.Reason)
 	_, err = store.Get("s2", now)
 	require.NoError(t, err, "other lines keep theirs")
+	// Its chains go too, or a terminal could rebuild its session once the line opens again.
+	require.Zero(t, liveChains("app-update"))
+	require.EqualValues(t, 1, liveChains("app-other"))
 
 	rows, err = service.UpdateAppStatus("app-update", "someone-else", "inactive")
 	require.NoError(t, err)

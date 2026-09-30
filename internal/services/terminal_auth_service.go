@@ -106,9 +106,13 @@ func RecordLoginLog(db *gorm.DB, entry models.LoginLog) error {
 // bonuses of the edition in effect.
 type TerminalRights struct {
 	// TimeBilled tells which half applies: tier and expiry on a time-billed line, coins otherwise.
-	TimeBilled  bool
-	ActiveTier  string
-	ExpiresAt   *time.Time
+	TimeBilled bool
+	ActiveTier string
+	ExpiresAt  *time.Time
+	// TimeValid tells whether the time counts on a time-billed line: not while frozen or expired.
+	TimeValid bool
+	// FreezeUntil is set while a freeze runs.
+	FreezeUntil *time.Time
 	CoinBalance int64
 	// Personal identities carry a level; enterprise identities do not.
 	Personal    bool
@@ -135,6 +139,10 @@ func (s *LinePolicyService) TerminalRightsFor(app *models.App, identity *Identit
 	}
 	if rights.TimeBilled {
 		rights.ActiveTier, rights.ExpiresAt = entitlement.ActiveTier, entitlement.ExpiresAt
+		rights.TimeValid = EntitlementTimeActive(entitlement, now)
+		if entitlementFrozen(entitlement, now) {
+			rights.FreezeUntil = entitlement.FreezeUntil
+		}
 	} else {
 		rights.CoinBalance = entitlement.CoinBalance
 	}

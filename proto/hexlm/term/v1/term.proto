@@ -154,6 +154,9 @@ message IdentityPlain {
   // slot of the oldest one when the device quota is full. Lines that reject
   // new devices need it; lines that evict switch without it.
   bool rebind_confirm = 9;
+  // device_label names the device for the console: a display name the terminal picks, kept on
+  // the device chain and never used to decide anything.
+  string device_label = 10;
 }
 
 // FirstAuthReq is the payload of a first authentication frame (BOOT=1 REIS=0).
@@ -209,6 +212,9 @@ message KeyEnvelopePlain {
   bytes new_reissue_key = 5;
   RightsSnapshot rights_snapshot = 6;
   bool promo_opt_out = 7;
+  // grace_window_ms is how long the terminal may keep working offline, counted from the last
+  // SrvTime; zero allows no offline use. Only hardware-key identities get a nonzero window.
+  uint64 grace_window_ms = 8;
 }
 
 // TimeTier is a TIME entitlement tier, numbered from lowest to highest.
@@ -234,6 +240,10 @@ message RightsSnapshot {
   optional int64 level_points = 5;
   optional int64 next_level_gap = 6;
   repeated string feat_codes = 7;
+  // freeze_until is set while a freeze runs; the time counts as expired until then.
+  optional uint64 freeze_until = 8;
+  // time_valid is set on time-billed lines: false while frozen or expired.
+  optional bool time_valid = 9;
 }
 
 // HeartbeatResp is the payload of a successful heartbeat response.
@@ -256,6 +266,7 @@ enum Action {
   ACTION_COIN_SPEND = 2;
   ACTION_CHANGE_PASS = 3;
   ACTION_PROMO_OPT_OUT = 4;
+  ACTION_UNFREEZE = 5;
 }
 
 // DailyPlain is the plaintext sealed into DailyReq.cipher.
@@ -273,6 +284,7 @@ message DailyPlain {
     CoinSpendReq coin_spend = 17;
     ChangePassReq change_pass = 18;
     PromoOptOutReq promo_opt_out = 19;
+    UnfreezeReq unfreeze = 20;
   }
 }
 
@@ -297,6 +309,9 @@ message PromoOptOutReq {
   bool opt_out = 1;
 }
 
+// UnfreezeReq is empty: the identity comes from the session and the freeze is the one running.
+message UnfreezeReq {}
+
 // DailyResult is the plaintext sealed into DailyResp.cipher.
 message DailyResult {
   // pending_msg carries a message waiting to be shown.
@@ -307,6 +322,7 @@ message DailyResult {
   oneof body {
     CoinSpendResp coin_spend = 17;
     PromoOptOutResp promo_opt_out = 19;
+    UnfreezeResp unfreeze = 20;
   }
 }
 
@@ -318,6 +334,12 @@ message CoinSpendResp {
 // PromoOptOutResp is the marketing switch as it now stands.
 message PromoOptOutResp {
   bool promo_opt_out = 1;
+}
+
+// UnfreezeResp says how much frozen time was taken back off the expiry; zero when nothing was
+// frozen.
+message UnfreezeResp {
+  uint64 unused_ms = 1;
 }
 // MsgPriority separates messages a person must see from marketing they can opt out of.
 enum MsgPriority {

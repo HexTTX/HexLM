@@ -350,3 +350,40 @@ func TestAnOpIDStillRunningAsksTheRetryToWait(t *testing.T) {
 	require.Equal(t, termv1.Status_STATUS_TEMPORARILY_UNAVAILABLE, result.Status, "the same request while it runs")
 	require.NotZero(t, result.Reject.GetRetryAfter())
 }
+
+func unfreeze(opID string) *termv1.DailyPlain {
+	return &termv1.DailyPlain{Action: termv1.Action_ACTION_UNFREEZE, OpId: opID, Body: &termv1.DailyPlain_Unfreeze{Unfreeze: &termv1.UnfreezeReq{}}}
+}
+
+func TestUnfreezeTakesTheUnusedFrozenTimeBack(t *testing.T) {
+	h := newHarness(t)
+	alice := h.createAccount("alice", "")
+	session := h.signIn(alice)
+	entitlements := services.NewEntitlementService(h.db)
+	_, err := entitlements.ApplyGrant(lineID, alice.EndUser.EndUserID, services.Grant{Kind: services.GrantTime, Tier: models.TimeTierMonth, Seconds: 30 * 86400}, h.now)
+	require.NoError(t, err)
+
+	result, body := h.act(session, unfreeze("op-idle"))
+	require.Equal(t, termv1.Status_STATUS_SUCCESS, result.Status, "nothing frozen is no error")
+	require.Zero(t, body.GetUnfreeze().GetUnusedMs())
+	require.True(t, body.GetRightsSnapshot().GetTimeValid())
+
+	// The freeze started two days ago; the session stays live, so the clock is left alone.
+	_, err = entitlements.ApplyGrant(lineID, alice.EndUser.EndUserID, services.Grant{Kind: services.GrantFreeze, Seconds: 7 * 86400}, h.now.Add(-48*time.Hour))
+	require.NoError(t, err)
+	frozen := h.entitlement(alice.EndUser.EndUserID)
+
+	result, body = h.act(session, unfreeze("op-1"))
+	require.Equal(t, termv1.Status_STATUS_SUCCESS, result.Status)
+	require.EqualValues(t, (5 * 24 * time.Hour).Milliseconds(), body.GetUnfreeze().GetUnusedMs(), "five of seven frozen days were unused")
+	after := h.entitlement(alice.EndUser.EndUserID)
+	require.Nil(t, after.FreezeUntil)
+	require.True(t, after.ExpiresAt.Equal(frozen.ExpiresAt.Add(-5*24*time.Hour)), "the unused days come off the expiry")
+	require.True(t, body.GetRightsSnapshot().GetTimeValid())
+	require.Nil(t, body.GetRightsSnapshot().FreezeUntil)
+
+	result, again := h.act(session, unfreeze("op-1"))
+	require.Equal(t, termv1.Status_STATUS_SUCCESS, result.Status)
+	require.Equal(t, body.GetUnfreeze().GetUnusedMs(), again.GetUnfreeze().GetUnusedMs(), "a retry gets the first answer")
+	require.True(t, h.entitlement(alice.EndUser.EndUserID).ExpiresAt.Equal(*after.ExpiresAt), "and takes nothing twice")
+}

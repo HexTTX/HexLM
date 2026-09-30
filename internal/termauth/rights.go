@@ -33,6 +33,10 @@ func Snapshot(rights *services.TerminalRights) *termv1.RightsSnapshot {
 		if rights.ExpiresAt != nil {
 			out.ExpiresAt = proto.Uint64(termserver.UnixMilli(*rights.ExpiresAt))
 		}
+		out.TimeValid = proto.Bool(rights.TimeValid)
+		if rights.FreezeUntil != nil {
+			out.FreezeUntil = proto.Uint64(termserver.UnixMilli(*rights.FreezeUntil))
+		}
 	} else {
 		out.CoinBalance = proto.Int64(rights.CoinBalance)
 	}

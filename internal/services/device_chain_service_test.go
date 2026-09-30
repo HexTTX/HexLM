@@ -3,6 +3,7 @@ package services
 import (
 	"bytes"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -175,4 +176,19 @@ func TestLostDogAndEraseEndTheChains(t *testing.T) {
 	require.NoError(t, db.Model(&models.ReissueCredential{}).Where("end_user_id = ?", dog.EndUser.EndUserID).Count(&left).Error)
 	require.Zero(t, left)
 	require.True(t, errors.Is(db.Take(&models.EndUser{}, "end_user_id = ?", dog.EndUser.EndUserID).Error, gorm.ErrRecordNotFound))
+}
+
+func TestCleanDeviceLabelKeepsOnlyWhatIsSafeToShow(t *testing.T) {
+	for _, tc := range []struct{ in, want string }{
+		{"", ""},
+		{"  \t\n ", ""},
+		{"Windows 11 专业版 · HexClient 3.2", "Windows 11 专业版 · HexClient 3.2"},
+		{"evil\u202egnp.exe", "evilgnp.exe"},
+		{"bell\x07 and\x00 null", "bell and null"},
+		{"bad\xffbytes", "badbytes"},
+	} {
+		require.Equal(t, tc.want, CleanDeviceLabel(tc.in), "%q", tc.in)
+	}
+	long := strings.Repeat("长", DeviceLabelMaxRunes) + "尾"
+	require.Equal(t, strings.Repeat("长", DeviceLabelMaxRunes), CleanDeviceLabel(long))
 }

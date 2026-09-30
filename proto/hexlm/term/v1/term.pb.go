@@ -364,6 +364,7 @@ const (
 	Action_ACTION_COIN_SPEND    Action = 2
 	Action_ACTION_CHANGE_PASS   Action = 3
 	Action_ACTION_PROMO_OPT_OUT Action = 4
+	Action_ACTION_UNFREEZE      Action = 5
 )
 
 // Enum value maps for Action.
@@ -374,6 +375,7 @@ var (
 		2: "ACTION_COIN_SPEND",
 		3: "ACTION_CHANGE_PASS",
 		4: "ACTION_PROMO_OPT_OUT",
+		5: "ACTION_UNFREEZE",
 	}
 	Action_value = map[string]int32{
 		"ACTION_UNSPECIFIED":   0,
@@ -381,6 +383,7 @@ var (
 		"ACTION_COIN_SPEND":    2,
 		"ACTION_CHANGE_PASS":   3,
 		"ACTION_PROMO_OPT_OUT": 4,
+		"ACTION_UNFREEZE":      5,
 	}
 )
 
@@ -755,6 +758,9 @@ type IdentityPlain struct {
 	// slot of the oldest one when the device quota is full. Lines that reject
 	// new devices need it; lines that evict switch without it.
 	RebindConfirm bool `protobuf:"varint,9,opt,name=rebind_confirm,json=rebindConfirm,proto3" json:"rebind_confirm,omitempty"`
+	// device_label names the device for the console: a display name the terminal picks, kept on
+	// the device chain and never used to decide anything.
+	DeviceLabel   string `protobuf:"bytes,10,opt,name=device_label,json=deviceLabel,proto3" json:"device_label,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -865,6 +871,13 @@ func (x *IdentityPlain) GetRebindConfirm() bool {
 		return x.RebindConfirm
 	}
 	return false
+}
+
+func (x *IdentityPlain) GetDeviceLabel() string {
+	if x != nil {
+		return x.DeviceLabel
+	}
+	return ""
 }
 
 type isIdentityPlain_Mode interface {
@@ -1219,8 +1232,11 @@ type KeyEnvelopePlain struct {
 	NewReissueKey   []byte                 `protobuf:"bytes,5,opt,name=new_reissue_key,json=newReissueKey,proto3" json:"new_reissue_key,omitempty"`
 	RightsSnapshot  *RightsSnapshot        `protobuf:"bytes,6,opt,name=rights_snapshot,json=rightsSnapshot,proto3" json:"rights_snapshot,omitempty"`
 	PromoOptOut     bool                   `protobuf:"varint,7,opt,name=promo_opt_out,json=promoOptOut,proto3" json:"promo_opt_out,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// grace_window_ms is how long the terminal may keep working offline, counted from the last
+	// SrvTime; zero allows no offline use. Only hardware-key identities get a nonzero window.
+	GraceWindowMs uint64 `protobuf:"varint,8,opt,name=grace_window_ms,json=graceWindowMs,proto3" json:"grace_window_ms,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *KeyEnvelopePlain) Reset() {
@@ -1302,18 +1318,29 @@ func (x *KeyEnvelopePlain) GetPromoOptOut() bool {
 	return false
 }
 
+func (x *KeyEnvelopePlain) GetGraceWindowMs() uint64 {
+	if x != nil {
+		return x.GraceWindowMs
+	}
+	return 0
+}
+
 // RightsSnapshot shows the current entitlement. It is for display only and
 // never decides access.
 type RightsSnapshot struct {
 	state      protoimpl.MessageState `protogen:"open.v1"`
 	ActiveTier *TimeTier              `protobuf:"varint,1,opt,name=active_tier,json=activeTier,proto3,enum=hexlm.term.v1.TimeTier,oneof" json:"active_tier,omitempty"`
 	// expires_at is Unix milliseconds.
-	ExpiresAt     *uint64  `protobuf:"varint,2,opt,name=expires_at,json=expiresAt,proto3,oneof" json:"expires_at,omitempty"`
-	CoinBalance   *int64   `protobuf:"varint,3,opt,name=coin_balance,json=coinBalance,proto3,oneof" json:"coin_balance,omitempty"`
-	Level         *int32   `protobuf:"varint,4,opt,name=level,proto3,oneof" json:"level,omitempty"`
-	LevelPoints   *int64   `protobuf:"varint,5,opt,name=level_points,json=levelPoints,proto3,oneof" json:"level_points,omitempty"`
-	NextLevelGap  *int64   `protobuf:"varint,6,opt,name=next_level_gap,json=nextLevelGap,proto3,oneof" json:"next_level_gap,omitempty"`
-	FeatCodes     []string `protobuf:"bytes,7,rep,name=feat_codes,json=featCodes,proto3" json:"feat_codes,omitempty"`
+	ExpiresAt    *uint64  `protobuf:"varint,2,opt,name=expires_at,json=expiresAt,proto3,oneof" json:"expires_at,omitempty"`
+	CoinBalance  *int64   `protobuf:"varint,3,opt,name=coin_balance,json=coinBalance,proto3,oneof" json:"coin_balance,omitempty"`
+	Level        *int32   `protobuf:"varint,4,opt,name=level,proto3,oneof" json:"level,omitempty"`
+	LevelPoints  *int64   `protobuf:"varint,5,opt,name=level_points,json=levelPoints,proto3,oneof" json:"level_points,omitempty"`
+	NextLevelGap *int64   `protobuf:"varint,6,opt,name=next_level_gap,json=nextLevelGap,proto3,oneof" json:"next_level_gap,omitempty"`
+	FeatCodes    []string `protobuf:"bytes,7,rep,name=feat_codes,json=featCodes,proto3" json:"feat_codes,omitempty"`
+	// freeze_until is set while a freeze runs; the time counts as expired until then.
+	FreezeUntil *uint64 `protobuf:"varint,8,opt,name=freeze_until,json=freezeUntil,proto3,oneof" json:"freeze_until,omitempty"`
+	// time_valid is set on time-billed lines: false while frozen or expired.
+	TimeValid     *bool `protobuf:"varint,9,opt,name=time_valid,json=timeValid,proto3,oneof" json:"time_valid,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1395,6 +1422,20 @@ func (x *RightsSnapshot) GetFeatCodes() []string {
 		return x.FeatCodes
 	}
 	return nil
+}
+
+func (x *RightsSnapshot) GetFreezeUntil() uint64 {
+	if x != nil && x.FreezeUntil != nil {
+		return *x.FreezeUntil
+	}
+	return 0
+}
+
+func (x *RightsSnapshot) GetTimeValid() bool {
+	if x != nil && x.TimeValid != nil {
+		return *x.TimeValid
+	}
+	return false
 }
 
 // HeartbeatResp is the payload of a successful heartbeat response.
@@ -1507,6 +1548,7 @@ type DailyPlain struct {
 	//	*DailyPlain_CoinSpend
 	//	*DailyPlain_ChangePass
 	//	*DailyPlain_PromoOptOut
+	//	*DailyPlain_Unfreeze
 	Body          isDailyPlain_Body `protobuf_oneof:"body"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1606,6 +1648,15 @@ func (x *DailyPlain) GetPromoOptOut() *PromoOptOutReq {
 	return nil
 }
 
+func (x *DailyPlain) GetUnfreeze() *UnfreezeReq {
+	if x != nil {
+		if x, ok := x.Body.(*DailyPlain_Unfreeze); ok {
+			return x.Unfreeze
+		}
+	}
+	return nil
+}
+
 type isDailyPlain_Body interface {
 	isDailyPlain_Body()
 }
@@ -1626,6 +1677,10 @@ type DailyPlain_PromoOptOut struct {
 	PromoOptOut *PromoOptOutReq `protobuf:"bytes,19,opt,name=promo_opt_out,json=promoOptOut,proto3,oneof"`
 }
 
+type DailyPlain_Unfreeze struct {
+	Unfreeze *UnfreezeReq `protobuf:"bytes,20,opt,name=unfreeze,proto3,oneof"`
+}
+
 func (*DailyPlain_Redeem) isDailyPlain_Body() {}
 
 func (*DailyPlain_CoinSpend) isDailyPlain_Body() {}
@@ -1633,6 +1688,8 @@ func (*DailyPlain_CoinSpend) isDailyPlain_Body() {}
 func (*DailyPlain_ChangePass) isDailyPlain_Body() {}
 
 func (*DailyPlain_PromoOptOut) isDailyPlain_Body() {}
+
+func (*DailyPlain_Unfreeze) isDailyPlain_Body() {}
 
 // RedeemReq redeems a card onto the identity of the session.
 type RedeemReq struct {
@@ -1822,6 +1879,43 @@ func (x *PromoOptOutReq) GetOptOut() bool {
 	return false
 }
 
+// UnfreezeReq is empty: the identity comes from the session and the freeze is the one running.
+type UnfreezeReq struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UnfreezeReq) Reset() {
+	*x = UnfreezeReq{}
+	mi := &file_hexlm_term_v1_term_proto_msgTypes[19]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UnfreezeReq) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UnfreezeReq) ProtoMessage() {}
+
+func (x *UnfreezeReq) ProtoReflect() protoreflect.Message {
+	mi := &file_hexlm_term_v1_term_proto_msgTypes[19]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UnfreezeReq.ProtoReflect.Descriptor instead.
+func (*UnfreezeReq) Descriptor() ([]byte, []int) {
+	return file_hexlm_term_v1_term_proto_rawDescGZIP(), []int{19}
+}
+
 // DailyResult is the plaintext sealed into DailyResp.cipher.
 type DailyResult struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -1835,6 +1929,7 @@ type DailyResult struct {
 	//
 	//	*DailyResult_CoinSpend
 	//	*DailyResult_PromoOptOut
+	//	*DailyResult_Unfreeze
 	Body          isDailyResult_Body `protobuf_oneof:"body"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1842,7 +1937,7 @@ type DailyResult struct {
 
 func (x *DailyResult) Reset() {
 	*x = DailyResult{}
-	mi := &file_hexlm_term_v1_term_proto_msgTypes[19]
+	mi := &file_hexlm_term_v1_term_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1854,7 +1949,7 @@ func (x *DailyResult) String() string {
 func (*DailyResult) ProtoMessage() {}
 
 func (x *DailyResult) ProtoReflect() protoreflect.Message {
-	mi := &file_hexlm_term_v1_term_proto_msgTypes[19]
+	mi := &file_hexlm_term_v1_term_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1867,7 +1962,7 @@ func (x *DailyResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DailyResult.ProtoReflect.Descriptor instead.
 func (*DailyResult) Descriptor() ([]byte, []int) {
-	return file_hexlm_term_v1_term_proto_rawDescGZIP(), []int{19}
+	return file_hexlm_term_v1_term_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *DailyResult) GetPendingMsg() *PendingMsg {
@@ -1909,6 +2004,15 @@ func (x *DailyResult) GetPromoOptOut() *PromoOptOutResp {
 	return nil
 }
 
+func (x *DailyResult) GetUnfreeze() *UnfreezeResp {
+	if x != nil {
+		if x, ok := x.Body.(*DailyResult_Unfreeze); ok {
+			return x.Unfreeze
+		}
+	}
+	return nil
+}
+
 type isDailyResult_Body interface {
 	isDailyResult_Body()
 }
@@ -1921,9 +2025,15 @@ type DailyResult_PromoOptOut struct {
 	PromoOptOut *PromoOptOutResp `protobuf:"bytes,19,opt,name=promo_opt_out,json=promoOptOut,proto3,oneof"`
 }
 
+type DailyResult_Unfreeze struct {
+	Unfreeze *UnfreezeResp `protobuf:"bytes,20,opt,name=unfreeze,proto3,oneof"`
+}
+
 func (*DailyResult_CoinSpend) isDailyResult_Body() {}
 
 func (*DailyResult_PromoOptOut) isDailyResult_Body() {}
+
+func (*DailyResult_Unfreeze) isDailyResult_Body() {}
 
 // CoinSpendResp is the balance after a coin spend.
 type CoinSpendResp struct {
@@ -1935,7 +2045,7 @@ type CoinSpendResp struct {
 
 func (x *CoinSpendResp) Reset() {
 	*x = CoinSpendResp{}
-	mi := &file_hexlm_term_v1_term_proto_msgTypes[20]
+	mi := &file_hexlm_term_v1_term_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1947,7 +2057,7 @@ func (x *CoinSpendResp) String() string {
 func (*CoinSpendResp) ProtoMessage() {}
 
 func (x *CoinSpendResp) ProtoReflect() protoreflect.Message {
-	mi := &file_hexlm_term_v1_term_proto_msgTypes[20]
+	mi := &file_hexlm_term_v1_term_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1960,7 +2070,7 @@ func (x *CoinSpendResp) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CoinSpendResp.ProtoReflect.Descriptor instead.
 func (*CoinSpendResp) Descriptor() ([]byte, []int) {
-	return file_hexlm_term_v1_term_proto_rawDescGZIP(), []int{20}
+	return file_hexlm_term_v1_term_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *CoinSpendResp) GetCoinBalance() int64 {
@@ -1980,7 +2090,7 @@ type PromoOptOutResp struct {
 
 func (x *PromoOptOutResp) Reset() {
 	*x = PromoOptOutResp{}
-	mi := &file_hexlm_term_v1_term_proto_msgTypes[21]
+	mi := &file_hexlm_term_v1_term_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1992,7 +2102,7 @@ func (x *PromoOptOutResp) String() string {
 func (*PromoOptOutResp) ProtoMessage() {}
 
 func (x *PromoOptOutResp) ProtoReflect() protoreflect.Message {
-	mi := &file_hexlm_term_v1_term_proto_msgTypes[21]
+	mi := &file_hexlm_term_v1_term_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2005,7 +2115,7 @@ func (x *PromoOptOutResp) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PromoOptOutResp.ProtoReflect.Descriptor instead.
 func (*PromoOptOutResp) Descriptor() ([]byte, []int) {
-	return file_hexlm_term_v1_term_proto_rawDescGZIP(), []int{21}
+	return file_hexlm_term_v1_term_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *PromoOptOutResp) GetPromoOptOut() bool {
@@ -2013,6 +2123,52 @@ func (x *PromoOptOutResp) GetPromoOptOut() bool {
 		return x.PromoOptOut
 	}
 	return false
+}
+
+// UnfreezeResp says how much frozen time was taken back off the expiry; zero when nothing was
+// frozen.
+type UnfreezeResp struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	UnusedMs      uint64                 `protobuf:"varint,1,opt,name=unused_ms,json=unusedMs,proto3" json:"unused_ms,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UnfreezeResp) Reset() {
+	*x = UnfreezeResp{}
+	mi := &file_hexlm_term_v1_term_proto_msgTypes[23]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UnfreezeResp) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UnfreezeResp) ProtoMessage() {}
+
+func (x *UnfreezeResp) ProtoReflect() protoreflect.Message {
+	mi := &file_hexlm_term_v1_term_proto_msgTypes[23]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UnfreezeResp.ProtoReflect.Descriptor instead.
+func (*UnfreezeResp) Descriptor() ([]byte, []int) {
+	return file_hexlm_term_v1_term_proto_rawDescGZIP(), []int{23}
+}
+
+func (x *UnfreezeResp) GetUnusedMs() uint64 {
+	if x != nil {
+		return x.UnusedMs
+	}
+	return 0
 }
 
 // PendingMsg is an in-client message waiting to be shown.
@@ -2032,7 +2188,7 @@ type PendingMsg struct {
 
 func (x *PendingMsg) Reset() {
 	*x = PendingMsg{}
-	mi := &file_hexlm_term_v1_term_proto_msgTypes[22]
+	mi := &file_hexlm_term_v1_term_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2044,7 +2200,7 @@ func (x *PendingMsg) String() string {
 func (*PendingMsg) ProtoMessage() {}
 
 func (x *PendingMsg) ProtoReflect() protoreflect.Message {
-	mi := &file_hexlm_term_v1_term_proto_msgTypes[22]
+	mi := &file_hexlm_term_v1_term_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2057,7 +2213,7 @@ func (x *PendingMsg) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PendingMsg.ProtoReflect.Descriptor instead.
 func (*PendingMsg) Descriptor() ([]byte, []int) {
-	return file_hexlm_term_v1_term_proto_rawDescGZIP(), []int{22}
+	return file_hexlm_term_v1_term_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *PendingMsg) GetMsgId() string {
@@ -2120,7 +2276,7 @@ type RejectPayload struct {
 
 func (x *RejectPayload) Reset() {
 	*x = RejectPayload{}
-	mi := &file_hexlm_term_v1_term_proto_msgTypes[23]
+	mi := &file_hexlm_term_v1_term_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2132,7 +2288,7 @@ func (x *RejectPayload) String() string {
 func (*RejectPayload) ProtoMessage() {}
 
 func (x *RejectPayload) ProtoReflect() protoreflect.Message {
-	mi := &file_hexlm_term_v1_term_proto_msgTypes[23]
+	mi := &file_hexlm_term_v1_term_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2145,7 +2301,7 @@ func (x *RejectPayload) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RejectPayload.ProtoReflect.Descriptor instead.
 func (*RejectPayload) Descriptor() ([]byte, []int) {
-	return file_hexlm_term_v1_term_proto_rawDescGZIP(), []int{23}
+	return file_hexlm_term_v1_term_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *RejectPayload) GetRetryAfter() uint64 {
@@ -2253,7 +2409,7 @@ const file_hexlm_term_v1_term_proto_rawDesc = "" +
 	"providerId\x12\x1f\n" +
 	"\vauth_ticket\x18\x02 \x01(\tR\n" +
 	"authTicket\x12\x1b\n" +
-	"\tdevice_id\x18\x03 \x01(\tR\bdeviceId\"\xac\x03\n" +
+	"\tdevice_id\x18\x03 \x01(\tR\bdeviceId\"\xcf\x03\n" +
 	"\rIdentityPlain\x12:\n" +
 	"\aaccount\x18\x01 \x01(\v2\x1e.hexlm.term.v1.AccountIdentityH\x00R\aaccount\x12;\n" +
 	"\bone_card\x18\x02 \x01(\v2\x1e.hexlm.term.v1.OneCardIdentityH\x00R\aoneCard\x12;\n" +
@@ -2265,7 +2421,9 @@ const file_hexlm_term_v1_term_proto_rawDesc = "" +
 	"\vrebind_code\x18\a \x01(\tR\n" +
 	"rebindCode\x12!\n" +
 	"\fobserved_pin\x18\b \x01(\tR\vobservedPin\x12%\n" +
-	"\x0erebind_confirm\x18\t \x01(\bR\rrebindConfirmB\x06\n" +
+	"\x0erebind_confirm\x18\t \x01(\bR\rrebindConfirm\x12!\n" +
+	"\fdevice_label\x18\n" +
+	" \x01(\tR\vdeviceLabelB\x06\n" +
 	"\x04mode\"w\n" +
 	"\fFirstAuthReq\x12\x1f\n" +
 	"\vsoftware_id\x18\x01 \x01(\tR\n" +
@@ -2293,7 +2451,7 @@ const file_hexlm_term_v1_term_proto_rawDesc = "" +
 	"\fkey_envelope\x18\x02 \x01(\fR\vkeyEnvelope\x12*\n" +
 	"\x11latest_version_id\x18\x03 \x01(\tR\x0flatestVersionId\x12!\n" +
 	"\fdownload_url\x18\x04 \x01(\tR\vdownloadUrl\x12\x1a\n" +
-	"\bmanifest\x18\x05 \x01(\fR\bmanifest\"\xae\x02\n" +
+	"\bmanifest\x18\x05 \x01(\fR\bmanifest\"\xd6\x02\n" +
 	"\x10KeyEnvelopePlain\x12\x19\n" +
 	"\bsign_key\x18\x01 \x01(\fR\asignKey\x12\x1f\n" +
 	"\vsession_key\x18\x02 \x01(\fR\n" +
@@ -2303,7 +2461,8 @@ const file_hexlm_term_v1_term_proto_rawDesc = "" +
 	"\x12new_reissue_key_id\x18\x04 \x01(\tR\x0fnewReissueKeyId\x12&\n" +
 	"\x0fnew_reissue_key\x18\x05 \x01(\fR\rnewReissueKey\x12F\n" +
 	"\x0frights_snapshot\x18\x06 \x01(\v2\x1d.hexlm.term.v1.RightsSnapshotR\x0erightsSnapshot\x12\"\n" +
-	"\rpromo_opt_out\x18\a \x01(\bR\vpromoOptOut\"\x86\x03\n" +
+	"\rpromo_opt_out\x18\a \x01(\bR\vpromoOptOut\x12&\n" +
+	"\x0fgrace_window_ms\x18\b \x01(\x04R\rgraceWindowMs\"\xf2\x03\n" +
 	"\x0eRightsSnapshot\x12=\n" +
 	"\vactive_tier\x18\x01 \x01(\x0e2\x17.hexlm.term.v1.TimeTierH\x00R\n" +
 	"activeTier\x88\x01\x01\x12\"\n" +
@@ -2314,17 +2473,22 @@ const file_hexlm_term_v1_term_proto_rawDesc = "" +
 	"\flevel_points\x18\x05 \x01(\x03H\x04R\vlevelPoints\x88\x01\x01\x12)\n" +
 	"\x0enext_level_gap\x18\x06 \x01(\x03H\x05R\fnextLevelGap\x88\x01\x01\x12\x1d\n" +
 	"\n" +
-	"feat_codes\x18\a \x03(\tR\tfeatCodesB\x0e\n" +
+	"feat_codes\x18\a \x03(\tR\tfeatCodes\x12&\n" +
+	"\ffreeze_until\x18\b \x01(\x04H\x06R\vfreezeUntil\x88\x01\x01\x12\"\n" +
+	"\n" +
+	"time_valid\x18\t \x01(\bH\aR\ttimeValid\x88\x01\x01B\x0e\n" +
 	"\f_active_tierB\r\n" +
 	"\v_expires_atB\x0f\n" +
 	"\r_coin_balanceB\b\n" +
 	"\x06_levelB\x0f\n" +
 	"\r_level_pointsB\x11\n" +
-	"\x0f_next_level_gap\",\n" +
+	"\x0f_next_level_gapB\x0f\n" +
+	"\r_freeze_untilB\r\n" +
+	"\v_time_valid\",\n" +
 	"\rHeartbeatResp\x12\x1b\n" +
 	"\thint_flag\x18\x01 \x01(\rR\bhintFlag\"#\n" +
 	"\tDailyResp\x12\x16\n" +
-	"\x06cipher\x18\x01 \x01(\fR\x06cipher\"\xee\x02\n" +
+	"\x06cipher\x18\x01 \x01(\fR\x06cipher\"\xa8\x03\n" +
 	"\n" +
 	"DailyPlain\x12-\n" +
 	"\x06action\x18\x01 \x01(\x0e2\x15.hexlm.term.v1.ActionR\x06action\x12\x13\n" +
@@ -2336,7 +2500,8 @@ const file_hexlm_term_v1_term_proto_rawDesc = "" +
 	"coin_spend\x18\x11 \x01(\v2\x1b.hexlm.term.v1.CoinSpendReqH\x00R\tcoinSpend\x12?\n" +
 	"\vchange_pass\x18\x12 \x01(\v2\x1c.hexlm.term.v1.ChangePassReqH\x00R\n" +
 	"changePass\x12C\n" +
-	"\rpromo_opt_out\x18\x13 \x01(\v2\x1d.hexlm.term.v1.PromoOptOutReqH\x00R\vpromoOptOutB\x06\n" +
+	"\rpromo_opt_out\x18\x13 \x01(\v2\x1d.hexlm.term.v1.PromoOptOutReqH\x00R\vpromoOptOut\x128\n" +
+	"\bunfreeze\x18\x14 \x01(\v2\x1a.hexlm.term.v1.UnfreezeReqH\x00R\bunfreezeB\x06\n" +
 	"\x04body\"(\n" +
 	"\tRedeemReq\x12\x1b\n" +
 	"\tcard_code\x18\x01 \x01(\tR\bcardCode\"&\n" +
@@ -2346,19 +2511,23 @@ const file_hexlm_term_v1_term_proto_rawDesc = "" +
 	"\bold_pass\x18\x01 \x01(\tR\aoldPass\x12\x19\n" +
 	"\bnew_pass\x18\x02 \x01(\tR\anewPass\")\n" +
 	"\x0ePromoOptOutReq\x12\x17\n" +
-	"\aopt_out\x18\x01 \x01(\bR\x06optOut\"\x9e\x02\n" +
+	"\aopt_out\x18\x01 \x01(\bR\x06optOut\"\r\n" +
+	"\vUnfreezeReq\"\xd9\x02\n" +
 	"\vDailyResult\x12:\n" +
 	"\vpending_msg\x18\x01 \x01(\v2\x19.hexlm.term.v1.PendingMsgR\n" +
 	"pendingMsg\x12F\n" +
 	"\x0frights_snapshot\x18\x02 \x01(\v2\x1d.hexlm.term.v1.RightsSnapshotR\x0erightsSnapshot\x12=\n" +
 	"\n" +
 	"coin_spend\x18\x11 \x01(\v2\x1c.hexlm.term.v1.CoinSpendRespH\x00R\tcoinSpend\x12D\n" +
-	"\rpromo_opt_out\x18\x13 \x01(\v2\x1e.hexlm.term.v1.PromoOptOutRespH\x00R\vpromoOptOutB\x06\n" +
+	"\rpromo_opt_out\x18\x13 \x01(\v2\x1e.hexlm.term.v1.PromoOptOutRespH\x00R\vpromoOptOut\x129\n" +
+	"\bunfreeze\x18\x14 \x01(\v2\x1b.hexlm.term.v1.UnfreezeRespH\x00R\bunfreezeB\x06\n" +
 	"\x04body\"2\n" +
 	"\rCoinSpendResp\x12!\n" +
 	"\fcoin_balance\x18\x01 \x01(\x03R\vcoinBalance\"5\n" +
 	"\x0fPromoOptOutResp\x12\"\n" +
-	"\rpromo_opt_out\x18\x01 \x01(\bR\vpromoOptOut\"\xad\x01\n" +
+	"\rpromo_opt_out\x18\x01 \x01(\bR\vpromoOptOut\"+\n" +
+	"\fUnfreezeResp\x12\x1b\n" +
+	"\tunused_ms\x18\x01 \x01(\x04R\bunusedMs\"\xad\x01\n" +
 	"\n" +
 	"PendingMsg\x12\x15\n" +
 	"\x06msg_id\x18\x01 \x01(\tR\x05msgId\x12\x19\n" +
@@ -2447,13 +2616,14 @@ const file_hexlm_term_v1_term_proto_rawDesc = "" +
 	"\x0fTIME_TIER_MONTH\x10\x04\x12\x14\n" +
 	"\x10TIME_TIER_SEASON\x10\x05\x12\x12\n" +
 	"\x0eTIME_TIER_YEAR\x10\x06\x12\x12\n" +
-	"\x0eTIME_TIER_LIFE\x10\a*|\n" +
+	"\x0eTIME_TIER_LIFE\x10\a*\x91\x01\n" +
 	"\x06Action\x12\x16\n" +
 	"\x12ACTION_UNSPECIFIED\x10\x00\x12\x11\n" +
 	"\rACTION_REDEEM\x10\x01\x12\x15\n" +
 	"\x11ACTION_COIN_SPEND\x10\x02\x12\x16\n" +
 	"\x12ACTION_CHANGE_PASS\x10\x03\x12\x18\n" +
-	"\x14ACTION_PROMO_OPT_OUT\x10\x04*_\n" +
+	"\x14ACTION_PROMO_OPT_OUT\x10\x04\x12\x13\n" +
+	"\x0fACTION_UNFREEZE\x10\x05*_\n" +
 	"\vMsgPriority\x12\x1c\n" +
 	"\x18MSG_PRIORITY_UNSPECIFIED\x10\x00\x12\x1a\n" +
 	"\x16MSG_PRIORITY_MANDATORY\x10\x01\x12\x16\n" +
@@ -2472,7 +2642,7 @@ func file_hexlm_term_v1_term_proto_rawDescGZIP() []byte {
 }
 
 var file_hexlm_term_v1_term_proto_enumTypes = make([]protoimpl.EnumInfo, 5)
-var file_hexlm_term_v1_term_proto_msgTypes = make([]protoimpl.MessageInfo, 24)
+var file_hexlm_term_v1_term_proto_msgTypes = make([]protoimpl.MessageInfo, 26)
 var file_hexlm_term_v1_term_proto_goTypes = []any{
 	(Status)(0),              // 0: hexlm.term.v1.Status
 	(AcctIntent)(0),          // 1: hexlm.term.v1.AcctIntent
@@ -2498,11 +2668,13 @@ var file_hexlm_term_v1_term_proto_goTypes = []any{
 	(*CoinSpendReq)(nil),     // 21: hexlm.term.v1.CoinSpendReq
 	(*ChangePassReq)(nil),    // 22: hexlm.term.v1.ChangePassReq
 	(*PromoOptOutReq)(nil),   // 23: hexlm.term.v1.PromoOptOutReq
-	(*DailyResult)(nil),      // 24: hexlm.term.v1.DailyResult
-	(*CoinSpendResp)(nil),    // 25: hexlm.term.v1.CoinSpendResp
-	(*PromoOptOutResp)(nil),  // 26: hexlm.term.v1.PromoOptOutResp
-	(*PendingMsg)(nil),       // 27: hexlm.term.v1.PendingMsg
-	(*RejectPayload)(nil),    // 28: hexlm.term.v1.RejectPayload
+	(*UnfreezeReq)(nil),      // 24: hexlm.term.v1.UnfreezeReq
+	(*DailyResult)(nil),      // 25: hexlm.term.v1.DailyResult
+	(*CoinSpendResp)(nil),    // 26: hexlm.term.v1.CoinSpendResp
+	(*PromoOptOutResp)(nil),  // 27: hexlm.term.v1.PromoOptOutResp
+	(*UnfreezeResp)(nil),     // 28: hexlm.term.v1.UnfreezeResp
+	(*PendingMsg)(nil),       // 29: hexlm.term.v1.PendingMsg
+	(*RejectPayload)(nil),    // 30: hexlm.term.v1.RejectPayload
 }
 var file_hexlm_term_v1_term_proto_depIdxs = []int32{
 	1,  // 0: hexlm.term.v1.AccountIdentity.acct_intent:type_name -> hexlm.term.v1.AcctIntent
@@ -2517,16 +2689,18 @@ var file_hexlm_term_v1_term_proto_depIdxs = []int32{
 	21, // 9: hexlm.term.v1.DailyPlain.coin_spend:type_name -> hexlm.term.v1.CoinSpendReq
 	22, // 10: hexlm.term.v1.DailyPlain.change_pass:type_name -> hexlm.term.v1.ChangePassReq
 	23, // 11: hexlm.term.v1.DailyPlain.promo_opt_out:type_name -> hexlm.term.v1.PromoOptOutReq
-	27, // 12: hexlm.term.v1.DailyResult.pending_msg:type_name -> hexlm.term.v1.PendingMsg
-	16, // 13: hexlm.term.v1.DailyResult.rights_snapshot:type_name -> hexlm.term.v1.RightsSnapshot
-	25, // 14: hexlm.term.v1.DailyResult.coin_spend:type_name -> hexlm.term.v1.CoinSpendResp
-	26, // 15: hexlm.term.v1.DailyResult.promo_opt_out:type_name -> hexlm.term.v1.PromoOptOutResp
-	4,  // 16: hexlm.term.v1.PendingMsg.priority:type_name -> hexlm.term.v1.MsgPriority
-	17, // [17:17] is the sub-list for method output_type
-	17, // [17:17] is the sub-list for method input_type
-	17, // [17:17] is the sub-list for extension type_name
-	17, // [17:17] is the sub-list for extension extendee
-	0,  // [0:17] is the sub-list for field type_name
+	24, // 12: hexlm.term.v1.DailyPlain.unfreeze:type_name -> hexlm.term.v1.UnfreezeReq
+	29, // 13: hexlm.term.v1.DailyResult.pending_msg:type_name -> hexlm.term.v1.PendingMsg
+	16, // 14: hexlm.term.v1.DailyResult.rights_snapshot:type_name -> hexlm.term.v1.RightsSnapshot
+	26, // 15: hexlm.term.v1.DailyResult.coin_spend:type_name -> hexlm.term.v1.CoinSpendResp
+	27, // 16: hexlm.term.v1.DailyResult.promo_opt_out:type_name -> hexlm.term.v1.PromoOptOutResp
+	28, // 17: hexlm.term.v1.DailyResult.unfreeze:type_name -> hexlm.term.v1.UnfreezeResp
+	4,  // 18: hexlm.term.v1.PendingMsg.priority:type_name -> hexlm.term.v1.MsgPriority
+	19, // [19:19] is the sub-list for method output_type
+	19, // [19:19] is the sub-list for method input_type
+	19, // [19:19] is the sub-list for extension type_name
+	19, // [19:19] is the sub-list for extension extendee
+	0,  // [0:19] is the sub-list for field type_name
 }
 
 func init() { file_hexlm_term_v1_term_proto_init() }
@@ -2546,10 +2720,12 @@ func file_hexlm_term_v1_term_proto_init() {
 		(*DailyPlain_CoinSpend)(nil),
 		(*DailyPlain_ChangePass)(nil),
 		(*DailyPlain_PromoOptOut)(nil),
+		(*DailyPlain_Unfreeze)(nil),
 	}
-	file_hexlm_term_v1_term_proto_msgTypes[19].OneofWrappers = []any{
+	file_hexlm_term_v1_term_proto_msgTypes[20].OneofWrappers = []any{
 		(*DailyResult_CoinSpend)(nil),
 		(*DailyResult_PromoOptOut)(nil),
+		(*DailyResult_Unfreeze)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
@@ -2557,7 +2733,7 @@ func file_hexlm_term_v1_term_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_hexlm_term_v1_term_proto_rawDesc), len(file_hexlm_term_v1_term_proto_rawDesc)),
 			NumEnums:      5,
-			NumMessages:   24,
+			NumMessages:   26,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

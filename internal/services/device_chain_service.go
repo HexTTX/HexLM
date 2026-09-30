@@ -7,7 +7,9 @@ import (
 	"errors"
 	"fmt"
 	mathrand "math/rand/v2"
+	"strings"
 	"time"
+	"unicode"
 
 	"hexlm/config"
 	"hexlm/database/core"
@@ -21,6 +23,9 @@ import (
 
 // ReissueKeySize is the length of a reissue key.
 const ReissueKeySize = 32
+
+// DeviceLabelMaxRunes is how many characters of a reported device name are kept.
+const DeviceLabelMaxRunes = 64
 
 const staleReissueKeyCachePrefix = "term:reissue:stale:"
 
@@ -65,7 +70,9 @@ type OpenChainInput struct {
 	EndUserID string
 	// DeviceID is the identifier the terminal reported; hardware-key identities pass the dog ID.
 	DeviceID string
-	Now      time.Time
+	// DeviceLabel is the display name the terminal reported; it is cleaned before it is kept.
+	DeviceLabel string
+	Now         time.Time
 	// Quota, when above zero, is how many live chains the identity may hold, counting this one.
 	Quota int
 	// Switch, when set, lets a new device take the slot of the oldest one once the quota is full.
@@ -176,6 +183,7 @@ func (s *DeviceChainService) OpenChain(input OpenChainInput) (*IssuedChain, erro
 		}
 		issued.Chain = models.ReissueCredential{
 			ChainID: chainID, EndUserID: input.EndUserID, AppID: input.App.AppID, DeviceID: device.DeviceID,
+			DeviceLabel:  CleanDeviceLabel(input.DeviceLabel),
 			ReissueKeyID: keyID, ReissueKey: sealed, Generation: 1,
 			CreatedAt: input.Now, ExpiresAt: input.Now.Add(JitteredTTL(ReissueTTLFor(input.App))),
 		}
@@ -185,6 +193,23 @@ func (s *DeviceChainService) OpenChain(input OpenChainInput) (*IssuedChain, erro
 		return nil, err
 	}
 	return issued, nil
+}
+
+// CleanDeviceLabel makes a reported device name safe to show: invalid bytes, control and format
+// characters (which can reorder or hide text on screen) and surrounding spaces go, and the rest
+// is cut to DeviceLabelMaxRunes characters.
+func CleanDeviceLabel(label string) string {
+	label = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
+			return -1
+		}
+		return r
+	}, strings.ToValidUTF8(label, ""))
+	label = strings.TrimSpace(label)
+	if runes := []rune(label); len(runes) > DeviceLabelMaxRunes {
+		label = strings.TrimSpace(string(runes[:DeviceLabelMaxRunes]))
+	}
+	return label
 }
 
 // deviceForFingerprint returns the device with the fingerprint, creating it on first sight.
@@ -292,6 +317,15 @@ func (s *DeviceChainService) RotateChain(chainID string, generation int64, now t
 func (s *DeviceChainService) RevokeChain(chainID string, now time.Time) error {
 	return s.db.Model(&models.ReissueCredential{}).
 		Where("chain_id = ? AND revoked_at IS NULL", chainID).Update("revoked_at", now).Error
+}
+
+// RevokeLineChains ends every live chain of a line at now and returns how many it ended. Closing
+// a line does this, or a terminal could rebuild its session with the old chain once the line
+// opens again.
+func (s *DeviceChainService) RevokeLineChains(appID string, now time.Time) (int64, error) {
+	result := s.db.Model(&models.ReissueCredential{}).
+		Where("app_id = ? AND revoked_at IS NULL", appID).Update("revoked_at", now)
+	return result.RowsAffected, result.Error
 }
 
 // RevokeEndUserChains ends every chain of an identity at now and returns how many it ended.

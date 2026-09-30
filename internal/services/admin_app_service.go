@@ -339,14 +339,21 @@ func (s *AdminAppService) SaveApp(app *models.App) error {
 }
 
 // UpdateAppStatus changes a line's status and returns the rows affected. Any status but active
-// closes the line's gate and ends its live sessions on the spot: a terminal that only sends
-// heartbeats would otherwise keep its session alive past the closing.
+// closes the line's gate: every device chain of the line is revoked and its live sessions end on
+// the spot. A terminal that only sends heartbeats would otherwise keep its session alive past the
+// closing, and one holding a chain could rebuild its session once the line opens again.
 func (s *AdminAppService) UpdateAppStatus(appID, userID, status string) (int64, error) {
 	result := s.db.Model(&models.App{}).Where(serviceAppUserScope, appID, userID).Update("status", status)
-	if result.Error == nil && result.RowsAffected > 0 && status != models.AppStatusActive {
-		termsession.Default().End(termsession.Match{AppIDs: []string{appID}}, termsession.EndGateClosed, time.Now())
+	if result.Error != nil || result.RowsAffected == 0 || status == models.AppStatusActive {
+		return result.RowsAffected, result.Error
 	}
-	return result.RowsAffected, result.Error
+	now := time.Now()
+	// The chains go first, so a failure never leaves a session that could rebuild itself.
+	if _, err := NewDeviceChainService(s.db).RevokeLineChains(appID, now); err != nil {
+		return result.RowsAffected, err
+	}
+	termsession.Default().End(termsession.Match{AppIDs: []string{appID}}, termsession.EndGateClosed, now)
+	return result.RowsAffected, nil
 }
 
 func deleteAppLinkedRecords(tx *gorm.DB, appID string) error {

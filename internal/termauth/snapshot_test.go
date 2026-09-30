@@ -1,0 +1,79 @@
+package termauth_test
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"hexlm/database/models"
+	"hexlm/internal/services"
+	termv1 "hexlm/proto/hexlm/term/v1"
+
+	"github.com/stretchr/testify/require"
+)
+
+func labelled(identity *termv1.IdentityPlain, label string) *termv1.IdentityPlain {
+	identity.DeviceLabel = label
+	return identity
+}
+
+func TestDeviceLabelsAreCleanedAndKeptOnTheChain(t *testing.T) {
+	h := newHarness(t, nil)
+	h.createAccount("alice")
+	reported := "  Windows 11 专业版 · HexClient 3.2\u202e\x07 " + strings.Repeat("长", 80)
+
+	boot := h.mustSignIn(labelled(accountIdentity("alice", password, "pc-1"), reported))
+	chain := h.chainOf(boot.Session.ID)
+	require.True(t, strings.HasPrefix(chain.DeviceLabel, "Windows 11 专业版 · HexClient 3.2"), chain.DeviceLabel)
+	require.NotContains(t, chain.DeviceLabel, "\u202e", "format characters that reorder text are dropped")
+	require.NotContains(t, chain.DeviceLabel, "\x07")
+	require.Len(t, []rune(chain.DeviceLabel), services.DeviceLabelMaxRunes)
+	session, err := h.store.Get(boot.Session.ID, h.now)
+	require.NoError(t, err)
+	require.Equal(t, chain.DeviceLabel, session.DeviceInfo, "the session monitor shows the chain's label")
+	logs := h.loginLogs()
+	require.Equal(t, chain.DeviceLabel, logs[len(logs)-1].DeviceInfo)
+
+	// A rebuild keeps the label; the next first authentication replaces it, even with none.
+	result, rebuilt := h.rebuild(boot)
+	require.Equal(t, termv1.Status_STATUS_SUCCESS, result.Status)
+	session, err = h.store.Get(rebuilt.Session.ID, h.now)
+	require.NoError(t, err)
+	require.Equal(t, chain.DeviceLabel, session.DeviceInfo)
+	again := h.mustSignIn(accountIdentity("alice", password, "pc-1"))
+	require.Empty(t, h.chainOf(again.Session.ID).DeviceLabel)
+}
+
+func TestOnlyHardwareKeysGetAGraceWindow(t *testing.T) {
+	h := newHarness(t, func(h *harness) {
+		h.app.LoginMode, h.app.GraceWindowSeconds = "account,card,hardkey", 3*86400
+	})
+	h.createAccount("alice")
+	boot := h.mustSignIn(accountIdentity("alice", password, "pc-1"))
+	require.Zero(t, boot.GraceWindowMs, "an account on a line that also serves dogs cannot work offline")
+	result, rebuilt := h.rebuild(boot)
+	require.Equal(t, termv1.Status_STATUS_SUCCESS, result.Status)
+	require.Zero(t, rebuilt.GraceWindowMs)
+}
+
+func TestSnapshotsTellFrozenTimeApart(t *testing.T) {
+	h := newHarness(t, nil)
+	alice := h.createAccount("alice")
+	boot := h.mustSignIn(accountIdentity("alice", password, "pc-1"))
+	require.False(t, boot.Rights.GetTimeValid(), "no time bought yet")
+	require.NotNil(t, boot.Rights.TimeValid, "time-billed lines always say")
+
+	entitlements := services.NewEntitlementService(h.db)
+	_, err := entitlements.ApplyGrant(lineID, alice.EndUser.EndUserID, services.Grant{Kind: services.GrantTime, Tier: models.TimeTierMonth, Seconds: 30 * 86400}, h.now)
+	require.NoError(t, err)
+	boot = h.mustSignIn(accountIdentity("alice", password, "pc-1"))
+	require.True(t, boot.Rights.GetTimeValid())
+	require.Nil(t, boot.Rights.FreezeUntil)
+
+	frozen, err := entitlements.ApplyGrant(lineID, alice.EndUser.EndUserID, services.Grant{Kind: services.GrantFreeze, Seconds: 7 * 86400}, h.now)
+	require.NoError(t, err)
+	h.now = h.now.Add(time.Hour)
+	boot = h.mustSignIn(accountIdentity("alice", password, "pc-1"))
+	require.False(t, boot.Rights.GetTimeValid(), "frozen time counts as expired")
+	require.EqualValues(t, frozen.FreezeUntil.UnixMilli(), boot.Rights.GetFreezeUntil())
+}

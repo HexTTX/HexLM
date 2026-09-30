@@ -94,6 +94,7 @@ const (
 	appConfigCleanupMigrationVersion                        int64 = 60
 	appClientKeysDropMigrationVersion                       int64 = 62
 	rebindSwitchMigrationVersion                            int64 = 66
+	deviceLabelMigrationVersion                             int64 = 67
 	shopProductMaximumQuantityMigrationVersion              int64 = 32
 )
 
@@ -474,6 +475,7 @@ var migrationStatementSkippers = map[int64]migrationStatementSkipper{
 	appConfigCleanupMigrationVersion:                        skipRecentMigrationStatement,
 	appClientKeysDropMigrationVersion:                       skipRecentMigrationStatement,
 	rebindSwitchMigrationVersion:                            skipRecentMigrationStatement,
+	deviceLabelMigrationVersion:                             skipRecentMigrationStatement,
 	productLegacyRestrictionRecoveryMigrationVersion:        skipRecentMigrationStatement,
 	cloudConfigReconciliationRecoveryMigrationVersion:       skipRecentMigrationStatement,
 	40: skipRecentMigrationStatement,
@@ -539,6 +541,7 @@ var recentMigrationStatementSkippers = map[int64]normalizedMigrationStatementSki
 	appConfigCleanupMigrationVersion:                        skipColumnPresenceStatement,
 	appClientKeysDropMigrationVersion:                       skipColumnPresenceStatement,
 	rebindSwitchMigrationVersion:                            skipColumnPresenceStatement,
+	deviceLabelMigrationVersion:                             skipColumnPresenceStatement,
 	productLegacyRestrictionRecoveryMigrationVersion:        skipMigration43Statement,
 	cloudConfigReconciliationRecoveryMigrationVersion:       skipMigration42Statement,
 	40: skipMigration40Statement,

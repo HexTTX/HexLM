@@ -128,10 +128,10 @@ type lineDeviceSessionLimits struct {
 	ReissueTTLMaxSeconds  int `json:"reissue_ttl_max_seconds"`
 }
 
-// lineDeviceSessionResponse reports enforced=false until the terminal protocol
-// reads every setting on the card: sign-in applies the device and session
-// quotas, the session rate, the pin policy and the switch settings, but the
-// grace window is still stored only.
+// lineDeviceSessionResponse reports enforced=true: the terminal protocol reads
+// every setting on the card. Sign-in applies the device and session quotas,
+// the session rate, the pin policy and the switch settings, and every
+// bootstrap hands hardware-key identities the grace window.
 type lineDeviceSessionResponse struct {
 	Line     lineDeviceSessionSettings `json:"line"`
 	Limits   lineDeviceSessionLimits   `json:"limits"`
@@ -169,7 +169,7 @@ func newLineDeviceSessionResponse(app *models.App) lineDeviceSessionResponse {
 			ReissueTTLMinSeconds:  lineReissueTTLMinSeconds,
 			ReissueTTLMaxSeconds:  lineReissueTTLMaxSeconds,
 		},
-		Enforced: false,
+		Enforced: true,
 	}
 }
 

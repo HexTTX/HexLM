@@ -24,6 +24,9 @@ type ReissueCredential struct {
 	EndUserID string `gorm:"size:36;not null;index:idx_reissue_credentials_user_device,priority:1;column:end_user_id" json:"end_user_id"`
 	AppID     string `gorm:"size:36;not null;index:idx_reissue_credentials_app;column:app_id" json:"app_id"`
 	DeviceID  string `gorm:"size:36;not null;index:idx_reissue_credentials_user_device,priority:2;column:device_id" json:"device_id"`
+	// DeviceLabel is the display name the terminal reported at first authentication. It only helps
+	// the owner tell devices apart and is never used to decide anything.
+	DeviceLabel string `gorm:"size:64;not null;default:'';column:device_label" json:"device_label"`
 	// ReissueKeyID locates the current key; it is not a secret and changes on every rotation.
 	ReissueKeyID string `gorm:"size:36;not null;uniqueIndex:idx_reissue_credentials_key;column:reissue_key_id" json:"-"`
 	// ReissueKey is the sealed current key. The server decrypts with it, so it cannot be a hash.

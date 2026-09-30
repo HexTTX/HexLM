@@ -385,7 +385,8 @@ func (a *attempt) issue(identity *services.Identity, deviceID string) termserver
 		return *outcome
 	}
 	issued, err := services.NewDeviceChainService(a.f.opts.DB).WithContext(a.ctx).OpenChain(services.OpenChainInput{
-		App: a.app, EndUserID: endUserID, DeviceID: deviceID, Now: a.now, Quota: quota, Switch: switching,
+		App: a.app, EndUserID: endUserID, DeviceID: deviceID, DeviceLabel: a.plain.GetDeviceLabel(),
+		Now: a.now, Quota: quota, Switch: switching,
 	})
 	if errors.Is(err, services.ErrDeviceQuotaFull) {
 		return a.fail(reject(termv1.Status_STATUS_DEVICE_QUOTA_FULL), "device_quota_full")
@@ -398,7 +399,7 @@ func (a *attempt) issue(identity *services.Identity, deviceID string) termserver
 		a.f.store().End(termsession.Match{ChainID: issued.EvictedChainID}, termsession.EndDisconnected, a.now)
 	}
 	// The log keeps the device's own ID, never the identifier the terminal reported.
-	a.log.DeviceID = issued.Chain.DeviceID
+	a.log.DeviceID, a.log.DeviceInfo = issued.Chain.DeviceID, issued.Chain.DeviceLabel
 	// From here a failure must hand the device slot back, or the chain would hold it unused.
 	abandon := func(message string, err error) termserver.Outcome {
 		if revokeErr := services.NewDeviceChainService(a.f.opts.DB).RevokeChain(issued.Chain.ChainID, a.now); revokeErr != nil && kit.Logger != nil {
@@ -451,7 +452,7 @@ func (a *attempt) switchRequest(quota int, rights *services.TerminalRights) (*se
 // response seals the session material to the client's reply key and signs the payload.
 func (a *attempt) response(session termsession.Session, issued *services.IssuedChain, rights *services.TerminalRights, identity *services.Identity) ([]byte, error) {
 	signedHeader := responseHeader(a.req, a.now)
-	plain, err := envelopePlain(session, issued, rights, identity)
+	plain, err := envelopePlain(a.app, session, issued, rights, identity)
 	if err != nil {
 		return nil, err
 	}

@@ -114,7 +114,7 @@ func TestGetLineDeviceSessionReturnsDefaultsAndLimits(t *testing.T) {
 		"reissue_ttl_min_seconds": 3600,
 		"reissue_ttl_max_seconds": 31536000
 	}`, string(raw["limits"]))
-	require.JSONEq(t, `false`, string(raw["enforced"]))
+	require.JSONEq(t, `true`, string(raw["enforced"]))
 }
 
 func TestGetLineDeviceSessionRejectsForeignAndMissingUser(t *testing.T) {
@@ -144,7 +144,7 @@ func TestUpdateLineDeviceSessionAppliesPartialChangesAndAudits(t *testing.T) {
 	require.Equal(t, 120, *response.Line.RateLimitRate)
 	require.Equal(t, 3600, response.Line.GraceWindowSeconds)
 	require.Equal(t, "permit", response.Line.PinPolicy)
-	require.False(t, response.Enforced)
+	require.True(t, response.Enforced)
 
 	stored := reloadLineApp(t, db)
 	require.Equal(t, 5, stored.DeviceQuota)

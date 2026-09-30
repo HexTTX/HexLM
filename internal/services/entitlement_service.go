@@ -110,14 +110,16 @@ func (s *EntitlementService) Reclaim(appID, endUserID string, grant Grant, now t
 
 // Unfreeze ends a running freeze early and gives back only the frozen days already used:
 // the unused part comes off ExpiresAt again, or the freeze would be time sold at freeze price.
-func (s *EntitlementService) Unfreeze(appID, endUserID string, now time.Time) (*models.Entitlement, error) {
+// It returns the unused part it took off.
+func (s *EntitlementService) Unfreeze(appID, endUserID string, now time.Time) (*models.Entitlement, time.Duration, error) {
 	var result *models.Entitlement
+	var unused time.Duration
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		updated, err := mutateEntitlement(tx, appID, endUserID, now, func(entitlement *models.Entitlement) error {
 			if !entitlementFrozen(entitlement, now) {
 				return ErrNotFrozen
 			}
-			unused := entitlement.FreezeUntil.Sub(now)
+			unused = entitlement.FreezeUntil.Sub(now)
 			if entitlement.ExpiresAt != nil {
 				earlier := entitlement.ExpiresAt.Add(-unused)
 				entitlement.ExpiresAt = &earlier
@@ -128,7 +130,10 @@ func (s *EntitlementService) Unfreeze(appID, endUserID string, now time.Time) (*
 		result = updated
 		return err
 	})
-	return result, err
+	if err != nil {
+		return nil, 0, err
+	}
+	return result, unused, nil
 }
 
 func applyGrantInTx(tx *gorm.DB, appID, endUserID string, grant Grant, now time.Time) (*models.Entitlement, error) {
