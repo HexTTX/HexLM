@@ -104,6 +104,9 @@ type App struct {
 }
 
 // How far third-party sign-in is open on a line.
+// AppStatusActive is the status of a line that serves terminals; any other status closes its gate.
+const AppStatusActive = "active"
+
 const (
 	OAuthSignupOff      = "off"
 	OAuthSignupBindOnly = "bind_only"

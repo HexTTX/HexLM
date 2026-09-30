@@ -503,13 +503,36 @@ func TestAdminAppServiceUpdateSaveAndStatus(t *testing.T) {
 	reloaded.Description = "saved"
 	require.NoError(t, service.SaveApp(reloaded))
 
-	rows, err := service.UpdateAppStatus("app-update", "admin-update", "inactive")
+	store := useSessionStore(t)
+	now := time.Now()
+	addTestSession(t, store, "s1", "app-update", "alice", now, now)
+	addTestSession(t, store, "s2", "app-other", "bob", now, now)
+
+	rows, err := service.UpdateAppStatus("app-update", "admin-update", models.AppStatusActive)
+	require.NoError(t, err)
+	require.Equal(t, int64(1), rows)
+	_, err = store.Get("s1", now)
+	require.NoError(t, err, "an active line keeps its sessions")
+
+	rows, err = service.UpdateAppStatus("app-update", "admin-update", "inactive")
 	require.NoError(t, err)
 	require.Equal(t, int64(1), rows)
 
 	reloaded, err = service.GetAppForUser("app-update", "admin-update")
 	require.NoError(t, err)
 	require.Equal(t, "inactive", reloaded.Status)
+
+	// Closing the line ends its sessions, so a terminal that only sends heartbeats learns at once.
+	_, err = store.Get("s1", now)
+	var ended *termsession.EndedError
+	require.ErrorAs(t, err, &ended)
+	require.Equal(t, termsession.EndGateClosed, ended.Reason)
+	_, err = store.Get("s2", now)
+	require.NoError(t, err, "other lines keep theirs")
+
+	rows, err = service.UpdateAppStatus("app-update", "someone-else", "inactive")
+	require.NoError(t, err)
+	require.Zero(t, rows)
 }
 
 func TestAdminAppServiceDeleteBlockersAndCascade(t *testing.T) {

@@ -11,6 +11,7 @@ import (
 	"hexlm/database/models"
 	"hexlm/internal/kit"
 	"hexlm/internal/services"
+	"hexlm/internal/termsession"
 
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
@@ -283,7 +284,7 @@ func HoldEndUser(c *gin.Context) {
 		writeEndUserLoadError(c, err)
 		return
 	}
-	if _, err := serviceProvider().Session().KickUserSessions(endUserID, appID); err != nil {
+	if _, err := serviceProvider().Session().EndIdentitySessions(endUserID, appID, termsession.EndHeld); err != nil {
 		kit.Logger.Error("end held user sessions failed", zap.String("end_user_id", endUserID), zap.Error(err))
 	}
 	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
@@ -334,7 +335,7 @@ func reportEndUserLostDog(c *gin.Context, appID, endUserID string) {
 		writeEndUserLoadError(c, err)
 		return
 	}
-	if _, err := serviceProvider().Session().KickUserSessions(endUserID, appID); err != nil {
+	if _, err := serviceProvider().Session().EndIdentitySessions(endUserID, appID, termsession.EndDisconnected); err != nil {
 		kit.Logger.Error("end lost dog sessions failed", zap.String("end_user_id", endUserID), zap.Error(err))
 	}
 	recordSuccessfulAdminOperation(c, adminOperationAuditInput{

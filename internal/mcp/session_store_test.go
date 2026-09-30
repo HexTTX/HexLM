@@ -30,11 +30,12 @@ func seedTerminalSessions(t *testing.T, sessions ...models.Session) *termsession
 	return store
 }
 
-// requireSessionEnded asserts the store reports the session as ended early, so the terminal is
-// told why on its next request.
-func requireSessionEnded(t *testing.T, store *termsession.MemoryStore, sessionID string) {
+// requireSessionEnded asserts the store reports the session as ended early for reason, so the
+// terminal is told why on its next request.
+func requireSessionEnded(t *testing.T, store *termsession.MemoryStore, sessionID string, reason termsession.EndReason) {
 	t.Helper()
 	_, err := store.Get(sessionID, time.Now())
 	var ended *termsession.EndedError
 	require.ErrorAs(t, err, &ended)
+	require.Equal(t, reason, ended.Reason)
 }

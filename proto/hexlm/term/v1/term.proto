@@ -19,6 +19,16 @@ enum Status {
   STATUS_MAGIC_MISMATCH = 1;
   STATUS_VER_UNSUPPORTED = 2;
   STATUS_SIZE_EXCEEDED = 3;
+  // STATUS_FRAME_MALFORMED is an illegal flag byte, COMP on a bootstrap frame, or a payload that
+  // does not parse or misses a required field.
+  STATUS_FRAME_MALFORMED = 4;
+  // STATUS_CLOCK_SKEW is a timestamp outside the time window.
+  STATUS_CLOCK_SKEW = 5;
+  // STATUS_VERIFY_FAILED is a failed signature or decryption; one code, so the sender cannot tell
+  // which step failed.
+  STATUS_VERIFY_FAILED = 6;
+  // STATUS_REPLAYED is a request the replay check has already seen.
+  STATUS_REPLAYED = 7;
 
   STATUS_VERSION_REVOKED = 20;
   STATUS_TENANT_GATE_CLOSED = 21;

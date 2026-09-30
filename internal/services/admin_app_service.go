@@ -338,9 +338,14 @@ func (s *AdminAppService) SaveApp(app *models.App) error {
 	return s.db.Save(app).Error
 }
 
-// UpdateAppStatus 更新应用状态，返回影响行数。
+// UpdateAppStatus changes a line's status and returns the rows affected. Any status but active
+// closes the line's gate and ends its live sessions on the spot: a terminal that only sends
+// heartbeats would otherwise keep its session alive past the closing.
 func (s *AdminAppService) UpdateAppStatus(appID, userID, status string) (int64, error) {
 	result := s.db.Model(&models.App{}).Where(serviceAppUserScope, appID, userID).Update("status", status)
+	if result.Error == nil && result.RowsAffected > 0 && status != models.AppStatusActive {
+		termsession.Default().End(termsession.Match{AppIDs: []string{appID}}, termsession.EndGateClosed, time.Now())
+	}
 	return result.RowsAffected, result.Error
 }
 

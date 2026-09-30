@@ -151,6 +151,7 @@ func TestPublicBoundaryRoutesAreExplicitlyRegistered(t *testing.T) {
 		http.MethodPost + " /payment/callback/alipay/:channel_code",
 		http.MethodPost + " /payment/callback/wxpay/:channel_code",
 		http.MethodGet + " /api/docs/api",
+		http.MethodPost + " /term",
 		http.MethodGet + " /health",
 		http.MethodGet + " /ready",
 	} {

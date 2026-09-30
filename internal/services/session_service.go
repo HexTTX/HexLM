@@ -206,9 +206,10 @@ func (s *SessionService) DisconnectSession(sessionID string, now time.Time) (*te
 	return &session, nil
 }
 
-// KickUserSessions ends every session of an identity on a line and returns how many it ended.
-func (s *SessionService) KickUserSessions(endUserID, appID string) (int64, error) {
-	ended := termsession.Default().End(termsession.Match{AppIDs: []string{appID}, EndUserID: endUserID}, termsession.EndKicked, time.Now())
+// EndIdentitySessions ends every session of an identity on a line for reason and returns how
+// many it ended.
+func (s *SessionService) EndIdentitySessions(endUserID, appID string, reason termsession.EndReason) (int64, error) {
+	ended := termsession.Default().End(termsession.Match{AppIDs: []string{appID}, EndUserID: endUserID}, reason, time.Now())
 	return int64(ended), nil
 }
 

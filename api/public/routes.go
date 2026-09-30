@@ -28,8 +28,10 @@ import (
 )
 
 // RegisterRoutes registers public documentation, payment callback, and shop
-// endpoints while preserving the existing route and middleware order.
+// endpoints while preserving the existing route and middleware order, and the
+// terminal protocol entry.
 func RegisterRoutes(r *gin.Engine) {
+	r.POST("/term", api.TermFrame)
 	RegisterDocsRoutes(r)
 	api.RegisterPaymentCallbackRoutes(r)
 	api.RegisterShopRoutes(r)

@@ -70,7 +70,9 @@ func requiresSQLiteWriteAdmission(c *gin.Context) bool {
 
 // bypassesGlobalSQLiteWriteAdmission lists routes that either do not mutate
 // database state or acquire the shared permit at their actual write boundary.
-// Unknown POST routes stay protected by default.
+// Unknown POST routes stay protected by default. The terminal protocol answers
+// every failure with a frame, never with this middleware's JSON, and its
+// heartbeats and daily checks do not write.
 func bypassesGlobalSQLiteWriteAdmission(c *gin.Context) bool {
-	return c.Request.Method == http.MethodPost && (c.FullPath() == "/client/access/decision" || c.FullPath() == "/client/heartbeat" || c.FullPath() == "/client/login" || c.FullPath() == "/api/v1/system/webhooks/:id/test")
+	return c.Request.Method == http.MethodPost && (c.FullPath() == "/term" || c.FullPath() == "/client/access/decision" || c.FullPath() == "/client/heartbeat" || c.FullPath() == "/client/login" || c.FullPath() == "/api/v1/system/webhooks/:id/test")
 }

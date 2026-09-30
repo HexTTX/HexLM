@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strings"
 
+	"hexlm/config"
 	"hexlm/database/models"
 	"hexlm/internal/kit"
 
@@ -29,8 +30,6 @@ const (
 	lineReissueTTLMinSeconds  = 3600
 	lineReissueTTLMaxSeconds  = 31536000
 	lineRateLimitRateMin      = 1
-	lineRateLimitRateDefault  = 60
-	lineRateLimitRateMax      = 600
 	lineGraceWindowMaxSeconds = 2592000
 	// Offline grace given to a line when hardware-key login is first turned on.
 	lineGraceWindowDefaultSeconds = 3 * 24 * 3600
@@ -138,6 +137,7 @@ type lineDeviceSessionResponse struct {
 }
 
 func newLineDeviceSessionResponse(app *models.App) lineDeviceSessionResponse {
+	rateDefault, _ := config.GetTerminalSessionRate()
 	return lineDeviceSessionResponse{
 		Line: lineDeviceSessionSettings{
 			SoftwareID:         app.AppID,
@@ -161,8 +161,8 @@ func newLineDeviceSessionResponse(app *models.App) lineDeviceSessionResponse {
 			RebindStrategy:     app.RebindStrategy,
 		},
 		Limits: lineDeviceSessionLimits{
-			RateLimitRateDefault:  lineRateLimitRateDefault,
-			RateLimitRateMax:      lineRateLimitRateMax,
+			RateLimitRateDefault:  rateDefault,
+			RateLimitRateMax:      config.GetTerminalSessionRateMax(),
 			GraceWindowMaxSeconds: lineGraceWindowMaxSeconds,
 			ReissueTTLMinSeconds:  lineReissueTTLMinSeconds,
 			ReissueTTLMaxSeconds:  lineReissueTTLMaxSeconds,
@@ -301,6 +301,7 @@ func isLineDeviceSessionField(key string) bool {
 // the columns whose value differs from the stored app.
 func buildLineDeviceSessionUpdates(fields map[string]json.RawMessage, app *models.App) (map[string]interface{}, string) {
 	updates := make(map[string]interface{})
+	rateMax := config.GetTerminalSessionRateMax()
 
 	if raw, ok := fields[lineFieldDeviceQuota]; ok {
 		value, valid := parseLineRequiredInt(raw, lineDeviceQuotaMin, lineDeviceQuotaMax)
@@ -321,7 +322,7 @@ func buildLineDeviceSessionUpdates(fields map[string]json.RawMessage, app *model
 	}{
 		{lineFieldSessionQuota, lineSessionQuotaMin, lineSessionQuotaMax, app.SessionQuota, "同时在线数必须留空或为 1 到 1000 之间的整数"},
 		{lineFieldReissueTTLSeconds, lineReissueTTLMinSeconds, lineReissueTTLMaxSeconds, app.ReissueTTLSeconds, "绝对超时必须留空或在 1 小时到 365 天之间"},
-		{lineFieldRateLimitRate, lineRateLimitRateMin, lineRateLimitRateMax, app.RateLimitRate, "会话限速必须留空或为 1 到 600 之间的整数"},
+		{lineFieldRateLimitRate, lineRateLimitRateMin, rateMax, app.RateLimitRate, fmt.Sprintf("会话限速必须留空或为 1 到 %d 之间的整数", rateMax)},
 	}
 	for _, field := range nullableFields {
 		raw, ok := fields[field.key]

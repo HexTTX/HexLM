@@ -1,0 +1,209 @@
+package termserver
+
+import (
+	"encoding/hex"
+	"errors"
+	"strconv"
+
+	"hexlm/internal/kit"
+	"hexlm/internal/termcrypto"
+	"hexlm/internal/termsession"
+	"hexlm/internal/termwire"
+	termv1 "hexlm/proto/hexlm/term/v1"
+
+	"go.uber.org/zap"
+	"google.golang.org/protobuf/proto"
+)
+
+// endStatus tells a terminal why its session is gone. Holds, closed lines and revoked versions
+// end sessions in the store the moment they happen, so neither path here reads the database.
+func endStatus(err error) termv1.Status {
+	var ended *termsession.EndedError
+	if errors.As(err, &ended) {
+		switch ended.Reason {
+		case termsession.EndKicked:
+			return termv1.Status_STATUS_SESSION_KICKED
+		case termsession.EndRevoked:
+			return termv1.Status_STATUS_VERSION_REVOKED
+		case termsession.EndHeld:
+			return termv1.Status_STATUS_MANUAL_HOLD_FROZEN
+		case termsession.EndGateClosed:
+			return termv1.Status_STATUS_TENANT_GATE_CLOSED
+		}
+	}
+	// Expired, disconnected and invalidated sessions all send the terminal to a reissue.
+	return termv1.Status_STATUS_SESSION_EXPIRED
+}
+
+// session runs the steps both session paths share, in pipeline order: time window, session
+// lookup, signature. It returns the session, or the rejection to send.
+func (s *Server) session(x *exchange, sessionID string) (termsession.Session, []byte) {
+	if !withinWindow(x.req.Header.Timestamp, x.now, x.limits.TimeWindow) {
+		return termsession.Session{}, x.reject(termv1.Status_STATUS_CLOCK_SKEW, nil)
+	}
+	if sessionID == "" {
+		return termsession.Session{}, s.malformed(x)
+	}
+	session, err := s.store().Get(sessionID, x.now)
+	if err != nil {
+		return termsession.Session{}, x.reject(endStatus(err), nil)
+	}
+	if !signedBy(session.SignKey, x.req) {
+		return termsession.Session{}, s.unverified(x)
+	}
+	return session, nil
+}
+
+// heartbeat is the bypass for PING frames: signature, then a TTL refresh, with no replay entry
+// and no decryption. A replayed heartbeat can at most refresh the TTL once more.
+func (s *Server) heartbeat(x *exchange) []byte {
+	var body termv1.HeartbeatReq
+	if err := proto.Unmarshal(x.req.Payload, &body); err != nil {
+		return s.malformed(x)
+	}
+	session, rejection := s.session(x, body.GetSessionId())
+	if rejection != nil {
+		return rejection
+	}
+	if _, err := s.store().Touch(session.SessionID, x.now, x.limits.SessionTTL); err != nil {
+		return x.reject(endStatus(err), nil)
+	}
+	keys, err := termcrypto.NewSession(session.SessionKey)
+	if err != nil {
+		return x.reject(termv1.Status_STATUS_INTERNAL_ERROR, nil)
+	}
+	// The hint stays 0 until pending in-client messages exist to fetch.
+	payload, err := proto.Marshal(&termv1.HeartbeatResp{HintFlag: 0})
+	if err != nil {
+		return x.reject(termv1.Status_STATUS_INTERNAL_ERROR, nil)
+	}
+	header := termwire.ResponseHeader{NonceEcho: x.req.Header.Nonce, SrvTime: unixMilli(x.now)}
+	header.Signature = keys.ResponseMAC(header.SignedBytes(), payload)
+	return termwire.EncodeResponse(&header, payload)
+}
+
+// sessionRate is the bucket of a session's daily requests: the line's own rate when it set one,
+// with a burst of the same size, otherwise the platform default; never above the platform cap.
+func sessionRate(session termsession.Session, limits Limits) (perMinute, burst int) {
+	perMinute, burst = limits.SessionPerMinute, limits.SessionBurst
+	if session.RateLimit > 0 {
+		perMinute, burst = session.RateLimit, session.RateLimit
+	}
+	if limits.SessionPerMinuteMax > 0 {
+		perMinute = min(perMinute, limits.SessionPerMinuteMax)
+		burst = min(burst, limits.SessionPerMinuteMax)
+	}
+	return perMinute, burst
+}
+
+// daily runs the full pipeline: signature, session rate, replay entry, decryption, then the
+// dispatcher, and seals the result at the server's own sequence number.
+func (s *Server) daily(x *exchange) []byte {
+	var body termv1.DailyReq
+	if err := proto.Unmarshal(x.req.Payload, &body); err != nil || len(body.GetCipher()) == 0 {
+		return s.malformed(x)
+	}
+	session, rejection := s.session(x, body.GetSessionId())
+	if rejection != nil {
+		return rejection
+	}
+
+	perMinute, burst := sessionRate(session, x.limits)
+	allowed, err := s.allow(x.ctx, "term:session:"+session.SessionID, perMinute, burst)
+	if err != nil {
+		return x.reject(termv1.Status_STATUS_TEMPORARILY_UNAVAILABLE, retryAt(x.now.Add(unavailableRetry)))
+	}
+	if !allowed {
+		return x.reject(termv1.Status_STATUS_RATE_LIMITED, retryAt(x.now.Add(refillTime(perMinute))))
+	}
+
+	if rejection := s.dedupe(x, session); rejection != nil {
+		return rejection
+	}
+
+	keys, err := termcrypto.NewSession(session.SessionKey)
+	if err != nil {
+		return x.reject(termv1.Status_STATUS_INTERNAL_ERROR, nil)
+	}
+	plaintext, err := keys.OpenRequest(x.req.Header.Seq, x.req.Header.SignedBytes(), body.GetCipher())
+	if err != nil {
+		return s.unverified(x)
+	}
+	if x.req.Header.Flag.Compressed() {
+		plaintext, err = termwire.Inflate(plaintext, x.limits.UnzipCap)
+		if errors.Is(err, termwire.ErrTooLarge) {
+			return x.reject(termv1.Status_STATUS_SIZE_EXCEEDED, nil)
+		}
+		if err != nil {
+			return s.malformed(x)
+		}
+	}
+
+	outcome := s.dispatch(x, &DailyRequest{Session: session, Header: x.req.Header, Plaintext: plaintext, Now: x.now})
+	if outcome.Status != termv1.Status_STATUS_SUCCESS {
+		return x.reject(outcome.Status, outcome.Reject)
+	}
+	seq, err := s.store().NextSeq(session.SessionID)
+	if errors.Is(err, termcrypto.ErrSeqExhausted) {
+		// The server side ran out of sequence numbers under this key: the terminal rebuilds the
+		// session, just as it does when its own side runs out.
+		s.store().EndOne(session.SessionID, termsession.EndInvalidated, x.now)
+		return x.reject(termv1.Status_STATUS_SESSION_EXPIRED, nil)
+	}
+	if err != nil {
+		return x.reject(endStatus(err), nil)
+	}
+	header := termwire.ResponseHeader{NonceEcho: x.req.Header.Nonce, SrvTime: unixMilli(x.now), Seq: seq}
+	cipher, err := keys.SealResponse(seq, header.SignedBytes(), outcome.Result)
+	if err != nil {
+		return x.reject(termv1.Status_STATUS_INTERNAL_ERROR, nil)
+	}
+	payload, err := proto.Marshal(&termv1.DailyResp{Cipher: cipher})
+	if err != nil {
+		return x.reject(termv1.Status_STATUS_INTERNAL_ERROR, nil)
+	}
+	header.Signature = keys.ResponseMAC(header.SignedBytes(), payload)
+	return termwire.EncodeResponse(&header, payload)
+}
+
+// dedupe records the (session, sequence) pair with its nonce. The same pair with the same nonce
+// is a resend and gets Replayed; the same pair with another nonce means an IV was reused under
+// this key, so the session is ended on the spot and the terminal rebuilds it under a new key.
+func (s *Server) dedupe(x *exchange, session termsession.Session) []byte {
+	seq := x.req.Header.Seq
+	if seq >= termcrypto.SeqLimit {
+		s.store().EndOne(session.SessionID, termsession.EndInvalidated, x.now)
+		return x.reject(termv1.Status_STATUS_SESSION_EXPIRED, nil)
+	}
+	cache := s.cache()
+	if cache == nil {
+		return x.reject(termv1.Status_STATUS_TEMPORARILY_UNAVAILABLE, retryAt(x.now.Add(unavailableRetry)))
+	}
+	key := "term:seq:" + session.SessionID + ":" + strconv.FormatUint(seq, 10)
+	nonce := hex.EncodeToString(x.req.Header.Nonce[:])
+	stored, err := cache.SetNX(x.ctx, key, nonce, x.limits.DedupeTTL)
+	if err != nil {
+		return x.reject(termv1.Status_STATUS_TEMPORARILY_UNAVAILABLE, retryAt(x.now.Add(unavailableRetry)))
+	}
+	if stored {
+		return nil
+	}
+	var previous string
+	if err := cache.Get(x.ctx, key, &previous); err == nil && previous != nonce {
+		s.store().EndOne(session.SessionID, termsession.EndInvalidated, x.now)
+		logWarn("terminal sequence number reused with another nonce; session ended",
+			zap.String("session_id", session.SessionID), zap.String("app_id", session.AppID), zap.Uint64("seq", seq))
+		return x.reject(termv1.Status_STATUS_SESSION_EXPIRED, nil)
+	} else if err != nil && !kit.IsCacheMiss(err) {
+		return x.reject(termv1.Status_STATUS_TEMPORARILY_UNAVAILABLE, retryAt(x.now.Add(unavailableRetry)))
+	}
+	return x.reject(termv1.Status_STATUS_REPLAYED, nil)
+}
+
+func (s *Server) dispatch(x *exchange, req *DailyRequest) Outcome {
+	if s.opts.Daily == nil {
+		// No actions are registered yet, so no plaintext names one the server knows.
+		return Outcome{Status: termv1.Status_STATUS_FRAME_MALFORMED}
+	}
+	return s.opts.Daily.Dispatch(x.ctx, req)
+}

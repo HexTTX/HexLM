@@ -272,6 +272,11 @@ func initializeInstalledRuntime(pressureConfig pressuretest.Config, runtimeFailu
 	} else if warning != "" {
 		kit.SugaredLogger.Warnf("[配置] %s", warning)
 	}
+	if warning, err := config.CheckTerminalProtocol(); err != nil {
+		kit.SugaredLogger.Fatalf("[配置] 终端协议参数无效: %v", err)
+	} else if warning != "" {
+		kit.SugaredLogger.Warnf("[配置] %s", warning)
+	}
 	if err := bootstrap.InitDataDirectories(); err != nil {
 		kit.SugaredLogger.Warnf("[数据] 数据目录创建失败: %v", err)
 	}

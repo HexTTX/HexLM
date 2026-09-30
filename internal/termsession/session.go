@@ -24,6 +24,10 @@ type Session struct {
 	IP         string
 	DeviceInfo string
 
+	// RateLimit is how many daily requests per minute the session may send, taken from its line
+	// when the session is created; 0 uses the platform default.
+	RateLimit int
+
 	CreatedAt  time.Time
 	LastSeenAt time.Time
 	// ExpiresAt is pushed forward by heartbeats, never past HardExpiresAt.
@@ -37,14 +41,21 @@ type EndReason string
 
 // End reasons.
 const (
-	// EndKicked is a session displaced by a newer login, or ended with its identity, such as by
-	// a hold.
+	// EndKicked is a session displaced by a newer login.
 	EndKicked EndReason = "kicked"
-	// EndDisconnected is a session whose device an administrator disconnected; its device chain
-	// is revoked with it, so the terminal has to authenticate again.
+	// EndDisconnected is a session whose device was taken away from it: an administrator
+	// disconnected the device or the identity's dog was reported lost. Its device chain is
+	// revoked with it, so the terminal has to authenticate again.
 	EndDisconnected EndReason = "disconnected"
 	// EndRevoked is a session ended because what it stood on was withdrawn, such as its version.
 	EndRevoked EndReason = "revoked"
+	// EndHeld is a session whose identity was put under a manual hold.
+	EndHeld EndReason = "held"
+	// EndGateClosed is a session whose line stopped serving terminals.
+	EndGateClosed EndReason = "gate_closed"
+	// EndInvalidated is a session the frame pipeline gave up on, such as after a sequence number
+	// came back with another nonce; the terminal rebuilds it under a new key.
+	EndInvalidated EndReason = "invalidated"
 )
 
 // ErrNotFound is a session the store does not hold: never created, expired or removed.

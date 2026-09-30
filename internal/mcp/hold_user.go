@@ -10,6 +10,7 @@ import (
 
 	"hexlm/database/models"
 	"hexlm/internal/services"
+	"hexlm/internal/termsession"
 
 	mcpgo "github.com/modelcontextprotocol/go-sdk/mcp"
 	"go.uber.org/zap"
@@ -101,7 +102,7 @@ func holdUserHandler(ctx context.Context, invocation ToolInvocation, request *mc
 		logMCPFailure("MCP 人工冻结失败", invocation, err, zap.String("user_id", endUserID))
 		return toolErrorResult(ErrToolHoldUserUnavailable), nil
 	}
-	if _, err := mcpProvider().Session().KickUserSessions(endUserID, appID); err != nil {
+	if _, err := mcpProvider().Session().EndIdentitySessions(endUserID, appID, termsession.EndHeld); err != nil {
 		logMCPFailure("MCP 下线被冻结用户的会话失败", invocation, err, zap.String("user_id", endUserID))
 	}
 	recordMCPOperation(ctx, invocation, appID, "end_user", "hold", endUserID, "人工冻结："+reason)

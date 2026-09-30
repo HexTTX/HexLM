@@ -34,10 +34,20 @@ const (
 type Status int32
 
 const (
-	Status_STATUS_SUCCESS             Status = 0
-	Status_STATUS_MAGIC_MISMATCH      Status = 1
-	Status_STATUS_VER_UNSUPPORTED     Status = 2
-	Status_STATUS_SIZE_EXCEEDED       Status = 3
+	Status_STATUS_SUCCESS         Status = 0
+	Status_STATUS_MAGIC_MISMATCH  Status = 1
+	Status_STATUS_VER_UNSUPPORTED Status = 2
+	Status_STATUS_SIZE_EXCEEDED   Status = 3
+	// STATUS_FRAME_MALFORMED is an illegal flag byte, COMP on a bootstrap frame, or a payload that
+	// does not parse or misses a required field.
+	Status_STATUS_FRAME_MALFORMED Status = 4
+	// STATUS_CLOCK_SKEW is a timestamp outside the time window.
+	Status_STATUS_CLOCK_SKEW Status = 5
+	// STATUS_VERIFY_FAILED is a failed signature or decryption; one code, so the sender cannot tell
+	// which step failed.
+	Status_STATUS_VERIFY_FAILED Status = 6
+	// STATUS_REPLAYED is a request the replay check has already seen.
+	Status_STATUS_REPLAYED            Status = 7
 	Status_STATUS_VERSION_REVOKED     Status = 20
 	Status_STATUS_TENANT_GATE_CLOSED  Status = 21
 	Status_STATUS_SESSION_EXPIRED     Status = 22
@@ -90,6 +100,10 @@ var (
 		1:   "STATUS_MAGIC_MISMATCH",
 		2:   "STATUS_VER_UNSUPPORTED",
 		3:   "STATUS_SIZE_EXCEEDED",
+		4:   "STATUS_FRAME_MALFORMED",
+		5:   "STATUS_CLOCK_SKEW",
+		6:   "STATUS_VERIFY_FAILED",
+		7:   "STATUS_REPLAYED",
 		20:  "STATUS_VERSION_REVOKED",
 		21:  "STATUS_TENANT_GATE_CLOSED",
 		22:  "STATUS_SESSION_EXPIRED",
@@ -138,6 +152,10 @@ var (
 		"STATUS_MAGIC_MISMATCH":          1,
 		"STATUS_VER_UNSUPPORTED":         2,
 		"STATUS_SIZE_EXCEEDED":           3,
+		"STATUS_FRAME_MALFORMED":         4,
+		"STATUS_CLOCK_SKEW":              5,
+		"STATUS_VERIFY_FAILED":           6,
+		"STATUS_REPLAYED":                7,
 		"STATUS_VERSION_REVOKED":         20,
 		"STATUS_TENANT_GATE_CLOSED":      21,
 		"STATUS_SESSION_EXPIRED":         22,
@@ -1732,13 +1750,16 @@ const file_hexlm_term_v1_term_proto_rawDesc = "" +
 	"\x05nonce\x18\t \x01(\tR\x05nonce\x12%\n" +
 	"\x0ecode_challenge\x18\n" +
 	" \x01(\tR\rcodeChallenge\x12#\n" +
-	"\ragreement_url\x18\v \x01(\tR\fagreementUrl*\xaa\n" +
-	"\n" +
+	"\ragreement_url\x18\v \x01(\tR\fagreementUrl*\x8c\v\n" +
 	"\x06Status\x12\x12\n" +
 	"\x0eSTATUS_SUCCESS\x10\x00\x12\x19\n" +
 	"\x15STATUS_MAGIC_MISMATCH\x10\x01\x12\x1a\n" +
 	"\x16STATUS_VER_UNSUPPORTED\x10\x02\x12\x18\n" +
 	"\x14STATUS_SIZE_EXCEEDED\x10\x03\x12\x1a\n" +
+	"\x16STATUS_FRAME_MALFORMED\x10\x04\x12\x15\n" +
+	"\x11STATUS_CLOCK_SKEW\x10\x05\x12\x18\n" +
+	"\x14STATUS_VERIFY_FAILED\x10\x06\x12\x13\n" +
+	"\x0fSTATUS_REPLAYED\x10\a\x12\x1a\n" +
 	"\x16STATUS_VERSION_REVOKED\x10\x14\x12\x1d\n" +
 	"\x19STATUS_TENANT_GATE_CLOSED\x10\x15\x12\x1a\n" +
 	"\x16STATUS_SESSION_EXPIRED\x10\x16\x12\x1e\n" +

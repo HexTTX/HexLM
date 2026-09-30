@@ -6,6 +6,7 @@ import (
 	"hexlm/database/models"
 	"hexlm/internal/kit"
 	"hexlm/internal/services"
+	"hexlm/internal/termsession"
 
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
@@ -136,7 +137,7 @@ func TestHoldAndReleaseUserUseEnforcementRecords(t *testing.T) {
 	profile, err := services.NewEndUserAdminService(db).Profile("line-1", f.store, held.Hold.OccurredAt)
 	require.NoError(t, err)
 	require.True(t, profile.Held)
-	requireSessionEnded(t, sessionStore, "session-store")
+	requireSessionEnded(t, sessionStore, "session-store", termsession.EndHeld)
 
 	var released releaseUserResult
 	decodeMCPResult(t, callMCPTool(t, releaseUserTool(), owner, `{"user_id":"`+f.store+`"}`), &released)

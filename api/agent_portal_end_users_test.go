@@ -8,6 +8,7 @@ import (
 
 	"hexlm/database/models"
 	"hexlm/internal/kit"
+	"hexlm/internal/termsession"
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
@@ -172,7 +173,7 @@ func TestAgentEndUserWritesNeedTheOwnersGrant(t *testing.T) {
 	var dogCredential models.Credential
 	require.NoError(t, env.db.Where("end_user_id = ?", env.dog).Take(&dogCredential).Error)
 	require.Nil(t, dogCredential.DogID)
-	requireSessionEnded(t, sessionStore, "agent-dog-session") // a lost dog ends its sessions
+	requireSessionEnded(t, sessionStore, "agent-dog-session", termsession.EndDisconnected) // a lost dog ends its sessions
 	require.Equal(t, http.StatusConflict, lostDog(env.dog).Code, "the dog is already gone")
 
 	var logs []models.OperationLog

@@ -34,26 +34,28 @@ import (
 
 // Config 应用配置
 type Config struct {
-	Server          ServerConfig          `yaml:"server"`
-	Database        DatabaseConfig        `yaml:"database"`
-	Redis           RedisConfig           `yaml:"redis"`
-	MemoryCache     MemoryCacheConfig     `yaml:"memory_cache"`
-	JWT             JWTConfig             `yaml:"jwt"`
-	RateLimit       RateLimitConfig       `yaml:"rate_limit"`
-	Logging         LoggingConfig         `yaml:"logging"`
-	AuditLog        AuditLogConfig        `yaml:"audit_log"`
-	CORS            CORSConfig            `yaml:"cors"`
-	CSRF            CSRFConfig            `yaml:"csrf"`
-	Security        SecurityConfig        `yaml:"security_headers"`
-	Preflight       PreflightConfig       `yaml:"security_preflight"`
-	App             AppConfig             `yaml:"app"`
-	Password        PasswordConfig        `yaml:"password"`
-	Admin           AdminConfig           `yaml:"admin"` // 管理员初始配置
-	CardIssue       CardIssueConfig       `yaml:"card_issue"`
-	StorePayment    StorePaymentConfig    `yaml:"store_payment"`
-	TerminalSession TerminalSessionConfig `yaml:"terminal_session"`
-	Alert           AlertConfig           `yaml:"alert"` // 运维告警通道
-	Queue           QueueConfig           `yaml:"queue"` // 任务队列配置
+	Server           ServerConfig           `yaml:"server"`
+	Database         DatabaseConfig         `yaml:"database"`
+	Redis            RedisConfig            `yaml:"redis"`
+	MemoryCache      MemoryCacheConfig      `yaml:"memory_cache"`
+	JWT              JWTConfig              `yaml:"jwt"`
+	RateLimit        RateLimitConfig        `yaml:"rate_limit"`
+	Logging          LoggingConfig          `yaml:"logging"`
+	AuditLog         AuditLogConfig         `yaml:"audit_log"`
+	CORS             CORSConfig             `yaml:"cors"`
+	CSRF             CSRFConfig             `yaml:"csrf"`
+	Security         SecurityConfig         `yaml:"security_headers"`
+	Preflight        PreflightConfig        `yaml:"security_preflight"`
+	App              AppConfig              `yaml:"app"`
+	Password         PasswordConfig         `yaml:"password"`
+	Admin            AdminConfig            `yaml:"admin"` // 管理员初始配置
+	CardIssue        CardIssueConfig        `yaml:"card_issue"`
+	StorePayment     StorePaymentConfig     `yaml:"store_payment"`
+	TerminalSession  TerminalSessionConfig  `yaml:"terminal_session"`
+	TerminalProtocol TerminalProtocolConfig `yaml:"terminal_protocol"`
+	Risk             RiskConfig             `yaml:"risk"`
+	Alert            AlertConfig            `yaml:"alert"` // 运维告警通道
+	Queue            QueueConfig            `yaml:"queue"` // 任务队列配置
 }
 
 // QueueConfig 任务队列配置
@@ -885,6 +887,18 @@ func DefaultConfig() *Config {
 			ReissueTTL:        DefaultTerminalReissueTTLSeconds,
 			TTLJitterPercent:  DefaultTerminalTTLJitterPercent,
 		},
+		TerminalProtocol: TerminalProtocolConfig{
+			SourcePerMinute:     DefaultTerminalRatePerMinute,
+			SourceBurst:         DefaultTerminalRateBurst,
+			SessionPerMinute:    DefaultTerminalRatePerMinute,
+			SessionBurst:        DefaultTerminalRateBurst,
+			SessionPerMinuteMax: DefaultTerminalSessionRateMax,
+			TimeWindowSeconds:   DefaultTerminalTimeWindowSeconds,
+			DedupeTTLSeconds:    DefaultTerminalDedupeTTLSeconds,
+			SizeCapBytes:        DefaultTerminalSizeCapBytes,
+			UnzipCapBytes:       DefaultTerminalUnzipCapBytes,
+		},
+		Risk:  RiskConfig{AnomalyStreak: DefaultRiskAnomalyStreak, SrcGateFactor: DefaultRiskSrcGateFactor},
 		Alert: AlertConfig{Enabled: false, WebhookURL: "", Source: "hexlm", DedupWindow: 900, SendTimeout: 5},
 		Queue: QueueConfig{Driver: "memory", Workers: 5, Size: 100},
 	}

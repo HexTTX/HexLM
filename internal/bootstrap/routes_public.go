@@ -46,7 +46,8 @@ const publicNotFoundMessage = "Not found"
 
 // reservedPublicPathPrefixes never fall back to the admin SPA. "/client" and "/public" belonged to
 // the retired terminal API; keeping them reserved gives old clients a JSON 404 instead of HTML.
-var reservedPublicPathPrefixes = []string{"/api", "/auth", "/client", "/public", "/assets", "/downloads"}
+// "/term" is the terminal protocol, which only takes POST.
+var reservedPublicPathPrefixes = []string{"/api", "/auth", "/client", "/public", "/term", "/assets", "/downloads"}
 
 // SetEmbeddedFrontendFS sets the optional frontend asset filesystem embedded by the root server binary.
 func SetEmbeddedFrontendFS(fsys fs.FS) {

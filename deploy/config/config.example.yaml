@@ -153,6 +153,28 @@ terminal_session:
     reissue_ttl: 2592000
     # 会话、设备链与绝对上限到期时刻的随机偏移上限（百分比），避免冷启动后集中到期
     ttl_jitter_percent: 10
+# 终端帧校验管线；各项缺省或越界取默认值
+terminal_protocol:
+    # 每个来源地址的令牌桶（验签之前）：每分钟补多少、最多攒多少
+    source_per_minute: 60
+    source_burst: 60
+    # 每个会话日常请求的令牌桶（心跳不计）；软件线可另配速率，但不能超过 session_per_minute_max
+    session_per_minute: 60
+    session_burst: 60
+    session_per_minute_max: 600
+    # 请求时间戳与服务端时钟最多差多少秒（前后各算）
+    time_window_seconds: 300
+    # 序号去重条目留多久（秒）；不得短于时间窗，短于两倍时间窗会告警
+    dedupe_ttl_seconds: 600
+    # 请求帧上限与解压后明文上限（字节）
+    size_cap_bytes: 262144
+    unzip_cap_bytes: 1048576
+# 风控阈值
+risk:
+    # 协议失败连续多少次算异常；非正数取默认
+    anomaly_streak: 5
+    # 来源倍数：同一来源一分钟内失败满 anomaly_streak 乘它次，丢弃该来源 5 分钟
+    src_gate_factor: 4
 # 首次安装时通过安装向导设置管理员账号
 # 此处配置仅用于首次初始化，安装后请删除
 admin:

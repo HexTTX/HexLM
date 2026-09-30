@@ -254,7 +254,7 @@ func TestSessionServiceDisconnectsOneDevice(t *testing.T) {
 	_, err = service.DisconnectSession("s1", now)
 	require.ErrorIs(t, err, termsession.ErrNotFound, "an ended session cannot be disconnected again")
 
-	count, err := service.KickUserSessions("alice", "line-a")
+	count, err := service.EndIdentitySessions("alice", "line-a", termsession.EndHeld)
 	require.NoError(t, err)
 	require.EqualValues(t, 1, count)
 }

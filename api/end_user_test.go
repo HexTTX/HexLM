@@ -11,6 +11,7 @@ import (
 	"hexlm/database/core"
 	"hexlm/database/models"
 	"hexlm/internal/kit"
+	"hexlm/internal/termsession"
 
 	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"
@@ -119,7 +120,7 @@ func TestEndUserAPIHoldsReleasesAndResetsPasswords(t *testing.T) {
 	sessionStore := seedTerminalSessions(t, models.Session{SessionID: "dave-session", AppID: "end-user-line", UserID: id, LastHeartbeatAt: time.Now()})
 
 	require.Equal(t, http.StatusOK, callEndUserAPI(t, HoldEndUser, http.MethodPost, "/hold", id, endUserTestOwner, nil).Code)
-	requireSessionEnded(t, sessionStore, "dave-session") // a hold ends the sessions on the spot
+	requireSessionEnded(t, sessionStore, "dave-session", termsession.EndHeld) // a hold ends the sessions on the spot
 	listed := decodeJSONBody(t, callEndUserAPI(t, GetEndUsers, http.MethodGet, "/license/users?app_id=end-user-line&status=held", "", endUserTestOwner, nil))
 	require.EqualValues(t, 1, listed["total"])
 
