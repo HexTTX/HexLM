@@ -422,9 +422,9 @@ const toggleLoginMode = (item: Exclude<LoginModeAnimation, 'none'>) => {
     const label = LOGIN_MODE_LABELS[item];
     if (idx > -1) {
         const remaining = modes.filter(mode => mode !== item);
-        // Transition rule: hardware-key login is not enforced yet, so account or card must stay on.
-        if (!remaining.includes('account') && !remaining.includes('card')) {
-            toast.warning('过渡期内至少保留账密或卡密其中一种');
+        // A line serves at least one login mode.
+        if (remaining.length === 0) {
+            toast.warning('至少保留一种授权方式');
             loginModeWarning.value = item;
             setTimeout(() => loginModeWarning.value = '', 1000);
             return;

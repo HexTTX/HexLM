@@ -266,7 +266,7 @@ const profileRows = computed(() => {
         { label: '用户名', value: value.user_name || '—' },
         { label: '邮箱', value: value.email_masked || '—' },
         { label: '手机', value: value.phone_masked || '—' },
-        { label: '硬件狗', value: value.dog_id || '—', mono: Boolean(value.dog_id) },
+        { label: '硬件狗', value: value.dog_serial || '—', mono: Boolean(value.dog_serial) },
         { label: '登录口令', value: value.has_password ? '已设置' : '无' },
         { label: '所属企业', value: value.organization_id || '—' },
         { label: '等级', value: `${value.level}（积分 ${value.level_points}）` },

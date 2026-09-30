@@ -49,6 +49,13 @@ type Bootstrap struct {
 // NewFirstAuth builds a first authentication frame stamped with now. identity names the mode and
 // its fields; the inner nonce and the reply key are filled in here.
 func NewFirstAuth(version Version, identity *termv1.IdentityPlain, now time.Time) (*FirstAuth, error) {
+	return NewHardKeyAuth(version, identity, now, nil)
+}
+
+// NewHardKeyAuth builds a first authentication frame whose hardware key signs through signDog,
+// which is handed the message a dog signs: this frame's inner nonce, reply key and timestamp. A nil
+// signDog leaves the identity as given.
+func NewHardKeyAuth(version Version, identity *termv1.IdentityPlain, now time.Time, signDog func(message []byte) ([]byte, error)) (*FirstAuth, error) {
 	signPub, exchangePub, err := termcrypto.ParsePublicKey(version.PublicKey)
 	if err != nil {
 		return nil, err
@@ -61,6 +68,13 @@ func NewFirstAuth(version Version, identity *termv1.IdentityPlain, now time.Time
 	plain := proto.CloneOf(identity)
 	plain.InnerNonce = header.Nonce[:]
 	plain.ReplyPub = replyKey.PublicKey().Bytes()
+	if dog := plain.GetHardKey(); dog != nil && signDog != nil {
+		signature, err := signDog(termcrypto.DogSignedMessage(plain.InnerNonce, plain.ReplyPub, header.Timestamp))
+		if err != nil {
+			return nil, err
+		}
+		dog.DogSig = signature
+	}
 	raw, err := proto.Marshal(plain)
 	if err != nil {
 		return nil, err

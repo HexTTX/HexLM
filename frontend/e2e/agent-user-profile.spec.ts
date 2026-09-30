@@ -13,7 +13,7 @@ const account = endUserFixture({
   phone_masked: '138****0000', level: 3, held: true, entitlement: { coin_balance: 120, trial_grant: true },
 })
 const dog = endUserFixture({
-  id: 'agent-dog', mode: 'hardkey', user_name: null, email_masked: '', dog_id: 'DOG-7F3A-0001', state: 'expired',
+  id: 'agent-dog', mode: 'hardkey', user_name: null, email_masked: '', dog_serial: 'DOG-7F3A-0001', state: 'expired',
   last_seen_at: null, entitlement: { expires_at: null, active_tier: '' },
 })
 const profileOf = (user: ReturnType<typeof endUserFixture>, filled: boolean) => ({

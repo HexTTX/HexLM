@@ -6,7 +6,9 @@ package devseed
 
 import (
 	"context"
+	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -15,6 +17,7 @@ import (
 	"hexlm/database/models"
 	"hexlm/internal/kit"
 	"hexlm/internal/services"
+	"hexlm/internal/termcrypto"
 
 	"gorm.io/gorm"
 )
@@ -28,6 +31,19 @@ var (
 
 // DemoAgentUsername is the login of the sample agent.
 const DemoAgentUsername = "testagent"
+
+// DemoDogSeed is the Ed25519 seed of the sample hardware key with serial, so a test client can
+// sign as that dog: SHA-256 of "hexlm demo dog " and the serial. Sample data only.
+func DemoDogSeed(serial string) []byte {
+	sum := sha256.Sum256([]byte("hexlm demo dog " + serial))
+	return sum[:]
+}
+
+// DemoDogPublicKey is the public key of the sample dog with serial, as the owner would register it.
+func DemoDogPublicKey(serial string) string {
+	public, _ := ed25519.NewKeyFromSeed(DemoDogSeed(serial)).Public().(ed25519.PublicKey)
+	return hex.EncodeToString(public)
+}
 
 const day = 24 * time.Hour
 
@@ -412,13 +428,16 @@ func (s *seeder) seedTimeLine(l *line, agentCards []string) error {
 		return err
 	}
 	dogs := []struct {
-		name, dog, code string
+		name, serial, code string
 	}{
 		{"dog-1", "HK-3A7F-0001", yearCard},
 		{"dog-2", "HK-3A7F-0002", agentCards[1]},
 	}
 	for _, dog := range dogs {
-		identity, err := s.createIdentity(services.CreateEndUserInput{AppID: appID, Mode: models.EndUserModeHardKey, DogID: dog.dog, Now: s.now})
+		identity, err := s.createIdentity(services.CreateEndUserInput{
+			AppID: appID, Mode: models.EndUserModeHardKey,
+			DogSerial: dog.serial, DogID: DemoDogPublicKey(dog.serial), DogKeyVer: termcrypto.DogKeyEd25519, Now: s.now,
+		})
 		if err != nil {
 			return err
 		}

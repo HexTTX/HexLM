@@ -5,7 +5,7 @@ const now = Date.now()
 const iso = (offsetMs: number) => new Date(now + offsetMs).toISOString()
 const session = (overrides: Record<string, unknown>) => ({
   id: 's-1', app_id: 'e2e-app',
-  user: { id: 'eu-1', mode: 'account', user_name: 'lin_xiao', email_masked: '', phone_masked: '', dog_id: null },
+  user: { id: 'eu-1', mode: 'account', user_name: 'lin_xiao', email_masked: '', phone_masked: '', dog_serial: null },
   version_id: 'vr-8kQm-2xTz', version_number: '1.2.0', device_id: 'dev-1', device_info: 'Windows 11 专业版',
   ip: '203.0.113.7', location: '上海', carrier: '电信', status: 'online',
   last_heartbeat_at: iso(-30_000), expires_at: iso(330_000), created_at: iso(-3_600_000),
@@ -62,7 +62,7 @@ test('keeps session monitor text on one line at phone width', async ({ page }) =
   await wrapped(page, 'empty')
 
   items = [session({}), session({
-    id: 's-2', user: { id: 'eu-2', mode: 'onecard', user_name: null, email_masked: '', phone_masked: '', dog_id: null },
+    id: 's-2', user: { id: 'eu-2', mode: 'onecard', user_name: null, email_masked: '', phone_masked: '', dog_serial: null },
     device_info: '', version_number: '', status: 'lost', last_heartbeat_at: iso(-300_000), expires_at: iso(60_000),
   })]
   await page.reload()
@@ -79,7 +79,7 @@ test('keeps session monitor text on one line at phone width', async ({ page }) =
 // with or without a device, a version name or a place.
 test('lines the table rows up under the column heads', async ({ page }) => {
   items = [session({}), session({
-    id: 's-2', user: { id: 'eu-2', mode: 'onecard', user_name: null, email_masked: '', phone_masked: '', dog_id: null },
+    id: 's-2', user: { id: 'eu-2', mode: 'onecard', user_name: null, email_masked: '', phone_masked: '', dog_serial: null },
     device_info: '', version_number: '', location: '', carrier: '', status: 'lost', last_heartbeat_at: iso(-300_000), expires_at: iso(60_000),
   })]
   await setup(page)

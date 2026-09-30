@@ -86,7 +86,7 @@ const cards: CardBatchCard[] = [
     expires_at: '2026-12-27T00:00:00Z',
     redeemed_at: '2026-09-28T00:00:00Z',
     revoked_at: null,
-    redeemed_by: { id: 'user-1', mode: 'account', user_name: 'alice', email_masked: 'a***@example.com', phone_masked: '', dog_id: null }
+    redeemed_by: { id: 'user-1', mode: 'account', user_name: 'alice', email_masked: 'a***@example.com', phone_masked: '', dog_serial: null }
   },
   { id: 'card-3', index: 3, state: 'revoked', expires_at: '2026-12-27T00:00:00Z', redeemed_at: null, revoked_at: '2026-09-28T01:00:00Z', redeemed_by: null }
 ]

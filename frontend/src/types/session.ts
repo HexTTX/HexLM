@@ -13,7 +13,7 @@ export const SESSION_STATUS_CLASSES: Record<SessionStatus, string> = {
     lost: 'bg-warning/10 text-warning',
 };
 
-export type SessionIdentity = Pick<EndUserListItem, 'id' | 'mode' | 'user_name' | 'email_masked' | 'phone_masked' | 'dog_id'>;
+export type SessionIdentity = Pick<EndUserListItem, 'id' | 'mode' | 'user_name' | 'email_masked' | 'phone_masked' | 'dog_serial'>;
 
 /** One row of the session monitor: one session, that is one device of an identity. */
 export interface AdminSession {

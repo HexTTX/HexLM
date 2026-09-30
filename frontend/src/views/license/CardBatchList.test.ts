@@ -634,7 +634,7 @@ describe('CardBatchList', () => {
       data: {
         card: {
           id: 'card-1', index: 1, state: 'redeemed', expires_at: '2026-10-05T00:00:00Z', redeemed_at: '2026-09-20T00:00:00Z', revoked_at: null,
-          redeemed_by: { id: 'user-1', mode: 'account', user_name: 'alice', email_masked: '', phone_masked: '', dog_id: null }
+          redeemed_by: { id: 'user-1', mode: 'account', user_name: 'alice', email_masked: '', phone_masked: '', dog_serial: null }
         },
         batch: batches[0]
       }
@@ -693,7 +693,7 @@ describe('CardBatchList', () => {
         if (url === '/agent/license/cards/agent-trial/cards') {
           return { data: { items: [
             { id: 'card-1', index: 1, state: 'redeemed', expires_at: '2026-10-05T00:00:00Z', redeemed_at: '2026-09-20T00:00:00Z', revoked_at: null,
-              redeemed_by: { id: 'user-1', mode: 'account', user_name: 'alice', email_masked: '', phone_masked: '', dog_id: null } },
+              redeemed_by: { id: 'user-1', mode: 'account', user_name: 'alice', email_masked: '', phone_masked: '', dog_serial: null } },
             { id: 'card-2', index: 2, state: 'unused', expires_at: '2026-10-05T00:00:00Z', redeemed_at: null, revoked_at: null, redeemed_by: null },
           ].filter(card => !config?.params?.state || card.state === config.params.state) } }
         }

@@ -81,7 +81,7 @@ function session(overrides: Partial<AdminSession>): AdminSession {
   return {
     id: 's-1',
     app_id: 'app-1',
-    user: { id: 'eu-1', mode: 'account', user_name: 'lin_xiao', email_masked: '', phone_masked: '', dog_id: null },
+    user: { id: 'eu-1', mode: 'account', user_name: 'lin_xiao', email_masked: '', phone_masked: '', dog_serial: null },
     version_id: 'vr-aaaa-1111',
     version_number: '1.2.0',
     device_id: 'dev-1',
@@ -101,7 +101,7 @@ const sessions: AdminSession[] = [
   session({}),
   session({
     id: 's-2',
-    user: { id: 'eu-2', mode: 'onecard', user_name: null, email_masked: '', phone_masked: '', dog_id: null },
+    user: { id: 'eu-2', mode: 'onecard', user_name: null, email_masked: '', phone_masked: '', dog_serial: null },
     device_info: '',
     version_number: '',
     version_id: 'vr-gone-0000',

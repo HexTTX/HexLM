@@ -32,6 +32,7 @@ const bootClaimTTL = 30 * time.Second
 const (
 	loginModeAccount = "account"
 	loginModeCard    = "card"
+	loginModeHardKey = "hardkey"
 )
 
 // firstAuth answers first authentication frames: version check, the cap before decryption,
@@ -135,10 +136,12 @@ func (f firstAuth) Boot(ctx context.Context, req *termserver.BootRequest) termse
 		return a.account(mode.Account)
 	case *termv1.IdentityPlain_OneCard:
 		return a.oneCard(mode.OneCard)
+	case *termv1.IdentityPlain_HardKey:
+		return a.hardKey(mode.HardKey)
 	case nil:
 		return reject(termv1.Status_STATUS_FRAME_MALFORMED)
 	default:
-		// Hardware keys and third-party sign-in are not served yet.
+		// Third-party sign-in is not served yet.
 		return reject(termv1.Status_STATUS_INTERNAL_ERROR)
 	}
 }
@@ -344,6 +347,50 @@ func (a *attempt) oneCard(identity *termv1.OneCardIdentity) termserver.Outcome {
 	return a.issue(found, deviceID)
 }
 
+// hardKey signs a hardware key in. The dog must be registered on the line, report the key version
+// it was registered with, and sign the inner nonce, the reply key and the frame's timestamp; every
+// failure answers 33, like a wrong password. A copied dog ID without the private key signs nothing,
+// and a caught signature is bound to a reply key the thief cannot open envelopes for.
+func (a *attempt) hardKey(identity *termv1.HardKeyIdentity) termserver.Outcome {
+	dogID := strings.ToLower(strings.TrimSpace(identity.GetDogId()))
+	keyVer := strings.ToLower(strings.TrimSpace(identity.GetDogKeyVer()))
+	if dogID == "" || keyVer == "" || len(identity.GetDogSig()) == 0 {
+		return reject(termv1.Status_STATUS_FRAME_MALFORMED)
+	}
+	a.log.LoginMethod = "hardkey"
+	if !lineAllows(a.app, loginModeHardKey) {
+		return a.fail(reject(termv1.Status_STATUS_AUTH_FAILED), "mode_closed")
+	}
+	release, ok := a.f.admission.lookup.enter()
+	if !ok {
+		return retryAt(termv1.Status_STATUS_BOOTSTRAP_ADMIT_FULL, a.f.admission.retryAt(a.now, false))
+	}
+	defer release()
+
+	found, err := services.NewIdentityService(a.f.opts.DB).WithContext(a.ctx).FindByDogID(a.app.AppID, dogID)
+	if errors.Is(err, services.ErrEndUserNotFound) {
+		return a.fail(reject(termv1.Status_STATUS_AUTH_FAILED), "unknown_dog")
+	}
+	if err != nil {
+		return internalError("first authentication could not look a dog up", err)
+	}
+	a.log.UserID = found.EndUser.EndUserID
+	if found.Credential.DogSerial != nil {
+		a.log.Username = truncate(*found.Credential.DogSerial, 50)
+	}
+	stored := ""
+	if found.Credential.DogKeyVer != nil {
+		stored = *found.Credential.DogKeyVer
+	}
+	message := termcrypto.DogSignedMessage(a.plain.GetInnerNonce(), a.plain.GetReplyPub(), a.req.Request.Header.Timestamp)
+	// The stored version picks the check: letting the caller pick would let it pick the lock.
+	if found.EndUser.Mode != models.EndUserModeHardKey || keyVer != stored ||
+		!termcrypto.VerifyDogSignature(stored, dogID, message, identity.GetDogSig()) {
+		return a.fail(reject(termv1.Status_STATUS_AUTH_FAILED), "dog_signature")
+	}
+	return a.issue(found, dogID)
+}
+
 // issue runs the checks that follow a proven credential and opens the chain and the session.
 func (a *attempt) issue(identity *services.Identity, deviceID string) termserver.Outcome {
 	endUserID := identity.EndUser.EndUserID
@@ -376,8 +423,9 @@ func (a *attempt) issue(identity *services.Identity, deviceID string) termserver
 		return internalError("first authentication could not record its nonce", err)
 	}
 
+	// A dog is the device: its one chain follows it from machine to machine, so no quota applies.
 	quota := 0
-	if identity.Credential.OrganizationID == nil {
+	if identity.Credential.OrganizationID == nil && identity.EndUser.Mode != models.EndUserModeHardKey {
 		quota = a.app.DeviceQuota + rights.DeviceBonus
 	}
 	switching, outcome := a.switchRequest(quota, rights)

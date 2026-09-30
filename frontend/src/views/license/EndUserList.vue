@@ -28,6 +28,7 @@ import { getErrorMessage } from '@/utils/errors';
 import EndUserActions, { type EndUserAction } from './components/EndUserActions.vue';
 import EndUserCreateDialog, { type EndUserCreatePayload } from './components/EndUserCreateDialog.vue';
 import EndUserDetailDialog from './components/EndUserDetailDialog.vue';
+import EndUserDogEnrollDialog from './components/EndUserDogEnrollDialog.vue';
 import EndUserListToolbar from './components/EndUserListToolbar.vue';
 import EndUserRowItem from './components/EndUserRowItem.vue';
 import UserHelpDialog from './components/UserHelpDialog.vue';
@@ -36,7 +37,7 @@ import { useEndUserPortal } from './components/endUserPortal';
 const PAGE_SIZE = 20;
 
 const HELP_PAGES = [
-    '【用户档案】\n• 这里列出当前软件线上的全部终端用户：账号、卡密、硬件狗、第三方四种登录方式\n• 卡密用户与硬件狗用户在第一次登录时自动建出来，这里只能新建账号\n• 邮箱与手机在后台只显示打码值，库里存的是密文与摘要，所以只能按完整值查找',
+    '【用户档案】\n• 这里列出当前软件线上的全部终端用户：账号、卡密、硬件狗、第三方四种登录方式\n• 卡密用户第一次登录时自动建出来；硬件狗要先在这里登记，账号也在这里新建\n• 邮箱与手机在后台只显示打码值，库里存的是密文与摘要，所以只能按完整值查找',
     '【人工冻结与暂停计时】\n• 人工冻结：会长手动停用一个人，他的所有请求都会被拒绝，在线会话立即下线，直到解冻\n• 暂停计时：用户自己用了冻结卡，这段时间时长不走、到期时间顺延，计时的功能暂时不可用',
     '【送时长与送币】\n• 用户档案不再直接改余额\n• 要给用户送时长或币，到卡密管理发一张试用卡，让用户在客户端兑换；试用卡计入这条线的试用卡上限',
 ];
@@ -60,12 +61,19 @@ const searchField = ref<EndUserSearchField>('user_name');
 const keyword = ref('');
 
 const createOpen = ref(false);
+const dogEnrollOpen = ref(false);
 const isCreating = ref(false);
 const created = ref<{ name: string; password: string } | null>(null);
 const helpIndex = ref<number | null>(null);
 const actions = ref<InstanceType<typeof EndUserActions> | null>(null);
 
 const totalPages = computed(() => Math.max(1, Math.ceil(total.value / PAGE_SIZE)));
+// Unknown when the line list carries no login modes; the dialog then says nothing about it. The
+// lines are read directly: the store's currentApp resets the selection when the list is empty.
+const lineServesDogs = computed(() => {
+    const modes = appStore.apps.find(app => app.app_id === appStore.currentAppId)?.login_mode;
+    return modes === undefined ? undefined : modes.split(',').map(mode => mode.trim()).includes('hardkey');
+});
 const filtered = computed(() => statusFilter.value !== 'all' || modeFilter.value !== 'all' || keyword.value.trim() !== '');
 
 // Only the owner's console prefetches the first page; the agent portal reads its own API.
@@ -206,6 +214,7 @@ async function createAccount(payload: EndUserCreatePayload) {
             :is-refreshing="isRefreshing"
             :can-create="portal.create"
             @create="createOpen = true"
+            @enroll-dogs="dogEnrollOpen = true"
             @refresh="refreshUsers"
             @help="helpIndex = 0"
         />
@@ -283,6 +292,14 @@ async function createAccount(payload: EndUserCreatePayload) {
         @update:open="createOpen = $event"
         @submit="createAccount"
         @close-result="created = null"
+    />
+
+    <EndUserDogEnrollDialog
+        v-if="portal.create"
+        v-model:open="dogEnrollOpen"
+        :app-id="appStore.currentAppId"
+        :line-serves-dogs="lineServesDogs"
+        @enrolled="loadUsers(true)"
     />
 
     <UserHelpDialog

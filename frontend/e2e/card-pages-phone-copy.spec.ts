@@ -3,7 +3,7 @@ import { mockAuthenticatedAdminSession } from './helpers/auth'
 import { cardBatchFixture } from './helpers/card-batch-fixtures'
 
 const batch = cardBatchFixture({ id: 'b-1', order_no: 'ORD20260928AB12CD', source: 'trial_issue', kind: 'trial', product_name: '试用卡 Days', grant: { kind: 'time', tier: 'Days', minutes: 1440, permanent: false, coins: 0 }, handler_kind: 'operator', handler_name: 'admin', remark: '补偿华东节点停服两天', counts: { total: 60, unused: 57, redeemed: 1, expired: 1, revoked: 1 } })
-const redeemed = { id: 'c2', index: 2, state: 'redeemed', expires_at: '2026-10-05T00:00:00Z', redeemed_at: '2026-09-28T08:00:00Z', revoked_at: null, redeemed_by: { id: 'u1', mode: 'account', user_name: 'alpha_player', email_masked: '', phone_masked: '', dog_id: null } }
+const redeemed = { id: 'c2', index: 2, state: 'redeemed', expires_at: '2026-10-05T00:00:00Z', redeemed_at: '2026-09-28T08:00:00Z', revoked_at: null, redeemed_by: { id: 'u1', mode: 'account', user_name: 'alpha_player', email_masked: '', phone_masked: '', dog_serial: null } }
 const cards = Array.from({ length: 60 }, (_, i) => i === 1 ? redeemed : { id: 'c' + i, index: i + 1, state: i === 2 ? 'expired' : i === 3 ? 'revoked' : 'unused', expires_at: '2026-10-05T00:00:00Z', redeemed_at: null, revoked_at: i === 3 ? '2026-09-28T09:00:00Z' : null, redeemed_by: null })
 let allowance: unknown = { live: 3, cap: 200, remaining: 197, grant_kind: 'time', redeem_ttl_days: 7 }
 let allowanceStatus = 200

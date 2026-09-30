@@ -40,7 +40,7 @@ func (EndUser) TableName() string {
 // sealed with the storage key while their digests carry the uniqueness.
 type Credential struct {
 	CredentialID string    `gorm:"primaryKey;size:36;column:credential_id" json:"credential_id"`
-	AppID        string    `gorm:"size:36;not null;uniqueIndex:idx_credentials_app_user_name;uniqueIndex:idx_credentials_app_card;uniqueIndex:idx_credentials_app_dog;uniqueIndex:idx_credentials_app_email;uniqueIndex:idx_credentials_app_phone;column:app_id" json:"app_id"`
+	AppID        string    `gorm:"size:36;not null;uniqueIndex:idx_credentials_app_user_name;uniqueIndex:idx_credentials_app_card;uniqueIndex:idx_credentials_app_dog;uniqueIndex:idx_credentials_app_dog_serial;uniqueIndex:idx_credentials_app_email;uniqueIndex:idx_credentials_app_phone;column:app_id" json:"app_id"`
 	EndUserID    string    `gorm:"size:36;not null;uniqueIndex:idx_credentials_end_user;column:end_user_id" json:"end_user_id"`
 	CreatedAt    time.Time `gorm:"not null;column:created_at" json:"created_at"`
 	UpdatedAt    time.Time `gorm:"not null;column:updated_at" json:"updated_at"`
@@ -48,9 +48,15 @@ type Credential struct {
 	UserName     *string `gorm:"size:64;uniqueIndex:idx_credentials_app_user_name;column:user_name" json:"user_name,omitempty"`
 	PasswordHash *string `gorm:"size:255;column:password_hash" json:"-"`
 	CardNumber   *string `gorm:"size:64;uniqueIndex:idx_credentials_app_card;column:card_number" json:"-"`
-	// The public key of the dog's non-exportable private key, not its printed serial.
-	DogID    *string `gorm:"size:255;uniqueIndex:idx_credentials_app_dog;column:dog_id" json:"dog_id,omitempty"`
-	DeviceID *string `gorm:"size:128;column:device_id" json:"device_id,omitempty"`
+	// The public key of the dog's non-exportable private key, not its printed serial: lowercase hex
+	// in the fixed encoding of DogKeyVer.
+	DogID *string `gorm:"size:255;uniqueIndex:idx_credentials_app_dog;column:dog_id" json:"dog_id,omitempty"`
+	// DogSerial is the serial printed on the dog, which the console shows and searches by. It is no
+	// credential: only the dog's private key signs in.
+	DogSerial *string `gorm:"size:64;uniqueIndex:idx_credentials_app_dog_serial;column:dog_serial" json:"dog_serial,omitempty"`
+	// DogKeyVer names the algorithm the dog signs with: ed25519, p256 or sm2.
+	DogKeyVer *string `gorm:"size:16;column:dog_key_ver" json:"dog_key_ver,omitempty"`
+	DeviceID  *string `gorm:"size:128;column:device_id" json:"device_id,omitempty"`
 	// Set only when the identity belongs to an enterprise (FloatIn).
 	OrganizationID *string `gorm:"size:36;index:idx_credentials_organization;column:organization_id" json:"organization_id,omitempty"`
 

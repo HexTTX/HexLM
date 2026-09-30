@@ -36,7 +36,7 @@ async function mockApi(page: Page) {
       '/api/v1/license/cards/e2e-batch/cards': { items: [
         {
           id: 'card-1', index: 1, state: 'redeemed', expires_at: '2026-12-27T00:00:00Z', redeemed_at: '2026-09-10T00:00:00Z', revoked_at: null,
-          redeemed_by: { id: 'e2e-user', mode: 'account', user_name: 'E2E Url User', email_masked: '', phone_masked: '', dog_id: null },
+          redeemed_by: { id: 'e2e-user', mode: 'account', user_name: 'E2E Url User', email_masked: '', phone_masked: '', dog_serial: null },
         },
       ] },
     }

@@ -8,7 +8,7 @@ import { endUserFixture } from './helpers/end-user-fixtures'
 // leads back to it.
 const batch = cardBatchFixture({ id: 'e2e-batch', order_no: 'ORD-E2E-URL-0001', counts: { total: 120, unused: 118, redeemed: 1, revoked: 1 } })
 const other = cardBatchFixture({ id: 'e2e-other', order_no: 'ORD-E2E-OTHER-0001' })
-const redeemer = { id: 'e2e-user', mode: 'account', user_name: 'E2E Url User', email_masked: '', phone_masked: '', dog_id: null }
+const redeemer = { id: 'e2e-user', mode: 'account', user_name: 'E2E Url User', email_masked: '', phone_masked: '', dog_serial: null }
 const cards = Array.from({ length: 120 }, (_, index) => ({
   id: `card-${index + 1}`,
   index: index + 1,

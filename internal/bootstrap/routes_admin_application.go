@@ -70,6 +70,7 @@ func registerAdminApplicationRoutes(adminAPI *gin.RouterGroup) {
 	{
 		users.GET("", api.GetEndUsers)
 		users.POST("", middleware.GlobalRateLimitMiddleware(6*time.Second, 20), api.CreateEndUser)
+		users.POST("/dogs", middleware.GlobalRateLimitMiddleware(6*time.Second, 10), api.EnrollEndUserDogs)
 		users.GET("/:id", api.GetEndUser)
 		users.GET("/:id/redemptions", api.GetEndUserRedemptions)
 		users.GET("/:id/enforcements", api.GetEndUserEnforcements)

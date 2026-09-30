@@ -156,7 +156,6 @@ const (
 	appLoginModeUnknownMessage  = "授权方式只能是账密、卡密或硬件"
 	appLoginModeDuplicateMsg    = "授权方式不能重复"
 	appLoginModeEmptyMessage    = "至少选择一种授权方式"
-	appLoginModeTransitionMsg   = "过渡期内至少保留账密或卡密其中一种"
 	appGraceWindowSecondsColumn = "grace_window_seconds"
 )
 
@@ -482,13 +481,6 @@ func normalizeAppLoginMode(raw string) (string, string) {
 	}
 	if len(tokens) == 0 {
 		return "", appLoginModeEmptyMessage
-	}
-	// Hardware-key login is not in the client protocol yet, so a line must
-	// keep account or card login during the transition.
-	_, hasAccount := seen[appLoginModeAccount]
-	_, hasCard := seen[appLoginModeCard]
-	if !hasAccount && !hasCard {
-		return "", appLoginModeTransitionMsg
 	}
 	return strings.Join(tokens, ","), ""
 }

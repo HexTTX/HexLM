@@ -463,7 +463,7 @@ test('keeps end user columns aligned on wide desktop and folds them into a summa
           mode: 'hardkey',
           user_name: null,
           email_masked: '',
-          dog_id: 'E2E-DOG-0001',
+          dog_serial: 'E2E-DOG-0001',
           last_seen_at: null,
           state: 'expired',
           held: true,

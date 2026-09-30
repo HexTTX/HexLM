@@ -71,7 +71,7 @@ type EndUserListItem struct {
 	UserName    *string                `json:"user_name"`
 	EmailMasked string                 `json:"email_masked"`
 	PhoneMasked string                 `json:"phone_masked"`
-	DogID       *string                `json:"dog_id"`
+	DogSerial   *string                `json:"dog_serial"`
 	Level       int                    `json:"level"`
 	CreatedAt   time.Time              `json:"created_at"`
 	LastSeenAt  *time.Time             `json:"last_seen_at"`
@@ -83,6 +83,9 @@ type EndUserListItem struct {
 // EndUserProfile is the detail page's first tab: the row plus what only the detail shows.
 type EndUserProfile struct {
 	EndUserListItem
+	// DogID is the dog's public key and DogKeyVer its algorithm; the list shows the serial only.
+	DogID             *string                   `json:"dog_id"`
+	DogKeyVer         *string                   `json:"dog_key_ver"`
 	OrganizationID    *string                   `json:"organization_id"`
 	HasPassword       bool                      `json:"has_password"`
 	ContactVerifiedAt *time.Time                `json:"contact_verified_at"`
@@ -151,6 +154,8 @@ type EndUserExportCredential struct {
 	Email             string     `json:"email"`
 	Phone             string     `json:"phone"`
 	DogID             *string    `json:"dog_id"`
+	DogSerial         *string    `json:"dog_serial"`
+	DogKeyVer         *string    `json:"dog_key_ver"`
 	OrganizationID    *string    `json:"organization_id"`
 	HasPassword       bool       `json:"has_password"`
 	HasCard           bool       `json:"has_card"`
@@ -295,7 +300,8 @@ func applyEndUserSearch(query *gorm.DB, field, keyword string) (*gorm.DB, error)
 		}
 		return query.Where("credentials.card_number = ?", hash), nil
 	case EndUserSearchDog:
-		return query.Where("credentials.dog_id = ?", keyword), nil
+		// Serials are stored upper-cased, so a dog is found however its serial was typed.
+		return query.Where("credentials.dog_serial = ?", strings.ToUpper(strings.TrimSpace(keyword))), nil
 	case EndUserSearchID:
 		return query.Where("end_users.end_user_id = ?", keyword), nil
 	}
@@ -356,7 +362,7 @@ func endUserListItem(endUser models.EndUser, credential models.Credential, entit
 	return EndUserListItem{
 		ID: endUser.EndUserID, AppID: endUser.AppID, Mode: endUser.Mode,
 		UserName: credential.UserName, EmailMasked: maskedContact(kit.ContactEmail, credential.Email),
-		PhoneMasked: maskedContact(kit.ContactPhone, credential.Phone), DogID: credential.DogID,
+		PhoneMasked: maskedContact(kit.ContactPhone, credential.Phone), DogSerial: credential.DogSerial,
 		Level: endUser.Level, CreatedAt: endUser.CreatedAt, LastSeenAt: endUser.LastSeenAt,
 		State: endUserState(&entitlement, now), Held: held, Entitlement: entitlementView(entitlement),
 	}
@@ -441,6 +447,8 @@ func (s *EndUserAdminService) Profile(appID, endUserID string, now time.Time) (*
 	}
 	return &EndUserProfile{
 		EndUserListItem:   endUserListItem(identity.EndUser, credential, identity.Entitlement, hold != nil, now),
+		DogID:             credential.DogID,
+		DogKeyVer:         credential.DogKeyVer,
 		OrganizationID:    credential.OrganizationID,
 		HasPassword:       credential.PasswordHash != nil && *credential.PasswordHash != "",
 		ContactVerifiedAt: credential.ContactVerifiedAt,
@@ -599,7 +607,8 @@ func (s *EndUserAdminService) Export(appID, endUserID string, now time.Time) (*E
 		},
 		Credential: EndUserExportCredential{
 			UserName: credential.UserName, Email: openedContact(credential.Email), Phone: openedContact(credential.Phone),
-			DogID: credential.DogID, OrganizationID: credential.OrganizationID,
+			DogID: credential.DogID, DogSerial: credential.DogSerial, DogKeyVer: credential.DogKeyVer,
+			OrganizationID:    credential.OrganizationID,
 			HasPassword:       credential.PasswordHash != nil && *credential.PasswordHash != "",
 			HasCard:           credential.CardNumber != nil && *credential.CardNumber != "",
 			ContactVerifiedAt: credential.ContactVerifiedAt,

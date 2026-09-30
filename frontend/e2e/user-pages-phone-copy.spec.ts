@@ -5,7 +5,7 @@ import { endUserFixture } from './helpers/end-user-fixtures'
 // On phones every user profile page and dialog keeps its text on one line; long desktop wording gets a
 // shorter phone version instead of wrapping.
 const account = endUserFixture({ id: 'u-account-0001-2222-3333-444455556666', user_name: 'alpha_player', email_masked: 'a***@example.com', level: 3, entitlement: { coin_balance: 120 } })
-const dog = endUserFixture({ id: 'u-dog', mode: 'hardkey', user_name: null, email_masked: '', dog_id: 'DOG-7F3A-0001', held: true, state: 'expired', last_seen_at: null, entitlement: { expires_at: null, active_tier: '' } })
+const dog = endUserFixture({ id: 'u-dog', mode: 'hardkey', user_name: null, email_masked: '', dog_serial: 'DOG-7F3A-0001', held: true, state: 'expired', last_seen_at: null, entitlement: { expires_at: null, active_tier: '' } })
 const profile = { ...account, organization_id: null, has_password: true, contact_verified_at: null, level_points: 120, promo_opt_out: false, hold: null, active_edition_name: '专业版' }
 let listItems: unknown[] = [account, dog]
 
@@ -105,6 +105,14 @@ test('keeps user profile text on one line at phone width', async ({ page }) => {
   await page.getByTestId('end-user-create-result').waitFor()
   await expectNoWrap(page, 'create result')
   await page.getByRole('button', { name: '我已保存，关闭' }).click()
+
+  await page.getByTestId('end-user-mobile-dog-enroll-button').click()
+  await page.getByTestId('end-user-dog-enroll-dialog').waitFor()
+  await expectNoWrap(page, 'dog enrollment dialog')
+  await page.getByTestId('end-user-dog-enroll-tab-batch').click()
+  await page.getByTestId('end-user-dog-batch').waitFor()
+  await expectNoWrap(page, 'dog enrollment batch')
+  await page.keyboard.press('Escape')
 
   await rowAction(page, 0, 'reset-password')
   await page.getByTestId('end-user-reset-dialog').waitFor()

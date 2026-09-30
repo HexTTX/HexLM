@@ -11,6 +11,7 @@ import (
 	"hexlm/database/models"
 	"hexlm/internal/kit"
 	"hexlm/internal/services"
+	"hexlm/internal/termcrypto"
 	"hexlm/internal/termsession"
 
 	"github.com/gin-gonic/gin"
@@ -110,7 +111,7 @@ type createEndUserRequest struct {
 	Password string `json:"password" binding:"required"`
 }
 
-// CreateEndUser creates an account identity. Only accounts are created here: card, dog and
+// CreateEndUser creates an account identity. Dogs are registered with EnrollEndUserDogs; card and
 // third-party identities come into being when they first sign in.
 func CreateEndUser(c *gin.Context) {
 	var req createEndUserRequest
@@ -139,6 +140,84 @@ func CreateEndUser(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusCreated, profile)
+}
+
+// maxEnrollDogs bounds one batch of dogs, so a paste cannot hold the request open for long.
+const maxEnrollDogs = 200
+
+type enrollDogRequest struct {
+	Serial    string `json:"serial"`
+	KeyVer    string `json:"key_ver"`
+	PublicKey string `json:"public_key"`
+}
+
+type enrollDogsRequest struct {
+	AppID string             `json:"app_id" binding:"required"`
+	Dogs  []enrollDogRequest `json:"dogs"`
+}
+
+type enrolledDog struct {
+	Index  int    `json:"index"`
+	ID     string `json:"id"`
+	Serial string `json:"serial"`
+}
+
+type failedDog struct {
+	Index  int    `json:"index"`
+	Serial string `json:"serial"`
+	Reason string `json:"reason"`
+}
+
+// EnrollEndUserDogs registers hardware keys, one hardkey identity per dog. Dogs are independent:
+// the answer lists the ones registered and, with a reason each, the ones that were not.
+func EnrollEndUserDogs(c *gin.Context) {
+	var req enrollDogsRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": endUserInputError})
+		return
+	}
+	if len(req.Dogs) == 0 || len(req.Dogs) > maxEnrollDogs {
+		c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("一次登记 1 到 %d 只硬件狗", maxEnrollDogs)})
+		return
+	}
+	if !verifyAppOwnershipByAppID(c, req.AppID) {
+		c.JSON(http.StatusForbidden, gin.H{"error": endUserAppAccessError})
+		return
+	}
+	dogs := make([]services.DogInput, len(req.Dogs))
+	for i, dog := range req.Dogs {
+		dogs[i] = services.DogInput{Serial: dog.Serial, PublicKey: dog.PublicKey, KeyVer: dog.KeyVer}
+	}
+	created, failed := []enrolledDog{}, []failedDog{}
+	for _, result := range serviceProvider().Identity().WithContext(c.Request.Context()).EnrollDogs(req.AppID, dogs, time.Now()) {
+		if result.Err != nil {
+			failed = append(failed, failedDog{Index: result.Index, Serial: result.Serial, Reason: dogFailureReason(result.Err)})
+			continue
+		}
+		created = append(created, enrolledDog{Index: result.Index, ID: result.EndUserID, Serial: result.Serial})
+		recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+			AppID: req.AppID, Module: endUserAuditModule, Action: "enroll_dog", TargetID: result.EndUserID, Detail: "登记硬件狗 " + result.Serial,
+		})
+	}
+	c.JSON(http.StatusOK, gin.H{"created": created, "failed": failed})
+}
+
+// dogFailureReason says why a dog could not be registered or swapped in, in the owner's words.
+func dogFailureReason(err error) string {
+	switch {
+	case errors.Is(err, services.ErrDogSerialTaken):
+		return "序列号已登记"
+	case errors.Is(err, services.ErrDogIDTaken):
+		return "这把狗已登记"
+	case errors.Is(err, termcrypto.ErrDogKeyInvalid):
+		return "公钥与算法对不上"
+	case errors.Is(err, services.ErrDogSerialInvalid):
+		return "序列号不能有空格，最长 64 个字符"
+	case errors.Is(err, services.ErrCredentialIncomplete):
+		return "序列号、算法、公钥都要填"
+	}
+	kit.Logger.Error("save hardware key failed", zap.Error(err))
+	return "登记失败，请稍后再试"
 }
 
 func writeEndUserCredentialError(c *gin.Context, err error) {

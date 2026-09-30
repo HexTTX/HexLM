@@ -73,7 +73,8 @@ export interface EndUserListItem {
     user_name: string | null;
     email_masked: string;
     phone_masked: string;
-    dog_id: string | null;
+    // The serial printed on a hardware key; the console names and finds dogs by it.
+    dog_serial: string | null;
     level: number;
     created_at: string;
     last_seen_at: string | null;
@@ -88,6 +89,9 @@ export interface EndUserHold {
 }
 
 export interface EndUserProfile extends EndUserListItem {
+    // The dog's public key as hex and the algorithm it signs with; only hardware keys have them.
+    dog_id: string | null;
+    dog_key_ver: DogKeyVersion | null;
     organization_id: string | null;
     has_password: boolean;
     contact_verified_at: string | null;
@@ -186,12 +190,21 @@ export const ENFORCEMENT_STATUS_LABELS: Record<string, string> = {
     expired: '已到期',
 };
 
+/** The algorithms a hardware key signs with, as the server names them. */
+export type DogKeyVersion = 'ed25519' | 'p256' | 'sm2';
+
+export const DOG_KEY_VERSIONS: ReadonlyArray<{ value: DogKeyVersion; label: string }> = [
+    { value: 'ed25519', label: 'Ed25519' },
+    { value: 'p256', label: 'P-256' },
+    { value: 'sm2', label: 'SM2' },
+];
+
 /** The name the console shows for an identity: the user name, else a masked contact, else the kind. */
-export function endUserDisplayName(user: Pick<EndUserListItem, 'mode' | 'user_name' | 'email_masked' | 'phone_masked' | 'dog_id'>): string {
+export function endUserDisplayName(user: Pick<EndUserListItem, 'mode' | 'user_name' | 'email_masked' | 'phone_masked' | 'dog_serial'>): string {
     if (user.user_name) return user.user_name;
     if (user.email_masked) return user.email_masked;
     if (user.phone_masked) return user.phone_masked;
-    if (user.mode === 'hardkey') return user.dog_id || '硬件狗用户';
+    if (user.mode === 'hardkey') return user.dog_serial || '硬件狗用户';
     if (user.mode === 'onecard') return '卡密用户';
     if (user.mode === 'oauthid') return '第三方用户';
     return '账号用户';

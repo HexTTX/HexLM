@@ -6,7 +6,7 @@ export interface EndUserFixtureOverrides {
   user_name?: string | null
   email_masked?: string
   phone_masked?: string
-  dog_id?: string | null
+  dog_serial?: string | null
   level?: number
   created_at?: string
   last_seen_at?: string | null
@@ -32,7 +32,7 @@ export function endUserFixture(overrides: EndUserFixtureOverrides = {}) {
     user_name: 'E2E User',
     email_masked: 'e***@example.com',
     phone_masked: '',
-    dog_id: null,
+    dog_serial: null,
     level: 0,
     created_at: '2026-09-01T00:00:00Z',
     last_seen_at: '2026-09-20T12:00:00Z',

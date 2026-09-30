@@ -396,9 +396,9 @@ func TestClosedLoginModesAnswerAuthFailed(t *testing.T) {
 	require.Equal(t, "mode_closed", logs[0].ErrorMsg)
 	require.Equal(t, "card", logs[0].LoginMethod)
 
-	hardKey := &termv1.IdentityPlain{Mode: &termv1.IdentityPlain_HardKey{HardKey: &termv1.HardKeyIdentity{DogId: "dog"}}}
-	result, _ = h.signIn(h.wireVersion(), hardKey)
-	require.Equal(t, termv1.Status_STATUS_INTERNAL_ERROR, result.Status, "hardware keys are not served yet")
+	oauth := &termv1.IdentityPlain{Mode: &termv1.IdentityPlain_Oauth{Oauth: &termv1.OAuthIdentity{ProviderId: "wechat", DeviceId: "pc-1"}}}
+	result, _ = h.signIn(h.wireVersion(), oauth)
+	require.Equal(t, termv1.Status_STATUS_INTERNAL_ERROR, result.Status, "third-party sign-in is not served yet")
 }
 
 func TestFirstCardLoginOpensAnIdentityAndRedeemsTheCard(t *testing.T) {

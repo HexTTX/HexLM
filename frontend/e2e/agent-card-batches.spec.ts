@@ -17,7 +17,7 @@ const wholesale = cardBatchFixture({
   id: 'b-2', order_no: 'SUP20260928WHOLE01', source: 'wholesale', handler_kind: '', handler_name: '', remark: '', expires_at: null,
   counts: { total: 20, unused: 20 },
 })
-const redeemed = { id: 'c2', index: 2, state: 'redeemed', expires_at: '2026-10-05T00:00:00Z', redeemed_at: '2026-09-28T08:00:00Z', revoked_at: null, redeemed_by: { id: 'u1', mode: 'account', user_name: 'alpha_player', email_masked: '', phone_masked: '', dog_id: null } }
+const redeemed = { id: 'c2', index: 2, state: 'redeemed', expires_at: '2026-10-05T00:00:00Z', redeemed_at: '2026-09-28T08:00:00Z', revoked_at: null, redeemed_by: { id: 'u1', mode: 'account', user_name: 'alpha_player', email_masked: '', phone_masked: '', dog_serial: null } }
 const cards = Array.from({ length: 6 }, (_, i) => i === 1 ? redeemed : { id: 'c' + i, index: i + 1, state: i === 2 ? 'expired' : i === 3 ? 'revoked' : 'unused', expires_at: '2026-10-05T00:00:00Z', redeemed_at: null, revoked_at: i === 3 ? '2026-09-28T09:00:00Z' : null, redeemed_by: null })
 
 interface AgentMock {

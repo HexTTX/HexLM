@@ -281,6 +281,23 @@ test.describe('focus order', () => {
       'end-user-create-close',
     ])
   })
+
+  test('dog enrollment dialog opens on its first field and reaches the close button after the footer', async ({ page }) => {
+    await page.setViewportSize(DESKTOP)
+    await page.goto('/license/users')
+    await openDialog(page, () => page.getByTestId('end-user-dog-enroll-button').click())
+
+    // The mode tabs sit above the fields, so the ring comes back through them after the close button.
+    await expectFocusRing(page, [
+      'end-user-dog-serial',
+      'end-user-dog-key-ver',
+      'end-user-dog-public-key',
+      '取消',
+      'end-user-dog-enroll-submit',
+      'end-user-dog-enroll-close',
+      'end-user-dog-enroll-tab-single',
+    ])
+  })
 })
 
 test.describe('license form dialogs', () => {
@@ -302,6 +319,29 @@ test.describe('license form dialogs', () => {
     await expect(dialog.getByTestId('end-user-create-description')).toBeHidden()
     await expectHeaderRow(dialog, 'end-user-create', { phone: true, bodyEdge: dialog.getByTestId('end-user-create-phone') })
     await expectControlRow([dialog.getByTestId('end-user-create-password'), dialog.getByRole('button', { name: '重新生成口令' })], 36)
+    await expectNoWrappedText(dialog)
+  })
+
+  test('dog enrollment dialog on desktop and phone', async ({ page }) => {
+    await page.setViewportSize(DESKTOP)
+    await page.goto('/license/users')
+    let dialog = await openDialog(page, () => page.getByTestId('end-user-dog-enroll-button').click())
+
+    await expectHeaderRow(dialog, 'end-user-dog-enroll', { bodyEdge: dialog.getByTestId('end-user-dog-public-key') })
+    await expectControlRow([dialog.getByTestId('end-user-dog-serial'), dialog.getByTestId('end-user-dog-key-ver')], 32)
+    await expectControlRow([dialog.getByTestId('end-user-dog-enroll-tabs')], 32)
+    const footer = dialog.getByTestId('end-user-dog-enroll-submit').locator('..')
+    await expectControlRow([footer.getByRole('button', { name: '取消' }), dialog.getByTestId('end-user-dog-enroll-submit')], 32)
+    await expect(dialog.getByTestId('end-user-dog-enroll-submit').locator('svg')).toHaveCount(0)
+    await expectDividerGaps(dialog.getByTestId('end-user-dog-enroll-header'), dialog.getByTestId('end-user-dog-enroll-body'), footer)
+
+    await page.keyboard.press('Escape')
+    await page.setViewportSize(PHONE)
+    dialog = await openDialog(page, () => page.getByTestId('end-user-mobile-dog-enroll-button').click())
+    await expect(dialog.getByTestId('end-user-dog-enroll-description')).toBeHidden()
+    await expectHeaderRow(dialog, 'end-user-dog-enroll', { phone: true, bodyEdge: dialog.getByTestId('end-user-dog-public-key') })
+    await expectControlRow([dialog.getByTestId('end-user-dog-serial')], 36)
+    await expectControlRow([dialog.getByTestId('end-user-dog-key-ver')], 36)
     await expectNoWrappedText(dialog)
   })
 

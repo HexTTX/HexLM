@@ -357,15 +357,18 @@ describe('AppInfo', () => {
       expect(mockedApiPatch).toHaveBeenCalledWith('/lines/app-1', expect.objectContaining({ grace_window_seconds: 3 * 86400 }))
     })
 
-    it('keeps account or card on during the protocol transition', async () => {
+    it('lets a line serve hardware keys only but keeps one login mode on', async () => {
       const wrapper = await mountAppInfo()
 
       await wrapper.get('[data-testid="app-business-login-hardkey"]').trigger('click')
       await wrapper.get('[data-testid="app-business-login-card"]').trigger('click')
       await wrapper.get('[data-testid="app-business-login-account"]').trigger('click')
+      expect(toast.warning).not.toHaveBeenCalled()
+      expect(wrapper.get('[data-testid="app-business-login-account"]').attributes('aria-pressed')).toBe('false')
 
-      expect(toast.warning).toHaveBeenCalledWith('过渡期内至少保留账密或卡密其中一种')
-      expect(wrapper.get('[data-testid="app-business-login-account"]').attributes('aria-pressed')).toBe('true')
+      await wrapper.get('[data-testid="app-business-login-hardkey"]').trigger('click')
+      expect(toast.warning).toHaveBeenCalledWith('至少保留一种授权方式')
+      expect(wrapper.get('[data-testid="app-business-login-hardkey"]').attributes('aria-pressed')).toBe('true')
     })
 
     it('resets the unsaved grace window when hardware login is turned off again', async () => {

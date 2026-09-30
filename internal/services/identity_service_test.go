@@ -1,6 +1,9 @@
 package services
 
 import (
+	"crypto/ed25519"
+	"crypto/sha256"
+	"encoding/hex"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -9,6 +12,7 @@ import (
 	"hexlm/config"
 	"hexlm/database/models"
 	"hexlm/internal/kit"
+	"hexlm/internal/termcrypto"
 
 	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/require"
@@ -21,6 +25,33 @@ var identityTestNow = time.Date(2026, 9, 1, 12, 0, 0, 0, time.UTC)
 var identityTestModels = []any{
 	&models.EndUser{}, &models.Credential{}, &models.Entitlement{}, &models.EnforcementRecord{}, &models.RedeemCode{}, &models.CoinSpend{}, &models.TimeSpend{},
 	&models.Device{}, &models.ReissueCredential{},
+}
+
+// testDogKey is the Ed25519 public key of the test dog with serial, as hex.
+func testDogKey(serial string) string {
+	sum := sha256.Sum256([]byte("test dog " + serial))
+	public, _ := ed25519.NewKeyFromSeed(sum[:]).Public().(ed25519.PublicKey)
+	return hex.EncodeToString(public)
+}
+
+// dogInput is a hardkey identity for the test dog with serial, on no line yet.
+func dogInput(serial string) CreateEndUserInput {
+	return CreateEndUserInput{Mode: models.EndUserModeHardKey, DogSerial: serial, DogID: testDogKey(serial), DogKeyVer: termcrypto.DogKeyEd25519}
+}
+
+func onLine(input CreateEndUserInput, appID string) CreateEndUserInput {
+	input.AppID = appID
+	return input
+}
+
+func withSerial(input CreateEndUserInput, serial string) CreateEndUserInput {
+	input.DogSerial = serial
+	return input
+}
+
+func withKeyVer(input CreateEndUserInput, keyVer string) CreateEndUserInput {
+	input.DogKeyVer = keyVer
+	return input
 }
 
 func setupIdentityServiceTestDB(t *testing.T) *gorm.DB {
@@ -136,6 +167,11 @@ func TestCreateEndUserEnforcesWhatEachModeTakes(t *testing.T) {
 		{"onecard with password", CreateEndUserInput{AppID: "line-1", Mode: models.EndUserModeOneCard, CardCode: card, Password: "Correct-Horse-9"}, ErrCredentialIncomplete},
 		{"onecard with email", CreateEndUserInput{AppID: "line-1", Mode: models.EndUserModeOneCard, CardCode: card, Email: "a@b.co"}, ErrCredentialIncomplete},
 		{"hardkey with blank dog", CreateEndUserInput{AppID: "line-1", Mode: models.EndUserModeHardKey, DogID: "  "}, ErrCredentialIncomplete},
+		{"hardkey without serial", onLine(CreateEndUserInput{Mode: models.EndUserModeHardKey, DogID: testDogKey("x"), DogKeyVer: "ed25519"}, "line-1"), ErrCredentialIncomplete},
+		{"hardkey with a key of another algorithm", onLine(withKeyVer(dogInput("HK-1"), "p256"), "line-1"), termcrypto.ErrDogKeyInvalid},
+		{"hardkey with an unknown algorithm", onLine(withKeyVer(dogInput("HK-1"), "rsa"), "line-1"), termcrypto.ErrDogKeyInvalid},
+		{"hardkey with a spaced serial", onLine(dogInput("HK 1"), "line-1"), ErrDogSerialInvalid},
+		{"account with a dog serial", CreateEndUserInput{AppID: "line-1", Mode: models.EndUserModeAccount, UserName: "bob", Password: "Correct-Horse-9", DogSerial: "HK-1"}, ErrCredentialIncomplete},
 		{"oauthid with user name", CreateEndUserInput{AppID: "line-1", Mode: models.EndUserModeOAuthID, UserName: "bob"}, ErrCredentialIncomplete},
 		{"user name with a space", CreateEndUserInput{AppID: "line-1", Mode: models.EndUserModeAccount, UserName: "bo b", Password: "Correct-Horse-9"}, ErrUserNameInvalid},
 		{"overlong user name", CreateEndUserInput{AppID: "line-1", Mode: models.EndUserModeAccount, UserName: strings.Repeat("x", 65), Password: "Correct-Horse-9"}, ErrUserNameInvalid},
@@ -162,7 +198,7 @@ func TestCreateEndUserReportsWhichLoginIsTaken(t *testing.T) {
 		{AppID: "line-1", Mode: models.EndUserModeAccount, Email: "carol@example.com", Password: "Correct-Horse-9"},
 		{AppID: "line-1", Mode: models.EndUserModeAccount, Phone: "13800000000", Password: "Correct-Horse-9"},
 		{AppID: "line-1", Mode: models.EndUserModeOneCard, CardCode: card},
-		{AppID: "line-1", Mode: models.EndUserModeHardKey, DogID: "dog-1"},
+		onLine(dogInput("HK-1"), "line-1"),
 	}
 	for _, input := range first {
 		_, err := service.CreateEndUser(input)
@@ -176,7 +212,9 @@ func TestCreateEndUserReportsWhichLoginIsTaken(t *testing.T) {
 		{CreateEndUserInput{AppID: "line-1", Mode: models.EndUserModeAccount, Email: "CAROL@example.com", Password: "Correct-Horse-9"}, ErrEmailTaken},
 		{CreateEndUserInput{AppID: "line-1", Mode: models.EndUserModeAccount, Phone: "138-0000-0000", Password: "Correct-Horse-9"}, ErrPhoneTaken},
 		{CreateEndUserInput{AppID: "line-1", Mode: models.EndUserModeOneCard, CardCode: strings.ToLower(card)}, ErrCardNumberTaken},
-		{CreateEndUserInput{AppID: "line-1", Mode: models.EndUserModeHardKey, DogID: "dog-1"}, ErrDogIDTaken},
+		// The same dog under another serial, and another dog under the same serial.
+		{onLine(withSerial(dogInput("HK-1"), "HK-2"), "line-1"), ErrDogIDTaken},
+		{onLine(withSerial(dogInput("HK-3"), "hk-1"), "line-1"), ErrDogSerialTaken},
 	}
 	for _, tc := range cases {
 		_, err := service.CreateEndUser(tc.input)
@@ -205,8 +243,9 @@ func TestIdentityLookupsFindTheRightIdentity(t *testing.T) {
 	require.NoError(t, err)
 	onecard, err := service.CreateEndUser(CreateEndUserInput{AppID: "line-1", Mode: models.EndUserModeOneCard, CardCode: card})
 	require.NoError(t, err)
-	hardkey, err := service.CreateEndUser(CreateEndUserInput{AppID: "line-1", Mode: models.EndUserModeHardKey, DogID: "dog-9"})
+	hardkey, err := service.CreateEndUser(onLine(dogInput("hk-9"), "line-1"))
 	require.NoError(t, err)
+	require.Equal(t, "HK-9", *hardkey.Credential.DogSerial, "serials are kept upper-cased")
 
 	found, err := service.FindByUserName("line-1", " dave ")
 	require.NoError(t, err)
@@ -226,7 +265,10 @@ func TestIdentityLookupsFindTheRightIdentity(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, onecard.EndUser.EndUserID, found.EndUser.EndUserID)
 
-	found, err = service.FindByDogID("line-1", "dog-9")
+	found, err = service.FindByDogID("line-1", strings.ToUpper(testDogKey("hk-9")))
+	require.NoError(t, err)
+	require.Equal(t, hardkey.EndUser.EndUserID, found.EndUser.EndUserID)
+	found, err = service.FindByDogSerial("line-1", " hk-9 ")
 	require.NoError(t, err)
 	require.Equal(t, hardkey.EndUser.EndUserID, found.EndUser.EndUserID)
 
@@ -242,6 +284,7 @@ func TestIdentityLookupsFindTheRightIdentity(t *testing.T) {
 		func() (*Identity, error) { return service.FindByCardCode("line-1", "garbage") },
 		func() (*Identity, error) { return service.FindByCardCode("line-2", card) },
 		func() (*Identity, error) { return service.FindByDogID("line-1", "") },
+		func() (*Identity, error) { return service.FindByDogSerial("line-1", "HK-10") },
 		func() (*Identity, error) { return service.Get("line-2", hardkey.EndUser.EndUserID) },
 	}
 	for i, miss := range misses {

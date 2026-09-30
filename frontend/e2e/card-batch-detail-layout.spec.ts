@@ -29,7 +29,7 @@ const cards = [
   { id: 'card-1', index: 1, state: 'unused', expires_at: '2026-12-27T00:00:00Z', redeemed_at: null, revoked_at: null, redeemed_by: null },
   {
     id: 'card-2', index: 2, state: 'redeemed', expires_at: '2026-12-27T00:00:00Z', redeemed_at: '2026-09-28T08:00:00Z', revoked_at: null,
-    redeemed_by: { id: 'user-1', mode: 'account', user_name: 'a-user-with-a-rather-long-name', email_masked: '', phone_masked: '', dog_id: null },
+    redeemed_by: { id: 'user-1', mode: 'account', user_name: 'a-user-with-a-rather-long-name', email_masked: '', phone_masked: '', dog_serial: null },
   },
   { id: 'card-3', index: 3, state: 'redeemed', expires_at: '2026-12-27T00:00:00Z', redeemed_at: '2026-09-28T08:30:00Z', revoked_at: null, redeemed_by: null },
   { id: 'card-4', index: 4, state: 'revoked', expires_at: '2026-12-27T00:00:00Z', redeemed_at: null, revoked_at: '2026-09-28T09:00:00Z', redeemed_by: null },

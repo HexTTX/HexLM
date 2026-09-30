@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // EndUserListToolbar: status, sign-in mode and search filters, plus the page header buttons.
 import { computed } from 'vue';
-import { Lightbulb, RefreshCw, Search, UserPlus } from 'lucide-vue-next';
+import { Lightbulb, RefreshCw, Search, Usb, UserPlus } from 'lucide-vue-next';
 import CompactDesktopRefreshButton from '@/components/CompactDesktopRefreshButton.vue';
 import FilterTabs from '@/components/FilterTabs.vue';
 import { Button, TooltipButton } from '@/components/ui/button';
@@ -39,6 +39,7 @@ const emit = defineEmits<{
     'update:searchField': [value: EndUserSearchField];
     'update:keyword': [value: string];
     create: [];
+    enrollDogs: [];
     refresh: [];
     help: [];
 }>();
@@ -63,6 +64,16 @@ const selectTriggerClass = 'app-control-panel h-9 shrink-0 border-muted/70 px-3 
         >
             <UserPlus class="w-3.5 h-3.5 mr-1.5" /> 新建账号
         </Button>
+        <Button
+            data-testid="end-user-dog-enroll-button"
+            variant="outline"
+            size="sm"
+            class="app-control-panel hidden h-8 text-xs sm:inline-flex"
+            :disabled="disabled"
+            @click="emit('enrollDogs')"
+        >
+            <Usb class="w-3.5 h-3.5 mr-1.5" /> 登记硬件狗
+        </Button>
     </Teleport>
 
     <Teleport v-if="canCreate && hasAppFilterActions && currentAppId" to="#app-filter-actions" defer>
@@ -76,6 +87,17 @@ const selectTriggerClass = 'app-control-panel h-9 shrink-0 border-muted/70 px-3 
             @click="emit('create')"
         >
             <UserPlus class="w-3.5 h-3.5" />
+        </Button>
+        <Button
+            data-testid="end-user-mobile-dog-enroll-button"
+            variant="outline"
+            size="icon"
+            class="app-control-panel h-8 w-8 !flex-none sm:hidden"
+            aria-label="登记硬件狗"
+            :disabled="disabled"
+            @click="emit('enrollDogs')"
+        >
+            <Usb class="w-3.5 h-3.5" />
         </Button>
     </Teleport>
 

@@ -51,6 +51,11 @@ func TestUpdateAppInfoAcceptsAndNormalizesHardkeyLoginMode(t *testing.T) {
 	recorder := putAppInfo(t, map[string]any{"login_mode": " account , card,hardkey "})
 	require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
 	require.Equal(t, "account,card,hardkey", reloadLineApp(t, db).LoginMode)
+
+	// The terminal protocol signs hardware keys in, so a line may serve dogs only.
+	recorder = putAppInfo(t, map[string]any{"login_mode": "hardkey"})
+	require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
+	require.Equal(t, "hardkey", reloadLineApp(t, db).LoginMode)
 }
 
 func TestUpdateAppInfoRejectsInvalidLoginMode(t *testing.T) {
@@ -62,7 +67,6 @@ func TestUpdateAppInfoRejectsInvalidLoginMode(t *testing.T) {
 		{name: "unknown token", loginMode: "account,sms", message: appLoginModeUnknownMessage},
 		{name: "duplicate token", loginMode: "account,card,account", message: appLoginModeDuplicateMsg},
 		{name: "empty", loginMode: " , ", message: appLoginModeEmptyMessage},
-		{name: "hardkey only", loginMode: "hardkey", message: appLoginModeTransitionMsg},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

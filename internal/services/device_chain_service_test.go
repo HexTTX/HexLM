@@ -161,7 +161,9 @@ func TestLostDogAndEraseEndTheChains(t *testing.T) {
 	service, db, app := setupDeviceChainTest(t)
 	identities := NewIdentityService(db)
 	now := time.Now().UTC()
-	dog, err := identities.CreateEndUser(CreateEndUserInput{AppID: app.AppID, Mode: models.EndUserModeHardKey, DogID: "dog-1", Now: now})
+	input := onLine(dogInput("HK-1"), app.AppID)
+	input.Now = now
+	dog, err := identities.CreateEndUser(input)
 	require.NoError(t, err)
 	openTestChain(t, service, app, dog.EndUser.EndUserID, "dog-1", now)
 

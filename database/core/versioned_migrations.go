@@ -95,6 +95,7 @@ const (
 	appClientKeysDropMigrationVersion                       int64 = 62
 	rebindSwitchMigrationVersion                            int64 = 66
 	deviceLabelMigrationVersion                             int64 = 67
+	dogSerialMigrationVersion                               int64 = 68
 	shopProductMaximumQuantityMigrationVersion              int64 = 32
 )
 
@@ -476,6 +477,7 @@ var migrationStatementSkippers = map[int64]migrationStatementSkipper{
 	appClientKeysDropMigrationVersion:                       skipRecentMigrationStatement,
 	rebindSwitchMigrationVersion:                            skipRecentMigrationStatement,
 	deviceLabelMigrationVersion:                             skipRecentMigrationStatement,
+	dogSerialMigrationVersion:                               skipRecentMigrationStatement,
 	productLegacyRestrictionRecoveryMigrationVersion:        skipRecentMigrationStatement,
 	cloudConfigReconciliationRecoveryMigrationVersion:       skipRecentMigrationStatement,
 	40: skipRecentMigrationStatement,
@@ -542,6 +544,7 @@ var recentMigrationStatementSkippers = map[int64]normalizedMigrationStatementSki
 	appClientKeysDropMigrationVersion:                       skipColumnPresenceStatement,
 	rebindSwitchMigrationVersion:                            skipColumnPresenceStatement,
 	deviceLabelMigrationVersion:                             skipColumnPresenceStatement,
+	dogSerialMigrationVersion:                               skipMigration68Statement,
 	productLegacyRestrictionRecoveryMigrationVersion:        skipMigration43Statement,
 	cloudConfigReconciliationRecoveryMigrationVersion:       skipMigration42Statement,
 	40: skipMigration40Statement,
@@ -748,6 +751,15 @@ func skipColumnPresenceStatement(db *gorm.DB, normalized string) bool {
 		return !db.Migrator().HasColumn(table, column)
 	}
 	return false
+}
+
+// skipMigration68Statement skips the dog serial columns and their index where AutoMigrate already
+// made them.
+func skipMigration68Statement(db *gorm.DB, normalized string) bool {
+	if strings.Contains(normalized, "idx_credentials_app_dog_serial") {
+		return !db.Migrator().HasTable("credentials") || db.Migrator().HasIndex("credentials", "idx_credentials_app_dog_serial")
+	}
+	return skipColumnPresenceStatement(db, normalized)
 }
 
 func skipMigration42Statement(db *gorm.DB, normalized string) bool {

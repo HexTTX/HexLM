@@ -1,10 +1,12 @@
 package services
 
 import (
+	"strings"
 	"testing"
 	"time"
 
 	"hexlm/database/models"
+	"hexlm/internal/termcrypto"
 	"hexlm/internal/termsession"
 
 	"github.com/stretchr/testify/require"
@@ -51,7 +53,9 @@ func TestEndUserListFiltersByStateModeAndSearch(t *testing.T) {
 	coins := endUserFixture(t, db, CreateEndUserInput{Mode: models.EndUserModeOneCard, CardCode: card, Now: now.Add(-2 * time.Hour)}, func(e *models.Entitlement) {
 		e.CoinBalance = 5
 	})
-	paused := endUserFixture(t, db, CreateEndUserInput{Mode: models.EndUserModeHardKey, DogID: "dog-7", Now: now.Add(-time.Hour)}, func(e *models.Entitlement) {
+	pausedInput := dogInput("DOG-7")
+	pausedInput.Now = now.Add(-time.Hour)
+	paused := endUserFixture(t, db, pausedInput, func(e *models.Entitlement) {
 		e.ExpiresAt, e.FreezeUntil, e.CoinBalance = &future, &future, 3
 	})
 	expired := endUserFixture(t, db, CreateEndUserInput{Mode: models.EndUserModeOAuthID, Now: now}, func(e *models.Entitlement) {
@@ -233,14 +237,51 @@ func TestResetPasswordAppliesToAccountsOnly(t *testing.T) {
 func TestReportLostDogClearsTheDogOnce(t *testing.T) {
 	db := setupEndUserAdminTestDB(t)
 	service := NewIdentityService(db)
-	hardkey := endUserFixture(t, db, CreateEndUserInput{Mode: models.EndUserModeHardKey, DogID: "dog-lost"}, nil)
+	hardkey := endUserFixture(t, db, dogInput("DOG-LOST"), nil)
 	account := endUserFixture(t, db, CreateEndUserInput{Mode: models.EndUserModeAccount, UserName: "frank", Password: "Correct-Horse-9"}, nil)
 
 	require.NoError(t, service.ReportLostDog("line-1", hardkey, identityTestNow))
-	_, err := service.FindByDogID("line-1", "dog-lost")
+	_, err := service.FindByDogID("line-1", testDogKey("DOG-LOST"))
 	require.ErrorIs(t, err, ErrEndUserNotFound, "the lost dog signs nobody in")
+	_, err = service.FindByDogSerial("line-1", "DOG-LOST")
+	require.ErrorIs(t, err, ErrEndUserNotFound, "its serial goes with it")
 	require.ErrorIs(t, service.ReportLostDog("line-1", hardkey, identityTestNow), ErrDogNotBound)
 	require.ErrorIs(t, service.ReportLostDog("line-1", account, identityTestNow), ErrDogNotBound)
+}
+
+func TestSwapDogBindsTheNewDogAndEndsTheChains(t *testing.T) {
+	db := setupEndUserAdminTestDB(t)
+	service := NewIdentityService(db)
+	app := models.App{AppID: "line-1", UserID: "owner", Name: "Line"}
+	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&app).Error)
+	hardkey := endUserFixture(t, db, dogInput("DOG-OLD"), nil)
+	endUserFixture(t, db, dogInput("DOG-TAKEN"), nil)
+	account := endUserFixture(t, db, CreateEndUserInput{Mode: models.EndUserModeAccount, UserName: "hank", Password: "Correct-Horse-9"}, nil)
+	_, err := NewDeviceChainService(db).OpenChain(OpenChainInput{App: &app, EndUserID: hardkey, DeviceID: testDogKey("DOG-OLD"), Now: identityTestNow})
+	require.NoError(t, err)
+
+	// A lost dog is swapped like one still in hand.
+	require.NoError(t, service.ReportLostDog("line-1", hardkey, identityTestNow))
+	swapped, err := service.SwapDog("line-1", hardkey, DogInput{Serial: " dog-new ", PublicKey: strings.ToUpper(testDogKey("DOG-NEW")), KeyVer: "ED25519"}, identityTestNow)
+	require.NoError(t, err)
+	require.Equal(t, "DOG-NEW", *swapped.Credential.DogSerial)
+	require.Equal(t, testDogKey("DOG-NEW"), *swapped.Credential.DogID)
+	require.Equal(t, termcrypto.DogKeyEd25519, *swapped.Credential.DogKeyVer)
+	found, err := service.FindByDogSerial("line-1", "DOG-NEW")
+	require.NoError(t, err)
+	require.Equal(t, hardkey, found.EndUser.EndUserID)
+	live, err := NewDeviceChainService(db).CountLiveChains(hardkey, identityTestNow)
+	require.NoError(t, err)
+	require.Zero(t, live)
+
+	_, err = service.SwapDog("line-1", hardkey, DogInput{Serial: "DOG-TAKEN", PublicKey: testDogKey("DOG-X"), KeyVer: "ed25519"}, identityTestNow)
+	require.ErrorIs(t, err, ErrDogSerialTaken)
+	_, err = service.SwapDog("line-1", hardkey, DogInput{Serial: "DOG-X", PublicKey: testDogKey("DOG-TAKEN"), KeyVer: "ed25519"}, identityTestNow)
+	require.ErrorIs(t, err, ErrDogIDTaken)
+	_, err = service.SwapDog("line-1", hardkey, DogInput{Serial: "DOG-X", PublicKey: "beef", KeyVer: "ed25519"}, identityTestNow)
+	require.ErrorIs(t, err, termcrypto.ErrDogKeyInvalid)
+	_, err = service.SwapDog("line-1", account, DogInput{Serial: "DOG-X", PublicKey: testDogKey("DOG-X"), KeyVer: "ed25519"}, identityTestNow)
+	require.ErrorIs(t, err, ErrNotHardKey)
 }
 
 func TestEraseDeletesTheIdentityAndUnlinksSharedFacts(t *testing.T) {

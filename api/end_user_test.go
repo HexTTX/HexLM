@@ -12,6 +12,8 @@ import (
 	"hexlm/database/models"
 	"hexlm/internal/kit"
 	"hexlm/internal/services"
+	"hexlm/internal/termclient"
+	"hexlm/internal/termcrypto"
 	"hexlm/internal/termsession"
 
 	"github.com/gin-gonic/gin"
@@ -229,4 +231,49 @@ func TestEndUserAPIListsAndUnbindsDevices(t *testing.T) {
 	var audits int64
 	require.NoError(t, db.Model(&models.OperationLog{}).Where("action = ? AND target_id = ?", "unbind_device", id).Count(&audits).Error)
 	require.EqualValues(t, 1, audits)
+}
+
+func TestEndUserAPIEnrollsDogsOneByOne(t *testing.T) {
+	db := setupEndUserAPITest(t)
+	first, err := termclient.NewSoftDog(termcrypto.DogKeyEd25519)
+	require.NoError(t, err)
+	second, err := termclient.NewSoftDog(termcrypto.DogKeySM2)
+	require.NoError(t, err)
+	enroll := func(owner string, body map[string]any) *httptest.ResponseRecorder {
+		return callEndUserAPI(t, EnrollEndUserDogs, http.MethodPost, "/license/users/dogs", "", owner, body)
+	}
+	body := map[string]any{"app_id": "end-user-line", "dogs": []map[string]any{
+		{"serial": "hk-1", "key_ver": "ed25519", "public_key": first.PublicKey},
+		{"serial": "HK-1", "key_ver": "sm2", "public_key": second.PublicKey},
+		{"serial": "HK-2", "key_ver": "p256", "public_key": first.PublicKey},
+		{"serial": "HK-3", "key_ver": "sm2", "public_key": second.PublicKey},
+		{"serial": "HK-4", "key_ver": "ed25519", "public_key": first.PublicKey},
+		{"serial": "", "key_ver": "ed25519", "public_key": first.PublicKey},
+	}}
+	require.Equal(t, http.StatusForbidden, enroll("someone-else", body).Code)
+
+	response := enroll(endUserTestOwner, body)
+	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+	result := decodeJSONBody(t, response)
+	created := result["created"].([]any)
+	require.Len(t, created, 2)
+	require.Equal(t, "HK-1", created[0].(map[string]any)["serial"])
+	require.Equal(t, "HK-3", created[1].(map[string]any)["serial"])
+	reasons := map[float64]string{}
+	for _, item := range result["failed"].([]any) {
+		failed := item.(map[string]any)
+		reasons[failed["index"].(float64)] = failed["reason"].(string)
+	}
+	require.Equal(t, map[float64]string{1: "序列号已登记", 2: "公钥与算法对不上", 4: "这把狗已登记", 5: "序列号、算法、公钥都要填"}, reasons)
+
+	list := decodeJSONBody(t, callEndUserAPI(t, GetEndUsers, http.MethodGet, "/license/users?app_id=end-user-line&field=dog&keyword=hk-3", "", endUserTestOwner, nil))
+	require.EqualValues(t, 1, list["total"], "the list finds a dog by its serial")
+	require.Equal(t, "HK-3", list["items"].([]any)[0].(map[string]any)["dog_serial"])
+	var audits int64
+	require.NoError(t, db.Model(&models.OperationLog{}).Where("action = ?", "enroll_dog").Count(&audits).Error)
+	require.EqualValues(t, 2, audits)
+
+	tooMany := make([]map[string]any, 201)
+	require.Equal(t, http.StatusBadRequest, enroll(endUserTestOwner, map[string]any{"app_id": "end-user-line", "dogs": tooMany}).Code)
+	require.Equal(t, http.StatusBadRequest, enroll(endUserTestOwner, map[string]any{"app_id": "end-user-line", "dogs": []map[string]any{}}).Code)
 }

@@ -25,7 +25,7 @@ const emit = defineEmits<{
 }>();
 
 const canResetPassword = computed(() => props.portal.resetPassword && props.user.mode === 'account');
-const canReportLostDog = computed(() => props.portal.reportLostDog && props.user.mode === 'hardkey' && Boolean(props.user.dog_id));
+const canReportLostDog = computed(() => props.portal.reportLostDog && props.user.mode === 'hardkey' && Boolean(props.user.dog_serial));
 const hasItems = computed(() => props.showDetail || canResetPassword.value || canReportLostDog.value
     || props.portal.hold || props.portal.exportData || props.portal.erase);
 </script>

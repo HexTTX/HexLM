@@ -73,7 +73,7 @@ export interface CardBatch {
     created_at: string;
 }
 
-export type CardRedeemer = Pick<EndUserListItem, 'id' | 'mode' | 'user_name' | 'email_masked' | 'phone_masked' | 'dog_id'>;
+export type CardRedeemer = Pick<EndUserListItem, 'id' | 'mode' | 'user_name' | 'email_masked' | 'phone_masked' | 'dog_serial'>;
 
 export interface CardBatchCard {
     id: string;

@@ -8,14 +8,14 @@ import (
 )
 
 // IdentitySummary is what the console needs to name an identity: its user name when it has one,
-// otherwise a masked contact, a dongle ID or the login method.
+// otherwise a masked contact, the serial of its dog or the login method.
 type IdentitySummary struct {
 	ID          string  `json:"id"`
 	Mode        string  `json:"mode"`
 	UserName    *string `json:"user_name"`
 	EmailMasked string  `json:"email_masked"`
 	PhoneMasked string  `json:"phone_masked"`
-	DogID       *string `json:"dog_id"`
+	DogSerial   *string `json:"dog_serial"`
 }
 
 // loadIdentitySummaries names the given identities; an ID with no identity behind it is left out.
@@ -41,7 +41,7 @@ func loadIdentitySummaries(db *gorm.DB, ids []string) (map[string]*IdentitySumma
 		summaries[endUser.EndUserID] = &IdentitySummary{
 			ID: endUser.EndUserID, Mode: endUser.Mode, UserName: credential.UserName,
 			EmailMasked: maskedContact(kit.ContactEmail, credential.Email),
-			PhoneMasked: maskedContact(kit.ContactPhone, credential.Phone), DogID: credential.DogID,
+			PhoneMasked: maskedContact(kit.ContactPhone, credential.Phone), DogSerial: credential.DogSerial,
 		}
 	}
 	return summaries, nil
