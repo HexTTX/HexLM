@@ -1,0 +1,160 @@
+package services
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"time"
+
+	"hexlm/database/models"
+
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+)
+
+// ErrBootNonceSeen is an inner nonce a passed first authentication of the line already used.
+var ErrBootNonceSeen = errors.New("first authentication nonce already used")
+
+// ErrTerminalLineUnknown is a bootstrap frame naming a line or version that does not exist, or a
+// version of another line. The two are one error, so the answer does not tell which lines exist.
+var ErrTerminalLineUnknown = errors.New("terminal line or version unknown")
+
+// LoadTerminalLine loads the line and the version a bootstrap frame names.
+func LoadTerminalLine(db *gorm.DB, appID, versionID string) (*models.App, *models.Version, error) {
+	db = selectServiceDB(db)
+	var app models.App
+	if err := db.Where("app_id = ?", appID).Take(&app).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, nil, ErrTerminalLineUnknown
+		}
+		return nil, nil, err
+	}
+	var version models.Version
+	if err := db.Where("version_id = ? AND app_id = ?", versionID, appID).Take(&version).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, nil, ErrTerminalLineUnknown
+		}
+		return nil, nil, err
+	}
+	return &app, &version, nil
+}
+
+// BootNonceService keeps the replay record of first authentication.
+type BootNonceService struct {
+	db *gorm.DB
+}
+
+// NewBootNonceService creates the record store; tests may inject the DB.
+func NewBootNonceService(db ...*gorm.DB) *BootNonceService {
+	return &BootNonceService{db: selectServiceDB(db...)}
+}
+
+// WithContext returns an immutable request-scoped service instance.
+func (s *BootNonceService) WithContext(ctx context.Context) *BootNonceService {
+	if ctx == nil {
+		return s
+	}
+	return &BootNonceService{db: s.db.WithContext(ctx)}
+}
+
+// Seen reports whether a first authentication of the line already passed with this nonce hash.
+func (s *BootNonceService) Seen(appID, nonceHash string) (bool, error) {
+	var count int64
+	err := s.db.Model(&models.BootNonce{}).Where("app_id = ? AND nonce_hash = ?", appID, nonceHash).Count(&count).Error
+	return count > 0, err
+}
+
+// Record remembers a passed first authentication. It returns ErrBootNonceSeen when another
+// request recorded the same nonce first.
+func (s *BootNonceService) Record(appID, nonceHash string, now time.Time) error {
+	row := models.BootNonce{AppID: appID, NonceHash: nonceHash, CreatedAt: now}
+	result := s.db.Clauses(clause.OnConflict{DoNothing: true}).Create(&row)
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		return ErrBootNonceSeen
+	}
+	return nil
+}
+
+// Purge drops the rows recorded before cutoff and returns how many it dropped.
+func (s *BootNonceService) Purge(cutoff time.Time) (int64, error) {
+	result := s.db.Where("created_at < ?", cutoff).Delete(&models.BootNonce{})
+	return result.RowsAffected, result.Error
+}
+
+// RecordLoginLog writes one row of the login log. The row must never carry a password or a card
+// number.
+func RecordLoginLog(db *gorm.DB, entry models.LoginLog) error {
+	return selectServiceDB(db).Create(&entry).Error
+}
+
+// TerminalRights is what an identity holds as its terminal is shown at sign-in, and the quota
+// bonuses of the edition in effect.
+type TerminalRights struct {
+	// TimeBilled tells which half applies: tier and expiry on a time-billed line, coins otherwise.
+	TimeBilled  bool
+	ActiveTier  string
+	ExpiresAt   *time.Time
+	CoinBalance int64
+	// Personal identities carry a level; enterprise identities do not.
+	Personal    bool
+	Level       int
+	LevelPoints int64
+	FeatCodes   []string
+	// DeviceBonus and SessionBonus are added to the line's device and session quotas.
+	DeviceBonus  int
+	SessionBonus int
+}
+
+// TerminalRightsFor works out what the identity holds on its line at now. The feature set joins
+// the features bought outright, the main line's features, and those of the edition in effect and
+// of every edition below it. On a time-billed line an edition is in effect only while the time
+// runs; a coin line's edition is bought outright. An edition that no longer exists counts as the
+// main line.
+func (s *LinePolicyService) TerminalRightsFor(app *models.App, identity *Identity, now time.Time) (*TerminalRights, error) {
+	entitlement := &identity.Entitlement
+	rights := &TerminalRights{
+		TimeBilled: app.BillingMode != models.BillingModePoints,
+		Personal:   identity.Credential.OrganizationID == nil,
+	}
+	if rights.TimeBilled {
+		rights.ActiveTier, rights.ExpiresAt = entitlement.ActiveTier, entitlement.ExpiresAt
+	} else {
+		rights.CoinBalance = entitlement.CoinBalance
+	}
+	if rights.Personal {
+		rights.Level, rights.LevelPoints = identity.EndUser.Level, identity.EndUser.LevelPoints
+	}
+
+	features := splitFeatCodes(entitlement.FeatCodes)
+	var base models.EditionBase
+	err := s.db.Where("app_id = ?", app.AppID).Take(&base).Error
+	switch {
+	case err == nil:
+		features = append(features, splitFeatCodes(base.FeatCodes)...)
+	case !errors.Is(err, gorm.ErrRecordNotFound):
+		return nil, err
+	}
+	if id := entitlement.ActiveEditionID; id != nil && *id != "" && (!rights.TimeBilled || EntitlementTimeActive(entitlement, now)) {
+		var active models.Edition
+		err := s.db.Where("app_id = ? AND edition_id = ?", app.AppID, *id).Take(&active).Error
+		switch {
+		case err == nil:
+			var editions []models.Edition
+			if err := s.db.Where("app_id = ? AND edition_rank <= ?", app.AppID, active.Rank).Find(&editions).Error; err != nil {
+				return nil, err
+			}
+			for _, edition := range editions {
+				features = append(features, splitFeatCodes(edition.FeatCodes)...)
+			}
+			rights.DeviceBonus, rights.SessionBonus = active.DeviceBonus, active.SessionBonus
+		case !errors.Is(err, gorm.ErrRecordNotFound):
+			return nil, err
+		}
+	}
+	slices.Sort(features)
+	rights.FeatCodes = slices.Compact(features)
+	return rights, nil
+}

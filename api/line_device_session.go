@@ -128,8 +128,10 @@ type lineDeviceSessionLimits struct {
 	ReissueTTLMaxSeconds  int `json:"reissue_ttl_max_seconds"`
 }
 
-// lineDeviceSessionResponse always reports enforced=false because the client
-// protocol does not read these settings yet.
+// lineDeviceSessionResponse reports enforced=false until the terminal protocol
+// reads every setting on the card: first authentication already applies the
+// device and session quotas, the session rate and the pin policy, but the
+// rebind and overflow settings are still stored only.
 type lineDeviceSessionResponse struct {
 	Line     lineDeviceSessionSettings `json:"line"`
 	Limits   lineDeviceSessionLimits   `json:"limits"`

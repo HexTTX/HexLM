@@ -38,7 +38,7 @@ func endStatus(err error) termv1.Status {
 // session runs the steps both session paths share, in pipeline order: time window, session
 // lookup, signature. It returns the session, or the rejection to send.
 func (s *Server) session(x *exchange, sessionID string) (termsession.Session, []byte) {
-	if !withinWindow(x.req.Header.Timestamp, x.now, x.limits.TimeWindow) {
+	if !WithinWindow(x.req.Header.Timestamp, x.now, x.limits.TimeWindow) {
 		return termsession.Session{}, x.reject(termv1.Status_STATUS_CLOCK_SKEW, nil)
 	}
 	if sessionID == "" {
@@ -77,7 +77,7 @@ func (s *Server) heartbeat(x *exchange) []byte {
 	if err != nil {
 		return x.reject(termv1.Status_STATUS_INTERNAL_ERROR, nil)
 	}
-	header := termwire.ResponseHeader{NonceEcho: x.req.Header.Nonce, SrvTime: unixMilli(x.now)}
+	header := termwire.ResponseHeader{NonceEcho: x.req.Header.Nonce, SrvTime: UnixMilli(x.now)}
 	header.Signature = keys.ResponseMAC(header.SignedBytes(), payload)
 	return termwire.EncodeResponse(&header, payload)
 }
@@ -153,7 +153,7 @@ func (s *Server) daily(x *exchange) []byte {
 	if err != nil {
 		return x.reject(endStatus(err), nil)
 	}
-	header := termwire.ResponseHeader{NonceEcho: x.req.Header.Nonce, SrvTime: unixMilli(x.now), Seq: seq}
+	header := termwire.ResponseHeader{NonceEcho: x.req.Header.Nonce, SrvTime: UnixMilli(x.now), Seq: seq}
 	cipher, err := keys.SealResponse(seq, header.SignedBytes(), outcome.Result)
 	if err != nil {
 		return x.reject(termv1.Status_STATUS_INTERNAL_ERROR, nil)

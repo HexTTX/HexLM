@@ -32,6 +32,8 @@ var (
 	ErrChainMoved = errors.New("device chain has already been rotated")
 	// ErrReissueKeyUnknown is a key ID that is neither a live chain's key nor a remembered old one.
 	ErrReissueKeyUnknown = errors.New("reissue key is unknown")
+	// ErrDeviceQuotaFull is a new device for an identity whose device slots are all taken.
+	ErrDeviceQuotaFull = errors.New("device quota is full")
 )
 
 // StaleReissueKeyError reports a key ID that belonged to an earlier generation of a live chain.
@@ -61,6 +63,8 @@ type OpenChainInput struct {
 	// DeviceID is the identifier the terminal reported; hardware-key identities pass the dog ID.
 	DeviceID string
 	Now      time.Time
+	// Quota, when above zero, is how many live chains the identity may hold, counting this one.
+	Quota int
 }
 
 // staleReissueKey is what the cache keeps of a replaced key until its chain expires.
@@ -116,7 +120,8 @@ func JitteredTTL(ttl time.Duration) time.Duration {
 
 // OpenChain opens a chain for an identity on a device. A live chain of the same identity on the
 // same device is revoked first, so signing in again from one machine never takes a second slot.
-// Callers check the device quota before calling.
+// With a quota, a device that would take one slot too many gets ErrDeviceQuotaFull and nothing is
+// written; the count runs in the same transaction as the insert.
 func (s *DeviceChainService) OpenChain(input OpenChainInput) (*IssuedChain, error) {
 	if input.App == nil || input.EndUserID == "" {
 		return nil, gorm.ErrRecordNotFound
@@ -139,6 +144,17 @@ func (s *DeviceChainService) OpenChain(input OpenChainInput) (*IssuedChain, erro
 			Where("end_user_id = ? AND device_id = ? AND revoked_at IS NULL", input.EndUserID, device.DeviceID).
 			Update("revoked_at", input.Now).Error; err != nil {
 			return err
+		}
+		if input.Quota > 0 {
+			var live int64
+			if err := tx.Model(&models.ReissueCredential{}).
+				Where("end_user_id = ? AND revoked_at IS NULL AND expires_at > ?", input.EndUserID, input.Now).
+				Count(&live).Error; err != nil {
+				return err
+			}
+			if live >= int64(input.Quota) {
+				return ErrDeviceQuotaFull
+			}
 		}
 		issued.Chain = models.ReissueCredential{
 			ChainID: uuid.NewString(), EndUserID: input.EndUserID, AppID: input.App.AppID, DeviceID: device.DeviceID,

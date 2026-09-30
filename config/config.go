@@ -54,6 +54,8 @@ type Config struct {
 	TerminalSession  TerminalSessionConfig  `yaml:"terminal_session"`
 	TerminalProtocol TerminalProtocolConfig `yaml:"terminal_protocol"`
 	Risk             RiskConfig             `yaml:"risk"`
+	Admission        AdmissionConfig        `yaml:"admission"`
+	TerminalAuth     TerminalAuthConfig     `yaml:"terminal_auth"`
 	Alert            AlertConfig            `yaml:"alert"` // 运维告警通道
 	Queue            QueueConfig            `yaml:"queue"` // 任务队列配置
 }
@@ -897,6 +899,25 @@ func DefaultConfig() *Config {
 			DedupeTTLSeconds:    DefaultTerminalDedupeTTLSeconds,
 			SizeCapBytes:        DefaultTerminalSizeCapBytes,
 			UnzipCapBytes:       DefaultTerminalUnzipCapBytes,
+			BootTimeWindowHours: DefaultTerminalBootWindowHours,
+		},
+		Admission: AdmissionConfig{
+			AdmitCapAccount:  DefaultAdmitCapAccount,
+			AdmitCapLookup:   DefaultAdmitCapLookup,
+			TrialAdmit:       DefaultTrialAdmit,
+			Argon2Pool:       DefaultArgon2Pool,
+			PoolCap:          DefaultAdmissionPoolCap,
+			PerLine:          DefaultAdmissionPerLine,
+			JitterCapSeconds: DefaultAdmissionJitterSeconds,
+			RetryBaseSeconds: DefaultAdmissionRetryBase,
+		},
+		TerminalAuth: TerminalAuthConfig{
+			BackoffWindowSeconds:    DefaultBackoffWindowSeconds,
+			BackoffSourceThreshold:  DefaultBackoffSourceThreshold,
+			BackoffAccountThreshold: DefaultBackoffAccountThreshold,
+			BackoffBaseSeconds:      DefaultBackoffBaseSeconds,
+			BackoffMaxSeconds:       DefaultBackoffMaxSeconds,
+			MissFloorMS:             DefaultMissFloorMS,
 		},
 		Risk:  RiskConfig{AnomalyStreak: DefaultRiskAnomalyStreak, SrcGateFactor: DefaultRiskSrcGateFactor},
 		Alert: AlertConfig{Enabled: false, WebhookURL: "", Source: "hexlm", DedupWindow: 900, SendTimeout: 5},

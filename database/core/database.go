@@ -497,6 +497,7 @@ func databaseSchemaModels() []interface{} {
 		&models.CardFetchRecord{},
 		&models.Device{},
 		&models.ReissueCredential{},
+		&models.BootNonce{},
 		&models.OutboxTask{},
 		&models.QueueTask{},
 		&models.OperationLog{},

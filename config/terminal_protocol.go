@@ -26,6 +26,9 @@ type TerminalProtocolConfig struct {
 	// SizeCapBytes is the largest request frame; UnzipCapBytes the largest inflated plaintext.
 	SizeCapBytes  int `yaml:"size_cap_bytes"`
 	UnzipCapBytes int `yaml:"unzip_cap_bytes"`
+	// BootTimeWindowHours is how far a first authentication timestamp may be from the server
+	// clock, either way; it is also how long a passed inner nonce is remembered.
+	BootTimeWindowHours int `yaml:"boot_time_window_hours"`
 }
 
 // RiskConfig holds the thresholds of risk handling.

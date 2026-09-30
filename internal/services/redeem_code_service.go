@@ -239,18 +239,11 @@ func (s *RedeemCodeService) Redeem(input RedeemInput) (*RedeemResult, error) {
 	if now.IsZero() {
 		now = time.Now()
 	}
-	hash, err := kit.HashCardCode(input.Code)
-	if err != nil {
-		return nil, ErrRedeemCodeNotFound
-	}
-	var card models.RedeemCode
-	err = s.db.Where("app_id = ? AND code_hash = ?", input.AppID, hash).Take(&card).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, ErrRedeemCodeNotFound
-	}
+	found, err := s.FindCard(input.AppID, input.Code)
 	if err != nil {
 		return nil, err
 	}
+	card := *found
 	if err := redeemableState(&card, now); err != nil {
 		return nil, err
 	}
@@ -291,6 +284,75 @@ func (s *RedeemCodeService) Redeem(input RedeemInput) (*RedeemResult, error) {
 		return nil, err
 	}
 	return result, nil
+}
+
+// FindCard looks a card of the line up by the number a user typed.
+func (s *RedeemCodeService) FindCard(appID, code string) (*models.RedeemCode, error) {
+	hash, err := kit.HashCardCode(code)
+	if err != nil {
+		return nil, ErrRedeemCodeNotFound
+	}
+	var card models.RedeemCode
+	err = s.db.Where("app_id = ? AND code_hash = ?", appID, hash).Take(&card).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, ErrRedeemCodeNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &card, nil
+}
+
+// OpenCardIdentity signs in with a card no identity holds yet: it creates a onecard identity
+// whose credential is the card and spends the card on it, in one transaction. A trial card makes
+// a trial identity. There is no sign-up gift, since the card is what the identity holds.
+//
+// The card must still be redeemable, or the error says why. Two first logins with one card
+// cannot both succeed: the card flips in a conditional update and the credential is unique per
+// line, so the loser gets ErrRedeemCodeRedeemed or ErrCardNumberTaken and nothing is written.
+func (s *RedeemCodeService) OpenCardIdentity(card *models.RedeemCode, code string, now time.Time) (*Identity, error) {
+	if err := redeemableState(card, now); err != nil {
+		return nil, err
+	}
+	input := CreateEndUserInput{AppID: card.AppID, Mode: models.EndUserModeOneCard, CardCode: code, Now: now}
+	credential, err := buildCredential(input)
+	if err != nil {
+		return nil, err
+	}
+	grant, err := s.resolver.GrantFor(s.ctx, card.PurchaseID)
+	if err != nil {
+		return nil, err
+	}
+	grant.Trial = card.Kind == models.RedeemCodeKindTrial
+
+	var identity *Identity
+	err = s.db.Transaction(func(tx *gorm.DB) error {
+		created, err := createEndUserInTx(tx, input, credential)
+		if err != nil {
+			return err
+		}
+		endUserID := created.EndUser.EndUserID
+		update := tx.Model(&models.RedeemCode{}).
+			Where("redeem_code_id = ? AND redeemed_at IS NULL AND revoked_at IS NULL AND expires_at > ?", card.RedeemCodeID, now).
+			Updates(map[string]any{"redeemed_by_end_user_id": endUserID, "redeemed_at": now})
+		if update.Error != nil {
+			return update.Error
+		}
+		if update.RowsAffected != 1 {
+			return ErrRedeemCodeRedeemed
+		}
+		entitlement, err := applyGrantInTx(tx, card.AppID, endUserID, grant, now)
+		if err != nil {
+			return err
+		}
+		created.Entitlement = *entitlement
+		identity = created
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return identity, nil
 }
 
 // RevokeResult counts what a revocation touched.

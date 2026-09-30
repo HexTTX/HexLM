@@ -255,10 +255,17 @@ func (s *Server) boot(x *exchange, handler BootHandler) []byte {
 		return x.reject(termv1.Status_STATUS_INTERNAL_ERROR, nil)
 	}
 	outcome := handler.Boot(x.ctx, &BootRequest{Request: x.req, Source: x.source, Now: x.now})
-	if outcome.Status != termv1.Status_STATUS_SUCCESS {
+	switch outcome.Status {
+	case termv1.Status_STATUS_SUCCESS:
+	case termv1.Status_STATUS_FRAME_MALFORMED, termv1.Status_STATUS_VERIFY_FAILED:
+		// The bootstrap paths decrypt inside their handlers, so what they cannot read or open
+		// counts against the source like any other malformed or unverifiable frame.
+		s.gate.fail(x.source, x.now, x.limits.SrcGateThreshold)
+		return x.reject(outcome.Status, outcome.Reject)
+	default:
 		return x.reject(outcome.Status, outcome.Reject)
 	}
-	header := termwire.ResponseHeader{NonceEcho: x.req.Header.Nonce, SrvTime: unixMilli(x.now)}
+	header := termwire.ResponseHeader{NonceEcho: x.req.Header.Nonce, SrvTime: UnixMilli(x.now)}
 	return termwire.EncodeResponse(&header, outcome.Result)
 }
 
@@ -287,12 +294,12 @@ func reject(nonce [termwire.NonceSize]byte, now time.Time, status termv1.Status,
 		// Marshalling a message built here cannot fail.
 		body, _ = proto.Marshal(payload)
 	}
-	header := termwire.ResponseHeader{Status: status, NonceEcho: nonce, SrvTime: unixMilli(now)}
+	header := termwire.ResponseHeader{Status: status, NonceEcho: nonce, SrvTime: UnixMilli(now)}
 	return termwire.EncodeResponse(&header, body)
 }
 
 func retryAt(t time.Time) *termv1.RejectPayload {
-	return &termv1.RejectPayload{RetryAfter: unixMilli(t)}
+	return &termv1.RejectPayload{RetryAfter: UnixMilli(t)}
 }
 
 // refillTime is how long a bucket that refills perMinute tokens a minute takes for one token.
@@ -314,7 +321,8 @@ func frameNonce(data []byte) ([termwire.NonceSize]byte, bool) {
 	return nonce, true
 }
 
-func unixMilli(t time.Time) uint64 {
+// UnixMilli is t in Unix milliseconds as frames carry it; a time before 1970 is 0.
+func UnixMilli(t time.Time) uint64 {
 	ms := t.UnixMilli()
 	if ms < 0 {
 		return 0
@@ -322,8 +330,8 @@ func unixMilli(t time.Time) uint64 {
 	return uint64(ms) // #nosec G115 -- non-negative above
 }
 
-// withinWindow reports whether a request timestamp is at most window away from now, either way.
-func withinWindow(timestamp uint64, now time.Time, window time.Duration) bool {
+// WithinWindow reports whether a request timestamp is at most window away from now, either way.
+func WithinWindow(timestamp uint64, now time.Time, window time.Duration) bool {
 	nowMS := now.UnixMilli()
 	if nowMS < 0 || timestamp > math.MaxInt64 {
 		return false

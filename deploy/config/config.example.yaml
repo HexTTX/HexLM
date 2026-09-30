@@ -169,6 +169,32 @@ terminal_protocol:
     # 请求帧上限与解压后明文上限（字节）
     size_cap_bytes: 262144
     unzip_cap_bytes: 1048576
+    # 首次认证时间戳与服务端时钟最多差几小时（前后各算），也是内层 Nonce 去重记多久
+    boot_time_window_hours: 48
+# 首次认证与会话重建的并发名额（同时在跑的个数，不是每秒几个）；各项缺省或越界取默认值
+admission:
+    # 账密（要跑口令慢哈希）与只查表的两条路各一份
+    admit_cap_account: 16
+    admit_cap_lookup: 64
+    # 试用身份在所属那份之外另占的小名额
+    trial_admit: 8
+    # 同时跑的口令校验个数，不得大于 admit_cap_account
+    argon2_pool: 8
+    # 解密之前的总闸与每条线的份额
+    pool_cap: 128
+    per_line: 32
+    # 被拒时建议 retry_base_seconds 秒后重试，再加 0 到 jitter_cap_seconds 秒的随机偏移
+    jitter_cap_seconds: 3
+    retry_base_seconds: 2
+# 口令错的退避：窗口内按账号加来源、按账号两路计数，超过阈值后从 backoff_base_seconds 起每次翻倍
+terminal_auth:
+    backoff_window_seconds: 900
+    backoff_source_threshold: 5
+    backoff_account_threshold: 20
+    backoff_base_seconds: 30
+    backoff_max_seconds: 900
+    # 查无此用户名时补时延到收到请求后多少毫秒再回，免得响应快慢泄露用户名是否存在
+    miss_floor_ms: 300
 # 风控阈值
 risk:
     # 协议失败连续多少次算异常；非正数取默认

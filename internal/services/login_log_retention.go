@@ -153,6 +153,19 @@ func (s *loginLogRetentionScheduler) run() {
 	}
 }
 
+// purgeBootNonces drops the first authentication nonces past the boot window. It runs whether or
+// not audit retention is on: a frame that old already fails the timestamp check, so its row
+// guards nothing.
+func (s *loginLogRetentionScheduler) purgeBootNonces() {
+	if s.service == nil || s.service.db == nil {
+		return
+	}
+	cutoff := s.service.now().Add(-config.GetTerminalBootWindow())
+	if _, err := NewBootNonceService(s.service.db).Purge(cutoff); err != nil && kit.Logger != nil {
+		kit.Logger.Warn("boot nonce purge failed", zap.Error(err))
+	}
+}
+
 func (s *loginLogRetentionScheduler) stop() {
 	s.stopOnce.Do(func() { close(s.stopChan) })
 }
@@ -170,6 +183,7 @@ func (s *loginLogRetentionScheduler) wait(ctx context.Context) error {
 }
 
 func (s *loginLogRetentionScheduler) process() {
+	s.purgeBootNonces()
 	result, err := s.service.CleanupConfigured()
 	if err != nil {
 		if errors.Is(err, ErrLoginLogRetentionBusy) {

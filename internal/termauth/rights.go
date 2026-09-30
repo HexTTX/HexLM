@@ -1,0 +1,45 @@
+package termauth
+
+import (
+	"math"
+
+	"hexlm/database/models"
+	"hexlm/internal/services"
+	"hexlm/internal/termserver"
+	termv1 "hexlm/proto/hexlm/term/v1"
+
+	"google.golang.org/protobuf/proto"
+)
+
+var timeTiers = map[string]termv1.TimeTier{
+	models.TimeTierCustom: termv1.TimeTier_TIME_TIER_CUSTOM,
+	models.TimeTierDays:   termv1.TimeTier_TIME_TIER_DAYS,
+	models.TimeTierWeek:   termv1.TimeTier_TIME_TIER_WEEK,
+	models.TimeTierMonth:  termv1.TimeTier_TIME_TIER_MONTH,
+	models.TimeTierSeason: termv1.TimeTier_TIME_TIER_SEASON,
+	models.TimeTierYear:   termv1.TimeTier_TIME_TIER_YEAR,
+	models.TimeTierLife:   termv1.TimeTier_TIME_TIER_LIFE,
+}
+
+// snapshot turns what an identity holds into the rights snapshot its terminal displays. Only the
+// half that fits the line's billing is filled; the gap to the next level is left out until level
+// thresholds reach the server.
+func snapshot(rights *services.TerminalRights) *termv1.RightsSnapshot {
+	out := &termv1.RightsSnapshot{FeatCodes: rights.FeatCodes}
+	if rights.TimeBilled {
+		if tier, ok := timeTiers[rights.ActiveTier]; ok {
+			out.ActiveTier = tier.Enum()
+		}
+		if rights.ExpiresAt != nil {
+			out.ExpiresAt = proto.Uint64(termserver.UnixMilli(*rights.ExpiresAt))
+		}
+	} else {
+		out.CoinBalance = proto.Int64(rights.CoinBalance)
+	}
+	if rights.Personal {
+		level := min(max(rights.Level, 0), math.MaxInt32)
+		out.Level = proto.Int32(int32(level)) // #nosec G115 -- clamped above
+		out.LevelPoints = proto.Int64(rights.LevelPoints)
+	}
+	return out
+}

@@ -1,0 +1,77 @@
+package config
+
+import (
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestAdmissionAndBackoffGettersFallBackOutsideTheirBounds(t *testing.T) {
+	preserveConfigGlobals(t)
+	ConfigData = nil
+	want := AdmissionLimits{
+		AdmitCapAccount: 16, AdmitCapLookup: 64, TrialAdmit: 8, Argon2Pool: 8, PoolCap: 128, PerLine: 32,
+		RetryBase: 2 * time.Second, JitterCap: 3 * time.Second,
+	}
+	if got := GetAdmissionLimits(); got != want {
+		t.Fatalf("admission without a configuration = %+v", got)
+	}
+	wantBackoff := PasswordBackoff{
+		Window: 15 * time.Minute, SourceThreshold: 5, AccountThreshold: 20,
+		Base: 30 * time.Second, Max: 15 * time.Minute, MissFloor: 300 * time.Millisecond,
+	}
+	if got := GetPasswordBackoff(); got != wantBackoff {
+		t.Fatalf("backoff without a configuration = %+v", got)
+	}
+	if GetTerminalBootWindow() != 48*time.Hour {
+		t.Fatal("boot window without a configuration")
+	}
+
+	ConfigData = DefaultConfig()
+	if GetAdmissionLimits() != want || GetPasswordBackoff() != wantBackoff {
+		t.Fatal("the default configuration differs from the built-in defaults")
+	}
+	ConfigData.Admission = AdmissionConfig{AdmitCapAccount: 4, AdmitCapLookup: 10, TrialAdmit: 2, Argon2Pool: 3, PoolCap: 20, PerLine: 5, JitterCapSeconds: 7, RetryBaseSeconds: 1}
+	ConfigData.TerminalAuth = TerminalAuthConfig{BackoffWindowSeconds: 60, BackoffSourceThreshold: 2, BackoffAccountThreshold: 3, BackoffBaseSeconds: 10, BackoffMaxSeconds: 5, MissFloorMS: 150}
+	ConfigData.TerminalProtocol.BootTimeWindowHours = 6
+	got := GetAdmissionLimits()
+	if got.AdmitCapAccount != 4 || got.AdmitCapLookup != 10 || got.TrialAdmit != 2 || got.Argon2Pool != 3 || got.PoolCap != 20 || got.PerLine != 5 ||
+		got.JitterCap != 7*time.Second || got.RetryBase != time.Second {
+		t.Fatalf("configured admission is not used: %+v", got)
+	}
+	backoff := GetPasswordBackoff()
+	if backoff.Window != time.Minute || backoff.SourceThreshold != 2 || backoff.AccountThreshold != 3 || backoff.MissFloor != 150*time.Millisecond {
+		t.Fatalf("configured backoff is not used: %+v", backoff)
+	}
+	if backoff.Base != 10*time.Second || backoff.Max != 10*time.Second {
+		t.Fatalf("a cap below the base is raised to the base: %+v", backoff)
+	}
+	if GetTerminalBootWindow() != 6*time.Hour {
+		t.Fatal("configured boot window is not used")
+	}
+
+	ConfigData.Admission = AdmissionConfig{AdmitCapAccount: -1, PoolCap: 1 << 30}
+	ConfigData.TerminalAuth = TerminalAuthConfig{MissFloorMS: 60_000}
+	ConfigData.TerminalProtocol.BootTimeWindowHours = 10_000
+	if GetAdmissionLimits().AdmitCapAccount != 16 || GetAdmissionLimits().PoolCap != 128 || GetPasswordBackoff().MissFloor != 300*time.Millisecond ||
+		GetTerminalBootWindow() != 48*time.Hour {
+		t.Fatal("out-of-bounds values do not fall back")
+	}
+}
+
+func TestCheckAdmission(t *testing.T) {
+	preserveConfigGlobals(t)
+	ConfigData = DefaultConfig()
+	if warning, err := CheckAdmission(); warning != "" || err != nil {
+		t.Fatalf("defaults: warning %q, err %v", warning, err)
+	}
+	ConfigData.Admission.Argon2Pool = 17
+	if _, err := CheckAdmission(); err == nil || !strings.Contains(err.Error(), "argon2_pool") {
+		t.Fatalf("a password pool looser than the account cap must stop the start, got %v", err)
+	}
+	ConfigData = DefaultConfig()
+	ConfigData.Admission.PoolCap = 80
+	if warning, err := CheckAdmission(); err != nil || !strings.Contains(warning, "pool_cap") {
+		t.Fatalf("a pool cap not above both admission caps: warning %q, err %v", warning, err)
+	}
+}

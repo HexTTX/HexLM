@@ -1,0 +1,175 @@
+package services
+
+import (
+	"errors"
+	"sync"
+	"testing"
+	"time"
+
+	"hexlm/database/models"
+
+	"github.com/stretchr/testify/require"
+)
+
+func TestOpenCardIdentitySpendsTheCardOnANewIdentity(t *testing.T) {
+	db := setupIdentityServiceTestDB(t)
+	service := newRedeemTestService(db)
+	minted := mintOne(t, service, "p-month", models.RedeemCodeKindPaid)
+	card, err := service.FindCard("line-1", minted.Code)
+	require.NoError(t, err)
+
+	identity, err := service.OpenCardIdentity(card, minted.Code, identityTestNow)
+	require.NoError(t, err)
+	require.Equal(t, models.EndUserModeOneCard, identity.EndUser.Mode)
+	require.Equal(t, models.TimeTierMonth, identity.Entitlement.ActiveTier)
+	require.False(t, identity.Entitlement.TrialGrant)
+	found, err := NewIdentityService(db).FindByCardCode("line-1", minted.Code)
+	require.NoError(t, err)
+	require.Equal(t, identity.EndUser.EndUserID, found.EndUser.EndUserID)
+	spent, err := service.FindCard("line-1", minted.Code)
+	require.NoError(t, err)
+	require.Equal(t, identity.EndUser.EndUserID, *spent.RedeemedByEndUserID)
+
+	_, err = service.OpenCardIdentity(card, minted.Code, identityTestNow)
+	require.True(t, errors.Is(err, ErrCardNumberTaken) || errors.Is(err, ErrRedeemCodeRedeemed), "a second opening fails: %v", err)
+	_, err = service.OpenCardIdentity(spent, minted.Code, identityTestNow)
+	require.ErrorIs(t, err, ErrRedeemCodeRedeemed)
+
+	trial := mintOne(t, service, "p-trial", models.RedeemCodeKindTrial)
+	trialCard, err := service.FindCard("line-1", trial.Code)
+	require.NoError(t, err)
+	trialIdentity, err := service.OpenCardIdentity(trialCard, trial.Code, identityTestNow)
+	require.NoError(t, err)
+	require.True(t, trialIdentity.Entitlement.TrialGrant)
+
+	var identities int64
+	require.NoError(t, db.Model(&models.EndUser{}).Count(&identities).Error)
+	require.EqualValues(t, 2, identities, "the failed openings left nothing behind")
+}
+
+func TestOpenCardIdentityOpensOneIdentityUnderConcurrency(t *testing.T) {
+	db := openConcurrentIdentityTestDB(t)
+	service := newRedeemTestService(db)
+	minted := mintOne(t, service, "p-month", models.RedeemCodeKindPaid)
+	card, err := service.FindCard("line-1", minted.Code)
+	require.NoError(t, err)
+
+	var wg sync.WaitGroup
+	results := make(chan error, 8)
+	for range 8 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, err := service.OpenCardIdentity(card, minted.Code, identityTestNow)
+			results <- err
+		}()
+	}
+	wg.Wait()
+	close(results)
+	opened := 0
+	for err := range results {
+		if err == nil {
+			opened++
+			continue
+		}
+		require.True(t, errors.Is(err, ErrCardNumberTaken) || errors.Is(err, ErrRedeemCodeRedeemed), "unexpected error: %v", err)
+	}
+	require.Equal(t, 1, opened)
+	var identities int64
+	require.NoError(t, db.Model(&models.EndUser{}).Count(&identities).Error)
+	require.EqualValues(t, 1, identities)
+}
+
+func TestBootNoncesRecordOncePerLineAndPurge(t *testing.T) {
+	db := setupIdentityServiceTestDB(t)
+	require.NoError(t, db.AutoMigrate(&models.BootNonce{}))
+	nonces := NewBootNonceService(db)
+
+	seen, err := nonces.Seen("line-1", "hash-1")
+	require.NoError(t, err)
+	require.False(t, seen)
+	require.NoError(t, nonces.Record("line-1", "hash-1", identityTestNow))
+	require.ErrorIs(t, nonces.Record("line-1", "hash-1", identityTestNow), ErrBootNonceSeen)
+	require.NoError(t, nonces.Record("line-2", "hash-1", identityTestNow), "lines keep separate records")
+	seen, err = nonces.Seen("line-1", "hash-1")
+	require.NoError(t, err)
+	require.True(t, seen)
+
+	require.NoError(t, nonces.Record("line-1", "hash-2", identityTestNow.Add(3*time.Hour)))
+	purged, err := nonces.Purge(identityTestNow.Add(time.Hour))
+	require.NoError(t, err)
+	require.EqualValues(t, 2, purged)
+	seen, err = nonces.Seen("line-1", "hash-2")
+	require.NoError(t, err)
+	require.True(t, seen, "rows inside the window stay")
+}
+
+func TestOpenChainKeepsToTheDeviceQuota(t *testing.T) {
+	db := setupIdentityServiceTestDB(t)
+	chains := NewDeviceChainService(db)
+	app := &models.App{AppID: "line-1", DeviceQuota: 1}
+	open := func(device string, quota int) error {
+		_, err := chains.OpenChain(OpenChainInput{App: app, EndUserID: "alice", DeviceID: device, Now: identityTestNow, Quota: quota})
+		return err
+	}
+	require.NoError(t, open("pc-1", 1))
+	require.NoError(t, open("pc-1", 1), "the same device replaces its own chain")
+	require.ErrorIs(t, open("pc-2", 1), ErrDeviceQuotaFull)
+	count, err := chains.CountLiveChains("alice", identityTestNow)
+	require.NoError(t, err)
+	require.EqualValues(t, 1, count, "a refused device writes nothing, not even the revocation of its own chain")
+	require.NoError(t, open("pc-2", 2))
+	require.NoError(t, open("pc-3", 0), "no quota, no check")
+}
+
+func TestTerminalRightsJoinFeaturesOfTheEditionInEffect(t *testing.T) {
+	db := setupIdentityServiceTestDB(t)
+	require.NoError(t, db.AutoMigrate(&models.EditionBase{}, &models.Edition{}))
+	require.NoError(t, db.Create(&models.EditionBase{AppID: "line-1", FeatCodes: "basic"}).Error)
+	for _, edition := range []models.Edition{
+		{EditionID: "ed-std", AppID: "line-1", Rank: 1, Code: "std", Name: "Std", Kind: "sale", FeatCodes: "export"},
+		{EditionID: "ed-pro", AppID: "line-1", Rank: 2, Code: "pro", Name: "Pro", Kind: "sale", FeatCodes: "cloud,export", DeviceBonus: 2, SessionBonus: 1},
+		{EditionID: "ed-max", AppID: "line-1", Rank: 3, Code: "max", Name: "Max", Kind: "sale", FeatCodes: "ai"},
+	} {
+		require.NoError(t, db.Create(&edition).Error)
+	}
+	policies := NewLinePolicyService(db)
+	pro := "ed-pro"
+	expires := identityTestNow.Add(time.Hour)
+	identity := &Identity{
+		EndUser:     models.EndUser{EndUserID: "alice", AppID: "line-1", Level: 3, LevelPoints: 420},
+		Entitlement: models.Entitlement{ActiveEditionID: &pro, ExpiresAt: &expires, ActiveTier: models.TimeTierMonth, FeatCodes: "bought", CoinBalance: 9},
+	}
+	timeLine := &models.App{AppID: "line-1", BillingMode: models.BillingModeTime}
+
+	rights, err := policies.TerminalRightsFor(timeLine, identity, identityTestNow)
+	require.NoError(t, err)
+	require.Equal(t, []string{"basic", "bought", "cloud", "export"}, rights.FeatCodes, "editions below the active one count, above it do not")
+	require.Equal(t, 2, rights.DeviceBonus)
+	require.Equal(t, 1, rights.SessionBonus)
+	require.True(t, rights.TimeBilled)
+	require.Equal(t, models.TimeTierMonth, rights.ActiveTier)
+	require.True(t, rights.Personal)
+	require.Equal(t, 3, rights.Level)
+
+	rights, err = policies.TerminalRightsFor(timeLine, identity, identityTestNow.Add(2*time.Hour))
+	require.NoError(t, err)
+	require.Equal(t, []string{"basic", "bought"}, rights.FeatCodes, "on a time-billed line the edition ends with the time")
+	require.Zero(t, rights.DeviceBonus)
+
+	coinLine := &models.App{AppID: "line-1", BillingMode: models.BillingModePoints}
+	organization := "org-1"
+	identity.Credential.OrganizationID = &organization
+	rights, err = policies.TerminalRightsFor(coinLine, identity, identityTestNow.Add(2*time.Hour))
+	require.NoError(t, err)
+	require.Contains(t, rights.FeatCodes, "cloud", "a coin line's edition is bought outright")
+	require.False(t, rights.TimeBilled)
+	require.EqualValues(t, 9, rights.CoinBalance)
+	require.False(t, rights.Personal, "enterprise identities carry no level")
+
+	gone := "ed-deleted"
+	identity.Entitlement.ActiveEditionID = &gone
+	rights, err = policies.TerminalRightsFor(coinLine, identity, identityTestNow)
+	require.NoError(t, err)
+	require.Equal(t, []string{"basic", "bought"}, rights.FeatCodes, "a deleted edition counts as the main line")
+}

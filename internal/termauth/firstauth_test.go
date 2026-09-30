@@ -1,0 +1,493 @@
+package termauth_test
+
+import (
+	"bytes"
+	"context"
+	"net/http"
+	"os"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"hexlm/config"
+	"hexlm/database/models"
+	"hexlm/internal/kit"
+	"hexlm/internal/kit/kittest"
+	"hexlm/internal/services"
+	"hexlm/internal/termauth"
+	"hexlm/internal/termclient"
+	"hexlm/internal/termserver"
+	"hexlm/internal/termsession"
+	"hexlm/internal/termwire"
+	termv1 "hexlm/proto/hexlm/term/v1"
+
+	"github.com/glebarez/sqlite"
+	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
+)
+
+const (
+	lineID   = "Hex-1a2b-3c4d"
+	source   = "198.51.100.9"
+	password = "Correct-Horse-9"
+)
+
+func TestMain(m *testing.M) {
+	_ = kit.InitLogger("", "error", false)
+	kittest.InstallServerSecrets()
+	config.ConfigData = config.DefaultConfig()
+	// Fast password hashing keeps the suite quick; the cost is not what is under test.
+	config.ConfigData.Password.KdfMemory, config.ConfigData.Password.KdfTime = 8, 1
+	os.Exit(m.Run())
+}
+
+type memoryClaims struct {
+	mu   sync.Mutex
+	keys map[string]bool
+}
+
+func (c *memoryClaims) SetNX(_ context.Context, key string, _ any, _ time.Duration) (bool, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.keys[key] {
+		return false, nil
+	}
+	c.keys[key] = true
+	return true, nil
+}
+
+func (c *memoryClaims) Delete(_ context.Context, key string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	delete(c.keys, key)
+	return nil
+}
+
+type allowAll struct{}
+
+func (allowAll) Allow(context.Context, string, int, int) (bool, error) { return true, nil }
+
+type harness struct {
+	t       *testing.T
+	db      *gorm.DB
+	now     time.Time
+	store   *termsession.MemoryStore
+	server  *termserver.Server
+	app     models.App
+	version *models.Version
+	slept   []time.Duration
+	backoff config.PasswordBackoff
+}
+
+func newHarness(t *testing.T, configure func(*harness)) *harness {
+	db, err := gorm.Open(sqlite.Open("file:"+strings.NewReplacer("/", "_", " ", "_").Replace(t.Name())+"?mode=memory&cache=shared"), &gorm.Config{})
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		if sqlDB, err := db.DB(); err == nil {
+			_ = sqlDB.Close()
+		}
+	})
+	require.NoError(t, db.AutoMigrate(
+		&models.App{}, &models.Version{}, &models.EndUser{}, &models.Credential{}, &models.Entitlement{},
+		&models.EnforcementRecord{}, &models.RedeemCode{}, &models.Order{}, &models.Device{}, &models.ReissueCredential{},
+		&models.BootNonce{}, &models.LoginLog{}, &models.EditionBase{}, &models.Edition{},
+	))
+	h := &harness{
+		t: t, db: db, now: time.Now().Truncate(time.Millisecond), store: termsession.NewMemoryStore(),
+		app: models.App{
+			AppID: lineID, UserID: "owner", Name: "Line", LoginMode: "account,card", BillingMode: models.BillingModeTime,
+			Status: models.AppStatusActive, DeviceQuota: 1, PinPolicy: "strict",
+		},
+		backoff: config.PasswordBackoff{
+			Window: 15 * time.Minute, SourceThreshold: 2, AccountThreshold: 20,
+			Base: 30 * time.Second, Max: 15 * time.Minute, MissFloor: 300 * time.Millisecond,
+		},
+	}
+	if configure != nil {
+		configure(h)
+	}
+	require.NoError(t, db.Create(&h.app).Error)
+	h.version, err = services.NewVersionService(db).PublishVersion(lineID, services.PublishVersionInput{VersionNumber: "1.0.0", VersionCode: 1}, h.now)
+	require.NoError(t, err)
+
+	admission := config.AdmissionLimits{
+		AdmitCapAccount: 4, AdmitCapLookup: 4, TrialAdmit: 2, Argon2Pool: 2, PoolCap: 8, PerLine: 8,
+		RetryBase: 2 * time.Second, JitterCap: 3 * time.Second,
+	}
+	firstAuth := termauth.NewFirstAuth(termauth.Options{
+		DB: db, Store: h.store, Claims: &memoryClaims{keys: map[string]bool{}},
+		Admission: &admission, Backoff: &h.backoff,
+		// The clock stands still, so every unknown name waits out the whole floor.
+		Clock: func() time.Time { return h.now },
+		Sleep: func(_ context.Context, d time.Duration) { h.slept = append(h.slept, d) },
+	})
+	h.server = termserver.New(termserver.Options{
+		Store: h.store, Limiter: allowAll{}, Now: func() time.Time { return h.now },
+		Limits: func() termserver.Limits {
+			limits := termserver.LimitsFromConfig()
+			limits.SrcGateThreshold = 1000
+			return limits
+		},
+		FirstAuth: firstAuth,
+	})
+	return h
+}
+
+func (h *harness) wireVersion() termclient.Version {
+	return termclient.Version{SoftwareID: termclient.WireID(lineID), VersionID: termclient.WireID(h.version.VersionID), PublicKey: h.version.PublicKey}
+}
+
+func accountIdentity(name, pass, device string) *termv1.IdentityPlain {
+	return &termv1.IdentityPlain{Mode: &termv1.IdentityPlain_Account{Account: &termv1.AccountIdentity{UserName: name, UserPass: pass, DeviceId: device}}}
+}
+
+func cardIdentity(number, device string) *termv1.IdentityPlain {
+	return &termv1.IdentityPlain{Mode: &termv1.IdentityPlain_OneCard{OneCard: &termv1.OneCardIdentity{CardNumber: number, DeviceId: device}}}
+}
+
+// signIn sends a first authentication and returns the checked result, with the bootstrap on
+// success.
+func (h *harness) signIn(version termclient.Version, identity *termv1.IdentityPlain) (*termclient.Result, *termclient.Bootstrap) {
+	h.t.Helper()
+	req, err := termclient.NewFirstAuth(version, identity, h.now)
+	require.NoError(h.t, err)
+	return h.send(req)
+}
+
+func (h *harness) send(req *termclient.FirstAuth) (*termclient.Result, *termclient.Bootstrap) {
+	h.t.Helper()
+	status, frame := h.server.Serve(context.Background(), source, bytes.NewReader(req.Frame))
+	require.Equal(h.t, http.StatusOK, status)
+	result, boot, err := req.Read(frame)
+	require.NoError(h.t, err)
+	return result, boot
+}
+
+func (h *harness) mustSignIn(identity *termv1.IdentityPlain) *termclient.Bootstrap {
+	h.t.Helper()
+	result, boot := h.signIn(h.wireVersion(), identity)
+	require.Equal(h.t, termv1.Status_STATUS_SUCCESS, result.Status, "reject %v", result.Reject)
+	return boot
+}
+
+func (h *harness) heartbeat(session *termclient.Session) termv1.Status {
+	h.t.Helper()
+	req, err := session.Heartbeat(h.now)
+	require.NoError(h.t, err)
+	_, frame := h.server.Serve(context.Background(), source, bytes.NewReader(req.Frame))
+	result, err := session.ReadHeartbeat(req, frame)
+	require.NoError(h.t, err)
+	return result.Status
+}
+
+func (h *harness) createAccount(name string) *services.Identity {
+	h.t.Helper()
+	identity, err := services.NewIdentityService(h.db).CreateEndUser(services.CreateEndUserInput{
+		AppID: lineID, Mode: models.EndUserModeAccount, UserName: name, Password: password, Now: h.now,
+	})
+	require.NoError(h.t, err)
+	return identity
+}
+
+// mintCard issues one card of kind whose order grants a month of time.
+func (h *harness) mintCard(kind string) string {
+	h.t.Helper()
+	orderID := "order-" + kind + "-" + h.now.Format("150405.000000000")
+	require.NoError(h.t, h.db.Create(&models.Order{OrderID: orderID, AppID: lineID, OrderNo: orderID, TimeValue: 30 * 24 * 60, Status: "paid"}).Error)
+	minted, err := services.NewOrderRedeemCodeService(h.db).Mint(services.MintInput{
+		AppID: lineID, PurchaseID: orderID, Kind: kind, Count: 1, ExpiresAt: h.now.Add(24 * time.Hour), Now: h.now,
+	})
+	require.NoError(h.t, err)
+	h.now = h.now.Add(time.Microsecond)
+	return minted[0].Code
+}
+
+func (h *harness) loginLogs() []models.LoginLog {
+	var logs []models.LoginLog
+	require.NoError(h.t, h.db.Order("id").Find(&logs).Error)
+	return logs
+}
+
+func TestAccountSignInOpensAChainAndASession(t *testing.T) {
+	h := newHarness(t, nil)
+	alice := h.createAccount("alice")
+
+	boot := h.mustSignIn(accountIdentity("alice", password, "pc-1"))
+	require.Equal(t, termv1.Status_STATUS_SUCCESS, h.heartbeat(boot.Session), "the delivered session works")
+
+	session, err := h.store.Get(boot.Session.ID, h.now)
+	require.NoError(t, err)
+	require.Equal(t, alice.EndUser.EndUserID, session.EndUserID)
+	require.Equal(t, h.version.VersionID, session.VersionID)
+	var chain models.ReissueCredential
+	require.NoError(t, h.db.Take(&chain, "chain_id = ?", session.ChainID).Error)
+	require.Equal(t, boot.ReissueKeyID, chain.ReissueKeyID)
+	require.Len(t, boot.ReissueKey, services.ReissueKeySize)
+	require.True(t, session.HardExpiresAt.Equal(chain.ExpiresAt), "the chain's end is the session's hard end")
+	require.False(t, session.ExpiresAt.After(session.HardExpiresAt))
+
+	require.NotNil(t, boot.Rights)
+	require.Nil(t, boot.Rights.ActiveTier, "nothing bought yet")
+	require.Nil(t, boot.Rights.CoinBalance, "a time-billed line shows no coins")
+	require.EqualValues(t, 0, boot.Rights.GetLevel())
+	require.NotNil(t, boot.Rights.Level, "personal identities carry their level")
+
+	var nonces int64
+	require.NoError(t, h.db.Model(&models.BootNonce{}).Count(&nonces).Error)
+	require.EqualValues(t, 1, nonces)
+	logs := h.loginLogs()
+	require.Len(t, logs, 1)
+	require.Equal(t, models.LoginLog{
+		ID: logs[0].ID, CreatedAt: logs[0].CreatedAt, UpdatedAt: logs[0].UpdatedAt,
+		AppID: lineID, UserID: alice.EndUser.EndUserID, Username: "alice", DeviceID: session.DeviceID, IP: source, ClientIP: source,
+		ClientVersion: "1.0.0", LoginMethod: "password", Status: "success",
+	}, logs[0])
+	var endUser models.EndUser
+	require.NoError(t, h.db.Take(&endUser, "end_user_id = ?", alice.EndUser.EndUserID).Error)
+	require.NotNil(t, endUser.LastSeenAt)
+
+	// The stored, hyphenated IDs are accepted as well as the wire form.
+	stored := termclient.Version{SoftwareID: lineID, VersionID: h.version.VersionID, PublicKey: h.version.PublicKey}
+	result, _ := h.signIn(stored, accountIdentity("alice", password, "pc-1"))
+	require.Equal(t, termv1.Status_STATUS_SUCCESS, result.Status)
+}
+
+func TestAccountsSignInByEmailWithoutLoggingIt(t *testing.T) {
+	h := newHarness(t, nil)
+	_, err := services.NewIdentityService(h.db).CreateEndUser(services.CreateEndUserInput{
+		AppID: lineID, Mode: models.EndUserModeAccount, Email: "bob@example.com", Password: password, Now: h.now,
+	})
+	require.NoError(t, err)
+	h.mustSignIn(accountIdentity("Bob@Example.com", password, "pc-1"))
+	logs := h.loginLogs()
+	require.Len(t, logs, 1)
+	require.Equal(t, "success", logs[0].Status)
+	require.Empty(t, logs[0].Username, "a contact the database keeps sealed never reaches the log")
+}
+func TestReplayedFirstAuthenticationIsRefused(t *testing.T) {
+	h := newHarness(t, nil)
+	h.createAccount("alice")
+	req, err := termclient.NewFirstAuth(h.wireVersion(), accountIdentity("alice", password, "pc-1"), h.now)
+	require.NoError(t, err)
+	result, _ := h.send(req)
+	require.Equal(t, termv1.Status_STATUS_SUCCESS, result.Status)
+	result, _ = h.send(req)
+	require.Equal(t, termv1.Status_STATUS_REPLAYED, result.Status)
+
+	var chains int64
+	require.NoError(t, h.db.Model(&models.ReissueCredential{}).Count(&chains).Error)
+	require.EqualValues(t, 1, chains, "the replay opened nothing")
+}
+
+func TestVersionCheckRunsBeforeDecryption(t *testing.T) {
+	h := newHarness(t, nil)
+	h.createAccount("alice")
+	identity := accountIdentity("alice", password, "pc-1")
+
+	unknown := h.wireVersion()
+	unknown.VersionID = "vr00000000"
+	result, _ := h.signIn(unknown, identity)
+	require.Equal(t, termv1.Status_STATUS_VERSION_UNKNOWN, result.Status)
+	otherLine := h.wireVersion()
+	otherLine.SoftwareID = "Hex99999999"
+	result, _ = h.signIn(otherLine, identity)
+	require.Equal(t, termv1.Status_STATUS_VERSION_UNKNOWN, result.Status, "a missing line and a missing version answer alike")
+
+	stale, err := termclient.NewFirstAuth(h.wireVersion(), identity, h.now.Add(-49*time.Hour))
+	require.NoError(t, err)
+	result, _ = h.send(stale)
+	require.Equal(t, termv1.Status_STATUS_CLOCK_SKEW, result.Status)
+
+	tampered, err := termclient.NewFirstAuth(h.wireVersion(), identity, h.now)
+	require.NoError(t, err)
+	tampered.Frame[len(tampered.Frame)-1] ^= 1
+	result, _ = h.send(tampered)
+	require.Equal(t, termv1.Status_STATUS_VERIFY_FAILED, result.Status)
+
+	require.NoError(t, h.db.Model(&models.App{}).Where("app_id = ?", lineID).Update("status", "inactive").Error)
+	result, _ = h.signIn(h.wireVersion(), identity)
+	require.Equal(t, termv1.Status_STATUS_TENANT_GATE_CLOSED, result.Status)
+	require.NoError(t, h.db.Model(&models.App{}).Where("app_id = ?", lineID).Update("status", models.AppStatusActive).Error)
+
+	_, _, err = services.NewVersionService(h.db).RevokeVersion(h.version.VersionID, h.now)
+	require.NoError(t, err)
+	result, _ = h.signIn(h.wireVersion(), identity)
+	require.Equal(t, termv1.Status_STATUS_VERSION_REVOKED, result.Status)
+}
+
+func TestWrongPasswordsAndUnknownNamesAnswerAlikeAndBackOff(t *testing.T) {
+	h := newHarness(t, nil)
+	h.createAccount("alice")
+
+	result, _ := h.signIn(h.wireVersion(), accountIdentity("alice", "Wrong-Horse-1", "pc-1"))
+	require.Equal(t, termv1.Status_STATUS_AUTH_FAILED, result.Status)
+	require.Empty(t, h.slept, "a real password check needs no padding")
+	result, _ = h.signIn(h.wireVersion(), accountIdentity("nobody", password, "pc-1"))
+	require.Equal(t, termv1.Status_STATUS_AUTH_FAILED, result.Status)
+	require.Equal(t, []time.Duration{300 * time.Millisecond}, h.slept, "an unknown name waits out the floor")
+
+	// Two failures from this source: the next attempt, even with the right password, waits.
+	h.signIn(h.wireVersion(), accountIdentity("alice", "Wrong-Horse-2", "pc-1"))
+	result, _ = h.signIn(h.wireVersion(), accountIdentity("alice", password, "pc-1"))
+	require.Equal(t, termv1.Status_STATUS_AUTH_THROTTLED, result.Status)
+	require.EqualValues(t, h.now.Add(30*time.Second).UnixMilli(), result.Reject.GetRetryAfter())
+	h.signIn(h.wireVersion(), accountIdentity("nobody", password, "pc-1"))
+	result, _ = h.signIn(h.wireVersion(), accountIdentity("nobody", password, "pc-1"))
+	require.Equal(t, termv1.Status_STATUS_AUTH_THROTTLED, result.Status, "unknown names are held back the same way")
+
+	h.now = h.now.Add(31 * time.Second)
+	result, _ = h.signIn(h.wireVersion(), accountIdentity("alice", password, "pc-1"))
+	require.Equal(t, termv1.Status_STATUS_SUCCESS, result.Status)
+
+	var reasons []string
+	for _, log := range h.loginLogs() {
+		reasons = append(reasons, log.Status+":"+log.ErrorMsg)
+	}
+	require.Equal(t, []string{
+		"failed:wrong_password", "failed:unknown_user", "failed:wrong_password", "failed:throttled",
+		"failed:unknown_user", "failed:throttled", "success:",
+	}, reasons)
+}
+
+func TestClosedLoginModesAnswerAuthFailed(t *testing.T) {
+	h := newHarness(t, func(h *harness) { h.app.LoginMode = "account" })
+	code := h.mintCard(models.RedeemCodeKindPaid)
+	result, _ := h.signIn(h.wireVersion(), cardIdentity(code, "pc-1"))
+	require.Equal(t, termv1.Status_STATUS_AUTH_FAILED, result.Status)
+	logs := h.loginLogs()
+	require.Len(t, logs, 1)
+	require.Equal(t, "mode_closed", logs[0].ErrorMsg)
+	require.Equal(t, "card", logs[0].LoginMethod)
+
+	hardKey := &termv1.IdentityPlain{Mode: &termv1.IdentityPlain_HardKey{HardKey: &termv1.HardKeyIdentity{DogId: "dog"}}}
+	result, _ = h.signIn(h.wireVersion(), hardKey)
+	require.Equal(t, termv1.Status_STATUS_INTERNAL_ERROR, result.Status, "hardware keys are not served yet")
+}
+
+func TestFirstCardLoginOpensAnIdentityAndRedeemsTheCard(t *testing.T) {
+	h := newHarness(t, nil)
+	code := h.mintCard(models.RedeemCodeKindPaid)
+
+	boot := h.mustSignIn(cardIdentity(code, "pc-1"))
+	require.Equal(t, termv1.TimeTier_TIME_TIER_MONTH, boot.Rights.GetActiveTier())
+	require.NotNil(t, boot.Rights.ExpiresAt)
+	session, err := h.store.Get(boot.Session.ID, h.now)
+	require.NoError(t, err)
+	identity, err := services.NewIdentityService(h.db).FindByCardCode(lineID, code)
+	require.NoError(t, err)
+	require.Equal(t, identity.EndUser.EndUserID, session.EndUserID)
+	require.Equal(t, models.EndUserModeOneCard, identity.EndUser.Mode)
+	require.False(t, identity.Entitlement.TrialGrant)
+	card, err := services.NewOrderRedeemCodeService(h.db).FindCard(lineID, code)
+	require.NoError(t, err)
+	require.Equal(t, identity.EndUser.EndUserID, *card.RedeemedByEndUserID)
+
+	// The card now names that identity: signing in again finds it instead of a new one.
+	h.now = h.now.Add(time.Second)
+	again := h.mustSignIn(cardIdentity(strings.ToLower(code), "pc-1"))
+	session, err = h.store.Get(again.Session.ID, h.now)
+	require.NoError(t, err)
+	require.Equal(t, identity.EndUser.EndUserID, session.EndUserID)
+	var identities int64
+	require.NoError(t, h.db.Model(&models.EndUser{}).Count(&identities).Error)
+	require.EqualValues(t, 1, identities)
+
+	trial := h.mintCard(models.RedeemCodeKindTrial)
+	h.mustSignIn(cardIdentity(trial, "pc-2"))
+	trialIdentity, err := services.NewIdentityService(h.db).FindByCardCode(lineID, trial)
+	require.NoError(t, err)
+	require.True(t, trialIdentity.Entitlement.TrialGrant)
+}
+
+func TestUnusableCardsAnswerAuthFailed(t *testing.T) {
+	h := newHarness(t, nil)
+	alice := h.createAccount("alice")
+	redeemed := h.mintCard(models.RedeemCodeKindPaid)
+	_, err := services.NewOrderRedeemCodeService(h.db).Redeem(services.RedeemInput{AppID: lineID, Code: redeemed, EndUserID: alice.EndUser.EndUserID, Now: h.now})
+	require.NoError(t, err)
+	revoked := h.mintCard(models.RedeemCodeKindPaid)
+	_, err = services.NewOrderRedeemCodeService(h.db).RevokeByCode(lineID, revoked, h.now)
+	require.NoError(t, err)
+	expired := h.mintCard(models.RedeemCodeKindPaid)
+
+	for name, code := range map[string]string{"redeemed by an account": redeemed, "revoked": revoked, "unknown": "ABCDE-FGHJK-MNPQR-STVWX"} {
+		result, _ := h.signIn(h.wireVersion(), cardIdentity(code, "pc-1"))
+		require.Equal(t, termv1.Status_STATUS_AUTH_FAILED, result.Status, name)
+	}
+	h.now = h.now.Add(25 * time.Hour)
+	result, _ := h.signIn(h.wireVersion(), cardIdentity(expired, "pc-1"))
+	require.Equal(t, termv1.Status_STATUS_AUTH_FAILED, result.Status, "expired")
+	var identities int64
+	require.NoError(t, h.db.Model(&models.EndUser{}).Count(&identities).Error)
+	require.EqualValues(t, 1, identities, "no card opened an identity")
+}
+
+func TestHeldIdentitiesAndRefusedPinsGetNoSession(t *testing.T) {
+	h := newHarness(t, nil)
+	alice := h.createAccount("alice")
+	_, err := services.NewEnforcementService(h.db).Hold(lineID, alice.EndUser.EndUserID, h.now)
+	require.NoError(t, err)
+	result, _ := h.signIn(h.wireVersion(), accountIdentity("alice", password, "pc-1"))
+	require.Equal(t, termv1.Status_STATUS_MANUAL_HOLD_FROZEN, result.Status)
+	require.NoError(t, services.NewEnforcementService(h.db).Release(lineID, alice.EndUser.EndUserID, h.now))
+
+	pinned := accountIdentity("alice", password, "pc-1")
+	pinned.ObservedPin = "sha256/unexpected"
+	result, _ = h.signIn(h.wireVersion(), pinned)
+	require.Equal(t, termv1.Status_STATUS_CERT_PIN_REFUSED, result.Status, "strict lines refuse")
+	require.NoError(t, h.db.Model(&models.App{}).Where("app_id = ?", lineID).Update("pin_policy", "permit").Error)
+	result, _ = h.signIn(h.wireVersion(), pinned)
+	require.Equal(t, termv1.Status_STATUS_SUCCESS, result.Status, "permit lines issue and only log")
+	require.Empty(t, h.store.List(termsession.Match{EndUserID: "nobody"}, h.now))
+}
+
+func TestDeviceQuotaCountsChainsAndTheEditionAddsSlots(t *testing.T) {
+	h := newHarness(t, nil)
+	alice := h.createAccount("alice")
+	h.mustSignIn(accountIdentity("alice", password, "pc-1"))
+	h.now = h.now.Add(time.Second)
+	h.mustSignIn(accountIdentity("alice", password, "pc-1"))
+
+	h.now = h.now.Add(time.Second)
+	result, _ := h.signIn(h.wireVersion(), accountIdentity("alice", password, "pc-2"))
+	require.Equal(t, termv1.Status_STATUS_DEVICE_QUOTA_FULL, result.Status, "signing in again on one machine took no second slot")
+
+	editionID := "edition-pro"
+	require.NoError(t, h.db.Create(&models.Edition{EditionID: editionID, AppID: lineID, Rank: 1, Code: "pro", Name: "Pro", Kind: "sale", DeviceBonus: 1, FeatCodes: "export"}).Error)
+	require.NoError(t, h.db.Create(&models.EditionBase{AppID: lineID, FeatCodes: "basic"}).Error)
+	expires := h.now.Add(24 * time.Hour)
+	require.NoError(t, h.db.Model(&models.Entitlement{}).Where("end_user_id = ?", alice.EndUser.EndUserID).
+		Updates(map[string]any{"active_edition_id": editionID, "expires_at": expires, "active_tier": models.TimeTierDays}).Error)
+	h.now = h.now.Add(time.Second)
+	boot := h.mustSignIn(accountIdentity("alice", password, "pc-2"))
+	require.Equal(t, []string{"basic", "export"}, boot.Rights.GetFeatCodes())
+}
+
+func TestSessionQuotaKicksTheOldestSession(t *testing.T) {
+	h := newHarness(t, func(h *harness) {
+		h.app.DeviceQuota = 2
+		one := 1
+		h.app.SessionQuota = &one
+	})
+	h.createAccount("alice")
+	first := h.mustSignIn(accountIdentity("alice", password, "pc-1"))
+	h.now = h.now.Add(time.Second)
+	second := h.mustSignIn(accountIdentity("alice", password, "pc-2"))
+	require.Equal(t, termv1.Status_STATUS_SESSION_KICKED, h.heartbeat(first.Session))
+	require.Equal(t, termv1.Status_STATUS_SUCCESS, h.heartbeat(second.Session))
+}
+
+func TestFirstAuthResponsesAreSignedByTheVersion(t *testing.T) {
+	h := newHarness(t, nil)
+	h.createAccount("alice")
+	req, err := termclient.NewFirstAuth(h.wireVersion(), accountIdentity("alice", password, "pc-1"), h.now)
+	require.NoError(t, err)
+	_, frame := h.server.Serve(context.Background(), source, bytes.NewReader(req.Frame))
+	response, err := termwire.ParseResponse(frame)
+	require.NoError(t, err)
+	require.Equal(t, [termwire.SignatureSize]byte{}, response.Header.Signature, "the header is zero-signed; the payload carries the signature")
+	frame[len(frame)-1] ^= 1
+	_, _, err = req.Read(frame)
+	require.Error(t, err, "a changed byte breaks the version signature")
+}
