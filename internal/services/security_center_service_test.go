@@ -81,7 +81,7 @@ func TestSecurityCenterServiceSaveConfigs(t *testing.T) {
 	now := time.Date(2026, 5, 14, 12, 0, 0, 0, time.UTC)
 
 	err := service.SaveConfigs([]SecurityCenterConfigInput{
-		{Key: models.ConfigChallengeScenes, Value: "login,reset"},
+		{Key: models.ConfigLoginCaptchaComplexity, Value: "high"},
 		{Key: models.ConfigLoginCaptchaLockEnabled, Value: "true"},
 	}, now)
 	require.NoError(t, err)

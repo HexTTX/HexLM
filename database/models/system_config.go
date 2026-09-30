@@ -75,7 +75,6 @@ func IsSensitiveSystemConfigKey(key string) bool {
 
 // 配置键常量 - 安全中心
 const (
-	ConfigChallengeScenes                     = "challenge_scenes"
 	ConfigLoginCaptchaEnabled                 = "login_captcha_enabled"
 	ConfigLoginCaptchaComplexity              = "login_captcha_complexity"
 	ConfigLoginCaptchaLockEnabled             = "login_captcha_lock_enabled"
@@ -85,7 +84,6 @@ const (
 	ConfigLoginCaptchaLockIPWindowSeconds     = "login_captcha_lock_ip_window_seconds" // #nosec G101 -- rate-limit configuration key name
 	ConfigLoginCaptchaLockIPMaxFails          = "login_captcha_lock_ip_max_fails"
 	ConfigLoginCaptchaLockIPLockSeconds       = "login_captcha_lock_ip_lock_seconds"
-	ConfigRegistrationIPDailyLimit            = "registration_ip_daily_limit"
 )
 
 // SMS 服务商

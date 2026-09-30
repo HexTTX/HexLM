@@ -35,7 +35,7 @@ import (
 	"gorm.io/gorm"
 )
 
-const expectedMigrationCount = 71
+const expectedMigrationCount = 72
 
 func setupVersionedMigrationTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
@@ -172,14 +172,12 @@ func TestApplyVersionedMigrationsCreatesBaseline(t *testing.T) {
 	require.Equal(t, "promotion_codes", records[32].Name)
 	require.NotEmpty(t, records[32].Checksum)
 	require.False(t, records[32].AppliedAt.IsZero())
-	for _, table := range []string{"client_config_nonces", "cards", "license_users", "activation_logs", "unbind_logs", "compensation_records"} {
+	for _, table := range []string{
+		"client_config_nonces", "cards", "license_users", "activation_logs", "unbind_logs", "compensation_records",
+		"verification_codes", "verification_code_delivery_locks",
+	} {
 		require.False(t, db.Migrator().HasTable(table), table)
 	}
-	require.True(t, db.Migrator().HasColumn(&models.VerificationCode{}, "code_salt"))
-	require.True(t, db.Migrator().HasColumn(&models.VerificationCode{}, "code_version"))
-	require.True(t, db.Migrator().HasColumn(&models.VerificationCode{}, "status"))
-	require.True(t, db.Migrator().HasColumn(&models.VerificationCode{}, "delivery_error"))
-	require.True(t, db.Migrator().HasTable(&models.VerificationCodeDeliveryLock{}))
 	require.True(t, db.Migrator().HasTable("app_file_cleanup_tasks"))
 	require.True(t, db.Migrator().HasTable("promotion_usages"))
 	require.True(t, db.Migrator().HasIndex("promotion_usages", "idx_promotion_usages_order_id"))
@@ -1338,14 +1336,28 @@ func TestMySQLCloudStorageUniqueIndexMigrationSkipsCreatedIndexAfterPartialFailu
 	require.True(t, skipAlreadyAppliedMigrationStatement(db, migration, "CREATE UNIQUE INDEX idx_cloud_storage_owner_app_path ON cloud_storage(user_id, app_id, path)"))
 }
 
-func TestCredentialVerifierStorageMigrationSkipsAutoMigratedColumns(t *testing.T) {
+func TestCredentialVerifierStorageMigrationSkipsAppliedColumnsAndMissingTable(t *testing.T) {
 	db := setupVersionedMigrationTestDB(t)
-	require.NoError(t, db.AutoMigrate(&models.VerificationCode{}))
-
 	migration := VersionedMigration{Driver: "mysql", Version: 7, Name: "credential_verifier_storage"}
-	require.True(t, skipAlreadyAppliedMigrationStatement(db, migration, "ALTER TABLE verification_codes MODIFY COLUMN code VARCHAR(64) NOT NULL"))
-	require.True(t, skipAlreadyAppliedMigrationStatement(db, migration, "ALTER TABLE verification_codes ADD COLUMN code_salt VARCHAR(32) NULL"))
-	require.True(t, skipAlreadyAppliedMigrationStatement(db, migration, "ALTER TABLE verification_codes ADD COLUMN code_version VARCHAR(10) NOT NULL DEFAULT 'v1'"))
+	statements := []string{
+		"ALTER TABLE verification_codes MODIFY COLUMN code VARCHAR(64) NOT NULL",
+		"ALTER TABLE verification_codes ADD COLUMN code_salt VARCHAR(32) NULL",
+		"ALTER TABLE verification_codes ADD COLUMN code_version VARCHAR(10) NOT NULL DEFAULT 'v1'",
+	}
+	// 000072 drops the table, so a new install never has it.
+	for _, statement := range statements {
+		require.True(t, skipAlreadyAppliedMigrationStatement(db, migration, statement), statement)
+	}
+
+	require.NoError(t, db.Exec(`CREATE TABLE verification_codes (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		code VARCHAR(64) NOT NULL,
+		code_salt VARCHAR(32) NOT NULL DEFAULT '',
+		code_version VARCHAR(10) NOT NULL DEFAULT 'v1'
+	)`).Error)
+	for _, statement := range statements {
+		require.True(t, skipAlreadyAppliedMigrationStatement(db, migration, statement), statement)
+	}
 }
 
 func TestAppFileCleanupTaskMigrationSkipsAutoMigratedIndexes(t *testing.T) {

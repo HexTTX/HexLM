@@ -71,7 +71,7 @@ test.beforeEach(async ({ page }) => {
 	);
 	await page.route("**/api/v1/license/cards/allowance*", (route) =>
 		route.fulfill({
-			json: { live: 0, cap: 200, remaining: 200, grant_kind: "time", redeem_ttl_days: 7 },
+			json: { live: 0, cards: 0, gifts: 0, cap: 200, remaining: 200, grant_kind: "time", redeem_ttl_days: 7 },
 		}),
 	);
 	await page.route("**/api/v1/license/users*", (route) =>

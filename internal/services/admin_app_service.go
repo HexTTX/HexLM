@@ -391,9 +391,6 @@ func deleteAppLinkedRecords(tx *gorm.DB, appID string) error {
 		&models.Order{},
 		&models.CloudConfig{},
 		&models.CloudConfigKeyReconciliationCase{},
-		&models.DeviceBlacklist{},
-		&models.EmailLog{},
-		&models.SMSLog{},
 		&models.CloudFunction{},
 		&models.CloudFunctionTriggerReconciliationCase{},
 		&models.CloudStorage{},
@@ -409,11 +406,9 @@ func deleteAppLinkedRecords(tx *gorm.DB, appID string) error {
 		&models.SupplyOrder{},
 		&models.LoginLog{},
 		&models.ScriptErrorLog{},
-		&models.RegisterLog{},
 		&models.BalanceLog{},
 		&models.SalesRecord{},
 		&models.OrderAuditLog{},
-		&models.VerificationCode{},
 		&models.OperationLog{},
 	}
 

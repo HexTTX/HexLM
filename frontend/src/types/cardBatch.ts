@@ -91,7 +91,11 @@ export interface CardLookup {
 }
 
 export interface TrialCardAllowance {
+    // live is every free grant still out on the line: cards live trial cards plus gifts sign-up
+    // gifts still being used; the cap bounds the sum.
     live: number;
+    cards: number;
+    gifts: number;
     cap: number;
     remaining: number;
     grant_kind: 'time' | 'coin';

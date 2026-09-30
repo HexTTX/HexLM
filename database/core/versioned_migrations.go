@@ -97,6 +97,7 @@ const (
 	deviceLabelMigrationVersion                             int64 = 67
 	dogSerialMigrationVersion                               int64 = 68
 	pushMessagesMigrationVersion                            int64 = 69
+	legacyCodeDropMigrationVersion                          int64 = 72
 	shopProductMaximumQuantityMigrationVersion              int64 = 32
 )
 
@@ -480,6 +481,7 @@ var migrationStatementSkippers = map[int64]migrationStatementSkipper{
 	deviceLabelMigrationVersion:                             skipRecentMigrationStatement,
 	dogSerialMigrationVersion:                               skipRecentMigrationStatement,
 	pushMessagesMigrationVersion:                            skipRecentMigrationStatement,
+	legacyCodeDropMigrationVersion:                          skipRecentMigrationStatement,
 	productLegacyRestrictionRecoveryMigrationVersion:        skipRecentMigrationStatement,
 	cloudConfigReconciliationRecoveryMigrationVersion:       skipRecentMigrationStatement,
 	40: skipRecentMigrationStatement,
@@ -548,6 +550,7 @@ var recentMigrationStatementSkippers = map[int64]normalizedMigrationStatementSki
 	deviceLabelMigrationVersion:                             skipColumnPresenceStatement,
 	dogSerialMigrationVersion:                               skipMigration68Statement,
 	pushMessagesMigrationVersion:                            skipMigration69Statement,
+	legacyCodeDropMigrationVersion:                          skipMigration72Statement,
 	productLegacyRestrictionRecoveryMigrationVersion:        skipMigration43Statement,
 	cloudConfigReconciliationRecoveryMigrationVersion:       skipMigration42Statement,
 	40: skipMigration40Statement,
@@ -776,6 +779,12 @@ func skipMigration69Statement(db *gorm.DB, normalized string) bool {
 	return false
 }
 
+// skipMigration72Statement skips the stale settings cleanup where system_configs is missing; such a
+// schema holds no rows to clear. The table drops use IF EXISTS themselves.
+func skipMigration72Statement(db *gorm.DB, normalized string) bool {
+	return strings.HasPrefix(normalized, "delete from system_configs") && !db.Migrator().HasTable("system_configs")
+}
+
 func skipMigration42Statement(db *gorm.DB, normalized string) bool {
 	return strings.Contains(normalized, "alter table cloud_configs add column client_visible_key") &&
 		db.Migrator().HasColumn(&models.CloudConfig{}, "client_visible_key")
@@ -828,14 +837,16 @@ func skipMigration40Statement(db *gorm.DB, normalized string) bool {
 	return false
 }
 
+// skipMigration38Statement names the tables rather than models: verification codes and their
+// delivery locks were dropped by 000072, so a new install never has verification_codes.
 func skipMigration38Statement(db *gorm.DB, normalized string) bool {
 	switch {
 	case strings.Contains(normalized, migrationCreateTable) && strings.Contains(normalized, "verification_code_delivery_locks"):
-		return db.Migrator().HasTable(&models.VerificationCodeDeliveryLock{})
+		return db.Migrator().HasTable("verification_code_delivery_locks")
 	case strings.HasPrefix(normalized, "alter table verification_codes add column status"):
-		return !db.Migrator().HasTable(&models.VerificationCode{}) || db.Migrator().HasColumn(&models.VerificationCode{}, "status")
+		return !db.Migrator().HasTable("verification_codes") || db.Migrator().HasColumn("verification_codes", "status")
 	case strings.HasPrefix(normalized, "alter table verification_codes add column delivery_error"):
-		return !db.Migrator().HasTable(&models.VerificationCode{}) || db.Migrator().HasColumn(&models.VerificationCode{}, "delivery_error")
+		return !db.Migrator().HasTable("verification_codes") || db.Migrator().HasColumn("verification_codes", "delivery_error")
 	}
 	return false
 }
@@ -1273,11 +1284,15 @@ func skipFoundationalMigrationStatement(db *gorm.DB, migration VersionedMigratio
 			return !db.Migrator().HasTable("announcement_tasks") || db.Migrator().HasColumn("announcement_tasks", "category")
 		}
 	case 7:
+		// Verification codes were dropped by 000072; a new install never has the table.
+		if !db.Migrator().HasTable("verification_codes") {
+			return true
+		}
 		switch {
 		case strings.Contains(normalized, "add column code_salt"):
-			return db.Migrator().HasColumn(&models.VerificationCode{}, "code_salt")
+			return db.Migrator().HasColumn("verification_codes", "code_salt")
 		case strings.Contains(normalized, "add column code_version"):
-			return db.Migrator().HasColumn(&models.VerificationCode{}, "code_version")
+			return db.Migrator().HasColumn("verification_codes", "code_version")
 		case strings.Contains(normalized, "modify column code") || strings.Contains(normalized, "alter column code type"):
 			return credentialVerifierCodeColumnHasCapacity(db)
 		}
@@ -1458,7 +1473,7 @@ func migrationIndexColumnsExist(db *gorm.DB, model interface{}, statement string
 }
 
 func credentialVerifierCodeColumnHasCapacity(db *gorm.DB) bool {
-	columnTypes, err := db.Migrator().ColumnTypes(&models.VerificationCode{})
+	columnTypes, err := db.Migrator().ColumnTypes("verification_codes")
 	if err != nil {
 		return false
 	}

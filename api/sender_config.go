@@ -175,19 +175,3 @@ func respondSenderConfigError(c *gin.Context, userID, action string, err error) 
 	}
 	return false
 }
-
-// ownerDeliveryConfigs returns an owner's enabled service of one channel in the sender key/value
-// form, or an empty map when there is none or it cannot be read.
-func ownerDeliveryConfigs(ownerID, channel string) map[string]string {
-	values, err := serviceProvider().SenderConfig().DeliveryConfigs(ownerID, channel)
-	if err != nil {
-		kit.Logger.Error("读取发信通道失败", zap.String("owner_id", ownerID), zap.String("channel", channel), zap.Error(err))
-		return map[string]string{}
-	}
-	return values
-}
-
-// ownerChannelEnabled reports whether an owner has an enabled service on a channel.
-func ownerChannelEnabled(ownerID, channel string) bool {
-	return len(ownerDeliveryConfigs(ownerID, channel)) > 0
-}

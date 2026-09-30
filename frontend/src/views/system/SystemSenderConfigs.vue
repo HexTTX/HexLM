@@ -17,7 +17,7 @@ import { useToast } from '@/composables/useToast';
 import { cn } from '@/lib/utils';
 import { getErrorMessage } from '@/utils/errors';
 import { SENDER_CHANNEL_LABELS, SENDER_PROVIDER_LABELS, type SenderConfigView } from '@/types/senderConfig';
-import { SENDER_ADD_PATH, senderEditPath } from './settingsPaths';
+import { CODE_LOGS_PATH, SENDER_ADD_PATH, senderEditPath } from './settingsPaths';
 import { senderProviderStyles, senderSummary } from './senderDisplay';
 import SenderTestDialog from './SenderTestDialog.vue';
 import { Plus, Send, Settings, Shield, Trash2 } from 'lucide-vue-next';
@@ -187,6 +187,7 @@ const closeDeleteDialog = (open: boolean) => {
                                     <li>* 用于给用户发注册、登录、找回口令的验证码和商城订单邮件，发信方是你自己的邮箱或短信账号</li>
                                     <li>* 邮件、短信可以各建多套备用，但每种同一时间只启用一套；启用新的一套会自动停用旧的</li>
                                     <li>* 密钥加密保存，保存后不再显示，更换时重新填写即可</li>
+                                <li>* 每次要码发没发出去，<button type="button" data-testid="system-sender-configs-code-logs-link" class="font-bold text-primary hover:underline" @click="router.push(CODE_LOGS_PATH)">查看发码记录</button></li>
                                 </ul>
                             </div>
                         </div>

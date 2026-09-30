@@ -530,14 +530,8 @@ func databaseSchemaModels() []interface{} {
 		&models.SystemConfig{},
 		&models.WebhookChannel{},
 		&models.WebhookDelivery{},
-		&models.VerificationCode{},
-		&models.VerificationCodeDeliveryLock{},
-		&models.RegisterLog{},
 		&models.LoginLog{},
 		&models.ScriptErrorLog{},
-		&models.DeviceBlacklist{},
-		&models.EmailLog{},
-		&models.SMSLog{},
 	}
 }
 

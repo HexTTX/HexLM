@@ -35,4 +35,4 @@ export function cardBatchFixture(overrides: CardBatchFixtureOverrides = {}) {
   }
 }
 
-export const trialAllowanceFixture = { live: 3, cap: 200, remaining: 197, grant_kind: 'time', redeem_ttl_days: 7 }
+export const trialAllowanceFixture = { live: 3, cards: 2, gifts: 1, cap: 200, remaining: 197, grant_kind: 'time', redeem_ttl_days: 7 }

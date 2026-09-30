@@ -6,6 +6,9 @@ export const PAYMENT_CHANNELS_TAB_PATH = `${SYSTEM_SETTINGS_PATH}?tab=payments`;
 export const SENDER_TAB_PATH = `${SYSTEM_SETTINGS_PATH}?tab=sender`;
 export const OAUTH_TAB_PATH = `${SYSTEM_SETTINGS_PATH}?tab=oauth`;
 
+// The send log is a page of its own next to 系统设置; the 发信通道 tab links to it.
+export const CODE_LOGS_PATH = '/system/code-logs';
+
 // Adding and editing a payment config happen inside the 收款配置 tab, picked by the query,
 // so the settings list stays on screen the whole time.
 export const PAYMENT_CHANNEL_ADD_PATH = `${PAYMENT_CHANNELS_TAB_PATH}&view=add`;

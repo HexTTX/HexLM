@@ -52,7 +52,8 @@ import {
     type LineStorePolicy,
 } from '@/types/linePolicy';
 import type { OAuthAppView } from '@/types/oauthApp';
-import { OAUTH_TAB_PATH } from '@/views/system/settingsPaths';
+import type { SenderConfigView } from '@/types/senderConfig';
+import { OAUTH_TAB_PATH, SENDER_TAB_PATH } from '@/views/system/settingsPaths';
 import { useClipboard } from '@vueuse/core';
 import { dialogInputClass } from '@/lib/dialogFormStyles';
 import { useToast } from '@/composables/useToast';
@@ -265,6 +266,18 @@ const loadOAuthApps = async () => {
     }
 };
 
+// The owner's sending services, so 注册配置 can say which ticked account kinds cannot get a code.
+// Left undefined when they cannot be read; the card then shows no status.
+const senderConfigs = ref<SenderConfigView[] | undefined>(undefined);
+const loadSenderConfigs = async () => {
+    try {
+        const res = await api.get<{ items: SenderConfigView[] }>('system/sender-configs');
+        senderConfigs.value = res.data.items ?? [];
+    } catch {
+        senderConfigs.value = undefined;
+    }
+};
+
 const loadLinePolicies = async (appId: string) => {
     // Failures surface through each policy's loadError; the tab offers a retry.
     await Promise.allSettled(linePolicies.map(policy => policy.load(appId)));
@@ -317,6 +330,7 @@ const fetchAppInfo = async () => {
         void loadDeviceSession(id);
         void loadLinePolicies(id);
         void loadOAuthApps();
+        void loadSenderConfigs();
     } catch (error: unknown) {
         toast.error(`加载失败: ${getErrorMessage(error, '应用不存在')}`);
     } finally {
@@ -747,8 +761,10 @@ onUnmounted(() => {
                     <AppTrialConfigCard
                         :signup="signupPolicy.draft"
                         :oauth-apps="oauthApps"
+                        :sender-configs="senderConfigs"
                         @update:signup="value => Object.assign(signupPolicy.draft, value)"
                         @configure-oauth="router.push(OAUTH_TAB_PATH)"
+                        @configure-sender="router.push(SENDER_TAB_PATH)"
                         :allow-register="signupPolicy.draft.oauth_signup === 'full'"
                         :allow-trial="allowTrialChecked"
                         :billing-mode="form.billing_mode"

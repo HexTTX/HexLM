@@ -53,7 +53,6 @@ const captchaState = ref({
     ip_window_seconds: 300,
     ip_max_fails: 20,
     ip_lock_seconds: 900,
-    registration_ip_daily_limit: 0,
 });
 const captchaLevels = [
     { value: 'low', label: '低复杂度' },
@@ -75,7 +74,6 @@ const loadJWTState = async (): Promise<boolean> => {
             captchaState.value.ip_window_seconds = res.data.captcha.ip_window_seconds ?? 300;
             captchaState.value.ip_max_fails = res.data.captcha.ip_max_fails ?? 20;
             captchaState.value.ip_lock_seconds = res.data.captcha.ip_lock_seconds ?? 900;
-            captchaState.value.registration_ip_daily_limit = res.data.captcha.registration_ip_daily_limit ?? 0;
         }
         return true;
     } catch (err) {
@@ -96,7 +94,6 @@ const updateCaptchaSetting = async () => {
             captcha_lock_ip_window_seconds: captchaState.value.ip_window_seconds,
             captcha_lock_ip_max_fails: captchaState.value.ip_max_fails,
             captcha_lock_ip_lock_seconds: captchaState.value.ip_lock_seconds,
-            registration_ip_daily_limit: captchaState.value.registration_ip_daily_limit,
         });
     } catch (error: unknown) {
         toast.error(getErrorMessage(error, '保存失败'));
@@ -154,22 +151,6 @@ defineExpose({
                         </SelectItem>
                     </SelectContent>
                 </Select>
-            </div>
-
-            <div class="flex items-center justify-between gap-2 border-t border-border/40 pt-2.5" data-testid="registration-ip-daily-limit">
-                <div class="space-y-0.5">
-                    <Label for="registration-ip-daily-limit" class="text-xs font-bold text-muted-foreground uppercase tracking-wider">每 IP 每日成功注册上限</Label>
-                    <p class="text-[10px] text-muted-foreground leading-relaxed">0 表示不限制，仅统计注册成功的请求</p>
-                </div>
-                <input
-                    id="registration-ip-daily-limit"
-                    v-model.number="captchaState.registration_ip_daily_limit"
-                    type="number"
-                    min="0"
-                    step="1"
-                    class="security-number-input w-16 shrink-0 rounded border bg-background px-1.5 py-1 text-[11px] text-foreground"
-                    @change="updateCaptchaSetting"
-                />
             </div>
 
             <!-- Failure lock -->

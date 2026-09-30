@@ -46,7 +46,8 @@ import {
   Download,
   Wrench,
   Server,
-  Bug
+  Bug,
+  MailCheck
 } from 'lucide-vue-next';
 import type { Component } from 'vue';
 
@@ -145,6 +146,7 @@ export const menuItems: MenuItem[] = [
     children: [
       { title: '系统状态', path: '/system/status', icon: Server },
       { title: '系统设置', path: '/system/settings', icon: Settings, preserveQueryState: true },
+      { title: '发码记录', path: '/system/code-logs', icon: MailCheck },
       { title: '更新日志', path: '/system/changelog', icon: History },
       { title: '关于系统', path: '/system/about', icon: Info }
     ]

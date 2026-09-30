@@ -17,6 +17,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import AppTrialConfigCard from './AppTrialConfigCard.vue'
+import { DEFAULT_LINE_SIGNUP } from '@/types/linePolicy'
+import type { SenderConfigView } from '@/types/senderConfig'
+
+const accountSignupDefaults = () => ({ ...DEFAULT_LINE_SIGNUP })
 
 function mountTrialCard(overrides: Partial<InstanceType<typeof AppTrialConfigCard>['$props']> = {}) {
   return mount(AppTrialConfigCard, {
@@ -119,6 +123,30 @@ describe('AppTrialConfigCard', () => {
       expect(mountTrialCard({ oauthApps: [app('wechat', true, true), app('qq', true, true), app('douyin', false, false)] })
         .find('[data-testid="signup-scan-oauth-status"]').exists()).toBe(false)
       expect(mountTrialCard().find('[data-testid="signup-scan-oauth-status"]').exists()).toBe(false)
+    })
+  })
+
+  describe('account kind sending services', () => {
+    const sender = (channel: 'email' | 'sms', enabled: boolean): SenderConfigView =>
+      ({ id: channel, channel, provider: channel === 'email' ? 'smtp' : 'aliyun', name: channel, sender_name: '', endpoint: '', port: '', account: '',
+        access_key_hint: '', access_key_set: false, secret_set: true, template_id: '', app_id: '', region: '', template_var: '', enabled, updated_at: '' })
+    const accountSignup = { account_kinds: 'email,phone', signup_mode: 'account' as const }
+
+    it('names ticked kinds whose channel has no enabled service, and links to 系统设置', async () => {
+      const wrapper = mountTrialCard({ senderConfigs: [sender('email', true), sender('sms', false)], signup: { ...accountSignupDefaults(), ...accountSignup } })
+
+      const status = wrapper.get('[data-testid="signup-account-sender-status"]')
+      expect(status.text()).toContain('未配置：手机')
+      expect(status.text()).not.toContain('邮箱')
+      await wrapper.get('[data-testid="signup-account-sender-link"]').trigger('click')
+      expect(wrapper.emitted('configure-sender')).toHaveLength(1)
+    })
+
+    it('shows no status when every ticked kind can get a code or the services could not be read', () => {
+      expect(mountTrialCard({ senderConfigs: [sender('email', true), sender('sms', true)], signup: { ...accountSignupDefaults(), ...accountSignup } })
+        .find('[data-testid="signup-account-sender-status"]').exists()).toBe(false)
+      expect(mountTrialCard({ signup: { ...accountSignupDefaults(), ...accountSignup } })
+        .find('[data-testid="signup-account-sender-status"]').exists()).toBe(false)
     })
   })
 
@@ -275,16 +303,16 @@ describe('AppTrialConfigCard', () => {
       expect(wrapper.get('[data-testid="signup-benefit-start"]').attributes('type')).toBe('date')
     })
 
-    it('reads 未开始 without a start or before it, 进行中 inside the window and 已结束 after the end', async () => {
+    it('reads 未开始 before the start, 进行中 inside the window and 已结束 after the end; an empty date leaves that side open', async () => {
       vi.useFakeTimers()
       vi.setSystemTime(new Date(2026, 8, 25, 12))
       const wrapper = mountTrialCard()
       const status = () => wrapper.get('[data-testid="signup-benefit-status"]').text()
 
-      // No dates picked yet.
-      expect(status()).toBe('未开始')
+      // No dates picked: the server grants the gift from now on, so the badge says so.
+      expect(status()).toBe('进行中')
       await wrapper.get('[data-testid="signup-benefit-end"]').setValue('2026-12-31')
-      expect(status()).toBe('未开始')
+      expect(status()).toBe('进行中')
       await wrapper.get('[data-testid="signup-benefit-end"]').setValue('')
 
       await wrapper.get('[data-testid="signup-benefit-start"]').setValue('2026-10-01')

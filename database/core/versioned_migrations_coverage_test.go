@@ -61,7 +61,8 @@ func TestApplyPendingVersionedMigrationsHandlesExistingRecords(t *testing.T) {
 
 func TestRecentMigrationSkippersHandleAutoMigratedAndMissingSchemas(t *testing.T) {
 	db := setupVersionedMigrationTestDB(t)
-	require.NoError(t, db.AutoMigrate(&models.AppFileCleanupTask{}, &models.VerificationCodeDeliveryLock{}, &models.MCPToken{}))
+	require.NoError(t, db.AutoMigrate(&models.AppFileCleanupTask{}, &models.MCPToken{}))
+	require.NoError(t, db.Exec("CREATE TABLE verification_code_delivery_locks (app_id TEXT, type TEXT, target TEXT)").Error)
 
 	tests := []struct {
 		name      string
@@ -71,6 +72,8 @@ func TestRecentMigrationSkippersHandleAutoMigratedAndMissingSchemas(t *testing.T
 	}{
 		{name: "cleanup resource key", migration: VersionedMigration{Version: 40}, statement: "ALTER TABLE app_file_cleanup_tasks ADD COLUMN resource_key TEXT", wantSkip: true},
 		{name: "verification lock table", migration: VersionedMigration{Version: 38}, statement: "CREATE TABLE verification_code_delivery_locks (id INTEGER)", wantSkip: true},
+		{name: "dropped verification codes", migration: VersionedMigration{Version: 38}, statement: "ALTER TABLE verification_codes ADD COLUMN status TEXT", wantSkip: true},
+		{name: "stale settings without system configs", migration: VersionedMigration{Version: 72}, statement: "DELETE FROM system_configs WHERE key IN ('challenge_scenes')", wantSkip: true},
 		{name: "app version cleanup", migration: VersionedMigration{Version: 39}, statement: "DELETE FROM app_versions WHERE version_code = 0", wantSkip: true},
 		{name: "mcp token owner", migration: VersionedMigration{Version: 35}, statement: "ALTER TABLE mcp_tokens ADD COLUMN owner_type TEXT", wantSkip: true},
 		{name: "mcp token table", migration: VersionedMigration{Version: 34}, statement: "CREATE TABLE mcp_tokens (id TEXT)", wantSkip: true},

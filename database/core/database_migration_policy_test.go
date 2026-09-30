@@ -64,7 +64,6 @@ func TestRecordAutoMigratedSchemaVersionEstablishesMigrationBaseline(t *testing.
 		&models.Refund{},
 		&models.WebhookDelivery{},
 		&models.App{},
-		&models.VerificationCode{},
 		&models.AppFileCleanupTask{},
 		&models.PromotionUsage{},
 		&models.CloudStorage{},

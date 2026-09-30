@@ -31,11 +31,10 @@ var (
 
 // LoginLogRetentionResult describes one bounded retention pass.
 type LoginLogRetentionResult struct {
-	Disabled            bool
-	RetentionDays       int
-	Cutoff              time.Time
-	LoginLogsDeleted    int64
-	RegisterLogsDeleted int64
+	Disabled         bool
+	RetentionDays    int
+	Cutoff           time.Time
+	LoginLogsDeleted int64
 }
 
 // LoginLogRetentionService removes authentication audit rows beyond the
@@ -84,12 +83,7 @@ func (s *LoginLogRetentionService) CleanupConfigured() (LoginLogRetentionResult,
 		if loginResult.Error != nil {
 			return loginResult.Error
 		}
-		registerResult := tx.Unscoped().Where("created_at < ?", result.Cutoff).Delete(&models.RegisterLog{})
-		if registerResult.Error != nil {
-			return registerResult.Error
-		}
 		result.LoginLogsDeleted = loginResult.RowsAffected
-		result.RegisterLogsDeleted = registerResult.RowsAffected
 		return nil
 	})
 	return result, err
@@ -194,14 +188,13 @@ func (s *loginLogRetentionScheduler) process() {
 		}
 		return
 	}
-	if result.LoginLogsDeleted == 0 && result.RegisterLogsDeleted == 0 {
+	if result.LoginLogsDeleted == 0 {
 		return
 	}
 	if kit.Logger != nil {
 		kit.Logger.Info("login log retention pass completed",
 			zap.Int("retention_days", result.RetentionDays),
 			zap.Int64("login_logs_deleted", result.LoginLogsDeleted),
-			zap.Int64("register_logs_deleted", result.RegisterLogsDeleted),
 		)
 	}
 }

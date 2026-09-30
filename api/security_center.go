@@ -39,22 +39,16 @@ type SecurityCenterStatus struct {
 		RefreshTokenExpire int    `json:"refresh_token_expire"`
 	} `json:"jwt"`
 	Captcha struct {
-		Enabled                  bool   `json:"enabled"`
-		Complexity               string `json:"complexity"`
-		LockEnabled              bool   `json:"lock_enabled"`
-		UserIPWindow             int    `json:"userip_window_seconds"`
-		UserIPMaxFails           int    `json:"userip_max_fails"`
-		UserIPLock               int    `json:"userip_lock_seconds"`
-		IPWindow                 int    `json:"ip_window_seconds"`
-		IPMaxFails               int    `json:"ip_max_fails"`
-		IPLock                   int    `json:"ip_lock_seconds"`
-		RegistrationIPDailyLimit int    `json:"registration_ip_daily_limit"`
+		Enabled        bool   `json:"enabled"`
+		Complexity     string `json:"complexity"`
+		LockEnabled    bool   `json:"lock_enabled"`
+		UserIPWindow   int    `json:"userip_window_seconds"`
+		UserIPMaxFails int    `json:"userip_max_fails"`
+		UserIPLock     int    `json:"userip_lock_seconds"`
+		IPWindow       int    `json:"ip_window_seconds"`
+		IPMaxFails     int    `json:"ip_max_fails"`
+		IPLock         int    `json:"ip_lock_seconds"`
 	} `json:"captcha"`
-	Challenges struct {
-		EmailEnabled bool     `json:"email_enabled"`
-		SMSEnabled   bool     `json:"sms_enabled"`
-		Scenes       []string `json:"scenes"`
-	} `json:"challenges"`
 }
 
 type JWTActionRequest struct {
@@ -62,25 +56,18 @@ type JWTActionRequest struct {
 }
 
 type UpdateSecurityCenterRequest struct {
-	Scenes                   *[]string `json:"scenes"`
-	CaptchaEnabled           *bool     `json:"captcha_enabled"`
-	CaptchaComplexity        *string   `json:"captcha_complexity"`
-	CaptchaLockEnabled       *bool     `json:"captcha_lock_enabled"`
-	CaptchaLockUserIPWindow  *int      `json:"captcha_lock_userip_window_seconds"`
-	CaptchaLockUserIPFails   *int      `json:"captcha_lock_userip_max_fails"`
-	CaptchaLockUserIPTTL     *int      `json:"captcha_lock_userip_lock_seconds"`
-	CaptchaLockIPWindow      *int      `json:"captcha_lock_ip_window_seconds"`
-	CaptchaLockIPFails       *int      `json:"captcha_lock_ip_max_fails"`
-	CaptchaLockIPTTL         *int      `json:"captcha_lock_ip_lock_seconds"`
-	RegistrationIPDailyLimit *int      `json:"registration_ip_daily_limit"`
+	CaptchaEnabled          *bool   `json:"captcha_enabled"`
+	CaptchaComplexity       *string `json:"captcha_complexity"`
+	CaptchaLockEnabled      *bool   `json:"captcha_lock_enabled"`
+	CaptchaLockUserIPWindow *int    `json:"captcha_lock_userip_window_seconds"`
+	CaptchaLockUserIPFails  *int    `json:"captcha_lock_userip_max_fails"`
+	CaptchaLockUserIPTTL    *int    `json:"captcha_lock_userip_lock_seconds"`
+	CaptchaLockIPWindow     *int    `json:"captcha_lock_ip_window_seconds"`
+	CaptchaLockIPFails      *int    `json:"captcha_lock_ip_max_fails"`
+	CaptchaLockIPTTL        *int    `json:"captcha_lock_ip_lock_seconds"`
 }
 
-// Challenge scenes need a way to send codes: the admin saving them must have an enabled sending
-// service of their own.
-func validateSecurityCenterRequest(ownerID string, req UpdateSecurityCenterRequest) string {
-	if req.Scenes != nil && len(*req.Scenes) > 0 && !hasChallengeChannel(ownerID) {
-		return "请先在系统设置的发信通道中启用一套邮件或短信通道，再开启验证场景"
-	}
+func validateSecurityCenterRequest(req UpdateSecurityCenterRequest) string {
 	if req.CaptchaComplexity != nil {
 		complexity := strings.TrimSpace(strings.ToLower(*req.CaptchaComplexity))
 		if complexity != "low" && complexity != "medium" && complexity != "high" {
@@ -103,17 +90,11 @@ func validateSecurityCenterRequest(ownerID string, req UpdateSecurityCenterReque
 			return field.name + "必须大于 0"
 		}
 	}
-	if req.RegistrationIPDailyLimit != nil && *req.RegistrationIPDailyLimit < 0 {
-		return "每日成功注册上限不能小于 0"
-	}
 	return ""
 }
 
 func buildSecurityCenterConfigInputs(req UpdateSecurityCenterRequest) []services.SecurityCenterConfigInput {
-	inputs := make([]services.SecurityCenterConfigInput, 0, 11)
-	if req.Scenes != nil {
-		inputs = append(inputs, services.SecurityCenterConfigInput{Key: models.ConfigChallengeScenes, Value: strings.Join(*req.Scenes, ",")})
-	}
+	inputs := make([]services.SecurityCenterConfigInput, 0, 9)
 	if req.CaptchaEnabled != nil {
 		inputs = append(inputs, services.SecurityCenterConfigInput{Key: models.ConfigLoginCaptchaEnabled, Value: fmt.Sprintf("%t", *req.CaptchaEnabled)})
 	}
@@ -139,15 +120,10 @@ func buildSecurityCenterConfigInputs(req UpdateSecurityCenterRequest) []services
 			inputs = append(inputs, services.SecurityCenterConfigInput{Key: item.key, Value: strconv.Itoa(*item.value)})
 		}
 	}
-	if req.RegistrationIPDailyLimit != nil {
-		inputs = append(inputs, services.SecurityCenterConfigInput{Key: models.ConfigRegistrationIPDailyLimit, Value: strconv.Itoa(*req.RegistrationIPDailyLimit)})
-	}
 	return inputs
 }
 
 func GetSecurityCenterStatus(c *gin.Context) {
-	userID, _ := getUserID(c)
-
 	var status SecurityCenterStatus
 	status.JWT.Version = config.GetJWTVersion()
 	status.JWT.SecretPreview = kit.RedactString(config.GetJWTSecret())
@@ -162,10 +138,6 @@ func GetSecurityCenterStatus(c *gin.Context) {
 	status.Captcha.IPWindow = getIntConfigValue(models.ConfigLoginCaptchaLockIPWindowSeconds, defaultLoginCaptchaLockIPWindow)
 	status.Captcha.IPMaxFails = getIntConfigValue(models.ConfigLoginCaptchaLockIPMaxFails, defaultLoginCaptchaLockIPMaxFails)
 	status.Captcha.IPLock = getIntConfigValue(models.ConfigLoginCaptchaLockIPLockSeconds, defaultLoginCaptchaLockIPSeconds)
-	status.Captcha.RegistrationIPDailyLimit = getIntConfigValue(models.ConfigRegistrationIPDailyLimit, 0)
-	status.Challenges.EmailEnabled = ownerChannelEnabled(userID, models.SenderChannelEmail)
-	status.Challenges.SMSEnabled = ownerChannelEnabled(userID, models.SenderChannelSMS)
-	status.Challenges.Scenes = getChallengeScenes()
 
 	c.JSON(http.StatusOK, status)
 }
@@ -177,8 +149,7 @@ func UpdateSecurityCenter(c *gin.Context) {
 		return
 	}
 
-	userID, _ := getUserID(c)
-	if validationMessage := validateSecurityCenterRequest(userID, req); validationMessage != "" {
+	if validationMessage := validateSecurityCenterRequest(req); validationMessage != "" {
 		c.JSON(http.StatusBadRequest, gin.H{"error": validationMessage})
 		return
 	}

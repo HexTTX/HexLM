@@ -2649,7 +2649,7 @@
     },
     {
       "auth": true,
-      "desc": "返回 JWT、验证码和验证场景配置状态",
+      "desc": "返回 JWT 与后台登录图形验证码的配置状态",
       "method": "GET",
       "name": "获取安全中心状态",
       "params": [
@@ -2666,7 +2666,7 @@
       ],
       "path": "/api/v1/system/security",
       "request_payload_mode": "plain",
-      "response": "{\"jwt\":{\"version\":3,\"secret_preview\":\"abc***xyz\",\"access_token_expire\":7200,\"refresh_token_expire\":604800},\"captcha\":{\"enabled\":true,\"complexity\":\"medium\",\"lock_enabled\":true,\"userip_window_seconds\":300,\"userip_max_fails\":5,\"userip_lock_seconds\":600,\"ip_window_seconds\":300,\"ip_max_fails\":20,\"ip_lock_seconds\":600,\"registration_ip_daily_limit\":0},\"challenges\":{\"email_enabled\":true,\"sms_enabled\":false,\"scenes\":[\"login\",\"reset_pwd\"]}}",
+      "response": "{\"jwt\":{\"version\":3,\"secret_preview\":\"abc***xyz\",\"access_token_expire\":7200,\"refresh_token_expire\":604800},\"captcha\":{\"enabled\":true,\"complexity\":\"medium\",\"lock_enabled\":true,\"userip_window_seconds\":300,\"userip_max_fails\":5,\"userip_lock_seconds\":600,\"ip_window_seconds\":300,\"ip_max_fails\":20,\"ip_lock_seconds\":600}}",
       "response_payload_mode": "plain",
       "response_schema": [
         {
@@ -2674,35 +2674,35 @@
           "fields": [
             {
               "desc": "复杂度",
-              "help": "获取安全中心状态接口中的复杂度。返回 JWT、验证码和验证场景配置状态",
+              "help": "获取安全中心状态接口中的复杂度。返回 JWT 与后台登录图形验证码的配置状态",
               "name": "complexity",
               "required": true,
               "type": "string"
             },
             {
               "desc": "是否启用",
-              "help": "获取安全中心状态接口中的是否启用。返回 JWT、验证码和验证场景配置状态",
+              "help": "获取安全中心状态接口中的是否启用。返回 JWT 与后台登录图形验证码的配置状态",
               "name": "enabled",
               "required": true,
               "type": "boolean"
             },
             {
               "desc": "IP 锁定时长（秒）",
-              "help": "获取安全中心状态接口中的IP 锁定时长（秒）。返回 JWT、验证码和验证场景配置状态",
+              "help": "获取安全中心状态接口中的IP 锁定时长（秒）。返回 JWT 与后台登录图形验证码的配置状态",
               "name": "ip_lock_seconds",
               "required": true,
               "type": "number"
             },
             {
               "desc": "IP 最大失败次数",
-              "help": "获取安全中心状态接口中的IP 最大失败次数。返回 JWT、验证码和验证场景配置状态",
+              "help": "获取安全中心状态接口中的IP 最大失败次数。返回 JWT 与后台登录图形验证码的配置状态",
               "name": "ip_max_fails",
               "required": true,
               "type": "number"
             },
             {
               "desc": "IP 统计窗口（秒）",
-              "help": "获取安全中心状态接口中的IP 统计窗口（秒）。返回 JWT、验证码和验证场景配置状态",
+              "help": "获取安全中心状态接口中的IP 统计窗口（秒）。返回 JWT 与后台登录图形验证码的配置状态",
               "name": "ip_window_seconds",
               "required": true,
               "type": "number"
@@ -2715,66 +2715,29 @@
               "type": "boolean"
             },
             {
-              "desc": "每 IP 每日成功注册上限",
-              "help": "单个 IP 当日成功注册的最大次数；0 表示不限制。",
-              "name": "registration_ip_daily_limit",
-              "required": true,
-              "type": "number"
-            },
-            {
               "desc": "用户 IP 锁定时长（秒）",
-              "help": "获取安全中心状态接口中的用户 IP 锁定时长（秒）。返回 JWT、验证码和验证场景配置状态",
+              "help": "获取安全中心状态接口中的用户 IP 锁定时长（秒）。返回 JWT 与后台登录图形验证码的配置状态",
               "name": "userip_lock_seconds",
               "required": true,
               "type": "number"
             },
             {
               "desc": "用户 IP 最大失败次数",
-              "help": "获取安全中心状态接口中的用户 IP 最大失败次数。返回 JWT、验证码和验证场景配置状态",
+              "help": "获取安全中心状态接口中的用户 IP 最大失败次数。返回 JWT 与后台登录图形验证码的配置状态",
               "name": "userip_max_fails",
               "required": true,
               "type": "number"
             },
             {
               "desc": "用户 IP 统计窗口（秒）",
-              "help": "获取安全中心状态接口中的用户 IP 统计窗口（秒）。返回 JWT、验证码和验证场景配置状态",
+              "help": "获取安全中心状态接口中的用户 IP 统计窗口（秒）。返回 JWT 与后台登录图形验证码的配置状态",
               "name": "userip_window_seconds",
               "required": true,
               "type": "number"
             }
           ],
-          "help": "控制图形验证码、失败锁定与注册上限策略，修改后影响登录和注册安全。",
+          "help": "控制后台登录的图形验证码与失败锁定策略，修改后影响登录安全。",
           "name": "captcha",
-          "required": true,
-          "type": "object"
-        },
-        {
-          "desc": "验证场景能力配置",
-          "fields": [
-            {
-              "desc": "邮箱启用",
-              "help": "获取安全中心状态接口中的邮箱启用。返回 JWT、验证码和验证场景配置状态",
-              "name": "email_enabled",
-              "required": true,
-              "type": "boolean"
-            },
-            {
-              "desc": "场景",
-              "help": "只有列出的场景可发起对应挑战验证。",
-              "name": "scenes",
-              "required": true,
-              "type": "array"
-            },
-            {
-              "desc": "是否启用短信",
-              "help": "获取安全中心状态接口中的是否启用短信。返回 JWT、验证码和验证场景配置状态",
-              "name": "sms_enabled",
-              "required": true,
-              "type": "boolean"
-            }
-          ],
-          "help": "控制邮件、短信验证方式和启用的业务场景。",
-          "name": "challenges",
           "required": true,
           "type": "object"
         },
@@ -2810,7 +2773,7 @@
             },
             {
               "desc": "版本号",
-              "help": "获取安全中心状态接口中的版本号。返回 JWT、验证码和验证场景配置状态",
+              "help": "获取安全中心状态接口中的版本号。返回 JWT 与后台登录图形验证码的配置状态",
               "name": "version",
               "required": true,
               "type": "number"
@@ -2825,7 +2788,7 @@
     },
     {
       "auth": true,
-      "desc": "更新验证场景、图形验证码和锁定策略",
+      "desc": "更新图形验证码和锁定策略",
       "method": "PUT",
       "name": "更新安全中心配置",
       "params": [
@@ -2838,16 +2801,6 @@
           "requirement": "required",
           "schema": "string",
           "type": "header"
-        },
-        {
-          "desc": "启用的验证场景列表",
-          "help": "更新安全中心配置接口中的请求字段：启用的验证场景列表。",
-          "location": "body",
-          "name": "scenes",
-          "required": false,
-          "requirement": "optional",
-          "schema": "array",
-          "type": "array"
         },
         {
           "desc": "是否启用图形验证码",
@@ -2938,16 +2891,6 @@
           "requirement": "optional",
           "schema": "number",
           "type": "number"
-        },
-        {
-          "desc": "单个 IP 每日成功注册上限，0 表示不限制",
-          "help": "更新安全中心配置接口中的请求字段：单个 IP 每日成功注册上限，0 表示不限制。",
-          "location": "body",
-          "name": "registration_ip_daily_limit",
-          "required": false,
-          "requirement": "optional",
-          "schema": "number",
-          "type": "number"
         }
       ],
       "path": "/api/v1/system/security",
@@ -2957,7 +2900,7 @@
       "response_schema": [
         {
           "desc": "处理结果说明",
-          "help": "更新安全中心配置接口中的处理结果说明。更新验证场景、图形验证码和锁定策略",
+          "help": "更新安全中心配置接口中的处理结果说明。更新图形验证码和锁定策略",
           "name": "message",
           "required": true,
           "type": "string"
@@ -4218,6 +4161,248 @@
           "name": "message",
           "required": true,
           "type": "string"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "列出当前会长名下账号注册与找回口令的要码记录，号码只返回打码值",
+      "method": "GET",
+      "name": "获取发码记录",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header",
+          "help": "获取发码记录接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。"
+        },
+        {
+          "desc": "软件线 ID，留空为全部软件线",
+          "help": "获取发码记录接口中的请求字段：只看这条软件线的记录，留空为当前会长的全部软件线。",
+          "location": "query",
+          "name": "app_id",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "desc": "用途：signup 或 recover",
+          "help": "获取发码记录接口中的请求字段：按用途筛选，signup 为注册、recover 为找回口令。",
+          "location": "query",
+          "name": "purpose",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "desc": "通道：email 或 sms",
+          "help": "获取发码记录接口中的请求字段：按通道筛选。",
+          "location": "query",
+          "name": "channel",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "desc": "结果：sent、failed 或 skipped",
+          "help": "获取发码记录接口中的请求字段：按结果筛选；发送中的记录只在不筛结果时出现。",
+          "location": "query",
+          "name": "result",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "desc": "完整的邮箱或手机号",
+          "help": "获取发码记录接口中的请求字段：按完整号码精确查找，查不了片段；格式不对回 400。",
+          "location": "query",
+          "name": "contact",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "constraint": {
+            "minimum": 1
+          },
+          "desc": "页码，默认 1",
+          "help": "获取发码记录接口中的请求字段：页码，默认 1。",
+          "location": "query",
+          "name": "page",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "constraint": {
+            "minimum": 1,
+            "maximum": 100
+          },
+          "desc": "每页数量，默认 20，最大 100",
+          "help": "获取发码记录接口中的请求字段：每页数量，默认 20，超出 1～100 时按 20 处理。",
+          "location": "query",
+          "name": "page_size",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        }
+      ],
+      "path": "/api/v1/system/code-logs",
+      "request_payload_mode": "plain",
+      "response": "{\"items\":[{\"log_id\":\"551b2635-1137-4c4e-a585-08b528748c78\",\"created_at\":\"2026-10-01T02:55:18+08:00\",\"app_id\":\"Hex-5c25-e685\",\"app_name\":\"绘图工坊\",\"purpose\":\"signup\",\"channel\":\"email\",\"sender_name\":\"主邮箱\",\"contact_masked\":\"sm***@example.com\",\"result\":\"sent\",\"reason\":\"\"}],\"total\":1}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "发码记录",
+          "fields": [
+            {
+              "desc": "软件线 ID",
+              "help": "获取发码记录接口中的软件线 ID。",
+              "name": "app_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "软件线名称",
+              "help": "获取发码记录接口中的软件线名称。",
+              "name": "app_name",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "通道",
+              "help": "email 为邮件、sms 为短信。",
+              "name": "channel",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "打码号码",
+              "help": "号码的打码形式，明文不返回。",
+              "name": "contact_masked",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "要码时间",
+              "help": "获取发码记录接口中的要码时间。",
+              "name": "created_at",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "记录 ID",
+              "help": "获取发码记录接口中的记录 ID。",
+              "name": "log_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "用途",
+              "help": "signup 为注册、recover 为找回口令。",
+              "name": "purpose",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "失败原因",
+              "help": "发送失败时服务商返回的原因，其余为空。",
+              "name": "reason",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "结果",
+              "help": "queued 发送中、sent 已发送、failed 发送失败、skipped 未发送（找回时查无此号或没验证过）。",
+              "name": "result",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "发信通道名称",
+              "help": "用的是哪一套发信通道；未发送或通道已删除时为空。",
+              "name": "sender_name",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "help": "获取发码记录接口中的发码记录，新的在前。",
+          "name": "items",
+          "required": true,
+          "type": "array"
+        },
+        {
+          "desc": "总数",
+          "help": "符合筛选条件的记录总数。",
+          "name": "total",
+          "required": true,
+          "type": "number"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "统计当前会长名下近 30 天的要码：短信与邮件各发出多少条、失败多少条",
+      "method": "GET",
+      "name": "获取发码统计",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header",
+          "help": "获取发码统计接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。"
+        },
+        {
+          "desc": "软件线 ID，留空为全部软件线",
+          "help": "获取发码统计接口中的请求字段：只统计这条软件线，留空为当前会长的全部软件线。",
+          "location": "query",
+          "name": "app_id",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        }
+      ],
+      "path": "/api/v1/system/code-logs/stats",
+      "request_payload_mode": "plain",
+      "response": "{\"sms\":12,\"email\":30,\"failed\":2}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "邮件条数",
+          "help": "近 30 天发出去的邮件验证码条数。",
+          "name": "email",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "失败条数",
+          "help": "近 30 天发送失败的条数，两种通道合计。",
+          "name": "failed",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "短信条数",
+          "help": "近 30 天发出去的短信验证码条数，短信费照这个估算。",
+          "name": "sms",
+          "required": true,
+          "type": "number"
         }
       ]
     },

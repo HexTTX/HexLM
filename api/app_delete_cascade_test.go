@@ -94,9 +94,6 @@ func setupAppForceDeleteTestEnv(t *testing.T) *appForceDeleteTestEnv {
 		&models.OrderFulfillment{},
 		&models.ShopNotificationDelivery{},
 		&models.CloudConfig{},
-		&models.DeviceBlacklist{},
-		&models.EmailLog{},
-		&models.SMSLog{},
 		&models.CloudFunction{},
 		&models.PushMessage{},
 		&models.PushSend{},
@@ -107,10 +104,8 @@ func setupAppForceDeleteTestEnv(t *testing.T) *appForceDeleteTestEnv {
 		&models.Refund{},
 		&models.LoginLog{},
 		&models.ScriptErrorLog{},
-		&models.RegisterLog{},
 		&models.BalanceLog{},
 		&models.OrderAuditLog{},
-		&models.VerificationCode{},
 		&models.OperationLog{},
 	))
 	core.DB = db

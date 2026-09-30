@@ -29,6 +29,7 @@ import { tileBase, tileOff, tileOn } from './tileStyles';
 import { ClipboardPaste, Copy, Lightbulb, PartyPopper, UserPlus } from 'lucide-vue-next';
 import { DEFAULT_LINE_SIGNUP, type LineSignupPolicy } from '@/types/linePolicy';
 import { OAUTH_ISSUER_LABELS, type OAuthAppView } from '@/types/oauthApp';
+import type { SenderConfigView } from '@/types/senderConfig';
 
 type SweepAnimation = 'none' | 'enabled' | 'disabled';
 
@@ -42,6 +43,8 @@ interface Props {
     allowTrialAnimation: SweepAnimation;
     // The owner's sign-in apps; left out when they could not be read, and then no status is shown.
     oauthApps?: OAuthAppView[];
+    // The owner's sending services, read the same way: an account kind needs one enabled on its channel.
+    senderConfigs?: SenderConfigView[];
 }
 
 interface Emits {
@@ -51,6 +54,7 @@ interface Emits {
     (e: 'update:trialTime', value: number): void;
     (e: 'update:trialPoints', value: number): void;
     (e: 'configure-oauth'): void;
+    (e: 'configure-sender'): void;
 }
 
 const props = defineProps<Props>();
@@ -108,6 +112,16 @@ const scanPlatformsNotReady = computed(() => {
 const accountKinds = computed<AccountKind[]>({
     get: () => splitList<AccountKind>(signup.value.account_kinds),
     set: value => setSignup('account_kinds', joinInOrder(value, ACCOUNT_KINDS)),
+});
+// Ticked account kinds with no enabled sending service on their channel: the client does not offer
+// them, since no code could reach the user.
+const ACCOUNT_KIND_CHANNELS: Record<AccountKind, string> = { email: 'email', phone: 'sms' };
+const accountKindsNotReady = computed(() => {
+    if (!props.senderConfigs) return [];
+    return ACCOUNT_KINDS
+        .filter(kind => accountKinds.value.includes(kind.value))
+        .filter(kind => !props.senderConfigs!.some(config => config.channel === ACCOUNT_KIND_CHANNELS[kind.value] && config.enabled))
+        .map(kind => kind.label);
 });
 
 // Each group keeps at least one choice, so the last active tile cannot be turned off.
@@ -177,11 +191,11 @@ const todayString = () => {
     return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
 };
 
-// Switched off wins; without a start date the gift has not begun; an empty end date leaves it open.
+// Switched off wins; an empty date leaves that side open, as the server grants it.
 const benefitStatus = computed<{ label: string; class: string }>(() => {
     if (!props.allowTrial) return { label: '已停止', class: 'border-border/60 bg-muted/40 text-muted-foreground' };
     const today = todayString();
-    if (!benefitStart.value || today < benefitStart.value) return { label: '未开始', class: 'border-border/60 text-muted-foreground' };
+    if (benefitStart.value && today < benefitStart.value) return { label: '未开始', class: 'border-border/60 text-muted-foreground' };
     if (benefitEnd.value && today > benefitEnd.value) return { label: '已结束', class: 'border-destructive/40 text-destructive' };
     return { label: '进行中', class: 'border-primary/40 bg-primary/10 text-primary' };
 });
@@ -394,7 +408,7 @@ const changeTimeUnit = (unit: unknown) => {
                         <span id="signup-scan-label" :class="fieldLabelClass">扫码平台</span>
                         <!-- Credentials live in 系统设置; this row only says what is missing and links there. -->
                         <span v-if="scanPlatformsNotReady.length" data-testid="signup-scan-oauth-status" class="flex min-w-0 items-center gap-1.5 text-[10px] leading-4">
-                            <span class="truncate text-amber-600 dark:text-amber-400">未配置：{{ scanPlatformsNotReady.join('、') }}</span>
+                            <span class="truncate text-warning">未配置：{{ scanPlatformsNotReady.join('、') }}</span>
                             <button type="button" data-testid="signup-scan-oauth-link" class="shrink-0 font-bold text-primary hover:underline" @click="emit('configure-oauth')">去配置</button>
                         </span>
                     </div>
@@ -417,7 +431,14 @@ const changeTimeUnit = (unit: unknown) => {
                     :class="!props.allowRegister && 'opacity-50'"
                     :inert="!props.allowRegister"
                 >
-                    <span id="signup-account-label" :class="fieldLabelClass">账号类型</span>
+                    <div class="flex h-4 items-center justify-between gap-2">
+                        <span id="signup-account-label" :class="fieldLabelClass">账号类型</span>
+                        <!-- Sending services live in 系统设置 too; this row only says which kinds cannot get a code. -->
+                        <span v-if="accountKindsNotReady.length" data-testid="signup-account-sender-status" class="flex min-w-0 items-center gap-1.5 text-[10px] leading-4">
+                            <span class="truncate text-warning">未配置：{{ accountKindsNotReady.join('、') }}</span>
+                            <button type="button" data-testid="signup-account-sender-link" class="shrink-0 font-bold text-primary hover:underline" @click="emit('configure-sender')">去配置</button>
+                        </span>
+                    </div>
                     <div role="group" aria-labelledby="signup-account-label" class="grid grid-cols-2 gap-2">
                         <button
                             v-for="kind in ACCOUNT_KINDS"

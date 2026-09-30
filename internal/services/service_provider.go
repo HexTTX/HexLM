@@ -122,6 +122,11 @@ func (p Provider) Push() *PushService {
 	return NewPushService(p.DB())
 }
 
+// VerifyCode creates the sign-up and recovery code service with the provider DB.
+func (p Provider) VerifyCode() *VerifyCodeService {
+	return NewVerifyCodeService(p.DB())
+}
+
 // DeviceChain creates a device chain service with the provider DB.
 func (p Provider) DeviceChain() *DeviceChainService {
 	return NewDeviceChainService(p.DB())

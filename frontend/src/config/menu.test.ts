@@ -68,6 +68,7 @@ describe('admin menu config', () => {
     expect(menuItems.find(item => item.path === '/system')?.children?.map(item => [item.title, item.path])).toEqual([
       ['系统状态', '/system/status'],
       ['系统设置', '/system/settings'],
+      ['发码记录', '/system/code-logs'],
       ['更新日志', '/system/changelog'],
       ['关于系统', '/system/about']
     ])

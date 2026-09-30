@@ -112,6 +112,7 @@ const componentMap: Record<string, LazyComponent> = {
   '/docs/tools': () => import('@/views/docs/DocsTools.vue'),
   '/system/status': () => import('@/views/system/SystemStatus.vue'),
   '/system/settings': () => import('@/views/system/SystemSettings.vue'),
+  '/system/code-logs': () => import('@/views/system/SystemCodeLogs.vue'),
   '/system/changelog': () => import('@/views/system/SystemChangelog.vue'),
   '/system/about': () => import('@/views/system/SystemAbout.vue'),
 };

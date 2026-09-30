@@ -149,7 +149,7 @@ MySQL 和 PostgreSQL Docker Compose 默认启动 Redis，并设置 `REDIS_ENABLE
 
 ## 注册风控
 
-管理后台可在 `security` 分类设置 `registration_ip_daily_limit`。值为 `0` 或留空时不增加每日限制；正整数会限制同一应用、同一 IP 当日成功注册的数量。该策略在既有每 IP 每分钟一次的注册限流之后执行。
+终端的账号注册与找回口令，要验证码之前先过平台自带的图形验证码；`verify_code.daily_cap` 是同一个邮箱或手机号在同一位会长名下每个业务日最多要几次码，号码存不存在都计数，默认 5，缺省或不在 1–100 之间时取默认值。不按 IP 限次。
 
 ## 告警配置
 

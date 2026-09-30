@@ -1,6 +1,6 @@
 # Authentication Audit Log Retention
 
-HexLM stores client login and registration audit entries in `login_logs` and `register_logs`. The application periodically removes rows older than the configured window.
+HexLM stores client login audit entries in `login_logs`. The application periodically removes rows older than the configured window.
 
 ```yaml
 audit_log:

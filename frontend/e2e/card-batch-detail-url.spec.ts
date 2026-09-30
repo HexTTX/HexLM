@@ -43,7 +43,7 @@ async function mockApi(page: Page) {
       '/api/v1/apps': [{ app_id: 'e2e-app', name: 'E2E App', status: 'active' }],
       '/api/v1/apps/e2e-app': { app_id: 'e2e-app', name: 'E2E App', login_mode: 'account' },
       '/api/v1/license/cards': { items: [batch, other], total: 2 },
-      '/api/v1/license/cards/allowance': { live: 3, cap: 200, remaining: 197, grant_kind: 'time', redeem_ttl_days: 7 },
+      '/api/v1/license/cards/allowance': { live: 3, cards: 2, gifts: 1, cap: 200, remaining: 197, grant_kind: 'time', redeem_ttl_days: 7 },
       '/api/v1/license/cards/e2e-batch': batch,
       '/api/v1/license/users': { items: [account], total: 1 },
       '/api/v1/license/users/e2e-user': profile,

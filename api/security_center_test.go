@@ -81,23 +81,23 @@ func performUpdateSecurityCenterRequest(body map[string]interface{}) *httptest.R
 	return recorder
 }
 
-func TestUpdateSecurityCenterSavesRegistrationIPDailyLimit(t *testing.T) {
+func TestUpdateSecurityCenterSavesLockSettingsAndAudits(t *testing.T) {
 	db := setupSecurityCenterAPITest(t)
 
-	recorder := performUpdateSecurityCenterRequest(map[string]interface{}{"registration_ip_daily_limit": 12})
+	recorder := performUpdateSecurityCenterRequest(map[string]interface{}{"captcha_lock_ip_max_fails": 12})
 
 	require.Equal(t, http.StatusOK, recorder.Code)
-	var limit models.SystemConfig
-	require.NoError(t, db.Where("key = ?", models.ConfigRegistrationIPDailyLimit).First(&limit).Error)
-	require.Equal(t, "12", limit.Value)
+	var fails models.SystemConfig
+	require.NoError(t, db.Where("key = ?", models.ConfigLoginCaptchaLockIPMaxFails).First(&fails).Error)
+	require.Equal(t, "12", fails.Value)
 	var log models.OperationLog
 	require.NoError(t, db.Where("module = ? AND action = ?", "security_center", "update_config").First(&log).Error)
 	require.Equal(t, "admin-api", log.UserID)
 	require.True(t, log.Success)
 
-	recorder = performUpdateSecurityCenterRequest(map[string]interface{}{"registration_ip_daily_limit": -1})
+	recorder = performUpdateSecurityCenterRequest(map[string]interface{}{"captcha_lock_ip_max_fails": -1})
 	require.Equal(t, http.StatusBadRequest, recorder.Code)
-	require.Contains(t, recorder.Body.String(), "每日成功注册上限不能小于 0")
+	require.Contains(t, recorder.Body.String(), "IP 最大失败次数必须大于 0")
 }
 
 func TestUpdateSecurityCenterRollsBackConfigBatchAndSkipsAuditOnWriteFailure(t *testing.T) {

@@ -34,7 +34,6 @@ const securityFixture = {
     ip_window_seconds: 300,
     ip_max_fails: 20,
     ip_lock_seconds: 900,
-    registration_ip_daily_limit: 0,
   },
 }
 

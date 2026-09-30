@@ -58,9 +58,6 @@ func setupAdminAppServiceTestDB(t *testing.T) *gorm.DB {
 		&models.Product{},
 		&models.CloudConfig{},
 		&models.CloudConfigKeyReconciliationCase{},
-		&models.DeviceBlacklist{},
-		&models.EmailLog{},
-		&models.SMSLog{},
 		&models.CloudFunction{},
 		&models.CloudFunctionTriggerReconciliationCase{},
 		&models.PushMessage{},
@@ -80,11 +77,9 @@ func setupAdminAppServiceTestDB(t *testing.T) *gorm.DB {
 		&models.Refund{},
 		&models.LoginLog{},
 		&models.ScriptErrorLog{},
-		&models.RegisterLog{},
 		&models.BalanceLog{},
 		&models.SalesRecord{},
 		&models.OrderAuditLog{},
-		&models.VerificationCode{},
 		&models.OperationLog{},
 	))
 	return db

@@ -4,6 +4,7 @@ import { computed } from 'vue';
 import { Lightbulb, RefreshCw, ScanSearch, Search, TicketPlus } from 'lucide-vue-next';
 import CompactDesktopRefreshButton from '@/components/CompactDesktopRefreshButton.vue';
 import FilterTabs from '@/components/FilterTabs.vue';
+import HoverTooltip from '@/components/HoverTooltip.vue';
 import { Button, TooltipButton } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -113,10 +114,13 @@ const selectTriggerClass = 'app-control-panel h-9 shrink-0 border-muted/70 px-3 
         <span data-testid="card-batch-footer-count" class="text-xs text-muted-foreground">
             {{ sourceLabel }} <span class="font-bold text-foreground">{{ total }}</span> 批
             <span v-if="allowance" data-testid="card-batch-footer-allowance" class="hidden sm:inline">
-                <span class="mx-1 text-muted-foreground/40">·</span>试用卡在外 <span class="font-bold text-foreground">{{ allowance.live }} / {{ allowance.cap }}</span>
+                <span class="mx-1 text-muted-foreground/40">·</span>
+                <HoverTooltip :content="`试用卡 ${allowance.cards} · 注册福利 ${allowance.gifts}`">
+                    <span data-testid="card-batch-footer-allowance-value">免费在外 <span class="font-bold text-foreground">{{ allowance.live }} / {{ allowance.cap }}</span></span>
+                </HoverTooltip>
             </span>
             <span v-else-if="allowanceUnavailable" data-testid="card-batch-footer-allowance" class="hidden sm:inline">
-                <span class="mx-1 text-muted-foreground/40">·</span>试用卡额度暂不可用
+                <span class="mx-1 text-muted-foreground/40">·</span>免费额度暂不可用
             </span>
         </span>
     </Teleport>

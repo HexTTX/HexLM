@@ -72,8 +72,7 @@ const security = {
     userip_lock_seconds: 900,
     ip_window_seconds: 300,
     ip_max_fails: 20,
-    ip_lock_seconds: 900,
-    registration_ip_daily_limit: 12
+    ip_lock_seconds: 900
   }
 }
 
@@ -114,33 +113,14 @@ describe('SystemSecuritySettings', () => {
     expect(wrapper.text()).toContain('v7')
     expect(wrapper.text()).toContain('jwt-secret-preview')
     const numberInputs = wrapper.findAll('input[type="number"]')
-    expect(numberInputs).toHaveLength(7)
+    expect(numberInputs).toHaveLength(6)
     expect(numberInputs.every(input => input.classes().includes('security-number-input'))).toBe(true)
     expect(wrapper.get('#captcha-complexity-select').attributes('id')).toBe('captcha-complexity-select')
     expect(wrapper.get('label[for="captcha-complexity-select"]').attributes('for')).toBe('captcha-complexity-select')
     expect(wrapper.get('#captcha-complexity-trigger').attributes('aria-labelledby')).toBe('captcha-complexity-label')
-    expect(wrapper.get('#registration-ip-daily-limit').attributes('id')).toBe('registration-ip-daily-limit')
-    expect(wrapper.get('label[for="registration-ip-daily-limit"]').attributes('for')).toBe('registration-ip-daily-limit')
-  })
-
-  it('loads and saves the daily registration IP limit before failure lock', async () => {
-    const wrapper = await mountSecuritySettings()
-    mockedApiPut.mockClear()
-
-    const registrationLimit = wrapper.get('[data-testid="registration-ip-daily-limit"]')
-    const failureLock = wrapper.get('[data-testid="captcha-failure-lock"]')
-    expect(registrationLimit.text()).toContain('每 IP 每日成功注册上限')
-    expect(registrationLimit.element.compareDocumentPosition(failureLock.element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-
-    const input = registrationLimit.get('input[type="number"]')
-    expect((input.element as HTMLInputElement).value).toBe('12')
-    await input.setValue(25)
-    await input.trigger('change')
-    await flushPromises()
-
-    expect(mockedApiPut).toHaveBeenCalledWith('system/security', expect.objectContaining({
-      registration_ip_daily_limit: 25,
-    }))
+    // Sign-ups are not limited by IP: the terminal code requests have their own picture check and daily cap.
+    expect(wrapper.find('[data-testid="registration-ip-daily-limit"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('注册上限')
   })
 
   it('auto-saves captcha settings on toggle switch', async () => {

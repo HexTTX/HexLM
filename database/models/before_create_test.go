@@ -37,8 +37,6 @@ func TestBeforeCreateHooksInitializeIdentifiers(t *testing.T) {
 		"BalanceLog":         {func() (string, error) { v := BalanceLog{}; err := v.BeforeCreate(nil); return v.LogID, err }, ""},
 		"MCPToken":           {func() (string, error) { v := MCPToken{}; err := v.BeforeCreate(nil); return v.TokenID, err }, ""},
 		"Order":              {func() (string, error) { v := Order{}; err := v.BeforeCreate(nil); return v.OrderID, err }, ""},
-		"EmailLog":           {func() (string, error) { v := EmailLog{}; err := v.BeforeCreate(nil); return v.LogID, err }, ""},
-		"SMSLog":             {func() (string, error) { v := SMSLog{}; err := v.BeforeCreate(nil); return v.LogID, err }, ""},
 		"OrderAuditLog":      {func() (string, error) { v := OrderAuditLog{}; err := v.BeforeCreate(nil); return v.ID, err }, ""},
 		"OrderFulfillment": {func() (string, error) {
 			v := OrderFulfillment{}

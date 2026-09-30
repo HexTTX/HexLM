@@ -74,6 +74,8 @@ func RegisterAdminRoutes(adminAPI *gin.RouterGroup) {
 		system.PUT("/sender-configs/:id", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.UpdateSenderConfig)
 		system.DELETE("/sender-configs/:id", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.DeleteSenderConfig)
 		system.POST("/sender-configs/:id/test", middleware.GlobalRateLimitMiddleware(20*time.Second, 3), api.TestSenderConfig)
+		system.GET("/code-logs", api.GetCodeSendLogs)
+		system.GET("/code-logs/stats", api.GetCodeSendLogStats)
 		system.GET("/webhooks", api.GetSystemWebhookChannels)
 		system.POST("/webhooks", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.CreateSystemWebhookChannel)
 		system.POST("/webhooks/sort", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.SortSystemWebhookChannels)

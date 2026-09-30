@@ -137,7 +137,7 @@ const batches: CardBatch[] = [
   }
 ]
 
-const allowance: TrialCardAllowance = { live: 3, cap: 200, remaining: 197, grant_kind: 'time', redeem_ttl_days: 7 }
+const allowance: TrialCardAllowance = { live: 3, cards: 2, gifts: 1, cap: 200, remaining: 197, grant_kind: 'time', redeem_ttl_days: 7 }
 
 function setupStores(currentAppId: string | null) {
   useUserStore().setLogin('admin-token', { username: 'admin', role: 'admin' })
@@ -276,7 +276,7 @@ describe('CardBatchList', () => {
     expect(wrapper.text()).not.toMatch(/[0-9A-Z]{5}-[0-9A-Z]{5}-[0-9A-Z]{5}-[0-9A-Z]{5}/)
     const footer = document.querySelector('[data-testid="card-batch-footer-count"]')?.textContent || ''
     expect(footer.replace(/\s+/g, ' ')).toContain('全部批次 2 批')
-    expect(footer.replace(/\s+/g, ' ')).toContain('试用卡在外 3 / 200')
+    expect(footer.replace(/\s+/g, ' ')).toContain('免费在外 3 / 200')
   })
 
   it('filters by source and keyword and restarts from the first page', async () => {
@@ -415,7 +415,7 @@ describe('CardBatchList', () => {
     const wrapper = await mountList()
 
     await clickHeader('card-batch-issue-button')
-    expect(wrapper.get('[data-testid="trial-card-allowance"]').text().replace(/\s+/g, ' ')).toContain('试用卡在外 3 / 200')
+    expect(wrapper.get('[data-testid="trial-card-allowance"]').text().replace(/\s+/g, ' ')).toContain('免费在外 3 / 200')
     expect(wrapper.find('[data-testid="trial-card-coins"]').exists()).toBe(false)
     expect(wrapper.get('[data-testid="trial-card-issue-dialog"]').text()).not.toContain('永久')
     expect(wrapper.get('[data-testid="trial-card-issue-dialog"]').attributes('show-close')).toBe('false')
@@ -467,7 +467,7 @@ describe('CardBatchList', () => {
 
     await wrapper.get('[data-testid="trial-card-allowance-retry"]').trigger('click')
     await flushPromises()
-    expect(wrapper.get('[data-testid="trial-card-capped"]').text()).toContain('试用卡在外已到上限')
+    expect(wrapper.get('[data-testid="trial-card-capped"]').text()).toContain('免费名额已到上限')
     for (const id of ['trial-card-count', 'trial-card-remark']) {
       expect(wrapper.get(`[data-testid="${id}"]`).attributes('disabled')).toBeDefined()
     }
@@ -577,7 +577,7 @@ describe('CardBatchList', () => {
     const wrapper = await mountList()
 
     expect(rows(wrapper)).toHaveLength(2)
-    expect(document.querySelector('[data-testid="card-batch-footer-allowance"]')?.textContent?.trim()).toContain('试用卡额度暂不可用')
+    expect(document.querySelector('[data-testid="card-batch-footer-allowance"]')?.textContent?.trim()).toContain('免费额度暂不可用')
   })
 
   it('styles every batch source the same and tells them apart by text only', async () => {

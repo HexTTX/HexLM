@@ -35,9 +35,6 @@ import (
 func RunStartupMigrations() error {
 	backfillAdminAccountAvatars()
 	backfillAdminAccountMetadata()
-	if err := scrubPlaintextVerifyCodes(); err != nil {
-		return err
-	}
 	if err := migrateSensitiveCredentialStorage(time.Now()); err != nil {
 		return err
 	}
@@ -119,51 +116,4 @@ func backfillAdminAccountMetadata() {
 			kit.SugaredLogger.Warnf("[迁移] 后台账户 %s 补齐账户管理元数据失败: %v", user.UserID, err)
 		}
 	}
-}
-
-// scrubPlaintextVerifyCodes 清空历史明文验证码。
-// 旧版本将验证码以明文写入 email_logs/sms_logs.verify_code；新版本改为加盐哈希后，
-// 这些遗留记录既无法被新校验逻辑识别（缺少 salt），又会在数据库泄露时暴露验证码。
-// 该迁移幂等：仅清空 verify_code_salt 为空且 verify_code 非空的遗留行。
-func scrubPlaintextVerifyCodes() error {
-	type tableSpec struct {
-		name   string
-		column string
-		model  any
-	}
-	tables := []tableSpec{
-		{name: "email_logs", column: "verify_code", model: &models.EmailLog{}},
-		{name: "sms_logs", column: "verify_code", model: &models.SMSLog{}},
-	}
-
-	for _, tbl := range tables {
-		migrator := core.ActiveDB().Migrator()
-		if !migrator.HasTable(tbl.model) || !migrator.HasColumn(tbl.model, tbl.column) {
-			continue
-		}
-		saltPredicate := ""
-		if migrator.HasColumn(tbl.model, "verify_code_salt") {
-			saltPredicate = " AND (verify_code_salt IS NULL OR verify_code_salt = '')"
-		}
-		var count int64
-		result := core.ActiveDB().Raw(
-			"SELECT COUNT(*) FROM " + tbl.name + " WHERE " + tbl.column + " IS NOT NULL AND " + tbl.column + " != ''" + saltPredicate,
-		).Scan(&count)
-		if result.Error != nil {
-			return result.Error
-		}
-		if count == 0 {
-			continue
-		}
-
-		result = core.ActiveDB().Exec(
-			"UPDATE " + tbl.name + " SET " + tbl.column + " = '' WHERE " + tbl.column + " IS NOT NULL AND " + tbl.column + " != ''" + saltPredicate,
-		)
-		if result.Error != nil {
-			return result.Error
-		} else if result.RowsAffected > 0 {
-			kit.SugaredLogger.Infof("[安全] 已清空 %d 条 %s 明文验证码遗留记录", result.RowsAffected, tbl.name)
-		}
-	}
-	return nil
 }

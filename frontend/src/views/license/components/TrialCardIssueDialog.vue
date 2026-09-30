@@ -5,6 +5,7 @@ import { useClipboard } from '@vueuse/core';
 import { AlertTriangle, Check, Copy, Download, KeyRound, Loader2, RefreshCw, TicketPlus } from 'lucide-vue-next';
 import { Button } from '@/components/ui/button';
 import DialogHeaderRow from '@/components/DialogHeaderRow.vue';
+import HoverTooltip from '@/components/HoverTooltip.vue';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -114,7 +115,7 @@ async function submit() {
     }
     const count = positiveInteger(form.count);
     if (!count || count > maxCount.value) {
-        toast.warning(maxCount.value > 0 ? `张数要在 1 到 ${maxCount.value} 之间` : '试用卡在外的张数已到上限');
+        toast.warning(maxCount.value > 0 ? `张数要在 1 到 ${maxCount.value} 之间` : '免费名额已到上限');
         return;
     }
     const remark = form.remark.trim();
@@ -179,13 +180,16 @@ function downloadCodes() {
                             <span class="font-semibold text-foreground">{{ allowance.remaining }}</span> 张，{{ allowance.redeem_ttl_days }} 天内兑换
                         </span>
                         <span class="hidden sm:inline">
-                            试用卡在外 <span class="font-semibold text-foreground">{{ allowance.live }} / {{ allowance.cap }}</span> 张，还能发
+                            <HoverTooltip :content="`试用卡 ${allowance.cards} · 注册福利 ${allowance.gifts}`">
+                                <span data-testid="trial-card-allowance-live">免费在外 <span class="font-semibold text-foreground">{{ allowance.live }} / {{ allowance.cap }}</span></span>
+                            </HoverTooltip>，还能发
                             <span class="font-semibold text-foreground">{{ allowance.remaining }}</span> 张；兑换期限 {{ allowance.redeem_ttl_days }} 天，过期作废。
                         </span>
                     </p>
                     <p v-if="capped" data-testid="trial-card-capped" class="flex items-start gap-2 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs font-medium text-warning">
                         <AlertTriangle class="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                        试用卡在外已到上限，等已发的卡兑换或过期后再发。
+                        <span class="hidden sm:inline">免费名额已到上限，等已发的卡兑换或过期、注册福利用完后再发。</span>
+                        <span class="sm:hidden">免费名额已满，等卡兑换或福利用完</span>
                     </p>
 
                     <div class="grid gap-3 sm:grid-cols-2">
