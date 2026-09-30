@@ -29,7 +29,7 @@ func setupCardBatchAPITest(t *testing.T) *gorm.DB {
 	require.NoError(t, err)
 	require.NoError(t, db.AutoMigrate(
 		&models.App{}, &models.EndUser{}, &models.Credential{}, &models.Entitlement{}, &models.EnforcementRecord{},
-		&models.RedeemCode{}, &models.CoinSpend{}, &models.Order{}, &models.OrderAuditLog{}, &models.Agent{}, &models.OperationLog{},
+		&models.RedeemCode{}, &models.CoinSpend{}, &models.TimeSpend{}, &models.Order{}, &models.OrderAuditLog{}, &models.Agent{}, &models.OperationLog{},
 	))
 	core.DB = db
 	t.Cleanup(func() {

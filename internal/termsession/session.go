@@ -44,8 +44,8 @@ const (
 	// EndKicked is a session displaced by a newer login.
 	EndKicked EndReason = "kicked"
 	// EndDisconnected is a session whose device was taken away from it: an administrator
-	// disconnected the device or the identity's dog was reported lost. Its device chain is
-	// revoked with it, so the terminal has to authenticate again.
+	// disconnected or unbound the device, a new device took its slot, or the identity's dog was
+	// reported lost. Its device chain is revoked with it, so the terminal has to authenticate again.
 	EndDisconnected EndReason = "disconnected"
 	// EndRevoked is a session ended because what it stood on was withdrawn, such as its version.
 	EndRevoked EndReason = "revoked"

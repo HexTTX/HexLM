@@ -460,6 +460,7 @@ func (s *IdentityService) Erase(appID, endUserID string, now time.Time) error {
 		}{
 			{&models.RedeemCode{}, "redeemed_by_end_user_id"},
 			{&models.CoinSpend{}, "end_user_id"},
+			{&models.TimeSpend{}, "end_user_id"},
 			{&models.EnforcementRecord{}, "end_user_id"},
 		}
 		for _, unlink := range unlinks {

@@ -50,11 +50,12 @@ func result(message *termv1.DailyResult) termserver.Outcome {
 
 // cardRefused reports the errors that mean a card cannot be redeemed here. They all answer 42,
 // so the answer does not tell an unknown card from a redeemed, revoked or expired one, and a
-// card that does not apply to this identity is left unspent for someone it does apply to.
+// card that does not apply to this identity is left unspent for someone it does apply to. A
+// rebind card is not redeemed at all: it is handed in with a sign-in on a new device.
 func cardRefused(err error) bool {
 	for _, target := range []error{
 		services.ErrRedeemCodeNotFound, services.ErrRedeemCodeRedeemed, services.ErrRedeemCodeRevoked,
-		services.ErrRedeemCodeExpired, services.ErrFreezeNotApplicable,
+		services.ErrRedeemCodeExpired, services.ErrFreezeNotApplicable, services.ErrItemCodeNotRedeemable,
 	} {
 		if errors.Is(err, target) {
 			return true

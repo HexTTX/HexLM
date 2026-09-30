@@ -101,6 +101,8 @@ type Entitlement struct {
 	ActiveEditionID   *string    `gorm:"size:36;column:active_edition_id" json:"active_edition_id,omitempty"`
 	RebindFreeUsed    int        `gorm:"not null;column:rebind_free_used" json:"rebind_free_used"`
 	RebindPeriodStart *time.Time `gorm:"column:rebind_period_start" json:"rebind_period_start,omitempty"`
+	// The last device switch that used a free code; the switch interval counts from it.
+	RebindLastAt *time.Time `gorm:"column:rebind_last_at" json:"rebind_last_at,omitempty"`
 	// Whether what the identity holds was given away rather than bought.
 	TrialGrant bool `gorm:"not null;column:trial_grant" json:"trial_grant"`
 	// Bumped by every write; conditional updates compare it.
@@ -200,4 +202,26 @@ type CoinSpend struct {
 // TableName returns the table of coin deductions.
 func (CoinSpend) TableName() string {
 	return "coin_spends"
+}
+
+// Reasons a TimeSpend takes time off an expiry.
+const TimeSpendReasonRebind = "rebind"
+
+// TimeSpend is one deduction of time straight off an expiry, such as a device switch paid from a
+// time balance. It is written in the same transaction as the deduction and its unique key keeps a
+// retried OpID from taking time twice. EndUserID is cleared when the identity is deleted; the
+// ledger row stays.
+type TimeSpend struct {
+	SpendID   string    `gorm:"primaryKey;size:36;column:spend_id" json:"spend_id"`
+	EndUserID *string   `gorm:"size:36;uniqueIndex:idx_time_spends_op,priority:1;column:end_user_id" json:"end_user_id,omitempty"`
+	AppID     string    `gorm:"size:36;not null;uniqueIndex:idx_time_spends_op,priority:2;column:app_id" json:"app_id"`
+	OpID      string    `gorm:"size:64;not null;uniqueIndex:idx_time_spends_op,priority:3;column:op_id" json:"op_id"`
+	Seconds   int64     `gorm:"not null;column:seconds" json:"seconds"`
+	Reason    string    `gorm:"size:16;not null;column:reason" json:"reason"`
+	CreatedAt time.Time `gorm:"not null;column:created_at" json:"created_at"`
+}
+
+// TableName returns the table of time deductions.
+func (TimeSpend) TableName() string {
+	return "time_spends"
 }

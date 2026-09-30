@@ -37,7 +37,7 @@ func setupMCPScopeTestDB(t *testing.T) *gorm.DB {
 	}
 	require.NoError(t, db.AutoMigrate(
 		&models.App{}, &models.Agent{}, &models.EndUser{}, &models.Credential{}, &models.Entitlement{},
-		&models.EnforcementRecord{}, &models.RedeemCode{}, &models.CoinSpend{}, &models.Order{}, &models.OrderAuditLog{},
+		&models.EnforcementRecord{}, &models.RedeemCode{}, &models.CoinSpend{}, &models.TimeSpend{}, &models.Order{}, &models.OrderAuditLog{},
 		&models.Session{}, &models.OperationLog{}, &models.CardFetchRecord{}, &models.Edition{}, &models.User{},
 	))
 	t.Cleanup(func() {

@@ -143,12 +143,17 @@ message IdentityPlain {
   // reply_pub is a one-time X25519 public key (32 bytes) generated for this
   // request; the response key envelope is sealed to it.
   bytes reply_pub = 6;
-  // rebind_code is only read for Account and OneCard identities.
+  // rebind_code is a rebind card, read for Account and OneCard identities when
+  // the device quota is full; handing one in also confirms the switch.
   string rebind_code = 7;
   // observed_pin is the server certificate fingerprint the client saw, sent
   // only when it did not match the expected one. Empty means nothing was
   // reported, not that the check passed.
   string observed_pin = 8;
+  // rebind_confirm is the user's consent, given on this device, to take the
+  // slot of the oldest one when the device quota is full. Lines that reject
+  // new devices need it; lines that evict switch without it.
+  bool rebind_confirm = 9;
 }
 
 // FirstAuthReq is the payload of a first authentication frame (BOOT=1 REIS=0).

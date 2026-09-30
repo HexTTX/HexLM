@@ -115,9 +115,11 @@ type TerminalRights struct {
 	Level       int
 	LevelPoints int64
 	FeatCodes   []string
-	// DeviceBonus and SessionBonus are added to the line's device and session quotas.
+	// DeviceBonus and SessionBonus are added to the line's device and session quotas,
+	// RebindBonus to its free device switches per period.
 	DeviceBonus  int
 	SessionBonus int
+	RebindBonus  int
 }
 
 // TerminalRightsFor works out what the identity holds on its line at now. The feature set joins
@@ -161,7 +163,7 @@ func (s *LinePolicyService) TerminalRightsFor(app *models.App, identity *Identit
 			for _, edition := range editions {
 				features = append(features, splitFeatCodes(edition.FeatCodes)...)
 			}
-			rights.DeviceBonus, rights.SessionBonus = active.DeviceBonus, active.SessionBonus
+			rights.DeviceBonus, rights.SessionBonus, rights.RebindBonus = active.DeviceBonus, active.SessionBonus, active.RebindBonus
 		case !errors.Is(err, gorm.ErrRecordNotFound):
 			return nil, err
 		}

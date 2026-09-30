@@ -252,6 +252,7 @@ func mutateEntitlement(tx *gorm.DB, appID, endUserID string, now time.Time, chan
 			"active_edition_id":   next.ActiveEditionID,
 			"rebind_free_used":    next.RebindFreeUsed,
 			"rebind_period_start": next.RebindPeriodStart,
+			"rebind_last_at":      next.RebindLastAt,
 			"trial_grant":         next.TrialGrant,
 			"revision":            next.Revision,
 			"updated_at":          next.UpdatedAt,

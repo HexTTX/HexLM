@@ -66,7 +66,7 @@ var fixedTiersByMinutes = map[int64]string{
 // but spent during first authentication, never redeemed onto an entitlement. A product that
 // grants time and coins together has no single grant: the design sells permanent time as Life.
 func orderSnapshotGrant(snapshot productSnapshot) (Grant, error) {
-	if snapshot.usageType == models.CardUsageUnbind || snapshot.productType == models.ProductTypeUnbind {
+	if isRebindSnapshot(snapshot) {
 		return Grant{}, ErrItemCodeNotRedeemable
 	}
 	hasTime := snapshot.permanent || snapshot.minutes > 0

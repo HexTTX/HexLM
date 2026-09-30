@@ -125,7 +125,7 @@ func newHarness(t *testing.T, configure func(*harness)) *harness {
 	require.NoError(t, db.AutoMigrate(
 		&models.App{}, &models.Version{}, &models.EndUser{}, &models.Credential{}, &models.Entitlement{},
 		&models.EnforcementRecord{}, &models.RedeemCode{}, &models.Order{}, &models.Device{}, &models.ReissueCredential{},
-		&models.BootNonce{}, &models.LoginLog{}, &models.EditionBase{}, &models.Edition{},
+		&models.BootNonce{}, &models.LoginLog{}, &models.EditionBase{}, &models.Edition{}, &models.CoinSpend{}, &models.TimeSpend{},
 	))
 	h := &harness{
 		t: t, db: db, now: time.Now().Truncate(time.Millisecond), store: termsession.NewMemoryStore(),

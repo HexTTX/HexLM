@@ -744,12 +744,17 @@ type IdentityPlain struct {
 	// reply_pub is a one-time X25519 public key (32 bytes) generated for this
 	// request; the response key envelope is sealed to it.
 	ReplyPub []byte `protobuf:"bytes,6,opt,name=reply_pub,json=replyPub,proto3" json:"reply_pub,omitempty"`
-	// rebind_code is only read for Account and OneCard identities.
+	// rebind_code is a rebind card, read for Account and OneCard identities when
+	// the device quota is full; handing one in also confirms the switch.
 	RebindCode string `protobuf:"bytes,7,opt,name=rebind_code,json=rebindCode,proto3" json:"rebind_code,omitempty"`
 	// observed_pin is the server certificate fingerprint the client saw, sent
 	// only when it did not match the expected one. Empty means nothing was
 	// reported, not that the check passed.
-	ObservedPin   string `protobuf:"bytes,8,opt,name=observed_pin,json=observedPin,proto3" json:"observed_pin,omitempty"`
+	ObservedPin string `protobuf:"bytes,8,opt,name=observed_pin,json=observedPin,proto3" json:"observed_pin,omitempty"`
+	// rebind_confirm is the user's consent, given on this device, to take the
+	// slot of the oldest one when the device quota is full. Lines that reject
+	// new devices need it; lines that evict switch without it.
+	RebindConfirm bool `protobuf:"varint,9,opt,name=rebind_confirm,json=rebindConfirm,proto3" json:"rebind_confirm,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -853,6 +858,13 @@ func (x *IdentityPlain) GetObservedPin() string {
 		return x.ObservedPin
 	}
 	return ""
+}
+
+func (x *IdentityPlain) GetRebindConfirm() bool {
+	if x != nil {
+		return x.RebindConfirm
+	}
+	return false
 }
 
 type isIdentityPlain_Mode interface {
@@ -2241,7 +2253,7 @@ const file_hexlm_term_v1_term_proto_rawDesc = "" +
 	"providerId\x12\x1f\n" +
 	"\vauth_ticket\x18\x02 \x01(\tR\n" +
 	"authTicket\x12\x1b\n" +
-	"\tdevice_id\x18\x03 \x01(\tR\bdeviceId\"\x85\x03\n" +
+	"\tdevice_id\x18\x03 \x01(\tR\bdeviceId\"\xac\x03\n" +
 	"\rIdentityPlain\x12:\n" +
 	"\aaccount\x18\x01 \x01(\v2\x1e.hexlm.term.v1.AccountIdentityH\x00R\aaccount\x12;\n" +
 	"\bone_card\x18\x02 \x01(\v2\x1e.hexlm.term.v1.OneCardIdentityH\x00R\aoneCard\x12;\n" +
@@ -2252,7 +2264,8 @@ const file_hexlm_term_v1_term_proto_rawDesc = "" +
 	"\treply_pub\x18\x06 \x01(\fR\breplyPub\x12\x1f\n" +
 	"\vrebind_code\x18\a \x01(\tR\n" +
 	"rebindCode\x12!\n" +
-	"\fobserved_pin\x18\b \x01(\tR\vobservedPinB\x06\n" +
+	"\fobserved_pin\x18\b \x01(\tR\vobservedPin\x12%\n" +
+	"\x0erebind_confirm\x18\t \x01(\bR\rrebindConfirmB\x06\n" +
 	"\x04mode\"w\n" +
 	"\fFirstAuthReq\x12\x1f\n" +
 	"\vsoftware_id\x18\x01 \x01(\tR\n" +

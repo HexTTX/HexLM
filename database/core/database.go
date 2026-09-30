@@ -494,6 +494,7 @@ func databaseSchemaModels() []interface{} {
 		&models.EnforcementRecord{},
 		&models.RedeemCode{},
 		&models.CoinSpend{},
+		&models.TimeSpend{},
 		&models.CardFetchRecord{},
 		&models.Device{},
 		&models.ReissueCredential{},

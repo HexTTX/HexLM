@@ -270,6 +270,7 @@ func cardUnusable(err error) bool {
 	for _, target := range []error{
 		services.ErrEndUserNotFound, services.ErrRedeemCodeNotFound, services.ErrRedeemCodeRedeemed,
 		services.ErrRedeemCodeRevoked, services.ErrRedeemCodeExpired, services.ErrFreezeNotApplicable,
+		services.ErrItemCodeNotRedeemable,
 	} {
 		if errors.Is(err, target) {
 			return true
@@ -379,14 +380,22 @@ func (a *attempt) issue(identity *services.Identity, deviceID string) termserver
 	if identity.Credential.OrganizationID == nil {
 		quota = a.app.DeviceQuota + rights.DeviceBonus
 	}
+	switching, outcome := a.switchRequest(quota, rights)
+	if outcome != nil {
+		return *outcome
+	}
 	issued, err := services.NewDeviceChainService(a.f.opts.DB).WithContext(a.ctx).OpenChain(services.OpenChainInput{
-		App: a.app, EndUserID: endUserID, DeviceID: deviceID, Now: a.now, Quota: quota,
+		App: a.app, EndUserID: endUserID, DeviceID: deviceID, Now: a.now, Quota: quota, Switch: switching,
 	})
 	if errors.Is(err, services.ErrDeviceQuotaFull) {
 		return a.fail(reject(termv1.Status_STATUS_DEVICE_QUOTA_FULL), "device_quota_full")
 	}
 	if err != nil {
 		return internalError("first authentication could not open a device chain", err)
+	}
+	if issued.EvictedChainID != "" {
+		// The device switched out loses its session with its chain.
+		a.f.store().End(termsession.Match{ChainID: issued.EvictedChainID}, termsession.EndDisconnected, a.now)
 	}
 	// The log keeps the device's own ID, never the identifier the terminal reported.
 	a.log.DeviceID = issued.Chain.DeviceID
@@ -416,6 +425,27 @@ func (a *attempt) issue(identity *services.Identity, deviceID string) termserver
 	a.log.Status = "success"
 	a.writeLog()
 	return termserver.Outcome{Result: payload}
+}
+
+// switchRequest says how this sign-in may take the slot of the oldest device if the quota is
+// full: the user's confirmation, a rebind card handed in, and the edition's extra free switches.
+// A card that cannot be spent counts as none, without saying so, so codes cannot be probed.
+func (a *attempt) switchRequest(quota int, rights *services.TerminalRights) (*services.SwitchRequest, *termserver.Outcome) {
+	if quota <= 0 {
+		return nil, nil
+	}
+	request := &services.SwitchRequest{Confirmed: a.plain.GetRebindConfirm(), FreeBonus: rights.RebindBonus}
+	if code := strings.TrimSpace(a.plain.GetRebindCode()); code != "" {
+		card, err := services.FindRebindCard(a.ctx, a.f.opts.DB, a.app.AppID, code, a.now)
+		switch {
+		case err == nil:
+			request.Card = card
+		case !cardUnusable(err):
+			failed := internalError("first authentication could not look a rebind card up", err)
+			return nil, &failed
+		}
+	}
+	return request, nil
 }
 
 // response seals the session material to the client's reply key and signs the payload.
