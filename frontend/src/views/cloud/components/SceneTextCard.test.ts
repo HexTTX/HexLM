@@ -83,6 +83,30 @@ describe('SceneTextCard', () => {
     expect(toast.success).toHaveBeenCalledWith('已删除到期前提醒的文案')
   })
 
+  it('keeps the enforcement notice on and falls back to its neutral sentence', async () => {
+    const notice = SCENE_DEFINITIONS.find(item => item.scene === 'enforce_notice')!
+    mockedPut.mockResolvedValue({ data: { scene: 'enforce_notice', enabled: true, content: '' } })
+    const wrapper = mount(SceneTextCard, {
+      props: { definition: notice, appId: 'app-1', text: { text_id: 't-2', app_id: 'app-1', scene: 'enforce_notice', variant: '', enabled: true, style_id: 0, content: '{到期时间} 前不能免费换机', updated_at: '' } },
+    })
+
+    // It must be said, so there is no switch to turn it off, only the badge.
+    expect(wrapper.find('[data-testid="scene-text-enforce_notice-enabled"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="scene-text-enforce_notice-mandatory"]').text()).toBe('必发')
+    expect(wrapper.get('[data-testid="scene-text-enforce_notice-rule"]').text()).toContain('风控限制换机生效时发给本人，处置结束即撤回')
+    expect(wrapper.findAll('[data-testid="scene-text-enforce_notice-slot"]').map(slot => slot.text())).toEqual(['{到期时间}'])
+    expect(wrapper.get('[data-testid="scene-text-enforce_notice-preview"]').text()).toMatch(/^发出去是这样：\d{4}-\d{2}-\d{2} \d{2}:\d{2} 前不能免费换机$/)
+
+    // Cleared, the box shows the neutral sentence in grey and that is what goes out.
+    await wrapper.get('[data-testid="scene-text-enforce_notice-content"]').setValue('')
+    expect(wrapper.get('[data-testid="scene-text-enforce_notice-content"]').attributes('placeholder')).toBe(notice.defaultText)
+    expect(wrapper.get('[data-testid="scene-text-enforce_notice-preview"]').text()).toBe(`发出去是这样：${notice.defaultText}`)
+    await wrapper.get('[data-testid="scene-text-enforce_notice-save"]').trigger('click')
+    await flushPromises()
+    expect(mockedPut).toHaveBeenCalledWith('/cloud/scene-texts/enforce_notice', { app_id: 'app-1', enabled: true, content: '' })
+    expect(toast.success).toHaveBeenCalledWith('已恢复处置通知的默认文案')
+  })
+
   it('says why a save was refused', async () => {
     mockedPut.mockRejectedValue({ status: 400, message: '不认识的占位符 {姓名}' })
     const wrapper = mountCard()

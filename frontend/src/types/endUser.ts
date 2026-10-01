@@ -186,7 +186,7 @@ export const ENFORCEMENT_ACTION_LABELS: Record<string, string> = {
     hold: '人工冻结',
     notify: '提醒',
     throttle: '限速',
-    restrict_device: '限制设备',
+    restrict_device: '限制换机',
     drop: '断开',
     revoke: '吊销',
 };
@@ -195,7 +195,17 @@ export const ENFORCEMENT_TAG_LABELS: Record<string, string> = {
     manual_hold: '会长操作',
     refund_reclaim: '退款回收',
     card_revoke: '吊销卡密',
+    protocol_anomaly: '协议异常',
 };
+
+/**
+ * Whether the owner may lift the record from the enforcement list: a running risk enforcement or
+ * the restriction a revoked rebind card left. A manual hold is lifted by thawing instead.
+ */
+export function enforcementReleasable(record: Pick<EndUserEnforcement, 'action' | 'triggered_by_tag' | 'status'>): boolean {
+    return record.status === 'active' && record.action !== 'hold'
+        && (record.triggered_by_tag === 'protocol_anomaly' || record.triggered_by_tag === 'card_revoke');
+}
 
 export const ENFORCEMENT_STATUS_LABELS: Record<string, string> = {
     active: '生效中',

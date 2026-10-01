@@ -105,6 +105,8 @@ export interface TrialCardAllowance {
 export interface CardRevokeResult {
     revoked: number;
     reclaimed: number;
+    /** Identities whose free device switches stopped because a rebind card they used was revoked. */
+    restricted?: number;
 }
 
 /** Fixed time tiers a trial card may grant; permanent time is never free. */
@@ -131,5 +133,6 @@ function formatMinutes(minutes: number): string {
 /** The revocation summary a toast shows. */
 export function cardRevokeSummary(result: CardRevokeResult): string {
     const reclaimed = result.reclaimed > 0 ? `，其中 ${result.reclaimed} 张已兑换、权益已扣回` : '';
-    return `已吊销 ${result.revoked} 张${reclaimed}`;
+    const restricted = result.restricted ? `，${result.restricted} 人已限制免费换机` : '';
+    return `已吊销 ${result.revoked} 张${reclaimed}${restricted}`;
 }

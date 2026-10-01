@@ -295,6 +295,43 @@ describe('EndUserDetailDialog', () => {
     expect(getCalls().filter(url => url.endsWith('/redemptions'))).toHaveLength(1)
   })
 
+  it('shows when each enforcement ends and releases a running risk record', async () => {
+    pinToday()
+    const records = [
+      { record_id: 'er-a', action: 'restrict_device', triggered_by_tag: 'protocol_anomaly', occurred_at: '2026-09-30T01:00:00Z', expires_at: '2026-10-01T01:00:00Z', status: 'active', released_at: null },
+      { record_id: 'er-b', action: 'restrict_device', triggered_by_tag: 'card_revoke', occurred_at: '2026-09-29T01:00:00Z', expires_at: null, status: 'active', released_at: null },
+      { record_id: 'er-c', action: 'hold', triggered_by_tag: 'manual_hold', occurred_at: '2026-09-28T01:00:00Z', expires_at: null, status: 'active', released_at: null },
+      { record_id: 'er-d', action: 'revoke', triggered_by_tag: 'protocol_anomaly', occurred_at: '2026-09-20T01:00:00Z', expires_at: null, status: 'released', released_at: '2026-09-21T01:00:00Z' },
+    ]
+    mockedApiGet.mockImplementation(async (url: string) => {
+      if (url === '/license/users/eu-1/enforcements') return { data: { items: JSON.parse(JSON.stringify(records)) } }
+      return { data: JSON.parse(JSON.stringify(responses[url])) }
+    })
+    const wrapper = await mountDialog({ tab: 'enforcements' })
+
+    const rows = wrapper.findAll('[data-testid="end-user-enforcement"]')
+    expect(rows).toHaveLength(4)
+    expect(rows[0]!.text()).toContain('限制换机')
+    expect(rows[0]!.get('[data-testid="end-user-enforcement-meta"]').text()).toMatch(/^协议异常 · 2026-09-30 \d{2}:\d{2} · 到期 2026-10-01 \d{2}:\d{2}$/)
+    expect(rows[1]!.get('[data-testid="end-user-enforcement-meta"]').text()).toMatch(/^吊销卡密 · .* · 不到期$/)
+    expect(rows[3]!.get('[data-testid="end-user-enforcement-meta-short"]').text()).toBe('协议异常 · 09-20 · 解除 09-21')
+    // Only running risk records and card restrictions are released here; a hold is thawed instead.
+    expect(rows.map(row => row.find('[data-testid="end-user-enforcement-release"]').exists())).toEqual([true, true, false, false])
+
+    await rows[0]!.get('[data-testid="end-user-enforcement-release"]').trigger('click')
+    const dialog = wrapper.get('[data-testid="end-user-enforcement-release-dialog"]')
+    expect(dialog.text()).toContain('限制换机 · alpha')
+    expect(dialog.text()).toContain('已经收回的设备不会恢复')
+    await buttonByText(wrapper, '解除').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPost).toHaveBeenCalledWith('/license/users/eu-1/enforcements/er-a/release')
+    expect(toast.success).toHaveBeenCalledWith('已解除这条处置')
+    expect(getCalls().filter(url => url.endsWith('/enforcements'))).toHaveLength(2)
+    expect(wrapper.emitted('changed')).toEqual([['eu-1']])
+    expect(wrapper.find('[data-testid="end-user-enforcement-release-dialog"]').exists()).toBe(false)
+  })
+
   it('opens on the tab it is given and unbinds a device', async () => {
     pinToday()
     const wrapper = await mountDialog({ tab: 'devices' })

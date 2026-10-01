@@ -193,6 +193,7 @@ describe('CloudPush', () => {
     expect(mockedGet).toHaveBeenCalledWith('/cloud/scene-texts', { params: { app_id: 'app-1' } })
     expect(wrapper.find('[data-testid="scene-text-expiry_ahead"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="scene-text-freeze_ending"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="scene-text-enforce_notice"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="push-list"]').exists()).toBe(false)
   })
 

@@ -28,6 +28,7 @@ import {
     ENFORCEMENT_TAG_LABELS,
     TIME_TIER_LABELS,
     endUserDisplayName,
+    enforcementReleasable,
     type EndUserDevice,
     type EndUserDevices,
     type EndUserDeviceSummary,
@@ -42,6 +43,7 @@ import { formatDateTime } from '@/utils/formatters';
 import EndUserActionMenu from './EndUserActionMenu.vue';
 import EndUserActions, { type EndUserAction } from './EndUserActions.vue';
 import EndUserDeviceUnbindDialog from './EndUserDeviceUnbindDialog.vue';
+import EndUserEnforcementReleaseDialog from './EndUserEnforcementReleaseDialog.vue';
 import EndUserStatusBadges from './EndUserStatusBadges.vue';
 import { oauthBindingDetail, oauthBindingSummary } from './endUserOAuth';
 import { LICENSE_DETAIL_DIALOG_CLASS, focusDetailDialog } from './detailDialogClass';
@@ -102,6 +104,7 @@ const enforcements = ref<EndUserEnforcement[] | null>(null);
 const devices = ref<EndUserDevices | null>(null);
 const tabError = ref('');
 const unbindTarget = ref<EndUserDevice | null>(null);
+const releaseTarget = ref<EndUserEnforcement | null>(null);
 
 const displayName = computed(() => profile.value ? endUserDisplayName(profile.value) : '');
 
@@ -169,6 +172,7 @@ watch([() => props.userId, activeTab], ([id, tab], previous) => {
     if (!id) {
         // Closing by browser back also closes the confirms opened from the dialog.
         unbindTarget.value = null;
+        releaseTarget.value = null;
         actions.value?.dismiss();
         return;
     }
@@ -201,6 +205,26 @@ function onChanged(id: string) {
 
 function onUnbound() {
     void loadTab('devices', true);
+}
+
+// A released record may have been what blocked erasing or what the list badges show.
+function onReleased() {
+    void loadTab('enforcements', true);
+    emit('changed', shownId.value);
+}
+
+// The record's second line: where it came from, when, and when it ends or was lifted. Phones get
+// month and day only, and the lift time in place of the end, which no longer matters then.
+function enforcementMeta(record: EndUserEnforcement, short = false): string {
+    const source = ENFORCEMENT_TAG_LABELS[record.triggered_by_tag] || record.triggered_by_tag;
+    if (short) {
+        const end = record.released_at
+            ? `解除 ${monthDay(record.released_at)}`
+            : record.expires_at ? `到期 ${monthDay(record.expires_at, true)}` : '不到期';
+        return [source, monthDay(record.occurred_at), end].join(' · ');
+    }
+    const end = record.expires_at ? `到期 ${formatDateTime(record.expires_at)}` : '不到期';
+    return [source, formatDateTime(record.occurred_at), end].join(' · ');
 }
 
 const rightsRows = computed(() => {
@@ -432,16 +456,30 @@ const profileRows = computed(() => {
                             <ListEmptyState v-else-if="enforcements.length === 0" :icon="ShieldAlert" message="没有处置记录" compact />
                             <Card v-else class="shadow-none border-border/60">
                                 <CardContent class="divide-y p-0">
-                                    <div v-for="record in enforcements" :key="record.record_id" data-testid="end-user-enforcement" class="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-sm">
-                                        <div class="min-w-0">
-                                            <p class="text-foreground">{{ ENFORCEMENT_ACTION_LABELS[record.action] || record.action }}</p>
-                                            <p class="text-xs text-muted-foreground">{{ ENFORCEMENT_TAG_LABELS[record.triggered_by_tag] || record.triggered_by_tag }} · {{ formatDateTime(record.occurred_at) }}</p>
+                                    <div v-for="record in enforcements" :key="record.record_id" data-testid="end-user-enforcement" class="flex items-center justify-between gap-2 px-4 py-2.5 text-sm">
+                                        <div class="min-w-0 flex-1">
+                                            <p class="truncate text-foreground">{{ ENFORCEMENT_ACTION_LABELS[record.action] || record.action }}</p>
+                                            <p class="truncate text-xs text-muted-foreground">
+                                                <span data-testid="end-user-enforcement-meta-short" class="sm:hidden">{{ enforcementMeta(record, true) }}</span>
+                                                <span data-testid="end-user-enforcement-meta" class="hidden sm:inline">{{ enforcementMeta(record) }}</span>
+                                            </p>
                                         </div>
+                                        <!-- The status badge stays last, so badges line up whichever rows can be released. -->
                                         <div class="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
-                                            <Badge variant="outline" :class="['h-5 text-[10px]', record.status === 'active' ? 'border-destructive/30 text-destructive' : 'border-border/70 text-muted-foreground']">
+                                            <span v-if="record.released_at" class="hidden sm:inline">解除于 {{ formatDateTime(record.released_at) }}</span>
+                                            <Button
+                                                v-if="portal.hold && enforcementReleasable(record)"
+                                                data-testid="end-user-enforcement-release"
+                                                variant="outline"
+                                                size="sm"
+                                                class="h-8 px-2.5 text-xs sm:h-7"
+                                                @click="releaseTarget = record"
+                                            >
+                                                解除…
+                                            </Button>
+                                            <Badge data-testid="end-user-enforcement-status" variant="outline" :class="['h-5 text-[10px]', record.status === 'active' ? 'border-destructive/30 text-destructive' : 'border-border/70 text-muted-foreground']">
                                                 {{ ENFORCEMENT_STATUS_LABELS[record.status] || record.status }}
                                             </Badge>
-                                            <span v-if="record.released_at">解除于 {{ formatDateTime(record.released_at) }}</span>
                                         </div>
                                     </div>
                                 </CardContent>
@@ -517,5 +555,15 @@ const profileRows = computed(() => {
         :description="`${sessionDeviceLabel(unbindTarget)} · ${displayName}`"
         @close="unbindTarget = null"
         @unbound="onUnbound"
+    />
+
+    <EndUserEnforcementReleaseDialog
+        v-if="releaseTarget"
+        :api-base="portal.apiBase"
+        :user-id="shownId"
+        :record-id="releaseTarget.record_id"
+        :description="`${ENFORCEMENT_ACTION_LABELS[releaseTarget.action] || releaseTarget.action} · ${displayName}`"
+        @close="releaseTarget = null"
+        @released="onReleased"
     />
 </template>

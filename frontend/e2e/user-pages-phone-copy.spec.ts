@@ -42,6 +42,8 @@ async function setup(page: Page) {
         { id: 'r1', purchase_id: 'o1', kind: 'trial', redeemed_at: '2026-09-10T00:00:00Z', order_no: 'ORD20260910TRIAL01', product_name: '试用卡 Days', source: 'trial_issue', grant: { kind: 'time', tier: 'Days', minutes: 1440, permanent: false, coins: 0 } },
       ] },
       [`/api/v1/license/users/${account.id}/enforcements`]: { items: [
+        { record_id: 'e3', action: 'restrict_device', triggered_by_tag: 'protocol_anomaly', occurred_at: '2026-09-30T01:00:00Z', expires_at: '2026-10-01T01:00:00Z', status: 'active', released_at: null },
+        { record_id: 'e2', action: 'restrict_device', triggered_by_tag: 'card_revoke', occurred_at: '2026-09-20T01:00:00Z', expires_at: null, status: 'active', released_at: null },
         { record_id: 'e1', action: 'hold', triggered_by_tag: 'manual_hold', occurred_at: '2026-09-11T00:00:00Z', expires_at: null, status: 'released', released_at: '2026-09-12T00:00:00Z' },
       ] },
       [`/api/v1/license/users/${account.id}/devices`]: {
@@ -182,6 +184,12 @@ test('keeps user profile text on one line at phone width', async ({ page }) => {
   await page.getByTestId('end-user-device-unbind').first().click()
   await page.getByTestId('end-user-device-unbind-dialog').waitFor()
   await expectNoWrap(page, 'unbind dialog')
+  await page.keyboard.press('Escape')
+
+  await page.goto(`/license/users?user=${account.id}&tab=enforcements`)
+  await page.getByTestId('end-user-enforcement-release').first().click()
+  await page.getByTestId('end-user-enforcement-release-dialog').waitFor()
+  await expectNoWrap(page, 'release enforcement dialog')
   await page.keyboard.press('Escape')
 
   await page.goto(`/license/users?user=${dog.id}&tab=profile`)

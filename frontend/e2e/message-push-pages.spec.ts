@@ -28,6 +28,7 @@ const sceneTexts = {
   items: [
     { text_id: 't-1', app_id: 'e2e-app', scene: 'expiry_ahead', variant: '', enabled: true, style_id: 0, content: '你的时长将在 {到期时间} 到期，还剩 {剩余天数} 天，记得及时续费。', updated_at: '2026-09-30T08:00:00Z' },
     { text_id: '', app_id: 'e2e-app', scene: 'freeze_ending', variant: '', enabled: false, style_id: 0, content: '', updated_at: '0001-01-01T00:00:00Z' },
+    { text_id: '', app_id: 'e2e-app', scene: 'enforce_notice', variant: '', enabled: true, style_id: 0, content: '', updated_at: '0001-01-01T00:00:00Z' },
   ],
 }
 
@@ -126,6 +127,17 @@ test('puts the scene text cards side by side with their controls aligned', async
   const [switchBox, content] = await Promise.all([box(page.getByTestId('scene-text-expiry_ahead-enabled')), box(page.getByTestId('scene-text-expiry_ahead-content'))])
   expect(switchBox.x + switchBox.width).toBeCloseTo(content.x + content.width, 0)
   await expect(page.getByTestId('scene-text-expiry_ahead-preview')).toContainText('还剩 3 天')
+
+  // The enforcement notice opens the second row on the left, with its badge where a switch would be.
+  const notice = page.getByTestId('scene-text-enforce_notice')
+  const noticeBox = await box(notice)
+  expect(Math.abs(noticeBox.x - left.x)).toBeLessThanOrEqual(0.5)
+  expect(Math.abs(noticeBox.width - left.width)).toBeLessThanOrEqual(0.5)
+  expect(noticeBox.y).toBeGreaterThan(left.y + left.height)
+  const [badge, noticeContent] = await Promise.all([box(page.getByTestId('scene-text-enforce_notice-mandatory')), box(page.getByTestId('scene-text-enforce_notice-content'))])
+  expect(badge.x + badge.width).toBeCloseTo(noticeContent.x + noticeContent.width, 0)
+  await expect(page.getByTestId('scene-text-enforce_notice-content')).toHaveAttribute('placeholder', '检测到异常请求，账号暂时不能免费更换新设备，到期后自动恢复。')
+  await expect(page.getByTestId('scene-text-enforce_notice-preview')).toHaveText('发出去是这样：检测到异常请求，账号暂时不能免费更换新设备，到期后自动恢复。')
   await expectNoHorizontalOverflow(page)
 })
 
@@ -153,6 +165,7 @@ test('keeps the message pages on one line at phone width', async ({ page }) => {
 
   await page.getByTestId('push-tab-scenes').click()
   await expect(page.getByTestId('scene-text-expiry_ahead')).toBeVisible()
+  await expect(page.getByTestId('scene-text-enforce_notice-mandatory')).toBeVisible()
   await expectNoWrap(page, 'scene texts')
   await expectNoHorizontalOverflow(page)
 })

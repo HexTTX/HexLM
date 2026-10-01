@@ -1,8 +1,10 @@
 <script setup lang="ts">
 // SceneTextCard: the owner's text for one scene the server sends on its own, edited in place with
-// its placeholders and a preview of what goes out; saved on its own.
+// its placeholders and a preview of what goes out; saved on its own. A scene that must be said has
+// no switch and falls back to its neutral sentence when left blank.
 import { computed, nextTick, ref, watch } from 'vue';
 import { Loader2 } from 'lucide-vue-next';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Label } from '@/components/ui/label';
@@ -30,19 +32,20 @@ const content = ref('');
 const saving = ref(false);
 const editor = ref<HTMLElement | null>(null);
 
-const saved = computed(() => ({ enabled: props.text?.enabled ?? false, content: props.text?.content ?? '' }));
+const mandatory = computed(() => Boolean(props.definition.defaultText));
+const saved = computed(() => ({ enabled: mandatory.value || (props.text?.enabled ?? false), content: props.text?.content ?? '' }));
 const blank = computed(() => content.value.trim() === '');
 const dirty = computed(() => enabled.value !== saved.value.enabled || content.value !== saved.value.content);
-const preview = computed(() => renderSceneSample(props.definition.scene, content.value));
+const preview = computed(() => renderSceneSample(props.definition.scene, blank.value ? props.definition.defaultText ?? '' : content.value));
 
 watch(saved, value => {
     enabled.value = value.enabled;
     content.value = value.content;
 }, { immediate: true });
 
-// A scene cannot be on without a body, so clearing the body turns it off.
+// A marketing scene cannot be on without a body, so clearing the body turns it off.
 watch(blank, isBlank => {
-    if (isBlank) enabled.value = false;
+    if (isBlank && !mandatory.value) enabled.value = false;
 });
 
 function textarea(): HTMLTextAreaElement | null {
@@ -70,7 +73,8 @@ async function save() {
     saving.value = true;
     try {
         const response = await api.put(`/cloud/scene-texts/${props.definition.scene}`, { app_id: props.appId, enabled: enabled.value, content: content.value });
-        toast.success(blank.value ? `已删除${props.definition.title}的文案` : `已保存${props.definition.title}`);
+        const removed = mandatory.value ? `已恢复${props.definition.title}的默认文案` : `已删除${props.definition.title}的文案`;
+        toast.success(blank.value ? removed : `已保存${props.definition.title}`);
         emit('saved', response.data);
     } catch (err: unknown) {
         toast.error(getErrorMessage(err, '保存失败，请稍后再试'));
@@ -84,17 +88,23 @@ async function save() {
     <Card :data-testid="`scene-text-${definition.scene}`" class="app-content-panel shadow-none border-muted">
         <CardContent class="space-y-3 p-4">
             <div class="flex items-center justify-between gap-3">
-                <Label :for="`scene-text-${definition.scene}-switch`" class="text-sm font-semibold">{{ definition.title }}</Label>
-                <Switch
-                    :id="`scene-text-${definition.scene}-switch`"
-                    v-model="enabled"
-                    :data-testid="`scene-text-${definition.scene}-enabled`"
-                    :disabled="blank || saving"
-                />
+                <template v-if="mandatory">
+                    <p class="text-sm font-semibold">{{ definition.title }}</p>
+                    <Badge :data-testid="`scene-text-${definition.scene}-mandatory`" variant="outline" class="h-5 border-primary/30 text-[10px] text-primary">必发</Badge>
+                </template>
+                <template v-else>
+                    <Label :for="`scene-text-${definition.scene}-switch`" class="text-sm font-semibold">{{ definition.title }}</Label>
+                    <Switch
+                        :id="`scene-text-${definition.scene}-switch`"
+                        v-model="enabled"
+                        :data-testid="`scene-text-${definition.scene}-enabled`"
+                        :disabled="blank || saving"
+                    />
+                </template>
             </div>
             <p :data-testid="`scene-text-${definition.scene}-rule`" class="text-xs text-muted-foreground">
-                <span class="hidden sm:inline">营销类：本人关了营销收不到，每人每天至多 1 条，同一场景 7 天内不重复；{{ definition.rule }}</span>
-                <span class="sm:hidden">营销类，{{ definition.rule }}</span>
+                <span class="hidden sm:inline">{{ definition.rule }}</span>
+                <span class="sm:hidden">{{ definition.ruleShort }}</span>
             </p>
             <div class="flex flex-wrap items-center gap-2">
                 <button
@@ -118,12 +128,12 @@ async function save() {
                     :data-testid="`scene-text-${definition.scene}-content`"
                     rows="4"
                     :maxlength="PUSH_CONTENT_MAX"
-                    placeholder="写好并打开开关才会发"
+                    :placeholder="definition.defaultText ?? '写好并打开开关才会发'"
                     :class="['min-h-24 w-full text-sm', dialogTextareaClass]"
                 />
             </div>
             <p :data-testid="`scene-text-${definition.scene}-preview`" class="break-words text-xs text-muted-foreground">
-                <template v-if="blank">还没写正文，这个场景不会发</template>
+                <template v-if="blank && !mandatory">还没写正文，这个场景不会发</template>
                 <template v-else>发出去是这样：<span class="text-foreground">{{ preview }}</span></template>
             </p>
             <div class="flex justify-end">
