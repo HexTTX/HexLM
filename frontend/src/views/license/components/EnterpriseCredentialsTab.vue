@@ -2,7 +2,7 @@
 // EnterpriseCredentialsTab: the organization's shared credentials; accounts, card numbers and dogs
 // are made here, and one can be reset or erased on its own.
 import { onMounted, ref, watch, type Component } from 'vue';
-import { CreditCard, KeyRound, KeySquare, Loader2, Trash2, Usb, UserPlus, UserRound } from 'lucide-vue-next';
+import { CreditCard, Download, KeyRound, KeySquare, Loader2, Trash2, Usb, UserPlus, UserRound } from 'lucide-vue-next';
 import ActionConfirmDialog from '@/components/ActionConfirmDialog.vue';
 import DialogHeaderRow from '@/components/DialogHeaderRow.vue';
 import ListEmptyState from '@/components/ListEmptyState.vue';
@@ -58,6 +58,7 @@ const accountName = ref('');
 const dogOpen = ref(false);
 const resetTarget = ref<SharedCredential | null>(null);
 const eraseTarget = ref<SharedCredential | null>(null);
+const exportTarget = ref<SharedCredential | null>(null);
 const eraseConfirm = ref('');
 // Set when the server refuses to erase because an enforcement is still running; shown in the dialog.
 const eraseRefused = ref(false);
@@ -192,6 +193,31 @@ async function confirmErase() {
     }
 }
 
+// The export goes to a JSON file; the server records it in the operation log.
+async function confirmExport() {
+    const target = exportTarget.value;
+    if (!target || processing.value) return;
+    processing.value = true;
+    try {
+        const { data } = await api.get(`${basePath()}/credentials/${encodeURIComponent(target.end_user_id)}/export`);
+        const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `hexlm-shared-${target.end_user_id}.json`;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        URL.revokeObjectURL(url);
+        exportTarget.value = null;
+        toast.success('已导出');
+    } catch (err: unknown) {
+        toast.error(getErrorMessage(err, '导出失败'));
+    } finally {
+        processing.value = false;
+    }
+}
+
 function onDogsEnrolled() {
     changed();
 }
@@ -227,6 +253,16 @@ function onDogsEnrolled() {
                         <p data-testid="enterprise-credential-meta" class="truncate text-xs text-muted-foreground">{{ meta(credential) }}</p>
                     </div>
                     <div class="flex shrink-0 items-center gap-1">
+                        <TooltipButton
+                            data-testid="enterprise-credential-export"
+                            label="导出数据…"
+                            variant="ghost"
+                            size="icon"
+                            class="h-8 w-8 text-muted-foreground hover:text-foreground"
+                            @click="exportTarget = credential"
+                        >
+                            <Download class="w-4 h-4" />
+                        </TooltipButton>
                         <TooltipButton
                             v-if="credential.mode === 'account'"
                             data-testid="enterprise-credential-reset"
@@ -345,6 +381,22 @@ function onDogsEnrolled() {
             </div>
         </template>
     </ActionConfirmDialog>
+
+    <ActionConfirmDialog
+        v-if="exportTarget"
+        :open="true"
+        title="导出数据"
+        :description="sharedCredentialName(exportTarget)"
+        notice="导出的文件含这套凭据登记过的机器、席位分配与席位记录，请妥善保管。"
+        notice-short="含登记过的机器与席位记录"
+        confirm-text="导出"
+        :icon="Download"
+        icon-class="text-primary"
+        :is-processing="processing"
+        data-test-id="enterprise-credential-export"
+        @update:open="value => { if (!value && !processing) exportTarget = null; }"
+        @confirm="confirmExport"
+    />
 
     <EnterpriseSecretResult :result="secret" @close="secret = null" />
 </template>

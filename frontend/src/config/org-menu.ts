@@ -1,11 +1,19 @@
-import { Building2, ShieldCheck } from 'lucide-vue-next';
+import { BarChart3, Building2, LayoutDashboard, ShieldCheck } from 'lucide-vue-next';
 import type { MenuItem } from '@/config/menu';
 
 /**
  * The enterprise admin's menu: only the pages of the one organization the account manages. The
- * enterprise dashboard and the operation log join it once they are built.
+ * operation log joins it once it is built.
  */
 export const orgMenuItems: MenuItem[] = [
+    {
+        title: '数据概况',
+        icon: LayoutDashboard,
+        path: '/org-portal/dashboard',
+        children: [
+            { title: '企业看板', path: '/org-portal/dashboard', icon: BarChart3, preserveQueryState: true },
+        ],
+    },
     {
         title: '授权体系',
         icon: ShieldCheck,

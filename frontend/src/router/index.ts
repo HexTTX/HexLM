@@ -94,6 +94,7 @@ type LazyComponent = () => Promise<Component>;
 // 路由组件映射 - 后台（懒加载）
 const componentMap: Record<string, LazyComponent> = {
   '/dashboard/overview': () => import('@/views/dashboard/DashboardOverview.vue'),
+  '/dashboard/enterprise': () => import('@/views/dashboard/EnterpriseDashboard.vue'),
   '/license/users': () => import('@/views/license/EndUserList.vue'),
   '/license/cards': () => import('@/views/license/CardBatchList.vue'),
   '/license/enterprises': () => import('@/views/license/EnterpriseList.vue'),
@@ -141,6 +142,7 @@ const agentComponentMap: Record<string, LazyComponent> = {
 
 // Route components of the enterprise admin portal, reusing the owner's views.
 const orgComponentMap: Record<string, LazyComponent> = {
+  '/org-portal/dashboard': () => import('@/views/dashboard/EnterpriseDashboard.vue'),
   '/org-portal/enterprise': () => import('@/views/license/OrgEnterprise.vue'),
 };
 

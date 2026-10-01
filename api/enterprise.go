@@ -17,7 +17,7 @@ import (
 )
 
 const (
-	enterpriseAuditModule    = "enterprise"
+	enterpriseAuditModule    = services.EnterpriseAuditModule
 	enterpriseNotFoundError  = "企业不存在"
 	enterpriseForbiddenError = "无权访问这家企业"
 	enterpriseLoadError      = "企业暂时不可用，请稍后再试"

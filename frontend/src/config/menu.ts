@@ -16,6 +16,7 @@
 
 import {
   LayoutDashboard,
+  BarChart3,
   ShieldCheck,
   Cloud,
   ShoppingBag,
@@ -72,7 +73,8 @@ export const menuItems: MenuItem[] = [
     icon: LayoutDashboard,
     path: '/dashboard',
     children: [
-      { title: '运行概况', path: '/dashboard/overview', icon: Activity }
+      { title: '运行概况', path: '/dashboard/overview', icon: Activity },
+      { title: '企业看板', path: '/dashboard/enterprise', icon: BarChart3, preserveQueryState: true }
     ]
   },
   {

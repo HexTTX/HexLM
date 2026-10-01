@@ -147,6 +147,7 @@ function mockResponses(options: { items?: Enterprise[]; enabled?: boolean } = {}
     const found = items.find(item => url === `/license/enterprises/${item.organization_id}`)
     if (found) return { data: { ...found } }
     if (url.endsWith('/credentials')) return { data: { items: credentials.map(item => ({ ...item })) } }
+    if (url.endsWith('/export')) return { data: { credential: { user_name: 'lab_shared' } } }
     if (url.endsWith('/devices')) return { data: { summary: { ...lab }, items: devices.map(item => ({ ...item })) } }
     if (url.endsWith('/seat-logs')) return { data: { total: seatLogs.length, items: seatLogs.map(item => ({ ...item })) } }
     if (url.endsWith('/admins')) return { data: { items: [{ id: 'admin-1', username: 'lab_admin', status: 'enabled', created_at: '2026-09-02T00:00:00Z', last_login_at: null }] } }
@@ -338,6 +339,16 @@ describe('EnterpriseList', () => {
     await flushPromises()
     expect(wrapper.get('[data-testid="enterprise-secret-value"]').text()).toBe('ABCD-EFGH')
     await wrapper.get('[data-testid="enterprise-secret-close"]').trigger('click')
+
+    // Exporting asks first and saves a JSON file.
+    URL.createObjectURL = vi.fn(() => 'blob:export')
+    URL.revokeObjectURL = vi.fn()
+    await rows[0]!.get('[data-testid="enterprise-credential-export"]').trigger('click')
+    expect(wrapper.get('[data-testid="enterprise-credential-export-panel"]').text()).toContain('请妥善保管')
+    await buttonByText(wrapper, '导出').trigger('click')
+    await flushPromises()
+    expect(mockedApiGet).toHaveBeenCalledWith('/license/enterprises/org-lab/credentials/eu-account-0001/export')
+    expect(toast.success).toHaveBeenCalledWith('已导出')
 
     // Erasing a card asks for the first eight characters of its identity.
     await rows[1]!.get('[data-testid="enterprise-credential-erase"]').trigger('click')

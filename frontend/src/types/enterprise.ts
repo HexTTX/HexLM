@@ -160,3 +160,60 @@ export function enterpriseSeatSummary(enterprise: Enterprise, short = false): st
     }
     return `席位 在用 ${enterprise.seats_in_use} / ${enterprise.seat_cap} · 名单 ${enterprise.listed} 台 · 已登记 ${enterprise.registered} / ${enterprise.chain_cap} 台`;
 }
+
+/** One business day of seat gate decisions; merged refusals count every time, on their first day. */
+export interface SeatUsageDay {
+    date: string;
+    granted: number;
+    unassigned: number;
+    pool_full: number;
+}
+
+/** The seat panel: thirty days, oldest first, and where seats stand today. */
+export interface SeatUsage {
+    days: SeatUsageDay[];
+    in_use: number;
+    seat_cap: number;
+    refused_today: number;
+}
+
+/** One place given on the list: who gave it, to which machine, and when it ended. */
+export interface SeatTrailRow {
+    grant_id: string;
+    granted_at: string;
+    revoked_at: string | null;
+    granted_by: string;
+    chain_id: string | null;
+    device_info: string;
+    end_user_id: string;
+    credential_mode: string;
+    credential_name: string;
+}
+
+/** One device chain an organization's credentials have held, live or not. */
+export interface DeviceTrailRow {
+    chain_id: string;
+    device_info: string;
+    end_user_id: string;
+    credential_mode: string;
+    credential_name: string;
+    registered_at: string;
+    revoked_at: string | null;
+    expires_at: string;
+}
+
+/** One console operation on an organization, without the operator's address. */
+export interface AdminTrailRow {
+    log_id: string;
+    created_at: string;
+    operator_name: string;
+    operator_role: string;
+    action: string;
+    detail: string;
+}
+
+/** A trail row's machine: device and credential, or a note when its credential is gone. */
+export function trailMachine(row: { device_info: string; end_user_id: string; credential_mode: string; credential_name: string }): string {
+    if (!row.end_user_id) return '已删除的设备';
+    return `${row.device_info || '未上报设备'} · ${sharedCredentialName({ end_user_id: row.end_user_id, mode: row.credential_mode, name: row.credential_name })}`;
+}

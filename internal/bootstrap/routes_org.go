@@ -23,5 +23,10 @@ func registerOrgRoutes(r *gin.Engine) {
 		enterprise.POST("/devices/:chain_id/ungrant", middleware.GlobalRateLimitMiddleware(2*time.Second, 20), api.UngrantPortalEnterpriseDevice)
 		enterprise.DELETE("/devices/:chain_id", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.DropPortalEnterpriseDevice)
 		enterprise.GET("/seat-logs", api.GetPortalEnterpriseSeatLogs)
+		enterprise.GET("/credentials/:end_user_id/export", middleware.GlobalRateLimitMiddleware(5*time.Second, 10), api.ExportPortalCredential)
+		enterprise.GET("/dashboard/usage", api.GetPortalSeatUsage)
+		enterprise.GET("/dashboard/seat-trail", api.GetPortalSeatTrail)
+		enterprise.GET("/dashboard/device-trail", api.GetPortalDeviceTrail)
+		enterprise.GET("/dashboard/admin-trail", api.GetPortalAdminTrail)
 	}
 }

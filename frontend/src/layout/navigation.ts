@@ -69,6 +69,7 @@ export function getActiveChildMenuPath(children: MenuChildItem[] | undefined, ro
 
 export function needsAppFilterForPath(routePath: string): boolean {
   return routePath.startsWith('/license') ||
+         routePath === '/dashboard/enterprise' ||
          routePath.startsWith('/cloud') ||
          routePath.startsWith('/market') ||
          routePath.startsWith('/audit') ||
