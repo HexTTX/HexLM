@@ -397,6 +397,12 @@ func ResetEnterprisePassword(c *gin.Context) {
 	if !ok {
 		return
 	}
+	resetSharedPassword(c, org)
+}
+
+// resetSharedPassword resets the shared account in the path for whoever passed the checks before:
+// the owner on the console or the organization's own admin on its portal.
+func resetSharedPassword(c *gin.Context, org *models.Organization) {
 	credential, ok := sharedCredential(c, org)
 	if !ok {
 		return
@@ -457,6 +463,12 @@ func GrantEnterpriseDevice(c *gin.Context) {
 	if !ok {
 		return
 	}
+	grantDevice(c, org)
+}
+
+// grantDevice, ungrantDevice and dropDevice work on the machine in the path for whoever passed the
+// checks before; the operation log records that caller.
+func grantDevice(c *gin.Context, org *models.Organization) {
 	userID, _ := getUserID(c)
 	if _, err := serviceProvider().Organization().WithContext(c.Request.Context()).
 		Grant(org.AppID, org.OrganizationID, c.Param("chain_id"), userID, time.Now()); err != nil {
@@ -473,6 +485,10 @@ func UngrantEnterpriseDevice(c *gin.Context) {
 	if !ok {
 		return
 	}
+	ungrantDevice(c, org)
+}
+
+func ungrantDevice(c *gin.Context, org *models.Organization) {
 	if err := serviceProvider().Organization().WithContext(c.Request.Context()).
 		Ungrant(org.AppID, org.OrganizationID, c.Param("chain_id"), time.Now()); err != nil {
 		writeEnterpriseError(c, err)
@@ -488,6 +504,10 @@ func DropEnterpriseDevice(c *gin.Context) {
 	if !ok {
 		return
 	}
+	dropDevice(c, org)
+}
+
+func dropDevice(c *gin.Context, org *models.Organization) {
 	if err := serviceProvider().Organization().WithContext(c.Request.Context()).
 		DropChain(org.AppID, org.OrganizationID, c.Param("chain_id"), time.Now()); err != nil {
 		writeEnterpriseError(c, err)
@@ -503,16 +523,7 @@ func GetEnterpriseSeatLogs(c *gin.Context) {
 	if !ok {
 		return
 	}
-	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
-	pageSize, _ := strconv.Atoi(c.DefaultQuery("page_size", "20"))
-	items, total, err := serviceProvider().Organization().WithContext(c.Request.Context()).SeatLogs(services.SeatLogFilter{
-		AppID: org.AppID, OrganizationID: org.OrganizationID, Outcome: c.Query("outcome"), Page: page, PageSize: pageSize,
-	})
-	if err != nil {
-		writeEnterpriseError(c, err)
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"total": total, "items": items})
+	writeSeatLogs(c, org)
 }
 
 // GetEnterpriseAdmins lists the organization's enterprise admin accounts.

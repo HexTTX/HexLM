@@ -57,10 +57,11 @@ func TestEnterpriseAdminAccountsAreMadeWithAGeneratedPassword(t *testing.T) {
 	_, err = NewAdminAccountService(db).GetAccount(admin.ID)
 	require.ErrorIs(t, err, ErrAdminAccountNotFound)
 
-	// They cannot sign in to the console until their own pages exist.
-	_, loginErr := NewAuthService(db).ValidateLoginWithContext("lab_admin", password, "127.0.0.1")
-	require.NotNil(t, loginErr)
-	require.Equal(t, 403, loginErr.Code)
+	// They sign in through the same page as the owner and land on their own portal.
+	result, loginErr := NewAuthService(db).ValidateLoginWithContext("lab_admin", password, "127.0.0.1")
+	require.Nil(t, loginErr)
+	require.Equal(t, models.UserRoleOrgAdmin, result.Role)
+	require.Equal(t, admin.ID, result.UserID)
 }
 
 func TestEnterpriseAdminAccountsCanBeResetStoppedAndDeleted(t *testing.T) {

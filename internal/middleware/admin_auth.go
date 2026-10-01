@@ -18,6 +18,7 @@ package middleware
 
 import (
 	"net/http"
+	"slices"
 
 	"hexlm/database/core"
 	"hexlm/database/models"
@@ -96,11 +97,23 @@ func AdminAuthMiddleware() gin.HandlerFunc {
 
 // ValidateAdminRuntimeAccess 校验后台 token 对应账号的运行时访问状态。
 func ValidateAdminRuntimeAccess(claims *kit.Claims, allowForcePasswordChange bool) (*models.User, int, string, error) {
+	return validateConsoleRuntimeAccess(claims, allowForcePasswordChange, models.UserRoleAdmin, models.UserRoleSuperAdmin)
+}
+
+// ValidateConsoleRuntimeAccess admits every console account that signs in through /login and keeps a
+// console session: administrators and enterprise admins. The auth endpoints they share use it.
+func ValidateConsoleRuntimeAccess(claims *kit.Claims, allowForcePasswordChange bool) (*models.User, int, string, error) {
+	return validateConsoleRuntimeAccess(claims, allowForcePasswordChange, models.UserRoleAdmin, models.UserRoleSuperAdmin, models.UserRoleOrgAdmin)
+}
+
+// validateConsoleRuntimeAccess checks that the token's role and the stored account's role are both
+// among roles, that the console session is live and that the account may sign in.
+func validateConsoleRuntimeAccess(claims *kit.Claims, allowForcePasswordChange bool, roles ...string) (*models.User, int, string, error) {
 	if claims == nil {
 		return nil, http.StatusUnauthorized, "登录已过期，请重新登录", nil
 	}
 
-	if claims.Role != models.UserRoleAdmin && claims.Role != "super_admin" {
+	if !slices.Contains(roles, claims.Role) {
 		return nil, http.StatusForbidden, "无权访问此接口", nil
 	}
 
@@ -112,7 +125,7 @@ func ValidateAdminRuntimeAccess(claims *kit.Claims, allowForcePasswordChange boo
 	if err != nil {
 		return nil, http.StatusUnauthorized, "用户不存在，请检查后重试", err
 	}
-	if !models.IsLoginCapableAdminRole(user.Role) {
+	if !slices.Contains(roles, user.Role) {
 		return nil, http.StatusForbidden, "账户角色暂不允许登录后台", nil
 	}
 	switch user.Status {

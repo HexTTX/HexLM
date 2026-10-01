@@ -74,6 +74,15 @@ func (s *OrganizationService) EnterpriseEnabled(appID string) (bool, error) {
 	return app.EnterpriseEnabled, nil
 }
 
+// LineName returns the name of the line, which the enterprise admin's console shows in its header.
+func (s *OrganizationService) LineName(appID string) (string, error) {
+	var app models.App
+	if err := s.db.Select("name").Where("app_id = ?", appID).Take(&app).Error; err != nil {
+		return "", err
+	}
+	return app.Name, nil
+}
+
 // List returns the organizations of a line, oldest first, with their seat counts.
 func (s *OrganizationService) List(filter OrganizationFilter) ([]OrganizationView, error) {
 	query := s.db.Where("app_id = ?", filter.AppID)

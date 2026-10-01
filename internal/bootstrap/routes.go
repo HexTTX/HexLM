@@ -31,6 +31,7 @@ func RegisterRoutes(r *gin.Engine) {
 	registerInstallAndAuthRoutes(r)
 	registerAdminRoutes(r)
 	registerAgentRoutes(r)
+	registerOrgRoutes(r)
 	registerMCPRoutes(r)
 	registerPublicRoutes(r)
 }

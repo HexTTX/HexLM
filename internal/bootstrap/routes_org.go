@@ -1,0 +1,27 @@
+package bootstrap
+
+import (
+	"time"
+
+	"hexlm/api"
+	"hexlm/internal/middleware"
+
+	"github.com/gin-gonic/gin"
+)
+
+// registerOrgRoutes registers the enterprise admin portal under /api/v1/org. Every route works on the
+// signed-in account's own organization, so no path names one.
+func registerOrgRoutes(r *gin.Engine) {
+	org := r.Group("/api/v1/org", middleware.OrgAdminAuthMiddleware())
+	enterprise := org.Group("/enterprise")
+	{
+		enterprise.GET("", api.GetPortalEnterprise)
+		enterprise.GET("/credentials", api.GetPortalEnterpriseCredentials)
+		enterprise.POST("/credentials/:end_user_id/reset-password", middleware.GlobalRateLimitMiddleware(5*time.Second, 5), api.ResetPortalEnterprisePassword)
+		enterprise.GET("/devices", api.GetPortalEnterpriseDevices)
+		enterprise.POST("/devices/:chain_id/grant", middleware.GlobalRateLimitMiddleware(2*time.Second, 20), api.GrantPortalEnterpriseDevice)
+		enterprise.POST("/devices/:chain_id/ungrant", middleware.GlobalRateLimitMiddleware(2*time.Second, 20), api.UngrantPortalEnterpriseDevice)
+		enterprise.DELETE("/devices/:chain_id", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.DropPortalEnterpriseDevice)
+		enterprise.GET("/seat-logs", api.GetPortalEnterpriseSeatLogs)
+	}
+}

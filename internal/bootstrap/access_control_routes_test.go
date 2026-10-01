@@ -135,6 +135,41 @@ func TestAgentRoutesRejectMissingAndAdminCredentialsBeforeHandlers(t *testing.T)
 	}
 }
 
+func TestOrgRoutesRejectMissingAdminAndAgentCredentialsBeforeHandlers(t *testing.T) {
+	setupAccessBoundaryRouteTest(t)
+
+	adminToken, err := kit.GenerateToken("admin-route-boundary", "admin", models.UserRoleAdmin)
+	require.NoError(t, err)
+	agentToken, err := kit.GenerateToken("agent-route-boundary", "agent", models.UserRoleAgent)
+	require.NoError(t, err)
+
+	router := gin.New()
+	registerOrgRoutes(router)
+
+	for _, tc := range []struct {
+		name   string
+		method string
+		path   string
+	}{
+		{name: "read own organization", method: http.MethodGet, path: "/api/v1/org/enterprise"},
+		{name: "reset shared password", method: http.MethodPost, path: "/api/v1/org/enterprise/credentials/user-1/reset-password"},
+		{name: "grant machine", method: http.MethodPost, path: "/api/v1/org/enterprise/devices/chain-1/grant"},
+		{name: "drop machine", method: http.MethodDelete, path: "/api/v1/org/enterprise/devices/chain-1"},
+	} {
+		t.Run(tc.name+"/missing token", func(t *testing.T) {
+			rec := performRouteBoundaryRequest(router, tc.method, tc.path, "")
+			require.Equal(t, http.StatusUnauthorized, rec.Code)
+		})
+		for _, token := range []string{adminToken, agentToken} {
+			t.Run(tc.name+"/other role", func(t *testing.T) {
+				rec := performRouteBoundaryRequest(router, tc.method, tc.path, token)
+				require.Equal(t, http.StatusForbidden, rec.Code)
+				require.Contains(t, rec.Body.String(), "无权访问此接口")
+			})
+		}
+	}
+}
+
 func TestPublicBoundaryRoutesAreExplicitlyRegistered(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 

@@ -313,7 +313,7 @@ func GetProfile(c *gin.Context) {
 	}
 
 	// 使用明确的 DTO 返回用户信息，防止敏感数据泄露
-	c.JSON(http.StatusOK, gin.H{
+	profile := gin.H{
 		"id":                    user.UserID,
 		"username":              user.Username,
 		"role":                  user.Role,
@@ -322,11 +322,36 @@ func GetProfile(c *gin.Context) {
 		"created_at":            user.CreatedAt,
 		"updated_at":            user.UpdatedAt,
 		"force_password_change": user.ForcePasswordChange,
-	})
+	}
+	if user.Role == models.UserRoleOrgAdmin {
+		organization, ok := orgAdminProfileOrganization(c, user)
+		if !ok {
+			return
+		}
+		profile["organization"] = organization
+	}
+	c.JSON(http.StatusOK, profile)
+}
+
+// orgAdminProfileOrganization names the organization an enterprise admin manages, with its line, for
+// the console header and the profile page.
+func orgAdminProfileOrganization(c *gin.Context, user *models.User) (gin.H, bool) {
+	org, err := middleware.OrgAdminOrganization(user)
+	if err != nil {
+		c.JSON(http.StatusForbidden, gin.H{"error": "所属企业已不存在"})
+		return nil, false
+	}
+	lineName, err := serviceProvider().Organization().WithContext(c.Request.Context()).LineName(org.AppID)
+	if err != nil {
+		writeEnterpriseError(c, err)
+		return nil, false
+	}
+	return gin.H{"id": org.OrganizationID, "name": org.Name, "status": org.Status, "line_name": lineName}, true
 }
 
 func validateAdminRuntimeForAuthEndpoint(c *gin.Context, claims *kit.Claims, allowForcePasswordChange bool) (*models.User, bool) {
-	user, statusCode, message, err := middleware.ValidateAdminRuntimeAccess(claims, allowForcePasswordChange)
+	// The profile endpoints serve every console account, enterprise admins included.
+	user, statusCode, message, err := middleware.ValidateConsoleRuntimeAccess(claims, allowForcePasswordChange)
 	if err != nil {
 		kit.Logger.Warn("后台认证接口运行时校验失败",
 			zap.String("user_id", claims.UserID),

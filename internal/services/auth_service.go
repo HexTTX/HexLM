@@ -267,7 +267,8 @@ func (s *AuthService) recordAdminLoginFailure(userID, ip string) {
 }
 
 func validateAdminAccountLoginState(user models.User) *LoginError {
-	if !models.IsLoginCapableAdminRole(user.Role) {
+	// Enterprise admins sign in through the same page and land on their own portal.
+	if !models.IsLoginCapableAdminRole(user.Role) && user.Role != models.UserRoleOrgAdmin {
 		return &LoginError{Code: 403, Message: "账户角色暂不允许登录后台"}
 	}
 	switch user.Status {
