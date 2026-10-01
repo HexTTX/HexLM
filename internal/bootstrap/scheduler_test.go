@@ -107,7 +107,7 @@ func TestAppSchedulersIncludeTheCoreJobs(t *testing.T) {
 	require.True(t, names["sqlite_capacity_guardrail"])
 	require.True(t, names["database_pool_guardrail"])
 	require.True(t, names["login_log_retention"])
-	require.True(t, names["health_check"])
+	require.False(t, names["health_check"], "the channel health probe left with the payment channels")
 	require.True(t, names["wxpay_platform_cert"])
 	// The order, fulfillment, notification, refund and reconciliation jobs left with the old
 	// commerce model.

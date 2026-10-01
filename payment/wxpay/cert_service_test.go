@@ -19,11 +19,15 @@ package wxpay
 import (
 	"context"
 	"crypto"
+	"crypto/aes"
+	"crypto/cipher"
 	"crypto/rsa"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -32,7 +36,9 @@ import (
 
 	"hexlm/database/core"
 	"hexlm/database/models"
+	"hexlm/internal/kit"
 	"hexlm/internal/kit/alert"
+	"hexlm/internal/kit/kittest"
 	"hexlm/payment"
 
 	"github.com/glebarez/sqlite"
@@ -65,65 +71,72 @@ func setupPlatformCertTestDB(t *testing.T) *gorm.DB {
 	t.Cleanup(func() {
 		require.NoError(t, sqlDB.Close())
 	})
-	require.NoError(t, db.AutoMigrate(&models.PaymentChannel{}))
+	require.NoError(t, db.AutoMigrate(&models.MerchantConfig{}))
 	return db
 }
 
-func insertPaymentChannel(t *testing.T, db *gorm.DB, channel models.PaymentChannel) {
-	t.Helper()
-	require.NoError(t, db.Create(&channel).Error)
-}
+const certTestAPIV3Key = "12345678901234567890123456789012"
 
-func marshalWxpayConfig(t *testing.T, config payment.WxpayConfig) string {
+// certificateServer answers /v3/certificates with the given certificates encrypted under the
+// APIv3 key, the way WeChat Pay hands them out.
+func certificateServer(t *testing.T, certPEMBySerial map[string]string) *httptest.Server {
 	t.Helper()
-	data, err := json.Marshal(config)
+	block, err := aes.NewCipher([]byte(certTestAPIV3Key))
 	require.NoError(t, err)
-	return string(data)
-}
-
-func TestPlatformCertServiceGetChannelCertStatusUsesInjectedDB(t *testing.T) {
-	globalDB := setupPlatformCertTestDB(t)
-	injectedDB := setupPlatformCertTestDB(t)
-
-	oldDB := core.DB
-	core.DB = globalDB
-	t.Cleanup(func() {
-		core.DB = oldDB
-	})
-
-	insertPaymentChannel(t, globalDB, models.PaymentChannel{
-		ID:     "shared-channel",
-		Name:   "Card",
-		Code:   "card",
-		Type:   "card",
-		Status: models.PaymentChannelStatusActive,
-		UserID: "admin-1",
-	})
-
-	expireAt := time.Now().Add(72 * time.Hour).Truncate(time.Second)
-	insertPaymentChannel(t, injectedDB, models.PaymentChannel{
-		ID:     "shared-channel",
-		Name:   "Wxpay",
-		Code:   "wxpay",
-		Type:   "online",
-		Status: models.PaymentChannelStatusActive,
-		UserID: "admin-1",
-		Config: marshalWxpayConfig(t, payment.WxpayConfig{
-			PlatformCerts: []payment.PlatformCert{
-				{
-					SerialNo:     "CERT-INJECTED",
-					Certificate:  "pem",
-					ExpireAt:     &expireAt,
-					DownloadedAt: time.Now().Truncate(time.Second),
-				},
+	gcm, err := cipher.NewGCM(block)
+	require.NoError(t, err)
+	data := []map[string]any{}
+	for serial, certPEM := range certPEMBySerial {
+		const nonce = "0123456789ab"
+		ciphertext := base64.StdEncoding.EncodeToString(gcm.Seal(nil, []byte(nonce), []byte(certPEM), []byte("certificate")))
+		data = append(data, map[string]any{
+			"serial_no":      serial,
+			"effective_time": time.Now().Add(-time.Hour).Format(time.RFC3339),
+			"expire_time":    time.Now().Add(24 * time.Hour).Format(time.RFC3339),
+			"encrypt_certificate": map[string]string{
+				"algorithm": "AEAD_AES_256_GCM", "ciphertext": ciphertext, "associated_data": "certificate", "nonce": nonce,
 			},
-		}),
-	})
-
-	statuses, err := NewPlatformCertService(injectedDB).GetChannelCertStatus("shared-channel")
+		})
+	}
+	body, err := json.Marshal(map[string]any{"data": data})
 	require.NoError(t, err)
-	require.Len(t, statuses, 1)
-	require.Equal(t, "CERT-INJECTED", statuses[0].SerialNo)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v3/certificates" || !strings.HasPrefix(r.Header.Get("Authorization"), `WECHATPAY2-SHA256-RSA2048 mchid="mch-id"`) {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		_, _ = w.Write(body)
+	}))
+	t.Cleanup(server.Close)
+	return server
+}
+
+func TestRefreshedChannelKeyKeepsTheDownloadedCertificates(t *testing.T) {
+	merchantKey, _ := generateWxpayTestKey(t)
+	certPEM, _ := generateWxpayPlatformCertificate(t)
+	service := NewPlatformCertService()
+	service.GatewayURL = certificateServer(t, map[string]string{"PLATFORM-1": certPEM}).URL
+
+	channelKey, err := service.RefreshedChannelKey(&payment.WxpayConfig{
+		MchID: "mch-id", SerialNo: "merchant-serial", PrivateKey: merchantKey, APIV3Key: certTestAPIV3Key,
+	})
+	require.NoError(t, err)
+	var certs []payment.PlatformCert
+	require.NoError(t, json.Unmarshal([]byte(channelKey), &certs))
+	require.Len(t, certs, 1)
+	require.Equal(t, "PLATFORM-1", certs[0].SerialNo)
+	require.Equal(t, certPEM, certs[0].Certificate)
+}
+
+func TestRefreshedChannelKeyFailsWithoutAUsableCertificate(t *testing.T) {
+	merchantKey, _ := generateWxpayTestKey(t)
+	service := NewPlatformCertService()
+	service.GatewayURL = certificateServer(t, nil).URL
+
+	_, err := service.RefreshedChannelKey(&payment.WxpayConfig{
+		MchID: "mch-id", SerialNo: "merchant-serial", PrivateKey: merchantKey, APIV3Key: certTestAPIV3Key,
+	})
+	require.ErrorContains(t, err, "no usable platform certificate")
 }
 
 func TestPlatformCertServiceSignRequestUsesSHA256Identifier(t *testing.T) {
@@ -139,45 +152,80 @@ func TestPlatformCertServiceSignRequestUsesSHA256Identifier(t *testing.T) {
 	require.Empty(t, service.signRequest(&payment.WxpayConfig{PrivateKey: "invalid"}, "GET", "/v3/certificates", "1700000000", "nonce", ""))
 }
 
-func TestPlatformCertServiceGetChannelCertStatusReturnsNilForNonWxpay(t *testing.T) {
+func TestSchedulerWritesRefreshedCertsOnlyUnderItsLease(t *testing.T) {
+	kittest.IsolateServerSecrets(t)
 	db := setupPlatformCertTestDB(t)
-	insertPaymentChannel(t, db, models.PaymentChannel{
-		ID:     "alipay-channel",
-		Name:   "Alipay",
-		Code:   "alipay",
-		Type:   "online",
-		Status: models.PaymentChannelStatusActive,
-		UserID: "admin-1",
-	})
-
-	statuses, err := NewPlatformCertService(db).GetChannelCertStatus("alipay-channel")
+	require.NoError(t, db.AutoMigrate(&models.SchedulerLease{}))
+	merchantKey, _ := generateWxpayTestKey(t)
+	certPEM, _ := generateWxpayPlatformCertificate(t)
+	encryptedKey, err := kit.EncryptKey(merchantKey)
 	require.NoError(t, err)
-	require.Nil(t, statuses)
+	encryptedV3, err := kit.EncryptKey(certTestAPIV3Key)
+	require.NoError(t, err)
+	updatedAt := time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC)
+	merchant := models.MerchantConfig{
+		MerchantConfigID: "mcTest0001", UserID: "owner-1", Name: "公司 A", PayChannel: models.PayChannelWeChat,
+		Wallet: models.WalletWeChat, MerchantID: "mch-id", AppID: "wx-app", MerchantKey: encryptedKey,
+		MerchantKeySerial: "merchant-serial", ApiV3Key: encryptedV3, VerifyMode: models.VerifyModePlatformCert,
+		Status: models.MerchantStatusEnabled, CreatedAt: updatedAt, UpdatedAt: updatedAt,
+	}
+	require.NoError(t, db.Create(&merchant).Error)
+	service := NewPlatformCertService(db)
+	service.GatewayURL = certificateServer(t, map[string]string{"PLATFORM-1": certPEM}).URL
+	scheduler := &PlatformCertScheduler{db: db}
+	scheduler.leaseValid.Store(true)
+	stored := func() models.MerchantConfig {
+		var row models.MerchantConfig
+		require.NoError(t, db.First(&row, "merchant_config_id = ?", merchant.MerchantConfigID).Error)
+		return row
+	}
+
+	scheduler.refreshMerchantCerts("instance-a", service, &merchant)
+	require.Empty(t, stored().ChannelKey, "no lease row, no write")
+
+	acquired, err := core.AcquireSchedulerLease(db, "wxpay_platform_cert", "instance-a", time.Now(), time.Minute)
+	require.NoError(t, err)
+	require.True(t, acquired)
+	scheduler.refreshMerchantCerts("instance-a", service, &merchant)
+	row := stored()
+	require.Contains(t, row.ChannelKey, "PLATFORM-1")
+	require.True(t, row.UpdatedAt.Equal(updatedAt), "a certificate refresh is not an edit of the config")
+
+	require.NoError(t, db.Model(&models.MerchantConfig{}).Where("merchant_config_id = ?", merchant.MerchantConfigID).
+		UpdateColumn("channel_key", "changed by the owner").Error)
+	scheduler.refreshMerchantCerts("instance-a", service, &merchant)
+	require.Equal(t, "changed by the owner", stored().ChannelKey, "a config changed meanwhile is left alone")
 }
 
-func TestPlatformCertServiceGetChannelCertStatusMissingChannel(t *testing.T) {
-	db := setupPlatformCertTestDB(t)
+func TestMerchantWxpayConfigOpensKeysByVerifyMode(t *testing.T) {
+	kittest.IsolateServerSecrets(t)
+	encryptedKey, err := kit.EncryptKey("private-pem")
+	require.NoError(t, err)
+	encryptedV3, err := kit.EncryptKey(certTestAPIV3Key)
+	require.NoError(t, err)
+	merchant := &models.MerchantConfig{
+		MerchantConfigID: "mcTest0002", PayChannel: models.PayChannelWeChat, MerchantID: "mch-id", AppID: "wx-app",
+		MerchantKey: encryptedKey, ApiV3Key: encryptedV3, MerchantKeySerial: "merchant-serial",
+		VerifyMode: models.VerifyModePubKey, ChannelKeyID: "PUB_KEY_ID_0001", ChannelKey: "public-pem",
+	}
+	config, err := MerchantWxpayConfig(merchant)
+	require.NoError(t, err)
+	require.Equal(t, "private-pem", config.PrivateKey)
+	require.Equal(t, certTestAPIV3Key, config.APIV3Key)
+	require.Equal(t, "PUB_KEY_ID_0001", config.PublicKeyID)
+	require.Equal(t, "public-pem", config.PublicKey)
+	require.Empty(t, config.PlatformCerts)
 
-	statuses, err := NewPlatformCertService(db).GetChannelCertStatus("missing-channel")
-	require.Nil(t, statuses)
+	merchant.VerifyMode, merchant.ChannelKeyID = models.VerifyModePlatformCert, ""
+	merchant.ChannelKey = `[{"serial_no":"PLATFORM-1","certificate":"cert-pem"}]`
+	config, err = MerchantWxpayConfig(merchant)
+	require.NoError(t, err)
+	require.Empty(t, config.PublicKey)
+	require.Len(t, config.PlatformCerts, 1)
+
+	merchant.PayChannel = models.PayChannelAlipay
+	_, err = MerchantWxpayConfig(merchant)
 	require.Error(t, err)
-	require.Contains(t, err.Error(), "channel not found")
-}
-
-func TestPlatformCertServiceRefreshChannelCertRejectsNonWxpayBeforeDownload(t *testing.T) {
-	db := setupPlatformCertTestDB(t)
-	insertPaymentChannel(t, db, models.PaymentChannel{
-		ID:     "alipay-channel",
-		Name:   "Alipay",
-		Code:   "alipay",
-		Type:   "online",
-		Status: models.PaymentChannelStatusActive,
-		UserID: "admin-1",
-	})
-
-	err := NewPlatformCertService(db).RefreshChannelCert("alipay-channel")
-	require.Error(t, err)
-	require.True(t, strings.Contains(err.Error(), "only wxpay channels support cert refresh"))
 }
 
 func TestPlatformCertSchedulerHandlePanicSendsAlert(t *testing.T) {

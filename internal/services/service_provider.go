@@ -51,9 +51,9 @@ func (p Provider) CloudManagement() *CloudManagementService {
 	return NewCloudManagementService(p.DB())
 }
 
-// AdminPayment creates an admin payment service with the provider DB.
-func (p Provider) AdminPayment() *AdminPaymentService {
-	return NewAdminPaymentService(p.DB())
+// MerchantConfig creates a merchant config service with the provider DB.
+func (p Provider) MerchantConfig() *MerchantConfigService {
+	return NewMerchantConfigService(p.DB())
 }
 
 // LogManagement creates a log management service with the provider DB.

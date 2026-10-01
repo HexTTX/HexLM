@@ -105,6 +105,7 @@ const (
 	linkHostNotesMigrationVersion                           int64 = 79
 	releaseFeedMigrationVersion                             int64 = 80
 	purchasesMigrationVersion                               int64 = 81
+	merchantConfigsMigrationVersion                         int64 = 83
 	shopProductMaximumQuantityMigrationVersion              int64 = 32
 )
 
@@ -463,24 +464,31 @@ var retiredCommerceTables = []string{
 	"refund_reconciliation_cases", "outbox_tasks",
 }
 
-var retiredCommerceTablePatterns = func() map[string]*regexp.Regexp {
-	patterns := make(map[string]*regexp.Regexp, len(retiredCommerceTables))
+// retiredTables maps every retired table to the migration that drops it.
+var retiredTables = func() map[string]int64 {
+	tables := map[string]int64{"payment_channels": merchantConfigsMigrationVersion}
 	for _, table := range retiredCommerceTables {
+		tables[table] = purchasesMigrationVersion
+	}
+	return tables
+}()
+
+var retiredTablePatterns = func() map[string]*regexp.Regexp {
+	patterns := make(map[string]*regexp.Regexp, len(retiredTables))
+	for table := range retiredTables {
 		patterns[table] = regexp.MustCompile(`(^|[^a-z0-9_])` + table + `([^a-z0-9_]|$)`)
 	}
 	return patterns
 }()
 
-// namesMissingRetiredCommerceTable reports whether a statement of a migration older than 000081
-// names a retired commerce table that this database does not have. Such a statement only ever
-// served the old shop: on a new install it would build a table 000081 drops again, or fail on one
-// that was never made, so it is skipped. A database that still has the table runs it as before.
-func namesMissingRetiredCommerceTable(db *gorm.DB, migration VersionedMigration, normalized string) bool {
-	if migration.Version >= purchasesMigrationVersion {
-		return false
-	}
-	for _, table := range retiredCommerceTables {
-		if retiredCommerceTablePatterns[table].MatchString(normalized) && !db.Migrator().HasTable(table) {
+// namesMissingRetiredTable reports whether a statement of a migration older than the one that
+// drops a retired table names that table while this database does not have it. Such a statement
+// only ever served the retired feature: on a new install it would build a table a later migration
+// drops again, or fail on one that was never made, so it is skipped. A database that still has
+// the table runs it as before.
+func namesMissingRetiredTable(db *gorm.DB, migration VersionedMigration, normalized string) bool {
+	for table, droppedBy := range retiredTables {
+		if migration.Version < droppedBy && retiredTablePatterns[table].MatchString(normalized) && !db.Migrator().HasTable(table) {
 			return true
 		}
 	}
@@ -489,7 +497,7 @@ func namesMissingRetiredCommerceTable(db *gorm.DB, migration VersionedMigration,
 
 func skipAlreadyAppliedMigrationStatement(db *gorm.DB, migration VersionedMigration, statement string) bool {
 	normalized := strings.ToLower(strings.Join(strings.Fields(statement), " "))
-	if namesMissingRetiredCommerceTable(db, migration, normalized) {
+	if namesMissingRetiredTable(db, migration, normalized) {
 		return true
 	}
 	if migration.Version == 6 && normalizeMigrationDriver(migration.Driver) == "mysql" {
@@ -535,6 +543,7 @@ var migrationStatementSkippers = map[int64]migrationStatementSkipper{
 	linkHostNotesMigrationVersion:                           skipRecentMigrationStatement,
 	releaseFeedMigrationVersion:                             skipRecentMigrationStatement,
 	purchasesMigrationVersion:                               skipRecentMigrationStatement,
+	merchantConfigsMigrationVersion:                         skipRecentMigrationStatement,
 	productLegacyRestrictionRecoveryMigrationVersion:        skipRecentMigrationStatement,
 	cloudConfigReconciliationRecoveryMigrationVersion:       skipRecentMigrationStatement,
 	40: skipRecentMigrationStatement,
@@ -610,6 +619,7 @@ var recentMigrationStatementSkippers = map[int64]normalizedMigrationStatementSki
 	linkHostNotesMigrationVersion:                           skipColumnPresenceStatement,
 	releaseFeedMigrationVersion:                             skipMigration80Statement,
 	purchasesMigrationVersion:                               skipColumnPresenceStatement,
+	merchantConfigsMigrationVersion:                         skipColumnPresenceStatement,
 	productLegacyRestrictionRecoveryMigrationVersion:        skipMigration43Statement,
 	cloudConfigReconciliationRecoveryMigrationVersion:       skipMigration42Statement,
 	40: skipMigration40Statement,
@@ -625,7 +635,7 @@ var recentMigrationStatementSkippers = map[int64]normalizedMigrationStatementSki
 
 func skipMigration44Statement(db *gorm.DB, normalized string) bool {
 	if !db.Migrator().HasTable("orders") ||
-		!db.Migrator().HasTable(&models.PaymentChannel{}) ||
+		!db.Migrator().HasTable("payment_channels") ||
 		!db.Migrator().HasTable("payment_channel_reconciliation_cases") {
 		return true
 	}
@@ -635,7 +645,7 @@ func skipMigration44Statement(db *gorm.DB, normalized string) bool {
 		}
 	}
 	for _, column := range []string{"id", "user_id", "code", "created_at", "deleted_at"} {
-		if !db.Migrator().HasColumn(&models.PaymentChannel{}, column) {
+		if !db.Migrator().HasColumn("payment_channels", column) {
 			return true
 		}
 	}
@@ -1125,7 +1135,7 @@ func skipMigration25Statement(db *gorm.DB, normalized string) bool {
 			!db.Migrator().HasColumn("orders", "status") ||
 			db.Migrator().HasIndex("orders", "idx_orders_payment_channel_created_status")
 	case strings.HasPrefix(normalized, "update orders"):
-		return !db.Migrator().HasTable(&models.PaymentChannel{})
+		return !db.Migrator().HasTable("payment_channels")
 	}
 	return false
 }

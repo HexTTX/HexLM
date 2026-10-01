@@ -49,6 +49,8 @@ const (
 type Provider struct {
 	config     *payment.WxpayConfig
 	privateKey *rsa.PrivateKey
+	// The WeChat Pay public key in public key mode; nil when the config uses platform certificates.
+	publicKey  *rsa.PublicKey
 	gatewayURL string
 }
 
@@ -71,11 +73,57 @@ func New(config payment.ChannelConfig) (payment.Provider, error) {
 
 	gatewayURL := GatewayURL
 
+	var publicKey *rsa.PublicKey
+	if wxpayConfig.PublicKey != "" {
+		if publicKey, err = ParsePublicKey(wxpayConfig.PublicKey); err != nil {
+			return nil, payment.NewPaymentError(payment.ErrCodeConfigInvalid, "failed to parse WeChat Pay public key", err)
+		}
+	}
+
 	return &Provider{
 		config:     wxpayConfig,
 		privateKey: privateKey,
+		publicKey:  publicKey,
 		gatewayURL: gatewayURL,
 	}, nil
+}
+
+// ParsePublicKey reads a WeChat Pay public key in PEM (PUBLIC KEY or RSA PUBLIC KEY).
+func ParsePublicKey(pemText string) (*rsa.PublicKey, error) {
+	block, _ := pem.Decode([]byte(strings.TrimSpace(pemText)))
+	if block == nil {
+		return nil, fmt.Errorf("not a PEM public key")
+	}
+	if key, err := x509.ParsePKCS1PublicKey(block.Bytes); err == nil {
+		return key, nil
+	}
+	parsed, err := x509.ParsePKIXPublicKey(block.Bytes)
+	if err != nil {
+		return nil, err
+	}
+	key, ok := parsed.(*rsa.PublicKey)
+	if !ok {
+		return nil, fmt.Errorf("not an RSA public key")
+	}
+	return key, nil
+}
+
+// verificationKey picks the key that Wechatpay-Serial names: the WeChat Pay public key when the
+// serial is its ID, otherwise the platform certificate with that serial. A serial that matches
+// neither is refused rather than tried against another key.
+func (p *Provider) verificationKey(serial string) (*rsa.PublicKey, error) {
+	if p.publicKey != nil && serial == p.config.PublicKeyID {
+		return p.publicKey, nil
+	}
+	cert := p.config.GetCertBySerial(serial)
+	if cert == nil || !cert.IsUsableAt(time.Now()) {
+		return nil, payment.NewPaymentError(payment.ErrCodeVerifyFailed, "WeChat Pay signing key is unavailable for serial "+serial)
+	}
+	_, key, err := ParseCertificate(cert.Certificate)
+	if err != nil {
+		return nil, payment.NewPaymentError(payment.ErrCodeVerifyFailed, "invalid WeChat Pay platform certificate", err)
+	}
+	return key, nil
 }
 
 func init() {
@@ -509,13 +557,20 @@ func (p *Provider) doRequest(method, path string, body interface{}) (map[string]
 	}
 	defer func() { _ = resp.Body.Close() }()
 
-	// Authenticate the original response before its fields influence payment state.
 	rawBody, err := io.ReadAll(resp.Body)
 	if err != nil {
 		return nil, payment.NewPaymentError(payment.ErrCodeResponseInvalid, "failed to read response", err)
 	}
+	if resp.StatusCode >= 400 {
+		return nil, p.errorResponse(resp, rawBody)
+	}
+	// Authenticate the original response before its fields influence payment state.
 	if err := p.verifyResponseSignature(resp.Header, rawBody); err != nil {
 		return nil, err
+	}
+	// Closing an order answers 204 with no body.
+	if len(strings.TrimSpace(string(rawBody))) == 0 {
+		return map[string]interface{}{}, nil
 	}
 
 	// 解析已验证的响应
@@ -523,15 +578,31 @@ func (p *Provider) doRequest(method, path string, body interface{}) (map[string]
 	if err := json.Unmarshal(rawBody, &result); err != nil {
 		return nil, payment.NewPaymentError(payment.ErrCodeResponseInvalid, "failed to parse response", err)
 	}
-
-	// 检查错误
-	if resp.StatusCode >= 400 {
-		code := getString(result, "code")
-		message := getString(result, "message")
-		return nil, payment.NewPaymentError(payment.ErrCodeRequestFailed, fmt.Sprintf("%s: %s", code, message))
-	}
-
 	return result, nil
+}
+
+// errorResponse turns a 4xx or 5xx answer into an error. WeChat Pay signs an answer only after it
+// accepted the request signature, so a signed "order does not exist" proves both keys are right;
+// it is the only error that comes back as ErrCodeOrderNotFound. A refused request signature
+// (401) comes back unsigned.
+func (p *Provider) errorResponse(resp *http.Response, rawBody []byte) error {
+	var body struct {
+		Code    string `json:"code"`
+		Message string `json:"message"`
+	}
+	_ = json.Unmarshal(rawBody, &body)
+	text := fmt.Sprintf("HTTP %d %s: %s", resp.StatusCode, body.Code, body.Message)
+	switch {
+	case body.Code == "ORDER_NOT_EXIST" || body.Code == "RESOURCE_NOT_EXISTS":
+		if err := p.verifyResponseSignature(resp.Header, rawBody); err != nil {
+			return err
+		}
+		return payment.NewPaymentError(payment.ErrCodeOrderNotFound, text)
+	case resp.StatusCode == http.StatusUnauthorized:
+		return payment.NewPaymentError(payment.ErrCodeSignFailed, text)
+	default:
+		return payment.NewPaymentError(payment.ErrCodeRequestFailed, text)
+	}
 }
 
 func (p *Provider) verifyResponseSignature(headers http.Header, rawBody []byte) error {
@@ -543,13 +614,9 @@ func (p *Provider) verifyResponseSignature(headers http.Header, rawBody []byte) 
 		return payment.NewPaymentError(payment.ErrCodeVerifyFailed, "missing WeChat Pay response signature headers")
 	}
 
-	cert := p.config.GetCertBySerial(serial)
-	if cert == nil || !cert.IsUsableAt(time.Now()) {
-		return payment.NewPaymentError(payment.ErrCodeVerifyFailed, "WeChat Pay response certificate is unavailable")
-	}
-	_, publicKey, err := ParseCertificate(cert.Certificate)
+	publicKey, err := p.verificationKey(serial)
 	if err != nil {
-		return payment.NewPaymentError(payment.ErrCodeVerifyFailed, "invalid WeChat Pay response certificate", err)
+		return err
 	}
 	signature, err := base64.StdEncoding.DecodeString(signatureText)
 	if err != nil {
@@ -579,23 +646,9 @@ func (p *Provider) signRequest(method, path, timestamp, nonce, body string) stri
 
 // verifySignWithSerial 使用指定序列号的证书验签
 func (p *Provider) verifySignWithSerial(timestamp, nonce, body, signature, serial string) bool {
-	// 根据 serial 查找对应的证书
-	cert := p.config.GetCertBySerial(serial)
-	if cert == nil {
-		kit.SugaredLogger.Warnf("platform cert not found for serial: %s", serial)
-		return false
-	}
-
-	// 检查证书是否过期
-	if !cert.IsUsableAt(time.Now()) {
-		kit.SugaredLogger.Warnf("platform cert expired: %s", serial)
-		return false
-	}
-
-	// 解析证书获取公钥
-	_, pubKey, err := ParseCertificate(cert.Certificate)
+	pubKey, err := p.verificationKey(serial)
 	if err != nil {
-		kit.SugaredLogger.Warnf("failed to parse cert %s: %v", serial, err)
+		kit.SugaredLogger.Warnf("WeChat Pay callback key unavailable: %v", err)
 		return false
 	}
 

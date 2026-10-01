@@ -1,4 +1,4 @@
-package maintenance
+package wxpay
 
 import (
 	"os"
@@ -7,7 +7,7 @@ import (
 	"hexlm/internal/kit/kittest"
 )
 
-// TestMain activates random server secrets; the encrypted columns need them.
+// TestMain activates random server secrets; merchant keys are stored encrypted.
 func TestMain(m *testing.M) {
 	kittest.InstallServerSecrets()
 	os.Exit(m.Run())

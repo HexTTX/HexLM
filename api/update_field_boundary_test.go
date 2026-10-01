@@ -43,7 +43,7 @@ func setupAPI003UpdateBoundaryTest(t *testing.T) *gorm.DB {
 	require.NoError(t, err)
 	require.NoError(t, db.AutoMigrate(
 		&models.CloudFunction{},
-		&models.PaymentChannel{}, &models.OperationLog{},
+		&models.OperationLog{},
 	))
 	core.DB = db
 	t.Cleanup(func() {
@@ -66,7 +66,6 @@ func withAPI003Owner(id string) func(*gin.Context, *http.Request) {
 func TestAPI003ProtectedFieldsReturnBadRequest(t *testing.T) {
 	db := setupAPI003UpdateBoundaryTest(t)
 	require.NoError(t, db.Create(&models.CloudFunction{ID: "function", AppID: "app-owner", UserID: "owner", Name: "function", Code: "function handler() {}", Status: "active"}).Error)
-	require.NoError(t, db.Create(&models.PaymentChannel{ID: "channel", UserID: "owner", Name: "channel", Code: "manual", Type: "offline", Status: models.PaymentChannelStatusActive}).Error)
 
 	tests := []struct {
 		name    string
@@ -75,7 +74,6 @@ func TestAPI003ProtectedFieldsReturnBadRequest(t *testing.T) {
 		body    map[string]any
 	}{
 		{name: "cloud function", handler: UpdateCloudFunction, id: "function", body: map[string]any{"user_id": "other-owner"}},
-		{name: "payment channel", handler: UpdatePaymentChannel, id: "channel", body: map[string]any{"total_amount": 999}},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -89,7 +87,6 @@ func TestAPI003ProtectedFieldsReturnBadRequest(t *testing.T) {
 func TestAPI003UnknownFieldsReturnBadRequestWithoutAudit(t *testing.T) {
 	db := setupAPI003UpdateBoundaryTest(t)
 	require.NoError(t, db.Create(&models.CloudFunction{ID: "function", AppID: "app-owner", UserID: "owner", Name: "function", Code: "function handler() {}", Status: "active"}).Error)
-	require.NoError(t, db.Create(&models.PaymentChannel{ID: "channel", UserID: "owner", Name: "channel", Code: "manual", Type: "offline", Status: models.PaymentChannelStatusActive}).Error)
 
 	tests := []struct {
 		name    string
@@ -97,7 +94,6 @@ func TestAPI003UnknownFieldsReturnBadRequestWithoutAudit(t *testing.T) {
 		id      string
 	}{
 		{name: "cloud function", handler: UpdateCloudFunction, id: "function"},
-		{name: "payment channel", handler: UpdatePaymentChannel, id: "channel"},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -111,7 +107,6 @@ func TestAPI003UnknownFieldsReturnBadRequestWithoutAudit(t *testing.T) {
 func TestAPI003EmptyPartialUpdatesReturnBadRequestWithoutAudit(t *testing.T) {
 	db := setupAPI003UpdateBoundaryTest(t)
 	require.NoError(t, db.Create(&models.CloudFunction{ID: "function", AppID: "app-owner", UserID: "owner", Name: "function", Code: "function handler() {}", Status: "active"}).Error)
-	require.NoError(t, db.Create(&models.PaymentChannel{ID: "channel", UserID: "owner", Name: "channel", Code: "manual", Type: "offline", Status: models.PaymentChannelStatusActive}).Error)
 
 	tests := []struct {
 		name    string
@@ -119,7 +114,6 @@ func TestAPI003EmptyPartialUpdatesReturnBadRequestWithoutAudit(t *testing.T) {
 		id      string
 	}{
 		{name: "cloud function", handler: UpdateCloudFunction, id: "function"},
-		{name: "payment channel", handler: UpdatePaymentChannel, id: "channel"},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -142,7 +136,6 @@ func TestAPI003InvalidTypesReturnBadRequestWithoutAudit(t *testing.T) {
 func TestAPI003ExplicitNullBusinessFieldsReturnBadRequestWithoutAudit(t *testing.T) {
 	db := setupAPI003UpdateBoundaryTest(t)
 	require.NoError(t, db.Create(&models.CloudFunction{ID: "function", AppID: "app-owner", UserID: "owner", Name: "function", Code: "function handler() {}", Timeout: 5, Status: "active"}).Error)
-	require.NoError(t, db.Create(&models.PaymentChannel{ID: "channel", UserID: "owner", Name: "channel", Code: "manual", Type: "offline", Status: models.PaymentChannelStatusActive}).Error)
 
 	tests := []struct {
 		name    string
@@ -152,7 +145,6 @@ func TestAPI003ExplicitNullBusinessFieldsReturnBadRequestWithoutAudit(t *testing
 	}{
 		{name: "cloud function", handler: UpdateCloudFunction, id: "function", body: map[string]any{"timeout": nil}},
 		{name: "cloud function case variant", handler: UpdateCloudFunction, id: "function", body: map[string]any{"Timeout": nil}},
-		{name: "payment channel", handler: UpdatePaymentChannel, id: "channel", body: map[string]any{"name": nil}},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -166,7 +158,6 @@ func TestAPI003ExplicitNullBusinessFieldsReturnBadRequestWithoutAudit(t *testing
 func TestAPI003TopLevelNullReturnsBadRequestWithoutAudit(t *testing.T) {
 	db := setupAPI003UpdateBoundaryTest(t)
 	require.NoError(t, db.Create(&models.CloudFunction{ID: "function", AppID: "app-owner", UserID: "owner", Name: "function", Code: "function handler() {}", Timeout: 5, Status: "active"}).Error)
-	require.NoError(t, db.Create(&models.PaymentChannel{ID: "channel", UserID: "owner", Name: "channel", Code: "manual", Type: "offline", Status: models.PaymentChannelStatusActive}).Error)
 
 	tests := []struct {
 		name    string
@@ -174,7 +165,6 @@ func TestAPI003TopLevelNullReturnsBadRequestWithoutAudit(t *testing.T) {
 		id      string
 	}{
 		{name: "cloud function", handler: UpdateCloudFunction, id: "function"},
-		{name: "payment channel", handler: UpdatePaymentChannel, id: "channel"},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -188,7 +178,6 @@ func TestAPI003TopLevelNullReturnsBadRequestWithoutAudit(t *testing.T) {
 func TestAPI003AllowedBusinessFieldsCanUpdate(t *testing.T) {
 	db := setupAPI003UpdateBoundaryTest(t)
 	require.NoError(t, db.Create(&models.CloudFunction{ID: "function", AppID: "app-owner", UserID: "owner", Name: "function", Code: "function handler() {}", Timeout: 5, Status: "active"}).Error)
-	require.NoError(t, db.Create(&models.PaymentChannel{ID: "channel", UserID: "owner", Name: "old name", Code: "manual", Type: "offline", Status: models.PaymentChannelStatusActive}).Error)
 
 	tests := []struct {
 		name    string
@@ -204,14 +193,6 @@ func TestAPI003AllowedBusinessFieldsCanUpdate(t *testing.T) {
 				require.NoError(t, db.First(&stored, "id = ?", "function").Error)
 				require.Equal(t, "function updated() {}", stored.Code)
 				require.Equal(t, 10, stored.Timeout)
-			},
-		},
-		{
-			name: "payment channel", handler: UpdatePaymentChannel, id: "channel", body: map[string]any{"name": "updated name"},
-			verify: func(t *testing.T) {
-				var stored models.PaymentChannel
-				require.NoError(t, db.First(&stored, "id = ?", "channel").Error)
-				require.Equal(t, "updated name", stored.Name)
 			},
 		},
 	}

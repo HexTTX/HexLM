@@ -34,7 +34,7 @@ func TestTableNames(t *testing.T) {
 		"LoginLog":                               {func() string { return (LoginLog{}).TableName() }, "login_logs"},
 		"OperationLog":                           {func() string { return (OperationLog{}).TableName() }, "operation_logs"},
 		"MCPToken":                               {func() string { return (MCPToken{}).TableName() }, "mcp_tokens"},
-		"PaymentChannel":                         {func() string { return (PaymentChannel{}).TableName() }, "payment_channels"},
+		"MerchantConfig":                         {func() string { return (MerchantConfig{}).TableName() }, "merchant_configs"},
 		"Purchase":                               {func() string { return (Purchase{}).TableName() }, "purchases"},
 		"PushMessage":                            {func() string { return (PushMessage{}).TableName() }, "push_messages"},
 		"PushSend":                               {func() string { return (PushSend{}).TableName() }, "push_sends"},

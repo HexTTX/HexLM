@@ -274,4 +274,20 @@ describe('SystemSettings', () => {
     expect(wrapper.find('[data-testid="system-oauth-apps-page"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="account-management-page"]').exists()).toBe(false)
   })
+
+  it('shows the merchant configs and line picks on the 收款配置 tab', async () => {
+    const wrapper = mount(SystemSettings)
+    await flushPromises()
+    await flushTabMeasurements()
+
+    await wrapper.get('[data-testid="system-settings-tab-payments"]').trigger('click')
+    await flushPromises()
+
+    expect(mockedRouterReplace).toHaveBeenLastCalledWith({ query: { tab: 'payments', view: undefined, id: undefined } })
+    await vi.waitFor(() => expect(mockedApiGet).toHaveBeenCalledWith('system/merchant-configs'))
+    expect(mockedApiGet).toHaveBeenCalledWith('system/pay-refs')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="system-merchant-configs-page"]').exists()).toBe(true)
+    expect(wrapper.text()).toContain('还没有收款配置')
+  })
 })

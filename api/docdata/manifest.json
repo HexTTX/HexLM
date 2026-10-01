@@ -18,10 +18,6 @@
       "path": "groups/10-admin-cloud-storage.json"
     },
     {
-      "id": "admin-payment-channels",
-      "path": "groups/13-admin-payment-channels.json"
-    },
-    {
       "id": "admin-agents",
       "path": "groups/15-admin-agents.json"
     },

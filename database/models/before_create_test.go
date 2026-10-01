@@ -33,7 +33,6 @@ func TestBeforeCreateHooksInitializeIdentifiers(t *testing.T) {
 		"CloudFunction":      {func() (string, error) { v := CloudFunction{}; err := v.BeforeCreate(nil); return v.ID, err }, ""},
 		"CloudStorage":       {func() (string, error) { v := CloudStorage{}; err := v.BeforeCreate(nil); return v.ID, err }, ""},
 		"MCPToken":           {func() (string, error) { v := MCPToken{}; err := v.BeforeCreate(nil); return v.TokenID, err }, ""},
-		"PaymentChannel":     {func() (string, error) { v := PaymentChannel{}; err := v.BeforeCreate(nil); return v.ID, err }, ""},
 		"Session": {func() (string, error) {
 			v := Session{LastHeartbeatAt: time.Unix(10, 0)}
 			err := v.BeforeCreate(nil)

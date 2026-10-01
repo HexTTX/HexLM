@@ -467,6 +467,29 @@ describe('OperationLog', () => {
     expect(mockedApiGet).toHaveBeenLastCalledWith('logs/operation', { params: expect.objectContaining({ module: 'pricing' }) })
   })
 
+  it('labels merchant config changes and line picks as 收款配置 and filters by them', async () => {
+    setupCurrentApp()
+    mockLogResponses([{
+      ...logs[0]!,
+      log_id: 'log-merchant-pick',
+      app_id: '',
+      module: 'merchant_config',
+      action: 'pay_refs',
+      detail: '绘图工坊 微信改挑 公司 A 微信',
+    }], 1)
+
+    const wrapper = await mountOperationLog()
+
+    const row = logRow(wrapper, '绘图工坊 微信改挑 公司 A 微信')
+    expect(row.text()).toContain('收款配置')
+    expect(row.text()).toContain('各线挑用')
+    expect(row.text()).not.toContain('pay_refs')
+    mockedApiGet.mockClear()
+    await moduleDesktopOptions(wrapper).findAll('button').find(button => button.text() === '收款配置')!.trigger('click')
+    await flushPromises()
+    expect(mockedApiGet).toHaveBeenLastCalledWith('logs/operation', { params: expect.objectContaining({ module: 'merchant_config' }) })
+  })
+
   it('narrows to one organization from its link and shows its enterprise admins', async () => {
     setupCurrentApp()
     route.query = { org: 'org-lab' }

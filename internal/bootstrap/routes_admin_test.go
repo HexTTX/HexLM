@@ -113,14 +113,16 @@ func TestAdminCommerceRoutesAreRegistered(t *testing.T) {
 	routes := registeredRouteSet(router)
 
 	for _, route := range []string{
-		http.MethodGet + " /api/v1/payment/channels",
-		http.MethodGet + " /api/v1/payment/channels/:id",
-		http.MethodGet + " /api/v1/payment/channels/:id/health",
-		http.MethodPost + " /api/v1/payment/channels/health-check",
+		http.MethodGet + " /api/v1/market/prices",
+		http.MethodPut + " /api/v1/market/tier-features",
+		http.MethodGet + " /api/v1/system/merchant-configs",
+		http.MethodPost + " /api/v1/system/merchant-configs/:id/test",
+		http.MethodPut + " /api/v1/system/pay-refs/:sid",
 	} {
 		require.True(t, routes[route], "commerce domain route must be registered: %s", route)
 	}
-	// Products, orders, promotions and payment reconciliation left with the old commerce model.
+	// Products, orders, promotions and payment reconciliation left with the old commerce model; the
+	// payment channels gave way to merchant configs.
 	for _, route := range []string{
 		http.MethodGet + " /api/v1/market/products",
 		http.MethodGet + " /api/v1/market/orders",
@@ -128,6 +130,9 @@ func TestAdminCommerceRoutesAreRegistered(t *testing.T) {
 		http.MethodPost + " /api/v1/market/orders/:id/refund/reconcile",
 		http.MethodGet + " /api/v1/payment/channels/reconciliation-cases",
 		http.MethodPost + " /api/v1/payment/channels/reconciliation-cases/resolve",
+		http.MethodGet + " /api/v1/payment/channels",
+		http.MethodPost + " /api/v1/payment/channels/health-check",
+		http.MethodPost + " /api/v1/payment/channels/:id/certs/refresh",
 		http.MethodGet + " /api/v1/promotions",
 	} {
 		require.False(t, routes[route], "removed commerce route is still registered: %s", route)
@@ -188,9 +193,9 @@ func TestAdminSystemAccountRouteRegistered(t *testing.T) {
 	require.True(t, routes[http.MethodGet+" /api/v1/system/accounts/:id/audit"], "/system/accounts/:id/audit route must be registered")
 }
 
-// The health refresh stays an admin mutation. The store's public channel discovery went with the
-// store, and the admin side never served it, so no router answers it now.
-func TestPaymentChannelHealthRoutesStayAdminOnly(t *testing.T) {
+// Merchant configs are console-only: the public router answers none of them, and the old channel
+// discovery left with the store.
+func TestMerchantConfigRoutesStayAdminOnly(t *testing.T) {
 	t.Parallel()
 	gin.SetMode(gin.TestMode)
 
@@ -199,11 +204,11 @@ func TestPaymentChannelHealthRoutesStayAdminOnly(t *testing.T) {
 	adminRoutes := registeredRouteSet(adminRouter)
 
 	require.False(t, adminRoutes[http.MethodGet+" /api/v1/payment/channels/available"], "public channel discovery must not move under admin routing")
-	require.True(t, adminRoutes[http.MethodPost+" /api/v1/payment/channels/health-check"], "health refresh must remain an admin mutation")
+	require.True(t, adminRoutes[http.MethodGet+" /api/v1/system/merchant-configs"], "merchant configs live in the console")
 
 	publicRouter := gin.New()
 	publicapi.RegisterRoutes(publicRouter)
 	publicRoutes := registeredRouteSet(publicRouter)
 	require.False(t, publicRoutes[http.MethodGet+" /api/shop/payment/channels/available"], "the old store's channel discovery is gone")
-	require.False(t, publicRoutes[http.MethodPost+" /api/shop/payment/channels/health-check"], "health refresh is never public")
+	require.False(t, publicRoutes[http.MethodGet+" /api/v1/system/merchant-configs"], "merchant configs are never public")
 }

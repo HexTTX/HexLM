@@ -22,10 +22,10 @@ import { agentMenuItems } from '@/config/agent-menu';
 import { ORG_ADMIN_ROLE, ORG_PORTAL_HOME, orgMenuItems } from '@/config/org-menu';
 import { homePathFor } from '@/router/home';
 import {
-  PAYMENT_CHANNEL_ADD_PATH,
-  PAYMENT_CHANNELS_TAB_PATH,
+  MERCHANT_ADD_PATH,
+  PAYMENTS_TAB_PATH,
   SENDER_TAB_PATH,
-  paymentChannelEditPath
+  merchantEditPath
 } from '@/views/system/settingsPaths';
 import { useUserStore } from '@/stores/user';
 import { useAppStore } from '@/stores/app';
@@ -165,9 +165,9 @@ const rootRoute: RouteRecordRaw = {
     { path: '/profile', component: EmptyRouteView, meta: { title: '个人资料' } },
     // Credentials from outside services live only in 系统设置; their old pages redirect to the tabs.
     { path: '/system/notify', redirect: SENDER_TAB_PATH },
-    { path: '/market/payment', redirect: PAYMENT_CHANNELS_TAB_PATH },
-    { path: '/market/payment/add', redirect: PAYMENT_CHANNEL_ADD_PATH },
-    { path: '/market/payment/edit/:id', redirect: to => paymentChannelEditPath(String(to.params.id)) }
+    { path: '/market/payment', redirect: PAYMENTS_TAB_PATH },
+    { path: '/market/payment/add', redirect: MERCHANT_ADD_PATH },
+    { path: '/market/payment/edit/:id', redirect: to => merchantEditPath(String(to.params.id)) }
   ]
 };
 

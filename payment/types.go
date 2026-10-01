@@ -365,6 +365,11 @@ type WxpayConfig struct {
 
 	// 平台证书（用于验签回调）
 	PlatformCerts []PlatformCert `json:"platform_certs"` // 平台证书列表（支持多证书）
+
+	// WeChat Pay public key mode: responses and callbacks signed with this key carry its ID
+	// (PUB_KEY_ID_...) in Wechatpay-Serial. New merchants only get this mode.
+	PublicKeyID string `json:"public_key_id"`
+	PublicKey   string `json:"public_key"`
 }
 
 // PlatformCert 微信平台证书
@@ -386,6 +391,9 @@ func (c *WxpayConfig) Validate() error {
 	}
 	if c.APIV3Key == "" {
 		return NewPaymentError(ErrCodeConfigInvalid, "api_v3_key is required")
+	}
+	if (c.PublicKeyID == "") != (c.PublicKey == "") {
+		return NewPaymentError(ErrCodeConfigInvalid, "public_key_id and public_key go together")
 	}
 	return nil
 }

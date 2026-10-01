@@ -30,6 +30,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"hexlm/payment"
 )
@@ -112,6 +113,34 @@ func (c *Client) Execute(params map[string]string, privateKey interface{}) (*Res
 	return &Response{Data: result}, nil
 }
 
+// unsignedRefusal reads the error Alipay put in an unsigned answer, under the method's response
+// key or error_response; nil when the answer carries no refusal.
+func unsignedRefusal(rawResponse map[string]json.RawMessage, method string) error {
+	for _, key := range []string{alipayResponseKey(method), "error_response"} {
+		var envelope struct {
+			Code    string `json:"code"`
+			Msg     string `json:"msg"`
+			SubCode string `json:"sub_code"`
+			SubMsg  string `json:"sub_msg"`
+		}
+		raw, ok := rawResponse[key]
+		if !ok || json.Unmarshal(raw, &envelope) != nil || envelope.Code == "" || envelope.Code == "10000" {
+			continue
+		}
+		message := envelope.SubMsg
+		if message == "" {
+			message = envelope.Msg
+		}
+		// Some refusals come back in GBK whatever charset was asked for, and decoding turns them into
+		// replacement characters; the codes say enough then.
+		if !utf8.ValidString(message) || strings.ContainsRune(message, utf8.RuneError) {
+			message = ""
+		}
+		return payment.NewPaymentError(payment.ErrCodeSignFailed, strings.TrimSuffix(strings.TrimSpace(envelope.Code+" "+envelope.SubCode+": "+message), ":"))
+	}
+	return nil
+}
+
 func verifyResponseSignature(body []byte, method string, publicKey *rsa.PublicKey) error {
 	if publicKey == nil {
 		return payment.NewPaymentError(payment.ErrCodeVerifyFailed, "Alipay response public key is not configured")
@@ -125,6 +154,12 @@ func verifyResponseSignature(body []byte, method string, publicKey *rsa.PublicKe
 		signatureText = strings.TrimSpace(signatureText)
 	}
 	if signatureText == "" {
+		// Alipay leaves a refusal unsigned when it did not accept the request at all, such as an
+		// unknown AppID or a bad request signature; say what it said rather than blame the
+		// public key. An unsigned answer is never taken as a success.
+		if refusal := unsignedRefusal(rawResponse, method); refusal != nil {
+			return refusal
+		}
 		return payment.NewPaymentError(payment.ErrCodeVerifyFailed, "missing Alipay response signature")
 	}
 	if rawSignType, ok := rawResponse["sign_type"]; ok {

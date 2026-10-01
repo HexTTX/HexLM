@@ -29,7 +29,6 @@ const viewportListPages: ViewportListPage[] = [
   { path: 'audit/ScriptErrorLog.vue', viewport: 'wide' },
   { path: 'cloud/CloudFunctions.vue' },
   { path: 'cloud/CloudStorage.vue' },
-  { path: 'market/PaymentChannel.vue' },
   { path: 'agent/AgentList.vue' },
   { path: 'system/SystemAccountManagement.vue', query: "'(min-width: 768px)'" },
 ]

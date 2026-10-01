@@ -30,34 +30,24 @@ func setupUpdateFieldBoundaryTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
 	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&models.CloudFunction{}, &models.PaymentChannel{}))
+	require.NoError(t, db.AutoMigrate(&models.CloudFunction{}))
 	return db
 }
 
 func TestAPI003ServiceUpdatesRejectProtectedFields(t *testing.T) {
 	db := setupUpdateFieldBoundaryTestDB(t)
 	cloudFunction := &models.CloudFunction{ID: "function", AppID: "app-owner", UserID: "owner", Name: "fn", Status: "active"}
-	paymentChannel := &models.PaymentChannel{ID: "channel", UserID: "owner", Name: "channel", Code: "manual", Type: "offline", Status: models.PaymentChannelStatusActive}
 	require.NoError(t, db.Create(cloudFunction).Error)
-	require.NoError(t, db.Create(paymentChannel).Error)
 
 	cloudService := NewCloudManagementService(db)
-	paymentService := NewAdminPaymentService(db)
 
 	_, err := cloudService.UpdateCloudFunction(cloudFunction, map[string]interface{}{"app_id": "app-victim"})
 	require.Error(t, err)
 	_, err = cloudService.UpdateCloudFunction(cloudFunction, map[string]interface{}{"user_id": "other-owner"})
-	require.Error(t, err)
-	_, err = paymentService.UpdatePaymentChannel(paymentChannel, map[string]interface{}{"total_amount": 999})
-	require.Error(t, err)
-	_, err = paymentService.UpdatePaymentChannel(paymentChannel, map[string]interface{}{"user_id": "other-owner"})
 	require.Error(t, err)
 
 	var storedFunction models.CloudFunction
 	require.NoError(t, db.First(&storedFunction, "id = ?", cloudFunction.ID).Error)
 	require.Equal(t, "app-owner", storedFunction.AppID)
 	require.Equal(t, "owner", storedFunction.UserID)
-	var storedChannel models.PaymentChannel
-	require.NoError(t, db.First(&storedChannel, "id = ?", paymentChannel.ID).Error)
-	require.Equal(t, "owner", storedChannel.UserID)
 }

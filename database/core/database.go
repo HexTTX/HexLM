@@ -504,7 +504,7 @@ func databaseSchemaModels() []interface{} {
 		&models.TelemetryEvent{},
 		&models.QueueTask{},
 		&models.OperationLog{},
-		&models.PaymentChannel{},
+		&models.MerchantConfig{},
 		&models.SchedulerLease{},
 		&models.CloudFunction{},
 		&models.CloudFunctionTriggerReconciliationCase{},

@@ -48,7 +48,6 @@ var appSchedulers = []appScheduler{
 	{name: "app_file_cleanup", start: services.StartAppFileCleanupScheduler, stop: services.StopAppFileCleanupScheduler, wait: services.WaitAppFileCleanupScheduler},
 	{name: "login_log_retention", start: services.StartLoginLogRetentionScheduler, stop: services.StopLoginLogRetentionScheduler, wait: services.WaitLoginLogRetentionScheduler},
 	{name: "system_webhook_delivery", start: func() { services.StartSystemWebhookDeliveryScheduler(core.ActiveDB()) }, stop: services.StopSystemWebhookDeliveryScheduler, wait: services.WaitSystemWebhookDeliveryScheduler},
-	{name: "health_check", start: services.StartHealthCheckScheduler, stop: services.StopHealthCheckScheduler, wait: services.WaitHealthCheckScheduler},
 	{name: "wxpay_platform_cert", start: func() { wxpay.StartPlatformCertScheduler() }, stop: wxpay.StopPlatformCertScheduler, wait: wxpay.WaitPlatformCertScheduler},
 }
 

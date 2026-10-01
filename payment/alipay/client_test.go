@@ -119,6 +119,9 @@ func TestClientExecuteRejectsUnauthenticatedAndNonSuccessResponses(t *testing.T)
 		wantCode   payment.ErrorCode
 	}{
 		{name: "missing signature", statusCode: http.StatusOK, body: `{"alipay_trade_query_response":{"code":"10000"}}`, wantCode: payment.ErrCodeVerifyFailed},
+		// An unknown AppID comes back unsigned; it reads as a request Alipay did not accept.
+		{name: "unsigned refusal", statusCode: http.StatusOK, body: `{"alipay_trade_query_response":{"code":"40002","msg":"Invalid Arguments","sub_code":"isv.invalid-app-id","sub_msg":"无效的AppID参数"}}`, wantCode: payment.ErrCodeSignFailed},
+		{name: "unsigned error response", statusCode: http.StatusOK, body: `{"error_response":{"code":"40002","msg":"Invalid Arguments","sub_code":"isv.invalid-signature","sub_msg":"验签出错"}}`, wantCode: payment.ErrCodeSignFailed},
 		{name: "gateway failure", statusCode: http.StatusBadGateway, body: `{"error":"temporarily unavailable"}`, wantCode: payment.ErrCodeRequestFailed},
 	} {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -370,4 +373,20 @@ func signAlipayResponse(t *testing.T, responseBody []byte, privateKey *rsa.Priva
 
 func signedAlipayResponse(responseKey string, responseBody []byte, signature, signType string) string {
 	return `{"` + responseKey + `":` + string(responseBody) + `,"sign":"` + signature + `","sign_type":"` + signType + `"}`
+}
+
+func TestClientDropsRefusalTextThatCameBackInGBK(t *testing.T) {
+	_, _, privateKey, publicKey := generateAlipayTestKeys(t)
+	// "无效的AppID" in GBK bytes, as Alipay sends it whatever charset was asked for.
+	body := "{\"alipay_trade_query_response\":{\"code\":\"40002\",\"msg\":\"Invalid Arguments\",\"sub_code\":\"isv.invalid-app-id\",\"sub_msg\":\"\xce\xde\xd0\xa7\xb5\xc4AppID\"}}"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(body))
+	}))
+	defer server.Close()
+
+	_, err := NewClient("app-id", server.URL, publicKey).Execute(map[string]string{"method": "alipay.trade.query"}, privateKey)
+	requirePaymentErrorCode(t, err, payment.ErrCodeSignFailed)
+	var paymentErr *payment.PaymentError
+	require.ErrorAs(t, err, &paymentErr)
+	require.Equal(t, "40002 isv.invalid-app-id", paymentErr.Message)
 }

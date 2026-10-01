@@ -28,7 +28,7 @@
 | 直链托管 | `/api/v1/cloud/links/*` | 管理员 owner 作用域，软件线必须属于调用者，列表与新建对别人的线回 403，别人的直链与不存在一样回 404；只收完整的 http 或 https 地址（不带账号口令），平台只存这串地址、从不访问它；功能锁只收这条线用到的功能码；新建、修改、删除写入 `OperationLog`，说明只写键名 |
 | 遥测查询 | `/api/v1/cloud/telemetry/*` | 管理员 owner 作用域，只读，软件线必须属于调用者，别人的线回 403；只列这条线上终端报的事件，每条带用户名或凭据名与用户 ID，不带 IP；游标喂错回 400，不从头静默重来 |
 | 商品定价 | `/api/v1/market/prices/*`、`/api/v1/market/tier-features`、`/api/v1/lines/:sid/feat-codes` | 管理员 owner 作用域，软件线必须属于调用者，列表、新建与档位功能对别人的线回 403，别人的价目与不存在一样回 404；只收这条线现在能卖的类别与合法的发放写法，版本只收售卖版本；一行建好只改价格与销售入口；按点计费的线不设档位功能；新建、修改、删除价目与修改档位功能写入 `OperationLog`；`/feat-codes` 只读，列出这条线用到的功能码 |
-| 支付渠道 | `/api/v1/payment/channels/*` | 管理员 owner 作用域；证书、配置、删除操作不能暴露其他 owner 的渠道 |
+| 收款配置 | `/api/v1/system/merchant-configs/*`、`/api/v1/system/pay-refs/*` | 管理员 owner 作用域，权限是 `payment:view` 与 `payment:update`；别人的配置与不存在一样回 404，别人的线回 404；签请求的密钥与 APIv3 密钥只加密保存、从不返回，只回微信支付公钥与支付宝公钥这类公开的钥；渠道、钱包、商户号与 AppID 建好不能改，收过款或被线挑着的配置不能删（回 409）；测通只用这套密钥查一笔不存在的单，不产生交易；各线只能挑本人名下、钱包对得上、正在启用的配置；新建、修改、删除、测通与挑用写入 `OperationLog`，并经告警渠道通知会长本人 |
 | 代理 | `/api/v1/agents/*` | 管理员 owner 作用域管理代理；委托权限 `granted_cfg` 只接受 `UserPwdReset`、`DogSwap`、`OAuthUnbind`；代理门户只能操作自身和授权应用。旧的余额供货单与提卡记录接口已随商城改版删除，批发进卡上线时再补回来 |
 | 系统安全 | `/api/v1/system/security*`、`/api/v1/system/configs/*` | 管理员认证、限流，安全配置和密钥动作需要操作日志 |
 | 后台账户管理 | `/api/v1/system/accounts/*` | 管理员认证；角色、状态、密码、会话和验证邮件等敏感操作写入 `OperationLog`，禁止绕过最后管理员保护 |

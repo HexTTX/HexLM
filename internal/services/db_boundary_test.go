@@ -51,9 +51,6 @@ func TestNoArgServiceConstructorsOnlyRemainInCompatibilityHelpers(t *testing.T) 
 	t.Parallel()
 
 	allowed := map[string]map[string]int{
-		"channel_health.go": {
-			"NewChannelHealthService()": 1,
-		},
 		"order_timeout.go": {
 			"NewOrderTimeoutService()": 1,
 		},

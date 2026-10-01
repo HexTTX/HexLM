@@ -24,10 +24,9 @@ import SystemAccountManagement from './SystemAccountManagement.vue';
 import SystemWebhooks from './SystemWebhooks.vue';
 import SystemSecuritySettings from './SystemSecuritySettings.vue';
 
-// Credentials brought in from outside services live here as tabs; the two existing pages load on demand.
-const PaymentChannel = defineAsyncComponent(() => import('@/views/market/PaymentChannel.vue'));
-const PaymentChannelAdd = defineAsyncComponent(() => import('@/views/market/PaymentChannelAdd.vue'));
-const PaymentChannelEdit = defineAsyncComponent(() => import('@/views/market/PaymentChannelEdit.vue'));
+// Credentials brought in from outside services live here as tabs; their pages load on demand.
+const SystemMerchantConfigs = defineAsyncComponent(() => import('./SystemMerchantConfigs.vue'));
+const SystemMerchantConfigForm = defineAsyncComponent(() => import('./SystemMerchantConfigForm.vue'));
 const SystemSenderConfigs = defineAsyncComponent(() => import('./SystemSenderConfigs.vue'));
 const SystemSenderConfigForm = defineAsyncComponent(() => import('./SystemSenderConfigForm.vue'));
 const SystemOAuthApps = defineAsyncComponent(() => import('./SystemOAuthApps.vue'));
@@ -120,9 +119,9 @@ const settingsTabs: SettingsTab[] = [
                 <SystemWebhooks v-else-if="activeTab === 'webhooks'" />
                 <SystemSecuritySettings v-else-if="activeTab === 'security'" />
                 <template v-else-if="activeTab === 'payments'">
-                    <PaymentChannelAdd v-if="subView === 'add'" />
-                    <PaymentChannelEdit v-else-if="subView === 'edit'" :channel-id="subViewId" />
-                    <PaymentChannel v-else />
+                    <SystemMerchantConfigForm v-if="subView === 'add'" key="add" />
+                    <SystemMerchantConfigForm v-else-if="subView === 'edit'" :key="`edit-${subViewId}`" :config-id="subViewId" />
+                    <SystemMerchantConfigs v-else />
                 </template>
                 <template v-else-if="activeTab === 'sender'">
                     <SystemSenderConfigForm v-if="subView === 'add'" key="add" />

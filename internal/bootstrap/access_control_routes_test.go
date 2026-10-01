@@ -81,7 +81,7 @@ func TestAdminRoutesRejectMissingAndCrossRoleCredentialsBeforeHandlers(t *testin
 	}{
 		{name: "create app", method: http.MethodPost, path: "/api/v1/apps"},
 		{name: "delete app", method: http.MethodDelete, path: "/api/v1/apps/app-1"},
-		{name: "create payment channel", method: http.MethodPost, path: "/api/v1/payment/channels"},
+		{name: "create merchant config", method: http.MethodPost, path: "/api/v1/system/merchant-configs"},
 		{name: "agent status update", method: http.MethodPut, path: "/api/v1/agents/agent-1/status"},
 		{name: "system security update", method: http.MethodPut, path: "/api/v1/system/security"},
 		{name: "create enterprise", method: http.MethodPost, path: "/api/v1/license/enterprises"},

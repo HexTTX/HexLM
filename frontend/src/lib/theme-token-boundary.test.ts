@@ -436,6 +436,13 @@ const rewrittenPageSources = [
   'views/market/components/PriceRowItem.vue',
   'views/market/components/PriceTierDialog.vue',
   'types/pricing.ts',
+  'views/system/SystemMerchantConfigs.vue',
+  'views/system/SystemMerchantConfigForm.vue',
+  'views/system/SystemPayRefs.vue',
+  'views/system/MerchantConfigRowItem.vue',
+  'views/system/MerchantSecretField.vue',
+  'views/system/merchantDisplay.ts',
+  'types/merchantConfig.ts',
 ];
 
 const tailwindPalette = 'slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose';

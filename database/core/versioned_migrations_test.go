@@ -35,7 +35,7 @@ import (
 	"gorm.io/gorm"
 )
 
-const expectedMigrationCount = 82
+const expectedMigrationCount = 83
 
 func setupVersionedMigrationTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
@@ -65,7 +65,7 @@ func createLegacyVersionedMigrationTables(t *testing.T, db *gorm.DB) {
 	t.Helper()
 	// Complete versioned-migration runs happen after all current models are
 	// auto-migrated; include the schema models constrained by later migrations.
-	require.NoError(t, db.AutoMigrate(&models.CloudStorage{}, &models.PaymentChannel{}))
+	require.NoError(t, db.AutoMigrate(&models.CloudStorage{}))
 	createLegacyWebhookDeliveriesTable(t, db)
 	require.NoError(t, db.Exec(`CREATE TABLE apps (
 		app_id TEXT PRIMARY KEY,
@@ -1033,16 +1033,23 @@ func TestRetiredCommerceTableStatementsRunOnlyWhereTheTableExists(t *testing.T) 
 	require.True(t, skipAlreadyAppliedMigrationStatement(db, old, "CREATE TABLE IF NOT EXISTS orders (order_id TEXT PRIMARY KEY)"))
 	require.True(t, skipAlreadyAppliedMigrationStatement(db, old, "UPDATE refunds SET status = 'manual_review' WHERE order_id IN (SELECT order_id FROM orders)"))
 	// Names that merely contain a retired table name are not affected.
-	require.False(t, namesMissingRetiredCommerceTable(db, old, "create index idx_x on my_orders_archive(id)"))
+	require.False(t, namesMissingRetiredTable(db, old, "create index idx_x on my_orders_archive(id)"))
 
 	require.NoError(t, db.Exec("CREATE TABLE refunds (refund_id TEXT PRIMARY KEY, order_id TEXT, status TEXT)").Error)
-	require.True(t, namesMissingRetiredCommerceTable(db, old, "update refunds set status = 'x' where order_id in (select order_id from orders)"))
+	require.True(t, namesMissingRetiredTable(db, old, "update refunds set status = 'x' where order_id in (select order_id from orders)"))
 	require.NoError(t, db.Exec("CREATE TABLE orders (order_id TEXT PRIMARY KEY)").Error)
-	require.False(t, namesMissingRetiredCommerceTable(db, old, "update refunds set status = 'x' where order_id in (select order_id from orders)"))
+	require.False(t, namesMissingRetiredTable(db, old, "update refunds set status = 'x' where order_id in (select order_id from orders)"))
 
-	// 000081 itself drops the tables and is never held back by the guard.
-	current := VersionedMigration{Driver: "sqlite", Version: purchasesMigrationVersion, Name: "purchases"}
-	require.False(t, namesMissingRetiredCommerceTable(db, current, "drop table if exists promotions;"))
+	// The migration that drops a table is never held back by the guard.
+	purchases := VersionedMigration{Driver: "sqlite", Version: purchasesMigrationVersion, Name: "purchases"}
+	require.False(t, namesMissingRetiredTable(db, purchases, "drop table if exists promotions;"))
+
+	// payment_channels retires with 000083, so every migration before it skips the missing table,
+	// 000081 included, while 000083 itself drops it.
+	require.True(t, namesMissingRetiredTable(db, old, "update payment_channels set code = 'wxpay'"))
+	require.True(t, namesMissingRetiredTable(db, purchases, "alter table payment_channels add column x text"))
+	merchants := VersionedMigration{Driver: "sqlite", Version: merchantConfigsMigrationVersion, Name: "merchant_configs"}
+	require.False(t, namesMissingRetiredTable(db, merchants, "drop table if exists payment_channels;"))
 }
 
 func TestMySQLWebhookMigrationSkipsAlreadyAppliedDDLAfterPartialFailure(t *testing.T) {

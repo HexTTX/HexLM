@@ -60,22 +60,3 @@ type cloudFunctionUpdateRequest struct {
 func (request cloudFunctionUpdateRequest) updates() map[string]interface{} {
 	return pointerFieldUpdates(request)
 }
-
-type paymentChannelUpdateRequest struct {
-	Name      *string  `json:"name"`
-	Code      *string  `json:"code"`
-	Type      *string  `json:"type"`
-	Icon      *string  `json:"icon"`
-	Remark    *string  `json:"remark"`
-	Config    *string  `json:"config"`
-	FeeRate   *float64 `json:"fee_rate"`
-	FixedFee  *float64 `json:"fixed_fee"`
-	MinAmount *float64 `json:"min_amount"`
-	MaxAmount *float64 `json:"max_amount"`
-	Status    *string  `json:"status"`
-	SortOrder *int     `json:"sort_order"`
-}
-
-func (request paymentChannelUpdateRequest) updates() map[string]interface{} {
-	return pointerFieldUpdates(request)
-}

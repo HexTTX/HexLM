@@ -42,7 +42,11 @@ func TestAdminRoutePermissionMapsKnownDomainsAndDiagnostics(t *testing.T) {
 		{http.MethodGet, "/api/v1/cloud/scene-texts", "cloud:push:view"},
 		{http.MethodPut, "/api/v1/cloud/scene-texts/:scene", "cloud:push:update"},
 		{http.MethodGet, "/api/v1/system/debug", "system:diagnostic"},
-		{http.MethodPost, "/api/v1/payment/channels/health-check", "payment:health:check"},
+		// Merchant configs keep the payment permissions although they sit under /system.
+		{http.MethodGet, "/api/v1/system/merchant-configs", "payment:view"},
+		{http.MethodPost, "/api/v1/system/merchant-configs/:id/test", "payment:update"},
+		{http.MethodPut, "/api/v1/system/pay-refs/:sid", "payment:update"},
+		{http.MethodGet, "/api/v1/system/sender-configs", models.PermissionSystemView},
 	}
 	for _, tt := range tests {
 		got, ok := AdminRoutePermission(tt.method, tt.path)
@@ -62,6 +66,8 @@ func TestAdminRoutePermissionFailsClosedForUnknownRoutes(t *testing.T) {
 		{http.MethodGet, "/api/v1/market/products"},
 		{http.MethodGet, "/api/v1/sales/stats"},
 		{http.MethodPost, "/api/v1/promotions"},
+		{http.MethodGet, "/api/v1/payment/channels"},
+		{http.MethodPost, "/api/v1/payment/channels/health-check"},
 	} {
 		_, ok = AdminRoutePermission(route.method, route.path)
 		require.False(t, ok, "%s %s should not be mapped", route.method, route.path)

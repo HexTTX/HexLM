@@ -264,26 +264,41 @@ test.beforeEach(async ({ page }) => {
       return;
     }
 
-    if (path === '/api/v1/payment/channels') {
+    if (path === '/api/v1/system/merchant-configs') {
       await route.fulfill({
         json: {
+          max_name_chars: 30,
           items: [{
-            id: 'e2e-channel',
-            name: 'E2E Channel',
-            code: 'e2e-channel',
-            type: 'wechat',
-            icon: 'CreditCard',
-            status: 'enabled',
-            fee_rate: 0,
-            fixed_fee: 0,
-            min_amount: 0,
-            max_amount: 0,
-            sort_order: 0,
-            stats: {},
-            health_status: 'healthy',
+            merchant_config_id: 'e2e-merchant',
+            name: 'E2E 微信',
+            pay_channel: 'WeChat',
+            wallet: 'WeChat',
+            merchant_id: '1900000001',
+            app_id: 'wx1234567890abcdef',
+            verify_mode: 'PubKey',
+            merchant_key_serial: 'E2E-SERIAL',
+            channel_key_id: 'PUB_KEY_ID_0000000000000000000000000000',
+            channel_key: '-----BEGIN PUBLIC KEY-----',
+            merchant_key_set: true,
+            api_v3_key_set: true,
+            platform_certs: [],
+            is_default: true,
+            status: 'Enabled',
+            daily_cap_minor: null,
+            test_status: 'pass',
+            test_message: '',
+            tested_at: '2026-10-02T12:00:00+08:00',
+            used: false,
+            picked_by: [],
+            updated_at: '2026-10-02T12:00:00+08:00',
           }],
         },
       });
+      return;
+    }
+
+    if (path === '/api/v1/system/pay-refs') {
+      await route.fulfill({ json: { items: [] } });
       return;
     }
 
@@ -404,16 +419,16 @@ test('keeps the route stage continuously covered through a list-detail-list path
   await expect(page).toHaveURL(/\/system\/settings/);
   await page.getByTestId('system-settings-tab-payments').click();
   await expect(page).toHaveURL(/\/system\/settings\?tab=payments$/);
-  await expect(page.getByTestId('payment-channel-page')).toBeVisible();
+  await expect(page.getByTestId('system-merchant-configs-page')).toBeVisible();
 
-  await page.getByTestId('payment-channel-desktop-add-button').click();
+  await page.getByTestId('system-merchant-configs-add-button').click();
   await expect(page).toHaveURL(/\/system\/settings\?tab=payments&view=add$/);
   // The add form stays inside 系统设置, next to its settings list.
   await expect(page.getByTestId('system-settings-nav')).toBeVisible();
-  await expect(page.getByTestId('payment-channel-add-page')).toBeVisible();
+  await expect(page.getByTestId('system-merchant-add-page')).toBeVisible();
   await page.getByRole('button', { name: '返回列表' }).click();
   await expect(page).toHaveURL(/\/system\/settings\?tab=payments$/);
-  await expect(page.getByTestId('payment-channel-page')).toBeVisible();
+  await expect(page.getByTestId('system-merchant-configs-page')).toBeVisible();
 
   expectContinuousRouteStage(await readRouteObservation(page));
   expect(browserErrors).toEqual([]);

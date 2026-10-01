@@ -48,20 +48,23 @@ import (
 type PlatformCertService struct {
 	client *http.Client
 	db     *gorm.DB
+	// GatewayURL is where certificates are downloaded from; tests point it at a local server.
+	GatewayURL string
 }
 
 // NewPlatformCertService 创建平台证书服务
 func NewPlatformCertService(db ...*gorm.DB) *PlatformCertService {
 	return &PlatformCertService{
-		client: &http.Client{Timeout: 30 * time.Second},
-		db:     selectWxpayDB(db...),
+		client:     &http.Client{Timeout: 30 * time.Second},
+		db:         selectWxpayDB(db...),
+		GatewayURL: GatewayURL,
 	}
 }
 
 // DownloadCertificates 下载平台证书
 func (s *PlatformCertService) DownloadCertificates(config *payment.WxpayConfig) ([]payment.PlatformCert, error) {
 	// 构建请求
-	url := "https://api.mch.weixin.qq.com/v3/certificates"
+	url := s.GatewayURL + "/v3/certificates"
 
 	req, err := http.NewRequest("GET", url, nil)
 	if err != nil {
@@ -412,145 +415,77 @@ func (s *PlatformCertScheduler) handlePanic(r interface{}) {
 	)
 }
 
-// refreshAllCerts 刷新所有微信支付渠道的证书
+// refreshAllCerts downloads fresh platform certificates for every enabled WeChat Pay merchant
+// config in platform certificate mode.
 func (s *PlatformCertScheduler) refreshAllCerts(ownerID string) {
-	var channels []models.PaymentChannel
-	if err := s.db.Where("code = ? AND status = ?", "wxpay", models.PaymentChannelStatusActive).Find(&channels).Error; err != nil {
-		kit.SugaredLogger.Errorf("failed to find wxpay channels: %v", err)
+	var merchants []models.MerchantConfig
+	if err := s.db.Where("pay_channel = ? AND verify_mode = ? AND status = ?",
+		models.PayChannelWeChat, models.VerifyModePlatformCert, models.MerchantStatusEnabled).Find(&merchants).Error; err != nil {
+		kit.SugaredLogger.Errorf("failed to find WeChat Pay merchant configs: %v", err)
 		return
 	}
-
-	if len(channels) == 0 {
+	if len(merchants) == 0 {
 		return
 	}
-
 	service := NewPlatformCertService(s.db)
-
-	for _, channel := range channels {
-		s.refreshChannelCert(ownerID, service, channel)
+	for i := range merchants {
+		s.refreshMerchantCerts(ownerID, service, &merchants[i])
 	}
 }
 
-func (s *PlatformCertScheduler) refreshChannelCert(ownerID string, service *PlatformCertService, channel models.PaymentChannel) {
-	var config payment.WxpayConfig
-	if err := json.Unmarshal([]byte(channel.Config), &config); err != nil {
-		kit.SugaredLogger.Warnf("failed to parse config for channel %s: %v", channel.ID, err)
+// refreshMerchantCerts writes the refreshed certificates back only while this instance still holds
+// the lease and nobody changed the config's keys in the meantime.
+func (s *PlatformCertScheduler) refreshMerchantCerts(ownerID string, service *PlatformCertService, merchant *models.MerchantConfig) {
+	config, err := MerchantWxpayConfig(merchant)
+	if err != nil {
+		kit.SugaredLogger.Warnf("failed to open merchant config %s: %v", merchant.MerchantConfigID, err)
 		return
 	}
-
-	certs, err := service.DownloadCertificates(&config)
+	channelKey, err := service.RefreshedChannelKey(config)
 	if err != nil {
-		kit.SugaredLogger.Warnf("failed to download certs for channel %s: %v", channel.ID, err)
-		return
-	}
-
-	for _, cert := range certs {
-		config.AddOrUpdateCert(cert)
-	}
-	config.RemoveExpiredCerts()
-
-	configBytes, err := json.Marshal(config) // #nosec G117 -- server-side payment channel configuration must retain APIKey for authenticated certificate refresh
-	if err != nil {
-		kit.SugaredLogger.Warnf("failed to marshal config for channel %s: %v", channel.ID, err)
+		kit.SugaredLogger.Warnf("failed to download certs for merchant config %s: %v", merchant.MerchantConfigID, err)
 		return
 	}
 	if !s.leaseValid.Load() {
-		kit.SugaredLogger.Warnf("skipping certificate update for channel %s after lease loss", channel.ID)
+		kit.SugaredLogger.Warnf("skipping certificate update for merchant config %s after lease loss", merchant.MerchantConfigID)
 		return
 	}
-
-	result := s.db.Model(&models.PaymentChannel{}).
-		Where("id = ?", channel.ID).
+	result := s.db.Model(&models.MerchantConfig{}).
+		Where("merchant_config_id = ? AND channel_key = ?", merchant.MerchantConfigID, merchant.ChannelKey).
 		Where("EXISTS (SELECT 1 FROM scheduler_leases WHERE task_name = ? AND owner_id = ? AND expires_at > ?)",
 			"wxpay_platform_cert", ownerID, time.Now()).
-		Update("config", string(configBytes))
+		UpdateColumn("channel_key", channelKey)
 	if result.Error != nil {
-		kit.SugaredLogger.Warnf("failed to update config for channel %s: %v", channel.ID, result.Error)
+		kit.SugaredLogger.Warnf("failed to update certs of merchant config %s: %v", merchant.MerchantConfigID, result.Error)
 		return
 	}
 	if result.RowsAffected == 0 {
-		kit.SugaredLogger.Warnf("skipping certificate update for channel %s after lease loss", channel.ID)
+		kit.SugaredLogger.Warnf("skipping certificate update for merchant config %s: lease lost or config changed", merchant.MerchantConfigID)
 		return
 	}
-
-	kit.SugaredLogger.Infof("refreshed %d certs for channel %s", len(certs), channel.ID)
+	kit.SugaredLogger.Infof("refreshed platform certs for merchant config %s", merchant.MerchantConfigID)
 }
 
-// RefreshChannelCert 手动刷新指定渠道的证书
-func (s *PlatformCertService) RefreshChannelCert(channelID string) error {
-	channel, err := s.findChannel(channelID)
+// DownloadChannelKey fetches platform certificates for a config being saved; no database is involved.
+func DownloadChannelKey(config *payment.WxpayConfig) (string, error) {
+	service := &PlatformCertService{client: &http.Client{Timeout: 30 * time.Second}, GatewayURL: GatewayURL}
+	return service.RefreshedChannelKey(config)
+}
+
+// RefreshedChannelKey downloads the platform certificates with the config's own keys, keeps the
+// ones still usable and returns them in the form MerchantConfig.ChannelKey stores. It fails when
+// no usable certificate comes back, so a config never saves without a way to check callbacks.
+func (s *PlatformCertService) RefreshedChannelKey(config *payment.WxpayConfig) (string, error) {
+	certs, err := s.DownloadCertificates(config)
 	if err != nil {
-		return err
+		return "", err
 	}
-
-	if channel.Code != "wxpay" && channel.Code != "wechat" {
-		return fmt.Errorf("only wxpay channels support cert refresh")
-	}
-
-	// 解析配置
-	var config payment.WxpayConfig
-	if err := json.Unmarshal([]byte(channel.Config), &config); err != nil {
-		return fmt.Errorf("failed to parse config: %w", err)
-	}
-
-	// 下载新证书
-	certs, err := s.DownloadCertificates(&config)
-	if err != nil {
-		return fmt.Errorf("failed to download certs: %w", err)
-	}
-
-	// 更新配置
 	for _, cert := range certs {
 		config.AddOrUpdateCert(cert)
 	}
 	config.RemoveExpiredCerts()
-
-	// 保存配置
-	configBytes, err := json.Marshal(config) // #nosec G117 -- server-side payment channel configuration must retain APIKey for authenticated certificate refresh
-	if err != nil {
-		return fmt.Errorf("failed to marshal config: %w", err)
+	if !config.HasValidCert() {
+		return "", errors.New("no usable platform certificate was returned")
 	}
-
-	if err := s.db.Model(&channel).Update("config", string(configBytes)).Error; err != nil {
-		return fmt.Errorf("failed to update config: %w", err)
-	}
-
-	kit.SugaredLogger.Infof("manually refreshed %d certs for channel %s", len(certs), channel.ID)
-	return nil
-}
-
-// GetChannelCertStatus 获取渠道证书状态
-func (s *PlatformCertService) GetChannelCertStatus(channelID string) ([]payment.CertStatus, error) {
-	channel, err := s.findChannel(channelID)
-	if err != nil {
-		return nil, err
-	}
-
-	if channel.Code != "wxpay" {
-		return nil, nil // 非微信支付渠道无证书状态
-	}
-
-	// 解析配置
-	var config payment.WxpayConfig
-	if err := json.Unmarshal([]byte(channel.Config), &config); err != nil {
-		return nil, fmt.Errorf("failed to parse config: %w", err)
-	}
-
-	return config.GetCertStatus(), nil
-}
-
-func (s *PlatformCertService) findChannel(channelID string) (models.PaymentChannel, error) {
-	var channel models.PaymentChannel
-	if err := s.db.Where("id = ?", channelID).First(&channel).Error; err != nil {
-		if !errors.Is(err, gorm.ErrRecordNotFound) {
-			return channel, fmt.Errorf("channel not found: %w", err)
-		}
-		if !s.db.Migrator().HasColumn(&models.PaymentChannel{}, "channel_id") {
-			return channel, fmt.Errorf("channel not found: %w", err)
-		}
-		if legacyErr := s.db.Where("channel_id = ?", channelID).First(&channel).Error; legacyErr != nil {
-			return channel, fmt.Errorf("channel not found: %w", legacyErr)
-		}
-	}
-	return channel, nil
+	return EncodePlatformCerts(config.PlatformCerts)
 }

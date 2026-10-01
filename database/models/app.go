@@ -85,6 +85,11 @@ type App struct {
 	// they are built, so it is set and replaced only through its own audited route.
 	CodeSignKey string `gorm:"not null;default:'';size:64;column:code_sign_key" json:"code_sign_key"`
 
+	// PayRefs is which merchant config of the owner each wallet uses, as a JSON object from wallet
+	// to merchant config ID; a wallet left out falls back to the owner's defaults. Changed only
+	// through the merchant config routes.
+	PayRefs string `gorm:"not null;default:'';size:128;column:pay_refs" json:"-"`
+
 	// 营销与扩展
 	MarketEnabled     bool `gorm:"default:true;column:market_enabled" json:"market_enabled"`
 	MarketAllowRefund bool `gorm:"default:false;column:market_allow_refund" json:"market_allow_refund"`

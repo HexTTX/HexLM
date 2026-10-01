@@ -139,7 +139,6 @@ func TestAppSchedulerLifecycleInventoryIncludesEveryDatabaseAndNetworkTask(t *te
 		"app_file_cleanup",
 		"login_log_retention",
 		"system_webhook_delivery",
-		"health_check",
 		"wxpay_platform_cert",
 	}, appSchedulerLifecycleNames())
 }

@@ -26,9 +26,6 @@ const batchTwoSurfaces = [
   'views/license/EndUserList.vue',
   'views/license/EnterpriseList.vue',
   'views/license/SessionMonitor.vue',
-  'views/market/PaymentChannel.vue',
-  'views/market/PaymentChannelAdd.vue',
-  'views/market/PaymentChannelEdit.vue',
 ]
 
 const batchThreeSurfaces = [
@@ -62,6 +59,9 @@ const batchFourSystemAuditSurfaces = [
   'views/system/SystemStatus.vue',
   'views/system/SystemSettings.vue',
   'views/system/SystemAccountManagement.vue',
+  'views/system/SystemMerchantConfigs.vue',
+  'views/system/SystemMerchantConfigForm.vue',
+  'views/system/SystemPayRefs.vue',
   'views/audit/OperationLog.vue',
   'views/audit/ScriptErrorLog.vue',
   'components/PausedPage.vue',
@@ -70,7 +70,6 @@ const batchFourSystemAuditSurfaces = [
 const mobileListCardSurfaces = [
   ['views/agent/AgentList.vue', 'agent-mobile-card'],
   ['views/cloud/CloudStorage.vue', 'cloud-storage-mobile-card'],
-  ['views/market/PaymentChannel.vue', 'payment-channel-mobile-card'],
   ['views/cloud/CloudFunctions.vue', 'cloud-function-card'],
 ]
 

@@ -4180,6 +4180,1500 @@
     },
     {
       "auth": true,
+      "desc": "列出当前会长的商户配置，签请求的密钥不返回",
+      "method": "GET",
+      "name": "获取收款配置",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "获取收款配置接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        }
+      ],
+      "path": "/api/v1/system/merchant-configs",
+      "request_payload_mode": "plain",
+      "response": "{\"items\":[{\"merchant_config_id\":\"mc4kQm2xTz\",\"name\":\"公司 A 微信\",\"pay_channel\":\"WeChat\",\"wallet\":\"WeChat\",\"merchant_id\":\"1900000001\",\"app_id\":\"wx1234567890abcdef\",\"verify_mode\":\"PlatformCert\",\"merchant_key_serial\":\"3775B6A45ACD588826D15E583A95F5DD\",\"channel_key_id\":\"\",\"channel_key\":\"\",\"merchant_key_set\":true,\"api_v3_key_set\":true,\"platform_certs\":[{\"serial_no\":\"5157F09EFDC096DE15EBE81A47057A72\",\"expire_at\":\"2031-04-01T00:00:00+08:00\"}],\"is_default\":true,\"status\":\"Enabled\",\"daily_cap_minor\":500000,\"test_status\":\"pass\",\"test_message\":\"\",\"tested_at\":\"2026-10-02T12:00:00+08:00\",\"used\":false,\"picked_by\":[{\"app_id\":\"Hex-5c25-e685\",\"name\":\"绘图工坊\"}],\"updated_at\":\"2026-10-02T12:00:00+08:00\"}],\"max_name_chars\":30}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "收款配置列表",
+          "fields": [
+            {
+              "desc": "收款配置 ID",
+              "help": "mc 开头，回调地址里也用它",
+              "name": "merchant_config_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "名称",
+              "help": "会长自己起的名字，列表靠它分辨几家主体",
+              "name": "name",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "渠道",
+              "help": "WeChat（微信直连）、Alipay（支付宝直连）或 Aggregator（云购聚合），建好不能改",
+              "name": "pay_channel",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "钱包",
+              "help": "WeChat 或 Alipay；直连随渠道，云购聚合建时选",
+              "name": "wallet",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "商户号",
+              "help": "建好不能改；退款、查单与对账都按它原路走",
+              "name": "merchant_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "AppID",
+              "help": "渠道分配的应用编号，云购聚合为空",
+              "name": "app_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "验签方式",
+              "help": "微信才有：PubKey 用微信支付公钥，PlatformCert 用平台证书；其余为空",
+              "name": "verify_mode",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "商户证书序列号",
+              "help": "微信才有，签请求时带上",
+              "name": "merchant_key_serial",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "微信支付公钥 ID",
+              "help": "PubKey 模式才有，以 PUB_KEY_ID_ 开头",
+              "name": "channel_key_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "验签公钥",
+              "help": "只返回公开的钥：微信支付公钥或支付宝公钥；平台证书与云购的密钥不返回",
+              "name": "channel_key",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "是否已录签名密钥",
+              "help": "商户私钥、应用私钥或云购支付密钥只加密保存、从不返回，这里只告诉是否已录",
+              "name": "merchant_key_set",
+              "required": true,
+              "type": "boolean"
+            },
+            {
+              "desc": "是否已录 APIv3 密钥",
+              "help": "微信才有；只加密保存、从不返回",
+              "name": "api_v3_key_set",
+              "required": true,
+              "type": "boolean"
+            },
+            {
+              "desc": "平台证书",
+              "fields": [
+                {
+                  "desc": "证书序列号",
+                  "help": "证书序列号。",
+                  "name": "serial_no",
+                  "required": true,
+                  "type": "string"
+                },
+                {
+                  "desc": "到期时间",
+                  "help": "到期时间。",
+                  "name": "expire_at",
+                  "required": true,
+                  "type": "string"
+                }
+              ],
+              "help": "PlatformCert 模式下服务端下载的证书，按序列号与到期时间列出",
+              "name": "platform_certs",
+              "required": true,
+              "type": "array"
+            },
+            {
+              "desc": "是否默认",
+              "help": "同一渠道、同一钱包至多一套默认；停用的不能是默认",
+              "name": "is_default",
+              "required": true,
+              "type": "boolean"
+            },
+            {
+              "desc": "状态",
+              "help": "Enabled 或 Disabled；停用的不再接新单，旧单照常退款、查单",
+              "name": "status",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "每日上限（分）",
+              "help": "这套配置一天最多收多少，null 即不限",
+              "name": "daily_cap_minor",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "测通结果",
+              "help": "untested、pass 或 fail",
+              "name": "test_status",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "测通失败原因",
+              "help": "测通失败时写明原因，其余为空",
+              "name": "test_message",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "测通时间",
+              "help": "最近一次测通的时刻，没测过为 null",
+              "name": "tested_at",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "是否收过款",
+              "help": "收过款或被线挑着的配置只能停用，不能删",
+              "name": "used",
+              "required": true,
+              "type": "boolean"
+            },
+            {
+              "desc": "挑着它的线",
+              "fields": [
+                {
+                  "desc": "软件线 ID",
+                  "help": "软件线 ID。",
+                  "name": "app_id",
+                  "required": true,
+                  "type": "string"
+                },
+                {
+                  "desc": "软件线名称",
+                  "help": "软件线名称。",
+                  "name": "name",
+                  "required": true,
+                  "type": "string"
+                }
+              ],
+              "help": "哪些软件线给这种钱包挑了这套配置",
+              "name": "picked_by",
+              "required": true,
+              "type": "array"
+            },
+            {
+              "desc": "更新时间",
+              "help": "更新时间。",
+              "name": "updated_at",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "help": "按钱包排，直连在前、聚合在后",
+          "name": "items",
+          "required": true,
+          "type": "array"
+        },
+        {
+          "desc": "名称最多几个字",
+          "help": "名称最多几个字。",
+          "name": "max_name_chars",
+          "required": true,
+          "type": "number"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "为当前会长新建一套商户配置，保存后自动测通一次；测不通不拦保存",
+      "method": "POST",
+      "name": "新建收款配置",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "新建收款配置接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "名称，最多 30 个字",
+          "help": "新建收款配置接口中的请求字段：名称，最多 30 个字。",
+          "location": "body",
+          "name": "name",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "渠道：WeChat、Alipay 或 Aggregator，建好不能改",
+          "help": "新建收款配置接口中的请求字段：渠道：WeChat、Alipay 或 Aggregator，建好不能改。",
+          "location": "body",
+          "name": "pay_channel",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "云购聚合必填，WeChat 或 Alipay；直连随渠道",
+          "help": "新建收款配置接口中的请求字段：云购聚合必填，WeChat 或 Alipay；直连随渠道。",
+          "location": "body",
+          "name": "wallet",
+          "required": false,
+          "requirement": "conditional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "商户号；支付宝填 2088 开头的 PID",
+          "help": "新建收款配置接口中的请求字段：商户号；支付宝填 2088 开头的 PID。",
+          "location": "body",
+          "name": "merchant_id",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "微信与支付宝必填，云购聚合不填",
+          "help": "新建收款配置接口中的请求字段：微信与支付宝必填，云购聚合不填。",
+          "location": "body",
+          "name": "app_id",
+          "required": false,
+          "requirement": "conditional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "签请求的密钥：微信商户私钥、支付宝应用私钥（PEM）或云购支付密钥",
+          "help": "新建收款配置接口中的请求字段：签请求的密钥：微信商户私钥、支付宝应用私钥（PEM）或云购支付密钥。",
+          "location": "body",
+          "name": "merchant_key",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "微信必填：商户证书序列号",
+          "help": "新建收款配置接口中的请求字段：微信必填：商户证书序列号。",
+          "location": "body",
+          "name": "merchant_key_serial",
+          "required": false,
+          "requirement": "conditional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "微信必填：32 位 APIv3 密钥",
+          "help": "新建收款配置接口中的请求字段：微信必填：32 位 APIv3 密钥。",
+          "location": "body",
+          "name": "api_v3_key",
+          "required": false,
+          "requirement": "conditional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "微信必填：PubKey 或 PlatformCert；PlatformCert 保存时下载平台证书，下载不成存不下",
+          "help": "新建收款配置接口中的请求字段：微信必填：PubKey 或 PlatformCert；PlatformCert 保存时下载平台证书，下载不成存不下。",
+          "location": "body",
+          "name": "verify_mode",
+          "required": false,
+          "requirement": "conditional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "PubKey 模式必填：微信支付公钥 ID",
+          "help": "新建收款配置接口中的请求字段：PubKey 模式必填：微信支付公钥 ID。",
+          "location": "body",
+          "name": "channel_key_id",
+          "required": false,
+          "requirement": "conditional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "PubKey 模式填微信支付公钥，支付宝填支付宝公钥（PEM）",
+          "help": "新建收款配置接口中的请求字段：PubKey 模式填微信支付公钥，支付宝填支付宝公钥（PEM）。",
+          "location": "body",
+          "name": "channel_key",
+          "required": false,
+          "requirement": "conditional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "每日上限（分），null 即不限",
+          "help": "新建收款配置接口中的请求字段：每日上限（分），null 即不限。",
+          "location": "body",
+          "name": "daily_cap_minor",
+          "required": false,
+          "requirement": "optional",
+          "schema": "number",
+          "type": "number"
+        },
+        {
+          "desc": "设为同渠道同钱包的默认，会取消原来那套的默认",
+          "help": "新建收款配置接口中的请求字段：设为同渠道同钱包的默认，会取消原来那套的默认。",
+          "location": "body",
+          "name": "is_default",
+          "required": false,
+          "requirement": "optional",
+          "schema": "boolean",
+          "type": "boolean"
+        },
+        {
+          "desc": "是否启用；停用的不能设为默认",
+          "help": "新建收款配置接口中的请求字段：是否启用；停用的不能设为默认。",
+          "location": "body",
+          "name": "enabled",
+          "required": true,
+          "requirement": "required",
+          "schema": "boolean",
+          "type": "boolean"
+        }
+      ],
+      "path": "/api/v1/system/merchant-configs",
+      "request_payload_mode": "plain",
+      "response": "{\"merchant_config_id\":\"mc4kQm2xTz\",\"name\":\"公司 A 微信\",\"pay_channel\":\"WeChat\",\"wallet\":\"WeChat\",\"merchant_id\":\"1900000001\",\"app_id\":\"wx1234567890abcdef\",\"verify_mode\":\"PlatformCert\",\"merchant_key_serial\":\"3775B6A45ACD588826D15E583A95F5DD\",\"channel_key_id\":\"\",\"channel_key\":\"\",\"merchant_key_set\":true,\"api_v3_key_set\":true,\"platform_certs\":[{\"serial_no\":\"5157F09EFDC096DE15EBE81A47057A72\",\"expire_at\":\"2031-04-01T00:00:00+08:00\"}],\"is_default\":true,\"status\":\"Enabled\",\"daily_cap_minor\":500000,\"test_status\":\"pass\",\"test_message\":\"\",\"tested_at\":\"2026-10-02T12:00:00+08:00\",\"used\":false,\"picked_by\":[{\"app_id\":\"Hex-5c25-e685\",\"name\":\"绘图工坊\"}],\"updated_at\":\"2026-10-02T12:00:00+08:00\"}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "收款配置 ID",
+          "help": "mc 开头，回调地址里也用它",
+          "name": "merchant_config_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "名称",
+          "help": "会长自己起的名字，列表靠它分辨几家主体",
+          "name": "name",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "渠道",
+          "help": "WeChat（微信直连）、Alipay（支付宝直连）或 Aggregator（云购聚合），建好不能改",
+          "name": "pay_channel",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "钱包",
+          "help": "WeChat 或 Alipay；直连随渠道，云购聚合建时选",
+          "name": "wallet",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "商户号",
+          "help": "建好不能改；退款、查单与对账都按它原路走",
+          "name": "merchant_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "AppID",
+          "help": "渠道分配的应用编号，云购聚合为空",
+          "name": "app_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "验签方式",
+          "help": "微信才有：PubKey 用微信支付公钥，PlatformCert 用平台证书；其余为空",
+          "name": "verify_mode",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "商户证书序列号",
+          "help": "微信才有，签请求时带上",
+          "name": "merchant_key_serial",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "微信支付公钥 ID",
+          "help": "PubKey 模式才有，以 PUB_KEY_ID_ 开头",
+          "name": "channel_key_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "验签公钥",
+          "help": "只返回公开的钥：微信支付公钥或支付宝公钥；平台证书与云购的密钥不返回",
+          "name": "channel_key",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "是否已录签名密钥",
+          "help": "商户私钥、应用私钥或云购支付密钥只加密保存、从不返回，这里只告诉是否已录",
+          "name": "merchant_key_set",
+          "required": true,
+          "type": "boolean"
+        },
+        {
+          "desc": "是否已录 APIv3 密钥",
+          "help": "微信才有；只加密保存、从不返回",
+          "name": "api_v3_key_set",
+          "required": true,
+          "type": "boolean"
+        },
+        {
+          "desc": "平台证书",
+          "fields": [
+            {
+              "desc": "证书序列号",
+              "help": "证书序列号。",
+              "name": "serial_no",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "到期时间",
+              "help": "到期时间。",
+              "name": "expire_at",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "help": "PlatformCert 模式下服务端下载的证书，按序列号与到期时间列出",
+          "name": "platform_certs",
+          "required": true,
+          "type": "array"
+        },
+        {
+          "desc": "是否默认",
+          "help": "同一渠道、同一钱包至多一套默认；停用的不能是默认",
+          "name": "is_default",
+          "required": true,
+          "type": "boolean"
+        },
+        {
+          "desc": "状态",
+          "help": "Enabled 或 Disabled；停用的不再接新单，旧单照常退款、查单",
+          "name": "status",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "每日上限（分）",
+          "help": "这套配置一天最多收多少，null 即不限",
+          "name": "daily_cap_minor",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "测通结果",
+          "help": "untested、pass 或 fail",
+          "name": "test_status",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "测通失败原因",
+          "help": "测通失败时写明原因，其余为空",
+          "name": "test_message",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "测通时间",
+          "help": "最近一次测通的时刻，没测过为 null",
+          "name": "tested_at",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "是否收过款",
+          "help": "收过款或被线挑着的配置只能停用，不能删",
+          "name": "used",
+          "required": true,
+          "type": "boolean"
+        },
+        {
+          "desc": "挑着它的线",
+          "fields": [
+            {
+              "desc": "软件线 ID",
+              "help": "软件线 ID。",
+              "name": "app_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "软件线名称",
+              "help": "软件线名称。",
+              "name": "name",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "help": "哪些软件线给这种钱包挑了这套配置",
+          "name": "picked_by",
+          "required": true,
+          "type": "array"
+        },
+        {
+          "desc": "更新时间",
+          "help": "更新时间。",
+          "name": "updated_at",
+          "required": true,
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "改名称、密钥、验签方式、每日上限、默认与启停；渠道、钱包、商户号与 AppID 不能改，换了密钥会再测通一次",
+      "method": "PUT",
+      "name": "修改收款配置",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "修改收款配置接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "收款配置 ID",
+          "help": "修改收款配置接口中的请求字段：收款配置 ID。",
+          "location": "path",
+          "name": "id",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "path"
+        },
+        {
+          "desc": "名称，最多 30 个字",
+          "help": "修改收款配置接口中的请求字段：名称，最多 30 个字。",
+          "location": "body",
+          "name": "name",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "要更换的签名密钥，不传或留空即保留原值",
+          "help": "修改收款配置接口中的请求字段：要更换的签名密钥，不传或留空即保留原值。",
+          "location": "body",
+          "name": "merchant_key",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "微信必填：商户证书序列号",
+          "help": "修改收款配置接口中的请求字段：微信必填：商户证书序列号。",
+          "location": "body",
+          "name": "merchant_key_serial",
+          "required": false,
+          "requirement": "conditional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "要更换的 APIv3 密钥，不传或留空即保留原值",
+          "help": "修改收款配置接口中的请求字段：要更换的 APIv3 密钥，不传或留空即保留原值。",
+          "location": "body",
+          "name": "api_v3_key",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "微信必填：PubKey 或 PlatformCert；PlatformCert 保存时下载平台证书，下载不成存不下",
+          "help": "修改收款配置接口中的请求字段：微信必填：PubKey 或 PlatformCert；PlatformCert 保存时下载平台证书，下载不成存不下。",
+          "location": "body",
+          "name": "verify_mode",
+          "required": false,
+          "requirement": "conditional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "PubKey 模式必填：微信支付公钥 ID",
+          "help": "修改收款配置接口中的请求字段：PubKey 模式必填：微信支付公钥 ID。",
+          "location": "body",
+          "name": "channel_key_id",
+          "required": false,
+          "requirement": "conditional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "PubKey 模式填微信支付公钥，支付宝填支付宝公钥（PEM）",
+          "help": "修改收款配置接口中的请求字段：PubKey 模式填微信支付公钥，支付宝填支付宝公钥（PEM）。",
+          "location": "body",
+          "name": "channel_key",
+          "required": false,
+          "requirement": "conditional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "每日上限（分），null 即不限",
+          "help": "修改收款配置接口中的请求字段：每日上限（分），null 即不限。",
+          "location": "body",
+          "name": "daily_cap_minor",
+          "required": false,
+          "requirement": "optional",
+          "schema": "number",
+          "type": "number"
+        },
+        {
+          "desc": "设为同渠道同钱包的默认，会取消原来那套的默认",
+          "help": "修改收款配置接口中的请求字段：设为同渠道同钱包的默认，会取消原来那套的默认。",
+          "location": "body",
+          "name": "is_default",
+          "required": false,
+          "requirement": "optional",
+          "schema": "boolean",
+          "type": "boolean"
+        },
+        {
+          "desc": "是否启用；停用的不能设为默认",
+          "help": "修改收款配置接口中的请求字段：是否启用；停用的不能设为默认。",
+          "location": "body",
+          "name": "enabled",
+          "required": true,
+          "requirement": "required",
+          "schema": "boolean",
+          "type": "boolean"
+        }
+      ],
+      "path": "/api/v1/system/merchant-configs/:id",
+      "request_payload_mode": "plain",
+      "response": "{\"merchant_config_id\":\"mc4kQm2xTz\",\"name\":\"公司 A 微信\",\"pay_channel\":\"WeChat\",\"wallet\":\"WeChat\",\"merchant_id\":\"1900000001\",\"app_id\":\"wx1234567890abcdef\",\"verify_mode\":\"PlatformCert\",\"merchant_key_serial\":\"3775B6A45ACD588826D15E583A95F5DD\",\"channel_key_id\":\"\",\"channel_key\":\"\",\"merchant_key_set\":true,\"api_v3_key_set\":true,\"platform_certs\":[{\"serial_no\":\"5157F09EFDC096DE15EBE81A47057A72\",\"expire_at\":\"2031-04-01T00:00:00+08:00\"}],\"is_default\":true,\"status\":\"Enabled\",\"daily_cap_minor\":500000,\"test_status\":\"pass\",\"test_message\":\"\",\"tested_at\":\"2026-10-02T12:00:00+08:00\",\"used\":false,\"picked_by\":[{\"app_id\":\"Hex-5c25-e685\",\"name\":\"绘图工坊\"}],\"updated_at\":\"2026-10-02T12:00:00+08:00\"}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "收款配置 ID",
+          "help": "mc 开头，回调地址里也用它",
+          "name": "merchant_config_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "名称",
+          "help": "会长自己起的名字，列表靠它分辨几家主体",
+          "name": "name",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "渠道",
+          "help": "WeChat（微信直连）、Alipay（支付宝直连）或 Aggregator（云购聚合），建好不能改",
+          "name": "pay_channel",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "钱包",
+          "help": "WeChat 或 Alipay；直连随渠道，云购聚合建时选",
+          "name": "wallet",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "商户号",
+          "help": "建好不能改；退款、查单与对账都按它原路走",
+          "name": "merchant_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "AppID",
+          "help": "渠道分配的应用编号，云购聚合为空",
+          "name": "app_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "验签方式",
+          "help": "微信才有：PubKey 用微信支付公钥，PlatformCert 用平台证书；其余为空",
+          "name": "verify_mode",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "商户证书序列号",
+          "help": "微信才有，签请求时带上",
+          "name": "merchant_key_serial",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "微信支付公钥 ID",
+          "help": "PubKey 模式才有，以 PUB_KEY_ID_ 开头",
+          "name": "channel_key_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "验签公钥",
+          "help": "只返回公开的钥：微信支付公钥或支付宝公钥；平台证书与云购的密钥不返回",
+          "name": "channel_key",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "是否已录签名密钥",
+          "help": "商户私钥、应用私钥或云购支付密钥只加密保存、从不返回，这里只告诉是否已录",
+          "name": "merchant_key_set",
+          "required": true,
+          "type": "boolean"
+        },
+        {
+          "desc": "是否已录 APIv3 密钥",
+          "help": "微信才有；只加密保存、从不返回",
+          "name": "api_v3_key_set",
+          "required": true,
+          "type": "boolean"
+        },
+        {
+          "desc": "平台证书",
+          "fields": [
+            {
+              "desc": "证书序列号",
+              "help": "证书序列号。",
+              "name": "serial_no",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "到期时间",
+              "help": "到期时间。",
+              "name": "expire_at",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "help": "PlatformCert 模式下服务端下载的证书，按序列号与到期时间列出",
+          "name": "platform_certs",
+          "required": true,
+          "type": "array"
+        },
+        {
+          "desc": "是否默认",
+          "help": "同一渠道、同一钱包至多一套默认；停用的不能是默认",
+          "name": "is_default",
+          "required": true,
+          "type": "boolean"
+        },
+        {
+          "desc": "状态",
+          "help": "Enabled 或 Disabled；停用的不再接新单，旧单照常退款、查单",
+          "name": "status",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "每日上限（分）",
+          "help": "这套配置一天最多收多少，null 即不限",
+          "name": "daily_cap_minor",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "测通结果",
+          "help": "untested、pass 或 fail",
+          "name": "test_status",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "测通失败原因",
+          "help": "测通失败时写明原因，其余为空",
+          "name": "test_message",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "测通时间",
+          "help": "最近一次测通的时刻，没测过为 null",
+          "name": "tested_at",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "是否收过款",
+          "help": "收过款或被线挑着的配置只能停用，不能删",
+          "name": "used",
+          "required": true,
+          "type": "boolean"
+        },
+        {
+          "desc": "挑着它的线",
+          "fields": [
+            {
+              "desc": "软件线 ID",
+              "help": "软件线 ID。",
+              "name": "app_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "软件线名称",
+              "help": "软件线名称。",
+              "name": "name",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "help": "哪些软件线给这种钱包挑了这套配置",
+          "name": "picked_by",
+          "required": true,
+          "type": "array"
+        },
+        {
+          "desc": "更新时间",
+          "help": "更新时间。",
+          "name": "updated_at",
+          "required": true,
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "删除一套没收过款、也没被线挑着的配置；否则回 409，只能停用",
+      "method": "DELETE",
+      "name": "删除收款配置",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "删除收款配置接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "收款配置 ID",
+          "help": "删除收款配置接口中的请求字段：收款配置 ID。",
+          "location": "path",
+          "name": "id",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "path"
+        }
+      ],
+      "path": "/api/v1/system/merchant-configs/:id",
+      "request_payload_mode": "plain",
+      "response": "{\"message\":\"已删除\"}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "结果说明",
+          "help": "结果说明。",
+          "name": "message",
+          "required": true,
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "用这套密钥向渠道查一笔不存在的单，渠道答查无此单且应答验签通过就算通；不产生交易，测不通也回 200",
+      "method": "POST",
+      "name": "测通收款配置",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "测通收款配置接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "收款配置 ID",
+          "help": "测通收款配置接口中的请求字段：收款配置 ID。",
+          "location": "path",
+          "name": "id",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "path"
+        }
+      ],
+      "path": "/api/v1/system/merchant-configs/:id/test",
+      "request_payload_mode": "plain",
+      "response": "{\"merchant_config_id\":\"mc4kQm2xTz\",\"name\":\"公司 A 微信\",\"pay_channel\":\"WeChat\",\"wallet\":\"WeChat\",\"merchant_id\":\"1900000001\",\"app_id\":\"wx1234567890abcdef\",\"verify_mode\":\"PlatformCert\",\"merchant_key_serial\":\"3775B6A45ACD588826D15E583A95F5DD\",\"channel_key_id\":\"\",\"channel_key\":\"\",\"merchant_key_set\":true,\"api_v3_key_set\":true,\"platform_certs\":[{\"serial_no\":\"5157F09EFDC096DE15EBE81A47057A72\",\"expire_at\":\"2031-04-01T00:00:00+08:00\"}],\"is_default\":true,\"status\":\"Enabled\",\"daily_cap_minor\":500000,\"test_status\":\"pass\",\"test_message\":\"\",\"tested_at\":\"2026-10-02T12:00:00+08:00\",\"used\":false,\"picked_by\":[{\"app_id\":\"Hex-5c25-e685\",\"name\":\"绘图工坊\"}],\"updated_at\":\"2026-10-02T12:00:00+08:00\"}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "收款配置 ID",
+          "help": "mc 开头，回调地址里也用它",
+          "name": "merchant_config_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "名称",
+          "help": "会长自己起的名字，列表靠它分辨几家主体",
+          "name": "name",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "渠道",
+          "help": "WeChat（微信直连）、Alipay（支付宝直连）或 Aggregator（云购聚合），建好不能改",
+          "name": "pay_channel",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "钱包",
+          "help": "WeChat 或 Alipay；直连随渠道，云购聚合建时选",
+          "name": "wallet",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "商户号",
+          "help": "建好不能改；退款、查单与对账都按它原路走",
+          "name": "merchant_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "AppID",
+          "help": "渠道分配的应用编号，云购聚合为空",
+          "name": "app_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "验签方式",
+          "help": "微信才有：PubKey 用微信支付公钥，PlatformCert 用平台证书；其余为空",
+          "name": "verify_mode",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "商户证书序列号",
+          "help": "微信才有，签请求时带上",
+          "name": "merchant_key_serial",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "微信支付公钥 ID",
+          "help": "PubKey 模式才有，以 PUB_KEY_ID_ 开头",
+          "name": "channel_key_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "验签公钥",
+          "help": "只返回公开的钥：微信支付公钥或支付宝公钥；平台证书与云购的密钥不返回",
+          "name": "channel_key",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "是否已录签名密钥",
+          "help": "商户私钥、应用私钥或云购支付密钥只加密保存、从不返回，这里只告诉是否已录",
+          "name": "merchant_key_set",
+          "required": true,
+          "type": "boolean"
+        },
+        {
+          "desc": "是否已录 APIv3 密钥",
+          "help": "微信才有；只加密保存、从不返回",
+          "name": "api_v3_key_set",
+          "required": true,
+          "type": "boolean"
+        },
+        {
+          "desc": "平台证书",
+          "fields": [
+            {
+              "desc": "证书序列号",
+              "help": "证书序列号。",
+              "name": "serial_no",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "到期时间",
+              "help": "到期时间。",
+              "name": "expire_at",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "help": "PlatformCert 模式下服务端下载的证书，按序列号与到期时间列出",
+          "name": "platform_certs",
+          "required": true,
+          "type": "array"
+        },
+        {
+          "desc": "是否默认",
+          "help": "同一渠道、同一钱包至多一套默认；停用的不能是默认",
+          "name": "is_default",
+          "required": true,
+          "type": "boolean"
+        },
+        {
+          "desc": "状态",
+          "help": "Enabled 或 Disabled；停用的不再接新单，旧单照常退款、查单",
+          "name": "status",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "每日上限（分）",
+          "help": "这套配置一天最多收多少，null 即不限",
+          "name": "daily_cap_minor",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "测通结果",
+          "help": "untested、pass 或 fail",
+          "name": "test_status",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "测通失败原因",
+          "help": "测通失败时写明原因，其余为空",
+          "name": "test_message",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "测通时间",
+          "help": "最近一次测通的时刻，没测过为 null",
+          "name": "tested_at",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "是否收过款",
+          "help": "收过款或被线挑着的配置只能停用，不能删",
+          "name": "used",
+          "required": true,
+          "type": "boolean"
+        },
+        {
+          "desc": "挑着它的线",
+          "fields": [
+            {
+              "desc": "软件线 ID",
+              "help": "软件线 ID。",
+              "name": "app_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "软件线名称",
+              "help": "软件线名称。",
+              "name": "name",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "help": "哪些软件线给这种钱包挑了这套配置",
+          "name": "picked_by",
+          "required": true,
+          "type": "array"
+        },
+        {
+          "desc": "更新时间",
+          "help": "更新时间。",
+          "name": "updated_at",
+          "required": true,
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "列出当前会长的软件线，每种钱包挑了哪套配置、此刻实际用哪套",
+      "method": "GET",
+      "name": "获取各线挑用",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "获取各线挑用接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        }
+      ],
+      "path": "/api/v1/system/pay-refs",
+      "request_payload_mode": "plain",
+      "response": "{\"items\":[{\"app_id\":\"Hex-5c25-e685\",\"name\":\"绘图工坊\",\"wallets\":{\"WeChat\":{\"picked_id\":\"mc4kQm2xTz\",\"picked_name\":\"公司 A 微信\",\"picked_disabled\":false,\"effective_id\":\"mc4kQm2xTz\",\"effective_name\":\"公司 A 微信\",\"fallback\":false},\"Alipay\":{\"picked_id\":\"\",\"picked_name\":\"\",\"picked_disabled\":false,\"effective_id\":\"\",\"effective_name\":\"\",\"fallback\":false}}}]}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "软件线列表",
+          "fields": [
+            {
+              "desc": "软件线 ID",
+              "help": "软件线 ID。",
+              "name": "app_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "软件线名称",
+              "help": "软件线名称。",
+              "name": "name",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "各钱包的挑用",
+              "fields": [
+                {
+                  "desc": "微信",
+                  "fields": [
+                    {
+                      "desc": "挑的配置 ID",
+                      "help": "空即按默认",
+                      "name": "picked_id",
+                      "required": true,
+                      "type": "string"
+                    },
+                    {
+                      "desc": "挑的配置名称",
+                      "help": "挑的配置名称。",
+                      "name": "picked_name",
+                      "required": true,
+                      "type": "string"
+                    },
+                    {
+                      "desc": "挑的配置是否已停用",
+                      "help": "已停用就按默认回落",
+                      "name": "picked_disabled",
+                      "required": true,
+                      "type": "boolean"
+                    },
+                    {
+                      "desc": "此刻实际用的配置 ID",
+                      "help": "挑的那套在用就是它，否则直连默认，再否则聚合默认；都没有为空，这种钱包收不了",
+                      "name": "effective_id",
+                      "required": true,
+                      "type": "string"
+                    },
+                    {
+                      "desc": "此刻实际用的配置名称",
+                      "help": "此刻实际用的配置名称。",
+                      "name": "effective_name",
+                      "required": true,
+                      "type": "string"
+                    },
+                    {
+                      "desc": "是否在回落",
+                      "help": "挑了配置却没在用它时为 true",
+                      "name": "fallback",
+                      "required": true,
+                      "type": "boolean"
+                    }
+                  ],
+                  "help": "微信。",
+                  "name": "WeChat",
+                  "required": true,
+                  "type": "object"
+                },
+                {
+                  "desc": "支付宝",
+                  "fields": [
+                    {
+                      "desc": "挑的配置 ID",
+                      "help": "空即按默认",
+                      "name": "picked_id",
+                      "required": true,
+                      "type": "string"
+                    },
+                    {
+                      "desc": "挑的配置名称",
+                      "help": "挑的配置名称。",
+                      "name": "picked_name",
+                      "required": true,
+                      "type": "string"
+                    },
+                    {
+                      "desc": "挑的配置是否已停用",
+                      "help": "已停用就按默认回落",
+                      "name": "picked_disabled",
+                      "required": true,
+                      "type": "boolean"
+                    },
+                    {
+                      "desc": "此刻实际用的配置 ID",
+                      "help": "挑的那套在用就是它，否则直连默认，再否则聚合默认；都没有为空，这种钱包收不了",
+                      "name": "effective_id",
+                      "required": true,
+                      "type": "string"
+                    },
+                    {
+                      "desc": "此刻实际用的配置名称",
+                      "help": "此刻实际用的配置名称。",
+                      "name": "effective_name",
+                      "required": true,
+                      "type": "string"
+                    },
+                    {
+                      "desc": "是否在回落",
+                      "help": "挑了配置却没在用它时为 true",
+                      "name": "fallback",
+                      "required": true,
+                      "type": "boolean"
+                    }
+                  ],
+                  "help": "支付宝。",
+                  "name": "Alipay",
+                  "required": true,
+                  "type": "object"
+                }
+              ],
+              "help": "按钱包列出挑的配置与此刻实际用的配置",
+              "name": "wallets",
+              "required": true,
+              "type": "object"
+            }
+          ],
+          "help": "软件线列表。",
+          "name": "items",
+          "required": true,
+          "type": "array"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "给一条线的一种钱包挑一套正在启用的配置，留空即按默认",
+      "method": "PUT",
+      "name": "修改各线挑用",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "修改各线挑用接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "软件线 ID",
+          "help": "修改各线挑用接口中的请求字段：软件线 ID。",
+          "location": "path",
+          "name": "sid",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "path"
+        },
+        {
+          "desc": "钱包：WeChat 或 Alipay",
+          "help": "修改各线挑用接口中的请求字段：钱包：WeChat 或 Alipay。",
+          "location": "body",
+          "name": "wallet",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "挑的配置 ID，空字符串即按默认",
+          "help": "修改各线挑用接口中的请求字段：挑的配置 ID，空字符串即按默认。",
+          "location": "body",
+          "name": "merchant_config_id",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        }
+      ],
+      "path": "/api/v1/system/pay-refs/:sid",
+      "request_payload_mode": "plain",
+      "response": "{\"app_id\":\"Hex-5c25-e685\",\"name\":\"绘图工坊\",\"wallets\":{\"WeChat\":{\"picked_id\":\"mc4kQm2xTz\",\"picked_name\":\"公司 A 微信\",\"picked_disabled\":false,\"effective_id\":\"mc4kQm2xTz\",\"effective_name\":\"公司 A 微信\",\"fallback\":false},\"Alipay\":{\"picked_id\":\"\",\"picked_name\":\"\",\"picked_disabled\":false,\"effective_id\":\"\",\"effective_name\":\"\",\"fallback\":false}}}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "软件线 ID",
+          "help": "软件线 ID。",
+          "name": "app_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "软件线名称",
+          "help": "软件线名称。",
+          "name": "name",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "各钱包的挑用",
+          "fields": [
+            {
+              "desc": "微信",
+              "fields": [
+                {
+                  "desc": "挑的配置 ID",
+                  "help": "空即按默认",
+                  "name": "picked_id",
+                  "required": true,
+                  "type": "string"
+                },
+                {
+                  "desc": "挑的配置名称",
+                  "help": "挑的配置名称。",
+                  "name": "picked_name",
+                  "required": true,
+                  "type": "string"
+                },
+                {
+                  "desc": "挑的配置是否已停用",
+                  "help": "已停用就按默认回落",
+                  "name": "picked_disabled",
+                  "required": true,
+                  "type": "boolean"
+                },
+                {
+                  "desc": "此刻实际用的配置 ID",
+                  "help": "挑的那套在用就是它，否则直连默认，再否则聚合默认；都没有为空，这种钱包收不了",
+                  "name": "effective_id",
+                  "required": true,
+                  "type": "string"
+                },
+                {
+                  "desc": "此刻实际用的配置名称",
+                  "help": "此刻实际用的配置名称。",
+                  "name": "effective_name",
+                  "required": true,
+                  "type": "string"
+                },
+                {
+                  "desc": "是否在回落",
+                  "help": "挑了配置却没在用它时为 true",
+                  "name": "fallback",
+                  "required": true,
+                  "type": "boolean"
+                }
+              ],
+              "help": "微信。",
+              "name": "WeChat",
+              "required": true,
+              "type": "object"
+            },
+            {
+              "desc": "支付宝",
+              "fields": [
+                {
+                  "desc": "挑的配置 ID",
+                  "help": "空即按默认",
+                  "name": "picked_id",
+                  "required": true,
+                  "type": "string"
+                },
+                {
+                  "desc": "挑的配置名称",
+                  "help": "挑的配置名称。",
+                  "name": "picked_name",
+                  "required": true,
+                  "type": "string"
+                },
+                {
+                  "desc": "挑的配置是否已停用",
+                  "help": "已停用就按默认回落",
+                  "name": "picked_disabled",
+                  "required": true,
+                  "type": "boolean"
+                },
+                {
+                  "desc": "此刻实际用的配置 ID",
+                  "help": "挑的那套在用就是它，否则直连默认，再否则聚合默认；都没有为空，这种钱包收不了",
+                  "name": "effective_id",
+                  "required": true,
+                  "type": "string"
+                },
+                {
+                  "desc": "此刻实际用的配置名称",
+                  "help": "此刻实际用的配置名称。",
+                  "name": "effective_name",
+                  "required": true,
+                  "type": "string"
+                },
+                {
+                  "desc": "是否在回落",
+                  "help": "挑了配置却没在用它时为 true",
+                  "name": "fallback",
+                  "required": true,
+                  "type": "boolean"
+                }
+              ],
+              "help": "支付宝。",
+              "name": "Alipay",
+              "required": true,
+              "type": "object"
+            }
+          ],
+          "help": "按钱包列出挑的配置与此刻实际用的配置",
+          "name": "wallets",
+          "required": true,
+          "type": "object"
+        }
+      ]
+    },
+    {
+      "auth": true,
       "desc": "列出当前会长名下账号注册与找回口令的要码记录，号码只返回打码值",
       "method": "GET",
       "name": "获取发码记录",

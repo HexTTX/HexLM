@@ -40,10 +40,6 @@ func AdminRoutePermission(method, path string) (string, bool) {
 	if path == "/api/v1/openapi.yaml" {
 		return "admin:docs:read", method == http.MethodGet
 	}
-	if path == "/api/v1/payment/channels/health-check" {
-		return "payment:health:check", method == http.MethodPost
-	}
-
 	// Internal diagnostics get a separate permission boundary from business data.
 	if path == "/api/v1/system/debug" || path == "/api/v1/system/debug-mode" {
 		return "system:diagnostic", method == http.MethodGet
@@ -65,7 +61,6 @@ func AdminRoutePermission(method, path string) (string, bool) {
 		{"/api/v1/agents", models.PermissionAgentView, models.PermissionAgentUpdate},
 		{"/api/v1/sessions", "session:view", "session:update"},
 		{"/api/v1/logs", models.PermissionAuditView, models.PermissionAuditView},
-		{"/api/v1/payment/channels", "payment:view", "payment:update"},
 		{"/api/v1/cloud/functions", "cloud:function:view", "cloud:function:update"},
 		{"/api/v1/cloud/vars", "cloud:var:view", "cloud:var:update"},
 		{"/api/v1/cloud/links", "cloud:link:view", "cloud:link:update"},
@@ -73,6 +68,9 @@ func AdminRoutePermission(method, path string) (string, bool) {
 		{"/api/v1/cloud/pushes", "cloud:push:view", "cloud:push:update"},
 		{"/api/v1/cloud/scene-texts", "cloud:push:view", "cloud:push:update"},
 		{"/api/v1/cloud/storage", "cloud:storage:view", "cloud:storage:update"},
+		// Merchant configs sit under /system with the other owner credentials but keep the payment permissions.
+		{"/api/v1/system/merchant-configs", "payment:view", "payment:update"},
+		{"/api/v1/system/pay-refs", "payment:view", "payment:update"},
 		{"/api/v1/system", models.PermissionSystemView, models.PermissionSystemUpdate},
 	}
 	for _, segment := range segments {
