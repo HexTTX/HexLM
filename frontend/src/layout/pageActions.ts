@@ -33,6 +33,11 @@ export const compactTabsListClass = 'hexlm-compact-tabs-list grid h-9 w-full gri
 export const compactTabsTriggerClass = `${pageTabsTriggerClass} h-full py-0`;
 
 export function pageTabsListClass(itemCount: number): string {
+  if (itemCount > 5) {
+    // Six tabs are too narrow as columns below lg; they scroll sideways there instead, laid out from
+    // the left so the first tab stays reachable.
+    return 'flex h-10 w-full justify-start overflow-x-auto overflow-y-hidden border p-[3px] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden lg:grid lg:grid-cols-6 lg:overflow-visible xl:inline-flex xl:w-auto xl:min-w-max xl:justify-center';
+  }
   const columnCount = Math.min(Math.max(itemCount, 2), 5);
   return [
     'grid h-10 w-full border p-[3px] sm:max-xl:grid sm:max-xl:w-full xl:inline-flex xl:w-auto xl:min-w-max',

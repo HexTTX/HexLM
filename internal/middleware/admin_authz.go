@@ -71,6 +71,7 @@ func AdminRoutePermission(method, path string) (string, bool) {
 		{"/api/v1/cloud/functions", "cloud:function:view", "cloud:function:update"},
 		{"/api/v1/cloud/vars", "cloud:var:view", "cloud:var:update"},
 		{"/api/v1/cloud/links", "cloud:link:view", "cloud:link:update"},
+		{"/api/v1/cloud/telemetry", "cloud:telemetry:view", "cloud:telemetry:view"},
 		{"/api/v1/cloud/pushes", "cloud:push:view", "cloud:push:update"},
 		{"/api/v1/cloud/scene-texts", "cloud:push:view", "cloud:push:update"},
 		{"/api/v1/cloud/storage", "cloud:storage:view", "cloud:storage:update"},

@@ -197,7 +197,7 @@ const suffixClass = 'pointer-events-none absolute inset-y-0 right-3 flex items-c
                     </div>
                 </div>
                 <p class="text-[10px] text-muted-foreground leading-relaxed">
-                    开启后可使用云配置、云函数、云推送、云存储等功能，实现远程管理与数据同步。
+                    管动态配置、直链、凭证托管、埋点上报与手动消息；关掉时终端暂停使用，配置都留着。
                 </p>
             </div>
 

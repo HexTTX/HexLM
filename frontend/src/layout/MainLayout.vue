@@ -149,6 +149,14 @@ const activeChildMenuPath = computed(() => {
   return getActiveChildMenuPath(activeParentMenu.value?.children, route.path);
 });
 
+// A section with more tabs than fit scrolls them sideways on narrow screens; keep the open one in view.
+watch(activeChildMenuPath, () => {
+  void nextTick(() => {
+    const active = document.querySelector<HTMLElement>('[data-page-tabs-list] [data-state="active"]');
+    active?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  });
+}, { immediate: true });
+
 const adminRouteTransition = useAdminRouteTransition({
   getCurrentPath: () => activeChildMenuPath.value,
   getSiblingPaths: () => activeParentMenu.value?.children?.map(child => child.path) ?? [],

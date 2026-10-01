@@ -107,6 +107,7 @@ const componentMap: Record<string, LazyComponent> = {
   '/cloud/push': () => import('@/views/cloud/CloudPush.vue'),
   '/cloud/storage': () => import('@/views/cloud/CloudStorage.vue'),
   '/cloud/links': () => import('@/views/cloud/CloudLinks.vue'),
+  '/cloud/telemetry': () => import('@/views/cloud/CloudTelemetry.vue'),
   '/agent/list': () => import('@/views/agent/AgentList.vue'),
   '/agent/supply': () => import('@/views/agent/AgentSupply.vue'),
   '/agent/audit': () => import('@/views/agent/AgentAudit.vue'),

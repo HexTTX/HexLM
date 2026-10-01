@@ -64,6 +64,12 @@ func RegisterAdminRoutes(adminAPI *gin.RouterGroup) {
 		cloudLinks.DELETE(cloudResourceIDPath, middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.DeleteCloudLink)
 	}
 
+	cloudTelemetry := adminAPI.Group("/cloud/telemetry")
+	{
+		cloudTelemetry.GET("/summary", api.GetTelemetrySummary)
+		cloudTelemetry.GET("/events", api.GetTelemetryEvents)
+	}
+
 	// In-client messages: the owner's sends and the texts of the scenes the server writes itself.
 	cloudPushes := adminAPI.Group("/cloud/pushes")
 	{

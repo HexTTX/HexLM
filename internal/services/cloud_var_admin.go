@@ -2,6 +2,7 @@ package services
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -37,16 +38,12 @@ func (s *CloudPrimitiveService) checkCloudLock(appID, requiredFeat, note string)
 	if err != nil {
 		return err
 	}
-	for _, code := range editions.BaseFeatCodes {
-		if code == requiredFeat {
-			return nil
-		}
+	if slices.Contains(editions.BaseFeatCodes, requiredFeat) {
+		return nil
 	}
 	for _, edition := range editions.Editions {
-		for _, code := range edition.FeatCodes {
-			if code == requiredFeat {
-				return nil
-			}
+		if slices.Contains(edition.FeatCodes, requiredFeat) {
+			return nil
 		}
 	}
 	return ErrCloudFeatureUnknown

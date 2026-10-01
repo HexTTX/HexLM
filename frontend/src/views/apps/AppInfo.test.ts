@@ -776,7 +776,7 @@ describe('AppInfo', () => {
       .findAll('div')
       .find(item => item.text().trim() === '已启用')!
       .trigger('click')
-    await sectionByText(wrapper, '云端业务', '云配置', '云函数')
+    await sectionByText(wrapper, '云端业务', '动态配置', '埋点上报')
       .findAll('div')
       .find(item => item.text().trim() === '已启用')!
       .trigger('click')

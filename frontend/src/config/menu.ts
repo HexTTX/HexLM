@@ -36,6 +36,7 @@ import {
   Webhook,
   Database,
   Link2,
+  Radar,
   Package,
   ShoppingCart,
   Ticket,
@@ -98,7 +99,8 @@ export const menuItems: MenuItem[] = [
       { title: '动态配置', path: '/cloud/config', icon: Sliders },
       { title: '消息推送', path: '/cloud/push', icon: Webhook },
       { title: '云端存档', path: '/cloud/storage', icon: Database },
-      { title: '直链托管', path: '/cloud/links', icon: Link2 }
+      { title: '直链托管', path: '/cloud/links', icon: Link2 },
+      { title: '遥测查询', path: '/cloud/telemetry', icon: Radar }
     ]
   },
   {
