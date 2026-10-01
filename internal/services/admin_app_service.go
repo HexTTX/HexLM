@@ -417,6 +417,13 @@ func deleteAppLinkedRecords(tx *gorm.DB, appID string) error {
 		&models.OperationLog{},
 	}
 
+	// Enterprise admin accounts hang off the line's organizations, which go below.
+	if tx.Migrator().HasTable(&models.Organization{}) && tx.Migrator().HasTable(&models.User{}) {
+		orgs := tx.Model(&models.Organization{}).Select("organization_id").Where(serviceAppIDScope, appID)
+		if _, err := deleteOrgAdminsTx(tx, orgs); err != nil {
+			return err
+		}
+	}
 	for _, model := range modelsToDelete {
 		if !tx.Migrator().HasTable(model) {
 			continue

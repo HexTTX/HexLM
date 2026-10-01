@@ -99,6 +99,7 @@ const (
 	pushMessagesMigrationVersion                            int64 = 69
 	legacyCodeDropMigrationVersion                          int64 = 72
 	riskSignalsMigrationVersion                             int64 = 74
+	orgAdminAccountsMigrationVersion                        int64 = 76
 	shopProductMaximumQuantityMigrationVersion              int64 = 32
 )
 
@@ -484,6 +485,7 @@ var migrationStatementSkippers = map[int64]migrationStatementSkipper{
 	pushMessagesMigrationVersion:                            skipRecentMigrationStatement,
 	legacyCodeDropMigrationVersion:                          skipRecentMigrationStatement,
 	riskSignalsMigrationVersion:                             skipRecentMigrationStatement,
+	orgAdminAccountsMigrationVersion:                        skipRecentMigrationStatement,
 	productLegacyRestrictionRecoveryMigrationVersion:        skipRecentMigrationStatement,
 	cloudConfigReconciliationRecoveryMigrationVersion:       skipRecentMigrationStatement,
 	40: skipRecentMigrationStatement,
@@ -554,6 +556,7 @@ var recentMigrationStatementSkippers = map[int64]normalizedMigrationStatementSki
 	pushMessagesMigrationVersion:                            skipMigration69Statement,
 	legacyCodeDropMigrationVersion:                          skipMigration72Statement,
 	riskSignalsMigrationVersion:                             skipMigration74Statement,
+	orgAdminAccountsMigrationVersion:                        skipMigration76Statement,
 	productLegacyRestrictionRecoveryMigrationVersion:        skipMigration43Statement,
 	cloudConfigReconciliationRecoveryMigrationVersion:       skipMigration42Statement,
 	40: skipMigration40Statement,
@@ -796,6 +799,16 @@ func skipMigration74Statement(db *gorm.DB, normalized string) bool {
 		return !db.Migrator().HasTable("enforcement_records") || db.Migrator().HasIndex("enforcement_records", index)
 	}
 	return false
+}
+
+// skipMigration76Statement skips the enterprise admin column and its index where AutoMigrate
+// already made them; MySQL cannot say IF NOT EXISTS for either.
+func skipMigration76Statement(db *gorm.DB, normalized string) bool {
+	const index = "idx_users_organization"
+	if strings.Contains(normalized, index) {
+		return !db.Migrator().HasTable("users") || db.Migrator().HasIndex("users", index)
+	}
+	return skipColumnPresenceStatement(db, normalized)
 }
 
 func skipMigration42Statement(db *gorm.DB, normalized string) bool {

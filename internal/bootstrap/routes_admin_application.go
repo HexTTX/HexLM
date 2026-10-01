@@ -121,5 +121,11 @@ func registerAdminApplicationRoutes(adminAPI *gin.RouterGroup) {
 		enterprises.POST("/:id/devices/:chain_id/ungrant", middleware.GlobalRateLimitMiddleware(2*time.Second, 20), api.UngrantEnterpriseDevice)
 		enterprises.DELETE("/:id/devices/:chain_id", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.DropEnterpriseDevice)
 		enterprises.GET("/:id/seat-logs", api.GetEnterpriseSeatLogs)
+		enterprises.GET("/:id/admins", api.GetEnterpriseAdmins)
+		enterprises.POST("/:id/admins", middleware.GlobalRateLimitMiddleware(6*time.Second, 10), api.CreateEnterpriseAdmin)
+		enterprises.POST("/:id/admins/:admin_id/reset-password", middleware.GlobalRateLimitMiddleware(5*time.Second, 5), api.ResetEnterpriseAdminPassword)
+		enterprises.POST("/:id/admins/:admin_id/disable", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.DisableEnterpriseAdmin)
+		enterprises.POST("/:id/admins/:admin_id/enable", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.EnableEnterpriseAdmin)
+		enterprises.DELETE("/:id/admins/:admin_id", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.DeleteEnterpriseAdmin)
 	}
 }

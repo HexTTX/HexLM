@@ -37,6 +37,7 @@ func orgParams(orgID string, extra ...string) gin.Params {
 func setupEnterpriseAPITest(t *testing.T) *gorm.DB {
 	t.Helper()
 	db := setupEndUserAPITest(t)
+	require.NoError(t, db.AutoMigrate(&models.User{}, &models.Agent{}))
 	t.Cleanup(termsession.SetDefault(termsession.NewMemoryStore()))
 	day := 24 * 3600
 	require.NoError(t, db.Model(&models.App{}).Where("app_id = ?", "end-user-line").
@@ -184,4 +185,36 @@ func TestEnterpriseAPIMakesSharedCredentialsAndManagesTheList(t *testing.T) {
 	var actions []string
 	require.NoError(t, db.Model(&models.OperationLog{}).Where("module = ? AND target_id = ?", enterpriseAuditModule, org.OrganizationID).Order("created_at").Pluck("action", &actions).Error)
 	require.ElementsMatch(t, []string{"create_account", "create_card", "enroll_dog", "reset_password", "grant", "ungrant", "drop_device", "erase_credential", "erase_credential"}, actions)
+}
+
+func TestEnterpriseAPIManagesAdminAccounts(t *testing.T) {
+	db := setupEnterpriseAPITest(t)
+	org, err := services.NewOrganizationService(db).Create("end-user-line", services.OrganizationInput{Name: "Lab", SeatCap: 1}, time.Now())
+	require.NoError(t, err)
+	params := orgParams(org.OrganizationID)
+
+	response := callEnterpriseAPI(t, CreateEnterpriseAdmin, http.MethodPost, "/", endUserTestOwner, params, map[string]any{"username": "lab_admin"})
+	require.Equal(t, http.StatusCreated, response.Code, response.Body.String())
+	created := decodeJSONBody(t, response)
+	require.Len(t, created["password"], 12, "the generated password comes back this once")
+	adminID := created["admin"].(map[string]any)["id"].(string)
+	require.Equal(t, http.StatusConflict, callEnterpriseAPI(t, CreateEnterpriseAdmin, http.MethodPost, "/", endUserTestOwner, params, map[string]any{"username": "lab_admin"}).Code)
+	require.Equal(t, http.StatusBadRequest, callEnterpriseAPI(t, CreateEnterpriseAdmin, http.MethodPost, "/", endUserTestOwner, params, map[string]any{"username": "a b"}).Code)
+	require.Equal(t, http.StatusForbidden, callEnterpriseAPI(t, CreateEnterpriseAdmin, http.MethodPost, "/", "someone-else", params, map[string]any{"username": "theirs"}).Code)
+
+	list := decodeJSONBody(t, callEnterpriseAPI(t, GetEnterpriseAdmins, http.MethodGet, "/", endUserTestOwner, params, nil))
+	require.Len(t, list["items"], 1)
+
+	adminParams := orgParams(org.OrganizationID, "admin_id", adminID)
+	response = callEnterpriseAPI(t, ResetEnterpriseAdminPassword, http.MethodPost, "/", endUserTestOwner, adminParams, nil)
+	require.Equal(t, http.StatusOK, response.Code)
+	require.NotEqual(t, created["password"], decodeJSONBody(t, response)["password"])
+	require.Equal(t, http.StatusOK, callEnterpriseAPI(t, DisableEnterpriseAdmin, http.MethodPost, "/", endUserTestOwner, adminParams, nil).Code)
+	require.Equal(t, http.StatusOK, callEnterpriseAPI(t, EnableEnterpriseAdmin, http.MethodPost, "/", endUserTestOwner, adminParams, nil).Code)
+	require.Equal(t, http.StatusOK, callEnterpriseAPI(t, DeleteEnterpriseAdmin, http.MethodDelete, "/", endUserTestOwner, adminParams, nil).Code)
+	require.Equal(t, http.StatusNotFound, callEnterpriseAPI(t, DeleteEnterpriseAdmin, http.MethodDelete, "/", endUserTestOwner, adminParams, nil).Code)
+
+	var actions []string
+	require.NoError(t, db.Model(&models.OperationLog{}).Where("module = ? AND target_id = ?", enterpriseAuditModule, org.OrganizationID).Pluck("action", &actions).Error)
+	require.ElementsMatch(t, []string{"create_admin", "reset_admin_password", "disable_admin", "enable_admin", "delete_admin"}, actions)
 }

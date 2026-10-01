@@ -29,30 +29,32 @@ import (
 
 // User 管理员用户模型
 type User struct {
-	UserID              string         `gorm:"primaryKey;type:varchar(36);column:user_id" json:"id"`
-	Username            string         `gorm:"uniqueIndex;size:50;not null;column:username" json:"username"`
-	Email               string         `gorm:"size:100;column:email" json:"email"`
-	PasswordHash        string         `gorm:"not null;size:255;column:password_hash" json:"-"`
-	Role                string         `gorm:"size:20;default:'admin';column:role" json:"role"`
-	DisplayName         string         `gorm:"size:80;column:display_name" json:"display_name"`
-	Status              string         `gorm:"size:20;default:'enabled';column:status" json:"status"`
-	EmailState          string         `gorm:"size:20;default:'missing';column:email_state" json:"email_state"`
-	Note                string         `gorm:"size:500;column:note" json:"note"`
-	AvatarSeed          string         `gorm:"size:80;column:avatar_seed" json:"avatar_seed"`
-	AvatarColor         string         `gorm:"size:20;column:avatar_color" json:"avatar_color"`
-	AvatarInitials      string         `gorm:"size:8;column:avatar_initials" json:"avatar_initials"`
-	LastLoginAt         *time.Time     `gorm:"column:last_login_at" json:"last_login_at"`
-	LastLoginIP         string         `gorm:"size:45;column:last_login_ip" json:"last_login_ip"`
-	LastFailedLoginAt   *time.Time     `gorm:"column:last_failed_login_at" json:"last_failed_login_at"`
-	LastFailedLoginIP   string         `gorm:"size:45;column:last_failed_login_ip" json:"last_failed_login_ip"`
-	PasswordChangedAt   *time.Time     `gorm:"column:password_changed_at" json:"password_changed_at"`
-	ForcePasswordChange bool           `gorm:"column:force_password_change" json:"force_password_change"`
-	FailedLoginCount    int            `gorm:"column:failed_login_count" json:"failed_login_count"`
-	LockedAt            *time.Time     `gorm:"column:locked_at" json:"locked_at"`
-	LockedReason        string         `gorm:"size:255;column:locked_reason" json:"locked_reason"`
-	CreatedAt           time.Time      `gorm:"column:created_at" json:"created_at"`
-	UpdatedAt           time.Time      `gorm:"column:updated_at" json:"updated_at"`
-	DeletedAt           gorm.DeletedAt `gorm:"index;column:deleted_at" json:"-"`
+	UserID              string     `gorm:"primaryKey;type:varchar(36);column:user_id" json:"id"`
+	Username            string     `gorm:"uniqueIndex;size:50;not null;column:username" json:"username"`
+	Email               string     `gorm:"size:100;column:email" json:"email"`
+	PasswordHash        string     `gorm:"not null;size:255;column:password_hash" json:"-"`
+	Role                string     `gorm:"size:20;default:'admin';column:role" json:"role"`
+	DisplayName         string     `gorm:"size:80;column:display_name" json:"display_name"`
+	Status              string     `gorm:"size:20;default:'enabled';column:status" json:"status"`
+	EmailState          string     `gorm:"size:20;default:'missing';column:email_state" json:"email_state"`
+	Note                string     `gorm:"size:500;column:note" json:"note"`
+	AvatarSeed          string     `gorm:"size:80;column:avatar_seed" json:"avatar_seed"`
+	AvatarColor         string     `gorm:"size:20;column:avatar_color" json:"avatar_color"`
+	AvatarInitials      string     `gorm:"size:8;column:avatar_initials" json:"avatar_initials"`
+	LastLoginAt         *time.Time `gorm:"column:last_login_at" json:"last_login_at"`
+	LastLoginIP         string     `gorm:"size:45;column:last_login_ip" json:"last_login_ip"`
+	LastFailedLoginAt   *time.Time `gorm:"column:last_failed_login_at" json:"last_failed_login_at"`
+	LastFailedLoginIP   string     `gorm:"size:45;column:last_failed_login_ip" json:"last_failed_login_ip"`
+	PasswordChangedAt   *time.Time `gorm:"column:password_changed_at" json:"password_changed_at"`
+	ForcePasswordChange bool       `gorm:"column:force_password_change" json:"force_password_change"`
+	FailedLoginCount    int        `gorm:"column:failed_login_count" json:"failed_login_count"`
+	LockedAt            *time.Time `gorm:"column:locked_at" json:"locked_at"`
+	LockedReason        string     `gorm:"size:255;column:locked_reason" json:"locked_reason"`
+	// OrganizationID is set only on enterprise admin accounts: the one organization they manage.
+	OrganizationID *string        `gorm:"size:36;index:idx_users_organization;column:organization_id" json:"organization_id,omitempty"`
+	CreatedAt      time.Time      `gorm:"column:created_at" json:"created_at"`
+	UpdatedAt      time.Time      `gorm:"column:updated_at" json:"updated_at"`
+	DeletedAt      gorm.DeletedAt `gorm:"index;column:deleted_at" json:"-"`
 }
 
 // TableName 指定表名
@@ -181,6 +183,8 @@ const (
 	UserRoleAuditor     = "auditor"      // 审计员（账户管理元数据，暂不开放后台登录）
 	UserRoleReadonlyOps = "readonly_ops" // 只读运维（账户管理元数据，暂不开放后台登录）
 	UserRoleAgent       = "agent"        // 代理商
+	// UserRoleOrgAdmin manages one organization's seats for the owner; OrganizationID names it.
+	UserRoleOrgAdmin = "org_admin"
 )
 
 // Admin account status and email state values used by system account management.

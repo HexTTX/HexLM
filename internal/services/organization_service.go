@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"hexlm/config"
+	"hexlm/database/core"
 	"hexlm/database/models"
 	"hexlm/internal/kit"
 	"hexlm/internal/termsession"
@@ -224,7 +225,21 @@ func (s *OrganizationService) Delete(appID, orgID string, now time.Time) error {
 			return err
 		}
 	}
-	return s.db.Where("app_id = ? AND organization_id = ?", appID, orgID).Delete(&models.Organization{}).Error
+	var admins []string
+	err = s.db.Transaction(func(tx *gorm.DB) error {
+		orgs := tx.Model(&models.Organization{}).Select("organization_id").Where("organization_id = ?", orgID)
+		if admins, err = deleteOrgAdminsTx(tx, orgs); err != nil {
+			return err
+		}
+		return tx.Where("app_id = ? AND organization_id = ?", appID, orgID).Delete(&models.Organization{}).Error
+	})
+	if err != nil {
+		return err
+	}
+	for _, admin := range admins {
+		core.RefreshAdminCache(admin)
+	}
+	return nil
 }
 
 // CreateSharedAccount opens a shared user name and password for the organization.

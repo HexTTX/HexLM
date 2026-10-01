@@ -67,6 +67,12 @@ func writeEnterpriseError(c *gin.Context, err error) {
 		c.JSON(http.StatusNotFound, gin.H{"error": "这台机器已经不在这家企业名下"})
 	case errors.Is(err, services.ErrPasswordNotApplicable):
 		c.JSON(http.StatusConflict, gin.H{"error": "只有账号可以重置口令"})
+	case errors.Is(err, services.ErrOrgAdminNotFound):
+		c.JSON(http.StatusNotFound, gin.H{"error": "这个管理账号不存在"})
+	case errors.Is(err, services.ErrOrgAdminNameInvalid):
+		c.JSON(http.StatusBadRequest, gin.H{"error": "用户名 2 到 32 个字符，不能有空格"})
+	case errors.Is(err, services.ErrOrgAdminNameTaken):
+		c.JSON(http.StatusConflict, gin.H{"error": "用户名已被占用"})
 	default:
 		kit.Logger.Error("organization operation failed", zap.String("path", c.FullPath()), zap.Error(err))
 		c.JSON(http.StatusInternalServerError, gin.H{"error": enterpriseOperationError})
@@ -507,4 +513,127 @@ func GetEnterpriseSeatLogs(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"total": total, "items": items})
+}
+
+// GetEnterpriseAdmins lists the organization's enterprise admin accounts.
+func GetEnterpriseAdmins(c *gin.Context) {
+	org, ok := ownedOrganization(c)
+	if !ok {
+		return
+	}
+	items, err := serviceProvider().Organization().WithContext(c.Request.Context()).Admins(org.AppID, org.OrganizationID)
+	if err != nil {
+		writeEnterpriseError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"items": items})
+}
+
+type enterpriseAdminRequest struct {
+	Username string `json:"username" binding:"required"`
+}
+
+// CreateEnterpriseAdmin opens an enterprise admin account with a generated password, shown this once.
+func CreateEnterpriseAdmin(c *gin.Context) {
+	org, ok := ownedOrganization(c)
+	if !ok {
+		return
+	}
+	var req enterpriseAdminRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": enterpriseInputError})
+		return
+	}
+	admin, password, err := serviceProvider().Organization().WithContext(c.Request.Context()).
+		CreateAdmin(org.AppID, org.OrganizationID, req.Username, time.Now())
+	if err != nil {
+		writeEnterpriseError(c, err)
+		return
+	}
+	recordEnterpriseOperation(c, org, "create_admin", "新建管理账号 "+admin.Username)
+	c.JSON(http.StatusCreated, gin.H{"admin": admin, "password": password})
+}
+
+// enterpriseAdmin resolves the enterprise admin account in the path within the organization.
+func enterpriseAdmin(c *gin.Context, org *models.Organization) (*services.OrgAdminView, bool) {
+	admins, err := serviceProvider().Organization().WithContext(c.Request.Context()).Admins(org.AppID, org.OrganizationID)
+	if err != nil {
+		writeEnterpriseError(c, err)
+		return nil, false
+	}
+	for i := range admins {
+		if admins[i].ID == c.Param("admin_id") {
+			return &admins[i], true
+		}
+	}
+	writeEnterpriseError(c, services.ErrOrgAdminNotFound)
+	return nil, false
+}
+
+// ResetEnterpriseAdminPassword gives an enterprise admin account a new generated password, shown
+// this once, and signs it out.
+func ResetEnterpriseAdminPassword(c *gin.Context) {
+	org, ok := ownedOrganization(c)
+	if !ok {
+		return
+	}
+	admin, ok := enterpriseAdmin(c, org)
+	if !ok {
+		return
+	}
+	password, err := serviceProvider().Organization().WithContext(c.Request.Context()).
+		ResetAdminPassword(org.AppID, org.OrganizationID, admin.ID, time.Now())
+	if err != nil {
+		writeEnterpriseError(c, err)
+		return
+	}
+	recordEnterpriseOperation(c, org, "reset_admin_password", "重置管理账号口令 "+admin.Username)
+	c.JSON(http.StatusOK, gin.H{"password": password})
+}
+
+// DisableEnterpriseAdmin stops an enterprise admin account and signs it out.
+func DisableEnterpriseAdmin(c *gin.Context) {
+	setEnterpriseAdminStatus(c, models.AdminAccountStatusDisabled, "disable_admin", "停用管理账号 ")
+}
+
+// EnableEnterpriseAdmin lets an enterprise admin account sign in again.
+func EnableEnterpriseAdmin(c *gin.Context) {
+	setEnterpriseAdminStatus(c, models.AdminAccountStatusEnabled, "enable_admin", "启用管理账号 ")
+}
+
+func setEnterpriseAdminStatus(c *gin.Context, status, action, detail string) {
+	org, ok := ownedOrganization(c)
+	if !ok {
+		return
+	}
+	admin, ok := enterpriseAdmin(c, org)
+	if !ok {
+		return
+	}
+	if err := serviceProvider().Organization().WithContext(c.Request.Context()).
+		SetAdminStatus(org.AppID, org.OrganizationID, admin.ID, status, time.Now()); err != nil {
+		writeEnterpriseError(c, err)
+		return
+	}
+	recordEnterpriseOperation(c, org, action, detail+admin.Username)
+	c.JSON(http.StatusOK, gin.H{"message": "已保存"})
+}
+
+// DeleteEnterpriseAdmin removes an enterprise admin account; what it did stays in the log.
+func DeleteEnterpriseAdmin(c *gin.Context) {
+	org, ok := ownedOrganization(c)
+	if !ok {
+		return
+	}
+	admin, ok := enterpriseAdmin(c, org)
+	if !ok {
+		return
+	}
+	if err := serviceProvider().Organization().WithContext(c.Request.Context()).
+		DeleteAdmin(org.AppID, org.OrganizationID, admin.ID); err != nil {
+		writeEnterpriseError(c, err)
+		return
+	}
+	recordEnterpriseOperation(c, org, "delete_admin", "删除管理账号 "+admin.Username)
+	c.JSON(http.StatusOK, gin.H{"message": "已删除"})
 }

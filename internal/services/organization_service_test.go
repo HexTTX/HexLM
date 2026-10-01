@@ -19,7 +19,7 @@ const orgTestLine = "line-org"
 func setupOrganizationTest(t *testing.T) (*gorm.DB, *OrganizationService, *models.App) {
 	t.Helper()
 	db := setupIdentityServiceTestDB(t)
-	require.NoError(t, db.AutoMigrate(&models.App{}, &models.EditionBase{}, &models.LoginLog{}))
+	require.NoError(t, db.AutoMigrate(&models.App{}, &models.EditionBase{}, &models.LoginLog{}, &models.User{}, &models.Session{}))
 	core.InitMemoryCache()
 	t.Cleanup(termsession.SetDefault(termsession.NewMemoryStore()))
 	day := 24 * 3600
