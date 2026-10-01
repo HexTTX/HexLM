@@ -46,6 +46,7 @@ var appSchedulers = []appScheduler{
 	{name: "refund_retry", start: services.StartRefundRetryScheduler, stop: services.StopRefundRetryScheduler, wait: services.WaitRefundRetryScheduler},
 	{name: "reach", start: services.StartReachScheduler, stop: services.StopReachScheduler, wait: services.WaitReachScheduler},
 	{name: "risk", start: services.StartRiskScheduler, stop: services.StopRiskScheduler, wait: services.WaitRiskScheduler},
+	{name: "seat_log_retention", start: services.StartSeatLogRetentionScheduler, stop: services.StopSeatLogRetentionScheduler, wait: services.WaitSeatLogRetentionScheduler},
 	{name: "verify_code", start: services.StartVerifyCodeScheduler, stop: services.StopVerifyCodeScheduler, wait: services.WaitVerifyCodeScheduler},
 	{name: "app_file_cleanup", start: services.StartAppFileCleanupScheduler, stop: services.StopAppFileCleanupScheduler, wait: services.WaitAppFileCleanupScheduler},
 	{name: "login_log_retention", start: services.StartLoginLogRetentionScheduler, stop: services.StopLoginLogRetentionScheduler, wait: services.WaitLoginLogRetentionScheduler},

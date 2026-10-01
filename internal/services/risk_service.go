@@ -54,7 +54,14 @@ func (s *RiskService) WithContext(ctx context.Context) *RiskService {
 // FailStreak implements termserver.RiskSink. The judgment outlives the request that completed
 // the streak, so it does not take the request's cancellation.
 func (s *RiskService) FailStreak(ctx context.Context, session termsession.Session, now time.Time) {
-	if _, err := s.WithContext(context.WithoutCancel(ctx)).ApplyFailStreak(session.AppID, session.EndUserID, now); err != nil && kit.Logger != nil {
+	service := s.WithContext(context.WithoutCancel(ctx))
+	var err error
+	if session.OrganizationID != "" {
+		_, err = service.ApplyChainFailStreak(session.AppID, session.EndUserID, session.ChainID, now)
+	} else {
+		_, err = service.ApplyFailStreak(session.AppID, session.EndUserID, now)
+	}
+	if err != nil && kit.Logger != nil {
 		kit.Logger.Warn("protocol anomaly could not be enforced",
 			zap.String("app_id", session.AppID), zap.String("end_user_id", session.EndUserID), zap.Error(err))
 	}
@@ -123,6 +130,37 @@ func (s *RiskService) ApplyFailStreak(appID, endUserID string, now time.Time) (*
 			kit.Logger.Warn("enforcement notice could not be queued", zap.String("record_id", record.RecordID), zap.Error(err))
 		}
 	}
+	return record, nil
+}
+
+// ApplyChainFailStreak judges a protocol anomaly streak of an enterprise machine. A shared
+// credential stands for a whole room of machines, so only the one that misbehaved is acted on:
+// its chain is revoked with its seat grant and its session ends, and the admin has to put it back
+// on the list. The record is written already expired, since the act is over and nothing runs on;
+// a restriction of free switches would mean nothing to an enterprise identity.
+func (s *RiskService) ApplyChainFailStreak(appID, endUserID, chainID string, now time.Time) (*models.EnforcementRecord, error) {
+	owner := endUserID
+	record := &models.EnforcementRecord{
+		RecordID: uuid.NewString(), EndUserID: &owner, AppID: appID, Action: models.EnforceRevoke,
+		TriggeredByTag: models.EnforceTagProtocolAnomaly, OccurredAt: now, ExpiresAt: &now, Status: models.EnforceStatusExpired,
+	}
+	err := s.db.Transaction(func(tx *gorm.DB) error {
+		if _, err := getEndUserInTx(tx, appID, endUserID); err != nil {
+			return err
+		}
+		if err := tx.Create(record).Error; err != nil {
+			return err
+		}
+		return revokeChainInTx(tx, chainID, now)
+	})
+	if errors.Is(err, ErrEndUserNotFound) {
+		return nil, nil
+	}
+	s.recordSignal(models.RiskSignal{AppID: appID, SignalType: models.SignalFailStreak, EndUserID: &endUserID, OccurredAt: now})
+	if err != nil {
+		return nil, err
+	}
+	termsession.Default().End(termsession.Match{ChainID: chainID}, termsession.EndDisconnected, now)
 	return record, nil
 }
 

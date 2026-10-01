@@ -434,6 +434,15 @@ func (a *attempt) issue(identity *services.Identity, deviceID string) termserver
 			return a.fail(reject(termv1.Status_STATUS_CERT_PIN_REFUSED), "pin_refused")
 		}
 	}
+	orgs := services.NewOrganizationService(a.f.opts.DB).WithContext(a.ctx)
+	org, err := orgs.ForCredential(a.app.AppID, &identity.Credential)
+	if err != nil && !errors.Is(err, services.ErrOrganizationNotFound) {
+		return internalError("first authentication could not read the organization", err)
+	}
+	// A disabled organization admits nobody, as if no machine of it were on the list.
+	if identity.Credential.OrganizationID != nil && (org == nil || !org.Active()) {
+		return a.fail(reject(termv1.Status_STATUS_SEAT_UNASSIGNED), "org_disabled")
+	}
 	rights, err := services.NewLinePolicyService(a.f.opts.DB).TerminalRightsFor(a.app, identity, a.now)
 	if err != nil {
 		return internalError("first authentication could not work out the rights", err)
@@ -458,12 +467,14 @@ func (a *attempt) issue(identity *services.Identity, deviceID string) termserver
 	}
 	issued, err := services.NewDeviceChainService(a.f.opts.DB).WithContext(a.ctx).OpenChain(services.OpenChainInput{
 		App: a.app, EndUserID: endUserID, DeviceID: deviceID, DeviceLabel: a.plain.GetDeviceLabel(),
-		Now: a.now, Quota: quota, Switch: switching,
+		Now: a.now, Quota: quota, Switch: switching, Organization: org,
 	})
-	if errors.Is(err, services.ErrDeviceQuotaFull) {
+	switch {
+	case errors.Is(err, services.ErrDeviceQuotaFull):
 		return a.fail(reject(termv1.Status_STATUS_DEVICE_QUOTA_FULL), "device_quota_full")
-	}
-	if err != nil {
+	case errors.Is(err, services.ErrChainCapReached):
+		return a.fail(reject(termv1.Status_STATUS_CHAIN_CAP_REACHED), "chain_cap_reached")
+	case err != nil:
 		return internalError("first authentication could not open a device chain", err)
 	}
 	if issued.EvictedChainID != "" {
@@ -474,10 +485,26 @@ func (a *attempt) issue(identity *services.Identity, deviceID string) termserver
 	a.log.DeviceID, a.log.DeviceInfo = issued.Chain.DeviceID, issued.Chain.DeviceLabel
 	// From here a failure must hand the device slot back, or the chain would hold it unused.
 	abandon := func(message string, err error) termserver.Outcome {
-		if revokeErr := services.NewDeviceChainService(a.f.opts.DB).RevokeChain(issued.Chain.ChainID, a.now); revokeErr != nil && kit.Logger != nil {
+		if revokeErr := services.NewDeviceChainService(a.f.opts.DB).AbandonChain(issued.Chain.ChainID, a.now); revokeErr != nil && kit.Logger != nil {
 			kit.Logger.Warn("first authentication could not revoke an unused chain", zap.Error(revokeErr))
 		}
 		return internalError(message, err)
+	}
+	// An enterprise machine stays registered when the gate turns it away: the list names its chain.
+	if org != nil {
+		// A machine signing in again pushes out its own earlier session, so it never competes with
+		// itself for a seat.
+		for _, replaced := range issued.ReplacedChainIDs {
+			a.f.store().End(termsession.Match{ChainID: replaced}, termsession.EndKicked, a.now)
+		}
+		listed, err := orgs.HasGrant(issued.Chain.ChainID)
+		if err != nil {
+			return abandon("first authentication could not read the seat list", err)
+		}
+		if !listed {
+			a.recordGate(orgs, org, issued.Chain.ChainID, models.SeatUnassigned)
+			return a.fail(reject(termv1.Status_STATUS_SEAT_UNASSIGNED), "seat_unassigned")
+		}
 	}
 
 	session, err := newSession(a.app, a.version, identity.EndUser.EndUserID, issued.Chain, a.req.Source, a.now)
@@ -486,8 +513,21 @@ func (a *attempt) issue(identity *services.Identity, deviceID string) termserver
 	}
 	session.Hint = pendingHint(a.ctx, a.f.opts.DB, a.app.AppID, identity.EndUser.EndUserID)
 	session.Throttled = throttled(a.ctx, a.f.opts.DB, a.app.AppID, identity.EndUser.EndUserID, a.now)
-	if _, err := a.f.store().Create(session, sessionQuota(a.app, rights), a.now); err != nil {
+	if org != nil {
+		session.OrganizationID = org.OrganizationID
+		_, err = a.f.store().CreateSeated(session, org.SeatCap, a.now)
+		if errors.Is(err, termsession.ErrSeatPoolFull) {
+			a.recordGate(orgs, org, issued.Chain.ChainID, models.SeatPoolFull)
+			return a.fail(retryAt(termv1.Status_STATUS_SEAT_POOL_FULL, a.now.Add(seatRetry)), "seat_pool_full")
+		}
+	} else {
+		_, err = a.f.store().Create(session, sessionQuota(a.app, rights), a.now)
+	}
+	if err != nil {
 		return abandon("first authentication could not store the session", err)
+	}
+	if org != nil {
+		a.recordGate(orgs, org, issued.Chain.ChainID, models.SeatGranted)
 	}
 	payload, err := a.response(session, issued, rights, identity)
 	if err != nil {
@@ -500,6 +540,14 @@ func (a *attempt) issue(identity *services.Identity, deviceID string) termserver
 	a.log.Status = "success"
 	a.writeLog()
 	return termserver.Outcome{Result: payload}
+}
+
+// recordGate writes one decision of the seat gate. Losing it costs a row of the trail, never the
+// sign-in.
+func (a *attempt) recordGate(orgs *services.OrganizationService, org *models.Organization, chainID, outcome string) {
+	if err := orgs.RecordGate(org, chainID, outcome, a.now); err != nil && kit.Logger != nil {
+		kit.Logger.Warn("first authentication could not record the seat gate", zap.String("organization_id", org.OrganizationID), zap.Error(err))
+	}
 }
 
 // switchRequest says how this sign-in may take the slot of the oldest device if the quota is

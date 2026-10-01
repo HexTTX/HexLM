@@ -33,6 +33,7 @@ type MemoryStore struct {
 	sessions map[string]*memoryEntry        // Guarded by mu: live sessions by ID
 	byUser   map[string]map[string]struct{} // Guarded by mu: session IDs by identity
 	byChain  map[string]string              // Guarded by mu: session ID by device chain
+	byOrg    map[string]map[string]struct{} // Guarded by mu: session IDs by organization, for seats
 	ended    map[string]endRecord           // Guarded by mu: why a session ended early, until it would have expired
 }
 
@@ -42,6 +43,7 @@ func NewMemoryStore() *MemoryStore {
 		sessions: map[string]*memoryEntry{},
 		byUser:   map[string]map[string]struct{}{},
 		byChain:  map[string]string{},
+		byOrg:    map[string]map[string]struct{}{},
 		ended:    map[string]endRecord{},
 	}
 }
@@ -62,7 +64,8 @@ func (m Match) matches(s *Session) bool {
 	}
 	return (m.EndUserID == "" || m.EndUserID == s.EndUserID) &&
 		(m.VersionID == "" || m.VersionID == s.VersionID) &&
-		(m.ChainID == "" || m.ChainID == s.ChainID)
+		(m.ChainID == "" || m.ChainID == s.ChainID) &&
+		(m.OrganizationID == "" || m.OrganizationID == s.OrganizationID)
 }
 
 // drop removes a session and its index entries; the caller holds mu.
@@ -80,6 +83,12 @@ func (m *MemoryStore) drop(id string) *memoryEntry {
 	}
 	if m.byChain[entry.session.ChainID] == id {
 		delete(m.byChain, entry.session.ChainID)
+	}
+	if ids := m.byOrg[entry.session.OrganizationID]; ids != nil {
+		delete(ids, id)
+		if len(ids) == 0 {
+			delete(m.byOrg, entry.session.OrganizationID)
+		}
 	}
 	return entry
 }
@@ -133,6 +142,41 @@ func (m *MemoryStore) Create(session Session, quota int, now time.Time) ([]Sessi
 			mine = mine[1:]
 		}
 	}
+	m.store(session)
+	return displaced, nil
+}
+
+// CreateSeated implements Store.
+func (m *MemoryStore) CreateSeated(session Session, seatCap int, now time.Time) ([]Session, error) {
+	if session.SessionID == "" || session.EndUserID == "" || session.OrganizationID == "" || session.ChainID == "" {
+		return nil, errors.New("seated terminal session needs an ID, an identity, an organization and a chain")
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, exists := m.sessions[session.SessionID]; exists {
+		return nil, ErrDuplicate
+	}
+	taken := 0
+	for id := range m.byOrg[session.OrganizationID] {
+		if entry := m.sessions[id]; entry != nil && entry.session.ChainID != session.ChainID && live(&entry.session, now) {
+			taken++
+		}
+	}
+	if taken >= seatCap {
+		return nil, ErrSeatPoolFull
+	}
+	var displaced []Session
+	if previous, ok := m.byChain[session.ChainID]; ok {
+		if entry := m.drop(previous); entry != nil {
+			displaced = append(displaced, clone(entry.session))
+		}
+	}
+	m.store(session)
+	return displaced, nil
+}
+
+// store indexes a new session; the caller holds mu.
+func (m *MemoryStore) store(session Session) {
 	m.sessions[session.SessionID] = &memoryEntry{session: clone(session)}
 	if m.byUser[session.EndUserID] == nil {
 		m.byUser[session.EndUserID] = map[string]struct{}{}
@@ -141,8 +185,13 @@ func (m *MemoryStore) Create(session Session, quota int, now time.Time) ([]Sessi
 	if session.ChainID != "" {
 		m.byChain[session.ChainID] = session.SessionID
 	}
+	if session.OrganizationID != "" {
+		if m.byOrg[session.OrganizationID] == nil {
+			m.byOrg[session.OrganizationID] = map[string]struct{}{}
+		}
+		m.byOrg[session.OrganizationID][session.SessionID] = struct{}{}
+	}
 	delete(m.ended, session.SessionID)
-	return displaced, nil
 }
 
 // lookup returns a live entry or the error for a missing one; the caller holds mu.

@@ -66,8 +66,8 @@ type App struct {
 	RebindStrategy    string `gorm:"not null;default:'mixed';size:16;column:rebind_strategy" json:"rebind_strategy"`     // free|paid|mixed: free switches only, paid switches only, or free first then paid
 
 	// EnterpriseEnabled records whether this software line accepts enterprise
-	// (floating-seat) authorization. It is stored only; the client protocol does
-	// not read it yet.
+	// (floating-seat) authorization: organizations open only on lines that do, and
+	// it stays on while any organization of the line is not disabled.
 	EnterpriseEnabled bool `gorm:"not null;default:false;column:enterprise_enabled" json:"enterprise_enabled"`
 
 	// RiskLevel is the risk control strictness of this software line

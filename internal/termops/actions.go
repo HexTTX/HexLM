@@ -70,6 +70,10 @@ func (d *Dispatcher) redeem(c *call) termserver.Outcome {
 	if refused != nil {
 		return *refused
 	}
+	// An enterprise identity's time is its organization's; a card would add time nobody reads.
+	if identity.Credential.OrganizationID != nil {
+		return reject(termv1.Status_STATUS_SHARED_CRED_LOCKED)
+	}
 	redeemed, err := services.NewOrderRedeemCodeService(d.opts.DB).WithContext(c.ctx).Redeem(services.RedeemInput{
 		AppID: c.req.Session.AppID, Code: c.plain.GetRedeem().GetCardCode(), EndUserID: c.req.Session.EndUserID, Now: c.req.Now,
 	})
@@ -131,8 +135,8 @@ func (d *Dispatcher) changePass(c *call) termserver.Outcome {
 		return *refused
 	}
 	if identity.Credential.OrganizationID != nil {
-		// A shared enterprise password belongs to everyone on the seat list; only the owner resets
-		// it. Enterprise identities cannot yet be told shared from per-user, so all are refused.
+		// A shared enterprise password belongs to every machine on the seat list; only the owner
+		// or the organization's admin resets it. Shared is the only member mode so far.
 		return reject(termv1.Status_STATUS_SHARED_CRED_LOCKED)
 	}
 	if d.opts.Passwords == nil {

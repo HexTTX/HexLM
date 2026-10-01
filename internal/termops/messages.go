@@ -17,6 +17,14 @@ func (d *Dispatcher) msgFetch(_ *call) termserver.Outcome {
 	return result(&termv1.DailyResult{})
 }
 
+// sessionEnd answers a terminal on its way out; the pipeline ends the session once the answer is
+// sealed, which hands an enterprise seat back at once instead of after the session TTL.
+func (d *Dispatcher) sessionEnd(_ *call) termserver.Outcome {
+	outcome := result(&termv1.DailyResult{})
+	outcome.EndSession = true
+	return outcome
+}
+
 // ack settles the message the request acknowledges. A failure only means the message rides
 // along once more, so it is logged and the request goes on.
 func (d *Dispatcher) ack(c *call) {

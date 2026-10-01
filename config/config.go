@@ -54,6 +54,7 @@ type Config struct {
 	TerminalSession  TerminalSessionConfig  `yaml:"terminal_session"`
 	TerminalProtocol TerminalProtocolConfig `yaml:"terminal_protocol"`
 	Risk             RiskConfig             `yaml:"risk"`
+	LogLifecycle     LogLifecycleConfig     `yaml:"log_lifecycle"`
 	Admission        AdmissionConfig        `yaml:"admission"`
 	TerminalAuth     TerminalAuthConfig     `yaml:"terminal_auth"`
 	Reach            ReachConfig            `yaml:"reach"`
@@ -934,6 +935,7 @@ func DefaultConfig() *Config {
 			RestrictHours: DefaultRiskRestrictHours, DropHours: DefaultRiskDropHours,
 			SignalRetentionDays: DefaultRiskSignalRetentionDays,
 		},
+		LogLifecycle: LogLifecycleConfig{SeatLogDays: DefaultSeatLogDays},
 		Reach: ReachConfig{
 			PromoPerDay: DefaultReachPromoPerDay, QuietDays: DefaultReachQuietDays,
 			ExpiryLeadHours: DefaultReachExpiryLeadHours, FreezeLeadHours: DefaultReachFreezeLeadHours,

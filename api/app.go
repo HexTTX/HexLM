@@ -69,7 +69,7 @@ type AppResponse struct {
 	AgentEnabled      bool `json:"agent_enabled"`
 	CloudEnabled      bool `json:"cloud_enabled"`
 
-	// EnterpriseEnabled is stored for the admin config page only.
+	// EnterpriseEnabled says whether organizations can be opened on the line.
 	EnterpriseEnabled bool `json:"enterprise_enabled"`
 	// RiskLevel is stored for the admin config page only.
 	RiskLevel string `json:"risk_level"`
@@ -138,7 +138,8 @@ type UpdateAppInfoRequest struct {
 	// 代理商和云功能
 	AgentEnabled *bool `json:"agent_enabled"`
 	CloudEnabled *bool `json:"cloud_enabled"`
-	// Enterprise (floating-seat) authorization switch; stored only.
+	// Enterprise (floating-seat) authorization switch; it cannot be turned off while the line has
+	// organizations that are not disabled.
 	EnterpriseEnabled *bool `json:"enterprise_enabled"`
 	// Risk control strictness: relaxed, standard or strict; stored only.
 	RiskLevel *string `json:"risk_level"`
@@ -361,6 +362,19 @@ func UpdateAppInfo(c *gin.Context) {
 	if validationMessage != "" {
 		c.JSON(http.StatusBadRequest, gin.H{"error": validationMessage})
 		return
+	}
+	// Turning enterprise authorization off would cut whole rooms of machines at once, so it waits
+	// until every organization of the line is disabled.
+	if req.EnterpriseEnabled != nil && !*req.EnterpriseEnabled && app.EnterpriseEnabled {
+		active, countErr := serviceProvider().Organization().WithContext(c.Request.Context()).ActiveOrganizationCount(app.AppID)
+		if countErr != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "读取企业失败，请稍后再试"})
+			return
+		}
+		if active > 0 {
+			c.JSON(http.StatusConflict, gin.H{"error": "这条线还有启用中的企业，先停用全部企业再关闭企业授权"})
+			return
+		}
 	}
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "生成 X25519 密钥失败，请稍后再试"})

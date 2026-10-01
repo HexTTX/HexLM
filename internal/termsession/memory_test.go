@@ -229,6 +229,53 @@ func TestHintAndThrottleFlagsFollowTheIdentityOnItsLine(t *testing.T) {
 	}
 }
 
+func seated(id, chain string, created time.Time) Session {
+	session := testSession(id, "shared-"+id, chain, created)
+	session.OrganizationID = "org-1"
+	return session
+}
+
+func TestSeatedSessionsCountByChainAndNeverPastTheCap(t *testing.T) {
+	store := NewMemoryStore()
+	if _, err := store.CreateSeated(seated("s1", "c1", t0), 2, t0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.CreateSeated(seated("s2", "c2", t0), 2, t0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.CreateSeated(seated("s3", "c3", t0), 2, t0); !errors.Is(err, ErrSeatPoolFull) {
+		t.Fatalf("a third machine took a seat: %v", err)
+	}
+	if _, err := store.Get("s3", t0); !errors.Is(err, ErrNotFound) {
+		t.Fatal("a refused session was stored")
+	}
+	// The same chain coming back replaces its own session instead of taking another seat.
+	displaced, err := store.CreateSeated(seated("s1b", "c1", t0.Add(time.Minute)), 2, t0.Add(time.Minute))
+	if err != nil || len(displaced) != 1 || displaced[0].SessionID != "s1" {
+		t.Fatalf("same chain: displaced %v, err %v", displaced, err)
+	}
+	// Another organization has seats of its own.
+	other := seated("x1", "cx", t0)
+	other.OrganizationID = "org-2"
+	if _, err := store.CreateSeated(other, 1, t0); err != nil {
+		t.Fatal(err)
+	}
+	// A session that ended or ran out hands its seat back.
+	store.EndOne("s2", EndLoggedOut, t0.Add(time.Minute))
+	if _, err := store.CreateSeated(seated("s3", "c3", t0.Add(time.Minute)), 2, t0.Add(time.Minute)); err != nil {
+		t.Fatalf("an ended session kept its seat: %v", err)
+	}
+	if n := store.End(Match{OrganizationID: "org-1"}, EndSeatRevoked, t0.Add(time.Minute)); n != 2 {
+		t.Fatalf("ending the organization ended %d sessions", n)
+	}
+	if len(store.byOrg["org-1"]) != 0 || len(store.byOrg["org-2"]) != 1 {
+		t.Fatal("the organization index was not kept in step")
+	}
+	if _, err := store.CreateSeated(Session{SessionID: "bad", EndUserID: "u"}, 1, t0); err == nil {
+		t.Fatal("a seated session needs an organization and a chain")
+	}
+}
+
 func TestSetDefaultRestores(t *testing.T) {
 	first := Default()
 	replacement := NewMemoryStore()

@@ -184,6 +184,9 @@ func (s *Server) daily(x *exchange) []byte {
 		return x.reject(termv1.Status_STATUS_INTERNAL_ERROR, nil)
 	}
 	header.Signature = keys.ResponseMAC(header.SignedBytes(), payload)
+	if outcome.EndSession {
+		s.store().EndOne(session.SessionID, termsession.EndLoggedOut, x.now)
+	}
 	return termwire.EncodeResponse(&header, payload)
 }
 

@@ -121,6 +121,8 @@ var actions = map[termv1.Action]action{
 	termv1.Action_ACTION_OAUTH_BIND:    {matches: func(p *termv1.DailyPlain) bool { return p.GetOauthBind() != nil }, run: (*Dispatcher).oauthBind},
 	termv1.Action_ACTION_OAUTH_UNBIND:  {matches: func(p *termv1.DailyPlain) bool { return p.GetOauthUnbind() != nil }, run: (*Dispatcher).oauthUnbind},
 	termv1.Action_ACTION_OAUTH_LIST:    {matches: func(p *termv1.DailyPlain) bool { return p.GetOauthList() != nil }, run: (*Dispatcher).oauthList, readOnly: true},
+	// Ending an ended session changes nothing, so it needs no OpID either.
+	termv1.Action_ACTION_SESSION_END: {matches: func(p *termv1.DailyPlain) bool { return p.GetSessionEnd() != nil }, run: (*Dispatcher).sessionEnd, readOnly: true},
 }
 
 func reject(status termv1.Status) termserver.Outcome {

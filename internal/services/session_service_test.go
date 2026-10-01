@@ -127,7 +127,7 @@ func setupSessionServiceTestDB(t *testing.T) *gorm.DB {
 	sqlDB, err := db.DB()
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, sqlDB.Close()) })
-	require.NoError(t, db.AutoMigrate(&models.App{}, &models.EndUser{}, &models.Credential{}, &models.Version{}, &models.Device{}, &models.ReissueCredential{}))
+	require.NoError(t, db.AutoMigrate(&models.App{}, &models.EndUser{}, &models.Credential{}, &models.Version{}, &models.Device{}, &models.ReissueCredential{}, &models.SeatGrant{}))
 	core.DB = db
 	kit.Logger = zap.NewNop()
 	return db

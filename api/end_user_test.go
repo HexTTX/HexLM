@@ -39,6 +39,7 @@ func setupEndUserAPITest(t *testing.T) *gorm.DB {
 		&models.RedeemCode{}, &models.CoinSpend{}, &models.TimeSpend{}, &models.Order{}, &models.Session{}, &models.LoginLog{}, &models.OperationLog{},
 		&models.Device{}, &models.ReissueCredential{}, &models.EditionBase{}, &models.Edition{},
 		&models.PushMessage{}, &models.PushSend{}, &models.RiskSignal{}, &models.ReachSceneText{},
+		&models.Organization{}, &models.SeatGrant{}, &models.SeatLog{},
 	))
 	core.DB = db
 	t.Cleanup(func() {

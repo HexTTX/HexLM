@@ -276,6 +276,9 @@ enum Action {
   ACTION_OAUTH_UNBIND = 8;
   // ACTION_OAUTH_LIST lists the keys of the identity; it only reads, so it carries no op_id.
   ACTION_OAUTH_LIST = 9;
+  // ACTION_SESSION_END ends the session once its answer is out, freeing an enterprise seat at
+  // once; ending an ended session changes nothing, so it carries no op_id.
+  ACTION_SESSION_END = 10;
 }
 
 // DailyPlain is the plaintext sealed into DailyReq.cipher.
@@ -300,6 +303,7 @@ message DailyPlain {
     OAuthBindReq oauth_bind = 22;
     OAuthUnbindReq oauth_unbind = 23;
     OAuthListReq oauth_list = 24;
+    SessionEndReq session_end = 25;
   }
 }
 
@@ -347,6 +351,10 @@ message OAuthUnbindReq {
 
 // OAuthListReq is empty: the keys of the session's identity come back in OAuthListResp.
 message OAuthListReq {}
+
+// SessionEndReq is empty: the session that carries it is the one that ends. The device chain
+// stays, so the next start rebuilds a session without the password.
+message SessionEndReq {}
 
 // DailyResult is the plaintext sealed into DailyResp.cipher.
 message DailyResult {

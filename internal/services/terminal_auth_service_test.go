@@ -158,14 +158,11 @@ func TestTerminalRightsJoinFeaturesOfTheEditionInEffect(t *testing.T) {
 	require.Zero(t, rights.DeviceBonus)
 
 	coinLine := &models.App{AppID: "line-1", BillingMode: models.BillingModePoints}
-	organization := "org-1"
-	identity.Credential.OrganizationID = &organization
 	rights, err = policies.TerminalRightsFor(coinLine, identity, identityTestNow.Add(2*time.Hour))
 	require.NoError(t, err)
 	require.Contains(t, rights.FeatCodes, "cloud", "a coin line's edition is bought outright")
 	require.False(t, rights.TimeBilled)
 	require.EqualValues(t, 9, rights.CoinBalance)
-	require.False(t, rights.Personal, "enterprise identities carry no level")
 
 	gone := "ed-deleted"
 	identity.Entitlement.ActiveEditionID = &gone

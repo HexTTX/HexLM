@@ -497,11 +497,17 @@ type DogEnrollment struct {
 // EnrollDogs registers each dog as a hardkey identity of its own. The dogs are independent: one
 // that fails, say for a serial already taken, leaves the others registered.
 func (s *IdentityService) EnrollDogs(appID string, dogs []DogInput, now time.Time) []DogEnrollment {
+	return s.enrollDogs(appID, "", dogs, now)
+}
+
+// enrollDogs registers the dogs, as shared credentials of an organization when orgID is set.
+func (s *IdentityService) enrollDogs(appID, orgID string, dogs []DogInput, now time.Time) []DogEnrollment {
 	results := make([]DogEnrollment, len(dogs))
 	for i, dog := range dogs {
 		results[i] = DogEnrollment{Index: i, Serial: strings.ToUpper(strings.TrimSpace(dog.Serial))}
 		identity, err := s.CreateEndUser(CreateEndUserInput{
-			AppID: appID, Mode: models.EndUserModeHardKey, DogSerial: dog.Serial, DogID: dog.PublicKey, DogKeyVer: dog.KeyVer, Now: now,
+			AppID: appID, Mode: models.EndUserModeHardKey, DogSerial: dog.Serial, DogID: dog.PublicKey, DogKeyVer: dog.KeyVer,
+			OrganizationID: orgID, Now: now,
 		})
 		if err != nil {
 			results[i].Err = err
@@ -545,7 +551,7 @@ func (s *IdentityService) SwapDog(appID, endUserID string, dog DogInput, now tim
 // Erase deletes an identity with its credential, third-party keys, entitlement, device chains,
 // terminal sessions and login logs.
 // Facts other people rely on stay and only lose the link: redemptions, coin spends, ended
-// enforcement and risk signals.
+// enforcement, risk signals and an organization's seat trail.
 func (s *IdentityService) Erase(appID, endUserID string, now time.Time) error {
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		if _, err := getEndUserInTx(tx, appID, endUserID); err != nil {
@@ -564,6 +570,16 @@ func (s *IdentityService) Erase(appID, endUserID string, now time.Time) error {
 		if err := tx.Unscoped().Where("app_id = ? AND user_id = ?", appID, endUserID).Delete(&models.LoginLog{}).Error; err != nil {
 			return err
 		}
+		// An organization's seat trail stays; its rows only lose the chains erased here.
+		chains := tx.Model(&models.ReissueCredential{}).Select("chain_id").Where("app_id = ? AND end_user_id = ?", appID, endUserID)
+		if err := revokeChainGrantsTx(tx, chains, now); err != nil {
+			return err
+		}
+		for _, model := range []any{&models.SeatGrant{}, &models.SeatLog{}} {
+			if err := tx.Model(model).Where("chain_id IN (?)", chains).Update("chain_id", nil).Error; err != nil {
+				return err
+			}
+		}
 		for _, model := range []any{&models.ReissueCredential{}, &models.PushMessage{}, &models.OAuthBinding{}, &models.Credential{}, &models.Entitlement{}, &models.EndUser{}} {
 			if err := tx.Where("app_id = ? AND end_user_id = ?", appID, endUserID).Delete(model).Error; err != nil {
 				return err
@@ -578,6 +594,8 @@ func (s *IdentityService) Erase(appID, endUserID string, now time.Time) error {
 			{&models.TimeSpend{}, "end_user_id"},
 			{&models.EnforcementRecord{}, "end_user_id"},
 			{&models.RiskSignal{}, "end_user_id"},
+			{&models.SeatGrant{}, "end_user_id"},
+			{&models.SeatLog{}, "end_user_id"},
 			// A send to this one identity keeps its counts; only who it went to is gone.
 			{&models.PushSend{}, "end_user_id"},
 		}

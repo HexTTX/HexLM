@@ -62,6 +62,9 @@ type IssuedChain struct {
 	// Charge and EvictedChainID are set when the chain took the slot of the oldest one.
 	Charge         SwitchCharge
 	EvictedChainID string
+	// ReplacedChainIDs are the live chains of the same identity on the same device that the new
+	// chain replaced.
+	ReplacedChainIDs []string
 }
 
 // OpenChainInput describes a first authentication that needs a device chain.
@@ -75,6 +78,9 @@ type OpenChainInput struct {
 	Now         time.Time
 	// Quota, when above zero, is how many live chains the identity may hold, counting this one.
 	Quota int
+	// Organization is set for an enterprise identity: a new device must fit under its chain cap,
+	// and a seat grant of the device's earlier chain follows to the new one.
+	Organization *models.Organization
 	// Switch, when set, lets a new device take the slot of the oldest one once the quota is full.
 	Switch *SwitchRequest
 }
@@ -155,11 +161,23 @@ func (s *DeviceChainService) OpenChain(input OpenChainInput) (*IssuedChain, erro
 		if err != nil {
 			return err
 		}
-		replaced := tx.Model(&models.ReissueCredential{}).
-			Where("end_user_id = ? AND device_id = ? AND revoked_at IS NULL AND expires_at > ?", input.EndUserID, device.DeviceID, input.Now).
-			Update("revoked_at", input.Now)
+		sameDevice := tx.Model(&models.ReissueCredential{}).
+			Where("end_user_id = ? AND device_id = ? AND revoked_at IS NULL AND expires_at > ?", input.EndUserID, device.DeviceID, input.Now)
+		if err := sameDevice.Session(&gorm.Session{}).Pluck("chain_id", &issued.ReplacedChainIDs).Error; err != nil {
+			return err
+		}
+		replaced := sameDevice.Session(&gorm.Session{}).Update("revoked_at", input.Now)
 		if replaced.Error != nil {
 			return replaced.Error
+		}
+		if org := input.Organization; org != nil && replaced.RowsAffected == 0 {
+			live, err := liveOrgChainsInTx(tx, org.OrganizationID, input.Now)
+			if err != nil {
+				return err
+			}
+			if live >= int64(org.ChainCap()) {
+				return ErrChainCapReached
+			}
 		}
 		// A device that is still bound signs in again in its own slot: that is no new device, even
 		// when the identity holds more devices than its quota allows now.
@@ -187,7 +205,13 @@ func (s *DeviceChainService) OpenChain(input OpenChainInput) (*IssuedChain, erro
 			ReissueKeyID: keyID, ReissueKey: sealed, Generation: 1,
 			CreatedAt: input.Now, ExpiresAt: input.Now.Add(JitteredTTL(ReissueTTLFor(input.App))),
 		}
-		return tx.Create(&issued.Chain).Error
+		if err := tx.Create(&issued.Chain).Error; err != nil {
+			return err
+		}
+		if input.Organization == nil {
+			return nil
+		}
+		return followSeatGrantTx(tx, input.EndUserID, device.DeviceID, chainID, input.Now)
 	})
 	if err != nil {
 		return nil, err
@@ -313,15 +337,32 @@ func (s *DeviceChainService) RotateChain(chainID string, generation int64, now t
 	return &IssuedChain{Chain: chain, ReissueKey: key}, nil
 }
 
-// RevokeChain ends one chain at now; revoking an ended chain is a no-op.
+// RevokeChain ends one chain at now, with the seat grant it held; revoking an ended chain is a
+// no-op.
 func (s *DeviceChainService) RevokeChain(chainID string, now time.Time) error {
+	return s.db.Transaction(func(tx *gorm.DB) error {
+		return revokeChainInTx(tx, chainID, now)
+	})
+}
+
+func revokeChainInTx(tx *gorm.DB, chainID string, now time.Time) error {
+	if err := tx.Model(&models.SeatGrant{}).Where("chain_id = ? AND revoked_at IS NULL", chainID).Update("revoked_at", now).Error; err != nil {
+		return err
+	}
+	return tx.Model(&models.ReissueCredential{}).
+		Where("chain_id = ? AND revoked_at IS NULL", chainID).Update("revoked_at", now).Error
+}
+
+// AbandonChain ends a chain that never served a session because the sign-in failed after opening
+// it. A seat grant that followed it stays in effect, so the machine's next chain takes it again.
+func (s *DeviceChainService) AbandonChain(chainID string, now time.Time) error {
 	return s.db.Model(&models.ReissueCredential{}).
 		Where("chain_id = ? AND revoked_at IS NULL", chainID).Update("revoked_at", now).Error
 }
 
 // RevokeLineChains ends every live chain of a line at now and returns how many it ended. Closing
 // a line does this, or a terminal could rebuild its session with the old chain once the line
-// opens again.
+// opens again. Seat grants stay: once the line opens, a machine's new chain takes its grant back.
 func (s *DeviceChainService) RevokeLineChains(appID string, now time.Time) (int64, error) {
 	result := s.db.Model(&models.ReissueCredential{}).
 		Where("app_id = ? AND revoked_at IS NULL", appID).Update("revoked_at", now)
@@ -333,7 +374,13 @@ func (s *DeviceChainService) RevokeEndUserChains(appID, endUserID string, now ti
 	return revokeEndUserChainsTx(s.db, appID, endUserID, now)
 }
 
+// revokeEndUserChainsTx ends every chain of an identity with the seat grants they held.
 func revokeEndUserChainsTx(tx *gorm.DB, appID, endUserID string, now time.Time) (int64, error) {
+	chains := tx.Model(&models.ReissueCredential{}).Select("chain_id").
+		Where("app_id = ? AND end_user_id = ? AND revoked_at IS NULL", appID, endUserID)
+	if err := revokeChainGrantsTx(tx, chains, now); err != nil {
+		return 0, err
+	}
 	result := tx.Model(&models.ReissueCredential{}).
 		Where("app_id = ? AND end_user_id = ? AND revoked_at IS NULL", appID, endUserID).Update("revoked_at", now)
 	return result.RowsAffected, result.Error

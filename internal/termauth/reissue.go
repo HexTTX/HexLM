@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"hexlm/config"
+	"hexlm/database/models"
 	"hexlm/internal/kit"
 	"hexlm/internal/services"
 	"hexlm/internal/termcrypto"
@@ -131,6 +132,10 @@ func (r reissue) Boot(ctx context.Context, req *termserver.BootRequest) termserv
 	if err != nil {
 		return internalError("session rebuild could not work out the rights", err)
 	}
+	rb := &rebuild{ctx: ctx, cache: cache, req: req, body: &body, app: app, version: version, keys: keys, chain: chain, key: key, identity: identity, rights: rights}
+	if identity.Credential.OrganizationID != nil {
+		return r.seated(rb)
+	}
 
 	// Everything that can refuse has run: turning the key over is the point of no return.
 	issued, err := chains.RotateChain(chain.ChainID, chain.Generation, req.Now)
@@ -150,22 +155,97 @@ func (r reissue) Boot(ctx context.Context, req *termserver.BootRequest) termserv
 	if _, err := r.store().Create(session, sessionQuota(app, rights), req.Now); err != nil {
 		return internalError("session rebuild could not store the session", err)
 	}
-	signedHeader := responseHeader(req, req.Now)
-	plain, err := envelopePlain(app, session, issued, rights, identity)
+	return r.answer(rb, session, issued)
+}
+
+// rebuild is one session rebuild that passed the checks every identity goes through.
+type rebuild struct {
+	ctx      context.Context
+	cache    Cache
+	req      *termserver.BootRequest
+	body     *termv1.ReissueReq
+	app      *models.App
+	version  *models.Version
+	keys     *termcrypto.VersionKeys
+	chain    *models.ReissueCredential
+	key      []byte
+	identity *services.Identity
+	rights   *services.TerminalRights
+}
+
+// seated rebuilds the session of an enterprise machine. The seat gate runs before the key turns
+// over, so a machine turned away keeps its key and can try again: the organization must be
+// enabled, the chain on its list, and a seat free, which the session takes as it is stored.
+func (r reissue) seated(rb *rebuild) termserver.Outcome {
+	now := rb.req.Now
+	orgs := services.NewOrganizationService(r.opts.DB).WithContext(rb.ctx)
+	org, err := orgs.ForCredential(rb.app.AppID, &rb.identity.Credential)
+	if errors.Is(err, services.ErrOrganizationNotFound) || (err == nil && !org.Active()) {
+		return reject(termv1.Status_STATUS_SEAT_UNASSIGNED)
+	}
+	if err != nil {
+		return internalError("session rebuild could not read the organization", err)
+	}
+	listed, err := orgs.HasGrant(rb.chain.ChainID)
+	if err != nil {
+		return internalError("session rebuild could not read the seat list", err)
+	}
+	record := func(outcome string) {
+		if err := orgs.RecordGate(org, rb.chain.ChainID, outcome, now); err != nil && kit.Logger != nil {
+			kit.Logger.Warn("session rebuild could not record the seat gate", zap.String("organization_id", org.OrganizationID), zap.Error(err))
+		}
+	}
+	if !listed {
+		record(models.SeatUnassigned)
+		return reject(termv1.Status_STATUS_SEAT_UNASSIGNED)
+	}
+	// The chain keeps its ID, device and end when its key turns over, so the session can be made
+	// and seated first.
+	session, err := newSession(rb.app, rb.version, rb.chain.EndUserID, *rb.chain, rb.req.Source, now)
+	if err != nil {
+		return internalError("session rebuild could not make session keys", err)
+	}
+	session.Hint = pendingHint(rb.ctx, r.opts.DB, rb.app.AppID, rb.chain.EndUserID)
+	session.Throttled = throttled(rb.ctx, r.opts.DB, rb.app.AppID, rb.chain.EndUserID, now)
+	session.OrganizationID = org.OrganizationID
+	_, err = r.store().CreateSeated(session, org.SeatCap, now)
+	if errors.Is(err, termsession.ErrSeatPoolFull) {
+		record(models.SeatPoolFull)
+		return retryAt(termv1.Status_STATUS_SEAT_POOL_FULL, now.Add(seatRetry))
+	}
+	if err != nil {
+		return internalError("session rebuild could not store the session", err)
+	}
+	issued, err := services.NewDeviceChainService(r.opts.DB).WithContext(rb.ctx).RotateChain(rb.chain.ChainID, rb.chain.Generation, now)
+	if err != nil {
+		r.store().EndOne(session.SessionID, termsession.EndInvalidated, now)
+		if errors.Is(err, services.ErrChainMoved) || errors.Is(err, services.ErrChainGone) {
+			return reject(termv1.Status_STATUS_REISSUE_KEY_INVALID)
+		}
+		return internalError("session rebuild could not turn the key over", err)
+	}
+	record(models.SeatGranted)
+	return r.answer(rb, session, issued)
+}
+
+// answer seals the new chain material under the old key, signs it, and keeps it for resends.
+func (r reissue) answer(rb *rebuild, session termsession.Session, issued *services.IssuedChain) termserver.Outcome {
+	signedHeader := responseHeader(rb.req, rb.req.Now)
+	plain, err := envelopePlain(rb.app, session, issued, rb.rights, rb.identity)
 	if err != nil {
 		return internalError("session rebuild could not build its envelope", err)
 	}
 	// The new chain material is sealed under the old key, never under the new session keys.
-	envelope, err := termcrypto.SealReissueEnvelope(key, signedHeader, plain)
+	envelope, err := termcrypto.SealReissueEnvelope(rb.key, signedHeader, plain)
 	if err != nil {
 		return internalError("session rebuild could not seal its envelope", err)
 	}
-	payload, err := signedResponse(keys, signedHeader, envelope)
+	payload, err := signedResponse(rb.keys, signedHeader, envelope)
 	if err != nil {
 		return internalError("session rebuild could not sign its response", err)
 	}
-	r.remember(ctx, cache, body.GetReissueKeyId(), req, payload)
-	if err := services.NewIdentityService(r.opts.DB).WithContext(ctx).TouchLastSeen(app.AppID, chain.EndUserID, req.Now); err != nil && kit.Logger != nil {
+	r.remember(rb.ctx, rb.cache, rb.body.GetReissueKeyId(), rb.req, payload)
+	if err := services.NewIdentityService(r.opts.DB).WithContext(rb.ctx).TouchLastSeen(rb.app.AppID, rb.chain.EndUserID, rb.req.Now); err != nil && kit.Logger != nil {
 		kit.Logger.Warn("session rebuild could not record the last rebuild", zap.Error(err))
 	}
 	return termserver.Outcome{Result: payload}

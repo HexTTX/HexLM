@@ -42,7 +42,7 @@ func setupAdminAppServiceTestDB(t *testing.T) *gorm.DB {
 		&models.App{},
 		&models.ShopLink{},
 		&models.EndUser{}, &models.Credential{}, &models.OAuthBinding{}, &models.Entitlement{}, &models.EnforcementRecord{}, &models.RedeemCode{}, &models.CoinSpend{}, &models.TimeSpend{},
-		&models.RiskSignal{},
+		&models.RiskSignal{}, &models.Organization{}, &models.SeatGrant{}, &models.SeatLog{},
 		&models.Session{},
 		&models.Order{},
 		&models.ShopOrderAccess{},
@@ -667,6 +667,9 @@ func TestAdminAppServiceDeleteAppCascadeRemovesLinkedRecords(t *testing.T) {
 	spender := identity.EndUser.EndUserID
 	require.NoError(t, db.Create(&models.CoinSpend{SpendID: "force-spend", EndUserID: &spender, AppID: app.AppID, OpID: "op-1", Amount: 1, CreatedAt: now}).Error)
 	require.NoError(t, db.Create(&models.RiskSignal{SignalID: "force-signal", AppID: app.AppID, SignalType: models.SignalFailStreak, EndUserID: &spender, OccurredAt: now}).Error)
+	require.NoError(t, db.Create(&models.Organization{OrganizationID: "force-org", AppID: app.AppID, Name: "Lab", SeatCap: 1, MemberMode: models.OrgMemberShared, Status: models.OrgStatusActive, CreatedAt: now, UpdatedAt: now}).Error)
+	require.NoError(t, db.Create(&models.SeatGrant{GrantID: "force-grant", OrganizationID: "force-org", AppID: app.AppID, GrantedBy: app.UserID, GrantedAt: now}).Error)
+	require.NoError(t, db.Create(&models.SeatLog{SeatLogID: "force-seat-log", OrganizationID: "force-org", AppID: app.AppID, Outcome: models.SeatGranted, Repeat: 1, OccurredAt: now}).Error)
 	require.NoError(t, db.Create(&models.Version{VersionID: "vr-forc-edel", AppID: app.AppID, VersionNumber: "1.0.0", VersionCode: 1, PublicKey: "hlmv1:x", PrivateKey: "sealed", CreatedAt: now}).Error)
 
 	require.NoError(t, service.DeleteAppCascade(app))
@@ -679,6 +682,9 @@ func TestAdminAppServiceDeleteAppCascadeRemovesLinkedRecords(t *testing.T) {
 		"entitlements":                           &models.Entitlement{},
 		"enforcement_records":                    &models.EnforcementRecord{},
 		"risk_signals":                           &models.RiskSignal{},
+		"organizations":                          &models.Organization{},
+		"seat_grants":                            &models.SeatGrant{},
+		"seat_logs":                              &models.SeatLog{},
 		"redeem_codes":                           &models.RedeemCode{},
 		"coin_spends":                            &models.CoinSpend{},
 		"orders":                                 &models.Order{},

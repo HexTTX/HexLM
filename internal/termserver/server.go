@@ -51,6 +51,9 @@ type Outcome struct {
 	// SrvTime, when set, replaces the time in a bootstrap response header: a replayed answer
 	// must carry the time its signature covers.
 	SrvTime time.Time
+	// EndSession asks the pipeline to end the daily request's session once the answer is sealed
+	// under it, so the terminal still gets a verifiable answer.
+	EndSession bool
 }
 
 // DailyRequest is a daily request that passed every pipeline check.

@@ -4,8 +4,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"hexlm/database/models"
+	"hexlm/internal/services"
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
@@ -33,6 +35,7 @@ func storeLineGraceWindow(t *testing.T, db *gorm.DB, seconds int) {
 
 func TestUpdateAppInfoPersistsAndReturnsEnterpriseEnabled(t *testing.T) {
 	db := setupLineDeviceSessionTest(t, "account,card")
+	require.NoError(t, db.AutoMigrate(&models.Organization{}))
 
 	for _, enabled := range []bool{true, false} {
 		recorder := putAppInfo(t, map[string]any{"enterprise_enabled": enabled})
@@ -43,6 +46,23 @@ func TestUpdateAppInfoPersistsAndReturnsEnterpriseEnabled(t *testing.T) {
 		require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
 		require.Equal(t, enabled, decodeJSONBody(t, recorder)["enterprise_enabled"])
 	}
+}
+
+func TestEnterpriseAuthorizationStaysOnWhileAnOrganizationIsActive(t *testing.T) {
+	db := setupLineDeviceSessionTest(t, "account")
+	require.NoError(t, db.AutoMigrate(&models.Organization{}))
+	require.Equal(t, http.StatusOK, putAppInfo(t, map[string]any{"enterprise_enabled": true}).Code)
+	org, err := services.NewOrganizationService(db).Create(lineTestAppID, services.OrganizationInput{Name: "Lab", SeatCap: 2}, time.Now())
+	require.NoError(t, err)
+
+	recorder := putAppInfo(t, map[string]any{"enterprise_enabled": false})
+	require.Equal(t, http.StatusConflict, recorder.Code, recorder.Body.String())
+	require.True(t, reloadLineApp(t, db).EnterpriseEnabled)
+
+	_, err = services.NewOrganizationService(db).SetStatus(lineTestAppID, org.OrganizationID, models.OrgStatusDisabled, time.Now())
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, putAppInfo(t, map[string]any{"enterprise_enabled": false}).Code)
+	require.False(t, reloadLineApp(t, db).EnterpriseEnabled)
 }
 
 func TestUpdateAppInfoAcceptsAndNormalizesHardkeyLoginMode(t *testing.T) {

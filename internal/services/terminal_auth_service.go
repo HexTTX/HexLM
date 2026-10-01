@@ -132,10 +132,13 @@ type TerminalRights struct {
 // runs; a coin line's edition is bought outright. An edition that no longer exists counts as the
 // main line.
 func (s *LinePolicyService) TerminalRightsFor(app *models.App, identity *Identity, now time.Time) (*TerminalRights, error) {
+	if identity.Credential.OrganizationID != nil {
+		return s.enterpriseRights(app, identity, now)
+	}
 	entitlement := &identity.Entitlement
 	rights := &TerminalRights{
 		TimeBilled: app.BillingMode != models.BillingModePoints,
-		Personal:   identity.Credential.OrganizationID == nil,
+		Personal:   true,
 	}
 	if rights.TimeBilled {
 		rights.ActiveTier, rights.ExpiresAt = entitlement.ActiveTier, entitlement.ExpiresAt
@@ -178,5 +181,34 @@ func (s *LinePolicyService) TerminalRightsFor(app *models.App, identity *Identit
 	}
 	slices.Sort(features)
 	rights.FeatCodes = slices.Compact(features)
+	return rights, nil
+}
+
+// enterpriseRights works out what an enterprise identity holds: its time is its organization's
+// end date on every line, coin lines included, since a shared credential has no time or coins of
+// its own; an organization without an end date never runs out. Features are the main line's.
+func (s *LinePolicyService) enterpriseRights(app *models.App, identity *Identity, now time.Time) (*TerminalRights, error) {
+	rights := &TerminalRights{TimeBilled: true}
+	org, err := NewOrganizationService(s.db).ForCredential(app.AppID, &identity.Credential)
+	switch {
+	case err == nil:
+		rights.ExpiresAt = org.ExpiresAt
+		rights.TimeValid = org.ExpiresAt == nil || org.ExpiresAt.After(now)
+		if org.ExpiresAt == nil {
+			rights.ActiveTier = models.TimeTierLife
+		}
+	case !errors.Is(err, ErrOrganizationNotFound):
+		return nil, err
+	}
+	var base models.EditionBase
+	err = s.db.Where("app_id = ?", app.AppID).Take(&base).Error
+	switch {
+	case err == nil:
+		features := splitFeatCodes(base.FeatCodes)
+		slices.Sort(features)
+		rights.FeatCodes = slices.Compact(features)
+	case !errors.Is(err, gorm.ErrRecordNotFound):
+		return nil, err
+	}
 	return rights, nil
 }

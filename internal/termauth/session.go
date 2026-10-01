@@ -21,6 +21,9 @@ import (
 	"gorm.io/gorm"
 )
 
+// seatRetry is how far ahead SeatPoolFull sets its retry time.
+const seatRetry = 30 * time.Second
+
 // newSession makes a session on a device chain with fresh keys. The chain's end is the session's
 // hard end: first authentication sets it and a rebuild on the same chain inherits it, so past it
 // the terminal must prove itself again.

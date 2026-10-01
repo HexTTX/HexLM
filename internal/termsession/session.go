@@ -17,6 +17,9 @@ type Session struct {
 	VersionID string
 	ChainID   string
 	DeviceID  string
+	// OrganizationID is set on sessions of enterprise identities: each one holds a seat of that
+	// organization while it lives.
+	OrganizationID string
 
 	SessionKey []byte
 	SignKey    []byte
@@ -65,7 +68,15 @@ const (
 	// nonce, or a turned-over reissue key of its chain was used again, which revokes the chain. The
 	// terminal rebuilds the session, or signs in again when the chain is gone.
 	EndInvalidated EndReason = "invalidated"
+	// EndLoggedOut is a session its terminal ended on the way out; the chain stays.
+	EndLoggedOut EndReason = "logged_out"
+	// EndSeatRevoked is a session whose machine left its organization's list, or whose
+	// organization was disabled.
+	EndSeatRevoked EndReason = "seat_revoked"
 )
+
+// ErrSeatPoolFull is a seated session refused because its organization has every seat taken.
+var ErrSeatPoolFull = errors.New("organization seats are all taken")
 
 // ErrNotFound is a session the store does not hold: never created, expired or removed.
 var ErrNotFound = errors.New("terminal session not found")
@@ -83,10 +94,11 @@ func (e *EndedError) Error() string {
 // Match selects sessions. Empty fields match everything; a nil AppIDs matches every line, and
 // an empty non-nil AppIDs matches none.
 type Match struct {
-	AppIDs    []string
-	EndUserID string
-	VersionID string
-	ChainID   string
+	AppIDs         []string
+	EndUserID      string
+	VersionID      string
+	ChainID        string
+	OrganizationID string
 }
 
 // Store keeps terminal sessions.
@@ -95,6 +107,12 @@ type Store interface {
 	// is above zero and the identity already has quota sessions, ends the oldest ones as kicked.
 	// It returns the sessions it ended or removed.
 	Create(session Session, quota int, now time.Time) ([]Session, error)
+	// CreateSeated stores a session of an enterprise identity. Sessions of one organization count
+	// against its seats by chain: the session of the same chain is replaced and takes no second
+	// seat. When the other chains already hold seatCap live sessions it returns ErrSeatPoolFull
+	// and changes nothing; counting and storing are one step, so two machines cannot both take
+	// the last seat.
+	CreateSeated(session Session, seatCap int, now time.Time) ([]Session, error)
 	// Get returns a live session, ErrNotFound, or *EndedError.
 	Get(sessionID string, now time.Time) (Session, error)
 	// Touch records a heartbeat: LastSeenAt becomes now and ExpiresAt now plus ttl, capped at

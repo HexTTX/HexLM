@@ -109,7 +109,7 @@ func newHarness(t *testing.T) *harness {
 	require.NoError(t, db.AutoMigrate(
 		&models.App{}, &models.EndUser{}, &models.Credential{}, &models.OAuthBinding{}, &models.OAuthApp{}, &models.SignupPolicy{}, &models.Entitlement{}, &models.EnforcementRecord{},
 		&models.RedeemCode{}, &models.Order{}, &models.CoinSpend{}, &models.EditionBase{}, &models.Edition{},
-		&models.PushMessage{}, &models.PushSend{},
+		&models.PushMessage{}, &models.PushSend{}, &models.Organization{}, &models.SeatGrant{}, &models.SeatLog{},
 	))
 	require.NoError(t, db.Create(&models.App{
 		AppID: lineID, UserID: "owner", Name: "Line", LoginMode: "account,card", BillingMode: models.BillingModeTime,
@@ -290,6 +290,33 @@ func TestChangePassProvesTheOldPasswordBehindTheAccountGate(t *testing.T) {
 	enterprise := h.createAccount("carol", "org-1")
 	result, _ = h.act(h.signIn(enterprise), changePass("pw-5", password, "Fresh-Horse-7"))
 	require.Equal(t, termv1.Status_STATUS_SHARED_CRED_LOCKED, result.Status)
+}
+
+func TestAnEnterpriseIdentityRedeemsNoCards(t *testing.T) {
+	h := newHarness(t)
+	enterprise := h.createAccount("lab", "org-1")
+	code := h.mintCard(models.RedeemCodeKindPaid)
+	result, _ := h.act(h.signIn(enterprise), redeem("op-1", code))
+	require.Equal(t, termv1.Status_STATUS_SHARED_CRED_LOCKED, result.Status, "its time is its organization's")
+	var card models.RedeemCode
+	require.NoError(t, h.db.Take(&card).Error)
+	require.Nil(t, card.RedeemedAt, "the card stays unspent")
+}
+
+func TestSessionEndAnswersAndThenEndsTheSession(t *testing.T) {
+	h := newHarness(t)
+	alice := h.createAccount("alice", "")
+	session := h.signIn(alice)
+	end := &termv1.DailyPlain{Action: termv1.Action_ACTION_SESSION_END, Body: &termv1.DailyPlain_SessionEnd{SessionEnd: &termv1.SessionEndReq{}}}
+
+	result, body := h.act(session, end)
+	require.Equal(t, termv1.Status_STATUS_SUCCESS, result.Status, "the answer is sealed under the session before it ends")
+	require.NotNil(t, body)
+	_, err := h.store.Get("session-"+alice.EndUser.EndUserID, h.now)
+	var ended *termsession.EndedError
+	require.ErrorAs(t, err, &ended)
+	require.Equal(t, termsession.EndLoggedOut, ended.Reason)
+	require.Equal(t, termv1.Status_STATUS_SESSION_EXPIRED, h.heartbeat(session), "the terminal rebuilds next time it starts")
 }
 
 func (h *harness) heartbeat(session *termclient.Session) termv1.Status {
