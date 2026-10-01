@@ -109,6 +109,7 @@ func TestAppSchedulersIncludeTheCoreJobs(t *testing.T) {
 	require.True(t, names["login_log_retention"])
 	require.False(t, names["health_check"], "the channel health probe left with the payment channels")
 	require.True(t, names["wxpay_platform_cert"])
+	require.True(t, names["pay_sweep"], "started payments are asked about and expired ones closed")
 	// The order, fulfillment, notification, refund and reconciliation jobs left with the old
 	// commerce model.
 	for _, removed := range []string{"order_timeout", "shop_fulfillment", "shop_notification_delivery", "refund_retry", "reconciliation"} {

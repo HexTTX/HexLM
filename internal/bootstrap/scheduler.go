@@ -49,6 +49,7 @@ var appSchedulers = []appScheduler{
 	{name: "login_log_retention", start: services.StartLoginLogRetentionScheduler, stop: services.StopLoginLogRetentionScheduler, wait: services.WaitLoginLogRetentionScheduler},
 	{name: "system_webhook_delivery", start: func() { services.StartSystemWebhookDeliveryScheduler(core.ActiveDB()) }, stop: services.StopSystemWebhookDeliveryScheduler, wait: services.WaitSystemWebhookDeliveryScheduler},
 	{name: "wxpay_platform_cert", start: func() { wxpay.StartPlatformCertScheduler() }, stop: wxpay.StopPlatformCertScheduler, wait: wxpay.WaitPlatformCertScheduler},
+	{name: "pay_sweep", start: services.StartPaySweepScheduler, stop: services.StopPaySweepScheduler, wait: services.WaitPaySweepScheduler},
 }
 
 var appLifecycleRegistry = NewAppLifecycleRegistry()

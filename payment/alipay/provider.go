@@ -26,6 +26,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"fmt"
+	"math"
 	"net/url"
 	"sort"
 	"strings"
@@ -143,6 +144,7 @@ func (p *Provider) createPrecreate(req *payment.CreatePaymentRequest) (*payment.
 		"total_amount": formatMinorAmount(amountMinor),
 		"subject":      req.Subject,
 	}
+	withTimeout(bizContent, req)
 
 	bizContentJSON, err := toJSON(bizContent)
 	if err != nil {
@@ -178,7 +180,7 @@ func (p *Provider) createPrecreate(req *payment.CreatePaymentRequest) (*payment.
 		return nil, payment.NewPaymentError(payment.ErrCodeResponseInvalid, "incomplete precreate response")
 	}
 
-	expireAt := time.Now().Add(15 * time.Minute) // 默认15分钟过期
+	expireAt := expiryOf(req)
 
 	return &payment.CreatePaymentResponse{
 		TradeNo:     tradeNo,
@@ -209,6 +211,7 @@ func (p *Provider) createRedirectPayment(req *payment.CreatePaymentRequest, meth
 		"subject":      req.Subject,
 		"product_code": productCode,
 	}
+	withTimeout(bizContent, req)
 
 	bizContentJSON, err := toJSON(bizContent)
 	if err != nil {
@@ -227,7 +230,7 @@ func (p *Provider) createRedirectPayment(req *payment.CreatePaymentRequest, meth
 		return nil, err
 	}
 
-	expireAt := time.Now().Add(15 * time.Minute)
+	expireAt := expiryOf(req)
 
 	return &payment.CreatePaymentResponse{
 		PayURL:      payURL,
@@ -265,9 +268,8 @@ func (p *Provider) QueryOrder(req *payment.QueryOrderRequest) (*payment.QueryOrd
 		return nil, payment.NewPaymentError(payment.ErrCodeResponseInvalid, "invalid query response")
 	}
 
-	code := getString(queryResp, "code")
-	if code != "10000" {
-		return nil, payment.NewPaymentError(payment.ErrCodeOrderNotFound, "order not found")
+	if err := alipayRefusal(queryResp); err != nil {
+		return nil, err
 	}
 	responseOrderNo := getString(queryResp, "out_trade_no")
 	responseTradeNo := getString(queryResp, "trade_no")
@@ -309,6 +311,10 @@ func (p *Provider) VerifyNotification(rawBody []byte, headers map[string]string)
 
 	if !p.verifySign(values, sign, signType) {
 		return nil, payment.NewPaymentError(payment.ErrCodeVerifyFailed, "signature verification failed")
+	}
+	// A signed callback still has to be for this app and this seller.
+	if values.Get("app_id") != p.config.AppID || p.config.SellerID != "" && values.Get("seller_id") != p.config.SellerID {
+		return nil, payment.NewPaymentError(payment.ErrCodeResponseInvalid, "alipay notification merchant identity does not match configuration")
 	}
 
 	// 解析通知内容
@@ -400,8 +406,16 @@ func (p *Provider) CloseOrder(orderNo string) error {
 		"biz_content": bizContentJSON,
 	}
 
-	_, err = p.client.Execute(params, p.privateKey)
-	return err
+	resp, err := p.client.Execute(params, p.privateKey)
+	if err != nil {
+		return err
+	}
+	closeResp, ok := resp.Data["alipay_trade_close_response"].(map[string]interface{})
+	if !ok {
+		return payment.NewPaymentError(payment.ErrCodeResponseInvalid, "invalid close response")
+	}
+	// A refused close, such as for a trade already paid, must not read as closed.
+	return alipayRefusal(closeResp)
 }
 
 // verifySign 验证签名
@@ -503,6 +517,43 @@ func parseTradeStatus(status string) payment.PaymentStatus {
 	default:
 		return payment.PaymentStatusFailed
 	}
+}
+
+// withTimeout asks Alipay to close the trade at the request's expiry; timeout_express counts in
+// whole minutes from now, rounded up.
+func withTimeout(bizContent map[string]interface{}, req *payment.CreatePaymentRequest) {
+	if req.ExpireAt == nil {
+		return
+	}
+	minutes := int64(math.Ceil(time.Until(*req.ExpireAt).Minutes()))
+	if minutes < 1 {
+		minutes = 1
+	}
+	bizContent["timeout_express"] = fmt.Sprintf("%dm", minutes)
+}
+
+// expiryOf is when the payment entry stops working: the request's expiry, else fifteen minutes.
+func expiryOf(req *payment.CreatePaymentRequest) time.Time {
+	if req.ExpireAt != nil {
+		return *req.ExpireAt
+	}
+	return time.Now().Add(15 * time.Minute)
+}
+
+// alipayRefusal reads a verified response body: 10000 is success, a trade Alipay does not have is
+// ErrCodeOrderNotFound, and every other refusal is a failed request. Only the explicit not-found
+// code counts as missing, so a busy system is never taken for an order that does not exist.
+func alipayRefusal(body map[string]interface{}) error {
+	code := getString(body, "code")
+	if code == "10000" {
+		return nil
+	}
+	subCode := getString(body, "sub_code")
+	message := fmt.Sprintf("%s %s: %s", code, subCode, getString(body, "sub_msg"))
+	if subCode == "ACQ.TRADE_NOT_EXIST" {
+		return payment.NewPaymentError(payment.ErrCodeOrderNotFound, message)
+	}
+	return payment.NewPaymentError(payment.ErrCodeRequestFailed, message)
 }
 
 func formatMinorAmount(amountMinor int64) string {

@@ -277,12 +277,21 @@ type CardIssueConfig struct {
 	TrialCap int `yaml:"trial_cap"`
 }
 
-// StorePaymentConfig holds the card redemption windows.
+// StorePaymentConfig holds the card redemption windows and the online payment timing and cap.
 type StorePaymentConfig struct {
 	// RedeemTTLPaidDays is how long a paid card stays redeemable after issue; 0 uses the default.
 	RedeemTTLPaidDays int `yaml:"redeem_ttl_paid_days"`
 	// RedeemTTLTrialDays is how long a trial card stays redeemable after issue; 0 uses the default.
 	RedeemTTLTrialDays int `yaml:"redeem_ttl_trial_days"`
+	// PayWindowMinutes is how long a payment stays open after the buyer picks a way to pay; the
+	// channel's order expires with it. 0 uses the default.
+	PayWindowMinutes int `yaml:"pay_window_minutes"`
+	// QueryAfterMinutes is how long an open payment waits for its callback before it is asked
+	// about; 0 uses the default.
+	QueryAfterMinutes int `yaml:"query_after_minutes"`
+	// BuyerDayCap is how much one buyer may pay on one line in a day, in yuan. Left out it is the
+	// default; 0 means no cap.
+	BuyerDayCap *int64 `yaml:"buyer_day_cap"`
 }
 
 // TerminalSessionConfig holds the platform-wide terminal session parameters.
@@ -1427,6 +1436,53 @@ func GetRedeemTTL(trial bool) time.Duration {
 		days = configured
 	}
 	return time.Duration(days) * 24 * time.Hour
+}
+
+// Payment timing and cap defaults and the bounds a configured value must stay within.
+const (
+	DefaultPayWindowMinutes  = 15
+	DefaultQueryAfterMinutes = 2
+	DefaultBuyerDayCapYuan   = 10000
+	maxPayWindowMinutes      = 24 * 60
+	maxBuyerDayCapYuan       = 100_000_000
+)
+
+// GetPayWindow returns how long a payment stays open after the buyer picks a way to pay.
+func GetPayWindow() time.Duration {
+	minutes := DefaultPayWindowMinutes
+	if ConfigData != nil {
+		if configured := ConfigData.StorePayment.PayWindowMinutes; configured >= 1 && configured <= maxPayWindowMinutes {
+			minutes = configured
+		}
+	}
+	return time.Duration(minutes) * time.Minute
+}
+
+// GetQueryAfter returns how long an open payment waits for its callback before it is asked
+// about. It is always shorter than the payment window: asking after the window is pointless.
+func GetQueryAfter() time.Duration {
+	window := GetPayWindow()
+	minutes := DefaultQueryAfterMinutes
+	if ConfigData != nil {
+		if configured := ConfigData.StorePayment.QueryAfterMinutes; configured >= 1 {
+			minutes = configured
+		}
+	}
+	if after := time.Duration(minutes) * time.Minute; after < window {
+		return after
+	}
+	return window / 2
+}
+
+// GetBuyerDayCapMinor returns how much one buyer may pay on one line in a day, in fen; 0 means no cap.
+func GetBuyerDayCapMinor() int64 {
+	yuan := int64(DefaultBuyerDayCapYuan)
+	if ConfigData != nil && ConfigData.StorePayment.BuyerDayCap != nil {
+		if configured := *ConfigData.StorePayment.BuyerDayCap; configured >= 0 && configured <= maxBuyerDayCapYuan {
+			yuan = configured
+		}
+	}
+	return yuan * 100
 }
 
 // GetJWTSecret 获取JWT密钥

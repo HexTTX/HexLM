@@ -126,14 +126,14 @@ func TestProxyRateLimitTemplatesProtectPublicTrafficWithoutLimitingAdminAPI(t *t
 	require.Contains(t, nginx, "limit_conn_zone $binary_remote_addr zone=hexlm_per_ip:10m;")
 	require.Contains(t, nginx, "limit_req_zone $binary_remote_addr zone=hexlm_public_api:10m rate=20r/s;")
 	require.Contains(t, nginx, "limit_conn zone=hexlm_per_ip 10;")
-	require.Contains(t, nginx, "location ~ ^/(auth/|api/docs/|api/install/|api/shop/|client/|payment/callback/|public/|ping$|health$|ready$) {")
+	require.Contains(t, nginx, "location ~ ^/(auth/|api/docs/|api/install/|api/shop/|client/|pay/notify/|public/|ping$|health$|ready$) {")
 	require.Contains(t, nginx, "limit_req zone=hexlm_public_api burst=40 nodelay;")
 	require.NotContains(t, nginx, "limit_req zone=hexlm_api")
 	require.Contains(t, nginx, "proxy_set_header X-Real-IP $remote_addr;")
 
 	caddy := readText(t, "caddy/Caddyfile")
 	require.Contains(t, caddy, "zone hexlm_public_api")
-	require.Contains(t, caddy, "path /auth/* /api/docs/* /api/install/* /api/shop/* /client/* /payment/callback/* /public/* /ping /health /ready")
+	require.Contains(t, caddy, "path /auth/* /api/docs/* /api/install/* /api/shop/* /client/* /pay/notify/* /public/* /ping /health /ready")
 	require.NotContains(t, caddy, "zone hexlm_api")
 
 	deployment := readText(t, "../docs/DEPLOYMENT.md")

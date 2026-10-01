@@ -5,6 +5,7 @@ package yungou
 
 import (
 	"crypto/md5"
+	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -54,6 +55,98 @@ func Sign(params map[string]string, key string) string {
 	}
 	sum := md5.Sum([]byte(strings.Join(parts, "&") + "&key=" + key)) // #nosec G401 -- the YunGouOS protocol signs with MD5
 	return strings.ToUpper(hex.EncodeToString(sum[:]))
+}
+
+// Wallet paths: YunGouOS serves each wallet under its own path segment.
+const (
+	WalletWeChat = "wxpay"
+	WalletAlipay = "alipay"
+)
+
+// NativePay opens a scan-to-pay order for one wallet and returns the payment link to show as a
+// QR code. The amount is fen; YunGouOS takes yuan with two decimals.
+func (c *Client) NativePay(wallet, outTradeNo string, amountMinor int64, subject, notifyURL string) (string, error) {
+	if wallet != WalletWeChat && wallet != WalletAlipay {
+		return "", payment.NewPaymentError(payment.ErrCodeChannelNotSupport, "unknown YunGouOS wallet: "+wallet)
+	}
+	if amountMinor <= 0 {
+		return "", payment.NewPaymentError(payment.ErrCodeRequestFailed, "amount must be positive")
+	}
+	params := map[string]string{
+		"out_trade_no": outTradeNo, "total_fee": fmt.Sprintf("%d.%02d", amountMinor/100, amountMinor%100),
+		"mch_id": c.MchID, "body": subject,
+	}
+	params["sign"] = Sign(params, c.Key)
+	// type 1 asks for the native payment link rather than a hosted QR image; the notify URL is
+	// sent but, like the type, is not part of the signature.
+	params["type"], params["notify_url"] = "1", notifyURL
+	var reply answer
+	if err := c.post("/api/pay/"+wallet+"/nativePay", params, &reply); err != nil {
+		return "", err
+	}
+	if reply.Code != 0 {
+		return "", answerError(reply.Msg)
+	}
+	var link string
+	if err := json.Unmarshal(reply.Data, &link); err != nil || link == "" {
+		return "", payment.NewPaymentError(payment.ErrCodeResponseInvalid, "YunGouOS gave no payment link")
+	}
+	return link, nil
+}
+
+// CloseOrder closes an unpaid order of one wallet. An order YunGouOS does not have comes back as
+// ErrCodeOrderNotFound, which means there is nothing to close.
+func (c *Client) CloseOrder(wallet, outTradeNo string) error {
+	if wallet != WalletWeChat && wallet != WalletAlipay {
+		return payment.NewPaymentError(payment.ErrCodeChannelNotSupport, "unknown YunGouOS wallet: "+wallet)
+	}
+	params := map[string]string{"out_trade_no": outTradeNo, "mch_id": c.MchID}
+	params["sign"] = Sign(params, c.Key)
+	var reply answer
+	if err := c.post("/api/pay/"+wallet+"/closeOrder", params, &reply); err != nil {
+		return err
+	}
+	if reply.Code != 0 {
+		return answerError(reply.Msg)
+	}
+	return nil
+}
+
+// notifySignedFields are the callback fields YunGouOS signs; nothing else in a callback is trusted.
+var notifySignedFields = []string{"code", "orderNo", "outTradeNo", "payNo", "money", "mchId"}
+
+// VerifyNotify checks a payment callback: the signature over the signed fields and the merchant
+// number. TradeNo is the official WeChat Pay or Alipay transaction number, so reconciliation
+// against the official bill lines up; code 1 is a successful payment.
+func (c *Client) VerifyNotify(values url.Values) (*payment.PaymentNotification, error) {
+	signed := make(map[string]string, len(notifySignedFields))
+	for _, name := range notifySignedFields {
+		signed[name] = values.Get(name)
+	}
+	sign := values.Get("sign")
+	if sign == "" || !signMatches(sign, Sign(signed, c.Key)) {
+		return nil, payment.NewPaymentError(payment.ErrCodeVerifyFailed, "YunGouOS callback signature does not match")
+	}
+	if signed["mchId"] != c.MchID {
+		return nil, payment.NewPaymentError(payment.ErrCodeResponseInvalid, "YunGouOS callback is for another merchant number")
+	}
+	amountMinor, err := payment.ParseMinorAmount(signed["money"])
+	if err != nil || signed["outTradeNo"] == "" || signed["payNo"] == "" {
+		return nil, payment.NewPaymentError(payment.ErrCodeResponseInvalid, "YunGouOS callback payment facts are incomplete")
+	}
+	status := payment.PaymentStatusFailed
+	if signed["code"] == "1" {
+		status = payment.PaymentStatusPaid
+	}
+	return &payment.PaymentNotification{
+		OrderNo: signed["outTradeNo"], TradeNo: signed["payNo"], Currency: "CNY", AmountMinor: amountMinor,
+		Amount: float64(amountMinor) / 100, Status: status, Disposition: payment.QueryDispositionForStatus(status),
+		Extra: map[string]interface{}{"yungou_order_no": signed["orderNo"]},
+	}, nil
+}
+
+func signMatches(a, b string) bool {
+	return subtle.ConstantTimeCompare([]byte(strings.ToUpper(a)), []byte(b)) == 1
 }
 
 // answer is the envelope of every YunGouOS response; code 0 is success.
@@ -126,6 +219,25 @@ func (c *Client) get(path string, query url.Values, out *answer) error {
 	if err != nil {
 		return payment.NewPaymentError(payment.ErrCodeRequestFailed, "failed to build YunGouOS request", err)
 	}
+	return c.do(request, out)
+}
+
+func (c *Client) post(path string, params map[string]string, out *answer) error {
+	form := url.Values{}
+	for name, value := range params {
+		if value != "" {
+			form.Set(name, value)
+		}
+	}
+	request, err := http.NewRequest(http.MethodPost, c.GatewayURL+path, strings.NewReader(form.Encode()))
+	if err != nil {
+		return payment.NewPaymentError(payment.ErrCodeRequestFailed, "failed to build YunGouOS request", err)
+	}
+	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	return c.do(request, out)
+}
+
+func (c *Client) do(request *http.Request, out *answer) error {
 	response, err := c.HTTP.Do(request)
 	if err != nil {
 		return payment.NewPaymentError(payment.ErrCodeRequestFailed, "YunGouOS request failed", err)

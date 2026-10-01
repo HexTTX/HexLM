@@ -225,6 +225,7 @@ func TestVerifyNotificationParsesSignedTradeStatus(t *testing.T) {
 	require.NoError(t, err)
 
 	values := url.Values{
+		"app_id":           {"alipay-app"},
 		"out_trade_no":     {"ORDER-1"},
 		"trade_no":         {"TRADE-1"},
 		"total_amount":     {"12.34"},
@@ -307,4 +308,60 @@ func requirePaymentErrorCode(t *testing.T, err error, code payment.ErrorCode) {
 	require.Error(t, err)
 	require.True(t, payment.IsPaymentError(err))
 	require.Equal(t, code, payment.GetErrorCode(err))
+}
+
+func TestVerifyNotificationRefusesAnotherAppOrSeller(t *testing.T) {
+	privatePEM, publicPEM, privateKey, _ := generateAlipayTestKeys(t)
+	provider, err := New(&payment.AlipayConfig{AppID: "alipay-app", SellerID: "2088000000000001", PrivateKey: privatePEM, PublicKey: publicPEM})
+	require.NoError(t, err)
+	notify := func(appID, sellerID string) error {
+		values := url.Values{
+			"app_id": {appID}, "seller_id": {sellerID}, "out_trade_no": {"ORDER-1"}, "trade_no": {"TRADE-1"},
+			"total_amount": {"12.34"}, "trade_status": {"TRADE_SUCCESS"}, "sign_type": {"RSA2"},
+		}
+		values.Set("sign", signAlipayValues(t, values, privateKey))
+		_, err := provider.VerifyNotification([]byte(values.Encode()), nil)
+		return err
+	}
+	require.NoError(t, notify("alipay-app", "2088000000000001"))
+	requirePaymentErrorCode(t, notify("other-app", "2088000000000001"), payment.ErrCodeResponseInvalid)
+	requirePaymentErrorCode(t, notify("alipay-app", "2088000000000009"), payment.ErrCodeResponseInvalid)
+}
+
+// alipayAnswering returns a provider whose gateway answers every call with the signed body.
+func alipayAnswering(t *testing.T, responseKey, body string) *Provider {
+	t.Helper()
+	privatePEM, publicPEM, privateKey, _ := generateAlipayTestKeys(t)
+	provider, err := New(&payment.AlipayConfig{AppID: "alipay-app", PrivateKey: privatePEM, PublicKey: publicPEM})
+	require.NoError(t, err)
+	response := signedAlipayResponse(responseKey, []byte(body), signAlipayResponse(t, []byte(body), privateKey), "RSA2")
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(response))
+	}))
+	t.Cleanup(server.Close)
+	alipay := provider.(*Provider)
+	alipay.client.gatewayURL = server.URL
+	return alipay
+}
+
+func TestQueryCountsOnlyTradeNotExistAsMissing(t *testing.T) {
+	missing := alipayAnswering(t, "alipay_trade_query_response", `{"code":"40004","msg":"Business Failed","sub_code":"ACQ.TRADE_NOT_EXIST","sub_msg":"交易不存在"}`)
+	_, err := missing.QueryOrder(&payment.QueryOrderRequest{OrderNo: "ORDER-1"})
+	requirePaymentErrorCode(t, err, payment.ErrCodeOrderNotFound)
+
+	busy := alipayAnswering(t, "alipay_trade_query_response", `{"code":"20000","msg":"Service Currently Unavailable","sub_code":"aop.ACQ.SYSTEM_ERROR","sub_msg":"系统繁忙"}`)
+	_, err = busy.QueryOrder(&payment.QueryOrderRequest{OrderNo: "ORDER-1"})
+	requirePaymentErrorCode(t, err, payment.ErrCodeRequestFailed)
+}
+
+func TestCloseReadsTheAnswerCode(t *testing.T) {
+	closed := alipayAnswering(t, "alipay_trade_close_response", `{"code":"10000","msg":"Success","out_trade_no":"ORDER-1"}`)
+	require.NoError(t, closed.CloseOrder("ORDER-1"))
+
+	paid := alipayAnswering(t, "alipay_trade_close_response", `{"code":"40004","msg":"Business Failed","sub_code":"ACQ.TRADE_STATUS_ERROR","sub_msg":"交易状态不合法"}`)
+	requirePaymentErrorCode(t, paid.CloseOrder("ORDER-1"), payment.ErrCodeRequestFailed)
+
+	missing := alipayAnswering(t, "alipay_trade_close_response", `{"code":"40004","msg":"Business Failed","sub_code":"ACQ.TRADE_NOT_EXIST","sub_msg":"交易不存在"}`)
+	requirePaymentErrorCode(t, missing.CloseOrder("ORDER-1"), payment.ErrCodeOrderNotFound)
 }

@@ -141,7 +141,8 @@ func isCSRFExemptPostRoute(c *gin.Context) bool {
 	case "/auth/login",
 		"/auth/register",
 		"/mcp",
-		"/term":
+		"/term",
+		"/pay/notify/:merchant_config_id":
 		return true
 	default:
 		return false

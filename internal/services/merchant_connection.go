@@ -11,7 +11,6 @@ import (
 	"hexlm/payment"
 	"hexlm/payment/alipay"
 	"hexlm/payment/wxpay"
-	"hexlm/payment/yungou"
 )
 
 // merchantTestResultMaxRunes fits the test_result column.
@@ -40,32 +39,12 @@ func SetMerchantConnectionForTest(test func(*models.MerchantConfig) string, down
 }
 
 func testMerchantConnection(merchant *models.MerchantConfig) string {
-	orderNo := "hxtest" + randomTestSuffix()
-	var err error
-	switch merchant.PayChannel {
-	case models.PayChannelWeChat:
-		var config *payment.WxpayConfig
-		if config, err = wxpay.MerchantWxpayConfig(merchant); err == nil {
-			var provider payment.Provider
-			if provider, err = wxpay.New(config); err == nil {
-				_, err = provider.QueryOrder(&payment.QueryOrderRequest{OrderNo: orderNo})
-			}
-		}
-	case models.PayChannelAlipay:
-		var privateKey string
-		if privateKey, err = openMerchantSecret(merchant.MerchantKey); err == nil {
-			var provider payment.Provider
-			if provider, err = alipay.New(&payment.AlipayConfig{AppID: merchant.AppID, PrivateKey: privateKey, PublicKey: merchant.ChannelKey}); err == nil {
-				_, err = provider.QueryOrder(&payment.QueryOrderRequest{OrderNo: orderNo})
-			}
-		}
-	case models.PayChannelAggregator:
-		var key string
-		if key, err = openMerchantSecret(merchant.MerchantKey); err == nil {
-			_, err = yungou.New(merchant.MerchantID, key).QueryOrder(orderNo)
-		}
-	default:
-		return "不支持的渠道"
+	gateway, err := openGatewayFor(merchant, "")
+	if err == nil {
+		_, err = gateway.Query("hxtest" + randomTestSuffix())
+	}
+	if err != nil && !payment.IsPaymentError(err) {
+		err = payment.NewPaymentError(payment.ErrCodeConfigInvalid, err.Error())
 	}
 	return merchantTestVerdict(merchant.PayChannel, err)
 }

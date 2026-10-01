@@ -106,6 +106,7 @@ const (
 	releaseFeedMigrationVersion                             int64 = 80
 	purchasesMigrationVersion                               int64 = 81
 	merchantConfigsMigrationVersion                         int64 = 83
+	paymentFlowMigrationVersion                             int64 = 84
 	shopProductMaximumQuantityMigrationVersion              int64 = 32
 )
 
@@ -544,6 +545,7 @@ var migrationStatementSkippers = map[int64]migrationStatementSkipper{
 	releaseFeedMigrationVersion:                             skipRecentMigrationStatement,
 	purchasesMigrationVersion:                               skipRecentMigrationStatement,
 	merchantConfigsMigrationVersion:                         skipRecentMigrationStatement,
+	paymentFlowMigrationVersion:                             skipRecentMigrationStatement,
 	productLegacyRestrictionRecoveryMigrationVersion:        skipRecentMigrationStatement,
 	cloudConfigReconciliationRecoveryMigrationVersion:       skipRecentMigrationStatement,
 	40: skipRecentMigrationStatement,
@@ -620,6 +622,7 @@ var recentMigrationStatementSkippers = map[int64]normalizedMigrationStatementSki
 	releaseFeedMigrationVersion:                             skipMigration80Statement,
 	purchasesMigrationVersion:                               skipColumnPresenceStatement,
 	merchantConfigsMigrationVersion:                         skipColumnPresenceStatement,
+	paymentFlowMigrationVersion:                             skipMigration84Statement,
 	productLegacyRestrictionRecoveryMigrationVersion:        skipMigration43Statement,
 	cloudConfigReconciliationRecoveryMigrationVersion:       skipMigration42Statement,
 	40: skipMigration40Statement,
@@ -826,6 +829,15 @@ func skipColumnPresenceStatement(db *gorm.DB, normalized string) bool {
 		return !db.Migrator().HasColumn(table, column)
 	}
 	return false
+}
+
+// skipMigration84Statement skips the purchase columns and the order number index where
+// AutoMigrate already made them; MySQL cannot say IF NOT EXISTS for an index.
+func skipMigration84Statement(db *gorm.DB, normalized string) bool {
+	if strings.Contains(normalized, "create unique index") && strings.Contains(normalized, "idx_purchases_out_trade_no") {
+		return !db.Migrator().HasTable("purchases") || db.Migrator().HasIndex("purchases", "idx_purchases_out_trade_no")
+	}
+	return skipColumnPresenceStatement(db, normalized)
 }
 
 // skipMigration68Statement skips the dog serial columns and their index where AutoMigrate already

@@ -158,7 +158,7 @@ func TestStaticFallbackKeepsAPIPrefixesAsJSON404(t *testing.T) {
 	router := gin.New()
 	registerStaticAndFallback(router)
 
-	for _, requestPath := range []string{"/api/missing", "/auth/missing", "/client/login", "/public/client/config", "/api", "/auth", "/client", "/term", "/downloads/missing.zip"} {
+	for _, requestPath := range []string{"/api/missing", "/auth/missing", "/client/login", "/public/client/config", "/api", "/auth", "/client", "/term", "/pay/notify/mc-Wech-at01", "/downloads/missing.zip"} {
 		recorder := httptest.NewRecorder()
 		request := httptest.NewRequest(http.MethodGet, requestPath, nil)
 		router.ServeHTTP(recorder, request)

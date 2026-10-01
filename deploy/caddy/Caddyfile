@@ -4,7 +4,7 @@ __SERVER_NAME__ {
     rate_limit {
         zone hexlm_public_api {
             match {
-                path /auth/* /api/docs/* /api/install/* /api/shop/* /client/* /payment/callback/* /public/* /ping /health /ready
+                path /auth/* /api/docs/* /api/install/* /api/shop/* /client/* /pay/notify/* /public/* /ping /health /ready
             }
             key {remote_host}
             events 20

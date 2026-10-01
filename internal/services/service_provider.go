@@ -56,6 +56,11 @@ func (p Provider) MerchantConfig() *MerchantConfigService {
 	return NewMerchantConfigService(p.DB())
 }
 
+// PaymentFlow creates a payment flow service with the provider DB.
+func (p Provider) PaymentFlow() *PaymentFlowService {
+	return NewPaymentFlowService(p.DB())
+}
+
 // LogManagement creates a log management service with the provider DB.
 func (p Provider) LogManagement() *LogManagementService {
 	return NewLogManagementService(p.DB())

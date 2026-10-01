@@ -77,9 +77,8 @@ go build .
 3. 如果日志里有 `operation_id`，继续用它串起同一业务操作。
 4. 按业务场景补充搜索对应字段：
    - 客户端授权、会话、扣点：`app_id`、`user_id`、`session_id`、`error_code`
-   - 商城订单：`app_id`、`product_id`、`order_no`、`payment_channel_id`、`error_code`
-   - 支付回调：`order_no`、`trade_no`、`payment_channel_id`、`payment_status`、`error_code`
-5. 再回到数据库或后台页面核对订单、用户余额、支付渠道配置和会话状态。
+   - 收款：`merchant_config_id`、`out_trade_no`、`kind`、`error`
+5. 再回到数据库或后台页面核对购买记录、收款配置和会话状态。
 
 核心日志字段约定：
 
@@ -89,8 +88,8 @@ go build .
 | `operation_id` | 单次业务操作 ID，优先使用订单号、会话 ID、交易号等业务标识，没有自然 ID 时回退到 `request_id` |
 | `error_code` | 后端业务错误码，便于和接口响应或错误码配置关联 |
 | `app_id` / `user_id` / `session_id` | 客户端授权、会话和扣点排查字段 |
-| `product_id` / `order_no` / `payment_channel_id` | 商城订单和支付链路排查字段 |
-| `trade_no` / `payment_status` | 支付平台交易号和回调状态 |
+| `merchant_config_id` / `out_trade_no` | 收款配置 ID 与送给渠道的商户订单号，回调路径里带的就是前者 |
+| `kind` | 收款差异的种类，例如平台有单本地缺单、金额不符、已关已付 |
 
 日志中不应出现密码、密保答案、token、Authorization header、应用密钥、签名密钥、私钥、卡密明文、加密请求体或完整原始请求体。遇到这些内容应优先按安全问题处理。
 
@@ -106,15 +105,14 @@ HexLM 默认关闭告警。可以通过启动配置中的 `alert.*` 兼容通道
 | --- | --- | --- | --- |
 | 认证与风控 | `auth.token_abuse`、`auth.admin_login_failed`、`auth.client_login_locked`、`auth.disabled_account_login` | warning | 来源 IP、账户、应用、锁定原因和 `retry_after` |
 | 限流与写入保护 | `system.rate_limited`、SQLite 写入准入拒绝 | warning | 规则、来源 IP、SQLite busy/locked 和资源压力 |
-| 支付与订单 | `payment.callback_failed`、`payment.verify_failed`、`order.delivery_failed` | warning/critical | `order_no`、`trade_no`、渠道和回调验签结果 |
-| 退款与对账 | `refund.exhausted`、`reconciliation.mismatch` | warning/critical | `refund_no`、订单状态、渠道返回和账务差异 |
+| 收款 | `payment.verify_failed`、`payment.case_opened`、`payment.merchant_config_changed` | warning | `user_id`、`merchant_config_id`、`out_trade_no`、差异种类和验签错误 |
 | 调度与系统运行 | `system.scheduler_panic`、`system.script_error`、`runtime.sqlite_capacity` | warning/critical | `scheduler_name`、脚本错误、在线 session、待结算和缓存压力 |
 
 ### 收到告警后
 
 1. 先查看网络钩子投递日志中的事件类型、渠道、尝试次数、下次重试时间和错误摘要；确认是否需要手动重放失败投递。
-2. 再用告警 `fields` 中的 `order_no` / `refund_no` / `scheduler_name` / `app_id` / `user_id` 等标识查结构化日志（见上一节“按请求定位运行时故障”）。
-3. 退款耗尽：在后台手动重试退款，或联系支付平台确认退款状态。
+2. 再用告警 `fields` 中的 `merchant_config_id` / `out_trade_no` / `scheduler_name` / `app_id` / `user_id` 等标识查结构化日志（见上一节“按请求定位运行时故障”）。
+3. 收款差异：同一笔同一类只告警一次；拿 `out_trade_no` 到渠道商户后台核对这笔钱，再决定退款或补发。
 4. 调度器 panic：先确认对应服务状态和告警中的 `scheduler_name`；启动期 panic 会隔离并跳过单个调度器，运行期 goroutine 停止时按部署流程重启服务，并保留日志用于复盘。
 5. SQLite 容量告警：检查在线 session、待结算、内存缓存和 SQLite locked/busy 指标；持续越线时按 `docs/SINGLE_NODE_CAPACITY.md` 规划 Redis 或服务端数据库。
 

@@ -88,6 +88,22 @@ func New(config payment.ChannelConfig) (payment.Provider, error) {
 	}, nil
 }
 
+// withExpiry asks WeChat Pay to close the order at the request's expiry.
+func withExpiry(body map[string]interface{}, req *payment.CreatePaymentRequest) {
+	if req.ExpireAt != nil {
+		body["time_expire"] = req.ExpireAt.Format(time.RFC3339)
+	}
+}
+
+// expiryOf is when the payment entry stops working: the request's expiry, else WeChat Pay's
+// fifteen-minute default for unpaid orders.
+func expiryOf(req *payment.CreatePaymentRequest) time.Time {
+	if req.ExpireAt != nil {
+		return *req.ExpireAt
+	}
+	return time.Now().Add(15 * time.Minute)
+}
+
 // ParsePublicKey reads a WeChat Pay public key in PEM (PUBLIC KEY or RSA PUBLIC KEY).
 func ParsePublicKey(pemText string) (*rsa.PublicKey, error) {
 	block, _ := pem.Decode([]byte(strings.TrimSpace(pemText)))
@@ -194,6 +210,7 @@ func (p *Provider) createNativePay(req *payment.CreatePaymentRequest) (*payment.
 		},
 	}
 
+	withExpiry(body, req)
 	resp, err := p.doRequest("POST", path, body)
 	if err != nil {
 		return nil, err
@@ -205,7 +222,7 @@ func (p *Provider) createNativePay(req *payment.CreatePaymentRequest) (*payment.
 		return nil, payment.NewPaymentError(payment.ErrCodeResponseInvalid, "invalid native pay response")
 	}
 
-	expireAt := time.Now().Add(15 * time.Minute)
+	expireAt := expiryOf(req)
 
 	return &payment.CreatePaymentResponse{
 		QRCode:      codeURL,
@@ -242,6 +259,7 @@ func (p *Provider) createH5Pay(req *payment.CreatePaymentRequest) (*payment.Crea
 		},
 	}
 
+	withExpiry(body, req)
 	resp, err := p.doRequest("POST", path, body)
 	if err != nil {
 		return nil, err
@@ -252,7 +270,7 @@ func (p *Provider) createH5Pay(req *payment.CreatePaymentRequest) (*payment.Crea
 		return nil, payment.NewPaymentError(payment.ErrCodeResponseInvalid, "invalid h5 pay response")
 	}
 
-	expireAt := time.Now().Add(15 * time.Minute)
+	expireAt := expiryOf(req)
 
 	return &payment.CreatePaymentResponse{
 		PayURL:      h5URL,
@@ -302,7 +320,7 @@ func (p *Provider) createJSAPIPay(req *payment.CreatePaymentRequest) (*payment.C
 		return nil, payment.NewPaymentError(payment.ErrCodeResponseInvalid, "invalid jsapi pay response")
 	}
 
-	expireAt := time.Now().Add(15 * time.Minute)
+	expireAt := expiryOf(req)
 
 	return &payment.CreatePaymentResponse{
 		PrepayID:    prepayID,

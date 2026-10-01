@@ -46,8 +46,8 @@ const publicNotFoundMessage = "Not found"
 
 // reservedPublicPathPrefixes never fall back to the admin SPA. "/client" and "/public" belonged to
 // the retired terminal API; keeping them reserved gives old clients a JSON 404 instead of HTML.
-// "/term" is the terminal protocol, which only takes POST.
-var reservedPublicPathPrefixes = []string{"/api", "/auth", "/client", "/public", "/term", "/assets", "/downloads"}
+// "/term" is the terminal protocol and "/pay" takes payment callbacks; both only take POST.
+var reservedPublicPathPrefixes = []string{"/api", "/auth", "/client", "/public", "/term", "/pay", "/assets", "/downloads"}
 
 // SetEmbeddedFrontendFS sets the optional frontend asset filesystem embedded by the root server binary.
 func SetEmbeddedFrontendFS(fsys fs.FS) {
@@ -57,7 +57,7 @@ func SetEmbeddedFrontendFS(fsys fs.FS) {
 // registerPublicRoutes 注册剩余的公开路由
 //
 // 包含：
-//   - 终端协议入口、第三方登录回调、文档接口与商城公告图片（由 publicapi.RegisterRoutes 注册）
+//   - 终端协议入口、第三方登录回调、收款回调、文档接口与商城公告图片（由 publicapi.RegisterRoutes 注册）
 //   - 健康检查（/ping、/health、/ready）
 //   - 静态资源 + SPA 兜底（/assets、/favicon.ico、/downloads、NoRoute）
 func registerPublicRoutes(r *gin.Engine) {

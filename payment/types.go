@@ -237,6 +237,8 @@ type CreatePaymentRequest struct {
 	ReturnURL   string                 // 前端跳转地址
 	ClientIP    string                 // 客户端IP
 	Extra       map[string]interface{} // 额外参数
+	// ExpireAt closes the channel's order at this moment; nil keeps the channel's own default.
+	ExpireAt *time.Time
 }
 
 // CreatePaymentResponse 创建支付响应
@@ -329,6 +331,9 @@ type AlipayConfig struct {
 	NotifyURL  string `json:"notify_url"`  // 异步通知地址
 	ReturnURL  string `json:"return_url"`  // 同步返回地址
 	Sandbox    bool   `json:"sandbox"`     // 是否沙箱环境
+	// SellerID is the Alipay partner ID (2088...) the money goes to; callbacks for another
+	// seller are refused when it is set.
+	SellerID string `json:"seller_id"`
 }
 
 // IsUsableAt reports whether a platform certificate is active at now.

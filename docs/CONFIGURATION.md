@@ -139,6 +139,14 @@ MySQL 和 PostgreSQL Docker Compose 默认启动 Redis，并设置 `REDIS_ENABLE
 
 三项缺省或越界时都取默认值。
 
+## 在线收款
+
+- `store_payment.pay_window_minutes`：买家选定支付方式之后多久没付就关单，送给渠道的单同时失效，1 到 1440 分钟，默认 15。还没选支付方式的单从建单起算，到时间在本地直接关。
+- `store_payment.query_after_minutes`：等回调多久之后开始每分钟向渠道主动查单，默认 2 分钟；不短于支付窗口时取窗口的一半。
+- `store_payment.buyer_day_cap`：每个买家一天在一条软件线上最多付多少元，按北京时间的自然日算，0 为不限，默认 10000，最大 1 亿。只算网店与端内的在线支付；网店的匿名单没有买家身份，只受收款配置自己的日上限约束。
+
+渠道把收款结果送到 `app.public_base_url` 下的 `/pay/notify/<收款配置 ID>`。这个地址下单时随单送给渠道，不用另到渠道后台登记；没配 `app.public_base_url` 时不能在线收款。
+
 ## 终端会话
 
 - `terminal_session.heartbeat_interval`：终端心跳间隔，单位秒，默认 120。超过两个间隔没有心跳的会话算离线，后台各处的在线数与会话状态都按它算；缺省或不在 1–3600 之间时取默认值。

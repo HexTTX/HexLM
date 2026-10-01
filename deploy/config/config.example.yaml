@@ -144,6 +144,12 @@ card_issue:
 store_payment:
     redeem_ttl_paid_days: 90
     redeem_ttl_trial_days: 7
+    # 支付窗口（分钟，1-1440）：买家选定支付方式后多久没付就关单，送给渠道的单同时失效；缺省或越界取 15。
+    pay_window_minutes: 15
+    # 等回调多久之后开始主动查单（分钟）；缺省取 2，不短于支付窗口时取窗口的一半。
+    query_after_minutes: 2
+    # 每个买家一天在一条线上最多付多少元（0 为不限，最大 1 亿）；缺省或越界取 10000。
+    buyer_day_cap: 10000
 # 终端心跳间隔（秒）：超过两个间隔没有心跳的会话算离线；缺省或越界（1-3600 以外）取 120。
 terminal_session:
     heartbeat_interval: 120

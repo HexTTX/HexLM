@@ -250,3 +250,33 @@ func TestTerminalSessionTimingFollowsLiveVsTTL(t *testing.T) {
 		t.Fatal("out-of-range session TTL falls back to the default")
 	}
 }
+
+func TestPaymentGettersFallBackAndKeepTheQueryInsideTheWindow(t *testing.T) {
+	preserveConfigGlobals(t)
+	ConfigData = nil
+	if GetPayWindow() != 15*time.Minute || GetQueryAfter() != 2*time.Minute || GetBuyerDayCapMinor() != 1_000_000 {
+		t.Fatal("defaults apply without a configuration")
+	}
+
+	ConfigData = DefaultConfig()
+	zero := int64(0)
+	ConfigData.StorePayment = StorePaymentConfig{PayWindowMinutes: 30, QueryAfterMinutes: 5, BuyerDayCap: &zero}
+	if GetPayWindow() != 30*time.Minute || GetQueryAfter() != 5*time.Minute {
+		t.Fatalf("configured window %s and query %s", GetPayWindow(), GetQueryAfter())
+	}
+	if GetBuyerDayCapMinor() != 0 {
+		t.Fatal("an explicit 0 means no buyer cap")
+	}
+
+	ConfigData.StorePayment = StorePaymentConfig{PayWindowMinutes: 4, QueryAfterMinutes: 10}
+	if GetQueryAfter() != 2*time.Minute {
+		t.Fatalf("a query after the window shrinks to half of it, got %s", GetQueryAfter())
+	}
+	if GetBuyerDayCapMinor() != 1_000_000 {
+		t.Fatal("a buyer cap left out is the default")
+	}
+	ConfigData.StorePayment = StorePaymentConfig{PayWindowMinutes: maxPayWindowMinutes + 1}
+	if GetPayWindow() != 15*time.Minute {
+		t.Fatal("an out-of-range window falls back to the default")
+	}
+}

@@ -231,6 +231,7 @@ func TestCSRFMiddlewareAllowsExplicitPublicPostRoutesWithoutToken(t *testing.T) 
 		{name: "register", path: "/auth/register", pattern: "/auth/register"},
 		{name: "MCP", path: "/mcp", pattern: "/mcp"},
 		{name: "terminal", path: "/term", pattern: "/term"},
+		{name: "payment callback", path: "/pay/notify/mc-Wech-at01", pattern: "/pay/notify/:merchant_config_id"},
 	}
 
 	for _, route := range routes {
@@ -274,6 +275,8 @@ func TestCSRFMiddlewareDoesNotBroadenPublicPostExemption(t *testing.T) {
 		{name: "shop order wrong method", method: http.MethodPut, path: "/api/shop/orders", pattern: "/api/shop/orders"},
 		{name: "callback sibling", method: http.MethodPost, path: "/payment/callback/alipay-extra", pattern: "/payment/callback/alipay-extra"},
 		{name: "callback wrong method", method: http.MethodPut, path: "/payment/callback/alipay/channel-a", pattern: "/payment/callback/alipay/:channel_code"},
+		{name: "pay notify sibling", method: http.MethodPost, path: "/pay/notify-extra/mc-Wech-at01", pattern: "/pay/notify-extra/:merchant_config_id"},
+		{name: "pay notify wrong method", method: http.MethodPut, path: "/pay/notify/mc-Wech-at01", pattern: "/pay/notify/:merchant_config_id"},
 	}
 
 	for _, route := range routes {

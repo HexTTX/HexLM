@@ -42,6 +42,16 @@ const CurrencyCNY = "CNY"
 // PurchaseIDPrefix starts every purchase identifier.
 const PurchaseIDPrefix = "pu"
 
+// OutTradeNoPrefix starts the order number a purchase is known by at the payment channel.
+const OutTradeNoPrefix = "pt"
+
+// Where a purchase's hold on the daily payment cap stands.
+const (
+	CapStateHeld     = "Held"
+	CapStateSettled  = "Settled"
+	CapStateReleased = "Released"
+)
+
 // Purchase is one order on a line: what was sold through which entry, for how much, and how far
 // it has gone. The cards a purchase mints hang off it, so it is also their batch. The item code
 // and the amount are fixed when the purchase is made; later price changes never touch it.
@@ -64,6 +74,9 @@ type Purchase struct {
 	Currency         string  `gorm:"size:3;not null;column:currency" json:"currency"`
 	PayChannel       string  `gorm:"size:16;not null;default:'';column:pay_channel" json:"pay_channel"`
 	MerchantConfigID *string `gorm:"size:36;column:merchant_config_id" json:"merchant_config_id,omitempty"`
+	// The order number sent to the channel, made when the buyer picks a way to pay. PurchaseID is
+	// the order page's bearer credential and must not show up in channel bills, so this is its shadow.
+	OutTradeNo *string `gorm:"size:24;uniqueIndex:idx_purchases_out_trade_no;column:out_trade_no" json:"out_trade_no,omitempty"`
 	// The payment platform's transaction number; unique, so a replayed callback cannot land twice.
 	PlatformTxnID *string `gorm:"size:64;uniqueIndex:idx_purchases_platform_txn;column:platform_txn_id" json:"platform_txn_id,omitempty"`
 	ShipRef       string  `gorm:"size:64;not null;default:'';column:ship_ref" json:"ship_ref"`
@@ -72,7 +85,14 @@ type Purchase struct {
 	SoldByAgentID *string `gorm:"size:36;index:idx_purchases_sold_by_agent;column:sold_by_agent_id" json:"sold_by_agent_id,omitempty"`
 	BuyerAgentID  *string `gorm:"size:36;index:idx_purchases_buyer_agent;column:buyer_agent_id" json:"buyer_agent_id,omitempty"`
 	// The console account that made the purchase; empty for store and in-app purchases.
-	CreatedBy   string     `gorm:"size:36;not null;default:'';column:created_by" json:"created_by"`
+	CreatedBy string `gorm:"size:36;not null;default:'';column:created_by" json:"created_by"`
+	// How far the purchase's hold on the daily payment cap has gone: Held, Settled or Released;
+	// empty when it never counted.
+	CapState string `gorm:"size:16;not null;default:'';column:cap_state" json:"cap_state"`
+	// When the buyer picked a way to pay; the active query and the payment window count from here.
+	PayStartedAt *time.Time `gorm:"column:pay_started_at" json:"pay_started_at,omitempty"`
+	// When the purchase moved to Paid; reconciliation books it on this day.
+	PaidAt      *time.Time `gorm:"column:paid_at" json:"paid_at,omitempty"`
 	FulfilledAt *time.Time `gorm:"column:fulfilled_at" json:"fulfilled_at,omitempty"`
 	PurchasedAt time.Time  `gorm:"not null;index:idx_purchases_app_purchased,priority:2;index:idx_purchases_status_purchased,priority:2;column:purchased_at" json:"purchased_at"`
 	Status      string     `gorm:"size:16;not null;index:idx_purchases_status_purchased,priority:1;column:status" json:"status"`

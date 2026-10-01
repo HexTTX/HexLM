@@ -1,0 +1,122 @@
+package services
+
+import (
+	"fmt"
+	"net/url"
+
+	"hexlm/database/models"
+	"hexlm/payment"
+	"hexlm/payment/alipay"
+	"hexlm/payment/wxpay"
+	"hexlm/payment/yungou"
+)
+
+// merchantGateway is one merchant config's way to its channel: open an order, ask about it,
+// close it, and check a callback that claims to come from the channel.
+type merchantGateway interface {
+	Create(req *payment.CreatePaymentRequest) (*payment.CreatePaymentResponse, error)
+	Query(outTradeNo string) (*payment.QueryOrderResponse, error)
+	Close(outTradeNo string) error
+	VerifyNotification(body []byte, headers map[string]string) (*payment.PaymentNotification, error)
+}
+
+// openMerchantGateway builds the gateway of a config whose orders call back to notifyURL. Tests
+// replace it so no request leaves the machine.
+var openMerchantGateway = openGatewayFor
+
+func openGatewayFor(merchant *models.MerchantConfig, notifyURL string) (merchantGateway, error) {
+	switch merchant.PayChannel {
+	case models.PayChannelWeChat:
+		config, err := wxpay.MerchantWxpayConfig(merchant)
+		if err != nil {
+			return nil, err
+		}
+		config.NotifyURL = notifyURL
+		provider, err := wxpay.New(config)
+		if err != nil {
+			return nil, err
+		}
+		return providerGateway{provider}, nil
+	case models.PayChannelAlipay:
+		privateKey, err := openMerchantSecret(merchant.MerchantKey)
+		if err != nil {
+			return nil, err
+		}
+		provider, err := alipay.New(&payment.AlipayConfig{
+			AppID: merchant.AppID, PrivateKey: privateKey, PublicKey: merchant.ChannelKey,
+			NotifyURL: notifyURL, SellerID: merchant.MerchantID,
+		})
+		if err != nil {
+			return nil, err
+		}
+		return providerGateway{provider}, nil
+	case models.PayChannelAggregator:
+		key, err := openMerchantSecret(merchant.MerchantKey)
+		if err != nil {
+			return nil, err
+		}
+		wallet := yungou.WalletWeChat
+		if merchant.Wallet == models.WalletAlipay {
+			wallet = yungou.WalletAlipay
+		}
+		return yungouGateway{client: yungou.New(merchant.MerchantID, key), wallet: wallet, notifyURL: notifyURL}, nil
+	default:
+		return nil, fmt.Errorf("merchant config %s has an unknown channel %q", merchant.MerchantConfigID, merchant.PayChannel)
+	}
+}
+
+// providerGateway serves the direct channels through their payment providers.
+type providerGateway struct {
+	provider payment.Provider
+}
+
+func (g providerGateway) Create(req *payment.CreatePaymentRequest) (*payment.CreatePaymentResponse, error) {
+	return g.provider.CreatePayment(req)
+}
+
+func (g providerGateway) Query(outTradeNo string) (*payment.QueryOrderResponse, error) {
+	return g.provider.QueryOrder(&payment.QueryOrderRequest{OrderNo: outTradeNo})
+}
+
+func (g providerGateway) Close(outTradeNo string) error {
+	return g.provider.CloseOrder(outTradeNo)
+}
+
+func (g providerGateway) VerifyNotification(body []byte, headers map[string]string) (*payment.PaymentNotification, error) {
+	return g.provider.VerifyNotification(body, headers)
+}
+
+// yungouGateway serves one wallet of a YunGouOS merchant number. It opens scan-to-pay orders
+// only; the hosted cashier and the mobile page come with the web store.
+type yungouGateway struct {
+	client    *yungou.Client
+	wallet    string
+	notifyURL string
+}
+
+func (g yungouGateway) Create(req *payment.CreatePaymentRequest) (*payment.CreatePaymentResponse, error) {
+	if req.PaymentType != payment.PaymentTypeNative {
+		return nil, payment.NewPaymentError(payment.ErrCodeChannelNotSupport, "YunGouOS opens scan-to-pay orders only")
+	}
+	link, err := g.client.NativePay(g.wallet, req.OrderNo, req.AmountMinor, req.Subject, g.notifyURL)
+	if err != nil {
+		return nil, err
+	}
+	return &payment.CreatePaymentResponse{QRCode: link, PaymentType: payment.PaymentTypeNative, ExpireAt: req.ExpireAt}, nil
+}
+
+func (g yungouGateway) Query(outTradeNo string) (*payment.QueryOrderResponse, error) {
+	return g.client.QueryOrder(outTradeNo)
+}
+
+func (g yungouGateway) Close(outTradeNo string) error {
+	return g.client.CloseOrder(g.wallet, outTradeNo)
+}
+
+func (g yungouGateway) VerifyNotification(body []byte, _ map[string]string) (*payment.PaymentNotification, error) {
+	values, err := url.ParseQuery(string(body))
+	if err != nil {
+		return nil, payment.NewPaymentError(payment.ErrCodeResponseInvalid, "YunGouOS callback is not a form", err)
+	}
+	return g.client.VerifyNotify(values)
+}
