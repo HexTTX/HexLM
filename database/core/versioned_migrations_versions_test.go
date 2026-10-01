@@ -41,7 +41,7 @@ func TestVersionsMigrationIsDefinedForAllDrivers(t *testing.T) {
 }
 
 // An existing database drops the old table with its rows and gets a versions table the model
-// can use; a version number is unique within a line only.
+// can use; a version number is unique within a platform of one line only.
 func TestVersionsMigrationReplacesAppVersions(t *testing.T) {
 	db := setupVersionedMigrationTestDB(t)
 	require.NoError(t, db.AutoMigrate(&SchemaMigration{}))
@@ -50,9 +50,9 @@ func TestVersionsMigrationReplacesAppVersions(t *testing.T) {
 
 	require.NoError(t, applySQLiteVersionedMigrationForTest(db, versionsMigrationFor(t, "sqlite")))
 	require.False(t, db.Migrator().HasTable("app_versions"))
-	// A later AutoMigrate on the migrated table must not fail.
+	// A later AutoMigrate on the migrated table must not fail; it brings the indexes of today's model.
 	require.NoError(t, db.AutoMigrate(&models.Version{}))
-	for _, index := range versionIndexes {
+	for _, index := range []string{"idx_versions_app_platform_number", "idx_versions_app_code"} {
 		require.True(t, db.Migrator().HasIndex("versions", index), index)
 	}
 
@@ -68,7 +68,7 @@ func TestVersionsMigrationReplacesAppVersions(t *testing.T) {
 
 	again := version
 	again.VersionID = "vr-cccc-dddd"
-	require.Error(t, db.Create(&again).Error, "a version number is unique within a line")
+	require.Error(t, db.Create(&again).Error, "a version number is unique within a platform of a line")
 	again.AppID = "line-2"
 	require.NoError(t, db.Create(&again).Error)
 }

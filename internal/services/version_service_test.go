@@ -21,7 +21,7 @@ func setupVersionServiceTest(t *testing.T) (*VersionService, *gorm.DB) {
 	sqlDB, err := db.DB()
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, sqlDB.Close()) })
-	require.NoError(t, db.AutoMigrate(&models.Version{}))
+	require.NoError(t, db.AutoMigrate(&models.App{}, &models.Version{}))
 	return NewVersionService(db), db
 }
 

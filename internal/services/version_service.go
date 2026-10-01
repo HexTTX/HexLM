@@ -51,8 +51,8 @@ const (
 // and build parts.
 var versionNumberPattern = regexp.MustCompile(`^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$`)
 
-// PublishVersionInput is what the owner fills in to publish a version. The manifest fields wait
-// for the manifest format and are not accepted yet.
+// PublishVersionInput is what the owner fills in to publish a version. The package details come
+// later with the signed manifest: the build embeds the key pair publishing makes.
 type PublishVersionInput struct {
 	VersionNumber string
 	VersionCode   int64
@@ -91,9 +91,10 @@ func (s *VersionService) GetVersion(versionID string) (*models.Version, error) {
 	return &version, nil
 }
 
-// PublishVersion creates an active version with a fresh key seed. The version code must be
-// larger than every code already on the line, revoked ones included, or terminals would not see
-// it as an upgrade.
+// PublishVersion creates an active version with a fresh key seed and records the fingerprint of the
+// line's code signing key, the one the build should embed. The version code must be larger than
+// every code already on its platform, revoked ones included, or terminals would not see it as an
+// upgrade; a version for all platforms counts on every platform.
 func (s *VersionService) PublishVersion(appID string, input PublishVersionInput, now time.Time) (*models.Version, error) {
 	input, err := normalizePublishVersionInput(input)
 	if err != nil {
@@ -127,6 +128,11 @@ func (s *VersionService) PublishVersion(appID string, input PublishVersionInput,
 		if err := checkVersionPlacement(tx, appID, input); err != nil {
 			return err
 		}
+		fingerprint, err := lineCodeSignFP(tx, appID)
+		if err != nil {
+			return err
+		}
+		version.CodeSignFP = fingerprint
 		id, err := freeVersionID(tx)
 		if err != nil {
 			return err
@@ -168,20 +174,29 @@ func normalizePublishVersionInput(input PublishVersionInput) (PublishVersionInpu
 	return input, nil
 }
 
+// samePlatform narrows a query to the versions that share a platform with a new one: a version for
+// all platforms shares it with every version of the line, any other with its own and those for all.
+func samePlatform(query *gorm.DB, platform string) *gorm.DB {
+	if platform == models.VersionPlatformAll {
+		return query
+	}
+	return query.Where("platform IN ?", []string{platform, models.VersionPlatformAll})
+}
+
 func checkVersionPlacement(tx *gorm.DB, appID string, input PublishVersionInput) error {
 	var taken int64
-	if err := tx.Model(&models.Version{}).Where("app_id = ? AND version_number = ?", appID, input.VersionNumber).Count(&taken).Error; err != nil {
+	if err := samePlatform(tx.Model(&models.Version{}).Where("app_id = ? AND version_number = ?", appID, input.VersionNumber), input.Platform).Count(&taken).Error; err != nil {
 		return err
 	}
 	if taken > 0 {
 		return ErrVersionNumberTaken
 	}
 	var largest struct{ Code *int64 }
-	if err := tx.Model(&models.Version{}).Select("MAX(version_code) AS code").Where("app_id = ?", appID).Scan(&largest).Error; err != nil {
+	if err := samePlatform(tx.Model(&models.Version{}).Select("MAX(version_code) AS code").Where("app_id = ?", appID), input.Platform).Scan(&largest).Error; err != nil {
 		return err
 	}
 	if largest.Code != nil && input.VersionCode <= *largest.Code {
-		return &VersionInputError{Message: fmt.Sprintf("版本码须大于本线现有最大值 %d，否则不会被识别为升级", *largest.Code)}
+		return &VersionInputError{Message: fmt.Sprintf("版本码须大于这个平台现有最大值 %d，否则不会被识别为升级", *largest.Code)}
 	}
 	return nil
 }
@@ -193,7 +208,7 @@ func isVersionNumberDuplicateError(err error) bool {
 	}
 	message := strings.ToLower(err.Error())
 	return (strings.Contains(message, "unique constraint") || strings.Contains(message, "duplicate")) &&
-		(strings.Contains(message, "versions.version_number") || strings.Contains(message, "idx_versions_app_number"))
+		(strings.Contains(message, "versions.version_number") || strings.Contains(message, "idx_versions_app_platform_number"))
 }
 
 func freeVersionID(tx *gorm.DB) (string, error) {

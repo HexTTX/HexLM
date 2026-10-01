@@ -205,9 +205,14 @@ message FirstAuthResp {
   bytes sig = 1;
   // key_envelope seals a KeyEnvelopePlain.
   bytes key_envelope = 2;
+  // The next six describe the newest build this terminal can install over its own. They come
+  // together or not at all, like the fields of ReleaseOffer.
   string latest_version_id = 3;
   string download_url = 4;
   bytes manifest = 5;
+  bytes manifest_sig = 6;
+  string latest_title = 7;
+  string latest_notes = 8;
 }
 
 // KeyEnvelopePlain is the session material inside FirstAuthResp.key_envelope.
@@ -296,6 +301,9 @@ enum Action {
   // ACTION_TELEMETRY_BATCH reports events. It writes but is never deduplicated, so it carries no
   // op_id: a resent batch is counted again.
   ACTION_TELEMETRY_BATCH = 17;
+  // ACTION_RELEASE_CHECK asks for the newest build the terminal can install; it only reads, so it
+  // carries no op_id.
+  ACTION_RELEASE_CHECK = 18;
 }
 
 // DailyPlain is the plaintext sealed into DailyReq.cipher.
@@ -328,6 +336,7 @@ message DailyPlain {
     CredStoreReq cred_store = 30;
     CredFetchReq cred_fetch = 31;
     TelemetryReq telemetry = 32;
+    ReleaseCheckReq release_check = 33;
   }
 }
 
@@ -430,6 +439,9 @@ message TelemetryReq {
   repeated TelemetryEvent events = 1;
 }
 
+// ReleaseCheckReq is empty: the build asked about is the one the session signed in with.
+message ReleaseCheckReq {}
+
 // DailyResult is the plaintext sealed into DailyResp.cipher.
 message DailyResult {
   // pending_msg carries the one message due to be shown: mandatory before promotional, older
@@ -449,7 +461,23 @@ message DailyResult {
     LinkFetchResp link_fetch = 29;
     CredFetchResp cred_fetch = 31;
     TelemetryResp telemetry = 32;
+    ReleaseOffer release_check = 33;
   }
+}
+
+// ReleaseOffer is the newest build the terminal can install over its own: the newest active one of
+// its platform, or for all platforms, whose manifest was signed with the code signing key the
+// terminal's own build was published under and whose lowest installable code the terminal reaches.
+// An empty latest_version_id means there is none. The client verifies manifest_sig over the
+// manifest with the code signing key it embeds, then the package against the manifest, before
+// installing.
+message ReleaseOffer {
+  string latest_version_id = 1;
+  string download_url = 2;
+  bytes manifest = 3;
+  bytes manifest_sig = 4;
+  string latest_title = 5;
+  string latest_notes = 6;
 }
 
 // VarFetchResp carries the keys found; a key the identity cannot read is left out rather than
@@ -532,7 +560,9 @@ message PendingMsg {
 message RejectPayload {
   // retry_after is the suggested retry moment in Unix milliseconds, not a duration.
   uint64 retry_after = 1;
-  // The next three are set with STATUS_VERSION_REVOKED.
+  // The next three and manifest_sig are set with STATUS_VERSION_REVOKED when a build the terminal
+  // can install exists. Nothing here is signed, so the title and notes never come this way: the
+  // manifest carries the owner's signature and the client verifies it before installing.
   string latest_version_id = 2;
   string download_url = 3;
   bytes manifest = 4;
@@ -556,4 +586,5 @@ message RejectPayload {
   repeated string account_kinds = 14;
   // redirect_uri is the callback the client puts into the authorization request it builds.
   string redirect_uri = 15;
+  bytes manifest_sig = 16;
 }

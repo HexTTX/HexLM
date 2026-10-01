@@ -4,7 +4,7 @@ import { mockAuthenticatedAdminSession } from './helpers/auth'
 const version = (overrides: Record<string, unknown>) => ({
   version_id: 'vr-8kQm-2xTz', app_id: 'e2e-app', version_number: '1.2.0', version_code: 120, public_key: 'hlmv1:key',
   status: 'active', platform: 'windows', title: '新增图层分组', notes: '图层可以分组折叠；修复导出 PNG 偶发空白。',
-  download_url: '', digest: '', size_bytes: 0, min_version: '', created_at: '2026-09-26T08:00:00Z',
+  download_url: '', digest: '', size_bytes: 0, min_version_code: 0, code_sign_fp: '', created_at: '2026-09-26T08:00:00Z',
   ...overrides,
 })
 let items: unknown[] = []

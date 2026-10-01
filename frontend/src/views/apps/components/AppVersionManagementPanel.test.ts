@@ -82,7 +82,8 @@ function version(overrides: Partial<AppVersion>): AppVersion {
     download_url: '',
     digest: '',
     size_bytes: 0,
-    min_version: '',
+    min_version_code: 0,
+    code_sign_fp: '',
     created_at: '2026-09-01T08:00:00Z',
     ...overrides
   }

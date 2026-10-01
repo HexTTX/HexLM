@@ -94,7 +94,7 @@ func (f firstAuth) Boot(ctx context.Context, req *termserver.BootRequest) termse
 		return reject(termv1.Status_STATUS_CLOCK_SKEW)
 	}
 
-	app, version, refused := f.line(body.GetSoftwareId(), body.GetVersionId())
+	app, version, refused := f.line(ctx, body.GetSoftwareId(), body.GetVersionId())
 	if refused != nil {
 		return *refused
 	}
@@ -588,5 +588,5 @@ func (a *attempt) response(session termsession.Session, issued *services.IssuedC
 	if err != nil {
 		return nil, err
 	}
-	return signedResponse(a.keys, signedHeader, envelope)
+	return signedResponse(a.keys, signedHeader, envelope, ReleaseFor(a.ctx, a.f.opts.DB, a.version))
 }

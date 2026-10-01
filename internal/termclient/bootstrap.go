@@ -44,6 +44,9 @@ type Bootstrap struct {
 	PromoOptOut  bool
 	// GraceWindowMs is how long the terminal may work offline; zero allows no offline use.
 	GraceWindowMs uint64
+	// Release is the newest build the terminal can install over its own, as the version key signed
+	// it; nil when there is none.
+	Release *termv1.ReleaseOffer
 }
 
 // NewFirstAuth builds a first authentication frame stamped with now. identity names the mode and
@@ -188,5 +191,18 @@ func readBoot(req *Request, signPub ed25519.PublicKey, frame []byte, open func(s
 		Rights:        plain.GetRightsSnapshot(),
 		PromoOptOut:   plain.GetPromoOptOut(),
 		GraceWindowMs: plain.GetGraceWindowMs(),
+		Release:       releaseOf(&body),
 	}, nil
+}
+
+// releaseOf reads the build a bootstrap response offers, or nil without one.
+func releaseOf(body *termv1.FirstAuthResp) *termv1.ReleaseOffer {
+	if body.GetLatestVersionId() == "" {
+		return nil
+	}
+	return &termv1.ReleaseOffer{
+		LatestVersionId: body.GetLatestVersionId(), DownloadUrl: body.GetDownloadUrl(),
+		Manifest: body.GetManifest(), ManifestSig: body.GetManifestSig(),
+		LatestTitle: body.GetLatestTitle(), LatestNotes: body.GetLatestNotes(),
+	}
 }

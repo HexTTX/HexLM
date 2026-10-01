@@ -85,6 +85,10 @@ var ErrNotFound = errors.New("terminal session not found")
 // expired on its own, so the terminal learns why instead of just seeing it gone.
 type EndedError struct {
 	Reason EndReason
+	// AppID and VersionID are those of the session that ended, so a terminal told its version was
+	// revoked can be offered the build to install instead.
+	AppID     string
+	VersionID string
 }
 
 func (e *EndedError) Error() string {

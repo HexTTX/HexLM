@@ -78,7 +78,7 @@ func PublishVersion(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": inputErr.Message})
 		return
 	case errors.Is(err, services.ErrVersionNumberTaken):
-		c.JSON(http.StatusConflict, gin.H{"error": "该版本号已存在"})
+		c.JSON(http.StatusConflict, gin.H{"error": "这个平台已有这个版本号"})
 		return
 	case err != nil:
 		kit.Logger.Error("publish version failed", zap.String("app_id", appID), zap.Error(err))

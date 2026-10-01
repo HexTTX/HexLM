@@ -2,14 +2,12 @@ package services
 
 import (
 	"errors"
-	"net/url"
 	"strings"
 	"time"
-	"unicode"
-	"unicode/utf8"
 
 	"hexlm/config"
 	"hexlm/database/models"
+	"hexlm/internal/codesign"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -31,29 +29,12 @@ type LinkInput struct {
 	Note         string
 }
 
-// validLinkURL takes complete http and https addresses only. Anything a client would run rather
-// than fetch, such as javascript: or data:, is refused; the server never visits the address.
-func validLinkURL(raw string, maxChars int) bool {
-	if raw == "" || utf8.RuneCountInString(raw) > maxChars {
-		return false
-	}
-	for _, r := range raw {
-		if unicode.IsSpace(r) || unicode.IsControl(r) {
-			return false
-		}
-	}
-	parsed, err := url.Parse(raw)
-	if err != nil || parsed.Host == "" || parsed.User != nil {
-		return false
-	}
-	return parsed.Scheme == "http" || parsed.Scheme == "https"
-}
-
 func (s *CloudPrimitiveService) checkLink(appID string, in *LinkInput) error {
 	in.TargetURL = strings.TrimSpace(in.TargetURL)
 	in.RequiredFeat = strings.TrimSpace(in.RequiredFeat)
 	in.Note = strings.TrimSpace(in.Note)
-	if !validLinkURL(in.TargetURL, config.GetLinkHostLimits().MaxURLChars) {
+	// The server never visits the address; it only refuses what a client would run rather than fetch.
+	if !codesign.ValidURL(in.TargetURL, config.GetLinkHostLimits().MaxURLChars) {
 		return ErrLinkURLInvalid
 	}
 	return s.checkCloudLock(appID, in.RequiredFeat, in.Note)

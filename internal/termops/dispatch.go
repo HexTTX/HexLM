@@ -134,6 +134,7 @@ var actions = map[termv1.Action]action{
 	termv1.Action_ACTION_CRED_STORE:      {matches: func(p *termv1.DailyPlain) bool { return p.GetCredStore() != nil }, run: (*Dispatcher).credStore},
 	termv1.Action_ACTION_CRED_FETCH:      {matches: func(p *termv1.DailyPlain) bool { return p.GetCredFetch() != nil }, run: (*Dispatcher).credFetch, readOnly: true},
 	termv1.Action_ACTION_TELEMETRY_BATCH: {matches: func(p *termv1.DailyPlain) bool { return p.GetTelemetry() != nil }, run: (*Dispatcher).telemetry, unkeyed: true},
+	termv1.Action_ACTION_RELEASE_CHECK:   {matches: func(p *termv1.DailyPlain) bool { return p.GetReleaseCheck() != nil }, run: (*Dispatcher).releaseCheck, readOnly: true},
 }
 
 func reject(status termv1.Status) termserver.Outcome {

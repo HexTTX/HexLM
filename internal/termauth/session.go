@@ -109,10 +109,10 @@ func graceWindowMs(app *models.App, identity *services.Identity) uint64 {
 	return uint64(app.GraceWindowSeconds) * 1000 // #nosec G115 -- positive, checked above
 }
 
-// signedResponse puts a sealed envelope in the response payload and signs the header and the
-// payload with the version key.
-func signedResponse(keys *termcrypto.VersionKeys, signedHeader, envelope []byte) ([]byte, error) {
-	payload, err := proto.Marshal(&termv1.FirstAuthResp{KeyEnvelope: envelope})
+// signedResponse puts a sealed envelope, and the build the terminal can install when there is one,
+// in the response payload and signs the header and the payload with the version key.
+func signedResponse(keys *termcrypto.VersionKeys, signedHeader, envelope []byte, offer *termv1.ReleaseOffer) ([]byte, error) {
+	payload, err := proto.Marshal(withRelease(&termv1.FirstAuthResp{KeyEnvelope: envelope}, offer))
 	if err != nil {
 		return nil, err
 	}

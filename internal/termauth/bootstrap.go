@@ -187,8 +187,9 @@ func (b *Bootstrap) cache() Cache {
 }
 
 // line runs the version check both paths start with: the line and version must exist, the line
-// must serve terminals and the version must not be revoked.
-func (b *Bootstrap) line(softwareID, versionID string) (*models.App, *models.Version, *termserver.Outcome) {
+// must serve terminals and the version must not be revoked. A revoked version is told the build it
+// can install instead.
+func (b *Bootstrap) line(ctx context.Context, softwareID, versionID string) (*models.App, *models.Version, *termserver.Outcome) {
 	app, version, err := services.LoadTerminalLine(b.opts.DB, storedID(softwareID), storedID(versionID))
 	var refused termserver.Outcome
 	switch {
@@ -199,7 +200,7 @@ func (b *Bootstrap) line(softwareID, versionID string) (*models.App, *models.Ver
 	case app.Status != models.AppStatusActive:
 		refused = reject(termv1.Status_STATUS_TENANT_GATE_CLOSED)
 	case version.Status != models.VersionStatusActive:
-		refused = reject(termv1.Status_STATUS_VERSION_REVOKED)
+		refused = termserver.Outcome{Status: termv1.Status_STATUS_VERSION_REVOKED, Reject: termserver.RevokedPayload(ReleaseFor(ctx, b.opts.DB, version))}
 	default:
 		return app, version, nil
 	}

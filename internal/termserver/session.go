@@ -16,7 +16,8 @@ import (
 )
 
 // endStatus tells a terminal why its session is gone. Holds, closed lines and revoked versions
-// end sessions in the store the moment they happen, so neither path here reads the database.
+// end sessions in the store the moment they happen, so neither path here reads the database for
+// the status; only a revoked version looks up the build to offer instead, in endPayload.
 func endStatus(err error) termv1.Status {
 	var ended *termsession.EndedError
 	if errors.As(err, &ended) {
@@ -35,6 +36,16 @@ func endStatus(err error) termv1.Status {
 	return termv1.Status_STATUS_SESSION_EXPIRED
 }
 
+// endPayload is what goes with the reason a session ended: for a revoked version, the build the
+// terminal can install instead. Every other reason goes without a payload.
+func (s *Server) endPayload(x *exchange, err error) *termv1.RejectPayload {
+	var ended *termsession.EndedError
+	if s.opts.Releases == nil || !errors.As(err, &ended) || ended.Reason != termsession.EndRevoked {
+		return nil
+	}
+	return RevokedPayload(s.opts.Releases.ReleaseOffer(x.ctx, ended.AppID, ended.VersionID))
+}
+
 // session runs the steps both session paths share, in pipeline order: time window, session
 // lookup, signature. It returns the session, or the rejection to send.
 func (s *Server) session(x *exchange, sessionID string) (termsession.Session, []byte) {
@@ -46,7 +57,7 @@ func (s *Server) session(x *exchange, sessionID string) (termsession.Session, []
 	}
 	session, err := s.store().Get(sessionID, x.now)
 	if err != nil {
-		return termsession.Session{}, x.reject(endStatus(err), nil)
+		return termsession.Session{}, x.reject(endStatus(err), s.endPayload(x, err))
 	}
 	if !signedBy(session.SignKey, x.req) {
 		s.sessionFailed(x, session)
@@ -68,7 +79,7 @@ func (s *Server) heartbeat(x *exchange) []byte {
 	}
 	touched, err := s.store().Touch(session.SessionID, x.now, x.limits.SessionTTL)
 	if err != nil {
-		return x.reject(endStatus(err), nil)
+		return x.reject(endStatus(err), s.endPayload(x, err))
 	}
 	s.streaks.clear(session.SessionID)
 	keys, err := termcrypto.NewSession(session.SessionKey)
@@ -172,7 +183,7 @@ func (s *Server) daily(x *exchange) []byte {
 		return x.reject(termv1.Status_STATUS_SESSION_EXPIRED, nil)
 	}
 	if err != nil {
-		return x.reject(endStatus(err), nil)
+		return x.reject(endStatus(err), s.endPayload(x, err))
 	}
 	header := termwire.ResponseHeader{NonceEcho: x.req.Header.Nonce, SrvTime: UnixMilli(x.now), Seq: seq}
 	cipher, err := keys.SealResponse(seq, header.SignedBytes(), outcome.Result)

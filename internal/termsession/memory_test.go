@@ -136,6 +136,11 @@ func TestEndRemoveAndList(t *testing.T) {
 		t.Fatalf("end by version: %d", n)
 	}
 	requireEnded(t, store, "s2", t0.Add(time.Minute), EndRevoked)
+	_, err := store.Get("s2", t0.Add(time.Minute))
+	var ended *EndedError
+	if !errors.As(err, &ended) || ended.AppID != "line-1" || ended.VersionID != "v2" {
+		t.Fatalf("an ended session names its line and version for the offer of a newer build: %v", err)
+	}
 	if !store.EndOne("s1", EndKicked, t0) || store.EndOne("s1", EndKicked, t0) {
 		t.Fatal("EndOne must end a live session once")
 	}

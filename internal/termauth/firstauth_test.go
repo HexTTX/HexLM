@@ -180,6 +180,7 @@ func newHarness(t *testing.T, configure func(*harness)) *harness {
 		},
 		FirstAuth: bootstrap.FirstAuth(),
 		Reissue:   bootstrap.Reissue(),
+		Releases:  bootstrap,
 	})
 	return h
 }

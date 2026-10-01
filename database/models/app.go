@@ -80,6 +80,11 @@ type App struct {
 	// account as the sign-up policy offers). The admin page only offers bind_only and full.
 	OAuthSignup string `gorm:"not null;default:'bind_only';size:16;column:oauth_signup" json:"oauth_signup"`
 
+	// CodeSignKey is the owner's code signing public key, standard base64 of an Ed25519 key. The
+	// manifests of the line's versions are checked against it; terminals embed the same key when
+	// they are built, so it is set and replaced only through its own audited route.
+	CodeSignKey string `gorm:"not null;default:'';size:64;column:code_sign_key" json:"code_sign_key"`
+
 	// 营销与扩展
 	MarketEnabled     bool `gorm:"default:true;column:market_enabled" json:"market_enabled"`
 	MarketAllowRefund bool `gorm:"default:false;column:market_allow_refund" json:"market_allow_refund"`

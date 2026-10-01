@@ -187,7 +187,8 @@ const versions = [
     download_url: '',
     digest: '',
     size_bytes: 0,
-    min_version: '',
+    min_version_code: 0,
+    code_sign_fp: '',
     created_at: '2026-05-17T00:00:00Z'
   }
 ]

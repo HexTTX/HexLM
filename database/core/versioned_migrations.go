@@ -102,6 +102,7 @@ const (
 	orgAdminAccountsMigrationVersion                        int64 = 76
 	cloudVarNotesMigrationVersion                           int64 = 78
 	linkHostNotesMigrationVersion                           int64 = 79
+	releaseFeedMigrationVersion                             int64 = 80
 	shopProductMaximumQuantityMigrationVersion              int64 = 32
 )
 
@@ -490,6 +491,7 @@ var migrationStatementSkippers = map[int64]migrationStatementSkipper{
 	orgAdminAccountsMigrationVersion:                        skipRecentMigrationStatement,
 	cloudVarNotesMigrationVersion:                           skipRecentMigrationStatement,
 	linkHostNotesMigrationVersion:                           skipRecentMigrationStatement,
+	releaseFeedMigrationVersion:                             skipRecentMigrationStatement,
 	productLegacyRestrictionRecoveryMigrationVersion:        skipRecentMigrationStatement,
 	cloudConfigReconciliationRecoveryMigrationVersion:       skipRecentMigrationStatement,
 	40: skipRecentMigrationStatement,
@@ -563,6 +565,7 @@ var recentMigrationStatementSkippers = map[int64]normalizedMigrationStatementSki
 	orgAdminAccountsMigrationVersion:                        skipMigration76Statement,
 	cloudVarNotesMigrationVersion:                           skipColumnPresenceStatement,
 	linkHostNotesMigrationVersion:                           skipColumnPresenceStatement,
+	releaseFeedMigrationVersion:                             skipMigration80Statement,
 	productLegacyRestrictionRecoveryMigrationVersion:        skipMigration43Statement,
 	cloudConfigReconciliationRecoveryMigrationVersion:       skipMigration42Statement,
 	40: skipMigration40Statement,
@@ -813,6 +816,19 @@ func skipMigration76Statement(db *gorm.DB, normalized string) bool {
 	const index = "idx_users_organization"
 	if strings.Contains(normalized, index) {
 		return !db.Migrator().HasTable("users") || db.Migrator().HasIndex("users", index)
+	}
+	return skipColumnPresenceStatement(db, normalized)
+}
+
+// skipMigration80Statement skips the code signing columns and the per-platform index where
+// AutoMigrate already made them, and the per-line index where it is already gone; MySQL cannot
+// say IF EXISTS for an index.
+func skipMigration80Statement(db *gorm.DB, normalized string) bool {
+	switch {
+	case strings.Contains(normalized, "idx_versions_app_number"):
+		return !db.Migrator().HasTable("versions") || !db.Migrator().HasIndex("versions", "idx_versions_app_number")
+	case strings.Contains(normalized, "idx_versions_app_platform_number"):
+		return !db.Migrator().HasTable("versions") || db.Migrator().HasIndex("versions", "idx_versions_app_platform_number")
 	}
 	return skipColumnPresenceStatement(db, normalized)
 }

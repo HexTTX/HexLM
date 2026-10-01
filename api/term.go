@@ -23,6 +23,7 @@ var termFrameServer = sync.OnceValue(func() *termserver.Server {
 		Reissue:   bootstrap.Reissue(),
 		Daily:     termops.New(termops.Options{Passwords: bootstrap, Tickets: bootstrap.Tickets()}),
 		Risk:      riskSink{},
+		Releases:  bootstrap,
 	})
 })
 

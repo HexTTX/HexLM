@@ -91,7 +91,7 @@ func TestPublishVersionRejectsBadRequests(t *testing.T) {
 
 	code, body := publishVersionForTest(t, app.AppID, map[string]any{"version_number": "1.0.0", "version_code": 200})
 	require.Equal(t, http.StatusConflict, code)
-	require.Equal(t, "该版本号已存在", body["error"])
+	require.Equal(t, "这个平台已有这个版本号", body["error"])
 	code, body = publishVersionForTest(t, app.AppID, map[string]any{"version_number": "1.1.0", "version_code": 100})
 	require.Equal(t, http.StatusBadRequest, code)
 	require.Contains(t, body["error"], "不会被识别为升级")

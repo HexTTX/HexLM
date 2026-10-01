@@ -53,7 +53,7 @@ func (r reissue) Boot(ctx context.Context, req *termserver.BootRequest) termserv
 		body.GetVersionId() == "" || body.GetReissueKeyId() == "" || len(body.GetNonceCipher()) == 0 {
 		return reject(termv1.Status_STATUS_FRAME_MALFORMED)
 	}
-	app, version, refused := r.line(body.GetSoftwareId(), body.GetVersionId())
+	app, version, refused := r.line(ctx, body.GetSoftwareId(), body.GetVersionId())
 	if refused != nil {
 		return *refused
 	}
@@ -240,7 +240,7 @@ func (r reissue) answer(rb *rebuild, session termsession.Session, issued *servic
 	if err != nil {
 		return internalError("session rebuild could not seal its envelope", err)
 	}
-	payload, err := signedResponse(rb.keys, signedHeader, envelope)
+	payload, err := signedResponse(rb.keys, signedHeader, envelope, ReleaseFor(rb.ctx, r.opts.DB, rb.version))
 	if err != nil {
 		return internalError("session rebuild could not sign its response", err)
 	}

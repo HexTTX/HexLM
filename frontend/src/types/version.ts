@@ -37,10 +37,14 @@ export interface AppVersion {
     platform: VersionPlatform;
     title: string;
     notes: string;
+    /** Fingerprint of the line's code signing key when the version was published; empty without one. */
+    code_sign_fp: string;
+    /** The package details are read from the signed manifest and stay empty until one is handed in. */
     download_url: string;
     digest: string;
     size_bytes: number;
-    min_version: string;
+    /** The lowest version code the package installs over; 0 means any. */
+    min_version_code: number;
     created_at: string;
 }
 

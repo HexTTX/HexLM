@@ -131,6 +131,25 @@ type RiskSink interface {
 	FailStreak(ctx context.Context, session termsession.Session, now time.Time)
 }
 
+// Releases names the newest build a terminal can install over its own, for the rejection that tells
+// it its version was revoked. Nil means none: the rejection then goes without an offer.
+type Releases interface {
+	ReleaseOffer(ctx context.Context, appID, versionID string) *termv1.ReleaseOffer
+}
+
+// RevokedPayload is the rejection payload of VersionRevoked for an offer, or nil without one. The
+// title and notes stay behind: nothing on a rejection is signed, and only the manifest carries the
+// owner's signature.
+func RevokedPayload(offer *termv1.ReleaseOffer) *termv1.RejectPayload {
+	if offer == nil || offer.GetLatestVersionId() == "" {
+		return nil
+	}
+	return &termv1.RejectPayload{
+		LatestVersionId: offer.GetLatestVersionId(), DownloadUrl: offer.GetDownloadUrl(),
+		Manifest: offer.GetManifest(), ManifestSig: offer.GetManifestSig(),
+	}
+}
+
 // Options wires a Server. Nil dependencies resolve at each request to the process-wide ones,
 // so a test that swaps the session store or the cache reaches a server built before it. A nil
 // Risk counts streaks without judging them.
@@ -144,6 +163,7 @@ type Options struct {
 	FirstAuth BootHandler
 	Reissue   BootHandler
 	Risk      RiskSink
+	Releases  Releases
 }
 
 // Server runs the frame pipeline.

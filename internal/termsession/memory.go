@@ -20,8 +20,10 @@ type memoryEntry struct {
 }
 
 type endRecord struct {
-	reason EndReason
-	until  time.Time
+	reason    EndReason
+	until     time.Time
+	appID     string
+	versionID string
 }
 
 // MemoryStore keeps sessions in process memory, so a restart ends every session at once and
@@ -103,7 +105,7 @@ func (m *MemoryStore) end(id string, reason EndReason) (Session, bool) {
 	if entry.session.HardExpiresAt.Before(until) {
 		until = entry.session.HardExpiresAt
 	}
-	m.ended[id] = endRecord{reason: reason, until: until}
+	m.ended[id] = endRecord{reason: reason, until: until, appID: entry.session.AppID, versionID: entry.session.VersionID}
 	return clone(entry.session), true
 }
 
@@ -204,7 +206,7 @@ func (m *MemoryStore) lookup(id string, now time.Time) (*memoryEntry, error) {
 	}
 	if record, ok := m.ended[id]; ok {
 		if now.Before(record.until) {
-			return nil, &EndedError{Reason: record.reason}
+			return nil, &EndedError{Reason: record.reason, AppID: record.appID, VersionID: record.versionID}
 		}
 		delete(m.ended, id)
 	}
