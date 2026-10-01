@@ -2,7 +2,7 @@
 // EnterpriseDetailPane: one organization with its seat counts and actions on top and its four tabs
 // below; on phones it takes the whole page with a way back to the list.
 import { computed, type Component } from 'vue';
-import { Ban, Building2, ChevronLeft, CircleCheck, History, KeySquare, MonitorSmartphone, Pencil, ShieldUser, Trash2 } from 'lucide-vue-next';
+import { AlertTriangle, Ban, Building2, ChevronLeft, CircleCheck, History, KeySquare, MonitorSmartphone, Pencil, RefreshCw, ShieldUser, Trash2 } from 'lucide-vue-next';
 import ListEmptyState from '@/components/ListEmptyState.vue';
 import ListErrorState from '@/components/ListErrorState.vue';
 import ListLoadingState from '@/components/ListLoadingState.vue';
@@ -24,6 +24,7 @@ import EnterpriseAdminsTab from './EnterpriseAdminsTab.vue';
 import EnterpriseCredentialsTab from './EnterpriseCredentialsTab.vue';
 import EnterpriseDevicesTab from './EnterpriseDevicesTab.vue';
 import EnterpriseSeatLogTab from './EnterpriseSeatLogTab.vue';
+import { OWNER_ENTERPRISE_PORTAL, type EnterprisePortal } from './enterprisePortal';
 
 const TABS: Array<{ value: EnterpriseTab; label: string; icon: Component }> = [
     { value: 'credentials', label: '共用凭据', icon: KeySquare },
@@ -32,7 +33,7 @@ const TABS: Array<{ value: EnterpriseTab; label: string; icon: Component }> = [
     { value: 'admins', label: '管理账号', icon: ShieldUser },
 ];
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
     enterprise: Enterprise | null;
     tab: EnterpriseTab;
     appId: string;
@@ -40,7 +41,10 @@ const props = defineProps<{
     loadError: string;
     // Phones show the pane on its own, with a way back to the list.
     showBack: boolean;
-}>();
+    portal?: EnterprisePortal;
+}>(), {
+    portal: () => OWNER_ENTERPRISE_PORTAL,
+});
 
 const emit = defineEmits<{
     'switch-tab': [tab: EnterpriseTab];
@@ -51,14 +55,23 @@ const emit = defineEmits<{
     enable: [];
     delete: [];
     changed: [];
+    refresh: [];
 }>();
 
 const state = computed(() => props.enterprise ? enterpriseState(props.enterprise) : 'active');
+const tabs = computed(() => TABS.filter(item => props.portal.tabs.includes(item.value)));
+// The enterprise admin keeps working on a disabled organization; the note says why machines stay out.
+const disabledNotice = computed(() => props.portal.orgAdmin && props.enterprise?.status === 'disabled');
 const endText = computed(() => props.enterprise?.expires_at ? `到期 ${formatDateTime(props.enterprise.expires_at, 'date')}` : '不到期');
 </script>
 
 <template>
     <Card data-testid="enterprise-detail" class="app-content-panel flex min-h-0 flex-1 flex-col overflow-hidden shadow-none border-muted">
+        <p v-if="disabledNotice" data-testid="enterprise-disabled-notice" class="mx-4 mt-4 flex items-center gap-2 rounded-md bg-warning/10 px-3 py-2 text-xs text-warning">
+            <AlertTriangle class="h-3.5 w-3.5 shrink-0" />
+            <span class="sm:hidden">企业已停用，机器登录不了</span>
+            <span class="hidden sm:inline">企业已停用，机器登录不了；名单照样能改，会长启用后生效</span>
+        </p>
         <div v-if="showBack" class="shrink-0 px-2 pt-2">
             <Button data-testid="enterprise-detail-back" variant="ghost" size="sm" class="h-8 px-2 text-xs text-muted-foreground hover:text-foreground" @click="emit('back')">
                 <ChevronLeft class="w-4 h-4 mr-0.5" /> 企业列表
@@ -78,7 +91,7 @@ const endText = computed(() => props.enterprise?.expires_at ? `到期 ${formatDa
                         <span class="hidden sm:inline">{{ enterpriseSeatSummary(enterprise) }} · {{ endText }}</span>
                     </p>
                 </div>
-                <div data-testid="enterprise-detail-actions" class="flex shrink-0 items-center gap-1 sm:gap-2">
+                <div v-if="portal.manageOrganization" data-testid="enterprise-detail-actions" class="flex shrink-0 items-center gap-1 sm:gap-2">
                     <Button data-testid="enterprise-edit" variant="outline" size="sm" class="hidden h-8 text-xs sm:inline-flex" @click="emit('edit')">
                         <Pencil class="w-3.5 h-3.5 mr-1.5" /> 编辑
                     </Button>
@@ -111,6 +124,18 @@ const endText = computed(() => props.enterprise?.expires_at ? `到期 ${formatDa
                 </div>
             </template>
             <div v-else class="h-10 flex-1" />
+            <!-- Without the organization's own actions, the header keeps a way to reload it. -->
+            <TooltipButton
+                v-if="enterprise && !portal.manageOrganization"
+                data-testid="enterprise-refresh"
+                label="刷新"
+                variant="ghost"
+                size="icon"
+                class="h-8 w-8 shrink-0 text-muted-foreground hover:text-foreground"
+                @click="emit('refresh')"
+            >
+                <RefreshCw class="h-4 w-4" />
+            </TooltipButton>
         </div>
 
         <div v-if="!enterprise" class="px-4 pb-4 pt-2">
@@ -125,7 +150,7 @@ const endText = computed(() => props.enterprise?.expires_at ? `到期 ${formatDa
             <div class="shrink-0 overflow-x-auto overflow-y-hidden px-4 pb-1 pt-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                 <TabsList data-testid="enterprise-detail-tabs" class="inline-flex h-10 w-max min-w-full border p-[3px] xl:min-w-0">
                     <TabsTrigger
-                        v-for="item in TABS"
+                        v-for="item in tabs"
                         :key="item.value"
                         :value="item.value"
                         :data-testid="`enterprise-detail-tab-${item.value}`"
@@ -139,15 +164,15 @@ const endText = computed(() => props.enterprise?.expires_at ? `到期 ${formatDa
             </div>
             <div data-testid="enterprise-detail-body" class="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-4 pb-4 pt-2">
                 <TabsContent value="credentials" class="mt-0">
-                    <EnterpriseCredentialsTab :enterprise="enterprise" :app-id="appId" @changed="emit('changed')" />
+                    <EnterpriseCredentialsTab :enterprise="enterprise" :app-id="appId" :portal="portal" @changed="emit('changed')" />
                 </TabsContent>
                 <TabsContent value="devices" class="mt-0">
-                    <EnterpriseDevicesTab :enterprise="enterprise" @changed="emit('changed')" />
+                    <EnterpriseDevicesTab :enterprise="enterprise" :portal="portal" @changed="emit('changed')" />
                 </TabsContent>
                 <TabsContent value="seats" class="mt-0">
-                    <EnterpriseSeatLogTab :enterprise="enterprise" />
+                    <EnterpriseSeatLogTab :enterprise="enterprise" :portal="portal" />
                 </TabsContent>
-                <TabsContent value="admins" class="mt-0">
+                <TabsContent v-if="portal.tabs.includes('admins')" value="admins" class="mt-0">
                     <EnterpriseAdminsTab :enterprise="enterprise" />
                 </TabsContent>
             </div>

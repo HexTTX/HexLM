@@ -15,6 +15,7 @@
  ******************************************************************************/
 
 <script setup lang="ts">
+import { homePathFor } from '@/router/home';
 import { computed, ref, onMounted } from 'vue';
 import { useRouter } from 'vue-router';
 import { useUserStore } from '@/stores/user';
@@ -154,7 +155,7 @@ const openForcePasswordDialog = (oldPassword = '') => {
   forcePasswordDialogOpen.value = true;
 };
 
-const resolvePostLoginPath = (role?: string) => role === 'agent' ? '/agent-portal/dashboard' : '/dashboard/overview';
+const resolvePostLoginPath = (role?: string) => homePathFor(role);
 
 onMounted(async () => {
   // 生成随机浮动图形

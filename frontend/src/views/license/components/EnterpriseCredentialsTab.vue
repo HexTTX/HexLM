@@ -29,6 +29,7 @@ import { getErrorMessage, getErrorStatus } from '@/utils/errors';
 import { formatDateTime } from '@/utils/formatters';
 import EndUserDogEnrollDialog from './EndUserDogEnrollDialog.vue';
 import EnterpriseSecretResult, { type EnterpriseSecret } from './EnterpriseSecretResult.vue';
+import { OWNER_ENTERPRISE_PORTAL, type EnterprisePortal } from './enterprisePortal';
 
 const MODE_ICONS: Record<SharedCredentialMode, Component> = {
     account: UserRound,
@@ -36,10 +37,13 @@ const MODE_ICONS: Record<SharedCredentialMode, Component> = {
     hardkey: Usb,
 };
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
     enterprise: Enterprise;
     appId: string;
-}>();
+    portal?: EnterprisePortal;
+}>(), {
+    portal: () => OWNER_ENTERPRISE_PORTAL,
+});
 
 const emit = defineEmits<{
     changed: [];
@@ -61,7 +65,7 @@ const processing = ref(false);
 const cardProcessing = ref(false);
 const secret = ref<EnterpriseSecret | null>(null);
 
-const basePath = () => `/license/enterprises/${encodeURIComponent(props.enterprise.organization_id)}`;
+const basePath = () => props.portal.base(props.enterprise.organization_id);
 
 async function load() {
     const orgId = props.enterprise.organization_id;
@@ -195,7 +199,7 @@ function onDogsEnrolled() {
 
 <template>
     <div data-testid="enterprise-credentials" class="space-y-3">
-        <div data-testid="enterprise-credentials-actions" class="flex flex-wrap items-center gap-2">
+        <div v-if="portal.manageCredentials" data-testid="enterprise-credentials-actions" class="flex flex-wrap items-center gap-2">
             <Button data-testid="enterprise-credential-new-account" variant="outline" size="sm" class="h-9 text-xs sm:h-8" @click="openAccount">
                 <UserPlus class="hidden w-3.5 h-3.5 mr-1.5 sm:inline" /> 新建账号
             </Button>
@@ -235,6 +239,7 @@ function onDogsEnrolled() {
                             <KeyRound class="w-4 h-4" />
                         </TooltipButton>
                         <TooltipButton
+                            v-if="portal.manageCredentials"
                             data-testid="enterprise-credential-erase"
                             label="注销…"
                             variant="ghost"

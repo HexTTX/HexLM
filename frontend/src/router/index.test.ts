@@ -198,6 +198,32 @@ describe('router public shop routes', () => {
     expect(router.currentRoute.value.fullPath).toBe('/install?preview=1')
   })
 
+  it('keeps enterprise admins on their own portal and everyone else off it', async () => {
+    vi.doMock('@/layout/OrgLayout.vue', () => ({ default: { name: 'OrgLayout' } }))
+    vi.doMock('@/views/license/OrgEnterprise.vue', () => ({ default: { name: 'OrgEnterprise' } }))
+    mockUserStore.token = 'org-token'
+    mockUserStore.user = { username: 'lab_admin', role: 'org_admin' }
+    const { default: router } = await import('./index')
+
+    await router.push('/dashboard/overview')
+    await router.isReady()
+    expect(router.currentRoute.value.path).toBe('/org-portal/enterprise')
+    await router.push('/agent-portal/users')
+    expect(router.currentRoute.value.path).toBe('/org-portal/enterprise')
+    await router.push('/login')
+    expect(router.currentRoute.value.path).toBe('/org-portal/enterprise')
+    await router.push('/org-portal/profile')
+    expect(router.currentRoute.value.path).toBe('/org-portal/profile')
+    expect(document.title).toBe('HexLM - 企业后台')
+
+    mockUserStore.user = { username: 'admin', role: 'admin' }
+    await router.push('/org-portal/enterprise')
+    expect(router.currentRoute.value.path).toBe('/dashboard/overview')
+    mockUserStore.user = { username: 'seller', role: 'agent' }
+    await router.push('/org-portal/enterprise')
+    expect(router.currentRoute.value.path).toBe('/agent-portal/dashboard')
+  })
+
   it('maps the agent supply route to the supply-order page', async () => {
     const { default: router } = await import('./index')
     const route = router.resolve('/agent-portal/supply')

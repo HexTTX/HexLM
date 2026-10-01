@@ -24,12 +24,16 @@ import {
 } from '@/types/enterprise';
 import { getErrorMessage } from '@/utils/errors';
 import { formatDateTime } from '@/utils/formatters';
+import { OWNER_ENTERPRISE_PORTAL, type EnterprisePortal } from './enterprisePortal';
 
 const PAGE_SIZE = 20;
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
     enterprise: Enterprise;
-}>();
+    portal?: EnterprisePortal;
+}>(), {
+    portal: () => OWNER_ENTERPRISE_PORTAL,
+});
 
 const rows = ref<SeatLogRow[] | null>(null);
 const total = ref(0);
@@ -45,7 +49,7 @@ async function load() {
     try {
         const params: Record<string, string | number> = { page: page.value, page_size: PAGE_SIZE };
         if (outcome.value !== 'all') params.outcome = outcome.value;
-        const response = await api.get(`/license/enterprises/${encodeURIComponent(orgId)}/seat-logs`, { params });
+        const response = await api.get(`${props.portal.base(orgId)}/seat-logs`, { params });
         if (orgId !== props.enterprise.organization_id) return;
         rows.value = response.data.items || [];
         total.value = response.data.total || 0;

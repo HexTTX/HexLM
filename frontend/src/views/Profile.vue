@@ -54,6 +54,8 @@ onMounted(async () => {
     userStore.updateUser({
       username: res.data.username,
       email: res.data.email || '',
+      // Enterprise admins see which organization the account manages.
+      ...(res.data.organization ? { organization: res.data.organization } : {}),
     });
   } catch (error) {
     console.error(error);
@@ -175,6 +177,9 @@ const handleChangePassword = async () => {
               <Input id="email" type="email" v-model="form.email" maxlength="128" placeholder="example@hexon.com" class="sm:h-9" />
             </div>
             </div>
+            <p v-if="userStore.user?.organization" data-testid="profile-organization" class="mt-4 truncate text-sm text-muted-foreground">
+              所属企业 <span class="font-semibold text-foreground">{{ userStore.user.organization.name }}</span> · {{ userStore.user.organization.line_name }}
+            </p>
             <div data-testid="profile-account-footer" class="mt-4 flex items-center justify-end sm:mt-5 sm:border-t sm:border-border/60 sm:pt-3">
                  <p class="text-sm text-green-600 font-medium mr-auto" v-if="message && !message.includes('失败') && !message.includes('不一致')">{{ message }}</p>
                  <p class="text-sm text-destructive font-medium mr-auto" v-else-if="message">{{ message }}</p>

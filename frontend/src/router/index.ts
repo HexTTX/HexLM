@@ -19,6 +19,8 @@ import { h, type Component } from 'vue';
 
 import { menuItems, type MenuItem } from '@/config/menu';
 import { agentMenuItems } from '@/config/agent-menu';
+import { ORG_ADMIN_ROLE, ORG_PORTAL_HOME, orgMenuItems } from '@/config/org-menu';
+import { homePathFor } from '@/router/home';
 import {
   PAYMENT_CHANNEL_ADD_PATH,
   PAYMENT_CHANNELS_TAB_PATH,
@@ -55,6 +57,10 @@ function resolveDocumentTitle(path: string): string {
 
   if (path.startsWith('/agent-portal')) {
     return 'HexLM - 代理后台';
+  }
+
+  if (path.startsWith('/org-portal')) {
+    return 'HexLM - 企业后台';
   }
 
   return 'HexLM - 管理后台';
@@ -133,6 +139,11 @@ const agentComponentMap: Record<string, LazyComponent> = {
   '/agent-portal/status': () => import('@/views/system/SystemStatus.vue'),
 };
 
+// Route components of the enterprise admin portal, reusing the owner's views.
+const orgComponentMap: Record<string, LazyComponent> = {
+  '/org-portal/enterprise': () => import('@/views/license/OrgEnterprise.vue'),
+};
+
 const rootRoute: RouteRecordRaw = {
   path: '/',
   component: () => import('@/layout/MainLayout.vue'),
@@ -156,6 +167,21 @@ const agentRootRoute: RouteRecordRaw = {
   ]
 };
 
+const orgRootRoute: RouteRecordRaw = {
+  path: '/org-portal',
+  component: () => import('@/layout/OrgLayout.vue'),
+  redirect: ORG_PORTAL_HOME,
+  children: [
+    { path: 'profile', component: EmptyRouteView, meta: { title: '个人资料' } },
+  ]
+};
+
+// A portal mounts its menu under its own prefix and marks its routes, so the guards can tell them apart.
+interface PortalRoutes {
+  prefix: string;
+  meta: Record<string, boolean>;
+}
+
 function appendChildRoute(parent: RouteRecordRaw, route: RouteRecordRaw): void {
   parent.children?.push(route);
 }
@@ -164,17 +190,17 @@ function appendMenuRoutes(
   parent: RouteRecordRaw,
   items: MenuItem[],
   components: Record<string, LazyComponent>,
-  agentRoute = false,
+  portal?: PortalRoutes,
 ): void {
   for (const item of items) {
     for (const sub of item.children ?? []) {
-      const path = agentRoute ? sub.path.replace('/agent-portal/', '') : sub.path;
+      const path = portal ? sub.path.replace(portal.prefix, '') : sub.path;
       appendChildRoute(parent, {
         path,
         component: components[sub.path] ?? PlaceholderComponent,
         meta: {
           title: sub.title,
-          ...(agentRoute ? { isAgent: true } : {}),
+          ...(portal?.meta ?? {}),
           preserveQueryState: sub.preserveQueryState,
         },
       });
@@ -186,7 +212,10 @@ function appendMenuRoutes(
 appendMenuRoutes(rootRoute, menuItems, componentMap);
 
 // 动态生成路由 - 代理商
-appendMenuRoutes(agentRootRoute, agentMenuItems, agentComponentMap, true);
+appendMenuRoutes(agentRootRoute, agentMenuItems, agentComponentMap, { prefix: '/agent-portal/', meta: { isAgent: true } });
+
+// 动态生成路由 - 企业管理
+appendMenuRoutes(orgRootRoute, orgMenuItems, orgComponentMap, { prefix: '/org-portal/', meta: { isOrgAdmin: true } });
 
 // 独立路由（不在菜单中显示但需要访问）
 appendChildRoute(rootRoute, {
@@ -279,6 +308,7 @@ const routes: RouteRecordRaw[] = [
   },
   rootRoute,
   agentRootRoute,
+  orgRootRoute,
   { path: '/:pathMatch(.*)*', redirect: '/404', meta: { public: true } },
 ];
 
@@ -294,6 +324,19 @@ router.onError((error) => {
     // Ignore browser storage restrictions; the navigation error remains observable to the caller.
   }
 });
+
+// The portal a path belongs to; a role may only walk its own.
+function portalOfPath(path: string): 'agent' | 'org' | 'admin' {
+  if (path.startsWith('/agent-portal')) return 'agent';
+  if (path.startsWith('/org-portal')) return 'org';
+  return 'admin';
+}
+
+function portalOfRole(role: string | undefined): 'agent' | 'org' | 'admin' {
+  if (role === 'agent') return 'agent';
+  if (role === ORG_ADMIN_ROLE) return 'org';
+  return 'admin';
+}
 
 // 路由守卫 - 使用 appStore 管理安装状态
 type RouterUser = {
@@ -317,7 +360,7 @@ function resolveInstallRedirect(
     if (!token) {
       return '/login';
     }
-    return role === 'agent' ? '/agent-portal/dashboard' : '/dashboard/overview';
+    return homePathFor(role);
   }
 
   return undefined;
@@ -328,8 +371,7 @@ function resolveAuthenticatedAccessRedirect(
   token: string,
   role: string | undefined,
   forcePasswordChange: boolean | undefined,
-  isAdminRoute: boolean,
-  isAgentRoute: boolean,
+  isPortalRoute: boolean,
 ): string | undefined {
   if (!token) {
     return undefined;
@@ -340,11 +382,8 @@ function resolveAuthenticatedAccessRedirect(
   if (path === '/login') {
     return resolveLoginRedirect(role, forcePasswordChange);
   }
-  if (role === 'agent' && isAdminRoute) {
-    return '/agent-portal/dashboard';
-  }
-  if (role !== 'agent' && isAgentRoute) {
-    return '/dashboard/overview';
+  if (isPortalRoute && portalOfPath(path) !== portalOfRole(role)) {
+    return homePathFor(role);
   }
   return undefined;
 }
@@ -353,12 +392,11 @@ function resolveLoginRedirect(role: string | undefined, forcePasswordChange: boo
   if (role !== 'agent' && forcePasswordChange) {
     return undefined;
   }
-  return role === 'agent' ? '/agent-portal/dashboard' : '/dashboard/overview';
+  return homePathFor(role);
 }
 
 function resolveAccessRedirect(path: string, isPublic: boolean, token: string, user: RouterUser): string | undefined {
-  const isAgentRoute = path.startsWith('/agent-portal');
-  const isAdminRoute = !isPublic && !isAgentRoute && path !== '/install';
+  const isPortalRoute = !isPublic && path !== '/install';
 
   if (!isPublic && !token) {
     return '/login';
@@ -369,8 +407,7 @@ function resolveAccessRedirect(path: string, isPublic: boolean, token: string, u
     token,
     user?.role,
     user?.force_password_change,
-    isAdminRoute,
-    isAgentRoute,
+    isPortalRoute,
   );
 }
 
@@ -422,10 +459,7 @@ router.afterEach((to) => {
     const currentPath = router.currentRoute.value.path;
     if (!restored || userStore.token === '' || currentPath !== '/login') return;
 
-    const dashboardPath = userStore.user?.role === 'agent'
-      ? '/agent-portal/dashboard'
-      : '/dashboard/overview';
-    void router.replace(dashboardPath).catch(() => undefined);
+    void router.replace(homePathFor(userStore.user?.role)).catch(() => undefined);
   });
 });
 

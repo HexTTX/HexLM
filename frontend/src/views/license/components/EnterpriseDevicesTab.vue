@@ -18,10 +18,14 @@ import { sharedCredentialName, type Enterprise, type EnterpriseDevice, type Ente
 import { lostSessionHint, sessionDeviceLabel } from '@/types/session';
 import { getErrorMessage } from '@/utils/errors';
 import { formatDateTime } from '@/utils/formatters';
+import { OWNER_ENTERPRISE_PORTAL, type EnterprisePortal } from './enterprisePortal';
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
     enterprise: Enterprise;
-}>();
+    portal?: EnterprisePortal;
+}>(), {
+    portal: () => OWNER_ENTERPRISE_PORTAL,
+});
 
 const emit = defineEmits<{
     changed: [];
@@ -35,14 +39,13 @@ const ungrantTarget = ref<EnterpriseDevice | null>(null);
 const dropTarget = ref<EnterpriseDevice | null>(null);
 const processing = ref(false);
 
-const devicePath = (device: EnterpriseDevice) =>
-    `/license/enterprises/${encodeURIComponent(props.enterprise.organization_id)}/devices/${encodeURIComponent(device.chain_id)}`;
+const devicePath = (device: EnterpriseDevice) => `${props.portal.base(props.enterprise.organization_id)}/devices/${encodeURIComponent(device.chain_id)}`;
 
 async function load() {
     const orgId = props.enterprise.organization_id;
     loadError.value = '';
     try {
-        const response = await api.get(`/license/enterprises/${encodeURIComponent(orgId)}/devices`);
+        const response = await api.get(`${props.portal.base(orgId)}/devices`);
         if (orgId !== props.enterprise.organization_id) return;
         devices.value = { summary: response.data.summary, items: response.data.items || [] };
     } catch (err: unknown) {

@@ -25,6 +25,15 @@ export interface UserInfo {
   force_password_change?: boolean;
   // 游商的委托权限（能力格名称），只在游商登录时有
   granted_cfg?: string[];
+  // The organization an enterprise admin manages, from /auth/me; absent for every other role.
+  organization?: UserOrganization;
+}
+
+export interface UserOrganization {
+  id: string;
+  name: string;
+  status: 'active' | 'disabled';
+  line_name: string;
 }
 
 export const useUserStore = defineStore('user', () => {
