@@ -1,0 +1,156 @@
+<script setup lang="ts">
+// EnterpriseDetailPane: one organization with its seat counts and actions on top and its four tabs
+// below; on phones it takes the whole page with a way back to the list.
+import { computed, type Component } from 'vue';
+import { Ban, Building2, ChevronLeft, CircleCheck, History, KeySquare, MonitorSmartphone, Pencil, ShieldUser, Trash2 } from 'lucide-vue-next';
+import ListEmptyState from '@/components/ListEmptyState.vue';
+import ListErrorState from '@/components/ListErrorState.vue';
+import ListLoadingState from '@/components/ListLoadingState.vue';
+import { Badge } from '@/components/ui/badge';
+import { Button, TooltipButton } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { pageTabsTriggerClass } from '@/layout/pageActions';
+import {
+    ENTERPRISE_STATE_CLASSES,
+    ENTERPRISE_STATE_LABELS,
+    enterpriseSeatSummary,
+    enterpriseState,
+    type Enterprise,
+    type EnterpriseTab,
+} from '@/types/enterprise';
+import { formatDateTime } from '@/utils/formatters';
+import EnterpriseAdminsTab from './EnterpriseAdminsTab.vue';
+import EnterpriseCredentialsTab from './EnterpriseCredentialsTab.vue';
+import EnterpriseDevicesTab from './EnterpriseDevicesTab.vue';
+import EnterpriseSeatLogTab from './EnterpriseSeatLogTab.vue';
+
+const TABS: Array<{ value: EnterpriseTab; label: string; icon: Component }> = [
+    { value: 'credentials', label: '共用凭据', icon: KeySquare },
+    { value: 'devices', label: '设备名单', icon: MonitorSmartphone },
+    { value: 'seats', label: '席位记录', icon: History },
+    { value: 'admins', label: '管理账号', icon: ShieldUser },
+];
+
+const props = defineProps<{
+    enterprise: Enterprise | null;
+    tab: EnterpriseTab;
+    appId: string;
+    notFound: boolean;
+    loadError: string;
+    // Phones show the pane on its own, with a way back to the list.
+    showBack: boolean;
+}>();
+
+const emit = defineEmits<{
+    'switch-tab': [tab: EnterpriseTab];
+    back: [];
+    retry: [];
+    edit: [];
+    disable: [];
+    enable: [];
+    delete: [];
+    changed: [];
+}>();
+
+const state = computed(() => props.enterprise ? enterpriseState(props.enterprise) : 'active');
+const endText = computed(() => props.enterprise?.expires_at ? `到期 ${formatDateTime(props.enterprise.expires_at, 'date')}` : '不到期');
+</script>
+
+<template>
+    <Card data-testid="enterprise-detail" class="app-content-panel flex min-h-0 flex-1 flex-col overflow-hidden shadow-none border-muted">
+        <div v-if="showBack" class="shrink-0 px-2 pt-2">
+            <Button data-testid="enterprise-detail-back" variant="ghost" size="sm" class="h-8 px-2 text-xs text-muted-foreground hover:text-foreground" @click="emit('back')">
+                <ChevronLeft class="w-4 h-4 mr-0.5" /> 企业列表
+            </Button>
+        </div>
+        <div data-testid="enterprise-detail-header" :class="['flex min-w-0 shrink-0 items-center gap-2 px-4', showBack ? 'pt-1' : 'pt-4']">
+            <template v-if="enterprise">
+                <div class="min-w-0 flex-1">
+                    <div class="flex min-w-0 items-center gap-2">
+                        <h2 data-testid="enterprise-detail-name" class="truncate text-base font-bold text-foreground">{{ enterprise.name }}</h2>
+                        <Badge data-testid="enterprise-detail-state" :class="['h-5 shrink-0 border-transparent text-[10px] shadow-none', ENTERPRISE_STATE_CLASSES[state]]">
+                            {{ ENTERPRISE_STATE_LABELS[state] }}
+                        </Badge>
+                    </div>
+                    <p data-testid="enterprise-detail-summary" class="mt-0.5 truncate text-xs text-muted-foreground">
+                        <span class="sm:hidden">{{ enterpriseSeatSummary(enterprise, true) }}</span>
+                        <span class="hidden sm:inline">{{ enterpriseSeatSummary(enterprise) }} · {{ endText }}</span>
+                    </p>
+                </div>
+                <div data-testid="enterprise-detail-actions" class="flex shrink-0 items-center gap-1 sm:gap-2">
+                    <Button data-testid="enterprise-edit" variant="outline" size="sm" class="hidden h-8 text-xs sm:inline-flex" @click="emit('edit')">
+                        <Pencil class="w-3.5 h-3.5 mr-1.5" /> 编辑
+                    </Button>
+                    <Button v-if="enterprise.status === 'active'" data-testid="enterprise-disable" variant="outline" size="sm" class="hidden h-8 text-xs sm:inline-flex" @click="emit('disable')">
+                        <Ban class="w-3.5 h-3.5 mr-1.5" /> 停用
+                    </Button>
+                    <template v-else>
+                        <Button data-testid="enterprise-enable" variant="outline" size="sm" class="hidden h-8 text-xs sm:inline-flex" @click="emit('enable')">
+                            <CircleCheck class="w-3.5 h-3.5 mr-1.5" /> 启用
+                        </Button>
+                        <Button data-testid="enterprise-delete" variant="outline" size="sm" class="hidden h-8 text-xs text-destructive hover:text-destructive sm:inline-flex" @click="emit('delete')">
+                            <Trash2 class="w-3.5 h-3.5 mr-1.5" /> 删除
+                        </Button>
+                    </template>
+                    <!-- Phones get the same actions as icon buttons. -->
+                    <TooltipButton data-testid="enterprise-mobile-edit" label="编辑" variant="ghost" size="icon" class="h-8 w-8 text-muted-foreground sm:hidden" @click="emit('edit')">
+                        <Pencil class="w-4 h-4" />
+                    </TooltipButton>
+                    <TooltipButton v-if="enterprise.status === 'active'" data-testid="enterprise-mobile-disable" label="停用" variant="ghost" size="icon" class="h-8 w-8 text-muted-foreground sm:hidden" @click="emit('disable')">
+                        <Ban class="w-4 h-4" />
+                    </TooltipButton>
+                    <template v-else>
+                        <TooltipButton data-testid="enterprise-mobile-enable" label="启用" variant="ghost" size="icon" class="h-8 w-8 text-muted-foreground sm:hidden" @click="emit('enable')">
+                            <CircleCheck class="w-4 h-4" />
+                        </TooltipButton>
+                        <TooltipButton data-testid="enterprise-mobile-delete" label="删除" variant="ghost" size="icon" class="h-8 w-8 text-destructive sm:hidden" @click="emit('delete')">
+                            <Trash2 class="w-4 h-4" />
+                        </TooltipButton>
+                    </template>
+                </div>
+            </template>
+            <div v-else class="h-10 flex-1" />
+        </div>
+
+        <div v-if="!enterprise" class="px-4 pb-4 pt-2">
+            <ListEmptyState v-if="notFound" :icon="Building2" message="企业不存在或已删除" compact>
+                <Button v-if="showBack" variant="outline" size="sm" @click="emit('back')">返回列表</Button>
+            </ListEmptyState>
+            <ListErrorState v-else-if="loadError" title="企业暂时不可用" :message="loadError" @retry="emit('retry')" />
+            <ListLoadingState v-else />
+        </div>
+
+        <Tabs v-else :model-value="tab" class="flex min-h-0 flex-1 flex-col" @update:model-value="emit('switch-tab', String($event) as EnterpriseTab)">
+            <div class="shrink-0 overflow-x-auto overflow-y-hidden px-4 pb-1 pt-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                <TabsList data-testid="enterprise-detail-tabs" class="inline-flex h-10 w-max min-w-full border p-[3px] xl:min-w-0">
+                    <TabsTrigger
+                        v-for="item in TABS"
+                        :key="item.value"
+                        :value="item.value"
+                        :data-testid="`enterprise-detail-tab-${item.value}`"
+                        :class="[pageTabsTriggerClass, 'flex-1']"
+                    >
+                        <!-- Four tabs fit a phone only without their icons. -->
+                        <component :is="item.icon" class="hidden w-4 h-4 mr-1 sm:mr-2 sm:inline" />
+                        {{ item.label }}
+                    </TabsTrigger>
+                </TabsList>
+            </div>
+            <div data-testid="enterprise-detail-body" class="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-4 pb-4 pt-2">
+                <TabsContent value="credentials" class="mt-0">
+                    <EnterpriseCredentialsTab :enterprise="enterprise" :app-id="appId" @changed="emit('changed')" />
+                </TabsContent>
+                <TabsContent value="devices" class="mt-0">
+                    <EnterpriseDevicesTab :enterprise="enterprise" @changed="emit('changed')" />
+                </TabsContent>
+                <TabsContent value="seats" class="mt-0">
+                    <EnterpriseSeatLogTab :enterprise="enterprise" />
+                </TabsContent>
+                <TabsContent value="admins" class="mt-0">
+                    <EnterpriseAdminsTab :enterprise="enterprise" />
+                </TabsContent>
+            </div>
+        </Tabs>
+    </Card>
+</template>

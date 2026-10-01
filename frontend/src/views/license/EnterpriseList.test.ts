@@ -1,11 +1,410 @@
-import { mount } from '@vue/test-utils'
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import { reactive, ref } from 'vue'
 import EnterpriseList from './EnterpriseList.vue'
+import api from '@/lib/axios'
+import { useAppStore } from '@/stores/app'
+import { useUserStore } from '@/stores/user'
+import type { Enterprise, EnterpriseDevice, SeatLogRow, SharedCredential } from '@/types/enterprise'
+
+const wideScreen = vi.hoisted(() => ({ value: true }))
+
+const route = reactive<{ path: string; query: Record<string, string> }>({
+  path: '/license/enterprises',
+  query: {}
+})
+
+const routerMocks = vi.hoisted(() => ({
+  push: vi.fn(),
+  replace: vi.fn(),
+  back: vi.fn(),
+  resolve: vi.fn(),
+  options: { history: { state: {} as Record<string, unknown> } }
+}))
+
+const toast = {
+  success: vi.fn(),
+  error: vi.fn(),
+  warning: vi.fn(),
+  info: vi.fn()
+}
+
+vi.mock('vue-router', () => ({
+  useRoute: () => route,
+  useRouter: () => routerMocks
+}))
+
+vi.mock('@/lib/axios', () => ({
+  default: {
+    get: vi.fn(),
+    post: vi.fn(),
+    put: vi.fn(),
+    delete: vi.fn()
+  }
+}))
+
+vi.mock('@/composables/useToast', () => ({
+  useToast: () => toast
+}))
+
+vi.mock('@vueuse/core', async () => {
+  const actual = await vi.importActual<typeof import('@vueuse/core')>('@vueuse/core')
+  return {
+    ...actual,
+    useClipboard: () => ({ copy: vi.fn() }),
+    useDebounceFn: (fn: () => void) => fn,
+    useMediaQuery: () => ref(wideScreen.value)
+  }
+})
+
+vi.mock('@/components/ui/dialog', () => ({
+  Dialog: {
+    name: 'Dialog',
+    props: ['open'],
+    emits: ['update:open'],
+    template: '<div v-if="open"><slot /></div>'
+  },
+  DialogClose: { template: '<button type="button"><slot /></button>' },
+  DialogContent: { template: '<div><slot /></div>' },
+  DialogHeader: { template: '<div><slot /></div>' },
+  DialogTitle: { template: '<div><slot /></div>' },
+  DialogDescription: { template: '<div><slot /></div>' },
+  DialogFooter: { template: '<div><slot /></div>' }
+}))
+
+vi.mock('@/components/ui/select', () => ({
+  Select: { template: '<div><slot /></div>' },
+  SelectContent: { template: '<div><slot /></div>' },
+  SelectItem: { template: '<button type="button"><slot /></button>' },
+  SelectTrigger: { template: '<button type="button"><slot /></button>' },
+  SelectValue: { template: '<span><slot /></span>' }
+}))
+
+const mockedApiGet = vi.mocked(api.get)
+const mockedApiPost = vi.mocked(api.post)
+const mockedApiPut = vi.mocked(api.put)
+const mockedApiDelete = vi.mocked(api.delete)
+
+function enterprise(overrides: Partial<Enterprise> = {}): Enterprise {
+  return {
+    organization_id: 'org-lab',
+    name: '星辰工作室',
+    seat_cap: 5,
+    member_mode: 'shared',
+    status: 'active',
+    expired: false,
+    expires_at: '2030-12-31T15:59:59Z',
+    seats_in_use: 2,
+    listed: 4,
+    registered: 6,
+    chain_cap: 25,
+    created_at: '2026-09-01T00:00:00Z',
+    ...overrides
+  }
+}
+
+const lab = enterprise()
+const bar = enterprise({ organization_id: 'org-bar', name: '蓝海网吧', status: 'disabled', seat_cap: 20, seats_in_use: 0, listed: 0, registered: 0, chain_cap: 100, expires_at: null })
+
+const credentials: SharedCredential[] = [
+  { end_user_id: 'eu-account-0001', mode: 'account', name: 'lab_shared', created_at: '2026-09-02T00:00:00Z', registered: 3, online: 2 },
+  { end_user_id: 'eu-card-00020002', mode: 'onecard', name: '', created_at: '2026-09-03T00:00:00Z', registered: 1, online: 0 }
+]
+
+function device(overrides: Partial<EnterpriseDevice>): EnterpriseDevice {
+  return {
+    chain_id: 'chain-1',
+    device_info: 'Front desk',
+    end_user_id: 'eu-account-0001',
+    credential_mode: 'account',
+    credential_name: 'lab_shared',
+    registered_at: '2026-09-05T02:00:00Z',
+    listed: true,
+    status: 'online',
+    ip: '203.0.113.7',
+    location: '上海',
+    last_heartbeat_at: new Date(Date.now() - 30_000).toISOString(),
+    session_expires_at: new Date(Date.now() + 300_000).toISOString(),
+    ...overrides
+  }
+}
+
+const devices: EnterpriseDevice[] = [
+  device({ chain_id: 'chain-wait', device_info: '', listed: false, status: 'offline', ip: '', location: '', last_heartbeat_at: null, session_expires_at: null }),
+  device({})
+]
+
+const seatLogs: SeatLogRow[] = [
+  { seat_log_id: 'log-1', outcome: 'pool_full', repeat: 3, occurred_at: '2026-09-05T02:00:00Z', last_at: '2026-09-05T02:01:00Z', chain_id: 'chain-1', device_info: 'Front desk', end_user_id: 'eu-account-0001', credential_mode: 'account', credential_name: 'lab_shared' },
+  { seat_log_id: 'log-2', outcome: 'granted', repeat: 1, occurred_at: '2026-09-04T02:00:00Z', last_at: '2026-09-04T02:00:00Z', chain_id: null, device_info: '', end_user_id: '', credential_mode: '', credential_name: '' }
+]
+
+function mockResponses(options: { items?: Enterprise[]; enabled?: boolean } = {}) {
+  const items = options.items ?? [lab, bar]
+  mockedApiGet.mockImplementation(async (url: string) => {
+    if (url === '/license/enterprises') return { data: { enterprise_enabled: options.enabled ?? true, items: items.map(item => ({ ...item })) } }
+    const found = items.find(item => url === `/license/enterprises/${item.organization_id}`)
+    if (found) return { data: { ...found } }
+    if (url.endsWith('/credentials')) return { data: { items: credentials.map(item => ({ ...item })) } }
+    if (url.endsWith('/devices')) return { data: { summary: { ...lab }, items: devices.map(item => ({ ...item })) } }
+    if (url.endsWith('/seat-logs')) return { data: { total: seatLogs.length, items: seatLogs.map(item => ({ ...item })) } }
+    if (url.endsWith('/admins')) return { data: { items: [{ id: 'admin-1', username: 'lab_admin', status: 'enabled', created_at: '2026-09-02T00:00:00Z', last_login_at: null }] } }
+    throw new Error(`Unexpected GET ${url}`)
+  })
+  mockedApiPost.mockResolvedValue({ data: {} })
+  mockedApiPut.mockResolvedValue({ data: {} })
+  mockedApiDelete.mockResolvedValue({ data: {} })
+}
+
+const mounted: Array<ReturnType<typeof mount>> = []
+
+async function mountPage() {
+  const wrapper = mount(EnterpriseList, { attachTo: document.body })
+  mounted.push(wrapper)
+  await flushPromises()
+  return wrapper
+}
+
+function buttonByText(wrapper: ReturnType<typeof mount>, text: string) {
+  const button = wrapper.findAll('button').filter(item => item.text().trim() === text).pop()
+  if (!button) throw new Error(`Button not found: ${text}`)
+  return button
+}
+
+async function openTab(wrapper: ReturnType<typeof mount>, tab: string) {
+  route.query = { ...route.query, tab }
+  await flushPromises()
+  expect(wrapper.find(`[data-testid="enterprise-detail-tab-${tab}"]`).exists()).toBe(true)
+}
 
 describe('EnterpriseList', () => {
-  it('tells the admin the page is still being designed', () => {
-    const wrapper = mount(EnterpriseList)
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    localStorage.clear()
+    document.body.innerHTML = '<div id="page-header-actions"></div><div id="page-footer-actions"></div>'
+    vi.clearAllMocks()
+    wideScreen.value = true
+    route.query = {}
+    routerMocks.options.history.state = {}
+    routerMocks.push.mockImplementation((to: string | { query: Record<string, string> }) => { if (typeof to !== 'string') route.query = to.query })
+    routerMocks.replace.mockImplementation(({ query }: { query: Record<string, string> }) => { route.query = query })
+    routerMocks.resolve.mockImplementation(({ query }: { query: Record<string, string> }) => ({ fullPath: `/license/enterprises?${new URLSearchParams(query)}` }))
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    useUserStore().setLogin('admin-token', { username: 'admin', role: 'admin' })
+    useAppStore().setCurrentApp('app-1')
+    mockResponses()
+  })
 
-    expect(wrapper.get('[data-testid="enterprise-designing"]').text()).toBe('正在设计中...')
+  afterEach(() => {
+    mounted.splice(0).forEach(wrapper => wrapper.unmount())
+  })
+
+  it('opens the first organization next to the list on desktops', async () => {
+    const wrapper = await mountPage()
+
+    const items = wrapper.findAll('[data-testid="enterprise-sidebar-item"]')
+    expect(items).toHaveLength(2)
+    expect(items[0]!.text()).toContain('在用 2/5')
+    expect(items[1]!.text()).toContain('不到期')
+    expect(items[1]!.get('[data-testid="enterprise-sidebar-state"]').text()).toBe('已停用')
+    expect(routerMocks.replace).toHaveBeenCalledWith({ query: { org: 'org-lab' } })
+    expect(routerMocks.push).not.toHaveBeenCalled()
+    expect(items[0]!.attributes('aria-current')).toBe('true')
+    expect(wrapper.get('[data-testid="enterprise-detail-name"]').text()).toBe('星辰工作室')
+    expect(wrapper.get('[data-testid="enterprise-detail-summary"]').text()).toContain('席位 在用 2 / 5 · 名单 4 台 · 已登记 6 / 25 台')
+    expect(document.querySelector('[data-testid="enterprise-footer-count"]')?.textContent).toContain('2')
+
+    // Another organization replaces the address and keeps the tab.
+    route.query = { org: 'org-lab', tab: 'devices' }
+    await flushPromises()
+    await wrapper.findAll('[data-testid="enterprise-sidebar-item"]')[1]!.trigger('click')
+    expect(routerMocks.replace).toHaveBeenLastCalledWith({ query: { org: 'org-bar', tab: 'devices' } })
+  })
+
+  it('shows the list first on phones and steps back to it', async () => {
+    wideScreen.value = false
+    const wrapper = await mountPage()
+
+    expect(routerMocks.replace).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-testid="enterprise-detail"]').exists()).toBe(false)
+    await wrapper.findAll('[data-testid="enterprise-sidebar-item"]')[0]!.trigger('click')
+    await flushPromises()
+    expect(routerMocks.push).toHaveBeenCalledWith({ query: { org: 'org-lab' } })
+    expect(wrapper.find('[data-testid="enterprise-sidebar-pane"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="enterprise-detail-name"]').text()).toBe('星辰工作室')
+
+    routerMocks.options.history.state = { back: '/license/enterprises?' }
+    await wrapper.get('[data-testid="enterprise-detail-back"]').trigger('click')
+    expect(routerMocks.back).toHaveBeenCalled()
+  })
+
+  it('points a line without enterprise authorization at its settings', async () => {
+    mockResponses({ items: [], enabled: false })
+    const wrapper = await mountPage()
+
+    expect(wrapper.get('[data-testid="enterprise-line-closed"]').text()).toContain('这条线还没开企业授权')
+    await wrapper.get('[data-testid="enterprise-open-line-config"]').trigger('click')
+    expect(routerMocks.push).toHaveBeenCalledWith('/apps/info')
+    expect(document.querySelector('[data-testid="enterprise-create-button"]')?.hasAttribute('disabled')).toBe(true)
+  })
+
+  it('says when there are no organizations or no matches', async () => {
+    mockResponses({ items: [] })
+    const wrapper = await mountPage()
+    expect(wrapper.get('[data-testid="enterprise-empty"]').text()).toContain('还没有企业')
+
+    await wrapper.get('[data-testid="enterprise-search-input"]').setValue('不存在')
+    await flushPromises()
+    expect(wrapper.get('[data-testid="enterprise-empty-filtered"]').text()).toContain('没有匹配的企业')
+    const lastCall = mockedApiGet.mock.calls.filter(([url]) => url === '/license/enterprises').pop()
+    expect(lastCall?.[1]).toEqual({ params: { app_id: 'app-1', keyword: '不存在' } })
+  })
+
+  it('opens an organization from the form and selects it', async () => {
+    const wrapper = await mountPage()
+    mockedApiPost.mockResolvedValueOnce({ data: { organization_id: 'org-new' } })
+
+    ;(document.querySelector('[data-testid="enterprise-create-button"]') as HTMLButtonElement).click()
+    await flushPromises()
+    await wrapper.get('[data-testid="enterprise-form-name"]').setValue(' 新企业 ')
+    await wrapper.get('[data-testid="enterprise-form-seats"]').setValue('0')
+    await wrapper.get('[data-testid="enterprise-form-submit"]').trigger('click')
+    expect(toast.warning).toHaveBeenCalledWith('席位数填 1 到 100000 的整数')
+    expect(mockedApiPost).not.toHaveBeenCalled()
+
+    await wrapper.get('[data-testid="enterprise-form-seats"]').setValue('8')
+    await wrapper.get('[data-testid="enterprise-form-expires"]').setValue('2030-06-30')
+    await wrapper.get('[data-testid="enterprise-form-submit"]').trigger('click')
+    await flushPromises()
+    expect(mockedApiPost).toHaveBeenCalledWith('/license/enterprises', { app_id: 'app-1', name: '新企业', seat_cap: 8, expires_on: '2030-06-30' })
+    expect(routerMocks.replace).toHaveBeenLastCalledWith({ query: { org: 'org-new' } })
+  })
+
+  it('edits, disables and deletes only after the name is typed back', async () => {
+    const wrapper = await mountPage()
+
+    await wrapper.get('[data-testid="enterprise-edit"]').trigger('click')
+    expect((wrapper.get('[data-testid="enterprise-form-name"]').element as HTMLInputElement).value).toBe('星辰工作室')
+    expect(wrapper.get('[data-testid="enterprise-form-hint"]').text()).toContain('调低席位不踢人')
+    await wrapper.get('[data-testid="enterprise-form-submit"]').trigger('click')
+    await flushPromises()
+    expect(mockedApiPut).toHaveBeenCalledWith('/license/enterprises/org-lab', expect.objectContaining({ name: '星辰工作室', seat_cap: 5 }))
+
+    await wrapper.get('[data-testid="enterprise-disable"]').trigger('click')
+    expect(wrapper.get('[data-testid="enterprise-disable-panel"]').text()).toContain('在线的 2 台机器当场断开')
+    await buttonByText(wrapper, '停用').trigger('click')
+    await flushPromises()
+    expect(mockedApiPost).toHaveBeenCalledWith('/license/enterprises/org-lab/disable')
+
+    route.query = { org: 'org-bar' }
+    await flushPromises()
+    expect(wrapper.find('[data-testid="enterprise-disable"]').exists()).toBe(false)
+    await wrapper.get('[data-testid="enterprise-delete"]').trigger('click')
+    const confirm = buttonByText(wrapper, '删除')
+    expect(confirm.attributes('disabled')).toBeDefined()
+    await wrapper.get('[data-testid="enterprise-delete-confirm"]').setValue('蓝海网吧')
+    mockedApiDelete.mockRejectedValueOnce({ response: { status: 409, data: { error: '还有未到期的处置，先解除或等到期后再注销' } } })
+    await buttonByText(wrapper, '删除').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-testid="enterprise-delete-refused"]').text()).toContain('未到期的处置')
+
+    await buttonByText(wrapper, '删除').trigger('click')
+    await flushPromises()
+    expect(mockedApiDelete).toHaveBeenLastCalledWith('/license/enterprises/org-bar', { data: { confirm: '蓝海网吧' } })
+    expect(toast.success).toHaveBeenCalledWith('已删除')
+  })
+
+  it('makes shared credentials and shows their secrets once', async () => {
+    const wrapper = await mountPage()
+
+    const rows = wrapper.findAll('[data-testid="enterprise-credential"]')
+    expect(rows).toHaveLength(2)
+    expect(rows[1]!.get('[data-testid="enterprise-credential-name"]').text()).toBe('共用卡号 · eu-card-')
+    expect(rows[0]!.get('[data-testid="enterprise-credential-meta"]').text()).toContain('已登记 3 台 · 在线 2 台')
+    expect(rows[1]!.find('[data-testid="enterprise-credential-reset"]').exists()).toBe(false)
+
+    mockedApiPost.mockResolvedValueOnce({ data: { end_user_id: 'eu-new', user_name: 'lab_two', password: 'Generated9Pass' } })
+    await wrapper.get('[data-testid="enterprise-credential-new-account"]').trigger('click')
+    await wrapper.get('[data-testid="enterprise-account-name"]').setValue('lab_two')
+    await wrapper.get('[data-testid="enterprise-account-submit"]').trigger('click')
+    await flushPromises()
+    expect(mockedApiPost).toHaveBeenCalledWith('/license/enterprises/org-lab/accounts', { user_name: 'lab_two' })
+    expect(wrapper.findAll('[data-testid="enterprise-secret-value"]').map(item => item.text())).toEqual(['lab_two', 'Generated9Pass'])
+    await wrapper.get('[data-testid="enterprise-secret-close"]').trigger('click')
+
+    mockedApiPost.mockResolvedValueOnce({ data: { end_user_id: 'eu-card', card_code: 'ABCD-EFGH' } })
+    await wrapper.get('[data-testid="enterprise-credential-new-card"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-testid="enterprise-secret-value"]').text()).toBe('ABCD-EFGH')
+    await wrapper.get('[data-testid="enterprise-secret-close"]').trigger('click')
+
+    // Erasing a card asks for the first eight characters of its identity.
+    await rows[1]!.get('[data-testid="enterprise-credential-erase"]').trigger('click')
+    expect(buttonByText(wrapper, '注销').attributes('disabled')).toBeDefined()
+    await wrapper.get('[data-testid="enterprise-credential-erase-confirm"]').setValue('eu-card-')
+    await buttonByText(wrapper, '注销').trigger('click')
+    await flushPromises()
+    expect(mockedApiDelete).toHaveBeenCalledWith('/license/enterprises/org-lab/credentials/eu-card-00020002', { data: { confirm: 'eu-card-' } })
+  })
+
+  it('lets waiting machines onto the list and takes them off', async () => {
+    const wrapper = await mountPage()
+    await openTab(wrapper, 'devices')
+
+    const rows = wrapper.findAll('[data-testid="enterprise-device"]')
+    expect(rows[0]!.get('[data-testid="enterprise-device-name"]').text()).toBe('未上报设备')
+    expect(rows[0]!.get('[data-testid="enterprise-device-status"]').text()).toBe('未上名单')
+    expect(rows[1]!.get('[data-testid="enterprise-device-meta"]').text()).toContain('lab_shared · 登记于')
+    expect(rows[1]!.get('[data-testid="enterprise-device-meta"]').text()).toContain('203.0.113.7 · 上海')
+
+    await rows[0]!.get('[data-testid="enterprise-device-grant"]').trigger('click')
+    await flushPromises()
+    expect(mockedApiPost).toHaveBeenCalledWith('/license/enterprises/org-lab/devices/chain-wait/grant')
+    expect(toast.success).toHaveBeenCalledWith('已加入名单')
+
+    await rows[1]!.get('[data-testid="enterprise-device-ungrant"]').trigger('click')
+    await buttonByText(wrapper, '移出').trigger('click')
+    await flushPromises()
+    expect(mockedApiPost).toHaveBeenCalledWith('/license/enterprises/org-lab/devices/chain-1/ungrant')
+
+    await rows[1]!.get('[data-testid="enterprise-device-drop"]').trigger('click')
+    await buttonByText(wrapper, '删除').trigger('click')
+    await flushPromises()
+    expect(mockedApiDelete).toHaveBeenCalledWith('/license/enterprises/org-lab/devices/chain-1')
+  })
+
+  it('shows merged refusals in the seat trail', async () => {
+    const wrapper = await mountPage()
+    await openTab(wrapper, 'seats')
+
+    const rows = wrapper.findAll('[data-testid="enterprise-seat-log"]')
+    expect(rows[0]!.get('[data-testid="enterprise-seat-log-machine"]').text()).toBe('Front desk · lab_shared')
+    expect(rows[0]!.get('[data-testid="enterprise-seat-log-meta"]').text()).toMatch(/×3 · 最后 /)
+    expect(rows[0]!.get('[data-testid="enterprise-seat-log-outcome"]').text()).toBe('席位已满')
+    expect(rows[1]!.get('[data-testid="enterprise-seat-log-machine"]').text()).toBe('已删除的设备')
+  })
+
+  it('creates and stops enterprise admin accounts', async () => {
+    const wrapper = await mountPage()
+    await openTab(wrapper, 'admins')
+
+    expect(wrapper.get('[data-testid="enterprise-admin-meta"]').text()).toContain('从未登录')
+    mockedApiPost.mockResolvedValueOnce({ data: { admin: { id: 'admin-2', username: 'lab_boss' }, password: 'Generated9Pass' } })
+    await wrapper.get('[data-testid="enterprise-admin-new"]').trigger('click')
+    await wrapper.get('[data-testid="enterprise-admin-username"]').setValue('lab boss')
+    await wrapper.get('[data-testid="enterprise-admin-submit"]').trigger('click')
+    expect(toast.warning).toHaveBeenCalledWith('用户名 2 到 32 个字符，不能有空格')
+    await wrapper.get('[data-testid="enterprise-admin-username"]').setValue('lab_boss')
+    await wrapper.get('[data-testid="enterprise-admin-submit"]').trigger('click')
+    await flushPromises()
+    expect(mockedApiPost).toHaveBeenCalledWith('/license/enterprises/org-lab/admins', { username: 'lab_boss' })
+    expect(wrapper.findAll('[data-testid="enterprise-secret-value"]').map(item => item.text())).toEqual(['lab_boss', 'Generated9Pass'])
+    await wrapper.get('[data-testid="enterprise-secret-close"]').trigger('click')
+
+    await wrapper.get('[data-testid="enterprise-admin-disable"]').trigger('click')
+    await buttonByText(wrapper, '停用').trigger('click')
+    await flushPromises()
+    expect(mockedApiPost).toHaveBeenCalledWith('/license/enterprises/org-lab/admins/admin-1/disable')
   })
 })

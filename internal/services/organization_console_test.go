@@ -156,6 +156,7 @@ func TestTheSeatTrailNamesItsMachines(t *testing.T) {
 	require.Equal(t, models.SeatGranted, rows[1].Outcome)
 	require.Equal(t, "Front desk", rows[1].DeviceInfo)
 	require.Equal(t, "lab_shared", rows[1].CredentialName)
+	require.Equal(t, shared, rows[1].EndUserID)
 	require.EqualValues(t, 2, rows[2].Repeat)
 
 	var granted models.SeatLog

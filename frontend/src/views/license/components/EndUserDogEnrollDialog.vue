@@ -20,12 +20,19 @@ import { getErrorMessage } from '@/utils/errors';
 
 const MAX_DOGS = 200;
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
     open: boolean;
     appId: string | null;
     // False when the line does not serve hardware keys yet, so the dogs cannot sign in until it does.
     lineServesDogs?: boolean;
-}>();
+    // Where the dogs go: the user list by default, an organization's shared credentials there.
+    endpoint?: string;
+    description?: string;
+}>(), {
+    lineServesDogs: undefined,
+    endpoint: '/license/users/dogs',
+    description: '每只狗建一个硬件狗用户，公钥只用来验签',
+});
 
 const emit = defineEmits<{
     'update:open': [value: boolean];
@@ -89,7 +96,7 @@ function focusFirstField(event: Event) {
 
 async function post(dogs: DogRow[]): Promise<{ created: Array<{ index: number; serial: string }>; failed: Array<{ index: number; serial: string; reason: string }> } | null> {
     try {
-        return (await api.post('/license/users/dogs', { app_id: props.appId, dogs })).data;
+        return (await api.post(props.endpoint, { app_id: props.appId, dogs })).data;
     } catch (err: unknown) {
         toast.error(getErrorMessage(err, '登记失败，请稍后再试'));
         return null;
@@ -169,7 +176,7 @@ async function submit() {
                 test-id="end-user-dog-enroll"
                 :icon="Usb"
                 title="登记硬件狗"
-                description="每只狗建一个硬件狗用户，公钥只用来验签"
+                :description="description"
                 :phone-description="lineServesDogs === false ? '这条线还没开硬件狗登录' : ''"
             />
             <div data-testid="end-user-dog-enroll-body" class="space-y-3 sm:border-y sm:border-border/60 sm:py-2">

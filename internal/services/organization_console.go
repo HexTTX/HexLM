@@ -388,6 +388,7 @@ type SeatLogView struct {
 	LastAt         *time.Time `json:"last_at"`
 	ChainID        *string    `json:"chain_id"`
 	DeviceInfo     string     `json:"device_info"`
+	EndUserID      string     `json:"end_user_id"`
 	CredentialMode string     `json:"credential_mode"`
 	CredentialName string     `json:"credential_name"`
 }
@@ -447,7 +448,8 @@ func (s *OrganizationService) SeatLogs(filter SeatLogFilter) ([]SeatLogView, int
 		if row.ChainID != nil {
 			if chain, ok := chains[*row.ChainID]; ok {
 				credential := byIdentity[chain.EndUserID]
-				view.DeviceInfo, view.CredentialMode, view.CredentialName = chain.DeviceLabel, credential.Mode, credential.Name
+				view.DeviceInfo, view.EndUserID = chain.DeviceLabel, chain.EndUserID
+				view.CredentialMode, view.CredentialName = credential.Mode, credential.Name
 			}
 		}
 		views = append(views, view)
