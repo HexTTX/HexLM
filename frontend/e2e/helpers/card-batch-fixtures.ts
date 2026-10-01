@@ -3,9 +3,10 @@ export interface CardBatchFixtureOverrides {
   id?: string
   app_id?: string
   order_no?: string
-  source?: 'shop' | 'wholesale' | 'trial_issue'
+  source?: 'shop' | 'wholesale' | 'trial_issue' | 'direct'
   kind?: 'paid' | 'trial'
-  product_name?: string
+  item_type?: string
+  item_code?: string
   grant?: { kind: 'time' | 'coin'; tier: string; minutes: number; permanent: boolean; coins: number } | null
   counts?: Partial<{ total: number; unused: number; redeemed: number; expired: number; revoked: number }>
   expires_at?: string | null
@@ -23,7 +24,8 @@ export function cardBatchFixture(overrides: CardBatchFixtureOverrides = {}) {
     order_no: 'ORD-E2E-0001',
     source: 'shop',
     kind: 'paid',
-    product_name: '月卡',
+    item_type: 'TIME',
+    item_code: 'Mont',
     grant: { kind: 'time', tier: 'Mont', minutes: 43200, permanent: false, coins: 0 },
     expires_at: '2026-12-27T00:00:00Z',
     handler_kind: '',

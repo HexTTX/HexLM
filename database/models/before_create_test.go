@@ -32,67 +32,16 @@ func TestBeforeCreateHooksInitializeIdentifiers(t *testing.T) {
 		"Changelog":          {func() (string, error) { v := Changelog{}; err := v.BeforeCreate(nil); return v.ChangelogID, err }, ""},
 		"CloudFunction":      {func() (string, error) { v := CloudFunction{}; err := v.BeforeCreate(nil); return v.ID, err }, ""},
 		"CloudStorage":       {func() (string, error) { v := CloudStorage{}; err := v.BeforeCreate(nil); return v.ID, err }, ""},
-		"BalanceLog":         {func() (string, error) { v := BalanceLog{}; err := v.BeforeCreate(nil); return v.LogID, err }, ""},
 		"MCPToken":           {func() (string, error) { v := MCPToken{}; err := v.BeforeCreate(nil); return v.TokenID, err }, ""},
-		"Order":              {func() (string, error) { v := Order{}; err := v.BeforeCreate(nil); return v.OrderID, err }, ""},
-		"OrderAuditLog":      {func() (string, error) { v := OrderAuditLog{}; err := v.BeforeCreate(nil); return v.ID, err }, ""},
-		"OrderFulfillment": {func() (string, error) {
-			v := OrderFulfillment{}
-			err := v.BeforeCreate(nil)
-			return v.FulfillmentID, err
-		}, ""},
-		"OrderFulfillmentReconciliationCase": {func() (string, error) {
-			v := OrderFulfillmentReconciliationCase{}
-			err := v.BeforeCreate(nil)
-			return v.CaseID, err
-		}, ""},
-		"OrderPaidTimeReconciliationCase": {func() (string, error) {
-			v := OrderPaidTimeReconciliationCase{}
-			err := v.BeforeCreate(nil)
-			return v.CaseID, err
-		}, ""},
-		"OutboxTask":     {func() (string, error) { v := OutboxTask{}; err := v.BeforeCreate(nil); return v.ID, err }, ""},
-		"PaymentChannel": {func() (string, error) { v := PaymentChannel{}; err := v.BeforeCreate(nil); return v.ID, err }, ""},
-		"Promotion":      {func() (string, error) { v := Promotion{}; err := v.BeforeCreate(nil); return v.ChannelID, err }, ""},
-		"PaymentChannelReconciliationCase": {func() (string, error) {
-			v := PaymentChannelReconciliationCase{}
-			err := v.BeforeCreate(nil)
-			return v.CaseID, err
-		}, ""},
-		"Product":        {func() (string, error) { v := Product{}; err := v.BeforeCreate(nil); return v.ProductID, err }, ""},
-		"PromotionUsage": {func() (string, error) { v := PromotionUsage{}; err := v.BeforeCreate(nil); return v.UsageID, err }, ""},
-		"PaymentReconciliationState": {func() (string, error) {
-			v := PaymentReconciliationState{}
-			err := v.BeforeCreate(nil)
-			return v.ID, err
-		}, ""},
-		"Refund": {func() (string, error) {
-			v := Refund{Status: RefundStatusPending, OrderID: "order-1"}
-			err := v.BeforeCreate(nil)
-			return v.RefundID, err
-		}, ""},
-		"RefundReconciliationCase": {func() (string, error) {
-			v := RefundReconciliationCase{}
-			err := v.BeforeCreate(nil)
-			return v.CaseID, err
-		}, ""},
+		"PaymentChannel":     {func() (string, error) { v := PaymentChannel{}; err := v.BeforeCreate(nil); return v.ID, err }, ""},
 		"Session": {func() (string, error) {
 			v := Session{LastHeartbeatAt: time.Unix(10, 0)}
 			err := v.BeforeCreate(nil)
 			return v.SessionID, err
 		}, ""},
-		"ShopLink": {func() (string, error) { v := ShopLink{}; err := v.BeforeCreate(nil); return v.ID, err }, ""},
-		"ShopNotificationDelivery": {func() (string, error) {
-			v := ShopNotificationDelivery{}
-			err := v.BeforeCreate(nil)
-			return v.DeliveryID, err
-		}, ""},
-		"ShopOrderAccess":    {func() (string, error) { v := ShopOrderAccess{}; err := v.BeforeCreate(nil); return v.AccessID, err }, ""},
-		"ShopOrderSession":   {func() (string, error) { v := ShopOrderSession{}; err := v.BeforeCreate(nil); return v.SessionID, err }, ""},
-		"ShopPaymentReceipt": {func() (string, error) { v := ShopPaymentReceipt{}; err := v.BeforeCreate(nil); return v.ReceiptID, err }, ""},
-		"SupplyOrder":        {func() (string, error) { v := SupplyOrder{}; err := v.BeforeCreate(nil); return v.OrderNo, err }, ""},
-		"WebhookChannel":     {func() (string, error) { v := WebhookChannel{}; err := v.BeforeCreate(nil); return v.ChannelID, err }, ""},
-		"WebhookDelivery":    {func() (string, error) { v := WebhookDelivery{}; err := v.BeforeCreate(nil); return v.DeliveryID, err }, ""},
+		"ShopLink":        {func() (string, error) { v := ShopLink{}; err := v.BeforeCreate(nil); return v.ID, err }, ""},
+		"WebhookChannel":  {func() (string, error) { v := WebhookChannel{}; err := v.BeforeCreate(nil); return v.ChannelID, err }, ""},
+		"WebhookDelivery": {func() (string, error) { v := WebhookDelivery{}; err := v.BeforeCreate(nil); return v.DeliveryID, err }, ""},
 	}
 
 	for name, tc := range tests {
@@ -112,16 +61,6 @@ func TestBeforeCreateHooksPreserveExistingValuesAndApplyDefaults(t *testing.T) {
 	app := App{AppID: "app-existing", ShopKey: func() *string { v := "shop-existing"; return &v }()}
 	if err := app.BeforeCreate(nil); err != nil || app.AppID != "app-existing" || *app.ShopKey != "shop-existing" {
 		t.Fatalf("App.BeforeCreate() changed existing values: %#v, %v", app, err)
-	}
-
-	order := Order{OrderID: "order-existing", OrderNo: "order-no", ShopContractVersion: 2, PaymentInitStatus: "ready"}
-	if err := order.BeforeCreate(nil); err != nil || order.OrderID != "order-existing" || order.OrderNo != "order-no" || order.PaymentInitStatus != "ready" {
-		t.Fatalf("Order.BeforeCreate() changed existing values: %#v, %v", order, err)
-	}
-
-	refund := Refund{RefundID: "refund-existing", MaxRetry: 9, Status: RefundStatusCancelled, OrderID: "order-2"}
-	if err := refund.BeforeCreate(nil); err != nil || refund.RefundID != "refund-existing" || refund.MaxRetry != 9 || refund.RefundOrderKey != nil {
-		t.Fatalf("Refund.BeforeCreate() changed existing values: %#v, %v", refund, err)
 	}
 
 	webhook := WebhookChannel{ChannelID: "channel-existing", Status: WebhookChannelStatusActive, MinLevel: WebhookLevelCritical, MaxRetries: 8, RetryStrategy: "linear", RetryIntervalSeconds: 12}

@@ -1,7 +1,9 @@
 package api
 
 import (
+	"maps"
 	"net/http"
+	"slices"
 	"testing"
 	"time"
 
@@ -16,18 +18,18 @@ import (
 // agent's batch and one a card the owner's shop sold.
 func seedAgentDashboardScope(t *testing.T, env *agentPortalCardsTestEnv) {
 	t.Helper()
-	require.NoError(t, env.db.AutoMigrate(&models.Order{}, &models.RedeemCode{}, &models.EndUser{}, &models.Session{}, &models.LoginLog{}))
+	require.NoError(t, env.db.AutoMigrate(&models.EndUser{}, &models.Session{}, &models.LoginLog{}))
 	now := time.Now().UTC()
 	mine, other := env.agent.AgentID, "agent-dashboard-other"
-	for _, order := range []models.Order{
-		{OrderID: "order-mine", OrderNo: "ORD-DASH-MINE", AppID: env.app.AppID, Source: models.OrderSourceTrialIssue, AgentID: &mine},
-		{OrderID: "order-other-agent", OrderNo: "ORD-DASH-OTHER", AppID: env.app.AppID, Source: models.OrderSourceTrialIssue, AgentID: &other},
-		{OrderID: "order-shop", OrderNo: "ORD-DASH-SHOP", AppID: env.app.AppID, Source: "shop"},
+	for _, purchase := range []models.Purchase{
+		{PurchaseID: "purchase-mine", AppID: env.app.AppID, SoldByAgentID: &mine},
+		{PurchaseID: "purchase-other-agent", AppID: env.app.AppID, SoldByAgentID: &other},
+		{PurchaseID: "purchase-shop", AppID: env.app.AppID, Channel: models.PurchaseChannelStore, AmountMinor: 3000},
 	} {
-		require.NoError(t, env.db.Create(&order).Error)
+		seedPurchase(t, env.db, purchase)
 	}
 	var sessions []models.Session
-	for i, pair := range [][2]string{{"order-mine", "user-mine"}, {"order-other-agent", "user-other-agent"}, {"order-shop", "user-shop"}} {
+	for i, pair := range [][2]string{{"purchase-mine", "user-mine"}, {"purchase-other-agent", "user-other-agent"}, {"purchase-shop", "user-shop"}} {
 		purchaseID, endUserID := pair[0], pair[1]
 		redeemedAt := now.Add(-time.Hour)
 		require.NoError(t, env.db.Create(&models.RedeemCode{
@@ -74,29 +76,16 @@ func TestAgentDashboardTrendsReadOnlyHisCustomersLogins(t *testing.T) {
 	require.Equal(t, []float64{1, 1, 1}, []float64{requests, users, ips})
 }
 
-func TestAgentProductFiguresExcludeOtherAgentsVolume(t *testing.T) {
-	env := setupAgentPortalOrderHandlerData(t)
-	require.NoError(t, env.db.Create(&models.Product{
-		ProductID: "product-scope", AppID: env.app.AppID, Name: "Scope", Type: models.ProductTypeTime, Price: 10,
-		Status: models.ProductStatusActive, Sold: 700,
-	}).Error)
-	for _, order := range []models.SupplyOrder{
-		{OrderNo: "SUP-SCOPE-MINE", UserID: env.agent.UserID, AgentID: env.agent.AgentID, AppID: env.app.AppID, ProductID: "product-scope", Quantity: 5, TotalPrice: 40, Status: models.SupplyOrderStatusCompleted},
-		{OrderNo: "SUP-SCOPE-OTHER", UserID: env.agent.UserID, AgentID: "agent-scope-other", AppID: env.app.AppID, ProductID: "product-scope", Quantity: 60, TotalPrice: 480, Status: models.SupplyOrderStatusCompleted},
-	} {
-		require.NoError(t, env.db.Create(&order).Error)
-	}
-	asAgent := func(c *gin.Context, _ *http.Request) { c.Set("agent", &env.agent) }
+func TestAgentDashboardStatsCountOnlyHisCustomersAndCards(t *testing.T) {
+	env := setupAgentPortalCardsTestEnv(t)
+	seedAgentDashboardScope(t, env)
 
-	response := invokeJSONHandler(t, GetAgentProductStats, http.MethodGet, "/api/v1/agent/products/stats?app_id="+env.app.AppID, nil, asAgent)
+	response := invokeJSONHandler(t, GetAgentDashboardStats, http.MethodGet, "/api/v1/agent/dashboard/stats", nil, func(c *gin.Context, _ *http.Request) { c.Set("agent", &env.agent) })
 	require.Equal(t, http.StatusOK, response.Code)
 	stats := decodeJSONBody(t, response)
-	require.Equal(t, float64(5), stats["totalSold"])
-	require.Equal(t, float64(40), stats["totalRevenue"])
-
-	response = invokeJSONHandler(t, GetAgentProducts, http.MethodGet, "/api/v1/agent/products?app_id="+env.app.AppID, nil, asAgent)
-	require.Equal(t, http.StatusOK, response.Code)
-	items := decodeJSONBody(t, response)["items"].([]any)
-	require.Len(t, items, 1)
-	require.Equal(t, float64(5), items[0].(map[string]any)["sold"])
+	require.ElementsMatch(t, []string{"name", "level", "commission_rate", "discount_rate", "user_count", "card_count", "app_count"}, slices.Collect(maps.Keys(stats)))
+	require.Equal(t, env.agent.Name, stats["name"])
+	require.EqualValues(t, 1, stats["user_count"], "only the identity who redeemed his card is his customer")
+	require.EqualValues(t, 1, stats["card_count"], "cards of another agent and of the owner's store stay out")
+	require.EqualValues(t, 1, stats["app_count"])
 }

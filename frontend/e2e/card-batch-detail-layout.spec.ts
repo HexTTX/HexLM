@@ -16,7 +16,6 @@ const filled = cardBatchFixture({
 const sparse = cardBatchFixture({
   id: 'e2e-sparse',
   order_no: 'ORD-E2E-SPARSE-0001',
-  product_name: '',
   expires_at: null,
   handler_kind: '',
   handler_name: '',
@@ -40,7 +39,7 @@ const trialBatch = cardBatchFixture({
   order_no: 'ORD-E2E-TRIAL-0001',
   source: 'trial_issue',
   kind: 'trial',
-  product_name: '试用卡 Days',
+  item_code: 'Days',
   grant: { kind: 'time', tier: 'Days', minutes: 1440, permanent: false, coins: 0 },
   handler_kind: 'operator',
   handler_name: 'E2E Admin',
@@ -146,7 +145,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
       // an empty optional field shows a dash.
       const labels = await dialog.getByTestId('card-batch-summary').locator('p.text-\\[10px\\]')
         .evaluateAll(elements => elements.map(element => element.getBoundingClientRect().toJSON() as DOMRect))
-      expect(labels.length).toBe(7)
+      expect(labels.length).toBe(6)
       const rows = new Map<number, DOMRect[]>()
       for (const label of labels) {
         const key = Math.round(label.y)
@@ -159,7 +158,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
         }
       }
       const summaryText = await dialog.getByTestId('card-batch-summary').innerText()
-      if (batch === sparse) expect(summaryText.match(/—/g)?.length).toBe(4)
+      if (batch === sparse) expect(summaryText.match(/—/g)?.length).toBe(3)
       else expect(summaryText).not.toContain('—')
 
       // Card columns line up across rows, whether or not a row has a revoke button.

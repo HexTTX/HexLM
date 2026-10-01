@@ -48,7 +48,7 @@ async function mockApi(page: Page) {
       '/api/v1/license/users': { items: [account], total: 1 },
       '/api/v1/license/users/e2e-user': profile,
       '/api/v1/license/users/e2e-user/redemptions': { items: [
-        { id: 'r1', purchase_id: 'e2e-batch', kind: 'paid', redeemed_at: '2026-09-28T08:00:00Z', order_no: 'ORD-E2E-URL-0001', product_name: '月卡', source: 'shop', grant: { kind: 'time', tier: 'Mont', minutes: 43200, permanent: false, coins: 0 } },
+        { id: 'r1', purchase_id: 'e2e-batch', kind: 'paid', redeemed_at: '2026-09-28T08:00:00Z', order_no: 'ORD-E2E-URL-0001', item_type: 'TIME', item_code: 'Mont', source: 'shop', grant: { kind: 'time', tier: 'Mont', minutes: 43200, permanent: false, coins: 0 } },
       ] },
     }
     await route.fulfill({ json: responses[path] ?? {} })

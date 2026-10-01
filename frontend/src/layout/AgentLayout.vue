@@ -64,11 +64,11 @@ const { isCompactDesktopViewport } = useAdminViewport();
 // 需要显示应用筛选器的模块
 const needsAppFilter = computed(() => {
   return route.path.startsWith('/agent-portal/users') ||
-         route.path.startsWith('/agent-portal/cards') ||
-         route.path.startsWith('/agent-portal/products') ||
-         route.path.startsWith('/agent-portal/supply') ||
-         route.path.startsWith('/agent-portal/sales');
+         route.path.startsWith('/agent-portal/cards');
 });
+
+// A paused page reads no application and puts nothing in the control row, so the row goes away.
+const routePaused = computed(() => route.meta?.paused === true);
 
 // 当进入需要应用筛选的模块时，加载应用列表
 watch(needsAppFilter, (needs) => {
@@ -329,7 +329,7 @@ onErrorCaptured((error, _instance, info) => {
                 </TabsList>
               </Tabs>
               <!-- 右侧控件区域 -->
-              <div :class="pageHeaderControlsClass">
+              <div :class="cn(pageHeaderControlsClass, routePaused && 'hidden')">
                 <!-- 应用筛选器 -->
                 <div v-if="needsAppFilter" data-app-filter-row class="flex w-full max-w-full items-center gap-2 xl:w-auto">
                   <div v-if="!appStore.loading && appStore.apps.length > 0" data-app-select-shell class="min-w-0 flex-1 xl:flex-none">

@@ -29,32 +29,13 @@ import {
 } from '@/views/system/settingsPaths';
 import { useUserStore } from '@/stores/user';
 import { useAppStore } from '@/stores/app';
-import { publicApi, restoreAuthSession } from '@/lib/axios';
+import { restoreAuthSession } from '@/lib/axios';
 import {
   clearDynamicImportRecovery,
   recoverFromDynamicImportError,
 } from '@/router/navigationRecovery';
 
-async function canEnterShop(shopKey: string | null, appId?: string | null): Promise<boolean> {
-  if (!shopKey && !appId) {
-    return false;
-  }
-
-  try {
-    await publicApi.get('/api/shop/precheck', {
-      params: shopKey ? { shop_key: shopKey } : { app_id: appId },
-    });
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 function resolveDocumentTitle(path: string): string {
-  if (path.startsWith('/shop')) {
-    return 'HexLM - 在线商城';
-  }
-
   if (path.startsWith('/agent-portal')) {
     return 'HexLM - 代理后台';
   }
@@ -91,6 +72,44 @@ const EmptyRouteView = {
 // 懒加载组件类型
 type LazyComponent = () => Promise<Component>;
 
+interface PausedPageCopy {
+  title: string;
+  description: string;
+  // Phone wording, only where the description would wrap on a 390px screen.
+  shortDescription?: string;
+}
+
+// Commerce pages taken offline while the store is rebuilt. Their menu entries stay and open a
+// paused card instead of the old page, whose endpoints no longer exist.
+const PAUSED_PAGES: Record<string, PausedPageCopy> = {
+  '/market/products': { title: '商品定价正在重做', description: '新的价目表随后上线，旧商品已下线。' },
+  '/market/orders': {
+    title: '交易订单正在重做',
+    description: '旧订单已随商城改版下线，新订单页随后台开单一起上线。',
+    shortDescription: '旧订单已下线，新订单页随后台开单上线。',
+  },
+  '/market/promotions': { title: '优惠活动正在重做', description: '优惠券与促销等新商城做好后再接上。' },
+  '/audit/sales': { title: '销售流水正在重做', description: '新流水随交易订单一起上线。' },
+  '/agent/supply': { title: '供货管理正在重做', description: '改为批发进卡：会长开批发单、登记收款后铸卡。' },
+  '/agent/audit': { title: '提卡审计正在重做', description: '并入批发进卡，随它一起上线。' },
+  '/agent/ledger': { title: '代理流水正在重做', description: '改为佣金结算，随游商分销一起上线。' },
+  '/agent-portal/products': { title: '商品目录正在重做', description: '批发价目随批发进卡一起上线。' },
+  '/agent-portal/supply': { title: '供货订单正在重做', description: '改为批发进卡，随游商分销一起上线。' },
+  '/agent-portal/sales': { title: '销售流水正在重做', description: '随游商分销一起上线。' },
+  '/agent-portal/balance': { title: '资金明细已停用', description: '余额供货已停用，批发改为线下付款。' },
+};
+
+function pausedPageLoader(copy: PausedPageCopy): LazyComponent {
+  return async () => {
+    const { default: PausedPage } = await import('@/components/PausedPage.vue');
+    return { name: 'PausedRoute', setup: () => () => h(PausedPage, { ...copy }) };
+  };
+}
+
+const pausedPageLoaders: Record<string, LazyComponent> = Object.fromEntries(
+  Object.entries(PAUSED_PAGES).map(([path, copy]) => [path, pausedPageLoader(copy)]),
+);
+
 // 路由组件映射 - 后台（懒加载）
 const componentMap: Record<string, LazyComponent> = {
   '/dashboard/overview': () => import('@/views/dashboard/DashboardOverview.vue'),
@@ -99,9 +118,6 @@ const componentMap: Record<string, LazyComponent> = {
   '/license/cards': () => import('@/views/license/CardBatchList.vue'),
   '/license/enterprises': () => import('@/views/license/EnterpriseList.vue'),
   '/license/monitor': () => import('@/views/license/SessionMonitor.vue'),
-  '/market/products': () => import('@/views/market/ProductList.vue'),
-  '/market/orders': () => import('@/views/market/OrderList.vue'),
-  '/market/promotions': () => import('@/views/market/PromotionList.vue'),
   '/cloud/config': () => import('@/views/cloud/CloudConfig.vue'),
   '/cloud/functions': () => import('@/views/cloud/CloudFunctions.vue'),
   '/cloud/push': () => import('@/views/cloud/CloudPush.vue'),
@@ -109,10 +125,6 @@ const componentMap: Record<string, LazyComponent> = {
   '/cloud/links': () => import('@/views/cloud/CloudLinks.vue'),
   '/cloud/telemetry': () => import('@/views/cloud/CloudTelemetry.vue'),
   '/agent/list': () => import('@/views/agent/AgentList.vue'),
-  '/agent/supply': () => import('@/views/agent/AgentSupply.vue'),
-  '/agent/audit': () => import('@/views/agent/AgentAudit.vue'),
-  '/agent/ledger': () => import('@/views/agent/AgentLedger.vue'),
-  '/audit/sales': () => import('@/views/audit/SalesFlow.vue'),
   '/audit/script-errors': () => import('@/views/audit/ScriptErrorLog.vue'),
   '/audit/logs': () => import('@/views/audit/OperationLog.vue'),
   '/docs/guide': () => import('@/views/docs/DocsGuide.vue'),
@@ -127,7 +139,7 @@ const componentMap: Record<string, LazyComponent> = {
 };
 
 export function getAdminRouteLoader(path: string): LazyComponent | undefined {
-  return componentMap[path];
+  return componentMap[path] ?? pausedPageLoaders[path];
 }
 
 // 路由组件映射 - 代理商（复用后台组件）
@@ -135,10 +147,6 @@ const agentComponentMap: Record<string, LazyComponent> = {
   '/agent-portal/dashboard': () => import('@/views/dashboard/DashboardOverview.vue'),
   '/agent-portal/users': () => import('@/views/license/EndUserList.vue'),
   '/agent-portal/cards': () => import('@/views/license/CardBatchList.vue'),
-  '/agent-portal/products': () => import('@/views/market/ProductList.vue'),
-  '/agent-portal/supply': () => import('@/views/agent/AgentSupply.vue'),
-  '/agent-portal/sales': () => import('@/views/audit/SalesFlow.vue'),
-  '/agent-portal/balance': () => import('@/views/audit/BalanceDetail.vue'),
   '/agent-portal/status': () => import('@/views/system/SystemStatus.vue'),
 };
 
@@ -200,13 +208,16 @@ function appendMenuRoutes(
   for (const item of items) {
     for (const sub of item.children ?? []) {
       const path = portal ? sub.path.replace(portal.prefix, '') : sub.path;
+      const pausedLoader = pausedPageLoaders[sub.path];
       appendChildRoute(parent, {
         path,
-        component: components[sub.path] ?? PlaceholderComponent,
+        component: components[sub.path] ?? pausedLoader ?? PlaceholderComponent,
         meta: {
           title: sub.title,
           ...(portal?.meta ?? {}),
           preserveQueryState: sub.preserveQueryState,
+          // Lets the layouts drop the app selector and the empty control row on a paused page.
+          paused: pausedLoader !== undefined,
         },
       });
     }
@@ -257,60 +268,6 @@ const routes: RouteRecordRaw[] = [
   { path: '/login', component: () => import('@/views/Login.vue'), meta: { public: true } },
   { path: '/install', component: () => import('@/views/Install.vue'), meta: { public: true } },
   { path: '/404', component: () => import('@/views/NotFound.vue'), meta: { public: true } },
-  {
-    path: '/shop',
-    component: () => import('@/views/Shop.vue'),
-    meta: { public: true },
-    beforeEnter: async (to) => {
-      const shopKey = typeof to.query.shop_key === 'string' ? to.query.shop_key : null;
-      const appId = typeof to.query.app_id === 'string' ? to.query.app_id : null;
-      if (await canEnterShop(shopKey, appId)) {
-        if (shopKey) return { path: `/shop/${shopKey}` };
-        return true;
-      }
-      return '/404';
-    },
-  },
-  {
-    path: '/shop/checkout',
-    component: () => import('@/views/ShopCheckout.vue'),
-    meta: { public: true },
-    beforeEnter: async (to) => {
-      const shopKey = typeof to.query.shop_key === 'string' ? to.query.shop_key : null;
-      const appId = typeof to.query.app_id === 'string' ? to.query.app_id : null;
-      if (await canEnterShop(shopKey, appId)) return true;
-      return '/404';
-    },
-  },
-  {
-    path: '/shop/query',
-    component: () => import('@/views/ShopOrderQuery.vue'),
-    meta: { public: true },
-    beforeEnter: async (to) => {
-      const shopKey = typeof to.query.shop_key === 'string' ? to.query.shop_key : null;
-      const appId = typeof to.query.app_id === 'string' ? to.query.app_id : null;
-      if (await canEnterShop(shopKey, appId)) return true;
-      return '/404';
-    },
-  },
-  { path: '/shop/result', component: () => import('@/views/ShopResult.vue'), meta: { public: true } },
-  {
-    path: '/shop/:shopKey/orders/:orderNo',
-    component: () => import('@/views/ShopResult.vue'),
-    meta: { public: true },
-  },
-  {
-    path: '/shop/:shopKey',
-    component: () => import('@/views/Shop.vue'),
-    meta: { public: true },
-    beforeEnter: async (to) => {
-      const shopKey = typeof to.params.shopKey === 'string' ? to.params.shopKey : null;
-      if (await canEnterShop(shopKey)) {
-        return true;
-      }
-      return '/404';
-    },
-  },
   rootRoute,
   agentRootRoute,
   orgRootRoute,

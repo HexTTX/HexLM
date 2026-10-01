@@ -76,8 +76,8 @@ func GetAgentTrialCardAllowance(c *gin.Context) {
 	writeTrialCardAllowance(c, appID)
 }
 
-// IssueAgentTrialCards issues trial cards credited to the agent: the order records him, so whoever
-// redeems one becomes his customer. The operation log names the agent as the operator.
+// IssueAgentTrialCards issues trial cards credited to the agent: the purchase records him, so
+// whoever redeems one becomes his customer. The operation log names the agent as the operator.
 func IssueAgentTrialCards(c *gin.Context) {
 	agent, ok := getCurrentAgent(c)
 	if !ok {
@@ -89,7 +89,7 @@ func IssueAgentTrialCards(c *gin.Context) {
 	}
 	issueTrialCards(c, services.IssueTrialCardsInput{
 		AppID: req.AppID, ItemCode: req.ItemCode, Count: req.Count, Remark: req.Remark, AgentID: agent.AgentID,
-		OperatorID: agent.AgentID, OperatorName: agent.Name, OperatorType: models.UserRoleAgent,
+		OperatorID: agent.AgentID,
 	})
 }
 

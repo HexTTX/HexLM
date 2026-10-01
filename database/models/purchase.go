@@ -1,0 +1,84 @@
+package models
+
+import "time"
+
+// Item types a purchase or a price row sells. Where an item can be sold, whether it mints cards
+// and how a refund takes it back all follow the type, never the item code.
+const (
+	ItemTypeTime      = "TIME"
+	ItemTypeCoin      = "COIN"
+	ItemTypeRebind    = "ReBind"
+	ItemTypeSeatPack  = "SeatPack"
+	ItemTypeFeatCode  = "FeatCode"
+	ItemTypeFreeze    = "Freeze"
+	ItemTypeBizAd     = "BizAd"
+	ItemTypePhysGoods = "PhysGoods"
+)
+
+// Entries a purchase is made through. The first four are also the sale entries a price row
+// lists; Issue marks the zero-amount purchase that batches issued trial cards.
+const (
+	PurchaseChannelStore     = "Store"
+	PurchaseChannelInApp     = "InApp"
+	PurchaseChannelDirect    = "Direct"
+	PurchaseChannelWholesale = "Wholesale"
+	PurchaseChannelIssue     = "Issue"
+)
+
+// Purchase states. Paid and Fulfilled are separate steps: money arriving and the grant going out
+// are two operations, and the second can fail. Refunds in flight live on the refund request, not
+// here.
+const (
+	PurchaseStatusCreated   = "Created"
+	PurchaseStatusPaid      = "Paid"
+	PurchaseStatusFulfilled = "Fulfilled"
+	PurchaseStatusClosed    = "Closed"
+	PurchaseStatusRefunded  = "Refunded"
+)
+
+// CurrencyCNY is the only currency taken for now.
+const CurrencyCNY = "CNY"
+
+// PurchaseIDPrefix starts every purchase identifier.
+const PurchaseIDPrefix = "pu"
+
+// Purchase is one order on a line: what was sold through which entry, for how much, and how far
+// it has gone. The cards a purchase mints hang off it, so it is also their batch. The item code
+// and the amount are fixed when the purchase is made; later price changes never touch it.
+type Purchase struct {
+	// "pu" and sixteen Base58 characters; the order page address carries it, so it is unguessable.
+	PurchaseID string `gorm:"primaryKey;size:18;column:purchase_id" json:"purchase_id"`
+	// Derived from PurchaseID for people to read out; may collide, so it is looked up per line.
+	DisplayCode    string  `gorm:"size:8;not null;index:idx_purchases_app_display,priority:2;column:display_code" json:"display_code"`
+	AppID          string  `gorm:"size:36;not null;index:idx_purchases_app_display,priority:1;index:idx_purchases_app_purchased,priority:1;column:app_id" json:"app_id"`
+	EndUserID      *string `gorm:"size:36;index:idx_purchases_end_user;column:end_user_id" json:"end_user_id,omitempty"`
+	OrganizationID *string `gorm:"size:36;index:idx_purchases_organization;column:organization_id" json:"organization_id,omitempty"`
+	Channel        string  `gorm:"size:16;not null;column:channel" json:"channel"`
+	ItemType       string  `gorm:"size:16;not null;column:item_type" json:"item_type"`
+	ItemCode       string  `gorm:"size:64;not null;column:item_code" json:"item_code"`
+	EditionID      *string `gorm:"size:36;column:edition_id" json:"edition_id,omitempty"`
+	// Seats of a seat order, cards of a wholesale order or of an issued batch; 0 elsewhere.
+	Quantity int64 `gorm:"not null;default:0;column:quantity" json:"quantity"`
+	// Unit: the currency's minor unit (fen for CNY), never a float.
+	AmountMinor      int64   `gorm:"not null;column:amount_minor" json:"amount_minor"`
+	Currency         string  `gorm:"size:3;not null;column:currency" json:"currency"`
+	PayChannel       string  `gorm:"size:16;not null;default:'';column:pay_channel" json:"pay_channel"`
+	MerchantConfigID *string `gorm:"size:36;column:merchant_config_id" json:"merchant_config_id,omitempty"`
+	// The payment platform's transaction number; unique, so a replayed callback cannot land twice.
+	PlatformTxnID *string `gorm:"size:64;uniqueIndex:idx_purchases_platform_txn;column:platform_txn_id" json:"platform_txn_id,omitempty"`
+	ShipRef       string  `gorm:"size:64;not null;default:'';column:ship_ref" json:"ship_ref"`
+	// The console's own note, such as what an issued batch is for; buyers never see it.
+	Note          string  `gorm:"size:255;not null;default:'';column:note" json:"note"`
+	SoldByAgentID *string `gorm:"size:36;index:idx_purchases_sold_by_agent;column:sold_by_agent_id" json:"sold_by_agent_id,omitempty"`
+	BuyerAgentID  *string `gorm:"size:36;index:idx_purchases_buyer_agent;column:buyer_agent_id" json:"buyer_agent_id,omitempty"`
+	// The console account that made the purchase; empty for store and in-app purchases.
+	CreatedBy   string     `gorm:"size:36;not null;default:'';column:created_by" json:"created_by"`
+	FulfilledAt *time.Time `gorm:"column:fulfilled_at" json:"fulfilled_at,omitempty"`
+	PurchasedAt time.Time  `gorm:"not null;index:idx_purchases_app_purchased,priority:2;index:idx_purchases_status_purchased,priority:2;column:purchased_at" json:"purchased_at"`
+	Status      string     `gorm:"size:16;not null;index:idx_purchases_status_purchased,priority:1;column:status" json:"status"`
+}
+
+// TableName returns the table of purchases.
+func (Purchase) TableName() string {
+	return "purchases"
+}

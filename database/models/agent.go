@@ -76,13 +76,6 @@ type Agent struct {
 	// 折扣率 (0-100，代表百分比)
 	DiscountRate float64 `gorm:"type:decimal(5,2);default:100;column:discount_rate" json:"discount_rate"`
 
-	// 余额
-	Balance float64 `gorm:"type:decimal(10,2);default:0;column:balance" json:"balance"`
-
-	// 统计
-	TotalSales  float64 `gorm:"type:decimal(10,2);default:0;column:total_sales" json:"total_sales"`
-	TotalOrders int     `gorm:"default:0;column:total_orders" json:"total_orders"`
-
 	// 佣金比例 (0-100)
 	CommissionRate float64 `gorm:"type:decimal(5,2);default:0;column:commission_rate" json:"commission_rate"`
 

@@ -15,6 +15,8 @@
  ******************************************************************************/
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { mount } from '@vue/test-utils'
+import type { Component } from 'vue'
 
 const mockPublicGet = vi.fn()
 const mockCheckInstalled = vi.fn()
@@ -41,10 +43,6 @@ vi.mock('@/stores/app', () => ({
   }),
 }))
 
-vi.mock('@/views/agent/AgentSupply.vue', () => ({
-  default: { name: 'AgentSupply' },
-}))
-
 vi.mock('@/layout/MainLayout.vue', () => ({
   default: { name: 'MainLayout' },
 }))
@@ -57,15 +55,7 @@ vi.mock('@/views/Login.vue', () => ({
   default: { name: 'Login' },
 }))
 
-vi.mock('@/views/market/OrderList.vue', () => ({
-  default: { name: 'OrderList' },
-}))
-
-vi.mock('@/views/Shop.vue', () => ({
-  default: { name: 'Shop' },
-}))
-
-describe('router public shop routes', () => {
+describe('router', () => {
   beforeEach(() => {
     vi.resetModules()
     mockPublicGet.mockReset()
@@ -74,7 +64,6 @@ describe('router public shop routes', () => {
     mockRestoreAuthSession.mockResolvedValue(false)
     mockUserStore.token = ''
     mockUserStore.user = null
-    mockPublicGet.mockResolvedValue({ data: { exists: true, active: true, market_enabled: true } })
     mockCheckInstalled.mockResolvedValue(true)
     window.history.pushState({}, '', '/')
   })
@@ -83,38 +72,16 @@ describe('router public shop routes', () => {
     document.body.innerHTML = ''
   })
 
-  it('prechecks shop key with public API relative path', async () => {
+  // The public shop is gone until the new store is built; its old links land on the 404 page.
+  it('sends the old public shop links to the not-found page without asking the server', async () => {
     const { default: router } = await import('./index')
 
-    await router.push('/shop/shop-key')
-    await router.isReady()
-
-    expect(mockPublicGet).toHaveBeenCalledWith('/api/shop/precheck', {
-      params: { shop_key: 'shop-key' },
-    })
-  })
-
-  it('prechecks the shop context before entering the order query page', async () => {
-    const { default: router } = await import('./index')
-
-    await router.push('/shop/query?shop_key=shop-key')
-    await router.isReady()
-
-    expect(router.currentRoute.value.path).toBe('/shop/query')
-    expect(mockPublicGet).toHaveBeenCalledWith('/api/shop/precheck', {
-      params: { shop_key: 'shop-key' },
-    })
-  })
-
-  it('allows an order result route without prechecking the current shop', async () => {
-    mockPublicGet.mockRejectedValue(new Error('shop precheck unavailable'))
-    const { default: router } = await import('./index')
-
-    await router.push('/shop/shop-key/orders/ORDER-1')
-    await router.isReady()
-
-    expect(router.currentRoute.value.path).toBe('/shop/shop-key/orders/ORDER-1')
+    for (const path of ['/shop/shop-key', '/shop/query?shop_key=shop-key', '/shop/shop-key/orders/ORDER-1']) {
+      await router.push(path)
+      expect(router.currentRoute.value.path).toBe('/404')
+    }
     expect(mockPublicGet).not.toHaveBeenCalled()
+    expect(document.title).toBe('HexLM - 管理后台')
   })
 
   it('redirects the root path to login without rendering a welcome page', async () => {
@@ -224,15 +191,43 @@ describe('router public shop routes', () => {
     expect(router.currentRoute.value.path).toBe('/agent-portal/dashboard')
   })
 
-  it('maps the agent supply route to the supply-order page', async () => {
+  it('opens the paused card with its own wording on a paused page', async () => {
+    mockUserStore.token = 'admin-token'
+    mockUserStore.user = { username: 'admin', role: 'admin' }
     const { default: router } = await import('./index')
-    const route = router.resolve('/agent-portal/supply')
-    const componentLoader = route.matched[route.matched.length - 1]?.components?.default
 
-    expect(componentLoader).toBeTypeOf('function')
-    const component = await (componentLoader as () => Promise<{ default: { name: string } }>)()
+    await router.push('/market/orders')
+    await router.isReady()
+    const route = router.currentRoute.value
+    expect(route.path).toBe('/market/orders')
+    expect(route.meta.paused).toBe(true)
+    expect(route.meta.title).toBe('交易订单')
 
-    expect(component.default.name).toBe('AgentSupply')
+    // Navigation resolved the lazy component in place; render it without the mocked layout around it.
+    const pageComponent = route.matched[route.matched.length - 1]?.components?.default as Component
+    const wrapper = mount(pageComponent)
+
+    expect(wrapper.find('[data-testid="paused-page"]').exists()).toBe(true)
+    expect(wrapper.get('[data-testid="paused-page-title"]').text()).toBe('交易订单正在重做')
+    expect(wrapper.get('[data-testid="paused-page-description"]').text()).toContain('新订单页随后台开单一起上线')
+    wrapper.unmount()
+  })
+
+  it('pauses the retired commerce pages in both portals and leaves live pages alone', async () => {
+    const { default: router, getAdminRouteLoader } = await import('./index')
+    const paused = [
+      '/market/products', '/market/orders', '/market/promotions', '/audit/sales',
+      '/agent/supply', '/agent/audit', '/agent/ledger',
+      '/agent-portal/products', '/agent-portal/supply', '/agent-portal/sales', '/agent-portal/balance',
+    ]
+
+    for (const path of paused) {
+      expect(router.resolve(path).meta.paused, path).toBe(true)
+    }
+    expect(router.resolve('/agent/list').meta.paused).toBe(false)
+    expect(router.resolve('/agent-portal/cards').meta.paused).toBe(false)
+    // Hover prefetch still finds a component for a paused tab.
+    expect(getAdminRouteLoader('/market/products')).toBeTypeOf('function')
   })
 
   // Credentials from outside services live only in 系统设置; the old pages must not survive as copies.

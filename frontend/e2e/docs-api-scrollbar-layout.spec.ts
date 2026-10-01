@@ -25,9 +25,9 @@ const docsApiFixture = {
     scope: 'client',
     endpoints: [{
       method: 'GET',
-      path: '/api/shop/products',
-      name: '获取商城商品',
-      desc: '读取商城商品',
+      path: '/api/shop/announcement/asset/:app_id/:filename',
+      name: '获取商城公告客服图片',
+      desc: '读取商城公告里的客服图片',
       auth: false,
       params: [{ name: 'app_id', type: 'string', required: true, desc: '应用标识' }],
       response: '{"code":0}',

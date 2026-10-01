@@ -2,8 +2,8 @@
   "version": 1,
   "groups": [
     {
-      "id": "public-shop",
-      "path": "groups/02-public-shop.json"
+      "id": "public-shop-announcement",
+      "path": "groups/02-public-shop-announcement.json"
     },
     {
       "id": "admin-cloud-functions",
@@ -18,32 +18,12 @@
       "path": "groups/10-admin-cloud-storage.json"
     },
     {
-      "id": "admin-products",
-      "path": "groups/11-admin-products.json"
-    },
-    {
-      "id": "admin-orders",
-      "path": "groups/12-admin-orders.json"
-    },
-    {
       "id": "admin-payment-channels",
       "path": "groups/13-admin-payment-channels.json"
     },
     {
-      "id": "admin-promotions",
-      "path": "groups/14-admin-promotions.json"
-    },
-    {
       "id": "admin-agents",
       "path": "groups/15-admin-agents.json"
-    },
-    {
-      "id": "admin-supply-orders",
-      "path": "groups/16-admin-supply-orders.json"
-    },
-    {
-      "id": "admin-agent-audit",
-      "path": "groups/17-admin-agent-audit.json"
     },
     {
       "id": "admin-sessions",
@@ -60,10 +40,6 @@
     {
       "id": "admin-system",
       "path": "groups/25-admin-system.json"
-    },
-    {
-      "id": "admin-sales",
-      "path": "groups/27-admin-sales.json"
     }
   ]
 }

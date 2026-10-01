@@ -153,7 +153,7 @@ func parseListUsersArguments(request *mcpgo.CallToolRequest, search bool) (listU
 	arguments.Field = strings.TrimSpace(arguments.Field)
 	arguments.Keyword = strings.TrimSpace(arguments.Keyword)
 	if utf8.RuneCountInString(arguments.AppID) > 36 ||
-		utf8.RuneCountInString(arguments.Keyword) > maxMCPProductKeywordRunes ||
+		utf8.RuneCountInString(arguments.Keyword) > maxMCPKeywordRunes ||
 		arguments.Page < 1 || arguments.Page > maxMCPListUsersPage ||
 		arguments.PageSize < 1 || arguments.PageSize > maxMCPListUsersPageSize ||
 		(arguments.Status != "" && !containsAppID(mcpUserStatuses, arguments.Status)) ||

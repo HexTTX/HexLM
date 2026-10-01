@@ -4,19 +4,19 @@
   "build_command": "npm run build",
   "output_dir": "frontend/dist",
   "summary": {
-    "asset_count": 65,
-    "total_bytes": 2042055,
-    "total_gzip_bytes": 649017,
+    "asset_count": 55,
+    "total_bytes": 1904342,
+    "total_gzip_bytes": 602825,
     "by_type": {
       "js": {
-        "count": 54,
-        "bytes": 1949071,
-        "gzip_bytes": 630502
+        "count": 46,
+        "bytes": 1811870,
+        "gzip_bytes": 584603
       },
       "css": {
-        "count": 9,
-        "bytes": 89523,
-        "gzip_bytes": 16661
+        "count": 7,
+        "bytes": 89011,
+        "gzip_bytes": 16368
       },
       "html": {
         "count": 1,
@@ -44,28 +44,10 @@
       "gzip_bytes": 368
     },
     {
-      "path": "assets/AgentAudit-BzG_Z8tg.js",
-      "type": "js",
-      "bytes": 12498,
-      "gzip_bytes": 4743
-    },
-    {
-      "path": "assets/AgentLedger-BB1ZW92_.js",
-      "type": "js",
-      "bytes": 10127,
-      "gzip_bytes": 4386
-    },
-    {
       "path": "assets/AgentList-DfA_quyp.js",
       "type": "js",
       "bytes": 24740,
       "gzip_bytes": 7233
-    },
-    {
-      "path": "assets/AgentSupply-vNnNZ8RW.js",
-      "type": "js",
-      "bytes": 19456,
-      "gzip_bytes": 6178
     },
     {
       "path": "assets/AppAnnouncement-BDl7RZnT.js",
@@ -90,12 +72,6 @@
       "type": "js",
       "bytes": 111947,
       "gzip_bytes": 27736
-    },
-    {
-      "path": "assets/BalanceDetail-DNQdlCku.js",
-      "type": "js",
-      "bytes": 11915,
-      "gzip_bytes": 4540
     },
     {
       "path": "assets/CardList-hxLWiaBe.js",
@@ -242,12 +218,6 @@
       "gzip_bytes": 5831
     },
     {
-      "path": "assets/OrderList-qiqR0mbQ.js",
-      "type": "js",
-      "bytes": 15430,
-      "gzip_bytes": 5676
-    },
-    {
       "path": "assets/PaymentChannel-DlT00DWX.js",
       "type": "js",
       "bytes": 15440,
@@ -270,36 +240,6 @@
       "type": "js",
       "bytes": 21854,
       "gzip_bytes": 7106
-    },
-    {
-      "path": "assets/ProductList-FrPZTOVZ.css",
-      "type": "css",
-      "bytes": 260,
-      "gzip_bytes": 147
-    },
-    {
-      "path": "assets/ProductList-K0U69eps.js",
-      "type": "js",
-      "bytes": 22171,
-      "gzip_bytes": 6887
-    },
-    {
-      "path": "assets/PromotionList-_Ap7Rkei.js",
-      "type": "js",
-      "bytes": 21221,
-      "gzip_bytes": 6454
-    },
-    {
-      "path": "assets/PromotionList-B4d7U3IY.css",
-      "type": "css",
-      "bytes": 252,
-      "gzip_bytes": 146
-    },
-    {
-      "path": "assets/SalesFlow-3BfRj21Y.js",
-      "type": "js",
-      "bytes": 24383,
-      "gzip_bytes": 7035
     },
     {
       "path": "assets/ScriptErrorLog-LqfAUNbr.js",

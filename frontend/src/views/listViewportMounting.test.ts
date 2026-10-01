@@ -22,26 +22,20 @@ type ViewportListPage = {
   path: string
   query?: string
   viewport?: 'list' | 'wide'
-  removesLegacyLedgerTable?: boolean
 }
 
 const viewportListPages: ViewportListPage[] = [
   { path: 'audit/OperationLog.vue', viewport: 'wide' },
   { path: 'audit/ScriptErrorLog.vue', viewport: 'wide' },
-  { path: 'audit/SalesFlow.vue', viewport: 'wide' },
   { path: 'cloud/CloudFunctions.vue' },
   { path: 'cloud/CloudStorage.vue' },
-  { path: 'market/ProductList.vue' },
   { path: 'market/PaymentChannel.vue' },
-  { path: 'market/OrderList.vue' },
   { path: 'agent/AgentList.vue' },
-  { path: 'agent/AgentSupply.vue' },
-  { path: 'agent/AgentLedger.vue', removesLegacyLedgerTable: true },
   { path: 'system/SystemAccountManagement.vue', query: "'(min-width: 768px)'" },
 ]
 
 describe('management list viewport mounting', () => {
-  it.each(viewportListPages)('keeps only one dedicated list tree in $path', ({ path, query, viewport = 'list', removesLegacyLedgerTable }) => {
+  it.each(viewportListPages)('keeps only one dedicated list tree in $path', ({ path, query, viewport = 'list' }) => {
     const source = readFileSync(resolve(process.cwd(), 'src/views', path), 'utf8')
 
     if (viewport === 'wide') {
@@ -54,10 +48,6 @@ describe('management list viewport mounting', () => {
       expect(source).toContain(`const { isDesktopListViewport } = useListViewport(${query ?? ''})`)
       expect(source).toMatch(/v-(?:else-)?if="[^"]*!isDesktopListViewport/)
       expect(source).toMatch(/v-(?:else-)?if="[^"]*isDesktopListViewport/)
-    }
-
-    if (removesLegacyLedgerTable) {
-      expect(source).not.toContain('<div v-if="records.length > 0 || loading || loadError" class="hidden">')
     }
   })
 })

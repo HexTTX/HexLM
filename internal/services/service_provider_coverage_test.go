@@ -44,15 +44,13 @@ func TestProviderFactoryBuildsAllServicesAgainstSharedDatabase(t *testing.T) {
 
 	services := []any{
 		provider.Session(),
-		provider.CloudManagement(), provider.AdminPayment(), provider.Reconciliation(), provider.LogManagement(),
+		provider.CloudManagement(), provider.AdminPayment(), provider.LogManagement(),
 		provider.Push(), provider.ShopAnnouncement(), provider.LinePolicy(), provider.OAuthApp(), provider.SenderConfig(),
-		provider.AdminAgent(), provider.AdminApp(), provider.AppFileCleanup(), provider.ShopFulfillment(),
-		provider.ShopCardFulfillment(), provider.ShopNotificationDelivery(),
-		provider.AdminSupplyOrder(), provider.Version(), provider.Order(),
-		provider.RefundRetry(), provider.AdminProduct(), provider.Shop(),
-		provider.AgentPortalOrder(), provider.SystemConfig(), provider.SystemWebhook(),
-		provider.AdminAccount(), provider.MCPToken(), provider.AgentPortalFinance(), provider.AgentPortal(),
-		provider.Dashboard(), provider.SecurityCenter(), provider.Auth(), provider.PaymentCallback(),
+		provider.AdminAgent(), provider.AdminApp(), provider.AppFileCleanup(),
+		provider.Purchase(), provider.RedeemCodes(), provider.CardBatchAdmin(), provider.TrialCards(),
+		provider.Version(), provider.SystemConfig(), provider.SystemWebhook(),
+		provider.AdminAccount(), provider.MCPToken(), provider.AgentPortal(),
+		provider.Dashboard(), provider.SecurityCenter(), provider.Auth(),
 		provider.ScriptError(), provider.AppOwnership(),
 		provider.SystemHealth(), provider.SystemChangelog(),
 	}

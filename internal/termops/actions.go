@@ -74,7 +74,7 @@ func (d *Dispatcher) redeem(c *call) termserver.Outcome {
 	if identity.Credential.OrganizationID != nil {
 		return reject(termv1.Status_STATUS_SHARED_CRED_LOCKED)
 	}
-	redeemed, err := services.NewOrderRedeemCodeService(d.opts.DB).WithContext(c.ctx).Redeem(services.RedeemInput{
+	redeemed, err := services.NewPurchaseRedeemCodeService(d.opts.DB).WithContext(c.ctx).Redeem(services.RedeemInput{
 		AppID: c.req.Session.AppID, Code: c.plain.GetRedeem().GetCardCode(), EndUserID: c.req.Session.EndUserID, Now: c.req.Now,
 	})
 	if cardRefused(err) {

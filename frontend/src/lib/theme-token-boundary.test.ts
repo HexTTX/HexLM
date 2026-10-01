@@ -415,10 +415,6 @@ const rewrittenPageSources = [
   'views/license/components/TrialCardIssueDialog.vue',
   'views/license/components/detailDialogClass.ts',
   'views/license/components/cardBatchPortal.ts',
-  'views/agent/components/SupplyOrderCardSummary.vue',
-  'views/agent/components/SupplyOrderCodesDialog.vue',
-  'views/agent/AgentAudit.vue',
-  'views/agent/components/CardFetchRowItem.vue',
   'composables/useQueryDialog.ts',
   'components/DialogHeaderRow.vue',
   'types/version.ts',
@@ -434,6 +430,7 @@ const rewrittenPageSources = [
   'views/license/components/SessionDisconnectDialog.vue',
   'views/license/components/SessionMonitorToolbar.vue',
   'views/license/components/SessionRowItem.vue',
+  'components/PausedPage.vue',
 ];
 
 const tailwindPalette = 'slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose';

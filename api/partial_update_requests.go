@@ -1,6 +1,6 @@
 /******************************************************************************
  *  File: api/partial_update_requests.go
- *  Description: HTTP API handlers for partial update requests, providing optionalNullableDateString and related types
+ *  Description: HTTP API handlers for partial update requests, providing the partial update request types
  *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
@@ -17,8 +17,6 @@
 package api
 
 import (
-	"bytes"
-	"encoding/json"
 	"reflect"
 	"strings"
 )
@@ -28,7 +26,6 @@ func hasPartialUpdates(updates map[string]interface{}) bool {
 }
 
 // pointerFieldUpdates maps non-nil pointer fields to their JSON field names.
-// Optional date wrappers are intentionally handled by their owning request.
 func pointerFieldUpdates(request interface{}) map[string]interface{} {
 	value := reflect.ValueOf(request)
 	if value.Kind() == reflect.Pointer {
@@ -47,26 +44,6 @@ func pointerFieldUpdates(request interface{}) map[string]interface{} {
 		}
 	}
 	return updates
-}
-
-// optionalNullableDateString distinguishes an omitted field from an explicit JSON null.
-type optionalNullableDateString struct {
-	present bool
-	value   *string
-}
-
-func (value *optionalNullableDateString) UnmarshalJSON(data []byte) error {
-	value.present = true
-	if bytes.Equal(data, []byte("null")) {
-		value.value = nil
-		return nil
-	}
-	var decoded string
-	if err := json.Unmarshal(data, &decoded); err != nil {
-		return err
-	}
-	value.value = &decoded
-	return nil
 }
 
 type cloudFunctionUpdateRequest struct {
@@ -101,46 +78,4 @@ type paymentChannelUpdateRequest struct {
 
 func (request paymentChannelUpdateRequest) updates() map[string]interface{} {
 	return pointerFieldUpdates(request)
-}
-
-type promotionUpdateRequest struct {
-	Name            *string                    `json:"name"`
-	Description     *string                    `json:"description"`
-	Banner          *string                    `json:"banner"`
-	Code            *string                    `json:"code"`
-	Type            *string                    `json:"type"`
-	DiscountType    *string                    `json:"discount_type"`
-	DiscountValue   *float64                   `json:"discount_value"`
-	GiftTime        *int                       `json:"gift_time"`
-	GiftPoints      *int                       `json:"gift_points"`
-	MinPurchase     *float64                   `json:"min_purchase"`
-	MaxUsageTotal   *int                       `json:"max_usage_total"`
-	MaxUsageUser    *int                       `json:"max_usage_user"`
-	ApplyToProducts *string                    `json:"apply_to_products"`
-	ApplyToUsers    *string                    `json:"apply_to_users"`
-	StartAt         optionalNullableDateString `json:"start_at"`
-	EndAt           optionalNullableDateString `json:"end_at"`
-	Status          *string                    `json:"status"`
-}
-
-func (request promotionUpdateRequest) updates() (map[string]interface{}, error) {
-	updates := pointerFieldUpdates(request)
-	if request.Code != nil {
-		updates["code"] = strings.TrimSpace(*request.Code)
-	}
-	for field, value := range map[string]optionalNullableDateString{"start_at": request.StartAt, "end_at": request.EndAt} {
-		if !value.present {
-			continue
-		}
-		if value.value == nil {
-			updates[field] = nil
-			continue
-		}
-		parsed, err := parsePromotionDate(*value.value)
-		if err != nil {
-			return nil, err
-		}
-		updates[field] = parsed
-	}
-	return updates, nil
 }

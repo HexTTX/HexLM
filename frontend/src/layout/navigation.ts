@@ -27,13 +27,6 @@ const mobileEmptyAppToolbarModes = new Map<string, Exclude<MobileEmptyAppToolbar
   ['/cloud/storage', 'collapse'],
   ['/cloud/links', 'collapse'],
   ['/cloud/telemetry', 'collapse'],
-  ['/market/products', 'collapse'],
-  ['/market/promotions', 'collapse'],
-  ['/market/orders', 'collapse'],
-  ['/agent/supply', 'collapse'],
-  ['/agent/audit', 'collapse'],
-  ['/agent/ledger', 'collapse'],
-  ['/audit/sales', 'collapse'],
   ['/audit/script-errors', 'collapse'],
   ['/audit/logs', 'full-width-global-action'],
   ['/docs/api', 'collapse'],
@@ -69,15 +62,13 @@ export function getActiveChildMenuPath(children: MenuChildItem[] | undefined, ro
   return matches[0]?.path ?? routePath;
 }
 
+// The paused commerce pages under 营销商城, 渠道分销 and 财务审计 read no application, so they get no selector.
 export function needsAppFilterForPath(routePath: string): boolean {
   return routePath.startsWith('/license') ||
          routePath === '/dashboard/enterprise' ||
          routePath.startsWith('/cloud') ||
-         routePath.startsWith('/market') ||
-         routePath.startsWith('/audit') ||
-         routePath === '/agent/supply' ||
-         routePath === '/agent/audit' ||
-         routePath === '/agent/ledger';
+         routePath === '/audit/script-errors' ||
+         routePath === '/audit/logs';
 }
 
 export function getMobileEmptyAppToolbarMode(routePath: string, currentAppId: string | null): MobileEmptyAppToolbarMode {

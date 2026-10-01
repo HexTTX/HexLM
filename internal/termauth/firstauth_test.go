@@ -132,7 +132,7 @@ func newHarness(t *testing.T, configure func(*harness)) *harness {
 	})
 	require.NoError(t, db.AutoMigrate(
 		&models.App{}, &models.Version{}, &models.EndUser{}, &models.Credential{}, &models.OAuthBinding{}, &models.OAuthApp{}, &models.Entitlement{},
-		&models.EnforcementRecord{}, &models.RedeemCode{}, &models.Order{}, &models.Device{}, &models.ReissueCredential{},
+		&models.EnforcementRecord{}, &models.RedeemCode{}, &models.Purchase{}, &models.Device{}, &models.ReissueCredential{},
 		&models.BootNonce{}, &models.LoginLog{}, &models.EditionBase{}, &models.Edition{}, &models.CoinSpend{}, &models.TimeSpend{},
 		&models.PushMessage{}, &models.SignupPolicy{}, &models.SenderConfig{}, &models.VerifyCode{}, &models.CodeSendLog{},
 		&models.RiskSignal{}, &models.Organization{}, &models.SeatGrant{}, &models.SeatLog{},
@@ -241,13 +241,28 @@ func (h *harness) createAccount(name string) *services.Identity {
 	return identity
 }
 
-// mintCard issues one card of kind whose order grants a month of time.
+// mintCard issues one card of kind whose purchase grants a month of time: a store sale for a paid
+// card, an issue for a trial card.
 func (h *harness) mintCard(kind string) string {
 	h.t.Helper()
-	orderID := "order-" + kind + "-" + h.now.Format("150405.000000000")
-	require.NoError(h.t, h.db.Create(&models.Order{OrderID: orderID, AppID: lineID, OrderNo: orderID, TimeValue: 30 * 24 * 60, Status: "paid"}).Error)
-	minted, err := services.NewOrderRedeemCodeService(h.db).Mint(services.MintInput{
-		AppID: lineID, PurchaseID: orderID, Kind: kind, Count: 1, ExpiresAt: h.now.Add(24 * time.Hour), Now: h.now,
+	channel := models.PurchaseChannelStore
+	if kind == models.RedeemCodeKindTrial {
+		channel = models.PurchaseChannelIssue
+	}
+	return h.mintOnPurchase(kind, models.Purchase{
+		AppID: lineID, Channel: channel, ItemType: models.ItemTypeTime, ItemCode: models.TimeTierMonth, Quantity: 1,
+	})
+}
+
+// mintOnPurchase writes the purchase as fulfilled now and mints one card of kind on it.
+func (h *harness) mintOnPurchase(kind string, purchase models.Purchase) string {
+	h.t.Helper()
+	fulfilledAt := h.now
+	purchase.Status, purchase.FulfilledAt = models.PurchaseStatusFulfilled, &fulfilledAt
+	services.PreparePurchase(&purchase, h.now)
+	require.NoError(h.t, h.db.Create(&purchase).Error)
+	minted, err := services.NewPurchaseRedeemCodeService(h.db).Mint(services.MintInput{
+		AppID: lineID, PurchaseID: purchase.PurchaseID, Kind: kind, Count: 1, ExpiresAt: h.now.Add(24 * time.Hour), Now: h.now,
 	})
 	require.NoError(h.t, err)
 	h.now = h.now.Add(time.Microsecond)
@@ -430,7 +445,7 @@ func TestFirstCardLoginOpensAnIdentityAndRedeemsTheCard(t *testing.T) {
 	require.Equal(t, identity.EndUser.EndUserID, session.EndUserID)
 	require.Equal(t, models.EndUserModeOneCard, identity.EndUser.Mode)
 	require.False(t, identity.Entitlement.TrialGrant)
-	card, err := services.NewOrderRedeemCodeService(h.db).FindCard(lineID, code)
+	card, err := services.NewPurchaseRedeemCodeService(h.db).FindCard(lineID, code)
 	require.NoError(t, err)
 	require.Equal(t, identity.EndUser.EndUserID, *card.RedeemedByEndUserID)
 
@@ -455,10 +470,10 @@ func TestUnusableCardsAnswerAuthFailed(t *testing.T) {
 	h := newHarness(t, nil)
 	alice := h.createAccount("alice")
 	redeemed := h.mintCard(models.RedeemCodeKindPaid)
-	_, err := services.NewOrderRedeemCodeService(h.db).Redeem(services.RedeemInput{AppID: lineID, Code: redeemed, EndUserID: alice.EndUser.EndUserID, Now: h.now})
+	_, err := services.NewPurchaseRedeemCodeService(h.db).Redeem(services.RedeemInput{AppID: lineID, Code: redeemed, EndUserID: alice.EndUser.EndUserID, Now: h.now})
 	require.NoError(t, err)
 	revoked := h.mintCard(models.RedeemCodeKindPaid)
-	_, err = services.NewOrderRedeemCodeService(h.db).RevokeByCode(lineID, revoked, h.now)
+	_, err = services.NewPurchaseRedeemCodeService(h.db).RevokeByCode(lineID, revoked, h.now)
 	require.NoError(t, err)
 	expired := h.mintCard(models.RedeemCodeKindPaid)
 

@@ -89,7 +89,6 @@ describe('appearance first-paint bootstrap', () => {
   })
 
   it.each([
-    ['/shop/example', 'HexLM - 在线商城'],
     ['/agent-portal/dashboard', 'HexLM - 代理后台'],
     ['/dashboard/overview', 'HexLM - 管理后台'],
   ])('sets %s document title before Vue mounts', (path, title) => {

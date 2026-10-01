@@ -50,11 +50,23 @@ describe('layout navigation state', () => {
   it('keeps the app selector on the license lists under their detail dialogs', () => {
     expect(needsAppFilterForPath('/license/cards')).toBe(true);
     expect(needsAppFilterForPath('/license/users')).toBe(true);
+    expect(needsAppFilterForPath('/audit/script-errors')).toBe(true);
+    expect(needsAppFilterForPath('/audit/logs')).toBe(true);
   });
 
-  it('shows the global app selector for agent ledger like agent audit', () => {
-    expect(needsAppFilterForPath('/agent/audit')).toBe(true);
-    expect(needsAppFilterForPath('/agent/ledger')).toBe(true);
+  it('shows no app selector on the paused commerce pages, which read no application', () => {
+    [
+      '/market/products',
+      '/market/promotions',
+      '/market/orders',
+      '/agent/supply',
+      '/agent/audit',
+      '/agent/ledger',
+      '/audit/sales',
+    ].forEach(routePath => {
+      expect(needsAppFilterForPath(routePath)).toBe(false);
+      expect(getMobileEmptyAppToolbarMode(routePath, null)).toBe('default');
+    });
   });
 
   it('collapses the user-profile mobile toolbar only when no application is selected', () => {
@@ -75,13 +87,6 @@ describe('layout navigation state', () => {
       '/cloud/push',
       '/cloud/links',
       '/cloud/telemetry',
-      '/market/orders',
-      '/market/products',
-      '/market/promotions',
-      '/agent/audit',
-      '/agent/ledger',
-      '/agent/supply',
-      '/audit/sales',
       '/audit/script-errors',
       '/docs/api',
       '/system/settings',

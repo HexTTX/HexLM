@@ -617,14 +617,14 @@ func DeleteApp(c *gin.Context) {
 	}
 
 	if err := appService.DeleteAppCascade(app); err != nil {
-		var conflict *services.AppShopDeleteConflictError
+		var conflict *services.AppDeleteConflictError
 		if errors.As(err, &conflict) {
-			kit.Logger.Warn("应用存在未结清商城义务，拒绝删除",
+			kit.Logger.Warn("应用正在被另一次删除处理，拒绝重复删除",
 				zap.String("user_id", userID),
 				zap.String("app_id", appID),
 				zap.Int64("blocker_count", conflict.Blockers.Total()))
 			c.JSON(http.StatusConflict, gin.H{
-				"error":    "应用存在未结清的商城订单或任务，请先完成处理",
+				"error":    "这条软件线正在删除，请稍后刷新再看",
 				"blockers": conflict.Blockers,
 			})
 			return

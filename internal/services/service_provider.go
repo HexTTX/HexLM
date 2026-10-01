@@ -56,11 +56,6 @@ func (p Provider) AdminPayment() *AdminPaymentService {
 	return NewAdminPaymentService(p.DB())
 }
 
-// Reconciliation creates an order reconciliation service with the provider DB.
-func (p Provider) Reconciliation() *ReconciliationService {
-	return NewReconciliationService(p.DB())
-}
-
 // LogManagement creates a log management service with the provider DB.
 func (p Provider) LogManagement() *LogManagementService {
 	return NewLogManagementService(p.DB())
@@ -100,11 +95,6 @@ func (p Provider) EndUserAdmin() *EndUserAdminService {
 // CardBatchAdmin creates the card batch reader with the provider DB.
 func (p Provider) CardBatchAdmin() *CardBatchAdminService {
 	return NewCardBatchAdminService(p.DB())
-}
-
-// CardFetch creates the card fetch record reader with the provider DB.
-func (p Provider) CardFetch() *CardFetchService {
-	return NewCardFetchService(p.DB())
 }
 
 // TrialCards creates the trial card issuer with the provider DB.
@@ -172,56 +162,19 @@ func (p Provider) AppFileCleanup() *AppFileCleanupService {
 	return NewAppFileCleanupService(p.DB())
 }
 
-func (p Provider) ShopFulfillment() *ShopFulfillmentService {
-	return NewShopFulfillmentService(p.DB())
-}
-
-func (p Provider) ShopCardFulfillment() *ShopCardFulfillmentService {
-	return NewShopCardFulfillmentService(p.DB())
-}
-
-// RedeemCodes creates a card store whose grants come from orders, with the provider DB.
+// RedeemCodes creates a card store whose grants come from purchases, with the provider DB.
 func (p Provider) RedeemCodes() *RedeemCodeService {
-	return NewOrderRedeemCodeService(p.DB())
+	return NewPurchaseRedeemCodeService(p.DB())
 }
 
-func (p Provider) ShopNotificationDelivery() *ShopNotificationDeliveryService {
-	return NewShopNotificationDeliveryService(p.DB())
-}
-
-// AdminSupplyOrder creates an admin supply order service with the provider DB.
-func (p Provider) AdminSupplyOrder() *AdminSupplyOrderService {
-	return NewAdminSupplyOrderService(p.DB())
+// Purchase creates the purchase service with the provider DB.
+func (p Provider) Purchase() *PurchaseService {
+	return NewPurchaseService(p.DB())
 }
 
 // Version creates a version service with the provider DB.
 func (p Provider) Version() *VersionService {
 	return NewVersionService(p.DB())
-}
-
-// Order creates an order service with the provider DB.
-func (p Provider) Order() *OrderService {
-	return NewOrderService(p.DB())
-}
-
-// RefundRetry creates the controlled refund workflow service.
-func (p Provider) RefundRetry() *RefundRetryService {
-	return NewRefundRetryService(p.DB())
-}
-
-// AdminProduct creates an admin product service with the provider DB.
-func (p Provider) AdminProduct() *AdminProductService {
-	return NewAdminProductService(p.DB())
-}
-
-// Shop creates a shop service with the provider DB.
-func (p Provider) Shop() *ShopService {
-	return NewShopService(p.DB())
-}
-
-// AgentPortalOrder creates an agent portal order service with the provider DB.
-func (p Provider) AgentPortalOrder() *AgentPortalOrderService {
-	return NewAgentPortalOrderService(p.DB())
 }
 
 // SystemConfig creates a system config service with the provider DB.
@@ -244,11 +197,6 @@ func (p Provider) MCPToken() *MCPTokenService {
 	return NewMCPTokenService(p.DB())
 }
 
-// AgentPortalFinance creates an agent portal finance service with the provider DB.
-func (p Provider) AgentPortalFinance() *AgentPortalFinanceService {
-	return NewAgentPortalFinanceService(p.DB())
-}
-
 // AgentPortal creates an agent portal service with the provider DB.
 func (p Provider) AgentPortal() *AgentPortalService {
 	return NewAgentPortalService(p.DB())
@@ -267,11 +215,6 @@ func (p Provider) SecurityCenter() *SecurityCenterService {
 // Auth creates an auth service with the provider DB.
 func (p Provider) Auth() *AuthService {
 	return NewAuthService(p.DB())
-}
-
-// PaymentCallback creates a payment callback service with the provider DB.
-func (p Provider) PaymentCallback() *PaymentCallbackService {
-	return NewPaymentCallbackService(p.DB())
 }
 
 // ScriptError creates a script error service with the provider DB.

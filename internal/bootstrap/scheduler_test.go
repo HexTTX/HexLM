@@ -106,9 +106,14 @@ func TestAppSchedulersIncludeTheCoreJobs(t *testing.T) {
 
 	require.True(t, names["sqlite_capacity_guardrail"])
 	require.True(t, names["database_pool_guardrail"])
-	require.True(t, names["shop_fulfillment"])
-	require.True(t, names["shop_notification_delivery"])
 	require.True(t, names["login_log_retention"])
+	require.True(t, names["health_check"])
+	require.True(t, names["wxpay_platform_cert"])
+	// The order, fulfillment, notification, refund and reconciliation jobs left with the old
+	// commerce model.
+	for _, removed := range []string{"order_timeout", "shop_fulfillment", "shop_notification_delivery", "refund_retry", "reconciliation"} {
+		require.False(t, names[removed], removed)
+	}
 }
 
 func TestAppSchedulersDoNotRegisterUnimplementedCloudFunctionTriggers(t *testing.T) {

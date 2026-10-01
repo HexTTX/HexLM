@@ -31,10 +31,11 @@ func TestIssueTrialCardsCreditsTheAgentAndSharesTheLineCap(t *testing.T) {
 	require.Equal(t, services.CardBatchSourceTrial, issued.Batch.Source)
 	require.Equal(t, services.CardBatchHandlerAgent, issued.Batch.HandlerKind)
 	require.EqualValues(t, 2, issued.Batch.Counts.Unused)
-	var order models.Order
-	require.NoError(t, db.Where("order_id = ?", issued.Batch.ID).Take(&order).Error)
-	require.NotNil(t, order.AgentID)
-	require.Equal(t, "agent-a", *order.AgentID)
+	var purchase models.Purchase
+	require.NoError(t, db.Where("purchase_id = ?", issued.Batch.ID).Take(&purchase).Error)
+	require.Equal(t, models.PurchaseChannelIssue, purchase.Channel)
+	require.NotNil(t, purchase.SoldByAgentID)
+	require.Equal(t, "agent-a", *purchase.SoldByAgentID)
 	for _, code := range issued.Codes {
 		hash, err := kit.HashCardCode(code)
 		require.NoError(t, err)

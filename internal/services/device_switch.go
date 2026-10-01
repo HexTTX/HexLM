@@ -235,7 +235,7 @@ func payRebindFromBalance(tx *gorm.DB, app *models.App, endUserID, opID string, 
 // FindRebindCard looks up a rebind card of the line that can still be spent. Anything else, a
 // card that grants time or coins included, is ErrRedeemCodeNotFound.
 func FindRebindCard(ctx context.Context, db *gorm.DB, appID, code string, now time.Time) (*models.RedeemCode, error) {
-	cards := NewOrderRedeemCodeService(db).WithContext(ctx)
+	cards := NewPurchaseRedeemCodeService(db).WithContext(ctx)
 	card, err := cards.FindCard(appID, code)
 	if err != nil {
 		return nil, err
@@ -243,19 +243,16 @@ func FindRebindCard(ctx context.Context, db *gorm.DB, appID, code string, now ti
 	if redeemableState(card, now) != nil {
 		return nil, ErrRedeemCodeNotFound
 	}
-	var order models.Order
-	if err := selectServiceDB(db).WithContext(ctx).Where("order_id = ?", card.PurchaseID).Take(&order).Error; err != nil {
+	var purchase models.Purchase
+	if err := selectServiceDB(db).WithContext(ctx).Select("purchase_id", "item_type").
+		Where("purchase_id = ?", card.PurchaseID).Take(&purchase).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, ErrRedeemCodeNotFound
 		}
 		return nil, err
 	}
-	if !isRebindSnapshot(orderSnapshot(&order)) {
+	if purchase.ItemType != models.ItemTypeRebind {
 		return nil, ErrRedeemCodeNotFound
 	}
 	return card, nil
-}
-
-func isRebindSnapshot(snapshot productSnapshot) bool {
-	return snapshot.usageType == models.CardUsageUnbind || snapshot.productType == models.ProductTypeUnbind
 }

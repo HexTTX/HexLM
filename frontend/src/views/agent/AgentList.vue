@@ -31,8 +31,8 @@ import DialogHeaderRow from '@/components/DialogHeaderRow.vue';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import {
-    Users, Plus, Edit, Trash2, Eye, MoreHorizontal, TrendingUp,
-    ShoppingCart, Crown, Medal, Award, UserCheck, UserX,
+    Users, Plus, Edit, Trash2, Eye, MoreHorizontal,
+    Crown, Medal, Award, UserCheck, UserX,
     Lightbulb, HelpCircle, ChevronLeft, ChevronRight, Phone, Mail, Calendar, Package,
     Check, RefreshCw, Loader2, KeyRound
 } from 'lucide-vue-next';
@@ -44,7 +44,7 @@ import { useAppStore } from '@/stores/app';
 import { useListViewport } from '@/composables/useListViewport';
 import { useAdminViewport } from '@/composables/useAdminViewport';
 import { useScrollbarContentAlignment } from '@/composables/useScrollbarContentAlignment';
-import { formatMoneyShort, formatDateTime } from '@/utils/formatters';
+import { formatDateTime } from '@/utils/formatters';
 import type { Agent, AgentGrant, AgentStatus } from '@/types';
 import { AGENT_GRANT_OPTIONS, agentLevelConfig, agentStatusConfig } from '@/types';
 import ModuleDisabledState from '@/components/ModuleDisabledState.vue';
@@ -222,15 +222,14 @@ const syncAgentDesktopGrid = () => {
     const levelWidth = 72;
     const discountWidth = 76;
     const commissionWidth = 76;
-    const balanceWidth = 104;
     const statusWidth = 76;
-    const primaryWidth = statusDivider - levelWidth - discountWidth - commissionWidth - balanceWidth;
+    const primaryWidth = statusDivider - levelWidth - discountWidth - commissionWidth;
     const actionsWidth = contentRect.width - statusDivider - statusWidth;
     if (primaryWidth < 180 || actionsWidth < 120) return;
 
     const roundWidth = (width: number) => Math.round(width * 100) / 100;
     agentDesktopGridStyle.value = {
-        gridTemplateColumns: `${roundWidth(primaryWidth)}px ${levelWidth}px ${discountWidth}px ${commissionWidth}px ${balanceWidth}px ${statusWidth}px ${roundWidth(actionsWidth)}px`
+        gridTemplateColumns: `${roundWidth(primaryWidth)}px ${levelWidth}px ${discountWidth}px ${commissionWidth}px ${statusWidth}px ${roundWidth(actionsWidth)}px`
     };
 };
 
@@ -287,7 +286,6 @@ const openEditDialog = (agent?: Agent) => {
             level: 'bronze',
             status: 'active',
             commission_rate: 3,
-            balance: 0,
             authorized_apps: [],
             granted_cfg: []
         };
@@ -433,8 +431,8 @@ const showHelp = () => {
         content: [
             '【代理等级】\n• 金牌: 7折拿货，15%佣金\n• 银牌: 8折拿货，10%佣金\n• 铜牌: 9折拿货，5%佣金',
             '【审核流程】\n新代理商注册后需要审核，审核通过后方可进行提卡操作。',
-            '【佣金结算】\n佣金自动累积到余额，代理商可申请提现，T+1到账。',
-            '【注意事项】\n• 停用代理商将无法登录和提卡\n• 删除代理商前请确保余额已清零'
+            '【佣金结算】\n佣金结算随游商分销一起上线，批发改为线下付款。',
+            '【注意事项】\n• 停用代理商将无法登录和提卡'
         ],
         paged: true,
         currentIndex: 0
@@ -614,27 +612,18 @@ const showHelp = () => {
                         </DropdownMenu>
                     </div>
 
-                    <div class="mb-3 grid grid-cols-1 gap-2 rounded-lg border border-border/50 bg-background/70 p-2.5 sm:grid-cols-3 sm:p-3">
+                    <div class="mb-3 grid grid-cols-1 gap-2 rounded-lg border border-border/50 bg-background/70 p-2.5 sm:grid-cols-2 sm:p-3">
                         <div class="flex items-center justify-between gap-2 sm:block sm:text-center">
                             <p class="text-[10px] text-muted-foreground sm:order-2">拿货折扣</p><p class="text-sm font-bold sm:order-1">{{ agent.discount_rate }}%</p>
                         </div>
                         <div class="flex items-center justify-between gap-2 sm:block sm:text-center">
                             <p class="text-[10px] text-muted-foreground">佣金比例</p><p class="text-sm font-bold">{{ agent.commission_rate }}%</p>
                         </div>
-                        <div class="flex items-center justify-between gap-2 sm:block sm:text-center">
-                            <p class="text-[10px] text-muted-foreground">账户余额</p><p class="text-sm font-bold text-amber-600">{{ formatMoneyShort(agent.balance || 0) }}</p>
-                        </div>
                     </div>
 
                     <div class="flex items-center justify-between text-xs text-muted-foreground">
                         <span class="flex items-center">
-                            <ShoppingCart class="w-3 h-3 mr-1" /> {{ agent.total_orders || 0 }} 单
-                        </span>
-                        <span class="flex items-center">
                             <Package class="w-3 h-3 mr-1" /> {{ agent.authorized_apps?.length || 0 }} 应用
-                        </span>
-                        <span class="flex items-center">
-                            <TrendingUp class="w-3 h-3 mr-1" /> {{ formatMoneyShort(agent.total_sales || 0) }}
                         </span>
                     </div>
                 </CardContent>
@@ -649,7 +638,7 @@ const showHelp = () => {
                             data-testid="agent-desktop-row"
                             :data-grid-template="agentDesktopGridStyle.gridTemplateColumns || ''"
                             :aria-expanded="expandedDesktopAgentId === agent.id"
-                            :class="cn('group hidden cursor-pointer items-center transition-colors hover:bg-muted/30 sm:grid sm:grid-cols-[minmax(0,1.65fr)_72px_76px_76px_104px_76px_128px] sm:py-0', agent.status === 'inactive' && 'opacity-60')"
+                            :class="cn('group hidden cursor-pointer items-center transition-colors hover:bg-muted/30 sm:grid sm:grid-cols-[minmax(0,1.65fr)_72px_76px_76px_76px_128px] sm:py-0', agent.status === 'inactive' && 'opacity-60')"
                             :style="agentDesktopGridStyle"
                             @click="toggleDesktopAgent(agent.id)"
                         >
@@ -667,7 +656,6 @@ const showHelp = () => {
                             </div>
                             <div class="min-w-0 border-l border-border/60 px-1 py-2 text-center"><p class="truncate text-sm font-semibold">{{ agent.discount_rate }}%</p><p class="text-[10px] text-muted-foreground">拿货</p></div>
                             <div class="min-w-0 border-l border-border/60 px-1 py-2 text-center"><p class="truncate text-sm font-semibold">{{ agent.commission_rate }}%</p><p class="text-[10px] text-muted-foreground">佣金</p></div>
-                            <div class="min-w-0 border-l border-border/60 px-2 py-2 text-center"><p class="truncate text-sm font-semibold tabular-nums">{{ formatMoneyShort(agent.balance || 0) }}</p><p class="text-[10px] text-muted-foreground">余额</p></div>
                             <div class="flex min-w-0 items-center justify-center border-l border-border/60 py-2"><Badge :class="cn('h-5 shrink-0 text-[10px]', agentStatusConfig[agent.status]?.bg, agentStatusConfig[agent.status]?.color)">{{ agentStatusConfig[agent.status]?.label || agent.status }}</Badge></div>
                             <div data-testid="agent-desktop-actions" class="flex min-w-0 items-center justify-end gap-1 border-l border-border px-2 py-2" @click.stop>
                                 <TooltipButton data-testid="agent-desktop-detail-button" label="详情" variant="ghost" size="icon" class="h-8 w-8" @click="viewDetail(agent)"><Eye class="h-3.5 w-3.5" /></TooltipButton>
@@ -680,14 +668,9 @@ const showHelp = () => {
                                     </DropdownMenuContent>
                                 </DropdownMenu>
                             </div>
-                            <div v-if="expandedDesktopAgentId === agent.id" data-testid="agent-desktop-details" class="col-span-full hidden border-t border-border/60 bg-muted/10 py-2 text-xs text-muted-foreground sm:grid sm:grid-cols-[minmax(0,1.65fr)_72px_76px_76px_104px_76px_128px]" :style="agentDesktopGridStyle">
+                            <div v-if="expandedDesktopAgentId === agent.id" data-testid="agent-desktop-details" class="col-span-full hidden border-t border-border/60 bg-muted/10 py-2 text-xs text-muted-foreground sm:grid sm:grid-cols-[minmax(0,1.65fr)_72px_76px_76px_76px_128px]" :style="agentDesktopGridStyle">
                                 <p class="min-w-0 truncate px-3"><span class="mr-1 text-muted-foreground/70">账号</span>{{ agent.username || '-' }}</p>
                                 <p class="min-w-0 truncate px-1 text-center"><span class="mr-1 text-muted-foreground/70">应用</span>{{ agent.authorized_apps?.length || 0 }}</p>
-                                <p class="min-w-0 truncate px-1 text-center"><span class="mr-1 text-muted-foreground/70">订单</span>{{ agent.total_orders || 0 }}</p>
-                                <div aria-hidden="true" />
-                                <p class="min-w-0 truncate px-2 text-center"><span class="mr-1 text-muted-foreground/70">销售</span>{{ formatMoneyShort(agent.total_sales || 0) }}</p>
-                                <div aria-hidden="true" />
-                                <div aria-hidden="true" />
                             </div>
                         </div>
                     </div>
@@ -869,7 +852,7 @@ const showHelp = () => {
                     </span>
                 </div>
                 <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-11">
-                    <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                    <div class="grid grid-cols-2 gap-3">
                         <div class="rounded-lg border border-border/50 bg-background/70 p-3 text-center">
                             <p class="text-xl font-bold">{{ viewingAgent.discount_rate }}%</p>
                             <p class="text-[10px] text-muted-foreground">拿货折扣</p>
@@ -877,20 +860,6 @@ const showHelp = () => {
                         <div class="rounded-lg border border-border/50 bg-background/70 p-3 text-center">
                             <p class="text-xl font-bold">{{ viewingAgent.commission_rate }}%</p>
                             <p class="text-[10px] text-muted-foreground">佣金比例</p>
-                        </div>
-                        <div class="rounded-lg border border-amber-500/20 bg-amber-500/10 p-3 text-center">
-                            <p class="text-xl font-bold text-amber-600">{{ formatMoneyShort(viewingAgent.balance || 0) }}</p>
-                            <p class="text-[10px] text-muted-foreground">账户余额</p>
-                        </div>
-                        <div class="rounded-lg border border-green-500/20 bg-green-500/10 p-3 text-center">
-                            <p class="text-xl font-bold text-green-600">{{ viewingAgent.total_orders || 0 }}</p>
-                            <p class="text-[10px] text-muted-foreground">订单数</p>
-                        </div>
-                    </div>
-                    <div class="mt-3 rounded-lg border border-blue-500/20 bg-blue-500/10 p-4">
-                        <div class="flex items-center justify-between">
-                            <span class="text-sm text-muted-foreground">累计销售额</span>
-                            <span class="text-2xl font-bold text-blue-600">{{ formatMoneyShort(viewingAgent.total_sales || 0) }}</span>
                         </div>
                     </div>
                     <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-cyan-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-cyan-600 dark:text-cyan-400">
@@ -947,9 +916,6 @@ const showHelp = () => {
                         <div class="grid grid-cols-2 gap-x-6 gap-y-3">
                             <div class="flex min-w-0 items-baseline justify-between gap-2"><span class="shrink-0 text-xs text-muted-foreground">拿货折扣</span><span class="truncate tabular-nums">{{ viewingAgent.discount_rate }}%</span></div>
                             <div class="flex min-w-0 items-baseline justify-between gap-2"><span class="shrink-0 text-xs text-muted-foreground">佣金比例</span><span class="truncate tabular-nums">{{ viewingAgent.commission_rate }}%</span></div>
-                            <div class="flex min-w-0 items-baseline justify-between gap-2"><span class="shrink-0 text-xs text-muted-foreground">账户余额</span><span class="truncate tabular-nums">{{ formatMoneyShort(viewingAgent.balance || 0) }}</span></div>
-                            <div class="flex min-w-0 items-baseline justify-between gap-2"><span class="shrink-0 text-xs text-muted-foreground">订单数量</span><span class="truncate tabular-nums">{{ viewingAgent.total_orders || 0 }}</span></div>
-                            <div class="col-span-2 flex min-w-0 items-baseline justify-between gap-2"><span class="shrink-0 text-xs text-muted-foreground">累计销售</span><span class="truncate tabular-nums">{{ formatMoneyShort(viewingAgent.total_sales || 0) }}</span></div>
                         </div>
                     </div>
                 </div>

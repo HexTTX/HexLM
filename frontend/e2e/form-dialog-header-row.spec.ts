@@ -6,8 +6,8 @@ import { endUserFixture } from './helpers/end-user-fixtures'
 // Form dialogs share one header row (icon + title | description + close), 32px desktop controls
 // (36px on phones) and 8px around every body divider. They open on their first field and Tab reaches
 // the header close button last. These specs lock that in for a representative set of dialogs: the
-// cloud function reference, a grid body with dividers inside a wrapper, a description kept on phones,
-// a footer divider, and the license form dialogs.
+// cloud function reference, a grid body with dividers inside a wrapper, a footer divider, and the
+// license form dialogs, where the dog swap dialog keeps a short description on phones.
 
 const DESKTOP = { width: 1440, height: 900 }
 const PHONE = { width: 390, height: 844 }
@@ -18,12 +18,6 @@ const account = {
   last_login_at: '2026-08-20T08:00:00Z', last_changed_at: '2026-08-20T08:00:00Z', two_factor_enabled: true,
   password_state: '正常', failed_login_count: 0, locked_reason: '无', last_success_login: '2026-08-20 08:00',
   last_failed_login: '无', note: '',
-}
-
-const manualReviewOrder = {
-  id: 'supply-1', order_no: 'SUP-20260901-0001', app_id: 'app-e2e', agent_id: 'agent-1', agent_name: '华东代理',
-  product_name: '月卡', product_type: 'time', snapshot_status: 'manual_review', quantity: 10, unit_price: 9.9,
-  total_price: 99, status: 'pending', batch_id: null, counts: null, created_at: '2026-09-01T08:00:00Z', completed_at: null,
 }
 
 async function mockApi(page: Page) {
@@ -37,7 +31,6 @@ async function mockApi(page: Page) {
         app_id: 'app-e2e', name: 'E2E App', status: 'active', agent_enabled: true, cloud_enabled: true,
         market_enabled: true, promotion_enabled: true, login_mode: 'account,card',
       },
-      '/api/v1/agents/supply': { total: 1, items: [manualReviewOrder] },
       '/api/v1/system/accounts': { total: 1, items: [account] },
       '/api/v1/system/accounts/e2e-root': account,
       '/api/v1/system/accounts/e2e-root/mcp-tokens': { total: 0, items: [] },
@@ -164,35 +157,6 @@ test.describe('MCP token create dialog (grid body with dividers)', () => {
 
     await expectHeaderRow(dialog, 'account-mcp-token-form', { phone: true, bodyEdge: dialog.getByTestId('account-mcp-token-name') })
     await expectControlRow([dialog.getByTestId('account-mcp-token-name')], 36)
-    await expectNoWrappedText(dialog)
-  })
-})
-
-test.describe('supply snapshot repair dialog (description kept on phones)', () => {
-  test('desktop shows the full description on the title row', async ({ page }) => {
-    await page.setViewportSize(DESKTOP)
-    await page.goto('/agent/supply')
-    const dialog = await openDialog(page, () => page.getByRole('button', { name: '修复快照' }).click())
-
-    await expectHeaderRow(dialog, 'agent-supply-snapshot-repair', { bodyEdge: dialog.locator('#agent-supply-snapshot-product-trigger') })
-    await expect(dialog.getByTestId('agent-supply-snapshot-repair-description')).toHaveText(/为该供货单重新冻结制卡快照/)
-    await expectControlRow([dialog.locator('#agent-supply-snapshot-product-trigger')], 32)
-  })
-
-  test('phones keep title and close on one row and the short description under the title', async ({ page }) => {
-    await page.setViewportSize(PHONE)
-    await page.goto('/agent/supply')
-    const dialog = await openDialog(page, () => page.getByRole('button', { name: '修复', exact: true }).click())
-
-    await expectHeaderRow(dialog, 'agent-supply-snapshot-repair', { phone: true, bodyEdge: dialog.locator('#agent-supply-snapshot-product-trigger') })
-    const title = await dialog.getByTestId('agent-supply-snapshot-repair-title').boundingBox()
-    const description = dialog.getByTestId('agent-supply-snapshot-repair-description')
-    await expect(description).toBeVisible()
-    await expect(description).toContainText('选择在售商品，重新冻结制卡快照')
-    const descriptionBox = await description.boundingBox()
-    expect(descriptionBox!.y).toBeGreaterThanOrEqual(title!.y + title!.height)
-    expect(Math.abs(descriptionBox!.x - title!.x)).toBeLessThanOrEqual(0.5)
-    await expectControlRow([dialog.locator('#agent-supply-snapshot-product-trigger')], 36)
     await expectNoWrappedText(dialog)
   })
 })

@@ -15,22 +15,21 @@ import (
 type agentScopeFixture struct {
 	trial, wholesale, otherAgent, store, nobody, mixed, secondLine string
 	trialCard, storeCard, otherAgentCard, mixedTrialCard           string
+	// trialPurchase is the trial batch agent-a issued on line-1.
+	trialPurchase models.Purchase
 }
 
 // seedAgentScope builds one batch per source: a trial batch agent-a issued, a wholesale batch he
-// bought, a trial batch of agent-b, a shop order of the owner's store (no agent), and a trial batch
-// of agent-a on line-2. Each identity redeems cards from the batches its name says.
+// bought, a trial batch of agent-b, a store purchase of the owner's store (no agent), and a trial
+// batch of agent-a on line-2. Each identity redeems cards from the batches its name says.
 func seedAgentScope(t *testing.T, db *gorm.DB) agentScopeFixture {
 	t.Helper()
 	agentA, agentB := "agent-a", "agent-b"
-	orders := []models.Order{
-		{OrderID: "trial-a", OrderNo: "TRIAL-A", AppID: "line-1", Source: models.OrderSourceTrialIssue, AgentID: &agentA, ProductType: models.ProductTypeTime, TimeValue: 1440},
-		{OrderID: "wholesale-a", OrderNo: "WHOLESALE-A", AppID: "line-1", Source: models.OrderSourceWholesale, AgentID: &agentA, ProductType: models.ProductTypeTime, TimeValue: 43200},
-		{OrderID: "trial-b", OrderNo: "TRIAL-B", AppID: "line-1", Source: models.OrderSourceTrialIssue, AgentID: &agentB, ProductType: models.ProductTypeTime, TimeValue: 1440},
-		{OrderID: "store", OrderNo: "STORE", AppID: "line-1", Source: "shop", ProductType: models.ProductTypeTime, TimeValue: 43200},
-		{OrderID: "trial-a-line-2", OrderNo: "TRIAL-A-2", AppID: "line-2", Source: models.OrderSourceTrialIssue, AgentID: &agentA, ProductType: models.ProductTypeTime, TimeValue: 1440},
-	}
-	require.NoError(t, db.Create(&orders).Error)
+	trialA := createTestPurchase(t, db, models.Purchase{AppID: "line-1", Channel: models.PurchaseChannelIssue, ItemCode: models.TimeTierDays, SoldByAgentID: &agentA, CreatedBy: "agent-a-account"})
+	wholesaleA := createTestPurchase(t, db, models.Purchase{AppID: "line-1", Channel: models.PurchaseChannelWholesale, AmountMinor: 3000, BuyerAgentID: &agentA}).PurchaseID
+	trialB := createTestPurchase(t, db, models.Purchase{AppID: "line-1", Channel: models.PurchaseChannelIssue, ItemCode: models.TimeTierDays, SoldByAgentID: &agentB}).PurchaseID
+	store := createTestPurchase(t, db, models.Purchase{AppID: "line-1", Channel: models.PurchaseChannelStore, AmountMinor: 2990}).PurchaseID
+	trialALine2 := createTestPurchase(t, db, models.Purchase{AppID: "line-2", Channel: models.PurchaseChannelIssue, ItemCode: models.TimeTierDays, SoldByAgentID: &agentA}).PurchaseID
 
 	account := func(appID, name string) string {
 		return endUserFixture(t, db, CreateEndUserInput{AppID: appID, Mode: models.EndUserModeAccount, UserName: name, Password: "Correct-Horse-9"}, nil)
@@ -41,6 +40,7 @@ func seedAgentScope(t *testing.T, db *gorm.DB) agentScopeFixture {
 		secondLine: account("line-2", "second"),
 		trialCard:  testCardCode(t, "scope-trial"), storeCard: testCardCode(t, "scope-store"),
 		otherAgentCard: testCardCode(t, "scope-other"), mixedTrialCard: testCardCode(t, "scope-mixed"),
+		trialPurchase: trialA,
 	}
 	redeem := func(id, purchaseID, appID, code, endUserID string, at time.Time) {
 		t.Helper()
@@ -52,13 +52,13 @@ func seedAgentScope(t *testing.T, db *gorm.DB) agentScopeFixture {
 		}).Error)
 	}
 	now := identityTestNow
-	redeem("card-trial", "trial-a", "line-1", f.trialCard, f.trial, now)
-	redeem("card-wholesale", "wholesale-a", "line-1", testCardCode(t, "scope-wholesale"), f.wholesale, now)
-	redeem("card-other", "trial-b", "line-1", f.otherAgentCard, f.otherAgent, now)
-	redeem("card-store", "store", "line-1", f.storeCard, f.store, now)
-	redeem("card-mixed-store", "store", "line-1", testCardCode(t, "scope-mixed-store"), f.mixed, now.Add(-time.Minute))
-	redeem("card-mixed-trial", "trial-a", "line-1", f.mixedTrialCard, f.mixed, now)
-	redeem("card-second-line", "trial-a-line-2", "line-2", testCardCode(t, "scope-second"), f.secondLine, now)
+	redeem("card-trial", trialA.PurchaseID, "line-1", f.trialCard, f.trial, now)
+	redeem("card-wholesale", wholesaleA, "line-1", testCardCode(t, "scope-wholesale"), f.wholesale, now)
+	redeem("card-other", trialB, "line-1", f.otherAgentCard, f.otherAgent, now)
+	redeem("card-store", store, "line-1", f.storeCard, f.store, now)
+	redeem("card-mixed-store", store, "line-1", testCardCode(t, "scope-mixed-store"), f.mixed, now.Add(-time.Minute))
+	redeem("card-mixed-trial", trialA.PurchaseID, "line-1", f.mixedTrialCard, f.mixed, now)
+	redeem("card-second-line", trialALine2, "line-2", testCardCode(t, "scope-second"), f.secondLine, now)
 	return f
 }
 
@@ -122,14 +122,14 @@ func TestAgentScopeCardSearchFindsOnecardCustomersByTheirLoginCard(t *testing.T)
 	db := setupEndUserAdminTestDB(t)
 	service := NewEndUserAdminService(db)
 	agentID := "agent-a"
-	require.NoError(t, db.Create(&models.Order{OrderID: "trial-a", OrderNo: "TRIAL-A", AppID: "line-1", Source: models.OrderSourceTrialIssue, AgentID: &agentID}).Error)
+	trialA := createTestPurchase(t, db, models.Purchase{AppID: "line-1", Channel: models.PurchaseChannelIssue, ItemCode: models.TimeTierDays, SoldByAgentID: &agentID}).PurchaseID
 	code := testCardCode(t, "scope-onecard")
 	onecard := endUserFixture(t, db, CreateEndUserInput{Mode: models.EndUserModeOneCard, CardCode: code}, nil)
 	hash, err := kit.HashCardCode(code)
 	require.NoError(t, err)
 	// The login card is his card but nobody redeemed it: the credential alone matches.
 	require.NoError(t, db.Create(&models.RedeemCode{
-		RedeemCodeID: "card-onecard", PurchaseID: "trial-a", AppID: "line-1", CodeHash: hash, Kind: models.RedeemCodeKindTrial,
+		RedeemCodeID: "card-onecard", PurchaseID: trialA, AppID: "line-1", CodeHash: hash, Kind: models.RedeemCodeKindTrial,
 		CreatedAt: identityTestNow, ExpiresAt: identityTestNow.Add(time.Hour),
 	}).Error)
 	// Both identities are his customers through a redemption; only the first signs in with his card.
@@ -138,7 +138,7 @@ func TestAgentScopeCardSearchFindsOnecardCustomersByTheirLoginCard(t *testing.T)
 	for id, redeemer := range map[string]string{"card-onecard-redeemed": onecard, "card-other-redeemed": otherID} {
 		redeemer := redeemer
 		require.NoError(t, db.Create(&models.RedeemCode{
-			RedeemCodeID: id, PurchaseID: "trial-a", AppID: "line-1", CodeHash: "unrelated-" + id, Kind: models.RedeemCodeKindTrial,
+			RedeemCodeID: id, PurchaseID: trialA, AppID: "line-1", CodeHash: "unrelated-" + id, Kind: models.RedeemCodeKindTrial,
 			CreatedAt: identityTestNow, ExpiresAt: identityTestNow.Add(time.Hour), RedeemedByEndUserID: &redeemer, RedeemedAt: &identityTestNow,
 		}).Error)
 	}
@@ -187,9 +187,12 @@ func TestAgentRedemptionsLeaveOutOtherBatches(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, agent, 1)
 	require.Equal(t, "card-mixed-trial", agent[0].RedeemCodeID)
-	require.Equal(t, "TRIAL-A", agent[0].OrderNo)
-	require.Equal(t, models.OrderSourceTrialIssue, agent[0].Source)
-	require.NotNil(t, agent[0].Grant)
+	require.Equal(t, f.trialPurchase.PurchaseID, agent[0].PurchaseID)
+	require.Equal(t, f.trialPurchase.DisplayCode, agent[0].OrderNo)
+	require.Equal(t, CardBatchSourceTrial, agent[0].Source)
+	require.Equal(t, models.ItemTypeTime, agent[0].ItemType)
+	require.Equal(t, models.TimeTierDays, agent[0].ItemCode)
+	require.Equal(t, &CardBatchGrant{Kind: GrantTime, Tier: models.TimeTierDays, Minutes: 24 * 60}, agent[0].Grant)
 
 	none, err := service.AgentRedemptions("agent-b", "line-1", f.mixed)
 	require.NoError(t, err)

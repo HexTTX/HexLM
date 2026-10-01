@@ -242,8 +242,8 @@ func runDemoSeed() {
 	if err != nil {
 		log.Fatalf("生成示例数据失败: %v", err)
 	}
-	log.Printf("示例数据已生成（归属 %s）：软件线 %d 条、商品 %d 个、版本 %d 个、身份 %d 个、卡批次 %d 个、商城订单 %d 张",
-		summary.Owner, summary.Lines, summary.Products, summary.Versions, summary.Identities, summary.CardBatches, summary.ShopOrders)
+	log.Printf("示例数据已生成（归属 %s）：软件线 %d 条、版本 %d 个、身份 %d 个、卡批次 %d 个、购买记录 %d 条",
+		summary.Owner, summary.Lines, summary.Versions, summary.Identities, summary.CardBatches, summary.Purchases)
 	if summary.AgentPasswordGenerated {
 		log.Printf("游商 %s 的口令是随机生成的，需要登录时在后台重置", devseed.DemoAgentUsername)
 	}
@@ -311,9 +311,6 @@ func initializeInstalledRuntime(pressureConfig pressuretest.Config, runtimeFailu
 	})
 	if err := bootstrap.RunStartupMigrations(); err != nil {
 		kit.SugaredLogger.Fatalf("[安全] 启动迁移失败: %v", err)
-	}
-	if err := services.NewPaymentLimitService(services.DefaultPaymentLimitConfig, core.ActiveDB()).RebuildCurrentBusinessDayReservations(time.Now()); err != nil {
-		kit.SugaredLogger.Fatalf("[支付] 恢复支付限额预占失败: %v", err)
 	}
 	bootstrap.StartAppSchedulers()
 	bootstrap.InitIPRegion()

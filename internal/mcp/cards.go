@@ -131,7 +131,7 @@ func parseListCardBatchesArguments(request *mcpgo.CallToolRequest) (listCardBatc
 	arguments.Source = strings.TrimSpace(arguments.Source)
 	arguments.Keyword = strings.TrimSpace(arguments.Keyword)
 	if utf8.RuneCountInString(arguments.AppID) > 36 ||
-		utf8.RuneCountInString(arguments.Keyword) > maxMCPProductKeywordRunes ||
+		utf8.RuneCountInString(arguments.Keyword) > maxMCPKeywordRunes ||
 		arguments.Page < 1 || arguments.Page > maxMCPListUsersPage ||
 		arguments.PageSize < 1 || arguments.PageSize > maxMCPListUsersPageSize ||
 		(arguments.Source != "" && !containsAppID(mcpCardBatchSources, arguments.Source)) {

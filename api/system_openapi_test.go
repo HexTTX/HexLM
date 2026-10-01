@@ -48,10 +48,9 @@ func TestBuildOpenAPIDocumentMapsPathsParametersAndSecurity(t *testing.T) {
 
 	paths := requireGinH(t, BuildOpenAPIDocument()["paths"])
 
-	productsPath := requireGinH(t, paths["/api/shop/products"])
-	productsGet := requireGinH(t, productsPath["get"])
-	require.Equal(t, "获取商城商品", productsGet["summary"])
-	require.Nil(t, productsGet["security"])
+	// No public endpoint is documented right now, so the rule that one carries no security is
+	// checked on the builder directly.
+	require.Nil(t, buildOpenAPISecurity(gin.H{"auth": false}))
 
 	withdrawPath := requireGinH(t, paths["/api/v1/cloud/pushes/{id}/withdraw"])
 	withdrawPost := requireGinH(t, withdrawPath["post"])

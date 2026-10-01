@@ -23,7 +23,6 @@ import (
 	"sync/atomic"
 	"testing"
 
-
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
@@ -32,9 +31,9 @@ import (
 func TestGetAgentAppsRejectsAggregateQueryFailure(t *testing.T) {
 	env := setupAgentPortalCardsTestEnv(t)
 
-	require.NoError(t, env.db.Callback().Row().Before("gorm:row").Register("agent-apps-license-user-query-failure", func(tx *gorm.DB) {
-		if tx.Statement.Schema != nil && tx.Statement.Schema.Table == "license_users" {
-			_ = tx.AddError(errors.New("license user aggregate unavailable"))
+	require.NoError(t, env.db.Callback().Row().Before("gorm:row").Register("agent-apps-customer-query-failure", func(tx *gorm.DB) {
+		if tx.Statement.Schema != nil && tx.Statement.Schema.Table == "redeem_codes" {
+			_ = tx.AddError(errors.New("customer aggregate unavailable"))
 		}
 	}))
 
@@ -51,9 +50,9 @@ func TestGetAgentAppsRejectsAggregateQueryFailure(t *testing.T) {
 func TestGetAgentDashboardStatsRejectsAggregateQueryFailure(t *testing.T) {
 	env := setupAgentPortalCardsTestEnv(t)
 
-	require.NoError(t, env.db.Callback().Query().Before("gorm:query").Register("agent-dashboard-order-query-failure", func(tx *gorm.DB) {
-		if tx.Statement.Schema != nil && tx.Statement.Schema.Table == "supply_orders" {
-			_ = tx.AddError(errors.New("supply order aggregate unavailable"))
+	require.NoError(t, env.db.Callback().Query().Before("gorm:query").Register("agent-dashboard-card-query-failure", func(tx *gorm.DB) {
+		if tx.Statement.Schema != nil && tx.Statement.Schema.Table == "redeem_codes" {
+			_ = tx.AddError(errors.New("card aggregate unavailable"))
 		}
 	}))
 

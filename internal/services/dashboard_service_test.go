@@ -17,7 +17,6 @@
 package services
 
 import (
-	"errors"
 	"testing"
 	"time"
 
@@ -38,7 +37,6 @@ func setupDashboardServiceTestDB(t *testing.T) *gorm.DB {
 		&models.App{},
 		&models.EndUser{},
 		&models.Session{},
-		&models.Order{},
 		&models.LoginLog{},
 	))
 	return db
@@ -216,20 +214,6 @@ func TestDashboardServiceGetRealtimeStats(t *testing.T) {
 	require.Equal(t, AppOnlineStats{AppID: "app-dashboard-realtime-b", AppName: "App B", OnlineCount: 1}, stats.AppStats[1])
 }
 
-func TestDashboardServiceGetFinanceStatsReturnsErrorWhenAggregateQueryFails(t *testing.T) {
-	db := setupDashboardServiceTestDB(t)
-	service := NewDashboardService(db)
-
-	require.NoError(t, db.Callback().Row().Before("gorm:row").Register("dashboard-finance-order-query-failure", func(tx *gorm.DB) {
-		if tx.Statement.Schema != nil && tx.Statement.Schema.Table == "orders" {
-			_ = tx.AddError(errors.New("order aggregate unavailable"))
-		}
-	}))
-
-	_, err := service.GetFinanceStats([]string{"app-dashboard-finance-query-error"}, "24h", time.Date(2026, 5, 15, 10, 0, 0, 0, time.UTC))
-	require.Error(t, err)
-}
-
 func TestDashboardAggregatesAvoidConnectionWaitWithSingleSQLiteConnection(t *testing.T) {
 	db := setupDashboardServiceTestDB(t)
 	sqlDB, err := db.DB()
@@ -244,7 +228,7 @@ func TestDashboardAggregatesAvoidConnectionWaitWithSingleSQLiteConnection(t *tes
 
 	_, err = service.GetUserStats([]string{appID}, "24h", now)
 	require.NoError(t, err)
-	_, err = service.GetFinanceStats([]string{appID}, "24h", now)
+	_, err = service.GetTrends([]string{appID}, "24h", now)
 	require.NoError(t, err)
 	require.Zero(t, sqlDB.Stats().WaitCount)
 }
@@ -261,10 +245,6 @@ func TestDashboardServiceGetTrendsSupportsSQLite(t *testing.T) {
 	require.NoError(t, db.Create(&models.LoginLog{
 		AppID: appID, UserID: "user-dashboard-trends", Username: "trend-user", IP: "192.0.2.10", CreatedAt: now.Add(-10 * time.Minute),
 	}).Error)
-	require.NoError(t, db.Create(&models.Order{
-		OrderID: "order-dashboard-trends", AppID: appID, OrderNo: "ORD-DASHBOARD-TRENDS", Status: models.OrderStatusCompleted,
-		TotalAmount: 42, PaidAt: dashboardTimePtr(now.Add(-10 * time.Minute)), CreatedAt: now.Add(-10 * time.Minute),
-	}).Error)
 
 	trends, err := service.GetTrends([]string{appID}, "1h", now)
 	require.NoError(t, err)
@@ -277,17 +257,6 @@ func TestDashboardServiceGetTrendsSupportsSQLite(t *testing.T) {
 	require.Equal(t, int64(1), requests)
 	require.Equal(t, int64(1), users)
 	require.Equal(t, int64(1), ips)
-
-	finance, err := service.GetFinanceTrends([]string{appID}, "1h", now)
-	require.NoError(t, err)
-	var revenue float64
-	var orders int64
-	for _, point := range finance.Points {
-		revenue += point.Revenue
-		orders += point.Orders
-	}
-	require.Equal(t, 42.0, revenue)
-	require.Equal(t, int64(1), orders)
 }
 
 func dashboardTimePtr(t time.Time) *time.Time {

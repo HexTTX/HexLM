@@ -37,8 +37,6 @@ func registerAdminOperationsRoutes(adminAPI *gin.RouterGroup) {
 		dashboard.GET("/region-distribution", api.GetRegionDistribution)
 		dashboard.GET("/user-stats", api.GetUserStats)
 		dashboard.GET("/geo-map", api.GetDashboardGeoMap)
-		dashboard.GET("/finance-stats", api.GetFinanceStats)
-		dashboard.GET("/finance-trends", api.GetFinanceTrends)
 	}
 
 	// 代理商管理
@@ -46,29 +44,11 @@ func registerAdminOperationsRoutes(adminAPI *gin.RouterGroup) {
 	{
 		agents.GET("", api.GetAgents)
 		agents.GET(adminOperationsStatsPath, api.GetAgentStats)
-		agents.GET("/ledger", api.GetAgentLedger)
 		agents.GET("/:id", api.GetAgent)
 		agents.POST("", middleware.GlobalRateLimitMiddleware(12*time.Second, 10), api.CreateAgent)
 		agents.PUT("/:id", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.UpdateAgent)
 		agents.PUT("/:id/status", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.UpdateAgentStatus)
-		agents.POST("/:id/recharge", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.RechargeAgent)
 		agents.DELETE("/:id", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.DeleteAgent)
-
-		supply := agents.Group("/supply")
-		{
-			supply.GET("", api.GetSupplyOrders)
-			supply.GET(adminOperationsStatsPath, api.GetSupplyOrderStats)
-			supply.GET("/:id", api.GetSupplyOrder)
-			supply.POST("", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.CreateSupplyOrder)
-			supply.POST("/:id/process", middleware.GlobalRateLimitMiddleware(10*time.Second, 5), api.ProcessSupplyOrder)
-			supply.POST("/:id/snapshot", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.RepairSupplyOrderSnapshot)
-			supply.POST("/:id/cancel", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.CancelSupplyOrder)
-			supply.POST("/:id/retry", middleware.GlobalRateLimitMiddleware(5*time.Second, 5), api.RetrySupplyOrder)
-			supply.DELETE("/:id", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.DeleteSupplyOrder)
-		}
-
-		// 提卡审计：游商在供货订单里取卡号的记录
-		agents.GET("/audit", api.GetCardFetchRecords)
 	}
 
 	// 会话监控
@@ -79,13 +59,6 @@ func registerAdminOperationsRoutes(adminAPI *gin.RouterGroup) {
 	}
 
 	registerAdminLogRoutes(adminAPI)
-
-	// 销售流水
-	sales := adminAPI.Group("/sales")
-	{
-		sales.GET("", api.GetSalesRecords)
-		sales.GET(adminOperationsStatsPath, api.GetSalesStats)
-	}
 }
 
 func registerAdminLogRoutes(adminAPI *gin.RouterGroup) {

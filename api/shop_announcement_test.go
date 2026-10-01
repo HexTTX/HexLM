@@ -179,96 +179,16 @@ func TestShopAnnouncementAdminOwnershipEnforced(t *testing.T) {
 	require.Equal(t, http.StatusForbidden, resp.Code)
 }
 
-func setupShopAnnouncementPublicEnv(t *testing.T) *gorm.DB {
-	t.Helper()
-	db := setupShopAnnouncementAPITest(t)
-	require.NoError(t, db.Create(&models.App{
-		AppID:         "shop-ann-public",
-		UserID:        "ann-owner",
-		Name:          "Public",
-		Status:        "active",
-		MarketEnabled: true,
-	}).Error)
-	require.NoError(t, db.Create(&models.ShopLink{
-		AppID: "shop-ann-public", OwnerType: models.ShopLinkOwnerAdmin, OwnerID: "ann-owner", Sequence: 1,
-		RawKey: "shop-ann-ad01", PublicCode: "ann-a001", Status: models.ShopLinkStatusActive,
-	}).Error)
-	return db
-}
-
-func TestShopAnnouncementPublicHidesDisabledAndDraft(t *testing.T) {
-	db := setupShopAnnouncementPublicEnv(t)
-
-	// 无配置 → enabled:false 空结构
+// shopAnnouncementAssetRouter serves the announcement images on the public path that
+// public.RegisterShopAnnouncementRoutes registers them under.
+func shopAnnouncementAssetRouter() *gin.Engine {
 	router := gin.New()
-	RegisterShopRoutes(router)
-
-	resp := performJSONRequest(t, router, http.MethodGet, "/api/shop/announcement?shop_key=ann-a001", nil, nil)
-	require.Equal(t, http.StatusOK, resp.Code)
-	body := decodeJSONBody(t, resp)
-	require.Equal(t, false, body["enabled"])
-	require.Empty(t, body["content"], "未配置时不返回任何草稿内容")
-
-	// 有草稿但未启用 → 依旧不泄漏
-	require.NoError(t, db.Create(&models.ShopAnnouncement{
-		AppID: "shop-ann-public", Enabled: false, Title: "草稿标题", Content: "草稿正文，游客不可见",
-	}).Error)
-	resp = performJSONRequest(t, router, http.MethodGet, "/api/shop/announcement?shop_key=ann-a001", nil, nil)
-	require.Equal(t, http.StatusOK, resp.Code)
-	body = decodeJSONBody(t, resp)
-	require.Equal(t, false, body["enabled"])
-	require.NotContains(t, resp.Body.String(), "草稿正文")
-
-	// 启用但内容与客服皆无效（历史脏数据：正文被清空、客服未开启）→ 不返回 enabled:true
-	require.NoError(t, db.Model(&models.ShopAnnouncement{}).Where("app_id = ?", "shop-ann-public").
-		Updates(map[string]any{"enabled": true, "content": "", "contact_enabled": false}).Error)
-	resp = performJSONRequest(t, router, http.MethodGet, "/api/shop/announcement?shop_key=ann-a001", nil, nil)
-	require.Equal(t, http.StatusOK, resp.Code)
-	body = decodeJSONBody(t, resp)
-	require.Equal(t, false, body["enabled"], "公开接口二次校验有效性，脏数据不下发")
-}
-
-func TestShopAnnouncementPublicReturnsEnabledConfig(t *testing.T) {
-	db := setupShopAnnouncementPublicEnv(t)
-	require.NoError(t, db.Create(&models.ShopAnnouncement{
-		AppID: "shop-ann-public", Enabled: true, Title: "店铺公告",
-		Content:        "维护通知：今晚暂停服务",
-		ContactEnabled: true,
-		ContactMode:    models.ShopAnnouncementContactModeUpload,
-		ContactLabel:   "扫码联系",
-		ContactValue:   "/api/shop/announcement/asset/shop-ann-public/qr_1.png",
-	}).Error)
-
-	router := gin.New()
-	RegisterShopRoutes(router)
-
-	// shop_key 解析
-	resp := performJSONRequest(t, router, http.MethodGet, "/api/shop/announcement?shop_key=ann-a001", nil, nil)
-	require.Equal(t, http.StatusOK, resp.Code)
-	body := decodeJSONBody(t, resp)
-	require.Equal(t, true, body["enabled"])
-	require.Equal(t, "店铺公告", body["title"])
-	require.Equal(t, "维护通知：今晚暂停服务", body["content"])
-	require.Equal(t, true, body["contact_enabled"])
-	require.Equal(t, "扫码联系", body["contact_label"])
-	require.Equal(t, "/api/shop/announcement/asset/shop-ann-public/qr_1.png", body["contact_value"])
-
-	// app_id 直连同样可解析
-	resp = performJSONRequest(t, router, http.MethodGet, "/api/shop/announcement?app_id=shop-ann-public", nil, nil)
-	require.Equal(t, http.StatusOK, resp.Code)
-	require.Equal(t, true, decodeJSONBody(t, resp)["enabled"])
-
-	// 未知 shop_key → 404
-	resp = performJSONRequest(t, router, http.MethodGet, "/api/shop/announcement?shop_key=nope", nil, nil)
-	require.Equal(t, http.StatusNotFound, resp.Code)
-
-	// 缺参 → 400
-	resp = performJSONRequest(t, router, http.MethodGet, "/api/shop/announcement", nil, nil)
-	require.Equal(t, http.StatusBadRequest, resp.Code)
+	router.GET("/api/shop/announcement/asset/:app_id/:filename", GetShopAnnouncementAssetPublic)
+	return router
 }
 
 func TestShopAnnouncementAssetPublicServesUploadedImage(t *testing.T) {
-	setupShopAnnouncementPublicEnv(t)
+	setupShopAnnouncementAPITest(t)
 
 	uploadDir := filepath.Join(getShopAnnouncementUploadDir(), "shop-ann-public")
 	require.NoError(t, os.MkdirAll(uploadDir, 0750))
@@ -279,8 +199,7 @@ func TestShopAnnouncementAssetPublicServesUploadedImage(t *testing.T) {
 	pngBytes := []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n', 0, 0, 0, 0}
 	require.NoError(t, os.WriteFile(filepath.Join(uploadDir, "qr_test.png"), pngBytes, 0640))
 
-	router := gin.New()
-	RegisterShopRoutes(router)
+	router := shopAnnouncementAssetRouter()
 
 	resp := performJSONRequest(t, router, http.MethodGet, "/api/shop/announcement/asset/shop-ann-public/qr_test.png", nil, nil)
 	require.Equal(t, http.StatusOK, resp.Code)
@@ -310,8 +229,7 @@ func TestShopAnnouncementAssetPublicServesUploadedImage(t *testing.T) {
 }
 
 func TestShopAnnouncementAssetRequestRejected(t *testing.T) {
-	router := gin.New()
-	RegisterShopRoutes(router)
+	router := shopAnnouncementAssetRouter()
 
 	// 裸路由层直接校验非法段（gin 会把 /../ 清洗后 NoRoute，关键是不放行）
 	w := httptest.NewRecorder()

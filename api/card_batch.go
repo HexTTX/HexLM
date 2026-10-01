@@ -217,8 +217,7 @@ func IssueTrialCards(c *gin.Context) {
 	}
 	operatorID, _ := getUserID(c)
 	issueTrialCards(c, services.IssueTrialCardsInput{
-		AppID: req.AppID, ItemCode: req.ItemCode, Count: req.Count, Remark: req.Remark,
-		OperatorID: operatorID, OperatorName: c.GetString("username"), OperatorType: "admin",
+		AppID: req.AppID, ItemCode: req.ItemCode, Count: req.Count, Remark: req.Remark, OperatorID: operatorID,
 	})
 }
 
@@ -251,22 +250,31 @@ func issueTrialCards(c *gin.Context, input services.IssueTrialCardsInput) {
 		writeTrialIssueError(c, err)
 		return
 	}
+	batchID := issue.Purchase.PurchaseID
 	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
-		AppID: input.AppID, Module: cardAuditModule, Action: "issue_trial", TargetID: issue.Order.OrderID,
+		AppID: input.AppID, Module: cardAuditModule, Action: "issue_trial", TargetID: batchID,
 		Detail: fmt.Sprintf("发放试用卡 %d 张（%s）：%s", len(issue.Cards), input.ItemCode, input.Remark),
 	})
 	codes := make([]string, len(issue.Cards))
 	for i, card := range issue.Cards {
 		codes[i] = card.Code
 	}
-	batch, err := serviceProvider().CardBatchAdmin().WithContext(c.Request.Context()).Batch(input.AppID, issue.Order.OrderID, now)
+	batch, err := serviceProvider().CardBatchAdmin().WithContext(c.Request.Context()).Batch(input.AppID, batchID, now)
 	if err != nil {
-		kit.Logger.Error("load issued batch failed", zap.String("batch_id", issue.Order.OrderID), zap.Error(err))
+		kit.Logger.Error("load issued batch failed", zap.String("batch_id", batchID), zap.Error(err))
 		c.JSON(http.StatusInternalServerError, gin.H{"error": cardBatchLoadError})
 		return
 	}
-	writeShopSensitiveResponseHeaders(c)
+	writeNoStoreHeaders(c)
 	c.JSON(http.StatusCreated, gin.H{"batch": batch, "codes": codes})
+}
+
+// writeNoStoreHeaders keeps a response out of caches, history and referrers, for responses that
+// carry what must be shown only once, such as new card numbers.
+func writeNoStoreHeaders(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	c.Header("Pragma", "no-cache")
+	c.Header("Referrer-Policy", "no-referrer")
 }
 
 func writeTrialIssueError(c *gin.Context, err error) {
@@ -406,11 +414,11 @@ func RevokeBatchCard(c *gin.Context) {
 	if !writeRevokeResult(c, result, err) {
 		return
 	}
-	var order models.Order
-	_ = serviceProvider().DB().Select("order_no").Where("order_id = ?", batchID).Take(&order).Error
+	var purchase models.Purchase
+	_ = serviceProvider().DB().Select("display_code").Where("purchase_id = ?", batchID).Take(&purchase).Error
 	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
 		AppID: appID, Module: cardAuditModule, Action: "revoke_card", TargetID: cardID,
-		Detail: fmt.Sprintf("吊销订单 %s 的一张卡%s", order.OrderNo, reclaimNote(result)),
+		Detail: fmt.Sprintf("吊销订单 %s 的一张卡%s", purchase.DisplayCode, reclaimNote(result)),
 	})
 	c.JSON(http.StatusOK, result)
 }

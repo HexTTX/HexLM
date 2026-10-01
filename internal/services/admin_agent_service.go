@@ -18,21 +18,12 @@ package services
 
 import (
 	"context"
-	"errors"
-	"math"
 
 	"hexlm/database/core"
 	"hexlm/database/models"
 
 	"gorm.io/gorm"
 )
-
-var (
-	errAdminAgentBalanceChanged        = errors.New("agent balance changed concurrently")
-	ErrAdminAgentRechargeAmountInvalid = errors.New("agent recharge amount must use valid cent precision and fit the balance range")
-)
-
-const maxAgentMoney = 99999999.99
 
 const (
 	adminAgentIDFilter         = "agent_id = ?"
@@ -52,17 +43,10 @@ type AdminAgentListParams struct {
 
 // AdminAgentStats 描述代理商统计数据。
 type AdminAgentStats struct {
-	Total      int64
-	Active     int64
-	Inactive   int64
-	Pending    int64
-	TotalSales float64
-}
-
-// AdminAgentRechargeResult 描述代理商充值结果。
-type AdminAgentRechargeResult struct {
-	OldBalance float64
-	NewBalance float64
+	Total    int64
+	Active   int64
+	Inactive int64
+	Pending  int64
 }
 
 // AdminAgentService 管理后台代理商 DB 访问。
@@ -128,10 +112,6 @@ func (s *AdminAgentService) GetStats(ctx context.Context, userID string) (AdminA
 	if err := db.Model(&models.Agent{}).Where(adminAgentUserStatusFilter, userID, models.AgentStatusPending).Count(&stats.Pending).Error; err != nil {
 		return stats, err
 	}
-	if err := db.Model(&models.Agent{}).Where(adminAgentUserFilter, userID).
-		Select("COALESCE(SUM(total_sales), 0)").Scan(&stats.TotalSales).Error; err != nil {
-		return stats, err
-	}
 	return stats, nil
 }
 
@@ -180,7 +160,8 @@ func (s *AdminAgentService) UpdateAgent(agent *models.Agent, updates map[string]
 	return nil
 }
 
-// DeleteAgentCascade 级联删除代理商及其关联数据。
+// DeleteAgentCascade deletes the agent and its operation logs. Purchases credited to the agent
+// stay: their cards and the conversions they record outlive the account.
 func (s *AdminAgentService) DeleteAgentCascade(agent *models.Agent) error {
 	if err := s.db.Transaction(func(tx *gorm.DB) error {
 		if err := deleteAdminAgentCascadeRecords(tx, agent.AgentID); err != nil {
@@ -196,11 +177,7 @@ func (s *AdminAgentService) DeleteAgentCascade(agent *models.Agent) error {
 
 func deleteAdminAgentCascadeRecords(tx *gorm.DB, agentID string) error {
 	deletions := []adminAgentCascadeDelete{
-		{condition: adminAgentIDFilter, args: []interface{}{agentID}, model: &models.SupplyOrder{}},
-		{condition: adminAgentIDFilter, args: []interface{}{agentID}, model: &models.Order{}},
 		{condition: "module = ? AND target_id = ?", args: []interface{}{"agent", agentID}, model: &models.OperationLog{}},
-		{condition: "license_user_id = ?", args: []interface{}{agentID}, model: &models.BalanceLog{}},
-		{condition: "buyer_type = ? AND buyer_id = ?", args: []interface{}{"agent", agentID}, model: &models.SalesRecord{}},
 	}
 	for _, deletion := range deletions {
 		if err := tx.Where(deletion.condition, deletion.args...).Delete(deletion.model).Error; err != nil {
@@ -217,80 +194,6 @@ func (s *AdminAgentService) UpdateAgentStatus(agent *models.Agent, status string
 	}
 	core.RefreshAgentCache(agent.AgentID)
 	return nil
-}
-
-// RechargeAgent 给代理商充值并写入余额日志。
-func (s *AdminAgentService) RechargeAgent(agent *models.Agent, userID string, amount float64, remark string) (AdminAgentRechargeResult, error) {
-	if !IsValidAdminAgentRechargeAmount(amount) {
-		return AdminAgentRechargeResult{}, ErrAdminAgentRechargeAmountInvalid
-	}
-	for attempt := 0; attempt < 3; attempt++ {
-		result, err := s.rechargeAgentOnce(agent.AgentID, userID, amount, remark)
-		if errors.Is(err, errAdminAgentBalanceChanged) {
-			continue
-		}
-		if err != nil {
-			return AdminAgentRechargeResult{}, err
-		}
-
-		agent.Balance = result.NewBalance
-		return result, nil
-	}
-
-	return AdminAgentRechargeResult{}, errAdminAgentBalanceChanged
-}
-
-// IsValidAdminAgentRechargeAmount validates the decimal precision and storage range used by agent balances.
-func IsValidAdminAgentRechargeAmount(amount float64) bool {
-	if !isFiniteNonNegativeMoney(amount) || amount > maxAgentMoney {
-		return false
-	}
-	cents := amount * 100
-	return math.Abs(cents-math.Round(cents)) < 1e-9
-}
-
-// rechargeAgentOnce 在单个事务内执行一次余额预充，余额被并发修改时返回 errAdminAgentBalanceChanged。
-func (s *AdminAgentService) rechargeAgentOnce(agentID, userID string, amount float64, remark string) (AdminAgentRechargeResult, error) {
-	var result AdminAgentRechargeResult
-	err := s.db.Transaction(func(tx *gorm.DB) error {
-		var current models.Agent
-		if err := tx.Where(adminAgentIDFilter, agentID).First(&current).Error; err != nil {
-			return err
-		}
-
-		newBalance := current.Balance + amount
-		if math.IsNaN(current.Balance) || math.IsInf(current.Balance, 0) || math.IsInf(newBalance, 0) {
-			return ErrAdminAgentRechargeAmountInvalid
-		}
-		result = AdminAgentRechargeResult{
-			OldBalance: current.Balance,
-			NewBalance: newBalance,
-		}
-		balanceUpdate := tx.Model(&models.Agent{}).
-			Where("agent_id = ? AND balance = ?", current.AgentID, current.Balance).
-			Update("balance", result.NewBalance)
-		if balanceUpdate.Error != nil {
-			return balanceUpdate.Error
-		}
-		if balanceUpdate.RowsAffected == 0 && amount != 0 {
-			return errAdminAgentBalanceChanged
-		}
-
-		return tx.Create(&models.BalanceLog{
-			UserID:        userID,
-			AppID:         "",
-			LicenseUserID: current.AgentID,
-			Username:      current.Name,
-			Type:          models.BalanceLogTypeRecharge,
-			TimeChange:    0,
-			PointsChange:  0,
-			MoneyChange:   amount,
-			BeforeMoney:   result.OldBalance,
-			AfterMoney:    result.NewBalance,
-			Remark:        remark,
-		}).Error
-	})
-	return result, err
 }
 
 // CreateOperationLog 写入操作日志。

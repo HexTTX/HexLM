@@ -37,7 +37,7 @@ func applyLegacyIdentityDropTwice(t *testing.T, db *gorm.DB) {
 	require.NoError(t, applySQLiteVersionedMigrationForTest(db, migration))
 }
 
-func requireLegacyIdentitySchemaGone(t *testing.T, db *gorm.DB) {
+func requireLegacyIdentityTablesGone(t *testing.T, db *gorm.DB) {
 	t.Helper()
 	migrator := db.Migrator()
 	for _, table := range legacyIdentityTables {
@@ -45,6 +45,14 @@ func requireLegacyIdentitySchemaGone(t *testing.T, db *gorm.DB) {
 	}
 	require.False(t, migrator.HasColumn("sessions", "last_settled_at"))
 	require.False(t, migrator.HasIndex("sessions", "idx_session_settlement"))
+}
+
+// requireLegacyIdentitySchemaGone also checks the old shop tables, which only a database from
+// before the commerce rebuild still has when 000058 runs.
+func requireLegacyIdentitySchemaGone(t *testing.T, db *gorm.DB) {
+	t.Helper()
+	requireLegacyIdentityTablesGone(t, db)
+	migrator := db.Migrator()
 	require.False(t, migrator.HasColumn("supply_orders", "cards"))
 	require.False(t, migrator.HasColumn("order_fulfillments", "card_id"))
 	require.False(t, migrator.HasIndex("order_fulfillments", "idx_order_fulfillment_card"))
@@ -107,45 +115,46 @@ func TestLegacyIdentityDropMigrationUpgradesAnExistingDatabase(t *testing.T) {
 	require.EqualValues(t, 1, kept)
 }
 
-// On startup AutoMigrate runs first, so redeem_code_id and its index can already sit next to card_id.
+// On startup AutoMigrate used to run first, so redeem_code_id and its index could already sit next
+// to card_id. The shop models are gone, so the tables are made here in the shape they had.
 func TestLegacyIdentityDropMigrationUpgradesAfterAutoMigrate(t *testing.T) {
 	db := setupVersionedMigrationTestDB(t)
-	require.NoError(t, db.AutoMigrate(&SchemaMigration{}, &models.Session{}, &models.SupplyOrder{}, &models.OrderFulfillment{}))
+	require.NoError(t, db.AutoMigrate(&SchemaMigration{}, &models.Session{}))
 	for _, statement := range []string{
+		"CREATE TABLE supply_orders (supply_order_id TEXT PRIMARY KEY)",
+		"CREATE TABLE order_fulfillments (fulfillment_id TEXT PRIMARY KEY, order_id TEXT, app_id TEXT, order_no TEXT, redeem_code_id VARCHAR(36))",
+		"CREATE UNIQUE INDEX idx_order_fulfillment_redeem_code ON order_fulfillments(redeem_code_id)",
 		"CREATE TABLE cards (card_id TEXT PRIMARY KEY)",
 		"ALTER TABLE sessions ADD COLUMN last_settled_at DATETIME",
 		"CREATE INDEX idx_session_settlement ON sessions(status, last_settled_at)",
 		"ALTER TABLE supply_orders ADD COLUMN cards TEXT",
 		"ALTER TABLE order_fulfillments ADD COLUMN card_id VARCHAR(36)",
 		"CREATE UNIQUE INDEX idx_order_fulfillment_card ON order_fulfillments(card_id)",
+		"INSERT INTO order_fulfillments (fulfillment_id, order_id, app_id, order_no, card_id) VALUES ('delivered', 'order-1', 'line-1', 'ORD-1', 'card-1')",
 	} {
 		require.NoError(t, db.Exec(statement).Error)
 	}
-	require.NoError(t, db.Create(&models.OrderFulfillment{FulfillmentID: "delivered", OrderID: "order-1", AppID: "line-1", OrderNo: "ORD-1"}).Error)
-	require.NoError(t, db.Exec("UPDATE order_fulfillments SET card_id = 'card-1' WHERE fulfillment_id = 'delivered'").Error)
 
 	applyLegacyIdentityDropTwice(t, db)
 
 	requireLegacyIdentitySchemaGone(t, db)
-	var fulfillment models.OrderFulfillment
-	require.NoError(t, db.Take(&fulfillment, "fulfillment_id = ?", "delivered").Error)
-	require.NotNil(t, fulfillment.RedeemCodeID)
-	require.Equal(t, "card-1", *fulfillment.RedeemCodeID)
+	var redeemCodeID *string
+	require.NoError(t, db.Raw("SELECT redeem_code_id FROM order_fulfillments WHERE fulfillment_id = 'delivered'").Scan(&redeemCodeID).Error)
+	require.NotNil(t, redeemCodeID)
+	require.Equal(t, "card-1", *redeemCodeID)
 }
 
+// A new install has no shop tables at all; 000058 must not bring any of them back.
 func TestLegacyIdentityDropMigrationIsANoOpOnANewDatabase(t *testing.T) {
 	db := setupVersionedMigrationTestDB(t)
 	require.NoError(t, db.AutoMigrate(append(databaseSchemaModels(), &SchemaMigration{})...))
-	redeemCodeID := "card-new"
-	require.NoError(t, db.Create(&models.OrderFulfillment{FulfillmentID: "new-install", OrderID: "order-1", AppID: "line-1", OrderNo: "ORD-1", RedeemCodeID: &redeemCodeID}).Error)
 	require.NoError(t, db.Create(&models.Session{SessionID: "session-new", AppID: "line-1", UserID: "user-1", SessionToken: "token-new", LastHeartbeatAt: time.Now(), Status: models.SessionStatusOnline}).Error)
 
 	applyLegacyIdentityDropTwice(t, db)
 
-	requireLegacyIdentitySchemaGone(t, db)
-	var fulfillment models.OrderFulfillment
-	require.NoError(t, db.Take(&fulfillment, "fulfillment_id = ?", "new-install").Error)
-	require.Equal(t, redeemCodeID, *fulfillment.RedeemCodeID)
+	requireLegacyIdentityTablesGone(t, db)
+	require.False(t, db.Migrator().HasTable("supply_orders"))
+	require.False(t, db.Migrator().HasTable("order_fulfillments"))
 	var sessions int64
 	require.NoError(t, db.Model(&models.Session{}).Count(&sessions).Error)
 	require.EqualValues(t, 1, sessions)

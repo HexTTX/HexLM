@@ -103,15 +103,16 @@ type EndUserProfile struct {
 }
 
 // EndUserRedemption is one card the identity redeemed, with the batch it came from and what it
-// granted. The card number is never shown again.
+// granted. The card number is never shown again; OrderNo is the purchase's display code.
 type EndUserRedemption struct {
 	RedeemCodeID string          `json:"id"`
 	PurchaseID   string          `json:"purchase_id"`
 	Kind         string          `json:"kind"`
 	RedeemedAt   *time.Time      `json:"redeemed_at"`
 	OrderNo      string          `json:"order_no"`
-	ProductName  string          `json:"product_name"`
 	Source       string          `json:"source"`
+	ItemType     string          `json:"item_type"`
+	ItemCode     string          `json:"item_code"`
 	Grant        *CardBatchGrant `json:"grant"`
 }
 
@@ -611,27 +612,26 @@ func (s *EndUserAdminService) redemptions(cardScope *gorm.DB, endUserID string) 
 	for _, card := range cards {
 		purchaseIDs = append(purchaseIDs, card.PurchaseID)
 	}
-	orders := map[string]models.Order{}
+	purchases := map[string]models.Purchase{}
 	if len(purchaseIDs) > 0 {
-		var found []models.Order
-		if err := s.db.Select("order_id", "order_no", "product_name", "source", "product_type", "card_usage_type",
-			"time_value", "points_value", "is_permanent").
-			Where("order_id IN ?", purchaseIDs).Find(&found).Error; err != nil {
+		var found []models.Purchase
+		if err := s.db.Select("purchase_id", "display_code", "channel", "item_type", "item_code", "edition_id").
+			Where("purchase_id IN ?", purchaseIDs).Find(&found).Error; err != nil {
 			return nil, err
 		}
-		for _, order := range found {
-			orders[order.OrderID] = order
+		for _, purchase := range found {
+			purchases[purchase.PurchaseID] = purchase
 		}
 	}
 	redemptions := make([]EndUserRedemption, 0, len(cards))
 	for _, card := range cards {
-		order, found := orders[card.PurchaseID]
 		redemption := EndUserRedemption{
 			RedeemCodeID: card.RedeemCodeID, PurchaseID: card.PurchaseID, Kind: card.Kind, RedeemedAt: card.RedeemedAt,
-			OrderNo: order.OrderNo, ProductName: order.ProductName, Source: cardBatchSource(order.Source),
 		}
-		if found {
-			redemption.Grant = cardBatchGrant(&order)
+		if purchase, found := purchases[card.PurchaseID]; found {
+			redemption.OrderNo, redemption.Source = purchase.DisplayCode, CardBatchSourceOf(purchase.Channel)
+			redemption.ItemType, redemption.ItemCode = purchase.ItemType, purchase.ItemCode
+			redemption.Grant = cardBatchGrantOf(&purchase)
 		}
 		redemptions = append(redemptions, redemption)
 	}

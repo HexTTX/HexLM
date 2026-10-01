@@ -245,22 +245,6 @@ const (
 	PermissionEnterpriseView   = "enterprise:view"
 	PermissionEnterpriseUpdate = "enterprise:update"
 
-	// 订单管理
-	PermissionOrderView   = "order:view"
-	PermissionOrderUpdate = "order:update"
-
-	// 产品管理
-	PermissionProductView   = "product:view"
-	PermissionProductCreate = "product:create"
-	PermissionProductUpdate = "product:update"
-	PermissionProductDelete = "product:delete"
-
-	// 促销管理
-	PermissionPromotionView   = "promotion:view"
-	PermissionPromotionCreate = "promotion:create"
-	PermissionPromotionUpdate = "promotion:update"
-	PermissionPromotionDelete = "promotion:delete"
-
 	// 审计日志
 	PermissionAuditView = "audit:view"
 
@@ -278,9 +262,6 @@ var RolePermissions = map[string][]string{
 		PermissionCardView, PermissionCardCreate, PermissionCardUpdate, PermissionCardDelete,
 		PermissionUserView, PermissionUserCreate, PermissionUserUpdate, PermissionUserDelete,
 		PermissionEnterpriseView, PermissionEnterpriseUpdate,
-		PermissionOrderView, PermissionOrderUpdate,
-		PermissionProductView, PermissionProductCreate, PermissionProductUpdate, PermissionProductDelete,
-		PermissionPromotionView, PermissionPromotionCreate, PermissionPromotionUpdate, PermissionPromotionDelete,
 		PermissionAuditView,
 		PermissionSystemView, PermissionSystemUpdate,
 	},
@@ -290,8 +271,5 @@ var RolePermissions = map[string][]string{
 		PermissionAgentView, PermissionAgentLogin,
 		PermissionCardView, PermissionCardCreate,
 		PermissionUserView, PermissionUserCreate, PermissionUserUpdate,
-		PermissionOrderView,
-		PermissionProductView,
-		PermissionPromotionView,
 	},
 }

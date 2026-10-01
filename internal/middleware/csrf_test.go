@@ -230,14 +230,7 @@ func TestCSRFMiddlewareAllowsExplicitPublicPostRoutesWithoutToken(t *testing.T) 
 		{name: "login", path: "/auth/login", pattern: "/auth/login"},
 		{name: "register", path: "/auth/register", pattern: "/auth/register"},
 		{name: "MCP", path: "/mcp", pattern: "/mcp"},
-		{name: "shop order", path: "/api/shop/orders", pattern: "/api/shop/orders"},
-		{name: "shop access", path: "/api/shop/orders/ORD-123/access", pattern: "/api/shop/orders/:order_no/access"},
-		{name: "shop recovery", path: "/api/shop/orders/ORD-123/recover", pattern: "/api/shop/orders/:order_no/recover"},
-		{name: "shop password reset", path: "/api/shop/orders/ORD-123/reset-query-password", pattern: "/api/shop/orders/:order_no/reset-query-password"},
-		{name: "alipay callback", path: "/payment/callback/alipay", pattern: "/payment/callback/alipay"},
-		{name: "alipay channel callback", path: "/payment/callback/alipay/channel-a", pattern: "/payment/callback/alipay/:channel_code"},
-		{name: "wxpay callback", path: "/payment/callback/wxpay", pattern: "/payment/callback/wxpay"},
-		{name: "wxpay channel callback", path: "/payment/callback/wxpay/channel-a", pattern: "/payment/callback/wxpay/:channel_code"},
+		{name: "terminal", path: "/term", pattern: "/term"},
 	}
 
 	for _, route := range routes {
@@ -272,6 +265,9 @@ func TestCSRFMiddlewareDoesNotBroadenPublicPostExemption(t *testing.T) {
 		pattern string
 	}{
 		{name: "admin write", method: http.MethodPost, path: "/api/v1/apps", pattern: "/api/v1/apps"},
+		// The old shop and payment callbacks are gone; a route reusing their paths gets no exemption.
+		{name: "former shop order", method: http.MethodPost, path: "/api/shop/orders", pattern: "/api/shop/orders"},
+		{name: "former payment callback", method: http.MethodPost, path: "/payment/callback/alipay", pattern: "/payment/callback/alipay"},
 		{name: "shop sibling", method: http.MethodPost, path: "/api/shop/orders-extra", pattern: "/api/shop/orders-extra"},
 		{name: "shop extra segment", method: http.MethodPost, path: "/api/shop/orders/ORD-123/access/extra", pattern: "/api/shop/orders/:order_no/access/extra"},
 		{name: "shop order detail write", method: http.MethodPost, path: "/api/shop/orders/ORD-123", pattern: "/api/shop/orders/:order_no"},

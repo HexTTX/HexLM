@@ -82,7 +82,7 @@ func TestAdminRoutesRejectMissingAndCrossRoleCredentialsBeforeHandlers(t *testin
 		{name: "create app", method: http.MethodPost, path: "/api/v1/apps"},
 		{name: "delete app", method: http.MethodDelete, path: "/api/v1/apps/app-1"},
 		{name: "create payment channel", method: http.MethodPost, path: "/api/v1/payment/channels"},
-		{name: "agent recharge", method: http.MethodPost, path: "/api/v1/agents/agent-1/recharge"},
+		{name: "agent status update", method: http.MethodPut, path: "/api/v1/agents/agent-1/status"},
 		{name: "system security update", method: http.MethodPut, path: "/api/v1/system/security"},
 		{name: "create enterprise", method: http.MethodPost, path: "/api/v1/license/enterprises"},
 		{name: "grant enterprise machine", method: http.MethodPost, path: "/api/v1/license/enterprises/org-1/devices/chain-1/grant"},
@@ -119,8 +119,8 @@ func TestAgentRoutesRejectMissingAndAdminCredentialsBeforeHandlers(t *testing.T)
 		{name: "report customer dog lost", method: http.MethodPost, path: "/api/v1/agent/license/users/user-1/report-lost-dog"},
 		{name: "issue trial cards", method: http.MethodPost, path: "/api/v1/agent/license/cards/trial"},
 		{name: "look up a card", method: http.MethodPost, path: "/api/v1/agent/license/cards/lookup"},
-		{name: "fetch supply order codes", method: http.MethodPost, path: "/api/v1/agent/supply/orders/SUP-1/codes"},
-		{name: "create supply order", method: http.MethodPost, path: "/api/v1/agent/supply/orders"},
+		{name: "swap customer dog", method: http.MethodPost, path: "/api/v1/agent/license/users/user-1/swap-dog"},
+		{name: "list card batch cards", method: http.MethodGet, path: "/api/v1/agent/license/cards/batch-1/cards"},
 	} {
 		t.Run(tc.name+"/missing token", func(t *testing.T) {
 			rec := performRouteBoundaryRequest(router, tc.method, tc.path, "")
@@ -178,21 +178,32 @@ func TestPublicBoundaryRoutesAreExplicitlyRegistered(t *testing.T) {
 
 	routes := registeredRouteSet(router)
 	for _, route := range []string{
-		http.MethodGet + " /api/shop/products",
-		http.MethodPost + " /api/shop/channels",
-		http.MethodGet + " /api/shop/promotions",
-		http.MethodGet + " /api/shop/announcement",
 		http.MethodGet + " /api/shop/announcement/asset/:app_id/:filename",
-		http.MethodPost + " /api/shop/orders",
-		http.MethodGet + " /api/shop/orders/:order_no",
-		http.MethodPost + " /payment/callback/alipay/:channel_code",
-		http.MethodPost + " /payment/callback/wxpay/:channel_code",
 		http.MethodGet + " /api/docs/api",
 		http.MethodPost + " /term",
 		http.MethodGet + " /health",
 		http.MethodGet + " /ready",
 	} {
 		require.True(t, routes[route], "public boundary route must be explicitly registered: %s", route)
+	}
+	// The old store and its payment callbacks left with the commerce model; nothing else under
+	// /api/shop is public until the store is rebuilt.
+	for _, route := range []string{
+		http.MethodGet + " /api/shop/products",
+		http.MethodPost + " /api/shop/channels",
+		http.MethodGet + " /api/shop/promotions",
+		http.MethodGet + " /api/shop/announcement",
+		http.MethodPost + " /api/shop/orders",
+		http.MethodGet + " /api/shop/orders/:order_no",
+		http.MethodPost + " /payment/callback/alipay/:channel_code",
+		http.MethodPost + " /payment/callback/wxpay/:channel_code",
+	} {
+		require.False(t, routes[route], "removed public route is still registered: %s", route)
+	}
+	for route := range routes {
+		if strings.Contains(route, " /api/shop/") {
+			require.Equal(t, http.MethodGet+" /api/shop/announcement/asset/:app_id/:filename", route, "unexpected public store route")
+		}
 	}
 }
 

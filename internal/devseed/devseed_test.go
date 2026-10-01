@@ -50,7 +50,6 @@ func TestRunSeedsEveryDemoState(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "owner", summary.Owner)
 	require.Equal(t, 2, summary.Lines)
-	require.Equal(t, 7, summary.Products)
 	require.Equal(t, 4, summary.Versions)
 	require.Equal(t, 18, summary.Identities)
 	require.False(t, summary.AgentPasswordGenerated)
@@ -102,18 +101,43 @@ func TestRunSeedsEveryDemoState(t *testing.T) {
 	var agent models.Agent
 	require.NoError(t, db.Where("username = ?", DemoAgentUsername).First(&agent).Error)
 	require.Equal(t, models.StringArray{timeLine.AppID}, agent.AuthorizedApps)
-	var supplyOrders []models.SupplyOrder
-	require.NoError(t, db.Where("agent_id = ?", agent.AgentID).Order("created_at").Find(&supplyOrders).Error)
-	require.Len(t, supplyOrders, 2)
+	var wholesale []models.Purchase
+	require.NoError(t, db.Where("channel = ? AND buyer_agent_id = ?", models.PurchaseChannelWholesale, agent.AgentID).
+		Order("purchased_at").Find(&wholesale).Error)
+	require.Len(t, wholesale, 2)
+	require.Equal(t, models.PurchaseStatusFulfilled, wholesale[0].Status, "the paid wholesale order")
+	require.Equal(t, models.PurchaseStatusCreated, wholesale[1].Status, "the unpaid wholesale order")
 	var wholesaleCards int64
 	require.NoError(t, db.Model(&models.RedeemCode{}).
-		Where("purchase_id IN (?)", db.Model(&models.Order{}).Select("order_id").Where("source = ?", models.OrderSourceWholesale)).
+		Where("purchase_id IN (?)", db.Model(&models.Purchase{}).Select("purchase_id").Where("channel = ?", models.PurchaseChannelWholesale)).
 		Count(&wholesaleCards).Error)
 	require.EqualValues(t, 5, wholesaleCards)
 
-	var shopOrders int64
-	require.NoError(t, db.Model(&models.Order{}).Where("source = ?", "shop").Count(&shopOrders).Error)
-	require.EqualValues(t, summary.ShopOrders, shopOrders)
+	// Store purchases that were paid carry one card each; the unpaid and the closed one carry none.
+	var store []models.Purchase
+	require.NoError(t, db.Where("channel = ?", models.PurchaseChannelStore).Find(&store).Error)
+	storeStates := map[string]int{}
+	for _, purchase := range store {
+		storeStates[purchase.Status]++
+		var cards int64
+		require.NoError(t, db.Model(&models.RedeemCode{}).Where("purchase_id = ?", purchase.PurchaseID).Count(&cards).Error)
+		if purchase.Status == models.PurchaseStatusFulfilled {
+			require.EqualValues(t, 1, cards, purchase.ItemCode)
+		} else {
+			require.Zero(t, cards, purchase.Status)
+		}
+	}
+	require.Equal(t, map[string]int{
+		models.PurchaseStatusFulfilled: 10, models.PurchaseStatusCreated: 1, models.PurchaseStatusClosed: 1,
+	}, storeStates)
+
+	// Issued trial batches are purchases too, but the summary counts only the sold ones.
+	var sold int64
+	require.NoError(t, db.Model(&models.Purchase{}).Where("channel <> ?", models.PurchaseChannelIssue).Count(&sold).Error)
+	require.EqualValues(t, summary.Purchases, sold)
+	var batches int64
+	require.NoError(t, db.Model(&models.RedeemCode{}).Distinct("purchase_id").Count(&batches).Error)
+	require.EqualValues(t, summary.CardBatches, batches, "every purchase that minted cards is one batch")
 }
 
 func TestRunRefusesADatabaseThatAlreadyHasLines(t *testing.T) {

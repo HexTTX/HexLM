@@ -8,7 +8,7 @@ import { expectDividerGaps, expectHeaderRow, expectNoWrappedText, waitForDialogS
 
 const agent = {
   id: 'agent-1', user_id: 'e2e-admin', name: '华东代理', contact: '张三', phone: '13800000000', email: 'agent@example.com',
-  level: 'gold', status: 'active', discount_rate: 85, balance: 5200, total_sales: 18800, total_orders: 36, commission_rate: 12,
+  level: 'gold', status: 'active', discount_rate: 85, commission_rate: 12,
   authorized_apps: ['app-e2e'], granted_cfg: ['DogSwap'], username: 'east-agent', remark: '', last_active_at: '2026-09-20T00:00:00Z',
   created_at: '2026-09-01T00:00:00Z', updated_at: '2026-09-01T00:00:00Z',
 }

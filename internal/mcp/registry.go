@@ -266,26 +266,14 @@ var toolRegistry = []ToolDefinition{
 	listCardBatchesTool(),
 	queryCardTool(),
 	cardStatsTool(),
-	listSupplyOrdersTool(),
-	salesStatsTool(),
-	balanceRecordsTool(),
-	auditRecordsTool(),
 	systemStatusTool(),
 	agentDashboardStatsTool(),
-	listProductsTool(),
-	productStatsTool(),
-	supplyOrderStatsTool(),
-	salesRecordsTool(),
-	balanceStatsTool(),
 	listAppsTool(),
 	createUserTool(),
 	resetPasswordTool(),
 	issueTrialCardsTool(),
 	holdUserTool(),
 	releaseUserTool(),
-	createSupplyOrderTool(),
-	reconcilePaymentTool(),
-	cancelOrderTool(),
 }
 
 func readTool(name, description string, role ToolRole, scope ToolScope) ToolDefinition {
@@ -323,111 +311,12 @@ func listAppsTool() ToolDefinition {
 	}
 }
 
-func listProductsTool() ToolDefinition {
-	return ToolDefinition{
-		Name:        "list_products",
-		Description: "列出商品",
-		InputSchema: map[string]any{
-			"type":                 "object",
-			"additionalProperties": false,
-			"required":             []string{"app_id"},
-			"properties": map[string]any{
-				"app_id":  map[string]any{"type": "string", "minLength": 1, "maxLength": 36},
-				"keyword": map[string]any{"type": "string", "maxLength": maxMCPProductKeywordRunes},
-			},
-		},
-		Handler:  listProductsHandler,
-		Role:     ToolRoleAgent,
-		Scope:    ToolScopeAgentApp,
-		Severity: ToolSeverityRead,
-	}
-}
-
-func productStatsTool() ToolDefinition {
-	return ToolDefinition{
-		Name:        "product_stats",
-		Description: "获取商品统计",
-		InputSchema: map[string]any{
-			"type":                 "object",
-			"additionalProperties": false,
-			"required":             []string{"app_id"},
-			"properties": map[string]any{
-				"app_id": map[string]any{"type": "string", "minLength": 1, "maxLength": 36},
-			},
-		},
-		Handler:  productStatsHandler,
-		Role:     ToolRoleAgent,
-		Scope:    ToolScopeAgentApp,
-		Severity: ToolSeverityRead,
-	}
-}
-
-func supplyOrderStatsTool() ToolDefinition {
-	return ToolDefinition{
-		Name:        "supply_order_stats",
-		Description: "获取供货订单统计",
-		InputSchema: map[string]any{
-			"type":                 "object",
-			"additionalProperties": false,
-			"properties": map[string]any{
-				"app_id": map[string]any{"type": "string", "minLength": 1, "maxLength": 36},
-			},
-		},
-		Handler:  supplyOrderStatsHandler,
-		Role:     ToolRoleAgent,
-		Scope:    ToolScopeAgentApp,
-		Severity: ToolSeverityRead,
-	}
-}
-
-func salesRecordsTool() ToolDefinition {
-	return ToolDefinition{
-		Name:        "sales_records",
-		Description: "列出销售流水",
-		InputSchema: map[string]any{
-			"type":                 "object",
-			"additionalProperties": false,
-			"properties": map[string]any{
-				"app_id": map[string]any{"type": "string", "maxLength": 36},
-				"status": map[string]any{"type": "string", "enum": []string{
-					"all",
-					models.SupplyOrderStatusPending,
-					models.SupplyOrderStatusProcessing,
-					models.SupplyOrderStatusCompleted,
-					models.SupplyOrderStatusFailed,
-				}},
-				"keyword":    map[string]any{"type": "string", "maxLength": maxMCPProductKeywordRunes},
-				"start_date": map[string]any{"type": "string", "maxLength": 10},
-				"end_date":   map[string]any{"type": "string", "maxLength": 10},
-				"page":       map[string]any{"type": "integer", "minimum": 1, "maximum": maxMCPListUsersPage},
-				"page_size":  map[string]any{"type": "integer", "minimum": 1, "maximum": maxMCPListUsersPageSize},
-			},
-		},
-		Handler:  salesRecordsHandler,
-		Role:     ToolRoleAgent,
-		Scope:    ToolScopeAgentApp,
-		Severity: ToolSeverityRead,
-	}
-}
-
 func agentDashboardStatsTool() ToolDefinition {
 	return ToolDefinition{
 		Name:        "agent_dashboard_stats",
 		Description: "获取代理商仪表盘统计",
 		InputSchema: strictEmptyObjectSchema(),
 		Handler:     agentDashboardStatsHandler,
-		Role:        ToolRoleAgent,
-		Scope:       ToolScopeAgentApp,
-		Severity:    ToolSeverityRead,
-	}
-}
-
-func balanceStatsTool() ToolDefinition {
-	return ToolDefinition{
-		Name:        "balance_stats",
-		Description: "获取余额统计",
-		InputSchema: strictEmptyObjectSchema(),
-		Handler:     balanceStatsHandler,
 		Role:        ToolRoleAgent,
 		Scope:       ToolScopeAgentApp,
 		Severity:    ToolSeverityRead,
@@ -445,7 +334,7 @@ func listUsersTool() ToolDefinition {
 				"app_id":    map[string]any{"type": "string", "maxLength": 36},
 				"status":    map[string]any{"type": "string", "enum": mcpUserStatuses},
 				"mode":      map[string]any{"type": "string", "enum": mcpUserModes},
-				"keyword":   map[string]any{"type": "string", "maxLength": maxMCPProductKeywordRunes, "description": "按用户名包含匹配"},
+				"keyword":   map[string]any{"type": "string", "maxLength": maxMCPKeywordRunes, "description": "按用户名包含匹配"},
 				"page":      map[string]any{"type": "integer", "minimum": 1, "maximum": maxMCPListUsersPage},
 				"page_size": map[string]any{"type": "integer", "minimum": 1, "maximum": maxMCPListUsersPageSize},
 			},
@@ -487,7 +376,7 @@ func searchUsersTool() ToolDefinition {
 			"properties": map[string]any{
 				"app_id":    map[string]any{"type": "string", "maxLength": 36},
 				"field":     map[string]any{"type": "string", "enum": mcpUserFields},
-				"keyword":   map[string]any{"type": "string", "minLength": 1, "maxLength": maxMCPProductKeywordRunes},
+				"keyword":   map[string]any{"type": "string", "minLength": 1, "maxLength": maxMCPKeywordRunes},
 				"status":    map[string]any{"type": "string", "enum": mcpUserStatuses},
 				"mode":      map[string]any{"type": "string", "enum": mcpUserModes},
 				"page":      map[string]any{"type": "integer", "minimum": 1, "maximum": maxMCPListUsersPage},
@@ -511,7 +400,7 @@ func listCardBatchesTool() ToolDefinition {
 			"properties": map[string]any{
 				"app_id":    map[string]any{"type": "string", "maxLength": 36},
 				"source":    map[string]any{"type": "string", "enum": mcpCardBatchSources},
-				"keyword":   map[string]any{"type": "string", "maxLength": maxMCPProductKeywordRunes, "description": "按订单号或备注包含匹配"},
+				"keyword":   map[string]any{"type": "string", "maxLength": maxMCPKeywordRunes, "description": "按订单号或备注包含匹配"},
 				"page":      map[string]any{"type": "integer", "minimum": 1, "maximum": maxMCPListUsersPage},
 				"page_size": map[string]any{"type": "integer", "minimum": 1, "maximum": maxMCPListUsersPageSize},
 			},
@@ -557,108 +446,6 @@ func cardStatsTool() ToolDefinition {
 		Handler:  cardStatsHandler,
 		Role:     ToolRoleBoth,
 		Scope:    ToolScopeRoleScoped,
-		Severity: ToolSeverityRead,
-	}
-}
-
-func listSupplyOrdersTool() ToolDefinition {
-	return ToolDefinition{
-		Name:        "list_supply_orders",
-		Description: "列出供货订单",
-		InputSchema: map[string]any{
-			"type":                 "object",
-			"additionalProperties": false,
-			"properties": map[string]any{
-				"app_id":   map[string]any{"type": "string", "maxLength": 36},
-				"agent_id": map[string]any{"type": "string", "maxLength": 36},
-				"status": map[string]any{"type": "string", "enum": []string{
-					"all",
-					models.SupplyOrderStatusPending,
-					models.SupplyOrderStatusProcessing,
-					models.SupplyOrderStatusCompleted,
-					models.SupplyOrderStatusFailed,
-				}},
-				"keyword":   map[string]any{"type": "string", "maxLength": maxMCPProductKeywordRunes},
-				"page":      map[string]any{"type": "integer", "minimum": 1, "maximum": maxMCPListUsersPage},
-				"page_size": map[string]any{"type": "integer", "minimum": 1, "maximum": maxMCPListUsersPageSize},
-			},
-		},
-		Handler:  listSupplyOrdersHandler,
-		Role:     ToolRoleBoth,
-		Scope:    ToolScopeRoleScoped,
-		Severity: ToolSeverityRead,
-	}
-}
-
-func salesStatsTool() ToolDefinition {
-	return ToolDefinition{
-		Name:        "sales_stats",
-		Description: "获取销售统计",
-		InputSchema: map[string]any{
-			"type":                 "object",
-			"additionalProperties": false,
-			"properties": map[string]any{
-				"app_id": map[string]any{"type": "string", "maxLength": 36},
-			},
-		},
-		Handler:  salesStatsHandler,
-		Role:     ToolRoleBoth,
-		Scope:    ToolScopeRoleScoped,
-		Severity: ToolSeverityRead,
-	}
-}
-
-func balanceRecordsTool() ToolDefinition {
-	return ToolDefinition{
-		Name:        "balance_records",
-		Description: "列出余额流水",
-		InputSchema: map[string]any{
-			"type":                 "object",
-			"additionalProperties": false,
-			"properties": map[string]any{
-				"app_id":          map[string]any{"type": "string", "maxLength": 36},
-				"license_user_id": map[string]any{"type": "string", "maxLength": 36},
-				"type": map[string]any{"type": "string", "enum": []string{
-					"all",
-					"expense",
-					models.BalanceLogTypeRecharge,
-					models.BalanceLogTypeConsume,
-					models.BalanceLogTypeDeduct,
-					models.BalanceLogTypeCompensate,
-					models.BalanceLogTypeExpire,
-					models.BalanceLogTypeAdmin,
-				}},
-				"keyword":    map[string]any{"type": "string", "maxLength": maxMCPProductKeywordRunes},
-				"start_date": map[string]any{"type": "string", "maxLength": 10},
-				"end_date":   map[string]any{"type": "string", "maxLength": 10},
-				"page":       map[string]any{"type": "integer", "minimum": 1, "maximum": maxMCPListUsersPage},
-				"page_size":  map[string]any{"type": "integer", "minimum": 1, "maximum": maxMCPListUsersPageSize},
-			},
-		},
-		Handler:  balanceRecordsHandler,
-		Role:     ToolRoleBoth,
-		Scope:    ToolScopeRoleScoped,
-		Severity: ToolSeverityRead,
-	}
-}
-
-func auditRecordsTool() ToolDefinition {
-	return ToolDefinition{
-		Name:        "audit_records",
-		Description: "列出提卡审计记录（游商取卡号的记录，不含卡号）",
-		InputSchema: map[string]any{
-			"type":                 "object",
-			"additionalProperties": false,
-			"properties": map[string]any{
-				"app_id":    map[string]any{"type": "string", "maxLength": 36},
-				"keyword":   map[string]any{"type": "string", "maxLength": maxMCPProductKeywordRunes, "description": "按代理商名称或供货单号包含匹配"},
-				"page":      map[string]any{"type": "integer", "minimum": 1, "maximum": maxMCPListUsersPage},
-				"page_size": map[string]any{"type": "integer", "minimum": 1, "maximum": maxMCPListUsersPageSize},
-			},
-		},
-		Handler:  auditRecordsHandler,
-		Role:     ToolRoleAdmin,
-		Scope:    ToolScopeGlobal,
 		Severity: ToolSeverityRead,
 	}
 }

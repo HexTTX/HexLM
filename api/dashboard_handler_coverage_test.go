@@ -74,8 +74,6 @@ func TestDashboardHandlersReturnEmptyResultsForOwnerWithoutApps(t *testing.T) {
 		{name: "trends", handler: GetStatsTrends, path: "/dashboard/trends?app_ids=unknown,,&period=1h"},
 		{name: "regions", handler: GetRegionDistribution, path: "/dashboard/regions?app_ids=unknown&scope=international"},
 		{name: "users", handler: GetUserStats, path: "/dashboard/users?period=7d"},
-		{name: "finance", handler: GetFinanceStats, path: "/dashboard/finance?app_ids=unknown"},
-		{name: "finance trends", handler: GetFinanceTrends, path: "/dashboard/finance/trends?period=30d"},
 	}
 
 	for _, testCase := range tests {
@@ -98,8 +96,6 @@ func TestDashboardHandlersRejectMissingAuthentication(t *testing.T) {
 		{name: "trends", handler: GetStatsTrends},
 		{name: "regions", handler: GetRegionDistribution},
 		{name: "users", handler: GetUserStats},
-		{name: "finance", handler: GetFinanceStats},
-		{name: "finance trends", handler: GetFinanceTrends},
 	}
 
 	for _, testCase := range tests {

@@ -20,7 +20,7 @@ import (
 	"net/http"
 	"testing"
 
-	"hexlm/api"
+	publicapi "hexlm/api/public"
 	"hexlm/internal/middleware"
 
 	"github.com/gin-gonic/gin"
@@ -36,13 +36,19 @@ func TestAdminAgentRoutesCoexistStaticAndParam(t *testing.T) {
 
 	routes := registeredRouteSet(router)
 
-	require.True(t, routes[http.MethodGet+" /api/v1/agents/ledger"], "/agents/ledger static route must be registered")
 	require.True(t, routes[http.MethodGet+" /api/v1/agents/stats"], "/agents/stats static route must be registered")
 	require.True(t, routes[http.MethodGet+" /api/v1/agents/:id"], "/agents/:id param route must be registered")
-	require.True(t, routes[http.MethodGet+" /api/v1/agents/supply"], "/agents/supply static route must be registered")
-	require.True(t, routes[http.MethodGet+" /api/v1/agents/supply/:id"], "/agents/supply/:id param route must be registered")
-	require.True(t, routes[http.MethodGet+" /api/v1/agents/audit"], "/agents/audit static route must be registered")
-	require.False(t, routes[http.MethodGet+" /api/v1/agents/audit/:id"], "per-card audit records are gone")
+	// The agent ledger, supply orders and card fetch audits left with the old commerce model.
+	for _, route := range []string{
+		http.MethodGet + " /api/v1/agents/ledger",
+		http.MethodPost + " /api/v1/agents/:id/recharge",
+		http.MethodGet + " /api/v1/agents/supply",
+		http.MethodGet + " /api/v1/agents/supply/:id",
+		http.MethodGet + " /api/v1/agents/audit",
+		http.MethodGet + " /api/v1/agents/audit/:id",
+	} {
+		require.False(t, routes[route], "removed agent route is still registered: %s", route)
+	}
 }
 
 func TestAdminRoutesHavePermissionMappings(t *testing.T) {
@@ -107,15 +113,24 @@ func TestAdminCommerceRoutesAreRegistered(t *testing.T) {
 	routes := registeredRouteSet(router)
 
 	for _, route := range []string{
+		http.MethodGet + " /api/v1/payment/channels",
+		http.MethodGet + " /api/v1/payment/channels/:id",
+		http.MethodGet + " /api/v1/payment/channels/:id/health",
+		http.MethodPost + " /api/v1/payment/channels/health-check",
+	} {
+		require.True(t, routes[route], "commerce domain route must be registered: %s", route)
+	}
+	// Products, orders, promotions and payment reconciliation left with the old commerce model.
+	for _, route := range []string{
 		http.MethodGet + " /api/v1/market/products",
+		http.MethodGet + " /api/v1/market/orders",
 		http.MethodPost + " /api/v1/market/orders/:id/deliver",
 		http.MethodPost + " /api/v1/market/orders/:id/refund/reconcile",
-		http.MethodGet + " /api/v1/payment/channels",
-		http.MethodPost + " /api/v1/payment/channels/health-check",
+		http.MethodGet + " /api/v1/payment/channels/reconciliation-cases",
 		http.MethodPost + " /api/v1/payment/channels/reconciliation-cases/resolve",
 		http.MethodGet + " /api/v1/promotions",
 	} {
-		require.True(t, routes[route], "commerce domain route must be registered: %s", route)
+		require.False(t, routes[route], "removed commerce route is still registered: %s", route)
 	}
 }
 
@@ -130,13 +145,20 @@ func TestAdminOperationsRoutesAreRegistered(t *testing.T) {
 	for _, route := range []string{
 		http.MethodGet + " /api/v1/dashboard/stats",
 		http.MethodGet + " /api/v1/agents",
-		http.MethodPost + " /api/v1/agents/supply/:id/process",
 		http.MethodPost + " /api/v1/sessions/:id/disconnect",
 		http.MethodGet + " /api/v1/logs/operation",
 		http.MethodGet + " /api/v1/logs/script-errors",
-		http.MethodGet + " /api/v1/sales/stats",
 	} {
 		require.True(t, routes[route], "operations domain route must be registered: %s", route)
+	}
+	for _, route := range []string{
+		http.MethodGet + " /api/v1/dashboard/finance-stats",
+		http.MethodGet + " /api/v1/dashboard/finance-trends",
+		http.MethodPost + " /api/v1/agents/supply/:id/process",
+		http.MethodGet + " /api/v1/sales",
+		http.MethodGet + " /api/v1/sales/stats",
+	} {
+		require.False(t, routes[route], "removed operations route is still registered: %s", route)
 	}
 }
 
@@ -166,7 +188,9 @@ func TestAdminSystemAccountRouteRegistered(t *testing.T) {
 	require.True(t, routes[http.MethodGet+" /api/v1/system/accounts/:id/audit"], "/system/accounts/:id/audit route must be registered")
 }
 
-func TestPaymentChannelHealthRoutesKeepReadPublicAndMutationAdminOnly(t *testing.T) {
+// The health refresh stays an admin mutation. The store's public channel discovery went with the
+// store, and the admin side never served it, so no router answers it now.
+func TestPaymentChannelHealthRoutesStayAdminOnly(t *testing.T) {
 	t.Parallel()
 	gin.SetMode(gin.TestMode)
 
@@ -174,11 +198,12 @@ func TestPaymentChannelHealthRoutesKeepReadPublicAndMutationAdminOnly(t *testing
 	registerAdminRoutes(adminRouter)
 	adminRoutes := registeredRouteSet(adminRouter)
 
-	require.False(t, adminRoutes[http.MethodGet+" /api/v1/payment/channels/available"], "public channel discovery must not require admin routing")
+	require.False(t, adminRoutes[http.MethodGet+" /api/v1/payment/channels/available"], "public channel discovery must not move under admin routing")
 	require.True(t, adminRoutes[http.MethodPost+" /api/v1/payment/channels/health-check"], "health refresh must remain an admin mutation")
 
 	publicRouter := gin.New()
-	api.RegisterShopRoutes(publicRouter)
+	publicapi.RegisterRoutes(publicRouter)
 	publicRoutes := registeredRouteSet(publicRouter)
-	require.True(t, publicRoutes[http.MethodGet+" /api/shop/payment/channels/available"], "sales channel discovery must be public")
+	require.False(t, publicRoutes[http.MethodGet+" /api/shop/payment/channels/available"], "the old store's channel discovery is gone")
+	require.False(t, publicRoutes[http.MethodPost+" /api/shop/payment/channels/health-check"], "health refresh is never public")
 }

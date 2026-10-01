@@ -32,24 +32,23 @@ const maxTrialRemarkLength = 255
 
 // IssueTrialCardsInput asks for Count trial cards that each grant ItemCode. Every free grant goes
 // through here, whether it wins a prospect or compensates an existing user, so the trial cap sees
-// all of them. AgentID is set when an agent issues, to credit the conversion to them.
+// all of them. AgentID is set when an agent issues, to credit the conversion to them; OperatorID
+// is the console account that issues, the owner or the agent.
 type IssueTrialCardsInput struct {
-	AppID        string
-	ItemCode     string
-	Count        int
-	Remark       string
-	AgentID      string
-	OperatorID   string
-	OperatorName string
-	OperatorType string
-	Now          time.Time
+	AppID      string
+	ItemCode   string
+	Count      int
+	Remark     string
+	AgentID    string
+	OperatorID string
+	Now        time.Time
 }
 
-// TrialCardIssue is the zero-amount order that batches the cards, and the cards with their
+// TrialCardIssue is the zero-amount purchase that batches the cards, and the cards with their
 // numbers, which are shown in this response only.
 type TrialCardIssue struct {
-	Order models.Order
-	Cards []MintedCard
+	Purchase models.Purchase
+	Cards    []MintedCard
 }
 
 // TrialCardAllowance is how many trial cards of a line are live against its cap, and what the
@@ -103,12 +102,16 @@ func (s *TrialCardService) Allowance(appID string, now time.Time) (*TrialCardAll
 	return &TrialCardAllowance{Live: cards + gifts, Cards: cards, Gifts: gifts, Cap: config.GetTrialCap(), GrantKind: TrialGrantKind(app.BillingMode)}, nil
 }
 
-// Issue creates the zero-amount order and mints the cards in one transaction. The line row is
+// Issue creates the zero-amount purchase and mints the cards in one transaction. The line row is
 // locked while counting, so concurrent issues on one line cannot pass the cap together.
 func (s *TrialCardService) Issue(input IssueTrialCardsInput) (*TrialCardIssue, error) {
+	input.ItemCode = strings.TrimSpace(input.ItemCode)
 	grant, err := ParseItemCode(input.ItemCode)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrTrialIssueInvalid, err)
+	}
+	if grant.Kind != GrantTime && grant.Kind != GrantCoin {
+		return nil, fmt.Errorf("%w: trial cards grant time or coins only", ErrTrialIssueInvalid)
 	}
 	if grant.Permanent {
 		return nil, fmt.Errorf("%w: %w", ErrTrialIssueInvalid, ErrTrialPermanent)
@@ -123,7 +126,7 @@ func (s *TrialCardService) Issue(input IssueTrialCardsInput) (*TrialCardIssue, e
 	if now.IsZero() {
 		now = time.Now()
 	}
-	order := trialIssueOrder(input, grant, now)
+	purchase := trialIssuePurchase(input, grant, now)
 
 	issue := &TrialCardIssue{}
 	err = s.db.Transaction(func(tx *gorm.DB) error {
@@ -149,23 +152,18 @@ func (s *TrialCardService) Issue(input IssueTrialCardsInput) (*TrialCardIssue, e
 		if live, limit := liveCards+liveGifts, config.GetTrialCap(); live+int64(input.Count) > int64(limit) {
 			return fmt.Errorf("%w: %d of %d live", ErrTrialCapReached, live, limit)
 		}
-		if err := tx.Create(&order).Error; err != nil {
+		if err := tx.Create(&purchase).Error; err != nil {
 			return err
 		}
 		cards, err := mintRedeemCodesInTx(tx, MintInput{
-			AppID: input.AppID, PurchaseID: order.OrderID, Kind: models.RedeemCodeKindTrial, Count: input.Count,
+			AppID: input.AppID, PurchaseID: purchase.PurchaseID, Kind: models.RedeemCodeKindTrial, Count: input.Count,
 			ExpiresAt: RedeemDeadline(models.RedeemCodeKindTrial, now), Now: now,
 		})
 		if err != nil {
 			return err
 		}
-		issue.Order, issue.Cards = order, cards
-		return tx.Create(&models.OrderAuditLog{
-			OrderID: order.OrderID, OrderNo: order.OrderNo, Action: models.OrderAuditDelivered,
-			Detail: fmt.Sprintf("发放试用卡 %d 张", input.Count), AfterStatus: models.OrderStatusDelivered,
-			OperatorID: input.OperatorID, OperatorName: input.OperatorName, OperatorType: input.OperatorType,
-			Source: models.OrderSourceTrialIssue, AppID: input.AppID,
-		}).Error
+		issue.Purchase, issue.Cards = purchase, cards
+		return nil
 	})
 	if err != nil {
 		return nil, err
@@ -181,24 +179,21 @@ func TrialGrantKind(billingMode string) GrantKind {
 	return GrantTime
 }
 
-// trialIssueOrder writes the grant into the order's product snapshot, where the order grant
-// resolver reads it back. The order never goes through payment: it is fulfilled on creation.
-func trialIssueOrder(input IssueTrialCardsInput, grant Grant, now time.Time) models.Order {
-	order := models.Order{
-		AppID: input.AppID, ProductName: "试用卡 " + strings.TrimSpace(input.ItemCode),
-		Quantity: float64(input.Count), Status: models.OrderStatusDelivered, DeliveredAt: &now,
-		Source: models.OrderSourceTrialIssue, Remark: input.Remark,
+// trialIssuePurchase is the zero-amount purchase that batches a trial issue. It never goes
+// through payment, so it is fulfilled on creation; the item code is what each card grants.
+func trialIssuePurchase(input IssueTrialCardsInput, grant Grant, now time.Time) models.Purchase {
+	itemType := models.ItemTypeTime
+	if grant.Kind == GrantCoin {
+		itemType = models.ItemTypeCoin
 	}
-	switch {
-	case grant.Kind == GrantTime && grant.Permanent:
-		order.ProductType, order.IsPermanent = models.ProductTypeTime, true
-	case grant.Kind == GrantTime:
-		order.ProductType, order.TimeValue = models.ProductTypeTime, int(grant.Seconds/60)
-	default:
-		order.ProductType, order.PointsValue = models.ProductTypePoints, int(grant.Coins)
+	purchase := models.Purchase{
+		AppID: input.AppID, Channel: models.PurchaseChannelIssue, ItemType: itemType, ItemCode: input.ItemCode,
+		Quantity: int64(input.Count), AmountMinor: 0, Status: models.PurchaseStatusFulfilled, FulfilledAt: &now,
+		Note: input.Remark, CreatedBy: strings.TrimSpace(input.OperatorID),
 	}
 	if agentID := strings.TrimSpace(input.AgentID); agentID != "" {
-		order.AgentID = &agentID
+		purchase.SoldByAgentID = &agentID
 	}
-	return order
+	PreparePurchase(&purchase, now)
+	return purchase
 }

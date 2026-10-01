@@ -19,11 +19,18 @@ package mcp
 import (
 	"encoding/json"
 	"errors"
+	"strings"
 
 	mcpgo "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 var errMCPInvalidRawArguments = errors.New("invalid MCP tool arguments")
+
+// ErrToolAppNotAuthorized refuses a line the caller may not use.
+var ErrToolAppNotAuthorized = errors.New("MCP tool is not authorized for this application")
+
+// maxMCPKeywordRunes bounds the free-text keyword a list or search tool accepts.
+const maxMCPKeywordRunes = 100
 
 func parseMCPRawArguments(request *mcpgo.CallToolRequest) (map[string]json.RawMessage, error) {
 	if request == nil || request.Params == nil || len(request.Params.Arguments) == 0 {
@@ -74,4 +81,8 @@ func decodeRequiredMCPInt(raw map[string]json.RawMessage, key string, target *in
 func decodeRequiredMCPString(raw map[string]json.RawMessage, key string, target *string) bool {
 	value, ok := raw[key]
 	return ok && !isJSONNull(value) && json.Unmarshal(value, target) == nil
+}
+
+func isJSONNull(raw json.RawMessage) bool {
+	return strings.TrimSpace(string(raw)) == "null"
 }

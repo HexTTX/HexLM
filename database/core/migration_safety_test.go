@@ -112,7 +112,7 @@ func TestAutoMigrateIdempotent(t *testing.T) {
 
 	allModels := []interface{}{
 		&models.User{}, &models.App{}, &models.EndUser{},
-		&models.RedeemCode{}, &models.Order{}, &models.Agent{},
+		&models.RedeemCode{}, &models.Purchase{}, &models.Agent{},
 	}
 
 	for i := 0; i < 3; i++ {

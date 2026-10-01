@@ -10,11 +10,10 @@ import (
 	"gorm.io/gorm"
 )
 
-// The identity, card and audit tools run their queries under the request context: a call whose
-// client goes away stops at the query in flight and answers with the tool's generic error.
+// The identity and card tools run their queries under the request context: a call whose client
+// goes away stops at the query in flight and answers with the tool's generic error.
 func TestIdentityToolsStopWhenTheRequestIsCancelled(t *testing.T) {
 	agent := ToolInvocation{Principal: mcpAgentPrincipal("agent-a", "line-1"), AgentScope: &AgentScope{AgentID: "agent-a", AgentOwnerUserID: "owner-a", AuthorizedAppIDs: []string{"line-1"}}}
-	owner := ToolInvocation{Principal: mcpOwnerPrincipal("owner-a")}
 	tests := []struct {
 		name       string
 		handler    ToolHandler
@@ -28,7 +27,6 @@ func TestIdentityToolsStopWhenTheRequestIsCancelled(t *testing.T) {
 		{name: "list card batches", handler: listCardBatchesHandler, invocation: agent, request: `{}`, want: ErrToolListCardBatchesUnavailable},
 		{name: "query card", handler: queryCardHandler, invocation: agent, request: `{"code":"x"}`, want: ErrToolQueryCardUnavailable},
 		{name: "card stats", handler: cardStatsHandler, invocation: agent, request: `{}`, want: ErrToolCardStatsUnavailable},
-		{name: "audit records", handler: auditRecordsHandler, invocation: owner, request: `{}`, want: ErrToolAuditRecordsUnavailable},
 	}
 	for _, testCase := range tests {
 		t.Run(testCase.name, func(t *testing.T) {

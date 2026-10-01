@@ -28,8 +28,6 @@ type AgentWriteRateLimit struct {
 
 var agentWriteRateLimits = map[string]AgentWriteRateLimit{
 	"agent.card.issue_trial":     {Interval: 10 * time.Second, Burst: 10},
-	"agent.supply_order.codes":   {Interval: 5 * time.Second, Burst: 10},
-	"agent.supply_order.create":  {Interval: 3 * time.Second, Burst: 10},
 	"agent.user.report_lost_dog": {Interval: 5 * time.Second, Burst: 5},
 	"agent.user.reset_password":  {Interval: 5 * time.Second, Burst: 5},
 	"agent.user.set_account":     {Interval: 5 * time.Second, Burst: 5},

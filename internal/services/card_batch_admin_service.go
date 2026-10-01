@@ -13,13 +13,35 @@ import (
 	"gorm.io/gorm"
 )
 
-// Batch sources the card page filters by. A batch is the order its cards hang off: shop orders,
-// wholesale orders and the zero-amount orders that trial issues create.
+// Batch sources the card page filters by. A batch is the purchase its cards hang off, and its
+// source is the entry the purchase came through: store orders, console orders, wholesale orders
+// and the zero-amount purchases that trial issues create.
 const (
 	CardBatchSourceShop      = "shop"
-	CardBatchSourceWholesale = models.OrderSourceWholesale
-	CardBatchSourceTrial     = models.OrderSourceTrialIssue
+	CardBatchSourceDirect    = "direct"
+	CardBatchSourceWholesale = "wholesale"
+	CardBatchSourceTrial     = "trial_issue"
+	CardBatchSourceInApp     = "in_app"
 )
+
+// cardBatchChannels maps each source the console filters by to the purchase entry behind it.
+var cardBatchChannels = map[string]string{
+	CardBatchSourceShop:      models.PurchaseChannelStore,
+	CardBatchSourceDirect:    models.PurchaseChannelDirect,
+	CardBatchSourceWholesale: models.PurchaseChannelWholesale,
+	CardBatchSourceTrial:     models.PurchaseChannelIssue,
+	CardBatchSourceInApp:     models.PurchaseChannelInApp,
+}
+
+// CardBatchSourceOf names the source of a purchase entry for the console.
+func CardBatchSourceOf(channel string) string {
+	for source, mapped := range cardBatchChannels {
+		if mapped == channel {
+			return source
+		}
+	}
+	return channel
+}
 
 // Who handled a batch: the agent it is credited to, or the operator who issued it.
 const (
@@ -30,7 +52,7 @@ const (
 var (
 	// ErrCardBatchFilterInvalid rejects an unknown source or card state filter.
 	ErrCardBatchFilterInvalid = errors.New("invalid card batch filter")
-	// ErrCardBatchNotFound is returned for an order that has no cards.
+	// ErrCardBatchNotFound is returned for a purchase that has no cards.
 	ErrCardBatchNotFound = errors.New("card batch not found")
 )
 
@@ -38,7 +60,7 @@ var (
 type CardBatchListFilter struct {
 	AppIDs []string
 	// AgentID narrows the page to one agent's batches, for the agent portal: the trial cards the
-	// agent issued and the wholesale cards the agent bought, whose orders record the agent.
+	// agent issued and the wholesale cards the agent bought, whose purchases record the agent.
 	AgentID  string
 	Source   string
 	Keyword  string
@@ -47,14 +69,25 @@ type CardBatchListFilter struct {
 	Now      time.Time
 }
 
-// CardBatchGrant is what each card of a batch gives. It is nil when the order's product cannot be
-// read as a grant; the product name still says what was sold.
+// CardBatchGrant is what each card of a batch gives. It is nil when the purchase's item cannot be
+// read as a grant, such as a rebind card; the item type and code still say what was sold.
 type CardBatchGrant struct {
 	Kind      GrantKind `json:"kind"`
 	Tier      string    `json:"tier"`
 	Minutes   int64     `json:"minutes"`
 	Permanent bool      `json:"permanent"`
 	Coins     int64     `json:"coins"`
+}
+
+// cardBatchGrantOf reads the grant of a purchase for the console, or nil when it has none.
+func cardBatchGrantOf(purchase *models.Purchase) *CardBatchGrant {
+	grant, err := PurchaseGrant(purchase)
+	if err != nil {
+		return nil
+	}
+	return &CardBatchGrant{
+		Kind: grant.Kind, Tier: grant.Tier, Minutes: grant.Seconds / 60, Permanent: grant.Permanent, Coins: grant.Coins,
+	}
 }
 
 // CardBatchCounts splits a batch by card state. A revoked card counts as revoked even if it was
@@ -67,14 +100,16 @@ type CardBatchCounts struct {
 	Revoked  int64 `json:"revoked"`
 }
 
-// CardBatch is one row of the card page. Card numbers are never part of it.
+// CardBatch is one row of the card page. Card numbers are never part of it. OrderNo is the
+// purchase's display code, the number people read out and type to confirm a batch revocation.
 type CardBatch struct {
 	ID          string          `json:"id"`
 	AppID       string          `json:"app_id"`
 	OrderNo     string          `json:"order_no"`
 	Source      string          `json:"source"`
 	Kind        string          `json:"kind"`
-	ProductName string          `json:"product_name"`
+	ItemType    string          `json:"item_type"`
+	ItemCode    string          `json:"item_code"`
 	Grant       *CardBatchGrant `json:"grant"`
 	Counts      CardBatchCounts `json:"counts"`
 	ExpiresAt   *time.Time      `json:"expires_at"`
@@ -131,24 +166,22 @@ func (s *CardBatchAdminService) List(filter CardBatchListFilter) ([]CardBatch, i
 	if filter.Now.IsZero() {
 		filter.Now = time.Now()
 	}
-	query := s.db.Model(&models.Order{}).
+	query := s.db.Model(&models.Purchase{}).
 		Where("app_id IN ?", filter.AppIDs).
-		Where("order_id IN (?)", s.db.Model(&models.RedeemCode{}).Select("purchase_id").Where("app_id IN ?", filter.AppIDs))
+		Where("purchase_id IN (?)", s.db.Model(&models.RedeemCode{}).Select("purchase_id").Where("app_id IN ?", filter.AppIDs))
 	if filter.AgentID != "" {
-		query = query.Where("agent_id = ?", filter.AgentID)
+		query = query.Where("(sold_by_agent_id = ? OR buyer_agent_id = ?)", filter.AgentID, filter.AgentID)
 	}
-	switch filter.Source {
-	case "", "all":
-	case CardBatchSourceWholesale, CardBatchSourceTrial:
-		query = query.Where("source = ?", filter.Source)
-	case CardBatchSourceShop:
-		query = query.Where("(source IS NULL OR source NOT IN ?)", []string{CardBatchSourceWholesale, CardBatchSourceTrial})
-	default:
-		return nil, 0, ErrCardBatchFilterInvalid
+	if source := filter.Source; source != "" && source != "all" {
+		channel, ok := cardBatchChannels[source]
+		if !ok {
+			return nil, 0, ErrCardBatchFilterInvalid
+		}
+		query = query.Where("channel = ?", channel)
 	}
 	if keyword := strings.TrimSpace(filter.Keyword); keyword != "" {
 		like := "%" + kit.SanitizeSearchKeyword(keyword) + "%"
-		query = query.Where("(order_no LIKE ? OR remark LIKE ?)", like, like)
+		query = query.Where("(display_code LIKE ? OR note LIKE ?)", like, like)
 	}
 	var total int64
 	if err := query.Session(&gorm.Session{}).Count(&total).Error; err != nil {
@@ -161,11 +194,11 @@ func (s *CardBatchAdminService) List(filter CardBatchListFilter) ([]CardBatch, i
 	if pageSize < 1 || pageSize > 100 {
 		pageSize = 20
 	}
-	var orders []models.Order
-	if err := query.Order("created_at DESC, order_id").Offset((page - 1) * pageSize).Limit(pageSize).Find(&orders).Error; err != nil {
+	var purchases []models.Purchase
+	if err := query.Order("purchased_at DESC, purchase_id").Offset((page - 1) * pageSize).Limit(pageSize).Find(&purchases).Error; err != nil {
 		return nil, 0, err
 	}
-	batches, err := s.buildBatches(orders, filter.Now)
+	batches, err := s.buildBatches(purchases, filter.Now)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -229,15 +262,15 @@ func (s *CardBatchAdminService) AgentBatchAppID(agentID string, appIDs []string,
 
 // Batch returns one batch of a line.
 func (s *CardBatchAdminService) Batch(appID, batchID string, now time.Time) (*CardBatch, error) {
-	var order models.Order
-	err := s.db.Where("app_id = ? AND order_id = ?", appID, batchID).Take(&order).Error
+	var purchase models.Purchase
+	err := s.db.Where("app_id = ? AND purchase_id = ?", appID, batchID).Take(&purchase).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, ErrCardBatchNotFound
 	}
 	if err != nil {
 		return nil, err
 	}
-	batches, err := s.buildBatches([]models.Order{order}, now)
+	batches, err := s.buildBatches([]models.Purchase{purchase}, now)
 	if err != nil {
 		return nil, err
 	}
@@ -367,15 +400,16 @@ type cardBatchDeadlineRow struct {
 	ExpiresAt  time.Time
 }
 
-// buildBatches adds card counts, deadlines, grants and handlers to the orders, keeping their order.
-func (s *CardBatchAdminService) buildBatches(orders []models.Order, now time.Time) ([]CardBatch, error) {
-	batches := make([]CardBatch, 0, len(orders))
-	if len(orders) == 0 {
+// buildBatches adds card counts, deadlines, grants and handlers to the purchases, keeping their
+// order.
+func (s *CardBatchAdminService) buildBatches(purchases []models.Purchase, now time.Time) ([]CardBatch, error) {
+	batches := make([]CardBatch, 0, len(purchases))
+	if len(purchases) == 0 {
 		return batches, nil
 	}
-	ids := make([]string, len(orders))
-	for i := range orders {
-		ids[i] = orders[i].OrderID
+	ids := make([]string, len(purchases))
+	for i := range purchases {
+		ids[i] = purchases[i].PurchaseID
 	}
 	var counts []cardBatchCountRow
 	if err := s.db.Model(&models.RedeemCode{}).
@@ -407,25 +441,27 @@ func (s *CardBatchAdminService) buildBatches(orders []models.Order, now time.Tim
 			kindByID[row.PurchaseID] = row.Kind
 		}
 	}
-	handlers, err := s.batchHandlers(orders)
+	handlers, err := s.batchHandlers(purchases)
 	if err != nil {
 		return nil, err
 	}
-	for _, order := range orders {
-		row := countByID[order.OrderID]
+	for i := range purchases {
+		purchase := &purchases[i]
+		row := countByID[purchase.PurchaseID]
 		batch := CardBatch{
-			ID: order.OrderID, AppID: order.AppID, OrderNo: order.OrderNo, Source: cardBatchSource(order.Source),
-			Kind: kindByID[order.OrderID], ProductName: order.ProductName, Grant: cardBatchGrant(&order),
+			ID: purchase.PurchaseID, AppID: purchase.AppID, OrderNo: purchase.DisplayCode,
+			Source: CardBatchSourceOf(purchase.Channel), Kind: kindByID[purchase.PurchaseID],
+			ItemType: purchase.ItemType, ItemCode: purchase.ItemCode, Grant: cardBatchGrantOf(purchase),
 			Counts: CardBatchCounts{
 				Total: row.Total, Redeemed: row.Redeemed, Expired: row.Expired, Revoked: row.Revoked,
 				Unused: row.Total - row.Redeemed - row.Expired - row.Revoked,
 			},
-			Remark: order.Remark, CreatedAt: order.CreatedAt,
+			Remark: purchase.Note, CreatedAt: purchase.PurchasedAt,
 		}
-		if deadline, ok := deadlineByID[order.OrderID]; ok {
+		if deadline, ok := deadlineByID[purchase.PurchaseID]; ok {
 			batch.ExpiresAt = &deadline
 		}
-		if handler, ok := handlers[order.OrderID]; ok {
+		if handler, ok := handlers[purchase.PurchaseID]; ok {
 			batch.HandlerKind, batch.HandlerName = handler[0], handler[1]
 		}
 		batches = append(batches, batch)
@@ -433,35 +469,16 @@ func (s *CardBatchAdminService) buildBatches(orders []models.Order, now time.Tim
 	return batches, nil
 }
 
-func cardBatchSource(source string) string {
-	if source == CardBatchSourceWholesale || source == CardBatchSourceTrial {
-		return source
-	}
-	return CardBatchSourceShop
-}
-
-func cardBatchGrant(order *models.Order) *CardBatchGrant {
-	grant, err := orderSnapshotGrant(orderSnapshot(order))
-	if err != nil {
-		return nil
-	}
-	return &CardBatchGrant{
-		Kind: grant.Kind, Tier: grant.Tier, Minutes: grant.Seconds / 60, Permanent: grant.Permanent, Coins: grant.Coins,
-	}
-}
-
-// batchHandlers names who handled each batch: the agent an order is credited to, otherwise the
-// operator recorded when a trial issue was delivered.
-func (s *CardBatchAdminService) batchHandlers(orders []models.Order) (map[string][2]string, error) {
-	handlers := map[string][2]string{}
+// batchHandlers names who handled each batch: the agent a purchase is credited to, as seller or as
+// wholesale buyer, otherwise the console account that made it. Store purchases have neither.
+func (s *CardBatchAdminService) batchHandlers(purchases []models.Purchase) (map[string][2]string, error) {
 	agentIDs := []string{}
-	trialIDs := []string{}
-	for _, order := range orders {
-		switch {
-		case order.AgentID != nil && *order.AgentID != "":
-			agentIDs = append(agentIDs, *order.AgentID)
-		case order.Source == CardBatchSourceTrial:
-			trialIDs = append(trialIDs, order.OrderID)
+	accountIDs := []string{}
+	for i := range purchases {
+		if agentID := purchaseAgentID(&purchases[i]); agentID != "" {
+			agentIDs = append(agentIDs, agentID)
+		} else if purchases[i].CreatedBy != "" {
+			accountIDs = append(accountIDs, purchases[i].CreatedBy)
 		}
 	}
 	agentNames := map[string]string{}
@@ -474,29 +491,37 @@ func (s *CardBatchAdminService) batchHandlers(orders []models.Order) (map[string
 			agentNames[agent.AgentID] = agent.Name
 		}
 	}
-	operatorNames := map[string]string{}
-	if len(trialIDs) > 0 {
-		var logs []models.OrderAuditLog
-		if err := s.db.Select("order_id", "operator_name", "created_at").
-			Where("order_id IN ? AND action = ?", trialIDs, models.OrderAuditDelivered).
-			Order("created_at").Find(&logs).Error; err != nil {
+	accountNames := map[string]string{}
+	if len(accountIDs) > 0 {
+		var users []models.User
+		if err := s.db.Unscoped().Select("user_id", "username").Where("user_id IN ?", accountIDs).Find(&users).Error; err != nil {
 			return nil, err
 		}
-		for _, log := range logs {
-			if _, seen := operatorNames[log.OrderID]; !seen {
-				operatorNames[log.OrderID] = log.OperatorName
-			}
+		for _, user := range users {
+			accountNames[user.UserID] = user.Username
 		}
 	}
-	for _, order := range orders {
-		switch {
-		case order.AgentID != nil && *order.AgentID != "":
-			handlers[order.OrderID] = [2]string{CardBatchHandlerAgent, agentNames[*order.AgentID]}
-		case order.Source == CardBatchSourceTrial:
-			handlers[order.OrderID] = [2]string{CardBatchHandlerOperator, operatorNames[order.OrderID]}
+	handlers := map[string][2]string{}
+	for i := range purchases {
+		purchase := &purchases[i]
+		if agentID := purchaseAgentID(purchase); agentID != "" {
+			handlers[purchase.PurchaseID] = [2]string{CardBatchHandlerAgent, agentNames[agentID]}
+		} else if purchase.CreatedBy != "" {
+			handlers[purchase.PurchaseID] = [2]string{CardBatchHandlerOperator, accountNames[purchase.CreatedBy]}
 		}
 	}
 	return handlers, nil
+}
+
+// purchaseAgentID is the agent a purchase is credited to: its seller, or the wholesale buyer.
+func purchaseAgentID(purchase *models.Purchase) string {
+	switch {
+	case purchase.SoldByAgentID != nil && *purchase.SoldByAgentID != "":
+		return *purchase.SoldByAgentID
+	case purchase.BuyerAgentID != nil && *purchase.BuyerAgentID != "":
+		return *purchase.BuyerAgentID
+	}
+	return ""
 }
 
 // OwnerAppIDs lists the lines an administrator owns, for a list or lookup that spans all of them.

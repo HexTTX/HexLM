@@ -9,7 +9,7 @@ const DESKTOP = { width: 1440, height: 900 }
 const PHONE = { width: 390, height: 844 }
 
 const trial = cardBatchFixture({
-  id: 'b-1', order_no: 'ORD20260928AB12CD', source: 'trial_issue', kind: 'trial', product_name: '试用卡 Days',
+  id: 'b-1', order_no: 'ORD20260928AB12CD', source: 'trial_issue', kind: 'trial', item_type: 'TIME', item_code: 'Days',
   grant: { kind: 'time', tier: 'Days', minutes: 1440, permanent: false, coins: 0 }, handler_kind: 'agent', handler_name: 'E2E Agent',
   remark: '拉新活动', counts: { total: 60, unused: 57, redeemed: 1, expired: 1, revoked: 1 },
 })

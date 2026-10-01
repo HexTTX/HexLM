@@ -5,11 +5,13 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"hexlm/config"
 	"hexlm/database/core"
 	"hexlm/database/models"
 	"hexlm/internal/kit"
+	"hexlm/internal/services"
 
 	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"
@@ -29,7 +31,7 @@ func setupCardBatchAPITest(t *testing.T) *gorm.DB {
 	require.NoError(t, err)
 	require.NoError(t, db.AutoMigrate(
 		&models.App{}, &models.EndUser{}, &models.Credential{}, &models.OAuthBinding{}, &models.Entitlement{}, &models.EnforcementRecord{},
-		&models.RedeemCode{}, &models.CoinSpend{}, &models.TimeSpend{}, &models.Order{}, &models.OrderAuditLog{}, &models.Agent{}, &models.OperationLog{},
+		&models.RedeemCode{}, &models.CoinSpend{}, &models.TimeSpend{}, &models.Purchase{}, &models.User{}, &models.Agent{}, &models.OperationLog{},
 		&models.RiskSignal{}, &models.Organization{}, &models.SeatGrant{}, &models.SeatLog{},
 		&models.CloudVarEntry{}, &models.CredHostEntry{}, &models.TelemetryEvent{},
 	))
@@ -45,7 +47,27 @@ func setupCardBatchAPITest(t *testing.T) *gorm.DB {
 		{AppID: "card-coin-line", UserID: cardBatchTestOwner, Name: "Coins", BillingMode: models.BillingModePoints},
 		{AppID: "card-other-line", UserID: "someone-else", Name: "Other", BillingMode: models.BillingModeTime},
 	}).Error)
+	// The owner's console account, whose username names the batches the owner issues.
+	require.NoError(t, db.Create(&models.User{UserID: cardBatchTestOwner, Username: "Owner", PasswordHash: "hash"}).Error)
 	return db
+}
+
+// seedPurchase writes a purchase for a test to hang cards off. Unset fields default to a fulfilled
+// issue purchase of one month of time; the display code is derived from the identifier.
+func seedPurchase(t *testing.T, db *gorm.DB, purchase models.Purchase) models.Purchase {
+	t.Helper()
+	if purchase.Channel == "" {
+		purchase.Channel = models.PurchaseChannelIssue
+	}
+	if purchase.ItemType == "" {
+		purchase.ItemType, purchase.ItemCode = models.ItemTypeTime, models.TimeTierMonth
+	}
+	if purchase.Status == "" {
+		purchase.Status = models.PurchaseStatusFulfilled
+	}
+	services.PreparePurchase(&purchase, time.Now())
+	require.NoError(t, db.Create(&purchase).Error)
+	return purchase
 }
 
 func callCardAPI(t *testing.T, handler gin.HandlerFunc, method, path string, params gin.Params, owner string, body any) *httptest.ResponseRecorder {
@@ -120,6 +142,25 @@ func TestCardBatchAPIIssuesTrialCardsAndNeverShowsTheirNumbersAgain(t *testing.T
 	require.Equal(t, batchID, item["id"])
 	require.Equal(t, "Owner", item["handler_name"])
 	require.EqualValues(t, 3, item["counts"].(map[string]any)["unused"])
+	require.Equal(t, "trial_issue", item["source"])
+	require.Equal(t, models.ItemTypeTime, item["item_type"])
+	require.Equal(t, models.TimeTierWeek, item["item_code"])
+	require.NotContains(t, item, "product_name")
+
+	// The batch is a zero-amount issue purchase, fulfilled at once and made by the operator.
+	var purchase models.Purchase
+	require.NoError(t, db.Where("purchase_id = ?", batchID).Take(&purchase).Error)
+	require.Equal(t, purchase.DisplayCode, item["order_no"])
+	require.Equal(t, models.PurchaseChannelIssue, purchase.Channel)
+	require.Equal(t, models.PurchaseStatusFulfilled, purchase.Status)
+	require.Zero(t, purchase.AmountMinor)
+	require.EqualValues(t, 3, purchase.Quantity)
+	require.Equal(t, "补偿停服", purchase.Note)
+	require.Equal(t, cardBatchTestOwner, purchase.CreatedBy)
+	require.Nil(t, purchase.SoldByAgentID)
+	var coinItemType string
+	require.NoError(t, db.Model(&models.Purchase{}).Where("purchase_id = ?", coinBatch).Pluck("item_type", &coinItemType).Error)
+	require.Equal(t, models.ItemTypeCoin, coinItemType)
 
 	response = callCardAPI(t, GetCardBatch, http.MethodGet, "/license/cards/"+batchID, batchParams(batchID), cardBatchTestOwner, nil)
 	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
@@ -148,7 +189,8 @@ func TestCardBatchAPIRevokesByNumberByCardAndByBatch(t *testing.T) {
 	db := setupCardBatchAPITest(t)
 	batchID, codes := issueTrialThroughAPI(t, map[string]any{"app_id": "card-line", "item_code": "Days", "count": 3, "remark": "测试"})
 	var orderNo string
-	require.NoError(t, db.Model(&models.Order{}).Where("order_id = ?", batchID).Pluck("order_no", &orderNo).Error)
+	require.NoError(t, db.Model(&models.Purchase{}).Where("purchase_id = ?", batchID).Pluck("display_code", &orderNo).Error)
+	require.NotEmpty(t, orderNo)
 
 	response := callCardAPI(t, LookupCard, http.MethodPost, "/license/cards/lookup", nil, cardBatchTestOwner, map[string]any{"code": strings.ToLower(codes[0])})
 	require.Equal(t, http.StatusOK, response.Code, response.Body.String())

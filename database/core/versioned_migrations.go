@@ -23,6 +23,7 @@ import (
 	"errors"
 	"fmt"
 	"path"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -103,6 +104,7 @@ const (
 	cloudVarNotesMigrationVersion                           int64 = 78
 	linkHostNotesMigrationVersion                           int64 = 79
 	releaseFeedMigrationVersion                             int64 = 80
+	purchasesMigrationVersion                               int64 = 81
 	shopProductMaximumQuantityMigrationVersion              int64 = 32
 )
 
@@ -448,8 +450,48 @@ func applyVersionedMigrationStatements(db *gorm.DB, migration VersionedMigration
 	}).Error
 }
 
+// retiredCommerceTables are the old shop and order tables that 000081 drops. Their models are
+// gone, so a new install never has them.
+var retiredCommerceTables = []string{
+	"products", "product_legacy_limit_review_cases", "product_legacy_restriction_migration_audits",
+	"orders", "order_audit_logs", "order_fulfillments", "order_fulfillment_reconciliation_cases",
+	"order_paid_time_reconciliation_cases", "supply_orders", "promotions", "promotion_usages",
+	"sales_records", "balance_logs", "shop_order_accesses", "shop_order_sessions",
+	"shop_order_password_failures", "shop_payment_receipts", "shop_notification_deliveries",
+	"shop_notification_delivery_sequences", "payment_limit_buckets", "payment_limit_reservations",
+	"payment_reconciliation_states", "payment_channel_reconciliation_cases", "refunds",
+	"refund_reconciliation_cases", "outbox_tasks",
+}
+
+var retiredCommerceTablePatterns = func() map[string]*regexp.Regexp {
+	patterns := make(map[string]*regexp.Regexp, len(retiredCommerceTables))
+	for _, table := range retiredCommerceTables {
+		patterns[table] = regexp.MustCompile(`(^|[^a-z0-9_])` + table + `([^a-z0-9_]|$)`)
+	}
+	return patterns
+}()
+
+// namesMissingRetiredCommerceTable reports whether a statement of a migration older than 000081
+// names a retired commerce table that this database does not have. Such a statement only ever
+// served the old shop: on a new install it would build a table 000081 drops again, or fail on one
+// that was never made, so it is skipped. A database that still has the table runs it as before.
+func namesMissingRetiredCommerceTable(db *gorm.DB, migration VersionedMigration, normalized string) bool {
+	if migration.Version >= purchasesMigrationVersion {
+		return false
+	}
+	for _, table := range retiredCommerceTables {
+		if retiredCommerceTablePatterns[table].MatchString(normalized) && !db.Migrator().HasTable(table) {
+			return true
+		}
+	}
+	return false
+}
+
 func skipAlreadyAppliedMigrationStatement(db *gorm.DB, migration VersionedMigration, statement string) bool {
 	normalized := strings.ToLower(strings.Join(strings.Fields(statement), " "))
+	if namesMissingRetiredCommerceTable(db, migration, normalized) {
+		return true
+	}
 	if migration.Version == 6 && normalizeMigrationDriver(migration.Driver) == "mysql" {
 		switch {
 		case strings.Contains(normalized, "create unique index idx_client_config_nonces_app_hash"):
@@ -492,6 +534,7 @@ var migrationStatementSkippers = map[int64]migrationStatementSkipper{
 	cloudVarNotesMigrationVersion:                           skipRecentMigrationStatement,
 	linkHostNotesMigrationVersion:                           skipRecentMigrationStatement,
 	releaseFeedMigrationVersion:                             skipRecentMigrationStatement,
+	purchasesMigrationVersion:                               skipRecentMigrationStatement,
 	productLegacyRestrictionRecoveryMigrationVersion:        skipRecentMigrationStatement,
 	cloudConfigReconciliationRecoveryMigrationVersion:       skipRecentMigrationStatement,
 	40: skipRecentMigrationStatement,
@@ -566,6 +609,7 @@ var recentMigrationStatementSkippers = map[int64]normalizedMigrationStatementSki
 	cloudVarNotesMigrationVersion:                           skipColumnPresenceStatement,
 	linkHostNotesMigrationVersion:                           skipColumnPresenceStatement,
 	releaseFeedMigrationVersion:                             skipMigration80Statement,
+	purchasesMigrationVersion:                               skipColumnPresenceStatement,
 	productLegacyRestrictionRecoveryMigrationVersion:        skipMigration43Statement,
 	cloudConfigReconciliationRecoveryMigrationVersion:       skipMigration42Statement,
 	40: skipMigration40Statement,
@@ -580,13 +624,13 @@ var recentMigrationStatementSkippers = map[int64]normalizedMigrationStatementSki
 }
 
 func skipMigration44Statement(db *gorm.DB, normalized string) bool {
-	if !db.Migrator().HasTable(&models.Order{}) ||
+	if !db.Migrator().HasTable("orders") ||
 		!db.Migrator().HasTable(&models.PaymentChannel{}) ||
-		!db.Migrator().HasTable(&models.PaymentChannelReconciliationCase{}) {
+		!db.Migrator().HasTable("payment_channel_reconciliation_cases") {
 		return true
 	}
 	for _, column := range []string{"order_id", "app_id", "order_no", "payment_method", "payment_channel_id", "created_at", "paid_at"} {
-		if !db.Migrator().HasColumn(&models.Order{}, column) {
+		if !db.Migrator().HasColumn("orders", column) {
 			return true
 		}
 	}
@@ -604,11 +648,11 @@ func skipMigration44Statement(db *gorm.DB, normalized string) bool {
 func skipMigration45Statement(db *gorm.DB, normalized string) bool {
 	switch {
 	case strings.Contains(normalized, "alter table shop_notification_deliveries add column generation_sequence"):
-		return db.Migrator().HasColumn(&models.ShopNotificationDelivery{}, "generation_sequence")
+		return db.Migrator().HasColumn("shop_notification_deliveries", "generation_sequence")
 	case strings.Contains(normalized, migrationCreateTable) && strings.Contains(normalized, "shop_notification_delivery_sequences"):
-		return db.Migrator().HasTable(&models.ShopNotificationDeliverySequence{})
+		return db.Migrator().HasTable("shop_notification_delivery_sequences")
 	case strings.Contains(normalized, "idx_shop_notification_deliveries_generation"):
-		return db.Migrator().HasIndex(&models.ShopNotificationDelivery{}, "idx_shop_notification_deliveries_generation")
+		return db.Migrator().HasIndex("shop_notification_deliveries", "idx_shop_notification_deliveries_generation")
 	default:
 		return false
 	}
@@ -846,13 +890,13 @@ func skipMigration42Statement(db *gorm.DB, normalized string) bool {
 func skipMigration43Statement(db *gorm.DB, normalized string) bool {
 	switch {
 	case strings.Contains(normalized, "insert into product_legacy_limit_review_cases"):
-		if !db.Migrator().HasTable(&models.Product{}) {
+		if !db.Migrator().HasTable("products") {
 			return true
 		}
 		if strings.Contains(normalized, "from products as p join schema_migrations") {
-			return !db.Migrator().HasColumn(&models.Product{}, "created_at")
+			return !db.Migrator().HasColumn("products", "created_at")
 		}
-		return !db.Migrator().HasColumn(&models.Product{}, "limit_per_user")
+		return !db.Migrator().HasColumn("products", "limit_per_user")
 	case strings.HasPrefix(normalized, "update supply_orders"):
 		return !hasMigration43SupplyOrderContract(db)
 	}
@@ -860,14 +904,14 @@ func skipMigration43Statement(db *gorm.DB, normalized string) bool {
 }
 
 func hasMigration43SupplyOrderContract(db *gorm.DB) bool {
-	if !db.Migrator().HasTable(&models.SupplyOrder{}) {
+	if !db.Migrator().HasTable("supply_orders") {
 		return false
 	}
 	for _, column := range []string{
 		"status", "snapshot_status", "snapshot_source", "card_usage_type", "unbind_quota",
 		"product_type", "time_value", "points_value", "is_permanent", "is_unlimited_points",
 	} {
-		if !db.Migrator().HasColumn(&models.SupplyOrder{}, column) {
+		if !db.Migrator().HasColumn("supply_orders", column) {
 			return false
 		}
 	}
@@ -917,7 +961,7 @@ func skipMigration39Statement(db *gorm.DB, normalized string) bool {
 
 func skipMigration36Statement(db *gorm.DB, normalized string) bool {
 	return strings.HasPrefix(normalized, "alter table shop_order_accesses add column recovery_code_last_sent_at") &&
-		(!db.Migrator().HasTable(&models.ShopOrderAccess{}) || db.Migrator().HasColumn(&models.ShopOrderAccess{}, "recovery_code_last_sent_at"))
+		(!db.Migrator().HasTable("shop_order_accesses") || db.Migrator().HasColumn("shop_order_accesses", "recovery_code_last_sent_at"))
 }
 
 func skipMigration35Statement(db *gorm.DB, normalized string) bool {
@@ -951,11 +995,11 @@ func skipMigration34Statement(db *gorm.DB, normalized string) bool {
 func skipMigration33Statement(db *gorm.DB, normalized string) bool {
 	switch {
 	case strings.HasPrefix(normalized, "alter table promotions add column code_key"):
-		return !db.Migrator().HasTable(&models.Promotion{}) || db.Migrator().HasColumn("promotions", "code_key")
+		return !db.Migrator().HasTable("promotions") || db.Migrator().HasColumn("promotions", "code_key")
 	case strings.HasPrefix(normalized, "alter table promotions add column code"):
-		return !db.Migrator().HasTable(&models.Promotion{}) || db.Migrator().HasColumn(&models.Promotion{}, "code")
+		return !db.Migrator().HasTable("promotions") || db.Migrator().HasColumn("promotions", "code")
 	case strings.Contains(normalized, "create unique index idx_promotions_app_code"):
-		return !db.Migrator().HasTable(&models.Promotion{}) || db.Migrator().HasIndex(&models.Promotion{}, "idx_promotions_app_code")
+		return !db.Migrator().HasTable("promotions") || db.Migrator().HasIndex("promotions", "idx_promotions_app_code")
 	}
 	return false
 }
@@ -963,13 +1007,13 @@ func skipMigration33Statement(db *gorm.DB, normalized string) bool {
 func skipMigration32Statement(db *gorm.DB, normalized string) bool {
 	switch {
 	case strings.Contains(normalized, "insert into product_legacy_limit_review_cases"):
-		return !db.Migrator().HasTable(&models.Product{}) || !db.Migrator().HasColumn(&models.Product{}, "limit_per_user")
+		return !db.Migrator().HasTable("products") || !db.Migrator().HasColumn("products", "limit_per_user")
 	case strings.HasPrefix(normalized, "alter table products add column max_quantity_per_order"):
-		return !db.Migrator().HasTable(&models.Product{}) || db.Migrator().HasColumn(&models.Product{}, "max_quantity_per_order")
+		return !db.Migrator().HasTable("products") || db.Migrator().HasColumn("products", "max_quantity_per_order")
 	case strings.HasPrefix(normalized, "update products set max_quantity_per_order"):
-		return !db.Migrator().HasTable(&models.Product{}) || !db.Migrator().HasColumn(&models.Product{}, "max_quantity_per_order")
+		return !db.Migrator().HasTable("products") || !db.Migrator().HasColumn("products", "max_quantity_per_order")
 	case strings.HasPrefix(normalized, "alter table products drop column limit_per_user"):
-		return !db.Migrator().HasTable(&models.Product{}) || !db.Migrator().HasColumn(&models.Product{}, "limit_per_user")
+		return !db.Migrator().HasTable("products") || !db.Migrator().HasColumn("products", "limit_per_user")
 	}
 	return false
 }
@@ -981,9 +1025,9 @@ func skipMigration31Statement(db *gorm.DB, normalized string) bool {
 	// database with only the old schema to apply the missing pieces.
 	switch {
 	case strings.HasPrefix(normalized, "alter table orders"):
-		return !db.Migrator().HasTable(&models.Order{}) || hasMigration31OrderColumn(db, normalized)
+		return !db.Migrator().HasTable("orders") || hasMigration31OrderColumn(db, normalized)
 	case strings.HasPrefix(normalized, "alter table refunds"):
-		return !db.Migrator().HasTable(&models.Refund{}) || hasMigration31RefundColumn(db, normalized)
+		return !db.Migrator().HasTable("refunds") || hasMigration31RefundColumn(db, normalized)
 	case strings.HasPrefix(normalized, "alter table apps"):
 		return !db.Migrator().HasTable(&models.App{}) || hasMigration31AppColumn(db, normalized)
 	case strings.HasPrefix(normalized, "alter table cards"):
@@ -1031,9 +1075,9 @@ func skipMigration30Statement(db *gorm.DB, normalized string) bool {
 func skipMigration30ProductStatement(db *gorm.DB, normalized string) bool {
 	switch {
 	case strings.Contains(normalized, migrationAddCardUsageType):
-		return !db.Migrator().HasTable(&models.Product{}) || db.Migrator().HasColumn(&models.Product{}, migrationColumnCardUsageType)
+		return !db.Migrator().HasTable("products") || db.Migrator().HasColumn("products", migrationColumnCardUsageType)
 	case strings.Contains(normalized, migrationAddUnbindQuota):
-		return !db.Migrator().HasTable(&models.Product{}) || db.Migrator().HasColumn(&models.Product{}, migrationColumnUnbindQuota)
+		return !db.Migrator().HasTable("products") || db.Migrator().HasColumn("products", migrationColumnUnbindQuota)
 	}
 	return false
 }
@@ -1041,9 +1085,9 @@ func skipMigration30ProductStatement(db *gorm.DB, normalized string) bool {
 func skipMigration30OrderStatement(db *gorm.DB, normalized string) bool {
 	switch {
 	case strings.Contains(normalized, migrationAddCardUsageType):
-		return !db.Migrator().HasTable(&models.Order{}) || db.Migrator().HasColumn(&models.Order{}, migrationColumnCardUsageType)
+		return !db.Migrator().HasTable("orders") || db.Migrator().HasColumn("orders", migrationColumnCardUsageType)
 	case strings.Contains(normalized, migrationAddUnbindQuota):
-		return !db.Migrator().HasTable(&models.Order{}) || db.Migrator().HasColumn(&models.Order{}, migrationColumnUnbindQuota)
+		return !db.Migrator().HasTable("orders") || db.Migrator().HasColumn("orders", migrationColumnUnbindQuota)
 	}
 	return false
 }
@@ -1051,13 +1095,13 @@ func skipMigration30OrderStatement(db *gorm.DB, normalized string) bool {
 func skipMigration30SupplyOrderStatement(db *gorm.DB, normalized string) bool {
 	switch {
 	case strings.Contains(normalized, migrationAddCardUsageType):
-		return !db.Migrator().HasTable(&models.SupplyOrder{}) || db.Migrator().HasColumn(&models.SupplyOrder{}, migrationColumnCardUsageType)
+		return !db.Migrator().HasTable("supply_orders") || db.Migrator().HasColumn("supply_orders", migrationColumnCardUsageType)
 	case strings.Contains(normalized, migrationAddUnbindQuota):
-		return !db.Migrator().HasTable(&models.SupplyOrder{}) || db.Migrator().HasColumn(&models.SupplyOrder{}, migrationColumnUnbindQuota)
+		return !db.Migrator().HasTable("supply_orders") || db.Migrator().HasColumn("supply_orders", migrationColumnUnbindQuota)
 	case strings.Contains(normalized, "add column snapshot_status"):
-		return !db.Migrator().HasTable(&models.SupplyOrder{}) || db.Migrator().HasColumn(&models.SupplyOrder{}, "snapshot_status")
+		return !db.Migrator().HasTable("supply_orders") || db.Migrator().HasColumn("supply_orders", "snapshot_status")
 	case strings.Contains(normalized, "add column snapshot_source"):
-		return !db.Migrator().HasTable(&models.SupplyOrder{}) || db.Migrator().HasColumn(&models.SupplyOrder{}, "snapshot_source")
+		return !db.Migrator().HasTable("supply_orders") || db.Migrator().HasColumn("supply_orders", "snapshot_source")
 	}
 	return false
 }
@@ -1065,9 +1109,9 @@ func skipMigration30SupplyOrderStatement(db *gorm.DB, normalized string) bool {
 func skipMigration30SupplyOrderBackfill(db *gorm.DB, normalized string) bool {
 	switch {
 	case strings.Contains(normalized, "legacy_product_backfill"):
-		return !db.Migrator().HasTable(&models.SupplyOrder{}) || !db.Migrator().HasTable(&models.Product{})
+		return !db.Migrator().HasTable("supply_orders") || !db.Migrator().HasTable("products")
 	case strings.Contains(normalized, "manual_review"):
-		return !db.Migrator().HasTable(&models.SupplyOrder{})
+		return !db.Migrator().HasTable("supply_orders")
 	}
 	return false
 }
@@ -1075,11 +1119,11 @@ func skipMigration30SupplyOrderBackfill(db *gorm.DB, normalized string) bool {
 func skipMigration25Statement(db *gorm.DB, normalized string) bool {
 	switch {
 	case strings.Contains(normalized, "add column payment_channel_id"):
-		return !db.Migrator().HasTable(&models.Order{}) || db.Migrator().HasColumn(&models.Order{}, "payment_channel_id")
+		return !db.Migrator().HasTable("orders") || db.Migrator().HasColumn("orders", "payment_channel_id")
 	case strings.Contains(normalized, "idx_orders_payment_channel_created_status"):
-		return !db.Migrator().HasColumn(&models.Order{}, "created_at") ||
-			!db.Migrator().HasColumn(&models.Order{}, "status") ||
-			db.Migrator().HasIndex(&models.Order{}, "idx_orders_payment_channel_created_status")
+		return !db.Migrator().HasColumn("orders", "created_at") ||
+			!db.Migrator().HasColumn("orders", "status") ||
+			db.Migrator().HasIndex("orders", "idx_orders_payment_channel_created_status")
 	case strings.HasPrefix(normalized, "update orders"):
 		return !db.Migrator().HasTable(&models.PaymentChannel{})
 	}
@@ -1089,39 +1133,39 @@ func skipMigration25Statement(db *gorm.DB, normalized string) bool {
 func skipMigration24Statement(db *gorm.DB, normalized string) bool {
 	switch {
 	case strings.Contains(normalized, "add column refund_order_key"):
-		return !db.Migrator().HasTable(&models.Refund{}) || db.Migrator().HasColumn(&models.Refund{}, "refund_order_key")
+		return !db.Migrator().HasTable("refunds") || db.Migrator().HasColumn("refunds", "refund_order_key")
 	case strings.Contains(normalized, "idx_refunds_active_order"):
-		return !db.Migrator().HasTable(&models.Refund{}) || db.Migrator().HasIndex(&models.Refund{}, "idx_refunds_active_order")
+		return !db.Migrator().HasTable("refunds") || db.Migrator().HasIndex("refunds", "idx_refunds_active_order")
 	case strings.Contains(normalized, "idx_refund_reconciliation_order"):
-		return !db.Migrator().HasTable(&models.RefundReconciliationCase{}) || db.Migrator().HasIndex(&models.RefundReconciliationCase{}, "idx_refund_reconciliation_order")
+		return !db.Migrator().HasTable("refund_reconciliation_cases") || db.Migrator().HasIndex("refund_reconciliation_cases", "idx_refund_reconciliation_order")
 	case strings.Contains(normalized, "idx_refund_reconciliation_status"):
-		return !db.Migrator().HasTable(&models.RefundReconciliationCase{}) || db.Migrator().HasIndex(&models.RefundReconciliationCase{}, "idx_refund_reconciliation_status")
+		return !db.Migrator().HasTable("refund_reconciliation_cases") || db.Migrator().HasIndex("refund_reconciliation_cases", "idx_refund_reconciliation_status")
 	}
 	return false
 }
 
 func skipMigration26Statement(db *gorm.DB, normalized string) bool {
 	return strings.Contains(normalized, "insert") && strings.Contains(normalized, "order_fulfillment_reconciliation_cases") &&
-		(!db.Migrator().HasTable(&models.Order{}) || !db.Migrator().HasTable(&models.BalanceLog{}))
+		(!db.Migrator().HasTable("orders") || !db.Migrator().HasTable("balance_logs"))
 }
 
 func skipMigration27Statement(db *gorm.DB, normalized string) bool {
 	switch {
 	case strings.Contains(normalized, "add column paid_at_unix_ms"):
-		return !db.Migrator().HasTable(&models.Order{}) || db.Migrator().HasColumn(&models.Order{}, "paid_at_unix_ms")
+		return !db.Migrator().HasTable("orders") || db.Migrator().HasColumn("orders", "paid_at_unix_ms")
 	case strings.Contains(normalized, migrationCreateTable) && strings.Contains(normalized, "order_paid_time_reconciliation_cases"):
-		return db.Migrator().HasTable(&models.OrderPaidTimeReconciliationCase{})
+		return db.Migrator().HasTable("order_paid_time_reconciliation_cases")
 	case strings.Contains(normalized, "idx_order_paid_time_reconciliation_order"):
-		return !db.Migrator().HasTable(&models.OrderPaidTimeReconciliationCase{}) || db.Migrator().HasIndex(&models.OrderPaidTimeReconciliationCase{}, "idx_order_paid_time_reconciliation_order")
+		return !db.Migrator().HasTable("order_paid_time_reconciliation_cases") || db.Migrator().HasIndex("order_paid_time_reconciliation_cases", "idx_order_paid_time_reconciliation_order")
 	case strings.Contains(normalized, "idx_order_paid_time_reconciliation_status"):
-		return !db.Migrator().HasTable(&models.OrderPaidTimeReconciliationCase{}) || db.Migrator().HasIndex(&models.OrderPaidTimeReconciliationCase{}, "idx_order_paid_time_reconciliation_status")
+		return !db.Migrator().HasTable("order_paid_time_reconciliation_cases") || db.Migrator().HasIndex("order_paid_time_reconciliation_cases", "idx_order_paid_time_reconciliation_status")
 	case strings.Contains(normalized, "insert") && strings.Contains(normalized, "order_paid_time_reconciliation_cases"):
-		return !db.Migrator().HasTable(&models.Order{}) ||
-			!db.Migrator().HasColumn(&models.Order{}, "order_id") ||
-			!db.Migrator().HasColumn(&models.Order{}, "order_no") ||
-			!db.Migrator().HasColumn(&models.Order{}, "app_id") ||
-			!db.Migrator().HasColumn(&models.Order{}, "paid_at") ||
-			!db.Migrator().HasTable(&models.OrderPaidTimeReconciliationCase{})
+		return !db.Migrator().HasTable("orders") ||
+			!db.Migrator().HasColumn("orders", "order_id") ||
+			!db.Migrator().HasColumn("orders", "order_no") ||
+			!db.Migrator().HasColumn("orders", "app_id") ||
+			!db.Migrator().HasColumn("orders", "paid_at") ||
+			!db.Migrator().HasTable("order_paid_time_reconciliation_cases")
 	}
 	return false
 }
@@ -1129,11 +1173,11 @@ func skipMigration27Statement(db *gorm.DB, normalized string) bool {
 func skipMigration28Statement(db *gorm.DB, normalized string) bool {
 	switch {
 	case strings.Contains(normalized, migrationAlterProducts) && strings.Contains(normalized, migrationAddPermanent):
-		return !db.Migrator().HasTable(&models.Product{}) || db.Migrator().HasColumn(&models.Product{}, migrationColumnPermanent)
+		return !db.Migrator().HasTable("products") || db.Migrator().HasColumn("products", migrationColumnPermanent)
 	case strings.Contains(normalized, migrationAlterOrders) && strings.Contains(normalized, migrationAddPermanent):
-		return !db.Migrator().HasTable(&models.Order{}) || db.Migrator().HasColumn(&models.Order{}, migrationColumnPermanent)
+		return !db.Migrator().HasTable("orders") || db.Migrator().HasColumn("orders", migrationColumnPermanent)
 	case strings.Contains(normalized, migrationAlterSupplyOrders) && strings.Contains(normalized, migrationAddPermanent):
-		return !db.Migrator().HasTable(&models.SupplyOrder{}) || db.Migrator().HasColumn(&models.SupplyOrder{}, migrationColumnPermanent)
+		return !db.Migrator().HasTable("supply_orders") || db.Migrator().HasColumn("supply_orders", migrationColumnPermanent)
 	case strings.Contains(normalized, migrationAlterCards) && strings.Contains(normalized, migrationAddPermanent):
 		return !db.Migrator().HasTable("cards") || db.Migrator().HasColumn("cards", migrationColumnPermanent)
 	case strings.Contains(normalized, "alter table license_users") && strings.Contains(normalized, migrationAddPermanent):
@@ -1145,15 +1189,15 @@ func skipMigration28Statement(db *gorm.DB, normalized string) bool {
 func skipMigration29Statement(db *gorm.DB, normalized string) bool {
 	switch {
 	case strings.Contains(normalized, migrationAlterProducts) && strings.Contains(normalized, migrationAddUnlimitedPoints):
-		return !db.Migrator().HasTable(&models.Product{}) || db.Migrator().HasColumn(&models.Product{}, migrationColumnUnlimitedPoints)
+		return !db.Migrator().HasTable("products") || db.Migrator().HasColumn("products", migrationColumnUnlimitedPoints)
 	case strings.Contains(normalized, migrationAlterOrders) && strings.Contains(normalized, migrationAddUnlimitedPoints):
-		return !db.Migrator().HasTable(&models.Order{}) || db.Migrator().HasColumn(&models.Order{}, migrationColumnUnlimitedPoints)
+		return !db.Migrator().HasTable("orders") || db.Migrator().HasColumn("orders", migrationColumnUnlimitedPoints)
 	case strings.Contains(normalized, migrationAlterSupplyOrders) && strings.Contains(normalized, "add column time_value"):
-		return !db.Migrator().HasTable(&models.SupplyOrder{}) || db.Migrator().HasColumn(&models.SupplyOrder{}, "time_value")
+		return !db.Migrator().HasTable("supply_orders") || db.Migrator().HasColumn("supply_orders", "time_value")
 	case strings.Contains(normalized, migrationAlterSupplyOrders) && strings.Contains(normalized, "add column points_value"):
-		return !db.Migrator().HasTable(&models.SupplyOrder{}) || db.Migrator().HasColumn(&models.SupplyOrder{}, "points_value")
+		return !db.Migrator().HasTable("supply_orders") || db.Migrator().HasColumn("supply_orders", "points_value")
 	case strings.Contains(normalized, migrationAlterSupplyOrders) && strings.Contains(normalized, migrationAddUnlimitedPoints):
-		return !db.Migrator().HasTable(&models.SupplyOrder{}) || db.Migrator().HasColumn(&models.SupplyOrder{}, migrationColumnUnlimitedPoints)
+		return !db.Migrator().HasTable("supply_orders") || db.Migrator().HasColumn("supply_orders", migrationColumnUnlimitedPoints)
 	case strings.Contains(normalized, migrationAlterCards) && strings.Contains(normalized, migrationAddUnlimitedPoints):
 		return !db.Migrator().HasTable("cards") || db.Migrator().HasColumn("cards", migrationColumnUnlimitedPoints)
 	case strings.Contains(normalized, "alter table license_users") && strings.Contains(normalized, migrationAddUnlimitedPoints):
@@ -1220,13 +1264,13 @@ func skipMigration18Statement(db *gorm.DB, normalized string) bool {
 	case strings.Contains(normalized, "idx_activation_logs_user_created"):
 		return !db.Migrator().HasTable("activation_logs") || db.Migrator().HasIndex("activation_logs", "idx_activation_logs_user_created")
 	case strings.Contains(normalized, "idx_balance_logs_user_created"):
-		return !db.Migrator().HasTable(&models.BalanceLog{}) || db.Migrator().HasIndex(&models.BalanceLog{}, "idx_balance_logs_user_created")
+		return !db.Migrator().HasTable("balance_logs") || db.Migrator().HasIndex("balance_logs", "idx_balance_logs_user_created")
 	case strings.Contains(normalized, "idx_unbind_logs_user_created"):
 		return !db.Migrator().HasTable("unbind_logs") || db.Migrator().HasIndex("unbind_logs", "idx_unbind_logs_user_created")
 	case strings.Contains(normalized, "idx_compensation_records_user_created"):
 		return !db.Migrator().HasTable("compensation_records") || db.Migrator().HasIndex("compensation_records", "idx_compensation_records_user_created")
 	case strings.Contains(normalized, "idx_sales_records_user_created"):
-		return !db.Migrator().HasTable(&models.SalesRecord{}) || db.Migrator().HasIndex(&models.SalesRecord{}, "idx_sales_records_user_created")
+		return !db.Migrator().HasTable("sales_records") || db.Migrator().HasIndex("sales_records", "idx_sales_records_user_created")
 	case strings.Contains(normalized, "idx_script_error_user_created"):
 		return !db.Migrator().HasTable(&models.ScriptErrorLog{}) || db.Migrator().HasIndex(&models.ScriptErrorLog{}, "idx_script_error_user_created")
 	}
@@ -1238,7 +1282,7 @@ func skipMigration16Statement(db *gorm.DB, normalized string) bool {
 	case strings.Contains(normalized, "idx_webhook_deliveries_status_created_at"):
 		return db.Migrator().HasIndex(&models.WebhookDelivery{}, "idx_webhook_deliveries_status_created_at")
 	case strings.Contains(normalized, "idx_refunds_status_next_retry_at"):
-		return db.Migrator().HasIndex(&models.Refund{}, "idx_refunds_status_next_retry_at")
+		return db.Migrator().HasIndex("refunds", "idx_refunds_status_next_retry_at")
 	}
 	return false
 }
@@ -1251,7 +1295,7 @@ func skipMigration15Statement(db *gorm.DB, normalized string) bool {
 func skipMigration14Statement(db *gorm.DB, normalized string) bool {
 	switch {
 	case strings.Contains(normalized, "idx_orders_status_created_at"):
-		return !db.Migrator().HasTable(&models.Order{}) || db.Migrator().HasIndex(&models.Order{}, "idx_orders_status_created_at")
+		return !db.Migrator().HasTable("orders") || db.Migrator().HasIndex("orders", "idx_orders_status_created_at")
 	case strings.Contains(normalized, "idx_cloud_pushes_status_scheduled_at"):
 		return !db.Migrator().HasTable("cloud_pushes") || db.Migrator().HasIndex("cloud_pushes", "idx_cloud_pushes_status_scheduled_at")
 	}
@@ -1266,11 +1310,11 @@ func skipMigration13Statement(db *gorm.DB, normalized string) bool {
 func skipMigration12Statement(db *gorm.DB, normalized string) bool {
 	switch {
 	case strings.Contains(normalized, "idx_supply_orders_user_agent_app_created"):
-		return !db.Migrator().HasTable(&models.SupplyOrder{}) || db.Migrator().HasIndex(&models.SupplyOrder{}, "idx_supply_orders_user_agent_app_created")
+		return !db.Migrator().HasTable("supply_orders") || db.Migrator().HasIndex("supply_orders", "idx_supply_orders_user_agent_app_created")
 	case strings.Contains(normalized, "idx_supply_orders_user_agent_app_status"):
-		return !db.Migrator().HasTable(&models.SupplyOrder{}) || db.Migrator().HasIndex(&models.SupplyOrder{}, "idx_supply_orders_user_agent_app_status")
+		return !db.Migrator().HasTable("supply_orders") || db.Migrator().HasIndex("supply_orders", "idx_supply_orders_user_agent_app_status")
 	case strings.Contains(normalized, "idx_supply_orders_user_agent_created"):
-		return !db.Migrator().HasTable(&models.SupplyOrder{}) || db.Migrator().HasIndex(&models.SupplyOrder{}, "idx_supply_orders_user_agent_created")
+		return !db.Migrator().HasTable("supply_orders") || db.Migrator().HasIndex("supply_orders", "idx_supply_orders_user_agent_created")
 	}
 	return false
 }
@@ -1287,13 +1331,13 @@ func skipMigration10Statement(db *gorm.DB, normalized string) bool {
 	case strings.Contains(normalized, "idx_activation_logs_user_app_created"):
 		return !db.Migrator().HasTable("activation_logs") || db.Migrator().HasIndex("activation_logs", "idx_activation_logs_user_app_created")
 	case strings.Contains(normalized, "idx_balance_logs_user_app_created"):
-		return !db.Migrator().HasTable(&models.BalanceLog{}) || db.Migrator().HasIndex(&models.BalanceLog{}, "idx_balance_logs_user_app_created")
+		return !db.Migrator().HasTable("balance_logs") || db.Migrator().HasIndex("balance_logs", "idx_balance_logs_user_app_created")
 	case strings.Contains(normalized, "idx_unbind_logs_user_app_created"):
 		return !db.Migrator().HasTable("unbind_logs") || db.Migrator().HasIndex("unbind_logs", "idx_unbind_logs_user_app_created")
 	case strings.Contains(normalized, "idx_compensation_records_user_app_created"):
 		return !db.Migrator().HasTable("compensation_records") || db.Migrator().HasIndex("compensation_records", "idx_compensation_records_user_app_created")
 	case strings.Contains(normalized, "idx_sales_records_user_app_created"):
-		return !db.Migrator().HasTable(&models.SalesRecord{}) || db.Migrator().HasIndex(&models.SalesRecord{}, "idx_sales_records_user_app_created")
+		return !db.Migrator().HasTable("sales_records") || db.Migrator().HasIndex("sales_records", "idx_sales_records_user_app_created")
 	}
 	return false
 }
@@ -1301,11 +1345,11 @@ func skipMigration10Statement(db *gorm.DB, normalized string) bool {
 func skipMigration9Statement(db *gorm.DB, normalized string) bool {
 	switch {
 	case strings.Contains(normalized, "idx_promotion_usages_order_id"):
-		return db.Migrator().HasIndex(&models.PromotionUsage{}, "idx_promotion_usages_order_id")
+		return db.Migrator().HasIndex("promotion_usages", "idx_promotion_usages_order_id")
 	case strings.Contains(normalized, "idx_promotion_usages_promotion_buyer_status"):
-		return db.Migrator().HasIndex(&models.PromotionUsage{}, "idx_promotion_usages_promotion_buyer_status")
+		return db.Migrator().HasIndex("promotion_usages", "idx_promotion_usages_promotion_buyer_status")
 	case strings.Contains(normalized, "idx_promotion_usages_app_id"):
-		return db.Migrator().HasIndex(&models.PromotionUsage{}, "idx_promotion_usages_app_id")
+		return db.Migrator().HasIndex("promotion_usages", "idx_promotion_usages_app_id")
 	}
 	return false
 }
@@ -1318,9 +1362,9 @@ func skipFoundationalMigrationStatement(db *gorm.DB, migration VersionedMigratio
 		}
 		switch {
 		case strings.Contains(normalized, "add column payment_no_unique"):
-			return db.Migrator().HasColumn(&models.Order{}, "payment_no_unique")
+			return db.Migrator().HasColumn("orders", "payment_no_unique")
 		case strings.Contains(normalized, "create unique index idx_orders_payment_no_unique"):
-			return db.Migrator().HasIndex(&models.Order{}, "idx_orders_payment_no_unique")
+			return db.Migrator().HasIndex("orders", "idx_orders_payment_no_unique")
 		}
 	case 3:
 		switch {
@@ -1382,7 +1426,7 @@ func hasMigration31OrderColumn(db *gorm.DB, statement string) bool {
 		"payment_claimed_at", "payment_claim_expires_at", "payment_init_error", "lifecycle_fence",
 	} {
 		if strings.Contains(statement, migrationAddColumnPrefix+column) {
-			return db.Migrator().HasColumn(&models.Order{}, column)
+			return db.Migrator().HasColumn("orders", column)
 		}
 	}
 	return false
@@ -1394,7 +1438,7 @@ func hasMigration31RefundColumn(db *gorm.DB, statement string) bool {
 		"claimed_at", "claim_expires_at", "lifecycle_fence",
 	} {
 		if strings.Contains(statement, migrationAddColumnPrefix+column) {
-			return db.Migrator().HasColumn(&models.Refund{}, column)
+			return db.Migrator().HasColumn("refunds", column)
 		}
 	}
 	return false
@@ -1432,48 +1476,48 @@ func migration31TableAlreadyExists(db *gorm.DB, statement string) bool {
 
 func migration31IndexAlreadyExists(db *gorm.DB, statement string) bool {
 	indexModels := map[string]interface{}{
-		"idx_shop_order_access_order":                       &models.ShopOrderAccess{},
-		"idx_shop_order_access_app":                         &models.ShopOrderAccess{},
-		"idx_shop_order_access_email_digest":                &models.ShopOrderAccess{},
-		"idx_shop_order_access_recovery":                    &models.ShopOrderAccess{},
-		"idx_shop_order_access_recovery_expires":            &models.ShopOrderAccess{},
-		"idx_shop_order_sessions_token_hash":                &models.ShopOrderSession{},
-		"idx_shop_order_sessions_order":                     &models.ShopOrderSession{},
-		"idx_shop_order_sessions_app":                       &models.ShopOrderSession{},
-		"idx_shop_order_sessions_expiry":                    &models.ShopOrderSession{},
-		"idx_shop_order_sessions_revoked_at":                &models.ShopOrderSession{},
-		"idx_shop_payment_receipts_order":                   &models.ShopPaymentReceipt{},
-		"idx_shop_payment_receipts_key":                     &models.ShopPaymentReceipt{},
-		"idx_shop_payment_receipts_app":                     &models.ShopPaymentReceipt{},
-		"idx_shop_payment_receipts_channel":                 &models.ShopPaymentReceipt{},
-		"idx_shop_payment_receipts_provider_trade":          &models.ShopPaymentReceipt{},
-		"idx_shop_payment_receipts_status":                  &models.ShopPaymentReceipt{},
-		"idx_order_fulfillment_order":                       &models.OrderFulfillment{},
-		"idx_order_fulfillment_card":                        &models.OrderFulfillment{},
-		"idx_order_fulfillment_app":                         &models.OrderFulfillment{},
-		"idx_order_fulfillment_order_no":                    &models.OrderFulfillment{},
-		"idx_order_fulfillment_status":                      &models.OrderFulfillment{},
-		"idx_order_fulfillment_due":                         &models.OrderFulfillment{},
-		"idx_order_fulfillment_claim":                       &models.OrderFulfillment{},
-		"idx_order_fulfillment_claim_expires":               &models.OrderFulfillment{},
-		"idx_order_fulfillments_refund_freeze":              &models.OrderFulfillment{},
-		"idx_shop_notification_deliveries_event_generation": &models.ShopNotificationDelivery{},
-		"idx_shop_notification_deliveries_app":              &models.ShopNotificationDelivery{},
-		"idx_shop_notification_deliveries_order":            &models.ShopNotificationDelivery{},
-		"idx_shop_notification_deliveries_status":           &models.ShopNotificationDelivery{},
-		"idx_shop_notification_deliveries_due":              &models.ShopNotificationDelivery{},
-		"idx_shop_notification_deliveries_claim":            &models.ShopNotificationDelivery{},
-		"idx_shop_notification_deliveries_claim_expires":    &models.ShopNotificationDelivery{},
-		"idx_refunds_shop_order_key":                        &models.Refund{},
-		"idx_refunds_claim_token":                           &models.Refund{},
-		"idx_refunds_claim_expires_at":                      &models.Refund{},
+		"idx_shop_order_access_order":                       "shop_order_accesses",
+		"idx_shop_order_access_app":                         "shop_order_accesses",
+		"idx_shop_order_access_email_digest":                "shop_order_accesses",
+		"idx_shop_order_access_recovery":                    "shop_order_accesses",
+		"idx_shop_order_access_recovery_expires":            "shop_order_accesses",
+		"idx_shop_order_sessions_token_hash":                "shop_order_sessions",
+		"idx_shop_order_sessions_order":                     "shop_order_sessions",
+		"idx_shop_order_sessions_app":                       "shop_order_sessions",
+		"idx_shop_order_sessions_expiry":                    "shop_order_sessions",
+		"idx_shop_order_sessions_revoked_at":                "shop_order_sessions",
+		"idx_shop_payment_receipts_order":                   "shop_payment_receipts",
+		"idx_shop_payment_receipts_key":                     "shop_payment_receipts",
+		"idx_shop_payment_receipts_app":                     "shop_payment_receipts",
+		"idx_shop_payment_receipts_channel":                 "shop_payment_receipts",
+		"idx_shop_payment_receipts_provider_trade":          "shop_payment_receipts",
+		"idx_shop_payment_receipts_status":                  "shop_payment_receipts",
+		"idx_order_fulfillment_order":                       "order_fulfillments",
+		"idx_order_fulfillment_card":                        "order_fulfillments",
+		"idx_order_fulfillment_app":                         "order_fulfillments",
+		"idx_order_fulfillment_order_no":                    "order_fulfillments",
+		"idx_order_fulfillment_status":                      "order_fulfillments",
+		"idx_order_fulfillment_due":                         "order_fulfillments",
+		"idx_order_fulfillment_claim":                       "order_fulfillments",
+		"idx_order_fulfillment_claim_expires":               "order_fulfillments",
+		"idx_order_fulfillments_refund_freeze":              "order_fulfillments",
+		"idx_shop_notification_deliveries_event_generation": "shop_notification_deliveries",
+		"idx_shop_notification_deliveries_app":              "shop_notification_deliveries",
+		"idx_shop_notification_deliveries_order":            "shop_notification_deliveries",
+		"idx_shop_notification_deliveries_status":           "shop_notification_deliveries",
+		"idx_shop_notification_deliveries_due":              "shop_notification_deliveries",
+		"idx_shop_notification_deliveries_claim":            "shop_notification_deliveries",
+		"idx_shop_notification_deliveries_claim_expires":    "shop_notification_deliveries",
+		"idx_refunds_shop_order_key":                        "refunds",
+		"idx_refunds_claim_token":                           "refunds",
+		"idx_refunds_claim_expires_at":                      "refunds",
 		"idx_cards_source_fulfillment_id":                   "cards",
-		"idx_orders_shop_contract_version":                  &models.Order{},
-		"idx_orders_expires_at":                             &models.Order{},
-		"idx_orders_payment_init_status":                    &models.Order{},
-		"idx_orders_payment_next_check_at":                  &models.Order{},
-		"idx_orders_payment_claim_token":                    &models.Order{},
-		"idx_orders_payment_claim_expires_at":               &models.Order{},
+		"idx_orders_shop_contract_version":                  "orders",
+		"idx_orders_expires_at":                             "orders",
+		"idx_orders_payment_init_status":                    "orders",
+		"idx_orders_payment_next_check_at":                  "orders",
+		"idx_orders_payment_claim_token":                    "orders",
+		"idx_orders_payment_claim_expires_at":               "orders",
 		"idx_apps_lifecycle_state":                          &models.App{},
 		"idx_apps_lifecycle_claim_token":                    &models.App{},
 		"idx_apps_lifecycle_claim_expires_at":               &models.App{},

@@ -21,19 +21,14 @@ import { describe, expect, it } from 'vitest'
 const srcRoot = join(__dirname, '..')
 
 const batchTwoSurfaces = [
-  'views/agent/AgentAudit.vue',
-  'views/agent/AgentLedger.vue',
   'views/agent/AgentList.vue',
-  'views/agent/AgentSupply.vue',
   'views/license/CardBatchList.vue',
   'views/license/EndUserList.vue',
   'views/license/EnterpriseList.vue',
   'views/license/SessionMonitor.vue',
-  'views/market/OrderList.vue',
   'views/market/PaymentChannel.vue',
   'views/market/PaymentChannelAdd.vue',
   'views/market/PaymentChannelEdit.vue',
-  'views/market/ProductList.vue',
 ]
 
 const batchThreeSurfaces = [
@@ -67,19 +62,15 @@ const batchFourSystemAuditSurfaces = [
   'views/system/SystemStatus.vue',
   'views/system/SystemSettings.vue',
   'views/system/SystemAccountManagement.vue',
-  'views/audit/BalanceDetail.vue',
   'views/audit/OperationLog.vue',
-  'views/audit/SalesFlow.vue',
   'views/audit/ScriptErrorLog.vue',
-  'views/market/PromotionList.vue',
+  'components/PausedPage.vue',
 ]
 
 const mobileListCardSurfaces = [
-  ['views/agent/AgentSupply.vue', 'agent-supply-mobile-card'],
   ['views/agent/AgentList.vue', 'agent-mobile-card'],
   ['views/cloud/CloudStorage.vue', 'cloud-storage-mobile-card'],
   ['views/market/PaymentChannel.vue', 'payment-channel-mobile-card'],
-  ['views/market/ProductList.vue', 'product-mobile-card'],
   ['views/cloud/CloudFunctions.vue', 'cloud-function-card'],
 ]
 
@@ -87,12 +78,7 @@ const toolbarSurfaceControls = [
   ['views/license/components/SessionMonitorToolbar.vue', 'session-search-input'],
   ['views/cloud/CloudFunctions.vue', 'cloud-functions-status-filter-select'],
   ['views/cloud/CloudStorage.vue', 'cloud-storage-category-filter-select'],
-  ['views/market/ProductList.vue', 'product-status-filter-select'],
-  ['views/market/PromotionList.vue', 'promotion-status-filter-select'],
-  ['views/market/OrderList.vue', 'order-status-filter-select'],
   ['views/agent/AgentList.vue', 'agent-status-filter-select'],
-  ['views/agent/AgentSupply.vue', 'agent-supply-status-filter-select'],
-  ['views/agent/AgentLedger.vue', 'agent-ledger-type-filter-select'],
 ] as const
 
 describe('content surface boundaries', () => {

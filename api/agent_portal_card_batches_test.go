@@ -48,12 +48,14 @@ func TestAgentIssuesTrialCardsCreditedToHimUnderTheLineCap(t *testing.T) {
 	batch := issued["batch"].(map[string]any)
 	require.Equal(t, "agent", batch["handler_kind"])
 	require.Equal(t, "Card Agent", batch["handler_name"])
-	var order models.Order
-	require.NoError(t, db.Where("order_id = ?", batch["id"]).Take(&order).Error)
-	require.Equal(t, agent.AgentID, *order.AgentID, "the order records the agent, so redeemers become his customers")
+	var purchase models.Purchase
+	require.NoError(t, db.Where("purchase_id = ?", batch["id"]).Take(&purchase).Error)
+	require.NotNil(t, purchase.SoldByAgentID)
+	require.Equal(t, agent.AgentID, *purchase.SoldByAgentID, "the purchase records the agent, so redeemers become his customers")
+	require.Equal(t, agent.AgentID, purchase.CreatedBy)
 
 	var log models.OperationLog
-	require.NoError(t, db.Where("module = ? AND action = ? AND target_id = ?", cardAuditModule, "issue_trial", order.OrderID).Take(&log).Error)
+	require.NoError(t, db.Where("module = ? AND action = ? AND target_id = ?", cardAuditModule, "issue_trial", purchase.PurchaseID).Take(&log).Error)
 	require.Equal(t, agent.AgentID, log.UserID, "the agent is the operator")
 
 	allowance := decodeJSONBody(t, callAgentCardAPI(t, GetAgentTrialCardAllowance, http.MethodGet, "/agent/license/cards/allowance?app_id=card-line", "", agent, nil))
@@ -79,7 +81,7 @@ func TestAgentSeesOnlyHisOwnBatchesAndCards(t *testing.T) {
 	agentBatch := issued["batch"].(map[string]any)["id"].(string)
 	agentCode := issued["codes"].([]any)[0].(string)
 	rivalID := "rival-agent"
-	require.NoError(t, db.Create(&models.Order{OrderID: "rival-trial", OrderNo: "RIVAL-TRIAL", AppID: "card-line", Source: models.OrderSourceTrialIssue, AgentID: &rivalID}).Error)
+	seedPurchase(t, db, models.Purchase{PurchaseID: "rival-trial", AppID: "card-line", SoldByAgentID: &rivalID})
 	require.NoError(t, db.Create(&models.RedeemCode{RedeemCodeID: "rival-card", PurchaseID: "rival-trial", AppID: "card-line", CodeHash: "rival-hash", Kind: models.RedeemCodeKindTrial, CreatedAt: time.Now(), ExpiresAt: time.Now().Add(time.Hour)}).Error)
 
 	for _, path := range []string{"/agent/license/cards?app_id=card-line", "/agent/license/cards", "/agent/license/cards?source=trial_issue"} {

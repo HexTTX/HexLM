@@ -17,7 +17,7 @@ func setupEndUserAdminTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
 	useFastIdentityKdf(t, 8)
 	db := setupIdentityServiceTestDB(t)
-	require.NoError(t, db.AutoMigrate(&models.App{}, &models.Order{}, &models.Session{}, &models.LoginLog{}))
+	require.NoError(t, db.AutoMigrate(&models.App{}, &models.Purchase{}, &models.Session{}, &models.LoginLog{}))
 	return db
 }
 
@@ -134,13 +134,12 @@ func TestEndUserProfileRedemptionsAndSessions(t *testing.T) {
 	_, err := NewEnforcementService(db).Hold("line-1", id, identityTestNow)
 	require.NoError(t, err)
 
-	require.NoError(t, db.Create(&models.Order{
-		OrderID: "order-1", OrderNo: "ORD-1", AppID: "line-1", ProductName: "Month", Source: "shop", Status: models.OrderStatusDelivered,
-		ProductType: models.ProductTypeTime, TimeValue: 30 * 24 * 60,
-	}).Error)
+	purchase := createTestPurchase(t, db, models.Purchase{
+		AppID: "line-1", Channel: models.PurchaseChannelStore, ItemType: models.ItemTypeTime, ItemCode: models.TimeTierMonth, AmountMinor: 2990,
+	})
 	redeemedAt := identityTestNow.Add(-time.Hour)
 	require.NoError(t, db.Create(&models.RedeemCode{
-		RedeemCodeID: "card-1", PurchaseID: "order-1", AppID: "line-1", CodeHash: "hash-card-1", Kind: models.RedeemCodeKindPaid,
+		RedeemCodeID: "card-1", PurchaseID: purchase.PurchaseID, AppID: "line-1", CodeHash: "hash-card-1", Kind: models.RedeemCodeKindPaid,
 		CreatedAt: identityTestNow.Add(-24 * time.Hour), ExpiresAt: identityTestNow.Add(24 * time.Hour), RedeemedByEndUserID: &id, RedeemedAt: &redeemedAt,
 	}).Error)
 	seedTerminalSessions(t, useSessionStore(t), []models.Session{
@@ -161,8 +160,8 @@ func TestEndUserProfileRedemptionsAndSessions(t *testing.T) {
 	redemptions, err := service.Redemptions("line-1", id)
 	require.NoError(t, err)
 	require.Equal(t, []EndUserRedemption{{
-		RedeemCodeID: "card-1", PurchaseID: "order-1", Kind: models.RedeemCodeKindPaid, RedeemedAt: redemptions[0].RedeemedAt,
-		OrderNo: "ORD-1", ProductName: "Month", Source: "shop",
+		RedeemCodeID: "card-1", PurchaseID: purchase.PurchaseID, Kind: models.RedeemCodeKindPaid, RedeemedAt: redemptions[0].RedeemedAt,
+		OrderNo: purchase.DisplayCode, Source: CardBatchSourceShop, ItemType: models.ItemTypeTime, ItemCode: models.TimeTierMonth,
 		Grant: &CardBatchGrant{Kind: GrantTime, Tier: models.TimeTierMonth, Minutes: 30 * 24 * 60},
 	}}, redemptions)
 

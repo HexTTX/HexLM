@@ -19,7 +19,6 @@ package services
 import (
 	"errors"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -38,8 +37,6 @@ func setupLogManagementServiceTestDB(t *testing.T) *gorm.DB {
 	require.NoError(t, err)
 	require.NoError(t, db.AutoMigrate(
 		&models.OperationLog{},
-		&models.BalanceLog{},
-		&models.SalesRecord{},
 		&models.Agent{},
 		&models.User{},
 		&models.App{},
@@ -105,8 +102,6 @@ func TestLogPaginationQueriesUseScopedChronologicalIndexes(t *testing.T) {
 		index string
 	}{
 		{"operation_logs", "idx_operation_logs_user_app_created"},
-		{"balance_logs", "idx_balance_logs_user_app_created"},
-		{"sales_records", "idx_sales_records_user_app_created"},
 	} {
 		t.Run(test.table, func(t *testing.T) {
 			var plan []struct{ Detail string }
@@ -130,8 +125,6 @@ func TestLogPaginationQueriesUseCrossApplicationChronologicalIndexes(t *testing.
 		index string
 	}{
 		{"operation_logs", "idx_operation_logs_user_created"},
-		{"balance_logs", "idx_balance_logs_user_created"},
-		{"sales_records", "idx_sales_records_user_created"},
 	} {
 		t.Run(test.table, func(t *testing.T) {
 			var plan []struct{ Detail string }
@@ -152,26 +145,6 @@ func TestNormalizeLogPageBoundsOffsetWork(t *testing.T) {
 	require.Equal(t, 501, page)
 	require.Equal(t, 20, pageSize)
 	require.LessOrEqual(t, (page-1)*pageSize, maxLogPaginationOffset)
-}
-
-func TestLogStatisticsUseOneScopedAggregateQueryPerEndpoint(t *testing.T) {
-	db := setupLogManagementServiceTestDB(t)
-	service := NewLogManagementService(db)
-	now := time.Date(2026, 5, 15, 10, 0, 0, 0, time.UTC)
-
-	require.NoError(t, db.Create(&models.SalesRecord{RecordID: "stats-sales", UserID: "owner", AppID: "app", CreatedAt: now, Amount: 1, Profit: 1, Commission: 1}).Error)
-
-	var queryCount atomic.Int32
-	require.NoError(t, db.Callback().Query().Before("gorm:query").Register("count_log_statistics_queries", func(*gorm.DB) {
-		queryCount.Add(1)
-	}))
-	require.NoError(t, db.Callback().Row().Before("gorm:row").Register("count_log_statistics_rows", func(*gorm.DB) {
-		queryCount.Add(1)
-	}))
-
-	_, err := service.GetSalesStats("owner", "app", now)
-	require.NoError(t, err)
-	require.Equal(t, int32(1), queryCount.Load())
 }
 
 func TestLogManagementServiceCreateOperationLogPersistsExplicitFailure(t *testing.T) {
@@ -283,85 +256,6 @@ func TestLogManagementServicePropagatesOperatorLookupFailure(t *testing.T) {
 	_, err := service.ListOperationLogs("owner-account-query-error", OperationLogFilters{}, 1, 20)
 	require.Error(t, err)
 	require.ErrorContains(t, err, "load operation log operators")
-}
-
-func TestLogManagementServiceBalanceLogsList(t *testing.T) {
-	db := setupLogManagementServiceTestDB(t)
-	service := NewLogManagementService(db)
-	now := time.Date(2026, 5, 15, 10, 0, 0, 0, time.UTC)
-	logs := []models.BalanceLog{
-		{LogID: "bal-in", UserID: "owner", AppID: "app-1", LicenseUserID: "user-1", Username: "alice", Type: models.BalanceLogTypeRecharge, TimeChange: 30, PointsChange: 5, CreatedAt: now},
-		{LogID: "bal-out", UserID: "owner", AppID: "app-1", LicenseUserID: "user-1", Username: "alice", Type: models.BalanceLogTypeConsume, TimeChange: -10, PointsChange: -2, CreatedAt: now.Add(-24 * time.Hour)},
-		{LogID: "bal-other", UserID: "owner", AppID: "app-2", LicenseUserID: "user-2", Username: "bob", Type: models.BalanceLogTypeRecharge, TimeChange: 100, PointsChange: 20, CreatedAt: now},
-	}
-	require.NoError(t, db.Create(&logs).Error)
-
-	result, err := service.ListBalanceLogs("owner", BalanceLogFilters{AppID: "app-1", LicenseUserID: "user-1", Type: models.BalanceLogTypeRecharge}, 1, 10)
-	require.NoError(t, err)
-	require.Equal(t, int64(1), result.Total)
-	require.Equal(t, "bal-in", result.Items[0].LogID)
-}
-
-func TestLogManagementServiceListAgentLedgerFiltersAgentMoneyOnly(t *testing.T) {
-	db := setupLogManagementServiceTestDB(t)
-	service := NewLogManagementService(db)
-	now := time.Date(2026, 5, 15, 10, 0, 0, 0, time.UTC)
-	require.NoError(t, db.Create(&[]models.Agent{
-		{AgentID: "agent-1", UserID: "owner", Name: "Alpha Agent", Username: "alpha_agent"},
-		{AgentID: "agent-2", UserID: "owner", Name: "Beta Agent", Username: "beta_agent"},
-		{AgentID: "agent-other", UserID: "other-owner", Name: "Other Agent", Username: "other_agent"},
-	}).Error)
-	require.NoError(t, db.Create(&[]models.BalanceLog{
-		{LogID: "agent-recharge", UserID: "owner", AppID: "", LicenseUserID: "agent-1", Username: "Alpha Agent", Type: models.BalanceLogTypeRecharge, MoneyChange: 100, BeforeMoney: 10, AfterMoney: 110, Remark: "manual topup", CreatedAt: now},
-		{LogID: "agent-consume", UserID: "owner", AppID: "app-1", LicenseUserID: "agent-1", Username: "Alpha Agent", Type: models.BalanceLogTypeConsume, MoneyChange: -35, BeforeMoney: 110, AfterMoney: 75, RelatedType: "agent_supply_order", RelatedID: "SUP-001", Remark: "代理自助创建供货订单", CreatedAt: now.Add(-time.Hour)},
-		{LogID: "agent-refund", UserID: "owner", AppID: "app-2", LicenseUserID: "agent-2", Username: "Beta Agent", Type: models.BalanceLogTypeCompensate, MoneyChange: 20, BeforeMoney: 30, AfterMoney: 50, RelatedType: "supply_order_cancel", RelatedID: "SUP-002", CreatedAt: now.Add(-2 * time.Hour)},
-		{LogID: "license-user-balance", UserID: "owner", AppID: "app-1", LicenseUserID: "license-user-1", Username: "License User", Type: models.BalanceLogTypeRecharge, TimeChange: 30, PointsChange: 5, CreatedAt: now},
-		{LogID: "other-owner-agent", UserID: "other-owner", AppID: "app-1", LicenseUserID: "agent-other", Username: "Other Agent", Type: models.BalanceLogTypeRecharge, MoneyChange: 999, CreatedAt: now},
-	}).Error)
-
-	result, err := service.ListAgentLedger("owner", AgentLedgerFilters{}, 1, 20)
-	require.NoError(t, err)
-	require.Equal(t, int64(3), result.Total)
-	require.Equal(t, "agent-recharge", result.Items[0].LogID)
-	require.Equal(t, "agent-consume", result.Items[1].LogID)
-	require.Equal(t, "agent-refund", result.Items[2].LogID)
-
-	result, err = service.ListAgentLedger("owner", AgentLedgerFilters{AppID: "app-1", Type: models.BalanceLogTypeConsume, Keyword: "SUP-001"}, 1, 20)
-	require.NoError(t, err)
-	require.Equal(t, int64(1), result.Total)
-	require.Equal(t, "agent-consume", result.Items[0].LogID)
-	require.Equal(t, -35.0, result.Items[0].MoneyChange)
-
-	result, err = service.ListAgentLedger("owner", AgentLedgerFilters{AgentID: "agent-2"}, 1, 20)
-	require.NoError(t, err)
-	require.Equal(t, int64(1), result.Total)
-	require.Equal(t, "agent-refund", result.Items[0].LogID)
-}
-
-func TestLogManagementServiceSalesRecordsListAndStats(t *testing.T) {
-	db := setupLogManagementServiceTestDB(t)
-	service := NewLogManagementService(db)
-	now := time.Date(2026, 5, 15, 10, 0, 0, 0, time.UTC)
-	records := []models.SalesRecord{
-		{RecordID: "sales-1", UserID: "owner", AppID: "app-1", OrderNo: "SO-ALPHA", OrderType: "product", PaymentMethod: "alipay", BuyerID: "buyer-1", BuyerName: "Alice", Amount: 100, Profit: 40, Commission: 5, CreatedAt: now},
-		{RecordID: "sales-2", UserID: "owner", AppID: "app-1", OrderNo: "SO-BETA", OrderType: "card", PaymentMethod: "wxpay", BuyerID: "buyer-2", BuyerName: "Bob", Amount: 50, Profit: 20, Commission: 2, CreatedAt: now.Add(-24 * time.Hour)},
-		{RecordID: "sales-3", UserID: "owner", AppID: "app-2", OrderNo: "SO-GAMMA", OrderType: "product", PaymentMethod: "alipay", BuyerID: "buyer-3", BuyerName: "Alice", Amount: 70, Profit: 30, Commission: 3, CreatedAt: now},
-	}
-	require.NoError(t, db.Create(&records).Error)
-
-	result, err := service.ListSalesRecords("owner", SalesRecordFilters{AppID: "app-1", OrderType: "product", PaymentMethod: "alipay", Keyword: "alpha"}, 1, 10)
-	require.NoError(t, err)
-	require.Equal(t, int64(1), result.Total)
-	require.Equal(t, "sales-1", result.Items[0].RecordID)
-
-	stats, err := service.GetSalesStats("owner", "app-1", now)
-	require.NoError(t, err)
-	require.Equal(t, int64(2), stats.TotalCount)
-	require.InDelta(t, 150, stats.TotalAmount, 0.001)
-	require.InDelta(t, 60, stats.TotalProfit, 0.001)
-	require.InDelta(t, 7, stats.TotalCommission, 0.001)
-	require.Equal(t, int64(1), stats.TodayCount)
-	require.InDelta(t, 100, stats.TodayAmount, 0.001)
 }
 
 func TestLogManagementServiceOperationLogsIncludeTheOwnersEnterpriseAdmins(t *testing.T) {

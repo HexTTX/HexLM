@@ -1,26 +1,9 @@
-/******************************************************************************
- *  File: internal/mcp/agent_dashboard.go
- *  Description: MCP tools for agent / dashboard, providing agentDashboardStatsResult and related types
- *
- *  Author: Devin Bell
- *  Email: DevinTTX@Gmail.com
- *  Created: 2026-08-20
- *
- *  Dependencies: none
- *
- *  Notes:
- *    - (see code for details)
- *
- *  (c) 2026 Devin Bell. All rights reserved.
- ******************************************************************************/
-
 package mcp
 
 import (
 	"context"
 	"encoding/json"
 	"errors"
-	"time"
 
 	"hexlm/database/models"
 	"hexlm/internal/kit"
@@ -32,31 +15,12 @@ import (
 
 var ErrToolAgentDashboardStatsUnavailable = errors.New("MCP agent_dashboard_stats is temporarily unavailable")
 
+// agentDashboardStatsResult is what the agent's dashboard counts: the customers the agent brought
+// in, the agent's cards and the lines open to the agent.
 type agentDashboardStatsResult struct {
-	TotalOrders     int64                       `json:"total_orders"`
-	PendingOrders   int64                       `json:"pending_orders"`
-	CompletedOrders int64                       `json:"completed_orders"`
-	MonthSales      float64                     `json:"month_sales"`
-	UserCount       int64                       `json:"user_count"`
-	CardCount       int64                       `json:"card_count"`
-	AppCount        int                         `json:"app_count"`
-	RecentOrders    []agentDashboardRecentOrder `json:"recent_orders"`
-}
-
-// agentDashboardRecentOrder contains only the order summary needed by a
-// dashboard. Card keys and operator-only order fields stay out of MCP output.
-type agentDashboardRecentOrder struct {
-	OrderNo     string     `json:"order_no"`
-	AppID       string     `json:"app_id"`
-	ProductID   string     `json:"product_id"`
-	ProductName string     `json:"product_name"`
-	ProductType string     `json:"product_type"`
-	Quantity    int        `json:"quantity"`
-	UnitPrice   float64    `json:"unit_price"`
-	TotalPrice  float64    `json:"total_price"`
-	Status      string     `json:"status"`
-	CreatedAt   time.Time  `json:"created_at"`
-	CompletedAt *time.Time `json:"completed_at"`
+	UserCount int64 `json:"user_count"`
+	CardCount int64 `json:"card_count"`
+	AppCount  int   `json:"app_count"`
 }
 
 // agentDashboardStatsHandler returns the authenticated agent's dashboard
@@ -76,7 +40,7 @@ func agentDashboardStatsHandler(ctx context.Context, invocation ToolInvocation, 
 		return toolErrorResult(ErrToolAgentDashboardStatsUnavailable), nil
 	}
 
-	stats, err := portal.GetDashboardStats(agent, agentDashboardAppIDs(apps), time.Now())
+	stats, err := portal.GetDashboardStats(agent, agentDashboardAppIDs(apps))
 	if err != nil {
 		kit.Logger.Error("MCP 获取代理仪表盘统计失败", zap.String("agent_id", agent.AgentID), zap.Error(err))
 		return toolErrorResult(ErrToolAgentDashboardStatsUnavailable), nil
@@ -100,30 +64,5 @@ func agentDashboardAppIDs(apps []models.App) []string {
 }
 
 func agentDashboardStatsResultFromService(stats services.AgentPortalDashboardStats) agentDashboardStatsResult {
-	result := agentDashboardStatsResult{
-		TotalOrders:     stats.TotalOrders,
-		PendingOrders:   stats.PendingOrders,
-		CompletedOrders: stats.CompletedOrders,
-		MonthSales:      stats.MonthSales,
-		UserCount:       stats.UserCount,
-		CardCount:       stats.CardCount,
-		AppCount:        stats.AppCount,
-		RecentOrders:    make([]agentDashboardRecentOrder, 0, len(stats.RecentOrders)),
-	}
-	for _, order := range stats.RecentOrders {
-		result.RecentOrders = append(result.RecentOrders, agentDashboardRecentOrder{
-			OrderNo:     order.OrderNo,
-			AppID:       order.AppID,
-			ProductID:   order.ProductID,
-			ProductName: order.ProductName,
-			ProductType: order.ProductType,
-			Quantity:    order.Quantity,
-			UnitPrice:   order.UnitPrice,
-			TotalPrice:  order.TotalPrice,
-			Status:      order.Status,
-			CreatedAt:   order.CreatedAt,
-			CompletedAt: order.CompletedAt,
-		})
-	}
-	return result
+	return agentDashboardStatsResult{UserCount: stats.UserCount, CardCount: stats.CardCount, AppCount: stats.AppCount}
 }

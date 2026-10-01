@@ -1,7 +1,7 @@
 import { TIME_TIER_LABELS, type EndUserListItem } from '@/types/endUser';
 
 /** Where a batch of cards came from; a batch is the order the cards hang off. */
-export type CardBatchSource = 'shop' | 'wholesale' | 'trial_issue';
+export type CardBatchSource = 'shop' | 'wholesale' | 'trial_issue' | 'direct';
 
 export type CardBatchSourceFilter = 'all' | CardBatchSource;
 
@@ -16,6 +16,7 @@ export const CARD_BATCH_SOURCE_LABELS: Record<CardBatchSource, string> = {
     shop: '商城',
     wholesale: '批发',
     trial_issue: '试用',
+    direct: '开单',
 };
 
 /** Where one card stands; revoked wins over redeemed, the same order the server uses. */
@@ -60,10 +61,11 @@ export interface CardBatchCounts {
 export interface CardBatch {
     id: string;
     app_id: string;
-    order_no: string;
+    order_no: string;  // 8-character display code of the order
     source: CardBatchSource;
     kind: 'paid' | 'trial' | '';
-    product_name: string;
+    item_type: string;  // TIME, COIN, ReBind, Freeze, FeatCode, SeatPack, BizAd or PhysGoods
+    item_code: string;  // e.g. Mont, Time-Cstm:90, King:1000
     grant: CardBatchGrant | null;
     counts: CardBatchCounts;
     expires_at: string | null;
@@ -114,10 +116,10 @@ export const TRIAL_TIME_TIERS: readonly string[] = ['Days', 'Week', 'Mont', 'Sea
 
 export const TRIAL_CUSTOM_TIME_TIER = 'Time-Cstm';
 
-/** What each card of a batch gives, in words; falls back to the product name. */
-export function cardBatchGrantText(batch: Pick<CardBatch, 'grant' | 'product_name'>): string {
+/** What each card of a batch gives, in words; falls back to the raw item code. */
+export function cardBatchGrantText(batch: Pick<CardBatch, 'grant' | 'item_code'>): string {
     const grant = batch.grant;
-    if (!grant) return batch.product_name || '未知内容';
+    if (!grant) return batch.item_code || '未知内容';
     if (grant.kind === 'coin') return `${grant.coins} 币`;
     if (grant.permanent) return TIME_TIER_LABELS.Life || '永久';
     if (grant.tier === TRIAL_CUSTOM_TIME_TIER) return formatMinutes(grant.minutes);

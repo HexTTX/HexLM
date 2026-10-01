@@ -75,31 +75,39 @@ const mockedToolPost = vi.mocked(toolApi.post)
 const mockedDocsGet = vi.mocked(docsApi.get)
 const mountedWrappers: VueWrapper[] = []
 
+// The live client docs keep only the shop announcement asset read, which takes no query or body, so
+// the example group stands in for client endpoints that take an app id in the query or a JSON body.
 const docsGroups = [
   {
-    id: 'public-shop',
+    id: 'client-example',
     scope: 'client',
     endpoints: [
       {
         method: 'GET',
-        path: '/api/shop/products',
-        name: '获取商城商品',
+        path: '/api/example/items',
+        name: '读取示例条目',
         auth: false,
         params: [{ name: 'app_id', type: 'string', required: true }]
       },
       {
         method: 'POST',
-        path: '/api/shop/orders',
-        name: '创建商城订单',
+        path: '/api/example/messages',
+        name: '提交示例消息',
         auth: false,
         params: [
           { name: 'app_id', type: 'string', required: true },
-          { name: 'product_id', type: 'string', required: true },
-          { name: 'buyer_email', type: 'string', required: true },
+          { name: 'content', type: 'string', required: true },
+          { name: 'contact_email', type: 'string', required: true },
           { name: 'query_password', type: 'string', required: true }
         ]
-      },
-      { method: 'GET', path: '/api/shop/orders/:order_no', name: '查询商城订单', auth: false }
+      }
+    ]
+  },
+  {
+    id: 'public-shop',
+    scope: 'client',
+    endpoints: [
+      { method: 'GET', path: '/api/shop/announcement/asset/:app_id/:filename', name: '获取商城公告客服图片', auth: false }
     ]
   },
   {
@@ -108,12 +116,6 @@ const docsGroups = [
     endpoints: [
       { method: 'GET', path: '/api/v1/system/about', name: '系统信息', auth: true },
       { method: 'GET', path: '/api/v1/system/about', name: '系统信息重复', auth: true }
-    ]
-  },
-  {
-    id: 'probe',
-    endpoints: [
-      { method: 'GET', path: '/ping', name: 'Ping测试', auth: false }
     ]
   }
 ]
@@ -292,10 +294,10 @@ describe('DocsTools', () => {
     expect(document.querySelector('#page-header-actions')?.textContent).toContain('主应用')
     expect(wrapper.text()).not.toContain('此工具直接调用后端 API')
     expect(wrapper.text()).not.toContain('已同步')
-    expect(wrapper.text()).toContain('4 个')
-    expect(wrapper.text()).toContain('获取商城商品')
-    expect(wrapper.text()).toContain('/api/shop/products')
-    expect(wrapper.text()).toContain('创建商城订单')
+    expect(wrapper.text()).toContain('3 个')
+    expect(wrapper.text()).toContain('读取示例条目')
+    expect(wrapper.text()).toContain('/api/example/items')
+    expect(wrapper.text()).toContain('提交示例消息')
     expect(wrapper.text()).not.toContain('系统信息')
     expect(mockedApiGet).not.toHaveBeenCalled()
   })
@@ -325,9 +327,8 @@ describe('DocsTools', () => {
     const wrapper = await mountDocsTools()
     const text = wrapper.text()
 
-    expect(text.indexOf('获取商城商品')).toBeLessThan(text.indexOf('创建商城订单'))
-    expect(text.indexOf('创建商城订单')).toBeLessThan(text.indexOf('查询商城订单'))
-    expect(text.indexOf('查询商城订单')).toBeLessThan(text.indexOf('Ping测试'))
+    expect(text.indexOf('读取示例条目')).toBeLessThan(text.indexOf('提交示例消息'))
+    expect(text.indexOf('提交示例消息')).toBeLessThan(text.indexOf('获取商城公告客服图片'))
   })
 
   it('filters quick api paths and shows no match state', async () => {
@@ -335,7 +336,7 @@ describe('DocsTools', () => {
 
     await inputByPlaceholder(wrapper, '按名称、路径或方法筛选').setValue('not-exists')
 
-    expect(wrapper.text()).toContain('0 / 4')
+    expect(wrapper.text()).toContain('0 / 3')
     expect(wrapper.text()).toContain('没有匹配的接口')
   })
 
@@ -345,31 +346,31 @@ describe('DocsTools', () => {
     await buttonByText(wrapper, '发送').trigger('click')
     await flushPromises()
 
-    expect(mockedToolGet).toHaveBeenCalledWith('/api/shop/products?app_id=app-1', { headers: {} })
+    expect(mockedToolGet).toHaveBeenCalledWith('/api/example/items?app_id=app-1', { headers: {} })
     expect(document.body.textContent).toContain('请求完成')
     expect(document.body.querySelector('progress')).not.toBeNull()
     expect(wrapper.text()).toContain('响应结果')
     expect(wrapper.text()).toContain('200')
     expect(wrapper.text()).toContain('"message": "ok"')
-    expect(wrapper.text()).toContain('/api/shop/products')
+    expect(wrapper.text()).toContain('/api/example/items')
     const history = JSON.parse(localStorage.getItem('hexlm_api_tools_history') || '[]')
     expect(history[0]).toMatchObject({
-      path: '/api/shop/products',
-      name: '获取商城商品',
+      path: '/api/example/items',
+      name: '读取示例条目',
       transport: 'toolApi',
       status: 'success',
       statusCode: 200
     })
-    expect(history[0].actualPath).toBe('/api/shop/products')
+    expect(history[0].actualPath).toBe('/api/example/items')
     expect(history[0]).not.toHaveProperty('actualBody')
     expect(history[0]).not.toHaveProperty('headers')
     expect(history[0].snapshots[0].responseBody).toBe(JSON.stringify({ code: 0, message: 'ok' }, null, 2))
-    expect(wrapper.text()).not.toContain('实发 /api/shop/products?app_id=app-1')
+    expect(wrapper.text()).not.toContain('实发 /api/example/items?app_id=app-1')
     const historyItem = wrapper.get('[data-testid="docs-history-item"]')
-    expect(historyItem.text()).toContain('GET获取商城商品')
+    expect(historyItem.text()).toContain('GET读取示例条目')
     expect(historyItem.get('[data-testid="docs-history-item-meta"]').classes()).toContain('justify-between')
     const pathRow = historyItem.get('[data-testid="docs-history-item-path-row"]')
-    expect(pathRow.text()).toContain('/api/shop/products')
+    expect(pathRow.text()).toContain('/api/example/items')
     expect(pathRow.text()).toContain('200 / 0ms')
     expect(pathRow.classes()).toContain('justify-between')
     expect(historyItem.text()).toContain('0 headers')
@@ -425,9 +426,9 @@ describe('DocsTools', () => {
 
     const dialogText = document.body.querySelector('[role="dialog"]')?.textContent || ''
     expect(dialogText).toContain('实发路径')
-    expect(dialogText).toContain('/api/shop/products?app_id=app-1')
+    expect(dialogText).toContain('/api/example/items?app_id=app-1')
     expect(dialogText).toContain('原始路径')
-    expect(dialogText).toContain('/api/shop/products')
+    expect(dialogText).toContain('/api/example/items')
     const pathHeading = document.body.querySelector('[data-testid="docs-history-path-heading"]')
     expect(pathHeading?.textContent).toContain('实发路径')
     expect(pathHeading?.textContent).toContain('原始路径')
@@ -481,18 +482,18 @@ describe('DocsTools', () => {
   it('formats post body and sends it through tool api with csrf header', async () => {
     const wrapper = await mountDocsTools()
 
-    await buttonByText(wrapper, '创建商城订单').trigger('click')
+    await buttonByText(wrapper, '提交示例消息').trigger('click')
     await flushPromises()
     expect(wrapper.find('label[for="request-body"]').text()).toBe('请求体 (JSON)')
     const textarea = wrapper.find('textarea[aria-label="请求体"]')
     expect((textarea.element as HTMLTextAreaElement).value).toContain('"app_id": "app-1"')
-    expect((textarea.element as HTMLTextAreaElement).value).toContain('"buyer_email": "test@example.com"')
+    expect((textarea.element as HTMLTextAreaElement).value).toContain('"contact_email": "test@example.com"')
     expect(textarea.classes()).toContain('bg-muted/40')
     expect(textarea.classes()).toContain('border-border/70')
-    await textarea.setValue('{"product_id":"product-1"}')
+    await textarea.setValue('{"content":"hello"}')
     await buttonByText(wrapper, '格式化').trigger('click')
 
-    expect((textarea.element as HTMLTextAreaElement).value).toContain('    "product_id": "product-1"')
+    expect((textarea.element as HTMLTextAreaElement).value).toContain('    "content": "hello"')
     expect(toast.success).toHaveBeenCalledWith('格式化成功')
 
     localStorage.setItem('csrf_token', 'csrf-token')
@@ -500,8 +501,8 @@ describe('DocsTools', () => {
     await flushPromises()
 
     expect(mockedToolPost).toHaveBeenCalledWith(
-      '/api/shop/orders',
-      { product_id: 'product-1', app_id: 'app-1' },
+      '/api/example/messages',
+      { content: 'hello', app_id: 'app-1' },
       { headers: { 'X-CSRF-Token': 'csrf-token' } }
     )
     expect(wrapper.text()).toContain('"token": "TOKEN"')
@@ -513,24 +514,24 @@ describe('DocsTools', () => {
   it('keeps manually supplied app id instead of overriding it', async () => {
     const wrapper = await mountDocsTools()
 
-    await buttonByText(wrapper, '创建商城订单').trigger('click')
+    await buttonByText(wrapper, '提交示例消息').trigger('click')
     await flushPromises()
-    await wrapper.find('textarea[aria-label="请求体"]').setValue('{"product_id":"product-1","app_id":"manual-app"}')
+    await wrapper.find('textarea[aria-label="请求体"]').setValue('{"content":"hello","app_id":"manual-app"}')
     await buttonByText(wrapper, '发送').trigger('click')
     await flushPromises()
 
     expect(mockedToolPost).toHaveBeenCalledWith(
-      '/api/shop/orders',
-      { product_id: 'product-1', app_id: 'manual-app' },
+      '/api/example/messages',
+      { content: 'hello', app_id: 'manual-app' },
       { headers: {} }
     )
 
-    await wrapper.find('input[aria-label="API路径"]').setValue('/api/shop/products?app_id=query-app')
+    await wrapper.find('input[aria-label="API路径"]').setValue('/api/example/items?app_id=query-app')
     await wrapper.find('select[data-testid="method-select"]').setValue('GET')
     await buttonByText(wrapper, '发送').trigger('click')
     await flushPromises()
 
-    expect(mockedToolGet).toHaveBeenLastCalledWith('/api/shop/products?app_id=query-app', { headers: {} })
+    expect(mockedToolGet).toHaveBeenLastCalledWith('/api/example/items?app_id=query-app', { headers: {} })
   })
 
   it('stores real request snapshot when request fails', async () => {
@@ -547,19 +548,19 @@ describe('DocsTools', () => {
 
     const history = JSON.parse(localStorage.getItem('hexlm_api_tools_history') || '[]')
     expect(history[0]).toMatchObject({
-      path: '/api/shop/products',
+      path: '/api/example/items',
       transport: 'toolApi',
       status: 'error',
       statusCode: 401
     })
-    expect(history[0].actualPath).toBe('/api/shop/products')
+    expect(history[0].actualPath).toBe('/api/example/items')
     expect(history[0]).not.toHaveProperty('headers')
   })
 
   it('warns on invalid json body and does not send request', async () => {
     const wrapper = await mountDocsTools()
 
-    await buttonByText(wrapper, '创建商城订单').trigger('click')
+    await buttonByText(wrapper, '提交示例消息').trigger('click')
     await flushPromises()
     await wrapper.find('textarea[aria-label="请求体"]').setValue('{bad json')
     await buttonByText(wrapper, '发送').trigger('click')
@@ -585,9 +586,9 @@ describe('DocsTools', () => {
       {
         id: 1,
         method: 'POST',
-        path: '/api/shop/orders',
+        path: '/api/example/messages',
         body: '{"username":"Saved"}',
-        actualPath: '/api/shop/orders',
+        actualPath: '/api/example/messages',
         actualBody: '{"username":"Saved","app_id":"app-1"}',
         headers: { 'Content-Type': 'application/json' },
         transport: 'toolApi',
@@ -600,7 +601,7 @@ describe('DocsTools', () => {
         snapshots: [
           {
             id: 1,
-            actualPath: '/api/shop/orders',
+            actualPath: '/api/example/messages',
             actualBody: '{"username":"Saved","app_id":"app-1"}',
             headers: { 'Content-Type': 'application/json' },
             transport: 'toolApi',
@@ -612,7 +613,7 @@ describe('DocsTools', () => {
           },
           {
             id: 2,
-            actualPath: '/api/shop/orders',
+            actualPath: '/api/example/messages',
             actualBody: '{"username":"Saved","app_id":"app-1"}',
             headers: { 'Content-Type': 'application/json' },
             transport: 'toolApi',
@@ -627,8 +628,8 @@ describe('DocsTools', () => {
       {
         id: 3,
         method: 'GET',
-        path: '/api/shop/products',
-        actualPath: '/api/shop/products?app_id=app-1',
+        path: '/api/example/items',
+        actualPath: '/api/example/items?app_id=app-1',
         headers: { 'Content-Type': 'application/json' },
         transport: 'toolApi',
         count: 1,
@@ -640,7 +641,7 @@ describe('DocsTools', () => {
     ]))
     const wrapper = await mountDocsTools()
 
-    expect(wrapper.text()).toContain('/api/shop/orders')
+    expect(wrapper.text()).toContain('/api/example/messages')
     expect(wrapper.text()).toContain('x2')
 
     await wrapper.get('[data-testid="docs-history-item-trigger"]').trigger('click')
@@ -676,7 +677,7 @@ describe('DocsTools', () => {
     await flushPromises()
     const dialogText = document.body.querySelector('[role="dialog"]')?.textContent || ''
     expect(dialogText).not.toContain('"token": "OLD"')
-    expect(dialogText).not.toContain('/api/shop/products?app_id=app-1')
+    expect(dialogText).not.toContain('/api/example/items?app_id=app-1')
     expect(dialogText).toContain('2 / 2')
     expect(document.body.querySelector('[data-testid="docs-history-detail-meta"] button[aria-label="下一条"]')).not.toBeNull()
 
@@ -685,11 +686,11 @@ describe('DocsTools', () => {
     )
     await deleteHistoryButton?.trigger('click')
     expect(toast.deleted).toHaveBeenCalledWith('已删除历史记录')
-    expect(wrapper.text()).toContain('/api/shop/orders')
+    expect(wrapper.text()).toContain('/api/example/messages')
 
     await buttonByText(wrapper, '发送').trigger('click')
     await flushPromises()
-    expect(wrapper.text()).toContain('/api/shop/orders')
+    expect(wrapper.text()).toContain('/api/example/messages')
 
     const clearHistoryButton = wrapper.findAll('button').find(item =>
       item.text().trim() === '' && item.classes().includes('h-6')
@@ -703,9 +704,9 @@ describe('DocsTools', () => {
     localStorage.setItem('hexlm_api_tools_history', JSON.stringify([{
       id: 1,
       method: 'POST',
-      path: '/api/shop/orders?api_key=secret',
+      path: '/api/example/messages?api_key=secret',
       body: '{"password":"secret"}',
-      actualPath: '/api/shop/orders?app_id=app-1',
+      actualPath: '/api/example/messages?app_id=app-1',
       actualBody: '{"password":"secret","app_id":"app-1"}',
       headers: { 'X-Session-Token': 'secret-token' },
       status: 'success',
@@ -721,14 +722,14 @@ describe('DocsTools', () => {
     expect(history[0]).toMatchObject({
       id: 1,
       method: 'POST',
-      path: '/api/shop/orders',
+      path: '/api/example/messages',
       status: 'success',
       statusCode: 200,
       time: 12,
       timestamp: '18:00:00',
     })
     expect(history[0].body).toContain('[REDACTED]')
-    expect(history[0].actualPath).toBe('/api/shop/orders')
+    expect(history[0].actualPath).toBe('/api/example/messages')
     expect(history[0]).not.toHaveProperty('actualBody')
     expect(history[0]).not.toHaveProperty('headers')
     expect(history[0].snapshots[0].responseBody).toContain('[REDACTED]')
@@ -738,9 +739,9 @@ describe('DocsTools', () => {
     localStorage.setItem('hexlm_api_tools_history', JSON.stringify([{
       id: 1,
       method: 'POST',
-      path: '/api/shop/orders?api_key=secret',
+      path: '/api/example/messages?api_key=secret',
       body: '{"username":"Saved","password":"secret"}',
-      actualPath: '/api/shop/orders?app_id=app-1',
+      actualPath: '/api/example/messages?app_id=app-1',
       headers: { 'Content-Type': 'application/json', 'X-Session-Token': 'secret-token' },
       transport: 'toolApi',
       status: 'success',
@@ -779,7 +780,7 @@ describe('DocsTools', () => {
     await flushPromises()
 
     const requestText = document.body.querySelector('[role="dialog"]')?.textContent || ''
-    expect(requestText).toContain('/api/shop/products?app_id=app-1')
+    expect(requestText).toContain('/api/example/items?app_id=app-1')
     expect(requestText).toContain('原始客户端')
 
     documentButtonByText('响应').click()
@@ -793,7 +794,9 @@ describe('DocsTools', () => {
     const wrapper = await mountDocsTools()
 
     expect(wrapper.text()).not.toContain('文档接口加载失败，当前显示本地常用接口')
-    expect(wrapper.text()).toContain('获取商城商品')
+    // The client fallback is the health probe alone; no retired shop endpoint comes back with it.
     expect(wrapper.text()).toContain('Ping测试')
+    expect(wrapper.text()).toContain('1 个')
+    expect(wrapper.text()).not.toContain('/api/shop')
   })
 })

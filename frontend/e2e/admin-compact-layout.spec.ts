@@ -73,9 +73,9 @@ test.beforeEach(async ({ page }) => {
             scope: 'client',
             endpoints: [{
               method: 'GET',
-              path: '/api/shop/products',
-              name: '获取商城商品',
-              desc: '读取商城商品',
+              path: '/api/shop/announcement/asset/:app_id/:filename',
+              name: '获取商城公告客服图片',
+              desc: '读取商城公告里的客服图片',
               auth: false,
             }],
           }],
@@ -769,55 +769,6 @@ test('aligns compact storage category divider to the toolbar midpoint', async ({
   await page.goto('/cloud/storage');
   await expect(page.getByTestId('cloud-storage-mobile-card').first()).toBeVisible();
   await expect(page.getByTestId('cloud-storage-desktop-row').first()).toBeHidden();
-  await expectNoPageHorizontalOverflow(page);
-});
-
-test('uses aligned compact cards for sales records', async ({ page }) => {
-  await page.setViewportSize({ width: 990, height: 1560 });
-  await page.route('**/api/v1/sales*', route => route.fulfill({
-    json: {
-      items: [{
-        record_id: 'compact-sales-001',
-        order_no: 'COMPACT-ORDER-20260724-001',
-        buyer_name: 'Compact Buyer',
-        buyer_id: 'compact-buyer',
-        payment_method: 'wechat',
-        payment_channel: '',
-        amount: 39.8,
-        profit: 21.5,
-        commission: 0,
-        status: 'completed',
-        order_type: 'product',
-        product_name: 'Compact Product',
-        created_at: '2026-07-24T03:28:00Z',
-        paid_at: '2026-07-24T03:28:00Z',
-      }],
-      total: 1,
-    },
-  }));
-  await page.goto('/audit/sales');
-
-  const cards = page.getByTestId('sales-flow-compact-admin-card');
-  const amountRow = page.getByTestId('sales-flow-compact-admin-amount-row');
-  await expect(cards).toHaveCount(1);
-  await expect(cards).toContainText('买家');
-  await expect(page.getByTestId('sales-flow-desktop-table')).toHaveCount(0);
-
-  const [amountRowBox, amountLabelBox, amountValueBox] = await Promise.all([
-    amountRow.boundingBox(),
-    amountRow.locator('span').first().boundingBox(),
-    amountRow.locator('span').last().boundingBox(),
-  ]);
-  expect(amountRowBox).not.toBeNull();
-  expect(amountLabelBox).not.toBeNull();
-  expect(amountValueBox).not.toBeNull();
-  expect(amountLabelBox!.x).toBeLessThan(amountValueBox!.x);
-  expect(amountValueBox!.x + amountValueBox!.width).toBeCloseTo(amountRowBox!.x + amountRowBox!.width, 0);
-  await expectNoPageHorizontalOverflow(page);
-
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await expect(cards).toHaveCount(0);
-  await expect(page.getByTestId('sales-flow-desktop-table')).toBeVisible();
   await expectNoPageHorizontalOverflow(page);
 });
 

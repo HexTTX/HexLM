@@ -8,7 +8,6 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"hexlm/database/models"
 	"hexlm/internal/services"
 
 	mcpgo "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -86,10 +85,10 @@ func issueTrialCardsHandler(ctx context.Context, invocation ToolInvocation, requ
 	now := time.Now()
 	input := services.IssueTrialCardsInput{
 		AppID: arguments.AppID, ItemCode: arguments.ItemCode, Count: arguments.Count, Remark: arguments.Remark,
-		OperatorID: invocation.Principal.UserID, OperatorName: invocation.Principal.Username, OperatorType: "admin", Now: now,
+		OperatorID: invocation.Principal.UserID, Now: now,
 	}
 	if scope.AgentID != "" {
-		input.AgentID, input.OperatorID, input.OperatorType = scope.AgentID, scope.AgentID, models.UserRoleAgent
+		input.AgentID, input.OperatorID = scope.AgentID, scope.AgentID
 	}
 	issue, err := mcpProvider().TrialCards().WithContext(ctx).Issue(input)
 	switch {
@@ -103,16 +102,17 @@ func issueTrialCardsHandler(ctx context.Context, invocation ToolInvocation, requ
 		logMCPFailure("MCP 发放试用卡失败", invocation, err, zap.String("app_id", arguments.AppID))
 		return toolErrorResult(ErrToolIssueTrialCardsUnavailable), nil
 	}
-	recordMCPOperation(ctx, invocation, arguments.AppID, "card", "issue_trial", issue.Order.OrderID,
+	batchID := issue.Purchase.PurchaseID
+	recordMCPOperation(ctx, invocation, arguments.AppID, "card", "issue_trial", batchID,
 		fmt.Sprintf("发放试用卡 %d 张（%s）：%s", len(issue.Cards), arguments.ItemCode, arguments.Remark))
 	codes := make([]string, len(issue.Cards))
 	for i, card := range issue.Cards {
 		codes[i] = card.Code
 	}
-	batch, err := mcpProvider().CardBatchAdmin().WithContext(ctx).Batch(arguments.AppID, issue.Order.OrderID, now)
+	batch, err := mcpProvider().CardBatchAdmin().WithContext(ctx).Batch(arguments.AppID, batchID, now)
 	if err != nil {
 		// The cards exist; their numbers must still reach the caller, who cannot see them again.
-		logMCPFailure("MCP 读取试用卡批次失败", invocation, err, zap.String("batch_id", issue.Order.OrderID))
+		logMCPFailure("MCP 读取试用卡批次失败", invocation, err, zap.String("batch_id", batchID))
 	}
 	return jsonToolResult(issueTrialCardsResult{Batch: batch, Codes: codes}, ErrToolIssueTrialCardsUnavailable), nil
 }

@@ -16,7 +16,6 @@
 
 import { describe, it, expect } from 'vitest'
 import {
-  formatTime,
   formatMoney,
   formatMoneyShort,
   formatNumber,
@@ -24,39 +23,6 @@ import {
   formatPercent,
   formatFileSize
 } from './formatters'
-
-describe('formatTime', () => {
-  it('应该返回已用完当分钟数为0', () => {
-    expect(formatTime(0)).toBe('已用完')
-    expect(formatTime(-1)).toBe('已用完')
-  })
-
-  it('应该正确格式化分钟数', () => {
-    expect(formatTime(30)).toBe('30分钟')
-    expect(formatTime(59)).toBe('59分钟')
-  })
-
-  it('应该正确格式化小时数', () => {
-    expect(formatTime(60)).toBe('1小时')
-    expect(formatTime(120)).toBe('2小时')
-    expect(formatTime(1439)).toBe('23小时')
-  })
-
-  it('应该正确格式化天数', () => {
-    expect(formatTime(1440)).toBe('1天')
-    expect(formatTime(2880)).toBe('2天')
-    expect(formatTime(43199)).toBe('29天')
-  })
-
-  it('应该正确格式化月数', () => {
-    expect(formatTime(43200)).toBe('1月')
-    expect(formatTime(86400)).toBe('2月')
-  })
-
-  it('应该支持自定义空文本', () => {
-    expect(formatTime(0, '无剩余')).toBe('无剩余')
-  })
-})
 
 describe('formatMoney', () => {
   it('应该正确格式化小金额', () => {

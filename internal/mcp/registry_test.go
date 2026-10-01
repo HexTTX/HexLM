@@ -52,8 +52,8 @@ func TestAvailableToolsAreScopedByRoleAndPermission(t *testing.T) {
 				Role:            models.UserRoleAdmin,
 				PermissionLevel: models.MCPTokenPermissionReadOnly,
 			},
-			includes: []string{"dashboard_stats", "list_users", "list_card_batches", "audit_records"},
-			excludes: []string{"create_user", "issue_trial_cards", "hold_user", "agent_dashboard_stats"},
+			includes: []string{"dashboard_stats", "list_users", "list_card_batches", "card_stats", "system_status"},
+			excludes: []string{"create_user", "issue_trial_cards", "hold_user", "reset_password", "agent_dashboard_stats", "list_apps"},
 		},
 		{
 			name: "admin operations",
@@ -61,8 +61,8 @@ func TestAvailableToolsAreScopedByRoleAndPermission(t *testing.T) {
 				Role:            models.UserRoleSuperAdmin,
 				PermissionLevel: models.MCPTokenPermissionOperations,
 			},
-			includes: []string{"dashboard_stats", "create_user", "issue_trial_cards", "hold_user", "release_user", "reset_password", "reconcile_payment"},
-			excludes: []string{"agent_dashboard_stats", "create_supply_order"},
+			includes: []string{"dashboard_stats", "create_user", "issue_trial_cards", "hold_user", "release_user", "reset_password"},
+			excludes: []string{"agent_dashboard_stats", "list_apps"},
 		},
 		{
 			name: "agent read only",
@@ -71,8 +71,8 @@ func TestAvailableToolsAreScopedByRoleAndPermission(t *testing.T) {
 				PermissionLevel: models.MCPTokenPermissionReadOnly,
 				AgentID:         "agent-a",
 			},
-			includes: []string{"agent_dashboard_stats", "list_apps", "list_users", "query_card", "list_products"},
-			excludes: []string{"audit_records", "create_supply_order", "issue_trial_cards", "reconcile_payment"},
+			includes: []string{"agent_dashboard_stats", "list_apps", "list_users", "query_card", "list_card_batches"},
+			excludes: []string{"dashboard_stats", "create_user", "issue_trial_cards", "reset_password", "hold_user"},
 		},
 		{
 			name: "agent operations",
@@ -81,8 +81,8 @@ func TestAvailableToolsAreScopedByRoleAndPermission(t *testing.T) {
 				PermissionLevel: models.MCPTokenPermissionOperations,
 				AgentID:         "agent-a",
 			},
-			includes: []string{"create_supply_order", "reset_password", "issue_trial_cards"},
-			excludes: []string{"create_user", "hold_user", "release_user", "audit_records", "reconcile_payment", "cancel_order"},
+			includes: []string{"reset_password", "issue_trial_cards"},
+			excludes: []string{"dashboard_stats", "create_user", "hold_user", "release_user"},
 		},
 	}
 
@@ -99,7 +99,8 @@ func TestAvailableToolsAreScopedByRoleAndPermission(t *testing.T) {
 	}
 }
 
-// mcpCatalog is the whole tool catalog after C5, with who may use each tool and how risky it is.
+// mcpCatalog is the whole tool catalog, with who may use each tool and how risky it is. The tools of
+// the old commerce model left with it.
 var mcpCatalog = map[string][2]string{
 	"dashboard_stats":       {"admin", "read"},
 	"list_users":            {"both", "read"},
@@ -108,26 +109,14 @@ var mcpCatalog = map[string][2]string{
 	"list_card_batches":     {"both", "read"},
 	"query_card":            {"both", "read"},
 	"card_stats":            {"both", "read"},
-	"list_supply_orders":    {"both", "read"},
-	"sales_stats":           {"both", "read"},
-	"balance_records":       {"both", "read"},
-	"audit_records":         {"admin", "read"},
 	"system_status":         {"both", "read"},
 	"agent_dashboard_stats": {"agent", "read"},
-	"list_products":         {"agent", "read"},
-	"product_stats":         {"agent", "read"},
-	"supply_order_stats":    {"agent", "read"},
-	"sales_records":         {"agent", "read"},
-	"balance_stats":         {"agent", "read"},
 	"list_apps":             {"agent", "read"},
 	"create_user":           {"admin", "low_risk"},
 	"reset_password":        {"both", "low_risk"},
 	"issue_trial_cards":     {"both", "low_risk"},
 	"hold_user":             {"admin", "destructive"},
 	"release_user":          {"admin", "low_risk"},
-	"create_supply_order":   {"agent", "low_risk"},
-	"reconcile_payment":     {"admin", "destructive"},
-	"cancel_order":          {"admin", "destructive"},
 }
 
 func TestToolRegistryIsTheC5Catalog(t *testing.T) {
@@ -148,6 +137,10 @@ func TestRemovedAndReauthToolsAreNotRegistered(t *testing.T) {
 		"update_card_status", "delete_card", "delete_user", "refund_order", "manual_fulfill_order", "rotate_app_keys", "reset_secret",
 		// Replaced or deferred.
 		"unbind_device", "grant_trial", "suspend_user", "restore_user_activation", "list_cards",
+		// Gone with the old commerce model: products, supply orders, sales, balances, card fetch
+		// audits, order cancellation and payment reconciliation.
+		"list_products", "product_stats", "list_supply_orders", "supply_order_stats", "create_supply_order",
+		"sales_records", "sales_stats", "balance_records", "balance_stats", "audit_records", "cancel_order", "reconcile_payment",
 	}
 	names := map[string]bool{}
 	for _, definition := range toolRegistry {
@@ -175,13 +168,13 @@ func TestRemovedAndReauthToolsAreNotRegistered(t *testing.T) {
 
 func TestAvailableToolsDeepCopiesSchemas(t *testing.T) {
 	principal := Principal{Role: models.UserRoleAgent, PermissionLevel: models.MCPTokenPermissionReadOnly, AgentID: "agent-a"}
-	first := toolNames(principal)["list_products"]
+	first := toolNames(principal)["card_stats"]
 	properties := first.InputSchema["properties"].(map[string]any)
 	properties["app_id"].(map[string]any)["maxLength"] = 1
 	properties["injected"] = map[string]any{"type": "string"}
 	first.InputSchema["additionalProperties"] = true
 
-	second := toolNames(principal)["list_products"]
+	second := toolNames(principal)["card_stats"]
 	secondProperties := second.InputSchema["properties"].(map[string]any)
 	require.Equal(t, 36, secondProperties["app_id"].(map[string]any)["maxLength"])
 	require.NotContains(t, secondProperties, "injected")
@@ -309,7 +302,7 @@ func TestToolInvocationAuditsSuccessfulAndRejectedCallsWithoutArguments(t *testi
 	require.NoError(t, err)
 	require.False(t, result.IsError)
 
-	rejectedTool := destructiveTool("audit_confirmation", "test", ToolRoleAdmin, ToolScopeGlobal, "payment.reconcile")
+	rejectedTool := destructiveTool("audit_confirmation", "test", ToolRoleAdmin, ToolScopeGlobal, "end_user.hold")
 	result, err = rejectedTool.call(ctx, principal, toolCallRequest(`{"confirm":false,"reason":"mcp_live_plaintext_must_not_be_logged"}`))
 	require.NoError(t, err)
 	require.True(t, result.IsError)
@@ -397,7 +390,7 @@ func TestToolInvocationAuditRecordsAgentIDWithoutAuthorizedApps(t *testing.T) {
 }
 
 func TestDestructiveToolRequiresExplicitConfirmationAndReason(t *testing.T) {
-	definition := destructiveTool("reconcile_payment", "test", ToolRoleAdmin, ToolScopeGlobal, "payment.reconcile")
+	definition := destructiveTool("hold_user", "test", ToolRoleAdmin, ToolScopeGlobal, "end_user.hold")
 	principal := Principal{
 		Role:            models.UserRoleAdmin,
 		PermissionLevel: models.MCPTokenPermissionOperations,
@@ -421,7 +414,7 @@ func TestDestructiveToolRequiresExplicitConfirmationAndReason(t *testing.T) {
 		})
 	}
 
-	invocation, err := definition.authorizeInvocation(context.Background(), principal, toolCallRequest(`{"confirm":true,"reason":"monthly reconciliation"}`))
+	invocation, err := definition.authorizeInvocation(context.Background(), principal, toolCallRequest(`{"confirm":true,"reason":"abuse report"}`))
 	require.NoError(t, err)
 	require.Equal(t, principal, invocation.Principal)
 }

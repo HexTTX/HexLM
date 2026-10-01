@@ -31,13 +31,7 @@ import (
 	"gorm.io/gorm"
 )
 
-const (
-	dashboardAppScope          = "app_id IN ?"
-	dashboardAppStatusScope    = "app_id IN ? AND status = ?"
-	dashboardAppStatusesScope  = "app_id IN ? AND status IN ?"
-	dashboardPaidAtScope       = "app_id IN ? AND status IN ? AND paid_at >= ? AND paid_at < ?"
-	dashboardRevenueExpression = "COALESCE(SUM(total_amount), 0)"
-)
+const dashboardAppScope = "app_id IN ?"
 
 // DashboardStats 仪表盘统计响应。
 type DashboardStats struct {
@@ -568,85 +562,6 @@ func (s *DashboardService) userStats(appIDs []string, agentID, period string, no
 	return stats, nil
 }
 
-// FinanceStatsResponse 财务统计响应。
-type FinanceStatsResponse struct {
-	Revenue      float64 `json:"revenue"`
-	OrderCount   int64   `json:"order_count"`
-	PaidCount    int64   `json:"paid_count"`
-	PendingCount int64   `json:"pending_count"`
-}
-
-// FinanceTrendPoint 财务趋势数据点。
-type FinanceTrendPoint struct {
-	Time    time.Time `json:"time"`
-	Revenue float64   `json:"revenue"`
-	Orders  int64     `json:"orders"`
-}
-
-// FinanceTrendResponse 财务趋势响应。
-type FinanceTrendResponse struct {
-	Points []FinanceTrendPoint `json:"points"`
-}
-
-// GetFinanceTrends 获取财务趋势数据。
-func (s *DashboardService) GetFinanceTrends(appIDs []string, period string, now time.Time) (FinanceTrendResponse, error) {
-	now = now.UTC()
-	cfg, ok := periodConfigs[period]
-	if !ok {
-		cfg = periodConfigs["24h"]
-	}
-
-	if len(appIDs) == 0 {
-		return FinanceTrendResponse{Points: []FinanceTrendPoint{}}, nil
-	}
-
-	start := now.Add(-cfg.duration)
-	bucketSeconds := int64(cfg.bucketSize.Seconds())
-	successStatuses := GetSuccessStatuses()
-
-	type row struct {
-		Bucket  int64
-		Revenue float64
-		Orders  int64
-	}
-
-	var rows []row
-	result := s.db.Raw(fmt.Sprintf(`
-		SELECT
-			%s,
-			COALESCE(SUM(total_amount), 0) AS revenue,
-			COUNT(*) AS orders
-		FROM orders
-		WHERE app_id IN ? AND status IN ? AND paid_at >= ? AND paid_at < ? AND deleted_at IS NULL
-		GROUP BY bucket
-		ORDER BY bucket
-	`, trendBucketExpression(s.db, "paid_at")), bucketSeconds, bucketSeconds, appIDs, successStatuses, start, now).Scan(&rows)
-	if result.Error != nil {
-		return FinanceTrendResponse{}, fmt.Errorf("query finance trends: %w", result.Error)
-	}
-
-	rowMap := make(map[int64]row, len(rows))
-	for _, r := range rows {
-		rowMap[r.Bucket] = r
-	}
-
-	startBucket := (start.Unix() / bucketSeconds) * bucketSeconds
-	endBucket := (now.Unix() / bucketSeconds) * bucketSeconds
-	numBuckets := int((endBucket-startBucket)/bucketSeconds) + 1
-	points := make([]FinanceTrendPoint, 0, numBuckets)
-
-	for b := startBucket; b <= endBucket; b += bucketSeconds {
-		p := FinanceTrendPoint{Time: time.Unix(b, 0).UTC()}
-		if r, exists := rowMap[b]; exists {
-			p.Revenue = r.Revenue
-			p.Orders = r.Orders
-		}
-		points = append(points, p)
-	}
-
-	return FinanceTrendResponse{Points: points}, nil
-}
-
 // trendBucketExpression returns a dialect-specific Unix-second bucket expression.
 // The column names are internal constants, never user input.
 func trendBucketExpression(db *gorm.DB, column string) string {
@@ -658,92 +573,4 @@ func trendBucketExpression(db *gorm.DB, column string) string {
 	default:
 		return fmt.Sprintf("CAST(CAST(strftime('%%s', %s) AS INTEGER) / ? * ? AS INTEGER) AS bucket", column)
 	}
-}
-
-// GetFinanceStats 获取财务统计数据。
-func (s *DashboardService) GetFinanceStats(appIDs []string, period string, now time.Time) (FinanceStatsResponse, error) {
-	now = now.UTC()
-	if len(appIDs) == 0 {
-		return FinanceStatsResponse{}, nil
-	}
-
-	cfg, ok := periodConfigs[period]
-	if !ok {
-		cfg = periodConfigs["24h"]
-	}
-	start := now.Add(-cfg.duration)
-	successStatuses := GetSuccessStatuses()
-
-	var stats FinanceStatsResponse
-	var wg sync.WaitGroup
-	var mu sync.Mutex
-	var queryErr error
-	recordQueryError := func(err error) {
-		if err == nil {
-			return
-		}
-		mu.Lock()
-		defer mu.Unlock()
-		if queryErr == nil {
-			queryErr = err
-		}
-	}
-
-	s.runAggregateQuery(&wg, func() {
-		var revenue float64
-		if err := s.db.Model(&models.Order{}).
-			Where(dashboardPaidAtScope, appIDs, successStatuses, start, now).
-			Select(dashboardRevenueExpression).Scan(&revenue).Error; err != nil {
-			recordQueryError(err)
-			return
-		}
-		mu.Lock()
-		stats.Revenue = revenue
-		mu.Unlock()
-	})
-
-	s.runAggregateQuery(&wg, func() {
-		var count int64
-		if err := s.db.Model(&models.Order{}).
-			Where("app_id IN ? AND created_at >= ? AND created_at < ?", appIDs, start, now).
-			Count(&count).Error; err != nil {
-			recordQueryError(err)
-			return
-		}
-		mu.Lock()
-		stats.OrderCount = count
-		mu.Unlock()
-	})
-
-	s.runAggregateQuery(&wg, func() {
-		var count int64
-		if err := s.db.Model(&models.Order{}).
-			Where(dashboardPaidAtScope, appIDs, successStatuses, start, now).
-			Count(&count).Error; err != nil {
-			recordQueryError(err)
-			return
-		}
-		mu.Lock()
-		stats.PaidCount = count
-		mu.Unlock()
-	})
-
-	s.runAggregateQuery(&wg, func() {
-		var count int64
-		if err := s.db.Model(&models.Order{}).
-			Where(dashboardAppStatusScope, appIDs, models.OrderStatusPending).
-			Count(&count).Error; err != nil {
-			recordQueryError(err)
-			return
-		}
-		mu.Lock()
-		stats.PendingCount = count
-		mu.Unlock()
-	})
-
-	wg.Wait()
-	if queryErr != nil {
-		return FinanceStatsResponse{}, fmt.Errorf("query finance statistics: %w", queryErr)
-	}
-	return stats, nil
 }

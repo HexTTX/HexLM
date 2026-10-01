@@ -37,7 +37,7 @@ func setupMCPScopeTestDB(t *testing.T) *gorm.DB {
 	}
 	require.NoError(t, db.AutoMigrate(
 		&models.App{}, &models.Agent{}, &models.EndUser{}, &models.Credential{}, &models.OAuthBinding{}, &models.Entitlement{},
-		&models.EnforcementRecord{}, &models.RedeemCode{}, &models.CoinSpend{}, &models.TimeSpend{}, &models.Order{}, &models.OrderAuditLog{},
+		&models.EnforcementRecord{}, &models.RedeemCode{}, &models.CoinSpend{}, &models.TimeSpend{}, &models.Purchase{},
 		&models.Session{}, &models.OperationLog{}, &models.CardFetchRecord{}, &models.Edition{}, &models.User{},
 		&models.Organization{}, &models.SeatGrant{}, &models.SeatLog{},
 	))
@@ -85,15 +85,27 @@ func seedMCPScope(t *testing.T, db *gorm.DB) mcpScopeFixture {
 	} {
 		require.NoError(t, db.Create(&agent).Error)
 	}
+	// Each batch is a purchase: the agents' trial issues are credited to them as sellers, the store
+	// sales to nobody. Readable identifiers keep the batch assertions legible.
 	agentA, agentB := "agent-a", "agent-b"
-	for _, order := range []models.Order{
-		{OrderID: "trial-a", OrderNo: "TRIAL-A", AppID: "line-1", Source: models.OrderSourceTrialIssue, AgentID: &agentA, ProductType: models.ProductTypeTime, TimeValue: 1440},
-		{OrderID: "trial-b", OrderNo: "TRIAL-B", AppID: "line-1", Source: models.OrderSourceTrialIssue, AgentID: &agentB, ProductType: models.ProductTypeTime, TimeValue: 1440},
-		{OrderID: "store", OrderNo: "STORE", AppID: "line-1", Source: "shop", ProductType: models.ProductTypeTime, TimeValue: 43200},
-		{OrderID: "trial-a-2", OrderNo: "TRIAL-A-2", AppID: "line-2", Source: models.OrderSourceTrialIssue, AgentID: &agentA, ProductType: models.ProductTypeTime, TimeValue: 1440},
-		{OrderID: "other", OrderNo: "OTHER", AppID: "other-line", Source: "shop", ProductType: models.ProductTypeTime, TimeValue: 43200},
+	trial := func(id, appID string, agentID *string) models.Purchase {
+		return models.Purchase{
+			PurchaseID: id, AppID: appID, Channel: models.PurchaseChannelIssue, ItemType: models.ItemTypeTime, ItemCode: models.TimeTierDays,
+			Quantity: 1, SoldByAgentID: agentID, Status: models.PurchaseStatusFulfilled,
+		}
+	}
+	sale := func(id, appID string) models.Purchase {
+		return models.Purchase{
+			PurchaseID: id, AppID: appID, Channel: models.PurchaseChannelStore, ItemType: models.ItemTypeTime, ItemCode: models.TimeTierMonth,
+			AmountMinor: 2990, Status: models.PurchaseStatusFulfilled,
+		}
+	}
+	for _, purchase := range []models.Purchase{
+		trial("trial-a", "line-1", &agentA), trial("trial-b", "line-1", &agentB), sale("store", "line-1"),
+		trial("trial-a-2", "line-2", &agentA), sale("other", "other-line"),
 	} {
-		require.NoError(t, db.Create(&order).Error)
+		services.PreparePurchase(&purchase, time.Now())
+		require.NoError(t, db.Create(&purchase).Error)
 	}
 
 	code := func(seed string) string {

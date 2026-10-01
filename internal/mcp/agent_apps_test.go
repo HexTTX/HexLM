@@ -39,7 +39,7 @@ func setupMCPAgentAppsTestDB(t *testing.T) *gorm.DB {
 	if sqlDB, err := db.DB(); err == nil {
 		sqlDB.SetMaxOpenConns(1)
 	}
-	require.NoError(t, db.AutoMigrate(&models.App{}, &models.Agent{}, &models.EndUser{}, &models.Session{}, &models.Order{}, &models.RedeemCode{}))
+	require.NoError(t, db.AutoMigrate(&models.App{}, &models.Agent{}, &models.EndUser{}, &models.Session{}, &models.Purchase{}, &models.RedeemCode{}))
 	t.Cleanup(func() {
 		if sqlDB, err := db.DB(); err == nil {
 			_ = sqlDB.Close()
@@ -56,6 +56,20 @@ func useMCPAgentAppsTestService(t *testing.T, db *gorm.DB) {
 		return services.NewAgentPortalService(db)
 	}
 	t.Cleanup(func() { mcpAgentPortalService = original })
+}
+
+// seedMCPAgentPurchase writes a fulfilled wholesale purchase the agent bought on the line, which is
+// the batch its cards hang off.
+func seedMCPAgentPurchase(t *testing.T, db *gorm.DB, appID, agentID string, now time.Time) models.Purchase {
+	t.Helper()
+
+	purchase := models.Purchase{
+		AppID: appID, Channel: models.PurchaseChannelWholesale, ItemType: models.ItemTypeTime, ItemCode: models.TimeTierMonth,
+		Quantity: 1, BuyerAgentID: &agentID, Status: models.PurchaseStatusFulfilled, FulfilledAt: &now,
+	}
+	services.PreparePurchase(&purchase, now)
+	require.NoError(t, db.Create(&purchase).Error)
+	return purchase
 }
 
 func discardMCPToolCallAudit(t *testing.T) {
@@ -85,17 +99,16 @@ func TestListAppsHandlerReturnsOnlyAuthorizedAppsAndAgentStatistics(t *testing.T
 		Where("app_id = ?", "app-disabled").
 		Update("agent_enabled", false).Error)
 
-	// A customer of an agent is whoever redeemed a card sold under that agent's order.
+	// A customer of an agent is whoever redeemed a card of a wholesale purchase that agent made.
 	for _, customer := range []struct{ userID, appID, agentID string }{
 		{"user-authorized", "app-authorized", "agent-a"},
 		{"user-other-agent", "app-authorized", "agent-b"},
 		{"user-unassigned", "app-unassigned", "agent-a"},
 	} {
 		agentID, userID := customer.agentID, customer.userID
-		orderID := "order-" + customer.userID
-		require.NoError(t, db.Create(&models.Order{OrderID: orderID, OrderNo: "ORD-" + customer.userID, AppID: customer.appID, AgentID: &agentID, Source: models.OrderSourceWholesale, Status: models.OrderStatusDelivered}).Error)
+		purchase := seedMCPAgentPurchase(t, db, customer.appID, agentID, now)
 		require.NoError(t, db.Create(&models.RedeemCode{
-			RedeemCodeID: "card-" + customer.userID, PurchaseID: orderID, AppID: customer.appID, CodeHash: "hash-" + customer.userID,
+			RedeemCodeID: "card-" + customer.userID, PurchaseID: purchase.PurchaseID, AppID: customer.appID, CodeHash: "hash-" + customer.userID,
 			Kind: models.RedeemCodeKindPaid, CreatedAt: now, ExpiresAt: now.Add(time.Hour), RedeemedByEndUserID: &userID, RedeemedAt: &now,
 		}).Error)
 	}

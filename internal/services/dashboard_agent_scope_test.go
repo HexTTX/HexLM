@@ -153,30 +153,18 @@ func TestAgentDashboardRegionsReadOnlyTheAgentsCustomersLogins(t *testing.T) {
 	require.Equal(t, map[string]int64{}, regionNames(t, nobody, err))
 }
 
-// The agent's own dashboard counts (orders, sales, customers, cards) were already his; this pins
-// that another agent's orders and cards and the owner's shop customers stay out.
+// The agent's own dashboard counts (customers, cards) were already his; this pins that another
+// agent's cards and the owner's store customers stay out.
 func TestAgentPortalDashboardStatsExcludeOtherAgentsAndTheOwner(t *testing.T) {
 	db := setupEndUserAdminTestDB(t)
-	require.NoError(t, db.AutoMigrate(&models.SupplyOrder{}))
 	seedAgentScope(t, db)
-	for _, order := range []models.SupplyOrder{
-		{OrderNo: "SUP-DASH-A", UserID: "owner-1", AgentID: "agent-a", AppID: "line-1", Quantity: 1, TotalPrice: 30, Status: models.SupplyOrderStatusCompleted, CreatedAt: identityTestNow},
-		{OrderNo: "SUP-DASH-A-PENDING", UserID: "owner-1", AgentID: "agent-a", AppID: "line-1", Quantity: 1, TotalPrice: 30, Status: models.SupplyOrderStatusPending, CreatedAt: identityTestNow},
-		{OrderNo: "SUP-DASH-B", UserID: "owner-1", AgentID: "agent-b", AppID: "line-1", Quantity: 9, TotalPrice: 900, Status: models.SupplyOrderStatusCompleted, CreatedAt: identityTestNow},
-	} {
-		require.NoError(t, db.Create(&order).Error)
-	}
 	agent := &models.Agent{AgentID: "agent-a", UserID: "owner-1", AuthorizedApps: models.StringArray{"line-1"}}
 
-	stats, err := NewAgentPortalService(db).GetDashboardStats(agent, []string{"line-1"}, identityTestNow)
+	stats, err := NewAgentPortalService(db).GetDashboardStats(agent, []string{"line-1"})
 	require.NoError(t, err)
-	require.Equal(t, int64(2), stats.TotalOrders)
-	require.Equal(t, int64(1), stats.PendingOrders)
-	require.Equal(t, int64(1), stats.CompletedOrders)
-	require.Equal(t, 30.0, stats.MonthSales)
+	require.Equal(t, 1, stats.AppCount)
 	// trial, wholesale and mixed; not agent-b's customer nor the store's.
 	require.Equal(t, int64(3), stats.UserCount)
 	// card-trial, card-wholesale and card-mixed-trial on line-1.
 	require.Equal(t, int64(3), stats.CardCount)
-	require.Len(t, stats.RecentOrders, 2)
 }

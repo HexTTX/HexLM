@@ -27,7 +27,6 @@ function source(relativePath: string): string {
 const tailwindSource = readFileSync(join(frontendRoot, 'tailwind.config.js'), 'utf8')
 const agentLayoutSource = source('layout/AgentLayout.vue')
 const mainLayoutSource = source('layout/MainLayout.vue')
-const productListSource = source('views/market/ProductList.vue')
 const dialogContentSource = source('components/ui/dialog/DialogContent.vue')
 const dialogScrollContentSource = source('components/ui/dialog/DialogScrollContent.vue')
 const dropdownContentSource = source('components/ui/dropdown-menu/DropdownMenuContent.vue')
@@ -63,7 +62,6 @@ describe('overlay layer contract', () => {
     expect(mainLayoutSource).toContain('z-background')
     expect(mainLayoutSource).toContain('z-content')
     expect(mainLayoutSource).toContain('z-navigation')
-    expect(productListSource).toContain('z-page-action')
 
     expect(dialogContentSource).toContain('z-modal-backdrop')
     expect(dialogContentSource).toContain('z-modal grid')

@@ -23,8 +23,6 @@ import { useUserStore } from '@/stores/user';
 export interface ModuleGateAppConfig {
     agent_enabled?: boolean;
     cloud_enabled?: boolean;
-    market_enabled?: boolean;
-    promotion_enabled?: boolean;
     login_mode?: string;
 }
 

@@ -17,7 +17,7 @@ import (
 func setupRiskTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
 	db := setupPushTestDB(t)
-	require.NoError(t, db.AutoMigrate(&models.Order{}))
+	require.NoError(t, db.AutoMigrate(&models.Purchase{}))
 	core.InitMemoryCache()
 	return db
 }
@@ -264,9 +264,9 @@ func TestOwnersReleaseRiskRecordsButNotHolds(t *testing.T) {
 func TestRevokingAUsedRebindCardRestrictsItsUserOnce(t *testing.T) {
 	db := setupRiskTestDB(t)
 	id := newOAuthIdentity(t, db, "line-1").EndUser.EndUserID
-	require.NoError(t, db.Create(&models.Order{OrderID: "order-rebind", AppID: "line-1", OrderNo: "order-rebind", ProductType: models.ProductTypeUnbind, Status: "paid"}).Error)
-	cards := NewOrderRedeemCodeService(db)
-	minted, err := cards.Mint(MintInput{AppID: "line-1", PurchaseID: "order-rebind", Kind: models.RedeemCodeKindPaid, Count: 3, ExpiresAt: identityTestNow.Add(24 * time.Hour), Now: identityTestNow})
+	rebind := createTestPurchase(t, db, models.Purchase{AppID: "line-1", Channel: models.PurchaseChannelStore, ItemType: models.ItemTypeRebind, ItemCode: "ReBind", Quantity: 3, AmountMinor: 1500})
+	cards := NewPurchaseRedeemCodeService(db)
+	minted, err := cards.Mint(MintInput{AppID: "line-1", PurchaseID: rebind.PurchaseID, Kind: models.RedeemCodeKindPaid, Count: 3, ExpiresAt: identityTestNow.Add(24 * time.Hour), Now: identityTestNow})
 	require.NoError(t, err)
 	for _, minted := range minted[:2] {
 		card, err := cards.FindCard("line-1", minted.Code)
@@ -274,7 +274,7 @@ func TestRevokingAUsedRebindCardRestrictsItsUserOnce(t *testing.T) {
 		require.NoError(t, spendRebindCard(db, card, id, identityTestNow))
 	}
 
-	result, err := cards.RevokeBatch("line-1", "order-rebind", identityTestNow.Add(time.Hour))
+	result, err := cards.RevokeBatch("line-1", rebind.PurchaseID, identityTestNow.Add(time.Hour))
 	require.NoError(t, err)
 	require.Equal(t, RevokeResult{Revoked: 3, Restricted: 1}, *result, "two used cards, one restriction; nothing to take back")
 	var record models.EnforcementRecord

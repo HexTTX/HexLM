@@ -33,18 +33,27 @@ func setupAgentPortalServiceTestDB(t *testing.T) *gorm.DB {
 
 	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&models.App{}, &models.Agent{}, &models.Session{}, &models.SupplyOrder{}, &models.Order{}, &models.RedeemCode{}))
+	require.NoError(t, db.AutoMigrate(&models.App{}, &models.Agent{}, &models.Session{}, &models.Purchase{}, &models.RedeemCode{}))
 	return db
 }
 
-// seedAgentCard issues a card under an order credited to agentID; a non-empty redeemer marks it
-// redeemed by that identity, which makes the identity one of the agent's customers.
+// seedAgentCard issues a card under a wholesale purchase agentID bought; a non-empty redeemer
+// marks it redeemed by that identity, which makes the identity one of the agent's customers.
 func seedAgentCard(t *testing.T, db *gorm.DB, appID, agentID, cardID, redeemer string) {
 	t.Helper()
+	seedCardUnder(t, db, models.Purchase{AppID: appID, Channel: models.PurchaseChannelWholesale, AmountMinor: 1000, Quantity: 1, BuyerAgentID: &agentID}, cardID, redeemer)
+}
+
+// seedCardUnder writes the purchase and one card under it, redeemed by redeemer if set.
+func seedCardUnder(t *testing.T, db *gorm.DB, purchase models.Purchase, cardID, redeemer string) {
+	t.Helper()
 	now := time.Now()
-	order := models.Order{OrderID: "order-" + cardID, OrderNo: "ORD-" + cardID, AppID: appID, AgentID: &agentID, Source: models.OrderSourceWholesale, Status: models.OrderStatusDelivered}
-	require.NoError(t, db.Create(&order).Error)
-	card := models.RedeemCode{RedeemCodeID: cardID, PurchaseID: order.OrderID, AppID: appID, CodeHash: "hash-" + cardID, Kind: models.RedeemCodeKindPaid, CreatedAt: now, ExpiresAt: now.Add(time.Hour)}
+	purchase = createTestPurchase(t, db, purchase)
+	kind := models.RedeemCodeKindPaid
+	if purchase.Channel == models.PurchaseChannelIssue {
+		kind = models.RedeemCodeKindTrial
+	}
+	card := models.RedeemCode{RedeemCodeID: cardID, PurchaseID: purchase.PurchaseID, AppID: purchase.AppID, CodeHash: "hash-" + cardID, Kind: kind, CreatedAt: now, ExpiresAt: now.Add(time.Hour)}
 	if redeemer != "" {
 		card.RedeemedByEndUserID, card.RedeemedAt = &redeemer, &now
 	}
@@ -166,63 +175,40 @@ func TestAgentPortalServiceBuildAppSummariesReturnsErrorWhenAggregateQueryFails(
 func TestAgentPortalServiceGetDashboardStats(t *testing.T) {
 	db := setupAgentPortalServiceTestDB(t)
 	service := NewAgentPortalService(db)
-	now := time.Date(2026, 5, 14, 10, 0, 0, 0, time.UTC)
-	lastMonth := now.AddDate(0, -1, 0)
 	agent := &models.Agent{AgentID: "agent-1", UserID: "owner-1", AuthorizedApps: models.StringArray{"app-1", "app-2"}}
-
-	orders := []models.SupplyOrder{
-		{OrderNo: "SUP-1", UserID: "owner-1", AgentID: "agent-1", AppID: "app-1", ProductName: "A", Status: models.SupplyOrderStatusCompleted, TotalPrice: 100, CreatedAt: now.Add(-time.Hour)},
-		{OrderNo: "SUP-2", UserID: "owner-1", AgentID: "agent-1", AppID: "app-1", ProductName: "B", Status: models.SupplyOrderStatusPending, TotalPrice: 50, CreatedAt: now.Add(-2 * time.Hour)},
-		{OrderNo: "SUP-3", UserID: "owner-1", AgentID: "agent-1", AppID: "app-2", ProductName: "C", Status: models.SupplyOrderStatusCompleted, TotalPrice: 20, CreatedAt: now.Add(-3 * time.Hour)},
-		{OrderNo: "SUP-4", UserID: "owner-1", AgentID: "agent-1", AppID: "app-1", ProductName: "D", Status: models.SupplyOrderStatusCompleted, TotalPrice: 999, CreatedAt: lastMonth},
-		{OrderNo: "SUP-5", UserID: "owner-1", AgentID: "agent-2", AppID: "app-1", ProductName: "E", Status: models.SupplyOrderStatusCompleted, TotalPrice: 500, CreatedAt: now},
-		{OrderNo: "SUP-6", UserID: "owner-1", AgentID: "agent-1", AppID: "app-3", ProductName: "F", Status: models.SupplyOrderStatusCompleted, TotalPrice: 777, CreatedAt: now},
-	}
-	for _, order := range orders {
-		require.NoError(t, db.Create(&order).Error)
-	}
+	agentID := agent.AgentID
 
 	seedAgentCard(t, db, "app-1", "agent-1", "card-1", "user-1")
 	seedAgentCard(t, db, "app-1", "agent-1", "card-1b", "user-1")
 	seedAgentCard(t, db, "app-1", "agent-1", "card-unredeemed", "")
 	seedAgentCard(t, db, "app-2", "agent-1", "card-2", "user-2")
+	// Trial cards the agent issued are credited to the agent as the seller.
+	seedCardUnder(t, db, models.Purchase{AppID: "app-2", Channel: models.PurchaseChannelIssue, SoldByAgentID: &agentID, CreatedBy: "agent-user-1"}, "card-trial", "user-5")
 	seedAgentCard(t, db, "app-3", "agent-1", "card-other-line", "user-3")
 	seedAgentCard(t, db, "app-1", "agent-2", "card-3", "user-9")
+	// The owner's own issue on the agent's line is not the agent's.
+	seedCardUnder(t, db, models.Purchase{AppID: "app-1", Channel: models.PurchaseChannelIssue, CreatedBy: "owner-1"}, "card-owner", "user-8")
 
-	stats, err := service.GetDashboardStats(agent, []string{"app-1", "app-2"}, now)
+	stats, err := service.GetDashboardStats(agent, []string{"app-1", "app-2", "app-3"})
 	require.NoError(t, err)
-	require.Equal(t, 2, stats.AppCount)
-	require.Equal(t, int64(4), stats.TotalOrders)
-	require.Equal(t, int64(1), stats.PendingOrders)
-	require.Equal(t, int64(3), stats.CompletedOrders)
-	require.Equal(t, 120.0, stats.MonthSales)
-	require.Equal(t, int64(2), stats.UserCount, "one customer per identity, on the agent's lines only")
-	require.Equal(t, int64(4), stats.CardCount, "every card under the agent's orders, redeemed or not")
-	require.Len(t, stats.RecentOrders, 4)
-	require.Equal(t, "SUP-1", stats.RecentOrders[0].OrderNo)
+	require.Equal(t, 2, stats.AppCount, "only the lines the agent is authorized for")
+	require.Equal(t, int64(3), stats.UserCount, "one customer per identity, on the agent's lines only")
+	require.Equal(t, int64(5), stats.CardCount, "every card under the agent's purchases, redeemed or not")
 }
 
 func TestAgentPortalServiceGetDashboardStatsReturnsEmptyForNoAuthorizedApps(t *testing.T) {
 	db := setupAgentPortalServiceTestDB(t)
 	service := NewAgentPortalService(db)
-	now := time.Date(2026, 5, 14, 10, 0, 0, 0, time.UTC)
 	agent := &models.Agent{AgentID: "agent-1", UserID: "owner-1"}
 
-	require.NoError(t, db.Create(&models.SupplyOrder{
-		OrderNo: "SUP-NO-ACCESS", UserID: agent.UserID, AgentID: agent.AgentID, AppID: "app-unassigned",
-		ProductName: "Unassigned", Status: models.SupplyOrderStatusCompleted, TotalPrice: 100, CreatedAt: now,
-	}).Error)
+	seedAgentCard(t, db, "app-unassigned", agent.AgentID, "card-no-access", "user-1")
 
-	stats, err := service.GetDashboardStats(agent, nil, now)
+	stats, err := service.GetDashboardStats(agent, nil)
 	require.NoError(t, err)
-	require.Equal(t, 0, stats.AppCount)
-	require.Zero(t, stats.TotalOrders)
-	require.Zero(t, stats.PendingOrders)
-	require.Zero(t, stats.CompletedOrders)
-	require.Zero(t, stats.MonthSales)
-	require.Zero(t, stats.UserCount)
-	require.Zero(t, stats.CardCount)
-	require.Empty(t, stats.RecentOrders)
+	require.Equal(t, AgentPortalDashboardStats{}, stats)
+	stats, err = service.GetDashboardStats(agent, []string{"app-unassigned"})
+	require.NoError(t, err)
+	require.Equal(t, AgentPortalDashboardStats{}, stats)
 }
 
 func TestAgentPortalServiceBuildAppSummariesReloadsAuthorizedAppMetadata(t *testing.T) {
@@ -241,19 +227,4 @@ func TestAgentPortalServiceBuildAppSummariesReloadsAuthorizedAppMetadata(t *test
 	require.Len(t, summaries, 1)
 	require.Equal(t, "Authoritative name", summaries[0].Name)
 	require.Equal(t, "active", summaries[0].Status)
-}
-
-func TestAgentPortalServiceDashboardMonthSalesExcludesFutureOrders(t *testing.T) {
-	db := setupAgentPortalServiceTestDB(t)
-	service := NewAgentPortalService(db)
-	now := time.Date(2026, 5, 14, 10, 0, 0, 0, time.UTC)
-	agent := &models.Agent{AgentID: "agent-future", UserID: "owner-future", AuthorizedApps: models.StringArray{"app-future"}}
-	require.NoError(t, db.Create(&models.SupplyOrder{
-		OrderNo: "SUP-FUTURE", UserID: agent.UserID, AgentID: agent.AgentID, AppID: "app-future",
-		Status: models.SupplyOrderStatusCompleted, TotalPrice: 99, CreatedAt: now.AddDate(0, 1, 0),
-	}).Error)
-
-	stats, err := service.GetDashboardStats(agent, []string{"app-future"}, now)
-	require.NoError(t, err)
-	require.Zero(t, stats.MonthSales)
 }

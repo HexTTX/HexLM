@@ -338,64 +338,6 @@ func GetAgentUserStats(c *gin.Context) {
 	c.JSON(http.StatusOK, result)
 }
 
-// GetFinanceStats 获取财务统计
-func GetFinanceStats(c *gin.Context) {
-	userID, err := getUserID(c)
-	if err != nil {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "鉴权失败"})
-		return
-	}
-
-	appIDsParam := c.Query("app_ids")
-	period := c.DefaultQuery("period", "24h")
-
-	var appIDs []string
-	if appIDsParam != "" {
-		appIDs = splitAppIDs(appIDsParam)
-	}
-	appIDs, err = filterOwnedAppIDs(c, userID, appIDs)
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "加载财务统计失败"})
-		return
-	}
-
-	result, err := serviceProvider().Dashboard().WithContext(c.Request.Context()).GetFinanceStats(appIDs, period, time.Now())
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "加载财务统计失败"})
-		return
-	}
-	c.JSON(http.StatusOK, result)
-}
-
-// GetFinanceTrends 获取财务趋势数据
-func GetFinanceTrends(c *gin.Context) {
-	userID, err := getUserID(c)
-	if err != nil {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "鉴权失败"})
-		return
-	}
-
-	appIDsParam := c.Query("app_ids")
-	period := c.DefaultQuery("period", "24h")
-
-	var appIDs []string
-	if appIDsParam != "" {
-		appIDs = splitAppIDs(appIDsParam)
-	}
-	appIDs, err = filterOwnedAppIDs(c, userID, appIDs)
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "加载财务趋势失败"})
-		return
-	}
-
-	result, err := serviceProvider().Dashboard().WithContext(c.Request.Context()).GetFinanceTrends(appIDs, period, time.Now())
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "财务趋势查询失败"})
-		return
-	}
-	c.JSON(http.StatusOK, result)
-}
-
 // filterAgentAppIDs 过滤代理商授权的应用ID
 func filterAgentAppIDs(agent *models.Agent, appIDsParam string) ([]string, error) {
 	allowedApps, err := getAgentAuthorizedApps(agent)

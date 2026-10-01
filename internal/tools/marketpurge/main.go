@@ -47,10 +47,5 @@ func main() {
 		log.Fatalf("purge soft-deleted market records failed: %v", err)
 	}
 
-	log.Printf(
-		"purged soft-deleted market records: products=%d payment_channels=%d promotions=%d",
-		summary.Products,
-		summary.PaymentChannels,
-		summary.Promotions,
-	)
+	log.Printf("purged soft-deleted market records: payment_channels=%d", summary.PaymentChannels)
 }

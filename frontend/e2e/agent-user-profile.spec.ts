@@ -27,8 +27,8 @@ const profileOf = (user: ReturnType<typeof endUserFixture>, filled: boolean) => 
   active_edition_name: filled ? '专业版' : null,
 })
 const redemptions = [
-  { id: 'r1', purchase_id: 'o1', kind: 'trial', redeemed_at: '2026-09-10T00:00:00Z', order_no: 'ORD20260910TRIAL01', product_name: '试用卡 Days', source: 'trial_issue', grant: { kind: 'time', tier: 'Days', minutes: 1440, permanent: false, coins: 0 } },
-  { id: 'r2', purchase_id: 'o2', kind: 'paid', redeemed_at: '2026-09-12T00:00:00Z', order_no: 'SUP20260912WHOLE01', product_name: '月卡', source: 'wholesale', grant: { kind: 'time', tier: 'Mont', minutes: 43200, permanent: false, coins: 0 } },
+  { id: 'r1', purchase_id: 'o1', kind: 'trial', redeemed_at: '2026-09-10T00:00:00Z', order_no: 'ORD20260910TRIAL01', item_type: 'TIME', item_code: 'Days', source: 'trial_issue', grant: { kind: 'time', tier: 'Days', minutes: 1440, permanent: false, coins: 0 } },
+  { id: 'r2', purchase_id: 'o2', kind: 'paid', redeemed_at: '2026-09-12T00:00:00Z', order_no: 'SUP20260912WHOLE01', item_type: 'TIME', item_code: 'Mont', source: 'wholesale', grant: { kind: 'time', tier: 'Mont', minutes: 43200, permanent: false, coins: 0 } },
 ]
 
 interface AgentMock {

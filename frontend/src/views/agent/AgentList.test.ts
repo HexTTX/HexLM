@@ -112,9 +112,6 @@ const agents: Agent[] = [
     level: 'gold',
     status: 'active',
     discount_rate: 70,
-    balance: 12345,
-    total_sales: 98765,
-    total_orders: 42,
     commission_rate: 15,
     authorized_apps: ['app-1', 'app-2'],
     username: 'gold_agent',
@@ -132,9 +129,6 @@ const agents: Agent[] = [
     level: 'bronze',
     status: 'pending',
     discount_rate: 90,
-    balance: 0,
-    total_sales: 0,
-    total_orders: 0,
     commission_rate: 5,
     authorized_apps: [],
     username: 'pending_agent',
@@ -301,7 +295,7 @@ describe('AgentList', () => {
     await flushPromises()
 
     expect(wrapper.get('[data-testid="agent-desktop-row"]').attributes('data-grid-template')).toBe(
-      '576px 72px 76px 76px 104px 76px 219px'
+      '680px 72px 76px 76px 76px 219px'
     )
   })
 
@@ -413,8 +407,9 @@ describe('AgentList', () => {
     expect(wrapper.text()).toContain('正常')
     expect(wrapper.text()).toContain('70%')
     expect(wrapper.text()).toContain('15%')
-    expect(wrapper.text()).toContain('42 单')
     expect(wrapper.text()).toContain('2 应用')
+    // Balance supply and the old order/sales tallies are gone; nothing on the card speaks of them.
+    expect(wrapper.text()).not.toMatch(/余额|订单|销售/)
     expect(wrapper.text()).toContain('Pending Agent')
     expect(wrapper.text()).toContain('待审核')
   })
@@ -600,7 +595,7 @@ describe('AgentList', () => {
     expect(desktopGrid.classes()).toEqual(expect.arrayContaining(['hidden', 'sm:block']))
     expect(wrapper.get('[data-testid="agent-detail-overview-panel"]').text()).toContain('gold_agent')
     expect(wrapper.get('[data-testid="agent-detail-desktop-status"]').text()).toContain('正常')
-    expect(wrapper.get('[data-testid="agent-detail-metrics-panel"]').text()).toContain('¥1.2万')
+    expect(wrapper.get('[data-testid="agent-detail-metrics-panel"]').text()).toBe('拿货折扣70%佣金比例15%')
     expect(wrapper.get('[data-testid="agent-detail-records-panel"]').text()).toContain('Main App')
   })
 

@@ -67,7 +67,8 @@ const batch: CardBatch = {
   order_no: 'ORD-SHOP-1',
   source: 'shop',
   kind: 'paid',
-  product_name: '月卡',
+  item_type: 'TIME',
+  item_code: 'Mont',
   grant: { kind: 'time', tier: 'Mont', minutes: 43200, permanent: false, coins: 0 },
   counts: { total: 3, unused: 1, redeemed: 1, expired: 0, revoked: 1 },
   expires_at: '2026-12-27T00:00:00Z',
@@ -230,14 +231,16 @@ describe('CardBatchDetailDialog', () => {
     expect(wrapper.emitted('revoked')).toHaveLength(1)
   })
 
-  it('shows the product only for sold batches, not for trial issues', async () => {
+  it('says what each card gives in words, with no product row', async () => {
     const wrapper = await mountDialog()
-    expect(wrapper.get('[data-testid="card-batch-summary"]').text()).toContain('商品')
+    const sold = wrapper.get('[data-testid="card-batch-summary"]').text()
+    expect(sold).not.toContain('商品')
+    expect(sold).not.toContain('Mont')
 
     mounted.splice(0).forEach(item => item.unmount())
     mockedApiGet.mockImplementation(async (url: string) => {
       if (url === '/license/cards/batch-1') {
-        return { data: { ...batch, source: 'trial_issue', kind: 'trial', product_name: '试用卡 Time-Cstm:90', grant: { kind: 'time', tier: 'Time-Cstm', minutes: 90, permanent: false, coins: 0 } } }
+        return { data: { ...batch, source: 'trial_issue', kind: 'trial', item_code: 'Time-Cstm:90', grant: { kind: 'time', tier: 'Time-Cstm', minutes: 90, permanent: false, coins: 0 } } }
       }
       return { data: { items: cards } }
     })

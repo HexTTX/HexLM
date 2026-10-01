@@ -29,9 +29,8 @@ import (
 	"gorm.io/gorm"
 )
 
-func TestAgentDashboardStatsHandlerScopesOrdersAndRedactsSensitiveFields(t *testing.T) {
+func TestAgentDashboardStatsHandlerScopesCountsAndRedactsSensitiveFields(t *testing.T) {
 	db := setupMCPAgentAppsTestDB(t)
-	require.NoError(t, db.AutoMigrate(&models.SupplyOrder{}))
 	useMCPAgentAppsTestService(t, db)
 	discardMCPToolCallAudit(t)
 
@@ -43,21 +42,24 @@ func TestAgentDashboardStatsHandlerScopesOrdersAndRedactsSensitiveFields(t *test
 		require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&app).Error)
 	}
 	now := time.Now()
-	orders := []models.SupplyOrder{
-		{
-			OrderNo: "SUP-AUTHORIZED", UserID: "owner-a", AgentID: "agent-a", AppID: "app-authorized",
-			ProductID: "product-authorized", ProductName: "Authorized", ProductType: models.ProductTypeTime,
-			Quantity: 1, UnitPrice: 10, TotalPrice: 10, Status: models.SupplyOrderStatusCompleted,
-			AdminRemark: "MCP-MUST-NOT-LEAK", CreatedAt: now.Add(-time.Minute),
-		},
-		{
-			OrderNo: "SUP-UNASSIGNED", UserID: "owner-a", AgentID: "agent-a", AppID: "app-unassigned",
-			ProductID: "product-unassigned", ProductName: "Unassigned", ProductType: models.ProductTypeTime,
-			Quantity: 1, UnitPrice: 99, TotalPrice: 99, Status: models.SupplyOrderStatusCompleted, CreatedAt: now,
-		},
+	authorized := seedMCPAgentPurchase(t, db, "app-authorized", "agent-a", now)
+	require.NoError(t, db.Model(&models.Purchase{}).Where("purchase_id = ?", authorized.PurchaseID).
+		Update("note", "MCP-MUST-NOT-LEAK").Error)
+	unassigned := seedMCPAgentPurchase(t, db, "app-unassigned", "agent-a", now)
+	otherAgent := seedMCPAgentPurchase(t, db, "app-authorized", "agent-b", now)
+
+	// On the authorized line agent-a has one redeemed card and one still unsold; the cards of the
+	// unassigned line and of another agent stay out of every count.
+	customer, stranger, outsider := "user-authorized", "user-unassigned", "user-other-agent"
+	cards := []models.RedeemCode{
+		{RedeemCodeID: "card-redeemed", PurchaseID: authorized.PurchaseID, AppID: "app-authorized", RedeemedByEndUserID: &customer, RedeemedAt: &now},
+		{RedeemCodeID: "card-unsold", PurchaseID: authorized.PurchaseID, AppID: "app-authorized"},
+		{RedeemCodeID: "card-unassigned", PurchaseID: unassigned.PurchaseID, AppID: "app-unassigned", RedeemedByEndUserID: &stranger, RedeemedAt: &now},
+		{RedeemCodeID: "card-other-agent", PurchaseID: otherAgent.PurchaseID, AppID: "app-authorized", RedeemedByEndUserID: &outsider, RedeemedAt: &now},
 	}
-	for _, order := range orders {
-		require.NoError(t, db.Create(&order).Error)
+	for _, card := range cards {
+		card.CodeHash, card.Kind, card.CreatedAt, card.ExpiresAt = "hash-"+card.RedeemCodeID, models.RedeemCodeKindPaid, now, now.Add(time.Hour)
+		require.NoError(t, db.Create(&card).Error)
 	}
 
 	result, err := agentDashboardStatsTool().call(context.Background(), Principal{
@@ -74,20 +76,18 @@ func TestAgentDashboardStatsHandlerScopesOrdersAndRedactsSensitiveFields(t *test
 	payload := toolErrorText(t, result)
 	var response agentDashboardStatsResult
 	require.NoError(t, json.Unmarshal([]byte(payload), &response))
-	require.Equal(t, int64(1), response.TotalOrders)
-	require.Equal(t, int64(1), response.CompletedOrders)
-	require.Equal(t, 10.0, response.MonthSales)
-	require.Len(t, response.RecentOrders, 1)
-	require.Equal(t, "SUP-AUTHORIZED", response.RecentOrders[0].OrderNo)
+	require.Equal(t, agentDashboardStatsResult{UserCount: 1, CardCount: 2, AppCount: 1}, response)
 
+	// Only the three counts go out: no purchase, card or customer detail rides along.
 	var raw map[string]json.RawMessage
 	require.NoError(t, json.Unmarshal([]byte(payload), &raw))
-	var recentOrders []map[string]json.RawMessage
-	require.NoError(t, json.Unmarshal(raw["recent_orders"], &recentOrders))
-	require.NotContains(t, recentOrders[0], "cards")
-	require.NotContains(t, recentOrders[0], "admin_remark")
-	require.NotContains(t, recentOrders[0], "user_id")
+	require.Len(t, raw, 3)
+	require.Contains(t, raw, "user_count")
+	require.Contains(t, raw, "card_count")
+	require.Contains(t, raw, "app_count")
 	require.NotContains(t, payload, "MCP-MUST-NOT-LEAK")
+	require.NotContains(t, payload, authorized.PurchaseID)
+	require.NotContains(t, payload, customer)
 }
 
 func TestAgentDashboardStatsHandlerRejectsUnexpectedArgumentsBeforeQuerying(t *testing.T) {

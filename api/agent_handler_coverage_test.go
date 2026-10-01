@@ -30,10 +30,7 @@ import (
 func prepareAgentHandlerCoverageEnv(t *testing.T) *authTestEnv {
 	t.Helper()
 	env := setupAuthTestEnv(t)
-	require.NoError(t, env.db.AutoMigrate(
-		&models.BalanceLog{}, &models.OperationLog{},
-		&models.SupplyOrder{}, &models.Order{}, &models.SalesRecord{},
-	))
+	require.NoError(t, env.db.AutoMigrate(&models.OperationLog{}, &models.Purchase{}))
 	return env
 }
 
@@ -60,10 +57,15 @@ func TestAgentHandlersCreateListStatsReadAndUpdate(t *testing.T) {
 	stats := decodeJSONBody(t, statsResponse)
 	require.Equal(t, float64(1), stats["total"])
 	require.Equal(t, float64(1), stats["active"])
+	require.NotContains(t, stats, "total_sales")
 
 	getResponse := invokeAdminAgentHandler(t, env, http.MethodGet, "/agents/:id", "/agents/"+agentID, nil, GetAgent)
 	require.Equal(t, http.StatusOK, getResponse.Code)
-	require.Equal(t, agentID, decodeJSONBody(t, getResponse)["id"])
+	fetched := decodeJSONBody(t, getResponse)
+	require.Equal(t, agentID, fetched["id"])
+	for _, removed := range []string{"balance", "total_sales", "total_orders"} {
+		require.NotContains(t, fetched, removed)
+	}
 
 	newName := "Updated Coverage Agent"
 	newRemark := "updated"
@@ -75,10 +77,6 @@ func TestAgentHandlersCreateListStatsReadAndUpdate(t *testing.T) {
 
 	statusResponse := invokeAdminAgentHandler(t, env, http.MethodPatch, "/agents/:id/status", "/agents/"+agentID+"/status", map[string]any{"status": models.AgentStatusInactive}, UpdateAgentStatus)
 	require.Equal(t, http.StatusOK, statusResponse.Code)
-
-	rechargeResponse := invokeAdminAgentHandler(t, env, http.MethodPost, "/agents/:id/recharge", "/agents/"+agentID+"/recharge", map[string]any{"amount": 12.50, "remark": "coverage"}, RechargeAgent)
-	require.Equal(t, http.StatusOK, rechargeResponse.Code)
-	require.Equal(t, float64(12.5), decodeJSONBody(t, rechargeResponse)["new_balance"])
 }
 
 func TestAgentHandlersRejectInvalidOwnershipAndInputs(t *testing.T) {
@@ -90,8 +88,6 @@ func TestAgentHandlersRejectInvalidOwnershipAndInputs(t *testing.T) {
 	require.Equal(t, http.StatusNotFound, missingResponse.Code)
 	weakResponse := invokeAdminAgentHandler(t, env, http.MethodPost, "/agents", "/agents", map[string]any{"name": "Weak", "username": "weak", "password": "short"}, CreateAgent)
 	require.Equal(t, http.StatusBadRequest, weakResponse.Code)
-	invalidAmount := invokeAdminAgentHandler(t, env, http.MethodPost, "/agents/:id/recharge", "/agents/"+agent.AgentID+"/recharge", map[string]any{"amount": 0}, RechargeAgent)
-	require.Equal(t, http.StatusBadRequest, invalidAmount.Code)
 	invalidStatus := invokeAdminAgentHandler(t, env, http.MethodPatch, "/agents/:id/status", "/agents/"+agent.AgentID+"/status", map[string]any{"status": "deleted"}, UpdateAgentStatus)
 	require.Equal(t, http.StatusBadRequest, invalidStatus.Code)
 	for _, value := range []string{"gold", "silver", "bronze"} {
@@ -110,10 +106,14 @@ func TestDeleteAgentRemovesOwnedAgentAndCascadeRecords(t *testing.T) {
 	require.NoError(t, err)
 	agent := models.Agent{AgentID: "coverage-delete-agent", UserID: env.admin.UserID, Name: "Delete", Username: "delete_agent", PasswordHash: string(hash), Status: models.AgentStatusActive}
 	require.NoError(t, env.db.Create(&agent).Error)
+	credited := seedPurchase(t, env.db, models.Purchase{AppID: env.app1.AppID, SoldByAgentID: &agent.AgentID})
 
 	response := invokeAdminAgentHandler(t, env, http.MethodDelete, "/agents/:id", "/agents/"+agent.AgentID, nil, DeleteAgent)
 	require.Equal(t, http.StatusOK, response.Code)
 	var deleted models.Agent
 	require.NoError(t, env.db.Unscoped().First(&deleted, "agent_id = ?", agent.AgentID).Error)
 	require.True(t, deleted.DeletedAt.Valid)
+	var purchases int64
+	require.NoError(t, env.db.Model(&models.Purchase{}).Where("purchase_id = ?", credited.PurchaseID).Count(&purchases).Error)
+	require.EqualValues(t, 1, purchases, "purchases credited to the agent outlive the account")
 }

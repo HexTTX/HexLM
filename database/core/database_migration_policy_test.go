@@ -60,12 +60,11 @@ func TestRecordAutoMigratedSchemaVersionEstablishesMigrationBaseline(t *testing.
 	require.NoError(t, err)
 
 	require.NoError(t, db.AutoMigrate(
-		&models.Order{},
-		&models.Refund{},
+		&models.Purchase{},
+		&models.RedeemCode{},
 		&models.WebhookDelivery{},
 		&models.App{},
 		&models.AppFileCleanupTask{},
-		&models.PromotionUsage{},
 		&models.CloudStorage{},
 	))
 
@@ -79,12 +78,11 @@ func TestInitializeDatabaseSchemaMakesEmptySQLiteReadyForProductionStartup(t *te
 
 	require.NoError(t, InitializeDatabaseSchema(db, "sqlite"))
 	require.True(t, db.Migrator().HasTable(&models.User{}))
-	require.True(t, db.Migrator().HasColumn(&models.Product{}, "card_usage_type"))
-	require.True(t, db.Migrator().HasColumn(&models.Product{}, "unbind_quota"))
-	require.True(t, db.Migrator().HasColumn(&models.Order{}, "card_usage_type"))
-	require.True(t, db.Migrator().HasColumn(&models.Order{}, "unbind_quota"))
-	require.True(t, db.Migrator().HasColumn(&models.SupplyOrder{}, "snapshot_status"))
-	require.True(t, db.Migrator().HasColumn(&models.SupplyOrder{}, "snapshot_source"))
+	require.True(t, db.Migrator().HasColumn(&models.Purchase{}, "display_code"))
+	// Replaying the old commerce migrations on a new install must not leave their tables behind.
+	for _, table := range []string{"products", "orders", "supply_orders", "refunds", "promotions", "shop_order_accesses"} {
+		require.False(t, db.Migrator().HasTable(table), table)
+	}
 	require.NoError(t, requireVersionedMigrationStatus(db, "sqlite"))
 }
 

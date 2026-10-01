@@ -34,7 +34,6 @@ func TestDashboardHandlersReturnScopedStatisticsForOwner(t *testing.T) {
 		&models.EndUser{},
 		&models.Session{},
 		&models.LoginLog{},
-		&models.Order{},
 	))
 
 	const (
@@ -59,12 +58,6 @@ func TestDashboardHandlersReturnScopedStatisticsForOwner(t *testing.T) {
 	require.NoError(t, db.Create([]models.LoginLog{
 		{AppID: ownedID, UserID: "dashboard-data-user", Username: "owned-user", IP: "192.0.2.10", CreatedAt: now.Add(-5 * time.Minute)},
 		{AppID: otherID, UserID: "dashboard-data-other-user", Username: "other-user", IP: "192.0.2.11", CreatedAt: now.Add(-5 * time.Minute)},
-	}).Error)
-	paidAt := now.Add(-5 * time.Minute)
-	require.NoError(t, db.Create([]models.Order{
-		{OrderID: "dashboard-data-paid", OrderNo: "DASHBOARD-DATA-PAID", AppID: ownedID, Status: models.OrderStatusCompleted, TotalAmount: 42, CreatedAt: paidAt, PaidAt: &paidAt},
-		{OrderID: "dashboard-data-pending", OrderNo: "DASHBOARD-DATA-PENDING", AppID: ownedID, Status: models.OrderStatusPending, TotalAmount: 7, CreatedAt: now.Add(-4 * time.Minute)},
-		{OrderID: "dashboard-data-other-paid", OrderNo: "DASHBOARD-DATA-OTHER", AppID: otherID, Status: models.OrderStatusCompleted, TotalAmount: 99, CreatedAt: paidAt, PaidAt: &paidAt},
 	}).Error)
 
 	stats := dashboardOwnerResponse(t, GetDashboardStats, "/dashboard/stats", ownerID)
@@ -94,22 +87,6 @@ func TestDashboardHandlersReturnScopedStatisticsForOwner(t *testing.T) {
 	require.Equal(t, float64(1), users["active_users"])
 	require.Equal(t, float64(1), users["new_users"])
 	require.Equal(t, float64(1), users["online_users"])
-
-	finance := dashboardOwnerResponse(t, GetFinanceStats, "/dashboard/finance?app_ids="+otherID+","+ownedID+"&period=24h", ownerID)
-	require.Equal(t, float64(42), finance["revenue"])
-	require.Equal(t, float64(2), finance["order_count"])
-	require.Equal(t, float64(1), finance["paid_count"])
-	require.Equal(t, float64(1), finance["pending_count"])
-
-	financeTrends := dashboardOwnerResponse(t, GetFinanceTrends, "/dashboard/finance/trends?app_ids="+otherID+","+ownedID+"&period=1h", ownerID)
-	var revenue, orders float64
-	for _, point := range financeTrends["points"].([]any) {
-		item := point.(map[string]any)
-		revenue += item["revenue"].(float64)
-		orders += item["orders"].(float64)
-	}
-	require.Equal(t, float64(42), revenue)
-	require.Equal(t, float64(1), orders)
 }
 
 func dashboardOwnerResponse(t *testing.T, handler func(*gin.Context), path, ownerID string) map[string]any {

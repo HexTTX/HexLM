@@ -35,7 +35,7 @@ import (
 	"gorm.io/gorm"
 )
 
-const expectedMigrationCount = 80
+const expectedMigrationCount = 81
 
 func setupVersionedMigrationTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
@@ -65,11 +65,7 @@ func createLegacyVersionedMigrationTables(t *testing.T, db *gorm.DB) {
 	t.Helper()
 	// Complete versioned-migration runs happen after all current models are
 	// auto-migrated; include the schema models constrained by later migrations.
-	require.NoError(t, db.AutoMigrate(
-		&models.CloudStorage{},
-		&models.PaymentChannel{}, &models.PaymentChannelReconciliationCase{},
-		&models.Product{}, &models.Order{}, &models.Refund{}, &models.SupplyOrder{},
-	))
+	require.NoError(t, db.AutoMigrate(&models.CloudStorage{}, &models.PaymentChannel{}))
 	createLegacyWebhookDeliveriesTable(t, db)
 	require.NoError(t, db.Exec(`CREATE TABLE apps (
 		app_id TEXT PRIMARY KEY,
@@ -98,7 +94,6 @@ func createLegacyVersionedMigrationTables(t *testing.T, db *gorm.DB) {
 
 func TestApplyVersionedMigrationsCreatesBaseline(t *testing.T) {
 	db := setupVersionedMigrationTestDB(t)
-	require.NoError(t, db.AutoMigrate(&models.Order{}))
 	createLegacyVersionedMigrationTables(t, db)
 
 	require.NoError(t, ApplyVersionedMigrations(db, "sqlite"))
@@ -180,27 +175,14 @@ func TestApplyVersionedMigrationsCreatesBaseline(t *testing.T) {
 		require.False(t, db.Migrator().HasTable(table), table)
 	}
 	require.True(t, db.Migrator().HasTable("app_file_cleanup_tasks"))
-	require.True(t, db.Migrator().HasTable("promotion_usages"))
-	require.True(t, db.Migrator().HasIndex("promotion_usages", "idx_promotion_usages_order_id"))
-	require.True(t, db.Migrator().HasIndex("promotion_usages", "idx_promotion_usages_promotion_buyer_status"))
-	require.True(t, db.Migrator().HasColumn(&models.Product{}, "is_permanent"))
-	require.True(t, db.Migrator().HasColumn(&models.Order{}, "is_permanent"))
-	require.True(t, db.Migrator().HasColumn(&models.SupplyOrder{}, "is_permanent"))
-	require.True(t, db.Migrator().HasColumn(&models.SupplyOrder{}, "time_value"))
-	require.True(t, db.Migrator().HasColumn(&models.SupplyOrder{}, "points_value"))
-	for _, table := range []string{"products", "orders", "supply_orders"} {
-		require.False(t, db.Migrator().HasColumn(table, "is_unlimited_points"), table)
+	// 000081 replaces the old shop with purchases: whatever the earlier migrations made of the
+	// commerce tables is dropped again.
+	for _, table := range []string{"products", "orders", "supply_orders", "refunds", "promotion_usages", "order_fulfillments", "payment_limit_reservations"} {
+		require.False(t, db.Migrator().HasTable(table), table)
 	}
-	require.True(t, db.Migrator().HasColumn(&models.Product{}, "card_usage_type"))
-	require.True(t, db.Migrator().HasColumn(&models.Product{}, "unbind_quota"))
-	require.True(t, db.Migrator().HasColumn(&models.Order{}, "card_usage_type"))
-	require.True(t, db.Migrator().HasColumn(&models.Order{}, "unbind_quota"))
-	require.True(t, db.Migrator().HasColumn(&models.SupplyOrder{}, "card_usage_type"))
-	require.True(t, db.Migrator().HasColumn(&models.SupplyOrder{}, "unbind_quota"))
-	require.True(t, db.Migrator().HasColumn(&models.SupplyOrder{}, "snapshot_status"))
-	require.True(t, db.Migrator().HasColumn(&models.SupplyOrder{}, "snapshot_source"))
-	require.True(t, db.Migrator().HasColumn(&models.Product{}, "max_quantity_per_order"))
-	require.False(t, db.Migrator().HasColumn("products", "limit_per_user"))
+	require.True(t, db.Migrator().HasTable("purchases"))
+	require.True(t, db.Migrator().HasIndex("purchases", "idx_purchases_app_display"))
+	require.True(t, db.Migrator().HasIndex("purchases", "idx_purchases_platform_txn"))
 }
 
 func TestSchedulerLeaseExpiryIntegrityMigrationBackfillsLegacyNullableRows(t *testing.T) {
@@ -267,112 +249,6 @@ func TestSchedulerLeaseExpiryIntegrityMigrationIsDefinedForAllDrivers(t *testing
 			require.Contains(t, migration.SQL, "NOT NULL")
 		})
 	}
-}
-
-func TestShopProductMaximumQuantityMigrationReplacesLegacyLimit(t *testing.T) {
-	db := setupVersionedMigrationTestDB(t)
-	require.NoError(t, db.AutoMigrate(&SchemaMigration{}))
-	require.NoError(t, db.Exec(`CREATE TABLE products (
-		product_id TEXT PRIMARY KEY,
-		limit_per_user INTEGER NOT NULL DEFAULT 0
-	)`).Error)
-	require.NoError(t, db.Exec(`INSERT INTO products (product_id, limit_per_user) VALUES ('legacy-product', 9)`).Error)
-
-	migrations, err := LoadVersionedMigrations("sqlite")
-	require.NoError(t, err)
-	require.Len(t, migrations, expectedMigrationCount)
-	require.NoError(t, applyPendingVersionedMigrations(db, []VersionedMigration{migrations[31]}, "sqlite"))
-
-	require.True(t, db.Migrator().HasColumn("products", "max_quantity_per_order"))
-	require.False(t, db.Migrator().HasColumn("products", "limit_per_user"))
-	var quantity int
-	require.NoError(t, db.Table("products").Select("max_quantity_per_order").Where("product_id = ?", "legacy-product").Scan(&quantity).Error)
-	require.Equal(t, 1, quantity)
-	var reviewCase struct {
-		ProductID          string
-		LegacyLimitPerUser int
-		Status             string
-	}
-	require.NoError(t, db.Table("product_legacy_limit_review_cases").First(&reviewCase, "product_id = ?", "legacy-product").Error)
-	require.Equal(t, "legacy-product", reviewCase.ProductID)
-	require.Equal(t, 9, reviewCase.LegacyLimitPerUser)
-	require.Equal(t, "pending", reviewCase.Status)
-	var auditCount int64
-	require.NoError(t, db.Table("product_legacy_restriction_migration_audits").Where("migration_version = ?", 32).Count(&auditCount).Error)
-	require.EqualValues(t, 1, auditCount)
-}
-
-func TestProductLegacyRestrictionRecoveryMigrationQuarantinesUnrecoverableState(t *testing.T) {
-	db := setupVersionedMigrationTestDB(t)
-	require.NoError(t, db.AutoMigrate(&SchemaMigration{}))
-	require.NoError(t, db.Exec(`CREATE TABLE products (
-		product_id TEXT PRIMARY KEY,
-		created_at DATETIME NOT NULL,
-		max_quantity_per_order INTEGER NOT NULL DEFAULT 1
-	)`).Error)
-	require.NoError(t, db.Exec(`CREATE TABLE supply_orders (
-		supply_order_id INTEGER PRIMARY KEY,
-		status TEXT NOT NULL,
-		snapshot_status TEXT,
-		snapshot_source TEXT,
-		card_usage_type TEXT,
-		unbind_quota INTEGER,
-		product_type TEXT,
-		time_value INTEGER,
-		points_value INTEGER,
-		is_permanent BOOLEAN,
-		is_unlimited_points BOOLEAN
-	)`).Error)
-
-	appliedAt := time.Date(2026, 8, 24, 9, 0, 0, 0, time.UTC)
-	require.NoError(t, db.Create(&SchemaMigration{
-		Version: shopProductMaximumQuantityMigrationVersion, Name: "shop_product_max_quantity",
-		Checksum: historicalMigrationChecksumForTest("sqlite"), AppliedAt: appliedAt,
-	}).Error)
-	require.NoError(t, db.Exec("INSERT INTO products (product_id, created_at) VALUES (?, ?)", "legacy-product", appliedAt.Add(-time.Minute)).Error)
-	require.NoError(t, db.Exec(`INSERT INTO supply_orders (
-		supply_order_id, status, snapshot_status, snapshot_source, card_usage_type, unbind_quota,
-		product_type, time_value, points_value, is_permanent, is_unlimited_points
-	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		1, "pending", "ready", "self", nil, 0, nil, 0, 0, false, false).Error)
-	require.NoError(t, db.Exec(`INSERT INTO supply_orders (
-		supply_order_id, status, snapshot_status, snapshot_source, card_usage_type, unbind_quota,
-		product_type, time_value, points_value, is_permanent, is_unlimited_points
-	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		2, "failed", "ready", "self", "login", 0, "time", 1, 0, false, false).Error)
-
-	migrations, err := LoadVersionedMigrations("sqlite")
-	require.NoError(t, err)
-	require.Len(t, migrations, expectedMigrationCount)
-	migration := migrations[42]
-	require.EqualValues(t, productLegacyRestrictionRecoveryMigrationVersion, migration.Version)
-	require.NoError(t, applySQLiteVersionedMigrationForTest(db, migration))
-
-	var reviewCase struct {
-		ProductID          string
-		LegacyLimitPerUser *int
-		Status             string
-	}
-	require.NoError(t, db.Table("product_legacy_limit_review_cases").First(&reviewCase, "product_id = ?", "legacy-product").Error)
-	require.Equal(t, "legacy-product", reviewCase.ProductID)
-	require.Nil(t, reviewCase.LegacyLimitPerUser)
-	require.Equal(t, "pending", reviewCase.Status)
-
-	var snapshots []struct {
-		ID             int `gorm:"column:supply_order_id"`
-		SnapshotStatus string
-	}
-	require.NoError(t, db.Table("supply_orders").Select("supply_order_id, snapshot_status").Order("supply_order_id ASC").Find(&snapshots).Error)
-	require.Len(t, snapshots, 2)
-	require.Equal(t, "manual_review", snapshots[0].SnapshotStatus)
-	require.Equal(t, "ready", snapshots[1].SnapshotStatus)
-	assertMigrationVersionRecorded(t, db, migration.Version)
-
-	require.NoError(t, db.Where("version = ?", migration.Version).Delete(&SchemaMigration{}).Error)
-	require.NoError(t, applySQLiteVersionedMigrationForTest(db, migration))
-	var reviewCaseCount int64
-	require.NoError(t, db.Table("product_legacy_limit_review_cases").Count(&reviewCaseCount).Error)
-	require.EqualValues(t, 1, reviewCaseCount)
 }
 
 func TestProductLegacyRestrictionRecoveryMigrationResourcesCoverEveryDriver(t *testing.T) {
@@ -597,144 +473,6 @@ func TestGuestOrderSecurityMigrationResourcesCoverEveryDriver(t *testing.T) {
 			}
 		})
 	}
-}
-
-func TestGuestOrderSecurityAutoMigrateKeepsRequiredColumnsNonNullable(t *testing.T) {
-	db := setupVersionedMigrationTestDB(t)
-	require.NoError(t, db.AutoMigrate(
-		&models.Order{}, &models.Refund{}, &models.App{},
-		&models.ShopOrderAccess{}, &models.ShopOrderSession{}, &models.ShopPaymentReceipt{},
-		&models.OrderFulfillment{}, &models.ShopNotificationDelivery{},
-	))
-
-	requireNotNullable := func(model interface{}, columns ...string) {
-		columnTypes, err := db.Migrator().ColumnTypes(model)
-		require.NoError(t, err)
-		byName := make(map[string]gorm.ColumnType, len(columnTypes))
-		for _, columnType := range columnTypes {
-			byName[columnType.Name()] = columnType
-		}
-		for _, column := range columns {
-			columnType, ok := byName[column]
-			require.True(t, ok, "%T.%s", model, column)
-			nullable, known := columnType.Nullable()
-			require.True(t, known, "%T.%s nullable metadata", model, column)
-			require.False(t, nullable, "%T.%s", model, column)
-		}
-	}
-
-	requireNotNullable(&models.Order{},
-		"currency", "payment_provider", "payment_channel_snapshot_encrypted",
-		"payment_channel_snapshot_fingerprint", "cancel_reason", "payment_init_status",
-		"payment_payload_encrypted", "payment_claim_token", "payment_init_error",
-	)
-	requireNotNullable(&models.Refund{}, "currency", "claim_token", "lifecycle_fence")
-	requireNotNullable(&models.App{}, "lifecycle_state", "lifecycle_fence", "lifecycle_claim_token")
-	requireNotNullable(&models.ShopOrderAccess{}, "recovery_generation_id")
-	requireNotNullable(&models.ShopPaymentReceipt{}, "verified_by", "failure_reason", "lifecycle_fence")
-	requireNotNullable(&models.OrderFulfillment{}, "review_reason", "claim_token", "lifecycle_fence", "last_error")
-	requireNotNullable(&models.ShopNotificationDelivery{}, "claim_token", "lifecycle_fence", "error_message")
-	require.True(t, db.Migrator().HasIndex(&models.OrderFulfillment{}, "idx_order_fulfillments_refund_freeze"))
-	require.False(t, db.Migrator().HasIndex(&models.OrderFulfillment{}, "idx_order_fulfillments_refund_freeze_id"))
-}
-
-func TestGuestOrderSecurityMigrationAddsSchemaToLegacyTables(t *testing.T) {
-	db := setupVersionedMigrationTestDB(t)
-	require.NoError(t, db.AutoMigrate(&SchemaMigration{}))
-	for _, statement := range []string{
-		"CREATE TABLE orders (order_id TEXT PRIMARY KEY)",
-		"CREATE TABLE refunds (refund_id TEXT PRIMARY KEY)",
-		"CREATE TABLE apps (app_id TEXT PRIMARY KEY)",
-		"CREATE TABLE cards (card_id TEXT PRIMARY KEY)",
-	} {
-		require.NoError(t, db.Exec(statement).Error)
-	}
-
-	migrations, err := LoadVersionedMigrations("sqlite")
-	require.NoError(t, err)
-	require.Len(t, migrations, expectedMigrationCount)
-	require.NoError(t, applyPendingVersionedMigrations(db, []VersionedMigration{migrations[30]}, "sqlite"))
-
-	for _, column := range []string{
-		"shop_contract_version", "expires_at", "currency", "total_amount_minor",
-		"payment_provider", "payment_channel_snapshot_encrypted", "payment_init_status",
-		"payment_payload_encrypted", "payment_claim_token", "lifecycle_fence",
-	} {
-		require.True(t, db.Migrator().HasColumn(&models.Order{}, column), "orders.%s", column)
-	}
-	for _, column := range []string{
-		"currency", "refund_amount_minor", "shop_order_key", "claim_token",
-		"claimed_at", "claim_expires_at", "lifecycle_fence",
-	} {
-		require.True(t, db.Migrator().HasColumn(&models.Refund{}, column), "refunds.%s", column)
-	}
-	for _, column := range []string{"lifecycle_state", "lifecycle_fence", "lifecycle_claim_token"} {
-		require.True(t, db.Migrator().HasColumn(&models.App{}, column), "apps.%s", column)
-	}
-	for _, column := range []string{"source_fulfillment_id", "source"} {
-		require.True(t, db.Migrator().HasColumn("cards", column), "cards.%s", column)
-	}
-	for _, model := range []interface{}{
-		&models.ShopOrderAccess{}, &models.ShopOrderSession{}, &models.ShopPaymentReceipt{},
-		&models.OrderFulfillment{}, &models.ShopNotificationDelivery{},
-	} {
-		require.True(t, db.Migrator().HasTable(model), model)
-	}
-	require.True(t, db.Migrator().HasIndex(&models.ShopPaymentReceipt{}, "idx_shop_payment_receipts_key"))
-	require.True(t, db.Migrator().HasIndex(&models.ShopNotificationDelivery{}, "idx_shop_notification_deliveries_event_generation"))
-	require.True(t, db.Migrator().HasIndex("cards", "idx_cards_source_fulfillment_id"))
-	for _, indexedModel := range []struct {
-		model interface{}
-		index string
-	}{
-		{&models.ShopOrderAccess{}, "idx_shop_order_access_recovery_expires"},
-		{&models.Refund{}, "idx_refunds_claim_token"},
-		{&models.Refund{}, "idx_refunds_claim_expires_at"},
-		{&models.Order{}, "idx_orders_shop_contract_version"},
-		{&models.Order{}, "idx_orders_expires_at"},
-		{&models.Order{}, "idx_orders_payment_init_status"},
-		{&models.Order{}, "idx_orders_payment_next_check_at"},
-		{&models.Order{}, "idx_orders_payment_claim_token"},
-		{&models.Order{}, "idx_orders_payment_claim_expires_at"},
-		{&models.App{}, "idx_apps_lifecycle_state"},
-		{&models.App{}, "idx_apps_lifecycle_claim_token"},
-		{&models.App{}, "idx_apps_lifecycle_claim_expires_at"},
-		{"cards", "idx_cards_source"},
-	} {
-		require.True(t, db.Migrator().HasIndex(indexedModel.model, indexedModel.index), indexedModel.index)
-	}
-}
-
-func TestGuestOrderSecurityMigrationUpgradesFromVersion30Idempotently(t *testing.T) {
-	db := setupVersionedMigrationTestDB(t)
-	require.NoError(t, db.AutoMigrate(append(databaseSchemaModels(), &SchemaMigration{})...))
-	// A database at version 29 carries the flag 000029 added; 000059 drops it again.
-	for _, table := range []string{"products", "orders", "supply_orders"} {
-		require.NoError(t, db.Exec("ALTER TABLE "+table+" ADD COLUMN is_unlimited_points BOOLEAN NOT NULL DEFAULT FALSE").Error)
-	}
-	migrations, err := LoadVersionedMigrations("sqlite")
-	require.NoError(t, err)
-	require.Len(t, migrations, expectedMigrationCount)
-	for _, migration := range migrations[:29] {
-		require.NoError(t, db.Create(&SchemaMigration{
-			Version: migration.Version, Name: migration.Name, Checksum: migration.Checksum,
-		}).Error)
-	}
-
-	require.NoError(t, ApplyVersionedMigrations(db, "sqlite"))
-	require.NoError(t, ApplyVersionedMigrations(db, "sqlite"))
-	var records []SchemaMigration
-	require.NoError(t, db.Order("version ASC").Find(&records).Error)
-	require.Len(t, records, expectedMigrationCount)
-	require.EqualValues(t, 30, records[29].Version)
-	require.Equal(t, migrations[29].Checksum, records[29].Checksum)
-	require.EqualValues(t, 31, records[30].Version)
-	require.Equal(t, migrations[30].Checksum, records[30].Checksum)
-	require.True(t, db.Migrator().HasTable(&models.ShopOrderAccess{}))
-	require.True(t, db.Migrator().HasTable(&models.ShopOrderSession{}))
-	require.True(t, db.Migrator().HasTable(&models.ShopPaymentReceipt{}))
-	require.True(t, db.Migrator().HasTable(&models.OrderFulfillment{}))
-	require.True(t, db.Migrator().HasTable(&models.ShopNotificationDelivery{}))
 }
 
 func TestGuestOrderSecurityMigrationIndexSkipMatchesExactName(t *testing.T) {
@@ -1014,7 +752,6 @@ func TestProductCardFulfillmentContractMigrationBackfillsLegacySnapshots(t *test
 
 func TestApplyVersionedMigrationsAddsWebhookDeliveryClaimExpiryToLegacyTable(t *testing.T) {
 	db := setupVersionedMigrationTestDB(t)
-	require.NoError(t, db.AutoMigrate(&models.Order{}))
 	createLegacyVersionedMigrationTables(t, db)
 
 	require.NoError(t, ApplyVersionedMigrations(db, "sqlite"))
@@ -1031,7 +768,6 @@ func TestApplyVersionedMigrationsAddsWebhookDeliveryClaimExpiryToLegacyTable(t *
 
 func TestApplyVersionedMigrationsIsIdempotent(t *testing.T) {
 	db := setupVersionedMigrationTestDB(t)
-	require.NoError(t, db.AutoMigrate(&models.Order{}))
 	createLegacyVersionedMigrationTables(t, db)
 
 	require.NoError(t, ApplyVersionedMigrations(db, "sqlite"))
@@ -1059,7 +795,6 @@ func TestApplyVersionedMigrationsSerializesConcurrentSQLiteRunners(t *testing.T)
 		require.NoError(t, db.Exec("PRAGMA busy_timeout = 5000").Error)
 	}
 
-	require.NoError(t, first.AutoMigrate(&models.Order{}))
 	createLegacyVersionedMigrationTables(t, first)
 
 	start := make(chan struct{})
@@ -1281,8 +1016,9 @@ func TestServerVersionedMigrationLockAppliesAndCommitsMigration(t *testing.T) {
 
 func TestMySQLMigrationSkipsAlreadyAppliedDDLAfterPartialFailure(t *testing.T) {
 	db := setupVersionedMigrationTestDB(t)
-	require.NoError(t, db.AutoMigrate(&models.Order{}))
 	createLegacyVersionedMigrationTables(t, db)
+	// An old database still has the orders table; the retired-table guard leaves it to this check.
+	require.NoError(t, db.Exec("CREATE TABLE orders (order_id TEXT PRIMARY KEY, payment_no TEXT)").Error)
 	require.NoError(t, db.Exec("ALTER TABLE orders ADD COLUMN payment_no_unique TEXT").Error)
 	require.NoError(t, db.Exec("CREATE UNIQUE INDEX idx_orders_payment_no_unique ON orders(payment_no_unique)").Error)
 
@@ -1291,13 +1027,22 @@ func TestMySQLMigrationSkipsAlreadyAppliedDDLAfterPartialFailure(t *testing.T) {
 	require.True(t, skipAlreadyAppliedMigrationStatement(db, migration, "CREATE UNIQUE INDEX idx_orders_payment_no_unique ON orders(payment_no_unique)"))
 }
 
-func TestPromotionMigrationDoesNotSkipGeneratedCodeKeyWhenCodeExists(t *testing.T) {
+func TestRetiredCommerceTableStatementsRunOnlyWhereTheTableExists(t *testing.T) {
 	db := setupVersionedMigrationTestDB(t)
-	require.NoError(t, db.AutoMigrate(&models.Promotion{}))
+	old := VersionedMigration{Driver: "sqlite", Version: 24, Name: "refund_reconciliation_cases"}
+	require.True(t, skipAlreadyAppliedMigrationStatement(db, old, "CREATE TABLE IF NOT EXISTS orders (order_id TEXT PRIMARY KEY)"))
+	require.True(t, skipAlreadyAppliedMigrationStatement(db, old, "UPDATE refunds SET status = 'manual_review' WHERE order_id IN (SELECT order_id FROM orders)"))
+	// Names that merely contain a retired table name are not affected.
+	require.False(t, namesMissingRetiredCommerceTable(db, old, "create index idx_x on my_orders_archive(id)"))
 
-	migration := VersionedMigration{Driver: "mysql", Version: 33, Name: "promotion_codes"}
-	require.False(t, skipAlreadyAppliedMigrationStatement(db, migration,
-		"ALTER TABLE promotions ADD COLUMN code_key VARCHAR(64) GENERATED ALWAYS AS (NULLIF(code, '')) STORED"))
+	require.NoError(t, db.Exec("CREATE TABLE refunds (refund_id TEXT PRIMARY KEY, order_id TEXT, status TEXT)").Error)
+	require.True(t, namesMissingRetiredCommerceTable(db, old, "update refunds set status = 'x' where order_id in (select order_id from orders)"))
+	require.NoError(t, db.Exec("CREATE TABLE orders (order_id TEXT PRIMARY KEY)").Error)
+	require.False(t, namesMissingRetiredCommerceTable(db, old, "update refunds set status = 'x' where order_id in (select order_id from orders)"))
+
+	// 000081 itself drops the tables and is never held back by the guard.
+	current := VersionedMigration{Driver: "sqlite", Version: purchasesMigrationVersion, Name: "purchases"}
+	require.False(t, namesMissingRetiredCommerceTable(db, current, "drop table if exists promotions;"))
 }
 
 func TestMySQLWebhookMigrationSkipsAlreadyAppliedDDLAfterPartialFailure(t *testing.T) {
@@ -1370,16 +1115,6 @@ func TestAppFileCleanupTaskMigrationSkipsAutoMigratedIndexes(t *testing.T) {
 	require.True(t, skipAlreadyAppliedMigrationStatement(db, migration, "CREATE INDEX idx_app_file_cleanup_tasks_due ON app_file_cleanup_tasks(status, next_attempt_at)"))
 }
 
-func TestPromotionUsageMigrationSkipsAutoMigratedIndexes(t *testing.T) {
-	db := setupVersionedMigrationTestDB(t)
-	require.NoError(t, db.AutoMigrate(&models.PromotionUsage{}))
-
-	migration := VersionedMigration{Driver: "mysql", Version: 9, Name: "promotion_usages"}
-	require.True(t, skipAlreadyAppliedMigrationStatement(db, migration, "CREATE UNIQUE INDEX idx_promotion_usages_order_id ON promotion_usages(order_id)"))
-	require.True(t, skipAlreadyAppliedMigrationStatement(db, migration, "CREATE INDEX idx_promotion_usages_promotion_buyer_status ON promotion_usages(promotion_id, buyer_key, status)"))
-	require.True(t, skipAlreadyAppliedMigrationStatement(db, migration, "CREATE INDEX idx_promotion_usages_app_id ON promotion_usages(app_id)"))
-}
-
 func TestVersionedMigrationsSkipColumnsAlreadyCreatedByCurrentModels(t *testing.T) {
 	db := setupVersionedMigrationTestDB(t)
 	require.NoError(t, db.AutoMigrate(
@@ -1441,48 +1176,6 @@ func TestMySQLClientConfigNonceMigrationAddsMissingIndexesToExistingTable(t *tes
 	var applied int64
 	require.NoError(t, db.Model(&SchemaMigration{}).Where("version = ?", 6).Count(&applied).Error)
 	require.EqualValues(t, 1, applied)
-}
-
-func TestApplyVersionedMigrationsAddsUniqueOrderPaymentNoIndex(t *testing.T) {
-	db := setupVersionedMigrationTestDB(t)
-	require.NoError(t, db.AutoMigrate(&models.Order{}))
-	createLegacyVersionedMigrationTables(t, db)
-
-	require.NoError(t, ApplyVersionedMigrations(db, "sqlite"))
-
-	require.NoError(t, db.Create(&models.Order{
-		OrderID:     "order-payment-no-a",
-		OrderNo:     "ORD-PAYMENT-NO-A",
-		AppID:       "app-payment-no",
-		Status:      models.OrderStatusPaid,
-		PaymentNo:   "TRADE-UNIQUE",
-		TotalAmount: 100,
-	}).Error)
-	require.NoError(t, db.Create(&models.Order{
-		OrderID:   "order-payment-no-empty-a",
-		OrderNo:   "ORD-PAYMENT-NO-EMPTY-A",
-		AppID:     "app-payment-no",
-		Status:    models.OrderStatusPending,
-		PaymentNo: "",
-	}).Error)
-	require.NoError(t, db.Create(&models.Order{
-		OrderID:   "order-payment-no-empty-b",
-		OrderNo:   "ORD-PAYMENT-NO-EMPTY-B",
-		AppID:     "app-payment-no",
-		Status:    models.OrderStatusPending,
-		PaymentNo: "",
-	}).Error)
-
-	err := db.Create(&models.Order{
-		OrderID:     "order-payment-no-b",
-		OrderNo:     "ORD-PAYMENT-NO-B",
-		AppID:       "app-payment-no",
-		Status:      models.OrderStatusPaid,
-		PaymentNo:   "TRADE-UNIQUE",
-		TotalAmount: 100,
-	}).Error
-	require.Error(t, err)
-	require.Contains(t, strings.ToLower(err.Error()), "unique")
 }
 
 func TestCheckVersionedMigrationStatusRequiresBaseline(t *testing.T) {
@@ -1568,44 +1261,6 @@ func TestLoadVersionedMigrationsSupportsMySQLBaseline(t *testing.T) {
 	require.EqualValues(t, 21, migrations[20].Version)
 	require.Equal(t, "cloud_push_target_contract", migrations[20].Name)
 	require.Equal(t, "mysql", migrations[2].Driver)
-}
-
-func TestPaidAtTimeMigrationQuarantinesLegacyRowsAndIsIdempotent(t *testing.T) {
-	db := setupVersionedMigrationTestDB(t)
-	require.NoError(t, db.AutoMigrate(&models.Order{}, &SchemaMigration{}))
-	legacyPaidAt := time.Date(2026, 7, 30, 10, 11, 12, 0, time.UTC)
-	require.NoError(t, db.Create(&models.Order{
-		OrderID: "order-paid-time-legacy",
-		OrderNo: "order-paid-time-legacy",
-		AppID:   "app-paid-time-legacy",
-		Status:  models.OrderStatusPaid,
-		PaidAt:  &legacyPaidAt,
-	}).Error)
-
-	migrations, err := LoadVersionedMigrations("sqlite")
-	require.NoError(t, err)
-	require.Len(t, migrations, expectedMigrationCount)
-	for _, migration := range migrations[:26] {
-		require.NoError(t, db.Create(&SchemaMigration{
-			Version:  migration.Version,
-			Name:     migration.Name,
-			Checksum: migration.Checksum,
-		}).Error)
-	}
-
-	require.NoError(t, applySQLiteVersionedMigrationForTest(db, migrations[26]))
-	require.NoError(t, applySQLiteVersionedMigrationForTest(db, migrations[26]))
-
-	var storedPaidAt string
-	require.NoError(t, db.Raw("SELECT paid_at FROM orders WHERE order_id = ?", "order-paid-time-legacy").Scan(&storedPaidAt).Error)
-	require.Contains(t, storedPaidAt, "2026-07-30")
-	var canonical sql.NullInt64
-	require.NoError(t, db.Raw("SELECT paid_at_unix_ms FROM orders WHERE order_id = ?", "order-paid-time-legacy").Scan(&canonical).Error)
-	require.False(t, canonical.Valid)
-
-	var caseCount int64
-	require.NoError(t, db.Table("order_paid_time_reconciliation_cases").Where("order_id = ? AND status = ?", "order-paid-time-legacy", "pending").Count(&caseCount).Error)
-	require.EqualValues(t, 1, caseCount)
 }
 
 func TestCloudConfigKeyIntegrityMigrationQuarantinesLegacyDuplicates(t *testing.T) {
@@ -1734,32 +1389,6 @@ func TestQueueClaimIndexesDoNotRecordVersionWhenRequiredTablesAreMissing(t *test
 	require.NoError(t, applySQLiteVersionedMigrationForTest(db, migration))
 	require.True(t, db.Migrator().HasIndex("webhook_deliveries", "idx_webhook_deliveries_status_created_at"))
 	require.True(t, db.Migrator().HasIndex("refunds", "idx_refunds_status_next_retry_at"))
-	assertMigrationVersionRecorded(t, db, migration.Version)
-}
-
-func TestPaymentChannelMigrationDoesNotRecordVersionWhenRequiredOrderFieldsAreMissing(t *testing.T) {
-	db := setupVersionedMigrationTestDB(t)
-	require.NoError(t, db.AutoMigrate(&SchemaMigration{}))
-	require.NoError(t, db.Exec(`CREATE TABLE orders (
-		order_id TEXT PRIMARY KEY,
-		app_id TEXT NOT NULL,
-		payment_method TEXT NOT NULL,
-		created_at DATETIME NOT NULL,
-		status TEXT NOT NULL
-	)`).Error)
-
-	migrations, err := LoadVersionedMigrations("sqlite")
-	require.NoError(t, err)
-	migration := migrations[24]
-	require.EqualValues(t, 25, migration.Version)
-
-	require.Error(t, applySQLiteVersionedMigrationForTest(db, migration))
-	assertMigrationVersionMissing(t, db, migration.Version)
-
-	require.NoError(t, db.Exec("ALTER TABLE orders ADD COLUMN order_no TEXT NOT NULL DEFAULT ''").Error)
-	require.NoError(t, applySQLiteVersionedMigrationForTest(db, migration))
-	require.True(t, db.Migrator().HasColumn("orders", "payment_channel_id"))
-	require.True(t, db.Migrator().HasTable("payment_channel_reconciliation_cases"))
 	assertMigrationVersionRecorded(t, db, migration.Version)
 }
 
@@ -2238,14 +1867,10 @@ func TestCrossApplicationLogIndexMigrationAppliesAndSkipsAutoMigratedIndexes(t *
 		name  string
 	}{
 		{&models.OperationLog{}, "idx_operation_logs_user_created"},
-		{&models.BalanceLog{}, "idx_balance_logs_user_created"},
-		{&models.SalesRecord{}, "idx_sales_records_user_created"},
 		{&models.ScriptErrorLog{}, "idx_script_error_user_created"},
 	}
 	require.NoError(t, db.AutoMigrate(
 		&models.OperationLog{},
-		&models.BalanceLog{},
-		&models.SalesRecord{},
 		&models.ScriptErrorLog{},
 	))
 	for _, index := range indexes {
@@ -2429,249 +2054,6 @@ func TestPaymentLimitReservationMigrationIsDefinedForAllDrivers(t *testing.T) {
 	}
 }
 
-func TestRefundReconciliationMigrationQuarantinesHistoricalStates(t *testing.T) {
-	db := setupVersionedMigrationTestDB(t)
-	require.NoError(t, db.AutoMigrate(&models.Order{}, &models.Refund{}, &models.RefundReconciliationCase{}))
-	createLegacyVersionedMigrationTables(t, db)
-	require.NoError(t, db.Create(&models.Order{
-		OrderID:   "order-reconcile-migration",
-		OrderNo:   "ORD-RECONCILE-MIGRATION",
-		AppID:     "app-reconcile-migration",
-		Status:    models.OrderStatusRefunded,
-		PaymentNo: "TRADE-RECONCILE-MIGRATION",
-	}).Error)
-
-	migrations, err := LoadVersionedMigrations("sqlite")
-	require.NoError(t, err)
-	require.Len(t, migrations, expectedMigrationCount)
-	require.EqualValues(t, 24, migrations[23].Version)
-	require.Equal(t, "refund_reconciliation_cases", migrations[23].Name)
-	require.Contains(t, migrations[23].SQL, "refund_reconciliation_cases")
-	require.Contains(t, migrations[23].SQL, "historical refund state")
-	require.NoError(t, ApplyVersionedMigrations(db, "sqlite"))
-
-	var cases []models.RefundReconciliationCase
-	require.NoError(t, db.Find(&cases).Error)
-	require.Len(t, cases, 1)
-	require.Equal(t, "order-reconcile-migration", cases[0].OrderID)
-	require.Equal(t, models.RefundReconciliationStatusPending, cases[0].Status)
-	var storedOrder models.Order
-	require.NoError(t, db.First(&storedOrder, "order_id = ?", "order-reconcile-migration").Error)
-	require.Equal(t, models.OrderStatusRefunded, storedOrder.Status)
-	require.NoError(t, ApplyVersionedMigrations(db, "sqlite"))
-	require.NoError(t, db.Model(&models.RefundReconciliationCase{}).Count(new(int64)).Error)
-}
-
-func TestRefundReconciliationMigrationAddsKeyToLegacyRefunds(t *testing.T) {
-	db := setupVersionedMigrationTestDB(t)
-	require.NoError(t, db.AutoMigrate(&SchemaMigration{}))
-	require.NoError(t, db.Exec(`CREATE TABLE refunds (
-		refund_id TEXT PRIMARY KEY,
-		order_id TEXT NOT NULL,
-		status TEXT NOT NULL,
-		next_retry_at DATETIME
-	)`).Error)
-	require.NoError(t, db.Exec(`INSERT INTO refunds (refund_id, order_id, status) VALUES (?, ?, ?), (?, ?, ?), (?, ?, ?)`,
-		"refund-legacy-active", "order-legacy-active", "processing",
-		"refund-legacy-cancelled", "order-legacy-cancelled", "cancelled",
-		"refund-legacy-success", "order-legacy-success", "success",
-	).Error)
-
-	migrations, err := LoadVersionedMigrations("sqlite")
-	require.NoError(t, err)
-	require.NoError(t, recordPriorMigrationsForTest(db, migrations, 23))
-	require.NoError(t, applySQLiteVersionedMigrationForTest(db, migrations[23]))
-	require.True(t, db.Migrator().HasColumn(&models.Refund{}, "refund_order_key"))
-	require.True(t, db.Migrator().HasIndex(&models.Refund{}, "idx_refunds_active_order"))
-
-	var active, cancelled, successful models.Refund
-	require.NoError(t, db.First(&active, "refund_id = ?", "refund-legacy-active").Error)
-	require.NoError(t, db.First(&cancelled, "refund_id = ?", "refund-legacy-cancelled").Error)
-	require.NoError(t, db.First(&successful, "refund_id = ?", "refund-legacy-success").Error)
-	require.NotNil(t, active.RefundOrderKey)
-	require.Equal(t, "order-legacy-active", *active.RefundOrderKey)
-	require.Nil(t, cancelled.RefundOrderKey)
-	require.NotNil(t, successful.RefundOrderKey)
-	require.Equal(t, "order-legacy-success", *successful.RefundOrderKey)
-	require.Len(t, migrations, expectedMigrationCount)
-}
-
-func TestPaymentChannelScopeMigrationBackfillsOnlyUniqueHistoricalChannels(t *testing.T) {
-	db := setupVersionedMigrationTestDB(t)
-	require.NoError(t, db.AutoMigrate(&models.Order{}, &models.PaymentChannel{}, &models.PaymentChannelReconciliationCase{}))
-	createLegacyVersionedMigrationTables(t, db)
-	require.NoError(t, db.Exec("INSERT INTO apps (app_id, user_id, created_at) VALUES (?, ?, CURRENT_TIMESTAMP), (?, ?, CURRENT_TIMESTAMP)",
-		"app-channel-a", "owner-channel-a", "app-channel-b", "owner-channel-b").Error)
-	require.NoError(t, db.Create([]models.PaymentChannel{
-		{ID: "channel-a-alipay", UserID: "owner-channel-a", Code: "alipay", Name: "A Alipay", Type: "online", Status: models.PaymentChannelStatusActive},
-		{ID: "channel-b-alipay", UserID: "owner-channel-b", Code: "alipay", Name: "B Alipay", Type: "online", Status: models.PaymentChannelStatusActive},
-		{ID: "channel-a-duplicate-1", UserID: "owner-channel-a", Code: "duplicate", Name: "A Duplicate 1", Type: "online", Status: models.PaymentChannelStatusActive},
-		{ID: "channel-a-duplicate-2", UserID: "owner-channel-a", Code: "duplicate", Name: "A Duplicate 2", Type: "online", Status: models.PaymentChannelStatusActive},
-	}).Error)
-	require.NoError(t, db.Create([]models.Order{
-		{OrderID: "order-channel-a", OrderNo: "ORDER-CHANNEL-A", AppID: "app-channel-a", PaymentMethod: "alipay", Status: models.OrderStatusPaid},
-		{OrderID: "order-channel-b", OrderNo: "ORDER-CHANNEL-B", AppID: "app-channel-b", PaymentMethod: "alipay", Status: models.OrderStatusPaid},
-		{OrderID: "order-channel-ambiguous", OrderNo: "ORDER-CHANNEL-AMBIGUOUS", AppID: "app-channel-a", PaymentMethod: "duplicate", Status: models.OrderStatusPaid},
-		{OrderID: "order-channel-missing", OrderNo: "ORDER-CHANNEL-MISSING", AppID: "missing-app", PaymentMethod: "missing", Status: models.OrderStatusPaid},
-	}).Error)
-	require.NoError(t, ApplyVersionedMigrations(db, "sqlite"))
-
-	var mapped struct{ PaymentChannelID *string }
-	require.NoError(t, db.Raw("SELECT payment_channel_id FROM orders WHERE order_id = ?", "order-channel-a").Scan(&mapped).Error)
-	require.NotNil(t, mapped.PaymentChannelID)
-	require.Equal(t, "channel-a-alipay", *mapped.PaymentChannelID)
-	require.NoError(t, db.Raw("SELECT payment_channel_id FROM orders WHERE order_id = ?", "order-channel-b").Scan(&mapped).Error)
-	require.NotNil(t, mapped.PaymentChannelID)
-	require.Equal(t, "channel-b-alipay", *mapped.PaymentChannelID)
-	for _, orderID := range []string{"order-channel-ambiguous", "order-channel-missing"} {
-		var channelID *string
-		require.NoError(t, db.Raw("SELECT payment_channel_id FROM orders WHERE order_id = ?", orderID).Scan(&channelID).Error)
-		require.Nil(t, channelID)
-	}
-	var cases []models.PaymentChannelReconciliationCase
-	require.NoError(t, db.Order("order_id ASC").Find(&cases).Error)
-	require.Len(t, cases, 2)
-	require.NoError(t, ApplyVersionedMigrations(db, "sqlite"))
-	require.NoError(t, db.Model(&models.PaymentChannelReconciliationCase{}).Count(new(int64)).Error)
-
-	migrations, err := LoadVersionedMigrations("sqlite")
-	require.NoError(t, err)
-	require.Len(t, migrations, expectedMigrationCount)
-	require.EqualValues(t, 25, migrations[24].Version)
-	require.Equal(t, "payment_channel_tenant_scope", migrations[24].Name)
-	require.Contains(t, migrations[24].SQL, "payment_channel_id")
-	require.Contains(t, migrations[24].SQL, "payment_channel_reconciliation_cases")
-}
-
-func TestPaymentChannelScopeMigrationPinsOrdersToHistoricalChannelInterval(t *testing.T) {
-	db := setupVersionedMigrationTestDB(t)
-	require.NoError(t, db.AutoMigrate(&SchemaMigration{}, &models.Order{}, &models.PaymentChannel{}, &models.PaymentChannelReconciliationCase{}))
-	require.NoError(t, db.Exec(`CREATE TABLE apps (
-		app_id TEXT PRIMARY KEY,
-		user_id TEXT NOT NULL,
-		created_at DATETIME NOT NULL
-	)`).Error)
-	require.NoError(t, db.Exec("INSERT INTO apps (app_id, user_id, created_at) VALUES (?, ?, ?)", "app-channel-rotation", "owner-channel-rotation", time.Date(2026, 8, 1, 0, 0, 0, 0, time.UTC)).Error)
-
-	oldChannelCreatedAt := time.Date(2026, 8, 2, 0, 0, 0, 0, time.UTC)
-	oldChannelRetiredAt := oldChannelCreatedAt.Add(48 * time.Hour)
-	newChannelCreatedAt := oldChannelRetiredAt
-	require.NoError(t, db.Create([]models.PaymentChannel{
-		{
-			ID: "channel-rotation-old", UserID: "owner-channel-rotation", Code: "alipay", Name: "Old channel", Type: "online",
-			CreatedAt: oldChannelCreatedAt, DeletedAt: gorm.DeletedAt{Time: oldChannelRetiredAt, Valid: true},
-		},
-		{
-			ID: "channel-rotation-new", UserID: "owner-channel-rotation", Code: "alipay", Name: "New channel", Type: "online",
-			CreatedAt: newChannelCreatedAt,
-		},
-	}).Error)
-
-	oldOrderTime := oldChannelCreatedAt.Add(24 * time.Hour)
-	newOrderTime := newChannelCreatedAt.Add(24 * time.Hour)
-	require.NoError(t, db.Create([]models.Order{
-		{
-			OrderID: "order-channel-rotation-old", OrderNo: "ORDER-CHANNEL-ROTATION-OLD", AppID: "app-channel-rotation",
-			PaymentMethod: "alipay", Status: models.OrderStatusPaid, CreatedAt: oldOrderTime, PaidAt: &oldOrderTime,
-		},
-		{
-			OrderID: "order-channel-rotation-new", OrderNo: "ORDER-CHANNEL-ROTATION-NEW", AppID: "app-channel-rotation",
-			PaymentMethod: "alipay", Status: models.OrderStatusPaid, CreatedAt: newOrderTime, PaidAt: &newOrderTime,
-		},
-	}).Error)
-
-	migrations, err := LoadVersionedMigrations("sqlite")
-	require.NoError(t, err)
-	require.NoError(t, applySQLiteVersionedMigrationForTest(db, migrations[24]))
-
-	for orderID, expectedChannelID := range map[string]string{
-		"order-channel-rotation-old": "channel-rotation-old",
-		"order-channel-rotation-new": "channel-rotation-new",
-	} {
-		var paymentChannelID *string
-		require.NoError(t, db.Raw("SELECT payment_channel_id FROM orders WHERE order_id = ?", orderID).Scan(&paymentChannelID).Error)
-		require.NotNil(t, paymentChannelID)
-		require.Equal(t, expectedChannelID, *paymentChannelID)
-	}
-	var reconciliationCaseCount int64
-	require.NoError(t, db.Model(&models.PaymentChannelReconciliationCase{}).Count(&reconciliationCaseCount).Error)
-	require.Zero(t, reconciliationCaseCount)
-}
-
-func TestPaymentChannelHistoricalPinningRecoveryMigrationRepairsOnlyProvenRotation(t *testing.T) {
-	db := setupVersionedMigrationTestDB(t)
-	require.NoError(t, db.AutoMigrate(&SchemaMigration{}, &models.Order{}, &models.PaymentChannel{}, &models.PaymentChannelReconciliationCase{}))
-	require.NoError(t, db.Exec(`CREATE TABLE apps (
-		app_id TEXT PRIMARY KEY,
-		user_id TEXT NOT NULL,
-		created_at DATETIME NOT NULL
-	)`).Error)
-	require.NoError(t, db.Exec("INSERT INTO apps (app_id, user_id, created_at) VALUES (?, ?, ?)", "app-channel-recovery", "owner-channel-recovery", time.Date(2026, 8, 1, 0, 0, 0, 0, time.UTC)).Error)
-
-	base := time.Date(2026, 8, 2, 0, 0, 0, 0, time.UTC)
-	oldOrderTime := base.Add(24 * time.Hour)
-	newChannelCreatedAt := base.Add(48 * time.Hour)
-	newOrderTime := newChannelCreatedAt.Add(24 * time.Hour)
-	oldDeletedAt := newChannelCreatedAt
-	require.NoError(t, db.Create([]models.PaymentChannel{
-		{ID: "channel-recovery-old", UserID: "owner-channel-recovery", Code: "alipay", Name: "Old channel", Type: "online", CreatedAt: base, DeletedAt: gorm.DeletedAt{Time: oldDeletedAt, Valid: true}},
-		{ID: "channel-recovery-new", UserID: "owner-channel-recovery", Code: "alipay", Name: "New channel", Type: "online", CreatedAt: newChannelCreatedAt},
-		{ID: "channel-recovery-ambiguous-a", UserID: "owner-channel-recovery", Code: "card", Name: "Ambiguous A", Type: "online", CreatedAt: base, DeletedAt: gorm.DeletedAt{Time: oldDeletedAt, Valid: true}},
-		{ID: "channel-recovery-ambiguous-b", UserID: "owner-channel-recovery", Code: "card", Name: "Ambiguous B", Type: "online", CreatedAt: base.Add(time.Hour), DeletedAt: gorm.DeletedAt{Time: oldDeletedAt, Valid: true}},
-		{ID: "channel-recovery-ambiguous-new", UserID: "owner-channel-recovery", Code: "card", Name: "Ambiguous new", Type: "online", CreatedAt: newChannelCreatedAt},
-		{ID: "channel-recovery-missing-new", UserID: "owner-channel-recovery", Code: "wechat", Name: "Missing new", Type: "online", CreatedAt: newChannelCreatedAt},
-	}).Error)
-
-	wrongChannelID := "channel-recovery-new"
-	ambiguousChannelID := "channel-recovery-ambiguous-new"
-	missingChannelID := "channel-recovery-missing-new"
-	require.NoError(t, db.Create([]models.Order{
-		{OrderID: "order-channel-recovery-wrong", OrderNo: "ORDER-CHANNEL-RECOVERY-WRONG", AppID: "app-channel-recovery", PaymentMethod: "alipay", Status: models.OrderStatusPaid, CreatedAt: oldOrderTime, PaidAt: &oldOrderTime, PaymentChannelID: &wrongChannelID},
-		{OrderID: "order-channel-recovery-ambiguous", OrderNo: "ORDER-CHANNEL-RECOVERY-AMBIGUOUS", AppID: "app-channel-recovery", PaymentMethod: "card", Status: models.OrderStatusPaid, CreatedAt: oldOrderTime, PaidAt: &oldOrderTime, PaymentChannelID: &ambiguousChannelID},
-		{OrderID: "order-channel-recovery-missing", OrderNo: "ORDER-CHANNEL-RECOVERY-MISSING", AppID: "app-channel-recovery", PaymentMethod: "wechat", Status: models.OrderStatusPaid, CreatedAt: oldOrderTime, PaidAt: &oldOrderTime, PaymentChannelID: &missingChannelID},
-		{OrderID: "order-channel-recovery-new", OrderNo: "ORDER-CHANNEL-RECOVERY-NEW", AppID: "app-channel-recovery", PaymentMethod: "alipay", Status: models.OrderStatusPaid, CreatedAt: newOrderTime, PaidAt: &newOrderTime, PaymentChannelID: &wrongChannelID},
-	}).Error)
-
-	migrations, err := LoadVersionedMigrations("sqlite")
-	require.NoError(t, err)
-	migration := migrations[43]
-	require.EqualValues(t, paymentChannelHistoricalPinningRecoveryMigrationVersion, migration.Version)
-	require.NoError(t, applySQLiteVersionedMigrationForTest(db, migration))
-
-	assertPaymentChannelID := func(orderID string, expected *string) {
-		var paymentChannelID *string
-		require.NoError(t, db.Raw("SELECT payment_channel_id FROM orders WHERE order_id = ?", orderID).Scan(&paymentChannelID).Error)
-		if expected == nil {
-			require.Nil(t, paymentChannelID)
-			return
-		}
-		require.NotNil(t, paymentChannelID)
-		require.Equal(t, *expected, *paymentChannelID)
-	}
-	oldChannelID := "channel-recovery-old"
-	assertPaymentChannelID("order-channel-recovery-wrong", &oldChannelID)
-	assertPaymentChannelID("order-channel-recovery-ambiguous", nil)
-	assertPaymentChannelID("order-channel-recovery-missing", nil)
-	assertPaymentChannelID("order-channel-recovery-new", &wrongChannelID)
-
-	var cases []models.PaymentChannelReconciliationCase
-	require.NoError(t, db.Order("order_id ASC").Find(&cases).Error)
-	require.Len(t, cases, 2)
-	require.Equal(t, "order-channel-recovery-ambiguous", cases[0].OrderID)
-	require.Equal(t, "order-channel-recovery-missing", cases[1].OrderID)
-	for _, reconciliationCase := range cases {
-		require.Equal(t, models.PaymentChannelReconciliationStatusPending, reconciliationCase.Status)
-		require.Contains(t, reconciliationCase.Reason, "identity cannot be proved")
-	}
-	assertMigrationVersionRecorded(t, db, migration.Version)
-
-	require.NoError(t, db.Where("version = ?", migration.Version).Delete(&SchemaMigration{}).Error)
-	require.NoError(t, applySQLiteVersionedMigrationForTest(db, migration))
-	var reconciliationCaseCount int64
-	require.NoError(t, db.Model(&models.PaymentChannelReconciliationCase{}).Count(&reconciliationCaseCount).Error)
-	require.EqualValues(t, 2, reconciliationCaseCount)
-}
-
 func TestPaymentChannelHistoricalPinningRecoveryMigrationResourcesCoverEveryDriver(t *testing.T) {
 	for _, driver := range []string{"sqlite", "mysql", "postgresql"} {
 		t.Run(driver, func(t *testing.T) {
@@ -2686,51 +2068,6 @@ func TestPaymentChannelHistoricalPinningRecoveryMigrationResourcesCoverEveryDriv
 			require.Contains(t, migration.SQL, "identity cannot be proved")
 		})
 	}
-}
-
-func TestManualOrderFulfillmentMigrationQuarantinesMissingLedgerFacts(t *testing.T) {
-	db := setupVersionedMigrationTestDB(t)
-	require.NoError(t, db.AutoMigrate(&models.Order{}, &models.BalanceLog{}))
-	createLegacyVersionedMigrationTables(t, db)
-	require.NoError(t, db.Create([]models.Order{
-		{OrderID: "order-fulfillment-missing", OrderNo: "ORDER-FULFILLMENT-MISSING", AppID: "app-fulfillment", UserID: "user-fulfillment", Status: models.OrderStatusCompleted, TimeValue: 30},
-		{OrderID: "order-fulfillment-covered", OrderNo: "ORDER-FULFILLMENT-COVERED", AppID: "app-fulfillment", UserID: "user-fulfillment", Status: models.OrderStatusDelivered, TimeValue: 10},
-		{OrderID: "order-fulfillment-pending", OrderNo: "ORDER-FULFILLMENT-PENDING", AppID: "app-fulfillment", UserID: "user-fulfillment", Status: models.OrderStatusPending, TimeValue: 5},
-	}).Error)
-	require.NoError(t, db.Create(&models.BalanceLog{
-		AppID: "app-fulfillment", LicenseUserID: "user-fulfillment", UserID: "owner-fulfillment",
-		Type: models.BalanceLogTypeRecharge, RelatedType: "order", RelatedID: "order-fulfillment-covered",
-	}).Error)
-
-	migrations, err := LoadVersionedMigrations("sqlite")
-	require.NoError(t, err)
-	require.Len(t, migrations, expectedMigrationCount)
-	require.EqualValues(t, 26, migrations[25].Version)
-	require.Equal(t, "manual_order_fulfillment_reconciliation", migrations[25].Name)
-	require.NoError(t, ApplyVersionedMigrations(db, "sqlite"))
-
-	var cases []struct {
-		OrderID        string
-		OriginalStatus string
-		Reason         string
-		Status         string
-	}
-	require.NoError(t, db.Table("order_fulfillment_reconciliation_cases").Order("order_id ASC").Find(&cases).Error)
-	require.Len(t, cases, 1)
-	require.Equal(t, "order-fulfillment-missing", cases[0].OrderID)
-	require.Equal(t, models.OrderStatusCompleted, cases[0].OriginalStatus)
-	require.Equal(t, "pending", cases[0].Status)
-	require.Contains(t, cases[0].Reason, "fulfillment")
-
-	var storedOrder models.Order
-	require.NoError(t, db.First(&storedOrder, "order_id = ?", "order-fulfillment-missing").Error)
-	require.Equal(t, models.OrderStatusCompleted, storedOrder.Status)
-	var balanceLogCount int64
-	require.NoError(t, db.Model(&models.BalanceLog{}).Where("related_id = ?", "order-fulfillment-missing").Count(&balanceLogCount).Error)
-	require.Zero(t, balanceLogCount)
-
-	require.NoError(t, ApplyVersionedMigrations(db, "sqlite"))
-	require.NoError(t, db.Table("order_fulfillment_reconciliation_cases").Count(new(int64)).Error)
 }
 
 func TestManualOrderFulfillmentMigrationIsDefinedForAllDrivers(t *testing.T) {
@@ -2802,48 +2139,6 @@ CREATE INDEX idx_example_id ON example(id);
 		"CREATE TABLE example (id INTEGER)",
 		"CREATE INDEX idx_example_id ON example(id)",
 	}, statements)
-}
-
-func TestShopNotificationDeliveryOrderingMigrationBackfillsAndInitializesAllocator(t *testing.T) {
-	db := setupVersionedMigrationTestDB(t)
-	require.NoError(t, db.AutoMigrate(&SchemaMigration{}))
-	require.NoError(t, db.Exec(`CREATE TABLE shop_notification_deliveries (
-		delivery_id TEXT PRIMARY KEY,
-		order_id TEXT NOT NULL,
-		event_type TEXT NOT NULL,
-		generation_id TEXT NOT NULL,
-		created_at DATETIME NOT NULL,
-		updated_at DATETIME NOT NULL
-	)`).Error)
-	createdAt := "2026-08-25 12:00:00"
-	require.NoError(t, db.Exec(`INSERT INTO shop_notification_deliveries (delivery_id, order_id, event_type, generation_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?)`,
-		"z-delivery", "order-migration", "order.delivered", "generation-z", createdAt, createdAt,
-		"a-delivery", "order-migration", "order.delivered", "generation-a", createdAt, createdAt,
-	).Error)
-
-	migrations, err := LoadVersionedMigrations("sqlite")
-	require.NoError(t, err)
-	migration := migrations[44]
-	require.EqualValues(t, shopNotificationDeliveryOrderingMigrationVersion, migration.Version)
-	require.NoError(t, applySQLiteVersionedMigrationForTest(db, migration))
-
-	var deliveries []struct {
-		DeliveryID         string
-		GenerationSequence int64
-	}
-	require.NoError(t, db.Table("shop_notification_deliveries").Order("delivery_id ASC").Find(&deliveries).Error)
-	require.Equal(t, []struct {
-		DeliveryID         string
-		GenerationSequence int64
-	}{{"a-delivery", 1}, {"z-delivery", 2}}, deliveries)
-
-	var nextSequence int64
-	require.NoError(t, db.Table("shop_notification_delivery_sequences").Where("order_id = ? AND event_type = ?", "order-migration", "order.delivered").Pluck("next_sequence", &nextSequence).Error)
-	require.EqualValues(t, 3, nextSequence)
-	require.NoError(t, applySQLiteVersionedMigrationForTest(db, migration))
-	var deliveryCount int64
-	require.NoError(t, db.Table("shop_notification_deliveries").Count(&deliveryCount).Error)
-	require.EqualValues(t, 2, deliveryCount)
 }
 
 func TestLineDeviceSessionSettingsMigrationIsDefinedForAllDrivers(t *testing.T) {
@@ -3081,7 +2376,7 @@ func TestBillingModePointsMigrationRewritesOnlyLegacyPointApps(t *testing.T) {
 	modes := map[string]string{}
 	rows, err := db.Raw(`SELECT app_id, billing_mode FROM apps`).Rows()
 	require.NoError(t, err)
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	for rows.Next() {
 		var id, mode string
 		require.NoError(t, rows.Scan(&id, &mode))

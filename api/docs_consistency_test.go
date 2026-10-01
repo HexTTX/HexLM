@@ -342,8 +342,7 @@ func TestEndpointDocumentationIncludesActionableHelp(t *testing.T) {
 		fieldPath    string
 		expectPhrase string
 	}{
-		{http.MethodGet, "/api/shop/products", "products.price", "实际支付单价"},
-		{http.MethodPost, "/api/shop/orders", "order_no", "查询支付状态时作为路径参数使用"},
+		{http.MethodGet, "/api/v1/cloud/pushes", "items.send_id", "作为路径参数 id 使用"},
 	}
 
 	for _, testCase := range testCases {
@@ -681,11 +680,29 @@ func TestApiDocsStaticGinHResponseFieldsMatchHandlers(t *testing.T) {
 func TestApiDocsStaticGinHResponsesCoverNamedResponseSlices(t *testing.T) {
 	t.Parallel()
 
-	handlerResponses := handlerStaticGinHResponseSchemas(t)
+	// No handler wraps a slice of named responses in a gin.H today, so the detection runs on a
+	// handler written for the purpose: one slice made with make, one declared with var.
+	const source = `package api
 
-	requireApiDocsSchemaField(t, handlerResponses["GetShopProducts"], "products", true, "id")
-	requireApiDocsSchemaField(t, handlerResponses["GetShopChannels"], "channels", true, "daily_limit")
-	requireApiDocsSchemaField(t, handlerResponses["GetShopPromotions"], "promotions", true, "discount_value")
+func listWidgets(c *gin.Context) {
+	widgets := make([]WidgetResponse, 0)
+	var gadgets []GadgetResponse
+	c.JSON(http.StatusOK, gin.H{"widgets": widgets, "gadgets": gadgets})
+}
+`
+	file, err := parser.ParseFile(token.NewFileSet(), "widgets.go", source, 0)
+	require.NoError(t, err)
+	funcDecl, ok := file.Decls[0].(*ast.FuncDecl)
+	require.True(t, ok)
+	responseSchemas := map[string][]apiDocsSchemaField{
+		"WidgetResponse": {{Name: "id"}},
+		"GadgetResponse": {{Name: "daily_limit"}},
+	}
+	handlerResponses := make(map[string][]apiDocsSchemaField)
+	collectStaticGinHResponseSchemas(funcDecl, map[string][]apiDocsSchemaField{}, responseSchemas, handlerResponses)
+
+	requireApiDocsSchemaField(t, handlerResponses["listWidgets"], "widgets", true, "id")
+	requireApiDocsSchemaField(t, handlerResponses["listWidgets"], "gadgets", true, "daily_limit")
 }
 
 func documentedApiRoutes(t *testing.T) map[string]bool {
@@ -2264,20 +2281,10 @@ func normalizeClientRoute(receiverName, path string) (string, bool, bool) {
 		return "/api/v1/cloud/scene-texts" + path, true, true
 	case "cloudStorage":
 		return "/api/v1/cloud/storage" + path, true, true
-	case "products":
-		return "/api/v1/market/products" + path, true, true
-	case "orders":
-		return "/api/v1/market/orders" + path, true, true
 	case "paymentChannels":
 		return "/api/v1/payment/channels" + path, true, true
-	case "promotions":
-		return "/api/v1/promotions" + path, true, true
 	case "agents":
 		return "/api/v1/agents" + path, true, true
-	case "supply":
-		return "/api/v1/agents/supply" + path, true, true
-	case "audit":
-		return "/api/v1/agents/audit" + path, true, true
 	case "sessions":
 		return "/api/v1/sessions" + path, true, true
 	case "operationLogs":
@@ -2286,14 +2293,10 @@ func normalizeClientRoute(receiverName, path string) (string, bool, bool) {
 		return "/api/v1/logs/script-errors" + path, true, true
 	case "activationLogs":
 		return "/api/v1/logs/activation" + path, true, true
-	case "balanceLogs":
-		return "/api/v1/logs/balance" + path, true, true
 	case "unbindLogs":
 		return "/api/v1/logs/unbind" + path, true, true
 	case "system":
 		return "/api/v1/system" + path, true, true
-	case "sales":
-		return "/api/v1/sales" + path, true, true
 	case "adminAPI":
 		if path == "/openapi.yaml" {
 			return "/api/v1" + path, true, true
@@ -2323,6 +2326,7 @@ func routeRegistrationFiles(t *testing.T) []string {
 	files = append(files,
 		filepath.Join(apiDir, "cloud", "routes.go"),
 		filepath.Join(apiDir, "system", "routes.go"),
+		filepath.Join(apiDir, "public", "routes.go"),
 	)
 	return files
 }

@@ -115,7 +115,7 @@ describe('useModuleGate', () => {
     appStore.setCurrentApp('app-1')
     mockedApiGet.mockRejectedValue(new Error('network error'))
     const gate = useModuleGate({
-      disabledWhen: appConfig => appConfig.market_enabled === false
+      disabledWhen: appConfig => appConfig.agent_enabled === false
     })
 
     await gate.checkModuleStatus()
@@ -130,7 +130,7 @@ describe('useModuleGate', () => {
     const appStore = useAppStore()
     appStore.setCurrentApp('app-1')
     const gate = useModuleGate({
-      disabledWhen: appConfig => appConfig.promotion_enabled === false
+      disabledWhen: appConfig => appConfig.cloud_enabled === false
     })
 
     gate.goToAppConfig()

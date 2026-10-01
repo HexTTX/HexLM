@@ -94,8 +94,8 @@ func TestSharedCredentialsAreMadeInsideTheirOrganization(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, card.EndUser.EndUserID, found.EndUser.EndUserID)
 	require.Equal(t, models.EndUserModeOneCard, found.EndUser.Mode)
-	require.NoError(t, db.AutoMigrate(&models.Order{}))
-	_, err = NewOrderRedeemCodeService(db).FindCard(orgTestLine, code)
+	require.NoError(t, db.AutoMigrate(&models.Purchase{}))
+	_, err = NewPurchaseRedeemCodeService(db).FindCard(orgTestLine, code)
 	require.ErrorIs(t, err, ErrRedeemCodeNotFound, "a shared card number is no redeem code")
 
 	enrolled, err := orgs.EnrollSharedDogs(orgTestLine, lab.OrganizationID, []DogInput{{Serial: "hk-lab-1", PublicKey: testDogKey("HK-LAB-1"), KeyVer: "ed25519"}}, identityTestNow)

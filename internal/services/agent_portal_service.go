@@ -37,16 +37,12 @@ type AgentAppSummary struct {
 	OnlineCount int64  `json:"online_count"`
 }
 
-// AgentPortalDashboardStats 是代理门户仪表盘统计。
+// AgentPortalDashboardStats counts what the agent's portal dashboard shows: the customers the
+// agent brought in, the agent's cards and the lines open to the agent.
 type AgentPortalDashboardStats struct {
-	TotalOrders     int64
-	PendingOrders   int64
-	CompletedOrders int64
-	MonthSales      float64
-	UserCount       int64
-	CardCount       int64
-	AppCount        int
-	RecentOrders    []models.SupplyOrder
+	UserCount int64
+	CardCount int64
+	AppCount  int
 }
 
 // AgentPortalService 管理代理门户基础查询。
@@ -210,45 +206,15 @@ func (s *AgentPortalService) BuildAppSummariesContext(ctx context.Context, agent
 	return s.WithContext(ctx).BuildAppSummaries(agent, apps, now)
 }
 
-// GetDashboardStats 获取代理门户仪表盘统计。
-func (s *AgentPortalService) GetDashboardStats(agent *models.Agent, appIDs []string, now time.Time) (AgentPortalDashboardStats, error) {
+// GetDashboardStats counts the agent's customers and cards on the requested lines the agent may see.
+func (s *AgentPortalService) GetDashboardStats(agent *models.Agent, appIDs []string) (AgentPortalDashboardStats, error) {
 	if agent == nil {
 		return AgentPortalDashboardStats{}, nil
-	}
-	if now.IsZero() {
-		now = time.Now()
 	}
 	appIDs = intersectAgentAuthorizedAppIDs(agent, appIDs)
 
 	var stats AgentPortalDashboardStats
 	stats.AppCount = len(appIDs)
-	var orderStats struct {
-		TotalOrders     int64
-		PendingOrders   int64
-		CompletedOrders int64
-	}
-	if err := s.dashboardOrderQuery(agent, appIDs).Select(`
-		COUNT(*) AS total_orders,
-		COALESCE(SUM(CASE WHEN status = ? THEN 1 ELSE 0 END), 0) AS pending_orders,
-		COALESCE(SUM(CASE WHEN status = ? THEN 1 ELSE 0 END), 0) AS completed_orders`,
-		models.SupplyOrderStatusPending,
-		models.SupplyOrderStatusCompleted,
-	).Scan(&orderStats).Error; err != nil {
-		return AgentPortalDashboardStats{}, fmt.Errorf("aggregate agent orders: %w", err)
-	}
-	stats.TotalOrders = orderStats.TotalOrders
-	stats.PendingOrders = orderStats.PendingOrders
-	stats.CompletedOrders = orderStats.CompletedOrders
-
-	firstOfMonth := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, now.Location())
-	firstOfNextMonth := firstOfMonth.AddDate(0, 1, 0)
-	if err := s.dashboardOrderQuery(agent, appIDs).
-		Where("status = ? AND created_at >= ? AND created_at < ?", models.SupplyOrderStatusCompleted, firstOfMonth, firstOfNextMonth).
-		Select("COALESCE(SUM(total_price), 0)").
-		Scan(&stats.MonthSales).Error; err != nil {
-		return AgentPortalDashboardStats{}, fmt.Errorf("sum agent monthly sales: %w", err)
-	}
-
 	if len(appIDs) > 0 {
 		if err := agentCustomersQuery(s.db, appIDs, agent.AgentID).
 			Distinct("redeemed_by_end_user_id").
@@ -260,14 +226,6 @@ func (s *AgentPortalService) GetDashboardStats(agent *models.Agent, appIDs []str
 			return AgentPortalDashboardStats{}, fmt.Errorf("count agent cards: %w", err)
 		}
 	}
-
-	if err := s.dashboardOrderQuery(agent, appIDs).
-		Order("created_at DESC").
-		Limit(5).
-		Find(&stats.RecentOrders).Error; err != nil {
-		return AgentPortalDashboardStats{}, fmt.Errorf("list recent agent orders: %w", err)
-	}
-
 	return stats, nil
 }
 
@@ -300,12 +258,13 @@ func intersectAgentAuthorizedAppIDs(agent *models.Agent, requested []string) []s
 	return result
 }
 
-// agentRedeemCodesQuery selects the cards issued under the agent's orders: wholesale cards the
-// agent bought and trial cards the agent issued. The order carries the agent, the card its order.
+// agentRedeemCodesQuery selects the cards of the agent's purchases: wholesale cards the agent
+// bought and trial cards the agent issued. The purchase carries the agent, the card its purchase.
 func agentRedeemCodesQuery(db *gorm.DB, appIDs []string, agentID string) *gorm.DB {
 	return db.Model(&models.RedeemCode{}).
 		Where("app_id IN ?", appIDs).
-		Where("purchase_id IN (?)", db.Model(&models.Order{}).Select("order_id").Where("agent_id = ?", agentID))
+		Where("purchase_id IN (?)", db.Model(&models.Purchase{}).Select("purchase_id").
+			Where("sold_by_agent_id = ? OR buyer_agent_id = ?", agentID, agentID))
 }
 
 // agentCustomersQuery selects the redemptions of the agent's cards. Whoever redeems one of them is
@@ -359,13 +318,4 @@ func (s *AgentPortalService) countOnlineCustomersByApp(appIDs []string, agentID 
 		}
 	}
 	return result, nil
-}
-
-func (s *AgentPortalService) dashboardOrderQuery(agent *models.Agent, appIDs []string) *gorm.DB {
-	query := s.db.Model(&models.SupplyOrder{}).
-		Where("user_id = ? AND agent_id = ?", agent.UserID, agent.AgentID)
-	if len(appIDs) == 0 {
-		return query.Where("1 = 0")
-	}
-	return query.Where("app_id IN ?", appIDs)
 }

@@ -17,10 +17,12 @@
 package api
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
@@ -97,6 +99,31 @@ func setupCloudStorageAPITestEnv(t *testing.T) *cloudStorageAPITestEnv {
 	}).Error)
 
 	return &cloudStorageAPITestEnv{db: db, storageRoot: storageRoot, ownerID: ownerID}
+}
+
+// invokeHandler runs a handler on a JSON request; setup prepares the context first.
+func invokeHandler(t *testing.T, handler gin.HandlerFunc, method, path string, body any, setup func(*gin.Context)) *httptest.ResponseRecorder {
+	t.Helper()
+
+	var reqBody []byte
+	var err error
+	if body != nil {
+		reqBody, err = json.Marshal(body)
+		require.NoError(t, err)
+	}
+
+	req := httptest.NewRequest(method, path, bytes.NewReader(reqBody))
+	req.Header.Set("Content-Type", "application/json")
+
+	recorder := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(recorder)
+	c.Request = req
+	if setup != nil {
+		setup(c)
+	}
+
+	handler(c)
+	return recorder
 }
 
 func TestResolveCloudStoragePathAcceptsSafeRelativePath(t *testing.T) {

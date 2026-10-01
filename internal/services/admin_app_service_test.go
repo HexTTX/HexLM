@@ -19,7 +19,6 @@ package services
 import (
 	"errors"
 	"fmt"
-	"strings"
 	"testing"
 	"time"
 
@@ -30,8 +29,6 @@ import (
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 )
-
-func stringPointer(value string) *string { return &value }
 
 func setupAdminAppServiceTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
@@ -44,26 +41,14 @@ func setupAdminAppServiceTestDB(t *testing.T) *gorm.DB {
 		&models.EndUser{}, &models.Credential{}, &models.OAuthBinding{}, &models.Entitlement{}, &models.EnforcementRecord{}, &models.RedeemCode{}, &models.CoinSpend{}, &models.TimeSpend{},
 		&models.RiskSignal{}, &models.Organization{}, &models.SeatGrant{}, &models.SeatLog{},
 		&models.Session{},
-		&models.Order{},
-		&models.ShopOrderAccess{},
-		&models.ShopOrderSession{},
-		&models.ShopPaymentReceipt{},
-		&models.OrderFulfillment{},
-		&models.OrderFulfillmentReconciliationCase{},
-		&models.OrderPaidTimeReconciliationCase{},
-		&models.PaymentChannelReconciliationCase{},
-		&models.RefundReconciliationCase{},
-		&models.ShopNotificationDelivery{},
+		&models.Purchase{},
 		&models.Version{},
-		&models.Product{},
 		&models.CloudFunction{},
 		&models.CloudFunctionTriggerReconciliationCase{},
 		&models.PushMessage{},
 		&models.PushSend{},
 		&models.ReachSceneText{},
 		&models.CloudStorage{},
-		&models.Promotion{},
-		&models.PromotionUsage{},
 		&models.ShopAnnouncement{},
 		&models.SignupPolicy{},
 		&models.StorePolicy{},
@@ -71,203 +56,79 @@ func setupAdminAppServiceTestDB(t *testing.T) *gorm.DB {
 		&models.EditionBase{},
 		&models.Edition{},
 		&models.AppFileCleanupTask{},
-		&models.SupplyOrder{},
-		&models.Refund{},
 		&models.LoginLog{},
 		&models.ScriptErrorLog{},
-		&models.BalanceLog{},
-		&models.SalesRecord{},
-		&models.OrderAuditLog{},
 		&models.OperationLog{},
 	))
 	return db
 }
 
-func TestAdminAppServiceDeletePathsBlockUnsettledShopObligations(t *testing.T) {
+func TestAdminAppServiceDeleteIsBlockedByAnotherDeletionsClaim(t *testing.T) {
 	db := setupAdminAppServiceTestDB(t)
 	service := NewAdminAppService(db)
 	now := time.Now().UTC()
-	app := &models.App{AppID: "app-shop-delete-blocked", UserID: "owner-shop-delete-blocked", Name: "Blocked Shop", Status: "active", LifecycleState: "active"}
-	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(app).Error)
-	order := models.Order{
-		OrderID:             "order-shop-delete-blocked",
-		OrderNo:             "ORDER-SHOP-DELETE-BLOCKED",
-		AppID:               app.AppID,
-		Status:              models.OrderStatusPending,
-		Source:              "shop",
-		ShopContractVersion: 1,
-		PaymentInitStatus:   "ready",
+	claimExpiresAt := now.Add(time.Minute)
+	app := &models.App{
+		AppID: "app-delete-claimed", UserID: "owner-delete-claimed", Name: "Claimed", Status: "active", LifecycleState: "active",
+		LifecycleClaimToken: "other-deletion", LifecycleClaimedAt: &now, LifecycleClaimExpiresAt: &claimExpiresAt,
 	}
-	require.NoError(t, db.Create(&order).Error)
-	require.NoError(t, db.Create(&models.ShopPaymentReceipt{
-		ReceiptID:        "receipt-shop-delete-blocked",
-		AppID:            app.AppID,
-		OrderID:          order.OrderID,
-		Provider:         "alipay",
-		PaymentChannelID: "channel-shop-delete-blocked",
-		ChannelScope:     "channel-shop-delete-blocked",
-		TradeNo:          "trade-shop-delete-blocked",
-		Currency:         "CNY",
-		AmountMinor:      100,
-		ReceiptKey:       "receipt-key-shop-delete-blocked",
-		Status:           models.ShopPaymentReceiptStatusManualReview,
-	}).Error)
-	require.NoError(t, db.Create(&models.OrderFulfillment{
-		FulfillmentID: "fulfillment-shop-delete-blocked",
-		AppID:         app.AppID,
-		OrderID:       order.OrderID,
-		OrderNo:       order.OrderNo,
-		Status:        models.OrderFulfillmentStatusPending,
-	}).Error)
-	require.NoError(t, db.Create(&models.ShopNotificationDelivery{
-		DeliveryID:     "notification-shop-delete-blocked",
-		AppID:          app.AppID,
-		OrderID:        order.OrderID,
-		EventType:      "order.delivered",
-		GenerationID:   "generation-shop-delete-blocked",
-		MessageID:      "message-shop-delete-blocked",
-		Status:         models.ShopNotificationDeliveryStatusSending,
-		ClaimToken:     "claim-shop-delete-blocked",
-		ClaimExpiresAt: func() *time.Time { value := now.Add(time.Minute); return &value }(),
-	}).Error)
+	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(app).Error)
+	createTestPurchase(t, db, models.Purchase{AppID: app.AppID})
 
 	err := service.DeleteAppCascade(app)
-	require.ErrorIs(t, err, ErrAppShopObligationsUnsettled)
-	var conflict *AppShopDeleteConflictError
+	require.ErrorIs(t, err, ErrAppDeleteInProgress)
+	var conflict *AppDeleteConflictError
 	require.True(t, errors.As(err, &conflict))
-	require.Equal(t, int64(1), conflict.Blockers.OrderCount)
-	require.Equal(t, int64(1), conflict.Blockers.ReceiptCount)
-	require.Equal(t, int64(1), conflict.Blockers.FulfillmentCount)
-	require.Equal(t, int64(1), conflict.Blockers.ActiveClaimCount)
+	require.Equal(t, AdminAppDeleteBlockers{ActiveClaimCount: 1}, conflict.Blockers)
 
 	var stored models.App
 	require.NoError(t, db.Where("app_id = ?", app.AppID).First(&stored).Error)
 	require.Equal(t, "active", stored.LifecycleState)
+	var purchases int64
+	require.NoError(t, db.Model(&models.Purchase{}).Where("app_id = ?", app.AppID).Count(&purchases).Error)
+	require.EqualValues(t, 1, purchases, "a refused deletion keeps the line's purchases")
 }
 
-func TestAdminAppServiceDeleteTerminalShopRecordsChildToParent(t *testing.T) {
+func TestAdminAppServiceDeleteIgnoresAnExpiredClaim(t *testing.T) {
 	db := setupAdminAppServiceTestDB(t)
 	service := NewAdminAppService(db)
 	now := time.Now().UTC()
-	app := &models.App{AppID: "app-shop-delete-terminal", UserID: "owner-shop-delete-terminal", Name: "Terminal Shop", Status: "active", LifecycleState: "active"}
-	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(app).Error)
-	order := models.Order{
-		OrderID:             "order-shop-delete-terminal",
-		OrderNo:             "ORDER-SHOP-DELETE-TERMINAL",
-		AppID:               app.AppID,
-		Status:              models.OrderStatusCancelled,
-		Source:              "shop",
-		ShopContractVersion: 1,
-		PaymentInitStatus:   "closed",
+	claimedAt, claimExpiresAt := now.Add(-2*time.Minute), now.Add(-time.Minute)
+	app := &models.App{
+		AppID: "app-delete-expired-claim", UserID: "owner-delete-expired-claim", Name: "Expired Claim", Status: "active", LifecycleState: "active",
+		LifecycleClaimToken: "abandoned-deletion", LifecycleClaimedAt: &claimedAt, LifecycleClaimExpiresAt: &claimExpiresAt,
 	}
-	require.NoError(t, db.Create(&order).Error)
-	require.NoError(t, db.Create(&models.ShopOrderAccess{
-		AccessID:          "access-shop-delete-terminal",
-		AppID:             app.AppID,
-		OrderID:           order.OrderID,
-		EmailCiphertext:   "shop-v1:not-a-real-envelope",
-		EmailDigest:       strings.Repeat("a", 64),
-		EmailPreview:      "bu***@example.com",
-		QueryPasswordHash: "bcrypt-sha256-v1$hash",
-	}).Error)
-	require.NoError(t, db.Create(&models.ShopOrderSession{
-		SessionID: "session-shop-delete-terminal",
-		AppID:     app.AppID,
-		OrderID:   order.OrderID,
-		TokenHash: strings.Repeat("b", 64),
-		ExpiresAt: now.Add(-time.Minute),
-	}).Error)
-	require.NoError(t, db.Create(&models.ShopPaymentReceipt{
-		ReceiptID:        "receipt-shop-delete-terminal",
-		AppID:            app.AppID,
-		OrderID:          order.OrderID,
-		Provider:         "alipay",
-		PaymentChannelID: "channel-shop-delete-terminal",
-		ChannelScope:     "channel-shop-delete-terminal",
-		TradeNo:          "trade-shop-delete-terminal",
-		Currency:         "CNY",
-		AmountMinor:      100,
-		ReceiptKey:       "receipt-key-shop-delete-terminal",
-		Status:           models.ShopPaymentReceiptStatusVerified,
-	}).Error)
-	cardID := "card-shop-delete-terminal"
-	fulfillmentID := "fulfillment-shop-delete-terminal"
-	require.NoError(t, db.Create(&models.OrderFulfillment{
-		FulfillmentID: fulfillmentID,
-		AppID:         app.AppID,
-		OrderID:       order.OrderID,
-		OrderNo:       order.OrderNo,
-		RedeemCodeID:  &cardID,
-		Status:        models.OrderFulfillmentStatusCancelled,
-	}).Error)
-	require.NoError(t, db.Create(&models.ShopNotificationDelivery{
-		DeliveryID:   "notification-shop-delete-terminal",
-		AppID:        app.AppID,
-		OrderID:      order.OrderID,
-		EventType:    "order.refunded",
-		GenerationID: "generation-shop-delete-terminal",
-		MessageID:    "message-shop-delete-terminal",
-		Status:       models.ShopNotificationDeliveryStatusSent,
-	}).Error)
-	require.NoError(t, db.Create(&models.Refund{
-		RefundID:          "refund-shop-delete-terminal",
-		RefundNo:          "REFUND-SHOP-DELETE-TERMINAL",
-		OrderID:           order.OrderID,
-		OrderNo:           order.OrderNo,
-		AppID:             app.AppID,
-		RefundAmount:      1,
-		Currency:          "CNY",
-		RefundAmountMinor: 100,
-		ShopOrderKey:      stringPointer(order.OrderID),
-		Status:            models.RefundStatusSuccess,
-	}).Error)
+	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(app).Error)
 
 	require.NoError(t, service.DeleteAppCascade(app))
-	for name, model := range map[string]interface{}{
-		"accesses":      &models.ShopOrderAccess{},
-		"sessions":      &models.ShopOrderSession{},
-		"receipts":      &models.ShopPaymentReceipt{},
-		"fulfillments":  &models.OrderFulfillment{},
-		"notifications": &models.ShopNotificationDelivery{},
-		"refunds":       &models.Refund{},
-		"orders":        &models.Order{},
-	} {
+	var count int64
+	require.NoError(t, db.Model(&models.App{}).Where("app_id = ?", app.AppID).Count(&count).Error)
+	require.Zero(t, count)
+}
+
+func TestAdminAppServiceDeleteTakesThePurchasesWithTheLine(t *testing.T) {
+	db := setupAdminAppServiceTestDB(t)
+	service := NewAdminAppService(db)
+	now := time.Now().UTC()
+	app := &models.App{AppID: "app-delete-purchases", UserID: "owner-delete-purchases", Name: "Purchases", Status: "active", LifecycleState: "active"}
+	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(app).Error)
+	// Purchases still waiting for money or for their grant do not hold the line back.
+	for _, status := range []string{models.PurchaseStatusCreated, models.PurchaseStatusPaid, models.PurchaseStatusFulfilled, models.PurchaseStatusRefunded} {
+		createTestPurchase(t, db, models.Purchase{AppID: app.AppID, Channel: models.PurchaseChannelStore, AmountMinor: 990, Status: status})
+	}
+	wholesale := createTestPurchase(t, db, models.Purchase{AppID: app.AppID, Channel: models.PurchaseChannelWholesale, Quantity: 2, AmountMinor: 1980})
+	_, err := mintRedeemCodesInTx(db, MintInput{AppID: app.AppID, PurchaseID: wholesale.PurchaseID, Kind: models.RedeemCodeKindPaid, Count: 2, ExpiresAt: now.Add(time.Hour), Now: now})
+	require.NoError(t, err)
+	other := createTestPurchase(t, db, models.Purchase{AppID: "app-keep-purchases"})
+
+	require.NoError(t, service.DeleteAppCascade(app))
+
+	for name, model := range map[string]any{"purchases": &models.Purchase{}, "redeem_codes": &models.RedeemCode{}} {
 		var count int64
 		require.NoError(t, db.Model(model).Where("app_id = ?", app.AppID).Count(&count).Error, name)
 		require.Zero(t, count, name)
 	}
-}
-
-func TestAdminAppServiceDeletePathsBlockActiveTerminalRefundClaim(t *testing.T) {
-	db := setupAdminAppServiceTestDB(t)
-	service := NewAdminAppService(db)
-	now := time.Now().UTC()
-	app := &models.App{
-		AppID: "app-shop-refund-claim", UserID: "owner-shop-refund-claim",
-		Name: "Refund Claim Shop", Status: "active", LifecycleState: "active",
-	}
-	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(app).Error)
-	order := &models.Order{
-		OrderID: "order-shop-refund-claim", OrderNo: "ORDER-SHOP-REFUND-CLAIM",
-		AppID: app.AppID, Status: models.OrderStatusRefunded, Source: "shop",
-		ShopContractVersion: 1, PaymentInitStatus: "closed",
-	}
-	require.NoError(t, db.Create(order).Error)
-	claimExpiresAt := now.Add(time.Minute)
-	require.NoError(t, db.Create(&models.Refund{
-		RefundID: "refund-shop-active-claim", RefundNo: "REFUND-SHOP-ACTIVE-CLAIM",
-		OrderID: order.OrderID, OrderNo: order.OrderNo, AppID: app.AppID,
-		RefundAmount: 1, Currency: "CNY", RefundAmountMinor: 100,
-		ShopOrderKey: stringPointer(order.OrderID), Status: models.RefundStatusSuccess,
-		ClaimToken: "active-refund-claim", ClaimExpiresAt: &claimExpiresAt,
-	}).Error)
-
-	err := service.DeleteAppCascade(app)
-	var conflict *AppShopDeleteConflictError
-	require.ErrorAs(t, err, &conflict)
-	require.Equal(t, int64(1), conflict.Blockers.ActiveClaimCount)
-	var stored models.App
-	require.NoError(t, db.Where("app_id = ?", app.AppID).First(&stored).Error)
+	require.Equal(t, "app-keep-purchases", storedPurchase(t, db, other.PurchaseID).AppID, "another line's purchases stay")
 }
 
 func TestAdminAppServiceCreateAndRead(t *testing.T) {
@@ -569,8 +430,6 @@ func TestAdminAppServiceDeleteAppCascadeRemovesCloudResourcesAndCreatesCleanupTa
 	require.NoError(t, db.Create(&models.CloudStorage{ID: "storage-delete-cloud", AppID: app.AppID, UserID: app.UserID, Name: "cleanup.txt", Path: "apps/" + app.AppID + "/cleanup.txt"}).Error)
 	require.NoError(t, db.Create(&models.ShopLink{ID: "shop-delete-cloud", AppID: app.AppID, OwnerType: models.ShopLinkOwnerAdmin, OwnerID: app.UserID, Sequence: 1, RawKey: "shop-delete-cloud-raw", PublicCode: "shop-delete-cloud-public"}).Error)
 	require.NoError(t, db.Create(&models.ReachSceneText{TextID: "text-delete-cloud", AppID: app.AppID, Scene: models.PushSceneExpiryAhead, Content: "cleanup"}).Error)
-	require.NoError(t, db.Create(&models.Promotion{ChannelID: "promotion-delete-cloud", AppID: app.AppID, Name: "Delete Cloud Promotion", Type: models.PromotionTypeDiscount, UserID: app.UserID}).Error)
-	require.NoError(t, db.Create(&models.SalesRecord{RecordID: "sales-delete-cloud", AppID: app.AppID, UserID: app.UserID}).Error)
 
 	require.NoError(t, service.DeleteAppCascade(app))
 
@@ -581,8 +440,6 @@ func TestAdminAppServiceDeleteAppCascadeRemovesCloudResourcesAndCreatesCleanupTa
 		"cloud_storage":     &models.CloudStorage{},
 		"shop_links":        &models.ShopLink{},
 		"reach_scene_texts": &models.ReachSceneText{},
-		"promotions":        &models.Promotion{},
-		"sales_records":     &models.SalesRecord{},
 	} {
 		var count int64
 		require.NoError(t, db.Model(model).Where("app_id = ?", app.AppID).Count(&count).Error, name)
@@ -623,24 +480,16 @@ func TestAdminAppServiceDeleteAppCascadeRemovesLinkedRecords(t *testing.T) {
 	now := time.Now()
 	app := &models.App{AppID: "app-force-delete", UserID: "admin-force-delete", Name: "Force Delete", Status: "active"}
 	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(app).Error)
-	require.NoError(t, db.Create(&models.Order{OrderID: "force-order", AppID: app.AppID, OrderNo: "FORCE-ORDER", UserID: "force-user", Username: "force", Status: models.OrderStatusPaid}).Error)
+	purchase := createTestPurchase(t, db, models.Purchase{AppID: app.AppID, Channel: models.PurchaseChannelStore, AmountMinor: 1000, Status: models.PurchaseStatusPaid})
 	sessionStore := useSessionStore(t)
 	seedTerminalSessions(t, sessionStore, models.Session{SessionID: "force-session", AppID: app.AppID, UserID: "force-user", LastHeartbeatAt: now, Status: models.SessionStatusOnline})
 	require.NoError(t, db.Create(&models.PushMessage{MsgID: "force-message", AppID: app.AppID, EndUserID: "force-user", Priority: models.PushPriorityMandatory, Content: "Notice"}).Error)
-	require.NoError(t, db.Create(&models.Product{ProductID: "force-product", AppID: app.AppID, Name: "Product", Type: models.ProductTypeTime, Price: 10, Status: models.ProductStatusActive}).Error)
-	require.NoError(t, db.Create(&models.Refund{RefundID: "force-refund", AppID: app.AppID, OrderID: "force-order", OrderNo: "FORCE-ORDER", RefundNo: "FORCE-REFUND", RefundAmount: 10, Status: models.RefundStatusPending}).Error)
-	require.NoError(t, db.Create(&models.OrderFulfillmentReconciliationCase{CaseID: "force-fulfillment-case", OrderID: "force-order", OrderNo: "FORCE-ORDER", AppID: app.AppID, OriginalStatus: models.OrderFulfillmentStatusPending, Reason: "review"}).Error)
-	require.NoError(t, db.Create(&models.OrderPaidTimeReconciliationCase{CaseID: "force-paid-time-case", OrderID: "force-order", OrderNo: "FORCE-ORDER", AppID: app.AppID, OriginalPaidAt: "legacy", Reason: "review"}).Error)
-	require.NoError(t, db.Create(&models.PaymentChannelReconciliationCase{CaseID: "force-channel-case", OrderID: "force-order", OrderNo: "FORCE-ORDER", AppID: app.AppID, Reason: "review"}).Error)
-	require.NoError(t, db.Create(&models.RefundReconciliationCase{CaseID: "force-refund-case", OrderID: "force-order", OrderNo: "FORCE-ORDER", AppID: app.AppID, OriginalStatus: models.OrderStatusRefunded, Reason: "review"}).Error)
-	require.NoError(t, db.Create(&models.PromotionUsage{UsageID: "force-promotion-usage", PromotionID: "force-promotion", AppID: app.AppID, OrderID: "force-order", Status: models.PromotionUsageStatusConsumed}).Error)
 	require.NoError(t, db.Create(&models.ShopAnnouncement{AppID: app.AppID, Content: "notice"}).Error)
 	require.NoError(t, db.Create(&models.SignupPolicy{AppID: app.AppID, SignupMode: models.SignupModeScan}).Error)
 	require.NoError(t, db.Create(&models.StorePolicy{AppID: app.AppID, RefundWindowHours: 24}).Error)
 	require.NoError(t, db.Create(&models.LevelPolicy{AppID: app.AppID, LevelCount: 5, Strategy: models.LevelStrategyGentle}).Error)
 	require.NoError(t, db.Create(&models.EditionBase{AppID: app.AppID, FeatCodes: "export"}).Error)
 	require.NoError(t, db.Create(&models.Edition{EditionID: "force-edition", AppID: app.AppID, Rank: 1, Code: "pro", Name: "Pro", Kind: models.EditionKindSale}).Error)
-	require.NoError(t, db.Create(&models.SupplyOrder{AppID: app.AppID, UserID: app.UserID, AgentID: "force-agent", AgentName: "Agent", ProductID: "force-product", ProductName: "Product", ProductType: models.ProductTypeTime, Quantity: 1, Status: models.SupplyOrderStatusPending}).Error)
 	require.NoError(t, db.Create(&models.OperationLog{LogID: "force-operation-log", AppID: app.AppID, UserID: app.UserID, Module: "app", Action: "delete", Success: true}).Error)
 	require.NoError(t, db.Create(&models.CloudFunction{ID: "force-function", AppID: app.AppID, UserID: app.UserID, Name: "cleanup", Status: models.CloudFunctionStatusActive}).Error)
 	require.NoError(t, db.Create(&models.PushSend{SendID: "force-send", AppID: app.AppID, SenderAccountID: app.UserID, Priority: models.PushPriorityMandatory, Content: "cleanup"}).Error)
@@ -650,7 +499,7 @@ func TestAdminAppServiceDeleteAppCascadeRemovesLinkedRecords(t *testing.T) {
 	require.NoError(t, err)
 	_, err = NewEnforcementService(db).Hold(app.AppID, identity.EndUser.EndUserID, now)
 	require.NoError(t, err)
-	_, err = mintRedeemCodesInTx(db, MintInput{AppID: app.AppID, PurchaseID: "force-order", Kind: models.RedeemCodeKindPaid, Count: 1, ExpiresAt: now.Add(time.Hour), Now: now})
+	_, err = mintRedeemCodesInTx(db, MintInput{AppID: app.AppID, PurchaseID: purchase.PurchaseID, Kind: models.RedeemCodeKindPaid, Count: 1, ExpiresAt: now.Add(time.Hour), Now: now})
 	require.NoError(t, err)
 	spender := identity.EndUser.EndUserID
 	require.NoError(t, db.Create(&models.CoinSpend{SpendID: "force-spend", EndUserID: &spender, AppID: app.AppID, OpID: "op-1", Amount: 1, CreatedAt: now}).Error)
@@ -664,39 +513,31 @@ func TestAdminAppServiceDeleteAppCascadeRemovesLinkedRecords(t *testing.T) {
 	require.Empty(t, sessionStore.List(termsession.Match{AppIDs: []string{app.AppID}}, now), "the line's sessions go with it")
 
 	for name, model := range map[string]any{
-		"apps":                                   &models.App{},
-		"end_users":                              &models.EndUser{},
-		"credentials":                            &models.Credential{},
-		"entitlements":                           &models.Entitlement{},
-		"enforcement_records":                    &models.EnforcementRecord{},
-		"risk_signals":                           &models.RiskSignal{},
-		"organizations":                          &models.Organization{},
-		"seat_grants":                            &models.SeatGrant{},
-		"seat_logs":                              &models.SeatLog{},
-		"redeem_codes":                           &models.RedeemCode{},
-		"coin_spends":                            &models.CoinSpend{},
-		"orders":                                 &models.Order{},
-		"cloud_functions":                        &models.CloudFunction{},
-		"push_sends":                             &models.PushSend{},
-		"cloud_storage":                          &models.CloudStorage{},
-		"shop_links":                             &models.ShopLink{},
-		"push_messages":                          &models.PushMessage{},
-		"products":                               &models.Product{},
-		"refunds":                                &models.Refund{},
-		"order_fulfillment_reconciliation_cases": &models.OrderFulfillmentReconciliationCase{},
-		"order_paid_time_reconciliation_cases":   &models.OrderPaidTimeReconciliationCase{},
-		"payment_channel_reconciliation_cases":   &models.PaymentChannelReconciliationCase{},
-		"refund_reconciliation_cases":            &models.RefundReconciliationCase{},
-		"promotion_usages":                       &models.PromotionUsage{},
-		"shop_announcements":                     &models.ShopAnnouncement{},
-		"signup_policies":                        &models.SignupPolicy{},
-		"store_policies":                         &models.StorePolicy{},
-		"level_policies":                         &models.LevelPolicy{},
-		"edition_bases":                          &models.EditionBase{},
-		"editions":                               &models.Edition{},
-		"supply_orders":                          &models.SupplyOrder{},
-		"operation_logs":                         &models.OperationLog{},
-		"versions":                               &models.Version{},
+		"apps":                &models.App{},
+		"end_users":           &models.EndUser{},
+		"credentials":         &models.Credential{},
+		"entitlements":        &models.Entitlement{},
+		"enforcement_records": &models.EnforcementRecord{},
+		"risk_signals":        &models.RiskSignal{},
+		"organizations":       &models.Organization{},
+		"seat_grants":         &models.SeatGrant{},
+		"seat_logs":           &models.SeatLog{},
+		"redeem_codes":        &models.RedeemCode{},
+		"coin_spends":         &models.CoinSpend{},
+		"purchases":           &models.Purchase{},
+		"cloud_functions":     &models.CloudFunction{},
+		"push_sends":          &models.PushSend{},
+		"cloud_storage":       &models.CloudStorage{},
+		"shop_links":          &models.ShopLink{},
+		"push_messages":       &models.PushMessage{},
+		"shop_announcements":  &models.ShopAnnouncement{},
+		"signup_policies":     &models.SignupPolicy{},
+		"store_policies":      &models.StorePolicy{},
+		"level_policies":      &models.LevelPolicy{},
+		"edition_bases":       &models.EditionBase{},
+		"editions":            &models.Edition{},
+		"operation_logs":      &models.OperationLog{},
+		"versions":            &models.Version{},
 	} {
 		var count int64
 		require.NoError(t, db.Model(model).Where("app_id = ?", app.AppID).Count(&count).Error, name)
@@ -717,18 +558,21 @@ func TestAdminAppServiceDeleteAppCascadeSkipsMissingOptionalTables(t *testing.T)
 	require.NoError(t, db.AutoMigrate(
 		&models.App{},
 		&models.AppFileCleanupTask{},
-		&models.Order{},
+		&models.Purchase{},
 	))
 	service := NewAdminAppService(db)
 	app := &models.App{AppID: "app-force-missing-tables", UserID: "admin-force", Name: "Missing Optional Tables", Status: "active"}
 	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(app).Error)
-	require.NoError(t, db.Create(&models.Order{OrderID: "missing-order", AppID: app.AppID, OrderNo: "MISSING-ORDER", UserID: "missing-user", Username: "missing", Status: models.OrderStatusPaid}).Error)
+	createTestPurchase(t, db, models.Purchase{AppID: app.AppID, Channel: models.PurchaseChannelStore, AmountMinor: 1000, Status: models.PurchaseStatusPaid})
 
 	require.NoError(t, service.DeleteAppCascade(app))
 
 	var appCount int64
 	require.NoError(t, db.Model(&models.App{}).Where("app_id = ?", app.AppID).Count(&appCount).Error)
 	require.Equal(t, int64(0), appCount)
+	var purchaseCount int64
+	require.NoError(t, db.Model(&models.Purchase{}).Where("app_id = ?", app.AppID).Count(&purchaseCount).Error)
+	require.Zero(t, purchaseCount)
 }
 
 func TestAdminAppServiceCreateOperationLog(t *testing.T) {

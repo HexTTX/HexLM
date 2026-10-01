@@ -131,10 +131,6 @@ func TestAppSchedulerLifecycleInventoryIncludesEveryDatabaseAndNetworkTask(t *te
 		"session_count",
 		"sqlite_capacity_guardrail",
 		"database_pool_guardrail",
-		"order_timeout",
-		"shop_fulfillment",
-		"shop_notification_delivery",
-		"refund_retry",
 		"reach",
 		"risk",
 		"seat_log_retention",
@@ -144,7 +140,6 @@ func TestAppSchedulerLifecycleInventoryIncludesEveryDatabaseAndNetworkTask(t *te
 		"login_log_retention",
 		"system_webhook_delivery",
 		"health_check",
-		"reconciliation",
 		"wxpay_platform_cert",
 	}, appSchedulerLifecycleNames())
 }

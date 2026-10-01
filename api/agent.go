@@ -17,7 +17,6 @@
 package api
 
 import (
-	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -119,11 +118,10 @@ func GetAgentStats(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, gin.H{
-		"total":       stats.Total,
-		"active":      stats.Active,
-		"inactive":    stats.Inactive,
-		"pending":     stats.Pending,
-		"total_sales": stats.TotalSales,
+		"total":    stats.Total,
+		"active":   stats.Active,
+		"inactive": stats.Inactive,
+		"pending":  stats.Pending,
 	})
 }
 
@@ -569,57 +567,4 @@ func UpdateAgentStatus(c *gin.Context) {
 		"状态变更: "+agent.Username+" 从 "+oldStatus+" 变更为 "+req.Status, true, "")
 
 	c.JSON(http.StatusOK, gin.H{"message": "状态更新成功"})
-}
-
-// RechargeAgent 代理商充值
-func RechargeAgent(c *gin.Context) {
-	id := c.Param("id")
-	userID, _ := getUserID(c)
-
-	agentService := serviceProvider().AdminAgent()
-	agent, err := agentService.GetAgentForUser(id, userID)
-	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": agentNotFoundMessage})
-		return
-	}
-
-	var req struct {
-		Amount float64 `json:"amount" binding:"required"`
-		Remark string  `json:"remark"`
-	}
-	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "请指定充值金额"})
-		return
-	}
-
-	// 验证充值金额必须为正数且符合账本精度
-	if req.Amount <= 0 {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "充值金额必须大于0"})
-		return
-	}
-	if !services.IsValidAdminAgentRechargeAmount(req.Amount) {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "充值金额必须为最多两位小数且不超过上限"})
-		return
-	}
-
-	rechargeResult, err := agentService.RechargeAgent(agent, userID, req.Amount, req.Remark)
-	if err != nil {
-		if errors.Is(err, services.ErrAdminAgentRechargeAmountInvalid) {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "充值金额超出余额精度或上限"})
-			return
-		}
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "充值失败"})
-		return
-	}
-
-	// 记录操作日志
-	logAgentOperation(c, userID, agent.AgentID, "recharge",
-		"充值: "+agent.Name+", 金额: "+strconv.FormatFloat(req.Amount, 'f', 2, 64), true, "")
-
-	c.JSON(http.StatusOK, gin.H{
-		"message":     "充值成功",
-		"old_balance": rechargeResult.OldBalance,
-		"amount":      req.Amount,
-		"new_balance": rechargeResult.NewBalance,
-	})
 }

@@ -38,7 +38,6 @@ func TestAdminRoutePermissionMapsKnownDomainsAndDiagnostics(t *testing.T) {
 		{http.MethodPatch, "/api/v1/lines/:sid", models.PermissionAppUpdate},
 		{http.MethodPost, "/api/v1/license/users/:id/hold", models.PermissionUserUpdate},
 		{http.MethodDelete, "/api/v1/license/users/:id", models.PermissionUserUpdate},
-		{http.MethodDelete, "/api/v1/market/orders/:id", models.PermissionOrderUpdate},
 		{http.MethodPost, "/api/v1/cloud/pushes/:id/withdraw", "cloud:push:update"},
 		{http.MethodGet, "/api/v1/cloud/scene-texts", "cloud:push:view"},
 		{http.MethodPut, "/api/v1/cloud/scene-texts/:scene", "cloud:push:update"},
@@ -57,6 +56,16 @@ func TestAdminRoutePermissionFailsClosedForUnknownRoutes(t *testing.T) {
 	require.False(t, ok)
 	_, ok = AdminRoutePermission(http.MethodTrace, "/api/v1/apps")
 	require.False(t, ok)
+	// The old commerce routes are gone with it, so their prefixes no longer map.
+	for _, route := range []struct{ method, path string }{
+		{http.MethodDelete, "/api/v1/market/orders/:id"},
+		{http.MethodGet, "/api/v1/market/products"},
+		{http.MethodGet, "/api/v1/sales/stats"},
+		{http.MethodPost, "/api/v1/promotions"},
+	} {
+		_, ok = AdminRoutePermission(route.method, route.path)
+		require.False(t, ok, "%s %s should not be mapped", route.method, route.path)
+	}
 }
 
 func TestAdminAuthorizationMiddlewareAllowsAdminAndRejectsMissingOrDeniedPermission(t *testing.T) {

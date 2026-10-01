@@ -108,7 +108,7 @@ func newHarness(t *testing.T) *harness {
 	})
 	require.NoError(t, db.AutoMigrate(
 		&models.App{}, &models.EndUser{}, &models.Credential{}, &models.OAuthBinding{}, &models.OAuthApp{}, &models.SignupPolicy{}, &models.Entitlement{}, &models.EnforcementRecord{},
-		&models.RedeemCode{}, &models.Order{}, &models.CoinSpend{}, &models.EditionBase{}, &models.Edition{},
+		&models.RedeemCode{}, &models.Purchase{}, &models.CoinSpend{}, &models.EditionBase{}, &models.Edition{},
 		&models.PushMessage{}, &models.PushSend{}, &models.Organization{}, &models.SeatGrant{}, &models.SeatLog{},
 	))
 	require.NoError(t, db.Create(&models.App{
@@ -166,12 +166,23 @@ func (h *harness) act(session *termclient.Session, plain *termv1.DailyPlain) (*t
 	return result, body
 }
 
+// mintCard mints one month card of the given kind on its own purchase: a store sale for a paid card,
+// an issue for a trial card.
 func (h *harness) mintCard(kind string) string {
 	h.t.Helper()
-	orderID := "order-" + h.now.Format("150405.000000000")
-	require.NoError(h.t, h.db.Create(&models.Order{OrderID: orderID, AppID: lineID, OrderNo: orderID, TimeValue: 30 * 24 * 60, Status: "paid"}).Error)
-	minted, err := services.NewOrderRedeemCodeService(h.db).Mint(services.MintInput{
-		AppID: lineID, PurchaseID: orderID, Kind: kind, Count: 1, ExpiresAt: h.now.Add(24 * time.Hour), Now: h.now,
+	channel := models.PurchaseChannelStore
+	if kind == models.RedeemCodeKindTrial {
+		channel = models.PurchaseChannelIssue
+	}
+	fulfilledAt := h.now
+	purchase := models.Purchase{
+		AppID: lineID, Channel: channel, ItemType: models.ItemTypeTime, ItemCode: models.TimeTierMonth, Quantity: 1,
+		Status: models.PurchaseStatusFulfilled, FulfilledAt: &fulfilledAt,
+	}
+	services.PreparePurchase(&purchase, h.now)
+	require.NoError(h.t, h.db.Create(&purchase).Error)
+	minted, err := services.NewPurchaseRedeemCodeService(h.db).Mint(services.MintInput{
+		AppID: lineID, PurchaseID: purchase.PurchaseID, Kind: kind, Count: 1, ExpiresAt: h.now.Add(24 * time.Hour), Now: h.now,
 	})
 	require.NoError(h.t, err)
 	h.now = h.now.Add(time.Microsecond)

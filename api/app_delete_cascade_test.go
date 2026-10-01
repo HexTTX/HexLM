@@ -85,25 +85,16 @@ func setupAppForceDeleteTestEnv(t *testing.T) *appForceDeleteTestEnv {
 		&models.ShopLink{},
 		&models.Version{},
 		&models.Session{},
-		&models.Product{},
-		&models.Order{},
-		&models.ShopOrderAccess{},
-		&models.ShopOrderSession{},
-		&models.ShopPaymentReceipt{},
-		&models.OrderFulfillment{},
-		&models.ShopNotificationDelivery{},
+		&models.Purchase{},
+		&models.RedeemCode{},
 		&models.CloudFunction{},
 		&models.PushMessage{},
 		&models.PushSend{},
 		&models.ReachSceneText{},
 		&models.CloudStorage{},
 		&models.AppFileCleanupTask{},
-		&models.SupplyOrder{},
-		&models.Refund{},
 		&models.LoginLog{},
 		&models.ScriptErrorLog{},
-		&models.BalanceLog{},
-		&models.OrderAuditLog{},
 		&models.OperationLog{},
 	))
 	core.DB = db
@@ -117,7 +108,12 @@ func setupAppForceDeleteTestEnv(t *testing.T) *appForceDeleteTestEnv {
 		Status: "active",
 	}
 	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(app).Error)
-	require.NoError(t, db.Create(&models.Order{OrderID: "force-order", AppID: app.AppID, OrderNo: "FORCE-ORDER", UserID: "force-user", Username: "force", Status: models.OrderStatusPaid}).Error)
+	purchase := seedPurchase(t, db, models.Purchase{AppID: app.AppID, Channel: models.PurchaseChannelStore, AmountMinor: 3000})
+	now := time.Now()
+	require.NoError(t, db.Create(&models.RedeemCode{
+		RedeemCodeID: "force-card", PurchaseID: purchase.PurchaseID, AppID: app.AppID, CodeHash: "force-card-hash",
+		Kind: models.RedeemCodeKindPaid, CreatedAt: now, ExpiresAt: now.Add(time.Hour),
+	}).Error)
 
 	return &appForceDeleteTestEnv{app: app, db: db, storageRoot: storageRoot}
 }
@@ -147,7 +143,7 @@ func invokeDeleteAppRequest(t *testing.T, appID string, force bool, body any) *h
 	return w
 }
 
-func TestDeleteAppCascadesLinkedRecordsWhenBlockersExist(t *testing.T) {
+func TestDeleteAppCascadesItsPurchasesAndCards(t *testing.T) {
 	env := setupAppForceDeleteTestEnv(t)
 
 	resp := invokeDeleteAppRequest(t, "app-force-delete", false, nil)
@@ -158,8 +154,9 @@ func TestDeleteAppCascadesLinkedRecordsWhenBlockersExist(t *testing.T) {
 	require.Equal(t, "已删除", body["message"])
 
 	for name, model := range map[string]any{
-		"apps":   &models.App{},
-		"orders": &models.Order{},
+		"apps":         &models.App{},
+		"purchases":    &models.Purchase{},
+		"redeem_codes": &models.RedeemCode{},
 	} {
 		var count int64
 		require.NoError(t, env.db.Model(model).Where("app_id = ?", env.app.AppID).Count(&count).Error, name)
@@ -167,32 +164,27 @@ func TestDeleteAppCascadesLinkedRecordsWhenBlockersExist(t *testing.T) {
 	}
 }
 
-func TestDeleteAppReturnsConflictForUnsettledShopOrderWithForceFlag(t *testing.T) {
+func TestDeleteAppReturnsConflictWhileAnotherDeletionHoldsTheClaimWithForceFlag(t *testing.T) {
 	for _, force := range []bool{false, true} {
 		t.Run(fmt.Sprintf("force=%t", force), func(t *testing.T) {
 			env := setupAppForceDeleteTestEnv(t)
-			shopOrder := &models.Order{
-				OrderID: "force-shop-order", OrderNo: "FORCE-SHOP-ORDER",
-				AppID: env.app.AppID, Status: models.OrderStatusPending,
-				Source: "shop", ShopContractVersion: 1, PaymentInitStatus: "ready",
-			}
-			require.NoError(t, env.db.Create(shopOrder).Error)
+			claimedAt := time.Now().UTC()
+			expiresAt := claimedAt.Add(time.Hour)
+			require.NoError(t, env.db.Model(&models.App{}).Where("app_id = ?", env.app.AppID).Updates(map[string]any{
+				"lifecycle_claim_token": "claim-held", "lifecycle_claimed_at": claimedAt, "lifecycle_claim_expires_at": expiresAt,
+			}).Error)
 
 			response := invokeDeleteAppRequest(t, env.app.AppID, force, nil)
 			require.Equal(t, http.StatusConflict, response.Code)
-			var body struct {
-				Error    string                              `json:"error"`
-				Blockers services.AdminAppShopDeleteBlockers `json:"blockers"`
-			}
-			require.NoError(t, json.Unmarshal(response.Body.Bytes(), &body))
-			require.NotEmpty(t, body.Error)
-			require.Equal(t, int64(1), body.Blockers.OrderCount)
+			body := decodeJSONBody(t, response)
+			require.NotEmpty(t, body["error"])
+			require.Equal(t, map[string]any{"active_claim_count": float64(1)}, body["blockers"])
 
-			var appCount, orderCount int64
+			var appCount, purchaseCount int64
 			require.NoError(t, env.db.Model(&models.App{}).Where("app_id = ?", env.app.AppID).Count(&appCount).Error)
-			require.NoError(t, env.db.Model(&models.Order{}).Where("order_id = ?", shopOrder.OrderID).Count(&orderCount).Error)
+			require.NoError(t, env.db.Model(&models.Purchase{}).Where("app_id = ?", env.app.AppID).Count(&purchaseCount).Error)
 			require.Equal(t, int64(1), appCount)
-			require.Equal(t, int64(1), orderCount)
+			require.Equal(t, int64(1), purchaseCount)
 		})
 	}
 }

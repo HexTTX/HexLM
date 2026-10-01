@@ -49,7 +49,8 @@ describe('resource lifecycle boundary', () => {
     const routerSource = readFileSync(join(srcRoot, 'router/index.ts'), 'utf8');
 
     expect(routerSource).not.toMatch(/import\s+\w+\s+from\s+['"]@\/layout\//);
-    expect(routerSource).not.toMatch(/import\s+\w+\s+from\s+['"]@\/views\/(?:Login|Install|NotFound|Shop|ShopResult)\.vue['"]/);
+    expect(routerSource).not.toMatch(/import\s+\w+\s+from\s+['"]@\/views\/(?:Login|Install|NotFound)\.vue['"]/);
+    expect(routerSource).not.toMatch(/import\s+\w+\s+from\s+['"]@\/components\/PausedPage\.vue['"]/);
     expect(routerSource).toContain("component: () => import('@/layout/MainLayout.vue')");
   });
 

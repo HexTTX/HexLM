@@ -211,7 +211,7 @@ func strictJSONFieldNameAndOptions(field reflect.StructField) (string, bool) {
 
 // rejectNullPointerFields keeps partial-update DTOs from treating an explicit
 // null as an omitted business field. Fields that allow null use a custom
-// non-pointer wrapper, such as optionalNullableDateString.
+// non-pointer wrapper.
 func rejectNullPointerFields(rawFields map[string]json.RawMessage, target any) error {
 	targetType := reflect.TypeOf(target)
 	if targetType == nil {

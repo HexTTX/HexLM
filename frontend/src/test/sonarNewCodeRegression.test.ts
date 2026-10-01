@@ -38,14 +38,6 @@ describe('SonarQube new-code regressions', () => {
     expect(appearanceControls).toMatch(/<Select\s+:model-value="preferences\.fontFamily"\s+data-testid="appearance-font-select"\s+aria-label="字体设置"/)
   })
 
-  it('marks every desktop sales table header as a column header', () => {
-    const source = readSource('src/views/audit/SalesFlow.vue')
-    const headers = Array.from(source.matchAll(/<th\b[^>]*>/g))
-
-    expect(headers).toHaveLength(15)
-    expect(headers.every(([header]) => header.includes('scope="col"'))).toBe(true)
-  })
-
   it('uses explicit viewport branches and observable route synchronization', () => {
     const viewportHelper = readSource('src/test/listViewport.ts')
     const routeSpec = readSource('e2e/admin-route-transition.spec.ts')

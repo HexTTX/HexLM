@@ -57,9 +57,7 @@ func SetEmbeddedFrontendFS(fsys fs.FS) {
 // registerPublicRoutes 注册剩余的公开路由
 //
 // 包含：
-//   - 文档接口（/api/docs/*）
-//   - 支付回调（由 api.RegisterPaymentCallbackRoutes 注册）
-//   - 销售页面（由 api.RegisterShopRoutes 注册）
+//   - 终端协议入口、第三方登录回调、文档接口与商城公告图片（由 publicapi.RegisterRoutes 注册）
 //   - 健康检查（/ping、/health、/ready）
 //   - 静态资源 + SPA 兜底（/assets、/favicon.ico、/downloads、NoRoute）
 func registerPublicRoutes(r *gin.Engine) {

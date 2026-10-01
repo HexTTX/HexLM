@@ -360,6 +360,17 @@ describe('AgentLayout', () => {
     expect(source).toContain(':key="routeRecord.meta?.preserveQueryState ? routeRecord.path : routeRecord.fullPath"')
   })
 
+  it('drops the app selector and the control row on a paused page', async () => {
+    routerMocks.route.path = '/agent-portal/supply'
+    routerMocks.route.meta = { title: '供货订单', paused: true }
+    const wrapper = await mountAgentLayout()
+
+    expect(wrapper.find('[data-app-filter-row]').exists()).toBe(false)
+    expect(wrapper.get('#page-header-actions').element.parentElement?.classList).toContain('hidden')
+    expect(wrapper.text()).toContain('商品目录')
+    expect(wrapper.text()).toContain('供货订单')
+  })
+
   it('navigates through agent sidebar parent items and child tabs', async () => {
     const wrapper = await mountAgentLayout()
 

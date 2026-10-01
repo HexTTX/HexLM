@@ -16,7 +16,7 @@ import (
 
 func setupTrialCardTestDB(t *testing.T, db *gorm.DB, trialCap int) *TrialCardService {
 	t.Helper()
-	require.NoError(t, db.AutoMigrate(&models.App{}, &models.Order{}, &models.OrderAuditLog{}))
+	require.NoError(t, db.AutoMigrate(&models.App{}, &models.Purchase{}))
 	require.NoError(t, db.Create(&models.App{AppID: "line-1", UserID: "owner-1", Name: "Line"}).Error)
 	require.NoError(t, db.Create(&models.App{AppID: "coin-line", UserID: "owner-1", Name: "Coin line", BillingMode: models.BillingModePoints}).Error)
 	previous := config.ConfigData
@@ -27,31 +27,45 @@ func setupTrialCardTestDB(t *testing.T, db *gorm.DB, trialCap int) *TrialCardSer
 	return NewTrialCardService(db)
 }
 
-func TestIssueTrialCardsBatchesThemUnderAZeroAmountOrder(t *testing.T) {
+func TestIssueTrialCardsBatchesThemUnderAZeroAmountPurchase(t *testing.T) {
 	db := setupIdentityServiceTestDB(t)
 	service := setupTrialCardTestDB(t, db, 10)
 
 	issue, err := service.Issue(IssueTrialCardsInput{
-		AppID: "line-1", ItemCode: "Mont", Count: 3, Remark: "compensation for the outage",
-		OperatorID: "owner-1", OperatorName: "Owner", OperatorType: "admin", Now: identityTestNow,
+		AppID: "line-1", ItemCode: " Mont ", Count: 3, Remark: "compensation for the outage",
+		OperatorID: "owner-1", Now: identityTestNow,
 	})
 	require.NoError(t, err)
 	require.Len(t, issue.Cards, 3)
 
-	order := issue.Order
-	require.Equal(t, models.OrderSourceTrialIssue, order.Source)
-	require.Equal(t, models.OrderStatusDelivered, order.Status)
-	require.Zero(t, order.TotalAmount)
-	require.EqualValues(t, 3, order.Quantity)
-	require.Nil(t, order.PaidAt, "a trial issue never goes through payment")
-	require.Nil(t, order.AgentID)
-	require.Equal(t, "compensation for the outage", order.Remark)
-	grant, err := NewOrderGrantResolver(db).GrantFor(context.Background(), order.OrderID)
+	var purchase models.Purchase
+	require.NoError(t, db.Where("purchase_id = ?", issue.Purchase.PurchaseID).Take(&purchase).Error)
+	require.Regexp(t, `^pu[1-9A-HJ-NP-Za-km-z]{16}$`, purchase.PurchaseID)
+	require.Equal(t, kit.DisplayCodeOf(purchase.PurchaseID), purchase.DisplayCode)
+	require.Equal(t, "line-1", purchase.AppID)
+	require.Equal(t, models.PurchaseChannelIssue, purchase.Channel)
+	require.Equal(t, models.ItemTypeTime, purchase.ItemType)
+	require.Equal(t, models.TimeTierMonth, purchase.ItemCode, "the item code is stored trimmed")
+	require.EqualValues(t, 3, purchase.Quantity)
+	require.Zero(t, purchase.AmountMinor)
+	require.Equal(t, models.CurrencyCNY, purchase.Currency)
+	require.Empty(t, purchase.PayChannel, "a trial issue never goes through payment")
+	require.Nil(t, purchase.PlatformTxnID)
+	require.Equal(t, models.PurchaseStatusFulfilled, purchase.Status)
+	require.NotNil(t, purchase.FulfilledAt)
+	require.True(t, identityTestNow.Equal(*purchase.FulfilledAt))
+	require.True(t, identityTestNow.Equal(purchase.PurchasedAt))
+	require.Equal(t, "compensation for the outage", purchase.Note)
+	require.Equal(t, "owner-1", purchase.CreatedBy)
+	require.Nil(t, purchase.SoldByAgentID)
+	require.Nil(t, purchase.BuyerAgentID)
+	require.Equal(t, purchase.PurchaseID, issue.Purchase.PurchaseID)
+	grant, err := NewPurchaseGrantResolver(db).GrantFor(context.Background(), purchase.PurchaseID)
 	require.NoError(t, err)
 	require.Equal(t, monthGrant, grant)
 
 	var cards []models.RedeemCode
-	require.NoError(t, db.Where("purchase_id = ?", order.OrderID).Find(&cards).Error)
+	require.NoError(t, db.Where("purchase_id = ?", purchase.PurchaseID).Find(&cards).Error)
 	require.Len(t, cards, 3)
 	for _, card := range cards {
 		require.Equal(t, models.RedeemCodeKindTrial, card.Kind)
@@ -64,17 +78,12 @@ func TestIssueTrialCardsBatchesThemUnderAZeroAmountOrder(t *testing.T) {
 		require.NoError(t, db.Model(&models.RedeemCode{}).Where("code_hash = ?", hash).Count(&count).Error)
 		require.EqualValues(t, 1, count)
 	}
-
-	var audit models.OrderAuditLog
-	require.NoError(t, db.Where("order_id = ?", order.OrderID).Take(&audit).Error)
-	require.Equal(t, "owner-1", audit.OperatorID)
-	require.Contains(t, audit.Detail, "3")
 }
 
 func TestIssueTrialCardsKeepsWhatEachItemCodeGrants(t *testing.T) {
 	db := setupIdentityServiceTestDB(t)
 	service := setupTrialCardTestDB(t, db, 10)
-	resolver := NewOrderGrantResolver(db)
+	resolver := NewPurchaseGrantResolver(db)
 	for code, want := range map[string]Grant{
 		"Days":         {Kind: GrantTime, Tier: models.TimeTierDays, Seconds: day},
 		"Time-Cstm:90": {Kind: GrantTime, Tier: models.TimeTierCustom, Seconds: 90 * 60},
@@ -84,10 +93,21 @@ func TestIssueTrialCardsKeepsWhatEachItemCodeGrants(t *testing.T) {
 		if want.Kind == GrantCoin {
 			line = "coin-line"
 		}
-		issue, err := service.Issue(IssueTrialCardsInput{AppID: line, ItemCode: code, Count: 1, AgentID: "agent-7", Now: identityTestNow})
+		issue, err := service.Issue(IssueTrialCardsInput{AppID: line, ItemCode: code, Count: 1, AgentID: "agent-7", OperatorID: "agent-user-7", Now: identityTestNow})
 		require.NoError(t, err, code)
-		require.Equal(t, "agent-7", *issue.Order.AgentID, "an agent's issue is credited to them")
-		grant, err := resolver.GrantFor(context.Background(), issue.Order.OrderID)
+		var purchase models.Purchase
+		require.NoError(t, db.Where("purchase_id = ?", issue.Purchase.PurchaseID).Take(&purchase).Error, code)
+		require.NotNil(t, purchase.SoldByAgentID, code)
+		require.Equal(t, "agent-7", *purchase.SoldByAgentID, "an agent's issue is credited to them")
+		require.Nil(t, purchase.BuyerAgentID, code)
+		require.Equal(t, "agent-user-7", purchase.CreatedBy, code)
+		require.Equal(t, code, purchase.ItemCode)
+		wantType := models.ItemTypeTime
+		if want.Kind == GrantCoin {
+			wantType = models.ItemTypeCoin
+		}
+		require.Equal(t, wantType, purchase.ItemType, code)
+		grant, err := resolver.GrantFor(context.Background(), purchase.PurchaseID)
 		require.NoError(t, err, code)
 		require.Equal(t, want, grant, code)
 	}
@@ -104,12 +124,12 @@ func TestIssueTrialCardsStaysUnderTheCap(t *testing.T) {
 	require.NoError(t, err)
 	_, err = issue(3)
 	require.ErrorIs(t, err, ErrTrialCapReached)
-	var orders int64
-	require.NoError(t, db.Model(&models.Order{}).Count(&orders).Error)
-	require.EqualValues(t, 1, orders, "a refused issue leaves no order behind")
+	var purchases int64
+	require.NoError(t, db.Model(&models.Purchase{}).Count(&purchases).Error)
+	require.EqualValues(t, 1, purchases, "a refused issue leaves no purchase behind")
 
 	// Revoked cards are no longer out there, so they free their place.
-	_, err = NewOrderRedeemCodeService(db).RevokeByCode("line-1", first.Cards[0].Code, identityTestNow)
+	_, err = NewPurchaseRedeemCodeService(db).RevokeByCode("line-1", first.Cards[0].Code, identityTestNow)
 	require.NoError(t, err)
 	_, err = issue(3)
 	require.NoError(t, err)
@@ -158,10 +178,10 @@ func TestIssueTrialCardsRejectsBadRequests(t *testing.T) {
 			require.ErrorIs(t, err, ErrTrialGrantMismatch)
 		}
 	}
-	var orders, cards int64
-	require.NoError(t, db.Model(&models.Order{}).Count(&orders).Error)
+	var purchases, cards int64
+	require.NoError(t, db.Model(&models.Purchase{}).Count(&purchases).Error)
 	require.NoError(t, db.Model(&models.RedeemCode{}).Count(&cards).Error)
-	require.Zero(t, orders)
+	require.Zero(t, purchases)
 	require.Zero(t, cards)
 }
 

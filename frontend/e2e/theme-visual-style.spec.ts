@@ -129,94 +129,6 @@ test('matches the sidebar divider color to the admin header border', async ({ pa
   expect(colors.dividerBottom).toBe(colors.headerBottom)
 })
 
-test('keeps simple light shop copy readable at 320px', async ({ page }) => {
-  await page.setViewportSize({ width: 320, height: 720 })
-  await page.addInitScript(() => {
-    localStorage.setItem('vueuse-color-scheme', 'light')
-    localStorage.setItem('hexlm-appearance:admin-shop', JSON.stringify({ visualStyle: 'simple' }))
-  })
-  await mockInstalledApi(page)
-
-  await page.goto('/shop/example', { waitUntil: 'domcontentloaded' })
-  await expect(page.getByTestId('shop-page')).toBeVisible()
-  await expect(page.getByText('暂无可购买的商品')).toBeVisible()
-
-  const contrast = await page.evaluate(() => {
-    const root = document.querySelector<HTMLElement>('[data-testid="shop-page"]')
-    const copy = Array.from(root?.querySelectorAll('p') ?? [])
-      .find(element => element.textContent?.includes('暂无可购买的商品'))
-    if (!root || !copy) {
-      throw new Error('shop empty-state copy is unavailable')
-    }
-
-    const parseColor = (value: string): [number, number, number, number] => {
-      const channels = value.match(/[\d.]+/g)?.map(Number) ?? []
-      return [channels[0] ?? 0, channels[1] ?? 0, channels[2] ?? 0, channels[3] ?? 1]
-    }
-    const [backgroundRed, backgroundGreen, backgroundBlue] = parseColor(getComputedStyle(root).backgroundColor)
-    const [red, green, blue, alpha] = parseColor(getComputedStyle(copy).color)
-    const composed = [
-      red * alpha + backgroundRed * (1 - alpha),
-      green * alpha + backgroundGreen * (1 - alpha),
-      blue * alpha + backgroundBlue * (1 - alpha),
-    ]
-    const luminance = (channels: number[]) => channels
-      .map(channel => channel / 255)
-      .map(channel => (channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4))
-      .reduce((total, channel, index) => total + channel * [0.2126, 0.7152, 0.0722][index]!, 0)
-    const first = luminance(composed)
-    const second = luminance([backgroundRed, backgroundGreen, backgroundBlue])
-
-    return (Math.max(first, second) + 0.05) / (Math.min(first, second) + 0.05)
-  })
-
-  expect(contrast).toBeGreaterThanOrEqual(4.5)
-})
-
-test('keeps simple light shop result copy readable at 320px', async ({ page }) => {
-  await page.setViewportSize({ width: 320, height: 720 })
-  await page.addInitScript(() => {
-    localStorage.setItem('vueuse-color-scheme', 'light')
-    localStorage.setItem('hexlm-appearance:admin-shop', JSON.stringify({ visualStyle: 'simple' }))
-  })
-  await mockInstalledApi(page)
-
-  await page.goto('/shop/result?status=success', { waitUntil: 'domcontentloaded' })
-  await expect(page.getByTestId('shop-result-page')).toBeVisible()
-  await expect(page.getByText('您的订单已支付成功，商品已自动发放')).toBeVisible()
-
-  const contrast = await page.evaluate(() => {
-    const root = document.querySelector<HTMLElement>('[data-testid="shop-result-page"]')
-    const copy = Array.from(root?.querySelectorAll('p') ?? [])
-      .find(element => element.textContent?.includes('您的订单已支付成功'))
-    if (!root || !copy) {
-      throw new Error('shop result success copy is unavailable')
-    }
-
-    const parseColor = (value: string): [number, number, number, number] => {
-      const channels = value.match(/[\d.]+/g)?.map(Number) ?? []
-      return [channels[0] ?? 0, channels[1] ?? 0, channels[2] ?? 0, channels[3] ?? 1]
-    }
-    const [backgroundRed, backgroundGreen, backgroundBlue] = parseColor(getComputedStyle(root).backgroundColor)
-    const [red, green, blue, alpha] = parseColor(getComputedStyle(copy).color)
-    const composed = [
-      red * alpha + backgroundRed * (1 - alpha),
-      green * alpha + backgroundGreen * (1 - alpha),
-      blue * alpha + backgroundBlue * (1 - alpha),
-    ]
-    const luminance = (channels: number[]) => channels
-      .map(channel => channel / 255)
-      .map(channel => (channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4))
-      .reduce((total, channel, index) => total + channel * [0.2126, 0.7152, 0.0722][index]!, 0)
-    const first = luminance(composed)
-    const second = luminance([backgroundRed, backgroundGreen, backgroundBlue])
-
-    return (Math.max(first, second) + 0.05) / (Math.min(first, second) + 0.05)
-  })
-
-  expect(contrast).toBeGreaterThanOrEqual(4.5)
-})
-
 test('stores visual style for the selected target without changing the other surface', async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.setItem('hexlm-appearance:admin', JSON.stringify({ visualStyle: 'dynamic' }))
@@ -374,22 +286,6 @@ test('aligns the active visual-style indicator center with target buttons at 575
 
   expect(simpleOffset).toBeLessThanOrEqual(0.5)
   expect(dynamicOffset).toBeLessThanOrEqual(0.5)
-})
-
-test('restores simple visual style on shop navigation and refresh', async ({ page }) => {
-  await page.addInitScript(() => {
-    localStorage.setItem('hexlm-appearance:admin-shop', JSON.stringify({ visualStyle: 'simple' }))
-  })
-  await mockInstalledApi(page)
-
-  await page.goto('/shop/example', { waitUntil: 'domcontentloaded' })
-  await expect(page.getByTestId('shop-page')).toBeVisible()
-  await expect(page.locator('html')).toHaveAttribute('data-appearance-style', 'simple')
-  await expect.poll(() => page.locator('.shop-visual-backdrop').evaluate(element => getComputedStyle(element).opacity)).toBe('0')
-  await expect.poll(() => page.locator('.shop-visual-decorations').evaluate(element => getComputedStyle(element).opacity)).toBe('0')
-
-  await page.reload({ waitUntil: 'domcontentloaded' })
-  await expect(page.locator('html')).toHaveAttribute('data-appearance-style', 'simple')
 })
 
 test('applies simple visual style to welcome and login entries', async ({ page }) => {

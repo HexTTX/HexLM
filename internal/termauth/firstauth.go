@@ -320,7 +320,7 @@ func (a *attempt) oneCard(identity *termv1.OneCardIdentity) termserver.Outcome {
 	defer release()
 
 	identities := services.NewIdentityService(a.f.opts.DB).WithContext(a.ctx)
-	cards := services.NewOrderRedeemCodeService(a.f.opts.DB).WithContext(a.ctx)
+	cards := services.NewPurchaseRedeemCodeService(a.f.opts.DB).WithContext(a.ctx)
 	found, err := identities.FindByCardCode(a.app.AppID, number)
 	var card *models.RedeemCode
 	switch {

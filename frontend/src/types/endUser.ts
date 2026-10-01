@@ -122,8 +122,9 @@ export interface EndUserRedemption {
     kind: 'paid' | 'trial';
     redeemed_at: string | null;
     order_no: string;
-    product_name: string;
-    source: string;
+    item_type: string;
+    item_code: string;
+    source: string;  // shop, wholesale, trial_issue or direct
 }
 
 export interface EndUserEnforcement {

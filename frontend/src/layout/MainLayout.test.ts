@@ -345,6 +345,19 @@ describe('MainLayout', () => {
     expect(mobileControls?.classList).not.toContain('max-sm:hidden')
   })
 
+  it('drops the app selector and the empty phone control row on a paused page', async () => {
+    routerMocks.route.path = '/market/orders'
+    routerMocks.route.meta = { title: '交易订单', paused: true }
+
+    const wrapper = await mountMainLayout()
+    const controls = wrapper.get('#page-header-actions').element.parentElement
+
+    expect(wrapper.find('[data-app-filter-row]').exists()).toBe(false)
+    expect(controls?.classList).toContain('max-sm:hidden')
+    expect(wrapper.text()).toContain('商品定价')
+    expect(wrapper.text()).toContain('交易订单')
+  })
+
   it('hides the empty mobile operation-log page action row to keep the lower spacing aligned', async () => {
     routerMocks.route.path = '/audit/logs'
     routerMocks.route.meta = { title: '操作日志' }

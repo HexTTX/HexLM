@@ -101,8 +101,6 @@ const summaryRows = computed(() => {
     return [
         { label: '每张给', value: cardBatchGrantText(value) },
         { label: '卡的种类', value: value.kind === 'trial' ? '试用卡' : '付费卡' },
-        // A trial batch has no product; its order name only repeats the grant as an internal code.
-        ...(value.source === 'trial_issue' ? [] : [{ label: '商品', value: value.product_name || '—' }]),
         { label: '兑换期限', value: value.expires_at ? formatDateTime(value.expires_at) : '—' },
         { label: '经手人', value: handler },
         { label: '创建时间', value: formatDateTime(value.created_at) },

@@ -40,12 +40,14 @@ func setupAgentPortalUserAPITest(t *testing.T) *agentPortalUserEnv {
 	require.NoError(t, db.Create(&env.agent).Error)
 
 	agentID, rivalID := env.agent.AgentID, "rival-agent"
-	require.NoError(t, db.Create(&[]models.Order{
-		{OrderID: "agent-trial", OrderNo: "AGENT-TRIAL", AppID: "end-user-line", Source: models.OrderSourceTrialIssue, AgentID: &agentID, ProductType: models.ProductTypeTime, TimeValue: 1440},
-		{OrderID: "rival-trial", OrderNo: "RIVAL-TRIAL", AppID: "end-user-line", Source: models.OrderSourceTrialIssue, AgentID: &rivalID, ProductType: models.ProductTypeTime, TimeValue: 1440},
-		{OrderID: "owner-store", OrderNo: "OWNER-STORE", AppID: "end-user-line", Source: "shop", ProductType: models.ProductTypeTime, TimeValue: 43200},
-		{OrderID: "agent-trial-unauthorized", OrderNo: "AGENT-TRIAL-2", AppID: "end-user-unauthorized-line", Source: models.OrderSourceTrialIssue, AgentID: &agentID, ProductType: models.ProductTypeTime, TimeValue: 1440},
-	}).Error)
+	for _, purchase := range []models.Purchase{
+		{PurchaseID: "agent-trial", AppID: "end-user-line", SoldByAgentID: &agentID, ItemType: models.ItemTypeTime, ItemCode: models.TimeTierDays},
+		{PurchaseID: "rival-trial", AppID: "end-user-line", SoldByAgentID: &rivalID, ItemType: models.ItemTypeTime, ItemCode: models.TimeTierDays},
+		{PurchaseID: "owner-store", AppID: "end-user-line", Channel: models.PurchaseChannelStore, AmountMinor: 3000},
+		{PurchaseID: "agent-trial-unauthorized", AppID: "end-user-unauthorized-line", SoldByAgentID: &agentID, ItemType: models.ItemTypeTime, ItemCode: models.TimeTierDays},
+	} {
+		seedPurchase(t, db, purchase)
+	}
 
 	env.account = createEndUserThroughAPI(t, map[string]any{"app_id": "end-user-line", "user_name": "customer", "password": "Correct-Horse-9"})
 	env.stranger = createEndUserThroughAPI(t, map[string]any{"app_id": "end-user-line", "user_name": "stranger", "password": "Correct-Horse-9"})
@@ -126,8 +128,13 @@ func TestAgentEndUserDetailAnswers404ForAnyoneElse(t *testing.T) {
 	require.Equal(t, http.StatusOK, response.Code)
 	items := decodeJSONBody(t, response)["items"].([]any)
 	require.Len(t, items, 1, "the store card he did not sell stays out")
-	require.Equal(t, "card-account", items[0].(map[string]any)["id"])
-	require.Equal(t, "AGENT-TRIAL", items[0].(map[string]any)["order_no"])
+	redemption := items[0].(map[string]any)
+	require.Equal(t, "card-account", redemption["id"])
+	require.Equal(t, kit.DisplayCodeOf("agent-trial"), redemption["order_no"])
+	require.Equal(t, "trial_issue", redemption["source"])
+	require.Equal(t, models.ItemTypeTime, redemption["item_type"])
+	require.Equal(t, models.TimeTierDays, redemption["item_code"])
+	require.NotContains(t, redemption, "product_name")
 
 	for _, id := range []string{env.stranger, env.rival, env.otherLineBuyer, "missing"} {
 		for _, handler := range []gin.HandlerFunc{GetAgentEndUser, GetAgentEndUserRedemptions} {

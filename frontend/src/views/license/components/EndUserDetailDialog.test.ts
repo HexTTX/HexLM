@@ -128,8 +128,11 @@ const responses: Record<string, unknown> = {
   '/license/users/eu-2': { ...profile, id: 'eu-2', user_name: 'bravo' },
   '/license/users/eu-1/redemptions': {
     items: [{
-      id: 'rc-1', purchase_id: 'order-1', kind: 'trial', redeemed_at: '2026-09-10T00:00:00Z', order_no: 'ORD-1', product_name: '试用卡 Days', source: 'trial_issue',
+      id: 'rc-1', purchase_id: 'order-1', kind: 'trial', redeemed_at: '2026-09-10T00:00:00Z', order_no: 'A7K2M9QX', item_type: 'TIME', item_code: 'Days', source: 'trial_issue',
       grant: { kind: 'time', tier: 'Days', minutes: 1440, permanent: false, coins: 0 }
+    }, {
+      id: 'rc-2', purchase_id: 'order-2', kind: 'paid', redeemed_at: '2026-09-12T00:00:00Z', order_no: 'B3N8P4RT', item_type: 'FeatCode', item_code: 'King:1000', source: 'direct',
+      grant: null
     }]
   },
   '/license/users/eu-1/enforcements': {
@@ -281,7 +284,11 @@ describe('EndUserDetailDialog', () => {
     expect(redemption.get('[data-testid="end-user-redemption-grant"]').text()).toBe('天卡')
     expect(redemption.text()).not.toContain('Days')
     expect(redemption.text()).toContain('发放试用卡')
-    expect(redemption.text()).toContain('ORD-1')
+    expect(redemption.text()).toContain('A7K2M9QX')
+    // A batch opened in the back office has no structured grant, so its raw item code stands in.
+    const direct = wrapper.findAll('[data-testid="end-user-redemption"]')[1]!
+    expect(direct.get('[data-testid="end-user-redemption-grant"]').text()).toBe('King:1000')
+    expect(direct.text()).toContain('后台开单 · B3N8P4RT')
     await redemption.trigger('click')
     expect(routerMocks.push).toHaveBeenCalledWith({ path: '/license/cards', query: { batch: 'order-1' } })
 
@@ -589,7 +596,7 @@ describe('EndUserDetailDialog', () => {
 
       expect(getCalls()).toEqual(['/agent/license/users/eu-1', '/agent/license/users/eu-1/redemptions'])
       const redemption = wrapper.get('[data-testid="end-user-redemption"]')
-      expect(redemption.text()).toContain('ORD-1')
+      expect(redemption.text()).toContain('A7K2M9QX')
       expect(redemption.attributes('role')).toBe('button')
       await redemption.trigger('click')
       expect(routerMocks.push).toHaveBeenCalledWith({ path: '/agent-portal/cards', query: { batch: 'order-1' } })

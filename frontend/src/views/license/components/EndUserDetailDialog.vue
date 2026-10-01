@@ -61,7 +61,7 @@ const SOURCE_LABELS: Record<string, string> = {
     shop: '商城订单',
     wholesale: '游商批发',
     trial_issue: '发放试用卡',
-    admin: '后台订单',
+    direct: '后台开单',
 };
 
 const props = withDefaults(defineProps<{

@@ -39,7 +39,7 @@ async function setup(page: Page) {
       [`/api/v1/license/users/${account.id}`]: profile,
       [`/api/v1/license/users/${dog.id}`]: dogProfile,
       [`/api/v1/license/users/${account.id}/redemptions`]: { items: [
-        { id: 'r1', purchase_id: 'o1', kind: 'trial', redeemed_at: '2026-09-10T00:00:00Z', order_no: 'ORD20260910TRIAL01', product_name: '试用卡 Days', source: 'trial_issue', grant: { kind: 'time', tier: 'Days', minutes: 1440, permanent: false, coins: 0 } },
+        { id: 'r1', purchase_id: 'o1', kind: 'trial', redeemed_at: '2026-09-10T00:00:00Z', order_no: 'ORD20260910TRIAL01', item_type: 'TIME', item_code: 'Days', source: 'trial_issue', grant: { kind: 'time', tier: 'Days', minutes: 1440, permanent: false, coins: 0 } },
       ] },
       [`/api/v1/license/users/${account.id}/enforcements`]: { items: [
         { record_id: 'e3', action: 'restrict_device', triggered_by_tag: 'protocol_anomaly', occurred_at: '2026-09-30T01:00:00Z', expires_at: '2026-10-01T01:00:00Z', status: 'active', released_at: null },

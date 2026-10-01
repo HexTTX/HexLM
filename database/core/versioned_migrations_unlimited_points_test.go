@@ -2,9 +2,6 @@ package core
 
 import (
 	"testing"
-	"time"
-
-	"hexlm/database/models"
 
 	"github.com/stretchr/testify/require"
 )
@@ -33,15 +30,15 @@ func TestUnlimitedPointsDropMigrationIsDefinedForAllDrivers(t *testing.T) {
 	}
 }
 
-// An existing database still carries the flag that migration 000029 added.
+// An existing database still carries the flag that migration 000029 added. The shop models are
+// gone, so the tables are made here in the shape the migration saw.
 func TestUnlimitedPointsDropMigrationUpgradesAnExistingDatabase(t *testing.T) {
 	db := setupVersionedMigrationTestDB(t)
-	require.NoError(t, db.AutoMigrate(&SchemaMigration{}, &models.Product{}, &models.Order{}, &models.SupplyOrder{}))
+	require.NoError(t, db.AutoMigrate(&SchemaMigration{}))
 	for _, table := range unlimitedPointsTables {
-		require.NoError(t, db.Exec("ALTER TABLE "+table+" ADD COLUMN is_unlimited_points BOOLEAN NOT NULL DEFAULT FALSE").Error)
+		require.NoError(t, db.Exec("CREATE TABLE "+table+" (id TEXT PRIMARY KEY, points_value INTEGER NOT NULL DEFAULT 0, is_unlimited_points BOOLEAN NOT NULL DEFAULT FALSE)").Error)
 	}
-	require.NoError(t, db.Create(&models.Product{ProductID: "product-kept", AppID: "line-1", Name: "Coins", Type: models.ProductTypePoints, PointsValue: 64}).Error)
-	require.NoError(t, db.Exec("UPDATE products SET is_unlimited_points = TRUE").Error)
+	require.NoError(t, db.Exec("INSERT INTO products (id, points_value, is_unlimited_points) VALUES ('product-kept', 64, TRUE)").Error)
 
 	migration := unlimitedPointsDropMigrationFor(t, "sqlite")
 	require.NoError(t, applySQLiteVersionedMigrationForTest(db, migration))
@@ -51,19 +48,19 @@ func TestUnlimitedPointsDropMigrationUpgradesAnExistingDatabase(t *testing.T) {
 	for _, table := range unlimitedPointsTables {
 		require.False(t, db.Migrator().HasColumn(table, "is_unlimited_points"), table)
 	}
-	var product models.Product
-	require.NoError(t, db.Take(&product, "product_id = ?", "product-kept").Error)
-	require.Equal(t, 64, product.PointsValue)
+	var points int
+	require.NoError(t, db.Raw("SELECT points_value FROM products WHERE id = 'product-kept'").Scan(&points).Error)
+	require.Equal(t, 64, points)
 }
 
+// A new install has none of the three tables; the drop must neither fail nor create them.
 func TestUnlimitedPointsDropMigrationIsANoOpOnANewDatabase(t *testing.T) {
 	db := setupVersionedMigrationTestDB(t)
 	require.NoError(t, db.AutoMigrate(append(databaseSchemaModels(), &SchemaMigration{})...))
-	require.NoError(t, db.Create(&models.Order{OrderID: "order-new", OrderNo: "ORD-NEW", AppID: "line-1", Status: models.OrderStatusPending, CreatedAt: time.Now()}).Error)
 
 	require.NoError(t, applySQLiteVersionedMigrationForTest(db, unlimitedPointsDropMigrationFor(t, "sqlite")))
 
-	var orders int64
-	require.NoError(t, db.Model(&models.Order{}).Count(&orders).Error)
-	require.EqualValues(t, 1, orders)
+	for _, table := range unlimitedPointsTables {
+		require.False(t, db.Migrator().HasTable(table), table)
+	}
 }

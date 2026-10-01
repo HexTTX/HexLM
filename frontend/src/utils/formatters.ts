@@ -1,6 +1,6 @@
 /******************************************************************************
  *  File: frontend/src/utils/formatters.ts
- *  Description: Frontend module for formatters, exporting formatTime, formatMoney, formatMoneyShort
+ *  Description: Frontend module for formatters, exporting formatMoney, formatMoneyShort, formatNumber
  *  
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
@@ -17,19 +17,6 @@
 /**
  * 通用格式化工具函数
  */
-
-/**
- * 格式化时间（分钟 -> 可读时间）
- * @param minutes 分钟数
- * @param emptyText 为0时显示的文本
- */
-export function formatTime(minutes: number, emptyText = '已用完'): string {
-    if (minutes <= 0) return emptyText;
-    if (minutes < 60) return `${minutes}分钟`;
-    if (minutes < 1440) return `${Math.floor(minutes / 60)}小时`;
-    if (minutes < 43200) return `${Math.floor(minutes / 1440)}天`;
-    return `${Math.floor(minutes / 43200)}月`;
-}
 
 /**
  * 格式化金额

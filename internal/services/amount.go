@@ -182,22 +182,6 @@ func normalizeDiscountRate(value float64) float64 {
 	return value
 }
 
-func isFiniteNonNegativeMoney(value float64) bool {
-	return !math.IsNaN(value) && !math.IsInf(value, 0) && value >= 0
-}
-
-func addIntWithoutOverflow(left, right int) (int, bool) {
-	maxInt := int(^uint(0) >> 1)
-	minInt := -maxInt - 1
-	if right > 0 && left > maxInt-right {
-		return 0, true
-	}
-	if right < 0 && left < minInt-right {
-		return 0, true
-	}
-	return left + right, false
-}
-
 // ========== 手续费精确计算 ==========
 
 // FeeCalculationResult 手续费计算结果

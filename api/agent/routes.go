@@ -1,6 +1,6 @@
 /******************************************************************************
  *  File: api/agent/routes.go
- *  Description: Route registration for the agent portal API (user profile, cards, supply orders, write rate limiting)
+ *  Description: Route registration for the agent portal API (user profile, cards, write rate limiting)
  *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
@@ -32,7 +32,6 @@ import (
 const (
 	agentLicenseUserIDPath = "/license/users/:id"
 	agentCardBatchIDPath   = "/license/cards/:id"
-	agentSupplyOrderIDPath = "/supply/orders/:id"
 )
 
 // RegisterRoutes registers the agent portal routes and their authentication,
@@ -63,19 +62,6 @@ func RegisterRoutes(r *gin.Engine) {
 	agentAPI.POST("/license/cards/lookup", AgentRateLimit(3*time.Second, 20, "agent.card.lookup"), api.LookupAgentCard)
 	agentAPI.GET(agentCardBatchIDPath, api.GetAgentCardBatch)
 	agentAPI.GET(agentCardBatchIDPath+"/cards", api.GetAgentCardBatchCards)
-
-	agentAPI.GET("/products", api.GetAgentProducts)
-	agentAPI.GET("/products/stats", api.GetAgentProductStats)
-	agentAPI.GET("/supply/orders", api.GetAgentSupplyOrders)
-	agentAPI.GET("/supply/orders/stats", api.GetAgentSupplyOrderStats)
-	agentAPI.POST("/supply/orders", AgentWriteRateLimit("agent.supply_order.create"), api.CreateAgentSupplyOrder)
-	agentAPI.GET(agentSupplyOrderIDPath, api.GetAgentSupplyOrder)
-	agentAPI.POST(agentSupplyOrderIDPath+"/codes", AgentWriteRateLimit("agent.supply_order.codes"), api.FetchAgentSupplyOrderCodes)
-
-	agentAPI.GET("/sales/stats", api.GetAgentSalesStats)
-	agentAPI.GET("/sales/records", api.GetAgentSalesRecords)
-	agentAPI.GET("/balance/stats", api.GetAgentBalanceStats)
-	agentAPI.GET("/balance/records", api.GetAgentBalanceRecords)
 
 	agentSystem := agentAPI.Group("/system")
 	agentSystem.Use(middleware.GlobalRateLimitMiddlewareWithHTTPStatus(10*time.Second, 6))

@@ -16,17 +16,11 @@
 
 import { describe, expect, it } from 'vitest'
 import {
-  getOrderSourceLabel,
   getScriptErrorLevelLabel,
   getWebhookDeliveryStatusLabel
 } from './displayLabels'
 
 describe('display labels', () => {
-  it('localizes order sources', () => {
-    expect(getOrderSourceLabel('shop')).toBe('商城')
-    expect(getOrderSourceLabel('')).toBe('官方商城')
-  })
-
   it('localizes statuses and script warning aliases', () => {
     expect(getScriptErrorLevelLabel('warning')).toBe('警告')
     expect(getWebhookDeliveryStatusLabel('success')).toBe('成功')

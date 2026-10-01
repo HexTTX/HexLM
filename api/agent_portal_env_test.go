@@ -39,7 +39,7 @@ func setupAgentPortalCardsTestEnv(t *testing.T) *agentPortalCardsTestEnv {
 
 	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&models.Agent{}, &models.App{}, &models.BalanceLog{}, &models.SupplyOrder{}))
+	require.NoError(t, db.AutoMigrate(&models.Agent{}, &models.App{}, &models.Purchase{}, &models.RedeemCode{}))
 	core.DB = db
 
 	app := models.App{
@@ -56,7 +56,6 @@ func setupAgentPortalCardsTestEnv(t *testing.T) *agentPortalCardsTestEnv {
 		UserID:         app.UserID,
 		Name:           "Agent Card Test",
 		Status:         models.AgentStatusActive,
-		Balance:        0,
 		AuthorizedApps: models.StringArray{app.AppID},
 	}
 	require.NoError(t, db.Create(&agent).Error)

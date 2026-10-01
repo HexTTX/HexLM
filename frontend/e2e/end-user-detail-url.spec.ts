@@ -21,7 +21,7 @@ async function mockApi(page: Page) {
       '/api/v1/license/users': { items: [account, other], total: 2 },
       '/api/v1/license/users/e2e-user': profile,
       '/api/v1/license/users/e2e-user/redemptions': { items: [
-        { id: 'r1', purchase_id: 'e2e-batch', kind: 'trial', redeemed_at: '2026-09-10T00:00:00Z', order_no: 'ORD-E2E-URL-0001', product_name: '试用卡 Days', source: 'trial_issue', grant: { kind: 'time', tier: 'Days', minutes: 1440, permanent: false, coins: 0 } },
+        { id: 'r1', purchase_id: 'e2e-batch', kind: 'trial', redeemed_at: '2026-09-10T00:00:00Z', order_no: 'ORD-E2E-URL-0001', item_type: 'TIME', item_code: 'Days', source: 'trial_issue', grant: { kind: 'time', tier: 'Days', minutes: 1440, permanent: false, coins: 0 } },
       ] },
       '/api/v1/license/users/e2e-user/devices': {
         items: [

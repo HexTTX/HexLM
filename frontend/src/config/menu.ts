@@ -108,7 +108,7 @@ export const menuItems: MenuItem[] = [
     icon: ShoppingBag,
     path: '/market',
     children: [
-      { title: '商品管理', path: '/market/products', icon: Package },
+      { title: '商品定价', path: '/market/products', icon: Package },
       { title: '优惠活动', path: '/market/promotions', icon: Ticket },
       { title: '交易订单', path: '/market/orders', icon: ShoppingCart }
     ]

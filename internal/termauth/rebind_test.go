@@ -28,17 +28,12 @@ func withCard(identity *termv1.IdentityPlain, code string) *termv1.IdentityPlain
 	return identity
 }
 
-// mintRebindCard issues one rebind card: a card whose order sells a device switch.
+// mintRebindCard issues one rebind card: a card whose purchase sells a device switch.
 func (h *harness) mintRebindCard() string {
 	h.t.Helper()
-	orderID := "order-rebind-" + h.now.Format("150405.000000000")
-	require.NoError(h.t, h.db.Create(&models.Order{OrderID: orderID, AppID: lineID, OrderNo: orderID, ProductType: models.ProductTypeUnbind, Status: "paid"}).Error)
-	minted, err := services.NewOrderRedeemCodeService(h.db).Mint(services.MintInput{
-		AppID: lineID, PurchaseID: orderID, Kind: models.RedeemCodeKindPaid, Count: 1, ExpiresAt: h.now.Add(24 * time.Hour), Now: h.now,
+	return h.mintOnPurchase(models.RedeemCodeKindPaid, models.Purchase{
+		AppID: lineID, Channel: models.PurchaseChannelStore, ItemType: models.ItemTypeRebind, ItemCode: "ReBind", Quantity: 1,
 	})
-	require.NoError(h.t, err)
-	h.now = h.now.Add(time.Microsecond)
-	return minted[0].Code
 }
 
 func (h *harness) status(identity *termv1.IdentityPlain) termv1.Status {
@@ -83,7 +78,7 @@ func TestRejectLinesSwitchOnlyOnConfirmationFreeCodesFirst(t *testing.T) {
 	require.Equal(t, termv1.Status_STATUS_DEVICE_QUOTA_FULL, h.status(withCard(accountIdentity("alice", password, "pc-3"), "ABCDE-FGHJK-MNPQR-STVWX")), "an unusable card is no card")
 	card := h.mintRebindCard()
 	h.mustSignIn(withCard(accountIdentity("alice", password, "pc-3"), card))
-	spent, err := services.NewOrderRedeemCodeService(h.db).FindCard(lineID, card)
+	spent, err := services.NewPurchaseRedeemCodeService(h.db).FindCard(lineID, card)
 	require.NoError(t, err)
 	require.Equal(t, alice.EndUser.EndUserID, *spent.RedeemedByEndUserID)
 	require.Equal(t, 1, h.entitlementOf(alice.EndUser.EndUserID).RebindFreeUsed, "a paid switch takes no free code")

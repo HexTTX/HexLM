@@ -83,6 +83,9 @@ const mobileEmptyAppToolbarMode = computed(() => {
   return getMobileEmptyAppToolbarMode(route.path, appStore.currentAppId);
 });
 
+// A paused page puts nothing in the control row, so phones drop the empty row under the tabs.
+const routePaused = computed(() => route.meta?.paused === true);
+
 // 当进入需要应用筛选的模块时，加载应用列表
 watch(needsAppFilter, (needs) => {
   if (needs) {
@@ -416,7 +419,7 @@ const breadcrumbChain = computed(() => {
                 </TabsList>
               </Tabs>
               <!-- 右侧控件区域 -->
-              <div :class="cn(pageHeaderControlsClass, mobileEmptyAppToolbarMode === 'collapse' && 'max-sm:hidden', mobileEmptyAppToolbarMode === 'full-width-global-action' && 'max-sm:[&:has(#app-filter-actions:empty)]:hidden', !needsAppFilter && 'sm:[&:has(#page-header-actions:empty)]:hidden xl:flex')">
+              <div :class="cn(pageHeaderControlsClass, (mobileEmptyAppToolbarMode === 'collapse' || routePaused) && 'max-sm:hidden', mobileEmptyAppToolbarMode === 'full-width-global-action' && 'max-sm:[&:has(#app-filter-actions:empty)]:hidden', !needsAppFilter && 'sm:[&:has(#page-header-actions:empty)]:hidden xl:flex')">
                 <!-- 应用筛选器 -->
                 <div v-if="needsAppFilter" data-app-filter-row class="flex w-full max-w-full min-w-0 items-center gap-2 sm:flex-1 xl:w-auto xl:flex-none">
                   <div v-if="!appStore.loading && appStore.apps.length > 0" data-app-select-shell class="min-w-0 flex-1 xl:flex-none">

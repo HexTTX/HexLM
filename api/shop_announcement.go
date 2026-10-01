@@ -126,59 +126,6 @@ func shopAnnouncementAuditDetail(configRow models.ShopAnnouncement) string {
 	return "保存商城公告: 已停用"
 }
 
-// GetShopAnnouncementPublicResponse 公开商城公告响应；Content 为服务端清洗后的受限 HTML。
-type GetShopAnnouncementPublicResponse struct {
-	Enabled        bool   `json:"enabled"`
-	Title          string `json:"title"`
-	Content        string `json:"content"` // 服务端清洗后的受限 HTML
-	ContactEnabled bool   `json:"contact_enabled"`
-	ContactMode    string `json:"contact_mode"`
-	ContactLabel   string `json:"contact_label"`
-	ContactValue   string `json:"contact_value"`
-}
-
-// GetShopAnnouncementPublic 公开商城公告读取接口（游客，无认证）。
-// 未启用或无有效内容时返回 enabled:false 空结构，不返回草稿内容。
-func GetShopAnnouncementPublic(c *gin.Context) {
-	writeShopSensitiveResponseHeaders(c)
-	app, status, errBody := getShopAccessibleAppByRef(c.Query("shop_key"), c.Query("app_id"))
-	if errBody != nil {
-		c.JSON(status, errBody)
-		return
-	}
-
-	configRow, err := serviceProvider().ShopAnnouncement().GetShopAnnouncement(app.AppID)
-	if err != nil {
-		kit.Logger.Error(shopAnnouncementReadError, zap.String("app_id", app.AppID), zap.Error(err))
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "读取公告失败"})
-		return
-	}
-
-	response := GetShopAnnouncementPublicResponse{Enabled: false}
-	if !configRow.Enabled {
-		c.JSON(http.StatusOK, response)
-		return
-	}
-
-	hasContent := services.HasShopAnnouncementContent(configRow.Content)
-	hasContact := configRow.ContactEnabled && configRow.ContactValue != ""
-	if !hasContent && !hasContact {
-		c.JSON(http.StatusOK, response)
-		return
-	}
-
-	response = GetShopAnnouncementPublicResponse{
-		Enabled:        true,
-		Title:          configRow.Title,
-		Content:        configRow.Content,
-		ContactEnabled: hasContact,
-		ContactMode:    configRow.ContactMode,
-		ContactLabel:   configRow.ContactLabel,
-		ContactValue:   configRow.ContactValue,
-	}
-	c.JSON(http.StatusOK, response)
-}
-
 // 商城公告客服图上传约束。
 const (
 	MaxShopAnnouncementQRFileSize     = 5 * 1024 * 1024 // 5MB

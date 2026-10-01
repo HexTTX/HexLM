@@ -34,8 +34,6 @@ var (
 	ErrLogManagementUnbindStateConflict = errors.New("unbind log state conflict")
 )
 
-const logUserAppPredicate = "user_id = ? AND app_id = ?"
-
 type LogDateFilters struct {
 	StartDate string
 	EndDate   string
@@ -67,57 +65,6 @@ type OperationLogDTO struct {
 	OperatorRole        string `json:"operator_role"`
 	Location            string `json:"location"`
 	Carrier             string `json:"carrier"`
-}
-
-type BalanceLogFilters struct {
-	AppID         string
-	LicenseUserID string
-	Type          string
-	Keyword       string
-	StartDate     string
-	EndDate       string
-}
-
-type BalanceLogListResult struct {
-	Total int64
-	Items []models.BalanceLog
-}
-
-type AgentLedgerFilters struct {
-	AppID     string
-	AgentID   string
-	Type      string
-	Keyword   string
-	StartDate string
-	EndDate   string
-}
-
-type AgentLedgerListResult struct {
-	Total int64
-	Items []models.BalanceLog
-}
-
-type SalesRecordFilters struct {
-	AppID         string
-	OrderType     string
-	PaymentMethod string
-	Keyword       string
-	StartDate     string
-	EndDate       string
-}
-
-type SalesRecordListResult struct {
-	Total int64
-	Items []models.SalesRecord
-}
-
-type SalesStats struct {
-	TotalCount      int64
-	TotalAmount     float64
-	TotalProfit     float64
-	TotalCommission float64
-	TodayCount      int64
-	TodayAmount     float64
 }
 
 type LogManagementService struct {
@@ -319,133 +266,7 @@ func missingOperatorIDs(operatorIDs []string, found map[string]models.User) []st
 	return missing
 }
 
-func (s *LogManagementService) ListBalanceLogs(userID string, filters BalanceLogFilters, page, pageSize int) (*BalanceLogListResult, error) {
-	page, pageSize = normalizeLogPage(page, pageSize)
-	query := newUserScopedLogQuery(s.db, &models.BalanceLog{}, userID, filters.AppID)
-	if filters.LicenseUserID != "" {
-		query = query.Where("license_user_id = ?", filters.LicenseUserID)
-	}
-	if filters.Type != "" && filters.Type != "all" {
-		query = query.Where("type = ?", filters.Type)
-	}
-	if filters.Keyword != "" {
-		keyword := kit.SanitizeSearchKeyword(filters.Keyword)
-		if keyword != "" {
-			likeKeyword := "%" + keyword + "%"
-			query = query.Where("username LIKE ? OR license_user_id LIKE ? OR related_id LIKE ? OR remark LIKE ?", likeKeyword, likeKeyword, likeKeyword, likeKeyword)
-		}
-	}
-	query = applyLogDateRange(query, filters.StartDate, filters.EndDate)
-
-	var total int64
-	if err := query.Count(&total).Error; err != nil {
-		return nil, err
-	}
-
-	var items []models.BalanceLog
-	if err := query.Order(serviceCreatedAtDescOrder).Offset((page - 1) * pageSize).Limit(pageSize).Find(&items).Error; err != nil {
-		return nil, err
-	}
-	return &BalanceLogListResult{Total: total, Items: items}, nil
-}
-
-func (s *LogManagementService) ListAgentLedger(userID string, filters AgentLedgerFilters, page, pageSize int) (*AgentLedgerListResult, error) {
-	page, pageSize = normalizeLogPage(page, pageSize)
-	query := s.db.Model(&models.BalanceLog{}).
-		Joins("INNER JOIN agents ON agents.agent_id = balance_logs.license_user_id AND agents.user_id = balance_logs.user_id AND agents.deleted_at IS NULL").
-		Where("balance_logs.user_id = ? AND balance_logs.money_change != 0", userID)
-	if filters.AppID != "" {
-		query = query.Where("balance_logs.app_id = ?", filters.AppID)
-	}
-	if filters.AgentID != "" {
-		query = query.Where("balance_logs.license_user_id = ?", filters.AgentID)
-	}
-	if filters.Type != "" && filters.Type != "all" {
-		query = query.Where("balance_logs.type = ?", filters.Type)
-	}
-	if filters.Keyword != "" {
-		keyword := kit.SanitizeSearchKeyword(filters.Keyword)
-		if keyword != "" {
-			likeKeyword := "%" + keyword + "%"
-			query = query.Where("balance_logs.username LIKE ? OR balance_logs.license_user_id LIKE ? OR balance_logs.related_id LIKE ? OR balance_logs.remark LIKE ? OR agents.username LIKE ? OR agents.name LIKE ?", likeKeyword, likeKeyword, likeKeyword, likeKeyword, likeKeyword, likeKeyword)
-		}
-	}
-	query = applyLogDateRange(query, filters.StartDate, filters.EndDate)
-
-	var total int64
-	if err := query.Count(&total).Error; err != nil {
-		return nil, err
-	}
-
-	var items []models.BalanceLog
-	if err := query.Order("balance_logs.created_at DESC").Offset((page - 1) * pageSize).Limit(pageSize).Find(&items).Error; err != nil {
-		return nil, err
-	}
-	return &AgentLedgerListResult{Total: total, Items: items}, nil
-}
-
-func (s *LogManagementService) ListSalesRecords(userID string, filters SalesRecordFilters, page, pageSize int) (*SalesRecordListResult, error) {
-	page, pageSize = normalizeLogPage(page, pageSize)
-	query := newUserScopedLogQuery(s.db, &models.SalesRecord{}, userID, filters.AppID)
-	if filters.OrderType != "" {
-		query = query.Where("order_type = ?", filters.OrderType)
-	}
-	if filters.PaymentMethod != "" {
-		query = query.Where("payment_method = ?", filters.PaymentMethod)
-	}
-	if filters.Keyword != "" {
-		keyword := kit.SanitizeSearchKeyword(filters.Keyword)
-		if keyword != "" {
-			likeKeyword := "%" + keyword + "%"
-			clauses := "order_no LIKE ? OR buyer_name LIKE ? OR buyer_id LIKE ?"
-			args := []interface{}{likeKeyword, likeKeyword, likeKeyword}
-			if s.db.Migrator().HasColumn(&models.SalesRecord{}, "product_name") {
-				clauses += " OR product_name LIKE ?"
-				args = append(args, likeKeyword)
-			}
-			query = query.Where(clauses, args...)
-		}
-	}
-	query = applyLogDateRange(query, filters.StartDate, filters.EndDate)
-
-	var total int64
-	if err := query.Count(&total).Error; err != nil {
-		return nil, err
-	}
-
-	var items []models.SalesRecord
-	if err := query.Order(serviceCreatedAtDescOrder).Offset((page - 1) * pageSize).Limit(pageSize).Find(&items).Error; err != nil {
-		return nil, err
-	}
-	return &SalesRecordListResult{Total: total, Items: items}, nil
-}
-
-func (s *LogManagementService) GetSalesStats(userID, appID string, now time.Time) (*SalesStats, error) {
-	query := newUserScopedLogQuery(s.db, &models.SalesRecord{}, userID, appID)
-
-	stats := &SalesStats{}
-	today := now.Truncate(24 * time.Hour)
-	if err := query.Select(`
-		COUNT(*) AS total_count,
-		COALESCE(SUM(amount), 0) AS total_amount,
-		COALESCE(SUM(profit), 0) AS total_profit,
-		COALESCE(SUM(commission), 0) AS total_commission,
-		COALESCE(SUM(CASE WHEN created_at >= ? THEN 1 ELSE 0 END), 0) AS today_count,
-		COALESCE(SUM(CASE WHEN created_at >= ? THEN amount ELSE 0 END), 0) AS today_amount`, today, today).Scan(stats).Error; err != nil {
-		return nil, err
-	}
-	return stats, nil
-}
-
 const maxLogPaginationOffset = 10_000
-
-func newUserScopedLogQuery(db *gorm.DB, model interface{}, userID, appID string) *gorm.DB {
-	query := db.Model(model).Where(serviceUserIDScope, userID)
-	if appID != "" {
-		query = query.Where(serviceAppIDScope, appID)
-	}
-	return query
-}
 
 func normalizeLogPage(page, pageSize int) (int, int) {
 	if page < 1 {

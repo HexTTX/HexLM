@@ -56,12 +56,17 @@ test.beforeEach(async ({ page }) => {
 	);
 	await page.route("**/api/v1/apps/teleport-e2e-app", (route) =>
 		route.fulfill({
-			json: { market_enabled: true, login_mode: "card" },
+			json: { cloud_enabled: true, login_mode: "card" },
 		}),
 	);
-	await page.route("**/api/v1/market/products*", (route) =>
+	await page.route("**/api/v1/cloud/vars*", (route) =>
 		route.fulfill({
-			json: { items: [], total: 0 },
+			json: { items: [], max_keys: 200, max_value_bytes: 16384, max_key_chars: 64, max_note_chars: 100 },
+		}),
+	);
+	await page.route("**/api/v1/lines/teleport-e2e-app/editions", (route) =>
+		route.fulfill({
+			json: { base_feat_codes: [], editions: [] },
 		}),
 	);
 	await page.route("**/api/v1/license/cards*", (route) =>
@@ -91,10 +96,10 @@ test("keeps lazy-loaded mobile actions available after Teleport targets render",
 	page.on("pageerror", (error) => errors.push(error.message));
 	await page.setViewportSize({ width: 390, height: 844 });
 
-	await page.goto("/market/products");
-	await expect(page.getByTestId("product-list-page")).toBeVisible();
-	await expect(page.getByTestId("product-mobile-add-button")).toBeVisible();
-	await page.getByTestId("product-mobile-add-button").click();
+	await page.goto("/cloud/config");
+	await expect(page.getByTestId("cloud-config-page")).toBeVisible();
+	await expect(page.getByTestId("cloud-var-mobile-create-button")).toBeVisible();
+	await page.getByTestId("cloud-var-mobile-create-button").click();
 	await expect(page.getByRole("dialog")).toBeVisible();
 	await expectNoPageHorizontalOverflow(page);
 

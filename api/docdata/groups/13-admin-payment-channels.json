@@ -8,8 +8,8 @@
       "name": "获取支付渠道列表",
       "params": [
         {
-          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
-          "help": "获取支付渠道列表接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "desc": "管理员登录令牌，格式 Bearer <token>",
+          "help": "获取支付渠道列表接口中的请求字段：管理员登录令牌，格式 Bearer <token>。",
           "location": "header",
           "name": "Authorization",
           "required": true,
@@ -247,119 +247,13 @@
     },
     {
       "auth": true,
-      "desc": "返回历史订单中尚未明确渠道归属的待对账项",
-      "method": "GET",
-      "name": "获取支付渠道待对账项",
-      "params": [
-        {
-          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
-          "help": "获取支付渠道待对账项接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
-          "location": "header",
-          "name": "Authorization",
-          "required": true,
-          "requirement": "required",
-          "schema": "string",
-          "type": "header"
-        },
-        {
-          "desc": "按应用 ID 过滤",
-          "help": "获取支付渠道待对账项接口中的请求字段：按应用 ID 过滤。",
-          "location": "query",
-          "name": "app_id",
-          "required": false,
-          "requirement": "optional",
-          "schema": "string",
-          "type": "query"
-        }
-      ],
-      "path": "/api/v1/payment/channels/reconciliation-cases",
-      "request_payload_mode": "plain",
-      "response": "{\"items\":[{\"id\":\"case_001\",\"order_id\":\"order_001\",\"order_no\":\"ORD202604211000000001\",\"app_id\":\"app_001\",\"payment_method\":\"wxpay\",\"reason\":\"ambiguous\",\"status\":\"pending\",\"created_at\":\"2026-04-21T10:00:00Z\",\"updated_at\":\"2026-04-21T10:00:00Z\"}]}",
-      "response_payload_mode": "plain",
-      "response_schema": [
-        {
-          "desc": "支付渠道待对账项列表",
-          "fields": [
-            {
-              "desc": "订单所属应用 ID",
-              "help": "用于确认订单所属应用及管理员权限范围。",
-              "name": "app_id",
-              "required": true,
-              "type": "string"
-            },
-            {
-              "desc": "对账项创建时间",
-              "help": "服务端创建待对账记录的时间。",
-              "name": "created_at",
-              "required": true,
-              "type": "string"
-            },
-            {
-              "desc": "对账项 ID",
-              "help": "用于后续定位该条历史对账记录。",
-              "name": "id",
-              "required": true,
-              "type": "string"
-            },
-            {
-              "desc": "待对账订单 ID",
-              "help": "解析接口使用的订单主键。",
-              "name": "order_id",
-              "required": true,
-              "type": "string"
-            },
-            {
-              "desc": "待对账订单号",
-              "help": "面向后台展示和人工核对的订单号。",
-              "name": "order_no",
-              "required": true,
-              "type": "string"
-            },
-            {
-              "desc": "订单历史支付方式代码",
-              "help": "历史订单保存的渠道代码，可能对应多个候选渠道。",
-              "name": "payment_method",
-              "required": true,
-              "type": "string"
-            },
-            {
-              "desc": "需要人工确认的原因",
-              "help": "说明无法安全自动确定渠道归属的原因。",
-              "name": "reason",
-              "required": true,
-              "type": "string"
-            },
-            {
-              "desc": "当前对账状态",
-              "help": "pending 表示尚未完成渠道归属确认。",
-              "name": "status",
-              "required": true,
-              "type": "string"
-            },
-            {
-              "desc": "对账项更新时间",
-              "help": "服务端最后更新待对账记录的时间。",
-              "name": "updated_at",
-              "required": true,
-              "type": "string"
-            }
-          ],
-          "help": "仅返回当前管理员可管理范围内仍处于 pending 状态的历史订单。",
-          "name": "items",
-          "required": true,
-          "type": "array"
-        }
-      ]
-    },
-    {
-      "auth": true,
       "desc": "根据渠道 ID 获取完整配置",
       "method": "GET",
       "name": "获取单个支付渠道",
       "params": [
         {
-          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
-          "help": "获取单个支付渠道接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "desc": "管理员登录令牌，格式 Bearer <token>",
+          "help": "获取单个支付渠道接口中的请求字段：管理员登录令牌，格式 Bearer <token>。",
           "location": "header",
           "name": "Authorization",
           "required": true,
@@ -549,8 +443,8 @@
       "name": "创建支付渠道",
       "params": [
         {
-          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
-          "help": "创建支付渠道接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "desc": "管理员登录令牌，格式 Bearer <token>",
+          "help": "创建支付渠道接口中的请求字段：管理员登录令牌，格式 Bearer <token>。",
           "location": "header",
           "name": "Authorization",
           "required": true,
@@ -850,8 +744,8 @@
       "name": "更新支付渠道",
       "params": [
         {
-          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
-          "help": "更新支付渠道接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "desc": "管理员登录令牌，格式 Bearer <token>",
+          "help": "更新支付渠道接口中的请求字段：管理员登录令牌，格式 Bearer <token>。",
           "location": "header",
           "name": "Authorization",
           "required": true,
@@ -1161,8 +1055,8 @@
       "name": "更新支付渠道排序",
       "params": [
         {
-          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
-          "help": "更新支付渠道排序接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "desc": "管理员登录令牌，格式 Bearer <token>",
+          "help": "更新支付渠道排序接口中的请求字段：管理员登录令牌，格式 Bearer <token>。",
           "location": "header",
           "name": "Authorization",
           "required": true,
@@ -1197,64 +1091,13 @@
     },
     {
       "auth": true,
-      "desc": "为历史订单明确选择所属支付渠道并完成对账",
-      "method": "POST",
-      "name": "处理支付渠道待对账项",
-      "params": [
-        {
-          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
-          "help": "处理支付渠道待对账项接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
-          "location": "header",
-          "name": "Authorization",
-          "required": true,
-          "requirement": "required",
-          "schema": "string",
-          "type": "header"
-        },
-        {
-          "desc": "待对账订单 ID",
-          "help": "处理支付渠道待对账项接口中的请求字段：待对账订单 ID。",
-          "location": "body",
-          "name": "order_id",
-          "required": true,
-          "requirement": "required",
-          "schema": "string",
-          "type": "string"
-        },
-        {
-          "desc": "确认归属的启用支付渠道 ID",
-          "help": "处理支付渠道待对账项接口中的请求字段：确认归属的启用支付渠道 ID。",
-          "location": "body",
-          "name": "channel_id",
-          "required": true,
-          "requirement": "required",
-          "schema": "string",
-          "type": "string"
-        }
-      ],
-      "path": "/api/v1/payment/channels/reconciliation-cases/resolve",
-      "request_payload_mode": "plain",
-      "response": "{\"message\":\"对账成功\"}",
-      "response_payload_mode": "plain",
-      "response_schema": [
-        {
-          "desc": "支付渠道对账结果",
-          "help": "表示历史订单已绑定所选启用渠道并完成对账。",
-          "name": "message",
-          "required": true,
-          "type": "string"
-        }
-      ]
-    },
-    {
-      "auth": true,
       "desc": "校验渠道配置并尝试探测连通性",
       "method": "POST",
       "name": "测试支付渠道",
       "params": [
         {
-          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
-          "help": "测试支付渠道接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "desc": "管理员登录令牌，格式 Bearer <token>",
+          "help": "测试支付渠道接口中的请求字段：管理员登录令牌，格式 Bearer <token>。",
           "location": "header",
           "name": "Authorization",
           "required": true,
@@ -1339,8 +1182,8 @@
       "name": "获取渠道证书状态",
       "params": [
         {
-          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
-          "help": "获取渠道证书状态接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "desc": "管理员登录令牌，格式 Bearer <token>",
+          "help": "获取渠道证书状态接口中的请求字段：管理员登录令牌，格式 Bearer <token>。",
           "location": "header",
           "name": "Authorization",
           "required": true,
@@ -1445,8 +1288,8 @@
       "name": "刷新渠道证书",
       "params": [
         {
-          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
-          "help": "刷新渠道证书接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "desc": "管理员登录令牌，格式 Bearer <token>",
+          "help": "刷新渠道证书接口中的请求字段：管理员登录令牌，格式 Bearer <token>。",
           "location": "header",
           "name": "Authorization",
           "required": true,
@@ -1486,8 +1329,8 @@
       "name": "检查渠道健康状态",
       "params": [
         {
-          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
-          "help": "检查渠道健康状态接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "desc": "管理员登录令牌，格式 Bearer <token>",
+          "help": "检查渠道健康状态接口中的请求字段：管理员登录令牌，格式 Bearer <token>。",
           "location": "header",
           "name": "Authorization",
           "required": true,
@@ -1572,8 +1415,8 @@
       "name": "删除支付渠道",
       "params": [
         {
-          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
-          "help": "删除支付渠道接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "desc": "管理员登录令牌，格式 Bearer <token>",
+          "help": "删除支付渠道接口中的请求字段：管理员登录令牌，格式 Bearer <token>。",
           "location": "header",
           "name": "Authorization",
           "required": true,

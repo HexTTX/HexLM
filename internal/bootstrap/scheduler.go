@@ -40,10 +40,6 @@ var appSchedulers = []appScheduler{
 	{name: "session_count", start: core.StartSessionCountTask, stop: core.StopSessionCountTask, wait: core.WaitSessionCountTask},
 	{name: "sqlite_capacity_guardrail", start: services.StartSQLiteCapacityGuardrailScheduler, stop: services.StopSQLiteCapacityGuardrailScheduler, wait: services.WaitSQLiteCapacityGuardrailScheduler},
 	{name: "database_pool_guardrail", start: services.StartDatabasePoolGuardrailScheduler, stop: services.StopDatabasePoolGuardrailScheduler, wait: services.WaitDatabasePoolGuardrailScheduler},
-	{name: "order_timeout", start: services.StartOrderTimeoutScheduler, stop: services.StopOrderTimeoutScheduler, wait: services.WaitOrderTimeoutScheduler},
-	{name: "shop_fulfillment", start: services.StartShopFulfillmentScheduler, stop: services.StopShopFulfillmentScheduler, wait: services.WaitShopFulfillmentScheduler},
-	{name: "shop_notification_delivery", start: services.StartShopNotificationDeliveryScheduler, stop: services.StopShopNotificationDeliveryScheduler, wait: services.WaitShopNotificationDeliveryScheduler},
-	{name: "refund_retry", start: services.StartRefundRetryScheduler, stop: services.StopRefundRetryScheduler, wait: services.WaitRefundRetryScheduler},
 	{name: "reach", start: services.StartReachScheduler, stop: services.StopReachScheduler, wait: services.WaitReachScheduler},
 	{name: "risk", start: services.StartRiskScheduler, stop: services.StopRiskScheduler, wait: services.WaitRiskScheduler},
 	{name: "seat_log_retention", start: services.StartSeatLogRetentionScheduler, stop: services.StopSeatLogRetentionScheduler, wait: services.WaitSeatLogRetentionScheduler},
@@ -53,7 +49,6 @@ var appSchedulers = []appScheduler{
 	{name: "login_log_retention", start: services.StartLoginLogRetentionScheduler, stop: services.StopLoginLogRetentionScheduler, wait: services.WaitLoginLogRetentionScheduler},
 	{name: "system_webhook_delivery", start: func() { services.StartSystemWebhookDeliveryScheduler(core.ActiveDB()) }, stop: services.StopSystemWebhookDeliveryScheduler, wait: services.WaitSystemWebhookDeliveryScheduler},
 	{name: "health_check", start: services.StartHealthCheckScheduler, stop: services.StopHealthCheckScheduler, wait: services.WaitHealthCheckScheduler},
-	{name: "reconciliation", start: services.StartReconciliationScheduler, stop: services.StopReconciliationScheduler, wait: services.WaitReconciliationScheduler},
 	{name: "wxpay_platform_cert", start: func() { wxpay.StartPlatformCertScheduler() }, stop: wxpay.StopPlatformCertScheduler, wait: wxpay.WaitPlatformCertScheduler},
 }
 

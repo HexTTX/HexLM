@@ -28,12 +28,6 @@ import (
 	"go.uber.org/zap"
 )
 
-const (
-	agentPortalUnauthorizedAppMessage          = "无权访问此应用"
-	agentPortalUnauthorizedAppOperationMessage = "无权操作此应用"
-	agentPortalVerifyAppErrorMessage           = "验证应用权限失败"
-)
-
 func getCurrentAgent(c *gin.Context) (*models.Agent, bool) {
 	agent := middleware.GetAgentFromContext(c)
 	if agent == nil {
@@ -122,7 +116,7 @@ func GetAgentDashboardStats(c *gin.Context) {
 		allowedAppIDs = append(allowedAppIDs, app.AppID)
 	}
 
-	stats, err := serviceProvider().AgentPortal().GetDashboardStats(agent, allowedAppIDs, time.Now())
+	stats, err := serviceProvider().AgentPortal().GetDashboardStats(agent, allowedAppIDs)
 	if err != nil {
 		kit.Logger.Error("获取代理仪表盘统计失败",
 			zap.String("agent_id", agent.AgentID),
@@ -135,21 +129,12 @@ func GetAgentDashboardStats(c *gin.Context) {
 		// 代理商基础信息
 		"name":            agent.Name,
 		"level":           agent.Level,
-		"balance":         agent.Balance,
-		"total_sales":     agent.TotalSales,
 		"commission_rate": agent.CommissionRate,
 		"discount_rate":   agent.DiscountRate,
 
 		// 业务统计
-		"total_orders":     stats.TotalOrders,
-		"pending_orders":   stats.PendingOrders,
-		"completed_orders": stats.CompletedOrders,
-		"month_sales":      stats.MonthSales,
-		"user_count":       stats.UserCount,
-		"card_count":       stats.CardCount,
-		"app_count":        stats.AppCount,
-
-		// 近期订单
-		"recent_orders": stats.RecentOrders,
+		"user_count": stats.UserCount,
+		"card_count": stats.CardCount,
+		"app_count":  stats.AppCount,
 	})
 }

@@ -19,10 +19,10 @@ import { mockAuthenticatedAdminSession } from './helpers/auth';
 
 const docsGroups = [
   {
-    id: 'public-shop',
+    id: 'client-example',
     scope: 'client',
     endpoints: [
-      { method: 'GET', path: '/api/shop/products', name: '获取商城商品', auth: false },
+      { method: 'GET', path: '/api/example/items', name: '读取示例条目', auth: false },
     ],
   },
 ];
@@ -48,7 +48,7 @@ test.beforeEach(async ({ page }) => {
       return;
     }
 
-    if (path === '/api/shop/products') {
+    if (path === '/api/example/items') {
       await route.fulfill({ json: { code: 0, message: 'ok' } });
       return;
     }

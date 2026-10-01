@@ -127,7 +127,7 @@ const TOOL_PROGRESS_HIDE_DELAY = 3000;
 
 const methods = ['GET', 'POST', 'PUT', 'DELETE'];
 const selectedMethod = ref('GET');
-const selectedPath = ref('/api/shop/products');
+const selectedPath = ref('/ping');
 const activeScope = ref<ApiScope>('client');
 const scopeOptions: Array<{ value: ApiScope; label: string }> = [
     { value: 'client', label: '应用接口' },
@@ -157,9 +157,6 @@ const fallbackApiPaths: ApiPathItem[] = [
 
 const apiPaths = ref<ApiPathItem[]>(fallbackApiPaths);
 const allApiPaths = ref<ApiPathItem[]>([
-    { method: 'GET', path: '/api/shop/products', name: '获取商城商品', scope: 'client' },
-    { method: 'GET', path: '/api/shop/promotions', name: '获取商城促销活动', scope: 'client' },
-    { method: 'GET', path: '/api/shop/announcement', name: '获取商城公告', scope: 'client' },
     { method: 'GET', path: '/ping', name: 'Ping测试', scope: 'client' },
     ...fallbackApiPaths.map(item => ({ ...item, scope: 'admin' as ApiScope })),
 ]);

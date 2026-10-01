@@ -96,25 +96,3 @@ func TestGetRealtimeStatsRejectsDatabaseQueryFailure(t *testing.T) {
 
 	require.Equal(t, http.StatusInternalServerError, response.Code)
 }
-
-func TestGetFinanceStatsRejectsDatabaseQueryFailure(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-	oldDB := core.DB
-	t.Cleanup(func() { core.DB = oldDB })
-
-	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
-	require.NoError(t, err)
-	core.DB = db
-	sqlDB, err := db.DB()
-	require.NoError(t, err)
-	require.NoError(t, sqlDB.Close())
-
-	response := httptest.NewRecorder()
-	c, _ := gin.CreateTestContext(response)
-	c.Request = httptest.NewRequest(http.MethodGet, "/api/v1/dashboard/finance", nil)
-	c.Set("user_id", "owner-dashboard-finance-failure")
-
-	GetFinanceStats(c)
-
-	require.Equal(t, http.StatusInternalServerError, response.Code)
-}

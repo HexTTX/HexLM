@@ -61,13 +61,8 @@ func TestMCPQueryHandlersPropagateCancelledContext(t *testing.T) {
 		request string
 		want    error
 	}{
-		{name: "balance records", handler: balanceRecordsHandler, request: `{}`, want: ErrToolBalanceRecordsUnavailable},
-		{name: "balance statistics", handler: balanceStatsHandler, request: `{}`, want: ErrToolBalanceStatsUnavailable},
-		{name: "product statistics", handler: productStatsHandler, request: `{"app_id":"app-authorized"}`, want: ErrToolProductStatsUnavailable},
-		{name: "sales records", handler: salesRecordsHandler, request: `{}`, want: ErrToolSalesRecordsUnavailable},
-		{name: "sales statistics", handler: salesStatsHandler, request: `{}`, want: ErrToolSalesStatsUnavailable},
 		{name: "agent dashboard", handler: agentDashboardStatsHandler, request: `{}`, want: ErrToolAgentDashboardStatsUnavailable},
-		{name: "product list", handler: listProductsHandler, request: `{"app_id":"app-authorized"}`, want: ErrToolListProductsUnavailable},
+		{name: "app list", handler: listAppsHandler, request: `{}`, want: ErrToolListAppsUnavailable},
 	}
 
 	for _, testCase := range tests {
@@ -75,9 +70,6 @@ func TestMCPQueryHandlersPropagateCancelledContext(t *testing.T) {
 			db := setupMCPAgentAppsTestDB(t)
 			useMCPQueryContextTestLogger(t)
 			useMCPAgentAppsTestService(t, db)
-			useMCPSalesTestServices(t, db)
-			useMCPSupplyOrderTestServices(t, db)
-			useMCPAgentProductsTestService(t, db)
 			discardMCPToolCallAudit(t)
 
 			entered := make(chan struct{}, 1)
@@ -122,15 +114,14 @@ func TestMCPQueryHandlerPropagatesExpiredDeadline(t *testing.T) {
 	db := setupMCPAgentAppsTestDB(t)
 	useMCPQueryContextTestLogger(t)
 	useMCPAgentAppsTestService(t, db)
-	useMCPAgentProductsTestService(t, db)
 	discardMCPToolCallAudit(t)
 
 	ctx, cancel := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
 	defer cancel()
-	result, err := listProductsHandler(ctx, mcpQueryContextAgentInvocation(), toolCallRequest(`{"app_id":"app-authorized"}`))
+	result, err := agentDashboardStatsHandler(ctx, mcpQueryContextAgentInvocation(), toolCallRequest(`{}`))
 	require.NoError(t, err)
 	require.True(t, result.IsError)
-	require.Equal(t, ErrToolListProductsUnavailable.Error(), toolErrorText(t, result))
+	require.Equal(t, ErrToolAgentDashboardStatsUnavailable.Error(), toolErrorText(t, result))
 }
 
 func TestAgentPortalServiceWithContextDoesNotMutateSharedService(t *testing.T) {
