@@ -34,13 +34,15 @@ func (CloudVarEntry) TableName() string {
 // LinkHostEntry is one hosted direct link of a line. The server stores the string only; it never
 // fetches what the link points at.
 type LinkHostEntry struct {
-	EntryID      string    `gorm:"primaryKey;size:36;column:entry_id" json:"entry_id"`
-	AppID        string    `gorm:"size:36;not null;uniqueIndex:idx_link_host_entries_key,priority:1;column:app_id" json:"app_id"`
-	Key          string    `gorm:"size:255;not null;uniqueIndex:idx_link_host_entries_key,priority:2;column:link_key" json:"key"`
-	TargetURL    string    `gorm:"type:text;not null;column:target_url" json:"target_url"`
-	RequiredFeat string    `gorm:"size:64;not null;default:'';column:required_feat" json:"required_feat"`
-	CreatedAt    time.Time `gorm:"not null;column:created_at" json:"created_at"`
-	UpdatedAt    time.Time `gorm:"not null;column:updated_at" json:"updated_at"`
+	EntryID      string `gorm:"primaryKey;size:36;column:entry_id" json:"entry_id"`
+	AppID        string `gorm:"size:36;not null;uniqueIndex:idx_link_host_entries_key,priority:1;column:app_id" json:"app_id"`
+	Key          string `gorm:"size:255;not null;uniqueIndex:idx_link_host_entries_key,priority:2;column:link_key" json:"key"`
+	TargetURL    string `gorm:"type:text;not null;column:target_url" json:"target_url"`
+	RequiredFeat string `gorm:"size:64;not null;default:'';column:required_feat" json:"required_feat"`
+	// Note is what the owner wrote down about the link; terminals never receive it.
+	Note      string    `gorm:"size:255;not null;default:'';column:note" json:"note"`
+	CreatedAt time.Time `gorm:"not null;column:created_at" json:"created_at"`
+	UpdatedAt time.Time `gorm:"not null;column:updated_at" json:"updated_at"`
 }
 
 // TableName returns the table of hosted links.

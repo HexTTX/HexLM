@@ -56,6 +56,14 @@ func RegisterAdminRoutes(adminAPI *gin.RouterGroup) {
 		cloudVars.DELETE(cloudResourceIDPath, middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.DeleteCloudVar)
 	}
 
+	cloudLinks := adminAPI.Group("/cloud/links")
+	{
+		cloudLinks.GET("", api.GetCloudLinks)
+		cloudLinks.POST("", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.CreateCloudLink)
+		cloudLinks.PUT(cloudResourceIDPath, middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.UpdateCloudLink)
+		cloudLinks.DELETE(cloudResourceIDPath, middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.DeleteCloudLink)
+	}
+
 	// In-client messages: the owner's sends and the texts of the scenes the server writes itself.
 	cloudPushes := adminAPI.Group("/cloud/pushes")
 	{

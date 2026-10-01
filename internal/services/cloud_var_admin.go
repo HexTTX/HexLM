@@ -13,16 +13,44 @@ import (
 	"gorm.io/gorm"
 )
 
-// Console errors of line cloud variables.
+// Console errors of line cloud variables and hosted links.
 var (
-	ErrCloudVarNotFound       = errors.New("cloud variable not found")
-	ErrCloudVarKeyTaken       = errors.New("cloud variable key already exists on the line")
-	ErrCloudVarNoteTooLong    = errors.New("cloud variable note is too long")
-	ErrCloudVarFeatureUnknown = errors.New("feature code is not used on the line")
+	ErrCloudVarNotFound    = errors.New("cloud variable not found")
+	ErrCloudVarKeyTaken    = errors.New("cloud variable key already exists on the line")
+	ErrCloudNoteTooLong    = errors.New("cloud note is too long")
+	ErrCloudFeatureUnknown = errors.New("feature code is not used on the line")
 )
 
-// CloudVarNoteMaxChars bounds the note an owner keeps on a line key.
-const CloudVarNoteMaxChars = 100
+// CloudNoteMaxChars bounds the note an owner keeps on a line key or a hosted link.
+const CloudNoteMaxChars = 100
+
+// checkCloudLock takes a lock and a note the owner set on a line entry. A lock must be a feature
+// code the line uses, so a typo cannot lock an entry away from everyone for good.
+func (s *CloudPrimitiveService) checkCloudLock(appID, requiredFeat, note string) error {
+	if utf8.RuneCountInString(note) > CloudNoteMaxChars {
+		return ErrCloudNoteTooLong
+	}
+	if requiredFeat == "" {
+		return nil
+	}
+	editions, err := NewLinePolicyService(s.db).GetEditions(appID)
+	if err != nil {
+		return err
+	}
+	for _, code := range editions.BaseFeatCodes {
+		if code == requiredFeat {
+			return nil
+		}
+	}
+	for _, edition := range editions.Editions {
+		for _, code := range edition.FeatCodes {
+			if code == requiredFeat {
+				return nil
+			}
+		}
+	}
+	return ErrCloudFeatureUnknown
+}
 
 // LineVarInput is what the owner fills in for a line key. Key is only read on creation: a key
 // cannot be renamed, since terminals read it by name.
@@ -59,37 +87,14 @@ func (s *CloudPrimitiveService) UserKeyCount(appID, key string) (int64, error) {
 	return count, err
 }
 
-// checkLineVar takes the value, the lock and the note of a line key. A lock must be a feature code
-// the line uses, so a typo cannot lock a key away from everyone for good.
+// checkLineVar takes the value, the lock and the note of a line key.
 func (s *CloudPrimitiveService) checkLineVar(appID string, in *LineVarInput) error {
 	in.Note = strings.TrimSpace(in.Note)
 	in.RequiredFeat = strings.TrimSpace(in.RequiredFeat)
 	if len(in.Value) > config.GetCloudVarLimits().MaxLineValueBytes {
 		return ErrCloudDataTooLarge
 	}
-	if utf8.RuneCountInString(in.Note) > CloudVarNoteMaxChars {
-		return ErrCloudVarNoteTooLong
-	}
-	if in.RequiredFeat == "" {
-		return nil
-	}
-	editions, err := NewLinePolicyService(s.db).GetEditions(appID)
-	if err != nil {
-		return err
-	}
-	for _, code := range editions.BaseFeatCodes {
-		if code == in.RequiredFeat {
-			return nil
-		}
-	}
-	for _, edition := range editions.Editions {
-		for _, code := range edition.FeatCodes {
-			if code == in.RequiredFeat {
-				return nil
-			}
-		}
-	}
-	return ErrCloudVarFeatureUnknown
+	return s.checkCloudLock(appID, in.RequiredFeat, in.Note)
 }
 
 // CreateLineVar adds a line key. A name already on the line, or one past the line's cap, is

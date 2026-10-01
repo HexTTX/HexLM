@@ -74,6 +74,28 @@ func TestCloudVarNotesMigrationAddsTheColumnOnce(t *testing.T) {
 	require.NoError(t, applySQLiteVersionedMigrationForTest(again, cloudVarNotesMigrationFor(t, "sqlite")), "a column AutoMigrate made is skipped")
 }
 
+func TestLinkHostNotesMigrationAddsTheColumnOnce(t *testing.T) {
+	migrations, err := LoadVersionedMigrations("sqlite")
+	require.NoError(t, err)
+	migration := migrations[78]
+	require.EqualValues(t, linkHostNotesMigrationVersion, migration.Version)
+	require.Equal(t, "link_host_notes", migration.Name)
+	for _, driver := range []string{"mysql", "postgres"} {
+		others, err := LoadVersionedMigrations(driver)
+		require.NoError(t, err)
+		require.Contains(t, others[78].SQL, "ALTER TABLE link_host_entries ADD COLUMN note", driver)
+	}
+	db := setupVersionedMigrationTestDB(t)
+	require.NoError(t, db.AutoMigrate(&SchemaMigration{}))
+	require.NoError(t, applySQLiteVersionedMigrationForTest(db, cloudPrimitivesMigrationFor(t, "sqlite")))
+	require.NoError(t, applySQLiteVersionedMigrationForTest(db, migration))
+	require.True(t, db.Migrator().HasColumn("link_host_entries", "note"))
+
+	again := setupVersionedMigrationTestDB(t)
+	require.NoError(t, again.AutoMigrate(&SchemaMigration{}, &models.LinkHostEntry{}))
+	require.NoError(t, applySQLiteVersionedMigrationForTest(again, migration), "a column AutoMigrate made is skipped")
+}
+
 func TestCloudPrimitivesMigrationIsANoOpAfterAutoMigrate(t *testing.T) {
 	db := setupVersionedMigrationTestDB(t)
 	require.NoError(t, db.AutoMigrate(&SchemaMigration{}, &models.CloudVarEntry{}, &models.LinkHostEntry{}, &models.CredHostEntry{}, &models.TelemetryEvent{}))

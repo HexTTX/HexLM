@@ -73,6 +73,7 @@ describe('layout navigation state', () => {
       '/cloud/functions',
       '/cloud/config',
       '/cloud/push',
+      '/cloud/links',
       '/market/orders',
       '/market/products',
       '/market/promotions',

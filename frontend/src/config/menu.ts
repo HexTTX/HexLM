@@ -35,6 +35,7 @@ import {
   Code2,
   Webhook,
   Database,
+  Link2,
   Package,
   ShoppingCart,
   Ticket,
@@ -96,7 +97,8 @@ export const menuItems: MenuItem[] = [
       { title: '云端函数', path: '/cloud/functions', icon: Code2 },
       { title: '动态配置', path: '/cloud/config', icon: Sliders },
       { title: '消息推送', path: '/cloud/push', icon: Webhook },
-      { title: '云端存档', path: '/cloud/storage', icon: Database }
+      { title: '云端存档', path: '/cloud/storage', icon: Database },
+      { title: '直链托管', path: '/cloud/links', icon: Link2 }
     ]
   },
   {

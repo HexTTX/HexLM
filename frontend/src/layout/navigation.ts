@@ -25,6 +25,7 @@ const mobileEmptyAppToolbarModes = new Map<string, Exclude<MobileEmptyAppToolbar
   ['/cloud/config', 'collapse'],
   ['/cloud/push', 'collapse'],
   ['/cloud/storage', 'collapse'],
+  ['/cloud/links', 'collapse'],
   ['/market/products', 'collapse'],
   ['/market/promotions', 'collapse'],
   ['/market/orders', 'collapse'],

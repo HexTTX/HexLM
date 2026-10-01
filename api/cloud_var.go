@@ -71,7 +71,7 @@ func GetCloudVars(c *gin.Context) {
 	limits := config.GetCloudVarLimits()
 	c.JSON(http.StatusOK, gin.H{
 		"items": views, "max_keys": limits.MaxLineKeys, "max_value_bytes": limits.MaxLineValueBytes,
-		"max_key_chars": limits.MaxKeyChars, "max_note_chars": services.CloudVarNoteMaxChars,
+		"max_key_chars": limits.MaxKeyChars, "max_note_chars": services.CloudNoteMaxChars,
 	})
 }
 
@@ -185,9 +185,9 @@ func writeCloudVarError(c *gin.Context, err error) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("键名只能用字母、数字与 . _ -，最多 %d 个字符", limits.MaxKeyChars)})
 	case errors.Is(err, services.ErrCloudDataTooLarge):
 		c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("值最多 %d 字节", limits.MaxLineValueBytes)})
-	case errors.Is(err, services.ErrCloudVarNoteTooLong):
-		c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("备注最多 %d 个字符", services.CloudVarNoteMaxChars)})
-	case errors.Is(err, services.ErrCloudVarFeatureUnknown):
+	case errors.Is(err, services.ErrCloudNoteTooLong):
+		c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("备注最多 %d 个字符", services.CloudNoteMaxChars)})
+	case errors.Is(err, services.ErrCloudFeatureUnknown):
 		c.JSON(http.StatusBadRequest, gin.H{"error": "这条线没有这个功能码"})
 	case errors.Is(err, services.ErrCloudVarKeyTaken):
 		c.JSON(http.StatusConflict, gin.H{"error": "这个键名已经有了"})
