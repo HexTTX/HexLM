@@ -42,11 +42,12 @@ export const CARD_STATE_FILTERS: ReadonlyArray<{ value: CardStateFilter; label: 
 ];
 
 export interface CardBatchGrant {
-    kind: 'time' | 'coin' | 'freeze';
+    kind: 'time' | 'coin' | 'freeze' | 'feat';
     tier: string;
-    minutes: number;
+    minutes: number;  // Set for time and freeze
     permanent: boolean;
     coins: number;
+    feat?: string;  // The feature a feat grant unlocks for good
 }
 
 export interface CardBatchCounts {
@@ -121,12 +122,15 @@ export function cardBatchGrantText(batch: Pick<CardBatch, 'grant' | 'item_code'>
     const grant = batch.grant;
     if (!grant) return batch.item_code || '未知内容';
     if (grant.kind === 'coin') return `${grant.coins} 币`;
+    if (grant.kind === 'freeze') return `冻结 ${formatMinutes(grant.minutes)}`;
+    if (grant.kind === 'feat') return grant.feat ? `功能买断 ${grant.feat}` : batch.item_code || '未知内容';
     if (grant.permanent) return TIME_TIER_LABELS.Life || '永久';
     if (grant.tier === TRIAL_CUSTOM_TIME_TIER) return formatMinutes(grant.minutes);
     return TIME_TIER_LABELS[grant.tier] || formatMinutes(grant.minutes);
 }
 
-function formatMinutes(minutes: number): string {
+/** A length in minutes in the largest whole unit: days, then hours, else minutes. */
+export function formatMinutes(minutes: number): string {
     if (minutes > 0 && minutes % 1440 === 0) return `${minutes / 1440} 天`;
     if (minutes > 0 && minutes % 60 === 0) return `${minutes / 60} 小时`;
     return `${minutes} 分钟`;

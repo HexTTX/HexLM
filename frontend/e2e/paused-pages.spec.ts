@@ -9,7 +9,6 @@ const DESKTOP = { width: 1440, height: 900 }
 const PHONE = { width: 390, height: 844 }
 
 const ADMIN_PAUSED = [
-  { path: '/market/products', title: '商品定价正在重做', phone: '新的价目表随后上线，旧商品已下线。' },
   { path: '/market/orders', title: '交易订单正在重做', phone: '旧订单已下线，新订单页随后台开单上线。' },
   { path: '/market/promotions', title: '优惠活动正在重做', phone: '优惠券与促销等新商城做好后再接上。' },
   { path: '/audit/sales', title: '销售流水正在重做', phone: '新流水随交易订单一起上线。' },

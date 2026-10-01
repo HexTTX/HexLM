@@ -24,7 +24,7 @@ async function mockApi(page: Page, cloudEnabled = true) {
       '/api/v1/apps/e2e-app': { app_id: 'e2e-app', name: 'E2E App', status: 'active', cloud_enabled: cloudEnabled },
       '/api/v1/cloud/vars': { items: entries, max_keys: 200, max_value_bytes: 16384, max_key_chars: 64, max_note_chars: 100 },
       '/api/v1/cloud/vars/user-keys': { count: 3 },
-      '/api/v1/lines/e2e-app/editions': { base_feat_codes: ['pro'], editions: [{ feat_codes: ['export'] }] },
+      '/api/v1/lines/e2e-app/feat-codes': { feat_codes: ['export', 'pro'] },
     }
     await route.fulfill({ json: responses[path] ?? {} })
   })

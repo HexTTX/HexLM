@@ -447,6 +447,26 @@ describe('OperationLog', () => {
     expect(wrapper.text()).not.toContain('fetch_codes')
   })
 
+  it('labels price list changes as 商品定价 and filters by them', async () => {
+    setupCurrentApp()
+    mockLogResponses([{
+      ...logs[0]!,
+      log_id: 'log-pricing',
+      app_id: 'app-1',
+      module: 'pricing',
+      action: 'update',
+      detail: '修改价目 TIME Mont ¥30.00',
+    }], 1)
+
+    const wrapper = await mountOperationLog()
+
+    expect(logRow(wrapper, '修改价目 TIME Mont ¥30.00').text()).toContain('商品定价')
+    mockedApiGet.mockClear()
+    await moduleDesktopOptions(wrapper).findAll('button').find(button => button.text() === '商品定价')!.trigger('click')
+    await flushPromises()
+    expect(mockedApiGet).toHaveBeenLastCalledWith('logs/operation', { params: expect.objectContaining({ module: 'pricing' }) })
+  })
+
   it('narrows to one organization from its link and shows its enterprise admins', async () => {
     setupCurrentApp()
     route.query = { org: 'org-lab' }

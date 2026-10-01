@@ -3,6 +3,7 @@ package services
 import (
 	"errors"
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -16,17 +17,35 @@ const (
 	GrantTime   GrantKind = "time"
 	GrantCoin   GrantKind = "coin"
 	GrantFreeze GrantKind = "freeze"
+	GrantFeat   GrantKind = "feat"
 )
 
 // Grant is what one purchase gives an identity. Seconds is set for TIME and Freeze, Coins for
-// COIN; a Life grant sets Permanent instead of Seconds. Trial marks a free grant.
+// COIN and Feat for a bought feature; a Life grant sets Permanent instead of Seconds. Trial marks
+// a free grant.
 type Grant struct {
 	Kind      GrantKind
 	Tier      string
 	Seconds   int64
 	Permanent bool
 	Coins     int64
+	Feat      string
 	Trial     bool
+}
+
+// Item code prefixes of a freeze and of a bought feature: "Freeze:<days>" and "Feat:<code>".
+const (
+	freezeItemPrefix = "Freeze"
+	featItemPrefix   = "Feat"
+	rebindItemPrefix = "ReBind"
+)
+
+// featCodePattern is the shape of a feature code, the same everywhere a line names one.
+var featCodePattern = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,31}$`)
+
+// ValidFeatCode reports whether code has the shape of a feature code.
+func ValidFeatCode(code string) bool {
+	return featCodePattern.MatchString(code)
 }
 
 // ErrItemCodeInvalid rejects an item code that names no known tier or carries a bad amount.
@@ -63,12 +82,19 @@ var coinTiers = map[string]bool{
 const maxGrantAmount = int64(1) << 40
 
 // ParseItemCode reads what an item code grants, following the billing gear grammar: fixed TIME
-// tiers by name (Life is permanent), "Time-Cstm:<minutes>", and COIN tiers with their coin
-// count such as "King:1000". Rebind codes parse but are not redeemable onto an entitlement.
+// tiers by name (Life is permanent), "Time-Cstm:<minutes>", COIN tiers with their coin count such
+// as "King:1000", "Freeze:<days>" and "Feat:<code>". Rebind codes parse but are not redeemable
+// onto an entitlement.
 func ParseItemCode(itemCode string) (Grant, error) {
 	name, amountText, hasAmount := strings.Cut(strings.TrimSpace(itemCode), ":")
-	if name == "ReBind" {
+	switch name {
+	case rebindItemPrefix:
 		return Grant{}, ErrItemCodeNotRedeemable
+	case featItemPrefix:
+		if !hasAmount || !ValidFeatCode(amountText) {
+			return Grant{}, fmt.Errorf("%w: %q", ErrItemCodeInvalid, itemCode)
+		}
+		return Grant{Kind: GrantFeat, Feat: amountText}, nil
 	}
 	amount := int64(0)
 	if hasAmount {
@@ -92,7 +118,27 @@ func ParseItemCode(itemCode string) (Grant, error) {
 	if coinTiers[name] && hasAmount {
 		return Grant{Kind: GrantCoin, Tier: name, Coins: amount}, nil
 	}
+	if name == freezeItemPrefix && hasAmount && amount <= maxGrantAmount/day {
+		return Grant{Kind: GrantFreeze, Seconds: amount * day}, nil
+	}
 	return Grant{}, fmt.Errorf("%w: %q", ErrItemCodeInvalid, itemCode)
+}
+
+// ParseRebindCount reads how many rebind codes a rebind item code sells: "ReBind" is one,
+// "ReBind:<n>" is n.
+func ParseRebindCount(itemCode string) (int64, error) {
+	name, countText, hasCount := strings.Cut(strings.TrimSpace(itemCode), ":")
+	if name != rebindItemPrefix {
+		return 0, fmt.Errorf("%w: %q", ErrItemCodeInvalid, itemCode)
+	}
+	if !hasCount {
+		return 1, nil
+	}
+	count, err := strconv.ParseInt(countText, 10, 64)
+	if err != nil || count <= 0 || count > maxGrantAmount {
+		return 0, fmt.Errorf("%w: %q", ErrItemCodeInvalid, itemCode)
+	}
+	return count, nil
 }
 
 func (grant Grant) validate() error {
@@ -111,6 +157,10 @@ func (grant Grant) validate() error {
 	case GrantFreeze:
 		if grant.Seconds <= 0 || grant.Seconds > maxGrantAmount {
 			return fmt.Errorf("%w: freeze grant needs a positive length", ErrItemCodeInvalid)
+		}
+	case GrantFeat:
+		if !ValidFeatCode(grant.Feat) {
+			return fmt.Errorf("%w: feature grant needs a feature code", ErrItemCodeInvalid)
 		}
 	default:
 		return fmt.Errorf("%w: unknown grant kind %q", ErrItemCodeInvalid, grant.Kind)

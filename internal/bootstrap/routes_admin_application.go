@@ -64,6 +64,7 @@ func registerAdminApplicationRoutes(adminAPI *gin.RouterGroup) {
 		lines.PUT("/:sid/level", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.UpdateLineLevelPolicy)
 		lines.GET("/:sid/editions", api.GetLineEditions)
 		lines.PUT("/:sid/editions", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.UpdateLineEditions)
+		lines.GET("/:sid/feat-codes", api.GetLineFeatCodes)
 	}
 
 	// 用户档案

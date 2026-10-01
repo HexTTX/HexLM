@@ -57,11 +57,9 @@ export function jsonState(value: string): 'valid' | 'invalid' | null {
     }
 }
 
-// lineFeatureCodes collects the feature codes a line uses, from its main line and its editions.
-export function lineFeatureCodes(editions: { base_feat_codes?: string[]; editions?: { feat_codes?: string[] }[] }): string[] {
-    const codes = new Set<string>(editions.base_feat_codes ?? []);
-    for (const edition of editions.editions ?? []) {
-        for (const code of edition.feat_codes ?? []) codes.add(code);
-    }
-    return [...codes].sort();
+// lineFeatureCodes reads `GET /lines/:sid/feat-codes`: every code the line uses, from its editions,
+// its tier bundles and its single feature sales, so a code sold on its own can also lock a key.
+export function lineFeatureCodes(response: { feat_codes?: unknown }): string[] {
+    const codes = Array.isArray(response.feat_codes) ? response.feat_codes : [];
+    return [...new Set(codes.filter((code): code is string => typeof code === 'string' && code !== ''))].sort();
 }

@@ -77,6 +77,7 @@ type CardBatchGrant struct {
 	Minutes   int64     `json:"minutes"`
 	Permanent bool      `json:"permanent"`
 	Coins     int64     `json:"coins"`
+	Feat      string    `json:"feat"`
 }
 
 // cardBatchGrantOf reads the grant of a purchase for the console, or nil when it has none.
@@ -87,6 +88,7 @@ func cardBatchGrantOf(purchase *models.Purchase) *CardBatchGrant {
 	}
 	return &CardBatchGrant{
 		Kind: grant.Kind, Tier: grant.Tier, Minutes: grant.Seconds / 60, Permanent: grant.Permanent, Coins: grant.Coins,
+		Feat: grant.Feat,
 	}
 }
 

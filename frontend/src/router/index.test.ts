@@ -216,7 +216,7 @@ describe('router', () => {
   it('pauses the retired commerce pages in both portals and leaves live pages alone', async () => {
     const { default: router, getAdminRouteLoader } = await import('./index')
     const paused = [
-      '/market/products', '/market/orders', '/market/promotions', '/audit/sales',
+      '/market/orders', '/market/promotions', '/audit/sales',
       '/agent/supply', '/agent/audit', '/agent/ledger',
       '/agent-portal/products', '/agent-portal/supply', '/agent-portal/sales', '/agent-portal/balance',
     ]
@@ -226,7 +226,11 @@ describe('router', () => {
     }
     expect(router.resolve('/agent/list').meta.paused).toBe(false)
     expect(router.resolve('/agent-portal/cards').meta.paused).toBe(false)
+    // The price list is back: 商品定价 opens the new page, not the paused card.
+    expect(router.resolve('/market/products').meta.paused).toBe(false)
+    expect(router.resolve('/market/products').meta.title).toBe('商品定价')
     // Hover prefetch still finds a component for a paused tab.
+    expect(getAdminRouteLoader('/market/orders')).toBeTypeOf('function')
     expect(getAdminRouteLoader('/market/products')).toBeTypeOf('function')
   })
 

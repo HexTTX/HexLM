@@ -26,7 +26,8 @@ var (
 const CloudNoteMaxChars = 100
 
 // checkCloudLock takes a lock and a note the owner set on a line entry. A lock must be a feature
-// code the line uses, so a typo cannot lock an entry away from everyone for good.
+// code the line uses, from its editions, its tier bundles or its single feature sales, so a typo
+// cannot lock an entry away from everyone for good.
 func (s *CloudPrimitiveService) checkCloudLock(appID, requiredFeat, note string) error {
 	if utf8.RuneCountInString(note) > CloudNoteMaxChars {
 		return ErrCloudNoteTooLong
@@ -34,17 +35,12 @@ func (s *CloudPrimitiveService) checkCloudLock(appID, requiredFeat, note string)
 	if requiredFeat == "" {
 		return nil
 	}
-	editions, err := NewLinePolicyService(s.db).GetEditions(appID)
+	codes, err := LineFeatCodes(s.db, appID)
 	if err != nil {
 		return err
 	}
-	if slices.Contains(editions.BaseFeatCodes, requiredFeat) {
+	if slices.Contains(codes, requiredFeat) {
 		return nil
-	}
-	for _, edition := range editions.Editions {
-		if slices.Contains(edition.FeatCodes, requiredFeat) {
-			return nil
-		}
 	}
 	return ErrCloudFeatureUnknown
 }

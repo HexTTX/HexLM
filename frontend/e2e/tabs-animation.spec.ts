@@ -215,8 +215,8 @@ test('moves the shared indicator to the active desktop sidebar item', async ({ p
 
   await marketItem.click()
   await expect(page).toHaveURL(/\/market\/products$/)
-  // 商品定价 is paused while the price list is rebuilt; its tab still opens and says so.
-  await expect(page.getByTestId('paused-page-title')).toHaveText('商品定价正在重做')
+  // 商品定价 opens the price list; this line has no rows yet.
+  await expect(page.getByTestId('price-empty')).toContainText('还没有价目')
   await waitForRouteTransitionToFinish(page)
   await expect(page.getByTestId('admin-sidebar-indicator')).toBeVisible()
 

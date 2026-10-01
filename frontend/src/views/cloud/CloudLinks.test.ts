@@ -43,7 +43,7 @@ const links: LinkHost[] = [
 function mockResponses(items: LinkHost[] = links) {
   mockedGet.mockImplementation(async (url: string) => {
     if (url === '/cloud/links') return { data: { items: items.map(item => ({ ...item })), max_entries: 200, max_url_chars: 2048, max_key_chars: 64, max_note_chars: 100 } }
-    if (url === '/lines/app-1/editions') return { data: { base_feat_codes: ['pro'], editions: [] } }
+    if (url === '/lines/app-1/feat-codes') return { data: { feat_codes: ['pro', 'sold_alone'] } }
     throw new Error(`Unexpected GET ${url}`)
   })
   mockedPost.mockResolvedValue({ data: {} })
@@ -126,6 +126,9 @@ describe('CloudLinks', () => {
 
     await wrapper.findAll('[data-testid="link-host-edit"]')[0]!.trigger('click')
     await flushPromises()
+    // A code the line only sells on its own can lock a link too.
+    expect(mockedGet).toHaveBeenCalledWith('/lines/app-1/feat-codes')
+    expect(wrapper.get('[data-testid="link-host-form-dialog"]').text()).toContain('sold_alone')
     expect(wrapper.get('[data-testid="link-host-form-key"]').attributes('readonly')).toBeDefined()
     await wrapper.get('[data-testid="link-host-form-url"]').setValue('https://cdn.example.com/intro-v2.mp4')
     await wrapper.get('[data-testid="link-host-form-submit"]').trigger('click')

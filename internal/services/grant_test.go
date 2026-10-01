@@ -22,6 +22,8 @@ func TestParseItemCodeReadsTheBillingGearGrammar(t *testing.T) {
 		{"Time-Cstm:90", Grant{Kind: GrantTime, Tier: models.TimeTierCustom, Seconds: 90 * 60}},
 		{"King:1000", Grant{Kind: GrantCoin, Tier: "King", Coins: 1000}},
 		{"Coin-Cstm:5", Grant{Kind: GrantCoin, Tier: "Coin-Cstm", Coins: 5}},
+		{"Freeze:15", Grant{Kind: GrantFreeze, Seconds: 15 * day}},
+		{"Feat:export_pdf", Grant{Kind: GrantFeat, Feat: "export_pdf"}},
 	}
 	for _, tc := range cases {
 		grant, err := ParseItemCode(tc.code)
@@ -32,7 +34,8 @@ func TestParseItemCodeReadsTheBillingGearGrammar(t *testing.T) {
 }
 
 func TestParseItemCodeRejectsMalformedCodes(t *testing.T) {
-	for _, code := range []string{"", "Bogus", "Time-Cstm", "Time-Cstm:0", "Days:3", "Life:1", "King", "King:0", "King:-1", "King:abc", "Gold:1099511627777"} {
+	for _, code := range []string{"", "Bogus", "Time-Cstm", "Time-Cstm:0", "Days:3", "Life:1", "King", "King:0", "King:-1", "King:abc", "Gold:1099511627777",
+		"Freeze", "Freeze:0", "Freeze:abc", "Freeze:12725830", "Feat", "Feat:", "Feat:Export", "Feat:9lives", "Feat:a b"} {
 		_, err := ParseItemCode(code)
 		require.ErrorIs(t, err, ErrItemCodeInvalid, code)
 	}

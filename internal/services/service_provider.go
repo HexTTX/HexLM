@@ -172,6 +172,11 @@ func (p Provider) Purchase() *PurchaseService {
 	return NewPurchaseService(p.DB())
 }
 
+// Pricing creates the price list and tier feature service with the provider DB.
+func (p Provider) Pricing() *PricingService {
+	return NewPricingService(p.DB())
+}
+
 // Version creates a version service with the provider DB.
 func (p Provider) Version() *VersionService {
 	return NewVersionService(p.DB())

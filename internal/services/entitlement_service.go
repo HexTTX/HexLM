@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -25,6 +26,11 @@ var (
 	ErrFreezeNotApplicable = errors.New("freeze needs running, non-permanent time")
 	// ErrNotFrozen is returned when an early unfreeze finds nothing frozen.
 	ErrNotFrozen = errors.New("entitlement is not frozen")
+	// ErrFeatAlreadyOwned: the identity already bought this feature. A feature card that hits
+	// this is not consumed, and a later refund of the first purchase cannot strip a second one.
+	ErrFeatAlreadyOwned = errors.New("feature is already owned")
+	// ErrFeatCodesFull: the bought features no longer fit the column.
+	ErrFeatCodesFull = errors.New("too many bought features")
 	// ErrInsufficientCoins is returned when a deduction would take the balance below zero.
 	ErrInsufficientCoins = errors.New("insufficient coins")
 	// ErrCoinAmountInvalid rejects zero and negative deductions; letting a negative one through
@@ -36,6 +42,9 @@ var (
 
 // maxOpIDLength bounds the client-chosen operation ID until the terminal protocol settles its limit.
 const maxOpIDLength = 64
+
+// maxOwnedFeatCodesLength is the size of entitlements.feat_codes.
+const maxOwnedFeatCodesLength = 700
 
 // EntitlementTimeActive reports whether time-based rights hold at now. Frozen time counts as
 // expired: during a freeze the identity can still sign in and redeem, but nothing that needs
@@ -172,6 +181,16 @@ func applyGrantInTx(tx *gorm.DB, appID, endUserID string, grant Grant, now time.
 			freezeUntil := start.Add(span)
 			expiresAt := entitlement.ExpiresAt.Add(span)
 			entitlement.FreezeUntil, entitlement.ExpiresAt = &freezeUntil, &expiresAt
+		case GrantFeat:
+			codes := splitFeatCodes(entitlement.FeatCodes)
+			if slices.Contains(codes, grant.Feat) {
+				return ErrFeatAlreadyOwned
+			}
+			joined := strings.Join(append(codes, grant.Feat), ",")
+			if len(joined) > maxOwnedFeatCodesLength {
+				return ErrFeatCodesFull
+			}
+			entitlement.FeatCodes = joined
 		}
 		// A paid grant makes the whole entitlement paid; a free one only marks an identity that
 		// held nothing before.
@@ -209,6 +228,10 @@ func reclaimGrantInTx(tx *gorm.DB, appID, endUserID string, grant Grant, now tim
 			if entitlementFrozen(entitlement, now) {
 				entitlement.FreezeUntil = nil
 			}
+		case GrantFeat:
+			// Locking a bought feature back always works: there is no amount to fall short of.
+			codes := splitFeatCodes(entitlement.FeatCodes)
+			entitlement.FeatCodes = strings.Join(slices.DeleteFunc(codes, func(code string) bool { return code == grant.Feat }), ",")
 		}
 		return nil
 	})

@@ -44,7 +44,7 @@ function mockResponses(items: CloudVar[] = entries, shadowed = 0, maxKeys = 200)
   mockedGet.mockImplementation(async (url: string) => {
     if (url === '/cloud/vars') return { data: { items: items.map(item => ({ ...item })), max_keys: maxKeys, max_value_bytes: 16384, max_key_chars: 64, max_note_chars: 100 } }
     if (url === '/cloud/vars/user-keys') return { data: { count: shadowed } }
-    if (url === '/lines/app-1/editions') return { data: { base_feat_codes: ['pro'], editions: [{ feat_codes: ['export'] }] } }
+    if (url === '/lines/app-1/feat-codes') return { data: { feat_codes: ['bundle_only', 'export', 'pro'] } }
     throw new Error(`Unexpected GET ${url}`)
   })
   mockedPost.mockResolvedValue({ data: {} })
@@ -162,6 +162,9 @@ describe('CloudConfig', () => {
 
     await wrapper.findAll('[data-testid="cloud-var-edit"]')[0]!.trigger('click')
     await flushPromises()
+    // The lock offers every code the line uses, including one only a tier bundle or a single sale names.
+    expect(mockedGet).toHaveBeenCalledWith('/lines/app-1/feat-codes')
+    expect(wrapper.get('[data-testid="cloud-var-form-dialog"]').text()).toContain('bundle_only')
     expect(wrapper.get('[data-testid="cloud-var-form-key"]').attributes('readonly')).toBeDefined()
     expect(wrapper.get('[data-testid="cloud-var-form-format"]').attributes('disabled')).toBeUndefined()
     await wrapper.get('[data-testid="cloud-var-form-value"]').setValue('{"text": ')

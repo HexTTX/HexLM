@@ -107,7 +107,7 @@ async function loadFeatures() {
     features.value = [];
     if (!appId) return;
     try {
-        const response = await api.get(`/lines/${encodeURIComponent(appId)}/editions`);
+        const response = await api.get(`/lines/${encodeURIComponent(appId)}/feat-codes`);
         if (appId === appStore.currentAppId) features.value = lineFeatureCodes(response.data || {});
     } catch {
         // The editor falls back to the link's own lock; saving still checks the code on the server.

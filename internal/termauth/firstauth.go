@@ -295,7 +295,8 @@ func cardUnusable(err error) bool {
 	for _, target := range []error{
 		services.ErrEndUserNotFound, services.ErrRedeemCodeNotFound, services.ErrRedeemCodeRedeemed,
 		services.ErrRedeemCodeRevoked, services.ErrRedeemCodeExpired, services.ErrFreezeNotApplicable,
-		services.ErrItemCodeNotRedeemable,
+		services.ErrItemCodeNotRedeemable, services.ErrFeatAlreadyOwned, services.ErrFeatCodesFull,
+		services.ErrEditionGrantPending,
 	} {
 		if errors.Is(err, target) {
 			return true

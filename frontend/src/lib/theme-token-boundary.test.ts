@@ -431,6 +431,11 @@ const rewrittenPageSources = [
   'views/license/components/SessionMonitorToolbar.vue',
   'views/license/components/SessionRowItem.vue',
   'components/PausedPage.vue',
+  'views/market/PricingList.vue',
+  'views/market/components/PriceFormDialog.vue',
+  'views/market/components/PriceRowItem.vue',
+  'views/market/components/PriceTierDialog.vue',
+  'types/pricing.ts',
 ];
 
 const tailwindPalette = 'slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose';

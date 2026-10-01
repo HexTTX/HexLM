@@ -483,6 +483,8 @@ func databaseSchemaModels() []interface{} {
 		&models.TimeSpend{},
 		&models.CardFetchRecord{},
 		&models.Purchase{},
+		&models.Pricing{},
+		&models.TierFeatureMap{},
 		&models.Device{},
 		&models.ReissueCredential{},
 		&models.BootNonce{},

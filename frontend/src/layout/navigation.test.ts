@@ -54,9 +54,14 @@ describe('layout navigation state', () => {
     expect(needsAppFilterForPath('/audit/logs')).toBe(true);
   });
 
+  it('keeps the app selector on the price list, which follows the selected line', () => {
+    expect(needsAppFilterForPath('/market/products')).toBe(true);
+    expect(getMobileEmptyAppToolbarMode('/market/products', null)).toBe('collapse');
+    expect(getMobileEmptyAppToolbarMode('/market/products', 'app-1')).toBe('default');
+  });
+
   it('shows no app selector on the paused commerce pages, which read no application', () => {
     [
-      '/market/products',
       '/market/promotions',
       '/market/orders',
       '/agent/supply',

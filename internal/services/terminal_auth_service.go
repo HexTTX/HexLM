@@ -127,10 +127,10 @@ type TerminalRights struct {
 }
 
 // TerminalRightsFor works out what the identity holds on its line at now. The feature set joins
-// the features bought outright, the main line's features, and those of the edition in effect and
-// of every edition below it. On a time-billed line an edition is in effect only while the time
-// runs; a coin line's edition is bought outright. An edition that no longer exists counts as the
-// main line.
+// the features bought outright, the main line's features, those of the edition in effect and of
+// every edition below it, and on a time-billed line the bundle of the identity's TIME tier. On a
+// time-billed line the edition and the bundle count only while the time runs and is not frozen; a
+// coin line's edition is bought outright. An edition that no longer exists counts as the main line.
 func (s *LinePolicyService) TerminalRightsFor(app *models.App, identity *Identity, now time.Time) (*TerminalRights, error) {
 	if identity.Credential.OrganizationID != nil {
 		return s.enterpriseRights(app, identity, now)
@@ -178,6 +178,14 @@ func (s *LinePolicyService) TerminalRightsFor(app *models.App, identity *Identit
 		case !errors.Is(err, gorm.ErrRecordNotFound):
 			return nil, err
 		}
+	}
+	// The tier bundle comes with the subscription: only while the time runs and is not frozen.
+	if rights.TimeBilled && rights.TimeValid {
+		bundled, err := TierFeatureCodes(s.db, app.AppID, entitlement.ActiveTier)
+		if err != nil {
+			return nil, err
+		}
+		features = append(features, bundled...)
 	}
 	slices.Sort(features)
 	rights.FeatCodes = slices.Compact(features)

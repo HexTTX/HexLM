@@ -64,9 +64,9 @@ test.beforeEach(async ({ page }) => {
 			json: { items: [], max_keys: 200, max_value_bytes: 16384, max_key_chars: 64, max_note_chars: 100 },
 		}),
 	);
-	await page.route("**/api/v1/lines/teleport-e2e-app/editions", (route) =>
+	await page.route("**/api/v1/lines/teleport-e2e-app/feat-codes", (route) =>
 		route.fulfill({
-			json: { base_feat_codes: [], editions: [] },
+			json: { feat_codes: [] },
 		}),
 	);
 	await page.route("**/api/v1/license/cards*", (route) =>

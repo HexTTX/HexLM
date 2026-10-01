@@ -60,6 +60,8 @@ func AdminRoutePermission(method, path string) (string, bool) {
 		{"/api/v1/license/users", models.PermissionUserView, models.PermissionUserUpdate},
 		{"/api/v1/license/cards", models.PermissionCardView, models.PermissionCardUpdate},
 		{"/api/v1/license/enterprises", models.PermissionEnterpriseView, models.PermissionEnterpriseUpdate},
+		{"/api/v1/market/prices", "pricing:view", "pricing:update"},
+		{"/api/v1/market/tier-features", "pricing:view", "pricing:update"},
 		{"/api/v1/agents", models.PermissionAgentView, models.PermissionAgentUpdate},
 		{"/api/v1/sessions", "session:view", "session:update"},
 		{"/api/v1/logs", models.PermissionAuditView, models.PermissionAuditView},

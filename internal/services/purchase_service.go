@@ -143,9 +143,10 @@ func advancePurchaseInTx(tx *gorm.DB, purchaseID, target string, now time.Time) 
 	return ErrPurchaseStateConflict
 }
 
-// PurchaseGrant reads what one card of a purchase grants from its item type and item code.
-// Rebind cards are spent on a device switch instead of being redeemed onto an entitlement, and the
-// remaining item types never mint cards, so all of those report ErrItemCodeNotRedeemable.
+// PurchaseGrant reads what one card of a purchase grants from its item type and item code: time,
+// coins, a freeze or a bought feature. Rebind cards are spent on a device switch instead of being
+// redeemed onto an entitlement, and the remaining item types never mint cards, so all of those
+// report ErrItemCodeNotRedeemable.
 func PurchaseGrant(purchase *models.Purchase) (Grant, error) {
 	if purchase.EditionID != nil && *purchase.EditionID != "" {
 		return Grant{}, ErrEditionGrantPending
@@ -156,6 +157,10 @@ func PurchaseGrant(purchase *models.Purchase) (Grant, error) {
 		want = GrantTime
 	case models.ItemTypeCoin:
 		want = GrantCoin
+	case models.ItemTypeFreeze:
+		want = GrantFreeze
+	case models.ItemTypeFeatCode:
+		want = GrantFeat
 	default:
 		return Grant{}, fmt.Errorf("%w: %s", ErrItemCodeNotRedeemable, purchase.ItemType)
 	}
