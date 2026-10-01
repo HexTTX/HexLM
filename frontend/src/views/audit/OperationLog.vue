@@ -877,7 +877,6 @@ const moduleOptions = [
   { value: 'agent_audit', label: '提卡审计' },
   { value: 'card', label: '卡密管理' },
   { value: 'enterprise', label: '企业用户' },
-  { value: 'cloud_config', label: '云配置' },
   { value: 'cloud_function', label: '云函数' },
   { value: 'push_message', label: '消息推送' },
   { value: 'cloud_storage', label: '云存储' },
@@ -1014,7 +1013,6 @@ const getModuleLabel = (module: string) => {
     mcp: 'MCP 调用',
     card: '卡密管理',
     enterprise: '企业用户',
-    cloud_config: '云配置',
     cloud_function: '云函数',
     push_message: '消息推送',
     cloud_storage: '云存储',
@@ -1070,7 +1068,6 @@ const getModuleStyle = (module: string) => {
     agent_audit: 'border-indigo-500/50 text-indigo-500',
     card: 'border-green-500/50 text-green-500',
     enterprise: 'border-primary/50 text-primary',
-    cloud_config: 'border-teal-500/50 text-teal-500',
     cloud_function: 'border-teal-500/50 text-teal-500',
     push_message: 'border-teal-500/50 text-teal-500',
     cloud_storage: 'border-teal-500/50 text-teal-500',
@@ -1180,7 +1177,6 @@ const getActionIcon = (action: string) => {
 		mcp_token_reveal: Eye,
 		mcp_token_view: Eye,
 		mcp_token_revoke: KeyRound,
-			reconcile_key: CheckCircle,
   };
   return icons[action] || Activity;
 };
@@ -1271,7 +1267,6 @@ const getActionLabel = (action: string) => {
 		mcp_token_reveal: '展示 MCP Token',
 		mcp_token_view: '查看 MCP Token',
 		mcp_token_revoke: '撤销 MCP Token',
-			reconcile_key: '处理配置键冲突',
     batch_ban: '批量封禁',
     batch_unban: '批量解封',
     batch_set_expired: '批量过期',

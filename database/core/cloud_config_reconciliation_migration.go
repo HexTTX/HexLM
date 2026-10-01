@@ -12,15 +12,19 @@ import (
 	"strings"
 	"time"
 
-	"hexlm/database/models"
-
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
 
+// The cloud config tables no longer have models; the old migrations name them directly.
 const (
-	cloudConfigVisibleKeyIndex   = "idx_cloud_configs_app_visible_key"
-	cloudConfigMigrationPageSize = 32
+	legacyCloudConfigsTable                   = "cloud_configs"
+	legacyCloudConfigReconciliationCasesTable = "cloud_config_key_reconciliation_cases"
+	cloudConfigVisibleKeyIndex                = "idx_cloud_configs_app_visible_key"
+	cloudConfigMigrationPageSize              = 32
+	cloudConfigMigrationStatusActive          = "active"
+	cloudConfigMigrationStatusInactive        = "inactive"
+	cloudConfigMigrationReconciliationPending = "pending"
 )
 
 type cloudConfigMigrationRow struct {
@@ -34,8 +38,30 @@ type cloudConfigMigrationGroup struct {
 	key   string
 }
 
+// cloudConfigReconciliationCaseRow is the row shape the recovery migration writes.
+type cloudConfigReconciliationCaseRow struct {
+	AppID            string     `gorm:"primaryKey;type:varchar(36);column:app_id"`
+	Key              string     `gorm:"primaryKey;size:100;column:config_key"`
+	ConfigIDs        string     `gorm:"type:text;not null;column:config_ids"`
+	Status           string     `gorm:"size:20;not null;column:status"`
+	ResolvedConfigID *string    `gorm:"type:varchar(36);column:resolved_config_id"`
+	ResolvedByUserID *string    `gorm:"type:varchar(36);column:resolved_by_user_id"`
+	ResolvedAt       *time.Time `gorm:"column:resolved_at"`
+	CreatedAt        time.Time  `gorm:"column:created_at"`
+	UpdatedAt        time.Time  `gorm:"column:updated_at"`
+}
+
+func (cloudConfigReconciliationCaseRow) TableName() string {
+	return legacyCloudConfigReconciliationCasesTable
+}
+
+// runVersionedMigrationPostApply finishes 000042 on a schema that still has cloud configs; a new
+// install never has the table, so there is nothing to reconcile.
 func runVersionedMigrationPostApply(db *gorm.DB, migration VersionedMigration) error {
 	if migration.Version != cloudConfigReconciliationRecoveryMigrationVersion {
+		return nil
+	}
+	if !db.Migrator().HasTable(legacyCloudConfigsTable) {
 		return nil
 	}
 	return reconcileCloudConfigKeyMigration(db, normalizeMigrationDriver(migration.Driver))
@@ -97,9 +123,9 @@ func reconcileLockedCloudConfigKeys(db *gorm.DB, driver string) error {
 func quarantineNullCloudConfigKeys(db *gorm.DB, now time.Time, driver string) error {
 	quotedKey := cloudConfigKeyIdentifier(driver)
 	result := db.Table("cloud_configs").
-		Where("status = ? AND deleted_at IS NULL AND "+quotedKey+" IS NULL", models.CloudConfigStatusActive).
+		Where("status = ? AND deleted_at IS NULL AND "+quotedKey+" IS NULL", cloudConfigMigrationStatusActive).
 		Updates(map[string]interface{}{
-			"status":             models.CloudConfigStatusInactive,
+			"status":             cloudConfigMigrationStatusInactive,
 			"client_visible_key": nil,
 			"updated_at":         now,
 		})
@@ -115,7 +141,7 @@ func findDuplicateActiveCloudConfigKeys(db *gorm.DB, driver string) (map[cloudCo
 	var lastID *string
 	for {
 		query := "SELECT id, app_id, " + quotedKey + " AS config_key FROM cloud_configs WHERE status = ? AND deleted_at IS NULL"
-		args := []interface{}{models.CloudConfigStatusActive}
+		args := []interface{}{cloudConfigMigrationStatusActive}
 		if lastID != nil {
 			query += " AND id > ?"
 			args = append(args, *lastID)
@@ -168,11 +194,11 @@ func sortedCloudConfigMigrationGroups(groups map[cloudConfigMigrationGroup][]str
 func upsertCloudConfigReconciliationCase(db *gorm.DB, group cloudConfigMigrationGroup, groupIDs []string, now time.Time) error {
 	ids := append([]string(nil), groupIDs...)
 	sort.Strings(ids)
-	caseRecord := models.CloudConfigKeyReconciliationCase{
+	caseRecord := cloudConfigReconciliationCaseRow{
 		AppID:     group.appID,
 		Key:       group.key,
 		ConfigIDs: strings.Join(ids, ","),
-		Status:    models.CloudConfigKeyReconciliationStatusPending,
+		Status:    cloudConfigMigrationReconciliationPending,
 		CreatedAt: now,
 		UpdatedAt: now,
 	}
@@ -180,7 +206,7 @@ func upsertCloudConfigReconciliationCase(db *gorm.DB, group cloudConfigMigration
 		Columns: []clause.Column{{Name: "app_id"}, {Name: "config_key"}},
 		DoUpdates: clause.Assignments(map[string]interface{}{
 			"config_ids":          caseRecord.ConfigIDs,
-			"status":              models.CloudConfigKeyReconciliationStatusPending,
+			"status":              cloudConfigMigrationReconciliationPending,
 			"resolved_config_id":  nil,
 			"resolved_by_user_id": nil,
 			"resolved_at":         nil,
@@ -194,9 +220,9 @@ func upsertCloudConfigReconciliationCase(db *gorm.DB, group cloudConfigMigration
 
 func deactivateDuplicateCloudConfigs(db *gorm.DB, group cloudConfigMigrationGroup, now time.Time, driver string) error {
 	result := db.Table("cloud_configs").
-		Where("app_id = ? AND "+cloudConfigKeyEqualsPredicate(driver)+" AND status = ? AND deleted_at IS NULL", group.appID, group.key, models.CloudConfigStatusActive).
+		Where("app_id = ? AND "+cloudConfigKeyEqualsPredicate(driver)+" AND status = ? AND deleted_at IS NULL", group.appID, group.key, cloudConfigMigrationStatusActive).
 		Updates(map[string]interface{}{
-			"status":             models.CloudConfigStatusInactive,
+			"status":             cloudConfigMigrationStatusInactive,
 			"client_visible_key": nil,
 			"updated_at":         now,
 		})
@@ -210,12 +236,12 @@ func synchronizeCloudConfigVisibleKeys(db *gorm.DB, now time.Time, driver string
 	quotedKey := cloudConfigKeyIdentifier(driver)
 	if err := db.Exec(
 		"UPDATE cloud_configs SET client_visible_key = "+quotedKey+", updated_at = ? WHERE status = ? AND deleted_at IS NULL",
-		now, models.CloudConfigStatusActive,
+		now, cloudConfigMigrationStatusActive,
 	).Error; err != nil {
 		return fmt.Errorf("synchronize active cloud config keys: %w", err)
 	}
 	result := db.Table("cloud_configs").
-		Where("(status IS NULL OR status <> ? OR deleted_at IS NOT NULL) AND client_visible_key IS NOT NULL", models.CloudConfigStatusActive).
+		Where("(status IS NULL OR status <> ? OR deleted_at IS NOT NULL) AND client_visible_key IS NOT NULL", cloudConfigMigrationStatusActive).
 		Updates(map[string]interface{}{"client_visible_key": nil, "updated_at": now})
 	if result.Error != nil {
 		return fmt.Errorf("clear hidden cloud config keys: %w", result.Error)

@@ -54,11 +54,8 @@ func setupAdminAppServiceTestDB(t *testing.T) *gorm.DB {
 		&models.PaymentChannelReconciliationCase{},
 		&models.RefundReconciliationCase{},
 		&models.ShopNotificationDelivery{},
-		&models.UserStorage{},
 		&models.Version{},
 		&models.Product{},
-		&models.CloudConfig{},
-		&models.CloudConfigKeyReconciliationCase{},
 		&models.CloudFunction{},
 		&models.CloudFunctionTriggerReconciliationCase{},
 		&models.PushMessage{},
@@ -548,7 +545,6 @@ func TestAdminAppServiceDeleteBlockersAndCascade(t *testing.T) {
 	db := setupAdminAppServiceTestDB(t)
 	service := NewAdminAppService(db)
 	require.NoError(t, db.Create(&models.App{AppID: "app-delete", UserID: "admin-delete", Name: "Delete", Status: "active"}).Error)
-	require.NoError(t, db.Create(&models.UserStorage{ID: "storage-delete", AppID: "app-delete", LicenseUserID: "delete-user", Key: "file", Value: "content"}).Error)
 	require.NoError(t, db.Create(&models.OperationLog{LogID: "operation-delete", AppID: "app-delete", UserID: "admin-delete", Module: "app", Action: "delete", Success: true}).Error)
 
 	app, err := service.GetAppForUser("app-delete", "admin-delete")
@@ -557,10 +553,6 @@ func TestAdminAppServiceDeleteBlockersAndCascade(t *testing.T) {
 
 	_, err = service.GetAppForUser("app-delete", "admin-delete")
 	require.Error(t, err)
-
-	var storageCount int64
-	require.NoError(t, db.Model(&models.UserStorage{}).Where("app_id = ?", "app-delete").Count(&storageCount).Error)
-	require.Equal(t, int64(0), storageCount)
 
 	var logCount int64
 	require.NoError(t, db.Model(&models.OperationLog{}).Where("app_id = ?", "app-delete").Count(&logCount).Error)
@@ -575,7 +567,6 @@ func TestAdminAppServiceDeleteAppCascadeRemovesCloudResourcesAndCreatesCleanupTa
 	require.NoError(t, db.Create(&models.CloudFunction{ID: "function-delete-cloud", AppID: app.AppID, UserID: app.UserID, Name: "cleanup", Status: models.CloudFunctionStatusActive}).Error)
 	require.NoError(t, db.Create(&models.PushSend{SendID: "send-delete-cloud", AppID: app.AppID, SenderAccountID: app.UserID, Priority: models.PushPriorityMandatory, Content: "cleanup"}).Error)
 	require.NoError(t, db.Create(&models.CloudStorage{ID: "storage-delete-cloud", AppID: app.AppID, UserID: app.UserID, Name: "cleanup.txt", Path: "apps/" + app.AppID + "/cleanup.txt"}).Error)
-	require.NoError(t, db.Create(&models.CloudConfigKeyReconciliationCase{AppID: app.AppID, Key: "cleanup_key", ConfigIDs: "cleanup-a,cleanup-b", Status: models.CloudConfigKeyReconciliationStatusPending}).Error)
 	require.NoError(t, db.Create(&models.ShopLink{ID: "shop-delete-cloud", AppID: app.AppID, OwnerType: models.ShopLinkOwnerAdmin, OwnerID: app.UserID, Sequence: 1, RawKey: "shop-delete-cloud-raw", PublicCode: "shop-delete-cloud-public"}).Error)
 	require.NoError(t, db.Create(&models.ReachSceneText{TextID: "text-delete-cloud", AppID: app.AppID, Scene: models.PushSceneExpiryAhead, Content: "cleanup"}).Error)
 	require.NoError(t, db.Create(&models.Promotion{ChannelID: "promotion-delete-cloud", AppID: app.AppID, Name: "Delete Cloud Promotion", Type: models.PromotionTypeDiscount, UserID: app.UserID}).Error)
@@ -586,13 +577,12 @@ func TestAdminAppServiceDeleteAppCascadeRemovesCloudResourcesAndCreatesCleanupTa
 	for name, model := range map[string]any{
 		"cloud_functions": &models.CloudFunction{},
 		"cloud_function_trigger_reconciliation_cases": &models.CloudFunctionTriggerReconciliationCase{},
-		"push_sends":                            &models.PushSend{},
-		"cloud_storage":                         &models.CloudStorage{},
-		"cloud_config_key_reconciliation_cases": &models.CloudConfigKeyReconciliationCase{},
-		"shop_links":                            &models.ShopLink{},
-		"reach_scene_texts":                     &models.ReachSceneText{},
-		"promotions":                            &models.Promotion{},
-		"sales_records":                         &models.SalesRecord{},
+		"push_sends":        &models.PushSend{},
+		"cloud_storage":     &models.CloudStorage{},
+		"shop_links":        &models.ShopLink{},
+		"reach_scene_texts": &models.ReachSceneText{},
+		"promotions":        &models.Promotion{},
+		"sales_records":     &models.SalesRecord{},
 	} {
 		var count int64
 		require.NoError(t, db.Model(model).Where("app_id = ?", app.AppID).Count(&count).Error, name)
@@ -636,8 +626,6 @@ func TestAdminAppServiceDeleteAppCascadeRemovesLinkedRecords(t *testing.T) {
 	require.NoError(t, db.Create(&models.Order{OrderID: "force-order", AppID: app.AppID, OrderNo: "FORCE-ORDER", UserID: "force-user", Username: "force", Status: models.OrderStatusPaid}).Error)
 	sessionStore := useSessionStore(t)
 	seedTerminalSessions(t, sessionStore, models.Session{SessionID: "force-session", AppID: app.AppID, UserID: "force-user", LastHeartbeatAt: now, Status: models.SessionStatusOnline})
-	require.NoError(t, db.Create(&models.CloudConfig{ID: "force-cloud", AppID: app.AppID, UserID: app.UserID, Key: "feature", Value: "on", Status: "active"}).Error)
-	require.NoError(t, db.Create(&models.CloudConfigKeyReconciliationCase{AppID: app.AppID, Key: "feature", ConfigIDs: "force-cloud,force-cloud-history", Status: models.CloudConfigKeyReconciliationStatusPending}).Error)
 	require.NoError(t, db.Create(&models.PushMessage{MsgID: "force-message", AppID: app.AppID, EndUserID: "force-user", Priority: models.PushPriorityMandatory, Content: "Notice"}).Error)
 	require.NoError(t, db.Create(&models.Product{ProductID: "force-product", AppID: app.AppID, Name: "Product", Type: models.ProductTypeTime, Price: 10, Status: models.ProductStatusActive}).Error)
 	require.NoError(t, db.Create(&models.Refund{RefundID: "force-refund", AppID: app.AppID, OrderID: "force-order", OrderNo: "FORCE-ORDER", RefundNo: "FORCE-REFUND", RefundAmount: 10, Status: models.RefundStatusPending}).Error)
@@ -688,8 +676,6 @@ func TestAdminAppServiceDeleteAppCascadeRemovesLinkedRecords(t *testing.T) {
 		"redeem_codes":                           &models.RedeemCode{},
 		"coin_spends":                            &models.CoinSpend{},
 		"orders":                                 &models.Order{},
-		"cloud_configs":                          &models.CloudConfig{},
-		"cloud_config_key_reconciliation_cases":  &models.CloudConfigKeyReconciliationCase{},
 		"cloud_functions":                        &models.CloudFunction{},
 		"push_sends":                             &models.PushSend{},
 		"cloud_storage":                          &models.CloudStorage{},

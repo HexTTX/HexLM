@@ -66,6 +66,11 @@ enum Status {
   STATUS_ITEM_UNAVAILABLE = 54;
   STATUS_PAY_UNAVAILABLE = 55;
   STATUS_VERIFY_CODE_INVALID = 56;
+  // STATUS_CLOUD_PAUSED says the line's cloud switch is off: cloud variables, hosted links, the
+  // credential vault and telemetry are paused, their data kept. Clients keep using what they cached.
+  STATUS_CLOUD_PAUSED = 57;
+  // STATUS_KEY_RESERVED refuses a user cloud variable named like a line key of the line.
+  STATUS_KEY_RESERVED = 58;
 
   STATUS_SRC_GATE_THROTTLED = 60;
   STATUS_BOOTSTRAP_ADMIT_FULL = 61;
@@ -279,6 +284,18 @@ enum Action {
   // ACTION_SESSION_END ends the session once its answer is out, freeing an enterprise seat at
   // once; ending an ended session changes nothing, so it carries no op_id.
   ACTION_SESSION_END = 10;
+  // ACTION_VAR_FETCH reads cloud variables; it only reads, so it carries no op_id.
+  ACTION_VAR_FETCH = 11;
+  ACTION_VAR_STORE = 12;
+  ACTION_VAR_DELETE = 13;
+  // ACTION_LINK_FETCH reads one hosted link; it only reads, so it carries no op_id.
+  ACTION_LINK_FETCH = 14;
+  ACTION_CRED_STORE = 15;
+  // ACTION_CRED_FETCH reads one entry of the identity's credential vault; it carries no op_id.
+  ACTION_CRED_FETCH = 16;
+  // ACTION_TELEMETRY_BATCH reports events. It writes but is never deduplicated, so it carries no
+  // op_id: a resent batch is counted again.
+  ACTION_TELEMETRY_BATCH = 17;
 }
 
 // DailyPlain is the plaintext sealed into DailyReq.cipher.
@@ -304,6 +321,13 @@ message DailyPlain {
     OAuthUnbindReq oauth_unbind = 23;
     OAuthListReq oauth_list = 24;
     SessionEndReq session_end = 25;
+    VarFetchReq var_fetch = 26;
+    VarStoreReq var_store = 27;
+    VarDeleteReq var_delete = 28;
+    LinkFetchReq link_fetch = 29;
+    CredStoreReq cred_store = 30;
+    CredFetchReq cred_fetch = 31;
+    TelemetryReq telemetry = 32;
   }
 }
 
@@ -356,6 +380,56 @@ message OAuthListReq {}
 // stays, so the next start rebuilds a session without the password.
 message SessionEndReq {}
 
+// VarFetchReq names the cloud variables to read; one key is a list of one. The server answers
+// with the value in effect for the identity: a line key wins over a user key of the same name.
+message VarFetchReq {
+  repeated string keys = 1;
+}
+
+// VarStoreReq writes a user key of the identity. A line key is written in the console only.
+message VarStoreReq {
+  string key = 1;
+  string value = 2;
+}
+
+// VarDeleteReq removes a user key of the identity; removing a key that is not there succeeds.
+message VarDeleteReq {
+  string key = 1;
+}
+
+// LinkFetchReq names the hosted link to read.
+message LinkFetchReq {
+  string key = 1;
+}
+
+// CredStoreReq replaces one entry of the identity's credential vault as a whole; fields are not
+// merged. Empty fields remove the entry.
+message CredStoreReq {
+  string key = 1;
+  map<string, string> fields = 2;
+}
+
+// CredFetchReq names the vault entry to read.
+message CredFetchReq {
+  string key = 1;
+}
+
+// TelemetryEvent is one event a terminal reports; the server does not interpret its meaning.
+message TelemetryEvent {
+  string event_type = 1;
+  // feat_code is the feature the event used, when it used one.
+  string feat_code = 2;
+  // occurred_at is the client's Unix milliseconds; one far from the server's clock is recorded at
+  // the server's time instead.
+  uint64 occurred_at = 3;
+  map<string, string> extra = 4;
+}
+
+// TelemetryReq is a batch of events.
+message TelemetryReq {
+  repeated TelemetryEvent events = 1;
+}
+
 // DailyResult is the plaintext sealed into DailyResp.cipher.
 message DailyResult {
   // pending_msg carries the one message due to be shown: mandatory before promotional, older
@@ -371,7 +445,33 @@ message DailyResult {
     UnfreezeResp unfreeze = 20;
     OAuthBindResp oauth_bind = 22;
     OAuthListResp oauth_list = 24;
+    VarFetchResp var_fetch = 26;
+    LinkFetchResp link_fetch = 29;
+    CredFetchResp cred_fetch = 31;
+    TelemetryResp telemetry = 32;
   }
+}
+
+// VarFetchResp carries the keys found; a key the identity cannot read is left out rather than
+// sent empty.
+message VarFetchResp {
+  map<string, string> values = 1;
+}
+
+// LinkFetchResp carries the link; an empty url means no link of that key.
+message LinkFetchResp {
+  string url = 1;
+}
+
+// CredFetchResp carries the entry; empty fields mean the identity holds no entry of that key.
+message CredFetchResp {
+  map<string, string> fields = 1;
+}
+
+// TelemetryResp says how many events of the batch were taken in. Fewer than sent means some were
+// over the intake bounds; the batch is never refused as a whole.
+message TelemetryResp {
+  uint32 accepted = 1;
 }
 
 // OAuthBindResp says the identity already held a key of that provider, in which case nothing was

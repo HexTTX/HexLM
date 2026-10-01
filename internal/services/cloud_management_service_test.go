@@ -17,13 +17,11 @@
 package services
 
 import (
-	"errors"
 	"fmt"
 	"sync"
 	"testing"
 	"time"
 
-	"hexlm/database/core"
 	"hexlm/database/models"
 
 	"github.com/glebarez/sqlite"
@@ -38,138 +36,11 @@ func setupCloudManagementServiceTestDB(t *testing.T) *gorm.DB {
 	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"-"+uuid.NewString()+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
 	require.NoError(t, db.AutoMigrate(
-		&models.CloudConfig{},
-		&models.CloudConfigKeyReconciliationCase{},
 		&models.CloudFunction{},
 		&models.CloudFunctionTriggerReconciliationCase{},
 		&models.CloudStorage{},
 	))
 	return db
-}
-
-func TestCloudManagementServiceCloudConfigRejectsDuplicateVisibleKey(t *testing.T) {
-	db := setupCloudManagementServiceTestDB(t)
-	service := NewCloudManagementService(db)
-
-	first := &models.CloudConfig{ID: "config-visible-first", UserID: "owner-1", AppID: "app-1", Key: "feature_flag", Value: "enabled", Status: models.CloudConfigStatusActive, Version: 1}
-	require.NoError(t, service.CreateCloudConfig(first))
-
-	duplicate := &models.CloudConfig{ID: "config-visible-duplicate", UserID: "owner-1", AppID: "app-1", Key: "feature_flag", Value: "disabled", Status: models.CloudConfigStatusActive, Version: 1}
-	err := service.CreateCloudConfig(duplicate)
-	require.ErrorIs(t, err, ErrCloudConfigKeyConflict)
-
-	var stored []models.CloudConfig
-	require.NoError(t, db.Where("app_id = ? AND key = ?", first.AppID, first.Key).Find(&stored).Error)
-	require.Len(t, stored, 1)
-	require.Equal(t, first.Value, stored[0].Value)
-}
-
-func TestReviewCLD020CloudConfigWritesRejectUnsupportedTypesStatusesAndValues(t *testing.T) {
-	db := setupCloudManagementServiceTestDB(t)
-	service := NewCloudManagementService(db)
-
-	invalid := []models.CloudConfig{
-		{ID: "cfg-invalid-type", UserID: "owner-1", AppID: "app-1", Key: "invalid-type", Type: "lua", Status: models.CloudConfigStatusActive, Value: "value"},
-		{ID: "cfg-invalid-status", UserID: "owner-1", AppID: "app-1", Key: "invalid-status", Type: "string", Status: "enabled", Value: "value"},
-		{ID: "cfg-invalid-number", UserID: "owner-1", AppID: "app-1", Key: "invalid-number", Type: "number", Status: models.CloudConfigStatusActive, Value: "abc"},
-		{ID: "cfg-invalid-boolean", UserID: "owner-1", AppID: "app-1", Key: "invalid-boolean", Type: "boolean", Status: models.CloudConfigStatusActive, Value: "maybe"},
-		{ID: "cfg-invalid-json", UserID: "owner-1", AppID: "app-1", Key: "invalid-json", Type: "json", Status: models.CloudConfigStatusActive, Value: `{"missing":`},
-	}
-	for _, item := range invalid {
-		require.Error(t, service.CreateCloudConfig(&item), item.ID)
-	}
-
-	validBoolean := &models.CloudConfig{ID: "cfg-valid-boolean", UserID: "owner-1", AppID: "app-1", Key: "valid-boolean", Type: "boolean", Status: models.CloudConfigStatusActive, Value: "YES"}
-	require.NoError(t, service.CreateCloudConfig(validBoolean))
-	var stored models.CloudConfig
-	require.NoError(t, db.First(&stored, "id = ?", validBoolean.ID).Error)
-	require.Equal(t, "true", stored.Value)
-
-	_, err := service.UpdateCloudConfig(&stored, map[string]interface{}{"value": "not-a-boolean"})
-	require.Error(t, err)
-	require.NoError(t, db.First(&stored, "id = ?", validBoolean.ID).Error)
-	require.Equal(t, "true", stored.Value)
-}
-
-func TestReviewCLD021CloudConfigUpdatesRejectStaleVersion(t *testing.T) {
-	db := setupCloudManagementServiceTestDB(t)
-	service := NewCloudManagementService(db)
-	original := &models.CloudConfig{ID: "cfg-concurrent", UserID: "owner-1", AppID: "app-1", Key: "concurrent", Value: "initial", Type: "string", Status: models.CloudConfigStatusActive, Version: 1}
-	require.NoError(t, service.CreateCloudConfig(original))
-
-	var first, second models.CloudConfig
-	require.NoError(t, db.First(&first, "id = ?", original.ID).Error)
-	require.NoError(t, db.First(&second, "id = ?", original.ID).Error)
-	_, err := service.UpdateCloudConfig(&first, map[string]interface{}{"value": "first"})
-	require.NoError(t, err)
-
-	_, err = service.UpdateCloudConfig(&second, map[string]interface{}{"value": "second"})
-	require.Error(t, err)
-	require.EqualError(t, err, "cloud config version conflict")
-
-	var stored models.CloudConfig
-	require.NoError(t, db.First(&stored, "id = ?", original.ID).Error)
-	require.Equal(t, "first", stored.Value)
-	require.Equal(t, 2, stored.Version)
-}
-
-func TestCloudManagementServiceCloudConfigRejectsDuplicateRenameAndActivation(t *testing.T) {
-	db := setupCloudManagementServiceTestDB(t)
-	service := NewCloudManagementService(db)
-
-	active := &models.CloudConfig{ID: "config-active", UserID: "owner-1", AppID: "app-1", Key: "feature_flag", Status: models.CloudConfigStatusActive, Version: 1}
-	otherActive := &models.CloudConfig{ID: "config-other-active", UserID: "owner-1", AppID: "app-1", Key: "other_flag", Status: models.CloudConfigStatusActive, Version: 1}
-	inactive := &models.CloudConfig{ID: "config-inactive", UserID: "owner-1", AppID: "app-1", Key: "feature_flag", Status: models.CloudConfigStatusInactive, Version: 1}
-	require.NoError(t, service.CreateCloudConfig(active))
-	require.NoError(t, service.CreateCloudConfig(otherActive))
-	require.NoError(t, service.CreateCloudConfig(inactive))
-
-	_, err := service.UpdateCloudConfig(otherActive, map[string]interface{}{"key": "feature_flag"})
-	require.ErrorIs(t, err, ErrCloudConfigKeyConflict)
-	_, err = service.UpdateCloudConfig(inactive, map[string]interface{}{"status": models.CloudConfigStatusActive})
-	require.ErrorIs(t, err, ErrCloudConfigKeyConflict)
-
-	var stored models.CloudConfig
-	require.NoError(t, db.First(&stored, "id = ?", otherActive.ID).Error)
-	require.Equal(t, "other_flag", stored.Key)
-	stored = models.CloudConfig{}
-	require.NoError(t, db.First(&stored, "id = ?", inactive.ID).Error)
-	require.Equal(t, models.CloudConfigStatusInactive, stored.Status)
-}
-
-func TestCloudManagementServiceCloudConfigInvalidatesCacheOnlyAfterSuccess(t *testing.T) {
-	db := setupCloudManagementServiceTestDB(t)
-	service := NewCloudManagementService(db)
-	oldCache := core.Cache
-	cache := &cloudConfigCacheRecorder{}
-	core.Cache = cache
-	t.Cleanup(func() { core.Cache = oldCache })
-
-	first := &models.CloudConfig{ID: "config-cache-first", UserID: "owner-1", AppID: "app-1", Key: "feature_flag", Status: models.CloudConfigStatusActive, Version: 1}
-	require.NoError(t, service.CreateCloudConfig(first))
-	require.Equal(t, []string{core.CloudConfigCachePrefix + "app-1"}, cache.deleted)
-
-	cache.deleted = nil
-	duplicate := &models.CloudConfig{ID: "config-cache-duplicate", UserID: "owner-1", AppID: "app-1", Key: "feature_flag", Status: models.CloudConfigStatusActive, Version: 1}
-	require.ErrorIs(t, service.CreateCloudConfig(duplicate), ErrCloudConfigKeyConflict)
-	require.Empty(t, cache.deleted)
-}
-
-type cloudConfigCacheRecorder struct {
-	deleted []string
-}
-
-func (c *cloudConfigCacheRecorder) Get(string) (string, error) {
-	return "", errors.New("cache miss")
-}
-
-func (c *cloudConfigCacheRecorder) Set(string, string, time.Duration) error {
-	return nil
-}
-
-func (c *cloudConfigCacheRecorder) Delete(key string) error {
-	c.deleted = append(c.deleted, key)
-	return nil
 }
 
 func TestCloudManagementServiceCloudFunctionListStatsCRUDRunAndStatus(t *testing.T) {
@@ -429,20 +300,15 @@ func TestCloudManagementServiceDeleteMutationsScopeOwnership(t *testing.T) {
 	db := setupCloudManagementServiceTestDB(t)
 	service := NewCloudManagementService(db)
 
-	config := &models.CloudConfig{ID: "cfg-owner-boundary", UserID: "owner-1", AppID: "app-1", Key: "owner-boundary", Value: "value", Status: models.CloudConfigStatusActive, Version: 1}
 	function := &models.CloudFunction{ID: "fn-owner-boundary", UserID: "owner-1", AppID: "app-1", Name: "owner-boundary", Status: models.CloudFunctionStatusActive}
 	storage := &models.CloudStorage{ID: "storage-owner-boundary", UserID: "owner-1", AppID: "app-1", Name: "owner-boundary", Path: "apps/app-1/owner-boundary.txt"}
-	require.NoError(t, db.Create(config).Error)
 	require.NoError(t, db.Create(function).Error)
 	require.NoError(t, db.Create(storage).Error)
 
-	require.ErrorIs(t, service.DeleteCloudConfig(&models.CloudConfig{ID: config.ID, UserID: "owner-2", AppID: config.AppID, Key: config.Key}), gorm.ErrRecordNotFound)
 	require.ErrorIs(t, service.DeleteCloudFunction(&models.CloudFunction{ID: function.ID, UserID: "owner-2", AppID: function.AppID}), gorm.ErrRecordNotFound)
 	require.ErrorIs(t, service.DeleteCloudStorageFile(&models.CloudStorage{ID: storage.ID, UserID: "owner-2", AppID: storage.AppID}), gorm.ErrRecordNotFound)
 
 	var count int64
-	require.NoError(t, db.Model(&models.CloudConfig{}).Where("id = ?", config.ID).Count(&count).Error)
-	require.EqualValues(t, 1, count)
 	require.NoError(t, db.Model(&models.CloudFunction{}).Where("id = ?", function.ID).Count(&count).Error)
 	require.EqualValues(t, 1, count)
 	require.NoError(t, db.Model(&models.CloudStorage{}).Where("id = ?", storage.ID).Count(&count).Error)
@@ -453,25 +319,18 @@ func TestCloudManagementServiceUpdateMutationsScopeOwnershipAndStatus(t *testing
 	db := setupCloudManagementServiceTestDB(t)
 	service := NewCloudManagementService(db)
 
-	config := &models.CloudConfig{ID: "cfg-update-owner-boundary", UserID: "owner-1", AppID: "app-1", Key: "update-owner-boundary", Value: "original", Type: "string", Status: models.CloudConfigStatusActive, Version: 1}
 	function := &models.CloudFunction{ID: "fn-update-owner-boundary", UserID: "owner-1", AppID: "app-1", Name: "original", Runtime: "javascript", Status: models.CloudFunctionStatusActive}
 	storage := &models.CloudStorage{ID: "storage-update-owner-boundary", UserID: "owner-1", AppID: "app-1", Name: "original.txt", Path: "apps/app-1/update-owner-boundary.txt"}
-	require.NoError(t, db.Create(config).Error)
 	require.NoError(t, db.Create(function).Error)
 	require.NoError(t, db.Create(storage).Error)
 
-	_, err := service.UpdateCloudConfig(&models.CloudConfig{ID: config.ID, UserID: "owner-2", AppID: config.AppID, Key: config.Key, Value: config.Value, Type: config.Type, Status: config.Status, Version: config.Version}, map[string]interface{}{"value": "forged"})
-	require.Error(t, err)
-	_, err = service.UpdateCloudFunction(&models.CloudFunction{ID: function.ID, UserID: "owner-2", AppID: function.AppID, TriggerType: models.CloudFunctionTriggerManual, Status: function.Status}, map[string]interface{}{"name": "forged"})
+	_, err := service.UpdateCloudFunction(&models.CloudFunction{ID: function.ID, UserID: "owner-2", AppID: function.AppID, TriggerType: models.CloudFunctionTriggerManual, Status: function.Status}, map[string]interface{}{"name": "forged"})
 	require.ErrorIs(t, err, gorm.ErrRecordNotFound)
 	_, err = service.UpdateCloudStorageFile(&models.CloudStorage{ID: storage.ID, UserID: "owner-2", AppID: storage.AppID}, map[string]interface{}{"name": "forged.txt"})
 	require.ErrorIs(t, err, gorm.ErrRecordNotFound)
 	require.ErrorIs(t, service.UpdateCloudFunctionStatus(&models.CloudFunction{ID: function.ID, UserID: "owner-2", AppID: function.AppID, TriggerType: models.CloudFunctionTriggerManual}, models.CloudFunctionStatusInactive), gorm.ErrRecordNotFound)
 	require.ErrorIs(t, service.UpdateCloudFunctionStatus(function, "unknown"), ErrCloudFunctionStatusUnsupported)
 
-	var storedConfig models.CloudConfig
-	require.NoError(t, db.First(&storedConfig, "id = ?", config.ID).Error)
-	require.Equal(t, "original", storedConfig.Value)
 	var storedFunction models.CloudFunction
 	require.NoError(t, db.First(&storedFunction, "id = ?", function.ID).Error)
 	require.Equal(t, "original", storedFunction.Name)
@@ -728,169 +587,4 @@ func TestCloudManagementServiceEnsureCloudStorageFileRestoresIndexDeletedDuringR
 	var restored models.CloudStorage
 	require.NoError(t, db.Where("id = ?", item.ID).First(&restored).Error)
 	require.False(t, restored.DeletedAt.Valid)
-}
-
-func TestCloudManagementServiceCloudConfigListStatsCRUDAndVisibility(t *testing.T) {
-	db := setupCloudManagementServiceTestDB(t)
-	service := NewCloudManagementService(db)
-
-	configs := []models.CloudConfig{
-		{ID: "cfg-a", UserID: "owner-1", AppID: "app-1", Key: "alpha", Value: "1", Type: "number", Description: "first keyword", Status: "active", Version: 1},
-		{ID: "cfg-b", UserID: "owner-1", AppID: "app-1", Key: "beta", Value: "true", Type: "boolean", Description: "second", Status: "inactive", Version: 1},
-		{ID: "cfg-c", UserID: "owner-1", AppID: "app-2", Key: "gamma", Value: "text", Type: "string", Description: "keyword", Status: "active", Version: 1},
-		{ID: "cfg-other", UserID: "owner-2", AppID: "app-1", Key: "delta", Value: "x", Type: "string", Status: "active", Version: 1},
-	}
-	require.NoError(t, db.Create(&configs).Error)
-
-	result, err := service.ListCloudConfigs("owner-1", CloudConfigFilters{AppID: "app-1", Status: "all", Keyword: "key"}, 1, 10)
-	require.NoError(t, err)
-	require.Equal(t, int64(1), result.Total)
-	require.Len(t, result.Items, 1)
-	require.Equal(t, "cfg-a", result.Items[0].ID)
-
-	all, err := service.ListCloudConfigs("owner-1", CloudConfigFilters{}, 1, 10)
-	require.NoError(t, err)
-	require.Equal(t, []string{"alpha", "beta", "gamma"}, []string{all.Items[0].Key, all.Items[1].Key, all.Items[2].Key})
-
-	stats, err := service.GetCloudConfigStats("owner-1", "app-1")
-	require.NoError(t, err)
-	require.Equal(t, int64(2), stats.Total)
-	require.Equal(t, int64(1), stats.Active)
-	require.Equal(t, int64(1), stats.Inactive)
-
-	created := &models.CloudConfig{ID: "cfg-created", UserID: "owner-1", AppID: "app-1", Key: "created", Status: "active", Version: 1}
-	require.NoError(t, service.CreateCloudConfig(created))
-	stored, err := service.GetCloudConfigForUser("cfg-created", "owner-1")
-	require.NoError(t, err)
-	updated, err := service.UpdateCloudConfig(stored, map[string]interface{}{"value": "updated"})
-	require.NoError(t, err)
-	require.Equal(t, "updated", updated.Value)
-	require.Equal(t, 2, updated.Version)
-
-	keyConfig, err := clientVisibleCloudConfig(db, "app-1", "created")
-	require.NoError(t, err)
-	require.Equal(t, "updated", keyConfig.Value)
-
-	require.NoError(t, service.DeleteCloudConfig(updated))
-	_, err = service.GetCloudConfigForUser("cfg-created", "owner-1")
-	require.Error(t, err)
-}
-
-func TestCloudManagementServiceCloudConfigUpdatesKeepClientVisibilitySynchronized(t *testing.T) {
-	db := setupCloudManagementServiceTestDB(t)
-	service := NewCloudManagementService(db)
-
-	configItem := &models.CloudConfig{
-		ID: "config-visibility-sync", UserID: "owner-1", AppID: "app-1",
-		Key: "initial_key", Value: "initial", Status: models.CloudConfigStatusActive, Version: 1,
-	}
-	require.NoError(t, service.CreateCloudConfig(configItem))
-	require.NotNil(t, configItem.ClientVisibleKey)
-	require.Equal(t, "initial_key", *configItem.ClientVisibleKey)
-
-	updated, err := service.UpdateCloudConfig(configItem, map[string]interface{}{"status": models.CloudConfigStatusInactive})
-	require.NoError(t, err)
-	require.Nil(t, updated.ClientVisibleKey)
-	_, err = clientVisibleCloudConfig(db, "app-1", "initial_key")
-	require.ErrorIs(t, err, gorm.ErrRecordNotFound)
-
-	updated, err = service.UpdateCloudConfig(updated, map[string]interface{}{"status": models.CloudConfigStatusActive})
-	require.NoError(t, err)
-	require.NotNil(t, updated.ClientVisibleKey)
-	require.Equal(t, "initial_key", *updated.ClientVisibleKey)
-
-	updated, err = service.UpdateCloudConfig(updated, map[string]interface{}{"key": "rotated_key"})
-	require.NoError(t, err)
-	require.NotNil(t, updated.ClientVisibleKey)
-	require.Equal(t, "rotated_key", *updated.ClientVisibleKey)
-	_, err = clientVisibleCloudConfig(db, "app-1", "initial_key")
-	require.ErrorIs(t, err, gorm.ErrRecordNotFound)
-	visible, err := clientVisibleCloudConfig(db, "app-1", "rotated_key")
-	require.NoError(t, err)
-	require.Equal(t, updated.ID, visible.ID)
-
-	conflicting := &models.CloudConfig{
-		ID: "config-visibility-conflict", UserID: "owner-1", AppID: "app-1",
-		Key: "occupied_key", Value: "occupied", Status: models.CloudConfigStatusActive, Version: 1,
-	}
-	require.NoError(t, service.CreateCloudConfig(conflicting))
-	_, err = service.UpdateCloudConfig(updated, map[string]interface{}{"key": "occupied_key"})
-	require.ErrorIs(t, err, ErrCloudConfigKeyConflict)
-
-	var stored models.CloudConfig
-	require.NoError(t, db.First(&stored, "id = ?", updated.ID).Error)
-	require.Equal(t, "rotated_key", stored.Key)
-	require.NotNil(t, stored.ClientVisibleKey)
-	require.Equal(t, "rotated_key", *stored.ClientVisibleKey)
-}
-
-func TestCloudManagementServiceCloudConfigReusesKeyAfterDeactivateAndDelete(t *testing.T) {
-	db := setupCloudManagementServiceTestDB(t)
-	service := NewCloudManagementService(db)
-
-	first := &models.CloudConfig{ID: "config-reuse-first", UserID: "owner-1", AppID: "app-1", Key: "feature_flag", Status: models.CloudConfigStatusActive, Version: 1}
-	second := &models.CloudConfig{ID: "config-reuse-second", UserID: "owner-1", AppID: "app-1", Key: "feature_flag", Status: models.CloudConfigStatusInactive, Version: 1}
-	require.NoError(t, service.CreateCloudConfig(first))
-	require.NoError(t, service.CreateCloudConfig(second))
-
-	_, err := service.UpdateCloudConfig(first, map[string]interface{}{"status": models.CloudConfigStatusInactive})
-	require.NoError(t, err)
-	updatedSecond, err := service.UpdateCloudConfig(second, map[string]interface{}{"status": models.CloudConfigStatusActive})
-	require.NoError(t, err)
-
-	visible, err := clientVisibleCloudConfig(db, "app-1", "feature_flag")
-	require.NoError(t, err)
-	require.Equal(t, updatedSecond.ID, visible.ID)
-
-	require.NoError(t, service.DeleteCloudConfig(updatedSecond))
-	third := &models.CloudConfig{ID: "config-reuse-third", UserID: "owner-1", AppID: "app-1", Key: "feature_flag", Status: models.CloudConfigStatusActive, Version: 1}
-	require.NoError(t, service.CreateCloudConfig(third))
-}
-
-func TestCloudManagementServiceCloudConfigReconciliationSelectsOnlyExplicitCandidate(t *testing.T) {
-	db := setupCloudManagementServiceTestDB(t)
-	service := NewCloudManagementService(db)
-
-	first := &models.CloudConfig{ID: "config-reconciliation-first", UserID: "owner-1", AppID: "app-1", Key: "feature_flag", Value: "first", Status: models.CloudConfigStatusInactive, Version: 1}
-	second := &models.CloudConfig{ID: "config-reconciliation-second", UserID: "owner-1", AppID: "app-1", Key: "feature_flag", Value: "second", Status: models.CloudConfigStatusInactive, Version: 1}
-	require.NoError(t, db.Create([]*models.CloudConfig{first, second}).Error)
-	require.NoError(t, db.Create(&models.CloudConfigKeyReconciliationCase{
-		AppID: "app-1", Key: "feature_flag", ConfigIDs: first.ID + "," + second.ID,
-		Status: models.CloudConfigKeyReconciliationStatusPending,
-	}).Error)
-
-	cases, err := service.ListCloudConfigKeyReconciliationCases("app-1")
-	require.NoError(t, err)
-	require.Len(t, cases, 1)
-	require.Equal(t, "feature_flag", cases[0].Key)
-
-	_, err = service.UpdateCloudConfig(first, map[string]interface{}{"status": models.CloudConfigStatusActive})
-	require.ErrorIs(t, err, ErrCloudConfigKeyReconciliationRequired)
-
-	resolved, err := service.ResolveCloudConfigKeyReconciliation("app-1", "feature_flag", second.ID, "owner-1")
-	require.NoError(t, err)
-	require.Equal(t, second.ID, resolved.ID)
-	require.Equal(t, models.CloudConfigStatusActive, resolved.Status)
-	require.NotNil(t, resolved.ClientVisibleKey)
-	require.Equal(t, "feature_flag", *resolved.ClientVisibleKey)
-
-	var reconciliationCase models.CloudConfigKeyReconciliationCase
-	require.NoError(t, db.Where("app_id = ? AND config_key = ?", "app-1", "feature_flag").First(&reconciliationCase).Error)
-	require.Equal(t, models.CloudConfigKeyReconciliationStatusResolved, reconciliationCase.Status)
-	require.Equal(t, second.ID, *reconciliationCase.ResolvedConfigID)
-	require.Equal(t, "owner-1", *reconciliationCase.ResolvedByUserID)
-	require.NotNil(t, reconciliationCase.ResolvedAt)
-
-	visible, err := clientVisibleCloudConfig(db, "app-1", "feature_flag")
-	require.NoError(t, err)
-	require.Equal(t, second.ID, visible.ID)
-}
-
-// clientVisibleCloudConfig reads the row that currently owns a client-visible key.
-func clientVisibleCloudConfig(db *gorm.DB, appID, key string) (*models.CloudConfig, error) {
-	var item models.CloudConfig
-	if err := db.Where("app_id = ? AND client_visible_key = ?", appID, key).First(&item).Error; err != nil {
-		return nil, err
-	}
-	return &item, nil
 }

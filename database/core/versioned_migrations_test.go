@@ -35,7 +35,7 @@ import (
 	"gorm.io/gorm"
 )
 
-const expectedMigrationCount = 76
+const expectedMigrationCount = 77
 
 func setupVersionedMigrationTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
@@ -66,7 +66,7 @@ func createLegacyVersionedMigrationTables(t *testing.T, db *gorm.DB) {
 	// Complete versioned-migration runs happen after all current models are
 	// auto-migrated; include the schema models constrained by later migrations.
 	require.NoError(t, db.AutoMigrate(
-		&models.CloudStorage{}, &models.CloudConfig{}, &models.CloudConfigKeyReconciliationCase{},
+		&models.CloudStorage{},
 		&models.PaymentChannel{}, &models.PaymentChannelReconciliationCase{},
 		&models.Product{}, &models.Order{}, &models.Refund{}, &models.SupplyOrder{},
 	))
@@ -175,6 +175,7 @@ func TestApplyVersionedMigrationsCreatesBaseline(t *testing.T) {
 	for _, table := range []string{
 		"client_config_nonces", "cards", "license_users", "activation_logs", "unbind_logs", "compensation_records",
 		"verification_codes", "verification_code_delivery_locks",
+		"cloud_configs", "cloud_config_key_reconciliation_cases",
 	} {
 		require.False(t, db.Migrator().HasTable(table), table)
 	}
@@ -1619,11 +1620,11 @@ func TestCloudConfigKeyIntegrityMigrationQuarantinesLegacyDuplicates(t *testing.
 			id, "app-1", key, status, deletedAt,
 		).Error)
 	}
-	insertLegacyCloudConfig("duplicate-a", "feature_flag", models.CloudConfigStatusActive, nil)
-	insertLegacyCloudConfig("duplicate-b", "feature_flag", models.CloudConfigStatusActive, nil)
-	insertLegacyCloudConfig("unique-active", "welcome_text", models.CloudConfigStatusActive, nil)
-	insertLegacyCloudConfig("inactive-history", "feature_flag", models.CloudConfigStatusInactive, nil)
-	insertLegacyCloudConfig("deleted-history", "feature_flag", models.CloudConfigStatusActive, "2026-01-01T00:00:00Z")
+	insertLegacyCloudConfig("duplicate-a", "feature_flag", cloudConfigMigrationStatusActive, nil)
+	insertLegacyCloudConfig("duplicate-b", "feature_flag", cloudConfigMigrationStatusActive, nil)
+	insertLegacyCloudConfig("unique-active", "welcome_text", cloudConfigMigrationStatusActive, nil)
+	insertLegacyCloudConfig("inactive-history", "feature_flag", cloudConfigMigrationStatusInactive, nil)
+	insertLegacyCloudConfig("deleted-history", "feature_flag", cloudConfigMigrationStatusActive, "2026-01-01T00:00:00Z")
 
 	migrations, err := LoadVersionedMigrations("sqlite")
 	require.NoError(t, err)
@@ -1652,11 +1653,11 @@ func TestCloudConfigKeyIntegrityMigrationQuarantinesLegacyDuplicates(t *testing.
 
 	for _, id := range []string{"duplicate-a", "duplicate-b"} {
 		state := loadState(id)
-		require.Equal(t, models.CloudConfigStatusInactive, state.Status)
+		require.Equal(t, cloudConfigMigrationStatusInactive, state.Status)
 		require.False(t, state.ClientVisibleKey.Valid)
 	}
 	unique := loadState("unique-active")
-	require.Equal(t, models.CloudConfigStatusActive, unique.Status)
+	require.Equal(t, cloudConfigMigrationStatusActive, unique.Status)
 	require.Equal(t, "welcome_text", unique.ClientVisibleKey.String)
 	require.True(t, unique.ClientVisibleKey.Valid)
 	for _, id := range []string{"inactive-history", "deleted-history"} {
@@ -1673,16 +1674,16 @@ func TestCloudConfigKeyIntegrityMigrationQuarantinesLegacyDuplicates(t *testing.
 		FROM cloud_config_key_reconciliation_cases`).Scan(&reconciliationCase).Error)
 	require.Equal(t, "app-1", reconciliationCase.AppID)
 	require.Equal(t, "feature_flag", reconciliationCase.ConfigKey)
-	require.Equal(t, models.CloudConfigKeyReconciliationStatusPending, reconciliationCase.Status)
+	require.Equal(t, cloudConfigMigrationReconciliationPending, reconciliationCase.Status)
 	require.ElementsMatch(t, []string{"duplicate-a", "duplicate-b"}, strings.Split(reconciliationCase.ConfigIDs, ","))
 
 	require.Error(t, db.Exec(
 		"INSERT INTO cloud_configs (id, app_id, key, status, client_visible_key, updated_at) VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)",
-		"duplicate-visible", "app-1", "welcome_text", models.CloudConfigStatusActive, "welcome_text",
+		"duplicate-visible", "app-1", "welcome_text", cloudConfigMigrationStatusActive, "welcome_text",
 	).Error)
 	require.NoError(t, db.Exec(
 		"INSERT INTO cloud_configs (id, app_id, key, status, client_visible_key, updated_at) VALUES (?, ?, ?, ?, NULL, CURRENT_TIMESTAMP)",
-		"second-inactive-history", "app-1", "welcome_text", models.CloudConfigStatusInactive,
+		"second-inactive-history", "app-1", "welcome_text", cloudConfigMigrationStatusInactive,
 	).Error)
 
 	require.NoError(t, applySQLiteVersionedMigrationForTest(db, migrations[19]))
@@ -1780,29 +1781,29 @@ func TestCloudConfigReconciliationRecoveryMigrationCompletesLongDuplicateGroupsA
 		configIDs = append(configIDs, configID)
 		require.NoError(t, db.Exec(
 			"INSERT INTO cloud_configs (id, app_id, key, status, deleted_at, updated_at) VALUES (?, ?, ?, ?, NULL, ?)",
-			configID, "recovery-app", "duplicate-key", models.CloudConfigStatusActive, now,
+			configID, "recovery-app", "duplicate-key", cloudConfigMigrationStatusActive, now,
 		).Error)
 	}
 	require.Greater(t, len(configIDs), cloudConfigMigrationPageSize)
 	require.NoError(t, db.Exec(
 		"INSERT INTO cloud_configs (id, app_id, key, status, deleted_at, updated_at) VALUES (?, ?, ?, ?, NULL, ?)",
-		"visible-config", "recovery-app", "visible-key", models.CloudConfigStatusActive, now,
+		"visible-config", "recovery-app", "visible-key", cloudConfigMigrationStatusActive, now,
 	).Error)
 	require.NoError(t, db.Exec(
 		"INSERT INTO cloud_configs (id, app_id, key, status, deleted_at, updated_at) VALUES (?, ?, NULL, ?, NULL, ?)",
-		"legacy-null-key", "recovery-app", models.CloudConfigStatusActive, now,
+		"legacy-null-key", "recovery-app", cloudConfigMigrationStatusActive, now,
 	).Error)
 
 	require.NoError(t, applySQLiteVersionedMigrationForTest(db, migration))
 
-	var reconciliationCase models.CloudConfigKeyReconciliationCase
+	var reconciliationCase cloudConfigReconciliationCaseRow
 	require.NoError(t, db.Where("app_id = ? AND config_key = ?", "recovery-app", "duplicate-key").First(&reconciliationCase).Error)
-	require.Equal(t, models.CloudConfigKeyReconciliationStatusPending, reconciliationCase.Status)
+	require.Equal(t, cloudConfigMigrationReconciliationPending, reconciliationCase.Status)
 	require.Greater(t, len(reconciliationCase.ConfigIDs), 1024)
 	require.ElementsMatch(t, configIDs, strings.Split(reconciliationCase.ConfigIDs, ","))
 
 	var inactiveCount int64
-	require.NoError(t, db.Table("cloud_configs").Where("app_id = ? AND status = ?", "recovery-app", models.CloudConfigStatusInactive).Count(&inactiveCount).Error)
+	require.NoError(t, db.Table("cloud_configs").Where("app_id = ? AND status = ?", "recovery-app", cloudConfigMigrationStatusInactive).Count(&inactiveCount).Error)
 	require.EqualValues(t, len(configIDs)+1, inactiveCount)
 	var visibleKey sql.NullString
 	require.NoError(t, db.Raw("SELECT client_visible_key FROM cloud_configs WHERE id = ?", "visible-config").Scan(&visibleKey).Error)
@@ -1814,7 +1815,7 @@ func TestCloudConfigReconciliationRecoveryMigrationCompletesLongDuplicateGroupsA
 	require.NoError(t, db.Where("version = ?", migration.Version).Delete(&SchemaMigration{}).Error)
 	require.NoError(t, applySQLiteVersionedMigrationForTest(db, migration))
 	assertMigrationVersionRecorded(t, db, migration.Version)
-	var retriedCase models.CloudConfigKeyReconciliationCase
+	var retriedCase cloudConfigReconciliationCaseRow
 	require.NoError(t, db.Where("app_id = ? AND config_key = ?", "recovery-app", "duplicate-key").First(&retriedCase).Error)
 	require.Equal(t, reconciliationCase.ConfigIDs, retriedCase.ConfigIDs)
 }
@@ -1850,7 +1851,7 @@ func TestCloudConfigReconciliationRecoveryMigrationCanRetryAfterCaseWriteFailure
 	for _, configID := range []string{"case-failure-a", "case-failure-b"} {
 		require.NoError(t, db.Exec(
 			"INSERT INTO cloud_configs (id, app_id, key, status, deleted_at, updated_at) VALUES (?, ?, ?, ?, NULL, ?)",
-			configID, "failure-app", "failure-key", models.CloudConfigStatusActive, now,
+			configID, "failure-app", "failure-key", cloudConfigMigrationStatusActive, now,
 		).Error)
 	}
 
@@ -1859,14 +1860,14 @@ func TestCloudConfigReconciliationRecoveryMigrationCanRetryAfterCaseWriteFailure
 	require.Contains(t, err.Error(), "injected reconciliation case failure")
 	assertMigrationVersionMissing(t, db, migration.Version)
 	var activeCount int64
-	require.NoError(t, db.Table("cloud_configs").Where("app_id = ? AND status = ?", "failure-app", models.CloudConfigStatusActive).Count(&activeCount).Error)
+	require.NoError(t, db.Table("cloud_configs").Where("app_id = ? AND status = ?", "failure-app", cloudConfigMigrationStatusActive).Count(&activeCount).Error)
 	require.EqualValues(t, 2, activeCount)
 
 	require.NoError(t, db.Exec("DROP TRIGGER reject_reconciliation_case").Error)
 	require.NoError(t, applySQLiteVersionedMigrationForTest(db, migration))
 	assertMigrationVersionRecorded(t, db, migration.Version)
 	var inactiveCount int64
-	require.NoError(t, db.Table("cloud_configs").Where("app_id = ? AND status = ?", "failure-app", models.CloudConfigStatusInactive).Count(&inactiveCount).Error)
+	require.NoError(t, db.Table("cloud_configs").Where("app_id = ? AND status = ?", "failure-app", cloudConfigMigrationStatusInactive).Count(&inactiveCount).Error)
 	require.EqualValues(t, 2, inactiveCount)
 }
 

@@ -31,21 +31,9 @@ const (
 	cloudResourceIDPath = "/:id"
 )
 
-// RegisterAdminRoutes registers cloud configuration, function, push, and
-// storage endpoints under an authenticated admin route group.
+// RegisterAdminRoutes registers cloud function, push, and storage endpoints
+// under an authenticated admin route group.
 func RegisterAdminRoutes(adminAPI *gin.RouterGroup) {
-	cloudConfigs := adminAPI.Group("/cloud/configs")
-	{
-		cloudConfigs.GET("", api.GetCloudConfigs)
-		cloudConfigs.GET(cloudStatsPath, api.GetCloudConfigStats)
-		cloudConfigs.GET("/reconciliation-cases", api.GetCloudConfigKeyReconciliationCases)
-		cloudConfigs.POST("/reconciliation-cases/resolve", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.ResolveCloudConfigKeyReconciliationCase)
-		cloudConfigs.GET(cloudResourceIDPath, api.GetCloudConfig)
-		cloudConfigs.POST("", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.CreateCloudConfig)
-		cloudConfigs.PUT(cloudResourceIDPath, middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.UpdateCloudConfig)
-		cloudConfigs.DELETE(cloudResourceIDPath, middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.DeleteCloudConfig)
-	}
-
 	cloudFunctions := adminAPI.Group("/cloud/functions")
 	{
 		cloudFunctions.GET("", api.GetCloudFunctions)

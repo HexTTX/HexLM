@@ -811,9 +811,14 @@ func skipMigration76Statement(db *gorm.DB, normalized string) bool {
 	return skipColumnPresenceStatement(db, normalized)
 }
 
+// skipMigration42Statement names the table rather than a model: the cloud config model is gone,
+// so a new install never has the table and every statement is skipped.
 func skipMigration42Statement(db *gorm.DB, normalized string) bool {
+	if !db.Migrator().HasTable(legacyCloudConfigsTable) {
+		return true
+	}
 	return strings.Contains(normalized, "alter table cloud_configs add column client_visible_key") &&
-		db.Migrator().HasColumn(&models.CloudConfig{}, "client_visible_key")
+		db.Migrator().HasColumn(legacyCloudConfigsTable, "client_visible_key")
 }
 
 func skipMigration43Statement(db *gorm.DB, normalized string) bool {
@@ -1148,12 +1153,17 @@ func skipMigration21Statement(db *gorm.DB, normalized string) bool {
 	return strings.Contains(normalized, "add column failure_reason") && db.Migrator().HasColumn("cloud_pushes", "failure_reason")
 }
 
+// skipMigration20Statement names the table rather than a model: the cloud config model is gone,
+// so a new install never has the table and every statement is skipped.
 func skipMigration20Statement(db *gorm.DB, normalized string) bool {
+	if !db.Migrator().HasTable(legacyCloudConfigsTable) {
+		return true
+	}
 	switch {
 	case strings.Contains(normalized, "add column client_visible_key"):
-		return db.Migrator().HasColumn(&models.CloudConfig{}, "client_visible_key")
+		return db.Migrator().HasColumn(legacyCloudConfigsTable, "client_visible_key")
 	case strings.Contains(normalized, "create unique index idx_cloud_configs_app_visible_key"):
-		return db.Migrator().HasIndex(&models.CloudConfig{}, "idx_cloud_configs_app_visible_key")
+		return db.Migrator().HasIndex(legacyCloudConfigsTable, cloudConfigVisibleKeyIndex)
 	}
 	return false
 }

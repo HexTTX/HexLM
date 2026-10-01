@@ -6,8 +6,8 @@ import { endUserFixture } from './helpers/end-user-fixtures'
 // Form dialogs share one header row (icon + title | description + close), 32px desktop controls
 // (36px on phones) and 8px around every body divider. They open on their first field and Tab reaches
 // the header close button last. These specs lock that in for a representative set of dialogs: the
-// cloud function reference, a select row with section dividers, a grid body with dividers inside a
-// wrapper, a description kept on phones, a footer divider, and the license form dialogs.
+// cloud function reference, a grid body with dividers inside a wrapper, a description kept on phones,
+// a footer divider, and the license form dialogs.
 
 const DESKTOP = { width: 1440, height: 900 }
 const PHONE = { width: 390, height: 844 }
@@ -139,32 +139,6 @@ test.describe('cloud function create dialog (reference)', () => {
   })
 })
 
-test.describe('cloud config edit dialog (select row, section dividers)', () => {
-  test('desktop', async ({ page }) => {
-    await page.setViewportSize(DESKTOP)
-    await page.goto('/cloud/config')
-    const dialog = await openDialog(page, () => page.getByTestId('cloud-config-desktop-add-button').click())
-
-    await expectHeaderRow(dialog, 'cloud-config-edit', { bodyEdge: dialog.locator('#cloud-config-status-trigger') })
-    await expectControlRow([dialog.locator('#cloud-config-key'), dialog.locator('#cloud-config-type-trigger'), dialog.locator('#cloud-config-status-trigger')], 32)
-    await expectControlRow([dialog.locator('#cloud-config-value'), dialog.locator('#cloud-config-description')], 32)
-    const footer = dialog.getByRole('button', { name: '保存', exact: true }).locator('..')
-    await expect(footer.getByRole('button', { name: '保存', exact: true }).locator('svg')).toHaveCount(0)
-    await expectDividerGaps(dialog.getByTestId('cloud-config-edit-header'), dialog.getByTestId('cloud-config-edit-form'), footer)
-  })
-
-  test('phone', async ({ page }) => {
-    await page.setViewportSize(PHONE)
-    await page.goto('/cloud/config')
-    const dialog = await openDialog(page, () => page.getByTestId('cloud-config-mobile-add-button').click())
-
-    await expect(dialog.getByTestId('cloud-config-edit-description')).toBeHidden()
-    await expectHeaderRow(dialog, 'cloud-config-edit', { phone: true, bodyEdge: dialog.getByTestId('cloud-config-edit-basic-panel') })
-    await expectControlRow([dialog.locator('#cloud-config-type-trigger'), dialog.locator('#cloud-config-status-trigger')], 36)
-    await expectNoWrappedText(dialog)
-  })
-})
-
 test.describe('MCP token create dialog (grid body with dividers)', () => {
   async function open(page: Page, phone: boolean) {
     await page.goto('/system/settings')
@@ -254,23 +228,6 @@ test.describe('focus order', () => {
       '取消',
       '保存',
       'cloud-function-edit-close',
-    ])
-  })
-
-  test('cloud config dialog opens on its first field and reaches the close button last', async ({ page }) => {
-    await page.setViewportSize(DESKTOP)
-    await page.goto('/cloud/config')
-    await openDialog(page, () => page.getByTestId('cloud-config-desktop-add-button').click())
-
-    await expectFocusRing(page, [
-      'cloud-config-key',
-      'cloud-config-type-trigger',
-      'cloud-config-status-trigger',
-      'cloud-config-value',
-      'cloud-config-description',
-      '取消',
-      '保存',
-      'cloud-config-edit-close',
     ])
   })
 

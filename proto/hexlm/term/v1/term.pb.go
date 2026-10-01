@@ -65,24 +65,29 @@ const (
 	Status_STATUS_VERSION_UNKNOWN     Status = 34
 	Status_STATUS_CERT_PIN_REFUSED    Status = 35
 	// STATUS_VERIFY_CODE_SENT accepts a verification code request; it is not a failure.
-	Status_STATUS_VERIFY_CODE_SENT        Status = 36
-	Status_STATUS_SUBJECT_TAKEN           Status = 40
-	Status_STATUS_LAST_KEY_LOCKED         Status = 41
-	Status_STATUS_REDEEM_INVALID          Status = 42
-	Status_STATUS_COIN_NOT_ENOUGH         Status = 43
-	Status_STATUS_SHARED_CRED_LOCKED      Status = 44
-	Status_STATUS_AMOUNT_INVALID          Status = 45
-	Status_STATUS_OP_ID_CONFLICT          Status = 46
-	Status_STATUS_PASSWORD_REJECTED       Status = 47
-	Status_STATUS_STORAGE_QUOTA_FULL      Status = 48
-	Status_STATUS_DATA_SIZE_EXCEEDED      Status = 49
-	Status_STATUS_RESOURCE_NOT_FOUND      Status = 50
-	Status_STATUS_FUNC_TICKET_REFUSED     Status = 51
-	Status_STATUS_APPEAL_NOT_ALLOWED      Status = 52
-	Status_STATUS_FEATURE_LOCKED          Status = 53
-	Status_STATUS_ITEM_UNAVAILABLE        Status = 54
-	Status_STATUS_PAY_UNAVAILABLE         Status = 55
-	Status_STATUS_VERIFY_CODE_INVALID     Status = 56
+	Status_STATUS_VERIFY_CODE_SENT    Status = 36
+	Status_STATUS_SUBJECT_TAKEN       Status = 40
+	Status_STATUS_LAST_KEY_LOCKED     Status = 41
+	Status_STATUS_REDEEM_INVALID      Status = 42
+	Status_STATUS_COIN_NOT_ENOUGH     Status = 43
+	Status_STATUS_SHARED_CRED_LOCKED  Status = 44
+	Status_STATUS_AMOUNT_INVALID      Status = 45
+	Status_STATUS_OP_ID_CONFLICT      Status = 46
+	Status_STATUS_PASSWORD_REJECTED   Status = 47
+	Status_STATUS_STORAGE_QUOTA_FULL  Status = 48
+	Status_STATUS_DATA_SIZE_EXCEEDED  Status = 49
+	Status_STATUS_RESOURCE_NOT_FOUND  Status = 50
+	Status_STATUS_FUNC_TICKET_REFUSED Status = 51
+	Status_STATUS_APPEAL_NOT_ALLOWED  Status = 52
+	Status_STATUS_FEATURE_LOCKED      Status = 53
+	Status_STATUS_ITEM_UNAVAILABLE    Status = 54
+	Status_STATUS_PAY_UNAVAILABLE     Status = 55
+	Status_STATUS_VERIFY_CODE_INVALID Status = 56
+	// STATUS_CLOUD_PAUSED says the line's cloud switch is off: cloud variables, hosted links, the
+	// credential vault and telemetry are paused, their data kept. Clients keep using what they cached.
+	Status_STATUS_CLOUD_PAUSED Status = 57
+	// STATUS_KEY_RESERVED refuses a user cloud variable named like a line key of the line.
+	Status_STATUS_KEY_RESERVED            Status = 58
 	Status_STATUS_SRC_GATE_THROTTLED      Status = 60
 	Status_STATUS_BOOTSTRAP_ADMIT_FULL    Status = 61
 	Status_STATUS_MANUAL_HOLD_FROZEN      Status = 62
@@ -138,6 +143,8 @@ var (
 		54:  "STATUS_ITEM_UNAVAILABLE",
 		55:  "STATUS_PAY_UNAVAILABLE",
 		56:  "STATUS_VERIFY_CODE_INVALID",
+		57:  "STATUS_CLOUD_PAUSED",
+		58:  "STATUS_KEY_RESERVED",
 		60:  "STATUS_SRC_GATE_THROTTLED",
 		61:  "STATUS_BOOTSTRAP_ADMIT_FULL",
 		62:  "STATUS_MANUAL_HOLD_FROZEN",
@@ -190,6 +197,8 @@ var (
 		"STATUS_ITEM_UNAVAILABLE":        54,
 		"STATUS_PAY_UNAVAILABLE":         55,
 		"STATUS_VERIFY_CODE_INVALID":     56,
+		"STATUS_CLOUD_PAUSED":            57,
+		"STATUS_KEY_RESERVED":            58,
 		"STATUS_SRC_GATE_THROTTLED":      60,
 		"STATUS_BOOTSTRAP_ADMIT_FULL":    61,
 		"STATUS_MANUAL_HOLD_FROZEN":      62,
@@ -375,6 +384,18 @@ const (
 	// ACTION_SESSION_END ends the session once its answer is out, freeing an enterprise seat at
 	// once; ending an ended session changes nothing, so it carries no op_id.
 	Action_ACTION_SESSION_END Action = 10
+	// ACTION_VAR_FETCH reads cloud variables; it only reads, so it carries no op_id.
+	Action_ACTION_VAR_FETCH  Action = 11
+	Action_ACTION_VAR_STORE  Action = 12
+	Action_ACTION_VAR_DELETE Action = 13
+	// ACTION_LINK_FETCH reads one hosted link; it only reads, so it carries no op_id.
+	Action_ACTION_LINK_FETCH Action = 14
+	Action_ACTION_CRED_STORE Action = 15
+	// ACTION_CRED_FETCH reads one entry of the identity's credential vault; it carries no op_id.
+	Action_ACTION_CRED_FETCH Action = 16
+	// ACTION_TELEMETRY_BATCH reports events. It writes but is never deduplicated, so it carries no
+	// op_id: a resent batch is counted again.
+	Action_ACTION_TELEMETRY_BATCH Action = 17
 )
 
 // Enum value maps for Action.
@@ -391,19 +412,33 @@ var (
 		8:  "ACTION_OAUTH_UNBIND",
 		9:  "ACTION_OAUTH_LIST",
 		10: "ACTION_SESSION_END",
+		11: "ACTION_VAR_FETCH",
+		12: "ACTION_VAR_STORE",
+		13: "ACTION_VAR_DELETE",
+		14: "ACTION_LINK_FETCH",
+		15: "ACTION_CRED_STORE",
+		16: "ACTION_CRED_FETCH",
+		17: "ACTION_TELEMETRY_BATCH",
 	}
 	Action_value = map[string]int32{
-		"ACTION_UNSPECIFIED":   0,
-		"ACTION_REDEEM":        1,
-		"ACTION_COIN_SPEND":    2,
-		"ACTION_CHANGE_PASS":   3,
-		"ACTION_PROMO_OPT_OUT": 4,
-		"ACTION_UNFREEZE":      5,
-		"ACTION_MSG_FETCH":     6,
-		"ACTION_OAUTH_BIND":    7,
-		"ACTION_OAUTH_UNBIND":  8,
-		"ACTION_OAUTH_LIST":    9,
-		"ACTION_SESSION_END":   10,
+		"ACTION_UNSPECIFIED":     0,
+		"ACTION_REDEEM":          1,
+		"ACTION_COIN_SPEND":      2,
+		"ACTION_CHANGE_PASS":     3,
+		"ACTION_PROMO_OPT_OUT":   4,
+		"ACTION_UNFREEZE":        5,
+		"ACTION_MSG_FETCH":       6,
+		"ACTION_OAUTH_BIND":      7,
+		"ACTION_OAUTH_UNBIND":    8,
+		"ACTION_OAUTH_LIST":      9,
+		"ACTION_SESSION_END":     10,
+		"ACTION_VAR_FETCH":       11,
+		"ACTION_VAR_STORE":       12,
+		"ACTION_VAR_DELETE":      13,
+		"ACTION_LINK_FETCH":      14,
+		"ACTION_CRED_STORE":      15,
+		"ACTION_CRED_FETCH":      16,
+		"ACTION_TELEMETRY_BATCH": 17,
 	}
 )
 
@@ -1578,6 +1613,13 @@ type DailyPlain struct {
 	//	*DailyPlain_OauthUnbind
 	//	*DailyPlain_OauthList
 	//	*DailyPlain_SessionEnd
+	//	*DailyPlain_VarFetch
+	//	*DailyPlain_VarStore
+	//	*DailyPlain_VarDelete
+	//	*DailyPlain_LinkFetch
+	//	*DailyPlain_CredStore
+	//	*DailyPlain_CredFetch
+	//	*DailyPlain_Telemetry
 	Body          isDailyPlain_Body `protobuf_oneof:"body"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1731,6 +1773,69 @@ func (x *DailyPlain) GetSessionEnd() *SessionEndReq {
 	return nil
 }
 
+func (x *DailyPlain) GetVarFetch() *VarFetchReq {
+	if x != nil {
+		if x, ok := x.Body.(*DailyPlain_VarFetch); ok {
+			return x.VarFetch
+		}
+	}
+	return nil
+}
+
+func (x *DailyPlain) GetVarStore() *VarStoreReq {
+	if x != nil {
+		if x, ok := x.Body.(*DailyPlain_VarStore); ok {
+			return x.VarStore
+		}
+	}
+	return nil
+}
+
+func (x *DailyPlain) GetVarDelete() *VarDeleteReq {
+	if x != nil {
+		if x, ok := x.Body.(*DailyPlain_VarDelete); ok {
+			return x.VarDelete
+		}
+	}
+	return nil
+}
+
+func (x *DailyPlain) GetLinkFetch() *LinkFetchReq {
+	if x != nil {
+		if x, ok := x.Body.(*DailyPlain_LinkFetch); ok {
+			return x.LinkFetch
+		}
+	}
+	return nil
+}
+
+func (x *DailyPlain) GetCredStore() *CredStoreReq {
+	if x != nil {
+		if x, ok := x.Body.(*DailyPlain_CredStore); ok {
+			return x.CredStore
+		}
+	}
+	return nil
+}
+
+func (x *DailyPlain) GetCredFetch() *CredFetchReq {
+	if x != nil {
+		if x, ok := x.Body.(*DailyPlain_CredFetch); ok {
+			return x.CredFetch
+		}
+	}
+	return nil
+}
+
+func (x *DailyPlain) GetTelemetry() *TelemetryReq {
+	if x != nil {
+		if x, ok := x.Body.(*DailyPlain_Telemetry); ok {
+			return x.Telemetry
+		}
+	}
+	return nil
+}
+
 type isDailyPlain_Body interface {
 	isDailyPlain_Body()
 }
@@ -1775,6 +1880,34 @@ type DailyPlain_SessionEnd struct {
 	SessionEnd *SessionEndReq `protobuf:"bytes,25,opt,name=session_end,json=sessionEnd,proto3,oneof"`
 }
 
+type DailyPlain_VarFetch struct {
+	VarFetch *VarFetchReq `protobuf:"bytes,26,opt,name=var_fetch,json=varFetch,proto3,oneof"`
+}
+
+type DailyPlain_VarStore struct {
+	VarStore *VarStoreReq `protobuf:"bytes,27,opt,name=var_store,json=varStore,proto3,oneof"`
+}
+
+type DailyPlain_VarDelete struct {
+	VarDelete *VarDeleteReq `protobuf:"bytes,28,opt,name=var_delete,json=varDelete,proto3,oneof"`
+}
+
+type DailyPlain_LinkFetch struct {
+	LinkFetch *LinkFetchReq `protobuf:"bytes,29,opt,name=link_fetch,json=linkFetch,proto3,oneof"`
+}
+
+type DailyPlain_CredStore struct {
+	CredStore *CredStoreReq `protobuf:"bytes,30,opt,name=cred_store,json=credStore,proto3,oneof"`
+}
+
+type DailyPlain_CredFetch struct {
+	CredFetch *CredFetchReq `protobuf:"bytes,31,opt,name=cred_fetch,json=credFetch,proto3,oneof"`
+}
+
+type DailyPlain_Telemetry struct {
+	Telemetry *TelemetryReq `protobuf:"bytes,32,opt,name=telemetry,proto3,oneof"`
+}
+
 func (*DailyPlain_Redeem) isDailyPlain_Body() {}
 
 func (*DailyPlain_CoinSpend) isDailyPlain_Body() {}
@@ -1794,6 +1927,20 @@ func (*DailyPlain_OauthUnbind) isDailyPlain_Body() {}
 func (*DailyPlain_OauthList) isDailyPlain_Body() {}
 
 func (*DailyPlain_SessionEnd) isDailyPlain_Body() {}
+
+func (*DailyPlain_VarFetch) isDailyPlain_Body() {}
+
+func (*DailyPlain_VarStore) isDailyPlain_Body() {}
+
+func (*DailyPlain_VarDelete) isDailyPlain_Body() {}
+
+func (*DailyPlain_LinkFetch) isDailyPlain_Body() {}
+
+func (*DailyPlain_CredStore) isDailyPlain_Body() {}
+
+func (*DailyPlain_CredFetch) isDailyPlain_Body() {}
+
+func (*DailyPlain_Telemetry) isDailyPlain_Body() {}
 
 // RedeemReq redeems a card onto the identity of the session.
 type RedeemReq struct {
@@ -2241,6 +2388,411 @@ func (*SessionEndReq) Descriptor() ([]byte, []int) {
 	return file_hexlm_term_v1_term_proto_rawDescGZIP(), []int{24}
 }
 
+// VarFetchReq names the cloud variables to read; one key is a list of one. The server answers
+// with the value in effect for the identity: a line key wins over a user key of the same name.
+type VarFetchReq struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Keys          []string               `protobuf:"bytes,1,rep,name=keys,proto3" json:"keys,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *VarFetchReq) Reset() {
+	*x = VarFetchReq{}
+	mi := &file_hexlm_term_v1_term_proto_msgTypes[25]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *VarFetchReq) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*VarFetchReq) ProtoMessage() {}
+
+func (x *VarFetchReq) ProtoReflect() protoreflect.Message {
+	mi := &file_hexlm_term_v1_term_proto_msgTypes[25]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use VarFetchReq.ProtoReflect.Descriptor instead.
+func (*VarFetchReq) Descriptor() ([]byte, []int) {
+	return file_hexlm_term_v1_term_proto_rawDescGZIP(), []int{25}
+}
+
+func (x *VarFetchReq) GetKeys() []string {
+	if x != nil {
+		return x.Keys
+	}
+	return nil
+}
+
+// VarStoreReq writes a user key of the identity. A line key is written in the console only.
+type VarStoreReq struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Key           string                 `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
+	Value         string                 `protobuf:"bytes,2,opt,name=value,proto3" json:"value,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *VarStoreReq) Reset() {
+	*x = VarStoreReq{}
+	mi := &file_hexlm_term_v1_term_proto_msgTypes[26]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *VarStoreReq) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*VarStoreReq) ProtoMessage() {}
+
+func (x *VarStoreReq) ProtoReflect() protoreflect.Message {
+	mi := &file_hexlm_term_v1_term_proto_msgTypes[26]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use VarStoreReq.ProtoReflect.Descriptor instead.
+func (*VarStoreReq) Descriptor() ([]byte, []int) {
+	return file_hexlm_term_v1_term_proto_rawDescGZIP(), []int{26}
+}
+
+func (x *VarStoreReq) GetKey() string {
+	if x != nil {
+		return x.Key
+	}
+	return ""
+}
+
+func (x *VarStoreReq) GetValue() string {
+	if x != nil {
+		return x.Value
+	}
+	return ""
+}
+
+// VarDeleteReq removes a user key of the identity; removing a key that is not there succeeds.
+type VarDeleteReq struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Key           string                 `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *VarDeleteReq) Reset() {
+	*x = VarDeleteReq{}
+	mi := &file_hexlm_term_v1_term_proto_msgTypes[27]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *VarDeleteReq) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*VarDeleteReq) ProtoMessage() {}
+
+func (x *VarDeleteReq) ProtoReflect() protoreflect.Message {
+	mi := &file_hexlm_term_v1_term_proto_msgTypes[27]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use VarDeleteReq.ProtoReflect.Descriptor instead.
+func (*VarDeleteReq) Descriptor() ([]byte, []int) {
+	return file_hexlm_term_v1_term_proto_rawDescGZIP(), []int{27}
+}
+
+func (x *VarDeleteReq) GetKey() string {
+	if x != nil {
+		return x.Key
+	}
+	return ""
+}
+
+// LinkFetchReq names the hosted link to read.
+type LinkFetchReq struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Key           string                 `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *LinkFetchReq) Reset() {
+	*x = LinkFetchReq{}
+	mi := &file_hexlm_term_v1_term_proto_msgTypes[28]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LinkFetchReq) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LinkFetchReq) ProtoMessage() {}
+
+func (x *LinkFetchReq) ProtoReflect() protoreflect.Message {
+	mi := &file_hexlm_term_v1_term_proto_msgTypes[28]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LinkFetchReq.ProtoReflect.Descriptor instead.
+func (*LinkFetchReq) Descriptor() ([]byte, []int) {
+	return file_hexlm_term_v1_term_proto_rawDescGZIP(), []int{28}
+}
+
+func (x *LinkFetchReq) GetKey() string {
+	if x != nil {
+		return x.Key
+	}
+	return ""
+}
+
+// CredStoreReq replaces one entry of the identity's credential vault as a whole; fields are not
+// merged. Empty fields remove the entry.
+type CredStoreReq struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Key           string                 `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
+	Fields        map[string]string      `protobuf:"bytes,2,rep,name=fields,proto3" json:"fields,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CredStoreReq) Reset() {
+	*x = CredStoreReq{}
+	mi := &file_hexlm_term_v1_term_proto_msgTypes[29]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CredStoreReq) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CredStoreReq) ProtoMessage() {}
+
+func (x *CredStoreReq) ProtoReflect() protoreflect.Message {
+	mi := &file_hexlm_term_v1_term_proto_msgTypes[29]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CredStoreReq.ProtoReflect.Descriptor instead.
+func (*CredStoreReq) Descriptor() ([]byte, []int) {
+	return file_hexlm_term_v1_term_proto_rawDescGZIP(), []int{29}
+}
+
+func (x *CredStoreReq) GetKey() string {
+	if x != nil {
+		return x.Key
+	}
+	return ""
+}
+
+func (x *CredStoreReq) GetFields() map[string]string {
+	if x != nil {
+		return x.Fields
+	}
+	return nil
+}
+
+// CredFetchReq names the vault entry to read.
+type CredFetchReq struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Key           string                 `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CredFetchReq) Reset() {
+	*x = CredFetchReq{}
+	mi := &file_hexlm_term_v1_term_proto_msgTypes[30]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CredFetchReq) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CredFetchReq) ProtoMessage() {}
+
+func (x *CredFetchReq) ProtoReflect() protoreflect.Message {
+	mi := &file_hexlm_term_v1_term_proto_msgTypes[30]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CredFetchReq.ProtoReflect.Descriptor instead.
+func (*CredFetchReq) Descriptor() ([]byte, []int) {
+	return file_hexlm_term_v1_term_proto_rawDescGZIP(), []int{30}
+}
+
+func (x *CredFetchReq) GetKey() string {
+	if x != nil {
+		return x.Key
+	}
+	return ""
+}
+
+// TelemetryEvent is one event a terminal reports; the server does not interpret its meaning.
+type TelemetryEvent struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	EventType string                 `protobuf:"bytes,1,opt,name=event_type,json=eventType,proto3" json:"event_type,omitempty"`
+	// feat_code is the feature the event used, when it used one.
+	FeatCode string `protobuf:"bytes,2,opt,name=feat_code,json=featCode,proto3" json:"feat_code,omitempty"`
+	// occurred_at is the client's Unix milliseconds; one far from the server's clock is recorded at
+	// the server's time instead.
+	OccurredAt    uint64            `protobuf:"varint,3,opt,name=occurred_at,json=occurredAt,proto3" json:"occurred_at,omitempty"`
+	Extra         map[string]string `protobuf:"bytes,4,rep,name=extra,proto3" json:"extra,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TelemetryEvent) Reset() {
+	*x = TelemetryEvent{}
+	mi := &file_hexlm_term_v1_term_proto_msgTypes[31]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TelemetryEvent) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TelemetryEvent) ProtoMessage() {}
+
+func (x *TelemetryEvent) ProtoReflect() protoreflect.Message {
+	mi := &file_hexlm_term_v1_term_proto_msgTypes[31]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TelemetryEvent.ProtoReflect.Descriptor instead.
+func (*TelemetryEvent) Descriptor() ([]byte, []int) {
+	return file_hexlm_term_v1_term_proto_rawDescGZIP(), []int{31}
+}
+
+func (x *TelemetryEvent) GetEventType() string {
+	if x != nil {
+		return x.EventType
+	}
+	return ""
+}
+
+func (x *TelemetryEvent) GetFeatCode() string {
+	if x != nil {
+		return x.FeatCode
+	}
+	return ""
+}
+
+func (x *TelemetryEvent) GetOccurredAt() uint64 {
+	if x != nil {
+		return x.OccurredAt
+	}
+	return 0
+}
+
+func (x *TelemetryEvent) GetExtra() map[string]string {
+	if x != nil {
+		return x.Extra
+	}
+	return nil
+}
+
+// TelemetryReq is a batch of events.
+type TelemetryReq struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Events        []*TelemetryEvent      `protobuf:"bytes,1,rep,name=events,proto3" json:"events,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TelemetryReq) Reset() {
+	*x = TelemetryReq{}
+	mi := &file_hexlm_term_v1_term_proto_msgTypes[32]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TelemetryReq) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TelemetryReq) ProtoMessage() {}
+
+func (x *TelemetryReq) ProtoReflect() protoreflect.Message {
+	mi := &file_hexlm_term_v1_term_proto_msgTypes[32]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TelemetryReq.ProtoReflect.Descriptor instead.
+func (*TelemetryReq) Descriptor() ([]byte, []int) {
+	return file_hexlm_term_v1_term_proto_rawDescGZIP(), []int{32}
+}
+
+func (x *TelemetryReq) GetEvents() []*TelemetryEvent {
+	if x != nil {
+		return x.Events
+	}
+	return nil
+}
+
 // DailyResult is the plaintext sealed into DailyResp.cipher.
 type DailyResult struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -2259,6 +2811,10 @@ type DailyResult struct {
 	//	*DailyResult_Unfreeze
 	//	*DailyResult_OauthBind
 	//	*DailyResult_OauthList
+	//	*DailyResult_VarFetch
+	//	*DailyResult_LinkFetch
+	//	*DailyResult_CredFetch
+	//	*DailyResult_Telemetry
 	Body          isDailyResult_Body `protobuf_oneof:"body"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -2266,7 +2822,7 @@ type DailyResult struct {
 
 func (x *DailyResult) Reset() {
 	*x = DailyResult{}
-	mi := &file_hexlm_term_v1_term_proto_msgTypes[25]
+	mi := &file_hexlm_term_v1_term_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2278,7 +2834,7 @@ func (x *DailyResult) String() string {
 func (*DailyResult) ProtoMessage() {}
 
 func (x *DailyResult) ProtoReflect() protoreflect.Message {
-	mi := &file_hexlm_term_v1_term_proto_msgTypes[25]
+	mi := &file_hexlm_term_v1_term_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2291,7 +2847,7 @@ func (x *DailyResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DailyResult.ProtoReflect.Descriptor instead.
 func (*DailyResult) Descriptor() ([]byte, []int) {
-	return file_hexlm_term_v1_term_proto_rawDescGZIP(), []int{25}
+	return file_hexlm_term_v1_term_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *DailyResult) GetPendingMsg() *PendingMsg {
@@ -2360,6 +2916,42 @@ func (x *DailyResult) GetOauthList() *OAuthListResp {
 	return nil
 }
 
+func (x *DailyResult) GetVarFetch() *VarFetchResp {
+	if x != nil {
+		if x, ok := x.Body.(*DailyResult_VarFetch); ok {
+			return x.VarFetch
+		}
+	}
+	return nil
+}
+
+func (x *DailyResult) GetLinkFetch() *LinkFetchResp {
+	if x != nil {
+		if x, ok := x.Body.(*DailyResult_LinkFetch); ok {
+			return x.LinkFetch
+		}
+	}
+	return nil
+}
+
+func (x *DailyResult) GetCredFetch() *CredFetchResp {
+	if x != nil {
+		if x, ok := x.Body.(*DailyResult_CredFetch); ok {
+			return x.CredFetch
+		}
+	}
+	return nil
+}
+
+func (x *DailyResult) GetTelemetry() *TelemetryResp {
+	if x != nil {
+		if x, ok := x.Body.(*DailyResult_Telemetry); ok {
+			return x.Telemetry
+		}
+	}
+	return nil
+}
+
 type isDailyResult_Body interface {
 	isDailyResult_Body()
 }
@@ -2384,6 +2976,22 @@ type DailyResult_OauthList struct {
 	OauthList *OAuthListResp `protobuf:"bytes,24,opt,name=oauth_list,json=oauthList,proto3,oneof"`
 }
 
+type DailyResult_VarFetch struct {
+	VarFetch *VarFetchResp `protobuf:"bytes,26,opt,name=var_fetch,json=varFetch,proto3,oneof"`
+}
+
+type DailyResult_LinkFetch struct {
+	LinkFetch *LinkFetchResp `protobuf:"bytes,29,opt,name=link_fetch,json=linkFetch,proto3,oneof"`
+}
+
+type DailyResult_CredFetch struct {
+	CredFetch *CredFetchResp `protobuf:"bytes,31,opt,name=cred_fetch,json=credFetch,proto3,oneof"`
+}
+
+type DailyResult_Telemetry struct {
+	Telemetry *TelemetryResp `protobuf:"bytes,32,opt,name=telemetry,proto3,oneof"`
+}
+
 func (*DailyResult_CoinSpend) isDailyResult_Body() {}
 
 func (*DailyResult_PromoOptOut) isDailyResult_Body() {}
@@ -2393,6 +3001,196 @@ func (*DailyResult_Unfreeze) isDailyResult_Body() {}
 func (*DailyResult_OauthBind) isDailyResult_Body() {}
 
 func (*DailyResult_OauthList) isDailyResult_Body() {}
+
+func (*DailyResult_VarFetch) isDailyResult_Body() {}
+
+func (*DailyResult_LinkFetch) isDailyResult_Body() {}
+
+func (*DailyResult_CredFetch) isDailyResult_Body() {}
+
+func (*DailyResult_Telemetry) isDailyResult_Body() {}
+
+// VarFetchResp carries the keys found; a key the identity cannot read is left out rather than
+// sent empty.
+type VarFetchResp struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Values        map[string]string      `protobuf:"bytes,1,rep,name=values,proto3" json:"values,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *VarFetchResp) Reset() {
+	*x = VarFetchResp{}
+	mi := &file_hexlm_term_v1_term_proto_msgTypes[34]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *VarFetchResp) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*VarFetchResp) ProtoMessage() {}
+
+func (x *VarFetchResp) ProtoReflect() protoreflect.Message {
+	mi := &file_hexlm_term_v1_term_proto_msgTypes[34]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use VarFetchResp.ProtoReflect.Descriptor instead.
+func (*VarFetchResp) Descriptor() ([]byte, []int) {
+	return file_hexlm_term_v1_term_proto_rawDescGZIP(), []int{34}
+}
+
+func (x *VarFetchResp) GetValues() map[string]string {
+	if x != nil {
+		return x.Values
+	}
+	return nil
+}
+
+// LinkFetchResp carries the link; an empty url means no link of that key.
+type LinkFetchResp struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Url           string                 `protobuf:"bytes,1,opt,name=url,proto3" json:"url,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *LinkFetchResp) Reset() {
+	*x = LinkFetchResp{}
+	mi := &file_hexlm_term_v1_term_proto_msgTypes[35]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LinkFetchResp) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LinkFetchResp) ProtoMessage() {}
+
+func (x *LinkFetchResp) ProtoReflect() protoreflect.Message {
+	mi := &file_hexlm_term_v1_term_proto_msgTypes[35]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LinkFetchResp.ProtoReflect.Descriptor instead.
+func (*LinkFetchResp) Descriptor() ([]byte, []int) {
+	return file_hexlm_term_v1_term_proto_rawDescGZIP(), []int{35}
+}
+
+func (x *LinkFetchResp) GetUrl() string {
+	if x != nil {
+		return x.Url
+	}
+	return ""
+}
+
+// CredFetchResp carries the entry; empty fields mean the identity holds no entry of that key.
+type CredFetchResp struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Fields        map[string]string      `protobuf:"bytes,1,rep,name=fields,proto3" json:"fields,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CredFetchResp) Reset() {
+	*x = CredFetchResp{}
+	mi := &file_hexlm_term_v1_term_proto_msgTypes[36]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CredFetchResp) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CredFetchResp) ProtoMessage() {}
+
+func (x *CredFetchResp) ProtoReflect() protoreflect.Message {
+	mi := &file_hexlm_term_v1_term_proto_msgTypes[36]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CredFetchResp.ProtoReflect.Descriptor instead.
+func (*CredFetchResp) Descriptor() ([]byte, []int) {
+	return file_hexlm_term_v1_term_proto_rawDescGZIP(), []int{36}
+}
+
+func (x *CredFetchResp) GetFields() map[string]string {
+	if x != nil {
+		return x.Fields
+	}
+	return nil
+}
+
+// TelemetryResp says how many events of the batch were taken in. Fewer than sent means some were
+// over the intake bounds; the batch is never refused as a whole.
+type TelemetryResp struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Accepted      uint32                 `protobuf:"varint,1,opt,name=accepted,proto3" json:"accepted,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TelemetryResp) Reset() {
+	*x = TelemetryResp{}
+	mi := &file_hexlm_term_v1_term_proto_msgTypes[37]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TelemetryResp) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TelemetryResp) ProtoMessage() {}
+
+func (x *TelemetryResp) ProtoReflect() protoreflect.Message {
+	mi := &file_hexlm_term_v1_term_proto_msgTypes[37]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TelemetryResp.ProtoReflect.Descriptor instead.
+func (*TelemetryResp) Descriptor() ([]byte, []int) {
+	return file_hexlm_term_v1_term_proto_rawDescGZIP(), []int{37}
+}
+
+func (x *TelemetryResp) GetAccepted() uint32 {
+	if x != nil {
+		return x.Accepted
+	}
+	return 0
+}
 
 // OAuthBindResp says the identity already held a key of that provider, in which case nothing was
 // authorized and nothing changed. Changing to another account of the same provider is an unbind
@@ -2406,7 +3204,7 @@ type OAuthBindResp struct {
 
 func (x *OAuthBindResp) Reset() {
 	*x = OAuthBindResp{}
-	mi := &file_hexlm_term_v1_term_proto_msgTypes[26]
+	mi := &file_hexlm_term_v1_term_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2418,7 +3216,7 @@ func (x *OAuthBindResp) String() string {
 func (*OAuthBindResp) ProtoMessage() {}
 
 func (x *OAuthBindResp) ProtoReflect() protoreflect.Message {
-	mi := &file_hexlm_term_v1_term_proto_msgTypes[26]
+	mi := &file_hexlm_term_v1_term_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2431,7 +3229,7 @@ func (x *OAuthBindResp) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OAuthBindResp.ProtoReflect.Descriptor instead.
 func (*OAuthBindResp) Descriptor() ([]byte, []int) {
-	return file_hexlm_term_v1_term_proto_rawDescGZIP(), []int{26}
+	return file_hexlm_term_v1_term_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *OAuthBindResp) GetAlreadyBound() bool {
@@ -2453,7 +3251,7 @@ type OAuthBindingInfo struct {
 
 func (x *OAuthBindingInfo) Reset() {
 	*x = OAuthBindingInfo{}
-	mi := &file_hexlm_term_v1_term_proto_msgTypes[27]
+	mi := &file_hexlm_term_v1_term_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2465,7 +3263,7 @@ func (x *OAuthBindingInfo) String() string {
 func (*OAuthBindingInfo) ProtoMessage() {}
 
 func (x *OAuthBindingInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_hexlm_term_v1_term_proto_msgTypes[27]
+	mi := &file_hexlm_term_v1_term_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2478,7 +3276,7 @@ func (x *OAuthBindingInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OAuthBindingInfo.ProtoReflect.Descriptor instead.
 func (*OAuthBindingInfo) Descriptor() ([]byte, []int) {
-	return file_hexlm_term_v1_term_proto_rawDescGZIP(), []int{27}
+	return file_hexlm_term_v1_term_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *OAuthBindingInfo) GetProviderId() string {
@@ -2505,7 +3303,7 @@ type OAuthListResp struct {
 
 func (x *OAuthListResp) Reset() {
 	*x = OAuthListResp{}
-	mi := &file_hexlm_term_v1_term_proto_msgTypes[28]
+	mi := &file_hexlm_term_v1_term_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2517,7 +3315,7 @@ func (x *OAuthListResp) String() string {
 func (*OAuthListResp) ProtoMessage() {}
 
 func (x *OAuthListResp) ProtoReflect() protoreflect.Message {
-	mi := &file_hexlm_term_v1_term_proto_msgTypes[28]
+	mi := &file_hexlm_term_v1_term_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2530,7 +3328,7 @@ func (x *OAuthListResp) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OAuthListResp.ProtoReflect.Descriptor instead.
 func (*OAuthListResp) Descriptor() ([]byte, []int) {
-	return file_hexlm_term_v1_term_proto_rawDescGZIP(), []int{28}
+	return file_hexlm_term_v1_term_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *OAuthListResp) GetBindings() []*OAuthBindingInfo {
@@ -2550,7 +3348,7 @@ type CoinSpendResp struct {
 
 func (x *CoinSpendResp) Reset() {
 	*x = CoinSpendResp{}
-	mi := &file_hexlm_term_v1_term_proto_msgTypes[29]
+	mi := &file_hexlm_term_v1_term_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2562,7 +3360,7 @@ func (x *CoinSpendResp) String() string {
 func (*CoinSpendResp) ProtoMessage() {}
 
 func (x *CoinSpendResp) ProtoReflect() protoreflect.Message {
-	mi := &file_hexlm_term_v1_term_proto_msgTypes[29]
+	mi := &file_hexlm_term_v1_term_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2575,7 +3373,7 @@ func (x *CoinSpendResp) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CoinSpendResp.ProtoReflect.Descriptor instead.
 func (*CoinSpendResp) Descriptor() ([]byte, []int) {
-	return file_hexlm_term_v1_term_proto_rawDescGZIP(), []int{29}
+	return file_hexlm_term_v1_term_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *CoinSpendResp) GetCoinBalance() int64 {
@@ -2595,7 +3393,7 @@ type PromoOptOutResp struct {
 
 func (x *PromoOptOutResp) Reset() {
 	*x = PromoOptOutResp{}
-	mi := &file_hexlm_term_v1_term_proto_msgTypes[30]
+	mi := &file_hexlm_term_v1_term_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2607,7 +3405,7 @@ func (x *PromoOptOutResp) String() string {
 func (*PromoOptOutResp) ProtoMessage() {}
 
 func (x *PromoOptOutResp) ProtoReflect() protoreflect.Message {
-	mi := &file_hexlm_term_v1_term_proto_msgTypes[30]
+	mi := &file_hexlm_term_v1_term_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2620,7 +3418,7 @@ func (x *PromoOptOutResp) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PromoOptOutResp.ProtoReflect.Descriptor instead.
 func (*PromoOptOutResp) Descriptor() ([]byte, []int) {
-	return file_hexlm_term_v1_term_proto_rawDescGZIP(), []int{30}
+	return file_hexlm_term_v1_term_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *PromoOptOutResp) GetPromoOptOut() bool {
@@ -2641,7 +3439,7 @@ type UnfreezeResp struct {
 
 func (x *UnfreezeResp) Reset() {
 	*x = UnfreezeResp{}
-	mi := &file_hexlm_term_v1_term_proto_msgTypes[31]
+	mi := &file_hexlm_term_v1_term_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2653,7 +3451,7 @@ func (x *UnfreezeResp) String() string {
 func (*UnfreezeResp) ProtoMessage() {}
 
 func (x *UnfreezeResp) ProtoReflect() protoreflect.Message {
-	mi := &file_hexlm_term_v1_term_proto_msgTypes[31]
+	mi := &file_hexlm_term_v1_term_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2666,7 +3464,7 @@ func (x *UnfreezeResp) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UnfreezeResp.ProtoReflect.Descriptor instead.
 func (*UnfreezeResp) Descriptor() ([]byte, []int) {
-	return file_hexlm_term_v1_term_proto_rawDescGZIP(), []int{31}
+	return file_hexlm_term_v1_term_proto_rawDescGZIP(), []int{43}
 }
 
 func (x *UnfreezeResp) GetUnusedMs() uint64 {
@@ -2693,7 +3491,7 @@ type PendingMsg struct {
 
 func (x *PendingMsg) Reset() {
 	*x = PendingMsg{}
-	mi := &file_hexlm_term_v1_term_proto_msgTypes[32]
+	mi := &file_hexlm_term_v1_term_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2705,7 +3503,7 @@ func (x *PendingMsg) String() string {
 func (*PendingMsg) ProtoMessage() {}
 
 func (x *PendingMsg) ProtoReflect() protoreflect.Message {
-	mi := &file_hexlm_term_v1_term_proto_msgTypes[32]
+	mi := &file_hexlm_term_v1_term_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2718,7 +3516,7 @@ func (x *PendingMsg) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PendingMsg.ProtoReflect.Descriptor instead.
 func (*PendingMsg) Descriptor() ([]byte, []int) {
-	return file_hexlm_term_v1_term_proto_rawDescGZIP(), []int{32}
+	return file_hexlm_term_v1_term_proto_rawDescGZIP(), []int{44}
 }
 
 func (x *PendingMsg) GetMsgId() string {
@@ -2792,7 +3590,7 @@ type RejectPayload struct {
 
 func (x *RejectPayload) Reset() {
 	*x = RejectPayload{}
-	mi := &file_hexlm_term_v1_term_proto_msgTypes[33]
+	mi := &file_hexlm_term_v1_term_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2804,7 +3602,7 @@ func (x *RejectPayload) String() string {
 func (*RejectPayload) ProtoMessage() {}
 
 func (x *RejectPayload) ProtoReflect() protoreflect.Message {
-	mi := &file_hexlm_term_v1_term_proto_msgTypes[33]
+	mi := &file_hexlm_term_v1_term_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2817,7 +3615,7 @@ func (x *RejectPayload) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RejectPayload.ProtoReflect.Descriptor instead.
 func (*RejectPayload) Descriptor() ([]byte, []int) {
-	return file_hexlm_term_v1_term_proto_rawDescGZIP(), []int{33}
+	return file_hexlm_term_v1_term_proto_rawDescGZIP(), []int{45}
 }
 
 func (x *RejectPayload) GetRetryAfter() uint64 {
@@ -3032,7 +3830,7 @@ const file_hexlm_term_v1_term_proto_rawDesc = "" +
 	"\rHeartbeatResp\x12\x1b\n" +
 	"\thint_flag\x18\x01 \x01(\rR\bhintFlag\"#\n" +
 	"\tDailyResp\x12\x16\n" +
-	"\x06cipher\x18\x01 \x01(\fR\x06cipher\"\xe4\x05\n" +
+	"\x06cipher\x18\x01 \x01(\fR\x06cipher\"\x8f\t\n" +
 	"\n" +
 	"DailyPlain\x12-\n" +
 	"\x06action\x18\x01 \x01(\x0e2\x15.hexlm.term.v1.ActionR\x06action\x12\x13\n" +
@@ -3053,7 +3851,18 @@ const file_hexlm_term_v1_term_proto_rawDesc = "" +
 	"\n" +
 	"oauth_list\x18\x18 \x01(\v2\x1b.hexlm.term.v1.OAuthListReqH\x00R\toauthList\x12?\n" +
 	"\vsession_end\x18\x19 \x01(\v2\x1c.hexlm.term.v1.SessionEndReqH\x00R\n" +
-	"sessionEndB\x06\n" +
+	"sessionEnd\x129\n" +
+	"\tvar_fetch\x18\x1a \x01(\v2\x1a.hexlm.term.v1.VarFetchReqH\x00R\bvarFetch\x129\n" +
+	"\tvar_store\x18\x1b \x01(\v2\x1a.hexlm.term.v1.VarStoreReqH\x00R\bvarStore\x12<\n" +
+	"\n" +
+	"var_delete\x18\x1c \x01(\v2\x1b.hexlm.term.v1.VarDeleteReqH\x00R\tvarDelete\x12<\n" +
+	"\n" +
+	"link_fetch\x18\x1d \x01(\v2\x1b.hexlm.term.v1.LinkFetchReqH\x00R\tlinkFetch\x12<\n" +
+	"\n" +
+	"cred_store\x18\x1e \x01(\v2\x1b.hexlm.term.v1.CredStoreReqH\x00R\tcredStore\x12<\n" +
+	"\n" +
+	"cred_fetch\x18\x1f \x01(\v2\x1b.hexlm.term.v1.CredFetchReqH\x00R\tcredFetch\x12;\n" +
+	"\ttelemetry\x18  \x01(\v2\x1b.hexlm.term.v1.TelemetryReqH\x00R\ttelemetryB\x06\n" +
 	"\x04body\"(\n" +
 	"\tRedeemReq\x12\x1b\n" +
 	"\tcard_code\x18\x01 \x01(\tR\bcardCode\"&\n" +
@@ -3076,7 +3885,37 @@ const file_hexlm_term_v1_term_proto_rawDesc = "" +
 	"providerId\x12!\n" +
 	"\fnative_proof\x18\x02 \x01(\tR\vnativeProof\"\x0e\n" +
 	"\fOAuthListReq\"\x0f\n" +
-	"\rSessionEndReq\"\xd7\x03\n" +
+	"\rSessionEndReq\"!\n" +
+	"\vVarFetchReq\x12\x12\n" +
+	"\x04keys\x18\x01 \x03(\tR\x04keys\"5\n" +
+	"\vVarStoreReq\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value\" \n" +
+	"\fVarDeleteReq\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\" \n" +
+	"\fLinkFetchReq\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\"\x9c\x01\n" +
+	"\fCredStoreReq\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12?\n" +
+	"\x06fields\x18\x02 \x03(\v2'.hexlm.term.v1.CredStoreReq.FieldsEntryR\x06fields\x1a9\n" +
+	"\vFieldsEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\" \n" +
+	"\fCredFetchReq\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\"\xe7\x01\n" +
+	"\x0eTelemetryEvent\x12\x1d\n" +
+	"\n" +
+	"event_type\x18\x01 \x01(\tR\teventType\x12\x1b\n" +
+	"\tfeat_code\x18\x02 \x01(\tR\bfeatCode\x12\x1f\n" +
+	"\voccurred_at\x18\x03 \x01(\x04R\n" +
+	"occurredAt\x12>\n" +
+	"\x05extra\x18\x04 \x03(\v2(.hexlm.term.v1.TelemetryEvent.ExtraEntryR\x05extra\x1a8\n" +
+	"\n" +
+	"ExtraEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"E\n" +
+	"\fTelemetryReq\x125\n" +
+	"\x06events\x18\x01 \x03(\v2\x1d.hexlm.term.v1.TelemetryEventR\x06events\"\xcf\x05\n" +
 	"\vDailyResult\x12:\n" +
 	"\vpending_msg\x18\x01 \x01(\v2\x19.hexlm.term.v1.PendingMsgR\n" +
 	"pendingMsg\x12F\n" +
@@ -3088,8 +3927,28 @@ const file_hexlm_term_v1_term_proto_rawDesc = "" +
 	"\n" +
 	"oauth_bind\x18\x16 \x01(\v2\x1c.hexlm.term.v1.OAuthBindRespH\x00R\toauthBind\x12=\n" +
 	"\n" +
-	"oauth_list\x18\x18 \x01(\v2\x1c.hexlm.term.v1.OAuthListRespH\x00R\toauthListB\x06\n" +
-	"\x04body\"4\n" +
+	"oauth_list\x18\x18 \x01(\v2\x1c.hexlm.term.v1.OAuthListRespH\x00R\toauthList\x12:\n" +
+	"\tvar_fetch\x18\x1a \x01(\v2\x1b.hexlm.term.v1.VarFetchRespH\x00R\bvarFetch\x12=\n" +
+	"\n" +
+	"link_fetch\x18\x1d \x01(\v2\x1c.hexlm.term.v1.LinkFetchRespH\x00R\tlinkFetch\x12=\n" +
+	"\n" +
+	"cred_fetch\x18\x1f \x01(\v2\x1c.hexlm.term.v1.CredFetchRespH\x00R\tcredFetch\x12<\n" +
+	"\ttelemetry\x18  \x01(\v2\x1c.hexlm.term.v1.TelemetryRespH\x00R\ttelemetryB\x06\n" +
+	"\x04body\"\x8a\x01\n" +
+	"\fVarFetchResp\x12?\n" +
+	"\x06values\x18\x01 \x03(\v2'.hexlm.term.v1.VarFetchResp.ValuesEntryR\x06values\x1a9\n" +
+	"\vValuesEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"!\n" +
+	"\rLinkFetchResp\x12\x10\n" +
+	"\x03url\x18\x01 \x01(\tR\x03url\"\x8c\x01\n" +
+	"\rCredFetchResp\x12@\n" +
+	"\x06fields\x18\x01 \x03(\v2(.hexlm.term.v1.CredFetchResp.FieldsEntryR\x06fields\x1a9\n" +
+	"\vFieldsEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"+\n" +
+	"\rTelemetryResp\x12\x1a\n" +
+	"\baccepted\x18\x01 \x01(\rR\baccepted\"4\n" +
 	"\rOAuthBindResp\x12#\n" +
 	"\ralready_bound\x18\x01 \x01(\bR\falreadyBound\"N\n" +
 	"\x10OAuthBindingInfo\x12\x1f\n" +
@@ -3130,7 +3989,7 @@ const file_hexlm_term_v1_term_proto_rawDesc = "" +
 	"\vhuman_image\x18\r \x01(\fR\n" +
 	"humanImage\x12#\n" +
 	"\raccount_kinds\x18\x0e \x03(\tR\faccountKinds\x12!\n" +
-	"\fredirect_uri\x18\x0f \x01(\tR\vredirectUri*\x8c\v\n" +
+	"\fredirect_uri\x18\x0f \x01(\tR\vredirectUri*\xbe\v\n" +
 	"\x06Status\x12\x12\n" +
 	"\x0eSTATUS_SUCCESS\x10\x00\x12\x19\n" +
 	"\x15STATUS_MAGIC_MISMATCH\x10\x01\x12\x1a\n" +
@@ -3173,7 +4032,9 @@ const file_hexlm_term_v1_term_proto_rawDesc = "" +
 	"\x15STATUS_FEATURE_LOCKED\x105\x12\x1b\n" +
 	"\x17STATUS_ITEM_UNAVAILABLE\x106\x12\x1a\n" +
 	"\x16STATUS_PAY_UNAVAILABLE\x107\x12\x1e\n" +
-	"\x1aSTATUS_VERIFY_CODE_INVALID\x108\x12\x1d\n" +
+	"\x1aSTATUS_VERIFY_CODE_INVALID\x108\x12\x17\n" +
+	"\x13STATUS_CLOUD_PAUSED\x109\x12\x17\n" +
+	"\x13STATUS_KEY_RESERVED\x10:\x12\x1d\n" +
 	"\x19STATUS_SRC_GATE_THROTTLED\x10<\x12\x1f\n" +
 	"\x1bSTATUS_BOOTSTRAP_ADMIT_FULL\x10=\x12\x1d\n" +
 	"\x19STATUS_MANUAL_HOLD_FROZEN\x10>\x12\x19\n" +
@@ -3197,7 +4058,7 @@ const file_hexlm_term_v1_term_proto_rawDesc = "" +
 	"\x0fTIME_TIER_MONTH\x10\x04\x12\x14\n" +
 	"\x10TIME_TIER_SEASON\x10\x05\x12\x12\n" +
 	"\x0eTIME_TIER_YEAR\x10\x06\x12\x12\n" +
-	"\x0eTIME_TIER_LIFE\x10\a*\x86\x02\n" +
+	"\x0eTIME_TIER_LIFE\x10\a*\xaa\x03\n" +
 	"\x06Action\x12\x16\n" +
 	"\x12ACTION_UNSPECIFIED\x10\x00\x12\x11\n" +
 	"\rACTION_REDEEM\x10\x01\x12\x15\n" +
@@ -3210,7 +4071,14 @@ const file_hexlm_term_v1_term_proto_rawDesc = "" +
 	"\x13ACTION_OAUTH_UNBIND\x10\b\x12\x15\n" +
 	"\x11ACTION_OAUTH_LIST\x10\t\x12\x16\n" +
 	"\x12ACTION_SESSION_END\x10\n" +
-	"*_\n" +
+	"\x12\x14\n" +
+	"\x10ACTION_VAR_FETCH\x10\v\x12\x14\n" +
+	"\x10ACTION_VAR_STORE\x10\f\x12\x15\n" +
+	"\x11ACTION_VAR_DELETE\x10\r\x12\x15\n" +
+	"\x11ACTION_LINK_FETCH\x10\x0e\x12\x15\n" +
+	"\x11ACTION_CRED_STORE\x10\x0f\x12\x15\n" +
+	"\x11ACTION_CRED_FETCH\x10\x10\x12\x1a\n" +
+	"\x16ACTION_TELEMETRY_BATCH\x10\x11*_\n" +
 	"\vMsgPriority\x12\x1c\n" +
 	"\x18MSG_PRIORITY_UNSPECIFIED\x10\x00\x12\x1a\n" +
 	"\x16MSG_PRIORITY_MANDATORY\x10\x01\x12\x16\n" +
@@ -3229,7 +4097,7 @@ func file_hexlm_term_v1_term_proto_rawDescGZIP() []byte {
 }
 
 var file_hexlm_term_v1_term_proto_enumTypes = make([]protoimpl.EnumInfo, 5)
-var file_hexlm_term_v1_term_proto_msgTypes = make([]protoimpl.MessageInfo, 34)
+var file_hexlm_term_v1_term_proto_msgTypes = make([]protoimpl.MessageInfo, 50)
 var file_hexlm_term_v1_term_proto_goTypes = []any{
 	(Status)(0),              // 0: hexlm.term.v1.Status
 	(AcctIntent)(0),          // 1: hexlm.term.v1.AcctIntent
@@ -3261,15 +4129,31 @@ var file_hexlm_term_v1_term_proto_goTypes = []any{
 	(*OAuthUnbindReq)(nil),   // 27: hexlm.term.v1.OAuthUnbindReq
 	(*OAuthListReq)(nil),     // 28: hexlm.term.v1.OAuthListReq
 	(*SessionEndReq)(nil),    // 29: hexlm.term.v1.SessionEndReq
-	(*DailyResult)(nil),      // 30: hexlm.term.v1.DailyResult
-	(*OAuthBindResp)(nil),    // 31: hexlm.term.v1.OAuthBindResp
-	(*OAuthBindingInfo)(nil), // 32: hexlm.term.v1.OAuthBindingInfo
-	(*OAuthListResp)(nil),    // 33: hexlm.term.v1.OAuthListResp
-	(*CoinSpendResp)(nil),    // 34: hexlm.term.v1.CoinSpendResp
-	(*PromoOptOutResp)(nil),  // 35: hexlm.term.v1.PromoOptOutResp
-	(*UnfreezeResp)(nil),     // 36: hexlm.term.v1.UnfreezeResp
-	(*PendingMsg)(nil),       // 37: hexlm.term.v1.PendingMsg
-	(*RejectPayload)(nil),    // 38: hexlm.term.v1.RejectPayload
+	(*VarFetchReq)(nil),      // 30: hexlm.term.v1.VarFetchReq
+	(*VarStoreReq)(nil),      // 31: hexlm.term.v1.VarStoreReq
+	(*VarDeleteReq)(nil),     // 32: hexlm.term.v1.VarDeleteReq
+	(*LinkFetchReq)(nil),     // 33: hexlm.term.v1.LinkFetchReq
+	(*CredStoreReq)(nil),     // 34: hexlm.term.v1.CredStoreReq
+	(*CredFetchReq)(nil),     // 35: hexlm.term.v1.CredFetchReq
+	(*TelemetryEvent)(nil),   // 36: hexlm.term.v1.TelemetryEvent
+	(*TelemetryReq)(nil),     // 37: hexlm.term.v1.TelemetryReq
+	(*DailyResult)(nil),      // 38: hexlm.term.v1.DailyResult
+	(*VarFetchResp)(nil),     // 39: hexlm.term.v1.VarFetchResp
+	(*LinkFetchResp)(nil),    // 40: hexlm.term.v1.LinkFetchResp
+	(*CredFetchResp)(nil),    // 41: hexlm.term.v1.CredFetchResp
+	(*TelemetryResp)(nil),    // 42: hexlm.term.v1.TelemetryResp
+	(*OAuthBindResp)(nil),    // 43: hexlm.term.v1.OAuthBindResp
+	(*OAuthBindingInfo)(nil), // 44: hexlm.term.v1.OAuthBindingInfo
+	(*OAuthListResp)(nil),    // 45: hexlm.term.v1.OAuthListResp
+	(*CoinSpendResp)(nil),    // 46: hexlm.term.v1.CoinSpendResp
+	(*PromoOptOutResp)(nil),  // 47: hexlm.term.v1.PromoOptOutResp
+	(*UnfreezeResp)(nil),     // 48: hexlm.term.v1.UnfreezeResp
+	(*PendingMsg)(nil),       // 49: hexlm.term.v1.PendingMsg
+	(*RejectPayload)(nil),    // 50: hexlm.term.v1.RejectPayload
+	nil,                      // 51: hexlm.term.v1.CredStoreReq.FieldsEntry
+	nil,                      // 52: hexlm.term.v1.TelemetryEvent.ExtraEntry
+	nil,                      // 53: hexlm.term.v1.VarFetchResp.ValuesEntry
+	nil,                      // 54: hexlm.term.v1.CredFetchResp.FieldsEntry
 }
 var file_hexlm_term_v1_term_proto_depIdxs = []int32{
 	1,  // 0: hexlm.term.v1.AccountIdentity.acct_intent:type_name -> hexlm.term.v1.AcctIntent
@@ -3290,20 +4174,36 @@ var file_hexlm_term_v1_term_proto_depIdxs = []int32{
 	27, // 15: hexlm.term.v1.DailyPlain.oauth_unbind:type_name -> hexlm.term.v1.OAuthUnbindReq
 	28, // 16: hexlm.term.v1.DailyPlain.oauth_list:type_name -> hexlm.term.v1.OAuthListReq
 	29, // 17: hexlm.term.v1.DailyPlain.session_end:type_name -> hexlm.term.v1.SessionEndReq
-	37, // 18: hexlm.term.v1.DailyResult.pending_msg:type_name -> hexlm.term.v1.PendingMsg
-	16, // 19: hexlm.term.v1.DailyResult.rights_snapshot:type_name -> hexlm.term.v1.RightsSnapshot
-	34, // 20: hexlm.term.v1.DailyResult.coin_spend:type_name -> hexlm.term.v1.CoinSpendResp
-	35, // 21: hexlm.term.v1.DailyResult.promo_opt_out:type_name -> hexlm.term.v1.PromoOptOutResp
-	36, // 22: hexlm.term.v1.DailyResult.unfreeze:type_name -> hexlm.term.v1.UnfreezeResp
-	31, // 23: hexlm.term.v1.DailyResult.oauth_bind:type_name -> hexlm.term.v1.OAuthBindResp
-	33, // 24: hexlm.term.v1.DailyResult.oauth_list:type_name -> hexlm.term.v1.OAuthListResp
-	32, // 25: hexlm.term.v1.OAuthListResp.bindings:type_name -> hexlm.term.v1.OAuthBindingInfo
-	4,  // 26: hexlm.term.v1.PendingMsg.priority:type_name -> hexlm.term.v1.MsgPriority
-	27, // [27:27] is the sub-list for method output_type
-	27, // [27:27] is the sub-list for method input_type
-	27, // [27:27] is the sub-list for extension type_name
-	27, // [27:27] is the sub-list for extension extendee
-	0,  // [0:27] is the sub-list for field type_name
+	30, // 18: hexlm.term.v1.DailyPlain.var_fetch:type_name -> hexlm.term.v1.VarFetchReq
+	31, // 19: hexlm.term.v1.DailyPlain.var_store:type_name -> hexlm.term.v1.VarStoreReq
+	32, // 20: hexlm.term.v1.DailyPlain.var_delete:type_name -> hexlm.term.v1.VarDeleteReq
+	33, // 21: hexlm.term.v1.DailyPlain.link_fetch:type_name -> hexlm.term.v1.LinkFetchReq
+	34, // 22: hexlm.term.v1.DailyPlain.cred_store:type_name -> hexlm.term.v1.CredStoreReq
+	35, // 23: hexlm.term.v1.DailyPlain.cred_fetch:type_name -> hexlm.term.v1.CredFetchReq
+	37, // 24: hexlm.term.v1.DailyPlain.telemetry:type_name -> hexlm.term.v1.TelemetryReq
+	51, // 25: hexlm.term.v1.CredStoreReq.fields:type_name -> hexlm.term.v1.CredStoreReq.FieldsEntry
+	52, // 26: hexlm.term.v1.TelemetryEvent.extra:type_name -> hexlm.term.v1.TelemetryEvent.ExtraEntry
+	36, // 27: hexlm.term.v1.TelemetryReq.events:type_name -> hexlm.term.v1.TelemetryEvent
+	49, // 28: hexlm.term.v1.DailyResult.pending_msg:type_name -> hexlm.term.v1.PendingMsg
+	16, // 29: hexlm.term.v1.DailyResult.rights_snapshot:type_name -> hexlm.term.v1.RightsSnapshot
+	46, // 30: hexlm.term.v1.DailyResult.coin_spend:type_name -> hexlm.term.v1.CoinSpendResp
+	47, // 31: hexlm.term.v1.DailyResult.promo_opt_out:type_name -> hexlm.term.v1.PromoOptOutResp
+	48, // 32: hexlm.term.v1.DailyResult.unfreeze:type_name -> hexlm.term.v1.UnfreezeResp
+	43, // 33: hexlm.term.v1.DailyResult.oauth_bind:type_name -> hexlm.term.v1.OAuthBindResp
+	45, // 34: hexlm.term.v1.DailyResult.oauth_list:type_name -> hexlm.term.v1.OAuthListResp
+	39, // 35: hexlm.term.v1.DailyResult.var_fetch:type_name -> hexlm.term.v1.VarFetchResp
+	40, // 36: hexlm.term.v1.DailyResult.link_fetch:type_name -> hexlm.term.v1.LinkFetchResp
+	41, // 37: hexlm.term.v1.DailyResult.cred_fetch:type_name -> hexlm.term.v1.CredFetchResp
+	42, // 38: hexlm.term.v1.DailyResult.telemetry:type_name -> hexlm.term.v1.TelemetryResp
+	53, // 39: hexlm.term.v1.VarFetchResp.values:type_name -> hexlm.term.v1.VarFetchResp.ValuesEntry
+	54, // 40: hexlm.term.v1.CredFetchResp.fields:type_name -> hexlm.term.v1.CredFetchResp.FieldsEntry
+	44, // 41: hexlm.term.v1.OAuthListResp.bindings:type_name -> hexlm.term.v1.OAuthBindingInfo
+	4,  // 42: hexlm.term.v1.PendingMsg.priority:type_name -> hexlm.term.v1.MsgPriority
+	43, // [43:43] is the sub-list for method output_type
+	43, // [43:43] is the sub-list for method input_type
+	43, // [43:43] is the sub-list for extension type_name
+	43, // [43:43] is the sub-list for extension extendee
+	0,  // [0:43] is the sub-list for field type_name
 }
 
 func init() { file_hexlm_term_v1_term_proto_init() }
@@ -3329,13 +4229,24 @@ func file_hexlm_term_v1_term_proto_init() {
 		(*DailyPlain_OauthUnbind)(nil),
 		(*DailyPlain_OauthList)(nil),
 		(*DailyPlain_SessionEnd)(nil),
+		(*DailyPlain_VarFetch)(nil),
+		(*DailyPlain_VarStore)(nil),
+		(*DailyPlain_VarDelete)(nil),
+		(*DailyPlain_LinkFetch)(nil),
+		(*DailyPlain_CredStore)(nil),
+		(*DailyPlain_CredFetch)(nil),
+		(*DailyPlain_Telemetry)(nil),
 	}
-	file_hexlm_term_v1_term_proto_msgTypes[25].OneofWrappers = []any{
+	file_hexlm_term_v1_term_proto_msgTypes[33].OneofWrappers = []any{
 		(*DailyResult_CoinSpend)(nil),
 		(*DailyResult_PromoOptOut)(nil),
 		(*DailyResult_Unfreeze)(nil),
 		(*DailyResult_OauthBind)(nil),
 		(*DailyResult_OauthList)(nil),
+		(*DailyResult_VarFetch)(nil),
+		(*DailyResult_LinkFetch)(nil),
+		(*DailyResult_CredFetch)(nil),
+		(*DailyResult_Telemetry)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
@@ -3343,7 +4254,7 @@ func file_hexlm_term_v1_term_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_hexlm_term_v1_term_proto_rawDesc), len(file_hexlm_term_v1_term_proto_rawDesc)),
 			NumEnums:      5,
-			NumMessages:   34,
+			NumMessages:   50,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

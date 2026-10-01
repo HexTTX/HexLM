@@ -282,6 +282,9 @@ func initializeInstalledRuntime(pressureConfig pressuretest.Config, runtimeFailu
 	} else if warning != "" {
 		kit.SugaredLogger.Warnf("[配置] %s", warning)
 	}
+	if err := config.CheckCloudPrimitives(); err != nil {
+		kit.SugaredLogger.Fatalf("[配置] 云端原语参数无效: %v", err)
+	}
 	if err := bootstrap.InitDataDirectories(); err != nil {
 		kit.SugaredLogger.Warnf("[数据] 数据目录创建失败: %v", err)
 	}

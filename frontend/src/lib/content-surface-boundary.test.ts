@@ -85,7 +85,6 @@ const mobileListCardSurfaces = [
 const toolbarSurfaceControls = [
   ['views/license/components/SessionMonitorToolbar.vue', 'session-search-input'],
   ['views/cloud/CloudFunctions.vue', 'cloud-functions-status-filter-select'],
-  ['views/cloud/CloudConfig.vue', 'cloud-config-status-filter-select'],
   ['views/cloud/CloudStorage.vue', 'cloud-storage-category-filter-select'],
   ['views/market/ProductList.vue', 'product-status-filter-select'],
   ['views/market/PromotionList.vue', 'promotion-status-filter-select'],

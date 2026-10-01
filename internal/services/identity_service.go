@@ -580,7 +580,11 @@ func (s *IdentityService) Erase(appID, endUserID string, now time.Time) error {
 				return err
 			}
 		}
-		for _, model := range []any{&models.ReissueCredential{}, &models.PushMessage{}, &models.OAuthBinding{}, &models.Credential{}, &models.Entitlement{}, &models.EndUser{}} {
+		// Line cloud variables carry no identity, so only the identity's own keys go with it.
+		for _, model := range []any{
+			&models.ReissueCredential{}, &models.PushMessage{}, &models.OAuthBinding{}, &models.CloudVarEntry{},
+			&models.CredHostEntry{}, &models.TelemetryEvent{}, &models.Credential{}, &models.Entitlement{}, &models.EndUser{},
+		} {
 			if err := tx.Where("app_id = ? AND end_user_id = ?", appID, endUserID).Delete(model).Error; err != nil {
 				return err
 			}

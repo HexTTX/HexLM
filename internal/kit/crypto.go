@@ -50,6 +50,42 @@ func DecryptKey(ciphertext string) (string, error) {
 	return string(plaintext), nil
 }
 
+// SealBound seals plaintext with the server storage key and binds it to aad: the result opens only
+// with the same aad, so a ciphertext copied into another row's context does not decrypt. The result
+// is base64(nonce || ciphertext).
+func SealBound(plaintext, aad []byte) (string, error) {
+	gcm, err := storageAEAD()
+	if err != nil {
+		return "", err
+	}
+	nonce := make([]byte, gcm.NonceSize())
+	if _, err := rand.Read(nonce); err != nil {
+		return "", fmt.Errorf("failed to generate nonce: %w", err)
+	}
+	return base64.StdEncoding.EncodeToString(gcm.Seal(nonce, nonce, plaintext, aad)), nil
+}
+
+// OpenBound opens a value produced by SealBound with the aad it was sealed with.
+func OpenBound(ciphertext string, aad []byte) ([]byte, error) {
+	data, err := base64.StdEncoding.DecodeString(ciphertext)
+	if err != nil {
+		return nil, fmt.Errorf("failed to decode base64: %w", err)
+	}
+	gcm, err := storageAEAD()
+	if err != nil {
+		return nil, err
+	}
+	nonceSize := gcm.NonceSize()
+	if len(data) < nonceSize {
+		return nil, fmt.Errorf("ciphertext too short")
+	}
+	plaintext, err := gcm.Open(nil, data[:nonceSize], data[nonceSize:], aad)
+	if err != nil {
+		return nil, fmt.Errorf("failed to decrypt: %w", err)
+	}
+	return plaintext, nil
+}
+
 func storageAEAD() (cipher.AEAD, error) {
 	key, err := storageKey()
 	if err != nil {

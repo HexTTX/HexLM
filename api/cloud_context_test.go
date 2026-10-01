@@ -141,15 +141,15 @@ func TestReviewAPI030CloudStorageListHonorsCanceledRequest(t *testing.T) {
 	}
 }
 
-func TestReviewAPI024CloudConfigWriteHonorsCanceledRequest(t *testing.T) {
+func TestReviewAPI024CloudFunctionWriteHonorsCanceledRequest(t *testing.T) {
 	db := setupAPI024CloudContextTest(t)
 	require.NoError(t, db.Create(&models.App{AppID: "app", UserID: "owner", Name: "app"}).Error)
 
-	callbackName := "review:api024-cloud-config-create"
+	callbackName := "review:api024-cloud-function-create"
 	entered := make(chan struct{}, 1)
 	release := make(chan struct{})
 	require.NoError(t, db.Callback().Create().Before("gorm:create").Register(callbackName, func(tx *gorm.DB) {
-		if _, ok := tx.Statement.Dest.(*models.CloudConfig); !ok {
+		if _, ok := tx.Statement.Dest.(*models.CloudFunction); !ok {
 			return
 		}
 		entered <- struct{}{}
@@ -173,19 +173,19 @@ func TestReviewAPI024CloudConfigWriteHonorsCanceledRequest(t *testing.T) {
 	}()
 	go func() {
 		ginContext, _ := gin.CreateTestContext(response)
-		ginContext.Request = httptest.NewRequest(http.MethodPost, "/cloud/configs", bytes.NewBufferString(`{"app_id":"app","key":"flag"}`)).WithContext(ctx)
+		ginContext.Request = httptest.NewRequest(http.MethodPost, "/cloud/functions", bytes.NewBufferString(`{"app_id":"app","name":"fn"}`)).WithContext(ctx)
 		ginContext.Set("user_id", "owner")
-		CreateCloudConfig(ginContext)
+		CreateCloudFunction(ginContext)
 		close(done)
 	}()
 
 	requireAPI024HandlerStopsAfterCancellation(t, entered, cancel, done)
 	require.Equal(t, http.StatusInternalServerError, response.Code)
 
-	var configCount int64
-	require.NoError(t, db.Model(&models.CloudConfig{}).Where("app_id = ? AND key = ?", "app", "flag").Count(&configCount).Error)
-	require.Zero(t, configCount)
-	assertNoSuccessfulAPI024Audit(t, db, "cloud_config", "create")
+	var functionCount int64
+	require.NoError(t, db.Model(&models.CloudFunction{}).Where("app_id = ? AND name = ?", "app", "fn").Count(&functionCount).Error)
+	require.Zero(t, functionCount)
+	assertNoSuccessfulAPI024Audit(t, db, "cloud_function", "create")
 }
 
 func requireAPI024HandlerStopsAfterCancellation(t *testing.T, entered <-chan struct{}, cancel context.CancelFunc, done <-chan struct{}) {
@@ -226,7 +226,6 @@ func setupAPI024CloudContextTest(t *testing.T) *gorm.DB {
 	require.NoError(t, err)
 	require.NoError(t, db.AutoMigrate(
 		&models.App{},
-		&models.CloudConfig{},
 		&models.CloudFunction{},
 		&models.CloudFunctionTriggerReconciliationCase{},
 		&models.CloudStorage{},

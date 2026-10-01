@@ -83,7 +83,6 @@ func setupAppForceDeleteTestEnv(t *testing.T) *appForceDeleteTestEnv {
 	require.NoError(t, db.AutoMigrate(
 		&models.App{},
 		&models.ShopLink{},
-		&models.UserStorage{},
 		&models.Version{},
 		&models.Session{},
 		&models.Product{},
@@ -93,7 +92,6 @@ func setupAppForceDeleteTestEnv(t *testing.T) *appForceDeleteTestEnv {
 		&models.ShopPaymentReceipt{},
 		&models.OrderFulfillment{},
 		&models.ShopNotificationDelivery{},
-		&models.CloudConfig{},
 		&models.CloudFunction{},
 		&models.PushMessage{},
 		&models.PushSend{},

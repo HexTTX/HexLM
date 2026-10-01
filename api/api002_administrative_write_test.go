@@ -43,7 +43,7 @@ func setupAPI002AdministrativeWriteTest(t *testing.T) *gorm.DB {
 
 	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&models.CloudConfig{}, &models.CloudFunction{}, &models.OperationLog{}))
+	require.NoError(t, db.AutoMigrate(&models.CloudFunction{}, &models.OperationLog{}))
 	core.DB = db
 	t.Cleanup(func() {
 		if sqlDB, err := db.DB(); err == nil {
@@ -69,26 +69,6 @@ func TestAPI002AdministrativeWriteFailureReturns500WithoutSuccessAudit(t *testin
 		module     string
 		action     string
 	}{
-		{
-			name:     "delete cloud config",
-			table:    "cloud_configs",
-			callback: "api002-cloud-config-delete-failure",
-			register: func(db *gorm.DB, name string, callback func(*gorm.DB)) error {
-				return db.Callback().Delete().Before("gorm:delete").Register(name, callback)
-			},
-			handler: DeleteCloudConfig,
-			method:  http.MethodDelete,
-			seed: func(t *testing.T, db *gorm.DB) {
-				require.NoError(t, db.Create(&models.CloudConfig{ID: "config", AppID: "app", UserID: "owner", Key: "flag"}).Error)
-			},
-			verifyItem: func(t *testing.T, db *gorm.DB) {
-				var count int64
-				require.NoError(t, db.Unscoped().Model(&models.CloudConfig{}).Where("id = ?", "config").Count(&count).Error)
-				require.Equal(t, int64(1), count)
-			},
-			module: "cloud_config",
-			action: "delete",
-		},
 		{
 			name:     "delete cloud function",
 			table:    "cloud_functions",
@@ -144,7 +124,7 @@ func TestAPI002AdministrativeWriteFailureReturns500WithoutSuccessAudit(t *testin
 
 			response := invokeJSONHandler(t, test.handler, test.method, "/", test.body, func(c *gin.Context, _ *http.Request) {
 				c.Set("user_id", "owner")
-				c.Params = gin.Params{{Key: "id", Value: map[string]string{"cloud_configs": "config", "cloud_functions": "function"}[test.table]}}
+				c.Params = gin.Params{{Key: "id", Value: "function"}}
 			})
 
 			require.Equal(t, http.StatusInternalServerError, response.Code)

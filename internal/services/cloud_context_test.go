@@ -32,7 +32,7 @@ func setupCloudContextTestDB(t *testing.T) *gorm.DB {
 
 	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&models.CloudConfig{}, &models.CloudFunction{}))
+	require.NoError(t, db.AutoMigrate(&models.CloudFunction{}))
 	t.Cleanup(func() {
 		if sqlDB, err := db.DB(); err == nil {
 			_ = sqlDB.Close()
@@ -59,16 +59,16 @@ func TestCloudServicesWithContextHonorCancellationWithoutMutatingSource(t *testi
 				derived := service.WithContext(ctx)
 				require.NotSame(t, service, derived)
 				return func() error {
-					return derived.CreateCloudConfig(&models.CloudConfig{ID: "derived-config", AppID: "app", UserID: "owner", Key: "derived"})
+					return derived.CreateCloudFunction(&models.CloudFunction{ID: "derived-function", AppID: "app", UserID: "owner", Name: "derived"})
 				}
 			},
 			verifyCanceled: func() {
 				var count int64
-				require.NoError(t, db.Model(&models.CloudConfig{}).Where("id = ?", "derived-config").Count(&count).Error)
+				require.NoError(t, db.Model(&models.CloudFunction{}).Where("id = ?", "derived-function").Count(&count).Error)
 				require.Zero(t, count)
 			},
 			without: func() error {
-				return NewCloudManagementService(db).CreateCloudConfig(&models.CloudConfig{ID: "source-config", AppID: "app", UserID: "owner", Key: "source"})
+				return NewCloudManagementService(db).CreateCloudFunction(&models.CloudFunction{ID: "source-function", AppID: "app", UserID: "owner", Name: "source"})
 			},
 		},
 	}

@@ -60,6 +60,10 @@ type Config struct {
 	Reach            ReachConfig            `yaml:"reach"`
 	PushMessage      PushMessageConfig      `yaml:"push_message"`
 	VerifyCode       VerifyCodeConfig       `yaml:"verify_code"`
+	CloudVar         CloudVarConfig         `yaml:"cloud_var"`
+	LinkHost         LinkHostConfig         `yaml:"link_host"`
+	CredHost         CredHostConfig         `yaml:"cred_host"`
+	Telemetry        TelemetryConfig        `yaml:"telemetry"`
 	Alert            AlertConfig            `yaml:"alert"` // 运维告警通道
 	Queue            QueueConfig            `yaml:"queue"` // 任务队列配置
 }
@@ -933,7 +937,7 @@ func DefaultConfig() *Config {
 			AnomalyStreak: DefaultRiskAnomalyStreak, SrcGateFactor: DefaultRiskSrcGateFactor, ThrottleFactor: DefaultRiskThrottleFactor,
 			NotifyHours: DefaultRiskNotifyHours, ThrottleHours: DefaultRiskThrottleHours,
 			RestrictHours: DefaultRiskRestrictHours, DropHours: DefaultRiskDropHours,
-			SignalRetentionDays: DefaultRiskSignalRetentionDays,
+			SignalRetentionDays: DefaultRiskSignalRetentionDays, TSkewCapSeconds: DefaultRiskTSkewCapSeconds,
 		},
 		LogLifecycle: LogLifecycleConfig{SeatLogDays: DefaultSeatLogDays},
 		Reach: ReachConfig{
@@ -945,8 +949,23 @@ func DefaultConfig() *Config {
 			ManualTTLDays: DefaultPushManualTTLDays, RetentionDays: DefaultPushRetentionDays,
 		},
 		VerifyCode: VerifyCodeConfig{DailyCap: DefaultVerifyCodeDailyCap},
-		Alert:      AlertConfig{Enabled: false, WebhookURL: "", Source: "hexlm", DedupWindow: 900, SendTimeout: 5},
-		Queue:      QueueConfig{Driver: "memory", Workers: 5, Size: 100},
+		CloudVar: CloudVarConfig{
+			MaxUserKeys: DefaultCloudVarMaxUserKeys, MaxUserValueBytes: DefaultCloudVarMaxUserValueBytes,
+			MaxLineKeys: DefaultCloudVarMaxLineKeys, MaxLineValueBytes: DefaultCloudVarMaxLineValueBytes,
+			MaxKeyChars: DefaultCloudVarMaxKeyChars, MaxFetchKeys: DefaultCloudVarMaxFetchKeys,
+		},
+		LinkHost: LinkHostConfig{MaxEntries: DefaultLinkHostMaxEntries, MaxURLChars: DefaultLinkHostMaxURLChars},
+		CredHost: CredHostConfig{
+			MaxEntries: DefaultCredHostMaxEntries, MaxFields: DefaultCredHostMaxFields,
+			MaxNameChars: DefaultCredHostMaxNameChars, MaxEntryBytes: DefaultCredHostMaxEntryBytes,
+		},
+		Telemetry: TelemetryConfig{
+			MaxBatch: DefaultTelemetryMaxBatch, MaxNameChars: DefaultTelemetryMaxNameChars,
+			MaxValueChars: DefaultTelemetryMaxValueChars, MaxExtraFields: DefaultTelemetryMaxExtraFields,
+			MaxEventTypes: DefaultTelemetryMaxEventTypes, RetentionDays: DefaultTelemetryRetentionDays,
+		},
+		Alert: AlertConfig{Enabled: false, WebhookURL: "", Source: "hexlm", DedupWindow: 900, SendTimeout: 5},
+		Queue: QueueConfig{Driver: "memory", Workers: 5, Size: 100},
 	}
 }
 

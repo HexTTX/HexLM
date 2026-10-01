@@ -216,6 +216,8 @@ risk:
     drop_hours: 6
     # 风控信号留存天数；非正数取默认，短于 7 天拒绝启动
     signal_retention_days: 90
+    # 客户端报的事件时间与服务端时钟最多差几秒，超出按服务端时刻记；非正数取默认
+    tskew_cap_seconds: 300
 # 企业记录的留存
 log_lifecycle:
     # 席位记录留存天数，从这一行最后一次判定算起；非正数取默认
@@ -244,6 +246,48 @@ push_message:
 verify_code:
     # 同一个邮箱或手机号在同一位会长名下每个业务日最多要几次码，号码存不存在都计数
     daily_cap: 5
+# 云变量的上限；各项缺省或越界取默认值
+cloud_var:
+    # 每个身份最多几个用户级键，单个值最多多少字节
+    max_user_keys: 50
+    max_user_value_bytes: 4096
+    # 每条线最多几个线级键，单个值最多多少字节
+    max_line_keys: 200
+    max_line_value_bytes: 16384
+    # 键名最长几个字符（只用字母、数字与点、下划线、连字符）
+    max_key_chars: 64
+    # 终端一次最多读几个键
+    max_fetch_keys: 50
+# 直链托管的上限；各项缺省或越界取默认值
+link_host:
+    # 每条线最多几条直链
+    max_entries: 200
+    # 单条链接最多几个字符
+    max_url_chars: 2048
+# 凭证托管的上限；各项缺省或越界取默认值
+cred_host:
+    # 每个身份最多几条
+    max_entries: 20
+    # 每条最多几个字段
+    max_fields: 16
+    # 键名与字段名最长几个字符
+    max_name_chars: 64
+    # 一条按明文合计最多多少字节
+    max_entry_bytes: 4096
+# 埋点上报的上限与留存；各项缺省或越界取默认值
+telemetry:
+    # 一批最多几条，多出的不收
+    max_batch: 100
+    # 事件类型、功能码与自定义字段名最长几个字符
+    max_name_chars: 64
+    # 自定义字段的值最长几个字符
+    max_value_chars: 256
+    # 一条最多几个自定义字段
+    max_extra_fields: 20
+    # 每条线近 30 天最多几种事件类型
+    max_event_types: 200
+    # 留存天数，从收到时算起；非正数取默认，短于 7 天拒绝启动
+    retention_days: 90
 # 首次安装时通过安装向导设置管理员账号
 # 此处配置仅用于首次初始化，安装后请删除
 admin:

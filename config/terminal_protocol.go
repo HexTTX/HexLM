@@ -55,6 +55,9 @@ type RiskConfig struct {
 	// SignalRetentionDays is how long risk signals are kept. 0 or less uses the default; anything
 	// shorter than the seven-day prior-offence window stops the server from starting.
 	SignalRetentionDays int `yaml:"signal_retention_days"`
+	// TSkewCapSeconds is how far a client-reported event time may stray from the server's clock;
+	// further off, the event is recorded at the server's time. 0 or less uses the default.
+	TSkewCapSeconds int `yaml:"tskew_cap_seconds"`
 }
 
 // Terminal pipeline defaults and bounds. A configured value outside its bounds uses the default.
@@ -87,6 +90,8 @@ const (
 	// MinRiskSignalRetentionDays is the prior-offence window: a repeat within it escalates.
 	MinRiskSignalRetentionDays = 7
 	maxRiskSignalRetentionDays = 3650
+	DefaultRiskTSkewCapSeconds = 300
+	maxRiskTSkewCapSeconds     = 24 * 3600
 )
 
 func boundedInt(configured, fallback, lowest, highest int) int {
@@ -215,6 +220,12 @@ func GetRiskSignalRetention() time.Duration {
 		days = DefaultRiskSignalRetentionDays
 	}
 	return time.Duration(days) * 24 * time.Hour
+}
+
+// GetRiskTSkewCap returns how far a client-reported time may stray from the server's clock before
+// the server's time is recorded instead.
+func GetRiskTSkewCap() time.Duration {
+	return time.Duration(boundedInt(risk().TSkewCapSeconds, DefaultRiskTSkewCapSeconds, 1, maxRiskTSkewCapSeconds)) * time.Second
 }
 
 // CheckTerminalProtocol refuses a global session rate above the per-line cap, a replay entry

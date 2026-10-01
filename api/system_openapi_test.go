@@ -67,7 +67,7 @@ func TestBuildOpenAPIDocumentMapsRequestAndResponseSchemas(t *testing.T) {
 	t.Parallel()
 
 	paths := requireGinH(t, BuildOpenAPIDocument()["paths"])
-	updatePath := requireGinH(t, paths["/api/v1/cloud/configs/{id}"])
+	updatePath := requireGinH(t, paths["/api/v1/cloud/functions/{id}"])
 	updatePut := requireGinH(t, updatePath["put"])
 
 	requestBody := requireGinH(t, updatePut["requestBody"])
@@ -75,7 +75,7 @@ func TestBuildOpenAPIDocumentMapsRequestAndResponseSchemas(t *testing.T) {
 	requestJSON := requireGinH(t, requestContent["application/json"])
 	requestSchema := requireGinH(t, requestJSON["schema"])
 	require.Equal(t, "object", requestSchema["type"])
-	require.Contains(t, requireGinH(t, requestSchema["properties"]), "value")
+	require.Contains(t, requireGinH(t, requestSchema["properties"]), "code")
 	require.Equal(t, "plain", updatePut["x-hexlm-request-payload-mode"])
 
 	responses := requireGinH(t, updatePut["responses"])

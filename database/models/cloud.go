@@ -1,6 +1,6 @@
 /******************************************************************************
  *  File: database/models/cloud.go
- *  Description: Data models for cloud, providing CloudConfig and related types
+ *  Description: Data models for cloud, providing CloudFunction and related types
  *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
@@ -22,76 +22,6 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
-
-// CloudConfig 云配置（远程配置下发）
-type CloudConfig struct {
-	ID        string         `gorm:"primaryKey;type:varchar(36)" json:"id"`
-	CreatedAt time.Time      `json:"created_at"`
-	UpdatedAt time.Time      `json:"updated_at"`
-	DeletedAt gorm.DeletedAt `gorm:"index" json:"-"`
-
-	// 归属应用
-	AppID string `gorm:"index;not null;type:varchar(36)" json:"app_id"`
-
-	// 配置信息
-	Key              string  `gorm:"index:idx_cloud_config_key;size:100;not null" json:"key"`
-	ClientVisibleKey *string `gorm:"size:100" json:"-"`
-	Value            string  `gorm:"type:text" json:"value"`
-	Type             string  `gorm:"size:20;default:'string'" json:"type"` // string, number, boolean, json
-	Description      string  `gorm:"size:255" json:"description"`
-
-	// 版本控制
-	Version int `gorm:"default:1" json:"version"`
-
-	// 状态
-	Status string `gorm:"size:20;default:'active'" json:"status"`
-
-	// 所属管理员
-	UserID string `gorm:"index;not null;type:varchar(36)" json:"user_id"`
-}
-
-// TableName 指定表名
-func (CloudConfig) TableName() string {
-	return "cloud_configs"
-}
-
-func (item *CloudConfig) BeforeCreate(tx *gorm.DB) (err error) {
-	if item.ID == "" {
-		item.ID = uuid.New().String()
-	}
-	if item.Status == "" {
-		item.Status = CloudConfigStatusActive
-	}
-	item.SetClientVisibleKey()
-	return nil
-}
-
-// SetClientVisibleKey maintains the database-backed client visibility invariant.
-func (item *CloudConfig) SetClientVisibleKey() {
-	if item.Status != CloudConfigStatusActive {
-		item.ClientVisibleKey = nil
-		return
-	}
-	visibleKey := item.Key
-	item.ClientVisibleKey = &visibleKey
-}
-
-// CloudConfigKeyReconciliationCase records a legacy duplicate active-key group.
-type CloudConfigKeyReconciliationCase struct {
-	AppID            string     `gorm:"primaryKey;type:varchar(36);column:app_id" json:"app_id"`
-	Key              string     `gorm:"primaryKey;size:100;column:config_key" json:"key"`
-	ConfigIDs        string     `gorm:"type:text;not null;column:config_ids" json:"config_ids"`
-	Status           string     `gorm:"size:20;not null;column:status" json:"status"`
-	ResolvedConfigID *string    `gorm:"type:varchar(36);column:resolved_config_id" json:"resolved_config_id,omitempty"`
-	ResolvedByUserID *string    `gorm:"type:varchar(36);column:resolved_by_user_id" json:"resolved_by_user_id,omitempty"`
-	ResolvedAt       *time.Time `gorm:"column:resolved_at" json:"resolved_at,omitempty"`
-	CreatedAt        time.Time  `gorm:"column:created_at" json:"created_at"`
-	UpdatedAt        time.Time  `gorm:"column:updated_at" json:"updated_at"`
-}
-
-func (CloudConfigKeyReconciliationCase) TableName() string {
-	return "cloud_config_key_reconciliation_cases"
-}
 
 // CloudFunction 云函数
 type CloudFunction struct {
@@ -202,48 +132,6 @@ func (item *CloudStorage) BeforeCreate(tx *gorm.DB) (err error) {
 	}
 	return nil
 }
-
-// UserStorage 用户云存储（KV存储）
-type UserStorage struct {
-	ID        string         `gorm:"primaryKey;type:varchar(36)" json:"id"`
-	CreatedAt time.Time      `json:"created_at"`
-	UpdatedAt time.Time      `json:"updated_at"`
-	DeletedAt gorm.DeletedAt `gorm:"index" json:"-"`
-
-	// 归属（复合唯一索引：同一用户同一应用下 key 唯一）
-	AppID         string `gorm:"uniqueIndex:idx_user_storage_unique,priority:1;not null;type:varchar(36)" json:"app_id"`
-	LicenseUserID string `gorm:"uniqueIndex:idx_user_storage_unique,priority:2;not null;type:varchar(36)" json:"license_user_id"`
-
-	// 存储内容
-	Key   string `gorm:"size:100;uniqueIndex:idx_user_storage_unique,priority:3;not null" json:"key"`
-	Value string `gorm:"type:text" json:"value"`
-
-	// 配额控制
-	Size int64 `gorm:"default:0" json:"size"` // 值的大小(字节)
-}
-
-// TableName 指定表名
-func (UserStorage) TableName() string {
-	return "user_storage"
-}
-
-func (item *UserStorage) BeforeCreate(tx *gorm.DB) (err error) {
-	if item.ID == "" {
-		item.ID = uuid.New().String()
-	}
-	return nil
-}
-
-// ========== 常量定义 ==========
-
-// CloudConfigStatus 云配置状态
-const (
-	CloudConfigStatusActive   = "active"
-	CloudConfigStatusInactive = "inactive"
-
-	CloudConfigKeyReconciliationStatusPending  = "pending"
-	CloudConfigKeyReconciliationStatusResolved = "resolved"
-)
 
 // CloudFunctionStatus 云函数状态
 const (

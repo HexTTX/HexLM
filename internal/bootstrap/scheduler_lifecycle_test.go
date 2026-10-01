@@ -138,6 +138,7 @@ func TestAppSchedulerLifecycleInventoryIncludesEveryDatabaseAndNetworkTask(t *te
 		"reach",
 		"risk",
 		"seat_log_retention",
+		"telemetry",
 		"verify_code",
 		"app_file_cleanup",
 		"login_log_retention",

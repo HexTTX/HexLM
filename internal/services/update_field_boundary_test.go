@@ -30,17 +30,15 @@ func setupUpdateFieldBoundaryTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
 	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&models.CloudConfig{}, &models.CloudFunction{}, &models.PaymentChannel{}, &models.Promotion{}))
+	require.NoError(t, db.AutoMigrate(&models.CloudFunction{}, &models.PaymentChannel{}, &models.Promotion{}))
 	return db
 }
 
 func TestAPI003ServiceUpdatesRejectProtectedFields(t *testing.T) {
 	db := setupUpdateFieldBoundaryTestDB(t)
-	cloudConfig := &models.CloudConfig{ID: "config", AppID: "app-owner", UserID: "owner", Key: "flag", Status: "active", Version: 1}
 	cloudFunction := &models.CloudFunction{ID: "function", AppID: "app-owner", UserID: "owner", Name: "fn", Status: "active"}
 	paymentChannel := &models.PaymentChannel{ID: "channel", UserID: "owner", Name: "channel", Code: "manual", Type: "offline", Status: models.PaymentChannelStatusActive}
 	promotion := &models.Promotion{ChannelID: "promotion", AppID: "app-owner", UserID: "owner", Name: "promotion", Type: models.PromotionTypeDiscount, Status: models.PromotionStatusActive}
-	require.NoError(t, db.Create(cloudConfig).Error)
 	require.NoError(t, db.Create(cloudFunction).Error)
 	require.NoError(t, db.Create(paymentChannel).Error)
 	require.NoError(t, db.Create(promotion).Error)
@@ -48,7 +46,7 @@ func TestAPI003ServiceUpdatesRejectProtectedFields(t *testing.T) {
 	cloudService := NewCloudManagementService(db)
 	paymentService := NewAdminPaymentService(db)
 
-	_, err := cloudService.UpdateCloudConfig(cloudConfig, map[string]interface{}{"app_id": "app-victim"})
+	_, err := cloudService.UpdateCloudFunction(cloudFunction, map[string]interface{}{"app_id": "app-victim"})
 	require.Error(t, err)
 	_, err = cloudService.UpdateCloudFunction(cloudFunction, map[string]interface{}{"user_id": "other-owner"})
 	require.Error(t, err)
@@ -57,7 +55,8 @@ func TestAPI003ServiceUpdatesRejectProtectedFields(t *testing.T) {
 	_, err = paymentService.UpdatePromotion(promotion, map[string]interface{}{"usage_count": 999})
 	require.Error(t, err)
 
-	var storedConfig models.CloudConfig
-	require.NoError(t, db.First(&storedConfig, "id = ?", cloudConfig.ID).Error)
-	require.Equal(t, "app-owner", storedConfig.AppID)
+	var storedFunction models.CloudFunction
+	require.NoError(t, db.First(&storedFunction, "id = ?", cloudFunction.ID).Error)
+	require.Equal(t, "app-owner", storedFunction.AppID)
+	require.Equal(t, "owner", storedFunction.UserID)
 }

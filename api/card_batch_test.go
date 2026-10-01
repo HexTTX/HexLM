@@ -31,6 +31,7 @@ func setupCardBatchAPITest(t *testing.T) *gorm.DB {
 		&models.App{}, &models.EndUser{}, &models.Credential{}, &models.OAuthBinding{}, &models.Entitlement{}, &models.EnforcementRecord{},
 		&models.RedeemCode{}, &models.CoinSpend{}, &models.TimeSpend{}, &models.Order{}, &models.OrderAuditLog{}, &models.Agent{}, &models.OperationLog{},
 		&models.RiskSignal{}, &models.Organization{}, &models.SeatGrant{}, &models.SeatLog{},
+		&models.CloudVarEntry{}, &models.CredHostEntry{}, &models.TelemetryEvent{},
 	))
 	core.DB = db
 	t.Cleanup(func() {

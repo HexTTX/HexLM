@@ -30,10 +30,8 @@ func TestBeforeCreateHooksInitializeIdentifiers(t *testing.T) {
 		"App":                {func() (string, error) { v := App{}; err := v.BeforeCreate(nil); return v.AppID, err }, ""},
 		"AppFileCleanupTask": {func() (string, error) { v := AppFileCleanupTask{}; err := v.BeforeCreate(nil); return v.ID, err }, ""},
 		"Changelog":          {func() (string, error) { v := Changelog{}; err := v.BeforeCreate(nil); return v.ChangelogID, err }, ""},
-		"CloudConfig":        {func() (string, error) { v := CloudConfig{Key: "feature"}; err := v.BeforeCreate(nil); return v.ID, err }, ""},
 		"CloudFunction":      {func() (string, error) { v := CloudFunction{}; err := v.BeforeCreate(nil); return v.ID, err }, ""},
 		"CloudStorage":       {func() (string, error) { v := CloudStorage{}; err := v.BeforeCreate(nil); return v.ID, err }, ""},
-		"UserStorage":        {func() (string, error) { v := UserStorage{}; err := v.BeforeCreate(nil); return v.ID, err }, ""},
 		"BalanceLog":         {func() (string, error) { v := BalanceLog{}; err := v.BeforeCreate(nil); return v.LogID, err }, ""},
 		"MCPToken":           {func() (string, error) { v := MCPToken{}; err := v.BeforeCreate(nil); return v.TokenID, err }, ""},
 		"Order":              {func() (string, error) { v := Order{}; err := v.BeforeCreate(nil); return v.OrderID, err }, ""},
@@ -114,15 +112,6 @@ func TestBeforeCreateHooksPreserveExistingValuesAndApplyDefaults(t *testing.T) {
 	app := App{AppID: "app-existing", ShopKey: func() *string { v := "shop-existing"; return &v }()}
 	if err := app.BeforeCreate(nil); err != nil || app.AppID != "app-existing" || *app.ShopKey != "shop-existing" {
 		t.Fatalf("App.BeforeCreate() changed existing values: %#v, %v", app, err)
-	}
-
-	cloud := CloudConfig{ID: "cloud-existing", Key: "api-key", Status: CloudConfigStatusActive}
-	if err := cloud.BeforeCreate(nil); err != nil || cloud.ID != "cloud-existing" || cloud.ClientVisibleKey == nil || *cloud.ClientVisibleKey != "api-key" {
-		t.Fatalf("CloudConfig.BeforeCreate() = %#v, %v", cloud, err)
-	}
-	inactive := CloudConfig{Status: CloudConfigStatusInactive, Key: "hidden"}
-	if err := inactive.BeforeCreate(nil); err != nil || inactive.ClientVisibleKey != nil {
-		t.Fatalf("inactive CloudConfig exposed client key: %#v, %v", inactive, err)
 	}
 
 	order := Order{OrderID: "order-existing", OrderNo: "order-no", ShopContractVersion: 2, PaymentInitStatus: "ready"}

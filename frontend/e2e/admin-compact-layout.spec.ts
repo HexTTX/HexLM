@@ -716,43 +716,6 @@ test('aligns compact portrait function details with the desktop row columns', as
   await expectNoPageHorizontalOverflow(page);
 });
 
-test('aligns the compact config status divider to the search and filter midpoint', async ({ page }) => {
-  await page.setViewportSize({ width: 990, height: 1560 });
-  await page.route('**/api/v1/cloud/configs*', route => route.fulfill({
-    json: {
-      items: [{
-        id: 'e2e-config',
-        key: 'compact.status.alignment',
-        value: 'enabled',
-        type: 'string',
-        status: 'active',
-        description: 'Validates compact status alignment',
-        version: 1,
-        updated_at: '2026-07-24T00:00:00Z',
-      }],
-    },
-  }));
-  await page.goto('/cloud/config');
-
-  const row = page.getByTestId('cloud-config-row');
-  const status = row.getByTestId('cloud-config-desktop-status');
-  await expect(row).toBeVisible();
-
-  const [searchBox, filtersBox, statusBox] = await Promise.all([
-    page.getByTestId('list-search-field').boundingBox(),
-    page.getByTestId('list-search-filters').boundingBox(),
-    status.boundingBox(),
-  ]);
-  expect(searchBox).not.toBeNull();
-  expect(filtersBox).not.toBeNull();
-  expect(statusBox).not.toBeNull();
-  // 状态列位于元数据列（type）之后，不在工具栏中点：验证它在中点右侧、
-  // 且行无横向溢出（代码真实意图是信息列+元数据列到中点，状态列在中点后）。
-  const midpoint = (searchBox!.x + searchBox!.width + filtersBox!.x) / 2;
-  expect(statusBox!.x).toBeGreaterThan(midpoint);
-  await expectNoPageHorizontalOverflow(page);
-});
-
 test('aligns compact storage category divider to the toolbar midpoint', async ({ page }) => {
   await page.setViewportSize({ width: 935, height: 1568 });
   await page.route('**/api/v1/cloud/storage*', route => route.fulfill({

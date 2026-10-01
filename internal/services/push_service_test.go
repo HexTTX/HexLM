@@ -17,7 +17,8 @@ import (
 func setupPushTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
 	db := setupIdentityServiceTestDB(t)
-	require.NoError(t, db.AutoMigrate(&models.PushMessage{}, &models.PushSend{}, &models.ReachSceneText{}, &models.LoginLog{}))
+	require.NoError(t, db.AutoMigrate(&models.PushMessage{}, &models.PushSend{}, &models.ReachSceneText{}, &models.LoginLog{},
+		&models.CloudVarEntry{}, &models.CredHostEntry{}, &models.TelemetryEvent{}))
 	t.Cleanup(termsession.SetDefault(termsession.NewMemoryStore()))
 	return db
 }

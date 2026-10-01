@@ -6,10 +6,6 @@
       "path": "groups/02-public-shop.json"
     },
     {
-      "id": "admin-cloud-configs",
-      "path": "groups/07-admin-cloud-configs.json"
-    },
-    {
       "id": "admin-cloud-functions",
       "path": "groups/08-admin-cloud-functions.json"
     },

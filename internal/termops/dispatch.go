@@ -108,9 +108,13 @@ type action struct {
 	// readOnly actions change nothing, so they need no OpID: an exact resend of the frame is
 	// caught by the sequence check, and running a read twice is harmless.
 	readOnly bool
+	// unkeyed actions write but are never deduplicated, so they carry no OpID either: a resent
+	// telemetry batch is meant to count again.
+	unkeyed bool
 }
 
-// actions are the actions this server knows. Every one that changes something needs an OpID.
+// actions are the actions this server knows. Every one that changes something needs an OpID,
+// except the telemetry batch, which is never deduplicated.
 var actions = map[termv1.Action]action{
 	termv1.Action_ACTION_REDEEM:        {matches: func(p *termv1.DailyPlain) bool { return p.GetRedeem() != nil }, run: (*Dispatcher).redeem},
 	termv1.Action_ACTION_COIN_SPEND:    {matches: func(p *termv1.DailyPlain) bool { return p.GetCoinSpend() != nil }, run: (*Dispatcher).coinSpend},
@@ -122,7 +126,14 @@ var actions = map[termv1.Action]action{
 	termv1.Action_ACTION_OAUTH_UNBIND:  {matches: func(p *termv1.DailyPlain) bool { return p.GetOauthUnbind() != nil }, run: (*Dispatcher).oauthUnbind},
 	termv1.Action_ACTION_OAUTH_LIST:    {matches: func(p *termv1.DailyPlain) bool { return p.GetOauthList() != nil }, run: (*Dispatcher).oauthList, readOnly: true},
 	// Ending an ended session changes nothing, so it needs no OpID either.
-	termv1.Action_ACTION_SESSION_END: {matches: func(p *termv1.DailyPlain) bool { return p.GetSessionEnd() != nil }, run: (*Dispatcher).sessionEnd, readOnly: true},
+	termv1.Action_ACTION_SESSION_END:     {matches: func(p *termv1.DailyPlain) bool { return p.GetSessionEnd() != nil }, run: (*Dispatcher).sessionEnd, readOnly: true},
+	termv1.Action_ACTION_VAR_FETCH:       {matches: func(p *termv1.DailyPlain) bool { return p.GetVarFetch() != nil }, run: (*Dispatcher).varFetch, readOnly: true},
+	termv1.Action_ACTION_VAR_STORE:       {matches: func(p *termv1.DailyPlain) bool { return p.GetVarStore() != nil }, run: (*Dispatcher).varStore},
+	termv1.Action_ACTION_VAR_DELETE:      {matches: func(p *termv1.DailyPlain) bool { return p.GetVarDelete() != nil }, run: (*Dispatcher).varDelete},
+	termv1.Action_ACTION_LINK_FETCH:      {matches: func(p *termv1.DailyPlain) bool { return p.GetLinkFetch() != nil }, run: (*Dispatcher).linkFetch, readOnly: true},
+	termv1.Action_ACTION_CRED_STORE:      {matches: func(p *termv1.DailyPlain) bool { return p.GetCredStore() != nil }, run: (*Dispatcher).credStore},
+	termv1.Action_ACTION_CRED_FETCH:      {matches: func(p *termv1.DailyPlain) bool { return p.GetCredFetch() != nil }, run: (*Dispatcher).credFetch, readOnly: true},
+	termv1.Action_ACTION_TELEMETRY_BATCH: {matches: func(p *termv1.DailyPlain) bool { return p.GetTelemetry() != nil }, run: (*Dispatcher).telemetry, unkeyed: true},
 }
 
 func reject(status termv1.Status) termserver.Outcome {
@@ -153,13 +164,14 @@ func (d *Dispatcher) Dispatch(ctx context.Context, req *termserver.DailyRequest)
 	if !ok || !act.matches(&plain) {
 		return reject(termv1.Status_STATUS_FRAME_MALFORMED)
 	}
-	if opID := plain.GetOpId(); !act.readOnly && (opID == "" || len(opID) > opIDMaxLength) {
+	keyed := !act.readOnly && !act.unkeyed
+	if opID := plain.GetOpId(); keyed && (opID == "" || len(opID) > opIDMaxLength) {
 		return reject(termv1.Status_STATUS_FRAME_MALFORMED)
 	}
 	c := &call{ctx: ctx, req: req, plain: &plain}
 	d.ack(c)
 	var outcome termserver.Outcome
-	if act.readOnly {
+	if !keyed {
 		outcome = act.run(d, c)
 	} else {
 		outcome = d.once(c, func() termserver.Outcome { return act.run(d, c) })

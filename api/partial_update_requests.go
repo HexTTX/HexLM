@@ -69,18 +69,6 @@ func (value *optionalNullableDateString) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-type cloudConfigUpdateRequest struct {
-	Key         *string `json:"key"`
-	Value       *string `json:"value"`
-	Type        *string `json:"type"`
-	Description *string `json:"description"`
-	Status      *string `json:"status"`
-}
-
-func (request cloudConfigUpdateRequest) updates() map[string]interface{} {
-	return pointerFieldUpdates(request)
-}
-
 type cloudFunctionUpdateRequest struct {
 	Name          *string `json:"name"`
 	Description   *string `json:"description"`

@@ -26,6 +26,7 @@ var identityTestModels = []any{
 	&models.EndUser{}, &models.Credential{}, &models.OAuthBinding{}, &models.Entitlement{}, &models.EnforcementRecord{}, &models.RedeemCode{}, &models.CoinSpend{}, &models.TimeSpend{},
 	&models.Device{}, &models.ReissueCredential{}, &models.PushMessage{}, &models.PushSend{}, &models.RiskSignal{},
 	&models.Organization{}, &models.SeatGrant{}, &models.SeatLog{},
+	&models.CloudVarEntry{}, &models.LinkHostEntry{}, &models.CredHostEntry{}, &models.TelemetryEvent{},
 }
 
 // testDogKey is the Ed25519 public key of the test dog with serial, as hex.
