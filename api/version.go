@@ -1,9 +1,11 @@
 package api
 
 import (
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 
 	"hexlm/database/models"
@@ -14,12 +16,15 @@ import (
 	"go.uber.org/zap"
 )
 
-// VersionListResponse lists the versions of a line.
+// VersionListResponse lists the versions of a line with the fingerprint of the line's code signing
+// key, empty when it has none, which tells the versions that can still take a manifest.
 type VersionListResponse struct {
-	Items []models.Version `json:"items"`
+	Items      []models.Version `json:"items"`
+	CodeSignFP string           `json:"code_sign_fp"`
 }
 
-// PublishVersionRequest is the publish form. The manifest fields wait for the manifest format.
+// PublishVersionRequest is the publish form. The package details come later with the signed
+// manifest, since the build embeds the key pair publishing makes.
 type PublishVersionRequest struct {
 	VersionNumber string `json:"version_number"`
 	VersionCode   int64  `json:"version_code"`
@@ -43,13 +48,17 @@ func GetVersions(c *gin.Context) {
 		c.JSON(http.StatusForbidden, gin.H{"error": appUnauthorizedAccessMessage})
 		return
 	}
-	versions, err := serviceProvider().Version().ListVersions(appID)
-	if err != nil {
-		kit.Logger.Error("list versions failed", zap.String("app_id", appID), zap.Error(err))
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "获取版本列表失败"})
-		return
+	service := serviceProvider().Version()
+	versions, err := service.ListVersions(appID)
+	if err == nil {
+		var fingerprint string
+		if fingerprint, err = service.LineCodeSignFP(appID); err == nil {
+			c.JSON(http.StatusOK, VersionListResponse{Items: versions, CodeSignFP: fingerprint})
+			return
+		}
 	}
-	c.JSON(http.StatusOK, VersionListResponse{Items: versions})
+	kit.Logger.Error("list versions failed", zap.String("app_id", appID), zap.Error(err))
+	c.JSON(http.StatusInternalServerError, gin.H{"error": "获取版本列表失败"})
 }
 
 // PublishVersion publishes a version with a fresh key pair on a line the caller owns.
@@ -171,4 +180,170 @@ func DeleteVersion(c *gin.Context) {
 		Detail:   "删除版本: " + deleted.VersionNumber,
 	})
 	c.JSON(http.StatusOK, gin.H{"message": "删除成功"})
+}
+
+// CodeSignKeyRequest registers or replaces the line's code signing public key. Confirm repeats the
+// first characters of the current key's fingerprint; replacing a key requires it.
+type CodeSignKeyRequest struct {
+	PublicKey string `json:"public_key"`
+	Confirm   string `json:"confirm"`
+}
+
+// CodeSignKeyResponse names the new key and the one it replaced, empty when there was none.
+type CodeSignKeyResponse struct {
+	CodeSignFP string `json:"code_sign_fp"`
+	PreviousFP string `json:"previous_fp"`
+}
+
+// codeSignConfirmChars is how much of the current fingerprint a replacement repeats.
+const codeSignConfirmChars = 8
+
+// SetCodeSignKey registers or replaces the code signing key of a line the caller owns. Terminals
+// built before a replacement embed the old key and are offered nothing further, so replacing asks
+// for the start of the current fingerprint, the way revoking asks for the version number.
+func SetCodeSignKey(c *gin.Context) {
+	appID := c.Param("id")
+	if !verifyAppOwnership(c, appID) {
+		c.JSON(http.StatusForbidden, gin.H{"error": appUnauthorizedAccessMessage})
+		return
+	}
+	var req CodeSignKeyRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "参数错误"})
+		return
+	}
+	service := serviceProvider().Version()
+	current, err := service.LineCodeSignFP(appID)
+	if err != nil {
+		kit.Logger.Error("read code signing key failed", zap.String("app_id", appID), zap.Error(err))
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "保存失败"})
+		return
+	}
+	if current != "" && !strings.EqualFold(strings.TrimSpace(req.Confirm), current[:codeSignConfirmChars]) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "要输入现用公钥指纹的前 8 位"})
+		return
+	}
+	previous, fingerprint, err := service.SetCodeSignKey(appID, req.PublicKey)
+	switch {
+	case errors.Is(err, services.ErrCodeSignKeyInvalid):
+		c.JSON(http.StatusBadRequest, gin.H{"error": "公钥要是签名工具打出的那一串"})
+		return
+	case errors.Is(err, services.ErrCodeSignKeySame):
+		c.JSON(http.StatusBadRequest, gin.H{"error": "跟现用公钥相同"})
+		return
+	case err != nil:
+		kit.Logger.Error("save code signing key failed", zap.String("app_id", appID), zap.Error(err))
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "保存失败"})
+		return
+	}
+
+	detail := "登记代码签名公钥，指纹 " + fingerprint[:codeSignConfirmChars]
+	if previous != "" {
+		detail = fmt.Sprintf("更换代码签名公钥，指纹 %s → %s", previous[:codeSignConfirmChars], fingerprint[:codeSignConfirmChars])
+	}
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		AppID:    appID,
+		Module:   "app_version",
+		Action:   "code_sign_key",
+		TargetID: appID,
+		Detail:   detail,
+	})
+	c.JSON(http.StatusOK, CodeSignKeyResponse{CodeSignFP: fingerprint, PreviousFP: previous})
+}
+
+// ManifestRequest carries a signed manifest and its signature, both base64 of the bytes the signing
+// tool wrote.
+type ManifestRequest struct {
+	Manifest    string `json:"manifest"`
+	ManifestSig string `json:"manifest_sig"`
+}
+
+// ManifestCheckResponse is what a manifest says about the package, for the owner to compare.
+type ManifestCheckResponse struct {
+	DownloadURL    string `json:"download_url"`
+	SizeBytes      int64  `json:"size_bytes"`
+	Digest         string `json:"digest"`
+	MinVersionCode int64  `json:"min_version_code"`
+}
+
+// bindManifest reads a manifest request, answering 400 when it is not two base64 values.
+func bindManifest(c *gin.Context) (raw, sig []byte, ok bool) {
+	var req ManifestRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "参数错误"})
+		return nil, nil, false
+	}
+	raw, rawErr := base64.StdEncoding.DecodeString(strings.TrimSpace(req.Manifest))
+	sig, sigErr := base64.StdEncoding.DecodeString(strings.TrimSpace(req.ManifestSig))
+	if rawErr != nil || sigErr != nil || len(raw) == 0 || len(sig) == 0 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "请选择签名工具写出的清单与签名文件"})
+		return nil, nil, false
+	}
+	return raw, sig, true
+}
+
+// manifestRefused answers a refused manifest and reports whether it did.
+func manifestRefused(c *gin.Context, versionID string, err error) bool {
+	var inputErr *services.VersionInputError
+	switch {
+	case err == nil:
+		return false
+	case errors.As(err, &inputErr):
+		c.JSON(http.StatusBadRequest, gin.H{"error": inputErr.Message})
+	case errors.Is(err, services.ErrVersionRevoked):
+		c.JSON(http.StatusConflict, gin.H{"error": "该版本已吊销"})
+	case errors.Is(err, services.ErrVersionNotFound):
+		c.JSON(http.StatusNotFound, gin.H{"error": versionNotFoundMessage})
+	default:
+		kit.Logger.Error("check manifest failed", zap.String("version_id", versionID), zap.Error(err))
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "清单处理失败"})
+	}
+	return true
+}
+
+// CheckVersionManifest checks a manifest for a version the caller owns without keeping it.
+func CheckVersionManifest(c *gin.Context) {
+	version, ok := ownedVersion(c)
+	if !ok {
+		return
+	}
+	raw, sig, ok := bindManifest(c)
+	if !ok {
+		return
+	}
+	_, manifest, err := serviceProvider().Version().CheckManifest(version.VersionID, raw, sig)
+	if manifestRefused(c, version.VersionID, err) {
+		return
+	}
+	c.JSON(http.StatusOK, ManifestCheckResponse{
+		DownloadURL: manifest.DownloadURL, SizeBytes: manifest.SizeBytes, Digest: manifest.SHA256, MinVersionCode: manifest.MinVersionCode,
+	})
+}
+
+// SubmitVersionManifest keeps a manifest for a version the caller owns; a later one replaces it.
+func SubmitVersionManifest(c *gin.Context) {
+	version, ok := ownedVersion(c)
+	if !ok {
+		return
+	}
+	raw, sig, ok := bindManifest(c)
+	if !ok {
+		return
+	}
+	stored, err := serviceProvider().Version().SubmitManifest(version.VersionID, raw, sig)
+	if manifestRefused(c, version.VersionID, err) {
+		return
+	}
+	detail := "交清单: " + stored.VersionNumber
+	if version.HasManifest() {
+		detail = "重交清单: " + stored.VersionNumber
+	}
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		AppID:    stored.AppID,
+		Module:   "app_version",
+		Action:   "manifest",
+		TargetID: stored.VersionID,
+		Detail:   detail,
+	})
+	c.JSON(http.StatusOK, stored)
 }

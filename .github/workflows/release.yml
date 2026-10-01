@@ -128,15 +128,19 @@ jobs:
             local archive_base="hexlm_${version}_${goos}_${goarch}"
             local workdir="build/${goos}_${goarch}"
             local binary_name="hexlm"
+            local codesign_name="hexlm-codesign"
 
             rm -rf "$workdir"
             mkdir -p "$workdir"
 
             if [[ "$goos" == "windows" ]]; then
               binary_name="hexlm.exe"
+              codesign_name="hexlm-codesign.exe"
             fi
 
             CGO_ENABLED=0 GOOS="$goos" GOARCH="$goarch" go build -trimpath -ldflags="$ldflags" -o "$workdir/$binary_name" .
+            # Owners sign the manifests of their builds with this tool on their own machines.
+            CGO_ENABLED=0 GOOS="$goos" GOARCH="$goarch" go build -trimpath -ldflags="-s -w" -o "$workdir/$codesign_name" ./cmd/hexlm-codesign
 
             cp deploy/config/config.example.yaml "$workdir/config.example.yaml"
             cp -R assets "$workdir/assets"

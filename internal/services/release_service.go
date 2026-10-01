@@ -75,7 +75,11 @@ func (s *VersionService) SetCodeSignKey(appID, encoded string) (previous, curren
 	return previous, current, err
 }
 
-// lineCodeSignFP returns the fingerprint of the line's code signing key, or "" when it has none.
+// LineCodeSignFP returns the fingerprint of the line's code signing key, or "" when it has none.
+func (s *VersionService) LineCodeSignFP(appID string) (string, error) {
+	return lineCodeSignFP(s.db, appID)
+}
+
 func lineCodeSignFP(tx *gorm.DB, appID string) (string, error) {
 	var app models.App
 	err := tx.Select("app_id", "code_sign_key").Where("app_id = ?", appID).Take(&app).Error
@@ -116,56 +120,66 @@ func manifestFieldError(field string) error {
 	return &VersionInputError{Message: message}
 }
 
-// SubmitManifest checks a signed manifest against the version and the line's code signing key and
-// keeps it as received; a later one replaces it. The package details the version shows are read
-// from the manifest, never typed in, so they can only change together with a new signature.
-func (s *VersionService) SubmitManifest(versionID string, raw, sig []byte) (*models.Version, error) {
+// CheckManifest checks a signed manifest against the version and the line's code signing key without
+// keeping it, so the owner can compare what it says before handing it in.
+func (s *VersionService) CheckManifest(versionID string, raw, sig []byte) (*models.Version, *codesign.Manifest, error) {
 	version, err := s.GetVersion(versionID)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if version.Status != models.VersionStatusActive {
-		return nil, ErrVersionRevoked
+		return nil, nil, ErrVersionRevoked
 	}
 	var app models.App
 	if err := s.db.Select("app_id", "code_sign_key").Where("app_id = ?", version.AppID).Take(&app).Error; err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if app.CodeSignKey == "" {
-		return nil, &VersionInputError{Message: "这条线还没登记代码签名公钥"}
+		return nil, nil, &VersionInputError{Message: "这条线还没登记代码签名公钥"}
 	}
 	key, err := codesign.ParsePublicKey(app.CodeSignKey)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	switch fingerprint := codesign.Fingerprint(key); {
 	case version.CodeSignFP == "":
-		return nil, &VersionInputError{Message: "这个版本发布时还没登记代码签名公钥，补交不了清单"}
+		return nil, nil, &VersionInputError{Message: "这个版本发布时还没登记代码签名公钥，补交不了清单"}
 	case version.CodeSignFP != fingerprint:
-		return nil, &VersionInputError{Message: "这个版本发布时用的是换钥之前的代码签名公钥，补交不了清单"}
+		return nil, nil, &VersionInputError{Message: "这个版本发布时用的是换钥之前的代码签名公钥，补交不了清单"}
 	}
 	if !codesign.Verify(key, raw, sig) {
-		return nil, &VersionInputError{Message: "清单签名验不过，请用本线登记的代码签名私钥签"}
+		return nil, nil, &VersionInputError{Message: "清单签名验不过，请用本线登记的代码签名私钥签"}
 	}
 	manifest, err := codesign.Parse(raw)
 	var fieldErr *codesign.FieldError
 	switch {
 	case errors.As(err, &fieldErr):
-		return nil, manifestFieldError(fieldErr.Field)
+		return nil, nil, manifestFieldError(fieldErr.Field)
 	case err != nil:
-		return nil, manifestFieldError("")
+		return nil, nil, manifestFieldError("")
 	}
 	switch {
 	case !codesign.SameID(manifest.SoftwareID, version.AppID):
-		return nil, manifestFieldError("software_id")
+		return nil, nil, manifestFieldError("software_id")
 	case !codesign.SameID(manifest.VersionID, version.VersionID):
-		return nil, manifestFieldError("version_id")
+		return nil, nil, manifestFieldError("version_id")
 	case manifest.VersionNumber != version.VersionNumber:
-		return nil, manifestFieldError("version_number")
+		return nil, nil, manifestFieldError("version_number")
 	case manifest.VersionCode != version.VersionCode:
-		return nil, manifestFieldError("version_code")
+		return nil, nil, manifestFieldError("version_code")
 	case manifest.Platform != version.Platform:
-		return nil, manifestFieldError("platform")
+		return nil, nil, manifestFieldError("platform")
+	}
+	return version, manifest, nil
+}
+
+// SubmitManifest checks a signed manifest like CheckManifest and keeps it as received; a later one
+// replaces it. The package details the version shows are read from the manifest, never typed in,
+// so they can only change together with a new signature.
+func (s *VersionService) SubmitManifest(versionID string, raw, sig []byte) (*models.Version, error) {
+	version, manifest, err := s.CheckManifest(versionID, raw, sig)
+	if err != nil {
+		return nil, err
 	}
 	updates := map[string]any{
 		"manifest": raw, "manifest_sig": sig, "download_url": manifest.DownloadURL,

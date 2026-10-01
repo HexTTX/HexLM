@@ -17,6 +17,8 @@ const props = defineProps<{
     loadError: string;
     // The version an action is running on; its buttons stay disabled until it finishes.
     busyId: string;
+    // The fingerprint of the line's code signing key; empty while none is registered.
+    lineFingerprint: string;
 }>();
 
 const emit = defineEmits<{
@@ -25,12 +27,13 @@ const emit = defineEmits<{
     'copy-version-id': [version: AppVersion];
     revoke: [version: AppVersion];
     delete: [version: AppVersion];
+    manifest: [version: AppVersion];
 }>();
 
-// Tablets and phones list cards; wide screens a table. The table needs about 520px for its six
-// columns, which the half-width card on a wide screen only has from about 1200px, so below that it
-// keeps the cards too.
-const TABLE_MIN_WIDTH = 520;
+// Tablets and phones list cards; wide screens a table. The table needs about 560px for its six
+// columns and three row actions, which the half-width card on a wide screen only has from about
+// 1320px, so below that it keeps the cards too.
+const TABLE_MIN_WIDTH = 560;
 const wideScreen = useMediaQuery('(min-width: 1024px)');
 const listBox = ref<HTMLElement | null>(null);
 const { width } = useElementSize(listBox);
@@ -69,7 +72,7 @@ const layout = computed(() => wideScreen.value && width.value >= TABLE_MIN_WIDTH
                         <div
                             v-if="layout === 'table'"
                             data-testid="app-version-list-head"
-                            class="grid grid-cols-[minmax(0,1fr)_64px_76px_64px_88px_104px] items-center gap-x-2 border-b border-border/60 bg-muted/30 px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-muted-foreground"
+                            class="grid grid-cols-[minmax(0,1fr)_64px_76px_64px_88px_136px] items-center gap-x-2 border-b border-border/60 bg-muted/30 px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-muted-foreground"
                         >
                             <span>版本号</span>
                             <span>版本码</span>
@@ -85,10 +88,12 @@ const layout = computed(() => wideScreen.value && width.value >= TABLE_MIN_WIDTH
                                 :version="version"
                                 :layout="layout"
                                 :busy="busyId === version.version_id"
+                                :line-fingerprint="lineFingerprint"
                                 @copy-public-key="emit('copy-public-key', $event)"
                                 @copy-version-id="emit('copy-version-id', $event)"
                                 @revoke="emit('revoke', $event)"
                                 @delete="emit('delete', $event)"
+                                @manifest="emit('manifest', $event)"
                             />
                         </div>
                     </div>

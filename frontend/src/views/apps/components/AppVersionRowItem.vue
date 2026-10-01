@@ -1,17 +1,20 @@
 <script setup lang="ts">
 // AppVersionRowItem: one version of a line, as a table row on a wide list or a card on a narrow one.
+// An active version shows whether it is offered as an upgrade and, while it can, takes a manifest.
 import { computed } from 'vue';
-import { Ban, Copy, FileText, Trash2 } from 'lucide-vue-next';
+import { Ban, Copy, FileCheck2, FileText, Trash2 } from 'lucide-vue-next';
 import HoverTooltip from '@/components/HoverTooltip.vue';
 import { Badge } from '@/components/ui/badge';
 import { Button, TooltipButton } from '@/components/ui/button';
-import { platformLabel, VERSION_STATUS_LABELS, type AppVersion } from '@/types/version';
-import { formatDateTime } from '@/utils/formatters';
+import { platformLabel, PUSH_STATE_LABELS, pushStatus, VERSION_STATUS_LABELS, type AppVersion, type PushState } from '@/types/version';
+import { formatDateTime, formatFileSize } from '@/utils/formatters';
 
 const props = defineProps<{
     version: AppVersion;
     layout: 'table' | 'card';
     busy: boolean;
+    // The fingerprint of the line's code signing key; empty while none is registered.
+    lineFingerprint: string;
 }>();
 
 const emit = defineEmits<{
@@ -19,12 +22,31 @@ const emit = defineEmits<{
     'copy-version-id': [version: AppVersion];
     revoke: [version: AppVersion];
     delete: [version: AppVersion];
+    manifest: [version: AppVersion];
 }>();
 
 const revoked = computed(() => props.version.status === 'revoked');
 const statusClass = computed(() => revoked.value ? 'bg-destructive/10 text-destructive' : 'bg-success/10 text-success');
 const publishedDate = computed(() => formatDateTime(props.version.created_at, 'date'));
 const notes = computed(() => props.version.notes.trim());
+
+const push = computed(() => pushStatus(props.version, props.lineFingerprint));
+const pushClass: Record<PushState, string> = {
+    ready: 'bg-success/10 text-success',
+    missing: 'bg-warning/10 text-warning',
+    blocked: 'bg-muted text-muted-foreground',
+};
+const pushDetail = computed(() => {
+    const status = push.value;
+    if (!status) return '';
+    if (status.state === 'blocked') return status.reason;
+    if (status.state === 'missing') return '打包签好清单后交上来，交过才推送';
+    const lowest = props.version.min_version_code > 0 ? `版本码 ${props.version.min_version_code}` : '不限';
+    return `直链 ${props.version.download_url} · ${formatFileSize(props.version.size_bytes)} · 最低起装 ${lowest}`;
+});
+// Only a build published under the key in use can take a manifest: its terminals embed that key.
+const canHandIn = computed(() => !revoked.value && props.version.code_sign_fp !== '' && props.version.code_sign_fp === props.lineFingerprint);
+const handInLabel = computed(() => props.version.download_url ? '重交清单…' : '交清单…');
 </script>
 
 <template>
@@ -32,13 +54,16 @@ const notes = computed(() => props.version.notes.trim());
         data-testid="app-version-row"
         :data-version-id="version.version_id"
         :class="layout === 'table'
-            ? 'grid grid-cols-[minmax(0,1fr)_64px_76px_64px_88px_104px] items-center gap-x-2 px-3 py-2 text-sm'
+            ? 'grid grid-cols-[minmax(0,1fr)_64px_76px_64px_88px_136px] items-center gap-x-2 px-3 py-2 text-sm'
             : 'space-y-1.5 px-3 py-3 text-sm'"
     >
         <template v-if="layout === 'table'">
             <div class="min-w-0">
                 <div class="flex min-w-0 items-center gap-2">
                     <span data-testid="app-version-number" class="truncate font-mono font-semibold text-foreground">{{ version.version_number }}</span>
+                    <HoverTooltip v-if="push" :content="pushDetail">
+                        <Badge data-testid="app-version-push" :data-push-state="push.state" :class="['h-5 shrink-0 border-transparent text-[10px] shadow-none', pushClass[push.state]]">{{ PUSH_STATE_LABELS[push.state] }}</Badge>
+                    </HoverTooltip>
                     <HoverTooltip content="复制版本 ID">
                         <button
                             type="button"
@@ -65,6 +90,11 @@ const notes = computed(() => props.version.notes.trim());
                 <TooltipButton data-testid="app-version-copy-key" label="复制公钥" variant="ghost" size="icon" class="h-8 w-8 text-muted-foreground hover:text-foreground" @click="emit('copy-public-key', version)">
                     <Copy class="h-4 w-4" />
                 </TooltipButton>
+                <TooltipButton v-if="canHandIn" data-testid="app-version-manifest" :label="handInLabel" variant="ghost" size="icon" class="h-8 w-8 text-muted-foreground hover:text-foreground" :disabled="busy" @click="emit('manifest', version)">
+                    <FileCheck2 class="h-4 w-4" />
+                </TooltipButton>
+                <!-- Keeps the copy icon in the same column on rows that take no manifest. -->
+                <span v-else class="h-8 w-8 shrink-0" aria-hidden="true" />
                 <Button
                     v-if="!revoked"
                     data-testid="app-version-revoke"
@@ -90,10 +120,26 @@ const notes = computed(() => props.version.notes.trim());
             <div class="flex min-w-0 items-center gap-2">
                 <span data-testid="app-version-number" class="truncate font-mono font-semibold text-foreground">{{ version.version_number }}</span>
                 <Badge data-testid="app-version-status" :class="['h-5 shrink-0 border-transparent text-[10px] shadow-none', statusClass]">{{ VERSION_STATUS_LABELS[version.status] }}</Badge>
+                <HoverTooltip v-if="push" :content="pushDetail">
+                    <Badge data-testid="app-version-push" :data-push-state="push.state" :class="['h-5 shrink-0 border-transparent text-[10px] shadow-none', pushClass[push.state]]">{{ PUSH_STATE_LABELS[push.state] }}</Badge>
+                </HoverTooltip>
                 <div class="ml-auto flex shrink-0 items-center gap-1">
                     <TooltipButton data-testid="app-version-copy-key" label="复制公钥" variant="ghost" size="icon" class="h-10 w-10 sm:h-8 sm:w-8 text-muted-foreground hover:text-foreground" @click="emit('copy-public-key', version)">
                         <Copy class="h-4 w-4" />
                     </TooltipButton>
+                    <TooltipButton
+                        v-if="canHandIn"
+                        data-testid="app-version-manifest"
+                        :label="handInLabel"
+                        variant="ghost"
+                        size="icon"
+                        class="h-10 w-10 sm:h-8 sm:w-8 text-muted-foreground hover:text-foreground"
+                        :disabled="busy"
+                        @click="emit('manifest', version)"
+                    >
+                        <FileCheck2 class="h-4 w-4" />
+                    </TooltipButton>
+                    <span v-else class="h-10 w-10 shrink-0 sm:h-8 sm:w-8" aria-hidden="true" />
                     <TooltipButton
                         v-if="!revoked"
                         data-testid="app-version-revoke"

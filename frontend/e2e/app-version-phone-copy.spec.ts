@@ -8,6 +8,8 @@ const version = (overrides: Record<string, unknown>) => ({
   ...overrides,
 })
 let items: unknown[] = []
+let codeSignFp = ''
+const LINE_FP = 'f28185437358790ea9fbed2b74060ac5'
 
 async function setup(page: Page) {
   await mockAuthenticatedAdminSession(page)
@@ -17,7 +19,7 @@ async function setup(page: Page) {
       '/api/install/status': { installed: true },
       '/api/v1/apps': [{ app_id: 'e2e-app', name: 'E2E App', status: 'active' }],
       '/api/v1/apps/e2e-app': { app_id: 'e2e-app', name: 'E2E App', login_mode: 'account,card', billing_mode: 'time' },
-      '/api/v1/apps/e2e-app/versions': { items },
+      '/api/v1/apps/e2e-app/versions': { items, code_sign_fp: codeSignFp },
     }
     await route.fulfill({ json: map[path] ?? {} })
   })
@@ -25,7 +27,8 @@ async function setup(page: Page) {
 }
 
 // Fails on visible text that breaks onto more than one line, measuring the text nodes only. Free
-// text the owner typed (version notes) may wrap and is left out.
+// text the owner typed (version notes) may wrap and is left out, and so may the signing command,
+// which is code to copy.
 async function wrapped(page: Page, label: string) {
   await page.waitForTimeout(350)
   const found = await page.evaluate(() => {
@@ -33,7 +36,7 @@ async function wrapped(page: Page, label: string) {
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT)
     while (walker.nextNode()) {
       const el = walker.currentNode as HTMLElement
-      if (el.closest('[data-testid="app-version-notes"]')) continue
+      if (el.closest('[data-testid="app-version-notes"], [data-testid="version-manifest-command"]')) continue
       const texts = Array.from(el.childNodes).filter(n => n.nodeType === 3 && (n.textContent || '').trim())
       if (!texts.length) continue
       if (!el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue
@@ -54,6 +57,7 @@ async function wrapped(page: Page, label: string) {
 // shorter phone version instead of wrapping.
 test('keeps version management text on one line at phone width', async ({ page }) => {
   items = []
+  codeSignFp = ''
   await setup(page)
   await page.goto('/apps/info?id=e2e-app&tab=versions')
   await page.getByTestId('app-version-empty').waitFor()
@@ -79,4 +83,43 @@ test('keeps version management text on one line at phone width', async ({ page }
   await page.getByTestId('app-version-publish').click()
   await page.getByTestId('app-version-publish-confirm-dialog').waitFor()
   await wrapped(page, 'publish dialog')
+})
+
+test('keeps code signing and manifest text on one line at phone width', async ({ page }) => {
+  codeSignFp = ''
+  items = [version({ code_sign_fp: '' })]
+  await setup(page)
+  await page.goto('/apps/info?id=e2e-app&tab=versions')
+  await page.getByTestId('app-version-row').first().waitFor()
+  await expect(page.getByTestId('app-code-sign-missing')).toBeVisible()
+  await wrapped(page, 'no key registered')
+
+  await page.getByTestId('app-code-sign-edit').click()
+  await page.getByTestId('code-sign-key-dialog').waitFor()
+  await page.getByTestId('code-sign-key-input').fill('not a key')
+  await wrapped(page, 'register dialog with a bad key')
+  await page.getByTestId('code-sign-key-input').fill('JFnWKHVP5JmTy2eltQfJ/S3xMaMY6cqBI8T8Tr9XY78=')
+  await expect(page.getByTestId('code-sign-key-fingerprint')).toContainText(LINE_FP)
+  await wrapped(page, 'register dialog')
+  await page.keyboard.press('Escape')
+
+  codeSignFp = LINE_FP
+  items = [
+    version({ version_id: 'vr-4Rt7-LmNp', version_number: '1.3.0', version_code: 130, code_sign_fp: LINE_FP, download_url: 'https://cdn.example.com/huitu-1.3.0.exe', size_bytes: 52428800 }),
+    version({ version_id: 'vr-8kQm-2xTz', code_sign_fp: LINE_FP }),
+    version({ version_id: 'vr-3Nd8-FgTq', version_number: '1.1.0', version_code: 110, code_sign_fp: '' }),
+  ]
+  await page.reload()
+  await page.getByTestId('app-version-row').first().waitFor()
+  await expect(page.getByTestId('app-version-push')).toHaveCount(3)
+  await wrapped(page, 'versions in every push state')
+
+  await page.getByTestId('app-code-sign-edit').click()
+  await page.getByTestId('code-sign-key-dialog').waitFor()
+  await wrapped(page, 'replace dialog')
+  await page.keyboard.press('Escape')
+
+  await page.getByTestId('app-version-row').nth(1).getByTestId('app-version-manifest').click()
+  await page.getByTestId('version-manifest-dialog').waitFor()
+  await wrapped(page, 'manifest dialog')
 })

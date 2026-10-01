@@ -1,5 +1,6 @@
 <script setup lang="ts">
-// AppVersionManagementPanel: the 版本管理 tab; publishes, revokes and deletes the versions of one line.
+// AppVersionManagementPanel: the 版本管理 tab; keeps the line's code signing key and publishes, revokes
+// and deletes its versions, which take their signed manifests on their rows.
 import { computed, reactive, ref, watch } from 'vue';
 import { useClipboard } from '@vueuse/core';
 import { Ban, Rocket, Trash2 } from 'lucide-vue-next';
@@ -15,13 +16,18 @@ import {
     platformLabel,
     VERSION_NUMBER_PATTERN,
     type AppVersion,
+    type CodeSignKeyResult,
     type PublishVersionField,
     type PublishVersionForm,
     type RevokeVersionResult,
+    type VersionListResult,
 } from '@/types/version';
 import { getErrorMessage } from '@/utils/errors';
+import AppCodeSignCard from './AppCodeSignCard.vue';
 import AppVersionListCard from './AppVersionListCard.vue';
 import AppVersionPublishCard from './AppVersionPublishCard.vue';
+import CodeSignKeyDialog from './CodeSignKeyDialog.vue';
+import VersionManifestDialog from './VersionManifestDialog.vue';
 
 const props = defineProps<{
     appId: string;
@@ -42,11 +48,16 @@ const invalidField = ref<PublishVersionField | ''>('');
 const publishing = ref(false);
 const publishConfirmOpen = ref(false);
 
+const lineFingerprint = ref('');
+const keyDialogOpen = ref(false);
+const keySubmitting = ref(false);
+const manifestTarget = ref<AppVersion | null>(null);
+
 const revokeTarget = ref<AppVersion | null>(null);
 const revokeConfirmText = ref('');
 const deleteTarget = ref<AppVersion | null>(null);
 
-const largestCode = computed(() => largestVersionCode(versions.value));
+const largestCode = computed(() => largestVersionCode(versions.value, form.platform));
 const revokeBlocked = computed(() => !revokeTarget.value || revokeConfirmText.value.trim() !== revokeTarget.value.version_number);
 
 async function loadVersions() {
@@ -54,9 +65,10 @@ async function loadVersions() {
     const seq = ++loadSeq;
     loading.value = true;
     try {
-        const response = await api.get<{ items: AppVersion[] }>(`/apps/${encodeURIComponent(appId)}/versions`);
+        const response = await api.get<VersionListResult>(`/apps/${encodeURIComponent(appId)}/versions`);
         if (seq !== loadSeq) return;
         versions.value = response.data.items ?? [];
+        lineFingerprint.value = response.data.code_sign_fp ?? '';
         loadError.value = '';
     } catch (err: unknown) {
         if (seq !== loadSeq) return;
@@ -72,6 +84,8 @@ let lastSuggestedCode = '';
 // Another line starts from an empty list and a clean form.
 watch(() => props.appId, () => {
     versions.value = [];
+    lineFingerprint.value = '';
+    manifestTarget.value = null;
     loadError.value = '';
     Object.assign(form, emptyForm(), { version_code: '1' });
     lastSuggestedCode = '1';
@@ -154,6 +168,27 @@ function copyText(text: string, label: string) {
     toast.success(`已复制${label}`);
 }
 
+async function submitKey(payload: { public_key: string; confirm: string }) {
+    if (keySubmitting.value) return;
+    const replacing = lineFingerprint.value !== '';
+    keySubmitting.value = true;
+    try {
+        const response = await api.put<CodeSignKeyResult>(`/apps/${encodeURIComponent(props.appId)}/code-sign-key`, payload);
+        lineFingerprint.value = response.data.code_sign_fp;
+        toast.success(replacing ? '已更换代码签名公钥' : '已登记代码签名公钥');
+        keyDialogOpen.value = false;
+    } catch (err: unknown) {
+        toast.error(getErrorMessage(err, '保存失败，请稍后再试'));
+    } finally {
+        keySubmitting.value = false;
+    }
+}
+
+function manifestSubmitted(version: AppVersion) {
+    versions.value = versions.value.map(item => item.version_id === version.version_id ? version : item);
+    manifestTarget.value = null;
+}
+
 function requestRevoke(version: AppVersion) {
     if (busyId.value) return;
     revokeConfirmText.value = '';
@@ -199,12 +234,19 @@ async function confirmDelete() {
 </script>
 
 <template>
-    <!-- Wide: publish form left, list right. Narrow: the list first, then the form. -->
+    <!-- The code signing card on top. Wide: publish form left, list right. Narrow: the list first, then the form. -->
     <div data-testid="app-version-layout" class="grid items-start gap-4 lg:grid-cols-2">
+        <AppCodeSignCard
+            class="order-first lg:col-span-2"
+            :fingerprint="lineFingerprint"
+            :loading="loading && versions.length === 0"
+            @edit="keyDialogOpen = true"
+        />
         <AppVersionPublishCard
             class="order-2 lg:order-1"
             :form="form"
             :largest-code="largestCode"
+            :key-registered="lineFingerprint !== ''"
             :publishing="publishing"
             :invalid-field="invalidField"
             @update:field="updateField"
@@ -216,13 +258,28 @@ async function confirmDelete() {
             :loading="loading"
             :load-error="loadError"
             :busy-id="busyId"
+            :line-fingerprint="lineFingerprint"
             @retry="loadVersions"
             @copy-public-key="version => copyText(version.public_key, '公钥')"
             @copy-version-id="version => copyText(version.version_id, '版本 ID')"
             @revoke="requestRevoke"
             @delete="requestDelete"
+            @manifest="version => manifestTarget = version"
         />
     </div>
+
+    <CodeSignKeyDialog
+        v-model:open="keyDialogOpen"
+        :current-fingerprint="lineFingerprint"
+        :submitting="keySubmitting"
+        @submit="submitKey"
+    />
+
+    <VersionManifestDialog
+        :version="manifestTarget"
+        @close="manifestTarget = null"
+        @submitted="manifestSubmitted"
+    />
 
     <ActionConfirmDialog
         :open="publishConfirmOpen"

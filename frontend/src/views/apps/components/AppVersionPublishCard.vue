@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // AppVersionPublishCard: the form that publishes a new version of a line; the parent owns the form.
-import { Info, Loader2, Rocket } from 'lucide-vue-next';
+import { AlertTriangle, Info, Loader2, Rocket } from 'lucide-vue-next';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -11,8 +11,10 @@ import { VERSION_PLATFORM_LABELS, VERSION_PLATFORMS, type PublishVersionField, t
 
 defineProps<{
     form: PublishVersionForm;
-    // The largest version code on the line; a new version must beat it.
+    // The largest version code of the chosen platform; a new version must beat it.
     largestCode: number;
+    // Whether the line has a code signing key; versions published without one are never offered.
+    keyRegistered: boolean;
     publishing: boolean;
     invalidField: PublishVersionField | '';
 }>();
@@ -114,10 +116,15 @@ const headerClass = 'flex h-4 items-center justify-between gap-2';
                 </div>
             </div>
 
-            <div data-testid="app-version-manifest-notice" class="flex items-start gap-2 rounded-md border border-dashed border-border/70 bg-muted/20 px-3 py-2 text-xs text-muted-foreground">
+            <div v-if="keyRegistered" data-testid="app-version-manifest-notice" class="flex items-start gap-2 rounded-md border border-dashed border-border/70 bg-muted/20 px-3 py-2 text-xs text-muted-foreground">
                 <Info class="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
-                <span class="hidden sm:inline">签名清单格式未定，暂不下发升级：这里发布的版本可以登录，但不会被推送为升级目标。</span>
-                <span data-testid="app-version-manifest-notice-short" class="sm:hidden">签名清单未定：可登录，暂不推送升级</span>
+                <span class="hidden sm:inline">发布后打包、签清单，再到版本行上交清单；交过清单的版本才推送。</span>
+                <span data-testid="app-version-manifest-notice-short" class="sm:hidden">发布后签清单再交，交过才推送</span>
+            </div>
+            <div v-else data-testid="app-version-manifest-notice" data-key-missing="true" class="flex items-start gap-2 rounded-md border border-dashed border-warning/50 bg-warning/5 px-3 py-2 text-xs text-warning">
+                <AlertTriangle class="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                <span class="hidden sm:inline">还没登记代码签名公钥：这时发的版本收不到升级推送。</span>
+                <span data-testid="app-version-manifest-notice-short" class="sm:hidden">未登记公钥，这时发的收不到推送</span>
             </div>
 
             <div class="flex justify-end">

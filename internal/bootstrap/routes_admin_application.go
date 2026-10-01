@@ -46,6 +46,9 @@ func registerAdminApplicationRoutes(adminAPI *gin.RouterGroup) {
 		appGroup.POST("/:id/versions", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.PublishVersion)
 		appGroup.POST(adminVersionByIDPath+"/revoke", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.RevokeVersion)
 		appGroup.DELETE(adminVersionByIDPath, middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.DeleteVersion)
+		appGroup.POST(adminVersionByIDPath+"/manifest/check", middleware.GlobalRateLimitMiddleware(time.Second, 20), api.CheckVersionManifest)
+		appGroup.POST(adminVersionByIDPath+"/manifest", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.SubmitVersionManifest)
+		appGroup.PUT("/:id/code-sign-key", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.SetCodeSignKey)
 	}
 
 	// Software line device and session settings (stored only; not yet enforced by the client protocol).

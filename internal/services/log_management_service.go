@@ -492,11 +492,11 @@ func operationActionGroupActions(group string) []string {
 	case "account_permission":
 		return []string{"login", "logout", "reset_password", "force_password_change", "revoke_session", "revoke_sessions", "unlock", "freeze", "unfreeze", "unbind_device", "generate_reset_code", "add_unbind_quota", "kick", "kick_user", "approve", "reject", "create_admin", "reset_admin_password", "disable_admin", "enable_admin", "delete_admin"}
 	case "secrets_tokens":
-		return []string{"regenerate_secrets", "regenerate_shop_key", "get_secrets", "app_key_reencrypt", "reveal", "copy", "mcp_token_create", "mcp_token_reveal", "mcp_token_view", "mcp_token_revoke"}
+		return []string{"regenerate_secrets", "regenerate_shop_key", "get_secrets", "app_key_reencrypt", "reveal", "copy", "mcp_token_create", "mcp_token_reveal", "mcp_token_view", "mcp_token_revoke", "code_sign_key"}
 	case "payment_fulfillment":
 		return []string{"recharge", "deliver", "process", "cancel", "retry", "reconcile_receipt", "resend_notification"}
 	case "system_config":
-		return []string{"config", "export", "data_export", "update_config", "test", "test_email", "test_sms", "update_shop_alias", "update_remark", "publish", "pause", "resume", "send", "clean", "run", "health_check", "health_check_all", "refresh_cert", "delete_deliveries", "replay_delivery", "reconcile_key"}
+		return []string{"config", "export", "data_export", "update_config", "test", "test_email", "test_sms", "update_shop_alias", "update_remark", "publish", "manifest", "pause", "resume", "send", "clean", "run", "health_check", "health_check_all", "refresh_cert", "delete_deliveries", "replay_delivery", "reconcile_key"}
 	default:
 		return nil
 	}
