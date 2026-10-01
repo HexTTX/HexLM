@@ -100,6 +100,7 @@ const (
 	legacyCodeDropMigrationVersion                          int64 = 72
 	riskSignalsMigrationVersion                             int64 = 74
 	orgAdminAccountsMigrationVersion                        int64 = 76
+	cloudVarNotesMigrationVersion                           int64 = 78
 	shopProductMaximumQuantityMigrationVersion              int64 = 32
 )
 
@@ -486,6 +487,7 @@ var migrationStatementSkippers = map[int64]migrationStatementSkipper{
 	legacyCodeDropMigrationVersion:                          skipRecentMigrationStatement,
 	riskSignalsMigrationVersion:                             skipRecentMigrationStatement,
 	orgAdminAccountsMigrationVersion:                        skipRecentMigrationStatement,
+	cloudVarNotesMigrationVersion:                           skipRecentMigrationStatement,
 	productLegacyRestrictionRecoveryMigrationVersion:        skipRecentMigrationStatement,
 	cloudConfigReconciliationRecoveryMigrationVersion:       skipRecentMigrationStatement,
 	40: skipRecentMigrationStatement,
@@ -557,6 +559,7 @@ var recentMigrationStatementSkippers = map[int64]normalizedMigrationStatementSki
 	legacyCodeDropMigrationVersion:                          skipMigration72Statement,
 	riskSignalsMigrationVersion:                             skipMigration74Statement,
 	orgAdminAccountsMigrationVersion:                        skipMigration76Statement,
+	cloudVarNotesMigrationVersion:                           skipColumnPresenceStatement,
 	productLegacyRestrictionRecoveryMigrationVersion:        skipMigration43Statement,
 	cloudConfigReconciliationRecoveryMigrationVersion:       skipMigration42Statement,
 	40: skipMigration40Statement,

@@ -69,6 +69,7 @@ func AdminRoutePermission(method, path string) (string, bool) {
 		{"/api/v1/payment/channels", "payment:view", "payment:update"},
 		{"/api/v1/promotions", models.PermissionPromotionView, models.PermissionPromotionUpdate},
 		{"/api/v1/cloud/functions", "cloud:function:view", "cloud:function:update"},
+		{"/api/v1/cloud/vars", "cloud:var:view", "cloud:var:update"},
 		{"/api/v1/cloud/pushes", "cloud:push:view", "cloud:push:update"},
 		{"/api/v1/cloud/scene-texts", "cloud:push:view", "cloud:push:update"},
 		{"/api/v1/cloud/storage", "cloud:storage:view", "cloud:storage:update"},

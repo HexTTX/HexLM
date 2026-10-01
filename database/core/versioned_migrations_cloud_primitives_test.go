@@ -49,6 +49,31 @@ func TestCloudPrimitivesMigrationReplacesTheOldConfigTables(t *testing.T) {
 	require.True(t, db.Migrator().HasIndex("telemetry_events", "idx_telemetry_events_app_type"))
 }
 
+func cloudVarNotesMigrationFor(t *testing.T, driver string) VersionedMigration {
+	t.Helper()
+	migrations, err := LoadVersionedMigrations(driver)
+	require.NoError(t, err)
+	migration := migrations[77]
+	require.EqualValues(t, cloudVarNotesMigrationVersion, migration.Version)
+	require.Equal(t, "cloud_var_notes", migration.Name)
+	return migration
+}
+
+func TestCloudVarNotesMigrationAddsTheColumnOnce(t *testing.T) {
+	for _, driver := range []string{"sqlite", "mysql", "postgres"} {
+		require.Contains(t, cloudVarNotesMigrationFor(t, driver).SQL, "ALTER TABLE cloud_var_entries ADD COLUMN note", driver)
+	}
+	db := setupVersionedMigrationTestDB(t)
+	require.NoError(t, db.AutoMigrate(&SchemaMigration{}))
+	require.NoError(t, applySQLiteVersionedMigrationForTest(db, cloudPrimitivesMigrationFor(t, "sqlite")))
+	require.NoError(t, applySQLiteVersionedMigrationForTest(db, cloudVarNotesMigrationFor(t, "sqlite")))
+	require.True(t, db.Migrator().HasColumn("cloud_var_entries", "note"))
+
+	again := setupVersionedMigrationTestDB(t)
+	require.NoError(t, again.AutoMigrate(&SchemaMigration{}, &models.CloudVarEntry{}))
+	require.NoError(t, applySQLiteVersionedMigrationForTest(again, cloudVarNotesMigrationFor(t, "sqlite")), "a column AutoMigrate made is skipped")
+}
+
 func TestCloudPrimitivesMigrationIsANoOpAfterAutoMigrate(t *testing.T) {
 	db := setupVersionedMigrationTestDB(t)
 	require.NoError(t, db.AutoMigrate(&SchemaMigration{}, &models.CloudVarEntry{}, &models.LinkHostEntry{}, &models.CredHostEntry{}, &models.TelemetryEvent{}))

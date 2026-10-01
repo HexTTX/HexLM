@@ -142,6 +142,16 @@ func (p Provider) Organization() *OrganizationService {
 	return NewOrganizationService(p.DB())
 }
 
+// CloudPrimitive creates the cloud variable, hosted link and vault service with the provider DB.
+func (p Provider) CloudPrimitive() *CloudPrimitiveService {
+	return NewCloudPrimitiveService(p.DB())
+}
+
+// Telemetry creates the telemetry service with the provider DB.
+func (p Provider) Telemetry() *TelemetryService {
+	return NewTelemetryService(p.DB())
+}
+
 // Risk creates the risk service with the provider DB.
 func (p Provider) Risk() *RiskService {
 	return NewRiskService(p.DB())

@@ -19,9 +19,11 @@ type CloudVarEntry struct {
 	Key       string `gorm:"size:255;not null;uniqueIndex:idx_cloud_var_entries_key,priority:4;column:var_key" json:"key"`
 	Value     string `gorm:"type:text;not null;column:var_value" json:"value"`
 	// RequiredFeat locks a line key behind a feature code; user keys never carry one.
-	RequiredFeat string    `gorm:"size:64;not null;default:'';column:required_feat" json:"required_feat"`
-	CreatedAt    time.Time `gorm:"not null;column:created_at" json:"created_at"`
-	UpdatedAt    time.Time `gorm:"not null;column:updated_at" json:"updated_at"`
+	RequiredFeat string `gorm:"size:64;not null;default:'';column:required_feat" json:"required_feat"`
+	// Note is what the owner wrote down about a line key; terminals never receive it.
+	Note      string    `gorm:"size:255;not null;default:'';column:note" json:"note"`
+	CreatedAt time.Time `gorm:"not null;column:created_at" json:"created_at"`
+	UpdatedAt time.Time `gorm:"not null;column:updated_at" json:"updated_at"`
 }
 
 // TableName returns the table of cloud variables.

@@ -46,6 +46,16 @@ func RegisterAdminRoutes(adminAPI *gin.RouterGroup) {
 		cloudFunctions.DELETE(cloudResourceIDPath, middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.DeleteCloudFunction)
 	}
 
+	// Line cloud variables; user keys are the identities' own and have no console route.
+	cloudVars := adminAPI.Group("/cloud/vars")
+	{
+		cloudVars.GET("", api.GetCloudVars)
+		cloudVars.GET("/user-keys", api.GetCloudVarUserKeys)
+		cloudVars.POST("", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.CreateCloudVar)
+		cloudVars.PUT(cloudResourceIDPath, middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.UpdateCloudVar)
+		cloudVars.DELETE(cloudResourceIDPath, middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.DeleteCloudVar)
+	}
+
 	// In-client messages: the owner's sends and the texts of the scenes the server writes itself.
 	cloudPushes := adminAPI.Group("/cloud/pushes")
 	{
