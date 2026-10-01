@@ -148,10 +148,14 @@ func TestSceneTextsKeepTheirRules(t *testing.T) {
 
 	texts, err := service.SceneTexts("line-1")
 	require.NoError(t, err)
-	require.Len(t, texts, 2)
+	require.Len(t, texts, 3)
 	require.Equal(t, models.PushSceneExpiryAhead, texts[0].Scene)
 	require.False(t, texts[0].Enabled)
 	require.Empty(t, texts[0].Content)
+	// The enforcement notice must be said, so it is on even before the owner writes a word.
+	require.Equal(t, models.PushSceneEnforceNotice, texts[2].Scene)
+	require.True(t, texts[2].Enabled)
+	require.Empty(t, texts[2].Content)
 
 	saved, err := service.SaveSceneText("line-1", models.PushSceneExpiryAhead, true, "将在 {到期时间} 到期，还剩 {剩余天数} 天", identityTestNow)
 	require.NoError(t, err)
@@ -169,8 +173,19 @@ func TestSceneTextsKeepTheirRules(t *testing.T) {
 	require.Equal(t, "{到期时间}", unknown.Placeholder)
 	_, err = service.SaveSceneText("line-1", models.PushSceneFreezeEnding, true, "  ", identityTestNow)
 	require.ErrorIs(t, err, ErrSceneTextEmptyOn)
-	_, err = service.SaveSceneText("line-1", "enforce_notice", false, "处置", identityTestNow)
+	_, err = service.SaveSceneText("line-1", "appeal_result", false, "申诉", identityTestNow)
 	require.ErrorIs(t, err, ErrSceneUnknown)
+
+	// The enforcement notice cannot be turned off; a blank body puts the default back.
+	notice, err := service.SaveSceneText("line-1", models.PushSceneEnforceNotice, false, "到 {到期时间} 前不能免费换机", identityTestNow)
+	require.NoError(t, err)
+	require.True(t, notice.Enabled)
+	_, err = service.SaveSceneText("line-1", models.PushSceneEnforceNotice, true, "{剩余天数}", identityTestNow)
+	require.ErrorAs(t, err, &unknown)
+	notice, err = service.SaveSceneText("line-1", models.PushSceneEnforceNotice, false, " ", identityTestNow)
+	require.NoError(t, err)
+	require.True(t, notice.Enabled)
+	require.Empty(t, notice.Content)
 
 	// A blank body removes the text, which turns the scene off.
 	_, err = service.SaveSceneText("line-1", models.PushSceneExpiryAhead, false, "", identityTestNow)

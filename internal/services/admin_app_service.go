@@ -382,6 +382,7 @@ func deleteAppLinkedRecords(tx *gorm.DB, appID string) error {
 		&models.VerifyCode{},
 		&models.CodeSendLog{},
 		&models.OAuthBinding{},
+		&models.RiskSignal{},
 		&models.EnforcementRecord{},
 		&models.RedeemCode{},
 		&models.Entitlement{},

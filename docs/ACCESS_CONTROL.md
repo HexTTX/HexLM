@@ -20,7 +20,7 @@
 | 操作类型 | 代表路由 | 必要 guard 或追踪 |
 |---|---|---|
 | 应用删除与密钥 | `DELETE /api/v1/apps/:id`、`POST /api/v1/apps/:id/secrets`、`POST /api/v1/apps/:id/regenerate` | 管理员认证、owner 作用域、必要时显式确认，破坏性或密钥操作写入 `OperationLog` |
-| 用户档案 | `/api/v1/license/users/*`、`/api/v1/agent/license/users/*` | 管理员 owner 作用域；新建账号、重置口令、给纯第三方身份设置账密、解绑第三方、人工冻结与解冻、挂失硬件狗、注销和单人导出都写入 `OperationLog`；解绑第三方不许解掉最后一种登录方式（回 409，先设置账密）；注销需在请求体里重复身份 ID。代理只看授权应用上兑换过自己批次卡密的身份，未授权的应用回 403，别人的用户与不存在一样回 404；兑换记录只含自己批次的卡；重置口令与设置账密要会长在代理的 `granted_cfg` 里开 `UserPwdReset`，挂失硬件狗要开 `DogSwap`，解绑第三方要开 `OAuthUnbind`，否则回 403，成功时写入以代理为操作人的 `OperationLog` |
+| 用户档案 | `/api/v1/license/users/*`、`/api/v1/agent/license/users/*` | 管理员 owner 作用域；新建账号、重置口令、给纯第三方身份设置账密、解绑第三方、人工冻结与解冻、解除风控处置、挂失硬件狗、注销和单人导出都写入 `OperationLog`；解除处置只给会长，只解生效中的风控处置与吊销换机码留下的限制（人工冻结仍走解冻，其余回 409）；解绑第三方不许解掉最后一种登录方式（回 409，先设置账密）；注销需在请求体里重复身份 ID。代理只看授权应用上兑换过自己批次卡密的身份，未授权的应用回 403，别人的用户与不存在一样回 404；兑换记录只含自己批次的卡；重置口令与设置账密要会长在代理的 `granted_cfg` 里开 `UserPwdReset`，挂失硬件狗要开 `DogSwap`，解绑第三方要开 `OAuthUnbind`，否则回 403，成功时写入以代理为操作人的 `OperationLog` |
 | 卡密 | `/api/v1/license/cards/*`、`/api/v1/agent/license/cards/*` | 管理员 owner 作用域；后台不显示卡号，卡号只在发试用卡当次的响应里出现；发试用卡受试用卡上限约束（按线算，会长与游商合计）；吊销整批要在请求体里重复订单号；发卡与吊销写入 `OperationLog`。代理只看授权应用上自己的批次（订单记着这个代理），别的批次与不存在一样回 404；代理可以发试用卡、按卡号查自己批次的卡，不能吊销 |
 | 商品、订单、促销 | `/api/v1/market/*`、`/api/v1/promotions/*`、`/api/shop/*` | 写操作需要管理员 owner 作用域；公开商城只读 active 且启用商城的数据；订单状态变化使用 `OrderAuditLog` 或等价服务记录 |
 | 支付渠道 | `/api/v1/payment/channels/*` | 管理员 owner 作用域；证书、配置、删除操作不能暴露其他 owner 的渠道 |

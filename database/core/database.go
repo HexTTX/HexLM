@@ -502,6 +502,7 @@ func databaseSchemaModels() []interface{} {
 		&models.VerifyCode{},
 		&models.CodeSendLog{},
 		&models.OAuthBinding{},
+		&models.RiskSignal{},
 		&models.OutboxTask{},
 		&models.QueueTask{},
 		&models.OperationLog{},

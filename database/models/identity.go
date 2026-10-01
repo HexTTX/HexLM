@@ -149,7 +149,8 @@ const (
 )
 
 // EnforcementRecord is one enforcement taken against an identity. AppID duplicates the
-// identity's line so the storage layer can filter by line without a join.
+// identity's line so the storage layer can filter by line without a join. Status and ExpiresAt
+// are indexed together for the step-down job, which scans for running records that ran out.
 type EnforcementRecord struct {
 	RecordID       string     `gorm:"primaryKey;size:36;column:record_id" json:"record_id"`
 	EndUserID      *string    `gorm:"size:36;index:idx_enforcement_records_app_user_status,priority:2;column:end_user_id" json:"end_user_id,omitempty"`
@@ -157,8 +158,8 @@ type EnforcementRecord struct {
 	Action         string     `gorm:"size:32;not null;column:action" json:"action"`
 	TriggeredByTag string     `gorm:"size:32;not null;column:triggered_by_tag" json:"triggered_by_tag"`
 	OccurredAt     time.Time  `gorm:"not null;column:occurred_at" json:"occurred_at"`
-	ExpiresAt      *time.Time `gorm:"column:expires_at" json:"expires_at,omitempty"`
-	Status         string     `gorm:"size:16;not null;index:idx_enforcement_records_app_user_status,priority:3;column:status" json:"status"`
+	ExpiresAt      *time.Time `gorm:"index:idx_enforcement_records_status_expires,priority:2;column:expires_at" json:"expires_at,omitempty"`
+	Status         string     `gorm:"size:16;not null;index:idx_enforcement_records_app_user_status,priority:3;index:idx_enforcement_records_status_expires,priority:1;column:status" json:"status"`
 	ReleasedAt     *time.Time `gorm:"column:released_at" json:"released_at,omitempty"`
 }
 

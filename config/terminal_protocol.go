@@ -43,6 +43,18 @@ type RiskConfig struct {
 	// in a minute before it is dropped for a while; addresses shared by many clients need the
 	// headroom.
 	SrcGateFactor int `yaml:"src_gate_factor"`
+	// ThrottleFactor multiplies a session's rate and burst while a Throttle enforcement runs.
+	// Outside (0, 1] it uses the default; at least one request a minute always stays.
+	ThrottleFactor float64 `yaml:"throttle_factor"`
+	// NotifyHours, ThrottleHours, RestrictHours and DropHours are how long each enforcement runs
+	// before it steps down or ends. 0 or less uses the default.
+	NotifyHours   int `yaml:"notify_hours"`
+	ThrottleHours int `yaml:"throttle_hours"`
+	RestrictHours int `yaml:"restrict_hours"`
+	DropHours     int `yaml:"drop_hours"`
+	// SignalRetentionDays is how long risk signals are kept. 0 or less uses the default; anything
+	// shorter than the seven-day prior-offence window stops the server from starting.
+	SignalRetentionDays int `yaml:"signal_retention_days"`
 }
 
 // Terminal pipeline defaults and bounds. A configured value outside its bounds uses the default.
@@ -65,6 +77,16 @@ const (
 	DefaultRiskAnomalyStreak         = 5
 	DefaultRiskSrcGateFactor         = 4
 	maxRiskThreshold                 = 1000
+	DefaultRiskThrottleFactor        = 0.5
+	DefaultRiskNotifyHours           = 24
+	DefaultRiskThrottleHours         = 6
+	DefaultRiskRestrictHours         = 24
+	DefaultRiskDropHours             = 6
+	maxRiskEnforceHours              = 30 * 24
+	DefaultRiskSignalRetentionDays   = 90
+	// MinRiskSignalRetentionDays is the prior-offence window: a repeat within it escalates.
+	MinRiskSignalRetentionDays = 7
+	maxRiskSignalRetentionDays = 3650
 )
 
 func boundedInt(configured, fallback, lowest, highest int) int {
@@ -151,14 +173,61 @@ func GetRiskSrcGateFactor() int {
 	return boundedInt(ConfigData.Risk.SrcGateFactor, DefaultRiskSrcGateFactor, 1, maxRiskThreshold)
 }
 
-// CheckTerminalProtocol refuses a global session rate above the per-line cap and a replay entry
-// that outlives the time window by less than the window itself. A frame is accepted anywhere in
-// a span of two windows around its timestamp, so an entry shorter than two windows lets a late
-// replay through; that is a warning.
+func risk() RiskConfig {
+	if ConfigData == nil {
+		return RiskConfig{}
+	}
+	return ConfigData.Risk
+}
+
+// GetRiskThrottleFactor returns what a Throttle enforcement multiplies a session's rate by.
+func GetRiskThrottleFactor() float64 {
+	if factor := risk().ThrottleFactor; factor > 0 && factor <= 1 {
+		return factor
+	}
+	return DefaultRiskThrottleFactor
+}
+
+// GetRiskEnforceTTL returns how long an enforcement with the given action runs before it steps
+// down or ends; zero for actions that never run out on their own.
+func GetRiskEnforceTTL(action string) time.Duration {
+	c := risk()
+	var configured, fallback int
+	switch action {
+	case "notify":
+		configured, fallback = c.NotifyHours, DefaultRiskNotifyHours
+	case "throttle":
+		configured, fallback = c.ThrottleHours, DefaultRiskThrottleHours
+	case "restrict_device":
+		configured, fallback = c.RestrictHours, DefaultRiskRestrictHours
+	case "drop":
+		configured, fallback = c.DropHours, DefaultRiskDropHours
+	default:
+		return 0
+	}
+	return time.Duration(boundedInt(configured, fallback, 1, maxRiskEnforceHours)) * time.Hour
+}
+
+// GetRiskSignalRetention returns how long risk signals are kept.
+func GetRiskSignalRetention() time.Duration {
+	days := risk().SignalRetentionDays
+	if days <= 0 || days > maxRiskSignalRetentionDays {
+		days = DefaultRiskSignalRetentionDays
+	}
+	return time.Duration(days) * 24 * time.Hour
+}
+
+// CheckTerminalProtocol refuses a global session rate above the per-line cap, a replay entry
+// that outlives the time window by less than the window itself, and risk signals kept for less
+// than the prior-offence window. A frame is accepted anywhere in a span of two windows around its
+// timestamp, so an entry shorter than two windows lets a late replay through; that is a warning.
 func CheckTerminalProtocol() (warning string, err error) {
 	perMinute, _ := GetTerminalSessionRate()
 	if highest := GetTerminalSessionRateMax(); perMinute > highest {
 		return "", fmt.Errorf("terminal_protocol.session_per_minute (%d) must not exceed session_per_minute_max (%d)", perMinute, highest)
+	}
+	if days := risk().SignalRetentionDays; days > 0 && days < MinRiskSignalRetentionDays {
+		return "", fmt.Errorf("risk.signal_retention_days (%d) must not be shorter than the %d-day prior-offence window", days, MinRiskSignalRetentionDays)
 	}
 	window, dedupe := GetTerminalTimeWindow(), GetTerminalDedupeTTL()
 	switch {

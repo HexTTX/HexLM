@@ -32,6 +32,10 @@ type Session struct {
 	// idle terminal comes to fetch them. It is only a hint: the queue in storage decides.
 	Hint bool
 
+	// Throttled is set while the identity runs under a Throttle enforcement; the pipeline then
+	// discounts the session's daily rate. Enforcement changes flip it on live sessions.
+	Throttled bool
+
 	CreatedAt  time.Time
 	LastSeenAt time.Time
 	// ExpiresAt is pushed forward by heartbeats, never past HardExpiresAt.
@@ -110,6 +114,9 @@ type Store interface {
 	// SetHint sets the message hint of every session of the identity on the line and returns how
 	// many sessions it set.
 	SetHint(appID, endUserID string, on bool) int
+	// SetThrottled sets the throttle flag of every session of the identity on the line and returns
+	// how many sessions it set.
+	SetThrottled(appID, endUserID string, on bool) int
 	// Sweep drops expired sessions and end records.
 	Sweep(now time.Time) int
 }

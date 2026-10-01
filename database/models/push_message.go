@@ -13,6 +13,9 @@ const (
 const (
 	PushSceneExpiryAhead  = "expiry_ahead"
 	PushSceneFreezeEnding = "freeze_ending"
+	// PushSceneEnforceNotice tells an identity it is under an enforcement; mandatory, and it rides
+	// along until the enforcement ends.
+	PushSceneEnforceNotice = "enforce_notice"
 )
 
 // PushMessage is one in-client message waiting under one identity. It rides along on the next
@@ -34,7 +37,8 @@ type PushMessage struct {
 	// Scene is why the server wrote the message; empty for one an owner sent.
 	Scene string `gorm:"size:32;not null;default:'';uniqueIndex:idx_push_messages_scene,priority:2;column:scene" json:"scene"`
 	// SceneKey is the moment the scene is about: the expiry for an expiry reminder, the end of the
-	// freeze for a freeze reminder. With the identity and the scene it is unique, so one cause
+	// freeze for a freeze reminder, the moment the enforcement took effect for an enforcement
+	// notice. With the identity and the scene it is unique, so one cause
 	// yields one message even across a restart; empty for manual messages, which never collide.
 	SceneKey *time.Time `gorm:"uniqueIndex:idx_push_messages_scene,priority:3;column:scene_key" json:"scene_key,omitempty"`
 	// RecordID names the enforcement a notice is about; only enforcement notices carry it.

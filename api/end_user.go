@@ -417,6 +417,34 @@ func ReleaseEndUser(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"message": "已解冻"})
 }
 
+// ReleaseEndUserEnforcement ends one running risk enforcement, or the restriction a revoked rebind
+// card left, from the identity's enforcement list. Device chains already taken back stay revoked;
+// a manual hold is released by ReleaseEndUser instead.
+func ReleaseEndUserEnforcement(c *gin.Context) {
+	appID, endUserID, ok := ownedEndUser(c)
+	if !ok {
+		return
+	}
+	record, err := serviceProvider().Risk().WithContext(c.Request.Context()).
+		ReleaseRecord(appID, endUserID, c.Param("record_id"), time.Now())
+	switch {
+	case errors.Is(err, services.ErrEnforcementNotFound):
+		c.JSON(http.StatusNotFound, gin.H{"error": "处置记录不存在"})
+		return
+	case errors.Is(err, services.ErrEnforcementNotReleasable):
+		c.JSON(http.StatusConflict, gin.H{"error": "这条处置已经结束，或不能在这里解除"})
+		return
+	case err != nil:
+		writeEndUserLoadError(c, err)
+		return
+	}
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		AppID: appID, Module: endUserAuditModule, Action: "release_enforcement", TargetID: endUserID,
+		Detail: "解除处置 " + record.RecordID,
+	})
+	c.JSON(http.StatusOK, record)
+}
+
 // ReportEndUserLostDog clears the dog of a hardkey identity and ends its sessions.
 func ReportEndUserLostDog(c *gin.Context) {
 	appID, endUserID, ok := ownedEndUser(c)

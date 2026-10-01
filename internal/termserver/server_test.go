@@ -70,15 +70,36 @@ func (l *fakeLimiter) Allow(_ context.Context, key string, perMinute, burst int)
 	return l.used[key] <= burst, nil
 }
 
-// echo answers a daily request with its plaintext behind a prefix, or with CoinNotEnough when
-// asked to fail.
+// echo answers a daily request with its plaintext behind a prefix, with CoinNotEnough when asked
+// to fail, and with FrameMalformed when the plaintext is garbage.
 type echo struct{}
 
 func (echo) Dispatch(_ context.Context, req *termserver.DailyRequest) termserver.Outcome {
-	if string(req.Plaintext) == "fail" {
+	switch string(req.Plaintext) {
+	case "fail":
 		return termserver.Outcome{Status: termv1.Status_STATUS_COIN_NOT_ENOUGH}
+	case "garbage":
+		return termserver.Outcome{Status: termv1.Status_STATUS_FRAME_MALFORMED}
 	}
 	return termserver.Outcome{Result: append([]byte("echo:"), req.Plaintext...)}
+}
+
+// riskRecorder keeps the sessions the pipeline judged to have completed a fail streak.
+type riskRecorder struct {
+	mu       sync.Mutex
+	sessions []string
+}
+
+func (r *riskRecorder) FailStreak(_ context.Context, session termsession.Session, _ time.Time) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.sessions = append(r.sessions, session.SessionID)
+}
+
+func (r *riskRecorder) judged() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]string(nil), r.sessions...)
 }
 
 type bootFunc func(context.Context, *termserver.BootRequest) termserver.Outcome
@@ -416,6 +437,81 @@ func TestSessionRateFollowsTheLineWithinThePlatformCap(t *testing.T) {
 
 	// Heartbeats keep the session alive and never draw on the bucket.
 	require.Zero(t, h.heartbeat(own).Status)
+}
+
+func TestThrottledSessionsDrawOnADiscountedBucket(t *testing.T) {
+	h := newHarness(t, nil)
+	h.limits.ThrottleFactor = 0.5
+	throttled := h.open("slow", func(s *termsession.Session) { s.RateLimit, s.Throttled = 5, true })
+	for range 2 {
+		require.Zero(t, h.daily(throttled, "x", false).Status)
+	}
+	req, err := throttled.Daily(h.now, []byte("x"), false)
+	require.NoError(t, err)
+	requireReject(t, h, req, termv1.Status_STATUS_RATE_LIMITED)
+	require.Equal(t, 2, h.limiter.rates["term:session:slow"], "five a minute halved, rounded down")
+
+	// A session that is already live takes the discount on its next request.
+	live := h.open("live", nil)
+	require.Zero(t, h.daily(live, "x", false).Status)
+	require.Equal(t, 60, h.limiter.rates["term:session:live"])
+	h.store.SetThrottled("line-a", "user-live", true)
+	require.Zero(t, h.daily(live, "x", false).Status)
+	require.Equal(t, 30, h.limiter.rates["term:session:live"])
+
+	// At least one request a minute stays.
+	trickle := h.open("trickle", func(s *termsession.Session) { s.RateLimit, s.Throttled = 1, true })
+	require.Zero(t, h.daily(trickle, "x", false).Status)
+	require.Equal(t, 1, h.limiter.rates["term:session:trickle"])
+}
+
+func TestAFailStreakOfOneSessionReachesTheRiskEngine(t *testing.T) {
+	risk := &riskRecorder{}
+	h := newHarness(t, func(opts *termserver.Options) { opts.Risk = risk })
+	h.limits.AnomalyStreak, h.limits.SrcGateThreshold = 3, 100
+	client := h.open("s1", nil)
+	forged, err := termclient.NewSession("s1", bytes.Repeat([]byte{7}, 32), bytes.Repeat([]byte{8}, 32))
+	require.NoError(t, err)
+	forge := func() {
+		t.Helper()
+		req, err := forged.Daily(h.now, []byte("x"), false)
+		require.NoError(t, err)
+		requireReject(t, h, req, termv1.Status_STATUS_VERIFY_FAILED)
+	}
+
+	// Two failures, then a heartbeat that goes through: the streak starts over.
+	forge()
+	forge()
+	require.Zero(t, h.heartbeat(client).Status)
+	forge()
+	forge()
+	require.Empty(t, risk.judged())
+
+	// A business rejection is a request that went through as well.
+	require.Equal(t, termv1.Status_STATUS_COIN_NOT_ENOUGH, h.daily(client, "fail", false).Status)
+	forge()
+	forge()
+	require.Empty(t, risk.judged())
+	forge()
+	require.Equal(t, []string{"s1"}, risk.judged(), "three in a row complete the streak")
+
+	// Garbage inside an authentic frame counts the same, and a judged streak starts over.
+	for range 2 {
+		require.Equal(t, termv1.Status_STATUS_FRAME_MALFORMED, h.daily(client, "garbage", false).Status)
+	}
+	require.Len(t, risk.judged(), 1)
+	forge()
+	require.Equal(t, []string{"s1", "s1"}, risk.judged())
+
+	// Frames that carry no session the store knows count against no one.
+	stranger, err := termclient.NewSession("nobody", bytes.Repeat([]byte{7}, 32), bytes.Repeat([]byte{8}, 32))
+	require.NoError(t, err)
+	for range 3 {
+		req, err := stranger.Daily(h.now, []byte("x"), false)
+		require.NoError(t, err)
+		requireReject(t, h, req, termv1.Status_STATUS_SESSION_EXPIRED)
+	}
+	require.Len(t, risk.judged(), 2)
 }
 
 func TestDailyRequestsWaitWhenTheReplayCacheIsDown(t *testing.T) {

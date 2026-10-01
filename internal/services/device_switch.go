@@ -40,6 +40,9 @@ type SwitchRequest struct {
 	Card *models.RedeemCode
 	// FreeBonus is what the edition in effect adds to the line's free switches per period.
 	FreeBonus int
+	// Restricted is set while a RestrictDevice enforcement runs on the identity: free switches are
+	// closed, paid ones stay open.
+	Restricted bool
 }
 
 // FreeSwitches is where an identity stands with its free switches at a moment.
@@ -117,7 +120,8 @@ func FreeSwitchesAt(app *models.App, entitlement *models.Entitlement, bonus int,
 // switchDevice frees the slot of the identity's oldest live chain for a new device, paying the
 // way the line allows, inside the transaction that opens the new chain. It returns the charge and
 // the revoked chain, or ErrDeviceQuotaFull when no way is open: the rules follow the line's
-// strategy and overflow setting, and an evicting line only ever uses free switches.
+// strategy and overflow setting, an evicting line only ever uses free switches, and a restricted
+// identity uses none.
 func switchDevice(tx *gorm.DB, input OpenChainInput, newChainID string) (SwitchCharge, string, error) {
 	app, request, now := input.App, input.Switch, input.Now
 	evict := app.DeviceOverflow == DeviceOverflowEvict
@@ -131,7 +135,7 @@ func switchDevice(tx *gorm.DB, input OpenChainInput, newChainID string) (SwitchC
 	free := FreeSwitchesAt(app, &entitlement, request.FreeBonus, now)
 	var charge SwitchCharge
 	switch {
-	case app.RebindStrategy != RebindStrategyPaid && free.Left() > 0 && free.NextAt.IsZero():
+	case !request.Restricted && app.RebindStrategy != RebindStrategyPaid && free.Left() > 0 && free.NextAt.IsZero():
 		charge = SwitchFree
 		if _, err := mutateEntitlement(tx, app.AppID, input.EndUserID, now, func(next *models.Entitlement) error {
 			start := free.PeriodStart

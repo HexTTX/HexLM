@@ -355,10 +355,12 @@ func (s *RedeemCodeService) OpenCardIdentity(card *models.RedeemCode, code strin
 	return identity, nil
 }
 
-// RevokeResult counts what a revocation touched.
+// RevokeResult counts what a revocation touched. Restricted counts the identities whose free
+// device switches were stopped because a rebind card they had used was revoked.
 type RevokeResult struct {
-	Revoked   int `json:"revoked"`
-	Reclaimed int `json:"reclaimed"`
+	Revoked    int `json:"revoked"`
+	Reclaimed  int `json:"reclaimed"`
+	Restricted int `json:"restricted"`
 }
 
 // RevokeByCode revokes one card by its number.
@@ -400,13 +402,15 @@ func (s *RedeemCodeService) RevokeBatch(appID, purchaseID string, now time.Time)
 
 // revoke marks the cards revoked and takes back what the redeemed ones granted, all or nothing.
 // The grant is only looked up when a redeemed card needs it, so unredeemed cards of a purchase
-// whose grant cannot be resolved can still be revoked.
+// whose grant cannot be resolved can still be revoked. A used rebind card has nothing to take
+// back, since the switch already happened; its user loses free switches instead.
 func (s *RedeemCodeService) revoke(appID, purchaseID string, ids []string, now time.Time) (*RevokeResult, error) {
 	result := &RevokeResult{}
 	if len(ids) == 0 {
 		return result, nil
 	}
 	var grant *Grant
+	rebind := false
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		for _, id := range ids {
 			var card models.RedeemCode
@@ -425,12 +429,26 @@ func (s *RedeemCodeService) revoke(appID, purchaseID string, ids []string, now t
 			if card.RedeemedByEndUserID == nil {
 				continue
 			}
-			if grant == nil {
+			if grant == nil && !rebind {
 				resolved, err := s.resolver.GrantFor(s.ctx, purchaseID)
+				switch {
+				case errors.Is(err, ErrItemCodeNotRedeemable):
+					rebind = true
+				case err != nil:
+					return err
+				default:
+					grant = &resolved
+				}
+			}
+			if rebind {
+				restricted, err := restrictForCardRevokeTx(tx, appID, *card.RedeemedByEndUserID, now)
 				if err != nil {
 					return err
 				}
-				grant = &resolved
+				if restricted {
+					result.Restricted++
+				}
+				continue
 			}
 			if _, err := reclaimGrantInTx(tx, appID, *card.RedeemedByEndUserID, *grant, now); err != nil {
 				if errors.Is(err, ErrEntitlementNotFound) {

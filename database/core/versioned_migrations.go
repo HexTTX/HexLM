@@ -98,6 +98,7 @@ const (
 	dogSerialMigrationVersion                               int64 = 68
 	pushMessagesMigrationVersion                            int64 = 69
 	legacyCodeDropMigrationVersion                          int64 = 72
+	riskSignalsMigrationVersion                             int64 = 74
 	shopProductMaximumQuantityMigrationVersion              int64 = 32
 )
 
@@ -482,6 +483,7 @@ var migrationStatementSkippers = map[int64]migrationStatementSkipper{
 	dogSerialMigrationVersion:                               skipRecentMigrationStatement,
 	pushMessagesMigrationVersion:                            skipRecentMigrationStatement,
 	legacyCodeDropMigrationVersion:                          skipRecentMigrationStatement,
+	riskSignalsMigrationVersion:                             skipRecentMigrationStatement,
 	productLegacyRestrictionRecoveryMigrationVersion:        skipRecentMigrationStatement,
 	cloudConfigReconciliationRecoveryMigrationVersion:       skipRecentMigrationStatement,
 	40: skipRecentMigrationStatement,
@@ -551,6 +553,7 @@ var recentMigrationStatementSkippers = map[int64]normalizedMigrationStatementSki
 	dogSerialMigrationVersion:                               skipMigration68Statement,
 	pushMessagesMigrationVersion:                            skipMigration69Statement,
 	legacyCodeDropMigrationVersion:                          skipMigration72Statement,
+	riskSignalsMigrationVersion:                             skipMigration74Statement,
 	productLegacyRestrictionRecoveryMigrationVersion:        skipMigration43Statement,
 	cloudConfigReconciliationRecoveryMigrationVersion:       skipMigration42Statement,
 	40: skipMigration40Statement,
@@ -783,6 +786,16 @@ func skipMigration69Statement(db *gorm.DB, normalized string) bool {
 // schema holds no rows to clear. The table drops use IF EXISTS themselves.
 func skipMigration72Statement(db *gorm.DB, normalized string) bool {
 	return strings.HasPrefix(normalized, "delete from system_configs") && !db.Migrator().HasTable("system_configs")
+}
+
+// skipMigration74Statement skips the enforcement index where AutoMigrate already made it; MySQL
+// cannot say IF NOT EXISTS for an index. The signal table uses IF NOT EXISTS itself.
+func skipMigration74Statement(db *gorm.DB, normalized string) bool {
+	const index = "idx_enforcement_records_status_expires"
+	if strings.Contains(normalized, index) {
+		return !db.Migrator().HasTable("enforcement_records") || db.Migrator().HasIndex("enforcement_records", index)
+	}
+	return false
 }
 
 func skipMigration42Statement(db *gorm.DB, normalized string) bool {

@@ -38,7 +38,7 @@ func setupEndUserAPITest(t *testing.T) *gorm.DB {
 		&models.App{}, &models.EndUser{}, &models.Credential{}, &models.OAuthBinding{}, &models.Entitlement{}, &models.EnforcementRecord{},
 		&models.RedeemCode{}, &models.CoinSpend{}, &models.TimeSpend{}, &models.Order{}, &models.Session{}, &models.LoginLog{}, &models.OperationLog{},
 		&models.Device{}, &models.ReissueCredential{}, &models.EditionBase{}, &models.Edition{},
-		&models.PushMessage{}, &models.PushSend{},
+		&models.PushMessage{}, &models.PushSend{}, &models.RiskSignal{}, &models.ReachSceneText{},
 	))
 	core.DB = db
 	t.Cleanup(func() {
@@ -138,6 +138,32 @@ func TestEndUserAPIHoldsReleasesAndResetsPasswords(t *testing.T) {
 	var actions []string
 	require.NoError(t, db.Model(&models.OperationLog{}).Where("target_id = ?", id).Order("created_at").Pluck("action", &actions).Error)
 	require.Subset(t, actions, []string{"create", "hold", "release", "reset_password"})
+}
+
+func TestEndUserAPIReleasesRiskEnforcementsButNotHolds(t *testing.T) {
+	db := setupEndUserAPITest(t)
+	id := createEndUserThroughAPI(t, map[string]any{"app_id": "end-user-line", "user_name": "hank", "password": "Correct-Horse-9"})
+	restriction, err := services.NewRiskService(db).ApplyFailStreak("end-user-line", id, time.Now())
+	require.NoError(t, err)
+	held := decodeJSONBody(t, callEndUserAPI(t, HoldEndUser, http.MethodPost, "/hold", id, endUserTestOwner, nil))
+	release := func(owner, recordID string) *httptest.ResponseRecorder {
+		return invokeJSONHandler(t, ReleaseEndUserEnforcement, http.MethodPost, "/release", nil, func(c *gin.Context, _ *http.Request) {
+			c.Set("user_id", owner)
+			c.Params = gin.Params{{Key: "id", Value: id}, {Key: "record_id", Value: recordID}}
+		})
+	}
+
+	require.Equal(t, http.StatusForbidden, release("someone-else", restriction.RecordID).Code)
+	require.Equal(t, http.StatusNotFound, release(endUserTestOwner, "missing").Code)
+	require.Equal(t, http.StatusConflict, release(endUserTestOwner, held["record_id"].(string)).Code, "a hold is thawed, not released here")
+	response := release(endUserTestOwner, restriction.RecordID)
+	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+	require.Equal(t, models.EnforceStatusReleased, decodeJSONBody(t, response)["status"])
+	require.Equal(t, http.StatusConflict, release(endUserTestOwner, restriction.RecordID).Code)
+
+	var audit models.OperationLog
+	require.NoError(t, db.Where("action = ? AND target_id = ?", "release_enforcement", id).First(&audit).Error)
+	require.Contains(t, audit.Detail, restriction.RecordID)
 }
 
 func TestEndUserAPIReportsLostDogsOnlyForHardkeys(t *testing.T) {

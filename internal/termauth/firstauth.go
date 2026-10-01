@@ -428,6 +428,8 @@ func (a *attempt) issue(identity *services.Identity, deviceID string) termserver
 			kit.Logger.Warn("terminal reported an unexpected certificate",
 				zap.String("app_id", a.app.AppID), zap.String("end_user_id", endUserID), zap.String("pin_policy", a.app.PinPolicy))
 		}
+		// Kept whatever the policy says: a permitted report is evidence all the same.
+		services.NewRiskService(a.f.opts.DB).WithContext(a.ctx).RecordPinMismatch(a.app.AppID, endUserID, pin, a.now)
 		if a.app.PinPolicy != "permit" {
 			return a.fail(reject(termv1.Status_STATUS_CERT_PIN_REFUSED), "pin_refused")
 		}
@@ -450,7 +452,7 @@ func (a *attempt) issue(identity *services.Identity, deviceID string) termserver
 	if identity.Credential.OrganizationID == nil && identity.EndUser.Mode != models.EndUserModeHardKey {
 		quota = a.app.DeviceQuota + rights.DeviceBonus
 	}
-	switching, outcome := a.switchRequest(quota, rights)
+	switching, outcome := a.switchRequest(endUserID, quota, rights)
 	if outcome != nil {
 		return *outcome
 	}
@@ -483,6 +485,7 @@ func (a *attempt) issue(identity *services.Identity, deviceID string) termserver
 		return abandon("first authentication could not make session keys", err)
 	}
 	session.Hint = pendingHint(a.ctx, a.f.opts.DB, a.app.AppID, identity.EndUser.EndUserID)
+	session.Throttled = throttled(a.ctx, a.f.opts.DB, a.app.AppID, identity.EndUser.EndUserID, a.now)
 	if _, err := a.f.store().Create(session, sessionQuota(a.app, rights), a.now); err != nil {
 		return abandon("first authentication could not store the session", err)
 	}
@@ -500,13 +503,19 @@ func (a *attempt) issue(identity *services.Identity, deviceID string) termserver
 }
 
 // switchRequest says how this sign-in may take the slot of the oldest device if the quota is
-// full: the user's confirmation, a rebind card handed in, and the edition's extra free switches.
-// A card that cannot be spent counts as none, without saying so, so codes cannot be probed.
-func (a *attempt) switchRequest(quota int, rights *services.TerminalRights) (*services.SwitchRequest, *termserver.Outcome) {
+// full: the user's confirmation, a rebind card handed in, the edition's extra free switches, and
+// whether a restriction closes the free ones. A card that cannot be spent counts as none, without
+// saying so, so codes cannot be probed.
+func (a *attempt) switchRequest(endUserID string, quota int, rights *services.TerminalRights) (*services.SwitchRequest, *termserver.Outcome) {
 	if quota <= 0 {
 		return nil, nil
 	}
-	request := &services.SwitchRequest{Confirmed: a.plain.GetRebindConfirm(), FreeBonus: rights.RebindBonus}
+	restricted, err := services.NewRiskService(a.f.opts.DB).WithContext(a.ctx).RestrictsFreeSwitch(a.app.AppID, endUserID, a.now)
+	if err != nil {
+		failed := internalError("first authentication could not read the device restriction", err)
+		return nil, &failed
+	}
+	request := &services.SwitchRequest{Confirmed: a.plain.GetRebindConfirm(), FreeBonus: rights.RebindBonus, Restricted: restricted}
 	if code := strings.TrimSpace(a.plain.GetRebindCode()); code != "" {
 		card, err := services.FindRebindCard(a.ctx, a.f.opts.DB, a.app.AppID, code, a.now)
 		switch {

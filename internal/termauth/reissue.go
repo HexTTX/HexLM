@@ -145,6 +145,7 @@ func (r reissue) Boot(ctx context.Context, req *termserver.BootRequest) termserv
 		return internalError("session rebuild could not make session keys", err)
 	}
 	session.Hint = pendingHint(ctx, r.opts.DB, app.AppID, chain.EndUserID)
+	session.Throttled = throttled(ctx, r.opts.DB, app.AppID, chain.EndUserID, req.Now)
 	// Creating the session replaces the one this chain had.
 	if _, err := r.store().Create(session, sessionQuota(app, rights), req.Now); err != nil {
 		return internalError("session rebuild could not store the session", err)

@@ -60,6 +60,17 @@ func pendingHint(ctx context.Context, db *gorm.DB, appID, endUserID string) bool
 	return pending
 }
 
+// throttled reports whether a Throttle enforcement runs on the identity, for the flag a new session
+// starts with. A failed read starts it off: the session then keeps its full rate, as it would
+// have before the throttle, and the next enforcement change sets the flag again.
+func throttled(ctx context.Context, db *gorm.DB, appID, endUserID string, now time.Time) bool {
+	on, err := services.NewRiskService(db).WithContext(ctx).Throttled(appID, endUserID, now)
+	if err != nil && kit.Logger != nil {
+		kit.Logger.Warn("new session could not read the throttle", zap.Error(err))
+	}
+	return on
+}
+
 // sessionQuota is how many sessions the identity may hold at once, or 0 for no cap.
 func sessionQuota(app *models.App, rights *services.TerminalRights) int {
 	if app.SessionQuota == nil {

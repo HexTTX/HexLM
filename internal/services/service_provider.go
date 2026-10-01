@@ -137,6 +137,11 @@ func (p Provider) Enforcement() *EnforcementService {
 	return NewEnforcementService(p.DB())
 }
 
+// Risk creates the risk service with the provider DB.
+func (p Provider) Risk() *RiskService {
+	return NewRiskService(p.DB())
+}
+
 // AdminAgent creates an admin agent service with the provider DB.
 func (p Provider) AdminAgent() *AdminAgentService {
 	return NewAdminAgentService(p.DB())

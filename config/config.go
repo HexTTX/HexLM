@@ -928,7 +928,12 @@ func DefaultConfig() *Config {
 			MissFloorMS:             DefaultMissFloorMS,
 			AuthWindowSeconds:       DefaultAuthWindowSeconds,
 		},
-		Risk: RiskConfig{AnomalyStreak: DefaultRiskAnomalyStreak, SrcGateFactor: DefaultRiskSrcGateFactor},
+		Risk: RiskConfig{
+			AnomalyStreak: DefaultRiskAnomalyStreak, SrcGateFactor: DefaultRiskSrcGateFactor, ThrottleFactor: DefaultRiskThrottleFactor,
+			NotifyHours: DefaultRiskNotifyHours, ThrottleHours: DefaultRiskThrottleHours,
+			RestrictHours: DefaultRiskRestrictHours, DropHours: DefaultRiskDropHours,
+			SignalRetentionDays: DefaultRiskSignalRetentionDays,
+		},
 		Reach: ReachConfig{
 			PromoPerDay: DefaultReachPromoPerDay, QuietDays: DefaultReachQuietDays,
 			ExpiryLeadHours: DefaultReachExpiryLeadHours, FreezeLeadHours: DefaultReachFreezeLeadHours,

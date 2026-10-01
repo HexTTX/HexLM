@@ -77,6 +77,51 @@ func TestCheckTerminalProtocol(t *testing.T) {
 	}
 }
 
+func TestRiskEnforcementGettersFallBackOutsideTheirBounds(t *testing.T) {
+	preserveConfigGlobals(t)
+	ConfigData = nil
+	if GetRiskThrottleFactor() != 0.5 || GetRiskSignalRetention() != 90*24*time.Hour {
+		t.Fatal("defaults without a configuration")
+	}
+	for action, want := range map[string]time.Duration{"notify": 24 * time.Hour, "throttle": 6 * time.Hour, "restrict_device": 24 * time.Hour, "drop": 6 * time.Hour, "revoke": 0, "hold": 0} {
+		if got := GetRiskEnforceTTL(action); got != want {
+			t.Fatalf("%s runs %s by default, want %s", action, got, want)
+		}
+	}
+
+	ConfigData = DefaultConfig()
+	ConfigData.Risk = RiskConfig{ThrottleFactor: 0.25, NotifyHours: 2, ThrottleHours: 3, RestrictHours: 4, DropHours: 5, SignalRetentionDays: 30}
+	if GetRiskThrottleFactor() != 0.25 || GetRiskSignalRetention() != 30*24*time.Hour {
+		t.Fatal("configured factor and retention are not used")
+	}
+	if GetRiskEnforceTTL("notify") != 2*time.Hour || GetRiskEnforceTTL("throttle") != 3*time.Hour ||
+		GetRiskEnforceTTL("restrict_device") != 4*time.Hour || GetRiskEnforceTTL("drop") != 5*time.Hour {
+		t.Fatal("configured hours are not used")
+	}
+
+	ConfigData.Risk = RiskConfig{ThrottleFactor: 1.5, RestrictHours: -1, SignalRetentionDays: -3}
+	if GetRiskThrottleFactor() != 0.5 || GetRiskEnforceTTL("restrict_device") != 24*time.Hour || GetRiskSignalRetention() != 90*24*time.Hour {
+		t.Fatal("out-of-bounds values do not fall back")
+	}
+	ConfigData.Risk.ThrottleFactor = 0
+	if GetRiskThrottleFactor() != 0.5 {
+		t.Fatal("a factor of zero would stop the session; it must fall back")
+	}
+}
+
+func TestCheckTerminalProtocolRefusesShortSignalRetention(t *testing.T) {
+	preserveConfigGlobals(t)
+	ConfigData = DefaultConfig()
+	ConfigData.Risk.SignalRetentionDays = 6
+	if _, err := CheckTerminalProtocol(); err == nil || !strings.Contains(err.Error(), "signal_retention_days") {
+		t.Fatalf("signals kept shorter than the prior-offence window must stop the start, got %v", err)
+	}
+	ConfigData.Risk.SignalRetentionDays = 7
+	if _, err := CheckTerminalProtocol(); err != nil {
+		t.Fatalf("seven days is enough, got %v", err)
+	}
+}
+
 func TestOpIDTTLFallsBackOutsideItsBounds(t *testing.T) {
 	preserveConfigGlobals(t)
 	ConfigData = nil

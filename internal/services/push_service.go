@@ -68,8 +68,21 @@ const (
 
 // SceneTextScenes are the scenes an owner can write a text for, with the placeholders each takes.
 var SceneTextScenes = map[string][]string{
-	models.PushSceneExpiryAhead:  {PlaceholderExpiresAt, PlaceholderDaysLeft},
-	models.PushSceneFreezeEnding: {PlaceholderFreezeEnds},
+	models.PushSceneExpiryAhead:   {PlaceholderExpiresAt, PlaceholderDaysLeft},
+	models.PushSceneFreezeEnding:  {PlaceholderFreezeEnds},
+	models.PushSceneEnforceNotice: {PlaceholderExpiresAt},
+}
+
+// sceneTextOrder is the order scene texts are listed in.
+var sceneTextOrder = []string{models.PushSceneExpiryAhead, models.PushSceneFreezeEnding, models.PushSceneEnforceNotice}
+
+// DefaultEnforceNoticeText is said when the owner wrote nothing for the enforcement notice.
+const DefaultEnforceNoticeText = "检测到异常请求，账号暂时不能免费更换新设备，到期后自动恢复。"
+
+// MandatorySceneDefaults are the scenes that must be said: they are always on and fall back to a
+// neutral sentence when the owner wrote none.
+var MandatorySceneDefaults = map[string]string{
+	models.PushSceneEnforceNotice: DefaultEnforceNoticeText,
 }
 
 const (
@@ -249,14 +262,15 @@ func (s *PushService) HasPending(appID, endUserID string) (bool, error) {
 	return count > 0, nil
 }
 
-// Next returns the message due to ride along for the identity, or nil. Mandatory messages come
-// before promotional ones and older before newer. Messages whose moment has passed are withdrawn
-// on the way: a reminder whose cause changed, a manual message past its lifetime, and a
-// promotional one after the identity turned marketing off. The heartbeat hint follows the result.
+// Next returns the message due to ride along for the identity, or nil. Enforcement notices come
+// first, then the other mandatory messages, then promotional ones, older before newer. Messages
+// whose moment has passed are withdrawn on the way: a reminder whose cause changed, a notice whose
+// enforcement ended, a manual message past its lifetime, and a promotional one after the identity
+// turned marketing off. The heartbeat hint follows the result.
 func (s *PushService) Next(appID, endUserID string, now time.Time) (*models.PushMessage, error) {
 	var pending []models.PushMessage
 	err := pendingScope(s.db, appID, endUserID).
-		Order("CASE WHEN priority = '" + models.PushPriorityMandatory + "' THEN 0 ELSE 1 END").
+		Order("CASE WHEN scene = '" + models.PushSceneEnforceNotice + "' THEN 0 WHEN priority = '" + models.PushPriorityMandatory + "' THEN 1 ELSE 2 END").
 		Order("created_at").Order("msg_id").Limit(pushPendingLimit).Find(&pending).Error
 	if err != nil || len(pending) == 0 {
 		if err == nil {
@@ -294,14 +308,35 @@ type lapseInputs struct {
 	promoOptOut bool
 	entitlement *models.Entitlement
 	manualTTL   time.Duration
+	// enforcing holds the IDs of the noticed enforcement records that are still in effect.
+	enforcing map[string]bool
 }
 
 func (s *PushService) lapseFacts(appID, endUserID string, pending []models.PushMessage) (lapseInputs, error) {
 	facts := lapseInputs{manualTTL: config.GetPushManualTTL()}
 	needUser, needRights := false, false
+	var records []string
 	for i := range pending {
 		needUser = needUser || pending[i].Priority == models.PushPriorityPromo
+		if pending[i].Scene == models.PushSceneEnforceNotice {
+			if pending[i].RecordID != nil {
+				records = append(records, *pending[i].RecordID)
+			}
+			continue
+		}
 		needRights = needRights || pending[i].Scene != ""
+	}
+	if len(records) > 0 {
+		var active []string
+		if err := s.db.Model(&models.EnforcementRecord{}).
+			Where("app_id = ? AND end_user_id = ? AND record_id IN ? AND status = ?", appID, endUserID, records, models.EnforceStatusActive).
+			Pluck("record_id", &active).Error; err != nil {
+			return facts, err
+		}
+		facts.enforcing = make(map[string]bool, len(active))
+		for _, id := range active {
+			facts.enforcing[id] = true
+		}
 	}
 	if needUser {
 		endUser, err := getEndUserInTx(s.db, appID, endUserID)
@@ -341,6 +376,8 @@ func (f lapseInputs) lapsed(message *models.PushMessage, now time.Time) bool {
 	case models.PushSceneFreezeEnding:
 		e := f.entitlement
 		return e == nil || !sameMoment(e.FreezeUntil, message.SceneKey) || !message.SceneKey.After(now)
+	case models.PushSceneEnforceNotice:
+		return message.RecordID == nil || !f.enforcing[*message.RecordID]
 	}
 	return false
 }
@@ -348,6 +385,10 @@ func (f lapseInputs) lapsed(message *models.PushMessage, now time.Time) bool {
 // Ack settles the identity's message: it stops riding along, and a send it came from counts one
 // more seen. An ID that is unknown, someone else's, or already settled changes nothing; the
 // acknowledgement only decides whether to carry the message again, it proves nothing more.
+//
+// An enforcement notice is never settled by its acknowledgement. It may only be once the owner
+// can be told through outbound events, and no line subscribes to them yet; until then it rides
+// along for as long as its enforcement runs, so refusing to show it cannot make the notice go away.
 func (s *PushService) Ack(appID, endUserID, msgID string, now time.Time) error {
 	if msgID == "" {
 		return nil
@@ -362,6 +403,9 @@ func (s *PushService) Ack(appID, endUserID, msgID string, now time.Time) error {
 		}
 		if err != nil {
 			return err
+		}
+		if message.Scene == models.PushSceneEnforceNotice {
+			return nil
 		}
 		result := tx.Model(&models.PushMessage{}).Where("msg_id = ? AND acked_at IS NULL", msgID).Update("acked_at", now)
 		if result.Error != nil || result.RowsAffected == 0 {

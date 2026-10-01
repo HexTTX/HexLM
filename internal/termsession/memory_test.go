@@ -200,6 +200,35 @@ func TestSweepDropsExpiredSessionsAndEndRecords(t *testing.T) {
 	}
 }
 
+func TestHintAndThrottleFlagsFollowTheIdentityOnItsLine(t *testing.T) {
+	store := NewMemoryStore()
+	mustCreate(t, store, testSession("s1", "u1", "c1", t0), 0)
+	mustCreate(t, store, testSession("s2", "u1", "c2", t0), 0)
+	other := testSession("s3", "u1", "c3", t0)
+	other.AppID = "line-2"
+	mustCreate(t, store, other, 0)
+
+	if n := store.SetThrottled("line-1", "u1", true); n != 2 {
+		t.Fatalf("throttled %d sessions, want the two on line-1", n)
+	}
+	if n := store.SetHint("line-1", "u1", true); n != 2 {
+		t.Fatalf("hinted %d sessions", n)
+	}
+	for _, id := range []string{"s1", "s2"} {
+		session, err := store.Get(id, t0)
+		if err != nil || !session.Throttled || !session.Hint {
+			t.Fatalf("%s: throttled %v hint %v err %v", id, session.Throttled, session.Hint, err)
+		}
+	}
+	if session, _ := store.Get("s3", t0); session.Throttled || session.Hint {
+		t.Fatal("a session on another line was flagged")
+	}
+	store.SetThrottled("line-1", "u1", false)
+	if session, _ := store.Get("s1", t0); session.Throttled || !session.Hint {
+		t.Fatal("clearing the throttle flag must leave the hint alone")
+	}
+}
+
 func TestSetDefaultRestores(t *testing.T) {
 	first := Default()
 	replacement := NewMemoryStore()

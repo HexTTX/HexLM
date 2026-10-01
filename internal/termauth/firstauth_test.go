@@ -135,6 +135,7 @@ func newHarness(t *testing.T, configure func(*harness)) *harness {
 		&models.EnforcementRecord{}, &models.RedeemCode{}, &models.Order{}, &models.Device{}, &models.ReissueCredential{},
 		&models.BootNonce{}, &models.LoginLog{}, &models.EditionBase{}, &models.Edition{}, &models.CoinSpend{}, &models.TimeSpend{},
 		&models.PushMessage{}, &models.SignupPolicy{}, &models.SenderConfig{}, &models.VerifyCode{}, &models.CodeSendLog{},
+		&models.RiskSignal{},
 	))
 	h := &harness{
 		t: t, db: db, now: time.Now().Truncate(time.Millisecond), store: termsession.NewMemoryStore(),
@@ -489,6 +490,35 @@ func TestHeldIdentitiesAndRefusedPinsGetNoSession(t *testing.T) {
 	result, _ = h.signIn(h.wireVersion(), pinned)
 	require.Equal(t, termv1.Status_STATUS_SUCCESS, result.Status, "permit lines issue and only log")
 	require.Empty(t, h.store.List(termsession.Match{EndUserID: "nobody"}, h.now))
+
+	// Both reports are kept with the pin the client saw, refused or not.
+	var signals []models.RiskSignal
+	require.NoError(t, h.db.Where("end_user_id = ?", alice.EndUser.EndUserID).Find(&signals).Error)
+	require.Len(t, signals, 2)
+	for _, signal := range signals {
+		require.Equal(t, models.SignalPinMismatch, signal.SignalType)
+		require.Equal(t, "sha256/unexpected", *signal.ReportedPin)
+	}
+}
+
+func TestNewSessionsStartThrottledWhileAThrottleRuns(t *testing.T) {
+	h := newHarness(t, nil)
+	alice := h.createAccount("alice")
+	owner, expires := alice.EndUser.EndUserID, h.now.Add(time.Hour)
+	require.NoError(t, h.db.Create(&models.EnforcementRecord{
+		RecordID: "throttle-1", EndUserID: &owner, AppID: lineID, Action: models.EnforceThrottle,
+		TriggeredByTag: models.EnforceTagProtocolAnomaly, OccurredAt: h.now, ExpiresAt: &expires, Status: models.EnforceStatusActive,
+	}).Error)
+	boot := h.mustSignIn(accountIdentity("alice", password, "pc-1"))
+	session, err := h.store.Get(boot.Session.ID, h.now)
+	require.NoError(t, err)
+	require.True(t, session.Throttled)
+
+	h.now = expires.Add(time.Second)
+	boot = h.mustSignIn(accountIdentity("alice", password, "pc-1"))
+	session, err = h.store.Get(boot.Session.ID, h.now)
+	require.NoError(t, err)
+	require.False(t, session.Throttled, "a throttle that ran out is no throttle")
 }
 
 func TestDeviceQuotaCountsChainsAndTheEditionAddsSlots(t *testing.T) {

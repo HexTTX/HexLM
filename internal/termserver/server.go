@@ -96,6 +96,11 @@ type Limits struct {
 	// SrcGateThreshold is how many failures one source may cause in srcGateWindow before it is
 	// dropped for srcGateBlock.
 	SrcGateThreshold int
+	// AnomalyStreak is how many failed frames in a row one session may send before the risk
+	// engine judges a protocol anomaly.
+	AnomalyStreak int
+	// ThrottleFactor multiplies the rate and burst of a throttled session.
+	ThrottleFactor float64
 }
 
 // LimitsFromConfig reads the pipeline parameters from the configuration.
@@ -108,14 +113,24 @@ func LimitsFromConfig() Limits {
 		SessionTTL:          config.GetTerminalSessionTTL(),
 		SessionPerMinuteMax: config.GetTerminalSessionRateMax(),
 		SrcGateThreshold:    config.GetRiskAnomalyStreak() * config.GetRiskSrcGateFactor(),
+		AnomalyStreak:       config.GetRiskAnomalyStreak(),
+		ThrottleFactor:      config.GetRiskThrottleFactor(),
 	}
 	limits.SourcePerMinute, limits.SourceBurst = config.GetTerminalSourceRate()
 	limits.SessionPerMinute, limits.SessionBurst = config.GetTerminalSessionRate()
 	return limits
 }
 
+// RiskSink hears of a session whose failed frames reached the anomaly streak and decides the
+// enforcement. It runs on the path of the frame that completed the streak, before its rejection
+// goes out.
+type RiskSink interface {
+	FailStreak(ctx context.Context, session termsession.Session, now time.Time)
+}
+
 // Options wires a Server. Nil dependencies resolve at each request to the process-wide ones,
-// so a test that swaps the session store or the cache reaches a server built before it.
+// so a test that swaps the session store or the cache reaches a server built before it. A nil
+// Risk counts streaks without judging them.
 type Options struct {
 	Store     termsession.Store
 	Cache     Cache
@@ -125,20 +140,22 @@ type Options struct {
 	Daily     Dispatcher
 	FirstAuth BootHandler
 	Reissue   BootHandler
+	Risk      RiskSink
 }
 
 // Server runs the frame pipeline.
 //
-// Concurrency: Safe for concurrent use; the source gate carries its own lock and everything else
-// is read-only after New.
+// Concurrency: Safe for concurrent use; the source gate and the streak counter carry their own
+// locks and everything else is read-only after New.
 type Server struct {
-	opts Options
-	gate *srcGate
+	opts    Options
+	gate    *srcGate
+	streaks *failStreaks
 }
 
 // New builds a Server.
 func New(opts Options) *Server {
-	return &Server{opts: opts, gate: newSrcGate()}
+	return &Server{opts: opts, gate: newSrcGate(), streaks: newFailStreaks()}
 }
 
 func (s *Server) now() time.Time {
@@ -288,6 +305,14 @@ func (s *Server) malformed(x *exchange) []byte {
 func (s *Server) unverified(x *exchange) []byte {
 	s.gate.fail(x.source, x.now, x.limits.SrcGateThreshold)
 	return x.reject(termv1.Status_STATUS_VERIFY_FAILED, nil)
+}
+
+// sessionFailed counts a failed frame that carried a session against that session's streak, and
+// hands the session to the risk engine when the streak is complete.
+func (s *Server) sessionFailed(x *exchange, session termsession.Session) {
+	if s.streaks.fail(session.SessionID, x.now, x.limits.AnomalyStreak) && s.opts.Risk != nil {
+		s.opts.Risk.FailStreak(x.ctx, session, x.now)
+	}
 }
 
 func (x *exchange) reject(status termv1.Status, payload *termv1.RejectPayload) []byte {

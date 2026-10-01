@@ -207,6 +207,15 @@ risk:
     anomaly_streak: 5
     # 来源倍数：同一来源一分钟内失败满 anomaly_streak 乘它次，丢弃该来源 5 分钟
     src_gate_factor: 4
+    # 限速期间会话速率与可攒的数一起乘它，取值 (0, 1]，至少留 1
+    throttle_factor: 0.5
+    # 各处置的持续小时数，到期降级或结束；非正数取默认
+    notify_hours: 24
+    throttle_hours: 6
+    restrict_hours: 24
+    drop_hours: 6
+    # 风控信号留存天数；非正数取默认，短于 7 天拒绝启动
+    signal_retention_days: 90
 # 端内消息的发送约束与场景提醒；各项缺省或越界取默认值
 reach:
     # 每个身份 24 小时内最多收几条营销消息；必须告知的不计

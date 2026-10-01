@@ -261,12 +261,21 @@ func (m *MemoryStore) List(match Match, now time.Time) []Session {
 
 // SetHint implements Store.
 func (m *MemoryStore) SetHint(appID, endUserID string, on bool) int {
+	return m.setFlag(appID, endUserID, func(s *Session) { s.Hint = on })
+}
+
+// SetThrottled implements Store.
+func (m *MemoryStore) SetThrottled(appID, endUserID string, on bool) int {
+	return m.setFlag(appID, endUserID, func(s *Session) { s.Throttled = on })
+}
+
+func (m *MemoryStore) setFlag(appID, endUserID string, set func(*Session)) int {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	count := 0
 	for id := range m.byUser[endUserID] {
 		if entry := m.sessions[id]; entry != nil && entry.session.AppID == appID {
-			entry.session.Hint = on
+			set(&entry.session)
 			count++
 		}
 	}

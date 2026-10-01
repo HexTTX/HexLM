@@ -176,6 +176,28 @@ func TestDevicesAboveTheQuotaWaitRatherThanSwitch(t *testing.T) {
 	require.Equal(t, termv1.Status_STATUS_SUCCESS, h.status(accountIdentity("alice", password, "pc-1")), "bound devices sign in as before")
 }
 
+func TestARestrictionClosesFreeSwitchesAndLeavesPaidOnes(t *testing.T) {
+	h := newHarness(t, midMonth)
+	alice := h.createAccount("alice")
+	h.mustSignIn(accountIdentity("alice", password, "pc-1"))
+	owner := alice.EndUser.EndUserID
+	require.NoError(t, h.db.Create(&models.EnforcementRecord{
+		RecordID: "restrict-1", EndUserID: &owner, AppID: lineID, Action: models.EnforceRestrictDevice,
+		TriggeredByTag: models.EnforceTagCardRevoke, OccurredAt: h.now, Status: models.EnforceStatusActive,
+	}).Error)
+
+	require.Equal(t, termv1.Status_STATUS_DEVICE_QUOTA_FULL, h.status(confirmed(accountIdentity("alice", password, "pc-2"))), "the free code stays unused")
+	require.Zero(t, h.entitlementOf(owner).RebindFreeUsed)
+	card := h.mintRebindCard()
+	h.mustSignIn(withCard(accountIdentity("alice", password, "pc-2"), card))
+	require.Equal(t, termv1.Status_STATUS_SUCCESS, h.status(accountIdentity("alice", password, "pc-2")), "a bound device is no switch")
+
+	_, err := services.NewRiskService(h.db).ReleaseRecord(lineID, owner, "restrict-1", h.now)
+	require.NoError(t, err)
+	h.mustSignIn(confirmed(accountIdentity("alice", password, "pc-3")))
+	require.Equal(t, 1, h.entitlementOf(owner).RebindFreeUsed, "released, the free code works again")
+}
+
 func TestRebindCardsNeitherSignInNorRedeem(t *testing.T) {
 	h := newHarness(t, midMonth)
 	card := h.mintRebindCard()

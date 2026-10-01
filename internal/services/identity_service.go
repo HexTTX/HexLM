@@ -544,8 +544,8 @@ func (s *IdentityService) SwapDog(appID, endUserID string, dog DogInput, now tim
 
 // Erase deletes an identity with its credential, third-party keys, entitlement, device chains,
 // terminal sessions and login logs.
-// Facts other people rely on stay and only lose the link: redemptions, coin spends and ended
-// enforcement.
+// Facts other people rely on stay and only lose the link: redemptions, coin spends, ended
+// enforcement and risk signals.
 func (s *IdentityService) Erase(appID, endUserID string, now time.Time) error {
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		if _, err := getEndUserInTx(tx, appID, endUserID); err != nil {
@@ -577,6 +577,7 @@ func (s *IdentityService) Erase(appID, endUserID string, now time.Time) error {
 			{&models.CoinSpend{}, "end_user_id"},
 			{&models.TimeSpend{}, "end_user_id"},
 			{&models.EnforcementRecord{}, "end_user_id"},
+			{&models.RiskSignal{}, "end_user_id"},
 			// A send to this one identity keeps its counts; only who it went to is gone.
 			{&models.PushSend{}, "end_user_id"},
 		}

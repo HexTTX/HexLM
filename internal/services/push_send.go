@@ -357,15 +357,16 @@ func ValidateSceneText(scene, content string) error {
 }
 
 // SceneTexts returns the line's texts for the scenes owners write, one per scene; a scene the
-// owner never wrote comes back empty and off.
+// owner never wrote comes back empty, and off unless it must be said.
 func (s *PushService) SceneTexts(appID string) ([]models.ReachSceneText, error) {
 	var rows []models.ReachSceneText
 	if err := s.db.Where("app_id = ? AND variant = ''", appID).Find(&rows).Error; err != nil {
 		return nil, err
 	}
 	out := make([]models.ReachSceneText, 0, len(SceneTextScenes))
-	for _, scene := range []string{models.PushSceneExpiryAhead, models.PushSceneFreezeEnding} {
-		text := models.ReachSceneText{AppID: appID, Scene: scene}
+	for _, scene := range sceneTextOrder {
+		_, mandatory := MandatorySceneDefaults[scene]
+		text := models.ReachSceneText{AppID: appID, Scene: scene, Enabled: mandatory}
 		for _, row := range rows {
 			if row.Scene == scene {
 				text = row
@@ -377,13 +378,17 @@ func (s *PushService) SceneTexts(appID string) ([]models.ReachSceneText, error) 
 }
 
 // SaveSceneText writes a line's text for one scene. A blank body removes the text, which also
-// turns the scene off; a scene cannot be on without a body.
+// turns the scene off; a scene cannot be on without a body. A scene that must be said stays on
+// whatever enabled says, and a blank body puts its neutral default back.
 func (s *PushService) SaveSceneText(appID, scene string, enabled bool, content string, now time.Time) (*models.ReachSceneText, error) {
 	if err := ValidateSceneText(scene, content); err != nil {
 		return nil, err
 	}
 	blank := strings.TrimSpace(content) == ""
-	if enabled && blank {
+	_, mandatory := MandatorySceneDefaults[scene]
+	if mandatory {
+		enabled = true
+	} else if enabled && blank {
 		return nil, ErrSceneTextEmptyOn
 	}
 	var saved *models.ReachSceneText
@@ -395,7 +400,7 @@ func (s *PushService) SaveSceneText(appID, scene string, enabled bool, content s
 			return err
 		}
 		if blank {
-			saved = &models.ReachSceneText{AppID: appID, Scene: scene}
+			saved = &models.ReachSceneText{AppID: appID, Scene: scene, Enabled: mandatory}
 			if !found {
 				return nil
 			}

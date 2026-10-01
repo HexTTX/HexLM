@@ -49,6 +49,7 @@ func (s *Server) session(x *exchange, sessionID string) (termsession.Session, []
 		return termsession.Session{}, x.reject(endStatus(err), nil)
 	}
 	if !signedBy(session.SignKey, x.req) {
+		s.sessionFailed(x, session)
 		return termsession.Session{}, s.unverified(x)
 	}
 	return session, nil
@@ -69,6 +70,7 @@ func (s *Server) heartbeat(x *exchange) []byte {
 	if err != nil {
 		return x.reject(endStatus(err), nil)
 	}
+	s.streaks.clear(session.SessionID)
 	keys, err := termcrypto.NewSession(session.SessionKey)
 	if err != nil {
 		return x.reject(termv1.Status_STATUS_INTERNAL_ERROR, nil)
@@ -89,6 +91,7 @@ func (s *Server) heartbeat(x *exchange) []byte {
 
 // sessionRate is the bucket of a session's daily requests: the line's own rate when it set one,
 // with a burst of the same size, otherwise the platform default; never above the platform cap.
+// A throttled session gets both multiplied by the throttle factor, keeping at least one.
 func sessionRate(session termsession.Session, limits Limits) (perMinute, burst int) {
 	perMinute, burst = limits.SessionPerMinute, limits.SessionBurst
 	if session.RateLimit > 0 {
@@ -97,6 +100,10 @@ func sessionRate(session termsession.Session, limits Limits) (perMinute, burst i
 	if limits.SessionPerMinuteMax > 0 {
 		perMinute = min(perMinute, limits.SessionPerMinuteMax)
 		burst = min(burst, limits.SessionPerMinuteMax)
+	}
+	if session.Throttled && limits.ThrottleFactor > 0 && limits.ThrottleFactor < 1 {
+		perMinute = max(1, int(float64(perMinute)*limits.ThrottleFactor))
+		burst = max(1, int(float64(burst)*limits.ThrottleFactor))
 	}
 	return perMinute, burst
 }
@@ -132,6 +139,7 @@ func (s *Server) daily(x *exchange) []byte {
 	}
 	plaintext, err := keys.OpenRequest(x.req.Header.Seq, x.req.Header.SignedBytes(), body.GetCipher())
 	if err != nil {
+		s.sessionFailed(x, session)
 		return s.unverified(x)
 	}
 	if x.req.Header.Flag.Compressed() {
@@ -140,11 +148,19 @@ func (s *Server) daily(x *exchange) []byte {
 			return x.reject(termv1.Status_STATUS_SIZE_EXCEEDED, nil)
 		}
 		if err != nil {
+			s.sessionFailed(x, session)
 			return s.malformed(x)
 		}
 	}
 
 	outcome := s.dispatch(x, &DailyRequest{Session: session, Header: x.req.Header, Plaintext: plaintext, Source: x.source, Now: x.now})
+	// A plaintext the dispatcher cannot read is as malformed as a frame that does not inflate;
+	// any other answer means the request went through.
+	if outcome.Status == termv1.Status_STATUS_FRAME_MALFORMED {
+		s.sessionFailed(x, session)
+	} else {
+		s.streaks.clear(session.SessionID)
+	}
 	if outcome.Status != termv1.Status_STATUS_SUCCESS {
 		return x.reject(outcome.Status, outcome.Reject)
 	}

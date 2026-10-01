@@ -1290,7 +1290,7 @@
       ],
       "path": "/api/v1/cloud/scene-texts",
       "request_payload_mode": "plain",
-      "response": "{\"items\":[{\"text_id\":\"3f6a2c1d-8e4b-4a7f-9c0d-1b2e3f4a5b6c\",\"app_id\":\"app_001\",\"scene\":\"expiry_ahead\",\"variant\":\"\",\"enabled\":true,\"style_id\":0,\"content\":\"你的时长将在 {到期时间} 到期，还剩 {剩余天数} 天，记得及时续费。\",\"updated_at\":\"2026-09-28T15:00:00+08:00\"},{\"text_id\":\"\",\"app_id\":\"app_001\",\"scene\":\"freeze_ending\",\"variant\":\"\",\"enabled\":false,\"style_id\":0,\"content\":\"\",\"updated_at\":\"0001-01-01T00:00:00Z\"}]}",
+      "response": "{\"items\":[{\"text_id\":\"3f6a2c1d-8e4b-4a7f-9c0d-1b2e3f4a5b6c\",\"app_id\":\"app_001\",\"scene\":\"expiry_ahead\",\"variant\":\"\",\"enabled\":true,\"style_id\":0,\"content\":\"你的时长将在 {到期时间} 到期，还剩 {剩余天数} 天，记得及时续费。\",\"updated_at\":\"2026-09-28T15:00:00+08:00\"},{\"text_id\":\"\",\"app_id\":\"app_001\",\"scene\":\"freeze_ending\",\"variant\":\"\",\"enabled\":false,\"style_id\":0,\"content\":\"\",\"updated_at\":\"0001-01-01T00:00:00Z\"},{\"text_id\":\"\",\"app_id\":\"app_001\",\"scene\":\"enforce_notice\",\"variant\":\"\",\"enabled\":true,\"style_id\":0,\"content\":\"\",\"updated_at\":\"0001-01-01T00:00:00Z\"}]}",
       "response_payload_mode": "plain",
       "response_schema": [
         {
@@ -1312,14 +1312,14 @@
             },
             {
               "desc": "是否开启",
-              "help": "为 true 时服务端到点按这段文案给用户写消息；关闭或没写文案的场景不发。",
+              "help": "为 true 时服务端到点按这段文案给用户写消息；关闭或没写文案的场景不发。处置通知必须告知，恒为 true，没写文案时用默认句。",
               "name": "enabled",
               "required": true,
               "type": "boolean"
             },
             {
               "desc": "场景",
-              "help": "expiry_ahead 为到期前提醒，freeze_ending 为冻结将满（恢复计时前）提醒。",
+              "help": "expiry_ahead 为到期前提醒，freeze_ending 为冻结将满（恢复计时前）提醒，enforce_notice 为处置通知（风控限制换机生效时发给本人）。",
               "name": "scene",
               "required": true,
               "type": "string"
@@ -1353,7 +1353,7 @@
               "type": "string"
             }
           ],
-          "help": "依次为 expiry_ahead 与 freeze_ending 两个场景的文案。",
+          "help": "依次为 expiry_ahead、freeze_ending 与 enforce_notice 三个场景的文案。",
           "name": "items",
           "required": true,
           "type": "array"
@@ -1362,7 +1362,7 @@
     },
     {
       "auth": true,
-      "desc": "保存软件线某个场景的文案；正文留空即删除文案并关闭该场景，开启时正文不能为空，占位符只能用该场景支持的",
+      "desc": "保存软件线某个场景的文案；正文留空即删除文案并关闭该场景，开启时正文不能为空，占位符只能用该场景支持的；处置通知恒为开启，正文留空即恢复默认句",
       "method": "PUT",
       "name": "保存场景文案",
       "params": [
@@ -1380,11 +1380,12 @@
           "constraint": {
             "enum": [
               "expiry_ahead",
-              "freeze_ending"
+              "freeze_ending",
+              "enforce_notice"
             ]
           },
-          "desc": "场景：expiry_ahead 或 freeze_ending",
-          "help": "保存场景文案接口中的路径参数：expiry_ahead 为到期前提醒，freeze_ending 为冻结将满提醒；其他值返回 404。",
+          "desc": "场景：expiry_ahead、freeze_ending 或 enforce_notice",
+          "help": "保存场景文案接口中的路径参数：expiry_ahead 为到期前提醒，freeze_ending 为冻结将满提醒，enforce_notice 为处置通知；其他值返回 404。",
           "location": "path",
           "name": "scene",
           "required": true,
@@ -1404,7 +1405,7 @@
         },
         {
           "desc": "是否开启该场景，默认 false",
-          "help": "保存场景文案接口中的请求字段：为 true 时服务端到点按这段文案给用户写消息；正文为空时不能开启。",
+          "help": "保存场景文案接口中的请求字段：为 true 时服务端到点按这段文案给用户写消息；正文为空时不能开启。处置通知忽略这一项，恒为开启。",
           "location": "body",
           "name": "enabled",
           "required": false,
@@ -1414,7 +1415,7 @@
         },
         {
           "desc": "文案正文，留空表示删除文案",
-          "help": "保存场景文案接口中的请求字段：expiry_ahead 可用 {到期时间}、{剩余天数}，freeze_ending 可用 {恢复计时时间}；用了其他占位符返回 400，长度上限同消息正文。",
+          "help": "保存场景文案接口中的请求字段：expiry_ahead 可用 {到期时间}、{剩余天数}，freeze_ending 可用 {恢复计时时间}，enforce_notice 可用 {到期时间}；用了其他占位符返回 400，长度上限同消息正文。",
           "location": "body",
           "name": "content",
           "required": false,
@@ -1444,14 +1445,14 @@
         },
         {
           "desc": "是否开启",
-          "help": "为 true 时服务端到点按这段文案给用户写消息；关闭或没写文案的场景不发。",
+          "help": "为 true 时服务端到点按这段文案给用户写消息；关闭或没写文案的场景不发。处置通知必须告知，恒为 true，没写文案时用默认句。",
           "name": "enabled",
           "required": true,
           "type": "boolean"
         },
         {
           "desc": "场景",
-          "help": "expiry_ahead 为到期前提醒，freeze_ending 为冻结将满（恢复计时前）提醒。",
+          "help": "expiry_ahead 为到期前提醒，freeze_ending 为冻结将满（恢复计时前）提醒，enforce_notice 为处置通知（风控限制换机生效时发给本人）。",
           "name": "scene",
           "required": true,
           "type": "string"
