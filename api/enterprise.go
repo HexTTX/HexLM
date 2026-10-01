@@ -27,13 +27,19 @@ const (
 
 // ownedOrganization resolves the organization in the path and checks that the caller owns its line.
 func ownedOrganization(c *gin.Context) (*models.Organization, bool) {
-	org, err := serviceProvider().Organization().WithContext(c.Request.Context()).Lookup(c.Param("id"))
+	return ownedOrganizationByID(c, c.Param("id"))
+}
+
+// ownedOrganizationByID resolves an organization and checks that the caller owns its line; it
+// answers the request itself when either fails.
+func ownedOrganizationByID(c *gin.Context, orgID string) (*models.Organization, bool) {
+	org, err := serviceProvider().Organization().WithContext(c.Request.Context()).Lookup(orgID)
 	if errors.Is(err, services.ErrOrganizationNotFound) {
 		c.JSON(http.StatusNotFound, gin.H{"error": enterpriseNotFoundError})
 		return nil, false
 	}
 	if err != nil {
-		kit.Logger.Error("load organization failed", zap.String("organization_id", c.Param("id")), zap.Error(err))
+		kit.Logger.Error("load organization failed", zap.String("organization_id", orgID), zap.Error(err))
 		c.JSON(http.StatusInternalServerError, gin.H{"error": enterpriseLoadError})
 		return nil, false
 	}

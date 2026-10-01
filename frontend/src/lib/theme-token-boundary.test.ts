@@ -382,6 +382,7 @@ const rewrittenPageSources = [
   'views/dashboard/components/EnterpriseTrailDialog.vue',
   'views/dashboard/components/EnterpriseUsageChart.vue',
   'views/dashboard/components/enterpriseTrail.ts',
+  'views/audit/OrgOperationLog.vue',
   'types/enterprise.ts',
   'views/license/components/EndUserActionMenu.vue',
   'views/license/components/EndUserActions.vue',

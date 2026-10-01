@@ -28,5 +28,6 @@ func registerOrgRoutes(r *gin.Engine) {
 		enterprise.GET("/dashboard/seat-trail", api.GetPortalSeatTrail)
 		enterprise.GET("/dashboard/device-trail", api.GetPortalDeviceTrail)
 		enterprise.GET("/dashboard/admin-trail", api.GetPortalAdminTrail)
+		enterprise.GET("/logs", api.GetPortalEnterpriseLogs)
 	}
 }

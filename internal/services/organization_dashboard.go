@@ -5,6 +5,7 @@ import (
 
 	"hexlm/database/models"
 	"hexlm/internal/biztime"
+	"hexlm/internal/kit"
 	"hexlm/internal/termsession"
 
 	"gorm.io/gorm"
@@ -211,6 +212,51 @@ func (s *OrganizationService) AdminTrail(appID, orgID string, limit int) ([]Admi
 		})
 	}
 	return rows, nil
+}
+
+// AdminTrailFilter pages through an organization's operation log.
+type AdminTrailFilter struct {
+	AppID          string
+	OrganizationID string
+	Keyword        string
+	StartDate      string
+	EndDate        string
+	Page           int
+	PageSize       int
+}
+
+// AdminTrailPage pages through the operations on the organization, latest first; the search looks
+// at the descriptions only, never at addresses.
+func (s *OrganizationService) AdminTrailPage(filter AdminTrailFilter) ([]AdminTrailRow, int64, error) {
+	if _, err := s.Get(filter.AppID, filter.OrganizationID); err != nil {
+		return nil, 0, err
+	}
+	query := s.db.Model(&models.OperationLog{}).Where("module = ? AND target_id = ?", EnterpriseAuditModule, filter.OrganizationID)
+	if keyword := kit.SanitizeSearchKeyword(filter.Keyword); keyword != "" {
+		query = query.Where("detail LIKE ?", "%"+keyword+"%")
+	}
+	query = applyLogDateRange(query, filter.StartDate, filter.EndDate)
+	var total int64
+	if err := query.Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+	page, pageSize := normalizeServicePagination(filter.Page, filter.PageSize)
+	var logs []models.OperationLog
+	if err := query.Order("created_at DESC").Offset((page - 1) * pageSize).Limit(pageSize).Find(&logs).Error; err != nil {
+		return nil, 0, err
+	}
+	dtos, err := newOperationLogDTOs(s.db, logs)
+	if err != nil {
+		return nil, 0, err
+	}
+	rows := make([]AdminTrailRow, 0, len(dtos))
+	for _, dto := range dtos {
+		rows = append(rows, AdminTrailRow{
+			LogID: dto.LogID, CreatedAt: dto.CreatedAt, OperatorName: dto.OperatorUsername, OperatorRole: dto.OperatorRole,
+			Action: dto.Action, Detail: dto.Detail,
+		})
+	}
+	return rows, total, nil
 }
 
 // machine names a device chain the way the panels show it.

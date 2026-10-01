@@ -35,7 +35,7 @@ func setupOperationLogAPITestEnv(t *testing.T) *gorm.DB {
 	oldDB := core.DB
 	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&models.OperationLog{}, &models.User{}, &models.Agent{}))
+	require.NoError(t, db.AutoMigrate(&models.OperationLog{}, &models.User{}, &models.Agent{}, &models.App{}))
 	core.DB = db
 
 	t.Cleanup(func() {

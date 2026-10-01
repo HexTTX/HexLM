@@ -16,7 +16,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
-import { defineComponent } from 'vue'
+import { defineComponent, reactive } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
 import OperationLog from './OperationLog.vue'
 import UserIdentity from '@/components/UserIdentity.vue'
@@ -27,6 +27,15 @@ const toast = {
   success: vi.fn(),
   error: vi.fn()
 }
+
+// The page reads ?org= to narrow the list to one organization.
+const route = reactive<{ path: string; query: Record<string, string> }>({ path: '/audit/logs', query: {} })
+const routerMocks = vi.hoisted(() => ({ replace: vi.fn(), push: vi.fn() }))
+
+vi.mock('vue-router', () => ({
+  useRoute: () => route,
+  useRouter: () => routerMocks
+}))
 
 vi.mock('@/lib/axios', () => ({
   default: {
@@ -170,10 +179,14 @@ function mockLogResponses(items = logs, total = 32) {
   })
 }
 
+// Every test unmounts its page, so an earlier page cannot react to a later test's route change.
+const mountedWrappers: Array<ReturnType<typeof mount>> = []
+
 async function mountOperationLog() {
   const wrapper = mount(OperationLog, {
     attachTo: document.body
   })
+  mountedWrappers.push(wrapper)
   await flushPromises()
   await flushPromises()
   return wrapper
@@ -250,8 +263,10 @@ describe('OperationLog', () => {
   })
 
   afterEach(() => {
+    mountedWrappers.splice(0).forEach(wrapper => wrapper.unmount())
     vi.runOnlyPendingTimers()
     vi.useRealTimers()
+    route.query = {}
     document.body.innerHTML = ''
     vi.restoreAllMocks()
   })
@@ -446,6 +461,39 @@ describe('OperationLog', () => {
     expect(wrapper.text()).toContain('供货订单')
     expect(wrapper.text()).toContain('取卡号')
     expect(wrapper.text()).not.toContain('fetch_codes')
+  })
+
+  it('narrows to one organization from its link and shows its enterprise admins', async () => {
+    setupCurrentApp()
+    route.query = { org: 'org-lab' }
+    mockLogResponses([{
+      ...logs[0]!,
+      log_id: 'log-org-admin',
+      module: 'enterprise',
+      action: 'ungrant',
+      detail: '移出名单 c-1',
+      operator_role: 'org_admin',
+      operator_username: 'lab_admin',
+    }], 1)
+    const listImplementation = mockedApiGet.getMockImplementation()!
+    mockedApiGet.mockImplementation((url, config) => {
+      if (url === '/license/enterprises/org-lab') return Promise.resolve({ data: { name: '星辰工作室' } })
+      return listImplementation(url, config)
+    })
+
+    const wrapper = await mountOperationLog()
+
+    const listCall = mockedApiGet.mock.calls.filter(([url]) => url === 'logs/operation').pop()
+    expect((listCall?.[1] as { params: Record<string, unknown> }).params).toMatchObject({ organization_id: 'org-lab' })
+    expect((listCall?.[1] as { params: Record<string, unknown> }).params.start_date).toBeUndefined()
+    expect(wrapper.get('[data-testid="operation-log-organization-filter"]').text()).toContain('只看 星辰工作室 的记录')
+    expect(wrapper.text()).toContain('企业管理 lab_admin')
+    expect(wrapper.text()).toContain('企业用户')
+    expect(wrapper.text()).toContain('移出名单')
+    expect(wrapper.text()).not.toContain('ungrant')
+
+    await wrapper.get('[data-testid="operation-log-organization-clear"]').trigger('click')
+    expect(routerMocks.replace).toHaveBeenCalledWith({ query: {} })
   })
 
   it('renders compact mobile operation cards with a single expanded detail', async () => {

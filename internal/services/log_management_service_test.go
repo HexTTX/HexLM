@@ -42,6 +42,7 @@ func setupLogManagementServiceTestDB(t *testing.T) *gorm.DB {
 		&models.SalesRecord{},
 		&models.Agent{},
 		&models.User{},
+		&models.App{},
 	))
 	return db
 }
@@ -361,4 +362,50 @@ func TestLogManagementServiceSalesRecordsListAndStats(t *testing.T) {
 	require.InDelta(t, 7, stats.TotalCommission, 0.001)
 	require.Equal(t, int64(1), stats.TodayCount)
 	require.InDelta(t, 100, stats.TodayAmount, 0.001)
+}
+
+func TestLogManagementServiceOperationLogsIncludeTheOwnersEnterpriseAdmins(t *testing.T) {
+	db := setupLogManagementServiceTestDB(t)
+	service := NewLogManagementService(db)
+	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&[]models.App{
+		{AppID: "line-own", UserID: "owner", Name: "Own"},
+		{AppID: "line-other", UserID: "other", Name: "Other"},
+	}).Error)
+	labOrg := "org-lab"
+	require.NoError(t, db.Create(&[]models.User{
+		{UserID: "org-admin", Username: "lab_admin", PasswordHash: "x", Role: models.UserRoleOrgAdmin, OrganizationID: &labOrg},
+		{UserID: "other-admin", Username: "far_admin", PasswordHash: "x", Role: models.UserRoleOrgAdmin},
+	}).Error)
+	require.NoError(t, db.Create(&[]models.OperationLog{
+		{LogID: "op-owner", UserID: "owner", AppID: "line-own", Module: EnterpriseAuditModule, Action: "grant", TargetID: "org-lab", Detail: "owner grant"},
+		{LogID: "op-org-admin", UserID: "org-admin", AppID: "line-own", Module: EnterpriseAuditModule, Action: "ungrant", TargetID: "org-lab", Detail: "admin ungrant"},
+		{LogID: "op-org-admin-other-org", UserID: "org-admin", AppID: "line-own", Module: EnterpriseAuditModule, Action: "grant", TargetID: "org-office", Detail: "office grant"},
+		{LogID: "op-foreign-admin", UserID: "other-admin", AppID: "line-other", Module: EnterpriseAuditModule, Action: "grant", TargetID: "org-far", Detail: "far grant"},
+	}).Error)
+
+	result, err := service.ListOperationLogs("owner", OperationLogFilters{}, 1, 20)
+	require.NoError(t, err)
+	ids := []string{}
+	for _, item := range result.Items {
+		ids = append(ids, item.LogID)
+		if item.LogID == "op-org-admin" {
+			require.Equal(t, models.UserRoleOrgAdmin, item.OperatorRole)
+			require.Equal(t, "lab_admin", item.OperatorUsername)
+		}
+	}
+	require.ElementsMatch(t, []string{"op-owner", "op-org-admin", "op-org-admin-other-org"}, ids, "another owner's enterprise admins stay out")
+
+	result, err = service.ListOperationLogs("owner", OperationLogFilters{OrganizationID: "org-lab"}, 1, 20)
+	require.NoError(t, err)
+	require.EqualValues(t, 2, result.Total)
+
+	// Enterprise operations fall under the same action groups as the rest of the log.
+	require.NoError(t, db.Create(&models.OperationLog{LogID: "op-new-admin", UserID: "owner", AppID: "line-own", Module: EnterpriseAuditModule, Action: "create_admin", TargetID: "org-lab"}).Error)
+	result, err = service.ListOperationLogs("owner", OperationLogFilters{ActionGroup: "account_permission"}, 1, 20)
+	require.NoError(t, err)
+	require.Len(t, result.Items, 1)
+	require.Equal(t, "op-new-admin", result.Items[0].LogID)
+	result, err = service.ListOperationLogs("owner", OperationLogFilters{ActionGroup: "data_change", OrganizationID: "org-lab"}, 1, 20)
+	require.NoError(t, err)
+	require.EqualValues(t, 2, result.Total, "grant and ungrant change the list")
 }

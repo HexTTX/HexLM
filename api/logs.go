@@ -56,17 +56,26 @@ func GetOperationLogs(c *gin.Context) {
 		pageSize = 20
 	}
 
+	// One organization's entries: it must sit on a line the caller owns.
+	organizationID := c.Query("organization_id")
+	if organizationID != "" {
+		if _, ok := ownedOrganizationByID(c, organizationID); !ok {
+			return
+		}
+	}
+
 	userID, _ := getUserID(c)
 	result, err := serviceProvider().LogManagement().ListOperationLogs(userID, services.OperationLogFilters{
-		AppID:       appID,
-		Scope:       scope,
-		Module:      module,
-		Action:      action,
-		ActionGroup: actionGroup,
-		Level:       level,
-		Keyword:     keyword,
-		StartDate:   startDate,
-		EndDate:     endDate,
+		AppID:          appID,
+		Scope:          scope,
+		Module:         module,
+		Action:         action,
+		ActionGroup:    actionGroup,
+		Level:          level,
+		Keyword:        keyword,
+		StartDate:      startDate,
+		EndDate:        endDate,
+		OrganizationID: organizationID,
 	}, page, pageSize)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "查询失败"})

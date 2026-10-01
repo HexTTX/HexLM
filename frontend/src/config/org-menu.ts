@@ -1,9 +1,8 @@
-import { BarChart3, Building2, LayoutDashboard, ShieldCheck } from 'lucide-vue-next';
+import { BarChart3, Building2, FileText, LayoutDashboard, ScrollText, ShieldCheck } from 'lucide-vue-next';
 import type { MenuItem } from '@/config/menu';
 
 /**
- * The enterprise admin's menu: only the pages of the one organization the account manages. The
- * operation log joins it once it is built.
+ * The enterprise admin's menu: only the pages of the one organization the account manages.
  */
 export const orgMenuItems: MenuItem[] = [
     {
@@ -20,6 +19,14 @@ export const orgMenuItems: MenuItem[] = [
         path: '/org-portal/enterprise',
         children: [
             { title: '企业用户', path: '/org-portal/enterprise', icon: Building2, preserveQueryState: true },
+        ],
+    },
+    {
+        title: '财务审计',
+        icon: FileText,
+        path: '/org-portal/logs',
+        children: [
+            { title: '操作日志', path: '/org-portal/logs', icon: ScrollText },
         ],
     },
 ];

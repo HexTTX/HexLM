@@ -58,6 +58,20 @@ func TestEnterpriseDashboardServesOwnerAndPortalAlike(t *testing.T) {
 	require.Equal(t, http.StatusOK, callPortalAPI(t, GetPortalAdminTrail, http.MethodGet, "/", "org-admin", org, nil).Code)
 	require.Equal(t, http.StatusOK, callPortalAPI(t, ExportPortalCredential, http.MethodGet, "/", "org-admin", org, gin.Params{{Key: "end_user_id", Value: shared}}).Code)
 
+	// The owner's operation log narrows to one organization only if the owner owns it.
+	other, err := services.NewOrganizationService(db).Lookup(org.OrganizationID)
+	require.NoError(t, err)
+	require.NoError(t, db.Model(&models.Organization{}).Where("organization_id = ?", other.OrganizationID).Update("app_id", "end-user-other-line").Error)
+	require.Equal(t, http.StatusForbidden, callEnterpriseAPI(t, GetOperationLogs, http.MethodGet, "/?organization_id="+org.OrganizationID, endUserTestOwner, nil, nil).Code)
+	require.NoError(t, db.Model(&models.Organization{}).Where("organization_id = ?", other.OrganizationID).Update("app_id", "end-user-line").Error)
+	logs := callEnterpriseAPI(t, GetOperationLogs, http.MethodGet, "/?organization_id="+org.OrganizationID, endUserTestOwner, nil, nil)
+	require.Equal(t, http.StatusOK, logs.Code, logs.Body.String())
+
+	portalLogs := callPortalAPI(t, GetPortalEnterpriseLogs, http.MethodGet, "/?keyword=导出", "org-admin", org, nil)
+	require.Equal(t, http.StatusOK, portalLogs.Code)
+	require.NotContains(t, portalLogs.Body.String(), `"ip"`)
+	require.EqualValues(t, 2, decodeJSONBody(t, portalLogs)["total"], "both exports above match")
+
 	var exports int64
 	require.NoError(t, db.Model(&models.OperationLog{}).Where("module = ? AND action = ? AND target_id = ?", enterpriseAuditModule, "data_export", org.OrganizationID).Count(&exports).Error)
 	require.EqualValues(t, 2, exports, "every export is audited")

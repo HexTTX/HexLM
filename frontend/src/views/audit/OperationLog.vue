@@ -276,6 +276,13 @@
       @retry="refreshLogs"
     />
 
+    <div v-if="organizationFilter" data-testid="operation-log-organization-filter" class="flex shrink-0 items-center justify-between gap-2 rounded-md border border-primary/30 bg-primary/10 px-3 py-1.5 text-xs text-foreground">
+      <span class="min-w-0 truncate">只看 <span class="font-semibold">{{ organizationName || '这家企业' }}</span> 的记录</span>
+      <TooltipButton data-testid="operation-log-organization-clear" label="看全部记录" variant="ghost" size="icon" class="h-6 w-6 shrink-0" @click="clearOrganizationFilter">
+        <X class="h-3.5 w-3.5" />
+      </TooltipButton>
+    </div>
+
     <div
       :ref="operationLogListScrollbarAlignment.setScrollContainer"
       data-testid="operation-log-list-shell"
@@ -729,6 +736,7 @@
 <script setup lang="ts">
 import { useTeleportTargetAvailability } from '@/composables/useTeleportTargetAvailability';
 import { computed, onMounted, ref, watch, type Component } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 import { useDebounceFn } from '@vueuse/core';
 import { Button, TooltipButton } from '@/components/ui/button';
 import CompactDesktopRefreshButton from '@/components/CompactDesktopRefreshButton.vue';
@@ -785,6 +793,7 @@ import {
   Ban,
   Unlink,
   Unplug,
+  X,
 } from 'lucide-vue-next';
 
 interface OperationLog {
@@ -818,12 +827,15 @@ interface OperationLogQueryParams {
   action_group?: string;
   level?: string;
   keyword?: string;
+  organization_id?: string;
 }
 
 type OperationLogScope = 'all' | 'app' | 'global';
 
 const appStore = useAppStore();
 const toast = useToast();
+const route = useRoute();
+const router = useRouter();
 const { isCompactDesktopViewport, isWideDesktopViewport } = useAdminViewport();
 const operationLogListScrollbarAlignment = useScrollbarContentAlignment();
 const { hasAppHeaderActions, hasAppFilterActions } = useTeleportTargetAvailability();
@@ -838,7 +850,11 @@ const scopeFilter = ref<OperationLogScope>('all');
 const moduleFilter = ref('all');
 const actionGroupFilter = ref('all');
 const levelFilter = ref('all');
-const dateRange = ref('today');
+// The enterprise dashboard links here with ?org= to show what was done to one organization.
+const organizationFilter = computed(() => typeof route.query.org === 'string' ? route.query.org : '');
+const organizationName = ref('');
+// An organization's record reaches back further than today, so its view starts from all dates.
+const dateRange = ref(organizationFilter.value ? 'all' : 'today');
 const currentPage = ref(1);
 const pageSize = 15;
 const isRefreshing = ref(false);
@@ -860,6 +876,7 @@ const moduleOptions = [
   { value: 'agent', label: '代理管理' },
   { value: 'agent_audit', label: '提卡审计' },
   { value: 'card', label: '卡密管理' },
+  { value: 'enterprise', label: '企业用户' },
   { value: 'cloud_config', label: '云配置' },
   { value: 'cloud_function', label: '云函数' },
   { value: 'push_message', label: '消息推送' },
@@ -945,6 +962,9 @@ const applyOperationLogFilters = (params: OperationLogQueryParams) => {
   if (searchQuery.value.trim()) {
     params.keyword = searchQuery.value.trim();
   }
+  if (organizationFilter.value) {
+    params.organization_id = organizationFilter.value;
+  }
   return params;
 };
 
@@ -993,6 +1013,7 @@ const getModuleLabel = (module: string) => {
     oauth_app: '登录应用',
     mcp: 'MCP 调用',
     card: '卡密管理',
+    enterprise: '企业用户',
     cloud_config: '云配置',
     cloud_function: '云函数',
     push_message: '消息推送',
@@ -1031,6 +1052,8 @@ const getOperatorRoleLabel = (role?: string) => {
 const getOperatorLabel = (log: OperationLog) => {
   // 游商的操作记在会长的日志里，操作人显示为"游商 名称"
   if (log.operator_role === 'agent') return `游商 ${log.operator_display_name || log.operator_username || '已删除'}`;
+  // Enterprise admins of the owner's organizations show the same way.
+  if (log.operator_role === 'org_admin') return `企业管理 ${log.operator_username || '已删除'}`;
   return getOperatorRoleLabel(log.operator_role) || log.operator_display_name || log.operator_username || '管理员';
 };
 
@@ -1046,6 +1069,7 @@ const getModuleStyle = (module: string) => {
     agent: 'border-violet-500/50 text-violet-500',
     agent_audit: 'border-indigo-500/50 text-indigo-500',
     card: 'border-green-500/50 text-green-500',
+    enterprise: 'border-primary/50 text-primary',
     cloud_config: 'border-teal-500/50 text-teal-500',
     cloud_function: 'border-teal-500/50 text-teal-500',
     push_message: 'border-teal-500/50 text-teal-500',
@@ -1136,6 +1160,22 @@ const getActionIcon = (action: string) => {
     fetch_codes: KeyRound,
     issue_trial: Plus,
     report_lost_dog: Settings,
+    // Operations on an organization, by its owner or its enterprise admins
+    disable: Ban,
+    enable: CheckCircle,
+    create_account: Plus,
+    create_card: Plus,
+    enroll_dog: Plus,
+    erase_credential: Trash2,
+    grant: CheckCircle,
+    ungrant: XCircle,
+    drop_device: Trash2,
+    create_admin: Plus,
+    reset_admin_password: Settings,
+    disable_admin: Ban,
+    enable_admin: CheckCircle,
+    delete_admin: Trash2,
+    data_export: Download,
 		mcp_token_create: KeyRound,
 		mcp_token_reveal: Eye,
 		mcp_token_view: Eye,
@@ -1211,6 +1251,22 @@ const getActionLabel = (action: string) => {
     fetch_codes: '取卡号',
     issue_trial: '发试用卡',
     report_lost_dog: '挂失硬件狗',
+    // Operations on an organization, by its owner or its enterprise admins
+    disable: '停用',
+    enable: '启用',
+    create_account: '新建账号',
+    create_card: '新建卡号',
+    enroll_dog: '登记硬件狗',
+    erase_credential: '注销凭据',
+    grant: '加入名单',
+    ungrant: '移出名单',
+    drop_device: '删除设备',
+    create_admin: '新建管理账号',
+    reset_admin_password: '重置管理口令',
+    disable_admin: '停用管理账号',
+    enable_admin: '启用管理账号',
+    delete_admin: '删除管理账号',
+    data_export: '导出数据',
 		mcp_token_create: '创建 MCP Token',
 		mcp_token_reveal: '展示 MCP Token',
 		mcp_token_view: '查看 MCP Token',
@@ -1318,7 +1374,24 @@ const debouncedLoadLogs = useDebounceFn(() => {
   loadLogs();
 }, 300);
 
-watch([scopeFilter, moduleFilter, actionGroupFilter, levelFilter, dateRange, searchQuery], () => {
+watch(organizationFilter, async id => {
+  organizationName.value = '';
+  if (!id) return;
+  try {
+    const res = await api.get(`/license/enterprises/${encodeURIComponent(id)}`);
+    if (id === organizationFilter.value) organizationName.value = res.data.name || '';
+  } catch {
+    // The list itself says whether the organization can be read; the notice falls back to a generic name.
+  }
+}, { immediate: true });
+
+const clearOrganizationFilter = () => {
+  const query = { ...route.query };
+  delete query.org;
+  void router.replace({ query });
+};
+
+watch([scopeFilter, moduleFilter, actionGroupFilter, levelFilter, dateRange, searchQuery, organizationFilter], () => {
   if (currentPage.value !== 1) {
     currentPage.value = 1;
     return;

@@ -99,6 +99,14 @@ func TestTheTrailsNameMachinesAndWhoActed(t *testing.T) {
 	} {
 		require.NoError(t, db.Create(&log).Error)
 	}
+	page, total, err := orgs.AdminTrailPage(AdminTrailFilter{AppID: orgTestLine, OrganizationID: lab.OrganizationID, Keyword: "名单", Page: 1, PageSize: 5})
+	require.NoError(t, err)
+	require.EqualValues(t, 1, total)
+	require.Equal(t, "加入名单", page[0].Detail)
+	_, total, err = orgs.AdminTrailPage(AdminTrailFilter{AppID: orgTestLine, OrganizationID: lab.OrganizationID, Keyword: "203.0.113", Page: 1, PageSize: 5})
+	require.NoError(t, err)
+	require.Zero(t, total, "the search never looks at addresses")
+
 	trail, err := orgs.AdminTrail(orgTestLine, lab.OrganizationID, 10)
 	require.NoError(t, err)
 	require.Len(t, trail, 1)

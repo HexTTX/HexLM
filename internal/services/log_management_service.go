@@ -51,6 +51,8 @@ type OperationLogFilters struct {
 	Keyword     string
 	StartDate   string
 	EndDate     string
+	// OrganizationID narrows the list to what was done to one organization.
+	OrganizationID string
 }
 
 type OperationLogListResult struct {
@@ -162,7 +164,11 @@ func (s *LogManagementService) ListOperationLogs(userID string, filters Operatio
 	// An owner also sees what his agents did (agent portal writes and MCP calls, whose operator
 	// is the agent), deleted agents included; other owners' agents never match.
 	ownAgents := s.db.Unscoped().Model(&models.Agent{}).Select("agent_id").Where(serviceUserIDScope, userID)
-	query := s.db.Model(&models.OperationLog{}).Where("user_id = ? OR user_id IN (?)", userID, ownAgents)
+	// Enterprise admins act only on organizations of the lines they belong to, so the line of the
+	// entry ties it to its owner, even after the organization or the account is gone.
+	orgAdmins := s.db.Unscoped().Model(&models.User{}).Select("user_id").Where("role = ?", models.UserRoleOrgAdmin)
+	ownLines := s.db.Model(&models.App{}).Select("app_id").Where(serviceUserIDScope, userID)
+	query := s.db.Model(&models.OperationLog{}).Where("user_id = ? OR user_id IN (?) OR (user_id IN (?) AND app_id IN (?))", userID, ownAgents, orgAdmins, ownLines)
 	query = applyOperationLogFilters(query, filters)
 	query = applyLogDateRange(query, filters.StartDate, filters.EndDate)
 
@@ -189,6 +195,9 @@ func applyOperationLogFilters(query *gorm.DB, filters OperationLogFilters) *gorm
 	}
 	if filters.Action != "" {
 		query = query.Where("action = ?", filters.Action)
+	}
+	if filters.OrganizationID != "" {
+		query = query.Where("module = ? AND target_id = ?", EnterpriseAuditModule, filters.OrganizationID)
 	}
 	if actions := operationActionGroupActions(filters.ActionGroup); len(actions) > 0 {
 		query = query.Where("action IN ?", actions)
@@ -479,15 +488,15 @@ func applyLogDateRange(query *gorm.DB, startDate, endDate string) *gorm.DB {
 func operationActionGroupActions(group string) []string {
 	switch group {
 	case "data_change":
-		return []string{"create", "update", "delete", "batch", "batch_update", "batch_delete", "generate", "status_change", "sort", "upload", "batch_ban", "batch_unban", "batch_set_expired", "batch_hide", "batch_unhide", "batch_add_time", "batch_add_points", "batch_deduct_time", "batch_deduct_points", "batch_freeze", "batch_unfreeze", "batch_disable", "batch_enable"}
+		return []string{"create", "update", "delete", "batch", "batch_update", "batch_delete", "generate", "status_change", "sort", "upload", "batch_ban", "batch_unban", "batch_set_expired", "batch_hide", "batch_unhide", "batch_add_time", "batch_add_points", "batch_deduct_time", "batch_deduct_points", "batch_freeze", "batch_unfreeze", "batch_disable", "batch_enable", "disable", "enable", "create_account", "create_card", "enroll_dog", "erase_credential", "grant", "ungrant", "drop_device"}
 	case "account_permission":
-		return []string{"login", "logout", "reset_password", "force_password_change", "revoke_session", "revoke_sessions", "unlock", "freeze", "unfreeze", "unbind_device", "generate_reset_code", "add_unbind_quota", "kick", "kick_user", "approve", "reject"}
+		return []string{"login", "logout", "reset_password", "force_password_change", "revoke_session", "revoke_sessions", "unlock", "freeze", "unfreeze", "unbind_device", "generate_reset_code", "add_unbind_quota", "kick", "kick_user", "approve", "reject", "create_admin", "reset_admin_password", "disable_admin", "enable_admin", "delete_admin"}
 	case "secrets_tokens":
 		return []string{"regenerate_secrets", "regenerate_shop_key", "get_secrets", "app_key_reencrypt", "reveal", "copy", "mcp_token_create", "mcp_token_reveal", "mcp_token_view", "mcp_token_revoke"}
 	case "payment_fulfillment":
 		return []string{"recharge", "deliver", "process", "cancel", "retry", "reconcile_receipt", "resend_notification"}
 	case "system_config":
-		return []string{"config", "export", "update_config", "test", "test_email", "test_sms", "update_shop_alias", "update_remark", "publish", "pause", "resume", "send", "clean", "run", "health_check", "health_check_all", "refresh_cert", "delete_deliveries", "replay_delivery", "reconcile_key"}
+		return []string{"config", "export", "data_export", "update_config", "test", "test_email", "test_sms", "update_shop_alias", "update_remark", "publish", "pause", "resume", "send", "clean", "run", "health_check", "health_check_all", "refresh_cert", "delete_deliveries", "replay_delivery", "reconcile_key"}
 	default:
 		return nil
 	}

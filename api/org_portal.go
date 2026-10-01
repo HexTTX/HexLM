@@ -129,3 +129,22 @@ func writeSeatLogs(c *gin.Context, org *models.Organization) {
 	}
 	c.JSON(http.StatusOK, gin.H{"total": total, "items": items})
 }
+
+// GetPortalEnterpriseLogs pages through the operations on the caller's organization, the owner's
+// included, without anyone's address.
+func GetPortalEnterpriseLogs(c *gin.Context) {
+	org, ok := portalOrganization(c)
+	if !ok {
+		return
+	}
+	page, pageSize := dashboardPage(c)
+	items, total, err := serviceProvider().Organization().WithContext(c.Request.Context()).AdminTrailPage(services.AdminTrailFilter{
+		AppID: org.AppID, OrganizationID: org.OrganizationID, Keyword: c.Query("keyword"),
+		StartDate: c.Query("start_date"), EndDate: c.Query("end_date"), Page: page, PageSize: pageSize,
+	})
+	if err != nil {
+		writeEnterpriseError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"total": total, "items": items})
+}

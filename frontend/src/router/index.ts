@@ -144,6 +144,7 @@ const agentComponentMap: Record<string, LazyComponent> = {
 const orgComponentMap: Record<string, LazyComponent> = {
   '/org-portal/dashboard': () => import('@/views/dashboard/EnterpriseDashboard.vue'),
   '/org-portal/enterprise': () => import('@/views/license/OrgEnterprise.vue'),
+  '/org-portal/logs': () => import('@/views/audit/OrgOperationLog.vue'),
 };
 
 const rootRoute: RouteRecordRaw = {

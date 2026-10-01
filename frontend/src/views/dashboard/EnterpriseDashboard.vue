@@ -129,6 +129,15 @@ function openSeatRecords() {
     }
 }
 
+// The whole admin trail is the operation log: the enterprise admin's own, or the owner's narrowed to this organization.
+function openOperationLog() {
+    if (orgAdmin.value) {
+        void router.push('/org-portal/logs');
+    } else {
+        void router.push({ path: '/audit/logs', query: { org: selectedId.value } });
+    }
+}
+
 const todayLine = computed(() => usage.value ? `今天在用 ${usage.value.in_use}/${usage.value.seat_cap} · 今天拒绝 ${usage.value.refused_today} 次` : '');
 const todayShort = computed(() => usage.value ? `在用 ${usage.value.in_use}/${usage.value.seat_cap} · 拒 ${usage.value.refused_today}` : '');
 const noEnterprises = computed(() => !orgAdmin.value && !enterprisesLoading.value && !enterprisesError.value && enterprises.value.length === 0);
@@ -233,9 +242,11 @@ const noEnterprises = computed(() => !orgAdmin.value && !enterprisesLoading.valu
 
                 <Card data-testid="enterprise-panel-admins" class="app-content-panel min-w-0 shadow-none border-muted">
                     <CardContent class="space-y-2 p-4">
-                        <!-- The whole log lives on the operation log page, which this panel will link to. -->
-                        <div class="flex h-7 items-center justify-between gap-2">
+                        <div class="flex items-center justify-between gap-2">
                             <h3 class="flex items-center gap-2 text-sm font-semibold text-foreground"><ScrollText class="h-4 w-4 text-primary" />管理留痕</h3>
+                            <Button data-testid="enterprise-panel-admins-more" variant="ghost" size="sm" class="h-7 px-2 text-xs text-muted-foreground" @click="openOperationLog">
+                                更多 <ChevronRight class="ml-0.5 h-3.5 w-3.5" />
+                            </Button>
                         </div>
                         <ListErrorState v-if="panelErrors.admins" title="管理留痕暂时不可用" :message="panelErrors.admins" @retry="loadPanels" />
                         <ListLoadingState v-else-if="!adminTrail" />

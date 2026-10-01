@@ -31,6 +31,10 @@ const adminTrail = { items: [
   { log_id: 'l-1', created_at: '2026-09-28T02:00:00Z', operator_name: 'lab_admin', operator_role: 'org_admin', action: 'grant', detail: '加入名单 c-1' },
   { log_id: 'l-2', created_at: '2026-09-27T02:00:00Z', operator_name: 'owner', operator_role: 'admin', action: 'reset_password', detail: '重置共用口令 lab_shared_front_desk' },
 ] }
+const operationLogs = { total: 1, items: [
+  { log_id: 'op-1', created_at: '2026-09-28T02:00:00Z', app_id: 'e2e-app', user_id: 'org-admin', operator_username: 'lab_admin', operator_display_name: '', operator_role: 'org_admin',
+    module: 'enterprise', action: 'grant', target_id: 'org-lab', detail: '加入名单 c-1', ip: '203.0.113.9', location: '', carrier: '', user_agent: 'Mozilla/5.0', success: true, error: '' },
+] }
 
 async function mockPanels(page: Page, base: string) {
   await page.route('**/api/**', async route => {
@@ -45,6 +49,9 @@ async function mockPanels(page: Page, base: string) {
       [`/api/v1${base}/dashboard/seat-trail`]: seatTrail,
       [`/api/v1${base}/dashboard/device-trail`]: deviceTrail,
       [`/api/v1${base}/dashboard/admin-trail`]: adminTrail,
+      '/api/v1/license/enterprises/org-lab': { organization_id: 'org-lab', name: '星辰工作室' },
+      '/api/v1/logs/operation': operationLogs,
+      '/api/v1/org/enterprise/logs': adminTrail,
     }
     await route.fulfill({ json: responses[path] ?? {} })
   })
@@ -129,4 +136,50 @@ test('the enterprise admin reads its own dashboard', async ({ page }) => {
   await page.getByTestId('enterprise-admin-trail-row').first().waitFor()
   await expect(page.getByTestId('enterprise-dashboard-picker')).toHaveCount(0)
   await expectNoWrap(page, 'enterprise admin dashboard')
+
+  // The admin panel's "more" opens the organization's own operation log.
+  await page.getByTestId('enterprise-panel-admins-more').click()
+  await expect(page).toHaveURL(/\/org-portal\/logs$/)
+  await expect(page.getByTestId('org-operation-row')).toHaveCount(2)
+  await expect(page.getByTestId('org-operation-row').nth(1)).toContainText('会长')
+  await expectNoWrap(page, 'enterprise admin operation log')
+
+  // On desktop the search and the date tabs share one row whose edges match the list below.
+  await page.setViewportSize(DESKTOP)
+  await page.waitForTimeout(350)
+  const search = (await page.getByTestId('org-operation-search').boundingBox())!
+  const dates = (await page.getByTestId('org-operation-date-filters').boundingBox())!
+  const list = (await page.getByTestId('org-operation-list').boundingBox())!
+  expect(Math.round(search.x)).toBe(Math.round(list.x))
+  expect(Math.round(dates.x + dates.width)).toBe(Math.round(list.x + list.width))
+  expect(Math.round(dates.y)).toBe(Math.round(search.y))
+  expect(Math.round(dates.height)).toBe(Math.round(search.height))
+  const active = (await page.getByTestId('org-operation-date-all').boundingBox())!
+  const indicator = (await page.getByTestId('org-operation-date-filters').locator('.hexlm-tabs-indicator').boundingBox())!
+  expect(Math.round(indicator.y)).toBe(Math.round(active.y))
+  expect(Math.round(indicator.height)).toBe(Math.round(active.height))
+})
+
+test('the owner follows the admin panel into the operation log for that organization only', async ({ page }) => {
+  await mockAuthenticatedAdminSession(page)
+  await mockPanels(page, '/license/enterprises/org-lab')
+  await page.setViewportSize(DESKTOP)
+  await page.goto('/dashboard/enterprise')
+  await page.getByTestId('enterprise-admin-trail-row').first().waitFor()
+
+  const listRequest = page.waitForRequest(request => request.url().includes('/logs/operation') && request.url().includes('organization_id=org-lab'))
+  await page.getByTestId('enterprise-panel-admins-more').click()
+  await expect(page).toHaveURL(/\/audit\/logs\?org=org-lab/)
+  expect(new URL((await listRequest).url()).searchParams.get('start_date')).toBeNull()
+  await expect(page.getByTestId('operation-log-organization-filter')).toContainText('只看 星辰工作室 的记录')
+  await expect(page.getByText('企业管理 lab_admin').first()).toBeVisible()
+
+  await page.getByTestId('operation-log-organization-clear').click()
+  await expect(page).not.toHaveURL(/org=/)
+  await expect(page.getByTestId('operation-log-organization-filter')).toHaveCount(0)
+
+  await page.setViewportSize(PHONE)
+  await page.goto('/audit/logs?org=org-lab')
+  await page.getByTestId('operation-log-organization-filter').waitFor()
+  await expectNoWrap(page, 'owner operation log for one organization')
 })
