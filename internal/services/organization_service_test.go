@@ -239,7 +239,7 @@ func TestDisablingEndsTheSessionsAndDeletingErasesTheCredentials(t *testing.T) {
 	require.NoError(t, err)
 
 	require.ErrorIs(t, orgs.Delete(orgTestLine, lab.OrganizationID, identityTestNow), ErrOrganizationActive)
-	disabled, err := orgs.SetStatus(orgTestLine, lab.OrganizationID, models.OrgStatusDisabled, identityTestNow.Add(time.Minute))
+	disabled, _, err := orgs.SetStatus(orgTestLine, lab.OrganizationID, models.OrgStatusDisabled, identityTestNow.Add(time.Minute))
 	require.NoError(t, err)
 	require.False(t, disabled.Active())
 	_, err = termsession.Default().Get(session.SessionID, identityTestNow.Add(time.Minute))

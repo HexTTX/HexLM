@@ -59,7 +59,7 @@ func TestEnterpriseAuthorizationStaysOnWhileAnOrganizationIsActive(t *testing.T)
 	require.Equal(t, http.StatusConflict, recorder.Code, recorder.Body.String())
 	require.True(t, reloadLineApp(t, db).EnterpriseEnabled)
 
-	_, err = services.NewOrganizationService(db).SetStatus(lineTestAppID, org.OrganizationID, models.OrgStatusDisabled, time.Now())
+	_, _, err = services.NewOrganizationService(db).SetStatus(lineTestAppID, org.OrganizationID, models.OrgStatusDisabled, time.Now())
 	require.NoError(t, err)
 	require.Equal(t, http.StatusOK, putAppInfo(t, map[string]any{"enterprise_enabled": false}).Code)
 	require.False(t, reloadLineApp(t, db).EnterpriseEnabled)

@@ -99,4 +99,27 @@ func registerAdminApplicationRoutes(adminAPI *gin.RouterGroup) {
 		cards.POST("/:id/revoke", middleware.GlobalRateLimitMiddleware(5*time.Second, 5), api.RevokeCardBatch)
 		cards.POST("/:id/cards/:card_id/revoke", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.RevokeBatchCard)
 	}
+
+	// Enterprise users: organizations, their shared credentials, machine lists and seat trail
+	enterprises := adminAPI.Group("/license/enterprises")
+	{
+		enterprises.GET("", api.GetEnterprises)
+		enterprises.POST("", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.CreateEnterprise)
+		enterprises.GET("/:id", api.GetEnterprise)
+		enterprises.PUT("/:id", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.UpdateEnterprise)
+		enterprises.POST("/:id/disable", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.DisableEnterprise)
+		enterprises.POST("/:id/enable", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.EnableEnterprise)
+		enterprises.DELETE("/:id", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.DeleteEnterprise)
+		enterprises.GET("/:id/credentials", api.GetEnterpriseCredentials)
+		enterprises.POST("/:id/accounts", middleware.GlobalRateLimitMiddleware(6*time.Second, 20), api.CreateEnterpriseAccount)
+		enterprises.POST("/:id/cards", middleware.GlobalRateLimitMiddleware(6*time.Second, 20), api.CreateEnterpriseCard)
+		enterprises.POST("/:id/dogs", middleware.GlobalRateLimitMiddleware(6*time.Second, 10), api.EnrollEnterpriseDogs)
+		enterprises.POST("/:id/credentials/:end_user_id/reset-password", middleware.GlobalRateLimitMiddleware(5*time.Second, 5), api.ResetEnterprisePassword)
+		enterprises.DELETE("/:id/credentials/:end_user_id", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.EraseEnterpriseCredential)
+		enterprises.GET("/:id/devices", api.GetEnterpriseDevices)
+		enterprises.POST("/:id/devices/:chain_id/grant", middleware.GlobalRateLimitMiddleware(2*time.Second, 20), api.GrantEnterpriseDevice)
+		enterprises.POST("/:id/devices/:chain_id/ungrant", middleware.GlobalRateLimitMiddleware(2*time.Second, 20), api.UngrantEnterpriseDevice)
+		enterprises.DELETE("/:id/devices/:chain_id", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.DropEnterpriseDevice)
+		enterprises.GET("/:id/seat-logs", api.GetEnterpriseSeatLogs)
+	}
 }

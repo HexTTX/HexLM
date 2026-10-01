@@ -168,25 +168,27 @@ func (s *OrganizationService) Update(appID, orgID string, in OrganizationInput, 
 	return org, nil
 }
 
-// SetStatus enables or disables an organization. Disabling ends every session it holds on the
-// spot; afterwards its machines get SeatUnassigned until it is enabled again with its list intact.
-func (s *OrganizationService) SetStatus(appID, orgID, status string, now time.Time) (*models.Organization, error) {
+// SetStatus enables or disables an organization and returns how many sessions that ended.
+// Disabling ends every session it holds on the spot; afterwards its machines get SeatUnassigned
+// until it is enabled again with its list intact.
+func (s *OrganizationService) SetStatus(appID, orgID, status string, now time.Time) (*models.Organization, int, error) {
 	if status != models.OrgStatusActive && status != models.OrgStatusDisabled {
-		return nil, ErrOrganizationInvalid
+		return nil, 0, ErrOrganizationInvalid
 	}
 	org, err := s.Get(appID, orgID)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	if err := s.db.Model(&models.Organization{}).Where("organization_id = ?", orgID).
 		Updates(map[string]any{"status": status, "updated_at": now}).Error; err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	org.Status, org.UpdatedAt = status, now
+	ended := 0
 	if status == models.OrgStatusDisabled {
-		termsession.Default().End(termsession.Match{AppIDs: []string{appID}, OrganizationID: orgID}, termsession.EndSeatRevoked, now)
+		ended = termsession.Default().End(termsession.Match{AppIDs: []string{appID}, OrganizationID: orgID}, termsession.EndSeatRevoked, now)
 	}
-	return org, nil
+	return org, ended, nil
 }
 
 // Delete removes a disabled organization. Its shared credentials are erased by the erase rules,
@@ -370,7 +372,8 @@ func (s *OrganizationService) Ungrant(appID, orgID, chainID string, now time.Tim
 		Update("revoked_at", now).Error; err != nil {
 		return err
 	}
-	termsession.Default().End(termsession.Match{ChainID: chainID}, termsession.EndSeatRevoked, now)
+	// Only a session of this organization ends, whatever chain the caller names.
+	termsession.Default().End(termsession.Match{AppIDs: []string{appID}, OrganizationID: orgID, ChainID: chainID}, termsession.EndSeatRevoked, now)
 	return nil
 }
 
@@ -406,10 +409,16 @@ func (s *OrganizationService) HasGrant(chainID string) (bool, error) {
 // grow the table; the row moves to the machine's newest chain, since every first authentication
 // gives it one. An admission always starts a row of its own.
 func (s *OrganizationService) RecordGate(org *models.Organization, chainID, outcome string, now time.Time) error {
-	chain := chainID
+	var owner *models.ReissueCredential
+	var found models.ReissueCredential
+	if err := s.db.Select("end_user_id", "device_id").Where("chain_id = ?", chainID).Take(&found).Error; err == nil {
+		owner = &found
+	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
+		return err
+	}
 	if outcome != models.SeatGranted {
 		var last models.SeatLog
-		err := sameMachineRows(s.db, chainID).Order("occurred_at DESC").Order("seat_log_id DESC").Take(&last).Error
+		err := sameMachineRows(s.db, chainID, owner).Order("occurred_at DESC").Order("seat_log_id DESC").Take(&last).Error
 		switch {
 		case err == nil && last.Outcome == outcome:
 			return s.db.Model(&models.SeatLog{}).Where("seat_log_id = ?", last.SeatLogID).
@@ -418,21 +427,25 @@ func (s *OrganizationService) RecordGate(org *models.Organization, chainID, outc
 			return err
 		}
 	}
-	return s.db.Create(&models.SeatLog{
+	chain := chainID
+	row := &models.SeatLog{
 		SeatLogID: uuid.NewString(), OrganizationID: org.OrganizationID, AppID: org.AppID, Outcome: outcome,
 		Repeat: 1, OccurredAt: now, LastAt: &now, ChainID: &chain,
-	}).Error
+	}
+	if owner != nil {
+		row.EndUserID = &owner.EndUserID
+	}
+	return s.db.Create(row).Error
 }
 
 // sameMachineRows selects the seat log rows of every chain the identity held on the device the
 // chain belongs to; for a chain the table does not know, the rows of that chain alone.
-func sameMachineRows(db *gorm.DB, chainID string) *gorm.DB {
-	var chain models.ReissueCredential
-	if err := db.Select("end_user_id", "device_id").Where("chain_id = ?", chainID).Take(&chain).Error; err != nil {
+func sameMachineRows(db *gorm.DB, chainID string, owner *models.ReissueCredential) *gorm.DB {
+	if owner == nil {
 		return db.Where("chain_id = ?", chainID)
 	}
 	return db.Where("chain_id IN (?)", db.Model(&models.ReissueCredential{}).Select("chain_id").
-		Where("end_user_id = ? AND device_id = ?", chain.EndUserID, chain.DeviceID))
+		Where("end_user_id = ? AND device_id = ?", owner.EndUserID, owner.DeviceID))
 }
 
 // SweepSeatLogs deletes the seat log rows whose last decision is older than the retention.

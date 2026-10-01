@@ -237,6 +237,10 @@ const (
 	PermissionUserUpdate = "user:update"
 	PermissionUserDelete = "user:delete"
 
+	// Enterprise authorization
+	PermissionEnterpriseView   = "enterprise:view"
+	PermissionEnterpriseUpdate = "enterprise:update"
+
 	// 订单管理
 	PermissionOrderView   = "order:view"
 	PermissionOrderUpdate = "order:update"
@@ -269,6 +273,7 @@ var RolePermissions = map[string][]string{
 		PermissionAgentView, PermissionAgentCreate, PermissionAgentUpdate, PermissionAgentDelete, PermissionAgentLogin,
 		PermissionCardView, PermissionCardCreate, PermissionCardUpdate, PermissionCardDelete,
 		PermissionUserView, PermissionUserCreate, PermissionUserUpdate, PermissionUserDelete,
+		PermissionEnterpriseView, PermissionEnterpriseUpdate,
 		PermissionOrderView, PermissionOrderUpdate,
 		PermissionProductView, PermissionProductCreate, PermissionProductUpdate, PermissionProductDelete,
 		PermissionPromotionView, PermissionPromotionCreate, PermissionPromotionUpdate, PermissionPromotionDelete,

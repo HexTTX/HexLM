@@ -137,14 +137,14 @@ func TestADisabledOrganizationAdmitsNobody(t *testing.T) {
 	h.register(orgs, org, "pc-1")
 	boot := h.mustSignIn(accountIdentity("lab", password, "pc-1"))
 
-	_, err := orgs.SetStatus(lineID, org.OrganizationID, models.OrgStatusDisabled, h.now)
+	_, _, err := orgs.SetStatus(lineID, org.OrganizationID, models.OrgStatusDisabled, h.now)
 	require.NoError(t, err)
 	require.Equal(t, termv1.Status_STATUS_SESSION_EXPIRED, h.heartbeat(boot.Session))
 	result, _ := h.rebuild(boot)
 	require.Equal(t, termv1.Status_STATUS_SEAT_UNASSIGNED, result.Status)
 	require.Equal(t, termv1.Status_STATUS_SEAT_UNASSIGNED, h.status(accountIdentity("lab", password, "pc-1")))
 
-	_, err = orgs.SetStatus(lineID, org.OrganizationID, models.OrgStatusActive, h.now)
+	_, _, err = orgs.SetStatus(lineID, org.OrganizationID, models.OrgStatusActive, h.now)
 	require.NoError(t, err)
 	rebuilt, _ := h.rebuild(boot)
 	require.Equal(t, termv1.Status_STATUS_SUCCESS, rebuilt.Status, "enabled again, the list is as it was")
