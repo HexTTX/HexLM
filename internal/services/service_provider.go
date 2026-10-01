@@ -56,6 +56,11 @@ func (p Provider) MerchantConfig() *MerchantConfigService {
 	return NewMerchantConfigService(p.DB())
 }
 
+// PayCase creates a payment case service with the provider DB.
+func (p Provider) PayCase() *PayCaseService {
+	return NewPayCaseService(p.DB())
+}
+
 // PaymentFlow creates a payment flow service with the provider DB.
 func (p Provider) PaymentFlow() *PaymentFlowService {
 	return NewPaymentFlowService(p.DB())

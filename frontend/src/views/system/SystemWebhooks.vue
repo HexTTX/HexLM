@@ -359,11 +359,11 @@ const webhookAlertGroups: WebhookAlertGroup[] = [
         key: "payment",
         label: "资金链路",
         items: [
-            { key: "payment.callback_failed", label: "支付回调处理失败" },
-            { key: "payment.verify_failed", label: "支付验签失败" },
-            { key: "order.delivery_failed", label: "订单发货失败" },
-            { key: "refund.exhausted", label: "退款重试耗尽" },
-            { key: "reconciliation.mismatch", label: "支付对账异常" },
+            { key: "payment.verify_failed", label: "收款回调验签失败" },
+            { key: "payment.case_opened", label: "收款差异待处理" },
+            { key: "payment.merchant_config_changed", label: "收款配置变更" },
+            { key: "payment.recon_failed", label: "对账没对完" },
+            { key: "payment.recon_closed", label: "对账关单" },
         ],
     },
     {
@@ -383,7 +383,6 @@ const webhookAlertGroups: WebhookAlertGroup[] = [
         items: [
             { key: "user.registered", label: "用户注册成功" },
             { key: "user.disabled", label: "用户已停用" },
-            { key: "payment.succeeded", label: "支付成功" },
         ],
     },
 ];
@@ -394,11 +393,11 @@ const selectedWebhookAlertKeys = ref<string[]>([
     "auth.token_abuse",
     "auth.disabled_account_login",
     "auth.client_login_locked",
-    "payment.callback_failed",
     "payment.verify_failed",
-    "order.delivery_failed",
-    "refund.exhausted",
-    "reconciliation.mismatch",
+    "payment.case_opened",
+    "payment.merchant_config_changed",
+    "payment.recon_failed",
+    "payment.recon_closed",
     "system.alert",
     "system.scheduler_panic",
 ]);

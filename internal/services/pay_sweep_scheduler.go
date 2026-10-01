@@ -15,6 +15,10 @@ const paySweepSchedulerName = "pay_sweep"
 // paySweepInterval is how often started payments are asked about and expired ones closed.
 const paySweepInterval = time.Minute
 
+// payReconInterval is how often a reconciliation pass looks for bill days still to do; each day is
+// pulled at most once a calendar day, so most passes only read the run table.
+const payReconInterval = time.Hour
+
 type paySweepScheduler struct {
 	service  *PaymentFlowService
 	now      func() time.Time
@@ -23,7 +27,8 @@ type paySweepScheduler struct {
 }
 
 // StartPaySweepScheduler starts a pass each minute that asks the channels about started payments
-// and closes the ones whose window has passed. Only the instance holding the lease runs a pass.
+// and closes the ones whose window has passed, adding a reconciliation pass once an hour. Only the
+// instance holding the lease runs a pass.
 //
 // Lifecycle: StopPaySweepScheduler ends the loop after the pass in progress.
 func StartPaySweepScheduler() {
@@ -51,12 +56,18 @@ func WaitPaySweepScheduler(ctx context.Context) error {
 }
 
 func (s *paySweepScheduler) loop() {
+	var lastRecon time.Time
 	pass := func() {
 		if s.service.db == nil {
 			return
 		}
 		runAsSchedulerLeaseOwner(s.service.db, paySweepSchedulerName, func() {
-			s.service.RunSweepPass(s.now())
+			now := s.now()
+			s.service.RunSweepPass(now)
+			if now.Sub(lastRecon) >= payReconInterval {
+				s.service.RunReconcilePass(now)
+				lastRecon = now
+			}
 		})
 	}
 	pass()
@@ -86,5 +97,19 @@ func (s *PaymentFlowService) RunSweepPass(now time.Time) {
 		kit.Logger.Warn("pay sweep failed", zap.Error(err))
 	} else if result.Paid+result.Closed > 0 {
 		kit.Logger.Info("pay sweep settled purchases", zap.Int("paid", result.Paid), zap.Int("closed", result.Closed), zap.Int("asked", result.Asked))
+	}
+}
+
+// RunReconcilePass runs one reconciliation pass; failures are logged rather than returned, and
+// days that did not get done are reported per config through the alert channels.
+func (s *PaymentFlowService) RunReconcilePass(now time.Time) {
+	result, err := s.Reconcile(now)
+	if kit.Logger == nil {
+		return
+	}
+	if err != nil {
+		kit.Logger.Warn("reconciliation pass failed", zap.Error(err))
+	} else if result.Done+result.Failed > 0 {
+		kit.Logger.Info("reconciliation pass finished", zap.Int("done", result.Done), zap.Int("failed", result.Failed), zap.Int("cases_opened", result.CasesOpened))
 	}
 }

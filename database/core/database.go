@@ -507,6 +507,7 @@ func databaseSchemaModels() []interface{} {
 		&models.MerchantConfig{},
 		&models.PayCase{},
 		&models.PayCapBucket{},
+		&models.ReconRun{},
 		&models.SchedulerLease{},
 		&models.CloudFunction{},
 		&models.CloudFunctionTriggerReconciliationCase{},

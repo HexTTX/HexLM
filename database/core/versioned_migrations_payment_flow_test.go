@@ -91,3 +91,43 @@ func TestPaymentFlowMigrationIsANoOpOnANewDatabase(t *testing.T) {
 
 	requirePaymentFlowSchema(t, db)
 }
+
+func reconRunsMigrationFor(t *testing.T, driver string) VersionedMigration {
+	t.Helper()
+	migrations, err := LoadVersionedMigrations(driver)
+	require.NoError(t, err)
+	migration := migrations[84]
+	require.EqualValues(t, reconRunsMigrationVersion, migration.Version)
+	require.Equal(t, "recon_runs", migration.Name)
+	return migration
+}
+
+func TestReconRunsMigrationIsDefinedForAllDrivers(t *testing.T) {
+	for _, driver := range []string{"sqlite", "mysql", "postgres"} {
+		t.Run(driver, func(t *testing.T) {
+			migration := reconRunsMigrationFor(t, driver)
+			require.Contains(t, migration.SQL, "CREATE TABLE IF NOT EXISTS recon_runs (")
+			require.Contains(t, migration.SQL, "PRIMARY KEY (merchant_config_id, bill_date)")
+		})
+	}
+}
+
+// Both an existing database and a new install end up with one row per config and bill day.
+func TestReconRunsMigrationCreatesTheTableOnce(t *testing.T) {
+	for name, schema := range map[string][]any{"existing": {&SchemaMigration{}}, "new install": append(databaseSchemaModels(), &SchemaMigration{})} {
+		t.Run(name, func(t *testing.T) {
+			db := setupVersionedMigrationTestDB(t)
+			require.NoError(t, db.AutoMigrate(schema...))
+			migration := reconRunsMigrationFor(t, "sqlite")
+			require.NoError(t, applySQLiteVersionedMigrationForTest(db, migration))
+			require.NoError(t, db.Where("version = ?", migration.Version).Delete(&SchemaMigration{}).Error)
+			require.NoError(t, applySQLiteVersionedMigrationForTest(db, migration))
+
+			run := func() *models.ReconRun {
+				return &models.ReconRun{MerchantConfigID: "mc-aaaa-aaaa", BillDate: "2026-10-01", Status: models.ReconStatusDone, UpdatedAt: time.Now()}
+			}
+			require.NoError(t, db.Create(run()).Error)
+			require.Error(t, db.Create(run()).Error, "one row per config and bill day")
+		})
+	}
+}

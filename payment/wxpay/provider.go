@@ -542,17 +542,14 @@ func (p *Provider) doRequest(method, path string, body interface{}) (map[string]
 		bodyStr = string(b)
 	}
 
-	signature := p.signRequest(method, path, timestamp, nonce, bodyStr)
-	if signature == "" {
-		return nil, payment.NewPaymentError(payment.ErrCodeSignFailed, "failed to sign request")
+	authorization, err := p.authorization(method, path, timestamp, nonce, bodyStr)
+	if err != nil {
+		return nil, err
 	}
-	authorization := fmt.Sprintf("WECHATPAY2-SHA256-RSA2048 mchid=\"%s\",nonce_str=\"%s\",timestamp=\"%s\",serial_no=\"%s\",signature=\"%s\"",
-		p.config.MchID, nonce, timestamp, p.config.SerialNo, signature)
 
 	// 构建请求
 	url := p.gatewayURL + path
 	var req *http.Request
-	var err error
 
 	if body != nil {
 		req, err = http.NewRequest(method, url, strings.NewReader(bodyStr))
@@ -616,6 +613,11 @@ func (p *Provider) errorResponse(resp *http.Response, rawBody []byte) error {
 			return err
 		}
 		return payment.NewPaymentError(payment.ErrCodeOrderNotFound, text)
+	case body.Code == "NO_STATEMENT_EXIST":
+		if err := p.verifyResponseSignature(resp.Header, rawBody); err != nil {
+			return err
+		}
+		return payment.NewPaymentError(payment.ErrCodeBillNotExist, text)
 	case resp.StatusCode == http.StatusUnauthorized:
 		return payment.NewPaymentError(payment.ErrCodeSignFailed, text)
 	default:
@@ -646,6 +648,16 @@ func (p *Provider) verifyResponseSignature(headers http.Header, rawBody []byte) 
 		return payment.NewPaymentError(payment.ErrCodeVerifyFailed, "WeChat Pay response signature verification failed", err)
 	}
 	return nil
+}
+
+// authorization builds the Authorization header of one request.
+func (p *Provider) authorization(method, path, timestamp, nonce, body string) (string, error) {
+	signature := p.signRequest(method, path, timestamp, nonce, body)
+	if signature == "" {
+		return "", payment.NewPaymentError(payment.ErrCodeSignFailed, "failed to sign request")
+	}
+	return fmt.Sprintf("WECHATPAY2-SHA256-RSA2048 mchid=\"%s\",nonce_str=\"%s\",timestamp=\"%s\",serial_no=\"%s\",signature=\"%s\"",
+		p.config.MchID, nonce, timestamp, p.config.SerialNo, signature), nil
 }
 
 // signRequest 对请求签名

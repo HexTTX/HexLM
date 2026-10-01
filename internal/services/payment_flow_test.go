@@ -28,6 +28,8 @@ type fakeGateway struct {
 	notifyErr  error
 	createErr  error
 	notifyURLs []string
+	bills      map[string][]payment.BillRecord
+	billErr    map[string]error
 }
 
 func (g *fakeGateway) Create(req *payment.CreatePaymentRequest) (*payment.CreatePaymentResponse, error) {
@@ -60,6 +62,10 @@ func (g *fakeGateway) VerifyNotification([]byte, map[string]string) (*payment.Pa
 	return g.notify, g.notifyErr
 }
 
+func (g *fakeGateway) Bill(date string) ([]payment.BillRecord, error) {
+	return g.bills[date], g.billErr[date]
+}
+
 type flowFixture struct {
 	db       *gorm.DB
 	gateway  *fakeGateway
@@ -71,11 +77,12 @@ func setupPaymentFlow(t *testing.T) *flowFixture {
 	t.Helper()
 	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&models.App{}, &models.MerchantConfig{}, &models.Purchase{}, &models.PayCase{}, &models.PayCapBucket{}))
+	require.NoError(t, db.AutoMigrate(&models.App{}, &models.User{}, &models.MerchantConfig{}, &models.Purchase{}, &models.PayCase{}, &models.PayCapBucket{}, &models.ReconRun{}))
 	oldConfig := config.ConfigData
 	config.ConfigData = config.DefaultConfig()
 	config.ConfigData.App.PublicBaseURL = "https://hexlm.example.com/"
-	gateway := &fakeGateway{query: map[string]*payment.QueryOrderResponse{}, queryErr: map[string]error{}}
+	gateway := &fakeGateway{query: map[string]*payment.QueryOrderResponse{}, queryErr: map[string]error{},
+		bills: map[string][]payment.BillRecord{}, billErr: map[string]error{}}
 	oldOpen := openMerchantGateway
 	openMerchantGateway = func(_ *models.MerchantConfig, notifyURL string) (merchantGateway, error) {
 		gateway.notifyURLs = append(gateway.notifyURLs, notifyURL)

@@ -56,6 +56,32 @@ func (PayCase) TableName() string {
 	return "pay_cases"
 }
 
+// Reconciliation run states.
+const (
+	ReconStatusDone   = "Done"
+	ReconStatusFailed = "Failed"
+)
+
+// ReconRun records how far one bill day of one direct merchant config got. Done means the bill
+// was fetched and every line compared, a day without trades included; a Failed day is pulled
+// again on later days until it is seven days old. Aggregator configs are not reconciled.
+type ReconRun struct {
+	MerchantConfigID string `gorm:"primaryKey;size:16;column:merchant_config_id" json:"merchant_config_id"`
+	// The Beijing calendar day of the bill, as 2026-10-01.
+	BillDate    string    `gorm:"primaryKey;size:10;column:bill_date" json:"bill_date"`
+	Status      string    `gorm:"size:16;not null;column:status" json:"status"`
+	Attempts    int       `gorm:"not null;default:0;column:attempts" json:"attempts"`
+	BillRows    int       `gorm:"not null;default:0;column:bill_rows" json:"bill_rows"`
+	CasesOpened int       `gorm:"not null;default:0;column:cases_opened" json:"cases_opened"`
+	Error       string    `gorm:"size:500;not null;default:'';column:error" json:"error"`
+	UpdatedAt   time.Time `gorm:"not null;column:updated_at" json:"updated_at"`
+}
+
+// TableName returns the table of reconciliation runs.
+func (ReconRun) TableName() string {
+	return "recon_runs"
+}
+
 // Daily payment cap scopes: a merchant config, or a buyer on one line.
 const (
 	PayCapScopeMerchant = "Merchant"

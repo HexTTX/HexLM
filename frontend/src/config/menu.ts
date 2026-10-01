@@ -50,7 +50,8 @@ import {
   Wrench,
   Server,
   Bug,
-  MailCheck
+  MailCheck,
+  Scale
 } from 'lucide-vue-next';
 import type { Component } from 'vue';
 
@@ -130,6 +131,7 @@ export const menuItems: MenuItem[] = [
     path: '/audit',
     children: [
       { title: '销售流水', path: '/audit/sales', icon: History },
+      { title: '对账差异', path: '/audit/pay-cases', icon: Scale },
       { title: '脚本错误', path: '/audit/script-errors', icon: Bug },
       { title: '操作日志', path: '/audit/logs', icon: FileText }
     ]

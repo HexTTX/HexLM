@@ -12,12 +12,13 @@ import (
 )
 
 // merchantGateway is one merchant config's way to its channel: open an order, ask about it,
-// close it, and check a callback that claims to come from the channel.
+// close it, check a callback that claims to come from the channel, and fetch a day's bill.
 type merchantGateway interface {
 	Create(req *payment.CreatePaymentRequest) (*payment.CreatePaymentResponse, error)
 	Query(outTradeNo string) (*payment.QueryOrderResponse, error)
 	Close(outTradeNo string) error
 	VerifyNotification(body []byte, headers map[string]string) (*payment.PaymentNotification, error)
+	Bill(date string) ([]payment.BillRecord, error)
 }
 
 // openMerchantGateway builds the gateway of a config whose orders call back to notifyURL. Tests
@@ -86,6 +87,14 @@ func (g providerGateway) VerifyNotification(body []byte, headers map[string]stri
 	return g.provider.VerifyNotification(body, headers)
 }
 
+func (g providerGateway) Bill(date string) ([]payment.BillRecord, error) {
+	source, ok := g.provider.(payment.BillSource)
+	if !ok {
+		return nil, payment.NewPaymentError(payment.ErrCodeChannelNotSupport, g.provider.Code()+" hands over no trade bill")
+	}
+	return source.TradeBill(date)
+}
+
 // yungouGateway serves one wallet of a YunGouOS merchant number. It opens scan-to-pay orders
 // only; the hosted cashier and the mobile page come with the web store.
 type yungouGateway struct {
@@ -119,4 +128,10 @@ func (g yungouGateway) VerifyNotification(body []byte, _ map[string]string) (*pa
 		return nil, payment.NewPaymentError(payment.ErrCodeResponseInvalid, "YunGouOS callback is not a form", err)
 	}
 	return g.client.VerifyNotify(values)
+}
+
+// Bill is not offered: YunGouOS settles in batches and its statement cannot be matched line by
+// line, so aggregator configs are not reconciled.
+func (g yungouGateway) Bill(string) ([]payment.BillRecord, error) {
+	return nil, payment.NewPaymentError(payment.ErrCodeChannelNotSupport, "YunGouOS bills are settlement statements, not trade lines")
 }

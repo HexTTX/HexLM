@@ -86,7 +86,7 @@ describe('admin menu config', () => {
   it('does not duplicate agent ledger under financial audit', () => {
     const auditChildren = menuItems.find(item => item.path === '/audit')?.children ?? []
 
-    expect(auditChildren.map(item => item.title)).toEqual(['销售流水', '脚本错误', '操作日志'])
+    expect(auditChildren.map(item => item.title)).toEqual(['销售流水', '对账差异', '脚本错误', '操作日志'])
     expect(auditChildren.some(item => item.path === '/agent/ledger')).toBe(false)
     expect(auditChildren.some(item => item.title === '资金明细')).toBe(false)
   })

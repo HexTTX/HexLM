@@ -140,7 +140,7 @@ const multiChannelPayload = {
       enabled: true,
       status: 'active',
       min_level: 'warning',
-      event_types: '["payment.callback_failed","payment.verify_failed","order.delivery_failed","refund.exhausted","reconciliation.mismatch","system.scheduler_panic","system.slow_query"]',
+      event_types: '["payment.verify_failed","payment.case_opened","payment.merchant_config_changed","payment.recon_failed","payment.recon_closed","system.scheduler_panic","system.slow_query"]',
       config: '{"bot_token":"****","chat_id":"-1001234567890"}',
       sort_order: 1
     }
@@ -173,7 +173,7 @@ const createdTelegramPayload = {
   enabled: true,
   status: 'active',
   min_level: 'warning',
-  event_types: '["payment.callback_failed","payment.verify_failed","order.delivery_failed","refund.exhausted","reconciliation.mismatch","system.scheduler_panic","system.slow_query"]',
+  event_types: '["payment.verify_failed","payment.case_opened","payment.merchant_config_changed","payment.recon_failed","payment.recon_closed","system.scheduler_panic","system.slow_query"]',
   config: '{"bot_token":"****","chat_id":"-1001234567890"}'
 }
 
@@ -397,8 +397,8 @@ describe('SystemWebhooks', () => {
 	      event_types: expect.arrayContaining([
 	        'auth.admin_login_failed', 'auth.agent_login_failed', 'auth.token_abuse',
 	        'auth.disabled_account_login', 'auth.client_login_locked',
-	        'payment.callback_failed', 'payment.verify_failed', 'order.delivery_failed',
-	        'refund.exhausted', 'reconciliation.mismatch',
+	        'payment.verify_failed', 'payment.case_opened', 'payment.merchant_config_changed',
+	        'payment.recon_failed', 'payment.recon_closed',
 	        'system.alert', 'system.scheduler_panic',
 	      ]),
       config: expect.objectContaining({
@@ -1276,11 +1276,12 @@ describe('SystemWebhooks', () => {
     expect(wrapper.get('[data-testid="webhook-alert-items"]').classes()).toContain('collapse-panel-fade')
     expect(wrapper.get('[data-testid="webhook-alert-items"]').classes()).not.toContain('lg:grid-cols-3')
 
-    expect(configCard.text()).toContain('支付回调处理失败')
-    expect(configCard.text()).toContain('支付验签失败')
-    expect(configCard.text()).toContain('订单发货失败')
-    expect(configCard.text()).toContain('退款重试耗尽')
-    expect(configCard.text()).toContain('支付对账异常')
+    expect(configCard.text()).toContain('收款差异待处理')
+    expect(configCard.text()).toContain('收款回调验签失败')
+    expect(configCard.text()).toContain('收款配置变更')
+    expect(configCard.text()).toContain('对账没对完')
+    expect(configCard.text()).toContain('对账关单')
+    expect(configCard.text()).not.toContain('订单发货失败')
     expect(configCard.text()).toContain('定时任务异常')
     expect(configCard.text()).toContain('慢查询')
 	    expect(configCard.text()).toContain('核心安全')
@@ -1294,22 +1295,22 @@ describe('SystemWebhooks', () => {
 	    expect(wrapper.find('[data-testid="webhook-alert-item-auth.token_abuse"]').exists()).toBe(true)
 	    expect(wrapper.find('[data-testid="webhook-alert-item-auth.disabled_account_login"]').exists()).toBe(true)
 	    expect(wrapper.find('[data-testid="webhook-alert-item-auth.client_login_locked"]').exists()).toBe(true)
-	    expect(wrapper.find('[data-testid="webhook-alert-item-payment.callback_failed"]').exists()).toBe(true)
+	    expect(wrapper.find('[data-testid="webhook-alert-item-payment.case_opened"]').exists()).toBe(true)
 	    expect(wrapper.find('[data-testid="webhook-alert-item-payment.verify_failed"]').exists()).toBe(true)
-	    expect(wrapper.find('[data-testid="webhook-alert-item-order.delivery_failed"]').exists()).toBe(true)
-	    expect(wrapper.find('[data-testid="webhook-alert-item-refund.exhausted"]').exists()).toBe(true)
-	    expect(wrapper.find('[data-testid="webhook-alert-item-reconciliation.mismatch"]').exists()).toBe(true)
+	    expect(wrapper.find('[data-testid="webhook-alert-item-payment.merchant_config_changed"]').exists()).toBe(true)
+	    expect(wrapper.find('[data-testid="webhook-alert-item-payment.recon_failed"]').exists()).toBe(true)
+	    expect(wrapper.find('[data-testid="webhook-alert-item-payment.recon_closed"]').exists()).toBe(true)
 	    expect(wrapper.find('[data-testid="webhook-alert-item-system.alert"]').exists()).toBe(true)
 	    expect(wrapper.find('[data-testid="webhook-alert-item-system.scheduler_panic"]').exists()).toBe(true)
 	    expect(wrapper.find('[data-testid="webhook-alert-item-system.slow_query"]').exists()).toBe(true)
 	    expect(wrapper.find('[data-testid="webhook-alert-item-system.rate_limited"]').exists()).toBe(true)
 	    expect(wrapper.find('[data-testid="webhook-alert-item-system.script_error"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="webhook-alert-items-textarea"]').exists()).toBe(false)
-    expect((wrapper.get('[data-testid="webhook-alert-item-payment.callback_failed"]').element as HTMLInputElement).checked).toBe(true)
+    expect((wrapper.get('[data-testid="webhook-alert-item-payment.case_opened"]').element as HTMLInputElement).checked).toBe(true)
     expect((wrapper.get('[data-testid="webhook-alert-item-payment.verify_failed"]').element as HTMLInputElement).checked).toBe(true)
-    expect((wrapper.get('[data-testid="webhook-alert-item-order.delivery_failed"]').element as HTMLInputElement).checked).toBe(true)
-    expect((wrapper.get('[data-testid="webhook-alert-item-refund.exhausted"]').element as HTMLInputElement).checked).toBe(true)
-	    expect((wrapper.get('[data-testid="webhook-alert-item-reconciliation.mismatch"]').element as HTMLInputElement).checked).toBe(true)
+    expect((wrapper.get('[data-testid="webhook-alert-item-payment.merchant_config_changed"]').element as HTMLInputElement).checked).toBe(true)
+    expect((wrapper.get('[data-testid="webhook-alert-item-payment.recon_failed"]').element as HTMLInputElement).checked).toBe(true)
+	    expect((wrapper.get('[data-testid="webhook-alert-item-payment.recon_closed"]').element as HTMLInputElement).checked).toBe(true)
 	    expect((wrapper.get('[data-testid="webhook-alert-item-auth.admin_login_failed"]').element as HTMLInputElement).checked).toBe(true)
 	    expect((wrapper.get('[data-testid="webhook-alert-item-auth.agent_login_failed"]').element as HTMLInputElement).checked).toBe(true)
 	    expect((wrapper.get('[data-testid="webhook-alert-item-auth.token_abuse"]').element as HTMLInputElement).checked).toBe(true)

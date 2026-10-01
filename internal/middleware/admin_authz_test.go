@@ -47,6 +47,9 @@ func TestAdminRoutePermissionMapsKnownDomainsAndDiagnostics(t *testing.T) {
 		{http.MethodPost, "/api/v1/system/merchant-configs/:id/test", "payment:update"},
 		{http.MethodPut, "/api/v1/system/pay-refs/:sid", "payment:update"},
 		{http.MethodGet, "/api/v1/system/sender-configs", models.PermissionSystemView},
+		{http.MethodGet, "/api/v1/ledger/pay-cases", "ledger:read"},
+		{http.MethodPost, "/api/v1/ledger/pay-cases/:id/resolve", "ledger:read"},
+		{http.MethodGet, "/api/v1/ledger/recon-runs", "ledger:read"},
 	}
 	for _, tt := range tests {
 		got, ok := AdminRoutePermission(tt.method, tt.path)

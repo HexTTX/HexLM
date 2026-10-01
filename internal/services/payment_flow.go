@@ -215,24 +215,30 @@ func (s *PaymentFlowService) HandleNotification(merchant *models.MerchantConfig,
 	if notification.Status != payment.PaymentStatusPaid {
 		return nil
 	}
-	return s.confirmPaid(merchant, notification.OrderNo, notification.TradeNo, notification.AmountMinor, notification.PaidAt, models.PayCaseFoundByCallback, now)
+	_, err = s.confirmPaid(merchant, notification.OrderNo, notification.TradeNo, notification.AmountMinor, notification.PaidAt, models.PayCaseFoundByCallback, now)
+	return err
 }
 
 // confirmPaid books money a channel says arrived for one of the config's orders. The callback and
 // the active query both come here; the move to Paid is one conditional update, so only one of
 // them moves the purchase. What does not fit a waiting purchase becomes a payment case instead of
 // an automatic action: no order, a different amount, or a purchase already closed.
-func (s *PaymentFlowService) confirmPaid(merchant *models.MerchantConfig, outTradeNo, txnID string, amountMinor int64, paidAt *time.Time, foundBy string, now time.Time) error {
+func (s *PaymentFlowService) confirmPaid(merchant *models.MerchantConfig, outTradeNo, txnID string, amountMinor int64, paidAt *time.Time, foundBy string, now time.Time) (paidOutcome, error) {
 	if paidAt == nil {
 		paidAt = &now
 	}
 	var moved *models.Purchase
+	var outcome paidOutcome
+	openCase := func(tx *gorm.DB, purchase *models.Purchase, kind, detail string) error {
+		opened, err := recordPayCase(tx, merchant, purchase, kind, foundBy, outTradeNo, txnID, &amountMinor, detail, now)
+		outcome.caseOpened = opened
+		return err
+	}
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		var purchase models.Purchase
 		err := tx.Where("out_trade_no = ? AND merchant_config_id = ?", outTradeNo, merchant.MerchantConfigID).Take(&purchase).Error
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return recordPayCase(tx, merchant, nil, models.PayCaseLocalMissing, foundBy, outTradeNo, txnID, &amountMinor,
-				"渠道说收到了钱，本地没有这个单号", now)
+			return openCase(tx, nil, models.PayCaseLocalMissing, "渠道说收到了钱，本地没有这个单号")
 		}
 		if err != nil {
 			return err
@@ -241,16 +247,13 @@ func (s *PaymentFlowService) confirmPaid(merchant *models.MerchantConfig, outTra
 			if *purchase.PlatformTxnID == txnID {
 				return nil
 			}
-			return recordPayCase(tx, merchant, &purchase, models.PayCaseLocalMissing, foundBy, outTradeNo, txnID, &amountMinor,
-				"同一个单号又收到一笔流水", now)
+			return openCase(tx, &purchase, models.PayCaseLocalMissing, "同一个单号又收到一笔流水")
 		}
 		if amountMinor != purchase.AmountMinor {
-			return recordPayCase(tx, merchant, &purchase, models.PayCaseAmountMismatch, foundBy, outTradeNo, txnID, &amountMinor,
-				fmt.Sprintf("本地 %d 分，渠道 %d 分", purchase.AmountMinor, amountMinor), now)
+			return openCase(tx, &purchase, models.PayCaseAmountMismatch, fmt.Sprintf("本地 %d 分，渠道 %d 分", purchase.AmountMinor, amountMinor))
 		}
 		if purchase.Status != models.PurchaseStatusCreated {
-			return recordPayCase(tx, merchant, &purchase, models.PayCaseClosedButPaid, foundBy, outTradeNo, txnID, &amountMinor,
-				"单子已是"+purchase.Status+"，渠道又收到了钱", now)
+			return openCase(tx, &purchase, models.PayCaseClosedButPaid, "这一单已是"+purchaseStatusWords(purchase.Status)+"，渠道又收到了钱")
 		}
 		// Checked before the write: on PostgreSQL a failed write ends the transaction, and the case
 		// must still be recorded.
@@ -259,8 +262,7 @@ func (s *PaymentFlowService) confirmPaid(merchant *models.MerchantConfig, outTra
 			return err
 		}
 		if taken > 0 {
-			return recordPayCase(tx, merchant, &purchase, models.PayCaseLocalMissing, foundBy, outTradeNo, txnID, &amountMinor,
-				"这笔流水已记在另一单上", now)
+			return openCase(tx, &purchase, models.PayCaseLocalMissing, "这笔流水已记在另一单上")
 		}
 		result := tx.Model(&models.Purchase{}).Where("purchase_id = ? AND status = ?", purchase.PurchaseID, models.PurchaseStatusCreated).
 			Updates(map[string]any{"status": models.PurchaseStatusPaid, "platform_txn_id": txnID, "paid_at": *paidAt})
@@ -282,10 +284,29 @@ func (s *PaymentFlowService) confirmPaid(merchant *models.MerchantConfig, outTra
 		return nil
 	})
 	if err != nil || moved == nil {
-		return err
+		return outcome, err
 	}
+	outcome.booked = true
 	s.fulfill(moved, now)
-	return nil
+	return outcome, nil
+}
+
+// purchaseStatusWords names a purchase state the way the console shows it, for case details.
+func purchaseStatusWords(status string) string {
+	words := map[string]string{
+		models.PurchaseStatusCreated: "待支付", models.PurchaseStatusPaid: "已收款", models.PurchaseStatusFulfilled: "已履约",
+		models.PurchaseStatusClosed: "已关闭", models.PurchaseStatusRefunded: "已退款",
+	}[status]
+	if words == "" {
+		return status
+	}
+	return words
+}
+
+// paidOutcome tells what confirmPaid did with money a channel reported: booked it on the
+// purchase, or opened a payment case. Both false means it was already booked.
+type paidOutcome struct {
+	booked, caseOpened bool
 }
 
 // fulfill hands a paid purchase to its entry's fulfiller. A failure leaves it Paid; retrying and
@@ -344,7 +365,7 @@ func (s *PaymentFlowService) Sweep(now time.Time) (SweepResult, error) {
 			continue
 		}
 		if err == nil && order.Status == payment.PaymentStatusPaid {
-			if err := s.confirmPaid(merchant, *purchase.OutTradeNo, order.TradeNo, order.AmountMinor, order.PaidAt, models.PayCaseFoundByQuery, now); err == nil {
+			if outcome, err := s.confirmPaid(merchant, *purchase.OutTradeNo, order.TradeNo, order.AmountMinor, order.PaidAt, models.PayCaseFoundByQuery, now); err == nil && outcome.booked {
 				result.Paid++
 			}
 			continue
@@ -398,8 +419,8 @@ func (s *PaymentFlowService) closeLocally(purchase *models.Purchase, merchant *m
 }
 
 // recordPayCase writes a payment case once and tells the owner; the same config, kind, order
-// number and transaction number seen again is left as it is.
-func recordPayCase(tx *gorm.DB, merchant *models.MerchantConfig, purchase *models.Purchase, kind, foundBy, outTradeNo, txnID string, remoteAmount *int64, detail string, now time.Time) error {
+// number and transaction number seen again is left as it is. It reports whether a case was new.
+func recordPayCase(tx *gorm.DB, merchant *models.MerchantConfig, purchase *models.Purchase, kind, foundBy, outTradeNo, txnID string, remoteAmount *int64, detail string, now time.Time) (bool, error) {
 	row := models.PayCase{
 		PayCaseID: uuid.NewString(), UserID: merchant.UserID, MerchantConfigID: merchant.MerchantConfigID,
 		Kind: kind, FoundBy: foundBy, Status: models.PayCaseStatusOpen, OutTradeNo: outTradeNo, PlatformTxnID: txnID,
@@ -410,7 +431,7 @@ func recordPayCase(tx *gorm.DB, merchant *models.MerchantConfig, purchase *model
 	}
 	result := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&row)
 	if result.Error != nil {
-		return result.Error
+		return false, result.Error
 	}
 	if result.RowsAffected == 1 {
 		alert.SendEvent("payment.case_opened", alert.LevelWarning, "pay_case:"+row.PayCaseID,
@@ -418,5 +439,5 @@ func recordPayCase(tx *gorm.DB, merchant *models.MerchantConfig, purchase *model
 			alert.Field{Key: "user_id", Value: merchant.UserID}, alert.Field{Key: "kind", Value: kind},
 			alert.Field{Key: "merchant_config_id", Value: merchant.MerchantConfigID}, alert.Field{Key: "out_trade_no", Value: outTradeNo})
 	}
-	return nil
+	return result.RowsAffected == 1, nil
 }

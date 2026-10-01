@@ -105,14 +105,14 @@ HexLM 默认关闭告警。可以通过启动配置中的 `alert.*` 兼容通道
 | --- | --- | --- | --- |
 | 认证与风控 | `auth.token_abuse`、`auth.admin_login_failed`、`auth.client_login_locked`、`auth.disabled_account_login` | warning | 来源 IP、账户、应用、锁定原因和 `retry_after` |
 | 限流与写入保护 | `system.rate_limited`、SQLite 写入准入拒绝 | warning | 规则、来源 IP、SQLite busy/locked 和资源压力 |
-| 收款 | `payment.verify_failed`、`payment.case_opened`、`payment.merchant_config_changed` | warning | `user_id`、`merchant_config_id`、`out_trade_no`、差异种类和验签错误 |
+| 收款 | `payment.verify_failed`、`payment.case_opened`、`payment.merchant_config_changed`、`payment.recon_failed`、`payment.recon_closed` | warning | `user_id`、`merchant_config_id`、`out_trade_no`、`bill_date`、差异种类和验签错误 |
 | 调度与系统运行 | `system.scheduler_panic`、`system.script_error`、`runtime.sqlite_capacity` | warning/critical | `scheduler_name`、脚本错误、在线 session、待结算和缓存压力 |
 
 ### 收到告警后
 
 1. 先查看网络钩子投递日志中的事件类型、渠道、尝试次数、下次重试时间和错误摘要；确认是否需要手动重放失败投递。
 2. 再用告警 `fields` 中的 `merchant_config_id` / `out_trade_no` / `scheduler_name` / `app_id` / `user_id` 等标识查结构化日志（见上一节“按请求定位运行时故障”）。
-3. 收款差异：同一笔同一类只告警一次；拿 `out_trade_no` 到渠道商户后台核对这笔钱，再决定退款或补发。
+3. 收款差异：同一笔同一类只告警一次；拿 `out_trade_no` 到渠道商户后台核对这笔钱，再决定退款或补发，然后在后台财务审计 › 对账差异写下结论结案。对账没对完（`payment.recon_failed`）说明那天的账单没拉到，次日自动再拉；连着几天都拉不到，先在收款配置里测通这套密钥。
 4. 调度器 panic：先确认对应服务状态和告警中的 `scheduler_name`；启动期 panic 会隔离并跳过单个调度器，运行期 goroutine 停止时按部署流程重启服务，并保留日志用于复盘。
 5. SQLite 容量告警：检查在线 session、待结算、内存缓存和 SQLite locked/busy 指标；持续越线时按 `docs/SINGLE_NODE_CAPACITY.md` 规划 Redis 或服务端数据库。
 

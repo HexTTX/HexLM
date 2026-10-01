@@ -36,6 +36,8 @@ const (
 	ErrCodeOrderCancelled    ErrorCode = "ORDER_CANCELLED"     // 订单已取消
 	ErrCodeRefundFailed      ErrorCode = "REFUND_FAILED"       // 退款失败
 	ErrCodeChannelNotSupport ErrorCode = "CHANNEL_NOT_SUPPORT" // 渠道不支持
+	// ErrCodeBillNotExist is the channel's signed answer that a day has no trade bill: no trades.
+	ErrCodeBillNotExist ErrorCode = "BILL_NOT_EXIST"
 )
 
 // PaymentError 支付错误

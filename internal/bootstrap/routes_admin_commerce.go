@@ -8,8 +8,9 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// registerAdminCommerceRoutes registers the commerce routes of the console: the price list and the
-// tier feature bundles. Merchant configs live with the other owner credentials under /system.
+// registerAdminCommerceRoutes registers the commerce routes of the console: the price list, the
+// tier feature bundles and the payment cases with reconciliation progress. Merchant configs live
+// with the other owner credentials under /system.
 func registerAdminCommerceRoutes(adminAPI *gin.RouterGroup) {
 	prices := adminAPI.Group("/market/prices")
 	{
@@ -23,5 +24,12 @@ func registerAdminCommerceRoutes(adminAPI *gin.RouterGroup) {
 	{
 		tierFeatures.GET("", api.GetTierFeatures)
 		tierFeatures.PUT("", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.UpdateTierFeatures)
+	}
+
+	ledger := adminAPI.Group("/ledger")
+	{
+		ledger.GET("/pay-cases", api.GetPayCases)
+		ledger.POST("/pay-cases/:id/resolve", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.ResolvePayCase)
+		ledger.GET("/recon-runs", api.GetReconProgress)
 	}
 }

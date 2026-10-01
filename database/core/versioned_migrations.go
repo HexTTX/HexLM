@@ -107,6 +107,7 @@ const (
 	purchasesMigrationVersion                               int64 = 81
 	merchantConfigsMigrationVersion                         int64 = 83
 	paymentFlowMigrationVersion                             int64 = 84
+	reconRunsMigrationVersion                               int64 = 85
 	shopProductMaximumQuantityMigrationVersion              int64 = 32
 )
 
@@ -546,6 +547,7 @@ var migrationStatementSkippers = map[int64]migrationStatementSkipper{
 	purchasesMigrationVersion:                               skipRecentMigrationStatement,
 	merchantConfigsMigrationVersion:                         skipRecentMigrationStatement,
 	paymentFlowMigrationVersion:                             skipRecentMigrationStatement,
+	reconRunsMigrationVersion:                               skipRecentMigrationStatement,
 	productLegacyRestrictionRecoveryMigrationVersion:        skipRecentMigrationStatement,
 	cloudConfigReconciliationRecoveryMigrationVersion:       skipRecentMigrationStatement,
 	40: skipRecentMigrationStatement,
@@ -623,6 +625,7 @@ var recentMigrationStatementSkippers = map[int64]normalizedMigrationStatementSki
 	purchasesMigrationVersion:                               skipColumnPresenceStatement,
 	merchantConfigsMigrationVersion:                         skipColumnPresenceStatement,
 	paymentFlowMigrationVersion:                             skipMigration84Statement,
+	reconRunsMigrationVersion:                               skipColumnPresenceStatement,
 	productLegacyRestrictionRecoveryMigrationVersion:        skipMigration43Statement,
 	cloudConfigReconciliationRecoveryMigrationVersion:       skipMigration42Statement,
 	40: skipMigration40Statement,
