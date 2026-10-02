@@ -43,7 +43,7 @@ func TestTableNames(t *testing.T) {
 		"SchedulerLease":                         {func() string { return (SchedulerLease{}).TableName() }, "scheduler_leases"},
 		"ScriptErrorLog":                         {func() string { return (ScriptErrorLog{}).TableName() }, "script_error_logs"},
 		"Session":                                {func() string { return (Session{}).TableName() }, "sessions"},
-		"ShopAnnouncement":                       {func() string { return (ShopAnnouncement{}).TableName() }, "shop_announcements"},
+		"StoreNotice":                            {func() string { return (StoreNotice{}).TableName() }, "store_notices"},
 		"SignupPolicy":                           {func() string { return (SignupPolicy{}).TableName() }, "signup_policies"},
 		"StorePolicy":                            {func() string { return (StorePolicy{}).TableName() }, "store_policies"},
 		"LevelPolicy":                            {func() string { return (LevelPolicy{}).TableName() }, "level_policies"},

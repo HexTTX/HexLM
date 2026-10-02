@@ -247,7 +247,7 @@ func (s *seeder) configureLines(timeLine, coinLine *line) error {
 	if err != nil {
 		return fmt.Errorf("save sign-up settings: %w", err)
 	}
-	if _, err := services.NewShopAnnouncementService(s.db).SaveShopAnnouncement(models.ShopAnnouncement{
+	if _, err := services.NewStoreNoticeService(s.db).Save(models.StoreNotice{
 		AppID: timeLine.app.AppID, Enabled: true, Title: "新版上线",
 		Content: "绘图工坊 2.1 已上线，年卡限时八折。购买后请在订单页复制卡号，到软件里兑换。",
 	}); err != nil {

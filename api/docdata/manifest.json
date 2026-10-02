@@ -2,10 +2,6 @@
   "version": 1,
   "groups": [
     {
-      "id": "public-shop-announcement",
-      "path": "groups/02-public-shop-announcement.json"
-    },
-    {
       "id": "admin-cloud-functions",
       "path": "groups/08-admin-cloud-functions.json"
     },

@@ -110,6 +110,7 @@ const (
 	reconRunsMigrationVersion                               int64 = 85
 	storeLinksMigrationVersion                              int64 = 86
 	storeCheckoutMigrationVersion                           int64 = 87
+	storeNoticesMigrationVersion                            int64 = 88
 	shopProductMaximumQuantityMigrationVersion              int64 = 32
 )
 

@@ -1,9 +1,12 @@
 package bootstrap
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -12,6 +15,8 @@ import (
 	"hexlm/database/core"
 	"hexlm/database/models"
 	"hexlm/internal/kit"
+	"hexlm/internal/services"
+	"hexlm/internal/storeguard"
 
 	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"
@@ -169,4 +174,159 @@ func TestStoreBuyerRoutesAnswerInTheContractShapeAndKeepOrdersPrivate(t *testing
 	lapsed := call(http.MethodGet, "/pay/back/not-a-ticket", "")
 	require.Equal(t, http.StatusNotFound, lapsed.Code)
 	require.Equal(t, "no-referrer", lapsed.Header().Get("Referrer-Policy"))
+}
+
+// routeHuman asks one question whose answer is "right".
+type routeHuman struct{}
+
+func (routeHuman) Ask(context.Context) (string, []byte, error) { return "q", []byte("png"), nil }
+
+func (routeHuman) Check(_ context.Context, proof string) (bool, error) {
+	return proof == "q:right", nil
+}
+
+func TestStoreGuardAsksPastHalfAndRefusesAtTheLimit(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	require.NoError(t, kit.InitLogger("", "error", false))
+	oldDB, oldConfig, oldLimiter, oldCache := core.DB, config.ConfigData, kit.CurrentRateLimiter(), kit.GlobalCacheManager()
+	t.Cleanup(func() {
+		core.DB, config.ConfigData = oldDB, oldConfig
+		kit.SetGlobalRateLimiter(oldLimiter)
+		kit.SetGlobalCacheManager(oldCache)
+		storeguard.SetDefault(nil)
+	})
+	// Found orders are remembered in the shared cache.
+	kit.SetGlobalCacheManager(kit.NewCacheManager(kit.NewMemoryCache(), nil))
+	config.ConfigData = config.DefaultConfig()
+	kit.InitRateLimiter(true, "token_bucket", 1000, 1000, time.Minute)
+	storeguard.SetDefault(storeguard.New(storeguard.Options{Human: routeHuman{}, Limits: func() config.StoreRateLimits {
+		return config.StoreRateLimits{OrderPerMinute: 2, PayPerMinute: 12, LookupMissPer10Minutes: 4, SharedExitMultiplier: 10}
+	}}))
+	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(&models.App{}, &models.StoreLink{}, &models.Pricing{}, &models.TierFeatureMap{},
+		&models.MerchantConfig{}, &models.SenderConfig{}, &models.Purchase{}, &models.RedeemCode{}, &models.Agent{}))
+	core.DB = db
+	restore := setEmbeddedFrontendFSForTest(embeddedFrontendFixture())
+	defer restore()
+
+	now := time.Now()
+	ownerKey := models.StoreLinkActiveKey("line-1", nil)
+	require.NoError(t, db.Create(&models.App{AppID: "line-1", UserID: "owner-1", Name: "绘图工坊"}).Error)
+	require.NoError(t, db.Create(&models.StoreLink{StoreID: "stOwnerCurrent0001", AppID: "line-1", Status: models.StoreLinkActive, ActiveKey: &ownerKey, CreatedAt: now}).Error)
+	require.NoError(t, db.Create(&models.Pricing{PriceID: "price-1", AppID: "line-1", ItemType: models.ItemTypeTime, ItemCode: models.TimeTierMonth,
+		AmountMinor: 2990, Currency: models.CurrencyCNY, Channels: "Store", CreatedAt: now, UpdatedAt: now}).Error)
+
+	router := gin.New()
+	registerPublicRoutes(router)
+	call := func(method, path, proof string) *httptest.ResponseRecorder {
+		recorder := httptest.NewRecorder()
+		body := ""
+		if method == http.MethodPost {
+			body = `{"item_type":"TIME","item_code":"Mont"}`
+		}
+		request := httptest.NewRequest(method, path, strings.NewReader(body))
+		request.Header.Set("Content-Type", "application/json")
+		if proof != "" {
+			request.Header.Set("X-Human-Proof", proof)
+		}
+		request.RemoteAddr = "198.51.100.9:4321"
+		router.ServeHTTP(recorder, request)
+		return recorder
+	}
+	type storeError struct {
+		Code   int            `json:"code"`
+		Detail map[string]any `json:"detail"`
+	}
+	refusal := func(recorder *httptest.ResponseRecorder) storeError {
+		var body storeError
+		require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &body), recorder.Body.String())
+		return body
+	}
+
+	placed := call(http.MethodPost, "/api/store/stOwnerCurrent0001/orders", "")
+	require.Equal(t, http.StatusOK, placed.Code, placed.Body.String())
+	var created struct {
+		PurchaseID string `json:"purchase_id"`
+	}
+	require.NoError(t, json.Unmarshal(placed.Body.Bytes(), &created))
+	asked := call(http.MethodPost, "/api/store/stOwnerCurrent0001/orders", "")
+	require.Equal(t, http.StatusTooManyRequests, asked.Code)
+	require.Equal(t, 66, refusal(asked).Code, "the second of two orders a minute needs an answer")
+	require.Equal(t, map[string]any{"humanId": "q", "humanImage": "cG5n"}, refusal(asked).Detail)
+	require.Equal(t, 66, refusal(call(http.MethodPost, "/api/store/stOwnerCurrent0001/orders", "q:wrong")).Code)
+	require.Equal(t, http.StatusOK, call(http.MethodPost, "/api/store/stOwnerCurrent0001/orders", "q:right").Code)
+	full := call(http.MethodPost, "/api/store/stOwnerCurrent0001/orders", "q:right")
+	require.Equal(t, 64, refusal(full).Code)
+	require.NotEmpty(t, full.Header().Get("Retry-After"))
+	_, err = time.Parse(time.RFC3339, refusal(full).Detail["retryAfter"].(string))
+	require.NoError(t, err)
+
+	// Two misses of four: the page still says 404, then leaves the lookup to the API.
+	require.Equal(t, http.StatusNotFound, call(http.MethodGet, "/order/puNoSuchOrder00001", "").Code)
+	require.Equal(t, http.StatusNotFound, call(http.MethodGet, "/pay/back/not-a-ticket", "").Code)
+	require.Equal(t, http.StatusOK, call(http.MethodGet, "/order/puNoSuchOrder00002", "").Code)
+	require.Equal(t, 66, refusal(call(http.MethodGet, "/api/order/puNoSuchOrder00002", "")).Code)
+	require.Equal(t, 50, refusal(call(http.MethodGet, "/api/order/puNoSuchOrder00002", "q:right")).Code)
+	require.Equal(t, 50, refusal(call(http.MethodGet, "/api/order/puNoSuchOrder00003", "q:right")).Code)
+
+	// Four misses: refused until the window ends, but the buyer's own order keeps answering.
+	require.Equal(t, 64, refusal(call(http.MethodGet, "/api/order/puNoSuchOrder00004", "q:right")).Code)
+	require.Equal(t, http.StatusTooManyRequests, call(http.MethodGet, "/order/puNoSuchOrder00004", "").Code)
+	require.Equal(t, http.StatusTooManyRequests, call(http.MethodGet, "/pay/back/not-a-ticket", "").Code)
+	require.Equal(t, http.StatusOK, call(http.MethodGet, "/api/order/"+created.PurchaseID, "").Code)
+	require.Equal(t, http.StatusOK, call(http.MethodGet, "/order/"+created.PurchaseID, "").Code)
+}
+
+func TestStoreNoticeIsReadByStoreAddressAndItsPictureByName(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	require.NoError(t, kit.InitLogger("", "error", false))
+	oldDB, oldConfig, oldLimiter := core.DB, config.ConfigData, kit.CurrentRateLimiter()
+	t.Cleanup(func() {
+		core.DB, config.ConfigData = oldDB, oldConfig
+		kit.SetGlobalRateLimiter(oldLimiter)
+		_ = os.RemoveAll(services.StoreNoticeImageDir("line-notice"))
+	})
+	config.ConfigData = config.DefaultConfig()
+	kit.InitRateLimiter(true, "token_bucket", 1000, 1000, time.Minute)
+	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(&models.App{}, &models.StoreLink{}, &models.StoreNotice{}))
+	core.DB = db
+
+	ownerKey := models.StoreLinkActiveKey("line-notice", nil)
+	require.NoError(t, db.Create(&models.App{AppID: "line-notice", UserID: "owner-1", Name: "绘图工坊"}).Error)
+	require.NoError(t, db.Create(&models.StoreLink{StoreID: "stNoticeStore00001", AppID: "line-notice", Status: models.StoreLinkActive,
+		ActiveKey: &ownerKey, CreatedAt: time.Now()}).Error)
+	name, err := services.NewStoreNoticeImageName("png")
+	require.NoError(t, err)
+	_, err = services.NewStoreNoticeService(db).Save(models.StoreNotice{AppID: "line-notice", Enabled: true, Content: "售后七天",
+		ContactEnabled: true, ContactMode: models.StoreNoticeContactUpload, ContactValue: services.StoreNoticeImagePrefix + name})
+	require.NoError(t, err)
+	dir := services.StoreNoticeImageDir("line-notice")
+	require.NoError(t, os.MkdirAll(dir, 0o750))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n', 0, 0, 0, 0}, 0o640))
+
+	router := gin.New()
+	registerPublicRoutes(router)
+	get := func(path string) *httptest.ResponseRecorder {
+		recorder := httptest.NewRecorder()
+		request := httptest.NewRequest(http.MethodGet, path, nil)
+		request.RemoteAddr = "198.51.100.10:4321"
+		router.ServeHTTP(recorder, request)
+		return recorder
+	}
+
+	notice := get("/api/store/stNoticeStore00001/notice")
+	require.Equal(t, http.StatusOK, notice.Code, notice.Body.String())
+	require.JSONEq(t, `{"content":"<p>售后七天</p>","contact":{"mode":"upload","label":"联系客服","value":"/api/store/notice-image/`+name+`"}}`, notice.Body.String())
+	require.Equal(t, http.StatusNotFound, get("/api/store/stNoSuchLink000001/notice").Code)
+
+	picture := get("/api/store/notice-image/" + name)
+	require.Equal(t, http.StatusOK, picture.Code)
+	require.Equal(t, "image/png", picture.Header().Get("Content-Type"))
+	require.Equal(t, "public, max-age=300", picture.Header().Get("Cache-Control"))
+	for _, path := range []string{"/api/store/notice-image/" + strings.Repeat("b", 32) + ".png", "/api/store/notice-image/..%2F" + name} {
+		require.Equal(t, http.StatusNotFound, get(path).Code, path)
+	}
 }

@@ -1,12 +1,16 @@
 package api
 
 import (
+	"encoding/base64"
 	"errors"
+	"math"
 	"net/http"
+	"strconv"
 	"time"
 
 	"hexlm/internal/kit"
 	"hexlm/internal/services"
+	"hexlm/internal/storeguard"
 	termv1 "hexlm/proto/hexlm/term/v1"
 
 	"github.com/gin-gonic/gin"
@@ -39,6 +43,41 @@ func storeHTTPStatus(code termv1.Status) int {
 
 func respondStoreError(c *gin.Context, code termv1.Status, message string) {
 	c.JSON(storeHTTPStatus(code), storeErrorBody{Code: int32(code), Message: message})
+}
+
+// HumanProofHeader carries "<question id>:<answer>" once a buyer request was asked a question.
+const HumanProofHeader = "X-Human-Proof"
+
+type storeRateDetail struct {
+	RetryAfter string `json:"retryAfter"`
+}
+
+type storeHumanDetail struct {
+	HumanID    string `json:"humanId"`
+	HumanImage string `json:"humanImage"`
+}
+
+// RespondStoreRateLimited answers a buyer request over a limit with when to try again, as an
+// RFC 3339 time in detail and as seconds in Retry-After.
+func RespondStoreRateLimited(c *gin.Context, until time.Time) {
+	seconds := int(math.Ceil(time.Until(until).Seconds()))
+	c.Header("Retry-After", strconv.Itoa(max(seconds, 1)))
+	c.AbortWithStatusJSON(http.StatusTooManyRequests, storeErrorBody{Code: int32(termv1.Status_STATUS_RATE_LIMITED),
+		Message: "操作太频繁，请稍后再试", Detail: storeRateDetail{RetryAfter: until.UTC().Format(time.RFC3339)}})
+}
+
+// respondStoreVerdict answers a request the store guard turned away.
+func respondStoreVerdict(c *gin.Context, verdict storeguard.Verdict) {
+	if verdict.Status == termv1.Status_STATUS_RATE_LIMITED {
+		RespondStoreRateLimited(c, verdict.RetryAfter)
+		return
+	}
+	message := "请先输入图中的字符"
+	if c.GetHeader(HumanProofHeader) != "" {
+		message = "答错了，换一道再试"
+	}
+	c.JSON(storeHTTPStatus(verdict.Status), storeErrorBody{Code: int32(verdict.Status), Message: message,
+		Detail: storeHumanDetail{HumanID: verdict.HumanID, HumanImage: base64.StdEncoding.EncodeToString(verdict.HumanImage)}})
 }
 
 // respondStoreCheckoutError answers a buyer request the service refused. Words stay plain: a
@@ -101,6 +140,11 @@ func CreateStoreOrder(c *gin.Context) {
 		respondStoreError(c, termv1.Status_STATUS_FRAME_MALFORMED, "请先选一件商品")
 		return
 	}
+	guard, ctx, ip := storeguard.Default(), c.Request.Context(), c.ClientIP()
+	if verdict := guard.Order(ctx, ip, c.GetHeader(HumanProofHeader)); !verdict.Passed() {
+		respondStoreVerdict(c, verdict)
+		return
+	}
 	purchase, err := serviceProvider().StoreCheckout().CreateOrder(c.Param("storeId"), services.StoreOrderInput{
 		ItemType: req.ItemType, ItemCode: req.ItemCode, Email: req.Email,
 	}, time.Now())
@@ -108,8 +152,30 @@ func CreateStoreOrder(c *gin.Context) {
 		respondStoreCheckoutError(c, err)
 		return
 	}
+	guard.Ordered(ctx, ip)
+	guard.Found(ctx, ip, purchase.PurchaseID)
 	keepOrderPrivate(c)
 	c.JSON(http.StatusOK, gin.H{"purchase_id": purchase.PurchaseID})
+}
+
+// lookupOrder runs read, which finds an order by its address, under the store guard: an order
+// the source found before goes through, and a miss counts against the source.
+func lookupOrder(c *gin.Context, read func() error) {
+	guard, ctx, ip, purchaseID := storeguard.Default(), c.Request.Context(), c.ClientIP(), c.Param("purchaseId")
+	if verdict := guard.Lookup(ctx, ip, purchaseID, c.GetHeader(HumanProofHeader)); !verdict.Passed() {
+		respondStoreVerdict(c, verdict)
+		return
+	}
+	switch err := read(); {
+	case errors.Is(err, services.ErrPurchaseNotFound):
+		guard.Missed(ctx, ip)
+		respondStoreCheckoutError(c, err)
+	case err != nil:
+		guard.Found(ctx, ip, purchaseID)
+		respondStoreCheckoutError(c, err)
+	default:
+		guard.Found(ctx, ip, purchaseID)
+	}
 }
 
 type payStoreOrderRequest struct {
@@ -124,24 +190,30 @@ func PayStoreOrder(c *gin.Context) {
 		respondStoreError(c, termv1.Status_STATUS_FRAME_MALFORMED, "请先选一种付款方式")
 		return
 	}
-	entry, err := serviceProvider().StoreCheckout().Pay(services.StorePayInput{
-		PurchaseID: c.Param("purchaseId"), Wallet: req.Wallet, Mode: req.Mode, ClientIP: c.ClientIP(),
-	}, time.Now())
 	keepOrderPrivate(c)
-	if err != nil {
-		respondStoreCheckoutError(c, err)
+	if verdict := storeguard.Default().Pay(c.Request.Context(), c.ClientIP()); !verdict.Passed() {
+		respondStoreVerdict(c, verdict)
 		return
 	}
-	c.JSON(http.StatusOK, entry)
+	lookupOrder(c, func() error {
+		entry, err := serviceProvider().StoreCheckout().Pay(services.StorePayInput{
+			PurchaseID: c.Param("purchaseId"), Wallet: req.Wallet, Mode: req.Mode, ClientIP: c.ClientIP(),
+		}, time.Now())
+		if err == nil {
+			c.JSON(http.StatusOK, entry)
+		}
+		return err
+	})
 }
 
 // GetStoreOrder answers what an order page shows, its cards included once they are issued.
 func GetStoreOrder(c *gin.Context) {
-	view, err := serviceProvider().StoreCheckout().Order(c.Param("purchaseId"), time.Now())
 	keepOrderPrivate(c)
-	if err != nil {
-		respondStoreCheckoutError(c, err)
-		return
-	}
-	c.JSON(http.StatusOK, view)
+	lookupOrder(c, func() error {
+		view, err := serviceProvider().StoreCheckout().Order(c.Param("purchaseId"), time.Now())
+		if err == nil {
+			c.JSON(http.StatusOK, view)
+		}
+		return err
+	})
 }

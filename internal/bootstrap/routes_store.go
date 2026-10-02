@@ -10,6 +10,7 @@ import (
 	"hexlm/internal/kit"
 	"hexlm/internal/middleware"
 	"hexlm/internal/services"
+	"hexlm/internal/storeguard"
 
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
@@ -25,10 +26,13 @@ var frontendIndexHTML func() ([]byte, error)
 // unknown store or order gets the page with a 404.
 func registerStorePages(r *gin.Engine) {
 	// Buyers get their own bucket per address, so opening store pages never uses up the console's
-	// write limits on a shared network, and a request that is turned away gets a real 429.
-	limit := middleware.GlobalRateLimitMiddlewareWithKeyResolverAndHTTPStatus(func(*gin.Context) (time.Duration, int) {
+	// write limits on a shared network, and a request that is turned away gets a real 429 in the
+	// store's error shape. The bucket refills a request every 100ms.
+	limit := middleware.GlobalRateLimitMiddlewareWithRejection(func(*gin.Context) (time.Duration, int) {
 		return 100 * time.Millisecond, 30
-	}, func(c *gin.Context) string { return "store-page:" + c.ClientIP() })
+	}, func(c *gin.Context) string { return "store-page:" + c.ClientIP() }, func(c *gin.Context, _ string) {
+		api.RespondStoreRateLimited(c, time.Now().Add(time.Second))
+	})
 
 	r.GET("/store/:storeId", limit, func(c *gin.Context) {
 		target, err := services.NewStoreLinkService(core.ActiveDB()).Resolve(c.Param("storeId"))
@@ -50,27 +54,48 @@ func registerStorePages(r *gin.Engine) {
 	})
 
 	// The order page address is the buyer's key to the cards, so its answers keep it private.
+	// Lookups that find nothing count against the source; past half of that limit the page
+	// leaves the lookup to the order API, which can ask the buyer a question.
 	r.GET("/order/:purchaseId", limit, func(c *gin.Context) {
-		found, err := services.NewStoreCheckoutService(core.ActiveDB()).OrderExists(c.Param("purchaseId"))
+		guard, ctx, ip, purchaseID := storeguard.Default(), c.Request.Context(), c.ClientIP(), c.Param("purchaseId")
+		switch guard.OrderPage(ctx, ip, purchaseID) {
+		case storeguard.PageShow, storeguard.PageDefer:
+			serveOrderPage(c, http.StatusOK)
+			return
+		case storeguard.PageFull:
+			serveOrderPage(c, http.StatusTooManyRequests)
+			return
+		}
+		found, err := services.NewStoreCheckoutService(core.ActiveDB()).OrderExists(purchaseID)
 		switch {
 		case err != nil:
 			kit.Logger.Error("读取订单失败", zap.Error(err))
 			serveOrderPage(c, http.StatusServiceUnavailable)
 		case found:
+			guard.Found(ctx, ip, purchaseID)
 			serveOrderPage(c, http.StatusOK)
 		default:
+			guard.Missed(ctx, ip)
 			serveOrderPage(c, http.StatusNotFound)
 		}
 	})
 
 	// A mobile payment comes back with a ticket instead of the order address.
+	// Tickets cannot be guessed, so no question is asked, but misses count like order lookups.
 	r.GET("/pay/back/:ticket", limit, func(c *gin.Context) {
+		guard, ctx, ip := storeguard.Default(), c.Request.Context(), c.ClientIP()
+		if !guard.Ticket(ctx, ip).Passed() {
+			serveOrderPage(c, http.StatusTooManyRequests)
+			return
+		}
 		purchaseID, err := services.NewStoreCheckoutService(core.ActiveDB()).ReturnedOrder(c.Param("ticket"), time.Now())
 		switch {
 		case err == nil:
+			guard.Found(ctx, ip, purchaseID)
 			setOrderPrivacyHeaders(c)
 			c.Redirect(http.StatusFound, "/order/"+purchaseID)
 		case errors.Is(err, services.ErrReturnTicketInvalid):
+			guard.Missed(ctx, ip)
 			serveOrderPage(c, http.StatusNotFound)
 		default:
 			kit.Logger.Error("读取付款回跳失败", zap.Error(err))
@@ -79,6 +104,8 @@ func registerStorePages(r *gin.Engine) {
 	})
 
 	r.GET("/api/store/:storeId", limit, api.GetStoreView)
+	r.GET("/api/store/:storeId/notice", limit, api.GetPublicStoreNotice)
+	r.GET("/api/store/notice-image/:name", limit, api.GetStoreNoticeImage)
 	r.POST("/api/store/:storeId/orders", limit, api.CreateStoreOrder)
 	r.GET("/api/order/:purchaseId", limit, api.GetStoreOrder)
 	r.POST("/api/order/:purchaseId/pay", limit, api.PayStoreOrder)

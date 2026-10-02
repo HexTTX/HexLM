@@ -1070,6 +1070,12 @@ async function loadCurrentMapWhenNeeded() {
 
 watch(shouldLoadBaseMap, loadCurrentMapWhenNeeded, { immediate: true });
 
+// The store notice page follows the line selector, so it opens on this line.
+const openStoreNotice = (appId: string) => {
+    appStore.setCurrentApp(appId);
+    void router.push('/market/notice');
+};
+
 // 排序
 const moveApp = async (index: number, direction: 'up' | 'down') => {
     const targetIndex = direction === 'up' ? index - 1 : index + 1;
@@ -1631,7 +1637,7 @@ const handleDeleteApp = async () => {
                                                         <TooltipTrigger as-child>
                                                             <Button variant="ghost" size="sm" class="h-7 w-7 justify-center gap-1 px-1.5 text-[11px] sm:w-auto"
                                                                 aria-label="商城公告"
-                                                                @click="router.push('/apps/announcement?id=' + app.app_id)"
+                                                                @click="openStoreNotice(app.app_id)"
                                                                 :disabled="app.status !== 'active'">
                                                                 <Megaphone class="w-3 h-3" />
                                                                 <span class="hidden sm:inline">公告</span>

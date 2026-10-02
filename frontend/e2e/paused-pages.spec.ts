@@ -58,7 +58,7 @@ test('a paused page opens inside its tab bar on desktop and asks the server for 
   await page.goto('/market/orders')
 
   const tabs = page.locator('[data-page-tabs-list]')
-  await expect(tabs.getByRole('tab')).toHaveText(['商品定价', '优惠活动', '交易订单'])
+  await expect(tabs.getByRole('tab')).toHaveText(['商品定价', '商城公告', '优惠活动', '交易订单'])
   await expect(tabs.getByRole('tab', { name: '交易订单' })).toHaveAttribute('data-state', 'active')
   const card = await expectPausedCard(page, '交易订单正在重做', '旧订单已随商城改版下线，新订单页随后台开单一起上线。')
   await expect(page.getByTestId('admin-route-stage').getByTestId('paused-page')).toHaveCount(1)

@@ -3,6 +3,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { AxiosError, AxiosHeaders } from 'axios'
 import OrderPage from './OrderPage.vue'
 import { publicApi } from '@/lib/axios'
+import type { AxiosRequestConfig } from 'axios'
 import type { StoreOrderView } from '@/types/store'
 
 const routerMocks = vi.hoisted(() => ({
@@ -36,10 +37,13 @@ function orderView(overrides: Partial<StoreOrderView> = {}): StoreOrderView {
   }
 }
 
-function apiError(status: number, code: number, message: string) {
+function apiError(status: number, code: number, message: string, detail?: Record<string, string>) {
   const headers = new AxiosHeaders()
-  return new AxiosError(message, String(status), { headers }, null, { status, statusText: '', headers, config: { headers }, data: { code, message } })
+  return new AxiosError(message, String(status), { headers }, null, { status, statusText: '', headers, config: { headers }, data: { code, message, detail } })
 }
+
+const ORDER = '/api/order/puAbCdEfGh23456789'
+const orderCalls = () => mockedGet.mock.calls.filter(([url]) => url === ORDER).length
 
 async function mountPage() {
   const wrapper = mount(OrderPage, {
@@ -68,7 +72,7 @@ describe('OrderPage', () => {
     mockedGet.mockResolvedValue({ data: orderView({ pay: { wallet: 'WeChat', kind: 'qr', content: 'weixin://wxpay/pt1', expires_at: '2026-10-03T02:15:00Z' } }) })
     const wrapper = await mountPage()
 
-    expect(mockedGet).toHaveBeenCalledWith('/api/order/puAbCdEfGh23456789')
+    expect(mockedGet).toHaveBeenCalledWith(ORDER, { headers: undefined })
     expect(wrapper.get('[data-testid="order-status"]').text()).toBe('待支付')
     expect(wrapper.get('[data-testid="order-item"]').text()).toBe('月卡 · 30 天')
     expect(wrapper.get('[data-testid="order-amount"]').text()).toBe('¥29.90')
@@ -80,13 +84,14 @@ describe('OrderPage', () => {
     expect(wrapper.get('[data-testid="order-back"]').attributes('href')).toBe('/store/stOwner7xKp2mQ9wRt')
 
     await vi.advanceTimersByTimeAsync(3000)
-    expect(mockedGet).toHaveBeenCalledTimes(2)
+    expect(orderCalls()).toBe(2)
+    expect(mockedGet).toHaveBeenLastCalledWith(ORDER)
     mockedGet.mockResolvedValue({ data: orderView({ status: 'Fulfilled', cards: [{ state: 'unused', code: 'ABCDE-FGHJK-MNPQR-STVWX', expires_at: '2026-12-31T04:00:00Z' }] }) })
     await vi.advanceTimersByTimeAsync(3000)
     expect(wrapper.get('[data-testid="order-status"]').text()).toBe('已发卡')
     await vi.advanceTimersByTimeAsync(9000)
     // Issued orders are not checked any more.
-    expect(mockedGet).toHaveBeenCalledTimes(3)
+    expect(orderCalls()).toBe(3)
   })
 
   it('lets a waiting order pick a wallet and says when one cannot be used', async () => {
@@ -99,7 +104,7 @@ describe('OrderPage', () => {
     await wrapper.get('[data-testid="store-wallet-Alipay"]').trigger('click')
     await wrapper.get('[data-testid="order-pay"]').trigger('click')
     await flushPromises()
-    expect(mockedPost).toHaveBeenCalledWith('/api/order/puAbCdEfGh23456789/pay', { wallet: 'Alipay', mode: 'scan' })
+    expect(mockedPost).toHaveBeenCalledWith('/api/order/puAbCdEfGh23456789/pay', { wallet: 'Alipay', mode: 'scan' }, { headers: undefined })
     expect(wrapper.get('[data-testid="order-pay-error"]').text()).toBe('这种付款方式暂时用不了，换一种再试')
   })
 
@@ -155,5 +160,52 @@ describe('OrderPage', () => {
 
     mockedGet.mockRejectedValueOnce(apiError(404, 50, '订单不存在，请检查链接'))
     expect((await mountPage()).get('[data-testid="order-error"]').text()).toBe('订单不存在，请检查链接')
+  })
+
+  it('puts the seller contact under the order card', async () => {
+    mockedGet.mockImplementation(async (url: string) => (url.endsWith('/notice')
+      ? { data: { content: '<p>售后</p>', contact: { mode: 'upload', label: '', value: '/api/store/notice-image/aa.png' } } }
+      : { data: orderView({ status: 'Fulfilled', cards: [] }) }))
+    const wrapper = await mountPage()
+
+    expect(mockedGet).toHaveBeenCalledWith('/api/store/stOwner7xKp2mQ9wRt/notice')
+    expect(wrapper.get('[data-testid="order-contact"]').text()).toContain('有问题报订单号找卖家')
+    await wrapper.get('[data-testid="store-contact-open"]').trigger('click')
+    await flushPromises()
+    expect(document.querySelector('[data-testid="store-contact-image"]')?.getAttribute('src')).toBe('/api/store/notice-image/aa.png')
+    expect(document.querySelector('[data-testid="store-contact-dialog"]')?.textContent).toContain('联系客服')
+  })
+
+  it('opens the order once the picture check is answered', async () => {
+    mockedGet.mockImplementation(async (url: string, config?: AxiosRequestConfig) => {
+      if (url !== ORDER) return { data: {} }
+      if ((config?.headers as Record<string, string> | undefined)?.['X-Human-Proof'] !== 'q1:ab12') throw apiError(429, 66, '请先输入图中的字符', { humanId: 'q1', humanImage: 'cG5n' })
+      return { data: orderView() }
+    })
+    const wrapper = await mountPage()
+
+    const answer = document.querySelector<HTMLInputElement>('[data-testid="store-human-answer"]')!
+    answer.value = 'ab12'
+    answer.dispatchEvent(new Event('input'))
+    await flushPromises()
+    document.querySelector<HTMLFormElement>('[data-testid="store-human-dialog"] form')!.dispatchEvent(new Event('submit'))
+    await flushPromises()
+    expect(wrapper.get('[data-testid="order-status"]').text()).toBe('待支付')
+  })
+
+  it('asks for the check again after the dialog was closed, and counts down a full limit', async () => {
+    mockedGet.mockRejectedValueOnce(apiError(429, 66, '请先输入图中的字符', { humanId: 'q1', humanImage: 'cG5n' }))
+    const wrapper = await mountPage()
+    document.querySelector('[data-testid="store-human-dialog"]')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    await flushPromises()
+    expect(wrapper.get('[data-testid="order-error-text"]').text()).toBe('回答验证码后才能看订单')
+    expect(wrapper.find('[data-testid="order-recheck"]').exists()).toBe(true)
+
+    mockedGet.mockRejectedValueOnce(apiError(429, 64, '操作太频繁，请稍后再试', { retryAfter: '2026-10-03T02:05:20Z' }))
+    const limited = await mountPage()
+    expect(limited.get('[data-testid="order-error-text"]').text()).toBe('查得太频繁，20 秒后再试')
+    expect(limited.get('[data-testid="order-retry"]').attributes('disabled')).toBeDefined()
+    await vi.advanceTimersByTimeAsync(20_000)
+    expect(limited.get('[data-testid="order-retry"]').attributes('disabled')).toBeUndefined()
   })
 })

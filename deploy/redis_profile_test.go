@@ -126,7 +126,7 @@ func TestProxyRateLimitTemplatesProtectPublicTrafficWithoutLimitingAdminAPI(t *t
 	require.Contains(t, nginx, "limit_conn_zone $binary_remote_addr zone=hexlm_per_ip:10m;")
 	require.Contains(t, nginx, "limit_req_zone $binary_remote_addr zone=hexlm_public_api:10m rate=20r/s;")
 	require.Contains(t, nginx, "limit_conn zone=hexlm_per_ip 10;")
-	require.Contains(t, nginx, "location ~ ^/(auth/|api/docs/|api/install/|api/shop/|api/store/|store/|order/|pay/back/|client/|pay/notify/|public/|ping$|health$|ready$) {")
+	require.Contains(t, nginx, "location ~ ^/(auth/|api/docs/|api/install/|api/store/|store/|order/|pay/back/|client/|pay/notify/|public/|ping$|health$|ready$) {")
 	// Order answers carry card numbers: rate limited like the rest of the store, never compressed.
 	require.Contains(t, nginx, "location ^~ /api/order/ {\n        gzip off;")
 	require.Contains(t, nginx, "limit_req zone=hexlm_public_api burst=40 nodelay;")
@@ -135,7 +135,7 @@ func TestProxyRateLimitTemplatesProtectPublicTrafficWithoutLimitingAdminAPI(t *t
 
 	caddy := readText(t, "caddy/Caddyfile")
 	require.Contains(t, caddy, "zone hexlm_public_api")
-	require.Contains(t, caddy, "path /auth/* /api/docs/* /api/install/* /api/shop/* /api/store/* /api/order/* /store/* /order/* /pay/back/* /client/* /pay/notify/* /public/* /ping /health /ready")
+	require.Contains(t, caddy, "path /auth/* /api/docs/* /api/install/* /api/store/* /api/order/* /store/* /order/* /pay/back/* /client/* /pay/notify/* /public/* /ping /health /ready")
 	require.Contains(t, caddy, "@compressible not path /api/order/*")
 	require.Contains(t, caddy, "encode @compressible zstd gzip")
 	require.NotContains(t, caddy, "zone hexlm_api")

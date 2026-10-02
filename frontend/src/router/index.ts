@@ -128,6 +128,7 @@ const componentMap: Record<string, LazyComponent> = {
   '/cloud/links': () => import('@/views/cloud/CloudLinks.vue'),
   '/cloud/telemetry': () => import('@/views/cloud/CloudTelemetry.vue'),
   '/market/products': () => import('@/views/market/PricingList.vue'),
+  '/market/notice': () => import('@/views/market/StoreNotice.vue'),
   '/agent/list': () => import('@/views/agent/AgentList.vue'),
   '/agent/links': () => import('@/views/agent/StoreLinks.vue'),
   '/audit/pay-cases': () => import('@/views/audit/PayCases.vue'),
@@ -250,14 +251,8 @@ appendChildRoute(rootRoute, {
   }
 });
 
-appendChildRoute(rootRoute, {
-  path: '/apps/announcement',
-  component: () => import('@/views/apps/AppAnnouncement.vue'),
-  meta: {
-    title: '公告管理',
-    parent: { title: '数据概况', path: '/dashboard/overview' }
-  }
-});
+// The store notice moved under 营销商城 and follows the line selector there.
+appendChildRoute(rootRoute, { path: '/apps/announcement', redirect: '/market/notice' });
 
 
 appendChildRoute(rootRoute, {

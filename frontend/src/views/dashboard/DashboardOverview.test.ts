@@ -865,7 +865,7 @@ describe('DashboardOverview', () => {
     vi.useRealTimers()
   })
 
-  it('navigates to app config in normal mode and announcement in manage mode', async () => {
+  it('navigates to app config in normal mode and the store notice in manage mode', async () => {
     setUser('admin')
     const wrapper = await mountDashboard()
 
@@ -876,7 +876,7 @@ describe('DashboardOverview', () => {
     await buttonByText(wrapper, '公告').trigger('click')
 
     expect(push).toHaveBeenCalledWith('/apps/info?id=app-active')
-    expect(push).toHaveBeenCalledWith('/apps/announcement?id=app-active')
+    expect(push).toHaveBeenCalledWith('/market/notice')
   })
 
   describe('app status toggle', () => {

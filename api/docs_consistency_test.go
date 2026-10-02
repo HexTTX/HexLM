@@ -2301,8 +2301,6 @@ func normalizeClientRoute(receiverName, path string) (string, bool, bool) {
 		if path == "/openapi.yaml" {
 			return "/api/v1" + path, true, true
 		}
-	case "shop":
-		return "/api/shop" + path, false, true
 	case "r":
 		if path == "/public/client/config" {
 			return path, false, true

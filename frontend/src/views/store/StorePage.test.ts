@@ -3,7 +3,9 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { AxiosError, AxiosHeaders } from 'axios'
 import StorePage from './StorePage.vue'
 import { publicApi } from '@/lib/axios'
+import type { AxiosRequestConfig } from 'axios'
 import type { StoreView } from '@/types/store'
+import type { StoreNoticeView } from '@/types/storeNotice'
 
 const routerMocks = vi.hoisted(() => ({
   route: { params: { storeId: 'stOwner7xKp2mQ9wRt' } as Record<string, string>, query: {} as Record<string, string> },
@@ -39,10 +41,15 @@ function storeView(overrides: Partial<StoreView> = {}): StoreView {
   }
 }
 
-function apiError(status: number, code: number, message: string) {
+function apiError(status: number, code: number, message: string, detail?: Record<string, string>) {
   const headers = new AxiosHeaders()
-  return new AxiosError(message, String(status), { headers }, null, { status, statusText: '', headers, config: { headers }, data: { code, message } })
+  return new AxiosError(message, String(status), { headers }, null, { status, statusText: '', headers, config: { headers }, data: { code, message, detail } })
 }
+
+// Store and notice reads answer by address; a test sets the notice it needs.
+let notice: StoreNoticeView = {}
+const NO_PROOF = { headers: undefined }
+const viewCalls = () => mockedGet.mock.calls.filter(([url]) => url === '/api/store/stOwner7xKp2mQ9wRt').length
 
 function setUserAgent(agent: string) {
   Object.defineProperty(window.navigator, 'userAgent', { value: agent, configurable: true })
@@ -58,7 +65,8 @@ describe('StorePage', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     setUserAgent(DESKTOP_AGENT)
-    mockedGet.mockResolvedValue({ data: storeView() })
+    notice = {}
+    mockedGet.mockImplementation(async (url: string) => ({ data: url.endsWith('/notice') ? notice : storeView() }))
   })
 
   afterEach(() => {
@@ -101,8 +109,8 @@ describe('StorePage', () => {
     await wrapper.get('[data-testid="store-pay"]').trigger('click')
     await flushPromises()
 
-    expect(mockedPost).toHaveBeenNthCalledWith(1, '/api/store/stOwner7xKp2mQ9wRt/orders', { item_type: 'TIME', item_code: 'Mont', email: 'amy@example.com' })
-    expect(mockedPost).toHaveBeenNthCalledWith(2, '/api/order/puAbCdEfGh23456789/pay', { wallet: 'Alipay', mode: 'scan' })
+    expect(mockedPost).toHaveBeenNthCalledWith(1, '/api/store/stOwner7xKp2mQ9wRt/orders', { item_type: 'TIME', item_code: 'Mont', email: 'amy@example.com' }, NO_PROOF)
+    expect(mockedPost).toHaveBeenNthCalledWith(2, '/api/order/puAbCdEfGh23456789/pay', { wallet: 'Alipay', mode: 'scan' }, NO_PROOF)
     expect(routerMocks.push).toHaveBeenCalledWith('/order/puAbCdEfGh23456789')
   })
 
@@ -120,7 +128,7 @@ describe('StorePage', () => {
     await wrapper.findAll('[data-testid="store-item"]')[0]!.trigger('click')
     await wrapper.get('[data-testid="store-pay-phone"]').trigger('click')
     await flushPromises()
-    expect(mockedPost).toHaveBeenLastCalledWith('/api/order/puAbCdEfGh23456789/pay', { wallet: 'WeChat', mode: 'mobile' })
+    expect(mockedPost).toHaveBeenLastCalledWith('/api/order/puAbCdEfGh23456789/pay', { wallet: 'WeChat', mode: 'mobile' }, NO_PROOF)
     expect(assign).toHaveBeenCalledWith('https://wx.tenpay.com/h5?x=1')
   })
 
@@ -152,7 +160,7 @@ describe('StorePage', () => {
     await flushPromises()
     expect(wrapper.get('[data-testid="store-submit-error"]').text()).toBe('这件商品现在不卖了，请刷新网店')
     // The store reloads to show what is on sale now.
-    expect(mockedGet).toHaveBeenCalledTimes(2)
+    expect(viewCalls()).toBe(2)
   })
 
   it('shows the closed, empty, missing and wallet-less stores', async () => {
@@ -180,5 +188,91 @@ describe('StorePage', () => {
 
     expect(wrapper.get('[data-testid="store-in-app"]').text()).toContain('用浏览器打开')
     expect(wrapper.get('[data-testid="store-pay-phone"]').attributes('disabled')).toBeDefined()
+  })
+
+  it('shows the seller notice under the line name with its contact', async () => {
+    notice = {
+      title: '售后说明',
+      content: '<p>七天内<strong>可退</strong></p><script>alert(1)</script>',
+      contact: { mode: 'link', label: '加入群聊', value: 'https://example.com/group' },
+    }
+    const wrapper = await mountPage()
+
+    expect(mockedGet).toHaveBeenCalledWith('/api/store/stOwner7xKp2mQ9wRt/notice')
+    expect(wrapper.get('[data-testid="store-notice-title"]').text()).toBe('售后说明')
+    expect(wrapper.get('[data-testid="store-notice-body"]').html()).toContain('<strong>可退</strong>')
+    expect(wrapper.get('[data-testid="store-notice-body"]').html()).not.toContain('script')
+    const link = wrapper.get('[data-testid="store-notice-contact-wide"] [data-testid="store-contact-link"]')
+    expect(link.text()).toBe('加入群聊')
+    expect(link.attributes('href')).toBe('https://example.com/group')
+    expect(link.attributes('rel')).toBe('noopener noreferrer')
+  })
+
+  it('shows no notice block when the store has none or is closed', async () => {
+    expect((await mountPage()).find('[data-testid="store-notice"]').exists()).toBe(false)
+
+    notice = { content: '<p>公告</p>' }
+    mockedGet.mockResolvedValueOnce({ data: storeView({ open: false, items: [], wallets: [] }) })
+    expect((await mountPage()).find('[data-testid="store-notice"]').exists()).toBe(false)
+  })
+
+  it('asks the picture check and places the order again with the answer', async () => {
+    let asked = 0
+    mockedPost.mockImplementation(async (url: string, _body?: unknown, config?: AxiosRequestConfig) => {
+      if (url.endsWith('/orders')) {
+        const proof = (config?.headers as Record<string, string> | undefined)?.['X-Human-Proof']
+        if (proof !== 'q2:k7Rm') {
+          asked += 1
+          throw apiError(429, 66, proof ? '答错了，换一道再试' : '请先输入图中的字符', { humanId: `q${asked}`, humanImage: 'cG5n' })
+        }
+        return { data: { purchase_id: 'puAbCdEfGh23456789' } }
+      }
+      return { data: { wallet: 'WeChat', kind: 'qr', content: 'weixin://wxpay/pt1', expires_at: '2026-10-03T10:15:00Z' } }
+    })
+    const wrapper = await mountPage()
+    await wrapper.findAll('[data-testid="store-item"]')[0]!.trigger('click')
+    await wrapper.get('[data-testid="store-pay"]').trigger('click')
+    await flushPromises()
+
+    const image = document.querySelector<HTMLImageElement>('[data-testid="store-human-image"]')
+    expect(image?.getAttribute('src')).toBe('data:image/png;base64,cG5n')
+    const answer = document.querySelector<HTMLInputElement>('[data-testid="store-human-answer"]')!
+    answer.value = 'nope'
+    answer.dispatchEvent(new Event('input'))
+    await flushPromises()
+    document.querySelector<HTMLFormElement>('[data-testid="store-human-dialog"] form')!.dispatchEvent(new Event('submit'))
+    await flushPromises()
+    expect(document.querySelector('[data-testid="store-human-wrong"]')?.textContent).toBe('答错了，换一道再试')
+
+    const again = document.querySelector<HTMLInputElement>('[data-testid="store-human-answer"]')!
+    again.value = ' k7Rm '
+    again.dispatchEvent(new Event('input'))
+    await flushPromises()
+    document.querySelector<HTMLFormElement>('[data-testid="store-human-dialog"] form')!.dispatchEvent(new Event('submit'))
+    await flushPromises()
+
+    expect(mockedPost).toHaveBeenCalledWith('/api/store/stOwner7xKp2mQ9wRt/orders', expect.anything(), { headers: { 'X-Human-Proof': 'q2:k7Rm' } })
+    expect(routerMocks.push).toHaveBeenCalledWith('/order/puAbCdEfGh23456789')
+    expect(document.querySelector('[data-testid="store-human-dialog"]')).toBeNull()
+  })
+
+  it('counts down before a rate limited buyer may order again', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'Date'] })
+    vi.setSystemTime(new Date('2026-10-03T10:00:00Z'))
+    try {
+      mockedPost.mockRejectedValue(apiError(429, 64, '操作太频繁，请稍后再试', { retryAfter: '2026-10-03T10:00:30Z' }))
+      const wrapper = await mountPage()
+      await wrapper.findAll('[data-testid="store-item"]')[0]!.trigger('click')
+      await wrapper.get('[data-testid="store-pay"]').trigger('click')
+      await flushPromises()
+
+      expect(wrapper.get('[data-testid="store-submit-error"]').text()).toBe('操作太频繁，30 秒后再试')
+      expect(wrapper.get('[data-testid="store-pay"]').attributes('disabled')).toBeDefined()
+      await vi.advanceTimersByTimeAsync(30_000)
+      expect(wrapper.find('[data-testid="store-submit-error"]').exists()).toBe(false)
+      expect(wrapper.get('[data-testid="store-pay"]').attributes('disabled')).toBeUndefined()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

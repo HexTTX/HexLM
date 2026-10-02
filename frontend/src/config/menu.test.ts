@@ -52,6 +52,7 @@ describe('admin menu config', () => {
 
     expect(menuItems.find(item => item.path === '/market')?.children?.map(item => [item.title, item.path])).toEqual([
       ['商品定价', '/market/products'],
+      ['商城公告', '/market/notice'],
       ['优惠活动', '/market/promotions'],
       ['交易订单', '/market/orders']
     ])

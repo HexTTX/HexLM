@@ -463,7 +463,7 @@ func databaseSchemaModels() []interface{} {
 		&models.Session{},
 		&models.MCPToken{},
 		&models.Agent{},
-		&models.ShopAnnouncement{},
+		&models.StoreNotice{},
 		&models.SignupPolicy{},
 		&models.StorePolicy{},
 		&models.LevelPolicy{},

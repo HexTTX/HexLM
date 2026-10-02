@@ -130,24 +130,50 @@ export function storeIconImage(icon: string): string {
     return /^(https?:\/\/|data:image\/|\/)/i.test(value) ? value : '';
 }
 
-/** The contract error of a store request: its code and the words the server chose. */
+/**
+ * The contract error of a store request: its code, the words the server chose, and what a rate
+ * limited answer (when to retry) or a question (its ID and picture) carries in detail.
+ */
 export interface StoreRequestError {
     status: number;
     code: number;
     message: string;
+    retryAfter: string;
+    humanId: string;
+    humanImage: string;
+}
+
+function detailText(detail: Record<string, unknown> | undefined, key: string): string {
+    const value = detail?.[key];
+    return typeof value === 'string' ? value : '';
 }
 
 export function storeRequestError(err: unknown): StoreRequestError {
     if (isAxiosError(err)) {
-        const data = err.response?.data as { code?: unknown; message?: unknown } | undefined;
+        const data = err.response?.data as { code?: unknown; message?: unknown; detail?: Record<string, unknown> } | undefined;
         return {
             status: err.response?.status ?? 0,
             code: typeof data?.code === 'number' ? data.code : 0,
             message: typeof data?.message === 'string' ? data.message : '',
+            retryAfter: detailText(data?.detail, 'retryAfter'),
+            humanId: detailText(data?.detail, 'humanId'),
+            humanImage: detailText(data?.detail, 'humanImage'),
         };
     }
-    return { status: 0, code: 0, message: '' };
+    return { status: 0, code: 0, message: '', retryAfter: '', humanId: '', humanImage: '' };
 }
 
 /** Code 55: the wallet cannot be used right now; the order stays and another wallet may work. */
 export const STORE_PAY_UNAVAILABLE = 55;
+/** Code 64: too many tries from this network; detail says when to try again. */
+export const STORE_RATE_LIMITED = 64;
+/** Code 66: answer the picture check first; detail carries the question. */
+export const STORE_HUMAN_CHECK = 66;
+/** The header a request carries its answer in, written "<question id>:<answer>". */
+export const STORE_HUMAN_PROOF_HEADER = 'X-Human-Proof';
+
+/** Seconds until a rate limited request may be tried again; a minute when the answer said nothing. */
+export function storeRetrySeconds(retryAfter: string, now = Date.now()): number {
+    const until = Date.parse(retryAfter);
+    return Number.isNaN(until) ? 60 : Math.max(1, Math.ceil((until - now) / 1000));
+}

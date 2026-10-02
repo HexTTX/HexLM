@@ -1,23 +1,28 @@
 <script setup lang="ts">
 // OrderPage: one order, opened by its address, which is the buyer's key to the cards (FD 26.3).
 // While it waits it shows how to pay and checks every few seconds; once the cards are issued it
-// lists them, and only cards that can still be redeemed show their numbers.
+// lists them, and only cards that can still be redeemed show their numbers. A busy network answers
+// a picture check before the order opens; the seller's contact sits under the card (FD 26.8).
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
-import { AlertTriangle, ArrowLeft, CheckCircle2, Clock, Copy, Loader2, Undo2, XCircle } from 'lucide-vue-next';
+import { AlertTriangle, ArrowLeft, CheckCircle2, Clock, Copy, Loader2, ShieldCheck, Undo2, XCircle } from 'lucide-vue-next';
 import HoverTooltip from '@/components/HoverTooltip.vue';
 import { Button, TooltipButton } from '@/components/ui/button';
 import { useSafeTimers } from '@/composables/useSafeTimers';
 import { useToast } from '@/composables/useToast';
 import { publicApi } from '@/lib/axios';
 import {
-    STORE_CARD_STATE_LABELS, STORE_PAY_UNAVAILABLE, STORE_WALLET_LABELS, detectPayMode, formatYuan, storeItemWords,
-    storeRequestError, type StoreOrderView, type StorePayEntry, type StorePayMode,
+    STORE_CARD_STATE_LABELS, STORE_PAY_UNAVAILABLE, STORE_RATE_LIMITED, STORE_WALLET_LABELS, detectPayMode, formatYuan,
+    storeItemWords, storeRequestError, type StoreOrderView, type StorePayEntry, type StorePayMode,
 } from '@/types/store';
+import type { StoreNoticeContact, StoreNoticeView } from '@/types/storeNotice';
 import { formatDateTime } from '@/utils/formatters';
+import StoreContactButton from './components/StoreContactButton.vue';
+import StoreHumanDialog from './components/StoreHumanDialog.vue';
 import StoreQrImage from './components/StoreQrImage.vue';
 import StoreShell from './components/StoreShell.vue';
 import StoreWalletPicker from './components/StoreWalletPicker.vue';
+import { StoreHumanCheckClosed, humanProofHeaders, useStoreGuard } from './useStoreGuard';
 
 // How often a waiting order is checked while the page is in view.
 const POLL_MS = 3000;
@@ -29,13 +34,15 @@ const { setSafeInterval } = useSafeTimers();
 const purchaseId = computed(() => String(route.params.purchaseId ?? ''));
 const order = ref<StoreOrderView | null>(null);
 const loading = ref(true);
-const loadError = ref<'' | 'missing' | 'failed'>('');
+const loadError = ref<'' | 'missing' | 'failed' | 'limited' | 'unchecked'>('');
 const wallet = ref('');
 const paying = ref(false);
 const payError = ref(route.query.pay === 'unavailable' ? '这种付款方式暂时用不了，换一种再试' : '');
 const now = ref(Date.now());
 const userAgent = typeof navigator === 'undefined' ? '' : navigator.userAgent;
 const mode = ref<StorePayMode>(detectPayMode(userAgent));
+const guard = useStoreGuard();
+const contact = ref<StoreNoticeContact | null>(null);
 
 const waiting = computed(() => order.value?.status === 'Created' || order.value?.status === 'Paid');
 const deadline = computed(() => {
@@ -48,19 +55,53 @@ const remaining = computed(() => {
 });
 const walletLabel = computed(() => STORE_WALLET_LABELS[order.value?.pay?.wallet ?? ''] ?? '');
 const storeLink = computed(() => (order.value?.store_id ? `/store/${order.value.store_id}` : ''));
+const loadErrorWords = computed(() => {
+    switch (loadError.value) {
+        case 'missing': return '订单不存在，请检查链接';
+        case 'limited': return guard.coolingDown.value ? `查得太频繁，${guard.cooldown.value} 秒后再试` : '可以再试了，请重新加载';
+        case 'unchecked': return '回答验证码后才能看订单';
+        default: return '订单暂时读不到，请刷新重试';
+    }
+});
+const shownPayError = computed(() => (guard.coolingDown.value ? `操作太频繁，${guard.cooldown.value} 秒后再试` : payError.value));
 const statusWords: Record<string, string> = { Created: '待支付', Paid: '已收款', Fulfilled: '已发卡', Closed: '已关闭', Refunded: '已退款' };
 
+// The seller's contact comes from the store's notice; a closed store has none to show.
+async function loadContact(storeId: string) {
+    try {
+        const response = await publicApi.get<StoreNoticeView>(`/api/store/${encodeURIComponent(storeId)}/notice`);
+        contact.value = response.data?.contact ?? null;
+    } catch {
+        contact.value = null;
+    }
+}
+
+// A quiet check only reads: once the order has opened, this network found it and is not asked.
 async function load(quiet = false) {
     if (!quiet) loading.value = true;
+    const path = `/api/order/${encodeURIComponent(purchaseId.value)}`;
     try {
-        const response = await publicApi.get<StoreOrderView>(`/api/order/${encodeURIComponent(purchaseId.value)}`);
+        const response = quiet
+            ? await publicApi.get<StoreOrderView>(path)
+            : await guard.guarded(proof => publicApi.get<StoreOrderView>(path, { headers: humanProofHeaders(proof) }));
+        const firstStore = !order.value && response.data.store_id;
         order.value = response.data;
         loadError.value = '';
         document.title = response.data.line_name || '订单';
         const wallets = response.data.wallets ?? [];
         if (!wallets.includes(wallet.value)) wallet.value = wallets[0] ?? '';
+        if (firstStore) void loadContact(response.data.store_id ?? '');
     } catch (err: unknown) {
-        if (!quiet || !order.value) loadError.value = storeRequestError(err).status === 404 ? 'missing' : 'failed';
+        if (quiet && order.value) return;
+        const failure = storeRequestError(err);
+        if (err instanceof StoreHumanCheckClosed) {
+            loadError.value = 'unchecked';
+        } else if (failure.code === STORE_RATE_LIMITED) {
+            loadError.value = 'limited';
+            guard.coolDown(failure.retryAfter);
+        } else {
+            loadError.value = failure.status === 404 ? 'missing' : 'failed';
+        }
     } finally {
         loading.value = false;
     }
@@ -71,14 +112,21 @@ async function pay() {
     paying.value = true;
     payError.value = '';
     try {
-        const response = await publicApi.post<StorePayEntry>(`/api/order/${encodeURIComponent(purchaseId.value)}/pay`, { wallet: wallet.value, mode: mode.value });
+        const response = await guard.guarded(proof => publicApi.post<StorePayEntry>(
+            `/api/order/${encodeURIComponent(purchaseId.value)}/pay`, { wallet: wallet.value, mode: mode.value }, { headers: humanProofHeaders(proof) },
+        ));
         if (response.data.kind === 'url') {
             window.location.assign(response.data.content);
             return;
         }
         await load(true);
     } catch (err: unknown) {
+        if (err instanceof StoreHumanCheckClosed) return;
         const failure = storeRequestError(err);
+        if (failure.code === STORE_RATE_LIMITED) {
+            guard.coolDown(failure.retryAfter);
+            return;
+        }
         payError.value = failure.code === STORE_PAY_UNAVAILABLE ? '这种付款方式暂时用不了，换一种再试' : failure.message || '付款没发起成功，请稍后再试';
         await load(true);
     } finally {
@@ -138,8 +186,11 @@ onBeforeUnmount(() => {
 
         <div v-else-if="loadError" data-testid="order-error" class="flex flex-col items-center gap-3 py-16 text-center">
             <AlertTriangle class="h-8 w-8 text-warning" />
-            <p class="text-sm text-muted-foreground">{{ loadError === 'missing' ? '订单不存在，请检查链接' : '订单暂时读不到，请刷新重试' }}</p>
-            <Button v-if="loadError === 'failed'" data-testid="order-retry" variant="outline" size="sm" @click="load()">重新加载</Button>
+            <p data-testid="order-error-text" class="text-sm text-muted-foreground">{{ loadErrorWords }}</p>
+            <Button v-if="loadError === 'failed' || loadError === 'limited'" data-testid="order-retry" variant="outline" size="sm" :disabled="guard.coolingDown.value" @click="load()">重新加载</Button>
+            <Button v-else-if="loadError === 'unchecked'" data-testid="order-recheck" variant="outline" size="sm" @click="load()">
+                <ShieldCheck class="mr-1.5 h-4 w-4" /> 重新验证
+            </Button>
         </div>
 
         <section v-else-if="order" data-testid="order-card" class="mx-auto max-w-md rounded-lg border border-border bg-card p-4 sm:p-6">
@@ -189,13 +240,13 @@ onBeforeUnmount(() => {
 
                     <div v-else class="space-y-3">
                         <StoreWalletPicker v-model="wallet" :wallets="order.wallets ?? []" :disabled="paying" />
-                        <Button v-if="(order.wallets ?? []).length > 0" data-testid="order-pay" class="w-full" :disabled="!wallet || paying" @click="pay">
+                        <Button v-if="(order.wallets ?? []).length > 0" data-testid="order-pay" class="w-full" :disabled="!wallet || paying || guard.coolingDown.value" @click="pay">
                             <Loader2 v-if="paying" class="mr-2 h-4 w-4 animate-spin" />
                             去付款
                         </Button>
                     </div>
                     <!-- Only while a wallet can still be picked; a lapsed order says what to do itself. -->
-                    <p v-if="payError && !order.pay && !order.pay_lapsed" data-testid="order-pay-error" class="mt-3 text-sm text-destructive">{{ payError }}</p>
+                    <p v-if="shownPayError && !order.pay && !order.pay_lapsed" data-testid="order-pay-error" class="mt-3 text-sm text-destructive">{{ shownPayError }}</p>
 
                     <RouterLink v-if="storeLink && (order.pay || order.pay_lapsed)" data-testid="order-switch" :to="storeLink" class="mt-4 block text-center text-xs text-primary">
                         换一种付款方式
@@ -236,5 +287,12 @@ onBeforeUnmount(() => {
                 <p v-else data-testid="order-refunded" class="text-sm text-muted-foreground">这一单已退款，卡号已作废</p>
             </div>
         </section>
+
+        <div v-if="order && !loadError && contact" data-testid="order-contact" class="mx-auto mt-3 flex max-w-md items-center justify-between gap-3 rounded-lg border border-border bg-card px-4 py-3">
+            <p class="text-xs text-muted-foreground">有问题报订单号找卖家</p>
+            <StoreContactButton :contact="contact" />
+        </div>
+
+        <StoreHumanDialog :question="guard.question.value" @answer="guard.answer" @another="guard.another" @close="guard.close" />
     </StoreShell>
 </template>

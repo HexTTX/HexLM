@@ -52,7 +52,8 @@ import {
   Bug,
   MailCheck,
   Scale,
-  Share2
+  Share2,
+  Megaphone
 } from 'lucide-vue-next';
 import type { Component } from 'vue';
 
@@ -111,6 +112,7 @@ export const menuItems: MenuItem[] = [
     path: '/market',
     children: [
       { title: '商品定价', path: '/market/products', icon: Package },
+      { title: '商城公告', path: '/market/notice', icon: Megaphone },
       { title: '优惠活动', path: '/market/promotions', icon: Ticket },
       { title: '交易订单', path: '/market/orders', icon: ShoppingCart }
     ]

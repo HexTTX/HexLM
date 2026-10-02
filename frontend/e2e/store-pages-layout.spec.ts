@@ -144,3 +144,84 @@ test('phones keep the order card full width and every line unbroken', async ({ p
   near(card!.right, PHONE.width - 16)
   await expectNoWrappedText(page.getByTestId('order-card'))
 })
+
+const longNotice = {
+  title: '售后与兑换说明',
+  content: '<p>付款后卡号显示在订单页，请复制到软件里兑换。</p><ul><li>七天内未兑换的卡可以退款</li><li>已兑换的卡不退</li>'
+    + '<li>换机码一单三张，按需使用</li></ul><p><strong>周末</strong>客服回复会慢一些，请耐心等待。</p><p>第五段</p><p>第六段</p><p>第七段</p><p>第八段</p>',
+  contact: { mode: 'link', label: '加入群聊', value: 'https://example.com/group' },
+}
+
+async function mockNotice(page: Page, notice: Record<string, unknown>) {
+  await page.route(`**/api/store/${STORE}/notice`, route => route.fulfill({ json: notice }))
+}
+
+test('the notice sits under the line name, folds past six lines and keeps its contact top right', async ({ page }) => {
+  await mockApi(page)
+  await mockNotice(page, longNotice)
+  await page.setViewportSize(DESKTOP)
+  await page.goto(`/store/${STORE}`)
+  await expect(page.getByTestId('store-notice')).toBeVisible()
+
+  const [notice] = await boxesOf(page.getByTestId('store-notice'))
+  const [layout] = await boxesOf(page.getByTestId('store-layout'))
+  near(notice!.left, layout!.left)
+  near(notice!.right, layout!.right)
+  expect(notice!.bottom).toBeLessThan(layout!.top)
+
+  const [body] = await boxesOf(page.getByTestId('store-notice-body'))
+  near(body!.height, 132)
+  await expect(page.getByTestId('store-notice-toggle')).toHaveText(/展开全部/)
+  await page.getByTestId('store-notice-toggle').click()
+  const [open] = await boxesOf(page.getByTestId('store-notice-body'))
+  expect(open!.height).toBeGreaterThan(132)
+
+  const [contact] = await boxesOf(page.getByTestId('store-notice-contact-wide'))
+  const [title] = await boxesOf(page.getByTestId('store-notice-title'))
+  near(contact!.right, notice!.right - 17)
+  expect(Math.abs(contact!.top + contact!.height / 2 - (title!.top + title!.height / 2))).toBeLessThanOrEqual(2)
+  await expect(page.getByTestId('store-notice-contact-phone')).toBeHidden()
+})
+
+test('phones put the notice contact at the bottom and the picture check fits', async ({ page }) => {
+  await mockApi(page)
+  await mockNotice(page, { ...longNotice, contact: { mode: 'upload', label: '', value: '/api/store/notice-image/aa.png' } })
+  await page.route(`**/api/store/${STORE}/orders`, route => route.fulfill({
+    status: 429, json: { code: 66, message: '请先输入图中的字符', detail: { humanId: 'q1', humanImage: 'iVBORw0KGgo=' } },
+  }))
+  await page.setViewportSize(PHONE)
+  await page.goto(`/store/${STORE}`)
+  await expect(page.getByTestId('store-notice')).toBeVisible()
+  await noSidewaysScroll(page, PHONE.width)
+
+  await expect(page.getByTestId('store-notice-contact-wide')).toBeHidden()
+  const [notice] = await boxesOf(page.getByTestId('store-notice'))
+  const [contact] = await boxesOf(page.getByTestId('store-notice-contact-phone'))
+  expect(contact!.bottom).toBeLessThanOrEqual(notice!.bottom)
+  near(contact!.left, notice!.left + 17)
+
+  await page.getByTestId('store-item').first().click()
+  await page.getByTestId('store-pay-phone').click()
+  const dialog = page.getByTestId('store-human-dialog')
+  await expect(dialog).toBeVisible()
+  await expect(dialog.getByTestId('store-human-image')).toBeVisible()
+  const [box] = await boxesOf(dialog)
+  expect(box!.left).toBeGreaterThanOrEqual(0)
+  expect(box!.right).toBeLessThanOrEqual(PHONE.width)
+  await expectNoWrappedText(dialog.getByRole('heading'))
+})
+
+test('the order page puts the seller contact right under the card', async ({ page }) => {
+  await mockApi(page)
+  await mockNotice(page, longNotice)
+  await page.setViewportSize(PHONE)
+  await page.goto(`/order/${ORDER}`)
+  await expect(page.getByTestId('order-contact')).toBeVisible()
+
+  const [card] = await boxesOf(page.getByTestId('order-card'))
+  const [contact] = await boxesOf(page.getByTestId('order-contact'))
+  near(contact!.left, card!.left)
+  near(contact!.right, card!.right)
+  expect(contact!.top).toBeGreaterThan(card!.bottom)
+  await expectNoWrappedText(page.getByTestId('order-contact'))
+})

@@ -150,6 +150,17 @@ store_payment:
     query_after_minutes: 2
     # 每个买家一天在一条线上最多付多少元（0 为不限，最大 1 亿）；缺省或越界取 10000。
     buyer_day_cap: 10000
+# 网店防刷：同一来源（IPv4 地址或 IPv6 的 /64）的额度；用到一半起先答图形验证码，满额回 429。缺省或越界取默认值。
+store_rate:
+    # 每分钟最多下几单；缺省取 6。
+    order_per_minute: 6
+    # 每分钟最多发起几次付款；缺省取 12。
+    pay_per_minute: 12
+    # 订单页与付款回跳每 10 分钟最多查不到几次，查得到的不算；缺省取 20。
+    lookup_miss_per_10_minutes: 20
+    # 很多买家共用的出口（地址或网段，如校园网、运营商出口），额度乘下面的倍数；默认不列。
+    shared_exits: []
+    shared_exit_multiplier: 10
 # 终端心跳间隔（秒）：超过两个间隔没有心跳的会话算离线；缺省或越界（1-3600 以外）取 120。
 terminal_session:
     heartbeat_interval: 120

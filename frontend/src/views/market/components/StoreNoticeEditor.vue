@@ -1,20 +1,6 @@
-/******************************************************************************
- *  File: frontend/src/views/apps/components/ShopAnnouncementRichTextEditor.vue
- *  Description: Vue component ShopAnnouncementRichTextEditor for ShopAnnouncementRichTextEditor, with script setup and template
- *  
- *  Author: Devin Bell
- *  Email: DevinTTX@Gmail.com
- *  Created: 2026-08-20
- *  
- *  Dependencies: none
- *  
- *  Notes:
- *    - (see code for details)
- *  
- *  (c) 2026 Devin Bell. All rights reserved.
- ******************************************************************************/
-
 <script setup lang="ts">
+// StoreNoticeEditor: the notice body in the small formatting a store notice keeps.
+// What it emits is sanitized already; the server sanitizes again on save.
 import { nextTick, onMounted, ref, watch } from 'vue'
 import { Button, TooltipButton } from '@/components/ui/button'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
@@ -23,7 +9,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Separator } from '@/components/ui/separator'
 import { Bold, Eraser, Italic, Link, List, ListOrdered, Strikethrough, Underline } from 'lucide-vue-next'
-import { sanitizeShopAnnouncementHTML } from '@/utils/shopAnnouncementHtml'
+import { sanitizeStoreNoticeHTML } from '@/utils/storeNoticeHtml'
 
 interface Props {
   modelValue: string
@@ -43,7 +29,7 @@ let linkSelection: Range | null = null
 
 const syncEditor = async (value: string) => {
   if (isFocused.value || !editor.value) return
-  const normalized = sanitizeShopAnnouncementHTML(value)
+  const normalized = sanitizeStoreNoticeHTML(value)
   editor.value.innerHTML = normalized
   if (normalized !== value) emit('update:modelValue', normalized)
   await nextTick()
@@ -51,7 +37,7 @@ const syncEditor = async (value: string) => {
 
 const emitValue = () => {
   if (!editor.value) return
-  emit('update:modelValue', sanitizeShopAnnouncementHTML(editor.value.innerHTML))
+  emit('update:modelValue', sanitizeStoreNoticeHTML(editor.value.innerHTML))
 }
 
 const runCommand = (command: string, value?: string) => {
@@ -80,7 +66,7 @@ const openLinkDialog = () => {
   linkUrl.value = ''
   linkError.value = ''
   linkDialogOpen.value = true
-  void nextTick(() => document.getElementById('shop-announcement-link-url')?.focus())
+  void nextTick(() => document.getElementById('store-notice-link-url')?.focus())
 }
 
 const closeLinkDialog = () => {
@@ -96,7 +82,7 @@ const insertLink = () => {
   const href = linkUrl.value.trim()
   const text = linkText.value.trim() || selectedLinkText.value.trim() || href
   if (!linkSelection) {
-    linkError.value = '请在公告正文中定位链接插入位置'
+    linkError.value = '请先在正文里点一下要放链接的位置'
     return
   }
   if (!href) {
@@ -139,7 +125,7 @@ const handlePaste = (event: ClipboardEvent) => {
   event.preventDefault()
   const html = event.clipboardData?.getData('text/html')
   const text = event.clipboardData?.getData('text/plain') ?? ''
-  const value = html ? sanitizeShopAnnouncementHTML(html) : text
+  const value = html ? sanitizeStoreNoticeHTML(html) : text
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
     .replace(/\r\n|\r|\n/g, '<br>')
   document.execCommand('insertHTML', false, value)
@@ -153,7 +139,7 @@ onMounted(() => { void syncEditor(props.modelValue) })
 </script>
 
 <template>
-  <div data-testid="shop-announcement-rich-editor" class="overflow-hidden rounded-lg border border-border/60 bg-background/60">
+  <div data-testid="store-notice-rich-editor" class="overflow-hidden rounded-lg border border-border/60 bg-background/60">
     <div class="flex flex-wrap items-center gap-1 border-b border-border/50 bg-muted/20 p-1" role="toolbar" aria-label="公告正文格式工具">
       <TooltipButton label="加粗" size="icon-sm" variant="ghost" :disabled="disabled" @mousedown.prevent @click="runCommand('bold')"><Bold class="h-4 w-4" /></TooltipButton>
       <TooltipButton label="斜体" size="icon-sm" variant="ghost" :disabled="disabled" @mousedown.prevent @click="runCommand('italic')"><Italic class="h-4 w-4" /></TooltipButton>
@@ -172,9 +158,9 @@ onMounted(() => { void syncEditor(props.modelValue) })
       ref="editor"
       aria-multiline="true"
       aria-label="公告正文"
-      data-testid="shop-announcement-rich-editor-input"
+      data-testid="store-notice-rich-editor-input"
       class="custom-scrollbar min-h-[150px] max-h-[280px] overflow-y-auto px-3 py-2.5 text-sm leading-6 outline-none empty:before:text-muted-foreground empty:before:content-[attr(data-placeholder)]"
-      data-placeholder="输入公告正文，可使用粗体、列表和安全链接…"
+      data-placeholder="写售后规则、兑换说明等，可用粗体、列表与链接"
       :contenteditable="!disabled"
       @focus="isFocused = true"
       @blur="isFocused = false; emitValue()"
@@ -184,14 +170,14 @@ onMounted(() => { void syncEditor(props.modelValue) })
   </div>
 
   <Dialog :open="linkDialogOpen" @update:open="open => { if (!open) closeLinkDialog() }">
-    <DialogContent :show-close="false" class="max-w-sm" data-testid="shop-announcement-link-dialog">
-      <DialogHeaderRow test-id="shop-announcement-link" :icon="Link" title="插入链接" description="为选中的公告正文添加链接" />
+    <DialogContent :show-close="false" class="max-w-sm" data-testid="store-notice-link-dialog">
+      <DialogHeaderRow test-id="store-notice-link" :icon="Link" title="插入链接" description="给选中的正文加一个链接" />
       <form class="space-y-2" @submit.prevent="insertLink">
-        <Label for="shop-announcement-link-url">链接地址</Label>
+        <Label for="store-notice-link-url">链接地址</Label>
         <Input
-          id="shop-announcement-link-url"
+          id="store-notice-link-url"
           v-model="linkUrl"
-          data-testid="shop-announcement-link-url-input"
+          data-testid="store-notice-link-url-input"
           type="url"
           inputmode="url"
           autocomplete="url"
@@ -203,12 +189,12 @@ onMounted(() => { void syncEditor(props.modelValue) })
         />
         <p v-if="linkError" class="text-xs text-destructive">{{ linkError }}</p>
         <div class="flex items-center gap-2 pt-2">
-          <Label for="shop-announcement-link-text" class="sr-only">链接文本</Label>
+          <Label for="store-notice-link-text" class="sr-only">链接文本</Label>
           <div class="relative min-w-0 flex-1">
             <Input
-              id="shop-announcement-link-text"
+              id="store-notice-link-text"
               v-model="linkText"
-              data-testid="shop-announcement-link-text-input"
+              data-testid="store-notice-link-text-input"
               class="pr-10 sm:h-8"
               maxlength="200"
               placeholder="链接文本"

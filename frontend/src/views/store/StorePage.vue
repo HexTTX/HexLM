@@ -1,7 +1,8 @@
 <script setup lang="ts">
 // StorePage: a line's public store (FD 26.2). The buyer picks one item and a wallet, may leave an
 // email, and pays: the order is placed first and paid second, so a wallet that cannot be used
-// right now leaves the order on its page to try the other wallet.
+// right now leaves the order on its page to try the other wallet. The seller's notice sits under
+// the line name (FD 26.8); a busy network answers a picture check before it may order again.
 import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { AlertTriangle, Loader2, Smartphone, Store, QrCode } from 'lucide-vue-next';
@@ -10,12 +11,16 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { publicApi } from '@/lib/axios';
 import {
-    STORE_PAY_UNAVAILABLE, detectPayMode, formatYuan, groupStoreItems, inAppBrowser, storeItemKey, storeItemWords,
-    storeRequestError, type StoreItem, type StorePayEntry, type StorePayMode, type StoreView,
+    STORE_PAY_UNAVAILABLE, STORE_RATE_LIMITED, detectPayMode, formatYuan, groupStoreItems, inAppBrowser, storeItemKey,
+    storeItemWords, storeRequestError, type StoreItem, type StorePayEntry, type StorePayMode, type StoreView,
 } from '@/types/store';
+import type { StoreNoticeView } from '@/types/storeNotice';
+import StoreHumanDialog from './components/StoreHumanDialog.vue';
 import StoreItemCard from './components/StoreItemCard.vue';
+import StoreNoticeCard from './components/StoreNoticeCard.vue';
 import StoreShell from './components/StoreShell.vue';
 import StoreWalletPicker from './components/StoreWalletPicker.vue';
+import { StoreHumanCheckClosed, humanProofHeaders, useStoreGuard } from './useStoreGuard';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -36,16 +41,32 @@ const userAgent = typeof navigator === 'undefined' ? '' : navigator.userAgent;
 const isPhone = detectPayMode(userAgent) === 'mobile';
 const mode = ref<StorePayMode>(isPhone ? 'mobile' : 'scan');
 const chatApp = inAppBrowser(userAgent);
+const notice = ref<StoreNoticeView>({});
+const guard = useStoreGuard();
 
 const groups = computed(() => (view.value ? groupStoreItems(view.value.items) : []));
 const selected = computed(() => view.value?.items.find(item => storeItemKey(item) === selectedKey.value) ?? null);
-const canPay = computed(() => Boolean(selected.value && wallet.value) && !submitting.value && !chatApp);
+const canPay = computed(() => Boolean(selected.value && wallet.value) && !submitting.value && !chatApp && !guard.coolingDown.value);
+const hasNotice = computed(() => Boolean(notice.value.content || notice.value.contact));
+const shownError = computed(() => (guard.coolingDown.value ? `操作太频繁，${guard.cooldown.value} 秒后再试` : submitError.value));
+
+// The notice is extra: a store whose notice cannot be read still sells.
+async function loadNotice() {
+    try {
+        const response = await publicApi.get<StoreNoticeView>(`/api/store/${encodeURIComponent(storeId.value)}/notice`);
+        notice.value = response.data ?? {};
+    } catch {
+        notice.value = {};
+    }
+}
 
 async function load() {
     loading.value = true;
     loadError.value = '';
     try {
-        const response = await publicApi.get<StoreView>(`/api/store/${encodeURIComponent(storeId.value)}`);
+        const reading = publicApi.get<StoreView>(`/api/store/${encodeURIComponent(storeId.value)}`);
+        void loadNotice();
+        const response = await reading;
         view.value = response.data;
         document.title = response.data.line_name || '网店';
         if (!response.data.items.some(item => storeItemKey(item) === selectedKey.value)) selectedKey.value = '';
@@ -76,19 +97,27 @@ async function pay() {
     submitError.value = '';
     let purchaseId = '';
     try {
-        const created = await publicApi.post<{ purchase_id: string }>(`/api/store/${encodeURIComponent(storeId.value)}/orders`, {
-            item_type: item.item_type, item_code: item.item_code, email: view.value?.email_enabled ? typed : '',
-        });
+        const body = { item_type: item.item_type, item_code: item.item_code, email: view.value?.email_enabled ? typed : '' };
+        const created = await guard.guarded(proof => publicApi.post<{ purchase_id: string }>(
+            `/api/store/${encodeURIComponent(storeId.value)}/orders`, body, { headers: humanProofHeaders(proof) },
+        ));
         purchaseId = created.data.purchase_id;
     } catch (err: unknown) {
-        const failure = storeRequestError(err);
-        submitError.value = failure.message || '下单失败，请稍后再试';
         submitting.value = false;
+        if (err instanceof StoreHumanCheckClosed) return;
+        const failure = storeRequestError(err);
+        if (failure.code === STORE_RATE_LIMITED) {
+            guard.coolDown(failure.retryAfter);
+            return;
+        }
+        submitError.value = failure.message || '下单失败，请稍后再试';
         if (failure.code === 54) void load();
         return;
     }
     try {
-        const paid = await publicApi.post<StorePayEntry>(`/api/order/${encodeURIComponent(purchaseId)}/pay`, { wallet: wallet.value, mode: mode.value });
+        const paid = await guard.guarded(proof => publicApi.post<StorePayEntry>(
+            `/api/order/${encodeURIComponent(purchaseId)}/pay`, { wallet: wallet.value, mode: mode.value }, { headers: humanProofHeaders(proof) },
+        ));
         if (paid.data.kind === 'url') {
             window.location.assign(paid.data.content);
             return;
@@ -109,6 +138,9 @@ watch(storeId, load);
 
 <template>
     <StoreShell :line-name="view?.line_name ?? ''" :line-icon="view?.line_icon ?? ''">
+        <!-- Right under the line name, above whatever the store shows. -->
+        <StoreNoticeCard v-if="!loading && !loadError && view?.open && hasNotice" class="mb-4" :notice="notice" />
+
         <div v-if="loading" data-testid="store-loading" class="flex h-48 items-center justify-center text-sm text-muted-foreground">
             <Loader2 class="mr-2 h-4 w-4 animate-spin" /> 正在打开网店
         </div>
@@ -186,7 +218,7 @@ watch(storeId, load);
                             去付款
                         </Button>
                     </div>
-                    <p v-if="submitError" data-testid="store-submit-error" class="text-sm text-destructive">{{ submitError }}</p>
+                    <p v-if="shownError" data-testid="store-submit-error" class="text-sm text-destructive">{{ shownError }}</p>
                     <p data-testid="store-pay-note" class="text-xs text-muted-foreground">
                         <span class="hidden sm:inline">付款后卡号显示在订单页（留了邮箱也会发过去），请在软件里兑换</span>
                         <span class="sm:hidden">付款后卡号在订单页，请在软件里兑换</span>
@@ -205,5 +237,7 @@ watch(storeId, load);
                 </div>
             </div>
         </template>
+
+        <StoreHumanDialog :question="guard.question.value" @answer="guard.answer" @another="guard.another" @close="guard.close" />
     </StoreShell>
 </template>

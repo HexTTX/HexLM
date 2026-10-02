@@ -178,7 +178,6 @@ func TestPublicBoundaryRoutesAreExplicitlyRegistered(t *testing.T) {
 
 	routes := registeredRouteSet(router)
 	for _, route := range []string{
-		http.MethodGet + " /api/shop/announcement/asset/:app_id/:filename",
 		http.MethodGet + " /api/docs/api",
 		http.MethodPost + " /term",
 		http.MethodPost + " /pay/notify/:merchant_config_id",
@@ -186,6 +185,8 @@ func TestPublicBoundaryRoutesAreExplicitlyRegistered(t *testing.T) {
 		http.MethodGet + " /order/:purchaseId",
 		http.MethodGet + " /pay/back/:ticket",
 		http.MethodGet + " /api/store/:storeId",
+		http.MethodGet + " /api/store/:storeId/notice",
+		http.MethodGet + " /api/store/notice-image/:name",
 		http.MethodPost + " /api/store/:storeId/orders",
 		http.MethodGet + " /api/order/:purchaseId",
 		http.MethodPost + " /api/order/:purchaseId/pay",
@@ -195,12 +196,14 @@ func TestPublicBoundaryRoutesAreExplicitlyRegistered(t *testing.T) {
 		require.True(t, routes[route], "public boundary route must be explicitly registered: %s", route)
 	}
 	// The old store and its payment callbacks left with the commerce model; the new store answers
-	// under /api/store and /api/order, and payments call back on /pay/notify.
+	// under /api/store and /api/order, its notice pictures included, and payments call back on
+	// /pay/notify.
 	for _, route := range []string{
 		http.MethodGet + " /api/shop/products",
 		http.MethodPost + " /api/shop/channels",
 		http.MethodGet + " /api/shop/promotions",
 		http.MethodGet + " /api/shop/announcement",
+		http.MethodGet + " /api/shop/announcement/asset/:app_id/:filename",
 		http.MethodPost + " /api/shop/orders",
 		http.MethodGet + " /api/shop/orders/:order_no",
 		http.MethodPost + " /payment/callback/alipay/:channel_code",
@@ -209,9 +212,7 @@ func TestPublicBoundaryRoutesAreExplicitlyRegistered(t *testing.T) {
 		require.False(t, routes[route], "removed public route is still registered: %s", route)
 	}
 	for route := range routes {
-		if strings.Contains(route, " /api/shop/") {
-			require.Equal(t, http.MethodGet+" /api/shop/announcement/asset/:app_id/:filename", route, "unexpected public store route")
-		}
+		require.NotContains(t, route, " /api/shop/", "no old shop route is left")
 	}
 }
 

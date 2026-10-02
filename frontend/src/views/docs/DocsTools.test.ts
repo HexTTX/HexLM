@@ -75,8 +75,8 @@ const mockedToolPost = vi.mocked(toolApi.post)
 const mockedDocsGet = vi.mocked(docsApi.get)
 const mountedWrappers: VueWrapper[] = []
 
-// The live client docs keep only the shop announcement asset read, which takes no query or body, so
-// the example group stands in for client endpoints that take an app id in the query or a JSON body.
+// The live client docs list no endpoints of their own, so the example groups stand in for client
+// endpoints that take an app id in the query or a JSON body, or neither.
 const docsGroups = [
   {
     id: 'client-example',
@@ -104,10 +104,10 @@ const docsGroups = [
     ]
   },
   {
-    id: 'public-shop',
+    id: 'public-store',
     scope: 'client',
     endpoints: [
-      { method: 'GET', path: '/api/shop/announcement/asset/:app_id/:filename', name: '获取商城公告客服图片', auth: false }
+      { method: 'GET', path: '/api/store/:storeId/notice', name: '读取商城公告', auth: false }
     ]
   },
   {
@@ -328,7 +328,7 @@ describe('DocsTools', () => {
     const text = wrapper.text()
 
     expect(text.indexOf('读取示例条目')).toBeLessThan(text.indexOf('提交示例消息'))
-    expect(text.indexOf('提交示例消息')).toBeLessThan(text.indexOf('获取商城公告客服图片'))
+    expect(text.indexOf('提交示例消息')).toBeLessThan(text.indexOf('读取商城公告'))
   })
 
   it('filters quick api paths and shows no match state', async () => {

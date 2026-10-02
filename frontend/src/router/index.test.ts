@@ -275,4 +275,12 @@ describe('router', () => {
     // Adding and editing happen inside the 收款配置 tab, not on pages of their own.
     expect(router.resolve('/system/settings?tab=payments&view=edit&id=pay-1').path).toBe('/system/settings')
   })
+
+  it('opens the store notice under 营销商城 and moves its old address there', async () => {
+    const { default: router, getAdminRouteLoader } = await import('./index')
+    expect(router.resolve('/market/notice').meta.title).toBe('商城公告')
+    expect(getAdminRouteLoader('/market/notice')).toBeTypeOf('function')
+    const old = router.resolve('/apps/announcement?id=app-1')
+    expect(old.matched[old.matched.length - 1]?.redirect).toBe('/market/notice')
+  })
 })

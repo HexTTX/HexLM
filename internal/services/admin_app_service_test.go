@@ -49,7 +49,7 @@ func setupAdminAppServiceTestDB(t *testing.T) *gorm.DB {
 		&models.PushSend{},
 		&models.ReachSceneText{},
 		&models.CloudStorage{},
-		&models.ShopAnnouncement{},
+		&models.StoreNotice{},
 		&models.SignupPolicy{},
 		&models.StorePolicy{},
 		&models.LevelPolicy{},
@@ -441,7 +441,7 @@ func TestAdminAppServiceDeleteAppCascadeRemovesLinkedRecords(t *testing.T) {
 	sessionStore := useSessionStore(t)
 	seedTerminalSessions(t, sessionStore, models.Session{SessionID: "force-session", AppID: app.AppID, UserID: "force-user", LastHeartbeatAt: now, Status: models.SessionStatusOnline})
 	require.NoError(t, db.Create(&models.PushMessage{MsgID: "force-message", AppID: app.AppID, EndUserID: "force-user", Priority: models.PushPriorityMandatory, Content: "Notice"}).Error)
-	require.NoError(t, db.Create(&models.ShopAnnouncement{AppID: app.AppID, Content: "notice"}).Error)
+	require.NoError(t, db.Create(&models.StoreNotice{AppID: app.AppID, Content: "notice"}).Error)
 	require.NoError(t, db.Create(&models.SignupPolicy{AppID: app.AppID, SignupMode: models.SignupModeScan}).Error)
 	require.NoError(t, db.Create(&models.StorePolicy{AppID: app.AppID, RefundWindowHours: 24}).Error)
 	require.NoError(t, db.Create(&models.LevelPolicy{AppID: app.AppID, LevelCount: 5, Strategy: models.LevelStrategyGentle}).Error)
@@ -487,7 +487,7 @@ func TestAdminAppServiceDeleteAppCascadeRemovesLinkedRecords(t *testing.T) {
 		"cloud_storage":       &models.CloudStorage{},
 		"store_links":         &models.StoreLink{},
 		"push_messages":       &models.PushMessage{},
-		"shop_announcements":  &models.ShopAnnouncement{},
+		"store_notices":       &models.StoreNotice{},
 		"signup_policies":     &models.SignupPolicy{},
 		"store_policies":      &models.StorePolicy{},
 		"level_policies":      &models.LevelPolicy{},

@@ -23,7 +23,6 @@ describe('layout navigation state', () => {
   it('maps app detail routes back to the dashboard parent menu', () => {
     expect(getActiveParentMenu(menuItems, '/apps/info')?.path).toBe('/dashboard');
     expect(getActiveParentMenu(menuItems, '/apps/info/advanced')?.path).toBe('/dashboard');
-    expect(getActiveParentMenu(menuItems, '/apps/announcement')?.path).toBe('/dashboard');
   });
 
   it('keeps the closest child tab active for deeper routes', () => {
@@ -58,6 +57,12 @@ describe('layout navigation state', () => {
     expect(needsAppFilterForPath('/market/products')).toBe(true);
     expect(getMobileEmptyAppToolbarMode('/market/products', null)).toBe('collapse');
     expect(getMobileEmptyAppToolbarMode('/market/products', 'app-1')).toBe('default');
+  });
+
+  it('keeps the app selector on the store notice, one line at a time', () => {
+    expect(getActiveParentMenu(menuItems, '/market/notice')?.path).toBe('/market');
+    expect(needsAppFilterForPath('/market/notice')).toBe(true);
+    expect(getMobileEmptyAppToolbarMode('/market/notice', null)).toBe('collapse');
   });
 
   it('keeps the app selector on the store links, one line at a time', () => {

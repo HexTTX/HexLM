@@ -20,6 +20,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"time"
 
 	"hexlm/database/models"
@@ -354,7 +355,7 @@ func deleteAppLinkedRecords(tx *gorm.DB, appID string) error {
 		&models.LinkHostEntry{},
 		&models.CredHostEntry{},
 		&models.TelemetryEvent{},
-		&models.ShopAnnouncement{},
+		&models.StoreNotice{},
 		&models.SignupPolicy{},
 		&models.StorePolicy{},
 		&models.LevelPolicy{},
@@ -392,6 +393,10 @@ func (s *AdminAppService) DeleteAppCascade(app *models.App) error {
 	}
 	termsession.Default().Remove(termsession.Match{AppIDs: []string{app.AppID}})
 	s.processAppFileCleanupTasksAfterCommit(app.AppID)
+	// The notice pictures go with the line; once its notice is gone no address shows them.
+	if err := os.RemoveAll(StoreNoticeImageDir(app.AppID)); err != nil && kit.Logger != nil {
+		kit.Logger.Warn("store notice pictures of a deleted line were not removed", zap.String("app_id", app.AppID), zap.Error(err))
+	}
 	return nil
 }
 

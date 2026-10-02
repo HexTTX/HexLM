@@ -33,6 +33,12 @@ type imageHumanCheck struct {
 	cache func() Cache
 }
 
+// NewImageHumanCheck returns the picture check keeping its questions in the cache that cache
+// returns. The web store asks the same questions as terminals do.
+func NewImageHumanCheck(cache func() Cache) HumanCheck {
+	return imageHumanCheck{cache: cache}
+}
+
 func humanDriver() *base64Captcha.DriverString {
 	return &base64Captcha.DriverString{
 		Height: 48, Width: 160, NoiseCount: 0, ShowLineOptions: 2, Length: 4,

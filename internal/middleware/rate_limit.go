@@ -325,6 +325,12 @@ func GlobalRateLimitMiddlewareWithKeyResolverAndHTTPStatus(resolve func(*gin.Con
 	return globalRateLimitMiddleware(resolve, resolveKey, kit.RateLimitedWithHTTPStatus)
 }
 
+// GlobalRateLimitMiddlewareWithRejection applies a custom-key rate limit and lets reject answer
+// the requests it turns away, for surfaces with an error shape of their own.
+func GlobalRateLimitMiddlewareWithRejection(resolve func(*gin.Context) (time.Duration, int), resolveKey func(*gin.Context) string, reject func(*gin.Context, string)) gin.HandlerFunc {
+	return globalRateLimitMiddleware(resolve, resolveKey, reject)
+}
+
 func globalRateLimitMiddleware(resolve func(*gin.Context) (time.Duration, int), resolveKey func(*gin.Context) string, reject func(*gin.Context, string)) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		interval, burst := resolve(c)

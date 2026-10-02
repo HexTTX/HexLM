@@ -51,6 +51,7 @@ type Config struct {
 	Admin            AdminConfig            `yaml:"admin"` // 管理员初始配置
 	CardIssue        CardIssueConfig        `yaml:"card_issue"`
 	StorePayment     StorePaymentConfig     `yaml:"store_payment"`
+	StoreRate        StoreRateConfig        `yaml:"store_rate"`
 	TerminalSession  TerminalSessionConfig  `yaml:"terminal_session"`
 	TerminalProtocol TerminalProtocolConfig `yaml:"terminal_protocol"`
 	Risk             RiskConfig             `yaml:"risk"`

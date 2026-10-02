@@ -86,9 +86,9 @@ func (p Provider) LoginLogRetention() *LoginLogRetentionService {
 	return NewLoginLogRetentionService(p.DB())
 }
 
-// ShopAnnouncement creates a shop storefront announcement service with the provider DB.
-func (p Provider) ShopAnnouncement() *ShopAnnouncementService {
-	return NewShopAnnouncementService(p.DB())
+// StoreNotice creates the store notice service with the provider DB.
+func (p Provider) StoreNotice() *StoreNoticeService {
+	return NewStoreNoticeService(p.DB())
 }
 
 // LinePolicy creates a per-line policy service with the provider DB.

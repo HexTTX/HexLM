@@ -37,9 +37,6 @@ func registerAdminApplicationRoutes(adminAPI *gin.RouterGroup) {
 		appGroup.PUT("/:id", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.UpdateAppInfo)
 		appGroup.PUT("/:id/status", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.UpdateAppStatus)
 		appGroup.DELETE("/:id", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.DeleteApp)
-		appGroup.GET("/:id/shop-announcement", api.GetAppShopAnnouncement)
-		appGroup.PUT("/:id/shop-announcement", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.UpdateAppShopAnnouncement)
-		appGroup.POST("/:id/shop-announcement/qr", middleware.RequestBodyLimit(api.MaxShopAnnouncementQRBodySize), middleware.GlobalRateLimitMiddleware(5*time.Second, 5), api.UploadShopAnnouncementQR)
 		appGroup.GET("/:id/versions", api.GetVersions)
 		appGroup.POST("/:id/versions", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.PublishVersion)
 		appGroup.POST(adminVersionByIDPath+"/revoke", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.RevokeVersion)
@@ -67,6 +64,9 @@ func registerAdminApplicationRoutes(adminAPI *gin.RouterGroup) {
 		lines.POST("/:sid/store-links", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.OpenStoreLink)
 		lines.POST("/:sid/store-links/:storeId/rotate", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.RotateStoreLink)
 		lines.POST("/:sid/store-links/:storeId/retire", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.RetireStoreLink)
+		lines.GET("/:sid/store-notice", api.GetStoreNotice)
+		lines.PUT("/:sid/store-notice", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.SaveStoreNotice)
+		lines.POST("/:sid/store-notice/image", middleware.RequestBodyLimit(api.MaxStoreNoticeImageBodySize), middleware.GlobalRateLimitMiddleware(5*time.Second, 5), api.UploadStoreNoticeImage)
 	}
 
 	// 用户档案

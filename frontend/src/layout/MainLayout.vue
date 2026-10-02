@@ -131,12 +131,11 @@ const handleProfileDialogOpenChange = (open: boolean) => {
   }
 };
 
-const isAppDetailMode = computed(() => route.path.startsWith('/apps/info') || route.path.startsWith('/apps/announcement'));
+const isAppDetailMode = computed(() => route.path.startsWith('/apps/info'));
 
 // 需要隐藏内置 Tabs 的模块（这些模块只有一个页面或有自己的 Tabs）
 const hideBuiltInTabs = computed(() => {
   return route.path.startsWith('/apps/info') ||
-         route.path.startsWith('/apps/announcement') ||
          (activeParentMenu.value?.children?.length || 0) <= 1;
 });
 
