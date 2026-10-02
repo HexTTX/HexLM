@@ -168,6 +168,34 @@ describe('StoreNotice', () => {
     expect((wrapper.get('[data-testid="store-notice-title-input"]').element as HTMLInputElement).value).toBe('售后说明')
   })
 
+  it('asks before switching lines with changes and stays on the line when told to', async () => {
+    const store = useAppStore()
+    store.apps = [{ app_id: 'app-1', name: 'Line', status: 'active' }, { app_id: 'app-2', name: 'Other', status: 'active' }]
+    const wrapper = await mountPage()
+    await wrapper.get('[data-testid="store-notice-title-input"]').setValue('改了')
+
+    confirm.mockResolvedValueOnce(false)
+    store.setCurrentApp('app-2')
+    await flushPromises()
+    expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ title: '切换软件线' }))
+    expect(store.currentAppId).toBe('app-1')
+    expect(mockedGet).not.toHaveBeenCalledWith('/lines/app-2/store-notice')
+    expect((wrapper.get('[data-testid="store-notice-title-input"]').element as HTMLInputElement).value).toBe('改了')
+
+    confirm.mockResolvedValueOnce(true)
+    store.setCurrentApp('app-2')
+    await flushPromises()
+    expect(mockedGet).toHaveBeenCalledWith('/lines/app-2/store-notice')
+    expect((wrapper.get('[data-testid="store-notice-title-input"]').element as HTMLInputElement).value).toBe('售后说明')
+
+    // Without changes the switch just loads the other line.
+    confirm.mockClear()
+    store.setCurrentApp('app-1')
+    await flushPromises()
+    expect(confirm).not.toHaveBeenCalled()
+    expect(mockedGet).toHaveBeenLastCalledWith('/lines/app-1/store-notice')
+  })
+
   it('warns about a closed store and covers the empty and failed states', async () => {
     mockedGet.mockResolvedValueOnce({ data: savedNotice({ market_enabled: false }) })
     expect((await mountPage()).get('[data-testid="store-notice-store-off"]').text()).toContain('买家看不到公告')

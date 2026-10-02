@@ -121,7 +121,27 @@ async function load() {
     }
 }
 
-watch(() => appStore.currentAppId, () => { void load(); }, { immediate: true });
+// Switching lines with unsaved changes asks first (FD 27.3); staying puts the selector back on
+// this line, and that move back loads nothing.
+let returning = false;
+watch(() => appStore.currentAppId, async (_next, previous) => {
+    if (returning) {
+        returning = false;
+        return;
+    }
+    const previousLine = previous ? appStore.apps.some(app => app.app_id === previous) : false;
+    if (dirty.value && previousLine) {
+        const leave = await confirm({
+            title: '切换软件线', message: '这条线的公告改动还没保存，切换后就没了。', type: 'warning', confirmText: '切换', cancelText: '继续编辑',
+        });
+        if (!leave) {
+            returning = true;
+            appStore.setCurrentApp(previous ?? null);
+            return;
+        }
+    }
+    void load();
+}, { immediate: true });
 
 function pickMode(mode: StoreNoticeContactMode) {
     if (draft.contact_mode === mode) return;
