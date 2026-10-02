@@ -95,8 +95,8 @@ func (g providerGateway) Bill(date string) ([]payment.BillRecord, error) {
 	return source.TradeBill(date)
 }
 
-// yungouGateway serves one wallet of a YunGouOS merchant number. It opens scan-to-pay orders
-// only; the hosted cashier and the mobile page come with the web store.
+// yungouGateway serves one wallet of a YunGouOS merchant number: scan-to-pay everywhere, and on a
+// phone browser WeChat's mobile page or the Alipay payment link, which opens the Alipay app.
 type yungouGateway struct {
 	client    *yungou.Client
 	wallet    string
@@ -104,14 +104,30 @@ type yungouGateway struct {
 }
 
 func (g yungouGateway) Create(req *payment.CreatePaymentRequest) (*payment.CreatePaymentResponse, error) {
-	if req.PaymentType != payment.PaymentTypeNative {
-		return nil, payment.NewPaymentError(payment.ErrCodeChannelNotSupport, "YunGouOS opens scan-to-pay orders only")
+	switch req.PaymentType {
+	case payment.PaymentTypeNative:
+		link, err := g.client.NativePay(g.wallet, req.OrderNo, req.AmountMinor, req.Subject, g.notifyURL)
+		if err != nil {
+			return nil, err
+		}
+		return &payment.CreatePaymentResponse{QRCode: link, PaymentType: payment.PaymentTypeNative, ExpireAt: req.ExpireAt}, nil
+	case payment.PaymentTypeH5:
+		if g.wallet == yungou.WalletWeChat {
+			page, err := g.client.WapPay(req.OrderNo, req.AmountMinor, req.Subject, g.notifyURL, req.ReturnURL)
+			if err != nil {
+				return nil, err
+			}
+			return &payment.CreatePaymentResponse{PayURL: page, PaymentType: payment.PaymentTypeH5, ExpireAt: req.ExpireAt}, nil
+		}
+		// The Alipay scan-to-pay link opens the Alipay app when tapped on a phone.
+		link, err := g.client.NativePay(g.wallet, req.OrderNo, req.AmountMinor, req.Subject, g.notifyURL)
+		if err != nil {
+			return nil, err
+		}
+		return &payment.CreatePaymentResponse{PayURL: link, PaymentType: payment.PaymentTypeH5, ExpireAt: req.ExpireAt}, nil
+	default:
+		return nil, payment.NewPaymentError(payment.ErrCodeChannelNotSupport, "YunGouOS opens scan-to-pay and mobile orders only")
 	}
-	link, err := g.client.NativePay(g.wallet, req.OrderNo, req.AmountMinor, req.Subject, g.notifyURL)
-	if err != nil {
-		return nil, err
-	}
-	return &payment.CreatePaymentResponse{QRCode: link, PaymentType: payment.PaymentTypeNative, ExpireAt: req.ExpireAt}, nil
 }
 
 func (g yungouGateway) Query(outTradeNo string) (*payment.QueryOrderResponse, error) {

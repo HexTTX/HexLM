@@ -1,6 +1,8 @@
 package termauth
 
 import (
+	"mime"
+	netmail "net/mail"
 	"net/smtp"
 	"strings"
 	"testing"
@@ -35,7 +37,12 @@ func TestCodesGoOutAsAShortMailOrTheOwnersSMSTemplate(t *testing.T) {
 		},
 	})
 	require.NoError(t, err)
-	require.Contains(t, mail, "Subject: 绘图工坊验证码")
+	message, err := netmail.ReadMessage(strings.NewReader(mail))
+	require.NoError(t, err)
+	subject, err := new(mime.WordDecoder).DecodeHeader(message.Header.Get("Subject"))
+	require.NoError(t, err)
+	require.Equal(t, "绘图工坊验证码", subject, "the subject arrives as written")
+	require.NotContains(t, message.Header.Get("Subject"), "绘图", "the header itself is plain ASCII")
 	require.Contains(t, mail, "你正在找回绘图工坊的口令，验证码 123456，10 分钟内有效。")
 
 	phoneContact, err := services.NewCodeContact(kit.ContactPhone, "+86 138 0013 8000")

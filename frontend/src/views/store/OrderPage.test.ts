@@ -1,0 +1,159 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import { AxiosError, AxiosHeaders } from 'axios'
+import OrderPage from './OrderPage.vue'
+import { publicApi } from '@/lib/axios'
+import type { StoreOrderView } from '@/types/store'
+
+const routerMocks = vi.hoisted(() => ({
+  route: { params: { purchaseId: 'puAbCdEfGh23456789' } as Record<string, string>, query: {} as Record<string, string> },
+}))
+const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() }))
+
+vi.mock('vue-router', () => ({ useRoute: () => routerMocks.route }))
+vi.mock('@/lib/axios', () => ({ publicApi: { get: vi.fn(), post: vi.fn() } }))
+vi.mock('@/composables/useToast', () => ({ useToast: () => toast }))
+vi.mock('qrcode', () => ({ default: { toDataURL: vi.fn(async () => 'data:image/png;base64,UVI=') } }))
+
+const mockedGet = vi.mocked(publicApi.get)
+const mockedPost = vi.mocked(publicApi.post)
+
+const PURCHASED = '2026-10-03T02:00:00Z'
+
+function orderView(overrides: Partial<StoreOrderView> = {}): StoreOrderView {
+  return {
+    line_name: '绘图工坊',
+    line_icon: '',
+    item_type: 'TIME',
+    item_code: 'Mont',
+    amount_minor: 2990,
+    display_code: 'K7M2Q9XA',
+    purchased_at: PURCHASED,
+    status: 'Created',
+    pay_deadline: '2026-10-03T02:15:00Z',
+    store_id: 'stOwner7xKp2mQ9wRt',
+    ...overrides,
+  }
+}
+
+function apiError(status: number, code: number, message: string) {
+  const headers = new AxiosHeaders()
+  return new AxiosError(message, String(status), { headers }, null, { status, statusText: '', headers, config: { headers }, data: { code, message } })
+}
+
+async function mountPage() {
+  const wrapper = mount(OrderPage, {
+    attachTo: document.body,
+    global: { stubs: { RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' } } },
+  })
+  await flushPromises()
+  return wrapper
+}
+
+describe('OrderPage', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    vi.setSystemTime(new Date('2026-10-03T02:05:00Z'))
+    routerMocks.route.query = {}
+    Object.defineProperty(window.navigator, 'userAgent', { value: 'Mozilla/5.0 (Windows NT 10.0) Chrome/128.0', configurable: true })
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    document.body.innerHTML = ''
+  })
+
+  it('shows the QR code to scan with the time left, and checks every few seconds', async () => {
+    mockedGet.mockResolvedValue({ data: orderView({ pay: { wallet: 'WeChat', kind: 'qr', content: 'weixin://wxpay/pt1', expires_at: '2026-10-03T02:15:00Z' } }) })
+    const wrapper = await mountPage()
+
+    expect(mockedGet).toHaveBeenCalledWith('/api/order/puAbCdEfGh23456789')
+    expect(wrapper.get('[data-testid="order-status"]').text()).toBe('待支付')
+    expect(wrapper.get('[data-testid="order-item"]').text()).toBe('月卡 · 30 天')
+    expect(wrapper.get('[data-testid="order-amount"]').text()).toBe('¥29.90')
+    expect(wrapper.get('[data-testid="order-code"]').text()).toBe('K7M2Q9XA')
+    expect(wrapper.get('[data-testid="order-remaining"]').text()).toContain('10:00')
+    expect(wrapper.get('[data-testid="store-qr-image"]').attributes('src')).toBe('data:image/png;base64,UVI=')
+    expect(wrapper.get('[data-testid="order-scan-hint"]').text()).toBe('用微信扫一扫')
+    expect(wrapper.get('[data-testid="order-switch"]').attributes('href')).toBe('/store/stOwner7xKp2mQ9wRt')
+    expect(wrapper.get('[data-testid="order-back"]').attributes('href')).toBe('/store/stOwner7xKp2mQ9wRt')
+
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(mockedGet).toHaveBeenCalledTimes(2)
+    mockedGet.mockResolvedValue({ data: orderView({ status: 'Fulfilled', cards: [{ state: 'unused', code: 'ABCDE-FGHJK-MNPQR-STVWX', expires_at: '2026-12-31T04:00:00Z' }] }) })
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(wrapper.get('[data-testid="order-status"]').text()).toBe('已发卡')
+    await vi.advanceTimersByTimeAsync(9000)
+    // Issued orders are not checked any more.
+    expect(mockedGet).toHaveBeenCalledTimes(3)
+  })
+
+  it('lets a waiting order pick a wallet and says when one cannot be used', async () => {
+    routerMocks.route.query = { pay: 'unavailable' }
+    mockedGet.mockResolvedValue({ data: orderView({ wallets: ['WeChat', 'Alipay'] }) })
+    mockedPost.mockRejectedValueOnce(apiError(422, 55, '这种付款方式暂时用不了，换一种再试'))
+    const wrapper = await mountPage()
+
+    expect(wrapper.get('[data-testid="order-pay-error"]').text()).toBe('这种付款方式暂时用不了，换一种再试')
+    await wrapper.get('[data-testid="store-wallet-Alipay"]').trigger('click')
+    await wrapper.get('[data-testid="order-pay"]').trigger('click')
+    await flushPromises()
+    expect(mockedPost).toHaveBeenCalledWith('/api/order/puAbCdEfGh23456789/pay', { wallet: 'Alipay', mode: 'scan' })
+    expect(wrapper.get('[data-testid="order-pay-error"]').text()).toBe('这种付款方式暂时用不了，换一种再试')
+  })
+
+  it('offers only a new order when the channel order never came back', async () => {
+    routerMocks.route.query = { pay: 'unavailable' }
+    mockedGet.mockResolvedValue({ data: orderView({ pay_lapsed: true }) })
+    const wrapper = await mountPage()
+    expect(wrapper.get('[data-testid="order-lapsed"]').text()).toContain('请回网店重新下单')
+    expect(wrapper.find('[data-testid="order-pay"]').exists()).toBe(false)
+    // There is no other wallet to try on this order, so that hint stays away.
+    expect(wrapper.find('[data-testid="order-pay-error"]').exists()).toBe(false)
+  })
+
+  it('tells a paid order apart from one a person has to finish', async () => {
+    mockedGet.mockResolvedValueOnce({ data: orderView({ status: 'Paid' }) })
+    expect((await mountPage()).get('[data-testid="order-issuing"]').text()).toBe('已收款，正在发卡')
+
+    mockedGet.mockResolvedValueOnce({ data: orderView({ status: 'Paid', stuck: true }) })
+    expect((await mountPage()).get('[data-testid="order-stuck"]').text()).toContain('请记下订单号')
+  })
+
+  it('lists the cards, numbers only for those still to redeem', async () => {
+    Object.defineProperty(window.navigator, 'clipboard', { configurable: true, value: { writeText: vi.fn(async () => undefined) } })
+    mockedGet.mockResolvedValue({ data: orderView({
+      status: 'Fulfilled',
+      cards: [
+        { state: 'unused', code: 'ABCDE-FGHJK-MNPQR-STVWX', expires_at: '2026-12-31T04:00:00Z' },
+        { state: 'redeemed', expires_at: '2026-12-31T04:00:00Z' },
+        { state: 'revoked', expires_at: '2026-12-31T04:00:00Z' },
+      ],
+    }) })
+    const wrapper = await mountPage()
+
+    expect(wrapper.findAll('[data-testid="order-card-code"]').map(code => code.text())).toEqual(['ABCDE-FGHJK-MNPQR-STVWX'])
+    expect(wrapper.findAll('[data-testid="order-card-state"]').map(state => state.text())).toEqual(['已兑换', '已作废'])
+    expect(wrapper.get('[data-testid="order-redeem-hint"]').text()).toContain('请在软件里兑换')
+    await wrapper.get('[data-testid="order-card-copy"]').trigger('click')
+    await flushPromises()
+    expect(navigator.clipboard.writeText).toHaveBeenCalledWith('ABCDE-FGHJK-MNPQR-STVWX')
+    expect(toast.success).toHaveBeenCalledWith('已复制')
+  })
+
+  it('shows closed, refunded and missing orders', async () => {
+    mockedGet.mockResolvedValueOnce({ data: orderView({ status: 'Closed' }) })
+    const closed = await mountPage()
+    expect(closed.get('[data-testid="order-closed"]').text()).toBe('订单已关闭，没有扣款')
+    expect(closed.get('[data-testid="order-closed-back"]').attributes('href')).toBe('/store/stOwner7xKp2mQ9wRt')
+
+    mockedGet.mockResolvedValueOnce({ data: orderView({ status: 'Refunded', store_id: undefined }) })
+    const refunded = await mountPage()
+    expect(refunded.get('[data-testid="order-refunded"]').text()).toBe('这一单已退款，卡号已作废')
+    expect(refunded.find('[data-testid="order-back"]').exists()).toBe(false)
+
+    mockedGet.mockRejectedValueOnce(apiError(404, 50, '订单不存在，请检查链接'))
+    expect((await mountPage()).get('[data-testid="order-error"]').text()).toBe('订单不存在，请检查链接')
+  })
+})

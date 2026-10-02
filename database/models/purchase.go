@@ -86,6 +86,17 @@ type Purchase struct {
 	BuyerAgentID  *string `gorm:"size:36;index:idx_purchases_buyer_agent;column:buyer_agent_id" json:"buyer_agent_id,omitempty"`
 	// The console account that made the purchase; empty for store and in-app purchases.
 	CreatedBy string `gorm:"size:36;not null;default:'';column:created_by" json:"created_by"`
+	// A store buyer's email, sealed to this purchase. It waits for the order mail and is cleared
+	// once the mail goes out, or at the cards' redeem deadline if it never does.
+	BuyerEmail string `gorm:"size:512;not null;default:'';column:buyer_email" json:"-"`
+	// What the channel handed over to pay with, as JSON: a QR payload or a page to open, its kind
+	// and when the channel order lapses. Cleared once the purchase is paid or closed.
+	PayEntry *string `gorm:"type:text;column:pay_entry" json:"-"`
+	// Hash of the ticket a mobile payment comes back with; honoured only inside the payment window.
+	ReturnTicket *string `gorm:"size:64;uniqueIndex:idx_purchases_return_ticket;column:return_ticket" json:"-"`
+	// Retries after the money arrived: of the grant while Paid, of the order mail once Fulfilled.
+	Attempts      int        `gorm:"not null;default:0;column:attempts" json:"-"`
+	NextAttemptAt *time.Time `gorm:"index:idx_purchases_next_attempt;column:next_attempt_at" json:"-"`
 	// How far the purchase's hold on the daily payment cap has gone: Held, Settled or Released;
 	// empty when it never counted.
 	CapState string `gorm:"size:16;not null;default:'';column:cap_state" json:"cap_state"`

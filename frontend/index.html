@@ -38,13 +38,19 @@
         }
       }
 
+      function isBuyerPath(pathname) {
+        return ['/store/', '/order/', '/pay/back/'].some(prefix => pathname.startsWith(prefix))
+      }
+
       function resolveAppearanceSurface(pathname) {
+        if (isBuyerPath(pathname)) return null
         if (pathname.startsWith('/agent-portal')) return 'agent'
         if (pathname.startsWith('/shop')) return 'admin-shop'
         return 'admin'
       }
 
       function resolveDocumentTitle(pathname) {
+        if (isBuyerPath(pathname)) return '网店'
         if (pathname.startsWith('/agent-portal')) return 'HexLM - 代理后台'
         return 'HexLM - 管理后台'
       }
@@ -106,6 +112,8 @@
         const { pathname } = window.location
         document.title = resolveDocumentTitle(pathname)
         const surface = resolveAppearanceSurface(pathname)
+        // Buyer pages carry none of an admin's stored appearance.
+        if (!surface) return
         root.dataset.appearanceStyle = readStoredAppearanceStyle(surface)
         const background = readStoredAppearanceBackground(surface)
         applyStoredAppearanceBackground(root, background)

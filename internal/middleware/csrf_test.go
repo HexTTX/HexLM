@@ -232,6 +232,8 @@ func TestCSRFMiddlewareAllowsExplicitPublicPostRoutesWithoutToken(t *testing.T) 
 		{name: "MCP", path: "/mcp", pattern: "/mcp"},
 		{name: "terminal", path: "/term", pattern: "/term"},
 		{name: "payment callback", path: "/pay/notify/mc-Wech-at01", pattern: "/pay/notify/:merchant_config_id"},
+		{name: "store order", path: "/api/store/stOwner7xKp2mQ9wRt/orders", pattern: "/api/store/:storeId/orders"},
+		{name: "store payment", path: "/api/order/puAbCdEfGh23456789/pay", pattern: "/api/order/:purchaseId/pay"},
 	}
 
 	for _, route := range routes {
@@ -277,6 +279,9 @@ func TestCSRFMiddlewareDoesNotBroadenPublicPostExemption(t *testing.T) {
 		{name: "callback wrong method", method: http.MethodPut, path: "/payment/callback/alipay/channel-a", pattern: "/payment/callback/alipay/:channel_code"},
 		{name: "pay notify sibling", method: http.MethodPost, path: "/pay/notify-extra/mc-Wech-at01", pattern: "/pay/notify-extra/:merchant_config_id"},
 		{name: "pay notify wrong method", method: http.MethodPut, path: "/pay/notify/mc-Wech-at01", pattern: "/pay/notify/:merchant_config_id"},
+		{name: "store sibling", method: http.MethodPost, path: "/api/store/stOwner7xKp2mQ9wRt/orders-extra", pattern: "/api/store/:storeId/orders-extra"},
+		{name: "store order wrong method", method: http.MethodPut, path: "/api/store/stOwner7xKp2mQ9wRt/orders", pattern: "/api/store/:storeId/orders"},
+		{name: "order payment wrong method", method: http.MethodPut, path: "/api/order/puAbCdEfGh23456789/pay", pattern: "/api/order/:purchaseId/pay"},
 	}
 
 	for _, route := range routes {

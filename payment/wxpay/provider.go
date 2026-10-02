@@ -30,6 +30,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -268,6 +269,11 @@ func (p *Provider) createH5Pay(req *payment.CreatePaymentRequest) (*payment.Crea
 	h5URL, ok := resp["h5_url"].(string)
 	if !ok {
 		return nil, payment.NewPaymentError(payment.ErrCodeResponseInvalid, "invalid h5 pay response")
+	}
+	if req.ReturnURL != "" {
+		// WeChat sends the buyer back to redirect_url once the payment page closes; it must sit on
+		// the domain registered for H5 payments.
+		h5URL += "&redirect_url=" + url.QueryEscape(req.ReturnURL)
 	}
 
 	expireAt := expiryOf(req)

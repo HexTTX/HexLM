@@ -51,6 +51,14 @@ vi.mock('@/views/dashboard/DashboardOverview.vue', () => ({
   default: { name: 'DashboardOverview' },
 }))
 
+vi.mock('@/views/store/StorePage.vue', () => ({
+  default: { name: 'StorePage', render: () => null },
+}))
+
+vi.mock('@/views/store/OrderPage.vue', () => ({
+  default: { name: 'OrderPage', render: () => null },
+}))
+
 vi.mock('@/views/Login.vue', () => ({
   default: { name: 'Login' },
 }))
@@ -82,6 +90,20 @@ describe('router', () => {
     }
     expect(mockPublicGet).not.toHaveBeenCalled()
     expect(document.title).toBe('HexLM - 管理后台')
+  })
+
+  it('opens store and order addresses for buyers without the install or sign-in checks', async () => {
+    mockCheckInstalled.mockResolvedValue(false)
+    const { default: router } = await import('./index')
+
+    await router.push('/store/stOwner7xKp2mQ9wRt')
+    expect(router.currentRoute.value.path).toBe('/store/stOwner7xKp2mQ9wRt')
+    await router.push('/order/puAbCdEfGh23456789')
+    expect(router.currentRoute.value.path).toBe('/order/puAbCdEfGh23456789')
+    expect(router.currentRoute.value.meta.buyer).toBe(true)
+    expect(document.title).toBe('网店')
+    expect(mockCheckInstalled).not.toHaveBeenCalled()
+    expect(mockRestoreAuthSession).not.toHaveBeenCalled()
   })
 
   it('redirects the root path to login without rendering a welcome page', async () => {

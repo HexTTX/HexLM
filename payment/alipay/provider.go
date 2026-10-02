@@ -211,16 +211,25 @@ func (p *Provider) createRedirectPayment(req *payment.CreatePaymentRequest, meth
 		"subject":      req.Subject,
 		"product_code": productCode,
 	}
+	if productCode == "QUICK_WAP_WAY" && req.ReturnURL != "" {
+		// A buyer who leaves the mobile cashier part way comes back to the same place.
+		bizContent["quit_url"] = req.ReturnURL
+	}
 	withTimeout(bizContent, req)
 
 	bizContentJSON, err := toJSON(bizContent)
 	if err != nil {
 		return nil, payment.NewPaymentError(payment.ErrCodeResponseInvalid, "failed to encode payment payload", err)
 	}
+	// A page payment returns the buyer to the order's own return address when it has one.
+	returnURL := p.config.ReturnURL
+	if req.ReturnURL != "" {
+		returnURL = req.ReturnURL
+	}
 	params := map[string]string{
 		"method":      method,
 		"notify_url":  p.config.NotifyURL,
-		"return_url":  p.config.ReturnURL,
+		"return_url":  returnURL,
 		"biz_content": bizContentJSON,
 	}
 

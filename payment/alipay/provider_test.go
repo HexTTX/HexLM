@@ -126,6 +126,24 @@ func TestCreatePaymentKeepsH5AndRedirectContractsDistinct(t *testing.T) {
 	}
 }
 
+func TestMobilePaymentReturnsToTheOrdersOwnAddress(t *testing.T) {
+	privatePEM, publicPEM, _, _ := generateAlipayTestKeys(t)
+	provider, err := New(&payment.AlipayConfig{AppID: "alipay-app", PrivateKey: privatePEM, PublicKey: publicPEM, ReturnURL: "https://shop.example/fallback"})
+	require.NoError(t, err)
+
+	response, err := provider.CreatePayment(&payment.CreatePaymentRequest{
+		OrderNo: "pt1", AmountMinor: 1990, Currency: "CNY", Subject: "月卡", PaymentType: payment.PaymentTypeH5,
+		ReturnURL: "https://hexlm.example.com/pay/back/ticket-1",
+	})
+	require.NoError(t, err)
+	payURL, err := url.Parse(response.PayURL)
+	require.NoError(t, err)
+	require.Equal(t, "https://hexlm.example.com/pay/back/ticket-1", payURL.Query().Get("return_url"))
+	var bizContent map[string]string
+	require.NoError(t, json.Unmarshal([]byte(payURL.Query().Get("biz_content")), &bizContent))
+	require.Equal(t, "https://hexlm.example.com/pay/back/ticket-1", bizContent["quit_url"], "leaving the cashier comes back the same way")
+}
+
 func TestProviderRejectsUnsignedAlipayCreateResponse(t *testing.T) {
 	privatePEM, publicPEM, _, _ := generateAlipayTestKeys(t)
 	provider, err := New(&payment.AlipayConfig{AppID: "alipay-app", PrivateKey: privatePEM, PublicKey: publicPEM})

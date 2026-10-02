@@ -16,6 +16,7 @@
 
 <script setup lang="ts">
 import { computed, defineAsyncComponent } from 'vue'
+import { useRoute } from 'vue-router'
 import { useToast } from '@/composables/useToast'
 import { useConfirm } from '@/composables/useConfirm'
 import { useBackendHealth } from '@/composables/useBackendHealth'
@@ -30,10 +31,13 @@ const { isOpen: confirmOpen } = useConfirm()
 useBackendHealth()
 
 const hasToasts = computed(() => toasts.value.length > 0)
+// Buyers are not told about the console's backend; their pages say what failed themselves.
+const route = useRoute()
+const isBuyerPage = computed(() => route.meta.buyer === true)
 </script>
 
 <template>
-  <BackendDownBanner />
+  <BackendDownBanner v-if="!isBuyerPage" />
   <router-view></router-view>
   <Toast v-if="hasToasts" />
   <ConfirmDialog v-if="confirmOpen" />

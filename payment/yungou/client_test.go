@@ -89,6 +89,24 @@ func TestNativePaySignsTheFourFieldsAndReturnsTheLink(t *testing.T) {
 	require.Equal(t, payment.ErrCodeChannelNotSupport, payment.GetErrorCode(err))
 }
 
+func TestWapPaySignsTheFourFieldsAndSendsTheBuyerBack(t *testing.T) {
+	var got url.Values
+	client := formServer(t, func(path string, form url.Values) string {
+		require.Equal(t, "/api/pay/wxpay/wapPay", path)
+		got = form
+		return `{"code":0,"msg":"成功","data":"https://wx.tenpay.com/cgi-bin/mmpayweb-bin/checkmweb?prepay_id=wx1"}`
+	})
+	page, err := client.WapPay("pt1", 1990, "月卡", "https://hexlm.example.com/pay/notify/mc-aaaa-aaaa", "https://hexlm.example.com/pay/back/t1")
+	require.NoError(t, err)
+	require.Equal(t, "https://wx.tenpay.com/cgi-bin/mmpayweb-bin/checkmweb?prepay_id=wx1", page)
+	require.Equal(t, Sign(map[string]string{"out_trade_no": "pt1", "total_fee": "19.90", "mch_id": "1500000001", "body": "月卡"}, "pay-key"), got.Get("sign"))
+	require.Equal(t, "https://hexlm.example.com/pay/back/t1", got.Get("return_url"))
+
+	_, err = formServer(t, func(string, url.Values) string { return `{"code":1,"msg":"H5支付未开通","data":null}` }).
+		WapPay("pt1", 1990, "月卡", "", "")
+	require.Equal(t, payment.ErrCodeRequestFailed, payment.GetErrorCode(err))
+}
+
 func TestCloseOrderTreatsAMissingOrderAsNothingToClose(t *testing.T) {
 	client := formServer(t, func(path string, form url.Values) string {
 		require.Equal(t, "/api/pay/wxpay/closeOrder", path)

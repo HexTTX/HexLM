@@ -30,6 +30,20 @@ vi.mock('@/components/ui/toast/Toast.vue', () => ({
   }
 }))
 
+const routeState = vi.hoisted(() => ({ meta: {} as Record<string, unknown> }))
+
+vi.mock('vue-router', () => ({
+  useRoute: () => routeState,
+}))
+
+vi.mock('@/components/BackendDownBanner.vue', () => ({
+  __esModule: true,
+  __isTeleport: false,
+  __isKeepAlive: false,
+  default: {
+    template: '<div data-testid="backend-banner">backend banner</div>'
+  }
+}))
 vi.mock('@/components/ui/confirm/ConfirmDialog.vue', () => ({
   __esModule: true,
   __isTeleport: false,
@@ -54,6 +68,19 @@ describe('App', () => {
     const toast = useToast()
     toast.toasts.value.splice(0)
     useConfirm().handleCancel()
+  })
+
+  it('keeps the console backend banner off buyer pages', async () => {
+    routeState.meta = {}
+    const adminPage = mountApp()
+    await flushPromises()
+    expect(adminPage.find('[data-testid="backend-banner"]').exists()).toBe(true)
+
+    routeState.meta = { public: true, buyer: true }
+    const buyer = mountApp()
+    await flushPromises()
+    expect(buyer.find('[data-testid="backend-banner"]').exists()).toBe(false)
+    routeState.meta = {}
   })
 
   it('does not mount global overlays during initial render', async () => {

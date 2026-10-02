@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"mime"
 	"net"
 	"net/netip"
 	"net/smtp"
@@ -41,8 +42,10 @@ func (s *Sender) Email(configs map[string]string, to, subject, body string) erro
 	}
 	smtpHost := normalizeSMTPHost(host)
 
-	msg := fmt.Sprintf("From: %s <%s>\r\nTo: %s\r\nSubject: %s\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n%s",
-		fromName, username, to, subject, body)
+	// Headers carry only ASCII: a sender name or subject in Chinese goes as an RFC 2047 encoded word,
+	// which mailboxes show as written; raw UTF-8 headers come out garbled in many of them.
+	msg := fmt.Sprintf("From: %s <%s>\r\nTo: %s\r\nSubject: %s\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\n%s",
+		mime.BEncoding.Encode("UTF-8", fromName), username, to, mime.BEncoding.Encode("UTF-8", subject), body)
 	auth := smtp.PlainAuth("", username, password, smtpHost)
 	addr := net.JoinHostPort(smtpHost, port)
 

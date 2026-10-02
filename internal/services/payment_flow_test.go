@@ -37,6 +37,9 @@ func (g *fakeGateway) Create(req *payment.CreatePaymentRequest) (*payment.Create
 		return nil, g.createErr
 	}
 	g.created = append(g.created, req)
+	if req.PaymentType == payment.PaymentTypeH5 {
+		return &payment.CreatePaymentResponse{PayURL: "https://wx.tenpay.example/h5?order=" + req.OrderNo, PaymentType: req.PaymentType, ExpireAt: req.ExpireAt}, nil
+	}
 	return &payment.CreatePaymentResponse{QRCode: "weixin://wxpay/" + req.OrderNo, PaymentType: req.PaymentType, ExpireAt: req.ExpireAt}, nil
 }
 

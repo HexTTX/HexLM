@@ -36,6 +36,10 @@ import {
 } from '@/router/navigationRecovery';
 
 function resolveDocumentTitle(path: string): string {
+  if (['/store/', '/order/', '/pay/back/'].some(prefix => path.startsWith(prefix))) {
+    return '网店';
+  }
+
   if (path.startsWith('/agent-portal')) {
     return 'HexLM - 代理后台';
   }
@@ -270,6 +274,10 @@ const routes: RouteRecordRaw[] = [
   { path: '/login', component: () => import('@/views/Login.vue'), meta: { public: true } },
   { path: '/install', component: () => import('@/views/Install.vue'), meta: { public: true } },
   { path: '/404', component: () => import('@/views/NotFound.vue'), meta: { public: true } },
+  // Buyer pages: no sign-in, no install check, none of the console around them.
+  { path: '/store/:storeId', component: () => import('@/views/store/StorePage.vue'), meta: { public: true, buyer: true } },
+  { path: '/order/:purchaseId', component: () => import('@/views/store/OrderPage.vue'), meta: { public: true, buyer: true } },
+  { path: '/pay/back/:ticket', component: () => import('@/views/store/PayBackLapsed.vue'), meta: { public: true, buyer: true } },
   rootRoute,
   agentRootRoute,
   orgRootRoute,
@@ -376,6 +384,10 @@ function resolveAccessRedirect(path: string, isPublic: boolean, token: string, u
 }
 
 router.beforeEach(async (to, _from, next) => {
+  if (to.meta.buyer) {
+    next();
+    return;
+  }
   const userStore = useUserStore();
   const appStore = useAppStore();
   const installed = await appStore.checkInstalled();

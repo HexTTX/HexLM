@@ -265,7 +265,7 @@ func (s *PaymentFlowService) confirmPaid(merchant *models.MerchantConfig, outTra
 			return openCase(tx, &purchase, models.PayCaseLocalMissing, "这笔流水已记在另一单上")
 		}
 		result := tx.Model(&models.Purchase{}).Where("purchase_id = ? AND status = ?", purchase.PurchaseID, models.PurchaseStatusCreated).
-			Updates(map[string]any{"status": models.PurchaseStatusPaid, "platform_txn_id": txnID, "paid_at": *paidAt})
+			Updates(map[string]any{"status": models.PurchaseStatusPaid, "platform_txn_id": txnID, "paid_at": *paidAt, "pay_entry": nil})
 		if result.Error != nil {
 			// A race with another purchase taking the same transaction: the channel sends again and
 			// the check above records the case then.
@@ -309,21 +309,28 @@ type paidOutcome struct {
 	booked, caseOpened bool
 }
 
-// fulfill hands a paid purchase to its entry's fulfiller. A failure leaves it Paid; retrying and
-// opening a FulfillStuck case come with the first fulfiller.
+// fulfill hands a paid purchase to its entry's fulfiller. A failure leaves it Paid and schedules
+// the next try; a purchase whose entry has no fulfiller waits as it is.
 func (s *PaymentFlowService) fulfill(purchase *models.Purchase, now time.Time) {
 	fulfiller := purchaseFulfillerFor(purchase.Channel)
 	if fulfiller == nil {
 		return
 	}
-	if err := fulfiller(context.Background(), s.db, purchase, now); err != nil && kit.SugaredLogger != nil {
+	err := fulfiller(context.Background(), s.db, purchase, now)
+	if err == nil {
+		return
+	}
+	if kit.SugaredLogger != nil {
 		kit.SugaredLogger.Warnf("fulfilling purchase %s failed: %v", purchase.PurchaseID, err)
+	}
+	if recordErr := s.recordFulfillFailure(purchase, err, now); recordErr != nil && kit.SugaredLogger != nil {
+		kit.SugaredLogger.Warnf("recording the failed grant of purchase %s failed: %v", purchase.PurchaseID, recordErr)
 	}
 }
 
 // SweepResult counts what one sweep did.
 type SweepResult struct {
-	Paid, Closed, Asked int
+	Paid, Closed, Asked, Retried int
 }
 
 // Sweep is the second line of defense after the callback. Started payments past the query
@@ -397,6 +404,18 @@ func (s *PaymentFlowService) Sweep(now time.Time) (SweepResult, error) {
 			result.Closed++
 		}
 	}
+
+	// Paid purchases whose grant failed get their next try once it is due.
+	var due []models.Purchase
+	if err := s.db.Where("status = ? AND channel IN ? AND next_attempt_at IS NOT NULL AND next_attempt_at <= ?",
+		models.PurchaseStatusPaid, payableChannels, now).
+		Order("next_attempt_at").Limit(paySweepBatch).Find(&due).Error; err != nil {
+		return result, err
+	}
+	for i := range due {
+		s.fulfill(&due[i], now)
+		result.Retried++
+	}
 	return result, nil
 }
 
@@ -405,7 +424,7 @@ func (s *PaymentFlowService) closeLocally(purchase *models.Purchase, merchant *m
 	closed := false
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		result := tx.Model(&models.Purchase{}).Where("purchase_id = ? AND status = ?", purchase.PurchaseID, models.PurchaseStatusCreated).
-			Update("status", models.PurchaseStatusClosed)
+			Updates(map[string]any{"status": models.PurchaseStatusClosed, "pay_entry": nil, "buyer_email": ""})
 		if result.Error != nil || result.RowsAffected != 1 {
 			return result.Error
 		}

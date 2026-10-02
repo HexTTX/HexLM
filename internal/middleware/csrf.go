@@ -142,7 +142,11 @@ func isCSRFExemptPostRoute(c *gin.Context) bool {
 		"/auth/register",
 		"/mcp",
 		"/term",
-		"/pay/notify/:merchant_config_id":
+		"/pay/notify/:merchant_config_id",
+		// Store buyers have no session for a forged request to ride on; the order address they
+		// hold is the credential.
+		"/api/store/:storeId/orders",
+		"/api/order/:purchaseId/pay":
 		return true
 	default:
 		return false

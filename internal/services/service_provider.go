@@ -61,6 +61,11 @@ func (p Provider) StoreLink() *StoreLinkService {
 	return NewStoreLinkService(p.DB())
 }
 
+// StoreCheckout creates the public store service with the provider DB.
+func (p Provider) StoreCheckout() *StoreCheckoutService {
+	return NewStoreCheckoutService(p.DB())
+}
+
 // PayCase creates a payment case service with the provider DB.
 func (p Provider) PayCase() *PayCaseService {
 	return NewPayCaseService(p.DB())

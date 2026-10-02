@@ -1,0 +1,153 @@
+import { isAxiosError } from 'axios';
+import { priceGrant } from '@/types/pricing';
+
+/** One thing a store sells (`GET /api/store/:storeId`); features are what a TIME tier bundles. */
+export interface StoreItem {
+    item_type: string;
+    item_code: string;
+    amount_minor: number;  // Unit: fen
+    features: string[];
+}
+
+/** What a store page shows; a closed store lists nothing. */
+export interface StoreView {
+    store_id: string;
+    line_name: string;
+    line_icon: string;
+    open: boolean;
+    items: StoreItem[];
+    wallets: string[];
+    email_enabled: boolean;
+}
+
+/** What a buyer pays through: a QR payload to draw, or a page to open. */
+export interface StorePayEntry {
+    wallet: string;
+    kind: 'qr' | 'url';
+    content: string;
+    expires_at: string;
+}
+
+export type StoreCardState = 'unused' | 'redeemed' | 'revoked' | 'expired';
+
+/** One card of an order; the number is there only while the card can be redeemed. */
+export interface StoreOrderCard {
+    state: StoreCardState;
+    code?: string;
+    expires_at: string;
+}
+
+export type StoreOrderStatus = 'Created' | 'Paid' | 'Fulfilled' | 'Closed' | 'Refunded';
+
+/** What an order page shows (`GET /api/order/:purchaseId`); what is set follows the status. */
+export interface StoreOrderView {
+    line_name: string;
+    line_icon: string;
+    item_type: string;
+    item_code: string;
+    amount_minor: number;  // Unit: fen
+    display_code: string;
+    purchased_at: string;
+    status: StoreOrderStatus;
+    pay_deadline?: string;
+    wallets?: string[];
+    pay?: StorePayEntry;
+    pay_lapsed?: boolean;
+    stuck?: boolean;
+    cards?: StoreOrderCard[];
+    store_id?: string;
+}
+
+export type StorePayMode = 'scan' | 'mobile';
+
+export const STORE_WALLET_LABELS: Record<string, string> = {
+    WeChat: '微信',
+    Alipay: '支付宝',
+};
+
+export const STORE_CARD_STATE_LABELS: Record<StoreCardState, string> = {
+    unused: '未兑换',
+    redeemed: '已兑换',
+    revoked: '已作废',
+    expired: '已过期',
+};
+
+// The groups a store page shows, in order (FD 26.2).
+const STORE_ITEM_GROUPS: ReadonlyArray<{ type: string; label: string }> = [
+    { type: 'TIME', label: '时长' },
+    { type: 'COIN', label: '点数' },
+    { type: 'FeatCode', label: '功能' },
+    { type: 'ReBind', label: '换机码' },
+    { type: 'Freeze', label: '冻结' },
+];
+
+export interface StoreItemGroup {
+    type: string;
+    label: string;
+    items: StoreItem[];
+}
+
+/** Groups items by type, cheapest first within a group; empty groups are left out. */
+export function groupStoreItems(items: StoreItem[]): StoreItemGroup[] {
+    return STORE_ITEM_GROUPS
+        .map(group => ({
+            ...group,
+            items: items.filter(item => item.item_type === group.type).sort((a, b) => a.amount_minor - b.amount_minor),
+        }))
+        .filter(group => group.items.length > 0);
+}
+
+/** Names an item the way the console's price list does, such as "月卡 · 30 天". */
+export function storeItemWords(itemType: string, itemCode: string): string {
+    return priceGrant(itemType, itemCode).words;
+}
+
+export function storeItemKey(item: Pick<StoreItem, 'item_type' | 'item_code'>): string {
+    return `${item.item_type}:${item.item_code}`;
+}
+
+export function formatYuan(amountMinor: number): string {
+    return `¥${(amountMinor / 100).toFixed(2)}`;
+}
+
+const MOBILE_AGENT = /Android|iPhone|iPad|iPod|Mobile|HarmonyOS/i;
+
+/** Phones pay on the wallet's mobile page, computers scan. */
+export function detectPayMode(userAgent: string): StorePayMode {
+    return MOBILE_AGENT.test(userAgent) ? 'mobile' : 'scan';
+}
+
+/** Names the chat app whose built-in browser cannot pay, if the page is open in one. */
+export function inAppBrowser(userAgent: string): 'WeChat' | 'QQ' | null {
+    if (/MicroMessenger/i.test(userAgent)) return 'WeChat';
+    if (/\bQQ\//i.test(userAgent)) return 'QQ';
+    return null;
+}
+
+/** A line icon is drawn only when it is an image address; otherwise the page shows a letter. */
+export function storeIconImage(icon: string): string {
+    const value = icon.trim();
+    return /^(https?:\/\/|data:image\/|\/)/i.test(value) ? value : '';
+}
+
+/** The contract error of a store request: its code and the words the server chose. */
+export interface StoreRequestError {
+    status: number;
+    code: number;
+    message: string;
+}
+
+export function storeRequestError(err: unknown): StoreRequestError {
+    if (isAxiosError(err)) {
+        const data = err.response?.data as { code?: unknown; message?: unknown } | undefined;
+        return {
+            status: err.response?.status ?? 0,
+            code: typeof data?.code === 'number' ? data.code : 0,
+            message: typeof data?.message === 'string' ? data.message : '',
+        };
+    }
+    return { status: 0, code: 0, message: '' };
+}
+
+/** Code 55: the wallet cannot be used right now; the order stays and another wallet may work. */
+export const STORE_PAY_UNAVAILABLE = 55;

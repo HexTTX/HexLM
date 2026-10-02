@@ -115,6 +115,18 @@ describe('appearance first-paint bootstrap', () => {
     expect(document.documentElement.dataset.appearanceBackground).toBe('ready')
   })
 
+  it.each(['/store/stOwner7xKp2mQ9wRt', '/order/puAbCdEfGh23456789'])('keeps an admin\'s stored appearance off the buyer page %s', (path) => {
+    localStorage.setItem('hexlm-appearance:admin', JSON.stringify({
+      background: { kind: 'url', url: 'https://example.com/admin-wallpaper.jpg' }, visualStyle: 'simple',
+    }))
+
+    expect(runFirstPaintBootstrap(path)).toBe(true)
+    expect(document.title).toBe('网店')
+    expect(document.documentElement.dataset.appearanceBackground).toBeUndefined()
+    expect(document.documentElement.dataset.appearanceStyle).toBeUndefined()
+    expect(images).toHaveLength(0)
+  })
+
   it('marks a local background as pending before the application mounts', () => {
     localStorage.setItem('hexlm-appearance:admin', JSON.stringify({
       background: { kind: 'local', assetId: 'wallpaper-asset' },

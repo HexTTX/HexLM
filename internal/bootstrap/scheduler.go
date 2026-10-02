@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"hexlm/config"
 	"hexlm/database/core"
+	"hexlm/internal/delivery"
 	"hexlm/internal/kit"
 	"hexlm/internal/kit/alert"
 	"hexlm/internal/services"
@@ -75,6 +76,9 @@ func StartBackgroundTasks() {
 
 // StartAppSchedulers 启动应用相关的定时任务（依赖数据库）
 func StartAppSchedulers() {
+	// Paid store purchases are fulfilled from the payment callback and the sweep alike, so the
+	// fulfiller is in place before either can run.
+	services.RegisterStoreFulfillment(delivery.NewSender().Email)
 	for _, scheduler := range appSchedulers {
 		scheduler := scheduler
 		appLifecycleRegistry.Register(newFunctionLifecycle(scheduler.name, func() {

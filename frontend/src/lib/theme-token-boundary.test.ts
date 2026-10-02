@@ -448,6 +448,14 @@ const rewrittenPageSources = [
   'views/agent/components/StoreLinkRowItem.vue',
   'types/storeLink.ts',
   'components/MiddleEllipsis.vue',
+  'views/store/StorePage.vue',
+  'views/store/OrderPage.vue',
+  'views/store/PayBackLapsed.vue',
+  'views/store/components/StoreShell.vue',
+  'views/store/components/StoreItemCard.vue',
+  'views/store/components/StoreWalletPicker.vue',
+  'views/store/components/StoreQrImage.vue',
+  'types/store.ts',
 ];
 
 const tailwindPalette = 'slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose';

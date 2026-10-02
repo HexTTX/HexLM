@@ -30,6 +30,7 @@ import (
 	"math/big"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -378,6 +379,21 @@ func TestSignJSAPIPayloadReturnsTimestampAndBase64Signature(t *testing.T) {
 	require.NotEmpty(t, signatureBytes)
 }
 
+func TestH5PaymentSendsTheBuyerBackToTheOrdersAddress(t *testing.T) {
+	merchantKey, _ := generateWxpayTestKey(t)
+	platformCert, platformKey := generateWxpayPlatformCertificate(t)
+	provider, server := newWxpayResponseTestProvider(t, merchantKey, platformCert, "h5-serial", platformKey, "")
+	defer server.Close()
+
+	response, err := provider.CreatePayment(&payment.CreatePaymentRequest{
+		OrderNo: "pt1", AmountMinor: 1990, Currency: "CNY", Subject: "月卡", PaymentType: payment.PaymentTypeH5,
+		ClientIP: "203.0.113.7", ReturnURL: "https://hexlm.example.com/pay/back/ticket-1",
+	})
+	require.NoError(t, err)
+	require.Equal(t, "https://wx.tenpay.com/cgi-bin/mmpayweb-bin/checkmweb?prepay_id=wx1&package=1&redirect_url="+
+		url.QueryEscape("https://hexlm.example.com/pay/back/ticket-1"), response.PayURL)
+}
+
 func TestProviderVerifiesWechatResponseSignatures(t *testing.T) {
 	merchantKey, _ := generateWxpayTestKey(t)
 	platformCert, platformKey := generateWxpayPlatformCertificate(t)
@@ -535,6 +551,8 @@ func wxpayResponseForPath(path string) []byte {
 	switch {
 	case strings.Contains(path, "/refund/"):
 		return []byte(`{"refund_id":"WX-REFUND-1","status":"SUCCESS"}`)
+	case strings.HasSuffix(path, "/transactions/h5"):
+		return []byte(`{"h5_url":"https://wx.tenpay.com/cgi-bin/mmpayweb-bin/checkmweb?prepay_id=wx1&package=1"}`)
 	case strings.Contains(path, "/out-trade-no/"):
 		return []byte(`{"out_trade_no":"QUERY-1","transaction_id":"WX-TRADE-1","trade_state":"SUCCESS","amount":{"currency":"CNY","total":1990}}`)
 	default:

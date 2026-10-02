@@ -126,7 +126,7 @@ MySQL 和 PostgreSQL Docker Compose 默认启动 Redis，并设置 `REDIS_ENABLE
 
 ## 密码和审计日志
 
-运行配置文件中的 `password.bcrypt_cost` 控制新生成账号、密保答案和商城查询密码的 bcrypt cost，默认值为 10。bcrypt 哈希自带 cost，修改配置不会使历史哈希失效。
+运行配置文件中的 `password.bcrypt_cost` 控制新生成账号和密保答案的 bcrypt cost，默认值为 10。bcrypt 哈希自带 cost，修改配置不会使历史哈希失效。
 
 终端用户口令用 Argon2id：`password.kdf_memory` 是每次哈希占用的内存（MiB，8 到 1024，默认 32），`password.kdf_time` 是迭代次数（1 到 10，默认 3），越界取默认值。改了参数之后，旧哈希在用户下次登录校验通过时按新参数重算。
 

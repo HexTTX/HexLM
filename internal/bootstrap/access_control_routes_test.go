@@ -183,13 +183,19 @@ func TestPublicBoundaryRoutesAreExplicitlyRegistered(t *testing.T) {
 		http.MethodPost + " /term",
 		http.MethodPost + " /pay/notify/:merchant_config_id",
 		http.MethodGet + " /store/:storeId",
+		http.MethodGet + " /order/:purchaseId",
+		http.MethodGet + " /pay/back/:ticket",
+		http.MethodGet + " /api/store/:storeId",
+		http.MethodPost + " /api/store/:storeId/orders",
+		http.MethodGet + " /api/order/:purchaseId",
+		http.MethodPost + " /api/order/:purchaseId/pay",
 		http.MethodGet + " /health",
 		http.MethodGet + " /ready",
 	} {
 		require.True(t, routes[route], "public boundary route must be explicitly registered: %s", route)
 	}
-	// The old store and its payment callbacks left with the commerce model; nothing else under
-	// /api/shop is public until the store is rebuilt, and payments call back on /pay/notify.
+	// The old store and its payment callbacks left with the commerce model; the new store answers
+	// under /api/store and /api/order, and payments call back on /pay/notify.
 	for _, route := range []string{
 		http.MethodGet + " /api/shop/products",
 		http.MethodPost + " /api/shop/channels",

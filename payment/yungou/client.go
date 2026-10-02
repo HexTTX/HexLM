@@ -94,6 +94,33 @@ func (c *Client) NativePay(wallet, outTradeNo string, amountMinor int64, subject
 	return link, nil
 }
 
+// WapPay opens a WeChat Pay order for a phone browser outside WeChat and returns the page that
+// hands the buyer to the WeChat app; returnURL is where WeChat sends the buyer afterwards. The
+// signed fields are the same four as NativePay. Not yet tried against a real merchant number.
+func (c *Client) WapPay(outTradeNo string, amountMinor int64, subject, notifyURL, returnURL string) (string, error) {
+	if amountMinor <= 0 {
+		return "", payment.NewPaymentError(payment.ErrCodeRequestFailed, "amount must be positive")
+	}
+	params := map[string]string{
+		"out_trade_no": outTradeNo, "total_fee": fmt.Sprintf("%d.%02d", amountMinor/100, amountMinor%100),
+		"mch_id": c.MchID, "body": subject,
+	}
+	params["sign"] = Sign(params, c.Key)
+	params["notify_url"], params["return_url"] = notifyURL, returnURL
+	var reply answer
+	if err := c.post("/api/pay/"+WalletWeChat+"/wapPay", params, &reply); err != nil {
+		return "", err
+	}
+	if reply.Code != 0 {
+		return "", answerError(reply.Msg)
+	}
+	var link string
+	if err := json.Unmarshal(reply.Data, &link); err != nil || link == "" {
+		return "", payment.NewPaymentError(payment.ErrCodeResponseInvalid, "YunGouOS gave no payment page")
+	}
+	return link, nil
+}
+
 // CloseOrder closes an unpaid order of one wallet. An order YunGouOS does not have comes back as
 // ErrCodeOrderNotFound, which means there is nothing to close.
 func (c *Client) CloseOrder(wallet, outTradeNo string) error {

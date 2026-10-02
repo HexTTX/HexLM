@@ -109,6 +109,7 @@ const (
 	paymentFlowMigrationVersion                             int64 = 84
 	reconRunsMigrationVersion                               int64 = 85
 	storeLinksMigrationVersion                              int64 = 86
+	storeCheckoutMigrationVersion                           int64 = 87
 	shopProductMaximumQuantityMigrationVersion              int64 = 32
 )
 
@@ -550,6 +551,7 @@ var migrationStatementSkippers = map[int64]migrationStatementSkipper{
 	paymentFlowMigrationVersion:                             skipRecentMigrationStatement,
 	reconRunsMigrationVersion:                               skipRecentMigrationStatement,
 	storeLinksMigrationVersion:                              skipRecentMigrationStatement,
+	storeCheckoutMigrationVersion:                           skipRecentMigrationStatement,
 	productLegacyRestrictionRecoveryMigrationVersion:        skipRecentMigrationStatement,
 	cloudConfigReconciliationRecoveryMigrationVersion:       skipRecentMigrationStatement,
 	40: skipRecentMigrationStatement,
@@ -629,6 +631,7 @@ var recentMigrationStatementSkippers = map[int64]normalizedMigrationStatementSki
 	paymentFlowMigrationVersion:                             skipMigration84Statement,
 	reconRunsMigrationVersion:                               skipColumnPresenceStatement,
 	storeLinksMigrationVersion:                              skipColumnPresenceStatement,
+	storeCheckoutMigrationVersion:                           skipMigration87Statement,
 	productLegacyRestrictionRecoveryMigrationVersion:        skipMigration43Statement,
 	cloudConfigReconciliationRecoveryMigrationVersion:       skipMigration42Statement,
 	40: skipMigration40Statement,
@@ -842,6 +845,17 @@ func skipColumnPresenceStatement(db *gorm.DB, normalized string) bool {
 func skipMigration84Statement(db *gorm.DB, normalized string) bool {
 	if strings.Contains(normalized, "create unique index") && strings.Contains(normalized, "idx_purchases_out_trade_no") {
 		return !db.Migrator().HasTable("purchases") || db.Migrator().HasIndex("purchases", "idx_purchases_out_trade_no")
+	}
+	return skipColumnPresenceStatement(db, normalized)
+}
+
+// skipMigration87Statement skips the store checkout columns and their two indexes where AutoMigrate
+// already made them; MySQL cannot say IF NOT EXISTS for an index.
+func skipMigration87Statement(db *gorm.DB, normalized string) bool {
+	for _, index := range []string{"idx_purchases_return_ticket", "idx_purchases_next_attempt"} {
+		if strings.Contains(normalized, "create ") && strings.Contains(normalized, " index ") && strings.Contains(normalized, index) {
+			return !db.Migrator().HasTable("purchases") || db.Migrator().HasIndex("purchases", index)
+		}
 	}
 	return skipColumnPresenceStatement(db, normalized)
 }

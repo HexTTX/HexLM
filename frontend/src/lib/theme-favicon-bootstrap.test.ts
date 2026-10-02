@@ -138,6 +138,18 @@ describe('theme favicon bootstrap', () => {
     expect(favicon?.getAttribute('href')).toBe(payload.palettes.ember?.light)
   })
 
+  it.each(['/store/stOwner7xKp2mQ9wRt', '/order/puAbCdEfGh23456789', '/pay/back/ticket'])('gives the buyer page %s the default palette and the system color scheme', (pathname) => {
+    localStorage.setItem('hexlm-theme-palette:admin', 'ember')
+    localStorage.setItem('vueuse-color-scheme', 'light')
+    mockPreferredColorScheme(true)
+
+    const favicon = runBootstrap(pathname)
+
+    expect(document.documentElement.dataset.theme).toBe('default')
+    expect(document.documentElement.classList.contains('dark')).toBe(true)
+    expect(favicon?.getAttribute('href')).toBe(payload.palettes.default?.dark)
+  })
+
   it.each(['/', '/login'])('uses the admin palette for the %s public entry before Vue mounts', (pathname) => {
     localStorage.setItem('hexlm-theme-palette:admin', 'ember')
     localStorage.setItem('vueuse-color-scheme', 'light')

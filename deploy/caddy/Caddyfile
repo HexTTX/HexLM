@@ -4,7 +4,7 @@ __SERVER_NAME__ {
     rate_limit {
         zone hexlm_public_api {
             match {
-                path /auth/* /api/docs/* /api/install/* /api/shop/* /client/* /pay/notify/* /public/* /ping /health /ready
+                path /auth/* /api/docs/* /api/install/* /api/shop/* /api/store/* /api/order/* /store/* /order/* /pay/back/* /client/* /pay/notify/* /public/* /ping /health /ready
             }
             key {remote_host}
             events 20
@@ -21,7 +21,9 @@ __SERVER_NAME__ {
         }
     }
 
-    encode zstd gzip
+    # Order answers carry card numbers and are never compressed.
+    @compressible not path /api/order/*
+    encode @compressible zstd gzip
 
     reverse_proxy __HEXLM_UPSTREAM__
 }
