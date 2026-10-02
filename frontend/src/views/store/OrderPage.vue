@@ -3,6 +3,7 @@
 // While it waits it shows how to pay and checks every few seconds; once the cards are issued it
 // lists them, and only cards that can still be redeemed show their numbers. A busy network answers
 // a picture check before the order opens; the seller's contact sits under the card (FD 26.8).
+// Once the cards are out the buyer may ask for a refund and follow the ask here (FD 26.3).
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { AlertTriangle, ArrowLeft, CheckCircle2, Clock, Copy, Loader2, ShieldCheck, Undo2, XCircle } from 'lucide-vue-next';
@@ -20,6 +21,7 @@ import { formatDateTime } from '@/utils/formatters';
 import StoreContactButton from './components/StoreContactButton.vue';
 import StoreHumanDialog from './components/StoreHumanDialog.vue';
 import StoreQrImage from './components/StoreQrImage.vue';
+import StoreRefundBlock from './components/StoreRefundBlock.vue';
 import StoreShell from './components/StoreShell.vue';
 import StoreWalletPicker from './components/StoreWalletPicker.vue';
 import { StoreHumanCheckClosed, humanProofHeaders, useStoreGuard } from './useStoreGuard';
@@ -43,6 +45,8 @@ const userAgent = typeof navigator === 'undefined' ? '' : navigator.userAgent;
 const mode = ref<StorePayMode>(detectPayMode(userAgent));
 const guard = useStoreGuard();
 const contact = ref<StoreNoticeContact | null>(null);
+const asking = ref(false);
+const askError = ref('');
 
 const waiting = computed(() => order.value?.status === 'Created' || order.value?.status === 'Paid');
 const deadline = computed(() => {
@@ -131,6 +135,35 @@ async function pay() {
         await load(true);
     } finally {
         paying.value = false;
+    }
+}
+
+// The ask goes through the same check as reading the order: a busy network answers a picture first.
+async function askRefund(reason: string) {
+    if (asking.value) return;
+    asking.value = true;
+    askError.value = '';
+    try {
+        await guard.guarded(proof => publicApi.post(
+            `/api/order/${encodeURIComponent(purchaseId.value)}/refund`, { reason }, { headers: humanProofHeaders(proof) },
+        ));
+        toast.success('退款申请已提交，等待卖家处理');
+        await load(true);
+    } catch (err: unknown) {
+        if (err instanceof StoreHumanCheckClosed) {
+            askError.value = '回答验证码后才能提交';
+            return;
+        }
+        const failure = storeRequestError(err);
+        if (failure.code === STORE_RATE_LIMITED) {
+            guard.coolDown(failure.retryAfter);
+            askError.value = '操作太频繁，请稍后再试';
+            return;
+        }
+        askError.value = failure.message || '申请没有提交成功，请稍后再试';
+        await load(true);
+    } finally {
+        asking.value = false;
     }
 }
 
@@ -284,8 +317,16 @@ onBeforeUnmount(() => {
                     <RouterLink v-if="storeLink" data-testid="order-closed-back" :to="storeLink" class="inline-flex h-9 items-center rounded-md border border-border px-3 text-sm">回到网店</RouterLink>
                 </div>
 
-                <p v-else data-testid="order-refunded" class="text-sm text-muted-foreground">这一单已退款，卡号已作废</p>
+                <p v-else data-testid="order-refunded" class="text-sm text-muted-foreground">这一单已退款，钱已原路退回，卡号已作废</p>
             </div>
+
+            <StoreRefundBlock
+                v-if="order.refund && (order.refund.can_ask || (order.refund.status && order.refund.status !== 'Refunded'))"
+                :refund="order.refund"
+                :submitting="asking"
+                :error="askError"
+                @ask="askRefund"
+            />
         </section>
 
         <div v-if="order && !loadError && contact" data-testid="order-contact" class="mx-auto mt-3 flex max-w-md items-center justify-between gap-3 rounded-lg border border-border bg-card px-4 py-3">

@@ -62,7 +62,32 @@ export interface StoreOrderView {
     stuck?: boolean;
     cards?: StoreOrderCard[];
     store_id?: string;
+    // Once the cards are out: the latest refund ask and whether a new one may be made.
+    refund?: StoreRefundView;
 }
+
+export type StoreRefundStatus = 'Pending' | 'Refunding' | 'Failed' | 'Rejected' | 'Refunded';
+
+export interface StoreRefundView {
+    status?: StoreRefundStatus;
+    reason?: string;
+    verdict?: string;
+    submitted_at?: string;
+    can_ask: boolean;
+    window_hours: number;
+}
+
+export const STORE_REFUND_REASON_MAX = 200;
+
+// What the buyer reads about their ask. A failed refund is the seller's to sort out; the channel's
+// words stay on the console.
+export const STORE_REFUND_STATUS_WORDS: Record<StoreRefundStatus, string> = {
+    Pending: '已提交，等待卖家处理',
+    Refunding: '卖家已同意，钱正在原路退回',
+    Failed: '退款遇到问题，卖家正在处理',
+    Rejected: '卖家没有同意',
+    Refunded: '已退款',
+};
 
 export type StorePayMode = 'scan' | 'mobile';
 

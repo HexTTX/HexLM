@@ -145,6 +145,26 @@ test('phones keep the order card full width and every line unbroken', async ({ p
   await expectNoWrappedText(page.getByTestId('order-card'))
 })
 
+test('phones keep the refund part of the order card on unbroken lines with its button beside the window', async ({ page }) => {
+  await mockApi(page, { ...orderView, refund: { status: 'Rejected', reason: '只用到两个，剩下一个想退', verdict: '卡已经兑换过了',
+    submitted_at: '2026-10-03T03:00:00Z', can_ask: true, window_hours: 24 } })
+  await page.setViewportSize(PHONE)
+  await page.goto(`/order/${ORDER}`)
+  await expect(page.getByTestId('order-refund-status')).toHaveText('卖家没有同意')
+  await noSidewaysScroll(page, PHONE.width)
+  await expectNoWrappedText(page.getByTestId('order-refund'))
+
+  const [window] = await boxesOf(page.getByTestId('order-refund-window'))
+  const [button] = await boxesOf(page.getByTestId('order-refund-open'))
+  near(window!.top + window!.height / 2, button!.top + button!.height / 2)
+  const [card] = await boxesOf(page.getByTestId('order-card'))
+  expect(button!.right).toBeLessThanOrEqual(card!.right - 16 + 0.5)
+
+  await page.getByTestId('order-refund-open').click()
+  await expect(page.getByTestId('order-refund-dialog')).toBeVisible()
+  await expectNoWrappedText(page.getByTestId('order-refund-dialog'))
+})
+
 const longNotice = {
   title: '售后与兑换说明',
   content: '<p>付款后卡号显示在订单页，请复制到软件里兑换。</p><ul><li>七天内未兑换的卡可以退款</li><li>已兑换的卡不退</li>'

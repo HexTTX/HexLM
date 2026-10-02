@@ -155,11 +155,61 @@ describe('OrderPage', () => {
 
     mockedGet.mockResolvedValueOnce({ data: orderView({ status: 'Refunded', store_id: undefined }) })
     const refunded = await mountPage()
-    expect(refunded.get('[data-testid="order-refunded"]').text()).toBe('这一单已退款，卡号已作废')
+    expect(refunded.get('[data-testid="order-refunded"]').text()).toBe('这一单已退款，钱已原路退回，卡号已作废')
     expect(refunded.find('[data-testid="order-back"]').exists()).toBe(false)
 
     mockedGet.mockRejectedValueOnce(apiError(404, 50, '订单不存在，请检查链接'))
     expect((await mountPage()).get('[data-testid="order-error"]').text()).toBe('订单不存在，请检查链接')
+  })
+
+  it('asks for a refund within the window and shows how the ask stands', async () => {
+    const card = { state: 'unused' as const, code: 'ABCDE-FGHJK-MNPQR-STVWX', expires_at: '2026-12-31T04:00:00Z' }
+    mockedGet.mockResolvedValue({ data: orderView({ status: 'Fulfilled', cards: [card], refund: { can_ask: true, window_hours: 24 } }) })
+    const wrapper = await mountPage()
+    expect(wrapper.get('[data-testid="order-refund-window"]').text()).toBe('付款后 24 小时内可申请')
+    expect(wrapper.find('[data-testid="order-refund-ask"]').exists()).toBe(false)
+    await wrapper.get('[data-testid="order-refund-open"]').trigger('click')
+    await flushPromises()
+
+    const submit = document.querySelector<HTMLButtonElement>('[data-testid="order-refund-submit"]')!
+    expect(submit.disabled).toBe(true)
+    const input = document.querySelector<HTMLTextAreaElement>('[data-testid="order-refund-input"]')!
+    input.value = '  买错版本了  '
+    input.dispatchEvent(new Event('input'))
+    await flushPromises()
+    mockedPost.mockResolvedValueOnce({ data: { display_code: 'p92diiRR', status: 'Pending' } })
+    mockedGet.mockResolvedValue({ data: orderView({ status: 'Fulfilled', cards: [card],
+      refund: { status: 'Pending', reason: '买错版本了', submitted_at: '2026-10-03T02:06:00Z', can_ask: false, window_hours: 24 } }) })
+    submit.click()
+    await flushPromises()
+
+    expect(mockedPost).toHaveBeenCalledWith('/api/order/puAbCdEfGh23456789/refund', { reason: '买错版本了' }, { headers: undefined })
+    expect(toast.success).toHaveBeenCalledWith('退款申请已提交，等待卖家处理')
+    expect(document.querySelector('[data-testid="order-refund-dialog"]')).toBeNull()
+    expect(wrapper.get('[data-testid="order-refund-status"]').text()).toBe('已提交，等待卖家处理')
+    expect(wrapper.get('[data-testid="order-refund-reason"]').text()).toBe('你的理由：买错版本了')
+    expect(wrapper.find('[data-testid="order-refund-open"]').exists()).toBe(false)
+  })
+
+  it('shows the seller answer to a turned-down ask and keeps a refused ask open with why', async () => {
+    mockedGet.mockResolvedValue({ data: orderView({ status: 'Fulfilled', cards: [],
+      refund: { status: 'Rejected', reason: '买错了', verdict: '卡已经兑换过了', can_ask: true, window_hours: 24 } }) })
+    const wrapper = await mountPage()
+    expect(wrapper.get('[data-testid="order-refund-status"]').text()).toBe('卖家没有同意')
+    expect(wrapper.get('[data-testid="order-refund-verdict"]').text()).toBe('卖家答复：卡已经兑换过了')
+    expect(wrapper.get('[data-testid="order-refund-open"]').text()).toBe('再次申请')
+
+    await wrapper.get('[data-testid="order-refund-open"]').trigger('click')
+    await flushPromises()
+    const input = document.querySelector<HTMLTextAreaElement>('[data-testid="order-refund-input"]')!
+    input.value = '还是想退'
+    input.dispatchEvent(new Event('input'))
+    await flushPromises()
+    mockedPost.mockRejectedValueOnce(apiError(422, 54, '已经过了退款申请的时限，请联系卖家'))
+    document.querySelector<HTMLButtonElement>('[data-testid="order-refund-submit"]')!.click()
+    await flushPromises()
+    expect(document.querySelector('[data-testid="order-refund-error"]')!.textContent).toBe('已经过了退款申请的时限，请联系卖家')
+    expect(document.querySelector('[data-testid="order-refund-dialog"]')).not.toBeNull()
   })
 
   it('puts the seller contact under the order card', async () => {
