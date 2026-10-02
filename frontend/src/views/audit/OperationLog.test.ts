@@ -490,6 +490,31 @@ describe('OperationLog', () => {
     expect(mockedApiGet).toHaveBeenLastCalledWith('logs/operation', { params: expect.objectContaining({ module: 'merchant_config' }) })
   })
 
+  it('labels store link changes as 专属链接 and a closed payment case as 结案', async () => {
+    setupCurrentApp()
+    mockLogResponses([
+      { ...logs[0]!, log_id: 'log-link-open', module: 'store_link', action: 'open_link', detail: '给游商 张三 开了 绘图工坊 的专属链接' },
+      { ...logs[0]!, log_id: 'log-link-rotate', module: 'store_link', action: 'rotate_link', detail: '换了会长在 绘图工坊 的专属链接' },
+      { ...logs[0]!, log_id: 'log-link-retire', module: 'store_link', action: 'retire_link', detail: '收回了游商 张三 在 绘图工坊 的专属链接' },
+      { ...logs[0]!, log_id: 'log-case', app_id: '', module: 'pay_case', action: 'resolve', detail: '结案收款差异：渠道已原路退回' },
+    ], 4)
+
+    const wrapper = await mountOperationLog()
+
+    for (const [detail, label] of [
+      ['给游商 张三 开了 绘图工坊 的专属链接', '开链接'],
+      ['换了会长在 绘图工坊 的专属链接', '换链接'],
+      ['收回了游商 张三 在 绘图工坊 的专属链接', '收回链接'],
+    ] as const) {
+      const row = logRow(wrapper, detail)
+      expect(row.text()).toContain('专属链接')
+      expect(row.text()).toContain(label)
+    }
+    const caseRow = logRow(wrapper, '结案收款差异：渠道已原路退回')
+    expect(caseRow.text()).toContain('结案')
+    expect(caseRow.text()).not.toContain('resolve')
+  })
+
   it('narrows to one organization from its link and shows its enterprise admins', async () => {
     setupCurrentApp()
     route.query = { org: 'org-lab' }

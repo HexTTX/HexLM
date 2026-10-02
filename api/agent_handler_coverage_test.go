@@ -30,7 +30,7 @@ import (
 func prepareAgentHandlerCoverageEnv(t *testing.T) *authTestEnv {
 	t.Helper()
 	env := setupAuthTestEnv(t)
-	require.NoError(t, env.db.AutoMigrate(&models.OperationLog{}, &models.Purchase{}))
+	require.NoError(t, env.db.AutoMigrate(&models.OperationLog{}, &models.Purchase{}, &models.StoreLink{}))
 	return env
 }
 

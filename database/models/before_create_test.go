@@ -38,7 +38,7 @@ func TestBeforeCreateHooksInitializeIdentifiers(t *testing.T) {
 			err := v.BeforeCreate(nil)
 			return v.SessionID, err
 		}, ""},
-		"ShopLink":        {func() (string, error) { v := ShopLink{}; err := v.BeforeCreate(nil); return v.ID, err }, ""},
+
 		"WebhookChannel":  {func() (string, error) { v := WebhookChannel{}; err := v.BeforeCreate(nil); return v.ChannelID, err }, ""},
 		"WebhookDelivery": {func() (string, error) { v := WebhookDelivery{}; err := v.BeforeCreate(nil); return v.DeliveryID, err }, ""},
 	}
@@ -57,8 +57,8 @@ func TestBeforeCreateHooksInitializeIdentifiers(t *testing.T) {
 }
 
 func TestBeforeCreateHooksPreserveExistingValuesAndApplyDefaults(t *testing.T) {
-	app := App{AppID: "app-existing", ShopKey: func() *string { v := "shop-existing"; return &v }()}
-	if err := app.BeforeCreate(nil); err != nil || app.AppID != "app-existing" || *app.ShopKey != "shop-existing" {
+	app := App{AppID: "app-existing"}
+	if err := app.BeforeCreate(nil); err != nil || app.AppID != "app-existing" {
 		t.Fatalf("App.BeforeCreate() changed existing values: %#v, %v", app, err)
 	}
 

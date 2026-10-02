@@ -24,7 +24,6 @@ import AppDeviceSessionCard from './components/AppDeviceSessionCard.vue';
 import AppInfoFooterBar from './components/AppInfoFooterBar.vue';
 import AppExtensionFeaturesCard from './components/AppExtensionFeaturesCard.vue';
 import AppInfoHelpDialog from './components/AppInfoHelpDialog.vue';
-import AppShopLinkDialog from './components/AppShopLinkDialog.vue';
 import AppProductLineCard from './components/AppProductLineCard.vue';
 import AppUserTierCard from './components/AppUserTierCard.vue';
 import AppTrialConfigCard from './components/AppTrialConfigCard.vue';
@@ -55,7 +54,6 @@ import type { OAuthAppView } from '@/types/oauthApp';
 import type { SenderConfigView } from '@/types/senderConfig';
 import { OAUTH_TAB_PATH, SENDER_TAB_PATH } from '@/views/system/settingsPaths';
 import { useClipboard } from '@vueuse/core';
-import { dialogInputClass } from '@/lib/dialogFormStyles';
 import { useToast } from '@/composables/useToast';
 import { useConfirm } from '@/composables/useConfirm';
 import { useScrollbarContentAlignment } from '@/composables/useScrollbarContentAlignment';
@@ -73,7 +71,7 @@ const appInfoScrollbarAlignment = useScrollbarContentAlignment();
 // Types & State
 interface AppConfig {
     name: string; description: string; login_mode: string; billing_mode: string;
-    market_enabled: boolean; app_id: string; shop_key?: string; updated_at: string;
+    market_enabled: boolean; app_id: string; store_url?: string; updated_at: string;
     // 商城扩展配置
     market_allow_refund: boolean;  // 允许退款
     promotion_enabled: boolean;    // 优惠活动
@@ -92,12 +90,6 @@ type LoginModeAnimation = 'none' | 'account' | 'card' | 'hardkey';
 // 卡类选项（模拟数据）
 const loading = ref(true);
 const saving = ref(false);
-const shopLinkEncrypted = ref(false);
-const shopAliasDraft = ref('');
-const shopAliasDialogDraft = ref('');
-const shopAliasSaving = ref(false);
-const shopAliasDialogOpen = ref(false);
-let shopLinkAnimationTimer: ReturnType<typeof setTimeout> | null = null;
 
 const allowTrialAnimation = ref<AnimationState>('none');
 const marketAnimation = ref<AnimationState>('none');
@@ -325,7 +317,6 @@ const fetchAppInfo = async () => {
     try {
         const res = await api.get(`/apps/${id}`);
         app.value = res.data;
-        shopAliasDraft.value = res.data.shop_key || '';
         Object.assign(form, res.data);
         void loadDeviceSession(id);
         void loadLinePolicies(id);
@@ -354,10 +345,6 @@ const handleUpdate = async () => {
         // Move the unsaved-changes baseline to what the server now holds.
         if (saved.data?.app) {
             app.value = { ...current, ...saved.data.app };
-        }
-        if (shopAliasDraft.value.trim() && shopAliasDraft.value.trim() !== (app.value?.shop_key || '')) {
-            const res = await api.put(`/apps/${current.app_id}/shop-alias`, { alias: shopAliasDraft.value.trim() });
-            applyShopAliasUpdate(res.data.app);
         }
         await deviceSession.save();
         for (const policy of linePolicies) {
@@ -390,10 +377,6 @@ const hasChanges = () => {
         if (appValue !== formValue) {
             return true;
         }
-    }
-
-    if (shopAliasDraft.value.trim() !== (app.value.shop_key || '')) {
-        return true;
     }
 
     return deviceSession.isDirty.value || linePolicies.some(policy => policy.isDirty.value);
@@ -504,38 +487,17 @@ const toggleMarket = (v: boolean) => {
     v ? toast.enabled('已开启支持自购') : toast.disabled('已关闭支持自购');
 };
 
-// 销售链接
+// The owner's store link, read-only here; the links page opens, replaces and takes back links.
+// The server gives a bare path when no public base URL is set.
 const shopUrl = computed(() => {
-    const publicCode = shopAliasDraft.value || app.value?.shop_key || '';
-    if (!publicCode) return '';
-    return `${window.location.origin}/shop/${publicCode}`;
-});
-
-const shopUrlPrefix = computed(() => `${window.location.origin}/shop/`);
-
-const shopLinkText = computed(() => {
-    if (!marketEnabledChecked.value) {
-        return '当前未启用商城，销售页面已移除~';
-    }
-    if (!shopUrl.value) {
-        return '销售链接生成中，请刷新后重试';
-    }
-    return shopUrl.value;
-});
-
-watch(marketEnabledChecked, (enabled, previous) => {
-    if (previous === undefined || enabled === previous) return;
-    shopLinkEncrypted.value = true;
-    if (shopLinkAnimationTimer) clearTimeout(shopLinkAnimationTimer);
-    shopLinkAnimationTimer = setTimeout(() => {
-        shopLinkEncrypted.value = false;
-    }, 120);
+    const url = app.value?.store_url || '';
+    return url.startsWith('/') ? `${window.location.origin}${url}` : url;
 });
 
 const copyShopUrl = () => {
     if (!shopUrl.value) return;
     copy(shopUrl.value);
-    toast.success('销售链接已复制');
+    toast.success('商城链接已复制');
 };
 
 const openShop = () => {
@@ -543,55 +505,8 @@ const openShop = () => {
     window.open(shopUrl.value, '_blank', 'noopener,noreferrer');
 };
 
-const applyShopAliasUpdate = (nextApp: AppConfig) => {
-    app.value = { ...(app.value || nextApp), ...nextApp };
-    shopAliasDraft.value = nextApp.shop_key || '';
-    shopAliasDialogDraft.value = nextApp.shop_key || '';
-    shopLinkEncrypted.value = true;
-    if (shopLinkAnimationTimer) clearTimeout(shopLinkAnimationTimer);
-    shopLinkAnimationTimer = setTimeout(() => {
-        shopLinkEncrypted.value = false;
-    }, 120);
-};
-
-const editShopUrl = () => {
-    if (!app.value || shopAliasSaving.value) return;
-    shopAliasDialogDraft.value = shopAliasDraft.value || app.value.shop_key || '';
-    shopAliasDialogOpen.value = true;
-};
-
-const confirmShopUrl = () => {
-    const nextCode = shopAliasDialogDraft.value.trim();
-    if (!nextCode) return;
-    shopAliasDraft.value = nextCode;
-    shopAliasDialogOpen.value = false;
-    shopLinkEncrypted.value = true;
-    if (shopLinkAnimationTimer) clearTimeout(shopLinkAnimationTimer);
-    shopLinkAnimationTimer = setTimeout(() => {
-        shopLinkEncrypted.value = false;
-    }, 120);
-};
-
-const randomizeShopAliasDraft = () => {
-    const consonants = 'bcdfghjkmnpqrstvwxyz';
-    const vowels = 'aeiou';
-    const pick = (source: string) => source[Math.floor(Math.random() * source.length)] || source[0];
-    const digits = Array.from({ length: 4 }, () => Math.floor(Math.random() * 10).toString()).join('');
-    shopAliasDialogDraft.value = `${pick(consonants)}${pick(vowels)}${pick(consonants)}${pick(vowels)}-${digits}`;
-};
-
-const regenerateShopKey = async () => {
-    if (!app.value || shopAliasSaving.value) return;
-    shopAliasSaving.value = true;
-    try {
-        const res = await api.post(`/apps/${app.value.app_id}/shop-key/regenerate`);
-        applyShopAliasUpdate(res.data.app);
-        toast.success('销售链接已重新生成');
-    } catch (error: unknown) {
-        toast.error(getErrorMessage(error, '销售链接生成失败'));
-    } finally {
-        shopAliasSaving.value = false;
-    }
+const manageStoreLinks = () => {
+    void router.push('/agent/links');
 };
 
 const handleCopyAppId = () => {
@@ -622,7 +537,6 @@ onMounted(() => {
 
 onUnmounted(() => {
     if (tipTimer) clearInterval(tipTimer);
-    if (shopLinkAnimationTimer) clearTimeout(shopLinkAnimationTimer);
 });
 </script>
 
@@ -781,9 +695,7 @@ onUnmounted(() => {
                         :refund-window-hours="storePolicy.draft.refund_window_hours"
                         @update:refund-window-hours="value => storePolicy.update('refund_window_hours', value)"
                         :market-enabled="marketEnabledChecked"
-                        :shop-link-text="shopLinkText"
-                        :shop-link-encrypted="shopLinkEncrypted"
-                        :shop-alias-saving="shopAliasSaving"
+                        :shop-url="shopUrl"
                         :promotion-enabled="promotionChecked"
                         :allow-refund-enabled="allowRefundChecked"
                         :cloud-enabled="cloudChecked"
@@ -795,10 +707,9 @@ onUnmounted(() => {
                         :agent-animation="agentAnimation"
                         @show-help="showHelp('market')"
                         @toggle-market="toggleMarket"
-                        @edit-shop-url="editShopUrl"
                         @copy-shop-url="copyShopUrl"
                         @open-shop="openShop"
-                        @regenerate-shop-key="regenerateShopKey"
+                        @manage-links="manageStoreLinks"
                         @toggle-promotion="togglePromotion"
                         @toggle-refund="toggleAllowRefund"
                         @toggle-cloud="toggleCloud"
@@ -831,17 +742,5 @@ onUnmounted(() => {
         :current-index="infoDialog.currentIndex"
         @update:open="infoDialog.open = $event"
         @update:current-index="infoDialog.currentIndex = $event"
-    />
-
-    <AppShopLinkDialog
-        :open="shopAliasDialogOpen"
-        :prefix="shopUrlPrefix"
-        :model-value="shopAliasDialogDraft"
-        :input-class="dialogInputClass"
-        :saving="shopAliasSaving"
-        @update:open="shopAliasDialogOpen = $event"
-        @update:model-value="shopAliasDialogDraft = $event"
-        @randomize="randomizeShopAliasDraft"
-        @save="confirmShopUrl"
     />
 </template>

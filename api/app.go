@@ -49,8 +49,10 @@ type AppWithStats struct {
 
 // AppResponse 应用响应DTO（不包含敏感密钥信息）
 type AppResponse struct {
-	AppID       string `json:"app_id"`
-	ShopKey     string `json:"shop_key"`
+	AppID   string `json:"app_id"`
+	StoreID string `json:"store_id"`
+	// StoreURL is the owner's store address; without a public base URL it is the path alone.
+	StoreURL    string `json:"store_url"`
 	UserID      string `json:"user_id"`
 	CreatedAt   string `json:"created_at"`
 	UpdatedAt   string `json:"updated_at"`
@@ -94,13 +96,14 @@ type AppResponseWithStats struct {
 
 // toAppResponse 将 App 模型转换为 AppResponse DTO
 func toAppResponse(app models.App) AppResponse {
-	shopKey := ""
-	if app.ShopKey != nil {
-		shopKey = *app.ShopKey
+	storeURL := ""
+	if app.StoreID != "" {
+		storeURL = services.StoreURL(app.StoreID)
 	}
 	return AppResponse{
 		AppID:       app.AppID,
-		ShopKey:     shopKey,
+		StoreID:     app.StoreID,
+		StoreURL:    storeURL,
 		UserID:      app.UserID,
 		CreatedAt:   app.CreatedAt.Format("2006-01-02 15:04:05"),
 		UpdatedAt:   app.UpdatedAt.Format("2006-01-02 15:04:05"),
@@ -497,75 +500,6 @@ func normalizeAppLoginMode(raw string) (string, string) {
 		return "", appLoginModeEmptyMessage
 	}
 	return strings.Join(tokens, ","), ""
-}
-
-func UpdateAppShopAlias(c *gin.Context) {
-	appID := c.Param("id")
-	userID, _ := getUserID(c)
-
-	var req struct {
-		Alias string `json:"alias" binding:"required"`
-	}
-	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "请填写销售链接码"})
-		return
-	}
-
-	app, err := serviceProvider().AdminApp().UpdateShopPublicCode(appID, userID, req.Alias)
-	if err != nil {
-		switch {
-		case errors.Is(err, services.ErrInvalidShopAlias):
-			c.JSON(http.StatusBadRequest, gin.H{"error": "销售链接码格式应为 mora-8567 这种 4 个字母加 4 位数字"})
-		case errors.Is(err, services.ErrShopAliasTaken):
-			c.JSON(http.StatusConflict, gin.H{"error": "销售链接码已被占用"})
-		case errors.Is(err, gorm.ErrRecordNotFound):
-			c.JSON(http.StatusNotFound, gin.H{"error": appNotFoundOrUnauthorized})
-		default:
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "更新销售链接失败，请稍后再试"})
-		}
-		return
-	}
-
-	invalidateAppListCache(userID)
-	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
-		AppID:    app.AppID,
-		Module:   "app",
-		Action:   "update_shop_alias",
-		TargetID: app.AppID,
-		Detail:   "更新销售链接: " + app.Name,
-	})
-
-	c.JSON(http.StatusOK, gin.H{"message": "销售链接已更新", "app": app})
-}
-
-func RegenerateShopKey(c *gin.Context) {
-	appID := c.Param("id")
-	userID, _ := getUserID(c)
-
-	app, err := serviceProvider().AdminApp().RegenerateShopKey(appID, userID)
-	if err != nil {
-		switch {
-		case errors.Is(err, services.ErrShopAliasTaken):
-			c.JSON(http.StatusConflict, gin.H{"error": "生成商城短码冲突，请重试"})
-		case errors.Is(err, gorm.ErrRecordNotFound):
-			c.JSON(http.StatusNotFound, gin.H{"error": appNotFoundOrUnauthorized})
-		default:
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "生成商城短码失败，请稍后再试"})
-		}
-		return
-	}
-
-	invalidateAppListCache(userID)
-
-	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
-		AppID:    app.AppID,
-		Module:   "app",
-		Action:   "regenerate_shop_key",
-		TargetID: app.AppID,
-		Detail:   "重置商城短码: " + app.Name,
-	})
-
-	c.JSON(http.StatusOK, gin.H{"message": "商城短码已重新生成", "app": app})
 }
 
 func UpdateAppStatus(c *gin.Context) {

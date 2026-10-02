@@ -75,12 +75,6 @@ vi.mock('@/composables/useConfirm', () => ({
   useConfirm: () => ({ confirm })
 }))
 
-vi.mock('@/components/DecryptedText.vue', () => ({
-  default: {
-    props: ['text'],
-    template: '<span>{{ text }}</span>'
-  }
-}))
 
 vi.mock('@/components/ui/dialog', () => ({
   Dialog: { props: ['open'], template: '<div v-if="open"><slot /></div>' },
@@ -164,7 +158,7 @@ const appInfo = {
   login_mode: 'account,card',
   billing_mode: 'time',
   market_enabled: true,
-  shop_key: 'shop-public-key',
+  store_url: '/store/st7xKp2mQ9wR4tYb8N',
   app_id: 'app-1',
   updated_at: '2026-05-17T00:00:00Z',
   market_allow_refund: false,
@@ -228,12 +222,8 @@ function mockAppInfoResponses() {
   mockedApiPatch.mockImplementation((_url: string, body: unknown) => Promise.resolve({
     data: { ...structuredClone(lineDeviceSession), line: { ...lineDeviceSession.line, ...(body as object) } }
   }))
-  mockedApiPost.mockImplementation((url: string) => {
-    if (url === '/apps/app-1/shop-key/regenerate') {
-      return Promise.resolve({ data: { app: { ...appInfo, shop_key: 'mora-8567' } } })
-    }
-    return Promise.resolve({ data: {} })
-  })
+  mockedApiPost.mockResolvedValue({ data: {} })
+
   mockedApiPut.mockResolvedValue({ data: {} })
   mockedApiDelete.mockResolvedValue({ data: {} })
 }
@@ -261,17 +251,6 @@ function firstTitleButton(wrapper: ReturnType<typeof mount>, title: string, scop
   return button
 }
 
-function inputByAriaLabel(wrapper: ReturnType<typeof mount>, label: string) {
-  const input = wrapper.find(`input[aria-label="${label}"]`)
-  if (!input.exists()) throw new Error(`Input not found: ${label}`)
-  return input
-}
-
-function elementByAriaLabel(wrapper: ReturnType<typeof mount>, label: string) {
-  const element = wrapper.find(`[aria-label="${label}"]`)
-  if (!element.exists()) throw new Error(`Element not found: ${label}`)
-  return element
-}
 
 function sectionByText(wrapper: ReturnType<typeof mount>, ...texts: string[]) {
   const section = wrapper.findAll('div')
@@ -773,7 +752,7 @@ describe('AppInfo', () => {
   it('toggles market cloud and agent modules', async () => {
     const wrapper = await mountAppInfo()
 
-    await sectionByText(wrapper, '在线商城', '销售链接', '允许退款')
+    await sectionByText(wrapper, '在线商城', '商城链接', '允许退款')
       .findAll('div')
       .find(item => item.text().trim() === '已启用')!
       .trigger('click')
@@ -809,7 +788,7 @@ describe('AppInfo', () => {
 
     await firstTitleButton(wrapper, '复制链接').trigger('click')
 
-    expect(copy).toHaveBeenCalledWith('https://HexLM.test/shop/shop-public-key')
+    expect(copy).toHaveBeenCalledWith('https://HexLM.test/store/st7xKp2mQ9wR4tYb8N')
     const copiedUrl = copy.mock.calls[copy.mock.calls.length - 1]?.[0] as string
     expect(copiedUrl).not.toContain('app_id=')
     expect(copiedUrl).not.toContain('from=admin')
@@ -827,74 +806,44 @@ describe('AppInfo', () => {
     await firstTitleButton(wrapper, '打开链接').trigger('click')
 
     expect(open).toHaveBeenCalledWith(
-      'https://HexLM.test/shop/shop-public-key',
+      'https://HexLM.test/store/st7xKp2mQ9wR4tYb8N',
       '_blank',
       'noopener,noreferrer'
     )
   })
 
-  it('shows pending shop link text when shop key is missing', async () => {
+  it('shows the server address as is once a public base URL is set, and a hint when it is missing', async () => {
     mockedApiGet.mockImplementation((url: string) => {
       if (url === '/apps/app-1') {
-        return Promise.resolve({ data: { ...appInfo, shop_key: '' } })
-      }
-      if (url === '/apps/app-1/versions') {
-        return Promise.resolve({ data: { items: createVersions() } })
+        return Promise.resolve({ data: { ...appInfo, store_url: 'https://store.example.com/store/st7xKp2mQ9wR4tYb8N' } })
       }
       return Promise.resolve({ data: {} })
     })
-
     const wrapper = await mountAppInfo()
+    await firstTitleButton(wrapper, '复制链接').trigger('click')
+    expect(copy).toHaveBeenCalledWith('https://store.example.com/store/st7xKp2mQ9wR4tYb8N')
 
-    expect(wrapper.text()).toContain('销售链接生成中，请刷新后重试')
+    mockedApiGet.mockImplementation((url: string) => {
+      if (url === '/apps/app-1') return Promise.resolve({ data: { ...appInfo, store_url: '' } })
+      return Promise.resolve({ data: {} })
+    })
+    const missing = await mountAppInfo()
+    expect(missing.text()).toContain('链接读不到，请刷新页面')
   })
 
-  it('edits public sales link code', async () => {
-    mockedApiPut.mockImplementation((url: string, payload: unknown) => {
-      if (url === '/apps/app-1/shop-alias') {
-        expect(payload).toEqual({ alias: 'nuka-2048' })
-        return Promise.resolve({ data: { app: { ...appInfo, shop_key: 'nuka-2048' } } })
-      }
-      return Promise.resolve({ data: {} })
-    })
+  it('sends the owner to the links page instead of editing the link here', async () => {
     const wrapper = await mountAppInfo()
 
-    await firstTitleButton(wrapper, '编辑链接').trigger('click')
-    await flushPromises()
-
-    const prefixText = elementByAriaLabel(wrapper, '销售链接固定前缀')
-    const codeInput = inputByAriaLabel(wrapper, '销售链接短码')
-    expect(wrapper.get('#shop-link-short-code').attributes('id')).toBe('shop-link-short-code')
-    expect(wrapper.get('label[for="shop-link-short-code"]').attributes('for')).toBe('shop-link-short-code')
-    expect(prefixText.text()).toBe('https://HexLM.test/shop/')
-    expect((codeInput.element as HTMLInputElement).value).toBe('shop-public-key')
-
-    await codeInput.setValue('nuka-2048')
-    await exactButtonByText(wrapper, '确认').trigger('click')
-    await flushPromises()
-
-    expect(mockedApiPut).not.toHaveBeenCalledWith('/apps/app-1/shop-alias', { alias: 'nuka-2048' })
-    expect(wrapper.text()).toContain('https://HexLM.test/shop/nuka-2048')
-    expect(wrapper.text()).not.toContain('https://HexLM.test/shop/shop-public-key')
+    expect(titleButtons(wrapper, '编辑链接')).toHaveLength(0)
+    expect(titleButtons(wrapper, '重置链接')).toHaveLength(0)
+    await firstTitleButton(wrapper, '管理专属链接').trigger('click')
+    expect(routerMocks.push).toHaveBeenCalledWith('/agent/links')
 
     await exactButtonByText(wrapper, '保存配置').trigger('click')
     await flushPromises()
-
-    expect(mockedApiPut).toHaveBeenCalledWith('/apps/app-1/shop-alias', { alias: 'nuka-2048' })
-    expect(wrapper.text()).toContain('https://HexLM.test/shop/nuka-2048')
-    expect(wrapper.text()).not.toContain('https://HexLM.test/shop/shop-public-key')
-    expect(toast.success).toHaveBeenCalledWith('配置已成功保存')
-  })
-
-  it('regenerates public sales link code', async () => {
-    const wrapper = await mountAppInfo()
-
-    await firstTitleButton(wrapper, '重置链接').trigger('click')
-    await flushPromises()
-
-    expect(mockedApiPost).toHaveBeenCalledWith('/apps/app-1/shop-key/regenerate')
-    expect(wrapper.text()).toContain('https://HexLM.test/shop/mora-8567')
-    expect(toast.success).toHaveBeenCalledWith('销售链接已重新生成')
+    for (const call of mockedApiPut.mock.calls) {
+      expect(call[0]).not.toContain('shop-alias')
+    }
   })
 
   it('switches to the versions tab, whose panel lists the line versions', async () => {

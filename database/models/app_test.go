@@ -22,19 +22,21 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestAppBeforeCreateAssignsStablePublicIdentifiers(t *testing.T) {
+// The public store address is a store link of its own, so a line only needs its ID.
+func TestAppBeforeCreateAssignsTheLineID(t *testing.T) {
 	app := App{}
 	require.NoError(t, app.BeforeCreate(nil))
-
 	require.NotEmpty(t, app.AppID)
-	require.NotNil(t, app.ShopKey)
-	require.Regexp(t, `^[23456789abcdefghijkmnpqrstuvwxyz]{8}$`, *app.ShopKey)
 	require.Equal(t, "apps", app.TableName())
-	require.Regexp(t, `^[23456789abcdefghijkmnpqrstuvwxyz]{8}$`, GenerateShopKey())
 
-	existingShopKey := "existing"
-	existing := App{AppID: "app-existing", ShopKey: &existingShopKey}
+	existing := App{AppID: "app-existing"}
 	require.NoError(t, existing.BeforeCreate(nil))
 	require.Equal(t, "app-existing", existing.AppID)
-	require.Same(t, &existingShopKey, existing.ShopKey)
+}
+
+func TestStoreLinkActiveKeyLeavesTheAgentPartEmptyForTheOwner(t *testing.T) {
+	agent := "agent-1"
+	require.Equal(t, "app-1:", StoreLinkActiveKey("app-1", nil))
+	require.Equal(t, "app-1:agent-1", StoreLinkActiveKey("app-1", &agent))
+	require.Equal(t, "store_links", StoreLink{}.TableName())
 }

@@ -12,7 +12,7 @@ import (
 
 func TestPricingAPIKeepsThePriceListForTheOwner(t *testing.T) {
 	db := setupEndUserAPITest(t)
-	require.NoError(t, db.AutoMigrate(&models.ShopLink{}))
+	require.NoError(t, db.AutoMigrate(&models.StoreLink{}))
 	require.NoError(t, db.Model(&models.App{}).Where("app_id = ?", "end-user-line").Update("billing_mode", models.BillingModeTime).Error)
 	call := func(handler gin.HandlerFunc, method, path, owner string, params gin.Params, body any) map[string]any {
 		t.Helper()

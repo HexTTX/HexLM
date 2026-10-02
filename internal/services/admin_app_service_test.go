@@ -37,7 +37,7 @@ func setupAdminAppServiceTestDB(t *testing.T) *gorm.DB {
 	require.NoError(t, err)
 	require.NoError(t, db.AutoMigrate(
 		&models.App{},
-		&models.ShopLink{},
+		&models.StoreLink{},
 		&models.EndUser{}, &models.Credential{}, &models.OAuthBinding{}, &models.Entitlement{}, &models.EnforcementRecord{}, &models.RedeemCode{}, &models.CoinSpend{}, &models.TimeSpend{},
 		&models.RiskSignal{}, &models.Organization{}, &models.SeatGrant{}, &models.SeatLog{},
 		&models.Session{},
@@ -183,76 +183,33 @@ func TestAdminAppServiceCreateAppAppendsToEndOfList(t *testing.T) {
 	require.Equal(t, "append-app-2", apps[1].AppID)
 }
 
-func TestAdminAppServiceBackfillsMissingShopKeyOnRead(t *testing.T) {
+func TestAdminAppServiceOpensTheOwnerLinkWithTheLineAndOnRead(t *testing.T) {
 	db := setupAdminAppServiceTestDB(t)
 	service := NewAdminAppService(db)
-	app := &models.App{
-		AppID:  "admin-app-missing-shop-key",
-		UserID: "admin-shop-key",
-		Name:   "Missing Shop Key",
-		Status: "active",
+	created := &models.App{AppID: "link-app-new", UserID: "link-owner", Name: "New Line", Status: "active"}
+	require.NoError(t, service.CreateApp(created))
+	require.Regexp(t, `^st[1-9A-HJ-NP-Za-km-z]{16}$`, created.StoreID)
+	var link models.StoreLink
+	require.NoError(t, db.First(&link, "store_id = ?", created.StoreID).Error)
+	require.Equal(t, models.StoreLinkActive, link.Status)
+	require.Nil(t, link.AgentID, "the line's first link is the owner's")
+
+	// A line made before store links existed gets its owner link when it is read.
+	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&models.App{AppID: "link-app-old", UserID: "link-owner", Name: "Old Line", Status: "active"}).Error)
+	owned, err := service.GetAppForUser("link-app-old", "link-owner")
+	require.NoError(t, err)
+	require.NotEmpty(t, owned.StoreID)
+	again, err := service.GetAppForUser("link-app-old", "link-owner")
+	require.NoError(t, err)
+	require.Equal(t, owned.StoreID, again.StoreID, "read twice, still one link")
+
+	apps, err := service.ListAppsForUser("link-owner")
+	require.NoError(t, err)
+	require.Len(t, apps, 2)
+	for _, app := range apps {
+		require.NotEmpty(t, app.StoreID)
 	}
-	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(app).Error)
-
-	owned, err := service.GetAppForUser("admin-app-missing-shop-key", "admin-shop-key")
-	require.NoError(t, err)
-	require.NotNil(t, owned.ShopKey)
-	require.NotEmpty(t, *owned.ShopKey)
-
-	var reloaded models.App
-	require.NoError(t, db.Where("app_id = ?", "admin-app-missing-shop-key").First(&reloaded).Error)
-	require.NotNil(t, reloaded.ShopKey)
-	require.Equal(t, *owned.ShopKey, *reloaded.ShopKey)
-	require.Regexp(t, `^[a-z0-9]{4}-[a-z0-9]{4}$`, *owned.ShopKey)
-	require.Nil(t, owned.LegacyShopKey)
 }
-
-func TestAdminAppServiceMigratesLegacyLongShopKeyOnRead(t *testing.T) {
-	db := setupAdminAppServiceTestDB(t)
-	service := NewAdminAppService(db)
-	legacyKey := "d35448d1835a416896187076a71bbeff"
-	app := &models.App{
-		AppID:     "admin-app-long-shop-key",
-		UserID:    "admin-long-shop-key",
-		Name:      "Long Shop Key",
-		Status:    "active",
-		ShopKey:   &legacyKey,
-		CreatedAt: time.Now(),
-	}
-	require.NoError(t, db.Create(app).Error)
-
-	owned, err := service.GetAppForUser("admin-app-long-shop-key", "admin-long-shop-key")
-	require.NoError(t, err)
-	require.NotNil(t, owned.ShopKey)
-	require.Regexp(t, `^[a-z0-9]{4}-[a-z0-9]{4}$`, *owned.ShopKey)
-	require.NotEqual(t, legacyKey, *owned.ShopKey)
-	require.NotNil(t, owned.LegacyShopKey)
-	require.Equal(t, legacyKey, *owned.LegacyShopKey)
-}
-
-func TestAdminAppServiceRegenerateShopKeyKeepsLegacyLongKey(t *testing.T) {
-	db := setupAdminAppServiceTestDB(t)
-	service := NewAdminAppService(db)
-	legacyKey := "d35448d1835a416896187076a71bbeff"
-	customAlias := "demo"
-	require.NoError(t, db.Create(&models.App{
-		AppID:         "alias-regenerate",
-		UserID:        "alias-regenerate-owner",
-		Name:          "Alias Regenerate",
-		Status:        "active",
-		ShopKey:       &customAlias,
-		LegacyShopKey: &legacyKey,
-	}).Error)
-
-	updated, err := service.RegenerateShopKey("alias-regenerate", "alias-regenerate-owner")
-	require.NoError(t, err)
-	require.NotNil(t, updated.ShopKey)
-	require.Regexp(t, `^[a-z0-9]{4}-[a-z0-9]{4}$`, *updated.ShopKey)
-	require.NotEqual(t, customAlias, *updated.ShopKey)
-	require.NotNil(t, updated.LegacyShopKey)
-	require.Equal(t, legacyKey, *updated.LegacyShopKey)
-}
-
 func TestAdminAppServiceListAndStats(t *testing.T) {
 	db := setupAdminAppServiceTestDB(t)
 	service := NewAdminAppService(db)
@@ -428,7 +385,7 @@ func TestAdminAppServiceDeleteAppCascadeRemovesCloudResourcesAndCreatesCleanupTa
 	require.NoError(t, db.Create(&models.CloudFunction{ID: "function-delete-cloud", AppID: app.AppID, UserID: app.UserID, Name: "cleanup", Status: models.CloudFunctionStatusActive}).Error)
 	require.NoError(t, db.Create(&models.PushSend{SendID: "send-delete-cloud", AppID: app.AppID, SenderAccountID: app.UserID, Priority: models.PushPriorityMandatory, Content: "cleanup"}).Error)
 	require.NoError(t, db.Create(&models.CloudStorage{ID: "storage-delete-cloud", AppID: app.AppID, UserID: app.UserID, Name: "cleanup.txt", Path: "apps/" + app.AppID + "/cleanup.txt"}).Error)
-	require.NoError(t, db.Create(&models.ShopLink{ID: "shop-delete-cloud", AppID: app.AppID, OwnerType: models.ShopLinkOwnerAdmin, OwnerID: app.UserID, Sequence: 1, RawKey: "shop-delete-cloud-raw", PublicCode: "shop-delete-cloud-public"}).Error)
+	require.NoError(t, db.Create(&models.StoreLink{StoreID: "stDeleteCloud00001", AppID: app.AppID, Status: models.StoreLinkActive, CreatedAt: time.Now()}).Error)
 	require.NoError(t, db.Create(&models.ReachSceneText{TextID: "text-delete-cloud", AppID: app.AppID, Scene: models.PushSceneExpiryAhead, Content: "cleanup"}).Error)
 
 	require.NoError(t, service.DeleteAppCascade(app))
@@ -438,7 +395,7 @@ func TestAdminAppServiceDeleteAppCascadeRemovesCloudResourcesAndCreatesCleanupTa
 		"cloud_function_trigger_reconciliation_cases": &models.CloudFunctionTriggerReconciliationCase{},
 		"push_sends":        &models.PushSend{},
 		"cloud_storage":     &models.CloudStorage{},
-		"shop_links":        &models.ShopLink{},
+		"store_links":       &models.StoreLink{},
 		"reach_scene_texts": &models.ReachSceneText{},
 	} {
 		var count int64
@@ -494,7 +451,7 @@ func TestAdminAppServiceDeleteAppCascadeRemovesLinkedRecords(t *testing.T) {
 	require.NoError(t, db.Create(&models.CloudFunction{ID: "force-function", AppID: app.AppID, UserID: app.UserID, Name: "cleanup", Status: models.CloudFunctionStatusActive}).Error)
 	require.NoError(t, db.Create(&models.PushSend{SendID: "force-send", AppID: app.AppID, SenderAccountID: app.UserID, Priority: models.PushPriorityMandatory, Content: "cleanup"}).Error)
 	require.NoError(t, db.Create(&models.CloudStorage{ID: "force-storage", AppID: app.AppID, UserID: app.UserID, Name: "cleanup.txt", Path: "apps/" + app.AppID + "/cleanup.txt"}).Error)
-	require.NoError(t, db.Create(&models.ShopLink{ID: "force-shop", AppID: app.AppID, OwnerType: models.ShopLinkOwnerAdmin, OwnerID: app.UserID, Sequence: 1, RawKey: "force-shop-raw", PublicCode: "force-shop-public"}).Error)
+	require.NoError(t, db.Create(&models.StoreLink{StoreID: "stForceDelete00001", AppID: app.AppID, Status: models.StoreLinkActive, CreatedAt: time.Now()}).Error)
 	identity, err := NewIdentityService(db).CreateEndUser(CreateEndUserInput{AppID: app.AppID, Mode: models.EndUserModeOAuthID, Now: now})
 	require.NoError(t, err)
 	_, err = NewEnforcementService(db).Hold(app.AppID, identity.EndUser.EndUserID, now)
@@ -528,7 +485,7 @@ func TestAdminAppServiceDeleteAppCascadeRemovesLinkedRecords(t *testing.T) {
 		"cloud_functions":     &models.CloudFunction{},
 		"push_sends":          &models.PushSend{},
 		"cloud_storage":       &models.CloudStorage{},
-		"shop_links":          &models.ShopLink{},
+		"store_links":         &models.StoreLink{},
 		"push_messages":       &models.PushMessage{},
 		"shop_announcements":  &models.ShopAnnouncement{},
 		"signup_policies":     &models.SignupPolicy{},

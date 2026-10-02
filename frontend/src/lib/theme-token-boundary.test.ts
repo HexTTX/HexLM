@@ -443,6 +443,11 @@ const rewrittenPageSources = [
   'views/system/MerchantSecretField.vue',
   'views/system/merchantDisplay.ts',
   'types/merchantConfig.ts',
+  'views/agent/StoreLinks.vue',
+  'views/agent/components/StoreLinkQrDialog.vue',
+  'views/agent/components/StoreLinkRowItem.vue',
+  'types/storeLink.ts',
+  'components/MiddleEllipsis.vue',
 ];
 
 const tailwindPalette = 'slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose';

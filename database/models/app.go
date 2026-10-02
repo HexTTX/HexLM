@@ -17,7 +17,6 @@
 package models
 
 import (
-	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -32,11 +31,11 @@ type App struct {
 	UpdatedAt time.Time      `gorm:"column:updated_at" json:"updated_at"`
 	DeletedAt gorm.DeletedAt `gorm:"index;column:deleted_at" json:"-"`
 
-	Name          string  `gorm:"index:idx_app_name;size:100;not null;column:name" json:"name"`
-	Description   string  `gorm:"size:255;column:description" json:"description"`
-	Icon          string  `gorm:"type:text;column:icon" json:"icon"`
-	ShopKey       *string `gorm:"uniqueIndex;size:32;column:shop_key" json:"shop_key"`
-	LegacyShopKey *string `gorm:"uniqueIndex;size:32;column:legacy_shop_key" json:"legacy_shop_key,omitempty"`
+	Name        string `gorm:"index:idx_app_name;size:100;not null;column:name" json:"name"`
+	Description string `gorm:"size:255;column:description" json:"description"`
+	Icon        string `gorm:"type:text;column:icon" json:"icon"`
+	// StoreID is the owner's current store link, filled when reading a line; not stored here.
+	StoreID string `gorm:"-" json:"store_id"`
 
 	// 业务规则
 	LoginMode   string `gorm:"default:'account,card';size:50;column:login_mode" json:"login_mode"`
@@ -139,37 +138,5 @@ func (app *App) BeforeCreate(tx *gorm.DB) (err error) {
 	if app.AppID == "" {
 		app.AppID = uuid.New().String()
 	}
-	if app.ShopKey == nil || *app.ShopKey == "" {
-		shopKey := GenerateShopKey()
-		app.ShopKey = &shopKey
-	}
 	return nil
-}
-
-// GenerateShopKey 生成公开商城入口标识。
-func GenerateShopKey() string {
-	return GenerateShortShopKey()
-}
-
-// GenerateShortShopKey 生成适合公开传播的短商城入口标识。
-func GenerateShortShopKey() string {
-	const alphabet = "23456789abcdefghijkmnpqrstuvwxyz"
-	id := strings.ReplaceAll(uuid.New().String(), "-", "")
-	var builder strings.Builder
-	builder.Grow(8)
-	for i := 0; i < 8; i++ {
-		pair := id[i*2 : i*2+2]
-		var value byte
-		for _, ch := range pair {
-			value <<= 4
-			switch {
-			case ch >= '0' && ch <= '9':
-				value += byte(ch - '0')
-			case ch >= 'a' && ch <= 'f':
-				value += byte(ch-'a') + 10
-			}
-		}
-		builder.WriteByte(alphabet[int(value)%len(alphabet)])
-	}
-	return builder.String()
 }

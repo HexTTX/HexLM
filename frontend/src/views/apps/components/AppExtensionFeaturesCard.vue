@@ -15,22 +15,22 @@
  ******************************************************************************/
 
 <script setup lang="ts">
-import DecryptedText from '@/components/DecryptedText.vue';
+import HoverTooltip from '@/components/HoverTooltip.vue';
+import MiddleEllipsis from '@/components/MiddleEllipsis.vue';
 import { TooltipButton } from '@/components/ui/button';
 import { computed } from 'vue';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 import { tileBase, tileOff, tileOn } from './tileStyles';
-import { Cloud, Copy, ExternalLink, Lightbulb, Pencil, RefreshCw, Rocket, Store, Users, Tag, Undo2 } from 'lucide-vue-next';
+import { Cloud, Copy, ExternalLink, Lightbulb, Rocket, Settings2, Store, Users, Tag, Undo2 } from 'lucide-vue-next';
 
 type SweepAnimation = 'none' | 'enabled' | 'disabled';
 
 interface Props {
     marketEnabled: boolean;
-    shopLinkText: string;
-    shopLinkEncrypted: boolean;
-    shopAliasSaving: boolean;
+    // The owner's store address; the links page manages it.
+    shopUrl: string;
     promotionEnabled: boolean;
     allowRefundEnabled: boolean;
     cloudEnabled: boolean;
@@ -45,10 +45,9 @@ interface Props {
 interface Emits {
     (e: 'show-help'): void;
     (e: 'toggle-market', value: boolean): void;
-    (e: 'edit-shop-url'): void;
     (e: 'copy-shop-url'): void;
     (e: 'open-shop'): void;
-    (e: 'regenerate-shop-key'): void;
+    (e: 'manage-links'): void;
     (e: 'toggle-promotion', value: boolean): void;
     (e: 'toggle-refund', value: boolean): void;
     (e: 'toggle-cloud', value: boolean): void;
@@ -101,27 +100,24 @@ const suffixClass = 'pointer-events-none absolute inset-y-0 right-3 flex items-c
                 </div>
 
                 <div data-testid="shop-link-row" class="flex flex-col items-stretch gap-2 mb-2 sm:flex-row sm:items-center">
-                    <span class="text-[10px] font-bold text-muted-foreground uppercase tracking-wider shrink-0">销售链接</span>
+                    <span class="text-[10px] font-bold text-muted-foreground uppercase tracking-wider shrink-0">商城链接</span>
                     <div class="flex min-w-0 flex-1 flex-col gap-2 rounded-md bg-muted/10 px-2 py-1 font-mono text-[10px] text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
-                        <span class="min-w-0 truncate">
-                            <DecryptedText
-                                :text="props.shopLinkText"
-                                :encrypted="props.shopLinkEncrypted"
-                                :duration="2200"
-                            />
-                        </span>
-                        <div data-testid="shop-link-actions" class="grid grid-cols-4 gap-1 sm:flex sm:items-center sm:shrink-0">
-                            <TooltipButton label="编辑链接" variant="ghost" size="sm" class="h-5 w-full px-1.5 text-[10px] sm:w-auto" @click="emit('edit-shop-url')" :disabled="!props.marketEnabled || props.shopAliasSaving">
-                                <Pencil class="w-3 h-3" />
-                            </TooltipButton>
-                            <TooltipButton label="重置链接" variant="ghost" size="sm" class="h-5 w-full px-1.5 text-[10px] sm:w-auto" @click="emit('regenerate-shop-key')" :disabled="!props.marketEnabled || props.shopAliasSaving">
-                                <RefreshCw class="w-3 h-3" />
-                            </TooltipButton>
-                            <TooltipButton label="复制链接" variant="ghost" size="sm" class="h-5 w-full px-1.5 text-[10px] sm:w-auto" @click="emit('copy-shop-url')" :disabled="!props.marketEnabled">
+                        <HoverTooltip :content="props.shopUrl" content-class="max-w-[28rem] break-all font-mono text-[11px]">
+                            <span data-testid="shop-link-url" class="min-w-0">
+                                <MiddleEllipsis v-if="props.shopUrl" :text="props.shopUrl" />
+                                <template v-else>链接读不到，请刷新页面</template>
+                            </span>
+                        </HoverTooltip>
+                        <!-- Links stay usable with the store closed: buyers then see that it is closed. -->
+                        <div data-testid="shop-link-actions" class="grid grid-cols-3 gap-1 sm:flex sm:items-center sm:shrink-0">
+                            <TooltipButton data-testid="shop-link-copy" label="复制链接" variant="ghost" size="sm" class="h-5 w-full px-1.5 text-[10px] sm:w-auto" @click="emit('copy-shop-url')" :disabled="!props.shopUrl">
                                 <Copy class="w-3 h-3" />
                             </TooltipButton>
-                            <TooltipButton label="打开链接" variant="ghost" size="sm" class="h-5 w-full px-1.5 text-[10px] sm:w-auto" @click="emit('open-shop')" :disabled="!props.marketEnabled">
+                            <TooltipButton data-testid="shop-link-open" label="打开链接" variant="ghost" size="sm" class="h-5 w-full px-1.5 text-[10px] sm:w-auto" @click="emit('open-shop')" :disabled="!props.shopUrl">
                                 <ExternalLink class="w-3 h-3" />
+                            </TooltipButton>
+                            <TooltipButton data-testid="shop-link-manage" label="管理专属链接" variant="ghost" size="sm" class="h-5 w-full px-1.5 text-[10px] sm:w-auto" @click="emit('manage-links')">
+                                <Settings2 class="w-3 h-3" />
                             </TooltipButton>
                         </div>
                     </div>

@@ -43,7 +43,7 @@ describe('layout navigation state', () => {
     const audit = menuItems.find(item => item.path === '/audit');
 
     expect(agent?.path).toBe('/agent');
-    expect(agent?.children?.map(item => item.title)).toEqual(['代理管理', '供货管理', '提卡审计', '代理流水']);
+    expect(agent?.children?.map(item => item.title)).toEqual(['代理管理', '专属链接', '供货管理', '提卡审计', '代理流水']);
     expect(audit?.children?.some(item => item.title === '资金明细')).toBe(false);
   });
 
@@ -58,6 +58,12 @@ describe('layout navigation state', () => {
     expect(needsAppFilterForPath('/market/products')).toBe(true);
     expect(getMobileEmptyAppToolbarMode('/market/products', null)).toBe('collapse');
     expect(getMobileEmptyAppToolbarMode('/market/products', 'app-1')).toBe('default');
+  });
+
+  it('keeps the app selector on the store links, one line at a time', () => {
+    expect(needsAppFilterForPath('/agent/links')).toBe(true);
+    expect(getMobileEmptyAppToolbarMode('/agent/links', null)).toBe('collapse');
+    expect(getMobileEmptyAppToolbarMode('/agent/links', 'app-1')).toBe('default');
   });
 
   it('shows no app selector on the paused commerce pages, which read no application', () => {

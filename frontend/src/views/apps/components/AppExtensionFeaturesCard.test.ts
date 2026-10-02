@@ -22,9 +22,7 @@ function mountExtensionCard(overrides: Partial<InstanceType<typeof AppExtensionF
   return mount(AppExtensionFeaturesCard, {
     props: {
       marketEnabled: true,
-      shopLinkText: 'http://localhost:5173/shop/demo-app-key',
-      shopLinkEncrypted: false,
-      shopAliasSaving: false,
+      shopUrl: 'https://store.example.com/store/st7xKp2mQ9wR4tYb8N',
       promotionEnabled: true,
       allowRefundEnabled: false,
       cloudEnabled: true,
@@ -58,11 +56,11 @@ describe('AppExtensionFeaturesCard', () => {
     ]))
     expect(wrapper.get('[data-testid="shop-link-actions"]').classes()).toEqual(expect.arrayContaining([
       'grid',
-      'grid-cols-4',
+      'grid-cols-3',
       'sm:flex'
     ]))
 
-    for (const label of ['编辑链接', '重置链接', '复制链接', '打开链接']) {
+    for (const label of ['复制链接', '打开链接', '管理专属链接']) {
       expect(titleButton(wrapper, label).classes()).toEqual(expect.arrayContaining([
         'w-full',
         'sm:w-auto'
@@ -101,6 +99,32 @@ describe('AppExtensionFeaturesCard', () => {
     }
   })
 
+  it('shows the owner link read-only with copy, open and a way to the links page', async () => {
+    const wrapper = mountExtensionCard({ marketEnabled: false })
+    const url = wrapper.get('[data-testid="shop-link-url"]')
+
+    // The middle gives way first; the whole address is still the text, and the hover shows it.
+    expect(url.text()).toBe('https://store.example.com/store/st7xKp2mQ9wR4tYb8N')
+    expect(url.get('[data-testid="middle-ellipsis-head"]').classes()).toContain('truncate')
+    expect(wrapper.text()).toContain('商城链接')
+    expect(wrapper.text()).not.toContain('销售链接')
+    expect(wrapper.find('input[aria-label="销售链接短码"]').exists()).toBe(false)
+
+    // A closed store keeps its links: buyers see that it is closed.
+    for (const id of ['shop-link-copy', 'shop-link-open', 'shop-link-manage']) {
+      expect(wrapper.get(`[data-testid="${id}"]`).attributes('disabled')).toBeUndefined()
+    }
+    await wrapper.get('[data-testid="shop-link-copy"]').trigger('click')
+    await wrapper.get('[data-testid="shop-link-open"]').trigger('click')
+    await wrapper.get('[data-testid="shop-link-manage"]').trigger('click')
+    expect(wrapper.emitted('copy-shop-url')).toHaveLength(1)
+    expect(wrapper.emitted('open-shop')).toHaveLength(1)
+    expect(wrapper.emitted('manage-links')).toHaveLength(1)
+
+    const missing = mountExtensionCard({ shopUrl: '' })
+    expect(missing.get('[data-testid="shop-link-url"]').text()).toBe('链接读不到，请刷新页面')
+    expect(missing.get('[data-testid="shop-link-copy"]').attributes('disabled')).toBeDefined()
+  })
   it('lays out promotions, refunds and the refund window as one row of three', () => {
     const wrapper = mountExtensionCard({ allowRefundEnabled: true })
     const row = wrapper.get('[data-testid="market-config-grid"]')

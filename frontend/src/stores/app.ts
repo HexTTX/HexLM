@@ -22,7 +22,7 @@ import { useUserStore } from '@/stores/user';
 export interface App {
     name: string;
     app_id: string;
-    shop_key?: string;
+    store_id?: string;
     status: 'active' | 'inactive' | 'maintenance';
     // Comma-separated login modes the line serves, when the list carries them.
     login_mode?: string;

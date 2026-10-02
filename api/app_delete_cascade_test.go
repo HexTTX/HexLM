@@ -82,7 +82,7 @@ func setupAppForceDeleteTestEnv(t *testing.T) *appForceDeleteTestEnv {
 	require.NoError(t, err)
 	require.NoError(t, db.AutoMigrate(
 		&models.App{},
-		&models.ShopLink{},
+		&models.StoreLink{},
 		&models.Version{},
 		&models.Session{},
 		&models.Purchase{},
@@ -196,7 +196,7 @@ func TestDeleteAppCleansCloudResourcesAndApplicationDirectoriesAfterCommit(t *te
 	require.NoError(t, env.db.Create(&models.PushSend{SendID: "api-delete-send", AppID: appID, SenderAccountID: env.app.UserID, Priority: models.PushPriorityMandatory, Content: "cleanup"}).Error)
 	require.NoError(t, env.db.Create(&models.ReachSceneText{TextID: "api-delete-text", AppID: appID, Scene: models.PushSceneExpiryAhead, Content: "cleanup"}).Error)
 	require.NoError(t, env.db.Create(&models.CloudStorage{ID: "api-delete-storage", AppID: appID, UserID: env.app.UserID, Name: "cleanup.txt", Path: "apps/" + appID + "/cleanup.txt"}).Error)
-	require.NoError(t, env.db.Create(&models.ShopLink{ID: "api-delete-shop", AppID: appID, OwnerType: models.ShopLinkOwnerAdmin, OwnerID: env.app.UserID, Sequence: 1, RawKey: "api-delete-shop-raw", PublicCode: "api-delete-shop-public"}).Error)
+	require.NoError(t, env.db.Create(&models.StoreLink{StoreID: "stApiDelete000001", AppID: appID, Status: models.StoreLinkRetired, CreatedAt: time.Now()}).Error)
 	require.NoError(t, env.db.Create(&models.Version{VersionID: "vr-apid-elet", AppID: appID, VersionNumber: "1.0.0", VersionCode: 10000, PublicKey: "hlmv1:x", PrivateKey: "sealed", Status: models.VersionStatusActive}).Error)
 
 	storageDir := filepath.Join(env.storageRoot, "apps", appID)
@@ -212,7 +212,7 @@ func TestDeleteAppCleansCloudResourcesAndApplicationDirectoriesAfterCommit(t *te
 		"push_sends":        &models.PushSend{},
 		"reach_scene_texts": &models.ReachSceneText{},
 		"cloud_storage":     &models.CloudStorage{},
-		"shop_links":        &models.ShopLink{},
+		"store_links":       &models.StoreLink{},
 		"versions":          &models.Version{},
 	} {
 		var count int64
@@ -226,7 +226,7 @@ func TestDeleteAppCleansCloudResourcesAndApplicationDirectoriesAfterCommit(t *te
 	for _, task := range cleanupTasks {
 		require.Equal(t, models.AppFileCleanupStatusCompleted, task.Status)
 	}
-	_, _, err := services.NewShopLinkService(env.db).Resolve("api-delete-shop-public")
+	_, err := services.NewStoreLinkService(env.db).Resolve("stApiDelete000001")
 	require.Error(t, err)
 }
 

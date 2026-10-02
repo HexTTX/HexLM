@@ -22,18 +22,14 @@ const (
 func setupLineDeviceSessionTest(t *testing.T, loginMode string) *gorm.DB {
 	t.Helper()
 	db := setupCreateAppSecurityTest(t)
-	createLineTestApp(t, db, lineTestAppID, lineTestOwnerID, loginMode, "line-1234")
+	createLineTestApp(t, db, lineTestAppID, lineTestOwnerID, loginMode)
 	return db
 }
 
-func createLineTestApp(t *testing.T, db *gorm.DB, appID, ownerID, loginMode, shopCode string) {
+func createLineTestApp(t *testing.T, db *gorm.DB, appID, ownerID, loginMode string) {
 	t.Helper()
 	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&models.App{
-		AppID: appID, UserID: ownerID, Name: "Line " + appID, LoginMode: loginMode, ShopKey: &shopCode,
-	}).Error)
-	require.NoError(t, db.Create(&models.ShopLink{
-		AppID: appID, OwnerType: models.ShopLinkOwnerAdmin, OwnerID: ownerID, Sequence: 1,
-		RawKey: "raw-" + appID, PublicCode: shopCode, Status: models.ShopLinkStatusActive,
+		AppID: appID, UserID: ownerID, Name: "Line " + appID, LoginMode: loginMode,
 	}).Error)
 }
 
@@ -119,7 +115,7 @@ func TestGetLineDeviceSessionReturnsDefaultsAndLimits(t *testing.T) {
 
 func TestGetLineDeviceSessionRejectsForeignAndMissingUser(t *testing.T) {
 	db := setupLineDeviceSessionTest(t, "account")
-	createLineTestApp(t, db, "foreign-app", "other-owner", "account", "frgn-5678")
+	createLineTestApp(t, db, "foreign-app", "other-owner", "account")
 
 	recorder := invokeLineHandler(t, GetLineDeviceSession, http.MethodGet, lineTestOwnerID, "foreign-app", "")
 	require.Equal(t, http.StatusNotFound, recorder.Code)
@@ -288,7 +284,7 @@ func TestUpdateLineDeviceSessionGraceWindowBoundariesWithHardkey(t *testing.T) {
 
 func TestUpdateLineDeviceSessionRejectsForeignApp(t *testing.T) {
 	db := setupLineDeviceSessionTest(t, "account")
-	createLineTestApp(t, db, "foreign-app", "other-owner", "account", "frgn-5678")
+	createLineTestApp(t, db, "foreign-app", "other-owner", "account")
 
 	recorder := invokeLineHandler(t, UpdateLineDeviceSession, http.MethodPatch, lineTestOwnerID, "foreign-app", `{"device_quota": 7}`)
 	require.Equal(t, http.StatusNotFound, recorder.Code)

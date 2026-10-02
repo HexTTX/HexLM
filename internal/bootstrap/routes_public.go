@@ -58,10 +58,12 @@ func SetEmbeddedFrontendFS(fsys fs.FS) {
 //
 // 包含：
 //   - 终端协议入口、第三方登录回调、收款回调、文档接口与商城公告图片（由 publicapi.RegisterRoutes 注册）
+//   - 网店地址 /store/<StoreID>：退役链接 301，其余交给页面（registerStorePages）
 //   - 健康检查（/ping、/health、/ready）
 //   - 静态资源 + SPA 兜底（/assets、/favicon.ico、/downloads、NoRoute）
 func registerPublicRoutes(r *gin.Engine) {
 	publicapi.RegisterRoutes(r)
+	registerStorePages(r)
 	registerHealthRoutes(r)
 	registerStaticAndFallback(r)
 }
@@ -140,6 +142,7 @@ func frontendFSHasIndex(fsys fs.FS) bool {
 }
 
 func registerEmbeddedFrontend(r *gin.Engine, frontendFS fs.FS) {
+	frontendIndexHTML = func() ([]byte, error) { return fs.ReadFile(frontendFS, frontendIndexFilename) }
 	if assetsFS, err := fs.Sub(frontendFS, "assets"); err == nil {
 		registerImmutableFrontendAssets(r, http.StripPrefix("/assets/", http.FileServer(http.FS(assetsFS))))
 	}
@@ -172,6 +175,7 @@ func registerExternalFrontend(r *gin.Engine) {
 	if err != nil || !webStat.IsDir() {
 		return
 	}
+	frontendIndexHTML = func() ([]byte, error) { return os.ReadFile(indexFile) }
 
 	if assetsStat, err := os.Stat(assetsDir); err == nil && assetsStat.IsDir() {
 		registerImmutableFrontendAssets(r, http.StripPrefix("/assets/", http.FileServer(http.Dir(assetsDir))))

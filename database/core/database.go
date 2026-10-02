@@ -229,9 +229,6 @@ func initializeStagedDatabase(db *gorm.DB, dbCfg config.DatabaseConfig) error {
 		if err := initializeDatabaseSchema(db, dbCfg.Type); err != nil {
 			return fmt.Errorf("failed to initialize database schema: %w", err)
 		}
-		if err := backfillMissingShopKeys(db); err != nil {
-			return fmt.Errorf("failed to backfill shop keys: %w", err)
-		}
 	} else {
 		kit.Logger.Info("auto_migrate disabled, skipping schema migration")
 		if err := requireVersionedMigrationStatus(db, config.GetDatabaseType()); err != nil {
@@ -462,7 +459,7 @@ func databaseSchemaModels() []interface{} {
 	return []interface{}{
 		&models.User{},
 		&models.App{},
-		&models.ShopLink{},
+		&models.StoreLink{},
 		&models.Session{},
 		&models.MCPToken{},
 		&models.Agent{},
@@ -525,28 +522,6 @@ func databaseSchemaModels() []interface{} {
 
 func shouldAutoMigrate() bool {
 	return config.GetDatabaseAutoMigrate() || !IsRuntimeInstalled()
-}
-
-func backfillMissingShopKeys(db *gorm.DB) error {
-	if db == nil {
-		return errors.New("database is required")
-	}
-	var apps []models.App
-	if err := db.Where("shop_key = '' OR shop_key IS NULL OR (length(shop_key) = 32 AND legacy_shop_key IS NULL)").Find(&apps).Error; err != nil {
-		return err
-	}
-	for i := range apps {
-		updates := map[string]interface{}{"shop_key": models.GenerateShopKey()}
-		if apps[i].ShopKey != nil && len(*apps[i].ShopKey) == 32 && apps[i].LegacyShopKey == nil {
-			updates["legacy_shop_key"] = *apps[i].ShopKey
-		}
-		if err := db.Model(&models.App{}).
-			Where("app_id = ?", apps[i].AppID).
-			Updates(updates).Error; err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 // ResolveDatabaseConfig resolves an explicit driver or probes the ordered auto mode.

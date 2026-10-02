@@ -182,6 +182,7 @@ func TestPublicBoundaryRoutesAreExplicitlyRegistered(t *testing.T) {
 		http.MethodGet + " /api/docs/api",
 		http.MethodPost + " /term",
 		http.MethodPost + " /pay/notify/:merchant_config_id",
+		http.MethodGet + " /store/:storeId",
 		http.MethodGet + " /health",
 		http.MethodGet + " /ready",
 	} {

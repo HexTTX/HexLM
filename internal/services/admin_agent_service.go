@@ -151,9 +151,18 @@ func (s *AdminAgentService) CreateAgent(agent *models.Agent) error {
 	return s.db.Create(agent).Error
 }
 
-// UpdateAgent 更新代理商字段。
+// UpdateAgent 更新代理商字段。An update that takes the agent out of the active state also takes
+// back his store links, in the same transaction.
 func (s *AdminAgentService) UpdateAgent(agent *models.Agent, updates map[string]interface{}) error {
-	if err := s.db.Model(agent).Updates(updates).Error; err != nil {
+	if err := s.db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Model(agent).Updates(updates).Error; err != nil {
+			return err
+		}
+		if status, ok := updates["status"].(string); ok && status != models.AgentStatusActive {
+			return retireAgentStoreLinks(tx, agent.AgentID)
+		}
+		return nil
+	}); err != nil {
 		return err
 	}
 	core.RefreshAgentCache(agent.AgentID)
@@ -165,6 +174,9 @@ func (s *AdminAgentService) UpdateAgent(agent *models.Agent, updates map[string]
 func (s *AdminAgentService) DeleteAgentCascade(agent *models.Agent) error {
 	if err := s.db.Transaction(func(tx *gorm.DB) error {
 		if err := deleteAdminAgentCascadeRecords(tx, agent.AgentID); err != nil {
+			return err
+		}
+		if err := retireAgentStoreLinks(tx, agent.AgentID); err != nil {
 			return err
 		}
 		return tx.Delete(agent).Error
@@ -187,9 +199,18 @@ func deleteAdminAgentCascadeRecords(tx *gorm.DB, agentID string) error {
 	return nil
 }
 
-// UpdateAgentStatus 更新代理商状态。
+// UpdateAgentStatus 更新代理商状态。Any state but active takes back the agent's store links: a
+// retired link moves to the owner's with a 301, and orders through it no longer count for him.
 func (s *AdminAgentService) UpdateAgentStatus(agent *models.Agent, status string) error {
-	if err := s.db.Model(agent).Update("status", status).Error; err != nil {
+	if err := s.db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Model(agent).Update("status", status).Error; err != nil {
+			return err
+		}
+		if status != models.AgentStatusActive {
+			return retireAgentStoreLinks(tx, agent.AgentID)
+		}
+		return nil
+	}); err != nil {
 		return err
 	}
 	core.RefreshAgentCache(agent.AgentID)

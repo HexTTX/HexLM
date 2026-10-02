@@ -51,7 +51,8 @@ import {
   Server,
   Bug,
   MailCheck,
-  Scale
+  Scale,
+  Share2
 } from 'lucide-vue-next';
 import type { Component } from 'vue';
 
@@ -120,6 +121,7 @@ export const menuItems: MenuItem[] = [
     path: '/agent',
     children: [
       { title: '代理管理', path: '/agent/list', icon: UserPlus },
+      { title: '专属链接', path: '/agent/links', icon: Share2 },
       { title: '供货管理', path: '/agent/supply', icon: Truck },
       { title: '提卡审计', path: '/agent/audit', icon: FileSearch },
       { title: '代理流水', path: '/agent/ledger', icon: Wallet }

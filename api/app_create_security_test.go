@@ -58,7 +58,7 @@ func setupCreateAppSecurityTest(t *testing.T) *gorm.DB {
 
 	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&models.App{}, &models.ShopLink{}, &models.OperationLog{}))
+	require.NoError(t, db.AutoMigrate(&models.App{}, &models.StoreLink{}, &models.OperationLog{}))
 	core.DB = db
 	core.Cache = nil
 	return db

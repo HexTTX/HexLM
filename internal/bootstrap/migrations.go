@@ -27,6 +27,7 @@ import (
 	"hexlm/database/core"
 	"hexlm/database/models"
 	"hexlm/internal/kit"
+	"hexlm/internal/services"
 )
 
 // RunStartupMigrations 顺序执行所有启动期迁移
@@ -35,10 +36,24 @@ import (
 func RunStartupMigrations() error {
 	backfillAdminAccountAvatars()
 	backfillAdminAccountMetadata()
+	backfillOwnerStoreLinks()
 	if err := migrateSensitiveCredentialStorage(time.Now()); err != nil {
 		return err
 	}
 	return nil
+}
+
+// backfillOwnerStoreLinks gives every line made before store links existed its owner link, so an
+// agent's retired link always has the owner's to move to.
+func backfillOwnerStoreLinks() {
+	opened, err := services.NewStoreLinkService(core.ActiveDB()).EnsureOwnerLinks(time.Now())
+	if err != nil {
+		kit.SugaredLogger.Warnf("[迁移] 补开会长的专属链接失败: %v", err)
+		return
+	}
+	if opened > 0 {
+		kit.SugaredLogger.Infof("[迁移] 已给 %d 条软件线补开会长的专属链接", opened)
+	}
 }
 
 // backfillAdminAccountAvatars 为旧后台账户补齐稳定头像元数据。

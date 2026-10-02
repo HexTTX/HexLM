@@ -309,15 +309,15 @@ func applyLogDateRange(query *gorm.DB, startDate, endDate string) *gorm.DB {
 func operationActionGroupActions(group string) []string {
 	switch group {
 	case "data_change":
-		return []string{"create", "update", "delete", "batch", "batch_update", "batch_delete", "generate", "status_change", "sort", "upload", "batch_ban", "batch_unban", "batch_set_expired", "batch_hide", "batch_unhide", "batch_add_time", "batch_add_points", "batch_deduct_time", "batch_deduct_points", "batch_freeze", "batch_unfreeze", "batch_disable", "batch_enable", "disable", "enable", "create_account", "create_card", "enroll_dog", "erase_credential", "grant", "ungrant", "drop_device"}
+		return []string{"create", "update", "delete", "batch", "batch_update", "batch_delete", "generate", "status_change", "sort", "upload", "batch_ban", "batch_unban", "batch_set_expired", "batch_hide", "batch_unhide", "batch_add_time", "batch_add_points", "batch_deduct_time", "batch_deduct_points", "batch_freeze", "batch_unfreeze", "batch_disable", "batch_enable", "disable", "enable", "create_account", "create_card", "enroll_dog", "erase_credential", "grant", "ungrant", "drop_device", "open_link", "rotate_link", "retire_link"}
 	case "account_permission":
 		return []string{"login", "logout", "reset_password", "force_password_change", "revoke_session", "revoke_sessions", "unlock", "freeze", "unfreeze", "unbind_device", "generate_reset_code", "add_unbind_quota", "kick", "kick_user", "approve", "reject", "create_admin", "reset_admin_password", "disable_admin", "enable_admin", "delete_admin"}
 	case "secrets_tokens":
-		return []string{"regenerate_secrets", "regenerate_shop_key", "get_secrets", "app_key_reencrypt", "reveal", "copy", "mcp_token_create", "mcp_token_reveal", "mcp_token_view", "mcp_token_revoke", "code_sign_key"}
+		return []string{"regenerate_secrets", "get_secrets", "app_key_reencrypt", "reveal", "copy", "mcp_token_create", "mcp_token_reveal", "mcp_token_view", "mcp_token_revoke", "code_sign_key"}
 	case "payment_fulfillment":
 		return []string{"recharge", "deliver", "process", "cancel", "retry", "reconcile_receipt", "resend_notification"}
 	case "system_config":
-		return []string{"config", "export", "data_export", "update_config", "test", "test_email", "test_sms", "update_shop_alias", "update_remark", "publish", "manifest", "pause", "resume", "send", "clean", "run", "health_check", "health_check_all", "refresh_cert", "delete_deliveries", "replay_delivery", "reconcile_key"}
+		return []string{"config", "export", "data_export", "update_config", "test", "test_email", "test_sms", "update_remark", "publish", "manifest", "pause", "resume", "send", "clean", "run", "health_check", "health_check_all", "refresh_cert", "delete_deliveries", "replay_delivery", "reconcile_key"}
 	default:
 		return nil
 	}

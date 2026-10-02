@@ -56,6 +56,11 @@ func (p Provider) MerchantConfig() *MerchantConfigService {
 	return NewMerchantConfigService(p.DB())
 }
 
+// StoreLink creates a store link service with the provider DB.
+func (p Provider) StoreLink() *StoreLinkService {
+	return NewStoreLinkService(p.DB())
+}
+
 // PayCase creates a payment case service with the provider DB.
 func (p Provider) PayCase() *PayCaseService {
 	return NewPayCaseService(p.DB())

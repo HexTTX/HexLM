@@ -25,7 +25,8 @@ export type AppStatus = 'active' | 'inactive' | 'maintenance';
 export interface App {
     name: string;
     app_id: string;
-    shop_key?: string;
+    // The owner's current store link of the line.
+    store_id?: string;
     status: AppStatus;
     description?: string;
     version?: string;

@@ -39,8 +39,6 @@ type AppSortOrder struct {
 }
 
 var (
-	ErrInvalidShopAlias    = errors.New("invalid shop alias")
-	ErrShopAliasTaken      = errors.New("shop alias already taken")
 	ErrAppDeleteInProgress = errors.New("another deletion of the application is in progress")
 )
 
@@ -123,11 +121,11 @@ func (s *AdminAppService) CreateApp(app *models.App) error {
 		if err := tx.Create(app).Error; err != nil {
 			return err
 		}
-		link, err := NewShopLinkService(tx).EnsureDefaultAdminLink(app.AppID, app.UserID)
+		link, err := ensureOwnerLink(tx, app.AppID, time.Now())
 		if err != nil {
 			return err
 		}
-		app.ShopKey = &link.PublicCode
+		app.StoreID = link.StoreID
 		return nil
 	})
 }
@@ -138,7 +136,7 @@ func (s *AdminAppService) GetAppByID(appID string) (*models.App, error) {
 	if err := s.db.Where(serviceAppIDScope, appID).First(&app).Error; err != nil {
 		return nil, err
 	}
-	if err := s.ensureShopKey(&app); err != nil {
+	if err := s.fillOwnerStoreIDs([]*models.App{&app}); err != nil {
 		return nil, err
 	}
 	return &app, nil
@@ -150,7 +148,7 @@ func (s *AdminAppService) GetAppForUser(appID, userID string) (*models.App, erro
 	if err := s.db.Where(serviceAppUserScope, appID, userID).First(&app).Error; err != nil {
 		return nil, err
 	}
-	if err := s.ensureShopKey(&app); err != nil {
+	if err := s.fillOwnerStoreIDs([]*models.App{&app}); err != nil {
 		return nil, err
 	}
 	return &app, nil
@@ -175,10 +173,12 @@ func (s *AdminAppService) ListAppsForUser(userID string) ([]models.App, error) {
 	if err := s.applyLatestVersions(apps); err != nil {
 		return nil, err
 	}
+	refs := make([]*models.App, len(apps))
 	for i := range apps {
-		if err := s.ensureShopKey(&apps[i]); err != nil {
-			return nil, err
-		}
+		refs[i] = &apps[i]
+	}
+	if err := s.fillOwnerStoreIDs(refs); err != nil {
+		return nil, err
 	}
 	return apps, nil
 }
@@ -249,46 +249,20 @@ func (s *AdminAppService) applyLatestVersions(apps []models.App) error {
 	return nil
 }
 
-func (s *AdminAppService) ensureShopKey(app *models.App) error {
-	link, err := NewShopLinkService(s.db).EnsureDefaultAdminLink(app.AppID, app.UserID)
+// fillOwnerStoreIDs puts the owner's current StoreID on each line, opening it where a line has none.
+func (s *AdminAppService) fillOwnerStoreIDs(apps []*models.App) error {
+	appIDs := make([]string, len(apps))
+	for i, app := range apps {
+		appIDs[i] = app.AppID
+	}
+	ids, err := NewStoreLinkService(s.db).OwnerStoreIDs(appIDs, time.Now())
 	if err != nil {
 		return err
 	}
-	app.ShopKey = &link.PublicCode
-	if link.LegacyCode != nil && *link.LegacyCode != "" {
-		app.LegacyShopKey = link.LegacyCode
+	for _, app := range apps {
+		app.StoreID = ids[app.AppID]
 	}
 	return nil
-}
-
-func (s *AdminAppService) RegenerateShopKey(appID, userID string) (*models.App, error) {
-	var app models.App
-	if err := s.db.Where(serviceAppUserScope, appID, userID).First(&app).Error; err != nil {
-		return nil, gorm.ErrRecordNotFound
-	}
-	if _, err := NewShopLinkService(s.db).RegenerateDefaultAdminLink(appID, userID); err != nil {
-		return nil, err
-	}
-	return s.GetAppForUser(appID, userID)
-}
-
-func (s *AdminAppService) UpdateShopPublicCode(appID, userID, publicCode string) (*models.App, error) {
-	if _, err := NewShopLinkService(s.db).UpdateDefaultAdminPublicCode(appID, userID, publicCode); err != nil {
-		return nil, err
-	}
-	return s.GetAppForUser(appID, userID)
-}
-
-func isLegacyShopKey(shopKey string) bool {
-	if len(shopKey) != 32 {
-		return false
-	}
-	for _, ch := range shopKey {
-		if (ch < '0' || ch > '9') && (ch < 'a' || ch > 'f') {
-			return false
-		}
-	}
-	return true
 }
 
 // GetAppStats counts the identities and the online terminal sessions of each line, one entry per
@@ -386,7 +360,7 @@ func deleteAppLinkedRecords(tx *gorm.DB, appID string) error {
 		&models.LevelPolicy{},
 		&models.EditionBase{},
 		&models.Edition{},
-		&models.ShopLink{},
+		&models.StoreLink{},
 		&models.CardFetchRecord{},
 		&models.LoginLog{},
 		&models.ScriptErrorLog{},

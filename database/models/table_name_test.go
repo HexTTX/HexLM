@@ -51,7 +51,7 @@ func TestTableNames(t *testing.T) {
 		"Edition":                                {func() string { return (Edition{}).TableName() }, "editions"},
 		"OAuthApp":                               {func() string { return (OAuthApp{}).TableName() }, "oauth_apps"},
 		"SenderConfig":                           {func() string { return (SenderConfig{}).TableName() }, "sender_configs"},
-		"ShopLink":                               {func() string { return (ShopLink{}).TableName() }, "shop_links"},
+		"StoreLink":                              {func() string { return (StoreLink{}).TableName() }, "store_links"},
 		"SystemConfig":                           {func() string { return (SystemConfig{}).TableName() }, "system_configs"},
 		"User":                                   {func() string { return (User{}).TableName() }, "users"},
 		"WebhookChannel":                         {func() string { return (WebhookChannel{}).TableName() }, "webhook_channels"},
