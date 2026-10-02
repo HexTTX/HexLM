@@ -153,21 +153,14 @@ func applyGrantInTx(tx *gorm.DB, appID, endUserID string, grant Grant, now time.
 		holdsNothing := !EntitlementTimeActive(entitlement, now) && entitlement.CoinBalance == 0 && !entitlementFrozen(entitlement, now)
 		switch grant.Kind {
 		case GrantTime:
-			if grant.Permanent {
-				entitlement.ActiveTier = models.TimeTierLife
-				// Permanent time has no end to push, so a running freeze simply ends.
-				entitlement.FreezeUntil = nil
-				break
+			if err := applyTimeGrantInTx(tx, appID, entitlement, grant, now); err != nil {
+				return err
 			}
-			start := now
-			if entitlement.ExpiresAt != nil && entitlement.ExpiresAt.After(now) {
-				start = *entitlement.ExpiresAt
-			}
-			end := start.Add(time.Duration(grant.Seconds) * time.Second)
-			entitlement.ExpiresAt = &end
-			entitlement.ActiveTier = higherTimeTier(entitlement.ActiveTier, grant.Tier)
 		case GrantCoin:
 			entitlement.CoinBalance += grant.Coins
+			if err := applyCoinEditionInTx(tx, appID, entitlement, grant, now); err != nil {
+				return err
+			}
 		case GrantFreeze:
 			running := entitlement.ExpiresAt != nil && entitlement.ExpiresAt.After(now)
 			if entitlement.ActiveTier == models.TimeTierLife || !running {

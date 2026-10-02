@@ -12,7 +12,7 @@ import { Label } from '@/components/ui/label';
 import { publicApi } from '@/lib/axios';
 import {
     STORE_PAY_UNAVAILABLE, STORE_RATE_LIMITED, detectPayMode, formatYuan, groupStoreItems, inAppBrowser, storeItemKey,
-    storeItemWords, storeRequestError, type StoreItem, type StorePayEntry, type StorePayMode, type StoreView,
+    storeItemTitle, storeRequestError, type StoreItem, type StorePayEntry, type StorePayMode, type StoreView,
 } from '@/types/store';
 import type { StoreNoticeView } from '@/types/storeNotice';
 import StoreHumanDialog from './components/StoreHumanDialog.vue';
@@ -97,7 +97,10 @@ async function pay() {
     submitError.value = '';
     let purchaseId = '';
     try {
-        const body = { item_type: item.item_type, item_code: item.item_code, email: view.value?.email_enabled ? typed : '' };
+        const body = {
+            item_type: item.item_type, item_code: item.item_code, ...(item.edition ? { edition: item.edition } : {}),
+            email: view.value?.email_enabled ? typed : '',
+        };
         const created = await guard.guarded(proof => publicApi.post<{ purchase_id: string }>(
             `/api/store/${encodeURIComponent(storeId.value)}/orders`, body, { headers: humanProofHeaders(proof) },
         ));
@@ -192,7 +195,7 @@ watch(storeId, load);
                 <section data-testid="store-pay-card" class="space-y-3 rounded-lg border border-border bg-card p-4 lg:sticky lg:top-4" aria-label="付款">
                     <div class="flex items-baseline justify-between gap-2">
                         <h2 class="text-sm font-semibold">付款</h2>
-                        <span data-testid="store-pay-item" class="min-w-0 truncate text-sm text-muted-foreground">{{ selected ? storeItemWords(selected.item_type, selected.item_code) : '先选一件商品' }}</span>
+                        <span data-testid="store-pay-item" class="min-w-0 truncate text-sm text-muted-foreground">{{ selected ? storeItemTitle(selected) : '先选一件商品' }}</span>
                     </div>
                     <StoreWalletPicker v-model="wallet" :wallets="view.wallets" :disabled="submitting" />
                     <button

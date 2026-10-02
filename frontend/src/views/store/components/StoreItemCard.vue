@@ -3,7 +3,7 @@
 import { computed } from 'vue';
 import HoverTooltip from '@/components/HoverTooltip.vue';
 import { cn } from '@/lib/utils';
-import { formatYuan, storeItemWords, type StoreItem } from '@/types/store';
+import { formatYuan, storeItemTitle, type StoreItem } from '@/types/store';
 
 const props = defineProps<{
     item: StoreItem;
@@ -14,7 +14,7 @@ const emit = defineEmits<{
     select: [item: StoreItem];
 }>();
 
-const words = computed(() => storeItemWords(props.item.item_type, props.item.item_code));
+const words = computed(() => storeItemTitle(props.item));
 const features = computed(() => props.item.features.join('、'));
 </script>
 

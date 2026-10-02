@@ -1,10 +1,15 @@
 import { isAxiosError } from 'axios';
 import { priceGrant } from '@/types/pricing';
 
-/** One thing a store sells (`GET /api/store/:storeId`); features are what a TIME tier bundles. */
+/**
+ * One thing a store sells (`GET /api/store/:storeId`). Edition is the code of the edition a row is
+ * for, absent on the main line; features are what a TIME tier bundles, then what the edition opens.
+ */
 export interface StoreItem {
     item_type: string;
     item_code: string;
+    edition?: string;
+    edition_name?: string;
     amount_minor: number;  // Unit: fen
     features: string[];
 }
@@ -45,6 +50,7 @@ export interface StoreOrderView {
     line_icon: string;
     item_type: string;
     item_code: string;
+    edition_name?: string;
     amount_minor: number;  // Unit: fen
     display_code: string;
     purchased_at: string;
@@ -102,8 +108,14 @@ export function storeItemWords(itemType: string, itemCode: string): string {
     return priceGrant(itemType, itemCode).words;
 }
 
-export function storeItemKey(item: Pick<StoreItem, 'item_type' | 'item_code'>): string {
-    return `${item.item_type}:${item.item_code}`;
+/** Names an item with its edition first, such as "专业版 · 月卡 · 30 天". */
+export function storeItemTitle(item: { item_type: string; item_code: string; edition_name?: string }): string {
+    const words = storeItemWords(item.item_type, item.item_code);
+    return item.edition_name ? `${item.edition_name} · ${words}` : words;
+}
+
+export function storeItemKey(item: Pick<StoreItem, 'item_type' | 'item_code' | 'edition'>): string {
+    return `${item.item_type}:${item.item_code}:${item.edition ?? ''}`;
 }
 
 export function formatYuan(amountMinor: number): string {

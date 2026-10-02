@@ -45,5 +45,8 @@ func Snapshot(rights *services.TerminalRights) *termv1.RightsSnapshot {
 		out.Level = proto.Int32(int32(level)) // #nosec G115 -- clamped above
 		out.LevelPoints = proto.Int64(rights.LevelPoints)
 	}
+	if rights.EditionCode != "" {
+		out.ActiveEdition, out.EditionName = proto.String(rights.EditionCode), proto.String(rights.EditionName)
+	}
 	return out
 }

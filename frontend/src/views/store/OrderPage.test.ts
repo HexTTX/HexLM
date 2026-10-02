@@ -208,4 +208,10 @@ describe('OrderPage', () => {
     await vi.advanceTimersByTimeAsync(20_000)
     expect(limited.get('[data-testid="order-retry"]').attributes('disabled')).toBeUndefined()
   })
+
+  it('names the edition an order was for', async () => {
+    mockedGet.mockImplementation(async (url: string) => ({ data: url === ORDER ? orderView({ item_code: 'Year', edition_name: '专业版', status: 'Fulfilled', cards: [] }) : {} }))
+    const wrapper = await mountPage()
+    expect(wrapper.get('[data-testid="order-item"]').text()).toBe('专业版 · 年卡 · 365 天')
+  })
 })

@@ -275,4 +275,25 @@ describe('StorePage', () => {
       vi.useRealTimers()
     }
   })
+
+  it('names edition rows with their edition and orders that edition', async () => {
+    mockedGet.mockImplementation(async (url: string) => ({ data: url.endsWith('/notice') ? notice : storeView({
+      items: [
+        { item_type: 'TIME', item_code: 'Year', amount_minor: 19900, features: [] },
+        { item_type: 'TIME', item_code: 'Year', edition: 'pro', edition_name: '专业版', amount_minor: 29900, features: ['cloud'] },
+      ],
+    }) }))
+    mockedPost.mockImplementation(async (url: string) => {
+      if (url.endsWith('/orders')) return { data: { purchase_id: 'puAbCdEfGh23456789' } }
+      return { data: { wallet: 'WeChat', kind: 'qr', content: 'weixin://wxpay/pt1', expires_at: '2026-10-03T10:15:00Z' } }
+    })
+    const wrapper = await mountPage()
+
+    expect(wrapper.findAll('[data-testid="store-item-name"]').map(name => name.text())).toEqual(['年卡 · 365 天', '专业版 · 年卡 · 365 天'])
+    await wrapper.findAll('[data-testid="store-item"]')[1]!.trigger('click')
+    expect(wrapper.get('[data-testid="store-pay-item"]').text()).toBe('专业版 · 年卡 · 365 天')
+    await wrapper.get('[data-testid="store-pay"]').trigger('click')
+    await flushPromises()
+    expect(mockedPost).toHaveBeenNthCalledWith(1, '/api/store/stOwner7xKp2mQ9wRt/orders', { item_type: 'TIME', item_code: 'Year', edition: 'pro', email: '' }, NO_PROOF)
+  })
 })

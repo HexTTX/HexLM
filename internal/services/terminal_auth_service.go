@@ -119,6 +119,9 @@ type TerminalRights struct {
 	Level       int
 	LevelPoints int64
 	FeatCodes   []string
+	// EditionCode and EditionName name the edition in effect; both are empty on the main line.
+	EditionCode string
+	EditionName string
 	// DeviceBonus and SessionBonus are added to the line's device and session quotas,
 	// RebindBonus to its free device switches per period.
 	DeviceBonus  int
@@ -175,6 +178,7 @@ func (s *LinePolicyService) TerminalRightsFor(app *models.App, identity *Identit
 				features = append(features, splitFeatCodes(edition.FeatCodes)...)
 			}
 			rights.DeviceBonus, rights.SessionBonus, rights.RebindBonus = active.DeviceBonus, active.SessionBonus, active.RebindBonus
+			rights.EditionCode, rights.EditionName = active.Code, active.Name
 		case !errors.Is(err, gorm.ErrRecordNotFound):
 			return nil, err
 		}

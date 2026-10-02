@@ -1,0 +1,145 @@
+package services
+
+import (
+	"testing"
+	"time"
+
+	"hexlm/database/models"
+
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
+)
+
+// setupEditionLine gives line-1 two sale editions above the main line and month prices of 20,
+// 30 and 60 yuan; only the main line and the top edition sell a year.
+func setupEditionLine(t *testing.T) (*gorm.DB, *EntitlementService, string) {
+	t.Helper()
+	db := setupIdentityServiceTestDB(t)
+	require.NoError(t, db.AutoMigrate(&models.Edition{}, &models.Pricing{}))
+	for _, edition := range []models.Edition{
+		{EditionID: "ed-pro", AppID: "line-1", Rank: 1, Code: "pro", Name: "专业版", Kind: models.EditionKindSale, UpdatedAt: identityTestNow},
+		{EditionID: "ed-max", AppID: "line-1", Rank: 2, Code: "max", Name: "旗舰版", Kind: models.EditionKindSale, UpdatedAt: identityTestNow},
+	} {
+		require.NoError(t, db.Create(&edition).Error)
+	}
+	for _, row := range []struct {
+		edition, code string
+		amount        int64
+	}{
+		{"", models.TimeTierMonth, 2000}, {"ed-pro", models.TimeTierMonth, 3000}, {"ed-max", models.TimeTierMonth, 6000},
+		{"", models.TimeTierYear, 20000}, {"ed-max", models.TimeTierYear, 50000},
+	} {
+		require.NoError(t, db.Create(&models.Pricing{PriceID: uuid.NewString(), AppID: "line-1", ItemType: models.ItemTypeTime,
+			ItemCode: row.code, EditionID: row.edition, AmountMinor: row.amount, Currency: models.CurrencyCNY,
+			CreatedAt: identityTestNow, UpdatedAt: identityTestNow}).Error)
+	}
+	return db, NewEntitlementService(db), newOAuthIdentity(t, db, "line-1").EndUser.EndUserID
+}
+
+func editionGrant(grant Grant, editionID string) Grant {
+	grant.EditionID = editionID
+	return grant
+}
+
+func requireEdition(t *testing.T, want string, got *models.Entitlement) {
+	t.Helper()
+	if want == "" {
+		require.Nil(t, got.ActiveEditionID)
+		return
+	}
+	require.NotNil(t, got.ActiveEditionID)
+	require.Equal(t, want, *got.ActiveEditionID)
+}
+
+func TestAHigherEditionConvertsTheTimeLeftAtThePriceRatio(t *testing.T) {
+	_, service, id := setupEditionLine(t)
+	_, err := service.ApplyGrant("line-1", id, monthGrant, identityTestNow)
+	require.NoError(t, err)
+
+	// Twenty main-line days left are worth 20 x 2000 / 3000 professional days, then the month.
+	now := daysAfter(identityTestNow, 10)
+	entitlement, err := service.ApplyGrant("line-1", id, editionGrant(monthGrant, "ed-pro"), now)
+	require.NoError(t, err)
+	requireEdition(t, "ed-pro", entitlement)
+	left := time.Duration(20*24*2000/3000) * time.Hour
+	requireSameTime(t, now.Add(left+30*24*time.Hour), entitlement.ExpiresAt)
+
+	// A main-line month bought on top is worth a third of a professional month, the edition stays.
+	end := *entitlement.ExpiresAt
+	entitlement, err = service.ApplyGrant("line-1", id, monthGrant, now)
+	require.NoError(t, err)
+	requireEdition(t, "ed-pro", entitlement)
+	requireSameTime(t, end.Add(20*24*time.Hour), entitlement.ExpiresAt)
+}
+
+func TestEditionConversionFallsBackToTheMonthThenToOneForOne(t *testing.T) {
+	db, service, id := setupEditionLine(t)
+	_, err := service.ApplyGrant("line-1", id, Grant{Kind: GrantTime, Tier: models.TimeTierYear, Seconds: 365 * day}, identityTestNow)
+	require.NoError(t, err)
+
+	// The professional edition sells no year, so the month prices set the ratio.
+	entitlement, err := service.ApplyGrant("line-1", id, editionGrant(Grant{Kind: GrantTime, Tier: models.TimeTierYear, Seconds: 365 * day}, "ed-pro"), identityTestNow)
+	require.NoError(t, err)
+	requireSameTime(t, identityTestNow.Add(time.Duration(365*24*2000/3000)*time.Hour+365*24*time.Hour), entitlement.ExpiresAt)
+
+	// With no price in common the time carries over one for one.
+	require.NoError(t, db.Where("app_id = ? AND edition_id = ?", "line-1", "ed-max").Delete(&models.Pricing{}).Error)
+	end := *entitlement.ExpiresAt
+	entitlement, err = service.ApplyGrant("line-1", id, editionGrant(weekGrant, "ed-max"), identityTestNow)
+	require.NoError(t, err)
+	requireEdition(t, "ed-max", entitlement)
+	requireSameTime(t, end.Add(7*24*time.Hour), entitlement.ExpiresAt)
+}
+
+func TestAnEditionEndsWithItsTimeAndAFrozenSpanStays(t *testing.T) {
+	_, service, id := setupEditionLine(t)
+	entitlement, err := service.ApplyGrant("line-1", id, editionGrant(monthGrant, "ed-max"), identityTestNow)
+	require.NoError(t, err)
+	requireEdition(t, "ed-max", entitlement)
+
+	// Once the time ran out the old edition no longer counts: a main-line month replaces it.
+	later := daysAfter(identityTestNow, 40)
+	entitlement, err = service.ApplyGrant("line-1", id, monthGrant, later)
+	require.NoError(t, err)
+	requireEdition(t, "", entitlement)
+	requireSameTime(t, daysAfter(later, 30), entitlement.ExpiresAt)
+
+	// Upgrading during a freeze converts only the time after it and keeps the freeze.
+	_, err = service.ApplyGrant("line-1", id, freezeGrant(5), later)
+	require.NoError(t, err)
+	entitlement, err = service.ApplyGrant("line-1", id, editionGrant(monthGrant, "ed-pro"), later)
+	require.NoError(t, err)
+	requireSameTime(t, daysAfter(later, 5), entitlement.FreezeUntil)
+	requireSameTime(t, daysAfter(later, 5).Add(time.Duration(30*24*2000/3000)*time.Hour+30*24*time.Hour), entitlement.ExpiresAt)
+}
+
+func TestPermanentTimeTakesOnlyAPermanentGrantOfTheSameOrAHigherEdition(t *testing.T) {
+	_, service, id := setupEditionLine(t)
+	_, err := service.ApplyGrant("line-1", id, editionGrant(lifeGrant, "ed-pro"), identityTestNow)
+	require.NoError(t, err)
+
+	for name, grant := range map[string]Grant{
+		"main-line time":          monthGrant,
+		"timed higher edition":    editionGrant(monthGrant, "ed-max"),
+		"permanent lower edition": lifeGrant,
+	} {
+		_, err := service.ApplyGrant("line-1", id, grant, identityTestNow)
+		require.ErrorIs(t, err, ErrEditionNotApplicable, name)
+	}
+	entitlement, err := service.ApplyGrant("line-1", id, editionGrant(lifeGrant, "ed-max"), identityTestNow)
+	require.NoError(t, err)
+	requireEdition(t, "ed-max", entitlement)
+	require.Equal(t, models.TimeTierLife, entitlement.ActiveTier)
+}
+
+func TestACoinLineEditionIsKeptAndOnlyAHigherOneReplacesIt(t *testing.T) {
+	_, service, id := setupEditionLine(t)
+	entitlement, err := service.ApplyGrant("line-1", id, editionGrant(coinGrant(100), "ed-max"), identityTestNow)
+	require.NoError(t, err)
+	requireEdition(t, "ed-max", entitlement)
+	entitlement, err = service.ApplyGrant("line-1", id, editionGrant(coinGrant(50), "ed-pro"), daysAfter(identityTestNow, 400))
+	require.NoError(t, err)
+	requireEdition(t, "ed-max", entitlement)
+	require.EqualValues(t, 150, entitlement.CoinBalance)
+}

@@ -13,6 +13,7 @@ describe('cardRevokeSummary', () => {
 describe('cardBatchGrantText', () => {
   it('words a structured grant and falls back to the raw item code without one', () => {
     expect(cardBatchGrantText({ grant: { kind: 'time', tier: 'Time-Cstm', minutes: 90, permanent: false, coins: 0 }, item_code: 'Time-Cstm:90' })).toBe('90 分钟')
+    expect(cardBatchGrantText({ grant: { kind: 'time', tier: 'Mont', minutes: 43200, permanent: false, coins: 0 }, item_code: 'Mont', edition_name: '专业版' })).toBe('专业版 · 月卡')
     expect(cardBatchGrantText({ grant: { kind: 'coin', tier: '', minutes: 0, permanent: false, coins: 500 }, item_code: 'Coin:500' })).toBe('500 币')
     expect(cardBatchGrantText({ grant: null, item_code: 'King:1000' })).toBe('King:1000')
     expect(cardBatchGrantText({ grant: null, item_code: '' })).toBe('未知内容')

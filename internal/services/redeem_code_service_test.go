@@ -329,3 +329,24 @@ func TestRevokeUnredeemedCardsNeedsNoGrant(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, RedeemCodeStateRevoked, RedeemCodeState(stored, identityTestNow))
 }
+
+func TestAnEditionCardTakesItsEditionAndAPermanentHolderKeepsItUnspent(t *testing.T) {
+	db, _, user := setupEditionLine(t)
+	service := NewRedeemCodeService(stubGrantResolver{
+		"p-pro-month": editionGrant(monthGrant, "ed-pro"),
+		"p-life":      lifeGrant,
+	}, db)
+
+	result, err := service.Redeem(RedeemInput{AppID: "line-1", Code: mintOne(t, service, "p-pro-month", models.RedeemCodeKindPaid).Code, EndUserID: user, Now: identityTestNow})
+	require.NoError(t, err)
+	requireEdition(t, "ed-pro", &result.Entitlement)
+
+	_, err = service.Redeem(RedeemInput{AppID: "line-1", Code: mintOne(t, service, "p-life", models.RedeemCodeKindPaid).Code, EndUserID: user, Now: identityTestNow})
+	require.ErrorIs(t, err, ErrEditionNotApplicable, "main-line permanent time cannot replace a running higher edition")
+
+	card := mintOne(t, service, "p-pro-month", models.RedeemCodeKindPaid)
+	require.NoError(t, db.Model(&models.Entitlement{}).Where("end_user_id = ?", user).Update("active_tier", models.TimeTierLife).Error)
+	_, err = service.Redeem(RedeemInput{AppID: "line-1", Code: card.Code, EndUserID: user, Now: identityTestNow})
+	require.ErrorIs(t, err, ErrEditionNotApplicable)
+	requireCardUnspent(t, db, card.RedeemCodeID)
+}

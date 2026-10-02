@@ -74,6 +74,7 @@ export interface CardBatch {
     handler_name: string;
     remark: string;
     created_at: string;
+    edition_name?: string;  // the edition the cards are for; absent for the main line
 }
 
 export type CardRedeemer = Pick<EndUserListItem, 'id' | 'mode' | 'user_name' | 'email_masked' | 'phone_masked' | 'dog_serial'>;
@@ -117,8 +118,13 @@ export const TRIAL_TIME_TIERS: readonly string[] = ['Days', 'Week', 'Mont', 'Sea
 
 export const TRIAL_CUSTOM_TIME_TIER = 'Time-Cstm';
 
-/** What each card of a batch gives, in words; falls back to the raw item code. */
-export function cardBatchGrantText(batch: Pick<CardBatch, 'grant' | 'item_code'>): string {
+/** What each card of a batch gives, in words, its edition first; falls back to the raw item code. */
+export function cardBatchGrantText(batch: Pick<CardBatch, 'grant' | 'item_code' | 'edition_name'>): string {
+    const words = cardBatchGrantWords(batch);
+    return batch.edition_name ? `${batch.edition_name} · ${words}` : words;
+}
+
+function cardBatchGrantWords(batch: Pick<CardBatch, 'grant' | 'item_code'>): string {
     const grant = batch.grant;
     if (!grant) return batch.item_code || '未知内容';
     if (grant.kind === 'coin') return `${grant.coins} 币`;

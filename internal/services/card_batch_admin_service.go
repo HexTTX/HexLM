@@ -119,6 +119,8 @@ type CardBatch struct {
 	HandlerName string          `json:"handler_name"`
 	Remark      string          `json:"remark"`
 	CreatedAt   time.Time       `json:"created_at"`
+	// EditionName names the edition the cards are for, empty for the main line.
+	EditionName string `json:"edition_name,omitempty"`
 }
 
 // CardRedeemer is the identity that redeemed a card, with what the console needs to name it.
@@ -447,6 +449,10 @@ func (s *CardBatchAdminService) buildBatches(purchases []models.Purchase, now ti
 	if err != nil {
 		return nil, err
 	}
+	editionNames, err := s.batchEditionNames(purchases)
+	if err != nil {
+		return nil, err
+	}
 	for i := range purchases {
 		purchase := &purchases[i]
 		row := countByID[purchase.PurchaseID]
@@ -459,6 +465,9 @@ func (s *CardBatchAdminService) buildBatches(purchases []models.Purchase, now ti
 				Unused: row.Total - row.Redeemed - row.Expired - row.Revoked,
 			},
 			Remark: purchase.Note, CreatedAt: purchase.PurchasedAt,
+		}
+		if purchase.EditionID != nil {
+			batch.EditionName = editionNames[*purchase.EditionID]
 		}
 		if deadline, ok := deadlineByID[purchase.PurchaseID]; ok {
 			batch.ExpiresAt = &deadline
@@ -532,4 +541,26 @@ func (s *CardBatchAdminService) OwnerAppIDs(userID string) ([]string, error) {
 	err := s.db.Model(&models.App{}).Where("user_id = ?", userID).Pluck("app_id", &appIDs).Error
 	sort.Strings(appIDs)
 	return appIDs, err
+}
+
+// batchEditionNames names the editions the batches were bought for, by ID.
+func (s *CardBatchAdminService) batchEditionNames(purchases []models.Purchase) (map[string]string, error) {
+	ids := []string{}
+	for _, purchase := range purchases {
+		if purchase.EditionID != nil && *purchase.EditionID != "" {
+			ids = append(ids, *purchase.EditionID)
+		}
+	}
+	names := map[string]string{}
+	if len(ids) == 0 {
+		return names, nil
+	}
+	var editions []models.Edition
+	if err := s.db.Select("edition_id", "name").Where("edition_id IN ?", ids).Find(&editions).Error; err != nil {
+		return nil, err
+	}
+	for _, edition := range editions {
+		names[edition.EditionID] = edition.Name
+	}
+	return names, nil
 }

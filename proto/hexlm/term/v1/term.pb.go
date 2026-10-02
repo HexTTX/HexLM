@@ -1428,7 +1428,11 @@ type RightsSnapshot struct {
 	// freeze_until is set while a freeze runs; the time counts as expired until then.
 	FreezeUntil *uint64 `protobuf:"varint,8,opt,name=freeze_until,json=freezeUntil,proto3,oneof" json:"freeze_until,omitempty"`
 	// time_valid is set on time-billed lines: false while frozen or expired.
-	TimeValid     *bool `protobuf:"varint,9,opt,name=time_valid,json=timeValid,proto3,oneof" json:"time_valid,omitempty"`
+	TimeValid *bool `protobuf:"varint,9,opt,name=time_valid,json=timeValid,proto3,oneof" json:"time_valid,omitempty"`
+	// active_edition is the code of the edition in effect and edition_name its name for display;
+	// both are absent on the main line.
+	ActiveEdition *string `protobuf:"bytes,10,opt,name=active_edition,json=activeEdition,proto3,oneof" json:"active_edition,omitempty"`
+	EditionName   *string `protobuf:"bytes,11,opt,name=edition_name,json=editionName,proto3,oneof" json:"edition_name,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1524,6 +1528,20 @@ func (x *RightsSnapshot) GetTimeValid() bool {
 		return *x.TimeValid
 	}
 	return false
+}
+
+func (x *RightsSnapshot) GetActiveEdition() string {
+	if x != nil && x.ActiveEdition != nil {
+		return *x.ActiveEdition
+	}
+	return ""
+}
+
+func (x *RightsSnapshot) GetEditionName() string {
+	if x != nil && x.EditionName != nil {
+		return *x.EditionName
+	}
+	return ""
 }
 
 // HeartbeatResp is the payload of a successful heartbeat response.
@@ -4007,7 +4025,7 @@ const file_hexlm_term_v1_term_proto_rawDesc = "" +
 	"\x0fnew_reissue_key\x18\x05 \x01(\fR\rnewReissueKey\x12F\n" +
 	"\x0frights_snapshot\x18\x06 \x01(\v2\x1d.hexlm.term.v1.RightsSnapshotR\x0erightsSnapshot\x12\"\n" +
 	"\rpromo_opt_out\x18\a \x01(\bR\vpromoOptOut\x12&\n" +
-	"\x0fgrace_window_ms\x18\b \x01(\x04R\rgraceWindowMs\"\xf2\x03\n" +
+	"\x0fgrace_window_ms\x18\b \x01(\x04R\rgraceWindowMs\"\xea\x04\n" +
 	"\x0eRightsSnapshot\x12=\n" +
 	"\vactive_tier\x18\x01 \x01(\x0e2\x17.hexlm.term.v1.TimeTierH\x00R\n" +
 	"activeTier\x88\x01\x01\x12\"\n" +
@@ -4021,7 +4039,10 @@ const file_hexlm_term_v1_term_proto_rawDesc = "" +
 	"feat_codes\x18\a \x03(\tR\tfeatCodes\x12&\n" +
 	"\ffreeze_until\x18\b \x01(\x04H\x06R\vfreezeUntil\x88\x01\x01\x12\"\n" +
 	"\n" +
-	"time_valid\x18\t \x01(\bH\aR\ttimeValid\x88\x01\x01B\x0e\n" +
+	"time_valid\x18\t \x01(\bH\aR\ttimeValid\x88\x01\x01\x12*\n" +
+	"\x0eactive_edition\x18\n" +
+	" \x01(\tH\bR\ractiveEdition\x88\x01\x01\x12&\n" +
+	"\fedition_name\x18\v \x01(\tH\tR\veditionName\x88\x01\x01B\x0e\n" +
 	"\f_active_tierB\r\n" +
 	"\v_expires_atB\x0f\n" +
 	"\r_coin_balanceB\b\n" +
@@ -4029,7 +4050,9 @@ const file_hexlm_term_v1_term_proto_rawDesc = "" +
 	"\r_level_pointsB\x11\n" +
 	"\x0f_next_level_gapB\x0f\n" +
 	"\r_freeze_untilB\r\n" +
-	"\v_time_valid\",\n" +
+	"\v_time_validB\x11\n" +
+	"\x0f_active_editionB\x0f\n" +
+	"\r_edition_name\",\n" +
 	"\rHeartbeatResp\x12\x1b\n" +
 	"\thint_flag\x18\x01 \x01(\rR\bhintFlag\"#\n" +
 	"\tDailyResp\x12\x16\n" +

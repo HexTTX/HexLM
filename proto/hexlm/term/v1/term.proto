@@ -256,6 +256,10 @@ message RightsSnapshot {
   optional uint64 freeze_until = 8;
   // time_valid is set on time-billed lines: false while frozen or expired.
   optional bool time_valid = 9;
+  // active_edition is the code of the edition in effect and edition_name its name for display;
+  // both are absent on the main line.
+  optional string active_edition = 10;
+  optional string edition_name = 11;
 }
 
 // HeartbeatResp is the payload of a successful heartbeat response.

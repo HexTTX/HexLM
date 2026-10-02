@@ -26,7 +26,7 @@ func setupStore(t *testing.T) *storeFixture {
 	t.Helper()
 	f := setupPaymentFlow(t)
 	require.NoError(t, f.db.AutoMigrate(&models.StoreLink{}, &models.Agent{}, &models.Pricing{}, &models.TierFeatureMap{},
-		&models.RedeemCode{}, &models.SenderConfig{}, &models.SystemConfig{}))
+		&models.RedeemCode{}, &models.SenderConfig{}, &models.SystemConfig{}, &models.Edition{}))
 	t.Cleanup(func() {
 		RegisterPurchaseFulfiller(models.PurchaseChannelStore, nil)
 		RegisterStoreFulfillment(nil)
@@ -65,9 +65,11 @@ func (f *storeFixture) enableMail(t *testing.T) {
 	require.NoError(t, err)
 }
 
+// order places an order; an item code written "code|edition" orders that edition's row.
 func (f *storeFixture) order(t *testing.T, storeID, itemType, itemCode, email string) models.Purchase {
 	t.Helper()
-	purchase, err := f.checkout.CreateOrder(storeID, StoreOrderInput{ItemType: itemType, ItemCode: itemCode, Email: email}, flowNow)
+	code, edition, _ := strings.Cut(itemCode, "|")
+	purchase, err := f.checkout.CreateOrder(storeID, StoreOrderInput{ItemType: itemType, ItemCode: code, Edition: edition, Email: email}, flowNow)
 	require.NoError(t, err)
 	return *purchase
 }
@@ -414,4 +416,41 @@ func TestStoreItemWordsMatchThePriceList(t *testing.T) {
 	} {
 		require.Equal(t, item.words, StoreItemWords(item.itemType, item.itemCode), item.itemCode)
 	}
+}
+
+func TestTheStoreSellsSaleEditionRowsUnderTheirName(t *testing.T) {
+	f := setupStore(t)
+	require.NoError(t, f.db.Create(&models.Edition{EditionID: "ed-pro", AppID: "line-1", Rank: 1, Code: "pro", Name: "专业版",
+		Kind: models.EditionKindSale, FeatCodes: "cloud", UpdatedAt: flowNow}).Error)
+
+	view, err := f.checkout.View(f.ownerStore)
+	require.NoError(t, err)
+	require.Contains(t, view.Items, StoreItem{ItemType: models.ItemTypeTime, ItemCode: models.TimeTierYear, Edition: "pro", EditionName: "专业版",
+		AmountMinor: 19900, Features: []string{"cloud"}})
+
+	purchase := f.order(t, f.ownerStore, models.ItemTypeTime, models.TimeTierYear+"|pro", "")
+	require.NotNil(t, purchase.EditionID)
+	require.Equal(t, "ed-pro", *purchase.EditionID)
+	require.EqualValues(t, 19900, purchase.AmountMinor)
+	order, err := f.checkout.Order(purchase.PurchaseID, flowNow)
+	require.NoError(t, err)
+	require.Equal(t, "专业版", order.EditionName)
+	words, err := PurchaseItemWords(f.db, &purchase)
+	require.NoError(t, err)
+	require.Equal(t, "专业版 · 年卡 · 365 天", words)
+
+	_, err = f.checkout.CreateOrder(f.ownerStore, StoreOrderInput{ItemType: models.ItemTypeTime, ItemCode: models.TimeTierYear, Edition: "max"}, flowNow)
+	require.ErrorIs(t, err, ErrStoreItemUnavailable, "an edition the line does not have")
+	_, err = f.checkout.CreateOrder(f.ownerStore, StoreOrderInput{ItemType: models.ItemTypeTime, ItemCode: models.TimeTierYear}, flowNow)
+	require.ErrorIs(t, err, ErrStoreItemUnavailable, "the main line does not sell a year")
+
+	// An edition taken off sale takes its rows off the store.
+	require.NoError(t, f.db.Model(&models.Edition{}).Where("edition_id = ?", "ed-pro").Update("kind", models.EditionKindBeta).Error)
+	view, err = f.checkout.View(f.ownerStore)
+	require.NoError(t, err)
+	for _, item := range view.Items {
+		require.Empty(t, item.Edition)
+	}
+	_, err = f.checkout.CreateOrder(f.ownerStore, StoreOrderInput{ItemType: models.ItemTypeTime, ItemCode: models.TimeTierYear, Edition: "pro"}, flowNow)
+	require.ErrorIs(t, err, ErrStoreItemUnavailable)
 }

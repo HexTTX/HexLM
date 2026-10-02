@@ -258,7 +258,11 @@ func (s *StoreCheckoutService) deliverOrderMail(purchaseID string, now time.Time
 		// An email that cannot be opened will never be sent; keeping it serves nobody.
 		return false, errors.Join(err, done())
 	}
-	subject, body := orderMailText(app.Name, &purchase, codes[purchase.PurchaseID], deadline)
+	words, err := PurchaseItemWords(s.db, &purchase)
+	if err != nil {
+		return retry(err)
+	}
+	subject, body := orderMailText(app.Name, words, &purchase, codes[purchase.PurchaseID], deadline)
 	if err := send(configs, email, subject, body); err != nil {
 		return retry(err)
 	}
@@ -267,10 +271,10 @@ func (s *StoreCheckoutService) deliverOrderMail(purchaseID string, now time.Time
 
 // orderMailText writes the order mail: the order number, the order page, the cards and their
 // deadline.
-func orderMailText(lineName string, purchase *models.Purchase, codes []string, deadline time.Time) (string, string) {
+func orderMailText(lineName, itemWords string, purchase *models.Purchase, codes []string, deadline time.Time) (string, string) {
 	subject := fmt.Sprintf("【%s】订单 %s 的卡号", lineName, purchase.DisplayCode)
 	var body strings.Builder
-	fmt.Fprintf(&body, "你在「%s」买的 %s 已发卡。\n\n", lineName, StoreItemWords(purchase.ItemType, purchase.ItemCode))
+	fmt.Fprintf(&body, "你在「%s」买的 %s 已发卡。\n\n", lineName, itemWords)
 	fmt.Fprintf(&body, "订单号：%s\n", purchase.DisplayCode)
 	fmt.Fprintf(&body, "订单页：%s/order/%s\n\n", config.GetAppPublicBaseURL(), purchase.PurchaseID)
 	body.WriteString("卡号：\n")

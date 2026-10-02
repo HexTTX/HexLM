@@ -22,7 +22,7 @@ const (
 
 // Grant is what one purchase gives an identity. Seconds is set for TIME and Freeze, Coins for
 // COIN and Feat for a bought feature; a Life grant sets Permanent instead of Seconds. Trial marks
-// a free grant.
+// a free grant. EditionID is the edition a TIME or COIN purchase was for, empty for the main line.
 type Grant struct {
 	Kind      GrantKind
 	Tier      string
@@ -31,6 +31,15 @@ type Grant struct {
 	Coins     int64
 	Feat      string
 	Trial     bool
+	EditionID string
+}
+
+// timeItemCode is the item code a time grant is sold under, which edition conversion prices by.
+func (grant Grant) timeItemCode() string {
+	if grant.Tier == models.TimeTierCustom {
+		return fmt.Sprintf("%s:%d", models.TimeTierCustom, grant.Seconds/60)
+	}
+	return grant.Tier
 }
 
 // Item code prefixes of a freeze and of a bought feature: "Freeze:<days>" and "Feat:<code>".

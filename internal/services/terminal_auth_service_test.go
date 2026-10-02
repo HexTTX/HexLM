@@ -147,6 +147,8 @@ func TestTerminalRightsJoinFeaturesOfTheEditionInEffect(t *testing.T) {
 	require.Equal(t, []string{"basic", "bought", "cloud", "export"}, rights.FeatCodes, "editions below the active one count, above it do not")
 	require.Equal(t, 2, rights.DeviceBonus)
 	require.Equal(t, 1, rights.SessionBonus)
+	require.Equal(t, "pro", rights.EditionCode)
+	require.Equal(t, "Pro", rights.EditionName)
 	require.True(t, rights.TimeBilled)
 	require.Equal(t, models.TimeTierMonth, rights.ActiveTier)
 	require.True(t, rights.Personal)
@@ -156,6 +158,7 @@ func TestTerminalRightsJoinFeaturesOfTheEditionInEffect(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, []string{"basic", "bought"}, rights.FeatCodes, "on a time-billed line the edition ends with the time")
 	require.Zero(t, rights.DeviceBonus)
+	require.Empty(t, rights.EditionCode)
 
 	coinLine := &models.App{AppID: "line-1", BillingMode: models.BillingModePoints}
 	rights, err = policies.TerminalRightsFor(coinLine, identity, identityTestNow.Add(2*time.Hour))

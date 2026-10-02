@@ -56,7 +56,7 @@ func cardRefused(err error) bool {
 	for _, target := range []error{
 		services.ErrRedeemCodeNotFound, services.ErrRedeemCodeRedeemed, services.ErrRedeemCodeRevoked,
 		services.ErrRedeemCodeExpired, services.ErrFreezeNotApplicable, services.ErrItemCodeNotRedeemable,
-		services.ErrFeatAlreadyOwned, services.ErrFeatCodesFull, services.ErrEditionGrantPending,
+		services.ErrFeatAlreadyOwned, services.ErrFeatCodesFull, services.ErrEditionNotApplicable,
 	} {
 		if errors.Is(err, target) {
 			return true

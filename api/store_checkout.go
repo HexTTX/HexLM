@@ -129,6 +129,7 @@ func GetStoreView(c *gin.Context) {
 type createStoreOrderRequest struct {
 	ItemType string `json:"item_type"`
 	ItemCode string `json:"item_code"`
+	Edition  string `json:"edition"`
 	Email    string `json:"email"`
 }
 
@@ -146,7 +147,7 @@ func CreateStoreOrder(c *gin.Context) {
 		return
 	}
 	purchase, err := serviceProvider().StoreCheckout().CreateOrder(c.Param("storeId"), services.StoreOrderInput{
-		ItemType: req.ItemType, ItemCode: req.ItemCode, Email: req.Email,
+		ItemType: req.ItemType, ItemCode: req.ItemCode, Edition: req.Edition, Email: req.Email,
 	}, time.Now())
 	if err != nil {
 		respondStoreCheckoutError(c, err)

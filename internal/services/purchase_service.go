@@ -19,9 +19,6 @@ var (
 	// ErrPurchaseStateConflict is returned when a purchase is not in a state the move starts from:
 	// another path moved it first, or the move is not allowed at all.
 	ErrPurchaseStateConflict = errors.New("purchase is not in a state this move starts from")
-	// ErrEditionGrantPending marks a purchase of an edition: what redeeming one does to a held
-	// edition comes with the store and in-app sales, so its cards cannot be redeemed yet.
-	ErrEditionGrantPending = errors.New("edition grants are not supported yet")
 )
 
 // purchaseMoves lists where each state may move. Created moves on when money arrives, when the
@@ -144,13 +141,10 @@ func advancePurchaseInTx(tx *gorm.DB, purchaseID, target string, now time.Time) 
 }
 
 // PurchaseGrant reads what one card of a purchase grants from its item type and item code: time,
-// coins, a freeze or a bought feature. Rebind cards are spent on a device switch instead of being
-// redeemed onto an entitlement, and the remaining item types never mint cards, so all of those
-// report ErrItemCodeNotRedeemable.
+// coins, a freeze or a bought feature, with the edition it was bought for. Rebind cards are spent
+// on a device switch instead of being redeemed onto an entitlement, and the remaining item types
+// never mint cards, so all of those report ErrItemCodeNotRedeemable.
 func PurchaseGrant(purchase *models.Purchase) (Grant, error) {
-	if purchase.EditionID != nil && *purchase.EditionID != "" {
-		return Grant{}, ErrEditionGrantPending
-	}
 	var want GrantKind
 	switch purchase.ItemType {
 	case models.ItemTypeTime:
@@ -170,6 +164,9 @@ func PurchaseGrant(purchase *models.Purchase) (Grant, error) {
 	}
 	if grant.Kind != want {
 		return Grant{}, fmt.Errorf("%w: %q is not a %s item", ErrItemCodeInvalid, purchase.ItemCode, purchase.ItemType)
+	}
+	if purchase.EditionID != nil {
+		grant.EditionID = *purchase.EditionID
 	}
 	return grant, nil
 }

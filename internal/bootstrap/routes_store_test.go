@@ -100,7 +100,7 @@ func TestStoreBuyerRoutesAnswerInTheContractShapeAndKeepOrdersPrivate(t *testing
 	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
 	require.NoError(t, db.AutoMigrate(&models.App{}, &models.StoreLink{}, &models.Pricing{}, &models.TierFeatureMap{},
-		&models.MerchantConfig{}, &models.SenderConfig{}, &models.Purchase{}, &models.RedeemCode{}, &models.Agent{}))
+		&models.MerchantConfig{}, &models.SenderConfig{}, &models.Purchase{}, &models.RedeemCode{}, &models.Agent{}, &models.Edition{}))
 	core.DB = db
 	restore := setEmbeddedFrontendFSForTest(embeddedFrontendFixture())
 	defer restore()
@@ -205,7 +205,7 @@ func TestStoreGuardAsksPastHalfAndRefusesAtTheLimit(t *testing.T) {
 	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
 	require.NoError(t, db.AutoMigrate(&models.App{}, &models.StoreLink{}, &models.Pricing{}, &models.TierFeatureMap{},
-		&models.MerchantConfig{}, &models.SenderConfig{}, &models.Purchase{}, &models.RedeemCode{}, &models.Agent{}))
+		&models.MerchantConfig{}, &models.SenderConfig{}, &models.Purchase{}, &models.RedeemCode{}, &models.Agent{}, &models.Edition{}))
 	core.DB = db
 	restore := setEmbeddedFrontendFSForTest(embeddedFrontendFixture())
 	defer restore()

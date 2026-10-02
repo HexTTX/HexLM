@@ -13,7 +13,7 @@ import { useToast } from '@/composables/useToast';
 import { publicApi } from '@/lib/axios';
 import {
     STORE_CARD_STATE_LABELS, STORE_PAY_UNAVAILABLE, STORE_RATE_LIMITED, STORE_WALLET_LABELS, detectPayMode, formatYuan,
-    storeItemWords, storeRequestError, type StoreOrderView, type StorePayEntry, type StorePayMode,
+    storeItemTitle, storeRequestError, type StoreOrderView, type StorePayEntry, type StorePayMode,
 } from '@/types/store';
 import type { StoreNoticeContact, StoreNoticeView } from '@/types/storeNotice';
 import { formatDateTime } from '@/utils/formatters';
@@ -205,7 +205,7 @@ onBeforeUnmount(() => {
 
             <dl data-testid="order-facts" class="mt-3 grid grid-cols-[4rem_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-sm">
                 <dt class="text-muted-foreground">商品</dt>
-                <dd data-testid="order-item" class="truncate">{{ storeItemWords(order.item_type, order.item_code) }}</dd>
+                <dd data-testid="order-item" class="truncate">{{ storeItemTitle(order) }}</dd>
                 <dt class="text-muted-foreground">金额</dt>
                 <dd data-testid="order-amount" class="font-mono">{{ formatYuan(order.amount_minor) }}</dd>
                 <dt class="text-muted-foreground">订单号</dt>

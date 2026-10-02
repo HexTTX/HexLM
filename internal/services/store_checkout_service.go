@@ -51,10 +51,14 @@ const (
 // storeWallets are the wallets a store offers, in the order its pages list them.
 var storeWallets = []string{models.WalletWeChat, models.WalletAlipay}
 
-// StoreItem is one thing a store sells. Features are what a TIME tier bundles.
+// StoreItem is one thing a store or the in-app shop sells. Edition is the code of the edition a
+// row is for, empty for the main line; Features are what a TIME tier bundles, then what the
+// edition opens.
 type StoreItem struct {
 	ItemType    string   `json:"item_type"`
 	ItemCode    string   `json:"item_code"`
+	Edition     string   `json:"edition,omitempty"`
+	EditionName string   `json:"edition_name,omitempty"`
 	AmountMinor int64    `json:"amount_minor"`
 	Features    []string `json:"features"`
 }
@@ -92,6 +96,7 @@ type StoreOrderView struct {
 	LineIcon    string    `json:"line_icon"`
 	ItemType    string    `json:"item_type"`
 	ItemCode    string    `json:"item_code"`
+	EditionName string    `json:"edition_name,omitempty"`
 	AmountMinor int64     `json:"amount_minor"`
 	DisplayCode string    `json:"display_code"`
 	PurchasedAt time.Time `json:"purchased_at"`
@@ -110,10 +115,11 @@ type StoreOrderView struct {
 	StoreID string `json:"store_id,omitempty"`
 }
 
-// StoreOrderInput is what a buyer orders.
+// StoreOrderInput is what a buyer orders; Edition is an edition code, empty for the main line.
 type StoreOrderInput struct {
 	ItemType string
 	ItemCode string
+	Edition  string
 	Email    string
 }
 
@@ -192,32 +198,9 @@ func (s *StoreCheckoutService) View(storeID string) (*StoreView, error) {
 	return view, nil
 }
 
-// storeItems lists the rows a line sells in the store: open to the store, of a type the line
-// sells now, and not tied to an edition.
+// storeItems lists what a line sells in the store, editions included.
 func (s *StoreCheckoutService) storeItems(app *models.App) ([]StoreItem, error) {
-	var rows []models.Pricing
-	if err := s.db.Where("app_id = ? AND edition_id = ''", app.AppID).Order("created_at, price_id").Find(&rows).Error; err != nil {
-		return nil, err
-	}
-	types := PriceTypesFor(app.BillingMode)
-	items := []StoreItem{}
-	for _, row := range rows {
-		if !slices.Contains(types, row.ItemType) || !slices.Contains(strings.Split(row.Channels, ","), models.PurchaseChannelStore) {
-			continue
-		}
-		item := StoreItem{ItemType: row.ItemType, ItemCode: row.ItemCode, AmountMinor: row.AmountMinor, Features: []string{}}
-		if row.ItemType == models.ItemTypeTime {
-			features, err := TierFeatureCodes(s.db, app.AppID, strings.SplitN(row.ItemCode, ":", 2)[0])
-			if err != nil {
-				return nil, err
-			}
-			if features != nil {
-				item.Features = features
-			}
-		}
-		items = append(items, item)
-	}
-	return items, nil
+	return saleItems(s.db, app, models.PurchaseChannelStore)
 }
 
 // storeWalletsOf lists the wallets the line has a working merchant config for.
@@ -247,16 +230,9 @@ func (s *StoreCheckoutService) CreateOrder(storeID string, input StoreOrderInput
 	if !storeOpen(app, link) {
 		return nil, ErrStoreClosed
 	}
-	var row models.Pricing
-	err = s.db.Where("app_id = ? AND item_type = ? AND item_code = ? AND edition_id = ''", app.AppID, input.ItemType, input.ItemCode).Take(&row).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, ErrStoreItemUnavailable
-	}
+	row, err := saleRow(s.db, app, models.PurchaseChannelStore, input.ItemType, input.ItemCode, input.Edition)
 	if err != nil {
 		return nil, err
-	}
-	if !slices.Contains(PriceTypesFor(app.BillingMode), row.ItemType) || !slices.Contains(strings.Split(row.Channels, ","), models.PurchaseChannelStore) {
-		return nil, ErrStoreItemUnavailable
 	}
 	email := ""
 	if strings.TrimSpace(input.Email) != "" {
@@ -274,6 +250,9 @@ func (s *StoreCheckoutService) CreateOrder(storeID string, input StoreOrderInput
 	purchase := models.Purchase{
 		AppID: app.AppID, Channel: models.PurchaseChannelStore, ItemType: row.ItemType, ItemCode: row.ItemCode,
 		AmountMinor: row.AmountMinor, SoldByAgentID: link.AgentID, Status: models.PurchaseStatusCreated,
+	}
+	if row.EditionID != "" {
+		purchase.EditionID = &row.EditionID
 	}
 	PreparePurchase(&purchase, now)
 	if email != "" {
@@ -358,6 +337,10 @@ func (s *StoreCheckoutService) Pay(input StorePayInput, now time.Time) (*StorePa
 		return nil, ErrStoreClosed
 	}
 
+	subject, err := orderSubject(s.db, app.Name, purchase)
+	if err != nil {
+		return nil, err
+	}
 	paymentType, ticket, returnURL := payment.PaymentTypeNative, "", ""
 	if input.Mode == StorePayModeMobile {
 		paymentType = payment.PaymentTypeH5
@@ -368,7 +351,7 @@ func (s *StoreCheckoutService) Pay(input StorePayInput, now time.Time) (*StorePa
 	}
 	started, err := NewPaymentFlowService(s.db).Start(StartPaymentInput{
 		PurchaseID: purchase.PurchaseID, Wallet: input.Wallet, PaymentType: paymentType,
-		Subject: storeOrderSubject(app.Name, purchase), ClientIP: input.ClientIP, ReturnURL: returnURL,
+		Subject: subject, ClientIP: input.ClientIP, ReturnURL: returnURL,
 	}, now)
 	if err != nil {
 		return nil, err
@@ -403,14 +386,18 @@ func storedPayEntry(purchase *models.Purchase) *StorePayEntry {
 	return &entry
 }
 
-// storeOrderSubject names an order the way the buyer's wallet shows it: the line and the item.
-func storeOrderSubject(lineName string, purchase *models.Purchase) string {
-	subject := strings.TrimSpace(lineName + " " + StoreItemWords(purchase.ItemType, purchase.ItemCode))
+// orderSubject names an order the way the buyer's wallet shows it: the line and the item.
+func orderSubject(db *gorm.DB, lineName string, purchase *models.Purchase) (string, error) {
+	words, err := PurchaseItemWords(db, purchase)
+	if err != nil {
+		return "", err
+	}
+	subject := strings.TrimSpace(lineName + " " + words)
 	runes := []rune(subject)
 	if len(runes) > 40 {
 		subject = string(runes[:40])
 	}
-	return subject
+	return subject, nil
 }
 
 func newReturnTicket() (string, error) {
@@ -486,6 +473,9 @@ func (s *StoreCheckoutService) Order(purchaseID string, now time.Time) (*StoreOr
 		LineName: app.Name, LineIcon: app.Icon, ItemType: purchase.ItemType, ItemCode: purchase.ItemCode,
 		AmountMinor: purchase.AmountMinor, DisplayCode: purchase.DisplayCode, PurchasedAt: purchase.PurchasedAt,
 		Status: purchase.Status,
+	}
+	if view.EditionName, err = purchaseEditionName(s.db, purchase); err != nil {
+		return nil, err
 	}
 	link, err := s.purchaseLink(purchase)
 	if err != nil {

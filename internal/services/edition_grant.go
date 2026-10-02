@@ -1,0 +1,203 @@
+package services
+
+import (
+	"errors"
+	"math/big"
+	"time"
+
+	"hexlm/database/models"
+
+	"gorm.io/gorm"
+)
+
+// ErrEditionNotApplicable: permanent time takes only a permanent grant of the same or a higher
+// edition, and a lower edition's permanent grant cannot replace a higher edition still running.
+// A card that hits this is not consumed.
+var ErrEditionNotApplicable = errors.New("grant does not fit the permanent time or edition held")
+
+// lineEdition is an edition of a line as grants see it; the main line is the zero value.
+type lineEdition struct {
+	id   string
+	rank int
+}
+
+// lineEditionInTx reads an edition of the line. The main line, an empty ID and an edition that no
+// longer exists all count as the main line, the way TerminalRightsFor treats them.
+func lineEditionInTx(tx *gorm.DB, appID, editionID string) (lineEdition, error) {
+	if editionID == "" {
+		return lineEdition{}, nil
+	}
+	var edition models.Edition
+	err := tx.Select("edition_id", "edition_rank").Where("app_id = ? AND edition_id = ?", appID, editionID).Take(&edition).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return lineEdition{}, nil
+	}
+	if err != nil {
+		return lineEdition{}, err
+	}
+	return lineEdition{id: edition.EditionID, rank: edition.Rank}, nil
+}
+
+// heldEditionInTx reads the edition an entitlement holds. On time, an edition counts only while
+// the time runs: it falls back to the main line when the time ends.
+func heldEditionInTx(tx *gorm.DB, appID string, entitlement *models.Entitlement, onTime bool, now time.Time) (lineEdition, error) {
+	if entitlement.ActiveEditionID == nil {
+		return lineEdition{}, nil
+	}
+	if onTime && entitlement.ActiveTier != models.TimeTierLife && (entitlement.ExpiresAt == nil || !entitlement.ExpiresAt.After(now)) {
+		return lineEdition{}, nil
+	}
+	return lineEditionInTx(tx, appID, *entitlement.ActiveEditionID)
+}
+
+func editionPointer(edition lineEdition) *string {
+	if edition.id == "" {
+		return nil
+	}
+	id := edition.id
+	return &id
+}
+
+// editionTimeRatio says what one unit of time on from is worth on to: the two editions' current
+// prices of the same tier. A tier one side lacks falls back to the month card, then to the longest
+// tier both sell, and with nothing in common the ratio is one to one.
+func editionTimeRatio(tx *gorm.DB, appID string, from, to lineEdition, itemCode string) (num, den int64, err error) {
+	var rows []models.Pricing
+	err = tx.Select("item_code", "edition_id", "amount_minor").
+		Where("app_id = ? AND item_type = ? AND edition_id IN ? AND amount_minor > 0", appID, models.ItemTypeTime, []string{from.id, to.id}).
+		Find(&rows).Error
+	if err != nil {
+		return 0, 0, err
+	}
+	prices := map[string]map[string]int64{from.id: {}, to.id: {}}
+	for _, row := range rows {
+		if grant, err := ParseItemCode(row.ItemCode); err == nil && grant.Kind == GrantTime && !grant.Permanent {
+			prices[row.EditionID][row.ItemCode] = row.AmountMinor
+		}
+	}
+	both := func(code string) bool { return prices[from.id][code] > 0 && prices[to.id][code] > 0 }
+	pick := ""
+	switch {
+	case both(itemCode):
+		pick = itemCode
+	case both(models.TimeTierMonth):
+		pick = models.TimeTierMonth
+	default:
+		longest := int64(0)
+		for code := range prices[from.id] {
+			if !both(code) {
+				continue
+			}
+			grant, _ := ParseItemCode(code)
+			if grant.Seconds > longest || (grant.Seconds == longest && code < pick) {
+				pick, longest = code, grant.Seconds
+			}
+		}
+	}
+	if pick == "" {
+		return 1, 1, nil
+	}
+	return prices[from.id][pick], prices[to.id][pick], nil
+}
+
+// maxConvertedTime caps converted time, so a lopsided price ratio cannot overflow an end time.
+const maxConvertedTime = 100 * 365 * 24 * time.Hour
+
+// scaleDuration returns d times num over den, whole milliseconds, the remainder dropped.
+func scaleDuration(d time.Duration, num, den int64) time.Duration {
+	if d <= 0 || num <= 0 || den <= 0 {
+		return 0
+	}
+	ms := new(big.Int).Mul(big.NewInt(d.Milliseconds()), big.NewInt(num))
+	ms.Quo(ms, big.NewInt(den))
+	if !ms.IsInt64() || ms.Int64() > maxConvertedTime.Milliseconds() {
+		return maxConvertedTime
+	}
+	return time.Duration(ms.Int64()) * time.Millisecond
+}
+
+// applyTimeGrantInTx lands time on an entitlement across editions. A
+// higher edition takes over and the time left on the lower one is converted at the two editions'
+// price ratio; time of a lower edition is converted to the edition held, which stays. Permanent
+// time is not converted.
+func applyTimeGrantInTx(tx *gorm.DB, appID string, entitlement *models.Entitlement, grant Grant, now time.Time) error {
+	held, err := heldEditionInTx(tx, appID, entitlement, true, now)
+	if err != nil {
+		return err
+	}
+	target, err := lineEditionInTx(tx, appID, grant.EditionID)
+	if err != nil {
+		return err
+	}
+	if entitlement.ActiveTier == models.TimeTierLife {
+		if !grant.Permanent || target.rank < held.rank {
+			return ErrEditionNotApplicable
+		}
+		entitlement.ActiveEditionID = editionPointer(target)
+		entitlement.FreezeUntil = nil
+		return nil
+	}
+	// Time still to run starts after a running freeze, which the stored end already includes.
+	base := now
+	if entitlementFrozen(entitlement, now) {
+		base = *entitlement.FreezeUntil
+	}
+	remaining := time.Duration(0)
+	if entitlement.ExpiresAt != nil && entitlement.ExpiresAt.After(base) {
+		remaining = entitlement.ExpiresAt.Sub(base)
+	}
+	if grant.Permanent {
+		if target.rank < held.rank {
+			return ErrEditionNotApplicable
+		}
+		entitlement.ActiveTier = models.TimeTierLife
+		entitlement.ActiveEditionID = editionPointer(target)
+		// Permanent time has no end to push, so a running freeze simply ends.
+		entitlement.FreezeUntil = nil
+		return nil
+	}
+	added := time.Duration(grant.Seconds) * time.Second
+	switch {
+	case target.rank > held.rank:
+		if remaining > 0 {
+			num, den, err := editionTimeRatio(tx, appID, held, target, grant.timeItemCode())
+			if err != nil {
+				return err
+			}
+			remaining = scaleDuration(remaining, num, den)
+		}
+		entitlement.ActiveEditionID = editionPointer(target)
+	case target.rank < held.rank:
+		num, den, err := editionTimeRatio(tx, appID, target, held, grant.timeItemCode())
+		if err != nil {
+			return err
+		}
+		added = scaleDuration(added, num, den)
+	default:
+		entitlement.ActiveEditionID = editionPointer(target)
+	}
+	end := base.Add(remaining + added)
+	entitlement.ExpiresAt = &end
+	entitlement.ActiveTier = higherTimeTier(entitlement.ActiveTier, grant.Tier)
+	return nil
+}
+
+// applyCoinEditionInTx takes a bought coin line edition: it is permanent, so a higher one replaces
+// the edition held and a lower one only adds its coins.
+func applyCoinEditionInTx(tx *gorm.DB, appID string, entitlement *models.Entitlement, grant Grant, now time.Time) error {
+	if grant.EditionID == "" {
+		return nil
+	}
+	held, err := heldEditionInTx(tx, appID, entitlement, false, now)
+	if err != nil {
+		return err
+	}
+	target, err := lineEditionInTx(tx, appID, grant.EditionID)
+	if err != nil {
+		return err
+	}
+	if target.rank > held.rank {
+		entitlement.ActiveEditionID = editionPointer(target)
+	}
+	return nil
+}
