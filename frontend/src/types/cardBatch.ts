@@ -1,19 +1,22 @@
 import { TIME_TIER_LABELS, type EndUserListItem } from '@/types/endUser';
 
 /** Where a batch of cards came from; a batch is the order the cards hang off. */
-export type CardBatchSource = 'shop' | 'wholesale' | 'trial_issue' | 'direct';
+export type CardBatchSource = 'shop' | 'in_app' | 'wholesale' | 'trial_issue' | 'direct';
 
 export type CardBatchSourceFilter = 'all' | CardBatchSource;
 
 export const CARD_BATCH_SOURCE_FILTERS: ReadonlyArray<{ value: CardBatchSourceFilter; label: string }> = [
     { value: 'all', label: '全部批次' },
     { value: 'shop', label: '商城订单' },
+    // Rebind codes bought in the client; other in-app items grant without cards.
+    { value: 'in_app', label: '端内购买' },
     { value: 'wholesale', label: '游商批发' },
     { value: 'trial_issue', label: '发放试用' },
 ];
 
 export const CARD_BATCH_SOURCE_LABELS: Record<CardBatchSource, string> = {
     shop: '商城',
+    in_app: '端内',
     wholesale: '批发',
     trial_issue: '试用',
     direct: '开单',
@@ -126,6 +129,8 @@ export function cardBatchGrantText(batch: Pick<CardBatch, 'grant' | 'item_code' 
 
 function cardBatchGrantWords(batch: Pick<CardBatch, 'grant' | 'item_code'>): string {
     const grant = batch.grant;
+    // A rebind order mints one card per switch, whatever count the order bought.
+    if (!grant && batch.item_code.startsWith('ReBind:')) return '换机 1 次';
     if (!grant) return batch.item_code || '未知内容';
     if (grant.kind === 'coin') return `${grant.coins} 币`;
     if (grant.kind === 'freeze') return `冻结 ${formatMinutes(grant.minutes)}`;

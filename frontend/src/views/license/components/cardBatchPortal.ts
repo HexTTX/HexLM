@@ -32,8 +32,8 @@ export const OWNER_CARD_BATCH_PORTAL: CardBatchPortal = Object.freeze<CardBatchP
     noLines: '还没有软件线，请先创建应用',
 });
 
-// An agent only has the batches he issued or bought, so the shop source never applies to him.
-const AGENT_SOURCES = CARD_BATCH_SOURCE_FILTERS.filter(option => option.value !== 'shop');
+// An agent only has the batches he issued or bought, so the shop and in-app sources never apply to him.
+const AGENT_SOURCES = CARD_BATCH_SOURCE_FILTERS.filter(option => option.value !== 'shop' && option.value !== 'in_app');
 const SOURCE_ORDER: CardBatchSourceFilter[] = ['all', 'trial_issue', 'wholesale'];
 
 /**

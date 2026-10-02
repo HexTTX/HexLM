@@ -151,7 +151,7 @@ MySQL 和 PostgreSQL Docker Compose 默认启动 Redis，并设置 `REDIS_ENABLE
 
 网店按来源计数，来源是 IPv4 地址或 IPv6 地址的前 64 位。下单与查不到的次数用到额度一半起，再下单、再打开没看过的订单都要先答一道图形验证码；任一项用满了回 429，带可以再试的时刻。
 
-- `store_rate.order_per_minute`：每分钟最多下几单，默认 6。
+- `store_rate.order_per_minute`：每分钟最多下几单，默认 6。端内下单也用这个额度，但按登录的身份计数、不出验证码，满额直接回限流与可以再试的时刻。
 - `store_rate.pay_per_minute`：每分钟最多发起几次付款，默认 12，不要验证码。
 - `store_rate.lookup_miss_per_10_minutes`：订单页、订单接口、发起付款与付款回跳每 10 分钟最多查不到几次，默认 20；查得到的不算。
 - `store_rate.shared_exits` 与 `store_rate.shared_exit_multiplier`：很多买家共用的出口（单个地址或网段），三项额度都乘这个倍数，默认不列、倍数 10。

@@ -10,7 +10,7 @@ describe('cardBatchPortal', () => {
 
   it('gives the owner revoking and all four sources', () => {
     expect(OWNER_CARD_BATCH_PORTAL).toMatchObject({ agent: false, apiBase: '/license/cards', revoke: true, usersPath: '/license/users' })
-    expect(OWNER_CARD_BATCH_PORTAL.sources.map(option => option.label)).toEqual(['全部批次', '商城订单', '游商批发', '发放试用'])
+    expect(OWNER_CARD_BATCH_PORTAL.sources.map(option => option.label)).toEqual(['全部批次', '商城订单', '端内购买', '游商批发', '发放试用'])
   })
 
   it('keeps the agent to his own batches without revoking', () => {

@@ -17,6 +17,7 @@ describe('cardBatchGrantText', () => {
     expect(cardBatchGrantText({ grant: { kind: 'coin', tier: '', minutes: 0, permanent: false, coins: 500 }, item_code: 'Coin:500' })).toBe('500 币')
     expect(cardBatchGrantText({ grant: null, item_code: 'King:1000' })).toBe('King:1000')
     expect(cardBatchGrantText({ grant: null, item_code: '' })).toBe('未知内容')
+    expect(cardBatchGrantText({ grant: null, item_code: 'ReBind:5' })).toBe('换机 1 次')
   })
 
   it('words a freeze by its days and a bought feature by its code', () => {

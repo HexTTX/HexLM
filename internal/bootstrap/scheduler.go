@@ -76,9 +76,10 @@ func StartBackgroundTasks() {
 
 // StartAppSchedulers 启动应用相关的定时任务（依赖数据库）
 func StartAppSchedulers() {
-	// Paid store purchases are fulfilled from the payment callback and the sweep alike, so the
-	// fulfiller is in place before either can run.
+	// Paid store and in-app purchases are fulfilled from the payment callback and the sweep alike,
+	// so the fulfillers are in place before either can run.
 	services.RegisterStoreFulfillment(delivery.NewSender().Email)
+	services.RegisterInAppFulfillment()
 	for _, scheduler := range appSchedulers {
 		scheduler := scheduler
 		appLifecycleRegistry.Register(newFunctionLifecycle(scheduler.name, func() {

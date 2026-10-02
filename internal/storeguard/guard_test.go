@@ -161,6 +161,21 @@ func TestLookupsCountOnlyMissesAndLetFoundOrdersThrough(t *testing.T) {
 	require.True(t, f.Lookup(ctx, ip, "puMine", "").Passed())
 }
 
+func TestInAppOrdersCountPerIdentityWithoutAQuestion(t *testing.T) {
+	f := newGuardFixture(t, defaultLimits(), memoryCounterFor)
+	ctx := context.Background()
+	for range 6 {
+		require.True(t, f.InAppOrder(ctx, "line-1", "alice").Passed())
+		f.InAppOrdered(ctx, "line-1", "alice")
+	}
+	full := f.InAppOrder(ctx, "line-1", "alice")
+	require.Equal(t, termv1.Status_STATUS_RATE_LIMITED, full.Status)
+	require.Equal(t, guardNow.Add(time.Minute), full.RetryAfter)
+	require.Zero(t, f.human.asked, "past half no question is asked")
+	require.True(t, f.InAppOrder(ctx, "line-1", "bob").Passed(), "identities count apart")
+	require.True(t, f.Order(ctx, "203.0.113.7", "").Passed(), "web orders count apart")
+}
+
 func TestSourcesGroupIPv6ByTheirSixtyFour(t *testing.T) {
 	require.Equal(t, "203.0.113.7", Source("203.0.113.7"))
 	require.Equal(t, "203.0.113.7", Source("::ffff:203.0.113.7"))

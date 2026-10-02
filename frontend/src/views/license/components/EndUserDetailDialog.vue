@@ -59,6 +59,7 @@ const ALL_TABS: ReadonlyArray<{ value: DetailTab; label: string; icon: Component
 
 const SOURCE_LABELS: Record<string, string> = {
     shop: '商城订单',
+    in_app: '端内购买',
     wholesale: '游商批发',
     trial_issue: '发放试用卡',
     direct: '后台开单',

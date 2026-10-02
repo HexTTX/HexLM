@@ -308,6 +308,11 @@ enum Action {
   // ACTION_RELEASE_CHECK asks for the newest build the terminal can install; it only reads, so it
   // carries no op_id.
   ACTION_RELEASE_CHECK = 18;
+  // ACTION_PRICE_LIST reads what the line sells in the app; it only reads, so it carries no op_id.
+  ACTION_PRICE_LIST = 19;
+  ACTION_BUY_IN_APP = 20;
+  // ACTION_ORDER_STATE reads one in-app order of the identity; it only reads, so it carries no op_id.
+  ACTION_ORDER_STATE = 21;
 }
 
 // DailyPlain is the plaintext sealed into DailyReq.cipher.
@@ -341,6 +346,9 @@ message DailyPlain {
     CredFetchReq cred_fetch = 31;
     TelemetryReq telemetry = 32;
     ReleaseCheckReq release_check = 33;
+    PriceListReq price_list = 34;
+    BuyInAppReq buy_in_app = 35;
+    OrderStateReq order_state = 36;
   }
 }
 
@@ -446,6 +454,24 @@ message TelemetryReq {
 // ReleaseCheckReq is empty: the build asked about is the one the session signed in with.
 message ReleaseCheckReq {}
 
+// PriceListReq is empty: the line is the session's.
+message PriceListReq {}
+
+// BuyInAppReq orders one item for the identity of the session and opens its payment at the
+// wallet's channel. edition is an edition code, empty for the main line; wallet is WeChat or Alipay.
+// The price is the server's; the request carries none.
+message BuyInAppReq {
+  string item_type = 1;
+  string item_code = 2;
+  string edition = 3;
+  string wallet = 4;
+}
+
+// OrderStateReq names an in-app order of the identity.
+message OrderStateReq {
+  string purchase_id = 1;
+}
+
 // DailyResult is the plaintext sealed into DailyResp.cipher.
 message DailyResult {
   // pending_msg carries the one message due to be shown: mandatory before promotional, older
@@ -466,7 +492,63 @@ message DailyResult {
     CredFetchResp cred_fetch = 31;
     TelemetryResp telemetry = 32;
     ReleaseOffer release_check = 33;
+    PriceListResp price_list = 34;
+    BuyInAppResp buy_in_app = 35;
+    OrderStateResp order_state = 36;
   }
+}
+
+// PriceItem is one thing the line sells in the app at its current price. edition is the edition
+// code a row is for and edition_name its name, both empty for the main line; features are what a
+// time tier bundles, then what the edition opens. amount_minor is in fen.
+message PriceItem {
+  string item_type = 1;
+  string item_code = 2;
+  string edition = 3;
+  string edition_name = 4;
+  int64 amount_minor = 5;
+  string currency = 6;
+  repeated string features = 7;
+}
+
+// PriceListResp lists what the line sells in the app and the wallets it collects with; both are
+// empty while the line's store is closed.
+message PriceListResp {
+  repeated PriceItem items = 1;
+  repeated string wallets = 2;
+}
+
+// BuyInAppResp is an order placed and opened at the channel. pay_param is what the channel handed
+// over, passed through untouched: for now the code string the client draws as a QR code.
+// pay_deadline is Unix milliseconds; past it the order closes unpaid.
+message BuyInAppResp {
+  string purchase_id = 1;
+  bytes pay_param = 2;
+  string display_code = 3;
+  int64 amount_minor = 4;
+  string currency = 5;
+  uint64 pay_deadline = 6;
+}
+
+// OrderStatus is where an in-app order stands; the server's answer is the only authority.
+enum OrderStatus {
+  ORDER_STATUS_UNSPECIFIED = 0;
+  ORDER_STATUS_CREATED = 1;
+  ORDER_STATUS_PAID = 2;
+  ORDER_STATUS_FULFILLED = 3;
+  ORDER_STATUS_CLOSED = 4;
+  ORDER_STATUS_REFUNDED = 5;
+}
+
+// OrderStateResp is where an in-app order stands. While it waits to be paid it carries the same
+// pay_param and pay_deadline again, so a restarted client can still pay; a fulfilled rebind order
+// carries the codes that can still be used.
+message OrderStateResp {
+  OrderStatus status = 1;
+  RightsSnapshot rights = 2;
+  bytes pay_param = 3;
+  uint64 pay_deadline = 4;
+  repeated string rebind_codes = 5;
 }
 
 // ReleaseOffer is the newest build the terminal can install over its own: the newest active one of

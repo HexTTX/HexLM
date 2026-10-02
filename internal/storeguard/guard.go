@@ -253,6 +253,34 @@ func (g *Guard) Ordered(ctx context.Context, ip string) {
 	}
 }
 
+func inAppSource(appID, endUserID string) string {
+	return "inapp:" + appID + ":" + endUserID
+}
+
+// InAppOrder checks an identity's in-app orders against the per-minute order limit. The identity
+// is known from its session, so no question is asked and no shared exit applies; only a full
+// limit refuses (parameter registry StoreRate).
+func (g *Guard) InAppOrder(ctx context.Context, appID, endUserID string) Verdict {
+	source := inAppSource(appID, endUserID)
+	l := g.limitOf("order", source)
+	key, ends := g.window(l, source)
+	n, err := g.opts.Counter.Count(ctx, key)
+	if err != nil {
+		return g.down("count in-app order", err)
+	}
+	if n >= l.max {
+		return refused(ends)
+	}
+	return Verdict{}
+}
+
+// InAppOrdered counts an in-app order the identity placed.
+func (g *Guard) InAppOrdered(ctx context.Context, appID, endUserID string) {
+	if _, _, _, err := g.add(ctx, "order", inAppSource(appID, endUserID)); err != nil {
+		g.down("count in-app order", err)
+	}
+}
+
 // Pay counts a payment start and refuses it past the limit; it never asks a question.
 func (g *Guard) Pay(ctx context.Context, ip string) Verdict {
 	n, l, ends, err := g.add(ctx, "pay", ip)
