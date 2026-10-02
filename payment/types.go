@@ -307,6 +307,22 @@ type RefundResponse struct {
 	Currency      string       // canonical currency when provided
 	AmountMinor   int64        // canonical integer amount when provided
 	Status        RefundStatus // 退款状态
+	// FailReason is what the channel said about a failed refund, kept as it came.
+	FailReason string
+}
+
+// RefundQueryRequest names a refund to ask the channel about: the order it refunds, our refund
+// number, and the channel's own refund number where the channel can only be asked by that.
+type RefundQueryRequest struct {
+	OrderNo         string
+	RefundNo        string
+	ChannelRefundNo string
+}
+
+// RefundQuerier is a provider that can be asked how a refund went. A refund the channel does not
+// have comes back as ErrCodeOrderNotFound.
+type RefundQuerier interface {
+	QueryRefund(req *RefundQueryRequest) (*RefundResponse, error)
 }
 
 // RefundStatus 退款状态

@@ -182,6 +182,38 @@ func applyTimeGrantInTx(tx *gorm.DB, appID string, entitlement *models.Entitleme
 	return nil
 }
 
+// reclaimedTimeSeconds is how much time taking a grant back removes: the
+// grant's own length, or, when the identity holds another edition now, that length converted from
+// the grant's edition to the one held at the two editions' price ratio. The edition itself stays
+// and runs out with the time.
+func reclaimedTimeSeconds(tx *gorm.DB, appID string, entitlement *models.Entitlement, grant Grant, now time.Time) (int64, error) {
+	held, err := heldEditionInTx(tx, appID, entitlement, true, now)
+	if err != nil {
+		return 0, err
+	}
+	bought, err := lineEditionInTx(tx, appID, grant.EditionID)
+	if err != nil {
+		return 0, err
+	}
+	if bought.id == held.id {
+		return grant.Seconds, nil
+	}
+	num, den, err := editionTimeRatio(tx, appID, bought, held, grant.timeItemCode())
+	if err != nil {
+		return 0, err
+	}
+	return int64(scaleDuration(time.Duration(grant.Seconds)*time.Second, num, den) / time.Second), nil
+}
+
+// dropEdition takes a permanent edition back: the identity falls back to the main line when the
+// edition it holds is the one the grant gave. A higher edition bought
+// since is left alone.
+func dropEdition(entitlement *models.Entitlement, editionID string) {
+	if editionID != "" && entitlement.ActiveEditionID != nil && *entitlement.ActiveEditionID == editionID {
+		entitlement.ActiveEditionID = nil
+	}
+}
+
 // applyCoinEditionInTx takes a bought coin line edition: it is permanent, so a higher one replaces
 // the edition held and a lower one only adds its coins.
 func applyCoinEditionInTx(tx *gorm.DB, appID string, entitlement *models.Entitlement, grant Grant, now time.Time) error {

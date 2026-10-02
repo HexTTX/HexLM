@@ -256,6 +256,56 @@ func TestRefundRequiresAuthoritativeOriginalTotal(t *testing.T) {
 	}
 }
 
+func TestQueryRefundReadsTheRefundByOurNumber(t *testing.T) {
+	merchantPEM, _ := generateWxpayTestKey(t)
+	platformCert, platformKey := generateWxpayPlatformCertificate(t)
+	answers := map[string]struct {
+		code int
+		body string
+	}{
+		"RF-OK":   {http.StatusOK, `{"out_refund_no":"RF-OK","refund_id":"WX-R-1","status":"SUCCESS"}`},
+		"RF-WAIT": {http.StatusOK, `{"out_refund_no":"RF-WAIT","refund_id":"WX-R-2","status":"PROCESSING"}`},
+		"RF-BAD":  {http.StatusOK, `{"out_refund_no":"RF-BAD","refund_id":"WX-R-3","status":"ABNORMAL"}`},
+		"RF-NONE": {http.StatusNotFound, `{"code":"RESOURCE_NOT_EXISTS","message":"退款单不存在"}`},
+		"RF-ELSE": {http.StatusOK, `{"out_refund_no":"RF-OTHER","refund_id":"WX-R-4","status":"SUCCESS"}`},
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
+		require.Equal(t, http.MethodGet, request.Method)
+		answer := answers[strings.TrimPrefix(request.URL.Path, "/v3/refund/domestic/refunds/")]
+		w.Header().Set("Wechatpay-Timestamp", "1760000000")
+		w.Header().Set("Wechatpay-Nonce", "response-nonce")
+		w.Header().Set("Wechatpay-Serial", "platform-serial")
+		w.Header().Set("Wechatpay-Signature", signWechatResponse(t, "1760000000", "response-nonce", []byte(answer.body), platformKey, false))
+		w.WriteHeader(answer.code)
+		_, _ = w.Write([]byte(answer.body))
+	}))
+	defer server.Close()
+	expiresAt := time.Now().Add(time.Hour)
+	created, err := New(&payment.WxpayConfig{
+		AppID: "wx-app", MchID: "mch-id", APIV3Key: "12345678901234567890123456789012", PrivateKey: merchantPEM, SerialNo: "merchant-serial",
+		PlatformCerts: []payment.PlatformCert{{SerialNo: "platform-serial", Certificate: platformCert, ExpireAt: &expiresAt}},
+	})
+	require.NoError(t, err)
+	provider := created.(*Provider)
+	provider.gatewayURL = server.URL
+
+	got, err := provider.QueryRefund(&payment.RefundQueryRequest{OrderNo: "pt1", RefundNo: "RF-OK"})
+	require.NoError(t, err)
+	require.Equal(t, payment.RefundStatusSuccess, got.Status)
+	require.Equal(t, "WX-R-1", got.RefundTradeNo)
+	got, err = provider.QueryRefund(&payment.RefundQueryRequest{OrderNo: "pt1", RefundNo: "RF-WAIT"})
+	require.NoError(t, err)
+	require.Equal(t, payment.RefundStatusProcessing, got.Status)
+	got, err = provider.QueryRefund(&payment.RefundQueryRequest{OrderNo: "pt1", RefundNo: "RF-BAD"})
+	require.NoError(t, err)
+	require.Equal(t, payment.RefundStatusFailed, got.Status)
+	require.Contains(t, got.FailReason, "ABNORMAL")
+	_, err = provider.QueryRefund(&payment.RefundQueryRequest{OrderNo: "pt1", RefundNo: "RF-NONE"})
+	requirePaymentErrorCode(t, err, payment.ErrCodeOrderNotFound)
+	_, err = provider.QueryRefund(&payment.RefundQueryRequest{OrderNo: "pt1", RefundNo: "RF-ELSE"})
+	requirePaymentErrorCode(t, err, payment.ErrCodeResponseInvalid)
+}
+
 func TestProviderSignRequestUsesSHA256AndRejectsMissingSigner(t *testing.T) {
 	privatePEM, publicKey := generateWxpayTestKey(t)
 	privateKey, err := parsePrivateKey(privatePEM)
@@ -492,6 +542,7 @@ func TestWxpayUtilityParsers(t *testing.T) {
 
 	require.Equal(t, payment.RefundStatusSuccess, parseRefundStatus("SUCCESS"))
 	require.Equal(t, payment.RefundStatusFailed, parseRefundStatus("CLOSED"))
+	require.Equal(t, payment.RefundStatusFailed, parseRefundStatus("ABNORMAL"), "the money did not reach the buyer")
 	require.Equal(t, payment.RefundStatusProcessing, parseRefundStatus("PROCESSING"))
 
 	require.Len(t, generateNonce(), 32)

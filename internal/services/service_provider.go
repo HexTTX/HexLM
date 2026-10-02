@@ -71,6 +71,11 @@ func (p Provider) PayCase() *PayCaseService {
 	return NewPayCaseService(p.DB())
 }
 
+// Refund returns the refund ask service.
+func (p Provider) Refund() *RefundService {
+	return NewRefundService(p.DB())
+}
+
 // PaymentFlow creates a payment flow service with the provider DB.
 func (p Provider) PaymentFlow() *PaymentFlowService {
 	return NewPaymentFlowService(p.DB())

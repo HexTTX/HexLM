@@ -405,64 +405,73 @@ func (s *RedeemCodeService) RevokeBatch(appID, purchaseID string, now time.Time)
 // whose grant cannot be resolved can still be revoked. A used rebind card has nothing to take
 // back, since the switch already happened; its user loses free switches instead.
 func (s *RedeemCodeService) revoke(appID, purchaseID string, ids []string, now time.Time) (*RevokeResult, error) {
-	result := &RevokeResult{}
-	if len(ids) == 0 {
-		return result, nil
-	}
-	var grant *Grant
-	rebind := false
+	var result *RevokeResult
 	err := s.db.Transaction(func(tx *gorm.DB) error {
-		for _, id := range ids {
-			var card models.RedeemCode
-			if err := tx.Where("app_id = ? AND redeem_code_id = ?", appID, id).Take(&card).Error; err != nil {
-				return err
-			}
-			update := tx.Model(&models.RedeemCode{}).
-				Where("redeem_code_id = ? AND revoked_at IS NULL", id).Update("revoked_at", now)
-			if update.Error != nil {
-				return update.Error
-			}
-			if update.RowsAffected == 0 {
-				continue
-			}
-			result.Revoked++
-			if card.RedeemedByEndUserID == nil {
-				continue
-			}
-			if grant == nil && !rebind {
-				resolved, err := s.resolver.GrantFor(s.ctx, purchaseID)
-				switch {
-				case errors.Is(err, ErrItemCodeNotRedeemable):
-					rebind = true
-				case err != nil:
-					return err
-				default:
-					grant = &resolved
-				}
-			}
-			if rebind {
-				restricted, err := restrictForCardRevokeTx(tx, appID, *card.RedeemedByEndUserID, now)
-				if err != nil {
-					return err
-				}
-				if restricted {
-					result.Restricted++
-				}
-				continue
-			}
-			if _, err := reclaimGrantInTx(tx, appID, *card.RedeemedByEndUserID, *grant, now); err != nil {
-				if errors.Is(err, ErrEntitlementNotFound) {
-					// The identity was deleted since; there is nothing left to take back.
-					continue
-				}
-				return err
-			}
-			result.Reclaimed++
-		}
-		return nil
+		revoked, err := revokeCardsInTx(tx, appID, ids, func() (Grant, error) { return s.resolver.GrantFor(s.ctx, purchaseID) },
+			models.EnforceTagCardRevoke, now)
+		result = revoked
+		return err
 	})
 	if err != nil {
 		return nil, err
+	}
+	return result, nil
+}
+
+// revokeCardsInTx revokes cards in the caller's transaction and takes back what the redeemed ones
+// granted; a refund revokes its purchase's cards the same way. grantFor is asked once, and only
+// when a redeemed card needs it. A used rebind card stops its user's free switches instead, with
+// the restriction recorded under tag: CardRevoke for a revocation, RefundReclaim for a refund.
+func revokeCardsInTx(tx *gorm.DB, appID string, ids []string, grantFor func() (Grant, error), tag string, now time.Time) (*RevokeResult, error) {
+	result := &RevokeResult{}
+	var grant *Grant
+	rebind := false
+	for _, id := range ids {
+		var card models.RedeemCode
+		if err := tx.Where("app_id = ? AND redeem_code_id = ?", appID, id).Take(&card).Error; err != nil {
+			return nil, err
+		}
+		update := tx.Model(&models.RedeemCode{}).
+			Where("redeem_code_id = ? AND revoked_at IS NULL", id).Update("revoked_at", now)
+		if update.Error != nil {
+			return nil, update.Error
+		}
+		if update.RowsAffected == 0 {
+			continue
+		}
+		result.Revoked++
+		if card.RedeemedByEndUserID == nil {
+			continue
+		}
+		if grant == nil && !rebind {
+			resolved, err := grantFor()
+			switch {
+			case errors.Is(err, ErrItemCodeNotRedeemable):
+				rebind = true
+			case err != nil:
+				return nil, err
+			default:
+				grant = &resolved
+			}
+		}
+		if rebind {
+			restricted, err := restrictForRebindTx(tx, appID, *card.RedeemedByEndUserID, tag, now)
+			if err != nil {
+				return nil, err
+			}
+			if restricted {
+				result.Restricted++
+			}
+			continue
+		}
+		if _, err := reclaimGrantInTx(tx, appID, *card.RedeemedByEndUserID, *grant, now); err != nil {
+			if errors.Is(err, ErrEntitlementNotFound) {
+				// The identity was deleted since; there is nothing left to take back.
+				continue
+			}
+			return nil, err
+		}
+		result.Reclaimed++
 	}
 	return result, nil
 }

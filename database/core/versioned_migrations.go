@@ -111,6 +111,7 @@ const (
 	storeLinksMigrationVersion                              int64 = 86
 	storeCheckoutMigrationVersion                           int64 = 87
 	storeNoticesMigrationVersion                            int64 = 88
+	refundAsksMigrationVersion                              int64 = 89
 	shopProductMaximumQuantityMigrationVersion              int64 = 32
 )
 

@@ -480,6 +480,7 @@ func databaseSchemaModels() []interface{} {
 		&models.TimeSpend{},
 		&models.CardFetchRecord{},
 		&models.Purchase{},
+		&models.RefundAsk{},
 		&models.Pricing{},
 		&models.TierFeatureMap{},
 		&models.Device{},

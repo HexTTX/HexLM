@@ -30,6 +30,12 @@ type fakeGateway struct {
 	notifyURLs []string
 	bills      map[string][]payment.BillRecord
 	billErr    map[string]error
+	// Refunds: what was sent, the answer to a submission, and answers to questions by refund number.
+	refunds        []*payment.RefundRequest
+	refundAnswer   *payment.RefundResponse
+	refundErr      error
+	refundQuery    map[string]*payment.RefundResponse
+	refundQueryErr map[string]error
 }
 
 func (g *fakeGateway) Create(req *payment.CreatePaymentRequest) (*payment.CreatePaymentResponse, error) {
@@ -69,6 +75,27 @@ func (g *fakeGateway) Bill(date string) ([]payment.BillRecord, error) {
 	return g.bills[date], g.billErr[date]
 }
 
+func (g *fakeGateway) Refund(req *payment.RefundRequest) (*payment.RefundResponse, error) {
+	g.refunds = append(g.refunds, req)
+	if g.refundErr != nil {
+		return nil, g.refundErr
+	}
+	if g.refundAnswer != nil {
+		return g.refundAnswer, nil
+	}
+	return &payment.RefundResponse{RefundNo: req.RefundNo, RefundTradeNo: "5030" + req.RefundNo, Status: payment.RefundStatusProcessing}, nil
+}
+
+func (g *fakeGateway) QueryRefund(req *payment.RefundQueryRequest) (*payment.RefundResponse, error) {
+	if err := g.refundQueryErr[req.RefundNo]; err != nil {
+		return nil, err
+	}
+	if answer := g.refundQuery[req.RefundNo]; answer != nil {
+		return answer, nil
+	}
+	return nil, payment.NewPaymentError(payment.ErrCodeOrderNotFound, "no such refund")
+}
+
 type flowFixture struct {
 	db       *gorm.DB
 	gateway  *fakeGateway
@@ -85,7 +112,8 @@ func setupPaymentFlow(t *testing.T) *flowFixture {
 	config.ConfigData = config.DefaultConfig()
 	config.ConfigData.App.PublicBaseURL = "https://hexlm.example.com/"
 	gateway := &fakeGateway{query: map[string]*payment.QueryOrderResponse{}, queryErr: map[string]error{},
-		bills: map[string][]payment.BillRecord{}, billErr: map[string]error{}}
+		bills: map[string][]payment.BillRecord{}, billErr: map[string]error{},
+		refundQuery: map[string]*payment.RefundResponse{}, refundQueryErr: map[string]error{}}
 	oldOpen := openMerchantGateway
 	openMerchantGateway = func(_ *models.MerchantConfig, notifyURL string) (merchantGateway, error) {
 		gateway.notifyURLs = append(gateway.notifyURLs, notifyURL)

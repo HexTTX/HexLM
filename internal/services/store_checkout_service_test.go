@@ -26,7 +26,7 @@ func setupStore(t *testing.T) *storeFixture {
 	t.Helper()
 	f := setupPaymentFlow(t)
 	require.NoError(t, f.db.AutoMigrate(&models.StoreLink{}, &models.Agent{}, &models.Pricing{}, &models.TierFeatureMap{},
-		&models.RedeemCode{}, &models.SenderConfig{}, &models.SystemConfig{}, &models.Edition{}))
+		&models.RedeemCode{}, &models.SenderConfig{}, &models.SystemConfig{}, &models.Edition{}, &models.RefundAsk{}, &models.StorePolicy{}))
 	t.Cleanup(func() {
 		RegisterPurchaseFulfiller(models.PurchaseChannelStore, nil)
 		RegisterStoreFulfillment(nil)

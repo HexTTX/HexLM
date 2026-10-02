@@ -133,6 +133,49 @@ func TestPermanentTimeTakesOnlyAPermanentGrantOfTheSameOrAHigherEdition(t *testi
 	require.Equal(t, models.TimeTierLife, entitlement.ActiveTier)
 }
 
+func TestTakingAnEditionGrantBackUsesTheEditionHeldNow(t *testing.T) {
+	_, service, id := setupEditionLine(t)
+	_, err := service.ApplyGrant("line-1", id, editionGrant(monthGrant, "ed-pro"), identityTestNow)
+	require.NoError(t, err)
+	// Upgraded since: a professional month is worth half a flagship month (3000 / 6000).
+	upgraded, err := service.ApplyGrant("line-1", id, editionGrant(monthGrant, "ed-max"), identityTestNow)
+	require.NoError(t, err)
+	end := *upgraded.ExpiresAt
+
+	entitlement, err := service.Reclaim("line-1", id, editionGrant(monthGrant, "ed-pro"), identityTestNow)
+	require.NoError(t, err)
+	requireEdition(t, "ed-max", entitlement)
+	requireSameTime(t, end.Add(-15*24*time.Hour), entitlement.ExpiresAt)
+
+	// The edition's own month comes off as it is; the edition stays and runs out with the time.
+	entitlement, err = service.Reclaim("line-1", id, editionGrant(monthGrant, "ed-max"), identityTestNow)
+	require.NoError(t, err)
+	requireEdition(t, "ed-max", entitlement)
+	requireSameTime(t, end.Add(-45*24*time.Hour), entitlement.ExpiresAt)
+}
+
+func TestTakingAPermanentOrCoinEditionBackFallsToTheMainLine(t *testing.T) {
+	_, service, id := setupEditionLine(t)
+	_, err := service.ApplyGrant("line-1", id, editionGrant(lifeGrant, "ed-pro"), identityTestNow)
+	require.NoError(t, err)
+	entitlement, err := service.Reclaim("line-1", id, editionGrant(lifeGrant, "ed-pro"), identityTestNow)
+	require.NoError(t, err)
+	requireEdition(t, "", entitlement)
+	require.Empty(t, entitlement.ActiveTier)
+
+	_, err = service.ApplyGrant("line-1", id, editionGrant(coinGrant(100), "ed-pro"), identityTestNow)
+	require.NoError(t, err)
+	_, err = service.ApplyGrant("line-1", id, editionGrant(coinGrant(100), "ed-max"), identityTestNow)
+	require.NoError(t, err)
+	entitlement, err = service.Reclaim("line-1", id, editionGrant(coinGrant(100), "ed-pro"), identityTestNow)
+	require.NoError(t, err)
+	requireEdition(t, "ed-max", entitlement) // a higher edition bought since stays
+	entitlement, err = service.Reclaim("line-1", id, editionGrant(coinGrant(100), "ed-max"), identityTestNow)
+	require.NoError(t, err)
+	requireEdition(t, "", entitlement)
+	require.Zero(t, entitlement.CoinBalance)
+}
+
 func TestACoinLineEditionIsKeptAndOnlyAHigherOneReplacesIt(t *testing.T) {
 	_, service, id := setupEditionLine(t)
 	entitlement, err := service.ApplyGrant("line-1", id, editionGrant(coinGrant(100), "ed-max"), identityTestNow)

@@ -208,14 +208,20 @@ func reclaimGrantInTx(tx *gorm.DB, appID, endUserID string, grant Grant, now tim
 				if entitlement.ActiveTier == models.TimeTierLife {
 					entitlement.ActiveTier = ""
 				}
+				dropEdition(entitlement, grant.EditionID)
 				break
 			}
-			entitlement.ExpiresAt = clampedEarlier(entitlement.ExpiresAt, grant.Seconds, now)
+			seconds, err := reclaimedTimeSeconds(tx, appID, entitlement, grant, now)
+			if err != nil {
+				return err
+			}
+			entitlement.ExpiresAt = clampedEarlier(entitlement.ExpiresAt, seconds, now)
 		case GrantCoin:
 			entitlement.CoinBalance -= grant.Coins
 			if entitlement.CoinBalance < 0 {
 				entitlement.CoinBalance = 0
 			}
+			dropEdition(entitlement, grant.EditionID)
 		case GrantFreeze:
 			entitlement.ExpiresAt = clampedEarlier(entitlement.ExpiresAt, grant.Seconds, now)
 			if entitlementFrozen(entitlement, now) {

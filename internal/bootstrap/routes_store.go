@@ -109,6 +109,7 @@ func registerStorePages(r *gin.Engine) {
 	r.POST("/api/store/:storeId/orders", limit, api.CreateStoreOrder)
 	r.GET("/api/order/:purchaseId", limit, api.GetStoreOrder)
 	r.POST("/api/order/:purchaseId/pay", limit, api.PayStoreOrder)
+	r.POST("/api/order/:purchaseId/refund", limit, api.AskStoreRefund)
 }
 
 // setOrderPrivacyHeaders sets the three headers an order address needs: no disk cache, no

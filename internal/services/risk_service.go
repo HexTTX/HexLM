@@ -192,10 +192,11 @@ func (s *RiskService) notice(record *models.EnforcementRecord, now time.Time) er
 	return err
 }
 
-// restrictForCardRevokeTx stops the free device switches of the identity that used a rebind card
-// now revoked: a RestrictDevice with no expiry and no notice, until the owner releases it. It
-// reports whether it wrote one; an identity already so restricted, or erased, gets none.
-func restrictForCardRevokeTx(tx *gorm.DB, appID, endUserID string, now time.Time) (bool, error) {
+// restrictForRebindTx stops the free device switches of the identity that used a rebind card now
+// revoked or refunded: a RestrictDevice with no expiry and no notice, until the owner releases it,
+// recorded under tag (CardRevoke or RefundReclaim). It reports whether it wrote one; an identity
+// already so restricted for the same cause, or erased, gets none.
+func restrictForRebindTx(tx *gorm.DB, appID, endUserID, tag string, now time.Time) (bool, error) {
 	if _, err := getEndUserInTx(tx, appID, endUserID); err != nil {
 		if errors.Is(err, ErrEndUserNotFound) {
 			return false, nil
@@ -205,7 +206,7 @@ func restrictForCardRevokeTx(tx *gorm.DB, appID, endUserID string, now time.Time
 	var running int64
 	if err := tx.Model(&models.EnforcementRecord{}).
 		Where("app_id = ? AND end_user_id = ? AND action = ? AND triggered_by_tag = ? AND status = ?",
-			appID, endUserID, models.EnforceRestrictDevice, models.EnforceTagCardRevoke, models.EnforceStatusActive).
+			appID, endUserID, models.EnforceRestrictDevice, tag, models.EnforceStatusActive).
 		Count(&running).Error; err != nil {
 		return false, err
 	}
@@ -215,7 +216,7 @@ func restrictForCardRevokeTx(tx *gorm.DB, appID, endUserID string, now time.Time
 	owner := endUserID
 	return true, tx.Create(&models.EnforcementRecord{
 		RecordID: uuid.NewString(), EndUserID: &owner, AppID: appID, Action: models.EnforceRestrictDevice,
-		TriggeredByTag: models.EnforceTagCardRevoke, OccurredAt: now, Status: models.EnforceStatusActive,
+		TriggeredByTag: tag, OccurredAt: now, Status: models.EnforceStatusActive,
 	}).Error
 }
 
@@ -362,11 +363,12 @@ func (s *RiskService) ReleaseRecord(appID, endUserID, recordID string, now time.
 }
 
 // ReleasableRecord reports whether an owner may release the record from the identity's
-// enforcement list: it is running, it is not a manual hold, and the risk engine or a revoked
-// rebind card raised it.
+// enforcement list: it is running, it is not a manual hold, and the risk engine or a revoked or
+// refunded rebind card raised it.
 func ReleasableRecord(record *models.EnforcementRecord) bool {
 	return record.Status == models.EnforceStatusActive && record.Action != models.EnforceHold &&
-		(record.TriggeredByTag == models.EnforceTagProtocolAnomaly || record.TriggeredByTag == models.EnforceTagCardRevoke)
+		(record.TriggeredByTag == models.EnforceTagProtocolAnomaly || record.TriggeredByTag == models.EnforceTagCardRevoke ||
+			record.TriggeredByTag == models.EnforceTagRefundReclaim)
 }
 
 // afterEnded catches the live state up with a record that stopped running: its notice is

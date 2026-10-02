@@ -513,14 +513,52 @@ func (p *Provider) Refund(req *payment.RefundRequest) (*payment.RefundResponse, 
 		return nil, err
 	}
 
-	return &payment.RefundResponse{
+	status := getString(resp, "status")
+	out := &payment.RefundResponse{
 		RefundNo:      req.RefundNo,
 		RefundTradeNo: getString(resp, "refund_id"),
 		RefundAmount:  float64(amountMinor) / 100,
 		Currency:      currency,
 		AmountMinor:   amountMinor,
-		Status:        parseRefundStatus(getString(resp, "status")),
-	}, nil
+		Status:        parseRefundStatus(status),
+	}
+	if out.Status == payment.RefundStatusFailed {
+		out.FailReason = refundFailWords(status)
+	}
+	return out, nil
+}
+
+// QueryRefund asks how one refund went by our refund number. A refund WeChat Pay does not have
+// comes back as ErrCodeOrderNotFound: the submission never landed.
+func (p *Provider) QueryRefund(req *payment.RefundQueryRequest) (*payment.RefundResponse, error) {
+	if strings.TrimSpace(req.RefundNo) == "" {
+		return nil, payment.NewPaymentError(payment.ErrCodeRequestFailed, "refund number is required to query a wechat refund")
+	}
+	resp, err := p.doRequest("GET", "/v3/refund/domestic/refunds/"+url.PathEscape(req.RefundNo), nil)
+	if err != nil {
+		return nil, err
+	}
+	if outRefundNo := getString(resp, "out_refund_no"); outRefundNo != req.RefundNo {
+		return nil, payment.NewPaymentError(payment.ErrCodeResponseInvalid, "refund query response does not match requested refund")
+	}
+	status := getString(resp, "status")
+	out := &payment.RefundResponse{RefundNo: req.RefundNo, RefundTradeNo: getString(resp, "refund_id"), Currency: "CNY", Status: parseRefundStatus(status)}
+	if out.Status == payment.RefundStatusFailed {
+		out.FailReason = refundFailWords(status)
+	}
+	return out, nil
+}
+
+// refundFailWords says why a refund WeChat Pay reports as ended without the money going back.
+func refundFailWords(status string) string {
+	switch status {
+	case "ABNORMAL":
+		return "ABNORMAL：退款到买家账户失败（账户冻结或注销），需在微信支付商户平台手动处理"
+	case "CLOSED":
+		return "CLOSED：退款已关闭"
+	default:
+		return status
+	}
 }
 
 // CloseOrder 关闭订单
@@ -773,12 +811,13 @@ func parseTradeStatus(status string) payment.PaymentStatus {
 	}
 }
 
-// parseRefundStatus 解析退款状态
+// parseRefundStatus reads a WeChat Pay refund status. ABNORMAL means the money could not reach the
+// buyer's account and waits for the merchant to handle it by hand, so it is a failure here.
 func parseRefundStatus(status string) payment.RefundStatus {
 	switch status {
 	case "SUCCESS":
 		return payment.RefundStatusSuccess
-	case "CLOSED":
+	case "CLOSED", "ABNORMAL":
 		return payment.RefundStatusFailed
 	default:
 		return payment.RefundStatusProcessing

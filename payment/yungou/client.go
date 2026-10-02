@@ -224,6 +224,77 @@ func (c *Client) QueryOrder(outTradeNo string) (*payment.QueryOrderResponse, err
 	}, nil
 }
 
+// refundAnswer is the part of a refund or refund-result answer HexLM reads. refundStatus is 0
+// while YunGouOS still works on it and 1 once the money went back.
+type refundAnswer struct {
+	RefundNo         string `json:"refundNo"`
+	OutTradeNo       string `json:"outTradeNo"`
+	OutTradeRefundNo string `json:"outTradeRefundNo"`
+	RefundStatus     int    `json:"refundStatus"`
+}
+
+func (a refundAnswer) response() *payment.RefundResponse {
+	status := payment.RefundStatusProcessing
+	if a.RefundStatus == 1 {
+		status = payment.RefundStatusSuccess
+	}
+	return &payment.RefundResponse{RefundNo: a.OutTradeRefundNo, RefundTradeNo: a.RefundNo, Currency: "CNY", Status: status}
+}
+
+// RefundOrder refunds a paid order of one wallet in full. Only the order number, the merchant
+// number and the amount are signed; our refund number and the reason ride along unsigned. A
+// refusal comes back as ErrCodeRefundFailed with YunGouOS's own words, and YunGouOS's refund number
+// in the answer is the only key a later RefundResult accepts.
+func (c *Client) RefundOrder(wallet, outTradeNo string, amountMinor int64, outRefundNo, reason string) (*payment.RefundResponse, error) {
+	if wallet != WalletWeChat && wallet != WalletAlipay {
+		return nil, payment.NewPaymentError(payment.ErrCodeChannelNotSupport, "unknown YunGouOS wallet: "+wallet)
+	}
+	if amountMinor <= 0 {
+		return nil, payment.NewPaymentError(payment.ErrCodeRequestFailed, "refund amount must be positive")
+	}
+	params := map[string]string{"out_trade_no": outTradeNo, "mch_id": c.MchID, "money": fmt.Sprintf("%d.%02d", amountMinor/100, amountMinor%100)}
+	params["sign"] = Sign(params, c.Key)
+	params["out_trade_refund_no"], params["refund_desc"] = outRefundNo, reason
+	var reply answer
+	if err := c.post("/api/pay/"+wallet+"/refundOrder", params, &reply); err != nil {
+		return nil, err
+	}
+	if reply.Code != 0 {
+		return nil, payment.NewPaymentError(payment.ErrCodeRefundFailed, reply.Msg)
+	}
+	var refund refundAnswer
+	if err := json.Unmarshal(reply.Data, &refund); err != nil || refund.RefundNo == "" {
+		return nil, payment.NewPaymentError(payment.ErrCodeResponseInvalid, "YunGouOS refund answer has no refund number")
+	}
+	if refund.OutTradeNo != "" && refund.OutTradeNo != outTradeNo {
+		return nil, payment.NewPaymentError(payment.ErrCodeResponseInvalid, "YunGouOS refund answer is for another order")
+	}
+	out := refund.response()
+	out.RefundNo = outRefundNo
+	return out, nil
+}
+
+// RefundResult asks how a refund went by YunGouOS's own refund number.
+func (c *Client) RefundResult(wallet, refundNo string) (*payment.RefundResponse, error) {
+	if wallet != WalletWeChat && wallet != WalletAlipay {
+		return nil, payment.NewPaymentError(payment.ErrCodeChannelNotSupport, "unknown YunGouOS wallet: "+wallet)
+	}
+	params := map[string]string{"refund_no": refundNo, "mch_id": c.MchID}
+	params["sign"] = Sign(params, c.Key)
+	var reply answer
+	if err := c.post("/api/pay/"+wallet+"/getRefundResult", params, &reply); err != nil {
+		return nil, err
+	}
+	if reply.Code != 0 {
+		return nil, answerError(reply.Msg)
+	}
+	var refund refundAnswer
+	if err := json.Unmarshal(reply.Data, &refund); err != nil || refund.RefundNo != refundNo {
+		return nil, payment.NewPaymentError(payment.ErrCodeResponseInvalid, "YunGouOS refund result does not match the refund asked about")
+	}
+	return refund.response(), nil
+}
+
 // answerError reads a refusal: YunGouOS has no error codes, only messages. An unknown merchant
 // number ("支付商户不存在") is a wrong config, not a missing order; only a message about the
 // order itself counts as one. The exact wording for a missing order is to be confirmed against

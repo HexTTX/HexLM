@@ -119,6 +119,54 @@ func TestCloseOrderTreatsAMissingOrderAsNothingToClose(t *testing.T) {
 	require.Equal(t, payment.ErrCodeOrderNotFound, payment.GetErrorCode(client.CloseOrder(WalletWeChat, "pt-missing")))
 }
 
+func TestRefundOrderSignsTheThreeFieldsAndKeepsYunGouOSRefundNumber(t *testing.T) {
+	var got url.Values
+	client := formServer(t, func(path string, form url.Values) string {
+		require.Equal(t, "/api/pay/wxpay/refundOrder", path)
+		got = form
+		if form.Get("out_trade_no") == "pt-poor" {
+			return `{"code":1,"msg":"商户余额不足","data":null}`
+		}
+		return `{"code":0,"msg":"成功","data":{"refundNo":"R202610030001","outTradeNo":"pt1","outTradeRefundNo":"rf1","refundStatus":0}}`
+	})
+	refund, err := client.RefundOrder(WalletWeChat, "pt1", 1990, "rf1", "买错了")
+	require.NoError(t, err)
+	require.Equal(t, payment.RefundStatusProcessing, refund.Status)
+	require.Equal(t, "R202610030001", refund.RefundTradeNo, "the only key RefundResult takes")
+	require.Equal(t, "rf1", refund.RefundNo)
+	require.Equal(t, "19.90", got.Get("money"))
+	require.Equal(t, Sign(map[string]string{"out_trade_no": "pt1", "mch_id": "1500000001", "money": "19.90"}, "pay-key"), got.Get("sign"))
+	require.Equal(t, "rf1", got.Get("out_trade_refund_no"))
+	require.Equal(t, "买错了", got.Get("refund_desc"))
+
+	_, err = client.RefundOrder(WalletWeChat, "pt-poor", 1990, "rf2", "")
+	require.Equal(t, payment.ErrCodeRefundFailed, payment.GetErrorCode(err))
+	require.Contains(t, err.Error(), "商户余额不足")
+}
+
+func TestRefundResultReadsTheStatusOfThatRefund(t *testing.T) {
+	client := formServer(t, func(path string, form url.Values) string {
+		require.Equal(t, "/api/pay/alipay/getRefundResult", path)
+		require.Equal(t, Sign(map[string]string{"refund_no": form.Get("refund_no"), "mch_id": "1500000001"}, "pay-key"), form.Get("sign"))
+		switch form.Get("refund_no") {
+		case "R1":
+			return `{"code":0,"msg":"成功","data":{"refundNo":"R1","outTradeRefundNo":"rf1","refundStatus":1}}`
+		case "R2":
+			return `{"code":0,"msg":"成功","data":{"refundNo":"R2","outTradeRefundNo":"rf2","refundStatus":0}}`
+		default:
+			return `{"code":0,"msg":"成功","data":{"refundNo":"R-OTHER","refundStatus":1}}`
+		}
+	})
+	done, err := client.RefundResult(WalletAlipay, "R1")
+	require.NoError(t, err)
+	require.Equal(t, payment.RefundStatusSuccess, done.Status)
+	waiting, err := client.RefundResult(WalletAlipay, "R2")
+	require.NoError(t, err)
+	require.Equal(t, payment.RefundStatusProcessing, waiting.Status)
+	_, err = client.RefundResult(WalletAlipay, "R3")
+	require.Equal(t, payment.ErrCodeResponseInvalid, payment.GetErrorCode(err))
+}
+
 func signedNotify(fields map[string]string, key string) url.Values {
 	values := url.Values{}
 	for name, value := range fields {

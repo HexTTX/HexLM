@@ -373,6 +373,34 @@ func TestQueryCountsOnlyTradeNotExistAsMissing(t *testing.T) {
 	requirePaymentErrorCode(t, err, payment.ErrCodeRequestFailed)
 }
 
+func TestRefundRefusalNamesItsCause(t *testing.T) {
+	poor := alipayAnswering(t, "alipay_trade_refund_response", `{"code":"40004","msg":"Business Failed","sub_code":"ACQ.SELLER_BALANCE_NOT_ENOUGH","sub_msg":"卖家余额不足"}`)
+	_, err := poor.Refund(&payment.RefundRequest{OrderNo: "ORDER-1", RefundNo: "RF-1", AmountMinor: 990, TotalAmountMinor: 990, Currency: "CNY"})
+	requirePaymentErrorCode(t, err, payment.ErrCodeRefundFailed)
+	require.Contains(t, err.Error(), "ACQ.SELLER_BALANCE_NOT_ENOUGH：卖家余额不足")
+}
+
+func TestQueryRefundCountsOnlyACompletedRefund(t *testing.T) {
+	done := alipayAnswering(t, "alipay_trade_fastpay_refund_query_response",
+		`{"code":"10000","msg":"Success","out_trade_no":"ORDER-1","out_request_no":"RF-1","trade_no":"2026100322001","refund_status":"REFUND_SUCCESS"}`)
+	got, err := done.QueryRefund(&payment.RefundQueryRequest{OrderNo: "ORDER-1", RefundNo: "RF-1"})
+	require.NoError(t, err)
+	require.Equal(t, payment.RefundStatusSuccess, got.Status)
+
+	none := alipayAnswering(t, "alipay_trade_fastpay_refund_query_response", `{"code":"10000","msg":"Success"}`)
+	_, err = none.QueryRefund(&payment.RefundQueryRequest{OrderNo: "ORDER-1", RefundNo: "RF-1"})
+	requirePaymentErrorCode(t, err, payment.ErrCodeOrderNotFound)
+
+	other := alipayAnswering(t, "alipay_trade_fastpay_refund_query_response",
+		`{"code":"10000","msg":"Success","out_trade_no":"ORDER-1","out_request_no":"RF-9","refund_status":"REFUND_SUCCESS"}`)
+	_, err = other.QueryRefund(&payment.RefundQueryRequest{OrderNo: "ORDER-1", RefundNo: "RF-1"})
+	requirePaymentErrorCode(t, err, payment.ErrCodeResponseInvalid)
+
+	busy := alipayAnswering(t, "alipay_trade_fastpay_refund_query_response", `{"code":"20000","msg":"Service Currently Unavailable","sub_code":"aop.ACQ.SYSTEM_ERROR","sub_msg":"系统繁忙"}`)
+	_, err = busy.QueryRefund(&payment.RefundQueryRequest{OrderNo: "ORDER-1", RefundNo: "RF-1"})
+	requirePaymentErrorCode(t, err, payment.ErrCodeRequestFailed)
+}
+
 func TestCloseReadsTheAnswerCode(t *testing.T) {
 	closed := alipayAnswering(t, "alipay_trade_close_response", `{"code":"10000","msg":"Success","out_trade_no":"ORDER-1"}`)
 	require.NoError(t, closed.CloseOrder("ORDER-1"))

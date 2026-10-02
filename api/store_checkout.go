@@ -218,3 +218,46 @@ func GetStoreOrder(c *gin.Context) {
 		return err
 	})
 }
+
+type askStoreRefundRequest struct {
+	Reason string `json:"reason"`
+}
+
+// storeRefundBlockWords tell the buyer why an order cannot be refunded from its page.
+var storeRefundBlockWords = map[services.RefundBlock]string{
+	services.RefundBlockDisabled:     "这家店没有开放退款申请，请联系卖家",
+	services.RefundBlockWindowPassed: "已经过了退款申请的时限，请联系卖家",
+	services.RefundBlockUnderWay:     "这一单已有退款申请在处理",
+	services.RefundBlockTooManyAsks:  "退款申请已被驳回三次，请联系卖家",
+	services.RefundBlockRefunded:     "这一单已经退款",
+}
+
+// AskStoreRefund records the buyer's refund ask from the order page. Nothing is refunded on the
+// spot: the seller decides (API contract RefundAsk).
+func AskStoreRefund(c *gin.Context) {
+	var req askStoreRefundRequest
+	if err := bindStrictJSON(c, &req); err != nil {
+		respondStoreError(c, termv1.Status_STATUS_FRAME_MALFORMED, "请写下退款理由")
+		return
+	}
+	keepOrderPrivate(c)
+	lookupOrder(c, func() error {
+		ask, err := serviceProvider().Refund().BuyerAsk(c.Param("purchaseId"), req.Reason, time.Now())
+		var blocked *services.RefundBlockedError
+		switch {
+		case err == nil:
+			c.JSON(http.StatusOK, gin.H{"display_code": ask.DisplayCode, "status": ask.Status})
+		case errors.Is(err, services.ErrRefundTextInvalid):
+			respondStoreError(c, termv1.Status_STATUS_FRAME_MALFORMED, "请写下退款理由，最多 200 字")
+		case errors.As(err, &blocked):
+			words := storeRefundBlockWords[blocked.Block]
+			if words == "" {
+				words = "这一单不能申请退款"
+			}
+			respondStoreError(c, termv1.Status_STATUS_ITEM_UNAVAILABLE, words)
+		default:
+			return err
+		}
+		return nil
+	})
+}

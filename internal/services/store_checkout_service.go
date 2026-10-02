@@ -113,6 +113,19 @@ type StoreOrderView struct {
 	Cards []StoreOrderCard `json:"cards,omitempty"`
 	// The store to go back to, the link the order belongs to; empty while that store is closed.
 	StoreID string `json:"store_id,omitempty"`
+	// Once the cards are out: the latest refund ask and whether the buyer may ask now.
+	Refund *StoreRefundView `json:"refund,omitempty"`
+}
+
+// StoreRefundView is the refund side of an order page: the latest ask as the buyer sees it, the
+// owner's answer as written, and whether a new ask may be made within the line's window.
+type StoreRefundView struct {
+	Status      string     `json:"status,omitempty"`
+	Reason      string     `json:"reason,omitempty"`
+	Verdict     string     `json:"verdict,omitempty"`
+	SubmittedAt *time.Time `json:"submitted_at,omitempty"`
+	CanAsk      bool       `json:"can_ask"`
+	WindowHours int        `json:"window_hours"`
 }
 
 // StoreOrderInput is what a buyer orders; Edition is an edition code, empty for the main line.
@@ -509,6 +522,24 @@ func (s *StoreCheckoutService) Order(purchaseID string, now time.Time) (*StoreOr
 		if view.Cards, err = s.orderCards(purchase, now); err != nil {
 			return nil, err
 		}
+	}
+	if purchase.Status == models.PurchaseStatusFulfilled || purchase.Status == models.PurchaseStatusRefunded {
+		if view.Refund, err = storeRefundView(s.db, purchase, now); err != nil {
+			return nil, err
+		}
+	}
+	return view, nil
+}
+
+func storeRefundView(db *gorm.DB, purchase *models.Purchase, now time.Time) (*StoreRefundView, error) {
+	state, err := NewRefundService(db).BuyerState(purchase, now)
+	if err != nil {
+		return nil, err
+	}
+	view := &StoreRefundView{CanAsk: state.CanAsk, WindowHours: state.WindowHours}
+	if latest := state.Latest; latest != nil {
+		submitted := latest.SubmittedAt
+		view.Status, view.Reason, view.Verdict, view.SubmittedAt = latest.Status, latest.Reason, latest.Verdict, &submitted
 	}
 	return view, nil
 }

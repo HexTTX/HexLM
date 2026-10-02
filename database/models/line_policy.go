@@ -47,7 +47,7 @@ func (SignupPolicy) TableName() string {
 // StorePolicy holds the storefront settings of one software line (at most one row per app).
 //
 // Whether buyers may ask for refunds still lives on apps (market_allow_refund); this row
-// carries how long after payment they may ask. Stored only for now.
+// carries how long after payment they may ask on the store order page.
 type StorePolicy struct {
 	AppID     string    `gorm:"primaryKey;size:36;column:app_id" json:"-"`
 	CreatedAt time.Time `gorm:"column:created_at" json:"-"`

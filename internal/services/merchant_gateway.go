@@ -12,13 +12,16 @@ import (
 )
 
 // merchantGateway is one merchant config's way to its channel: open an order, ask about it,
-// close it, check a callback that claims to come from the channel, and fetch a day's bill.
+// close it, check a callback that claims to come from the channel, fetch a day's bill, refund a
+// paid order in full and ask how that refund went.
 type merchantGateway interface {
 	Create(req *payment.CreatePaymentRequest) (*payment.CreatePaymentResponse, error)
 	Query(outTradeNo string) (*payment.QueryOrderResponse, error)
 	Close(outTradeNo string) error
 	VerifyNotification(body []byte, headers map[string]string) (*payment.PaymentNotification, error)
 	Bill(date string) ([]payment.BillRecord, error)
+	Refund(req *payment.RefundRequest) (*payment.RefundResponse, error)
+	QueryRefund(req *payment.RefundQueryRequest) (*payment.RefundResponse, error)
 }
 
 // openMerchantGateway builds the gateway of a config whose orders call back to notifyURL. Tests
@@ -95,6 +98,18 @@ func (g providerGateway) Bill(date string) ([]payment.BillRecord, error) {
 	return source.TradeBill(date)
 }
 
+func (g providerGateway) Refund(req *payment.RefundRequest) (*payment.RefundResponse, error) {
+	return g.provider.Refund(req)
+}
+
+func (g providerGateway) QueryRefund(req *payment.RefundQueryRequest) (*payment.RefundResponse, error) {
+	querier, ok := g.provider.(payment.RefundQuerier)
+	if !ok {
+		return nil, payment.NewPaymentError(payment.ErrCodeChannelNotSupport, g.provider.Code()+" cannot be asked about a refund")
+	}
+	return querier.QueryRefund(req)
+}
+
 // yungouGateway serves one wallet of a YunGouOS merchant number: scan-to-pay everywhere, and on a
 // phone browser WeChat's mobile page or the Alipay payment link, which opens the Alipay app.
 type yungouGateway struct {
@@ -150,4 +165,17 @@ func (g yungouGateway) VerifyNotification(body []byte, _ map[string]string) (*pa
 // line, so aggregator configs are not reconciled.
 func (g yungouGateway) Bill(string) ([]payment.BillRecord, error) {
 	return nil, payment.NewPaymentError(payment.ErrCodeChannelNotSupport, "YunGouOS bills are settlement statements, not trade lines")
+}
+
+func (g yungouGateway) Refund(req *payment.RefundRequest) (*payment.RefundResponse, error) {
+	return g.client.RefundOrder(g.wallet, req.OrderNo, req.AmountMinor, req.RefundNo, req.Reason)
+}
+
+// QueryRefund needs YunGouOS's own refund number; a refund whose submission never brought one back
+// cannot be asked about, which comes back as ErrCodeChannelNotSupport.
+func (g yungouGateway) QueryRefund(req *payment.RefundQueryRequest) (*payment.RefundResponse, error) {
+	if req.ChannelRefundNo == "" {
+		return nil, payment.NewPaymentError(payment.ErrCodeChannelNotSupport, "YunGouOS answers about a refund only by its own refund number")
+	}
+	return g.client.RefundResult(g.wallet, req.ChannelRefundNo)
 }

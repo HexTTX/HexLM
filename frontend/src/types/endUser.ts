@@ -201,11 +201,11 @@ export const ENFORCEMENT_TAG_LABELS: Record<string, string> = {
 
 /**
  * Whether the owner may lift the record from the enforcement list: a running risk enforcement or
- * the restriction a revoked rebind card left. A manual hold is lifted by thawing instead.
+ * the restriction a revoked or refunded rebind card left. A manual hold is lifted by thawing instead.
  */
 export function enforcementReleasable(record: Pick<EndUserEnforcement, 'action' | 'triggered_by_tag' | 'status'>): boolean {
     return record.status === 'active' && record.action !== 'hold'
-        && (record.triggered_by_tag === 'protocol_anomaly' || record.triggered_by_tag === 'card_revoke');
+        && ['protocol_anomaly', 'card_revoke', 'refund_reclaim'].includes(record.triggered_by_tag);
 }
 
 export const ENFORCEMENT_STATUS_LABELS: Record<string, string> = {

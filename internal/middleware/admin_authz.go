@@ -58,6 +58,8 @@ func AdminRoutePermission(method, path string) (string, bool) {
 		{"/api/v1/license/enterprises", models.PermissionEnterpriseView, models.PermissionEnterpriseUpdate},
 		{"/api/v1/market/prices", "pricing:view", "pricing:update"},
 		{"/api/v1/market/tier-features", "pricing:view", "pricing:update"},
+		// Refunds move money back to buyers: WriteRefund, apart from the ledger read.
+		{"/api/v1/market/refunds", "refund:view", "refund:write"},
 		// ReadLedger covers resolving a payment case too: the conclusion moves no money.
 		{"/api/v1/ledger", "ledger:read", "ledger:read"},
 		{"/api/v1/agents", models.PermissionAgentView, models.PermissionAgentUpdate},

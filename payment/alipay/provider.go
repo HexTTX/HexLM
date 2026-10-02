@@ -383,8 +383,12 @@ func (p *Provider) Refund(req *payment.RefundRequest) (*payment.RefundResponse, 
 
 	code := getString(refundResp, "code")
 	if code != "10000" {
-		msg := getString(refundResp, "msg")
-		return nil, payment.NewPaymentError(payment.ErrCodeRefundFailed, msg)
+		// A refusal names its cause in sub_code and sub_msg; msg alone only says it failed.
+		reason := strings.TrimSpace(getString(refundResp, "sub_code") + "：" + getString(refundResp, "sub_msg"))
+		if reason == "：" {
+			reason = code + " " + getString(refundResp, "msg")
+		}
+		return nil, payment.NewPaymentError(payment.ErrCodeRefundFailed, reason)
 	}
 	if responseOrderNo := getString(refundResp, "out_trade_no"); responseOrderNo == "" || responseOrderNo != req.OrderNo {
 		return nil, payment.NewPaymentError(payment.ErrCodeResponseInvalid, "refund response does not match requested order")
@@ -398,6 +402,37 @@ func (p *Provider) Refund(req *payment.RefundRequest) (*payment.RefundResponse, 
 		AmountMinor:   amountMinor,
 		Status:        payment.RefundStatusSuccess,
 	}, nil
+}
+
+// QueryRefund asks how one refund went by the order and our refund number. Alipay answers a
+// refund it made with REFUND_SUCCESS; an answer without that status means the refund did not
+// happen, which comes back as ErrCodeOrderNotFound.
+func (p *Provider) QueryRefund(req *payment.RefundQueryRequest) (*payment.RefundResponse, error) {
+	if req.OrderNo == "" || req.RefundNo == "" {
+		return nil, payment.NewPaymentError(payment.ErrCodeRequestFailed, "order and refund numbers are required to query an alipay refund")
+	}
+	bizContentJSON, err := toJSON(map[string]interface{}{"out_trade_no": req.OrderNo, "out_request_no": req.RefundNo})
+	if err != nil {
+		return nil, payment.NewPaymentError(payment.ErrCodeResponseInvalid, "failed to encode refund query payload", err)
+	}
+	resp, err := p.client.Execute(map[string]string{"method": "alipay.trade.fastpay.refund.query", "biz_content": bizContentJSON}, p.privateKey)
+	if err != nil {
+		return nil, err
+	}
+	queryResp, ok := resp.Data["alipay_trade_fastpay_refund_query_response"].(map[string]interface{})
+	if !ok {
+		return nil, payment.NewPaymentError(payment.ErrCodeResponseInvalid, "invalid refund query response")
+	}
+	if err := alipayRefusal(queryResp); err != nil {
+		return nil, err
+	}
+	if getString(queryResp, "refund_status") != "REFUND_SUCCESS" {
+		return nil, payment.NewPaymentError(payment.ErrCodeOrderNotFound, "alipay has no completed refund "+req.RefundNo)
+	}
+	if getString(queryResp, "out_trade_no") != req.OrderNo || getString(queryResp, "out_request_no") != req.RefundNo {
+		return nil, payment.NewPaymentError(payment.ErrCodeResponseInvalid, "refund query response does not match requested refund")
+	}
+	return &payment.RefundResponse{RefundNo: req.RefundNo, RefundTradeNo: getString(queryResp, "trade_no"), Currency: "CNY", Status: payment.RefundStatusSuccess}, nil
 }
 
 // CloseOrder 关闭订单
