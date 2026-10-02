@@ -129,6 +129,7 @@ const componentMap: Record<string, LazyComponent> = {
   '/cloud/telemetry': () => import('@/views/cloud/CloudTelemetry.vue'),
   '/market/products': () => import('@/views/market/PricingList.vue'),
   '/market/notice': () => import('@/views/market/StoreNotice.vue'),
+  '/market/refunds': () => import('@/views/market/RefundList.vue'),
   '/agent/list': () => import('@/views/agent/AgentList.vue'),
   '/agent/links': () => import('@/views/agent/StoreLinks.vue'),
   '/audit/pay-cases': () => import('@/views/audit/PayCases.vue'),

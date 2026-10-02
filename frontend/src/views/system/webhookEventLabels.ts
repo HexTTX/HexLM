@@ -25,6 +25,8 @@ const webhookEventTypeLabels: Record<string, string> = {
     "payment.merchant_config_changed": "收款配置变更",
     "payment.recon_failed": "对账没对完",
     "payment.recon_closed": "对账关单",
+    "refund.requested": "收到退款申请",
+    "refund.failed": "退款失败",
     "system.alert": "系统通用告警",
     "system.scheduler_panic": "定时任务异常",
     "system.slow_query": "慢查询",

@@ -186,6 +186,56 @@ describe('PayCases', () => {
     expect(document.querySelector('[data-testid="pay-case-resolve"]')).toBeNull()
   })
 
+  it('refunds a stuck order the way it came, confirmed with the order number', async () => {
+    const stuck: PayCase = { ...mismatch, pay_case_id: 'case-9', kind: 'FulfillStuck', purchase_status: 'Paid' }
+    respond([stuck])
+    const wrapper = await mountPage()
+    expect(wrapper.find('[data-testid="pay-case-refund"]').exists()).toBe(false)
+    await wrapper.get('[data-testid="pay-case-open"]').trigger('click')
+    await flushPromises()
+
+    expect(byTestId('pay-case-refund').textContent).toContain('原路退款')
+    byTestId<HTMLButtonElement>('pay-case-refund').click()
+    await flushPromises()
+    expect(byTestId<HTMLTextAreaElement>('pay-case-refund-reason').value).toBe('履约受阻，原路退款')
+    const actions = byTestId('pay-case-refund-confirm-actions').querySelectorAll<HTMLButtonElement>('button')
+    const confirm = actions[actions.length - 1]!
+    expect(confirm.disabled).toBe(true)
+    const code = byTestId<HTMLInputElement>('pay-case-refund-code')
+    code.value = 'K7M2Q9XA'
+    code.dispatchEvent(new Event('input'))
+    await flushPromises()
+    mockedPost.mockResolvedValue({ data: { status: 'Refunding' } })
+    confirm.click()
+    await flushPromises()
+
+    expect(mockedPost).toHaveBeenCalledWith('/market/refunds', { pay_case_id: 'case-9', reason: '履约受阻，原路退款', confirm: 'K7M2Q9XA' })
+    expect(toast.success).toHaveBeenCalledWith('已提交渠道，退成后自动结案')
+    expect(document.querySelector('[data-testid="pay-case-dialog"]')).toBeNull()
+  })
+
+  it('records a refund made at the merchant console', async () => {
+    respond([{ ...mismatch, pay_case_id: 'case-8', kind: 'RefundMissing', purchase_status: 'Fulfilled' }])
+    const wrapper = await mountPage()
+    await wrapper.get('[data-testid="pay-case-open"]').trigger('click')
+    await flushPromises()
+    expect(byTestId('pay-case-refund').textContent).toContain('补记已退')
+    byTestId<HTMLButtonElement>('pay-case-refund').click()
+    await flushPromises()
+    expect(document.querySelector('[data-testid="pay-case-refund-reason"]')).toBeNull()
+    const code = byTestId<HTMLInputElement>('pay-case-refund-code')
+    code.value = 'K7M2Q9XA'
+    code.dispatchEvent(new Event('input'))
+    await flushPromises()
+    mockedPost.mockResolvedValue({ data: { status: 'Refunded' } })
+    const actions = byTestId('pay-case-refund-confirm-actions').querySelectorAll<HTMLButtonElement>('button')
+    actions[actions.length - 1]!.click()
+    await flushPromises()
+
+    expect(mockedPost).toHaveBeenCalledWith('/market/refunds/recorded', { pay_case_id: 'case-8', confirm: 'K7M2Q9XA' })
+    expect(toast.success).toHaveBeenCalledWith('已补记退款，这条差异已结案')
+  })
+
   it('shows an error card when the cases cannot be read', async () => {
     mockedGet.mockImplementation(async (url: string) => {
       if (url === '/ledger/recon-runs') return { data: { items: progress } }

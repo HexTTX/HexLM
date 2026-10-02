@@ -1,15 +1,19 @@
 <script setup lang="ts">
 // PayCaseDialog: both sides of one payment case and, while it is open, the conclusion that
-// resolves it. Resolving writes the conclusion only; the purchase keeps its state.
+// resolves it. Resolving writes the conclusion only; the purchase keeps its state. Cases whose money
+// should go back also offer to refund it the way it came, or to record a refund already made at the
+// channel; either one resolves the case once it is done.
 import { computed, ref, watch } from 'vue';
-import { Lightbulb, Loader2, Scale } from 'lucide-vue-next';
+import { Lightbulb, Loader2, Scale, Undo2 } from 'lucide-vue-next';
+import ActionConfirmDialog from '@/components/ActionConfirmDialog.vue';
 import DialogHeaderRow from '@/components/DialogHeaderRow.vue';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogFooter } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
-import { dialogTextareaClass } from '@/lib/dialogFormStyles';
+import { dialogInputClass, dialogTextareaClass } from '@/lib/dialogFormStyles';
 import { cn } from '@/lib/utils';
 import { PAY_CHANNEL_LABELS, type PayChannel } from '@/types/merchantConfig';
 import {
@@ -26,10 +30,31 @@ const props = defineProps<{
 const emit = defineEmits<{
     'update:open': [open: boolean];
     resolve: [resolution: string];
+    // Refund the money the way it came, or record a refund made at the channel; both confirmed
+    // with the order number.
+    refund: [reason: string, confirm: string];
+    record: [confirm: string];
 }>();
 
+// Which refund step a case kind offers, and only while the order it names is known.
+const REFUND_STEP_BY_KIND: Partial<Record<PayCase['kind'], 'refund' | 'record'>> = {
+    FulfillStuck: 'refund',
+    ClosedButPaid: 'refund',
+    RefundMissing: 'record',
+};
+
 const resolution = ref('');
-watch(() => props.item?.pay_case_id, () => { resolution.value = ''; });
+const refundStep = ref<'refund' | 'record' | null>(null);
+const refundReason = ref('');
+const confirmCode = ref('');
+watch(() => props.item?.pay_case_id, () => {
+    resolution.value = '';
+    refundStep.value = null;
+});
+// A step finished or failed: its confirmation goes with it.
+watch(() => props.submitting, (now, before) => {
+    if (before && !now) refundStep.value = null;
+});
 
 const open = computed(() => props.item?.status === 'Open');
 const trimmed = computed(() => resolution.value.trim());
@@ -61,6 +86,27 @@ const localFacts = computed(() => {
         { key: 'paid', label: '到账', value: item.paid_at ? formatDateTime(item.paid_at) : '—' },
     ];
 });
+
+const offeredStep = computed(() => (open.value && props.item?.purchase_id ? REFUND_STEP_BY_KIND[props.item.kind] ?? null : null));
+const refundReasonTrimmed = computed(() => refundReason.value.trim());
+const refundBlocked = computed(() => {
+    if (!props.item || confirmCode.value.trim() !== props.item.display_code) return true;
+    return refundStep.value === 'refund' && (refundReasonTrimmed.value === '' || [...refundReasonTrimmed.value].length > PAY_CASE_RESOLUTION_MAX);
+});
+
+function askRefundStep() {
+    const step = offeredStep.value;
+    if (!step || props.submitting) return;
+    refundReason.value = step === 'refund' ? `${PAY_CASE_KIND_LABELS[props.item!.kind]}，原路退款` : '';
+    confirmCode.value = '';
+    refundStep.value = step;
+}
+
+function confirmRefundStep() {
+    if (refundBlocked.value || props.submitting) return;
+    if (refundStep.value === 'refund') emit('refund', refundReasonTrimmed.value, confirmCode.value.trim());
+    else if (refundStep.value === 'record') emit('record', confirmCode.value.trim());
+}
 
 const factLabelClass = 'shrink-0 text-xs text-muted-foreground';
 const factValueClass = 'min-w-0 truncate text-right text-xs text-foreground';
@@ -156,6 +202,9 @@ function submit() {
             </div>
             <DialogFooter>
                 <template v-if="open">
+                    <Button v-if="offeredStep" data-testid="pay-case-refund" variant="outline" class="sm:mr-auto sm:h-8 sm:px-3 sm:py-0" :disabled="submitting" @click="askRefundStep">
+                        <Undo2 class="w-4 h-4 mr-1.5" />{{ offeredStep === 'refund' ? '原路退款' : '补记已退' }}
+                    </Button>
                     <Button variant="outline" class="sm:h-8 sm:px-3 sm:py-0" :disabled="submitting" @click="emit('update:open', false)">取消</Button>
                     <Button data-testid="pay-case-resolve" class="sm:h-8 sm:px-3 sm:py-0" :disabled="!canResolve" @click="submit">
                         <Loader2 v-if="submitting" class="w-4 h-4 mr-2 animate-spin" />
@@ -166,4 +215,48 @@ function submit() {
             </DialogFooter>
         </DialogContent>
     </Dialog>
+
+    <ActionConfirmDialog
+        v-if="item && refundStep"
+        :open="true"
+        :title="refundStep === 'refund' ? '原路退款' : '补记已退'"
+        :description="`订单 ${item.display_code}${item.local_amount_minor !== null ? ` · ${formatFen(item.local_amount_minor)}` : ''}`"
+        :notice="refundStep === 'refund'
+            ? '提交渠道原路退回这笔钱，到退款审批里跟进；退成后这条差异自动结案。'
+            : '只在钱已经从渠道商户后台退回时用：这一单转已退款并收回已发的权益，这条差异自动结案。'"
+        :notice-short="refundStep === 'refund' ? '提交渠道原路退回，退成后自动结案。' : '钱已在渠道退回时用：转已退款并收回权益。'"
+        :confirm-text="refundStep === 'refund' ? '原路退款' : '补记已退'"
+        :icon="Undo2"
+        :is-processing="submitting"
+        :confirm-disabled="refundBlocked"
+        data-test-id="pay-case-refund-confirm"
+        @update:open="value => { if (!value && !submitting) refundStep = null; }"
+        @confirm="confirmRefundStep"
+    >
+        <template #body>
+            <div class="space-y-3">
+                <div v-if="refundStep === 'refund'" class="space-y-1.5">
+                    <Label for="pay-case-refund-reason" class="block text-xs font-bold opacity-70">退款理由</Label>
+                    <Textarea
+                        id="pay-case-refund-reason"
+                        v-model="refundReason"
+                        data-testid="pay-case-refund-reason"
+                        rows="2"
+                        :class="cn(dialogTextareaClass, 'min-h-[56px] resize-none text-sm')"
+                    />
+                </div>
+                <div class="space-y-1.5">
+                    <Label for="pay-case-refund-code" class="block text-xs font-bold opacity-70">输入订单号确认</Label>
+                    <p class="select-all break-all font-mono text-xs text-muted-foreground">{{ item.display_code }}</p>
+                    <Input
+                        id="pay-case-refund-code"
+                        v-model="confirmCode"
+                        data-testid="pay-case-refund-code"
+                        autocomplete="off"
+                        :class="['h-9 w-full min-w-0 rounded-md font-mono', dialogInputClass]"
+                    />
+                </div>
+            </div>
+        </template>
+    </ActionConfirmDialog>
 </template>

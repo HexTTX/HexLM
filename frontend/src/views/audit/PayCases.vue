@@ -32,7 +32,7 @@ import ReconProgressCard from './components/ReconProgressCard.vue';
 const HELP_PAGES = [
     '【对账差异】\n• 收款出了要人核对的异常，都记在这里\n• 回调、主动查单、每天对账与发放权益都会记\n• 同一笔、同一种异常只记一条，复跑不会重复\n• 每记一条，都会经告警渠道通知你',
     '【六种差异】\n• 本地缺单：渠道收了钱，本地没有这一单\n• 平台缺单：本地已收款，渠道查无此单\n• 已关已付：单已关闭，渠道又收到了钱\n• 金额不符：两边金额对不上\n• 退款缺记：渠道已退款，本地没记\n• 履约受阻：钱到了，权益多次发不出去',
-    '【结案】\n• 核对后写下结论再结案，结了不能重开\n• 结案只记结论，不改这一单的状态\n• 补权益走后台开单，退钱走退款或商户后台',
+    '【结案】\n• 核对后写下结论再结案，结了不能重开\n• 结案只记结论，不改这一单的状态\n• 履约受阻、已关已付可直接原路退款，退成自动结案\n• 退款缺记可补记已退：订单转已退款并收回权益',
     '【对账进度】\n• 每天上午 10 点后拉前一天的账单，逐笔比对\n• 没拉到的次日再拉，最多回看 7 天\n• 云购聚合只有结算单，不对账，漏单靠回调与查单',
 ];
 
@@ -158,6 +158,39 @@ async function resolve(resolution: string) {
     }
 }
 
+// Refunding from a case goes through the refund page's steps; the case resolves itself once the
+// money is back, so a refund still in flight leaves it open.
+async function refundStep(request: () => Promise<{ data: { status: string } }>, done: (status: string) => string) {
+    submitting.value = true;
+    try {
+        const response = await request();
+        const status = response.data.status;
+        if (status === 'Failed') toast.warning('渠道没有退成，到退款审批里看渠道的答复');
+        else toast.success(done(status));
+        selected.value = null;
+        void loadCases(true);
+    } catch (err: unknown) {
+        toast.error(getErrorMessage(err, '操作失败，请稍后重试'));
+    } finally {
+        submitting.value = false;
+    }
+}
+
+function refund(reason: string, confirm: string) {
+    const target = selected.value;
+    if (!target) return;
+    void refundStep(
+        () => api.post('/market/refunds', { pay_case_id: target.pay_case_id, reason, confirm }),
+        status => (status === 'Refunded' ? '已原路退款，这条差异已结案' : '已提交渠道，退成后自动结案'),
+    );
+}
+
+function record(confirm: string) {
+    const target = selected.value;
+    if (!target) return;
+    void refundStep(() => api.post('/market/refunds/recorded', { pay_case_id: target.pay_case_id, confirm }), () => '已补记退款，这条差异已结案');
+}
+
 onMounted(() => {
     void loadCases();
     void loadProgress();
@@ -264,7 +297,7 @@ onMounted(() => {
         </div>
     </div>
 
-    <PayCaseDialog :item="selected" :submitting="submitting" @update:open="open => { if (!open) selected = null; }" @resolve="resolve" />
+    <PayCaseDialog :item="selected" :submitting="submitting" @update:open="open => { if (!open) selected = null; }" @resolve="resolve" @refund="refund" @record="record" />
 
     <UserHelpDialog
         v-if="helpIndex !== null"

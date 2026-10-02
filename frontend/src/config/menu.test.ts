@@ -54,7 +54,8 @@ describe('admin menu config', () => {
       ['商品定价', '/market/products'],
       ['商城公告', '/market/notice'],
       ['优惠活动', '/market/promotions'],
-      ['交易订单', '/market/orders']
+      ['交易订单', '/market/orders'],
+      ['退款审批', '/market/refunds']
     ])
     // Payment configs live only in 系统设置, not under the store.
     expect(menuItems.flatMap(item => item.children ?? []).some(child => child.path.startsWith('/market/payment'))).toBe(false)

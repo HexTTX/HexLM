@@ -66,6 +66,16 @@ func GetRefundOrders(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"items": items})
 }
 
+// GetRefund reads one of the owner's refund asks.
+func GetRefund(c *gin.Context) {
+	userID, _ := getUserID(c)
+	view, err := serviceProvider().Refund().View(userID, c.Param("id"))
+	if !respondRefundError(c, userID, "读取", err) {
+		return
+	}
+	c.JSON(http.StatusOK, view)
+}
+
 // StartRefund refunds an order on the owner's own initiative, or the order behind a payment case.
 func StartRefund(c *gin.Context) {
 	userID, _ := getUserID(c)

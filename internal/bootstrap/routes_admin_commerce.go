@@ -31,6 +31,7 @@ func registerAdminCommerceRoutes(adminAPI *gin.RouterGroup) {
 	{
 		refunds.GET("", api.GetRefunds)
 		refunds.GET("/orders", api.GetRefundOrders)
+		refunds.GET("/:id", api.GetRefund)
 		refunds.POST("", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.StartRefund)
 		refunds.POST("/recorded", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.RecordRefund)
 		refunds.POST("/:id/approve", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.ApproveRefund)

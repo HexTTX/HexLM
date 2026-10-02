@@ -84,19 +84,19 @@ export const PURCHASE_STATUS_LABELS: Record<string, string> = {
 export const PAY_CASE_HINTS: Record<PayCaseKind, string> = {
     LocalMissing: '渠道收了钱，本地没有这一单。到商户后台核对这笔钱，要补发走后台开单，要退在商户后台原路退。',
     RemoteMissing: '本地记着已收款，渠道却查无此单。到商户后台核对这笔钱是否真的到账，没到账的要收回已发的权益。',
-    ClosedButPaid: '这一单已关闭，渠道又收到了钱。核对后要么补发走后台开单，要么在商户后台原路退。',
+    ClosedButPaid: '这一单已关闭，渠道又收到了钱。核对后要么补发走后台开单，要么点"原路退款"。',
     AmountMismatch: '两边金额对不上，这一单停着不发。到商户后台核对这笔钱，补发走后台开单，退钱走退款。',
-    RefundMissing: '渠道已经退了款，本地这一单还没记成已退款。核对是谁退的，权益要不要收回。',
-    FulfillStuck: '钱到了，权益多次发不出去。查明原因后重新发放，发不了的原路退。',
+    RefundMissing: '渠道已经退了款，本地这一单还没记成已退款。核对是谁退的，确认后点"补记已退"收回权益。',
+    FulfillStuck: '钱到了，权益多次发不出去。查明原因后重新发放，发不了的点"原路退款"。',
 };
 
 // Phone wording of the hints, short enough for one line at 390px.
 export const PAY_CASE_HINTS_SHORT: Record<PayCaseKind, string> = {
     LocalMissing: '渠道收了钱、本地没这一单，核对后补发或原路退',
     RemoteMissing: '本地已收款、渠道查无此单，核对钱是否到账',
-    ClosedButPaid: '单已关又收到钱，核对后补发或原路退',
+    ClosedButPaid: '单已关又收到钱，核对后补发或原路退款',
     AmountMismatch: '两边金额对不上，核对后补发或退钱',
-    RefundMissing: '渠道已退款、本地没记，核对后收回权益',
+    RefundMissing: '渠道已退款、本地没记，核对后补记已退',
     FulfillStuck: '权益发不出去，查明后重发或原路退',
 };
 export const PAY_CASE_STATUS_FILTERS = [
