@@ -72,7 +72,7 @@ func GetAgentEndUser(c *gin.Context) {
 	if !ok {
 		return
 	}
-	writeEndUserProfile(c, appID, endUserID)
+	writeEndUserProfile(c, appID, endUserID, false)
 }
 
 // GetAgentEndUserRedemptions lists only the cards from the agent's own batches that the identity

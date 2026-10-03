@@ -100,6 +100,9 @@ type EndUserProfile struct {
 	Hold              *models.EnforcementRecord `json:"hold"`
 	// ActiveEditionName names the edition the identity holds, so the page never shows a raw ID.
 	ActiveEditionName *string `json:"active_edition_name"`
+	// RenewWindow is the renewal window the identity is in, on the owner's page only: an agent is
+	// not told which other agent brought someone.
+	RenewWindow *RenewWindow `json:"renew_window,omitempty"`
 }
 
 // EndUserRedemption is one card the identity redeemed, with the batch it came from and what it

@@ -122,6 +122,12 @@ func (s *InAppService) Buy(input InAppBuyInput, now time.Time) (*InAppOrder, err
 	if err := s.checkFits(&purchase, now); err != nil {
 		return nil, err
 	}
+	// The order is recorded for the agent of the window the identity is in, once and for good.
+	agentID, err := InAppAgentFor(s.db, app.AppID, endUserID, now)
+	if err != nil {
+		return nil, err
+	}
+	purchase.SoldByAgentID = agentID
 	PreparePurchase(&purchase, now)
 	if err := s.db.Create(&purchase).Error; err != nil {
 		return nil, err

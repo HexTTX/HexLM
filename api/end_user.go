@@ -252,14 +252,22 @@ func GetEndUser(c *gin.Context) {
 	if !ok {
 		return
 	}
-	writeEndUserProfile(c, appID, endUserID)
+	writeEndUserProfile(c, appID, endUserID, true)
 }
 
-func writeEndUserProfile(c *gin.Context, appID, endUserID string) {
-	profile, err := serviceProvider().EndUserAdmin().WithContext(c.Request.Context()).Profile(appID, endUserID, time.Now())
+// writeEndUserProfile answers the first tab; the owner's also carries the renewal window.
+func writeEndUserProfile(c *gin.Context, appID, endUserID string, withWindow bool) {
+	admin, now := serviceProvider().EndUserAdmin().WithContext(c.Request.Context()), time.Now()
+	profile, err := admin.Profile(appID, endUserID, now)
 	if err != nil {
 		writeEndUserLoadError(c, err)
 		return
+	}
+	if withWindow {
+		if profile.RenewWindow, err = admin.RenewWindowOf(appID, endUserID, now); err != nil {
+			writeEndUserLoadError(c, err)
+			return
+		}
 	}
 	c.JSON(http.StatusOK, profile)
 }

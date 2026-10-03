@@ -125,11 +125,14 @@ type OrderView struct {
 	// BuyerAgent names the wholesaler of a wholesale order; Quantity is its packs.
 	BuyerAgentID   string `json:"buyer_agent_id"`
 	BuyerAgentName string `json:"buyer_agent_name"`
-	Quantity       int64  `json:"quantity"`
-	CreatedByName  string `json:"created_by_name"`
-	Note           string `json:"note"`
-	CardTotal      int64  `json:"card_total"`
-	CardRedeemed   int64  `json:"card_redeemed"`
+	// SoldByAgent names the agent a store or in-app order is recorded for.
+	SoldByAgentID   string `json:"sold_by_agent_id"`
+	SoldByAgentName string `json:"sold_by_agent_name"`
+	Quantity        int64  `json:"quantity"`
+	CreatedByName   string `json:"created_by_name"`
+	Note            string `json:"note"`
+	CardTotal       int64  `json:"card_total"`
+	CardRedeemed    int64  `json:"card_redeemed"`
 	// The latest refund ask on the order, empty when there is none.
 	RefundAskID  string `json:"refund_ask_id"`
 	RefundStatus string `json:"refund_status"`
@@ -545,6 +548,9 @@ func (s *OrderService) views(purchases []models.Purchase, now time.Time) ([]Orde
 		if purchase.BuyerAgentID != nil {
 			agentIDs = append(agentIDs, *purchase.BuyerAgentID)
 		}
+		if purchase.SoldByAgentID != nil {
+			agentIDs = append(agentIDs, *purchase.SoldByAgentID)
+		}
 		if purchase.CreatedBy != "" {
 			userIDs = append(userIDs, purchase.CreatedBy)
 		}
@@ -581,7 +587,7 @@ func (s *OrderService) views(purchases []models.Purchase, now time.Time) ([]Orde
 			users[user.UserID] = cmp.Or(strings.TrimSpace(user.DisplayName), user.Username)
 		}
 	}
-	// A deleted wholesaler is still named on the orders he bought.
+	// A deleted agent is still named on the orders he bought or was credited with.
 	agents := map[string]string{}
 	if len(agentIDs) > 0 {
 		var foundAgents []models.Agent
@@ -645,6 +651,9 @@ func (s *OrderService) views(purchases []models.Purchase, now time.Time) ([]Orde
 		}
 		if purchase.BuyerAgentID != nil {
 			view.BuyerAgentID, view.BuyerAgentName = *purchase.BuyerAgentID, agents[*purchase.BuyerAgentID]
+		}
+		if purchase.SoldByAgentID != nil {
+			view.SoldByAgentID, view.SoldByAgentName = *purchase.SoldByAgentID, agents[*purchase.SoldByAgentID]
 		}
 		view.Quantity = purchase.Quantity
 		if ask, ok := latestAsks[purchase.PurchaseID]; ok {
