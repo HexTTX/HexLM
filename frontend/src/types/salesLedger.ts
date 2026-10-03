@@ -2,10 +2,13 @@ import { PAY_CHANNEL_LABELS, PAY_WALLET_LABELS, type PayChannel, type PayWallet 
 import type { OrderSource } from '@/types/order';
 import { formatFen } from '@/types/pricing';
 
-export type LedgerKind = 'receipt' | 'refund';
+export type LedgerKind = 'receipt' | 'refund' | 'commission';
 export type LedgerKindFilter = 'all' | LedgerKind;
 
-/** One sum of money in the sales ledger (`GET /ledger/sales`); a refund has a negative amount. */
+/**
+ * One sum of money in the sales ledger (`GET /ledger/sales`); a refund and a commission payout have
+ * a negative amount. A payout row has no order: it names the agent paid and the transfer.
+ */
 export interface LedgerEntry {
     kind: LedgerKind;
     at: string;
@@ -27,6 +30,10 @@ export interface LedgerEntry {
     ask_id: string;
     out_refund_no: string;
     refund_reason: string;
+    agent_id: string;
+    agent_name: string;
+    payout_ref: string;
+    payout_count: number;
 }
 
 export interface LedgerSummary {
@@ -34,6 +41,8 @@ export interface LedgerSummary {
     receipt_minor: number;
     refund_count: number;
     refund_minor: number; // Positive
+    commission_count: number;
+    commission_minor: number; // Positive
     net_minor: number;
 }
 
@@ -62,11 +71,16 @@ export const LEDGER_KIND_FILTERS: ReadonlyArray<{ value: LedgerKindFilter; label
     { value: 'all', label: '全部' },
     { value: 'receipt', label: '收款' },
     { value: 'refund', label: '退款' },
+    { value: 'commission', label: '佣金' },
 ];
+
+// An agent's own ledger has no payouts.
+export const AGENT_LEDGER_KIND_FILTERS = LEDGER_KIND_FILTERS.filter(option => option.value !== 'commission');
 
 export const LEDGER_KIND_LABELS: Record<LedgerKind, string> = {
     receipt: '收款',
     refund: '退款',
+    commission: '佣金',
 };
 
 // signedFen shows a ledger amount with its direction: +¥29.90 in, −¥29.90 out.
@@ -83,9 +97,10 @@ export function ledgerChannelWords(entry: Pick<LedgerEntry, 'offline' | 'wallet'
 }
 
 // The number a row is matched by at the channel or the bank: the transaction for a receipt, the
-// refund number for a refund.
-export function ledgerReference(entry: Pick<LedgerEntry, 'kind' | 'offline' | 'platform_txn_id' | 'out_refund_no'>): string {
+// refund number for a refund, the transfer for a payout.
+export function ledgerReference(entry: Pick<LedgerEntry, 'kind' | 'offline' | 'platform_txn_id' | 'out_refund_no' | 'payout_ref'>): string {
     if (entry.kind === 'receipt') return entry.platform_txn_id;
+    if (entry.kind === 'commission') return entry.payout_ref;
     if (entry.offline) return '线下已退';
     return entry.out_refund_no;
 }

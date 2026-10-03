@@ -10,12 +10,6 @@ const PHONE = { width: 390, height: 844 }
 
 const ADMIN_PAUSED = [
   { path: '/market/promotions', title: '优惠活动正在重做', phone: '优惠券与促销等新商城做好后再接上。' },
-  { path: '/agent/ledger', title: '代理流水正在重做', phone: '改为佣金结算，随游商分销一起上线。' },
-]
-
-const AGENT_PAUSED = [
-  { path: '/agent-portal/sales', title: '销售流水正在重做', phone: '随游商分销一起上线。' },
-  { path: '/agent-portal/balance', title: '资金明细已停用', phone: '余额供货已停用，批发改为线下付款。' },
 ]
 
 async function mockApi(page: Page, requested: string[] = []) {
@@ -29,11 +23,6 @@ async function mockApi(page: Page, requested: string[] = []) {
     }
     await route.fulfill({ json: responses[path] ?? {} })
   })
-}
-
-async function mockAgentSession(page: Page) {
-  await page.route('**/auth/refresh', route => route.fulfill({ json: { access_token: 'e2e-agent-token', expires_in: 3600 } }))
-  await page.route('**/auth/me', route => route.fulfill({ json: { id: 'e2e-agent', username: 'E2E Agent', role: 'agent', granted_cfg: [] } }))
 }
 
 async function expectPausedCard(page: Page, title: string, description: string) {
@@ -78,18 +67,5 @@ test('phones keep every admin paused title and reason on one line and drop the e
     await expect(page.locator('#page-header-actions').locator('..')).toBeHidden()
     const viewport = await page.evaluate(() => ({ clientWidth: document.documentElement.clientWidth, scrollWidth: document.documentElement.scrollWidth }))
     expect(viewport.scrollWidth, paused.path).toBe(viewport.clientWidth)
-  }
-})
-
-test('phones keep every agent portal paused title and reason on one line', async ({ page }) => {
-  await mockAgentSession(page)
-  await mockApi(page)
-  await page.setViewportSize(PHONE)
-
-  for (const paused of AGENT_PAUSED) {
-    await page.goto(paused.path)
-    const card = await expectPausedCard(page, paused.title, paused.phone)
-    await expectNoWrappedText(card)
-    await expect(page.locator('[data-app-filter-row]')).toHaveCount(0)
   }
 })

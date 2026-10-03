@@ -237,11 +237,7 @@ describe('router', () => {
 
   it('pauses the retired commerce pages in both portals and leaves live pages alone', async () => {
     const { default: router, getAdminRouteLoader } = await import('./index')
-    const paused = [
-      '/market/promotions',
-      '/agent/ledger',
-      '/agent-portal/sales', '/agent-portal/balance',
-    ]
+    const paused = ['/market/promotions']
 
     for (const path of paused) {
       expect(router.resolve(path).meta.paused, path).toBe(true)
@@ -257,6 +253,12 @@ describe('router', () => {
     expect(router.resolve('/agent-portal/wholesale-prices').meta.title).toBe('批发价目')
     expect(router.resolve('/agent-portal/products').matched.slice(-1)[0]?.redirect).toBe('/agent-portal/wholesale-prices')
     expect(router.resolve('/agent-portal/supply').matched.slice(-1)[0]?.redirect).toBe('/agent-portal/wholesale')
+    // Commissions are back: the owner's settlement page and the agent's ledger and commissions.
+    expect(router.resolve('/agent/ledger').meta.paused).toBe(false)
+    expect(router.resolve('/agent/ledger').meta.title).toBe('佣金结算')
+    expect(router.resolve('/agent-portal/sales').meta.paused).toBe(false)
+    expect(router.resolve('/agent-portal/commissions').meta.title).toBe('我的佣金')
+    expect(router.resolve('/agent-portal/balance').matched.slice(-1)[0]?.redirect).toBe('/agent-portal/commissions')
     // The price list is back: 商品定价 opens the new page, not the paused card.
     expect(router.resolve('/market/products').meta.paused).toBe(false)
     expect(router.resolve('/market/products').meta.title).toBe('商品定价')

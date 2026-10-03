@@ -46,6 +46,7 @@ const receipt: LedgerEntry = {
   kind: 'receipt', at: '2026-10-03T15:29:44+08:00', amount_minor: 1990, currency: 'CNY', purchase_id: 'pu-direct', order_code: 'ZxCtQmGm',
   app_id: 'app-1', app_name: '绘图工坊', source: 'direct', item_words: '月卡 · 30 天', pay_channel: '', wallet: '', merchant_name: '', offline: true,
   out_trade_no: '', platform_txn_id: 'BANK-001', ask_id: '', out_refund_no: '', refund_reason: '',
+  agent_id: '', agent_name: '', payout_ref: '', payout_count: 0,
 }
 const refund: LedgerEntry = {
   ...receipt, kind: 'refund', at: '2026-10-03T15:31:00+08:00', amount_minor: -1990, ask_id: 'ra1', refund_reason: '客户退订，钱已转回',
@@ -55,7 +56,11 @@ const shop: LedgerEntry = {
   item_words: '专业版 · 月卡 · 30 天', pay_channel: 'Aggregator', wallet: 'WeChat', merchant_name: '主商户', offline: false, out_trade_no: 'ptAbc',
   platform_txn_id: '42000tme8jf7b',
 }
-const summary = { receipt_count: 2, receipt_minor: 4980, refund_count: 1, refund_minor: 1990, net_minor: 2990 }
+const payout: LedgerEntry = {
+  ...receipt, kind: 'commission', at: '2026-10-03T16:00:00+08:00', amount_minor: -150, purchase_id: '', order_code: '', app_id: '', app_name: '',
+  item_words: '', platform_txn_id: '', offline: false, agent_id: 'ag-1', agent_name: '星河数码', payout_ref: 'BANK-P-1', payout_count: 2,
+}
+const summary = { receipt_count: 2, receipt_minor: 4980, refund_count: 1, refund_minor: 1990, commission_count: 1, commission_minor: 150, net_minor: 2840 }
 const order: Order = {
   purchase_id: 'pu-shop', order_code: 'tme8jf7b', app_id: 'app-1', app_name: '绘图工坊', source: 'shop', item_type: 'TIME', item_code: 'Mont',
   item_words: '专业版 · 月卡 · 30 天', amount_minor: 2990, currency: 'CNY', status: 'Fulfilled', overdue: false,
@@ -136,7 +141,8 @@ describe('SalesLedger', () => {
     expect(wrapper.get('[data-testid="ledger-next-month"]').attributes('disabled')).toBeDefined()
     expect(wrapper.get('[data-testid="ledger-summary-receipts"]').text()).toBe('¥49.80')
     expect(wrapper.get('[data-testid="ledger-summary-refunds"]').text()).toBe('¥19.90')
-    expect(wrapper.get('[data-testid="ledger-summary-net"]').text()).toBe('¥29.90')
+    expect(wrapper.get('[data-testid="ledger-summary-commissions"]').text()).toBe('¥1.50')
+    expect(wrapper.get('[data-testid="ledger-summary-net"]').text()).toBe('¥28.40')
     expect(wrapper.get('[data-testid="ledger-summary"]').text()).toContain('收款 · 2 笔')
 
     const rows = wrapper.findAll('[data-testid="ledger-row"]')
@@ -237,6 +243,24 @@ describe('SalesLedger', () => {
     await flushPromises()
     expect(toast.error).toHaveBeenCalledWith('超过一万行，请缩小范围')
     click.mockRestore()
+  })
+
+  it('shows a commission payout as money out and leads to its record on the commission page', async () => {
+    respond([payout, refund])
+    const wrapper = await mountPage()
+
+    const row = wrapper.findAll('[data-testid="ledger-row"]')[0]!
+    expect(row.attributes('data-kind')).toBe('commission')
+    expect(row.get('[data-testid="ledger-kind"]').text()).toBe('佣金')
+    expect(row.get('[data-testid="ledger-item"]').text()).toBe('打给 星河数码')
+    expect(row.get('[data-testid="ledger-amount"]').text()).toBe('−¥1.50')
+    expect(row.get('[data-testid="ledger-reference"]').text()).toBe('BANK-P-1')
+    expect(row.get('[data-testid="ledger-payout-count"]').text()).toBe('2 笔')
+    expect(row.find('[data-testid="ledger-app"]').exists()).toBe(false)
+
+    await row.get('[data-testid="ledger-open"]').trigger('click')
+    expect(routerMocks.push).toHaveBeenCalledWith({ path: '/agent/ledger', query: { tab: 'payouts', q: 'BANK-P-1' } })
+    expect(mockedGet).not.toHaveBeenCalledWith(expect.stringContaining('/market/orders/'))
   })
 
   it('opens the order of a row read-only, with its card batch on its own line', async () => {

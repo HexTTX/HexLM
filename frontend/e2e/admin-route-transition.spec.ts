@@ -462,7 +462,7 @@ test('keeps restored desktop list routes free of horizontal overflow', async ({ 
   const listRoutes = [
     { path: '/agent/list', contentSelector: '#agent-search' },
     { path: '/agent/wholesale', contentSelector: '#wholesale-search' },
-    { path: '/agent/ledger', contentSelector: '[data-testid="paused-page"]' },
+    { path: '/agent/ledger', contentSelector: '[data-testid="commissions-page"]' },
     { path: '/license/cards', contentSelector: '[data-testid="card-batch-page"]' },
     { path: '/license/monitor', contentSelector: '[data-testid="session-monitor-page"]' },
     { path: '/cloud/config', contentSelector: '[data-testid="cloud-config-page"]' },

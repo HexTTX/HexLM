@@ -61,11 +61,13 @@ const userStore = useUserStore();
 const appStore = useAppStore();
 const { isCompactDesktopViewport } = useAdminViewport();
 
-// 需要显示应用筛选器的模块
+// The pages that read one line show the line selector; a paused page reads none.
 const needsAppFilter = computed(() => {
+  if (route.meta?.paused === true) return false;
   return route.path.startsWith('/agent-portal/users') ||
          route.path.startsWith('/agent-portal/cards') ||
-         route.path.startsWith('/agent-portal/wholesale');
+         route.path.startsWith('/agent-portal/wholesale') ||
+         route.path.startsWith('/agent-portal/sales');
 });
 
 // The wholesale price list is for wholesalers; every agent keeps his wholesale orders.

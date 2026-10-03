@@ -1,7 +1,8 @@
 <script setup lang="ts">
 // SalesLedger: every sum of money across the owner's lines (FD 三十), a receipt on the day it
-// arrived and a refund on the day it went back, with the totals of the days shown. It ignores the
-// line switcher, filters by line itself, and moves no money: a row opens its order read-only.
+// arrived, a refund on the day it went back and a commission payout on the day it was marked, with
+// the totals of the days shown. It ignores the line switcher, filters by line itself, and moves no
+// money: a row opens its order read-only, a payout its record on the commission page.
 import { computed, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { useDebounceFn, useMediaQuery } from '@vueuse/core';
@@ -37,13 +38,15 @@ import LedgerRangeDialog from './components/LedgerRangeDialog.vue';
 import LedgerRowItem from './components/LedgerRowItem.vue';
 
 const HELP_PAGES = [
-    '【销售流水】\n• 一笔钱一行：收款记正数，退款记负数\n• 收款按钱到账那一刻落到哪天，退款按钱退回那一刻\n• 跨软件线列出，零金额的发卡单不进流水\n• 已关闭却被渠道收了钱的单，在对账差异里处理',
-    '【合计与筛选】\n• 默认本月，可以按月往前翻，也可以自定起止日期，最长 366 天\n• 顶上的合计跟着期间、软件线、入口与收款渠道走，不跟类型和搜索走\n• 选一套收款配置，合计就是这个商户号这一期该有的数，拿去跟商户后台的账单对',
+    '【销售流水】\n• 一笔钱一行：收款记正数，退款与佣金打款记负数\n• 收款按钱到账那一刻落到哪天，退款按钱退回那一刻，佣金按标已打款那一刻\n• 跨软件线列出，零金额的发卡单不进流水\n• 已关闭却被渠道收了钱的单，在对账差异里处理',
+    '【合计与筛选】\n• 默认本月，可以按月往前翻，也可以自定起止日期，最长 366 天\n• 顶上的合计跟着期间、软件线、入口与收款渠道走，不跟类型和搜索走\n• 佣金打款不分线，选了软件线、入口或收款渠道就不列\n• 选一套收款配置，合计就是这个商户号这一期该有的数，拿去跟商户后台的账单对',
     '【导出】\n• 导出当前期间与筛选下的全部行，CSV 文件，表格软件可直接打开\n• 一次最多一万行，超了先缩小范围\n• 每次导出都记进操作日志',
 ];
 
 const ALL = 'all';
-const EMPTY_SUMMARY: LedgerSummary = { receipt_count: 0, receipt_minor: 0, refund_count: 0, refund_minor: 0, net_minor: 0 };
+const EMPTY_SUMMARY: LedgerSummary = {
+    receipt_count: 0, receipt_minor: 0, refund_count: 0, refund_minor: 0, commission_count: 0, commission_minor: 0, net_minor: 0,
+};
 
 const toast = useToast();
 const appStore = useAppStore();
@@ -194,6 +197,10 @@ function clearFilters() {
 }
 
 async function openEntry(entry: LedgerEntry) {
+    if (entry.kind === 'commission') {
+        void router.push({ path: '/agent/ledger', query: { tab: 'payouts', q: entry.payout_ref } });
+        return;
+    }
     try {
         const response = await api.get<Order>(`/market/orders/${encodeURIComponent(entry.purchase_id)}`);
         selected.value = response.data;
@@ -394,7 +401,7 @@ onMounted(() => {
                             <div data-testid="ledger-list" class="divide-y">
                                 <LedgerRowItem
                                     v-for="item in items"
-                                    :key="`${item.kind}-${item.ask_id || item.purchase_id}`"
+                                    :key="`${item.kind}-${item.ask_id || item.purchase_id || `${item.payout_ref}-${item.at}`}`"
                                     :item="item"
                                     @open="openEntry"
                                 />

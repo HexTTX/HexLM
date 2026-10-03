@@ -361,14 +361,29 @@ describe('AgentLayout', () => {
   })
 
   it('drops the app selector and the control row on a paused page', async () => {
+    // A page that would read a line, paused: the selector goes with it.
     routerMocks.route.path = '/agent-portal/sales'
     routerMocks.route.meta = { title: '销售流水', paused: true }
     const wrapper = await mountAgentLayout()
 
     expect(wrapper.find('[data-app-filter-row]').exists()).toBe(false)
     expect(wrapper.get('#page-header-actions').element.parentElement?.classList).toContain('hidden')
-    expect(wrapper.text()).toContain('销售流水')
-    expect(wrapper.text()).toContain('资金明细')
+  })
+
+  it('keeps the line selector on the sales ledger and leaves it off the commissions, which span lines', async () => {
+    routerMocks.route.path = '/agent-portal/sales'
+    routerMocks.route.meta = { title: '销售流水' }
+    const sales = await mountAgentLayout()
+    expect(sales.find('[data-app-filter-row]').exists()).toBe(true)
+    expect(sales.text()).toContain('我的佣金')
+    expect(sales.text()).not.toContain('资金明细')
+    sales.unmount()
+
+    routerMocks.route.path = '/agent-portal/commissions'
+    routerMocks.route.meta = { title: '我的佣金' }
+    const commissions = await mountAgentLayout()
+    expect(commissions.find('[data-app-filter-row]').exists()).toBe(false)
+    expect(commissions.find('[data-page-tabs-list]').exists()).toBe(true)
   })
 
   it('shows the wholesale price list to wholesalers only, and wholesale orders to every agent', async () => {

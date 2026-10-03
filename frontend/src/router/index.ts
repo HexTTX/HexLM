@@ -87,9 +87,6 @@ interface PausedPageCopy {
 // paused card instead of the old page, whose endpoints no longer exist.
 const PAUSED_PAGES: Record<string, PausedPageCopy> = {
   '/market/promotions': { title: '优惠活动正在重做', description: '优惠券与促销等新商城做好后再接上。' },
-  '/agent/ledger': { title: '代理流水正在重做', description: '改为佣金结算，随游商分销一起上线。' },
-  '/agent-portal/sales': { title: '销售流水正在重做', description: '随游商分销一起上线。' },
-  '/agent-portal/balance': { title: '资金明细已停用', description: '余额供货已停用，批发改为线下付款。' },
 };
 
 function pausedPageLoader(copy: PausedPageCopy): LazyComponent {
@@ -124,6 +121,7 @@ const componentMap: Record<string, LazyComponent> = {
   '/agent/list': () => import('@/views/agent/AgentList.vue'),
   '/agent/links': () => import('@/views/agent/StoreLinks.vue'),
   '/agent/wholesale': () => import('@/views/agent/AgentWholesale.vue'),
+  '/agent/ledger': () => import('@/views/agent/AgentCommissions.vue'),
   '/audit/sales': () => import('@/views/audit/SalesLedger.vue'),
   '/audit/pay-cases': () => import('@/views/audit/PayCases.vue'),
   '/audit/script-errors': () => import('@/views/audit/ScriptErrorLog.vue'),
@@ -150,6 +148,8 @@ const agentComponentMap: Record<string, LazyComponent> = {
   '/agent-portal/cards': () => import('@/views/license/CardBatchList.vue'),
   '/agent-portal/wholesale': () => import('@/views/agent/AgentPortalWholesale.vue'),
   '/agent-portal/wholesale-prices': () => import('@/views/agent/AgentPortalWholesalePrices.vue'),
+  '/agent-portal/sales': () => import('@/views/agent/AgentPortalSales.vue'),
+  '/agent-portal/commissions': () => import('@/views/agent/AgentPortalCommissions.vue'),
   '/agent-portal/status': () => import('@/views/system/SystemStatus.vue'),
 };
 
@@ -183,6 +183,8 @@ const agentRootRoute: RouteRecordRaw = {
     // The product catalog and supply orders became the wholesale price list and orders.
     { path: 'products', redirect: '/agent-portal/wholesale-prices' },
     { path: 'supply', redirect: '/agent-portal/wholesale' },
+    // The balance went with supply orders; what an agent is owed is his commissions now.
+    { path: 'balance', redirect: '/agent-portal/commissions' },
   ]
 };
 

@@ -66,7 +66,7 @@ describe('admin menu config', () => {
       ['游商管理', '/agent/list'],
       ['专属链接', '/agent/links'],
       ['批发进卡', '/agent/wholesale'],
-      ['代理流水', '/agent/ledger']
+      ['佣金结算', '/agent/ledger']
     ])
 
     expect(menuItems.find(item => item.path === '/system')?.children?.map(item => [item.title, item.path])).toEqual([

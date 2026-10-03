@@ -46,7 +46,8 @@ describe('agent menu config', () => {
     expect(allTitles).toContain('批发订单')
     expect(allTitles).toContain('批发价目')
     expect(allTitles).toContain('销售流水')
-    expect(allTitles).toContain('资金明细')
+    expect(allTitles).toContain('我的佣金')
+    expect(allTitles).not.toContain('资金明细')
     expect(allTitles).not.toContain('云端服务')
     expect(allTitles).not.toContain('收款渠道')
     expect(allTitles).not.toContain('渠道分销')
@@ -66,7 +67,7 @@ describe('agent menu config', () => {
 
     expect(agentMenuItems.find(item => item.path === '/agent-portal/sales')?.children?.map(item => [item.title, item.path])).toEqual([
       ['销售流水', '/agent-portal/sales'],
-      ['资金明细', '/agent-portal/balance']
+      ['我的佣金', '/agent-portal/commissions']
     ])
   })
 

@@ -42,7 +42,7 @@ describe('layout navigation state', () => {
     const audit = menuItems.find(item => item.path === '/audit');
 
     expect(agent?.path).toBe('/agent');
-    expect(agent?.children?.map(item => item.title)).toEqual(['游商管理', '专属链接', '批发进卡', '代理流水']);
+    expect(agent?.children?.map(item => item.title)).toEqual(['游商管理', '专属链接', '批发进卡', '佣金结算']);
     expect(audit?.children?.some(item => item.title === '资金明细')).toBe(false);
   });
 
@@ -78,7 +78,7 @@ describe('layout navigation state', () => {
     });
   });
 
-  it('shows no app selector on the paused commerce pages, which read no application', () => {
+  it('shows no app selector on the pages that read no single application', () => {
     [
       '/market/promotions',
       '/agent/wholesale',

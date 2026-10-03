@@ -66,7 +66,7 @@ export const agentMenuItems: MenuItem[] = [
     path: '/agent-portal/sales',
     children: [
       { title: '销售流水', path: '/agent-portal/sales', icon: History },
-      { title: '资金明细', path: '/agent-portal/balance', icon: Wallet }
+      { title: '我的佣金', path: '/agent-portal/commissions', icon: Wallet, preserveQueryState: true }
     ]
   },
   {

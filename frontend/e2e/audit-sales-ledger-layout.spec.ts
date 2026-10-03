@@ -14,8 +14,12 @@ const receipt = {
   kind: 'receipt', at: '2026-10-03T15:29:44+08:00', amount_minor: 1990, currency: 'CNY', purchase_id: 'pu-direct', order_code: 'ZxCtQmGm',
   app_id: 'Hex-5c25-e685', app_name: '绘图工坊', source: 'direct', item_words: '月卡 · 30 天', pay_channel: '', wallet: '', merchant_name: '',
   offline: true, out_trade_no: '', platform_txn_id: 'BANK-2026-10-03-001', ask_id: '', out_refund_no: '', refund_reason: '',
+  agent_id: '', agent_name: '', payout_ref: '', payout_count: 0,
 }
 const entries = [
+  { ...receipt, kind: 'commission', at: '2026-10-03T16:00:00+08:00', amount_minor: -150, purchase_id: '', order_code: '', app_id: '', app_name: '',
+    source: '', item_words: '', platform_txn_id: '', offline: false, agent_id: 'ag-1', agent_name: '星河数码科技有限公司',
+    payout_ref: 'BANK-2026-10-03-PAY-0001', payout_count: 12 },
   { ...receipt, kind: 'refund', at: '2026-10-03T15:31:00+08:00', amount_minor: -1990, ask_id: 'ra1', refund_reason: '客户退订，钱已在线下转回原账户' },
   receipt,
   { ...receipt, at: '2026-10-03T04:07:00+08:00', amount_minor: 2990, purchase_id: 'pu-shop', order_code: 'tme8jf7b', source: 'shop',
@@ -25,7 +29,7 @@ const entries = [
     item_words: '专业版 · 月卡 · 30 天', pay_channel: 'Aggregator', wallet: 'WeChat', offline: false, out_trade_no: 'ptmnSjRyX62384AcGu',
     platform_txn_id: '4200002931202610031234567890', ask_id: 'ra2', out_refund_no: 'rfnS6gmDpqAn5ZdoZL', refund_reason: '买错版本了' },
 ]
-const summary = { receipt_count: 2, receipt_minor: 4980, refund_count: 2, refund_minor: 4980, net_minor: 0 }
+const summary = { receipt_count: 2, receipt_minor: 4980, refund_count: 2, refund_minor: 4980, commission_count: 1, commission_minor: 150, net_minor: -150 }
 const order = {
   purchase_id: 'pu-shop', order_code: 'tme8jf7b', app_id: 'Hex-5c25-e685', app_name: '绘图工坊', source: 'shop', item_type: 'TIME', item_code: 'Mont',
   item_words: '专业版 · 月卡 · 30 天', amount_minor: 2990, currency: 'CNY', status: 'Refunded', overdue: false,
@@ -98,7 +102,13 @@ test('desktop keeps one toolbar row with the kind tabs, and the period card and 
   ], 36)
   await expectEdgesLineUp(page)
   await expect(page.getByTestId('ledger-period-words')).toHaveText('2026 年 10 月')
-  await expect(page.getByTestId('ledger-amount')).toHaveText(['−¥19.90', '+¥19.90', '+¥29.90', '−¥29.90'])
+  await expect(page.getByTestId('ledger-amount')).toHaveText(['−¥1.50', '−¥19.90', '+¥19.90', '+¥29.90', '−¥29.90'])
+  await expect(page.getByTestId('ledger-kind-commission')).toHaveText('佣金')
+  await expect(page.getByTestId('ledger-item').first()).toHaveText('打给 星河数码科技有限公司')
+  // The four totals share one row on the right of the period card.
+  const cells = await boxesOf(page.getByTestId('ledger-summary').locator(':scope > div'))
+  expect(cells).toHaveLength(4)
+  cells.forEach(cell => near(cell.top, cells[0]!.top))
 })
 
 test('a laptop swaps the kind tabs for a select and keeps one row', async ({ page }) => {
@@ -130,6 +140,13 @@ test('phones pair the four filters, keep the export beside the search and break 
   near(kind.left, search.left)
   near(line.right, exportButton.right)
   await expectEdgesLineUp(page)
+  // Four totals pair up in two rows of equal cells.
+  const cells = await boxesOf(page.getByTestId('ledger-summary').locator(':scope > div'))
+  near(cells[0]!.top, cells[1]!.top)
+  near(cells[2]!.top, cells[3]!.top)
+  expect(cells[2]!.top).toBeGreaterThan(cells[0]!.bottom)
+  near(cells[0]!.left, cells[2]!.left)
+  near(cells[0]!.width, cells[1]!.width)
   await expectNoWrappedText(page.getByTestId('ledger-page'))
   for (const row of await boxesOf(page.getByTestId('ledger-row'))) expect(row.height).toBeLessThanOrEqual(64)
 })
@@ -147,7 +164,7 @@ test('the range dialog follows the form dialog rules, and a row opens its order 
   await expect(page.getByTestId('ledger-period-words')).toHaveText('10-01 至 10-15')
   await expect(page.getByTestId('ledger-back-to-months')).toBeVisible()
 
-  await page.getByTestId('ledger-open').nth(2).click()
+  await page.getByTestId('ledger-open').nth(3).click()
   dialog = page.getByRole('dialog')
   await waitForDialogSettled(dialog)
   await expect(dialog.getByTestId('order-dialog-refund')).toContainText('已退')

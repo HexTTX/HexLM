@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // LedgerPeriodCard: the days the sales ledger covers and what they add up to. It pages a month at
-// a time up to the current one, or shows a chosen range with the way back to months.
+// a time up to the current one, or shows a chosen range with the way back to months. The owner's
+// totals count commission payouts too; an agent's own ledger has none, and no chosen ranges.
 import { computed } from 'vue';
 import { CalendarRange, ChevronLeft, ChevronRight, Undo2 } from 'lucide-vue-next';
 import { Button, TooltipButton } from '@/components/ui/button';
@@ -8,13 +9,16 @@ import { Card, CardContent } from '@/components/ui/card';
 import { formatFen } from '@/types/pricing';
 import { isWholeMonth, monthWords, rangeWords, type LedgerSummary } from '@/types/salesLedger';
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
     from: string;
     to: string;
     // The first day of the current month, as the server counts it; empty until it said.
     thisMonth: string;
     summary: LedgerSummary;
-}>();
+    agentView?: boolean;
+}>(), {
+    agentView: false,
+});
 
 const emit = defineEmits<{
     shift: [months: number];
@@ -40,7 +44,7 @@ const net = computed(() => (props.summary.net_minor < 0 ? `−${formatFen(-props
                     <TooltipButton data-testid="ledger-next-month" label="下一月" variant="ghost" size="icon" class="h-8 w-8" :disabled="atThisMonth" @click="emit('shift', 1)">
                         <ChevronRight class="h-4 w-4" />
                     </TooltipButton>
-                    <Button data-testid="ledger-custom-range" variant="outline" size="sm" class="ml-1 h-8 px-2.5 text-xs" @click="emit('custom')">
+                    <Button v-if="!agentView" data-testid="ledger-custom-range" variant="outline" size="sm" class="ml-1 h-8 px-2.5 text-xs" @click="emit('custom')">
                         <CalendarRange class="mr-1.5 h-3.5 w-3.5" /> 自定日期
                     </Button>
                 </template>
@@ -52,7 +56,7 @@ const net = computed(() => (props.summary.net_minor < 0 ? `−${formatFen(-props
                     </Button>
                 </template>
             </div>
-            <dl data-testid="ledger-summary" class="grid grid-cols-3 gap-2 sm:flex sm:gap-6">
+            <dl data-testid="ledger-summary" :class="['grid gap-2 sm:flex sm:gap-6', agentView ? 'grid-cols-3' : 'grid-cols-2']">
                 <div class="min-w-0 space-y-0.5 sm:text-right">
                     <dt class="truncate text-[11px] text-muted-foreground">收款 · {{ summary.receipt_count }} 笔</dt>
                     <dd data-testid="ledger-summary-receipts" class="truncate font-mono text-sm font-semibold text-foreground">{{ formatFen(summary.receipt_minor) }}</dd>
@@ -60,6 +64,10 @@ const net = computed(() => (props.summary.net_minor < 0 ? `−${formatFen(-props
                 <div class="min-w-0 space-y-0.5 sm:text-right">
                     <dt class="truncate text-[11px] text-muted-foreground">退款 · {{ summary.refund_count }} 笔</dt>
                     <dd data-testid="ledger-summary-refunds" class="truncate font-mono text-sm font-semibold text-foreground">{{ formatFen(summary.refund_minor) }}</dd>
+                </div>
+                <div v-if="!agentView" class="min-w-0 space-y-0.5 sm:text-right">
+                    <dt class="truncate text-[11px] text-muted-foreground">佣金 · {{ summary.commission_count }} 笔</dt>
+                    <dd data-testid="ledger-summary-commissions" class="truncate font-mono text-sm font-semibold text-foreground">{{ formatFen(summary.commission_minor) }}</dd>
                 </div>
                 <div class="min-w-0 space-y-0.5 sm:text-right">
                     <dt class="truncate text-[11px] text-muted-foreground">净额</dt>
