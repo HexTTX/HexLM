@@ -141,10 +141,11 @@ func TestAgentTermsFollowTheKind(t *testing.T) {
 	require.Nil(t, view.WholesaleMinQty)
 	require.Equal(t, models.AgentRateLadder{{RateBps: 500}}, view.RateLadder, "the ladder stays")
 
-	zero := int64(0)
-	bad := AgentTermsInput{WholesaleDiscountBps: &zero}
-	broken := &models.Agent{AgentID: "broken", UserID: "owner-1", Name: "b", Username: "b", Kind: models.AgentKindWholesaler}
-	require.ErrorIs(t, service.CreateAgent(broken, bad, time.Now()), ErrAgentWholesaleTermsInvalid)
+	for _, discount := range []int64{0, 99, 10001} {
+		bad := AgentTermsInput{WholesaleDiscountBps: &discount}
+		broken := &models.Agent{AgentID: "broken", UserID: "owner-1", Name: "b", Username: "b", Kind: models.AgentKindWholesaler}
+		require.ErrorIs(t, service.CreateAgent(broken, bad, time.Now()), ErrAgentWholesaleTermsInvalid, "a wholesaler pays 1% to 100%")
+	}
 	odd := &models.Agent{AgentID: "odd", UserID: "owner-1", Name: "o", Username: "o", Kind: "Reseller"}
 	require.ErrorIs(t, service.CreateAgent(odd, AgentTermsInput{}, time.Now()), ErrAgentKindInvalid)
 	var count int64

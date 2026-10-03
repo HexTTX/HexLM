@@ -125,7 +125,7 @@ export const menuItems: MenuItem[] = [
     icon: Users,
     path: '/agent',
     children: [
-      { title: '代理管理', path: '/agent/list', icon: UserPlus },
+      { title: '游商管理', path: '/agent/list', icon: UserPlus },
       { title: '专属链接', path: '/agent/links', icon: Share2 },
       { title: '供货管理', path: '/agent/supply', icon: Truck },
       { title: '提卡审计', path: '/agent/audit', icon: FileSearch },

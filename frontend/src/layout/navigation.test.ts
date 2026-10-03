@@ -42,7 +42,7 @@ describe('layout navigation state', () => {
     const audit = menuItems.find(item => item.path === '/audit');
 
     expect(agent?.path).toBe('/agent');
-    expect(agent?.children?.map(item => item.title)).toEqual(['代理管理', '专属链接', '供货管理', '提卡审计', '代理流水']);
+    expect(agent?.children?.map(item => item.title)).toEqual(['游商管理', '专属链接', '供货管理', '提卡审计', '代理流水']);
     expect(audit?.children?.some(item => item.title === '资金明细')).toBe(false);
   });
 

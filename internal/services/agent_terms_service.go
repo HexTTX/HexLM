@@ -18,6 +18,8 @@ const (
 	agentRateBpsMax = 10000
 	// agentLadderAmountMax caps a threshold or keep line at one hundred million yuan.
 	agentLadderAmountMax = 10_000_000_000
+	// agentWholesaleDiscountMinBps is the least share of the list price a wholesaler pays, 1%.
+	agentWholesaleDiscountMinBps = 100
 	// agentWholesaleMinQtyMax caps a wholesale minimum order.
 	agentWholesaleMinQtyMax = 100000
 	agentRenewWindowDaysMax = 365
@@ -147,7 +149,7 @@ func normalizeAgentTerms(kind string, input AgentTermsInput) (AgentTermsInput, e
 		return out, nil
 	}
 	if discount := input.WholesaleDiscountBps; discount != nil {
-		if *discount < 1 || *discount > agentRateBpsMax {
+		if *discount < agentWholesaleDiscountMinBps || *discount > agentRateBpsMax {
 			return AgentTermsInput{}, ErrAgentWholesaleTermsInvalid
 		}
 		value := *discount

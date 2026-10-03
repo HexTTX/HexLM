@@ -63,7 +63,7 @@ describe('admin menu config', () => {
     expect(menuItems.flatMap(item => item.children ?? []).some(child => child.path.startsWith('/market/payment'))).toBe(false)
 
     expect(menuItems.find(item => item.path === '/agent')?.children?.map(item => [item.title, item.path])).toEqual([
-      ['代理管理', '/agent/list'],
+      ['游商管理', '/agent/list'],
       ['专属链接', '/agent/links'],
       ['供货管理', '/agent/supply'],
       ['提卡审计', '/agent/audit'],
