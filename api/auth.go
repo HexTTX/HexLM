@@ -251,6 +251,8 @@ func Login(c *gin.Context) {
 	// 游商门户按委托权限显示可代做的操作
 	if loginResult.IsAgent && loginResult.AgentInfo != nil {
 		user["granted_cfg"] = agentGrantedCfgView(loginResult.AgentInfo)
+		// The agent menu shows the wholesale price list to wholesalers only.
+		user["agent_kind"] = loginResult.AgentInfo.Kind
 	}
 	c.JSON(http.StatusOK, gin.H{
 		"access_token": accessToken,
@@ -301,6 +303,7 @@ func GetProfile(c *gin.Context) {
 			"phone":       agent.Phone,
 			"status":      agent.Status,
 			"granted_cfg": agentGrantedCfgView(agent),
+			"agent_kind":  agent.Kind,
 			"created_at":  agent.CreatedAt,
 			"updated_at":  agent.UpdatedAt,
 		})

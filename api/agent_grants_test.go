@@ -99,6 +99,7 @@ func TestAgentProfileAndLoginCarryGrants(t *testing.T) {
 		return decodeJSONBody(t, w)
 	}
 	require.Equal(t, []any{models.AgentGrantUserPwdReset}, profile("agent-profile-grants", "agent_profile_grants")["granted_cfg"])
+	require.Equal(t, models.AgentKindPromoter, profile("agent-profile-grants", "agent_profile_grants")["agent_kind"])
 	require.Equal(t, []any{}, profile("agent-profile-no-grants", "agent_profile_no_grants")["granted_cfg"], "a NULL column reads as no grants")
 
 	stored := models.Agent{GrantedCfg: models.StringArray{models.AgentGrantDogSwap}}
@@ -124,5 +125,8 @@ func TestAgentLoginCarriesGrantsAndAdminLoginDoesNot(t *testing.T) {
 	agent := login("agent_login_grants", "Agent123x")
 	require.Equal(t, models.UserRoleAgent, agent["role"])
 	require.Equal(t, []any{models.AgentGrantDogSwap}, agent["granted_cfg"])
-	require.NotContains(t, login("admin", "Admin123"), "granted_cfg")
+	require.Equal(t, models.AgentKindPromoter, agent["agent_kind"], "the agent menu shows wholesale prices to wholesalers only")
+	admin := login("admin", "Admin123")
+	require.NotContains(t, admin, "granted_cfg")
+	require.NotContains(t, admin, "agent_kind")
 }

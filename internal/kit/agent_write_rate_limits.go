@@ -33,6 +33,8 @@ var agentWriteRateLimits = map[string]AgentWriteRateLimit{
 	"agent.user.set_account":     {Interval: 5 * time.Second, Burst: 5},
 	"agent.user.swap_dog":        {Interval: 5 * time.Second, Burst: 5},
 	"agent.user.unbind_oauth":    {Interval: 5 * time.Second, Burst: 5},
+	// Each fetch of wholesale card numbers is recorded.
+	"agent.wholesale.fetch_codes": {Interval: 5 * time.Second, Burst: 10},
 }
 
 // AgentWriteRateLimitFor returns the shared policy for an agent write action.

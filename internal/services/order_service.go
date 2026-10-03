@@ -120,12 +120,16 @@ type OrderView struct {
 	PlatformTxnID string     `json:"platform_txn_id"`
 	// Buyer is the identity of an in-app order or of a personal console order; a store order is
 	// anonymous even after its cards are redeemed.
-	Buyer         *IdentitySummary `json:"buyer"`
-	Advertiser    string           `json:"advertiser"`
-	CreatedByName string           `json:"created_by_name"`
-	Note          string           `json:"note"`
-	CardTotal     int64            `json:"card_total"`
-	CardRedeemed  int64            `json:"card_redeemed"`
+	Buyer      *IdentitySummary `json:"buyer"`
+	Advertiser string           `json:"advertiser"`
+	// BuyerAgent names the wholesaler of a wholesale order; Quantity is its packs.
+	BuyerAgentID   string `json:"buyer_agent_id"`
+	BuyerAgentName string `json:"buyer_agent_name"`
+	Quantity       int64  `json:"quantity"`
+	CreatedByName  string `json:"created_by_name"`
+	Note           string `json:"note"`
+	CardTotal      int64  `json:"card_total"`
+	CardRedeemed   int64  `json:"card_redeemed"`
 	// The latest refund ask on the order, empty when there is none.
 	RefundAskID  string `json:"refund_ask_id"`
 	RefundStatus string `json:"refund_status"`
@@ -365,8 +369,7 @@ func (s *OrderService) MarkPaid(ownerID, purchaseID, offlineRef, confirm string,
 		if err != nil {
 			return err
 		}
-		// Wholesale orders are paid the same way once they mint their cards.
-		if purchase.Channel != models.PurchaseChannelDirect {
+		if !slices.Contains(consoleChannels, purchase.Channel) {
 			return ErrOrderNotConsole
 		}
 		if err := confirmed(purchase, confirm); err != nil {
@@ -403,8 +406,12 @@ func (s *OrderService) MarkPaid(ownerID, purchaseID, offlineRef, confirm string,
 	return err
 }
 
-// handOutConsoleOrderInTx gives out what a paid console order sold.
+// handOutConsoleOrderInTx gives out what a paid console order sold; a wholesale order mints its
+// cards for the wholesaler.
 func handOutConsoleOrderInTx(tx *gorm.DB, purchase *models.Purchase, now time.Time) error {
+	if purchase.Channel == models.PurchaseChannelWholesale {
+		return mintWholesaleInTx(tx, purchase, now)
+	}
 	if purchase.ItemType == models.ItemTypeBizAd {
 		return nil
 	}
@@ -525,7 +532,7 @@ func (s *OrderService) views(purchases []models.Purchase, now time.Time) ([]Orde
 	if len(purchases) == 0 {
 		return views, nil
 	}
-	purchaseIDs, appIDs, merchantIDs, buyerIDs, userIDs := []string{}, []string{}, []string{}, []string{}, []string{}
+	purchaseIDs, appIDs, merchantIDs, buyerIDs, userIDs, agentIDs := []string{}, []string{}, []string{}, []string{}, []string{}, []string{}
 	for i := range purchases {
 		purchase := &purchases[i]
 		purchaseIDs, appIDs = append(purchaseIDs, purchase.PurchaseID), append(appIDs, purchase.AppID)
@@ -534,6 +541,9 @@ func (s *OrderService) views(purchases []models.Purchase, now time.Time) ([]Orde
 		}
 		if purchase.EndUserID != nil {
 			buyerIDs = append(buyerIDs, *purchase.EndUserID)
+		}
+		if purchase.BuyerAgentID != nil {
+			agentIDs = append(agentIDs, *purchase.BuyerAgentID)
 		}
 		if purchase.CreatedBy != "" {
 			userIDs = append(userIDs, purchase.CreatedBy)
@@ -569,6 +579,17 @@ func (s *OrderService) views(purchases []models.Purchase, now time.Time) ([]Orde
 		}
 		for _, user := range foundUsers {
 			users[user.UserID] = cmp.Or(strings.TrimSpace(user.DisplayName), user.Username)
+		}
+	}
+	// A deleted wholesaler is still named on the orders he bought.
+	agents := map[string]string{}
+	if len(agentIDs) > 0 {
+		var foundAgents []models.Agent
+		if err := s.db.Unscoped().Select("agent_id", "name").Where("agent_id IN ?", agentIDs).Find(&foundAgents).Error; err != nil {
+			return nil, err
+		}
+		for _, agent := range foundAgents {
+			agents[agent.AgentID] = agent.Name
 		}
 	}
 	var cardRows []cardBatchCountRow
@@ -622,6 +643,10 @@ func (s *OrderService) views(purchases []models.Purchase, now time.Time) ([]Orde
 		if purchase.EndUserID != nil && purchase.Channel != models.PurchaseChannelStore {
 			view.Buyer = buyers[*purchase.EndUserID]
 		}
+		if purchase.BuyerAgentID != nil {
+			view.BuyerAgentID, view.BuyerAgentName = *purchase.BuyerAgentID, agents[*purchase.BuyerAgentID]
+		}
+		view.Quantity = purchase.Quantity
 		if ask, ok := latestAsks[purchase.PurchaseID]; ok {
 			view.RefundAskID, view.RefundStatus = ask.AskID, ask.Status
 		}

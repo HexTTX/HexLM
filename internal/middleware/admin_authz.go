@@ -68,6 +68,11 @@ func AdminRoutePermission(method, path string) (string, bool) {
 		{"/api/v1/market/orders", "ledger:read", "pricing:update"},
 		// ReadLedger covers resolving a payment case too: the conclusion moves no money.
 		{"/api/v1/ledger", "ledger:read", "ledger:read"},
+		// Wholesale orders read with the ledger and are opened as pricing work, like console orders;
+		// the buyers and items an order can take are read as prices.
+		{"/api/v1/agents/wholesale/buyers", "pricing:view", "pricing:update"},
+		{"/api/v1/agents/wholesale/items", "pricing:view", "pricing:update"},
+		{"/api/v1/agents/wholesale", "ledger:read", "pricing:update"},
 		// The agent program is pricing work; the agents themselves are account work.
 		{"/api/v1/agents/program", models.PermissionAgentView, "pricing:update"},
 		{"/api/v1/agents", models.PermissionAgentView, models.PermissionAgentUpdate},

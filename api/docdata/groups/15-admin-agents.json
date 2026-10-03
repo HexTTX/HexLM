@@ -259,6 +259,1083 @@
     },
     {
       "auth": true,
+      "desc": "跨线列会长名下的批发单，按开单时间倒序",
+      "method": "GET",
+      "name": "获取批发单列表",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer <token>",
+          "help": "获取批发单列表接口中的请求字段：管理员登录令牌，格式 Bearer <token>。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "按状态过滤，支持 created/fulfilled/closed",
+          "help": "获取批发单列表接口中的请求字段：按状态过滤，支持 created/fulfilled/closed。",
+          "location": "query",
+          "name": "status",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "desc": "按软件线过滤",
+          "help": "获取批发单列表接口中的请求字段：按软件线过滤。",
+          "location": "query",
+          "name": "line",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "desc": "按订单号、线下流水号或游商名包含匹配",
+          "help": "获取批发单列表接口中的请求字段：按订单号、线下流水号或游商名包含匹配。",
+          "location": "query",
+          "name": "q",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "constraint": {
+            "minimum": 1
+          },
+          "desc": "页码，默认 1",
+          "help": "获取批发单列表接口中的请求字段：页码，默认 1。",
+          "location": "query",
+          "name": "page",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "constraint": {
+            "minimum": 1,
+            "maximum": 100
+          },
+          "desc": "每页数量，默认 15，最大 100",
+          "help": "获取批发单列表接口中的请求字段：每页数量，默认 15，最大 100。",
+          "location": "query",
+          "name": "page_size",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        }
+      ],
+      "path": "/api/v1/agents/wholesale",
+      "request_payload_mode": "plain",
+      "response": "{\"items\":[{\"purchase_id\":\"pu_001\",\"order_code\":\"ZxCtQmGm\",\"app_id\":\"app_001\",\"app_name\":\"图层工作室\",\"source\":\"wholesale\",\"item_type\":\"TIME\",\"item_code\":\"Mont\",\"item_words\":\"月卡 · 30 天\",\"amount_minor\":47840,\"currency\":\"CNY\",\"status\":\"Fulfilled\",\"overdue\":false,\"purchased_at\":\"2026-10-04T09:00:00Z\",\"paid_at\":\"2026-10-04T10:00:00Z\",\"fulfilled_at\":\"2026-10-04T10:00:00Z\",\"pay_channel\":\"\",\"wallet\":\"\",\"out_trade_no\":\"\",\"platform_txn_id\":\"BANK-2026-10-04-001\",\"advertiser\":\"\",\"buyer_agent_id\":\"agent_001\",\"buyer_agent_name\":\"星河数码\",\"quantity\":20,\"created_by_name\":\"会长\",\"note\":\"首批\",\"card_total\":20,\"card_redeemed\":3,\"refund_ask_id\":\"\",\"refund_status\":\"\",\"packs\":20,\"pack_cards\":1,\"cards\":20,\"counts\":{\"total\":20,\"unused\":17,\"redeemed\":3,\"expired\":0,\"revoked\":0},\"expires_at\":\"2027-01-02T10:00:00Z\"}],\"total\":1}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "批发单列表",
+          "fields": [
+            {
+              "desc": "广告主",
+              "help": "获取批发单列表接口中的广告主，批发单为空。",
+              "name": "advertiser",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "金额（分）",
+              "help": "获取批发单列表接口中的金额：一份的批发单价乘份数，开单时落定，单位分。",
+              "name": "amount_minor",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "软件线 ID",
+              "help": "获取批发单列表接口中的软件线 ID。",
+              "name": "app_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "软件线名称",
+              "help": "获取批发单列表接口中的软件线名称。",
+              "name": "app_name",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "买家游商 ID",
+              "help": "获取批发单列表接口中的买家游商 ID。",
+              "name": "buyer_agent_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "买家游商名称",
+              "help": "获取批发单列表接口中的买家游商名称，游商删掉了也照样写。",
+              "name": "buyer_agent_name",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "已兑张数",
+              "help": "获取批发单列表接口中的已兑张数。",
+              "name": "card_redeemed",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "已铸张数",
+              "help": "获取批发单列表接口中的已铸张数，登记收款前为 0。",
+              "name": "card_total",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "张数",
+              "help": "获取批发单列表接口中的张数：份数乘每份张数，登记收款时铸这么多张。",
+              "name": "cards",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "fields": [
+                {
+                  "desc": "共几张",
+                  "help": "获取批发单列表接口中的共几张。",
+                  "name": "total",
+                  "required": true,
+                  "type": "number"
+                },
+                {
+                  "desc": "未兑张数",
+                  "help": "获取批发单列表接口中的未兑张数。",
+                  "name": "unused",
+                  "required": true,
+                  "type": "number"
+                },
+                {
+                  "desc": "已兑张数",
+                  "help": "获取批发单列表接口中的已兑张数。",
+                  "name": "redeemed",
+                  "required": true,
+                  "type": "number"
+                },
+                {
+                  "desc": "过期张数",
+                  "help": "获取批发单列表接口中的过期张数。",
+                  "name": "expired",
+                  "required": true,
+                  "type": "number"
+                },
+                {
+                  "desc": "吊销张数",
+                  "help": "获取批发单列表接口中的吊销张数。",
+                  "name": "revoked",
+                  "required": true,
+                  "type": "number"
+                }
+              ],
+              "desc": "各状态张数",
+              "help": "获取批发单列表接口中的各状态张数：total 共几张、unused 未兑、redeemed 已兑、expired 过期、revoked 吊销。",
+              "name": "counts",
+              "required": true,
+              "type": "object"
+            },
+            {
+              "desc": "开单人",
+              "help": "获取批发单列表接口中的开单人。",
+              "name": "created_by_name",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "币种",
+              "help": "获取批发单列表接口中的币种，眼下只有 CNY。",
+              "name": "currency",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "兑换截止",
+              "help": "获取批发单列表接口中的兑换截止，登记收款前为 null。",
+              "name": "expires_at",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "履约时刻",
+              "help": "获取批发单列表接口中的履约时刻，即登记收款铸卡那一刻。",
+              "name": "fulfilled_at",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "发放写法",
+              "help": "获取批发单列表接口中的发放写法。",
+              "name": "item_code",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "类别",
+              "help": "获取批发单列表接口中的类别：TIME、COIN、Freeze、FeatCode、ReBind。",
+              "name": "item_type",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "商品",
+              "help": "获取批发单列表接口中的商品说法，带版本名。",
+              "name": "item_words",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "备注",
+              "help": "获取批发单列表接口中的备注。",
+              "name": "note",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "订单号",
+              "help": "获取批发单列表接口中的订单号，登记收款时照着输入确认。",
+              "name": "order_code",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "商户单号",
+              "help": "获取批发单列表接口中的商户单号，批发单为空。",
+              "name": "out_trade_no",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "该催收",
+              "help": "获取批发单列表接口中的该催收：开单满一天还没登记收款。",
+              "name": "overdue",
+              "required": true,
+              "type": "boolean"
+            },
+            {
+              "desc": "每份张数",
+              "help": "获取批发单列表接口中的每份张数：换机码是那一行的张数，其余为 1。",
+              "name": "pack_cards",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "份数",
+              "help": "获取批发单列表接口中的份数。",
+              "name": "packs",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "登记收款时刻",
+              "help": "获取批发单列表接口中的登记收款时刻，没登记为 null。",
+              "name": "paid_at",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "支付渠道",
+              "help": "获取批发单列表接口中的支付渠道，批发单为空。",
+              "name": "pay_channel",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "线下流水号",
+              "help": "获取批发单列表接口中的线下流水号，登记收款时填。",
+              "name": "platform_txn_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "订单 ID",
+              "help": "获取批发单列表接口中的订单 ID，作为路径参数 id 使用。",
+              "name": "purchase_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "开单时刻",
+              "help": "获取批发单列表接口中的开单时刻。",
+              "name": "purchased_at",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "份数",
+              "help": "获取批发单列表接口中的份数，同 packs。",
+              "name": "quantity",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "退款申请 ID",
+              "help": "获取批发单列表接口中的退款申请 ID，批发单不退，为空。",
+              "name": "refund_ask_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "退款状态",
+              "help": "获取批发单列表接口中的退款状态，批发单为空。",
+              "name": "refund_status",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "入口",
+              "help": "获取批发单列表接口中的入口，批发单为 wholesale。",
+              "name": "source",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "状态",
+              "help": "获取批发单列表接口中的状态：Created 待支付、Fulfilled 已履约、Closed 已关闭。",
+              "name": "status",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "钱包",
+              "help": "获取批发单列表接口中的钱包，批发单为空。",
+              "name": "wallet",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "help": "用于批发进卡的批发订单页签；登记收款与作废走交易订单的接口。",
+          "name": "items",
+          "required": true,
+          "type": "array"
+        },
+        {
+          "desc": "记录总数",
+          "help": "符合筛选的批发单张数。",
+          "name": "total",
+          "required": true,
+          "type": "number"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "列能开批发单的游商：正常状态、设了批发折扣的批发型",
+      "method": "GET",
+      "name": "获取可批发游商",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer <token>",
+          "help": "获取可批发游商接口中的请求字段：管理员登录令牌，格式 Bearer <token>。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        }
+      ],
+      "path": "/api/v1/agents/wholesale/buyers",
+      "request_payload_mode": "plain",
+      "response": "{\"items\":[{\"id\":\"agent_001\",\"name\":\"星河数码\",\"discount_bps\":8000,\"min_qty\":10,\"lines\":[{\"app_id\":\"app_001\",\"name\":\"图层工作室\"}]}]}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "游商列表",
+          "help": "开批发单弹窗的游商下拉。",
+          "name": "items",
+          "required": true,
+          "type": "array",
+          "fields": [
+            {
+              "desc": "游商 ID",
+              "help": "获取可批发游商接口中的游商 ID，作为 agent_id 使用。",
+              "name": "id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "名称",
+              "help": "获取可批发游商接口中的游商名称。",
+              "name": "name",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "批发折扣（万分比）",
+              "help": "获取可批发游商接口中的批发折扣，8000 即八折。",
+              "name": "discount_bps",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "起订量（张）",
+              "help": "获取可批发游商接口中的起订量，没设为 null。",
+              "name": "min_qty",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "授权的线",
+              "help": "获取可批发游商接口中授权给他的软件线，批发单只能开在这些线上。",
+              "name": "lines",
+              "required": true,
+              "type": "array",
+              "fields": [
+                {
+                  "desc": "软件线 ID",
+                  "help": "获取可批发游商接口中的软件线 ID。",
+                  "name": "app_id",
+                  "required": true,
+                  "type": "string"
+                },
+                {
+                  "desc": "软件线名称",
+                  "help": "获取可批发游商接口中的软件线名称。",
+                  "name": "name",
+                  "required": true,
+                  "type": "string"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "列一条线上这个游商能批发的价目行，按他的折扣算好单价",
+      "method": "GET",
+      "name": "获取批发价目",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer <token>",
+          "help": "获取批发价目接口中的请求字段：管理员登录令牌，格式 Bearer <token>。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "游商 ID",
+          "help": "获取批发价目接口中的请求字段：游商 ID。",
+          "location": "query",
+          "name": "agent_id",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "desc": "软件线 ID，要在他的授权线里",
+          "help": "获取批发价目接口中的请求字段：软件线 ID，要在他的授权线里。",
+          "location": "query",
+          "name": "app_id",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "query"
+        }
+      ],
+      "path": "/api/v1/agents/wholesale/items",
+      "request_payload_mode": "plain",
+      "response": "{\"items\":[{\"item_type\":\"ReBind\",\"item_code\":\"ReBind:3\",\"pack_cards\":3,\"list_minor\":600,\"unit_minor\":480}]}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "价目行",
+          "help": "开批发单弹窗的商品下拉。",
+          "name": "items",
+          "required": true,
+          "type": "array",
+          "fields": [
+            {
+              "desc": "类别",
+              "help": "获取批发价目接口中的类别。",
+              "name": "item_type",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "发放写法",
+              "help": "获取批发价目接口中的发放写法。",
+              "name": "item_code",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "每份张数",
+              "help": "获取批发价目接口中的每份张数。",
+              "name": "pack_cards",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "行价（分）",
+              "help": "获取批发价目接口中的行价。",
+              "name": "list_minor",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "批发单价（分）",
+              "help": "获取批发价目接口中一份的批发单价：行价乘折扣、四舍五入到分。",
+              "name": "unit_minor",
+              "required": true,
+              "type": "number"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "给批发型游商开一张待支付的批发单，单价与金额开单时落定；登记收款后才铸卡",
+      "method": "POST",
+      "name": "开批发单",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer <token>",
+          "help": "开批发单接口中的请求字段：管理员登录令牌，格式 Bearer <token>。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "游商 ID，正常状态、设了批发折扣的批发型",
+          "help": "开批发单接口中的请求字段：游商 ID，正常状态、设了批发折扣的批发型。",
+          "location": "body",
+          "name": "agent_id",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "软件线 ID，要在他的授权线里",
+          "help": "开批发单接口中的请求字段：软件线 ID，要在他的授权线里。",
+          "location": "body",
+          "name": "app_id",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "类别",
+          "help": "开批发单接口中的请求字段：类别。",
+          "location": "body",
+          "name": "item_type",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "发放写法",
+          "help": "开批发单接口中的请求字段：发放写法。",
+          "location": "body",
+          "name": "item_code",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "版本代码，不分版本留空",
+          "help": "开批发单接口中的请求字段：版本代码，不分版本留空。",
+          "location": "body",
+          "name": "edition",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "份数；份数乘每份张数不得低于起订量、不超过 1000 张",
+          "help": "开批发单接口中的请求字段：份数；份数乘每份张数不得低于起订量、不超过 1000 张。",
+          "location": "body",
+          "name": "packs",
+          "required": true,
+          "requirement": "required",
+          "schema": "number",
+          "type": "number"
+        },
+        {
+          "desc": "备注，最多 150 字",
+          "help": "开批发单接口中的请求字段：备注，最多 150 字。",
+          "location": "body",
+          "name": "note",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        }
+      ],
+      "path": "/api/v1/agents/wholesale",
+      "request_payload_mode": "plain",
+      "response": "{\"purchase_id\":\"pu_001\",\"order_code\":\"ZxCtQmGm\",\"app_id\":\"app_001\",\"app_name\":\"图层工作室\",\"source\":\"wholesale\",\"item_type\":\"TIME\",\"item_code\":\"Mont\",\"item_words\":\"月卡 · 30 天\",\"amount_minor\":47840,\"currency\":\"CNY\",\"status\":\"Created\",\"overdue\":false,\"purchased_at\":\"2026-10-04T09:00:00Z\",\"paid_at\":null,\"fulfilled_at\":null,\"pay_channel\":\"\",\"wallet\":\"\",\"out_trade_no\":\"\",\"platform_txn_id\":\"\",\"advertiser\":\"\",\"buyer_agent_id\":\"agent_001\",\"buyer_agent_name\":\"星河数码\",\"quantity\":20,\"created_by_name\":\"会长\",\"note\":\"首批\",\"card_total\":0,\"card_redeemed\":0,\"refund_ask_id\":\"\",\"refund_status\":\"\",\"packs\":20,\"pack_cards\":1,\"cards\":20,\"counts\":{\"total\":0,\"unused\":0,\"redeemed\":0,\"expired\":0,\"revoked\":0},\"expires_at\":null}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "广告主",
+          "help": "开批发单接口中的广告主，批发单为空。",
+          "name": "advertiser",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "金额（分）",
+          "help": "开批发单接口中的金额：一份的批发单价乘份数，开单时落定，单位分。",
+          "name": "amount_minor",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "软件线 ID",
+          "help": "开批发单接口中的软件线 ID。",
+          "name": "app_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "软件线名称",
+          "help": "开批发单接口中的软件线名称。",
+          "name": "app_name",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "买家游商 ID",
+          "help": "开批发单接口中的买家游商 ID。",
+          "name": "buyer_agent_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "买家游商名称",
+          "help": "开批发单接口中的买家游商名称，游商删掉了也照样写。",
+          "name": "buyer_agent_name",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "已兑张数",
+          "help": "开批发单接口中的已兑张数。",
+          "name": "card_redeemed",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "已铸张数",
+          "help": "开批发单接口中的已铸张数，登记收款前为 0。",
+          "name": "card_total",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "张数",
+          "help": "开批发单接口中的张数：份数乘每份张数，登记收款时铸这么多张。",
+          "name": "cards",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "fields": [
+            {
+              "desc": "共几张",
+              "help": "开批发单接口中的共几张。",
+              "name": "total",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "未兑张数",
+              "help": "开批发单接口中的未兑张数。",
+              "name": "unused",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "已兑张数",
+              "help": "开批发单接口中的已兑张数。",
+              "name": "redeemed",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "过期张数",
+              "help": "开批发单接口中的过期张数。",
+              "name": "expired",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "吊销张数",
+              "help": "开批发单接口中的吊销张数。",
+              "name": "revoked",
+              "required": true,
+              "type": "number"
+            }
+          ],
+          "desc": "各状态张数",
+          "help": "开批发单接口中的各状态张数：total 共几张、unused 未兑、redeemed 已兑、expired 过期、revoked 吊销。",
+          "name": "counts",
+          "required": true,
+          "type": "object"
+        },
+        {
+          "desc": "开单人",
+          "help": "开批发单接口中的开单人。",
+          "name": "created_by_name",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "币种",
+          "help": "开批发单接口中的币种，眼下只有 CNY。",
+          "name": "currency",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "兑换截止",
+          "help": "开批发单接口中的兑换截止，登记收款前为 null。",
+          "name": "expires_at",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "履约时刻",
+          "help": "开批发单接口中的履约时刻，即登记收款铸卡那一刻。",
+          "name": "fulfilled_at",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "发放写法",
+          "help": "开批发单接口中的发放写法。",
+          "name": "item_code",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "类别",
+          "help": "开批发单接口中的类别：TIME、COIN、Freeze、FeatCode、ReBind。",
+          "name": "item_type",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "商品",
+          "help": "开批发单接口中的商品说法，带版本名。",
+          "name": "item_words",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "备注",
+          "help": "开批发单接口中的备注。",
+          "name": "note",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "订单号",
+          "help": "开批发单接口中的订单号，登记收款时照着输入确认。",
+          "name": "order_code",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "商户单号",
+          "help": "开批发单接口中的商户单号，批发单为空。",
+          "name": "out_trade_no",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "该催收",
+          "help": "开批发单接口中的该催收：开单满一天还没登记收款。",
+          "name": "overdue",
+          "required": true,
+          "type": "boolean"
+        },
+        {
+          "desc": "每份张数",
+          "help": "开批发单接口中的每份张数：换机码是那一行的张数，其余为 1。",
+          "name": "pack_cards",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "份数",
+          "help": "开批发单接口中的份数。",
+          "name": "packs",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "登记收款时刻",
+          "help": "开批发单接口中的登记收款时刻，没登记为 null。",
+          "name": "paid_at",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "支付渠道",
+          "help": "开批发单接口中的支付渠道，批发单为空。",
+          "name": "pay_channel",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "线下流水号",
+          "help": "开批发单接口中的线下流水号，登记收款时填。",
+          "name": "platform_txn_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "订单 ID",
+          "help": "开批发单接口中的订单 ID，作为路径参数 id 使用。",
+          "name": "purchase_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "开单时刻",
+          "help": "开批发单接口中的开单时刻。",
+          "name": "purchased_at",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "份数",
+          "help": "开批发单接口中的份数，同 packs。",
+          "name": "quantity",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "退款申请 ID",
+          "help": "开批发单接口中的退款申请 ID，批发单不退，为空。",
+          "name": "refund_ask_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "退款状态",
+          "help": "开批发单接口中的退款状态，批发单为空。",
+          "name": "refund_status",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "入口",
+          "help": "开批发单接口中的入口，批发单为 wholesale。",
+          "name": "source",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "状态",
+          "help": "开批发单接口中的状态：Created 待支付、Fulfilled 已履约、Closed 已关闭。",
+          "name": "status",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "钱包",
+          "help": "开批发单接口中的钱包，批发单为空。",
+          "name": "wallet",
+          "required": true,
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "列游商每次取卡号的记录，按时间倒序；游商自己看不到",
+      "method": "GET",
+      "name": "获取取卡记录",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer <token>",
+          "help": "获取取卡记录接口中的请求字段：管理员登录令牌，格式 Bearer <token>。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "按软件线过滤",
+          "help": "获取取卡记录接口中的请求字段：按软件线过滤。",
+          "location": "query",
+          "name": "line",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "desc": "按游商名或订单号包含匹配",
+          "help": "获取取卡记录接口中的请求字段：按游商名或订单号包含匹配。",
+          "location": "query",
+          "name": "q",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "constraint": {
+            "minimum": 1
+          },
+          "desc": "页码，默认 1",
+          "help": "获取取卡记录接口中的请求字段：页码，默认 1。",
+          "location": "query",
+          "name": "page",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "constraint": {
+            "minimum": 1,
+            "maximum": 100
+          },
+          "desc": "每页数量，默认 15，最大 100",
+          "help": "获取取卡记录接口中的请求字段：每页数量，默认 15，最大 100。",
+          "location": "query",
+          "name": "page_size",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        }
+      ],
+      "path": "/api/v1/agents/wholesale/fetches",
+      "request_payload_mode": "plain",
+      "response": "{\"items\":[{\"id\":\"fetch_001\",\"agent_id\":\"agent_001\",\"agent_name\":\"星河数码\",\"purchase_id\":\"pu_001\",\"order_code\":\"ZxCtQmGm\",\"app_id\":\"app_001\",\"app_name\":\"图层工作室\",\"item_words\":\"月卡 · 30 天\",\"count\":17,\"ip\":\"203.0.113.7\",\"created_at\":\"2026-10-04T11:00:00Z\"}],\"total\":1}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "取卡记录",
+          "help": "用于批发进卡的取卡记录页签。",
+          "name": "items",
+          "required": true,
+          "type": "array",
+          "fields": [
+            {
+              "desc": "记录 ID",
+              "help": "获取取卡记录接口中的记录 ID。",
+              "name": "id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "游商 ID",
+              "help": "获取取卡记录接口中的游商 ID。",
+              "name": "agent_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "游商名称",
+              "help": "获取取卡记录接口中的游商名称。",
+              "name": "agent_name",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "批发单 ID，即卡密管理里的批次",
+              "help": "获取取卡记录接口中的批发单 ID，即卡密管理里的批次。",
+              "name": "purchase_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "订单号",
+              "help": "获取取卡记录接口中的订单号。",
+              "name": "order_code",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "软件线 ID",
+              "help": "获取取卡记录接口中的软件线 ID。",
+              "name": "app_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "软件线名称",
+              "help": "获取取卡记录接口中的软件线名称。",
+              "name": "app_name",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "商品",
+              "help": "获取取卡记录接口中的商品。",
+              "name": "item_words",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "取卡时的 IP",
+              "help": "获取取卡记录接口中的取卡时的 IP。",
+              "name": "ip",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "取卡时刻",
+              "help": "获取取卡记录接口中的取卡时刻。",
+              "name": "created_at",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "张数",
+              "help": "获取取卡记录接口中这一次取到的张数。",
+              "name": "count",
+              "required": true,
+              "type": "number"
+            }
+          ]
+        },
+        {
+          "desc": "记录总数",
+          "help": "符合筛选的取卡记录条数。",
+          "name": "total",
+          "required": true,
+          "type": "number"
+        }
+      ]
+    },
+    {
+      "auth": true,
       "desc": "读取会长的分销方案，没存过时给默认值",
       "method": "GET",
       "name": "获取分销方案",

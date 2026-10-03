@@ -36,6 +36,7 @@ var orderErrorAnswers = []struct {
 	{services.ErrFreezeNotApplicable, http.StatusConflict, "这个身份眼下没有在走的时长，或者是永久，冻结用不上"},
 	{services.ErrEditionNotApplicable, http.StatusConflict, "这一项跟这个身份手上的永久时长或版本对不上"},
 	{services.ErrOrderBuyerGone, http.StatusConflict, "买家的身份已经注销，这一单发不出去，请作废"},
+	{services.ErrWholesaleBuyerGone, http.StatusConflict, "买家游商已经删掉了，这一单发不出去，请作废"},
 	{services.ErrOrderNotConsole, http.StatusConflict, "只有后台开的单能这样处理"},
 	{services.ErrOfflineRefTaken, http.StatusConflict, "这个流水号已经登记过"},
 	{services.ErrPurchaseNotFound, http.StatusNotFound, "订单不存在"},

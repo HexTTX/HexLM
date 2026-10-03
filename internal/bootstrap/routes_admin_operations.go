@@ -43,6 +43,11 @@ func registerAdminOperationsRoutes(adminAPI *gin.RouterGroup) {
 	agents := adminAPI.Group("/agents")
 	{
 		agents.GET("", api.GetAgents)
+		agents.GET("/wholesale", api.GetWholesaleOrders)
+		agents.POST("/wholesale", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.CreateWholesaleOrder)
+		agents.GET("/wholesale/buyers", api.GetWholesaleBuyers)
+		agents.GET("/wholesale/items", api.GetWholesaleItems)
+		agents.GET("/wholesale/fetches", api.GetWholesaleFetches)
 		agents.GET("/program", api.GetAgentProgram)
 		agents.PUT("/program", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.UpdateAgentProgram)
 		agents.GET("/:id", api.GetAgent)
