@@ -242,7 +242,7 @@ func TestApiDocsWorkflowLinksReferenceDocumentedEndpoints(t *testing.T) {
 func TestApiDocsExposeStructuredFieldConstraints(t *testing.T) {
 	t.Parallel()
 
-	pageSize := requireApiDocsParam(t, findDocumentedApiEndpoint(t, http.MethodGet, "/api/v1/agents"), "page_size")
+	pageSize := requireApiDocsParam(t, findDocumentedApiEndpoint(t, http.MethodGet, "/api/v1/sessions"), "page_size")
 	require.NotNil(t, pageSize.Constraint.Minimum)
 	require.NotNil(t, pageSize.Constraint.Maximum)
 	require.Equal(t, 1.0, *pageSize.Constraint.Minimum)

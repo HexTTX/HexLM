@@ -67,17 +67,16 @@ type Agent struct {
 	Phone   string `gorm:"size:20;column:phone" json:"phone"`
 	Email   string `gorm:"index:idx_agent_email;size:100;column:email" json:"email"`
 
-	// 等级: gold, silver, bronze
-	Level string `gorm:"size:20;default:'bronze';column:level" json:"level"`
-
 	// 状态: active, inactive, pending
 	Status string `gorm:"size:20;default:'pending';column:status;index" json:"status"`
 
-	// 折扣率 (0-100，代表百分比)
-	DiscountRate float64 `gorm:"type:decimal(5,2);default:100;column:discount_rate" json:"discount_rate"`
+	// Kind is Promoter or Wholesaler and only the owner sets it: wholesale is business done with
+	// the owner, so an upline cannot change it.
+	Kind string `gorm:"size:16;not null;default:'Promoter';column:kind" json:"kind"`
 
-	// 佣金比例 (0-100)
-	CommissionRate float64 `gorm:"type:decimal(5,2);default:0;column:commission_rate" json:"commission_rate"`
+	// ParentAgentID is the agent above this one, empty for one directly under the owner. The
+	// chain is at most three deep.
+	ParentAgentID *string `gorm:"size:36;index;column:parent_agent_id" json:"parent_agent_id"`
 
 	// 授权应用 (JSON 数组，存储 app_id 字符串)
 	AuthorizedApps StringArray `gorm:"type:text;column:authorized_apps" json:"authorized_apps"`
@@ -112,12 +111,15 @@ func (a *Agent) BeforeCreate(tx *gorm.DB) (err error) {
 	return nil
 }
 
-// AgentLevel 代理等级枚举
+// Agent kinds: a promoter sells through his store links and trial cards; a wholesaler can also
+// buy cards in bulk from the owner.
 const (
-	AgentLevelGold   = "gold"
-	AgentLevelSilver = "silver"
-	AgentLevelBronze = "bronze"
+	AgentKindPromoter   = "Promoter"
+	AgentKindWholesaler = "Wholesaler"
 )
+
+// AgentChainMaxDepth is how many levels of agents the chain may have below the owner.
+const AgentChainMaxDepth = 3
 
 // AgentStatus 代理状态枚举
 const (

@@ -23,7 +23,7 @@ func setupStoreLinks(t *testing.T) *linkFixture {
 	t.Helper()
 	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&models.App{}, &models.Agent{}, &models.StoreLink{}, &models.OperationLog{}))
+	require.NoError(t, db.AutoMigrate(&models.App{}, &models.Agent{}, &models.StoreLink{}, &models.OperationLog{}, &models.AgentTerms{}))
 	app := &models.App{AppID: "line-1", UserID: "owner-1", Name: "绘图工坊", Status: "active", MarketEnabled: true}
 	require.NoError(t, db.Create(app).Error)
 	for _, agent := range []models.Agent{

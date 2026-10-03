@@ -83,7 +83,7 @@ func TestAgentDashboardStatsCountOnlyHisCustomersAndCards(t *testing.T) {
 	response := invokeJSONHandler(t, GetAgentDashboardStats, http.MethodGet, "/api/v1/agent/dashboard/stats", nil, func(c *gin.Context, _ *http.Request) { c.Set("agent", &env.agent) })
 	require.Equal(t, http.StatusOK, response.Code)
 	stats := decodeJSONBody(t, response)
-	require.ElementsMatch(t, []string{"name", "level", "commission_rate", "discount_rate", "user_count", "card_count", "app_count"}, slices.Collect(maps.Keys(stats)))
+	require.ElementsMatch(t, []string{"name", "kind", "user_count", "card_count", "app_count"}, slices.Collect(maps.Keys(stats)))
 	require.Equal(t, env.agent.Name, stats["name"])
 	require.EqualValues(t, 1, stats["user_count"], "only the identity who redeemed his card is his customer")
 	require.EqualValues(t, 1, stats["card_count"], "cards of another agent and of the owner's store stay out")

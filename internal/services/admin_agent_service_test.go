@@ -40,38 +40,54 @@ func setupAdminAgentServiceTestDB(t *testing.T) *gorm.DB {
 		&models.OperationLog{},
 		&models.Purchase{},
 		&models.StoreLink{},
+		&models.App{},
+		&models.AgentTerms{},
+		&models.AgentProgram{},
 	))
 	return db
 }
 
-func TestAdminAgentServiceListAndStats(t *testing.T) {
+func TestAdminAgentServiceListFiltersAndViews(t *testing.T) {
 	db := setupAdminAgentServiceTestDB(t)
 	service := NewAdminAgentService(db)
+	upline := "agent-list-1"
 	require.NoError(t, db.Create(&[]models.Agent{
-		{AgentID: "agent-list-1", UserID: "admin-agent", Name: "Alpha", Contact: "Alice", Phone: "13800000001", Username: "agent_alpha", Status: models.AgentStatusActive, Level: models.AgentLevelGold},
-		{AgentID: "agent-list-2", UserID: "admin-agent", Name: "Beta", Contact: "Bob", Phone: "13800000002", Username: "agent_beta", Status: models.AgentStatusPending, Level: models.AgentLevelBronze},
-		{AgentID: "agent-other", UserID: "other-admin", Name: "Other", Username: "agent_other", Status: models.AgentStatusInactive, Level: models.AgentLevelGold},
+		{AgentID: "agent-list-1", UserID: "admin-agent", Name: "Alpha", Contact: "Alice", Phone: "13800000001", Username: "agent_alpha", Status: models.AgentStatusActive, Kind: models.AgentKindWholesaler},
+		{AgentID: "agent-list-2", UserID: "admin-agent", Name: "Beta", Contact: "Bob", Phone: "13800000002", Username: "agent_beta", Status: models.AgentStatusPending, ParentAgentID: &upline},
+		{AgentID: "agent-other", UserID: "other-admin", Name: "Other", Username: "agent_other", Status: models.AgentStatusInactive, Kind: models.AgentKindWholesaler},
+	}).Error)
+	discount := int64(8000)
+	require.NoError(t, db.Create(&models.AgentTerms{AgentID: "agent-list-1", RateLadder: models.AgentRateLadder{{RateBps: 500}}, WholesaleDiscountBps: &discount, UpdatedAt: time.Now()}).Error)
+	require.NoError(t, db.Create(&models.App{AppID: "app-list", Name: "Paint", UserID: "admin-agent"}).Error)
+	activeKey := "app-list:agent-list-1"
+	require.NoError(t, db.Create(&[]models.StoreLink{
+		{StoreID: "store-list-1", AppID: "app-list", AgentID: &upline, Status: models.StoreLinkActive, ActiveKey: &activeKey, CreatedAt: time.Now()},
+		{StoreID: "store-list-0", AppID: "app-list", AgentID: &upline, Status: models.StoreLinkRetired, CreatedAt: time.Now()},
 	}).Error)
 
-	agents, total, err := service.ListAgents(context.Background(), AdminAgentListParams{
-		UserID:   "admin-agent",
-		Status:   models.AgentStatusActive,
-		Level:    models.AgentLevelGold,
-		Keyword:  "Ali",
-		Page:     1,
-		PageSize: 20,
+	agents, err := service.ListAgents(context.Background(), AdminAgentListParams{
+		UserID: "admin-agent", Status: models.AgentStatusActive, Kind: models.AgentKindWholesaler, Keyword: "Ali",
 	})
 	require.NoError(t, err)
-	require.Equal(t, int64(1), total)
 	require.Len(t, agents, 1)
-	require.Equal(t, "agent-list-1", agents[0].AgentID)
+	alpha := agents[0]
+	require.Equal(t, "agent-list-1", alpha.ID)
+	require.Equal(t, 1, alpha.ChildCount)
+	require.Equal(t, models.AgentRateLadder{{RateBps: 500}}, alpha.RateLadder)
+	require.EqualValues(t, 8000, *alpha.WholesaleDiscountBps)
+	require.Equal(t, []AgentLinkLine{{AppID: "app-list", Name: "Paint"}}, alpha.LinkLines, "only the current link counts")
 
-	stats, err := service.GetStats(context.Background(), "admin-agent")
+	agents, err = service.ListAgents(context.Background(), AdminAgentListParams{UserID: "admin-agent", Keyword: "agent_beta"})
 	require.NoError(t, err)
-	require.Equal(t, int64(2), stats.Total)
-	require.Equal(t, int64(1), stats.Active)
-	require.Equal(t, int64(0), stats.Inactive)
-	require.Equal(t, int64(1), stats.Pending)
+	require.Len(t, agents, 1, "the login name is searched too")
+	beta := agents[0]
+	require.Equal(t, "Alpha", beta.ParentName, "the upline is named even when the filter leaves him out")
+	require.Equal(t, models.AgentRateLadder{}, beta.RateLadder, "an agent without terms has an empty ladder")
+	require.Equal(t, []AgentLinkLine{}, beta.LinkLines)
+
+	agents, err = service.ListAgents(context.Background(), AdminAgentListParams{UserID: "admin-agent"})
+	require.NoError(t, err)
+	require.Len(t, agents, 2, "another owner's agents never show")
 }
 
 func TestAdminAgentServiceListAgentsHonorsCanceledContext(t *testing.T) {
@@ -79,7 +95,7 @@ func TestAdminAgentServiceListAgentsHonorsCanceledContext(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	_, _, err := service.ListAgents(ctx, AdminAgentListParams{UserID: "admin-agent", Page: 1, PageSize: 20})
+	_, err := service.ListAgents(ctx, AdminAgentListParams{UserID: "admin-agent"})
 	require.ErrorIs(t, err, context.Canceled)
 }
 
@@ -117,9 +133,10 @@ func TestAdminAgentServiceUsernameConflictCreateAndUpdate(t *testing.T) {
 		PasswordHash: "hash",
 		Status:       models.AgentStatusPending,
 	}
-	require.NoError(t, service.CreateAgent(agent))
+	require.NoError(t, service.CreateAgent(agent, AgentTermsInput{}, time.Now()))
+	require.Equal(t, models.AgentKindPromoter, agent.Kind, "a new agent is a promoter unless told otherwise")
 
-	require.NoError(t, service.UpdateAgent(agent, map[string]interface{}{"name": "Updated", "status": models.AgentStatusActive}))
+	require.NoError(t, service.UpdateAgent(agent, map[string]any{"name": "Updated", "status": models.AgentStatusActive}, AgentChange{}, time.Now()))
 	reloaded, err := service.GetAgentForUser("agent-create", "admin-agent")
 	require.NoError(t, err)
 	require.Equal(t, "Updated", reloaded.Name)

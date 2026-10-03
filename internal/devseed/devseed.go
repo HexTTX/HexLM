@@ -283,13 +283,22 @@ func (s *seeder) seedAgent(timeLine *line, password string) ([]string, error) {
 	}
 	agent := models.Agent{
 		UserID: s.owner.UserID, Name: "星河数码", Contact: "周经理", Phone: "13800020001",
-		Email: "agent@example.com", Level: "silver", Status: "active", DiscountRate: 80, CommissionRate: 5,
+		Email: "agent@example.com", Status: "active", Kind: models.AgentKindWholesaler,
 		AuthorizedApps: models.StringArray{timeLine.app.AppID},
 		GrantedCfg:     models.StringArray{models.AgentGrantUserPwdReset, models.AgentGrantDogSwap},
 		Username:       DemoAgentUsername, PasswordHash: string(hash), Remark: "示例游商",
 	}
+	// A wholesaler paying 80 percent from three cards up, earning 5 percent and 8 from 5,000 yuan.
+	discount, minQty := int64(8000), int64(3)
+	terms := services.AgentTermsInput{
+		Ladder: models.AgentRateLadder{
+			{ThresholdMinor: 0, RateBps: 500},
+			{ThresholdMinor: 500000, RateBps: 800, KeepMinor: 300000},
+		},
+		WholesaleDiscountBps: &discount, WholesaleMinQty: &minQty,
+	}
 	agentService := services.NewAdminAgentService(s.db)
-	if err := agentService.CreateAgent(&agent); err != nil {
+	if err := agentService.CreateAgent(&agent, terms, s.now); err != nil {
 		return nil, fmt.Errorf("create agent: %w", err)
 	}
 	// The agent buys at 80 percent of the store price and pays offline; the owner records it.

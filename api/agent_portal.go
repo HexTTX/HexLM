@@ -127,10 +127,8 @@ func GetAgentDashboardStats(c *gin.Context) {
 
 	c.JSON(http.StatusOK, gin.H{
 		// 代理商基础信息
-		"name":            agent.Name,
-		"level":           agent.Level,
-		"commission_rate": agent.CommissionRate,
-		"discount_rate":   agent.DiscountRate,
+		"name": agent.Name,
+		"kind": agent.Kind,
 
 		// 业务统计
 		"user_count": stats.UserCount,

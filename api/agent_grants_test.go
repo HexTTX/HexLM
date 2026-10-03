@@ -13,7 +13,7 @@ import (
 )
 
 func TestCreateAgentStoresValidatedGrants(t *testing.T) {
-	env := setupAuthTestEnv(t)
+	env := prepareAgentHandlerCoverageEnv(t)
 	create := func(username string, grants any) *httptest.ResponseRecorder {
 		body := map[string]any{"name": "Grant Agent", "username": username, "password": "Agent123x"}
 		if grants != nil {
@@ -23,20 +23,20 @@ func TestCreateAgentStoresValidatedGrants(t *testing.T) {
 	}
 
 	w := create("grant_agent", []string{models.AgentGrantDogSwap, " UserPwdReset ", models.AgentGrantDogSwap})
-	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 	require.Equal(t, []any{models.AgentGrantUserPwdReset, models.AgentGrantDogSwap}, decodeJSONBody(t, w)["granted_cfg"], "trimmed, deduplicated, in a fixed order")
 	var stored models.Agent
 	require.NoError(t, env.db.Where("username = ?", "grant_agent").First(&stored).Error)
 	require.Equal(t, models.StringArray{models.AgentGrantUserPwdReset, models.AgentGrantDogSwap}, stored.GrantedCfg)
 
 	w = create("default_agent", nil)
-	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 	require.Equal(t, []any{}, decodeJSONBody(t, w)["granted_cfg"], "grants default to off")
 
 	for _, grants := range [][]string{{"UserErase"}, {"ManualHold"}, {""}, {"userpwdreset"}} {
 		w := create("rejected_agent", grants)
 		require.Equal(t, http.StatusBadRequest, w.Code, grants)
-		require.Contains(t, w.Body.String(), agentGrantInvalidMessage)
+		require.Contains(t, w.Body.String(), "委托权限无效")
 	}
 	var rejected int64
 	require.NoError(t, env.db.Model(&models.Agent{}).Where("username = ?", "rejected_agent").Count(&rejected).Error)
@@ -44,7 +44,7 @@ func TestCreateAgentStoresValidatedGrants(t *testing.T) {
 }
 
 func TestUpdateAgentChangesGrantsOnlyWhenSent(t *testing.T) {
-	env := setupAuthTestEnv(t)
+	env := prepareAgentHandlerCoverageEnv(t)
 	require.NoError(t, env.db.Create(&models.Agent{
 		AgentID: "agent-grant-update", UserID: env.admin.UserID, Name: "Grant Update", Username: "agent_grant_update",
 		PasswordHash: "hash", Status: models.AgentStatusActive, GrantedCfg: models.StringArray{models.AgentGrantDogSwap},

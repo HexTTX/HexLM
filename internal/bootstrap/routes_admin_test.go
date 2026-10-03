@@ -36,10 +36,13 @@ func TestAdminAgentRoutesCoexistStaticAndParam(t *testing.T) {
 
 	routes := registeredRouteSet(router)
 
-	require.True(t, routes[http.MethodGet+" /api/v1/agents/stats"], "/agents/stats static route must be registered")
+	require.True(t, routes[http.MethodGet+" /api/v1/agents/program"], "/agents/program static route must be registered")
+	require.True(t, routes[http.MethodPut+" /api/v1/agents/program"], "/agents/program static route must be registered")
 	require.True(t, routes[http.MethodGet+" /api/v1/agents/:id"], "/agents/:id param route must be registered")
-	// The agent ledger, supply orders and card fetch audits left with the old commerce model.
+	// The agent ledger, supply orders and card fetch audits left with the old commerce model, and
+	// the status counts with the old list.
 	for _, route := range []string{
+		http.MethodGet + " /api/v1/agents/stats",
 		http.MethodGet + " /api/v1/agents/ledger",
 		http.MethodPost + " /api/v1/agents/:id/recharge",
 		http.MethodGet + " /api/v1/agents/supply",
