@@ -81,6 +81,11 @@ func (p Provider) Order() *OrderService {
 	return NewOrderService(p.DB())
 }
 
+// SalesLedger returns the sales ledger service.
+func (p Provider) SalesLedger() *SalesLedgerService {
+	return NewSalesLedgerService(p.DB())
+}
+
 // PaymentFlow creates a payment flow service with the provider DB.
 func (p Provider) PaymentFlow() *PaymentFlowService {
 	return NewPaymentFlowService(p.DB())

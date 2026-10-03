@@ -9,8 +9,8 @@ import (
 )
 
 // registerAdminCommerceRoutes registers the commerce routes of the console: the price list, the
-// tier feature bundles, the refund asks, the orders with the console's own and the payment cases
-// with reconciliation progress.
+// tier feature bundles, the refund asks, the orders with the console's own, the payment cases
+// with reconciliation progress and the sales ledger.
 // Merchant configs live with the other owner credentials under /system.
 func registerAdminCommerceRoutes(adminAPI *gin.RouterGroup) {
 	prices := adminAPI.Group("/market/prices")
@@ -60,5 +60,8 @@ func registerAdminCommerceRoutes(adminAPI *gin.RouterGroup) {
 		ledger.GET("/pay-cases", api.GetPayCases)
 		ledger.POST("/pay-cases/:id/resolve", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.ResolvePayCase)
 		ledger.GET("/recon-runs", api.GetReconProgress)
+		ledger.GET("/sales", api.GetSalesLedger)
+		ledger.GET("/sales/merchants", api.GetSalesLedgerMerchants)
+		ledger.GET("/sales/export", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.ExportSalesLedger)
 	}
 }

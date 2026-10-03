@@ -121,6 +121,9 @@ func TestAdminCommerceRoutesAreRegistered(t *testing.T) {
 		http.MethodGet + " /api/v1/market/orders",
 		http.MethodPost + " /api/v1/market/orders/:id/mark-paid",
 		http.MethodPost + " /api/v1/market/orders/:id/void",
+		http.MethodGet + " /api/v1/ledger/sales",
+		http.MethodGet + " /api/v1/ledger/sales/merchants",
+		http.MethodGet + " /api/v1/ledger/sales/export",
 	} {
 		require.True(t, routes[route], "commerce domain route must be registered: %s", route)
 	}
