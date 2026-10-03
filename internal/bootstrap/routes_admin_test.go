@@ -118,14 +118,16 @@ func TestAdminCommerceRoutesAreRegistered(t *testing.T) {
 		http.MethodGet + " /api/v1/system/merchant-configs",
 		http.MethodPost + " /api/v1/system/merchant-configs/:id/test",
 		http.MethodPut + " /api/v1/system/pay-refs/:sid",
+		http.MethodGet + " /api/v1/market/orders",
+		http.MethodPost + " /api/v1/market/orders/:id/mark-paid",
+		http.MethodPost + " /api/v1/market/orders/:id/void",
 	} {
 		require.True(t, routes[route], "commerce domain route must be registered: %s", route)
 	}
-	// Products, orders, promotions and payment reconciliation left with the old commerce model; the
-	// payment channels gave way to merchant configs.
+	// Products, promotions and payment reconciliation left with the old commerce model, and so did
+	// the old order steps; the payment channels gave way to merchant configs.
 	for _, route := range []string{
 		http.MethodGet + " /api/v1/market/products",
-		http.MethodGet + " /api/v1/market/orders",
 		http.MethodPost + " /api/v1/market/orders/:id/deliver",
 		http.MethodPost + " /api/v1/market/orders/:id/refund/reconcile",
 		http.MethodGet + " /api/v1/payment/channels/reconciliation-cases",

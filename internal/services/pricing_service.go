@@ -38,6 +38,7 @@ const (
 	priceCoinsMax         = 1_000_000_000
 	priceRebindCountMax   = 100
 	priceFreezeDaysMax    = 365
+	priceAdDaysMax        = 3650
 )
 
 // TimeTiers lists the seven TIME tiers in the order pages show them.
@@ -47,13 +48,13 @@ var TimeTiers = []string{
 }
 
 // PriceTypesFor lists the item types a line may price for now, in the order pages group them. A
-// time line sells no coins and a coin line no time or freeze; seat packs, ads and physical goods
-// open with the steps that can sell them.
+// time line sells no coins and a coin line no time or freeze; ads go on either;
+// seat packs and physical goods open with the steps that can sell them.
 func PriceTypesFor(billingMode string) []string {
 	if billingMode == models.BillingModePoints {
-		return []string{models.ItemTypeCoin, models.ItemTypeRebind, models.ItemTypeFeatCode}
+		return []string{models.ItemTypeCoin, models.ItemTypeRebind, models.ItemTypeFeatCode, models.ItemTypeBizAd}
 	}
-	return []string{models.ItemTypeTime, models.ItemTypeRebind, models.ItemTypeFreeze, models.ItemTypeFeatCode}
+	return []string{models.ItemTypeTime, models.ItemTypeRebind, models.ItemTypeFreeze, models.ItemTypeFeatCode, models.ItemTypeBizAd}
 }
 
 // PriceInput is what the owner fills in for a new price row. Only the amount and the channels
@@ -151,7 +152,7 @@ func (s *PricingService) Create(appID string, in PriceInput, now time.Time) (*mo
 	if err := s.checkPriceEdition(appID, in.ItemType, in.EditionID); err != nil {
 		return nil, err
 	}
-	channels, err := normalizePriceChannels(in.Channels)
+	channels, err := normalizePriceChannels(in.ItemType, in.Channels)
 	if err != nil {
 		return nil, err
 	}
@@ -195,7 +196,11 @@ func (s *PricingService) Update(priceID string, amountMinor int64, channelList [
 	if amountMinor < 1 || amountMinor > PriceAmountMaxMinor {
 		return nil, ErrPriceAmountInvalid
 	}
-	channels, err := normalizePriceChannels(channelList)
+	row, err := s.Get(priceID)
+	if err != nil {
+		return nil, err
+	}
+	channels, err := normalizePriceChannels(row.ItemType, channelList)
 	if err != nil {
 		return nil, err
 	}
@@ -409,6 +414,13 @@ func (s *PricingService) checkPriceEdition(appID, itemType, editionID string) er
 // returns it in its one written form, so the same item cannot be priced twice under two names.
 func normalizePriceItem(itemType, itemCode string) (string, error) {
 	itemCode = strings.TrimSpace(itemCode)
+	if itemType == models.ItemTypeBizAd {
+		days, err := ParseAdDays(itemCode)
+		if err != nil || days > priceAdDaysMax {
+			return "", ErrPriceItemInvalid
+		}
+		return fmt.Sprintf("%s:%d", adItemPrefix, days), nil
+	}
 	if itemType == models.ItemTypeRebind {
 		count, err := ParseRebindCount(itemCode)
 		if err != nil || count > priceRebindCountMax {
@@ -444,8 +456,11 @@ func normalizePriceItem(itemType, itemCode string) (string, error) {
 }
 
 // normalizePriceChannels keeps each sale entry once, in PriceChannels order. No entry at all is
-// allowed: the row is then not on sale anywhere.
-func normalizePriceChannels(channels []string) (string, error) {
+// allowed: the row is then not on sale anywhere. An ad is sold only on owner-made orders.
+func normalizePriceChannels(itemType string, channels []string) (string, error) {
+	if itemType == models.ItemTypeBizAd && slices.ContainsFunc(channels, func(channel string) bool { return channel != models.PurchaseChannelDirect }) {
+		return "", ErrPriceChannelInvalid
+	}
 	kept := []string{}
 	for _, channel := range models.PriceChannels {
 		if slices.Contains(channels, channel) {

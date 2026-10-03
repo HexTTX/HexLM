@@ -608,6 +608,10 @@ func StoreItemWords(itemType, itemCode string) string {
 		if name == featItemPrefix && hasAmount {
 			return "功能买断 · " + amount
 		}
+	case models.ItemTypeBizAd:
+		if days, err := ParseAdDays(itemCode); err == nil {
+			return fmt.Sprintf("企业广告 · %d 天", days)
+		}
 	}
 	return itemCode
 }

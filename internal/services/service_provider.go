@@ -76,6 +76,11 @@ func (p Provider) Refund() *RefundService {
 	return NewRefundService(p.DB())
 }
 
+// Order returns the order page service.
+func (p Provider) Order() *OrderService {
+	return NewOrderService(p.DB())
+}
+
 // PaymentFlow creates a payment flow service with the provider DB.
 func (p Provider) PaymentFlow() *PaymentFlowService {
 	return NewPaymentFlowService(p.DB())

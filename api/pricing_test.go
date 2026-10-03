@@ -57,7 +57,7 @@ func TestPricingAPIKeepsThePriceListForTheOwner(t *testing.T) {
 	require.Len(t, listed["items"].([]any), 2)
 	require.EqualValues(t, 100, listed["max_rows"])
 	require.Equal(t, "time", listed["billing_mode"])
-	require.Equal(t, []any{"TIME", "ReBind", "Freeze", "FeatCode"}, listed["item_types"])
+	require.Equal(t, []any{"TIME", "ReBind", "Freeze", "FeatCode", "BizAd"}, listed["item_types"])
 	require.Equal(t, []any{"ocr"}, listed["feat_codes"])
 	require.Equal(t, http.StatusForbidden, callEnterpriseAPI(t, GetPrices, http.MethodGet, "/?app_id=end-user-line", "someone-else", nil, nil).Code)
 

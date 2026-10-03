@@ -158,9 +158,9 @@ func buyerBlock(db *gorm.DB, purchase *models.Purchase, now time.Time) (RefundBl
 }
 
 // refundableBlock says why a purchase cannot be refunded at all: only fulfilled store and in-app
-// purchases paid through a channel can, and only once.
+// purchases paid through a channel can, and console orders paid offline, and only once.
 func refundableBlock(purchase *models.Purchase) RefundBlock {
-	if !paidOnline(purchase) {
+	if !paidOnline(purchase) && purchase.Channel != models.PurchaseChannelDirect {
 		return RefundBlockNotPaidOnline
 	}
 	switch purchase.Status {
@@ -417,13 +417,16 @@ func (s *RefundService) MarkRefunded(askID string, input RefundOwnerInput, now t
 }
 
 // Start refunds a fulfilled store or in-app purchase on the owner's own initiative, found by its
-// order number on the refund page; it goes to the channel at once.
+// order number on the refund page; it goes to the channel at once. A
+// console order has no channel to go back through: the money was returned offline, and starting
+// books it as refunded at once.
 func (s *RefundService) Start(purchaseID, reason string, input RefundOwnerInput, now time.Time) (*models.RefundAsk, error) {
 	reason, err := refundText(reason, true)
 	if err != nil {
 		return nil, err
 	}
 	var askID string
+	offline := false
 	err = s.db.Transaction(func(tx *gorm.DB) error {
 		purchase, err := ownedPurchase(tx, input.OwnerID, purchaseID)
 		if err != nil {
@@ -438,12 +441,24 @@ func (s *RefundService) Start(purchaseID, reason string, input RefundOwnerInput,
 		if err := noAskUnderWay(tx, purchase.PurchaseID); err != nil {
 			return err
 		}
+		if purchase.Channel == models.PurchaseChannelDirect {
+			ask := newRefundAsk(purchase, models.RefundOriginOwner, reason, now)
+			ask.Status, ask.CreatedBy, ask.ReviewedBy, ask.ReviewedAt = models.RefundAskRefunding, input.OwnerID, input.OwnerID, &now
+			if err := tx.Create(ask).Error; err != nil {
+				return err
+			}
+			askID, offline = ask.AskID, true
+			return refundSucceededInTx(tx, ask, purchase, models.RefundAskRefunding, input.OwnerID, "", now)
+		}
 		ask, err := createSendingAsk(tx, purchase, models.RefundOriginOwner, reason, nil, input.OwnerID, now)
 		askID = ask.AskID
 		return err
 	})
 	if err != nil {
 		return nil, err
+	}
+	if offline {
+		return s.load(askID)
 	}
 	return s.submit(askID, now)
 }
@@ -818,7 +833,8 @@ func refundSucceededInTx(tx *gorm.DB, ask *models.RefundAsk, purchase *models.Pu
 
 // reclaimPurchaseInTx takes back what a fulfilled purchase granted: its cards are
 // revoked, redeemed ones taken back from whoever redeemed them and used rebind cards stop their
-// users' free switches; an in-app purchase granted straight onto its buyer is taken back there.
+// users' free switches; an in-app or personal console purchase granted straight onto its buyer is
+// taken back there. An ad order granted nothing.
 func reclaimPurchaseInTx(tx *gorm.DB, purchase *models.Purchase, now time.Time) error {
 	var ids []string
 	if err := tx.Model(&models.RedeemCode{}).Where("app_id = ? AND purchase_id = ?", purchase.AppID, purchase.PurchaseID).
@@ -830,7 +846,8 @@ func reclaimPurchaseInTx(tx *gorm.DB, purchase *models.Purchase, now time.Time) 
 			models.EnforceTagRefundReclaim, now)
 		return err
 	}
-	if purchase.Channel != models.PurchaseChannelInApp || purchase.EndUserID == nil || purchase.ItemType == models.ItemTypeRebind {
+	grantedOnto := purchase.Channel == models.PurchaseChannelInApp || purchase.Channel == models.PurchaseChannelDirect
+	if !grantedOnto || purchase.EndUserID == nil || purchase.ItemType == models.ItemTypeRebind || purchase.ItemType == models.ItemTypeBizAd {
 		return nil
 	}
 	grant, err := PurchaseGrant(purchase)

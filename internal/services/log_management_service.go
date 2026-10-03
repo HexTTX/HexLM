@@ -315,7 +315,7 @@ func operationActionGroupActions(group string) []string {
 	case "secrets_tokens":
 		return []string{"regenerate_secrets", "get_secrets", "app_key_reencrypt", "reveal", "copy", "mcp_token_create", "mcp_token_reveal", "mcp_token_view", "mcp_token_revoke", "code_sign_key"}
 	case "payment_fulfillment":
-		return []string{"recharge", "deliver", "process", "cancel", "retry", "reconcile_receipt", "resend_notification"}
+		return []string{"recharge", "deliver", "process", "cancel", "retry", "reconcile_receipt", "resend_notification", "mark_paid", "void", "start", "record", "mark_refunded", "decline"}
 	case "system_config":
 		return []string{"config", "export", "data_export", "update_config", "test", "test_email", "test_sms", "update_remark", "publish", "manifest", "pause", "resume", "send", "clean", "run", "health_check", "health_check_all", "refresh_cert", "delete_deliveries", "replay_delivery", "reconcile_key"}
 	default:

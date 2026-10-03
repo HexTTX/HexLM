@@ -27,9 +27,9 @@ type paySweepScheduler struct {
 }
 
 // StartPaySweepScheduler starts a pass each minute that asks the channels about started payments,
-// closes the ones whose window has passed, retries failed grants, follows refunds in flight and
-// sends due order mails, adding a reconciliation pass once an hour. Only the instance holding the
-// lease runs a pass.
+// closes the ones whose window has passed, retries failed grants, follows refunds in flight,
+// sends due order mails and reminds owners of console orders still unpaid after a day, adding a
+// reconciliation pass once an hour. Only the instance holding the lease runs a pass.
 //
 // Lifecycle: StopPaySweepScheduler ends the loop after the pass in progress.
 func StartPaySweepScheduler() {
@@ -67,6 +67,7 @@ func (s *paySweepScheduler) loop() {
 			s.service.RunSweepPass(now)
 			NewRefundService(s.service.db).RunRefundPass(now)
 			NewStoreCheckoutService(s.service.db).RunOrderMailPass(now)
+			NewOrderService(s.service.db).RunUnpaidPass(now)
 			if now.Sub(lastRecon) >= payReconInterval {
 				s.service.RunReconcilePass(now)
 				lastRecon = now

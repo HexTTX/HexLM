@@ -86,6 +86,9 @@ func TestPricingCreateRefusesWhatTheLineCannotSell(t *testing.T) {
 		"too many coins":               {pricingCoinLine, storeAndApp(models.ItemTypeCoin, "Gold:1000000001"), ErrPriceItemInvalid},
 		"too many rebind codes":        {pricingTimeLine, storeAndApp(models.ItemTypeRebind, "ReBind:101"), ErrPriceItemInvalid},
 		"a freeze over a year":         {pricingTimeLine, storeAndApp(models.ItemTypeFreeze, "Freeze:366"), ErrPriceItemInvalid},
+		"an ad over ten years":         {pricingTimeLine, PriceInput{ItemType: models.ItemTypeBizAd, ItemCode: "Ad:3651", AmountMinor: 990, Channels: []string{"Direct"}}, ErrPriceItemInvalid},
+		"an ad without days":           {pricingTimeLine, PriceInput{ItemType: models.ItemTypeBizAd, ItemCode: "Ad", AmountMinor: 990, Channels: []string{"Direct"}}, ErrPriceItemInvalid},
+		"an ad on the store":           {pricingTimeLine, PriceInput{ItemType: models.ItemTypeBizAd, ItemCode: "Ad:30", AmountMinor: 990, Channels: []string{"Store", "Direct"}}, ErrPriceChannelInvalid},
 		"a malformed feature":          {pricingTimeLine, storeAndApp(models.ItemTypeFeatCode, "Feat:Export"), ErrPriceItemInvalid},
 		"a feature without the prefix": {pricingTimeLine, storeAndApp(models.ItemTypeFeatCode, "export"), ErrPriceItemInvalid},
 		"a free row":                   {pricingTimeLine, PriceInput{ItemType: models.ItemTypeTime, ItemCode: models.TimeTierWeek}, ErrPriceAmountInvalid},
@@ -107,6 +110,22 @@ func TestPricingCreateRefusesWhatTheLineCannotSell(t *testing.T) {
 	require.Zero(t, count, "nothing refused is written")
 }
 
+func TestAdsArePricedByDaysOnEitherLineAndSoldOnlyOnOwnerOrders(t *testing.T) {
+	db := setupPricingTestDB(t)
+	prices := NewPricingService(db)
+	for _, line := range []string{pricingTimeLine, pricingCoinLine} {
+		row, err := prices.Create(line, PriceInput{ItemType: models.ItemTypeBizAd, ItemCode: " Ad:30 ", AmountMinor: 50000, Channels: []string{"Direct"}}, identityTestNow)
+		require.NoError(t, err, line)
+		require.Equal(t, "Ad:30", row.ItemCode)
+		require.Equal(t, "Direct", row.Channels)
+		_, err = prices.Update(row.PriceID, 60000, []string{"Direct", "InApp"}, identityTestNow)
+		require.ErrorIs(t, err, ErrPriceChannelInvalid, "an ad stays off the store and the app")
+		updated, err := prices.Update(row.PriceID, 60000, nil, identityTestNow)
+		require.NoError(t, err)
+		require.Empty(t, updated.Channels, "an ad may be taken off sale")
+	}
+	require.Equal(t, "企业广告 · 30 天", StoreItemWords(models.ItemTypeBizAd, "Ad:30"))
+}
 func TestPricingKeyIsTypeCodeAndEdition(t *testing.T) {
 	db := setupPricingTestDB(t)
 	prices := NewPricingService(db)
@@ -179,13 +198,13 @@ func TestPricingListTellsWhatANewRowMayUse(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, list.Items, 1)
 	require.Equal(t, models.BillingModeTime, list.BillingMode)
-	require.Equal(t, []string{models.ItemTypeTime, models.ItemTypeRebind, models.ItemTypeFreeze, models.ItemTypeFeatCode}, list.ItemTypes)
+	require.Equal(t, []string{models.ItemTypeTime, models.ItemTypeRebind, models.ItemTypeFreeze, models.ItemTypeFeatCode, models.ItemTypeBizAd}, list.ItemTypes)
 	require.Equal(t, []PriceEdition{{EditionID: "ed-std", Code: "std", Name: "标准版", Rank: 1}}, list.Editions, "beta editions are not sold")
 	require.Equal(t, []string{"basic", "export", "ocr"}, list.FeatCodes)
 
 	coins, err := prices.List(pricingCoinLine)
 	require.NoError(t, err)
-	require.Equal(t, []string{models.ItemTypeCoin, models.ItemTypeRebind, models.ItemTypeFeatCode}, coins.ItemTypes)
+	require.Equal(t, []string{models.ItemTypeCoin, models.ItemTypeRebind, models.ItemTypeFeatCode, models.ItemTypeBizAd}, coins.ItemTypes)
 	require.Empty(t, coins.Items)
 }
 

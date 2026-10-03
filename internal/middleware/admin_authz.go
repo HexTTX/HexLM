@@ -60,6 +60,12 @@ func AdminRoutePermission(method, path string) (string, bool) {
 		{"/api/v1/market/tier-features", "pricing:view", "pricing:update"},
 		// Refunds move money back to buyers: WriteRefund, apart from the ledger read.
 		{"/api/v1/market/refunds", "refund:view", "refund:write"},
+		// Orders read with the ledger; making and voiding a console order is pricing work, while
+		// booking its offline payment is MarkPaid, which accountants hold too.
+		{"/api/v1/market/orders/:id/mark-paid", "ledger:read", "order:mark-paid"},
+		{"/api/v1/market/orders/items", "pricing:view", "pricing:update"},
+		{"/api/v1/market/orders/buyers", "pricing:view", "pricing:update"},
+		{"/api/v1/market/orders", "ledger:read", "pricing:update"},
 		// ReadLedger covers resolving a payment case too: the conclusion moves no money.
 		{"/api/v1/ledger", "ledger:read", "ledger:read"},
 		{"/api/v1/agents", models.PermissionAgentView, models.PermissionAgentUpdate},

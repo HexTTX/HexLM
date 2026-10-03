@@ -42,11 +42,13 @@ func (grant Grant) timeItemCode() string {
 	return grant.Tier
 }
 
-// Item code prefixes of a freeze and of a bought feature: "Freeze:<days>" and "Feat:<code>".
+// Item code prefixes of a freeze, a bought feature, rebind codes and an ad: "Freeze:<days>",
+// "Feat:<code>", "ReBind:<count>" and "Ad:<days>".
 const (
 	freezeItemPrefix = "Freeze"
 	featItemPrefix   = "Feat"
 	rebindItemPrefix = "ReBind"
+	adItemPrefix     = "Ad"
 )
 
 // featCodePattern is the shape of a feature code, the same everywhere a line names one.
@@ -148,6 +150,20 @@ func ParseRebindCount(itemCode string) (int64, error) {
 		return 0, fmt.Errorf("%w: %q", ErrItemCodeInvalid, itemCode)
 	}
 	return count, nil
+}
+
+// ParseAdDays reads how many days an ad item code runs: "Ad:<days>". An ad
+// grants nothing; the days only say what was sold.
+func ParseAdDays(itemCode string) (int64, error) {
+	name, daysText, hasDays := strings.Cut(strings.TrimSpace(itemCode), ":")
+	if name != adItemPrefix || !hasDays {
+		return 0, fmt.Errorf("%w: %q", ErrItemCodeInvalid, itemCode)
+	}
+	days, err := strconv.ParseInt(daysText, 10, 64)
+	if err != nil || days <= 0 || days > maxGrantAmount/day {
+		return 0, fmt.Errorf("%w: %q", ErrItemCodeInvalid, itemCode)
+	}
+	return days, nil
 }
 
 func (grant Grant) validate() error {

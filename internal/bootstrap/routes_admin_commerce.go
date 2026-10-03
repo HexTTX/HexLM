@@ -9,7 +9,8 @@ import (
 )
 
 // registerAdminCommerceRoutes registers the commerce routes of the console: the price list, the
-// tier feature bundles, the refund asks and the payment cases with reconciliation progress.
+// tier feature bundles, the refund asks, the orders with the console's own and the payment cases
+// with reconciliation progress.
 // Merchant configs live with the other owner credentials under /system.
 func registerAdminCommerceRoutes(adminAPI *gin.RouterGroup) {
 	prices := adminAPI.Group("/market/prices")
@@ -39,6 +40,19 @@ func registerAdminCommerceRoutes(adminAPI *gin.RouterGroup) {
 		refunds.POST("/:id/retry", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.RetryRefund)
 		refunds.POST("/:id/mark-refunded", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.MarkRefundRefunded)
 		refunds.POST("/:id/decline", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.DeclineRefund)
+	}
+
+	// Booking an offline payment hands out what the order sold, so it is confirmed with the order
+	// number like a refund.
+	orders := adminAPI.Group("/market/orders")
+	{
+		orders.GET("", api.GetOrders)
+		orders.GET("/items", api.GetOrderItems)
+		orders.GET("/buyers", api.GetOrderBuyers)
+		orders.GET("/:id", api.GetOrder)
+		orders.POST("", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.CreateOrder)
+		orders.POST("/:id/mark-paid", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.MarkOrderPaid)
+		orders.POST("/:id/void", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.VoidOrder)
 	}
 
 	ledger := adminAPI.Group("/ledger")

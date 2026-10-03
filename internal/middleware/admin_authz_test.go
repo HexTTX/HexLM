@@ -50,6 +50,13 @@ func TestAdminRoutePermissionMapsKnownDomainsAndDiagnostics(t *testing.T) {
 		{http.MethodGet, "/api/v1/ledger/pay-cases", "ledger:read"},
 		{http.MethodPost, "/api/v1/ledger/pay-cases/:id/resolve", "ledger:read"},
 		{http.MethodGet, "/api/v1/ledger/recon-runs", "ledger:read"},
+		{http.MethodGet, "/api/v1/market/orders", "ledger:read"},
+		{http.MethodGet, "/api/v1/market/orders/:id", "ledger:read"},
+		{http.MethodGet, "/api/v1/market/orders/items", "pricing:view"},
+		{http.MethodGet, "/api/v1/market/orders/buyers", "pricing:view"},
+		{http.MethodPost, "/api/v1/market/orders", "pricing:update"},
+		{http.MethodPost, "/api/v1/market/orders/:id/void", "pricing:update"},
+		{http.MethodPost, "/api/v1/market/orders/:id/mark-paid", "order:mark-paid"},
 	}
 	for _, tt := range tests {
 		got, ok := AdminRoutePermission(tt.method, tt.path)
@@ -65,7 +72,6 @@ func TestAdminRoutePermissionFailsClosedForUnknownRoutes(t *testing.T) {
 	require.False(t, ok)
 	// The old commerce routes are gone with it, so their prefixes no longer map.
 	for _, route := range []struct{ method, path string }{
-		{http.MethodDelete, "/api/v1/market/orders/:id"},
 		{http.MethodGet, "/api/v1/market/products"},
 		{http.MethodGet, "/api/v1/sales/stats"},
 		{http.MethodPost, "/api/v1/promotions"},

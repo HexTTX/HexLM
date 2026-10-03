@@ -228,7 +228,7 @@ func (s *RefundService) views(asks []models.RefundAsk) ([]RefundView, error) {
 		if purchase.MerchantConfigID != nil {
 			merchantIDs = append(merchantIDs, *purchase.MerchantConfigID)
 		}
-		if purchase.Channel == models.PurchaseChannelInApp && purchase.EndUserID != nil {
+		if purchase.Channel != models.PurchaseChannelStore && purchase.EndUserID != nil {
 			buyerIDs = append(buyerIDs, *purchase.EndUserID)
 		}
 	}
@@ -296,7 +296,7 @@ func (s *RefundService) views(asks []models.RefundAsk) ([]RefundView, error) {
 				merchant := merchants[*purchase.MerchantConfigID]
 				view.PayChannel, view.Wallet = merchant.PayChannel, merchant.Wallet
 			}
-			if purchase.Channel == models.PurchaseChannelInApp && purchase.EndUserID != nil {
+			if purchase.Channel != models.PurchaseChannelStore && purchase.EndUserID != nil {
 				view.Buyer = buyers[*purchase.EndUserID]
 			}
 			view.CardTotal, view.CardRedeemed = cards[ask.PurchaseID].Total, cards[ask.PurchaseID].Redeemed
