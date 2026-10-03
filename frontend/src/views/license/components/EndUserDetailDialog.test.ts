@@ -126,6 +126,10 @@ const profile: EndUserProfile = {
 const responses: Record<string, unknown> = {
   '/license/users/eu-1': profile,
   '/license/users/eu-2': { ...profile, id: 'eu-2', user_name: 'bravo' },
+  '/license/users/eu-3': {
+    ...profile, id: 'eu-3', user_name: 'charlie',
+    renew_window: { agent_id: 'ag-1', agent_name: '星河数码', agent_active: true, since: '2026-10-04T12:00:00Z', until: '2027-01-02T12:00:00Z' }
+  },
   '/license/users/eu-1/redemptions': {
     items: [{
       id: 'rc-1', purchase_id: 'order-1', kind: 'trial', redeemed_at: '2026-09-10T00:00:00Z', order_no: 'A7K2M9QX', item_type: 'TIME', item_code: 'Days', source: 'trial_issue',
@@ -234,6 +238,15 @@ describe('EndUserDetailDialog', () => {
     expect(labels.every(label => label.length === 4)).toBe(true)
   })
 
+  it('names the agent and end of the renewal window, and says none when there is none', async () => {
+    const wrapper = await mountDialog()
+    expect(wrapper.get('[data-testid="end-user-detail-renew-window"]').text()).toBe('无')
+
+    await wrapper.setProps({ userId: 'eu-3' })
+    await flushPromises()
+    expect(wrapper.get('[data-testid="end-user-detail-renew-window"]').text()).toBe('游商 星河数码，到 2027-01-02')
+  })
+
   it('shows the dog under its serial, copies the whole key and swaps it from the menu', async () => {
     const dogKey = `46df47${'0'.repeat(54)}9fdd`
     const hardkey = { ...profile, mode: 'hardkey' as const, user_name: null, email_masked: '', phone_masked: '', dog_serial: 'HK-0001', dog_id: dogKey, dog_key_ver: 'sm2' as const }
@@ -245,7 +258,7 @@ describe('EndUserDetailDialog', () => {
     const wrapper = await mountDialog()
 
     const labels = wrapper.get('[data-testid="end-user-detail-profile-grid"]').findAll('p.text-\\[10px\\]').map(item => item.text())
-    expect(labels).toHaveLength(13)
+    expect(labels).toHaveLength(14)
     expect(wrapper.get('[data-tab="profile"]').text()).toContain('HK-0001')
     expect(wrapper.get('[data-testid="end-user-detail-dog-key"]').text()).toBe('SM2 · 46df47…9fdd')
     await wrapper.get('[data-testid="end-user-detail-dog-key-copy"]').trigger('click')
@@ -578,6 +591,7 @@ describe('EndUserDetailDialog', () => {
       expect(labels).toEqual(['基本信息', '权益明细', '兑换记录'])
       expect(wrapper.find('[data-tab="enforcements"]').exists()).toBe(true)
       expect(wrapper.get('[data-tab="profile"]').text()).toContain('a***@example.com')
+      expect(wrapper.find('[data-testid="end-user-detail-renew-window"]').exists()).toBe(false)
     })
 
     it('falls back to the first tab for a tab the agent does not have', async () => {

@@ -304,9 +304,29 @@ function copyDogKey() {
     toast.success('已复制公钥');
 }
 
-const profileRows = computed(() => {
+interface ProfileRow {
+    label: string;
+    value: string;
+    mono?: boolean;
+    // A whole row below three columns; twoColumns takes two cells at every width.
+    wide?: boolean;
+    twoColumns?: boolean;
+    dogKey?: boolean;
+    tooltip?: string;
+    testId?: string;
+}
+
+const profileRows = computed((): ProfileRow[] => {
     const value = profile.value;
     if (!value) return [];
+    const renew = value.renew_window;
+    // The owner's alone; it takes two cells so the agent and the date stay on one line.
+    const renewRow: ProfileRow[] = props.portal.agent ? [] : [{
+        label: '续费窗口',
+        value: renew ? `游商 ${renew.agent_name || '—'}，到 ${formatDateTime(renew.until, 'date')}` : '无',
+        twoColumns: true,
+        testId: 'end-user-detail-renew-window',
+    }];
     return [
         { label: '身份 ID', value: value.id, mono: true, wide: true },
         { label: '登录方式', value: END_USER_MODE_LABELS[value.mode] },
@@ -321,6 +341,7 @@ const profileRows = computed(() => {
         { label: '创建时间', value: formatDateTime(value.created_at) },
         { label: '最近认证', value: value.last_seen_at ? formatDateTime(value.last_seen_at) : '从未认证' },
         { label: '人工冻结', value: value.hold ? `自 ${formatDateTime(value.hold.occurred_at)}` : '否' },
+        ...renewRow,
     ];
 });
 </script>
@@ -387,7 +408,7 @@ const profileRows = computed(() => {
                         <TabsContent value="profile" class="mt-0">
                             <Card data-testid="end-user-detail-profile" class="shadow-none border-border/60">
                                 <CardContent data-testid="end-user-detail-profile-grid" class="grid grid-cols-2 gap-x-6 gap-y-3 p-4 xl:grid-cols-3">
-                                    <div v-for="row in profileRows" :key="row.label" :class="['min-w-0', row.wide && 'col-span-2 xl:col-span-1']">
+                                    <div v-for="row in profileRows" :key="row.label" :class="['min-w-0', row.twoColumns ? 'col-span-2' : row.wide && 'col-span-2 xl:col-span-1']">
                                         <p class="text-[10px] font-bold text-muted-foreground">{{ row.label }}</p>
                                         <HoverTooltip v-if="row.tooltip" :content="row.tooltip">
                                             <p :data-testid="row.testId" class="mt-0.5 w-fit max-w-full break-all text-sm text-foreground">{{ row.value }}</p>

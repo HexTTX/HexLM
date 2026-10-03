@@ -19,6 +19,7 @@ const filled = {
   promo_opt_out: false,
   hold: { record_id: 'er-1', occurred_at: '2026-09-25T00:00:00Z' },
   active_edition_name: '专业版',
+  renew_window: { agent_id: 'ag-1', agent_name: '星河数码科技有限公司', agent_active: true, since: '2026-10-04T12:00:00Z', until: '2027-01-02T12:00:00Z' },
 }
 
 const sparse = {
@@ -168,7 +169,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
       // Field labels in one grid row start at the same top.
       const fields = dialog.getByTestId('end-user-detail-profile').locator('p.text-\\[10px\\]')
       const fieldBoxes = await fields.evaluateAll(elements => elements.map(element => element.getBoundingClientRect().toJSON() as DOMRect))
-      expect(fieldBoxes.length).toBe(12)
+      expect(fieldBoxes.length).toBe(14)
       const rows = new Map<number, DOMRect[]>()
       for (const fieldBox of fieldBoxes) {
         const key = Math.round(fieldBox.y)
@@ -184,6 +185,14 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
         expect(lefts).toEqual(fullLefts!.slice(0, lefts.length))
       }
       if (columns === 2) expect(rowLefts[0]).toHaveLength(1)
+
+      // The renewal window comes last over two cells, which fills the last row, and stays on one line.
+      const renew = dialog.getByTestId('end-user-detail-renew-window')
+      await expect(renew).toHaveText(user === filled ? '游商 星河数码科技有限公司，到 2027-01-02' : '无')
+      expect((await box(renew)).height).toBeLessThanOrEqual(21)
+      expect(rowLefts.slice(-1)[0]).toHaveLength(columns - 1)
+      const lastLabel = fieldBoxes.slice(-1)[0]!
+      expect(Math.round(lastLabel.x)).toBe(fullLefts![columns - 2])
 
       await expectNoPageHorizontalOverflow(page)
 

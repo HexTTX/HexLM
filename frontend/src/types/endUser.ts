@@ -102,6 +102,15 @@ export interface EndUserHold {
     occurred_at: string;
 }
 
+/** The renewal window an identity is in: its in-app orders are recorded for the agent until then. */
+export interface EndUserRenewWindow {
+    agent_id: string;
+    agent_name: string;
+    agent_active: boolean;
+    since: string;
+    until: string;
+}
+
 export interface EndUserProfile extends EndUserListItem {
     // The dog's public key as hex and the algorithm it signs with; only hardware keys have them.
     dog_id: string | null;
@@ -113,6 +122,8 @@ export interface EndUserProfile extends EndUserListItem {
     promo_opt_out: boolean;
     hold: EndUserHold | null;
     active_edition_name: string | null;
+    // Owners only; left out when the identity is in no window.
+    renew_window?: EndUserRenewWindow;
 }
 
 export interface EndUserRedemption {

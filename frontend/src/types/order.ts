@@ -37,6 +37,9 @@ export interface Order {
     buyer_agent_id: string;
     buyer_agent_name: string;
     quantity: number;
+    // The agent a shop or in-app order is recorded for, named even after he was deleted.
+    sold_by_agent_id: string;
+    sold_by_agent_name: string;
     created_by_name: string;
     note: string;
     card_total: number;

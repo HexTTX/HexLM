@@ -48,6 +48,7 @@ const base: Order = {
   item_words: '专业版 · 月卡 · 30 天', amount_minor: 2990, currency: 'CNY', status: 'Fulfilled', overdue: false,
   purchased_at: '2026-10-03T04:00:00+08:00', paid_at: '2026-10-03T04:07:00+08:00', fulfilled_at: '2026-10-03T04:07:00+08:00',
   pay_channel: 'Aggregator', wallet: 'WeChat', out_trade_no: 'ptAbc', platform_txn_id: '4200001', buyer: null, advertiser: '', buyer_agent_id: '', buyer_agent_name: '', quantity: 0,
+  sold_by_agent_id: '', sold_by_agent_name: '',
   created_by_name: '', note: '', card_total: 1, card_redeemed: 0, refund_ask_id: '', refund_status: '',
 }
 const alice: CardRedeemer = { id: 'eu-1', mode: 'account', user_name: 'lin_xiao', email_masked: 'li***@example.com', phone_masked: '', dog_serial: null }
@@ -157,6 +158,23 @@ describe('OrderList', () => {
     await pick('order-source-filter', 'direct')
     await pick('order-line-filter', 'app-1')
     expect(lastListParams()).toEqual({ status: 'created', channel: 'direct', line: 'app-1', q: undefined, page: 1, page_size: 15 })
+  })
+
+  it('names the agent an order is recorded for in the row and in the buyer facts', async () => {
+    const inApp: Order = { ...base, purchase_id: 'pu-in-app', source: 'in_app', buyer: alice, sold_by_agent_id: 'ag-1', sold_by_agent_name: '星河数码' }
+    respond([base, inApp])
+    const wrapper = await mountPage()
+
+    const rows = wrapper.findAll('[data-testid="order-row"]')
+    expect(rows[0]!.find('[data-testid="order-sold-by"]').exists()).toBe(false)
+    expect(rows[1]!.get('[data-testid="order-buyer"]').text()).toBe('lin_xiao')
+    expect(rows[1]!.get('[data-testid="order-sold-by"]').text()).toBe('游商 星河数码')
+
+    await rows[1]!.get('[data-testid="order-open"]').trigger('click')
+    await flushPromises()
+    expect(byTestId('order-dialog-buyer').textContent).toBe('lin_xiao')
+    expect(byTestId('order-dialog-buyer-facts').textContent).toContain('记给游商')
+    expect(byTestId('order-dialog-sold-by').textContent).toBe('星河数码')
   })
 
   it('offers to clear the filters when nothing matches, and says so plainly when there are no orders', async () => {

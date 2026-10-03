@@ -137,6 +137,7 @@ const buyerFacts = computed(() => {
     if (item.buyer) facts.push({ key: 'buyer', label: '用户', value: endUserDisplayName(item.buyer) });
     if (item.advertiser) facts.push({ key: 'advertiser', label: '广告主', value: item.advertiser });
     if (item.buyer_agent_name) facts.push({ key: 'agent', label: '游商', value: item.buyer_agent_name });
+    if (item.sold_by_agent_name) facts.push({ key: 'sold-by', label: '记给游商', value: item.sold_by_agent_name });
     if (item.created_by_name) facts.push({ key: 'created-by', label: '开单人', value: item.created_by_name });
     return facts;
 });

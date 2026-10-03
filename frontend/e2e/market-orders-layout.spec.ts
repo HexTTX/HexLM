@@ -27,7 +27,8 @@ const orders = [
     amount_minor: 50000, pay_channel: '', wallet: '', out_trade_no: '', platform_txn_id: 'BANK-2026-10-03-001', advertiser: '星辰传媒科技有限公司',
     created_by_name: '会长甲', note: '首页横幅，十月整月', card_total: 0 },
   { ...base, purchase_id: 'pu-inapp', order_code: 'HoKMgTxk', source: 'in_app', item_type: 'ReBind', item_code: 'ReBind:5', item_words: '换机码 · 5 张',
-    amount_minor: 1250, buyer: { ...buyer, user_name: 'inapp1790972526' }, card_total: 5, card_redeemed: 2, refund_ask_id: 'ra7', refund_status: 'Pending' },
+    amount_minor: 1250, buyer: { ...buyer, user_name: 'inapp1790972526' }, card_total: 5, card_redeemed: 2, refund_ask_id: 'ra7', refund_status: 'Pending',
+    sold_by_agent_id: 'ag-1', sold_by_agent_name: '星河数码科技有限公司' },
   base,
 ]
 
@@ -152,6 +153,11 @@ test('phones keep the search with its create button and three equal filters, wit
 
   for (const row of await boxesOf(page.getByTestId('order-row'))) expect(row.height).toBeLessThanOrEqual(64)
   await expect(page.getByTestId('order-source').first()).toBeHidden()
+  // The agent an order is recorded for shares the second line with the buyer.
+  const inApp = page.getByTestId('order-row').nth(2)
+  await expect(inApp.getByTestId('order-sold-by')).toHaveText('游商 星河数码科技有限公司')
+  near((await boxOf(inApp.getByTestId('order-sold-by'))).top, (await boxOf(inApp.getByTestId('order-buyer'))).top)
+  expect((await boxOf(inApp.getByTestId('order-sold-by'))).right).toBeLessThanOrEqual((await boxOf(inApp.getByTestId('order-status'))).left)
 })
 
 test('the order dialog keeps the header row, puts the panels side by side and lines the buyer up with them', async ({ page }) => {

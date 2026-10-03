@@ -46,6 +46,10 @@ const state = computed(() => props.item.overdue
                     <span aria-hidden="true">·</span>
                     <span data-testid="order-buyer" class="min-w-0 truncate">{{ buyer }}</span>
                 </template>
+                <template v-if="item.sold_by_agent_name">
+                    <span aria-hidden="true">·</span>
+                    <span data-testid="order-sold-by" class="min-w-0 truncate">游商 {{ item.sold_by_agent_name }}</span>
+                </template>
             </div>
         </div>
         <Badge data-testid="order-status" :class="cn('h-5 shrink-0 px-1.5 text-[10px] shadow-none', state.class)">
