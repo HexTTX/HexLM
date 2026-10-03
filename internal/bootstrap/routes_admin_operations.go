@@ -39,7 +39,8 @@ func registerAdminOperationsRoutes(adminAPI *gin.RouterGroup) {
 		dashboard.GET("/geo-map", api.GetDashboardGeoMap)
 	}
 
-	// Agents: accounts, their place in the chain and terms, and the owner's program.
+	// Agents: accounts, their place in the chain and terms, wholesale, commissions and the owner's
+	// program.
 	agents := adminAPI.Group("/agents")
 	{
 		agents.GET("", api.GetAgents)
@@ -48,6 +49,10 @@ func registerAdminOperationsRoutes(adminAPI *gin.RouterGroup) {
 		agents.GET("/wholesale/buyers", api.GetWholesaleBuyers)
 		agents.GET("/wholesale/items", api.GetWholesaleItems)
 		agents.GET("/wholesale/fetches", api.GetWholesaleFetches)
+		agents.GET("/commissions", api.GetCommissions)
+		agents.GET("/commissions/queue", api.GetCommissionQueue)
+		agents.GET("/commissions/payouts", api.GetCommissionPayouts)
+		agents.POST("/commissions/payouts", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.MarkCommissionPayout)
 		agents.GET("/program", api.GetAgentProgram)
 		agents.PUT("/program", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.UpdateAgentProgram)
 		agents.GET("/:id", api.GetAgent)

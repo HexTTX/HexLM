@@ -51,6 +51,7 @@ type Config struct {
 	Admin            AdminConfig            `yaml:"admin"` // 管理员初始配置
 	CardIssue        CardIssueConfig        `yaml:"card_issue"`
 	StorePayment     StorePaymentConfig     `yaml:"store_payment"`
+	Commission       CommissionConfig       `yaml:"commission"`
 	StoreRate        StoreRateConfig        `yaml:"store_rate"`
 	TerminalSession  TerminalSessionConfig  `yaml:"terminal_session"`
 	TerminalProtocol TerminalProtocolConfig `yaml:"terminal_protocol"`
@@ -276,6 +277,13 @@ type CardIssueConfig struct {
 	// TrialCap is how many live trial cards one line may hold at once: not redeemed, not revoked
 	// and not past their redemption deadline. It is counted per line; 0 uses the default.
 	TrialCap int `yaml:"trial_cap"`
+}
+
+// CommissionConfig holds the timing of agent commissions.
+type CommissionConfig struct {
+	// GuardPeriodDays is how long a commission stays locked after its order is fulfilled, so a
+	// refund in that time revokes it before anything is paid out; 0 uses the default.
+	GuardPeriodDays int `yaml:"guard_period_days"`
 }
 
 // StorePaymentConfig holds the card redemption windows and the online payment timing and cap.
@@ -896,11 +904,12 @@ func DefaultConfig() *Config {
 				Force:             false,
 			},
 		},
-		Preflight: PreflightConfig{Bypass: false, BypassReason: ""},
-		App:       AppConfig{Name: "HexLM", Version: "3.2.0", Environment: "production", PublicBaseURL: "", IDPrefix: "Hex", Defaults: AppDefaults{LoginMode: "account,card", BillingMode: "time", Status: "active", MarketEnabled: true, MarketAllowRefund: false, PromotionEnabled: true, AgentEnabled: true, CloudEnabled: true}},
-		Password:  PasswordConfig{MinLength: 8, BcryptCost: 10, KdfMemory: DefaultKdfMemoryMiB, KdfTime: DefaultKdfTime, RequireUpper: true, RequireLower: true, RequireDigit: true, RequireSpecial: false},
-		Admin:     AdminConfig{},
-		CardIssue: CardIssueConfig{TrialCap: DefaultTrialCap},
+		Preflight:  PreflightConfig{Bypass: false, BypassReason: ""},
+		App:        AppConfig{Name: "HexLM", Version: "3.2.0", Environment: "production", PublicBaseURL: "", IDPrefix: "Hex", Defaults: AppDefaults{LoginMode: "account,card", BillingMode: "time", Status: "active", MarketEnabled: true, MarketAllowRefund: false, PromotionEnabled: true, AgentEnabled: true, CloudEnabled: true}},
+		Password:   PasswordConfig{MinLength: 8, BcryptCost: 10, KdfMemory: DefaultKdfMemoryMiB, KdfTime: DefaultKdfTime, RequireUpper: true, RequireLower: true, RequireDigit: true, RequireSpecial: false},
+		Admin:      AdminConfig{},
+		CardIssue:  CardIssueConfig{TrialCap: DefaultTrialCap},
+		Commission: CommissionConfig{GuardPeriodDays: DefaultGuardPeriodDays},
 		StorePayment: StorePaymentConfig{
 			RedeemTTLPaidDays: DefaultRedeemTTLPaidDays, RedeemTTLTrialDays: DefaultRedeemTTLTrialDays,
 		},
@@ -1335,6 +1344,21 @@ func GetTrialCap() int {
 		return ConfigData.CardIssue.TrialCap
 	}
 	return DefaultTrialCap
+}
+
+// Commission guard period default and bound, in days (PR GuardPeriod).
+const (
+	DefaultGuardPeriodDays = 30
+	maxGuardPeriodDays     = 365
+)
+
+// GetCommissionGuardPeriod returns how long a commission stays locked after its order is fulfilled.
+func GetCommissionGuardPeriod() time.Duration {
+	days := DefaultGuardPeriodDays
+	if ConfigData != nil && ConfigData.Commission.GuardPeriodDays >= 1 && ConfigData.Commission.GuardPeriodDays <= maxGuardPeriodDays {
+		days = ConfigData.Commission.GuardPeriodDays
+	}
+	return time.Duration(days) * 24 * time.Hour
 }
 
 // Terminal heartbeat interval bounds, in seconds.

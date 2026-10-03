@@ -19,6 +19,10 @@ const paySweepInterval = time.Minute
 // pulled at most once a calendar day, so most passes only read the run table.
 const payReconInterval = time.Hour
 
+// commissionPromoteInterval is how often locked commissions past their guard period are written
+// settlable; the pages read the state by the clock, so the write only keeps the table honest.
+const commissionPromoteInterval = time.Hour
+
 type paySweepScheduler struct {
 	service  *PaymentFlowService
 	now      func() time.Time
@@ -29,7 +33,7 @@ type paySweepScheduler struct {
 // StartPaySweepScheduler starts a pass each minute that asks the channels about started payments,
 // closes the ones whose window has passed, retries failed grants, follows refunds in flight,
 // sends due order mails and reminds owners of console orders still unpaid after a day, adding a
-// reconciliation pass once an hour. Only the instance holding the lease runs a pass.
+// reconciliation pass and the promotion of commissions past their guard period once an hour. Only the instance holding the lease runs a pass.
 //
 // Lifecycle: StopPaySweepScheduler ends the loop after the pass in progress.
 func StartPaySweepScheduler() {
@@ -57,7 +61,7 @@ func WaitPaySweepScheduler(ctx context.Context) error {
 }
 
 func (s *paySweepScheduler) loop() {
-	var lastRecon time.Time
+	var lastRecon, lastPromote time.Time
 	pass := func() {
 		if s.service.db == nil {
 			return
@@ -71,6 +75,10 @@ func (s *paySweepScheduler) loop() {
 			if now.Sub(lastRecon) >= payReconInterval {
 				s.service.RunReconcilePass(now)
 				lastRecon = now
+			}
+			if now.Sub(lastPromote) >= commissionPromoteInterval {
+				NewCommissionService(s.service.db).RunPromotePass(now)
+				lastPromote = now
 			}
 		})
 	}

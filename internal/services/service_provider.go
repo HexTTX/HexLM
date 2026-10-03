@@ -86,6 +86,11 @@ func (p Provider) Wholesale() *WholesaleService {
 	return NewWholesaleService(p.DB())
 }
 
+// Commissions returns the agent commission service.
+func (p Provider) Commissions() *CommissionService {
+	return NewCommissionService(p.DB())
+}
+
 // SalesLedger returns the sales ledger service.
 func (p Provider) SalesLedger() *SalesLedgerService {
 	return NewSalesLedgerService(p.DB())

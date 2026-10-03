@@ -128,6 +128,14 @@ func advancePurchaseInTx(tx *gorm.DB, purchaseID, target string, now time.Time) 
 		return result.Error
 	}
 	if result.RowsAffected == 1 {
+		// Commissions move with the order: accrued when it is fulfilled, revoked or clawed back when
+		// it is refunded.
+		switch target {
+		case models.PurchaseStatusFulfilled:
+			return accrueCommissionsInTx(tx, purchaseID, now)
+		case models.PurchaseStatusRefunded:
+			return revokeCommissionsInTx(tx, purchaseID, now)
+		}
 		return nil
 	}
 	var count int64

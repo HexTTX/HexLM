@@ -7,6 +7,7 @@ import (
 
 	"hexlm/database/models"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 )
 
@@ -109,7 +110,7 @@ func TestTheLedgerBooksReceiptsOnArrivalAndRefundsWhenTheMoneyWentBack(t *testin
 func TestTheLedgerRefusesFiltersItDoesNotKnow(t *testing.T) {
 	f := setupLedger(t)
 	for _, filter := range []LedgerFilter{
-		{Kind: "commission"}, {Source: CardBatchSourceTrial}, {Source: "nope"}, {Merchant: "mc-someone-else"},
+		{Kind: "payout"}, {Source: CardBatchSourceTrial}, {Source: "nope"}, {Merchant: "mc-someone-else"},
 	} {
 		_, err := f.ledger.List("owner-1", filter, flowNow)
 		require.ErrorIs(t, err, ErrLedgerFilterInvalid, "%+v", filter)
@@ -149,4 +150,61 @@ func TestTheLedgerExportsTheFilterAsCSV(t *testing.T) {
 	export, err = f.ledger.Export("owner-1", LedgerFilter{Kind: LedgerKindRefund}, flowNow)
 	require.NoError(t, err)
 	require.Equal(t, 1, export.Rows, "the export follows the kind and the search")
+}
+
+func TestTheLedgerBooksCommissionPayoutsOnTheDayTheyWerePaid(t *testing.T) {
+	f := setupLedger(t)
+	paidAt := flowNow.Add(3 * time.Hour)
+	for _, amount := range []int64{100, 50} {
+		require.NoError(t, f.db.Create(&models.CommissionRecord{CommissionID: uuid.NewString(), AppID: "line-1", PurchaseID: f.store.PurchaseID,
+			AgentID: "agent-zhang", Tier: models.CommissionTierSeller, AmountMinor: amount, Status: models.CommissionSettled,
+			AccruedAt: flowNow.AddDate(0, -2, 0), SettledAt: &paidAt, SettledBy: "owner-1", PayoutRef: "BANK-P-1"}).Error)
+	}
+
+	page := f.list(t, LedgerFilter{})
+	require.EqualValues(t, 4, page.Total)
+	payout := page.Items[0]
+	require.Equal(t, LedgerKindCommission, payout.Kind)
+	require.EqualValues(t, -150, payout.AmountMinor, "one row for the mark, out")
+	require.Equal(t, "张三", payout.AgentName)
+	require.Equal(t, "BANK-P-1", payout.PayoutRef)
+	require.EqualValues(t, 2, payout.PayoutCount)
+	require.True(t, payout.At.Equal(paidAt))
+	require.Equal(t, LedgerSummary{ReceiptCount: 2, ReceiptMinor: 9890, RefundCount: 1, RefundMinor: 6900,
+		CommissionCount: 1, CommissionMinor: 150, NetMinor: 2840}, page.Summary)
+
+	page = f.list(t, LedgerFilter{Kind: LedgerKindCommission, Query: "BANK-P"})
+	require.EqualValues(t, 1, page.Total)
+	page = f.list(t, LedgerFilter{AppID: "line-1"})
+	require.EqualValues(t, 3, page.Total, "a payout belongs to no line")
+	require.Zero(t, page.Summary.CommissionMinor)
+	page = f.list(t, LedgerFilter{Kind: LedgerKindCommission, Source: CardBatchSourceShop})
+	require.Zero(t, page.Total)
+
+	export, err := f.ledger.Export("owner-1", LedgerFilter{Kind: LedgerKindCommission}, flowNow)
+	require.NoError(t, err)
+	require.Contains(t, string(export.Data), ",佣金,-1.50,,,佣金打款 · 张三,,,,BANK-P-1")
+}
+
+func TestAnAgentsLedgerHoldsOnlyTheOrdersRecordedForHim(t *testing.T) {
+	f := setupCommission(t)
+	sold := f.sellAndPay(t)
+	ledger := NewSalesLedgerService(f.db)
+
+	page, err := ledger.AgentList("agent-zhang", []string{"line-1"}, LedgerFilter{}, flowNow)
+	require.NoError(t, err)
+	require.EqualValues(t, 1, page.Total)
+	require.Equal(t, sold.DisplayCode, page.Items[0].OrderCode)
+	require.Equal(t, LedgerSummary{ReceiptCount: 1, ReceiptMinor: 2990, NetMinor: 2990}, page.Summary)
+	require.Empty(t, page.Items[0].OutTradeNo, "the owner's payment details stay with him")
+	require.Empty(t, page.Items[0].MerchantName)
+
+	page, err = ledger.AgentList("agent-li", []string{"line-1"}, LedgerFilter{}, flowNow)
+	require.NoError(t, err)
+	require.Zero(t, page.Total, "a downline's sale is not his upline's")
+	page, err = ledger.AgentList("agent-zhang", nil, LedgerFilter{}, flowNow)
+	require.NoError(t, err)
+	require.Zero(t, page.Total)
+	_, err = ledger.AgentList("agent-zhang", []string{"line-1"}, LedgerFilter{Kind: LedgerKindCommission}, flowNow)
+	require.ErrorIs(t, err, ErrLedgerFilterInvalid)
 }

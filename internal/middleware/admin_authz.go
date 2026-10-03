@@ -73,6 +73,8 @@ func AdminRoutePermission(method, path string) (string, bool) {
 		{"/api/v1/agents/wholesale/buyers", "pricing:view", "pricing:update"},
 		{"/api/v1/agents/wholesale/items", "pricing:view", "pricing:update"},
 		{"/api/v1/agents/wholesale", "ledger:read", "pricing:update"},
+		// Commissions read with the ledger; marking a payout paid is PayoutMark, which moves no money.
+		{"/api/v1/agents/commissions", "ledger:read", "payout:mark"},
 		// The agent program is pricing work; the agents themselves are account work.
 		{"/api/v1/agents/program", models.PermissionAgentView, "pricing:update"},
 		{"/api/v1/agents", models.PermissionAgentView, models.PermissionAgentUpdate},

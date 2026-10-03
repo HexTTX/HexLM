@@ -67,6 +67,10 @@ func RegisterRoutes(r *gin.Engine) {
 	agentAPI.POST("/wholesale/orders/:id/codes", AgentWriteRateLimit("agent.wholesale.fetch_codes"), api.FetchAgentWholesaleCodes)
 	agentAPI.GET("/wholesale/prices", api.GetAgentWholesalePrices)
 
+	agentAPI.GET("/ledger/sales", api.GetAgentSalesLedger)
+	agentAPI.GET("/commissions", api.GetAgentCommissions)
+	agentAPI.GET("/commissions/payouts", api.GetAgentCommissionPayouts)
+
 	agentSystem := agentAPI.Group("/system")
 	agentSystem.Use(middleware.GlobalRateLimitMiddlewareWithHTTPStatus(10*time.Second, 6))
 	agentSystem.GET("/status", api.GetAgentSystemStatus)

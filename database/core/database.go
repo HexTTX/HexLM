@@ -465,6 +465,7 @@ func databaseSchemaModels() []interface{} {
 		&models.Agent{},
 		&models.AgentTerms{},
 		&models.AgentProgram{},
+		&models.CommissionRecord{},
 		&models.StoreNotice{},
 		&models.SignupPolicy{},
 		&models.StorePolicy{},

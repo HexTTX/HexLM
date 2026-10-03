@@ -1336,6 +1336,567 @@
     },
     {
       "auth": true,
+      "method": "GET",
+      "name": "获取打款队列",
+      "path": "/api/v1/agents/commissions/queue",
+      "desc": "这个月的待打款：每个游商一笔，月初零点之前转可结、还没打的佣金减去扣回；合计不大于零的不列",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer <token>",
+          "help": "获取打款队列接口中的请求字段：管理员登录令牌，格式 Bearer <token>。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        }
+      ],
+      "request_payload_mode": "plain",
+      "response_payload_mode": "plain",
+      "response": "{\"items\":[{\"agent_id\":\"agent_001\",\"agent_name\":\"星河数码\",\"agent_kind\":\"Promoter\",\"count\":12,\"amount_minor\":35880,\"clawback_count\":1,\"clawback_minor\":-1495,\"earliest_at\":\"2026-08-20T10:00:00Z\"}],\"cutoff\":\"2026-10-31T16:00:00Z\"}",
+      "response_schema": [
+        {
+          "fields": [
+            {
+              "desc": "游商 ID",
+              "help": "获取打款队列接口中的游商 ID，标已打款时原样带回。",
+              "name": "agent_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "游商名称",
+              "help": "获取打款队列接口中的游商名称，删掉的游商照样写。",
+              "name": "agent_name",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "型号",
+              "help": "获取打款队列接口中的型号：Promoter 推广型，Wholesaler 批发型。",
+              "name": "agent_kind",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "笔数",
+              "help": "获取打款队列接口中的笔数：这一笔含几条佣金，扣回也算一条，标已打款时原样带回。",
+              "name": "count",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "金额（分）",
+              "help": "获取打款队列接口中的金额：这一笔的合计，扣回已减去，单位分，标已打款时原样带回。",
+              "name": "amount_minor",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "扣回笔数",
+              "help": "获取打款队列接口中的扣回笔数：已打款后又退款记下的负数条数。",
+              "name": "clawback_count",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "扣回金额（分）",
+              "help": "获取打款队列接口中的扣回金额：负数，单位分。",
+              "name": "clawback_minor",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "最早计提时刻",
+              "help": "获取打款队列接口中的最早计提时刻：这一笔里最早的一条佣金是什么时候记的。",
+              "name": "earliest_at",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "desc": "待打款",
+          "help": "获取打款队列接口中的待打款：每个游商一笔，按金额从大到小。",
+          "name": "items",
+          "required": true,
+          "type": "array"
+        },
+        {
+          "desc": "截止时刻",
+          "help": "获取打款队列接口中的截止时刻：业务时区当月第一天零点，在它之前转可结的进这一笔。",
+          "name": "cutoff",
+          "required": true,
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "method": "POST",
+      "name": "标已打款",
+      "path": "/api/v1/agents/commissions/payouts",
+      "desc": "线下打完款后，把一个游商这个月的一笔标成已结、写上打款流水号；标了不能撤，笔数或金额跟队列对不上回 409",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer <token>",
+          "help": "标已打款接口中的请求字段：管理员登录令牌，格式 Bearer <token>。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "游商 ID，取自打款队列",
+          "help": "标已打款接口中的请求字段：游商 ID，取自打款队列。",
+          "location": "body",
+          "name": "agent_id",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "打款流水号，最多 64 位",
+          "help": "标已打款接口中的请求字段：打款流水号，最多 64 位。",
+          "location": "body",
+          "name": "payout_ref",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "打款队列里这一笔的笔数",
+          "help": "标已打款接口中的请求字段：打款队列里这一笔的笔数。",
+          "location": "body",
+          "name": "count",
+          "required": true,
+          "requirement": "required",
+          "schema": "number",
+          "type": "number"
+        },
+        {
+          "desc": "打款队列里这一笔的金额，单位分",
+          "help": "标已打款接口中的请求字段：打款队列里这一笔的金额，单位分。",
+          "location": "body",
+          "name": "amount_minor",
+          "required": true,
+          "requirement": "required",
+          "schema": "number",
+          "type": "number"
+        }
+      ],
+      "request_payload_mode": "plain",
+      "response_payload_mode": "plain",
+      "response": "{\"agent_id\":\"agent_001\",\"agent_name\":\"星河数码\",\"payout_ref\":\"BANK-2026-11-01\",\"count\":12,\"amount_minor\":35880,\"settled_at\":\"2026-11-02T03:00:00Z\"}",
+      "response_schema": [
+        {
+          "desc": "游商 ID",
+          "help": "标已打款接口中的游商 ID。",
+          "name": "agent_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "游商名称",
+          "help": "标已打款接口中的游商名称。",
+          "name": "agent_name",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "打款流水号",
+          "help": "标已打款接口中的打款流水号，去掉了首尾空白。",
+          "name": "payout_ref",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "笔数",
+          "help": "标已打款接口中的标成已结的佣金条数。",
+          "name": "count",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "金额（分）",
+          "help": "标已打款接口中的这一笔的金额，单位分。",
+          "name": "amount_minor",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "标记时刻",
+          "help": "标已打款接口中的标记时刻，这一笔里每条佣金都写这一刻。",
+          "name": "settled_at",
+          "required": true,
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "method": "GET",
+      "name": "获取佣金明细",
+      "path": "/api/v1/agents/commissions",
+      "desc": "列会长名下游商的每条佣金，按计提时刻倒序；锁定的过了保护期按可结显示",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer <token>",
+          "help": "获取佣金明细接口中的请求字段：管理员登录令牌，格式 Bearer <token>。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "状态：locked 锁定、settlable 可结、settled 已结、revoked 已冲销，不传为全部",
+          "help": "获取佣金明细接口中的请求字段：状态：locked 锁定、settlable 可结、settled 已结、revoked 已冲销，不传为全部。",
+          "location": "query",
+          "name": "status",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "desc": "按游商 ID 过滤",
+          "help": "获取佣金明细接口中的请求字段：按游商 ID 过滤。",
+          "location": "query",
+          "name": "agent",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "desc": "按软件线过滤",
+          "help": "获取佣金明细接口中的请求字段：按软件线过滤。",
+          "location": "query",
+          "name": "line",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "desc": "按订单号或打款流水号包含匹配",
+          "help": "获取佣金明细接口中的请求字段：按订单号或打款流水号包含匹配。",
+          "location": "query",
+          "name": "q",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "constraint": {
+            "minimum": 1
+          },
+          "desc": "页码，默认 1",
+          "help": "获取佣金明细接口中的请求字段：页码，默认 1。",
+          "location": "query",
+          "name": "page",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "constraint": {
+            "minimum": 1,
+            "maximum": 100
+          },
+          "desc": "每页数量，默认 15，最大 100",
+          "help": "获取佣金明细接口中的请求字段：每页数量，默认 15，最大 100。",
+          "location": "query",
+          "name": "page_size",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        }
+      ],
+      "request_payload_mode": "plain",
+      "response_payload_mode": "plain",
+      "response": "{\"items\":[{\"commission_id\":\"cm_001\",\"purchase_id\":\"pu_001\",\"order_code\":\"ZxCtQmGm\",\"app_id\":\"app_001\",\"app_name\":\"图层工作室\",\"item_words\":\"月卡 · 30 天\",\"order_amount_minor\":2990,\"agent_id\":\"agent_001\",\"agent_name\":\"星河数码\",\"tier\":\"Seller\",\"clawback\":false,\"amount_minor\":150,\"status\":\"Locked\",\"accrued_at\":\"2026-10-04T11:00:00Z\",\"settlable_at\":\"2026-11-03T11:00:00Z\",\"settled_at\":null,\"payout_ref\":\"\"}],\"total\":1}",
+      "response_schema": [
+        {
+          "fields": [
+            {
+              "desc": "佣金 ID",
+              "help": "获取佣金明细接口中的佣金 ID。",
+              "name": "commission_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "订单 ID",
+              "help": "获取佣金明细接口中的订单 ID，打开交易订单详情用。",
+              "name": "purchase_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "订单号",
+              "help": "获取佣金明细接口中的订单号。",
+              "name": "order_code",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "软件线 ID",
+              "help": "获取佣金明细接口中的软件线 ID。",
+              "name": "app_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "软件线名称",
+              "help": "获取佣金明细接口中的软件线名称。",
+              "name": "app_name",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "商品",
+              "help": "获取佣金明细接口中的商品，带版本名。",
+              "name": "item_words",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "订单金额（分）",
+              "help": "获取佣金明细接口中的订单金额，单位分。",
+              "name": "order_amount_minor",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "游商 ID",
+              "help": "获取佣金明细接口中的拿这条佣金的游商 ID。",
+              "name": "agent_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "游商名称",
+              "help": "获取佣金明细接口中的拿这条佣金的游商名称。",
+              "name": "agent_name",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "层级",
+              "help": "获取佣金明细接口中的层级：Seller 本人卖出，Upline1 下级卖出，Upline2 二级下级卖出。",
+              "name": "tier",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "是否扣回",
+              "help": "获取佣金明细接口中的是否扣回：已打款后原单退款记下的负数。",
+              "name": "clawback",
+              "required": true,
+              "type": "boolean"
+            },
+            {
+              "desc": "佣金金额（分）",
+              "help": "获取佣金明细接口中的佣金金额，扣回为负，单位分。",
+              "name": "amount_minor",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "状态",
+              "help": "获取佣金明细接口中的状态：Locked 锁定、Settlable 可结、Settled 已结、Revoked 已冲销，按此刻的时间读。",
+              "name": "status",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "计提时刻",
+              "help": "获取佣金明细接口中的计提时刻：订单转已履约那一刻，扣回是退款落定那一刻。",
+              "name": "accrued_at",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "可结时刻",
+              "help": "获取佣金明细接口中的可结时刻：计提起过了保护期的那一刻。",
+              "name": "settlable_at",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "打款时刻",
+              "help": "获取佣金明细接口中的打款时刻：标已打款那一刻，没打为 null。",
+              "name": "settled_at",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "打款流水号",
+              "help": "获取佣金明细接口中的打款流水号，没打为空字符串。",
+              "name": "payout_ref",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "desc": "佣金",
+          "help": "获取佣金明细接口中的佣金：每条一行。",
+          "name": "items",
+          "required": true,
+          "type": "array"
+        },
+        {
+          "desc": "总数",
+          "help": "获取佣金明细接口中的符合筛选的佣金条数。",
+          "name": "total",
+          "required": true,
+          "type": "number"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "method": "GET",
+      "name": "获取打款记录",
+      "path": "/api/v1/agents/commissions/payouts",
+      "desc": "列每一次标已打款，按标记时刻倒序",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer <token>",
+          "help": "获取打款记录接口中的请求字段：管理员登录令牌，格式 Bearer <token>。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "按打款流水号或游商名包含匹配",
+          "help": "获取打款记录接口中的请求字段：按打款流水号或游商名包含匹配。",
+          "location": "query",
+          "name": "q",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "constraint": {
+            "minimum": 1
+          },
+          "desc": "页码，默认 1",
+          "help": "获取打款记录接口中的请求字段：页码，默认 1。",
+          "location": "query",
+          "name": "page",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "constraint": {
+            "minimum": 1,
+            "maximum": 100
+          },
+          "desc": "每页数量，默认 15，最大 100",
+          "help": "获取打款记录接口中的请求字段：每页数量，默认 15，最大 100。",
+          "location": "query",
+          "name": "page_size",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        }
+      ],
+      "request_payload_mode": "plain",
+      "response_payload_mode": "plain",
+      "response": "{\"items\":[{\"agent_id\":\"agent_001\",\"agent_name\":\"星河数码\",\"payout_ref\":\"BANK-2026-11-01\",\"count\":12,\"amount_minor\":35880,\"settled_at\":\"2026-11-02T03:00:00Z\",\"settled_by\":\"user_001\",\"settled_by_name\":\"会长甲\"}],\"total\":1}",
+      "response_schema": [
+        {
+          "fields": [
+            {
+              "desc": "游商 ID",
+              "help": "获取打款记录接口中的游商 ID。",
+              "name": "agent_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "游商名称",
+              "help": "获取打款记录接口中的游商名称。",
+              "name": "agent_name",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "打款流水号",
+              "help": "获取打款记录接口中的打款流水号。",
+              "name": "payout_ref",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "笔数",
+              "help": "获取打款记录接口中的这一次标成已结的佣金条数。",
+              "name": "count",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "金额（分）",
+              "help": "获取打款记录接口中的这一次的金额，单位分。",
+              "name": "amount_minor",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "标记时刻",
+              "help": "获取打款记录接口中的标记时刻。",
+              "name": "settled_at",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "标记人 ID",
+              "help": "获取打款记录接口中的标记人的后台账号 ID。",
+              "name": "settled_by",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "标记人",
+              "help": "获取打款记录接口中的标记人的显示名。",
+              "name": "settled_by_name",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "desc": "打款记录",
+          "help": "获取打款记录接口中的打款记录：每标一次一行。",
+          "name": "items",
+          "required": true,
+          "type": "array"
+        },
+        {
+          "desc": "总数",
+          "help": "获取打款记录接口中的符合筛选的打款记录条数。",
+          "name": "total",
+          "required": true,
+          "type": "number"
+        }
+      ]
+    },
+    {
+      "auth": true,
       "desc": "读取会长的分销方案，没存过时给默认值",
       "method": "GET",
       "name": "获取分销方案",

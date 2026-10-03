@@ -45,8 +45,12 @@ func TestAdminAgentRoutesCoexistStaticAndParam(t *testing.T) {
 		http.MethodGet + " /api/v1/agents/wholesale/buyers",
 		http.MethodGet + " /api/v1/agents/wholesale/items",
 		http.MethodGet + " /api/v1/agents/wholesale/fetches",
+		http.MethodGet + " /api/v1/agents/commissions",
+		http.MethodGet + " /api/v1/agents/commissions/queue",
+		http.MethodGet + " /api/v1/agents/commissions/payouts",
+		http.MethodPost + " /api/v1/agents/commissions/payouts",
 	} {
-		require.True(t, routes[route], "wholesale route must be registered: %s", route)
+		require.True(t, routes[route], "wholesale and commission routes must be registered: %s", route)
 	}
 	// The agent ledger, supply orders and card fetch audits left with the old commerce model, and
 	// the status counts with the old list.

@@ -139,6 +139,10 @@ MySQL 和 PostgreSQL Docker Compose 默认启动 Redis，并设置 `REDIS_ENABLE
 
 三项缺省或越界时都取默认值。
 
+## 游商佣金
+
+- `commission.guard_period_days`：退款保护期，游商佣金从订单履约那一刻起锁定的天数，1 到 365，默认 30。期间原单退款，佣金直接冲销；熬过保护期才转可结，在下个月初进待打款。各线的退款时限不要超过它。
+
 ## 在线收款
 
 - `store_payment.pay_window_minutes`：买家选定支付方式之后多久没付就关单，送给渠道的单同时失效，1 到 1440 分钟，默认 15。还没选支付方式的单从建单起算，到时间在本地直接关。
