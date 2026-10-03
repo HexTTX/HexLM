@@ -87,7 +87,6 @@ interface PausedPageCopy {
 // paused card instead of the old page, whose endpoints no longer exist.
 const PAUSED_PAGES: Record<string, PausedPageCopy> = {
   '/market/promotions': { title: '优惠活动正在重做', description: '优惠券与促销等新商城做好后再接上。' },
-  '/audit/sales': { title: '销售流水正在重做', description: '新流水随交易订单一起上线。' },
   '/agent/supply': { title: '供货管理正在重做', description: '改为批发进卡：会长开批发单、登记收款后铸卡。' },
   '/agent/audit': { title: '提卡审计正在重做', description: '并入批发进卡，随它一起上线。' },
   '/agent/ledger': { title: '代理流水正在重做', description: '改为佣金结算，随游商分销一起上线。' },
@@ -128,6 +127,7 @@ const componentMap: Record<string, LazyComponent> = {
   '/market/refunds': () => import('@/views/market/RefundList.vue'),
   '/agent/list': () => import('@/views/agent/AgentList.vue'),
   '/agent/links': () => import('@/views/agent/StoreLinks.vue'),
+  '/audit/sales': () => import('@/views/audit/SalesLedger.vue'),
   '/audit/pay-cases': () => import('@/views/audit/PayCases.vue'),
   '/audit/script-errors': () => import('@/views/audit/ScriptErrorLog.vue'),
   '/audit/logs': () => import('@/views/audit/OperationLog.vue'),

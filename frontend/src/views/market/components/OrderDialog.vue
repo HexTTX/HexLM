@@ -28,6 +28,9 @@ import { formatDateTime } from '@/utils/formatters';
 const props = defineProps<{
     item: Order | null;
     submitting: boolean;
+    // Opened from the sales ledger, which moves no money: no booking, voiding or refunding, only
+    // the links to the card batch and the refund ask.
+    readonly?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -60,7 +63,7 @@ watch(() => props.submitting, (now, before) => {
     }
 });
 
-const awaiting = computed(() => props.item !== null && props.item.status === 'Created' && isConsoleOrder(props.item));
+const awaiting = computed(() => !props.readonly && props.item !== null && props.item.status === 'Created' && isConsoleOrder(props.item));
 const trimmedRef = computed(() => offlineRef.value.trim());
 const refTooLong = computed(() => trimmedRef.value.length > OFFLINE_REF_MAX);
 const canMarkPaid = computed(() => trimmedRef.value !== '' && !refTooLong.value && !props.submitting);
@@ -70,7 +73,7 @@ const refundUnderWay = computed(() => props.item !== null && REFUND_UNDER_WAY.in
 // orders by booking the money returned offline.
 const refundAction = computed(() => {
     const item = props.item;
-    if (!item || item.status !== 'Fulfilled' || refundUnderWay.value) return '';
+    if (props.readonly || !item || item.status !== 'Fulfilled' || refundUnderWay.value) return '';
     if (item.source === 'direct') return '登记已退';
     return item.source === 'shop' || item.source === 'in_app' ? '退款' : '';
 });

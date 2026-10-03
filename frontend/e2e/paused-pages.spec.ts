@@ -10,7 +10,6 @@ const PHONE = { width: 390, height: 844 }
 
 const ADMIN_PAUSED = [
   { path: '/market/promotions', title: '优惠活动正在重做', phone: '优惠券与促销等新商城做好后再接上。' },
-  { path: '/audit/sales', title: '销售流水正在重做', phone: '新流水随交易订单一起上线。' },
   { path: '/agent/supply', title: '供货管理正在重做', phone: '改为批发进卡：会长开批发单、登记收款后铸卡。' },
   { path: '/agent/audit', title: '提卡审计正在重做', phone: '并入批发进卡，随它一起上线。' },
   { path: '/agent/ledger', title: '代理流水正在重做', phone: '改为佣金结算，随游商分销一起上线。' },
