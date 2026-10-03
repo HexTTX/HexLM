@@ -27,6 +27,7 @@ import { useAppStore } from '@/stores/app';
 import {
     ORDER_PAGE_SIZE, ORDER_SOURCE_FILTERS, ORDER_STATUS_GROUPS, type Order, type OrderListResponse, type OrderSourceFilter, type OrderStatusGroup,
 } from '@/types/order';
+import { wholesaleCards } from '@/types/wholesale';
 import { getErrorMessage, getErrorStatus } from '@/utils/errors';
 import UserHelpDialog from '@/views/license/components/UserHelpDialog.vue';
 import OrderCreateDialog, { type OrderCreatePayload } from './components/OrderCreateDialog.vue';
@@ -167,7 +168,11 @@ async function runStep(path: string, body: Record<string, string> | undefined, d
 }
 
 function markPaid(offlineRef: string, confirm: string) {
-    void runStep('mark-paid', { offline_ref: offlineRef, confirm }, '已登记收款，这一单已履约', false);
+    const order = selected.value;
+    const done = order?.source === 'wholesale'
+        ? `已登记收款，铸了 ${wholesaleCards(order)} 张卡，游商在批发订单里取卡号`
+        : '已登记收款，这一单已履约';
+    void runStep('mark-paid', { offline_ref: offlineRef, confirm }, done, false);
 }
 
 function voidOrder() {

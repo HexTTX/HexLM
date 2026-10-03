@@ -461,8 +461,7 @@ test('keeps the target list usable when it is empty or retries after a failure',
 test('keeps restored desktop list routes free of horizontal overflow', async ({ page }) => {
   const listRoutes = [
     { path: '/agent/list', contentSelector: '#agent-search' },
-    { path: '/agent/supply', contentSelector: '[data-testid="paused-page"]' },
-    { path: '/agent/audit', contentSelector: '[data-testid="paused-page"]' },
+    { path: '/agent/wholesale', contentSelector: '#wholesale-search' },
     { path: '/agent/ledger', contentSelector: '[data-testid="paused-page"]' },
     { path: '/license/cards', contentSelector: '[data-testid="card-batch-page"]' },
     { path: '/license/monitor', contentSelector: '[data-testid="session-monitor-page"]' },

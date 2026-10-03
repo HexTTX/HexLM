@@ -239,7 +239,7 @@ describe('router', () => {
     const { default: router, getAdminRouteLoader } = await import('./index')
     const paused = [
       '/market/promotions',
-      '/agent/supply', '/agent/audit', '/agent/ledger',
+      '/agent/ledger',
       '/agent-portal/products', '/agent-portal/supply', '/agent-portal/sales', '/agent-portal/balance',
     ]
 
@@ -247,6 +247,11 @@ describe('router', () => {
       expect(router.resolve(path).meta.paused, path).toBe(true)
     }
     expect(router.resolve('/agent/list').meta.paused).toBe(false)
+    // Wholesale is back: the two old pages lead to its tabs.
+    expect(router.resolve('/agent/wholesale').meta.paused).toBe(false)
+    expect(router.resolve('/agent/wholesale').meta.title).toBe('批发进卡')
+    expect(router.resolve('/agent/supply').matched.slice(-1)[0]?.redirect).toBe('/agent/wholesale')
+    expect(router.resolve('/agent/audit').matched.slice(-1)[0]?.redirect).toEqual({ path: '/agent/wholesale', query: { tab: 'fetches' } })
     expect(router.resolve('/agent-portal/cards').meta.paused).toBe(false)
     // The price list is back: 商品定价 opens the new page, not the paused card.
     expect(router.resolve('/market/products').meta.paused).toBe(false)

@@ -23,6 +23,7 @@ import {
 } from '@/types/order';
 import { formatFen } from '@/types/pricing';
 import { REFUND_STATUS_LABELS, type RefundStatus } from '@/types/refund';
+import { wholesaleCards, wholesalePackCards } from '@/types/wholesale';
 import { formatDateTime } from '@/utils/formatters';
 
 const props = defineProps<{
@@ -93,9 +94,17 @@ const orderFacts = computed(() => {
         { key: 'app', label: '软件线', value: item.app_name || item.app_id },
         { key: 'source', label: '入口', value: ORDER_SOURCE_FILTERS.find(option => option.value === item.source)?.label ?? item.source },
         { key: 'item', label: '商品', value: item.item_words },
+    ];
+    // A wholesale order is bought in packs; a pack of rebind codes holds several cards.
+    if (item.source === 'wholesale') {
+        const cards = wholesaleCards(item);
+        const packs = wholesalePackCards(item.item_type, item.item_code) > 1 ? `${item.quantity} 份 · ` : '';
+        facts.push({ key: 'quantity', label: '数量', value: `${packs}${cards} 张` });
+    }
+    facts.push(
         { key: 'amount', label: '金额', value: formatFen(item.amount_minor) },
         { key: 'purchased', label: '下单时刻', value: formatDateTime(item.purchased_at) },
-    ];
+    );
     if (item.fulfilled_at) facts.push({ key: 'fulfilled', label: '履约时刻', value: formatDateTime(item.fulfilled_at) });
     return facts;
 });
@@ -127,6 +136,7 @@ const buyerFacts = computed(() => {
     const facts: Array<{ key: string; label: string; value: string }> = [];
     if (item.buyer) facts.push({ key: 'buyer', label: '用户', value: endUserDisplayName(item.buyer) });
     if (item.advertiser) facts.push({ key: 'advertiser', label: '广告主', value: item.advertiser });
+    if (item.buyer_agent_name) facts.push({ key: 'agent', label: '游商', value: item.buyer_agent_name });
     if (item.created_by_name) facts.push({ key: 'created-by', label: '开单人', value: item.created_by_name });
     return facts;
 });
@@ -151,6 +161,26 @@ function focusFirst(event: Event) {
         : document.querySelector<HTMLElement>('[data-testid="order-dialog-footer"] button:last-child');
     first?.focus();
 }
+
+// What booking does and what voiding means, by entry: a wholesale order mints its cards and is
+// never refunded.
+const paidNotice = computed(() => {
+    const item = props.item;
+    if (!item) return { full: '', short: '' };
+    if (item.source === 'wholesale') {
+        return {
+            full: `线下流水号 ${trimmedRef.value}。登记即在这张单底下铸 ${wholesaleCards(item)} 张卡，游商在批发订单里取卡号，这一单转已履约；登记后不能退。`,
+            short: `登记即铸 ${wholesaleCards(item)} 张卡，登记后不能退。`,
+        };
+    }
+    return {
+        full: `线下流水号 ${trimmedRef.value}。登记即发放：${item.advertiser ? '广告单只记一笔账' : '权益当场加到买家身上，换机码当场铸出'}，这一单转已履约；发不出去就不登记。`,
+        short: '登记即发放，这一单转已履约。',
+    };
+});
+const voidNotice = computed(() => (props.item?.source === 'wholesale'
+    ? { full: '这张批发单还没登记收款。作废后转已关闭，不能再登记收款，也不会铸卡。', short: '作废后转已关闭，不会铸卡。' }
+    : { full: '这一单还没登记收款。作废后转已关闭，不能再登记收款；钱要是已经收了，先登记收款，再到退款审批登记已退。', short: '作废后转已关闭，不能再登记收款。' }));
 
 function askMarkPaid() {
     if (!canMarkPaid.value) return;
@@ -281,8 +311,8 @@ function confirmMarkPaid() {
         :open="true"
         title="作废订单"
         :description="`订单 ${item.order_code} · ${formatFen(item.amount_minor)}`"
-        notice="这一单还没登记收款。作废后转已关闭，不能再登记收款；钱要是已经收了，先登记收款，再到退款审批登记已退。"
-        notice-short="作废后转已关闭，不能再登记收款。"
+        :notice="voidNotice.full"
+        :notice-short="voidNotice.short"
         confirm-text="作废"
         confirm-variant="destructive"
         :icon="Ban"
@@ -297,8 +327,8 @@ function confirmMarkPaid() {
         :open="true"
         title="登记收款"
         :description="`订单 ${item.order_code} · ${formatFen(item.amount_minor)}`"
-        :notice="`线下流水号 ${trimmedRef}。登记即发放：${item.advertiser ? '广告单只记一笔账' : '权益当场加到买家身上，换机码当场铸出'}，这一单转已履约；发不出去就不登记。`"
-        notice-short="登记即发放，这一单转已履约。"
+        :notice="paidNotice.full"
+        :notice-short="paidNotice.short"
         confirm-text="登记收款"
         :icon="Receipt"
         :is-processing="submitting"

@@ -33,6 +33,10 @@ export interface Order {
     platform_txn_id: string;
     buyer: CardRedeemer | null;
     advertiser: string;
+    // The wholesaler of a wholesale order, named even after he was deleted; quantity is its packs.
+    buyer_agent_id: string;
+    buyer_agent_name: string;
+    quantity: number;
     created_by_name: string;
     note: string;
     card_total: number;

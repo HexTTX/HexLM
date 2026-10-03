@@ -43,7 +43,6 @@ import {
   Ticket,
   UserPlus,
   Truck,
-  FileSearch,
   History,
   Wallet,
   Book,
@@ -127,8 +126,8 @@ export const menuItems: MenuItem[] = [
     children: [
       { title: '游商管理', path: '/agent/list', icon: UserPlus },
       { title: '专属链接', path: '/agent/links', icon: Share2 },
-      { title: '供货管理', path: '/agent/supply', icon: Truck },
-      { title: '提卡审计', path: '/agent/audit', icon: FileSearch },
+      // Wholesale orders and card number fetches share one page; the tab stays in the address.
+      { title: '批发进卡', path: '/agent/wholesale', icon: Truck, preserveQueryState: true },
       { title: '代理流水', path: '/agent/ledger', icon: Wallet }
     ]
   },

@@ -87,8 +87,6 @@ interface PausedPageCopy {
 // paused card instead of the old page, whose endpoints no longer exist.
 const PAUSED_PAGES: Record<string, PausedPageCopy> = {
   '/market/promotions': { title: '优惠活动正在重做', description: '优惠券与促销等新商城做好后再接上。' },
-  '/agent/supply': { title: '供货管理正在重做', description: '改为批发进卡：会长开批发单、登记收款后铸卡。' },
-  '/agent/audit': { title: '提卡审计正在重做', description: '并入批发进卡，随它一起上线。' },
   '/agent/ledger': { title: '代理流水正在重做', description: '改为佣金结算，随游商分销一起上线。' },
   '/agent-portal/products': { title: '商品目录正在重做', description: '批发价目随批发进卡一起上线。' },
   '/agent-portal/supply': { title: '供货订单正在重做', description: '改为批发进卡，随游商分销一起上线。' },
@@ -127,6 +125,7 @@ const componentMap: Record<string, LazyComponent> = {
   '/market/refunds': () => import('@/views/market/RefundList.vue'),
   '/agent/list': () => import('@/views/agent/AgentList.vue'),
   '/agent/links': () => import('@/views/agent/StoreLinks.vue'),
+  '/agent/wholesale': () => import('@/views/agent/AgentWholesale.vue'),
   '/audit/sales': () => import('@/views/audit/SalesLedger.vue'),
   '/audit/pay-cases': () => import('@/views/audit/PayCases.vue'),
   '/audit/script-errors': () => import('@/views/audit/ScriptErrorLog.vue'),
@@ -250,6 +249,10 @@ appendChildRoute(rootRoute, {
 
 // The store notice moved under 营销商城 and follows the line selector there.
 appendChildRoute(rootRoute, { path: '/apps/announcement', redirect: '/market/notice' });
+
+// Supply orders and card fetch audits became the two tabs of 批发进卡.
+appendChildRoute(rootRoute, { path: '/agent/supply', redirect: '/agent/wholesale' });
+appendChildRoute(rootRoute, { path: '/agent/audit', redirect: { path: '/agent/wholesale', query: { tab: 'fetches' } } });
 
 
 appendChildRoute(rootRoute, {
