@@ -4,6 +4,7 @@
 // Buyers ask from the store order page; in-app buyers go through the seller, who starts the
 // refund here.
 import { computed, onMounted, ref, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 import { useDebounceFn } from '@vueuse/core';
 import { ChevronLeft, ChevronRight, Inbox, Lightbulb, RefreshCw, Search, SearchX, Undo2 } from 'lucide-vue-next';
 import CompactDesktopRefreshButton from '@/components/CompactDesktopRefreshButton.vue';
@@ -42,6 +43,8 @@ const ALL_LINES = 'all';
 
 const toast = useToast();
 const appStore = useAppStore();
+const route = useRoute();
+const router = useRouter();
 const { hasAppHeaderActions } = useTeleportTargetAvailability();
 
 const status = ref<RefundStatusGroup>(DEFAULT_STATUS);
@@ -59,6 +62,7 @@ const loadError = ref('');
 const selected = ref<RefundAsk | null>(null);
 const submitting = ref(false);
 const startOpen = ref(false);
+const startOrder = ref('');
 const starting = ref(false);
 const helpIndex = ref<number | null>(null);
 
@@ -196,6 +200,8 @@ async function start(purchaseId: string, reason: string, confirm: string) {
         if (ask.status === 'Failed') {
             toast.warning('渠道没有退成，看看渠道的答复再处理');
             selected.value = ask;
+        } else if (ask.channel === 'Direct') {
+            toast.success('已登记已退，这一单转已退款');
         } else {
             toast.success(ask.status === 'Refunded' ? '已退款' : '已提交渠道，等渠道确认');
         }
@@ -222,9 +228,26 @@ async function openAsk(askId: string) {
     }
 }
 
+function openStart(order = '') {
+    startOrder.value = order;
+    startOpen.value = true;
+}
+
+// The order page links here with ?order= to start a refund of that order, or with ?ask= to open
+// the ask already under way. The link is used once and dropped from the address.
+function takeRouteLink() {
+    const order = typeof route.query.order === 'string' ? route.query.order.trim() : '';
+    const ask = typeof route.query.ask === 'string' ? route.query.ask.trim() : '';
+    if (!order && !ask) return;
+    void router.replace({ query: {} });
+    if (order) openStart(order);
+    else void openAsk(ask);
+}
+
 onMounted(() => {
     void appStore.fetchApps();
     void loadAsks();
+    takeRouteLink();
 });
 </script>
 
@@ -236,7 +259,7 @@ onMounted(() => {
     </CompactDesktopRefreshButton>
 
     <Teleport to="#page-header-actions" defer>
-        <Button data-testid="refunds-start-button" variant="outline" size="sm" class="app-control-panel hidden h-8 text-xs sm:inline-flex" @click="startOpen = true">
+        <Button data-testid="refunds-start-button" variant="outline" size="sm" class="app-control-panel hidden h-8 text-xs sm:inline-flex" @click="openStart()">
             <Undo2 class="w-3.5 h-3.5 mr-1.5" /> 发起退款
         </Button>
     </Teleport>
@@ -274,7 +297,7 @@ onMounted(() => {
                     size="icon"
                     class="app-control-panel h-9 w-9 shrink-0 sm:hidden"
                     aria-label="发起退款"
-                    @click="startOpen = true"
+                    @click="openStart()"
                 >
                     <Undo2 class="w-4 h-4" />
                 </Button>
@@ -354,7 +377,7 @@ onMounted(() => {
         @decline="decline"
     />
 
-    <RefundStartDialog :open="startOpen" :submitting="starting" @update:open="startOpen = $event" @start="start" @open-ask="openAsk" />
+    <RefundStartDialog :open="startOpen" :submitting="starting" :initial-order="startOrder" @update:open="startOpen = $event" @start="start" @open-ask="openAsk" />
 
     <UserHelpDialog
         v-if="helpIndex !== null"

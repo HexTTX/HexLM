@@ -26,7 +26,7 @@ export interface RefundAsk {
     order_code: string;
     app_id: string;
     app_name: string;
-    channel: string; // Store or InApp
+    channel: string; // Store, InApp or Direct
     item_type: string;
     item_words: string;
     amount_minor: number; // Unit: fen
@@ -35,7 +35,7 @@ export interface RefundAsk {
     wallet: string;
     paid_at: string | null;
     purchase_status: string;
-    buyer: CardRedeemer | null; // the in-app buyer; store orders are anonymous
+    buyer: CardRedeemer | null; // the in-app or console buyer; store orders are anonymous
     card_total: number;
     card_redeemed: number;
 }
@@ -92,11 +92,17 @@ export const REFUND_ORIGIN_LABELS: Record<RefundOrigin, string> = {
 export const REFUND_CHANNEL_LABELS: Record<string, string> = {
     Store: '网店',
     InApp: '端内',
+    Direct: '后台开单',
 };
+
+// A console order was paid offline: its refund is booked once the money went back the same way.
+export function refundedOffline(order: Pick<RefundCandidate, 'channel'>): boolean {
+    return order.channel === 'Direct';
+}
 
 // Why an order found in the start dialog cannot be refunded from there.
 export const REFUND_BLOCK_LABELS: Record<string, string> = {
-    not_paid_online: '没走在线支付（后台开单、批发或发卡）',
+    not_paid_online: '没走在线支付（批发或发卡）',
     not_fulfilled: '还没履约',
     refunded: '已经退款',
     under_way: '已有退款申请在处理',
@@ -117,6 +123,7 @@ export const REFUND_STATUS_CLASSES: Record<RefundStatus, string> = {
  */
 export function refundReclaimWords(ask: Pick<RefundAsk, 'item_type' | 'channel' | 'purchase_status' | 'card_total'>, short = false): string {
     if (ask.purchase_status === 'Paid' || ask.purchase_status === 'Closed') return short ? '没发出过权益，不用收回。' : '这一单没发出过权益，退成后不用收回。';
+    if (ask.item_type === 'BizAd') return short ? '广告单只记账，不用收回。' : '广告单只记了一笔账，没发过东西，不用收回。';
     if (ask.item_type === 'ReBind') return short ? '换机码作废，用过的停免费换机。' : '换机码全部作废，用过的人停掉免费换机。';
     const taken: Record<string, [string, string]> = {
         TIME: ['扣回这一单给的时长，最多扣到现在', '扣回时长'],

@@ -27,6 +27,7 @@ const webhookEventTypeLabels: Record<string, string> = {
     "payment.recon_closed": "对账关单",
     "refund.requested": "收到退款申请",
     "refund.failed": "退款失败",
+    "order.unpaid": "后台单该催收",
     "system.alert": "系统通用告警",
     "system.scheduler_panic": "定时任务异常",
     "system.slow_query": "慢查询",

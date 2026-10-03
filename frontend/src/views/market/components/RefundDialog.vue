@@ -75,7 +75,7 @@ const orderFacts = computed(() => {
         { key: 'channel', label: '入口', value: REFUND_CHANNEL_LABELS[item.channel] ?? item.channel },
         { key: 'item', label: '商品', value: item.item_words },
         { key: 'amount', label: '金额', value: formatFen(item.amount_minor) },
-        { key: 'pay', label: '付款方式', value: wallet && channel ? `${wallet} · ${channel}` : '—' },
+        { key: 'pay', label: '付款方式', value: item.channel === 'Direct' ? '线下' : wallet && channel ? `${wallet} · ${channel}` : '—' },
         { key: 'paid', label: '付款时刻', value: item.paid_at ? formatDateTime(item.paid_at) : '—' },
     ];
     if (item.buyer) facts.push({ key: 'buyer', label: '买家', value: endUserDisplayName(item.buyer) });
@@ -161,8 +161,8 @@ function turnDown() {
                 test-id="refund-dialog"
                 :icon="Undo2"
                 title="退款申请"
-                description="一条申请退整单，钱原路退回付款账户"
-                phone-description="退整单，钱原路退回"
+                :description="item.channel === 'Direct' ? '后台单的钱在线下退回，这里只登记' : '一条申请退整单，钱原路退回付款账户'"
+                :phone-description="item.channel === 'Direct' ? '钱在线下退回' : '退整单，钱原路退回'"
             />
             <div data-testid="refund-dialog-body" class="max-h-[60vh] space-y-3 overflow-y-auto sm:border-y sm:border-border/60 sm:py-2">
                 <div class="flex min-w-0 flex-wrap items-center gap-2">

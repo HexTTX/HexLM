@@ -9,7 +9,6 @@ const DESKTOP = { width: 1440, height: 900 }
 const PHONE = { width: 390, height: 844 }
 
 const ADMIN_PAUSED = [
-  { path: '/market/orders', title: '交易订单正在重做', phone: '旧订单已下线，新订单页随后台开单上线。' },
   { path: '/market/promotions', title: '优惠活动正在重做', phone: '优惠券与促销等新商城做好后再接上。' },
   { path: '/audit/sales', title: '销售流水正在重做', phone: '新流水随交易订单一起上线。' },
   { path: '/agent/supply', title: '供货管理正在重做', phone: '改为批发进卡：会长开批发单、登记收款后铸卡。' },
@@ -55,12 +54,12 @@ test('a paused page opens inside its tab bar on desktop and asks the server for 
   await mockAuthenticatedAdminSession(page)
   await mockApi(page, requested)
   await page.setViewportSize(DESKTOP)
-  await page.goto('/market/orders')
+  await page.goto('/market/promotions')
 
   const tabs = page.locator('[data-page-tabs-list]')
-  await expect(tabs.getByRole('tab')).toHaveText(['商品定价', '商城公告', '优惠活动', '交易订单'])
-  await expect(tabs.getByRole('tab', { name: '交易订单' })).toHaveAttribute('data-state', 'active')
-  const card = await expectPausedCard(page, '交易订单正在重做', '旧订单已随商城改版下线，新订单页随后台开单一起上线。')
+  await expect(tabs.getByRole('tab')).toHaveText(['商品定价', '商城公告', '优惠活动', '交易订单', '退款审批'])
+  await expect(tabs.getByRole('tab', { name: '优惠活动' })).toHaveAttribute('data-state', 'active')
+  const card = await expectPausedCard(page, '优惠活动正在重做', '优惠券与促销等新商城做好后再接上。')
   await expect(page.getByTestId('admin-route-stage').getByTestId('paused-page')).toHaveCount(1)
   // A paused page reads no application, so the toolbar offers no app selector.
   await expect(page.locator('[data-app-filter-row]')).toHaveCount(0)
@@ -69,10 +68,6 @@ test('a paused page opens inside its tab bar on desktop and asks the server for 
   const [tabsBox, cardBox, stageBox] = await Promise.all([tabs.boundingBox(), card.boundingBox(), page.getByTestId('admin-route-stage').boundingBox()])
   expect(cardBox!.y).toBeGreaterThan(tabsBox!.y + tabsBox!.height)
   expect(Math.abs(cardBox!.x + cardBox!.width / 2 - (stageBox!.x + stageBox!.width / 2))).toBeLessThanOrEqual(1)
-
-  await tabs.getByRole('tab', { name: '优惠活动' }).click()
-  await expect(page).toHaveURL(/\/market\/promotions$/)
-  await expectPausedCard(page, '优惠活动正在重做', '优惠券与促销等新商城做好后再接上。')
   expect(requested.filter(path => /\/(market|promotions|sales|agents\/(supply|ledger|audit))/.test(path))).toEqual([])
 })
 

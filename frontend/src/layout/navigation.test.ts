@@ -71,10 +71,16 @@ describe('layout navigation state', () => {
     expect(getMobileEmptyAppToolbarMode('/agent/links', 'app-1')).toBe('default');
   });
 
+  it('shows no app selector on the order and refund pages, which list every line', () => {
+    ['/market/orders', '/market/refunds'].forEach(routePath => {
+      expect(needsAppFilterForPath(routePath)).toBe(false);
+      expect(getMobileEmptyAppToolbarMode(routePath, null)).toBe('default');
+    });
+  });
+
   it('shows no app selector on the paused commerce pages, which read no application', () => {
     [
       '/market/promotions',
-      '/market/orders',
       '/agent/supply',
       '/agent/audit',
       '/agent/ledger',

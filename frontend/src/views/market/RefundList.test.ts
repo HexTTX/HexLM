@@ -7,6 +7,9 @@ import RefundList from './RefundList.vue'
 
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), warning: vi.fn() }))
 vi.mock('@/composables/useToast', () => ({ useToast: () => toast }))
+const route = vi.hoisted(() => ({ query: {} as Record<string, string> }))
+const routerMocks = vi.hoisted(() => ({ replace: vi.fn(), push: vi.fn() }))
+vi.mock('vue-router', () => ({ useRoute: () => route, useRouter: () => routerMocks }))
 vi.mock('@/lib/axios', () => ({ default: { get: vi.fn(), post: vi.fn() } }))
 
 const mockedGet = vi.mocked(api.get)
@@ -68,6 +71,7 @@ describe('RefundList', () => {
     setActivePinia(createPinia())
     document.body.innerHTML = '<div id="page-header-actions"></div><div id="page-footer-actions"></div>'
     vi.clearAllMocks()
+    route.query = {}
     respond()
   })
 
@@ -197,5 +201,49 @@ describe('RefundList', () => {
     expect(mockedPost).toHaveBeenCalledWith('/market/refunds', { purchase_id: 'pu-ok', reason: '用户找客服退款', confirm: 'HoKMgTxk' })
     expect(toast.success).toHaveBeenCalledWith('已提交渠道，等渠道确认')
     expect(document.querySelector('[data-testid="refund-start-dialog"]')).toBeNull()
+  })
+
+  it('opens the start dialog on the order the order page linked, and books a console order as refunded offline', async () => {
+    const direct: RefundCandidate = {
+      purchase_id: 'pu-direct', order_code: 'ZxCtQmGm', app_name: '绘图工坊', channel: 'Direct', item_words: '月卡 · 30 天', amount_minor: 1990,
+      paid_at: '2026-10-03T15:29:44+08:00', can_refund: true, block: '', open_ask_id: '',
+    }
+    mockedGet.mockImplementation(async (url: string) => {
+      if (url === '/market/refunds/orders') return { data: { items: [direct] } }
+      if (url === '/market/refunds') return { data: { items: [], total: 0, counts: { pending: 0, failed: 0 } } }
+      return { data: [] }
+    })
+    route.query = { order: 'ZxCtQmGm' }
+    await mountPage()
+
+    expect(routerMocks.replace).toHaveBeenCalledWith({ query: {} })
+    expect(mockedGet).toHaveBeenCalledWith('/market/refunds/orders', { params: { order: 'ZxCtQmGm' } })
+    expect(byTestId<HTMLInputElement>('refund-start-order').value).toBe('ZxCtQmGm')
+    expect(byTestId('refund-start-offline').textContent).toContain('线下已退')
+    expect(byTestId('refund-start-submit').textContent).toBe('登记已退')
+    await type('refund-start-reason', '客户退订，钱已转回')
+    byTestId<HTMLButtonElement>('refund-start-submit').click()
+    await flushPromises()
+    expect(byTestId('refund-start-confirm-title').textContent).toContain('登记已退')
+    await type('refund-start-confirm-code', 'ZxCtQmGm')
+    mockedPost.mockResolvedValue({ data: { ...pending, ask_id: 'ra4', status: 'Refunded', origin: 'Owner', channel: 'Direct' } })
+    confirmButton('refund-start-confirm').click()
+    await flushPromises()
+
+    expect(mockedPost).toHaveBeenCalledWith('/market/refunds', { purchase_id: 'pu-direct', reason: '客户退订，钱已转回', confirm: 'ZxCtQmGm' })
+    expect(toast.success).toHaveBeenCalledWith('已登记已退，这一单转已退款')
+  })
+
+  it('opens the ask the order page linked', async () => {
+    mockedGet.mockImplementation(async (url: string) => {
+      if (url === '/market/refunds/ra7') return { data: { ...failed, ask_id: 'ra7' } }
+      if (url === '/market/refunds') return { data: { items: [], total: 0, counts: { pending: 0, failed: 0 } } }
+      return { data: [] }
+    })
+    route.query = { ask: 'ra7' }
+    await mountPage()
+
+    expect(routerMocks.replace).toHaveBeenCalledWith({ query: {} })
+    expect(byTestId('refund-dialog-fail-reason').textContent).toBe('微信支付商户不存在')
   })
 })

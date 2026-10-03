@@ -2,6 +2,7 @@
 // PriceFormDialog: creates a price row or changes its price and sale entries. Type, grant and
 // edition are the row's key: they are only chosen on creation and read-only afterwards.
 import { computed, reactive, watch } from 'vue';
+import { useMediaQuery } from '@vueuse/core';
 import { Loader2, Pencil, Tag } from 'lucide-vue-next';
 import DialogHeaderRow from '@/components/DialogHeaderRow.vue';
 import SegmentedSlider, { type SegmentedSliderOption } from '@/components/SegmentedSlider.vue';
@@ -17,6 +18,7 @@ import {
     COIN_TIERS,
     COIN_TIER_NAMES,
     DEFAULT_PRICE_CHANNELS,
+    PRICE_AD_DAYS_MAX,
     PRICE_CHANNELS,
     PRICE_COINS_MAX,
     PRICE_CUSTOM_MINUTES_MAX,
@@ -34,6 +36,7 @@ import {
     parseCount,
     parseYuanToFen,
     priceAmountValid,
+    priceChannelsFor,
     priceEditionName,
     priceGrant,
     priceTypeTakesEdition,
@@ -90,11 +93,18 @@ const selectClass = ['h-9 w-full sm:h-8', dialogSelectTriggerClass];
 // Read-only key fields of an existing row, the same height as the inputs beside them.
 const readonlyClass = 'flex h-9 min-w-0 items-center gap-2 rounded-md border border-dashed border-border/60 bg-background/40 px-3 text-sm text-muted-foreground sm:h-8';
 
+// Five types share a phone-wide row, so the four-character ones go by two characters there.
+const isPhone = useMediaQuery('(max-width: 639px)');
+const PHONE_TYPE_LABELS: Partial<Record<PriceItemType, string>> = { FeatCode: '买断', BizAd: '广告' };
 const typeOptions = computed<SegmentedSliderOption<string>[]>(() => props.itemTypes.map(type => ({
     value: type,
-    label: PRICE_ITEM_TYPE_LABELS[type as PriceItemType] ?? type,
+    label: (isPhone.value ? PHONE_TYPE_LABELS[type as PriceItemType] : undefined) ?? PRICE_ITEM_TYPE_LABELS[type as PriceItemType] ?? type,
 })));
-const takesEdition = computed(() => priceTypeTakesEdition(editing.value ? props.row!.item_type : form.type));
+const rowType = computed(() => (editing.value ? props.row!.item_type : form.type));
+const takesEdition = computed(() => priceTypeTakesEdition(rowType.value));
+// Ads may only be booked on console orders; their other entries stay greyed out.
+const allowedChannels = computed(() => priceChannelsFor(rowType.value) as string[]);
+const daysMax = computed(() => (form.type === 'BizAd' ? PRICE_AD_DAYS_MAX : PRICE_FREEZE_DAYS_MAX));
 const fixedLength = computed(() => {
     if (form.timeTier === TIME_LIFE_TIER) return '永久';
     const minutes = TIME_TIER_MINUTES[form.timeTier];
@@ -115,7 +125,7 @@ const invalid = computed(() => ({
     minutes: form.minutes.trim() !== '' && parseCount(form.minutes, PRICE_CUSTOM_MINUTES_MAX) === null,
     coins: form.coins.trim() !== '' && parseCount(form.coins, PRICE_COINS_MAX) === null,
     count: form.count.trim() !== '' && parseCount(form.count, PRICE_REBIND_MAX) === null,
-    days: form.days.trim() !== '' && parseCount(form.days, PRICE_FREEZE_DAYS_MAX) === null,
+    days: form.days.trim() !== '' && parseCount(form.days, daysMax.value) === null,
     feat: form.feat.trim() !== '' && !featCodeValid(form.feat.trim()),
     price: form.price.trim() !== '' && !priceAmountValid(parseYuanToFen(form.price) ?? 0),
 }));
@@ -138,9 +148,13 @@ watch(() => props.open, open => {
     });
 }, { immediate: true });
 
-// An edition belongs to TIME and COIN rows only; switching away drops it.
-watch(() => form.type, () => {
-    if (!priceTypeTakesEdition(form.type)) form.edition = NO_EDITION;
+// An edition belongs to TIME and COIN rows only; switching away drops it. An ad starts on the
+// console entry it is limited to, and leaving it goes back to the usual default.
+watch(() => form.type, (type, before) => {
+    if (!priceTypeTakesEdition(type)) form.edition = NO_EDITION;
+    if (editing.value) return;
+    if (type === 'BizAd') form.channels = priceChannelsFor(type);
+    else if (before === 'BizAd') form.channels = [...DEFAULT_PRICE_CHANNELS];
 });
 
 function focusFirstField(event: Event) {
@@ -152,6 +166,7 @@ function focusFirstField(event: Event) {
 }
 
 function toggleChannel(value: string, checked: boolean) {
+    if (!allowedChannels.value.includes(value)) return;
     const next = new Set(form.channels);
     if (checked) next.add(value);
     else next.delete(value);
@@ -296,18 +311,18 @@ function submit() {
                         <p v-if="invalid.count" data-testid="price-form-count-invalid" class="truncate text-[11px] text-warning">要是 1 到 {{ PRICE_REBIND_MAX }} 的整数</p>
                     </div>
 
-                    <div v-else-if="!editing && form.type === 'Freeze'" class="space-y-1.5">
-                        <Label for="price-form-days" class="block text-xs font-bold opacity-70">冻结天数</Label>
+                    <div v-else-if="!editing && (form.type === 'Freeze' || form.type === 'BizAd')" class="space-y-1.5">
+                        <Label for="price-form-days" class="block text-xs font-bold opacity-70">{{ form.type === 'BizAd' ? '投放天数' : '冻结天数' }}</Label>
                         <Input
                             id="price-form-days"
                             v-model="form.days"
                             data-testid="price-form-days"
                             inputmode="numeric"
                             autocomplete="off"
-                            :placeholder="`1 到 ${PRICE_FREEZE_DAYS_MAX}`"
+                            :placeholder="`1 到 ${daysMax}`"
                             :class="inputClass"
                         />
-                        <p v-if="invalid.days" data-testid="price-form-days-invalid" class="truncate text-[11px] text-warning">要是 1 到 {{ PRICE_FREEZE_DAYS_MAX }} 的整数</p>
+                        <p v-if="invalid.days" data-testid="price-form-days-invalid" class="truncate text-[11px] text-warning">要是 1 到 {{ daysMax }} 的整数</p>
                     </div>
 
                     <div v-else-if="!editing && form.type === 'FeatCode'" class="min-w-0 space-y-1.5">
@@ -375,6 +390,7 @@ function submit() {
                     <div class="flex items-center justify-between gap-2">
                         <span id="price-form-channels-label" class="block text-xs font-bold opacity-70">销售入口</span>
                         <span v-if="form.channels.length === 0" data-testid="price-form-off-sale" class="truncate text-[11px] text-muted-foreground">都不勾即暂不销售</span>
+                        <span v-else-if="rowType === 'BizAd'" data-testid="price-form-ad-direct" class="truncate text-[11px] text-muted-foreground">企业广告只能后台开单</span>
                     </div>
                     <div role="group" aria-labelledby="price-form-channels-label" class="grid grid-cols-2 gap-2 sm:grid-cols-4">
                         <label
@@ -382,16 +398,19 @@ function submit() {
                             :key="channel.value"
                             :data-testid="`price-form-channel-tile-${channel.value}`"
                             :class="cn(
-                                'flex h-9 cursor-pointer items-center gap-2 rounded-md border px-3 text-xs transition-colors sm:h-8',
-                                form.channels.includes(channel.value)
-                                    ? 'border-primary/40 bg-primary/10 text-primary'
-                                    : 'border-muted/60 bg-muted/30 text-muted-foreground hover:border-primary/30 dark:bg-muted/20',
+                                'flex h-9 items-center gap-2 rounded-md border px-3 text-xs transition-colors sm:h-8',
+                                !allowedChannels.includes(channel.value)
+                                    ? 'cursor-not-allowed border-muted/60 bg-muted/20 text-muted-foreground opacity-50'
+                                    : form.channels.includes(channel.value)
+                                        ? 'cursor-pointer border-primary/40 bg-primary/10 text-primary'
+                                        : 'cursor-pointer border-muted/60 bg-muted/30 text-muted-foreground hover:border-primary/30 dark:bg-muted/20',
                             )"
                         >
                             <input
                                 type="checkbox"
                                 :data-testid="`price-form-channel-${channel.value}`"
                                 :checked="form.channels.includes(channel.value)"
+                                :disabled="!allowedChannels.includes(channel.value)"
                                 class="h-3.5 w-3.5 shrink-0 accent-primary"
                                 @change="toggleChannel(channel.value, ($event.target as HTMLInputElement).checked)"
                             >

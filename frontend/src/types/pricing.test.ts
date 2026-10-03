@@ -44,12 +44,15 @@ describe('priceGrant', () => {
     expect(priceGrant('ReBind', 'ReBind:10').words).toBe('换机码 · 10 张')
     expect(priceGrant('Freeze', 'Freeze:15').words).toBe('冻结 · 15 天')
     expect(priceGrant('FeatCode', 'Feat:export_pdf').words).toBe('功能买断 · export_pdf')
+    expect(priceGrant('BizAd', 'Ad:30').words).toBe('企业广告 · 30 天')
+    expect(priceGrant('BizAd', 'Ad:30').amount).toBe(30)
   })
 
   it('shows a code it cannot read as it is', () => {
     expect(priceGrant('TIME', 'Mont:3').words).toBe('Mont:3')
     expect(priceGrant('COIN', 'Bronze:10').words).toBe('Bronze:10')
     expect(priceGrant('Freeze', 'Freeze:x').words).toBe('Freeze:x')
+    expect(priceGrant('BizAd', 'Ad').words).toBe('Ad')
     expect(priceGrant('SeatPack', 'Seat:5').words).toBe('Seat:5')
   })
 })
@@ -153,6 +156,7 @@ describe('buildPriceItemCode', () => {
     expect(buildPriceItemCode('ReBind', draft({ count: '10' }))).toEqual({ code: 'ReBind:10' })
     expect(buildPriceItemCode('Freeze', draft({ days: '15' }))).toEqual({ code: 'Freeze:15' })
     expect(buildPriceItemCode('FeatCode', draft({ feat: ' export_pdf ' }))).toEqual({ code: 'Feat:export_pdf' })
+    expect(buildPriceItemCode('BizAd', draft({ days: '3650' }))).toEqual({ code: 'Ad:3650' })
   })
 
   it('refuses amounts out of bounds and malformed feature codes', () => {
@@ -162,6 +166,7 @@ describe('buildPriceItemCode', () => {
     expect(buildPriceItemCode('ReBind', draft({ count: '101' }))).toHaveProperty('error')
     expect(buildPriceItemCode('ReBind', draft({ count: '0' }))).toHaveProperty('error')
     expect(buildPriceItemCode('Freeze', draft({ days: '366' }))).toHaveProperty('error')
+    expect(buildPriceItemCode('BizAd', draft({ days: '3651' }))).toEqual({ error: '投放天数要在 1 到 3650 之间' })
     expect(buildPriceItemCode('FeatCode', draft({ feat: 'Export' }))).toHaveProperty('error')
     expect(buildPriceItemCode('SeatPack', draft({}))).toHaveProperty('error')
   })

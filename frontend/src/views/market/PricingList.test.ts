@@ -72,7 +72,7 @@ function mockResponses(options: { items?: PriceRow[]; mode?: 'time' | 'points'; 
           items: (options.items ?? rows).map(item => ({ ...item, channels: [...item.channels] })),
           max_rows: options.maxRows ?? 100,
           billing_mode: mode,
-          item_types: mode === 'time' ? ['TIME', 'ReBind', 'Freeze', 'FeatCode'] : ['COIN', 'ReBind', 'FeatCode'],
+          item_types: mode === 'time' ? ['TIME', 'ReBind', 'Freeze', 'FeatCode', 'BizAd'] : ['COIN', 'ReBind', 'FeatCode', 'BizAd'],
           editions,
           feat_codes: ['export_pdf', 'watermark'],
         },
@@ -252,6 +252,44 @@ describe('PricingList', () => {
     expect(mockedPost).toHaveBeenLastCalledWith('/market/prices', expect.objectContaining({ item_type: 'FeatCode', item_code: 'Feat:watermark', amount_minor: 999 }))
   })
 
+  it('prices ads by days of display and sells them on console orders only', async () => {
+    setupStores('app-1')
+    mockResponses({ items: [...rows, { price_id: 'p-ad', item_type: 'BizAd', item_code: 'Ad:30', edition_id: '', amount_minor: 50000, currency: 'CNY', channels: ['Direct'], updated_at: '' }] })
+    const wrapper = await mountPage()
+    const groups = wrapper.findAll('[data-testid="price-group"]')
+    expect(groups[groups.length - 1]!.get('[data-testid="price-group-name"]').text()).toBe('企业广告')
+    expect(groups[groups.length - 1]!.get('[data-testid="price-grant"]').text()).toBe('企业广告 · 30 天')
+
+    const dialog = await openCreate()
+    byTestId('price-form-type-BizAd').click()
+    await flushPromises()
+    expect(dialog.querySelector('[data-testid="price-form-edition"]')).toBeNull()
+    expect(byTestId<HTMLInputElement>('price-form-channel-Direct').checked).toBe(true)
+    for (const channel of ['Store', 'InApp', 'Wholesale']) {
+      expect(byTestId<HTMLInputElement>(`price-form-channel-${channel}`).checked).toBe(false)
+      expect(byTestId<HTMLInputElement>(`price-form-channel-${channel}`).disabled).toBe(true)
+    }
+    expect(byTestId('price-form-ad-direct').textContent).toBe('企业广告只能后台开单')
+    await wrapper.get('[data-testid="price-form-days"]').setValue('3651')
+    expect(byTestId('price-form-days-invalid').textContent).toContain('3650')
+    await wrapper.get('[data-testid="price-form-days"]').setValue('90')
+    await wrapper.get('[data-testid="price-form-price"]').setValue('1200')
+    await wrapper.get('[data-testid="price-form-submit"]').trigger('click')
+    await flushPromises()
+    expect(mockedPost).toHaveBeenLastCalledWith('/market/prices', {
+      app_id: 'app-1', item_type: 'BizAd', item_code: 'Ad:90', edition_id: '', amount_minor: 120000, channels: ['Direct'],
+    })
+
+    // Leaving the ad type brings the usual entries back.
+    await openCreate()
+    byTestId('price-form-type-BizAd').click()
+    await flushPromises()
+    byTestId('price-form-type-TIME').click()
+    await flushPromises()
+    expect(byTestId<HTMLInputElement>('price-form-channel-Store').checked).toBe(true)
+    expect(byTestId<HTMLInputElement>('price-form-channel-Store').disabled).toBe(false)
+  })
+
   it('stops a bad price or amount before asking the server', async () => {
     setupStores('app-1')
     const wrapper = await mountPage()
@@ -354,7 +392,7 @@ describe('PricingList', () => {
 
     expect(document.querySelector('[data-testid="price-tier-button"]')).toBeNull()
     const dialog = await openCreate()
-    expect(Array.from(dialog.querySelectorAll('[role="radio"]')).map(option => option.textContent?.trim())).toEqual(['点数', '换机码', '功能买断'])
+    expect(Array.from(dialog.querySelectorAll('[role="radio"]')).map(option => option.textContent?.trim())).toEqual(['点数', '换机码', '功能买断', '企业广告'])
     expect(Array.from(dialog.querySelectorAll('[data-select-item]')).map(item => item.textContent?.trim())).toEqual([
       '自定', '王者', '星耀', '钻石', '铂金', '黄金', '白银', '不分版本', '基础版', '专业版',
     ])

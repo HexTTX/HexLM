@@ -3,7 +3,7 @@
 // features each TIME tier bundles. Changes apply at once; purchases already made keep the amount
 // and the grant they were sold with.
 import { computed, ref, watch, type Component } from 'vue';
-import { AlertTriangle, Clock, Coins, Layers, Lightbulb, Plus, Puzzle, RefreshCw, SearchX, Smartphone, Snowflake, Tag, Trash2 } from 'lucide-vue-next';
+import { AlertTriangle, Clock, Coins, Layers, Lightbulb, Megaphone, Plus, Puzzle, RefreshCw, SearchX, Smartphone, Snowflake, Tag, Trash2 } from 'lucide-vue-next';
 import ActionConfirmDialog from '@/components/ActionConfirmDialog.vue';
 import CompactDesktopRefreshButton from '@/components/CompactDesktopRefreshButton.vue';
 import HoverTooltip from '@/components/HoverTooltip.vue';
@@ -38,7 +38,7 @@ import PriceTierDialog from './components/PriceTierDialog.vue';
 
 const HELP_PAGES = [
     '【商品定价】\n• 一行一个可售项：发放什么、卖多少钱、在哪些入口卖\n• 网店与端内下单时都按这里现算价格，改完即生效\n• 已成交的单与已发的卡不受影响，购买记录存着成交那一刻的金额与发放内容\n• 一个入口都不勾就是暂不销售，行还留着',
-    '【类别与版本】\n• 计时的线卖时长、换机码、冻结与功能买断；计点的线卖点数、换机码与功能买断\n• 时长与点数可以按版本分别定价，不分版本的一行对所有版本有效\n• 类别、发放内容与版本建好后不能改；要换就新建一行再删掉旧的\n• 每条线最多 100 行',
+    '【类别与版本】\n• 计时的线卖时长、换机码、冻结与功能买断；计点的线卖点数、换机码与功能买断\n• 两种线都能卖企业广告，按投放天数定价，只能后台开单\n• 时长与点数可以按版本分别定价，不分版本的一行对所有版本有效\n• 类别、发放内容与版本建好后不能改；要换就新建一行再删掉旧的\n• 每条线最多 100 行',
     '【档位功能】\n• 只有计时的线有：给天卡、月卡等档位捆绑功能码\n• 功能随订阅生效，时长到期或冻结期间收回\n• 功能码与版本的功能码同一套规则，这里点选就能用这条线已有的码',
 ];
 
@@ -48,6 +48,7 @@ const GROUP_ICONS: Record<string, Component> = {
     ReBind: Smartphone,
     Freeze: Snowflake,
     FeatCode: Puzzle,
+    BizAd: Megaphone,
 };
 
 const toast = useToast();

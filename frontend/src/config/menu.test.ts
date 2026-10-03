@@ -49,6 +49,8 @@ describe('admin menu config', () => {
     for (const path of ['/license/users', '/license/cards']) {
       expect(menuItems.find(item => item.path === '/license')?.children?.find(item => item.path === path)?.preserveQueryState).toBe(true)
     }
+    // The refund page takes the order page's link from its query and drops it in place.
+    expect(menuItems.find(item => item.path === '/market')?.children?.find(item => item.path === '/market/refunds')?.preserveQueryState).toBe(true)
 
     expect(menuItems.find(item => item.path === '/market')?.children?.map(item => [item.title, item.path])).toEqual([
       ['商品定价', '/market/products'],

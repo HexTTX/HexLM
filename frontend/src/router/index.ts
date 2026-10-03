@@ -86,11 +86,6 @@ interface PausedPageCopy {
 // Commerce pages taken offline while the store is rebuilt. Their menu entries stay and open a
 // paused card instead of the old page, whose endpoints no longer exist.
 const PAUSED_PAGES: Record<string, PausedPageCopy> = {
-  '/market/orders': {
-    title: '交易订单正在重做',
-    description: '旧订单已随商城改版下线，新订单页随后台开单一起上线。',
-    shortDescription: '旧订单已下线，新订单页随后台开单上线。',
-  },
   '/market/promotions': { title: '优惠活动正在重做', description: '优惠券与促销等新商城做好后再接上。' },
   '/audit/sales': { title: '销售流水正在重做', description: '新流水随交易订单一起上线。' },
   '/agent/supply': { title: '供货管理正在重做', description: '改为批发进卡：会长开批发单、登记收款后铸卡。' },
@@ -129,6 +124,7 @@ const componentMap: Record<string, LazyComponent> = {
   '/cloud/telemetry': () => import('@/views/cloud/CloudTelemetry.vue'),
   '/market/products': () => import('@/views/market/PricingList.vue'),
   '/market/notice': () => import('@/views/market/StoreNotice.vue'),
+  '/market/orders': () => import('@/views/market/OrderList.vue'),
   '/market/refunds': () => import('@/views/market/RefundList.vue'),
   '/agent/list': () => import('@/views/agent/AgentList.vue'),
   '/agent/links': () => import('@/views/agent/StoreLinks.vue'),

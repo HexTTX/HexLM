@@ -1,8 +1,9 @@
 <script setup lang="ts">
 // RefundStartDialog: refunds an order on the owner's own initiative.
 // The order is found by its order number, which may collide across lines, so every match is
-// listed; only fulfilled store and in-app orders paid online can be picked. The refund goes to the
-// channel at once, after the order number is typed again to confirm.
+// listed; only fulfilled store and in-app orders paid online, and console orders, can be picked. The
+// refund goes to the channel at once, after the order number is typed again to confirm; a console
+// order's money went back offline, so it is booked as refunded instead.
 import { computed, ref, watch } from 'vue';
 import { Loader2, Search, Undo2 } from 'lucide-vue-next';
 import ActionConfirmDialog from '@/components/ActionConfirmDialog.vue';
@@ -16,13 +17,15 @@ import api from '@/lib/axios';
 import { dialogInputClass, dialogTextareaClass } from '@/lib/dialogFormStyles';
 import { cn } from '@/lib/utils';
 import { formatFen } from '@/types/pricing';
-import { REFUND_BLOCK_LABELS, REFUND_CHANNEL_LABELS, REFUND_TEXT_MAX, type RefundCandidate } from '@/types/refund';
+import { REFUND_BLOCK_LABELS, REFUND_CHANNEL_LABELS, REFUND_TEXT_MAX, refundedOffline, type RefundCandidate } from '@/types/refund';
 import { getErrorMessage } from '@/utils/errors';
 import { formatDateTime } from '@/utils/formatters';
 
 const props = defineProps<{
     open: boolean;
     submitting: boolean;
+    // An order number to look up as soon as the dialog opens, from the order page's refund button.
+    initialOrder?: string;
 }>();
 
 const emit = defineEmits<{
@@ -47,7 +50,12 @@ watch(() => props.open, open => {
     orderCode.value = searched.value = reason.value = picked.value = confirmText.value = searchError.value = '';
     candidates.value = [];
     confirming.value = false;
-});
+    const initial = props.initialOrder?.trim() ?? '';
+    if (initial) {
+        orderCode.value = initial;
+        void search();
+    }
+}, { immediate: true });
 watch(() => props.submitting, (now, before) => {
     if (before && !now) {
         confirming.value = false;
@@ -60,6 +68,21 @@ const trimmedReason = computed(() => reason.value.trim());
 const reasonTooLong = computed(() => [...trimmedReason.value].length > REFUND_TEXT_MAX);
 const canSubmit = computed(() => selected.value !== null && trimmedReason.value !== '' && !reasonTooLong.value && !props.submitting);
 const confirmBlocked = computed(() => !selected.value || confirmText.value.trim() !== selected.value.order_code);
+const offline = computed(() => selected.value !== null && refundedOffline(selected.value));
+const confirmCopy = computed(() => {
+    const amount = formatFen(selected.value?.amount_minor ?? 0);
+    return offline.value
+        ? {
+            title: '登记已退', button: '登记已退',
+            notice: `钱已在线下退回 ${amount}：登记后这一单直接转已退款，不经过待审，并收回这一单给的权益。`,
+            short: '登记后转已退款，收回权益。',
+        }
+        : {
+            title: '提交退款', button: '提交退款',
+            notice: `提交渠道原路退回 ${amount} 到付款账户，不经过待审；退成后收回这一单给的权益。`,
+            short: '提交渠道原路退回，退成后收回权益。',
+        };
+});
 
 async function search() {
     const code = orderCode.value.trim();
@@ -151,6 +174,10 @@ function confirm() {
                             <span class="block truncate text-muted-foreground">
                                 {{ candidate.app_name }} · {{ REFUND_CHANNEL_LABELS[candidate.channel] ?? candidate.channel }} · {{ candidate.paid_at ? formatDateTime(candidate.paid_at) : '未付款' }}
                             </span>
+                            <span v-if="candidate.can_refund && refundedOffline(candidate)" data-testid="refund-start-offline" class="block truncate text-muted-foreground">
+                                <span class="max-sm:hidden">线下已退：钱已在线下退回，这里只登记</span>
+                                <span class="sm:hidden">线下已退，这里只登记</span>
+                            </span>
                             <span v-if="!candidate.can_refund" data-testid="refund-start-block" class="flex items-center gap-1.5 text-warning">
                                 {{ REFUND_BLOCK_LABELS[candidate.block] ?? '不能从这里退' }}
                                 <button
@@ -185,7 +212,7 @@ function confirm() {
             </div>
             <DialogFooter>
                 <Button variant="outline" class="sm:h-8 sm:px-3 sm:py-0" :disabled="submitting" @click="emit('update:open', false)">取消</Button>
-                <Button data-testid="refund-start-submit" class="sm:h-8 sm:px-3 sm:py-0" :disabled="!canSubmit" @click="submit">提交退款</Button>
+                <Button data-testid="refund-start-submit" class="sm:h-8 sm:px-3 sm:py-0" :disabled="!canSubmit" @click="submit">{{ confirmCopy.button }}</Button>
             </DialogFooter>
         </DialogContent>
     </Dialog>
@@ -193,11 +220,11 @@ function confirm() {
     <ActionConfirmDialog
         v-if="confirming && selected"
         :open="true"
-        title="提交退款"
+        :title="confirmCopy.title"
         :description="`订单 ${selected.order_code} · ${formatFen(selected.amount_minor)}`"
-        :notice="`提交渠道原路退回 ${formatFen(selected.amount_minor)} 到付款账户，不经过待审；退成后收回这一单给的权益。`"
-        notice-short="提交渠道原路退回，退成后收回权益。"
-        confirm-text="提交退款"
+        :notice="confirmCopy.notice"
+        :notice-short="confirmCopy.short"
+        :confirm-text="confirmCopy.button"
         :icon="Undo2"
         :is-processing="submitting"
         :confirm-disabled="confirmBlocked"

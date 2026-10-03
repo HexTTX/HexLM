@@ -366,6 +366,7 @@ const webhookAlertGroups: WebhookAlertGroup[] = [
             { key: "payment.recon_closed", label: "对账关单" },
             { key: "refund.requested", label: "收到退款申请" },
             { key: "refund.failed", label: "退款失败" },
+            { key: "order.unpaid", label: "后台单该催收" },
         ],
     },
     {
@@ -402,6 +403,7 @@ const selectedWebhookAlertKeys = ref<string[]>([
     "payment.recon_closed",
     "refund.requested",
     "refund.failed",
+    "order.unpaid",
     "system.alert",
     "system.scheduler_panic",
 ]);

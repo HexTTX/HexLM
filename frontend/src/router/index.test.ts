@@ -218,27 +218,27 @@ describe('router', () => {
     mockUserStore.user = { username: 'admin', role: 'admin' }
     const { default: router } = await import('./index')
 
-    await router.push('/market/orders')
+    await router.push('/market/promotions')
     await router.isReady()
     const route = router.currentRoute.value
-    expect(route.path).toBe('/market/orders')
+    expect(route.path).toBe('/market/promotions')
     expect(route.meta.paused).toBe(true)
-    expect(route.meta.title).toBe('交易订单')
+    expect(route.meta.title).toBe('优惠活动')
 
     // Navigation resolved the lazy component in place; render it without the mocked layout around it.
     const pageComponent = route.matched[route.matched.length - 1]?.components?.default as Component
     const wrapper = mount(pageComponent)
 
     expect(wrapper.find('[data-testid="paused-page"]').exists()).toBe(true)
-    expect(wrapper.get('[data-testid="paused-page-title"]').text()).toBe('交易订单正在重做')
-    expect(wrapper.get('[data-testid="paused-page-description"]').text()).toContain('新订单页随后台开单一起上线')
+    expect(wrapper.get('[data-testid="paused-page-title"]').text()).toBe('优惠活动正在重做')
+    expect(wrapper.get('[data-testid="paused-page-description"]').text()).toContain('新商城做好后再接上')
     wrapper.unmount()
   })
 
   it('pauses the retired commerce pages in both portals and leaves live pages alone', async () => {
     const { default: router, getAdminRouteLoader } = await import('./index')
     const paused = [
-      '/market/orders', '/market/promotions', '/audit/sales',
+      '/market/promotions', '/audit/sales',
       '/agent/supply', '/agent/audit', '/agent/ledger',
       '/agent-portal/products', '/agent-portal/supply', '/agent-portal/sales', '/agent-portal/balance',
     ]
@@ -251,7 +251,11 @@ describe('router', () => {
     // The price list is back: 商品定价 opens the new page, not the paused card.
     expect(router.resolve('/market/products').meta.paused).toBe(false)
     expect(router.resolve('/market/products').meta.title).toBe('商品定价')
+    // The order page is back with console orders.
+    expect(router.resolve('/market/orders').meta.paused).toBe(false)
+    expect(router.resolve('/market/orders').meta.title).toBe('交易订单')
     // Hover prefetch still finds a component for a paused tab.
+    expect(getAdminRouteLoader('/market/promotions')).toBeTypeOf('function')
     expect(getAdminRouteLoader('/market/orders')).toBeTypeOf('function')
     expect(getAdminRouteLoader('/market/products')).toBeTypeOf('function')
   })

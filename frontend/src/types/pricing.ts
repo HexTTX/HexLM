@@ -3,7 +3,7 @@ import { formatMinutes } from '@/types/cardBatch';
 // The price list of a line: one row per sellable item, keyed by item type, item code and edition.
 // Rows change at once; purchases already made keep the amount and the grant they were sold with.
 
-export type PriceItemType = 'TIME' | 'COIN' | 'ReBind' | 'Freeze' | 'FeatCode';
+export type PriceItemType = 'TIME' | 'COIN' | 'ReBind' | 'Freeze' | 'FeatCode' | 'BizAd';
 
 export type PriceChannel = 'Store' | 'InApp' | 'Direct' | 'Wholesale';
 
@@ -47,6 +47,7 @@ export const PRICE_CUSTOM_MINUTES_MAX = 5_256_000;
 export const PRICE_COINS_MAX = 1_000_000_000;
 export const PRICE_REBIND_MAX = 100;
 export const PRICE_FREEZE_DAYS_MAX = 365;
+export const PRICE_AD_DAYS_MAX = 3650;
 export const TIER_FEATURES_MAX = 20;
 
 export const PRICE_ITEM_TYPE_LABELS: Record<PriceItemType, string> = {
@@ -55,13 +56,22 @@ export const PRICE_ITEM_TYPE_LABELS: Record<PriceItemType, string> = {
     ReBind: '换机码',
     Freeze: '冻结',
     FeatCode: '功能买断',
+    BizAd: '企业广告',
 };
 
 // What a line may sell when the server has not said; mirrors its own rule.
 export const DEFAULT_PRICE_ITEM_TYPES: Record<'time' | 'points', PriceItemType[]> = {
-    time: ['TIME', 'ReBind', 'Freeze', 'FeatCode'],
-    points: ['COIN', 'ReBind', 'FeatCode'],
+    time: ['TIME', 'ReBind', 'Freeze', 'FeatCode', 'BizAd'],
+    points: ['COIN', 'ReBind', 'FeatCode', 'BizAd'],
 };
+
+// Ads are booked on console orders only.
+export const AD_PRICE_CHANNELS: PriceChannel[] = ['Direct'];
+
+// The sale entries a row of this type may use.
+export function priceChannelsFor(itemType: string): PriceChannel[] {
+    return itemType === 'BizAd' ? [...AD_PRICE_CHANNELS] : PRICE_CHANNELS.map(channel => channel.value);
+}
 
 // Sale entries in the order the server keeps them; the badge wording is the short one.
 export const PRICE_CHANNELS: ReadonlyArray<{ value: PriceChannel; badge: string; label: string }> = [
@@ -167,6 +177,10 @@ export function priceGrant(itemType: string, itemCode: string): PriceGrant {
         }
         case 'FeatCode':
             return name === 'Feat' && amountText ? { words: `功能买断 · ${amountText}`, amount: 0, text: amountText } : raw;
+        case 'BizAd': {
+            const days = wholeNumber(amountText);
+            return name === 'Ad' && days ? { words: `企业广告 · ${days} 天`, amount: days, text: itemCode } : raw;
+        }
         default:
             return raw;
     }
@@ -301,6 +315,10 @@ export function buildPriceItemCode(itemType: string, draft: PriceGrantDraft): { 
         case 'FeatCode': {
             const code = draft.feat.trim();
             return featCodeValid(code) ? { code: `Feat:${code}` } : { error: '功能码小写字母开头，最多 32 位' };
+        }
+        case 'BizAd': {
+            const days = parseCount(draft.days, PRICE_AD_DAYS_MAX);
+            return days ? { code: `Ad:${days}` } : { error: `投放天数要在 1 到 ${PRICE_AD_DAYS_MAX} 之间` };
         }
         default:
             return { error: '这条线不卖这一类' };

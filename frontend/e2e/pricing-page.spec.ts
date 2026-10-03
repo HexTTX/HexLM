@@ -35,7 +35,7 @@ async function mockApi(page: Page) {
       '/api/v1/apps': [{ app_id: 'e2e-app', name: 'E2E App', status: 'active' }],
       '/api/v1/apps/e2e-app': { app_id: 'e2e-app', name: 'E2E App', status: 'active' },
       '/api/v1/market/prices': {
-        items, max_rows: 100, billing_mode: 'time', item_types: ['TIME', 'ReBind', 'Freeze', 'FeatCode'], editions, feat_codes: featCodes,
+        items, max_rows: 100, billing_mode: 'time', item_types: ['TIME', 'ReBind', 'Freeze', 'FeatCode', 'BizAd'], editions, feat_codes: featCodes,
       },
       '/api/v1/market/tier-features': {
         tiers: { 'Time-Cstm': [], Days: ['trial_bonus'], Week: [], Mont: ['export_pdf', 'cloud_sync'], Seas: [], Year: ['export_pdf', 'cloud_sync', 'watermark'], Life: ['export_pdf_with_watermark_v2'] },
@@ -214,6 +214,13 @@ test('phones keep every line of the page and its dialogs on one line', async ({ 
   await expectNoWrappedText(dialog)
   await dialog.getByTestId('price-form-type-ReBind').click()
   await dialog.getByTestId('price-form-count').fill('101')
+  await expectNoWrappedText(dialog)
+  // Ads go on console orders only: the other entries grey out and say why.
+  await dialog.getByTestId('price-form-type-BizAd').click()
+  await dialog.getByTestId('price-form-days').fill('3651')
+  await expect(dialog.getByTestId('price-form-ad-direct')).toBeVisible()
+  await expect(dialog.getByTestId('price-form-channel-Store')).toBeDisabled()
+  await expect(dialog.getByTestId('price-form-channel-Direct')).toBeChecked()
   await expectNoWrappedText(dialog)
   await page.keyboard.press('Escape')
 

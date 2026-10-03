@@ -10,6 +10,8 @@ export const CARD_BATCH_SOURCE_FILTERS: ReadonlyArray<{ value: CardBatchSourceFi
     { value: 'shop', label: '商城订单' },
     // Rebind codes bought in the client; other in-app items grant without cards.
     { value: 'in_app', label: '端内购买' },
+    // Rebind codes of console orders, minted once the offline payment is booked.
+    { value: 'direct', label: '后台开单' },
     { value: 'wholesale', label: '游商批发' },
     { value: 'trial_issue', label: '发放试用' },
 ];

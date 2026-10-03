@@ -346,8 +346,8 @@ describe('MainLayout', () => {
   })
 
   it('drops the app selector and the empty phone control row on a paused page', async () => {
-    routerMocks.route.path = '/market/orders'
-    routerMocks.route.meta = { title: '交易订单', paused: true }
+    routerMocks.route.path = '/market/promotions'
+    routerMocks.route.meta = { title: '优惠活动', paused: true }
 
     const wrapper = await mountMainLayout()
     const controls = wrapper.get('#page-header-actions').element.parentElement
@@ -355,7 +355,7 @@ describe('MainLayout', () => {
     expect(wrapper.find('[data-app-filter-row]').exists()).toBe(false)
     expect(controls?.classList).toContain('max-sm:hidden')
     expect(wrapper.text()).toContain('商品定价')
-    expect(wrapper.text()).toContain('交易订单')
+    expect(wrapper.text()).toContain('优惠活动')
   })
 
   it('hides the empty mobile operation-log page action row to keep the lower spacing aligned', async () => {
