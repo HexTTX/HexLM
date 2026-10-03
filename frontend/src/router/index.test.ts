@@ -240,7 +240,7 @@ describe('router', () => {
     const paused = [
       '/market/promotions',
       '/agent/ledger',
-      '/agent-portal/products', '/agent-portal/supply', '/agent-portal/sales', '/agent-portal/balance',
+      '/agent-portal/sales', '/agent-portal/balance',
     ]
 
     for (const path of paused) {
@@ -253,6 +253,10 @@ describe('router', () => {
     expect(router.resolve('/agent/supply').matched.slice(-1)[0]?.redirect).toBe('/agent/wholesale')
     expect(router.resolve('/agent/audit').matched.slice(-1)[0]?.redirect).toEqual({ path: '/agent/wholesale', query: { tab: 'fetches' } })
     expect(router.resolve('/agent-portal/cards').meta.paused).toBe(false)
+    expect(router.resolve('/agent-portal/wholesale').meta.paused).toBe(false)
+    expect(router.resolve('/agent-portal/wholesale-prices').meta.title).toBe('批发价目')
+    expect(router.resolve('/agent-portal/products').matched.slice(-1)[0]?.redirect).toBe('/agent-portal/wholesale-prices')
+    expect(router.resolve('/agent-portal/supply').matched.slice(-1)[0]?.redirect).toBe('/agent-portal/wholesale')
     // The price list is back: 商品定价 opens the new page, not the paused card.
     expect(router.resolve('/market/products').meta.paused).toBe(false)
     expect(router.resolve('/market/products').meta.title).toBe('商品定价')

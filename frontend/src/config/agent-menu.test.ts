@@ -29,7 +29,7 @@ describe('agent menu config', () => {
     expect(agentMenuItems.map(item => [item.title, item.path])).toEqual([
       ['数据概况', '/agent-portal/dashboard'],
       ['授权体系', '/agent-portal/users'],
-      ['营销商城', '/agent-portal/products'],
+      ['营销商城', '/agent-portal/wholesale'],
       ['财务审计', '/agent-portal/sales'],
       ['系统维护', '/agent-portal/status']
     ])
@@ -43,8 +43,8 @@ describe('agent menu config', () => {
 
     expect(allTitles).toContain('用户档案')
     expect(allTitles).toContain('卡密管理')
-    expect(allTitles).toContain('商品目录')
-    expect(allTitles).toContain('供货订单')
+    expect(allTitles).toContain('批发订单')
+    expect(allTitles).toContain('批发价目')
     expect(allTitles).toContain('销售流水')
     expect(allTitles).toContain('资金明细')
     expect(allTitles).not.toContain('云端服务')
@@ -59,9 +59,9 @@ describe('agent menu config', () => {
       ['卡密管理', '/agent-portal/cards']
     ])
 
-    expect(agentMenuItems.find(item => item.path === '/agent-portal/products')?.children?.map(item => [item.title, item.path])).toEqual([
-      ['商品目录', '/agent-portal/products'],
-      ['供货订单', '/agent-portal/supply']
+    expect(agentMenuItems.find(item => item.path === '/agent-portal/wholesale')?.children?.map(item => [item.title, item.path, item.wholesalersOnly ?? false])).toEqual([
+      ['批发订单', '/agent-portal/wholesale', false],
+      ['批发价目', '/agent-portal/wholesale-prices', true]
     ])
 
     expect(agentMenuItems.find(item => item.path === '/agent-portal/sales')?.children?.map(item => [item.title, item.path])).toEqual([

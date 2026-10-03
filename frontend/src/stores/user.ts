@@ -25,6 +25,8 @@ export interface UserInfo {
   force_password_change?: boolean;
   // 游商的委托权限（能力格名称），只在游商登录时有
   granted_cfg?: string[];
+  // An agent's kind, Promoter or Wholesaler; only wholesalers see the wholesale price list.
+  agent_kind?: string;
   // The organization an enterprise admin manages, from /auth/me; absent for every other role.
   organization?: UserOrganization;
 }

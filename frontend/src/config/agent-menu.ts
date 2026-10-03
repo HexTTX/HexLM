@@ -54,10 +54,10 @@ export const agentMenuItems: MenuItem[] = [
   {
     title: '营销商城',
     icon: ShoppingBag,
-    path: '/agent-portal/products',
+    path: '/agent-portal/wholesale',
     children: [
-      { title: '商品目录', path: '/agent-portal/products', icon: Package },
-      { title: '供货订单', path: '/agent-portal/supply', icon: ShoppingCart }
+      { title: '批发订单', path: '/agent-portal/wholesale', icon: ShoppingCart },
+      { title: '批发价目', path: '/agent-portal/wholesale-prices', icon: Package, wholesalersOnly: true }
     ]
   },
   {

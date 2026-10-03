@@ -14,8 +14,6 @@ const ADMIN_PAUSED = [
 ]
 
 const AGENT_PAUSED = [
-  { path: '/agent-portal/products', title: '商品目录正在重做', phone: '批发价目随批发进卡一起上线。' },
-  { path: '/agent-portal/supply', title: '供货订单正在重做', phone: '改为批发进卡，随游商分销一起上线。' },
   { path: '/agent-portal/sales', title: '销售流水正在重做', phone: '随游商分销一起上线。' },
   { path: '/agent-portal/balance', title: '资金明细已停用', phone: '余额供货已停用，批发改为线下付款。' },
 ]

@@ -55,16 +55,17 @@ const deadline = computed(() => (props.item.expires_at ? formatDateTime(props.it
         <Badge data-testid="wholesale-status" :class="cn('h-5 shrink-0 px-1.5 text-[10px] shadow-none', state.class)">
             {{ state.label }}
         </Badge>
-        <slot name="actions">
-            <Button
-                data-testid="wholesale-open"
-                :variant="handle ? 'default' : 'outline'"
-                size="sm"
-                class="h-8 shrink-0 px-3 text-xs"
-                @click="emit('open', item)"
-            >
-                {{ handle ? '处理' : '查看' }}
-            </Button>
-        </slot>
+        <!-- The agent's own rows bring their own action; an empty slot would show the owner's button. -->
+        <slot v-if="agentView" name="actions" />
+        <Button
+            v-else
+            data-testid="wholesale-open"
+            :variant="handle ? 'default' : 'outline'"
+            size="sm"
+            class="h-8 shrink-0 px-3 text-xs"
+            @click="emit('open', item)"
+        >
+            {{ handle ? '处理' : '查看' }}
+        </Button>
     </div>
 </template>

@@ -88,8 +88,6 @@ interface PausedPageCopy {
 const PAUSED_PAGES: Record<string, PausedPageCopy> = {
   '/market/promotions': { title: '优惠活动正在重做', description: '优惠券与促销等新商城做好后再接上。' },
   '/agent/ledger': { title: '代理流水正在重做', description: '改为佣金结算，随游商分销一起上线。' },
-  '/agent-portal/products': { title: '商品目录正在重做', description: '批发价目随批发进卡一起上线。' },
-  '/agent-portal/supply': { title: '供货订单正在重做', description: '改为批发进卡，随游商分销一起上线。' },
   '/agent-portal/sales': { title: '销售流水正在重做', description: '随游商分销一起上线。' },
   '/agent-portal/balance': { title: '资金明细已停用', description: '余额供货已停用，批发改为线下付款。' },
 };
@@ -150,6 +148,8 @@ const agentComponentMap: Record<string, LazyComponent> = {
   '/agent-portal/dashboard': () => import('@/views/dashboard/DashboardOverview.vue'),
   '/agent-portal/users': () => import('@/views/license/EndUserList.vue'),
   '/agent-portal/cards': () => import('@/views/license/CardBatchList.vue'),
+  '/agent-portal/wholesale': () => import('@/views/agent/AgentPortalWholesale.vue'),
+  '/agent-portal/wholesale-prices': () => import('@/views/agent/AgentPortalWholesalePrices.vue'),
   '/agent-portal/status': () => import('@/views/system/SystemStatus.vue'),
 };
 
@@ -180,6 +180,9 @@ const agentRootRoute: RouteRecordRaw = {
   redirect: '/agent-portal/dashboard',
   children: [
     { path: 'profile', component: EmptyRouteView, meta: { title: '个人资料' } },
+    // The product catalog and supply orders became the wholesale price list and orders.
+    { path: 'products', redirect: '/agent-portal/wholesale-prices' },
+    { path: 'supply', redirect: '/agent-portal/wholesale' },
   ]
 };
 

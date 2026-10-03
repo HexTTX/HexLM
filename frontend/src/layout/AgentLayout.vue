@@ -64,8 +64,15 @@ const { isCompactDesktopViewport } = useAdminViewport();
 // 需要显示应用筛选器的模块
 const needsAppFilter = computed(() => {
   return route.path.startsWith('/agent-portal/users') ||
-         route.path.startsWith('/agent-portal/cards');
+         route.path.startsWith('/agent-portal/cards') ||
+         route.path.startsWith('/agent-portal/wholesale');
 });
+
+// The wholesale price list is for wholesalers; every agent keeps his wholesale orders.
+const visibleMenuItems = computed<MenuItem[]>(() => agentMenuItems.map(item => ({
+  ...item,
+  children: item.children?.filter(child => !child.wholesalersOnly || userStore.user?.agent_kind === 'Wholesaler'),
+})));
 
 // A paused page reads no application and puts nothing in the control row, so the row goes away.
 const routePaused = computed(() => route.meta?.paused === true);
@@ -118,18 +125,21 @@ const matchesRoute = (path: string, candidate: string) =>
   path === candidate || path.startsWith(`${candidate}/`);
 
 const findActiveParentMenu = (path: string) => {
-  const directMatch = agentMenuItems.find(item => path.startsWith(item.path));
+  const directMatch = visibleMenuItems.value.find(item => path.startsWith(item.path));
   if (directMatch) {
     return directMatch;
   }
 
-  return agentMenuItems.find(item => item.children?.some(child => matchesRoute(path, child.path)));
+  return visibleMenuItems.value.find(item => item.children?.some(child => matchesRoute(path, child.path)));
 };
 
 const activeParentMenu = computed(() => findActiveParentMenu(route.path));
 
+// A section with one page needs no tabs; its line selector still shows where the page follows the line.
+const hasPageTabs = computed(() => (activeParentMenu.value?.children?.length ?? 0) > 1);
+
 const activeSidebarIndex = computed(() => {
-  return agentMenuItems.findIndex(item => item.path === activeParentMenu.value?.path);
+  return visibleMenuItems.value.findIndex(item => item.path === activeParentMenu.value?.path);
 });
 
 const activeChildMenuPath = computed(() => {
@@ -240,7 +250,7 @@ onErrorCaptured((error, _instance, info) => {
               :style="{ '--hexlm-sidebar-active-index': activeSidebarIndex }"
             />
             <div class="space-y-1 px-2">
-              <div v-for="item in agentMenuItems" :key="item.path" class="relative z-10">
+              <div v-for="item in visibleMenuItems" :key="item.path" class="relative z-10">
               <Tooltip :key="`tooltip-${item.path}`" :delay-duration="0" :disabled="!isCollapsed">
                 <TooltipTrigger as-child>
                   <button type="button" @click="handleSidebarClick(item)" :aria-label="item.title" :class="cn('hexlm-sidebar-trigger relative z-10 w-full flex items-center rounded-md transition-[color,background-color,border-color] duration-200 group h-9 justify-center', activeParentMenu?.path === item.path ? 'text-primary-foreground' : 'text-muted-foreground hover:bg-secondary/80 hover:text-foreground')">
@@ -295,7 +305,7 @@ onErrorCaptured((error, _instance, info) => {
                     </button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="start" class="w-35">
-                    <DropdownMenuItem v-for="item in agentMenuItems" :key="item.path" @click="handleSidebarClick(item)" :class="cn('flex justify-center w-full items-center gap-2', {'bg-secondary/50': activeParentMenu?.path === item.path})">
+                    <DropdownMenuItem v-for="item in visibleMenuItems" :key="item.path" @click="handleSidebarClick(item)" :class="cn('flex justify-center w-full items-center gap-2', {'bg-secondary/50': activeParentMenu?.path === item.path})">
                        <component :is="item.icon" class="w-4 h-4" />
                        <span>{{ item.title }}</span>
                     </DropdownMenuItem>
@@ -312,12 +322,12 @@ onErrorCaptured((error, _instance, info) => {
         <!-- Content Area -->
         <div class="flex-1 overflow-hidden bg-transparent flex flex-col">
           <!-- 子页面导航栏 -->
-          <div v-if="activeParentMenu?.children?.length && activeParentMenu.children.length > 1" class="px-3 pt-3 pb-0 flex-shrink-0 md:px-4 md:pt-4">
+          <div v-if="hasPageTabs || needsAppFilter" class="px-3 pt-3 pb-0 flex-shrink-0 md:px-4 md:pt-4">
             <div data-testid="agent-page-toolbar" :data-compact-desktop="isCompactDesktopViewport || undefined" class="flex flex-col items-stretch justify-between gap-3 xl:flex-row xl:items-start">
-              <Tabs :model-value="route.path" class="w-full min-w-0 max-w-full xl:w-auto">
-                <TabsList data-page-tabs-list :class="cn('app-control-panel', pageTabsListClass(activeParentMenu.children.length))">
+              <Tabs v-if="hasPageTabs" :model-value="route.path" class="w-full min-w-0 max-w-full xl:w-auto">
+                <TabsList data-page-tabs-list :class="cn('app-control-panel', pageTabsListClass(activeParentMenu!.children!.length))">
                   <TabsTrigger
-                    v-for="sub in activeParentMenu.children"
+                    v-for="sub in activeParentMenu!.children"
                     :key="sub.path"
                     :value="sub.path"
                     @click="() => { try { router.push(sub.path) } catch (e) { console.error(e) } }"

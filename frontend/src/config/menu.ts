@@ -63,6 +63,8 @@ export interface MenuChildItem {
   icon: Component;
   // Keeps the page mounted when only its query changes, for tabs or a dialog kept in the URL.
   preserveQueryState?: boolean;
+  // Shown to wholesalers only, in the agent portal.
+  wholesalersOnly?: boolean;
 }
 
 export interface MenuItem {

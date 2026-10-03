@@ -361,14 +361,30 @@ describe('AgentLayout', () => {
   })
 
   it('drops the app selector and the control row on a paused page', async () => {
-    routerMocks.route.path = '/agent-portal/supply'
-    routerMocks.route.meta = { title: '供货订单', paused: true }
+    routerMocks.route.path = '/agent-portal/sales'
+    routerMocks.route.meta = { title: '销售流水', paused: true }
     const wrapper = await mountAgentLayout()
 
     expect(wrapper.find('[data-app-filter-row]').exists()).toBe(false)
     expect(wrapper.get('#page-header-actions').element.parentElement?.classList).toContain('hidden')
-    expect(wrapper.text()).toContain('商品目录')
-    expect(wrapper.text()).toContain('供货订单')
+    expect(wrapper.text()).toContain('销售流水')
+    expect(wrapper.text()).toContain('资金明细')
+  })
+
+  it('shows the wholesale price list to wholesalers only, and wholesale orders to every agent', async () => {
+    routerMocks.route.path = '/agent-portal/wholesale'
+    routerMocks.route.meta = { title: '批发订单' }
+    const promoter = await mountAgentLayout()
+    // One page left in the section: no tabs, but the line selector stays.
+    expect(promoter.find('[data-page-tabs-list]').exists()).toBe(false)
+    expect(promoter.text()).not.toContain('批发价目')
+    expect(promoter.find('[data-app-filter-row]').exists()).toBe(true)
+    promoter.unmount()
+
+    useUserStore().setLogin('agent-token', { id: 'agent-1', username: 'agent', role: 'agent', agent_kind: 'Wholesaler' })
+    const wholesaler = await mountAgentLayout()
+    expect(wholesaler.text()).toContain('批发订单')
+    expect(wholesaler.text()).toContain('批发价目')
   })
 
   it('navigates through agent sidebar parent items and child tabs', async () => {
@@ -376,7 +392,7 @@ describe('AgentLayout', () => {
 
     await wrapper.get('button[aria-label="营销商城"]').trigger('click')
     await flushPromises()
-    expect(routerMocks.push).toHaveBeenCalledWith('/agent-portal/products')
+    expect(routerMocks.push).toHaveBeenCalledWith('/agent-portal/wholesale')
 
     await buttonByText(wrapper, '卡密管理').trigger('click')
     expect(routerMocks.push).toHaveBeenCalledWith('/agent-portal/cards')
