@@ -54,7 +54,8 @@ import {
   Scale,
   Share2,
   Megaphone,
-  Award
+  Award,
+  ChartPie
 } from 'lucide-vue-next';
 import type { Component } from 'vue';
 
@@ -82,6 +83,7 @@ export const menuItems: MenuItem[] = [
     path: '/dashboard',
     children: [
       { title: '运行概况', path: '/dashboard/overview', icon: Activity },
+      { title: '经营看板', path: '/dashboard/business', icon: ChartPie },
       { title: '企业看板', path: '/dashboard/enterprise', icon: BarChart3, preserveQueryState: true }
     ]
   },

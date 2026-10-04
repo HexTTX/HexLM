@@ -55,6 +55,11 @@ describe('agent menu config', () => {
   })
 
   it('keeps critical agent child routes grouped under their owning modules', () => {
+    expect(agentMenuItems.find(item => item.path === '/agent-portal/dashboard')?.children?.map(item => [item.title, item.path])).toEqual([
+      ['运行概况', '/agent-portal/dashboard'],
+      ['经营看板', '/agent-portal/business']
+    ])
+
     expect(agentMenuItems.find(item => item.path === '/agent-portal/users')?.children?.map(item => [item.title, item.path])).toEqual([
       ['用户档案', '/agent-portal/users'],
       ['卡密管理', '/agent-portal/cards']

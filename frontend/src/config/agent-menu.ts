@@ -29,7 +29,8 @@ import {
   History,
   Wallet,
   Server,
-  Award
+  Award,
+  ChartPie
 } from 'lucide-vue-next';
 import type { MenuItem } from '@/config/menu';
 
@@ -40,7 +41,8 @@ export const agentMenuItems: MenuItem[] = [
     icon: LayoutDashboard,
     path: '/agent-portal/dashboard',
     children: [
-      { title: '运行概况', path: '/agent-portal/dashboard', icon: Activity }
+      { title: '运行概况', path: '/agent-portal/dashboard', icon: Activity },
+      { title: '经营看板', path: '/agent-portal/business', icon: ChartPie }
     ]
   },
   {

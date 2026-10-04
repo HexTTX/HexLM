@@ -313,7 +313,7 @@ describe('EnterpriseList', () => {
 
     await wrapper.get('[data-testid="enterprise-renew"]').trigger('click')
     await flushPromises()
-    expect(wrapper.get('[data-testid="order-create-dialog"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="order-create-dialog"]').exists()).toBe(true)
     expect(wrapper.get('[data-testid="order-create-buyer-org"]').attributes('aria-checked')).toBe('true')
     expect(wrapper.get('[data-testid="order-create-seat-action-renew"]').attributes('aria-checked')).toBe('true')
     expect((wrapper.get('[data-testid="order-create-seats"]').element as HTMLInputElement).value).toBe('5')

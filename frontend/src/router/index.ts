@@ -103,6 +103,7 @@ const pausedPageLoaders: Record<string, LazyComponent> = Object.fromEntries(
 // 路由组件映射 - 后台（懒加载）
 const componentMap: Record<string, LazyComponent> = {
   '/dashboard/overview': () => import('@/views/dashboard/DashboardOverview.vue'),
+  '/dashboard/business': () => import('@/views/dashboard/BusinessDashboard.vue'),
   '/dashboard/enterprise': () => import('@/views/dashboard/EnterpriseDashboard.vue'),
   '/license/users': () => import('@/views/license/EndUserList.vue'),
   '/license/cards': () => import('@/views/license/CardBatchList.vue'),
@@ -145,6 +146,7 @@ export function getAdminRouteLoader(path: string): LazyComponent | undefined {
 // 路由组件映射 - 代理商（复用后台组件）
 const agentComponentMap: Record<string, LazyComponent> = {
   '/agent-portal/dashboard': () => import('@/views/dashboard/DashboardOverview.vue'),
+  '/agent-portal/business': () => import('@/views/agent/AgentPortalBusiness.vue'),
   '/agent-portal/users': () => import('@/views/license/EndUserList.vue'),
   '/agent-portal/cards': () => import('@/views/license/CardBatchList.vue'),
   '/agent-portal/wholesale': () => import('@/views/agent/AgentPortalWholesale.vue'),

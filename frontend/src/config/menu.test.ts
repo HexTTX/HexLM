@@ -39,6 +39,11 @@ describe('admin menu config', () => {
   })
 
   it('keeps critical child routes grouped under their owning modules', () => {
+    expect(menuItems.find(item => item.path === '/dashboard')?.children?.map(item => [item.title, item.path])).toEqual([
+      ['运行概况', '/dashboard/overview'],
+      ['经营看板', '/dashboard/business'],
+      ['企业看板', '/dashboard/enterprise']
+    ])
     expect(menuItems.find(item => item.path === '/license')?.children?.map(item => [item.title, item.path])).toEqual([
       ['用户档案', '/license/users'],
       ['卡密管理', '/license/cards'],
