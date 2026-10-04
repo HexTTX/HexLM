@@ -49,6 +49,8 @@ func TestAdminAgentRoutesCoexistStaticAndParam(t *testing.T) {
 		http.MethodGet + " /api/v1/agents/commissions/queue",
 		http.MethodGet + " /api/v1/agents/commissions/payouts",
 		http.MethodPost + " /api/v1/agents/commissions/payouts",
+		http.MethodGet + " /api/v1/agents/grades",
+		http.MethodGet + " /api/v1/agents/grades/:id/periods",
 	} {
 		require.True(t, routes[route], "wholesale and commission routes must be registered: %s", route)
 	}

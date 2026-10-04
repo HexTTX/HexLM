@@ -70,6 +70,7 @@ func RegisterRoutes(r *gin.Engine) {
 	agentAPI.GET("/ledger/sales", api.GetAgentSalesLedger)
 	agentAPI.GET("/commissions", api.GetAgentCommissions)
 	agentAPI.GET("/commissions/payouts", api.GetAgentCommissionPayouts)
+	agentAPI.GET("/grade", api.GetAgentPortalGrade)
 
 	agentSystem := agentAPI.Group("/system")
 	agentSystem.Use(middleware.GlobalRateLimitMiddlewareWithHTTPStatus(10*time.Second, 6))

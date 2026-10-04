@@ -33,7 +33,8 @@ type paySweepScheduler struct {
 // StartPaySweepScheduler starts a pass each minute that asks the channels about started payments,
 // closes the ones whose window has passed, retries failed grants, follows refunds in flight,
 // sends due order mails and reminds owners of console orders still unpaid after a day, adding a
-// reconciliation pass and the promotion of commissions past their guard period once an hour. Only the instance holding the lease runs a pass.
+// reconciliation pass, the promotion of commissions past their guard period and the close of agents'
+// finished months once an hour. Only the instance holding the lease runs a pass.
 //
 // Lifecycle: StopPaySweepScheduler ends the loop after the pass in progress.
 func StartPaySweepScheduler() {
@@ -78,6 +79,7 @@ func (s *paySweepScheduler) loop() {
 			}
 			if now.Sub(lastPromote) >= commissionPromoteInterval {
 				NewCommissionService(s.service.db).RunPromotePass(now)
+				NewGradeService(s.service.db).RunClosePass(now)
 				lastPromote = now
 			}
 		})

@@ -114,6 +114,7 @@ const (
 	refundAsksMigrationVersion                              int64 = 89
 	agentTermsMigrationVersion                              int64 = 90
 	commissionRecordsMigrationVersion                       int64 = 91
+	agentPeriodsMigrationVersion                            int64 = 92
 	shopProductMaximumQuantityMigrationVersion              int64 = 32
 )
 

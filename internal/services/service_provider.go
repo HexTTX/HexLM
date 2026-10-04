@@ -86,6 +86,11 @@ func (p Provider) Wholesale() *WholesaleService {
 	return NewWholesaleService(p.DB())
 }
 
+// Grades returns the agent grade service.
+func (p Provider) Grades() *GradeService {
+	return NewGradeService(p.DB())
+}
+
 // Commissions returns the agent commission service.
 func (p Provider) Commissions() *CommissionService {
 	return NewCommissionService(p.DB())

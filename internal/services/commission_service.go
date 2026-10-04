@@ -10,7 +10,6 @@ import (
 
 	"hexlm/config"
 	"hexlm/database/models"
-	"hexlm/internal/biztime"
 	"hexlm/internal/kit"
 
 	"github.com/google/uuid"
@@ -89,10 +88,10 @@ func commissionShares(amountMinor int64, rates []int64) []int64 {
 	return shares
 }
 
-// commissionChain reads the selling chain from the seller up to two uplines, as it stands now.
-// Until monthly grades exist every agent is paid at the lowest tier of his ladder, and an agent
-// without a ladder at zero.
-func commissionChain(tx *gorm.DB, sellerID string) ([]commissionLink, error) {
+// commissionChain reads the selling chain from the seller up to two uplines, as it stands now. Each
+// agent is paid the rate of his current grade on his ladder as it is now, the first grade before
+// his first period, and nothing without a ladder.
+func commissionChain(tx *gorm.DB, sellerID string, now time.Time) ([]commissionLink, error) {
 	chain := []commissionLink{}
 	next := sellerID
 	for len(chain) < len(commissionTiers) && next != "" {
@@ -114,7 +113,15 @@ func commissionChain(tx *gorm.DB, sellerID string) ([]commissionLink, error) {
 			return nil, err
 		}
 		if len(terms.RateLadder) > 0 {
-			link.rateBps = terms.RateLadder[0].RateBps
+			period, err := currentGrade(tx, agent.AgentID, now)
+			if err != nil {
+				return nil, err
+			}
+			grade := 1
+			if period != nil {
+				grade = period.Grade
+			}
+			link.rateBps = gradeRate(terms.RateLadder, grade)
 		}
 		chain = append(chain, link)
 		next = ""
@@ -142,7 +149,7 @@ func accrueCommissionsInTx(tx *gorm.DB, purchaseID string, now time.Time) error 
 	if err := tx.Model(&models.CommissionRecord{}).Where("purchase_id = ?", purchaseID).Count(&written).Error; err != nil || written > 0 {
 		return err
 	}
-	chain, err := commissionChain(tx, *purchase.SoldByAgentID)
+	chain, err := commissionChain(tx, *purchase.SoldByAgentID, now)
 	if err != nil {
 		return err
 	}
@@ -229,8 +236,7 @@ func commissionStatusAt(record *models.CommissionRecord, guard time.Duration, no
 // payoutCutoff is the start of the current month in the business time zone: what turned settlable
 // before it is due in this month's payout.
 func payoutCutoff(now time.Time) time.Time {
-	local := now.In(biztime.GetBizLocation())
-	return time.Date(local.Year(), local.Month(), 1, 0, 0, 0, 0, local.Location())
+	return monthStart(now)
 }
 
 // CommissionService reads and settles agent commissions.

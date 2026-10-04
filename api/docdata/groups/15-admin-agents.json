@@ -1897,6 +1897,284 @@
     },
     {
       "auth": true,
+      "method": "GET",
+      "name": "获取游商档位",
+      "path": "/api/v1/agents/grades",
+      "desc": "列会长名下每个游商此刻的档位：上一期定下的档与当下阶梯上的费率、本月到目前的净成交（连同下级）、离下一档与保级线的距离",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer <token>",
+          "help": "获取游商档位接口中的请求字段：管理员登录令牌，格式 Bearer <token>。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "按游商名称或账号包含匹配，至少两个字",
+          "help": "获取游商档位接口中的请求字段：按游商名称或账号包含匹配，至少两个字。",
+          "location": "query",
+          "name": "q",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "desc": "型号：Promoter 推广型、Wholesaler 批发型，不传为全部",
+          "help": "获取游商档位接口中的请求字段：型号：Promoter 推广型、Wholesaler 批发型，不传为全部。",
+          "location": "query",
+          "name": "kind",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        }
+      ],
+      "request_payload_mode": "plain",
+      "response_payload_mode": "plain",
+      "response": "{\"items\":[{\"agent_id\":\"agent_001\",\"name\":\"星河数码\",\"kind\":\"Promoter\",\"status\":\"active\",\"grade\":2,\"rate_bps\":800,\"steps\":3,\"net_minor\":128000,\"own_minor\":98000,\"next_threshold_minor\":300000,\"keep_minor\":60000,\"low_streak\":0,\"zero_streak\":0,\"graded_period\":\"2026-09-30T16:00:00Z\"}],\"period_start\":\"2026-10-31T16:00:00Z\",\"zero_streak_limit\":3}",
+      "response_schema": [
+        {
+          "fields": [
+            {
+              "desc": "游商 ID",
+              "help": "获取游商档位接口中的游商 ID，看各期记录时作为路径参数 id 使用。",
+              "name": "agent_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "名称",
+              "help": "获取游商档位接口中的游商名称。",
+              "name": "name",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "型号",
+              "help": "获取游商档位接口中的型号：Promoter 推广型，Wholesaler 批发型。",
+              "name": "kind",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "状态",
+              "help": "获取游商档位接口中的状态：active 正常、inactive 停用、pending 待审核。",
+              "name": "status",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "当前档",
+              "help": "获取游商档位接口中的当前档：从 1 数起；没设阶梯为 0。",
+              "name": "grade",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "费率（万分比）",
+              "help": "获取游商档位接口中的费率：当前档在他当下阶梯上的费率，500 即 5%。",
+              "name": "rate_bps",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "阶梯档数",
+              "help": "获取游商档位接口中的阶梯档数，0 表示没设阶梯。",
+              "name": "steps",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "本月净成交（分）",
+              "help": "获取游商档位接口中的本月到目前的净成交：连同下级与下下级，含批发进卡，减去退款，单位分。",
+              "name": "net_minor",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "其中自己的（分）",
+              "help": "获取游商档位接口中的本月净成交里他自己的那一部分，单位分。",
+              "name": "own_minor",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "下一档门槛（分）",
+              "help": "获取游商档位接口中的下一档门槛，单位分；已是最高档或没设阶梯为 null。",
+              "name": "next_threshold_minor",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "保级线（分）",
+              "help": "获取游商档位接口中的当前档的保级线，单位分；第一档或没有保级线为 null。",
+              "name": "keep_minor",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "连续低于保级线",
+              "help": "获取游商档位接口中的截至上一期连续低于保级线几期，满 2 期降一档。",
+              "name": "low_streak",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "连续零成交",
+              "help": "获取游商档位接口中的截至上一期连续零成交几期，满分销方案的期数就停链。",
+              "name": "zero_streak",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "当前档定于",
+              "help": "获取游商档位接口中的当前档是哪一期定下的（那个月第一天零点）；还没有考核记录为 null。",
+              "name": "graded_period",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "desc": "游商",
+          "help": "获取游商档位接口中的游商：每个一行，本月净成交从高到低。",
+          "name": "items",
+          "required": true,
+          "type": "array"
+        },
+        {
+          "desc": "本月起始",
+          "help": "获取游商档位接口中的本月从哪一刻起算，业务时区的第一天零点。",
+          "name": "period_start",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "停链期数",
+          "help": "获取游商档位接口中的分销方案里连续几期零成交就停链。",
+          "name": "zero_streak_limit",
+          "required": true,
+          "type": "number"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "method": "GET",
+      "name": "获取各期记录",
+      "path": "/api/v1/agents/grades/:id/periods",
+      "desc": "列一个游商的各期考核记录，按月份倒序，最多 60 期",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer <token>",
+          "help": "获取各期记录接口中的请求字段：管理员登录令牌，格式 Bearer <token>。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "游商 ID",
+          "help": "获取各期记录接口中的请求字段：游商 ID，取自游商档位列表的 agent_id。",
+          "location": "path",
+          "name": "id",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "path"
+        }
+      ],
+      "request_payload_mode": "plain",
+      "response_payload_mode": "plain",
+      "response": "{\"items\":[{\"period_id\":\"period_001\",\"agent_id\":\"agent_001\",\"currency\":\"CNY\",\"net_gmv_minor\":128000,\"grade\":2,\"next_rate_bps\":800,\"low_streak\":0,\"zero_streak\":0,\"period_start\":\"2026-08-31T16:00:00Z\",\"created_at\":\"2026-09-30T16:05:00Z\"}]}",
+      "response_schema": [
+        {
+          "fields": [
+            {
+              "desc": "记录 ID",
+              "help": "获取各期记录接口中的记录 ID。",
+              "name": "period_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "游商 ID",
+              "help": "获取各期记录接口中的游商 ID。",
+              "name": "agent_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "币种",
+              "help": "获取各期记录接口中的考核的币种。",
+              "name": "currency",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "净成交（分）",
+              "help": "获取各期记录接口中的这一期的净成交，连同下级，单位分。",
+              "name": "net_gmv_minor",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "落在第几档",
+              "help": "获取各期记录接口中的这一期结束时落在第几档，从 1 数起；没设阶梯为 0。",
+              "name": "grade",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "那一刻的费率",
+              "help": "获取各期记录接口中的写这一行那一刻这一档的费率，万分比，备查。",
+              "name": "next_rate_bps",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "连续低于保级线",
+              "help": "获取各期记录接口中的截至这一期连续低于保级线几期。",
+              "name": "low_streak",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "连续零成交",
+              "help": "获取各期记录接口中的截至这一期连续零成交几期；停链后归零。",
+              "name": "zero_streak",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "月份",
+              "help": "获取各期记录接口中的这一期从哪一刻起，那个月第一天零点。",
+              "name": "period_start",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "写入时刻",
+              "help": "获取各期记录接口中的这一行写入的时刻。",
+              "name": "created_at",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "desc": "各期记录",
+          "help": "获取各期记录接口中的各期记录：一个月一行。",
+          "name": "items",
+          "required": true,
+          "type": "array"
+        }
+      ]
+    },
+    {
+      "auth": true,
       "desc": "读取会长的分销方案，没存过时给默认值",
       "method": "GET",
       "name": "获取分销方案",
