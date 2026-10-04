@@ -5916,6 +5916,764 @@
     },
     {
       "auth": true,
+      "desc": "列出名下每条软件线的出站事件接收地址与最近一次投递",
+      "method": "GET",
+      "name": "获取网络钩子",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "获取网络钩子接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        }
+      ],
+      "path": "/api/v1/system/webhooks",
+      "request_payload_mode": "plain",
+      "response": "{\"lines\":[{\"app_id\":\"Hex-5c25-e685\",\"name\":\"绘图工坊\",\"config\":{\"endpoint_url\":\"https://hooks.example.com/hexlm\",\"events\":[\"PurchaseFulfilled\",\"TimeExpired\"],\"enabled\":true,\"paused_until\":\"2026-10-04T12:10:00Z\",\"updated_at\":\"2026-10-04T12:00:00Z\"},\"last_delivery\":{\"event_type\":\"PurchaseFulfilled\",\"at\":\"2026-10-04T12:05:00Z\",\"status\":\"Done\",\"result\":\"200\"}}],\"event_types\":[\"SessionOpened\",\"TimeExpiringSoon\",\"TimeExpired\",\"DeviceRebound\",\"EnforcementApplied\",\"PurchaseFulfilled\",\"AppealResolved\"]}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "软件线",
+          "help": "名下每条线一行，没配地址的 config 为空",
+          "name": "lines",
+          "required": true,
+          "type": "array",
+          "fields": [
+            {
+              "desc": "软件线 ID",
+              "help": "软件线 ID。",
+              "name": "app_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "软件线名称",
+              "help": "软件线名称。",
+              "name": "name",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "接收地址配置",
+              "help": "没配为空；验签密钥从不返回",
+              "name": "config",
+              "required": false,
+              "type": "object",
+              "fields": [
+                {
+                  "desc": "接收地址",
+                  "help": "只收 https，不能指向内网、本机或链路本地地址",
+                  "name": "endpoint_url",
+                  "required": true,
+                  "type": "string"
+                },
+                {
+                  "desc": "订阅的事件",
+                  "help": "事件清单里的几种，按清单顺序",
+                  "name": "events",
+                  "required": true,
+                  "type": "array"
+                },
+                {
+                  "desc": "是否启用",
+                  "help": "停用后新事件不入队，已入队的照常投完",
+                  "name": "enabled",
+                  "required": true,
+                  "type": "boolean"
+                },
+                {
+                  "desc": "暂停投递到何时",
+                  "help": "连续失败暂停中才有，到点探一次",
+                  "name": "paused_until",
+                  "required": false,
+                  "type": "string"
+                },
+                {
+                  "desc": "最近修改时刻",
+                  "help": "最近修改时刻。",
+                  "name": "updated_at",
+                  "required": true,
+                  "type": "string"
+                }
+              ]
+            },
+            {
+              "desc": "最近一次投递",
+              "help": "还没投过为空",
+              "name": "last_delivery",
+              "required": false,
+              "type": "object",
+              "fields": [
+                {
+                  "desc": "事件类型",
+                  "help": "事件类型。",
+                  "name": "event_type",
+                  "required": true,
+                  "type": "string"
+                },
+                {
+                  "desc": "投递时刻",
+                  "help": "投递时刻。",
+                  "name": "at",
+                  "required": true,
+                  "type": "string"
+                },
+                {
+                  "desc": "投递状态",
+                  "help": "投递状态。",
+                  "name": "status",
+                  "required": true,
+                  "type": "string"
+                },
+                {
+                  "desc": "结果",
+                  "help": "结果。",
+                  "name": "result",
+                  "required": true,
+                  "type": "string"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "desc": "事件清单",
+          "help": "可订阅的七种事件，封闭清单",
+          "name": "event_types",
+          "required": true,
+          "type": "array"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "新建或修改一条线的出站事件接收地址；新建时回一次验签密钥，之后不再返回",
+      "method": "PUT",
+      "name": "保存网络钩子",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "保存网络钩子接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "软件线 ID",
+          "help": "保存网络钩子接口中的请求字段：软件线 ID。",
+          "location": "path",
+          "name": "appId",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "path"
+        },
+        {
+          "desc": "接收地址，只收 https",
+          "help": "保存网络钩子接口中的请求字段：接收地址，只收 https。",
+          "location": "body",
+          "name": "endpoint_url",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "订阅的事件，至少一种",
+          "help": "保存网络钩子接口中的请求字段：订阅的事件，至少一种。",
+          "location": "body",
+          "name": "events",
+          "required": true,
+          "requirement": "required",
+          "schema": "array",
+          "type": "array"
+        },
+        {
+          "desc": "是否启用，默认启用",
+          "help": "保存网络钩子接口中的请求字段：是否启用，默认启用。",
+          "location": "body",
+          "name": "enabled",
+          "required": false,
+          "requirement": "optional",
+          "schema": "boolean",
+          "type": "boolean"
+        }
+      ],
+      "path": "/api/v1/system/webhooks/:appId",
+      "request_payload_mode": "plain",
+      "response": "{\"config\":{\"endpoint_url\":\"https://hooks.example.com/hexlm\",\"events\":[\"PurchaseFulfilled\",\"TimeExpired\"],\"enabled\":true,\"paused_until\":\"2026-10-04T12:10:00Z\",\"updated_at\":\"2026-10-04T12:00:00Z\"},\"signing_secret\":\"9f2c4e6a8b0d1f3e5a7c9b1d3f5e7a9c2b4d6f8a0c2e4f6a8b0d2c4e6f8a0b2c\"}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "保存后的配置",
+          "help": "保存后的配置。",
+          "name": "config",
+          "required": true,
+          "type": "object",
+          "fields": [
+            {
+              "desc": "接收地址",
+              "help": "只收 https，不能指向内网、本机或链路本地地址",
+              "name": "endpoint_url",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "订阅的事件",
+              "help": "事件清单里的几种，按清单顺序",
+              "name": "events",
+              "required": true,
+              "type": "array"
+            },
+            {
+              "desc": "是否启用",
+              "help": "停用后新事件不入队，已入队的照常投完",
+              "name": "enabled",
+              "required": true,
+              "type": "boolean"
+            },
+            {
+              "desc": "暂停投递到何时",
+              "help": "连续失败暂停中才有，到点探一次",
+              "name": "paused_until",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "desc": "最近修改时刻",
+              "help": "最近修改时刻。",
+              "name": "updated_at",
+              "required": true,
+              "type": "string"
+            }
+          ]
+        },
+        {
+          "desc": "验签密钥",
+          "help": "只在新建时返回这一次，请当场保存",
+          "name": "signing_secret",
+          "required": false,
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "删除一条线的接收地址，还没投出去的事件一并作废",
+      "method": "DELETE",
+      "name": "删除网络钩子",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "删除网络钩子接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "软件线 ID",
+          "help": "删除网络钩子接口中的请求字段：软件线 ID。",
+          "location": "path",
+          "name": "appId",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "path"
+        }
+      ],
+      "path": "/api/v1/system/webhooks/:appId",
+      "request_payload_mode": "plain",
+      "response": "{\"dropped\":3}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "作废的待投递条数",
+          "help": "作废的待投递条数。",
+          "name": "dropped",
+          "required": true,
+          "type": "number"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "为一条线的接收地址换一把验签密钥；旧密钥立刻作废，还没投出去的按新密钥重签",
+      "method": "POST",
+      "name": "重置验签密钥",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "重置验签密钥接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "软件线 ID",
+          "help": "重置验签密钥接口中的请求字段：软件线 ID。",
+          "location": "path",
+          "name": "appId",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "path"
+        }
+      ],
+      "path": "/api/v1/system/webhooks/:appId/secret",
+      "request_payload_mode": "plain",
+      "response": "{\"signing_secret\":\"1b3d5f7a9c2e4f6a8b0d2c4e6f8a0b2c9f2c4e6a8b0d1f3e5a7c9b1d3f5e7a9c\"}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "新的验签密钥",
+          "help": "只返回这一次，请当场保存",
+          "name": "signing_secret",
+          "required": true,
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "用样例数据当场向接收地址发一条事件，签名照真的算，事件编号以 test- 开头，不进投递记录",
+      "method": "POST",
+      "name": "发送测试事件",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "发送测试事件接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "软件线 ID",
+          "help": "发送测试事件接口中的请求字段：软件线 ID。",
+          "location": "path",
+          "name": "appId",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "path"
+        },
+        {
+          "desc": "事件类型，事件清单里的一种",
+          "help": "发送测试事件接口中的请求字段：事件类型，事件清单里的一种。",
+          "location": "body",
+          "name": "event_type",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        }
+      ],
+      "path": "/api/v1/system/webhooks/:appId/test",
+      "request_payload_mode": "plain",
+      "response": "{\"event_id\":\"test-6a1f0c2e9b8d4e7fa3c5b1d0e9f8a7b6\",\"status_code\":502,\"elapsed_ms\":132,\"error\":\"对方回了 502\"}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "测试事件编号",
+          "help": "测试事件编号。",
+          "name": "event_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "对方回的状态码",
+          "help": "没连上为空",
+          "name": "status_code",
+          "required": false,
+          "type": "number"
+        },
+        {
+          "desc": "耗时（毫秒）",
+          "help": "耗时（毫秒）。",
+          "name": "elapsed_ms",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "没投成的原因",
+          "help": "投成为空",
+          "name": "error",
+          "required": false,
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "按入队时刻倒序列出名下各线的出站事件，游标分页",
+      "method": "GET",
+      "name": "获取出站事件投递记录",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "获取出站事件投递记录接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "软件线 ID，不填即名下全部",
+          "help": "获取出站事件投递记录接口中的请求字段：软件线 ID，不填即名下全部。",
+          "location": "query",
+          "name": "app_id",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "desc": "事件类型",
+          "help": "获取出站事件投递记录接口中的请求字段：事件类型。",
+          "location": "query",
+          "name": "event_type",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "desc": "投递状态：Pending、Done、Dead",
+          "help": "获取出站事件投递记录接口中的请求字段：投递状态：Pending、Done、Dead。",
+          "location": "query",
+          "name": "status",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "desc": "按事件编号搜",
+          "help": "获取出站事件投递记录接口中的请求字段：按事件编号搜。",
+          "location": "query",
+          "name": "q",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "desc": "上一页回的 next_cursor",
+          "help": "获取出站事件投递记录接口中的请求字段：上一页回的 next_cursor。",
+          "location": "query",
+          "name": "cursor",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        }
+      ],
+      "path": "/api/v1/system/webhook-deliveries",
+      "request_payload_mode": "plain",
+      "response": "{\"items\":[{\"event_id\":\"evt_3f1c0a9b7e2d4c5f8a6b1e0d9c8b7a65\",\"app_id\":\"Hex-5c25-e685\",\"event_type\":\"PurchaseFulfilled\",\"status\":\"Pending\",\"attempts\":2,\"next_retry_at\":\"2026-10-04T12:20:00Z\",\"last_attempt_at\":\"2026-10-04T12:05:00Z\",\"last_result\":\"对方回了 502\",\"created_at\":\"2026-10-04T12:04:00Z\"}],\"next_cursor\":\"\"}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "投递记录",
+          "help": "投递记录。",
+          "name": "items",
+          "required": true,
+          "type": "array",
+          "fields": [
+            {
+              "desc": "事件编号",
+              "help": "接收方的幂等键，重投不变",
+              "name": "event_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "软件线 ID",
+              "help": "软件线 ID。",
+              "name": "app_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "事件类型",
+              "help": "事件类型。",
+              "name": "event_type",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "投递状态",
+              "help": "Pending 待投递、Done 已完成、Dead 已死信",
+              "name": "status",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "已投几次",
+              "help": "已投几次。",
+              "name": "attempts",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "下次重投时刻",
+              "help": "待投递且等着重试时才有",
+              "name": "next_retry_at",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "desc": "最近一次投递时刻",
+              "help": "投过才有",
+              "name": "last_attempt_at",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "desc": "最近一次结果",
+              "help": "对方回的状态码，或没投成的原因",
+              "name": "last_result",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "入队时刻",
+              "help": "入队时刻。",
+              "name": "created_at",
+              "required": true,
+              "type": "string"
+            }
+          ]
+        },
+        {
+          "desc": "下一页的游标",
+          "help": "没有下一页为空",
+          "name": "next_cursor",
+          "required": true,
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "读一条出站事件，带它的载荷",
+      "method": "GET",
+      "name": "获取一条出站事件",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "获取一条出站事件接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "事件编号",
+          "help": "获取一条出站事件接口中的请求字段：事件编号。",
+          "location": "path",
+          "name": "eventId",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "path"
+        }
+      ],
+      "path": "/api/v1/system/webhook-deliveries/:eventId",
+      "request_payload_mode": "plain",
+      "response": "{\"event_id\":\"evt_3f1c0a9b7e2d4c5f8a6b1e0d9c8b7a65\",\"app_id\":\"Hex-5c25-e685\",\"event_type\":\"PurchaseFulfilled\",\"status\":\"Pending\",\"attempts\":2,\"next_retry_at\":\"2026-10-04T12:20:00Z\",\"last_attempt_at\":\"2026-10-04T12:05:00Z\",\"last_result\":\"对方回了 502\",\"created_at\":\"2026-10-04T12:04:00Z\",\"payload\":\"{\\\"DisplayCode\\\":\\\"7KQ2M9XA\\\",\\\"BuyerRef\\\":\\\"u-1\\\",\\\"ItemType\\\":\\\"TIME\\\",\\\"ItemCode\\\":\\\"Mont\\\",\\\"SchemaVer\\\":\\\"1\\\"}\"}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "事件编号",
+          "help": "接收方的幂等键，重投不变",
+          "name": "event_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "软件线 ID",
+          "help": "软件线 ID。",
+          "name": "app_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "事件类型",
+          "help": "事件类型。",
+          "name": "event_type",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "投递状态",
+          "help": "Pending 待投递、Done 已完成、Dead 已死信",
+          "name": "status",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "已投几次",
+          "help": "已投几次。",
+          "name": "attempts",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "下次重投时刻",
+          "help": "待投递且等着重试时才有",
+          "name": "next_retry_at",
+          "required": false,
+          "type": "string"
+        },
+        {
+          "desc": "最近一次投递时刻",
+          "help": "投过才有",
+          "name": "last_attempt_at",
+          "required": false,
+          "type": "string"
+        },
+        {
+          "desc": "最近一次结果",
+          "help": "对方回的状态码，或没投成的原因",
+          "name": "last_result",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "入队时刻",
+          "help": "入队时刻。",
+          "name": "created_at",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "事件载荷",
+          "help": "照发出去的 JSON，纯文本显示",
+          "name": "payload",
+          "required": true,
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "把一条死信放回待投递，次数清零，马上排队；不是死信回 409",
+      "method": "POST",
+      "name": "重投死信",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "重投死信接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "事件编号",
+          "help": "重投死信接口中的请求字段：事件编号。",
+          "location": "path",
+          "name": "eventId",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "path"
+        }
+      ],
+      "path": "/api/v1/system/webhook-deliveries/:eventId/redeliver",
+      "request_payload_mode": "plain",
+      "response": "{\"event_id\":\"evt_3f1c0a9b7e2d4c5f8a6b1e0d9c8b7a65\",\"app_id\":\"Hex-5c25-e685\",\"event_type\":\"PurchaseFulfilled\",\"status\":\"Pending\",\"attempts\":0,\"next_retry_at\":\"2026-10-04T12:20:00Z\",\"last_attempt_at\":\"2026-10-04T12:05:00Z\",\"last_result\":\"对方回了 502\",\"created_at\":\"2026-10-04T12:04:00Z\"}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "事件编号",
+          "help": "接收方的幂等键，重投不变",
+          "name": "event_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "软件线 ID",
+          "help": "软件线 ID。",
+          "name": "app_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "事件类型",
+          "help": "事件类型。",
+          "name": "event_type",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "投递状态",
+          "help": "Pending 待投递、Done 已完成、Dead 已死信",
+          "name": "status",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "已投几次",
+          "help": "已投几次。",
+          "name": "attempts",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "下次重投时刻",
+          "help": "待投递且等着重试时才有",
+          "name": "next_retry_at",
+          "required": false,
+          "type": "string"
+        },
+        {
+          "desc": "最近一次投递时刻",
+          "help": "投过才有",
+          "name": "last_attempt_at",
+          "required": false,
+          "type": "string"
+        },
+        {
+          "desc": "最近一次结果",
+          "help": "对方回的状态码，或没投成的原因",
+          "name": "last_result",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "入队时刻",
+          "help": "入队时刻。",
+          "name": "created_at",
+          "required": true,
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "auth": true,
       "desc": "分页获取本人的告警渠道列表，敏感配置会脱敏返回",
       "method": "GET",
       "name": "获取我的告警渠道",

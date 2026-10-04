@@ -29,6 +29,7 @@ import (
 const (
 	systemAccountIDPath = "/accounts/:id"
 	alertChannelIDPath  = "/alert-channels/:id"
+	webhookLinePath     = "/webhooks/:appId"
 )
 
 // RegisterAdminRoutes registers system status, security, account and config endpoints, and the
@@ -83,6 +84,15 @@ func RegisterAdminRoutes(adminAPI *gin.RouterGroup) {
 		system.PUT("/pay-refs/:sid", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.SetPayRef)
 		system.GET("/code-logs", api.GetCodeSendLogs)
 		system.GET("/code-logs/stats", api.GetCodeSendLogStats)
+		// Outbound events: one endpoint per line, its test, and the events delivered to it.
+		system.GET("/webhooks", api.GetWebhookLines)
+		system.PUT(webhookLinePath, middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.SaveWebhookConfig)
+		system.DELETE(webhookLinePath, middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.DeleteWebhookConfig)
+		system.POST("/webhooks/:appId/secret", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.RotateWebhookSecret)
+		system.POST("/webhooks/:appId/test", middleware.GlobalRateLimitMiddleware(10*time.Second, 3), api.TestWebhookConfig)
+		system.GET("/webhook-deliveries", api.GetWebhookDeliveries)
+		system.GET("/webhook-deliveries/:eventId", api.GetWebhookDelivery)
+		system.POST("/webhook-deliveries/:eventId/redeliver", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.RedeliverWebhookEvent)
 	}
 
 	// Alert channels belong to the signed-in operator account: each account reads and edits only

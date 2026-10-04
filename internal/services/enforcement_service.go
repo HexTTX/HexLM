@@ -54,7 +54,7 @@ func (s *EnforcementService) Hold(appID, endUserID string, now time.Time) (*mode
 			RecordID: uuid.NewString(), EndUserID: &held, AppID: appID, Action: models.EnforceHold,
 			TriggeredByTag: models.EnforceTagManualHold, OccurredAt: now, Status: models.EnforceStatusActive,
 		}
-		return tx.Create(record).Error
+		return createEnforcementInTx(tx, record)
 	})
 	if err != nil {
 		return nil, err

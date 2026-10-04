@@ -308,6 +308,22 @@ telemetry:
     max_event_types: 200
     # 留存天数，从收到时算起；非正数取默认，短于 7 天拒绝启动
     retention_days: 90
+# 出站事件：每条软件线推给会长自己系统的事件；各项缺省或越界取默认值
+event_delivery:
+    # 一条事件最多投几次（含第一次），之后转死信
+    retry_max: 8
+    # 一次投递最多等几秒
+    timeout_seconds: 10
+    # 每条线最多积压几条待投递，满了丢最老的并告警
+    queue_cap: 10000
+    # 同一地址连续失败几次就暂停投递
+    breaker_failures: 10
+    # 暂停后隔几秒探一次
+    breaker_probe_seconds: 300
+    # 投完的留几天
+    done_keep_days: 7
+    # 死信留几天
+    dead_keep_days: 30
 # 首次安装时通过安装向导设置管理员账号
 # 此处配置仅用于首次初始化，安装后请删除
 admin:

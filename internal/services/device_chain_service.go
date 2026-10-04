@@ -197,6 +197,9 @@ func (s *DeviceChainService) OpenChain(input OpenChainInput) (*IssuedChain, erro
 					return err
 				}
 				issued.Charge, issued.EvictedChainID = charge, evicted
+				if err := queueDeviceReboundInTx(tx, input.App.AppID, input.EndUserID, evicted, device.DeviceID, input.Now); err != nil {
+					return err
+				}
 			}
 		}
 		issued.Chain = models.ReissueCredential{

@@ -35,7 +35,7 @@ import (
 	"gorm.io/gorm"
 )
 
-const expectedMigrationCount = 94
+const expectedMigrationCount = 95
 
 func setupVersionedMigrationTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
@@ -780,7 +780,7 @@ func TestAlertChannelsMigrationCarriesChannelsToTheirMakers(t *testing.T) {
 
 	migrations, err := LoadVersionedMigrations("sqlite")
 	require.NoError(t, err)
-	migration := migrations[len(migrations)-1]
+	migration := migrations[alertChannelsMigrationVersion-1]
 	require.EqualValues(t, alertChannelsMigrationVersion, migration.Version)
 	require.NoError(t, applySQLiteVersionedMigrationForTest(db, migration))
 

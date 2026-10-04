@@ -66,6 +66,7 @@ type Config struct {
 	LinkHost         LinkHostConfig         `yaml:"link_host"`
 	CredHost         CredHostConfig         `yaml:"cred_host"`
 	Telemetry        TelemetryConfig        `yaml:"telemetry"`
+	EventDelivery    EventDeliveryConfig    `yaml:"event_delivery"`
 	Alert            AlertConfig            `yaml:"alert"` // 运维告警通道
 	Queue            QueueConfig            `yaml:"queue"` // 任务队列配置
 }
@@ -982,6 +983,11 @@ func DefaultConfig() *Config {
 			MaxBatch: DefaultTelemetryMaxBatch, MaxNameChars: DefaultTelemetryMaxNameChars,
 			MaxValueChars: DefaultTelemetryMaxValueChars, MaxExtraFields: DefaultTelemetryMaxExtraFields,
 			MaxEventTypes: DefaultTelemetryMaxEventTypes, RetentionDays: DefaultTelemetryRetentionDays,
+		},
+		EventDelivery: EventDeliveryConfig{
+			RetryMax: DefaultEventRetryMax, TimeoutSeconds: DefaultEventTimeoutSeconds, QueueCap: DefaultEventQueueCap,
+			BreakerFailures: DefaultEventBreakerFailures, BreakerProbeSeconds: DefaultEventBreakerProbeSeconds,
+			DoneKeepDays: DefaultEventDoneKeepDays, DeadKeepDays: DefaultEventDeadKeepDays,
 		},
 		Alert: AlertConfig{Enabled: false, WebhookURL: "", Source: "hexlm", DedupWindow: 900, SendTimeout: 5},
 		Queue: QueueConfig{Driver: "memory", Workers: 5, Size: 100},

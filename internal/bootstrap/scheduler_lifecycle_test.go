@@ -141,6 +141,7 @@ func TestAppSchedulerLifecycleInventoryIncludesEveryDatabaseAndNetworkTask(t *te
 		"system_webhook_delivery",
 		"wxpay_platform_cert",
 		"pay_sweep",
+		"webhook_events",
 	}, appSchedulerLifecycleNames())
 }
 

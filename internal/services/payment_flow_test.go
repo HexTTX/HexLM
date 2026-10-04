@@ -107,7 +107,7 @@ func setupPaymentFlow(t *testing.T) *flowFixture {
 	t.Helper()
 	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&models.App{}, &models.User{}, &models.MerchantConfig{}, &models.Purchase{}, &models.PayCase{}, &models.PayCapBucket{}, &models.ReconRun{}))
+	require.NoError(t, db.AutoMigrate(&models.App{}, &models.User{}, &models.MerchantConfig{}, &models.Purchase{}, &models.WebhookConfig{}, &models.WebhookDelivery{}, &models.PayCase{}, &models.PayCapBucket{}, &models.ReconRun{}))
 	oldConfig := config.ConfigData
 	config.ConfigData = config.DefaultConfig()
 	config.ConfigData.App.PublicBaseURL = "https://hexlm.example.com/"

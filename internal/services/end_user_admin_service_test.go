@@ -17,7 +17,7 @@ func setupEndUserAdminTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
 	useFastIdentityKdf(t, 8)
 	db := setupIdentityServiceTestDB(t)
-	require.NoError(t, db.AutoMigrate(&models.App{}, &models.Purchase{}, &models.Session{}, &models.LoginLog{}))
+	require.NoError(t, db.AutoMigrate(&models.App{}, &models.Purchase{}, &models.WebhookConfig{}, &models.WebhookDelivery{}, &models.Session{}, &models.LoginLog{}))
 	return db
 }
 

@@ -96,6 +96,11 @@ func (p Provider) Commissions() *CommissionService {
 	return NewCommissionService(p.DB())
 }
 
+// WebhookEvents returns the outbound event service.
+func (p Provider) WebhookEvents() *WebhookEventService {
+	return NewWebhookEventService(p.DB())
+}
+
 // Promotions returns the coupon and sale service.
 func (p Provider) Promotions() *PromotionService {
 	return NewPromotionService(p.DB())

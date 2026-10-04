@@ -117,6 +117,7 @@ const (
 	agentPeriodsMigrationVersion                            int64 = 92
 	promotionsMigrationVersion                              int64 = 93
 	alertChannelsMigrationVersion                           int64 = 94
+	webhookEventsMigrationVersion                           int64 = 95
 	shopProductMaximumQuantityMigrationVersion              int64 = 32
 )
 

@@ -105,7 +105,7 @@ func (s *RiskService) ApplyFailStreak(appID, endUserID string, now time.Time) (*
 				expires := now.Add(config.GetRiskEnforceTTL(models.EnforceRestrictDevice))
 				record.Action, record.ExpiresAt = models.EnforceRestrictDevice, &expires
 			}
-			if err := tx.Create(record).Error; err != nil {
+			if err := createEnforcementInTx(tx, record); err != nil {
 				return err
 			}
 		}
@@ -148,7 +148,7 @@ func (s *RiskService) ApplyChainFailStreak(appID, endUserID, chainID string, now
 		if _, err := getEndUserInTx(tx, appID, endUserID); err != nil {
 			return err
 		}
-		if err := tx.Create(record).Error; err != nil {
+		if err := createEnforcementInTx(tx, record); err != nil {
 			return err
 		}
 		return revokeChainInTx(tx, chainID, now)
@@ -214,10 +214,10 @@ func restrictForRebindTx(tx *gorm.DB, appID, endUserID, tag string, now time.Tim
 		return false, nil
 	}
 	owner := endUserID
-	return true, tx.Create(&models.EnforcementRecord{
+	return true, createEnforcementInTx(tx, &models.EnforcementRecord{
 		RecordID: uuid.NewString(), EndUserID: &owner, AppID: appID, Action: models.EnforceRestrictDevice,
 		TriggeredByTag: tag, OccurredAt: now, Status: models.EnforceStatusActive,
-	}).Error
+	})
 }
 
 // RecordPinMismatch keeps the certificate pin a client reported instead of the line's, for the
@@ -316,10 +316,10 @@ func (s *RiskService) stepDownOne(record *models.EnforcementRecord, now time.Tim
 		}
 		stepped = true
 		expires := now.Add(config.GetRiskEnforceTTL(models.EnforceThrottle))
-		return tx.Create(&models.EnforcementRecord{
+		return createEnforcementInTx(tx, &models.EnforcementRecord{
 			RecordID: uuid.NewString(), EndUserID: record.EndUserID, AppID: record.AppID, Action: models.EnforceThrottle,
 			TriggeredByTag: record.TriggeredByTag, OccurredAt: now, ExpiresAt: &expires, Status: models.EnforceStatusActive,
-		}).Error
+		})
 	})
 	if err != nil || !changed {
 		return false, false, err

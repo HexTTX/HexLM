@@ -522,6 +522,8 @@ func databaseSchemaModels() []interface{} {
 		&models.SystemConfig{},
 		&models.AlertChannel{},
 		&models.AlertDelivery{},
+		&models.WebhookConfig{},
+		&models.WebhookDelivery{},
 		&models.LoginLog{},
 		&models.ScriptErrorLog{},
 	}

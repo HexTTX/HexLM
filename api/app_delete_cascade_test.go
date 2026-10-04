@@ -85,7 +85,7 @@ func setupAppForceDeleteTestEnv(t *testing.T) *appForceDeleteTestEnv {
 		&models.StoreLink{},
 		&models.Version{},
 		&models.Session{},
-		&models.Purchase{},
+		&models.Purchase{}, &models.WebhookConfig{}, &models.WebhookDelivery{},
 		&models.RedeemCode{},
 		&models.CloudFunction{},
 		&models.PushMessage{},
@@ -154,9 +154,10 @@ func TestDeleteAppCascadesItsPurchasesAndCards(t *testing.T) {
 	require.Equal(t, "已删除", body["message"])
 
 	for name, model := range map[string]any{
-		"apps":         &models.App{},
-		"purchases":    &models.Purchase{},
-		"redeem_codes": &models.RedeemCode{},
+		"apps":            &models.App{},
+		"purchases":       &models.Purchase{},
+		"webhook_configs": &models.WebhookConfig{},
+		"redeem_codes":    &models.RedeemCode{},
 	} {
 		var count int64
 		require.NoError(t, env.db.Model(model).Where("app_id = ?", env.app.AppID).Count(&count).Error, name)

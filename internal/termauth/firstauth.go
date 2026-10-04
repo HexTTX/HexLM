@@ -538,6 +538,9 @@ func (a *attempt) issue(identity *services.Identity, deviceID string) termserver
 	if err := services.NewIdentityService(a.f.opts.DB).WithContext(a.ctx).TouchLastSeen(a.app.AppID, endUserID, a.now); err != nil && kit.Logger != nil {
 		kit.Logger.Warn("first authentication could not record the last sign-in", zap.Error(err))
 	}
+	if err := services.QueueSessionOpened(a.ctx, a.f.opts.DB, a.app.AppID, endUserID, issued.Chain.DeviceID, a.now); err != nil && kit.Logger != nil {
+		kit.Logger.Warn("first authentication could not queue its event", zap.Error(err))
+	}
 	a.log.Status = "success"
 	a.writeLog()
 	return termserver.Outcome{Result: payload}

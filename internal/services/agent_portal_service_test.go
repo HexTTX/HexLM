@@ -33,7 +33,7 @@ func setupAgentPortalServiceTestDB(t *testing.T) *gorm.DB {
 
 	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&models.App{}, &models.Agent{}, &models.Session{}, &models.Purchase{}, &models.RedeemCode{}))
+	require.NoError(t, db.AutoMigrate(&models.App{}, &models.Agent{}, &models.Session{}, &models.Purchase{}, &models.WebhookConfig{}, &models.WebhookDelivery{}, &models.RedeemCode{}))
 	return db
 }
 
