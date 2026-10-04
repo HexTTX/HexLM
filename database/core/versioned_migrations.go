@@ -116,6 +116,7 @@ const (
 	commissionRecordsMigrationVersion                       int64 = 91
 	agentPeriodsMigrationVersion                            int64 = 92
 	promotionsMigrationVersion                              int64 = 93
+	alertChannelsMigrationVersion                           int64 = 94
 	shopProductMaximumQuantityMigrationVersion              int64 = 32
 )
 
@@ -560,6 +561,7 @@ var migrationStatementSkippers = map[int64]migrationStatementSkipper{
 	storeCheckoutMigrationVersion:                           skipRecentMigrationStatement,
 	agentTermsMigrationVersion:                              skipRecentMigrationStatement,
 	promotionsMigrationVersion:                              skipRecentMigrationStatement,
+	alertChannelsMigrationVersion:                           skipRecentMigrationStatement,
 	productLegacyRestrictionRecoveryMigrationVersion:        skipRecentMigrationStatement,
 	cloudConfigReconciliationRecoveryMigrationVersion:       skipRecentMigrationStatement,
 	40: skipRecentMigrationStatement,
@@ -642,6 +644,7 @@ var recentMigrationStatementSkippers = map[int64]normalizedMigrationStatementSki
 	storeCheckoutMigrationVersion:                           skipMigration87Statement,
 	agentTermsMigrationVersion:                              skipMigration90Statement,
 	promotionsMigrationVersion:                              skipMigration93Statement,
+	alertChannelsMigrationVersion:                           skipMigration94Statement,
 	productLegacyRestrictionRecoveryMigrationVersion:        skipMigration43Statement,
 	cloudConfigReconciliationRecoveryMigrationVersion:       skipMigration42Statement,
 	40: skipMigration40Statement,
@@ -875,6 +878,27 @@ func skipMigration93Statement(db *gorm.DB, normalized string) bool {
 		return !db.Migrator().HasTable("purchases") || db.Migrator().HasIndex("purchases", "idx_purchases_coupon")
 	}
 	return skipColumnPresenceStatement(db, normalized)
+}
+
+// skipMigration94Statement copies the old webhook channel tables into the alert tables only where
+// the old ones remain and the copy has not run yet; a new install never had them.
+func skipMigration94Statement(db *gorm.DB, normalized string) bool {
+	for _, move := range []struct{ to, from, column string }{
+		{"alert_channels", "webhook_channels", "last_error"},
+		{"alert_deliveries", "webhook_deliveries", "error_message"},
+	} {
+		if !strings.HasPrefix(normalized, "insert into "+move.to+" ") {
+			continue
+		}
+		// A table the old models never fully made (a partial legacy table) has nothing to carry.
+		if !db.Migrator().HasTable(move.from) || !db.Migrator().HasColumn(move.from, "created_by") && move.from == "webhook_channels" ||
+			!db.Migrator().HasColumn(move.from, move.column) || !db.Migrator().HasColumn(move.from, "updated_at") {
+			return true
+		}
+		var copied int64
+		return db.Table(move.to).Count(&copied).Error == nil && copied > 0
+	}
+	return false
 }
 
 // skipMigration87Statement skips the store checkout columns and their two indexes where AutoMigrate
@@ -1350,7 +1374,7 @@ func skipMigration18Statement(db *gorm.DB, normalized string) bool {
 func skipMigration16Statement(db *gorm.DB, normalized string) bool {
 	switch {
 	case strings.Contains(normalized, "idx_webhook_deliveries_status_created_at"):
-		return db.Migrator().HasIndex(&models.WebhookDelivery{}, "idx_webhook_deliveries_status_created_at")
+		return !db.Migrator().HasTable("webhook_deliveries") || db.Migrator().HasIndex("webhook_deliveries", "idx_webhook_deliveries_status_created_at")
 	case strings.Contains(normalized, "idx_refunds_status_next_retry_at"):
 		return db.Migrator().HasIndex("refunds", "idx_refunds_status_next_retry_at")
 	}
@@ -1439,9 +1463,9 @@ func skipFoundationalMigrationStatement(db *gorm.DB, migration VersionedMigratio
 	case 3:
 		switch {
 		case strings.Contains(normalized, "add column claim_expires_at"):
-			return db.Migrator().HasColumn(&models.WebhookDelivery{}, "claim_expires_at")
+			return !db.Migrator().HasTable("webhook_deliveries") || db.Migrator().HasColumn("webhook_deliveries", "claim_expires_at")
 		case strings.Contains(normalized, "create index idx_webhook_deliveries_claim_expires_at"):
-			return db.Migrator().HasIndex(&models.WebhookDelivery{}, "idx_webhook_deliveries_claim_expires_at")
+			return !db.Migrator().HasTable("webhook_deliveries") || db.Migrator().HasIndex("webhook_deliveries", "idx_webhook_deliveries_claim_expires_at")
 		}
 	case 4:
 		switch {

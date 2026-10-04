@@ -161,8 +161,6 @@ describe('SystemSettings', () => {
     document.body.innerHTML = '<div id="page-header-actions"></div>'
     mockedApiGet.mockImplementation((url: string) => {
       if (url === 'system/accounts') return Promise.resolve({ data: structuredClone(accountsPayload) })
-      if (url === 'system/webhooks') return Promise.resolve({ data: { total: 0, items: [] } })
-      if (url === 'system/webhook-deliveries') return Promise.resolve({ data: { total: 0, items: [] } })
       if (url === 'system/security') return Promise.resolve({ data: structuredClone(securityPayload) })
       if (url === 'system/oauth-apps') return Promise.resolve({ data: { items: [] } })
       return Promise.resolve({ data: {} })
@@ -172,7 +170,7 @@ describe('SystemSettings', () => {
     mockedApiDelete.mockResolvedValue({ data: {} })
   })
 
-  it('renders tab navigation with the six settings tabs', async () => {
+  it('renders tab navigation with the five settings tabs', async () => {
     const wrapper = mount(SystemSettings)
     await flushPromises()
     await flushTabMeasurements()
@@ -184,15 +182,15 @@ describe('SystemSettings', () => {
     expect(wrapper.find('[data-testid="system-settings-nav"]').exists()).toBe(true)
     expect(wrapper.get('[data-testid="system-settings-nav"]').classes()).toEqual(expect.arrayContaining(['md:block', 'xl:self-stretch']))
     expect(wrapper.get('[data-testid="system-settings-nav-card"]').classes()).toContain('xl:h-full')
-    expect(wrapper.get('[data-testid="system-settings-nav-list"]').classes()).toEqual(expect.arrayContaining(['grid', 'grid-cols-6', 'xl:flex']))
+    expect(wrapper.get('[data-testid="system-settings-nav-list"]').classes()).toEqual(expect.arrayContaining(['grid', 'grid-cols-5', 'xl:flex']))
 
     const tabs = wrapper.findAll('[data-testid^="system-settings-tab-"]')
-    expect(tabs).toHaveLength(6)
+    expect(tabs).toHaveLength(5)
     const navList = wrapper.get('[data-testid="system-settings-nav-list"]')
-    expect(navList.findAll('[role="tab"]')).toHaveLength(6)
+    expect(navList.findAll('[role="tab"]')).toHaveLength(5)
     expect(navList.find('.hexlm-tabs-indicator').exists()).toBe(true)
-    // The console itself, then outside credentials in the order users meet them, then outbound events.
-    expect(tabs.map(tab => tab.text().trim())).toEqual(['账户管理', '安全配置', '登录应用', '收款配置', '发信通道', '网络钩子'])
+    // The console itself, then outside credentials in the order users meet them.
+    expect(tabs.map(tab => tab.text().trim())).toEqual(['账户管理', '安全配置', '登录应用', '收款配置', '发信通道'])
   })
 
   it('uses vertical tab semantics for the wide desktop settings sidebar', async () => {
@@ -219,10 +217,8 @@ describe('SystemSettings', () => {
     await flushTabMeasurements()
 
     expect(wrapper.get('[data-testid="system-settings-tab-account"]').attributes('aria-selected')).toBe('true')
-    expect(wrapper.get('[data-testid="system-settings-tab-webhooks"]').attributes('aria-selected')).toBe('false')
     expect(wrapper.get('[data-testid="system-settings-tab-security"]').attributes('aria-selected')).toBe('false')
     expect(wrapper.get('[data-testid="account-management-page"]').text()).toContain('账户管理')
-    expect(wrapper.find('[data-testid="webhook-channel-panel"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="system-security-settings"]').exists()).toBe(false)
   })
 
@@ -235,8 +231,6 @@ describe('SystemSettings', () => {
     await flushPromises()
 
     expect(wrapper.get('[data-testid="system-settings-tab-account"]').attributes('aria-selected')).toBe('true')
-    expect(wrapper.get('[data-testid="system-settings-tab-webhooks"]').attributes('aria-selected')).toBe('false')
-    expect(wrapper.find('[data-testid="webhook-channel-panel"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="system-security-settings"]').exists()).toBe(false)
     expect(wrapper.get('[data-testid="account-management-page"]').text()).toContain('账户管理')
     expect(wrapper.get('[data-testid="account-management-table"]').text()).toContain('系统管理员')
@@ -251,10 +245,8 @@ describe('SystemSettings', () => {
     await wrapper.get('[data-testid="system-settings-tab-security"]').trigger('click')
     await flushPromises()
 
-    expect(wrapper.get('[data-testid="system-settings-tab-webhooks"]').attributes('aria-selected')).toBe('false')
     expect(wrapper.get('[data-testid="system-settings-tab-security"]').attributes('aria-selected')).toBe('true')
     expect(mockedRouterReplace).toHaveBeenLastCalledWith({ query: { tab: 'security' } })
-    expect(wrapper.find('[data-testid="webhook-channel-panel"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="system-security-settings"]').exists()).toBe(true)
     expect(wrapper.text()).toContain('jwt-secret-preview')
   })

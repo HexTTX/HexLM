@@ -1,5 +1,5 @@
 /******************************************************************************
- *  File: frontend/src/views/system/WebhookFeishuAdvancedDialog.vue
+ *  File: frontend/src/views/profile/alert/WebhookFeishuAdvancedDialog.vue
  *  Description: Vue component WebhookFeishuAdvancedDialog for WebhookFeishuAdvancedDialog, with script setup and template
  *  
  *  Author: Devin Bell

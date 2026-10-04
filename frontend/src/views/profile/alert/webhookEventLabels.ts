@@ -1,5 +1,5 @@
 /******************************************************************************
- *  File: frontend/src/views/system/webhookEventLabels.ts
+ *  File: frontend/src/views/profile/alert/webhookEventLabels.ts
  *  Description: Frontend module for webhookEventLabels, exporting formatWebhookEventType
  *  
  *  Author: Devin Bell
@@ -16,10 +16,9 @@
 
 const webhookEventTypeLabels: Record<string, string> = {
     "auth.admin_login_failed": "管理员登录失败过多",
-    "auth.agent_login_failed": "代理登录失败过多",
+    "auth.agent_login_failed": "游商登录失败过多",
     "auth.token_abuse": "Token 异常请求",
     "auth.disabled_account_login": "停用账号尝试登录",
-    "auth.client_login_locked": "客户端用户被锁定",
     "payment.verify_failed": "收款回调验签失败",
     "payment.case_opened": "收款差异待处理",
     "payment.merchant_config_changed": "收款配置变更",
@@ -32,10 +31,12 @@ const webhookEventTypeLabels: Record<string, string> = {
     "system.scheduler_panic": "定时任务异常",
     "system.slow_query": "慢查询",
     "system.rate_limited": "触发限流阈值",
-    "system.script_error": "脚本错误上报",
-    "system.webhook_test": "钩子测试",
-    "user.registered": "用户注册成功",
-    "user.disabled": "用户已停用",
+    "system.app_file_cleanup_failed": "应用文件清理失败",
+    "runtime.database_pool": "数据库连接池吃紧",
+    "runtime.sqlite_capacity": "SQLite 容量告急",
+    "runtime.sqlite_write_backpressure": "SQLite 写入排队",
+    "system.webhook_test": "渠道测试",
+    "user.disabled": "后台账号已停用",
 };
 
 export const formatWebhookEventType = (eventType?: string | null) => {

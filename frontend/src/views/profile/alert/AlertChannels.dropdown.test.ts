@@ -1,6 +1,6 @@
 /******************************************************************************
- *  File: frontend/src/views/system/SystemWebhooks.dropdown.test.ts
- *  Description: Frontend module for SystemWebhooks dropdown test, with helpers and types
+ *  File: frontend/src/views/profile/alert/AlertChannels.dropdown.test.ts
+ *  Description: Frontend module for AlertChannels dropdown test, with helpers and types
  *  
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
@@ -18,7 +18,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import SystemWebhooks from './SystemWebhooks.vue'
+import AlertChannels from './AlertChannels.vue'
 import api from '@/lib/axios'
 
 const toast = {
@@ -41,7 +41,7 @@ vi.mock('@/composables/useToast', () => ({
 }))
 
 const mockedApiGet = vi.mocked(api.get)
-const componentSourcePath = resolve(process.cwd(), 'src/views/system/SystemWebhooks.vue')
+const componentSourcePath = resolve(process.cwd(), 'src/views/profile/alert/AlertChannels.vue')
 
 const channelPayload = {
   total: 2,
@@ -69,18 +69,18 @@ const channelPayload = {
   ],
 }
 
-describe('SystemWebhooks saved channel actions dropdown', () => {
+describe('AlertChannels saved channel actions dropdown', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     document.body.innerHTML = ''
     mockedApiGet.mockImplementation((url: string) => {
-      if (url === 'system/webhook-deliveries') return Promise.resolve({ data: { total: 0, items: [] } })
+      if (url === 'me/alert-deliveries') return Promise.resolve({ data: { total: 0, items: [] } })
       return Promise.resolve({ data: structuredClone(channelPayload) })
     })
   })
 
   it('opens the saved channel actions menu from the more button', async () => {
-    const wrapper = mount(SystemWebhooks, {
+    const wrapper = mount(AlertChannels, {
       attachTo: document.body,
     })
     await flushPromises()

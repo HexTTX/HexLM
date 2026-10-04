@@ -1,6 +1,6 @@
 /******************************************************************************
- *  File: frontend/e2e/system-webhooks-layout.spec.ts
- *  Description: Frontend module for system-webhooks-layout spec, with helpers and types
+ *  File: frontend/e2e/alert-channels-layout.spec.ts
+ *  Description: The alert channel page keeps its three panels stacked below xl and side by side above
  *  
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
@@ -31,12 +31,12 @@ async function mockSystemWebhookApi(page: Page) {
       return;
     }
 
-    if (pathname === '/api/v1/system/webhooks') {
+    if (pathname === '/api/v1/me/alert-channels') {
       await route.fulfill({ json: { total: 0, items: [] } });
       return;
     }
 
-    if (pathname === '/api/v1/system/webhook-deliveries') {
+    if (pathname === '/api/v1/me/alert-deliveries') {
       await route.fulfill({ json: { total: 0, items: [] } });
       return;
     }
@@ -52,7 +52,7 @@ async function readWebhooksLayout(page: Page) {
     const logs = document.querySelector<HTMLElement>('[data-testid="webhook-log-panel"]');
 
     if (!channel || !config || !logs || !channel.parentElement) {
-      throw new Error('网络钩子布局面板未就绪');
+      throw new Error('告警渠道布局面板未就绪');
     }
 
     const position = (element: HTMLElement): PanelPosition => {
@@ -76,9 +76,9 @@ test.beforeEach(async ({ page }) => {
   await mockAuthenticatedAdminSession(page);
 });
 
-test('keeps the webhooks workspace stacked below xl and aligned on wide desktops', async ({ page }) => {
+test('keeps the alert channel workspace stacked below xl and aligned on wide desktops', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto('/system/settings?tab=webhooks');
+  await page.goto('/me/alerts');
   await expect(page.getByTestId('webhook-channel-panel')).toBeVisible();
 
   const mobileLayout = await readWebhooksLayout(page);
@@ -102,4 +102,14 @@ test('keeps the webhooks workspace stacked below xl and aligned on wide desktops
   expect(desktopLayout.channel.x).toBeLessThan(desktopLayout.config.x);
   expect(desktopLayout.config.x).toBeLessThan(desktopLayout.logs.x);
   expect(desktopLayout.scrollWidth).toBe(desktopLayout.clientWidth);
+});
+
+test('opens from the avatar menu as its own page', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/dashboard/overview');
+  await page.getByTestId('admin-profile-menu-trigger').click();
+  await page.getByTestId('admin-alert-channels').click();
+  await expect(page).toHaveURL(/\/me\/alerts$/);
+  await expect(page.getByTestId('webhook-channel-title')).toHaveText('告警渠道');
+  await expect(page.getByTestId('alert-channels-content')).toBeVisible();
 });

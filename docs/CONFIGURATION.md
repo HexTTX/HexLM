@@ -222,7 +222,7 @@ alert:
 
 ### 系统网络钩子
 
-管理后台的系统设置提供 `/api/v1/system/webhooks` 和 `/api/v1/system/webhook-deliveries` 对应的渠道与投递日志管理。渠道配置保存在数据库中，敏感字段读取时脱敏；可按事件类型和最低级别订阅告警。当前支持通用 Webhook、Telegram、Bark、Discord、钉钉、企业微信、飞书、Slack、Microsoft Teams 和 Matrix 等提供商，具体字段以后台表单和运行时接口文档为准。
+管理后台的个人中心提供 `/api/v1/me/alert-channels` 和 `/api/v1/me/alert-deliveries` 对应的告警渠道与投递日志管理，每个后台账号只看得到自己建的渠道。渠道配置保存在数据库中，敏感字段读取时脱敏；可按事件类型和最低级别订阅告警。当前支持通用 Webhook、Telegram、Bark、Discord、钉钉、企业微信、飞书、Slack、Microsoft Teams 和 Matrix 等提供商，具体字段以后台表单和运行时接口文档为准。
 
 ## 客户端运行时缓存建议
 

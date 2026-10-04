@@ -54,8 +54,8 @@ func TestTableNames(t *testing.T) {
 		"StoreLink":                              {func() string { return (StoreLink{}).TableName() }, "store_links"},
 		"SystemConfig":                           {func() string { return (SystemConfig{}).TableName() }, "system_configs"},
 		"User":                                   {func() string { return (User{}).TableName() }, "users"},
-		"WebhookChannel":                         {func() string { return (WebhookChannel{}).TableName() }, "webhook_channels"},
-		"WebhookDelivery":                        {func() string { return (WebhookDelivery{}).TableName() }, "webhook_deliveries"},
+		"AlertChannel":                           {func() string { return (AlertChannel{}).TableName() }, "alert_channels"},
+		"AlertDelivery":                          {func() string { return (AlertDelivery{}).TableName() }, "alert_deliveries"},
 	}
 
 	for name, tc := range tests {

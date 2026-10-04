@@ -74,5 +74,5 @@ func requiresSQLiteWriteAdmission(c *gin.Context) bool {
 // every failure with a frame, never with this middleware's JSON, and its
 // heartbeats and daily checks do not write.
 func bypassesGlobalSQLiteWriteAdmission(c *gin.Context) bool {
-	return c.Request.Method == http.MethodPost && (c.FullPath() == "/term" || c.FullPath() == "/api/v1/system/webhooks/:id/test")
+	return c.Request.Method == http.MethodPost && (c.FullPath() == "/term" || c.FullPath() == "/api/v1/me/alert-channels/:id/test")
 }

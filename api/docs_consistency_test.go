@@ -2297,6 +2297,8 @@ func normalizeClientRoute(receiverName, path string) (string, bool, bool) {
 		return "/api/v1/logs/unbind" + path, true, true
 	case "system":
 		return "/api/v1/system" + path, true, true
+	case "me":
+		return "/api/v1/me" + path, true, true
 	case "adminAPI":
 		if path == "/openapi.yaml" {
 			return "/api/v1" + path, true, true

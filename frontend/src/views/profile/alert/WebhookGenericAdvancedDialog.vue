@@ -1,5 +1,5 @@
 /******************************************************************************
- *  File: frontend/src/views/system/WebhookGenericAdvancedDialog.vue
+ *  File: frontend/src/views/profile/alert/WebhookGenericAdvancedDialog.vue
  *  Description: Vue component WebhookGenericAdvancedDialog for WebhookGenericAdvancedDialog, with script setup and template
  *  
  *  Author: Devin Bell

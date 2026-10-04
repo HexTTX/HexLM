@@ -1,5 +1,5 @@
 /******************************************************************************
- *  File: frontend/src/views/system/WebhookBarkAdvancedDialog.vue
+ *  File: frontend/src/views/profile/alert/WebhookBarkAdvancedDialog.vue
  *  Description: Vue component WebhookBarkAdvancedDialog for WebhookBarkAdvancedDialog, with script setup and template
  *  
  *  Author: Devin Bell

@@ -170,6 +170,8 @@ const rootRoute: RouteRecordRaw = {
   redirect: '/dashboard/overview',
   children: [
     { path: '/profile', component: EmptyRouteView, meta: { title: '个人资料' } },
+    // The account's own alert channels: a full page opened from the avatar menu, outside the side menu.
+    { path: '/me/alerts', component: () => import('@/views/profile/AlertChannelsPage.vue'), meta: { title: '告警渠道' } },
     // Credentials from outside services live only in 系统设置; their old pages redirect to the tabs.
     { path: '/system/notify', redirect: SENDER_TAB_PATH },
     { path: '/market/payment', redirect: PAYMENTS_TAB_PATH },

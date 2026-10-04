@@ -32,9 +32,9 @@ import (
 	"gorm.io/gorm"
 )
 
-type webhookDispatchFunc func(models.WebhookChannel, SystemWebhookEvent) (SystemWebhookDispatchResult, error)
+type webhookDispatchFunc func(models.AlertChannel, SystemWebhookEvent) (SystemWebhookDispatchResult, error)
 
-func (fn webhookDispatchFunc) Dispatch(channel models.WebhookChannel, event SystemWebhookEvent) (SystemWebhookDispatchResult, error) {
+func (fn webhookDispatchFunc) Dispatch(channel models.AlertChannel, event SystemWebhookEvent) (SystemWebhookDispatchResult, error) {
 	return fn(channel, event)
 }
 
@@ -43,7 +43,7 @@ func setupSystemWebhookServiceTestDB(t *testing.T) *gorm.DB {
 
 	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&models.WebhookChannel{}, &models.WebhookDelivery{}))
+	require.NoError(t, db.AutoMigrate(&models.AlertChannel{}, &models.AlertDelivery{}))
 	return db
 }
 
@@ -56,7 +56,7 @@ func TestWebhookChannelUpdateValues(t *testing.T) {
 	name := "Updated channel"
 	enabled := false
 
-	values, err := webhookChannelUpdateValues(models.WebhookChannel{}, WebhookChannelUpdates{
+	values, err := webhookChannelUpdateValues(models.AlertChannel{}, WebhookChannelUpdates{
 		Name:      &name,
 		Enabled:   &enabled,
 		UpdatedBy: "admin-1",
@@ -89,11 +89,11 @@ func TestSystemWebhookServiceTestChannelAcquiresSQLiteAdmissionAfterDispatch(t *
 	config.ConfigData.Database.Type = "sqlite"
 	t.Cleanup(func() { config.ConfigData = oldConfig })
 
-	channel := models.WebhookChannel{ChannelID: "webhook-admission", Provider: models.WebhookProviderGeneric, Enabled: true}
+	channel := models.AlertChannel{ChannelID: "webhook-admission", Provider: models.WebhookProviderGeneric, Enabled: true}
 	require.NoError(t, db.Create(&channel).Error)
 	service := NewSystemWebhookService(db)
 	dispatched := false
-	service.dispatcher = webhookDispatchFunc(func(models.WebhookChannel, SystemWebhookEvent) (SystemWebhookDispatchResult, error) {
+	service.dispatcher = webhookDispatchFunc(func(models.AlertChannel, SystemWebhookEvent) (SystemWebhookDispatchResult, error) {
 		dispatched = true
 		return SystemWebhookDispatchResult{Success: true, StatusCode: 200}, nil
 	})
@@ -107,9 +107,9 @@ func TestSystemWebhookServiceTestChannelAcquiresSQLiteAdmissionAfterDispatch(t *
 	require.True(t, dispatched, "external dispatch must complete before SQLite persistence admission")
 
 	var deliveryCount int64
-	require.NoError(t, db.Model(&models.WebhookDelivery{}).Count(&deliveryCount).Error)
+	require.NoError(t, db.Model(&models.AlertDelivery{}).Count(&deliveryCount).Error)
 	require.Zero(t, deliveryCount)
-	var stored models.WebhookChannel
+	var stored models.AlertChannel
 	require.NoError(t, db.Where("channel_id = ?", channel.ChannelID).First(&stored).Error)
 	require.Nil(t, stored.LastTestAt)
 }
@@ -118,7 +118,7 @@ func TestSystemWebhookServiceChannelCRUDMasksSecrets(t *testing.T) {
 	db := setupSystemWebhookServiceTestDB(t)
 	service := NewSystemWebhookService(db)
 
-	channel := &models.WebhookChannel{
+	channel := &models.AlertChannel{
 		Name:        "Ops DingTalk",
 		Provider:    models.WebhookProviderDingTalk,
 		Enabled:     true,
@@ -156,7 +156,7 @@ func TestSystemWebhookServiceChannelCRUDMasksSecrets(t *testing.T) {
 	require.Equal(t, "Ops DingTalk Updated", updated.Name)
 	require.NotContains(t, updated.ConfigJSON, "secret-token")
 
-	var raw models.WebhookChannel
+	var raw models.AlertChannel
 	require.NoError(t, db.Where("channel_id = ?", channel.ChannelID).First(&raw).Error)
 	require.Contains(t, raw.ConfigJSON, "secret-token")
 	require.Contains(t, raw.ConfigJSON, "sign-secret")
@@ -171,7 +171,7 @@ func TestSystemWebhookServiceMasksBarkURLWithVisibleOrigin(t *testing.T) {
 	db := setupSystemWebhookServiceTestDB(t)
 	service := NewSystemWebhookService(db)
 
-	channel := &models.WebhookChannel{
+	channel := &models.AlertChannel{
 		Name:       "Bark",
 		Provider:   models.WebhookProviderBark,
 		Enabled:    true,
@@ -193,7 +193,7 @@ func TestSystemWebhookServiceMasksGenericHeadersAndPreservesMaskedUpdates(t *tes
 	db := setupSystemWebhookServiceTestDB(t)
 	service := NewSystemWebhookService(db)
 
-	channel := &models.WebhookChannel{
+	channel := &models.AlertChannel{
 		Name:       "Generic",
 		Provider:   models.WebhookProviderGeneric,
 		Enabled:    true,
@@ -229,7 +229,7 @@ func TestSystemWebhookServiceMasksGenericHeadersAndPreservesMaskedUpdates(t *tes
 	})
 	require.NoError(t, err)
 
-	var raw models.WebhookChannel
+	var raw models.AlertChannel
 	require.NoError(t, db.Where("channel_id = ?", channel.ChannelID).First(&raw).Error)
 	require.Contains(t, raw.ConfigJSON, "secret-token")
 	require.Contains(t, raw.ConfigJSON, "api-secret")
@@ -242,7 +242,7 @@ func TestSystemWebhookServiceCreateChannelPreservesDisabledFlag(t *testing.T) {
 	db := setupSystemWebhookServiceTestDB(t)
 	service := NewSystemWebhookService(db)
 
-	channel := &models.WebhookChannel{
+	channel := &models.AlertChannel{
 		Name:       "Disabled",
 		Provider:   models.WebhookProviderGeneric,
 		Enabled:    false,
@@ -250,7 +250,7 @@ func TestSystemWebhookServiceCreateChannelPreservesDisabledFlag(t *testing.T) {
 	}
 	require.NoError(t, service.CreateChannel(channel))
 
-	var raw models.WebhookChannel
+	var raw models.AlertChannel
 	require.NoError(t, db.Where("channel_id = ?", channel.ChannelID).First(&raw).Error)
 	require.False(t, raw.Enabled)
 }
@@ -261,7 +261,7 @@ func TestSystemWebhookServiceRejectsNonNotificationProviders(t *testing.T) {
 
 	db := setupSystemWebhookServiceTestDB(t)
 	service := NewSystemWebhookService(db)
-	err := service.CreateChannel(&models.WebhookChannel{
+	err := service.CreateChannel(&models.AlertChannel{
 		Name:       "Packagist",
 		Provider:   "packagist",
 		Enabled:    true,
@@ -275,7 +275,7 @@ func TestSystemWebhookServiceOrdersAndSortsChannels(t *testing.T) {
 	service := NewSystemWebhookService(db)
 
 	now := time.Date(2026, 7, 2, 10, 0, 0, 0, time.UTC)
-	require.NoError(t, db.Create(&[]models.WebhookChannel{
+	require.NoError(t, db.Create(&[]models.AlertChannel{
 		{ChannelID: "webhook-third", Name: "Third", Provider: models.WebhookProviderTelegram, SortOrder: 2, CreatedAt: now.Add(2 * time.Minute)},
 		{ChannelID: "webhook-first", Name: "First", Provider: models.WebhookProviderBark, SortOrder: 0, CreatedAt: now},
 		{ChannelID: "webhook-second", Name: "Second", Provider: models.WebhookProviderDiscord, SortOrder: 1, CreatedAt: now.Add(time.Minute)},
@@ -307,7 +307,7 @@ func TestSystemWebhookServiceOrdersAndSortsChannels(t *testing.T) {
 func TestSystemWebhookServiceRejectsInvalidChannelSortRequestsAtomically(t *testing.T) {
 	db := setupSystemWebhookServiceTestDB(t)
 	service := NewSystemWebhookService(db)
-	require.NoError(t, db.Create(&models.WebhookChannel{
+	require.NoError(t, db.Create(&models.AlertChannel{
 		ChannelID: "webhook-sort-valid", SortOrder: 7,
 	}).Error)
 
@@ -336,7 +336,7 @@ func TestSystemWebhookServiceRejectsInvalidChannelSortRequestsAtomically(t *test
 				require.ErrorIs(t, err, ErrInvalidWebhookChannelSort)
 			}
 
-			var channel models.WebhookChannel
+			var channel models.AlertChannel
 			require.NoError(t, db.Where("channel_id = ?", "webhook-sort-valid").First(&channel).Error)
 			require.Equal(t, 7, channel.SortOrder)
 		})
@@ -347,7 +347,7 @@ func TestSystemWebhookServiceTestChannelRecordsDeliveryLog(t *testing.T) {
 	db := setupSystemWebhookServiceTestDB(t)
 	service := NewSystemWebhookService(db)
 
-	channel := models.WebhookChannel{
+	channel := models.AlertChannel{
 		ChannelID:  "webhook-test-log",
 		Name:       "Test Log",
 		Provider:   models.WebhookProviderGeneric,
@@ -377,11 +377,11 @@ func TestSystemWebhookServiceTestChannelRecordsDeliveryLog(t *testing.T) {
 	require.NotContains(t, result.ResponseBodyExcerpt, "sign-secret")
 	require.NotContains(t, result.ResponseBodyExcerpt, "1784275414104")
 
-	var delivery models.WebhookDelivery
+	var delivery models.AlertDelivery
 	require.NoError(t, db.Where("channel_id = ?", channel.ChannelID).First(&delivery).Error)
 	require.Equal(t, "system.webhook_test", delivery.EventType)
 	require.Equal(t, models.WebhookLevelInfo, delivery.Level)
-	require.Equal(t, models.WebhookDeliveryStatusFailed, delivery.Status)
+	require.Equal(t, models.AlertDeliveryStatusFailed, delivery.Status)
 	require.Equal(t, 1, delivery.Attempts)
 	require.Equal(t, 404, delivery.ResponseStatus)
 	require.Equal(t, "POST https://example.test/webhook", delivery.RequestSummary)
@@ -394,7 +394,7 @@ func TestSystemWebhookServiceTestChannelRecordsDeliveryLog(t *testing.T) {
 func TestSystemWebhookServiceTestChannelStoresErrorWhenDispatchReturnsFailedResult(t *testing.T) {
 	db := setupSystemWebhookServiceTestDB(t)
 	service := NewSystemWebhookService(db)
-	channel := models.WebhookChannel{
+	channel := models.AlertChannel{
 		ChannelID:  "webhook-test-failed-result",
 		Name:       "Failed Result",
 		Provider:   models.WebhookProviderGeneric,
@@ -411,7 +411,7 @@ func TestSystemWebhookServiceTestChannelStoresErrorWhenDispatchReturnsFailedResu
 	_, err := service.TestChannel(channel.ChannelID, time.Date(2026, 7, 2, 12, 0, 0, 0, time.UTC))
 	require.Error(t, err)
 
-	var stored models.WebhookChannel
+	var stored models.AlertChannel
 	require.NoError(t, db.Where("channel_id = ?", channel.ChannelID).First(&stored).Error)
 	require.Equal(t, "渠道服务暂时异常，请稍后重试。", stored.LastError)
 }
@@ -420,7 +420,7 @@ func TestSystemWebhookServiceDeliveryLogs(t *testing.T) {
 	db := setupSystemWebhookServiceTestDB(t)
 	service := NewSystemWebhookService(db)
 
-	channel := &models.WebhookChannel{
+	channel := &models.AlertChannel{
 		ChannelID:  "webhook-channel-logs",
 		Name:       "Generic",
 		Provider:   models.WebhookProviderGeneric,
@@ -431,15 +431,15 @@ func TestSystemWebhookServiceDeliveryLogs(t *testing.T) {
 	require.NoError(t, db.Create(channel).Error)
 
 	now := time.Date(2026, 7, 1, 10, 0, 0, 0, time.UTC)
-	require.NoError(t, db.Create(&[]models.WebhookDelivery{
-		{DeliveryID: "delivery-new", ChannelID: channel.ChannelID, EventType: "payment.failed", Level: models.WebhookLevelCritical, Status: models.WebhookDeliveryStatusSuccess, Attempts: 1, SentAt: &now, CreatedAt: now.Add(time.Hour), RequestSummary: "POST https://api.day.app/device-key"},
-		{DeliveryID: "delivery-old", ChannelID: channel.ChannelID, EventType: "system.slow_query", Level: models.WebhookLevelWarning, Status: models.WebhookDeliveryStatusFailed, Attempts: 3, ErrorMessage: "timeout", CreatedAt: now},
-		{DeliveryID: "delivery-other", ChannelID: "other-channel", EventType: "payment.failed", Level: models.WebhookLevelCritical, Status: models.WebhookDeliveryStatusSuccess, Attempts: 1, CreatedAt: now.Add(2 * time.Hour)},
+	require.NoError(t, db.Create(&[]models.AlertDelivery{
+		{DeliveryID: "delivery-new", ChannelID: channel.ChannelID, EventType: "payment.failed", Level: models.WebhookLevelCritical, Status: models.AlertDeliveryStatusSuccess, Attempts: 1, SentAt: &now, CreatedAt: now.Add(time.Hour), RequestSummary: "POST https://api.day.app/device-key"},
+		{DeliveryID: "delivery-old", ChannelID: channel.ChannelID, EventType: "system.slow_query", Level: models.WebhookLevelWarning, Status: models.AlertDeliveryStatusFailed, Attempts: 3, ErrorMessage: "timeout", CreatedAt: now},
+		{DeliveryID: "delivery-other", ChannelID: "other-channel", EventType: "payment.failed", Level: models.WebhookLevelCritical, Status: models.AlertDeliveryStatusSuccess, Attempts: 1, CreatedAt: now.Add(2 * time.Hour)},
 	}).Error)
 
 	result, err := service.ListDeliveries(SystemWebhookDeliveryFilters{
 		ChannelID: channel.ChannelID,
-		Status:    models.WebhookDeliveryStatusFailed,
+		Status:    models.AlertDeliveryStatusFailed,
 	}, 1, 10)
 	require.NoError(t, err)
 	require.Equal(t, int64(1), result.Total)

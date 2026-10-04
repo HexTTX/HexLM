@@ -1,6 +1,6 @@
 /******************************************************************************
- *  File: frontend/src/views/system/SystemWebhooks.test.ts
- *  Description: Frontend module for SystemWebhooks test, with helpers and types
+ *  File: frontend/src/views/profile/alert/AlertChannels.test.ts
+ *  Description: Frontend module for AlertChannels test, with helpers and types
  *  
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
@@ -17,7 +17,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { defineComponent } from 'vue'
-import SystemWebhooks from './SystemWebhooks.vue'
+import AlertChannels from './AlertChannels.vue'
 import api from '@/lib/axios'
 
 const toast = {
@@ -177,7 +177,7 @@ const createdTelegramPayload = {
   config: '{"bot_token":"****","chat_id":"-1001234567890"}'
 }
 
-describe('SystemWebhooks', () => {
+describe('AlertChannels', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mockedApiGet.mockReset()
@@ -186,7 +186,7 @@ describe('SystemWebhooks', () => {
     mockedApiDelete.mockReset()
     document.body.innerHTML = '<div id="page-header-actions"></div>'
     mockedApiGet.mockImplementation((url: string) => {
-      if (url === 'system/webhook-deliveries') return Promise.resolve({ data: { total: 0, items: [] } })
+      if (url === 'me/alert-deliveries') return Promise.resolve({ data: { total: 0, items: [] } })
       return Promise.resolve({ data: { total: 0, items: [] } })
     })
     mockedApiPost.mockResolvedValue({ data: structuredClone(createdTelegramPayload) })
@@ -196,7 +196,7 @@ describe('SystemWebhooks', () => {
   })
 
   it('renders the system settings section card without restored webhook management actions', async () => {
-    const wrapper = mount(SystemWebhooks)
+    const wrapper = mount(AlertChannels)
     await flushPromises()
 
     expect(wrapper.find('[data-testid="system-webhooks-page"]').exists()).toBe(true)
@@ -209,7 +209,7 @@ describe('SystemWebhooks', () => {
     ]))
     expect(wrapper.find('[data-testid="system-settings-content-card"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="webhook-channel-panel"]').exists()).toBe(true)
-    expect(wrapper.get('[data-testid="webhook-channel-title"]').text()).toBe('钩子渠道')
+    expect(wrapper.get('[data-testid="webhook-channel-title"]').text()).toBe('告警渠道')
     expect(wrapper.find('[data-testid="system-settings-inner-card"]').exists()).toBe(true)
     expect(wrapper.get('[data-testid="webhook-channel-select-trigger"]').text()).toContain('Telegram')
     const providerOptions = wrapper.findAll('[data-testid^="webhook-channel-option-"]')
@@ -223,7 +223,7 @@ describe('SystemWebhooks', () => {
     expect(wrapper.find('[data-testid="webhook-saved-channel-list"]').exists()).toBe(false)
     expect(wrapper.get('[data-testid="webhook-config-panel"]').text()).toContain('渠道配置')
     expect(wrapper.find('[data-testid="webhook-config-card"]').exists()).toBe(true)
-    expect(wrapper.get('[data-testid="webhook-log-panel"]').text()).toContain('钩子日志')
+    expect(wrapper.get('[data-testid="webhook-log-panel"]').text()).toContain('告警日志')
     expect(wrapper.find('[data-testid="webhook-log-card"]').exists()).toBe(true)
     expect(wrapper.get('[data-testid="webhook-log-empty"]').text()).toContain('暂无投递日志')
 
@@ -231,20 +231,20 @@ describe('SystemWebhooks', () => {
     expect(wrapper.text()).not.toContain('新建')
     expect(wrapper.text()).not.toContain('刷新')
     expect(wrapper.text()).not.toContain('渠道列表')
-    expect(mockedApiGet).toHaveBeenCalledWith('system/webhooks', { params: { page: 1, page_size: 100 } })
+    expect(mockedApiGet).toHaveBeenCalledWith('me/alert-channels', { params: { page: 1, page_size: 100 } })
     expect(mockedApiPost).not.toHaveBeenCalled()
   })
 
   it('shows a retryable channel loading error instead of the saved-channel empty state', async () => {
     mockedApiGet.mockRejectedValue(new Error('channel list unavailable'))
-    const wrapper = mount(SystemWebhooks)
+    const wrapper = mount(AlertChannels)
     await flushPromises()
 
     expect(wrapper.find('[data-testid="webhook-saved-channel-load-error"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="webhook-saved-channel-empty"]').exists()).toBe(false)
 
     mockedApiGet.mockImplementation((url: string) => {
-      if (url === 'system/webhook-deliveries') return Promise.resolve({ data: { total: 0, items: [] } })
+      if (url === 'me/alert-deliveries') return Promise.resolve({ data: { total: 0, items: [] } })
       return Promise.resolve({ data: structuredClone(listPayload) })
     })
     await wrapper.get('[data-testid="webhook-saved-channel-retry"]').trigger('click')
@@ -256,10 +256,10 @@ describe('SystemWebhooks', () => {
 
   it('shows a retryable channel loading error when a non-final page is unexpectedly empty', async () => {
     mockedApiGet.mockImplementation((url: string) => {
-      if (url === 'system/webhook-deliveries') return Promise.resolve({ data: { total: 0, items: [] } })
+      if (url === 'me/alert-deliveries') return Promise.resolve({ data: { total: 0, items: [] } })
       return Promise.resolve({ data: { total: 101, items: [] } })
     })
-    const wrapper = mount(SystemWebhooks)
+    const wrapper = mount(AlertChannels)
     await flushPromises()
 
     expect(wrapper.find('[data-testid="webhook-saved-channel-load-error"]').exists()).toBe(true)
@@ -268,17 +268,17 @@ describe('SystemWebhooks', () => {
 
   it('shows a retryable delivery loading error instead of the delivery empty state', async () => {
     mockedApiGet.mockImplementation((url: string) => {
-      if (url === 'system/webhook-deliveries') return Promise.reject(new Error('delivery list unavailable'))
+      if (url === 'me/alert-deliveries') return Promise.reject(new Error('delivery list unavailable'))
       return Promise.resolve({ data: structuredClone(listPayload) })
     })
-    const wrapper = mount(SystemWebhooks)
+    const wrapper = mount(AlertChannels)
     await flushPromises()
 
     expect(wrapper.find('[data-testid="webhook-delivery-load-error"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="webhook-log-empty"]').exists()).toBe(false)
 
     mockedApiGet.mockImplementation((url: string) => {
-      if (url === 'system/webhook-deliveries') return Promise.resolve({ data: structuredClone(deliveryPayload) })
+      if (url === 'me/alert-deliveries') return Promise.resolve({ data: structuredClone(deliveryPayload) })
       return Promise.resolve({ data: structuredClone(listPayload) })
     })
     await wrapper.get('[data-testid="webhook-delivery-retry"]').trigger('click')
@@ -290,7 +290,7 @@ describe('SystemWebhooks', () => {
 
   it('loads saved webhook channels in a bounded scroll area when present', async () => {
     mockedApiGet.mockResolvedValueOnce({ data: structuredClone(listPayload) })
-    const wrapper = mount(SystemWebhooks)
+    const wrapper = mount(AlertChannels)
     await flushPromises()
 
     expect(wrapper.find('[data-testid="webhook-saved-channel-empty"]').exists()).toBe(false)
@@ -324,16 +324,16 @@ describe('SystemWebhooks', () => {
     }
     let channelRequestCount = 0
     mockedApiGet.mockImplementation((url: string) => {
-      if (url === 'system/webhook-deliveries') return Promise.resolve({ data: { total: 0, items: [] } })
+      if (url === 'me/alert-deliveries') return Promise.resolve({ data: { total: 0, items: [] } })
       channelRequestCount += 1
       if (channelRequestCount === 1) return Promise.resolve({ data: { total: 101, items: firstPageItems } })
       return Promise.resolve({ data: { total: 101, items: [secondPageItem] } })
     })
-    const wrapper = mount(SystemWebhooks)
+    const wrapper = mount(AlertChannels)
     await flushPromises()
 
-    expect(mockedApiGet).toHaveBeenCalledWith('system/webhooks', { params: { page: 1, page_size: 100 } })
-    expect(mockedApiGet).toHaveBeenCalledWith('system/webhooks', { params: { page: 2, page_size: 100 } })
+    expect(mockedApiGet).toHaveBeenCalledWith('me/alert-channels', { params: { page: 1, page_size: 100 } })
+    expect(mockedApiGet).toHaveBeenCalledWith('me/alert-channels', { params: { page: 2, page_size: 100 } })
     const laterChannel = wrapper.get('[data-testid="webhook-saved-channel-item-wh_101"]')
     expect(laterChannel.text()).toContain('第 101 条渠道')
 
@@ -341,7 +341,7 @@ describe('SystemWebhooks', () => {
     await flushPromises()
     await wrapper.get('[data-testid="webhook-config-inline-test-button"]').trigger('click')
 
-    expect(mockedApiPost).toHaveBeenCalledWith('system/webhooks/wh_101/test')
+    expect(mockedApiPost).toHaveBeenCalledWith('me/alert-channels/wh_101/test')
   })
 
   it('loads every delivery page so a later failed delivery can be replayed', async () => {
@@ -357,17 +357,17 @@ describe('SystemWebhooks', () => {
       error_message: 'upstream failure'
     }
     mockedApiGet.mockImplementation((url: string, config?: { params?: { page?: number } }) => {
-      if (url === 'system/webhooks') return Promise.resolve({ data: structuredClone(listPayload) })
+      if (url === 'me/alert-channels') return Promise.resolve({ data: structuredClone(listPayload) })
       if (config?.params?.page === 1) return Promise.resolve({ data: { total: 21, items: firstPageItems } })
       return Promise.resolve({ data: { total: 21, items: [laterFailedDelivery] } })
     })
-    const wrapper = mount(SystemWebhooks)
+    const wrapper = mount(AlertChannels)
     await flushPromises()
 
-    expect(mockedApiGet).toHaveBeenCalledWith('system/webhook-deliveries', {
+    expect(mockedApiGet).toHaveBeenCalledWith('me/alert-deliveries', {
       params: { page: 1, page_size: 20, channel_id: 'wh_existing' }
     })
-    expect(mockedApiGet).toHaveBeenCalledWith('system/webhook-deliveries', {
+    expect(mockedApiGet).toHaveBeenCalledWith('me/alert-deliveries', {
       params: { page: 2, page_size: 20, channel_id: 'wh_existing' }
     })
     await wrapper.get('[data-testid="webhook-delivery-item-del_021"]').trigger('click')
@@ -375,11 +375,11 @@ describe('SystemWebhooks', () => {
     await wrapper.get('[data-testid="webhook-delivery-replay-button"]').trigger('click')
     await flushPromises()
 
-    expect(mockedApiPost).toHaveBeenCalledWith('system/webhook-deliveries/del_021/replay')
+    expect(mockedApiPost).toHaveBeenCalledWith('me/alert-deliveries/del_021/replay')
   })
 
   it('persists the selected webhook channel and displays the returned item', async () => {
-    const wrapper = mount(SystemWebhooks)
+    const wrapper = mount(AlertChannels)
     await flushPromises()
 
     await wrapper.get('[data-testid="webhook-config-field-name"]').setValue('运维通知')
@@ -388,7 +388,7 @@ describe('SystemWebhooks', () => {
     await wrapper.get('[data-testid="webhook-config-inline-save-button"]').trigger('click')
     await flushPromises()
 
-    expect(mockedApiPost).toHaveBeenCalledWith('system/webhooks', expect.objectContaining({
+    expect(mockedApiPost).toHaveBeenCalledWith('me/alert-channels', expect.objectContaining({
       name: '运维通知',
       provider: 'telegram',
       enabled: true,
@@ -396,7 +396,7 @@ describe('SystemWebhooks', () => {
       min_level: 'warning',
 	      event_types: expect.arrayContaining([
 	        'auth.admin_login_failed', 'auth.agent_login_failed', 'auth.token_abuse',
-	        'auth.disabled_account_login', 'auth.client_login_locked',
+	        'auth.disabled_account_login',
 	        'payment.verify_failed', 'payment.case_opened', 'payment.merchant_config_changed',
 	        'payment.recon_failed', 'payment.recon_closed',
 	        'system.alert', 'system.scheduler_panic',
@@ -413,7 +413,7 @@ describe('SystemWebhooks', () => {
   })
 
   it('persists the selected per-channel retry policy', async () => {
-    const wrapper = mount(SystemWebhooks)
+    const wrapper = mount(AlertChannels)
     await flushPromises()
 
     await wrapper.get('[data-testid="webhook-retry-settings-toggle"]').trigger('click')
@@ -426,7 +426,7 @@ describe('SystemWebhooks', () => {
     await wrapper.get('[data-testid="webhook-config-inline-save-button"]').trigger('click')
     await flushPromises()
 
-    expect(mockedApiPost).toHaveBeenCalledWith('system/webhooks', expect.objectContaining({
+    expect(mockedApiPost).toHaveBeenCalledWith('me/alert-channels', expect.objectContaining({
       max_retries: 5,
       retry_strategy: 'exponential',
       retry_interval_seconds: 10,
@@ -435,7 +435,7 @@ describe('SystemWebhooks', () => {
   })
 
   it('applies the recommended Bark notification level to new channels', async () => {
-    const wrapper = mount(SystemWebhooks)
+    const wrapper = mount(AlertChannels)
     await flushPromises()
 
     await wrapper.get('[data-testid="webhook-channel-option-bark"]').trigger('click')
@@ -444,7 +444,7 @@ describe('SystemWebhooks', () => {
     await wrapper.get('[data-testid="webhook-config-inline-save-button"]').trigger('click')
     await flushPromises()
 
-    expect(mockedApiPost).toHaveBeenCalledWith('system/webhooks', expect.objectContaining({
+    expect(mockedApiPost).toHaveBeenCalledWith('me/alert-channels', expect.objectContaining({
       provider: 'bark',
       config: expect.objectContaining({
         level: 'timeSensitive'
@@ -453,7 +453,7 @@ describe('SystemWebhooks', () => {
   })
 
   it('persists custom webhook message templates', async () => {
-    const wrapper = mount(SystemWebhooks)
+    const wrapper = mount(AlertChannels)
     await flushPromises()
 
     await wrapper.get('[data-testid="webhook-config-field-name"]').setValue('运维通知')
@@ -474,7 +474,7 @@ describe('SystemWebhooks', () => {
     await wrapper.get('[data-testid="webhook-config-inline-save-button"]').trigger('click')
     await flushPromises()
 
-    expect(mockedApiPost).toHaveBeenCalledWith('system/webhooks', expect.objectContaining({
+    expect(mockedApiPost).toHaveBeenCalledWith('me/alert-channels', expect.objectContaining({
       provider: 'telegram',
       config: expect.objectContaining({
         template_enabled: 'true',
@@ -485,7 +485,7 @@ describe('SystemWebhooks', () => {
   })
 
   it('shows default content for each webhook message template', async () => {
-    const wrapper = mount(SystemWebhooks)
+    const wrapper = mount(AlertChannels)
     await flushPromises()
 
     await wrapper.get('[data-testid="webhook-template-settings-toggle"]').trigger('click')
@@ -504,7 +504,7 @@ describe('SystemWebhooks', () => {
 
   it('selects a saved channel, restores its config, and updates it on save', async () => {
     mockedApiGet.mockImplementation((url: string) => {
-      if (url === 'system/webhook-deliveries') return Promise.resolve({ data: { total: 0, items: [] } })
+      if (url === 'me/alert-deliveries') return Promise.resolve({ data: { total: 0, items: [] } })
       return Promise.resolve({ data: structuredClone(listPayload) })
     })
     mockedApiPut.mockResolvedValueOnce({
@@ -514,7 +514,7 @@ describe('SystemWebhooks', () => {
         config: '{"bark_url":"https://api.day.app/device-key","group":"Prod","subtitle":"运维告警","sound":"bell","level":"timeSensitive","url":"https://console.example.test","group_map_security":"HexLM Auth"}'
       }
     })
-    const wrapper = mount(SystemWebhooks)
+    const wrapper = mount(AlertChannels)
     await flushPromises()
 
     await wrapper.get('[data-testid="webhook-saved-channel-item-wh_existing"]').trigger('click')
@@ -563,7 +563,7 @@ describe('SystemWebhooks', () => {
     await wrapper.get('[data-testid="webhook-config-inline-save-button"]').trigger('click')
     await flushPromises()
 
-    expect(mockedApiPut).toHaveBeenCalledWith('system/webhooks/wh_existing', expect.objectContaining({
+    expect(mockedApiPut).toHaveBeenCalledWith('me/alert-channels/wh_existing', expect.objectContaining({
       name: 'Bark 生产告警',
       provider: 'bark',
       enabled: true,
@@ -587,13 +587,13 @@ describe('SystemWebhooks', () => {
         group_map_system: ''
       })
     }))
-    expect(mockedApiPost).not.toHaveBeenCalledWith('system/webhooks', expect.anything())
+    expect(mockedApiPost).not.toHaveBeenCalledWith('me/alert-channels', expect.anything())
     expect(wrapper.get('[data-testid="webhook-saved-channel-item-wh_existing"]').text()).toContain('Bark 生产告警')
   })
 
   it('updates a saved webhook channel without changing the list order', async () => {
     mockedApiGet.mockImplementation((url: string) => {
-      if (url === 'system/webhook-deliveries') return Promise.resolve({ data: { total: 0, items: [] } })
+      if (url === 'me/alert-deliveries') return Promise.resolve({ data: { total: 0, items: [] } })
       return Promise.resolve({ data: structuredClone(multiChannelPayload) })
     })
     mockedApiPut.mockResolvedValueOnce({
@@ -603,7 +603,7 @@ describe('SystemWebhooks', () => {
         config: '{"bot_token":"****","chat_id":"-1001234567890"}'
       }
     })
-    const wrapper = mount(SystemWebhooks)
+    const wrapper = mount(AlertChannels)
     await flushPromises()
 
     await wrapper.get('[data-testid="webhook-saved-channel-item-wh_second"]').trigger('click')
@@ -619,10 +619,10 @@ describe('SystemWebhooks', () => {
 
   it('moves saved webhook channels with boundary actions and persists order', async () => {
     mockedApiGet.mockImplementation((url: string) => {
-      if (url === 'system/webhook-deliveries') return Promise.resolve({ data: { total: 0, items: [] } })
+      if (url === 'me/alert-deliveries') return Promise.resolve({ data: { total: 0, items: [] } })
       return Promise.resolve({ data: structuredClone(multiChannelPayload) })
     })
-    const wrapper = mount(SystemWebhooks)
+    const wrapper = mount(AlertChannels)
     await flushPromises()
 
     expect(wrapper.get('[data-testid="webhook-saved-channel-move-up-wh_first"]').attributes('disabled')).toBeDefined()
@@ -631,7 +631,7 @@ describe('SystemWebhooks', () => {
     await wrapper.get('[data-testid="webhook-saved-channel-move-up-wh_second"]').trigger('click')
     await flushPromises()
 
-    expect(mockedApiPost).toHaveBeenCalledWith('system/webhooks/sort', {
+    expect(mockedApiPost).toHaveBeenCalledWith('me/alert-channels/sort', {
       orders: [
         { id: 'wh_second', sort_order: 0 },
         { id: 'wh_first', sort_order: 1 }
@@ -644,10 +644,10 @@ describe('SystemWebhooks', () => {
 
   it('opens a delete dialog and deletes a saved webhook channel after confirmation', async () => {
     mockedApiGet.mockImplementation((url: string) => {
-      if (url === 'system/webhook-deliveries') return Promise.resolve({ data: { total: 0, items: [] } })
+      if (url === 'me/alert-deliveries') return Promise.resolve({ data: { total: 0, items: [] } })
       return Promise.resolve({ data: structuredClone(multiChannelPayload) })
     })
-    const wrapper = mount(SystemWebhooks)
+    const wrapper = mount(AlertChannels)
     await flushPromises()
 
     await wrapper.get('[data-testid="webhook-saved-channel-delete-wh_first"]').trigger('click')
@@ -678,7 +678,7 @@ describe('SystemWebhooks', () => {
     await confirmButton!.trigger('click')
     await flushPromises()
 
-    expect(mockedApiDelete).toHaveBeenCalledWith('system/webhooks/wh_first')
+    expect(mockedApiDelete).toHaveBeenCalledWith('me/alert-channels/wh_first')
     expect(wrapper.find('[data-testid="webhook-saved-channel-item-wh_first"]').exists()).toBe(false)
     expect(wrapper.get('[data-testid="webhook-saved-channel-item-wh_second"]').attributes('aria-pressed')).toBe('true')
   })
@@ -695,18 +695,18 @@ describe('SystemWebhooks', () => {
       ]
     }
     mockedApiGet.mockImplementation((url: string) => {
-      if (url === 'system/webhook-deliveries') return Promise.resolve({ data: structuredClone(testDeliveryPayload) })
+      if (url === 'me/alert-deliveries') return Promise.resolve({ data: structuredClone(testDeliveryPayload) })
       return Promise.resolve({ data: structuredClone(listPayload) })
     })
     mockedApiPost.mockResolvedValueOnce({ data: { success: true, status_code: 200 } })
-    const wrapper = mount(SystemWebhooks)
+    const wrapper = mount(AlertChannels)
     await flushPromises()
 
     await wrapper.get('[data-testid="webhook-config-inline-test-button"]').trigger('click')
     await flushPromises()
 
-    expect(mockedApiPost).toHaveBeenCalledWith('system/webhooks/wh_existing/test')
-    expect(mockedApiGet).toHaveBeenCalledWith('system/webhook-deliveries', {
+    expect(mockedApiPost).toHaveBeenCalledWith('me/alert-channels/wh_existing/test')
+    expect(mockedApiGet).toHaveBeenCalledWith('me/alert-deliveries', {
       params: { page: 1, page_size: 20, channel_id: 'wh_existing' }
     })
     expect(wrapper.get('[data-testid="webhook-delivery-item-del_after_test"]').attributes('aria-pressed')).toBe('true')
@@ -726,7 +726,7 @@ describe('SystemWebhooks', () => {
       ]
     }
     mockedApiGet.mockImplementation((url: string) => {
-      if (url === 'system/webhook-deliveries') return Promise.resolve({ data: structuredClone(failedDeliveryPayload) })
+      if (url === 'me/alert-deliveries') return Promise.resolve({ data: structuredClone(failedDeliveryPayload) })
       return Promise.resolve({ data: structuredClone(listPayload) })
     })
     mockedApiPost.mockRejectedValueOnce({
@@ -738,14 +738,14 @@ describe('SystemWebhooks', () => {
         }
       }
     })
-    const wrapper = mount(SystemWebhooks)
+    const wrapper = mount(AlertChannels)
     await flushPromises()
 
     await wrapper.get('[data-testid="webhook-config-inline-test-button"]').trigger('click')
     await flushPromises()
 
     expect(wrapper.get('[data-testid="webhook-test-error"]').text()).toContain('渠道地址不存在，请检查 Webhook 地址或 API 路径。')
-    expect(mockedApiGet).toHaveBeenCalledWith('system/webhook-deliveries', {
+    expect(mockedApiGet).toHaveBeenCalledWith('me/alert-deliveries', {
       params: { page: 1, page_size: 20, channel_id: 'wh_existing' }
     })
     expect(wrapper.get('[data-testid="webhook-delivery-item-del_failed_test"]').attributes('aria-pressed')).toBe('true')
@@ -764,16 +764,16 @@ describe('SystemWebhooks', () => {
 
     let deliveryRequestCount = 0
     mockedApiGet.mockImplementation((url: string) => {
-      if (url === 'system/webhook-deliveries') {
+      if (url === 'me/alert-deliveries') {
         deliveryRequestCount += 1
         return Promise.resolve({ data: deliveryRequestCount > 1 ? { total: 0, items: [] } : structuredClone(deliveryPayload) })
       }
       return Promise.resolve({ data: structuredClone(listPayload) })
     })
-    const wrapper = mount(SystemWebhooks)
+    const wrapper = mount(AlertChannels)
     await flushPromises()
 
-    expect(mockedApiGet).toHaveBeenCalledWith('system/webhook-deliveries', {
+    expect(mockedApiGet).toHaveBeenCalledWith('me/alert-deliveries', {
       params: { page: 1, page_size: 20, channel_id: 'wh_existing' }
     })
     expect(wrapper.find('[data-testid="webhook-log-empty"]').exists()).toBe(false)
@@ -815,7 +815,7 @@ describe('SystemWebhooks', () => {
     await wrapper.get('[data-testid="webhook-log-clear-button"]').trigger('click')
     await flushPromises()
 
-    expect(mockedApiDelete).toHaveBeenCalledWith('system/webhook-deliveries', {
+    expect(mockedApiDelete).toHaveBeenCalledWith('me/alert-deliveries', {
       params: { channel_id: 'wh_existing' }
     })
     expect(wrapper.get('[data-testid="webhook-log-empty"]').text()).toContain('暂无投递日志')
@@ -835,7 +835,7 @@ describe('SystemWebhooks', () => {
       ]
     }
     mockedApiGet.mockImplementation((url: string) => {
-      if (url === 'system/webhook-deliveries') return Promise.resolve({ data: structuredClone(failedDeliveryPayload) })
+      if (url === 'me/alert-deliveries') return Promise.resolve({ data: structuredClone(failedDeliveryPayload) })
       return Promise.resolve({ data: structuredClone(listPayload) })
     })
     mockedApiPost.mockResolvedValueOnce({
@@ -847,7 +847,7 @@ describe('SystemWebhooks', () => {
         error_message: ''
       }
     })
-    const wrapper = mount(SystemWebhooks)
+    const wrapper = mount(AlertChannels)
     await flushPromises()
 
     await wrapper.get('[data-testid="webhook-delivery-item-del_replay"]').trigger('click')
@@ -861,18 +861,18 @@ describe('SystemWebhooks', () => {
     await wrapper.get('[data-testid="webhook-delivery-replay-button"]').trigger('click')
     await flushPromises()
 
-    expect(mockedApiPost).toHaveBeenCalledWith('system/webhook-deliveries/del_replay/replay')
+    expect(mockedApiPost).toHaveBeenCalledWith('me/alert-deliveries/del_replay/replay')
     expect(toast.success).toHaveBeenCalledWith('投递已加入重放队列')
     expect(wrapper.find('[data-testid="webhook-delivery-detail-dialog"]').exists()).toBe(false)
   })
 
   it('shows a clear webhook test failure message', async () => {
     mockedApiGet.mockImplementation((url: string) => {
-      if (url === 'system/webhook-deliveries') return Promise.resolve({ data: { total: 0, items: [] } })
+      if (url === 'me/alert-deliveries') return Promise.resolve({ data: { total: 0, items: [] } })
       return Promise.resolve({ data: structuredClone(listPayload) })
     })
     mockedApiPost.mockRejectedValueOnce({ response: { data: { error: '签名校验失败' } } })
-    const wrapper = mount(SystemWebhooks)
+    const wrapper = mount(AlertChannels)
     await flushPromises()
 
     await wrapper.get('[data-testid="webhook-config-inline-test-button"]').trigger('click')
@@ -884,11 +884,11 @@ describe('SystemWebhooks', () => {
   it('shows the backend localized webhook test failure', async () => {
     const unsafeTargetError = 'API 地址不安全，疑似劫持，请检查后重试'
     mockedApiGet.mockImplementation((url: string) => {
-      if (url === 'system/webhook-deliveries') return Promise.resolve({ data: { total: 0, items: [] } })
+      if (url === 'me/alert-deliveries') return Promise.resolve({ data: { total: 0, items: [] } })
       return Promise.resolve({ data: structuredClone(listPayload) })
     })
     mockedApiPost.mockRejectedValueOnce({ response: { data: { error: unsafeTargetError } } })
-    const wrapper = mount(SystemWebhooks)
+    const wrapper = mount(AlertChannels)
     await flushPromises()
 
     await wrapper.get('[data-testid="webhook-config-inline-test-button"]').trigger('click')
@@ -908,11 +908,11 @@ describe('SystemWebhooks', () => {
     ['configuration', '通用钩子地址不能为空。']
   ])('shows the backend localized %s webhook failure', async (_category, backendMessage) => {
     mockedApiGet.mockImplementation((url: string) => {
-      if (url === 'system/webhook-deliveries') return Promise.resolve({ data: { total: 0, items: [] } })
+      if (url === 'me/alert-deliveries') return Promise.resolve({ data: { total: 0, items: [] } })
       return Promise.resolve({ data: structuredClone(listPayload) })
     })
     mockedApiPost.mockRejectedValueOnce({ response: { data: { error: backendMessage } } })
-    const wrapper = mount(SystemWebhooks)
+    const wrapper = mount(AlertChannels)
     await flushPromises()
 
     await wrapper.get('[data-testid="webhook-config-inline-test-button"]').trigger('click')
@@ -925,11 +925,11 @@ describe('SystemWebhooks', () => {
   it('falls back to a safe Chinese message for an unlocalized webhook test failure', async () => {
     const unsafeTargetError = 'webhook dispatch failed: Post "https://api.telegram.org/botsecret-token/sendMessage": unsafe webhook target: private address'
     mockedApiGet.mockImplementation((url: string) => {
-      if (url === 'system/webhook-deliveries') return Promise.resolve({ data: { total: 0, items: [] } })
+      if (url === 'me/alert-deliveries') return Promise.resolve({ data: { total: 0, items: [] } })
       return Promise.resolve({ data: structuredClone(listPayload) })
     })
     mockedApiPost.mockRejectedValueOnce({ response: { data: { error: unsafeTargetError } } })
-    const wrapper = mount(SystemWebhooks)
+    const wrapper = mount(AlertChannels)
     await flushPromises()
 
     await wrapper.get('[data-testid="webhook-config-inline-test-button"]').trigger('click')
@@ -957,10 +957,10 @@ describe('SystemWebhooks', () => {
       ]
     }
     mockedApiGet.mockImplementation((url: string) => {
-      if (url === 'system/webhook-deliveries') return Promise.resolve({ data: structuredClone(failedDeliveryPayload) })
+      if (url === 'me/alert-deliveries') return Promise.resolve({ data: structuredClone(failedDeliveryPayload) })
       return Promise.resolve({ data: structuredClone(listPayload) })
     })
-    const wrapper = mount(SystemWebhooks)
+    const wrapper = mount(AlertChannels)
     await flushPromises()
 
     await wrapper.get('[data-testid="webhook-delivery-item-del_unsafe_target"]').trigger('click')
@@ -989,10 +989,10 @@ describe('SystemWebhooks', () => {
       ]
     }
     mockedApiGet.mockImplementation((url: string) => {
-      if (url === 'system/webhook-deliveries') return Promise.resolve({ data: structuredClone(failedDeliveryPayload) })
+      if (url === 'me/alert-deliveries') return Promise.resolve({ data: structuredClone(failedDeliveryPayload) })
       return Promise.resolve({ data: structuredClone(listPayload) })
     })
-    const wrapper = mount(SystemWebhooks)
+    const wrapper = mount(AlertChannels)
     await flushPromises()
 
     await wrapper.get('[data-testid="webhook-delivery-item-del_unsafe_response"]').trigger('click')
@@ -1005,7 +1005,7 @@ describe('SystemWebhooks', () => {
   })
 
   it('persists a generic webhook channel with a required URL', async () => {
-    const wrapper = mount(SystemWebhooks)
+    const wrapper = mount(AlertChannels)
     await flushPromises()
 
     await wrapper.get('[data-testid="webhook-channel-option-generic"]').trigger('click')
@@ -1013,14 +1013,14 @@ describe('SystemWebhooks', () => {
     await wrapper.get('[data-testid="webhook-config-inline-save-button"]').trigger('click')
     await flushPromises()
 
-    expect(mockedApiPost).not.toHaveBeenCalledWith('system/webhooks', expect.anything())
+    expect(mockedApiPost).not.toHaveBeenCalledWith('me/alert-channels', expect.anything())
     expect(wrapper.get('[data-testid="webhook-config-error-webhookUrl"]').text()).toContain('Webhook URL 不能为空')
 
     await wrapper.get('[data-testid="webhook-config-field-webhookUrl"]').setValue('https://example.test/webhook')
     await wrapper.get('[data-testid="webhook-config-inline-save-button"]').trigger('click')
     await flushPromises()
 
-    expect(mockedApiPost).toHaveBeenCalledWith('system/webhooks', expect.objectContaining({
+    expect(mockedApiPost).toHaveBeenCalledWith('me/alert-channels', expect.objectContaining({
       name: '通用告警',
       provider: 'generic',
       config: expect.objectContaining({
@@ -1030,7 +1030,7 @@ describe('SystemWebhooks', () => {
   })
 
   it('mounts only the active advanced dialog and clears it on close or channel changes', async () => {
-    const wrapper = mount(SystemWebhooks)
+    const wrapper = mount(AlertChannels)
     await flushPromises()
 
     const advancedDialogs = [
@@ -1101,7 +1101,7 @@ describe('SystemWebhooks', () => {
   })
 
   it('persists provider advanced webhook options', async () => {
-    const wrapper = mount(SystemWebhooks)
+    const wrapper = mount(AlertChannels)
     await flushPromises()
 
     await wrapper.get('[data-testid="webhook-channel-option-generic"]').trigger('click')
@@ -1116,7 +1116,7 @@ describe('SystemWebhooks', () => {
     await wrapper.get('[data-testid="webhook-generic-advanced-confirm-button"]').trigger('click')
     await wrapper.get('[data-testid="webhook-config-inline-save-button"]').trigger('click')
     await flushPromises()
-    expect(mockedApiPost).toHaveBeenLastCalledWith('system/webhooks', expect.objectContaining({
+    expect(mockedApiPost).toHaveBeenLastCalledWith('me/alert-channels', expect.objectContaining({
       provider: 'generic',
       config: expect.objectContaining({
         headers_json: '{"Authorization":"Bearer token"}'
@@ -1139,7 +1139,7 @@ describe('SystemWebhooks', () => {
     await wrapper.get('[data-testid="webhook-telegram-advanced-confirm-button"]').trigger('click')
     await wrapper.get('[data-testid="webhook-config-inline-save-button"]').trigger('click')
     await flushPromises()
-    expect(mockedApiPost).toHaveBeenLastCalledWith('system/webhooks', expect.objectContaining({
+    expect(mockedApiPost).toHaveBeenLastCalledWith('me/alert-channels', expect.objectContaining({
       provider: 'telegram',
       config: expect.objectContaining({
         api_base: 'https://telegram-proxy.example.test',
@@ -1168,7 +1168,7 @@ describe('SystemWebhooks', () => {
     await wrapper.get('[data-testid="webhook-discord-advanced-confirm-button"]').trigger('click')
     await wrapper.get('[data-testid="webhook-config-inline-save-button"]').trigger('click')
     await flushPromises()
-    expect(mockedApiPost).toHaveBeenLastCalledWith('system/webhooks', expect.objectContaining({
+    expect(mockedApiPost).toHaveBeenLastCalledWith('me/alert-channels', expect.objectContaining({
       provider: 'discord',
       config: expect.objectContaining({
         username: 'HexLM',
@@ -1198,7 +1198,7 @@ describe('SystemWebhooks', () => {
     await wrapper.get('[data-testid="webhook-slack-advanced-confirm-button"]').trigger('click')
     await wrapper.get('[data-testid="webhook-config-inline-save-button"]').trigger('click')
     await flushPromises()
-    expect(mockedApiPost).toHaveBeenLastCalledWith('system/webhooks', expect.objectContaining({
+    expect(mockedApiPost).toHaveBeenLastCalledWith('me/alert-channels', expect.objectContaining({
       provider: 'slack',
       config: expect.objectContaining({
         channel: '#alerts',
@@ -1226,7 +1226,7 @@ describe('SystemWebhooks', () => {
     await wrapper.get('[data-testid="webhook-dingtalk-advanced-confirm-button"]').trigger('click')
     await wrapper.get('[data-testid="webhook-config-inline-save-button"]').trigger('click')
     await flushPromises()
-    expect(mockedApiPost).toHaveBeenLastCalledWith('system/webhooks', expect.objectContaining({
+    expect(mockedApiPost).toHaveBeenLastCalledWith('me/alert-channels', expect.objectContaining({
       provider: 'dingtalk',
       config: expect.objectContaining({
         secret: 'SEC_test',
@@ -1249,7 +1249,7 @@ describe('SystemWebhooks', () => {
     await wrapper.get('[data-testid="webhook-feishu-advanced-confirm-button"]').trigger('click')
     await wrapper.get('[data-testid="webhook-config-inline-save-button"]').trigger('click')
     await flushPromises()
-    expect(mockedApiPost).toHaveBeenLastCalledWith('system/webhooks', expect.objectContaining({
+    expect(mockedApiPost).toHaveBeenLastCalledWith('me/alert-channels', expect.objectContaining({
       provider: 'feishu',
       config: expect.objectContaining({
         secret: 'feishu-secret'
@@ -1258,7 +1258,7 @@ describe('SystemWebhooks', () => {
   })
 
   it('switches webhook channel configuration fields by selected channel', async () => {
-    const wrapper = mount(SystemWebhooks)
+    const wrapper = mount(AlertChannels)
     await flushPromises()
 
     const configCard = wrapper.get('[data-testid="webhook-config-card"]')
@@ -1288,13 +1288,16 @@ describe('SystemWebhooks', () => {
 	    expect(configCard.text()).toContain('管理员登录失败过多')
 	    expect(configCard.text()).toContain('系统通用告警')
 	    expect(configCard.text()).toContain('触发限流阈值')
-	    expect(configCard.text()).toContain('脚本错误上报')
+	    expect(configCard.text()).toContain('SQLite 容量告急')
+	    expect(configCard.text()).toContain('后台账号已停用')
+	    expect(configCard.text()).not.toContain('脚本错误上报')
+	    expect(configCard.text()).not.toContain('用户注册成功')
 	    expect(configCard.text()).not.toContain('Webhook 投递失败')
 	    expect(wrapper.find('[data-testid="webhook-alert-item-auth.admin_login_failed"]').exists()).toBe(true)
 	    expect(wrapper.find('[data-testid="webhook-alert-item-auth.agent_login_failed"]').exists()).toBe(true)
 	    expect(wrapper.find('[data-testid="webhook-alert-item-auth.token_abuse"]').exists()).toBe(true)
 	    expect(wrapper.find('[data-testid="webhook-alert-item-auth.disabled_account_login"]').exists()).toBe(true)
-	    expect(wrapper.find('[data-testid="webhook-alert-item-auth.client_login_locked"]').exists()).toBe(true)
+	    expect(wrapper.find('[data-testid="webhook-alert-item-user.disabled"]').exists()).toBe(true)
 	    expect(wrapper.find('[data-testid="webhook-alert-item-payment.case_opened"]').exists()).toBe(true)
 	    expect(wrapper.find('[data-testid="webhook-alert-item-payment.verify_failed"]').exists()).toBe(true)
 	    expect(wrapper.find('[data-testid="webhook-alert-item-payment.merchant_config_changed"]').exists()).toBe(true)
@@ -1305,7 +1308,9 @@ describe('SystemWebhooks', () => {
 	    expect(wrapper.find('[data-testid="webhook-alert-item-system.scheduler_panic"]').exists()).toBe(true)
 	    expect(wrapper.find('[data-testid="webhook-alert-item-system.slow_query"]').exists()).toBe(true)
 	    expect(wrapper.find('[data-testid="webhook-alert-item-system.rate_limited"]').exists()).toBe(true)
-	    expect(wrapper.find('[data-testid="webhook-alert-item-system.script_error"]').exists()).toBe(true)
+	    expect(wrapper.find('[data-testid="webhook-alert-item-runtime.sqlite_capacity"]').exists()).toBe(true)
+	    // Events nothing sends any more are gone from the list.
+	    expect(wrapper.find('[data-testid="webhook-alert-item-system.script_error"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="webhook-alert-items-textarea"]').exists()).toBe(false)
     expect((wrapper.get('[data-testid="webhook-alert-item-payment.case_opened"]').element as HTMLInputElement).checked).toBe(true)
     expect((wrapper.get('[data-testid="webhook-alert-item-payment.verify_failed"]').element as HTMLInputElement).checked).toBe(true)
@@ -1317,7 +1322,7 @@ describe('SystemWebhooks', () => {
 	    expect((wrapper.get('[data-testid="webhook-alert-item-auth.agent_login_failed"]').element as HTMLInputElement).checked).toBe(true)
 	    expect((wrapper.get('[data-testid="webhook-alert-item-auth.token_abuse"]').element as HTMLInputElement).checked).toBe(true)
 	    expect((wrapper.get('[data-testid="webhook-alert-item-auth.disabled_account_login"]').element as HTMLInputElement).checked).toBe(true)
-	    expect((wrapper.get('[data-testid="webhook-alert-item-auth.client_login_locked"]').element as HTMLInputElement).checked).toBe(true)
+	    expect(wrapper.find('[data-testid="webhook-alert-item-auth.client_login_locked"]').exists()).toBe(false)
 	    expect((wrapper.get('[data-testid="webhook-alert-item-system.alert"]').element as HTMLInputElement).checked).toBe(true)
 	    expect((wrapper.get('[data-testid="webhook-alert-item-system.scheduler_panic"]').element as HTMLInputElement).checked).toBe(true)
 	    expect((wrapper.get('[data-testid="webhook-alert-item-system.slow_query"]').element as HTMLInputElement).checked).toBe(false)
@@ -1360,7 +1365,7 @@ describe('SystemWebhooks', () => {
   })
 
   it('marks webhook configuration inputs to avoid browser password autofill', async () => {
-    const wrapper = mount(SystemWebhooks)
+    const wrapper = mount(AlertChannels)
     await flushPromises()
 
     const channelName = wrapper.get('[data-testid="webhook-config-field-name"]')
@@ -1390,7 +1395,7 @@ describe('SystemWebhooks', () => {
   })
 
   it('associates webhook controls with accessible labels', async () => {
-    const wrapper = mount(SystemWebhooks)
+    const wrapper = mount(AlertChannels)
     await flushPromises()
 
     const expectLabelFor = (labelId: string, controlId: string) => {

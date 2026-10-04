@@ -26,7 +26,7 @@ async function mockSystemWebhookApi(page: Page) {
       return
     }
 
-    if (pathname === '/api/v1/system/webhooks' || pathname === '/api/v1/system/webhook-deliveries') {
+    if (pathname === '/api/v1/me/alert-channels' || pathname === '/api/v1/me/alert-deliveries') {
       await route.fulfill({ json: { total: 0, items: [] } })
       return
     }
@@ -41,7 +41,7 @@ test.beforeEach(async ({ page }) => {
 })
 
 test('uses a native password input for hidden webhook credentials', async ({ page }) => {
-  await page.goto('/system/settings?tab=webhooks')
+  await page.goto('/me/alerts')
 
   const botToken = page.getByTestId('webhook-config-field-botToken')
   await expect(botToken).toBeVisible()

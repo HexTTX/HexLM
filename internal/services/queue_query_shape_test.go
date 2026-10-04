@@ -29,10 +29,10 @@ func TestQueueClaimQueriesUseCompositeIndexes(t *testing.T) {
 	webhookDB := setupSystemWebhookServiceTestDB(t)
 	var webhookPlan []struct{ Detail string }
 	require.NoError(t, webhookDB.Raw(
-		"EXPLAIN QUERY PLAN SELECT * FROM webhook_deliveries WHERE status = ? ORDER BY created_at ASC LIMIT 20",
-		models.WebhookDeliveryStatusPending,
+		"EXPLAIN QUERY PLAN SELECT * FROM alert_deliveries WHERE status = ? ORDER BY created_at ASC LIMIT 20",
+		models.AlertDeliveryStatusPending,
 	).Scan(&webhookPlan).Error)
-	assertQueueQueryPlanUsesIndex(t, webhookPlan, "idx_webhook_deliveries_status_created_at")
+	assertQueueQueryPlanUsesIndex(t, webhookPlan, "idx_alert_deliveries_status_created_at")
 }
 
 func assertQueueQueryPlanUsesIndex(t *testing.T, plan []struct{ Detail string }, index string) {

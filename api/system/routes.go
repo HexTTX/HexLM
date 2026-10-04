@@ -28,11 +28,11 @@ import (
 
 const (
 	systemAccountIDPath = "/accounts/:id"
-	systemWebhookIDPath = "/webhooks/:id"
+	alertChannelIDPath  = "/alert-channels/:id"
 )
 
-// RegisterAdminRoutes registers system status, security, account, config,
-// and webhook endpoints under an authenticated admin group.
+// RegisterAdminRoutes registers system status, security, account and config endpoints, and the
+// signed-in account's alert channels, under an authenticated admin group.
 func RegisterAdminRoutes(adminAPI *gin.RouterGroup) {
 	system := adminAPI.Group("/system")
 	{
@@ -83,15 +83,21 @@ func RegisterAdminRoutes(adminAPI *gin.RouterGroup) {
 		system.PUT("/pay-refs/:sid", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.SetPayRef)
 		system.GET("/code-logs", api.GetCodeSendLogs)
 		system.GET("/code-logs/stats", api.GetCodeSendLogStats)
-		system.GET("/webhooks", api.GetSystemWebhookChannels)
-		system.POST("/webhooks", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.CreateSystemWebhookChannel)
-		system.POST("/webhooks/sort", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.SortSystemWebhookChannels)
-		system.GET(systemWebhookIDPath, api.GetSystemWebhookChannel)
-		system.PUT(systemWebhookIDPath, middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.UpdateSystemWebhookChannel)
-		system.POST("/webhooks/:id/test", middleware.GlobalRateLimitMiddleware(10*time.Second, 3), api.TestSystemWebhookChannel)
-		system.DELETE(systemWebhookIDPath, middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.DeleteSystemWebhookChannel)
-		system.GET("/webhook-deliveries", api.GetSystemWebhookDeliveries)
-		system.POST("/webhook-deliveries/:id/replay", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.ReplaySystemWebhookDelivery)
-		system.DELETE("/webhook-deliveries", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.DeleteSystemWebhookDeliveries)
+	}
+
+	// Alert channels belong to the signed-in operator account: each account reads and edits only
+	// its own channels and their deliveries.
+	me := adminAPI.Group("/me")
+	{
+		me.GET("/alert-channels", api.GetSystemWebhookChannels)
+		me.POST("/alert-channels", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.CreateSystemWebhookChannel)
+		me.POST("/alert-channels/sort", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.SortSystemWebhookChannels)
+		me.GET(alertChannelIDPath, api.GetSystemWebhookChannel)
+		me.PUT(alertChannelIDPath, middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.UpdateSystemWebhookChannel)
+		me.POST("/alert-channels/:id/test", middleware.GlobalRateLimitMiddleware(10*time.Second, 3), api.TestSystemWebhookChannel)
+		me.DELETE(alertChannelIDPath, middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.DeleteSystemWebhookChannel)
+		me.GET("/alert-deliveries", api.GetSystemWebhookDeliveries)
+		me.POST("/alert-deliveries/:id/replay", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.ReplaySystemWebhookDelivery)
+		me.DELETE("/alert-deliveries", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.DeleteSystemWebhookDeliveries)
 	}
 }

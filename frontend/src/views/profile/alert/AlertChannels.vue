@@ -1,5 +1,5 @@
 /******************************************************************************
- *  File: frontend/src/views/system/SystemWebhooks.vue
+ *  File: frontend/src/views/profile/alert/AlertChannels.vue
  *  Description: Vue component SystemWebhooks for SystemWebhooks, with script setup and template
  *  
  *  Author: Devin Bell
@@ -349,10 +349,10 @@ const webhookAlertGroups: WebhookAlertGroup[] = [
         label: "核心安全",
         items: [
             { key: "auth.admin_login_failed", label: "管理员登录失败过多" },
-            { key: "auth.agent_login_failed", label: "代理登录失败过多" },
+            { key: "auth.agent_login_failed", label: "游商登录失败过多" },
             { key: "auth.token_abuse", label: "Token 异常请求" },
             { key: "auth.disabled_account_login", label: "停用账号尝试登录" },
-            { key: "auth.client_login_locked", label: "客户端用户被锁定" },
+            { key: "user.disabled", label: "后台账号已停用" },
         ],
     },
     {
@@ -377,15 +377,10 @@ const webhookAlertGroups: WebhookAlertGroup[] = [
             { key: "system.scheduler_panic", label: "定时任务异常" },
             { key: "system.slow_query", label: "慢查询" },
             { key: "system.rate_limited", label: "触发限流阈值" },
-            { key: "system.script_error", label: "脚本错误上报" },
-        ],
-    },
-    {
-        key: "business",
-        label: "业务事件",
-        items: [
-            { key: "user.registered", label: "用户注册成功" },
-            { key: "user.disabled", label: "用户已停用" },
+            { key: "system.app_file_cleanup_failed", label: "应用文件清理失败" },
+            { key: "runtime.database_pool", label: "数据库连接池吃紧" },
+            { key: "runtime.sqlite_capacity", label: "SQLite 容量告急" },
+            { key: "runtime.sqlite_write_backpressure", label: "SQLite 写入排队" },
         ],
     },
 ];
@@ -395,7 +390,6 @@ const selectedWebhookAlertKeys = ref<string[]>([
     "auth.agent_login_failed",
     "auth.token_abuse",
     "auth.disabled_account_login",
-    "auth.client_login_locked",
     "payment.verify_failed",
     "payment.case_opened",
     "payment.merchant_config_changed",
@@ -903,7 +897,7 @@ const loadSavedWebhookChannels = async () => {
 
         do {
             const response = await api.get<SystemWebhookChannelListResponse>(
-                "system/webhooks",
+                "me/alert-channels",
                 {
                     params: { page, page_size: webhookChannelPageSize },
                 },
@@ -984,11 +978,11 @@ const saveDraftWebhookChannel = async () => {
         const isUpdate = Boolean(savedChannelId);
         const response = isUpdate
             ? await api.put<SystemWebhookChannelDTO>(
-                  `system/webhooks/${savedChannelId}`,
+                  `me/alert-channels/${savedChannelId}`,
                   payload,
               )
             : await api.post<SystemWebhookChannelDTO>(
-                  "system/webhooks",
+                  "me/alert-channels",
                   payload,
               );
         const savedChannel = mapWebhookChannelDTO(response.data);
@@ -1013,7 +1007,7 @@ const saveDraftWebhookChannel = async () => {
 const persistSavedWebhookChannelOrder = async (
     channels: SavedWebhookChannel[],
 ) => {
-    await api.post("system/webhooks/sort", {
+    await api.post("me/alert-channels/sort", {
         orders: channels.map((channel, index) => ({
             id: channel.id,
             sort_order: index,
@@ -1070,7 +1064,7 @@ const confirmDeleteSavedWebhookChannel = async () => {
 
     deletingWebhookChannelId.value = channel.id;
     try {
-        await api.delete(`system/webhooks/${channel.id}`);
+        await api.delete(`me/alert-channels/${channel.id}`);
         const remaining = savedWebhookChannels.value.filter(
             (item) => item.id !== channel.id,
         );
@@ -1097,7 +1091,7 @@ const testSelectedWebhookChannel = async () => {
         isTestingWebhookChannel.value = true;
         webhookTestError.value = "";
         await api.post(
-            `system/webhooks/${selectedSavedWebhookChannelId.value}/test`,
+            `me/alert-channels/${selectedSavedWebhookChannelId.value}/test`,
         );
     } catch (error) {
         const message = resolveWebhookTestError(error);
@@ -1152,7 +1146,7 @@ const loadWebhookDeliveries = async (
 
         do {
             const response = await api.get<SystemWebhookDeliveryListResponse>(
-                "system/webhook-deliveries",
+                "me/alert-deliveries",
                 {
                     params: { page, page_size: 20, channel_id: channelID },
                 },
@@ -1211,7 +1205,7 @@ const clearSelectedWebhookDeliveries = async () => {
     if (!channelID || webhookDeliveries.value.length === 0) return;
 
     try {
-        await api.delete("system/webhook-deliveries", {
+        await api.delete("me/alert-deliveries", {
             params: { channel_id: channelID },
         });
         webhookDeliveries.value = [];
@@ -1227,7 +1221,7 @@ const replayWebhookDelivery = async (deliveryID: string) => {
 
     try {
         isReplayingWebhookDelivery.value = true;
-        await api.post(`system/webhook-deliveries/${deliveryID}/replay`);
+        await api.post(`me/alert-deliveries/${deliveryID}/replay`);
         webhookDeliveryDetailOpen.value = false;
         await loadWebhookDeliveries();
         toast.success("投递已加入重放队列");
@@ -1265,7 +1259,7 @@ onMounted(() => {
                             class="mb-2 text-center text-[13px] font-semibold leading-[18px] text-muted-foreground"
                             data-testid="webhook-channel-title"
                         >
-                            钩子渠道
+                            告警渠道
                         </div>
                         <div
                             class="flex min-h-0 flex-1 flex-col gap-2 rounded-md border border-border/60 bg-background/60 p-2"
@@ -1277,7 +1271,7 @@ onMounted(() => {
                                     for="webhook-channel-select"
                                     class="sr-only"
                                 >
-                                    钩子渠道
+                                    告警渠道
                                 </Label>
                                 <Select
                                     id="webhook-channel-select"
@@ -2142,7 +2136,7 @@ onMounted(() => {
                             <div
                                 class="mb-2 flex items-center justify-between gap-2 text-[13px] font-semibold leading-[18px] text-muted-foreground"
                             >
-                                <span>钩子日志</span>
+                                <span>告警日志</span>
                                 <TooltipButton
                                     label="清空日志"
                                     type="button"

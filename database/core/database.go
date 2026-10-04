@@ -520,8 +520,8 @@ func databaseSchemaModels() []interface{} {
 		&models.AppFileCleanupTask{},
 		&models.Changelog{},
 		&models.SystemConfig{},
-		&models.WebhookChannel{},
-		&models.WebhookDelivery{},
+		&models.AlertChannel{},
+		&models.AlertDelivery{},
 		&models.LoginLog{},
 		&models.ScriptErrorLog{},
 	}

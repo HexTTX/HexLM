@@ -78,12 +78,16 @@ type SystemWebhookDeliveryScheduler struct {
 }
 
 type SystemWebhookChannelFilters struct {
-	Provider string
-	Enabled  *bool
-	Status   string
+	// AccountID keeps the list to one operator account's channels; empty lists them all.
+	AccountID string
+	Provider  string
+	Enabled   *bool
+	Status    string
 }
 
 type SystemWebhookDeliveryFilters struct {
+	// AccountID keeps the list to the deliveries of one operator account's channels.
+	AccountID string
 	ChannelID string
 	Status    string
 	EventType string
@@ -92,12 +96,12 @@ type SystemWebhookDeliveryFilters struct {
 
 type SystemWebhookChannelListResult struct {
 	Total int64
-	Items []models.WebhookChannel
+	Items []models.AlertChannel
 }
 
 type SystemWebhookDeliveryListResult struct {
 	Total int64
-	Items []models.WebhookDelivery
+	Items []models.AlertDelivery
 }
 
 var globalSystemWebhookDeliveryScheduler *SystemWebhookDeliveryScheduler
@@ -125,14 +129,14 @@ type WebhookChannelSortOrder struct {
 }
 
 type WebhookDispatcher interface {
-	Dispatch(channel models.WebhookChannel, event SystemWebhookEvent) (SystemWebhookDispatchResult, error)
+	Dispatch(channel models.AlertChannel, event SystemWebhookEvent) (SystemWebhookDispatchResult, error)
 }
 
 type contextWebhookDispatcher interface {
-	DispatchContext(context.Context, models.WebhookChannel, SystemWebhookEvent) (SystemWebhookDispatchResult, error)
+	DispatchContext(context.Context, models.AlertChannel, SystemWebhookEvent) (SystemWebhookDispatchResult, error)
 }
 
-func dispatchWebhook(ctx context.Context, dispatcher WebhookDispatcher, channel models.WebhookChannel, event SystemWebhookEvent) (SystemWebhookDispatchResult, error) {
+func dispatchWebhook(ctx context.Context, dispatcher WebhookDispatcher, channel models.AlertChannel, event SystemWebhookEvent) (SystemWebhookDispatchResult, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -284,14 +288,14 @@ func (s *SystemWebhookService) SetDispatcher(dispatcher WebhookDispatcher) {
 
 func (s *SystemWebhookService) ListChannels(filters SystemWebhookChannelFilters, page, pageSize int) (*SystemWebhookChannelListResult, error) {
 	page, pageSize = normalizePage(page, pageSize)
-	query := s.applyChannelFilters(s.db.Model(&models.WebhookChannel{}), filters)
+	query := s.applyChannelFilters(s.db.Model(&models.AlertChannel{}), filters)
 
 	var total int64
 	if err := query.Count(&total).Error; err != nil {
 		return nil, err
 	}
 
-	var items []models.WebhookChannel
+	var items []models.AlertChannel
 	if err := query.Order("sort_order ASC, created_at DESC").
 		Offset((page - 1) * pageSize).
 		Limit(pageSize).
@@ -302,8 +306,8 @@ func (s *SystemWebhookService) ListChannels(filters SystemWebhookChannelFilters,
 	return &SystemWebhookChannelListResult{Total: total, Items: items}, nil
 }
 
-func (s *SystemWebhookService) GetChannel(channelID string) (*models.WebhookChannel, error) {
-	var channel models.WebhookChannel
+func (s *SystemWebhookService) GetChannel(channelID string) (*models.AlertChannel, error) {
+	var channel models.AlertChannel
 	if err := s.db.Where(webhookChannelIDCondition, channelID).First(&channel).Error; err != nil {
 		return nil, err
 	}
@@ -311,7 +315,34 @@ func (s *SystemWebhookService) GetChannel(channelID string) (*models.WebhookChan
 	return &channel, nil
 }
 
-func (s *SystemWebhookService) CreateChannel(channel *models.WebhookChannel) error {
+// OwnsChannel reports whether the channel belongs to the operator account.
+func (s *SystemWebhookService) OwnsChannel(accountID, channelID string) (bool, error) {
+	if accountID == "" || channelID == "" {
+		return false, nil
+	}
+	var count int64
+	err := s.db.Model(&models.AlertChannel{}).Where("channel_id = ? AND account_id = ?", channelID, accountID).Count(&count).Error
+	return count > 0, err
+}
+
+// OwnsDelivery reports whether the delivery went to a channel of the operator account; the channel
+// may have been deleted since.
+func (s *SystemWebhookService) OwnsDelivery(accountID, deliveryID string) (bool, error) {
+	if accountID == "" || deliveryID == "" {
+		return false, nil
+	}
+	var count int64
+	err := s.db.Model(&models.AlertDelivery{}).
+		Where("delivery_id = ? AND channel_id IN (?)", deliveryID, s.accountChannelIDs(accountID)).Count(&count).Error
+	return count > 0, err
+}
+
+// accountChannelIDs selects the IDs of every channel the account has made, deleted ones too.
+func (s *SystemWebhookService) accountChannelIDs(accountID string) *gorm.DB {
+	return s.db.Unscoped().Model(&models.AlertChannel{}).Select("channel_id").Where("account_id = ?", accountID)
+}
+
+func (s *SystemWebhookService) CreateChannel(channel *models.AlertChannel) error {
 	if !IsSupportedWebhookProvider(channel.Provider) {
 		return ErrInvalidWebhookProvider
 	}
@@ -327,8 +358,8 @@ func (s *SystemWebhookService) CreateChannel(channel *models.WebhookChannel) err
 	return s.db.Create(channel).Error
 }
 
-func (s *SystemWebhookService) UpdateChannel(channelID string, updates WebhookChannelUpdates) (*models.WebhookChannel, error) {
-	var channel models.WebhookChannel
+func (s *SystemWebhookService) UpdateChannel(channelID string, updates WebhookChannelUpdates) (*models.AlertChannel, error) {
+	var channel models.AlertChannel
 	if err := s.db.Where(webhookChannelIDCondition, channelID).First(&channel).Error; err != nil {
 		return nil, err
 	}
@@ -345,7 +376,7 @@ func (s *SystemWebhookService) UpdateChannel(channelID string, updates WebhookCh
 	return s.GetChannel(channelID)
 }
 
-func webhookChannelUpdateValues(channel models.WebhookChannel, updates WebhookChannelUpdates) (map[string]interface{}, error) {
+func webhookChannelUpdateValues(channel models.AlertChannel, updates WebhookChannelUpdates) (map[string]interface{}, error) {
 	values := map[string]interface{}{}
 	if err := appendWebhookChannelFieldUpdates(values, updates); err != nil {
 		return nil, err
@@ -390,7 +421,7 @@ func appendWebhookChannelFieldUpdates(values map[string]interface{}, updates Web
 	return nil
 }
 
-func appendWebhookRetryPolicyUpdate(values map[string]interface{}, channel models.WebhookChannel, updates WebhookChannelUpdates) error {
+func appendWebhookRetryPolicyUpdate(values map[string]interface{}, channel models.AlertChannel, updates WebhookChannelUpdates) error {
 	if !hasWebhookRetryPolicyUpdate(updates) {
 		return nil
 	}
@@ -426,18 +457,18 @@ func hasWebhookRetryPolicyUpdate(updates WebhookChannelUpdates) bool {
 
 func (s *SystemWebhookService) DeleteChannel(channelID string) error {
 	return s.db.Transaction(func(tx *gorm.DB) error {
-		result := tx.Where(webhookChannelIDCondition, channelID).Delete(&models.WebhookChannel{})
+		result := tx.Where(webhookChannelIDCondition, channelID).Delete(&models.AlertChannel{})
 		if result.Error != nil {
 			return result.Error
 		}
 		if result.RowsAffected == 0 {
 			return gorm.ErrRecordNotFound
 		}
-		return tx.Model(&models.WebhookDelivery{}).
+		return tx.Model(&models.AlertDelivery{}).
 			Where(webhookChannelIDCondition+" AND status IN ?", channelID, []string{
-				models.WebhookDeliveryStatusPending,
-				models.WebhookDeliveryStatusRetrying,
-				models.WebhookDeliveryStatusProcessing,
+				models.AlertDeliveryStatusPending,
+				models.AlertDeliveryStatusRetrying,
+				models.AlertDeliveryStatusProcessing,
 			}).
 			Updates(webhookChannelDeletedDeliveryValues()).Error
 	})
@@ -477,7 +508,7 @@ func ensureWebhookChannelsExist(tx *gorm.DB, ids []string) error {
 	if len(ids) == 0 {
 		return nil
 	}
-	var channels []models.WebhookChannel
+	var channels []models.AlertChannel
 	if err := tx.Where("channel_id IN ?", ids).Find(&channels).Error; err != nil {
 		return err
 	}
@@ -489,7 +520,7 @@ func ensureWebhookChannelsExist(tx *gorm.DB, ids []string) error {
 
 func updateWebhookChannelSortOrders(tx *gorm.DB, orders []WebhookChannelSortOrder) error {
 	for _, order := range orders {
-		result := tx.Model(&models.WebhookChannel{}).
+		result := tx.Model(&models.AlertChannel{}).
 			Where(webhookChannelIDCondition, order.ID).
 			Update("sort_order", order.SortOrder)
 		if result.Error != nil {
@@ -503,7 +534,7 @@ func updateWebhookChannelSortOrders(tx *gorm.DB, orders []WebhookChannelSortOrde
 }
 
 func (s *SystemWebhookService) TestChannel(channelID string, now time.Time) (SystemWebhookDispatchResult, error) {
-	var channel models.WebhookChannel
+	var channel models.AlertChannel
 	if err := s.db.Where(webhookChannelIDCondition, channelID).First(&channel).Error; err != nil {
 		return SystemWebhookDispatchResult{}, err
 	}
@@ -537,7 +568,7 @@ type webhookTestDeliveryOutcome struct {
 	failed       bool
 }
 
-func newSystemWebhookTestEvent(channel models.WebhookChannel, now time.Time) SystemWebhookEvent {
+func newSystemWebhookTestEvent(channel models.AlertChannel, now time.Time) SystemWebhookEvent {
 	return SystemWebhookEvent{
 		Type:      "system.webhook_test",
 		Level:     models.WebhookLevelInfo,
@@ -552,21 +583,21 @@ func newSystemWebhookTestEvent(channel models.WebhookChannel, now time.Time) Sys
 }
 
 func newWebhookTestDeliveryOutcome(now time.Time, dispatchErr error, result SystemWebhookDispatchResult) webhookTestDeliveryOutcome {
-	outcome := webhookTestDeliveryOutcome{status: models.WebhookDeliveryStatusSuccess, sentAt: &now}
+	outcome := webhookTestDeliveryOutcome{status: models.AlertDeliveryStatusSuccess, sentAt: &now}
 	if dispatchErr == nil && result.Success {
 		return outcome
 	}
-	outcome.status = models.WebhookDeliveryStatusFailed
+	outcome.status = models.AlertDeliveryStatusFailed
 	outcome.sentAt = nil
 	outcome.errorMessage = webhookDispatchErrorMessage(dispatchErr, result.StatusCode)
 	outcome.failed = true
 	return outcome
 }
 
-func (s *SystemWebhookService) persistWebhookTestDelivery(channel models.WebhookChannel, event SystemWebhookEvent, payload []byte, result SystemWebhookDispatchResult, outcome webhookTestDeliveryOutcome, now time.Time) error {
+func (s *SystemWebhookService) persistWebhookTestDelivery(channel models.AlertChannel, event SystemWebhookEvent, payload []byte, result SystemWebhookDispatchResult, outcome webhookTestDeliveryOutcome, now time.Time) error {
 	persistenceStartedAt := time.Now()
 	persistenceErr := s.db.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Create(&models.WebhookDelivery{
+		if err := tx.Create(&models.AlertDelivery{
 			ChannelID:           channel.ChannelID,
 			EventType:           event.Type,
 			Level:               event.Level,
@@ -590,14 +621,14 @@ func (s *SystemWebhookService) persistWebhookTestDelivery(channel models.Webhook
 
 func (s *SystemWebhookService) ListDeliveries(filters SystemWebhookDeliveryFilters, page, pageSize int) (*SystemWebhookDeliveryListResult, error) {
 	page, pageSize = normalizePage(page, pageSize)
-	query := s.applyDeliveryFilters(s.db.Model(&models.WebhookDelivery{}), filters)
+	query := s.applyDeliveryFilters(s.db.Model(&models.AlertDelivery{}), filters)
 
 	var total int64
 	if err := query.Count(&total).Error; err != nil {
 		return nil, err
 	}
 
-	var items []models.WebhookDelivery
+	var items []models.AlertDelivery
 	if err := query.Order("created_at DESC").
 		Offset((page - 1) * pageSize).
 		Limit(pageSize).
@@ -609,8 +640,8 @@ func (s *SystemWebhookService) ListDeliveries(filters SystemWebhookDeliveryFilte
 }
 
 func (s *SystemWebhookService) DeleteDeliveries(filters SystemWebhookDeliveryFilters) (int64, error) {
-	query := s.applyDeliveryFilters(s.db.Model(&models.WebhookDelivery{}), filters)
-	result := query.Delete(&models.WebhookDelivery{})
+	query := s.applyDeliveryFilters(s.db.Model(&models.AlertDelivery{}), filters)
+	result := query.Delete(&models.AlertDelivery{})
 	if result.Error != nil {
 		return 0, result.Error
 	}
@@ -618,20 +649,20 @@ func (s *SystemWebhookService) DeleteDeliveries(filters SystemWebhookDeliveryFil
 }
 
 // ReplayDelivery creates a fresh pending delivery from a failed delivery while preserving the original audit record.
-func (s *SystemWebhookService) ReplayDelivery(deliveryID string) (*models.WebhookDelivery, error) {
-	var original models.WebhookDelivery
+func (s *SystemWebhookService) ReplayDelivery(deliveryID string) (*models.AlertDelivery, error) {
+	var original models.AlertDelivery
 	if err := s.db.Where(webhookDeliveryIDCondition, deliveryID).First(&original).Error; err != nil {
 		return nil, err
 	}
-	if original.Status != models.WebhookDeliveryStatusFailed {
+	if original.Status != models.AlertDeliveryStatusFailed {
 		return nil, ErrWebhookDeliveryNotReplayable
 	}
 
-	replayed := &models.WebhookDelivery{
+	replayed := &models.AlertDelivery{
 		ChannelID:   original.ChannelID,
 		EventType:   original.EventType,
 		Level:       original.Level,
-		Status:      models.WebhookDeliveryStatusPending,
+		Status:      models.AlertDeliveryStatusPending,
 		PayloadJSON: original.PayloadJSON,
 	}
 	if err := s.db.Create(replayed).Error; err != nil {
@@ -640,11 +671,11 @@ func (s *SystemWebhookService) ReplayDelivery(deliveryID string) (*models.Webhoo
 	return replayed, nil
 }
 
-func (s *SystemWebhookService) EnqueueEvent(event SystemWebhookEvent) ([]models.WebhookDelivery, error) {
+func (s *SystemWebhookService) EnqueueEvent(event SystemWebhookEvent) ([]models.AlertDelivery, error) {
 	if event.Timestamp.IsZero() {
 		event.Timestamp = time.Now()
 	}
-	var channels []models.WebhookChannel
+	var channels []models.AlertChannel
 	if err := s.db.Where("enabled = ? AND status = ?", true, models.WebhookChannelStatusActive).
 		Find(&channels).Error; err != nil {
 		return nil, err
@@ -654,16 +685,16 @@ func (s *SystemWebhookService) EnqueueEvent(event SystemWebhookEvent) ([]models.
 	if err != nil {
 		return nil, err
 	}
-	deliveries := make([]models.WebhookDelivery, 0, len(channels))
+	deliveries := make([]models.AlertDelivery, 0, len(channels))
 	for _, channel := range channels {
 		if !webhookChannelMatchesEvent(channel, event) {
 			continue
 		}
-		deliveries = append(deliveries, models.WebhookDelivery{
+		deliveries = append(deliveries, models.AlertDelivery{
 			ChannelID:   channel.ChannelID,
 			EventType:   event.Type,
 			Level:       event.Level,
-			Status:      models.WebhookDeliveryStatusPending,
+			Status:      models.AlertDeliveryStatusPending,
 			PayloadJSON: string(payload),
 		})
 	}
@@ -676,11 +707,11 @@ func (s *SystemWebhookService) EnqueueEvent(event SystemWebhookEvent) ([]models.
 	return deliveries, nil
 }
 
-func (s *SystemWebhookService) ProcessPendingDeliveries(limit int) ([]models.WebhookDelivery, error) {
+func (s *SystemWebhookService) ProcessPendingDeliveries(limit int) ([]models.AlertDelivery, error) {
 	return s.ProcessPendingDeliveriesContext(context.Background(), limit)
 }
 
-func (s *SystemWebhookService) ProcessPendingDeliveriesContext(ctx context.Context, limit int) ([]models.WebhookDelivery, error) {
+func (s *SystemWebhookService) ProcessPendingDeliveriesContext(ctx context.Context, limit int) ([]models.AlertDelivery, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -693,7 +724,7 @@ func (s *SystemWebhookService) ProcessPendingDeliveriesContext(ctx context.Conte
 		return nil, err
 	}
 
-	processedDeliveries := make([]models.WebhookDelivery, 0, len(deliveries))
+	processedDeliveries := make([]models.AlertDelivery, 0, len(deliveries))
 	for i := range deliveries {
 		claimed, claimedByThisInstance, err := s.claimDelivery(deliveries[i], now)
 		if err != nil {
@@ -714,16 +745,16 @@ func (s *SystemWebhookService) ProcessPendingDeliveriesContext(ctx context.Conte
 	return processedDeliveries, nil
 }
 
-func (s *SystemWebhookService) claimableDeliveries(now time.Time, limit int) ([]models.WebhookDelivery, error) {
+func (s *SystemWebhookService) claimableDeliveries(now time.Time, limit int) ([]models.AlertDelivery, error) {
 	queries := []*gorm.DB{
-		s.db.Where(webhookDeliveryStatusFilter, models.WebhookDeliveryStatusPending),
-		s.db.Where("status = ? AND (next_retry_at IS NULL OR next_retry_at <= ?)", models.WebhookDeliveryStatusRetrying, now),
-		s.db.Where("status = ? AND (claim_expires_at IS NULL OR claim_expires_at <= ?)", models.WebhookDeliveryStatusProcessing, now),
+		s.db.Where(webhookDeliveryStatusFilter, models.AlertDeliveryStatusPending),
+		s.db.Where("status = ? AND (next_retry_at IS NULL OR next_retry_at <= ?)", models.AlertDeliveryStatusRetrying, now),
+		s.db.Where("status = ? AND (claim_expires_at IS NULL OR claim_expires_at <= ?)", models.AlertDeliveryStatusProcessing, now),
 	}
 
-	deliveries := make([]models.WebhookDelivery, 0, len(queries)*limit)
+	deliveries := make([]models.AlertDelivery, 0, len(queries)*limit)
 	for _, query := range queries {
-		var candidates []models.WebhookDelivery
+		var candidates []models.AlertDelivery
 		if err := query.Order("created_at ASC").Limit(limit).Find(&candidates).Error; err != nil {
 			return nil, err
 		}
@@ -739,19 +770,19 @@ func (s *SystemWebhookService) claimableDeliveries(now time.Time, limit int) ([]
 	return deliveries, nil
 }
 
-func (s *SystemWebhookService) claimDelivery(delivery models.WebhookDelivery, now time.Time) (models.WebhookDelivery, bool, error) {
+func (s *SystemWebhookService) claimDelivery(delivery models.AlertDelivery, now time.Time) (models.AlertDelivery, bool, error) {
 	claimToken := uuid.NewString()
 	claimExpiresAt := now.Add(SystemWebhookDeliveryClaimTTL)
-	result := s.db.Model(&models.WebhookDelivery{}).Where(
+	result := s.db.Model(&models.AlertDelivery{}).Where(
 		"delivery_id = ? AND (status = ? OR (status = ? AND (next_retry_at IS NULL OR next_retry_at <= ?)) OR (status = ? AND (claim_expires_at IS NULL OR claim_expires_at <= ?)))",
 		delivery.DeliveryID,
-		models.WebhookDeliveryStatusPending,
-		models.WebhookDeliveryStatusRetrying,
+		models.AlertDeliveryStatusPending,
+		models.AlertDeliveryStatusRetrying,
 		now,
-		models.WebhookDeliveryStatusProcessing,
+		models.AlertDeliveryStatusProcessing,
 		now,
 	).Updates(map[string]interface{}{
-		"status":           models.WebhookDeliveryStatusProcessing,
+		"status":           models.AlertDeliveryStatusProcessing,
 		"claim_token":      claimToken,
 		"claimed_at":       now,
 		"claim_expires_at": claimExpiresAt,
@@ -762,15 +793,15 @@ func (s *SystemWebhookService) claimDelivery(delivery models.WebhookDelivery, no
 	if result.RowsAffected == 0 {
 		return delivery, false, nil
 	}
-	delivery.Status = models.WebhookDeliveryStatusProcessing
+	delivery.Status = models.AlertDeliveryStatusProcessing
 	delivery.ClaimToken = claimToken
 	delivery.ClaimedAt = &now
 	delivery.ClaimExpiresAt = &claimExpiresAt
 	return delivery, true, nil
 }
 
-func (s *SystemWebhookService) processDelivery(ctx context.Context, delivery models.WebhookDelivery, now time.Time) (models.WebhookDelivery, error) {
-	var channel models.WebhookChannel
+func (s *SystemWebhookService) processDelivery(ctx context.Context, delivery models.AlertDelivery, now time.Time) (models.AlertDelivery, error) {
+	var channel models.AlertChannel
 	if err := s.db.Where(webhookChannelIDCondition, delivery.ChannelID).First(&channel).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return s.finalizeClaimedDeliveryForDeletedChannel(delivery)
@@ -794,25 +825,25 @@ func (s *SystemWebhookService) processDelivery(ctx context.Context, delivery mod
 		"claim_expires_at":      nil,
 	}
 	if dispatchErr == nil && result.Success {
-		values["status"] = models.WebhookDeliveryStatusSuccess
+		values["status"] = models.AlertDeliveryStatusSuccess
 		values["sent_at"] = now
 		values["next_retry_at"] = nil
 		values["error_message"] = ""
 	} else {
 		values["error_message"] = webhookDispatchErrorMessage(dispatchErr, result.StatusCode)
 		if attempts >= webhookMaxRetries(channel) {
-			values["status"] = models.WebhookDeliveryStatusFailed
+			values["status"] = models.AlertDeliveryStatusFailed
 			values["next_retry_at"] = nil
 		} else {
 			nextRetry := now.Add(webhookRetryDelay(channel, attempts))
-			values["status"] = models.WebhookDeliveryStatusRetrying
+			values["status"] = models.AlertDeliveryStatusRetrying
 			values["next_retry_at"] = &nextRetry
 		}
 	}
-	update := s.db.Model(&models.WebhookDelivery{}).Where(
+	update := s.db.Model(&models.AlertDelivery{}).Where(
 		"delivery_id = ? AND status = ? AND claim_token = ?",
 		delivery.DeliveryID,
-		models.WebhookDeliveryStatusProcessing,
+		models.AlertDeliveryStatusProcessing,
 		delivery.ClaimToken,
 	).Updates(values)
 	if update.Error != nil {
@@ -827,11 +858,11 @@ func (s *SystemWebhookService) processDelivery(ctx context.Context, delivery mod
 	return delivery, nil
 }
 
-func (s *SystemWebhookService) finalizeClaimedDeliveryForDeletedChannel(delivery models.WebhookDelivery) (models.WebhookDelivery, error) {
-	update := s.db.Model(&models.WebhookDelivery{}).Where(
+func (s *SystemWebhookService) finalizeClaimedDeliveryForDeletedChannel(delivery models.AlertDelivery) (models.AlertDelivery, error) {
+	update := s.db.Model(&models.AlertDelivery{}).Where(
 		"delivery_id = ? AND status = ? AND claim_token = ?",
 		delivery.DeliveryID,
-		models.WebhookDeliveryStatusProcessing,
+		models.AlertDeliveryStatusProcessing,
 		delivery.ClaimToken,
 	).Updates(webhookChannelDeletedDeliveryValues())
 	if update.Error != nil {
@@ -848,7 +879,7 @@ func (s *SystemWebhookService) finalizeClaimedDeliveryForDeletedChannel(delivery
 
 func webhookChannelDeletedDeliveryValues() map[string]interface{} {
 	return map[string]interface{}{
-		"status":           models.WebhookDeliveryStatusFailed,
+		"status":           models.AlertDeliveryStatusFailed,
 		"next_retry_at":    nil,
 		"claim_token":      "",
 		"claimed_at":       nil,
@@ -858,6 +889,9 @@ func webhookChannelDeletedDeliveryValues() map[string]interface{} {
 }
 
 func (s *SystemWebhookService) applyChannelFilters(query *gorm.DB, filters SystemWebhookChannelFilters) *gorm.DB {
+	if filters.AccountID != "" {
+		query = query.Where("account_id = ?", filters.AccountID)
+	}
 	if filters.Provider != "" && filters.Provider != "all" {
 		query = query.Where("provider = ?", filters.Provider)
 	}
@@ -871,6 +905,9 @@ func (s *SystemWebhookService) applyChannelFilters(query *gorm.DB, filters Syste
 }
 
 func (s *SystemWebhookService) applyDeliveryFilters(query *gorm.DB, filters SystemWebhookDeliveryFilters) *gorm.DB {
+	if filters.AccountID != "" {
+		query = query.Where("channel_id IN (?)", s.accountChannelIDs(filters.AccountID))
+	}
 	if filters.ChannelID != "" {
 		query = query.Where(webhookChannelIDCondition, filters.ChannelID)
 	}
@@ -897,7 +934,7 @@ func IsSupportedWebhookProvider(provider string) bool {
 	}
 }
 
-func webhookChannelMatchesEvent(channel models.WebhookChannel, event SystemWebhookEvent) bool {
+func webhookChannelMatchesEvent(channel models.AlertChannel, event SystemWebhookEvent) bool {
 	return webhookLevelAllowed(channel.MinLevel, event.Level) && webhookEventTypeAllowed(channel.EventTypes, event.Type)
 }
 
@@ -945,14 +982,14 @@ func parseWebhookDeliveryEvent(raw string) (SystemWebhookEvent, error) {
 	return event, nil
 }
 
-func webhookMaxRetries(channel models.WebhookChannel) int {
+func webhookMaxRetries(channel models.AlertChannel) int {
 	if channel.MaxRetries <= 0 {
 		return MaxWebhookDeliveryAttempts
 	}
 	return channel.MaxRetries
 }
 
-func webhookRetryDelay(channel models.WebhookChannel, attempt int) time.Duration {
+func webhookRetryDelay(channel models.AlertChannel, attempt int) time.Duration {
 	if attempt < 1 {
 		attempt = 1
 	}
@@ -1000,7 +1037,7 @@ func webhookRetryMultiplier(strategy string, attempt int) int64 {
 	}
 }
 
-func normalizeWebhookRetryPolicy(channel *models.WebhookChannel) error {
+func normalizeWebhookRetryPolicy(channel *models.AlertChannel) error {
 	if channel.MaxRetries == 0 {
 		channel.MaxRetries = MaxWebhookDeliveryAttempts
 	}
@@ -1047,18 +1084,18 @@ func normalizePage(page, pageSize int) (int, int) {
 	return page, pageSize
 }
 
-func maskWebhookChannels(items []models.WebhookChannel) {
+func maskWebhookChannels(items []models.AlertChannel) {
 	for i := range items {
 		maskWebhookChannel(&items[i])
 	}
 }
 
-func maskWebhookChannel(channel *models.WebhookChannel) {
+func maskWebhookChannel(channel *models.AlertChannel) {
 	channel.ConfigJSON = maskWebhookConfig(channel.ConfigJSON)
 	channel.LastError = webhookStoredErrorMessage(channel.LastError, 0)
 }
 
-func maskWebhookDeliveries(items []models.WebhookDelivery) {
+func maskWebhookDeliveries(items []models.AlertDelivery) {
 	for index := range items {
 		items[index].RequestSummary = sanitizeWebhookRequestSummary(items[index].RequestSummary)
 		items[index].ResponseBodyExcerpt = sanitizeWebhookDiagnosticText(items[index].ResponseBodyExcerpt)

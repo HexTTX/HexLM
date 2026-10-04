@@ -35,7 +35,7 @@ import (
 	"gorm.io/gorm"
 )
 
-const expectedMigrationCount = 93
+const expectedMigrationCount = 94
 
 func setupVersionedMigrationTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
@@ -750,20 +750,49 @@ func TestProductCardFulfillmentContractMigrationBackfillsLegacySnapshots(t *test
 	require.Equal(t, "legacy_product_backfill", frozen.SnapshotSource)
 }
 
-func TestApplyVersionedMigrationsAddsWebhookDeliveryClaimExpiryToLegacyTable(t *testing.T) {
+func TestApplyVersionedMigrationsMovesLegacyWebhookDeliveriesToAlertDeliveries(t *testing.T) {
 	db := setupVersionedMigrationTestDB(t)
 	createLegacyVersionedMigrationTables(t, db)
 
 	require.NoError(t, ApplyVersionedMigrations(db, "sqlite"))
-	require.True(t, db.Migrator().HasColumn(&models.WebhookDelivery{}, "claim_expires_at"))
-	require.True(t, db.Migrator().HasIndex(&models.WebhookDelivery{}, "idx_webhook_deliveries_claim_expires_at"))
-
-	require.NoError(t, db.Exec("INSERT INTO webhook_deliveries (delivery_id, status, claim_expires_at) VALUES (?, ?, ?)", "delivery-legacy", "processing", "2026-01-01T00:00:00Z").Error)
-	var claimExpiresAt string
-	require.NoError(t, db.Raw("SELECT claim_expires_at FROM webhook_deliveries WHERE delivery_id = ?", "delivery-legacy").Scan(&claimExpiresAt).Error)
-	require.Equal(t, "2026-01-01T00:00:00Z", claimExpiresAt)
+	// 000003 gave the legacy table its claim expiry; 000094 replaces the table with the alert one.
+	require.False(t, db.Migrator().HasTable("webhook_deliveries"))
+	require.True(t, db.Migrator().HasColumn(&models.AlertDelivery{}, "claim_expires_at"))
+	require.True(t, db.Migrator().HasIndex(&models.AlertDelivery{}, "idx_alert_deliveries_claim_expires_at"))
+	require.True(t, db.Migrator().HasIndex(&models.AlertChannel{}, "idx_alert_channels_account_id"))
 
 	require.NoError(t, ApplyVersionedMigrations(db, "sqlite"))
+}
+
+func TestAlertChannelsMigrationCarriesChannelsToTheirMakers(t *testing.T) {
+	db := setupVersionedMigrationTestDB(t)
+	require.NoError(t, db.AutoMigrate(&SchemaMigration{}))
+	require.NoError(t, db.Exec(`CREATE TABLE webhook_channels (channel_id TEXT PRIMARY KEY, created_at DATETIME, updated_at DATETIME,
+		deleted_at DATETIME, name TEXT, provider TEXT, enabled NUMERIC, status TEXT, min_level TEXT, event_types TEXT, config_json TEXT,
+		description TEXT, sort_order INTEGER, max_retries INTEGER, retry_strategy TEXT, retry_interval_seconds INTEGER,
+		max_retry_delay_seconds INTEGER, created_by TEXT, updated_by TEXT, last_test_at DATETIME, last_error TEXT)`).Error)
+	require.NoError(t, db.Exec(`CREATE TABLE webhook_deliveries (delivery_id TEXT PRIMARY KEY, created_at DATETIME, updated_at DATETIME,
+		deleted_at DATETIME, channel_id TEXT, event_type TEXT, level TEXT, status TEXT, payload_json TEXT, attempts INTEGER,
+		next_retry_at DATETIME, sent_at DATETIME, claim_token TEXT, claimed_at DATETIME, claim_expires_at DATETIME, request_summary TEXT,
+		response_status INTEGER, response_body_excerpt TEXT, error_message TEXT)`).Error)
+	require.NoError(t, db.Exec("INSERT INTO webhook_channels (channel_id, name, provider, enabled, status, created_by) VALUES ('chan-1', 'Ops', 'bark', 1, 'active', 'owner-1')").Error)
+	require.NoError(t, db.Exec("INSERT INTO webhook_deliveries (delivery_id, channel_id, event_type, level, status) VALUES ('del-1', 'chan-1', 'order.unpaid', 'warning', 'success')").Error)
+
+	migrations, err := LoadVersionedMigrations("sqlite")
+	require.NoError(t, err)
+	migration := migrations[len(migrations)-1]
+	require.EqualValues(t, alertChannelsMigrationVersion, migration.Version)
+	require.NoError(t, applySQLiteVersionedMigrationForTest(db, migration))
+
+	var channel models.AlertChannel
+	require.NoError(t, db.Where("channel_id = ?", "chan-1").First(&channel).Error)
+	require.Equal(t, "owner-1", channel.AccountID)
+	require.Equal(t, "Ops", channel.Name)
+	var delivery models.AlertDelivery
+	require.NoError(t, db.Where("delivery_id = ?", "del-1").First(&delivery).Error)
+	require.Equal(t, "chan-1", delivery.ChannelID)
+	require.False(t, db.Migrator().HasTable("webhook_channels"))
+	require.False(t, db.Migrator().HasTable("webhook_deliveries"))
 }
 
 func TestApplyVersionedMigrationsIsIdempotent(t *testing.T) {
@@ -1125,7 +1154,7 @@ func TestAppFileCleanupTaskMigrationSkipsAutoMigratedIndexes(t *testing.T) {
 func TestVersionedMigrationsSkipColumnsAlreadyCreatedByCurrentModels(t *testing.T) {
 	db := setupVersionedMigrationTestDB(t)
 	require.NoError(t, db.AutoMigrate(
-		&models.WebhookDelivery{},
+		&models.AlertDelivery{},
 		&models.App{},
 	))
 
@@ -1370,18 +1399,20 @@ func TestCloudConfigKeyIntegrityMigrationIsDefinedForAllDrivers(t *testing.T) {
 	}
 }
 
-func TestQueueClaimIndexesDoNotRecordVersionWhenRequiredTablesAreMissing(t *testing.T) {
-	db := setupVersionedMigrationTestDB(t)
-	require.NoError(t, db.AutoMigrate(&SchemaMigration{}))
-
+func TestQueueClaimIndexesRunOnlyWhereTheirTablesRemain(t *testing.T) {
 	migrations, err := LoadVersionedMigrations("sqlite")
 	require.NoError(t, err)
 	migration := migrations[15]
 	require.EqualValues(t, 16, migration.Version)
 
-	require.Error(t, applySQLiteVersionedMigrationForTest(db, migration))
-	assertMigrationVersionMissing(t, db, migration.Version)
+	// Both tables are retired: a new install has neither, and there is nothing to index.
+	bare := setupVersionedMigrationTestDB(t)
+	require.NoError(t, bare.AutoMigrate(&SchemaMigration{}))
+	require.NoError(t, applySQLiteVersionedMigrationForTest(bare, migration))
+	assertMigrationVersionRecorded(t, bare, migration.Version)
 
+	db := setupVersionedMigrationTestDB(t)
+	require.NoError(t, db.AutoMigrate(&SchemaMigration{}))
 	require.NoError(t, db.Exec(`CREATE TABLE webhook_deliveries (
 		delivery_id TEXT PRIMARY KEY,
 		status TEXT NOT NULL,

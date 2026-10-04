@@ -32,8 +32,8 @@ import (
 )
 
 type SystemWebhookChannelListResponse struct {
-	Total int64                   `json:"total"`
-	Items []models.WebhookChannel `json:"items"`
+	Total int64                 `json:"total"`
+	Items []models.AlertChannel `json:"items"`
 }
 
 type SystemWebhookDeliveryListResponse struct {
@@ -60,7 +60,7 @@ type SystemWebhookDeliveryListItemDTO struct {
 
 const (
 	systemWebhookInvalidRequestMessage = "参数错误"
-	systemWebhookNotFoundMessage       = "网络钩子不存在"
+	systemWebhookNotFoundMessage       = "告警渠道不存在"
 )
 
 type systemWebhookChannelRequest struct {
@@ -92,25 +92,29 @@ func GetSystemWebhookChannels(c *gin.Context) {
 	}
 
 	result, err := serviceProvider().SystemWebhook().ListChannels(services.SystemWebhookChannelFilters{
-		Provider: c.Query("provider"),
-		Status:   c.Query("status"),
-		Enabled:  enabled,
+		AccountID: currentAccountID(c),
+		Provider:  c.Query("provider"),
+		Status:    c.Query("status"),
+		Enabled:   enabled,
 	}, page, pageSize)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "获取网络钩子列表失败"})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "获取告警渠道列表失败"})
 		return
 	}
 	c.JSON(http.StatusOK, SystemWebhookChannelListResponse{Total: result.Total, Items: result.Items})
 }
 
 func GetSystemWebhookChannel(c *gin.Context) {
+	if !ownAlertChannel(c, c.Param("id")) {
+		return
+	}
 	channel, err := serviceProvider().SystemWebhook().GetChannel(c.Param("id"))
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			c.JSON(http.StatusNotFound, gin.H{"error": systemWebhookNotFoundMessage})
 			return
 		}
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "读取网络钩子失败"})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "读取告警渠道失败"})
 		return
 	}
 	c.JSON(http.StatusOK, *channel)
@@ -131,25 +135,29 @@ func CreateSystemWebhookChannel(c *gin.Context) {
 	}
 	userID, _ := getUserID(c)
 	channel := newSystemWebhookChannel(req, userID, configJSON, eventTypesJSON)
+	channel.AccountID = userID
 	if err := serviceProvider().SystemWebhook().CreateChannel(&channel); err != nil {
 		writeSystemWebhookCreateError(c, err)
 		return
 	}
 	masked, err := serviceProvider().SystemWebhook().GetChannel(channel.ChannelID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "读取网络钩子失败"})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "读取告警渠道失败"})
 		return
 	}
 	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
-		Module:   "webhook",
+		Module:   "alert",
 		Action:   "create",
 		TargetID: channel.ChannelID,
-		Detail:   "创建网络钩子: " + channel.Name,
+		Detail:   "创建告警渠道: " + channel.Name,
 	})
 	c.JSON(http.StatusOK, *masked)
 }
 
 func UpdateSystemWebhookChannel(c *gin.Context) {
+	if !ownAlertChannel(c, c.Param("id")) {
+		return
+	}
 	req, ok := bindSystemWebhookChannelRequest(c, false)
 	if !ok {
 		return
@@ -173,10 +181,10 @@ func UpdateSystemWebhookChannel(c *gin.Context) {
 		return
 	}
 	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
-		Module:   "webhook",
+		Module:   "alert",
 		Action:   "update",
 		TargetID: channel.ChannelID,
-		Detail:   "更新网络钩子: " + channel.Name,
+		Detail:   "更新告警渠道: " + channel.Name,
 	})
 	c.JSON(http.StatusOK, *channel)
 }
@@ -202,8 +210,8 @@ func bindSystemWebhookChannelRequest(c *gin.Context, requireProvider bool) (syst
 	return req, true
 }
 
-func newSystemWebhookChannel(req systemWebhookChannelRequest, userID, configJSON, eventTypesJSON string) models.WebhookChannel {
-	channel := models.WebhookChannel{
+func newSystemWebhookChannel(req systemWebhookChannelRequest, userID, configJSON, eventTypesJSON string) models.AlertChannel {
+	channel := models.AlertChannel{
 		Name: req.Name, Provider: req.Provider, Enabled: req.Enabled == nil || *req.Enabled,
 		Status: req.Status, MinLevel: req.MinLevel, EventTypes: eventTypesJSON,
 		ConfigJSON: configJSON, Description: req.Description, CreatedBy: userID, UpdatedBy: userID,
@@ -254,12 +262,12 @@ func validateSystemWebhookUpdateConfig(c *gin.Context, req systemWebhookChannelR
 }
 
 func writeSystemWebhookCreateError(c *gin.Context, err error) {
-	status, message := systemWebhookServiceError(err, "创建网络钩子失败")
+	status, message := systemWebhookServiceError(err, "创建告警渠道失败")
 	c.JSON(status, gin.H{"error": message})
 }
 
 func writeSystemWebhookUpdateError(c *gin.Context, err error) {
-	status, message := systemWebhookServiceError(err, "更新网络钩子失败")
+	status, message := systemWebhookServiceError(err, "更新告警渠道失败")
 	c.JSON(status, gin.H{"error": message})
 }
 
@@ -268,7 +276,7 @@ func systemWebhookServiceError(err error, fallback string) (int, string) {
 	case errors.Is(err, gorm.ErrRecordNotFound):
 		return http.StatusNotFound, systemWebhookNotFoundMessage
 	case errors.Is(err, services.ErrInvalidWebhookProvider):
-		return http.StatusBadRequest, "不支持的网络钩子类型"
+		return http.StatusBadRequest, "不支持的告警渠道类型"
 	case errors.Is(err, services.ErrInvalidWebhookRetryPolicy):
 		return http.StatusBadRequest, "重试策略参数错误"
 	default:
@@ -290,6 +298,9 @@ func SortSystemWebhookChannels(c *gin.Context) {
 
 	orders := make([]services.WebhookChannelSortOrder, 0, len(req.Orders))
 	for _, order := range req.Orders {
+		if !ownAlertChannel(c, order.ID) {
+			return
+		}
 		orders = append(orders, services.WebhookChannelSortOrder{ID: order.ID, SortOrder: order.SortOrder})
 	}
 	if err := serviceProvider().SystemWebhook().SortChannels(orders); err != nil {
@@ -305,9 +316,9 @@ func SortSystemWebhookChannels(c *gin.Context) {
 		return
 	}
 	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
-		Module: "webhook",
+		Module: "alert",
 		Action: "sort",
-		Detail: "更新网络钩子排序",
+		Detail: "更新告警渠道排序",
 	})
 
 	c.JSON(http.StatusOK, gin.H{"message": "排序更新成功"})
@@ -315,21 +326,24 @@ func SortSystemWebhookChannels(c *gin.Context) {
 
 func DeleteSystemWebhookChannel(c *gin.Context) {
 	channelID := c.Param("id")
+	if !ownAlertChannel(c, channelID) {
+		return
+	}
 	channel, _ := serviceProvider().SystemWebhook().GetChannel(channelID)
 	if err := serviceProvider().SystemWebhook().DeleteChannel(channelID); err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			c.JSON(http.StatusNotFound, gin.H{"error": systemWebhookNotFoundMessage})
 			return
 		}
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "删除网络钩子失败"})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "删除告警渠道失败"})
 		return
 	}
-	detail := "删除网络钩子"
+	detail := "删除告警渠道"
 	if channel != nil && channel.Name != "" {
 		detail += ": " + channel.Name
 	}
 	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
-		Module:   "webhook",
+		Module:   "alert",
 		Action:   "delete",
 		TargetID: channelID,
 		Detail:   detail,
@@ -339,10 +353,13 @@ func DeleteSystemWebhookChannel(c *gin.Context) {
 
 func TestSystemWebhookChannel(c *gin.Context) {
 	channelID := c.Param("id")
+	if !ownAlertChannel(c, channelID) {
+		return
+	}
 	result, err := serviceProvider().SystemWebhook().TestChannel(channelID, time.Now())
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			c.JSON(http.StatusNotFound, gin.H{"error": "网络钩子不存在"})
+			c.JSON(http.StatusNotFound, gin.H{"error": "告警渠道不存在"})
 			return
 		}
 		if errors.Is(err, services.ErrSQLiteWriteAdmissionBusy) {
@@ -350,10 +367,10 @@ func TestSystemWebhookChannel(c *gin.Context) {
 			return
 		}
 		recordAdminOperation(c, adminOperationAuditInput{
-			Module:   "webhook",
+			Module:   "alert",
 			Action:   "test",
 			TargetID: channelID,
-			Detail:   "测试网络钩子失败: " + channelID,
+			Detail:   "测试告警渠道失败: " + channelID,
 			Success:  false,
 			Error:    err.Error(),
 		})
@@ -367,10 +384,10 @@ func TestSystemWebhookChannel(c *gin.Context) {
 		return
 	}
 	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
-		Module:   "webhook",
+		Module:   "alert",
 		Action:   "test",
 		TargetID: channelID,
-		Detail:   "测试网络钩子: " + channelID,
+		Detail:   "测试告警渠道: " + channelID,
 	})
 	c.JSON(http.StatusOK, gin.H{
 		"success":       result.Success,
@@ -384,19 +401,20 @@ func GetSystemWebhookDeliveries(c *gin.Context) {
 	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
 	pageSize, _ := strconv.Atoi(c.DefaultQuery("page_size", "20"))
 	result, err := serviceProvider().SystemWebhook().ListDeliveries(services.SystemWebhookDeliveryFilters{
+		AccountID: currentAccountID(c),
 		ChannelID: c.Query("channel_id"),
 		Status:    c.Query("status"),
 		EventType: c.Query("event_type"),
 		Level:     c.Query("level"),
 	}, page, pageSize)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "获取网络钩子投递日志失败"})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "获取告警投递日志失败"})
 		return
 	}
 	c.JSON(http.StatusOK, SystemWebhookDeliveryListResponse{Total: result.Total, Items: mapSystemWebhookDeliveryListItems(result.Items)})
 }
 
-func mapSystemWebhookDeliveryListItems(items []models.WebhookDelivery) []SystemWebhookDeliveryListItemDTO {
+func mapSystemWebhookDeliveryListItems(items []models.AlertDelivery) []SystemWebhookDeliveryListItemDTO {
 	mapped := make([]SystemWebhookDeliveryListItemDTO, 0, len(items))
 	for _, item := range items {
 		mapped = append(mapped, SystemWebhookDeliveryListItemDTO{
@@ -421,26 +439,35 @@ func mapSystemWebhookDeliveryListItems(items []models.WebhookDelivery) []SystemW
 
 func ReplaySystemWebhookDelivery(c *gin.Context) {
 	deliveryID := c.Param("id")
+	owns, err := serviceProvider().SystemWebhook().OwnsDelivery(currentAccountID(c), deliveryID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "重放告警投递失败"})
+		return
+	}
+	if !owns {
+		c.JSON(http.StatusNotFound, gin.H{"error": "告警投递记录不存在"})
+		return
+	}
 	replayed, err := serviceProvider().SystemWebhook().ReplayDelivery(deliveryID)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			c.JSON(http.StatusNotFound, gin.H{"error": "网络钩子投递记录不存在"})
+			c.JSON(http.StatusNotFound, gin.H{"error": "告警投递记录不存在"})
 			return
 		}
 		if errors.Is(err, services.ErrWebhookDeliveryNotReplayable) {
 			c.JSON(http.StatusConflict, gin.H{"error": "仅失败的投递记录可以重放"})
 			return
 		}
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "重放网络钩子投递失败"})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "重放告警投递失败"})
 		return
 	}
 
-	replayedDTO := mapSystemWebhookDeliveryListItems([]models.WebhookDelivery{*replayed})[0]
+	replayedDTO := mapSystemWebhookDeliveryListItems([]models.AlertDelivery{*replayed})[0]
 	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
-		Module:   "webhook",
+		Module:   "alert",
 		Action:   "replay_delivery",
 		TargetID: deliveryID,
-		Detail:   "重放网络钩子投递: " + deliveryID,
+		Detail:   "重放告警投递: " + deliveryID,
 	})
 	c.JSON(http.StatusOK, replayedDTO)
 }
@@ -452,23 +479,47 @@ func DeleteSystemWebhookDeliveries(c *gin.Context) {
 		return
 	}
 
+	if !ownAlertChannel(c, channelID) {
+		return
+	}
 	deleted, err := serviceProvider().SystemWebhook().DeleteDeliveries(services.SystemWebhookDeliveryFilters{
+		AccountID: currentAccountID(c),
 		ChannelID: channelID,
 		Status:    c.Query("status"),
 		EventType: c.Query("event_type"),
 		Level:     c.Query("level"),
 	})
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "删除网络钩子投递日志失败"})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "删除告警投递日志失败"})
 		return
 	}
 	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
-		Module:   "webhook",
+		Module:   "alert",
 		Action:   "delete_deliveries",
 		TargetID: channelID,
-		Detail:   fmt.Sprintf("删除网络钩子投递日志: %d 条", deleted),
+		Detail:   fmt.Sprintf("删除告警投递日志: %d 条", deleted),
 	})
 	c.JSON(http.StatusOK, gin.H{"message": "删除成功", "deleted": deleted})
+}
+
+// currentAccountID is the signed-in operator account, or empty when the context carries none.
+func currentAccountID(c *gin.Context) string {
+	accountID, _ := getUserID(c)
+	return accountID
+}
+
+// ownAlertChannel answers 404 and returns false unless the channel belongs to the signed-in account.
+func ownAlertChannel(c *gin.Context, channelID string) bool {
+	owns, err := serviceProvider().SystemWebhook().OwnsChannel(currentAccountID(c), channelID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "读取告警渠道失败"})
+		return false
+	}
+	if !owns {
+		c.JSON(http.StatusNotFound, gin.H{"error": systemWebhookNotFoundMessage})
+		return false
+	}
+	return true
 }
 
 func encodeSystemWebhookConfigJSON(c *gin.Context, config map[string]interface{}) (string, bool) {

@@ -39,7 +39,7 @@
 | 代理 | `/api/v1/agents/*` | 管理员 owner 作用域管理代理（型号、上级、费率阶梯与批发条款）；`PUT /api/v1/agents/program`（分销方案）要 `pricing:update`；批发单 `/api/v1/agents/wholesale*` 读走 `ledger:read`、开单走 `pricing:update`，可批发的游商与价目读走 `pricing:view`，登记收款沿用交易订单的 `order:mark-paid`；佣金 `/api/v1/agents/commissions*` 读走 `ledger:read`，标已打款（`POST /api/v1/agents/commissions/payouts`）走 `payout:mark`，带上队列里看到的笔数与金额、对不上回 409，每次落操作日志；游商门户 `/api/v1/agent/wholesale/*` 只给游商看自己的批发单、取自己已履约单的卡号（每次记取卡记录）与授权线上的批发价目；游商档位 `/api/v1/agents/grades*` 读走代理的查看权限，只列会长名下的游商；游商门户 `/api/v1/agent/commissions*` 、`/api/v1/agent/ledger/sales` 与 `/api/v1/agent/grade` 只给游商看自己的佣金、打款记录、记给自己的单的收支与自己的档位（下级只给合计），下级卖出的单不带订单号与商品；上级只能是同一会长名下的别的游商，链不超过三级；委托权限 `granted_cfg` 只接受 `UserPwdReset`、`DogSwap`、`OAuthUnbind`；代理门户只能操作自身和授权应用。旧的余额供货单与提卡记录接口已随商城改版删除，批发进卡上线时再补回来 |
 | 系统安全 | `/api/v1/system/security*`、`/api/v1/system/configs/*` | 管理员认证、限流，安全配置和密钥动作需要操作日志 |
 | 后台账户管理 | `/api/v1/system/accounts/*` | 管理员认证；角色、状态、密码、会话和验证邮件等敏感操作写入 `OperationLog`，禁止绕过最后管理员保护 |
-| 系统网络钩子 | `/api/v1/system/webhooks/*`、`/api/v1/system/webhook-deliveries/*` | 管理员认证、限流；敏感渠道配置脱敏，测试、重放和删除操作写入 `OperationLog` |
+| 告警渠道 | `/api/v1/me/alert-channels/*`、`/api/v1/me/alert-deliveries/*` | 管理员认证、限流；只读写本人建的渠道；敏感渠道配置脱敏，测试、重放和删除操作写入 `OperationLog` |
 
 ## MCP 工具
 

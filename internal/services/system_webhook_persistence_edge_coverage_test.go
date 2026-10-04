@@ -27,7 +27,7 @@ import (
 
 func TestSystemWebhookServiceTestChannelReturnsPersistenceFailure(t *testing.T) {
 	db := setupSystemWebhookServiceTestDB(t)
-	channel := models.WebhookChannel{
+	channel := models.AlertChannel{
 		ChannelID: "webhook-persistence-failure",
 		Provider:  models.WebhookProviderGeneric,
 		Enabled:   true,
@@ -36,16 +36,16 @@ func TestSystemWebhookServiceTestChannelReturnsPersistenceFailure(t *testing.T) 
 	require.NoError(t, db.Create(&channel).Error)
 
 	service := NewSystemWebhookService(db)
-	service.SetDispatcher(webhookDispatchFunc(func(models.WebhookChannel, SystemWebhookEvent) (SystemWebhookDispatchResult, error) {
+	service.SetDispatcher(webhookDispatchFunc(func(models.AlertChannel, SystemWebhookEvent) (SystemWebhookDispatchResult, error) {
 		return SystemWebhookDispatchResult{Success: true, StatusCode: 200}, nil
 	}))
-	require.NoError(t, db.Migrator().DropTable(&models.WebhookDelivery{}))
+	require.NoError(t, db.Migrator().DropTable(&models.AlertDelivery{}))
 
 	_, err := service.TestChannel(channel.ChannelID, time.Date(2026, 8, 24, 12, 0, 0, 0, time.UTC))
 	require.Error(t, err)
-	require.Contains(t, err.Error(), "webhook_deliveries")
+	require.Contains(t, err.Error(), "alert_deliveries")
 
-	var stored models.WebhookChannel
+	var stored models.AlertChannel
 	require.NoError(t, db.Where("channel_id = ?", channel.ChannelID).First(&stored).Error)
 	require.Nil(t, stored.LastTestAt)
 	require.Empty(t, stored.LastError)

@@ -34,7 +34,7 @@ func TestSystemWebhookAlertOutboxEnqueuesAlertEvent(t *testing.T) {
 	service := services.NewSystemWebhookService(db)
 	outbox := systemWebhookAlertOutbox{service: service}
 
-	require.NoError(t, db.Create(&models.WebhookChannel{
+	require.NoError(t, db.Create(&models.AlertChannel{
 		ChannelID:  "alert-channel",
 		Name:       "Alerts",
 		Provider:   models.WebhookProviderGeneric,
@@ -56,7 +56,7 @@ func TestSystemWebhookAlertOutboxEnqueuesAlertEvent(t *testing.T) {
 	})
 
 	require.NoError(t, err)
-	var delivery models.WebhookDelivery
+	var delivery models.AlertDelivery
 	require.NoError(t, db.Where("channel_id = ?", "alert-channel").First(&delivery).Error)
 	require.Equal(t, "system.alert", delivery.EventType)
 	require.Equal(t, models.WebhookLevelCritical, delivery.Level)
@@ -68,6 +68,6 @@ func setupBootstrapWebhookDB(t *testing.T) *gorm.DB {
 	t.Helper()
 	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&models.WebhookChannel{}, &models.WebhookDelivery{}))
+	require.NoError(t, db.AutoMigrate(&models.AlertChannel{}, &models.AlertDelivery{}))
 	return db
 }

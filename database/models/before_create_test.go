@@ -39,8 +39,8 @@ func TestBeforeCreateHooksInitializeIdentifiers(t *testing.T) {
 			return v.SessionID, err
 		}, ""},
 
-		"WebhookChannel":  {func() (string, error) { v := WebhookChannel{}; err := v.BeforeCreate(nil); return v.ChannelID, err }, ""},
-		"WebhookDelivery": {func() (string, error) { v := WebhookDelivery{}; err := v.BeforeCreate(nil); return v.DeliveryID, err }, ""},
+		"AlertChannel":  {func() (string, error) { v := AlertChannel{}; err := v.BeforeCreate(nil); return v.ChannelID, err }, ""},
+		"AlertDelivery": {func() (string, error) { v := AlertDelivery{}; err := v.BeforeCreate(nil); return v.DeliveryID, err }, ""},
 	}
 
 	for name, tc := range tests {
@@ -62,8 +62,8 @@ func TestBeforeCreateHooksPreserveExistingValuesAndApplyDefaults(t *testing.T) {
 		t.Fatalf("App.BeforeCreate() changed existing values: %#v, %v", app, err)
 	}
 
-	webhook := WebhookChannel{ChannelID: "channel-existing", Status: WebhookChannelStatusActive, MinLevel: WebhookLevelCritical, MaxRetries: 8, RetryStrategy: "linear", RetryIntervalSeconds: 12}
+	webhook := AlertChannel{ChannelID: "channel-existing", Status: WebhookChannelStatusActive, MinLevel: WebhookLevelCritical, MaxRetries: 8, RetryStrategy: "linear", RetryIntervalSeconds: 12}
 	if err := webhook.BeforeCreate(nil); err != nil || webhook.ChannelID != "channel-existing" || webhook.MaxRetries != 8 || webhook.RetryIntervalSeconds != 12 {
-		t.Fatalf("WebhookChannel.BeforeCreate() changed existing values: %#v, %v", webhook, err)
+		t.Fatalf("AlertChannel.BeforeCreate() changed existing values: %#v, %v", webhook, err)
 	}
 }

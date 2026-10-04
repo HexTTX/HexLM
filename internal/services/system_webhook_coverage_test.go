@@ -29,13 +29,13 @@ import (
 )
 
 func TestWebhookChannelPolicyHelpersCoverValidationAndRetryStrategies(t *testing.T) {
-	valid := models.WebhookChannel{}
+	valid := models.AlertChannel{}
 	require.NoError(t, normalizeWebhookRetryPolicy(&valid))
 	require.Equal(t, MaxWebhookDeliveryAttempts, valid.MaxRetries)
 	require.Equal(t, webhookRetryStrategyQuadratic, valid.RetryStrategy)
 	require.Equal(t, 60, valid.RetryIntervalSeconds)
 
-	invalidPolicies := []models.WebhookChannel{
+	invalidPolicies := []models.AlertChannel{
 		{MaxRetries: -1},
 		{MaxRetries: maxWebhookDeliveryAttempts + 1},
 		{RetryStrategy: "unknown"},
@@ -52,14 +52,14 @@ func TestWebhookChannelPolicyHelpersCoverValidationAndRetryStrategies(t *testing
 	require.Equal(t, int64(8), webhookRetryMultiplier(webhookRetryStrategyExponential, 4))
 	require.Equal(t, int64(9), webhookRetryMultiplier(webhookRetryStrategyQuadratic, 3))
 	require.Equal(t, int64(1<<62), webhookRetryMultiplier(webhookRetryStrategyExponential, 63))
-	require.Equal(t, 2*time.Second, webhookRetryDelay(models.WebhookChannel{RetryIntervalSeconds: 2, RetryStrategy: webhookRetryStrategyFixed}, 0))
-	require.Equal(t, 5*time.Second, webhookRetryDelay(models.WebhookChannel{RetryIntervalSeconds: 2, RetryStrategy: webhookRetryStrategyQuadratic, MaxRetryDelaySeconds: 5}, 3))
-	require.Equal(t, MaxWebhookDeliveryAttempts, webhookMaxRetries(models.WebhookChannel{}))
-	require.Equal(t, 4, webhookMaxRetries(models.WebhookChannel{MaxRetries: 4}))
+	require.Equal(t, 2*time.Second, webhookRetryDelay(models.AlertChannel{RetryIntervalSeconds: 2, RetryStrategy: webhookRetryStrategyFixed}, 0))
+	require.Equal(t, 5*time.Second, webhookRetryDelay(models.AlertChannel{RetryIntervalSeconds: 2, RetryStrategy: webhookRetryStrategyQuadratic, MaxRetryDelaySeconds: 5}, 3))
+	require.Equal(t, MaxWebhookDeliveryAttempts, webhookMaxRetries(models.AlertChannel{}))
+	require.Equal(t, 4, webhookMaxRetries(models.AlertChannel{MaxRetries: 4}))
 }
 
 func TestWebhookEventFiltersAndDispatchRespectContext(t *testing.T) {
-	channel := models.WebhookChannel{MinLevel: models.WebhookLevelWarning, EventTypes: `["order.created", "*"]`}
+	channel := models.AlertChannel{MinLevel: models.WebhookLevelWarning, EventTypes: `["order.created", "*"]`}
 	require.True(t, webhookChannelMatchesEvent(channel, SystemWebhookEvent{Type: "user.login", Level: models.WebhookLevelCritical}))
 	require.False(t, webhookChannelMatchesEvent(channel, SystemWebhookEvent{Type: "user.login", Level: models.WebhookLevelInfo}))
 	require.True(t, webhookEventTypeAllowed("", "any"))
@@ -72,7 +72,7 @@ func TestWebhookEventFiltersAndDispatchRespectContext(t *testing.T) {
 	require.Equal(t, models.WebhookLevelCritical, SystemWebhookEvent{Level: models.WebhookLevelCritical}.Level)
 
 	dispatched := false
-	dispatcher := webhookDispatchFunc(func(models.WebhookChannel, SystemWebhookEvent) (SystemWebhookDispatchResult, error) {
+	dispatcher := webhookDispatchFunc(func(models.AlertChannel, SystemWebhookEvent) (SystemWebhookDispatchResult, error) {
 		dispatched = true
 		return SystemWebhookDispatchResult{Success: true}, nil
 	})

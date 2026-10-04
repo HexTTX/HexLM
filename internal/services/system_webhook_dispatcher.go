@@ -85,14 +85,14 @@ func NewSystemWebhookDispatcher(client *http.Client) *SystemWebhookDispatcher {
 	return &SystemWebhookDispatcher{client: client}
 }
 
-func (d *SystemWebhookDispatcher) Dispatch(channel models.WebhookChannel, event SystemWebhookEvent) (SystemWebhookDispatchResult, error) {
+func (d *SystemWebhookDispatcher) Dispatch(channel models.AlertChannel, event SystemWebhookEvent) (SystemWebhookDispatchResult, error) {
 	return d.DispatchContext(context.Background(), channel, event)
 }
 
 // DispatchContext sends a webhook request using the caller's cancellation and
 // deadline. Dispatch remains as a background-context compatibility wrapper for
 // callers that do not have a request lifecycle to propagate.
-func (d *SystemWebhookDispatcher) DispatchContext(ctx context.Context, channel models.WebhookChannel, event SystemWebhookEvent) (SystemWebhookDispatchResult, error) {
+func (d *SystemWebhookDispatcher) DispatchContext(ctx context.Context, channel models.AlertChannel, event SystemWebhookEvent) (SystemWebhookDispatchResult, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}

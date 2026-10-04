@@ -892,7 +892,7 @@ const moduleOptions = [
   { value: 'payment_channel', label: '收款渠道' },
   { value: 'pricing', label: '商品定价' },
   { value: 'product', label: '商品管理' },
-  { value: 'promotion', label: '促销管理' },
+  { value: 'promotion', label: '优惠活动' },
   { value: 'security_center', label: '安全中心' },
   { value: 'session', label: '会话管理' },
   { value: 'store_notice', label: '商城公告' },
@@ -900,6 +900,7 @@ const moduleOptions = [
   { value: 'system_changelog', label: '更新日志' },
   { value: 'system_config', label: '系统配置' },
   { value: 'webhook', label: '网络钩子' },
+  { value: 'alert', label: '告警渠道' },
 ];
 const actionGroupOptions = [
   { value: 'all', label: '全部操作' },
@@ -1046,6 +1047,7 @@ const getModuleLabel = (module: string) => {
     system_changelog: '更新日志',
     system_config: '系统配置',
     webhook: '网络钩子',
+    alert: '告警渠道',
     user: '用户管理',
     license: '授权管理',
     market: '商城管理',
@@ -1110,6 +1112,7 @@ const getModuleStyle = (module: string) => {
     system_changelog: 'border-amber-500/50 text-amber-500',
     system_config: 'border-amber-500/50 text-amber-500',
     webhook: 'border-orange-500/50 text-orange-500',
+    alert: 'border-primary/50 text-primary',
     user: 'border-blue-500/50 text-blue-500',
     license: 'border-green-500/50 text-green-500',
     market: 'border-purple-500/50 text-purple-500',

@@ -126,11 +126,11 @@ func TestSQLiteWriteAdmissionDefersWebhookTestUntilPersistence(t *testing.T) {
 
 	router := gin.New()
 	router.Use(SQLiteWriteAdmissionMiddleware())
-	router.POST("/api/v1/system/webhooks/:id/test", func(c *gin.Context) { c.Status(http.StatusNoContent) })
+	router.POST("/api/v1/me/alert-channels/:id/test", func(c *gin.Context) { c.Status(http.StatusNoContent) })
 	router.POST("/ordinary-write", func(c *gin.Context) { c.Status(http.StatusNoContent) })
 
 	webhookRecorder := httptest.NewRecorder()
-	router.ServeHTTP(webhookRecorder, httptest.NewRequest(http.MethodPost, "/api/v1/system/webhooks/channel-1/test", nil))
+	router.ServeHTTP(webhookRecorder, httptest.NewRequest(http.MethodPost, "/api/v1/me/alert-channels/channel-1/test", nil))
 	require.Equal(t, http.StatusNoContent, webhookRecorder.Code)
 
 	writeRecorder := httptest.NewRecorder()

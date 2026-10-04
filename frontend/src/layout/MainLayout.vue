@@ -22,6 +22,7 @@ import {
   PanelLeftClose,
   LogOut,
   User as UserIcon,
+  BellRing,
   ChevronRight,
   ChevronDown,
   Package,
@@ -336,7 +337,7 @@ const breadcrumbChain = computed(() => {
         <div class="app-shell-divider h-14 border-t overflow-hidden flex-shrink-0 flex items-center px-2">
           <DropdownMenu>
             <DropdownMenuTrigger as-child>
-               <div :class="cn('w-full flex items-center transition-[color,background-color,opacity] cursor-pointer hover:opacity-80 rounded-md p-1 hover:bg-secondary/50', isCollapsed ? 'justify-center' : '')">
+               <div data-testid="admin-profile-menu-trigger" :class="cn('w-full flex items-center transition-[color,background-color,opacity] cursor-pointer hover:opacity-80 rounded-md p-1 hover:bg-secondary/50', isCollapsed ? 'justify-center' : '')">
                 <IdenticonAvatar
                   :seed="userStore.user?.id || userStore.user?.username || 'admin'"
                   kind="admin"
@@ -351,6 +352,7 @@ const breadcrumbChain = computed(() => {
             </DropdownMenuTrigger>
             <DropdownMenuContent data-testid="admin-profile-menu" align="end" class="w-40">
               <DropdownMenuItem @click="router.push('/profile')"><UserIcon class="mr-2 h-4 w-4" />个人资料</DropdownMenuItem>
+              <DropdownMenuItem data-testid="admin-alert-channels" @click="router.push('/me/alerts')"><BellRing class="mr-2 h-4 w-4" />告警渠道</DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuItem @click="handleLogout" class="text-destructive"><LogOut class="mr-2 h-4 w-4" />退出登录</DropdownMenuItem>
             </DropdownMenuContent>

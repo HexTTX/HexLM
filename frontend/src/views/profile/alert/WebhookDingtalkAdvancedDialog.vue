@@ -1,6 +1,6 @@
 /******************************************************************************
- *  File: frontend/src/views/system/WebhookSlackAdvancedDialog.vue
- *  Description: Vue component WebhookSlackAdvancedDialog for WebhookSlackAdvancedDialog, with script setup and template
+ *  File: frontend/src/views/profile/alert/WebhookDingtalkAdvancedDialog.vue
+ *  Description: Vue component WebhookDingtalkAdvancedDialog for WebhookDingtalkAdvancedDialog, with script setup and template
  *  
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
@@ -38,41 +38,23 @@ const emit = defineEmits<{
 
 const config = toRef(props, "config");
 
-const slackAdvancedConfigFields: {
+const dingtalkAdvancedConfigFields: {
     key: string;
     label: string;
-    kind: "text" | "url";
+    kind: "text" | "password";
     placeholder?: string;
 }[] = [
     {
-        key: "channel",
-        label: "频道",
-        kind: "text",
-        placeholder: "例如 #alerts",
+        key: "secret",
+        label: "加签密钥 Secret",
+        kind: "password",
+        placeholder: "SEC...",
     },
     {
-        key: "username",
-        label: "用户名",
+        key: "keyword",
+        label: "关键词",
         kind: "text",
-        placeholder: "覆盖机器人名称",
-    },
-    {
-        key: "iconEmoji",
-        label: "图标 Emoji",
-        kind: "text",
-        placeholder: "例如 :rotating_light:",
-    },
-    {
-        key: "iconUrl",
-        label: "图标 URL",
-        kind: "url",
-        placeholder: "例如 https://example.com/icon.png",
-    },
-    {
-        key: "color",
-        label: "附件颜色",
-        kind: "text",
-        placeholder: "例如 #ff6b35",
+        placeholder: "安全设置关键词",
     },
 ];
 </script>
@@ -82,36 +64,47 @@ const slackAdvancedConfigFields: {
         <DialogContent
             :show-close="false"
             class="max-w-2xl"
-            data-testid="webhook-slack-advanced-dialog"
+            data-testid="webhook-dingtalk-advanced-dialog"
         >
             <DialogHeaderRow
-                test-id="webhook-slack-advanced"
+                test-id="webhook-dingtalk-advanced"
                 :icon="SlidersHorizontal"
-                title="Slack 更多配置"
-                description="频道、机器人展示和附件颜色；不填写时使用 Slack 默认行为"
+                title="钉钉更多配置"
+                description="加签密钥和安全关键词；不填写时只使用 Webhook 地址"
             />
 
             <div class="grid gap-3 md:grid-cols-2">
                 <div
-                    v-for="(field, fieldIndex) in slackAdvancedConfigFields"
+                    v-for="(field, fieldIndex) in dingtalkAdvancedConfigFields"
                     :key="field.key"
                     class="min-w-0 space-y-1.5"
                 >
                     <Label
-                        :for="`webhook-slack-advanced-${fieldIndex}`"
+                        :for="`webhook-dingtalk-advanced-${fieldIndex}`"
                         class="text-xs text-muted-foreground"
                     >
                         {{ field.label }}
                     </Label>
                     <Input
                         :model-value="String(config[field.key] ?? '')"
-                        :id="`webhook-slack-advanced-${fieldIndex}`"
-                        :name="`hexlm-slack-advanced-${fieldIndex}`"
-                        class="h-9 min-w-0 bg-card/50 pl-3.5 text-xs sm:h-8"
-                        :type="field.kind"
-                        autocomplete="off"
+                        :id="`webhook-dingtalk-advanced-${fieldIndex}`"
+                        :name="`hexlm-dingtalk-advanced-${fieldIndex}`"
+                        :class="[
+                            'h-9 min-w-0 bg-card/50 pl-3.5 text-xs sm:h-8',
+                        ]"
+                        :type="field.kind === 'password' ? 'password' : 'text'"
+                        :autocomplete="
+                            'off'
+                        "
+                        :spellcheck="field.kind === 'password' ? 'false' : undefined"
+                        :data-lpignore="
+                            field.kind === 'password' ? 'true' : undefined
+                        "
+                        :data-1p-ignore="
+                            field.kind === 'password' ? 'true' : undefined
+                        "
                         :placeholder="field.placeholder"
-                        :data-testid="`webhook-slack-advanced-field-${field.key}`"
+                        :data-testid="`webhook-dingtalk-advanced-field-${field.key}`"
                         @update:model-value="config[field.key] = String($event)"
                     />
                 </div>
@@ -121,7 +114,7 @@ const slackAdvancedConfigFields: {
                 <Button
                     type="button"
                     class="sm:h-8 sm:px-3 sm:py-0"
-                    data-testid="webhook-slack-advanced-confirm-button"
+                    data-testid="webhook-dingtalk-advanced-confirm-button"
                     @click="emit('update:open', false)"
                 >
                     确认

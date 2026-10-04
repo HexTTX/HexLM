@@ -5916,13 +5916,13 @@
     },
     {
       "auth": true,
-      "desc": "分页获取系统级网络钩子渠道列表，敏感配置会脱敏返回",
+      "desc": "分页获取本人的告警渠道列表，敏感配置会脱敏返回",
       "method": "GET",
-      "name": "获取网络钩子渠道",
+      "name": "获取我的告警渠道",
       "params": [
         {
           "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
-          "help": "获取网络钩子渠道接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "help": "获取告警渠道接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
           "location": "header",
           "name": "Authorization",
           "required": true,
@@ -5935,7 +5935,7 @@
             "minimum": 1
           },
           "desc": "页码，默认 1",
-          "help": "获取网络钩子渠道接口中的请求字段：页码，默认 1。",
+          "help": "获取告警渠道接口中的请求字段：页码，默认 1。",
           "location": "query",
           "name": "page",
           "required": false,
@@ -5949,7 +5949,7 @@
             "maximum": 100
           },
           "desc": "每页数量，默认 20，最大 100",
-          "help": "获取网络钩子渠道接口中的请求字段：每页数量，默认 20，最大 100。",
+          "help": "获取告警渠道接口中的请求字段：每页数量，默认 20，最大 100。",
           "location": "query",
           "name": "page_size",
           "required": false,
@@ -5959,7 +5959,7 @@
         },
         {
           "desc": "渠道类型，如 telegram/dingtalk/wecom/feishu/discord/bark/slack/teams/matrix/generic",
-          "help": "获取网络钩子渠道接口中的请求字段：渠道类型，如 telegram/dingtalk/wecom/feishu/discord/bark/slack/teams/matrix/generic。",
+          "help": "获取告警渠道接口中的请求字段：渠道类型，如 telegram/dingtalk/wecom/feishu/discord/bark/slack/teams/matrix/generic。",
           "location": "query",
           "name": "provider",
           "required": false,
@@ -5969,7 +5969,7 @@
         },
         {
           "desc": "渠道状态，如 active/inactive",
-          "help": "获取网络钩子渠道接口中的请求字段：渠道状态，如 active/inactive。",
+          "help": "获取告警渠道接口中的请求字段：渠道状态，如 active/inactive。",
           "location": "query",
           "name": "status",
           "required": false,
@@ -5979,7 +5979,7 @@
         },
         {
           "desc": "是否启用",
-          "help": "获取网络钩子渠道接口中的请求字段：是否启用。",
+          "help": "获取告警渠道接口中的请求字段：是否启用。",
           "location": "query",
           "name": "enabled",
           "required": false,
@@ -5988,17 +5988,17 @@
           "type": "query"
         }
       ],
-      "path": "/api/v1/system/webhooks",
+      "path": "/api/v1/me/alert-channels",
       "request_payload_mode": "plain",
       "response": "{\"total\":1,\"items\":[{\"channel_id\":\"wh_001\",\"name\":\"运维告警\",\"provider\":\"dingtalk\",\"enabled\":true,\"status\":\"active\",\"min_level\":\"warning\",\"event_types\":\"[\\\"system.alert\\\"]\",\"config\":\"{\\\"webhook_url\\\":\\\"https://****\\\"}\",\"sort_order\":0}]}",
       "response_payload_mode": "plain",
       "response_schema": [
         {
-          "desc": "网络钩子渠道列表",
+          "desc": "告警渠道列表",
           "fields": [
             {
               "desc": "渠道标识",
-              "help": "获取网络钩子渠道接口中的渠道标识。分页获取系统级网络钩子渠道列表，敏感配置会脱敏返回",
+              "help": "获取告警渠道接口中的渠道标识。分页获取本人的告警渠道列表，敏感配置会脱敏返回",
               "name": "channel_id",
               "required": true,
               "type": "string"
@@ -6012,7 +6012,7 @@
             },
             {
               "desc": "是否启用",
-              "help": "获取网络钩子渠道接口中的是否启用。分页获取系统级网络钩子渠道列表，敏感配置会脱敏返回",
+              "help": "获取告警渠道接口中的是否启用。分页获取本人的告警渠道列表，敏感配置会脱敏返回",
               "name": "enabled",
               "required": true,
               "type": "boolean"
@@ -6033,7 +6033,7 @@
             },
             {
               "desc": "名称",
-              "help": "获取网络钩子渠道接口中的名称。分页获取系统级网络钩子渠道列表，敏感配置会脱敏返回",
+              "help": "获取告警渠道接口中的名称。分页获取本人的告警渠道列表，敏感配置会脱敏返回",
               "name": "name",
               "required": true,
               "type": "string"
@@ -6054,7 +6054,7 @@
             },
             {
               "desc": "当前状态",
-              "help": "获取网络钩子渠道接口中的当前状态。分页获取系统级网络钩子渠道列表，敏感配置会脱敏返回",
+              "help": "获取告警渠道接口中的当前状态。分页获取本人的告警渠道列表，敏感配置会脱敏返回",
               "name": "status",
               "required": true,
               "type": "string"
@@ -6067,7 +6067,7 @@
         },
         {
           "desc": "记录总数",
-          "help": "符合筛选条件的网络钩子渠道总数。",
+          "help": "符合筛选条件的告警渠道总数。",
           "name": "total",
           "required": true,
           "type": "number"
@@ -6076,13 +6076,13 @@
     },
     {
       "auth": true,
-      "desc": "创建系统级网络钩子渠道，支持通用 Webhook、Telegram、Bark、Discord、钉钉、企业微信、飞书、Slack、Microsoft Teams 和 Matrix",
+      "desc": "创建本人的告警渠道，支持通用 Webhook、Telegram、Bark、Discord、钉钉、企业微信、飞书、Slack、Microsoft Teams 和 Matrix",
       "method": "POST",
-      "name": "创建网络钩子渠道",
+      "name": "创建告警渠道",
       "params": [
         {
           "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
-          "help": "创建网络钩子渠道接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "help": "创建告警渠道接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
           "location": "header",
           "name": "Authorization",
           "required": true,
@@ -6092,7 +6092,7 @@
         },
         {
           "desc": "渠道名称",
-          "help": "创建网络钩子渠道接口中的请求字段：渠道名称。",
+          "help": "创建告警渠道接口中的请求字段：渠道名称。",
           "location": "body",
           "name": "name",
           "required": true,
@@ -6102,7 +6102,7 @@
         },
         {
           "desc": "渠道类型",
-          "help": "创建网络钩子渠道接口中的请求字段：渠道类型。",
+          "help": "创建告警渠道接口中的请求字段：渠道类型。",
           "location": "body",
           "name": "provider",
           "required": true,
@@ -6112,7 +6112,7 @@
         },
         {
           "desc": "是否启用，默认 true",
-          "help": "创建网络钩子渠道接口中的请求字段：是否启用，默认 true。",
+          "help": "创建告警渠道接口中的请求字段：是否启用，默认 true。",
           "location": "body",
           "name": "enabled",
           "required": false,
@@ -6122,7 +6122,7 @@
         },
         {
           "desc": "渠道状态，默认 active",
-          "help": "创建网络钩子渠道接口中的请求字段：渠道状态，默认 active。",
+          "help": "创建告警渠道接口中的请求字段：渠道状态，默认 active。",
           "location": "body",
           "name": "status",
           "required": false,
@@ -6132,7 +6132,7 @@
         },
         {
           "desc": "最低通知级别，支持 info/warning/critical",
-          "help": "创建网络钩子渠道接口中的请求字段：最低通知级别，支持 info/warning/critical。",
+          "help": "创建告警渠道接口中的请求字段：最低通知级别，支持 info/warning/critical。",
           "location": "body",
           "name": "min_level",
           "required": false,
@@ -6142,7 +6142,7 @@
         },
         {
           "desc": "订阅事件类型列表",
-          "help": "创建网络钩子渠道接口中的请求字段：订阅事件类型列表。",
+          "help": "创建告警渠道接口中的请求字段：订阅事件类型列表。",
           "location": "body",
           "name": "event_types",
           "required": false,
@@ -6152,7 +6152,7 @@
         },
         {
           "desc": "渠道配置，敏感字段保存后脱敏返回",
-          "help": "创建网络钩子渠道接口中的请求字段：渠道配置，敏感字段保存后脱敏返回。",
+          "help": "创建告警渠道接口中的请求字段：渠道配置，敏感字段保存后脱敏返回。",
           "location": "body",
           "name": "config",
           "required": false,
@@ -6162,7 +6162,7 @@
         },
         {
           "desc": "备注说明",
-          "help": "创建网络钩子渠道接口中的请求字段：备注说明。",
+          "help": "创建告警渠道接口中的请求字段：备注说明。",
           "location": "body",
           "name": "description",
           "required": false,
@@ -6171,56 +6171,56 @@
           "type": "string"
         }
       ],
-      "path": "/api/v1/system/webhooks",
+      "path": "/api/v1/me/alert-channels",
       "request_payload_mode": "plain",
       "response": "{\"channel_id\":\"wh_001\",\"name\":\"运维告警\",\"provider\":\"dingtalk\",\"enabled\":true,\"status\":\"active\",\"min_level\":\"warning\",\"config\":\"{\\\"webhook_url\\\":\\\"https://****\\\"}\"}",
       "response_payload_mode": "plain",
       "response_schema": [
         {
           "desc": "渠道标识",
-          "help": "创建网络钩子渠道接口中的渠道标识。创建系统级网络钩子渠道，支持通用 Webhook、Telegram、Bark、Discord、钉钉、企业微信、飞书、Slack、Microsoft Teams 和 Matrix",
+          "help": "创建告警渠道接口中的渠道标识。创建本人的告警渠道，支持通用 Webhook、Telegram、Bark、Discord、钉钉、企业微信、飞书、Slack、Microsoft Teams 和 Matrix",
           "name": "channel_id",
           "required": true,
           "type": "string"
         },
         {
           "desc": "配置",
-          "help": "创建网络钩子渠道接口中的配置。创建系统级网络钩子渠道，支持通用 Webhook、Telegram、Bark、Discord、钉钉、企业微信、飞书、Slack、Microsoft Teams 和 Matrix",
+          "help": "创建告警渠道接口中的配置。创建本人的告警渠道，支持通用 Webhook、Telegram、Bark、Discord、钉钉、企业微信、飞书、Slack、Microsoft Teams 和 Matrix",
           "name": "config",
           "required": true,
           "type": "string"
         },
         {
           "desc": "是否启用",
-          "help": "创建网络钩子渠道接口中的是否启用。创建系统级网络钩子渠道，支持通用 Webhook、Telegram、Bark、Discord、钉钉、企业微信、飞书、Slack、Microsoft Teams 和 Matrix",
+          "help": "创建告警渠道接口中的是否启用。创建本人的告警渠道，支持通用 Webhook、Telegram、Bark、Discord、钉钉、企业微信、飞书、Slack、Microsoft Teams 和 Matrix",
           "name": "enabled",
           "required": true,
           "type": "boolean"
         },
         {
           "desc": "最小等级",
-          "help": "创建网络钩子渠道接口中的最小等级。创建系统级网络钩子渠道，支持通用 Webhook、Telegram、Bark、Discord、钉钉、企业微信、飞书、Slack、Microsoft Teams 和 Matrix",
+          "help": "创建告警渠道接口中的最小等级。创建本人的告警渠道，支持通用 Webhook、Telegram、Bark、Discord、钉钉、企业微信、飞书、Slack、Microsoft Teams 和 Matrix",
           "name": "min_level",
           "required": true,
           "type": "string"
         },
         {
           "desc": "名称",
-          "help": "创建网络钩子渠道接口中的名称。创建系统级网络钩子渠道，支持通用 Webhook、Telegram、Bark、Discord、钉钉、企业微信、飞书、Slack、Microsoft Teams 和 Matrix",
+          "help": "创建告警渠道接口中的名称。创建本人的告警渠道，支持通用 Webhook、Telegram、Bark、Discord、钉钉、企业微信、飞书、Slack、Microsoft Teams 和 Matrix",
           "name": "name",
           "required": true,
           "type": "string"
         },
         {
           "desc": "提供商",
-          "help": "创建网络钩子渠道接口中的提供商。创建系统级网络钩子渠道，支持通用 Webhook、Telegram、Bark、Discord、钉钉、企业微信、飞书、Slack、Microsoft Teams 和 Matrix",
+          "help": "创建告警渠道接口中的提供商。创建本人的告警渠道，支持通用 Webhook、Telegram、Bark、Discord、钉钉、企业微信、飞书、Slack、Microsoft Teams 和 Matrix",
           "name": "provider",
           "required": true,
           "type": "string"
         },
         {
           "desc": "当前状态",
-          "help": "创建网络钩子渠道接口中的当前状态。创建系统级网络钩子渠道，支持通用 Webhook、Telegram、Bark、Discord、钉钉、企业微信、飞书、Slack、Microsoft Teams 和 Matrix",
+          "help": "创建告警渠道接口中的当前状态。创建本人的告警渠道，支持通用 Webhook、Telegram、Bark、Discord、钉钉、企业微信、飞书、Slack、Microsoft Teams 和 Matrix",
           "name": "status",
           "required": true,
           "type": "string"
@@ -6229,13 +6229,13 @@
     },
     {
       "auth": true,
-      "desc": "获取单个系统级网络钩子渠道详情，敏感配置会脱敏返回",
+      "desc": "获取单个本人的告警渠道详情，敏感配置会脱敏返回",
       "method": "GET",
-      "name": "获取网络钩子渠道详情",
+      "name": "获取告警渠道详情",
       "params": [
         {
           "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
-          "help": "获取网络钩子渠道详情接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "help": "获取告警渠道详情接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
           "location": "header",
           "name": "Authorization",
           "required": true,
@@ -6245,7 +6245,7 @@
         },
         {
           "desc": "资源 ID",
-          "help": "获取网络钩子渠道详情接口中的请求字段：资源 ID。",
+          "help": "获取告警渠道详情接口中的请求字段：资源 ID。",
           "location": "path",
           "name": "id",
           "required": true,
@@ -6254,49 +6254,49 @@
           "type": "path"
         }
       ],
-      "path": "/api/v1/system/webhooks/:id",
+      "path": "/api/v1/me/alert-channels/:id",
       "request_payload_mode": "plain",
       "response": "{\"channel_id\":\"wh_001\",\"name\":\"运维告警\",\"provider\":\"dingtalk\",\"enabled\":true,\"status\":\"active\",\"min_level\":\"warning\"}",
       "response_payload_mode": "plain",
       "response_schema": [
         {
           "desc": "渠道标识",
-          "help": "获取网络钩子渠道详情接口中的渠道标识。获取单个系统级网络钩子渠道详情，敏感配置会脱敏返回",
+          "help": "获取告警渠道详情接口中的渠道标识。获取单个本人的告警渠道详情，敏感配置会脱敏返回",
           "name": "channel_id",
           "required": true,
           "type": "string"
         },
         {
           "desc": "是否启用",
-          "help": "获取网络钩子渠道详情接口中的是否启用。获取单个系统级网络钩子渠道详情，敏感配置会脱敏返回",
+          "help": "获取告警渠道详情接口中的是否启用。获取单个本人的告警渠道详情，敏感配置会脱敏返回",
           "name": "enabled",
           "required": true,
           "type": "boolean"
         },
         {
           "desc": "最小等级",
-          "help": "获取网络钩子渠道详情接口中的最小等级。获取单个系统级网络钩子渠道详情，敏感配置会脱敏返回",
+          "help": "获取告警渠道详情接口中的最小等级。获取单个本人的告警渠道详情，敏感配置会脱敏返回",
           "name": "min_level",
           "required": true,
           "type": "string"
         },
         {
           "desc": "名称",
-          "help": "获取网络钩子渠道详情接口中的名称。获取单个系统级网络钩子渠道详情，敏感配置会脱敏返回",
+          "help": "获取告警渠道详情接口中的名称。获取单个本人的告警渠道详情，敏感配置会脱敏返回",
           "name": "name",
           "required": true,
           "type": "string"
         },
         {
           "desc": "提供商",
-          "help": "获取网络钩子渠道详情接口中的提供商。获取单个系统级网络钩子渠道详情，敏感配置会脱敏返回",
+          "help": "获取告警渠道详情接口中的提供商。获取单个本人的告警渠道详情，敏感配置会脱敏返回",
           "name": "provider",
           "required": true,
           "type": "string"
         },
         {
           "desc": "当前状态",
-          "help": "获取网络钩子渠道详情接口中的当前状态。获取单个系统级网络钩子渠道详情，敏感配置会脱敏返回",
+          "help": "获取告警渠道详情接口中的当前状态。获取单个本人的告警渠道详情，敏感配置会脱敏返回",
           "name": "status",
           "required": true,
           "type": "string"
@@ -6305,13 +6305,13 @@
     },
     {
       "auth": true,
-      "desc": "更新系统级网络钩子渠道；传回脱敏占位的敏感配置会保留原值",
+      "desc": "更新本人的告警渠道；传回脱敏占位的敏感配置会保留原值",
       "method": "PUT",
-      "name": "更新网络钩子渠道",
+      "name": "更新告警渠道",
       "params": [
         {
           "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
-          "help": "更新网络钩子渠道接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "help": "更新告警渠道接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
           "location": "header",
           "name": "Authorization",
           "required": true,
@@ -6321,7 +6321,7 @@
         },
         {
           "desc": "资源 ID",
-          "help": "更新网络钩子渠道接口中的请求字段：资源 ID。",
+          "help": "更新告警渠道接口中的请求字段：资源 ID。",
           "location": "path",
           "name": "id",
           "required": true,
@@ -6331,7 +6331,7 @@
         },
         {
           "desc": "渠道名称",
-          "help": "更新网络钩子渠道接口中的请求字段：渠道名称。",
+          "help": "更新告警渠道接口中的请求字段：渠道名称。",
           "location": "body",
           "name": "name",
           "required": false,
@@ -6341,7 +6341,7 @@
         },
         {
           "desc": "渠道类型",
-          "help": "更新网络钩子渠道接口中的请求字段：渠道类型。",
+          "help": "更新告警渠道接口中的请求字段：渠道类型。",
           "location": "body",
           "name": "provider",
           "required": false,
@@ -6351,7 +6351,7 @@
         },
         {
           "desc": "是否启用",
-          "help": "更新网络钩子渠道接口中的请求字段：是否启用。",
+          "help": "更新告警渠道接口中的请求字段：是否启用。",
           "location": "body",
           "name": "enabled",
           "required": false,
@@ -6361,7 +6361,7 @@
         },
         {
           "desc": "渠道状态",
-          "help": "更新网络钩子渠道接口中的请求字段：渠道状态。",
+          "help": "更新告警渠道接口中的请求字段：渠道状态。",
           "location": "body",
           "name": "status",
           "required": false,
@@ -6371,7 +6371,7 @@
         },
         {
           "desc": "最低通知级别",
-          "help": "更新网络钩子渠道接口中的请求字段：最低通知级别。",
+          "help": "更新告警渠道接口中的请求字段：最低通知级别。",
           "location": "body",
           "name": "min_level",
           "required": false,
@@ -6381,7 +6381,7 @@
         },
         {
           "desc": "订阅事件类型列表",
-          "help": "更新网络钩子渠道接口中的请求字段：订阅事件类型列表。",
+          "help": "更新告警渠道接口中的请求字段：订阅事件类型列表。",
           "location": "body",
           "name": "event_types",
           "required": false,
@@ -6391,7 +6391,7 @@
         },
         {
           "desc": "渠道配置",
-          "help": "更新网络钩子渠道接口中的请求字段：渠道配置。",
+          "help": "更新告警渠道接口中的请求字段：渠道配置。",
           "location": "body",
           "name": "config",
           "required": false,
@@ -6401,7 +6401,7 @@
         },
         {
           "desc": "备注说明",
-          "help": "更新网络钩子渠道接口中的请求字段：备注说明。",
+          "help": "更新告警渠道接口中的请求字段：备注说明。",
           "location": "body",
           "name": "description",
           "required": false,
@@ -6410,49 +6410,49 @@
           "type": "string"
         }
       ],
-      "path": "/api/v1/system/webhooks/:id",
+      "path": "/api/v1/me/alert-channels/:id",
       "request_payload_mode": "plain",
       "response": "{\"channel_id\":\"wh_001\",\"name\":\"运维告警\",\"provider\":\"dingtalk\",\"enabled\":false,\"status\":\"active\",\"min_level\":\"warning\"}",
       "response_payload_mode": "plain",
       "response_schema": [
         {
           "desc": "渠道标识",
-          "help": "更新网络钩子渠道接口中的渠道标识。更新系统级网络钩子渠道；传回脱敏占位的敏感配置会保留原值",
+          "help": "更新告警渠道接口中的渠道标识。更新本人的告警渠道；传回脱敏占位的敏感配置会保留原值",
           "name": "channel_id",
           "required": true,
           "type": "string"
         },
         {
           "desc": "是否启用",
-          "help": "更新网络钩子渠道接口中的是否启用。更新系统级网络钩子渠道；传回脱敏占位的敏感配置会保留原值",
+          "help": "更新告警渠道接口中的是否启用。更新本人的告警渠道；传回脱敏占位的敏感配置会保留原值",
           "name": "enabled",
           "required": true,
           "type": "boolean"
         },
         {
           "desc": "最小等级",
-          "help": "更新网络钩子渠道接口中的最小等级。更新系统级网络钩子渠道；传回脱敏占位的敏感配置会保留原值",
+          "help": "更新告警渠道接口中的最小等级。更新本人的告警渠道；传回脱敏占位的敏感配置会保留原值",
           "name": "min_level",
           "required": true,
           "type": "string"
         },
         {
           "desc": "名称",
-          "help": "更新网络钩子渠道接口中的名称。更新系统级网络钩子渠道；传回脱敏占位的敏感配置会保留原值",
+          "help": "更新告警渠道接口中的名称。更新本人的告警渠道；传回脱敏占位的敏感配置会保留原值",
           "name": "name",
           "required": true,
           "type": "string"
         },
         {
           "desc": "提供商",
-          "help": "更新网络钩子渠道接口中的提供商。更新系统级网络钩子渠道；传回脱敏占位的敏感配置会保留原值",
+          "help": "更新告警渠道接口中的提供商。更新本人的告警渠道；传回脱敏占位的敏感配置会保留原值",
           "name": "provider",
           "required": true,
           "type": "string"
         },
         {
           "desc": "当前状态",
-          "help": "更新网络钩子渠道接口中的当前状态。更新系统级网络钩子渠道；传回脱敏占位的敏感配置会保留原值",
+          "help": "更新告警渠道接口中的当前状态。更新本人的告警渠道；传回脱敏占位的敏感配置会保留原值",
           "name": "status",
           "required": true,
           "type": "string"
@@ -6461,13 +6461,13 @@
     },
     {
       "auth": true,
-      "desc": "批量保存系统级网络钩子渠道在左侧列表中的显示顺序",
+      "desc": "批量保存本人的告警渠道在左侧列表中的显示顺序",
       "method": "POST",
-      "name": "更新网络钩子渠道排序",
+      "name": "更新告警渠道排序",
       "params": [
         {
           "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
-          "help": "更新网络钩子渠道排序接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "help": "更新告警渠道排序接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
           "location": "header",
           "name": "Authorization",
           "required": true,
@@ -6477,7 +6477,7 @@
         },
         {
           "desc": "排序数组，元素含 id 和 sort_order",
-          "help": "更新网络钩子渠道排序接口中的请求字段：排序数组，元素含 id 和 sort_order。",
+          "help": "更新告警渠道排序接口中的请求字段：排序数组，元素含 id 和 sort_order。",
           "location": "body",
           "name": "orders",
           "required": true,
@@ -6486,14 +6486,14 @@
           "type": "array"
         }
       ],
-      "path": "/api/v1/system/webhooks/sort",
+      "path": "/api/v1/me/alert-channels/sort",
       "request_payload_mode": "plain",
       "response": "{\"message\":\"排序更新成功\"}",
       "response_payload_mode": "plain",
       "response_schema": [
         {
           "desc": "处理结果说明",
-          "help": "更新网络钩子渠道排序接口中的处理结果说明。批量保存系统级网络钩子渠道在左侧列表中的显示顺序",
+          "help": "更新告警渠道排序接口中的处理结果说明。批量保存本人的告警渠道在左侧列表中的显示顺序",
           "name": "message",
           "required": true,
           "type": "string"
@@ -6502,13 +6502,13 @@
     },
     {
       "auth": true,
-      "desc": "向指定网络钩子渠道发送一条测试消息并记录投递结果",
+      "desc": "向指定告警渠道发送一条测试消息并记录投递结果",
       "method": "POST",
-      "name": "测试网络钩子渠道",
+      "name": "测试告警渠道",
       "params": [
         {
           "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
-          "help": "测试网络钩子渠道接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "help": "测试告警渠道接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
           "location": "header",
           "name": "Authorization",
           "required": true,
@@ -6518,7 +6518,7 @@
         },
         {
           "desc": "资源 ID",
-          "help": "测试网络钩子渠道接口中的请求字段：资源 ID。",
+          "help": "测试告警渠道接口中的请求字段：资源 ID。",
           "location": "path",
           "name": "id",
           "required": true,
@@ -6527,7 +6527,7 @@
           "type": "path"
         }
       ],
-      "path": "/api/v1/system/webhooks/:id/test",
+      "path": "/api/v1/me/alert-channels/:id/test",
       "request_payload_mode": "plain",
       "response": "{\"success\":true,\"status_code\":200,\"request\":\"POST https://example.test/webhook\",\"response_body\":\"{\\\"ok\\\":true}\"}",
       "response_payload_mode": "plain",
@@ -6564,13 +6564,13 @@
     },
     {
       "auth": true,
-      "desc": "删除指定系统级网络钩子渠道",
+      "desc": "删除指定本人的告警渠道",
       "method": "DELETE",
-      "name": "删除网络钩子渠道",
+      "name": "删除告警渠道",
       "params": [
         {
           "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
-          "help": "删除网络钩子渠道接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "help": "删除告警渠道接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
           "location": "header",
           "name": "Authorization",
           "required": true,
@@ -6580,7 +6580,7 @@
         },
         {
           "desc": "资源 ID",
-          "help": "删除网络钩子渠道接口中的请求字段：资源 ID。",
+          "help": "删除告警渠道接口中的请求字段：资源 ID。",
           "location": "path",
           "name": "id",
           "required": true,
@@ -6589,14 +6589,14 @@
           "type": "path"
         }
       ],
-      "path": "/api/v1/system/webhooks/:id",
+      "path": "/api/v1/me/alert-channels/:id",
       "request_payload_mode": "plain",
       "response": "{\"message\":\"删除成功\"}",
       "response_payload_mode": "plain",
       "response_schema": [
         {
           "desc": "处理结果说明",
-          "help": "删除网络钩子渠道接口中的处理结果说明。删除指定系统级网络钩子渠道",
+          "help": "删除告警渠道接口中的处理结果说明。删除指定本人的告警渠道",
           "name": "message",
           "required": true,
           "type": "string"
@@ -6605,13 +6605,13 @@
     },
     {
       "auth": true,
-      "desc": "分页获取系统级网络钩子投递日志",
+      "desc": "分页获取系统级告警投递日志",
       "method": "GET",
-      "name": "获取网络钩子投递日志",
+      "name": "获取告警投递日志",
       "params": [
         {
           "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
-          "help": "获取网络钩子投递日志接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "help": "获取告警投递日志接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
           "location": "header",
           "name": "Authorization",
           "required": true,
@@ -6624,7 +6624,7 @@
             "minimum": 1
           },
           "desc": "页码，默认 1",
-          "help": "获取网络钩子投递日志接口中的请求字段：页码，默认 1。",
+          "help": "获取告警投递日志接口中的请求字段：页码，默认 1。",
           "location": "query",
           "name": "page",
           "required": false,
@@ -6638,7 +6638,7 @@
             "maximum": 100
           },
           "desc": "每页数量，默认 20，最大 100",
-          "help": "获取网络钩子投递日志接口中的请求字段：每页数量，默认 20，最大 100。",
+          "help": "获取告警投递日志接口中的请求字段：每页数量，默认 20，最大 100。",
           "location": "query",
           "name": "page_size",
           "required": false,
@@ -6648,7 +6648,7 @@
         },
         {
           "desc": "渠道 ID",
-          "help": "获取网络钩子投递日志接口中的请求字段：渠道 ID。",
+          "help": "获取告警投递日志接口中的请求字段：渠道 ID。",
           "location": "query",
           "name": "channel_id",
           "required": false,
@@ -6658,7 +6658,7 @@
         },
         {
           "desc": "投递状态，如 pending/processing/success/failed/retrying",
-          "help": "获取网络钩子投递日志接口中的请求字段：投递状态，如 pending/processing/success/failed/retrying。",
+          "help": "获取告警投递日志接口中的请求字段：投递状态，如 pending/processing/success/failed/retrying。",
           "location": "query",
           "name": "status",
           "required": false,
@@ -6668,7 +6668,7 @@
         },
         {
           "desc": "通知级别",
-          "help": "获取网络钩子投递日志接口中的请求字段：通知级别。",
+          "help": "获取告警投递日志接口中的请求字段：通知级别。",
           "location": "query",
           "name": "level",
           "required": false,
@@ -6678,7 +6678,7 @@
         },
         {
           "desc": "事件类型",
-          "help": "获取网络钩子投递日志接口中的请求字段：事件类型。",
+          "help": "获取告警投递日志接口中的请求字段：事件类型。",
           "location": "query",
           "name": "event_type",
           "required": false,
@@ -6687,13 +6687,13 @@
           "type": "query"
         }
       ],
-      "path": "/api/v1/system/webhook-deliveries",
+      "path": "/api/v1/me/alert-deliveries",
       "request_payload_mode": "plain",
       "response": "{\"total\":1,\"items\":[{\"delivery_id\":\"del_001\",\"created_at\":\"2026-07-06T10:00:00Z\",\"updated_at\":\"2026-07-06T10:01:00Z\",\"channel_id\":\"wh_001\",\"event_type\":\"system.alert\",\"level\":\"critical\",\"status\":\"failed\",\"attempts\":3,\"next_retry_at\":null,\"sent_at\":null,\"request_summary\":\"POST https://example.test/webhook\",\"response_status\":504,\"response_body_excerpt\":\"timeout\",\"error_message\":\"timeout\"}]}",
       "response_payload_mode": "plain",
       "response_schema": [
         {
-          "desc": "网络钩子投递日志",
+          "desc": "告警投递日志",
           "fields": [
             {
               "desc": "已尝试次数",
@@ -6704,21 +6704,21 @@
             },
             {
               "desc": "渠道标识",
-              "help": "获取网络钩子投递日志接口中的渠道标识。分页获取系统级网络钩子投递日志",
+              "help": "获取告警投递日志接口中的渠道标识。分页获取系统级告警投递日志",
               "name": "channel_id",
               "required": true,
               "type": "string"
             },
             {
               "desc": "创建时间",
-              "help": "获取网络钩子投递日志接口中的创建时间。分页获取系统级网络钩子投递日志",
+              "help": "获取告警投递日志接口中的创建时间。分页获取系统级告警投递日志",
               "name": "created_at",
               "required": true,
               "type": "string"
             },
             {
               "desc": "投递记录标识",
-              "help": "获取网络钩子投递日志接口中的投递记录标识。分页获取系统级网络钩子投递日志",
+              "help": "获取告警投递日志接口中的投递记录标识。分页获取系统级告警投递日志",
               "name": "delivery_id",
               "required": true,
               "type": "string"
@@ -6732,14 +6732,14 @@
             },
             {
               "desc": "事件类型",
-              "help": "获取网络钩子投递日志接口中的事件类型。分页获取系统级网络钩子投递日志",
+              "help": "获取告警投递日志接口中的事件类型。分页获取系统级告警投递日志",
               "name": "event_type",
               "required": true,
               "type": "string"
             },
             {
               "desc": "等级",
-              "help": "获取网络钩子投递日志接口中的等级。分页获取系统级网络钩子投递日志",
+              "help": "获取告警投递日志接口中的等级。分页获取系统级告警投递日志",
               "name": "level",
               "required": true,
               "type": "string"
@@ -6774,21 +6774,21 @@
             },
             {
               "desc": "发送时间",
-              "help": "获取网络钩子投递日志接口中的发送时间。分页获取系统级网络钩子投递日志",
+              "help": "获取告警投递日志接口中的发送时间。分页获取系统级告警投递日志",
               "name": "sent_at",
               "required": true,
               "type": "string"
             },
             {
               "desc": "当前状态",
-              "help": "获取网络钩子投递日志接口中的当前状态。分页获取系统级网络钩子投递日志",
+              "help": "获取告警投递日志接口中的当前状态。分页获取系统级告警投递日志",
               "name": "status",
               "required": true,
               "type": "string"
             },
             {
               "desc": "更新时间",
-              "help": "获取网络钩子投递日志接口中的更新时间。分页获取系统级网络钩子投递日志",
+              "help": "获取告警投递日志接口中的更新时间。分页获取系统级告警投递日志",
               "name": "updated_at",
               "required": true,
               "type": "string"
@@ -6812,11 +6812,11 @@
       "auth": true,
       "desc": "保留原失败记录，并创建一条新的待投递记录；仅 failed 状态可重放",
       "method": "POST",
-      "name": "重放失败的网络钩子投递",
+      "name": "重放失败的告警投递",
       "params": [
         {
           "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
-          "help": "重放失败的网络钩子投递接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "help": "重放失败的告警投递接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
           "location": "header",
           "name": "Authorization",
           "required": true,
@@ -6826,7 +6826,7 @@
         },
         {
           "desc": "资源 ID",
-          "help": "重放失败的网络钩子投递接口中的请求字段：资源 ID。",
+          "help": "重放失败的告警投递接口中的请求字段：资源 ID。",
           "location": "path",
           "name": "id",
           "required": true,
@@ -6835,7 +6835,7 @@
           "type": "path"
         }
       ],
-      "path": "/api/v1/system/webhook-deliveries/:id/replay",
+      "path": "/api/v1/me/alert-deliveries/:id/replay",
       "request_payload_mode": "plain",
       "response": "{\"delivery_id\":\"del_replay_001\",\"channel_id\":\"wh_001\",\"event_type\":\"system.alert\",\"level\":\"critical\",\"status\":\"pending\",\"attempts\":0}",
       "response_payload_mode": "plain",
@@ -6849,7 +6849,7 @@
         },
         {
           "desc": "渠道标识",
-          "help": "重放失败的网络钩子投递接口中的渠道标识。保留原失败记录，并创建一条新的待投递记录；仅 failed 状态可重放",
+          "help": "重放失败的告警投递接口中的渠道标识。保留原失败记录，并创建一条新的待投递记录；仅 failed 状态可重放",
           "name": "channel_id",
           "required": true,
           "type": "string"
@@ -6863,14 +6863,14 @@
         },
         {
           "desc": "事件类型",
-          "help": "重放失败的网络钩子投递接口中的事件类型。保留原失败记录，并创建一条新的待投递记录；仅 failed 状态可重放",
+          "help": "重放失败的告警投递接口中的事件类型。保留原失败记录，并创建一条新的待投递记录；仅 failed 状态可重放",
           "name": "event_type",
           "required": true,
           "type": "string"
         },
         {
           "desc": "等级",
-          "help": "重放失败的网络钩子投递接口中的等级。保留原失败记录，并创建一条新的待投递记录；仅 failed 状态可重放",
+          "help": "重放失败的告警投递接口中的等级。保留原失败记录，并创建一条新的待投递记录；仅 failed 状态可重放",
           "name": "level",
           "required": true,
           "type": "string"
@@ -6886,13 +6886,13 @@
     },
     {
       "auth": true,
-      "desc": "按渠道清空系统级网络钩子投递日志",
+      "desc": "按渠道清空系统级告警投递日志",
       "method": "DELETE",
-      "name": "删除网络钩子投递日志",
+      "name": "删除告警投递日志",
       "params": [
         {
           "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
-          "help": "删除网络钩子投递日志接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "help": "删除告警投递日志接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
           "location": "header",
           "name": "Authorization",
           "required": true,
@@ -6902,7 +6902,7 @@
         },
         {
           "desc": "渠道 ID",
-          "help": "删除网络钩子投递日志接口中的请求字段：渠道 ID。",
+          "help": "删除告警投递日志接口中的请求字段：渠道 ID。",
           "location": "query",
           "name": "channel_id",
           "required": true,
@@ -6911,21 +6911,21 @@
           "type": "query"
         }
       ],
-      "path": "/api/v1/system/webhook-deliveries",
+      "path": "/api/v1/me/alert-deliveries",
       "request_payload_mode": "plain",
       "response": "{\"message\":\"删除成功\",\"deleted\":1}",
       "response_payload_mode": "plain",
       "response_schema": [
         {
           "desc": "删除",
-          "help": "删除网络钩子投递日志接口中的删除。按渠道清空系统级网络钩子投递日志",
+          "help": "删除告警投递日志接口中的删除。按渠道清空系统级告警投递日志",
           "name": "deleted",
           "required": true,
           "type": "number"
         },
         {
           "desc": "处理结果说明",
-          "help": "删除网络钩子投递日志接口中的处理结果说明。按渠道清空系统级网络钩子投递日志",
+          "help": "删除告警投递日志接口中的处理结果说明。按渠道清空系统级告警投递日志",
           "name": "message",
           "required": true,
           "type": "string"

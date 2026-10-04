@@ -53,7 +53,7 @@ func TestSystemWebhookDispatcherSendsGenericPayload(t *testing.T) {
 	defer server.Close()
 
 	dispatcher := NewSystemWebhookDispatcher(&http.Client{})
-	result, err := dispatcher.Dispatch(models.WebhookChannel{
+	result, err := dispatcher.Dispatch(models.AlertChannel{
 		Provider:   models.WebhookProviderGeneric,
 		ConfigJSON: `{"url":"` + server.URL + `/notify","headers_json":"{\"X-Hex\":\"yes\"}"}`,
 	}, SystemWebhookEvent{
@@ -84,7 +84,7 @@ func TestSystemWebhookDispatcherAppliesCustomMessageTemplate(t *testing.T) {
 	defer server.Close()
 
 	dispatcher := NewSystemWebhookDispatcher(&http.Client{})
-	result, err := dispatcher.Dispatch(models.WebhookChannel{
+	result, err := dispatcher.Dispatch(models.AlertChannel{
 		Provider: models.WebhookProviderGeneric,
 		ConfigJSON: `{
 			"url":"` + server.URL + `/notify",
@@ -117,7 +117,7 @@ func TestSystemWebhookDispatcherIgnoresCustomMessageTemplateWhenDisabled(t *test
 	defer server.Close()
 
 	dispatcher := NewSystemWebhookDispatcher(&http.Client{})
-	result, err := dispatcher.Dispatch(models.WebhookChannel{
+	result, err := dispatcher.Dispatch(models.AlertChannel{
 		Provider: models.WebhookProviderGeneric,
 		ConfigJSON: `{
 			"url":"` + server.URL + `/notify",
@@ -246,7 +246,7 @@ func assertSystemWebhookDispatchCase(t *testing.T, tt systemWebhookDispatchCase)
 	defer server.Close()
 
 	dispatcher := NewSystemWebhookDispatcher(&http.Client{})
-	result, err := dispatcher.Dispatch(models.WebhookChannel{
+	result, err := dispatcher.Dispatch(models.AlertChannel{
 		Provider:   tt.provider,
 		ConfigJSON: strings.ReplaceAll(tt.config, "{server}", server.URL),
 	}, SystemWebhookEvent{
@@ -298,7 +298,7 @@ func TestSystemWebhookDispatcherNormalizesBarkCopiedDeviceURL(t *testing.T) {
 	defer server.Close()
 
 	dispatcher := NewSystemWebhookDispatcher(&http.Client{})
-	result, err := dispatcher.Dispatch(models.WebhookChannel{
+	result, err := dispatcher.Dispatch(models.AlertChannel{
 		Provider:   models.WebhookProviderBark,
 		ConfigJSON: `{"server_url":"` + server.URL + `/device-key","device_key":"device-key"}`,
 	}, SystemWebhookEvent{
@@ -329,7 +329,7 @@ func TestSystemWebhookDispatcherParsesBarkURL(t *testing.T) {
 	defer server.Close()
 
 	dispatcher := NewSystemWebhookDispatcher(&http.Client{})
-	result, err := dispatcher.Dispatch(models.WebhookChannel{
+	result, err := dispatcher.Dispatch(models.AlertChannel{
 		Provider:   models.WebhookProviderBark,
 		ConfigJSON: `{"bark_url":"` + server.URL + `/device-key/这里改成你自己的推送内容"}`,
 	}, SystemWebhookEvent{
@@ -361,7 +361,7 @@ func TestSystemWebhookDispatcherNormalizesBarkCopiedMessageURL(t *testing.T) {
 	defer server.Close()
 
 	dispatcher := NewSystemWebhookDispatcher(&http.Client{})
-	result, err := dispatcher.Dispatch(models.WebhookChannel{
+	result, err := dispatcher.Dispatch(models.AlertChannel{
 		Provider:   models.WebhookProviderBark,
 		ConfigJSON: `{"server_url":"` + server.URL + `/device-key/HexLM%20Webhook%20Test","device_key":"device-key"}`,
 	}, SystemWebhookEvent{
@@ -392,7 +392,7 @@ func TestSystemWebhookDispatcherBarkTestTemplateDoesNotExposeDeviceKey(t *testin
 	defer server.Close()
 
 	dispatcher := NewSystemWebhookDispatcher(&http.Client{})
-	result, err := dispatcher.Dispatch(models.WebhookChannel{
+	result, err := dispatcher.Dispatch(models.AlertChannel{
 		Provider: models.WebhookProviderBark,
 		ConfigJSON: `{
 			"server_url":"` + server.URL + `",
@@ -430,7 +430,7 @@ func TestSystemWebhookDispatcherAppliesBarkNotificationOptions(t *testing.T) {
 	defer server.Close()
 
 	dispatcher := NewSystemWebhookDispatcher(&http.Client{})
-	result, err := dispatcher.Dispatch(models.WebhookChannel{
+	result, err := dispatcher.Dispatch(models.AlertChannel{
 		Provider: models.WebhookProviderBark,
 		ConfigJSON: `{
 			"server_url":"` + server.URL + `",
@@ -490,7 +490,7 @@ func TestSystemWebhookDispatcherSendsMatrixWithPutAndTransactionID(t *testing.T)
 	defer server.Close()
 
 	dispatcher := NewSystemWebhookDispatcher(&http.Client{})
-	result, err := dispatcher.Dispatch(models.WebhookChannel{
+	result, err := dispatcher.Dispatch(models.AlertChannel{
 		Provider:   models.WebhookProviderMatrix,
 		ConfigJSON: `{"homeserver_url":"` + server.URL + `","room_id":"!room:example","access_token":"matrix-token"}`,
 	}, SystemWebhookEvent{
@@ -547,7 +547,7 @@ func TestSystemWebhookDispatcherRedactsTelegramTokenFromTransportErrors(t *testi
 	})
 	dispatcher := NewSystemWebhookDispatcher(&http.Client{Transport: transport})
 
-	_, err := dispatcher.Dispatch(models.WebhookChannel{
+	_, err := dispatcher.Dispatch(models.AlertChannel{
 		Provider:   models.WebhookProviderTelegram,
 		ConfigJSON: `{"api_base":"https://api.telegram.org","bot_token":"123456:super-secret","chat_id":"10086"}`,
 	}, SystemWebhookEvent{Title: "Transport failure"})
@@ -560,7 +560,7 @@ func TestSystemWebhookDispatcherRedactsTelegramTokenFromTransportErrors(t *testi
 func TestSystemWebhookDispatcherReportsErrors(t *testing.T) {
 	dispatcher := NewSystemWebhookDispatcher(&http.Client{})
 
-	_, err := dispatcher.Dispatch(models.WebhookChannel{
+	_, err := dispatcher.Dispatch(models.AlertChannel{
 		Provider:   models.WebhookProviderGeneric,
 		ConfigJSON: `{}`,
 	}, SystemWebhookEvent{Title: "Missing URL"})
@@ -572,7 +572,7 @@ func TestSystemWebhookDispatcherReportsErrors(t *testing.T) {
 	}))
 	defer server.Close()
 
-	result, err := dispatcher.Dispatch(models.WebhookChannel{
+	result, err := dispatcher.Dispatch(models.AlertChannel{
 		Provider:   models.WebhookProviderGeneric,
 		ConfigJSON: `{"url":"` + server.URL + `"}`,
 	}, SystemWebhookEvent{Title: "Server Error"})
@@ -597,7 +597,7 @@ func TestSystemWebhookDispatcherHonorsCallerContext(t *testing.T) {
 	dispatcher := NewSystemWebhookDispatcher(&http.Client{})
 	resultCh := make(chan error, 1)
 	go func() {
-		_, err := dispatcher.DispatchContext(ctx, models.WebhookChannel{
+		_, err := dispatcher.DispatchContext(ctx, models.AlertChannel{
 			Provider:   models.WebhookProviderGeneric,
 			ConfigJSON: `{"url":"` + server.URL + `"}`,
 		}, SystemWebhookEvent{Title: "cancel me"})
@@ -617,7 +617,7 @@ func TestSystemWebhookDispatcherHonorsCallerContext(t *testing.T) {
 func TestDefaultSystemWebhookDispatcherRejectsLoopbackTarget(t *testing.T) {
 	dispatcher := NewSystemWebhookDispatcher(nil)
 
-	_, err := dispatcher.Dispatch(models.WebhookChannel{
+	_, err := dispatcher.Dispatch(models.AlertChannel{
 		Provider:   models.WebhookProviderGeneric,
 		ConfigJSON: `{"url":"http://127.0.0.1:8080/internal"}`,
 	}, SystemWebhookEvent{Title: "Unsafe target"})

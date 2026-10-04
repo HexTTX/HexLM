@@ -93,6 +93,9 @@ func AdminRoutePermission(method, path string) (string, bool) {
 		{"/api/v1/system/merchant-configs", "payment:view", "payment:update"},
 		{"/api/v1/system/pay-refs", "payment:view", "payment:update"},
 		{"/api/v1/system", models.PermissionSystemView, models.PermissionSystemUpdate},
+		// An account's own alert channels are system work: only the owner holds it for now.
+		{"/api/v1/me/alert-channels", models.PermissionSystemView, models.PermissionSystemUpdate},
+		{"/api/v1/me/alert-deliveries", models.PermissionSystemView, models.PermissionSystemUpdate},
 	}
 	for _, segment := range segments {
 		if !routeUnderPrefix(path, segment.prefix) {

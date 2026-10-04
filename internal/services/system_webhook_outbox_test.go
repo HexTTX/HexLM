@@ -38,7 +38,7 @@ type stubWebhookDispatchResult struct {
 	err    error
 }
 
-func (s *stubWebhookDispatcher) Dispatch(channel models.WebhookChannel, event SystemWebhookEvent) (SystemWebhookDispatchResult, error) {
+func (s *stubWebhookDispatcher) Dispatch(channel models.AlertChannel, event SystemWebhookEvent) (SystemWebhookDispatchResult, error) {
 	s.events = append(s.events, event)
 	if len(s.results) == 0 {
 		return SystemWebhookDispatchResult{Success: true, StatusCode: 200}, nil
@@ -54,7 +54,7 @@ func TestSystemWebhookDeliverySchedulerProcessesPendingDeliveries(t *testing.T) 
 	stub := &stubWebhookDispatcher{}
 	service.SetDispatcher(stub)
 
-	channel := models.WebhookChannel{
+	channel := models.AlertChannel{
 		ChannelID:  "webhook-scheduler",
 		Name:       "Scheduler",
 		Provider:   models.WebhookProviderGeneric,
@@ -77,9 +77,9 @@ func TestSystemWebhookDeliverySchedulerProcessesPendingDeliveries(t *testing.T) 
 	t.Cleanup(scheduler.Stop)
 
 	require.Eventually(t, func() bool {
-		var delivery models.WebhookDelivery
+		var delivery models.AlertDelivery
 		require.NoError(t, db.First(&delivery, "channel_id = ?", channel.ChannelID).Error)
-		return delivery.Status == models.WebhookDeliveryStatusSuccess && delivery.Attempts == 1
+		return delivery.Status == models.AlertDeliveryStatusSuccess && delivery.Attempts == 1
 	}, time.Second, 10*time.Millisecond)
 }
 
@@ -87,7 +87,7 @@ func TestSystemWebhookServiceEnqueueEventFiltersChannels(t *testing.T) {
 	db := setupSystemWebhookServiceTestDB(t)
 	service := NewSystemWebhookService(db)
 
-	channels := []models.WebhookChannel{
+	channels := []models.AlertChannel{
 		{ChannelID: "webhook-match", Name: "Match", Provider: models.WebhookProviderGeneric, Enabled: true, Status: models.WebhookChannelStatusActive, MinLevel: models.WebhookLevelWarning, EventTypes: `["payment.failed"]`, ConfigJSON: `{}`},
 		{ChannelID: "webhook-low-level", Name: "Low", Provider: models.WebhookProviderGeneric, Enabled: true, Status: models.WebhookChannelStatusActive, MinLevel: models.WebhookLevelCritical, EventTypes: `["payment.failed"]`, ConfigJSON: `{}`},
 		{ChannelID: "webhook-disabled", Name: "Disabled", Provider: models.WebhookProviderGeneric, Enabled: false, Status: models.WebhookChannelStatusActive, MinLevel: models.WebhookLevelWarning, EventTypes: `["payment.failed"]`, ConfigJSON: `{}`},
@@ -108,24 +108,24 @@ func TestSystemWebhookServiceEnqueueEventFiltersChannels(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, deliveries, 1)
 	require.Equal(t, "webhook-match", deliveries[0].ChannelID)
-	require.Equal(t, models.WebhookDeliveryStatusPending, deliveries[0].Status)
+	require.Equal(t, models.AlertDeliveryStatusPending, deliveries[0].Status)
 	require.Contains(t, deliveries[0].PayloadJSON, "Payment Failed")
 
 	var total int64
-	require.NoError(t, db.Model(&models.WebhookDelivery{}).Count(&total).Error)
+	require.NoError(t, db.Model(&models.AlertDelivery{}).Count(&total).Error)
 	require.Equal(t, int64(1), total)
 }
 
 func TestSystemWebhookServicePublishesVersionedBusinessEvent(t *testing.T) {
 	db := setupSystemWebhookServiceTestDB(t)
 	service := NewSystemWebhookService(db)
-	channel := models.WebhookChannel{ChannelID: "webhook-business", Name: "Business", Provider: models.WebhookProviderGeneric, Enabled: true, Status: models.WebhookChannelStatusActive, MinLevel: models.WebhookLevelInfo, EventTypes: `["user.registered"]`, ConfigJSON: `{"url":"https://example.test"}`}
+	channel := models.AlertChannel{ChannelID: "webhook-business", Name: "Business", Provider: models.WebhookProviderGeneric, Enabled: true, Status: models.WebhookChannelStatusActive, MinLevel: models.WebhookLevelInfo, EventTypes: `["user.registered"]`, ConfigJSON: `{"url":"https://example.test"}`}
 	require.NoError(t, db.Create(&channel).Error)
 
 	err := service.PublishBusinessEvent(NewSystemWebhookBusinessEvent(SystemWebhookEventUserRegistered, "user-001", "用户注册成功", "新用户注册已完成", map[string]string{"app_id": "app-001", "user_id": "user-001", "username": "alice"}))
 	require.NoError(t, err)
 
-	var delivery models.WebhookDelivery
+	var delivery models.AlertDelivery
 	require.NoError(t, db.Where("channel_id = ?", channel.ChannelID).First(&delivery).Error)
 	var event SystemWebhookEvent
 	require.NoError(t, json.Unmarshal([]byte(delivery.PayloadJSON), &event))
@@ -140,12 +140,12 @@ func TestSystemWebhookServiceReplayFailedDeliveryCreatesPendingCopy(t *testing.T
 	db := setupSystemWebhookServiceTestDB(t)
 	service := NewSystemWebhookService(db)
 
-	original := models.WebhookDelivery{
+	original := models.AlertDelivery{
 		DeliveryID:          "delivery-replay-original",
 		ChannelID:           "webhook-replay",
 		EventType:           "payment.callback_failed",
 		Level:               models.WebhookLevelCritical,
-		Status:              models.WebhookDeliveryStatusFailed,
+		Status:              models.AlertDeliveryStatusFailed,
 		PayloadJSON:         `{"event_type":"payment.callback_failed","message":"retry me"}`,
 		Attempts:            MaxWebhookDeliveryAttempts,
 		RequestSummary:      "POST https://example.test/webhook",
@@ -162,7 +162,7 @@ func TestSystemWebhookServiceReplayFailedDeliveryCreatesPendingCopy(t *testing.T
 	require.Equal(t, original.EventType, replayed.EventType)
 	require.Equal(t, original.Level, replayed.Level)
 	require.Equal(t, original.PayloadJSON, replayed.PayloadJSON)
-	require.Equal(t, models.WebhookDeliveryStatusPending, replayed.Status)
+	require.Equal(t, models.AlertDeliveryStatusPending, replayed.Status)
 	require.Zero(t, replayed.Attempts)
 	require.Empty(t, replayed.RequestSummary)
 	require.Zero(t, replayed.ResponseStatus)
@@ -171,21 +171,21 @@ func TestSystemWebhookServiceReplayFailedDeliveryCreatesPendingCopy(t *testing.T
 	require.Nil(t, replayed.NextRetryAt)
 	require.Nil(t, replayed.SentAt)
 
-	var storedOriginal models.WebhookDelivery
+	var storedOriginal models.AlertDelivery
 	require.NoError(t, db.Where("delivery_id = ?", original.DeliveryID).First(&storedOriginal).Error)
-	require.Equal(t, models.WebhookDeliveryStatusFailed, storedOriginal.Status)
+	require.Equal(t, models.AlertDeliveryStatusFailed, storedOriginal.Status)
 	require.Equal(t, MaxWebhookDeliveryAttempts, storedOriginal.Attempts)
 }
 
 func TestSystemWebhookServiceReplayDeliveryRejectsNonFailedDelivery(t *testing.T) {
 	db := setupSystemWebhookServiceTestDB(t)
 	service := NewSystemWebhookService(db)
-	delivery := models.WebhookDelivery{
+	delivery := models.AlertDelivery{
 		DeliveryID:  "delivery-replay-pending",
 		ChannelID:   "webhook-replay",
 		EventType:   "payment.callback_failed",
 		Level:       models.WebhookLevelCritical,
-		Status:      models.WebhookDeliveryStatusPending,
+		Status:      models.AlertDeliveryStatusPending,
 		PayloadJSON: `{"event_type":"payment.callback_failed"}`,
 	}
 	require.NoError(t, db.Create(&delivery).Error)
@@ -194,7 +194,7 @@ func TestSystemWebhookServiceReplayDeliveryRejectsNonFailedDelivery(t *testing.T
 	require.ErrorIs(t, err, ErrWebhookDeliveryNotReplayable)
 
 	var total int64
-	require.NoError(t, db.Model(&models.WebhookDelivery{}).Count(&total).Error)
+	require.NoError(t, db.Model(&models.AlertDelivery{}).Count(&total).Error)
 	require.Equal(t, int64(1), total)
 }
 
@@ -215,30 +215,30 @@ func TestSystemWebhookServiceProcessPendingDeliveriesUpdatesResults(t *testing.T
 	service := NewSystemWebhookService(db)
 	service.SetDispatcher(stub)
 
-	channel := models.WebhookChannel{ChannelID: "webhook-process", Name: "Process", Provider: models.WebhookProviderGeneric, Enabled: true, Status: models.WebhookChannelStatusActive, MinLevel: models.WebhookLevelInfo, ConfigJSON: `{"url":"https://example.test"}`}
+	channel := models.AlertChannel{ChannelID: "webhook-process", Name: "Process", Provider: models.WebhookProviderGeneric, Enabled: true, Status: models.WebhookChannelStatusActive, MinLevel: models.WebhookLevelInfo, ConfigJSON: `{"url":"https://example.test"}`}
 	require.NoError(t, db.Create(&channel).Error)
 
-	success := models.WebhookDelivery{DeliveryID: "delivery-success", ChannelID: channel.ChannelID, EventType: "system.ok", Level: models.WebhookLevelInfo, Status: models.WebhookDeliveryStatusPending, PayloadJSON: `{"event_type":"system.ok","level":"info","title":"OK","message":"done"}`, CreatedAt: now}
-	failure := models.WebhookDelivery{DeliveryID: "delivery-failure", ChannelID: channel.ChannelID, EventType: "system.fail", Level: models.WebhookLevelCritical, Status: models.WebhookDeliveryStatusPending, PayloadJSON: `{"event_type":"system.fail","level":"critical","title":"Fail","message":"failed"}`, CreatedAt: now.Add(time.Second)}
-	require.NoError(t, db.Create(&[]models.WebhookDelivery{success, failure}).Error)
+	success := models.AlertDelivery{DeliveryID: "delivery-success", ChannelID: channel.ChannelID, EventType: "system.ok", Level: models.WebhookLevelInfo, Status: models.AlertDeliveryStatusPending, PayloadJSON: `{"event_type":"system.ok","level":"info","title":"OK","message":"done"}`, CreatedAt: now}
+	failure := models.AlertDelivery{DeliveryID: "delivery-failure", ChannelID: channel.ChannelID, EventType: "system.fail", Level: models.WebhookLevelCritical, Status: models.AlertDeliveryStatusPending, PayloadJSON: `{"event_type":"system.fail","level":"critical","title":"Fail","message":"failed"}`, CreatedAt: now.Add(time.Second)}
+	require.NoError(t, db.Create(&[]models.AlertDelivery{success, failure}).Error)
 
 	results, err := service.ProcessPendingDeliveries(10)
 	require.NoError(t, err)
 	require.Len(t, results, 2)
 	require.Len(t, stub.events, 2)
 
-	var storedSuccess models.WebhookDelivery
+	var storedSuccess models.AlertDelivery
 	require.NoError(t, db.Where("delivery_id = ?", success.DeliveryID).First(&storedSuccess).Error)
-	require.Equal(t, models.WebhookDeliveryStatusSuccess, storedSuccess.Status)
+	require.Equal(t, models.AlertDeliveryStatusSuccess, storedSuccess.Status)
 	require.Equal(t, 1, storedSuccess.Attempts)
 	require.Equal(t, 202, storedSuccess.ResponseStatus)
 	require.Equal(t, "accepted", storedSuccess.ResponseBodyExcerpt)
 	require.NotNil(t, storedSuccess.SentAt)
 	require.Nil(t, storedSuccess.NextRetryAt)
 
-	var storedFailure models.WebhookDelivery
+	var storedFailure models.AlertDelivery
 	require.NoError(t, db.Where("delivery_id = ?", failure.DeliveryID).First(&storedFailure).Error)
-	require.Equal(t, models.WebhookDeliveryStatusRetrying, storedFailure.Status)
+	require.Equal(t, models.AlertDeliveryStatusRetrying, storedFailure.Status)
 	require.Equal(t, 1, storedFailure.Attempts)
 	require.Equal(t, 500, storedFailure.ResponseStatus)
 	require.Equal(t, "failed", storedFailure.ResponseBodyExcerpt)
@@ -252,10 +252,10 @@ func TestSystemWebhookServiceClaimableDeliveriesPreservesGlobalCreatedOrder(t *t
 	now := time.Date(2026, 7, 26, 12, 0, 0, 0, time.UTC)
 	expiredAt := now.Add(-time.Minute)
 	retryAt := now.Add(-time.Minute)
-	deliveries := []models.WebhookDelivery{
-		{DeliveryID: "pending-latest", Status: models.WebhookDeliveryStatusPending, CreatedAt: now.Add(-time.Minute)},
-		{DeliveryID: "retry-earliest", Status: models.WebhookDeliveryStatusRetrying, NextRetryAt: &retryAt, CreatedAt: now.Add(-3 * time.Minute)},
-		{DeliveryID: "processing-middle", Status: models.WebhookDeliveryStatusProcessing, ClaimExpiresAt: &expiredAt, CreatedAt: now.Add(-2 * time.Minute)},
+	deliveries := []models.AlertDelivery{
+		{DeliveryID: "pending-latest", Status: models.AlertDeliveryStatusPending, CreatedAt: now.Add(-time.Minute)},
+		{DeliveryID: "retry-earliest", Status: models.AlertDeliveryStatusRetrying, NextRetryAt: &retryAt, CreatedAt: now.Add(-3 * time.Minute)},
+		{DeliveryID: "processing-middle", Status: models.AlertDeliveryStatusProcessing, ClaimExpiresAt: &expiredAt, CreatedAt: now.Add(-2 * time.Minute)},
 	}
 	require.NoError(t, db.Create(&deliveries).Error)
 
@@ -270,24 +270,24 @@ func TestSystemWebhookServiceDeleteChannelFinalizesActiveDeliveries(t *testing.T
 	now := time.Now()
 	retryAt := now.Add(time.Minute)
 	claimExpiresAt := now.Add(SystemWebhookDeliveryClaimTTL)
-	channel := models.WebhookChannel{ChannelID: "webhook-delete", Name: "Delete", Provider: models.WebhookProviderGeneric, Enabled: true, Status: models.WebhookChannelStatusActive, MinLevel: models.WebhookLevelInfo, ConfigJSON: `{"url":"https://example.test"}`}
+	channel := models.AlertChannel{ChannelID: "webhook-delete", Name: "Delete", Provider: models.WebhookProviderGeneric, Enabled: true, Status: models.WebhookChannelStatusActive, MinLevel: models.WebhookLevelInfo, ConfigJSON: `{"url":"https://example.test"}`}
 	require.NoError(t, db.Create(&channel).Error)
 
-	deliveries := []models.WebhookDelivery{
-		{DeliveryID: "delivery-delete-pending", ChannelID: channel.ChannelID, EventType: "system.pending", Level: models.WebhookLevelInfo, Status: models.WebhookDeliveryStatusPending, PayloadJSON: `{"event_type":"system.pending"}`},
-		{DeliveryID: "delivery-delete-retrying", ChannelID: channel.ChannelID, EventType: "system.retrying", Level: models.WebhookLevelInfo, Status: models.WebhookDeliveryStatusRetrying, PayloadJSON: `{"event_type":"system.retrying"}`, NextRetryAt: &retryAt},
-		{DeliveryID: "delivery-delete-processing", ChannelID: channel.ChannelID, EventType: "system.processing", Level: models.WebhookLevelInfo, Status: models.WebhookDeliveryStatusProcessing, PayloadJSON: `{"event_type":"system.processing"}`, ClaimToken: "active-worker", ClaimedAt: &now, ClaimExpiresAt: &claimExpiresAt},
-		{DeliveryID: "delivery-delete-success", ChannelID: channel.ChannelID, EventType: "system.success", Level: models.WebhookLevelInfo, Status: models.WebhookDeliveryStatusSuccess, PayloadJSON: `{"event_type":"system.success"}`, SentAt: &now, ErrorMessage: "prior success"},
-		{DeliveryID: "delivery-delete-failed", ChannelID: channel.ChannelID, EventType: "system.failed", Level: models.WebhookLevelInfo, Status: models.WebhookDeliveryStatusFailed, PayloadJSON: `{"event_type":"system.failed"}`, ErrorMessage: "prior failure"},
+	deliveries := []models.AlertDelivery{
+		{DeliveryID: "delivery-delete-pending", ChannelID: channel.ChannelID, EventType: "system.pending", Level: models.WebhookLevelInfo, Status: models.AlertDeliveryStatusPending, PayloadJSON: `{"event_type":"system.pending"}`},
+		{DeliveryID: "delivery-delete-retrying", ChannelID: channel.ChannelID, EventType: "system.retrying", Level: models.WebhookLevelInfo, Status: models.AlertDeliveryStatusRetrying, PayloadJSON: `{"event_type":"system.retrying"}`, NextRetryAt: &retryAt},
+		{DeliveryID: "delivery-delete-processing", ChannelID: channel.ChannelID, EventType: "system.processing", Level: models.WebhookLevelInfo, Status: models.AlertDeliveryStatusProcessing, PayloadJSON: `{"event_type":"system.processing"}`, ClaimToken: "active-worker", ClaimedAt: &now, ClaimExpiresAt: &claimExpiresAt},
+		{DeliveryID: "delivery-delete-success", ChannelID: channel.ChannelID, EventType: "system.success", Level: models.WebhookLevelInfo, Status: models.AlertDeliveryStatusSuccess, PayloadJSON: `{"event_type":"system.success"}`, SentAt: &now, ErrorMessage: "prior success"},
+		{DeliveryID: "delivery-delete-failed", ChannelID: channel.ChannelID, EventType: "system.failed", Level: models.WebhookLevelInfo, Status: models.AlertDeliveryStatusFailed, PayloadJSON: `{"event_type":"system.failed"}`, ErrorMessage: "prior failure"},
 	}
 	require.NoError(t, db.Create(&deliveries).Error)
 
 	require.NoError(t, service.DeleteChannel(channel.ChannelID))
 
 	for _, deliveryID := range []string{"delivery-delete-pending", "delivery-delete-retrying", "delivery-delete-processing"} {
-		var stored models.WebhookDelivery
+		var stored models.AlertDelivery
 		require.NoError(t, db.Where("delivery_id = ?", deliveryID).First(&stored).Error)
-		require.Equal(t, models.WebhookDeliveryStatusFailed, stored.Status)
+		require.Equal(t, models.AlertDeliveryStatusFailed, stored.Status)
 		require.Equal(t, "Webhook channel deleted", stored.ErrorMessage)
 		require.Nil(t, stored.NextRetryAt)
 		require.Empty(t, stored.ClaimToken)
@@ -295,14 +295,14 @@ func TestSystemWebhookServiceDeleteChannelFinalizesActiveDeliveries(t *testing.T
 		require.Nil(t, stored.ClaimExpiresAt)
 	}
 
-	var success models.WebhookDelivery
+	var success models.AlertDelivery
 	require.NoError(t, db.Where("delivery_id = ?", "delivery-delete-success").First(&success).Error)
-	require.Equal(t, models.WebhookDeliveryStatusSuccess, success.Status)
+	require.Equal(t, models.AlertDeliveryStatusSuccess, success.Status)
 	require.Equal(t, "prior success", success.ErrorMessage)
 
-	var failed models.WebhookDelivery
+	var failed models.AlertDelivery
 	require.NoError(t, db.Where("delivery_id = ?", "delivery-delete-failed").First(&failed).Error)
-	require.Equal(t, models.WebhookDeliveryStatusFailed, failed.Status)
+	require.Equal(t, models.AlertDeliveryStatusFailed, failed.Status)
 	require.Equal(t, "prior failure", failed.ErrorMessage)
 }
 
@@ -313,20 +313,20 @@ func TestSystemWebhookServiceProcessDeliveryFinalizesClaimWhenChannelDeleted(t *
 	service.SetDispatcher(dispatcher)
 	now := time.Now()
 	claimExpiresAt := now.Add(SystemWebhookDeliveryClaimTTL)
-	channel := models.WebhookChannel{ChannelID: "webhook-deleted-while-claimed", Name: "Deleted While Claimed", Provider: models.WebhookProviderGeneric, Enabled: true, Status: models.WebhookChannelStatusActive, MinLevel: models.WebhookLevelInfo, ConfigJSON: `{"url":"https://example.test"}`}
-	delivery := models.WebhookDelivery{DeliveryID: "delivery-deleted-while-claimed", ChannelID: channel.ChannelID, EventType: "system.claimed", Level: models.WebhookLevelInfo, Status: models.WebhookDeliveryStatusProcessing, PayloadJSON: `{"event_type":"system.claimed"}`, ClaimToken: "claimed-worker", ClaimedAt: &now, ClaimExpiresAt: &claimExpiresAt}
+	channel := models.AlertChannel{ChannelID: "webhook-deleted-while-claimed", Name: "Deleted While Claimed", Provider: models.WebhookProviderGeneric, Enabled: true, Status: models.WebhookChannelStatusActive, MinLevel: models.WebhookLevelInfo, ConfigJSON: `{"url":"https://example.test"}`}
+	delivery := models.AlertDelivery{DeliveryID: "delivery-deleted-while-claimed", ChannelID: channel.ChannelID, EventType: "system.claimed", Level: models.WebhookLevelInfo, Status: models.AlertDeliveryStatusProcessing, PayloadJSON: `{"event_type":"system.claimed"}`, ClaimToken: "claimed-worker", ClaimedAt: &now, ClaimExpiresAt: &claimExpiresAt}
 	require.NoError(t, db.Create(&channel).Error)
 	require.NoError(t, db.Create(&delivery).Error)
 	require.NoError(t, db.Delete(&channel).Error)
 
 	processed, err := service.processDelivery(context.Background(), delivery, now)
 	require.NoError(t, err)
-	require.Equal(t, models.WebhookDeliveryStatusFailed, processed.Status)
+	require.Equal(t, models.AlertDeliveryStatusFailed, processed.Status)
 	require.Empty(t, dispatcher.events)
 
-	var stored models.WebhookDelivery
+	var stored models.AlertDelivery
 	require.NoError(t, db.Where("delivery_id = ?", delivery.DeliveryID).First(&stored).Error)
-	require.Equal(t, models.WebhookDeliveryStatusFailed, stored.Status)
+	require.Equal(t, models.AlertDeliveryStatusFailed, stored.Status)
 	require.Equal(t, "Webhook channel deleted", stored.ErrorMessage)
 	require.Nil(t, stored.NextRetryAt)
 	require.Empty(t, stored.ClaimToken)
@@ -347,17 +347,17 @@ func TestSystemWebhookServiceProcessPendingDeliveriesMarksFailedAfterMaxAttempts
 	service := NewSystemWebhookService(db)
 	service.SetDispatcher(stub)
 
-	channel := models.WebhookChannel{ChannelID: "webhook-max", Name: "Max", Provider: models.WebhookProviderGeneric, Enabled: true, Status: models.WebhookChannelStatusActive, MinLevel: models.WebhookLevelInfo, ConfigJSON: `{"url":"https://example.test"}`}
+	channel := models.AlertChannel{ChannelID: "webhook-max", Name: "Max", Provider: models.WebhookProviderGeneric, Enabled: true, Status: models.WebhookChannelStatusActive, MinLevel: models.WebhookLevelInfo, ConfigJSON: `{"url":"https://example.test"}`}
 	require.NoError(t, db.Create(&channel).Error)
-	delivery := models.WebhookDelivery{DeliveryID: "delivery-max", ChannelID: channel.ChannelID, EventType: "system.fail", Level: models.WebhookLevelCritical, Status: models.WebhookDeliveryStatusPending, Attempts: MaxWebhookDeliveryAttempts - 1, PayloadJSON: `{"event_type":"system.fail","level":"critical","title":"Fail","message":"failed"}`}
+	delivery := models.AlertDelivery{DeliveryID: "delivery-max", ChannelID: channel.ChannelID, EventType: "system.fail", Level: models.WebhookLevelCritical, Status: models.AlertDeliveryStatusPending, Attempts: MaxWebhookDeliveryAttempts - 1, PayloadJSON: `{"event_type":"system.fail","level":"critical","title":"Fail","message":"failed"}`}
 	require.NoError(t, db.Create(&delivery).Error)
 
 	_, err := service.ProcessPendingDeliveries(10)
 	require.NoError(t, err)
 
-	var stored models.WebhookDelivery
+	var stored models.AlertDelivery
 	require.NoError(t, db.Where("delivery_id = ?", delivery.DeliveryID).First(&stored).Error)
-	require.Equal(t, models.WebhookDeliveryStatusFailed, stored.Status)
+	require.Equal(t, models.AlertDeliveryStatusFailed, stored.Status)
 	require.Equal(t, MaxWebhookDeliveryAttempts, stored.Attempts)
 	require.Nil(t, stored.NextRetryAt)
 	require.Equal(t, "渠道服务暂时异常，请稍后重试。", stored.ErrorMessage)
@@ -371,7 +371,7 @@ func TestSystemWebhookServiceProcessPendingDeliveriesUsesChannelRetryLimit(t *te
 		err:    errors.New("still failing"),
 	}}})
 
-	channel := models.WebhookChannel{
+	channel := models.AlertChannel{
 		ChannelID:            "webhook-retry-limit",
 		Name:                 "Retry Limit",
 		Provider:             models.WebhookProviderGeneric,
@@ -384,12 +384,12 @@ func TestSystemWebhookServiceProcessPendingDeliveriesUsesChannelRetryLimit(t *te
 		RetryIntervalSeconds: 5,
 	}
 	require.NoError(t, db.Create(&channel).Error)
-	delivery := models.WebhookDelivery{
+	delivery := models.AlertDelivery{
 		DeliveryID:  "delivery-retry-limit",
 		ChannelID:   channel.ChannelID,
 		EventType:   "system.fail",
 		Level:       models.WebhookLevelCritical,
-		Status:      models.WebhookDeliveryStatusPending,
+		Status:      models.AlertDeliveryStatusPending,
 		Attempts:    1,
 		PayloadJSON: `{"event_type":"system.fail","level":"critical","title":"Fail","message":"failed"}`,
 	}
@@ -398,9 +398,9 @@ func TestSystemWebhookServiceProcessPendingDeliveriesUsesChannelRetryLimit(t *te
 	_, err := service.ProcessPendingDeliveries(10)
 	require.NoError(t, err)
 
-	var stored models.WebhookDelivery
+	var stored models.AlertDelivery
 	require.NoError(t, db.Where("delivery_id = ?", delivery.DeliveryID).First(&stored).Error)
-	require.Equal(t, models.WebhookDeliveryStatusFailed, stored.Status)
+	require.Equal(t, models.AlertDeliveryStatusFailed, stored.Status)
 	require.Equal(t, 2, stored.Attempts)
 }
 
@@ -410,9 +410,9 @@ func TestSystemWebhookServiceClaimsDeliveryOnceAcrossInstances(t *testing.T) {
 	require.NoError(t, err)
 	sqlDB.SetMaxOpenConns(1)
 
-	channel := models.WebhookChannel{ChannelID: "webhook-claim", Name: "Claim", Provider: models.WebhookProviderGeneric, Enabled: true, Status: models.WebhookChannelStatusActive, MinLevel: models.WebhookLevelInfo, ConfigJSON: `{"url":"https://example.test"}`}
+	channel := models.AlertChannel{ChannelID: "webhook-claim", Name: "Claim", Provider: models.WebhookProviderGeneric, Enabled: true, Status: models.WebhookChannelStatusActive, MinLevel: models.WebhookLevelInfo, ConfigJSON: `{"url":"https://example.test"}`}
 	require.NoError(t, db.Create(&channel).Error)
-	delivery := models.WebhookDelivery{DeliveryID: "delivery-claim", ChannelID: channel.ChannelID, EventType: "system.claim", Level: models.WebhookLevelInfo, Status: models.WebhookDeliveryStatusPending, PayloadJSON: `{"event_type":"system.claim","level":"info","title":"Claim","message":"claimed"}`}
+	delivery := models.AlertDelivery{DeliveryID: "delivery-claim", ChannelID: channel.ChannelID, EventType: "system.claim", Level: models.WebhookLevelInfo, Status: models.AlertDeliveryStatusPending, PayloadJSON: `{"event_type":"system.claim","level":"info","title":"Claim","message":"claimed"}`}
 	require.NoError(t, db.Create(&delivery).Error)
 
 	firstDispatcher := &stubWebhookDispatcher{}
@@ -439,9 +439,9 @@ func TestSystemWebhookServiceClaimsDeliveryOnceAcrossInstances(t *testing.T) {
 	require.NoError(t, <-errs)
 
 	require.Equal(t, 1, len(firstDispatcher.events)+len(secondDispatcher.events))
-	var stored models.WebhookDelivery
+	var stored models.AlertDelivery
 	require.NoError(t, db.Where("delivery_id = ?", delivery.DeliveryID).First(&stored).Error)
-	require.Equal(t, models.WebhookDeliveryStatusSuccess, stored.Status)
+	require.Equal(t, models.AlertDeliveryStatusSuccess, stored.Status)
 	require.Empty(t, stored.ClaimToken)
 	require.Nil(t, stored.ClaimedAt)
 	require.Nil(t, stored.ClaimExpiresAt)
@@ -453,10 +453,10 @@ func TestSystemWebhookServiceReclaimsExpiredDeliveryLease(t *testing.T) {
 	dispatcher := &stubWebhookDispatcher{}
 	service.SetDispatcher(dispatcher)
 
-	channel := models.WebhookChannel{ChannelID: "webhook-reclaim", Name: "Reclaim", Provider: models.WebhookProviderGeneric, Enabled: true, Status: models.WebhookChannelStatusActive, MinLevel: models.WebhookLevelInfo, ConfigJSON: `{"url":"https://example.test"}`}
+	channel := models.AlertChannel{ChannelID: "webhook-reclaim", Name: "Reclaim", Provider: models.WebhookProviderGeneric, Enabled: true, Status: models.WebhookChannelStatusActive, MinLevel: models.WebhookLevelInfo, ConfigJSON: `{"url":"https://example.test"}`}
 	require.NoError(t, db.Create(&channel).Error)
 	expiredAt := time.Now().Add(-time.Minute)
-	delivery := models.WebhookDelivery{DeliveryID: "delivery-reclaim", ChannelID: channel.ChannelID, EventType: "system.reclaim", Level: models.WebhookLevelInfo, Status: models.WebhookDeliveryStatusProcessing, PayloadJSON: `{"event_type":"system.reclaim","level":"info","title":"Reclaim","message":"reclaimed"}`, ClaimToken: "expired-worker", ClaimedAt: &expiredAt, ClaimExpiresAt: &expiredAt}
+	delivery := models.AlertDelivery{DeliveryID: "delivery-reclaim", ChannelID: channel.ChannelID, EventType: "system.reclaim", Level: models.WebhookLevelInfo, Status: models.AlertDeliveryStatusProcessing, PayloadJSON: `{"event_type":"system.reclaim","level":"info","title":"Reclaim","message":"reclaimed"}`, ClaimToken: "expired-worker", ClaimedAt: &expiredAt, ClaimExpiresAt: &expiredAt}
 	require.NoError(t, db.Create(&delivery).Error)
 
 	processed, err := service.ProcessPendingDeliveries(1)
@@ -464,14 +464,14 @@ func TestSystemWebhookServiceReclaimsExpiredDeliveryLease(t *testing.T) {
 	require.Len(t, processed, 1)
 	require.Len(t, dispatcher.events, 1)
 
-	var stored models.WebhookDelivery
+	var stored models.AlertDelivery
 	require.NoError(t, db.Where("delivery_id = ?", delivery.DeliveryID).First(&stored).Error)
-	require.Equal(t, models.WebhookDeliveryStatusSuccess, stored.Status)
+	require.Equal(t, models.AlertDeliveryStatusSuccess, stored.Status)
 	require.Empty(t, stored.ClaimToken)
 }
 
 func TestWebhookRetryDelayUsesChannelPolicy(t *testing.T) {
-	channel := models.WebhookChannel{}
+	channel := models.AlertChannel{}
 	require.Equal(t, time.Minute, webhookRetryDelay(channel, 1))
 	require.Equal(t, 4*time.Minute, webhookRetryDelay(channel, 2))
 
@@ -487,7 +487,7 @@ func TestWebhookRetryDelayUsesChannelPolicy(t *testing.T) {
 }
 
 func TestWebhookRetryDelayCapsBeforeDurationOverflow(t *testing.T) {
-	channel := models.WebhookChannel{
+	channel := models.AlertChannel{
 		RetryStrategy:        "exponential",
 		RetryIntervalSeconds: 24 * 60 * 60,
 		MaxRetryDelaySeconds: 7 * 24 * 60 * 60,

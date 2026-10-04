@@ -1,5 +1,5 @@
 /******************************************************************************
- *  File: frontend/src/views/system/WebhookDeliveryDetailDialog.vue
+ *  File: frontend/src/views/profile/alert/WebhookDeliveryDetailDialog.vue
  *  Description: Vue component WebhookDeliveryDetailDialog for WebhookDeliveryDetailDialog, with script setup and template
  *  
  *  Author: Devin Bell
