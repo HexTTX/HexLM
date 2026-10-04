@@ -119,6 +119,7 @@ const (
 	alertChannelsMigrationVersion                           int64 = 94
 	webhookEventsMigrationVersion                           int64 = 95
 	userLevelsMigrationVersion                              int64 = 96
+	purchasePerksMigrationVersion                           int64 = 97
 	shopProductMaximumQuantityMigrationVersion              int64 = 32
 )
 
@@ -565,6 +566,7 @@ var migrationStatementSkippers = map[int64]migrationStatementSkipper{
 	promotionsMigrationVersion:                              skipRecentMigrationStatement,
 	alertChannelsMigrationVersion:                           skipRecentMigrationStatement,
 	userLevelsMigrationVersion:                              skipRecentMigrationStatement,
+	purchasePerksMigrationVersion:                           skipRecentMigrationStatement,
 	productLegacyRestrictionRecoveryMigrationVersion:        skipRecentMigrationStatement,
 	cloudConfigReconciliationRecoveryMigrationVersion:       skipRecentMigrationStatement,
 	40: skipRecentMigrationStatement,
@@ -649,6 +651,7 @@ var recentMigrationStatementSkippers = map[int64]normalizedMigrationStatementSki
 	promotionsMigrationVersion:                              skipMigration93Statement,
 	alertChannelsMigrationVersion:                           skipMigration94Statement,
 	userLevelsMigrationVersion:                              skipColumnPresenceStatement,
+	purchasePerksMigrationVersion:                           skipColumnPresenceStatement,
 	productLegacyRestrictionRecoveryMigrationVersion:        skipMigration43Statement,
 	cloudConfigReconciliationRecoveryMigrationVersion:       skipMigration42Statement,
 	40: skipMigration40Statement,

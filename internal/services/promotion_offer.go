@@ -17,11 +17,13 @@ import (
 var ErrCouponInvalid = errors.New("coupon cannot be used")
 
 // Offer is what one order of a price row costs through the store or the app now: the row's price,
-// what a sale or a coupon took off and what is left to pay.
+// what a level perk, a sale or a coupon took off and what is left to pay. Perk is the kind of the
+// level perk taken, empty for none.
 type Offer struct {
 	ListMinor     int64
 	DiscountMinor int64
 	AmountMinor   int64
+	Perk          string
 	Sale          *models.PriceSale
 	Coupon        *models.Coupon
 }
@@ -29,7 +31,11 @@ type Offer struct {
 // apply writes the offer onto a purchase about to be placed.
 func (o Offer) apply(purchase *models.Purchase) {
 	purchase.AmountMinor, purchase.DiscountMinor = o.AmountMinor, o.DiscountMinor
-	purchase.CouponID, purchase.SaleID = nil, nil
+	purchase.CouponID, purchase.SaleID, purchase.PerkKind = nil, nil, nil
+	if o.Perk != "" {
+		perk := o.Perk
+		purchase.PerkKind = &perk
+	}
 	if o.Coupon != nil {
 		couponID := o.Coupon.CouponID
 		purchase.CouponID = &couponID
@@ -103,11 +109,17 @@ func couponDiscount(coupon *models.Coupon, amountMinor int64) int64 {
 }
 
 // priceOffer prices one order of a row through the store or the app (decisions CouponShape,
-// SaleWindow): a running sale takes the row down and takes no coupon; otherwise a code given is
-// tried. A line with promotions off sells at the price and takes no code. endUserID is empty for
-// an anonymous store buyer, whom only the coupon's total limits.
-func priceOffer(db *gorm.DB, app *models.App, row *models.Pricing, couponCode, endUserID string, now time.Time) (Offer, error) {
+// SaleWindow, LevelPerksNow): an in-app buyer's level perk takes the row down first; a running sale
+// takes it down instead when that is cheaper, and the row then takes no coupon; otherwise a code
+// given is tried on what the perk left. A line with promotions off takes no code. endUserID is
+// empty for an anonymous store buyer, whom only the coupon's total limits,
+// and who never has a perk.
+func priceOffer(db *gorm.DB, app *models.App, row *models.Pricing, couponCode, endUserID string, perk levelPerk, now time.Time) (Offer, error) {
 	offer := Offer{ListMinor: row.AmountMinor, AmountMinor: row.AmountMinor}
+	if perk.kind != "" {
+		offer.Perk, offer.AmountMinor = perk.kind, rateOf(row.AmountMinor, perk.bps)
+		offer.DiscountMinor = row.AmountMinor - offer.AmountMinor
+	}
 	code := normalizeCouponCode(couponCode)
 	if !app.PromotionEnabled {
 		if code != "" {
@@ -123,8 +135,10 @@ func priceOffer(db *gorm.DB, app *models.App, row *models.Pricing, couponCode, e
 		if code != "" {
 			return offer, ErrCouponInvalid
 		}
-		offer.Sale, offer.AmountMinor = sale, rateOf(row.AmountMinor, sale.RateBps)
-		offer.DiscountMinor = row.AmountMinor - offer.AmountMinor
+		if price := rateOf(row.AmountMinor, sale.RateBps); offer.Perk == "" || price < offer.AmountMinor {
+			offer.Sale, offer.Perk, offer.AmountMinor = sale, "", price
+			offer.DiscountMinor = row.AmountMinor - offer.AmountMinor
+		}
 		return offer, nil
 	}
 	if code == "" {
@@ -153,8 +167,8 @@ func priceOffer(db *gorm.DB, app *models.App, row *models.Pricing, couponCode, e
 			return offer, ErrCouponInvalid
 		}
 	}
-	offer.Coupon, offer.DiscountMinor = &coupon, couponDiscount(&coupon, row.AmountMinor)
-	offer.AmountMinor = row.AmountMinor - offer.DiscountMinor
+	offer.Coupon, offer.AmountMinor = &coupon, offer.AmountMinor-couponDiscount(&coupon, offer.AmountMinor)
+	offer.DiscountMinor = row.AmountMinor - offer.AmountMinor
 	return offer, nil
 }
 
@@ -199,15 +213,23 @@ func placeWithOffer(db *gorm.DB, purchase *models.Purchase) error {
 	})
 }
 
-// withSales prices the items of a store or in-app listing at the sales running on the line now,
-// keeping the price each came down from and when its sale ends.
-func withSales(db *gorm.DB, app *models.App, items []StoreItem, now time.Time) ([]StoreItem, error) {
-	if !app.PromotionEnabled || len(items) == 0 {
+// withOffers prices the items of a store or in-app listing the way an order of each would be priced
+// now (decisions SaleWindow, LevelPerksNow): an in-app buyer's level perk first, the sale running on
+// the row instead when that is cheaper. An item keeps the price it came down from; only a sale says
+// its rate and when it ends. perks is nil for a store listing.
+func withOffers(db *gorm.DB, app *models.App, items []StoreItem, perks *levelPerks, now time.Time) ([]StoreItem, error) {
+	if len(items) == 0 {
 		return items, nil
 	}
-	sales, err := runningSales(db, app.AppID, now)
-	if err != nil || len(sales) == 0 {
-		return items, err
+	var sales []models.PriceSale
+	if app.PromotionEnabled {
+		var err error
+		if sales, err = runningSales(db, app.AppID, now); err != nil {
+			return nil, err
+		}
+	}
+	if len(sales) == 0 && perks == nil {
+		return items, nil
 	}
 	var rows []models.Pricing
 	if err := db.Where("app_id = ?", app.AppID).Find(&rows).Error; err != nil {
@@ -217,20 +239,30 @@ func withSales(db *gorm.DB, app *models.App, items []StoreItem, now time.Time) (
 	if err != nil {
 		return nil, err
 	}
-	onSale := map[string]*models.PriceSale{}
-	for _, row := range rows {
-		if sale := saleOnRow(sales, row.PriceID); sale != nil {
-			onSale[row.ItemType+"|"+row.ItemCode+"|"+editions[row.EditionID].Code] = sale
-		}
+	byItem := make(map[string]*models.Pricing, len(rows))
+	for i := range rows {
+		byItem[rows[i].ItemType+"|"+rows[i].ItemCode+"|"+editions[rows[i].EditionID].Code] = &rows[i]
 	}
 	for i := range items {
 		item := &items[i]
-		sale := onSale[item.ItemType+"|"+item.ItemCode+"|"+item.Edition]
-		if sale == nil {
+		row := byItem[item.ItemType+"|"+item.ItemCode+"|"+item.Edition]
+		if row == nil {
 			continue
 		}
-		ends := sale.EndAt
-		item.ListMinor, item.AmountMinor, item.SaleRateBps, item.SaleEndsAt = item.AmountMinor, rateOf(item.AmountMinor, sale.RateBps), sale.RateBps, &ends
+		price := row.AmountMinor
+		perk := perks.on(row)
+		if perk.kind != "" {
+			price = rateOf(row.AmountMinor, perk.bps)
+		}
+		if sale := saleOnRow(sales, row.PriceID); sale != nil {
+			if salePrice := rateOf(row.AmountMinor, sale.RateBps); perk.kind == "" || salePrice < price {
+				ends := sale.EndAt
+				price, item.SaleRateBps, item.SaleEndsAt = salePrice, sale.RateBps, &ends
+			}
+		}
+		if price != row.AmountMinor {
+			item.ListMinor, item.AmountMinor = row.AmountMinor, price
+		}
 	}
 	return items, nil
 }

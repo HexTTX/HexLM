@@ -224,7 +224,7 @@ func (s *StoreCheckoutService) ViewAt(storeID string, now time.Time) (*StoreView
 	if view.Items, err = s.storeItems(app); err != nil {
 		return nil, err
 	}
-	if view.Items, err = withSales(s.db, app, view.Items, now); err != nil {
+	if view.Items, err = withOffers(s.db, app, view.Items, nil, now); err != nil {
 		return nil, err
 	}
 	if view.Wallets, err = s.storeWalletsOf(app); err != nil {
@@ -290,7 +290,7 @@ func (s *StoreCheckoutService) CreateOrder(storeID string, input StoreOrderInput
 			email = ""
 		}
 	}
-	offer, err := priceOffer(s.db, app, row, input.CouponCode, "", now)
+	offer, err := priceOffer(s.db, app, row, input.CouponCode, "", levelPerk{}, now)
 	if err != nil {
 		return nil, err
 	}
@@ -328,7 +328,7 @@ func (s *StoreCheckoutService) Quote(storeID string, input StoreOrderInput, now 
 	if err != nil {
 		return nil, err
 	}
-	offer, err := priceOffer(s.db, app, row, input.CouponCode, "", now)
+	offer, err := priceOffer(s.db, app, row, input.CouponCode, "", levelPerk{}, now)
 	if err != nil {
 		return nil, err
 	}

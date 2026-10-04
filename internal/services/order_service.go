@@ -133,9 +133,10 @@ type OrderView struct {
 	// is its seats.
 	BuyerOrgID   string `json:"buyer_org_id"`
 	BuyerOrgName string `json:"buyer_org_name"`
-	// What a coupon or a sale took off, and which: the coupon's code or the sale's name, empty once
-	// it was deleted.
+	// What a level perk, a coupon or a sale took off, and which: the perk's kind (Level or Upgrade),
+	// the coupon's code or the sale's name, the last two empty once deleted.
 	DiscountMinor int64  `json:"discount_minor"`
+	PerkKind      string `json:"perk_kind"`
 	CouponCode    string `json:"coupon_code"`
 	SaleName      string `json:"sale_name"`
 	Quantity      int64  `json:"quantity"`
@@ -754,6 +755,9 @@ func (s *OrderService) views(purchases []models.Purchase, now time.Time) ([]Orde
 		}
 		view.Quantity = purchase.Quantity
 		view.DiscountMinor = purchase.DiscountMinor
+		if purchase.PerkKind != nil {
+			view.PerkKind = *purchase.PerkKind
+		}
 		if purchase.CouponID != nil {
 			view.CouponCode = promotions[*purchase.CouponID]
 		}

@@ -45,6 +45,12 @@ const PurchaseIDPrefix = "pu"
 // OutTradeNoPrefix starts the order number a purchase is known by at the payment channel.
 const OutTradeNoPrefix = "pt"
 
+// Level perks an in-app purchase can take: the level discount or the upgrade discount.
+const (
+	PurchasePerkLevel   = "Level"
+	PurchasePerkUpgrade = "Upgrade"
+)
+
 // Where a purchase's hold on the daily payment cap stands.
 const (
 	CapStateHeld     = "Held"
@@ -71,10 +77,12 @@ type Purchase struct {
 	Quantity int64 `gorm:"not null;default:0;column:quantity" json:"quantity"`
 	// Unit: the currency's minor unit (fen for CNY), never a float.
 	AmountMinor int64 `gorm:"not null;column:amount_minor" json:"amount_minor"`
-	// What a coupon or a sale took off; AmountMinor is what was left to pay.
+	// What a coupon, a sale or a level perk took off; AmountMinor is what was left to pay (decisions
+	// CouponShape, LevelPerkGaps). An in-app purchase's PerkKind is never set with SaleID.
 	DiscountMinor    int64   `gorm:"not null;default:0;column:discount_minor" json:"discount_minor"`
 	CouponID         *string `gorm:"size:36;index:idx_purchases_coupon;column:coupon_id" json:"coupon_id,omitempty"`
 	SaleID           *string `gorm:"size:36;column:sale_id" json:"sale_id,omitempty"`
+	PerkKind         *string `gorm:"size:16;column:perk_kind" json:"perk_kind,omitempty"`
 	Currency         string  `gorm:"size:3;not null;column:currency" json:"currency"`
 	PayChannel       string  `gorm:"size:16;not null;default:'';column:pay_channel" json:"pay_channel"`
 	MerchantConfigID *string `gorm:"size:36;column:merchant_config_id" json:"merchant_config_id,omitempty"`

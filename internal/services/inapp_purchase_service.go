@@ -75,8 +75,9 @@ func NewInAppService(db ...*gorm.DB) *InAppService {
 	return &InAppService{db: selectServiceDB(db...)}
 }
 
-// PriceList reads what the line sells in the app at a moment, the sales running then included; a
-// closed store or an enterprise identity gets an empty list.
+// PriceList reads what the line sells in the app at a moment, priced for the identity: its level
+// perks and the sales running then included. A closed store or an enterprise identity gets an
+// empty list.
 func (s *InAppService) PriceList(app *models.App, identity *Identity, now time.Time) (*InAppPriceList, error) {
 	list := &InAppPriceList{Items: []StoreItem{}, Wallets: []string{}}
 	if !app.MarketEnabled || identity.Credential.OrganizationID != nil {
@@ -90,7 +91,11 @@ func (s *InAppService) PriceList(app *models.App, identity *Identity, now time.T
 	if err != nil {
 		return nil, err
 	}
-	if items, err = withSales(s.db, app, items, now); err != nil {
+	perks, err := loadLevelPerks(s.db, app, identity, now)
+	if err != nil {
+		return nil, err
+	}
+	if items, err = withOffers(s.db, app, items, perks, now); err != nil {
 		return nil, err
 	}
 	list.Items, list.Wallets = items, wallets
@@ -117,7 +122,11 @@ func (s *InAppService) Buy(input InAppBuyInput, now time.Time) (*InAppOrder, err
 		return nil, err
 	}
 	endUserID := identity.EndUser.EndUserID
-	offer, err := priceOffer(s.db, app, row, input.CouponCode, endUserID, now)
+	perks, err := loadLevelPerks(s.db, app, identity, now)
+	if err != nil {
+		return nil, err
+	}
+	offer, err := priceOffer(s.db, app, row, input.CouponCode, endUserID, perks.on(row), now)
 	if err != nil {
 		return nil, err
 	}
