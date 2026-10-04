@@ -29,6 +29,7 @@ const mobileEmptyAppToolbarModes = new Map<string, Exclude<MobileEmptyAppToolbar
   ['/cloud/telemetry', 'collapse'],
   ['/market/products', 'collapse'],
   ['/market/notice', 'collapse'],
+  ['/market/promotions', 'collapse'],
   ['/agent/links', 'collapse'],
   ['/audit/script-errors', 'collapse'],
   ['/audit/logs', 'full-width-global-action'],
@@ -65,14 +66,15 @@ export function getActiveChildMenuPath(children: MenuChildItem[] | undefined, ro
   return matches[0]?.path ?? routePath;
 }
 
-// The paused commerce pages under 营销商城, 渠道分销 and 财务审计 read no application, so they get no
-// selector; the price list, the store notice and the store links follow the selected line.
+// The pages that list every line get no selector; the price list, the store notice, the promotions
+// and the store links follow the selected line.
 export function needsAppFilterForPath(routePath: string): boolean {
   return routePath.startsWith('/license') ||
          routePath === '/dashboard/enterprise' ||
          routePath.startsWith('/cloud') ||
          routePath === '/market/products' ||
          routePath === '/market/notice' ||
+         routePath === '/market/promotions' ||
          routePath === '/agent/links' ||
          routePath === '/audit/script-errors' ||
          routePath === '/audit/logs';

@@ -346,8 +346,9 @@ describe('MainLayout', () => {
   })
 
   it('drops the app selector and the empty phone control row on a paused page', async () => {
-    routerMocks.route.path = '/market/promotions'
-    routerMocks.route.meta = { title: '优惠活动', paused: true }
+    // No page is paused now; a made-up one under 营销商城 stands in for the next.
+    routerMocks.route.path = '/market/retired'
+    routerMocks.route.meta = { title: '旧页面', paused: true }
 
     const wrapper = await mountMainLayout()
     const controls = wrapper.get('#page-header-actions').element.parentElement

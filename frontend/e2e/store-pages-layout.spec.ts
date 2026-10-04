@@ -114,6 +114,45 @@ test('phones show one column with the pay bar at the bottom', async ({ page }) =
   await expect(page.getByTestId('store-pay-note').getByText('付款后卡号在订单页，请在软件里兑换', { exact: true })).toBeVisible()
 })
 
+test('a sale item keeps its card in line and the coupon field sits beside its button', async ({ page }) => {
+  const onSale = { ...storeView, coupons: true, items: [
+    { item_type: 'TIME', item_code: 'Week', amount_minor: 990, features: [] },
+    { item_type: 'TIME', item_code: 'Mont', amount_minor: 2392, features: ['export', 'batch'], list_minor: 2990, sale_rate_bps: 8000, sale_ends_at: '2026-10-07T15:59:00Z' },
+    { item_type: 'TIME', item_code: 'Year', amount_minor: 19900, features: ['export', 'batch', 'cloud'] },
+    { item_type: 'ReBind', item_code: 'ReBind:3', amount_minor: 600, features: [] },
+  ] }
+  await page.route('**/api/**', async route => {
+    const path = new URL(route.request().url()).pathname
+    if (path === `/api/store/${STORE}`) return route.fulfill({ json: onSale })
+    if (path === `/api/store/${STORE}/quote`) return route.fulfill({ json: { list_minor: 600, discount_minor: 100, amount_minor: 500 } })
+    return route.fulfill({ json: {} })
+  })
+  await page.route('**/ping', route => route.fulfill({ json: { status: 'ok' } }))
+  for (const size of [DESKTOP, PHONE]) {
+    await page.setViewportSize(size)
+    await page.goto(`/store/${STORE}`)
+    await expect(page.getByTestId('store-item')).toHaveCount(4)
+    await expect(page.getByTestId('store-item-sale')).toHaveText('限时八折')
+    const cards = await boxesOf(page.getByTestId('store-item'))
+    near(cards[0]!.height, cards[1]!.height)
+    await page.getByTestId('store-item').nth(1).click()
+    await expect(page.getByTestId('store-sale-until')).toBeVisible()
+    await expectNoWrappedText(page.getByTestId('store-sale-until'))
+    await expectNoWrappedText(page.getByTestId('store-item').nth(1))
+    await expect(page.getByTestId('store-coupon')).toHaveCount(0)
+
+    await page.getByTestId('store-item').nth(0).click()
+    await page.getByTestId('store-coupon').fill('SAVE1')
+    await page.getByTestId('store-coupon-apply').click()
+    await expect(page.getByTestId('store-coupon-off')).toHaveText('券已减 ¥1.00')
+    const [field] = await boxesOf(page.getByTestId('store-coupon'))
+    const [apply] = await boxesOf(page.getByTestId('store-coupon-apply'))
+    near(field!.top, apply!.top)
+    near(field!.height, apply!.height)
+    await expectNoWrappedText(page.getByTestId('store-coupon-off'))
+    await noSidewaysScroll(page, size.width)
+  }
+})
 test('the order page is one centered card that lists the cards', async ({ page }) => {
   await mockApi(page)
   await page.setViewportSize(DESKTOP)

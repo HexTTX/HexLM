@@ -114,6 +114,45 @@ describe('StorePage', () => {
     expect(routerMocks.push).toHaveBeenCalledWith('/order/puAbCdEfGh23456789')
   })
 
+  it('sells sale items at their sale price and takes a coupon on the others', async () => {
+    mockedGet.mockImplementation(async (url: string) => ({ data: url.endsWith('/notice') ? notice : storeView({
+      coupons: true,
+      items: [
+        { item_type: 'TIME', item_code: 'Mont', amount_minor: 2392, features: [], list_minor: 2990, sale_rate_bps: 8000, sale_ends_at: '2026-10-07T23:59:00+08:00' },
+        { item_type: 'ReBind', item_code: 'ReBind:3', amount_minor: 600, features: [] },
+      ],
+    }) }))
+    const wrapper = await mountPage()
+
+    expect(wrapper.get('[data-testid="store-item-sale"]').text()).toBe('限时八折')
+    expect(wrapper.get('[data-testid="store-item-list-price"]').text()).toBe('¥29.90')
+    await wrapper.findAll('[data-testid="store-item"]')[0]!.trigger('click')
+    expect(wrapper.get('[data-testid="store-sale-until"]').text()).toContain('限时折扣至')
+    expect(wrapper.find('[data-testid="store-coupon"]').exists(), 'an item on sale takes no coupon').toBe(false)
+    expect(wrapper.get('[data-testid="store-total"]').text()).toBe('¥23.92')
+
+    await wrapper.findAll('[data-testid="store-item"]')[1]!.trigger('click')
+    await wrapper.get('[data-testid="store-coupon"]').setValue(' save1 ')
+    mockedPost.mockRejectedValueOnce(apiError(422, 59, '这个券码用不了'))
+    await wrapper.get('[data-testid="store-coupon-apply"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-testid="store-coupon-error"]').text()).toBe('这个券码用不了')
+
+    mockedPost.mockImplementation(async (url: string) => {
+      if (url.endsWith('/quote')) return { data: { list_minor: 600, discount_minor: 100, amount_minor: 500 } }
+      if (url.endsWith('/orders')) return { data: { purchase_id: 'puAbCdEfGh23456789' } }
+      return { data: { wallet: 'WeChat', kind: 'qr', content: 'weixin://wxpay/x', expires_at: '2026-10-03T10:15:00Z' } }
+    })
+    await wrapper.get('[data-testid="store-coupon-apply"]').trigger('click')
+    await flushPromises()
+    expect(mockedPost).toHaveBeenCalledWith('/api/store/stOwner7xKp2mQ9wRt/quote', { item_type: 'ReBind', item_code: 'ReBind:3', coupon_code: 'save1' })
+    expect(wrapper.get('[data-testid="store-coupon-off"]').text()).toBe('券已减 ¥1.00')
+    expect(wrapper.get('[data-testid="store-total"]').text()).toBe('¥5.00')
+    await wrapper.get('[data-testid="store-pay"]').trigger('click')
+    await flushPromises()
+    expect(mockedPost).toHaveBeenCalledWith('/api/store/stOwner7xKp2mQ9wRt/orders', expect.objectContaining({ item_code: 'ReBind:3', coupon_code: 'save1' }), NO_PROOF)
+  })
+
   it('sends a phone to the wallet page and lets it switch to scanning', async () => {
     setUserAgent(PHONE_AGENT)
     const assign = vi.fn()

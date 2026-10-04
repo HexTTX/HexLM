@@ -15,8 +15,6 @@
  ******************************************************************************/
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { mount } from '@vue/test-utils'
-import type { Component } from 'vue'
 
 const mockPublicGet = vi.fn()
 const mockCheckInstalled = vi.fn()
@@ -213,7 +211,7 @@ describe('router', () => {
     expect(router.currentRoute.value.path).toBe('/agent-portal/dashboard')
   })
 
-  it('opens the paused card with its own wording on a paused page', async () => {
+  it('opens the promotions page, the last of the paused commerce pages to come back', async () => {
     mockUserStore.token = 'admin-token'
     mockUserStore.user = { username: 'admin', role: 'admin' }
     const { default: router } = await import('./index')
@@ -222,26 +220,15 @@ describe('router', () => {
     await router.isReady()
     const route = router.currentRoute.value
     expect(route.path).toBe('/market/promotions')
-    expect(route.meta.paused).toBe(true)
+    expect(route.meta.paused).toBe(false)
     expect(route.meta.title).toBe('优惠活动')
-
-    // Navigation resolved the lazy component in place; render it without the mocked layout around it.
-    const pageComponent = route.matched[route.matched.length - 1]?.components?.default as Component
-    const wrapper = mount(pageComponent)
-
-    expect(wrapper.find('[data-testid="paused-page"]').exists()).toBe(true)
-    expect(wrapper.get('[data-testid="paused-page-title"]').text()).toBe('优惠活动正在重做')
-    expect(wrapper.get('[data-testid="paused-page-description"]').text()).toContain('新商城做好后再接上')
-    wrapper.unmount()
+    expect(route.meta.preserveQueryState).toBe(true)
   })
 
-  it('pauses the retired commerce pages in both portals and leaves live pages alone', async () => {
+  it('brings the retired commerce pages back in both portals', async () => {
     const { default: router, getAdminRouteLoader } = await import('./index')
-    const paused = ['/market/promotions']
 
-    for (const path of paused) {
-      expect(router.resolve(path).meta.paused, path).toBe(true)
-    }
+    expect(router.resolve('/market/promotions').meta.paused).toBe(false)
     expect(router.resolve('/agent/list').meta.paused).toBe(false)
     // Wholesale is back: the two old pages lead to its tabs.
     expect(router.resolve('/agent/wholesale').meta.paused).toBe(false)
@@ -268,7 +255,7 @@ describe('router', () => {
     // So is the sales ledger.
     expect(router.resolve('/audit/sales').meta.paused).toBe(false)
     expect(getAdminRouteLoader('/audit/sales')).toBeTypeOf('function')
-    // Hover prefetch still finds a component for a paused tab.
+    // Hover prefetch finds a component for every commerce tab.
     expect(getAdminRouteLoader('/market/promotions')).toBeTypeOf('function')
     expect(getAdminRouteLoader('/market/orders')).toBeTypeOf('function')
     expect(getAdminRouteLoader('/market/products')).toBeTypeOf('function')

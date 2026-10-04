@@ -240,7 +240,10 @@ onBeforeUnmount(() => {
                 <dt class="text-muted-foreground">商品</dt>
                 <dd data-testid="order-item" class="truncate">{{ storeItemTitle(order) }}</dd>
                 <dt class="text-muted-foreground">金额</dt>
-                <dd data-testid="order-amount" class="font-mono">{{ formatYuan(order.amount_minor) }}</dd>
+                <dd data-testid="order-amount" class="font-mono">
+                    {{ formatYuan(order.amount_minor) }}
+                    <span v-if="order.discount_minor" data-testid="order-discount" class="ml-1.5 font-sans text-xs text-muted-foreground">已优惠 {{ formatYuan(order.discount_minor) }}</span>
+                </dd>
                 <dt class="text-muted-foreground">订单号</dt>
                 <dd class="flex items-center gap-1">
                     <span data-testid="order-code" class="font-mono">{{ order.display_code }}</span>

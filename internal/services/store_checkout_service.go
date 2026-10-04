@@ -61,9 +61,11 @@ type StoreItem struct {
 	EditionName string   `json:"edition_name,omitempty"`
 	AmountMinor int64    `json:"amount_minor"`
 	Features    []string `json:"features"`
-	// On a running sale: the price the item came down from and when the sale ends.
-	ListMinor  int64      `json:"list_minor,omitempty"`
-	SaleEndsAt *time.Time `json:"sale_ends_at,omitempty"`
+	// On a running sale: the price the item came down from, the rate it sells at and when the sale
+	// ends.
+	ListMinor   int64      `json:"list_minor,omitempty"`
+	SaleRateBps int64      `json:"sale_rate_bps,omitempty"`
+	SaleEndsAt  *time.Time `json:"sale_ends_at,omitempty"`
 }
 
 // StoreView is what a store page shows. StoreID is the link the view was read through, after
@@ -76,6 +78,8 @@ type StoreView struct {
 	Items        []StoreItem `json:"items"`
 	Wallets      []string    `json:"wallets"`
 	EmailEnabled bool        `json:"email_enabled"`
+	// Whether the line takes coupon codes now: promotions on and a coupon running.
+	Coupons bool `json:"coupons"`
 }
 
 // StorePayEntry is what a buyer pays through, kept on the purchase until it is paid or closed.
@@ -231,6 +235,9 @@ func (s *StoreCheckoutService) ViewAt(storeID string, now time.Time) (*StoreView
 		return nil, err
 	}
 	view.EmailEnabled = sender != nil
+	if view.Coupons, err = couponsRunning(s.db, app, now); err != nil {
+		return nil, err
+	}
 	return view, nil
 }
 

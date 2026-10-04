@@ -36,7 +36,7 @@ const waiting: WholesaleOrder = {
   purchase_id: 'pu-ws-1', order_code: 'PzVkWNDY', app_id: 'app-1', app_name: '绘图工坊', source: 'wholesale', item_type: 'ReBind', item_code: 'ReBind:5',
   item_words: '换机码 · 5 张', amount_minor: 2000, currency: 'CNY', status: 'Created', overdue: false, purchased_at: '2026-10-04T04:18:00+08:00',
   paid_at: null, fulfilled_at: null, pay_channel: '', wallet: '', out_trade_no: '', platform_txn_id: '', buyer: null, advertiser: '',
-  buyer_agent_id: 'ws-1', buyer_agent_name: '星河数码', buyer_org_id: '', buyer_org_name: '', quantity: 2, sold_by_agent_id: '', sold_by_agent_name: '', created_by_name: '会长甲', note: '', card_total: 0, card_redeemed: 0,
+  buyer_agent_id: 'ws-1', buyer_agent_name: '星河数码', buyer_org_id: '', buyer_org_name: '', discount_minor: 0, coupon_code: '', sale_name: '', quantity: 2, sold_by_agent_id: '', sold_by_agent_name: '', created_by_name: '会长甲', note: '', card_total: 0, card_redeemed: 0,
   refund_ask_id: '', refund_status: '', packs: 2, pack_cards: 5, cards: 10, counts, expires_at: null,
 }
 const paid: WholesaleOrder = {

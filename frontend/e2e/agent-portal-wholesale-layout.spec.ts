@@ -10,7 +10,7 @@ const PHONE = { width: 390, height: 844 }
 const counts = { total: 0, unused: 0, redeemed: 0, expired: 0, revoked: 0 }
 const base = {
   app_id: 'e2e-app', app_name: '绘图工坊', source: 'wholesale', currency: 'CNY', pay_channel: '', wallet: '', out_trade_no: '', buyer: null, advertiser: '',
-  buyer_agent_id: 'e2e-agent', buyer_agent_name: '星河数码', buyer_org_id: '', buyer_org_name: '', created_by_name: '会长甲', note: '', refund_ask_id: '', refund_status: '',
+  buyer_agent_id: 'e2e-agent', buyer_agent_name: '星河数码', buyer_org_id: '', buyer_org_name: '', discount_minor: 0, coupon_code: '', sale_name: '', created_by_name: '会长甲', note: '', refund_ask_id: '', refund_status: '',
 }
 const orders = [
   { ...base, purchase_id: 'pu-1', order_code: 'PzVkWNDY', item_type: 'ReBind', item_code: 'ReBind:5', item_words: '换机码 · 5 张', amount_minor: 2000,

@@ -230,7 +230,7 @@ func withSales(db *gorm.DB, app *models.App, items []StoreItem, now time.Time) (
 			continue
 		}
 		ends := sale.EndAt
-		item.ListMinor, item.AmountMinor, item.SaleEndsAt = item.AmountMinor, rateOf(item.AmountMinor, sale.RateBps), &ends
+		item.ListMinor, item.AmountMinor, item.SaleRateBps, item.SaleEndsAt = item.AmountMinor, rateOf(item.AmountMinor, sale.RateBps), sale.RateBps, &ends
 	}
 	return items, nil
 }
@@ -258,4 +258,18 @@ func promotionNames(db *gorm.DB, couponIDs, saleIDs []string) (map[string]string
 		}
 	}
 	return names, nil
+}
+
+// couponsRunning reports whether a line takes coupon codes now: promotions on and at least one
+// coupon active within its term, so the store shows the coupon field only when it can be used.
+func couponsRunning(db *gorm.DB, app *models.App, now time.Time) (bool, error) {
+	if !app.PromotionEnabled {
+		return false, nil
+	}
+	started, startAt := instantCondition(db, "start_at", "<=", now)
+	open, endAt := instantCondition(db, "end_at", ">", now)
+	var count int64
+	err := db.Model(&models.Coupon{}).Where("app_id = ? AND status = ?", app.AppID, models.CouponStatusActive).
+		Where(started, startAt).Where(open, endAt).Count(&count).Error
+	return count > 0, err
 }

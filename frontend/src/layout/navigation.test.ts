@@ -62,6 +62,7 @@ describe('layout navigation state', () => {
   it('keeps the app selector on the store notice, one line at a time', () => {
     expect(getActiveParentMenu(menuItems, '/market/notice')?.path).toBe('/market');
     expect(needsAppFilterForPath('/market/notice')).toBe(true);
+    expect(needsAppFilterForPath('/market/promotions')).toBe(true);
     expect(getMobileEmptyAppToolbarMode('/market/notice', null)).toBe('collapse');
   });
 
@@ -80,7 +81,6 @@ describe('layout navigation state', () => {
 
   it('shows no app selector on the pages that read no single application', () => {
     [
-      '/market/promotions',
       '/agent/wholesale',
       '/agent/ledger',
     ].forEach(routePath => {

@@ -118,7 +118,8 @@ export const menuItems: MenuItem[] = [
     children: [
       { title: '商品定价', path: '/market/products', icon: Package },
       { title: '商城公告', path: '/market/notice', icon: Megaphone },
-      { title: '优惠活动', path: '/market/promotions', icon: Ticket },
+      // Coupons and sales share one page; the tab stays in the address.
+      { title: '优惠活动', path: '/market/promotions', icon: Ticket, preserveQueryState: true },
       { title: '交易订单', path: '/market/orders', icon: ShoppingCart },
       // The order page links here with the order to refund in the query; dropping it must not remount the page.
       { title: '退款审批', path: '/market/refunds', icon: Undo2, preserveQueryState: true }

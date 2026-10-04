@@ -470,7 +470,7 @@ test('keeps restored desktop list routes free of horizontal overflow', async ({ 
     { path: '/cloud/push', contentSelector: '[data-testid="push-page"]' },
     { path: '/cloud/storage', contentSelector: '[data-testid="cloud-storage-page"]' },
     { path: '/market/orders', contentSelector: '[data-testid="orders-page"]' },
-    { path: '/market/promotions', contentSelector: '[data-testid="paused-page"]' },
+    { path: '/market/promotions', contentSelector: '[data-testid="promotions-page"]' },
   ];
 
   delayCardResponse = false;

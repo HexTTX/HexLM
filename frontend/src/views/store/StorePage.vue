@@ -2,7 +2,9 @@
 // StorePage: a line's public store (FD 26.2). The buyer picks one item and a wallet, may leave an
 // email, and pays: the order is placed first and paid second, so a wallet that cannot be used
 // right now leaves the order on its page to try the other wallet. The seller's notice sits under
-// the line name (FD 26.8); a busy network answers a picture check before it may order again.
+// the line name (FD 26.8); a busy network answers a picture check before it may order again. Items
+// on a running sale sell at their sale price; while the line runs a coupon, the buyer may type its
+// code, see what it takes off and order with it (FD 26.2, 三十六).
 import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { AlertTriangle, Loader2, Smartphone, Store, QrCode } from 'lucide-vue-next';
@@ -10,9 +12,11 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { publicApi } from '@/lib/axios';
+import { momentWords } from '@/types/promotion';
 import {
-    STORE_PAY_UNAVAILABLE, STORE_RATE_LIMITED, detectPayMode, formatYuan, groupStoreItems, inAppBrowser, storeItemKey,
-    storeItemTitle, storeRequestError, type StoreItem, type StorePayEntry, type StorePayMode, type StoreView,
+    STORE_COUPON_CODE_MAX, STORE_COUPON_INVALID, STORE_PAY_UNAVAILABLE, STORE_RATE_LIMITED, detectPayMode, formatYuan, groupStoreItems,
+    inAppBrowser, storeItemKey, storeItemTitle, storeRequestError, type StoreItem, type StorePayEntry, type StorePayMode, type StoreQuote,
+    type StoreView,
 } from '@/types/store';
 import type { StoreNoticeView } from '@/types/storeNotice';
 import StoreHumanDialog from './components/StoreHumanDialog.vue';
@@ -43,12 +47,24 @@ const mode = ref<StorePayMode>(isPhone ? 'mobile' : 'scan');
 const chatApp = inAppBrowser(userAgent);
 const notice = ref<StoreNoticeView>({});
 const guard = useStoreGuard();
+// The coupon typed, the code it was applied with and what the server quoted for it.
+const couponCode = ref('');
+const appliedCode = ref('');
+const quote = ref<StoreQuote | null>(null);
+const couponError = ref('');
+const applying = ref(false);
 
 const groups = computed(() => (view.value ? groupStoreItems(view.value.items) : []));
 const selected = computed(() => view.value?.items.find(item => storeItemKey(item) === selectedKey.value) ?? null);
 const canPay = computed(() => Boolean(selected.value && wallet.value) && !submitting.value && !chatApp && !guard.coolingDown.value);
 const hasNotice = computed(() => Boolean(notice.value.content || notice.value.contact));
 const shownError = computed(() => (guard.coolingDown.value ? `操作太频繁，${guard.cooldown.value} 秒后再试` : submitError.value));
+// An item on sale takes no coupon; the field shows for the others while the line runs one.
+const takesCoupon = computed(() => Boolean(view.value?.coupons && selected.value && !selected.value.sale_ends_at));
+const total = computed(() => {
+    if (!selected.value) return null;
+    return appliedCode.value && quote.value ? quote.value.amount_minor : selected.value.amount_minor;
+});
 
 // The notice is extra: a store whose notice cannot be read still sells.
 async function loadNotice() {
@@ -83,6 +99,47 @@ function pick(item: StoreItem) {
     submitError.value = '';
 }
 
+function dropCoupon() {
+    appliedCode.value = '';
+    quote.value = null;
+}
+
+// Asks the server what the coupon takes off the item picked; nothing is held until the order.
+async function applyCoupon(code = couponCode.value.trim()) {
+    const item = selected.value;
+    couponError.value = '';
+    if (!item || !code) {
+        dropCoupon();
+        return;
+    }
+    applying.value = true;
+    try {
+        const response = await publicApi.post<StoreQuote>(`/api/store/${encodeURIComponent(storeId.value)}/quote`, {
+            item_type: item.item_type, item_code: item.item_code, ...(item.edition ? { edition: item.edition } : {}), coupon_code: code,
+        });
+        if (storeItemKey(item) !== selectedKey.value) return;
+        quote.value = response.data;
+        appliedCode.value = code;
+    } catch (err: unknown) {
+        dropCoupon();
+        const failure = storeRequestError(err);
+        couponError.value = failure.code === STORE_COUPON_INVALID ? '这个券码用不了' : failure.message || '暂时算不了，请稍后再试';
+    } finally {
+        applying.value = false;
+    }
+}
+
+// Another item is priced again with the coupon applied; an item on sale drops it.
+watch(selectedKey, () => {
+    if (!appliedCode.value) return;
+    if (takesCoupon.value) void applyCoupon(appliedCode.value);
+    else dropCoupon();
+});
+watch(couponCode, value => {
+    couponError.value = '';
+    if (value.trim() !== appliedCode.value) dropCoupon();
+});
+
 watch(email, () => { emailError.value = ''; });
 
 async function pay() {
@@ -100,6 +157,7 @@ async function pay() {
         const body = {
             item_type: item.item_type, item_code: item.item_code, ...(item.edition ? { edition: item.edition } : {}),
             email: view.value?.email_enabled ? typed : '',
+            ...(appliedCode.value && takesCoupon.value ? { coupon_code: appliedCode.value } : {}),
         };
         const created = await guard.guarded(proof => publicApi.post<{ purchase_id: string }>(
             `/api/store/${encodeURIComponent(storeId.value)}/orders`, body, { headers: humanProofHeaders(proof) },
@@ -111,6 +169,11 @@ async function pay() {
         const failure = storeRequestError(err);
         if (failure.code === STORE_RATE_LIMITED) {
             guard.coolDown(failure.retryAfter);
+            return;
+        }
+        if (failure.code === STORE_COUPON_INVALID) {
+            dropCoupon();
+            couponError.value = '这个券码用不了';
             return;
         }
         submitError.value = failure.message || '下单失败，请稍后再试';
@@ -214,8 +277,30 @@ watch(storeId, load);
                         <Input id="store-email" v-model="email" data-testid="store-email" type="email" inputmode="email" autocomplete="email" maxlength="128" placeholder="name@example.com" class="h-10" />
                         <p v-if="emailError" data-testid="store-email-error" class="text-xs text-destructive">{{ emailError }}</p>
                     </div>
+                    <p v-if="selected?.sale_ends_at" data-testid="store-sale-until" class="text-xs text-primary">限时折扣至 {{ momentWords(selected.sale_ends_at) }}</p>
+                    <div v-if="takesCoupon" class="space-y-1.5">
+                        <Label for="store-coupon" class="text-xs text-muted-foreground">优惠券码（选填）</Label>
+                        <div class="flex gap-2">
+                            <Input
+                                id="store-coupon"
+                                v-model="couponCode"
+                                data-testid="store-coupon"
+                                :maxlength="STORE_COUPON_CODE_MAX"
+                                autocomplete="off"
+                                spellcheck="false"
+                                placeholder="有券码就填"
+                                class="h-10 min-w-0 flex-1 font-mono uppercase"
+                            />
+                            <Button data-testid="store-coupon-apply" variant="outline" class="h-10 shrink-0" :disabled="applying || !couponCode.trim() || submitting" @click="applyCoupon()">
+                                <Loader2 v-if="applying" class="mr-1.5 h-4 w-4 animate-spin" />
+                                使用
+                            </Button>
+                        </div>
+                        <p v-if="couponError" data-testid="store-coupon-error" class="text-xs text-destructive">{{ couponError }}</p>
+                        <p v-else-if="appliedCode && quote" data-testid="store-coupon-off" class="text-xs text-primary">券已减 {{ formatYuan(quote.discount_minor) }}</p>
+                    </div>
                     <div class="hidden items-center justify-between gap-3 lg:flex">
-                        <span class="text-sm text-muted-foreground">合计 <span data-testid="store-total" class="font-mono text-lg font-bold text-foreground">{{ selected ? formatYuan(selected.amount_minor) : '—' }}</span></span>
+                        <span class="text-sm text-muted-foreground">合计 <span data-testid="store-total" class="font-mono text-lg font-bold text-foreground">{{ total !== null ? formatYuan(total) : '—' }}</span></span>
                         <Button data-testid="store-pay" :disabled="!canPay" class="min-w-[112px]" @click="pay">
                             <Loader2 v-if="submitting" class="mr-2 h-4 w-4 animate-spin" />
                             去付款
@@ -232,7 +317,7 @@ watch(storeId, load);
             <!-- Phones keep the total and the pay button in reach at the bottom. -->
             <div data-testid="store-pay-bar" class="fixed inset-x-0 bottom-0 z-10 border-t border-border bg-card px-4 py-3 lg:hidden">
                 <div class="mx-auto flex max-w-5xl items-center justify-between gap-3">
-                    <span class="text-sm text-muted-foreground">合计 <span data-testid="store-total-phone" class="font-mono text-lg font-bold text-foreground">{{ selected ? formatYuan(selected.amount_minor) : '—' }}</span></span>
+                    <span class="text-sm text-muted-foreground">合计 <span data-testid="store-total-phone" class="font-mono text-lg font-bold text-foreground">{{ total !== null ? formatYuan(total) : '—' }}</span></span>
                     <Button data-testid="store-pay-phone" :disabled="!canPay" class="min-w-[112px]" @click="pay">
                         <Loader2 v-if="submitting" class="mr-2 h-4 w-4 animate-spin" />
                         去付款

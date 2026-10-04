@@ -44,6 +44,9 @@ func TestACouponTakesItsAmountOrRateOffAStoreOrderAndCountsItsUses(t *testing.T)
 	f := setupStore(t)
 	off := f.coupon(t, CouponInput{Code: " save5 ", Name: "国庆减五元", Kind: models.CouponKindAmount, OffMinor: int64p(500), TotalLimit: int64p(2)})
 	require.Equal(t, "SAVE5", off.Code, "codes are kept upper case")
+	view, err := f.checkout.ViewAt(f.ownerStore, flowNow)
+	require.NoError(t, err)
+	require.True(t, view.Coupons, "the store shows the coupon field while one runs")
 
 	quote, err := f.checkout.Quote(f.ownerStore, StoreOrderInput{ItemType: models.ItemTypeTime, ItemCode: models.TimeTierMonth, CouponCode: "save5"}, flowNow)
 	require.NoError(t, err)
@@ -92,6 +95,9 @@ func TestACouponTakesItsAmountOrRateOffAStoreOrderAndCountsItsUses(t *testing.T)
 	require.NoError(t, f.db.Model(&models.App{}).Where("app_id = ?", "line-1").Update("promotion_enabled", false).Error)
 	_, err = f.checkout.Quote(f.ownerStore, StoreOrderInput{ItemType: models.ItemTypeTime, ItemCode: models.TimeTierMonth, CouponCode: "SAVE5"}, flowNow)
 	require.ErrorIs(t, err, ErrCouponInvalid, "a line with promotions off takes no code")
+	view, err = f.checkout.ViewAt(f.ownerStore, flowNow)
+	require.NoError(t, err)
+	require.False(t, view.Coupons)
 }
 
 func TestASaleSellsItsRowsAtTheRateAndTakesNoCoupon(t *testing.T) {
@@ -112,6 +118,7 @@ func TestASaleSellsItsRowsAtTheRateAndTakesNoCoupon(t *testing.T) {
 	}
 	require.EqualValues(t, 2392, month.AmountMinor, "29.90 at 80% is 23.92")
 	require.EqualValues(t, 2990, month.ListMinor)
+	require.EqualValues(t, 8000, month.SaleRateBps)
 	require.True(t, month.SaleEndsAt.Equal(flowNow.Add(time.Hour)))
 
 	purchase, err := f.orderWith(f.ownerStore, models.TimeTierMonth, "", flowNow)

@@ -19,7 +19,7 @@ import { endUserDisplayName } from '@/types/endUser';
 import { PAY_CHANNEL_LABELS, PAY_WALLET_LABELS, type PayChannel, type PayWallet } from '@/types/merchantConfig';
 import {
     OFFLINE_REF_MAX, ORDER_OVERDUE_CLASS, ORDER_OVERDUE_LABEL, ORDER_SOURCE_FILTERS, ORDER_STATUS_CLASSES, ORDER_STATUS_LABELS,
-    REFUND_UNDER_WAY, isConsoleOrder, parseSeatOrderCode, seatOrderLine, type Order,
+    REFUND_UNDER_WAY, isConsoleOrder, orderDiscountLine, parseSeatOrderCode, seatOrderLine, type Order,
 } from '@/types/order';
 import { formatFen } from '@/types/pricing';
 import { REFUND_STATUS_LABELS, type RefundStatus } from '@/types/refund';
@@ -103,6 +103,8 @@ const orderFacts = computed(() => {
         const packs = wholesalePackCards(item.item_type, item.item_code) > 1 ? `${item.quantity} 份 · ` : '';
         facts.push({ key: 'quantity', label: '数量', value: `${packs}${cards} 张` });
     }
+    const discount = orderDiscountLine(item);
+    if (discount) facts.push({ key: 'discount', label: '优惠', value: discount });
     facts.push(
         { key: 'amount', label: '金额', value: formatFen(item.amount_minor) },
         { key: 'purchased', label: '下单时刻', value: formatDateTime(item.purchased_at) },

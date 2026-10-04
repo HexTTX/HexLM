@@ -12,6 +12,10 @@ export interface StoreItem {
     edition_name?: string;
     amount_minor: number;  // Unit: fen
     features: string[];
+    // On a running sale: the price it came down from, the part paid and when the sale ends.
+    list_minor?: number;
+    sale_rate_bps?: number;
+    sale_ends_at?: string;
 }
 
 /** What a store page shows; a closed store lists nothing. */
@@ -23,6 +27,8 @@ export interface StoreView {
     items: StoreItem[];
     wallets: string[];
     email_enabled: boolean;
+    // Whether the line takes coupon codes now.
+    coupons?: boolean;
 }
 
 /** What a buyer pays through: a QR payload to draw, or a page to open. */
@@ -52,6 +58,8 @@ export interface StoreOrderView {
     item_code: string;
     edition_name?: string;
     amount_minor: number;  // Unit: fen
+    // What a coupon or a sale took off; amount_minor is what was paid.
+    discount_minor?: number;
     display_code: string;
     purchased_at: string;
     status: StoreOrderStatus;
@@ -214,3 +222,14 @@ export function storeRetrySeconds(retryAfter: string, now = Date.now()): number 
     const until = Date.parse(retryAfter);
     return Number.isNaN(until) ? 60 : Math.max(1, Math.ceil((until - now) / 1000));
 }
+
+/** What an item would cost through a store now (`POST /api/store/:storeId/quote`). */
+export interface StoreQuote {
+    list_minor: number;
+    discount_minor: number;
+    amount_minor: number;
+    sale_ends_at?: string;
+}
+
+export const STORE_COUPON_INVALID = 59;
+export const STORE_COUPON_CODE_MAX = 32;

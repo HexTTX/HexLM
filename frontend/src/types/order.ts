@@ -1,5 +1,5 @@
 import type { CardRedeemer } from '@/types/cardBatch';
-import { priceGrant } from '@/types/pricing';
+import { formatFen, priceGrant } from '@/types/pricing';
 
 export type OrderStatus = 'Created' | 'Paid' | 'Fulfilled' | 'Closed' | 'Refunded';
 export type OrderStatusGroup = 'all' | 'created' | 'paid' | 'fulfilled' | 'closed' | 'refunded';
@@ -42,6 +42,10 @@ export interface Order {
     buyer_org_id: string;
     buyer_org_name: string;
     quantity: number;
+    // What a coupon or a sale took off; amount_minor is what was left to pay.
+    discount_minor: number;
+    coupon_code: string;
+    sale_name: string;
     // The agent a shop or in-app order is recorded for, named even after he was deleted.
     sold_by_agent_id: string;
     sold_by_agent_name: string;
@@ -150,6 +154,15 @@ export function parseSeatOrderCode(itemCode: string): SeatOrderTerms | null {
 }
 
 /** The seat line of a seat order: "N 席 · D 天" for a renewal, "加 N 席 · 按剩余 R 天折算" for an add-on. */
+// The promotion line of an order: the coupon or the sale and what it took off; empty without one.
+export function orderDiscountLine(order: Pick<Order, 'discount_minor' | 'coupon_code' | 'sale_name'>): string {
+    if (!order.discount_minor) return '';
+    const off = `减 ${formatFen(order.discount_minor)}`;
+    if (order.coupon_code) return `券 ${order.coupon_code} ${off}`;
+    if (order.sale_name) return `限时折扣 ${order.sale_name} ${off}`;
+    return off;
+}
+
 export function seatOrderLine(order: Pick<Order, 'item_type' | 'item_code' | 'quantity'>): string {
     if (order.item_type !== 'SeatPack') return '';
     const terms = parseSeatOrderCode(order.item_code);

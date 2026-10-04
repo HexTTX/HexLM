@@ -48,7 +48,7 @@ const base: Order = {
   purchase_id: 'pu-store', order_code: 'tme8jf7b', app_id: 'app-1', app_name: '绘图工坊', source: 'shop', item_type: 'TIME', item_code: 'Mont',
   item_words: '专业版 · 月卡 · 30 天', amount_minor: 2990, currency: 'CNY', status: 'Fulfilled', overdue: false,
   purchased_at: '2026-10-03T04:00:00+08:00', paid_at: '2026-10-03T04:07:00+08:00', fulfilled_at: '2026-10-03T04:07:00+08:00',
-  pay_channel: 'Aggregator', wallet: 'WeChat', out_trade_no: 'ptAbc', platform_txn_id: '4200001', buyer: null, advertiser: '', buyer_agent_id: '', buyer_agent_name: '', buyer_org_id: '', buyer_org_name: '', quantity: 0,
+  pay_channel: 'Aggregator', wallet: 'WeChat', out_trade_no: 'ptAbc', platform_txn_id: '4200001', buyer: null, advertiser: '', buyer_agent_id: '', buyer_agent_name: '', buyer_org_id: '', buyer_org_name: '', discount_minor: 0, coupon_code: '', sale_name: '', quantity: 0,
   sold_by_agent_id: '', sold_by_agent_name: '',
   created_by_name: '', note: '', card_total: 1, card_redeemed: 0, refund_ask_id: '', refund_status: '',
 }
@@ -78,7 +78,7 @@ const organizations: Enterprise[] = [
 ]
 const seatOrder: Order = {
   ...direct, purchase_id: 'pu-seat', order_code: 'SeAtOrDr', item_type: 'SeatPack', item_code: 'SeatAdd:365:37', item_words: '席位加购 · 加 2 席 · 按剩余 37 天折算',
-  amount_minor: 2027, buyer: null, buyer_org_id: 'org-bar', buyer_org_name: '星河网吧', quantity: 2, overdue: false, note: '',
+  amount_minor: 2027, buyer: null, buyer_org_id: 'org-bar', buyer_org_name: '星河网吧', discount_minor: 0, coupon_code: '', sale_name: '', quantity: 2, overdue: false, note: '',
 }
 
 function respond(items: Order[] = [base, direct, ad]) {
@@ -404,5 +404,17 @@ describe('OrderList', () => {
     byTestId<HTMLButtonElement>('order-mark-paid').click()
     await flushPromises()
     expect(byTestId('order-paid-confirm-dialog').textContent).toContain('企业当场加 2 席')
+  })
+  it('names the coupon or the sale an order took and what it took off', async () => {
+    respond([{ ...base, discount_minor: 1000, coupon_code: 'SAVE10', amount_minor: 1990 }, { ...base, purchase_id: 'pu-sale', discount_minor: 598, sale_name: '国庆八折', amount_minor: 2392 }])
+    const wrapper = await mountPage()
+
+    await wrapper.findAll('[data-testid="order-open"]')[0]!.trigger('click')
+    await flushPromises()
+    expect(byTestId('order-dialog-discount').textContent).toBe('券 SAVE10 减 ¥10.00')
+    expect(byTestId('order-dialog-amount').textContent).toBe('¥19.90')
+    await wrapper.findAll('[data-testid="order-open"]')[1]!.trigger('click')
+    await flushPromises()
+    expect(byTestId('order-dialog-discount').textContent).toBe('限时折扣 国庆八折 减 ¥5.98')
   })
 })
