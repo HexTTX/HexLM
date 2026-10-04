@@ -122,6 +122,10 @@ type TerminalRights struct {
 	// EditionCode and EditionName name the edition in effect; both are empty on the main line.
 	EditionCode string
 	EditionName string
+	// LevelsOn says the line keeps user levels; only then do the level, the points and the gap to
+	// the next level mean anything. NextLevelGap is empty at the top level.
+	LevelsOn     bool
+	NextLevelGap *int64
 	// DeviceBonus and SessionBonus are added to the line's device and session quotas,
 	// RebindBonus to its free device switches per period.
 	DeviceBonus  int
@@ -129,11 +133,9 @@ type TerminalRights struct {
 	RebindBonus  int
 }
 
-// TerminalRightsFor works out what the identity holds on its line at now. The feature set joins
-// the features bought outright, the main line's features, those of the edition in effect and of
-// every edition below it, and on a time-billed line the bundle of the identity's TIME tier. On a
-// time-billed line the edition and the bundle count only while the time runs and is not frozen; a
-// coin line's edition is bought outright. An edition that no longer exists counts as the main line.
+// TerminalRightsFor works out what the identity holds on its line at now; its feature set is worked
+// out by lineFeatures.effective. A coin line's edition is bought outright. An edition that no longer
+// exists counts as the main line.
 func (s *LinePolicyService) TerminalRightsFor(app *models.App, identity *Identity, now time.Time) (*TerminalRights, error) {
 	if identity.Credential.OrganizationID != nil {
 		return s.enterpriseRights(app, identity, now)
@@ -152,47 +154,35 @@ func (s *LinePolicyService) TerminalRightsFor(app *models.App, identity *Identit
 	} else {
 		rights.CoinBalance = entitlement.CoinBalance
 	}
-	if rights.Personal {
-		rights.Level, rights.LevelPoints = identity.EndUser.Level, identity.EndUser.LevelPoints
+	line, err := loadLineFeatures(s.db, app.AppID)
+	if err != nil {
+		return nil, err
 	}
-
-	features := splitFeatCodes(entitlement.FeatCodes)
-	var base models.EditionBase
-	err := s.db.Where("app_id = ?", app.AppID).Take(&base).Error
+	level := 0
+	var trials []models.LevelTrial
+	var policy models.LevelPolicy
+	err = s.db.Where("app_id = ?", app.AppID).Take(&policy).Error
 	switch {
 	case err == nil:
-		features = append(features, splitFeatCodes(base.FeatCodes)...)
+		// The level and what it brings count only on a line that keeps user levels.
+		level = identity.EndUser.Level
+		rights.LevelsOn, rights.Level, rights.LevelPoints = true, level, identity.EndUser.LevelPoints
+		if gap, ok := nextLevelGap(LevelThresholds(&policy), identity.EndUser.LevelPoints); ok {
+			rights.NextLevelGap = &gap
+		}
+		if err := s.db.Where("app_id = ? AND end_user_id = ?", app.AppID, identity.EndUser.EndUserID).Find(&trials).Error; err != nil {
+			return nil, err
+		}
 	case !errors.Is(err, gorm.ErrRecordNotFound):
 		return nil, err
 	}
-	if id := entitlement.ActiveEditionID; id != nil && *id != "" && (!rights.TimeBilled || EntitlementTimeActive(entitlement, now)) {
-		var active models.Edition
-		err := s.db.Where("app_id = ? AND edition_id = ?", app.AppID, *id).Take(&active).Error
-		switch {
-		case err == nil:
-			var editions []models.Edition
-			if err := s.db.Where("app_id = ? AND edition_rank <= ?", app.AppID, active.Rank).Find(&editions).Error; err != nil {
-				return nil, err
-			}
-			for _, edition := range editions {
-				features = append(features, splitFeatCodes(edition.FeatCodes)...)
-			}
+	rights.FeatCodes = line.effective(featureInput{entitlement: entitlement, timeBilled: rights.TimeBilled, level: level, trials: trials}, now)
+	if id := entitlement.ActiveEditionID; id != nil && *id != "" && (!rights.TimeBilled || rights.TimeValid) {
+		if active := line.edition(*id); active != nil {
 			rights.DeviceBonus, rights.SessionBonus, rights.RebindBonus = active.DeviceBonus, active.SessionBonus, active.RebindBonus
 			rights.EditionCode, rights.EditionName = active.Code, active.Name
-		case !errors.Is(err, gorm.ErrRecordNotFound):
-			return nil, err
 		}
 	}
-	// The tier bundle comes with the subscription: only while the time runs and is not frozen.
-	if rights.TimeBilled && rights.TimeValid {
-		bundled, err := TierFeatureCodes(s.db, app.AppID, entitlement.ActiveTier)
-		if err != nil {
-			return nil, err
-		}
-		features = append(features, bundled...)
-	}
-	slices.Sort(features)
-	rights.FeatCodes = slices.Compact(features)
 	return rights, nil
 }
 

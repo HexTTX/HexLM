@@ -26,6 +26,9 @@ type EndUser struct {
 	LevelHeldUntil *time.Time `gorm:"column:level_held_until" json:"level_held_until,omitempty"`
 	// Written on first authentication and session rebuild only, never on heartbeats.
 	LastSeenAt *time.Time `gorm:"column:last_seen_at" json:"last_seen_at,omitempty"`
+	// SeniorSince is when the identity's unbroken subscription began, for the seniority points; a lapse
+	// longer than the line's lapse days clears it, and a coin line never sets it.
+	SeniorSince *time.Time `gorm:"column:senior_since" json:"senior_since,omitempty"`
 }
 
 // TableName returns the table of end-user identities.

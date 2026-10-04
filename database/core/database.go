@@ -524,6 +524,10 @@ func databaseSchemaModels() []interface{} {
 		&models.AlertDelivery{},
 		&models.WebhookConfig{},
 		&models.WebhookDelivery{},
+		&models.LevelLedger{},
+		&models.ActiveDay{},
+		&models.LevelCredit{},
+		&models.LevelTrial{},
 		&models.LoginLog{},
 		&models.ScriptErrorLog{},
 	}

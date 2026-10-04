@@ -96,6 +96,11 @@ func (p Provider) Commissions() *CommissionService {
 	return NewCommissionService(p.DB())
 }
 
+// Levels returns the user level service.
+func (p Provider) Levels() *LevelService {
+	return NewLevelService(p.DB())
+}
+
 // WebhookEvents returns the outbound event service.
 func (p Provider) WebhookEvents() *WebhookEventService {
 	return NewWebhookEventService(p.DB())

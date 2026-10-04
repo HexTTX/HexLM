@@ -541,6 +541,9 @@ func (a *attempt) issue(identity *services.Identity, deviceID string) termserver
 	if err := services.QueueSessionOpened(a.ctx, a.f.opts.DB, a.app.AppID, endUserID, issued.Chain.DeviceID, a.now); err != nil && kit.Logger != nil {
 		kit.Logger.Warn("first authentication could not queue its event", zap.Error(err))
 	}
+	if err := services.MarkActive(a.ctx, a.f.opts.DB, a.app.AppID, endUserID, a.now); err != nil && kit.Logger != nil {
+		kit.Logger.Warn("first authentication could not mark the day online", zap.Error(err))
+	}
 	a.log.Status = "success"
 	a.writeLog()
 	return termserver.Outcome{Result: payload}

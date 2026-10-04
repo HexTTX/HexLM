@@ -75,8 +75,8 @@ const (
 // Levels only bring commercial perks; points are never money. The main line's level discount
 // lives here because the main line is the app itself and has no Edition row.
 // Columns where 0 or false is a real choice carry no default tag, so GORM always writes them;
-// the defaults come from DefaultLevelPolicy. Stored only for now: the daily settlement that
-// turns these rules into points is not built yet.
+// the defaults come from DefaultLevelPolicy. A line keeps user levels once this row exists; the
+// daily settlement turns these rules into points.
 type LevelPolicy struct {
 	AppID     string    `gorm:"primaryKey;size:36;column:app_id" json:"-"`
 	CreatedAt time.Time `gorm:"column:created_at" json:"-"`
@@ -107,6 +107,8 @@ type LevelPolicy struct {
 	// Main line discount: lowest level that gets it (0 = off) and the price share paid, in percent.
 	MainDiscountLevel int `gorm:"not null;column:main_discount_level" json:"main_discount_level"`
 	MainDiscountRate  int `gorm:"not null;column:main_discount_rate" json:"main_discount_rate"`
+	// SettledThrough is the last business day the daily settlement finished on this line.
+	SettledThrough *time.Time `gorm:"column:settled_through" json:"-"`
 
 	UpdatedBy string `gorm:"size:36;not null;default:'';column:updated_by" json:"-"`
 }

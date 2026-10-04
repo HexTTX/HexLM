@@ -82,6 +82,9 @@ func (s *Server) heartbeat(x *exchange) []byte {
 		return x.reject(endStatus(err), s.endPayload(x, err))
 	}
 	s.streaks.clear(session.SessionID)
+	if s.opts.Presence != nil {
+		s.opts.Presence.Online(x.ctx, session, x.now)
+	}
 	keys, err := termcrypto.NewSession(session.SessionKey)
 	if err != nil {
 		return x.reject(termv1.Status_STATUS_INTERNAL_ERROR, nil)

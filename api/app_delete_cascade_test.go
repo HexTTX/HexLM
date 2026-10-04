@@ -85,7 +85,7 @@ func setupAppForceDeleteTestEnv(t *testing.T) *appForceDeleteTestEnv {
 		&models.StoreLink{},
 		&models.Version{},
 		&models.Session{},
-		&models.Purchase{}, &models.WebhookConfig{}, &models.WebhookDelivery{},
+		&models.Purchase{}, &models.WebhookConfig{}, &models.WebhookDelivery{}, &models.LevelPolicy{}, &models.LevelCredit{}, &models.LevelTrial{}, &models.LevelLedger{}, &models.ActiveDay{},
 		&models.RedeemCode{},
 		&models.CloudFunction{},
 		&models.PushMessage{},

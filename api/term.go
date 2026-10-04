@@ -5,6 +5,7 @@ import (
 	"sync"
 	"time"
 
+	"hexlm/internal/services"
 	"hexlm/internal/termauth"
 	"hexlm/internal/termops"
 	"hexlm/internal/termserver"
@@ -24,6 +25,7 @@ var termFrameServer = sync.OnceValue(func() *termserver.Server {
 		Daily:     termops.New(termops.Options{Passwords: bootstrap, Tickets: bootstrap.Tickets()}),
 		Risk:      riskSink{},
 		Releases:  bootstrap,
+		Presence:  presenceSink{},
 	})
 })
 
@@ -33,6 +35,14 @@ type riskSink struct{}
 
 func (riskSink) FailStreak(ctx context.Context, session termsession.Session, now time.Time) {
 	serviceProvider().Risk().FailStreak(ctx, session, now)
+}
+
+// presenceSink marks a heartbeat's identity online for the day; a failed mark only costs that
+// identity its activity points.
+type presenceSink struct{}
+
+func (presenceSink) Online(ctx context.Context, session termsession.Session, now time.Time) {
+	_ = services.MarkActive(ctx, serviceProvider().DB(), session.AppID, session.EndUserID, now)
 }
 
 // TermFrame serves POST /term, the one entry of the terminal protocol. Anything that can be

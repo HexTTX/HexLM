@@ -152,7 +152,18 @@ func TestTerminalRightsJoinFeaturesOfTheEditionInEffect(t *testing.T) {
 	require.True(t, rights.TimeBilled)
 	require.Equal(t, models.TimeTierMonth, rights.ActiveTier)
 	require.True(t, rights.Personal)
+	require.False(t, rights.LevelsOn, "a line without user levels carries no level")
+	require.Zero(t, rights.Level)
+
+	// With user levels on, the level comes along with the gap to the next one (gentle, cap 3000:
+	// 0 · 380 · 1060 · 1950 · 3000).
+	policy := DefaultLevelPolicy("line-1")
+	require.NoError(t, db.Create(&policy).Error)
+	rights, err = policies.TerminalRightsFor(timeLine, identity, identityTestNow)
+	require.NoError(t, err)
+	require.True(t, rights.LevelsOn)
 	require.Equal(t, 3, rights.Level)
+	require.EqualValues(t, 640, *rights.NextLevelGap)
 
 	rights, err = policies.TerminalRightsFor(timeLine, identity, identityTestNow.Add(2*time.Hour))
 	require.NoError(t, err)

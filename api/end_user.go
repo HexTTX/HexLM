@@ -309,6 +309,21 @@ func GetEndUserEnforcements(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"items": items})
 }
 
+// GetEndUserLevel reads the identity's user level: level, points, the gap to the next level, the
+// hold, its level trials and its latest ledger rows (FD 11.3).
+func GetEndUserLevel(c *gin.Context) {
+	appID, endUserID, ok := ownedEndUser(c)
+	if !ok {
+		return
+	}
+	view, err := serviceProvider().Levels().IdentityLevel(appID, endUserID)
+	if err != nil {
+		writeEndUserLoadError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, view)
+}
+
 // GetEndUserDevices lists the devices the identity has bound, with its slots and free switches.
 func GetEndUserDevices(c *gin.Context) {
 	appID, endUserID, ok := ownedEndUser(c)

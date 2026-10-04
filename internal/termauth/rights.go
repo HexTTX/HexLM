@@ -22,8 +22,8 @@ var timeTiers = map[string]termv1.TimeTier{
 }
 
 // Snapshot turns what an identity holds into the rights snapshot its terminal displays. Only the
-// half that fits the line's billing is filled; the gap to the next level is left out until level
-// thresholds reach the server.
+// half that fits the line's billing is filled, and the level only on a line that keeps user levels;
+// the gap to the next level is left out at the top level.
 func Snapshot(rights *services.TerminalRights) *termv1.RightsSnapshot {
 	out := &termv1.RightsSnapshot{FeatCodes: rights.FeatCodes}
 	if rights.TimeBilled {
@@ -40,10 +40,13 @@ func Snapshot(rights *services.TerminalRights) *termv1.RightsSnapshot {
 	} else {
 		out.CoinBalance = proto.Int64(rights.CoinBalance)
 	}
-	if rights.Personal {
+	if rights.Personal && rights.LevelsOn {
 		level := min(max(rights.Level, 0), math.MaxInt32)
 		out.Level = proto.Int32(int32(level)) // #nosec G115 -- clamped above
 		out.LevelPoints = proto.Int64(rights.LevelPoints)
+		if rights.NextLevelGap != nil {
+			out.NextLevelGap = proto.Int64(*rights.NextLevelGap)
+		}
 	}
 	if rights.EditionCode != "" {
 		out.ActiveEdition, out.EditionName = proto.String(rights.EditionCode), proto.String(rights.EditionName)

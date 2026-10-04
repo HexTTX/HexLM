@@ -78,6 +78,7 @@ func registerAdminApplicationRoutes(adminAPI *gin.RouterGroup) {
 		users.GET("/:id", api.GetEndUser)
 		users.GET("/:id/redemptions", api.GetEndUserRedemptions)
 		users.GET("/:id/enforcements", api.GetEndUserEnforcements)
+		users.GET("/:id/level", api.GetEndUserLevel)
 		users.POST("/:id/enforcements/:record_id/release", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.ReleaseEndUserEnforcement)
 		users.GET("/:id/devices", api.GetEndUserDevices)
 		users.POST("/:id/devices/:chain_id/unbind", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.UnbindEndUserDevice)

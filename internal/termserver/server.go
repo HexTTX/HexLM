@@ -164,6 +164,14 @@ type Options struct {
 	Reissue   BootHandler
 	Risk      RiskSink
 	Releases  Releases
+	// Presence hears that a session's identity was online; nil hears nothing.
+	Presence PresenceSink
+}
+
+// PresenceSink hears that an identity was online on a heartbeat, for the activity points of
+// user levels. It must be cheap: it runs on every heartbeat.
+type PresenceSink interface {
+	Online(ctx context.Context, session termsession.Session, now time.Time)
 }
 
 // Server runs the frame pipeline.

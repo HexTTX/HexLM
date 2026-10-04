@@ -272,8 +272,15 @@ func (s *RedeemCodeService) Redeem(input RedeemInput) (*RedeemResult, error) {
 			}
 			return ErrRedeemCodeRedeemed
 		}
+		before, err := entitlementBeforeInTx(tx, input.AppID, input.EndUserID)
+		if err != nil {
+			return err
+		}
 		entitlement, err := applyGrantInTx(tx, input.AppID, input.EndUserID, grant, now)
 		if err != nil {
+			return err
+		}
+		if err := recordCardCreditInTx(tx, &card, input.EndUserID, grant, before, now); err != nil {
 			return err
 		}
 		card.RedeemedByEndUserID, card.RedeemedAt = &endUserID, &now
@@ -343,6 +350,9 @@ func (s *RedeemCodeService) OpenCardIdentity(card *models.RedeemCode, code strin
 		}
 		entitlement, err := applyGrantInTx(tx, card.AppID, endUserID, grant, now)
 		if err != nil {
+			return err
+		}
+		if err := recordCardCreditInTx(tx, card, endUserID, grant, nil, now); err != nil {
 			return err
 		}
 		created.Entitlement = *entitlement

@@ -251,6 +251,9 @@ func (r reissue) answer(rb *rebuild, session termsession.Session, issued *servic
 	if err := services.QueueSessionOpened(rb.ctx, r.opts.DB, rb.app.AppID, rb.chain.EndUserID, issued.Chain.DeviceID, rb.req.Now); err != nil && kit.Logger != nil {
 		kit.Logger.Warn("session rebuild could not queue its event", zap.Error(err))
 	}
+	if err := services.MarkActive(rb.ctx, r.opts.DB, rb.app.AppID, rb.chain.EndUserID, rb.req.Now); err != nil && kit.Logger != nil {
+		kit.Logger.Warn("session rebuild could not mark the day online", zap.Error(err))
+	}
 	return termserver.Outcome{Result: payload}
 }
 

@@ -28,7 +28,7 @@ var eventTestNow = time.Date(2026, 10, 4, 12, 0, 0, 0, time.UTC)
 func eventTestService(t *testing.T, client *http.Client) (*WebhookEventService, *gorm.DB) {
 	t.Helper()
 	db := setupIdentityServiceTestDB(t)
-	require.NoError(t, db.AutoMigrate(&models.WebhookConfig{}, &models.WebhookDelivery{}, &models.Purchase{}))
+	require.NoError(t, db.AutoMigrate(&models.WebhookConfig{}, &models.WebhookDelivery{}, &models.LevelPolicy{}, &models.LevelCredit{}, &models.LevelTrial{}, &models.LevelLedger{}, &models.ActiveDay{}, &models.Purchase{}))
 	service := NewWebhookEventService(db)
 	service.checkTarget = func(string) error { return nil }
 	if client != nil {

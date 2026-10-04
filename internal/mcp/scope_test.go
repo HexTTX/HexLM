@@ -37,7 +37,7 @@ func setupMCPScopeTestDB(t *testing.T) *gorm.DB {
 	}
 	require.NoError(t, db.AutoMigrate(
 		&models.App{}, &models.Agent{}, &models.EndUser{}, &models.Credential{}, &models.OAuthBinding{}, &models.Entitlement{},
-		&models.EnforcementRecord{}, &models.WebhookConfig{}, &models.WebhookDelivery{}, &models.RedeemCode{}, &models.CoinSpend{}, &models.TimeSpend{}, &models.Purchase{},
+		&models.EnforcementRecord{}, &models.WebhookConfig{}, &models.WebhookDelivery{}, &models.LevelPolicy{}, &models.LevelCredit{}, &models.LevelTrial{}, &models.LevelLedger{}, &models.ActiveDay{}, &models.RedeemCode{}, &models.CoinSpend{}, &models.TimeSpend{}, &models.Purchase{},
 		&models.Session{}, &models.OperationLog{}, &models.CardFetchRecord{}, &models.Edition{}, &models.User{},
 		&models.Organization{}, &models.SeatGrant{}, &models.SeatLog{},
 	))

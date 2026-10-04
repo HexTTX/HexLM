@@ -52,6 +52,7 @@ var appSchedulers = []appScheduler{
 	{name: "wxpay_platform_cert", start: func() { wxpay.StartPlatformCertScheduler() }, stop: wxpay.StopPlatformCertScheduler, wait: wxpay.WaitPlatformCertScheduler},
 	{name: "pay_sweep", start: services.StartPaySweepScheduler, stop: services.StopPaySweepScheduler, wait: services.WaitPaySweepScheduler},
 	{name: "webhook_events", start: services.StartWebhookEventScheduler, stop: services.StopWebhookEventScheduler, wait: services.WaitWebhookEventScheduler},
+	{name: "user_levels", start: services.StartLevelScheduler, stop: services.StopLevelScheduler, wait: services.WaitLevelScheduler},
 }
 
 var appLifecycleRegistry = NewAppLifecycleRegistry()

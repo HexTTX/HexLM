@@ -256,6 +256,18 @@ func fulfillInAppPurchase(ctx context.Context, db *gorm.DB, purchase *models.Pur
 		return errors.New("in-app purchase has no buyer")
 	}
 	return db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		before, err := entitlementBeforeInTx(tx, purchase.AppID, *purchase.EndUserID)
+		if err != nil {
+			return err
+		}
+		// What the buyer paid earns level points.
+		credit := levelCreditInput{
+			appID: purchase.AppID, endUserID: *purchase.EndUserID, purchaseID: purchase.PurchaseID,
+			paidMinor: purchase.AmountMinor, timeGrant: purchase.ItemType == models.ItemTypeTime, before: before,
+		}
+		if err := recordLevelCreditInTx(tx, credit, now); err != nil {
+			return err
+		}
 		if purchase.ItemType == models.ItemTypeRebind {
 			count, err := ParseRebindCount(purchase.ItemCode)
 			if err != nil {

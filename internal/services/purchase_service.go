@@ -134,6 +134,9 @@ func advancePurchaseInTx(tx *gorm.DB, purchaseID, target string, now time.Time) 
 		case models.PurchaseStatusFulfilled:
 			return accrueCommissionsInTx(tx, purchaseID, now)
 		case models.PurchaseStatusRefunded:
+			if err := revokeLevelCreditsInTx(tx, purchaseID, now); err != nil {
+				return err
+			}
 			return revokeCommissionsInTx(tx, purchaseID, now)
 		case models.PurchaseStatusClosed:
 			return releaseCouponOfInTx(tx, purchaseID)

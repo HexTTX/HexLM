@@ -37,7 +37,7 @@ func setupSessionMonitorTest(t *testing.T) (*gorm.DB, *termsession.MemoryStore, 
 
 	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&models.App{}, &models.EndUser{}, &models.Credential{}, &models.OperationLog{}, &models.Version{}, &models.Device{}, &models.ReissueCredential{}, &models.WebhookConfig{}, &models.WebhookDelivery{}, &models.SeatGrant{}))
+	require.NoError(t, db.AutoMigrate(&models.App{}, &models.EndUser{}, &models.Credential{}, &models.OperationLog{}, &models.Version{}, &models.Device{}, &models.ReissueCredential{}, &models.WebhookConfig{}, &models.WebhookDelivery{}, &models.LevelPolicy{}, &models.LevelCredit{}, &models.LevelTrial{}, &models.LevelLedger{}, &models.ActiveDay{}, &models.SeatGrant{}))
 	core.DB = db
 
 	app := models.App{AppID: "line-monitored", UserID: "owner", Name: "Monitored", Status: "active", BillingMode: "time"}

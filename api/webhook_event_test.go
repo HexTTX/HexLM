@@ -15,7 +15,7 @@ import (
 
 func TestTheOwnerKeepsTheEventEndpointsOfHisLines(t *testing.T) {
 	db, _ := setupOrderAPITest(t)
-	require.NoError(t, db.AutoMigrate(&models.WebhookConfig{}, &models.WebhookDelivery{}, &models.Version{}))
+	require.NoError(t, db.AutoMigrate(&models.WebhookConfig{}, &models.WebhookDelivery{}, &models.LevelPolicy{}, &models.LevelCredit{}, &models.LevelTrial{}, &models.LevelLedger{}, &models.ActiveDay{}, &models.Version{}))
 	line := gin.Params{{Key: "appId", Value: "line-refund"}}
 
 	recorder := callRefundHandler(t, SaveWebhookConfig, http.MethodPut, "/api/v1/system/webhooks/line-refund", merchantTestOwner, line,

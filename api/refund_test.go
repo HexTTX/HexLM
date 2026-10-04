@@ -24,7 +24,7 @@ func setupRefundAPITest(t *testing.T) (*gorm.DB, models.Purchase) {
 	t.Helper()
 	db := setupMerchantConfigAPITest(t)
 	require.NoError(t, db.AutoMigrate(&models.User{}, &models.PayCase{}, &models.OperationLog{}, &models.RefundAsk{}, &models.StorePolicy{},
-		&models.RedeemCode{}, &models.Entitlement{}, &models.EndUser{}, &models.EnforcementRecord{}, &models.WebhookConfig{}, &models.WebhookDelivery{}, &models.Edition{}, &models.PayCapBucket{}))
+		&models.RedeemCode{}, &models.Entitlement{}, &models.EndUser{}, &models.EnforcementRecord{}, &models.WebhookConfig{}, &models.WebhookDelivery{}, &models.LevelPolicy{}, &models.LevelCredit{}, &models.LevelTrial{}, &models.LevelLedger{}, &models.ActiveDay{}, &models.Edition{}, &models.PayCapBucket{}))
 	storeguard.SetDefault(storeguard.New(storeguard.Options{}))
 	t.Cleanup(func() { storeguard.SetDefault(nil) })
 	now := time.Now()

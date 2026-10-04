@@ -23,7 +23,7 @@ import (
 var identityTestNow = time.Date(2026, 9, 1, 12, 0, 0, 0, time.UTC)
 
 var identityTestModels = []any{
-	&models.EndUser{}, &models.Credential{}, &models.OAuthBinding{}, &models.Entitlement{}, &models.EnforcementRecord{}, &models.WebhookConfig{}, &models.WebhookDelivery{}, &models.RedeemCode{}, &models.CoinSpend{}, &models.TimeSpend{},
+	&models.EndUser{}, &models.Credential{}, &models.OAuthBinding{}, &models.Entitlement{}, &models.EnforcementRecord{}, &models.WebhookConfig{}, &models.WebhookDelivery{}, &models.LevelPolicy{}, &models.LevelCredit{}, &models.LevelTrial{}, &models.LevelLedger{}, &models.ActiveDay{}, &models.RedeemCode{}, &models.CoinSpend{}, &models.TimeSpend{},
 	&models.Device{}, &models.ReissueCredential{}, &models.PushMessage{}, &models.PushSend{}, &models.RiskSignal{},
 	&models.Organization{}, &models.SeatGrant{}, &models.SeatLog{},
 	&models.CloudVarEntry{}, &models.LinkHostEntry{}, &models.CredHostEntry{}, &models.TelemetryEvent{},

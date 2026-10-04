@@ -39,7 +39,7 @@ func setupAgentPortalCardsTestEnv(t *testing.T) *agentPortalCardsTestEnv {
 
 	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&models.Agent{}, &models.App{}, &models.Purchase{}, &models.WebhookConfig{}, &models.WebhookDelivery{}, &models.RedeemCode{}))
+	require.NoError(t, db.AutoMigrate(&models.Agent{}, &models.App{}, &models.Purchase{}, &models.WebhookConfig{}, &models.WebhookDelivery{}, &models.LevelPolicy{}, &models.LevelCredit{}, &models.LevelTrial{}, &models.LevelLedger{}, &models.ActiveDay{}, &models.RedeemCode{}))
 	core.DB = db
 
 	app := models.App{

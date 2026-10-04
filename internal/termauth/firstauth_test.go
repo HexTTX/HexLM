@@ -132,7 +132,7 @@ func newHarness(t *testing.T, configure func(*harness)) *harness {
 	})
 	require.NoError(t, db.AutoMigrate(
 		&models.App{}, &models.Version{}, &models.EndUser{}, &models.Credential{}, &models.OAuthBinding{}, &models.OAuthApp{}, &models.Entitlement{},
-		&models.EnforcementRecord{}, &models.WebhookConfig{}, &models.WebhookDelivery{}, &models.RedeemCode{}, &models.Purchase{}, &models.Device{}, &models.ReissueCredential{},
+		&models.EnforcementRecord{}, &models.WebhookConfig{}, &models.WebhookDelivery{}, &models.LevelPolicy{}, &models.LevelCredit{}, &models.LevelTrial{}, &models.LevelLedger{}, &models.ActiveDay{}, &models.RedeemCode{}, &models.Purchase{}, &models.Device{}, &models.ReissueCredential{},
 		&models.BootNonce{}, &models.LoginLog{}, &models.EditionBase{}, &models.Edition{}, &models.TierFeatureMap{}, &models.CoinSpend{}, &models.TimeSpend{},
 		&models.PushMessage{}, &models.SignupPolicy{}, &models.SenderConfig{}, &models.VerifyCode{}, &models.CodeSendLog{},
 		&models.RiskSignal{}, &models.Organization{}, &models.SeatGrant{}, &models.SeatLog{},
@@ -296,8 +296,7 @@ func TestAccountSignInOpensAChainAndASession(t *testing.T) {
 	require.NotNil(t, boot.Rights)
 	require.Nil(t, boot.Rights.ActiveTier, "nothing bought yet")
 	require.Nil(t, boot.Rights.CoinBalance, "a time-billed line shows no coins")
-	require.EqualValues(t, 0, boot.Rights.GetLevel())
-	require.NotNil(t, boot.Rights.Level, "personal identities carry their level")
+	require.Nil(t, boot.Rights.Level, "a line without user levels carries no level")
 
 	var nonces int64
 	require.NoError(t, h.db.Model(&models.BootNonce{}).Count(&nonces).Error)
