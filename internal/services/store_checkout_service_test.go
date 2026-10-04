@@ -25,7 +25,7 @@ type storeFixture struct {
 func setupStore(t *testing.T) *storeFixture {
 	t.Helper()
 	f := setupPaymentFlow(t)
-	require.NoError(t, f.db.AutoMigrate(&models.StoreLink{}, &models.Agent{}, &models.Pricing{}, &models.TierFeatureMap{},
+	require.NoError(t, f.db.AutoMigrate(&models.StoreLink{}, &models.Agent{}, &models.Pricing{}, &models.Coupon{}, &models.PriceSale{}, &models.TierFeatureMap{},
 		&models.RedeemCode{}, &models.SenderConfig{}, &models.SystemConfig{}, &models.Edition{}, &models.RefundAsk{}, &models.StorePolicy{},
 		&models.AgentTerms{}, &models.CommissionRecord{}, &models.AgentPeriod{}))
 	t.Cleanup(func() {

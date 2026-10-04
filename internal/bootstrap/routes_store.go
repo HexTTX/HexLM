@@ -106,6 +106,7 @@ func registerStorePages(r *gin.Engine) {
 	r.GET("/api/store/:storeId", limit, api.GetStoreView)
 	r.GET("/api/store/:storeId/notice", limit, api.GetPublicStoreNotice)
 	r.GET("/api/store/notice-image/:name", limit, api.GetStoreNoticeImage)
+	r.POST("/api/store/:storeId/quote", limit, api.QuoteStoreOrder)
 	r.POST("/api/store/:storeId/orders", limit, api.CreateStoreOrder)
 	r.GET("/api/order/:purchaseId", limit, api.GetStoreOrder)
 	r.POST("/api/order/:purchaseId/pay", limit, api.PayStoreOrder)

@@ -94,6 +94,8 @@ func respondStoreCheckoutError(c *gin.Context, err error) {
 		respondStoreError(c, termv1.Status_STATUS_ITEM_UNAVAILABLE, "这件商品现在不卖了，请刷新网店")
 	case errors.Is(err, services.ErrPurchaseStateConflict):
 		respondStoreError(c, termv1.Status_STATUS_ITEM_UNAVAILABLE, "这一单已经不能付款了，请刷新订单页")
+	case errors.Is(err, services.ErrCouponInvalid):
+		respondStoreError(c, termv1.Status_STATUS_COUPON_INVALID, "这个券码用不了")
 	case errors.Is(err, services.ErrStoreEmailInvalid):
 		respondStoreError(c, termv1.Status_STATUS_FRAME_MALFORMED, "邮箱格式不对")
 	case errors.Is(err, services.ErrStoreRequestInvalid):
@@ -127,10 +129,36 @@ func GetStoreView(c *gin.Context) {
 }
 
 type createStoreOrderRequest struct {
-	ItemType string `json:"item_type"`
-	ItemCode string `json:"item_code"`
-	Edition  string `json:"edition"`
-	Email    string `json:"email"`
+	ItemType   string `json:"item_type"`
+	ItemCode   string `json:"item_code"`
+	Edition    string `json:"edition"`
+	Email      string `json:"email"`
+	CouponCode string `json:"coupon_code"`
+}
+
+type quoteStoreOrderRequest struct {
+	ItemType   string `json:"item_type"`
+	ItemCode   string `json:"item_code"`
+	Edition    string `json:"edition"`
+	CouponCode string `json:"coupon_code"`
+}
+
+// QuoteStoreOrder prices an item through a store with the coupon the buyer typed, before the order
+// is placed; nothing is written and the coupon is not taken.
+func QuoteStoreOrder(c *gin.Context) {
+	var req quoteStoreOrderRequest
+	if err := bindStrictJSON(c, &req); err != nil || req.ItemType == "" || req.ItemCode == "" {
+		respondStoreError(c, termv1.Status_STATUS_FRAME_MALFORMED, "请先选一件商品")
+		return
+	}
+	quote, err := serviceProvider().StoreCheckout().Quote(c.Param("storeId"), services.StoreOrderInput{
+		ItemType: req.ItemType, ItemCode: req.ItemCode, Edition: req.Edition, CouponCode: req.CouponCode,
+	}, time.Now())
+	if err != nil {
+		respondStoreCheckoutError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, quote)
 }
 
 // CreateStoreOrder places an order through a store address. The price and the agent are the
@@ -147,7 +175,7 @@ func CreateStoreOrder(c *gin.Context) {
 		return
 	}
 	purchase, err := serviceProvider().StoreCheckout().CreateOrder(c.Param("storeId"), services.StoreOrderInput{
-		ItemType: req.ItemType, ItemCode: req.ItemCode, Edition: req.Edition, Email: req.Email,
+		ItemType: req.ItemType, ItemCode: req.ItemCode, Edition: req.Edition, Email: req.Email, CouponCode: req.CouponCode,
 	}, time.Now())
 	if err != nil {
 		respondStoreCheckoutError(c, err)

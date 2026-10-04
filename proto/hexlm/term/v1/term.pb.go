@@ -87,7 +87,10 @@ const (
 	// credential vault and telemetry are paused, their data kept. Clients keep using what they cached.
 	Status_STATUS_CLOUD_PAUSED Status = 57
 	// STATUS_KEY_RESERVED refuses a user cloud variable named like a line key of the line.
-	Status_STATUS_KEY_RESERVED            Status = 58
+	Status_STATUS_KEY_RESERVED Status = 58
+	// STATUS_COUPON_INVALID refuses a coupon code: unknown, outside its term, used up, or not taken
+	// by the item. One code covers them all; no order is placed.
+	Status_STATUS_COUPON_INVALID          Status = 59
 	Status_STATUS_SRC_GATE_THROTTLED      Status = 60
 	Status_STATUS_BOOTSTRAP_ADMIT_FULL    Status = 61
 	Status_STATUS_MANUAL_HOLD_FROZEN      Status = 62
@@ -145,6 +148,7 @@ var (
 		56:  "STATUS_VERIFY_CODE_INVALID",
 		57:  "STATUS_CLOUD_PAUSED",
 		58:  "STATUS_KEY_RESERVED",
+		59:  "STATUS_COUPON_INVALID",
 		60:  "STATUS_SRC_GATE_THROTTLED",
 		61:  "STATUS_BOOTSTRAP_ADMIT_FULL",
 		62:  "STATUS_MANUAL_HOLD_FROZEN",
@@ -199,6 +203,7 @@ var (
 		"STATUS_VERIFY_CODE_INVALID":     56,
 		"STATUS_CLOUD_PAUSED":            57,
 		"STATUS_KEY_RESERVED":            58,
+		"STATUS_COUPON_INVALID":          59,
 		"STATUS_SRC_GATE_THROTTLED":      60,
 		"STATUS_BOOTSTRAP_ADMIT_FULL":    61,
 		"STATUS_MANUAL_HOLD_FROZEN":      62,
@@ -3052,13 +3057,15 @@ func (*PriceListReq) Descriptor() ([]byte, []int) {
 
 // BuyInAppReq orders one item for the identity of the session and opens its payment at the
 // wallet's channel. edition is an edition code, empty for the main line; wallet is WeChat or Alipay.
-// The price is the server's; the request carries none.
+// coupon_code is a coupon the user typed, empty for none. The price is the server's; the request
+// carries none.
 type BuyInAppReq struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	ItemType      string                 `protobuf:"bytes,1,opt,name=item_type,json=itemType,proto3" json:"item_type,omitempty"`
 	ItemCode      string                 `protobuf:"bytes,2,opt,name=item_code,json=itemCode,proto3" json:"item_code,omitempty"`
 	Edition       string                 `protobuf:"bytes,3,opt,name=edition,proto3" json:"edition,omitempty"`
 	Wallet        string                 `protobuf:"bytes,4,opt,name=wallet,proto3" json:"wallet,omitempty"`
+	CouponCode    string                 `protobuf:"bytes,5,opt,name=coupon_code,json=couponCode,proto3" json:"coupon_code,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3117,6 +3124,13 @@ func (x *BuyInAppReq) GetEdition() string {
 func (x *BuyInAppReq) GetWallet() string {
 	if x != nil {
 		return x.Wallet
+	}
+	return ""
+}
+
+func (x *BuyInAppReq) GetCouponCode() string {
+	if x != nil {
+		return x.CouponCode
 	}
 	return ""
 }
@@ -3449,7 +3463,9 @@ func (*DailyResult_OrderState) isDailyResult_Body() {}
 
 // PriceItem is one thing the line sells in the app at its current price. edition is the edition
 // code a row is for and edition_name its name, both empty for the main line; features are what a
-// time tier bundles, then what the edition opens. amount_minor is in fen.
+// time tier bundles, then what the edition opens. amount_minor is in fen. An item on a running sale
+// carries the price it came down from in list_minor and when the sale ends in sale_ends_at, Unix
+// milliseconds; both are zero otherwise.
 type PriceItem struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	ItemType      string                 `protobuf:"bytes,1,opt,name=item_type,json=itemType,proto3" json:"item_type,omitempty"`
@@ -3459,6 +3475,8 @@ type PriceItem struct {
 	AmountMinor   int64                  `protobuf:"varint,5,opt,name=amount_minor,json=amountMinor,proto3" json:"amount_minor,omitempty"`
 	Currency      string                 `protobuf:"bytes,6,opt,name=currency,proto3" json:"currency,omitempty"`
 	Features      []string               `protobuf:"bytes,7,rep,name=features,proto3" json:"features,omitempty"`
+	ListMinor     int64                  `protobuf:"varint,8,opt,name=list_minor,json=listMinor,proto3" json:"list_minor,omitempty"`
+	SaleEndsAt    uint64                 `protobuf:"varint,9,opt,name=sale_ends_at,json=saleEndsAt,proto3" json:"sale_ends_at,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3542,6 +3560,20 @@ func (x *PriceItem) GetFeatures() []string {
 	return nil
 }
 
+func (x *PriceItem) GetListMinor() int64 {
+	if x != nil {
+		return x.ListMinor
+	}
+	return 0
+}
+
+func (x *PriceItem) GetSaleEndsAt() uint64 {
+	if x != nil {
+		return x.SaleEndsAt
+	}
+	return 0
+}
+
 // PriceListResp lists what the line sells in the app and the wallets it collects with; both are
 // empty while the line's store is closed.
 type PriceListResp struct {
@@ -3598,7 +3630,8 @@ func (x *PriceListResp) GetWallets() []string {
 
 // BuyInAppResp is an order placed and opened at the channel. pay_param is what the channel handed
 // over, passed through untouched: for now the code string the client draws as a QR code.
-// pay_deadline is Unix milliseconds; past it the order closes unpaid.
+// pay_deadline is Unix milliseconds; past it the order closes unpaid. discount_minor is what a
+// coupon or a sale took off amount_minor's price, zero without one.
 type BuyInAppResp struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	PurchaseId    string                 `protobuf:"bytes,1,opt,name=purchase_id,json=purchaseId,proto3" json:"purchase_id,omitempty"`
@@ -3607,6 +3640,7 @@ type BuyInAppResp struct {
 	AmountMinor   int64                  `protobuf:"varint,4,opt,name=amount_minor,json=amountMinor,proto3" json:"amount_minor,omitempty"`
 	Currency      string                 `protobuf:"bytes,5,opt,name=currency,proto3" json:"currency,omitempty"`
 	PayDeadline   uint64                 `protobuf:"varint,6,opt,name=pay_deadline,json=payDeadline,proto3" json:"pay_deadline,omitempty"`
+	DiscountMinor int64                  `protobuf:"varint,7,opt,name=discount_minor,json=discountMinor,proto3" json:"discount_minor,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3679,6 +3713,13 @@ func (x *BuyInAppResp) GetCurrency() string {
 func (x *BuyInAppResp) GetPayDeadline() uint64 {
 	if x != nil {
 		return x.PayDeadline
+	}
+	return 0
+}
+
+func (x *BuyInAppResp) GetDiscountMinor() int64 {
+	if x != nil {
+		return x.DiscountMinor
 	}
 	return 0
 }
@@ -4784,12 +4825,14 @@ const file_hexlm_term_v1_term_proto_rawDesc = "" +
 	"\fTelemetryReq\x125\n" +
 	"\x06events\x18\x01 \x03(\v2\x1d.hexlm.term.v1.TelemetryEventR\x06events\"\x11\n" +
 	"\x0fReleaseCheckReq\"\x0e\n" +
-	"\fPriceListReq\"y\n" +
+	"\fPriceListReq\"\x9a\x01\n" +
 	"\vBuyInAppReq\x12\x1b\n" +
 	"\titem_type\x18\x01 \x01(\tR\bitemType\x12\x1b\n" +
 	"\titem_code\x18\x02 \x01(\tR\bitemCode\x12\x18\n" +
 	"\aedition\x18\x03 \x01(\tR\aedition\x12\x16\n" +
-	"\x06wallet\x18\x04 \x01(\tR\x06wallet\"0\n" +
+	"\x06wallet\x18\x04 \x01(\tR\x06wallet\x12\x1f\n" +
+	"\vcoupon_code\x18\x05 \x01(\tR\n" +
+	"couponCode\"0\n" +
 	"\rOrderStateReq\x12\x1f\n" +
 	"\vpurchase_id\x18\x01 \x01(\tR\n" +
 	"purchaseId\"\xd1\a\n" +
@@ -4818,7 +4861,7 @@ const file_hexlm_term_v1_term_proto_rawDesc = "" +
 	"buy_in_app\x18# \x01(\v2\x1b.hexlm.term.v1.BuyInAppRespH\x00R\bbuyInApp\x12@\n" +
 	"\vorder_state\x18$ \x01(\v2\x1d.hexlm.term.v1.OrderStateRespH\x00R\n" +
 	"orderStateB\x06\n" +
-	"\x04body\"\xdd\x01\n" +
+	"\x04body\"\x9e\x02\n" +
 	"\tPriceItem\x12\x1b\n" +
 	"\titem_type\x18\x01 \x01(\tR\bitemType\x12\x1b\n" +
 	"\titem_code\x18\x02 \x01(\tR\bitemCode\x12\x18\n" +
@@ -4826,10 +4869,14 @@ const file_hexlm_term_v1_term_proto_rawDesc = "" +
 	"\fedition_name\x18\x04 \x01(\tR\veditionName\x12!\n" +
 	"\famount_minor\x18\x05 \x01(\x03R\vamountMinor\x12\x1a\n" +
 	"\bcurrency\x18\x06 \x01(\tR\bcurrency\x12\x1a\n" +
-	"\bfeatures\x18\a \x03(\tR\bfeatures\"Y\n" +
+	"\bfeatures\x18\a \x03(\tR\bfeatures\x12\x1d\n" +
+	"\n" +
+	"list_minor\x18\b \x01(\x03R\tlistMinor\x12 \n" +
+	"\fsale_ends_at\x18\t \x01(\x04R\n" +
+	"saleEndsAt\"Y\n" +
 	"\rPriceListResp\x12.\n" +
 	"\x05items\x18\x01 \x03(\v2\x18.hexlm.term.v1.PriceItemR\x05items\x12\x18\n" +
-	"\awallets\x18\x02 \x03(\tR\awallets\"\xd1\x01\n" +
+	"\awallets\x18\x02 \x03(\tR\awallets\"\xf8\x01\n" +
 	"\fBuyInAppResp\x12\x1f\n" +
 	"\vpurchase_id\x18\x01 \x01(\tR\n" +
 	"purchaseId\x12\x1b\n" +
@@ -4837,7 +4884,8 @@ const file_hexlm_term_v1_term_proto_rawDesc = "" +
 	"\fdisplay_code\x18\x03 \x01(\tR\vdisplayCode\x12!\n" +
 	"\famount_minor\x18\x04 \x01(\x03R\vamountMinor\x12\x1a\n" +
 	"\bcurrency\x18\x05 \x01(\tR\bcurrency\x12!\n" +
-	"\fpay_deadline\x18\x06 \x01(\x04R\vpayDeadline\"\xde\x01\n" +
+	"\fpay_deadline\x18\x06 \x01(\x04R\vpayDeadline\x12%\n" +
+	"\x0ediscount_minor\x18\a \x01(\x03R\rdiscountMinor\"\xde\x01\n" +
 	"\x0eOrderStateResp\x122\n" +
 	"\x06status\x18\x01 \x01(\x0e2\x1a.hexlm.term.v1.OrderStatusR\x06status\x125\n" +
 	"\x06rights\x18\x02 \x01(\v2\x1d.hexlm.term.v1.RightsSnapshotR\x06rights\x12\x1b\n" +
@@ -4906,7 +4954,7 @@ const file_hexlm_term_v1_term_proto_rawDesc = "" +
 	"humanImage\x12#\n" +
 	"\raccount_kinds\x18\x0e \x03(\tR\faccountKinds\x12!\n" +
 	"\fredirect_uri\x18\x0f \x01(\tR\vredirectUri\x12!\n" +
-	"\fmanifest_sig\x18\x10 \x01(\fR\vmanifestSig*\xbe\v\n" +
+	"\fmanifest_sig\x18\x10 \x01(\fR\vmanifestSig*\xd9\v\n" +
 	"\x06Status\x12\x12\n" +
 	"\x0eSTATUS_SUCCESS\x10\x00\x12\x19\n" +
 	"\x15STATUS_MAGIC_MISMATCH\x10\x01\x12\x1a\n" +
@@ -4951,7 +4999,8 @@ const file_hexlm_term_v1_term_proto_rawDesc = "" +
 	"\x16STATUS_PAY_UNAVAILABLE\x107\x12\x1e\n" +
 	"\x1aSTATUS_VERIFY_CODE_INVALID\x108\x12\x17\n" +
 	"\x13STATUS_CLOUD_PAUSED\x109\x12\x17\n" +
-	"\x13STATUS_KEY_RESERVED\x10:\x12\x1d\n" +
+	"\x13STATUS_KEY_RESERVED\x10:\x12\x19\n" +
+	"\x15STATUS_COUPON_INVALID\x10;\x12\x1d\n" +
 	"\x19STATUS_SRC_GATE_THROTTLED\x10<\x12\x1f\n" +
 	"\x1bSTATUS_BOOTSTRAP_ADMIT_FULL\x10=\x12\x1d\n" +
 	"\x19STATUS_MANUAL_HOLD_FROZEN\x10>\x12\x19\n" +

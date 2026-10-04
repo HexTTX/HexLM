@@ -419,7 +419,8 @@ func (s *PaymentFlowService) Sweep(now time.Time) (SweepResult, error) {
 	return result, nil
 }
 
-// closeLocally closes a purchase still waiting and releases its room in one transaction.
+// closeLocally closes a purchase still waiting and releases its room and its coupon's use in one
+// transaction.
 func (s *PaymentFlowService) closeLocally(purchase *models.Purchase, merchant *models.MerchantConfig, now time.Time) (bool, error) {
 	closed := false
 	err := s.db.Transaction(func(tx *gorm.DB) error {
@@ -429,6 +430,9 @@ func (s *PaymentFlowService) closeLocally(purchase *models.Purchase, merchant *m
 			return result.Error
 		}
 		closed = true
+		if err := releaseCouponOfInTx(tx, purchase.PurchaseID); err != nil {
+			return err
+		}
 		if merchant == nil {
 			return nil
 		}

@@ -88,6 +88,11 @@ func TestBuyInAppRefusesBeforeAnythingIsPaid(t *testing.T) {
 	require.NoError(t, h.db.Model(&models.Purchase{}).Where("status = ?", models.PurchaseStatusCreated).Count(&open).Error)
 	require.Zero(t, open, "nothing is left to pay")
 
+	withCoupon := buyInApp("op-5", models.TimeTierWeek, models.WalletWeChat)
+	withCoupon.GetBuyInApp().CouponCode = "NOPE1234"
+	result, _ = h.act(session, withCoupon)
+	require.Equal(t, termv1.Status_STATUS_COUPON_INVALID, result.Status, "a coupon the line does not have")
+
 	result, _ = h.act(h.signIn(h.createAccount("lab", "org-1")), buyInApp("op-1", models.TimeTierWeek, models.WalletWeChat))
 	require.Equal(t, termv1.Status_STATUS_ITEM_UNAVAILABLE, result.Status, "an enterprise identity buys nothing in the app")
 

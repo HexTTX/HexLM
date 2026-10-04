@@ -70,7 +70,11 @@ type Purchase struct {
 	// Seats of a seat order, cards of a wholesale order or of an issued batch; 0 elsewhere.
 	Quantity int64 `gorm:"not null;default:0;column:quantity" json:"quantity"`
 	// Unit: the currency's minor unit (fen for CNY), never a float.
-	AmountMinor      int64   `gorm:"not null;column:amount_minor" json:"amount_minor"`
+	AmountMinor int64 `gorm:"not null;column:amount_minor" json:"amount_minor"`
+	// What a coupon or a sale took off; AmountMinor is what was left to pay.
+	DiscountMinor    int64   `gorm:"not null;default:0;column:discount_minor" json:"discount_minor"`
+	CouponID         *string `gorm:"size:36;index:idx_purchases_coupon;column:coupon_id" json:"coupon_id,omitempty"`
+	SaleID           *string `gorm:"size:36;column:sale_id" json:"sale_id,omitempty"`
 	Currency         string  `gorm:"size:3;not null;column:currency" json:"currency"`
 	PayChannel       string  `gorm:"size:16;not null;default:'';column:pay_channel" json:"pay_channel"`
 	MerchantConfigID *string `gorm:"size:36;column:merchant_config_id" json:"merchant_config_id,omitempty"`

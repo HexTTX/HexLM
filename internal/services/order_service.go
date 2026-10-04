@@ -131,8 +131,13 @@ type OrderView struct {
 	SoldByAgentName string `json:"sold_by_agent_name"`
 	// BuyerOrg names the organization of a seat order, named even after it was deleted; Quantity
 	// is its seats.
-	BuyerOrgID    string `json:"buyer_org_id"`
-	BuyerOrgName  string `json:"buyer_org_name"`
+	BuyerOrgID   string `json:"buyer_org_id"`
+	BuyerOrgName string `json:"buyer_org_name"`
+	// What a coupon or a sale took off, and which: the coupon's code or the sale's name, empty once
+	// it was deleted.
+	DiscountMinor int64  `json:"discount_minor"`
+	CouponCode    string `json:"coupon_code"`
+	SaleName      string `json:"sale_name"`
 	Quantity      int64  `json:"quantity"`
 	CreatedByName string `json:"created_by_name"`
 	Note          string `json:"note"`
@@ -600,6 +605,7 @@ func (s *OrderService) views(purchases []models.Purchase, now time.Time) ([]Orde
 		return views, nil
 	}
 	purchaseIDs, appIDs, merchantIDs, buyerIDs, userIDs, agentIDs, orgIDs := []string{}, []string{}, []string{}, []string{}, []string{}, []string{}, []string{}
+	couponIDs, saleIDs := []string{}, []string{}
 	for i := range purchases {
 		purchase := &purchases[i]
 		purchaseIDs, appIDs = append(purchaseIDs, purchase.PurchaseID), append(appIDs, purchase.AppID)
@@ -621,6 +627,16 @@ func (s *OrderService) views(purchases []models.Purchase, now time.Time) ([]Orde
 		if purchase.CreatedBy != "" {
 			userIDs = append(userIDs, purchase.CreatedBy)
 		}
+		if purchase.CouponID != nil {
+			couponIDs = append(couponIDs, *purchase.CouponID)
+		}
+		if purchase.SaleID != nil {
+			saleIDs = append(saleIDs, *purchase.SaleID)
+		}
+	}
+	promotions, err := promotionNames(s.db, couponIDs, saleIDs)
+	if err != nil {
+		return nil, err
 	}
 	apps := map[string]string{}
 	var foundApps []models.App
@@ -737,6 +753,13 @@ func (s *OrderService) views(purchases []models.Purchase, now time.Time) ([]Orde
 			view.BuyerOrgID, view.BuyerOrgName = *purchase.OrganizationID, orgs[*purchase.OrganizationID]
 		}
 		view.Quantity = purchase.Quantity
+		view.DiscountMinor = purchase.DiscountMinor
+		if purchase.CouponID != nil {
+			view.CouponCode = promotions[*purchase.CouponID]
+		}
+		if purchase.SaleID != nil {
+			view.SaleName = promotions[*purchase.SaleID]
+		}
 		if ask, ok := latestAsks[purchase.PurchaseID]; ok {
 			view.RefundAskID, view.RefundStatus = ask.AskID, ask.Status
 		}

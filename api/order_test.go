@@ -21,7 +21,7 @@ import (
 func setupOrderAPITest(t *testing.T) (*gorm.DB, models.Purchase) {
 	t.Helper()
 	db, store := setupRefundAPITest(t)
-	require.NoError(t, db.AutoMigrate(&models.Pricing{}, &models.TierFeatureMap{}, &models.Credential{}, &models.Agent{}, &models.CommissionRecord{}, &models.AgentPeriod{}))
+	require.NoError(t, db.AutoMigrate(&models.Pricing{}, &models.Coupon{}, &models.PriceSale{}, &models.TierFeatureMap{}, &models.Credential{}, &models.Agent{}, &models.CommissionRecord{}, &models.AgentPeriod{}))
 	now := time.Now()
 	for _, row := range []models.Pricing{
 		{ItemType: models.ItemTypeTime, ItemCode: models.TimeTierSeason, AmountMinor: 6900, Channels: "Direct"},

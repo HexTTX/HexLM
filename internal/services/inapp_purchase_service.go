@@ -31,26 +31,28 @@ type InAppPriceList struct {
 }
 
 // InAppBuyInput is one order a signed-in identity places: an item, an edition code (empty for the
-// main line) and the wallet to pay with.
+// main line), the wallet to pay with and a coupon code, empty for none.
 type InAppBuyInput struct {
-	App      *models.App
-	Identity *Identity
-	ItemType string
-	ItemCode string
-	Edition  string
-	Wallet   string
-	ClientIP string
+	App        *models.App
+	Identity   *Identity
+	ItemType   string
+	ItemCode   string
+	Edition    string
+	Wallet     string
+	CouponCode string
+	ClientIP   string
 }
 
 // InAppOrder is an order placed and opened at the channel: PayParam is the code string the client
 // draws as a QR code, valid until PayDeadline.
 type InAppOrder struct {
-	PurchaseID  string
-	DisplayCode string
-	AmountMinor int64
-	Currency    string
-	PayParam    string
-	PayDeadline time.Time
+	PurchaseID    string
+	DisplayCode   string
+	AmountMinor   int64
+	DiscountMinor int64
+	Currency      string
+	PayParam      string
+	PayDeadline   time.Time
 }
 
 // InAppOrderState is where an in-app order stands. A waiting order carries its payment again; a
@@ -73,9 +75,9 @@ func NewInAppService(db ...*gorm.DB) *InAppService {
 	return &InAppService{db: selectServiceDB(db...)}
 }
 
-// PriceList reads what the line sells in the app now; a closed store or an enterprise identity
-// gets an empty list.
-func (s *InAppService) PriceList(app *models.App, identity *Identity) (*InAppPriceList, error) {
+// PriceList reads what the line sells in the app at a moment, the sales running then included; a
+// closed store or an enterprise identity gets an empty list.
+func (s *InAppService) PriceList(app *models.App, identity *Identity, now time.Time) (*InAppPriceList, error) {
 	list := &InAppPriceList{Items: []StoreItem{}, Wallets: []string{}}
 	if !app.MarketEnabled || identity.Credential.OrganizationID != nil {
 		return list, nil
@@ -86,6 +88,9 @@ func (s *InAppService) PriceList(app *models.App, identity *Identity) (*InAppPri
 	}
 	wallets, err := NewStoreCheckoutService(s.db).storeWalletsOf(app)
 	if err != nil {
+		return nil, err
+	}
+	if items, err = withSales(s.db, app, items, now); err != nil {
 		return nil, err
 	}
 	list.Items, list.Wallets = items, wallets
@@ -112,10 +117,15 @@ func (s *InAppService) Buy(input InAppBuyInput, now time.Time) (*InAppOrder, err
 		return nil, err
 	}
 	endUserID := identity.EndUser.EndUserID
+	offer, err := priceOffer(s.db, app, row, input.CouponCode, endUserID, now)
+	if err != nil {
+		return nil, err
+	}
 	purchase := models.Purchase{
 		AppID: app.AppID, Channel: models.PurchaseChannelInApp, EndUserID: &endUserID, ItemType: row.ItemType,
-		ItemCode: row.ItemCode, AmountMinor: row.AmountMinor, Status: models.PurchaseStatusCreated,
+		ItemCode: row.ItemCode, Status: models.PurchaseStatusCreated,
 	}
+	offer.apply(&purchase)
 	if row.EditionID != "" {
 		purchase.EditionID = &row.EditionID
 	}
@@ -129,7 +139,7 @@ func (s *InAppService) Buy(input InAppBuyInput, now time.Time) (*InAppOrder, err
 	}
 	purchase.SoldByAgentID = agentID
 	PreparePurchase(&purchase, now)
-	if err := s.db.Create(&purchase).Error; err != nil {
+	if err := placeWithOffer(s.db, &purchase); err != nil {
 		return nil, err
 	}
 	subject, err := orderSubject(s.db, app.Name, &purchase)
@@ -161,7 +171,7 @@ func (s *InAppService) Buy(input InAppBuyInput, now time.Time) (*InAppOrder, err
 		return nil, err
 	}
 	return &InAppOrder{
-		PurchaseID: purchase.PurchaseID, DisplayCode: purchase.DisplayCode, AmountMinor: purchase.AmountMinor,
+		PurchaseID: purchase.PurchaseID, DisplayCode: purchase.DisplayCode, AmountMinor: purchase.AmountMinor, DiscountMinor: purchase.DiscountMinor,
 		Currency: purchase.Currency, PayParam: entry.Content, PayDeadline: entry.ExpiresAt,
 	}, nil
 }
@@ -189,11 +199,18 @@ func (s *InAppService) checkFits(purchase *models.Purchase, now time.Time) error
 	return err
 }
 
-// dropUnpinned closes an order that never got as far as the channel, so it holds nothing.
+// dropUnpinned closes an order that never got as far as the channel, so it holds nothing, its
+// coupon's use included.
 func (s *InAppService) dropUnpinned(purchaseID string) error {
-	return s.db.Model(&models.Purchase{}).
-		Where("purchase_id = ? AND status = ? AND pay_started_at IS NULL", purchaseID, models.PurchaseStatusCreated).
-		Update("status", models.PurchaseStatusClosed).Error
+	return s.db.Transaction(func(tx *gorm.DB) error {
+		result := tx.Model(&models.Purchase{}).
+			Where("purchase_id = ? AND status = ? AND pay_started_at IS NULL", purchaseID, models.PurchaseStatusCreated).
+			Update("status", models.PurchaseStatusClosed)
+		if result.Error != nil || result.RowsAffected != 1 {
+			return result.Error
+		}
+		return releaseCouponOfInTx(tx, purchaseID)
+	})
 }
 
 // Order reads where an in-app order of the identity stands. Another identity's order reads as one

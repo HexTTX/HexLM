@@ -129,12 +129,14 @@ func advancePurchaseInTx(tx *gorm.DB, purchaseID, target string, now time.Time) 
 	}
 	if result.RowsAffected == 1 {
 		// Commissions move with the order: accrued when it is fulfilled, revoked or clawed back when
-		// it is refunded.
+		// it is refunded. A closed order gives its coupon's use back.
 		switch target {
 		case models.PurchaseStatusFulfilled:
 			return accrueCommissionsInTx(tx, purchaseID, now)
 		case models.PurchaseStatusRefunded:
 			return revokeCommissionsInTx(tx, purchaseID, now)
+		case models.PurchaseStatusClosed:
+			return releaseCouponOfInTx(tx, purchaseID)
 		}
 		return nil
 	}

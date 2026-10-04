@@ -37,7 +37,7 @@ func setupEndUserAPITest(t *testing.T) *gorm.DB {
 	require.NoError(t, db.AutoMigrate(
 		&models.App{}, &models.EndUser{}, &models.Credential{}, &models.OAuthBinding{}, &models.Entitlement{}, &models.EnforcementRecord{},
 		&models.RedeemCode{}, &models.CoinSpend{}, &models.TimeSpend{}, &models.Purchase{}, &models.Session{}, &models.LoginLog{}, &models.OperationLog{},
-		&models.Device{}, &models.ReissueCredential{}, &models.EditionBase{}, &models.Edition{}, &models.TierFeatureMap{}, &models.Pricing{},
+		&models.Device{}, &models.ReissueCredential{}, &models.EditionBase{}, &models.Edition{}, &models.TierFeatureMap{}, &models.Pricing{}, &models.Coupon{}, &models.PriceSale{},
 		&models.PushMessage{}, &models.PushSend{}, &models.RiskSignal{}, &models.ReachSceneText{},
 		&models.Organization{}, &models.SeatGrant{}, &models.SeatLog{},
 		&models.CloudVarEntry{}, &models.CredHostEntry{}, &models.TelemetryEvent{},

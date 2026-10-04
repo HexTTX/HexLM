@@ -61,6 +61,9 @@ type StoreItem struct {
 	EditionName string   `json:"edition_name,omitempty"`
 	AmountMinor int64    `json:"amount_minor"`
 	Features    []string `json:"features"`
+	// On a running sale: the price the item came down from and when the sale ends.
+	ListMinor  int64      `json:"list_minor,omitempty"`
+	SaleEndsAt *time.Time `json:"sale_ends_at,omitempty"`
 }
 
 // StoreView is what a store page shows. StoreID is the link the view was read through, after
@@ -92,15 +95,17 @@ type StoreOrderCard struct {
 
 // StoreOrderView is what an order page shows; what is set follows the purchase state.
 type StoreOrderView struct {
-	LineName    string    `json:"line_name"`
-	LineIcon    string    `json:"line_icon"`
-	ItemType    string    `json:"item_type"`
-	ItemCode    string    `json:"item_code"`
-	EditionName string    `json:"edition_name,omitempty"`
-	AmountMinor int64     `json:"amount_minor"`
-	DisplayCode string    `json:"display_code"`
-	PurchasedAt time.Time `json:"purchased_at"`
-	Status      string    `json:"status"`
+	LineName    string `json:"line_name"`
+	LineIcon    string `json:"line_icon"`
+	ItemType    string `json:"item_type"`
+	ItemCode    string `json:"item_code"`
+	EditionName string `json:"edition_name,omitempty"`
+	AmountMinor int64  `json:"amount_minor"`
+	// What a coupon or a sale took off the order; zero without one.
+	DiscountMinor int64     `json:"discount_minor,omitempty"`
+	DisplayCode   string    `json:"display_code"`
+	PurchasedAt   time.Time `json:"purchased_at"`
+	Status        string    `json:"status"`
 	// While waiting: when the order closes, the wallets it can still pick, and what it pays
 	// through once a wallet is picked. PayLapsed marks a picked wallet whose channel order never
 	// came back; such an order can only be placed again.
@@ -128,12 +133,22 @@ type StoreRefundView struct {
 	WindowHours int        `json:"window_hours"`
 }
 
-// StoreOrderInput is what a buyer orders; Edition is an edition code, empty for the main line.
+// StoreOrderInput is what a buyer orders; Edition is an edition code, empty for the main line, and
+// CouponCode a coupon the buyer typed, empty for none.
 type StoreOrderInput struct {
-	ItemType string
-	ItemCode string
-	Edition  string
-	Email    string
+	ItemType   string
+	ItemCode   string
+	Edition    string
+	Email      string
+	CouponCode string
+}
+
+// StoreQuote is what an order of an item would cost through a store now, before it is placed.
+type StoreQuote struct {
+	ListMinor     int64      `json:"list_minor"`
+	DiscountMinor int64      `json:"discount_minor"`
+	AmountMinor   int64      `json:"amount_minor"`
+	SaleEndsAt    *time.Time `json:"sale_ends_at,omitempty"`
 }
 
 // StorePayInput is the buyer's pick of a way to pay.
@@ -186,8 +201,13 @@ func storeOpen(app *models.App, link *models.StoreLink) bool {
 	return app.MarketEnabled && app.Status == models.AppStatusActive && (link.AgentID == nil || app.AgentEnabled)
 }
 
-// View reads what a store page shows.
+// View reads what a store page shows now.
 func (s *StoreCheckoutService) View(storeID string) (*StoreView, error) {
+	return s.ViewAt(storeID, time.Now())
+}
+
+// ViewAt reads what a store page shows at a moment, the sales running then included.
+func (s *StoreCheckoutService) ViewAt(storeID string, now time.Time) (*StoreView, error) {
 	link, app, err := s.openStore(storeID)
 	if err != nil {
 		return nil, err
@@ -198,6 +218,9 @@ func (s *StoreCheckoutService) View(storeID string) (*StoreView, error) {
 	}
 	view.Open = true
 	if view.Items, err = s.storeItems(app); err != nil {
+		return nil, err
+	}
+	if view.Items, err = withSales(s.db, app, view.Items, now); err != nil {
 		return nil, err
 	}
 	if view.Wallets, err = s.storeWalletsOf(app); err != nil {
@@ -260,10 +283,15 @@ func (s *StoreCheckoutService) CreateOrder(storeID string, input StoreOrderInput
 			email = ""
 		}
 	}
+	offer, err := priceOffer(s.db, app, row, input.CouponCode, "", now)
+	if err != nil {
+		return nil, err
+	}
 	purchase := models.Purchase{
 		AppID: app.AppID, Channel: models.PurchaseChannelStore, ItemType: row.ItemType, ItemCode: row.ItemCode,
-		AmountMinor: row.AmountMinor, SoldByAgentID: link.AgentID, Status: models.PurchaseStatusCreated,
+		SoldByAgentID: link.AgentID, Status: models.PurchaseStatusCreated,
 	}
+	offer.apply(&purchase)
 	if row.EditionID != "" {
 		purchase.EditionID = &row.EditionID
 	}
@@ -273,10 +301,36 @@ func (s *StoreCheckoutService) CreateOrder(storeID string, input StoreOrderInput
 			return nil, err
 		}
 	}
-	if err := s.db.Create(&purchase).Error; err != nil {
+	if err := placeWithOffer(s.db, &purchase); err != nil {
 		return nil, err
 	}
 	return &purchase, nil
+}
+
+// Quote prices an item through a store now with the coupon typed, if any, without placing an order
+// or taking the coupon (FD 26.2).
+func (s *StoreCheckoutService) Quote(storeID string, input StoreOrderInput, now time.Time) (*StoreQuote, error) {
+	link, app, err := s.openStore(storeID)
+	if err != nil {
+		return nil, err
+	}
+	if !storeOpen(app, link) {
+		return nil, ErrStoreClosed
+	}
+	row, err := saleRow(s.db, app, models.PurchaseChannelStore, input.ItemType, input.ItemCode, input.Edition)
+	if err != nil {
+		return nil, err
+	}
+	offer, err := priceOffer(s.db, app, row, input.CouponCode, "", now)
+	if err != nil {
+		return nil, err
+	}
+	quote := &StoreQuote{ListMinor: offer.ListMinor, DiscountMinor: offer.DiscountMinor, AmountMinor: offer.AmountMinor}
+	if offer.Sale != nil {
+		ends := offer.Sale.EndAt
+		quote.SaleEndsAt = &ends
+	}
+	return quote, nil
 }
 
 func buyerEmailAAD(purchaseID string) []byte {
@@ -484,7 +538,7 @@ func (s *StoreCheckoutService) Order(purchaseID string, now time.Time) (*StoreOr
 	}
 	view := &StoreOrderView{
 		LineName: app.Name, LineIcon: app.Icon, ItemType: purchase.ItemType, ItemCode: purchase.ItemCode,
-		AmountMinor: purchase.AmountMinor, DisplayCode: purchase.DisplayCode, PurchasedAt: purchase.PurchasedAt,
+		AmountMinor: purchase.AmountMinor, DiscountMinor: purchase.DiscountMinor, DisplayCode: purchase.DisplayCode, PurchasedAt: purchase.PurchasedAt,
 		Status: purchase.Status,
 	}
 	if view.EditionName, err = purchaseEditionName(s.db, purchase); err != nil {

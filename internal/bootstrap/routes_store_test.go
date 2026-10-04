@@ -99,7 +99,7 @@ func TestStoreBuyerRoutesAnswerInTheContractShapeAndKeepOrdersPrivate(t *testing
 	kit.InitRateLimiter(true, "token_bucket", 1000, 1000, time.Minute)
 	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&models.App{}, &models.StoreLink{}, &models.Pricing{}, &models.TierFeatureMap{},
+	require.NoError(t, db.AutoMigrate(&models.App{}, &models.StoreLink{}, &models.Pricing{}, &models.Coupon{}, &models.PriceSale{}, &models.TierFeatureMap{},
 		&models.MerchantConfig{}, &models.SenderConfig{}, &models.Purchase{}, &models.RedeemCode{}, &models.Agent{}, &models.Edition{}))
 	core.DB = db
 	restore := setEmbeddedFrontendFSForTest(embeddedFrontendFixture())
@@ -145,6 +145,13 @@ func TestStoreBuyerRoutesAnswerInTheContractShapeAndKeepOrdersPrivate(t *testing
 	unsold := call(http.MethodPost, "/api/store/stOwnerCurrent0001/orders", `{"item_type":"TIME","item_code":"Year"}`)
 	require.Equal(t, http.StatusUnprocessableEntity, unsold.Code)
 	require.EqualValues(t, 54, errorCode(unsold))
+
+	quote := call(http.MethodPost, "/api/store/stOwnerCurrent0001/quote", `{"item_type":"TIME","item_code":"Mont"}`)
+	require.Equal(t, http.StatusOK, quote.Code, quote.Body.String())
+	require.Contains(t, quote.Body.String(), `"amount_minor":2990`)
+	badCoupon := call(http.MethodPost, "/api/store/stOwnerCurrent0001/quote", `{"item_type":"TIME","item_code":"Mont","coupon_code":"NOPE1234"}`)
+	require.Equal(t, http.StatusUnprocessableEntity, badCoupon.Code)
+	require.EqualValues(t, 59, errorCode(badCoupon), "one code for every coupon that cannot be used")
 
 	placed := call(http.MethodPost, "/api/store/stOwnerCurrent0001/orders", `{"item_type":"TIME","item_code":"Mont"}`)
 	require.Equal(t, http.StatusOK, placed.Code, placed.Body.String())
@@ -204,7 +211,7 @@ func TestStoreGuardAsksPastHalfAndRefusesAtTheLimit(t *testing.T) {
 	}}))
 	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&models.App{}, &models.StoreLink{}, &models.Pricing{}, &models.TierFeatureMap{},
+	require.NoError(t, db.AutoMigrate(&models.App{}, &models.StoreLink{}, &models.Pricing{}, &models.Coupon{}, &models.PriceSale{}, &models.TierFeatureMap{},
 		&models.MerchantConfig{}, &models.SenderConfig{}, &models.Purchase{}, &models.RedeemCode{}, &models.Agent{}, &models.Edition{}))
 	core.DB = db
 	restore := setEmbeddedFrontendFSForTest(embeddedFrontendFixture())

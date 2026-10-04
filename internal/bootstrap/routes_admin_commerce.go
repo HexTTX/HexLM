@@ -21,6 +21,25 @@ func registerAdminCommerceRoutes(adminAPI *gin.RouterGroup) {
 		prices.DELETE("/:id", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.DeletePrice)
 	}
 
+	// Coupons and limited-time sales of a line (FD 三十六).
+	coupons := adminAPI.Group("/market/coupons")
+	{
+		coupons.GET("", api.GetCoupons)
+		coupons.POST("", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.CreateCoupon)
+		coupons.PUT("/:id", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.UpdateCoupon)
+		coupons.POST("/:id/pause", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.PauseCoupon)
+		coupons.POST("/:id/resume", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.ResumeCoupon)
+		coupons.DELETE("/:id", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.DeleteCoupon)
+	}
+	sales := adminAPI.Group("/market/sales")
+	{
+		sales.GET("", api.GetSales)
+		sales.POST("", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.CreateSale)
+		sales.PUT("/:id", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.UpdateSale)
+		sales.POST("/:id/end", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.EndSale)
+		sales.DELETE("/:id", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.DeleteSale)
+	}
+
 	tierFeatures := adminAPI.Group("/market/tier-features")
 	{
 		tierFeatures.GET("", api.GetTierFeatures)

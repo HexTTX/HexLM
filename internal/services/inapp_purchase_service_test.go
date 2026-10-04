@@ -59,7 +59,7 @@ func (f *inAppFixture) paid(t *testing.T, order *InAppOrder) {
 func TestThePriceListShowsWhatSellsInTheAppWhileTheStoreIsOpen(t *testing.T) {
 	f := setupInApp(t)
 
-	list, err := f.shop.PriceList(&f.app, f.alice)
+	list, err := f.shop.PriceList(&f.app, f.alice, flowNow)
 	require.NoError(t, err)
 	require.ElementsMatch(t, []StoreItem{
 		{ItemType: models.ItemTypeTime, ItemCode: models.TimeTierMonth, AmountMinor: 2990, Features: []string{"export", "batch"}},
@@ -71,12 +71,12 @@ func TestThePriceListShowsWhatSellsInTheAppWhileTheStoreIsOpen(t *testing.T) {
 
 	organization := "org-1"
 	member := &Identity{EndUser: models.EndUser{EndUserID: "member"}, Credential: models.Credential{OrganizationID: &organization}}
-	list, err = f.shop.PriceList(&f.app, member)
+	list, err = f.shop.PriceList(&f.app, member, flowNow)
 	require.NoError(t, err)
 	require.Empty(t, list.Items, "an enterprise identity's time is its organization's")
 
 	f.app.MarketEnabled = false
-	list, err = f.shop.PriceList(&f.app, f.alice)
+	list, err = f.shop.PriceList(&f.app, f.alice, flowNow)
 	require.NoError(t, err)
 	require.Empty(t, list.Items)
 	require.Empty(t, list.Wallets)

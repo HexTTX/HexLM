@@ -110,7 +110,7 @@ func newHarness(t *testing.T) *harness {
 		&models.App{}, &models.EndUser{}, &models.Credential{}, &models.OAuthBinding{}, &models.OAuthApp{}, &models.SignupPolicy{}, &models.Entitlement{}, &models.EnforcementRecord{},
 		&models.RedeemCode{}, &models.Purchase{}, &models.CoinSpend{}, &models.EditionBase{}, &models.Edition{}, &models.TierFeatureMap{},
 		&models.PushMessage{}, &models.PushSend{}, &models.Organization{}, &models.SeatGrant{}, &models.SeatLog{},
-		&models.Pricing{}, &models.MerchantConfig{}, &models.PayCapBucket{},
+		&models.Pricing{}, &models.Coupon{}, &models.PriceSale{}, &models.MerchantConfig{}, &models.PayCapBucket{},
 	))
 	require.NoError(t, db.Create(&models.App{
 		AppID: lineID, UserID: "owner", Name: "Line", LoginMode: "account,card", BillingMode: models.BillingModeTime,

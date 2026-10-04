@@ -45,16 +45,20 @@ func (d *Dispatcher) priceList(c *call) termserver.Outcome {
 	if err != nil {
 		return internalError("price list could not load the line", err)
 	}
-	list, err := services.NewInAppService(d.opts.DB).PriceList(app, identity)
+	list, err := services.NewInAppService(d.opts.DB).PriceList(app, identity, c.req.Now)
 	if err != nil {
 		return internalError("price list could not be read", err)
 	}
 	resp := &termv1.PriceListResp{Wallets: list.Wallets}
 	for _, item := range list.Items {
-		resp.Items = append(resp.Items, &termv1.PriceItem{
+		priced := &termv1.PriceItem{
 			ItemType: item.ItemType, ItemCode: item.ItemCode, Edition: item.Edition, EditionName: item.EditionName,
-			AmountMinor: item.AmountMinor, Currency: models.CurrencyCNY, Features: item.Features,
-		})
+			AmountMinor: item.AmountMinor, Currency: models.CurrencyCNY, Features: item.Features, ListMinor: item.ListMinor,
+		}
+		if item.SaleEndsAt != nil {
+			priced.SaleEndsAt = termserver.UnixMilli(*item.SaleEndsAt)
+		}
+		resp.Items = append(resp.Items, priced)
 	}
 	return result(&termv1.DailyResult{Body: &termv1.DailyResult_PriceList{PriceList: resp}})
 }
@@ -81,11 +85,13 @@ func (d *Dispatcher) buyInApp(c *call) termserver.Outcome {
 	}
 	order, err := services.NewInAppService(d.opts.DB).Buy(services.InAppBuyInput{
 		App: app, Identity: identity, ItemType: request.GetItemType(), ItemCode: request.GetItemCode(),
-		Edition: request.GetEdition(), Wallet: request.GetWallet(), ClientIP: c.req.Source,
+		Edition: request.GetEdition(), Wallet: request.GetWallet(), CouponCode: request.GetCouponCode(), ClientIP: c.req.Source,
 	}, c.req.Now)
 	switch {
 	case notSoldHere(err):
 		return reject(termv1.Status_STATUS_ITEM_UNAVAILABLE)
+	case errors.Is(err, services.ErrCouponInvalid):
+		return reject(termv1.Status_STATUS_COUPON_INVALID)
 	case errors.Is(err, services.ErrPayUnavailable):
 		return reject(termv1.Status_STATUS_PAY_UNAVAILABLE)
 	case errors.Is(err, services.ErrStoreRequestInvalid):
@@ -97,6 +103,7 @@ func (d *Dispatcher) buyInApp(c *call) termserver.Outcome {
 	return result(&termv1.DailyResult{Body: &termv1.DailyResult_BuyInApp{BuyInApp: &termv1.BuyInAppResp{
 		PurchaseId: order.PurchaseID, PayParam: []byte(order.PayParam), DisplayCode: order.DisplayCode,
 		AmountMinor: order.AmountMinor, Currency: order.Currency, PayDeadline: termserver.UnixMilli(order.PayDeadline),
+		DiscountMinor: order.DiscountMinor,
 	}}})
 }
 

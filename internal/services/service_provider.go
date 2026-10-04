@@ -96,6 +96,11 @@ func (p Provider) Commissions() *CommissionService {
 	return NewCommissionService(p.DB())
 }
 
+// Promotions returns the coupon and sale service.
+func (p Provider) Promotions() *PromotionService {
+	return NewPromotionService(p.DB())
+}
+
 // SalesLedger returns the sales ledger service.
 func (p Provider) SalesLedger() *SalesLedgerService {
 	return NewSalesLedgerService(p.DB())
