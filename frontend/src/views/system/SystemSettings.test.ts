@@ -170,7 +170,7 @@ describe('SystemSettings', () => {
     mockedApiDelete.mockResolvedValue({ data: {} })
   })
 
-  it('renders tab navigation with the five settings tabs', async () => {
+  it('renders tab navigation with the six settings tabs', async () => {
     const wrapper = mount(SystemSettings)
     await flushPromises()
     await flushTabMeasurements()
@@ -182,15 +182,15 @@ describe('SystemSettings', () => {
     expect(wrapper.find('[data-testid="system-settings-nav"]').exists()).toBe(true)
     expect(wrapper.get('[data-testid="system-settings-nav"]').classes()).toEqual(expect.arrayContaining(['md:block', 'xl:self-stretch']))
     expect(wrapper.get('[data-testid="system-settings-nav-card"]').classes()).toContain('xl:h-full')
-    expect(wrapper.get('[data-testid="system-settings-nav-list"]').classes()).toEqual(expect.arrayContaining(['grid', 'grid-cols-5', 'xl:flex']))
+    expect(wrapper.get('[data-testid="system-settings-nav-list"]').classes()).toEqual(expect.arrayContaining(['grid', 'grid-cols-6', 'xl:flex']))
 
     const tabs = wrapper.findAll('[data-testid^="system-settings-tab-"]')
-    expect(tabs).toHaveLength(5)
+    expect(tabs).toHaveLength(6)
     const navList = wrapper.get('[data-testid="system-settings-nav-list"]')
-    expect(navList.findAll('[role="tab"]')).toHaveLength(5)
+    expect(navList.findAll('[role="tab"]')).toHaveLength(6)
     expect(navList.find('.hexlm-tabs-indicator').exists()).toBe(true)
-    // The console itself, then outside credentials in the order users meet them.
-    expect(tabs.map(tab => tab.text().trim())).toEqual(['账户管理', '安全配置', '登录应用', '收款配置', '发信通道'])
+    // The console itself, then outside credentials in the order users meet them, then outbound events.
+    expect(tabs.map(tab => tab.text().trim())).toEqual(['账户管理', '安全配置', '登录应用', '收款配置', '发信通道', '网络钩子'])
   })
 
   it('uses vertical tab semantics for the wide desktop settings sidebar', async () => {

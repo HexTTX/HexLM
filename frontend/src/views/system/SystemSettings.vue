@@ -18,7 +18,7 @@
 import { computed, defineAsyncComponent, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import type { Component } from 'vue';
-import { CreditCard, KeyRound, Send, ShieldCheck, UserCog } from 'lucide-vue-next';
+import { CreditCard, KeyRound, Send, ShieldCheck, UserCog, Webhook } from 'lucide-vue-next';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import SystemAccountManagement from './SystemAccountManagement.vue';
 import SystemSecuritySettings from './SystemSecuritySettings.vue';
@@ -30,10 +30,13 @@ const SystemSenderConfigs = defineAsyncComponent(() => import('./SystemSenderCon
 const SystemSenderConfigForm = defineAsyncComponent(() => import('./SystemSenderConfigForm.vue'));
 const SystemOAuthApps = defineAsyncComponent(() => import('./SystemOAuthApps.vue'));
 const SystemOAuthAppForm = defineAsyncComponent(() => import('./SystemOAuthAppForm.vue'));
+const SystemWebhookLines = defineAsyncComponent(() => import('./SystemWebhookLines.vue'));
+const SystemWebhookForm = defineAsyncComponent(() => import('./SystemWebhookForm.vue'));
+const SystemWebhookDeliveries = defineAsyncComponent(() => import('./SystemWebhookDeliveries.vue'));
 import { useAdminViewport } from '@/composables/useAdminViewport';
 import { useScrollbarContentAlignment } from '@/composables/useScrollbarContentAlignment';
 
-type SettingsTabKey = 'account' | 'security' | 'payments' | 'sender' | 'oauth';
+type SettingsTabKey = 'account' | 'security' | 'payments' | 'sender' | 'oauth' | 'webhooks';
 
 interface SettingsTab {
     key: SettingsTabKey;
@@ -46,7 +49,7 @@ const router = useRouter();
 const { isWideDesktopViewport } = useAdminViewport();
 const systemSettingsScrollbarAlignment = useScrollbarContentAlignment();
 
-const SETTINGS_TAB_KEYS: readonly SettingsTabKey[] = ['account', 'security', 'payments', 'sender', 'oauth'];
+const SETTINGS_TAB_KEYS: readonly SettingsTabKey[] = ['account', 'security', 'payments', 'sender', 'oauth', 'webhooks'];
 const isSettingsTabKey = (value: unknown): value is SettingsTabKey =>
     SETTINGS_TAB_KEYS.includes(value as SettingsTabKey);
 
@@ -76,12 +79,13 @@ watch(() => route.query.tab, (tab) => {
 
 const settingsTabs: SettingsTab[] = [
     // The admin console itself, then credentials from outside services in the order users meet them
-    // (sign in, pay, receive codes).
+    // (sign in, pay, receive codes), then events pushed out to the owner's own systems.
     { key: 'account', label: '账户管理', icon: UserCog },
     { key: 'security', label: '安全配置', icon: ShieldCheck },
     { key: 'oauth', label: '登录应用', icon: KeyRound },
     { key: 'payments', label: '收款配置', icon: CreditCard },
     { key: 'sender', label: '发信通道', icon: Send },
+    { key: 'webhooks', label: '网络钩子', icon: Webhook },
 ];
 </script>
 
@@ -94,7 +98,7 @@ const settingsTabs: SettingsTab[] = [
                         <TabsList
                             data-testid="system-settings-nav-list"
                             aria-label="系统设置导航"
-                            class="system-settings-nav-tabs-list grid w-full grid-cols-5 gap-1 rounded-lg border-0 bg-transparent p-2 xl:flex xl:flex-col xl:items-stretch"
+                            class="system-settings-nav-tabs-list grid w-full grid-cols-6 gap-1 rounded-lg border-0 bg-transparent p-2 xl:flex xl:flex-col xl:items-stretch"
                         >
                             <TabsTrigger
                                 v-for="tab in settingsTabs"
@@ -119,6 +123,11 @@ const settingsTabs: SettingsTab[] = [
                     <SystemMerchantConfigForm v-if="subView === 'add'" key="add" />
                     <SystemMerchantConfigForm v-else-if="subView === 'edit'" :key="`edit-${subViewId}`" :config-id="subViewId" />
                     <SystemMerchantConfigs v-else />
+                </template>
+                <template v-else-if="activeTab === 'webhooks'">
+                    <SystemWebhookForm v-if="subView === 'edit'" :key="`edit-${subViewId}`" :app-id="subViewId" />
+                    <SystemWebhookDeliveries v-else-if="route.query.view === 'deliveries'" />
+                    <SystemWebhookLines v-else />
                 </template>
                 <template v-else-if="activeTab === 'sender'">
                     <SystemSenderConfigForm v-if="subView === 'add'" key="add" />

@@ -53,6 +53,7 @@ test.beforeEach(async ({ page }) => {
     },
   }))
   await page.route('**/api/system/security', route => route.fulfill({ json: securityFixture }))
+  await page.route('**/api/v1/system/webhooks', route => route.fulfill({ json: { lines: [], event_types: [] } }))
 })
 
 async function expectSettingsBoundary(page: Page) {
@@ -91,7 +92,7 @@ test('aligns the system settings shell with the shared page boundary across tabs
 
   await expect.poll(() => scrollPage.evaluate(element => element.offsetWidth - element.clientWidth)).toBeGreaterThan(0)
 
-  for (const tab of ['account', 'security', 'oauth', 'payments', 'sender'] as const) {
+  for (const tab of ['account', 'security', 'oauth', 'payments', 'sender', 'webhooks'] as const) {
     await page.getByTestId(`system-settings-tab-${tab}`).click()
     await expect(page.getByTestId(`system-settings-tab-${tab}`)).toHaveAttribute('aria-selected', 'true')
     await expectSettingsBoundary(page)
@@ -123,7 +124,7 @@ test('keeps the vertical settings indicator aligned with the active sidebar tab'
     )
   })).toBeLessThanOrEqual(1)
 
-  for (const tab of ['account', 'security', 'oauth', 'payments', 'sender'] as const) {
+  for (const tab of ['account', 'security', 'oauth', 'payments', 'sender', 'webhooks'] as const) {
     const trigger = page.getByTestId(`system-settings-tab-${tab}`)
     await trigger.click()
     await expect(trigger).toHaveAttribute('aria-selected', 'true')
@@ -176,7 +177,7 @@ test('keeps a stacked shell with horizontal settings tabs at compact desktop por
     })).toBeLessThanOrEqual(1)
   }
 
-  for (const tab of ['account', 'security', 'oauth', 'payments', 'sender'] as const) {
+  for (const tab of ['account', 'security', 'oauth', 'payments', 'sender', 'webhooks'] as const) {
     const trigger = page.getByTestId(`system-settings-tab-${tab}`)
     await trigger.click()
     await expect(trigger).toHaveAttribute('aria-selected', 'true')

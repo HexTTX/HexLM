@@ -35,6 +35,7 @@ const webhookEventTypeLabels: Record<string, string> = {
     "runtime.database_pool": "数据库连接池吃紧",
     "runtime.sqlite_capacity": "SQLite 容量告急",
     "runtime.sqlite_write_backpressure": "SQLite 写入排队",
+    "webhook.queue_overflow": "出站事件丢弃",
     "system.webhook_test": "渠道测试",
     "user.disabled": "后台账号已停用",
 };

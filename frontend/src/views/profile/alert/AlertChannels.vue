@@ -381,6 +381,7 @@ const webhookAlertGroups: WebhookAlertGroup[] = [
             { key: "runtime.database_pool", label: "数据库连接池吃紧" },
             { key: "runtime.sqlite_capacity", label: "SQLite 容量告急" },
             { key: "runtime.sqlite_write_backpressure", label: "SQLite 写入排队" },
+            { key: "webhook.queue_overflow", label: "出站事件丢弃" },
         ],
     },
 ];
