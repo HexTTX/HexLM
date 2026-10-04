@@ -46,6 +46,8 @@ describe('priceGrant', () => {
     expect(priceGrant('FeatCode', 'Feat:export_pdf').words).toBe('功能买断 · export_pdf')
     expect(priceGrant('BizAd', 'Ad:30').words).toBe('企业广告 · 30 天')
     expect(priceGrant('BizAd', 'Ad:30').amount).toBe(30)
+    expect(priceGrant('SeatPack', 'Seat:365').words).toBe('席位包 · 365 天')
+    expect(priceGrant('SeatPack', 'Seat:365').amount).toBe(365)
   })
 
   it('shows a code it cannot read as it is', () => {
@@ -53,7 +55,8 @@ describe('priceGrant', () => {
     expect(priceGrant('COIN', 'Bronze:10').words).toBe('Bronze:10')
     expect(priceGrant('Freeze', 'Freeze:x').words).toBe('Freeze:x')
     expect(priceGrant('BizAd', 'Ad').words).toBe('Ad')
-    expect(priceGrant('SeatPack', 'Seat:5').words).toBe('Seat:5')
+    expect(priceGrant('SeatPack', 'Seats:5').words).toBe('Seats:5')
+    expect(priceGrant('Unknown', 'Seat:5').words).toBe('Seat:5')
   })
 })
 
@@ -157,6 +160,7 @@ describe('buildPriceItemCode', () => {
     expect(buildPriceItemCode('Freeze', draft({ days: '15' }))).toEqual({ code: 'Freeze:15' })
     expect(buildPriceItemCode('FeatCode', draft({ feat: ' export_pdf ' }))).toEqual({ code: 'Feat:export_pdf' })
     expect(buildPriceItemCode('BizAd', draft({ days: '3650' }))).toEqual({ code: 'Ad:3650' })
+    expect(buildPriceItemCode('SeatPack', draft({ days: '365' }))).toEqual({ code: 'Seat:365' })
   })
 
   it('refuses amounts out of bounds and malformed feature codes', () => {
@@ -168,7 +172,9 @@ describe('buildPriceItemCode', () => {
     expect(buildPriceItemCode('Freeze', draft({ days: '366' }))).toHaveProperty('error')
     expect(buildPriceItemCode('BizAd', draft({ days: '3651' }))).toEqual({ error: '投放天数要在 1 到 3650 之间' })
     expect(buildPriceItemCode('FeatCode', draft({ feat: 'Export' }))).toHaveProperty('error')
-    expect(buildPriceItemCode('SeatPack', draft({}))).toHaveProperty('error')
+    expect(buildPriceItemCode('SeatPack', draft({}))).toEqual({ error: '周期天数要在 1 到 3650 之间' })
+    expect(buildPriceItemCode('SeatPack', draft({ days: '3651' }))).toHaveProperty('error')
+    expect(buildPriceItemCode('Unknown', draft({ days: '30' }))).toHaveProperty('error')
   })
 
   it('checks feature codes like the server', () => {

@@ -22,7 +22,7 @@ const emit = defineEmits<{
 }>();
 
 const handle = computed(() => props.item.status === 'Created' && isConsoleOrder(props.item));
-const buyer = computed(() => props.item.advertiser || (props.item.buyer ? endUserDisplayName(props.item.buyer) : '') || props.item.buyer_agent_name);
+const buyer = computed(() => props.item.advertiser || props.item.buyer_org_name || (props.item.buyer ? endUserDisplayName(props.item.buyer) : '') || props.item.buyer_agent_name);
 const state = computed(() => props.item.overdue
     ? { label: ORDER_OVERDUE_LABEL, class: ORDER_OVERDUE_CLASS }
     : { label: ORDER_STATUS_LABELS[props.item.status], class: ORDER_STATUS_CLASSES[props.item.status] });

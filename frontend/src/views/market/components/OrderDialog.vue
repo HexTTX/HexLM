@@ -19,7 +19,7 @@ import { endUserDisplayName } from '@/types/endUser';
 import { PAY_CHANNEL_LABELS, PAY_WALLET_LABELS, type PayChannel, type PayWallet } from '@/types/merchantConfig';
 import {
     OFFLINE_REF_MAX, ORDER_OVERDUE_CLASS, ORDER_OVERDUE_LABEL, ORDER_SOURCE_FILTERS, ORDER_STATUS_CLASSES, ORDER_STATUS_LABELS,
-    REFUND_UNDER_WAY, isConsoleOrder, type Order,
+    REFUND_UNDER_WAY, isConsoleOrder, parseSeatOrderCode, seatOrderLine, type Order,
 } from '@/types/order';
 import { formatFen } from '@/types/pricing';
 import { REFUND_STATUS_LABELS, type RefundStatus } from '@/types/refund';
@@ -95,6 +95,8 @@ const orderFacts = computed(() => {
         { key: 'source', label: '入口', value: ORDER_SOURCE_FILTERS.find(option => option.value === item.source)?.label ?? item.source },
         { key: 'item', label: '商品', value: item.item_words },
     ];
+    const seats = seatOrderLine(item);
+    if (seats) facts.push({ key: 'seats', label: '席位', value: seats });
     // A wholesale order is bought in packs; a pack of rebind codes holds several cards.
     if (item.source === 'wholesale') {
         const cards = wholesaleCards(item);
@@ -136,6 +138,7 @@ const buyerFacts = computed(() => {
     const facts: Array<{ key: string; label: string; value: string }> = [];
     if (item.buyer) facts.push({ key: 'buyer', label: '用户', value: endUserDisplayName(item.buyer) });
     if (item.advertiser) facts.push({ key: 'advertiser', label: '广告主', value: item.advertiser });
+    if (item.buyer_org_name) facts.push({ key: 'org', label: '企业', value: item.buyer_org_name });
     if (item.buyer_agent_name) facts.push({ key: 'agent', label: '游商', value: item.buyer_agent_name });
     if (item.sold_by_agent_name) facts.push({ key: 'sold-by', label: '记给游商', value: item.sold_by_agent_name });
     if (item.created_by_name) facts.push({ key: 'created-by', label: '开单人', value: item.created_by_name });
@@ -175,10 +178,19 @@ const paidNotice = computed(() => {
         };
     }
     return {
-        full: `线下流水号 ${trimmedRef.value}。登记即发放：${item.advertiser ? '广告单只记一笔账' : '权益当场加到买家身上，换机码当场铸出'}，这一单转已履约；发不出去就不登记。`,
+        full: `线下流水号 ${trimmedRef.value}。登记即发放：${grantWords(item)}，这一单转已履约；发不出去就不登记。`,
         short: '登记即发放，这一单转已履约。',
     };
 });
+
+// What booking hands out: an ad nothing, a seat order seats or a longer term, anything else rights.
+function grantWords(item: Order): string {
+    if (item.advertiser) return '广告单只记一笔账';
+    const seats = item.item_type === 'SeatPack' ? parseSeatOrderCode(item.item_code) : null;
+    if (seats?.add) return `企业当场加 ${item.quantity} 席`;
+    if (seats) return `企业到期日往后推 ${seats.periodDays} 天，席位改成 ${item.quantity} 席`;
+    return '权益当场加到买家身上，换机码当场铸出';
+}
 const voidNotice = computed(() => (props.item?.source === 'wholesale'
     ? { full: '这张批发单还没登记收款。作废后转已关闭，不能再登记收款，也不会铸卡。', short: '作废后转已关闭，不会铸卡。' }
     : { full: '这一单还没登记收款。作废后转已关闭，不能再登记收款；钱要是已经收了，先登记收款，再到退款审批登记已退。', short: '作废后转已关闭，不能再登记收款。' }));

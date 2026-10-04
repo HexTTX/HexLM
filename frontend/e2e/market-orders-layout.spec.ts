@@ -30,13 +30,22 @@ const orders = [
     amount_minor: 1250, buyer: { ...buyer, user_name: 'inapp1790972526' }, card_total: 5, card_redeemed: 2, refund_ask_id: 'ra7', refund_status: 'Pending',
     sold_by_agent_id: 'ag-1', sold_by_agent_name: '星河数码科技有限公司' },
   base,
+  { ...base, purchase_id: 'pu-seat', order_code: 'SeAtOrDr', source: 'direct', item_type: 'SeatPack', item_code: 'SeatAdd:365:212',
+    item_words: '席位加购 · 加 120 席 · 按剩余 212 天折算', amount_minor: 696986, pay_channel: '', wallet: '', out_trade_no: '', platform_txn_id: 'BANK-2026-10-04-SEAT',
+    buyer_org_id: 'org-bar', buyer_org_name: '蓝海网吧连锁（城东店）', quantity: 120, created_by_name: '会长甲', card_total: 0 },
 ]
 
 const items = [
   { item_type: 'TIME', item_code: 'Mont', amount_minor: 1990, features: [] },
   { item_type: 'ReBind', item_code: 'ReBind:5', amount_minor: 1250, features: [] },
   { item_type: 'BizAd', item_code: 'Ad:30', amount_minor: 50000, features: [] },
+  { item_type: 'SeatPack', item_code: 'Seat:365', amount_minor: 10000, features: [] },
 ]
+
+const organization = {
+  organization_id: 'org-bar', name: '蓝海网吧连锁（城东店）', seat_cap: 50, member_mode: 'shared', status: 'active', expired: false,
+  expires_at: new Date(Date.now() + 211.5 * 86_400_000).toISOString(), seats_in_use: 12, listed: 20, registered: 30, chain_cap: 250, created_at: '2026-09-01T00:00:00Z',
+}
 
 async function mockApi(page: Page) {
   await mockAuthenticatedAdminSession(page)
@@ -50,6 +59,7 @@ async function mockApi(page: Page) {
       '/api/v1/market/orders': { items: orders, total: orders.length },
       '/api/v1/market/orders/items': { items },
       '/api/v1/market/orders/buyers': { items: url.searchParams.get('q') ? [buyer] : [] },
+      '/api/v1/license/enterprises': url.searchParams.get('app_id') === 'Hex-5c25-e685' ? { enterprise_enabled: true, items: [organization] } : { enterprise_enabled: false, items: [] },
     }
     await route.fulfill({ json: responses[path] ?? {} })
   })
@@ -120,8 +130,9 @@ test('the toolbar keeps one row with status tabs on desktop and lines up with th
   const tabs = await boxOf(page.getByTestId('order-status-filter'))
   near(tabs.top + tabs.height / 2, search.top + search.height / 2)
   await expectListLinesUp(page)
-  await expect(page.getByTestId('order-status')).toHaveText(['该催收', '已履约', '已履约', '已履约'])
-  await expect(page.getByTestId('order-open')).toHaveText(['处理', '查看', '查看', '查看'])
+  await expect(page.getByTestId('order-status')).toHaveText(['该催收', '已履约', '已履约', '已履约', '已履约'])
+  await expect(page.getByTestId('order-open')).toHaveText(['处理', '查看', '查看', '查看', '查看'])
+  await expect(page.getByTestId('order-buyer').last()).toHaveText('蓝海网吧连锁（城东店）')
 })
 
 test('a laptop swaps the status tabs for a select and keeps everything on one row', async ({ page }) => {
@@ -182,7 +193,7 @@ test('the order dialog keeps the header row, puts the panels side by side and li
 
 test('phones keep every line of the order dialogs and their confirmations unbroken', async ({ page }) => {
   await openPage(page, PHONE)
-  for (const index of [0, 1, 2, 3]) {
+  for (const index of [0, 1, 2, 3, 4]) {
     await page.getByTestId('order-open').nth(index).click()
     const dialog = page.getByRole('dialog')
     await waitForDialogSettled(dialog)
@@ -215,6 +226,15 @@ test('the create dialog keeps the header row on desktop and its lines unbroken o
   await waitForDialogSettled(dialog)
   await expectHeaderRow(dialog, 'order-create', { bodyEdge: dialog.getByTestId('order-create-body') })
   await expectControlRow([dialog.getByTestId('order-create-app'), dialog.getByTestId('order-create-buyer')], 32)
+  // A seat order puts its action and seats on one row, with the amount under them.
+  await dialog.getByTestId('order-create-buyer-org').click()
+  await dialog.getByTestId('order-create-org').click()
+  await page.getByRole('option', { name: /蓝海网吧/ }).click()
+  await expect(dialog.getByTestId('order-create-seats')).toHaveValue('50')
+  await expectControlRow([dialog.getByTestId('order-create-seat-action'), dialog.getByTestId('order-create-seats')], 32)
+  await dialog.getByTestId('order-create-item').click()
+  await page.getByRole('option', { name: /席位包/ }).click()
+  await expect(dialog.getByTestId('order-create-seat-quote')).toContainText('¥100.00 × 50 席')
   await page.keyboard.press('Escape')
   await expect(dialog).toBeHidden()
 
@@ -227,5 +247,14 @@ test('the create dialog keeps the header row on desktop and its lines unbroken o
   await expect(page.getByTestId('order-create-buyer-option')).toHaveCount(1)
   await expectNoWrappedText(dialog)
   await page.getByTestId('order-create-buyer-ad').click()
+  await expectNoWrappedText(dialog)
+  await page.getByTestId('order-create-buyer-org').click()
+  await dialog.getByTestId('order-create-org').click()
+  await page.getByRole('option', { name: /蓝海网吧/ }).click()
+  await page.getByTestId('order-create-seat-action-add').click()
+  await dialog.getByTestId('order-create-item').click()
+  await page.getByRole('option', { name: /席位包/ }).click()
+  await page.getByTestId('order-create-seats').fill('120')
+  await expect(dialog.getByTestId('order-create-seat-quote')).toContainText('剩余 212 天')
   await expectNoWrappedText(dialog)
 })

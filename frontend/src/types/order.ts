@@ -6,7 +6,9 @@ export type OrderStatusGroup = 'all' | 'created' | 'paid' | 'fulfilled' | 'close
 // The entry an order came through, named the way the card page names a batch's source.
 export type OrderSource = 'shop' | 'in_app' | 'direct' | 'wholesale';
 export type OrderSourceFilter = 'all' | OrderSource;
-export type OrderBuyerKind = 'user' | 'ad';
+export type OrderBuyerKind = 'user' | 'ad' | 'org';
+// A seat order either renews an organization for one period or adds seats up to its end date.
+export type SeatAction = 'renew' | 'add';
 
 /** One order as the order page shows it (`GET /market/orders`). */
 export interface Order {
@@ -36,6 +38,9 @@ export interface Order {
     // The wholesaler of a wholesale order, named even after he was deleted; quantity is its packs.
     buyer_agent_id: string;
     buyer_agent_name: string;
+    // The organization of a seat order, named even after it was deleted; quantity is its seats.
+    buyer_org_id: string;
+    buyer_org_name: string;
     quantity: number;
     // The agent a shop or in-app order is recorded for, named even after he was deleted.
     sold_by_agent_id: string;
@@ -67,6 +72,7 @@ export const ORDER_PAGE_SIZE = 15;
 export const ORDER_NOTE_MAX = 150;
 export const ORDER_ADVERTISER_MAX = 50;
 export const OFFLINE_REF_MAX = 64;
+export const SEAT_ORDER_SEATS_MAX = 10000;
 
 export const ORDER_STATUS_GROUPS: ReadonlyArray<{ value: OrderStatusGroup; label: string }> = [
     { value: 'all', label: '全部' },
@@ -127,4 +133,39 @@ export function orderItemKey(item: OrderItem): string {
 export function orderItemWords(item: OrderItem): string {
     const words = priceGrant(item.item_type, item.item_code).words;
     return item.edition_name ? `${item.edition_name} · ${words}` : words;
+}
+
+/** What a seat order's item code records: a renewal is Seat:period, an add-on SeatAdd:period:remaining. */
+export interface SeatOrderTerms {
+    add: boolean;
+    periodDays: number;
+    remainingDays: number;
+}
+
+export function parseSeatOrderCode(itemCode: string): SeatOrderTerms | null {
+    const renewal = /^Seat:([1-9]\d*)$/.exec(itemCode);
+    if (renewal) return { add: false, periodDays: Number(renewal[1]), remainingDays: 0 };
+    const addOn = /^SeatAdd:([1-9]\d*):([1-9]\d*)$/.exec(itemCode);
+    return addOn ? { add: true, periodDays: Number(addOn[1]), remainingDays: Number(addOn[2]) } : null;
+}
+
+/** The seat line of a seat order: "N 席 · D 天" for a renewal, "加 N 席 · 按剩余 R 天折算" for an add-on. */
+export function seatOrderLine(order: Pick<Order, 'item_type' | 'item_code' | 'quantity'>): string {
+    if (order.item_type !== 'SeatPack') return '';
+    const terms = parseSeatOrderCode(order.item_code);
+    if (!terms) return '';
+    return terms.add ? `加 ${order.quantity} 席 · 按剩余 ${terms.remainingDays} 天折算` : `${order.quantity} 席 · ${terms.periodDays} 天`;
+}
+
+/** Days left to an end date, a part of a day counting whole, the way the server prices an add-on. */
+export function seatRemainingDays(expiresAt: string | null, now = Date.now()): number {
+    if (!expiresAt) return 0;
+    const left = new Date(expiresAt).getTime() - now;
+    return left > 0 ? Math.ceil(left / 86_400_000) : 0;
+}
+
+/** The amount of a seat order in fen: the unit times the seats, an add-on that times the days left over the period, half up. */
+export function seatOrderAmount(unitMinor: number, seats: number, periodDays: number, remainingDays: number | null): number {
+    if (remainingDays === null) return unitMinor * seats;
+    return Math.floor((2 * unitMinor * seats * remainingDays + periodDays) / (2 * periodDays));
 }

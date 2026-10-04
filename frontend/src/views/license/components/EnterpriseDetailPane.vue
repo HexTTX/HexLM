@@ -2,13 +2,17 @@
 // EnterpriseDetailPane: one organization with its seat counts and actions on top and its four tabs
 // below; on phones it takes the whole page with a way back to the list.
 import { computed, type Component } from 'vue';
-import { AlertTriangle, Ban, Building2, ChevronLeft, CircleCheck, History, KeySquare, MonitorSmartphone, Pencil, RefreshCw, ShieldUser, Trash2 } from 'lucide-vue-next';
+import {
+    AlertTriangle, Ban, Building2, CalendarPlus, ChevronLeft, CircleCheck, CirclePlus, History, KeySquare, MonitorSmartphone, MoreHorizontal, Pencil, RefreshCw,
+    ShieldUser, Trash2,
+} from 'lucide-vue-next';
 import ListEmptyState from '@/components/ListEmptyState.vue';
 import ListErrorState from '@/components/ListErrorState.vue';
 import ListLoadingState from '@/components/ListLoadingState.vue';
 import { Badge } from '@/components/ui/badge';
 import { Button, TooltipButton } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, TooltipDropdownMenuTriggerButton } from '@/components/ui/dropdown-menu';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { pageTabsTriggerClass } from '@/layout/pageActions';
 import {
@@ -51,6 +55,9 @@ const emit = defineEmits<{
     back: [];
     retry: [];
     edit: [];
+    // Open a seat order for this organization.
+    renew: [];
+    'add-seats': [];
     disable: [];
     enable: [];
     delete: [];
@@ -62,7 +69,11 @@ const state = computed(() => props.enterprise ? enterpriseState(props.enterprise
 const tabs = computed(() => TABS.filter(item => props.portal.tabs.includes(item.value)));
 // The enterprise admin keeps working on a disabled organization; the note says why machines stay out.
 const disabledNotice = computed(() => props.portal.orgAdmin && props.enterprise?.status === 'disabled');
-const endText = computed(() => props.enterprise?.expires_at ? `到期 ${formatDateTime(props.enterprise.expires_at, 'date')}` : '不到期');
+const endText = computed(() => {
+    const enterprise = props.enterprise;
+    if (enterprise?.seat_cap === 0) return '未开通';
+    return enterprise?.expires_at ? `到期 ${formatDateTime(enterprise.expires_at, 'date')}` : '不到期';
+});
 </script>
 
 <template>
@@ -92,6 +103,14 @@ const endText = computed(() => props.enterprise?.expires_at ? `到期 ${formatDa
                     </p>
                 </div>
                 <div v-if="portal.manageOrganization" data-testid="enterprise-detail-actions" class="flex shrink-0 items-center gap-1 sm:gap-2">
+                    <template v-if="enterprise.status === 'active'">
+                        <Button data-testid="enterprise-renew" variant="outline" size="sm" class="hidden h-8 text-xs sm:inline-flex" @click="emit('renew')">
+                            <CalendarPlus class="w-3.5 h-3.5 mr-1.5" /> 续期
+                        </Button>
+                        <Button data-testid="enterprise-add-seats" variant="outline" size="sm" class="hidden h-8 text-xs sm:inline-flex" @click="emit('add-seats')">
+                            <CirclePlus class="w-3.5 h-3.5 mr-1.5" /> 加购
+                        </Button>
+                    </template>
                     <Button data-testid="enterprise-edit" variant="outline" size="sm" class="hidden h-8 text-xs sm:inline-flex" @click="emit('edit')">
                         <Pencil class="w-3.5 h-3.5 mr-1.5" /> 编辑
                     </Button>
@@ -121,6 +140,18 @@ const endText = computed(() => props.enterprise?.expires_at ? `到期 ${formatDa
                             <Trash2 class="w-4 h-4" />
                         </TooltipButton>
                     </template>
+                    <!-- Seat orders fold into a menu on phones. -->
+                    <div v-if="enterprise.status === 'active'" class="sm:hidden">
+                        <DropdownMenu>
+                            <TooltipDropdownMenuTriggerButton data-testid="enterprise-mobile-menu" label="更多操作" class="h-8 w-8">
+                                <MoreHorizontal class="h-4 w-4" />
+                            </TooltipDropdownMenuTriggerButton>
+                            <DropdownMenuContent align="end">
+                                <DropdownMenuItem data-testid="enterprise-mobile-renew" @click="emit('renew')"><CalendarPlus class="mr-2 h-4 w-4" /> 续期</DropdownMenuItem>
+                                <DropdownMenuItem data-testid="enterprise-mobile-add-seats" @click="emit('add-seats')"><CirclePlus class="mr-2 h-4 w-4" /> 加购</DropdownMenuItem>
+                            </DropdownMenuContent>
+                        </DropdownMenu>
+                    </div>
                 </div>
             </template>
             <div v-else class="h-10 flex-1" />

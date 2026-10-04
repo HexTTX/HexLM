@@ -63,8 +63,9 @@ const tierFeatures = {
   max_codes_per_tier: 20,
 }
 
-function mockResponses(options: { items?: PriceRow[]; mode?: 'time' | 'points'; maxRows?: number } = {}) {
+function mockResponses(options: { items?: PriceRow[]; mode?: 'time' | 'points'; maxRows?: number; enterprise?: boolean } = {}) {
   const mode = options.mode ?? 'time'
+  const types = mode === 'time' ? ['TIME', 'ReBind', 'Freeze', 'FeatCode', 'BizAd'] : ['COIN', 'ReBind', 'FeatCode', 'BizAd']
   mockedGet.mockImplementation(async (url: string) => {
     if (url === '/market/prices') {
       return {
@@ -72,7 +73,7 @@ function mockResponses(options: { items?: PriceRow[]; mode?: 'time' | 'points'; 
           items: (options.items ?? rows).map(item => ({ ...item, channels: [...item.channels] })),
           max_rows: options.maxRows ?? 100,
           billing_mode: mode,
-          item_types: mode === 'time' ? ['TIME', 'ReBind', 'Freeze', 'FeatCode', 'BizAd'] : ['COIN', 'ReBind', 'FeatCode', 'BizAd'],
+          item_types: options.enterprise ? [...types, 'SeatPack'] : types,
           editions,
           feat_codes: ['export_pdf', 'watermark'],
         },
@@ -288,6 +289,29 @@ describe('PricingList', () => {
     await flushPromises()
     expect(byTestId<HTMLInputElement>('price-form-channel-Store').checked).toBe(true)
     expect(byTestId<HTMLInputElement>('price-form-channel-Store').disabled).toBe(false)
+  })
+
+  it('prices seat packs per seat and period on lines that take enterprises, for console orders only', async () => {
+    setupStores('app-1')
+    mockResponses({ enterprise: true, items: [...rows, { price_id: 'p-seat', item_type: 'SeatPack', item_code: 'Seat:365', edition_id: '', amount_minor: 10000, currency: 'CNY', channels: ['Direct'], updated_at: '' }] })
+    const wrapper = await mountPage()
+    const groups = wrapper.findAll('[data-testid="price-group"]')
+    expect(groups[groups.length - 1]!.get('[data-testid="price-group-name"]').text()).toBe('席位包')
+    expect(groups[groups.length - 1]!.get('[data-testid="price-grant"]').text()).toBe('席位包 · 365 天')
+
+    await openCreate()
+    byTestId('price-form-type-SeatPack').click()
+    await flushPromises()
+    expect(wrapper.get('[data-testid="price-form-days"]').element.closest('div')!.textContent).toContain('周期天数')
+    expect(byTestId('price-form-ad-direct').textContent).toBe('席位包只能后台开单')
+    expect(byTestId<HTMLInputElement>('price-form-channel-Store').disabled).toBe(true)
+    await wrapper.get('[data-testid="price-form-days"]').setValue('30')
+    await wrapper.get('[data-testid="price-form-price"]').setValue('10')
+    await wrapper.get('[data-testid="price-form-submit"]').trigger('click')
+    await flushPromises()
+    expect(mockedPost).toHaveBeenLastCalledWith('/market/prices', {
+      app_id: 'app-1', item_type: 'SeatPack', item_code: 'Seat:30', edition_id: '', amount_minor: 1000, channels: ['Direct'],
+    })
   })
 
   it('stops a bad price or amount before asking the server', async () => {

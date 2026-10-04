@@ -5,6 +5,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import api from '@/lib/axios'
 import { useAppStore } from '@/stores/app'
 import type { CardRedeemer } from '@/types/cardBatch'
+import type { Enterprise } from '@/types/enterprise'
 import type { Order } from '@/types/order'
 import OrderList from './OrderList.vue'
 
@@ -47,7 +48,7 @@ const base: Order = {
   purchase_id: 'pu-store', order_code: 'tme8jf7b', app_id: 'app-1', app_name: '绘图工坊', source: 'shop', item_type: 'TIME', item_code: 'Mont',
   item_words: '专业版 · 月卡 · 30 天', amount_minor: 2990, currency: 'CNY', status: 'Fulfilled', overdue: false,
   purchased_at: '2026-10-03T04:00:00+08:00', paid_at: '2026-10-03T04:07:00+08:00', fulfilled_at: '2026-10-03T04:07:00+08:00',
-  pay_channel: 'Aggregator', wallet: 'WeChat', out_trade_no: 'ptAbc', platform_txn_id: '4200001', buyer: null, advertiser: '', buyer_agent_id: '', buyer_agent_name: '', quantity: 0,
+  pay_channel: 'Aggregator', wallet: 'WeChat', out_trade_no: 'ptAbc', platform_txn_id: '4200001', buyer: null, advertiser: '', buyer_agent_id: '', buyer_agent_name: '', buyer_org_id: '', buyer_org_name: '', quantity: 0,
   sold_by_agent_id: '', sold_by_agent_name: '',
   created_by_name: '', note: '', card_total: 1, card_redeemed: 0, refund_ask_id: '', refund_status: '',
 }
@@ -63,6 +64,23 @@ const ad: Order = {
   paid_at: '2026-10-03T15:30:00+08:00', fulfilled_at: '2026-10-03T15:30:00+08:00',
 }
 
+function organization(overrides: Partial<Enterprise>): Enterprise {
+  return {
+    organization_id: 'org-bar', name: '星河网吧', seat_cap: 5, member_mode: 'shared', status: 'active', expired: false,
+    expires_at: new Date(Date.now() + 36 * 86_400_000 + 3_600_000).toISOString(), seats_in_use: 0, listed: 0, registered: 0, chain_cap: 25,
+    created_at: '2026-09-01T00:00:00Z', ...overrides,
+  }
+}
+const organizations: Enterprise[] = [
+  organization({}),
+  organization({ organization_id: 'org-new', name: '蓝海工作室', seat_cap: 0, expires_at: null }),
+  organization({ organization_id: 'org-off', name: '停用的企业', status: 'disabled' }),
+]
+const seatOrder: Order = {
+  ...direct, purchase_id: 'pu-seat', order_code: 'SeAtOrDr', item_type: 'SeatPack', item_code: 'SeatAdd:365:37', item_words: '席位加购 · 加 2 席 · 按剩余 37 天折算',
+  amount_minor: 2027, buyer: null, buyer_org_id: 'org-bar', buyer_org_name: '星河网吧', quantity: 2, overdue: false, note: '',
+}
+
 function respond(items: Order[] = [base, direct, ad]) {
   mockedGet.mockImplementation(async (url: string, config?: { params?: Record<string, unknown> }) => {
     if (url === '/apps') return { data: [{ app_id: 'app-1', name: '绘图工坊' }, { app_id: 'app-2', name: '译文助手' }] }
@@ -72,7 +90,12 @@ function respond(items: Order[] = [base, direct, ad]) {
         { item_type: 'TIME', item_code: 'Mont', amount_minor: 1990, features: [] },
         { item_type: 'TIME', item_code: 'Mont', edition: 'pro', edition_name: '专业版', amount_minor: 2990, features: [] },
         { item_type: 'BizAd', item_code: 'Ad:30', amount_minor: 50000, features: [] },
+        { item_type: 'SeatPack', item_code: 'Seat:365', amount_minor: 10000, features: [] },
       ] } }
+    }
+    // Only the first line takes enterprises.
+    if (url === '/license/enterprises') {
+      return { data: config?.params?.app_id === 'app-1' ? { enterprise_enabled: true, items: organizations } : { enterprise_enabled: false, items: [] } }
     }
     if (url === '/market/orders/buyers') return { data: { items: config?.params?.q === 'lin' ? [alice] : [] } }
     if (url.startsWith('/market/orders/')) return { data: items.find(item => url.endsWith(item.purchase_id)) }
@@ -302,7 +325,7 @@ describe('OrderList', () => {
     await flushPromises()
 
     expect(mockedPost).toHaveBeenCalledWith('/market/orders', {
-      app_id: 'app-1', buyer: 'user', end_user_id: 'eu-1', advertiser: '', item_type: 'TIME', item_code: 'Mont', edition: 'pro', note: '线下转账',
+      app_id: 'app-1', buyer: 'user', end_user_id: 'eu-1', advertiser: '', organization_id: '', seat_action: '', seats: 0, item_type: 'TIME', item_code: 'Mont', edition: 'pro', note: '线下转账',
     })
     expect(toast.success).toHaveBeenCalledWith('已开单，钱到了再登记收款')
     expect(document.querySelector('[data-testid="order-create-dialog"]')).toBeNull()
@@ -319,7 +342,67 @@ describe('OrderList', () => {
     await flushPromises()
 
     expect(mockedPost).toHaveBeenLastCalledWith('/market/orders', {
-      app_id: 'app-2', buyer: 'ad', end_user_id: '', advertiser: '星辰传媒', item_type: 'BizAd', item_code: 'Ad:30', edition: '', note: '',
+      app_id: 'app-2', buyer: 'ad', end_user_id: '', advertiser: '星辰传媒', organization_id: '', seat_action: '', seats: 0, item_type: 'BizAd', item_code: 'Ad:30', edition: '', note: '',
     })
+    expect(document.querySelector('[data-testid="order-create-buyer-org"]')).toBeNull()
+  })
+
+  it('renews an enabled organization or adds seats up to its end date, showing how the amount comes about', async () => {
+    await mountPage()
+    byTestId<HTMLButtonElement>('orders-create-button').click()
+    await flushPromises()
+    await pick('order-create-app', 'app-1')
+    byTestId('order-create-buyer-org').click()
+    await flushPromises()
+
+    const offered = [...byTestId('order-create-item').parentElement!.querySelectorAll('[data-select-item]')].map(item => item.textContent?.trim())
+    expect(offered).toEqual(['席位包 · 365 天 · ¥100.00 / 席'])
+    const listed = [...byTestId('order-create-org').parentElement!.querySelectorAll('[data-select-item]')].map(item => item.textContent?.trim())
+    expect(listed).toHaveLength(2)
+    expect(listed[1]).toBe('蓝海工作室 · 未开通')
+
+    // A bare organization renews first, and its seats are typed in.
+    await pick('order-create-org', 'org-new')
+    expect(byTestId<HTMLButtonElement>('order-create-seat-action-add').disabled).toBe(true)
+    expect(byTestId('order-create-renew-first').textContent).toBe('先续期才能加购')
+    expect(byTestId<HTMLInputElement>('order-create-seats').value).toBe('')
+    await pick('order-create-item', 'SeatPack|Seat:365|')
+    expect(byTestId<HTMLButtonElement>('order-create-submit').disabled).toBe(true)
+    await type('order-create-seats', '3')
+    expect(byTestId('order-create-seat-quote').textContent).toContain('¥100.00 × 3 席')
+    expect(byTestId('order-create-seat-quote').textContent).toContain('¥300.00')
+
+    // A renewal starts from the organization's seats; an add-on is priced by the days left.
+    await pick('order-create-org', 'org-bar')
+    expect(byTestId<HTMLInputElement>('order-create-seats').value).toBe('5')
+    byTestId('order-create-seat-action-add').click()
+    await flushPromises()
+    expect(byTestId<HTMLInputElement>('order-create-seats').value).toBe('')
+    await type('order-create-seats', '2')
+    expect(byTestId('order-create-seat-quote').textContent).toContain('¥100.00 × 2 席 × 剩余 37 天 ÷ 365 天')
+    expect(byTestId('order-create-seat-quote').textContent).toContain('¥20.27')
+    mockedPost.mockResolvedValue({ data: seatOrder })
+    byTestId<HTMLButtonElement>('order-create-submit').click()
+    await flushPromises()
+
+    expect(mockedPost).toHaveBeenCalledWith('/market/orders', {
+      app_id: 'app-1', buyer: 'org', end_user_id: '', advertiser: '', organization_id: 'org-bar', seat_action: 'add', seats: 2,
+      item_type: 'SeatPack', item_code: 'Seat:365', edition: '', note: '',
+    })
+  })
+
+  it('names the organization of a seat order and what its seats are', async () => {
+    respond([seatOrder])
+    const wrapper = await mountPage()
+
+    expect(wrapper.get('[data-testid="order-buyer"]').text()).toBe('星河网吧')
+    await wrapper.get('[data-testid="order-open"]').trigger('click')
+    await flushPromises()
+    expect(byTestId('order-dialog-org').textContent).toBe('星河网吧')
+    expect(byTestId('order-dialog-seats').textContent).toBe('加 2 席 · 按剩余 37 天折算')
+    await type('order-offline-ref', 'BANK-SEAT')
+    byTestId<HTMLButtonElement>('order-mark-paid').click()
+    await flushPromises()
+    expect(byTestId('order-paid-confirm-dialog').textContent).toContain('企业当场加 2 席')
   })
 })

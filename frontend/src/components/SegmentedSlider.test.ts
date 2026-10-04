@@ -79,4 +79,16 @@ describe('SegmentedSlider', () => {
 
     expect(wrapper.emitted('update:modelValue')).toEqual([['relaxed'], ['standard']])
   })
+
+  it('greys out a disabled option and steps over it with the arrow keys', async () => {
+    const wrapper = mount(SegmentedSlider, {
+      props: { modelValue: 'relaxed', options: options.map(option => ({ ...option, disabled: option.value === 'standard' })), dataTestId: 'risk' }
+    })
+
+    const standard = wrapper.get('[data-testid="risk-standard"]')
+    expect(standard.attributes('disabled')).toBeDefined()
+    expect(standard.classes()).toEqual(expect.arrayContaining(['cursor-not-allowed', 'opacity-50']))
+    await wrapper.get('[role="radiogroup"]').trigger('keydown', { key: 'ArrowRight' })
+    expect(wrapper.emitted('update:modelValue')).toEqual([['strict']])
+  })
 })

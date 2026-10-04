@@ -268,18 +268,67 @@ describe('EnterpriseList', () => {
 
     ;(document.querySelector('[data-testid="enterprise-create-button"]') as HTMLButtonElement).click()
     await flushPromises()
-    await wrapper.get('[data-testid="enterprise-form-name"]').setValue(' 新企业 ')
-    await wrapper.get('[data-testid="enterprise-form-seats"]').setValue('0')
+    // A new organization is named only; its seats come with its first renewal.
+    expect(wrapper.find('[data-testid="enterprise-form-seats"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="enterprise-form-expires"]').exists()).toBe(false)
     await wrapper.get('[data-testid="enterprise-form-submit"]').trigger('click')
-    expect(toast.warning).toHaveBeenCalledWith('席位数填 1 到 100000 的整数')
+    expect(toast.warning).toHaveBeenCalledWith('先填企业名称')
     expect(mockedApiPost).not.toHaveBeenCalled()
 
-    await wrapper.get('[data-testid="enterprise-form-seats"]').setValue('8')
-    await wrapper.get('[data-testid="enterprise-form-expires"]').setValue('2030-06-30')
+    await wrapper.get('[data-testid="enterprise-form-name"]').setValue(' 新企业 ')
     await wrapper.get('[data-testid="enterprise-form-submit"]').trigger('click')
     await flushPromises()
-    expect(mockedApiPost).toHaveBeenCalledWith('/license/enterprises', { app_id: 'app-1', name: '新企业', seat_cap: 8, expires_on: '2030-06-30' })
+    expect(mockedApiPost).toHaveBeenCalledWith('/license/enterprises', { app_id: 'app-1', name: '新企业' })
     expect(routerMocks.replace).toHaveBeenLastCalledWith({ query: { org: 'org-new' } })
+  })
+
+  it('says a bare organization is not opened yet and only lowers seats on edit', async () => {
+    const bare = enterprise({ organization_id: 'org-bare', name: '新开的网吧', seat_cap: 0, expires_at: null, seats_in_use: 0 })
+    mockResponses({ items: [lab, bare] })
+    const wrapper = await mountPage()
+
+    expect(wrapper.findAll('[data-testid="enterprise-sidebar-meta"]')[1]!.text()).toBe('未开通')
+    await wrapper.get('[data-testid="enterprise-edit"]').trigger('click')
+    expect(wrapper.find('[data-testid="enterprise-form-expires"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="enterprise-form-hint"]').text()).toContain('加席位开加购单')
+    await wrapper.get('[data-testid="enterprise-form-seats"]').setValue('6')
+    await wrapper.get('[data-testid="enterprise-form-submit"]').trigger('click')
+    expect(toast.warning).toHaveBeenCalledWith('这里只能调低席位，最多 5；加席位开加购单')
+    expect(mockedApiPut).not.toHaveBeenCalled()
+
+    await wrapper.get('[data-testid="enterprise-form-seats"]').setValue('3')
+    await wrapper.get('[data-testid="enterprise-form-submit"]').trigger('click')
+    await flushPromises()
+    expect(mockedApiPut).toHaveBeenCalledWith('/license/enterprises/org-lab', { name: '星辰工作室', seat_cap: 3 })
+  })
+
+  it('opens a seat order for the organization from its header, and none for a disabled one', async () => {
+    useAppStore().apps = [{ app_id: 'app-1', name: '绘图工坊', status: 'active' }]
+    const getResponses = mockedApiGet.getMockImplementation()!
+    mockedApiGet.mockImplementation(async (url: string, config?: unknown) => {
+      if (url === '/market/orders/items') return { data: { items: [{ item_type: 'SeatPack', item_code: 'Seat:30', amount_minor: 1000, features: [] }] } }
+      return getResponses(url, config as never)
+    })
+    const wrapper = await mountPage()
+
+    await wrapper.get('[data-testid="enterprise-renew"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-testid="order-create-dialog"]').exists()).toBe(true)
+    expect(wrapper.get('[data-testid="order-create-buyer-org"]').attributes('aria-checked')).toBe('true')
+    expect(wrapper.get('[data-testid="order-create-seat-action-renew"]').attributes('aria-checked')).toBe('true')
+    expect((wrapper.get('[data-testid="order-create-seats"]').element as HTMLInputElement).value).toBe('5')
+    expect(mockedApiGet).toHaveBeenCalledWith('/license/enterprises', { params: { app_id: 'app-1' } })
+    await wrapper.get('[data-testid="order-create-dialog"]').findAll('button').filter(button => button.text() === '取消')[0]!.trigger('click')
+    await flushPromises()
+
+    await wrapper.get('[data-testid="enterprise-add-seats"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-testid="order-create-seat-action-add"]').attributes('aria-checked')).toBe('true')
+
+    route.query = { org: 'org-bar' }
+    await flushPromises()
+    expect(wrapper.find('[data-testid="enterprise-renew"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="enterprise-add-seats"]').exists()).toBe(false)
   })
 
   it('edits, disables and deletes only after the name is typed back', async () => {
@@ -290,7 +339,7 @@ describe('EnterpriseList', () => {
     expect(wrapper.get('[data-testid="enterprise-form-hint"]').text()).toContain('调低席位不踢人')
     await wrapper.get('[data-testid="enterprise-form-submit"]').trigger('click')
     await flushPromises()
-    expect(mockedApiPut).toHaveBeenCalledWith('/license/enterprises/org-lab', expect.objectContaining({ name: '星辰工作室', seat_cap: 5 }))
+    expect(mockedApiPut).toHaveBeenCalledWith('/license/enterprises/org-lab', { name: '星辰工作室', seat_cap: 5 })
 
     await wrapper.get('[data-testid="enterprise-disable"]').trigger('click')
     expect(wrapper.get('[data-testid="enterprise-disable-panel"]').text()).toContain('在线的 2 台机器当场断开')

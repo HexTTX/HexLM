@@ -3,14 +3,14 @@ import { formatMinutes } from '@/types/cardBatch';
 // The price list of a line: one row per sellable item, keyed by item type, item code and edition.
 // Rows change at once; purchases already made keep the amount and the grant they were sold with.
 
-export type PriceItemType = 'TIME' | 'COIN' | 'ReBind' | 'Freeze' | 'FeatCode' | 'BizAd';
+export type PriceItemType = 'TIME' | 'COIN' | 'ReBind' | 'Freeze' | 'FeatCode' | 'BizAd' | 'SeatPack';
 
 export type PriceChannel = 'Store' | 'InApp' | 'Direct' | 'Wholesale';
 
 export interface PriceRow {
     price_id: string;
     item_type: string;
-    item_code: string;  // e.g. Mont, Time-Cstm:90, King:1000, ReBind:10, Freeze:15, Feat:export_pdf
+    item_code: string;  // e.g. Mont, Time-Cstm:90, King:1000, ReBind:10, Freeze:15, Feat:export_pdf, Seat:365
     edition_id: string;  // Empty when the row sells to every edition
     amount_minor: number;  // Unit: fen
     currency: string;
@@ -48,6 +48,7 @@ export const PRICE_COINS_MAX = 1_000_000_000;
 export const PRICE_REBIND_MAX = 100;
 export const PRICE_FREEZE_DAYS_MAX = 365;
 export const PRICE_AD_DAYS_MAX = 3650;
+export const PRICE_SEAT_DAYS_MAX = 3650;
 export const TIER_FEATURES_MAX = 20;
 
 export const PRICE_ITEM_TYPE_LABELS: Record<PriceItemType, string> = {
@@ -57,20 +58,27 @@ export const PRICE_ITEM_TYPE_LABELS: Record<PriceItemType, string> = {
     Freeze: '冻结',
     FeatCode: '功能买断',
     BizAd: '企业广告',
+    SeatPack: '席位包',
 };
 
-// What a line may sell when the server has not said; mirrors its own rule.
+// What a line may sell when the server has not said; mirrors its own rule. A line that takes
+// enterprises also sells seat packs, which the server adds on its own.
 export const DEFAULT_PRICE_ITEM_TYPES: Record<'time' | 'points', PriceItemType[]> = {
     time: ['TIME', 'ReBind', 'Freeze', 'FeatCode', 'BizAd'],
     points: ['COIN', 'ReBind', 'FeatCode', 'BizAd'],
 };
 
-// Ads are booked on console orders only.
+// Ads and seat packs are booked on console orders only (decisions AdItemCode, SeatPeriodRows).
 export const AD_PRICE_CHANNELS: PriceChannel[] = ['Direct'];
+
+// Whether rows of this type sell on console orders only.
+export function priceTypeDirectOnly(itemType: string): boolean {
+    return itemType === 'BizAd' || itemType === 'SeatPack';
+}
 
 // The sale entries a row of this type may use.
 export function priceChannelsFor(itemType: string): PriceChannel[] {
-    return itemType === 'BizAd' ? [...AD_PRICE_CHANNELS] : PRICE_CHANNELS.map(channel => channel.value);
+    return priceTypeDirectOnly(itemType) ? [...AD_PRICE_CHANNELS] : PRICE_CHANNELS.map(channel => channel.value);
 }
 
 // Sale entries in the order the server keeps them; the badge wording is the short one.
@@ -180,6 +188,10 @@ export function priceGrant(itemType: string, itemCode: string): PriceGrant {
         case 'BizAd': {
             const days = wholeNumber(amountText);
             return name === 'Ad' && days ? { words: `企业广告 · ${days} 天`, amount: days, text: itemCode } : raw;
+        }
+        case 'SeatPack': {
+            const days = wholeNumber(amountText);
+            return name === 'Seat' && days ? { words: `席位包 · ${days} 天`, amount: days, text: itemCode } : raw;
         }
         default:
             return raw;
@@ -319,6 +331,10 @@ export function buildPriceItemCode(itemType: string, draft: PriceGrantDraft): { 
         case 'BizAd': {
             const days = parseCount(draft.days, PRICE_AD_DAYS_MAX);
             return days ? { code: `Ad:${days}` } : { error: `投放天数要在 1 到 ${PRICE_AD_DAYS_MAX} 之间` };
+        }
+        case 'SeatPack': {
+            const days = parseCount(draft.days, PRICE_SEAT_DAYS_MAX);
+            return days ? { code: `Seat:${days}` } : { error: `周期天数要在 1 到 ${PRICE_SEAT_DAYS_MAX} 之间` };
         }
         default:
             return { error: '这条线不卖这一类' };

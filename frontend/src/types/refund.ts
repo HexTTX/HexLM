@@ -124,6 +124,7 @@ export const REFUND_STATUS_CLASSES: Record<RefundStatus, string> = {
 export function refundReclaimWords(ask: Pick<RefundAsk, 'item_type' | 'channel' | 'purchase_status' | 'card_total'>, short = false): string {
     if (ask.purchase_status === 'Paid' || ask.purchase_status === 'Closed') return short ? '没发出过权益，不用收回。' : '这一单没发出过权益，退成后不用收回。';
     if (ask.item_type === 'BizAd') return short ? '广告单只记账，不用收回。' : '广告单只记了一笔账，没发过东西，不用收回。';
+    if (ask.item_type === 'SeatPack') return short ? '加购减席位，续期退一个周期。' : '加购单减回加的席位；续期单把到期日退回一个周期，席位不动。';
     if (ask.item_type === 'ReBind') return short ? '换机码作废，用过的停免费换机。' : '换机码全部作废，用过的人停掉免费换机。';
     const taken: Record<string, [string, string]> = {
         TIME: ['扣回这一单给的时长，最多扣到现在', '扣回时长'],

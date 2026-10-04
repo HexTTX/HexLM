@@ -16,6 +16,7 @@ const lab = {
 }
 const bar = { ...lab, organization_id: 'org-bar', name: '蓝海网吧连锁（城东店）', status: 'disabled', seat_cap: 20, seats_in_use: 0, listed: 0, registered: 0, chain_cap: 100, expires_at: null }
 const old = { ...lab, organization_id: 'org-old', name: '旧客户', expired: true, expires_at: '2026-09-30T15:59:59Z' }
+const bare = { ...lab, organization_id: 'org-bare', name: '新开的网吧', seat_cap: 0, seats_in_use: 0, listed: 0, registered: 0, chain_cap: 0, expires_at: null }
 
 async function setup(page: Page) {
   await mockAuthenticatedAdminSession(page)
@@ -34,7 +35,11 @@ async function setup(page: Page) {
       '/api/install/status': { installed: true },
       '/api/v1/apps': [{ app_id: 'e2e-app', name: 'E2E App', status: 'active' }],
       '/api/v1/apps/e2e-app': { app_id: 'e2e-app', name: 'E2E App', login_mode: 'account', enterprise_enabled: true },
-      '/api/v1/license/enterprises': { enterprise_enabled: true, items: [lab, bar, old] },
+      '/api/v1/license/enterprises': { enterprise_enabled: true, items: [lab, bar, old, bare] },
+      '/api/v1/market/orders/items': { items: [
+        { item_type: 'SeatPack', item_code: 'Seat:365', amount_minor: 10000, features: [] },
+        { item_type: 'SeatPack', item_code: 'Seat:30', amount_minor: 1000, features: [] },
+      ] },
       '/api/v1/license/enterprises/org-lab': lab,
       '/api/v1/license/enterprises/org-bar': bar,
       '/api/v1/license/enterprises/org-lab/credentials': { items: [
@@ -125,10 +130,11 @@ test('splits the page and lines the two panes up on desktop', async ({ page }) =
   expect(Math.round(item.x + item.width)).toBe(Math.round(filter.x + filter.width))
   await expect(page.getByTestId('enterprise-sidebar-item').first()).toHaveAttribute('aria-current', 'true')
 
-  // The header actions sit level with each other.
+  // The header actions sit level with each other: the two seat orders, edit and disable.
   const actions = page.getByTestId('enterprise-detail-actions').locator('button:visible')
-  await expect(actions).toHaveCount(2)
-  await expectControlRow([actions.nth(0), actions.nth(1)], 32)
+  await expect(actions).toHaveCount(4)
+  await expectControlRow([actions.nth(0), actions.nth(1), actions.nth(2), actions.nth(3)], 32)
+  await expect(page.getByTestId('enterprise-sidebar-meta').nth(3)).toHaveText('未开通')
 
   for (const tab of ['devices', 'seats', 'admins'] as const) {
     await page.getByTestId(`enterprise-detail-tab-${tab}`).click()
@@ -147,12 +153,20 @@ test('enterprise form dialogs share the header row on desktop and phone', async 
 
   let dialog = await openDialog(page, () => page.getByTestId('enterprise-create-button').click())
   await expect.poll(() => page.evaluate(() => document.activeElement?.getAttribute('data-testid'))).toBe('enterprise-form-name')
-  await expectHeaderRow(dialog, 'enterprise-form', { bodyEdge: dialog.getByTestId('enterprise-form-expires') })
-  await expectControlRow([dialog.getByTestId('enterprise-form-name'), dialog.getByTestId('enterprise-form-seats'), dialog.getByTestId('enterprise-form-expires')], 32)
+  // A new organization is named only; its seats come with its first renewal.
+  await expectHeaderRow(dialog, 'enterprise-form', { bodyEdge: dialog.getByTestId('enterprise-form-name') })
+  await expectControlRow([dialog.getByTestId('enterprise-form-name')], 32)
+  await expect(dialog.getByTestId('enterprise-form-seats')).toHaveCount(0)
   let footer = dialog.getByTestId('enterprise-form-submit').locator('..')
   await expectControlRow([footer.getByRole('button', { name: '取消' }), dialog.getByTestId('enterprise-form-submit')], 32)
   await expect(dialog.getByTestId('enterprise-form-submit').locator('svg')).toHaveCount(0)
   await expectDividerGaps(dialog.getByTestId('enterprise-form-header'), dialog.getByTestId('enterprise-form-body'), footer)
+  await page.keyboard.press('Escape')
+
+  dialog = await openDialog(page, () => page.getByTestId('enterprise-edit').click())
+  await expectHeaderRow(dialog, 'enterprise-form', { bodyEdge: dialog.getByTestId('enterprise-form-seats') })
+  await expectControlRow([dialog.getByTestId('enterprise-form-name'), dialog.getByTestId('enterprise-form-seats')], 32)
+  await expect(dialog.getByTestId('enterprise-form-expires')).toHaveCount(0)
   await page.keyboard.press('Escape')
 
   dialog = await openDialog(page, () => page.getByTestId('enterprise-credential-new-account').click())
@@ -175,9 +189,45 @@ test('enterprise form dialogs share the header row on desktop and phone', async 
   await expect(page.getByTestId('enterprise-detail-name')).toHaveText('星辰工作室')
   dialog = await openDialog(page, () => page.getByTestId('enterprise-mobile-edit').click())
   await expect(dialog.getByTestId('enterprise-form-description')).toBeHidden()
-  await expectHeaderRow(dialog, 'enterprise-form', { phone: true, bodyEdge: dialog.getByTestId('enterprise-form-expires') })
+  await expectHeaderRow(dialog, 'enterprise-form', { phone: true, bodyEdge: dialog.getByTestId('enterprise-form-seats') })
   await expectControlRow([dialog.getByTestId('enterprise-form-name')], 36)
   await expectControlRow([dialog.getByTestId('enterprise-form-seats')], 36)
+  await expectNoWrappedText(dialog)
+})
+
+test('opens a seat order for the organization from its header on desktop and phone', async ({ page }) => {
+  await page.setViewportSize(DESKTOP)
+  await page.goto('/license/enterprises?org=org-lab')
+  await expect(page.getByTestId('enterprise-detail-name')).toHaveText('星辰工作室')
+
+  let dialog = await openDialog(page, () => page.getByTestId('enterprise-renew').click())
+  await expect(dialog.getByTestId('order-create-buyer-org')).toHaveAttribute('aria-checked', 'true')
+  await expect(dialog.getByTestId('order-create-org')).toContainText('星辰工作室 · 5 席')
+  await expect(dialog.getByTestId('order-create-seats')).toHaveValue('5')
+  await expectHeaderRow(dialog, 'order-create', { bodyEdge: dialog.getByTestId('order-create-body') })
+  await expectControlRow([dialog.getByTestId('order-create-app'), dialog.getByTestId('order-create-buyer')], 32)
+  await expectControlRow([dialog.getByTestId('order-create-seat-action'), dialog.getByTestId('order-create-seats')], 32)
+  await dialog.getByTestId('order-create-item').click()
+  await page.getByRole('option', { name: /365 天/ }).click()
+  await expect(dialog.getByTestId('order-create-seat-quote')).toContainText('¥100.00 × 5 席')
+  // The amount sits flush with the right edge of the fields above it.
+  const quote = await box(dialog.getByTestId('order-create-seat-quote'))
+  const seats = await box(dialog.getByTestId('order-create-seats'))
+  expect(Math.round(quote.x + quote.width)).toBe(Math.round(seats.x + seats.width))
+  await page.keyboard.press('Escape')
+
+  await page.setViewportSize(PHONE)
+  await page.goto('/license/enterprises?org=org-lab')
+  await expect(page.getByTestId('enterprise-detail-name')).toHaveText('星辰工作室')
+  await expect(page.getByTestId('enterprise-renew')).toBeHidden()
+  await page.getByTestId('enterprise-mobile-menu').click()
+  dialog = await openDialog(page, () => page.getByTestId('enterprise-mobile-add-seats').click())
+  await expect(dialog.getByTestId('order-create-seat-action-add')).toHaveAttribute('aria-checked', 'true')
+  await dialog.getByTestId('order-create-item').click()
+  await page.getByRole('option', { name: /30 天/ }).click()
+  await dialog.getByTestId('order-create-seats').fill('120')
+  await expect(dialog.getByTestId('order-create-seat-quote')).toContainText('× 剩余')
+  await expectControlRow([dialog.getByTestId('order-create-seats')], 36)
   await expectNoWrappedText(dialog)
 })
 

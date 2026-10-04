@@ -65,7 +65,7 @@ const order: Order = {
   purchase_id: 'pu-shop', order_code: 'tme8jf7b', app_id: 'app-1', app_name: '绘图工坊', source: 'shop', item_type: 'TIME', item_code: 'Mont',
   item_words: '专业版 · 月卡 · 30 天', amount_minor: 2990, currency: 'CNY', status: 'Fulfilled', overdue: false,
   purchased_at: '2026-10-03T04:00:00+08:00', paid_at: '2026-10-03T04:07:00+08:00', fulfilled_at: '2026-10-03T04:07:00+08:00',
-  pay_channel: 'Aggregator', wallet: 'WeChat', out_trade_no: 'ptAbc', platform_txn_id: '42000tme8jf7b', buyer: null, advertiser: '', buyer_agent_id: '', buyer_agent_name: '', quantity: 0,
+  pay_channel: 'Aggregator', wallet: 'WeChat', out_trade_no: 'ptAbc', platform_txn_id: '42000tme8jf7b', buyer: null, advertiser: '', buyer_agent_id: '', buyer_agent_name: '', buyer_org_id: '', buyer_org_name: '', quantity: 0,
   sold_by_agent_id: '', sold_by_agent_name: '',
   created_by_name: '', note: '', card_total: 1, card_redeemed: 0, refund_ask_id: '', refund_status: '',
 }

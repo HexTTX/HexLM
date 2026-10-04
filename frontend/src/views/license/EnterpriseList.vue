@@ -18,7 +18,9 @@ import api from '@/lib/axios';
 import { dialogInputClass } from '@/lib/dialogFormStyles';
 import { useAppStore } from '@/stores/app';
 import { ENTERPRISE_TABS, type Enterprise, type EnterpriseStatusFilter, type EnterpriseTab } from '@/types/enterprise';
+import type { SeatAction } from '@/types/order';
 import { getErrorMessage, getErrorStatus } from '@/utils/errors';
+import OrderCreateDialog, { type OrderCreatePayload, type OrderCreatePrefill } from '@/views/market/components/OrderCreateDialog.vue';
 import EnterpriseDetailPane from './components/EnterpriseDetailPane.vue';
 import EnterpriseFormDialog, { type EnterpriseFormPayload } from './components/EnterpriseFormDialog.vue';
 import EnterpriseSidebar from './components/EnterpriseSidebar.vue';
@@ -27,6 +29,7 @@ import UserHelpDialog from './components/UserHelpDialog.vue';
 
 const HELP_PAGES = [
     '【企业授权】\n• 一家企业的员工共用几套凭据登录：账号、卡号或硬件狗，都在这里新建\n• 同时在线的机器数不超过席位数；坐满时新来的机器要等 30 秒再试\n• 只有加入名单的机器才能坐席位，名单在"设备名单"里管',
+    '【席位单】\n• 新建的企业没有席位，开第一张续期单、钱到了登记收款才开通\n• 续期：到期日往后推一个周期，席位数改成单上的数\n• 加购：在到期日之前加席位，按剩余天数折算；没有到期日或已到期的先续期\n• 单子在交易订单里登记收款；编辑这里只能调低席位',
     '【设备名单】\n• 员工用共用凭据在一台机器上登录一次，这台机器就登记进来，等你加入名单\n• 移出名单当场断开，登记还在，随时可以再加回来\n• 删除设备连登记一起收回，腾出登记上限（席位数的 5 倍）',
     '【停用与删除】\n• 停用当场断开这家企业的全部机器，之后一律登录不了；重新启用后名单照旧\n• 停用之后才能删除：共用凭据全部注销，管理账号一并删除，席位记录保留',
 ];
@@ -67,6 +70,9 @@ const deleteConfirm = ref('');
 const deleteRefused = ref('');
 const processing = ref(false);
 const helpIndex = ref<number | null>(null);
+// A seat order opened from the header, with this organization already chosen.
+const seatOrder = ref<OrderCreatePrefill | null>(null);
+const seatOrdering = ref(false);
 
 async function loadEnterprises(refresh = false): Promise<boolean> {
     const request = latestAppRequest.start();
@@ -214,6 +220,26 @@ async function submitForm(payload: EnterpriseFormPayload) {
     }
 }
 
+function openSeatOrder(seatAction: SeatAction) {
+    const target = current.value;
+    if (!target || !appStore.currentAppId) return;
+    seatOrder.value = { appId: appStore.currentAppId, organizationId: target.organization_id, seatAction };
+}
+
+async function createSeatOrder(payload: OrderCreatePayload) {
+    if (seatOrdering.value) return;
+    seatOrdering.value = true;
+    try {
+        await api.post('/market/orders', payload);
+        seatOrder.value = null;
+        toast.success('已开单，钱到了在交易订单登记收款');
+    } catch (err: unknown) {
+        toast.error(getErrorMessage(err, '开单失败，请稍后重试'));
+    } finally {
+        seatOrdering.value = false;
+    }
+}
+
 async function confirmDisable() {
     const target = current.value;
     if (!target || processing.value) return;
@@ -335,6 +361,8 @@ const showClosedLine = computed(() => !enterpriseEnabled.value && enterprises.va
                 @back="detail.close"
                 @retry="loadCurrent"
                 @edit="formMode = 'edit'"
+                @renew="openSeatOrder('renew')"
+                @add-seats="openSeatOrder('add')"
                 @disable="disableOpen = true"
                 @enable="enable"
                 @delete="openDelete"
@@ -349,6 +377,15 @@ const showClosedLine = computed(() => !enterpriseEnabled.value && enterprises.va
         :submitting="formSubmitting"
         @update:open="value => { if (!value) formMode = null; }"
         @submit="submitForm"
+    />
+
+    <OrderCreateDialog
+        :open="seatOrder !== null"
+        :submitting="seatOrdering"
+        :default-app-id="appStore.currentAppId"
+        :prefill="seatOrder"
+        @update:open="value => { if (!value) seatOrder = null; }"
+        @submit="createSeatOrder"
     />
 
     <ActionConfirmDialog

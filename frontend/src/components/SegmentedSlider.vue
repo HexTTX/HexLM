@@ -7,6 +7,8 @@ export interface SegmentedSliderOption<V extends string> {
     value: V;
     label: string;
     icon?: Component;
+    // A greyed-out option stays in place but cannot be chosen.
+    disabled?: boolean;
 }
 
 const props = withDefaults(defineProps<{
@@ -35,16 +37,23 @@ const pillStyle = computed(() => {
 });
 
 const select = (value: T) => {
+    if (props.options.find(option => option.value === value)?.disabled) return;
     if (value !== props.modelValue) emit('update:modelValue', value);
 };
 
-// Arrow keys move the selection like a native radio group.
+// Arrow keys move the selection like a native radio group, stepping over greyed-out options.
 const onKeydown = (event: KeyboardEvent) => {
     const step = event.key === 'ArrowRight' || event.key === 'ArrowDown' ? 1 : event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 0;
-    if (!step || props.options.length === 0) return;
+    const count = props.options.length;
+    if (!step || count === 0) return;
     event.preventDefault();
-    const next = props.options[(selectedIndex.value + step + props.options.length) % props.options.length];
-    if (next) select(next.value);
+    for (let offset = 1; offset < count; offset++) {
+        const next = props.options[(selectedIndex.value + step * offset + count * offset) % count];
+        if (next && !next.disabled) {
+            select(next.value);
+            return;
+        }
+    }
 };
 </script>
 
@@ -70,10 +79,11 @@ const onKeydown = (event: KeyboardEvent) => {
             role="radio"
             :aria-checked="index === selectedIndex"
             :tabindex="index === selectedIndex ? 0 : -1"
+            :disabled="option.disabled"
             :data-testid="`${props.dataTestId}-${option.value}`"
             :class="cn(
                 'relative z-10 flex h-full w-full items-center justify-center gap-1.5 rounded-md px-2 text-xs font-bold transition-colors',
-                index === selectedIndex ? 'text-primary' : 'text-muted-foreground hover:text-foreground'
+                index === selectedIndex ? 'text-primary' : option.disabled ? 'cursor-not-allowed text-muted-foreground opacity-50' : 'text-muted-foreground hover:text-foreground'
             )"
             @click="select(option.value)"
         >

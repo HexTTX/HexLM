@@ -110,7 +110,8 @@ function endText(enterprise: Enterprise): string {
                             <div class="min-w-0 flex-1">
                                 <p data-testid="enterprise-sidebar-name" class="truncate text-sm font-semibold text-foreground">{{ enterprise.name }}</p>
                                 <p data-testid="enterprise-sidebar-meta" class="mt-0.5 truncate text-xs text-muted-foreground">
-                                    在用 {{ enterprise.seats_in_use }}/{{ enterprise.seat_cap }} · {{ endText(enterprise) }}
+                                    <template v-if="enterprise.seat_cap === 0">未开通</template>
+                                    <template v-else>在用 {{ enterprise.seats_in_use }}/{{ enterprise.seat_cap }} · {{ endText(enterprise) }}</template>
                                 </p>
                             </div>
                             <Badge

@@ -25,6 +25,7 @@ import {
     PRICE_FREEZE_DAYS_MAX,
     PRICE_ITEM_TYPE_LABELS,
     PRICE_REBIND_MAX,
+    PRICE_SEAT_DAYS_MAX,
     PRICE_TIME_TIERS,
     TIME_CUSTOM_TIER,
     TIME_LIFE_TIER,
@@ -39,6 +40,7 @@ import {
     priceChannelsFor,
     priceEditionName,
     priceGrant,
+    priceTypeDirectOnly,
     priceTypeTakesEdition,
     type PriceEdition,
     type PriceItemType,
@@ -93,18 +95,29 @@ const selectClass = ['h-9 w-full sm:h-8', dialogSelectTriggerClass];
 // Read-only key fields of an existing row, the same height as the inputs beside them.
 const readonlyClass = 'flex h-9 min-w-0 items-center gap-2 rounded-md border border-dashed border-border/60 bg-background/40 px-3 text-sm text-muted-foreground sm:h-8';
 
-// Five types share a phone-wide row, so the four-character ones go by two characters there.
+// Up to six types share a phone-wide row, so the longer ones go by two characters there.
 const isPhone = useMediaQuery('(max-width: 639px)');
-const PHONE_TYPE_LABELS: Partial<Record<PriceItemType, string>> = { FeatCode: '买断', BizAd: '广告' };
+const PHONE_TYPE_LABELS: Partial<Record<PriceItemType, string>> = { FeatCode: '买断', BizAd: '广告', SeatPack: '席位' };
 const typeOptions = computed<SegmentedSliderOption<string>[]>(() => props.itemTypes.map(type => ({
     value: type,
     label: (isPhone.value ? PHONE_TYPE_LABELS[type as PriceItemType] : undefined) ?? PRICE_ITEM_TYPE_LABELS[type as PriceItemType] ?? type,
 })));
 const rowType = computed(() => (editing.value ? props.row!.item_type : form.type));
 const takesEdition = computed(() => priceTypeTakesEdition(rowType.value));
-// Ads may only be booked on console orders; their other entries stay greyed out.
+// Ads and seat packs may only be booked on console orders; their other entries stay greyed out.
 const allowedChannels = computed(() => priceChannelsFor(rowType.value) as string[]);
-const daysMax = computed(() => (form.type === 'BizAd' ? PRICE_AD_DAYS_MAX : PRICE_FREEZE_DAYS_MAX));
+const DAYS_FIELDS: Partial<Record<PriceItemType, { label: string; max: number }>> = {
+    Freeze: { label: '冻结天数', max: PRICE_FREEZE_DAYS_MAX },
+    BizAd: { label: '投放天数', max: PRICE_AD_DAYS_MAX },
+    SeatPack: { label: '周期天数', max: PRICE_SEAT_DAYS_MAX },
+};
+const daysField = computed(() => DAYS_FIELDS[form.type as PriceItemType] ?? null);
+const daysMax = computed(() => daysField.value?.max ?? PRICE_FREEZE_DAYS_MAX);
+const directOnlyNote = computed(() => {
+    if (rowType.value === 'BizAd') return '企业广告只能后台开单';
+    if (rowType.value === 'SeatPack') return '席位包只能后台开单';
+    return '';
+});
 const fixedLength = computed(() => {
     if (form.timeTier === TIME_LIFE_TIER) return '永久';
     const minutes = TIME_TIER_MINUTES[form.timeTier];
@@ -148,13 +161,13 @@ watch(() => props.open, open => {
     });
 }, { immediate: true });
 
-// An edition belongs to TIME and COIN rows only; switching away drops it. An ad starts on the
-// console entry it is limited to, and leaving it goes back to the usual default.
+// An edition belongs to TIME and COIN rows only; switching away drops it. An ad or a seat pack
+// starts on the console entry it is limited to, and leaving it goes back to the usual default.
 watch(() => form.type, (type, before) => {
     if (!priceTypeTakesEdition(type)) form.edition = NO_EDITION;
     if (editing.value) return;
-    if (type === 'BizAd') form.channels = priceChannelsFor(type);
-    else if (before === 'BizAd') form.channels = [...DEFAULT_PRICE_CHANNELS];
+    if (priceTypeDirectOnly(type)) form.channels = priceChannelsFor(type);
+    else if (before && priceTypeDirectOnly(before)) form.channels = [...DEFAULT_PRICE_CHANNELS];
 });
 
 function focusFirstField(event: Event) {
@@ -311,8 +324,8 @@ function submit() {
                         <p v-if="invalid.count" data-testid="price-form-count-invalid" class="truncate text-[11px] text-warning">要是 1 到 {{ PRICE_REBIND_MAX }} 的整数</p>
                     </div>
 
-                    <div v-else-if="!editing && (form.type === 'Freeze' || form.type === 'BizAd')" class="space-y-1.5">
-                        <Label for="price-form-days" class="block text-xs font-bold opacity-70">{{ form.type === 'BizAd' ? '投放天数' : '冻结天数' }}</Label>
+                    <div v-else-if="!editing && daysField" class="space-y-1.5">
+                        <Label for="price-form-days" class="block text-xs font-bold opacity-70">{{ daysField.label }}</Label>
                         <Input
                             id="price-form-days"
                             v-model="form.days"
@@ -390,7 +403,7 @@ function submit() {
                     <div class="flex items-center justify-between gap-2">
                         <span id="price-form-channels-label" class="block text-xs font-bold opacity-70">销售入口</span>
                         <span v-if="form.channels.length === 0" data-testid="price-form-off-sale" class="truncate text-[11px] text-muted-foreground">都不勾即暂不销售</span>
-                        <span v-else-if="rowType === 'BizAd'" data-testid="price-form-ad-direct" class="truncate text-[11px] text-muted-foreground">企业广告只能后台开单</span>
+                        <span v-else-if="directOnlyNote" data-testid="price-form-ad-direct" class="truncate text-[11px] text-muted-foreground">{{ directOnlyNote }}</span>
                     </div>
                     <div role="group" aria-labelledby="price-form-channels-label" class="grid grid-cols-2 gap-2 sm:grid-cols-4">
                         <label
