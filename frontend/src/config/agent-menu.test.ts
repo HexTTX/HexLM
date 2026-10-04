@@ -67,7 +67,8 @@ describe('agent menu config', () => {
 
     expect(agentMenuItems.find(item => item.path === '/agent-portal/sales')?.children?.map(item => [item.title, item.path])).toEqual([
       ['销售流水', '/agent-portal/sales'],
-      ['我的佣金', '/agent-portal/commissions']
+      ['我的佣金', '/agent-portal/commissions'],
+      ['我的档位', '/agent-portal/grade']
     ])
   })
 

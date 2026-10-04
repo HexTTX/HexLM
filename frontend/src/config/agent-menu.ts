@@ -28,7 +28,8 @@ import {
   ShoppingCart,
   History,
   Wallet,
-  Server
+  Server,
+  Award
 } from 'lucide-vue-next';
 import type { MenuItem } from '@/config/menu';
 
@@ -66,7 +67,8 @@ export const agentMenuItems: MenuItem[] = [
     path: '/agent-portal/sales',
     children: [
       { title: '销售流水', path: '/agent-portal/sales', icon: History },
-      { title: '我的佣金', path: '/agent-portal/commissions', icon: Wallet, preserveQueryState: true }
+      { title: '我的佣金', path: '/agent-portal/commissions', icon: Wallet, preserveQueryState: true },
+      { title: '我的档位', path: '/agent-portal/grade', icon: Award }
     ]
   },
   {

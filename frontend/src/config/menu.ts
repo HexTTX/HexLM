@@ -53,7 +53,8 @@ import {
   MailCheck,
   Scale,
   Share2,
-  Megaphone
+  Megaphone,
+  Award
 } from 'lucide-vue-next';
 import type { Component } from 'vue';
 
@@ -130,7 +131,8 @@ export const menuItems: MenuItem[] = [
       { title: '专属链接', path: '/agent/links', icon: Share2 },
       // Wholesale orders and card number fetches share one page; the tab stays in the address.
       { title: '批发进卡', path: '/agent/wholesale', icon: Truck, preserveQueryState: true },
-      { title: '佣金结算', path: '/agent/ledger', icon: Wallet, preserveQueryState: true }
+      { title: '佣金结算', path: '/agent/ledger', icon: Wallet, preserveQueryState: true },
+      { title: '游商档位', path: '/agent/grades', icon: Award }
     ]
   },
   {

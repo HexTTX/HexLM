@@ -122,6 +122,7 @@ const componentMap: Record<string, LazyComponent> = {
   '/agent/links': () => import('@/views/agent/StoreLinks.vue'),
   '/agent/wholesale': () => import('@/views/agent/AgentWholesale.vue'),
   '/agent/ledger': () => import('@/views/agent/AgentCommissions.vue'),
+  '/agent/grades': () => import('@/views/agent/AgentGrades.vue'),
   '/audit/sales': () => import('@/views/audit/SalesLedger.vue'),
   '/audit/pay-cases': () => import('@/views/audit/PayCases.vue'),
   '/audit/script-errors': () => import('@/views/audit/ScriptErrorLog.vue'),
@@ -150,6 +151,7 @@ const agentComponentMap: Record<string, LazyComponent> = {
   '/agent-portal/wholesale-prices': () => import('@/views/agent/AgentPortalWholesalePrices.vue'),
   '/agent-portal/sales': () => import('@/views/agent/AgentPortalSales.vue'),
   '/agent-portal/commissions': () => import('@/views/agent/AgentPortalCommissions.vue'),
+  '/agent-portal/grade': () => import('@/views/agent/AgentPortalGrade.vue'),
   '/agent-portal/status': () => import('@/views/system/SystemStatus.vue'),
 };
 
