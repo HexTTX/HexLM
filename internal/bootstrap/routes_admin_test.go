@@ -47,6 +47,7 @@ func TestAdminAgentRoutesCoexistStaticAndParam(t *testing.T) {
 		http.MethodGet + " /api/v1/agents/wholesale/fetches",
 		http.MethodGet + " /api/v1/agents/commissions",
 		http.MethodGet + " /api/v1/agents/commissions/queue",
+		http.MethodGet + " /api/v1/agents/commissions/summary",
 		http.MethodGet + " /api/v1/agents/commissions/payouts",
 		http.MethodPost + " /api/v1/agents/commissions/payouts",
 		http.MethodGet + " /api/v1/agents/grades",
@@ -140,6 +141,7 @@ func TestAdminCommerceRoutesAreRegistered(t *testing.T) {
 		http.MethodPost + " /api/v1/market/orders/:id/mark-paid",
 		http.MethodPost + " /api/v1/market/orders/:id/void",
 		http.MethodGet + " /api/v1/ledger/sales",
+		http.MethodGet + " /api/v1/ledger/revenue",
 		http.MethodGet + " /api/v1/ledger/sales/merchants",
 		http.MethodGet + " /api/v1/ledger/sales/export",
 	} {

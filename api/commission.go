@@ -67,6 +67,17 @@ func GetCommissionQueue(c *gin.Context) {
 	c.JSON(http.StatusOK, queue)
 }
 
+// GetCommissionSummary totals the commissions still locked and the payouts marked this month, for
+// the business board.
+func GetCommissionSummary(c *gin.Context) {
+	userID, _ := getUserID(c)
+	summary, err := serviceProvider().Commissions().OwnerSummary(userID, time.Now())
+	if !respondCommissionError(c, "读取打款汇总", err) {
+		return
+	}
+	c.JSON(http.StatusOK, summary)
+}
+
 // MarkCommissionPayout marks an agent's payout of this month paid with the reference of the
 // offline transfer. Every mark is audited.
 func MarkCommissionPayout(c *gin.Context) {
@@ -164,4 +175,22 @@ func GetAgentSalesLedger(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, page)
+}
+
+// GetAgentRevenueBreak breaks the agent's own share down by item on his lines, or on the one he
+// asks for: his shop and in-app orders and the wholesale orders he bought.
+func GetAgentRevenueBreak(c *gin.Context) {
+	agent, ok := getCurrentAgent(c)
+	if !ok {
+		return
+	}
+	appIDs, ok := agentLineIDs(c, agent, c.Query("app_id"), "读取营收构成失败，请稍后再试")
+	if !ok {
+		return
+	}
+	result, err := serviceProvider().SalesLedger().AgentRevenue(agent.AgentID, appIDs, c.Query("from"), c.Query("to"), time.Now())
+	if !respondLedgerError(c, agent.AgentID, "读取营收构成", err) {
+		return
+	}
+	c.JSON(http.StatusOK, result)
 }

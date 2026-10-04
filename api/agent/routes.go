@@ -68,6 +68,7 @@ func RegisterRoutes(r *gin.Engine) {
 	agentAPI.GET("/wholesale/prices", api.GetAgentWholesalePrices)
 
 	agentAPI.GET("/ledger/sales", api.GetAgentSalesLedger)
+	agentAPI.GET("/ledger/revenue", api.GetAgentRevenueBreak)
 	agentAPI.GET("/commissions", api.GetAgentCommissions)
 	agentAPI.GET("/commissions/payouts", api.GetAgentCommissionPayouts)
 	agentAPI.GET("/grade", api.GetAgentPortalGrade)

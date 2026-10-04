@@ -36,6 +36,17 @@ func GetSalesLedger(c *gin.Context) {
 	c.JSON(http.StatusOK, page)
 }
 
+// GetRevenueBreak breaks the owner's money of a range down by item for the business board, on
+// one line or all of them.
+func GetRevenueBreak(c *gin.Context) {
+	userID, _ := getUserID(c)
+	result, err := serviceProvider().SalesLedger().Revenue(userID, c.Query("line"), c.Query("from"), c.Query("to"), time.Now())
+	if !respondLedgerError(c, userID, "读取营收构成", err) {
+		return
+	}
+	c.JSON(http.StatusOK, result)
+}
+
 // GetSalesLedgerMerchants lists the owner's merchant configs for the ledger's channel filter.
 func GetSalesLedgerMerchants(c *gin.Context) {
 	userID, _ := getUserID(c)

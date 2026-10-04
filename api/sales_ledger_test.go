@@ -39,6 +39,17 @@ func TestTheOwnerReadsAndExportsTheSalesLedger(t *testing.T) {
 	require.Equal(t, http.StatusOK, recorder.Code)
 	require.Contains(t, recorder.Body.String(), `"total":0`)
 
+	recorder = callRefundHandler(t, GetRevenueBreak, http.MethodGet, "/api/v1/ledger/revenue"+span, merchantTestOwner, nil, "")
+	require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
+	var revenue services.RevenueBreak
+	require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &revenue))
+	require.Equal(t, page.Summary.ReceiptMinor-page.Summary.RefundMinor, revenue.Summary.NetMinor, "the same money as the ledger")
+	require.Len(t, revenue.Groups, 1)
+	require.Equal(t, store.ItemType, revenue.Groups[0].ItemType)
+	require.Equal(t, "绘图工坊", revenue.Groups[0].Items[0].AppName)
+	recorder = callRefundHandler(t, GetRevenueBreak, http.MethodGet, "/api/v1/ledger/revenue?from=2026-10-31&to=2026-10-01", merchantTestOwner, nil, "")
+	require.Equal(t, http.StatusBadRequest, recorder.Code)
+
 	recorder = callRefundHandler(t, GetSalesLedgerMerchants, http.MethodGet, "/api/v1/ledger/sales/merchants", merchantTestOwner, nil, "")
 	require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
 	require.Contains(t, recorder.Body.String(), `"merchant_config_id":"mc-Wech-at01"`)

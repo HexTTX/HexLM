@@ -59,6 +59,8 @@ func TestAdminRoutePermissionMapsKnownDomainsAndDiagnostics(t *testing.T) {
 		{http.MethodPost, "/api/v1/market/orders/:id/mark-paid", "order:mark-paid"},
 		{http.MethodGet, "/api/v1/ledger/sales", "ledger:read"},
 		{http.MethodGet, "/api/v1/ledger/sales/export", "ledger:read"},
+		{http.MethodGet, "/api/v1/ledger/revenue", "ledger:read"},
+		{http.MethodGet, "/api/v1/agents/commissions/summary", "ledger:read"},
 		{http.MethodGet, "/api/v1/agents/program", models.PermissionAgentView},
 		{http.MethodPut, "/api/v1/agents/program", "pricing:update"},
 		{http.MethodPut, "/api/v1/agents/:id", models.PermissionAgentUpdate},

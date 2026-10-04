@@ -51,6 +51,9 @@ func TestTheOwnerPaysOutCommissionsAndTheAgentSeesHisOwn(t *testing.T) {
 	require.Contains(t, log.Detail, "标已打款: 游商 星河数码，2 笔，¥2.40，流水号 BANK-C-1")
 	recorder = mark(`{"agent_id":"ws-api","payout_ref":"BANK-C-2","count":2,"amount_minor":240}`)
 	require.Equal(t, http.StatusNotFound, recorder.Code, "nothing is due any more")
+	recorder = callRefundHandler(t, GetCommissionSummary, http.MethodGet, "/api/v1/agents/commissions/summary", merchantTestOwner, nil, "")
+	require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
+	require.JSONEq(t, `{"locked_minor":0,"paid_count":1,"paid_minor":240}`, recorder.Body.String())
 
 	recorder = callRefundHandler(t, GetCommissions, http.MethodGet, "/api/v1/agents/commissions?status=settled&q=BANK-C", merchantTestOwner, nil, "")
 	require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
@@ -76,5 +79,14 @@ func TestTheOwnerPaysOutCommissionsAndTheAgentSeesHisOwn(t *testing.T) {
 	require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
 	require.Contains(t, recorder.Body.String(), `"order_code":"`+sold.DisplayCode+`"`)
 	recorder = callAgentWholesale(t, GetAgentSalesLedger, http.MethodGet, "/api/v1/agent/ledger/sales?app_id=someone-elses", "", agent)
+	require.Equal(t, http.StatusForbidden, recorder.Code)
+
+	recorder = callAgentWholesale(t, GetAgentRevenueBreak, http.MethodGet, "/api/v1/agent/ledger/revenue?app_id=line-refund&from="+
+		sold.PaidAt.Format("2006-01-02")+"&to="+time.Now().Format("2006-01-02"), "", agent)
+	require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
+	var revenue services.RevenueBreak
+	require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &revenue))
+	require.EqualValues(t, sold.AmountMinor, revenue.Summary.ReceiptMinor, "his own sale")
+	recorder = callAgentWholesale(t, GetAgentRevenueBreak, http.MethodGet, "/api/v1/agent/ledger/revenue?app_id=someone-elses", "", agent)
 	require.Equal(t, http.StatusForbidden, recorder.Code)
 }

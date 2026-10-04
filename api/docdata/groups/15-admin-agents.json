@@ -1432,6 +1432,51 @@
     },
     {
       "auth": true,
+      "method": "GET",
+      "name": "获取打款汇总",
+      "path": "/api/v1/agents/commissions/summary",
+      "desc": "经营看板打款队列那一块的汇总：会长名下游商还在保护期的佣金合计，以及本业务月标过的打款",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer <token>",
+          "help": "获取打款汇总接口中的请求字段：管理员登录令牌，格式 Bearer <token>。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        }
+      ],
+      "request_payload_mode": "plain",
+      "response_payload_mode": "plain",
+      "response": "{\"locked_minor\":12800,\"paid_count\":2,\"paid_minor\":35880}",
+      "response_schema": [
+        {
+          "desc": "锁定中（分）",
+          "help": "获取打款汇总接口中的锁定中金额：还在保护期、没转可结的佣金合计，单位分。",
+          "name": "locked_minor",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "本月已打款笔数",
+          "help": "获取打款汇总接口中的本月已打款笔数：本业务月标已打款的次数，一次标记算一笔。",
+          "name": "paid_count",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "本月已打款（分）",
+          "help": "获取打款汇总接口中的本月已打款金额：本业务月标已打款的合计，单位分。",
+          "name": "paid_minor",
+          "required": true,
+          "type": "number"
+        }
+      ]
+    },
+    {
+      "auth": true,
       "method": "POST",
       "name": "标已打款",
       "path": "/api/v1/agents/commissions/payouts",

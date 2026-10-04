@@ -689,6 +689,39 @@ type CommissionSummary struct {
 	PaidMinor   int64 `json:"paid_minor"`
 }
 
+// OwnerCommissionSummary is what the business board shows beside the payout queue: the commissions
+// of the owner's agents still in their guard period, and the payouts marked this business month.
+type OwnerCommissionSummary struct {
+	LockedMinor int64 `json:"locked_minor"`
+	PaidCount   int64 `json:"paid_count"`
+	PaidMinor   int64 `json:"paid_minor"`
+}
+
+// OwnerSummary totals the owner's commissions for the business board by the clock.
+func (s *CommissionService) OwnerSummary(ownerID string, now time.Time) (*OwnerCommissionSummary, error) {
+	summary := &OwnerCommissionSummary{}
+	locked, err := s.filtered(s.db.Model(&models.CommissionRecord{}).Where("agent_id IN (?)", ownedAgents(s.db, ownerID)), CommissionFilterLocked, "", now)
+	if err != nil {
+		return nil, err
+	}
+	if err := locked.Select("COALESCE(SUM(amount_minor), 0)").Scan(&summary.LockedMinor).Error; err != nil {
+		return nil, err
+	}
+	start := monthStart(now)
+	from, fromAt := instantCondition(s.db, "settled_at", ">=", start)
+	to, toAt := instantCondition(s.db, "settled_at", "<", start.AddDate(0, 1, 0))
+	paid := payoutGroups(s.db).Where("agent_id IN (?)", ownedAgents(s.db, ownerID)).Where(from, fromAt).Where(to, toAt)
+	var row struct {
+		Count int64
+		Total int64
+	}
+	if err := s.db.Table("(?) AS payouts", paid).Select("COUNT(*) AS count, COALESCE(SUM(amount_minor), 0) AS total").Scan(&row).Error; err != nil {
+		return nil, err
+	}
+	summary.PaidCount, summary.PaidMinor = row.Count, row.Total
+	return summary, nil
+}
+
 // AgentSummary totals an agent's commissions by the clock.
 func (s *CommissionService) AgentSummary(agentID string, now time.Time) (*CommissionSummary, error) {
 	summary := &CommissionSummary{}

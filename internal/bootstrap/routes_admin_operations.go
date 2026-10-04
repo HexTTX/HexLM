@@ -51,6 +51,7 @@ func registerAdminOperationsRoutes(adminAPI *gin.RouterGroup) {
 		agents.GET("/wholesale/fetches", api.GetWholesaleFetches)
 		agents.GET("/commissions", api.GetCommissions)
 		agents.GET("/commissions/queue", api.GetCommissionQueue)
+		agents.GET("/commissions/summary", api.GetCommissionSummary)
 		agents.GET("/commissions/payouts", api.GetCommissionPayouts)
 		agents.POST("/commissions/payouts", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.MarkCommissionPayout)
 		agents.GET("/grades", api.GetAgentGrades)

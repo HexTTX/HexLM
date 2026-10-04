@@ -63,5 +63,6 @@ func registerAdminCommerceRoutes(adminAPI *gin.RouterGroup) {
 		ledger.GET("/sales", api.GetSalesLedger)
 		ledger.GET("/sales/merchants", api.GetSalesLedgerMerchants)
 		ledger.GET("/sales/export", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.ExportSalesLedger)
+		ledger.GET("/revenue", api.GetRevenueBreak)
 	}
 }

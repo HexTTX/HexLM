@@ -166,15 +166,17 @@ func readLedgerRange(from, to string, now time.Time) (ledgerRange, error) {
 }
 
 // ledgerQuery builds the sources the ledger reads: paid orders, the refunds of them and the
-// commission payouts. An agent's ledger reads only the orders recorded for him on his lines.
+// commission payouts. An agent's ledger reads only the orders recorded for him on his lines; his
+// revenue break adds the wholesale orders he bought himself.
 type ledgerQuery struct {
-	db      *gorm.DB
-	ownerID string
-	agentID string
-	appIDs  []string
-	filter  LedgerFilter
-	span    ledgerRange
-	sqlite  bool
+	db        *gorm.DB
+	ownerID   string
+	agentID   string
+	appIDs    []string
+	wholesale bool
+	filter    LedgerFilter
+	span      ledgerRange
+	sqlite    bool
 }
 
 // atColumn is the instant a kind of row is booked on.
@@ -228,7 +230,10 @@ func (q *ledgerQuery) source(kind string, withSearch bool) *gorm.DB {
 	} else {
 		query = q.db.Table("purchases AS p")
 	}
-	if q.agentID != "" {
+	if q.agentID != "" && q.wholesale {
+		query = query.Where("p.app_id IN ? AND ((p.sold_by_agent_id = ? AND p.channel IN ?) OR (p.buyer_agent_id = ? AND p.channel = ?)) AND p.paid_at IS NOT NULL AND p.amount_minor > 0",
+			q.appIDs, q.agentID, commissionChannels, q.agentID, models.PurchaseChannelWholesale)
+	} else if q.agentID != "" {
 		query = query.Where("p.app_id IN ? AND p.sold_by_agent_id = ? AND p.channel IN ? AND p.paid_at IS NOT NULL AND p.amount_minor > 0",
 			q.appIDs, q.agentID, commissionChannels)
 	} else {
