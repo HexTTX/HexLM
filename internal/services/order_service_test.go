@@ -181,7 +181,7 @@ func TestConsoleOrdersRefuseWhatWouldNotApply(t *testing.T) {
 	require.ErrorIs(t, create(member), ErrOrderBuyerInvalid, "an enterprise identity's time is its organization's")
 	member.EndUserID = "nobody"
 	require.ErrorIs(t, create(member), ErrOrderBuyerInvalid)
-	member.EndUserID, member.Buyer = "alice", "org"
+	member.EndUserID, member.Buyer = "alice", "school"
 	require.ErrorIs(t, create(member), ErrOrderBuyerInvalid)
 	require.ErrorIs(t, create(f.forAlice(models.ItemTypeTime, models.TimeTierMonth)), ErrStoreItemUnavailable, "not open to console orders")
 	require.ErrorIs(t, create(f.forAlice(models.ItemTypeBizAd, "Ad:30")), ErrOrderItemNotForBuyer)

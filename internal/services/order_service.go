@@ -40,6 +40,7 @@ const (
 const (
 	OrderBuyerUser = "user"
 	OrderBuyerAd   = "ad"
+	OrderBuyerOrg  = "org"
 )
 
 var (
@@ -128,11 +129,15 @@ type OrderView struct {
 	// SoldByAgent names the agent a store or in-app order is recorded for.
 	SoldByAgentID   string `json:"sold_by_agent_id"`
 	SoldByAgentName string `json:"sold_by_agent_name"`
-	Quantity        int64  `json:"quantity"`
-	CreatedByName   string `json:"created_by_name"`
-	Note            string `json:"note"`
-	CardTotal       int64  `json:"card_total"`
-	CardRedeemed    int64  `json:"card_redeemed"`
+	// BuyerOrg names the organization of a seat order, named even after it was deleted; Quantity
+	// is its seats.
+	BuyerOrgID    string `json:"buyer_org_id"`
+	BuyerOrgName  string `json:"buyer_org_name"`
+	Quantity      int64  `json:"quantity"`
+	CreatedByName string `json:"created_by_name"`
+	Note          string `json:"note"`
+	CardTotal     int64  `json:"card_total"`
+	CardRedeemed  int64  `json:"card_redeemed"`
 	// The latest refund ask on the order, empty when there is none.
 	RefundAskID  string `json:"refund_ask_id"`
 	RefundStatus string `json:"refund_status"`
@@ -149,10 +154,15 @@ type OrderCreateInput struct {
 	Buyer      string
 	EndUserID  string
 	Advertiser string
-	ItemType   string
-	ItemCode   string
-	Edition    string
-	Note       string
+	// A seat order names the organization, renews or adds, and the seats: for a renewal none keeps
+	// the organization's.
+	OrganizationID string
+	SeatAction     string
+	Seats          int64
+	ItemType       string
+	ItemCode       string
+	Edition        string
+	Note           string
 }
 
 // OrderService runs the order page (FD 二十九): every order that takes money, and the console's
@@ -228,7 +238,7 @@ func (s *OrderService) View(ownerID, purchaseID string, now time.Time) (*OrderVi
 }
 
 // Items lists what a console order can sell on the owner's line: rows open to the console entry,
-// for a person or an advertiser. Seat packs wait for enterprise orders.
+// for a person, an advertiser or an organization.
 func (s *OrderService) Items(ownerID, appID string) ([]StoreItem, error) {
 	app, err := s.ownedApp(ownerID, appID)
 	if err != nil {
@@ -239,7 +249,7 @@ func (s *OrderService) Items(ownerID, appID string) ([]StoreItem, error) {
 		return nil, err
 	}
 	return slices.DeleteFunc(items, func(item StoreItem) bool {
-		return !slices.Contains(directUserItemTypes, item.ItemType) && item.ItemType != models.ItemTypeBizAd
+		return !slices.Contains(directUserItemTypes, item.ItemType) && item.ItemType != models.ItemTypeBizAd && item.ItemType != models.ItemTypeSeatPack
 	}), nil
 }
 
@@ -329,6 +339,13 @@ func (s *OrderService) Create(input OrderCreateInput, now time.Time) (*models.Pu
 		if note != "" {
 			purchase.Note += "\n" + note
 		}
+	case OrderBuyerOrg:
+		if row.ItemType != models.ItemTypeSeatPack {
+			return nil, ErrOrderItemNotForBuyer
+		}
+		if err := s.priceSeatOrder(&purchase, row, input, now); err != nil {
+			return nil, err
+		}
 	default:
 		return nil, ErrOrderBuyerInvalid
 	}
@@ -339,6 +356,50 @@ func (s *OrderService) Create(input OrderCreateInput, now time.Time) (*models.Pu
 		return nil, err
 	}
 	return &purchase, nil
+}
+
+// priceSeatOrder makes a console order a seat order for an enabled organization of the line:
+// a renewal for the seats given or the organization's, at the row's unit per seat; an
+// add-on for the seats given up to the end date, priced by the days left (decisions SeatOpening,
+// SeatGaps).
+func (s *OrderService) priceSeatOrder(purchase *models.Purchase, row *models.Pricing, input OrderCreateInput, now time.Time) error {
+	periodDays, err := ParseSeatDays(row.ItemCode)
+	if err != nil {
+		return err
+	}
+	var org models.Organization
+	err = s.db.Where("organization_id = ? AND app_id = ?", input.OrganizationID, row.AppID).Take(&org).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return ErrSeatOrganizationInvalid
+	}
+	if err != nil {
+		return err
+	}
+	if org.Status != models.OrgStatusActive {
+		return ErrSeatOrganizationInvalid
+	}
+	order := seatOrder{periodDays: periodDays}
+	seats := input.Seats
+	switch input.SeatAction {
+	case SeatActionRenew:
+		if seats == 0 {
+			seats = int64(org.SeatCap)
+		}
+	case SeatActionAdd:
+		if org.ExpiresAt == nil || !org.ExpiresAt.After(now) {
+			return ErrSeatAddNeedsTerm
+		}
+		order.add, order.remainingDays = true, seatRemainingDays(*org.ExpiresAt, now)
+	default:
+		return ErrSeatOrderInvalid
+	}
+	if seats < 1 || seats > SeatOrderSeatsMax {
+		return ErrSeatOrderInvalid
+	}
+	organizationID := org.OrganizationID
+	purchase.OrganizationID, purchase.Quantity = &organizationID, seats
+	purchase.ItemCode, purchase.AmountMinor = order.itemCode(), seatOrderAmount(row.AmountMinor, seats, order)
+	return nil
 }
 
 // personalBuyer checks that an identity is on the line and is no enterprise identity.
@@ -417,6 +478,9 @@ func handOutConsoleOrderInTx(tx *gorm.DB, purchase *models.Purchase, now time.Ti
 	}
 	if purchase.ItemType == models.ItemTypeBizAd {
 		return nil
+	}
+	if purchase.ItemType == models.ItemTypeSeatPack {
+		return applySeatOrderInTx(tx, purchase, now)
 	}
 	if purchase.EndUserID == nil || *purchase.EndUserID == "" {
 		return ErrOrderBuyerGone
@@ -535,7 +599,7 @@ func (s *OrderService) views(purchases []models.Purchase, now time.Time) ([]Orde
 	if len(purchases) == 0 {
 		return views, nil
 	}
-	purchaseIDs, appIDs, merchantIDs, buyerIDs, userIDs, agentIDs := []string{}, []string{}, []string{}, []string{}, []string{}, []string{}
+	purchaseIDs, appIDs, merchantIDs, buyerIDs, userIDs, agentIDs, orgIDs := []string{}, []string{}, []string{}, []string{}, []string{}, []string{}, []string{}
 	for i := range purchases {
 		purchase := &purchases[i]
 		purchaseIDs, appIDs = append(purchaseIDs, purchase.PurchaseID), append(appIDs, purchase.AppID)
@@ -550,6 +614,9 @@ func (s *OrderService) views(purchases []models.Purchase, now time.Time) ([]Orde
 		}
 		if purchase.SoldByAgentID != nil {
 			agentIDs = append(agentIDs, *purchase.SoldByAgentID)
+		}
+		if purchase.OrganizationID != nil {
+			orgIDs = append(orgIDs, *purchase.OrganizationID)
 		}
 		if purchase.CreatedBy != "" {
 			userIDs = append(userIDs, purchase.CreatedBy)
@@ -596,6 +663,17 @@ func (s *OrderService) views(purchases []models.Purchase, now time.Time) ([]Orde
 		}
 		for _, agent := range foundAgents {
 			agents[agent.AgentID] = agent.Name
+		}
+	}
+	// A deleted organization leaves its seat orders without a name.
+	orgs := map[string]string{}
+	if len(orgIDs) > 0 {
+		var foundOrgs []models.Organization
+		if err := s.db.Select("organization_id", "name").Where("organization_id IN ?", orgIDs).Find(&foundOrgs).Error; err != nil {
+			return nil, err
+		}
+		for _, org := range foundOrgs {
+			orgs[org.OrganizationID] = org.Name
 		}
 	}
 	var cardRows []cardBatchCountRow
@@ -654,6 +732,9 @@ func (s *OrderService) views(purchases []models.Purchase, now time.Time) ([]Orde
 		}
 		if purchase.SoldByAgentID != nil {
 			view.SoldByAgentID, view.SoldByAgentName = *purchase.SoldByAgentID, agents[*purchase.SoldByAgentID]
+		}
+		if purchase.OrganizationID != nil {
+			view.BuyerOrgID, view.BuyerOrgName = *purchase.OrganizationID, orgs[*purchase.OrganizationID]
 		}
 		view.Quantity = purchase.Quantity
 		if ask, ok := latestAsks[purchase.PurchaseID]; ok {

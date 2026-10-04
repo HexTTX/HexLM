@@ -836,6 +836,9 @@ func refundSucceededInTx(tx *gorm.DB, ask *models.RefundAsk, purchase *models.Pu
 // users' free switches; an in-app or personal console purchase granted straight onto its buyer is
 // taken back there. An ad order granted nothing.
 func reclaimPurchaseInTx(tx *gorm.DB, purchase *models.Purchase, now time.Time) error {
+	if purchase.ItemType == models.ItemTypeSeatPack {
+		return reclaimSeatOrderInTx(tx, purchase, now)
+	}
 	var ids []string
 	if err := tx.Model(&models.RedeemCode{}).Where("app_id = ? AND purchase_id = ?", purchase.AppID, purchase.PurchaseID).
 		Pluck("redeem_code_id", &ids).Error; err != nil {

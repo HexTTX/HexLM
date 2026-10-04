@@ -49,12 +49,17 @@ var TimeTiers = []string{
 
 // PriceTypesFor lists the item types a line may price for now, in the order pages group them. A
 // time line sells no coins and a coin line no time or freeze; ads go on either;
-// seat packs and physical goods open with the steps that can sell them.
-func PriceTypesFor(billingMode string) []string {
+// seat packs only on a line that takes enterprises; physical
+// goods open with the step that can sell them.
+func PriceTypesFor(billingMode string, enterprise bool) []string {
+	types := []string{models.ItemTypeTime, models.ItemTypeRebind, models.ItemTypeFreeze, models.ItemTypeFeatCode, models.ItemTypeBizAd}
 	if billingMode == models.BillingModePoints {
-		return []string{models.ItemTypeCoin, models.ItemTypeRebind, models.ItemTypeFeatCode, models.ItemTypeBizAd}
+		types = []string{models.ItemTypeCoin, models.ItemTypeRebind, models.ItemTypeFeatCode, models.ItemTypeBizAd}
 	}
-	return []string{models.ItemTypeTime, models.ItemTypeRebind, models.ItemTypeFreeze, models.ItemTypeFeatCode, models.ItemTypeBizAd}
+	if enterprise {
+		types = append(types, models.ItemTypeSeatPack)
+	}
+	return types
 }
 
 // PriceInput is what the owner fills in for a new price row. Only the amount and the channels
@@ -105,11 +110,11 @@ func (s *PricingService) WithContext(ctx context.Context) *PricingService {
 // List returns the price rows of a line with the item types, editions and feature codes a new
 // row may use.
 func (s *PricingService) List(appID string) (*PriceList, error) {
-	billingMode, err := s.billingMode(appID)
+	app, err := s.line(appID)
 	if err != nil {
 		return nil, err
 	}
-	list := &PriceList{BillingMode: billingMode, ItemTypes: PriceTypesFor(billingMode), Items: []models.Pricing{}}
+	list := &PriceList{BillingMode: app.BillingMode, ItemTypes: PriceTypesFor(app.BillingMode, app.EnterpriseEnabled), Items: []models.Pricing{}}
 	if err := s.db.Where("app_id = ?", appID).Order("created_at, price_id").Find(&list.Items).Error; err != nil {
 		return nil, err
 	}
@@ -138,11 +143,11 @@ func (s *PricingService) Get(priceID string) (*models.Pricing, error) {
 // Create adds a price row. Item type, item code and edition are its key: the same item can be
 // priced once per edition.
 func (s *PricingService) Create(appID string, in PriceInput, now time.Time) (*models.Pricing, error) {
-	billingMode, err := s.billingMode(appID)
+	app, err := s.line(appID)
 	if err != nil {
 		return nil, err
 	}
-	if !slices.Contains(PriceTypesFor(billingMode), in.ItemType) {
+	if !slices.Contains(PriceTypesFor(app.BillingMode, app.EnterpriseEnabled), in.ItemType) {
 		return nil, ErrPriceTypeClosed
 	}
 	itemCode, err := normalizePriceItem(in.ItemType, in.ItemCode)
@@ -367,15 +372,24 @@ func LineFeatCodes(db *gorm.DB, appID string) ([]string, error) {
 }
 
 func (s *PricingService) billingMode(appID string) (string, error) {
-	var app models.App
-	err := s.db.Select("app_id", "billing_mode").Where("app_id = ?", appID).Take(&app).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return "", ErrPriceNotFound
-	}
+	app, err := s.line(appID)
 	if err != nil {
 		return "", err
 	}
 	return app.BillingMode, nil
+}
+
+// line reads what the price list needs of a line: how it bills and whether it takes enterprises.
+func (s *PricingService) line(appID string) (*models.App, error) {
+	var app models.App
+	err := s.db.Select("app_id", "billing_mode", "enterprise_enabled").Where("app_id = ?", appID).Take(&app).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, ErrPriceNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &app, nil
 }
 
 func (s *PricingService) saleEditions(appID string) ([]PriceEdition, error) {
@@ -414,6 +428,13 @@ func (s *PricingService) checkPriceEdition(appID, itemType, editionID string) er
 // returns it in its one written form, so the same item cannot be priced twice under two names.
 func normalizePriceItem(itemType, itemCode string) (string, error) {
 	itemCode = strings.TrimSpace(itemCode)
+	if itemType == models.ItemTypeSeatPack {
+		days, err := ParseSeatDays(itemCode)
+		if err != nil {
+			return "", ErrPriceItemInvalid
+		}
+		return fmt.Sprintf("%s:%d", seatItemPrefix, days), nil
+	}
 	if itemType == models.ItemTypeBizAd {
 		days, err := ParseAdDays(itemCode)
 		if err != nil || days > priceAdDaysMax {
@@ -456,9 +477,11 @@ func normalizePriceItem(itemType, itemCode string) (string, error) {
 }
 
 // normalizePriceChannels keeps each sale entry once, in PriceChannels order. No entry at all is
-// allowed: the row is then not on sale anywhere. An ad is sold only on owner-made orders.
+// allowed: the row is then not on sale anywhere. Ads and seat packs are sold only on owner-made
+// orders: neither has a buyer the store could know.
 func normalizePriceChannels(itemType string, channels []string) (string, error) {
-	if itemType == models.ItemTypeBizAd && slices.ContainsFunc(channels, func(channel string) bool { return channel != models.PurchaseChannelDirect }) {
+	consoleOnly := itemType == models.ItemTypeBizAd || itemType == models.ItemTypeSeatPack
+	if consoleOnly && slices.ContainsFunc(channels, func(channel string) bool { return channel != models.PurchaseChannelDirect }) {
 		return "", ErrPriceChannelInvalid
 	}
 	kept := []string{}

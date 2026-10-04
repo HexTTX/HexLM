@@ -26,7 +26,11 @@ var orderErrorAnswers = []struct {
 	{services.ErrOrderLineNotFound, http.StatusNotFound, "软件线不存在"},
 	{services.ErrOrderBuyerInvalid, http.StatusBadRequest, "请选这条线上的个人身份，企业身份不在这里开单"},
 	{services.ErrOrderAdvertiserInvalid, http.StatusBadRequest, "请填广告主名称，最多 50 字，不能换行"},
-	{services.ErrOrderItemNotForBuyer, http.StatusBadRequest, "企业广告只开给广告主，广告主也只能开企业广告"},
+	{services.ErrOrderItemNotForBuyer, http.StatusBadRequest, "这一项不开给这类买家：企业广告只开给广告主，席位包只开给企业"},
+	{services.ErrSeatOrderInvalid, http.StatusBadRequest, "请选续期或加购，席位数 1 到 10000；未开通的企业续期要填席位数"},
+	{services.ErrSeatAddNeedsTerm, http.StatusBadRequest, "这家企业没有到期日或已经到期，先开续期单"},
+	{services.ErrSeatOrganizationInvalid, http.StatusBadRequest, "请选这条线上启用着的企业"},
+	{services.ErrSeatOrganizationGone, http.StatusConflict, "这家企业已经删掉了，这一单发不出去，请作废"},
 	{services.ErrOrderNoteInvalid, http.StatusBadRequest, "备注最多 150 字"},
 	{services.ErrOfflineRefInvalid, http.StatusBadRequest, "请填线下流水号，最多 64 位"},
 	{services.ErrRefundConfirmMismatch, http.StatusBadRequest, "订单号不对，请照着输入这一单的订单号"},
@@ -48,10 +52,14 @@ type createOrderRequest struct {
 	Buyer      string `json:"buyer"`
 	EndUserID  string `json:"end_user_id"`
 	Advertiser string `json:"advertiser"`
-	ItemType   string `json:"item_type"`
-	ItemCode   string `json:"item_code"`
-	Edition    string `json:"edition"`
-	Note       string `json:"note"`
+	// A seat order's organization, renew or add, and seats; no seats renews the organization's.
+	OrganizationID string `json:"organization_id"`
+	SeatAction     string `json:"seat_action"`
+	Seats          int64  `json:"seats"`
+	ItemType       string `json:"item_type"`
+	ItemCode       string `json:"item_code"`
+	Edition        string `json:"edition"`
+	Note           string `json:"note"`
 }
 
 type markOrderPaidRequest struct {
@@ -114,6 +122,7 @@ func CreateOrder(c *gin.Context) {
 	orders, now := serviceProvider().Order(), time.Now()
 	purchase, err := orders.Create(services.OrderCreateInput{
 		OwnerID: userID, AppID: req.AppID, Buyer: req.Buyer, EndUserID: req.EndUserID, Advertiser: req.Advertiser,
+		OrganizationID: req.OrganizationID, SeatAction: req.SeatAction, Seats: req.Seats,
 		ItemType: req.ItemType, ItemCode: req.ItemCode, Edition: req.Edition, Note: req.Note,
 	}, now)
 	if !respondOrderError(c, userID, "开单", err) {

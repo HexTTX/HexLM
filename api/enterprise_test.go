@@ -50,34 +50,44 @@ func TestEnterpriseAPIOpensChangesAndListsOrganizations(t *testing.T) {
 	create := func(owner string, body map[string]any) *httptest.ResponseRecorder {
 		return callEnterpriseAPI(t, CreateEnterprise, http.MethodPost, "/license/enterprises", owner, nil, body)
 	}
-	response := create(endUserTestOwner, map[string]any{"app_id": "end-user-line", "name": "Lab", "seat_cap": 2, "expires_on": "2030-12-31"})
+	// A new organization has a name only: its first renewal brings the seats and the end date.
+	response := create(endUserTestOwner, map[string]any{"app_id": "end-user-line", "name": "Lab"})
 	require.Equal(t, http.StatusCreated, response.Code, response.Body.String())
 	lab := decodeJSONBody(t, response)
 	orgID := lab["organization_id"].(string)
-	expires, err := time.Parse(time.RFC3339, lab["expires_at"].(string))
-	require.NoError(t, err)
-	require.Equal(t, "2030-12-31 23:59:59", expires.In(biztime.GetBizLocation()).Format("2006-01-02 15:04:05"), "valid through the whole last day")
+	require.EqualValues(t, 0, lab["seat_cap"])
+	require.Nil(t, lab["expires_at"])
 
 	for _, tc := range []struct {
 		owner string
 		body  map[string]any
 		code  int
 	}{
-		{endUserTestOwner, map[string]any{"app_id": "end-user-line", "name": "Lab", "seat_cap": 1}, http.StatusConflict},
-		{endUserTestOwner, map[string]any{"app_id": "end-user-line", "name": "Office", "seat_cap": 0}, http.StatusBadRequest},
-		{endUserTestOwner, map[string]any{"app_id": "end-user-line", "name": "Office", "seat_cap": 1, "expires_on": "31/12/2030"}, http.StatusBadRequest},
-		{endUserTestOwner, map[string]any{"app_id": "end-user-other-line", "name": "Office", "seat_cap": 1}, http.StatusForbidden},
-		{"someone-else", map[string]any{"app_id": "end-user-line", "name": "Office", "seat_cap": 1}, http.StatusForbidden},
+		{endUserTestOwner, map[string]any{"app_id": "end-user-line", "name": "Lab"}, http.StatusConflict},
+		{endUserTestOwner, map[string]any{"app_id": "end-user-line", "name": "  "}, http.StatusBadRequest},
+		{endUserTestOwner, map[string]any{"app_id": "end-user-line", "name": "Office", "seat_cap": 1}, http.StatusBadRequest},
+		{endUserTestOwner, map[string]any{"app_id": "end-user-other-line", "name": "Office"}, http.StatusForbidden},
+		{"someone-else", map[string]any{"app_id": "end-user-line", "name": "Office"}, http.StatusForbidden},
 	} {
 		response := create(tc.owner, tc.body)
 		require.Equal(t, tc.code, response.Code, "%v: %s", tc.body, response.Body.String())
 	}
 
+	// Seats only come down here; an add-on order brings more.
+	response = callEnterpriseAPI(t, UpdateEnterprise, http.MethodPut, "/", endUserTestOwner, orgParams(orgID), map[string]any{"name": "Lab One", "seat_cap": 3})
+	require.Equal(t, http.StatusBadRequest, response.Code)
+	require.Contains(t, response.Body.String(), "加席位请开加购单")
+	expires := time.Date(2030, 12, 31, 0, 0, 0, 0, biztime.GetBizLocation())
+	require.NoError(t, db.Model(&models.Organization{}).Where("organization_id = ?", orgID).Updates(map[string]any{"seat_cap": 5, "expires_at": expires}).Error)
+	require.Equal(t, http.StatusBadRequest, callEnterpriseAPI(t, UpdateEnterprise, http.MethodPut, "/", endUserTestOwner, orgParams(orgID),
+		map[string]any{"name": "Lab One", "seat_cap": 3, "expires_on": "2031-01-01"}).Code, "the end date is not edited here")
 	response = callEnterpriseAPI(t, UpdateEnterprise, http.MethodPut, "/", endUserTestOwner, orgParams(orgID), map[string]any{"name": "Lab One", "seat_cap": 3})
 	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
 	updated := decodeJSONBody(t, response)
 	require.EqualValues(t, 3, updated["seat_cap"])
-	require.Nil(t, updated["expires_at"], "an empty end date never ends")
+	updatedExpires, err := time.Parse(time.RFC3339, updated["expires_at"].(string))
+	require.NoError(t, err)
+	require.True(t, updatedExpires.Equal(expires), "lowering seats keeps the end date")
 	require.Equal(t, http.StatusForbidden, callEnterpriseAPI(t, UpdateEnterprise, http.MethodPut, "/", "someone-else", orgParams(orgID), map[string]any{"name": "Mine", "seat_cap": 1}).Code)
 
 	response = callEnterpriseAPI(t, GetEnterprises, http.MethodGet, "/license/enterprises?app_id=end-user-line", endUserTestOwner, nil, nil)
@@ -108,7 +118,7 @@ func TestEnterpriseAPIOpensChangesAndListsOrganizations(t *testing.T) {
 	require.ElementsMatch(t, []string{"create", "update", "disable", "enable", "disable", "delete"}, actions)
 
 	require.NoError(t, db.Model(&models.App{}).Where("app_id = ?", "end-user-line").Update("enterprise_enabled", false).Error)
-	require.Equal(t, http.StatusConflict, create(endUserTestOwner, map[string]any{"app_id": "end-user-line", "name": "Late", "seat_cap": 1}).Code)
+	require.Equal(t, http.StatusConflict, create(endUserTestOwner, map[string]any{"app_id": "end-user-line", "name": "Late"}).Code)
 }
 
 func TestEnterpriseAPIMakesSharedCredentialsAndManagesTheList(t *testing.T) {

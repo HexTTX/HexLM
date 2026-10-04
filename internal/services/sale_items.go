@@ -51,7 +51,7 @@ func saleItems(db *gorm.DB, app *models.App, channel string) ([]StoreItem, error
 	if err != nil {
 		return nil, err
 	}
-	types := PriceTypesFor(app.BillingMode)
+	types := PriceTypesFor(app.BillingMode, app.EnterpriseEnabled)
 	items := []StoreItem{}
 	for _, row := range rows {
 		edition, sold := editions[row.EditionID]
@@ -106,7 +106,7 @@ func saleRow(db *gorm.DB, app *models.App, channel, itemType, itemCode, editionC
 	if err != nil {
 		return nil, err
 	}
-	if !slices.Contains(PriceTypesFor(app.BillingMode), row.ItemType) || !slices.Contains(strings.Split(row.Channels, ","), channel) {
+	if !slices.Contains(PriceTypesFor(app.BillingMode, app.EnterpriseEnabled), row.ItemType) || !slices.Contains(strings.Split(row.Channels, ","), channel) {
 		return nil, ErrStoreItemUnavailable
 	}
 	return &row, nil
@@ -133,6 +133,9 @@ func PurchaseItemWords(db *gorm.DB, purchase *models.Purchase) (string, error) {
 		return "", err
 	}
 	words := StoreItemWords(purchase.ItemType, purchase.ItemCode)
+	if purchase.ItemType == models.ItemTypeSeatPack {
+		words = seatOrderWords(purchase.ItemCode, purchase.Quantity)
+	}
 	if name != "" {
 		words = name + " · " + words
 	}

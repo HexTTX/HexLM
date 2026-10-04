@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"hexlm/database/models"
-	"hexlm/internal/biztime"
 	"hexlm/internal/kit"
 	"hexlm/internal/services"
 
@@ -56,7 +55,9 @@ func writeEnterpriseError(c *gin.Context, err error) {
 	case errors.Is(err, services.ErrOrganizationNotFound):
 		c.JSON(http.StatusNotFound, gin.H{"error": enterpriseNotFoundError})
 	case errors.Is(err, services.ErrOrganizationInvalid):
-		c.JSON(http.StatusBadRequest, gin.H{"error": "企业名称 1 到 64 字，席位数 1 到 100000"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": "企业名称 1 到 64 字，席位数不能小于 0"})
+	case errors.Is(err, services.ErrOrganizationSeatRaise):
+		c.JSON(http.StatusBadRequest, gin.H{"error": "这里只能调低席位，加席位请开加购单"})
 	case errors.Is(err, services.ErrOrganizationFilterInvalid):
 		c.JSON(http.StatusBadRequest, gin.H{"error": "筛选条件无效"})
 	case errors.Is(err, services.ErrOrganizationNameTaken):
@@ -137,45 +138,29 @@ func writeEnterpriseView(c *gin.Context, org *models.Organization, status int) {
 	c.JSON(status, view)
 }
 
-type enterpriseRequest struct {
-	AppID   string `json:"app_id"`
+type createEnterpriseRequest struct {
+	AppID string `json:"app_id"`
+	Name  string `json:"name"`
+}
+
+type updateEnterpriseRequest struct {
 	Name    string `json:"name"`
 	SeatCap int    `json:"seat_cap"`
-	// ExpiresOn is the last day the organization is valid, in the business time zone; empty never ends.
-	ExpiresOn string `json:"expires_on"`
 }
 
-// input reads the form; the organization stays valid through the whole of its last day.
-func (req enterpriseRequest) input() (services.OrganizationInput, bool) {
-	in := services.OrganizationInput{Name: req.Name, SeatCap: req.SeatCap}
-	if day := strings.TrimSpace(req.ExpiresOn); day != "" {
-		start, err := time.ParseInLocation("2006-01-02", day, biztime.GetBizLocation())
-		if err != nil {
-			return in, false
-		}
-		end := start.AddDate(0, 0, 1).Add(-time.Second)
-		in.ExpiresAt = &end
-	}
-	return in, true
-}
-
-// CreateEnterprise opens an organization on a line that takes enterprises.
+// CreateEnterprise opens an organization on a line that takes enterprises, with a name only: its
+// first renewal brings the seats and the end date.
 func CreateEnterprise(c *gin.Context) {
-	var req enterpriseRequest
-	if err := c.ShouldBindJSON(&req); err != nil || strings.TrimSpace(req.AppID) == "" {
+	var req createEnterpriseRequest
+	if err := bindStrictJSON(c, &req); err != nil || strings.TrimSpace(req.AppID) == "" {
 		c.JSON(http.StatusBadRequest, gin.H{"error": enterpriseInputError})
-		return
-	}
-	in, ok := req.input()
-	if !ok {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "到期日格式不对"})
 		return
 	}
 	if !verifyAppOwnershipByAppID(c, req.AppID) {
 		c.JSON(http.StatusForbidden, gin.H{"error": endUserAppAccessError})
 		return
 	}
-	org, err := serviceProvider().Organization().WithContext(c.Request.Context()).Create(req.AppID, in, time.Now())
+	org, err := serviceProvider().Organization().WithContext(c.Request.Context()).Create(req.AppID, services.OrganizationInput{Name: req.Name}, time.Now())
 	if err != nil {
 		writeEnterpriseError(c, err)
 		return
@@ -184,23 +169,18 @@ func CreateEnterprise(c *gin.Context) {
 	writeEnterpriseView(c, org, http.StatusCreated)
 }
 
-// UpdateEnterprise changes the name, the seats and the end date. Fewer seats kick nobody.
+// UpdateEnterprise changes the name and lowers the seats. Fewer seats kick nobody.
 func UpdateEnterprise(c *gin.Context) {
 	org, ok := ownedOrganization(c)
 	if !ok {
 		return
 	}
-	var req enterpriseRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
+	var req updateEnterpriseRequest
+	if err := bindStrictJSON(c, &req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": enterpriseInputError})
 		return
 	}
-	in, valid := req.input()
-	if !valid {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "到期日格式不对"})
-		return
-	}
-	updated, err := serviceProvider().Organization().WithContext(c.Request.Context()).Update(org.AppID, org.OrganizationID, in, time.Now())
+	updated, err := serviceProvider().Organization().WithContext(c.Request.Context()).Update(org.AppID, org.OrganizationID, req.Name, req.SeatCap, time.Now())
 	if err != nil {
 		writeEnterpriseError(c, err)
 		return

@@ -612,6 +612,8 @@ func StoreItemWords(itemType, itemCode string) string {
 		if days, err := ParseAdDays(itemCode); err == nil {
 			return fmt.Sprintf("企业广告 · %d 天", days)
 		}
+	case models.ItemTypeSeatPack:
+		return seatOrderWords(itemCode, 0)
 	}
 	return itemCode
 }

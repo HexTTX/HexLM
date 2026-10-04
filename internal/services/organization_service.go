@@ -27,9 +27,11 @@ const (
 
 // Errors of the organization service.
 var (
-	ErrOrganizationNotFound   = errors.New("organization not found")
-	ErrOrganizationNameTaken  = errors.New("organization name is already used on the line")
-	ErrOrganizationInvalid    = errors.New("organization needs a name and at least one seat")
+	ErrOrganizationNotFound  = errors.New("organization not found")
+	ErrOrganizationNameTaken = errors.New("organization name is already used on the line")
+	ErrOrganizationInvalid   = errors.New("organization needs a name and a seat count in range")
+	// ErrOrganizationSeatRaise is returned for more seats on the enterprise page: seats are bought.
+	ErrOrganizationSeatRaise  = errors.New("seats are raised by an add-on order")
 	ErrEnterpriseClosed       = errors.New("the line does not take enterprise authorization")
 	ErrOrganizationActive     = errors.New("organization must be disabled first")
 	ErrChainNotInOrganization = errors.New("device chain is not a live chain of the organization")
@@ -55,7 +57,9 @@ func (s *OrganizationService) WithContext(ctx context.Context) *OrganizationServ
 	return &OrganizationService{db: s.db.WithContext(ctx)}
 }
 
-// OrganizationInput is what the owner fills in for an organization. A nil ExpiresAt never ends.
+// OrganizationInput opens an organization. The console opens it with a name only and no seats,
+// which its first renewal brings; the seats and end date stay for the
+// organizations made before seat packs and for tests. A nil ExpiresAt never ends.
 type OrganizationInput struct {
 	Name      string
 	SeatCap   int
@@ -64,7 +68,7 @@ type OrganizationInput struct {
 
 func (in OrganizationInput) normalized() (OrganizationInput, error) {
 	in.Name = strings.TrimSpace(in.Name)
-	if in.Name == "" || utf8.RuneCountInString(in.Name) > maxOrganizationNameRunes || in.SeatCap < 1 || in.SeatCap > maxOrganizationSeats {
+	if in.Name == "" || utf8.RuneCountInString(in.Name) > maxOrganizationNameRunes || in.SeatCap < 0 || in.SeatCap > maxOrganizationSeats {
 		return in, ErrOrganizationInvalid
 	}
 	return in, nil
@@ -142,10 +146,11 @@ func (s *OrganizationService) ForCredential(appID string, credential *models.Cre
 	return s.Get(appID, *credential.OrganizationID)
 }
 
-// Update changes the name, the seats and the end date. Fewer seats kick nobody: whoever goes
-// offline cannot come back while the others still fill them.
-func (s *OrganizationService) Update(appID, orgID string, in OrganizationInput, now time.Time) (*models.Organization, error) {
-	in, err := in.normalized()
+// Update changes the name and lowers the seats; more seats come from an add-on order and the end
+// date only from renewals. Fewer seats kick nobody: whoever goes offline
+// cannot come back while the others still fill them.
+func (s *OrganizationService) Update(appID, orgID, name string, seatCap int, now time.Time) (*models.Organization, error) {
+	in, err := OrganizationInput{Name: name, SeatCap: seatCap}.normalized()
 	if err != nil {
 		return nil, err
 	}
@@ -158,10 +163,13 @@ func (s *OrganizationService) Update(appID, orgID string, in OrganizationInput, 
 		if err := nameFree(tx, appID, in.Name, orgID); err != nil {
 			return err
 		}
-		found.Name, found.SeatCap, found.ExpiresAt, found.UpdatedAt = in.Name, in.SeatCap, in.ExpiresAt, now
+		if in.SeatCap > found.SeatCap {
+			return ErrOrganizationSeatRaise
+		}
+		found.Name, found.SeatCap, found.UpdatedAt = in.Name, in.SeatCap, now
 		org = found
 		return tx.Model(&models.Organization{}).Where("organization_id = ?", orgID).
-			Updates(map[string]any{"name": in.Name, "seat_cap": in.SeatCap, "expires_at": in.ExpiresAt, "updated_at": now}).Error
+			Updates(map[string]any{"name": in.Name, "seat_cap": in.SeatCap, "updated_at": now}).Error
 	})
 	if err != nil {
 		return nil, err
