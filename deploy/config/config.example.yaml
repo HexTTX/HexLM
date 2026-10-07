@@ -313,6 +313,13 @@ link_host:
     max_entries: 200
     # 单条链接最多几个字符
     max_url_chars: 2048
+# 云端函数：临时凭证的有效期与提前换新的余量（秒），每条线最多几个函数；缺省或越界取默认值
+func_ticket:
+    # 阿里云允许 900 到 3600
+    ttl_seconds: 900
+    # 缓存里的凭证剩不到这么久就换新的
+    renew_before_seconds: 300
+    max_functions: 100
 # 凭证托管的上限；各项缺省或越界取默认值
 cred_host:
     # 每个身份最多几条

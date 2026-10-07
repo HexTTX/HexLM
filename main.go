@@ -206,9 +206,6 @@ func runSecretsInit() {
 }
 
 func main() {
-	if len(os.Args) == 2 && os.Args[1] == "--cloud-function-worker" {
-		os.Exit(api.RunCloudFunctionWorker(os.Stdin, os.Stdout))
-	}
 	options := parseRuntimeOptions()
 	if runMaintenanceCommands(options) {
 		return

@@ -87,7 +87,7 @@ func setupAppForceDeleteTestEnv(t *testing.T) *appForceDeleteTestEnv {
 		&models.Session{},
 		&models.Purchase{}, &models.WebhookConfig{}, &models.WebhookDelivery{}, &models.LevelPolicy{}, &models.LevelCredit{}, &models.LevelTrial{}, &models.LevelLedger{}, &models.ActiveDay{}, &models.InviteReward{}, &models.Appeal{},
 		&models.RedeemCode{},
-		&models.CloudFunction{},
+		&models.FuncAccount{}, &models.FuncCredential{},
 		&models.PushMessage{},
 		&models.PushSend{},
 		&models.ReachSceneText{},
@@ -193,7 +193,8 @@ func TestDeleteAppReturnsConflictWhileAnotherDeletionHoldsTheClaimWithForceFlag(
 func TestDeleteAppCleansCloudResourcesAndApplicationDirectoriesAfterCommit(t *testing.T) {
 	env := setupAppForceDeleteTestEnv(t)
 	appID := env.app.AppID
-	require.NoError(t, env.db.Create(&models.CloudFunction{ID: "api-delete-function", AppID: appID, UserID: env.app.UserID, Name: "cleanup", Status: models.CloudFunctionStatusActive}).Error)
+	require.NoError(t, env.db.Create(&models.FuncAccount{AppID: appID, Provider: models.FuncProviderAliyun, KeyID: "LTAI5tCleanup", VendorKey: "sealed", RoleArn: "acs:ram::1234567890:role/hexlm", UpdatedAt: time.Now()}).Error)
+	require.NoError(t, env.db.Create(&models.FuncCredential{ID: "api-delete-function", AppID: appID, FunctionID: "cleanup", Region: "cn-hangzhou", FunctionName: "cleanup", CreatedAt: time.Now(), UpdatedAt: time.Now()}).Error)
 	require.NoError(t, env.db.Create(&models.PushSend{SendID: "api-delete-send", AppID: appID, SenderAccountID: env.app.UserID, Priority: models.PushPriorityMandatory, Content: "cleanup"}).Error)
 	require.NoError(t, env.db.Create(&models.ReachSceneText{TextID: "api-delete-text", AppID: appID, Scene: models.PushSceneExpiryAhead, Content: "cleanup"}).Error)
 	require.NoError(t, env.db.Create(&models.CloudStorage{ID: "api-delete-storage", AppID: appID, UserID: env.app.UserID, Name: "cleanup.txt", Path: "apps/" + appID + "/cleanup.txt"}).Error)
@@ -209,7 +210,8 @@ func TestDeleteAppCleansCloudResourcesAndApplicationDirectoriesAfterCommit(t *te
 	require.NoDirExists(t, storageDir)
 
 	for name, model := range map[string]any{
-		"cloud_functions":   &models.CloudFunction{},
+		"func_accounts":     &models.FuncAccount{},
+		"func_credentials":  &models.FuncCredential{},
 		"push_sends":        &models.PushSend{},
 		"reach_scene_texts": &models.ReachSceneText{},
 		"cloud_storage":     &models.CloudStorage{},

@@ -141,6 +141,7 @@ var actions = map[termv1.Action]action{
 	termv1.Action_ACTION_INVITE_INFO:     {matches: func(p *termv1.DailyPlain) bool { return p.GetInviteInfo() != nil }, run: (*Dispatcher).inviteInfo, readOnly: true},
 	// One appeal per record: a resend gets the one already filed, so it needs no OpID.
 	termv1.Action_ACTION_APPEAL_SUBMIT: {matches: func(p *termv1.DailyPlain) bool { return p.GetAppealSubmit() != nil }, run: (*Dispatcher).appealSubmit, unkeyed: true},
+	termv1.Action_ACTION_FUNC_TICKET:   {matches: func(p *termv1.DailyPlain) bool { return p.GetFuncTicket() != nil }, run: (*Dispatcher).funcTicket, readOnly: true},
 }
 
 func reject(status termv1.Status) termserver.Outcome {

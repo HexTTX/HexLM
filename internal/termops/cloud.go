@@ -11,8 +11,8 @@ import (
 )
 
 // cloudLine loads the line of the session and refuses with 57 while its cloud switch is off: the
-// owner paused cloud variables, links, the vault and telemetry together, and the client keeps what
-// it cached instead of taking an empty answer for "nothing configured".
+// owner paused cloud variables, links, the vault, telemetry and functions together, and the
+// client keeps what it cached instead of taking an empty answer for "nothing configured".
 func (d *Dispatcher) cloudLine(c *call) (*models.App, *termserver.Outcome) {
 	app, err := services.LoadTerminalApp(d.opts.DB, c.req.Session.AppID)
 	if err != nil {

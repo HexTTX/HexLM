@@ -36,203 +36,9 @@ func setupCloudManagementServiceTestDB(t *testing.T) *gorm.DB {
 	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"-"+uuid.NewString()+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
 	require.NoError(t, db.AutoMigrate(
-		&models.CloudFunction{},
-		&models.CloudFunctionTriggerReconciliationCase{},
 		&models.CloudStorage{},
 	))
 	return db
-}
-
-func TestCloudManagementServiceCloudFunctionListStatsCRUDRunAndStatus(t *testing.T) {
-	db := setupCloudManagementServiceTestDB(t)
-	service := NewCloudManagementService(db)
-	now := time.Date(2026, 5, 15, 10, 0, 0, 0, time.UTC)
-
-	functions := []models.CloudFunction{
-		{ID: "fn-b", UserID: "owner-1", AppID: "app-1", Name: "beta", Status: "active", InvokeCount: 2, AvgDuration: 10},
-		{ID: "fn-a", UserID: "owner-1", AppID: "app-1", Name: "alpha", Status: "inactive"},
-		{ID: "fn-c", UserID: "owner-1", AppID: "app-2", Name: "gamma", Status: "active"},
-		{ID: "fn-other", UserID: "owner-2", AppID: "app-1", Name: "delta", Status: "active"},
-	}
-	require.NoError(t, db.Create(&functions).Error)
-
-	result, err := service.ListCloudFunctions("owner-1", CloudFunctionFilters{AppID: "app-1"}, 1, 10)
-	require.NoError(t, err)
-	require.Equal(t, int64(2), result.Total)
-	require.Equal(t, []string{"alpha", "beta"}, []string{result.Items[0].Name, result.Items[1].Name})
-
-	stats, err := service.GetCloudFunctionStats("owner-1", "app-1")
-	require.NoError(t, err)
-	require.Equal(t, int64(2), stats.Total)
-	require.Equal(t, int64(1), stats.Active)
-	require.Equal(t, int64(1), stats.Inactive)
-
-	created := &models.CloudFunction{ID: "fn-created", UserID: "owner-1", AppID: "app-1", Name: "created", Status: "active", Runtime: "javascript"}
-	require.NoError(t, service.CreateCloudFunction(created))
-	stored, err := service.GetCloudFunctionForUser("fn-created", "owner-1")
-	require.NoError(t, err)
-	updated, err := service.UpdateCloudFunction(stored, map[string]interface{}{"description": "updated"})
-	require.NoError(t, err)
-	require.Equal(t, "updated", updated.Description)
-
-	runTarget, err := service.GetCloudFunctionForUser("fn-b", "owner-1")
-	require.NoError(t, err)
-	require.NoError(t, service.RecordCloudFunctionRun(runTarget, 40, now))
-	runTarget, err = service.GetCloudFunctionForUser("fn-b", "owner-1")
-	require.NoError(t, err)
-	require.Equal(t, 3, runTarget.InvokeCount)
-	require.NotNil(t, runTarget.LastInvokedAt)
-	require.True(t, runTarget.LastInvokedAt.Equal(now))
-	require.InDelta(t, 20, runTarget.AvgDuration, 0.001)
-
-	require.NoError(t, service.UpdateCloudFunctionStatus(runTarget, "inactive"))
-	runTarget, err = service.GetCloudFunctionForUser("fn-b", "owner-1")
-	require.NoError(t, err)
-	require.Equal(t, "inactive", runTarget.Status)
-
-	require.NoError(t, service.DeleteCloudFunction(updated))
-	_, err = service.GetCloudFunctionForUser("fn-created", "owner-1")
-	require.Error(t, err)
-}
-
-func TestCloudManagementServiceRejectsUnimplementedCloudFunctionTriggers(t *testing.T) {
-	db := setupCloudManagementServiceTestDB(t)
-	service := NewCloudManagementService(db)
-
-	unsupported := &models.CloudFunction{
-		ID:          "fn-unsupported-trigger",
-		UserID:      "owner-1",
-		AppID:       "app-1",
-		Name:        "unsupported-trigger",
-		Runtime:     "javascript",
-		TriggerType: "schedule",
-		Status:      models.CloudFunctionStatusActive,
-	}
-	require.Error(t, service.CreateCloudFunction(unsupported))
-
-	manual := &models.CloudFunction{
-		ID:          "fn-manual-trigger",
-		UserID:      "owner-1",
-		AppID:       "app-1",
-		Name:        "manual-trigger",
-		Runtime:     "javascript",
-		TriggerType: "manual",
-		Status:      models.CloudFunctionStatusActive,
-	}
-	require.NoError(t, service.CreateCloudFunction(manual))
-	_, err := service.UpdateCloudFunction(manual, map[string]interface{}{"trigger_config": `{"topic":"user.created"}`})
-	require.Error(t, err)
-	var stored models.CloudFunction
-	require.NoError(t, db.First(&stored, "id = ?", manual.ID).Error)
-	require.Empty(t, stored.TriggerConfig)
-}
-
-func TestCloudManagementServiceListsPendingCloudFunctionTriggerReconciliationCasesByOwnerAndApp(t *testing.T) {
-	db := setupCloudManagementServiceTestDB(t)
-	service := NewCloudManagementService(db)
-
-	now := time.Date(2026, 7, 30, 10, 0, 0, 0, time.UTC)
-	cases := []models.CloudFunctionTriggerReconciliationCase{
-		{CloudFunctionID: "fn-later", AppID: "app-1", UserID: "owner-1", OriginalTriggerType: "event", OriginalTriggerConfig: `{"topic":"user.created"}`, Reason: "unsupported_trigger_type", Status: models.CloudFunctionTriggerReconciliationStatusPending, CreatedAt: now.Add(time.Minute), UpdatedAt: now.Add(time.Minute)},
-		{CloudFunctionID: "fn-first", AppID: "app-1", UserID: "owner-1", OriginalTriggerType: "schedule", OriginalTriggerConfig: `{"cron":"0 * * * *"}`, Reason: "unsupported_trigger_type", Status: models.CloudFunctionTriggerReconciliationStatusPending, CreatedAt: now, UpdatedAt: now},
-		{CloudFunctionID: "fn-resolved", AppID: "app-1", UserID: "owner-1", OriginalTriggerType: "http", OriginalTriggerConfig: `{"path":"/run"}`, Reason: "unsupported_trigger_type", Status: models.CloudFunctionTriggerReconciliationStatusResolved, CreatedAt: now.Add(-time.Minute), UpdatedAt: now.Add(-time.Minute)},
-		{CloudFunctionID: "fn-other-app", AppID: "app-2", UserID: "owner-1", OriginalTriggerType: "event", OriginalTriggerConfig: `{}`, Reason: "unsupported_trigger_type", Status: models.CloudFunctionTriggerReconciliationStatusPending, CreatedAt: now, UpdatedAt: now},
-		{CloudFunctionID: "fn-other-owner", AppID: "app-1", UserID: "owner-2", OriginalTriggerType: "event", OriginalTriggerConfig: `{}`, Reason: "unsupported_trigger_type", Status: models.CloudFunctionTriggerReconciliationStatusPending, CreatedAt: now, UpdatedAt: now},
-	}
-	require.NoError(t, db.Create(&cases).Error)
-
-	listed, err := service.ListCloudFunctionTriggerReconciliationCases("owner-1", "app-1")
-	require.NoError(t, err)
-	require.Len(t, listed, 2)
-	require.Equal(t, []string{"fn-first", "fn-later"}, []string{listed[0].CloudFunctionID, listed[1].CloudFunctionID})
-	require.Equal(t, `{"cron":"0 * * * *"}`, listed[0].OriginalTriggerConfig)
-}
-
-func TestCloudManagementServiceResolvesCloudFunctionTriggerReconciliationWhenReenabled(t *testing.T) {
-	db := setupCloudManagementServiceTestDB(t)
-	service := NewCloudManagementService(db)
-	function := &models.CloudFunction{ID: "fn-reenable", UserID: "owner-1", AppID: "app-1", Name: "reenable", Runtime: "javascript", TriggerType: models.CloudFunctionTriggerManual, Status: models.CloudFunctionStatusInactive}
-	reconciliationCase := &models.CloudFunctionTriggerReconciliationCase{CloudFunctionID: function.ID, AppID: function.AppID, UserID: function.UserID, OriginalTriggerType: "schedule", OriginalTriggerConfig: `{"cron":"0 * * * *"}`, Reason: "unsupported_trigger_type", Status: models.CloudFunctionTriggerReconciliationStatusPending}
-	require.NoError(t, db.Create(function).Error)
-	require.NoError(t, db.Create(reconciliationCase).Error)
-
-	require.NoError(t, service.UpdateCloudFunctionStatus(function, models.CloudFunctionStatusActive))
-	var stored models.CloudFunctionTriggerReconciliationCase
-	require.NoError(t, db.First(&stored, "cloud_function_id = ?", function.ID).Error)
-	require.Equal(t, models.CloudFunctionTriggerReconciliationStatusResolved, stored.Status)
-}
-
-func TestCloudManagementServiceRecordCloudFunctionRunUpdatesWeightedAverage(t *testing.T) {
-	db := setupCloudManagementServiceTestDB(t)
-	service := NewCloudManagementService(db)
-	function := &models.CloudFunction{
-		ID:          "fn-average-duration",
-		UserID:      "owner-1",
-		AppID:       "app-1",
-		Name:        "average-duration",
-		Status:      "active",
-		InvokeCount: 2,
-		AvgDuration: 10,
-	}
-	require.NoError(t, db.Create(function).Error)
-
-	require.NoError(t, service.RecordCloudFunctionRun(function, 40, time.Date(2026, 7, 30, 10, 0, 0, 0, time.UTC)))
-
-	var stored models.CloudFunction
-	require.NoError(t, db.First(&stored, "id = ?", function.ID).Error)
-	require.Equal(t, 3, stored.InvokeCount)
-	require.InDelta(t, 20, stored.AvgDuration, 0.001)
-}
-
-func TestCloudManagementServiceRecordCloudFunctionRunDoesNotLoseStaleSnapshots(t *testing.T) {
-	db := setupCloudManagementServiceTestDB(t)
-	service := NewCloudManagementService(db)
-	function := &models.CloudFunction{
-		ID:          "fn-concurrent-runs",
-		UserID:      "owner-1",
-		AppID:       "app-1",
-		Name:        "concurrent-runs",
-		Status:      "active",
-		InvokeCount: 2,
-		AvgDuration: 10,
-	}
-	require.NoError(t, db.Create(function).Error)
-
-	firstSnapshot, err := service.GetCloudFunctionForUser(function.ID, function.UserID)
-	require.NoError(t, err)
-	secondSnapshot, err := service.GetCloudFunctionForUser(function.ID, function.UserID)
-	require.NoError(t, err)
-	firstRunAt := time.Date(2026, 7, 30, 10, 0, 0, 0, time.UTC)
-	secondRunAt := firstRunAt.Add(time.Second)
-
-	require.NoError(t, service.RecordCloudFunctionRun(firstSnapshot, 40, firstRunAt))
-	require.NoError(t, service.RecordCloudFunctionRun(secondSnapshot, 80, secondRunAt))
-
-	var stored models.CloudFunction
-	require.NoError(t, db.First(&stored, "id = ?", function.ID).Error)
-	require.Equal(t, 4, stored.InvokeCount)
-	require.InDelta(t, 35, stored.AvgDuration, 0.001)
-	require.NotNil(t, stored.LastInvokedAt)
-	require.True(t, stored.LastInvokedAt.Equal(secondRunAt))
-}
-
-func TestCloudManagementServiceRecordCloudFunctionRunRejectsDeletedFunction(t *testing.T) {
-	db := setupCloudManagementServiceTestDB(t)
-	service := NewCloudManagementService(db)
-	function := &models.CloudFunction{
-		ID:      "fn-deleted-before-metrics",
-		UserID:  "owner-1",
-		AppID:   "app-1",
-		Name:    "deleted-before-metrics",
-		Status:  "active",
-		Runtime: "javascript",
-	}
-	require.NoError(t, db.Create(function).Error)
-
-	require.NoError(t, db.Delete(&models.CloudFunction{}, "id = ?", function.ID).Error)
-	err := service.RecordCloudFunctionRun(function, 40, time.Date(2026, 7, 30, 10, 0, 0, 0, time.UTC))
-
-	require.ErrorIs(t, err, gorm.ErrRecordNotFound)
 }
 
 func TestCloudManagementServiceCloudStorageListStatsDeleteUpdatePathCreateAndListByApp(t *testing.T) {
@@ -300,41 +106,26 @@ func TestCloudManagementServiceDeleteMutationsScopeOwnership(t *testing.T) {
 	db := setupCloudManagementServiceTestDB(t)
 	service := NewCloudManagementService(db)
 
-	function := &models.CloudFunction{ID: "fn-owner-boundary", UserID: "owner-1", AppID: "app-1", Name: "owner-boundary", Status: models.CloudFunctionStatusActive}
 	storage := &models.CloudStorage{ID: "storage-owner-boundary", UserID: "owner-1", AppID: "app-1", Name: "owner-boundary", Path: "apps/app-1/owner-boundary.txt"}
-	require.NoError(t, db.Create(function).Error)
 	require.NoError(t, db.Create(storage).Error)
 
-	require.ErrorIs(t, service.DeleteCloudFunction(&models.CloudFunction{ID: function.ID, UserID: "owner-2", AppID: function.AppID}), gorm.ErrRecordNotFound)
 	require.ErrorIs(t, service.DeleteCloudStorageFile(&models.CloudStorage{ID: storage.ID, UserID: "owner-2", AppID: storage.AppID}), gorm.ErrRecordNotFound)
 
 	var count int64
-	require.NoError(t, db.Model(&models.CloudFunction{}).Where("id = ?", function.ID).Count(&count).Error)
-	require.EqualValues(t, 1, count)
 	require.NoError(t, db.Model(&models.CloudStorage{}).Where("id = ?", storage.ID).Count(&count).Error)
 	require.EqualValues(t, 1, count)
 }
 
-func TestCloudManagementServiceUpdateMutationsScopeOwnershipAndStatus(t *testing.T) {
+func TestCloudManagementServiceUpdateMutationsScopeOwnership(t *testing.T) {
 	db := setupCloudManagementServiceTestDB(t)
 	service := NewCloudManagementService(db)
 
-	function := &models.CloudFunction{ID: "fn-update-owner-boundary", UserID: "owner-1", AppID: "app-1", Name: "original", Runtime: "javascript", Status: models.CloudFunctionStatusActive}
 	storage := &models.CloudStorage{ID: "storage-update-owner-boundary", UserID: "owner-1", AppID: "app-1", Name: "original.txt", Path: "apps/app-1/update-owner-boundary.txt"}
-	require.NoError(t, db.Create(function).Error)
 	require.NoError(t, db.Create(storage).Error)
 
-	_, err := service.UpdateCloudFunction(&models.CloudFunction{ID: function.ID, UserID: "owner-2", AppID: function.AppID, TriggerType: models.CloudFunctionTriggerManual, Status: function.Status}, map[string]interface{}{"name": "forged"})
+	_, err := service.UpdateCloudStorageFile(&models.CloudStorage{ID: storage.ID, UserID: "owner-2", AppID: storage.AppID}, map[string]interface{}{"name": "forged.txt"})
 	require.ErrorIs(t, err, gorm.ErrRecordNotFound)
-	_, err = service.UpdateCloudStorageFile(&models.CloudStorage{ID: storage.ID, UserID: "owner-2", AppID: storage.AppID}, map[string]interface{}{"name": "forged.txt"})
-	require.ErrorIs(t, err, gorm.ErrRecordNotFound)
-	require.ErrorIs(t, service.UpdateCloudFunctionStatus(&models.CloudFunction{ID: function.ID, UserID: "owner-2", AppID: function.AppID, TriggerType: models.CloudFunctionTriggerManual}, models.CloudFunctionStatusInactive), gorm.ErrRecordNotFound)
-	require.ErrorIs(t, service.UpdateCloudFunctionStatus(function, "unknown"), ErrCloudFunctionStatusUnsupported)
 
-	var storedFunction models.CloudFunction
-	require.NoError(t, db.First(&storedFunction, "id = ?", function.ID).Error)
-	require.Equal(t, "original", storedFunction.Name)
-	require.Equal(t, models.CloudFunctionStatusActive, storedFunction.Status)
 	var storedStorage models.CloudStorage
 	require.NoError(t, db.First(&storedStorage, "id = ?", storage.ID).Error)
 	require.Equal(t, "original.txt", storedStorage.Name)

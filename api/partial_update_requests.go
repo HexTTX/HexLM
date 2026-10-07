@@ -45,18 +45,3 @@ func pointerFieldUpdates(request interface{}) map[string]interface{} {
 	}
 	return updates
 }
-
-type cloudFunctionUpdateRequest struct {
-	Name          *string `json:"name"`
-	Description   *string `json:"description"`
-	Code          *string `json:"code"`
-	Runtime       *string `json:"runtime"`
-	Timeout       *int    `json:"timeout"`
-	TriggerType   *string `json:"trigger_type"`
-	TriggerConfig *string `json:"trigger_config"`
-	Status        *string `json:"status"`
-}
-
-func (request cloudFunctionUpdateRequest) updates() map[string]interface{} {
-	return pointerFieldUpdates(request)
-}

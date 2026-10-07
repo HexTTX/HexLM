@@ -31,19 +31,18 @@ const (
 	cloudResourceIDPath = "/:id"
 )
 
-// RegisterAdminRoutes registers cloud function, push, and storage endpoints
+// RegisterAdminRoutes registers the cloud function, variable, link, telemetry, push and storage endpoints
 // under an authenticated admin route group.
 func RegisterAdminRoutes(adminAPI *gin.RouterGroup) {
 	cloudFunctions := adminAPI.Group("/cloud/functions")
 	{
 		cloudFunctions.GET("", api.GetCloudFunctions)
-		cloudFunctions.GET(cloudStatsPath, api.GetCloudFunctionStats)
-		cloudFunctions.GET("/reconciliation-cases", api.GetCloudFunctionTriggerReconciliationCases)
-		cloudFunctions.POST("", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.CreateCloudFunction)
+		cloudFunctions.PUT("/account", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.SaveCloudFunctionAccount)
+		cloudFunctions.POST("/account/rotate", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.RotateCloudFunctionSecret)
+		cloudFunctions.POST("/account/test", middleware.GlobalRateLimitMiddleware(5*time.Second, 10), api.TestCloudFunctionAccount)
+		cloudFunctions.POST("", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.CreateCloudFunction)
 		cloudFunctions.PUT(cloudResourceIDPath, middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.UpdateCloudFunction)
-		cloudFunctions.PUT("/:id/status", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.UpdateCloudFunctionStatus)
-		cloudFunctions.POST("/:id/run", middleware.GlobalRateLimitMiddleware(5*time.Second, 10), api.RunCloudFunction)
-		cloudFunctions.DELETE(cloudResourceIDPath, middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.DeleteCloudFunction)
+		cloudFunctions.DELETE(cloudResourceIDPath, middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.DeleteCloudFunction)
 	}
 
 	// Line cloud variables; user keys are the identities' own and have no console route.

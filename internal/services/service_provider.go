@@ -106,6 +106,11 @@ func (p Provider) Appeals() *AppealService {
 	return NewAppealService(p.DB())
 }
 
+// Functions returns the cloud function service.
+func (p Provider) Functions() *FuncService {
+	return NewFuncService(p.DB())
+}
+
 // WebhookEvents returns the outbound event service.
 func (p Provider) WebhookEvents() *WebhookEventService {
 	return NewWebhookEventService(p.DB())

@@ -2,10 +2,6 @@
   "version": 1,
   "groups": [
     {
-      "id": "admin-cloud-functions",
-      "path": "groups/08-admin-cloud-functions.json"
-    },
-    {
       "id": "admin-cloud-pushes",
       "path": "groups/09-admin-cloud-pushes.json"
     },

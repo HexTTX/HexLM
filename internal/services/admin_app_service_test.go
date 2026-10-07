@@ -43,8 +43,8 @@ func setupAdminAppServiceTestDB(t *testing.T) *gorm.DB {
 		&models.Session{},
 		&models.Purchase{},
 		&models.Version{},
-		&models.CloudFunction{},
-		&models.CloudFunctionTriggerReconciliationCase{},
+		&models.FuncAccount{},
+		&models.FuncCredential{},
 		&models.PushMessage{},
 		&models.PushSend{},
 		&models.ReachSceneText{},
@@ -382,7 +382,7 @@ func TestAdminAppServiceDeleteAppCascadeRemovesCloudResourcesAndCreatesCleanupTa
 	service := NewAdminAppService(db)
 	app := &models.App{AppID: "app-delete-cloud-resources", UserID: "admin-delete-cloud", Name: "Delete Cloud Resources", Status: "active"}
 	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(app).Error)
-	require.NoError(t, db.Create(&models.CloudFunction{ID: "function-delete-cloud", AppID: app.AppID, UserID: app.UserID, Name: "cleanup", Status: models.CloudFunctionStatusActive}).Error)
+	require.NoError(t, db.Create(&models.FuncCredential{ID: "function-delete-cloud", AppID: app.AppID, FunctionID: "cleanup", Region: "cn-hangzhou", FunctionName: "cleanup", CreatedAt: time.Now(), UpdatedAt: time.Now()}).Error)
 	require.NoError(t, db.Create(&models.PushSend{SendID: "send-delete-cloud", AppID: app.AppID, SenderAccountID: app.UserID, Priority: models.PushPriorityMandatory, Content: "cleanup"}).Error)
 	require.NoError(t, db.Create(&models.CloudStorage{ID: "storage-delete-cloud", AppID: app.AppID, UserID: app.UserID, Name: "cleanup.txt", Path: "apps/" + app.AppID + "/cleanup.txt"}).Error)
 	require.NoError(t, db.Create(&models.StoreLink{StoreID: "stDeleteCloud00001", AppID: app.AppID, Status: models.StoreLinkActive, CreatedAt: time.Now()}).Error)
@@ -391,8 +391,7 @@ func TestAdminAppServiceDeleteAppCascadeRemovesCloudResourcesAndCreatesCleanupTa
 	require.NoError(t, service.DeleteAppCascade(app))
 
 	for name, model := range map[string]any{
-		"cloud_functions": &models.CloudFunction{},
-		"cloud_function_trigger_reconciliation_cases": &models.CloudFunctionTriggerReconciliationCase{},
+		"func_credentials":  &models.FuncCredential{},
 		"push_sends":        &models.PushSend{},
 		"cloud_storage":     &models.CloudStorage{},
 		"store_links":       &models.StoreLink{},
@@ -415,11 +414,11 @@ func TestAdminAppServiceDeleteAppCascadeRemovesCloudResourcesAndCreatesCleanupTa
 func TestAdminAppServiceDeleteAppCascadeRollsBackWhenCleanupTasksCannotPersist(t *testing.T) {
 	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&models.App{}, &models.CloudFunction{}))
+	require.NoError(t, db.AutoMigrate(&models.App{}, &models.FuncCredential{}))
 	service := NewAdminAppService(db)
 	app := &models.App{AppID: "app-delete-rollback", UserID: "admin-delete-rollback", Name: "Delete Rollback", Status: "active"}
 	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(app).Error)
-	require.NoError(t, db.Create(&models.CloudFunction{ID: "function-delete-rollback", AppID: app.AppID, UserID: app.UserID, Name: "cleanup", Status: models.CloudFunctionStatusActive}).Error)
+	require.NoError(t, db.Create(&models.FuncCredential{ID: "function-delete-rollback", AppID: app.AppID, FunctionID: "cleanup", Region: "cn-hangzhou", FunctionName: "cleanup", CreatedAt: time.Now(), UpdatedAt: time.Now()}).Error)
 
 	require.Error(t, service.DeleteAppCascade(app))
 
@@ -427,7 +426,7 @@ func TestAdminAppServiceDeleteAppCascadeRollsBackWhenCleanupTasksCannotPersist(t
 	require.NoError(t, db.Model(&models.App{}).Where("app_id = ?", app.AppID).Count(&appCount).Error)
 	require.EqualValues(t, 1, appCount)
 	var functionCount int64
-	require.NoError(t, db.Model(&models.CloudFunction{}).Where("app_id = ?", app.AppID).Count(&functionCount).Error)
+	require.NoError(t, db.Model(&models.FuncCredential{}).Where("app_id = ?", app.AppID).Count(&functionCount).Error)
 	require.EqualValues(t, 1, functionCount)
 }
 
@@ -448,7 +447,7 @@ func TestAdminAppServiceDeleteAppCascadeRemovesLinkedRecords(t *testing.T) {
 	require.NoError(t, db.Create(&models.EditionBase{AppID: app.AppID, FeatCodes: "export"}).Error)
 	require.NoError(t, db.Create(&models.Edition{EditionID: "force-edition", AppID: app.AppID, Rank: 1, Code: "pro", Name: "Pro", Kind: models.EditionKindSale}).Error)
 	require.NoError(t, db.Create(&models.OperationLog{LogID: "force-operation-log", AppID: app.AppID, UserID: app.UserID, Module: "app", Action: "delete", Success: true}).Error)
-	require.NoError(t, db.Create(&models.CloudFunction{ID: "force-function", AppID: app.AppID, UserID: app.UserID, Name: "cleanup", Status: models.CloudFunctionStatusActive}).Error)
+	require.NoError(t, db.Create(&models.FuncCredential{ID: "force-function", AppID: app.AppID, FunctionID: "cleanup", Region: "cn-hangzhou", FunctionName: "cleanup", CreatedAt: time.Now(), UpdatedAt: time.Now()}).Error)
 	require.NoError(t, db.Create(&models.PushSend{SendID: "force-send", AppID: app.AppID, SenderAccountID: app.UserID, Priority: models.PushPriorityMandatory, Content: "cleanup"}).Error)
 	require.NoError(t, db.Create(&models.CloudStorage{ID: "force-storage", AppID: app.AppID, UserID: app.UserID, Name: "cleanup.txt", Path: "apps/" + app.AppID + "/cleanup.txt"}).Error)
 	require.NoError(t, db.Create(&models.StoreLink{StoreID: "stForceDelete00001", AppID: app.AppID, Status: models.StoreLinkActive, CreatedAt: time.Now()}).Error)
@@ -488,7 +487,7 @@ func TestAdminAppServiceDeleteAppCascadeRemovesLinkedRecords(t *testing.T) {
 		"redeem_codes":             &models.RedeemCode{},
 		"coin_spends":              &models.CoinSpend{},
 		"purchases":                &models.Purchase{},
-		"cloud_functions":          &models.CloudFunction{},
+		"func_credentials":         &models.FuncCredential{},
 		"push_sends":               &models.PushSend{},
 		"cloud_storage":            &models.CloudStorage{},
 		"store_links":              &models.StoreLink{},

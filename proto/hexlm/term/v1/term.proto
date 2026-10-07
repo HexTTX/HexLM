@@ -331,6 +331,9 @@ enum Action {
   // ACTION_APPEAL_SUBMIT files an appeal against an over-quota enforcement, or reads the one already
   // filed; it carries no op_id, since sending it again changes nothing.
   ACTION_APPEAL_SUBMIT = 23;
+  // ACTION_FUNC_TICKET hands out a temporary vendor credential that can invoke one of the line's
+  // cloud functions; it only reads, so it carries no op_id.
+  ACTION_FUNC_TICKET = 24;
 }
 
 // DailyPlain is the plaintext sealed into DailyReq.cipher.
@@ -369,6 +372,7 @@ message DailyPlain {
     OrderStateReq order_state = 36;
     InviteInfoReq invite_info = 37;
     AppealSubmitReq appeal_submit = 38;
+    FuncTicketReq func_ticket = 39;
   }
 }
 
@@ -504,6 +508,11 @@ message AppealSubmitReq {
   string reason = 2;
 }
 
+// FuncTicketReq names a cloud function by the identifier the owner gave it.
+message FuncTicketReq {
+  string function_id = 1;
+}
+
 // DailyResult is the plaintext sealed into DailyResp.cipher.
 message DailyResult {
   // pending_msg carries the one message due to be shown: mandatory before promotional, older
@@ -529,6 +538,7 @@ message DailyResult {
     OrderStateResp order_state = 36;
     InviteInfoResp invite_info = 37;
     AppealSubmitResp appeal_submit = 38;
+    FuncTicketResp func_ticket = 39;
   }
 }
 
@@ -615,6 +625,20 @@ message AppealSubmitResp {
   uint64 accepted_at = 3;
   uint64 replied_at = 4;
   string verdict = 5;
+}
+
+// FuncTicketResp is what the client invokes the function with, at the vendor directly: the vendor,
+// the account's endpoint in the function's region, the region and the function's name there, the
+// temporary credential (for Aliyun AccessKeyId, AccessKeySecret and SecurityToken), passed on as
+// the vendor gave it, and when it expires, Unix milliseconds. Everyone asking for the function
+// before then gets the same one.
+message FuncTicketResp {
+  string provider = 1;
+  string endpoint = 2;
+  string region = 3;
+  string function_name = 4;
+  map<string, string> credential = 5;
+  uint64 expires_at = 6;
 }
 
 // ReleaseOffer is the newest build the terminal can install over its own: the newest active one of

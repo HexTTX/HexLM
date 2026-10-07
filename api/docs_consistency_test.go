@@ -2273,8 +2273,6 @@ func isHTTPRouteMethod(method string) bool {
 
 func normalizeClientRoute(receiverName, path string) (string, bool, bool) {
 	switch receiverName {
-	case "cloudFunctions":
-		return "/api/v1/cloud/functions" + path, true, true
 	case "cloudPushes":
 		return "/api/v1/cloud/pushes" + path, true, true
 	case "sceneTexts":

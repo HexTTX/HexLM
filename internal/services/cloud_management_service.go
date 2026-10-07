@@ -18,9 +18,7 @@ package services
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"strings"
 	"time"
 
 	"hexlm/database/models"
@@ -29,25 +27,6 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
-
-// CloudStatusStats active / inactive 状态统计。
-type CloudStatusStats struct {
-	Total    int64
-	Active   int64
-	Inactive int64
-}
-
-// CloudFunctionFilters 云函数筛选条件。
-type CloudFunctionFilters struct {
-	AppID  string
-	Status string
-}
-
-// CloudFunctionListResult 云函数列表结果。
-type CloudFunctionListResult struct {
-	Total int64
-	Items []models.CloudFunction
-}
 
 // CloudStorageFilters 云存储筛选条件。
 type CloudStorageFilters struct {
@@ -79,18 +58,6 @@ const cloudIDPredicate = "id = ?"
 const cloudAppIDPredicate = serviceAppIDScope
 const cloudIDSortOrder = "id ASC"
 
-var (
-	ErrCloudFunctionTriggerUnsupported = errors.New("cloud function trigger unsupported")
-	ErrCloudFunctionStatusUnsupported  = errors.New("cloud function status unsupported")
-)
-
-func validateCloudFunctionTrigger(triggerType, triggerConfig string) error {
-	if triggerType != models.CloudFunctionTriggerManual || strings.TrimSpace(triggerConfig) != "" {
-		return ErrCloudFunctionTriggerUnsupported
-	}
-	return nil
-}
-
 // NewCloudManagementService 创建云管理服务实例。允许注入 DB，便于测试；无参时使用默认 DB。
 func NewCloudManagementService(db ...*gorm.DB) *CloudManagementService {
 	selectedDB := selectServiceDB(db...)
@@ -103,165 +70,6 @@ func (s *CloudManagementService) WithContext(ctx context.Context) *CloudManageme
 		return s
 	}
 	return &CloudManagementService{db: s.db.WithContext(ctx)}
-}
-
-// ListCloudFunctions 查询云函数列表。
-func (s *CloudManagementService) ListCloudFunctions(userID string, filters CloudFunctionFilters, page, pageSize int) (*CloudFunctionListResult, error) {
-	page, pageSize = normalizeCloudPage(page, pageSize)
-	query := s.applyCloudFunctionFilters(newCloudUserQuery(s.db, &models.CloudFunction{}, userID), filters)
-	total, items, err := listCloudRecords[models.CloudFunction](query, page, pageSize, "name ASC")
-	if err != nil {
-		return nil, err
-	}
-	return &CloudFunctionListResult{Total: total, Items: items}, nil
-}
-
-// ListCloudFunctionTriggerReconciliationCases returns pending legacy trigger snapshots for an owned app.
-func (s *CloudManagementService) ListCloudFunctionTriggerReconciliationCases(userID, appID string) ([]models.CloudFunctionTriggerReconciliationCase, error) {
-	if !s.db.Migrator().HasTable(&models.CloudFunctionTriggerReconciliationCase{}) {
-		return []models.CloudFunctionTriggerReconciliationCase{}, nil
-	}
-
-	query := s.db.Where("user_id = ? AND status = ?", userID, models.CloudFunctionTriggerReconciliationStatusPending)
-	if appID != "" {
-		query = query.Where(cloudAppIDPredicate, appID)
-	}
-
-	var cases []models.CloudFunctionTriggerReconciliationCase
-	if err := query.Order("created_at ASC, cloud_function_id ASC").Find(&cases).Error; err != nil {
-		return nil, err
-	}
-	return cases, nil
-}
-
-// GetCloudFunctionStats 获取云函数统计。
-func (s *CloudManagementService) GetCloudFunctionStats(userID, appID string) (*CloudStatusStats, error) {
-	return s.countCloudStatusStats(s.db.Model(&models.CloudFunction{}), userID, appID)
-}
-
-// GetCloudFunctionForUser 读取管理员名下云函数。
-func (s *CloudManagementService) GetCloudFunctionForUser(id, userID string) (*models.CloudFunction, error) {
-	var item models.CloudFunction
-	if err := s.db.Where(serviceIDUserScope, id, userID).First(&item).Error; err != nil {
-		return nil, err
-	}
-	return &item, nil
-}
-
-// CreateCloudFunction 创建云函数。
-func (s *CloudManagementService) CreateCloudFunction(item *models.CloudFunction) error {
-	if item.TriggerType == "" {
-		item.TriggerType = models.CloudFunctionTriggerManual
-	}
-	if err := validateCloudFunctionTrigger(item.TriggerType, item.TriggerConfig); err != nil {
-		return err
-	}
-	return s.db.Create(item).Error
-}
-
-// UpdateCloudFunction 更新云函数并重新读取。
-func (s *CloudManagementService) UpdateCloudFunction(item *models.CloudFunction, updates map[string]interface{}) (*models.CloudFunction, error) {
-	updates, err := allowUpdateFields(updates, "name", "description", "code", "runtime", "timeout", "trigger_type", "trigger_config", "status")
-	if err != nil {
-		return nil, err
-	}
-	triggerType, triggerConfig := item.TriggerType, item.TriggerConfig
-	triggerChanged, configChanged := false, false
-	if value, ok := updates["trigger_type"]; ok {
-		var isString bool
-		triggerType, isString = value.(string)
-		if !isString {
-			return nil, ErrCloudFunctionTriggerUnsupported
-		}
-		triggerChanged = true
-	}
-	if value, ok := updates["trigger_config"]; ok {
-		var isString bool
-		triggerConfig, isString = value.(string)
-		if !isString {
-			return nil, ErrCloudFunctionTriggerUnsupported
-		}
-		configChanged = true
-	}
-	if triggerChanged || configChanged {
-		if err := validateCloudFunctionTrigger(triggerType, triggerConfig); err != nil {
-			return nil, err
-		}
-	}
-	result := s.db.Model(&models.CloudFunction{}).
-		Where(cloudItemOwnershipPredicate, item.ID, item.AppID, item.UserID).
-		Updates(updates)
-	if result.Error != nil {
-		return nil, result.Error
-	}
-	if result.RowsAffected != 1 {
-		return nil, gorm.ErrRecordNotFound
-	}
-	if err := s.db.First(item, cloudItemOwnershipPredicate, item.ID, item.AppID, item.UserID).Error; err != nil {
-		return nil, err
-	}
-	return item, nil
-}
-
-// DeleteCloudFunction 删除云函数。
-func (s *CloudManagementService) DeleteCloudFunction(item *models.CloudFunction) error {
-	result := s.db.Where(cloudItemOwnershipPredicate, item.ID, item.AppID, item.UserID).Delete(&models.CloudFunction{})
-	if result.Error != nil {
-		return result.Error
-	}
-	if result.RowsAffected != 1 {
-		return gorm.ErrRecordNotFound
-	}
-	return nil
-}
-
-// RecordCloudFunctionRun 更新云函数运行统计。
-func (s *CloudManagementService) RecordCloudFunctionRun(item *models.CloudFunction, durationMs float64, now time.Time) error {
-	result := s.db.Model(&models.CloudFunction{}).Where(cloudIDPredicate, item.ID).Updates(map[string]interface{}{
-		"invoke_count": gorm.Expr("invoke_count + ?", 1),
-		"avg_duration": gorm.Expr("(avg_duration * invoke_count + ?) / (invoke_count + 1)", durationMs),
-		"last_invoked_at": gorm.Expr(
-			"CASE WHEN last_invoked_at IS NULL OR last_invoked_at < ? THEN ? ELSE last_invoked_at END",
-			now,
-			now,
-		),
-	})
-	if result.Error != nil {
-		return result.Error
-	}
-	if result.RowsAffected != 1 {
-		return gorm.ErrRecordNotFound
-	}
-	return nil
-}
-
-// UpdateCloudFunctionStatus 更新云函数状态。
-func (s *CloudManagementService) UpdateCloudFunctionStatus(item *models.CloudFunction, status string) error {
-	if status != models.CloudFunctionStatusActive && status != models.CloudFunctionStatusInactive {
-		return fmt.Errorf("%w: %s", ErrCloudFunctionStatusUnsupported, status)
-	}
-	if status == models.CloudFunctionStatusActive {
-		if err := validateCloudFunctionTrigger(item.TriggerType, item.TriggerConfig); err != nil {
-			return err
-		}
-	}
-	return s.db.Transaction(func(tx *gorm.DB) error {
-		result := tx.Model(&models.CloudFunction{}).
-			Where(cloudItemOwnershipPredicate, item.ID, item.AppID, item.UserID).
-			Update("status", status)
-		if result.Error != nil {
-			return result.Error
-		}
-		if result.RowsAffected != 1 {
-			return gorm.ErrRecordNotFound
-		}
-		if status != models.CloudFunctionStatusActive || !tx.Migrator().HasTable(&models.CloudFunctionTriggerReconciliationCase{}) {
-			return nil
-		}
-		return tx.Model(&models.CloudFunctionTriggerReconciliationCase{}).
-			Where("cloud_function_id = ? AND app_id = ? AND user_id = ? AND status = ?", item.ID, item.AppID, item.UserID, models.CloudFunctionTriggerReconciliationStatusPending).
-			Update("status", models.CloudFunctionTriggerReconciliationStatusResolved).Error
-	})
 }
 
 // ListCloudStorageFiles 查询云存储文件列表。
@@ -551,33 +359,6 @@ func listCloudRecords[T any](query *gorm.DB, page, pageSize int, order string) (
 		return 0, nil, err
 	}
 	return total, items, nil
-}
-
-func (s *CloudManagementService) countCloudStatusStats(query *gorm.DB, userID, appID string) (*CloudStatusStats, error) {
-	query = query.Where(serviceUserIDScope, userID)
-	if appID != "" {
-		query = query.Where(cloudAppIDPredicate, appID)
-	}
-
-	stats := &CloudStatusStats{}
-	if err := query.Select(`
-		COUNT(*) AS total,
-		COALESCE(SUM(CASE WHEN status = ? THEN 1 ELSE 0 END), 0) AS active,
-		COALESCE(SUM(CASE WHEN status = ? THEN 1 ELSE 0 END), 0) AS inactive`,
-		models.CloudFunctionStatusActive, models.CloudFunctionStatusInactive).Scan(stats).Error; err != nil {
-		return nil, err
-	}
-	return stats, nil
-}
-
-func (s *CloudManagementService) applyCloudFunctionFilters(query *gorm.DB, filters CloudFunctionFilters) *gorm.DB {
-	if filters.AppID != "" {
-		query = query.Where(cloudAppIDPredicate, filters.AppID)
-	}
-	if filters.Status != "" && filters.Status != "all" {
-		query = query.Where(serviceStatusScope, filters.Status)
-	}
-	return query
 }
 
 func (s *CloudManagementService) applyCloudStorageFilters(query *gorm.DB, filters CloudStorageFilters) *gorm.DB {

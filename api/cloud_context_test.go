@@ -39,13 +39,14 @@ import (
 
 func TestReviewAPI024CloudListHonorsCanceledRequest(t *testing.T) {
 	db := setupAPI024CloudContextTest(t)
+	require.NoError(t, db.Create(&models.App{AppID: "app", UserID: "owner", Name: "app"}).Error)
 
 	callbackName := "review:api024-cloud-function-query"
 	entered := make(chan struct{}, 1)
 	release := make(chan struct{})
 	var enteredOnce sync.Once
 	require.NoError(t, db.Callback().Query().Before("gorm:query").Register(callbackName, func(tx *gorm.DB) {
-		if tx.Statement.Schema == nil || tx.Statement.Schema.Table != "cloud_functions" {
+		if tx.Statement.Schema == nil || tx.Statement.Schema.Table != "func_accounts" {
 			return
 		}
 		enteredOnce.Do(func() { entered <- struct{}{} })
@@ -67,7 +68,7 @@ func TestReviewAPI024CloudListHonorsCanceledRequest(t *testing.T) {
 	go func() {
 		response := httptest.NewRecorder()
 		ginContext, _ := gin.CreateTestContext(response)
-		ginContext.Request = httptest.NewRequest(http.MethodGet, "/cloud/functions", nil).WithContext(ctx)
+		ginContext.Request = httptest.NewRequest(http.MethodGet, "/cloud/functions?app_id=app", nil).WithContext(ctx)
 		ginContext.Set("user_id", "owner")
 		GetCloudFunctions(ginContext)
 		close(done)
@@ -144,12 +145,13 @@ func TestReviewAPI030CloudStorageListHonorsCanceledRequest(t *testing.T) {
 func TestReviewAPI024CloudFunctionWriteHonorsCanceledRequest(t *testing.T) {
 	db := setupAPI024CloudContextTest(t)
 	require.NoError(t, db.Create(&models.App{AppID: "app", UserID: "owner", Name: "app"}).Error)
+	require.NoError(t, db.Create(&models.FuncAccount{AppID: "app", Provider: models.FuncProviderAliyun, KeyID: "LTAI5tContext", VendorKey: "sealed", RoleArn: "acs:ram::1234567890:role/hexlm", UpdatedAt: time.Now()}).Error)
 
 	callbackName := "review:api024-cloud-function-create"
 	entered := make(chan struct{}, 1)
 	release := make(chan struct{})
 	require.NoError(t, db.Callback().Create().Before("gorm:create").Register(callbackName, func(tx *gorm.DB) {
-		if _, ok := tx.Statement.Dest.(*models.CloudFunction); !ok {
+		if _, ok := tx.Statement.Dest.(*models.FuncCredential); !ok {
 			return
 		}
 		entered <- struct{}{}
@@ -173,7 +175,7 @@ func TestReviewAPI024CloudFunctionWriteHonorsCanceledRequest(t *testing.T) {
 	}()
 	go func() {
 		ginContext, _ := gin.CreateTestContext(response)
-		ginContext.Request = httptest.NewRequest(http.MethodPost, "/cloud/functions", bytes.NewBufferString(`{"app_id":"app","name":"fn"}`)).WithContext(ctx)
+		ginContext.Request = httptest.NewRequest(http.MethodPost, "/cloud/functions", bytes.NewBufferString(`{"app_id":"app","function_id":"fn","region":"cn-hangzhou","function_name":"fn"}`)).WithContext(ctx)
 		ginContext.Set("user_id", "owner")
 		CreateCloudFunction(ginContext)
 		close(done)
@@ -183,7 +185,7 @@ func TestReviewAPI024CloudFunctionWriteHonorsCanceledRequest(t *testing.T) {
 	require.Equal(t, http.StatusInternalServerError, response.Code)
 
 	var functionCount int64
-	require.NoError(t, db.Model(&models.CloudFunction{}).Where("app_id = ? AND name = ?", "app", "fn").Count(&functionCount).Error)
+	require.NoError(t, db.Model(&models.FuncCredential{}).Where("app_id = ? AND function_id = ?", "app", "fn").Count(&functionCount).Error)
 	require.Zero(t, functionCount)
 	assertNoSuccessfulAPI024Audit(t, db, "cloud_function", "create")
 }
@@ -226,8 +228,8 @@ func setupAPI024CloudContextTest(t *testing.T) *gorm.DB {
 	require.NoError(t, err)
 	require.NoError(t, db.AutoMigrate(
 		&models.App{},
-		&models.CloudFunction{},
-		&models.CloudFunctionTriggerReconciliationCase{},
+		&models.FuncAccount{},
+		&models.FuncCredential{},
 		&models.CloudStorage{},
 		&models.OperationLog{},
 	))

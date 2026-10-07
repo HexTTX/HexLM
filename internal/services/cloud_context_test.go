@@ -19,6 +19,7 @@ package services
 import (
 	"context"
 	"testing"
+	"time"
 
 	"hexlm/database/models"
 
@@ -32,7 +33,8 @@ func setupCloudContextTestDB(t *testing.T) *gorm.DB {
 
 	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&models.CloudFunction{}))
+	require.NoError(t, db.AutoMigrate(&models.FuncAccount{}, &models.FuncCredential{}))
+	require.NoError(t, db.Create(&models.FuncAccount{AppID: "app", Provider: models.FuncProviderAliyun, KeyID: "LTAI5tContext", VendorKey: "sealed", RoleArn: "acs:ram::1234567890:role/hexlm", UpdatedAt: time.Now()}).Error)
 	t.Cleanup(func() {
 		if sqlDB, err := db.DB(); err == nil {
 			_ = sqlDB.Close()
@@ -52,23 +54,25 @@ func TestCloudServicesWithContextHonorCancellationWithoutMutatingSource(t *testi
 		without        func() error
 	}{
 		{
-			name:  "cloud management",
+			name:  "cloud functions",
 			setup: func() {},
 			withContext: func(ctx context.Context) func() error {
-				service := NewCloudManagementService(db)
+				service := NewFuncService(db)
 				derived := service.WithContext(ctx)
 				require.NotSame(t, service, derived)
 				return func() error {
-					return derived.CreateCloudFunction(&models.CloudFunction{ID: "derived-function", AppID: "app", UserID: "owner", Name: "derived"})
+					_, err := derived.CreateFunction("app", FuncInput{FunctionID: "derived-function", Region: "cn-hangzhou", FunctionName: "derived"}, time.Now())
+					return err
 				}
 			},
 			verifyCanceled: func() {
 				var count int64
-				require.NoError(t, db.Model(&models.CloudFunction{}).Where("id = ?", "derived-function").Count(&count).Error)
+				require.NoError(t, db.Model(&models.FuncCredential{}).Where("function_id = ?", "derived-function").Count(&count).Error)
 				require.Zero(t, count)
 			},
 			without: func() error {
-				return NewCloudManagementService(db).CreateCloudFunction(&models.CloudFunction{ID: "source-function", AppID: "app", UserID: "owner", Name: "source"})
+				_, err := NewFuncService(db).CreateFunction("app", FuncInput{FunctionID: "source-function", Region: "cn-hangzhou", FunctionName: "source"}, time.Now())
+				return err
 			},
 		},
 	}

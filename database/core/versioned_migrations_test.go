@@ -35,7 +35,7 @@ import (
 	"gorm.io/gorm"
 )
 
-const expectedMigrationCount = 100
+const expectedMigrationCount = 101
 
 func setupVersionedMigrationTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
@@ -1985,11 +1985,11 @@ func TestCloudFunctionTriggerMigrationQuarantinesLegacyConfigurations(t *testing
 	now := time.Date(2026, 7, 30, 10, 0, 0, 0, time.UTC)
 	require.NoError(t, db.Exec(
 		"INSERT INTO cloud_functions (id, app_id, user_id, name, trigger_type, trigger_config, status, invoke_count, avg_duration, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-		"fn-schedule", "app-1", "owner-1", "schedule", "schedule", `{"cron":"0 * * * *"}`, models.CloudFunctionStatusActive, 7, 12.5, now, now,
-		"fn-event", "app-1", "owner-1", "event", "event", `{"topic":"user.created"}`, models.CloudFunctionStatusInactive, 3, 4.5, now, now,
-		"fn-empty", "app-1", "owner-1", "empty", "", "", models.CloudFunctionStatusActive, 2, 1.5, now, now,
-		"fn-manual-config", "app-1", "owner-1", "manual config", "manual", `{"ignored":true}`, models.CloudFunctionStatusActive, 5, 9.5, now, now,
-		"fn-manual", "app-1", "owner-1", "manual", "manual", "", models.CloudFunctionStatusActive, 11, 20.5, now, now,
+		"fn-schedule", "app-1", "owner-1", "schedule", "schedule", `{"cron":"0 * * * *"}`, "active", 7, 12.5, now, now,
+		"fn-event", "app-1", "owner-1", "event", "event", `{"topic":"user.created"}`, "inactive", 3, 4.5, now, now,
+		"fn-empty", "app-1", "owner-1", "empty", "", "", "active", 2, 1.5, now, now,
+		"fn-manual-config", "app-1", "owner-1", "manual config", "manual", `{"ignored":true}`, "active", 5, 9.5, now, now,
+		"fn-manual", "app-1", "owner-1", "manual", "manual", "", "active", 11, 20.5, now, now,
 	).Error)
 
 	migrations, err := LoadVersionedMigrations("sqlite")
@@ -2033,29 +2033,36 @@ func TestCloudFunctionTriggerMigrationQuarantinesLegacyConfigurations(t *testing
 		state := byID[id]
 		require.Equal(t, "manual", state.TriggerType)
 		require.Empty(t, state.TriggerConfig)
-		require.Equal(t, models.CloudFunctionStatusInactive, state.Status)
+		require.Equal(t, "inactive", state.Status)
 	}
-	require.Equal(t, models.CloudFunctionStatusActive, byID["fn-empty"].Status)
-	require.Equal(t, models.CloudFunctionStatusActive, byID["fn-manual"].Status)
+	require.Equal(t, "active", byID["fn-empty"].Status)
+	require.Equal(t, "active", byID["fn-manual"].Status)
 	require.Equal(t, 7, byID["fn-schedule"].InvokeCount)
 	require.InDelta(t, 12.5, byID["fn-schedule"].AvgDuration, 0.001)
 
-	var cases []models.CloudFunctionTriggerReconciliationCase
-	require.NoError(t, db.Order("cloud_function_id ASC").Find(&cases).Error)
+	// The models went with the old sandbox (000101); the migration still reads the table it made.
+	type reconciliationCase struct {
+		CloudFunctionID       string
+		OriginalTriggerType   string
+		OriginalTriggerConfig string
+		Status                string
+	}
+	var cases []reconciliationCase
+	require.NoError(t, db.Table("cloud_function_trigger_reconciliation_cases").Order("cloud_function_id ASC").Find(&cases).Error)
 	require.Len(t, cases, 3)
-	caseByID := make(map[string]models.CloudFunctionTriggerReconciliationCase, len(cases))
+	caseByID := make(map[string]reconciliationCase, len(cases))
 	for _, item := range cases {
 		caseByID[item.CloudFunctionID] = item
 	}
 	require.Equal(t, "schedule", caseByID["fn-schedule"].OriginalTriggerType)
 	require.Equal(t, `{"cron":"0 * * * *"}`, caseByID["fn-schedule"].OriginalTriggerConfig)
-	require.Equal(t, models.CloudFunctionTriggerReconciliationStatusPending, caseByID["fn-schedule"].Status)
+	require.Equal(t, "pending", caseByID["fn-schedule"].Status)
 	require.Equal(t, "manual", byID["fn-manual-config"].TriggerType)
 
 	require.NoError(t, db.Where("version = ?", 22).Delete(&SchemaMigration{}).Error)
 	require.NoError(t, applySQLiteVersionedMigrationForTest(db, migrations[21]))
 	var caseCount int64
-	require.NoError(t, db.Model(&models.CloudFunctionTriggerReconciliationCase{}).Count(&caseCount).Error)
+	require.NoError(t, db.Table("cloud_function_trigger_reconciliation_cases").Count(&caseCount).Error)
 	require.EqualValues(t, 3, caseCount)
 }
 

@@ -123,6 +123,7 @@ const (
 	invitesMigrationVersion                                 int64 = 98
 	appealsMigrationVersion                                 int64 = 99
 	orgProvidersMigrationVersion                            int64 = 100
+	funcCredentialsMigrationVersion                         int64 = 101
 	shopProductMaximumQuantityMigrationVersion              int64 = 32
 )
 
@@ -573,6 +574,7 @@ var migrationStatementSkippers = map[int64]migrationStatementSkipper{
 	invitesMigrationVersion:                                 skipRecentMigrationStatement,
 	appealsMigrationVersion:                                 skipRecentMigrationStatement,
 	orgProvidersMigrationVersion:                            skipRecentMigrationStatement,
+	funcCredentialsMigrationVersion:                         skipRecentMigrationStatement,
 	productLegacyRestrictionRecoveryMigrationVersion:        skipRecentMigrationStatement,
 	cloudConfigReconciliationRecoveryMigrationVersion:       skipRecentMigrationStatement,
 	40: skipRecentMigrationStatement,
@@ -661,6 +663,7 @@ var recentMigrationStatementSkippers = map[int64]normalizedMigrationStatementSki
 	invitesMigrationVersion:                                 skipMigration98Statement,
 	appealsMigrationVersion:                                 skipColumnPresenceStatement,
 	orgProvidersMigrationVersion:                            skipColumnPresenceStatement,
+	funcCredentialsMigrationVersion:                         skipColumnPresenceStatement,
 	productLegacyRestrictionRecoveryMigrationVersion:        skipMigration43Statement,
 	cloudConfigReconciliationRecoveryMigrationVersion:       skipMigration42Statement,
 	40: skipMigration40Statement,
@@ -1327,8 +1330,10 @@ func skipMigration29Statement(db *gorm.DB, normalized string) bool {
 	return false
 }
 
+// skipMigration22Statement names the table rather than a model: the old cloud functions were
+// dropped by 000101, so a new install never has the table and the statement is skipped.
 func skipMigration22Statement(db *gorm.DB, _ string) bool {
-	return !db.Migrator().HasTable(&models.CloudFunction{})
+	return !db.Migrator().HasTable("cloud_functions")
 }
 
 // skipMigration21Statement names the table rather than a model: cloud pushes were dropped by
