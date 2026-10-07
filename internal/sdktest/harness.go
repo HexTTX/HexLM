@@ -400,7 +400,7 @@ func (s *Server) PublishRelease(key ed25519.PrivateKey, r Release) (*models.Vers
 // rate limit). Those handlers reach the database through the process's active one, which stays
 // this server's until Close, as the configured hosting root does.
 func (s *Server) HostData(root string, perUserBytes int64) error {
-	previousRoot, previousDB := config.ConfigData.DataHost.Root, core.DB
+	previousRoot, previousDB := config.ConfigData.DataHost.Root, core.ActiveDB()
 	config.ConfigData.DataHost.Root = root
 	core.SetActiveDB(s.DB)
 	s.undo = append(s.undo, func() {
