@@ -328,6 +328,9 @@ enum Action {
   // ACTION_INVITE_INFO reads the identity's invite code, invites and reward cards; it only reads,
   // so it carries no op_id.
   ACTION_INVITE_INFO = 22;
+  // ACTION_APPEAL_SUBMIT files an appeal against an over-quota enforcement, or reads the one already
+  // filed; it carries no op_id, since sending it again changes nothing.
+  ACTION_APPEAL_SUBMIT = 23;
 }
 
 // DailyPlain is the plaintext sealed into DailyReq.cipher.
@@ -365,6 +368,7 @@ message DailyPlain {
     BuyInAppReq buy_in_app = 35;
     OrderStateReq order_state = 36;
     InviteInfoReq invite_info = 37;
+    AppealSubmitReq appeal_submit = 38;
   }
 }
 
@@ -493,6 +497,13 @@ message OrderStateReq {
 // InviteInfoReq asks for the identity's invites; it has no fields.
 message InviteInfoReq {}
 
+// AppealSubmitReq names the enforcement record an appeal is against, as the enforcement notice
+// carried it, and the identity's own words, at most 500 characters; a resend ignores them.
+message AppealSubmitReq {
+  string record_id = 1;
+  string reason = 2;
+}
+
 // DailyResult is the plaintext sealed into DailyResp.cipher.
 message DailyResult {
   // pending_msg carries the one message due to be shown: mandatory before promotional, older
@@ -517,6 +528,7 @@ message DailyResult {
     BuyInAppResp buy_in_app = 35;
     OrderStateResp order_state = 36;
     InviteInfoResp invite_info = 37;
+    AppealSubmitResp appeal_submit = 38;
   }
 }
 
@@ -592,6 +604,17 @@ message InviteInfoResp {
   uint32 skipped = 5;
   uint32 month_left = 6;
   repeated string card_codes = 7;
+}
+
+// AppealSubmitResp is where an appeal stands: its code, when it was filed, accepted and replied to,
+// Unix milliseconds and zero before that step, and once replied the verdict, "Approved" or
+// "Rejected". It never carries the signals the enforcement was judged on.
+message AppealSubmitResp {
+  string appeal_id = 1;
+  uint64 submitted_at = 2;
+  uint64 accepted_at = 3;
+  uint64 replied_at = 4;
+  string verdict = 5;
 }
 
 // ReleaseOffer is the newest build the terminal can install over its own: the newest active one of

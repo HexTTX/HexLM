@@ -121,6 +121,7 @@ const (
 	userLevelsMigrationVersion                              int64 = 96
 	purchasePerksMigrationVersion                           int64 = 97
 	invitesMigrationVersion                                 int64 = 98
+	appealsMigrationVersion                                 int64 = 99
 	shopProductMaximumQuantityMigrationVersion              int64 = 32
 )
 
@@ -569,6 +570,7 @@ var migrationStatementSkippers = map[int64]migrationStatementSkipper{
 	userLevelsMigrationVersion:                              skipRecentMigrationStatement,
 	purchasePerksMigrationVersion:                           skipRecentMigrationStatement,
 	invitesMigrationVersion:                                 skipRecentMigrationStatement,
+	appealsMigrationVersion:                                 skipRecentMigrationStatement,
 	productLegacyRestrictionRecoveryMigrationVersion:        skipRecentMigrationStatement,
 	cloudConfigReconciliationRecoveryMigrationVersion:       skipRecentMigrationStatement,
 	40: skipRecentMigrationStatement,
@@ -655,6 +657,7 @@ var recentMigrationStatementSkippers = map[int64]normalizedMigrationStatementSki
 	userLevelsMigrationVersion:                              skipColumnPresenceStatement,
 	purchasePerksMigrationVersion:                           skipColumnPresenceStatement,
 	invitesMigrationVersion:                                 skipMigration98Statement,
+	appealsMigrationVersion:                                 skipColumnPresenceStatement,
 	productLegacyRestrictionRecoveryMigrationVersion:        skipMigration43Statement,
 	cloudConfigReconciliationRecoveryMigrationVersion:       skipMigration42Statement,
 	40: skipMigration40Statement,

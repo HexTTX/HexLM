@@ -93,6 +93,16 @@ func registerAdminApplicationRoutes(adminAPI *gin.RouterGroup) {
 		users.DELETE("/:id", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.EraseEndUser)
 	}
 
+	// 申诉处理：受理、裁决、发送结果（FD 11.10）
+	appeals := adminAPI.Group("/license/appeals")
+	{
+		appeals.GET("", api.GetAppeals)
+		appeals.GET("/:code", api.GetAppeal)
+		appeals.POST("/:code/accept", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.AcceptAppeal)
+		appeals.POST("/:code/resolve", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.ResolveAppeal)
+		appeals.POST("/:code/reply", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.ReplyAppeal)
+	}
+
 	// 卡密管理：按批次列卡，发试用卡，吊销
 	cards := adminAPI.Group("/license/cards")
 	{

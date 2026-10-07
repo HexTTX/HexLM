@@ -17,7 +17,7 @@ import (
 func setupInviteTest(t *testing.T) *gorm.DB {
 	t.Helper()
 	db, _ := setupSignUpTest(t, 10, models.SignupPolicy{InviteEnabled: true, InviteMinutes: 120, InviteCoin: 40, InviteMonthlyCap: 2})
-	require.NoError(t, db.AutoMigrate(&models.Purchase{}, &models.RedeemCode{}, &models.InviteReward{}, &models.ReissueCredential{}))
+	require.NoError(t, db.AutoMigrate(&models.Purchase{}, &models.RedeemCode{}, &models.InviteReward{}, &models.Appeal{}, &models.ReissueCredential{}))
 	return db
 }
 

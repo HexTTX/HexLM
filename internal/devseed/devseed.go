@@ -258,7 +258,7 @@ func (s *seeder) configureLines(timeLine, coinLine *line) error {
 	// The time line reminds its users before their time runs out, and its owner sent the whole
 	// line one notice, so the message page has a text and a record to show.
 	push := services.NewPushService(s.db)
-	if _, err := push.SaveSceneText(timeLine.app.AppID, models.PushSceneExpiryAhead, true,
+	if _, err := push.SaveSceneText(timeLine.app.AppID, models.PushSceneExpiryAhead, "", true,
 		"你的时长将在 {到期时间} 到期，还剩 {剩余天数} 天，记得及时续费。", s.now); err != nil {
 		return fmt.Errorf("save scene text: %w", err)
 	}

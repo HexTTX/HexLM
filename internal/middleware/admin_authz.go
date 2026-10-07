@@ -54,6 +54,7 @@ func AdminRoutePermission(method, path string) (string, bool) {
 		{"/api/v1/lines", models.PermissionAppView, models.PermissionAppUpdate},
 		{"/api/v1/dashboard", "dashboard:view", "dashboard:update"},
 		{"/api/v1/license/users", models.PermissionUserView, models.PermissionUserUpdate},
+	{"/api/v1/license/appeals", models.PermissionUserView, models.PermissionUserUpdate},
 		{"/api/v1/license/cards", models.PermissionCardView, models.PermissionCardUpdate},
 		{"/api/v1/license/enterprises", models.PermissionEnterpriseView, models.PermissionEnterpriseUpdate},
 		{"/api/v1/market/prices", "pricing:view", "pricing:update"},

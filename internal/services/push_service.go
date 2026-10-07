@@ -66,6 +66,8 @@ const (
 	PlaceholderFreezeEnds = "{恢复计时时间}"
 	// PlaceholderAction says what an enforcement does, in the enforcement notice.
 	PlaceholderAction = "{处置}"
+	// PlaceholderAppealCode is the appeal's display code, in the appeal result.
+	PlaceholderAppealCode = "{申诉号}"
 )
 
 // SceneTextScenes are the scenes an owner can write a text for, with the placeholders each takes.
@@ -73,10 +75,24 @@ var SceneTextScenes = map[string][]string{
 	models.PushSceneExpiryAhead:   {PlaceholderExpiresAt, PlaceholderDaysLeft},
 	models.PushSceneFreezeEnding:  {PlaceholderFreezeEnds},
 	models.PushSceneEnforceNotice: {PlaceholderExpiresAt, PlaceholderAction},
+	models.PushSceneAppealResult:  {PlaceholderAppealCode},
+}
+
+// sceneVariants are the texts a scene keeps: the appeal result one for each verdict, every other
+// scene a single one.
+var sceneVariants = map[string][]string{
+	models.PushSceneAppealResult: {models.AppealVerdictApproved, models.AppealVerdictRejected},
+}
+
+func variantsOf(scene string) []string {
+	if variants, ok := sceneVariants[scene]; ok {
+		return variants
+	}
+	return []string{""}
 }
 
 // sceneTextOrder is the order scene texts are listed in.
-var sceneTextOrder = []string{models.PushSceneExpiryAhead, models.PushSceneFreezeEnding, models.PushSceneEnforceNotice}
+var sceneTextOrder = []string{models.PushSceneExpiryAhead, models.PushSceneFreezeEnding, models.PushSceneEnforceNotice, models.PushSceneAppealResult}
 
 // DefaultEnforceNoticeText is said when the owner wrote nothing for the enforcement notice.
 const DefaultEnforceNoticeText = "检测到异常使用，账号暂时{处置}，到期后自动恢复。"
@@ -94,6 +110,21 @@ var enforceActionWords = map[string]string{
 // neutral sentence when the owner wrote none.
 var MandatorySceneDefaults = map[string]string{
 	models.PushSceneEnforceNotice: DefaultEnforceNoticeText,
+	models.PushSceneAppealResult:  DefaultAppealApprovedText,
+}
+
+// The appeal result's neutral defaults, one for each verdict.
+const (
+	DefaultAppealApprovedText = "你的申诉已通过，相关限制已解除。"
+	DefaultAppealRejectedText = "你的申诉未通过，原处置保持不变。"
+)
+
+// sceneDefault is what a mandatory scene says when the owner wrote nothing for that variant.
+func sceneDefault(scene, variant string) string {
+	if scene == models.PushSceneAppealResult && variant == models.AppealVerdictRejected {
+		return DefaultAppealRejectedText
+	}
+	return MandatorySceneDefaults[scene]
 }
 
 const (

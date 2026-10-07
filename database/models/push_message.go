@@ -16,6 +16,9 @@ const (
 	// PushSceneEnforceNotice tells an identity it is under an enforcement; mandatory, and it rides
 	// along until the enforcement ends.
 	PushSceneEnforceNotice = "enforce_notice"
+	// PushSceneAppealResult tells an identity how its appeal ended; mandatory, one text for each
+	// verdict, stored as the variant.
+	PushSceneAppealResult = "appeal_result"
 )
 
 // PushMessage is one in-client message waiting under one identity. It rides along on the next

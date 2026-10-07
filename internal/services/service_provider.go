@@ -101,6 +101,11 @@ func (p Provider) Levels() *LevelService {
 	return NewLevelService(p.DB())
 }
 
+// Appeals returns the appeal service.
+func (p Provider) Appeals() *AppealService {
+	return NewAppealService(p.DB())
+}
+
 // WebhookEvents returns the outbound event service.
 func (p Provider) WebhookEvents() *WebhookEventService {
 	return NewWebhookEventService(p.DB())

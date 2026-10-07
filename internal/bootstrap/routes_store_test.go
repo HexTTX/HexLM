@@ -100,7 +100,7 @@ func TestStoreBuyerRoutesAnswerInTheContractShapeAndKeepOrdersPrivate(t *testing
 	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
 	require.NoError(t, db.AutoMigrate(&models.App{}, &models.StoreLink{}, &models.Pricing{}, &models.Coupon{}, &models.PriceSale{}, &models.TierFeatureMap{},
-		&models.MerchantConfig{}, &models.SenderConfig{}, &models.Purchase{}, &models.WebhookConfig{}, &models.WebhookDelivery{}, &models.LevelPolicy{}, &models.LevelCredit{}, &models.LevelTrial{}, &models.LevelLedger{}, &models.ActiveDay{}, &models.InviteReward{}, &models.RedeemCode{}, &models.Agent{}, &models.Edition{}))
+		&models.MerchantConfig{}, &models.SenderConfig{}, &models.Purchase{}, &models.WebhookConfig{}, &models.WebhookDelivery{}, &models.LevelPolicy{}, &models.LevelCredit{}, &models.LevelTrial{}, &models.LevelLedger{}, &models.ActiveDay{}, &models.InviteReward{}, &models.Appeal{}, &models.RedeemCode{}, &models.Agent{}, &models.Edition{}))
 	core.DB = db
 	restore := setEmbeddedFrontendFSForTest(embeddedFrontendFixture())
 	defer restore()
@@ -212,7 +212,7 @@ func TestStoreGuardAsksPastHalfAndRefusesAtTheLimit(t *testing.T) {
 	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
 	require.NoError(t, db.AutoMigrate(&models.App{}, &models.StoreLink{}, &models.Pricing{}, &models.Coupon{}, &models.PriceSale{}, &models.TierFeatureMap{},
-		&models.MerchantConfig{}, &models.SenderConfig{}, &models.Purchase{}, &models.WebhookConfig{}, &models.WebhookDelivery{}, &models.LevelPolicy{}, &models.LevelCredit{}, &models.LevelTrial{}, &models.LevelLedger{}, &models.ActiveDay{}, &models.InviteReward{}, &models.RedeemCode{}, &models.Agent{}, &models.Edition{}))
+		&models.MerchantConfig{}, &models.SenderConfig{}, &models.Purchase{}, &models.WebhookConfig{}, &models.WebhookDelivery{}, &models.LevelPolicy{}, &models.LevelCredit{}, &models.LevelTrial{}, &models.LevelLedger{}, &models.ActiveDay{}, &models.InviteReward{}, &models.Appeal{}, &models.RedeemCode{}, &models.Agent{}, &models.Edition{}))
 	core.DB = db
 	restore := setEmbeddedFrontendFSForTest(embeddedFrontendFixture())
 	defer restore()

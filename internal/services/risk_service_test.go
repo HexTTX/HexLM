@@ -97,7 +97,7 @@ func TestAFirstFailStreakRestrictsFreeSwitchesAndTellsTheIdentity(t *testing.T) 
 
 func TestTheEnforcementNoticeUsesTheOwnersWords(t *testing.T) {
 	db := setupRiskTestDB(t)
-	_, err := NewPushService(db).SaveSceneText("line-1", models.PushSceneEnforceNotice, true, "{到期时间} 之前不能免费换机", identityTestNow)
+	_, err := NewPushService(db).SaveSceneText("line-1", models.PushSceneEnforceNotice, "", true, "{到期时间} 之前不能免费换机", identityTestNow)
 	require.NoError(t, err)
 	id := newOAuthIdentity(t, db, "line-1").EndUser.EndUserID
 	record, err := NewRiskService(db).ApplyFailStreak("line-1", id, identityTestNow)

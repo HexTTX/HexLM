@@ -309,6 +309,8 @@ type sceneTextRequest struct {
 	AppID   string `json:"app_id" binding:"required"`
 	Enabled bool   `json:"enabled"`
 	Content string `json:"content"`
+	// Variant picks one of a scene's texts: the verdict of the appeal result, empty elsewhere.
+	Variant string `json:"variant"`
 }
 
 // SaveSceneText writes a line's text for one scene; a blank body removes it.
@@ -323,7 +325,7 @@ func SaveSceneText(c *gin.Context) {
 		return
 	}
 	scene := c.Param("scene")
-	text, err := serviceProvider().Push().WithContext(c.Request.Context()).SaveSceneText(req.AppID, scene, req.Enabled, req.Content, time.Now())
+	text, err := serviceProvider().Push().WithContext(c.Request.Context()).SaveSceneText(req.AppID, scene, req.Variant, req.Enabled, req.Content, time.Now())
 	var placeholder *services.SceneTextPlaceholderError
 	switch {
 	case errors.As(err, &placeholder):

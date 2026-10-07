@@ -356,23 +356,25 @@ func ValidateSceneText(scene, content string) error {
 	return nil
 }
 
-// SceneTexts returns the line's texts for the scenes owners write, one per scene; a scene the
-// owner never wrote comes back empty, and off unless it must be said.
+// SceneTexts returns the line's texts for the scenes owners write, one per scene and variant; a
+// text the owner never wrote comes back empty, and off unless it must be said.
 func (s *PushService) SceneTexts(appID string) ([]models.ReachSceneText, error) {
 	var rows []models.ReachSceneText
-	if err := s.db.Where("app_id = ? AND variant = ''", appID).Find(&rows).Error; err != nil {
+	if err := s.db.Where("app_id = ?", appID).Find(&rows).Error; err != nil {
 		return nil, err
 	}
-	out := make([]models.ReachSceneText, 0, len(SceneTextScenes))
+	out := make([]models.ReachSceneText, 0, len(SceneTextScenes)+1)
 	for _, scene := range sceneTextOrder {
 		_, mandatory := MandatorySceneDefaults[scene]
-		text := models.ReachSceneText{AppID: appID, Scene: scene, Enabled: mandatory}
-		for _, row := range rows {
-			if row.Scene == scene {
-				text = row
+		for _, variant := range variantsOf(scene) {
+			text := models.ReachSceneText{AppID: appID, Scene: scene, Variant: variant, Enabled: mandatory}
+			for _, row := range rows {
+				if row.Scene == scene && row.Variant == variant {
+					text = row
+				}
 			}
+			out = append(out, text)
 		}
-		out = append(out, text)
 	}
 	return out, nil
 }
@@ -380,9 +382,12 @@ func (s *PushService) SceneTexts(appID string) ([]models.ReachSceneText, error) 
 // SaveSceneText writes a line's text for one scene. A blank body removes the text, which also
 // turns the scene off; a scene cannot be on without a body. A scene that must be said stays on
 // whatever enabled says, and a blank body puts its neutral default back.
-func (s *PushService) SaveSceneText(appID, scene string, enabled bool, content string, now time.Time) (*models.ReachSceneText, error) {
+func (s *PushService) SaveSceneText(appID, scene, variant string, enabled bool, content string, now time.Time) (*models.ReachSceneText, error) {
 	if err := ValidateSceneText(scene, content); err != nil {
 		return nil, err
+	}
+	if !slices.Contains(variantsOf(scene), variant) {
+		return nil, ErrSceneUnknown
 	}
 	blank := strings.TrimSpace(content) == ""
 	_, mandatory := MandatorySceneDefaults[scene]
@@ -394,20 +399,20 @@ func (s *PushService) SaveSceneText(appID, scene string, enabled bool, content s
 	var saved *models.ReachSceneText
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		var existing models.ReachSceneText
-		err := tx.Where("app_id = ? AND scene = ? AND variant = ''", appID, scene).Take(&existing).Error
+		err := tx.Where("app_id = ? AND scene = ? AND variant = ?", appID, scene, variant).Take(&existing).Error
 		found := err == nil
 		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 			return err
 		}
 		if blank {
-			saved = &models.ReachSceneText{AppID: appID, Scene: scene, Enabled: mandatory}
+			saved = &models.ReachSceneText{AppID: appID, Scene: scene, Variant: variant, Enabled: mandatory}
 			if !found {
 				return nil
 			}
 			return tx.Delete(&existing).Error
 		}
 		if !found {
-			existing = models.ReachSceneText{TextID: uuid.NewString(), AppID: appID, Scene: scene}
+			existing = models.ReachSceneText{TextID: uuid.NewString(), AppID: appID, Scene: scene, Variant: variant}
 		}
 		existing.Enabled, existing.Content, existing.UpdatedAt = enabled, content, now
 		saved = &existing

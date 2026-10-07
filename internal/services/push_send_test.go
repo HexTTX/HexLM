@@ -148,7 +148,7 @@ func TestSceneTextsKeepTheirRules(t *testing.T) {
 
 	texts, err := service.SceneTexts("line-1")
 	require.NoError(t, err)
-	require.Len(t, texts, 3)
+	require.Len(t, texts, 5, "the appeal result keeps one text for each verdict")
 	require.Equal(t, models.PushSceneExpiryAhead, texts[0].Scene)
 	require.False(t, texts[0].Enabled)
 	require.Empty(t, texts[0].Content)
@@ -157,40 +157,46 @@ func TestSceneTextsKeepTheirRules(t *testing.T) {
 	require.True(t, texts[2].Enabled)
 	require.Empty(t, texts[2].Content)
 
-	saved, err := service.SaveSceneText("line-1", models.PushSceneExpiryAhead, true, "将在 {到期时间} 到期，还剩 {剩余天数} 天", identityTestNow)
+	saved, err := service.SaveSceneText("line-1", models.PushSceneExpiryAhead, "", true, "将在 {到期时间} 到期，还剩 {剩余天数} 天", identityTestNow)
 	require.NoError(t, err)
 	require.True(t, saved.Enabled)
-	_, err = service.SaveSceneText("line-1", models.PushSceneExpiryAhead, true, "将在 {到期时间} 到期，还剩 {剩余天数} 天。", identityTestNow.Add(time.Minute))
+	_, err = service.SaveSceneText("line-1", models.PushSceneExpiryAhead, "", true, "将在 {到期时间} 到期，还剩 {剩余天数} 天。", identityTestNow.Add(time.Minute))
 	require.NoError(t, err)
 	texts, err = service.SceneTexts("line-1")
 	require.NoError(t, err)
 	require.Equal(t, "将在 {到期时间} 到期，还剩 {剩余天数} 天。", texts[0].Content)
 
 	// The freeze scene does not know the expiry's placeholders.
-	_, err = service.SaveSceneText("line-1", models.PushSceneFreezeEnding, true, "{到期时间} 恢复", identityTestNow)
+	_, err = service.SaveSceneText("line-1", models.PushSceneFreezeEnding, "", true, "{到期时间} 恢复", identityTestNow)
 	var unknown *SceneTextPlaceholderError
 	require.ErrorAs(t, err, &unknown)
 	require.Equal(t, "{到期时间}", unknown.Placeholder)
-	_, err = service.SaveSceneText("line-1", models.PushSceneFreezeEnding, true, "  ", identityTestNow)
+	_, err = service.SaveSceneText("line-1", models.PushSceneFreezeEnding, "", true, "  ", identityTestNow)
 	require.ErrorIs(t, err, ErrSceneTextEmptyOn)
-	_, err = service.SaveSceneText("line-1", "appeal_result", false, "申诉", identityTestNow)
+	_, err = service.SaveSceneText("line-1", models.PushSceneAppealResult, "", false, "申诉", identityTestNow)
+	require.ErrorIs(t, err, ErrSceneUnknown, "the appeal result needs its verdict")
+	_, err = service.SaveSceneText("line-1", "no_such_scene", "", false, "申诉", identityTestNow)
 	require.ErrorIs(t, err, ErrSceneUnknown)
+	approved, err := service.SaveSceneText("line-1", models.PushSceneAppealResult, models.AppealVerdictApproved, false, "申诉 {申诉号} 已通过", identityTestNow)
+	require.NoError(t, err)
+	require.True(t, approved.Enabled, "the appeal result must be said")
+	require.Equal(t, models.AppealVerdictApproved, approved.Variant)
 
 	// The enforcement notice cannot be turned off; a blank body puts the default back.
-	notice, err := service.SaveSceneText("line-1", models.PushSceneEnforceNotice, false, "到 {到期时间} 前不能免费换机", identityTestNow)
+	notice, err := service.SaveSceneText("line-1", models.PushSceneEnforceNotice, "", false, "到 {到期时间} 前不能免费换机", identityTestNow)
 	require.NoError(t, err)
 	require.True(t, notice.Enabled)
-	_, err = service.SaveSceneText("line-1", models.PushSceneEnforceNotice, true, "{剩余天数}", identityTestNow)
+	_, err = service.SaveSceneText("line-1", models.PushSceneEnforceNotice, "", true, "{剩余天数}", identityTestNow)
 	require.ErrorAs(t, err, &unknown)
-	notice, err = service.SaveSceneText("line-1", models.PushSceneEnforceNotice, false, " ", identityTestNow)
+	notice, err = service.SaveSceneText("line-1", models.PushSceneEnforceNotice, "", false, " ", identityTestNow)
 	require.NoError(t, err)
 	require.True(t, notice.Enabled)
 	require.Empty(t, notice.Content)
 
 	// A blank body removes the text, which turns the scene off.
-	_, err = service.SaveSceneText("line-1", models.PushSceneExpiryAhead, false, "", identityTestNow)
+	_, err = service.SaveSceneText("line-1", models.PushSceneExpiryAhead, "", false, "", identityTestNow)
 	require.NoError(t, err)
 	var rows int64
-	require.NoError(t, db.Model(&models.ReachSceneText{}).Count(&rows).Error)
+	require.NoError(t, db.Model(&models.ReachSceneText{}).Where("scene <> ?", models.PushSceneAppealResult).Count(&rows).Error)
 	require.Zero(t, rows)
 }
