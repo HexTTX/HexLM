@@ -51,7 +51,7 @@ func GetSystemAbout(c *gin.Context) {
 		{"icon": "Shield", "title": "安全授权", "desc": "多重加密保护，防破解防盗用"},
 		{"icon": "Zap", "title": "高性能", "desc": "毫秒级响应，支撑百万级并发"},
 		{"icon": "Globe", "title": "全球部署", "desc": "多节点CDN加速，全球低延迟访问"},
-		{"icon": "Users", "title": "多端支持", "desc": "支持Web、桌面、移动端SDK"},
+		{"icon": "Users", "title": "多端支持", "desc": "Go、C++、C#、Python SDK，易语言等可直接调 C 接口"},
 	}
 
 	// 技术栈

@@ -131,7 +131,11 @@ func TestProxyRateLimitTemplatesProtectPublicTrafficWithoutLimitingAdminAPI(t *t
 	// limit_conn takes the bare zone name; "zone=" belongs to limit_conn_zone only and fails nginx -t.
 	require.Contains(t, nginx, "limit_conn hexlm_per_ip 10;")
 	require.NotContains(t, nginx, "limit_conn zone=")
-	require.Contains(t, nginx, "location ~ ^/(auth/|api/install/|api/store/|store/|order/|pay/back/|term$|pay/notify/|public/|ping$|health$|ready$) {")
+	require.Contains(t, nginx, "location ~ ^/(auth/|api/install/|api/store/|store/|order/|pay/back/|pay/notify/|ping$|health$|ready$) {")
+	// Terminal frames are public traffic too, in a location of their own for the body cap.
+	require.Contains(t, nginx, "location = /term {\n        client_max_body_size 16m;\n        limit_req zone=hexlm_public_api burst=40 nodelay;")
+	// The retired /public paths are answered by the application with 404; no proxy rule names them.
+	require.NotContains(t, nginx, "public/|")
 	// Order answers carry card numbers: rate limited like the rest of the store, never compressed.
 	require.Contains(t, nginx, "location ^~ /api/order/ {\n        gzip off;")
 	// Hosted transfers are rate limited like the rest of the public traffic and carry whole files.
@@ -142,7 +146,8 @@ func TestProxyRateLimitTemplatesProtectPublicTrafficWithoutLimitingAdminAPI(t *t
 
 	caddy := readText(t, "caddy/Caddyfile")
 	require.Contains(t, caddy, "zone hexlm_public_api")
-	require.Contains(t, caddy, "path /auth/* /api/install/* /api/store/* /api/order/* /store/* /order/* /pay/back/* /term /api/xfer/* /pay/notify/* /public/* /ping /health /ready")
+	require.Contains(t, caddy, "path /auth/* /api/install/* /api/store/* /api/order/* /store/* /order/* /pay/back/* /term /api/xfer/* /pay/notify/* /ping /health /ready")
+	require.NotContains(t, caddy, "/public/")
 	require.NotContains(t, caddy, "hexlm_register")
 	require.NotContains(t, caddy, "/client")
 	require.Contains(t, caddy, "@compressible not path /api/order/*")
@@ -250,6 +255,32 @@ func TestNginxTransferBodyCapCoversLargestHostedFile(t *testing.T) {
 
 	nginx := readText(t, "nginx/hexlm.conf")
 	require.Contains(t, nginx, fmt.Sprintf("location ^~ /api/xfer/ {\n        client_max_body_size %dm;", largest>>20))
+}
+
+func TestNginxTermBodyCapCoversLargestFrame(t *testing.T) {
+	saved := config.ConfigData
+	t.Cleanup(func() { config.ConfigData = saved })
+	// An out-of-range size_cap_bytes falls back to the default instead of being clamped, so the
+	// largest frame anyone can configure is the largest value the getter returns unchanged.
+	accepted := func(n int) bool {
+		config.ConfigData = &config.Config{TerminalProtocol: config.TerminalProtocolConfig{SizeCapBytes: n}}
+		return config.GetTerminalSizeCap() == n
+	}
+	low, high := config.DefaultTerminalSizeCapBytes, 1<<40
+	require.True(t, accepted(low))
+	require.False(t, accepted(high))
+	for high-low > 1 {
+		if mid := low + (high-low)/2; accepted(mid) {
+			low = mid
+		} else {
+			high = mid
+		}
+	}
+	largest := low
+	require.Zero(t, largest%(1<<20), "the Nginx cap is written in whole megabytes")
+
+	nginx := readText(t, "nginx/hexlm.conf")
+	require.Contains(t, nginx, fmt.Sprintf("location = /term {\n        client_max_body_size %dm;", largest>>20))
 }
 
 func readCompose(t *testing.T, path string) map[string]interface{} {
