@@ -54,20 +54,25 @@ const char* CodeName(ErrorCode code) {
   return "system";
 }
 
-int CodeNumber(ErrorCode code) {
-  switch (code) {
+// 0 for success, the server's status for a refusal, a negative SDK error otherwise.
+int ResultCode(const Error& e) {
+  switch (e.code) {
     case ErrorCode::kOk: return HEXLM_OK;
+    case ErrorCode::kRefused:
+    case ErrorCode::kHumanCheck: {
+      const auto status = static_cast<int32_t>(e.status);
+      // A refusal always carries a status from the frame header, a byte from 1 to 255.
+      return status > 0 ? status : HEXLM_E_BAD_RESPONSE;
+    }
     case ErrorCode::kInvalidArgument: return HEXLM_E_INVALID_ARGUMENT;
     case ErrorCode::kSignInRequired: return HEXLM_E_SIGN_IN_REQUIRED;
     case ErrorCode::kNotSignedIn: return HEXLM_E_NOT_SIGNED_IN;
     case ErrorCode::kClosed: return HEXLM_E_CLOSED;
-    case ErrorCode::kRefused: return HEXLM_E_REFUSED;
     case ErrorCode::kNetwork: return HEXLM_E_NETWORK;
     case ErrorCode::kNotFrame: return HEXLM_E_NOT_FRAME;
     case ErrorCode::kBadResponse: return HEXLM_E_BAD_RESPONSE;
     case ErrorCode::kCancelled: return HEXLM_E_CANCELLED;
     case ErrorCode::kSystem: return HEXLM_E_SYSTEM;
-    case ErrorCode::kHumanCheck: return HEXLM_E_HUMAN_CHECK;
     case ErrorCode::kTransferRefused: return HEXLM_E_TRANSFER_REFUSED;
     case ErrorCode::kReleaseRejected: return HEXLM_E_RELEASE_REJECTED;
     case ErrorCode::kEventInvalid: return HEXLM_E_EVENT_INVALID;
@@ -110,7 +115,7 @@ char* Copy(const std::string& text) {
 // Hands a result or an error back and returns the call's code.
 int Finish(const Error& err, const Value& result, char** response) {
   if (response) *response = Copy(err.ok() ? result.Dump() : ErrorJson(err).Dump());
-  return CodeNumber(err.code);
+  return ResultCode(err);
 }
 
 Error Invalid(std::string detail) { return Error::Of(ErrorCode::kInvalidArgument, std::move(detail)); }

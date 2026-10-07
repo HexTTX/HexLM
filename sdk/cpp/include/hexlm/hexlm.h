@@ -12,11 +12,14 @@
 /// read during the call only. Byte fields travel in JSON as standard base64, 64-bit integers as
 /// JSON numbers (strings of digits are accepted too).
 ///
-/// Every call returns HEXLM_OK or an error code. On error, *response (when the call has one)
-/// holds an error object:
+/// Every call returns 0 on success; a positive value is the status code the server refused with
+/// (1-255, as proto Status names them; 66 asks for the picture check in reject first); a
+/// negative value is one of the SDK's own errors below. On failure, *response (when the call has
+/// one) holds an error object:
 ///   {"code":"refused","status":33,"category":"auth_session","reject":{...},"detail":"..."}
-/// code is one of the names in hexlm_error; status, category and reject appear for server
-/// refusals; http_status and retry_after_ms for refused transfers.
+/// code is "refused" or "human_check" for a server refusal, else the name in parentheses below;
+/// status and category appear whenever the server's status is known, reject when it sent one,
+/// http_status and retry_after_ms for refused transfers.
 
 #include <stddef.h>
 #include <stdint.h>
@@ -34,23 +37,21 @@
 extern "C" {
 #endif
 
-/// Result codes; the names in parentheses are the "code" of an error object.
+/// The SDK's own errors; the names in parentheses are the "code" of the error object.
 typedef enum hexlm_error {
   HEXLM_OK = 0,
-  HEXLM_E_INVALID_ARGUMENT = 1,   ///< (invalid_argument) Bad JSON, unknown method, bad config.
-  HEXLM_E_SIGN_IN_REQUIRED = 2,   ///< (sign_in_required) No usable device chain.
-  HEXLM_E_NOT_SIGNED_IN = 3,      ///< (not_signed_in) A request before a session exists.
-  HEXLM_E_CLOSED = 4,             ///< (closed) The client was closed.
-  HEXLM_E_REFUSED = 5,            ///< (refused) The server refused; see status and reject.
-  HEXLM_E_NETWORK = 6,            ///< (network) No frame came back.
-  HEXLM_E_NOT_FRAME = 7,          ///< (not_frame) The server did not take the request as a frame.
-  HEXLM_E_BAD_RESPONSE = 8,       ///< (bad_response) A response failed a check.
-  HEXLM_E_CANCELLED = 9,          ///< (cancelled) The timeout passed.
-  HEXLM_E_SYSTEM = 10,            ///< (system) An operating system call failed.
-  HEXLM_E_HUMAN_CHECK = 11,       ///< (human_check) Answer the picture check in reject first.
-  HEXLM_E_TRANSFER_REFUSED = 12,  ///< (transfer_refused) The transfer endpoint refused.
-  HEXLM_E_RELEASE_REJECTED = 13,  ///< (release_rejected) An upgrade failed a check.
-  HEXLM_E_EVENT_INVALID = 14,     ///< (event_invalid) A telemetry event out of bounds.
+  HEXLM_E_INVALID_ARGUMENT = -1,   ///< (invalid_argument) Bad JSON, unknown method, bad config.
+  HEXLM_E_SIGN_IN_REQUIRED = -2,   ///< (sign_in_required) No usable device chain.
+  HEXLM_E_NOT_SIGNED_IN = -3,      ///< (not_signed_in) A request before a session exists.
+  HEXLM_E_CLOSED = -4,             ///< (closed) The client was closed.
+  HEXLM_E_NETWORK = -5,            ///< (network) No frame came back.
+  HEXLM_E_NOT_FRAME = -6,          ///< (not_frame) The server did not take the request as a frame.
+  HEXLM_E_BAD_RESPONSE = -7,       ///< (bad_response) A response failed a check.
+  HEXLM_E_CANCELLED = -8,          ///< (cancelled) The timeout passed.
+  HEXLM_E_SYSTEM = -9,             ///< (system) An operating system call failed.
+  HEXLM_E_TRANSFER_REFUSED = -10,  ///< (transfer_refused) The transfer endpoint refused.
+  HEXLM_E_RELEASE_REJECTED = -11,  ///< (release_rejected) An upgrade failed a check.
+  HEXLM_E_EVENT_INVALID = -12,     ///< (event_invalid) A telemetry event out of bounds.
 } hexlm_error;
 
 typedef struct hexlm_client hexlm_client;

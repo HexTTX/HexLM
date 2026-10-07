@@ -96,6 +96,27 @@ HEXLM_TEST(HpkeRoundTripsAndBindsContext) {
   HEXLM_CHECK(!c::HpkeOpen(recipient, c::kInfoBoot, "aad", sealed.substr(0, 31), opened));
 }
 
+// RFC 9180 appendix A.1.1: DHKEM(X25519, HKDF-SHA256), HKDF-SHA256, AES-128-GCM, base mode,
+// the one suite the protocol uses. Seal shares the KEM and key schedule checked here.
+HEXLM_TEST(HpkeMatchesRfc9180A11) {
+  using hexlm::test::Unhex;
+  const std::string sk_e = Unhex("52c4a758a802cd8b936eceea314432798d5baf2d7e9235dc084ab1b9cfa2f736");
+  const std::string sk_r = Unhex("4612c550263fc8ad58375df3f557aac531d26850903e55a9f23f21d8534e8ac8");
+  std::string pk;
+  HEXLM_REQUIRE(c::X25519PublicKey(sk_e, pk));
+  HEXLM_CHECK_HEX(pk, "37fda3567bdbd628e88668c3c8d7e97d1d1253b6d4ea6d44c150f741f1bf4431");
+  HEXLM_REQUIRE(c::X25519PublicKey(sk_r, pk));
+  HEXLM_CHECK_HEX(pk, "3948cfe0ad1ddb695d780e59077195da6c56506b027329794ab02bca80815c4d");
+
+  const std::string info = Unhex("4f6465206f6e2061204772656369616e2055726e");
+  const std::string enc = Unhex("37fda3567bdbd628e88668c3c8d7e97d1d1253b6d4ea6d44c150f741f1bf4431");
+  const std::string ct = Unhex(
+      "f938558b5d72f1a23810b4be2ab4f84331acc02fc97babc53a52ae8218a355a96d8770ac83d07bea87e13c512a");
+  std::string pt;
+  HEXLM_REQUIRE(c::HpkeOpen(sk_r, info, Unhex("436f756e742d30"), enc + ct, pt));
+  HEXLM_CHECK_HEX(pt, "4265617574792069732074727574682c20747275746820626561757479");
+}
+
 HEXLM_TEST(SessionStopsAtSequenceLimit) {
   c::Session session;
   HEXLM_REQUIRE(c::Session::Create(Random(c::kSecretSize), session));

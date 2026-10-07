@@ -166,8 +166,8 @@ HEXLM_TEST(CApiSignsUpActsAndTransfersThroughAHostStore) {
     HEXLM_REQUIRE(api.ok());
 
     Value out;
-    HEXLM_CHECK(api.Call("request_sign_up_code", R"({"user_name":"dave@example.com"})", out) ==
-                HEXLM_E_HUMAN_CHECK);
+    // A refusal returns the server's status itself: 66 asks for the picture check.
+    HEXLM_CHECK(api.Call("request_sign_up_code", R"({"user_name":"dave@example.com"})", out) == 66);
     HEXLM_CHECK(Get(out, "code") == "human_check");
     HEXLM_CHECK(Get(out, "reject", "human_id") == "q1");
     HEXLM_CHECK(Get(out, "reject", "agreement_url") == "https://example.com/terms");
@@ -211,7 +211,8 @@ HEXLM_TEST(CApiSignsUpActsAndTransfersThroughAHostStore) {
     const Value listed = api.Must("data_list");
     const Value* objects = listed.Get("data_list") ? listed.Get("data_list")->Get("objects") : nullptr;
     HEXLM_CHECK(objects && objects->Items().size() == 1 && Get(objects->Items()[0], "key") == "saves/slot1.dat");
-    HEXLM_CHECK(api.Call("download", R"({"key":"missing.dat"})", out) == HEXLM_E_REFUSED);
+    HEXLM_CHECK(api.Call("download", R"({"key":"missing.dat"})", out) == 50);
+    HEXLM_CHECK(Get(out, "code") == "refused");
   }
 
   // The host store carried the chain: a new client resumes from it alone.
@@ -222,8 +223,10 @@ HEXLM_TEST(CApiSignsUpActsAndTransfersThroughAHostStore) {
     again.Must("check_messages");
     again.Must("sign_out");
     Value out;
-    HEXLM_CHECK(again.Call("sign_in_account", R"({"user_name":"dave@example.com","password":"Fresh-Horse-42"})",
-                           out) == HEXLM_E_REFUSED);
+    const int refused = again.Call("sign_in_account",
+                                   R"({"user_name":"dave@example.com","password":"Fresh-Horse-42"})", out);
+    int64_t status = 0;
+    HEXLM_CHECK(refused > 0 && out.Get("status") && out.Get("status")->ToInt(status) && status == refused);
     HEXLM_CHECK(Get(out, "category") == "auth_session");
     again.Must("sign_in_account", R"({"user_name":"dave@example.com","password":"Newer-Horse-43"})");
   }

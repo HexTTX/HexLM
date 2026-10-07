@@ -49,9 +49,11 @@ test: test-backend
 lint-api-boundaries:
 	golangci-lint run --enable-only depguard ./api/...
 
-# Regenerates the terminal payload code; needs protoc and protoc-gen-go on PATH.
+# Regenerates the terminal payload code, Go first and the C++ from it; needs protoc and
+# protoc-gen-go on PATH.
 proto:
 	protoc --proto_path=proto --go_out=sdk/go --go_opt=module=github.com/HexTTX/HexLM/sdk/go proto/hexlm/term/v1/term.proto
+	go run ./sdk/cpp/gen
 
 test-coverage: frontend
 	go test -coverprofile=coverage.out ./...
