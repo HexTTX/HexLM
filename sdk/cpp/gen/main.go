@@ -26,7 +26,7 @@ func main() {
 	source(&c)
 	enums := file.Enums()
 	for i := range enums.Len() {
-		writeEnum(&h, enums.Get(i))
+		writeEnum(&h, &c, enums.Get(i))
 	}
 	for _, m := range ordered(file.Messages()) {
 		writeStruct(&h, m)
@@ -117,14 +117,22 @@ func upperSnake(name string) string {
 	return strings.ToUpper(out.String())
 }
 
-func writeEnum(b *bytes.Buffer, e protoreflect.EnumDescriptor) {
-	fmt.Fprintf(b, "enum class %s : int32_t {\n", e.Name())
+func writeEnum(h, c *bytes.Buffer, e protoreflect.EnumDescriptor) {
+	fmt.Fprintf(h, "enum class %s : int32_t {\n", e.Name())
 	values := e.Values()
 	for i := range values.Len() {
 		v := values.Get(i)
-		fmt.Fprintf(b, "  %s = %d,  ///< %s\n", enumValueName(e, v), v.Number(), v.Name())
+		fmt.Fprintf(h, "  %s = %d,  ///< %s\n", enumValueName(e, v), v.Number(), v.Name())
 	}
-	b.WriteString("};\n\n")
+	h.WriteString("};\n\n")
+	// A peer may send values this build does not name; callers that must treat those apart
+	// (an unknown status is handled by its range) ask here.
+	fmt.Fprintf(h, "/// Whether this build names the value.\nbool IsKnown(%s value);\n\n", e.Name())
+	fmt.Fprintf(c, "bool IsKnown(%s value) {\n  switch (value) {\n", e.Name())
+	for i := range values.Len() {
+		fmt.Fprintf(c, "    case %s::%s:\n", e.Name(), enumValueName(e, values.Get(i)))
+	}
+	c.WriteString("      return true;\n  }\n  return false;\n}\n\n")
 }
 
 // cppType covers the field kinds the protocol uses; anything else stops the generator rather

@@ -61,13 +61,13 @@ func addSender(t *testing.T, db *gorm.DB, channel, provider string) {
 
 func TestSignUpAndActionsWithTheRealServer(t *testing.T) {
 	box := &inbox{}
-	s := newServer(t, options{human: fakeHuman{}, codes: box, app: func(a *models.App) { a.OAuthSignup = models.OAuthSignupFull }})
-	require.NoError(t, s.db.Create(&models.SignupPolicy{
-		AppID: lineID, SignupMode: models.SignupModeAccount, AccountKinds: "email", AgreementURL: "https://example.com/terms",
+	s := newServer(t, Options{HumanCheck: fakeHuman{}, CodeDelivery: box, App: func(a *models.App) { a.OAuthSignup = models.OAuthSignupFull }})
+	require.NoError(t, s.DB.Create(&models.SignupPolicy{
+		AppID: LineID, SignupMode: models.SignupModeAccount, AccountKinds: "email", AgreementURL: "https://example.com/terms",
 	}).Error)
-	addSender(t, s.db, models.SenderChannelEmail, models.SenderProviderSMTP)
+	addSender(t, s.DB, models.SenderChannelEmail, models.SenderProviderSMTP)
 
-	client, err := hexlm.New(s.config(t, t.TempDir()))
+	client, err := hexlm.New(s.config(t.TempDir()))
 	require.NoError(t, err)
 	defer func() { _ = client.Close() }()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -97,7 +97,7 @@ func TestSignUpAndActionsWithTheRealServer(t *testing.T) {
 	}
 	require.NoError(t, client.Flush(ctx))
 	var events int64
-	require.NoError(t, s.db.Model(&models.TelemetryEvent{}).Where("app_id = ?", lineID).Count(&events).Error)
+	require.NoError(t, s.DB.Model(&models.TelemetryEvent{}).Where("app_id = ?", LineID).Count(&events).Error)
 	require.EqualValues(t, 3, events)
 
 	// The new password signs in on the next start; the old one does not.
@@ -122,13 +122,13 @@ func TestScanSignInWithTheRealServer(t *testing.T) {
 	previous := config.ConfigData.App.PublicBaseURL
 	config.ConfigData.App.PublicBaseURL = "https://hexlm.example"
 	t.Cleanup(func() { config.ConfigData.App.PublicBaseURL = previous })
-	s := newServer(t, options{app: func(a *models.App) { a.OAuthSignup = models.OAuthSignupFull }})
-	require.NoError(t, s.db.Create(&models.SignupPolicy{AppID: lineID, SignupMode: models.SignupModeScan, ScanIssuers: "wechat"}).Error)
+	s := newServer(t, Options{App: func(a *models.App) { a.OAuthSignup = models.OAuthSignupFull }})
+	require.NoError(t, s.DB.Create(&models.SignupPolicy{AppID: LineID, SignupMode: models.SignupModeScan, ScanIssuers: "wechat"}).Error)
 	secret := "secret-wechat"
-	_, err := services.NewOAuthAppService(s.db).SaveOAuthApp("owner", models.OAuthIssuerWechat, "app-wechat", &secret, true)
+	_, err := services.NewOAuthAppService(s.DB).SaveOAuthApp("owner", models.OAuthIssuerWechat, "app-wechat", &secret, true)
 	require.NoError(t, err)
 
-	client, err := hexlm.New(s.config(t, t.TempDir()))
+	client, err := hexlm.New(s.config(t.TempDir()))
 	require.NoError(t, err)
 	defer func() { _ = client.Close() }()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -145,7 +145,7 @@ func TestScanSignInWithTheRealServer(t *testing.T) {
 			return
 		}
 		go func() {
-			cb := &oauthlogin.Callback{DB: s.db, Tickets: s.tickets, Exchange: fakeExchanger{"code-1": "openid-1"}}
+			cb := &oauthlogin.Callback{DB: s.DB, Tickets: s.Tickets, Exchange: fakeExchanger{"code-1": "openid-1"}}
 			callback <- cb.Handle(context.Background(), models.OAuthIssuerWechat, url.Values{"state": {parsed.Query().Get("state")}, "code": {"code-1"}}, time.Now())
 		}()
 	}
@@ -155,7 +155,7 @@ func TestScanSignInWithTheRealServer(t *testing.T) {
 	require.Contains(t, link, "redirect_uri="+url.QueryEscape("https://hexlm.example/api/oauth/callback/wechat"))
 
 	var bound int64
-	require.NoError(t, s.db.Model(&models.OAuthBinding{}).Where("app_id = ? AND subject_id = ?", lineID, "openid-1").Count(&bound).Error)
+	require.NoError(t, s.DB.Model(&models.OAuthBinding{}).Where("app_id = ? AND subject_id = ?", LineID, "openid-1").Count(&bound).Error)
 	require.EqualValues(t, 1, bound, "the scan opened an identity with the provider key")
 	bindings, err := client.OAuthBindings(ctx)
 	require.NoError(t, err)

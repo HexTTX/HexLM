@@ -36,11 +36,19 @@ add_library(hexlm_core STATIC
   src/crypto/primitives.cpp
   src/pb/term_pb.cpp
   src/pb/wire.cpp
+  src/session/cancel.cpp
+  src/session/client.cpp
+  src/session/device.cpp
+  src/session/frames.cpp
+  src/session/shared_area.cpp
+  src/session/store.cpp
+  src/session/transport.cpp
   src/util/base64.cpp
   src/util/json.cpp
+  src/util/text.cpp
   src/wire/frame.cpp)
 target_include_directories(hexlm_core PUBLIC src)
-target_link_libraries(hexlm_core PUBLIC hexlm_monocypher bcrypt)
+target_link_libraries(hexlm_core PUBLIC hexlm_monocypher bcrypt crypt32 winhttp)
 target_compile_definitions(hexlm_core PUBLIC
   WIN32_LEAN_AND_MEAN NOMINMAX UNICODE _UNICODE _WIN32_WINNT=0x0A00)
 target_compile_options(hexlm_core PUBLIC /permissive- /utf-8 /Zc:__cplusplus /EHsc
@@ -51,9 +59,36 @@ add_executable(hexlm_tests
   tests/crypto_test.cpp
   tests/json_test.cpp
   tests/pb_test.cpp
+  tests/session_test.cpp
   tests/test_main.cpp
   tests/vectors_test.cpp)
 target_link_libraries(hexlm_tests PRIVATE hexlm_core)
 target_compile_options(hexlm_tests PRIVATE /W4 /WX)
 add_test(NAME hexlm_tests
          COMMAND hexlm_tests ${CMAKE_CURRENT_SOURCE_DIR}/../vectors)
+
+# End-to-end tests run the runtime against the real terminal server, which the root Go module
+# builds as a test-only program; without Go on the PATH they are skipped.
+find_program(HEXLM_GO go)
+if(HEXLM_GO)
+  set(HEXLM_TEST_SERVER ${CMAKE_CURRENT_BINARY_DIR}/hexlm-testserver.exe)
+  add_custom_target(hexlm_testserver ALL
+    COMMAND ${HEXLM_GO} build -o ${HEXLM_TEST_SERVER} ./internal/sdktest/cmd/testserver
+    WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/../..
+    BYPRODUCTS ${HEXLM_TEST_SERVER}
+    COMMENT "Building the terminal test server"
+    VERBATIM)
+  add_executable(hexlm_e2e_tests
+    tests/e2e_test.cpp
+    tests/test_main.cpp)
+  target_link_libraries(hexlm_e2e_tests PRIVATE hexlm_core)
+  target_compile_options(hexlm_e2e_tests PRIVATE /W4 /WX)
+  add_dependencies(hexlm_e2e_tests hexlm_testserver)
+  add_test(NAME hexlm_e2e_tests
+           COMMAND hexlm_e2e_tests ${CMAKE_CURRENT_SOURCE_DIR}/../vectors)
+  set_tests_properties(hexlm_e2e_tests PROPERTIES
+    ENVIRONMENT "HEXLM_TEST_SERVER=${HEXLM_TEST_SERVER}"
+    TIMEOUT 300)
+else()
+  message(WARNING "go not found: the end-to-end tests against the test server are skipped")
+endif()

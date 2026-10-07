@@ -7,6 +7,152 @@
 
 namespace hexlm::pb {
 
+bool IsKnown(Status value) {
+  switch (value) {
+    case Status::kSuccess:
+    case Status::kMagicMismatch:
+    case Status::kVerUnsupported:
+    case Status::kSizeExceeded:
+    case Status::kFrameMalformed:
+    case Status::kClockSkew:
+    case Status::kVerifyFailed:
+    case Status::kReplayed:
+    case Status::kVersionRevoked:
+    case Status::kTenantGateClosed:
+    case Status::kSessionExpired:
+    case Status::kReissueKeyInvalid:
+    case Status::kSeatUnassigned:
+    case Status::kChainCapReached:
+    case Status::kSeatPoolFull:
+    case Status::kAuthPending:
+    case Status::kAuthExpired:
+    case Status::kSessionKicked:
+    case Status::kDeviceQuotaFull:
+    case Status::kIdpUnreachable:
+    case Status::kSignupClosed:
+    case Status::kAuthFailed:
+    case Status::kVersionUnknown:
+    case Status::kCertPinRefused:
+    case Status::kVerifyCodeSent:
+    case Status::kSubjectTaken:
+    case Status::kLastKeyLocked:
+    case Status::kRedeemInvalid:
+    case Status::kCoinNotEnough:
+    case Status::kSharedCredLocked:
+    case Status::kAmountInvalid:
+    case Status::kOpIdConflict:
+    case Status::kPasswordRejected:
+    case Status::kStorageQuotaFull:
+    case Status::kDataSizeExceeded:
+    case Status::kResourceNotFound:
+    case Status::kFuncTicketRefused:
+    case Status::kAppealNotAllowed:
+    case Status::kFeatureLocked:
+    case Status::kItemUnavailable:
+    case Status::kPayUnavailable:
+    case Status::kVerifyCodeInvalid:
+    case Status::kCloudPaused:
+    case Status::kKeyReserved:
+    case Status::kCouponInvalid:
+    case Status::kSrcGateThrottled:
+    case Status::kBootstrapAdmitFull:
+    case Status::kManualHoldFrozen:
+    case Status::kAuthThrottled:
+    case Status::kRateLimited:
+    case Status::kTemporarilyUnavailable:
+    case Status::kHumanCheckFailed:
+    case Status::kRiskDropped:
+    case Status::kInternalError:
+      return true;
+  }
+  return false;
+}
+
+bool IsKnown(AcctIntent value) {
+  switch (value) {
+    case AcctIntent::kLogin:
+    case AcctIntent::kSignupCode:
+    case AcctIntent::kSignup:
+    case AcctIntent::kRecoverCode:
+    case AcctIntent::kRecover:
+      return true;
+  }
+  return false;
+}
+
+bool IsKnown(TimeTier value) {
+  switch (value) {
+    case TimeTier::kUnspecified:
+    case TimeTier::kCustom:
+    case TimeTier::kDays:
+    case TimeTier::kWeek:
+    case TimeTier::kMonth:
+    case TimeTier::kSeason:
+    case TimeTier::kYear:
+    case TimeTier::kLife:
+      return true;
+  }
+  return false;
+}
+
+bool IsKnown(Action value) {
+  switch (value) {
+    case Action::kUnspecified:
+    case Action::kRedeem:
+    case Action::kCoinSpend:
+    case Action::kChangePass:
+    case Action::kPromoOptOut:
+    case Action::kUnfreeze:
+    case Action::kMsgFetch:
+    case Action::kOauthBind:
+    case Action::kOauthUnbind:
+    case Action::kOauthList:
+    case Action::kSessionEnd:
+    case Action::kVarFetch:
+    case Action::kVarStore:
+    case Action::kVarDelete:
+    case Action::kLinkFetch:
+    case Action::kCredStore:
+    case Action::kCredFetch:
+    case Action::kTelemetryBatch:
+    case Action::kReleaseCheck:
+    case Action::kPriceList:
+    case Action::kBuyInApp:
+    case Action::kOrderState:
+    case Action::kInviteInfo:
+    case Action::kAppealSubmit:
+    case Action::kFuncTicket:
+    case Action::kDataPresign:
+    case Action::kDataList:
+    case Action::kDataDelete:
+      return true;
+  }
+  return false;
+}
+
+bool IsKnown(OrderStatus value) {
+  switch (value) {
+    case OrderStatus::kUnspecified:
+    case OrderStatus::kCreated:
+    case OrderStatus::kPaid:
+    case OrderStatus::kFulfilled:
+    case OrderStatus::kClosed:
+    case OrderStatus::kRefunded:
+      return true;
+  }
+  return false;
+}
+
+bool IsKnown(MsgPriority value) {
+  switch (value) {
+    case MsgPriority::kUnspecified:
+    case MsgPriority::kMandatory:
+    case MsgPriority::kPromo:
+      return true;
+  }
+  return false;
+}
+
 void AccountIdentity::Encode(Writer& pb_w) const {
   if (!user_name.empty()) pb_w.Bytes(1, user_name);
   if (!user_pass.empty()) pb_w.Bytes(2, user_pass);

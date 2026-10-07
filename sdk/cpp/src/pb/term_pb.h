@@ -78,6 +78,9 @@ enum class Status : int32_t {
   kInternalError = 255,  ///< STATUS_INTERNAL_ERROR
 };
 
+/// Whether this build names the value.
+bool IsKnown(Status value);
+
 enum class AcctIntent : int32_t {
   kLogin = 0,  ///< ACCT_INTENT_LOGIN
   kSignupCode = 1,  ///< ACCT_INTENT_SIGNUP_CODE
@@ -85,6 +88,9 @@ enum class AcctIntent : int32_t {
   kRecoverCode = 3,  ///< ACCT_INTENT_RECOVER_CODE
   kRecover = 4,  ///< ACCT_INTENT_RECOVER
 };
+
+/// Whether this build names the value.
+bool IsKnown(AcctIntent value);
 
 enum class TimeTier : int32_t {
   kUnspecified = 0,  ///< TIME_TIER_UNSPECIFIED
@@ -96,6 +102,9 @@ enum class TimeTier : int32_t {
   kYear = 6,  ///< TIME_TIER_YEAR
   kLife = 7,  ///< TIME_TIER_LIFE
 };
+
+/// Whether this build names the value.
+bool IsKnown(TimeTier value);
 
 enum class Action : int32_t {
   kUnspecified = 0,  ///< ACTION_UNSPECIFIED
@@ -128,6 +137,9 @@ enum class Action : int32_t {
   kDataDelete = 27,  ///< ACTION_DATA_DELETE
 };
 
+/// Whether this build names the value.
+bool IsKnown(Action value);
+
 enum class OrderStatus : int32_t {
   kUnspecified = 0,  ///< ORDER_STATUS_UNSPECIFIED
   kCreated = 1,  ///< ORDER_STATUS_CREATED
@@ -137,11 +149,17 @@ enum class OrderStatus : int32_t {
   kRefunded = 5,  ///< ORDER_STATUS_REFUNDED
 };
 
+/// Whether this build names the value.
+bool IsKnown(OrderStatus value);
+
 enum class MsgPriority : int32_t {
   kUnspecified = 0,  ///< MSG_PRIORITY_UNSPECIFIED
   kMandatory = 1,  ///< MSG_PRIORITY_MANDATORY
   kPromo = 2,  ///< MSG_PRIORITY_PROMO
 };
+
+/// Whether this build names the value.
+bool IsKnown(MsgPriority value);
 
 struct AccountIdentity {
   std::string user_name;
