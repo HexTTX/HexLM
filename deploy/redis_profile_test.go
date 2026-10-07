@@ -119,14 +119,14 @@ func TestDeploymentDocsDescribeRedisBackedMySQLProfile(t *testing.T) {
 
 func TestProxyRateLimitTemplatesProtectPublicTrafficWithoutLimitingAdminAPI(t *testing.T) {
 	nginx := readText(t, "nginx/hexlm.conf")
-	require.Contains(t, nginx, "limit_req_zone $binary_remote_addr zone=hexlm_register:10m rate=1r/m;")
-	require.Contains(t, nginx, "location = /client/register")
-	require.Contains(t, nginx, "limit_req zone=hexlm_register;")
-	require.NotContains(t, nginx, "limit_req zone=hexlm_register burst=")
+	// The terminal protocol and hosted transfers replaced /client; sign-up travels inside /term,
+	// so no path is left for a separate registration bucket.
+	require.NotContains(t, nginx, "hexlm_register")
+	require.NotContains(t, nginx, "client/")
 	require.Contains(t, nginx, "limit_conn_zone $binary_remote_addr zone=hexlm_per_ip:10m;")
 	require.Contains(t, nginx, "limit_req_zone $binary_remote_addr zone=hexlm_public_api:10m rate=20r/s;")
 	require.Contains(t, nginx, "limit_conn zone=hexlm_per_ip 10;")
-	require.Contains(t, nginx, "location ~ ^/(auth/|api/docs/|api/install/|api/store/|store/|order/|pay/back/|client/|pay/notify/|public/|ping$|health$|ready$) {")
+	require.Contains(t, nginx, "location ~ ^/(auth/|api/docs/|api/install/|api/store/|store/|order/|pay/back/|term$|api/xfer/|pay/notify/|public/|ping$|health$|ready$) {")
 	// Order answers carry card numbers: rate limited like the rest of the store, never compressed.
 	require.Contains(t, nginx, "location ^~ /api/order/ {\n        gzip off;")
 	require.Contains(t, nginx, "limit_req zone=hexlm_public_api burst=40 nodelay;")
@@ -135,7 +135,9 @@ func TestProxyRateLimitTemplatesProtectPublicTrafficWithoutLimitingAdminAPI(t *t
 
 	caddy := readText(t, "caddy/Caddyfile")
 	require.Contains(t, caddy, "zone hexlm_public_api")
-	require.Contains(t, caddy, "path /auth/* /api/docs/* /api/install/* /api/store/* /api/order/* /store/* /order/* /pay/back/* /client/* /pay/notify/* /public/* /ping /health /ready")
+	require.Contains(t, caddy, "path /auth/* /api/docs/* /api/install/* /api/store/* /api/order/* /store/* /order/* /pay/back/* /term /api/xfer/* /pay/notify/* /public/* /ping /health /ready")
+	require.NotContains(t, caddy, "hexlm_register")
+	require.NotContains(t, caddy, "/client")
 	require.Contains(t, caddy, "@compressible not path /api/order/*")
 	require.Contains(t, caddy, "encode @compressible zstd gzip")
 	require.NotContains(t, caddy, "zone hexlm_api")
@@ -153,9 +155,8 @@ func TestProxyDeploymentAssetsSupportNginxCaddyAndDirectFallback(t *testing.T) {
 
 	caddy := readText(t, "caddy/Caddyfile")
 	require.Contains(t, caddy, "rate_limit {")
-	require.Contains(t, caddy, "zone hexlm_register")
-	require.Contains(t, caddy, "events 1")
-	require.Contains(t, caddy, "window 1m")
+	require.Contains(t, caddy, "events 20")
+	require.Contains(t, caddy, "window 1s")
 	require.Contains(t, caddy, "__SERVER_NAME__")
 	require.Contains(t, caddy, "__HEXLM_UPSTREAM__")
 
