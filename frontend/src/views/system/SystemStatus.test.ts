@@ -276,6 +276,42 @@ describe('SystemStatus', () => {
     expect(wrapper.text()).not.toContain('jwt-secret-preview')
   })
 
+  it('says where shared state lives on the cache row and why it is not there', async () => {
+    setupUser('admin')
+    const cacheRow = (shared: Record<string, string>, status = 'operational') => ({
+      id: 'cache', name: '缓存服务', status, latency: 1, uptime_seconds: 60, start_time: '2026-05-18T09:59:00Z', shared,
+    })
+    const rows = [
+      cacheRow({ backend: 'redis', shape: 'multi', breaker: 'closed', breaker_since: '0001-01-01T00:00:00Z', instance_id: 'node-a' }),
+    ]
+    mockedApiGet.mockImplementation((url: string) => {
+      if (url === '/system/services') return Promise.resolve({ data: { services: rows.map(item => structuredClone(item)), incidents: [] } })
+      return Promise.resolve({ data: {} })
+    })
+    const wrapper = await mountSystemStatus()
+    expect(wrapper.get('[data-testid="system-service-shared"]').text()).toBe('Redis · 多实例 · 本实例 node-a')
+    expect(wrapper.get('[data-testid="system-service-shared"]').classes()).toEqual(expect.arrayContaining(['truncate', 'text-muted-foreground']))
+    expect(wrapper.findAll('[data-testid="system-service-shared"]')).toHaveLength(1)
+    wrapper.unmount()
+
+    rows[0] = cacheRow({ backend: 'memory', shape: 'single', breaker: 'closed', instance_id: 'host:42' })
+    const single = await mountSystemStatus()
+    expect(single.get('[data-testid="system-service-shared"]').text()).toBe('内存 · 单机')
+    single.unmount()
+
+    rows[0] = cacheRow({ backend: 'redis', shape: 'multi', breaker: 'open', breaker_since: '2026-05-18T09:58:00Z', instance_id: 'node-a' }, 'outage')
+    const open = await mountSystemStatus()
+    expect(open.get('[data-testid="system-service-shared"]').text()).toMatch(/^熔断中 · \d{2}:\d{2} 起$/)
+    expect(open.get('[data-testid="system-service-shared"]').classes()).toContain('text-red-500')
+    expect(open.text()).toContain('暂时不可用')
+    open.unmount()
+
+    rows[0] = cacheRow({ backend: 'redis', shape: 'single', breaker: 'fallback', instance_id: 'node-a' }, 'degraded')
+    const fallback = await mountSystemStatus()
+    expect(fallback.get('[data-testid="system-service-shared"]').text()).toBe('已切内存，等 Redis 回来')
+    expect(fallback.text()).toContain('降级')
+  })
+
   it('keeps service and metric grids legible for compact desktop widths', async () => {
     setupUser('admin')
     const wrapper = await mountSystemStatus()

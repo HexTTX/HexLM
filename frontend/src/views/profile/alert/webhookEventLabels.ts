@@ -32,6 +32,8 @@ const webhookEventTypeLabels: Record<string, string> = {
     "system.slow_query": "慢查询",
     "system.rate_limited": "触发限流阈值",
     "system.app_file_cleanup_failed": "应用文件清理失败",
+    "system.circuit_break_trip": "共享状态熔断",
+    "system.data_host_split": "托管目录不一致",
     "runtime.database_pool": "数据库连接池吃紧",
     "runtime.sqlite_capacity": "SQLite 容量告急",
     "runtime.sqlite_write_backpressure": "SQLite 写入排队",

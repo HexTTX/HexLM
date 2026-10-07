@@ -62,6 +62,16 @@ interface RawServiceStatus {
     uptime?: string;
     uptime_seconds?: number;
     start_time?: string;
+    shared?: SharedStatus;
+}
+
+// Where shared state lives; only the cache row carries it.
+interface SharedStatus {
+    backend: 'redis' | 'memory';
+    shape: 'single' | 'multi';
+    breaker: 'closed' | 'open' | 'fallback';
+    breaker_since?: string;
+    instance_id?: string;
 }
 
 interface ServiceStatus extends RawServiceStatus {
@@ -371,6 +381,30 @@ const servicePulseConfig: Record<OverallStatusKey, { dot: string; text: string }
     operational: { dot: 'bg-green-500', text: '运行正常' },
     degraded: { dot: 'bg-amber-500', text: '性能下降' },
     outage: { dot: 'bg-red-500', text: '服务异常' },
+};
+
+const breakerSince = (shared: SharedStatus, withDate: boolean): string => {
+    const since = shared.breaker_since ? new Date(shared.breaker_since) : null;
+    if (!since || Number.isNaN(since.getTime()) || since.getFullYear() < 2000) return '';
+    return withDate ? formatDateTime(shared.breaker_since || '') : since.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false });
+};
+
+// The line under the cache row: where shared state lives, or why it is not there right now.
+const sharedLine = (shared: SharedStatus, full = false): string => {
+    if (shared.breaker === 'fallback') return '已切内存，等 Redis 回来';
+    if (shared.breaker === 'open') {
+        const since = breakerSince(shared, full);
+        return since ? `熔断中 · ${since} 起` : '熔断中';
+    }
+    const parts = [shared.backend === 'redis' ? 'Redis' : '内存', shared.shape === 'multi' ? '多实例' : '单机'];
+    if (shared.shape === 'multi' && shared.instance_id) parts.push(`本实例 ${shared.instance_id}`);
+    return parts.join(' · ');
+};
+
+const serviceStatusText = (service: ServiceStatus): string => {
+    if (service.shared?.breaker === 'open') return '暂时不可用';
+    if (service.shared?.breaker === 'fallback') return '降级';
+    return servicePulseConfig[service.status]?.text || '状态未知';
 };
 
 const overallStatus = computed<OverallStatusKey>(() => {
@@ -693,16 +727,24 @@ onUnmounted(() => {
                                             </div>
                                             <span
                                                 :class="cn('text-[10px]', statusConfig[service.status]?.color || 'text-muted-foreground')">
-                                                {{ servicePulseConfig[service.status]?.text || '状态未知' }}
+                                                {{ serviceStatusText(service) }}
                                             </span>
                                         </div>
                                         <div v-if="!isAgent" class="text-xs text-muted-foreground">
                                             {{ formatServiceUptime(service.uptime_seconds ?? 0) }}
                                         </div>
+                                        <div
+                                            v-if="!isAgent && service.shared"
+                                            data-testid="system-service-shared"
+                                            :class="cn('mt-1 truncate text-xs', service.shared.breaker === 'closed' ? 'text-muted-foreground' : statusConfig[service.status]?.color || 'text-muted-foreground')"
+                                        >
+                                            {{ sharedLine(service.shared) }}
+                                        </div>
                                     </div>
                                 </TooltipTrigger>
                                 <TooltipContent v-if="!isAgent" side="bottom" class="text-xs">
                                     <p>启动时间: {{ formatDateTime(service.start_time || '') }}</p>
+                                    <p v-if="service.shared">{{ sharedLine(service.shared, true) }}</p>
                                 </TooltipContent>
                             </Tooltip>
                         </div>

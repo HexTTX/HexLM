@@ -378,6 +378,8 @@ const webhookAlertGroups: WebhookAlertGroup[] = [
             { key: "system.slow_query", label: "慢查询" },
             { key: "system.rate_limited", label: "触发限流阈值" },
             { key: "system.app_file_cleanup_failed", label: "应用文件清理失败" },
+            { key: "system.circuit_break_trip", label: "共享状态熔断" },
+            { key: "system.data_host_split", label: "托管目录不一致" },
             { key: "runtime.database_pool", label: "数据库连接池吃紧" },
             { key: "runtime.sqlite_capacity", label: "SQLite 容量告急" },
             { key: "runtime.sqlite_write_backpressure", label: "SQLite 写入排队" },
@@ -401,6 +403,8 @@ const selectedWebhookAlertKeys = ref<string[]>([
     "order.unpaid",
     "system.alert",
     "system.scheduler_panic",
+    "system.circuit_break_trip",
+    "system.data_host_split",
 ]);
 
 const webhookTemplateOptions: WebhookTemplateOption[] = [
