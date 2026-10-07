@@ -34,7 +34,7 @@ import {
     type DocsToolsHistory as RequestHistory,
     type DocsToolsHistorySnapshot as RequestHistorySnapshot,
 } from '@/stores/docsToolsHistory';
-import api, { docsApi, toolApi } from '@/lib/axios';
+import api, { toolApi } from '@/lib/axios';
 import { formatHttpErrorResponse, getErrorStatus } from '@/utils/errors';
 import DocsRequestEditorPanel from './components/DocsRequestEditorPanel.vue';
 import DocsResponsePanel from './components/DocsResponsePanel.vue';
@@ -566,7 +566,7 @@ const fetchApiPaths = async () => {
     loadingApiPaths.value = true;
 
     try {
-        const res = await docsApi.get('/api');
+        const res = await api.get('/docs/api');
         const groups = Array.isArray(res.data?.groups) ? res.data.groups : [];
         const items = normalizeApiPaths(groups);
 

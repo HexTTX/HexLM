@@ -37,7 +37,7 @@ func AdminRoutePermission(method, path string) (string, bool) {
 		return "", false
 	}
 
-	if path == "/api/v1/openapi.yaml" {
+	if path == "/api/v1/openapi.yaml" || routeUnderPrefix(path, "/api/v1/docs") {
 		return "admin:docs:read", method == http.MethodGet
 	}
 	// Internal diagnostics get a separate permission boundary from business data.

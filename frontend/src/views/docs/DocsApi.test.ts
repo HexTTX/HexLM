@@ -17,7 +17,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import DocsApi from './DocsApi.vue'
-import { docsApi } from '@/lib/axios'
+import api from '@/lib/axios'
 
 const toast = {
   success: vi.fn(),
@@ -27,7 +27,7 @@ const toast = {
 const writeText = vi.fn()
 
 vi.mock('@/lib/axios', () => ({
-  docsApi: {
+  default: {
     get: vi.fn()
   }
 }))
@@ -36,7 +36,7 @@ vi.mock('@/composables/useToast', () => ({
   useToast: () => toast
 }))
 
-const mockedDocsGet = vi.mocked(docsApi.get)
+const mockedDocsGet = vi.mocked(api.get)
 
 const docsPayload = {
   groups: [
@@ -254,7 +254,7 @@ describe('DocsApi', () => {
   it('loads api docs and renders selected endpoint detail', async () => {
     const wrapper = await mountDocsApi()
 
-    expect(mockedDocsGet).toHaveBeenCalledWith('/api')
+    expect(mockedDocsGet).toHaveBeenCalledWith('/docs/api')
     expect(wrapper.text()).toContain('公共接口')
     expect(wrapper.text()).toContain('获取应用配置')
     expect(wrapper.text()).not.toContain('响应示例')

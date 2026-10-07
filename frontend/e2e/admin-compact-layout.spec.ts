@@ -63,7 +63,7 @@ test.beforeEach(async ({ page }) => {
       return;
     }
 
-    if (path === '/api/docs/api') {
+    if (path === '/api/v1/docs/api') {
       await route.fulfill({
         json: {
           groups: [{

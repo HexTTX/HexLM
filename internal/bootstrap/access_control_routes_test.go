@@ -86,6 +86,10 @@ func TestAdminRoutesRejectMissingAndCrossRoleCredentialsBeforeHandlers(t *testin
 		{name: "system security update", method: http.MethodPut, path: "/api/v1/system/security"},
 		{name: "create enterprise", method: http.MethodPost, path: "/api/v1/license/enterprises"},
 		{name: "grant enterprise machine", method: http.MethodPost, path: "/api/v1/license/enterprises/org-1/devices/chain-1/grant"},
+		// The developer docs are for console accounts only.
+		{name: "read api docs", method: http.MethodGet, path: "/api/v1/docs/api"},
+		{name: "read sdk docs", method: http.MethodGet, path: "/api/v1/docs/sdk"},
+		{name: "read integration guide", method: http.MethodGet, path: "/api/v1/docs/guide"},
 	} {
 		t.Run(tc.name+"/missing token", func(t *testing.T) {
 			rec := performRouteBoundaryRequest(router, tc.method, tc.path, "")
@@ -178,7 +182,6 @@ func TestPublicBoundaryRoutesAreExplicitlyRegistered(t *testing.T) {
 
 	routes := registeredRouteSet(router)
 	for _, route := range []string{
-		http.MethodGet + " /api/docs/api",
 		http.MethodPost + " /term",
 		http.MethodPost + " /pay/notify/:merchant_config_id",
 		http.MethodGet + " /store/:storeId",
@@ -197,7 +200,7 @@ func TestPublicBoundaryRoutesAreExplicitlyRegistered(t *testing.T) {
 	}
 	// The old store and its payment callbacks left with the commerce model; the new store answers
 	// under /api/store and /api/order, its notice pictures included, and payments call back on
-	// /pay/notify.
+	// /pay/notify. The developer docs moved behind the console login under /api/v1/docs.
 	for _, route := range []string{
 		http.MethodGet + " /api/shop/products",
 		http.MethodPost + " /api/shop/channels",
@@ -208,6 +211,9 @@ func TestPublicBoundaryRoutesAreExplicitlyRegistered(t *testing.T) {
 		http.MethodGet + " /api/shop/orders/:order_no",
 		http.MethodPost + " /payment/callback/alipay/:channel_code",
 		http.MethodPost + " /payment/callback/wxpay/:channel_code",
+		http.MethodGet + " /api/docs/api",
+		http.MethodGet + " /api/docs/sdk",
+		http.MethodGet + " /api/docs/guide",
 	} {
 		require.False(t, routes[route], "removed public route is still registered: %s", route)
 	}

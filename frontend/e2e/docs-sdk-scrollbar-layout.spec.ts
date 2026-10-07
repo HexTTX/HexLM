@@ -30,7 +30,7 @@ const sdkFixture = {
       features: ['授权验证', '卡密激活'],
       download_url: 'https://example.test/csharp.zip',
       github_url: '',
-      doc_url: '/docs/sdk/csharp',
+      doc_url: '/docs/guide?lang=csharp',
       color: 'text-blue-500',
       bg: 'bg-blue-500/10',
     },
@@ -41,7 +41,7 @@ const sdkFixture = {
 
 test.beforeEach(async ({ page }) => {
   await mockScrollbarContentAlignmentApi(page)
-  await page.route('**/api/docs/sdk', route => route.fulfill({ json: sdkFixture }))
+  await page.route('**/api/v1/docs/sdk', route => route.fulfill({ json: sdkFixture }))
 })
 
 test('aligns SDK panels with the shared page boundary when the scrollbar consumes layout width', async ({ page, browserName }) => {

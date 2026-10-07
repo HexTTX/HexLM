@@ -40,16 +40,4 @@ func RegisterRoutes(r *gin.Engine) {
 	xfer := middleware.GlobalRateLimitMiddleware(100*time.Millisecond, 30)
 	r.PUT("/api/xfer/:token", xfer, api.PutDataHostTransfer)
 	r.GET("/api/xfer/:token", xfer, api.GetDataHostTransfer)
-	RegisterDocsRoutes(r)
-}
-
-// RegisterDocsRoutes registers the API, SDK, and guide documentation routes.
-func RegisterDocsRoutes(r *gin.Engine) {
-	docs := r.Group("/api/docs")
-	docs.Use(middleware.GlobalRateLimitMiddleware(100*time.Millisecond, 30))
-	{
-		docs.GET("/api", api.GetApiDocs)
-		docs.GET("/sdk", api.GetSdkDocs)
-		docs.GET("/guide", api.GetGuideDocs)
-	}
 }

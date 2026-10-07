@@ -74,11 +74,11 @@ const portraitDocsApiFixture = {
 
 test.beforeEach(async ({ page }) => {
   await mockAuthenticatedAdminSession(page)
-  await page.route('**/api/docs/api', route => route.fulfill({ json: docsApiFixture }))
+  await page.route('**/api/v1/docs/api', route => route.fulfill({ json: docsApiFixture }))
 })
 
 test('matches the guide top spacing in the compact desktop reader', async ({ page }) => {
-  await page.route('**/api/docs/guide', route => route.fulfill({
+  await page.route('**/api/v1/docs/guide', route => route.fulfill({
     json: {
       steps: [{ id: 1, title: '创建应用', desc: '复制应用标识', icon: 'app' }],
       code_examples: [],
@@ -115,7 +115,7 @@ test('matches the guide top spacing in the compact desktop reader', async ({ pag
 })
 
 test('matches the guide top spacing in the narrow reader', async ({ page }) => {
-  await page.route('**/api/docs/guide', route => route.fulfill({
+  await page.route('**/api/v1/docs/guide', route => route.fulfill({
     json: {
       steps: [{ id: 1, title: '创建应用', desc: '复制应用标识', icon: 'app' }],
       code_examples: [],
@@ -203,8 +203,8 @@ test('keeps scope tabs after the status code control and hides refresh on mobile
 })
 
 test('keeps long API reader sections stacked without overlap below the compact-desktop breakpoint', async ({ page }) => {
-  await page.unroute('**/api/docs/api')
-  await page.route('**/api/docs/api', route => route.fulfill({ json: portraitDocsApiFixture }))
+  await page.unroute('**/api/v1/docs/api')
+  await page.route('**/api/v1/docs/api', route => route.fulfill({ json: portraitDocsApiFixture }))
   await page.setViewportSize({ width: 627, height: 900 })
   await page.goto('/docs/api')
 
@@ -230,8 +230,8 @@ test('keeps long API reader sections stacked without overlap below the compact-d
 })
 
 test('keeps the narrow API search toolbar outside the content scroll region', async ({ page }) => {
-  await page.unroute('**/api/docs/api')
-  await page.route('**/api/docs/api', route => route.fulfill({ json: overflowingDocsApiFixture }))
+  await page.unroute('**/api/v1/docs/api')
+  await page.route('**/api/v1/docs/api', route => route.fulfill({ json: overflowingDocsApiFixture }))
   await page.setViewportSize({ width: 627, height: 437 })
   await page.goto('/docs/api')
 
@@ -376,8 +376,8 @@ test('aligns API documentation detail cards with the desktop detail scrollbar gu
 test('aligns detail cards after asynchronous content creates the detail scrollbar', async ({ page, browserName }) => {
   // Reason: Firefox headless does not reserve a stable scrollbar gutter for these layout assertions.
   test.skip(browserName !== 'chromium', 'Firefox headless does not reserve a stable scrollbar gutter')
-  await page.unroute('**/api/docs/api')
-  await page.route('**/api/docs/api', async route => {
+  await page.unroute('**/api/v1/docs/api')
+  await page.route('**/api/v1/docs/api', async route => {
     await new Promise(resolve => setTimeout(resolve, 100))
     await route.fulfill({ json: overflowingDocsApiFixture })
   })
@@ -435,8 +435,8 @@ test('aligns the desktop scope switch with the API detail card', async ({ page, 
 })
 
 test('aligns compact portrait API detail card with the navigation card', async ({ page }) => {
-  await page.unroute('**/api/docs/api')
-  await page.route('**/api/docs/api', route => route.fulfill({ json: portraitDocsApiFixture }))
+  await page.unroute('**/api/v1/docs/api')
+  await page.route('**/api/v1/docs/api', route => route.fulfill({ json: portraitDocsApiFixture }))
   await page.setViewportSize({ width: 935, height: 1568 })
   await page.goto('/docs/api')
 

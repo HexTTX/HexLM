@@ -16,9 +16,9 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DOMWrapper, flushPromises, mount } from '@vue/test-utils'
-import { nextTick } from 'vue'
+import { nextTick, reactive } from 'vue'
 import DocsGuide from './DocsGuide.vue'
-import { docsApi } from '@/lib/axios'
+import api from '@/lib/axios'
 
 const toast = {
   success: vi.fn(),
@@ -27,9 +27,16 @@ const toast = {
   deleted: vi.fn()
 }
 const writeText = vi.fn()
+const route = reactive<{ query: Record<string, string> }>({ query: {} })
+const replace = vi.fn()
+
+vi.mock('vue-router', () => ({
+  useRoute: () => route,
+  useRouter: () => ({ replace })
+}))
 
 vi.mock('@/lib/axios', () => ({
-  docsApi: {
+  default: {
     get: vi.fn()
   }
 }))
@@ -39,13 +46,13 @@ vi.mock('@/composables/useToast', () => ({
 }))
 
 vi.mock('@/components/ui/tabs', () => ({
-  Tabs: { props: ['modelValue'], emits: ['update:modelValue'], template: '<div><slot /></div>' },
+  Tabs: { name: 'Tabs', props: ['modelValue'], emits: ['update:modelValue'], template: '<div><slot /></div>' },
   TabsContent: { props: ['value'], template: '<div><slot /></div>' },
   TabsList: { template: '<div><slot /></div>' },
   TabsTrigger: { props: ['value'], template: '<button type="button"><slot /></button>' }
 }))
 
-const mockedDocsGet = vi.mocked(docsApi.get)
+const mockedDocsGet = vi.mocked(api.get)
 
 const guidePayload = {
   steps: [
@@ -53,8 +60,8 @@ const guidePayload = {
     { id: 2, title: '集成 SDK', desc: '按语言选择 SDK 并配置密钥', icon: 'sdk' }
   ],
   code_examples: [
-    { language: 'CSharp', title: 'C# 接入示例', code: 'client.Verify("token");' },
-    { language: 'Python', title: 'Python 接入示例', code: 'client.verify("token")' }
+    { id: 'csharp', language: 'C#', title: 'C# 接入示例', code: 'client.Verify("token");' },
+    { id: 'python', language: 'Python', title: 'Python 接入示例', code: 'client.verify("token")' }
   ],
   faqs: [
     { question: '如何处理验签失败？', answer: '请检查时间戳、nonce 和签名密钥。' }
@@ -70,6 +77,10 @@ async function mountDocsGuide() {
   await flushPromises()
   await flushPromises()
   return wrapper
+}
+
+function activeExampleTab(wrapper: ReturnType<typeof mount>) {
+  return wrapper.findComponent({ name: 'Tabs' }).props('modelValue')
 }
 
 function buttonByText(wrapper: ReturnType<typeof mount>, text: string) {
@@ -94,6 +105,7 @@ describe('DocsGuide', () => {
       configurable: true,
       value: { writeText }
     })
+    route.query = {}
     mockGuideResponse()
   })
 
@@ -105,13 +117,13 @@ describe('DocsGuide', () => {
   it('loads guide docs and renders steps code examples and faqs', async () => {
     const wrapper = await mountDocsGuide()
 
-    expect(mockedDocsGet).toHaveBeenCalledWith('/guide')
+    expect(mockedDocsGet).toHaveBeenCalledWith('/docs/guide')
     expect(wrapper.text()).toContain('接入步骤')
     expect(wrapper.text()).toContain('创建应用')
     expect(wrapper.text()).toContain('在后台创建应用并复制 AppID')
     expect(wrapper.text()).toContain('集成 SDK')
     expect(wrapper.text()).toContain('代码示例')
-    expect(wrapper.text()).toContain('CSharp')
+    expect(wrapper.text()).toContain('C#')
     expect(wrapper.text()).toContain('C# 接入示例')
     expect(wrapper.text()).toContain('client.Verify("token");')
     expect(wrapper.text()).toContain('常见问题')
@@ -133,6 +145,44 @@ describe('DocsGuide', () => {
     expect(wrapper.get('[data-testid="docs-guide-content"]').attributes('style')).toContain('margin-right: -6px')
   })
 
+  it('opens the code example named by the lang query', async () => {
+    route.query = { lang: 'python' }
+
+    const wrapper = await mountDocsGuide()
+
+    expect(activeExampleTab(wrapper)).toBe('python')
+    expect(replace).not.toHaveBeenCalled()
+  })
+
+  it('falls back to the first code example for an unknown lang query', async () => {
+    route.query = { lang: 'rust' }
+
+    const wrapper = await mountDocsGuide()
+
+    expect(activeExampleTab(wrapper)).toBe('csharp')
+  })
+
+  it('writes the selected code example into the lang query', async () => {
+    route.query = { lang: 'csharp' }
+    const wrapper = await mountDocsGuide()
+
+    wrapper.findComponent({ name: 'Tabs' }).vm.$emit('update:modelValue', 'python')
+    await nextTick()
+
+    expect(replace).toHaveBeenCalledWith({ query: { lang: 'python' } })
+    expect(activeExampleTab(wrapper)).toBe('python')
+  })
+
+  it('switches the code example when the lang query changes externally', async () => {
+    const wrapper = await mountDocsGuide()
+    expect(activeExampleTab(wrapper)).toBe('csharp')
+
+    route.query = { lang: 'python' }
+    await nextTick()
+
+    expect(activeExampleTab(wrapper)).toBe('python')
+  })
+
   it('copies code example and shows success toast', async () => {
     const wrapper = await mountDocsGuide()
 
@@ -150,7 +200,7 @@ describe('DocsGuide', () => {
     await buttonByText(wrapper, '刷新').trigger('click')
     await flushPromises()
 
-    expect(mockedDocsGet).toHaveBeenCalledWith('/guide')
+    expect(mockedDocsGet).toHaveBeenCalledWith('/docs/guide')
     expect(toast.success).toHaveBeenCalledWith('使用指南已刷新')
   })
 
@@ -211,7 +261,7 @@ describe('DocsGuide', () => {
     mockedDocsGet.mockResolvedValueOnce({
       data: {
         steps: [{ id: 1, title: '更新后的接入步骤', desc: '重新加载成功', icon: 'app' }],
-        code_examples: [{ language: 'Go', title: 'Go 接入示例', code: 'client.Verify(token)' }],
+        code_examples: [{ id: 'go', language: 'Go', title: 'Go 接入示例', code: 'client.Verify(token)' }],
         faqs: [{ question: '如何重试？', answer: '点击重试按钮。' }]
       }
     })

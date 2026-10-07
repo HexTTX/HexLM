@@ -16,7 +16,7 @@
 
 import axios, { AxiosError, type InternalAxiosRequestConfig } from 'axios';
 import { useUserStore, type UserInfo } from '@/stores/user';
-import { API_PATHS, getApiBaseUrl, getApiBaseUrlWithVersion } from '@/config/api';
+import { getApiBaseUrl, getApiBaseUrlWithVersion } from '@/config/api';
 import { useToast } from '@/composables/useToast';
 import { backendDown } from '@/lib/backendHealth';
 
@@ -47,13 +47,6 @@ export const authApi = axios.create({
 export const publicApi = axios.create({
   baseURL: getApiBaseUrl(),
   timeout: 10000,
-  withCredentials: true,
-});
-
-// 文档公开接口：集中维护 docs baseURL。
-export const docsApi = axios.create({
-  baseURL: getApiBaseUrl() + API_PATHS.docs,
-  timeout: 5000,
   withCredentials: true,
 });
 

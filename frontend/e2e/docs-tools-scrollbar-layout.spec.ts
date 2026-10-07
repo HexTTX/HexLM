@@ -43,7 +43,7 @@ test.beforeEach(async ({ page }) => {
       return
     }
 
-    if (path === '/api/docs/api') {
+    if (path === '/api/v1/docs/api') {
       await route.fulfill({
         json: {
           groups: [{
@@ -56,7 +56,7 @@ test.beforeEach(async ({ page }) => {
       return
     }
 
-    if (path === '/api/docs/guide') {
+    if (path === '/api/v1/docs/guide') {
       await route.fulfill({
         json: {
           steps: [{ id: 1, title: '创建应用', desc: '复制应用标识', icon: 'app' }],
@@ -67,7 +67,7 @@ test.beforeEach(async ({ page }) => {
       return
     }
 
-    if (path === '/api/docs/sdk') {
+    if (path === '/api/v1/docs/sdk') {
       await route.fulfill({
         json: {
           sdk_list: [{
@@ -81,7 +81,7 @@ test.beforeEach(async ({ page }) => {
             features: ['授权验证'],
             download_url: 'https://example.test/csharp.zip',
             github_url: '',
-            doc_url: '/docs/sdk/csharp',
+            doc_url: '/docs/guide?lang=csharp',
             color: 'text-blue-500',
             bg: 'bg-blue-500/10',
           }],

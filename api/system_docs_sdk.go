@@ -28,103 +28,102 @@ import (
 )
 
 const (
-	sdkReleaseVersion = "0.1.0"
-	sdkReleaseDate    = "2026-06-27"
-	sdkRepositoryURL  = "https://github.com/HexLM/HexLM"
+	// sdkVersion is the one version the four SDKs ship under; a test holds it to the Go SDK's.
+	sdkVersion       = "1.0.0"
+	sdkReleaseDate   = "2026-10-08"
+	sdkRepositoryURL = "https://github.com/HexTTX/HexLM"
 )
 
 type sdkAssetStatFunc func(string) (os.FileInfo, error)
 
-func sdkDownloadURL(relativePath string, stat sdkAssetStatFunc) (string, error) {
-	if relativePath == "" {
-		return "", nil
+// sdkDownload says where the archive of one SDK comes from: this server's downloads/sdk
+// directory when the operator put it there (an intranet deployment may not reach GitHub), else
+// the GitHub release of this server's version, which carries the SDKs built for it. The size is
+// known only for a local file.
+func sdkDownload(id string, stat sdkAssetStatFunc) (url, size string, err error) {
+	name := "hexlm-sdk-" + id + "-" + sdkVersion + ".zip"
+	local := "/downloads/sdk/" + name
+	info, err := stat(config.ResolvePath(strings.TrimPrefix(local, "/")))
+	switch {
+	case err == nil && !info.IsDir():
+		return local, formatSDKSize(info.Size()), nil
+	case err != nil && !os.IsNotExist(err):
+		return "", "", fmt.Errorf("stat SDK archive %q: %w", local, err)
 	}
-
-	fullPath := config.ResolvePath(strings.TrimPrefix(relativePath, "/"))
-	fileInfo, err := stat(fullPath)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return "", nil
-		}
-		return "", fmt.Errorf("stat SDK asset %q: %w", relativePath, err)
-	}
-	if fileInfo.IsDir() {
-		return "", nil
-	}
-	return relativePath, nil
+	return sdkRepositoryURL + "/releases/download/v" + Version + "/" + name, "", nil
 }
 
-func GetSdkDocs(c *gin.Context) {
-	sdkDownloads := []struct {
-		id           string
-		relativePath string
-	}{
-		{id: "csharp", relativePath: "/downloads/sdk/XlmRuntime-csharp-" + sdkReleaseVersion + ".zip"},
-		{id: "cpp", relativePath: "/downloads/sdk/XlmRuntime-cpp-" + sdkReleaseVersion + ".zip"},
-		{id: "python", relativePath: "/downloads/sdk/XlmRuntime-python-" + sdkReleaseVersion + ".zip"},
-		{id: "go", relativePath: "/downloads/sdk/XlmRuntime-go-" + sdkReleaseVersion + ".zip"},
+func formatSDKSize(bytes int64) string {
+	switch {
+	case bytes >= 1<<20:
+		return fmt.Sprintf("%.1f MB", float64(bytes)/(1<<20))
+	case bytes >= 1<<10:
+		return fmt.Sprintf("%.0f KB", float64(bytes)/(1<<10))
 	}
-	downloadURLs := make(map[string]string, len(sdkDownloads))
-	for _, sdk := range sdkDownloads {
-		downloadURL, err := sdkDownloadURL(sdk.relativePath, os.Stat)
+	return fmt.Sprintf("%d B", bytes)
+}
+
+// sdkCatalog describes each SDK as the download page shows it. The ids are also the guide's
+// code example ids, which the page links to.
+var sdkCatalog = []struct {
+	id, name, language, icon, color, bg string
+	features                            []string
+}{
+	{
+		id: "go", name: "Go SDK", language: "Go 1.26+ · Windows / Linux / macOS",
+		icon: "Terminal", color: "text-cyan-500", bg: "bg-cyan-500/10",
+		features: []string{"纯 Go 实现，不依赖 hexlm.dll", "同机多开共用一个会话", "go get 或下载源码包", "context 控制超时与取消"},
+	},
+	{
+		id: "cpp", name: "C++ / C 接口", language: "C++17 · Windows x86 / x64",
+		icon: "Braces", color: "text-blue-500", bg: "bg-blue-500/10",
+		features: []string{"hexlm.dll、导入库与静态库", "C 接口 stdcall，易语言、Delphi 可直接调", "静态运行库，不用装 VC 运行库", "入参与结果都是 JSON"},
+	},
+	{
+		id: "csharp", name: "C# SDK", language: ".NET Framework 4.6.2+ / .NET 8+",
+		icon: "Hash", color: "text-purple-500", bg: "bg-purple-500/10",
+		features: []string{"强类型异步方法，结果对象不抛异常", "nupkg 内含 x86 与 x64 原生库", "AnyCPU 按进程位数自动加载", "无第三方依赖"},
+	},
+	{
+		id: "python", name: "Python SDK", language: "Python 3.10+ · Windows x86 / x64",
+		icon: "Code2", color: "text-yellow-500", bg: "bg-yellow-500/10",
+		features: []string{"wheel 内含对应位数的 hexlm.dll", "dataclass 消息类型，带类型注解", "同步调用，失败抛 HexlmError", "无第三方依赖"},
+	},
+}
+
+// GetSdkDocs answers the SDK download page: the four SDKs, how to install each, and their
+// release history.
+func GetSdkDocs(c *gin.Context) {
+	sdkList := make([]gin.H, 0, len(sdkCatalog))
+	for _, sdk := range sdkCatalog {
+		url, size, err := sdkDownload(sdk.id, os.Stat)
 		if err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "SDK 文档资源检查失败"})
 			return
 		}
-		downloadURLs[sdk.id] = downloadURL
-	}
-
-	sdkList := []gin.H{
-		{
-			"id": "csharp", "name": "C# SDK", "language": "C# / .NET 10",
-			"icon": "Hash", "version": sdkReleaseVersion, "size": "79KB", "updated": sdkReleaseDate,
-			"features":     []string{"Blake3 + HMAC", "config signature", "response signature", "AES-GCM + X25519"},
-			"download_url": downloadURLs["csharp"],
-			"github_url":   sdkRepositoryURL,
-			"doc_url":      "/docs/sdk/csharp",
-			"color":        "text-purple-500", "bg": "bg-purple-500/10",
-		},
-		{
-			"id": "cpp", "name": "C++ SDK", "language": "C++ 17+",
-			"icon": "Braces", "version": sdkReleaseVersion, "size": "199KB", "updated": sdkReleaseDate,
-			"features":     []string{"DLL + static lib", "x86/x64", "zero deps", "29 tests"},
-			"download_url": downloadURLs["cpp"],
-			"github_url":   sdkRepositoryURL,
-			"doc_url":      "/docs/sdk/cpp",
-			"color":        "text-blue-500", "bg": "bg-blue-500/10",
-		},
-		{
-			"id": "python", "name": "Python SDK", "language": "Python 3.11+",
-			"icon": "Code2", "version": sdkReleaseVersion, "size": "28KB", "updated": sdkReleaseDate,
-			"features":     []string{"pip install", "Blake3 / SHA256", "33 tests", "example"},
-			"download_url": downloadURLs["python"],
-			"github_url":   sdkRepositoryURL,
-			"doc_url":      "/docs/sdk/python",
-			"color":        "text-yellow-500", "bg": "bg-yellow-500/10",
-		},
-		{
-			"id": "go", "name": "Go SDK", "language": "Go 1.21+",
-			"icon": "Terminal", "version": sdkReleaseVersion, "size": "32KB", "updated": sdkReleaseDate,
-			"features":     []string{"go get", "concurrent safe", "AES-GCM + X25519", "30 tests"},
-			"download_url": downloadURLs["go"],
-			"github_url":   sdkRepositoryURL,
-			"doc_url":      "/docs/sdk/go",
-			"color":        "text-cyan-500", "bg": "bg-cyan-500/10",
-		},
+		sdkList = append(sdkList, gin.H{
+			"id": sdk.id, "name": sdk.name, "language": sdk.language, "icon": sdk.icon,
+			"version": sdkVersion, "size": size, "updated": sdkReleaseDate,
+			"features":     sdk.features,
+			"download_url": url,
+			"github_url":   sdkRepositoryURL + "/tree/main/sdk/" + sdk.id,
+			"doc_url":      "/docs/guide?lang=" + sdk.id,
+			"color":        sdk.color, "bg": sdk.bg,
+		})
 	}
 
 	installCommands := []gin.H{
-		{"language": "NuGet (C#)", "command": "dotnet add package XlmRuntime"},
-		{"language": "vcpkg (C++)", "command": "vcpkg install xlm-runtime"},
-		{"language": "pip (Python)", "command": "pip install xlm-runtime"},
-		{"language": "Go Modules", "command": "go get github.com/hexlm/xlm-runtime"},
+		{"language": "Go Modules", "command": "go get github.com/HexTTX/HexLM/sdk/go@v" + sdkVersion},
+		{"language": "C++ (MSVC)", "command": `cl /std:c++17 /I include app.cpp x64\hexlm.lib`},
+		{"language": "NuGet (C#)", "command": "dotnet add package HexLM.Sdk --version " + sdkVersion + " --source <解压目录>"},
+		{"language": "pip (Python)", "command": "pip install hexlm_sdk-" + sdkVersion + "-py3-none-win_amd64.whl"},
 	}
 
 	changelog := []gin.H{
-		{"tag": "NEW", "sdk": "Go SDK", "version": "v" + sdkReleaseVersion, "desc": "First release with 16 API methods and 3 encryption modes", "date": sdkReleaseDate},
-		{"tag": "NEW", "sdk": "Python SDK", "version": "v" + sdkReleaseVersion, "desc": "First release with Lightweight/Static/Dynamic encryption", "date": "2026-06-26"},
-		{"tag": "NEW", "sdk": "C# SDK", "version": "v" + sdkReleaseVersion, "desc": "First release with .NET 10 support, 34 unit tests", "date": "2026-06-25"},
-		{"tag": "NEW", "sdk": "C++ SDK", "version": "v" + sdkReleaseVersion, "desc": "Refactored C ABI to 16 methods, config + response signature", "date": "2026-06-25"},
+		{"tag": "NEW", "sdk": "Go SDK", "version": "v" + sdkVersion, "desc": "按新终端协议重写：加密帧、续签与心跳，多开共用会话", "date": sdkReleaseDate},
+		{"tag": "NEW", "sdk": "C++ / C 接口", "version": "v" + sdkVersion, "desc": "Windows 原生核心 hexlm.dll，C# 与 Python 共用", "date": sdkReleaseDate},
+		{"tag": "NEW", "sdk": "C# SDK", "version": "v" + sdkVersion, "desc": "包装 hexlm.dll，同时支持 .NET Framework 与 .NET 8", "date": sdkReleaseDate},
+		{"tag": "NEW", "sdk": "Python SDK", "version": "v" + sdkVersion, "desc": "ctypes 包装 hexlm.dll，x86 与 x64 各出一个 wheel", "date": sdkReleaseDate},
 	}
 
 	c.JSON(http.StatusOK, gin.H{

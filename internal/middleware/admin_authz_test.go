@@ -73,6 +73,8 @@ func TestAdminRoutePermissionMapsKnownDomainsAndDiagnostics(t *testing.T) {
 		{http.MethodGet, "/api/v1/agents/wholesale/fetches", "ledger:read"},
 		{http.MethodGet, "/api/v1/agents/wholesale/buyers", "pricing:view"},
 		{http.MethodGet, "/api/v1/agents/wholesale/items", "pricing:view"},
+		{http.MethodGet, "/api/v1/docs/sdk", "admin:docs:read"},
+		{http.MethodGet, "/api/v1/docs/guide", "admin:docs:read"},
 	}
 	for _, tt := range tests {
 		got, ok := AdminRoutePermission(tt.method, tt.path)
@@ -93,6 +95,8 @@ func TestAdminRoutePermissionFailsClosedForUnknownRoutes(t *testing.T) {
 		{http.MethodPost, "/api/v1/promotions"},
 		{http.MethodGet, "/api/v1/payment/channels"},
 		{http.MethodPost, "/api/v1/payment/channels/health-check"},
+		// The docs are read-only.
+		{http.MethodPost, "/api/v1/docs/sdk"},
 	} {
 		_, ok = AdminRoutePermission(route.method, route.path)
 		require.False(t, ok, "%s %s should not be mapped", route.method, route.path)
@@ -116,4 +120,7 @@ func TestAdminAuthorizationMiddlewareAllowsAdminAndRejectsMissingOrDeniedPermiss
 	require.Equal(t, http.StatusNoContent, request(models.UserRoleSuperAdmin, "/api/v1/system/debug").Code)
 	require.Equal(t, http.StatusForbidden, request(models.UserRoleAuditor, "/api/v1/apps").Code)
 	require.Equal(t, http.StatusForbidden, request(models.UserRoleAdmin, "/api/v1/not-mapped").Code)
+	// Console accounts read the developer docs; other roles do not.
+	require.Equal(t, http.StatusNoContent, request(models.UserRoleAdmin, "/api/v1/docs/guide").Code)
+	require.Equal(t, http.StatusForbidden, request(models.UserRoleAgent, "/api/v1/docs/guide").Code)
 }

@@ -39,8 +39,7 @@ describe('api config', () => {
 
   it('keeps special paths outside the versioned admin API prefix', () => {
     expect(API_PATHS).toEqual({
-      auth: '/auth',
-      docs: '/api/docs'
+      auth: '/auth'
     })
 
     expect(Object.values(API_PATHS).every(path => !path.startsWith('/api/v1'))).toBe(true)

@@ -15,7 +15,8 @@
  ******************************************************************************/
 
 <script setup lang="ts">
-import { ref, onBeforeUnmount, onMounted, computed, nextTick } from 'vue';
+import { ref, onBeforeUnmount, onMounted, computed, nextTick, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 import ListEmptyState from '@/components/ListEmptyState.vue';
 import ListErrorState from '@/components/ListErrorState.vue';
 import StaleDataAlert from '@/components/StaleDataAlert.vue';
@@ -27,10 +28,12 @@ import {
     Copy, Loader2, RefreshCw, BookOpen, FileCode, HelpCircle
 } from 'lucide-vue-next';
 import { useToast } from '@/composables/useToast';
-import { docsApi } from '@/lib/axios';
+import api from '@/lib/axios';
 import { getLoadErrorMessage } from '@/utils/errors';
 
 const toast = useToast();
+const route = useRoute();
+const router = useRouter();
 
 interface Step {
     id: number;
@@ -40,6 +43,7 @@ interface Step {
 }
 
 interface CodeExample {
+    id: string;
     language: string;
     title: string;
     code: string;
@@ -57,7 +61,7 @@ const loadError = ref('');
 const steps = ref<Step[]>([]);
 const codeExamples = ref<CodeExample[]>([]);
 const faqs = ref<FAQ[]>([]);
-const activeTab = ref('csharp');
+const activeTab = ref('');
 const guideScrollContainer = ref<HTMLElement | null>(null);
 const guideScrollbarWidth = ref(0);
 
@@ -83,19 +87,13 @@ async function fetchGuideDocs(refresh = false) {
     }
     loadError.value = '';
     try {
-        const res = await docsApi.get('/guide');
+        const res = await api.get('/docs/guide');
         if (res.data) {
             steps.value = res.data.steps || [];
             codeExamples.value = res.data.code_examples || [];
             faqs.value = res.data.faqs || [];
 
-            // 设置默认激活的代码示例 tab
-            if (codeExamples.value.length > 0) {
-                const firstExample = codeExamples.value[0];
-                if (firstExample) {
-                    activeTab.value = firstExample.language.toLowerCase();
-                }
-            }
+            activeTab.value = resolveExampleTab(queryLang.value);
         }
         return true;
     } catch (error) {
@@ -124,6 +122,30 @@ const copyCode = (code: string) => {
     navigator.clipboard.writeText(code);
     toast.success('代码已复制');
 };
+
+// The example tab follows the lang query, so a link from the SDK page or a shared URL opens that language.
+const queryLang = computed(() => (typeof route.query.lang === 'string' ? route.query.lang : ''));
+
+function resolveExampleTab(lang: string) {
+    if (codeExamples.value.some(example => example.id === lang)) {
+        return lang;
+    }
+    return codeExamples.value[0]?.id ?? '';
+}
+
+function selectExampleTab(value: string | number) {
+    const lang = String(value);
+    activeTab.value = lang;
+    if (lang !== queryLang.value) {
+        router.replace({ query: { ...route.query, lang } });
+    }
+}
+
+watch(queryLang, (lang) => {
+    if (codeExamples.value.length > 0) {
+        activeTab.value = resolveExampleTab(lang);
+    }
+});
 
 onMounted(() => {
     window.addEventListener('resize', syncGuideScrollbarWidth);
@@ -201,16 +223,16 @@ onBeforeUnmount(() => {
                         </div>
 
                         <ListEmptyState v-if="codeExamples.length === 0" :icon="FileCode" message="暂无代码示例" compact />
-                        <Tabs v-else v-model="activeTab" class="w-full">
+                        <Tabs v-else :model-value="activeTab" class="w-full" @update:model-value="selectExampleTab">
                             <TabsList class="mb-4">
-                                <TabsTrigger v-for="example in codeExamples" :key="example.language"
-                                    :value="example.language.toLowerCase()">
+                                <TabsTrigger v-for="example in codeExamples" :key="example.id"
+                                    :value="example.id">
                                     {{ example.language }}
                                 </TabsTrigger>
                             </TabsList>
 
-                            <TabsContent v-for="example in codeExamples" :key="example.language"
-                                :value="example.language.toLowerCase()">
+                            <TabsContent v-for="example in codeExamples" :key="example.id"
+                                :value="example.id">
                                 <div class="space-y-2">
                                     <div class="flex items-center justify-between">
                                         <p class="text-sm font-medium text-muted-foreground">{{ example.title }}</p>

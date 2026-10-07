@@ -23,7 +23,7 @@ import DocsResponsePanel from './components/DocsResponsePanel.vue'
 import DocsHistoryPanel from './components/DocsHistoryPanel.vue'
 import DocsHistoryDetailDialog from './components/DocsHistoryDetailDialog.vue'
 import { useAppStore } from '@/stores/app'
-import api, { docsApi, toolApi } from '@/lib/axios'
+import api, { toolApi } from '@/lib/axios'
 
 const toast = {
   info: vi.fn(),
@@ -41,9 +41,6 @@ vi.mock('@/lib/axios', () => ({
     post: vi.fn(),
     put: vi.fn(),
     delete: vi.fn()
-  },
-  docsApi: {
-    get: vi.fn()
   },
   toolApi: {
     get: vi.fn(),
@@ -72,7 +69,6 @@ vi.mock('@/components/ui/select', () => ({
 const mockedApiGet = vi.mocked(api.get)
 const mockedToolGet = vi.mocked(toolApi.get)
 const mockedToolPost = vi.mocked(toolApi.post)
-const mockedDocsGet = vi.mocked(docsApi.get)
 const mountedWrappers: VueWrapper[] = []
 
 // The live client docs list no endpoints of their own, so the example groups stand in for client
@@ -120,8 +116,13 @@ const docsGroups = [
   }
 ]
 
-function mockDocsResponse() {
-  mockedDocsGet.mockResolvedValue({ data: { groups: structuredClone(docsGroups) } })
+// The authenticated api client serves both the docs index and the admin endpoints under test.
+function mockApiGetResponses() {
+  mockedApiGet.mockImplementation(async (url: string) => (
+    url === '/docs/api'
+      ? { data: { groups: structuredClone(docsGroups) } }
+      : { status: 200, data: { version: '3.3.0' } }
+  ) as never)
 }
 
 function setupAppStore(currentAppId: string | null = 'app-1') {
@@ -180,10 +181,9 @@ describe('DocsTools', () => {
       configurable: true,
       value: { writeText }
     })
-    mockDocsResponse()
+    mockApiGetResponses()
     mockedToolGet.mockResolvedValue({ status: 200, data: { code: 0, message: 'ok' } })
     mockedToolPost.mockResolvedValue({ status: 201, data: { token: 'TOKEN' } })
-    mockedApiGet.mockResolvedValue({ status: 200, data: { version: '3.3.0' } })
     setupAppStore()
   })
 
@@ -286,7 +286,7 @@ describe('DocsTools', () => {
       'flex-1'
     ]))
 
-    expect(mockedDocsGet).toHaveBeenCalledWith('/api')
+    expect(mockedApiGet).toHaveBeenCalledWith('/docs/api')
     expect(wrapper.findComponent(DocsRequestEditorPanel).exists()).toBe(true)
     expect(wrapper.findComponent(DocsResponsePanel).exists()).toBe(true)
     expect(wrapper.findComponent(DocsHistoryPanel).exists()).toBe(true)
@@ -299,7 +299,7 @@ describe('DocsTools', () => {
     expect(wrapper.text()).toContain('/api/example/items')
     expect(wrapper.text()).toContain('提交示例消息')
     expect(wrapper.text()).not.toContain('系统信息')
-    expect(mockedApiGet).not.toHaveBeenCalled()
+    expect(mockedApiGet).toHaveBeenCalledTimes(1)
   })
 
   it('uses shared animated tabs for the api scope switch', async () => {
@@ -789,7 +789,7 @@ describe('DocsTools', () => {
   })
 
   it('falls back to local quick paths when api docs request fails', async () => {
-    mockedDocsGet.mockRejectedValueOnce(new Error('network error'))
+    mockedApiGet.mockRejectedValueOnce(new Error('network error'))
 
     const wrapper = await mountDocsTools()
 

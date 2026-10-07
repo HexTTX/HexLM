@@ -35,7 +35,7 @@ import { cn } from '@/lib/utils';
 import { useToast } from '@/composables/useToast';
 import { useAdminViewport } from '@/composables/useAdminViewport';
 import { useScrollbarContentAlignment } from '@/composables/useScrollbarContentAlignment';
-import { docsApi } from '@/lib/axios';
+import api from '@/lib/axios';
 import { getLoadErrorMessage } from '@/utils/errors';
 
 const toast = useToast();
@@ -272,7 +272,7 @@ async function fetchApiDocs(refresh = false) {
     }
     loadError.value = '';
     try {
-        const res = await docsApi.get('/api');
+        const res = await api.get('/docs/api');
         if (res.data) {
             apiGroups.value = normalizeApiGroups(res.data.groups || []);
             errorCodes.value = res.data.error_codes || [];

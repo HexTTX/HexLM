@@ -28,6 +28,10 @@ func registerAdminRoutes(r *gin.Engine) {
 	adminAPI := r.Group("/api/v1")
 	adminAPI.Use(middleware.AdminAuthMiddleware(), middleware.AdminAuthorizationMiddleware())
 	adminAPI.GET("/openapi.yaml", api.GetOpenAPIYAML)
+	// The developer docs are for the console's own accounts, not the public.
+	adminAPI.GET("/docs/api", api.GetApiDocs)
+	adminAPI.GET("/docs/sdk", api.GetSdkDocs)
+	adminAPI.GET("/docs/guide", api.GetGuideDocs)
 
 	registerAdminApplicationRoutes(adminAPI)
 	registerAdminCommerceRoutes(adminAPI)

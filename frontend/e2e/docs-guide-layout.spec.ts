@@ -27,11 +27,11 @@ test.beforeEach(async ({ page }) => {
       return
     }
 
-    if (path === '/api/docs/guide') {
+    if (path === '/api/v1/docs/guide') {
       await route.fulfill({
         json: {
           steps: [{ id: 1, title: '创建应用', desc: '复制应用标识', icon: 'app' }],
-          code_examples: [{ language: 'Go', title: 'Go 接入示例', code: 'client.Verify(token)' }],
+          code_examples: [{ id: 'go', language: 'Go', title: 'Go 接入示例', code: 'client.Verify(token)' }],
           faqs: [{ question: '如何处理验签失败？', answer: '检查签名配置。' }],
         },
       })

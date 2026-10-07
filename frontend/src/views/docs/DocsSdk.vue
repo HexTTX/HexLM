@@ -16,7 +16,7 @@
 
 <script setup lang="ts">
 import { ref, onMounted, computed } from 'vue';
-import { useRoute, useRouter } from 'vue-router';
+import { useRouter } from 'vue-router';
 import ListEmptyState from '@/components/ListEmptyState.vue';
 import ListErrorState from '@/components/ListErrorState.vue';
 import StaleDataAlert from '@/components/StaleDataAlert.vue';
@@ -26,19 +26,18 @@ import { Badge } from '@/components/ui/badge';
 import { Button, TooltipButton } from '@/components/ui/button';
 import {
     Package, Download, Github, FileCode, CheckCircle, ExternalLink,
-    Code2, Terminal, Braces, Hash, Gem, Loader2, Copy, AlertCircle, RefreshCw
+    Code2, Terminal, Braces, Hash, Gem, Loader2, Copy, RefreshCw
 } from 'lucide-vue-next';
 import { cn } from '@/lib/utils';
 import { useToast } from '@/composables/useToast';
 import { useAdminViewport } from '@/composables/useAdminViewport';
 import { useScrollbarContentAlignment } from '@/composables/useScrollbarContentAlignment';
-import { docsApi } from '@/lib/axios';
+import api from '@/lib/axios';
 import { getLoadErrorMessage } from '@/utils/errors';
 import type { Component } from 'vue';
 import { useMediaQuery } from '@vueuse/core';
 
 const toast = useToast();
-const route = useRoute();
 const router = useRouter();
 const { isCompactDesktopViewport } = useAdminViewport();
 const isMobileViewport = useMediaQuery('(max-width: 639px)');
@@ -105,7 +104,7 @@ async function fetchSdkDocs(refresh = false) {
     }
     loadError.value = '';
     try {
-        const res = await docsApi.get('/sdk');
+        const res = await api.get('/docs/sdk');
         if (res.data) {
             sdkList.value = res.data.sdk_list || [];
             installCommands.value = res.data.install_commands || [];
@@ -133,32 +132,6 @@ async function refreshSdkDocs() {
 }
 
 const totalSdks = computed(() => sdkList.value.length);
-const selectedSdkId = computed(() => {
-    const id = route.params.id;
-    return typeof id === 'string' ? id : '';
-});
-const displayedSdkList = computed(() => {
-    if (!selectedSdkId.value) {
-        return sdkList.value;
-    }
-
-    const selected = sdkList.value.find(item => item.id === selectedSdkId.value);
-    if (!selected) {
-        return sdkList.value;
-    }
-
-    return [
-        selected,
-        ...sdkList.value.filter(item => item.id !== selected.id),
-    ];
-});
-const selectedSdkName = computed(() => {
-    const selected = sdkList.value.find(item => item.id === selectedSdkId.value);
-    return selected?.name || '';
-});
-const missingSelectedSdk = computed(() =>
-    !!selectedSdkId.value && sdkList.value.length > 0 && !selectedSdkName.value
-);
 const hasDownload = (sdk: SdkItem) => !!sdk.download_url;
 
 const downloadSdk = (sdk: SdkItem) => {
@@ -171,7 +144,7 @@ const downloadSdk = (sdk: SdkItem) => {
 };
 
 const openSdkDocs = (sdk: SdkItem) => {
-    router.push(sdk.doc_url || `/docs/sdk/${sdk.id}`);
+    router.push(sdk.doc_url || `/docs/guide?lang=${sdk.id}`);
 };
 
 const copyCommand = (command: string) => {
@@ -230,9 +203,6 @@ onMounted(() => {
                                 <div data-testid="docs-sdk-summary-heading" class="flex min-w-0 flex-wrap items-center gap-2">
                                     <h3 class="font-bold">多语言 SDK 支持</h3>
                                     <Badge variant="secondary" class="text-[10px]">{{ totalSdks }} 个 SDK</Badge>
-                                    <Badge v-if="selectedSdkName" class="text-[10px] bg-primary/10 text-primary">
-                                        当前查看 {{ selectedSdkName }}
-                                    </Badge>
                                 </div>
                                 <Button
                                     v-if="!isCompactDesktopViewport && !isMobileViewport"
@@ -248,8 +218,8 @@ onMounted(() => {
                                 </Button>
                             </div>
                             <p class="text-sm text-muted-foreground">
-                                我们提供多种主流编程语言的 SDK，封装了授权验证、卡密激活、云端存储等核心功能。
-                                选择适合您项目的 SDK，按照文档快速集成。
+                                SDK 已实现终端协议（登录、会话续期、心跳、加密与升级校验），宿主程序直接调用方法即可，无需自行拼装请求。
+                                Go 为原生实现，C++、C#、Python 共用同一个 hexlm.dll 核心；下载优先由本服务器提供，服务器上没有文件时从当前服务器版本对应的 GitHub Release 获取。
                             </p>
                         </div>
                     </div>
@@ -263,28 +233,13 @@ onMounted(() => {
                 @retry="refreshSdkDocs"
             />
 
-            <Card v-if="missingSelectedSdk" class="shadow-none border-amber-500/30 bg-amber-500/5">
-                <CardContent class="p-4 flex items-start space-x-3">
-                    <AlertCircle class="w-5 h-5 text-amber-500 mt-0.5 shrink-0" />
-                    <div class="space-y-1">
-                        <p class="text-sm font-medium">未找到对应的 SDK 文档</p>
-                        <p class="text-xs text-muted-foreground">
-                            当前路径 <code class="font-mono">{{ selectedSdkId }}</code> 不存在，已切换为 SDK 总览列表。
-                        </p>
-                    </div>
-                </CardContent>
-            </Card>
-
             <!-- SDK列表 -->
-            <ListEmptyState v-if="displayedSdkList.length === 0" :icon="Package" message="暂无可用 SDK" />
+            <ListEmptyState v-if="sdkList.length === 0" :icon="Package" message="暂无可用 SDK" />
             <div v-else data-testid="docs-sdk-list-grid" class="grid grid-cols-1 gap-3 md:grid-cols-2 md:gap-4">
                 <Card
-                    v-for="sdk in displayedSdkList"
+                    v-for="sdk in sdkList"
                     :key="sdk.id"
-                    :class="cn(
-                        'app-content-panel shadow-none transition-all',
-                        selectedSdkId === sdk.id ? 'border-primary ring-1 ring-primary/20' : 'border-muted hover:border-primary/30'
-                    )">
+                    class="app-content-panel shadow-none transition-all border-muted hover:border-primary/30">
                     <CardContent class="p-4">
                         <div data-testid="docs-sdk-card-header" class="flex min-w-0 items-start justify-between gap-3 mb-4">
                             <div class="flex min-w-0 items-center gap-3">
@@ -308,8 +263,8 @@ onMounted(() => {
                         </div>
 
                         <div class="flex min-w-0 items-center justify-between gap-3 text-xs text-muted-foreground mb-4">
-                            <span>大小: {{ sdk.size }}</span>
-                            <span class="text-right">{{ hasDownload(sdk) ? `更新: ${sdk.updated}` : '下载暂未开放' }}</span>
+                            <span v-if="sdk.size">大小: {{ sdk.size }}</span>
+                            <span class="ml-auto text-right">{{ hasDownload(sdk) ? `更新: ${sdk.updated}` : '下载暂未开放' }}</span>
                         </div>
 
                         <div data-testid="docs-sdk-card-actions" class="flex min-w-0 items-center gap-2">

@@ -22,102 +22,200 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// GetGuideDocs 获取使用指南
-func GetGuideDocs(c *gin.Context) {
-	// 接入步骤
-	steps := []gin.H{
-		{"id": 1, "title": "创建应用", "desc": "在应用中心创建新应用，获取 AppID 和 AppSecret", "icon": "Package"},
-		{"id": 2, "title": "下载 SDK", "desc": "根据开发语言下载对应的 SDK 包", "icon": "Download"},
-		{"id": 3, "title": "初始化 SDK", "desc": "配置 AppID 和 AppSecret，初始化客户端", "icon": "Settings"},
-		{"id": 4, "title": "实现登录", "desc": "调用登录接口，获取会话令牌", "icon": "LogIn"},
-		{"id": 5, "title": "心跳保活", "desc": "定期调用心跳接口维持会话", "icon": "Heart"},
-		{"id": 6, "title": "功能集成", "desc": "根据业务需求调用其他接口", "icon": "Puzzle"},
+// The guide's examples, one per SDK, keyed by the SDK ids of the download page. Each is a whole
+// program against the SDK's real API; only the IDs and keys are placeholders.
+var guideExamples = []struct{ id, language, title, code string }{
+	{"go", "Go", "Go：恢复会话，没有就登录，再扣点", guideGoExample},
+	{"cpp", "C++", "C 接口：易语言、Delphi 也按这几个函数调", guideCExample},
+	{"csharp", "C#", "C#：结果对象，不抛异常", guideCSharpExample},
+	{"python", "Python", "Python：同步调用，失败抛 HexlmError", guidePythonExample},
+}
+
+const guideGoExample = `package main
+
+import (
+	"context"
+	"errors"
+	"log"
+
+	"github.com/HexTTX/HexLM/sdk/go/hexlm"
+)
+
+func main() {
+	client, err := hexlm.New(hexlm.Config{
+		ServerURL:  "https://lm.example.com",
+		SoftwareID: "YOUR_SOFTWARE_ID",
+		VersionID:  "YOUR_VERSION_ID",
+		VersionKey: "hlmv1:YOUR_VERSION_KEY",
+		AppVersion: "1.0.0",
+		OnMessage:  func(m hexlm.Message) { log.Println(m.Content) },
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer client.Close()
+
+	ctx := context.Background()
+	err = client.Resume(ctx)
+	if errors.Is(err, hexlm.ErrSignInRequired) {
+		// 显示登录界面，拿到账号与密码后：
+		err = client.SignInAccount(ctx, "alice", "password", hexlm.SignInOptions{})
+	}
+	if err != nil {
+		log.Fatal(err)
 	}
 
-	// 代码示例
-	codeExamples := []gin.H{
-		{
-			"language": "C#",
-			"title":    "C# 快速开始",
-			"code": `// 安装 NuGet 包
-// dotnet add package HexLM
+	balance, err := client.SpendCoins(ctx, 10)
+	if err != nil {
+		log.Fatal(err)
+	}
+	log.Println("余额", balance)
+}
+`
 
+const guideCExample = `#include <cstdio>
+
+#include "hexlm/hexlm.h"
+
+static void HEXLM_CALL OnEvent(void* /*user*/, const char* event_json) {
+  std::printf("%s\n", event_json);  // {"type":"message",...} 或 {"type":"session_end",...}
+}
+
+int main() {
+  hexlm_hooks hooks{};
+  hooks.on_event = OnEvent;
+  hexlm_client* client = nullptr;
+  char* error = nullptr;
+  const char* config =
+      R"({"server_url":"https://lm.example.com","software_id":"YOUR_SOFTWARE_ID",)"
+      R"("version_id":"YOUR_VERSION_ID","version_key":"hlmv1:YOUR_VERSION_KEY"})";
+  if (hexlm_create(config, &hooks, &client, &error) != HEXLM_OK) {
+    std::printf("%s\n", error);
+    hexlm_free(error);
+    return 1;
+  }
+
+  // 返回 0 成功；正数是服务端的状态码，负数是 SDK 的错误，详情都在 result 的 JSON 里。
+  char* result = nullptr;
+  int code = hexlm_call(client, "resume", "{}", &result);
+  if (code == HEXLM_E_SIGN_IN_REQUIRED) {
+    hexlm_free(result);
+    // 显示登录界面，拿到账号与密码后：
+    code = hexlm_call(client, "sign_in_account",
+                      R"({"user_name":"alice","password":"password"})", &result);
+  }
+  hexlm_free(result);
+  if (code == HEXLM_OK) {
+    code = hexlm_call(client, "coin_spend", R"({"amount":10})", &result);
+    std::printf("%d %s\n", code, result);
+    hexlm_free(result);
+  }
+  hexlm_destroy(client);
+  return code == HEXLM_OK ? 0 : 1;
+}
+`
+
+const guideCSharpExample = `using System;
 using HexLM;
 
-// 初始化客户端
-var client = new HexClient("YOUR_APP_ID", "YOUR_APP_SECRET");
-
-// 用户登录
-var result = await client.LoginAsync("username", "password", DeviceInfo.GetDeviceId());
-if (result.Success)
+var created = HexlmClient.Create(new HexlmConfig
 {
-    Console.WriteLine($"登录成功，Token: {result.Data.SessionToken}");
+    ServerUrl = "https://lm.example.com",
+    SoftwareId = "YOUR_SOFTWARE_ID",
+    VersionId = "YOUR_VERSION_ID",
+    VersionKey = "hlmv1:YOUR_VERSION_KEY",
+    AppVersion = "1.0.0",
+});
+if (!created.Ok)
+{
+    Console.WriteLine(created.Error);
+    return;
+}
 
-    // 启动心跳
-    client.StartHeartbeat();
-}`,
-		},
-		{
-			"language": "C++",
-			"title":    "C++ 快速开始",
-			"code": `#include <HexLM/client.h>
+using var client = created.Value;
+client.MessageReceived += (_, m) => Console.WriteLine(m.Content);
 
-// 初始化客户端
-hex::Client client("YOUR_APP_ID", "YOUR_APP_SECRET");
+var resumed = await client.ResumeAsync();
+if (resumed.Error?.Code == "sign_in_required")
+{
+    // 显示登录界面，拿到账号与密码后：
+    resumed = await client.SignInAccountAsync("alice", "password");
+}
+if (!resumed.Ok)
+{
+    Console.WriteLine(resumed.Error);
+    return;
+}
 
-// 用户登录
-auto result = client.login("username", "password", hex::get_device_id());
-if (result.success) {
-    std::cout << "登录成功，Token: " << result.data.session_token << std::endl;
+var spent = await client.SpendCoinsAsync(10);
+Console.WriteLine(spent.Ok ? $"余额 {spent.Value}" : spent.Error!.ToString());
+`
 
-    // 启动心跳
-    client.start_heartbeat();
-}`,
-		},
-		{
-			"language": "Python",
-			"title":    "Python 快速开始",
-			"code": `# pip install HexLM
-from HexLM import HexClient
+const guidePythonExample = `from hexlm import HexlmClient, HexlmConfig, HexlmError
 
-# 初始化客户端
-client = HexClient("YOUR_APP_ID", "YOUR_APP_SECRET")
+config = HexlmConfig(
+    server_url="https://lm.example.com",
+    software_id="YOUR_SOFTWARE_ID",
+    version_id="YOUR_VERSION_ID",
+    version_key="hlmv1:YOUR_VERSION_KEY",
+    app_version="1.0.0",
+)
 
-# 用户登录
-result = client.login("username", "password", device_id="your-device-id")
-if result.success:
-    print(f"登录成功，Token: {result.data.session_token}")
+with HexlmClient(config) as client:
+    client.on_message = lambda m: print(m.content)
+    try:
+        client.resume()
+    except HexlmError as e:
+        if e.code != "sign_in_required":
+            raise
+        # 显示登录界面，拿到账号与密码后：
+        client.sign_in_account("alice", "password")
+    print("余额", client.spend_coins(10))
+`
 
-    # 启动心跳
-    client.start_heartbeat()`,
-		},
+// GetGuideDocs answers the integration guide: the steps from an empty console to a working
+// terminal, one example per SDK, and the questions owners ask first.
+func GetGuideDocs(c *gin.Context) {
+	steps := []gin.H{
+		{"id": 1, "title": "建软件线与版本", "desc": "在「应用配置」页建好软件线，记下软件线 ID；在「版本管理」里发布版本，复制版本 ID 与版本公钥（hlmv1: 开头）。要推升级，再登记代码签名公钥。", "icon": "Package"},
+		{"id": 2, "title": "下载 SDK", "desc": "在「SDK 下载」页按语言下载，Go 也可以 go get。32 位宿主用 x86 的 DLL 或 wheel。", "icon": "Download"},
+		{"id": 3, "title": "填配置建客户端", "desc": "把服务地址、软件线 ID、版本 ID 与版本公钥写进配置，每个运行实例建一个客户端；同一台电脑多开时，各实例自动共用一个会话。", "icon": "Settings"},
+		{"id": 4, "title": "恢复或登录", "desc": "启动先恢复会话；提示需要登录时再显示登录界面，用账号、卡密、扫码或硬件狗登录。续签、心跳与断线重建都由 SDK 完成。", "icon": "LogIn"},
+		{"id": 5, "title": "调用功能", "desc": "兑换卡密、扣点、云变量、云函数凭证、托管文件、店内购买都各是一个方法；写操作自带幂等编号，重试不会重复执行。", "icon": "Puzzle"},
+		{"id": 6, "title": "发版与升级", "desc": "后台发布新版本后，用检查升级拿到升级信息，先核验清单签名再显示给用户，下载安装包时 SDK 会校验大小与摘要。", "icon": "Rocket"},
 	}
 
-	// 常见问题
+	codeExamples := make([]gin.H, 0, len(guideExamples))
+	for _, example := range guideExamples {
+		codeExamples = append(codeExamples, gin.H{
+			"id": example.id, "language": example.language, "title": example.title, "code": example.code,
+		})
+	}
+
 	faqs := []gin.H{
 		{
-			"question": "如何获取 AppID 和 AppSecret？",
-			"answer":   "在应用中心创建应用后，进入应用配置页面即可查看。AppSecret 仅显示一次，请妥善保管。",
+			"question": "版本公钥和代码签名公钥有什么区别？",
+			"answer":   "版本公钥（hlmv1: 开头）认的是这一版程序，SDK 用它跟服务端建会话，构建时整串写进配置；代码签名公钥用来核验升级清单的签名，只有要推升级时才需要。",
 		},
 		{
-			"question": "SDK 支持哪些开发语言？",
-			"answer":   "目前支持 C#、C++、Python、Go、易语言、Delphi 等主流语言，详见 SDK 下载页面。",
+			"question": "同一台电脑开多个实例算几台设备？",
+			"answer":   "同一软件线的多个实例共用一个会话，只算一台设备；最后一个实例退出时会话结束，下次启动用本机保存的凭据恢复，不用重新登录。",
 		},
 		{
-			"question": "心跳间隔是多少？",
-			"answer":   "默认心跳间隔为 30 秒，服务端会在心跳响应中返回下次心跳时间，SDK 会自动处理。心跳只负责保活，不直接扣费；计时时长由后端定时结算和主动登出补结算处理。",
+			"question": "设备名额满了怎么办？",
+			"answer":   "登录会返回状态码 30。问过用户后带上「同意换机」重新登录，会顶掉最早的那台设备；也可以用换机卡登录。",
 		},
 		{
-			"question": "如何处理设备绑定？",
-			"answer":   "首次登录时会自动绑定设备。用户可通过解绑接口更换设备，解绑次数可在应用配置中设置。",
+			"question": "没网的时候还能用吗？",
+			"answer":   "只有硬件狗登录的身份有离线宽限：在服务端给的时间窗内、本机时钟没被调回去时可以继续用。账号与卡密登录要能连上服务端。",
 		},
 		{
-			"question": "卡密登录和账密登录的区别？",
-			"answer":   "卡密登录可以自动创建用户（一卡一号模式）或绑定到现有账号。账密登录需要先注册用户。",
+			"question": "易语言、Delphi 能接吗？",
+			"answer":   "能。直接调 hexlm.dll 的 C 接口：建客户端、调用、销毁、释放字符串几个导出函数，x86 用 stdcall，入参与结果都是 JSON，声明见 C++ 包里的 hexlm.h。",
 		},
 		{
-			"question": "如何实现断线重连？",
-			"answer":   "SDK 内置了断线重连机制。当检测到会话失效时，会自动尝试重新登录并恢复心跳。",
+			"question": "心跳和续签要自己写吗？",
+			"answer":   "不用。心跳间隔与会话寿命由服务端随会话下发，SDK 自己续签、心跳和断线重建；宿主只处理会话结束的回调，比如被踢下线或版本被停用时提示用户。",
 		},
 	}
 

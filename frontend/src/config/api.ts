@@ -40,10 +40,8 @@ export const getApiBaseUrlWithVersion = (): string => {
   return `${getApiBaseUrl()}/api/${API_VERSION}`;
 };
 
-// API路径配置（用于特殊路径，如auth、docs等）
+// API路径配置（用于特殊路径，如auth等）
 export const API_PATHS = {
   // 认证相关（不需要版本号）
   auth: '/auth',
-  // 文档相关（不需要版本号）
-  docs: '/api/docs',
 } as const;

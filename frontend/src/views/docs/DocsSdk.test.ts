@@ -16,9 +16,8 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
-import { reactive } from 'vue'
 import DocsSdk from './DocsSdk.vue'
-import { docsApi } from '@/lib/axios'
+import api from '@/lib/axios'
 
 const toast = {
   success: vi.fn(),
@@ -26,18 +25,16 @@ const toast = {
   warning: vi.fn(),
   deleted: vi.fn()
 }
-const route = reactive<{ params: Record<string, string> }>({ params: {} })
 const push = vi.fn()
 const writeText = vi.fn()
 const open = vi.fn()
 
 vi.mock('vue-router', () => ({
-  useRoute: () => route,
   useRouter: () => ({ push })
 }))
 
 vi.mock('@/lib/axios', () => ({
-  docsApi: {
+  default: {
     get: vi.fn()
   }
 }))
@@ -46,7 +43,7 @@ vi.mock('@/composables/useToast', () => ({
   useToast: () => toast
 }))
 
-const mockedDocsGet = vi.mocked(docsApi.get)
+const mockedDocsGet = vi.mocked(api.get)
 
 const sdkPayload = {
   sdk_list: [
@@ -61,7 +58,7 @@ const sdkPayload = {
       features: ['授权验证', '卡密激活'],
       download_url: 'https://example.test/csharp.zip',
       github_url: 'https://github.com/example/csharp',
-      doc_url: '/docs/sdk/csharp',
+      doc_url: '/docs/guide?lang=csharp',
       color: 'text-blue-500',
       bg: 'bg-blue-500/10'
     },
@@ -71,7 +68,7 @@ const sdkPayload = {
       language: 'Python',
       icon: 'Braces',
       version: '1.1.0',
-      size: '96KB',
+      size: '',
       updated: '2026-05-10',
       features: ['云端存储'],
       download_url: '',
@@ -150,7 +147,6 @@ describe('DocsSdk', () => {
       value: { writeText }
     })
     vi.stubGlobal('open', open)
-    route.params = {}
     mockSdkResponse()
   })
 
@@ -162,7 +158,7 @@ describe('DocsSdk', () => {
   it('loads sdk docs and renders sdk list install commands and changelog', async () => {
     const wrapper = await mountDocsSdk()
 
-    expect(mockedDocsGet).toHaveBeenCalledWith('/sdk')
+    expect(mockedDocsGet).toHaveBeenCalledWith('/docs/sdk')
     expect(wrapper.text()).toContain('多语言 SDK 支持')
     expect(wrapper.text()).toContain('2 个 SDK')
     expect(wrapper.text()).toContain('C# SDK')
@@ -245,26 +241,11 @@ describe('DocsSdk', () => {
     ]))
   })
 
-  it('prioritizes selected sdk and shows selected badge', async () => {
-    route.params = { id: 'python' }
-
-    const wrapper = await mountDocsSdk()
-    const cards = wrapper.findAll('.shadow-none').filter(item => item.text().includes('SDK'))
-
-    expect(wrapper.text()).toContain('当前查看 Python SDK')
-    expect(cards[1]?.text()).toContain('Python SDK')
-    expect(wrapper.text()).not.toContain('未找到对应的 SDK 文档')
-  })
-
-  it('shows missing selected sdk notice and falls back to overview list', async () => {
-    route.params = { id: 'missing-sdk' }
-
+  it('hides the size when the sdk file is not on this server', async () => {
     const wrapper = await mountDocsSdk()
 
-    expect(wrapper.text()).toContain('未找到对应的 SDK 文档')
-    expect(wrapper.text()).toContain('missing-sdk')
-    expect(wrapper.text()).toContain('C# SDK')
-    expect(wrapper.text()).toContain('Python SDK')
+    expect(sdkCard(wrapper, 'C# SDK').text()).toContain('大小: 128KB')
+    expect(sdkCard(wrapper, 'Python SDK').text()).not.toContain('大小')
   })
 
   it('downloads sdk opens docs and copies install command', async () => {
@@ -274,7 +255,7 @@ describe('DocsSdk', () => {
     expect(open).toHaveBeenCalledWith('https://example.test/csharp.zip', '_blank', 'noopener,noreferrer')
 
     await iconButtonIn(wrapper, 'C# SDK', 0).trigger('click')
-    expect(push).toHaveBeenCalledWith('/docs/sdk/csharp')
+    expect(push).toHaveBeenCalledWith('/docs/guide?lang=csharp')
 
     copyButtonForCommand(wrapper, 'dotnet add package HexLM').click()
     expect(writeText).toHaveBeenCalledWith('dotnet add package HexLM')
@@ -289,7 +270,7 @@ describe('DocsSdk', () => {
     expect(downloadButton?.attributes('disabled')).toBeDefined()
 
     await iconButtonIn(wrapper, 'Python SDK', 0).trigger('click')
-    expect(push).toHaveBeenCalledWith('/docs/sdk/python')
+    expect(push).toHaveBeenCalledWith('/docs/guide?lang=python')
   })
 
   it('refreshes sdk docs and reports success', async () => {
@@ -300,7 +281,7 @@ describe('DocsSdk', () => {
     await buttonByText(wrapper, '刷新').trigger('click')
     await flushPromises()
 
-    expect(mockedDocsGet).toHaveBeenCalledWith('/sdk')
+    expect(mockedDocsGet).toHaveBeenCalledWith('/docs/sdk')
     expect(toast.success).toHaveBeenCalledWith('SDK 文档已刷新')
   })
 
@@ -372,7 +353,7 @@ describe('DocsSdk', () => {
           features: ['心跳守护'],
           download_url: '',
           github_url: '',
-          doc_url: '/docs/sdk/go',
+          doc_url: '/docs/guide?lang=go',
           color: 'text-cyan-500',
           bg: 'bg-cyan-500/10'
         }],

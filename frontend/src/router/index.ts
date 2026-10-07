@@ -267,16 +267,6 @@ appendChildRoute(rootRoute, { path: '/apps/announcement', redirect: '/market/not
 appendChildRoute(rootRoute, { path: '/agent/supply', redirect: '/agent/wholesale' });
 appendChildRoute(rootRoute, { path: '/agent/audit', redirect: { path: '/agent/wholesale', query: { tab: 'fetches' } } });
 
-
-appendChildRoute(rootRoute, {
-  path: '/docs/sdk/:id',
-  component: () => import('@/views/docs/DocsSdk.vue'),
-  meta: {
-    title: 'SDK 下载',
-    parent: { title: '开发文档', path: '/docs/sdk' }
-  }
-});
-
 const routes: RouteRecordRaw[] = [
   { path: '/', redirect: '/login' },
   { path: '/login', component: () => import('@/views/Login.vue'), meta: { public: true } },

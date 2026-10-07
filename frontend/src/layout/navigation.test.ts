@@ -25,10 +25,11 @@ describe('layout navigation state', () => {
     expect(getActiveParentMenu(menuItems, '/apps/info/advanced')?.path).toBe('/dashboard');
   });
 
-  it('keeps the closest child tab active for deeper routes', () => {
-    const docs = getActiveParentMenu(menuItems, '/docs/sdk/python');
+  it('resolves the integration guide under the developer docs menu', () => {
+    const docs = getActiveParentMenu(menuItems, '/docs/guide');
 
-    expect(getActiveChildMenuPath(docs?.children, '/docs/sdk/python')).toBe('/docs/sdk');
+    expect(docs?.title).toBe('开发文档');
+    expect(getActiveChildMenuPath(docs?.children, '/docs/guide')).toBe('/docs/guide');
   });
 
   it('falls back to the current route when no child tab owns it', () => {

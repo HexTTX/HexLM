@@ -131,7 +131,7 @@ func TestProxyRateLimitTemplatesProtectPublicTrafficWithoutLimitingAdminAPI(t *t
 	// limit_conn takes the bare zone name; "zone=" belongs to limit_conn_zone only and fails nginx -t.
 	require.Contains(t, nginx, "limit_conn hexlm_per_ip 10;")
 	require.NotContains(t, nginx, "limit_conn zone=")
-	require.Contains(t, nginx, "location ~ ^/(auth/|api/docs/|api/install/|api/store/|store/|order/|pay/back/|term$|pay/notify/|public/|ping$|health$|ready$) {")
+	require.Contains(t, nginx, "location ~ ^/(auth/|api/install/|api/store/|store/|order/|pay/back/|term$|pay/notify/|public/|ping$|health$|ready$) {")
 	// Order answers carry card numbers: rate limited like the rest of the store, never compressed.
 	require.Contains(t, nginx, "location ^~ /api/order/ {\n        gzip off;")
 	// Hosted transfers are rate limited like the rest of the public traffic and carry whole files.
@@ -142,7 +142,7 @@ func TestProxyRateLimitTemplatesProtectPublicTrafficWithoutLimitingAdminAPI(t *t
 
 	caddy := readText(t, "caddy/Caddyfile")
 	require.Contains(t, caddy, "zone hexlm_public_api")
-	require.Contains(t, caddy, "path /auth/* /api/docs/* /api/install/* /api/store/* /api/order/* /store/* /order/* /pay/back/* /term /api/xfer/* /pay/notify/* /public/* /ping /health /ready")
+	require.Contains(t, caddy, "path /auth/* /api/install/* /api/store/* /api/order/* /store/* /order/* /pay/back/* /term /api/xfer/* /pay/notify/* /public/* /ping /health /ready")
 	require.NotContains(t, caddy, "hexlm_register")
 	require.NotContains(t, caddy, "/client")
 	require.Contains(t, caddy, "@compressible not path /api/order/*")
