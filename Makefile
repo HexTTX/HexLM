@@ -36,6 +36,7 @@ run: frontend
 
 test-backend: frontend
 	go test ./...
+	cd sdk/go && go test ./...
 
 test-frontend:
 	cd frontend && npm run test -- --run --maxWorkers=1 --no-file-parallelism
@@ -50,7 +51,7 @@ lint-api-boundaries:
 
 # Regenerates the terminal payload code; needs protoc and protoc-gen-go on PATH.
 proto:
-	protoc --proto_path=proto --go_out=. --go_opt=module=hexlm proto/hexlm/term/v1/term.proto
+	protoc --proto_path=proto --go_out=sdk/go --go_opt=module=github.com/HexTTX/HexLM/sdk/go proto/hexlm/term/v1/term.proto
 
 test-coverage: frontend
 	go test -coverprofile=coverage.out ./...

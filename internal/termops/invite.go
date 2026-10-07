@@ -1,9 +1,9 @@
 package termops
 
 import (
+	"github.com/HexTTX/HexLM/sdk/go/termv1"
 	"hexlm/internal/services"
 	"hexlm/internal/termserver"
-	termv1 "hexlm/proto/hexlm/term/v1"
 )
 
 // inviteInfo answers the identity's "my invites": its code, made the first time it asks, how many

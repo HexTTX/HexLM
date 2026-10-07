@@ -11,6 +11,7 @@ FROM --platform=$BUILDPLATFORM golang:1.27.1-bookworm AS builder
 ARG TARGETARCH
 WORKDIR /src
 COPY go.mod go.sum ./
+COPY sdk/go/go.mod sdk/go/go.sum ./sdk/go/
 RUN go mod download
 COPY . .
 COPY --from=frontend /src/frontend/dist/ ./frontend/dist/

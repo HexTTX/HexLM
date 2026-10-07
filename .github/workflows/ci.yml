@@ -42,6 +42,10 @@ jobs:
       - name: Run backend tests
         run: go test ./...
 
+      - name: Run Go SDK tests
+        working-directory: sdk/go
+        run: go test ./...
+
       - name: Build backend
         run: go build .
 

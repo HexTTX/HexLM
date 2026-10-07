@@ -1,11 +1,11 @@
 // Payloads carried inside terminal frames. The frame header is not Protobuf;
-// it is encoded by internal/termwire. Field numbers are fixed once published:
+// it is encoded by the Go SDK's termwire package. Field numbers are fixed once published:
 // a removed field keeps its number reserved and the number is never reused.
 syntax = "proto3";
 
 package hexlm.term.v1;
 
-option go_package = "hexlm/proto/hexlm/term/v1;termv1";
+option go_package = "github.com/HexTTX/HexLM/sdk/go/termv1;termv1";
 
 // Status is the one-byte outcome in every response header. The values copy
 // the status code table of the terminal protocol contract, which stays the
@@ -239,6 +239,10 @@ message KeyEnvelopePlain {
   // grace_window_ms is how long the terminal may keep working offline, counted from the last
   // SrvTime; zero allows no offline use. Only hardware-key identities get a nonzero window.
   uint64 grace_window_ms = 8;
+  // heartbeat_interval_ms is how often the terminal sends a heartbeat, and session_ttl_ms how long
+  // the session lives without one. A terminal that finds them zero uses 120 and 360 seconds.
+  uint64 heartbeat_interval_ms = 9;
+  uint64 session_ttl_ms = 10;
 }
 
 // TimeTier is a TIME entitlement tier, numbered from lowest to highest.

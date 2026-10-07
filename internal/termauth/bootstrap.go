@@ -12,6 +12,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/HexTTX/HexLM/sdk/go/termv1"
 	"hexlm/config"
 	"hexlm/database/models"
 	"hexlm/internal/kit"
@@ -19,7 +20,6 @@ import (
 	"hexlm/internal/services"
 	"hexlm/internal/termserver"
 	"hexlm/internal/termsession"
-	termv1 "hexlm/proto/hexlm/term/v1"
 
 	"go.uber.org/zap"
 	"gorm.io/gorm"

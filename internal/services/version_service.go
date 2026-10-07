@@ -12,9 +12,10 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/HexTTX/HexLM/sdk/go/termcrypto"
 	"hexlm/database/models"
 	"hexlm/internal/kit"
-	"hexlm/internal/termcrypto"
+	"hexlm/internal/termkeys"
 	"hexlm/internal/termsession"
 
 	"gorm.io/gorm"
@@ -104,7 +105,7 @@ func (s *VersionService) PublishVersion(appID string, input PublishVersionInput,
 	if _, err := rand.Read(seed); err != nil {
 		return nil, err
 	}
-	keys, err := termcrypto.DeriveVersionKeys(seed)
+	keys, err := termkeys.DeriveVersionKeys(seed)
 	if err != nil {
 		return nil, err
 	}
@@ -265,7 +266,7 @@ func (s *VersionService) DeleteVersion(versionID string) (*models.Version, error
 }
 
 // OpenVersionKeys unseals the seed of a version and derives its key pairs.
-func OpenVersionKeys(version *models.Version) (*termcrypto.VersionKeys, error) {
+func OpenVersionKeys(version *models.Version) (*termkeys.VersionKeys, error) {
 	encoded, err := kit.DecryptKey(version.PrivateKey)
 	if err != nil {
 		return nil, err
@@ -274,5 +275,5 @@ func OpenVersionKeys(version *models.Version) (*termcrypto.VersionKeys, error) {
 	if err != nil || len(seed) != termcrypto.SecretSize {
 		return nil, fmt.Errorf("stored version seed is corrupt")
 	}
-	return termcrypto.DeriveVersionKeys(seed)
+	return termkeys.DeriveVersionKeys(seed)
 }

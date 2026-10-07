@@ -6,11 +6,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/HexTTX/HexLM/sdk/go/termv1"
 	"hexlm/database/models"
 	"hexlm/internal/oauthlogin"
 	"hexlm/internal/services"
 	"hexlm/internal/termserver"
-	termv1 "hexlm/proto/hexlm/term/v1"
 )
 
 // AuthPending answers a third-party flow whose authorization is not done yet: the ticket to poll

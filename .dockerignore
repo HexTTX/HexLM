@@ -21,6 +21,9 @@ assets/ip2region_v6.xdb
 !database/**
 !internal/
 !internal/**
+!sdk/
+!sdk/go/
+!sdk/go/**
 !payment/
 !payment/**
 !frontend/

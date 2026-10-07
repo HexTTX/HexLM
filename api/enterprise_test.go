@@ -6,12 +6,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/HexTTX/HexLM/sdk/go/termcrypto"
 	"hexlm/database/models"
 	"hexlm/internal/biztime"
 	"hexlm/internal/services"
-	"hexlm/internal/termclient"
-	"hexlm/internal/termcrypto"
 	"hexlm/internal/termsession"
+	"hexlm/internal/termtest"
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
@@ -139,7 +139,7 @@ func TestEnterpriseAPIMakesSharedCredentialsAndManagesTheList(t *testing.T) {
 	card := decodeJSONBody(t, response)
 	require.NotEmpty(t, card["card_code"])
 
-	dog, err := termclient.NewSoftDog(termcrypto.DogKeyEd25519)
+	dog, err := termtest.NewSoftDog(termcrypto.DogKeyEd25519)
 	require.NoError(t, err)
 	response = callEnterpriseAPI(t, EnrollEnterpriseDogs, http.MethodPost, "/", endUserTestOwner, params, map[string]any{"dogs": []map[string]any{
 		{"serial": "hk-lab", "key_ver": "ed25519", "public_key": dog.PublicKey},

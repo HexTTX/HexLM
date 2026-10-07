@@ -3,6 +3,7 @@ module hexlm
 go 1.27.1
 
 require (
+	github.com/HexTTX/HexLM/sdk/go v0.0.0
 	github.com/alibabacloud-go/darabonba-openapi/v2 v2.1.14
 	github.com/alibabacloud-go/dysmsapi-20170525/v5 v5.5.1
 	github.com/alibabacloud-go/tea v1.3.13
@@ -105,3 +106,5 @@ require (
 	modernc.org/memory v1.5.0 // indirect
 	modernc.org/sqlite v1.23.1 // indirect
 )
+
+replace github.com/HexTTX/HexLM/sdk/go => ./sdk/go

@@ -11,15 +11,16 @@ import (
 	"strings"
 	"time"
 
+	"github.com/HexTTX/HexLM/sdk/go/termcrypto"
+	"github.com/HexTTX/HexLM/sdk/go/termv1"
+	"github.com/HexTTX/HexLM/sdk/go/termwire"
 	"hexlm/config"
 	"hexlm/database/models"
 	"hexlm/internal/kit"
 	"hexlm/internal/services"
-	"hexlm/internal/termcrypto"
+	"hexlm/internal/termkeys"
 	"hexlm/internal/termserver"
 	"hexlm/internal/termsession"
-	"hexlm/internal/termwire"
-	termv1 "hexlm/proto/hexlm/term/v1"
 
 	"go.uber.org/zap"
 	"google.golang.org/protobuf/proto"
@@ -52,7 +53,7 @@ type attempt struct {
 	started   time.Time
 	app       *models.App
 	version   *models.Version
-	keys      *termcrypto.VersionKeys
+	keys      *termkeys.VersionKeys
 	plain     *termv1.IdentityPlain
 	nonceHash string
 	log       models.LoginLog
@@ -156,7 +157,7 @@ func (a *attempt) open(body *termv1.FirstAuthReq) (termserver.Outcome, bool) {
 	if err != nil {
 		return reject(termv1.Status_STATUS_FRAME_MALFORMED), false
 	}
-	raw, err := termcrypto.OpenIdentity(keys.Exchange, aad, body.GetIdentityCipher())
+	raw, err := termkeys.OpenIdentity(keys.Exchange, aad, body.GetIdentityCipher())
 	if err != nil {
 		return reject(termv1.Status_STATUS_VERIFY_FAILED), false
 	}
@@ -408,7 +409,7 @@ func (a *attempt) hardKey(identity *termv1.HardKeyIdentity) termserver.Outcome {
 	message := termcrypto.DogSignedMessage(a.plain.GetInnerNonce(), a.plain.GetReplyPub(), a.req.Request.Header.Timestamp)
 	// The stored version picks the check: letting the caller pick would let it pick the lock.
 	if found.EndUser.Mode != models.EndUserModeHardKey || keyVer != stored ||
-		!termcrypto.VerifyDogSignature(stored, dogID, message, identity.GetDogSig()) {
+		!termkeys.VerifyDogSignature(stored, dogID, message, identity.GetDogSig()) {
 		return a.fail(reject(termv1.Status_STATUS_AUTH_FAILED), "dog_signature")
 	}
 	return a.issue(found, dogID)
@@ -608,7 +609,7 @@ func (a *attempt) response(session termsession.Session, issued *services.IssuedC
 	if err != nil {
 		return nil, err
 	}
-	envelope, err := termcrypto.SealEnvelope(a.plain.GetReplyPub(), signedHeader, plain)
+	envelope, err := termkeys.SealEnvelope(a.plain.GetReplyPub(), signedHeader, plain)
 	if err != nil {
 		return nil, err
 	}

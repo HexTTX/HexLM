@@ -4,11 +4,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/HexTTX/HexLM/sdk/go/termclient"
+	"github.com/HexTTX/HexLM/sdk/go/termcrypto"
+	"github.com/HexTTX/HexLM/sdk/go/termv1"
 	"hexlm/database/models"
 	"hexlm/internal/services"
-	"hexlm/internal/termclient"
-	"hexlm/internal/termcrypto"
-	termv1 "hexlm/proto/hexlm/term/v1"
+	"hexlm/internal/termtest"
 
 	"github.com/stretchr/testify/require"
 )
@@ -19,7 +20,7 @@ func servesDogs(h *harness) {
 
 func (h *harness) newDog(keyVer, serial string) (*termclient.SoftDog, *services.Identity) {
 	h.t.Helper()
-	dog, err := termclient.NewSoftDog(keyVer)
+	dog, err := termtest.NewSoftDog(keyVer)
 	require.NoError(h.t, err)
 	identity, err := services.NewIdentityService(h.db).CreateEndUser(services.CreateEndUserInput{
 		AppID: lineID, Mode: models.EndUserModeHardKey, DogSerial: serial, DogID: dog.PublicKey, DogKeyVer: dog.KeyVer, Now: h.now,
@@ -80,7 +81,7 @@ func TestAHardwareKeyChainFollowsTheDog(t *testing.T) {
 func TestHardwareKeysThatCannotProveThemselvesAnswerAuthFailed(t *testing.T) {
 	h := newHarness(t, servesDogs)
 	dog, identity := h.newDog(termcrypto.DogKeyEd25519, "HK-1")
-	stranger, err := termclient.NewSoftDog(termcrypto.DogKeyEd25519)
+	stranger, err := termtest.NewSoftDog(termcrypto.DogKeyEd25519)
 	require.NoError(t, err)
 
 	status := func(identity *termv1.IdentityPlain, sign func([]byte) ([]byte, error)) termv1.Status {
@@ -105,7 +106,7 @@ func TestHardwareKeysThatCannotProveThemselvesAnswerAuthFailed(t *testing.T) {
 	identities := services.NewIdentityService(h.db)
 	require.NoError(t, identities.ReportLostDog(lineID, identity.EndUser.EndUserID, h.now))
 	require.Equal(t, termv1.Status_STATUS_AUTH_FAILED, status(dog.Identity(), dog.Sign))
-	replacement, err := termclient.NewSoftDog(termcrypto.DogKeySM2)
+	replacement, err := termtest.NewSoftDog(termcrypto.DogKeySM2)
 	require.NoError(t, err)
 	_, err = identities.SwapDog(lineID, identity.EndUser.EndUserID, services.DogInput{Serial: "HK-2", PublicKey: replacement.PublicKey, KeyVer: replacement.KeyVer}, h.now)
 	require.NoError(t, err)

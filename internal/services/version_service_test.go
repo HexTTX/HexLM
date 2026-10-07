@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/HexTTX/HexLM/sdk/go/termcrypto"
 	"hexlm/database/models"
-	"hexlm/internal/termcrypto"
 	"hexlm/internal/termsession"
 
 	"github.com/glebarez/sqlite"

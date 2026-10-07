@@ -4,10 +4,10 @@ import (
 	"context"
 	"strings"
 
+	"github.com/HexTTX/HexLM/sdk/go/termv1"
 	"hexlm/database/models"
 	"hexlm/internal/kit"
 	"hexlm/internal/services"
-	termv1 "hexlm/proto/hexlm/term/v1"
 
 	"go.uber.org/zap"
 	"gorm.io/gorm"

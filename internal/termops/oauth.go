@@ -5,12 +5,12 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/HexTTX/HexLM/sdk/go/termv1"
 	"hexlm/database/models"
 	"hexlm/internal/oauthlogin"
 	"hexlm/internal/services"
 	"hexlm/internal/termauth"
 	"hexlm/internal/termserver"
-	termv1 "hexlm/proto/hexlm/term/v1"
 )
 
 // oauthBind adds a third-party key to the identity of the session. It polls like a third-party

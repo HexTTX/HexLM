@@ -11,10 +11,10 @@ import (
 	"sync"
 	"time"
 
+	"github.com/HexTTX/HexLM/sdk/go/termv1"
 	"hexlm/config"
 	"hexlm/internal/kit"
 	"hexlm/internal/termauth"
-	termv1 "hexlm/proto/hexlm/term/v1"
 
 	"go.uber.org/zap"
 )

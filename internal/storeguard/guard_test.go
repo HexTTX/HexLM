@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/HexTTX/HexLM/sdk/go/termv1"
 	"hexlm/config"
 	"hexlm/internal/kit"
-	termv1 "hexlm/proto/hexlm/term/v1"
 
 	"github.com/alicebob/miniredis/v2"
 	"github.com/redis/go-redis/v9"

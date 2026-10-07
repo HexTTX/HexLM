@@ -4,10 +4,10 @@ import (
 	"errors"
 	"time"
 
+	"github.com/HexTTX/HexLM/sdk/go/termv1"
 	"hexlm/internal/funcsts"
 	"hexlm/internal/services"
 	"hexlm/internal/termserver"
-	termv1 "hexlm/proto/hexlm/term/v1"
 )
 
 // funcRetry is how long a client waits before asking again when the vendor's STS is down.

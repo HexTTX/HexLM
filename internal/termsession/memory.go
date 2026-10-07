@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	"hexlm/internal/termcrypto"
+	"github.com/HexTTX/HexLM/sdk/go/termcrypto"
 )
 
 // ErrDuplicate is a session ID the store already holds.

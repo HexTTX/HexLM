@@ -9,10 +9,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/HexTTX/HexLM/sdk/go/termcrypto"
 	"hexlm/config"
 	"hexlm/database/models"
 	"hexlm/internal/kit"
-	"hexlm/internal/termcrypto"
+	"hexlm/internal/termkeys"
 
 	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/require"
@@ -171,8 +172,8 @@ func TestCreateEndUserEnforcesWhatEachModeTakes(t *testing.T) {
 		{"onecard with email", CreateEndUserInput{AppID: "line-1", Mode: models.EndUserModeOneCard, CardCode: card, Email: "a@b.co"}, ErrCredentialIncomplete},
 		{"hardkey with blank dog", CreateEndUserInput{AppID: "line-1", Mode: models.EndUserModeHardKey, DogID: "  "}, ErrCredentialIncomplete},
 		{"hardkey without serial", onLine(CreateEndUserInput{Mode: models.EndUserModeHardKey, DogID: testDogKey("x"), DogKeyVer: "ed25519"}, "line-1"), ErrCredentialIncomplete},
-		{"hardkey with a key of another algorithm", onLine(withKeyVer(dogInput("HK-1"), "p256"), "line-1"), termcrypto.ErrDogKeyInvalid},
-		{"hardkey with an unknown algorithm", onLine(withKeyVer(dogInput("HK-1"), "rsa"), "line-1"), termcrypto.ErrDogKeyInvalid},
+		{"hardkey with a key of another algorithm", onLine(withKeyVer(dogInput("HK-1"), "p256"), "line-1"), termkeys.ErrDogKeyInvalid},
+		{"hardkey with an unknown algorithm", onLine(withKeyVer(dogInput("HK-1"), "rsa"), "line-1"), termkeys.ErrDogKeyInvalid},
 		{"hardkey with a spaced serial", onLine(dogInput("HK 1"), "line-1"), ErrDogSerialInvalid},
 		{"account with a dog serial", CreateEndUserInput{AppID: "line-1", Mode: models.EndUserModeAccount, UserName: "bob", Password: "Correct-Horse-9", DogSerial: "HK-1"}, ErrCredentialIncomplete},
 		{"oauthid with user name", CreateEndUserInput{AppID: "line-1", Mode: models.EndUserModeOAuthID, UserName: "bob"}, ErrCredentialIncomplete},

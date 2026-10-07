@@ -3,11 +3,11 @@ package termops
 import (
 	"errors"
 
+	"github.com/HexTTX/HexLM/sdk/go/termv1"
 	"hexlm/internal/kit"
 	"hexlm/internal/services"
 	"hexlm/internal/termauth"
 	"hexlm/internal/termserver"
-	termv1 "hexlm/proto/hexlm/term/v1"
 
 	"google.golang.org/protobuf/proto"
 )

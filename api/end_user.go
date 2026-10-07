@@ -11,7 +11,7 @@ import (
 	"hexlm/database/models"
 	"hexlm/internal/kit"
 	"hexlm/internal/services"
-	"hexlm/internal/termcrypto"
+	"hexlm/internal/termkeys"
 	"hexlm/internal/termsession"
 
 	"github.com/gin-gonic/gin"
@@ -209,7 +209,7 @@ func dogFailureReason(err error) string {
 		return "序列号已登记"
 	case errors.Is(err, services.ErrDogIDTaken):
 		return "这把狗已登记"
-	case errors.Is(err, termcrypto.ErrDogKeyInvalid):
+	case errors.Is(err, termkeys.ErrDogKeyInvalid):
 		return "公钥与算法对不上"
 	case errors.Is(err, services.ErrDogSerialInvalid):
 		return "序列号不能有空格，最长 64 个字符"
@@ -514,7 +514,7 @@ func swapEndUserDog(c *gin.Context, appID, endUserID string) {
 	case errors.Is(err, services.ErrDogSerialTaken), errors.Is(err, services.ErrDogIDTaken):
 		c.JSON(http.StatusConflict, gin.H{"error": dogFailureReason(err)})
 		return
-	case errors.Is(err, termcrypto.ErrDogKeyInvalid), errors.Is(err, services.ErrDogSerialInvalid), errors.Is(err, services.ErrCredentialIncomplete):
+	case errors.Is(err, termkeys.ErrDogKeyInvalid), errors.Is(err, services.ErrDogSerialInvalid), errors.Is(err, services.ErrCredentialIncomplete):
 		c.JSON(http.StatusBadRequest, gin.H{"error": dogFailureReason(err)})
 		return
 	case err != nil:

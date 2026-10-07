@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/HexTTX/HexLM/sdk/go/termcrypto"
 	"hexlm/internal/kit"
 	"hexlm/internal/kit/kittest"
-	"hexlm/internal/termcrypto"
 
 	"github.com/alicebob/miniredis/v2"
 	"github.com/redis/go-redis/v9"

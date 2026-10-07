@@ -5,13 +5,13 @@ import (
 	"net/url"
 	"testing"
 
+	"github.com/HexTTX/HexLM/sdk/go/termv1"
 	"hexlm/database/models"
 	"hexlm/internal/oauthlogin"
 	"hexlm/internal/oidc"
 	"hexlm/internal/oidc/oidctest"
 	"hexlm/internal/services"
 	"hexlm/internal/termsession"
-	termv1 "hexlm/proto/hexlm/term/v1"
 
 	"github.com/stretchr/testify/require"
 )

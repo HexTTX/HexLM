@@ -4,9 +4,9 @@ import (
 	"errors"
 	"time"
 
+	"github.com/HexTTX/HexLM/sdk/go/termv1"
 	"hexlm/internal/services"
 	"hexlm/internal/termserver"
-	termv1 "hexlm/proto/hexlm/term/v1"
 )
 
 // dataHostRetry is how long a client waits before asking again when the transfers are full.

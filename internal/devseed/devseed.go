@@ -15,10 +15,10 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/HexTTX/HexLM/sdk/go/termcrypto"
 	"hexlm/database/models"
 	"hexlm/internal/kit"
 	"hexlm/internal/services"
-	"hexlm/internal/termcrypto"
 
 	"gorm.io/gorm"
 )

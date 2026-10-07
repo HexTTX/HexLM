@@ -5,15 +5,16 @@ import (
 	"crypto/rand"
 	"time"
 
+	"github.com/HexTTX/HexLM/sdk/go/termcrypto"
+	"github.com/HexTTX/HexLM/sdk/go/termv1"
+	"github.com/HexTTX/HexLM/sdk/go/termwire"
 	"hexlm/config"
 	"hexlm/database/models"
 	"hexlm/internal/kit"
 	"hexlm/internal/services"
-	"hexlm/internal/termcrypto"
+	"hexlm/internal/termkeys"
 	"hexlm/internal/termserver"
 	"hexlm/internal/termsession"
-	"hexlm/internal/termwire"
-	termv1 "hexlm/proto/hexlm/term/v1"
 
 	"github.com/google/uuid"
 	"go.uber.org/zap"
@@ -100,6 +101,10 @@ func envelopePlain(app *models.App, session termsession.Session, issued *service
 		NewReissueKeyId: issued.Chain.ReissueKeyID, NewReissueKey: issued.ReissueKey,
 		RightsSnapshot: Snapshot(rights), PromoOptOut: identity.EndUser.PromoOptOut,
 		GraceWindowMs: graceWindowMs(app, identity),
+		// The terminal paces its heartbeats by these, so a changed configuration reaches terminals
+		// already out there on their next bootstrap.
+		HeartbeatIntervalMs: uint64(config.GetTerminalHeartbeatInterval().Milliseconds()),
+		SessionTtlMs:        uint64(config.GetTerminalSessionTTL().Milliseconds()),
 	})
 }
 
@@ -115,10 +120,10 @@ func graceWindowMs(app *models.App, identity *services.Identity) uint64 {
 
 // signedResponse puts a sealed envelope, and the build the terminal can install when there is one,
 // in the response payload and signs the header and the payload with the version key.
-func signedResponse(keys *termcrypto.VersionKeys, signedHeader, envelope []byte, offer *termv1.ReleaseOffer) ([]byte, error) {
+func signedResponse(keys *termkeys.VersionKeys, signedHeader, envelope []byte, offer *termv1.ReleaseOffer) ([]byte, error) {
 	payload, err := proto.Marshal(withRelease(&termv1.FirstAuthResp{KeyEnvelope: envelope}, offer))
 	if err != nil {
 		return nil, err
 	}
-	return termcrypto.SignBootResp(keys.Sign, signedHeader, payload)
+	return termkeys.SignBootResp(keys.Sign, signedHeader, payload)
 }

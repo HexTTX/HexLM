@@ -3,10 +3,10 @@ package termops
 import (
 	"errors"
 
+	"github.com/HexTTX/HexLM/sdk/go/termv1"
 	"hexlm/internal/services"
 	"hexlm/internal/termauth"
 	"hexlm/internal/termserver"
-	termv1 "hexlm/proto/hexlm/term/v1"
 )
 
 // releaseCheck answers with the newest build the terminal can install over the one its session

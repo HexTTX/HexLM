@@ -4,9 +4,9 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/HexTTX/HexLM/sdk/go/termv1"
 	"hexlm/internal/services"
 	"hexlm/internal/termserver"
-	termv1 "hexlm/proto/hexlm/term/v1"
 )
 
 // appealSubmit files the identity's appeal against one of its enforcement records, or answers the

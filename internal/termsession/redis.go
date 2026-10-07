@@ -8,8 +8,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/HexTTX/HexLM/sdk/go/termcrypto"
 	"hexlm/internal/kit"
-	"hexlm/internal/termcrypto"
 
 	"github.com/redis/go-redis/v9"
 	"go.uber.org/zap"

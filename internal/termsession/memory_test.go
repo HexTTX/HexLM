@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"hexlm/internal/termcrypto"
+	"github.com/HexTTX/HexLM/sdk/go/termcrypto"
 )
 
 var t0 = time.Date(2026, 9, 29, 12, 0, 0, 0, time.UTC)

@@ -5,11 +5,11 @@ import (
 	"errors"
 	"strconv"
 
+	"github.com/HexTTX/HexLM/sdk/go/termcrypto"
+	"github.com/HexTTX/HexLM/sdk/go/termv1"
+	"github.com/HexTTX/HexLM/sdk/go/termwire"
 	"hexlm/internal/kit"
-	"hexlm/internal/termcrypto"
 	"hexlm/internal/termsession"
-	"hexlm/internal/termwire"
-	termv1 "hexlm/proto/hexlm/term/v1"
 
 	"go.uber.org/zap"
 	"google.golang.org/protobuf/proto"

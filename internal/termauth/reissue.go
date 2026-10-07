@@ -8,15 +8,16 @@ import (
 	"errors"
 	"time"
 
+	"github.com/HexTTX/HexLM/sdk/go/termcrypto"
+	"github.com/HexTTX/HexLM/sdk/go/termv1"
+	"github.com/HexTTX/HexLM/sdk/go/termwire"
 	"hexlm/config"
 	"hexlm/database/models"
 	"hexlm/internal/kit"
 	"hexlm/internal/services"
-	"hexlm/internal/termcrypto"
+	"hexlm/internal/termkeys"
 	"hexlm/internal/termserver"
 	"hexlm/internal/termsession"
-	"hexlm/internal/termwire"
-	termv1 "hexlm/proto/hexlm/term/v1"
 
 	"go.uber.org/zap"
 	"google.golang.org/protobuf/proto"
@@ -176,7 +177,7 @@ type rebuild struct {
 	body     *termv1.ReissueReq
 	app      *models.App
 	version  *models.Version
-	keys     *termcrypto.VersionKeys
+	keys     *termkeys.VersionKeys
 	chain    *models.ReissueCredential
 	key      []byte
 	identity *services.Identity

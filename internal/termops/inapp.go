@@ -4,11 +4,11 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/HexTTX/HexLM/sdk/go/termv1"
 	"hexlm/database/models"
 	"hexlm/internal/services"
 	"hexlm/internal/storeguard"
 	"hexlm/internal/termserver"
-	termv1 "hexlm/proto/hexlm/term/v1"
 )
 
 var orderStatuses = map[string]termv1.OrderStatus{

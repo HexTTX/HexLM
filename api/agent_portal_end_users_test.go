@@ -6,12 +6,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/HexTTX/HexLM/sdk/go/termcrypto"
 	"hexlm/database/models"
 	"hexlm/internal/kit"
 	"hexlm/internal/services"
-	"hexlm/internal/termclient"
-	"hexlm/internal/termcrypto"
 	"hexlm/internal/termsession"
+	"hexlm/internal/termtest"
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
@@ -199,7 +199,7 @@ func TestAgentEndUserWritesNeedTheOwnersGrant(t *testing.T) {
 
 func TestAgentEndUserDogSwapNeedsTheDogGrant(t *testing.T) {
 	env := setupAgentPortalUserAPITest(t)
-	replacement, err := termclient.NewSoftDog(termcrypto.DogKeyEd25519)
+	replacement, err := termtest.NewSoftDog(termcrypto.DogKeyEd25519)
 	require.NoError(t, err)
 	swap := func(id string) *httptest.ResponseRecorder {
 		return env.call(t, SwapAgentEndUserDog, http.MethodPost, "/swap-dog", id,

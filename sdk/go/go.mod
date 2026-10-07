@@ -1,10 +1,5 @@
-module github.com/hexlm/xlm-runtime
+module github.com/HexTTX/HexLM/sdk/go
 
-go 1.25.10
+go 1.26
 
-require (
-	github.com/zeebo/blake3 v0.2.4
-	golang.org/x/crypto v0.55.0
-)
-
-require github.com/klauspost/cpuid/v2 v2.0.12 // indirect
+require google.golang.org/protobuf v1.36.11

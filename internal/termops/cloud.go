@@ -4,10 +4,10 @@ import (
 	"errors"
 	"time"
 
+	"github.com/HexTTX/HexLM/sdk/go/termv1"
 	"hexlm/database/models"
 	"hexlm/internal/services"
 	"hexlm/internal/termserver"
-	termv1 "hexlm/proto/hexlm/term/v1"
 )
 
 // cloudLine loads the line of the session and refuses with 57 while its cloud switch is off: the

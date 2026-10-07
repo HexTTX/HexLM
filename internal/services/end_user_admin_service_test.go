@@ -5,8 +5,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/HexTTX/HexLM/sdk/go/termcrypto"
 	"hexlm/database/models"
-	"hexlm/internal/termcrypto"
+	"hexlm/internal/termkeys"
 	"hexlm/internal/termsession"
 
 	"github.com/stretchr/testify/require"
@@ -278,7 +279,7 @@ func TestSwapDogBindsTheNewDogAndEndsTheChains(t *testing.T) {
 	_, err = service.SwapDog("line-1", hardkey, DogInput{Serial: "DOG-X", PublicKey: testDogKey("DOG-TAKEN"), KeyVer: "ed25519"}, identityTestNow)
 	require.ErrorIs(t, err, ErrDogIDTaken)
 	_, err = service.SwapDog("line-1", hardkey, DogInput{Serial: "DOG-X", PublicKey: "beef", KeyVer: "ed25519"}, identityTestNow)
-	require.ErrorIs(t, err, termcrypto.ErrDogKeyInvalid)
+	require.ErrorIs(t, err, termkeys.ErrDogKeyInvalid)
 	_, err = service.SwapDog("line-1", account, DogInput{Serial: "DOG-X", PublicKey: testDogKey("DOG-X"), KeyVer: "ed25519"}, identityTestNow)
 	require.ErrorIs(t, err, ErrNotHardKey)
 }

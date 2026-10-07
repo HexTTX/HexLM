@@ -3,8 +3,8 @@ package termserver_test
 import (
 	"testing"
 
+	"github.com/HexTTX/HexLM/sdk/go/termv1"
 	"hexlm/internal/termserver"
-	termv1 "hexlm/proto/hexlm/term/v1"
 
 	"github.com/stretchr/testify/require"
 )

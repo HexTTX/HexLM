@@ -4,9 +4,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/HexTTX/HexLM/sdk/go/termv1"
 	"hexlm/database/models"
 	"hexlm/internal/services"
-	termv1 "hexlm/proto/hexlm/term/v1"
 
 	"github.com/stretchr/testify/require"
 )

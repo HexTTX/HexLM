@@ -3,11 +3,11 @@ package termauth
 import (
 	"errors"
 
+	"github.com/HexTTX/HexLM/sdk/go/termv1"
 	"hexlm/internal/oauthlogin"
 	"hexlm/internal/oidc"
 	"hexlm/internal/services"
 	"hexlm/internal/termserver"
-	termv1 "hexlm/proto/hexlm/term/v1"
 )
 
 // orgPending answers an organization's sign-in that is not authorized yet. Besides the ticket and

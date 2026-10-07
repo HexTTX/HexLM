@@ -6,11 +6,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/HexTTX/HexLM/sdk/go/termv1"
 	"hexlm/config"
 	"hexlm/database/models"
 	"hexlm/internal/services"
 	"hexlm/internal/storeguard"
-	termv1 "hexlm/proto/hexlm/term/v1"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"

@@ -9,10 +9,10 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/HexTTX/HexLM/sdk/go/termv1"
 	"hexlm/database/models"
 	"hexlm/internal/kit"
 	"hexlm/internal/services"
-	termv1 "hexlm/proto/hexlm/term/v1"
 
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"

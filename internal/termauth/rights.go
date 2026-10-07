@@ -3,10 +3,10 @@ package termauth
 import (
 	"math"
 
+	"github.com/HexTTX/HexLM/sdk/go/termv1"
 	"hexlm/database/models"
 	"hexlm/internal/services"
 	"hexlm/internal/termserver"
-	termv1 "hexlm/proto/hexlm/term/v1"
 
 	"google.golang.org/protobuf/proto"
 )

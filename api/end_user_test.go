@@ -7,14 +7,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/HexTTX/HexLM/sdk/go/termcrypto"
 	"hexlm/config"
 	"hexlm/database/core"
 	"hexlm/database/models"
 	"hexlm/internal/kit"
 	"hexlm/internal/services"
-	"hexlm/internal/termclient"
-	"hexlm/internal/termcrypto"
 	"hexlm/internal/termsession"
+	"hexlm/internal/termtest"
 
 	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"
@@ -264,9 +264,9 @@ func TestEndUserAPIListsAndUnbindsDevices(t *testing.T) {
 
 func TestEndUserAPIEnrollsDogsOneByOne(t *testing.T) {
 	db := setupEndUserAPITest(t)
-	first, err := termclient.NewSoftDog(termcrypto.DogKeyEd25519)
+	first, err := termtest.NewSoftDog(termcrypto.DogKeyEd25519)
 	require.NoError(t, err)
-	second, err := termclient.NewSoftDog(termcrypto.DogKeySM2)
+	second, err := termtest.NewSoftDog(termcrypto.DogKeySM2)
 	require.NoError(t, err)
 	enroll := func(owner string, body map[string]any) *httptest.ResponseRecorder {
 		return callEndUserAPI(t, EnrollEndUserDogs, http.MethodPost, "/license/users/dogs", "", owner, body)
@@ -309,9 +309,9 @@ func TestEndUserAPIEnrollsDogsOneByOne(t *testing.T) {
 
 func TestEndUserAPISwapsTheDogOfAHardwareKey(t *testing.T) {
 	db := setupEndUserAPITest(t)
-	old, err := termclient.NewSoftDog(termcrypto.DogKeyEd25519)
+	old, err := termtest.NewSoftDog(termcrypto.DogKeyEd25519)
 	require.NoError(t, err)
-	replacement, err := termclient.NewSoftDog(termcrypto.DogKeySM2)
+	replacement, err := termtest.NewSoftDog(termcrypto.DogKeySM2)
 	require.NoError(t, err)
 	enrolled := decodeJSONBody(t, callEndUserAPI(t, EnrollEndUserDogs, http.MethodPost, "/license/users/dogs", "", endUserTestOwner, map[string]any{
 		"app_id": "end-user-line", "dogs": []map[string]any{{"serial": "HK-OLD", "key_ver": "ed25519", "public_key": old.PublicKey}},

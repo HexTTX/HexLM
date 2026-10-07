@@ -102,26 +102,10 @@ jobs:
             go test -coverprofile=coverage-sdk.out ./...
           )
           tail -n +2 sdk/go/coverage-sdk.out \
-            | sed 's#github.com/hexlm/xlm-runtime/xlm/#sdk/go/xlm/#' \
+            | sed 's#github.com/HexTTX/HexLM/sdk/go/#sdk/go/#' \
             >> coverage.out
-          python_venv=.sonarqube-python
-          if ! python3 -m venv "$python_venv"; then
-            if command -v apt-get >/dev/null 2>&1; then
-              apt-get update
-              DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3-venv
-              python3 -m venv "$python_venv"
-            else
-              printf '%s\n' 'Python virtual environment support is unavailable on the runner' >&2
-              exit 1
-            fi
-          fi
-          "$python_venv/bin/python" -m pip install --disable-pip-version-check --no-input pytest coverage blake3 cryptography
-          "$python_venv/bin/python" -m coverage run --branch --source=sdk/python/xlm_runtime \
-            -m pytest sdk/python/tests
-          "$python_venv/bin/python" -m coverage xml -o sdk/python/coverage.xml
           test -s coverage/node-scripts.lcov
           test -s coverage.out
-          test -s sdk/python/coverage.xml
 
       - name: Upload backend coverage
         uses: actions/upload-artifact@ff15f0306b3f739f7b6fd43fb5d26cd321bd4de5
@@ -130,7 +114,6 @@ jobs:
           path: |
             coverage/node-scripts.lcov
             coverage.out
-            sdk/python/coverage.xml
           if-no-files-found: error
 
   sonar-scan:
@@ -272,7 +255,7 @@ jobs:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
           SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}
         run: |
-          sonar_test_inclusions='**/*_test.go,frontend/e2e/**/*.ts,frontend/src/**/*.test.ts,frontend/src/test/**/*.ts,scripts/**/*.test.mjs,sdk/python/tests/**/*.py'
+          sonar_test_inclusions='**/*_test.go,frontend/e2e/**/*.ts,frontend/src/**/*.test.ts,frontend/src/test/**/*.ts,scripts/**/*.test.mjs'
           sonar_javascript_lcov='frontend/coverage/lcov.info,coverage/node-scripts.lcov'
           sonar-scanner \
             -Dsonar.projectKey=HexLM \
@@ -281,7 +264,6 @@ jobs:
             -Dsonar.test.inclusions="$sonar_test_inclusions" \
             -Dsonar.exclusions='frontend/public/fonts/**' \
             -Dsonar.javascript.lcov.reportPaths="$sonar_javascript_lcov" \
-            -Dsonar.python.coverage.reportPaths=sdk/python/coverage.xml \
             -Dsonar.go.coverage.reportPaths=coverage.out
 
       - name: Verify SonarQube quality gate

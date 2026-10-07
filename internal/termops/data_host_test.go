@@ -4,10 +4,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/HexTTX/HexLM/sdk/go/termv1"
 	"hexlm/config"
 	"hexlm/database/models"
 	"hexlm/internal/services"
-	termv1 "hexlm/proto/hexlm/term/v1"
 
 	"github.com/stretchr/testify/require"
 )

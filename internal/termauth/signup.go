@@ -6,12 +6,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/HexTTX/HexLM/sdk/go/termv1"
 	"hexlm/database/models"
 	"hexlm/internal/kit"
 	"hexlm/internal/services"
 	"hexlm/internal/termserver"
 	"hexlm/internal/termsession"
-	termv1 "hexlm/proto/hexlm/term/v1"
 )
 
 // contactKind reads a login name as an email address when it has an "@", else as a phone number.

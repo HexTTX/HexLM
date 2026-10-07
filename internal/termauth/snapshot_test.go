@@ -5,9 +5,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/HexTTX/HexLM/sdk/go/termv1"
+	"hexlm/config"
 	"hexlm/database/models"
 	"hexlm/internal/services"
-	termv1 "hexlm/proto/hexlm/term/v1"
 
 	"github.com/stretchr/testify/require"
 )
@@ -54,6 +55,16 @@ func TestOnlyHardwareKeysGetAGraceWindow(t *testing.T) {
 	result, rebuilt := h.rebuild(boot)
 	require.Equal(t, termv1.Status_STATUS_SUCCESS, result.Status)
 	require.Zero(t, rebuilt.GraceWindowMs)
+}
+
+func TestEnvelopeCarriesTheHeartbeatPace(t *testing.T) {
+	h := newHarness(t, nil)
+	h.createAccount("alice")
+	boot := h.mustSignIn(accountIdentity("alice", password, "pc-1"))
+	require.Equal(t, config.GetTerminalHeartbeatInterval(), boot.HeartbeatInterval)
+	require.Equal(t, config.GetTerminalSessionTTL(), boot.SessionTTL)
+	_, rebuilt := h.rebuild(boot)
+	require.Equal(t, config.GetTerminalHeartbeatInterval(), rebuilt.HeartbeatInterval, "a reissue tells the pace again")
 }
 
 func TestSnapshotsTellFrozenTimeApart(t *testing.T) {

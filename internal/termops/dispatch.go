@@ -8,13 +8,13 @@ import (
 	"encoding/json"
 	"time"
 
+	"github.com/HexTTX/HexLM/sdk/go/termv1"
+	"github.com/HexTTX/HexLM/sdk/go/termwire"
 	"hexlm/config"
 	"hexlm/internal/kit"
 	"hexlm/internal/oauthlogin"
 	"hexlm/internal/services"
 	"hexlm/internal/termserver"
-	"hexlm/internal/termwire"
-	termv1 "hexlm/proto/hexlm/term/v1"
 
 	"go.uber.org/zap"
 	"google.golang.org/protobuf/proto"

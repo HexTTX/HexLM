@@ -11,13 +11,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/HexTTX/HexLM/sdk/go/termclient"
+	"github.com/HexTTX/HexLM/sdk/go/termcrypto"
+	"github.com/HexTTX/HexLM/sdk/go/termv1"
+	"github.com/HexTTX/HexLM/sdk/go/termwire"
 	"hexlm/internal/kit"
-	"hexlm/internal/termclient"
-	"hexlm/internal/termcrypto"
 	"hexlm/internal/termserver"
 	"hexlm/internal/termsession"
-	"hexlm/internal/termwire"
-	termv1 "hexlm/proto/hexlm/term/v1"
 
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/proto"
@@ -217,9 +217,9 @@ func requireReject(t *testing.T, h *harness, req *termclient.Request, want termv
 func TestBodiesThatAreNotFramesGetAnEmpty400(t *testing.T) {
 	h := newHarness(t, nil)
 	for name, body := range map[string][]byte{
-		"empty":     nil,
-		"short":     []byte("HLMX"),
-		"bad magic": bytes.Repeat([]byte{'x'}, termwire.HeaderSize),
+		"empty":                   nil,
+		"short":                   []byte("HLMX"),
+		"bad magic":               bytes.Repeat([]byte{'x'}, termwire.HeaderSize),
 		"oversized without magic": bytes.Repeat([]byte{'x'}, h.limits.SizeCap+1),
 	} {
 		status, frame := h.serve(body)

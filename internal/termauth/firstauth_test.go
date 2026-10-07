@@ -10,6 +10,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/HexTTX/HexLM/sdk/go/termclient"
+	"github.com/HexTTX/HexLM/sdk/go/termv1"
+	"github.com/HexTTX/HexLM/sdk/go/termwire"
 	"hexlm/config"
 	"hexlm/database/models"
 	"hexlm/internal/kit"
@@ -17,11 +20,8 @@ import (
 	"hexlm/internal/oauthlogin"
 	"hexlm/internal/services"
 	"hexlm/internal/termauth"
-	"hexlm/internal/termclient"
 	"hexlm/internal/termserver"
 	"hexlm/internal/termsession"
-	"hexlm/internal/termwire"
-	termv1 "hexlm/proto/hexlm/term/v1"
 
 	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/require"

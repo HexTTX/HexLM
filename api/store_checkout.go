@@ -8,10 +8,10 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/HexTTX/HexLM/sdk/go/termv1"
 	"hexlm/internal/kit"
 	"hexlm/internal/services"
 	"hexlm/internal/storeguard"
-	termv1 "hexlm/proto/hexlm/term/v1"
 
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"

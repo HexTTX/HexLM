@@ -11,7 +11,7 @@ import (
 
 	"hexlm/database/models"
 	"hexlm/internal/kit"
-	"hexlm/internal/termcrypto"
+	"hexlm/internal/termkeys"
 	"hexlm/internal/termsession"
 
 	"github.com/google/uuid"
@@ -231,7 +231,7 @@ func normalizeDog(dog DogInput) (DogInput, error) {
 		}
 	}
 	keyVer := strings.ToLower(strings.TrimSpace(dog.KeyVer))
-	publicKey, err := termcrypto.NormalizeDogKey(keyVer, dog.PublicKey)
+	publicKey, err := termkeys.NormalizeDogKey(keyVer, dog.PublicKey)
 	if err != nil {
 		return dog, err
 	}
