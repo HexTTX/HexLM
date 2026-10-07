@@ -300,7 +300,7 @@ func GetEndUserRedemptions(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"items": items})
 }
 
-// GetEndUserEnforcements lists the enforcement records of the identity.
+// GetEndUserEnforcements lists the enforcement records of the identity, with its trust score.
 func GetEndUserEnforcements(c *gin.Context) {
 	appID, endUserID, ok := ownedEndUser(c)
 	if !ok {
@@ -311,7 +311,13 @@ func GetEndUserEnforcements(c *gin.Context) {
 		writeEndUserLoadError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"items": items})
+	// The trust score above the records: worked out now, never stored.
+	score, err := serviceProvider().Risk().WithContext(c.Request.Context()).TrustScoreOf(appID, endUserID, time.Now())
+	if err != nil {
+		writeEndUserLoadError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"items": items, "score": score})
 }
 
 // GetEndUserLevel reads the identity's user level: level, points, the gap to the next level, the

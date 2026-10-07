@@ -58,6 +58,13 @@ type RiskConfig struct {
 	// TSkewCapSeconds is how far a client-reported event time may stray from the server's clock;
 	// further off, the event is recorded at the server's time. 0 or less uses the default.
 	TSkewCapSeconds int `yaml:"tskew_cap_seconds"`
+	// DeviceCap, PatternWindowSeconds and TrustDecayDays feed the trust score; Score and Signals
+	// hold its table and its signal thresholds. 0 or less uses the default.
+	DeviceCap            int              `yaml:"device_cap"`
+	PatternWindowSeconds int              `yaml:"pattern_window_seconds"`
+	TrustDecayDays       int              `yaml:"trust_decay_days"`
+	Score                RiskScoreConfig  `yaml:"score"`
+	Signals              RiskSignalConfig `yaml:"signals"`
 }
 
 // Terminal pipeline defaults and bounds. A configured value outside its bounds uses the default.

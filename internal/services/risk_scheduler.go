@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"hexlm/config"
 	"sync"
 	"time"
 
@@ -148,7 +149,7 @@ func (s *riskScheduler) writeLoop() {
 }
 
 func (s *riskScheduler) passLoop() {
-	var lastSweep time.Time
+	var lastSweep, lastScore time.Time
 	pass := func() {
 		if s.service.db == nil {
 			return
@@ -159,6 +160,10 @@ func (s *riskScheduler) passLoop() {
 			s.service.RunRiskPass(now, sweep)
 			if sweep {
 				lastSweep = now
+			}
+			if now.Sub(lastScore) >= time.Duration(config.GetRiskScore().CycleSeconds)*time.Second {
+				s.service.runScoreCycle(now)
+				lastScore = now
 			}
 		})
 	}
@@ -198,5 +203,18 @@ func (s *RiskService) RunRiskPass(now time.Time, sweep bool) {
 		kit.Logger.Warn("risk signal retention sweep failed", zap.Error(err))
 	} else if deleted > 0 && kit.Logger != nil {
 		kit.Logger.Info("risk signals past retention deleted", zap.Int64("deleted", deleted))
+	}
+}
+
+// runScoreCycle runs one score cycle for the scheduler, logging what it did or why it failed.
+func (s *RiskService) runScoreCycle(now time.Time) {
+	written, err := s.RunScoreCycle(now)
+	if kit.Logger == nil {
+		return
+	}
+	if err != nil {
+		kit.Logger.Warn("trust score cycle failed", zap.Error(err))
+	} else if written > 0 {
+		kit.Logger.Info("trust score enforcement written", zap.Int("records", written))
 	}
 }

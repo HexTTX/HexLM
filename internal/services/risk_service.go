@@ -164,8 +164,9 @@ func (s *RiskService) ApplyChainFailStreak(appID, endUserID, chainID string, now
 	return record, nil
 }
 
-// notice queues the enforcement notice of a RestrictDevice: mandatory, keyed by the moment the
-// enforcement took effect, in the owner's words or the neutral default.
+// notice queues the enforcement notice of a running risk enforcement: mandatory, keyed by the
+// moment the enforcement took effect, in the owner's words or the neutral default, with what the
+// enforcement does filled in.
 func (s *RiskService) notice(record *models.EnforcementRecord, now time.Time) error {
 	if record.EndUserID == nil || record.ExpiresAt == nil {
 		return nil
@@ -182,7 +183,7 @@ func (s *RiskService) notice(record *models.EnforcementRecord, now time.Time) er
 	occurred := record.OccurredAt
 	_, err = NewPushService(s.db).Enqueue(PushInput{
 		AppID: record.AppID, EndUserID: *record.EndUserID, Priority: models.PushPriorityMandatory, StyleID: style,
-		Content: RenderSceneText(content, *record.ExpiresAt, now), Scene: models.PushSceneEnforceNotice,
+		Content: strings.ReplaceAll(RenderSceneText(content, *record.ExpiresAt, now), PlaceholderAction, enforceActionWords[record.Action]), Scene: models.PushSceneEnforceNotice,
 		SceneKey: &occurred, RecordID: &record.RecordID, Now: now,
 	})
 	var skipped *PushSkipError
@@ -368,7 +369,8 @@ func (s *RiskService) ReleaseRecord(appID, endUserID, recordID string, now time.
 func ReleasableRecord(record *models.EnforcementRecord) bool {
 	return record.Status == models.EnforceStatusActive && record.Action != models.EnforceHold &&
 		(record.TriggeredByTag == models.EnforceTagProtocolAnomaly || record.TriggeredByTag == models.EnforceTagCardRevoke ||
-			record.TriggeredByTag == models.EnforceTagRefundReclaim)
+			record.TriggeredByTag == models.EnforceTagRefundReclaim || record.TriggeredByTag == models.EnforceTagQuotaAbuse ||
+			record.TriggeredByTag == models.EnforceTagBotTraffic)
 }
 
 // afterEnded catches the live state up with a record that stopped running: its notice is

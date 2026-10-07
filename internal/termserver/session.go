@@ -28,6 +28,8 @@ func endStatus(err error) termv1.Status {
 			return termv1.Status_STATUS_VERSION_REVOKED
 		case termsession.EndHeld:
 			return termv1.Status_STATUS_MANUAL_HOLD_FROZEN
+		case termsession.EndDropped:
+			return termv1.Status_STATUS_RISK_DROPPED
 		case termsession.EndGateClosed:
 			return termv1.Status_STATUS_TENANT_GATE_CLOSED
 		}
@@ -132,6 +134,9 @@ func (s *Server) daily(x *exchange) []byte {
 	session, rejection := s.session(x, body.GetSessionId())
 	if rejection != nil {
 		return rejection
+	}
+	if s.opts.Requests != nil {
+		s.opts.Requests.Daily(x.ctx, session, x.now)
 	}
 
 	perMinute, burst := sessionRate(session, x.limits)

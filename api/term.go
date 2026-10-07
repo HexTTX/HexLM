@@ -26,6 +26,7 @@ var termFrameServer = sync.OnceValue(func() *termserver.Server {
 		Risk:      riskSink{},
 		Releases:  bootstrap,
 		Presence:  presenceSink{},
+		Requests:  requestSink{},
 	})
 })
 
@@ -43,6 +44,14 @@ type presenceSink struct{}
 
 func (presenceSink) Online(ctx context.Context, session termsession.Session, now time.Time) {
 	_ = services.MarkActive(ctx, serviceProvider().DB(), session.AppID, session.EndUserID, now)
+	serviceProvider().Risk().ObserveOnline(session, now)
+}
+
+// requestSink hands each daily request's timing to the risk engine.
+type requestSink struct{}
+
+func (requestSink) Daily(_ context.Context, session termsession.Session, now time.Time) {
+	serviceProvider().Risk().ObserveDaily(session, now)
 }
 
 // TermFrame serves POST /term, the one entry of the terminal protocol. Anything that can be

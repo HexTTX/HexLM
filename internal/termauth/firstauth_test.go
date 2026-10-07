@@ -488,6 +488,23 @@ func TestUnusableCardsAnswerAuthFailed(t *testing.T) {
 	require.EqualValues(t, 1, identities, "no card opened an identity")
 }
 
+func TestADroppedIdentitySignsInOnlyAfterTheDropEnds(t *testing.T) {
+	h := newHarness(t, nil)
+	alice := h.createAccount("alice")
+	owner, ends := alice.EndUser.EndUserID, h.now.Add(6*time.Hour)
+	require.NoError(t, h.db.Create(&models.EnforcementRecord{RecordID: "drop-1", EndUserID: &owner, AppID: lineID, Action: models.EnforceDrop,
+		TriggeredByTag: models.EnforceTagQuotaAbuse, OccurredAt: h.now, ExpiresAt: &ends, Status: models.EnforceStatusActive}).Error)
+
+	result, _ := h.signIn(h.wireVersion(), accountIdentity("alice", password, "pc-1"))
+	require.Equal(t, termv1.Status_STATUS_RISK_DROPPED, result.Status)
+	require.NotNil(t, result.Reject)
+	require.Equal(t, uint64(ends.UnixMilli()), result.Reject.GetRetryAfter(), "the client learns when it may come back")
+
+	require.NoError(t, h.db.Model(&models.EnforcementRecord{}).Where("record_id = ?", "drop-1").Update("status", models.EnforceStatusDegraded).Error)
+	result, _ = h.signIn(h.wireVersion(), accountIdentity("alice", password, "pc-1"))
+	require.Equal(t, termv1.Status_STATUS_SUCCESS, result.Status)
+}
+
 func TestHeldIdentitiesAndRefusedPinsGetNoSession(t *testing.T) {
 	h := newHarness(t, nil)
 	alice := h.createAccount("alice")

@@ -64,20 +64,31 @@ const (
 	PlaceholderExpiresAt  = "{到期时间}"
 	PlaceholderDaysLeft   = "{剩余天数}"
 	PlaceholderFreezeEnds = "{恢复计时时间}"
+	// PlaceholderAction says what an enforcement does, in the enforcement notice.
+	PlaceholderAction = "{处置}"
 )
 
 // SceneTextScenes are the scenes an owner can write a text for, with the placeholders each takes.
 var SceneTextScenes = map[string][]string{
 	models.PushSceneExpiryAhead:   {PlaceholderExpiresAt, PlaceholderDaysLeft},
 	models.PushSceneFreezeEnding:  {PlaceholderFreezeEnds},
-	models.PushSceneEnforceNotice: {PlaceholderExpiresAt},
+	models.PushSceneEnforceNotice: {PlaceholderExpiresAt, PlaceholderAction},
 }
 
 // sceneTextOrder is the order scene texts are listed in.
 var sceneTextOrder = []string{models.PushSceneExpiryAhead, models.PushSceneFreezeEnding, models.PushSceneEnforceNotice}
 
 // DefaultEnforceNoticeText is said when the owner wrote nothing for the enforcement notice.
-const DefaultEnforceNoticeText = "检测到异常请求，账号暂时不能免费更换新设备，到期后自动恢复。"
+const DefaultEnforceNoticeText = "检测到异常使用，账号暂时{处置}，到期后自动恢复。"
+
+// enforceActionWords is what {处置} becomes for each enforcement action.
+var enforceActionWords = map[string]string{
+	models.EnforceNotify:         "被记入观察",
+	models.EnforceThrottle:       "被放慢请求",
+	models.EnforceRestrictDevice: "不能免费更换新设备",
+	models.EnforceDrop:           "被断开连接",
+	models.EnforceRevoke:         "需要重新登录",
+}
 
 // MandatorySceneDefaults are the scenes that must be said: they are always on and fall back to a
 // neutral sentence when the owner wrote none.

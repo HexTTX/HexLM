@@ -98,7 +98,10 @@ const (
 	Status_STATUS_RATE_LIMITED            Status = 64
 	Status_STATUS_TEMPORARILY_UNAVAILABLE Status = 65
 	Status_STATUS_HUMAN_CHECK_FAILED      Status = 66
-	Status_STATUS_INTERNAL_ERROR          Status = 255
+	// STATUS_RISK_DROPPED refuses first authentication and session rebuild while a risk Drop runs;
+	// retry_after is when it ends.
+	Status_STATUS_RISK_DROPPED   Status = 67
+	Status_STATUS_INTERNAL_ERROR Status = 255
 )
 
 // Enum value maps for Status.
@@ -156,6 +159,7 @@ var (
 		64:  "STATUS_RATE_LIMITED",
 		65:  "STATUS_TEMPORARILY_UNAVAILABLE",
 		66:  "STATUS_HUMAN_CHECK_FAILED",
+		67:  "STATUS_RISK_DROPPED",
 		255: "STATUS_INTERNAL_ERROR",
 	}
 	Status_value = map[string]int32{
@@ -211,6 +215,7 @@ var (
 		"STATUS_RATE_LIMITED":            64,
 		"STATUS_TEMPORARILY_UNAVAILABLE": 65,
 		"STATUS_HUMAN_CHECK_FAILED":      66,
+		"STATUS_RISK_DROPPED":            67,
 		"STATUS_INTERNAL_ERROR":          255,
 	}
 )
@@ -5164,7 +5169,7 @@ const file_hexlm_term_v1_term_proto_rawDesc = "" +
 	"humanImage\x12#\n" +
 	"\raccount_kinds\x18\x0e \x03(\tR\faccountKinds\x12!\n" +
 	"\fredirect_uri\x18\x0f \x01(\tR\vredirectUri\x12!\n" +
-	"\fmanifest_sig\x18\x10 \x01(\fR\vmanifestSig*\xd9\v\n" +
+	"\fmanifest_sig\x18\x10 \x01(\fR\vmanifestSig*\xf2\v\n" +
 	"\x06Status\x12\x12\n" +
 	"\x0eSTATUS_SUCCESS\x10\x00\x12\x19\n" +
 	"\x15STATUS_MAGIC_MISMATCH\x10\x01\x12\x1a\n" +
@@ -5217,7 +5222,8 @@ const file_hexlm_term_v1_term_proto_rawDesc = "" +
 	"\x15STATUS_AUTH_THROTTLED\x10?\x12\x17\n" +
 	"\x13STATUS_RATE_LIMITED\x10@\x12\"\n" +
 	"\x1eSTATUS_TEMPORARILY_UNAVAILABLE\x10A\x12\x1d\n" +
-	"\x19STATUS_HUMAN_CHECK_FAILED\x10B\x12\x1a\n" +
+	"\x19STATUS_HUMAN_CHECK_FAILED\x10B\x12\x17\n" +
+	"\x13STATUS_RISK_DROPPED\x10C\x12\x1a\n" +
 	"\x15STATUS_INTERNAL_ERROR\x10\xff\x01*\x8f\x01\n" +
 	"\n" +
 	"AcctIntent\x12\x15\n" +

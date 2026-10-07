@@ -9,10 +9,21 @@ const (
 	SignalPinMismatch = "pin_mismatch"
 	// SignalFailStreak is one judgment that a session sent too many undecryptable frames in a row.
 	SignalFailStreak = "fail_streak"
+	// The scored signals the server sees for itself.
+	SignalConcurrentDevice = "concurrent_device"
+	SignalReqPattern       = "req_pattern"
+	SignalGeoJump          = "geo_jump"
+	SignalLinkDensity      = "link_density"
+	SignalPaymentRisk      = "payment_risk"
 )
 
-// EnforceTagProtocolAnomaly is the risk tag a protocol anomaly streak raises.
-const EnforceTagProtocolAnomaly = "protocol_anomaly"
+// Risk tags an enforcement is raised under: a protocol anomaly streak, or the trust score falling
+// through a tier, as over-quota use or as machine traffic.
+const (
+	EnforceTagProtocolAnomaly = "protocol_anomaly"
+	EnforceTagQuotaAbuse      = "quota_abuse"
+	EnforceTagBotTraffic      = "bot_traffic"
+)
 
 // RiskSignal is one piece of risk evidence about an identity. Rows are written once and only
 // ever get OverturnedAt set; the retention job deletes them after risk.signal_retention_days.

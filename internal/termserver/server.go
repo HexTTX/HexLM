@@ -166,6 +166,14 @@ type Options struct {
 	Releases  Releases
 	// Presence hears that a session's identity was online; nil hears nothing.
 	Presence PresenceSink
+	// Requests hears of every daily request a session sends; nil hears nothing.
+	Requests RequestSink
+}
+
+// RequestSink hears of a daily request a verified session sent, for the timing the risk engine
+// judges machine traffic by.
+type RequestSink interface {
+	Daily(ctx context.Context, session termsession.Session, now time.Time)
 }
 
 // PresenceSink hears that an identity was online on a heartbeat, for the activity points of

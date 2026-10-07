@@ -62,6 +62,8 @@ const (
 	EndRevoked EndReason = "revoked"
 	// EndHeld is a session whose identity was put under a manual hold.
 	EndHeld EndReason = "held"
+	// EndDropped is a session whose identity a risk Drop disconnected.
+	EndDropped EndReason = "dropped"
 	// EndGateClosed is a session whose line stopped serving terminals.
 	EndGateClosed EndReason = "gate_closed"
 	// EndInvalidated is a session the protocol gave up on: a sequence number came back with another

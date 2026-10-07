@@ -20,7 +20,7 @@ type refundFixture struct {
 func setupRefunds(t *testing.T) *refundFixture {
 	t.Helper()
 	f := setupInApp(t)
-	require.NoError(t, f.db.AutoMigrate(&models.EndUser{}, &models.EnforcementRecord{}))
+	require.NoError(t, f.db.AutoMigrate(&models.EndUser{}, &models.EnforcementRecord{}, &models.RiskSignal{}))
 	require.NoError(t, f.db.Model(&models.App{}).Where("app_id = ?", "line-1").Update("market_allow_refund", true).Error)
 	RegisterStoreFulfillment(nil)
 	return &refundFixture{inAppFixture: f, refunds: NewRefundService(f.db)}

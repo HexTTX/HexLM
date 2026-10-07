@@ -124,6 +124,13 @@ func (r reissue) Boot(ctx context.Context, req *termserver.BootRequest) termserv
 	if hold != nil {
 		return reject(termv1.Status_STATUS_MANUAL_HOLD_FROZEN)
 	}
+	drop, err := services.NewRiskService(r.opts.DB).WithContext(ctx).RunningDrop(app.AppID, chain.EndUserID, req.Now)
+	if err != nil {
+		return internalError("session rebuild could not read risk enforcement", err)
+	}
+	if drop != nil {
+		return retryAt(termv1.Status_STATUS_RISK_DROPPED, *drop.ExpiresAt)
+	}
 	keys, err := services.OpenVersionKeys(version)
 	if err != nil {
 		return internalError("session rebuild could not open a version key", err, zap.String("version_id", version.VersionID))
@@ -254,6 +261,10 @@ func (r reissue) answer(rb *rebuild, session termsession.Session, issued *servic
 	if err := services.MarkActive(rb.ctx, r.opts.DB, rb.app.AppID, rb.chain.EndUserID, rb.req.Now); err != nil && kit.Logger != nil {
 		kit.Logger.Warn("session rebuild could not mark the day online", zap.Error(err))
 	}
+	services.NewRiskService(r.opts.DB).ObserveAuth(rb.ctx, services.AuthObservation{
+		AppID: rb.app.AppID, EndUserID: rb.chain.EndUserID, DeviceID: issued.Chain.DeviceID, Source: rb.req.Source,
+		Enterprise: rb.identity.Credential.OrganizationID != nil, Now: rb.req.Now,
+	})
 	return termserver.Outcome{Result: payload}
 }
 

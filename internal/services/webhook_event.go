@@ -140,12 +140,13 @@ func queueDeviceReboundInTx(tx *gorm.DB, appID, endUserID, oldChainID, newDevice
 }
 
 // createEnforcementInTx writes an enforcement record and queues EnforcementApplied for it. A record
-// on no identity, such as one on a shared machine alone, is not an event of an identity.
+// on no identity, such as one on a shared machine alone, is not an event of an identity, and the
+// restrictions a refunded or revoked rebind card leaves are not risk enforcement.
 func createEnforcementInTx(tx *gorm.DB, record *models.EnforcementRecord) error {
 	if err := tx.Create(record).Error; err != nil {
 		return err
 	}
-	if record.EndUserID == nil {
+	if record.EndUserID == nil || record.TriggeredByTag == models.EnforceTagRefundReclaim || record.TriggeredByTag == models.EnforceTagCardRevoke {
 		return nil
 	}
 	payload := eventPayload{"EndUserID": *record.EndUserID, "Action": record.Action, "TriggeredByTag": record.TriggeredByTag}

@@ -424,6 +424,13 @@ func (a *attempt) issue(identity *services.Identity, deviceID string) termserver
 	if hold != nil {
 		return a.fail(reject(termv1.Status_STATUS_MANUAL_HOLD_FROZEN), "held")
 	}
+	drop, err := services.NewRiskService(a.f.opts.DB).WithContext(a.ctx).RunningDrop(a.app.AppID, endUserID, a.now)
+	if err != nil {
+		return internalError("first authentication could not read risk enforcement", err)
+	}
+	if drop != nil {
+		return a.fail(retryAt(termv1.Status_STATUS_RISK_DROPPED, *drop.ExpiresAt), "dropped")
+	}
 	if pin := a.plain.GetObservedPin(); pin != "" {
 		if kit.Logger != nil {
 			kit.Logger.Warn("terminal reported an unexpected certificate",
@@ -544,6 +551,9 @@ func (a *attempt) issue(identity *services.Identity, deviceID string) termserver
 	if err := services.MarkActive(a.ctx, a.f.opts.DB, a.app.AppID, endUserID, a.now); err != nil && kit.Logger != nil {
 		kit.Logger.Warn("first authentication could not mark the day online", zap.Error(err))
 	}
+	services.NewRiskService(a.f.opts.DB).ObserveAuth(a.ctx, services.AuthObservation{
+		AppID: a.app.AppID, EndUserID: endUserID, DeviceID: issued.Chain.DeviceID, Source: a.req.Source, Enterprise: org != nil, Now: a.now,
+	})
 	a.log.Status = "success"
 	a.writeLog()
 	return termserver.Outcome{Result: payload}

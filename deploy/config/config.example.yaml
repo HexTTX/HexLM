@@ -238,6 +238,35 @@ risk:
     signal_retention_days: 90
     # 客户端报的事件时间与服务端时钟最多差几秒，超出按服务端时刻记；非正数取默认
     tskew_cap_seconds: 300
+    # 同时在线会话超过几条记一条并发设备信号；判请求节律的窗口秒数；扣分回升的天数
+    device_cap: 4
+    pattern_window_seconds: 600
+    trust_decay_days: 7
+    # 信誉分表：各类身份的起点、各信号扣分、三档处置线（宽松各下移、严格各上移 level_shift）与重算间隔
+    score:
+        start_account: 100
+        start_hardkey: 90
+        start_onecard: 80
+        start_trial: 60
+        concurrent_device: 10
+        req_pattern: 15
+        geo_jump: 5
+        link_density: 5
+        payment_risk: 15
+        notify_below: 60
+        restrict_below: 40
+        drop_below: 20
+        level_shift: 10
+        cycle_seconds: 300
+    # 信号门槛：请求节律的最少次数与间隔变异系数、异地跳变的分钟数、关联密度的人数、付款风险的退款次数与天数
+    signals:
+        pattern_min_requests: 20
+        pattern_max_cv: 0.1
+        geo_window_minutes: 60
+        link_device_identities: 5
+        link_ip_identities: 20
+        payment_refunds: 2
+        payment_window_days: 30
 # 企业记录的留存
 log_lifecycle:
     # 席位记录留存天数，从这一行最后一次判定算起；非正数取默认
