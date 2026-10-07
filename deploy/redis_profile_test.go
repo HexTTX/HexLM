@@ -125,7 +125,9 @@ func TestProxyRateLimitTemplatesProtectPublicTrafficWithoutLimitingAdminAPI(t *t
 	require.NotContains(t, nginx, "client/")
 	require.Contains(t, nginx, "limit_conn_zone $binary_remote_addr zone=hexlm_per_ip:10m;")
 	require.Contains(t, nginx, "limit_req_zone $binary_remote_addr zone=hexlm_public_api:10m rate=20r/s;")
-	require.Contains(t, nginx, "limit_conn zone=hexlm_per_ip 10;")
+	// limit_conn takes the bare zone name; "zone=" belongs to limit_conn_zone only and fails nginx -t.
+	require.Contains(t, nginx, "limit_conn hexlm_per_ip 10;")
+	require.NotContains(t, nginx, "limit_conn zone=")
 	require.Contains(t, nginx, "location ~ ^/(auth/|api/docs/|api/install/|api/store/|store/|order/|pay/back/|term$|api/xfer/|pay/notify/|public/|ping$|health$|ready$) {")
 	// Order answers carry card numbers: rate limited like the rest of the store, never compressed.
 	require.Contains(t, nginx, "location ^~ /api/order/ {\n        gzip off;")
