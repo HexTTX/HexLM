@@ -46,9 +46,9 @@ func (p Provider) Session() *SessionService {
 	return NewSessionService(p.DB())
 }
 
-// CloudManagement creates a cloud management service with the provider DB.
-func (p Provider) CloudManagement() *CloudManagementService {
-	return NewCloudManagementService(p.DB())
+// DataHost creates a data hosting service with the provider DB.
+func (p Provider) DataHost() *DataHostService {
+	return NewDataHostService(p.DB())
 }
 
 // MerchantConfig creates a merchant config service with the provider DB.

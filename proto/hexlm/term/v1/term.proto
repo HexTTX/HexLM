@@ -334,6 +334,13 @@ enum Action {
   // ACTION_FUNC_TICKET hands out a temporary vendor credential that can invoke one of the line's
   // cloud functions; it only reads, so it carries no op_id.
   ACTION_FUNC_TICKET = 24;
+  // ACTION_DATA_PRESIGN signs a short-lived address to upload or download one of the identity's
+  // hosted files over plain HTTP; it only reads, so it carries no op_id.
+  ACTION_DATA_PRESIGN = 25;
+  // ACTION_DATA_LIST reads the identity's hosted files with its usage and quota.
+  ACTION_DATA_LIST = 26;
+  // ACTION_DATA_DELETE removes one hosted file of the identity.
+  ACTION_DATA_DELETE = 27;
 }
 
 // DailyPlain is the plaintext sealed into DailyReq.cipher.
@@ -373,6 +380,9 @@ message DailyPlain {
     InviteInfoReq invite_info = 37;
     AppealSubmitReq appeal_submit = 38;
     FuncTicketReq func_ticket = 39;
+    DataPresignReq data_presign = 40;
+    DataListReq data_list = 41;
+    DataDeleteReq data_delete = 42;
   }
 }
 
@@ -513,6 +523,22 @@ message FuncTicketReq {
   string function_id = 1;
 }
 
+// DataPresignReq asks for an address for one hosted file: upload with the exact size the client will
+// send, or download.
+message DataPresignReq {
+  string key = 1;
+  bool upload = 2;
+  uint64 size_bytes = 3;
+}
+
+// DataListReq reads the identity's hosted files.
+message DataListReq {}
+
+// DataDeleteReq removes one hosted file by its key.
+message DataDeleteReq {
+  string key = 1;
+}
+
 // DailyResult is the plaintext sealed into DailyResp.cipher.
 message DailyResult {
   // pending_msg carries the one message due to be shown: mandatory before promotional, older
@@ -539,6 +565,8 @@ message DailyResult {
     InviteInfoResp invite_info = 37;
     AppealSubmitResp appeal_submit = 38;
     FuncTicketResp func_ticket = 39;
+    DataPresignResp data_presign = 40;
+    DataListResp data_list = 41;
   }
 }
 
@@ -639,6 +667,31 @@ message FuncTicketResp {
   string function_name = 4;
   map<string, string> credential = 5;
   uint64 expires_at = 6;
+}
+
+// DataPresignResp is the address to PUT the file to or GET it from, absolute when the server knows
+// its public address and otherwise a path on the server the client talks to, and when it stops
+// working, Unix milliseconds. An upload must send Content-Length equal to the size it asked for.
+message DataPresignResp {
+  string url = 1;
+  uint64 expires_at = 2;
+}
+
+// DataObject is one hosted file: its key, size and when it was uploaded, Unix milliseconds.
+message DataObject {
+  string key = 1;
+  uint64 size_bytes = 2;
+  uint64 uploaded_at = 3;
+}
+
+// DataListResp lists the identity's hosted files with what they take, the quota per person (zero
+// while the line takes no uploads), the largest single file and the most files a person can keep.
+message DataListResp {
+  repeated DataObject objects = 1;
+  uint64 used_bytes = 2;
+  uint64 quota_bytes = 3;
+  uint64 max_file_bytes = 4;
+  uint32 max_objects = 5;
 }
 
 // ReleaseOffer is the newest build the terminal can install over its own: the newest active one of

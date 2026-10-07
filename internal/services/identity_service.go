@@ -549,10 +549,12 @@ func (s *IdentityService) SwapDog(appID, endUserID string, dog DogInput, now tim
 }
 
 // Erase deletes an identity with its credential, third-party keys, entitlement, device chains,
-// terminal sessions and login logs.
+// terminal sessions, login logs and hosted files; the files leave the disk once the rows are gone.
 // Facts other people rely on stay and only lose the link: redemptions, coin spends, ended
 // enforcement, risk signals and an organization's seat trail.
 func (s *IdentityService) Erase(appID, endUserID string, now time.Time) error {
+	cleanup := NewAppFileCleanupService(s.db)
+	var filesTask string
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		if _, err := getEndUserInTx(tx, appID, endUserID); err != nil {
 			return err
@@ -583,7 +585,8 @@ func (s *IdentityService) Erase(appID, endUserID string, now time.Time) error {
 		// Line cloud variables carry no identity, so only the identity's own keys go with it.
 		for _, model := range []any{
 			&models.ReissueCredential{}, &models.PushMessage{}, &models.OAuthBinding{}, &models.CloudVarEntry{},
-			&models.CredHostEntry{}, &models.TelemetryEvent{}, &models.Credential{}, &models.Entitlement{}, &models.EndUser{},
+			&models.CredHostEntry{}, &models.DataHostObject{}, &models.TelemetryEvent{}, &models.Credential{}, &models.Entitlement{},
+			&models.EndUser{},
 		} {
 			if err := tx.Where("app_id = ? AND end_user_id = ?", appID, endUserID).Delete(model).Error; err != nil {
 				return err
@@ -609,11 +612,18 @@ func (s *IdentityService) Erase(appID, endUserID string, now time.Time) error {
 				return err
 			}
 		}
+		task, err := cleanup.CreateDataHostUserTask(tx, appID, endUserID)
+		if err != nil {
+			return err
+		}
+		filesTask = task.ID
 		return nil
 	})
 	if err != nil {
 		return err
 	}
+	// A removal that fails now is retried by the cleanup schedule.
+	_, _ = cleanup.ProcessTask(filesTask)
 	// Sessions go without a trace: an erased identity has nobody left to tell it was kicked.
 	termsession.Default().Remove(termsession.Match{AppIDs: []string{appID}, EndUserID: endUserID})
 	return nil

@@ -142,6 +142,10 @@ var actions = map[termv1.Action]action{
 	// One appeal per record: a resend gets the one already filed, so it needs no OpID.
 	termv1.Action_ACTION_APPEAL_SUBMIT: {matches: func(p *termv1.DailyPlain) bool { return p.GetAppealSubmit() != nil }, run: (*Dispatcher).appealSubmit, unkeyed: true},
 	termv1.Action_ACTION_FUNC_TICKET:   {matches: func(p *termv1.DailyPlain) bool { return p.GetFuncTicket() != nil }, run: (*Dispatcher).funcTicket, readOnly: true},
+	// Signing an address changes nothing; the upload itself lands later, at the transfer endpoint.
+	termv1.Action_ACTION_DATA_PRESIGN: {matches: func(p *termv1.DailyPlain) bool { return p.GetDataPresign() != nil }, run: (*Dispatcher).dataPresign, readOnly: true},
+	termv1.Action_ACTION_DATA_LIST:    {matches: func(p *termv1.DailyPlain) bool { return p.GetDataList() != nil }, run: (*Dispatcher).dataList, readOnly: true},
+	termv1.Action_ACTION_DATA_DELETE:  {matches: func(p *termv1.DailyPlain) bool { return p.GetDataDelete() != nil }, run: (*Dispatcher).dataDelete},
 }
 
 func reject(status termv1.Status) termserver.Outcome {

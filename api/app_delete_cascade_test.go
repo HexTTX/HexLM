@@ -91,15 +91,18 @@ func setupAppForceDeleteTestEnv(t *testing.T) *appForceDeleteTestEnv {
 		&models.PushMessage{},
 		&models.PushSend{},
 		&models.ReachSceneText{},
-		&models.CloudStorage{},
+		&models.DataHostCfg{}, &models.DataHostObject{},
 		&models.AppFileCleanupTask{},
 		&models.LoginLog{},
 		&models.ScriptErrorLog{},
 		&models.OperationLog{},
 	))
 	core.DB = db
-	storageRoot := filepath.Join(tempDir, "storage")
-	t.Setenv("STORAGE_PATH", storageRoot)
+	// Hosted files live under the configuration directory.
+	previousConfigPath := config.ConfigPath
+	config.ConfigPath = filepath.Join(tempDir, "config.yaml")
+	t.Cleanup(func() { config.ConfigPath = previousConfigPath })
+	storageRoot := config.GetDataHostRoot()
 
 	app := &models.App{
 		AppID:  "app-force-delete",
@@ -197,13 +200,14 @@ func TestDeleteAppCleansCloudResourcesAndApplicationDirectoriesAfterCommit(t *te
 	require.NoError(t, env.db.Create(&models.FuncCredential{ID: "api-delete-function", AppID: appID, FunctionID: "cleanup", Region: "cn-hangzhou", FunctionName: "cleanup", CreatedAt: time.Now(), UpdatedAt: time.Now()}).Error)
 	require.NoError(t, env.db.Create(&models.PushSend{SendID: "api-delete-send", AppID: appID, SenderAccountID: env.app.UserID, Priority: models.PushPriorityMandatory, Content: "cleanup"}).Error)
 	require.NoError(t, env.db.Create(&models.ReachSceneText{TextID: "api-delete-text", AppID: appID, Scene: models.PushSceneExpiryAhead, Content: "cleanup"}).Error)
-	require.NoError(t, env.db.Create(&models.CloudStorage{ID: "api-delete-storage", AppID: appID, UserID: env.app.UserID, Name: "cleanup.txt", Path: "apps/" + appID + "/cleanup.txt"}).Error)
+	require.NoError(t, env.db.Create(&models.DataHostCfg{AppID: appID, PerUserBytes: 1 << 20, UpdatedAt: time.Now()}).Error)
+	require.NoError(t, env.db.Create(&models.DataHostObject{ObjectID: "api-delete-object", AppID: appID, EndUserID: "person", Key: "save.dat", SizeBytes: 7, UploadedAt: time.Now()}).Error)
 	require.NoError(t, env.db.Create(&models.StoreLink{StoreID: "stApiDelete000001", AppID: appID, Status: models.StoreLinkRetired, CreatedAt: time.Now()}).Error)
 	require.NoError(t, env.db.Create(&models.Version{VersionID: "vr-apid-elet", AppID: appID, VersionNumber: "1.0.0", VersionCode: 10000, PublicKey: "hlmv1:x", PrivateKey: "sealed", Status: models.VersionStatusActive}).Error)
 
-	storageDir := filepath.Join(env.storageRoot, "apps", appID)
-	require.NoError(t, os.MkdirAll(storageDir, 0750))
-	require.NoError(t, os.WriteFile(filepath.Join(storageDir, "cleanup.txt"), []byte("storage"), 0600))
+	storageDir := filepath.Join(env.storageRoot, appID)
+	require.NoError(t, os.MkdirAll(filepath.Join(storageDir, "person"), 0750))
+	require.NoError(t, os.WriteFile(filepath.Join(storageDir, "person", "api-delete-object"), []byte("storage"), 0600))
 
 	response := invokeDeleteAppRequest(t, appID, false, nil)
 	require.Equal(t, http.StatusOK, response.Code)
@@ -214,7 +218,8 @@ func TestDeleteAppCleansCloudResourcesAndApplicationDirectoriesAfterCommit(t *te
 		"func_credentials":  &models.FuncCredential{},
 		"push_sends":        &models.PushSend{},
 		"reach_scene_texts": &models.ReachSceneText{},
-		"cloud_storage":     &models.CloudStorage{},
+		"data_host_cfgs":    &models.DataHostCfg{},
+		"data_host_objects": &models.DataHostObject{},
 		"store_links":       &models.StoreLink{},
 		"versions":          &models.Version{},
 	} {
@@ -240,7 +245,7 @@ func TestDeleteAppKeepsLogicalDeletionWhenPostCommitCleanupExecutionFails(t *tes
 
 	env := setupAppForceDeleteTestEnv(t)
 	appID := env.app.AppID
-	storageDirectory := filepath.Join(env.storageRoot, "apps", appID)
+	storageDirectory := filepath.Join(env.storageRoot, appID)
 	require.NoError(t, os.MkdirAll(storageDirectory, 0750))
 	lockedFilePath := filepath.Join(storageDirectory, "locked.txt")
 	require.NoError(t, os.WriteFile(lockedFilePath, []byte("locked"), 0600))
@@ -256,7 +261,7 @@ func TestDeleteAppKeepsLogicalDeletionWhenPostCommitCleanupExecutionFails(t *tes
 	require.Zero(t, appCount)
 
 	var failed models.AppFileCleanupTask
-	require.NoError(t, env.db.Where("app_id = ? AND resource_type = ?", appID, models.AppFileCleanupResourceCloudStorage).First(&failed).Error)
+	require.NoError(t, env.db.Where("app_id = ? AND resource_type = ?", appID, models.AppFileCleanupResourceDataHost).First(&failed).Error)
 	require.Equal(t, models.AppFileCleanupStatusFailed, failed.Status)
 	require.Equal(t, 1, failed.AttemptCount)
 	require.NotEmpty(t, failed.LastError)

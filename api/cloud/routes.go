@@ -26,13 +26,10 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-const (
-	cloudStatsPath      = "/stats"
-	cloudResourceIDPath = "/:id"
-)
+const cloudResourceIDPath = "/:id"
 
-// RegisterAdminRoutes registers the cloud function, variable, link, telemetry, push and storage endpoints
-// under an authenticated admin route group.
+// RegisterAdminRoutes registers the cloud function, variable, link, telemetry, push and data hosting
+// endpoints under an authenticated admin route group.
 func RegisterAdminRoutes(adminAPI *gin.RouterGroup) {
 	cloudFunctions := adminAPI.Group("/cloud/functions")
 	{
@@ -84,12 +81,13 @@ func RegisterAdminRoutes(adminAPI *gin.RouterGroup) {
 		sceneTexts.PUT("/:scene", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.SaveSceneText)
 	}
 
-	cloudStorage := adminAPI.Group("/cloud/storage")
+	// Data hosting: the quota and who keeps what; file contents never reach the console.
+	dataHost := adminAPI.Group("/cloud/storage")
 	{
-		cloudStorage.GET("", api.GetCloudStorageFiles)
-		cloudStorage.GET(cloudStatsPath, api.GetCloudStorageStats)
-		cloudStorage.PUT(cloudResourceIDPath, middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.UpdateCloudStorage)
-		cloudStorage.POST("/sync", middleware.GlobalRateLimitMiddleware(10*time.Second, 5), api.SyncCloudStorage)
-		cloudStorage.DELETE(cloudResourceIDPath, middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.DeleteCloudStorageFile)
+		dataHost.GET("", api.GetCloudStorage)
+		dataHost.PUT("/quota", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.SaveCloudStorageQuota)
+		dataHost.DELETE("/quota", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.DisableCloudStorageQuota)
+		dataHost.GET("/users/:id/objects", api.GetCloudStorageObjects)
+		dataHost.DELETE("/objects/:id", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.DeleteCloudStorageObject)
 	}
 }

@@ -65,6 +65,8 @@ type Config struct {
 	CloudVar         CloudVarConfig         `yaml:"cloud_var"`
 	LinkHost         LinkHostConfig         `yaml:"link_host"`
 	FuncTicket       FuncTicketConfig       `yaml:"func_ticket"`
+	DataHost         DataHostConfig         `yaml:"data_host"`
+	Presign          PresignConfig          `yaml:"presign"`
 	CredHost         CredHostConfig         `yaml:"cred_host"`
 	Telemetry        TelemetryConfig        `yaml:"telemetry"`
 	EventDelivery    EventDeliveryConfig    `yaml:"event_delivery"`

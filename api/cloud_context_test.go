@@ -97,7 +97,7 @@ func TestReviewAPI030CloudStorageListHonorsCanceledRequest(t *testing.T) {
 	release := make(chan struct{})
 	var enteredOnce sync.Once
 	require.NoError(t, db.Callback().Query().Before("gorm:query").Register(callbackName, func(tx *gorm.DB) {
-		if tx.Statement.Schema == nil || tx.Statement.Schema.Table != "cloud_storage" {
+		if tx.Statement.Schema == nil || tx.Statement.Schema.Table != "data_host_cfgs" {
 			return
 		}
 		enteredOnce.Do(func() { entered <- struct{}{} })
@@ -124,7 +124,7 @@ func TestReviewAPI030CloudStorageListHonorsCanceledRequest(t *testing.T) {
 		ginContext, _ := gin.CreateTestContext(response)
 		ginContext.Request = httptest.NewRequest(http.MethodGet, "/cloud/storage?app_id=app", nil).WithContext(ctx)
 		ginContext.Set("user_id", "owner")
-		GetCloudStorageFiles(ginContext)
+		GetCloudStorage(ginContext)
 		close(done)
 	}()
 
@@ -230,7 +230,8 @@ func setupAPI024CloudContextTest(t *testing.T) *gorm.DB {
 		&models.App{},
 		&models.FuncAccount{},
 		&models.FuncCredential{},
-		&models.CloudStorage{},
+		&models.DataHostCfg{},
+		&models.DataHostObject{},
 		&models.OperationLog{},
 	))
 	core.DB = db

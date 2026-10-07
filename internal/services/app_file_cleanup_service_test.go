@@ -77,7 +77,7 @@ func TestAppFileCleanupServiceCreatesOneTaskForEachOwnedDirectory(t *testing.T) 
 	tasks, err := env.cleanupService.CreateTasks(env.db, "app-cleanup")
 	require.NoError(t, err)
 	require.Len(t, tasks, 1)
-	require.Equal(t, models.AppFileCleanupResourceCloudStorage, tasks[0].ResourceType)
+	require.Equal(t, models.AppFileCleanupResourceDataHost, tasks[0].ResourceType)
 
 	for _, task := range tasks {
 		require.Equal(t, "app-cleanup", task.AppID)
@@ -93,8 +93,8 @@ func TestAppFileCleanupServiceCreatesOneTaskForEachOwnedDirectory(t *testing.T) 
 func TestAppFileCleanupServiceProcessesOwnedDirectoriesAndTreatsMissingAsComplete(t *testing.T) {
 	env := setupAppFileCleanupTestEnv(t)
 	appID := "app-cleanup-success"
-	require.NoError(t, os.MkdirAll(filepath.Join(env.storageRoot, "apps", appID), 0750))
-	require.NoError(t, os.WriteFile(filepath.Join(env.storageRoot, "apps", appID, "report.txt"), []byte("stored"), 0600))
+	require.NoError(t, os.MkdirAll(filepath.Join(env.storageRoot, appID), 0750))
+	require.NoError(t, os.WriteFile(filepath.Join(env.storageRoot, appID, "report.txt"), []byte("stored"), 0600))
 
 	tasks, err := env.cleanupService.CreateTasks(env.db, appID)
 	require.NoError(t, err)
@@ -104,7 +104,7 @@ func TestAppFileCleanupServiceProcessesOwnedDirectoriesAndTreatsMissingAsComplet
 		require.True(t, processed)
 	}
 
-	require.NoDirExists(t, filepath.Join(env.storageRoot, "apps", appID))
+	require.NoDirExists(t, filepath.Join(env.storageRoot, appID))
 
 	var completed int64
 	require.NoError(t, env.db.Model(&models.AppFileCleanupTask{}).Where("status = ?", models.AppFileCleanupStatusCompleted).Count(&completed).Error)
@@ -166,7 +166,7 @@ func TestAppFileCleanupServiceRejectsUnsafeTaskBeforeFilesystemDeletion(t *testi
 	env := setupAppFileCleanupTestEnv(t)
 	unsafeTask := models.AppFileCleanupTask{
 		AppID:         "..\\outside",
-		ResourceType:  models.AppFileCleanupResourceCloudStorage,
+		ResourceType:  models.AppFileCleanupResourceDataHost,
 		Status:        models.AppFileCleanupStatusPending,
 		NextAttemptAt: env.now,
 	}
@@ -187,19 +187,20 @@ func TestAppFileCleanupServiceRejectsIntermediateSymlinkEscape(t *testing.T) {
 	env := setupAppFileCleanupTestEnv(t)
 	appID := "app-cleanup-symlink-escape"
 	escapeRoot := t.TempDir()
-	escapeDirectory := filepath.Join(escapeRoot, appID)
+	escapeDirectory := filepath.Join(escapeRoot, "person")
 	require.NoError(t, os.MkdirAll(escapeDirectory, 0750))
 	sentinel := filepath.Join(escapeDirectory, "must-remain.txt")
 	require.NoError(t, os.WriteFile(sentinel, []byte("outside"), 0600))
 
 	require.NoError(t, os.MkdirAll(env.storageRoot, 0750))
-	if err := os.Symlink(escapeRoot, filepath.Join(env.storageRoot, "apps")); err != nil {
+	if err := os.Symlink(escapeRoot, filepath.Join(env.storageRoot, appID)); err != nil {
 		t.Skipf("symbolic links are unavailable in this test environment: %v", err)
 	}
 
 	task := models.AppFileCleanupTask{
 		AppID:         appID,
-		ResourceType:  models.AppFileCleanupResourceCloudStorage,
+		ResourceType:  models.AppFileCleanupResourceDataHostUser,
+		ResourceKey:   "person",
 		Status:        models.AppFileCleanupStatusPending,
 		NextAttemptAt: env.now,
 	}

@@ -30,7 +30,6 @@ func TestBeforeCreateHooksInitializeIdentifiers(t *testing.T) {
 		"App":                {func() (string, error) { v := App{}; err := v.BeforeCreate(nil); return v.AppID, err }, ""},
 		"AppFileCleanupTask": {func() (string, error) { v := AppFileCleanupTask{}; err := v.BeforeCreate(nil); return v.ID, err }, ""},
 		"Changelog":          {func() (string, error) { v := Changelog{}; err := v.BeforeCreate(nil); return v.ChangelogID, err }, ""},
-		"CloudStorage":       {func() (string, error) { v := CloudStorage{}; err := v.BeforeCreate(nil); return v.ID, err }, ""},
 		"MCPToken":           {func() (string, error) { v := MCPToken{}; err := v.BeforeCreate(nil); return v.TokenID, err }, ""},
 		"Session": {func() (string, error) {
 			v := Session{LastHeartbeatAt: time.Unix(10, 0)}

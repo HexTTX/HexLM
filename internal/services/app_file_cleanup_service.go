@@ -24,6 +24,7 @@ import (
 	"strings"
 	"time"
 
+	"hexlm/config"
 	"hexlm/database/models"
 	"hexlm/internal/kit"
 	"hexlm/internal/kit/alert"
@@ -56,13 +57,14 @@ type AppFileCleanupProcessResult struct {
 	Failed    int
 }
 
-// AppFileCleanupService manages durable cleanup of application-owned directories.
+// AppFileCleanupService removes hosted files after the rows naming them are gone, retrying until
+// the disk agrees.
 type AppFileCleanupService struct {
-	db               *gorm.DB
-	now              func() time.Time
-	removeAll        func(string) error
-	removeFile       func(string) error
-	cloudStorageRoot func() string
+	db           *gorm.DB
+	now          func() time.Time
+	removeAll    func(string) error
+	removeFile   func(string) error
+	dataHostRoot func() string
 }
 
 // NewAppFileCleanupService creates the production cleanup service.
@@ -72,7 +74,7 @@ func NewAppFileCleanupService(db ...*gorm.DB) *AppFileCleanupService {
 		time.Now,
 		os.RemoveAll,
 		os.Remove,
-		configuredCloudStorageRoot,
+		config.GetDataHostRoot,
 	)
 }
 
@@ -81,55 +83,42 @@ func newAppFileCleanupService(
 	now func() time.Time,
 	removeAll func(string) error,
 	removeFile func(string) error,
-	cloudStorageRoot func() string,
+	dataHostRoot func() string,
 ) *AppFileCleanupService {
 	return &AppFileCleanupService{
-		db:               db,
-		now:              now,
-		removeAll:        removeAll,
-		removeFile:       removeFile,
-		cloudStorageRoot: cloudStorageRoot,
+		db:           db,
+		now:          now,
+		removeAll:    removeAll,
+		removeFile:   removeFile,
+		dataHostRoot: dataHostRoot,
 	}
 }
 
-// CreateCloudStorageFileTask queues one file for post-commit physical cleanup.
-func (s *AppFileCleanupService) CreateCloudStorageFileTask(tx *gorm.DB, item *models.CloudStorage) (*models.AppFileCleanupTask, error) {
-	if tx == nil || item == nil || !isSafeAppFileCleanupAppID(item.AppID) || strings.TrimSpace(item.ID) == "" || strings.TrimSpace(item.Path) == "" {
+// CreateDataHostFileTask queues one hosted file for removal once tx commits.
+func (s *AppFileCleanupService) CreateDataHostFileTask(tx *gorm.DB, appID, endUserID, objectID string) (*models.AppFileCleanupTask, error) {
+	if tx == nil || !isSafeAppFileCleanupAppID(appID) || !isSafeAppFileCleanupAppID(endUserID) || !isSafeAppFileCleanupAppID(objectID) {
 		return nil, ErrAppFileCleanupInvalidTask
 	}
-	task := &models.AppFileCleanupTask{
-		AppID:         item.AppID,
-		ResourceType:  models.AppFileCleanupResourceCloudStorageFile,
-		ResourceKey:   item.ID,
-		ResourcePath:  item.Path,
-		Status:        models.AppFileCleanupStatusPending,
-		NextAttemptAt: s.now().UTC(),
+	return s.createTask(tx, models.AppFileCleanupTask{
+		AppID: appID, ResourceType: models.AppFileCleanupResourceDataHostFile, ResourceKey: objectID, ResourcePath: endUserID,
+	})
+}
+
+// CreateDataHostUserTask queues the hosted files of one identity for removal once tx commits.
+func (s *AppFileCleanupService) CreateDataHostUserTask(tx *gorm.DB, appID, endUserID string) (*models.AppFileCleanupTask, error) {
+	if tx == nil || !isSafeAppFileCleanupAppID(appID) || !isSafeAppFileCleanupAppID(endUserID) {
+		return nil, ErrAppFileCleanupInvalidTask
 	}
-	if err := tx.Create(task).Error; err != nil {
+	return s.createTask(tx, models.AppFileCleanupTask{AppID: appID, ResourceType: models.AppFileCleanupResourceDataHostUser, ResourceKey: endUserID})
+}
+
+func (s *AppFileCleanupService) createTask(tx *gorm.DB, task models.AppFileCleanupTask) (*models.AppFileCleanupTask, error) {
+	task.Status = models.AppFileCleanupStatusPending
+	task.NextAttemptAt = s.now().UTC()
+	if err := tx.Create(&task).Error; err != nil {
 		return nil, err
 	}
-	return task, nil
-}
-
-// FindCloudStorageFileTask locates a task even after the source index was soft-deleted.
-func (s *AppFileCleanupService) FindCloudStorageFileTask(fileID string) (*models.AppFileCleanupTask, error) {
-	if strings.TrimSpace(fileID) == "" {
-		return nil, ErrAppFileCleanupInvalidTask
-	}
-	var task models.AppFileCleanupTask
-	err := s.db.Where("resource_type = ? AND resource_key = ?", models.AppFileCleanupResourceCloudStorageFile, fileID).
-		Order("created_at DESC").First(&task).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, nil
-	}
-	return &task, err
-}
-
-func configuredCloudStorageRoot() string {
-	if root := strings.TrimSpace(os.Getenv("STORAGE_PATH")); root != "" {
-		return root
-	}
-	return "storage"
+	return &task, nil
 }
 
 // CreateTasks adds one task for each application-owned filesystem root in tx.
@@ -141,7 +130,7 @@ func (s *AppFileCleanupService) CreateTasks(tx *gorm.DB, appID string) ([]models
 	tasks := []models.AppFileCleanupTask{
 		{
 			AppID:         appID,
-			ResourceType:  models.AppFileCleanupResourceCloudStorage,
+			ResourceType:  models.AppFileCleanupResourceDataHost,
 			Status:        models.AppFileCleanupStatusPending,
 			NextAttemptAt: now,
 		},
@@ -285,14 +274,15 @@ func appFileCleanupClaimEligibility(now, staleBefore time.Time) (string, []inter
 }
 
 func (s *AppFileCleanupService) processClaimedTask(task *models.AppFileCleanupTask) (bool, error) {
-	if task != nil && task.ResourceType == models.AppFileCleanupResourceCloudStorageFile {
-		return s.processCloudStorageFileTask(task)
+	if task != nil && task.ResourceType == models.AppFileCleanupResourceDataHostFile {
+		return s.processDataHostFileTask(task)
 	}
 	return s.processResolvedCleanupTask(task)
 }
 
-func (s *AppFileCleanupService) processCloudStorageFileTask(task *models.AppFileCleanupTask) (bool, error) {
-	needed, err := s.cloudStorageFileCleanupNeeded(task)
+// processDataHostFileTask leaves a file alone while a row still names it.
+func (s *AppFileCleanupService) processDataHostFileTask(task *models.AppFileCleanupTask) (bool, error) {
+	needed, err := s.dataHostFileCleanupNeeded(task)
 	if err != nil {
 		return s.recordTaskProcessingFailure(task, err)
 	}
@@ -314,7 +304,7 @@ func (s *AppFileCleanupService) processResolvedCleanupTask(task *models.AppFileC
 }
 
 func (s *AppFileCleanupService) removeTaskTarget(task *models.AppFileCleanupTask, directory string) error {
-	if task.ResourceType == models.AppFileCleanupResourceCloudStorageFile {
+	if task.ResourceType == models.AppFileCleanupResourceDataHostFile {
 		return s.removeFileWithLease(task, directory)
 	}
 	return s.removeAllWithLease(task, directory)
@@ -333,19 +323,15 @@ func (s *AppFileCleanupService) recordTaskProcessingFailure(task *models.AppFile
 	return false, nil
 }
 
-func (s *AppFileCleanupService) cloudStorageFileCleanupNeeded(task *models.AppFileCleanupTask) (bool, error) {
+func (s *AppFileCleanupService) dataHostFileCleanupNeeded(task *models.AppFileCleanupTask) (bool, error) {
 	if task == nil || strings.TrimSpace(task.ResourceKey) == "" {
 		return false, ErrAppFileCleanupInvalidTask
 	}
-	var item models.CloudStorage
-	err := s.db.Unscoped().Where("id = ? AND app_id = ?", task.ResourceKey, task.AppID).First(&item).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return false, nil
-	}
-	if err != nil {
+	var held int64
+	if err := s.db.Model(&models.DataHostObject{}).Where("object_id = ? AND app_id = ?", task.ResourceKey, task.AppID).Count(&held).Error; err != nil {
 		return false, err
 	}
-	return item.DeletedAt.Valid && item.DeletePending && item.Path == task.ResourcePath, nil
+	return held == 0, nil
 }
 
 func (s *AppFileCleanupService) removeFileWithLease(task *models.AppFileCleanupTask, path string) error {
@@ -479,12 +465,15 @@ func (s *AppFileCleanupService) resolveTaskDirectory(task *models.AppFileCleanup
 	if task == nil || !isSafeAppFileCleanupAppID(task.AppID) {
 		return "", fmt.Errorf("%w: unsafe application identifier", ErrAppFileCleanupInvalidTask)
 	}
-	var root string
-	var components []string
+	root := s.dataHostRoot()
+	components := []string{task.AppID}
 	switch task.ResourceType {
-	case models.AppFileCleanupResourceCloudStorage:
-		root = s.cloudStorageRoot()
-		components = []string{"apps", task.AppID}
+	case models.AppFileCleanupResourceDataHost:
+	case models.AppFileCleanupResourceDataHostUser:
+		if !isSafeAppFileCleanupAppID(task.ResourceKey) {
+			return "", fmt.Errorf("%w: unsafe identity", ErrAppFileCleanupInvalidTask)
+		}
+		components = append(components, task.ResourceKey)
 	default:
 		return "", fmt.Errorf("%w: unknown resource type", ErrAppFileCleanupInvalidTask)
 	}
@@ -492,28 +481,23 @@ func (s *AppFileCleanupService) resolveTaskDirectory(task *models.AppFileCleanup
 }
 
 func (s *AppFileCleanupService) resolveTaskTarget(task *models.AppFileCleanupTask) (string, error) {
-	if task != nil && task.ResourceType == models.AppFileCleanupResourceCloudStorageFile {
-		return appFileCleanupCloudStorageFile(s.cloudStorageRoot(), task.AppID, task.ResourcePath)
+	if task != nil && task.ResourceType == models.AppFileCleanupResourceDataHostFile {
+		return appFileCleanupDataHostFile(s.dataHostRoot(), task.AppID, task.ResourcePath, task.ResourceKey)
 	}
 	return s.resolveTaskDirectory(task)
 }
 
-func appFileCleanupCloudStorageFile(root, appID, relativePath string) (string, error) {
-	if !isSafeAppFileCleanupAppID(appID) || strings.TrimSpace(relativePath) == "" || filepath.IsAbs(relativePath) {
-		return "", fmt.Errorf("%w: unsafe cloud storage file", ErrAppFileCleanupInvalidTask)
+// appFileCleanupDataHostFile is where one hosted file lies: under the line, then the identity,
+// named by the object.
+func appFileCleanupDataHostFile(root, appID, endUserID, objectID string) (string, error) {
+	if !isSafeAppFileCleanupAppID(appID) || !isSafeAppFileCleanupAppID(endUserID) || !isSafeAppFileCleanupAppID(objectID) {
+		return "", fmt.Errorf("%w: unsafe hosted file", ErrAppFileCleanupInvalidTask)
 	}
-	cleanPath := filepath.Clean(relativePath)
-	pathSlash := filepath.ToSlash(cleanPath)
-	prefix := "apps/" + appID + "/"
-	if cleanPath == "." || cleanPath == ".." || strings.HasPrefix(cleanPath, ".."+string(os.PathSeparator)) || !strings.HasPrefix(pathSlash, prefix) || pathSlash == prefix {
-		return "", fmt.Errorf("%w: unsafe cloud storage file", ErrAppFileCleanupInvalidTask)
-	}
-	components := strings.Split(filepath.FromSlash(pathSlash), string(os.PathSeparator))
-	parent, err := appFileCleanupChildDirectory(root, components[:len(components)-1]...)
+	parent, err := appFileCleanupChildDirectory(root, appID, endUserID)
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(parent, components[len(components)-1]), nil
+	return filepath.Join(parent, objectID), nil
 }
 
 func appFileCleanupChildDirectory(root string, components ...string) (string, error) { // NOSONAR: path validation stays adjacent to construction for security reviewability.

@@ -45,7 +45,7 @@ func TestProviderUsesInjectedDBForFactories(t *testing.T) {
 
 	require.Same(t, db, provider.DB())
 	require.Same(t, db, provider.Session().db)
-	require.Same(t, db, provider.CloudManagement().db)
+	require.Same(t, db, provider.DataHost().db)
 	require.Same(t, db, provider.MerchantConfig().db)
 	require.Same(t, db, provider.LogManagement().db)
 	require.Same(t, db, provider.Push().db)

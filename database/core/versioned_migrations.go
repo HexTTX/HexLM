@@ -124,8 +124,12 @@ const (
 	appealsMigrationVersion                                 int64 = 99
 	orgProvidersMigrationVersion                            int64 = 100
 	funcCredentialsMigrationVersion                         int64 = 101
+	dataHostMigrationVersion                                int64 = 102
 	shopProductMaximumQuantityMigrationVersion              int64 = 32
 )
+
+// legacyCloudStorageTable is the old storage index, dropped by 000102; older steps name it by table.
+const legacyCloudStorageTable = "cloud_storage"
 
 var historicalMigrationChecksums = map[string]map[int64]map[string]struct{}{
 	"sqlite": {
@@ -575,6 +579,7 @@ var migrationStatementSkippers = map[int64]migrationStatementSkipper{
 	appealsMigrationVersion:                                 skipRecentMigrationStatement,
 	orgProvidersMigrationVersion:                            skipRecentMigrationStatement,
 	funcCredentialsMigrationVersion:                         skipRecentMigrationStatement,
+	dataHostMigrationVersion:                                skipRecentMigrationStatement,
 	productLegacyRestrictionRecoveryMigrationVersion:        skipRecentMigrationStatement,
 	cloudConfigReconciliationRecoveryMigrationVersion:       skipRecentMigrationStatement,
 	40: skipRecentMigrationStatement,
@@ -664,6 +669,7 @@ var recentMigrationStatementSkippers = map[int64]normalizedMigrationStatementSki
 	appealsMigrationVersion:                                 skipColumnPresenceStatement,
 	orgProvidersMigrationVersion:                            skipColumnPresenceStatement,
 	funcCredentialsMigrationVersion:                         skipColumnPresenceStatement,
+	dataHostMigrationVersion:                                skipMigration102Statement,
 	productLegacyRestrictionRecoveryMigrationVersion:        skipMigration43Statement,
 	cloudConfigReconciliationRecoveryMigrationVersion:       skipMigration42Statement,
 	40: skipMigration40Statement,
@@ -1049,7 +1055,7 @@ func skipMigration40Statement(db *gorm.DB, normalized string) bool {
 	case strings.HasPrefix(normalized, "alter table app_file_cleanup_tasks add column resource_path"):
 		return !db.Migrator().HasTable(&models.AppFileCleanupTask{}) || db.Migrator().HasColumn(&models.AppFileCleanupTask{}, "resource_path")
 	case strings.HasPrefix(normalized, "alter table cloud_storage add column delete_pending"):
-		return !db.Migrator().HasTable(&models.CloudStorage{}) || db.Migrator().HasColumn(&models.CloudStorage{}, "delete_pending")
+		return !db.Migrator().HasTable(legacyCloudStorageTable) || db.Migrator().HasColumn(legacyCloudStorageTable, "delete_pending")
 	case strings.Contains(normalized, "drop index") && strings.Contains(normalized, "idx_app_file_cleanup_tasks_app_resource"):
 		return !db.Migrator().HasTable(&models.AppFileCleanupTask{}) || !db.Migrator().HasIndex(&models.AppFileCleanupTask{}, "idx_app_file_cleanup_tasks_app_resource")
 	case strings.Contains(normalized, "create unique index idx_app_file_cleanup_tasks_app_resource"):
@@ -1378,9 +1384,22 @@ var indexesMigrationStatementSkippers = map[int64]normalizedMigrationStatementSk
 	9:  skipMigration9Statement,
 }
 
+// skipMigration19Statement names the table rather than a model: the old storage index was dropped by
+// 000102, so a new install never has the table and every statement is skipped.
 func skipMigration19Statement(db *gorm.DB, normalized string) bool {
+	if !db.Migrator().HasTable(legacyCloudStorageTable) {
+		return true
+	}
 	return strings.Contains(normalized, "create unique index idx_cloud_storage_owner_app_path") &&
-		db.Migrator().HasIndex(&models.CloudStorage{}, "idx_cloud_storage_owner_app_path")
+		db.Migrator().HasIndex(legacyCloudStorageTable, "idx_cloud_storage_owner_app_path")
+}
+
+// skipMigration102Statement leaves the old cleanup tasks alone where there is no task table yet.
+func skipMigration102Statement(db *gorm.DB, normalized string) bool {
+	if strings.HasPrefix(normalized, "delete from app_file_cleanup_tasks") {
+		return !db.Migrator().HasTable(&models.AppFileCleanupTask{})
+	}
+	return false
 }
 
 func skipMigration18Statement(db *gorm.DB, normalized string) bool {

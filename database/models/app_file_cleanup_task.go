@@ -23,9 +23,13 @@ import (
 	"gorm.io/gorm"
 )
 
+// What a cleanup task removes: a line's hosted files, one identity's, or one file. A file task
+// names the object in ResourceKey and its identity in ResourcePath; a person task names the identity
+// in ResourceKey.
 const (
-	AppFileCleanupResourceCloudStorage     = "cloud_storage"
-	AppFileCleanupResourceCloudStorageFile = "cloud_storage_file"
+	AppFileCleanupResourceDataHost     = "data_host"
+	AppFileCleanupResourceDataHostUser = "data_host_user"
+	AppFileCleanupResourceDataHostFile = "data_host_file"
 )
 
 const (
@@ -36,7 +40,7 @@ const (
 	AppFileCleanupStatusCompleted  = "completed"
 )
 
-// AppFileCleanupTask records post-delete cleanup for one application-owned directory.
+// AppFileCleanupTask records post-delete cleanup of files a line owned.
 type AppFileCleanupTask struct {
 	ID        string    `gorm:"primaryKey;type:varchar(36)" json:"id"`
 	CreatedAt time.Time `json:"created_at"`

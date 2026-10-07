@@ -3,7 +3,9 @@ package kit
 import (
 	"crypto/aes"
 	"crypto/cipher"
+	"crypto/hmac"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -84,6 +86,53 @@ func OpenBound(ciphertext string, aad []byte) ([]byte, error) {
 		return nil, fmt.Errorf("failed to decrypt: %w", err)
 	}
 	return plaintext, nil
+}
+
+// SealBoundBytes is SealBound without the base64: nonce || ciphertext, for files kept on disk.
+func SealBoundBytes(plaintext, aad []byte) ([]byte, error) {
+	gcm, err := storageAEAD()
+	if err != nil {
+		return nil, err
+	}
+	nonce := make([]byte, gcm.NonceSize(), gcm.NonceSize()+len(plaintext)+gcm.Overhead())
+	if _, err := rand.Read(nonce); err != nil {
+		return nil, fmt.Errorf("failed to generate nonce: %w", err)
+	}
+	return gcm.Seal(nonce, nonce, plaintext, aad), nil
+}
+
+// OpenBoundBytes opens a value produced by SealBoundBytes with the aad it was sealed with.
+func OpenBoundBytes(sealed, aad []byte) ([]byte, error) {
+	gcm, err := storageAEAD()
+	if err != nil {
+		return nil, err
+	}
+	nonceSize := gcm.NonceSize()
+	if len(sealed) < nonceSize {
+		return nil, fmt.Errorf("ciphertext too short")
+	}
+	plaintext, err := gcm.Open(nil, sealed[:nonceSize], sealed[nonceSize:], aad)
+	if err != nil {
+		return nil, fmt.Errorf("failed to decrypt: %w", err)
+	}
+	return plaintext, nil
+}
+
+// StorageMAC authenticates message with HMAC-SHA256 under a key derived from the storage key for one
+// purpose, so a MAC made for one use never verifies for another.
+func StorageMAC(purpose string, message []byte) ([]byte, error) {
+	key, err := storageKey()
+	if err != nil {
+		return nil, fmt.Errorf("failed to get storage key: %w", err)
+	}
+	defer zeroBytes(key)
+	derive := hmac.New(sha256.New, key)
+	derive.Write([]byte(purpose))
+	sub := derive.Sum(nil)
+	defer zeroBytes(sub)
+	mac := hmac.New(sha256.New, sub)
+	mac.Write(message)
+	return mac.Sum(nil), nil
 }
 
 func storageAEAD() (cipher.AEAD, error) {

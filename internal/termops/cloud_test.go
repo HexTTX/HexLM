@@ -14,7 +14,7 @@ import (
 
 func newCloudHarness(t *testing.T) *harness {
 	h := newHarness(t)
-	require.NoError(t, h.db.AutoMigrate(&models.CloudVarEntry{}, &models.LinkHostEntry{}, &models.CredHostEntry{}, &models.TelemetryEvent{}))
+	require.NoError(t, h.db.AutoMigrate(&models.CloudVarEntry{}, &models.LinkHostEntry{}, &models.CredHostEntry{}, &models.DataHostObject{}, &models.AppFileCleanupTask{}, &models.TelemetryEvent{}))
 	return h
 }
 

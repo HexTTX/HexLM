@@ -35,7 +35,7 @@ import (
 	"gorm.io/gorm"
 )
 
-const expectedMigrationCount = 101
+const expectedMigrationCount = 102
 
 func setupVersionedMigrationTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
@@ -61,11 +61,28 @@ func createLegacyWebhookDeliveriesTable(t *testing.T, db *gorm.DB) {
 	)`).Error)
 }
 
+// legacyCloudStorageRow is the old storage index as installs before 000102 had it, for the steps
+// that still name it.
+type legacyCloudStorageRow struct {
+	ID        string `gorm:"primaryKey;type:varchar(36)"`
+	CreatedAt time.Time
+	UpdatedAt time.Time
+	DeletedAt gorm.DeletedAt `gorm:"index"`
+	AppID     string         `gorm:"index;not null"`
+	UserID    string         `gorm:"index;not null"`
+	Name      string         `gorm:"size:200"`
+	Path      string         `gorm:"size:500"`
+	Category  string         `gorm:"size:50"`
+	Size      int64
+}
+
+func (legacyCloudStorageRow) TableName() string { return "cloud_storage" }
+
 func createLegacyVersionedMigrationTables(t *testing.T, db *gorm.DB) {
 	t.Helper()
 	// Complete versioned-migration runs happen after all current models are
 	// auto-migrated; include the schema models constrained by later migrations.
-	require.NoError(t, db.AutoMigrate(&models.CloudStorage{}))
+	require.NoError(t, db.AutoMigrate(&legacyCloudStorageRow{}))
 	createLegacyWebhookDeliveriesTable(t, db)
 	require.NoError(t, db.Exec(`CREATE TABLE apps (
 		app_id TEXT PRIMARY KEY,
@@ -1111,7 +1128,7 @@ func TestMySQLClientConfigNonceMigrationSkipsAutoMigratedIndexes(t *testing.T) {
 
 func TestMySQLCloudStorageUniqueIndexMigrationSkipsCreatedIndexAfterPartialFailure(t *testing.T) {
 	db := setupVersionedMigrationTestDB(t)
-	require.NoError(t, db.AutoMigrate(&models.CloudStorage{}))
+	require.NoError(t, db.AutoMigrate(&legacyCloudStorageRow{}))
 	require.NoError(t, db.Exec("CREATE UNIQUE INDEX idx_cloud_storage_owner_app_path ON cloud_storage(user_id, app_id, path)").Error)
 
 	migration := VersionedMigration{Driver: "mysql", Version: 19, Name: "cloud_storage_unique_index"}
@@ -1928,12 +1945,12 @@ func TestCrossApplicationLogIndexMigrationAppliesAndSkipsAutoMigratedIndexes(t *
 
 func TestCloudStorageUniqueIndexMigrationDeduplicatesAndConstrainsIndexes(t *testing.T) {
 	db := setupVersionedMigrationTestDB(t)
-	require.NoError(t, db.AutoMigrate(&SchemaMigration{}, &models.CloudStorage{}))
+	require.NoError(t, db.AutoMigrate(&SchemaMigration{}, &legacyCloudStorageRow{}))
 
-	active := &models.CloudStorage{ID: "storage-active", UserID: "owner-1", AppID: "app-1", Name: "report.txt", Path: "apps/app-1/report.txt", Category: "document", Size: 12}
-	deleted := &models.CloudStorage{ID: "storage-deleted", UserID: "owner-1", AppID: "app-1", Name: "old-report.txt", Path: "apps/app-1/report.txt", Category: "document", Size: 1}
-	deletedLater := &models.CloudStorage{ID: "storage-deleted-later", UserID: "owner-1", AppID: "app-1", Name: "later-deleted-report.txt", Path: "apps/app-1/report.txt", Category: "document", Size: 1}
-	duplicate := &models.CloudStorage{ID: "storage-duplicate", UserID: "owner-1", AppID: "app-1", Name: "duplicate-report.txt", Path: "apps/app-1/report.txt", Category: "document", Size: 2}
+	active := &legacyCloudStorageRow{ID: "storage-active", UserID: "owner-1", AppID: "app-1", Name: "report.txt", Path: "apps/app-1/report.txt", Category: "document", Size: 12}
+	deleted := &legacyCloudStorageRow{ID: "storage-deleted", UserID: "owner-1", AppID: "app-1", Name: "old-report.txt", Path: "apps/app-1/report.txt", Category: "document", Size: 1}
+	deletedLater := &legacyCloudStorageRow{ID: "storage-deleted-later", UserID: "owner-1", AppID: "app-1", Name: "later-deleted-report.txt", Path: "apps/app-1/report.txt", Category: "document", Size: 1}
+	duplicate := &legacyCloudStorageRow{ID: "storage-duplicate", UserID: "owner-1", AppID: "app-1", Name: "duplicate-report.txt", Path: "apps/app-1/report.txt", Category: "document", Size: 2}
 	require.NoError(t, db.Create(active).Error)
 	require.NoError(t, db.Create(deleted).Error)
 	require.NoError(t, db.Create(deletedLater).Error)
@@ -1947,15 +1964,15 @@ func TestCloudStorageUniqueIndexMigrationDeduplicatesAndConstrainsIndexes(t *tes
 	require.Len(t, migrations, expectedMigrationCount)
 	require.NoError(t, applyPendingVersionedMigrations(db, []VersionedMigration{migrations[18]}, "sqlite"))
 
-	var rows []models.CloudStorage
+	var rows []legacyCloudStorageRow
 	require.NoError(t, db.Unscoped().
 		Where("user_id = ? AND app_id = ? AND path = ?", "owner-1", "app-1", "apps/app-1/report.txt").
 		Find(&rows).Error)
 	require.Len(t, rows, 1)
 	require.False(t, rows[0].DeletedAt.Valid)
-	require.True(t, db.Migrator().HasIndex(&models.CloudStorage{}, "idx_cloud_storage_owner_app_path"))
+	require.True(t, db.Migrator().HasIndex(&legacyCloudStorageRow{}, "idx_cloud_storage_owner_app_path"))
 
-	err = db.Create(&models.CloudStorage{ID: "storage-later-duplicate", UserID: "owner-1", AppID: "app-1", Name: "later.txt", Path: "apps/app-1/report.txt", Category: "document"}).Error
+	err = db.Create(&legacyCloudStorageRow{ID: "storage-later-duplicate", UserID: "owner-1", AppID: "app-1", Name: "later.txt", Path: "apps/app-1/report.txt", Category: "document"}).Error
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "UNIQUE")
 }

@@ -320,6 +320,17 @@ func_ticket:
     # 缓存里的凭证剩不到这么久就换新的
     renew_before_seconds: 300
     max_functions: 100
+# 数据托管：文件目录与平台上限（字节）；会长设的每人额度不能超过 max_user_bytes；缺省或越界取默认值
+data_host:
+    root: uploads/data-host
+    max_file_bytes: 10485760
+    max_user_bytes: 52428800
+    max_user_objects: 100
+    max_line_bytes: 2147483648
+# 预签名直传：地址有效期（秒，60 到 3600）与每个实例同时几条传输
+presign:
+    ttl_seconds: 600
+    max_transfers: 2
 # 凭证托管的上限；各项缺省或越界取默认值
 cred_host:
     # 每个身份最多几条

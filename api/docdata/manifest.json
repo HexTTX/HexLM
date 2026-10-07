@@ -6,10 +6,6 @@
       "path": "groups/09-admin-cloud-pushes.json"
     },
     {
-      "id": "admin-cloud-storage",
-      "path": "groups/10-admin-cloud-storage.json"
-    },
-    {
       "id": "admin-agents",
       "path": "groups/15-admin-agents.json"
     },

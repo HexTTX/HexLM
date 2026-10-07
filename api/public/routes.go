@@ -35,6 +35,11 @@ func RegisterRoutes(r *gin.Engine) {
 	// Channels send from a few addresses and retry what fails, so the proxy limits this path
 	// instead of the per-address limiter here.
 	r.POST("/pay/notify/:merchant_config_id", api.PayNotify)
+	// Hosted files travel here, outside the terminal protocol: the signed address is the whole
+	// authorization, and the service caps how many transfers run at once.
+	xfer := middleware.GlobalRateLimitMiddleware(100*time.Millisecond, 30)
+	r.PUT("/api/xfer/:token", xfer, api.PutDataHostTransfer)
+	r.GET("/api/xfer/:token", xfer, api.GetDataHostTransfer)
 	RegisterDocsRoutes(r)
 }
 
