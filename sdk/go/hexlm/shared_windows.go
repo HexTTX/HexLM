@@ -1,0 +1,94 @@
+package hexlm
+
+import (
+	"context"
+	"errors"
+	"runtime"
+	"unsafe"
+
+	"golang.org/x/sys/windows"
+)
+
+// winArea maps a named section and pairs it with a named mutex, both in the Local\ namespace so
+// they belong to the current logon session and never cross users. The section disappears when
+// the last instance closes its handles.
+type winArea struct {
+	section windows.Handle
+	mutex   windows.Handle
+	view    uintptr
+	bytes   sharedState
+}
+
+func openArea(softwareID, _ string) (sharedArea, error) {
+	base := `Local\HexLM-` + objectName(softwareID)
+	sectionName, err := windows.UTF16PtrFromString(base + "-session")
+	if err != nil {
+		return nil, err
+	}
+	mutexName, err := windows.UTF16PtrFromString(base + "-lock")
+	if err != nil {
+		return nil, err
+	}
+	section, err := windows.CreateFileMapping(windows.InvalidHandle, nil, windows.PAGE_READWRITE, 0, sharedSize, sectionName)
+	if section == 0 {
+		return nil, err
+	}
+	view, err := windows.MapViewOfFile(section, windows.FILE_MAP_WRITE, 0, 0, sharedSize)
+	if err != nil {
+		_ = windows.CloseHandle(section)
+		return nil, err
+	}
+	mutex, err := windows.CreateMutex(nil, false, mutexName)
+	if mutex == 0 {
+		_ = windows.UnmapViewOfFile(view)
+		_ = windows.CloseHandle(section)
+		return nil, err
+	}
+	a := &winArea{section: section, mutex: mutex, view: view,
+		bytes: unsafe.Slice((*byte)(*(*unsafe.Pointer)(unsafe.Pointer(&view))), sharedSize)} // #nosec G103 -- the mapped view, an address the system keeps valid until unmapped
+	unlock, err := a.lock(context.Background())
+	if err != nil {
+		_ = a.close()
+		return nil, err
+	}
+	a.bytes.init()
+	unlock()
+	return a, nil
+}
+
+// lock waits on the named mutex in short slices so ctx can end the wait. A Windows mutex belongs
+// to a thread, so the goroutine stays on its thread until it releases it. A mutex left abandoned
+// by an instance that died counts as taken.
+func (a *winArea) lock(ctx context.Context) (func(), error) {
+	runtime.LockOSThread()
+	for {
+		event, err := windows.WaitForSingleObject(a.mutex, 100)
+		switch event {
+		case windows.WAIT_OBJECT_0, windows.WAIT_ABANDONED:
+			return func() {
+				_ = windows.ReleaseMutex(a.mutex)
+				runtime.UnlockOSThread()
+			}, nil
+		case uint32(windows.WAIT_TIMEOUT):
+			if ctx.Err() != nil {
+				runtime.UnlockOSThread()
+				return nil, ctx.Err()
+			}
+		default:
+			runtime.UnlockOSThread()
+			if err == nil {
+				err = errors.New("hexlm: waiting for the instance lock failed")
+			}
+			return nil, err
+		}
+	}
+}
+
+func (a *winArea) state() sharedState { return a.bytes }
+
+func (a *winArea) close() error {
+	err := windows.UnmapViewOfFile(a.view)
+	_ = windows.CloseHandle(a.mutex)
+	_ = windows.CloseHandle(a.section)
+	return err
+}

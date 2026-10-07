@@ -52,6 +52,12 @@ func NewSession(id string, sessionKey, signKey []byte) (*Session, error) {
 	return &Session{ID: id, signKey: bytes.Clone(signKey), keys: keys}, nil
 }
 
+// Wipe zeroes the signing key this session holds. The direction keys live inside the AES-GCM
+// state, which Go offers no way to clear; dropping the session lets them be collected.
+func (s *Session) Wipe() {
+	clear(s.signKey)
+}
+
 // Request is a frame the client built, kept to check its response against.
 type Request struct {
 	Frame  []byte

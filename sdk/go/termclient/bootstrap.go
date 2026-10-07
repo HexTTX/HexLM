@@ -37,7 +37,11 @@ type FirstAuth struct {
 
 // Bootstrap is the session material a successful bootstrap delivers.
 type Bootstrap struct {
-	Session      *Session
+	Session *Session
+	// SessionKey and SignKey are the raw session material, for a runtime that shares one session
+	// between processes; they never belong on disk.
+	SessionKey   []byte
+	SignKey      []byte
 	ReissueKeyID string
 	ReissueKey   []byte
 	Rights       *termv1.RightsSnapshot
@@ -205,6 +209,8 @@ func readBoot(req *Request, signPub ed25519.PublicKey, frame []byte, open func(s
 	}
 	return result, &Bootstrap{
 		Session:           session,
+		SessionKey:        plain.GetSessionKey(),
+		SignKey:           plain.GetSignKey(),
 		ReissueKeyID:      plain.GetNewReissueKeyId(),
 		ReissueKey:        plain.GetNewReissueKey(),
 		Rights:            plain.GetRightsSnapshot(),
