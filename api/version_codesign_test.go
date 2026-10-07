@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/HexTTX/HexLM/sdk/go/codesign"
 	"hexlm/database/models"
-	"hexlm/internal/codesign"
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"

@@ -4,8 +4,8 @@ import (
 	"context"
 	"errors"
 
+	"github.com/HexTTX/HexLM/sdk/go/codesign"
 	"hexlm/database/models"
-	"hexlm/internal/codesign"
 
 	"gorm.io/gorm"
 )

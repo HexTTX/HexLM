@@ -5,9 +5,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/HexTTX/HexLM/sdk/go/codesign"
 	"hexlm/config"
 	"hexlm/database/models"
-	"hexlm/internal/codesign"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"

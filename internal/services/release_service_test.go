@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/HexTTX/HexLM/sdk/go/codesign"
 	"hexlm/database/models"
-	"hexlm/internal/codesign"
 
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"

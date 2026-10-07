@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -48,6 +49,21 @@ type fakeServer struct {
 	graceMs     uint64
 	heartbeatMs uint64
 	clockSkew   time.Duration
+
+	// oauthPolls is how many polls a third-party ticket stays pending; quotaFull makes the
+	// authorized sign-in hit a full device quota until it carries the user's consent.
+	oauthPolls int
+	quotaFull  bool
+	polled     int
+	ops        []opSeen
+	events     int
+	blobs      map[string][]byte
+}
+
+// opSeen is one daily action as the server received it.
+type opSeen struct {
+	action termv1.Action
+	opID   string
 }
 
 type fakeSession struct {
@@ -76,6 +92,7 @@ func newFakeServer(t *testing.T) *fakeServer {
 		t: t, sign: sign, exchange: exchange,
 		versionPK: termcrypto.PublicKeyPrefix + base64.StdEncoding.EncodeToString(raw),
 		sessions:  map[string]*fakeSession{}, chains: map[string][]byte{}, refusals: map[termwire.Kind][]refusal{},
+		blobs: map[string][]byte{},
 	}
 	s.http = httptest.NewServer(http.HandlerFunc(s.serve))
 	t.Cleanup(s.http.Close)
@@ -120,6 +137,10 @@ func (s *fakeServer) srvTime() uint64 {
 }
 
 func (s *fakeServer) serve(w http.ResponseWriter, r *http.Request) {
+	if key, ok := strings.CutPrefix(r.URL.Path, "/xfer/"); ok {
+		s.transfer(w, r, key)
+		return
+	}
 	frame, err := io.ReadAll(r.Body)
 	if err != nil {
 		w.WriteHeader(http.StatusBadRequest)
@@ -211,6 +232,9 @@ func (s *fakeServer) firstAuth(req *termwire.Request) []byte {
 		s.t.Error("inner nonce differs from the header nonce")
 	}
 	s.identities = append(s.identities, &identity)
+	if refused := s.flow(req, &identity); refused != nil {
+		return refused
+	}
 	s.firstAuths++
 	plain := s.newSession()
 	return s.bootResponse(req, func(aad []byte) []byte {
@@ -292,6 +316,7 @@ func (s *fakeServer) daily(req *termwire.Request) []byte {
 	}
 	var plain termv1.DailyPlain
 	_ = proto.Unmarshal(raw, &plain)
+	s.ops = append(s.ops, opSeen{plain.Action, plain.OpId})
 	if ack := plain.AckMsgId; ack != "" {
 		s.acked = append(s.acked, ack)
 		s.messages = slices.DeleteFunc(s.messages, func(m *termv1.PendingMsg) bool { return m.MsgId == ack })
@@ -306,6 +331,18 @@ func (s *fakeServer) daily(req *termwire.Request) []byte {
 	case termv1.Action_ACTION_SESSION_END:
 		s.ends++
 		delete(s.sessions, body.SessionId)
+	case termv1.Action_ACTION_TELEMETRY_BATCH:
+		n := len(plain.GetTelemetry().GetEvents())
+		s.events += n
+		result.Body = &termv1.DailyResult_Telemetry{Telemetry: &termv1.TelemetryResp{Accepted: uint32(n)}} // #nosec G115 -- a batch
+	case termv1.Action_ACTION_DATA_PRESIGN:
+		result.Body = &termv1.DailyResult_DataPresign{DataPresign: &termv1.DataPresignResp{Url: "/xfer/" + plain.GetDataPresign().GetKey()}}
+	case termv1.Action_ACTION_OAUTH_BIND:
+		if plain.GetOauthBind().GetAuthTicket() == "" || s.polled < s.oauthPolls {
+			s.polled++
+			return s.reject(req, termv1.Status_STATUS_AUTH_PENDING, s.pending(plain.GetOauthBind().GetProviderId()))
+		}
+		result.Body = &termv1.DailyResult_OauthBind{OauthBind: &termv1.OAuthBindResp{}}
 	}
 	out, _ := proto.Marshal(result)
 	session.seq++
@@ -314,4 +351,66 @@ func (s *fakeServer) daily(req *termwire.Request) []byte {
 	payload, _ := proto.Marshal(&termv1.DailyResp{Cipher: cipher})
 	header.Signature = session.keys.ResponseMAC(header.SignedBytes(), payload)
 	return termwire.EncodeResponse(&header, payload)
+}
+
+// flow answers the multi-step sign-ins: a code request needs the picture check answered first and
+// then sends code 123456; a third-party sign-in stays pending for oauthPolls polls, then may meet a
+// full quota until the user consents.
+func (s *fakeServer) flow(req *termwire.Request, identity *termv1.IdentityPlain) []byte {
+	if account := identity.GetAccount(); account != nil {
+		switch account.AcctIntent {
+		case termv1.AcctIntent_ACCT_INTENT_SIGNUP_CODE, termv1.AcctIntent_ACCT_INTENT_RECOVER_CODE:
+			if account.HumanProof != "q1:right" {
+				return s.reject(req, termv1.Status_STATUS_HUMAN_CHECK_FAILED, &termv1.RejectPayload{
+					HumanId: "q1", HumanImage: []byte("png"), AccountKinds: []string{"email"}, AgreementUrl: "https://example.com/terms"})
+			}
+			return s.reject(req, termv1.Status_STATUS_VERIFY_CODE_SENT, &termv1.RejectPayload{RetryAfter: s.srvTime() + 60_000})
+		case termv1.AcctIntent_ACCT_INTENT_SIGNUP, termv1.AcctIntent_ACCT_INTENT_RECOVER:
+			if account.VerifyCode != "123456" {
+				return s.reject(req, termv1.Status_STATUS_VERIFY_CODE_INVALID, nil)
+			}
+		}
+	}
+	if oauth := identity.GetOauth(); oauth != nil {
+		if oauth.AuthTicket == "" || s.polled < s.oauthPolls {
+			s.polled++
+			return s.reject(req, termv1.Status_STATUS_AUTH_PENDING, s.pending(oauth.ProviderId))
+		}
+		if s.quotaFull && !identity.RebindConfirm {
+			return s.reject(req, termv1.Status_STATUS_DEVICE_QUOTA_FULL, nil)
+		}
+	}
+	return nil
+}
+
+// pending is the 27 a third-party flow waits on; ProviderIDs starting with op are enterprise SSO.
+func (s *fakeServer) pending(providerID string) *termv1.RejectPayload {
+	r := &termv1.RejectPayload{Issuer: providerID, AppId: "app-1", AuthTicket: "ticket-1", State: "state-1",
+		RedirectUri: "https://lm.example/api/oauth/callback/" + providerID, RetryAfter: s.srvTime() + 30}
+	if strings.HasPrefix(providerID, "op") {
+		r.Issuer, r.Nonce, r.CodeChallenge = "oidc", "nonce-1", "challenge-1"
+	}
+	return r
+}
+
+// transfer stores and serves hosted files at the transfer endpoint.
+func (s *fakeServer) transfer(w http.ResponseWriter, r *http.Request, key string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	switch r.Method {
+	case http.MethodPut:
+		body, _ := io.ReadAll(r.Body)
+		if int64(len(body)) != r.ContentLength {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		s.blobs[key] = body
+	case http.MethodGet:
+		body, ok := s.blobs[key]
+		if !ok {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		_, _ = w.Write(body)
+	}
 }

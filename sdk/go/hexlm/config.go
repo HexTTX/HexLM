@@ -29,6 +29,20 @@ type Config struct {
 	// VersionKey is the version's public key string, hlmv1: followed by base64.
 	VersionKey string
 
+	// AppVersion is this build's version as people read it, such as 2.3.1; the default device name
+	// is the system's name and this.
+	AppVersion string
+	// Platform and VersionCode are this build's platform as manifests name it (windows-x64 and the
+	// like) and its version code; an upgrade must name the same platform and a larger code.
+	Platform    string
+	VersionCode int64
+	// CodeSignKey is the line's code signing public key, standard base64 of 32 bytes, which every
+	// upgrade manifest must be signed with. Empty turns upgrade checks off.
+	CodeSignKey string
+	// SSO maps the ProviderID of each enterprise single sign-on the line offers to the
+	// authorization endpoint of its identity provider, as the organization configured it.
+	SSO map[string]string
+
 	// DeviceID overrides the device identifier the SDK derives from the machine.
 	DeviceID string
 	// Store keeps the device chain between runs; nil uses the default store for the platform.

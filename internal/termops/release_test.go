@@ -7,10 +7,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/HexTTX/HexLM/sdk/go/codesign"
 	"github.com/HexTTX/HexLM/sdk/go/termclient"
 	"github.com/HexTTX/HexLM/sdk/go/termv1"
 	"hexlm/database/models"
-	"hexlm/internal/codesign"
 	"hexlm/internal/services"
 	"hexlm/internal/termsession"
 

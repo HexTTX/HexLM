@@ -7,6 +7,7 @@ import (
 	"math/rand/v2"
 	"net"
 	"net/http"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -56,6 +57,7 @@ type Client struct {
 	beating   bool
 	anchorDue bool // a verified server time awaits being written to the chain
 	savedAt   time.Time
+	events    []*termv1.TelemetryEvent // telemetry waiting for the next batch
 	stop      chan struct{}
 	done      chan struct{}
 }
@@ -274,9 +276,13 @@ func (c *Client) Release() *termv1.ReleaseOffer {
 	return c.release
 }
 
-// Close stops this instance. The last instance to close ends the session on the server, which
-// frees an organization seat at once; the device chain stays for the next Resume.
+// Close stops this instance after sending the telemetry it still holds. The last instance to
+// close ends the session on the server, which frees an organization seat at once; the device
+// chain stays for the next Resume.
 func (c *Client) Close() error {
+	flushCtx, cancelFlush := context.WithTimeout(context.Background(), 5*time.Second)
+	_ = c.Flush(flushCtx)
+	cancelFlush()
 	c.mu.Lock()
 	if c.closed {
 		c.mu.Unlock()
@@ -456,16 +462,19 @@ func (c *Client) identityKind(plain *termv1.IdentityPlain) (string, error) {
 		if mode.Account.DeviceId == "" {
 			mode.Account.DeviceId = c.deviceID
 		}
+		c.labelDevice(plain)
 		return kindAccount, nil
 	case *termv1.IdentityPlain_OneCard:
 		if mode.OneCard.DeviceId == "" {
 			mode.OneCard.DeviceId = c.deviceID
 		}
+		c.labelDevice(plain)
 		return kindOneCard, nil
 	case *termv1.IdentityPlain_Oauth:
 		if mode.Oauth.DeviceId == "" {
 			mode.Oauth.DeviceId = c.deviceID
 		}
+		c.labelDevice(plain)
 		return kindOAuth, nil
 	case *termv1.IdentityPlain_HardKey:
 		if c.cfg.Dog == nil {
@@ -477,9 +486,26 @@ func (c *Client) identityKind(plain *termv1.IdentityPlain) (string, error) {
 		if mode.HardKey.DogKeyVer == "" {
 			mode.HardKey.DogKeyVer = c.cfg.Dog.KeyVer()
 		}
+		c.labelDevice(plain)
 		return kindHardKey, nil
 	}
 	return "", errors.New("hexlm: identity has no mode")
+}
+
+// labelDevice names the device for the console when the host did not: the system, then the
+// build's version.
+func (c *Client) labelDevice(plain *termv1.IdentityPlain) {
+	if plain.DeviceLabel != "" {
+		return
+	}
+	system := map[string]string{"windows": "Windows", "darwin": "macOS", "linux": "Linux"}[runtime.GOOS]
+	if system == "" {
+		system = runtime.GOOS
+	}
+	plain.DeviceLabel = system
+	if c.cfg.AppVersion != "" {
+		plain.DeviceLabel += " · " + c.cfg.AppVersion
+	}
 }
 
 // firstAuthLocked runs a first authentication and publishes its session. Each network retry is a
@@ -907,6 +933,7 @@ func (c *Client) beat(ctx context.Context) {
 		if result.HintFlag != 0 {
 			c.fetchMessages(ctx)
 		}
+		_ = c.Flush(ctx)
 	case status == termv1.Status_STATUS_CLOCK_SKEW:
 		c.calibrate(result.SrvTime)
 	case status == termv1.Status_STATUS_SESSION_EXPIRED || unknownAuthCode(status):

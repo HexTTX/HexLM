@@ -24,7 +24,7 @@ import (
 	"os"
 	"strings"
 
-	"hexlm/internal/codesign"
+	"github.com/HexTTX/HexLM/sdk/go/codesign"
 )
 
 func main() {

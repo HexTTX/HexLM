@@ -18,6 +18,7 @@ import (
 	"hexlm/database/models"
 	"hexlm/internal/kit"
 	"hexlm/internal/kit/kittest"
+	"hexlm/internal/oauthlogin"
 	"hexlm/internal/services"
 	"hexlm/internal/termauth"
 	"hexlm/internal/termops"
@@ -93,9 +94,17 @@ type server struct {
 	store   *termsession.MemoryStore
 	version *models.Version
 	url     string
+	tickets *oauthlogin.Tickets
 }
 
-func newServer(t *testing.T) *server {
+// options adjust the line and plug in the picture check and the code delivery.
+type options struct {
+	app   func(*models.App)
+	human termauth.HumanCheck
+	codes termauth.CodeDelivery
+}
+
+func newServer(t *testing.T, opts options) *server {
 	db, err := gorm.Open(sqlite.Open("file:"+strings.ReplaceAll(t.Name(), "/", "_")+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
 	t.Cleanup(func() {
@@ -111,11 +120,16 @@ func newServer(t *testing.T) *server {
 		&models.CoinSpend{}, &models.TimeSpend{}, &models.PushMessage{}, &models.PushSend{}, &models.SignupPolicy{}, &models.SenderConfig{},
 		&models.VerifyCode{}, &models.CodeSendLog{}, &models.RiskSignal{}, &models.Organization{}, &models.SeatGrant{}, &models.OrgProvider{},
 		&models.SeatLog{}, &models.Pricing{}, &models.Coupon{}, &models.PriceSale{}, &models.MerchantConfig{}, &models.PayCapBucket{},
+		&models.CloudVarEntry{}, &models.LinkHostEntry{}, &models.CredHostEntry{}, &models.TelemetryEvent{},
 	))
-	require.NoError(t, db.Create(&models.App{
+	app := models.App{
 		AppID: lineID, UserID: "owner", Name: "Line", LoginMode: "account,card", BillingMode: models.BillingModeTime,
-		Status: models.AppStatusActive, DeviceQuota: 1, PinPolicy: "strict",
-	}).Error)
+		Status: models.AppStatusActive, DeviceQuota: 1, PinPolicy: "strict", CloudEnabled: true,
+	}
+	if opts.app != nil {
+		opts.app(&app)
+	}
+	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&app).Error)
 	version, err := services.NewVersionService(db).PublishVersion(lineID, services.PublishVersionInput{VersionNumber: "1.0.0", VersionCode: 1}, time.Now())
 	require.NoError(t, err)
 
@@ -123,7 +137,7 @@ func newServer(t *testing.T) *server {
 	t.Cleanup(termsession.SetDefault(store))
 	cache := &memoryCache{values: map[string]string{}}
 	backoff := config.PasswordBackoff{Window: 15 * time.Minute, SourceThreshold: 20, AccountThreshold: 20, Base: 30 * time.Second, Max: 15 * time.Minute, MissFloor: time.Millisecond}
-	bootstrap := termauth.New(termauth.Options{DB: db, Store: store, Cache: cache, Backoff: &backoff})
+	bootstrap := termauth.New(termauth.Options{DB: db, Store: store, Cache: cache, Backoff: &backoff, HumanCheck: opts.human, Codes: opts.codes})
 	frames := termserver.New(termserver.Options{
 		Store: store, Cache: cache, Limiter: allowAll{},
 		FirstAuth: bootstrap.FirstAuth(), Reissue: bootstrap.Reissue(), Releases: bootstrap,
@@ -140,7 +154,7 @@ func newServer(t *testing.T) *server {
 		_, _ = w.Write(frame)
 	}))
 	t.Cleanup(web.Close)
-	return &server{db: db, store: store, version: version, url: web.URL}
+	return &server{db: db, store: store, version: version, url: web.URL, tickets: bootstrap.Tickets()}
 }
 
 func (s *server) config(t *testing.T, dir string) hexlm.Config {
@@ -164,7 +178,7 @@ func fetch(ctx context.Context, c *hexlm.Client) error {
 }
 
 func TestRuntimeKeepsASessionWithTheRealServer(t *testing.T) {
-	s := newServer(t)
+	s := newServer(t, options{})
 	alice, err := services.NewIdentityService(s.db).CreateEndUser(services.CreateEndUserInput{
 		AppID: lineID, Mode: models.EndUserModeAccount, UserName: "alice@example.com", Password: password, Now: time.Now(),
 	})
