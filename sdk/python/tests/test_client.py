@@ -1,0 +1,348 @@
+"""The SDK as a host uses it, against the real terminal server."""
+
+from __future__ import annotations
+
+import hashlib
+import os
+import queue
+import secrets
+import struct
+import threading
+import time
+import unittest
+import urllib.parse
+
+import hexlm
+from hexlm import (
+    HexlmClient,
+    HexlmConfig,
+    HexlmError,
+    HexlmMessage,
+    HumanAnswer,
+    OAuthPrompt,
+    SoftDog,
+    TrackedEvent,
+)
+from hexlm.messages import ReleaseOffer, Status
+from server import PASSWORD, ServerTestCase
+
+
+def now_ms() -> int:
+    return int(time.time() * 1000)
+
+
+class NativeBuildTest(unittest.TestCase):
+    def test_loads_the_build_of_this_process_and_refuses_bad_config(self) -> None:
+        # The wheel carries the DLL for the interpreter's bitness; a mismatch would not load.
+        self.assertEqual(hexlm.sdk_version(), "1.0.0")
+        self.assertTrue(os.path.dirname(hexlm.__file__).endswith("hexlm"))
+        print(f"\n    Python {struct.calcsize('P') * 8}-bit from {os.path.dirname(hexlm.__file__)}")
+        with self.assertRaises(HexlmError) as caught:
+            HexlmClient(HexlmConfig("http://127.0.0.1:1", "Hex-0000-0000", "v1", "hlmv1:AAAA"))
+        self.assertEqual((caught.exception.code, caught.exception.return_code),
+                         ("invalid_argument", -1))
+
+
+class MemoryStore:
+    """A chain store in memory, as a host with its own storage would keep it."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self.data: bytes | None = None
+        self.saves = 0
+
+    def load(self) -> bytes | None:
+        with self._lock:
+            return self.data
+
+    def save(self, data: bytes) -> None:
+        with self._lock:
+            self.data = data
+            self.saves += 1
+
+    def delete(self) -> None:
+        with self._lock:
+            self.data = None
+
+
+class ClientTest(ServerTestCase):
+    def test_signs_up_acts_and_transfers_through_a_host_store(self) -> None:
+        store = MemoryStore()
+        config = self.server.config(self.dir)
+        config.store = store
+        user = "dave@example.com"
+        with HexlmClient(config) as client:
+            self.assertTrue(client.device_id)
+
+            # A refusal carries the server's status: 66 asks for the picture check.
+            with self.assertRaises(HexlmError) as caught:
+                client.request_sign_up_code(user)
+            e = caught.exception
+            self.assertEqual((e.code, e.return_code), ("human_check", 66))
+            assert e.reject is not None
+            self.assertEqual((e.reject.human_id, e.reject.agreement_url),
+                             ("q1", "https://example.com/terms"))
+            sent = client.request_sign_up_code(user, HumanAnswer("q1", "right"))
+            self.assertGreater(sent.retry_after_ms, now_ms())
+            code = ""
+            for _ in range(250):
+                code = self.server.call("GET", "/_test/codes/last").get("code", "")
+                if code:
+                    break
+                time.sleep(0.02)
+            self.assertTrue(code, "no code arrived")
+            client.sign_up(user, code, "Fresh-Horse-42")
+            self.assertIn(b'"key_id"', store.data or b"")
+
+            client.change_password("Fresh-Horse-42", "Newer-Horse-43")
+            self.assertTrue(client.set_promo_opt_out(True))
+            client.store_var("theme", "dark", op_id="keep-1")
+            self.assertEqual(client.fetch_vars(["theme"]), {"theme": "dark"})
+
+            for kind in ("open", "export", "export"):
+                client.track(TrackedEvent(kind, extra={"from": "test"}))
+            with self.assertRaises(HexlmError) as caught:
+                client.track(TrackedEvent(""))
+            self.assertEqual(caught.exception.code, "event_invalid")
+            client.flush()
+            self.assertEqual(self.server.count("/_test/telemetry"), 3)
+
+            data = "hosted bytes \u0001\u0002".encode()
+            client.upload("saves/slot1.dat", data)
+            self.assertEqual(client.download("saves/slot1.dat"), data)
+            source, target = self.path("source.bin"), self.path("target.bin")
+            with open(source, "wb") as f:
+                f.write(bytes(i % 256 for i in range(70000)))
+            client.upload_file("saves/slot2.dat", source)
+            self.assertEqual(client.download_to_file("saves/slot2.dat", target), 70000)
+            with open(source, "rb") as a, open(target, "rb") as b:
+                self.assertEqual(a.read(), b.read())
+            keys = sorted(o.key for o in client.data_list().objects)
+            self.assertEqual(keys, ["saves/slot1.dat", "saves/slot2.dat"])
+            with self.assertRaises(HexlmError) as caught:
+                client.download("missing.dat")
+            self.assertEqual((caught.exception.code, caught.exception.status),
+                             ("refused", Status.RESOURCE_NOT_FOUND))
+
+        # The host store carried the chain: a new client resumes from it alone.
+        with HexlmClient(config) as again:
+            again.resume()
+            again.check_messages()
+            again.sign_out()
+            with self.assertRaises(HexlmError) as caught:
+                again.sign_in_account(user, "Fresh-Horse-42")
+            e = caught.exception
+            self.assertGreater(e.return_code, 0)
+            self.assertEqual((e.status, e.category), (e.return_code, "auth_session"))
+            again.sign_in_account(user, "Newer-Horse-43")
+        self.assertGreaterEqual(store.saves, 2)
+
+    def test_delivers_held_messages_once_even_when_the_handler_raises(self) -> None:
+        self.server.call("POST", "/_test/users", {"user_name": "erin", "password": PASSWORD})
+        with HexlmClient(self.server.config(self.dir)) as client:
+            client.sign_in_account("erin", PASSWORD)
+            messages: queue.Queue[HexlmMessage] = queue.Queue()
+
+            def on_message(m: HexlmMessage) -> None:
+                messages.put(m)
+                raise RuntimeError("a host bug must not reach hexlm.dll")
+
+            client.on_message = on_message
+            self.server.queue("erin", "hello from the console")
+            client.check_messages()
+            message = messages.get(timeout=5)
+            self.assertEqual(message.content, "hello from the console")
+            self.assertTrue(message.id)
+            # A message counts as shown once the handler returned: it is not delivered twice.
+            client.check_messages()
+            self.assertTrue(messages.empty())
+
+    def test_signs_in_by_wechat_scan(self) -> None:
+        self.server.call("POST", "/_test/signup_policy", {"mode": "scan"})
+        prompts: list[OAuthPrompt] = []
+        scans: list[threading.Thread] = []
+
+        def scan(url: str) -> None:
+            state = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)["state"][0]
+            done = self.server.call("POST", "/_test/oauth/complete",
+                                    {"state": state, "code": "code-1", "subject": "openid-1"})
+            self.assertEqual(done.get("result"), "done")
+
+        def on_prompt(prompt: OAuthPrompt) -> None:
+            # The user scans while the SDK polls: the provider's callback lands from elsewhere.
+            prompts.append(prompt)
+            thread = threading.Thread(target=scan, args=(prompt.url,))
+            scans.append(thread)
+            thread.start()
+
+        with HexlmClient(self.server.config(self.dir)) as client:
+            client.on_oauth_prompt = on_prompt
+            client.sign_in_oauth("wechat")
+            for thread in scans:
+                thread.join()
+            self.assertEqual(len(prompts), 1)
+            url = prompts[0].url
+            self.assertTrue(url.startswith("https://open.weixin.qq.com/connect/qrconnect?"), url)
+            self.assertTrue(url.endswith("#wechat_redirect"), url)
+            callback = self.server.public_base_url + "/api/oauth/callback/wechat"
+            redirect = urllib.parse.quote(callback, safe="")
+            self.assertIn(f"appid=app-wechat&redirect_uri={redirect}&response_type=code"
+                          "&scope=snsapi_login&state=", url)
+            bindings = client.oauth_bindings()
+            self.assertEqual([b.provider_id for b in bindings], ["wechat"])
+
+    def test_signs_in_with_dogs_and_verifies_an_upgrade(self) -> None:
+        config = self.server.config(self.dir)
+        config.platform = "windows"
+        config.version_code = 1
+        config.code_sign_key = self.server.code_sign_key
+        config.soft_dog = SoftDog("ed25519", b"\x42" * 32)
+        with HexlmClient(config) as client:
+            # RFC 8032's key for the seed, as Go's ed25519.NewKeyFromSeed makes it.
+            dog = client.dog()
+            assert dog is not None
+            self.assertEqual(dog.key_ver, "ed25519")
+            self.assertEqual(dog.public_key,
+                             "2152f8d19b791d24453242e15f2eab6cb7cffa7b6a5ed30097960e069881db12")
+            self.server.register_dog(dog.key_ver, dog.public_key, "SN-ED")
+            client.sign_in_dog()
+            grace = client.offline()
+            self.assertTrue(grace.allowed)
+            self.assertGreater(grace.until_ms, now_ms() + 3600_000)
+
+            published = self.server.call("POST", "/_test/releases",
+                                         {"version_code": 2, "platform": "windows"})
+            offer = client.check_release()
+            assert offer is not None
+            verified = client.verify_release(offer)
+            self.assertEqual((verified.manifest.version_code, verified.manifest.sha256,
+                              verified.manifest.platform), (2, published["sha256"], "windows"))
+            package = self.path("package.bin")
+            client.download_release(offer, package)
+            with open(package, "rb") as f:
+                self.assertEqual(hashlib.sha256(f.read()).hexdigest(), published["sha256"])
+            self.assertFalse(os.path.exists(package + ".part"))
+
+            # A manifest altered after signing is refused.
+            tampered = ReleaseOffer.from_json(offer.to_json())
+            tampered.manifest += b" "
+            with self.assertRaises(HexlmError) as caught:
+                client.verify_release(tampered)
+            self.assertEqual(caught.exception.code, "release_rejected")
+
+        # A P-256 dog signs r||s over SHA-256, which the server checks the same way.
+        p256_config = self.server.config(self.path("p256"))
+        p256_config.soft_dog = SoftDog("p256")
+        with HexlmClient(p256_config) as p256:
+            key = p256.dog()
+            assert key is not None
+            self.assertEqual(len(key.public_key), 66)
+            self.assertIn(key.public_key[:2], ("02", "03"))
+            self.server.register_dog("p256", key.public_key, "SN-P256")
+            p256.sign_in_dog()
+            p256.check_messages()
+
+    def test_host_dog_signs_through_the_callback(self) -> None:
+        host_dog = HostP256Dog()
+        config = self.server.config(self.dir)
+        config.dog = host_dog
+        with HexlmClient(config) as client:
+            dog = client.dog()
+            assert dog is not None
+            self.assertEqual((dog.key_ver, dog.public_key), ("p256", host_dog.public_key))
+            self.server.register_dog("p256", host_dog.public_key, "SN-HOST")
+            client.sign_in_dog()
+            self.assertGreater(host_dog.signatures, 0)
+            client.check_messages()
+
+    def test_close_waits_for_the_call_in_flight(self) -> None:
+        self.server.call("POST", "/_test/signup_policy", {"mode": "scan"})
+        config = self.server.config(self.dir)
+        config.oauth_timeout = 6
+        client = HexlmClient(config)
+        prompted = threading.Event()
+        client.on_oauth_prompt = lambda _: prompted.set()
+        outcome: list[BaseException | None] = []
+
+        def sign_in() -> None:
+            try:
+                client.sign_in_oauth("wechat")
+                outcome.append(None)
+            except HexlmError as e:
+                outcome.append(e)
+
+        # Nobody scans: the SDK polls until its own timeout while close waits for it.
+        started = time.monotonic()
+        worker = threading.Thread(target=sign_in)
+        worker.start()
+        self.assertTrue(prompted.wait(10))
+        client.close()
+        self.assertGreaterEqual(time.monotonic() - started, 5)
+        worker.join(5)
+        self.assertEqual(len(outcome), 1)
+        self.assertIsInstance(outcome[0], HexlmError)
+        with self.assertRaises(HexlmError) as caught:
+            client.resume()
+        self.assertEqual(caught.exception.code, "closed")
+        client.close()
+
+
+class HostP256Dog:
+    """A P-256 key held by the host, signing r||s over SHA-256 as a hardware key does.
+
+    Plain affine arithmetic is enough for a test; it is neither fast nor constant-time.
+    """
+
+    P = 0xFFFFFFFF00000001000000000000000000000000FFFFFFFFFFFFFFFFFFFFFFFF
+    N = 0xFFFFFFFF00000000FFFFFFFFFFFFFFFFBCE6FAADA7179E84F3B9CAC2FC632551
+    A = P - 3
+    G = (0x6B17D1F2E12C4247F8BCE6E563A440F277037D812DEB33A0F4A13945D898C296,
+         0x4FE342E2FE1A7F9B8EE7EB4A7C0F9E162BCE33576B315ECECBB6406837BF51F5)
+
+    def __init__(self) -> None:
+        self._d = secrets.randbelow(self.N - 1) + 1
+        x, y = self._mul(self._d, self.G)
+        self.key_ver = "p256"
+        self.public_key = ("02" if y % 2 == 0 else "03") + f"{x:064x}"
+        self.signatures = 0
+
+    def sign(self, message: bytes) -> bytes | None:
+        self.signatures += 1
+        z = int.from_bytes(hashlib.sha256(message).digest(), "big")
+        while True:
+            k = secrets.randbelow(self.N - 1) + 1
+            r = self._mul(k, self.G)[0] % self.N
+            s = pow(k, -1, self.N) * (z + r * self._d) % self.N
+            if r and s:
+                return r.to_bytes(32, "big") + s.to_bytes(32, "big")
+
+    @classmethod
+    def _add(cls, a: tuple[int, int] | None, b: tuple[int, int] | None) -> tuple[int, int] | None:
+        if a is None:
+            return b
+        if b is None:
+            return a
+        if a[0] == b[0] and (a[1] + b[1]) % cls.P == 0:
+            return None
+        if a == b:
+            m = (3 * a[0] * a[0] + cls.A) * pow(2 * a[1], -1, cls.P)
+        else:
+            m = (b[1] - a[1]) * pow(b[0] - a[0], -1, cls.P)
+        x = (m * m - a[0] - b[0]) % cls.P
+        return x, (m * (a[0] - x) - a[1]) % cls.P
+
+    @classmethod
+    def _mul(cls, k: int, point: tuple[int, int]) -> tuple[int, int]:
+        result: tuple[int, int] | None = None
+        addend: tuple[int, int] | None = point
+        while k:
+            if k & 1:
+                result = cls._add(result, addend)
+            addend = cls._add(addend, addend)
+            k >>= 1
+        assert result is not None
+        return result
+
+
+if __name__ == "__main__":
+    unittest.main()
