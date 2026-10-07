@@ -185,14 +185,16 @@ func runSystemHealthCacheProbe(cache core.CacheInterface) bool {
 	return true
 }
 
+// systemHealthCacheDependencyStatus reads the shared backend's breaker: open is an outage, a single
+// server running on memory after losing Redis is degraded.
 func systemHealthCacheDependencyStatus() string {
-	if config.IsRedisRequired() && (!core.RedisEnabled || core.RedisClient == nil) {
+	if config.IsRedisRequired() && !config.IsRedisEnabled() {
 		return SystemHealthStatusOutage
 	}
-	if core.RedisEnabled && core.RedisClient == nil {
+	switch kit.Shared().Status().Breaker {
+	case kit.BreakerOpen:
 		return SystemHealthStatusOutage
-	}
-	if config.IsRedisEnabled() && !core.RedisEnabled {
+	case kit.BreakerFallback:
 		return SystemHealthStatusDegraded
 	}
 	return SystemHealthStatusOperational

@@ -98,72 +98,63 @@ func (m *MemoryCacheInterface) Delete(key string) error {
 	return MemoryCacheDelete(key)
 }
 
-// InitCache 初始化缓存（自动选择Redis或内存缓存）
-// 优先使用Redis，如果不可用则使用内存缓存
+// SharedEvents hears breaker changes of the shared backend; bootstrap points it at the alerts.
+var SharedEvents func(kit.SharedEvent)
+
+// InitCache builds the shared backend: memory without Redis; with Redis, Redis behind the circuit
+// breaker. A Redis that does not answer at start opens the breaker instead of falling back, so a
+// multi-instance server refuses shared work until Redis comes and a single one waits W first.
 func InitCache() {
 	cacheInitMu.Lock()
 	defer cacheInitMu.Unlock()
 
-	// 检查配置文件中是否启用Redis
-	if !config.IsRedisEnabled() {
-		if config.GetLoggingLevel() == "debug" {
-			kit.Logger.Info("redis disabled, using memory cache")
-		}
-		activateMemoryCache()
+	var client *redis.Client
+	if config.IsRedisEnabled() {
+		client = redis.NewClient(&redis.Options{
+			Addr:     config.GetRedisAddr(),
+			Password: config.GetRedisPassword(),
+			DB:       config.GetRedisDB(),
+		})
+	}
+	backend := kit.NewSharedBackend(kit.SharedOptions{
+		Client:     client,
+		Shape:      config.GetDeploymentShape(),
+		Threshold:  config.GetBreakerThreshold(),
+		Wait:       config.GetBreakerWait(),
+		Probe:      config.GetBreakerProbe(),
+		InstanceID: config.GetInstanceID(),
+		OnEvent: func(event kit.SharedEvent) {
+			if SharedEvents != nil {
+				SharedEvents(event)
+			}
+		},
+	})
+	replaceCacheBackend(client, client != nil)
+	kit.SetShared(backend)
+	kit.InitSharedCache(backend)
+	Cache = &globalCacheAdapter{cache: kit.GlobalCacheManager()}
+	InitMemoryCache()
+	if client == nil {
 		return
 	}
-
-	// 从配置文件读取Redis配置
-	redisAddr := config.GetRedisAddr()
-	redisPassword := config.GetRedisPassword()
-	redisDB := config.GetRedisDB()
-
-	// 创建Redis客户端
-	client := redis.NewClient(&redis.Options{
-		Addr:     redisAddr,
-		Password: redisPassword,
-		DB:       redisDB,
-	})
-
-	// 测试连接
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-
-	_, err := client.Ping(ctx).Result()
-	if err != nil {
-		kit.Logger.Warn("redis unavailable, using memory cache", zap.Error(err))
-		closeRedisClient(client)
-		activateMemoryCache()
+	if err := client.Ping(ctx).Err(); err != nil {
+		kit.Logger.Error("redis unavailable at start; shared state waits for it", zap.Error(err))
+		backend.OpenNow(err)
 		return
 	}
-
-	// Redis连接成功
-	replaceCacheBackend(client, true)
-	initGlobalCacheAdapter()
 	if config.GetLoggingLevel() == "debug" {
-		kit.Logger.Info("redis connected", zap.String("addr", redisAddr))
+		kit.Logger.Info("redis connected", zap.String("addr", config.GetRedisAddr()))
 	}
-}
-
-func activateMemoryCache() {
-	replaceCacheBackend(nil, false)
-	InitMemoryCache()
-	initGlobalCacheAdapter()
 }
 
 func replaceCacheBackend(client *redis.Client, enabled bool) {
-	previousCache := kit.GlobalCacheManager()
 	previousClient := RedisClient
 	Cache = nil
 	kit.SetGlobalCacheManager(nil)
 	RedisClient = client
 	RedisEnabled = enabled
-
-	if previousCache != nil {
-		if err := previousCache.Close(); err != nil {
-			kit.Logger.Warn("failed to close previous cache backend", zap.Error(err))
-		}
-	}
 	if previousClient != nil && previousClient != client {
 		closeRedisClient(previousClient)
 	}
@@ -175,15 +166,6 @@ func closeRedisClient(client *redis.Client) {
 	}
 	if err := client.Close(); err != nil {
 		kit.Logger.Warn("failed to close redis client", zap.Error(err))
-	}
-}
-
-func initGlobalCacheAdapter() {
-	if err := kit.InitCacheWithRedisClientPolicy(RedisClient, RedisEnabled, config.IsRedisRequired()); err != nil {
-		kit.Logger.Warn("global cache initialization failed", zap.Error(err))
-	}
-	if cache := kit.GlobalCacheManager(); cache != nil {
-		Cache = &globalCacheAdapter{cache: cache}
 	}
 }
 

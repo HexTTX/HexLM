@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"hexlm/config"
+	"hexlm/internal/kit"
 	termv1 "hexlm/proto/hexlm/term/v1"
 
 	"github.com/alicebob/miniredis/v2"
@@ -208,7 +209,9 @@ func TestRedisCountsAreShared(t *testing.T) {
 	server := miniredis.RunT(t)
 	client := redis.NewClient(&redis.Options{Addr: server.Addr()})
 	t.Cleanup(func() { _ = client.Close() })
-	shared := func(func() time.Time) Counter { return redisCounter{client: client} }
+	backend := kit.NewSharedBackend(kit.SharedOptions{Client: client, Shape: "multi"})
+	t.Cleanup(backend.Close)
+	shared := func(func() time.Time) Counter { return sharedCounter{backend: backend} }
 	first := newGuardFixture(t, defaultLimits(), shared)
 	second := newGuardFixture(t, defaultLimits(), shared)
 	ctx := context.Background()
@@ -217,7 +220,7 @@ func TestRedisCountsAreShared(t *testing.T) {
 	}
 	require.Equal(t, termv1.Status_STATUS_RATE_LIMITED, second.Order(ctx, "203.0.113.7", "").Status)
 	server.FastForward(2 * time.Minute)
-	n, err := redisCounter{client: client}.Count(ctx, "store:rate:order:203.0.113.7:"+strconv.FormatInt(guardNow.Unix(), 10))
+	n, err := sharedCounter{backend: backend}.Count(ctx, "store:rate:order:203.0.113.7:"+strconv.FormatInt(guardNow.Unix(), 10))
 	require.NoError(t, err)
 	require.Zero(t, n, "a window's count expires with it")
 }

@@ -81,69 +81,12 @@ redis.call('PEXPIRE', key, ttl)
 return allowed
 `)
 
-var (
-	rateLimiterRedisClient   *redis.Client
-	rateLimiterRedisMu       sync.RWMutex
-	rateLimiterRedisRequired bool
-)
-
 // RateLimiter 限流器接口
 type RateLimiter interface {
 	// Allow 检查是否允许请求
 	Allow(ctx context.Context, key string) (bool, error)
 	// Reset 重置限流器
 	Reset(ctx context.Context, key string) error
-}
-
-// FallbackRateLimiter Redis 不可用或执行失败时回退到内存限流
-type FallbackRateLimiter struct {
-	primary   RateLimiter
-	secondary RateLimiter
-}
-
-func (f *FallbackRateLimiter) Allow(ctx context.Context, key string) (bool, error) {
-	var firstErr error
-	for _, limiter := range []RateLimiter{f.primary, f.secondary} {
-		if limiter == nil {
-			continue
-		}
-		allowed, err := limiter.Allow(ctx, key)
-		if err == nil {
-			return allowed, nil
-		}
-		if firstErr == nil {
-			firstErr = err
-		}
-	}
-
-	if firstErr != nil {
-		return false, firstErr
-	}
-
-	return true, nil
-}
-
-func (f *FallbackRateLimiter) Reset(ctx context.Context, key string) error {
-	var firstErr error
-	var succeeded bool
-	for _, limiter := range []RateLimiter{f.primary, f.secondary} {
-		if limiter == nil {
-			continue
-		}
-		if err := limiter.Reset(ctx, key); err != nil {
-			if firstErr == nil {
-				firstErr = err
-			}
-		} else {
-			succeeded = true
-		}
-	}
-
-	if succeeded || (f.primary == nil && f.secondary == nil) {
-		return nil
-	}
-
-	return firstErr
 }
 
 // RedisTokenBucketLimiter 使用 Redis 存储令牌桶状态
@@ -194,35 +137,9 @@ func (r *RedisTokenBucketLimiter) Reset(ctx context.Context, key string) error {
 
 func (r *RedisTokenBucketLimiter) redisKey(key string) string {
 	if r.prefix == "" {
-		return fmt.Sprintf("ratelimit:tb:%s", key)
+		return rateLimitKeyPrefix + key
 	}
 	return fmt.Sprintf("%s:%s", r.prefix, key)
-}
-
-// SetRateLimiterRedisClient 设置限流器使用的 Redis 客户端
-func SetRateLimiterRedisClient(client *redis.Client, enabled bool, required ...bool) {
-	rateLimiterRedisMu.Lock()
-	defer rateLimiterRedisMu.Unlock()
-	rateLimiterRedisRequired = len(required) > 0 && required[0]
-
-	if enabled && client != nil {
-		rateLimiterRedisClient = client
-		return
-	}
-
-	rateLimiterRedisClient = nil
-}
-
-func getRateLimiterRedisClient() *redis.Client {
-	rateLimiterRedisMu.RLock()
-	defer rateLimiterRedisMu.RUnlock()
-	return rateLimiterRedisClient
-}
-
-func isRateLimiterRedisRequired() bool {
-	rateLimiterRedisMu.RLock()
-	defer rateLimiterRedisMu.RUnlock()
-	return rateLimiterRedisRequired
 }
 
 func calculateTokenBucketTTL(capacity int64, rate float64) time.Duration {
@@ -244,26 +161,51 @@ func calculateTokenBucketTTL(capacity int64, rate float64) time.Duration {
 	return ttl
 }
 
+// rateLimitKeyPrefix starts the keys of token buckets kept in Redis.
+const rateLimitKeyPrefix = SharedKeyPrefix + "rl:"
+
 func newTokenBucketRateLimiter(capacity int64, rate float64, prefix string) RateLimiter {
 	if capacity <= 0 || rate <= 0 || math.IsNaN(rate) || math.IsInf(rate, 0) {
 		return unavailableRateLimiter{}
 	}
-	memoryLimiter := NewTokenBucketLimiter(capacity, rate)
-	redisClient := getRateLimiterRedisClient()
-	if redisClient == nil {
-		if isRateLimiterRedisRequired() {
-			return unavailableRateLimiter{}
-		}
-		return memoryLimiter
-	}
-	if isRateLimiterRedisRequired() {
-		return NewRedisTokenBucketLimiter(redisClient, capacity, rate, prefix)
-	}
+	return &sharedRateLimiter{capacity: capacity, rate: rate, prefix: prefix, memory: NewTokenBucketLimiter(capacity, rate)}
+}
 
-	return &FallbackRateLimiter{
-		primary:   NewRedisTokenBucketLimiter(redisClient, capacity, rate, prefix),
-		secondary: memoryLimiter,
+// sharedRateLimiter keeps its buckets wherever the shared backend says: Redis while it serves,
+// memory without it, and refuses while the breaker is open rather than counting per instance.
+type sharedRateLimiter struct {
+	capacity int64
+	rate     float64
+	prefix   string
+	memory   RateLimiter
+}
+
+func (s *sharedRateLimiter) Allow(ctx context.Context, key string) (bool, error) {
+	backend := Shared()
+	client, err := backend.Client()
+	if err != nil {
+		return false, err
 	}
+	if client == nil {
+		return s.memory.Allow(ctx, key)
+	}
+	allowed, err := NewRedisTokenBucketLimiter(client, s.capacity, s.rate, s.prefix).Allow(ctx, key)
+	if err = backend.Report(err); err != nil {
+		return false, err
+	}
+	return allowed, nil
+}
+
+func (s *sharedRateLimiter) Reset(ctx context.Context, key string) error {
+	backend := Shared()
+	client, err := backend.Client()
+	if err != nil {
+		return err
+	}
+	if client == nil {
+		return s.memory.Reset(ctx, key)
+	}
+	return backend.Report(NewRedisTokenBucketLimiter(client, s.capacity, s.rate, s.prefix).Reset(ctx, key))
 }
 
 type unavailableRateLimiter struct{}
@@ -785,8 +727,8 @@ func NewRateLimitManager(config RateLimitConfig) *RateLimitManager {
 }
 
 func newTokenBucketLimiters(ipCapacity int64, ipRate float64, userCapacity int64, userRate float64) (RateLimiter, RateLimiter) {
-	return newTokenBucketRateLimiter(ipCapacity, ipRate, "ratelimit:tb:ip"),
-		newTokenBucketRateLimiter(userCapacity, userRate, "ratelimit:tb:user")
+	return newTokenBucketRateLimiter(ipCapacity, ipRate, rateLimitKeyPrefix+"ip"),
+		newTokenBucketRateLimiter(userCapacity, userRate, rateLimitKeyPrefix+"user")
 }
 
 func doubleRateLimitCapacity(capacity int64) int64 {
@@ -886,7 +828,7 @@ func (r *RateLimitManager) allowWithLimit(ctx context.Context, ip string, rate t
 			}
 
 			ratePerSecond := 1.0 / rate.Seconds()
-			newLimiter := newTokenBucketRateLimiter(int64(burst), ratePerSecond, fmt.Sprintf("ratelimit:tb:%s", limitKey))
+			newLimiter := newTokenBucketRateLimiter(int64(burst), ratePerSecond, rateLimitKeyPrefix+limitKey)
 			value, _ = customLimiters.LoadOrStore(limitKey, newLimiter)
 			customLimitersCount++
 		}

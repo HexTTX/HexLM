@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"hexlm/config"
-	"hexlm/database/core"
 	"hexlm/internal/kit"
 	"hexlm/internal/termauth"
 	termv1 "hexlm/proto/hexlm/term/v1"
@@ -29,8 +28,6 @@ const (
 	seenTTL = time.Hour
 	// downRetry is when a source refused because the counts cannot be kept may try again.
 	downRetry = time.Minute
-	// memoryKeys bounds the counts one instance keeps without Redis.
-	memoryKeys = 200_000
 )
 
 // Seen keeps the orders each source has found.
@@ -108,11 +105,7 @@ func New(opts Options) *Guard {
 		})
 	}
 	if opts.Counter == nil {
-		if core.RedisEnabled && core.RedisClient != nil {
-			opts.Counter = redisCounter{client: core.RedisClient}
-		} else {
-			opts.Counter = newMemoryCounter(memoryKeys, opts.Now)
-		}
+		opts.Counter = sharedCounter{}
 	}
 	return &Guard{opts: opts}
 }

@@ -517,6 +517,7 @@ func databaseSchemaModels() []interface{} {
 		&models.FuncCredential{},
 		&models.DataHostCfg{},
 		&models.DataHostObject{},
+		&models.JWTKeyring{},
 		&models.Version{},
 		&models.AppFileCleanupTask{},
 		&models.Changelog{},

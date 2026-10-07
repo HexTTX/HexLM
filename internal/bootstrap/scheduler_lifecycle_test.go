@@ -143,6 +143,7 @@ func TestAppSchedulerLifecycleInventoryIncludesEveryDatabaseAndNetworkTask(t *te
 		"pay_sweep",
 		"webhook_events",
 		"user_levels",
+		"jwt_keyring",
 	}, appSchedulerLifecycleNames())
 }
 

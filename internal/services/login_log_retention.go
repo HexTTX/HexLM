@@ -134,7 +134,7 @@ func WaitLoginLogRetentionScheduler(ctx context.Context) error {
 
 func (s *loginLogRetentionScheduler) run() {
 	defer close(s.done)
-	s.process()
+	s.tick()
 	ticker := time.NewTicker(s.interval)
 	defer ticker.Stop()
 	for {
@@ -142,9 +142,18 @@ func (s *loginLogRetentionScheduler) run() {
 		case <-s.stopChan:
 			return
 		case <-ticker.C:
-			s.process()
+			s.tick()
 		}
 	}
+}
+
+// tick runs one pass on one instance only: the others would delete the same rows again.
+func (s *loginLogRetentionScheduler) tick() {
+	if s.service == nil || s.service.db == nil {
+		s.process()
+		return
+	}
+	runAsSchedulerLeaseOwner(s.service.db, loginLogRetentionSchedulerName, s.process)
 }
 
 // purgeBootNonces drops the first authentication nonces past the boot window. It runs whether or

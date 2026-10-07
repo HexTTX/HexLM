@@ -75,17 +75,3 @@ func TestTokenBucketStoreCleanupShardHandlesWrappedCounter(t *testing.T) {
 		store.cleanupShard(uint64(math.MaxUint64), time.Now())
 	})
 }
-
-func TestRequiredRedisRateLimiterDoesNotUseMemoryFallback(t *testing.T) {
-	oldClient := getRateLimiterRedisClient()
-	oldRequired := isRateLimiterRedisRequired()
-	t.Cleanup(func() {
-		SetRateLimiterRedisClient(oldClient, oldClient != nil, oldRequired)
-	})
-
-	SetRateLimiterRedisClient(nil, false, true)
-	limiter := newTokenBucketRateLimiter(1, 1, "ratelimit:test:required")
-	allowed, err := limiter.Allow(context.Background(), "ip:198.51.100.25")
-	require.Error(t, err)
-	require.False(t, allowed)
-}

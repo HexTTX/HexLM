@@ -98,12 +98,38 @@ func InitDatabase() error {
 	return core.InitDatabase()
 }
 
-// InitCache 初始化缓存
-func InitCache() {
-	// core.InitCache also initializes the shared cache runtime and adapts core
-	// cache callers.
+// InitCache builds the shared backend that the cache, rate buckets, sessions and gates use, and
+// raises CircuitBreakTrip whenever its breaker moves. A multi-instance configuration without Redis
+// does not start.
+func InitCache() error {
+	if err := config.CheckDeploymentShape(); err != nil {
+		return err
+	}
+	core.SharedEvents = raiseCircuitBreakTrip
 	core.InitCache()
-	kit.SetRateLimiterRedisClient(core.RedisClient, core.RedisEnabled, config.IsRedisRequired())
+	return nil
+}
+
+// raiseCircuitBreakTrip tells the operators that shared state stopped, fell back to memory or came back.
+func raiseCircuitBreakTrip(event kit.SharedEvent) {
+	titles := map[string]string{
+		kit.SharedEventOpened:    "Redis 连不上，共享状态暂停",
+		kit.SharedEventFallback:  "Redis 迟迟不回，单机已切到内存",
+		kit.SharedEventRecovered: "Redis 恢复，共享状态重新可用",
+	}
+	level := alert.LevelCritical
+	if event.Kind == kit.SharedEventRecovered {
+		level = alert.LevelWarning
+	}
+	message := ""
+	if event.Err != nil {
+		message = event.Err.Error()
+	}
+	alert.SendEvent("system.circuit_break_trip", level, "circuit_break_trip:"+event.Kind, titles[event.Kind], message,
+		alert.Field{Key: "dependency", Value: "cache"},
+		alert.Field{Key: "shape", Value: event.Shape},
+		alert.Field{Key: "instance_id", Value: config.GetInstanceID()},
+	)
 }
 
 // InitRateLimiter 初始化限流器

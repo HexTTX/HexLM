@@ -48,6 +48,17 @@ redis:
     db: 0
     default_expiration: 3600
     peak_expiration: 172800
+# 部署形态与 Redis 熔断：没开 Redis 一律单机；开了 Redis 时 shape 缺省为 multi，
+# Redis 断了只报暂时不可用、不切内存；写 single 才在等满 breaker_wait_seconds 后切内存。
+# 写 multi 却没开 Redis 拒绝启动。Redis 请配 maxmemory-policy noeviction。
+deployment:
+    # shape: multi
+    # 连续几次失败就熔断（N）
+    breaker_threshold: 5
+    # 单机等 Redis 多久再切内存（W，秒）
+    breaker_wait_seconds: 30
+    # 熔断后每隔几秒探一次（M，秒）
+    breaker_probe_seconds: 5
 memory_cache:
     max_size: 10000
     cleanup_interval: 60

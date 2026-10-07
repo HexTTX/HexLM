@@ -78,7 +78,7 @@ type cacheItem struct {
 	accessedAt int64 // 最后访问时间戳（纳秒），用于LRU淘汰
 }
 
-const redisCachePrefix = "hexmlm:kit:"
+const redisCachePrefix = SharedKeyPrefix + "kit:"
 
 func redisCacheKey(key string) string {
 	return redisCachePrefix + key
@@ -433,10 +433,42 @@ func (r *RedisCache) Close() error {
 	return r.client.Close()
 }
 
-// CacheManager 缓存管理器（支持降级）
+// CacheManager 缓存管理器（支持降级）. One built on a shared backend follows its breaker instead of
+// falling back call by call.
 type CacheManager struct {
 	primary   Cache
 	secondary Cache
+	shared    *SharedBackend
+}
+
+// NewSharedCacheManager builds the cache on a shared backend: Redis while it serves, memory without
+// it or after a single server's fallback, and ErrSharedUnavailable while the breaker is open.
+func NewSharedCacheManager(backend *SharedBackend) *CacheManager {
+	return &CacheManager{shared: backend}
+}
+
+// sharedCache picks what serves this call; redis reports whether the result must be reported.
+func (cm *CacheManager) sharedCache() (cache Cache, redisServes bool, err error) {
+	client, err := cm.shared.Client()
+	if err != nil {
+		return nil, false, err
+	}
+	if client != nil {
+		return newRedisCache(client, false), true, nil
+	}
+	return cm.shared.Memory(), false, nil
+}
+
+func (cm *CacheManager) sharedDo(do func(Cache) error) error {
+	cache, redisServes, err := cm.sharedCache()
+	if err != nil {
+		return err
+	}
+	err = do(cache)
+	if redisServes {
+		return cm.shared.Report(err)
+	}
+	return err
 }
 
 // NewCacheManager 创建缓存管理器
@@ -449,6 +481,9 @@ func NewCacheManager(primary Cache, secondary Cache) *CacheManager {
 
 // Set 设置缓存（优先使用主缓存）
 func (cm *CacheManager) Set(ctx context.Context, key string, value interface{}, expiration time.Duration) error {
+	if cm.shared != nil {
+		return cm.sharedDo(func(cache Cache) error { return cache.Set(ctx, key, value, expiration) })
+	}
 	// 优先使用主缓存
 	if cm.primary != nil {
 		if err := cm.primary.Set(ctx, key, value, expiration); err == nil {
@@ -466,6 +501,9 @@ func (cm *CacheManager) Set(ctx context.Context, key string, value interface{}, 
 
 // Get 获取缓存（优先使用主缓存）
 func (cm *CacheManager) Get(ctx context.Context, key string, dest interface{}) error {
+	if cm.shared != nil {
+		return cm.sharedDo(func(cache Cache) error { return cache.Get(ctx, key, dest) })
+	}
 	// 优先使用主缓存
 	if cm.primary != nil {
 		err := cm.primary.Get(ctx, key, dest)
@@ -492,6 +530,9 @@ func (cm *CacheManager) Get(ctx context.Context, key string, dest interface{}) e
 
 // Delete 删除缓存
 func (cm *CacheManager) Delete(ctx context.Context, key string) error {
+	if cm.shared != nil {
+		return cm.sharedDo(func(cache Cache) error { return cache.Delete(ctx, key) })
+	}
 	// 同时删除主缓存和二级缓存
 	var errs []error
 
@@ -515,6 +556,9 @@ func (cm *CacheManager) Delete(ctx context.Context, key string) error {
 }
 
 func (cm *CacheManager) DeleteByPattern(ctx context.Context, pattern string) error {
+	if cm.shared != nil {
+		return cm.sharedDo(func(cache Cache) error { return cache.DeleteByPattern(ctx, pattern) })
+	}
 	var errs []error
 	if cm.primary != nil {
 		if err := cm.primary.DeleteByPattern(ctx, pattern); err != nil {
@@ -534,6 +578,14 @@ func (cm *CacheManager) DeleteByPattern(ctx context.Context, pattern string) err
 
 // Exists 检查缓存是否存在
 func (cm *CacheManager) Exists(ctx context.Context, key string) (bool, error) {
+	if cm.shared != nil {
+		var exists bool
+		err := cm.sharedDo(func(cache Cache) (err error) {
+			exists, err = cache.Exists(ctx, key)
+			return err
+		})
+		return exists, err
+	}
 	// 优先使用主缓存
 	if cm.primary != nil {
 		if exists, err := cm.primary.Exists(ctx, key); err == nil {
@@ -554,6 +606,14 @@ func (cm *CacheManager) Exists(ctx context.Context, key string) (bool, error) {
 // 不再尝试二级缓存。主缓存写入成功时，尽力同步到二级缓存（忽略错误），
 // 以保证主缓存不可用时二级缓存仍能承接后续请求。
 func (cm *CacheManager) SetNX(ctx context.Context, key string, value interface{}, expiration time.Duration) (bool, error) {
+	if cm.shared != nil {
+		var ok bool
+		err := cm.sharedDo(func(cache Cache) (err error) {
+			ok, err = cache.SetNX(ctx, key, value, expiration)
+			return err
+		})
+		return ok, err
+	}
 	if cm.primary != nil {
 		ok, err := cm.primary.SetNX(ctx, key, value, expiration)
 		if err == nil {
@@ -575,6 +635,9 @@ func (cm *CacheManager) SetNX(ctx context.Context, key string, value interface{}
 
 // Clear 清空所有缓存
 func (cm *CacheManager) Clear(ctx context.Context) error {
+	if cm.shared != nil {
+		return cm.sharedDo(func(cache Cache) error { return cache.Clear(ctx) })
+	}
 	var errs []error
 
 	if cm.primary != nil {
@@ -598,6 +661,9 @@ func (cm *CacheManager) Clear(ctx context.Context) error {
 
 // Close 关闭缓存连接
 func (cm *CacheManager) Close() error {
+	if cm.shared != nil {
+		return nil
+	}
 	var errs []error
 
 	if cm.primary != nil {
@@ -651,6 +717,11 @@ func InitCache(redisAddr, redisPassword string, redisDB int) error {
 // enabled=false、client=nil 或 Ping 失败时自动降级到内存缓存。
 func InitCacheWithRedisClient(client *redis.Client, enabled bool) error {
 	return InitCacheWithRedisClientPolicy(client, enabled, false)
+}
+
+// InitSharedCache makes the global cache follow the shared backend.
+func InitSharedCache(backend *SharedBackend) {
+	GlobalCache = NewSharedCacheManager(backend)
 }
 
 // InitCacheWithRedisClientPolicy initializes the shared cache with an explicit

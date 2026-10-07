@@ -34,7 +34,7 @@ import (
 var SecretKey = []byte("") // 移除硬编码密钥，必须从配置读取
 
 // JWT 黑名单键前缀
-const jwtBlacklistKeyPrefix = "jwt:blacklist:"
+const jwtBlacklistKeyPrefix = SharedKeyPrefix + "jwt:blacklist:"
 
 var errRefreshTokenAlreadyUsed = errors.New("refresh token has already been used")
 
@@ -67,9 +67,31 @@ var secretSessions = struct {
 	}),
 }
 
-// Redis 客户端（用于黑名单）
+// redisClient and redisEnabled pin a Redis for the JWT state, for tests; otherwise the state goes
+// wherever the shared backend says.
 var redisClient *redis.Client
 var redisEnabled bool
+
+// jwtRedis returns the Redis to keep JWT state in; useRedis false means memory. While the shared
+// backend's breaker is open it fails, and callers refuse rather than decide alone.
+func jwtRedis() (client *redis.Client, useRedis bool, err error) {
+	if redisEnabled {
+		return redisClient, true, nil
+	}
+	client, err = Shared().Client()
+	if err != nil {
+		return nil, true, err
+	}
+	return client, client != nil, nil
+}
+
+// jwtReport tells the shared backend how a call went; pinned clients are not its business.
+func jwtReport(err error) error {
+	if redisEnabled {
+		return err
+	}
+	return Shared().Report(err)
+}
 
 // InitJWTBlacklist 初始化 JWT 黑名单
 // 尝试连接 Redis，如果失败则使用内存存储
@@ -154,8 +176,12 @@ func AddTokenToBlacklistE(token string, expireAt time.Time) error {
 		return nil // 已过期，无需加入黑名单
 	}
 
-	if redisEnabled {
-		if redisClient == nil {
+	client, useRedis, err := jwtRedis()
+	if err != nil {
+		return fmt.Errorf("写入 JWT 黑名单失败: %w", err)
+	}
+	if useRedis {
+		if client == nil {
 			return errors.New("JWT 黑名单存储不可用")
 		}
 		// 使用 Redis 存储
@@ -163,7 +189,7 @@ func AddTokenToBlacklistE(token string, expireAt time.Time) error {
 		defer cancel()
 
 		key := jwtBlacklistKeyPrefix + token
-		if err := redisClient.Set(ctx, key, "1", expiration).Err(); err != nil {
+		if err := jwtReport(client.Set(ctx, key, "1", expiration).Err()); err != nil {
 			return fmt.Errorf("写入 JWT 黑名单失败: %w", err)
 		}
 	} else {
@@ -179,13 +205,18 @@ func AddTokenToBlacklistE(token string, expireAt time.Time) error {
 // 优先从 Redis 检查；Redis 未启用或 client 不存在时从内存检查。
 // Redis 已启用但读取失败时按 fail-closed 视为已拉黑。
 func IsTokenBlacklisted(token string) bool {
-	if redisEnabled && redisClient != nil {
+	client, useRedis, err := jwtRedis()
+	if err != nil {
+		return true
+	}
+	if useRedis && client != nil {
 		// 从 Redis 检查
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
 
 		key := jwtBlacklistKeyPrefix + token
-		_, err := redisClient.Get(ctx, key).Result()
+		_, err := client.Get(ctx, key).Result()
+		_ = jwtReport(err)
 		if err == nil {
 			return true
 		}
@@ -558,16 +589,20 @@ func claimRefreshToken(token string, expireAt time.Time) error {
 		return errors.New("refresh token has expired")
 	}
 
-	if redisEnabled {
-		if redisClient == nil {
+	client, useRedis, err := jwtRedis()
+	if err != nil {
+		return fmt.Errorf("claim refresh token: %w", err)
+	}
+	if useRedis {
+		if client == nil {
 			return errors.New("refresh token claim store is unavailable")
 		}
 
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
 
-		claimed, err := redisClient.SetNX(ctx, jwtBlacklistKeyPrefix+token, "1", expiration).Result()
-		if err != nil {
+		claimed, err := client.SetNX(ctx, jwtBlacklistKeyPrefix+token, "1", expiration).Result()
+		if err := jwtReport(err); err != nil {
 			return fmt.Errorf("claim refresh token in redis: %w", err)
 		}
 		if !claimed {
@@ -621,15 +656,19 @@ func GenerateSecretSessionToken(userID, appID string, expiresIn time.Duration) s
 
 func GenerateSecretSessionTokenE(userID, appID string, expiresIn time.Duration) (string, error) {
 	token := generateRandomToken()
-	key := fmt.Sprintf("secret_session:%s:%s", userID, appID)
+	key := secretSessionKey(userID, appID)
 
-	if redisEnabled {
-		if redisClient == nil {
+	client, useRedis, err := jwtRedis()
+	if err != nil {
+		return "", fmt.Errorf("写入密钥会话失败: %w", err)
+	}
+	if useRedis {
+		if client == nil {
 			return "", errors.New("密钥会话存储不可用")
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
-		if err := redisClient.Set(ctx, key, token, expiresIn).Err(); err != nil {
+		if err := jwtReport(client.Set(ctx, key, token, expiresIn).Err()); err != nil {
 			return "", fmt.Errorf("写入密钥会话失败: %w", err)
 		}
 	} else {
@@ -657,13 +696,18 @@ func constantTimeSecretSessionTokenEqual(storedToken, token string) bool {
 
 // ValidateSecretSessionToken 验证密钥访问会话token
 func ValidateSecretSessionToken(userID, appID, token string) bool {
-	key := fmt.Sprintf("secret_session:%s:%s", userID, appID)
+	key := secretSessionKey(userID, appID)
 
-	if redisEnabled && redisClient != nil {
+	client, useRedis, err := jwtRedis()
+	if err != nil {
+		return false
+	}
+	if useRedis && client != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
 
-		storedToken, err := redisClient.Get(ctx, key).Result()
+		storedToken, err := client.Get(ctx, key).Result()
+		_ = jwtReport(err)
 		return err == nil && constantTimeSecretSessionTokenEqual(storedToken, token)
 	}
 
@@ -687,15 +731,23 @@ func ValidateSecretSessionToken(userID, appID, token string) bool {
 
 // InvalidateSecretSession 使密钥访问会话失效
 func InvalidateSecretSession(userID, appID string) {
-	key := fmt.Sprintf("secret_session:%s:%s", userID, appID)
+	key := secretSessionKey(userID, appID)
 
-	if redisEnabled && redisClient != nil {
+	client, useRedis, err := jwtRedis()
+	if err != nil {
+		return
+	}
+	if useRedis && client != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
-		redisClient.Del(ctx, key)
+		_ = jwtReport(client.Del(ctx, key).Err())
 	} else {
 		secretSessions.Lock()
 		defer secretSessions.Unlock()
 		delete(secretSessions.sessions, key)
 	}
+}
+
+func secretSessionKey(userID, appID string) string {
+	return SharedKeyPrefix + "secret_session:" + userID + ":" + appID
 }

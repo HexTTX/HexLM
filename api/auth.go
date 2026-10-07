@@ -154,6 +154,10 @@ func checkAdminLoginCaptcha(c *gin.Context, username, ip, captcha string) bool {
 		return true
 	}
 	lockResult := checkLoginCaptchaLock(username, ip)
+	if lockResult.Unavailable {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": loginBusyErrorMessage})
+		return false
+	}
 	if lockResult.Locked {
 		kit.Logger.Warn("登录失败：图形验证码已锁定", zap.String("username", username), zap.String("ip", ip), zap.Int("retry_after", lockResult.RetryAfter))
 		rejectLoginCaptcha(c, http.StatusTooManyRequests, lockResult.RetryAfter)

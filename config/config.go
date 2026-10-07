@@ -67,6 +67,7 @@ type Config struct {
 	FuncTicket       FuncTicketConfig       `yaml:"func_ticket"`
 	DataHost         DataHostConfig         `yaml:"data_host"`
 	Presign          PresignConfig          `yaml:"presign"`
+	Deployment       DeploymentConfig       `yaml:"deployment"`
 	CredHost         CredHostConfig         `yaml:"cred_host"`
 	Telemetry        TelemetryConfig        `yaml:"telemetry"`
 	EventDelivery    EventDeliveryConfig    `yaml:"event_delivery"`
@@ -543,6 +544,8 @@ func applyRedisEnvOverrides() {
 	applyBoolEnv("REDIS_REQUIRED", &ConfigData.Redis.Required)
 	applyStringEnv("REDIS_ADDR", &ConfigData.Redis.Addr)
 	applyStringEnv("REDIS_PASSWORD", &ConfigData.Redis.Password)
+	applyIntEnv("REDIS_DB", &ConfigData.Redis.DB)
+	applyStringEnv("DEPLOYMENT_SHAPE", &ConfigData.Deployment.Shape)
 }
 
 func applyAuthEnvOverrides() {
@@ -1555,6 +1558,23 @@ func RotateJWTSecret() (string, int, error) {
 		return "", 0, err
 	}
 	return staged.JWT.Secret, staged.JWT.Version, nil
+}
+
+// AdoptJWT makes secret and version the ones this instance signs and checks with, as another
+// instance rotated them; the local configuration file follows.
+func AdoptJWT(secret string, version int) error {
+	jwtPersistenceMu.Lock()
+	defer jwtPersistenceMu.Unlock()
+	staged, err := cloneConfig(ConfigData)
+	if err != nil {
+		return err
+	}
+	staged.JWT.Secret = secret
+	staged.JWT.Version = version
+	if err := persistJWTConfig(ConfigPath, staged); err != nil {
+		return err
+	}
+	return PublishConfig(staged, ConfigPath)
 }
 
 // InvalidateJWTs 仅提升版本号使现有令牌失效

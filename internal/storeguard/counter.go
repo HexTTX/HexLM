@@ -6,7 +6,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/redis/go-redis/v9"
+	"hexlm/internal/kit"
 )
 
 // Counter counts hits per key in fixed windows. A key names its window, so a count never
@@ -21,30 +21,29 @@ type Counter interface {
 // errCounterFull reports that the memory counter holds as many live keys as it may.
 var errCounterFull = errors.New("store rate counter is full")
 
-// redisCounter shares the counts between instances.
-type redisCounter struct {
-	client *redis.Client
+// sharedCounter keeps the counts in the shared backend: one count across instances with Redis.
+// A count that cannot be kept (breaker open, memory full) comes back as an error, which the guard
+// treats as over the limit.
+type sharedCounter struct {
+	// backend is the process-wide one when nil.
+	backend *kit.SharedBackend
 }
 
-func (c redisCounter) Count(ctx context.Context, key string) (int, error) {
-	n, err := c.client.Get(ctx, key).Int()
-	if errors.Is(err, redis.Nil) {
-		return 0, nil
+func (c sharedCounter) shared() *kit.SharedBackend {
+	if c.backend != nil {
+		return c.backend
 	}
-	return n, err
+	return kit.Shared()
 }
 
-func (c redisCounter) Add(ctx context.Context, key string, ttl time.Duration) (int, error) {
-	n, err := c.client.Incr(ctx, key).Result()
-	if err != nil {
-		return 0, err
-	}
-	if n == 1 {
-		if err := c.client.Expire(ctx, key, ttl).Err(); err != nil {
-			return 0, err
-		}
-	}
-	return int(n), nil
+func (c sharedCounter) Count(ctx context.Context, key string) (int, error) {
+	n, err := c.shared().Count(ctx, key)
+	return int(n), err
+}
+
+func (c sharedCounter) Add(ctx context.Context, key string, ttl time.Duration) (int, error) {
+	n, err := c.shared().Incr(ctx, key, ttl)
+	return int(n), err
 }
 
 // memoryCounter keeps the counts of a single instance.

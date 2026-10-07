@@ -20,12 +20,13 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"hexlm/database/core"
 	"hexlm/database/models"
+	"hexlm/internal/kit"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 )
 
@@ -52,13 +53,10 @@ type loginCaptchaLockConfig struct {
 type loginCaptchaLockResult struct {
 	Locked     bool
 	RetryAfter int
+	// Unavailable is a lock that could not be read because shared state is down; the login is
+	// refused rather than let through unchecked.
+	Unavailable bool
 }
-
-type loginCaptchaFailCounter struct {
-	Count int `json:"count"`
-}
-
-var loginCaptchaFailCounterMemoryMu sync.Mutex
 
 func normalizeLoginCaptchaUsername(username string) string {
 	return strings.ToLower(strings.TrimSpace(username))
@@ -110,25 +108,8 @@ func buildLoginCaptchaLockKeys(username, ip string) (string, string, string, str
 		fmt.Sprintf("auth:login:captcha:lock:ip:%s", trimmedIP)
 }
 
+// getLoginCaptchaLockTTL returns how long a lock has left; a lock keeps its end time as its value.
 func getLoginCaptchaLockTTL(key string) int {
-	if core.RedisEnabled && core.RedisClient != nil {
-		return getRedisTTLSeconds(key)
-	}
-	return getMemoryLockTTLSeconds(key)
-}
-
-func getRedisTTLSeconds(key string) int {
-	ctx, cancel := getCacheContext()
-	defer cancel()
-
-	ttl, err := core.RedisClient.TTL(ctx, key).Result()
-	if err != nil || ttl <= 0 {
-		return 0
-	}
-	return int(ttl.Seconds())
-}
-
-func getMemoryLockTTLSeconds(key string) int {
 	var expiresAt time.Time
 	if err := core.CacheGet(key, &expiresAt); err != nil {
 		return 0
@@ -151,19 +132,18 @@ func checkLoginCaptchaLock(username, ip string) loginCaptchaLockResult {
 	}
 
 	_, userLockKey, _, ipLockKey := buildLoginCaptchaLockKeys(username, ip)
-	if exists, _ := core.CacheExists(userLockKey); exists {
-		retryAfter := getLoginCaptchaLockTTL(userLockKey)
-		if retryAfter <= 0 {
-			retryAfter = 1
+	for _, key := range []string{userLockKey, ipLockKey} {
+		exists, err := core.CacheExists(key)
+		if errors.Is(err, kit.ErrSharedUnavailable) {
+			return loginCaptchaLockResult{Unavailable: true}
 		}
-		return loginCaptchaLockResult{Locked: true, RetryAfter: retryAfter}
-	}
-	if exists, _ := core.CacheExists(ipLockKey); exists {
-		retryAfter := getLoginCaptchaLockTTL(ipLockKey)
-		if retryAfter <= 0 {
-			retryAfter = 1
+		if exists {
+			retryAfter := getLoginCaptchaLockTTL(key)
+			if retryAfter <= 0 {
+				retryAfter = 1
+			}
+			return loginCaptchaLockResult{Locked: true, RetryAfter: retryAfter}
 		}
-		return loginCaptchaLockResult{Locked: true, RetryAfter: retryAfter}
 	}
 	return loginCaptchaLockResult{}
 }
@@ -191,53 +171,27 @@ func recordLoginCaptchaFailure(username, ip string) loginCaptchaLockResult {
 
 func clearLoginCaptchaFailureState(username, ip string) {
 	userFailKey, userLockKey, ipFailKey, ipLockKey := buildLoginCaptchaLockKeys(username, ip)
-	_ = core.CacheDelete(userFailKey)
+	ctx, cancel := getCacheContext()
+	defer cancel()
+	_ = kit.Shared().Forget(ctx, userFailKey)
+	_ = kit.Shared().Forget(ctx, ipFailKey)
 	_ = core.CacheDelete(userLockKey)
-	_ = core.CacheDelete(ipFailKey)
 	_ = core.CacheDelete(ipLockKey)
 }
 
+// incrementLoginCaptchaFailCounter counts one failure in the window, across instances with Redis;
+// a count that cannot be kept is zero, and the lock check that follows refuses on its own.
 func incrementLoginCaptchaFailCounter(key string, expiration time.Duration) int {
-	if core.RedisEnabled && core.RedisClient != nil {
-		return incrementLoginCaptchaFailCounterRedis(key, expiration)
-	}
-	return incrementLoginCaptchaFailCounterMemory(key, expiration)
-}
-
-func incrementLoginCaptchaFailCounterRedis(key string, expiration time.Duration) int {
 	ctx, cancel := getCacheContext()
 	defer cancel()
-
-	count, err := core.RedisClient.Incr(ctx, key).Result()
+	count, err := kit.Shared().Incr(ctx, key, expiration)
 	if err != nil {
 		return 0
-	}
-	if count == 1 {
-		_ = core.RedisClient.Expire(ctx, key, expiration).Err()
 	}
 	return int(count)
 }
 
-func incrementLoginCaptchaFailCounterMemory(key string, expiration time.Duration) int {
-	loginCaptchaFailCounterMemoryMu.Lock()
-	defer loginCaptchaFailCounterMemoryMu.Unlock()
-
-	counter := loginCaptchaFailCounter{}
-	if err := core.CacheGet(key, &counter); err != nil {
-		counter.Count = 0
-	}
-	counter.Count++
-	_ = core.CacheSet(key, counter, expiration)
-	return counter.Count
-}
-
 func setLoginCaptchaLock(key string, expiration time.Duration) {
-	if core.RedisEnabled && core.RedisClient != nil {
-		ctx, cancel := getCacheContext()
-		defer cancel()
-		_ = core.RedisClient.Set(ctx, key, "1", expiration).Err()
-		return
-	}
 	_ = core.CacheSet(key, time.Now().Add(expiration), expiration)
 }
 

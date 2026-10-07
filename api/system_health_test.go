@@ -27,6 +27,8 @@ import (
 	"hexlm/database/core"
 	"hexlm/internal/kit"
 
+	"github.com/alicebob/miniredis/v2"
+	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/require"
 )
 
@@ -130,7 +132,7 @@ func TestCacheHealthReportsRuntimeAvailability(t *testing.T) {
 		cache           *systemHealthCache
 		redisConfigured bool
 		redisRequired   bool
-		redisEnabled    bool
+		breaker         string
 		wantStatus      string
 		wantDeleteCalls int
 	}{
@@ -169,25 +171,25 @@ func TestCacheHealthReportsRuntimeAvailability(t *testing.T) {
 			wantDeleteCalls: 1,
 		},
 		{
-			name:            "optional redis fallback is degraded",
+			name:            "a single server running on memory after losing redis is degraded",
 			cache:           &systemHealthCache{},
 			redisConfigured: true,
+			breaker:         kit.BreakerFallback,
 			wantStatus:      "degraded",
 			wantDeleteCalls: 1,
 		},
 		{
-			name:            "required redis without client is outage",
+			name:            "required redis that is not configured is outage",
 			cache:           &systemHealthCache{},
-			redisConfigured: true,
 			redisRequired:   true,
 			wantStatus:      "outage",
 			wantDeleteCalls: 1,
 		},
 		{
-			name:            "enabled redis without client is outage",
+			name:            "an open breaker is outage",
 			cache:           &systemHealthCache{},
 			redisConfigured: true,
-			redisEnabled:    true,
+			breaker:         kit.BreakerOpen,
 			wantStatus:      "outage",
 			wantDeleteCalls: 1,
 		},
@@ -203,8 +205,9 @@ func TestCacheHealthReportsRuntimeAvailability(t *testing.T) {
 			} else {
 				core.Cache = tt.cache
 			}
-			core.RedisEnabled = tt.redisEnabled
+			core.RedisEnabled = false
 			core.RedisClient = nil
+			useSharedBreaker(t, tt.breaker)
 
 			cache := requireServiceStatus(t, getServiceStatuses(), "cache")
 
@@ -239,4 +242,30 @@ func TestGetSystemServicesReportsDependencyProbeStatuses(t *testing.T) {
 
 	require.Equal(t, "operational", statuses["auth"])
 	require.Equal(t, "operational", statuses["cache"])
+}
+
+// useSharedBreaker installs a shared backend whose breaker stands as given: closed is memory only,
+// open and fallback come from a Redis that has gone away.
+func useSharedBreaker(t *testing.T, breaker string) {
+	t.Helper()
+	previous := kit.Shared()
+	t.Cleanup(func() { kit.SetShared(previous) })
+	if breaker == "" || breaker == kit.BreakerClosed {
+		kit.SetShared(kit.NewSharedBackend(kit.SharedOptions{}))
+		return
+	}
+	server := miniredis.RunT(t)
+	client := redis.NewClient(&redis.Options{Addr: server.Addr(), MaxRetries: -1})
+	t.Cleanup(func() { _ = client.Close() })
+	server.Close()
+	backend := kit.NewSharedBackend(kit.SharedOptions{
+		Client: client, Shape: "single", Threshold: 1, Wait: time.Millisecond, Probe: 5 * time.Millisecond,
+	})
+	if breaker == kit.BreakerOpen {
+		backend = kit.NewSharedBackend(kit.SharedOptions{Client: client, Shape: "multi", Threshold: 1})
+	}
+	t.Cleanup(backend.Close)
+	kit.SetShared(backend)
+	backend.OpenNow(errors.New("gone"))
+	require.Eventually(t, func() bool { return backend.Status().Breaker == breaker }, time.Second, 5*time.Millisecond)
 }

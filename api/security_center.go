@@ -182,17 +182,13 @@ func ExecuteJWTAction(c *gin.Context) {
 	var version int
 	var err error
 
+	// The keyring row is what every instance signs with; this one applies the change at once and
+	// the others within a minute.
 	switch req.Action {
 	case "rotate":
-		_, version, err = config.RotateJWTSecret()
-		if err == nil {
-			err = kit.ValidateSecretKey()
-		}
+		version, err = services.NewJWTKeyringService(nil).Rotate(false)
 	case "invalidate":
-		version, err = config.InvalidateJWTs()
-		if err == nil {
-			err = kit.ValidateSecretKey()
-		}
+		version, err = services.NewJWTKeyringService(nil).Rotate(true)
 	}
 
 	if err != nil {

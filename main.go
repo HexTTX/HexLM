@@ -331,7 +331,9 @@ func initializeInstallMode() {
 }
 
 func initializeSharedRuntime() {
-	bootstrap.InitCache()
+	if err := bootstrap.InitCache(); err != nil {
+		kit.SugaredLogger.Fatalf("[缓存] 初始化失败: %v", err)
+	}
 	bootstrap.InitRateLimiter()
 	bootstrap.InitAlert()
 	if err := bootstrap.InitQueue(); err != nil {

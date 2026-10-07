@@ -53,6 +53,7 @@ var appSchedulers = []appScheduler{
 	{name: "pay_sweep", start: services.StartPaySweepScheduler, stop: services.StopPaySweepScheduler, wait: services.WaitPaySweepScheduler},
 	{name: "webhook_events", start: services.StartWebhookEventScheduler, stop: services.StopWebhookEventScheduler, wait: services.WaitWebhookEventScheduler},
 	{name: "user_levels", start: services.StartLevelScheduler, stop: services.StopLevelScheduler, wait: services.WaitLevelScheduler},
+	{name: "jwt_keyring", start: services.StartJWTKeyringScheduler, stop: services.StopJWTKeyringScheduler, wait: services.WaitJWTKeyringScheduler},
 }
 
 var appLifecycleRegistry = NewAppLifecycleRegistry()

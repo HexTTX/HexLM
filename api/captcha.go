@@ -32,7 +32,7 @@ const (
 	defaultLoginCaptchaComplexity = "medium"
 )
 
-var loginCaptchaStore = base64Captcha.DefaultMemStore
+var loginCaptchaStore base64Captcha.Store = sharedCaptchaStore{}
 
 func setLoginCaptchaCookie(c *gin.Context, captchaID string) {
 	c.SetSameSite(http.SameSiteLaxMode)

@@ -137,6 +137,9 @@ type ServiceStatus struct {
 	Uptime        string `json:"uptime"`         // 格式化的运行时间
 	UptimeSeconds int64  `json:"uptime_seconds"` // 运行秒数（前端计算用）
 	StartTime     string `json:"start_time"`     // 启动时间 YYYY-MM-DD HH:mm:ss
+	// Shared is set on the cache row: where shared state lives, the shape, the breaker and this
+	// instance.
+	Shared *kit.SharedStatus `json:"shared,omitempty"`
 }
 
 // SystemMetric 系统指标
@@ -275,6 +278,8 @@ func getServiceStatuses() []ServiceStatus {
 		buildServiceStatus("auth", "认证服务", authStatus, authLatency),
 		buildServiceStatus("cache", "缓存服务", cacheStatus, cacheLatency),
 	}
+	shared := kit.Shared().Status()
+	services[3].Shared = &shared
 
 	return services
 }
