@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"regexp"
@@ -455,6 +456,13 @@ func (s *FuncService) Ticket(ctx context.Context, appID, functionID string, hold
 }
 
 func (s *FuncService) cachedCredential(ctx context.Context, key string, account *models.FuncAccount, row *models.FuncCredential, now time.Time) (*funcsts.Credential, error) {
+	// With Redis the whole line shares one credential per function; while Redis is down each
+	// instance keeps its own, which costs exchanges but nothing else.
+	if client, err := kit.Shared().Client(); client != nil && err == nil {
+		if cache := kit.GlobalCacheManager(); cache != nil {
+			return s.sharedCredential(ctx, cache, key, account, row, now)
+		}
+	}
 	fresh := func() *funcsts.Credential {
 		funcTicketCacheMu.Lock()
 		defer funcTicketCacheMu.Unlock()
@@ -479,6 +487,19 @@ func (s *FuncService) cachedCredential(ctx context.Context, key string, account 
 	if cached := fresh(); cached != nil {
 		return cached, nil
 	}
+	credential, err := s.exchange(ctx, account, row, now)
+	if err != nil {
+		return nil, err
+	}
+	funcTicketCacheMu.Lock()
+	funcTicketCache[key] = credential
+	funcTicketCacheMu.Unlock()
+	return credential, nil
+}
+
+// exchange trades the account for a credential that invokes one function, recording a refusal on
+// the function's row.
+func (s *FuncService) exchange(ctx context.Context, account *models.FuncAccount, row *models.FuncCredential, now time.Time) (*funcsts.Credential, error) {
 	req, err := s.request(account, "hexlm-"+row.FunctionID, funcsts.InvokePolicy(row.Region, accountID(account.RoleArn), row.FunctionName))
 	if err != nil {
 		return nil, err
@@ -504,8 +525,63 @@ func (s *FuncService) cachedCredential(ctx context.Context, key string, account 
 	case err != nil:
 		return nil, err
 	}
-	funcTicketCacheMu.Lock()
-	funcTicketCache[key] = credential
-	funcTicketCacheMu.Unlock()
+	return credential, nil
+}
+
+// funcTicketLockTTL bounds how long one instance holds the right to exchange for a function.
+const funcTicketLockTTL = 10 * time.Second
+
+func funcTicketAAD(key string) []byte {
+	return []byte("hexlm/func-ticket/v1\x00" + key)
+}
+
+// sharedCredential keeps the credential sealed in the shared cache. The instance that takes the
+// short lock exchanges; the others wait a moment for what it brings, and exchange themselves only
+// if it does not come.
+func (s *FuncService) sharedCredential(ctx context.Context, cache *kit.CacheManager, key string, account *models.FuncAccount, row *models.FuncCredential, now time.Time) (*funcsts.Credential, error) {
+	cacheKey := "ft:" + key
+	fresh := func() *funcsts.Credential {
+		var sealed string
+		if err := cache.Get(ctx, cacheKey, &sealed); err != nil {
+			return nil
+		}
+		plain, err := kit.OpenBound(sealed, funcTicketAAD(key))
+		if err != nil {
+			return nil
+		}
+		var credential funcsts.Credential
+		if json.Unmarshal(plain, &credential) != nil || credential.Expiration.Sub(now) <= config.GetFuncTicketRenewBefore() {
+			return nil
+		}
+		return &credential
+	}
+	if cached := fresh(); cached != nil {
+		return cached, nil
+	}
+	locked, err := cache.SetNX(ctx, cacheKey+":lock", "1", funcTicketLockTTL)
+	if err == nil && !locked {
+		for range 50 {
+			select {
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			case <-time.After(100 * time.Millisecond):
+			}
+			if cached := fresh(); cached != nil {
+				return cached, nil
+			}
+		}
+	}
+	if locked {
+		defer func() { _ = cache.Delete(context.WithoutCancel(ctx), cacheKey+":lock") }()
+	}
+	credential, err := s.exchange(ctx, account, row, now)
+	if err != nil {
+		return nil, err
+	}
+	if plain, err := json.Marshal(credential); err == nil {
+		if sealed, err := kit.SealBound(plain, funcTicketAAD(key)); err == nil {
+			_ = cache.Set(ctx, cacheKey, sealed, time.Until(credential.Expiration))
+		}
+	}
 	return credential, nil
 }

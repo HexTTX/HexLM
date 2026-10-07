@@ -24,6 +24,10 @@ import (
 // seatRetry is how far ahead SeatPoolFull sets its retry time.
 const seatRetry = 30 * time.Second
 
+// sharedRetry is how long a terminal waits when sessions cannot be stored because shared state is
+// down.
+const sharedRetry = 5 * time.Second
+
 // newSession makes a session on a device chain with fresh keys. The chain's end is the session's
 // hard end: first authentication sets it and a rebuild on the same chain inherits it, so past it
 // the terminal must prove itself again.

@@ -465,6 +465,10 @@ func (s *AppFileCleanupService) resolveTaskDirectory(task *models.AppFileCleanup
 	if task == nil || !isSafeAppFileCleanupAppID(task.AppID) {
 		return "", fmt.Errorf("%w: unsafe application identifier", ErrAppFileCleanupInvalidTask)
 	}
+	// An instance that does not see the shared directory leaves the removal to one that does.
+	if err := dataHostStopped(); err != nil {
+		return "", err
+	}
 	root := s.dataHostRoot()
 	components := []string{task.AppID}
 	switch task.ResourceType {
@@ -482,6 +486,9 @@ func (s *AppFileCleanupService) resolveTaskDirectory(task *models.AppFileCleanup
 
 func (s *AppFileCleanupService) resolveTaskTarget(task *models.AppFileCleanupTask) (string, error) {
 	if task != nil && task.ResourceType == models.AppFileCleanupResourceDataHostFile {
+		if err := dataHostStopped(); err != nil {
+			return "", err
+		}
 		return appFileCleanupDataHostFile(s.dataHostRoot(), task.AppID, task.ResourcePath, task.ResourceKey)
 	}
 	return s.resolveTaskDirectory(task)

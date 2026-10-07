@@ -160,6 +160,9 @@ func (r reissue) Boot(ctx context.Context, req *termserver.BootRequest) termserv
 	session.Throttled = throttled(ctx, r.opts.DB, app.AppID, chain.EndUserID, req.Now)
 	// Creating the session replaces the one this chain had.
 	if _, err := r.store().Create(session, sessionQuota(app, rights), req.Now); err != nil {
+		if errors.Is(err, kit.ErrSharedUnavailable) {
+			return retryAt(termv1.Status_STATUS_TEMPORARILY_UNAVAILABLE, req.Now.Add(sharedRetry))
+		}
 		return internalError("session rebuild could not store the session", err)
 	}
 	return r.answer(rb, session, issued)
@@ -223,6 +226,9 @@ func (r reissue) seated(rb *rebuild) termserver.Outcome {
 	if errors.Is(err, termsession.ErrSeatPoolFull) {
 		record(models.SeatPoolFull)
 		return retryAt(termv1.Status_STATUS_SEAT_POOL_FULL, now.Add(seatRetry))
+	}
+	if errors.Is(err, kit.ErrSharedUnavailable) {
+		return retryAt(termv1.Status_STATUS_TEMPORARILY_UNAVAILABLE, now.Add(sharedRetry))
 	}
 	if err != nil {
 		return internalError("session rebuild could not store the session", err)

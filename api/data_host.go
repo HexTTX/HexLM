@@ -143,7 +143,8 @@ func writeDataHostError(c *gin.Context, err error) {
 }
 
 // writeTransferError answers a transfer: an address that does not verify is forbidden, a file that is
-// gone is not found, and a full instance asks the client to come back.
+// gone is not found, and a full instance, or one that stopped data hosting, asks the client to
+// come back.
 func writeTransferError(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, services.ErrDataHostLinkInvalid), errors.Is(err, services.ErrDataHostPaused):
@@ -155,6 +156,9 @@ func writeTransferError(c *gin.Context, err error) {
 	case errors.Is(err, services.ErrDataHostBusy):
 		c.Header("Retry-After", strconv.Itoa(dataHostRetrySeconds))
 		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "传输太多，请稍后再试"})
+	case errors.Is(err, services.ErrDataHostStopped):
+		c.Header("Retry-After", strconv.Itoa(dataHostRetrySeconds))
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "暂时不可用，请稍后重试"})
 	case errors.Is(err, services.ErrCloudQuotaFull), errors.Is(err, services.ErrDataHostOff):
 		c.JSON(http.StatusConflict, gin.H{"error": "额度已满或已不收新文件"})
 	default:

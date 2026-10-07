@@ -25,7 +25,7 @@ bash deploy/deploy.sh
 
 ## Docker 镜像部署
 
-MySQL Compose 默认启动 Redis，并通过 `REDIS_REQUIRED=true` 让生产预检在 Redis 不可用时阻止启动。Redis 承担跨实例 nonce、防重放、限流和 session 热状态缓存；不要把这套部署当作内存缓存兜底模式运行。
+MySQL Compose 默认启动 Redis，并通过 `REDIS_REQUIRED=true` 让生产预检在 Redis 不可用时阻止启动。Redis 承担全部跨实例状态：终端会话与席位、去重与防重放、限流桶、来源闸与失败计数、一次性票据、后台登录的验证码与锁定、JWT 黑名单，以及云端函数的临时凭证（加密存放）。开了 Redis 时部署形态缺省为多实例（`deployment.shape: multi`），Redis 断了只报暂时不可用、不会切到内存；只有明写 `single` 的单机才在等满 `breaker_wait_seconds` 后切内存。Redis 请保持 `maxmemory-policy noeviction`：按最近最少用淘汰会悄悄挤掉防重放记录与锁定。
 
 ```bash
 cp deploy/env/.env.example .env
@@ -143,7 +143,7 @@ docker compose --env-file .env -f deploy/compose/docker-compose.sqlite.yml --pro
 - 选择维护窗口，提前通知用户，迁移期间停止写入。
 - 确认目标版本、当前版本、数据库 schema 版本和回滚版本。
 - 准备目标 MySQL/PostgreSQL 实例、独立账号、备份策略和监控。
-- 多实例或跨机器部署同时启用 Redis，并设置 `redis.required: true`。
+- 多实例或跨机器部署同时启用 Redis，并设置 `redis.required: true`；每个实例用 `HEXLM_INSTANCE_ID` 起一个不重复的名字（系统状态页与定时任务租约都用它），数据托管目录（`data_host.root`）挂同一个共享卷，各实例挂不同目录时会在启动时报警并停掉数据托管（核对靠目录里的 `.hexlm-root` 标记，别删它）。
 - 在预生产环境用最近一次 SQLite 备份完整演练迁移、启动、后台登录、商城下单付款与发卡、回滚。
 
 ### 备份

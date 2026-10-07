@@ -13,6 +13,7 @@ import (
 	"hexlm/internal/kit"
 
 	"github.com/google/uuid"
+	"github.com/redis/go-redis/v9"
 	"go.uber.org/zap"
 	"gorm.io/gorm"
 )
@@ -140,7 +141,8 @@ func (s *TelemetryService) Ingest(appID, endUserID string, events []TelemetryInp
 
 // telemetryTypeSet tracks the event types each line used within the window, so the cap on types
 // is checked without counting distinct types in the event table on every batch. A line's set is
-// read from the table once, then kept up to date by the types this process admits.
+// read from the table once, then kept up to date by the types admitted since: in Redis, shared by
+// every instance, when Redis is configured; in this process otherwise.
 //
 // Concurrency: Safe for concurrent use; mu guards lines.
 type telemetryTypeSet struct {
@@ -154,6 +156,13 @@ var telemetryTypes = &telemetryTypeSet{lines: map[string]map[string]time.Time{}}
 // A failure to read the line's types admits the event: losing data over a lookup is worse than
 // one batch going past the cap.
 func (t *telemetryTypeSet) admit(db *gorm.DB, appID, eventType string, maxTypes int, now time.Time) bool {
+	backend := kit.Shared()
+	if client, err := backend.Client(); client != nil || err != nil {
+		if err != nil {
+			return true
+		}
+		return admitSharedTelemetryType(backend, client, db, appID, eventType, maxTypes, now)
+	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	types, loaded := t.lines[appID]
@@ -395,4 +404,47 @@ func (s *telemetryScheduler) sweepLoop() {
 
 func (s *telemetryScheduler) stop() {
 	s.stopOnce.Do(func() { close(s.stopChan) })
+}
+
+// telemetryTypeScript admits a type for a line: a type used within the window is renewed, a new one
+// only while the line has room. ARGV: since, now, type, max types, window in milliseconds.
+var telemetryTypeScript = redis.NewScript(`
+redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', ARGV[1])
+if redis.call('ZSCORE', KEYS[1], ARGV[3]) then
+	redis.call('ZADD', KEYS[1], ARGV[2], ARGV[3])
+	return 1
+end
+if redis.call('ZCARD', KEYS[1]) >= tonumber(ARGV[4]) then return 0 end
+redis.call('ZADD', KEYS[1], ARGV[2], ARGV[3])
+redis.call('PEXPIRE', KEYS[1], ARGV[5])
+return 1
+`)
+
+// admitSharedTelemetryType runs admit in Redis, seeding a line's types from the table the first
+// time any instance meets the line within the window. A failure admits, as in memory.
+func admitSharedTelemetryType(backend *kit.SharedBackend, client *redis.Client, db *gorm.DB, appID, eventType string, maxTypes int, now time.Time) bool {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	key := kit.SharedKeyPrefix + "tt:" + appID
+	seeded, err := client.SetNX(ctx, key+":seeded", "1", telemetryTypeWindow).Result()
+	if backend.Report(err) != nil {
+		return true
+	}
+	if seeded {
+		members := []redis.Z{}
+		for name, last := range loadTelemetryTypes(db, appID, now) {
+			members = append(members, redis.Z{Score: float64(last.UnixMilli()), Member: name})
+		}
+		if len(members) > 0 {
+			if backend.Report(client.ZAdd(ctx, key, members...).Err()) != nil {
+				return true
+			}
+		}
+	}
+	admitted, err := telemetryTypeScript.Run(ctx, client, []string{key},
+		now.Add(-telemetryTypeWindow).UnixMilli(), now.UnixMilli(), eventType, maxTypes, telemetryTypeWindow.Milliseconds()).Int()
+	if backend.Report(err) != nil {
+		return true
+	}
+	return admitted == 1
 }

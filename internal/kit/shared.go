@@ -85,6 +85,8 @@ type SharedBackend struct {
 	stopOnce    sync.Once
 	// listeners hear every switch between Redis and memory, to drop what they keep in memory.
 	listeners []func()
+	// recovered hear the breaker closing again, to replay what waited for Redis.
+	recovered []func()
 }
 
 // NewSharedBackend builds a backend. With Redis it starts closed; a caller that found Redis down at
@@ -158,6 +160,13 @@ func (b *SharedBackend) Close() {
 func (b *SharedBackend) OnSwitch(f func()) {
 	b.mu.Lock()
 	b.listeners = append(b.listeners, f)
+	b.mu.Unlock()
+}
+
+// OnRecovered registers f to run whenever the breaker closes after being open.
+func (b *SharedBackend) OnRecovered(f func()) {
+	b.mu.Lock()
+	b.recovered = append(b.recovered, f)
 	b.mu.Unlock()
 }
 
@@ -329,11 +338,15 @@ func (b *SharedBackend) probeOnce() bool {
 			b.memCounters = nil
 		}
 		listeners := append([]func(){}, b.listeners...)
+		recovered := append([]func(){}, b.recovered...)
 		b.mu.Unlock()
 		if switched {
 			for _, listener := range listeners {
 				listener()
 			}
+		}
+		for _, listener := range recovered {
+			go listener()
 		}
 		if Logger != nil {
 			Logger.Info("shared state breaker closed", zap.Bool("switched_back", switched))

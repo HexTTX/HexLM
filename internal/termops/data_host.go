@@ -17,12 +17,13 @@ func (d *Dispatcher) dataHost(c *call) *services.DataHostService {
 }
 
 // dataHostOutcome maps a refusal of data hosting to its status: a line taking no uploads and a key
-// the identity does not keep both answer 50, the transfers being full 65 with a time to retry.
+// the identity does not keep both answer 50; the transfers being full, or the instance having
+// stopped data hosting, 65 with a time to retry.
 func dataHostOutcome(c *call, err error, message string) termserver.Outcome {
 	switch {
 	case errors.Is(err, services.ErrDataHostOff), errors.Is(err, services.ErrDataHostNotFound):
 		return reject(termv1.Status_STATUS_RESOURCE_NOT_FOUND)
-	case errors.Is(err, services.ErrDataHostBusy):
+	case errors.Is(err, services.ErrDataHostBusy), errors.Is(err, services.ErrDataHostStopped):
 		return retryAt(termv1.Status_STATUS_TEMPORARILY_UNAVAILABLE, c.req.Now.Add(dataHostRetry))
 	}
 	return cloudOutcome(err, message)

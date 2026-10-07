@@ -19,6 +19,10 @@ import (
 // end sessions in the store the moment they happen, so neither path here reads the database for
 // the status; only a revoked version looks up the build to offer instead, in endPayload.
 func endStatus(err error) termv1.Status {
+	// Shared state that cannot be read is a wait, not an end.
+	if errors.Is(err, kit.ErrSharedUnavailable) {
+		return termv1.Status_STATUS_TEMPORARILY_UNAVAILABLE
+	}
 	var ended *termsession.EndedError
 	if errors.As(err, &ended) {
 		switch ended.Reason {
@@ -41,6 +45,9 @@ func endStatus(err error) termv1.Status {
 // endPayload is what goes with the reason a session ended: for a revoked version, the build the
 // terminal can install instead. Every other reason goes without a payload.
 func (s *Server) endPayload(x *exchange, err error) *termv1.RejectPayload {
+	if errors.Is(err, kit.ErrSharedUnavailable) {
+		return retryAt(x.now.Add(unavailableRetry))
+	}
 	var ended *termsession.EndedError
 	if s.opts.Releases == nil || !errors.As(err, &ended) || ended.Reason != termsession.EndRevoked {
 		return nil

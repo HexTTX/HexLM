@@ -336,6 +336,7 @@ func initializeSharedRuntime() {
 	}
 	bootstrap.InitRateLimiter()
 	bootstrap.InitAlert()
+	bootstrap.WatchDataHostRoot()
 	if err := bootstrap.InitQueue(); err != nil {
 		kit.SugaredLogger.Fatalf("[队列] 初始化失败: %v", err)
 	}

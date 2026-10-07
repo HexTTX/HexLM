@@ -19,6 +19,8 @@
 package bootstrap
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"hexlm/config"
 	"hexlm/database/core"
@@ -26,6 +28,7 @@ import (
 	"hexlm/internal/kit/alert"
 	"hexlm/internal/kit/queue"
 	"hexlm/internal/services"
+	"hexlm/internal/termsession"
 	"log"
 	"os"
 	"time"
@@ -107,6 +110,8 @@ func InitCache() error {
 	}
 	core.SharedEvents = raiseCircuitBreakTrip
 	core.InitCache()
+	// Terminal sessions and seats follow the same backend, so every instance sees the same ones.
+	termsession.SetDefault(termsession.NewSharedStore(kit.Shared()))
 	return nil
 }
 
@@ -129,6 +134,35 @@ func raiseCircuitBreakTrip(event kit.SharedEvent) {
 		alert.Field{Key: "dependency", Value: "cache"},
 		alert.Field{Key: "shape", Value: event.Shape},
 		alert.Field{Key: "instance_id", Value: config.GetInstanceID()},
+	)
+}
+
+// WatchDataHostRoot checks that this instance sees the data hosting directory the other instances
+// share, and checks again whenever Redis comes back; a mismatch stops data hosting here and raises
+// an alert.
+func WatchDataHostRoot() {
+	checkDataHostRoot()
+	kit.Shared().OnRecovered(checkDataHostRoot)
+}
+
+func checkDataHostRoot() {
+	root := config.GetDataHostRoot()
+	check, err := services.CheckDataHostRoot(context.Background(), kit.Shared(), root)
+	if err != nil {
+		if !errors.Is(err, kit.ErrSharedUnavailable) {
+			kit.SugaredLogger.Warnf("[数据托管] 共享目录核对失败: %v", err)
+		}
+		return
+	}
+	if !check.Split {
+		return
+	}
+	alert.SendEvent("system.data_host_split", alert.LevelCritical, "data_host_split",
+		"托管目录跟其他实例不是同一个，这台已停掉数据托管", "",
+		alert.Field{Key: "instance_id", Value: config.GetInstanceID()},
+		alert.Field{Key: "root", Value: root},
+		alert.Field{Key: "local_id", Value: check.LocalID},
+		alert.Field{Key: "shared_id", Value: check.SharedID},
 	)
 }
 

@@ -535,6 +535,9 @@ func (a *attempt) issue(identity *services.Identity, deviceID string) termserver
 	} else {
 		_, err = a.f.store().Create(session, sessionQuota(a.app, rights), a.now)
 	}
+	if errors.Is(err, kit.ErrSharedUnavailable) {
+		return a.fail(retryAt(termv1.Status_STATUS_TEMPORARILY_UNAVAILABLE, a.now.Add(sharedRetry)), "shared_unavailable")
+	}
 	if err != nil {
 		return abandon("first authentication could not store the session", err)
 	}

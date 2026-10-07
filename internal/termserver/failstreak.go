@@ -1,6 +1,7 @@
 package termserver
 
 import (
+	"context"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -22,7 +23,8 @@ type failStreakEntry struct {
 
 // failStreaks counts, per session, the frames in a row that carried the session but failed its
 // signature or could not be read. Any request of the session that goes through clears the count.
-// It keeps its counts in process memory, as the sessions themselves are.
+// With Redis the counts are shared by every instance, as the sessions are; without it they stay in
+// process memory.
 //
 // Concurrency: Safe for concurrent use; mu guards sessions, and size lets the clear on every
 // successful request skip the lock while no streak is running.
@@ -41,6 +43,16 @@ func newFailStreaks() *failStreaks {
 func (f *failStreaks) fail(sessionID string, now time.Time, threshold int) bool {
 	if threshold < 1 || sessionID == "" {
 		return false
+	}
+	if backend, ok := sharedRedis(); ok {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		n, err := backend.Incr(ctx, "fs:"+sessionID, failStreakIdle)
+		if err != nil || n < int64(threshold) {
+			return false
+		}
+		_ = backend.Forget(ctx, "fs:"+sessionID)
+		return true
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -70,6 +82,12 @@ func (f *failStreaks) fail(sessionID string, now time.Time, threshold int) bool 
 
 // clear ends the streak of a session that sent a request that went through.
 func (f *failStreaks) clear(sessionID string) {
+	if backend, ok := sharedRedis(); ok {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		_ = backend.Forget(ctx, "fs:"+sessionID)
+		return
+	}
 	if f.size.Load() == 0 {
 		return
 	}

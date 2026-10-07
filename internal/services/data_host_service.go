@@ -248,6 +248,9 @@ func (s *DataHostService) Presign(appID, endUserID, key string, upload bool, siz
 	if !validDataHostKey(key) {
 		return nil, ErrCloudKeyInvalid
 	}
+	if err := dataHostStopped(); err != nil {
+		return nil, err
+	}
 	expires := now.Add(config.GetPresignTTL())
 	claim := transferClaim{AppID: appID, EndUserID: endUserID, Key: key, Expires: expires.Unix()}
 	if upload {
@@ -381,6 +384,9 @@ func (s *DataHostService) paused(appID string) error {
 }
 
 func (s *DataHostService) objectPath(appID, endUserID, objectID string) (string, error) {
+	if err := dataHostStopped(); err != nil {
+		return "", err
+	}
 	return appFileCleanupDataHostFile(s.root(), appID, endUserID, objectID)
 }
 
@@ -394,6 +400,9 @@ func (s *DataHostService) Upload(token string, contentLength int64, body io.Read
 	}
 	if contentLength != claim.Size {
 		return nil, ErrDataHostSizeMismatch
+	}
+	if err := dataHostStopped(); err != nil {
+		return nil, err
 	}
 	if err := s.paused(claim.AppID); err != nil {
 		return nil, err
