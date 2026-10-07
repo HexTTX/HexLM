@@ -35,9 +35,11 @@ import {
     type EndUserEnforcement,
     type EndUserLevel,
     type EndUserLevelTrial,
+    type EndUserTrustScore,
     type EndUserProfile,
     type EndUserRedemption,
 } from '@/types/endUser';
+import { RISK_SIGNAL_LABELS } from '@/types/appeal';
 import { cardBatchGrantText } from '@/types/cardBatch';
 import { lostSessionHint, sessionDeviceLabel } from '@/types/session';
 import { getErrorMessage, getErrorStatus } from '@/utils/errors';
@@ -105,6 +107,8 @@ const actions = ref<InstanceType<typeof EndUserActions> | null>(null);
 
 const redemptions = ref<EndUserRedemption[] | null>(null);
 const enforcements = ref<EndUserEnforcement[] | null>(null);
+// The trust score above the owner's enforcement records; it comes with them.
+const trustScore = ref<EndUserTrustScore | null>(null);
 const devices = ref<EndUserDevices | null>(null);
 const tabError = ref('');
 // The level block under the rights reads on its own, so a failed read leaves the rights in place.
@@ -163,8 +167,11 @@ async function loadTab(tab: DetailTab, force = false) {
             const items = (await api.get(`${path}/redemptions`)).data.items || [];
             if (id === shownId.value) redemptions.value = items;
         } else if (tab === 'enforcements' && (force || !enforcements.value)) {
-            const items = (await api.get(`${path}/enforcements`)).data.items || [];
-            if (id === shownId.value) enforcements.value = items;
+            const data = (await api.get(`${path}/enforcements`)).data;
+            if (id === shownId.value) {
+                enforcements.value = data.items || [];
+                trustScore.value = data.score ?? null;
+            }
         } else if (tab === 'devices' && (force || !devices.value)) {
             const data = (await api.get(`${path}/devices`)).data;
             if (id === shownId.value) devices.value = { items: data.items || [], summary: data.summary };
@@ -235,6 +242,11 @@ function onReleased() {
     emit('changed', shownId.value);
 }
 
+// What took the trust score down: each signal of the last days with what it still takes off.
+function scoreDetail(score: EndUserTrustScore): string {
+    if (score.signals.length === 0) return '最近没有扣分的信号';
+    return score.signals.map(signal => `${RISK_SIGNAL_LABELS[signal.type] || signal.type} · ${monthDay(signal.occurred_at, true)} · -${signal.deducted}`).join('\n');
+}
 // The record's second line: where it came from, when, and when it ends or was lifted. Phones get
 // month and day only, and the lift time in place of the end, which no longer matters then.
 function enforcementMeta(record: EndUserEnforcement, short = false): string {
@@ -575,6 +587,11 @@ const profileRows = computed((): ProfileRow[] => {
                         </TabsContent>
 
                         <TabsContent value="enforcements" class="mt-0 space-y-3">
+                            <HoverTooltip v-if="!tabError && enforcements && trustScore" :content="scoreDetail(trustScore)">
+                                <p data-testid="end-user-trust-score" class="w-fit text-xs text-muted-foreground">
+                                    信誉分 <span class="font-bold text-foreground">{{ trustScore.score }}</span><template v-if="trustScore.tag"> · {{ ENFORCEMENT_TAG_LABELS[trustScore.tag] || trustScore.tag }}</template>
+                                </p>
+                            </HoverTooltip>
                             <ListErrorState v-if="tabError" title="处置记录暂时不可用" :message="tabError" @retry="loadTab('enforcements', true)" />
                             <ListLoadingState v-else-if="!enforcements" />
                             <ListEmptyState v-else-if="enforcements.length === 0" :icon="ShieldAlert" message="没有处置记录" compact />

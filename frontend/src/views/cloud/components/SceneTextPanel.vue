@@ -12,7 +12,9 @@ const props = defineProps<{
     appId: string;
 }>();
 
-const texts = ref<Partial<Record<SceneKey, SceneText>> | null>(null);
+// Keyed by scene and variant: the appeal result keeps one text per verdict.
+const texts = ref<Record<string, SceneText> | null>(null);
+const keyOf = (scene: SceneKey, variant = '') => `${scene}|${variant}`;
 const loadError = ref('');
 
 async function load() {
@@ -21,8 +23,8 @@ async function load() {
     try {
         const response = await api.get('/cloud/scene-texts', { params: { app_id: appId } });
         if (props.appId !== appId) return;
-        const next: Partial<Record<SceneKey, SceneText>> = {};
-        for (const item of (response.data.items || []) as SceneText[]) next[item.scene] = item;
+        const next: Record<string, SceneText> = {};
+        for (const item of (response.data.items || []) as SceneText[]) next[keyOf(item.scene, item.variant)] = item;
         texts.value = next;
     } catch (err: unknown) {
         if (props.appId === appId) loadError.value = getErrorMessage(err, '场景文案暂时读不到');
@@ -35,7 +37,7 @@ watch(() => props.appId, () => {
 }, { immediate: true });
 
 function saved(text: SceneText) {
-    if (texts.value) texts.value = { ...texts.value, [text.scene]: text };
+    if (texts.value) texts.value = { ...texts.value, [keyOf(text.scene, text.variant)]: text };
 }
 </script>
 
@@ -45,10 +47,10 @@ function saved(text: SceneText) {
     <div v-else data-testid="scene-text-panel" class="grid gap-3 md:gap-4 lg:grid-cols-2">
         <SceneTextCard
             v-for="definition in SCENE_DEFINITIONS"
-            :key="definition.scene"
+            :key="keyOf(definition.scene, definition.variant)"
             :definition="definition"
             :app-id="appId"
-            :text="texts[definition.scene] ?? null"
+            :text="texts[keyOf(definition.scene, definition.variant)] ?? null"
             @saved="saved"
         />
     </div>

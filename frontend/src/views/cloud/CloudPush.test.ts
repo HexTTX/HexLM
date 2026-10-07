@@ -81,11 +81,17 @@ const sends: PushSend[] = [
   })
 ]
 
+// The appeal result comes back once per verdict.
+const sceneTexts = [
+  { text_id: 't-1', app_id: 'app-1', scene: 'appeal_result', variant: 'approved', enabled: true, style_id: 0, content: '{申诉号} 通过了', updated_at: '' },
+  { text_id: 't-2', app_id: 'app-1', scene: 'appeal_result', variant: 'rejected', enabled: true, style_id: 0, content: '{申诉号} 没通过', updated_at: '' },
+]
+
 function mockResponses(items: PushSend[] = sends) {
   mockedGet.mockImplementation(async (url: string) => {
     if (url === '/cloud/pushes') return { data: { items: items.map(item => ({ ...item })), total: items.length } }
     if (url === '/cloud/pushes/send-1') return { data: { ...sends[0] } }
-    if (url === '/cloud/scene-texts') return { data: { items: [] } }
+    if (url === '/cloud/scene-texts') return { data: { items: sceneTexts } }
     throw new Error(`Unexpected GET ${url}`)
   })
   mockedPost.mockResolvedValue({ data: { withdrawn: 5 } })
@@ -194,6 +200,8 @@ describe('CloudPush', () => {
     expect(wrapper.find('[data-testid="scene-text-expiry_ahead"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="scene-text-freeze_ending"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="scene-text-enforce_notice"]').exists()).toBe(true)
+    expect((wrapper.get('[data-testid="scene-text-appeal_result-approved-content"]').element as HTMLTextAreaElement).value).toBe('{申诉号} 通过了')
+    expect((wrapper.get('[data-testid="scene-text-appeal_result-rejected-content"]').element as HTMLTextAreaElement).value).toBe('{申诉号} 没通过')
     expect(wrapper.find('[data-testid="push-list"]').exists()).toBe(false)
   })
 

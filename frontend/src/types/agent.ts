@@ -7,13 +7,14 @@ export type AgentStatus = 'active' | 'inactive' | 'pending';
 export type AgentKind = 'Promoter' | 'Wholesaler';
 
 // What the owner lets an agent do for him (capability names).
-export type AgentGrant = 'UserPwdReset' | 'DogSwap' | 'OAuthUnbind';
+export type AgentGrant = 'UserPwdReset' | 'DogSwap' | 'OAuthUnbind' | 'AppealIntake';
 
 // The grant switches in the order the edit dialog shows them.
 export const AGENT_GRANT_OPTIONS: ReadonlyArray<{ value: AgentGrant; label: string }> = [
     { value: 'UserPwdReset', label: '重置口令' },
     { value: 'DogSwap', label: '挂失补发' },
     { value: 'OAuthUnbind', label: '解绑第三方' },
+    { value: 'AppealIntake', label: '受理申诉' },
 ];
 
 // One tier of a rate ladder: amounts in fen, the rate in basis points.

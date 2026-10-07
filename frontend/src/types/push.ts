@@ -74,7 +74,7 @@ export function pushTargetText(send: PushSend): string {
 }
 
 /** The scenes whose text an owner writes; the server writes those messages on its own. */
-export type SceneKey = 'expiry_ahead' | 'freeze_ending' | 'enforce_notice';
+export type SceneKey = 'expiry_ahead' | 'freeze_ending' | 'enforce_notice' | 'appeal_result';
 
 export interface SceneText {
     text_id: string;
@@ -89,6 +89,8 @@ export interface SceneText {
 
 export interface SceneDefinition {
     scene: SceneKey;
+    /** Which of a scene's texts this is: the appeal result keeps one per verdict. */
+    variant?: string;
     title: string;
     rule: string;
     /** The rule in words short enough for one line on a phone. */
@@ -122,11 +124,31 @@ export const SCENE_DEFINITIONS: readonly SceneDefinition[] = [
     {
         scene: 'enforce_notice',
         title: '处置通知',
-        rule: '风控限制换机生效时发给本人，处置结束即撤回',
-        ruleShort: '限制换机时发给本人，结束即撤回',
-        placeholders: ['{到期时间}'],
-        example: '检测到异常请求，{到期时间} 之前账号不能免费更换新设备，到期后自动恢复。',
-        defaultText: '检测到异常请求，账号暂时不能免费更换新设备，到期后自动恢复。',
+        rule: '风控处置生效时发给本人，处置结束即撤回',
+        ruleShort: '风控处置时发给本人，结束即撤回',
+        placeholders: ['{到期时间}', '{处置}'],
+        example: '检测到异常使用，{到期时间} 之前账号{处置}，到期后自动恢复。',
+        defaultText: '检测到异常使用，账号暂时{处置}，到期后自动恢复。',
+    },
+    {
+        scene: 'appeal_result',
+        variant: 'approved',
+        title: '申诉通过通知',
+        rule: '会长裁决通过、点了发送结果时发给本人',
+        ruleShort: '申诉通过、发送结果时发给本人',
+        placeholders: ['{申诉号}'],
+        example: '你的申诉 {申诉号} 已通过，相关限制已解除。',
+        defaultText: '你的申诉已通过，相关限制已解除。',
+    },
+    {
+        scene: 'appeal_result',
+        variant: 'rejected',
+        title: '申诉驳回通知',
+        rule: '会长裁决驳回、点了发送结果时发给本人',
+        ruleShort: '申诉驳回、发送结果时发给本人',
+        placeholders: ['{申诉号}'],
+        example: '你的申诉 {申诉号} 未通过，原处置保持不变。',
+        defaultText: '你的申诉未通过，原处置保持不变。',
     },
 ];
 
@@ -148,5 +170,7 @@ export function renderSceneSample(scene: SceneKey, content: string, now = new Da
     return content
         .split('{到期时间}').join(sampleMoment(days, now))
         .split('{恢复计时时间}').join(sampleMoment(days, now))
-        .split('{剩余天数}').join(String(days));
+        .split('{剩余天数}').join(String(days))
+        .split('{处置}').join('不能免费更换新设备')
+        .split('{申诉号}').join('A7K2M9QX');
 }

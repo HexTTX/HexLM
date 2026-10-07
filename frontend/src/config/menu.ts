@@ -55,7 +55,8 @@ import {
   Share2,
   Megaphone,
   Award,
-  ChartPie
+  ChartPie,
+  MessageSquareWarning
 } from 'lucide-vue-next';
 import type { Component } from 'vue';
 
@@ -67,6 +68,8 @@ export interface MenuChildItem {
   preserveQueryState?: boolean;
   // Shown to wholesalers only, in the agent portal.
   wholesalersOnly?: boolean;
+  // Shown in the agent portal only to agents the owner granted this.
+  grant?: string;
 }
 
 export interface MenuItem {
@@ -95,7 +98,8 @@ export const menuItems: MenuItem[] = [
       { title: '用户档案', path: '/license/users', icon: UserCog, preserveQueryState: true },
       { title: '卡密管理', path: '/license/cards', icon: CreditCard, preserveQueryState: true },
       { title: '企业用户', path: '/license/enterprises', icon: Building2 },
-      { title: '会话监控', path: '/license/monitor', icon: MonitorPlay }
+      { title: '会话监控', path: '/license/monitor', icon: MonitorPlay },
+      { title: '申诉处理', path: '/license/appeals', icon: MessageSquareWarning, preserveQueryState: true }
     ]
   },
   {

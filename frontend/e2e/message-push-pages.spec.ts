@@ -29,6 +29,8 @@ const sceneTexts = {
     { text_id: 't-1', app_id: 'e2e-app', scene: 'expiry_ahead', variant: '', enabled: true, style_id: 0, content: '你的时长将在 {到期时间} 到期，还剩 {剩余天数} 天，记得及时续费。', updated_at: '2026-09-30T08:00:00Z' },
     { text_id: '', app_id: 'e2e-app', scene: 'freeze_ending', variant: '', enabled: false, style_id: 0, content: '', updated_at: '0001-01-01T00:00:00Z' },
     { text_id: '', app_id: 'e2e-app', scene: 'enforce_notice', variant: '', enabled: true, style_id: 0, content: '', updated_at: '0001-01-01T00:00:00Z' },
+    { text_id: 't-2', app_id: 'e2e-app', scene: 'appeal_result', variant: 'approved', enabled: true, style_id: 0, content: '你的申诉 {申诉号} 已通过，相关限制已解除。', updated_at: '2026-09-30T08:00:00Z' },
+    { text_id: '', app_id: 'e2e-app', scene: 'appeal_result', variant: 'rejected', enabled: true, style_id: 0, content: '', updated_at: '0001-01-01T00:00:00Z' },
   ],
 }
 
@@ -136,8 +138,18 @@ test('puts the scene text cards side by side with their controls aligned', async
   expect(noticeBox.y).toBeGreaterThan(left.y + left.height)
   const [badge, noticeContent] = await Promise.all([box(page.getByTestId('scene-text-enforce_notice-mandatory')), box(page.getByTestId('scene-text-enforce_notice-content'))])
   expect(badge.x + badge.width).toBeCloseTo(noticeContent.x + noticeContent.width, 0)
-  await expect(page.getByTestId('scene-text-enforce_notice-content')).toHaveAttribute('placeholder', '检测到异常请求，账号暂时不能免费更换新设备，到期后自动恢复。')
-  await expect(page.getByTestId('scene-text-enforce_notice-preview')).toHaveText('发出去是这样：检测到异常请求，账号暂时不能免费更换新设备，到期后自动恢复。')
+  await expect(page.getByTestId('scene-text-enforce_notice-content')).toHaveAttribute('placeholder', '检测到异常使用，账号暂时{处置}，到期后自动恢复。')
+  await expect(page.getByTestId('scene-text-enforce_notice-preview')).toHaveText('发出去是这样：检测到异常使用，账号暂时不能免费更换新设备，到期后自动恢复。')
+
+  // The appeal result keeps a text per verdict: approved beside the notice, rejected opening the third row.
+  const [approved, rejected] = await Promise.all([box(page.getByTestId('scene-text-appeal_result-approved')), box(page.getByTestId('scene-text-appeal_result-rejected'))])
+  expect(Math.abs(approved.y - noticeBox.y)).toBeLessThanOrEqual(0.5)
+  expect(Math.abs(approved.height - noticeBox.height)).toBeLessThanOrEqual(0.5)
+  expect(Math.abs(approved.x - right.x)).toBeLessThanOrEqual(0.5)
+  expect(Math.abs(rejected.x - left.x)).toBeLessThanOrEqual(0.5)
+  expect(rejected.y).toBeGreaterThan(approved.y + approved.height)
+  await expect(page.getByTestId('scene-text-appeal_result-approved-preview')).toHaveText('发出去是这样：你的申诉 A7K2M9QX 已通过，相关限制已解除。')
+  await expect(page.getByTestId('scene-text-appeal_result-rejected-preview')).toHaveText('发出去是这样：你的申诉未通过，原处置保持不变。')
   await expectNoHorizontalOverflow(page)
 })
 
@@ -166,6 +178,7 @@ test('keeps the message pages on one line at phone width', async ({ page }) => {
   await page.getByTestId('push-tab-scenes').click()
   await expect(page.getByTestId('scene-text-expiry_ahead')).toBeVisible()
   await expect(page.getByTestId('scene-text-enforce_notice-mandatory')).toBeVisible()
+  await expect(page.getByTestId('scene-text-appeal_result-rejected-mandatory')).toBeVisible()
   await expectNoWrap(page, 'scene texts')
   await expectNoHorizontalOverflow(page)
 })

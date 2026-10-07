@@ -73,7 +73,8 @@ const needsAppFilter = computed(() => {
 // The wholesale price list is for wholesalers; every agent keeps his wholesale orders.
 const visibleMenuItems = computed<MenuItem[]>(() => agentMenuItems.map(item => ({
   ...item,
-  children: item.children?.filter(child => !child.wholesalersOnly || userStore.user?.agent_kind === 'Wholesaler'),
+  children: item.children?.filter(child => (!child.wholesalersOnly || userStore.user?.agent_kind === 'Wholesaler')
+        && (!child.grant || (userStore.user?.granted_cfg ?? []).includes(child.grant))),
 })));
 
 // A paused page reads no application and puts nothing in the control row, so the row goes away.

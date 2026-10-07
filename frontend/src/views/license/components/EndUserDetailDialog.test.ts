@@ -148,7 +148,8 @@ const responses: Record<string, unknown> = {
     ]
   },
   '/license/users/eu-1/enforcements': {
-    items: [{ record_id: 'er-1', action: 'hold', triggered_by_tag: 'manual_hold', occurred_at: '2026-09-11T00:00:00Z', expires_at: null, status: 'released', released_at: '2026-09-12T00:00:00Z' }]
+    items: [{ record_id: 'er-1', action: 'hold', triggered_by_tag: 'manual_hold', occurred_at: '2026-09-11T00:00:00Z', expires_at: null, status: 'released', released_at: '2026-09-12T00:00:00Z' }],
+    score: { score: 75, tag: 'quota_abuse', signals: [{ signal_id: 'sig-1', type: 'concurrent_device', occurred_at: '2026-09-26T00:00:00Z', deducted: 10 }, { signal_id: 'sig-2', type: 'payment_risk', occurred_at: '2026-09-25T00:00:00Z', deducted: 15 }] }
   },
   '/license/users/eu-1/devices': {
     items: [
@@ -334,6 +335,10 @@ describe('EndUserDetailDialog', () => {
     await flushPromises()
     expect(wrapper.get('[data-testid="end-user-enforcement"]').text()).toContain('人工冻结')
     expect(wrapper.get('[data-testid="end-user-enforcement"]').text()).toContain('已解除')
+    // The trust score sits above the records, with the signals that took it down on hover.
+    expect(wrapper.get('[data-testid="end-user-trust-score"]').text().replace(/\s+/g, ' ')).toBe('信誉分 75 · 配额滥用')
+    const scoreTip = wrapper.findAllComponents({ name: 'HoverTooltip' }).find(tip => String(tip.props('content')).startsWith('并发设备'))!
+    expect(String(scoreTip.props('content')).split('\n')).toEqual([expect.stringMatching(/^并发设备 · .+ · -10$/), expect.stringMatching(/^付款风险 · .+ · -15$/)])
 
     await wrapper.setProps({ tab: 'redemptions' })
     await flushPromises()

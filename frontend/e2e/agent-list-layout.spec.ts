@@ -167,6 +167,12 @@ for (const size of [DESKTOP, PHONE]) {
     for (const grant of grants) near(grant.height, rowHeight)
     near(grants[0]!.left, (await boxOf(dialog.locator('#agent-edit-name'))).left)
     near(grants[1]!.top, grants[0]!.top)
+    // Four grants: one row above phones, two by two on them, every label shown whole.
+    expect(grants).toHaveLength(4)
+    if (phone) near(grants[2]!.left, grants[0]!.left)
+    else near(grants[3]!.top, grants[0]!.top)
+    const clipped = await dialog.locator('[data-testid^="agent-grant-row-"] > span').evaluateAll(spans => spans.filter(span => span.scrollWidth > span.clientWidth).map(span => span.textContent))
+    expect(clipped).toEqual([])
 
     if (phone) {
       await expectNoWrappedText(dialog)

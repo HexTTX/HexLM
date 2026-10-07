@@ -402,6 +402,18 @@ describe('AgentLayout', () => {
     expect(wholesaler.text()).toContain('批发价目')
   })
 
+  it('shows the appeals page only to agents granted appeal intake', async () => {
+    const plain = await mountAgentLayout()
+    expect(plain.text()).not.toContain('申诉处理')
+    expect(plain.get('[data-page-tabs-list]').classes()).toContain('grid-cols-2')
+    plain.unmount()
+
+    useUserStore().setLogin('agent-token', { id: 'agent-1', username: 'agent', role: 'agent', granted_cfg: ['AppealIntake'] })
+    const granted = await mountAgentLayout()
+    expect(granted.text()).toContain('申诉处理')
+    expect(granted.get('[data-page-tabs-list]').classes()).toContain('grid-cols-3')
+  })
+
   it('navigates through agent sidebar parent items and child tabs', async () => {
     const wrapper = await mountAgentLayout()
 

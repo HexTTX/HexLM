@@ -390,7 +390,7 @@ function focusFirst(event: Event) {
                         <span id="agent-edit-grants-label" class="text-xs font-bold opacity-70">委托权限</span>
                         <span class="text-[11px] text-muted-foreground">开了游商可以代做</span>
                     </div>
-                    <div data-testid="agent-edit-grants" role="group" aria-labelledby="agent-edit-grants-label" class="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                    <div data-testid="agent-edit-grants" role="group" aria-labelledby="agent-edit-grants-label" class="grid grid-cols-2 gap-2 sm:grid-cols-4">
                         <label
                             v-for="grant in AGENT_GRANT_OPTIONS"
                             :key="grant.value"

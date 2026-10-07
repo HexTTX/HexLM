@@ -1019,6 +1019,7 @@ const getModuleLabel = (module: string) => {
     agent: '游商管理',
     agent_audit: '提卡审计',
     end_user: '用户档案',
+    appeal: '申诉处理',
     oauth_app: '登录应用',
     mcp: 'MCP 调用',
     card: '卡密管理',
@@ -1193,6 +1194,11 @@ const getActionIcon = (action: string) => {
     fetch_codes: KeyRound,
     issue_trial: Plus,
     report_lost_dog: Settings,
+    // The three steps of an appeal against a risk enforcement
+    appeal_accept: CheckCircle,
+    appeal_resolve: CheckCircle,
+    appeal_reply: Activity,
+    release_enforcement: Unlink,
     // Operations on an organization, by its owner or its enterprise admins
     disable: Ban,
     enable: CheckCircle,
@@ -1292,6 +1298,11 @@ const getActionLabel = (action: string) => {
     fetch_codes: '取卡号',
     issue_trial: '发试用卡',
     report_lost_dog: '挂失硬件狗',
+    // The three steps of an appeal against a risk enforcement
+    appeal_accept: '受理申诉',
+    appeal_resolve: '裁决申诉',
+    appeal_reply: '发送申诉结果',
+    release_enforcement: '解除处置',
     // Operations on an organization, by its owner or its enterprise admins
     disable: '停用',
     enable: '启用',

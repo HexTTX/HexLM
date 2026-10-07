@@ -62,7 +62,8 @@ describe('agent menu config', () => {
 
     expect(agentMenuItems.find(item => item.path === '/agent-portal/users')?.children?.map(item => [item.title, item.path])).toEqual([
       ['用户档案', '/agent-portal/users'],
-      ['卡密管理', '/agent-portal/cards']
+      ['卡密管理', '/agent-portal/cards'],
+      ['申诉处理', '/agent-portal/appeals']
     ])
 
     expect(agentMenuItems.find(item => item.path === '/agent-portal/wholesale')?.children?.map(item => [item.title, item.path, item.wholesalersOnly ?? false])).toEqual([

@@ -30,7 +30,8 @@ import {
   Wallet,
   Server,
   Award,
-  ChartPie
+  ChartPie,
+  MessageSquareWarning
 } from 'lucide-vue-next';
 import type { MenuItem } from '@/config/menu';
 
@@ -51,7 +52,8 @@ export const agentMenuItems: MenuItem[] = [
     path: '/agent-portal/users',
     children: [
       { title: '用户档案', path: '/agent-portal/users', icon: UserCog, preserveQueryState: true },
-      { title: '卡密管理', path: '/agent-portal/cards', icon: CreditCard, preserveQueryState: true }
+      { title: '卡密管理', path: '/agent-portal/cards', icon: CreditCard, preserveQueryState: true },
+      { title: '申诉处理', path: '/agent-portal/appeals', icon: MessageSquareWarning, preserveQueryState: true, grant: 'AppealIntake' }
     ]
   },
   {

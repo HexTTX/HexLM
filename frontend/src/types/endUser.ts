@@ -184,6 +184,14 @@ export interface EndUserEnforcement {
     released_at: string | null;
 }
 
+/** The identity's trust score now, with what each recent signal still takes off. */
+export interface EndUserTrustScore {
+    score: number;
+    // quota_abuse or bot_traffic; empty while nothing is off
+    tag: string;
+    signals: Array<{ signal_id: string; type: string; occurred_at: string; deducted: number }>;
+}
+
 /** A bound device runs a session that is online or lost, or is offline: bound with no session. */
 export type EndUserDeviceStatus = SessionStatus | 'offline';
 
@@ -244,6 +252,8 @@ export const ENFORCEMENT_TAG_LABELS: Record<string, string> = {
     refund_reclaim: '退款回收',
     card_revoke: '吊销卡密',
     protocol_anomaly: '协议异常',
+    quota_abuse: '配额滥用',
+    bot_traffic: '机器流量',
 };
 
 /**
@@ -252,7 +262,7 @@ export const ENFORCEMENT_TAG_LABELS: Record<string, string> = {
  */
 export function enforcementReleasable(record: Pick<EndUserEnforcement, 'action' | 'triggered_by_tag' | 'status'>): boolean {
     return record.status === 'active' && record.action !== 'hold'
-        && ['protocol_anomaly', 'card_revoke', 'refund_reclaim'].includes(record.triggered_by_tag);
+        && ['protocol_anomaly', 'card_revoke', 'refund_reclaim', 'quota_abuse', 'bot_traffic'].includes(record.triggered_by_tag);
 }
 
 export const ENFORCEMENT_STATUS_LABELS: Record<string, string> = {
