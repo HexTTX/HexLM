@@ -22,7 +22,7 @@ const mockedPut = vi.mocked(api.put)
 const expiry = SCENE_DEFINITIONS[0]!
 
 function mountCard(text: SceneText | null = null) {
-  return mount(SceneTextCard, { props: { definition: expiry, appId: 'app-1', text } })
+  return mount(SceneTextCard, { props: { definition: expiry, appId: 'app-1', texts: text ? { '': text } : {} } })
 }
 
 describe('SceneTextCard', () => {
@@ -87,7 +87,7 @@ describe('SceneTextCard', () => {
     const notice = SCENE_DEFINITIONS.find(item => item.scene === 'enforce_notice')!
     mockedPut.mockResolvedValue({ data: { scene: 'enforce_notice', enabled: true, content: '' } })
     const wrapper = mount(SceneTextCard, {
-      props: { definition: notice, appId: 'app-1', text: { text_id: 't-2', app_id: 'app-1', scene: 'enforce_notice', variant: '', enabled: true, style_id: 0, content: '{到期时间} 前不能免费换机', updated_at: '' } },
+      props: { definition: notice, appId: 'app-1', texts: { '': { text_id: 't-2', app_id: 'app-1', scene: 'enforce_notice', variant: '', enabled: true, style_id: 0, content: '{到期时间} 前不能免费换机', updated_at: '' } } },
     })
 
     // It must be said, so there is no switch to turn it off, only the badge.
@@ -108,23 +108,35 @@ describe('SceneTextCard', () => {
     expect(toast.success).toHaveBeenCalledWith('已恢复处置通知的默认文案')
   })
 
-  it('saves each appeal verdict text under its own variant', async () => {
-    const rejected = SCENE_DEFINITIONS.find(item => item.scene === 'appeal_result' && item.variant === 'rejected')!
+  it('keeps the appeal result in one card with a box per verdict and saves the box that changed', async () => {
+    const result = SCENE_DEFINITIONS.find(item => item.scene === 'appeal_result')!
     mockedPut.mockResolvedValue({ data: { scene: 'appeal_result', variant: 'rejected', enabled: true, content: '申诉 {申诉号} 未通过' } })
-    const wrapper = mount(SceneTextCard, { props: { definition: rejected, appId: 'app-1', text: null } })
+    const approved: SceneText = { text_id: 't-3', app_id: 'app-1', scene: 'appeal_result', variant: 'approved', enabled: true, style_id: 0, content: '{申诉号} 通过了', updated_at: '' }
+    const wrapper = mount(SceneTextCard, { props: { definition: result, appId: 'app-1', texts: { approved } } })
 
-    expect(wrapper.get('[data-testid="scene-text-appeal_result-rejected-mandatory"]').text()).toBe('必发')
-    expect(wrapper.findAll('[data-testid="scene-text-appeal_result-rejected-slot"]').map(slot => slot.text())).toEqual(['{申诉号}'])
-    expect(wrapper.get('[data-testid="scene-text-appeal_result-rejected-preview"]').text()).toBe(`发出去是这样：${rejected.defaultText}`)
-    await wrapper.get('[data-testid="scene-text-appeal_result-rejected-content"]').setValue('申诉 {申诉号} 未通过')
-    expect(wrapper.get('[data-testid="scene-text-appeal_result-rejected-preview"]').text()).toBe('发出去是这样：申诉 A7K2M9QX 未通过')
-    await wrapper.get('[data-testid="scene-text-appeal_result-rejected-save"]').trigger('click')
+    expect(wrapper.get('[data-testid="scene-text-appeal_result-mandatory"]').text()).toBe('必发')
+    expect(wrapper.findAll('label').map(label => label.text())).toEqual(['通过', '驳回'])
+    expect((wrapper.get('[data-testid="scene-text-appeal_result-approved-content"]').element as HTMLTextAreaElement).value).toBe('{申诉号} 通过了')
+    expect(wrapper.get('[data-testid="scene-text-appeal_result-approved-preview"]').text()).toBe('发出去是这样：A7K2M9QX 通过了')
+    // Left blank, a verdict says its neutral sentence.
+    expect(wrapper.get('[data-testid="scene-text-appeal_result-rejected-preview"]').text()).toBe('发出去是这样：你的申诉未通过，原处置保持不变。')
+
+    // A placeholder goes into the box last focused.
+    const rejected = wrapper.get('[data-testid="scene-text-appeal_result-rejected-content"]')
+    await rejected.setValue('申诉  未通过')
+    await rejected.trigger('focus');
+    (rejected.element as HTMLTextAreaElement).setSelectionRange(3, 3)
+    await wrapper.get('[data-testid="scene-text-appeal_result-slot"]').trigger('click')
     await flushPromises()
+    expect((rejected.element as HTMLTextAreaElement).value).toBe('申诉 {申诉号} 未通过')
 
+    await wrapper.get('[data-testid="scene-text-appeal_result-save"]').trigger('click')
+    await flushPromises()
+    expect(mockedPut).toHaveBeenCalledTimes(1)
     expect(mockedPut).toHaveBeenCalledWith('/cloud/scene-texts/appeal_result', { app_id: 'app-1', variant: 'rejected', enabled: true, content: '申诉 {申诉号} 未通过' })
-    expect(toast.success).toHaveBeenCalledWith('已保存申诉驳回通知')
+    expect(toast.success).toHaveBeenCalledWith('已保存申诉结果')
+    expect(wrapper.emitted('saved')).toHaveLength(1)
   })
-
   it('says why a save was refused', async () => {
     mockedPut.mockRejectedValue({ status: 400, message: '不认识的占位符 {姓名}' })
     const wrapper = mountCard()

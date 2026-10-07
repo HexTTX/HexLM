@@ -87,10 +87,18 @@ export interface SceneText {
     updated_at: string;
 }
 
+/** One of the texts of a scene that keeps a text per case, such as the appeal result per verdict. */
+export interface SceneVariant {
+    value: string;
+    label: string;
+    example: string;
+    defaultText: string;
+}
+
 export interface SceneDefinition {
     scene: SceneKey;
-    /** Which of a scene's texts this is: the appeal result keeps one per verdict. */
-    variant?: string;
+    /** Set on a scene with a text per case; it must be said, and each case falls back to its own sentence. */
+    variants?: readonly SceneVariant[];
     title: string;
     rule: string;
     /** The rule in words short enough for one line on a phone. */
@@ -132,23 +140,15 @@ export const SCENE_DEFINITIONS: readonly SceneDefinition[] = [
     },
     {
         scene: 'appeal_result',
-        variant: 'approved',
-        title: '申诉通过通知',
-        rule: '会长裁决通过、点了发送结果时发给本人',
-        ruleShort: '申诉通过、发送结果时发给本人',
+        title: '申诉结果',
+        rule: '裁决后点了发送结果时发给本人，通过与驳回各一句',
+        ruleShort: '发送申诉结果时发给本人',
         placeholders: ['{申诉号}'],
-        example: '你的申诉 {申诉号} 已通过，相关限制已解除。',
-        defaultText: '你的申诉已通过，相关限制已解除。',
-    },
-    {
-        scene: 'appeal_result',
-        variant: 'rejected',
-        title: '申诉驳回通知',
-        rule: '会长裁决驳回、点了发送结果时发给本人',
-        ruleShort: '申诉驳回、发送结果时发给本人',
-        placeholders: ['{申诉号}'],
-        example: '你的申诉 {申诉号} 未通过，原处置保持不变。',
-        defaultText: '你的申诉未通过，原处置保持不变。',
+        example: '',
+        variants: [
+            { value: 'approved', label: '通过', example: '你的申诉 {申诉号} 已通过，相关限制已解除。', defaultText: '你的申诉已通过，相关限制已解除。' },
+            { value: 'rejected', label: '驳回', example: '你的申诉 {申诉号} 未通过，原处置保持不变。', defaultText: '你的申诉未通过，原处置保持不变。' },
+        ],
     },
 ];
 
