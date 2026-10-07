@@ -10,9 +10,11 @@
 
 #include <atomic>
 #include <cstdint>
+#include <deque>
 #include <filesystem>
 #include <functional>
 #include <memory>
+#include <map>
 #include <mutex>
 #include <optional>
 #include <set>
@@ -21,6 +23,7 @@
 
 #include "pb/term_pb.h"
 #include "session/cancel.h"
+#include "session/codesign.h"
 #include "session/error.h"
 #include "session/frames.h"
 #include "session/shared_area.h"
@@ -78,6 +81,16 @@ struct Config {
   std::string version_key;  ///< hlmv1: followed by base64.
   /// This build's version as people read it; the default device name is the system and this.
   std::string app_version;
+  /// This build's platform as the server names it (all, windows, macos, linux, android or ios)
+  /// and its version code; an upgrade must name the same platform and a larger code.
+  std::string platform;
+  int64_t version_code = 0;
+  /// The line's code signing public key, standard base64 of 32 bytes, which every upgrade
+  /// manifest must be signed with. Empty turns upgrade checks off.
+  std::string code_sign_key;
+  /// The ProviderID of each enterprise single sign-on the line offers, mapped to the
+  /// authorization endpoint of its identity provider as the organization configured it.
+  std::map<std::string, std::string> sso;
 
   std::string device_id;         ///< Overrides the identifier derived from the machine.
   std::shared_ptr<Store> store;  ///< Null keeps the chain in a DPAPI-sealed file.
@@ -99,6 +112,69 @@ struct Config {
   int64_t start_jitter_ms = 0;
 };
 
+/// What any sign-in may add to its identity.
+struct SignInOptions {
+  /// Consent to take the oldest device's slot when the device quota is full; ask first, after a
+  /// sign-in failed with 30.
+  bool rebind_confirm = false;
+  std::string rebind_code;   ///< A rebind card, which also confirms the switch.
+  std::string device_label;  ///< Empty names the device by system and app_version.
+  /// Whose invitation a new identity came through; read only when the sign-in creates one.
+  std::string invite_code;
+};
+
+/// The answer to the picture check: its ID and what the user read in the picture.
+struct HumanAnswer {
+  std::string id;
+  std::string text;
+};
+
+/// A code is on its way.
+struct CodeSent {
+  int64_t retry_after_ms = 0;  ///< The earliest time another code may be asked for, Unix ms.
+  std::string agreement_url;
+};
+
+/// What the host shows while a third-party sign-in waits for the user.
+struct OAuthPrompt {
+  std::string provider_id;
+  std::string url;  ///< The provider's authorization page.
+  /// Enterprise single sign-on opens in the system browser; the personal providers show their
+  /// QR code in an embedded page.
+  bool browser = false;
+  std::string agreement_url;
+};
+
+/// The host's part in a third-party sign-in. Both run on the calling thread.
+struct OAuthHandlers {
+  std::function<void(const OAuthPrompt&)> show;  ///< Displays the page once a ticket exists.
+  /// Asks whether to take the oldest device's slot when the quota turns out full after
+  /// authorizing; null declines.
+  std::function<bool()> confirm_rebind;
+};
+
+/// One thing the host reports.
+struct Event {
+  std::string type;
+  std::string feat_code;
+  int64_t at_ms = 0;  ///< When it happened, Unix ms; 0 means now.
+  std::map<std::string, std::string> extra;
+};
+
+/// An upgrade whose signed manifest passed every check.
+struct VerifiedRelease {
+  codesign::Manifest manifest;
+  /// Only trustworthy when the offer came with a session or a bootstrap; the offer of a revoked
+  /// version carries none.
+  std::string title;
+  std::string notes;
+};
+
+/// Personal third-party providers.
+inline constexpr const char* kProviderWechat = "wechat";
+inline constexpr const char* kProviderQq = "qq";
+inline constexpr const char* kProviderDouyin = "douyin";
+
 /// One instance of the host's software talking to the server. Thread-safe. Instances of one
 /// line on a Windows logon share a single session through the instance lock.
 class Client {
@@ -111,6 +187,8 @@ class Client {
   Client& operator=(const Client&) = delete;
 
   const std::string& device_id() const { return device_id_; }
+  /// The hardware key this client signs with, or null.
+  const std::shared_ptr<Dog>& dog() const { return cfg_.dog; }
 
   /// Joins the session another instance holds, or rebuilds one from the stored chain.
   /// kSignInRequired means the host has to sign in.
@@ -136,6 +214,65 @@ class Client {
   /// The three offline grace rules applied to the stored chain. Only hardware key identities
   /// are granted a window.
   Error Offline(Grace& out, int64_t timeout_ms);
+
+  /// Signs in with a user name, an email address or a phone number, and a password.
+  Error SignInAccount(const std::string& user_name, const std::string& password,
+                      const SignInOptions& opts, int64_t timeout_ms);
+  /// Signs in with a card; a valid card the server has never seen opens a new identity.
+  Error SignInCard(const std::string& card, const SignInOptions& opts, int64_t timeout_ms);
+  /// Signs in with the hardware key behind Config::dog.
+  Error SignInDog(const SignInOptions& opts, int64_t timeout_ms);
+  /// Asks for a code to open an account under user_name. The first call usually ends in
+  /// kHumanCheck; answer the check and call again.
+  Error RequestSignUpCode(const std::string& user_name, const HumanAnswer& answer, CodeSent& out,
+                          int64_t timeout_ms);
+  /// Asks for a code to set a new password on the account under user_name.
+  Error RequestRecoverCode(const std::string& user_name, const HumanAnswer& answer,
+                           CodeSent& out, int64_t timeout_ms);
+  /// Opens the account with the code that was sent and signs it in.
+  Error SignUp(const std::string& user_name, const std::string& code,
+               const std::string& password, const SignInOptions& opts, int64_t timeout_ms);
+  /// Sets a new password with the code that was sent and signs in; the identity's other
+  /// sessions end.
+  Error Recover(const std::string& user_name, const std::string& code,
+                const std::string& password, const SignInOptions& opts, int64_t timeout_ms);
+  /// Signs in through wechat, qq, douyin, or an enterprise single sign-on listed in Config::sso:
+  /// shows the page through the handlers, then polls at the server's pace until the user
+  /// authorized, the ticket expired (28), the provider refused (33), the identity provider was
+  /// unreachable (31), or the timeout passed.
+  Error SignInOAuth(const std::string& provider_id, const OAuthHandlers& handlers,
+                    const SignInOptions& opts, int64_t timeout_ms);
+  /// Adds a third-party key to the signed-in identity, polling like SignInOAuth.
+  Error BindOAuth(const std::string& provider_id, const OAuthHandlers& handlers,
+                  int64_t timeout_ms);
+  /// Sends one action. A write action carries op_id across all its retries; an empty op_id
+  /// draws a fresh one, and a host that keeps its own across restarts gets the first outcome
+  /// again instead of a second run.
+  Error Act(pb::DailyPlain plain, bool write, const std::string& op_id, pb::DailyResult& out,
+            int64_t timeout_ms);
+  /// Takes the messages the server holds now, handing each to on_message.
+  void CheckMessages(int64_t timeout_ms);
+  /// Queues an event; the queue goes out in batches of 100 on each heartbeat and at Close, and
+  /// keeps the 1000 newest in memory. kEventInvalid for an event the server would refuse: an
+  /// empty type, a type or feature code over 64 characters, more than 20 extra fields, or an
+  /// extra field over 256.
+  Error Track(Event event);
+  /// Sends every queued event now; a batch that fails goes back to the front of the queue.
+  Error Flush(int64_t timeout_ms);
+  /// Hosts data under key, replacing what the key held.
+  Error Upload(const std::string& key, std::string_view data, int64_t timeout_ms);
+  /// Hands the hosted file under key to sink; written counts the bytes.
+  Error Download(const std::string& key, const BodySink& sink, int64_t& written,
+                 int64_t timeout_ms);
+  /// Checks an offer before the host shows it: the manifest signature against the build's code
+  /// signing key, then this line, this platform, a newer version code, and one this build may
+  /// install over. kReleaseRejected names the failed check; kInvalidArgument when no code
+  /// signing key is configured.
+  Error VerifyRelease(const pb::ReleaseOffer& offer, VerifiedRelease& out) const;
+  /// Fetches the package to path, writing beside it while hashing and renaming into place only
+  /// when size and digest match; a mismatch leaves nothing.
+  Error DownloadRelease(const VerifiedRelease& release, const std::filesystem::path& path,
+                        int64_t timeout_ms);
 
  private:
   Client() = default;
@@ -174,6 +311,19 @@ class Client {
   void StartBeating();
   void BeatLoop();
   void Beat(const Ctx& parent);
+  Error RequestCode(pb::AcctIntent intent, const std::string& user_name,
+                    const HumanAnswer& answer, CodeSent& out, int64_t timeout_ms);
+  Error PollOAuth(const Ctx& ctx, const std::string& provider_id, const OAuthHandlers& handlers,
+                  const std::function<Error()>& attempt,
+                  const std::function<void(const std::string&)>& use_ticket,
+                  const std::function<bool()>& rebind);
+  Error OAuthPromptFor(const std::string& provider_id, const pb::RejectPayload& reject,
+                       OAuthPrompt& out) const;
+  Error FlushCtx(const Ctx& ctx);
+  Error Presign(const Ctx& ctx, const std::string& key, bool upload, uint64_t size,
+                std::string& url);
+  Error Transfer(const Ctx& ctx, std::string_view method, const std::string& url,
+                 std::string_view body, const BodySink& sink, HttpResponse& out);
 
   Config cfg_;
   frames::Version version_;
@@ -202,6 +352,7 @@ class Client {
   bool beating_ = false;
   bool anchor_due_ = false;  // A verified server time awaits being written to the chain.
   std::chrono::steady_clock::time_point saved_at_{};
+  std::deque<pb::TelemetryEvent> events_;  // Telemetry waiting for the next batch.
 };
 
 }

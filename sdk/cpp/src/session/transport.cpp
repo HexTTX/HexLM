@@ -3,6 +3,8 @@
 #include <windows.h>
 #include <winhttp.h>
 
+#pragma comment(lib, "winhttp.lib")
+
 #include <algorithm>
 #include <mutex>
 #include <vector>
@@ -48,7 +50,8 @@ class WinHttpTransport final : public Transport {
       : session_(session), connect_timeout_ms_(connect_timeout_ms) {}
 
   Error Send(std::string_view method, std::string_view url, std::string_view content_type,
-             std::string_view body, const Ctx& ctx, HttpResponse& out) override;
+             std::string_view body, const Ctx& ctx, HttpResponse& out,
+             const BodySink& sink) override;
 
  private:
   InternetHandle session_;
@@ -57,7 +60,7 @@ class WinHttpTransport final : public Transport {
 
 Error WinHttpTransport::Send(std::string_view method, std::string_view url,
                              std::string_view content_type, std::string_view body,
-                             const Ctx& ctx, HttpResponse& out) {
+                             const Ctx& ctx, HttpResponse& out, const BodySink& sink) {
   if (ctx.Done()) return Error::Of(ErrorCode::kCancelled);
   const std::wstring wide_url = util::Widen(url);
   URL_COMPONENTS parts{};
@@ -143,7 +146,26 @@ Error WinHttpTransport::Send(std::string_view method, std::string_view url,
                            WINHTTP_NO_HEADER_INDEX)) {
     result = Error::Of(ErrorCode::kNetwork, LastErrorText("WinHttpQueryHeaders"));
   }
+  std::wstring retry_after;
+  if (result.ok()) {
+    DWORD bytes = 0;
+    WinHttpQueryHeaders(raw, WINHTTP_QUERY_RETRY_AFTER, WINHTTP_HEADER_NAME_BY_INDEX, nullptr,
+                        &bytes, WINHTTP_NO_HEADER_INDEX);
+    if (bytes > 0) {
+      retry_after.resize(bytes / sizeof(wchar_t));
+      if (WinHttpQueryHeaders(raw, WINHTTP_QUERY_RETRY_AFTER, WINHTTP_HEADER_NAME_BY_INDEX,
+                              retry_after.data(), &bytes, WINHTTP_NO_HEADER_INDEX)) {
+        retry_after.resize(bytes / sizeof(wchar_t));
+      } else {
+        retry_after.clear();
+      }
+    }
+  }
+  // A sink takes a 200 body as it arrives and without a bound; it is how packages and hosted
+  // files reach disk. Everything else is a frame or an error body and stays small.
+  const bool streaming = sink && status == 200;
   std::string response;
+  std::string piece;
   while (result.ok()) {
     DWORD available = 0;
     if (!WinHttpQueryDataAvailable(raw, &available)) {
@@ -151,18 +173,23 @@ Error WinHttpTransport::Send(std::string_view method, std::string_view url,
       break;
     }
     if (available == 0) break;
-    if (response.size() + available > kMaxResponseBytes) {
+    if (!streaming && response.size() + available > kMaxResponseBytes) {
       result = Error::Of(ErrorCode::kNetwork, "response larger than the SDK accepts");
       break;
     }
-    const size_t at = response.size();
-    response.resize(at + available);
+    std::string& into = streaming ? piece : response;
+    const size_t at = streaming ? 0 : response.size();
+    into.resize(at + available);
     DWORD read = 0;
-    if (!WinHttpReadData(raw, response.data() + at, available, &read)) {
+    if (!WinHttpReadData(raw, into.data() + at, available, &read)) {
       result = Error::Of(ErrorCode::kNetwork, LastErrorText("WinHttpReadData"));
       break;
     }
-    response.resize(at + read);
+    into.resize(at + read);
+    if (streaming && !sink(piece)) {
+      result = Error::Of(ErrorCode::kNetwork, "the body was refused while it arrived");
+      break;
+    }
   }
   close_request();
   {
@@ -175,6 +202,7 @@ Error WinHttpTransport::Send(std::string_view method, std::string_view url,
   }
   out.status = static_cast<int>(status);
   out.body = std::move(response);
+  out.retry_after = util::Narrow(retry_after);
   return Error{};
 }
 

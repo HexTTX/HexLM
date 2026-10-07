@@ -4,68 +4,22 @@ import (
 	"context"
 	"errors"
 	"net/url"
-	"sync"
 	"testing"
 	"time"
 
 	"github.com/HexTTX/HexLM/sdk/go/hexlm"
 	"hexlm/config"
 	"hexlm/database/models"
-	"hexlm/internal/kit"
 	"hexlm/internal/oauthlogin"
-	"hexlm/internal/services"
-	"hexlm/internal/termauth"
 
 	"github.com/stretchr/testify/require"
-	"gorm.io/gorm"
 )
 
-// fakeHuman asks one question whose right answer is "right".
-type fakeHuman struct{}
-
-func (fakeHuman) Ask(context.Context) (string, []byte, error) { return "q1", []byte("png"), nil }
-
-func (fakeHuman) Check(_ context.Context, proof string) (bool, error) {
-	return proof == "q1:right", nil
-}
-
-// inbox keeps the codes that would have gone out.
-type inbox struct {
-	mu   sync.Mutex
-	jobs []termauth.CodeJob
-}
-
-func (b *inbox) Deliver(job termauth.CodeJob) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	b.jobs = append(b.jobs, job)
-}
-
-func (b *inbox) last() string {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	if len(b.jobs) == 0 {
-		return ""
-	}
-	return b.jobs[len(b.jobs)-1].Code
-}
-
-func addSender(t *testing.T, db *gorm.DB, channel, provider string) {
-	t.Helper()
-	secret, err := kit.EncryptKey("secret")
-	require.NoError(t, err)
-	require.NoError(t, db.Create(&models.SenderConfig{
-		ID: channel + "-sender", UserID: "owner", Channel: channel, Provider: provider, Name: channel, Secret: secret, Enabled: true,
-	}).Error)
-}
-
 func TestSignUpAndActionsWithTheRealServer(t *testing.T) {
-	box := &inbox{}
-	s := newServer(t, Options{HumanCheck: fakeHuman{}, CodeDelivery: box, App: func(a *models.App) { a.OAuthSignup = models.OAuthSignupFull }})
-	require.NoError(t, s.DB.Create(&models.SignupPolicy{
-		AppID: LineID, SignupMode: models.SignupModeAccount, AccountKinds: "email", AgreementURL: "https://example.com/terms",
-	}).Error)
-	addSender(t, s.DB, models.SenderChannelEmail, models.SenderProviderSMTP)
+	box := &Inbox{}
+	s := newServer(t, Options{HumanCheck: FakeHuman{}, CodeDelivery: box, App: func(a *models.App) { a.OAuthSignup = models.OAuthSignupFull }})
+	require.NoError(t, s.SetSignupMode(models.SignupModeAccount))
+	require.NoError(t, s.AddSender(models.SenderChannelEmail, models.SenderProviderSMTP))
 
 	client, err := hexlm.New(s.config(t.TempDir()))
 	require.NoError(t, err)
@@ -81,8 +35,8 @@ func TestSignUpAndActionsWithTheRealServer(t *testing.T) {
 	sent, err := client.RequestSignUpCode(ctx, "bob@example.com", hexlm.HumanAnswer{ID: check.ID, Text: "right"})
 	require.NoError(t, err)
 	require.True(t, sent.RetryAfter.After(time.Now()))
-	require.Eventually(t, func() bool { return box.last() != "" }, 5*time.Second, 20*time.Millisecond)
-	require.NoError(t, client.SignUp(ctx, "bob@example.com", box.last(), "Fresh-Horse-42", hexlm.SignInOptions{}))
+	require.Eventually(t, func() bool { return box.Last() != "" }, 5*time.Second, 20*time.Millisecond)
+	require.NoError(t, client.SignUp(ctx, "bob@example.com", box.Last(), "Fresh-Horse-42", hexlm.SignInOptions{}))
 
 	require.NoError(t, client.ChangePassword(ctx, "Fresh-Horse-42", "Newer-Horse-43"))
 	optedOut, err := client.SetPromoOptOut(ctx, true)
@@ -96,8 +50,8 @@ func TestSignUpAndActionsWithTheRealServer(t *testing.T) {
 		require.NoError(t, client.Track(hexlm.Event{Type: kind, Extra: map[string]string{"from": "test"}}))
 	}
 	require.NoError(t, client.Flush(ctx))
-	var events int64
-	require.NoError(t, s.DB.Model(&models.TelemetryEvent{}).Where("app_id = ?", LineID).Count(&events).Error)
+	events, err := s.Telemetry()
+	require.NoError(t, err)
 	require.EqualValues(t, 3, events)
 
 	// The new password signs in on the next start; the old one does not.
@@ -108,25 +62,13 @@ func TestSignUpAndActionsWithTheRealServer(t *testing.T) {
 	require.NoError(t, client.SignInAccount(ctx, "bob@example.com", "Newer-Horse-43", hexlm.SignInOptions{}))
 }
 
-// fakeExchanger answers one code with one provider subject.
-type fakeExchanger map[string]string
-
-func (f fakeExchanger) Exchange(_ context.Context, _ services.OAuthAppSecret, code, _ string) (string, error) {
-	if subject, ok := f[code]; ok {
-		return subject, nil
-	}
-	return "", oauthlogin.ErrExchangeRefused
-}
-
 func TestScanSignInWithTheRealServer(t *testing.T) {
 	previous := config.ConfigData.App.PublicBaseURL
 	config.ConfigData.App.PublicBaseURL = "https://hexlm.example"
 	t.Cleanup(func() { config.ConfigData.App.PublicBaseURL = previous })
 	s := newServer(t, Options{App: func(a *models.App) { a.OAuthSignup = models.OAuthSignupFull }})
-	require.NoError(t, s.DB.Create(&models.SignupPolicy{AppID: LineID, SignupMode: models.SignupModeScan, ScanIssuers: "wechat"}).Error)
-	secret := "secret-wechat"
-	_, err := services.NewOAuthAppService(s.DB).SaveOAuthApp("owner", models.OAuthIssuerWechat, "app-wechat", &secret, true)
-	require.NoError(t, err)
+	require.NoError(t, s.SetSignupMode(models.SignupModeScan))
+	require.NoError(t, s.AddWechatApp())
 
 	client, err := hexlm.New(s.config(t.TempDir()))
 	require.NoError(t, err)
@@ -145,8 +87,7 @@ func TestScanSignInWithTheRealServer(t *testing.T) {
 			return
 		}
 		go func() {
-			cb := &oauthlogin.Callback{DB: s.DB, Tickets: s.Tickets, Exchange: fakeExchanger{"code-1": "openid-1"}}
-			callback <- cb.Handle(context.Background(), models.OAuthIssuerWechat, url.Values{"state": {parsed.Query().Get("state")}, "code": {"code-1"}}, time.Now())
+			callback <- s.CompleteOAuth(context.Background(), models.OAuthIssuerWechat, parsed.Query().Get("state"), "code-1", FakeExchanger{"code-1": "openid-1"})
 		}()
 	}
 	require.NoError(t, client.SignInOAuth(ctx, hexlm.ProviderWechat, hexlm.OAuthHandlers{Show: show}, hexlm.SignInOptions{}))

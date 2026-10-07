@@ -3,6 +3,9 @@
 #include <windows.h>
 #include <bcrypt.h>
 
+// The static library carries its system libraries, so a host links nothing extra.
+#pragma comment(lib, "bcrypt.lib")
+
 #include <algorithm>
 #include <cstdint>
 #include <vector>
@@ -126,6 +129,35 @@ bool GcmKey(std::string_view key, KeyHandle& handle) {
 bool RandomBytes(void* out, size_t n) {
   return Ok(BCryptGenRandom(nullptr, static_cast<PUCHAR>(out), static_cast<ULONG>(n),
                             BCRYPT_USE_SYSTEM_PREFERRED_RNG));
+}
+
+Sha256Stream::Sha256Stream() {
+  BCRYPT_HASH_HANDLE hash = nullptr;
+  ok_ = Ok(BCryptCreateHash(BCRYPT_SHA256_ALG_HANDLE, &hash, nullptr, 0, nullptr, 0, 0));
+  hash_ = hash;
+}
+
+Sha256Stream::~Sha256Stream() {
+  if (hash_) BCryptDestroyHash(static_cast<BCRYPT_HASH_HANDLE>(hash_));
+}
+
+bool Sha256Stream::Update(std::string_view data) {
+  if (ok_ && !data.empty()) {
+    ok_ = Ok(BCryptHashData(static_cast<BCRYPT_HASH_HANDLE>(hash_), In(data), Len(data), 0));
+  }
+  return ok_;
+}
+
+bool Sha256Stream::Finish(std::string& digest) {
+  if (!ok_) return false;
+  std::string out(kSha256Size, '\0');
+  ok_ = Ok(BCryptFinishHash(static_cast<BCRYPT_HASH_HANDLE>(hash_),
+                            reinterpret_cast<PUCHAR>(out.data()), Len(out), 0));
+  // A finished CNG hash takes no more data.
+  const bool finished = ok_;
+  ok_ = false;
+  if (finished) digest = std::move(out);
+  return finished;
 }
 
 bool Sha256(std::string_view data, std::string& digest) {

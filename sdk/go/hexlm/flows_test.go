@@ -235,13 +235,13 @@ func TestReleasesAreCheckedBeforeTheyAreOffered(t *testing.T) {
 	}))
 	t.Cleanup(downloads.Close)
 	cfg := newTestConfig(t, s)
-	cfg.CodeSignKey, cfg.Platform, cfg.VersionCode = base64.StdEncoding.EncodeToString(public), "windows-x64", 10
+	cfg.CodeSignKey, cfg.Platform, cfg.VersionCode = base64.StdEncoding.EncodeToString(public), "windows", 10
 	c := mustClient(t, cfg)
 
 	offer := func(change func(*codesign.Manifest)) *termv1.ReleaseOffer {
 		t.Helper()
 		m := &codesign.Manifest{Format: codesign.Format, SoftwareID: cfg.SoftwareID, VersionID: "vr-0000-0002", VersionNumber: "1.1.0",
-			VersionCode: 11, Platform: "windows-x64", DownloadURL: downloads.URL + "/good.exe", SizeBytes: int64(len(pkg)), SHA256: hex.EncodeToString(sum[:]), MinVersionCode: 5}
+			VersionCode: 11, Platform: "windows", DownloadURL: downloads.URL + "/good.exe", SizeBytes: int64(len(pkg)), SHA256: hex.EncodeToString(sum[:]), MinVersionCode: 5}
 		if change != nil {
 			change(m)
 		}
@@ -268,7 +268,7 @@ func TestReleasesAreCheckedBeforeTheyAreOffered(t *testing.T) {
 	forged.ManifestSig[0] ^= 1
 	for name, o := range map[string]*termv1.ReleaseOffer{
 		"forged signature": forged,
-		"other platform":   offer(func(m *codesign.Manifest) { m.Platform = "linux-x64" }),
+		"other platform":   offer(func(m *codesign.Manifest) { m.Platform = "linux" }),
 		"not newer":        offer(func(m *codesign.Manifest) { m.VersionCode = 10 }),
 		"too old to start": offer(func(m *codesign.Manifest) { m.VersionCode, m.MinVersionCode = 12, 11 }),
 		"other line":       offer(func(m *codesign.Manifest) { m.SoftwareID = "sw-other" }),

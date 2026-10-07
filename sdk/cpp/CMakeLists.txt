@@ -1,8 +1,11 @@
-# HexLM C++ SDK core. Windows only: cryptography is CNG, transport WinHTTP, storage DPAPI.
+# HexLM C++ SDK. Windows only: cryptography is CNG, transport WinHTTP, storage DPAPI.
 # Configure from a Visual Studio developer prompt of the target architecture (x64 or x86), or
 # run build.cmd, which sets one up:
 #
 #   cmake --preset x64-release && cmake --build --preset x64-release && ctest --preset x64-release
+#
+# Products: hexlm.dll with its import library hexlm.lib (C interface, include/hexlm/hexlm.h),
+# and hexlm_static.lib, the same C interface for hosts that link statically (HEXLM_STATIC).
 cmake_minimum_required(VERSION 3.25)
 project(hexlm_sdk VERSION 1.0.0 LANGUAGES CXX)
 
@@ -16,6 +19,17 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 # Static CRT, so hosts load the SDK without installing the Visual C++ redistributable.
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
+# What every target built from the core needs. The core and Monocypher are object libraries
+# whose objects each product takes directly: linking object libraries through a static library
+# would hand the same objects to its consumers a second time. System libraries are named by the
+# sources that use them (#pragma comment), so a host linking the static library adds none.
+add_library(hexlm_build INTERFACE)
+target_include_directories(hexlm_build INTERFACE src include third_party/monocypher)
+target_compile_definitions(hexlm_build INTERFACE
+  WIN32_LEAN_AND_MEAN NOMINMAX UNICODE _UNICODE _WIN32_WINNT=0x0A00
+  MONOCYPHER_CPP_NAMESPACE=hexlm_monocypher)
+target_compile_options(hexlm_build INTERFACE /permissive- /utf-8 /Zc:__cplusplus /EHsc)
+
 # Monocypher verifies Ed25519. It is compiled as C++ inside its own namespace so a host that
 # links its own copy gets no duplicate crypto_* symbols from the static library.
 add_library(hexlm_monocypher OBJECT
@@ -25,12 +39,11 @@ set_source_files_properties(
   third_party/monocypher/monocypher.c
   third_party/monocypher/monocypher-ed25519.c
   PROPERTIES LANGUAGE CXX)
-target_include_directories(hexlm_monocypher PUBLIC third_party/monocypher)
-target_compile_definitions(hexlm_monocypher PUBLIC MONOCYPHER_CPP_NAMESPACE=hexlm_monocypher)
+target_link_libraries(hexlm_monocypher PRIVATE hexlm_build)
 # Upstream code, compiled as C++: its deliberate 64-to-32-bit narrowing is not ours to rewrite.
-target_compile_options(hexlm_monocypher PRIVATE /W3 /wd4244 /utf-8)
+target_compile_options(hexlm_monocypher PRIVATE /W3 /wd4244)
 
-add_library(hexlm_core STATIC
+add_library(hexlm_core OBJECT
   src/crypto/hpke.cpp
   src/crypto/keys.cpp
   src/crypto/primitives.cpp
@@ -38,37 +51,53 @@ add_library(hexlm_core STATIC
   src/pb/wire.cpp
   src/session/cancel.cpp
   src/session/client.cpp
+  src/session/codesign.cpp
   src/session/device.cpp
+  src/session/flows.cpp
   src/session/frames.cpp
   src/session/shared_area.cpp
+  src/session/softdog.cpp
   src/session/store.cpp
   src/session/transport.cpp
   src/util/base64.cpp
   src/util/json.cpp
   src/util/text.cpp
   src/wire/frame.cpp)
-target_include_directories(hexlm_core PUBLIC src)
-target_link_libraries(hexlm_core PUBLIC hexlm_monocypher bcrypt crypt32 winhttp)
-target_compile_definitions(hexlm_core PUBLIC
-  WIN32_LEAN_AND_MEAN NOMINMAX UNICODE _UNICODE _WIN32_WINNT=0x0A00)
-target_compile_options(hexlm_core PUBLIC /permissive- /utf-8 /Zc:__cplusplus /EHsc
-                       PRIVATE /W4 /WX)
+target_link_libraries(hexlm_core PRIVATE hexlm_build)
+target_compile_options(hexlm_core PRIVATE /W4 /WX)
+
+set(HEXLM_CORE_OBJECTS $<TARGET_OBJECTS:hexlm_core> $<TARGET_OBJECTS:hexlm_monocypher>)
+
+add_library(hexlm SHARED src/capi/capi.cpp src/capi/hexlm.def ${HEXLM_CORE_OBJECTS})
+target_link_libraries(hexlm PRIVATE hexlm_build)
+target_include_directories(hexlm INTERFACE include)
+target_compile_definitions(hexlm PRIVATE HEXLM_BUILDING_DLL)
+target_compile_options(hexlm PRIVATE /W4 /WX)
+
+add_library(hexlm_static STATIC src/capi/capi.cpp ${HEXLM_CORE_OBJECTS})
+target_link_libraries(hexlm_static PRIVATE hexlm_build)
+target_include_directories(hexlm_static INTERFACE include)
+target_compile_definitions(hexlm_static PUBLIC HEXLM_STATIC)
+target_compile_options(hexlm_static PRIVATE /W4 /WX)
 
 enable_testing()
 add_executable(hexlm_tests
+  tests/codesign_test.cpp
   tests/crypto_test.cpp
   tests/json_test.cpp
   tests/pb_test.cpp
   tests/session_test.cpp
   tests/test_main.cpp
-  tests/vectors_test.cpp)
-target_link_libraries(hexlm_tests PRIVATE hexlm_core)
+  tests/vectors_test.cpp
+  ${HEXLM_CORE_OBJECTS})
+target_link_libraries(hexlm_tests PRIVATE hexlm_build)
 target_compile_options(hexlm_tests PRIVATE /W4 /WX)
 add_test(NAME hexlm_tests
          COMMAND hexlm_tests ${CMAKE_CURRENT_SOURCE_DIR}/../vectors)
 
-# End-to-end tests run the runtime against the real terminal server, which the root Go module
-# builds as a test-only program; without Go on the PATH they are skipped.
+# End-to-end tests run against the real terminal server, which the root Go module builds as a
+# test-only program; without Go on the PATH they are skipped. The C interface tests go through
+# hexlm.dll as a host would; the runtime tests and the harness use the core directly.
 find_program(HEXLM_GO go)
 if(HEXLM_GO)
   set(HEXLM_TEST_SERVER ${CMAKE_CURRENT_BINARY_DIR}/hexlm-testserver.exe)
@@ -79,9 +108,12 @@ if(HEXLM_GO)
     COMMENT "Building the terminal test server"
     VERBATIM)
   add_executable(hexlm_e2e_tests
+    tests/capi_e2e_test.cpp
     tests/e2e_test.cpp
-    tests/test_main.cpp)
-  target_link_libraries(hexlm_e2e_tests PRIVATE hexlm_core)
+    tests/server_fixture.cpp
+    tests/test_main.cpp
+    ${HEXLM_CORE_OBJECTS})
+  target_link_libraries(hexlm_e2e_tests PRIVATE hexlm_build hexlm)
   target_compile_options(hexlm_e2e_tests PRIVATE /W4 /WX)
   add_dependencies(hexlm_e2e_tests hexlm_testserver)
   add_test(NAME hexlm_e2e_tests

@@ -1,0 +1,563 @@
+// The C interface over the session runtime: JSON in and out, callbacks for what the host does.
+#include "hexlm/hexlm.h"
+
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <map>
+#include <memory>
+#include <new>
+#include <string>
+#include <utility>
+
+#include "session/client.h"
+#include "session/softdog.h"
+#include "util/base64.h"
+#include "util/json.h"
+#include "util/text.h"
+#include "wire/frame.h"
+
+struct hexlm_client {
+  std::unique_ptr<hexlm::Client> client;
+  hexlm_hooks hooks{};
+};
+
+namespace {
+
+using hexlm::Error;
+using hexlm::ErrorCode;
+using hexlm::json::Value;
+
+constexpr int64_t kDefaultTimeoutMs = 60'000;
+// A third-party sign-in waits for a person to scan and confirm.
+constexpr int64_t kDefaultOAuthTimeoutMs = 300'000;
+
+const char* CodeName(ErrorCode code) {
+  switch (code) {
+    case ErrorCode::kOk: return "ok";
+    case ErrorCode::kInvalidArgument: return "invalid_argument";
+    case ErrorCode::kSignInRequired: return "sign_in_required";
+    case ErrorCode::kNotSignedIn: return "not_signed_in";
+    case ErrorCode::kClosed: return "closed";
+    case ErrorCode::kRefused: return "refused";
+    case ErrorCode::kNetwork: return "network";
+    case ErrorCode::kNotFrame: return "not_frame";
+    case ErrorCode::kBadResponse: return "bad_response";
+    case ErrorCode::kCancelled: return "cancelled";
+    case ErrorCode::kSystem: return "system";
+    case ErrorCode::kHumanCheck: return "human_check";
+    case ErrorCode::kTransferRefused: return "transfer_refused";
+    case ErrorCode::kReleaseRejected: return "release_rejected";
+    case ErrorCode::kEventInvalid: return "event_invalid";
+  }
+  return "system";
+}
+
+int CodeNumber(ErrorCode code) {
+  switch (code) {
+    case ErrorCode::kOk: return HEXLM_OK;
+    case ErrorCode::kInvalidArgument: return HEXLM_E_INVALID_ARGUMENT;
+    case ErrorCode::kSignInRequired: return HEXLM_E_SIGN_IN_REQUIRED;
+    case ErrorCode::kNotSignedIn: return HEXLM_E_NOT_SIGNED_IN;
+    case ErrorCode::kClosed: return HEXLM_E_CLOSED;
+    case ErrorCode::kRefused: return HEXLM_E_REFUSED;
+    case ErrorCode::kNetwork: return HEXLM_E_NETWORK;
+    case ErrorCode::kNotFrame: return HEXLM_E_NOT_FRAME;
+    case ErrorCode::kBadResponse: return HEXLM_E_BAD_RESPONSE;
+    case ErrorCode::kCancelled: return HEXLM_E_CANCELLED;
+    case ErrorCode::kSystem: return HEXLM_E_SYSTEM;
+    case ErrorCode::kHumanCheck: return HEXLM_E_HUMAN_CHECK;
+    case ErrorCode::kTransferRefused: return HEXLM_E_TRANSFER_REFUSED;
+    case ErrorCode::kReleaseRejected: return HEXLM_E_RELEASE_REJECTED;
+    case ErrorCode::kEventInvalid: return HEXLM_E_EVENT_INVALID;
+  }
+  return HEXLM_E_SYSTEM;
+}
+
+const char* CategoryName(hexlm::pb::Status status) {
+  switch (hexlm::wire::CategoryOf(status)) {
+    case hexlm::wire::Category::kSuccess: return "success";
+    case hexlm::wire::Category::kFrameProtocol: return "frame_protocol";
+    case hexlm::wire::Category::kAuthSession: return "auth_session";
+    case hexlm::wire::Category::kBizLogic: return "biz_logic";
+    case hexlm::wire::Category::kRateRisk: return "rate_risk";
+    case hexlm::wire::Category::kInternalError: return "internal_error";
+  }
+  return "internal_error";
+}
+
+Value ErrorJson(const Error& e) {
+  Value v = Value::Object();
+  v.Set("code", Value(CodeName(e.code)));
+  if (e.status != hexlm::pb::Status::kSuccess) {
+    v.Set("status", Value::FromInt(static_cast<int32_t>(e.status)));
+    v.Set("category", Value(CategoryName(e.status)));
+  }
+  if (e.reject) v.Set("reject", e.reject->ToJson());
+  if (e.http_status) v.Set("http_status", Value::FromInt(e.http_status));
+  if (e.retry_after_ms) v.Set("retry_after_ms", Value::FromInt(e.retry_after_ms));
+  if (!e.detail.empty()) v.Set("detail", Value(e.detail));
+  return v;
+}
+
+char* Copy(const std::string& text) {
+  char* out = new (std::nothrow) char[text.size() + 1];
+  if (out) std::memcpy(out, text.c_str(), text.size() + 1);
+  return out;
+}
+
+// Hands a result or an error back and returns the call's code.
+int Finish(const Error& err, const Value& result, char** response) {
+  if (response) *response = Copy(err.ok() ? result.Dump() : ErrorJson(err).Dump());
+  return CodeNumber(err.code);
+}
+
+Error Invalid(std::string detail) { return Error::Of(ErrorCode::kInvalidArgument, std::move(detail)); }
+
+std::string Str(const Value& v, const char* key) {
+  const Value* x = v.Get(key);
+  return x && x->IsString() ? x->AsString() : std::string();
+}
+
+bool Bool(const Value& v, const char* key) {
+  const Value* x = v.Get(key);
+  return x && x->IsBool() && x->AsBool();
+}
+
+int64_t Int(const Value& v, const char* key, int64_t fallback) {
+  const Value* x = v.Get(key);
+  int64_t n = fallback;
+  if (x && !x->IsNull()) x->ToInt(n);
+  return n;
+}
+
+void Emit(const hexlm_hooks& hooks, const Value& event) {
+  if (hooks.on_event) hooks.on_event(hooks.user, event.Dump().c_str());
+}
+
+class HookDog final : public hexlm::Dog {
+ public:
+  HookDog(hexlm_hooks hooks, std::string key_ver, std::string public_key)
+      : hooks_(hooks), key_ver_(std::move(key_ver)), public_key_(std::move(public_key)) {}
+  std::string KeyVer() const override { return key_ver_; }
+  std::string PublicKey() const override { return public_key_; }
+  bool Sign(const std::string& message, std::string& signature) override {
+    uint8_t sig[64] = {};
+    if (!hooks_.dog_sign(hooks_.user, reinterpret_cast<const uint8_t*>(message.data()),
+                         message.size(), sig)) {
+      return false;
+    }
+    signature.assign(reinterpret_cast<const char*>(sig), sizeof sig);
+    return true;
+  }
+
+ private:
+  hexlm_hooks hooks_;
+  std::string key_ver_;
+  std::string public_key_;
+};
+
+class HookStore final : public hexlm::Store {
+ public:
+  explicit HookStore(hexlm_hooks hooks) : hooks_(hooks) {}
+
+  Error Load(std::string& data, bool& found) override {
+    found = false;
+    std::string buffer(4096, '\0');
+    for (int round = 0; round < 2; round++) {
+      size_t length = 0;
+      const int rc = hooks_.store_load(hooks_.user, reinterpret_cast<uint8_t*>(buffer.data()),
+                                       buffer.size(), &length);
+      if (rc == 1) return Error{};
+      if (rc != 0) return Error::Of(ErrorCode::kSystem, "the host store failed to load");
+      if (length <= buffer.size()) {
+        buffer.resize(length);
+        data = std::move(buffer);
+        found = true;
+        return Error{};
+      }
+      buffer.assign(length, '\0');
+    }
+    return Error::Of(ErrorCode::kSystem, "the host store keeps changing size");
+  }
+
+  Error Save(std::string_view data) override {
+    return hooks_.store_save(hooks_.user, reinterpret_cast<const uint8_t*>(data.data()),
+                             data.size()) == 0
+               ? Error{}
+               : Error::Of(ErrorCode::kSystem, "the host store failed to save");
+  }
+
+  Error Delete() override {
+    return hooks_.store_delete(hooks_.user) == 0
+               ? Error{}
+               : Error::Of(ErrorCode::kSystem, "the host store failed to delete");
+  }
+
+ private:
+  hexlm_hooks hooks_;
+};
+
+Error BuildConfig(const Value& v, const hexlm_hooks& hooks, hexlm::Config& cfg) {
+  if (!v.IsObject()) return Invalid("config is not a JSON object");
+  cfg.server_url = Str(v, "server_url");
+  cfg.software_id = Str(v, "software_id");
+  cfg.version_id = Str(v, "version_id");
+  cfg.version_key = Str(v, "version_key");
+  cfg.app_version = Str(v, "app_version");
+  cfg.platform = Str(v, "platform");
+  cfg.version_code = Int(v, "version_code", 0);
+  cfg.code_sign_key = Str(v, "code_sign_key");
+  cfg.device_id = Str(v, "device_id");
+  cfg.store_dir = hexlm::util::Widen(Str(v, "store_dir"));
+  cfg.start_jitter_ms = Int(v, "start_jitter_ms", 0);
+  if (const Value* sso = v.Get("sso"); sso && sso->IsObject()) {
+    for (const auto& [provider, endpoint] : sso->Members()) {
+      if (endpoint.IsString()) cfg.sso[provider] = endpoint.AsString();
+    }
+  }
+  if (const Value* dog = v.Get("dog"); dog && dog->IsObject()) {
+    if (!hooks.dog_sign) return Invalid("a host dog needs hooks->dog_sign");
+    cfg.dog = std::make_shared<HookDog>(hooks, Str(*dog, "key_ver"), Str(*dog, "public_key"));
+  } else if (const Value* soft = v.Get("soft_dog"); soft && soft->IsObject()) {
+    std::string seed;
+    if (!Str(*soft, "seed").empty() && !hexlm::util::Base64Decode(Str(*soft, "seed"), seed)) {
+      return Invalid("soft_dog.seed is not base64");
+    }
+    if (Error err = hexlm::NewSoftDog(Str(*soft, "key_ver"), seed, cfg.dog); !err.ok()) return err;
+  }
+  const bool any_store = hooks.store_load || hooks.store_save || hooks.store_delete;
+  if (any_store) {
+    if (!hooks.store_load || !hooks.store_save || !hooks.store_delete) {
+      return Invalid("store callbacks come all three or none");
+    }
+    cfg.store = std::make_shared<HookStore>(hooks);
+  }
+  cfg.on_message = [hooks](const hexlm::Message& m) {
+    Value message = Value::Object();
+    message.Set("id", Value(m.id));
+    message.Set("style_id", Value::FromUint(m.style_id));
+    message.Set("content", Value(m.content));
+    message.Set("priority", Value::FromInt(static_cast<int32_t>(m.priority)));
+    message.Set("record_id", Value(m.record_id));
+    Value event = Value::Object();
+    event.Set("type", Value("message"));
+    event.Set("message", std::move(message));
+    Emit(hooks, event);
+  };
+  cfg.on_session_end = [hooks](const hexlm::SessionEnd& end) {
+    Value event = Value::Object();
+    event.Set("type", Value("session_end"));
+    event.Set("status", Value::FromInt(static_cast<int32_t>(end.status)));
+    if (end.reject) event.Set("reject", end.reject->ToJson());
+    event.Set("sign_in_required", Value(end.sign_in_required));
+    Emit(hooks, event);
+  };
+  return Error{};
+}
+
+hexlm::SignInOptions Options(const Value& v) {
+  hexlm::SignInOptions o;
+  o.rebind_confirm = Bool(v, "rebind_confirm");
+  o.rebind_code = Str(v, "rebind_code");
+  o.device_label = Str(v, "device_label");
+  o.invite_code = Str(v, "invite_code");
+  return o;
+}
+
+hexlm::OAuthHandlers Handlers(const hexlm_hooks& hooks) {
+  hexlm::OAuthHandlers h;
+  h.show = [hooks](const hexlm::OAuthPrompt& p) {
+    Value event = Value::Object();
+    event.Set("type", Value("oauth_prompt"));
+    event.Set("provider_id", Value(p.provider_id));
+    event.Set("url", Value(p.url));
+    event.Set("browser", Value(p.browser));
+    event.Set("agreement_url", Value(p.agreement_url));
+    Emit(hooks, event);
+  };
+  if (hooks.on_confirm) {
+    h.confirm_rebind = [hooks] {
+      return hooks.on_confirm(hooks.user, R"({"type":"rebind"})") != 0;
+    };
+  }
+  return h;
+}
+
+Value ManifestJson(const hexlm::codesign::Manifest& m) {
+  Value v = Value::Object();
+  v.Set("format", Value(m.format));
+  v.Set("software_id", Value(m.software_id));
+  v.Set("version_id", Value(m.version_id));
+  v.Set("version_number", Value(m.version_number));
+  v.Set("version_code", Value::FromInt(m.version_code));
+  v.Set("platform", Value(m.platform));
+  v.Set("download_url", Value(m.download_url));
+  v.Set("size_bytes", Value::FromInt(m.size_bytes));
+  v.Set("sha256", Value(m.sha256));
+  v.Set("min_version_code", Value::FromInt(m.min_version_code));
+  return v;
+}
+
+Error ReadOffer(const Value& request, hexlm::pb::ReleaseOffer& offer) {
+  const Value* o = request.Get("offer");
+  if (!o || !offer.FromJson(*o)) return Invalid("offer is not a ReleaseOffer");
+  return Error{};
+}
+
+// The host-facing actions: the request's message field in DailyPlain, and whether it changes
+// something and so carries an op_id. The other five go through their own methods: oauth_bind
+// (bind_oauth), msg_fetch (check_messages), session_end (close, sign_out), telemetry (track,
+// flush) and data_presign (upload, download).
+struct ActionSpec {
+  hexlm::pb::Action action;
+  const char* field;
+  bool write;
+};
+
+const std::map<std::string, ActionSpec>& Actions() {
+  using hexlm::pb::Action;
+  static const std::map<std::string, ActionSpec> actions = {
+      {"redeem", {Action::kRedeem, "redeem", true}},
+      {"coin_spend", {Action::kCoinSpend, "coin_spend", true}},
+      {"change_pass", {Action::kChangePass, "change_pass", true}},
+      {"promo_opt_out", {Action::kPromoOptOut, "promo_opt_out", true}},
+      {"unfreeze", {Action::kUnfreeze, "unfreeze", true}},
+      {"oauth_unbind", {Action::kOauthUnbind, "oauth_unbind", true}},
+      {"oauth_list", {Action::kOauthList, "oauth_list", false}},
+      {"var_fetch", {Action::kVarFetch, "var_fetch", false}},
+      {"var_store", {Action::kVarStore, "var_store", true}},
+      {"var_delete", {Action::kVarDelete, "var_delete", true}},
+      {"link_fetch", {Action::kLinkFetch, "link_fetch", false}},
+      {"cred_store", {Action::kCredStore, "cred_store", true}},
+      {"cred_fetch", {Action::kCredFetch, "cred_fetch", false}},
+      {"release_check", {Action::kReleaseCheck, "release_check", false}},
+      {"price_list", {Action::kPriceList, "price_list", false}},
+      {"buy_in_app", {Action::kBuyInApp, "buy_in_app", true}},
+      {"order_state", {Action::kOrderState, "order_state", false}},
+      {"invite_info", {Action::kInviteInfo, "invite_info", false}},
+      {"appeal_submit", {Action::kAppealSubmit, "appeal_submit", false}},
+      {"func_ticket", {Action::kFuncTicket, "func_ticket", false}},
+      {"data_list", {Action::kDataList, "data_list", false}},
+      {"data_delete", {Action::kDataDelete, "data_delete", true}},
+  };
+  return actions;
+}
+
+Error ReadFile(const std::string& path, std::string& out) {
+  std::ifstream in(std::filesystem::path(hexlm::util::Widen(path)), std::ios::binary);
+  if (!in) return Error::Of(ErrorCode::kSystem, "cannot read " + path);
+  out.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+  return Error{};
+}
+
+Error Dispatch(hexlm_client& h, const std::string& method, const Value& req, Value& result) {
+  hexlm::Client& c = *h.client;
+  const bool oauth = method == "sign_in_oauth" || method == "bind_oauth";
+  const int64_t timeout = Int(req, "timeout_ms", oauth ? kDefaultOAuthTimeoutMs : kDefaultTimeoutMs);
+  result = Value::Object();
+
+  if (const auto it = Actions().find(method); it != Actions().end()) {
+    Value plain = Value::Object();
+    plain.Set("action", Value::FromInt(static_cast<int32_t>(it->second.action)));
+    plain.Set(it->second.field, req);
+    hexlm::pb::DailyPlain daily;
+    if (!daily.FromJson(plain)) return Invalid("the request does not fit " + method);
+    hexlm::pb::DailyResult out;
+    Error err = c.Act(std::move(daily), it->second.write, Str(req, "op_id"), out, timeout);
+    if (err.ok()) result = out.ToJson();
+    return err;
+  }
+  if (method == "dog") {
+    result = Value();
+    if (const std::shared_ptr<hexlm::Dog>& dog = c.dog()) {
+      result = Value::Object();
+      result.Set("key_ver", Value(dog->KeyVer()));
+      result.Set("public_key", Value(dog->PublicKey()));
+    }
+    return Error{};
+  }
+  if (method == "device_id") {
+    result.Set("device_id", Value(c.device_id()));
+    return Error{};
+  }
+  if (method == "rights" || method == "release_offer") {
+    result = Value();
+    if (method == "rights") {
+      if (auto rights = c.Rights()) result = rights->ToJson();
+    } else if (auto offer = c.Release()) {
+      result = offer->ToJson();
+    }
+    return Error{};
+  }
+  if (method == "resume") return c.Resume(timeout);
+  if (method == "sign_out") return c.SignOut(timeout);
+  if (method == "close") return c.Close();
+  if (method == "check_messages") {
+    c.CheckMessages(timeout);
+    return Error{};
+  }
+  if (method == "flush") return c.Flush(timeout);
+  if (method == "offline") {
+    hexlm::Grace grace;
+    Error err = c.Offline(grace, timeout);
+    result.Set("allowed", Value(grace.allowed));
+    result.Set("until_ms", Value::FromInt(grace.until_ms));
+    result.Set("rolled_back", Value(grace.rolled_back));
+    return err;
+  }
+  if (method == "sign_in") {
+    hexlm::pb::IdentityPlain identity;
+    const Value* id = req.Get("identity");
+    if (!id || !identity.FromJson(*id)) return Invalid("identity is not an IdentityPlain");
+    return c.SignIn(identity, timeout);
+  }
+  if (method == "sign_in_account") {
+    return c.SignInAccount(Str(req, "user_name"), Str(req, "password"), Options(req), timeout);
+  }
+  if (method == "sign_in_card") return c.SignInCard(Str(req, "card"), Options(req), timeout);
+  if (method == "sign_in_dog") return c.SignInDog(Options(req), timeout);
+  if (method == "sign_in_oauth") {
+    return c.SignInOAuth(Str(req, "provider_id"), Handlers(h.hooks), Options(req), timeout);
+  }
+  if (method == "bind_oauth") return c.BindOAuth(Str(req, "provider_id"), Handlers(h.hooks), timeout);
+  if (method == "request_sign_up_code" || method == "request_recover_code") {
+    hexlm::CodeSent sent;
+    const hexlm::HumanAnswer answer{Str(req, "human_id"), Str(req, "human_text")};
+    Error err = method == "request_sign_up_code"
+                    ? c.RequestSignUpCode(Str(req, "user_name"), answer, sent, timeout)
+                    : c.RequestRecoverCode(Str(req, "user_name"), answer, sent, timeout);
+    result.Set("retry_after_ms", Value::FromInt(sent.retry_after_ms));
+    result.Set("agreement_url", Value(sent.agreement_url));
+    return err;
+  }
+  if (method == "sign_up") {
+    return c.SignUp(Str(req, "user_name"), Str(req, "code"), Str(req, "password"), Options(req),
+                    timeout);
+  }
+  if (method == "recover") {
+    return c.Recover(Str(req, "user_name"), Str(req, "code"), Str(req, "password"), Options(req),
+                     timeout);
+  }
+  if (method == "track") {
+    hexlm::Event e;
+    e.type = Str(req, "type");
+    e.feat_code = Str(req, "feat_code");
+    e.at_ms = Int(req, "at_ms", 0);
+    if (const Value* extra = req.Get("extra"); extra && extra->IsObject()) {
+      for (const auto& [key, value] : extra->Members()) {
+        if (!value.IsString()) return Invalid("extra values are strings");
+        e.extra[key] = value.AsString();
+      }
+    }
+    return c.Track(std::move(e));
+  }
+  if (method == "upload") {
+    std::string data;
+    if (!Str(req, "path").empty()) {
+      if (Error err = ReadFile(Str(req, "path"), data); !err.ok()) return err;
+    } else if (!hexlm::util::Base64Decode(Str(req, "data"), data)) {
+      return Invalid("data is not base64");
+    }
+    return c.Upload(Str(req, "key"), data, timeout);
+  }
+  if (method == "download") {
+    const std::string path = Str(req, "path");
+    std::string data;
+    std::ofstream file;
+    if (!path.empty()) {
+      file.open(std::filesystem::path(hexlm::util::Widen(path)), std::ios::binary | std::ios::trunc);
+      if (!file) return Error::Of(ErrorCode::kSystem, "cannot write " + path);
+    }
+    int64_t written = 0;
+    Error err = c.Download(Str(req, "key"), [&](std::string_view piece) {
+      if (path.empty()) {
+        data.append(piece);
+        return true;
+      }
+      file.write(piece.data(), static_cast<std::streamsize>(piece.size()));
+      return static_cast<bool>(file);
+    }, written, timeout);
+    result.Set("size", Value::FromInt(written));
+    if (path.empty()) result.Set("data", Value(hexlm::util::Base64Encode(data)));
+    return err;
+  }
+  if (method == "verify_release" || method == "download_release") {
+    hexlm::pb::ReleaseOffer offer;
+    if (Error err = ReadOffer(req, offer); !err.ok()) return err;
+    hexlm::VerifiedRelease release;
+    if (Error err = c.VerifyRelease(offer, release); !err.ok()) return err;
+    if (method == "download_release") {
+      const std::string path = Str(req, "path");
+      if (path.empty()) return Invalid("download_release needs a path");
+      return c.DownloadRelease(release, std::filesystem::path(hexlm::util::Widen(path)), timeout);
+    }
+    result.Set("manifest", ManifestJson(release.manifest));
+    result.Set("title", Value(release.title));
+    result.Set("notes", Value(release.notes));
+    return Error{};
+  }
+  return Invalid("unknown method " + method);
+}
+
+}
+
+extern "C" {
+
+HEXLM_API const char* HEXLM_CALL hexlm_version(void) { return hexlm::kSdkVersion; }
+
+HEXLM_API int HEXLM_CALL hexlm_create(const char* config_json, const hexlm_hooks* hooks,
+                                      hexlm_client** out, char** error_json) {
+  if (out) *out = nullptr;
+  if (error_json) *error_json = nullptr;
+  try {
+    if (!out || !config_json) return Finish(Invalid("config_json and out are required"), {}, error_json);
+    Value config;
+    if (!Value::Parse(config_json, config)) {
+      return Finish(Invalid("config_json is not JSON"), {}, error_json);
+    }
+    auto handle = std::make_unique<hexlm_client>();
+    if (hooks) handle->hooks = *hooks;
+    hexlm::Config cfg;
+    if (Error err = BuildConfig(config, handle->hooks, cfg); !err.ok()) {
+      return Finish(err, {}, error_json);
+    }
+    if (Error err = hexlm::Client::Create(std::move(cfg), handle->client); !err.ok()) {
+      return Finish(err, {}, error_json);
+    }
+    *out = handle.release();
+    return HEXLM_OK;
+  } catch (...) {
+    return Finish(Error::Of(ErrorCode::kSystem, "out of memory"), {}, error_json);
+  }
+}
+
+HEXLM_API int HEXLM_CALL hexlm_call(hexlm_client* client, const char* method,
+                                    const char* request_json, char** response) {
+  if (response) *response = nullptr;
+  try {
+    if (!client || !method) return Finish(Invalid("client and method are required"), {}, response);
+    Value request = Value::Object();
+    if (request_json && !Value::Parse(request_json, request)) {
+      return Finish(Invalid("request_json is not JSON"), {}, response);
+    }
+    if (!request.IsObject()) return Finish(Invalid("request_json is not an object"), {}, response);
+    Value result;
+    const Error err = Dispatch(*client, method, request, result);
+    return Finish(err, result, response);
+  } catch (...) {
+    return Finish(Error::Of(ErrorCode::kSystem, "out of memory"), {}, response);
+  }
+}
+
+HEXLM_API void HEXLM_CALL hexlm_destroy(hexlm_client* client) {
+  try {
+    delete client;
+  } catch (...) {
+  }
+}
+
+HEXLM_API void HEXLM_CALL hexlm_free(char* text) { delete[] text; }
+
+}

@@ -1,12 +1,17 @@
 // Command testserver is test tooling only: it serves the sdktest terminal server for the other
 // SDKs' end-to-end tests and is never part of the product build. It prints one JSON line with
-// the server URL and the published version to stdout, serves until stdin reaches EOF, then exits.
-// Besides POST /term it answers /_test/... control routes that set the line up, inspect the
-// session store and drive one Go SDK client, so a test can prove another SDK shares its session.
+// the server URL, the published version and the line's code signing key to stdout, serves until
+// stdin reaches EOF, then exits. Besides POST /term it answers /_test/... control routes that set
+// the line up, inspect the server, stand in for the third parties the server talks to and drive
+// one Go SDK client, so a test can prove another SDK shares its session.
 package main
 
 import (
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -15,15 +20,28 @@ import (
 	"sync"
 	"time"
 
+	"github.com/HexTTX/HexLM/sdk/go/codesign"
 	"github.com/HexTTX/HexLM/sdk/go/hexlm"
 	"github.com/HexTTX/HexLM/sdk/go/termv1"
+	"hexlm/config"
 	"hexlm/database/models"
+	"hexlm/internal/oauthlogin"
 	"hexlm/internal/sdktest"
 	"hexlm/internal/services"
 )
 
 // callTimeout bounds every Go SDK call a control route makes.
 const callTimeout = 30 * time.Second
+
+// The line's platform as the server names it: the first version and every release target it.
+const platform = "windows"
+
+// graceWindow is the offline grace a hardware key sign-in gets: the default the console gives a
+// line when hardware key login is turned on.
+const graceWindow = 3 * 24 * time.Hour
+
+// dataQuota is what each identity may keep in hosted files.
+const dataQuota = 4 << 20
 
 func main() {
 	if err := run(); err != nil {
@@ -36,17 +54,43 @@ func run() error {
 	if err := sdktest.Init(); err != nil {
 		return err
 	}
-	s, err := sdktest.Start(sdktest.Options{})
+	dataRoot, err := os.MkdirTemp("", "hexlm-testserver-data-")
+	if err != nil {
+		return fmt.Errorf("make data hosting root: %w", err)
+	}
+	defer func() { _ = os.RemoveAll(dataRoot) }()
+	public, private, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		return fmt.Errorf("generate code signing key: %w", err)
+	}
+	codeSignKey := codesign.EncodePublicKey(public)
+	box := &sdktest.Inbox{}
+	s, err := sdktest.Start(sdktest.Options{
+		HumanCheck: sdktest.FakeHuman{}, CodeDelivery: box, Platform: platform,
+		App: func(a *models.App) {
+			a.LoginMode = "account,card,hardkey"
+			a.GraceWindowSeconds = int(graceWindow / time.Second)
+			a.OAuthSignup = models.OAuthSignupFull
+			a.CodeSignKey = codeSignKey
+		},
+	})
 	if err != nil {
 		return err
 	}
 	defer func() { _ = s.Close() }()
-	c := &control{server: s}
+	// The server's public address is its own, so the transfer addresses it signs reach it and a
+	// provider would send the browser back to it.
+	config.ConfigData.App.PublicBaseURL = s.URL
+	if err := setUp(s, dataRoot); err != nil {
+		return err
+	}
+	c := &control{server: s, codes: box, signKey: private, files: map[string][]byte{}}
 	defer c.closeClient()
 	c.routes(s.Mux)
 
 	hello, err := json.Marshal(map[string]string{
 		"url": s.URL, "software_id": sdktest.LineID, "version_id": s.Version.VersionID, "version_key": s.Version.PublicKey,
+		"code_sign_key": codeSignKey, "public_base_url": config.GetAppPublicBaseURL(),
 	})
 	if err != nil {
 		return err
@@ -58,16 +102,55 @@ func run() error {
 	return nil
 }
 
+// setUp gives the line an email sender, account sign-up, a wechat OAuth app and data hosting
+// under dataRoot.
+func setUp(s *sdktest.Server, dataRoot string) error {
+	if err := s.AddSender(models.SenderChannelEmail, models.SenderProviderSMTP); err != nil {
+		return fmt.Errorf("add email sender: %w", err)
+	}
+	if err := s.SetSignupMode(models.SignupModeAccount); err != nil {
+		return fmt.Errorf("set sign-up policy: %w", err)
+	}
+	if err := s.AddWechatApp(); err != nil {
+		return fmt.Errorf("add wechat app: %w", err)
+	}
+	if err := s.HostData(dataRoot, dataQuota); err != nil {
+		return fmt.Errorf("host data: %w", err)
+	}
+	return nil
+}
+
 // control answers the /_test routes. At most one Go SDK client is open at a time.
 type control struct {
-	server *sdktest.Server
-	mu     sync.Mutex
-	client *hexlm.Client
+	server  *sdktest.Server
+	codes   *sdktest.Inbox
+	signKey ed25519.PrivateKey
+	mu      sync.Mutex
+	client  *hexlm.Client
+
+	filesMu sync.Mutex
+	files   map[string][]byte
 }
 
 func (c *control) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /_test/users", c.users)
 	mux.HandleFunc("POST /_test/messages", c.messages)
+	mux.HandleFunc("POST /_test/signup_policy", c.signupPolicy)
+	mux.HandleFunc("GET /_test/codes/last", func(w http.ResponseWriter, _ *http.Request) {
+		reply(w, http.StatusOK, map[string]any{"code": c.codes.Last()})
+	})
+	mux.HandleFunc("POST /_test/oauth/complete", c.completeOAuth)
+	mux.HandleFunc("GET /_test/telemetry", func(w http.ResponseWriter, _ *http.Request) {
+		events, err := c.server.Telemetry()
+		if err != nil {
+			reply(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+			return
+		}
+		reply(w, http.StatusOK, map[string]any{"count": events})
+	})
+	mux.HandleFunc("POST /_test/dogs", c.dogs)
+	mux.HandleFunc("POST /_test/releases", c.releases)
+	mux.HandleFunc("GET /_test/files/{name}", c.file)
 	mux.HandleFunc("POST /_test/sessions/flush", func(w http.ResponseWriter, _ *http.Request) {
 		reply(w, http.StatusOK, map[string]any{"removed": c.server.Flush(), "error": ""})
 	})
@@ -115,6 +198,97 @@ func (c *control) users(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	reply(w, http.StatusOK, map[string]any{"end_user_id": identity.EndUser.EndUserID, "error": ""})
+}
+
+func (c *control) signupPolicy(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Mode string `json:"mode"`
+	}
+	if !decode(w, r, &in) {
+		return
+	}
+	reply(w, http.StatusOK, map[string]any{"error": errText(c.server.SetSignupMode(in.Mode))})
+}
+
+// oauthResults names the outcomes of the callback page.
+var oauthResults = map[oauthlogin.Result]string{
+	oauthlogin.ResultDone: "done", oauthlogin.ResultDenied: "denied", oauthlogin.ResultExpired: "expired", oauthlogin.ResultFailed: "failed",
+}
+
+// completeOAuth makes the wechat callback for state, with code standing for subject.
+func (c *control) completeOAuth(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		State   string `json:"state"`
+		Code    string `json:"code"`
+		Subject string `json:"subject"`
+	}
+	if !decode(w, r, &in) {
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), callTimeout)
+	defer cancel()
+	page := c.server.CompleteOAuth(ctx, models.OAuthIssuerWechat, in.State, in.Code, sdktest.FakeExchanger{in.Code: in.Subject})
+	reply(w, http.StatusOK, map[string]any{"result": oauthResults[page.Result], "error": ""})
+}
+
+func (c *control) dogs(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		KeyVer    string `json:"key_ver"`
+		PublicKey string `json:"public_key"`
+		Serial    string `json:"serial"`
+	}
+	if !decode(w, r, &in) {
+		return
+	}
+	identity, err := c.server.AddDog(in.KeyVer, in.PublicKey, in.Serial)
+	if err != nil {
+		reply(w, http.StatusOK, map[string]any{"end_user_id": "", "error": err.Error()})
+		return
+	}
+	reply(w, http.StatusOK, map[string]any{"end_user_id": identity.EndUser.EndUserID, "error": ""})
+}
+
+// packageSize is the size of every package the program serves.
+const packageSize = 4096
+
+// releases publishes a newer build whose package the program serves under /_test/files.
+func (c *control) releases(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		VersionCode int64  `json:"version_code"`
+		Platform    string `json:"platform"`
+	}
+	if !decode(w, r, &in) {
+		return
+	}
+	name := fmt.Sprintf("package-%d-%s.bin", in.VersionCode, in.Platform)
+	pkg := make([]byte, packageSize)
+	for i := range pkg {
+		pkg[i] = byte((int64(i) + in.VersionCode) % 251)
+	}
+	version, err := c.server.PublishRelease(c.signKey, sdktest.Release{
+		VersionCode: in.VersionCode, Platform: in.Platform, DownloadURL: c.server.URL + "/_test/files/" + name, Package: pkg,
+	})
+	if err != nil {
+		reply(w, http.StatusOK, map[string]any{"version_id": "", "sha256": "", "size": 0, "error": err.Error()})
+		return
+	}
+	c.filesMu.Lock()
+	c.files[name] = pkg
+	c.filesMu.Unlock()
+	sum := sha256.Sum256(pkg)
+	reply(w, http.StatusOK, map[string]any{"version_id": version.VersionID, "sha256": hex.EncodeToString(sum[:]), "size": len(pkg), "error": ""})
+}
+
+func (c *control) file(w http.ResponseWriter, r *http.Request) {
+	c.filesMu.Lock()
+	pkg, ok := c.files[r.PathValue("name")]
+	c.filesMu.Unlock()
+	if !ok {
+		reply(w, http.StatusNotFound, map[string]any{"error": "no such file"})
+		return
+	}
+	w.Header().Set("Content-Type", "application/octet-stream")
+	_, _ = w.Write(pkg)
 }
 
 func (c *control) messages(w http.ResponseWriter, r *http.Request) {

@@ -6,6 +6,7 @@
 
 #include "crypto/keys.h"
 #include "crypto/primitives.h"
+#include "session/clock.h"
 #include "session/device.h"
 #include "wire/frame.h"
 
@@ -34,12 +35,6 @@ constexpr const char* kKindHardKey = "hard_key";
 constexpr const char* kKindOAuth = "oauth";
 
 using SteadyClock = std::chrono::steady_clock;
-
-int64_t LocalMs() {
-  return std::chrono::duration_cast<std::chrono::milliseconds>(
-             std::chrono::system_clock::now().time_since_epoch())
-      .count();
-}
 
 // Uniform enough below n for spreading load; it needs no secrecy.
 int64_t RandomBelow(int64_t n) {
@@ -251,6 +246,8 @@ std::optional<pb::ReleaseOffer> Client::Release() const {
 }
 
 Error Client::Close() {
+  // The telemetry this instance still holds goes out first, while the session is up.
+  FlushCtx(Ctx::WithTimeout(kCloseTimeoutMs));
   bool beating = false;
   {
     std::lock_guard<std::mutex> lock(mu_);
@@ -794,6 +791,7 @@ void Client::Beat(const Ctx& parent) {
   if (status == pb::Status::kSuccess) {
     Observe(result.srv_time_ms);
     if (result.hint_flag != 0) FetchMessages(ctx);
+    FlushCtx(ctx);
   } else if (status == pb::Status::kClockSkew) {
     Calibrate(result.srv_time_ms);
   } else if (status == pb::Status::kSessionExpired || UnknownAuthCode(status)) {

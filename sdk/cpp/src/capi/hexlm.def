@@ -1,0 +1,8 @@
+; Undecorated exports, so x86 hosts find the __stdcall functions by their C names.
+LIBRARY hexlm
+EXPORTS
+  hexlm_version
+  hexlm_create
+  hexlm_call
+  hexlm_destroy
+  hexlm_free

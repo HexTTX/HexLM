@@ -32,8 +32,9 @@ type Config struct {
 	// AppVersion is this build's version as people read it, such as 2.3.1; the default device name
 	// is the system's name and this.
 	AppVersion string
-	// Platform and VersionCode are this build's platform as manifests name it (windows-x64 and the
-	// like) and its version code; an upgrade must name the same platform and a larger code.
+	// Platform and VersionCode are this build's platform as the server names it (all, windows,
+	// macos, linux, android or ios) and its version code; an upgrade must name the same platform
+	// and a larger code.
 	Platform    string
 	VersionCode int64
 	// CodeSignKey is the line's code signing public key, standard base64 of 32 bytes, which every

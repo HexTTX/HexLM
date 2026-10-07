@@ -4,6 +4,7 @@
 /// @brief How the session runtime reports failure: a code for the kind of failure and, for a
 /// server refusal, the status and the payload that came with it.
 
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <utility>
@@ -24,6 +25,12 @@ enum class ErrorCode {
   kBadResponse,      ///< A response failed a check: nonce echo, MAC, signature or decoding.
   kCancelled,        ///< The call's deadline passed or the client is stopping.
   kSystem,           ///< An operating system call failed; detail says which.
+  /// The server wants its picture check answered before it sends a code; reject carries the
+  /// check (human_id, human_image, account_kinds, agreement_url).
+  kHumanCheck,
+  kTransferRefused,  ///< The transfer endpoint refused; http_status and retry_after_ms say how.
+  kReleaseRejected,  ///< An upgrade failed a check and must not be installed; detail says which.
+  kEventInvalid,     ///< A telemetry event the server would refuse.
 };
 
 /// A failure, or none. Copyable.
@@ -34,6 +41,8 @@ struct Error {
   /// What the server sent along with a refusal; unauthenticated and so advisory only.
   std::optional<pb::RejectPayload> reject;
   std::string detail;
+  int http_status = 0;         ///< For kTransferRefused.
+  int64_t retry_after_ms = 0;  ///< For kTransferRefused: when the instance was full.
 
   bool ok() const { return code == ErrorCode::kOk; }
 

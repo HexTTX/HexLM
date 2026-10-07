@@ -2,6 +2,8 @@
 
 #include <windows.h>
 
+#pragma comment(lib, "advapi32.lib")
+
 #include <cstdlib>
 #include <fstream>
 #include <iterator>

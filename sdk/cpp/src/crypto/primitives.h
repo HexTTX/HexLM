@@ -25,6 +25,23 @@ bool RandomBytes(void* out, size_t n);
 
 bool Sha256(std::string_view data, std::string& digest);
 
+/// SHA-256 over data fed in pieces, for streams too large to hold. Not thread-safe; one stream
+/// per object.
+class Sha256Stream {
+ public:
+  Sha256Stream();
+  ~Sha256Stream();
+  Sha256Stream(const Sha256Stream&) = delete;
+  Sha256Stream& operator=(const Sha256Stream&) = delete;
+  /// False once CNG failed; every later call fails too.
+  bool Update(std::string_view data);
+  bool Finish(std::string& digest);
+
+ private:
+  void* hash_ = nullptr;
+  bool ok_ = false;
+};
+
 /// HMAC-SHA256 under key over the parts in order, as if concatenated.
 bool HmacSha256(std::string_view key, std::initializer_list<std::string_view> parts,
                 std::string& mac);

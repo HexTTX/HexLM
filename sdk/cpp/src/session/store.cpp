@@ -3,6 +3,8 @@
 #include <windows.h>
 #include <dpapi.h>
 
+#pragma comment(lib, "crypt32.lib")
+
 #include <fstream>
 #include <iterator>
 #include <system_error>

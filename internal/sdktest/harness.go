@@ -6,17 +6,25 @@ package sdktest
 
 import (
 	"context"
+	"crypto/ed25519"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"log"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"github.com/HexTTX/HexLM/sdk/go/codesign"
+	"github.com/HexTTX/HexLM/sdk/go/termclient"
+	"hexlm/api"
 	"hexlm/config"
+	"hexlm/database/core"
 	"hexlm/database/models"
 	"hexlm/internal/kit"
 	"hexlm/internal/oauthlogin"
@@ -26,6 +34,7 @@ import (
 	"hexlm/internal/termserver"
 	"hexlm/internal/termsession"
 
+	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
@@ -109,6 +118,54 @@ type Options struct {
 	App          func(*models.App)
 	HumanCheck   termauth.HumanCheck
 	CodeDelivery termauth.CodeDelivery
+	// Platform is the platform of the first version, one of models.VersionPlatforms; empty
+	// publishes it for all platforms.
+	Platform string
+}
+
+// FakeHuman asks one picture question, "q1", whose right answer is "right".
+type FakeHuman struct{}
+
+// Ask implements termauth.HumanCheck.
+func (FakeHuman) Ask(context.Context) (string, []byte, error) { return "q1", []byte("png"), nil }
+
+// Check implements termauth.HumanCheck.
+func (FakeHuman) Check(_ context.Context, proof string) (bool, error) {
+	return proof == "q1:right", nil
+}
+
+// Inbox keeps the verification codes that would have gone out.
+type Inbox struct {
+	mu   sync.Mutex
+	jobs []termauth.CodeJob
+}
+
+// Deliver implements termauth.CodeDelivery.
+func (b *Inbox) Deliver(job termauth.CodeJob) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.jobs = append(b.jobs, job)
+}
+
+// Last returns the last code delivered, or "" when none was.
+func (b *Inbox) Last() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if len(b.jobs) == 0 {
+		return ""
+	}
+	return b.jobs[len(b.jobs)-1].Code
+}
+
+// FakeExchanger answers each authorization code with one provider subject.
+type FakeExchanger map[string]string
+
+// Exchange implements oauthlogin.Exchanger.
+func (f FakeExchanger) Exchange(_ context.Context, _ services.OAuthAppSecret, code, _ string) (string, error) {
+	if subject, ok := f[code]; ok {
+		return subject, nil
+	}
+	return "", oauthlogin.ErrExchangeRefused
 }
 
 // Server is one terminal server over an in-memory database, serving POST /term on a loopback
@@ -123,6 +180,8 @@ type Server struct {
 
 	web     *http.Server
 	restore func()
+	// undo puts back the process globals HostData replaced, last first.
+	undo []func()
 }
 
 var databases atomic.Int64
@@ -155,6 +214,7 @@ func (s *Server) build(opts Options) error {
 		&models.VerifyCode{}, &models.CodeSendLog{}, &models.RiskSignal{}, &models.Organization{}, &models.SeatGrant{}, &models.OrgProvider{},
 		&models.SeatLog{}, &models.Pricing{}, &models.Coupon{}, &models.PriceSale{}, &models.MerchantConfig{}, &models.PayCapBucket{},
 		&models.CloudVarEntry{}, &models.LinkHostEntry{}, &models.CredHostEntry{}, &models.TelemetryEvent{},
+		&models.DataHostCfg{}, &models.DataHostObject{}, &models.AppFileCleanupTask{},
 	); err != nil {
 		return fmt.Errorf("migrate: %w", err)
 	}
@@ -168,7 +228,9 @@ func (s *Server) build(opts Options) error {
 	if err := s.DB.Session(&gorm.Session{SkipHooks: true}).Create(&app).Error; err != nil {
 		return fmt.Errorf("create line: %w", err)
 	}
-	version, err := services.NewVersionService(s.DB).PublishVersion(LineID, services.PublishVersionInput{VersionNumber: "1.0.0", VersionCode: 1}, time.Now())
+	version, err := services.NewVersionService(s.DB).PublishVersion(LineID, services.PublishVersionInput{
+		VersionNumber: "1.0.0", VersionCode: 1, Platform: opts.Platform,
+	}, time.Now())
 	if err != nil {
 		return fmt.Errorf("publish version: %w", err)
 	}
@@ -236,6 +298,127 @@ func (s *Server) Chains() (int64, error) {
 	return chains, err
 }
 
+// AddSender registers the owner's enabled sender for channel, so the line can send codes over it.
+func (s *Server) AddSender(channel, provider string) error {
+	secret, err := kit.EncryptKey("secret")
+	if err != nil {
+		return err
+	}
+	return s.DB.Create(&models.SenderConfig{
+		ID: channel + "-sender", UserID: "owner", Channel: channel, Provider: provider, Name: channel, Secret: secret, Enabled: true,
+	}).Error
+}
+
+// SetSignupMode replaces the line's sign-up policy: account mode takes email sign-ups under the
+// agreement https://example.com/terms, scan mode takes wechat scans.
+func (s *Server) SetSignupMode(mode string) error {
+	policy := models.SignupPolicy{AppID: LineID, SignupMode: mode}
+	switch mode {
+	case models.SignupModeAccount:
+		policy.AccountKinds, policy.AgreementURL = "email", "https://example.com/terms"
+	case models.SignupModeScan:
+		policy.ScanIssuers = "wechat"
+	default:
+		return fmt.Errorf("unknown sign-up mode %q", mode)
+	}
+	return s.DB.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Where("app_id = ?", LineID).Delete(&models.SignupPolicy{}).Error; err != nil {
+			return err
+		}
+		return tx.Create(&policy).Error
+	})
+}
+
+// AddWechatApp registers the owner's wechat OAuth app, "app-wechat" with secret "secret-wechat".
+func (s *Server) AddWechatApp() error {
+	secret := "secret-wechat"
+	_, err := services.NewOAuthAppService(s.DB).SaveOAuthApp("owner", models.OAuthIssuerWechat, "app-wechat", &secret, true)
+	return err
+}
+
+// CompleteOAuth makes the callback the provider would make once the user authorized: the
+// authorization code for the ticket behind state, which exchange turns into the provider subject.
+func (s *Server) CompleteOAuth(ctx context.Context, issuer, state, code string, exchange oauthlogin.Exchanger) oauthlogin.Page {
+	cb := &oauthlogin.Callback{DB: s.DB, Tickets: s.Tickets, Exchange: exchange}
+	return cb.Handle(ctx, issuer, url.Values{"state": {state}, "code": {code}}, time.Now())
+}
+
+// Telemetry counts the telemetry events stored for the line.
+func (s *Server) Telemetry() (int64, error) {
+	var events int64
+	err := s.DB.Model(&models.TelemetryEvent{}).Where("app_id = ?", LineID).Count(&events).Error
+	return events, err
+}
+
+// AddDog creates the hardware key end user of one dog: its key version, its public key in hex as
+// the dog encodes it, and the serial printed on it.
+func (s *Server) AddDog(keyVer, publicKey, serial string) (*services.Identity, error) {
+	return services.NewIdentityService(s.DB).CreateEndUser(services.CreateEndUserInput{
+		AppID: LineID, Mode: models.EndUserModeHardKey, DogSerial: serial, DogID: publicKey, DogKeyVer: keyVer, Now: time.Now(),
+	})
+}
+
+// Release is a newer build to publish: its version code and platform, and its package and where
+// terminals download it.
+type Release struct {
+	VersionCode int64
+	Platform    string
+	DownloadURL string
+	Package     []byte
+}
+
+// PublishRelease publishes the version and hands in its manifest signed with key, which must be
+// the line's code signing key. The version is numbered <code>.0.0 and installs over any code.
+func (s *Server) PublishRelease(key ed25519.PrivateKey, r Release) (*models.Version, error) {
+	versions := services.NewVersionService(s.DB)
+	number := fmt.Sprintf("%d.0.0", r.VersionCode)
+	version, err := versions.PublishVersion(LineID, services.PublishVersionInput{
+		VersionNumber: number, VersionCode: r.VersionCode, Platform: r.Platform, Title: "Build " + number, Notes: "What changed in " + number,
+	}, time.Now())
+	if err != nil {
+		return nil, fmt.Errorf("publish version: %w", err)
+	}
+	sum := sha256.Sum256(r.Package)
+	raw, err := codesign.Encode(&codesign.Manifest{
+		Format: codesign.Format, SoftwareID: termclient.WireID(LineID), VersionID: termclient.WireID(version.VersionID),
+		VersionNumber: number, VersionCode: r.VersionCode, Platform: version.Platform,
+		DownloadURL: r.DownloadURL, SizeBytes: int64(len(r.Package)), SHA256: hex.EncodeToString(sum[:]),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("encode manifest: %w", err)
+	}
+	version, err = versions.SubmitManifest(version.VersionID, raw, codesign.Sign(key, raw))
+	if err != nil {
+		return nil, fmt.Errorf("submit manifest: %w", err)
+	}
+	return version, nil
+}
+
+// HostData turns data hosting on for the line: files are kept under root, each identity may keep
+// perUserBytes, and the transfer endpoint the presigned addresses name, PUT and GET
+// /api/xfer/{token}, is served by the api handlers the public router wires there (without its
+// rate limit). Those handlers reach the database through the process's active one, which stays
+// this server's until Close, as the configured hosting root does.
+func (s *Server) HostData(root string, perUserBytes int64) error {
+	previousRoot, previousDB := config.ConfigData.DataHost.Root, core.DB
+	config.ConfigData.DataHost.Root = root
+	core.SetActiveDB(s.DB)
+	s.undo = append(s.undo, func() {
+		config.ConfigData.DataHost.Root = previousRoot
+		core.SetActiveDB(previousDB)
+	})
+	if _, err := services.NewDataHostService(s.DB).SaveQuota(LineID, perUserBytes, "owner", time.Now()); err != nil {
+		return fmt.Errorf("save data hosting quota: %w", err)
+	}
+	// Release mode keeps gin from printing its routes to stdout.
+	gin.SetMode(gin.ReleaseMode)
+	transfers := gin.New()
+	transfers.PUT(services.DataHostTransferPath+":token", api.PutDataHostTransfer)
+	transfers.GET(services.DataHostTransferPath+":token", api.GetDataHostTransfer)
+	s.Mux.Handle(services.DataHostTransferPath, transfers)
+	return nil
+}
+
 // Close stops serving, puts the previous default session store back and drops the database.
 func (s *Server) Close() error {
 	var err error
@@ -246,6 +429,10 @@ func (s *Server) Close() error {
 		s.restore()
 		s.restore = nil
 	}
+	for i := len(s.undo) - 1; i >= 0; i-- {
+		s.undo[i]()
+	}
+	s.undo = nil
 	if sqlDB, dbErr := s.DB.DB(); dbErr == nil {
 		err = errors.Join(err, sqlDB.Close())
 	}
