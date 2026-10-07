@@ -605,11 +605,11 @@ test('keeps compact desktop page commands beside the app selector when space per
 
 test('aligns the compact app selector with the page header actions on the same row', async ({ page }) => {
   await page.setViewportSize({ width: 990, height: 1560 });
-  await page.route('**/api/v1/cloud/functions*', route => route.fulfill({ json: { items: [] } }));
-  await page.goto('/cloud/functions');
+  await page.route('**/api/v1/cloud/vars*', route => route.fulfill({ json: { items: [] } }));
+  await page.goto('/cloud/config');
 
-  await expect(page.getByTestId('cloud-functions-page')).toBeVisible();
-  await expect(page.getByText('暂无云函数', { exact: true })).toBeVisible();
+  await expect(page.getByTestId('cloud-config-page')).toBeVisible();
+  await expect(page.getByText('还没有配置', { exact: true })).toBeVisible();
 
   // app 选择器与页头操作按钮（创建）在同一行：验证它们共享右边缘，
   // 而非与搜索框（独立工具栏行）对齐。
@@ -629,90 +629,6 @@ test('aligns the compact app selector with the page header actions on the same r
   expect(Math.abs(appSelectorBox!.y - headerActionsBox!.y)).toBeLessThanOrEqual(2);
   // 左边缘对齐（与搜索框同起点）
   expect(appSelectorBox!.x).toBeCloseTo(searchToolbarBox!.x, 0);
-  await expectNoPageHorizontalOverflow(page);
-});
-
-test('keeps compact function desktop row within viewport with valid columns', async ({ page }) => {
-  await page.setViewportSize({ width: 990, height: 1560 });
-  await page.route('**/api/v1/cloud/functions*', route => route.fulfill({
-    json: {
-      items: [{
-        id: 'e2e-fn',
-        name: 'compact-alignment-fn',
-        description: 'Validates compact status alignment',
-        runtime: 'node',
-        trigger: 'http',
-        status: 'active',
-        stats: { total_calls: 42, avg_duration: 3.2 },
-      }],
-      total: 1,
-    },
-  }));
-  await page.goto('/cloud/functions');
-
-  const row = page.getByTestId('cloud-function-desktop-row');
-  const status = row.getByTestId('cloud-function-desktop-status');
-  await expect(row).toBeVisible();
-
-  const [rowBox, statusBox, gridColumns] = await Promise.all([
-    row.boundingBox(),
-    status.boundingBox(),
-    row.evaluate(element => getComputedStyle(element).gridTemplateColumns.split(' ').map(parseFloat)),
-  ]);
-  expect(rowBox).not.toBeNull();
-  expect(statusBox).not.toBeNull();
-  expect(gridColumns).toHaveLength(7);
-  // 紧凑桌面下搜索框与筛选器不共享一行（垂直堆叠），JS 中点对齐逻辑按设计不生效，
-  // 行使用默认 CSS 网格。验证：行不横向溢出、状态列在行内且位于元数据列之后。
-  expect(statusBox!.x).toBeGreaterThan(rowBox!.x);
-  expect(statusBox!.x + statusBox!.width).toBeLessThanOrEqual(rowBox!.x + rowBox!.width);
-  await expectNoPageHorizontalOverflow(page);
-});
-
-test('aligns compact portrait function details with the desktop row columns', async ({ page }) => {
-  await page.setViewportSize({ width: 990, height: 1560 });
-  await page.route('**/api/v1/cloud/functions*', route => route.fulfill({
-    json: {
-      items: [{
-        id: 'e2e-fn-portrait-details',
-        name: 'portrait-details-fn',
-        description: 'Validates portrait detail alignment',
-        runtime: 'javascript',
-        trigger: 'manual',
-        status: 'active',
-        code: 'return true',
-        timeout: 10,
-        stats: { total_calls: 129, avg_duration: 34.5 },
-        last_run: '2026-07-12T04:20:00Z',
-        created_at: '2026-06-06T03:30:00Z',
-      }],
-      total: 1,
-    },
-  }));
-  await page.goto('/cloud/functions');
-
-  const row = page.getByTestId('cloud-function-desktop-row');
-  await expect(row).toBeVisible();
-  await row.click();
-
-  const details = row.getByTestId('cloud-function-desktop-details');
-  const detailCells = details.locator(':scope > *');
-  const [createdBox, lastRunBox, timeoutBox] = await Promise.all([
-    detailCells.nth(1).boundingBox(),
-    detailCells.nth(3).boundingBox(),
-    detailCells.nth(5).boundingBox(),
-  ]);
-  expect(createdBox).not.toBeNull();
-  expect(lastRunBox).not.toBeNull();
-  expect(timeoutBox).not.toBeNull();
-  expect(createdBox!.x).toBeLessThan(lastRunBox!.x);
-  expect(lastRunBox!.x).toBeLessThan(timeoutBox!.x);
-  expect(Math.abs(createdBox!.y - lastRunBox!.y)).toBeLessThanOrEqual(1);
-  expect(Math.abs(lastRunBox!.y - timeoutBox!.y)).toBeLessThanOrEqual(1);
-  await expectNoPageHorizontalOverflow(page);
-
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await expect.poll(() => details.getAttribute('class')).not.toContain('sm:grid-cols-[minmax(200px,1.6fr)_80px_96px_70px_76px_72px_120px]');
   await expectNoPageHorizontalOverflow(page);
 });
 

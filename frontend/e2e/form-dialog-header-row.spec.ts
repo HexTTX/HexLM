@@ -47,6 +47,11 @@ async function mockApi(page: Page) {
       '/api/v1/cloud/pushes': { items: [], total: 0 },
       '/api/v1/cloud/pushes/preview': { target_count: 12, queued_count: 10, skip_opt_out: 0, skip_capped: 0, skip_full: 0, skip_held: 2 },
       '/api/v1/license/cards/allowance': trialAllowanceFixture,
+      '/api/v1/cloud/functions': {
+        account: { provider: 'aliyun', key_id_masked: 'LTAI5t****8Q2', secret_tail: 'alue', role_arn: 'acs:ram::1234567890:role/hexlm-fc', updated_at: '2026-10-01T02:00:00Z' },
+        items: [],
+        max_functions: 100,
+      },
     }
     const path = new URL(route.request().url()).pathname
     await route.fulfill({ json: path in fixtures ? fixtures[path] : {} })
@@ -91,43 +96,58 @@ test.beforeEach(async ({ page }) => {
   await mockApi(page)
 })
 
-test.describe('cloud function create dialog (reference)', () => {
-  test('lines up the header row, controls and dividers on desktop, empty and filled', async ({ page }) => {
+test.describe('cloud function dialogs (reference)', () => {
+  test('function dialog lines up the header row, controls and dividers on desktop, empty and filled', async ({ page }) => {
     await page.setViewportSize(DESKTOP)
     await page.goto('/cloud/functions')
     const dialog = await openDialog(page, () => page.getByTestId('cloud-functions-desktop-create-button').click())
 
-    await expectHeaderRow(dialog, 'cloud-function-edit', { bodyEdge: dialog.locator('#cloud-function-status-trigger') })
-    // Opened with the mouse, the header close button takes focus without showing a ring.
-    expect(await dialog.getByTestId('cloud-function-edit-close').evaluate(element => element.matches(':focus-visible'))).toBe(false)
-    const nameRow = [dialog.locator('#cloud-function-name'), dialog.locator('#cloud-function-description')]
-    const runtimeRow = [
-      dialog.locator('#cloud-function-runtime-trigger'),
-      dialog.getByTestId('cloud-function-trigger-manual'),
-      dialog.locator('#cloud-function-timeout'),
-      dialog.locator('#cloud-function-status-trigger'),
-    ]
-    await expectControlRow(nameRow, 32)
-    await expectControlRow(runtimeRow, 32)
-    const footer = dialog.getByRole('button', { name: '保存', exact: true }).locator('..')
-    await expectControlRow([footer.getByRole('button', { name: '取消' }), footer.getByRole('button', { name: '保存', exact: true })], 32)
-    await expectDividerGaps(dialog.getByTestId('cloud-function-edit-header'), dialog.getByTestId('cloud-function-edit-basic-panel').locator('..'), footer)
+    await expectHeaderRow(dialog, 'func-form', { bodyEdge: dialog.getByTestId('func-form-lock') })
+    const firstRow = [dialog.getByTestId('func-form-id'), dialog.getByTestId('func-form-region')]
+    const secondRow = [dialog.getByTestId('func-form-name'), dialog.getByTestId('func-form-lock')]
+    await expectControlRow(firstRow, 32)
+    await expectControlRow(secondRow, 32)
+    const footer = dialog.getByTestId('func-form-submit').locator('..')
+    await expectControlRow([footer.getByRole('button', { name: '取消' }), dialog.getByTestId('func-form-submit')], 32)
+    await expect(dialog.getByTestId('func-form-submit').locator('svg')).toHaveCount(0)
+    await expectDividerGaps(dialog.getByTestId('func-form-header'), dialog.getByTestId('func-form-body'), footer)
 
-    await dialog.locator('#cloud-function-name').fill('verifyLicense')
-    await dialog.locator('#cloud-function-description').fill('校验卡密并返回剩余时长')
-    await expectControlRow(nameRow, 32)
-    await expectControlRow(runtimeRow, 32)
+    await dialog.getByTestId('func-form-id').fill('render-pdf')
+    await dialog.getByTestId('func-form-region').fill('cn-hangzhou')
+    await dialog.getByTestId('func-form-name').fill('render_pdf')
+    await expectControlRow(firstRow, 32)
+    await expectControlRow(secondRow, 32)
   })
 
-  test('keeps title and close on one row on phones', async ({ page }) => {
+  test('function dialog keeps title and close on one row on phones', async ({ page }) => {
     await page.setViewportSize(PHONE)
     await page.goto('/cloud/functions')
     const dialog = await openDialog(page, () => page.getByTestId('cloud-functions-mobile-create-button').click())
 
-    await expect(dialog.getByTestId('cloud-function-edit-description')).toBeHidden()
-    // On phones the sections are cards; the close button lines up with their right border.
-    await expectHeaderRow(dialog, 'cloud-function-edit', { phone: true, bodyEdge: dialog.getByTestId('cloud-function-edit-basic-panel') })
-    await expectControlRow([dialog.locator('#cloud-function-runtime-trigger'), dialog.getByTestId('cloud-function-trigger-manual')], 36)
+    await expect(dialog.getByTestId('func-form-description')).toBeHidden()
+    await expectHeaderRow(dialog, 'func-form', { phone: true, bodyEdge: dialog.getByTestId('func-form-name') })
+    for (const field of ['func-form-id', 'func-form-region', 'func-form-name', 'func-form-lock']) await expectControlRow([dialog.getByTestId(field)], 36)
+    await expectNoWrappedText(dialog)
+  })
+
+  test('rotate dialog on desktop and phone', async ({ page }) => {
+    await page.setViewportSize(DESKTOP)
+    await page.goto('/cloud/functions')
+    let dialog = await openDialog(page, () => page.getByTestId('func-account-rotate').click())
+
+    await expectHeaderRow(dialog, 'func-rotate', { bodyEdge: dialog.getByTestId('func-rotate-secret') })
+    await expect.poll(() => focused(page)).toBe('func-rotate-secret')
+    await expectControlRow([dialog.getByTestId('func-rotate-secret')], 32)
+    const footer = dialog.getByTestId('func-rotate-submit').locator('..')
+    await expectControlRow([footer.getByRole('button', { name: '取消' }), dialog.getByTestId('func-rotate-submit')], 32)
+    await expect(dialog.getByTestId('func-rotate-submit').locator('svg')).toHaveCount(0)
+    await expectDividerGaps(dialog.getByTestId('func-rotate-header'), dialog.getByTestId('func-rotate-body'), footer)
+
+    await page.keyboard.press('Escape')
+    await page.setViewportSize(PHONE)
+    dialog = await openDialog(page, () => page.getByTestId('func-account-rotate').click())
+    await expectHeaderRow(dialog, 'func-rotate', { phone: true, bodyEdge: dialog.getByTestId('func-rotate-secret') })
+    await expectControlRow([dialog.getByTestId('func-rotate-secret')], 36)
     await expectNoWrappedText(dialog)
   })
 })
@@ -184,14 +204,13 @@ test.describe('focus order', () => {
     await openDialog(page, () => page.getByTestId('cloud-functions-desktop-create-button').click())
 
     await expectFocusRing(page, [
-      'cloud-function-name',
-      'cloud-function-description',
-      'cloud-function-runtime-trigger',
-      'cloud-function-timeout',
-      'cloud-function-status-trigger',
+      'func-form-id',
+      'func-form-region',
+      'func-form-name',
+      'func-form-lock',
       '取消',
-      '保存',
-      'cloud-function-edit-close',
+      'func-form-submit',
+      'func-form-close',
     ])
   })
 

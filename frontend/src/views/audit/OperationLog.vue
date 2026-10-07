@@ -879,7 +879,7 @@ const moduleOptions = [
   { value: 'enterprise', label: '企业用户' },
   { value: 'cloud_var', label: '动态配置' },
   { value: 'link_host', label: '直链托管' },
-  { value: 'cloud_function', label: '云函数' },
+  { value: 'cloud_function', label: '云端函数' },
   { value: 'push_message', label: '消息推送' },
   { value: 'cloud_storage', label: '云存储' },
   { value: 'order', label: '交易订单' },
@@ -1026,7 +1026,7 @@ const getModuleLabel = (module: string) => {
     enterprise: '企业用户',
     cloud_var: '动态配置',
     link_host: '直链托管',
-    cloud_function: '云函数',
+    cloud_function: '云端函数',
     push_message: '消息推送',
     cloud_storage: '云存储',
     order: '交易订单',
@@ -1199,6 +1199,9 @@ const getActionIcon = (action: string) => {
     appeal_resolve: CheckCircle,
     appeal_reply: Activity,
     release_enforcement: Unlink,
+    // A line's cloud vendor account behind its cloud functions
+    account_save: Settings,
+    account_rotate: KeyRound,
     // Operations on an organization, by its owner or its enterprise admins
     disable: Ban,
     enable: CheckCircle,
@@ -1303,6 +1306,9 @@ const getActionLabel = (action: string) => {
     appeal_resolve: '裁决申诉',
     appeal_reply: '发送申诉结果',
     release_enforcement: '解除处置',
+    // A line's cloud vendor account behind its cloud functions
+    account_save: '保存云账号',
+    account_rotate: '换云账号密钥',
     // Operations on an organization, by its owner or its enterprise admins
     disable: '停用',
     enable: '启用',

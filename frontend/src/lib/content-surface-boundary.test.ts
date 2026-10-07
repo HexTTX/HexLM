@@ -70,12 +70,10 @@ const batchFourSystemAuditSurfaces = [
 const mobileListCardSurfaces = [
   ['views/agent/AgentList.vue', 'agent-mobile-card'],
   ['views/cloud/CloudStorage.vue', 'cloud-storage-mobile-card'],
-  ['views/cloud/CloudFunctions.vue', 'cloud-function-card'],
 ]
 
 const toolbarSurfaceControls = [
   ['views/license/components/SessionMonitorToolbar.vue', 'session-search-input'],
-  ['views/cloud/CloudFunctions.vue', 'cloud-functions-status-filter-select'],
   ['views/cloud/CloudStorage.vue', 'cloud-storage-category-filter-select'],
   ['views/agent/AgentList.vue', 'agent-status-filter-select'],
 ] as const
