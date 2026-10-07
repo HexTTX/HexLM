@@ -17,9 +17,12 @@
 package deploy_test
 
 import (
+	"fmt"
 	"os"
 	"strings"
 	"testing"
+
+	"hexlm/config"
 
 	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
@@ -128,9 +131,11 @@ func TestProxyRateLimitTemplatesProtectPublicTrafficWithoutLimitingAdminAPI(t *t
 	// limit_conn takes the bare zone name; "zone=" belongs to limit_conn_zone only and fails nginx -t.
 	require.Contains(t, nginx, "limit_conn hexlm_per_ip 10;")
 	require.NotContains(t, nginx, "limit_conn zone=")
-	require.Contains(t, nginx, "location ~ ^/(auth/|api/docs/|api/install/|api/store/|store/|order/|pay/back/|term$|api/xfer/|pay/notify/|public/|ping$|health$|ready$) {")
+	require.Contains(t, nginx, "location ~ ^/(auth/|api/docs/|api/install/|api/store/|store/|order/|pay/back/|term$|pay/notify/|public/|ping$|health$|ready$) {")
 	// Order answers carry card numbers: rate limited like the rest of the store, never compressed.
 	require.Contains(t, nginx, "location ^~ /api/order/ {\n        gzip off;")
+	// Hosted transfers are rate limited like the rest of the public traffic and carry whole files.
+	require.Contains(t, nginx, "location ^~ /api/xfer/ {\n        client_max_body_size 10m;\n        limit_req zone=hexlm_public_api burst=40 nodelay;")
 	require.Contains(t, nginx, "limit_req zone=hexlm_public_api burst=40 nodelay;")
 	require.NotContains(t, nginx, "limit_req zone=hexlm_api")
 	require.Contains(t, nginx, "proxy_set_header X-Real-IP $remote_addr;")
@@ -233,6 +238,18 @@ func TestProductionDeploymentExamplesDisableAutomaticMigrationAndEnableHTTPSHead
 	require.Contains(t, configExample, "cookie_secure: true")
 	require.Contains(t, configExample, "hsts:")
 	require.Contains(t, configExample, "enabled: true")
+}
+
+func TestNginxTransferBodyCapCoversLargestHostedFile(t *testing.T) {
+	saved := config.ConfigData
+	t.Cleanup(func() { config.ConfigData = saved })
+	// Ask for more than the platform allows; what comes back is the largest file anyone can upload.
+	config.ConfigData = &config.Config{DataHost: config.DataHostConfig{MaxFileBytes: 1 << 40, MaxUserBytes: 1 << 40}}
+	largest := config.GetDataHostLimits().MaxFileBytes
+	require.Zero(t, largest%(1<<20), "the Nginx cap is written in whole megabytes")
+
+	nginx := readText(t, "nginx/hexlm.conf")
+	require.Contains(t, nginx, fmt.Sprintf("location ^~ /api/xfer/ {\n        client_max_body_size %dm;", largest>>20))
 }
 
 func readCompose(t *testing.T, path string) map[string]interface{} {
