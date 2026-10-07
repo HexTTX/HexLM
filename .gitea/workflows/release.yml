@@ -172,6 +172,8 @@ jobs:
           RELEASE_PREVIOUS_TAG: ${{ steps.previous_release.outputs.previous_tag }}
           RELEASE_HOST_URL: ${{ github.server_url }}
           RELEASE_REPOSITORY: ${{ github.repository }}
+          # The Gitea runners have no Windows; the SDK archives are published on GitHub only.
+          RELEASE_INCLUDE_SDKS: 'false'
         run: node scripts/generate-release-notes.mjs "$VERSION"
 
       - name: Create release

@@ -13,6 +13,14 @@ const releaseHostUrl = normalizeBaseUrl(
 		"https://github.com",
 );
 const gitExecutable = resolveGitExecutable();
+// The Gitea release ships the server only; it sets RELEASE_INCLUDE_SDKS=false.
+const includeSdks = process.env.RELEASE_INCLUDE_SDKS !== "false";
+const sdkLanguages = [
+	["go", "Go"],
+	["cpp", "C++"],
+	["csharp", "C#"],
+	["python", "Python"],
+];
 
 function main() {
 	const version = normalizeVersion(
@@ -44,7 +52,7 @@ function main() {
 		"",
 		buildReleaseMetadata(version, tag, releaseCommit, previousTag),
 		"",
-		buildDownloadSection(version, tag),
+		buildDownloadSection(version, tag, includeSdks ? readSdkVersion() : ""),
 		"",
 		buildHighlights(curated, release),
 		"",
@@ -201,7 +209,24 @@ export function normalizeBaseUrl(value) {
 	return normalized;
 }
 
-function buildDownloadSection(targetVersion, releaseTag) {
+// The four SDKs share one version (sdk/package.py refuses to pack otherwise); the Go SDK's
+// declaration stands for all of them.
+function readSdkVersion() {
+	const source = path.join("sdk", "go", "hexlm", "config.go");
+	let text;
+	try {
+		text = fs.readFileSync(source, "utf8");
+	} catch {
+		fail(`${source} not found; set RELEASE_INCLUDE_SDKS=false for a release without SDKs`);
+	}
+	const match = text.match(/^const Version = "([^"]+)"$/m);
+	if (!match) {
+		fail(`${source} declares no SDK version`);
+	}
+	return match[1];
+}
+
+function buildDownloadSection(targetVersion, releaseTag, sdkVersion) {
 	const baseUrl = `${releaseHostUrl}/${repo}/releases/download/${releaseTag}`;
 	const assets = {
 		windows: `hexlm_${targetVersion}_windows_amd64.zip`,
@@ -252,6 +277,16 @@ function buildDownloadSection(targetVersion, releaseTag) {
 		`| **Linux** | ${linuxAmd64Badge} ${linuxArm64Badge} |`,
 		`| **macOS** | ${macAmd64Badge} ${macArm64Badge} |`,
 		`| **Checksums** | [SHA256SUMS.txt](${baseUrl}/${assets.sums}) |`,
+		...(sdkVersion
+			? [
+					`| **SDKs ${sdkVersion}** | ${sdkLanguages
+						.map(
+							([id, name]) =>
+								`[${name}](${baseUrl}/hexlm-sdk-${id}-${sdkVersion}.zip)`,
+						)
+						.join(" · ")} |`,
+				]
+			: []),
 	].join("\n");
 }
 

@@ -1,0 +1,106 @@
+name: SDK
+
+# Builds and tests the Windows SDKs (C++ core, C#, Python) against the real terminal server and
+# packs all four SDKs into release archives. Pull requests run it only when SDK-related paths
+# change; every release runs it through workflow_call.
+on:
+  pull_request:
+    paths:
+      - 'sdk/**'
+      - 'proto/**'
+      - 'internal/sdktest/**'
+      - 'internal/term*/**'
+      - 'internal/storeguard/**'
+      - 'go.mod'
+      - 'go.sum'
+      - '.gitattributes'
+      - '.github/workflows/sdk.yml'
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sdk-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  windows:
+    name: windows sdks
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Set up Go
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 8.0.x
+
+      # The oldest supported Python in both bitnesses, and a current one.
+      - name: Set up Python 3.10 x86
+        id: py310_x86
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.10'
+          architecture: x86
+      - name: Set up Python 3.10 x64
+        id: py310_x64
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.10'
+          architecture: x64
+      - name: Set up Python 3.13 x64
+        id: py313_x64
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+          architecture: x64
+
+      # Builds hexlm.dll and runs the C++ unit and end-to-end tests in each bitness; the x64
+      # build also makes the test server the C# and Python tests use.
+      - name: C++ core x64
+        shell: cmd
+        run: call sdk\cpp\build.cmd x64 release
+      - name: C++ core x86
+        shell: cmd
+        run: call sdk\cpp\build.cmd x86 release
+
+      - name: C# wrapper
+        shell: cmd
+        env:
+          SKIP_NATIVE: '1'
+        run: call sdk\csharp\build.cmd
+
+      - name: Python wrapper
+        shell: cmd
+        env:
+          HEXLM_TEST_SERVER: ${{ github.workspace }}\sdk\cpp\build\x64-release\hexlm-testserver.exe
+          PY310_X86: ${{ steps.py310_x86.outputs.python-path }}
+          PY310_X64: ${{ steps.py310_x64.outputs.python-path }}
+          PY313_X64: ${{ steps.py313_x64.outputs.python-path }}
+        run: >-
+          "%PY313_X64%" sdk\python\check.py --require-both
+          --python "%PY310_X86%" --python "%PY310_X64%" --python "%PY313_X64%"
+
+      - name: Pack SDK archives
+        shell: cmd
+        env:
+          PY313_X64: ${{ steps.py313_x64.outputs.python-path }}
+        run: '"%PY313_X64%" sdk\package.py --out sdk-dist'
+
+      - name: Upload SDK archives
+        uses: actions/upload-artifact@v7
+        with:
+          name: sdk-archives
+          path: sdk-dist/*.zip
+          if-no-files-found: error
+          retention-days: 7

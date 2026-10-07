@@ -27,8 +27,14 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Builds, tests and packs the four SDKs on Windows; the release waits for it.
+  sdk:
+    name: SDK Archives
+    uses: ./.github/workflows/sdk.yml
+
   release:
     name: Build Release Assets
+    needs: sdk
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -164,6 +170,17 @@ jobs:
           build_target darwin arm64
           build_target windows amd64
 
+      - name: Download SDK archives
+        uses: actions/download-artifact@v8
+        with:
+          name: sdk-archives
+          path: dist
+
+      - name: Write checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          ls dist/hexlm-sdk-*.zip
           (
             cd dist
             sha256sum * > SHA256SUMS.txt

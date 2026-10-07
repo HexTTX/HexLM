@@ -47,8 +47,13 @@ Generate a table with direct links to release assets:
 | Linux | `hexlm_X.Y.Z_linux_amd64.tar.gz`, `hexlm_X.Y.Z_linux_arm64.tar.gz` |
 | macOS | `hexlm_X.Y.Z_darwin_amd64.tar.gz`, `hexlm_X.Y.Z_darwin_arm64.tar.gz` |
 | Checksum | `SHA256SUMS.txt` |
+| SDKs A.B.C | `hexlm-sdk-go-A.B.C.zip`, `hexlm-sdk-cpp-A.B.C.zip`, `hexlm-sdk-csharp-A.B.C.zip`, `hexlm-sdk-python-A.B.C.zip` |
 
 Badge-style links are allowed when the asset names are stable.
+
+The SDK archives carry the SDK version, which moves independently of the server version, and
+are attached to every GitHub release. Releases published from Gitea carry the server only, so
+their notes leave the SDK row out (`RELEASE_INCLUDE_SDKS=false`).
 
 ## ✨ Release Highlights
 

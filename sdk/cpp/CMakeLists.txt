@@ -7,7 +7,7 @@
 # Products: hexlm.dll with its import library hexlm.lib (C interface, include/hexlm/hexlm.h),
 # and hexlm_static.lib, the same C interface for hosts that link statically (HEXLM_STATIC).
 cmake_minimum_required(VERSION 3.25)
-project(hexlm_sdk VERSION 1.0.0 LANGUAGES CXX)
+project(hexlm_sdk VERSION 1.0.0 LANGUAGES CXX RC)
 
 if(NOT WIN32 OR NOT MSVC)
   message(FATAL_ERROR "The HexLM C++ SDK builds with MSVC on Windows only.")
@@ -28,7 +28,8 @@ target_include_directories(hexlm_build INTERFACE src include third_party/monocyp
 target_compile_definitions(hexlm_build INTERFACE
   WIN32_LEAN_AND_MEAN NOMINMAX UNICODE _UNICODE _WIN32_WINNT=0x0A00
   MONOCYPHER_CPP_NAMESPACE=hexlm_monocypher)
-target_compile_options(hexlm_build INTERFACE /permissive- /utf-8 /Zc:__cplusplus /EHsc)
+target_compile_options(hexlm_build INTERFACE
+  $<$<COMPILE_LANGUAGE:CXX>:/permissive- /utf-8 /Zc:__cplusplus /EHsc>)
 
 # Monocypher verifies Ed25519. It is compiled as C++ inside its own namespace so a host that
 # links its own copy gets no duplicate crypto_* symbols from the static library.
@@ -68,11 +69,15 @@ target_compile_options(hexlm_core PRIVATE /W4 /WX)
 
 set(HEXLM_CORE_OBJECTS $<TARGET_OBJECTS:hexlm_core> $<TARGET_OBJECTS:hexlm_monocypher>)
 
-add_library(hexlm SHARED src/capi/capi.cpp src/capi/hexlm.def ${HEXLM_CORE_OBJECTS})
+# The DLL carries a version resource; its numbers come from project(VERSION) above.
+configure_file(src/capi/hexlm_version.h.in ${CMAKE_CURRENT_BINARY_DIR}/generated/hexlm_version.h)
+add_library(hexlm SHARED
+  src/capi/capi.cpp src/capi/hexlm.def src/capi/hexlm.rc ${HEXLM_CORE_OBJECTS})
 target_link_libraries(hexlm PRIVATE hexlm_build)
+target_include_directories(hexlm PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated)
 target_include_directories(hexlm INTERFACE include)
 target_compile_definitions(hexlm PRIVATE HEXLM_BUILDING_DLL)
-target_compile_options(hexlm PRIVATE /W4 /WX)
+target_compile_options(hexlm PRIVATE $<$<COMPILE_LANGUAGE:CXX>:/W4 /WX>)
 
 add_library(hexlm_static STATIC src/capi/capi.cpp ${HEXLM_CORE_OBJECTS})
 target_link_libraries(hexlm_static PRIVATE hexlm_build)

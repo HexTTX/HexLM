@@ -89,6 +89,11 @@ test("generates curated release notes with release metadata and download links",
 			path.join(fixture, "docs", "releases", "v3.7.0.md"),
 			["## Release Highlights", "", "- CAPTCHA protection.", "", "## What's Changed", "", "- Safer checkout.", "", "## Upgrade Notes", "", "- Review guest rate limits."].join("\n"),
 		);
+		fs.mkdirSync(path.join(fixture, "sdk", "go", "hexlm"), { recursive: true });
+		fs.writeFileSync(
+			path.join(fixture, "sdk", "go", "hexlm", "config.go"),
+			'package hexlm\n\nconst Version = "1.2.3"\n',
+		);
 	});
 
 	const outputPath = path.join(directory, "artifacts", "notes.md");
@@ -110,6 +115,40 @@ test("generates curated release notes with release metadata and download links",
 	assert.match(output, /Safer checkout\./);
 	assert.match(output, /Review guest rate limits\./);
 	assert.match(output, /hexlm_3\.7\.0_windows_amd64\.zip/);
+	// The SDK archives carry the SDK version, not the server's, and live in the same release.
+	assert.match(output, /\| \*\*SDKs 1\.2\.3\*\* \|/);
+	for (const id of ["go", "cpp", "csharp", "python"]) {
+		assert.ok(
+			output.includes(
+				`https://forgejo.example.test/example/hexlm/releases/download/v3.7.0/hexlm-sdk-${id}-1.2.3.zip`,
+			),
+			`missing the ${id} SDK link`,
+		);
+	}
+});
+
+test("leaves the SDK row out of a server-only release and fails without the SDK version", (t) => {
+	const directory = withReleaseFixture(t, (fixture) => {
+		initializeReleaseRepository(fixture);
+		fs.mkdirSync(path.join(fixture, "assets"), { recursive: true });
+		fs.writeFileSync(
+			path.join(fixture, "assets", "changelogs.json"),
+			JSON.stringify([{ version: "3.7.0", changes: [{ type: "fix", desc: "Fix." }] }]),
+		);
+	});
+	const outputPath = path.join(directory, "notes.md");
+
+	const serverOnly = runReleaseNotes(directory, ["3.7.0"], {
+		RELEASE_NOTES_OUTPUT: outputPath,
+		RELEASE_INCLUDE_SDKS: "false",
+	});
+	assert.equal(serverOnly.status, 0, serverOnly.stderr);
+	assert.doesNotMatch(fs.readFileSync(outputPath, "utf8"), /hexlm-sdk-/);
+
+	// A release that should carry SDKs must not publish links it cannot version.
+	const withSdks = runReleaseNotes(directory, ["3.7.0"], { RELEASE_NOTES_OUTPUT: outputPath });
+	assert.equal(withSdks.status, 1);
+	assert.match(withSdks.stderr, /config\.go not found/);
 });
 
 test("fails fast when no release version is supplied", (t) => {

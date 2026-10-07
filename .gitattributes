@@ -3,3 +3,7 @@
 # checksum mismatches (see migration 28/29 CRLF incident). git will store and
 # check out these files as LF regardless of core.autocrlf.
 database/core/migrations/**/*.sql text eol=lf
+
+# cmd.exe looks labels up by byte offset; LF-only batch files can miss a goto target, so batch
+# files are checked out with CRLF everywhere.
+*.cmd text eol=crlf

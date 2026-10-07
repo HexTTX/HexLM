@@ -34,8 +34,32 @@ Keep these files synchronized before release owner review:
 | Public repository changelog | `docs/CHANGELOG.md` |
 | Release tag | `vX.Y.Z` |
 | Release workflow | `.github/workflows/release.yml` |
+| SDK version | `sdk/go/hexlm/config.go`, `sdk/cpp/src/session/client.h`, `sdk/cpp/CMakeLists.txt`, `sdk/csharp/src/HexLM.Sdk/HexLM.Sdk.csproj`, `sdk/python/src/hexlm/__init__.py` |
 
-`TestReleaseFactsStayInSync` verifies the runtime version, frontend version, bundled changelog, public changelog, OpenSpec anchor, and single `latest` tag invariant.
+`TestReleaseFactsStayInSync` verifies the runtime version, frontend version, bundled changelog, public changelog, OpenSpec anchor, and single `latest` tag invariant. `TestSDKVersionsAgree` verifies that the five SDK version declarations match.
+
+## SDK Archives
+
+Every GitHub release also publishes the four client SDKs. The release workflow first runs
+`.github/workflows/sdk.yml` on Windows: it builds and tests the C++ core in both bitnesses, the
+C# wrapper on .NET 8 (x64) and .NET Framework (x86), and the Python wrapper on Python 3.10
+(x86 and x64) and 3.13 against the real terminal test server, then `sdk/package.py` packs
+`hexlm-sdk-<language>-<version>.zip` for `go`, `cpp`, `csharp` and `python`. The release job
+adds them to `SHA256SUMS.txt` and to the download table. The same workflow runs on pull
+requests that touch the SDKs, the protocol, or the terminal server packages.
+
+The SDK version is independent of the server version. When it changes:
+
+1. Update all five declarations listed above; `TestSDKVersionsAgree` and `sdk/package.py`
+   refuse a partial bump.
+2. After the release commit is on `main`, tag the Go module so `go get` can resolve it:
+   `git tag sdk/go/vA.B.C` and push the tag.
+
+Gitea runners have no Windows, so releases published from Gitea carry the server archives only.
+
+To build the SDK archives locally on Windows, run `sdk\cpp\build.cmd x64 release`,
+`sdk\cpp\build.cmd x86 release`, then `sdk\csharp\build.cmd` and `sdk\python\build.cmd` with
+`SKIP_NATIVE=1`, and finally `py -3 sdk\package.py --out dist`.
 
 ## Recommended Release Order
 

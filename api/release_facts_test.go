@@ -162,6 +162,32 @@ func TestReadOptionalReleaseTextAllowsMissingFile(t *testing.T) {
 	}
 }
 
+// The four SDKs ship under one version (hexlm-sdk-<language>-<version>.zip); a bump that
+// misses one declaration would publish archives whose contents disagree with their names.
+func TestSDKVersionsAgree(t *testing.T) {
+	root := releaseFactsRepoRoot(t)
+	sources := []struct{ path, pattern string }{
+		{"sdk/go/hexlm/config.go", `(?m)^const Version = "([^"]+)"$`},
+		{"sdk/cpp/src/session/client.h", `kSdkVersion = "([^"]+)";`},
+		{"sdk/cpp/CMakeLists.txt", `(?m)^project\(hexlm_sdk VERSION (\S+) `},
+		{"sdk/csharp/src/HexLM.Sdk/HexLM.Sdk.csproj", `<Version>([^<]+)</Version>`},
+		{"sdk/python/src/hexlm/__init__.py", `(?m)^__version__ = "([^"]+)"$`},
+	}
+	want := ""
+	for _, source := range sources {
+		text := readReleaseText(t, filepath.Join(root, filepath.FromSlash(source.path)))
+		match := regexp.MustCompile(source.pattern).FindStringSubmatch(text)
+		if match == nil {
+			t.Fatalf("%s declares no SDK version", source.path)
+		}
+		if want == "" {
+			want = match[1]
+		} else if match[1] != want {
+			t.Errorf("%s declares SDK version %s, want %s like sdk/go", source.path, match[1], want)
+		}
+	}
+}
+
 func releaseFactsRepoRoot(t *testing.T) string {
 	t.Helper()
 
