@@ -158,13 +158,14 @@ func (m *MemoryStore) CreateSeated(session Session, seatCap int, now time.Time) 
 	if _, exists := m.sessions[session.SessionID]; exists {
 		return nil, ErrDuplicate
 	}
-	taken := 0
+	holders := map[string]bool{}
 	for id := range m.byOrg[session.OrganizationID] {
-		if entry := m.sessions[id]; entry != nil && entry.session.ChainID != session.ChainID && live(&entry.session, now) {
-			taken++
+		entry := m.sessions[id]
+		if entry != nil && entry.session.ChainID != session.ChainID && live(&entry.session, now) && entry.session.SeatHolder() != session.SeatHolder() {
+			holders[entry.session.SeatHolder()] = true
 		}
 	}
-	if taken >= seatCap {
+	if len(holders) >= seatCap {
 		return nil, ErrSeatPoolFull
 	}
 	var displaced []Session

@@ -139,8 +139,9 @@ func writeEnterpriseView(c *gin.Context, org *models.Organization, status int) {
 }
 
 type createEnterpriseRequest struct {
-	AppID string `json:"app_id"`
-	Name  string `json:"name"`
+	AppID      string `json:"app_id"`
+	Name       string `json:"name"`
+	MemberMode string `json:"member_mode"`
 }
 
 type updateEnterpriseRequest struct {
@@ -148,8 +149,8 @@ type updateEnterpriseRequest struct {
 	SeatCap int    `json:"seat_cap"`
 }
 
-// CreateEnterprise opens an organization on a line that takes enterprises, with a name only: its
-// first renewal brings the seats and the end date.
+// CreateEnterprise opens an organization on a line that takes enterprises, with a name and its member
+// mode only: its first renewal brings the seats and the end date.
 func CreateEnterprise(c *gin.Context) {
 	var req createEnterpriseRequest
 	if err := bindStrictJSON(c, &req); err != nil || strings.TrimSpace(req.AppID) == "" {
@@ -160,9 +161,9 @@ func CreateEnterprise(c *gin.Context) {
 		c.JSON(http.StatusForbidden, gin.H{"error": endUserAppAccessError})
 		return
 	}
-	org, err := serviceProvider().Organization().WithContext(c.Request.Context()).Create(req.AppID, services.OrganizationInput{Name: req.Name}, time.Now())
+	org, err := serviceProvider().Organization().WithContext(c.Request.Context()).Create(req.AppID, services.OrganizationInput{Name: req.Name, MemberMode: req.MemberMode}, time.Now())
 	if err != nil {
-		writeEnterpriseError(c, err)
+		writeMemberError(c, err)
 		return
 	}
 	recordEnterpriseOperation(c, org, "create", "新建企业 "+org.Name)
@@ -277,8 +278,9 @@ func CreateEnterpriseAccount(c *gin.Context) {
 		writeEnterpriseError(c, err)
 		return
 	}
+	userID, _ := getUserID(c)
 	identity, err := serviceProvider().Organization().WithContext(c.Request.Context()).
-		CreateSharedAccount(org.AppID, org.OrganizationID, strings.TrimSpace(req.UserName), password, time.Now())
+		CreateSharedAccount(org.AppID, org.OrganizationID, strings.TrimSpace(req.UserName), password, userID, time.Now())
 	if errors.Is(err, services.ErrOrganizationNotFound) {
 		writeEnterpriseError(c, err)
 		return
@@ -291,7 +293,11 @@ func CreateEnterpriseAccount(c *gin.Context) {
 	if identity.Credential.UserName != nil {
 		userName = *identity.Credential.UserName
 	}
-	recordEnterpriseOperation(c, org, "create_account", "新建共用账号 "+userName)
+	label := "新建共用账号 "
+	if services.PerUser(org) {
+		label = "新建成员账号 "
+	}
+	recordEnterpriseOperation(c, org, "create_account", label+userName)
 	c.JSON(http.StatusCreated, gin.H{"end_user_id": identity.EndUser.EndUserID, "user_name": userName, "password": password})
 }
 
@@ -303,7 +309,7 @@ func CreateEnterpriseCard(c *gin.Context) {
 	}
 	identity, code, err := serviceProvider().Organization().WithContext(c.Request.Context()).CreateSharedCard(org.AppID, org.OrganizationID, time.Now())
 	if err != nil {
-		writeEnterpriseError(c, err)
+		writeMemberError(c, err)
 		return
 	}
 	recordEnterpriseOperation(c, org, "create_card", "新建共用卡号 "+shortID(identity.EndUser.EndUserID))
@@ -343,7 +349,7 @@ func EnrollEnterpriseDogs(c *gin.Context) {
 	}
 	results, err := serviceProvider().Organization().WithContext(c.Request.Context()).EnrollSharedDogs(org.AppID, org.OrganizationID, dogs, time.Now())
 	if err != nil {
-		writeEnterpriseError(c, err)
+		writeMemberError(c, err)
 		return
 	}
 	created, failed := []enrolledDog{}, []failedDog{}
@@ -455,6 +461,9 @@ func GrantEnterpriseDevice(c *gin.Context) {
 // grantDevice, ungrantDevice and dropDevice work on the machine in the path for whoever passed the
 // checks before; the operation log records that caller.
 func grantDevice(c *gin.Context, org *models.Organization) {
+	if refuseSharedListOnPerUser(c, org) {
+		return
+	}
 	userID, _ := getUserID(c)
 	if _, err := serviceProvider().Organization().WithContext(c.Request.Context()).
 		Grant(org.AppID, org.OrganizationID, c.Param("chain_id"), userID, time.Now()); err != nil {
@@ -475,6 +484,9 @@ func UngrantEnterpriseDevice(c *gin.Context) {
 }
 
 func ungrantDevice(c *gin.Context, org *models.Organization) {
+	if refuseSharedListOnPerUser(c, org) {
+		return
+	}
 	if err := serviceProvider().Organization().WithContext(c.Request.Context()).
 		Ungrant(org.AppID, org.OrganizationID, c.Param("chain_id"), time.Now()); err != nil {
 		writeEnterpriseError(c, err)

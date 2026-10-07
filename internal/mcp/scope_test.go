@@ -39,7 +39,7 @@ func setupMCPScopeTestDB(t *testing.T) *gorm.DB {
 		&models.App{}, &models.Agent{}, &models.EndUser{}, &models.Credential{}, &models.OAuthBinding{}, &models.Entitlement{},
 		&models.EnforcementRecord{}, &models.WebhookConfig{}, &models.WebhookDelivery{}, &models.LevelPolicy{}, &models.LevelCredit{}, &models.LevelTrial{}, &models.LevelLedger{}, &models.ActiveDay{}, &models.InviteReward{}, &models.Appeal{}, &models.RedeemCode{}, &models.CoinSpend{}, &models.TimeSpend{}, &models.Purchase{},
 		&models.Session{}, &models.OperationLog{}, &models.CardFetchRecord{}, &models.Edition{}, &models.User{},
-		&models.Organization{}, &models.SeatGrant{}, &models.SeatLog{},
+		&models.Organization{}, &models.SeatGrant{}, &models.OrgProvider{}, &models.SeatLog{},
 	))
 	t.Cleanup(func() {
 		if sqlDB, err := db.DB(); err == nil {

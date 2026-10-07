@@ -135,7 +135,7 @@ func newHarness(t *testing.T, configure func(*harness)) *harness {
 		&models.EnforcementRecord{}, &models.WebhookConfig{}, &models.WebhookDelivery{}, &models.LevelPolicy{}, &models.LevelCredit{}, &models.LevelTrial{}, &models.LevelLedger{}, &models.ActiveDay{}, &models.InviteReward{}, &models.Appeal{}, &models.RedeemCode{}, &models.Purchase{}, &models.Device{}, &models.ReissueCredential{},
 		&models.BootNonce{}, &models.LoginLog{}, &models.EditionBase{}, &models.Edition{}, &models.TierFeatureMap{}, &models.CoinSpend{}, &models.TimeSpend{},
 		&models.PushMessage{}, &models.SignupPolicy{}, &models.SenderConfig{}, &models.VerifyCode{}, &models.CodeSendLog{},
-		&models.RiskSignal{}, &models.Organization{}, &models.SeatGrant{}, &models.SeatLog{},
+		&models.RiskSignal{}, &models.Organization{}, &models.SeatGrant{}, &models.OrgProvider{}, &models.SeatLog{},
 	))
 	h := &harness{
 		t: t, db: db, now: time.Now().Truncate(time.Millisecond), store: termsession.NewMemoryStore(),

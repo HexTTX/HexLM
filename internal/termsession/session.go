@@ -20,6 +20,9 @@ type Session struct {
 	// OrganizationID is set on sessions of enterprise identities: each one holds a seat of that
 	// organization while it lives.
 	OrganizationID string
+	// SeatKey is what the session holds its seat by: empty for its chain, as in a shared
+	// organization, or its person in a per-user one, where one person's sessions share a seat.
+	SeatKey string
 
 	SessionKey []byte
 	SignKey    []byte
@@ -114,10 +117,10 @@ type Store interface {
 	// It returns the sessions it ended or removed.
 	Create(session Session, quota int, now time.Time) ([]Session, error)
 	// CreateSeated stores a session of an enterprise identity. Sessions of one organization count
-	// against its seats by chain: the session of the same chain is replaced and takes no second
-	// seat. When the other chains already hold seatCap live sessions it returns ErrSeatPoolFull
-	// and changes nothing; counting and storing are one step, so two machines cannot both take
-	// the last seat.
+	// against its seats by seat holder: the session of the same chain is replaced, and sessions of
+	// one holder take one seat. When other holders already take seatCap seats it returns
+	// ErrSeatPoolFull and changes nothing; counting and storing are one step, so two machines
+	// cannot both take the last seat.
 	CreateSeated(session Session, seatCap int, now time.Time) ([]Session, error)
 	// Get returns a live session, ErrNotFound, or *EndedError.
 	Get(sessionID string, now time.Time) (Session, error)
@@ -143,4 +146,12 @@ type Store interface {
 	SetThrottled(appID, endUserID string, on bool) int
 	// Sweep drops expired sessions and end records.
 	Sweep(now time.Time) int
+}
+
+// SeatHolder is what the session takes its seat by: its seat key, or its chain without one.
+func (s Session) SeatHolder() string {
+	if s.SeatKey != "" {
+		return s.SeatKey
+	}
+	return s.ChainID
 }

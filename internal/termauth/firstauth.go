@@ -498,14 +498,15 @@ func (a *attempt) issue(identity *services.Identity, deviceID string) termserver
 		}
 		return internalError(message, err)
 	}
-	// An enterprise machine stays registered when the gate turns it away: the list names its chain.
+	// An enterprise machine stays registered when the gate turns it away: the list names its chain,
+	// or in a per-user organization its person.
 	if org != nil {
 		// A machine signing in again pushes out its own earlier session, so it never competes with
 		// itself for a seat.
 		for _, replaced := range issued.ReplacedChainIDs {
 			a.f.store().End(termsession.Match{ChainID: replaced}, termsession.EndKicked, a.now)
 		}
-		listed, err := orgs.HasGrant(issued.Chain.ChainID)
+		listed, err := orgs.Admits(org, endUserID, issued.Chain.ChainID)
 		if err != nil {
 			return abandon("first authentication could not read the seat list", err)
 		}
@@ -523,6 +524,9 @@ func (a *attempt) issue(identity *services.Identity, deviceID string) termserver
 	session.Throttled = throttled(a.ctx, a.f.opts.DB, a.app.AppID, identity.EndUser.EndUserID, a.now)
 	if org != nil {
 		session.OrganizationID = org.OrganizationID
+		if services.PerUser(org) {
+			session.SeatKey = endUserID
+		}
 		_, err = a.f.store().CreateSeated(session, org.SeatCap, a.now)
 		if errors.Is(err, termsession.ErrSeatPoolFull) {
 			a.recordGate(orgs, org, issued.Chain.ChainID, models.SeatPoolFull)

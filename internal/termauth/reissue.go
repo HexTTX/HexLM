@@ -182,7 +182,8 @@ type rebuild struct {
 
 // seated rebuilds the session of an enterprise machine. The seat gate runs before the key turns
 // over, so a machine turned away keeps its key and can try again: the organization must be
-// enabled, the chain on its list, and a seat free, which the session takes as it is stored.
+// enabled, the chain (or, per-user, the person) on its list, and a seat free, which the session
+// takes as it is stored.
 func (r reissue) seated(rb *rebuild) termserver.Outcome {
 	now := rb.req.Now
 	orgs := services.NewOrganizationService(r.opts.DB).WithContext(rb.ctx)
@@ -193,7 +194,7 @@ func (r reissue) seated(rb *rebuild) termserver.Outcome {
 	if err != nil {
 		return internalError("session rebuild could not read the organization", err)
 	}
-	listed, err := orgs.HasGrant(rb.chain.ChainID)
+	listed, err := orgs.Admits(org, rb.chain.EndUserID, rb.chain.ChainID)
 	if err != nil {
 		return internalError("session rebuild could not read the seat list", err)
 	}
@@ -215,6 +216,9 @@ func (r reissue) seated(rb *rebuild) termserver.Outcome {
 	session.Hint = pendingHint(rb.ctx, r.opts.DB, rb.app.AppID, rb.chain.EndUserID)
 	session.Throttled = throttled(rb.ctx, r.opts.DB, rb.app.AppID, rb.chain.EndUserID, now)
 	session.OrganizationID = org.OrganizationID
+	if services.PerUser(org) {
+		session.SeatKey = rb.chain.EndUserID
+	}
 	_, err = r.store().CreateSeated(session, org.SeatCap, now)
 	if errors.Is(err, termsession.ErrSeatPoolFull) {
 		record(models.SeatPoolFull)

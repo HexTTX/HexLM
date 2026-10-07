@@ -530,6 +530,7 @@ func databaseSchemaModels() []interface{} {
 		&models.LevelTrial{},
 		&models.InviteReward{},
 		&models.Appeal{},
+		&models.OrgProvider{},
 		&models.LoginLog{},
 		&models.ScriptErrorLog{},
 	}

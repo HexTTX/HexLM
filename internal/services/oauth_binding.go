@@ -103,6 +103,11 @@ func bindingViews(rows []models.OAuthBinding) []OAuthBindingView {
 	})
 	views := make([]OAuthBindingView, 0, len(rows))
 	for _, row := range rows {
+		// A member's key from the organization's identity source is the identity itself, not a
+		// personal key to list or unbind.
+		if !slices.Contains(OAuthIssuers, row.Issuer) {
+			continue
+		}
 		views = append(views, OAuthBindingView{Issuer: row.Issuer, BoundAt: row.BoundAt})
 	}
 	return views
@@ -114,7 +119,9 @@ type BindOAuthInput struct {
 	EndUserID string
 	Issuer    string
 	Subject   string
-	Now       time.Time
+	// DisplayName is the name an organization's identity source gave the member.
+	DisplayName string
+	Now         time.Time
 }
 
 // BindOAuth adds a key. A subject another identity holds answers ErrOAuthSubjectTaken; a second
@@ -126,7 +133,7 @@ func (s *IdentityService) BindOAuth(input BindOAuthInput) error {
 func bindOAuthInTx(tx *gorm.DB, input BindOAuthInput) error {
 	row := models.OAuthBinding{
 		ID: uuid.NewString(), AppID: input.App.AppID, EndUserID: input.EndUserID, Issuer: input.Issuer,
-		SubjectID: input.Subject, OwnerID: input.App.UserID, BoundAt: input.Now,
+		SubjectID: input.Subject, OwnerID: input.App.UserID, BoundAt: input.Now, DisplayName: input.DisplayName,
 	}
 	err := tx.Create(&row).Error
 	switch {

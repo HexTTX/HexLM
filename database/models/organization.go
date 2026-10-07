@@ -2,8 +2,9 @@ package models
 
 import "time"
 
-// Member modes of an organization. Only Shared is built: per-user members come with organization
-// OAuth and enterprise SSO.
+// Member modes of an organization, chosen when it is made and never changed. Shared machines use
+// shared credentials and hold seats by chain; per-user members each have an identity of their own,
+// from the organization's identity source or an account the owner opens, and hold one seat each.
 const (
 	OrgMemberShared  = "shared"
 	OrgMemberPerUser = "per_user"

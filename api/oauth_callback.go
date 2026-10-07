@@ -23,7 +23,7 @@ var oauthCallback = sync.OnceValue(func() *oauthlogin.Callback {
 func OAuthCallback(c *gin.Context) {
 	issuer := c.Param("issuer")
 	page := oauthlogin.Page{Result: oauthlogin.ResultExpired}
-	if slices.Contains(services.OAuthIssuers, issuer) {
+	if slices.Contains(services.OAuthIssuers, issuer) || services.IsOrgProviderID(issuer) {
 		page = oauthCallback().Handle(c.Request.Context(), issuer, c.Request.URL.Query(), time.Now())
 	}
 	oauthlogin.WritePage(c.Writer, page)

@@ -31,7 +31,7 @@ func TestOrgPortalWorksOnItsOwnOrganizationWithoutAddresses(t *testing.T) {
 	orgs := services.NewOrganizationService(db)
 	org, err := orgs.Create("end-user-line", services.OrganizationInput{Name: "Lab", SeatCap: 1}, time.Now())
 	require.NoError(t, err)
-	account, err := orgs.CreateSharedAccount("end-user-line", org.OrganizationID, "lab_shared", "Correct-Horse-9", time.Now())
+	account, err := orgs.CreateSharedAccount("end-user-line", org.OrganizationID, "lab_shared", "Correct-Horse-9", "", time.Now())
 	require.NoError(t, err)
 	shared := account.EndUser.EndUserID
 	app, err := services.LoadTerminalApp(db, "end-user-line")

@@ -137,8 +137,14 @@ func (d *Dispatcher) changePass(c *call) termserver.Outcome {
 	}
 	if identity.Credential.OrganizationID != nil {
 		// A shared enterprise password belongs to every machine on the seat list; only the owner
-		// or the organization's admin resets it. Shared is the only member mode so far.
-		return reject(termv1.Status_STATUS_SHARED_CRED_LOCKED)
+		// or the organization's admin resets it. A per-user member's account is their own.
+		org, err := services.NewOrganizationService(d.opts.DB).WithContext(c.ctx).ForCredential(c.req.Session.AppID, &identity.Credential)
+		if err != nil && !errors.Is(err, services.ErrOrganizationNotFound) {
+			return internalError("daily action could not read the organization", err)
+		}
+		if !services.PerUser(org) {
+			return reject(termv1.Status_STATUS_SHARED_CRED_LOCKED)
+		}
 	}
 	if d.opts.Passwords == nil {
 		return internalError("daily action has no password check", errors.New("no password checker configured"))

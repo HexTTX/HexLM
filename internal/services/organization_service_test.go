@@ -37,7 +37,7 @@ func openOrg(t *testing.T, orgs *OrganizationService, name string, seats int) *m
 
 func sharedAccount(t *testing.T, orgs *OrganizationService, org *models.Organization, name string) *Identity {
 	t.Helper()
-	identity, err := orgs.CreateSharedAccount(orgTestLine, org.OrganizationID, name, "Correct-Horse-9", identityTestNow)
+	identity, err := orgs.CreateSharedAccount(orgTestLine, org.OrganizationID, name, "Correct-Horse-9", "", identityTestNow)
 	require.NoError(t, err)
 	return identity
 }
@@ -110,7 +110,7 @@ func TestSharedCredentialsAreMadeInsideTheirOrganization(t *testing.T) {
 	require.NoError(t, db.Take(&dog, "end_user_id = ?", enrolled[0].EndUserID).Error)
 	require.Equal(t, lab.OrganizationID, *dog.OrganizationID)
 
-	_, err = orgs.CreateSharedAccount(orgTestLine, "missing", "nobody", "Correct-Horse-9", identityTestNow)
+	_, err = orgs.CreateSharedAccount(orgTestLine, "missing", "nobody", "Correct-Horse-9", "", identityTestNow)
 	require.ErrorIs(t, err, ErrOrganizationNotFound)
 }
 

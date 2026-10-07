@@ -109,7 +109,7 @@ func newHarness(t *testing.T) *harness {
 	require.NoError(t, db.AutoMigrate(
 		&models.App{}, &models.EndUser{}, &models.Credential{}, &models.OAuthBinding{}, &models.OAuthApp{}, &models.SignupPolicy{}, &models.Entitlement{}, &models.EnforcementRecord{}, &models.WebhookConfig{}, &models.WebhookDelivery{}, &models.LevelPolicy{}, &models.LevelCredit{}, &models.LevelTrial{}, &models.LevelLedger{}, &models.ActiveDay{}, &models.InviteReward{}, &models.Appeal{},
 		&models.RedeemCode{}, &models.Purchase{}, &models.CoinSpend{}, &models.EditionBase{}, &models.Edition{}, &models.TierFeatureMap{},
-		&models.PushMessage{}, &models.PushSend{}, &models.Organization{}, &models.SeatGrant{}, &models.SeatLog{},
+		&models.PushMessage{}, &models.PushSend{}, &models.Organization{}, &models.SeatGrant{}, &models.OrgProvider{}, &models.SeatLog{},
 		&models.Pricing{}, &models.Coupon{}, &models.PriceSale{}, &models.MerchantConfig{}, &models.PayCapBucket{},
 	))
 	require.NoError(t, db.Create(&models.App{
@@ -302,6 +302,15 @@ func TestChangePassProvesTheOldPasswordBehindTheAccountGate(t *testing.T) {
 	enterprise := h.createAccount("carol", "org-1")
 	result, _ = h.act(h.signIn(enterprise), changePass("pw-5", password, "Fresh-Horse-7"))
 	require.Equal(t, termv1.Status_STATUS_SHARED_CRED_LOCKED, result.Status)
+
+	// A per-user member's account is their own.
+	require.NoError(t, h.db.Create(&models.Organization{
+		OrganizationID: "org-2", AppID: lineID, Name: "Office", SeatCap: 2, MemberMode: models.OrgMemberPerUser,
+		Status: models.OrgStatusActive, CreatedAt: h.now, UpdatedAt: h.now,
+	}).Error)
+	member := h.createAccount("dave", "org-2")
+	result, _ = h.act(h.signIn(member), changePass("pw-6", password, "Fresh-Horse-7"))
+	require.Equal(t, termv1.Status_STATUS_SUCCESS, result.Status)
 }
 
 func TestAnEnterpriseIdentityRedeemsNoCards(t *testing.T) {

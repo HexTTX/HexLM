@@ -64,6 +64,8 @@ type OrganizationInput struct {
 	Name      string
 	SeatCap   int
 	ExpiresAt *time.Time
+	// MemberMode is shared or per_user; empty is shared. It never changes afterwards.
+	MemberMode string
 }
 
 func (in OrganizationInput) normalized() (OrganizationInput, error) {
@@ -71,11 +73,18 @@ func (in OrganizationInput) normalized() (OrganizationInput, error) {
 	if in.Name == "" || utf8.RuneCountInString(in.Name) > maxOrganizationNameRunes || in.SeatCap < 0 || in.SeatCap > maxOrganizationSeats {
 		return in, ErrOrganizationInvalid
 	}
+	switch in.MemberMode {
+	case "":
+		in.MemberMode = models.OrgMemberShared
+	case models.OrgMemberShared, models.OrgMemberPerUser:
+	default:
+		return in, ErrMemberModeInvalid
+	}
 	return in, nil
 }
 
-// Create opens an organization on a line that takes enterprise authorization. Only the shared
-// member mode exists so far.
+// Create opens an organization on a line that takes enterprise authorization, shared or per-user
+// for good.
 func (s *OrganizationService) Create(appID string, in OrganizationInput, now time.Time) (*models.Organization, error) {
 	in, err := in.normalized()
 	if err != nil {
@@ -83,7 +92,7 @@ func (s *OrganizationService) Create(appID string, in OrganizationInput, now tim
 	}
 	org := &models.Organization{
 		OrganizationID: uuid.NewString(), AppID: appID, Name: in.Name, SeatCap: in.SeatCap,
-		MemberMode: models.OrgMemberShared, Status: models.OrgStatusActive, ExpiresAt: in.ExpiresAt,
+		MemberMode: in.MemberMode, Status: models.OrgStatusActive, ExpiresAt: in.ExpiresAt,
 		CreatedAt: now, UpdatedAt: now,
 	}
 	err = s.db.Transaction(func(tx *gorm.DB) error {
@@ -239,6 +248,9 @@ func (s *OrganizationService) Delete(appID, orgID string, now time.Time) error {
 		if admins, err = deleteOrgAdminsTx(tx, orgs); err != nil {
 			return err
 		}
+		if err := tx.Where("organization_id = ?", orgID).Delete(&models.OrgProvider{}).Error; err != nil {
+			return err
+		}
 		return tx.Where("app_id = ? AND organization_id = ?", appID, orgID).Delete(&models.Organization{}).Error
 	})
 	if err != nil {
@@ -250,22 +262,35 @@ func (s *OrganizationService) Delete(appID, orgID string, now time.Time) error {
 	return nil
 }
 
-// CreateSharedAccount opens a shared user name and password for the organization.
-func (s *OrganizationService) CreateSharedAccount(appID, orgID, userName, password string, now time.Time) (*Identity, error) {
-	if _, err := s.Get(appID, orgID); err != nil {
+// CreateSharedAccount opens a user name and password for the organization: shared by its machines,
+// or one member's own in a per-user organization, who is on the list at once.
+func (s *OrganizationService) CreateSharedAccount(appID, orgID, userName, password, grantedBy string, now time.Time) (*Identity, error) {
+	org, err := s.Get(appID, orgID)
+	if err != nil {
 		return nil, err
 	}
-	return NewIdentityService(s.db).CreateEndUser(CreateEndUserInput{
+	identity, err := NewIdentityService(s.db).CreateEndUser(CreateEndUserInput{
 		AppID: appID, Mode: models.EndUserModeAccount, UserName: userName, Password: password, OrganizationID: orgID, Now: now,
 	})
+	if err != nil || !PerUser(org) {
+		return identity, err
+	}
+	if err := grantMemberInTx(s.db, appID, orgID, identity.EndUser.EndUserID, grantedBy, now); err != nil {
+		return nil, err
+	}
+	return identity, nil
 }
 
 // CreateSharedCard opens a shared card number for the organization and returns it; the number is
 // shown this once and kept only as a hash. It signs in like any card identity but is no redeem
 // code, so it can never be redeemed.
 func (s *OrganizationService) CreateSharedCard(appID, orgID string, now time.Time) (*Identity, string, error) {
-	if _, err := s.Get(appID, orgID); err != nil {
+	org, err := s.Get(appID, orgID)
+	if err != nil {
 		return nil, "", err
+	}
+	if PerUser(org) {
+		return nil, "", ErrOrganizationPerUserAccounts
 	}
 	seed := make([]byte, 16)
 	if _, err := rand.Read(seed); err != nil {
@@ -287,8 +312,12 @@ func (s *OrganizationService) CreateSharedCard(appID, orgID string, now time.Tim
 // EnrollSharedDogs registers dogs as shared credentials of the organization, each independent of
 // the others like the user list's enrollment.
 func (s *OrganizationService) EnrollSharedDogs(appID, orgID string, dogs []DogInput, now time.Time) ([]DogEnrollment, error) {
-	if _, err := s.Get(appID, orgID); err != nil {
+	org, err := s.Get(appID, orgID)
+	if err != nil {
 		return nil, err
+	}
+	if PerUser(org) {
+		return nil, ErrOrganizationPerUserAccounts
 	}
 	return NewIdentityService(s.db).enrollDogs(appID, orgID, dogs, now), nil
 }
@@ -430,7 +459,8 @@ func (s *OrganizationService) HasGrant(chainID string) (bool, error) {
 // RecordGate writes one decision of the seat gate. A refusal right after a refusal of the same
 // machine with the same outcome adds to that row instead, so a machine retrying in a loop cannot
 // grow the table; the row moves to the machine's newest chain, since every first authentication
-// gives it one. An admission always starts a row of its own.
+// gives it one. In a per-user organization the same person stands for the same machine. An
+// admission always starts a row of its own.
 func (s *OrganizationService) RecordGate(org *models.Organization, chainID, outcome string, now time.Time) error {
 	var owner *models.ReissueCredential
 	var found models.ReissueCredential
@@ -441,7 +471,11 @@ func (s *OrganizationService) RecordGate(org *models.Organization, chainID, outc
 	}
 	if outcome != models.SeatGranted {
 		var last models.SeatLog
-		err := sameMachineRows(s.db, chainID, owner).Order("occurred_at DESC").Order("seat_log_id DESC").Take(&last).Error
+		rows := sameMachineRows(s.db, chainID, owner)
+		if PerUser(org) && owner != nil {
+			rows = s.db.Where("organization_id = ? AND end_user_id = ?", org.OrganizationID, owner.EndUserID)
+		}
+		err := rows.Order("occurred_at DESC").Order("seat_log_id DESC").Take(&last).Error
 		switch {
 		case err == nil && last.Outcome == outcome:
 			return s.db.Model(&models.SeatLog{}).Where("seat_log_id = ?", last.SeatLogID).

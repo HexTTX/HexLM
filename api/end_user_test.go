@@ -39,7 +39,7 @@ func setupEndUserAPITest(t *testing.T) *gorm.DB {
 		&models.RedeemCode{}, &models.CoinSpend{}, &models.TimeSpend{}, &models.Purchase{}, &models.Session{}, &models.LoginLog{}, &models.OperationLog{},
 		&models.Device{}, &models.ReissueCredential{}, &models.EditionBase{}, &models.Edition{}, &models.TierFeatureMap{}, &models.Pricing{}, &models.Coupon{}, &models.PriceSale{},
 		&models.PushMessage{}, &models.PushSend{}, &models.RiskSignal{}, &models.ReachSceneText{},
-		&models.Organization{}, &models.SeatGrant{}, &models.SeatLog{},
+		&models.Organization{}, &models.SeatGrant{}, &models.OrgProvider{}, &models.SeatLog{},
 		&models.CloudVarEntry{}, &models.CredHostEntry{}, &models.TelemetryEvent{},
 	))
 	core.DB = db

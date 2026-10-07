@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
+	"errors"
 	"html/template"
 	"net/http"
 	"net/url"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"hexlm/internal/kit"
+	"hexlm/internal/oidc"
 	"hexlm/internal/services"
 
 	"go.uber.org/zap"
@@ -67,6 +69,9 @@ func (c *Callback) Handle(ctx context.Context, issuer string, query url.Values, 
 		page.Result = c.fail(ctx, ticket, ReasonDenied, now)
 		return page
 	}
+	if services.IsOrgProviderID(issuer) {
+		return c.organization(ctx, ticket, issuer, code, page, now)
+	}
 	app, err := services.NewOAuthAppService(c.DB).EnabledOAuthApp(ticket.OwnerID, issuer)
 	if err != nil || app == nil {
 		if err != nil {
@@ -83,6 +88,38 @@ func (c *Callback) Handle(ctx context.Context, issuer string, query url.Values, 
 	}
 	if err := c.Tickets.Settle(ctx, ticket, subject, "", now); err != nil {
 		logWarn("oauth callback could not settle its ticket", err, issuer)
+		page.Result = ResultFailed
+		return page
+	}
+	page.Result = ResultDone
+	return page
+}
+
+// organization trades the code at an organization's identity source and checks its ID token, so
+// the ticket carries the person's subject and name.
+func (c *Callback) organization(ctx context.Context, ticket *Ticket, providerID, code string, page Page, now time.Time) Page {
+	source, err := services.OrgProviderForSignIn(c.DB, ticket.AppID, providerID)
+	if err != nil {
+		logWarn("oauth callback could not read the identity source", err, providerID)
+		page.Result = c.fail(ctx, ticket, ReasonAppUnavailable, now)
+		return page
+	}
+	person, err := services.OIDCClient().Redeem(ctx, oidc.Exchange{
+		Issuer: source.Provider.IssuerURL, ClientID: source.Provider.ClientID, ClientSecret: source.ClientSecret, Code: code,
+		RedirectURI: services.OAuthCallbackURL(providerID), Verifier: ticket.Verifier, Nonce: ticket.Nonce,
+	})
+	if err != nil {
+		logWarn("oauth callback could not redeem the code at the identity source", err, providerID)
+		reason := ReasonExchangeFailed
+		if errors.Is(err, oidc.ErrUnreachable) {
+			reason = ReasonIdpUnreachable
+		}
+		page.Result = c.fail(ctx, ticket, reason, now)
+		return page
+	}
+	ticket.DisplayName = person.Name
+	if err := c.Tickets.Settle(ctx, ticket, person.Subject, "", now); err != nil {
+		logWarn("oauth callback could not settle its ticket", err, providerID)
 		page.Result = ResultFailed
 		return page
 	}

@@ -35,6 +35,9 @@ func (a *attempt) oauth(identity *termv1.OAuthIdentity) termserver.Outcome {
 		return reject(termv1.Status_STATUS_FRAME_MALFORMED)
 	}
 	a.log.LoginMethod = "oauth"
+	if services.IsOrgProviderID(issuer) {
+		return a.orgOAuth(issuer, ticketID, deviceID)
+	}
 	if !slices.Contains(services.OAuthIssuers, issuer) {
 		return a.fail(reject(termv1.Status_STATUS_AUTH_FAILED), "mode_closed")
 	}

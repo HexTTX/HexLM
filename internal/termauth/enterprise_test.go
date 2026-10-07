@@ -27,7 +27,7 @@ func enterpriseHarness(t *testing.T, seats int, configure func(*harness)) (*harn
 	orgs := services.NewOrganizationService(h.db)
 	org, err := orgs.Create(lineID, services.OrganizationInput{Name: "Lab", SeatCap: seats}, h.now)
 	require.NoError(t, err)
-	_, err = orgs.CreateSharedAccount(lineID, org.OrganizationID, "lab", password, h.now)
+	_, err = orgs.CreateSharedAccount(lineID, org.OrganizationID, "lab", password, "", h.now)
 	require.NoError(t, err)
 	return h, org, orgs
 }

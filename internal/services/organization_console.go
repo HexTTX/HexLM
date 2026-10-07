@@ -36,7 +36,9 @@ type OrganizationView struct {
 	Status         string     `json:"status"`
 	Expired        bool       `json:"expired"`
 	ExpiresAt      *time.Time `json:"expires_at"`
-	// SeatsInUse counts live sessions; Listed and Registered count live chains on the list and in all.
+	// SeatsInUse counts the seats taken: live sessions by chain, or by person in a per-user
+	// organization. Listed counts live chains on the list, or members on it; Registered all live
+	// chains.
 	SeatsInUse int       `json:"seats_in_use"`
 	Listed     int64     `json:"listed"`
 	Registered int64     `json:"registered"`
@@ -147,17 +149,30 @@ func (s *OrganizationService) views(appID string, orgs []models.Organization, no
 		Group("seat_grants.organization_id").Scan(&listed).Error; err != nil {
 		return nil, err
 	}
-	seats := map[string]int{}
+	var members []orgTally
+	if err := s.db.Model(&models.SeatGrant{}).Select("organization_id, COUNT(*) AS total").
+		Where("app_id = ? AND revoked_at IS NULL AND end_user_id IS NOT NULL AND chain_id IS NULL", appID).
+		Group("organization_id").Scan(&members).Error; err != nil {
+		return nil, err
+	}
+	held := map[string]map[string]bool{}
 	for _, session := range termsession.Default().List(termsession.Match{AppIDs: []string{appID}}, now) {
 		if session.OrganizationID != "" {
-			seats[session.OrganizationID]++
+			if held[session.OrganizationID] == nil {
+				held[session.OrganizationID] = map[string]bool{}
+			}
+			held[session.OrganizationID][session.SeatHolder()] = true
 		}
 	}
 	for _, org := range orgs {
+		listedHere := tallyOf(listed, org.OrganizationID)
+		if PerUser(&org) {
+			listedHere = tallyOf(members, org.OrganizationID)
+		}
 		views = append(views, OrganizationView{
 			OrganizationID: org.OrganizationID, Name: org.Name, SeatCap: org.SeatCap, MemberMode: org.MemberMode,
 			Status: org.Status, Expired: org.Active() && org.ExpiresAt != nil && !now.Before(*org.ExpiresAt),
-			ExpiresAt: org.ExpiresAt, SeatsInUse: seats[org.OrganizationID], Listed: tallyOf(listed, org.OrganizationID),
+			ExpiresAt: org.ExpiresAt, SeatsInUse: len(held[org.OrganizationID]), Listed: listedHere,
 			Registered: tallyOf(registered, org.OrganizationID), ChainCap: org.ChainCap(), CreatedAt: org.CreatedAt,
 		})
 	}
@@ -250,6 +265,16 @@ func (s *OrganizationService) sharedCredentials(appID, orgID string, endUserIDs 
 	if err := query.Order("end_users.created_at").Order("credentials.end_user_id").Scan(&rows).Error; err != nil {
 		return nil, err
 	}
+	// A member from the identity source is named by what the source last called them.
+	var named []models.OAuthBinding
+	if err := s.db.Select("end_user_id", "display_name").Where("app_id = ? AND end_user_id IN (?)", appID, orgMembers(s.db, orgID)).
+		Where("display_name <> ''").Find(&named).Error; err != nil {
+		return nil, err
+	}
+	names := map[string]string{}
+	for _, binding := range named {
+		names[binding.EndUserID] = binding.DisplayName
+	}
 	credentials := make([]SharedCredentialView, 0, len(rows))
 	for _, row := range rows {
 		credential := SharedCredentialView{EndUserID: row.EndUserID, Mode: row.Mode, CreatedAt: row.CreatedAt}
@@ -258,6 +283,8 @@ func (s *OrganizationService) sharedCredentials(appID, orgID string, endUserIDs 
 			credential.Name = *row.UserName
 		case row.DogSerial != nil:
 			credential.Name = *row.DogSerial
+		default:
+			credential.Name = names[row.EndUserID]
 		}
 		credentials = append(credentials, credential)
 	}

@@ -1,4 +1,5 @@
-// Package oauthlogin carries personal third-party sign-in between the terminal and the provider.
+// Package oauthlogin carries third-party sign-in between the terminal and the provider: the owner's
+// personal sign-in apps, and the identity sources of per-user organizations.
 // A terminal gets a ticket and a state; the user authorizes on the provider's page, the provider
 // sends the browser back to the callback with a code and the state; the server trades the code for
 // the person's ID on that platform with the owner's app secret and marks the ticket; the terminal,
@@ -35,6 +36,8 @@ const (
 	ReasonDenied         = "oauth_denied"
 	ReasonAppUnavailable = "oauth_app_unavailable"
 	ReasonExchangeFailed = "oauth_exchange_failed"
+	// ReasonIdpUnreachable is an organization's identity source that could not be reached.
+	ReasonIdpUnreachable = "idp_unreachable"
 )
 
 // PollInterval is how far ahead a pending ticket tells the terminal to ask again.
@@ -72,13 +75,20 @@ type Ticket struct {
 	Purpose string `json:"purpose"`
 	// DeviceID binds a sign-in ticket to the device that asked; SessionID and EndUserID bind a
 	// bind ticket to the session that asked.
-	DeviceID  string    `json:"device_id,omitempty"`
-	SessionID string    `json:"session_id,omitempty"`
-	EndUserID string    `json:"end_user_id,omitempty"`
-	Status    string    `json:"status"`
-	Subject   string    `json:"subject,omitempty"`
-	Reason    string    `json:"reason,omitempty"`
-	ExpiresAt time.Time `json:"expires_at"`
+	DeviceID  string `json:"device_id,omitempty"`
+	SessionID string `json:"session_id,omitempty"`
+	EndUserID string `json:"end_user_id,omitempty"`
+	// Nonce and Verifier go with an organization's identity source: the nonce its ID token must
+	// carry, and the PKCE verifier of the challenge the terminal sent. The verifier never leaves
+	// the server.
+	Nonce    string `json:"nonce,omitempty"`
+	Verifier string `json:"verifier,omitempty"`
+	Status   string `json:"status"`
+	Subject  string `json:"subject,omitempty"`
+	// DisplayName is the name an identity source gave the person.
+	DisplayName string    `json:"display_name,omitempty"`
+	Reason      string    `json:"reason,omitempty"`
+	ExpiresAt   time.Time `json:"expires_at"`
 }
 
 // Tickets stores tickets in the cache for the auth window.
