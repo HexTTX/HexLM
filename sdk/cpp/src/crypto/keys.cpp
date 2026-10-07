@@ -1,0 +1,206 @@
+#include "crypto/keys.h"
+
+#include <utility>
+
+#include "crypto/hpke.h"
+#include "crypto/primitives.h"
+#include "pb/wire.h"
+#include "util/base64.h"
+
+namespace hexlm::crypto {
+
+namespace {
+
+// A reissue key is used once, so both reissue directions seal with a zero nonce.
+const std::string kZeroIv(kIvSize, '\0');
+
+bool SealAt(std::string_view key, std::string_view write_iv, uint64_t seq, std::string_view aad,
+            std::string_view plaintext, std::string& out) {
+  if (seq >= kSeqLimit) return false;
+  return AesGcmSeal(key, SequenceIv(write_iv, seq), aad, plaintext, out);
+}
+
+bool OpenAt(std::string_view key, std::string_view write_iv, uint64_t seq, std::string_view aad,
+            std::string_view ciphertext, std::string& out) {
+  if (seq >= kSeqLimit) return false;
+  return AesGcmOpen(key, SequenceIv(write_iv, seq), aad, ciphertext, out);
+}
+
+bool ZeroIvSeal(std::string_view reissue_key, std::string_view label, std::string_view aad,
+                std::string_view plaintext, std::string& out) {
+  if (reissue_key.size() != kSecretSize) return false;
+  std::string key;
+  bool ok = Derive(reissue_key, label, kAeadKeySize, key) &&
+            AesGcmSeal(key, kZeroIv, aad, plaintext, out);
+  Wipe(key);
+  return ok;
+}
+
+bool ZeroIvOpen(std::string_view reissue_key, std::string_view label, std::string_view aad,
+                std::string_view ciphertext, std::string& out) {
+  if (reissue_key.size() != kSecretSize) return false;
+  std::string key;
+  bool ok = Derive(reissue_key, label, kAeadKeySize, key) &&
+            AesGcmOpen(key, kZeroIv, aad, ciphertext, out);
+  Wipe(key);
+  return ok;
+}
+
+void AppendU64(std::string& out, uint64_t v) {
+  for (int shift = 56; shift >= 0; shift -= 8) {
+    out.push_back(static_cast<char>((v >> shift) & 0xFF));
+  }
+}
+
+}
+
+bool Derive(std::string_view secret, std::string_view label, size_t n, std::string& out) {
+  std::string prk;
+  bool ok = HkdfExtract("", secret, prk) && HkdfExpand(prk, label, n, out);
+  Wipe(prk);
+  return ok;
+}
+
+std::string SequenceIv(std::string_view write_iv, uint64_t seq) {
+  std::string iv(kIvSize, '\0');
+  for (size_t i = 0; i < 8; i++) {
+    iv[kIvSize - 1 - i] = static_cast<char>((seq >> (8 * i)) & 0xFF);
+  }
+  for (size_t i = 0; i < kIvSize && i < write_iv.size(); i++) {
+    iv[i] = static_cast<char>(iv[i] ^ write_iv[i]);
+  }
+  return iv;
+}
+
+bool Session::Create(std::string_view session_key, Session& out) {
+  if (session_key.size() != kSecretSize) return false;
+  Session s;
+  if (!Derive(session_key, kLabelKeyC2S, kAeadKeySize, s.c2s_key_) ||
+      !Derive(session_key, kLabelKeyS2C, kAeadKeySize, s.s2c_key_) ||
+      !Derive(session_key, kLabelIvC2S, kIvSize, s.c2s_iv_) ||
+      !Derive(session_key, kLabelIvS2C, kIvSize, s.s2c_iv_) ||
+      !Derive(session_key, kLabelRespMac, kMacSize, s.resp_mac_key_)) {
+    return false;
+  }
+  out = std::move(s);
+  return true;
+}
+
+Session::Session(Session&& other) noexcept { *this = std::move(other); }
+
+Session& Session::operator=(Session&& other) noexcept {
+  if (this != &other) {
+    Clear();
+    c2s_key_ = std::move(other.c2s_key_);
+    s2c_key_ = std::move(other.s2c_key_);
+    c2s_iv_ = std::move(other.c2s_iv_);
+    s2c_iv_ = std::move(other.s2c_iv_);
+    resp_mac_key_ = std::move(other.resp_mac_key_);
+    // A moved-from string may keep its buffer under the small-string optimization.
+    other.Clear();
+  }
+  return *this;
+}
+
+Session::~Session() { Clear(); }
+
+void Session::Clear() {
+  Wipe(c2s_key_);
+  Wipe(s2c_key_);
+  Wipe(c2s_iv_);
+  Wipe(s2c_iv_);
+  Wipe(resp_mac_key_);
+}
+
+bool Session::SealRequest(uint64_t seq, std::string_view aad, std::string_view plaintext,
+                          std::string& out) const {
+  return SealAt(c2s_key_, c2s_iv_, seq, aad, plaintext, out);
+}
+
+bool Session::OpenResponse(uint64_t seq, std::string_view aad, std::string_view ciphertext,
+                           std::string& out) const {
+  return OpenAt(s2c_key_, s2c_iv_, seq, aad, ciphertext, out);
+}
+
+bool Session::ResponseMac(std::initializer_list<std::string_view> parts, std::string& mac) const {
+  return HmacSha256(resp_mac_key_, parts, mac);
+}
+
+bool RequestMac(std::string_view sign_key, std::initializer_list<std::string_view> parts,
+                std::string& mac) {
+  return HmacSha256(sign_key, parts, mac);
+}
+
+bool SealReissueNonce(std::string_view reissue_key, std::string_view aad, std::string_view nonce,
+                      std::string& out) {
+  return ZeroIvSeal(reissue_key, kLabelReissueReq, aad, nonce, out);
+}
+
+bool OpenReissueEnvelope(std::string_view old_reissue_key, std::string_view aad,
+                         std::string_view ciphertext, std::string& out) {
+  return ZeroIvOpen(old_reissue_key, kLabelReissueResp, aad, ciphertext, out);
+}
+
+bool ParsePublicKey(std::string_view text, VersionKey& out) {
+  if (text.substr(0, kPublicKeyPrefix.size()) != kPublicKeyPrefix) return false;
+  std::string raw;
+  if (!util::Base64Decode(std::string(text.substr(kPublicKeyPrefix.size())), raw) ||
+      raw.size() != kEd25519PublicKeySize + kX25519Size) {
+    return false;
+  }
+  out.sign_public = raw.substr(0, kEd25519PublicKeySize);
+  out.exchange_public = raw.substr(kEd25519PublicKeySize);
+  return true;
+}
+
+bool SealIdentity(std::string_view exchange_public, std::string_view aad,
+                  std::string_view plaintext, std::string& out) {
+  return HpkeSeal(exchange_public, kInfoBoot, aad, plaintext, out);
+}
+
+bool OpenEnvelope(std::string_view reply_private, std::string_view aad, std::string_view envelope,
+                  std::string& out) {
+  return HpkeOpen(reply_private, kInfoEnvelope, aad, envelope, out);
+}
+
+bool CutSig(std::string_view payload, std::string& rest, std::string& sig) {
+  const auto* begin = reinterpret_cast<const uint8_t*>(payload.data());
+  pb::Reader reader(begin, payload.size());
+  std::string kept;
+  kept.reserve(payload.size());
+  bool found = false;
+  pb::Field field;
+  for (const uint8_t* start = reader.Position(); reader.Next(field); start = reader.Position()) {
+    if (field.number != kSigField) {
+      kept.append(reinterpret_cast<const char*>(start),
+                  static_cast<size_t>(reader.Position() - start));
+      continue;
+    }
+    if (found || field.wire != 2) return false;
+    sig.assign(reinterpret_cast<const char*>(field.bytes), field.length);
+    found = true;
+  }
+  if (!reader.Ok() || !found) return false;
+  rest = std::move(kept);
+  return true;
+}
+
+bool VerifyBootResp(std::string_view sign_public, std::string_view signed_header,
+                    std::string_view payload) {
+  std::string rest, sig;
+  if (!CutSig(payload, rest, sig) || sig.size() != kEd25519SignatureSize) return false;
+  std::string message(signed_header);
+  message.append(rest);
+  return Ed25519Verify(sign_public, message, sig);
+}
+
+std::string DogSignedMessage(std::string_view inner_nonce, std::string_view reply_public,
+                             uint64_t timestamp) {
+  std::string message;
+  message.reserve(kDogMessageSize);
+  message.append(inner_nonce).append(reply_public);
+  AppendU64(message, timestamp);
+  return message;
+}
+
+}
