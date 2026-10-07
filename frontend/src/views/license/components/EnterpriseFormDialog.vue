@@ -1,6 +1,7 @@
 <script setup lang="ts">
-// EnterpriseFormDialog: opens an organization by name, or renames one and lowers its seats. Seats
-// and the end date come from seat orders; a new organization starts with none.
+// EnterpriseFormDialog: opens an organization by name and member mode, or renames one and lowers
+// its seats. Seats and the end date come from seat orders; a new organization starts with none.
+// The member mode is chosen once and only shown afterwards.
 import { computed, reactive, watch } from 'vue';
 import { Building2, Loader2, Pencil } from 'lucide-vue-next';
 import DialogHeaderRow from '@/components/DialogHeaderRow.vue';
@@ -10,11 +11,13 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useToast } from '@/composables/useToast';
 import { dialogInputClass } from '@/lib/dialogFormStyles';
-import type { Enterprise } from '@/types/enterprise';
+import { MEMBER_MODE_OPTIONS, type Enterprise, type MemberMode } from '@/types/enterprise';
+import { cn } from '@/lib/utils';
 
-// A new organization sends its name; an edit sends the name and the seats.
+// A new organization sends its name and member mode; an edit sends the name and the seats.
 export interface EnterpriseFormPayload {
     name: string;
+    member_mode?: MemberMode;
     seat_cap?: number;
 }
 
@@ -33,14 +36,14 @@ const emit = defineEmits<{
 }>();
 
 const toast = useToast();
-const form = reactive({ name: '', seat_cap: '' });
+const form = reactive({ name: '', seat_cap: '', member_mode: 'shared' as MemberMode });
 const editing = computed(() => Boolean(props.enterprise));
 const inputClass = ['h-9 w-full min-w-0 rounded-md sm:h-8', dialogInputClass];
 
 watch(() => props.open, open => {
     if (!open) return;
     const current = props.enterprise;
-    Object.assign(form, { name: current?.name ?? '', seat_cap: current ? String(current.seat_cap) : '' });
+    Object.assign(form, { name: current?.name ?? '', seat_cap: current ? String(current.seat_cap) : '', member_mode: current?.member_mode ?? 'shared' });
 }, { immediate: true });
 
 function focusFirstField(event: Event) {
@@ -56,7 +59,7 @@ function submit() {
     }
     const current = props.enterprise;
     if (!current) {
-        emit('submit', { name });
+        emit('submit', { name, member_mode: form.member_mode });
         return;
     }
     const typed = String(form.seat_cap).trim();
@@ -102,14 +105,33 @@ function submit() {
                         />
                     </div>
                 </div>
+                <div class="space-y-1.5">
+                    <p id="enterprise-form-mode-label" class="text-xs font-bold opacity-70">成员形态</p>
+                    <div data-testid="enterprise-form-mode" role="radiogroup" aria-labelledby="enterprise-form-mode-label" class="grid grid-cols-2 gap-2">
+                        <label
+                            v-for="option in MEMBER_MODE_OPTIONS"
+                            :key="option.value"
+                            :data-testid="`enterprise-form-mode-${option.value}`"
+                            :class="cn(
+                                'flex h-9 min-w-0 items-center gap-2 rounded-md border px-3 text-xs sm:h-8',
+                                form.member_mode === option.value ? 'border-primary bg-primary/5' : 'border-border/70',
+                                editing ? 'cursor-default opacity-70' : 'cursor-pointer hover:border-primary/40',
+                            )"
+                        >
+                            <input v-model="form.member_mode" type="radio" name="enterprise-form-mode" class="accent-primary" :value="option.value" :disabled="editing" />
+                            <span class="shrink-0 font-medium text-foreground">{{ option.label }}</span>
+                            <span class="hidden min-w-0 truncate text-muted-foreground sm:inline">{{ option.hint }}</span>
+                        </label>
+                    </div>
+                </div>
                 <p data-testid="enterprise-form-hint" class="text-[10px] text-muted-foreground">
                     <template v-if="editing">
                         <span class="sm:hidden">调低席位不踢人；加席位开加购单</span>
                         <span class="hidden sm:inline">调低席位不踢人，已在线的下线后才按新席位数排队；加席位开加购单</span>
                     </template>
                     <template v-else>
-                        <span class="sm:hidden">名称在这条线上不能重复</span>
-                        <span class="hidden sm:inline">名称在这条线上不能重复；建好后在右上角开续期单，钱到了登记收款才开通</span>
+                        <span class="sm:hidden">成员形态建好后不能改</span>
+                        <span class="hidden sm:inline">名称在这条线上不能重复，成员形态建好后不能改；建好后在右上角开续期单，钱到了登记收款才开通</span>
                     </template>
                 </p>
             </div>

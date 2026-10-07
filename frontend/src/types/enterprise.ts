@@ -24,12 +24,20 @@ export const ENTERPRISE_STATE_CLASSES: Record<EnterpriseState, string> = {
     disabled: 'bg-muted text-muted-foreground',
 };
 
-/** An organization with where its seats stand. */
+/** Shared machines use shared credentials; per-user members each have an identity of their own. */
+export type MemberMode = 'shared' | 'per_user';
+
+export const MEMBER_MODE_OPTIONS: ReadonlyArray<{ value: MemberMode; label: string; hint: string }> = [
+    { value: 'shared', label: '共用', hint: '全员共用凭据，席位挂机器' },
+    { value: 'per_user', label: '按人', hint: '每人一个身份，席位挂人' },
+];
+
+/** An organization with where its seats stand. Listed counts machines on the list, or members on it. */
 export interface Enterprise {
     organization_id: string;
     name: string;
     seat_cap: number;
-    member_mode: string;
+    member_mode: MemberMode;
     status: 'active' | 'disabled';
     expired: boolean;
     expires_at: string | null;
@@ -38,6 +46,10 @@ export interface Enterprise {
     registered: number;
     chain_cap: number;
     created_at: string;
+}
+
+export function isPerUser(enterprise: Pick<Enterprise, 'member_mode'> | null | undefined): boolean {
+    return enterprise?.member_mode === 'per_user';
 }
 
 export function enterpriseState(enterprise: Pick<Enterprise, 'status' | 'expired'>): EnterpriseState {
@@ -148,18 +160,85 @@ export interface EnterpriseAdmin {
     last_login_at: string | null;
 }
 
-/** The tabs of an organization's detail, in order. */
-export type EnterpriseTab = 'credentials' | 'devices' | 'seats' | 'admins';
+/**
+ * The tabs of an organization's detail, in order: a shared organization keeps credentials and
+ * machines, a per-user one members and its identity source.
+ */
+export type EnterpriseTab = 'credentials' | 'devices' | 'members' | 'provider' | 'seats' | 'admins';
 
-export const ENTERPRISE_TABS: readonly EnterpriseTab[] = ['credentials', 'devices', 'seats', 'admins'];
+export const ENTERPRISE_TABS: readonly EnterpriseTab[] = ['credentials', 'devices', 'members', 'provider', 'seats', 'admins'];
+
+const SHARED_ONLY_TABS: readonly EnterpriseTab[] = ['credentials', 'devices'];
+const PER_USER_ONLY_TABS: readonly EnterpriseTab[] = ['members', 'provider'];
+
+/** The tabs an organization of this mode shows, out of those the portal allows. */
+export function enterpriseTabs(enterprise: Pick<Enterprise, 'member_mode'> | null | undefined, allowed: readonly EnterpriseTab[]): EnterpriseTab[] {
+    const hidden = isPerUser(enterprise) ? SHARED_ONLY_TABS : PER_USER_ONLY_TABS;
+    return allowed.filter(tab => !hidden.includes(tab));
+}
+
+/** The tab an organization opens on, which the address leaves out. */
+export function defaultEnterpriseTab(enterprise: Pick<Enterprise, 'member_mode'> | null | undefined): EnterpriseTab {
+    return isPerUser(enterprise) ? 'members' : 'credentials';
+}
 
 /** The seat counts in one line: in use, on the list, registered against the chain cap. */
 export function enterpriseSeatSummary(enterprise: Enterprise, short = false): string {
+    if (isPerUser(enterprise)) {
+        if (short) return `在用 ${enterprise.seats_in_use}/${enterprise.seat_cap} · 成员 ${enterprise.listed} · 登记 ${enterprise.registered}/${enterprise.chain_cap}`;
+        return `席位 在用 ${enterprise.seats_in_use} / ${enterprise.seat_cap} · 成员 ${enterprise.listed} 人 · 已登记 ${enterprise.registered} / ${enterprise.chain_cap} 台`;
+    }
     if (short) {
         return `在用 ${enterprise.seats_in_use}/${enterprise.seat_cap} · 名单 ${enterprise.listed} · 登记 ${enterprise.registered}/${enterprise.chain_cap}`;
     }
     return `席位 在用 ${enterprise.seats_in_use} / ${enterprise.seat_cap} · 名单 ${enterprise.listed} 台 · 已登记 ${enterprise.registered} / ${enterprise.chain_cap} 台`;
 }
+
+/** A per-user member came from the identity source or is an account the owner opened. */
+export type MemberSource = 'idp' | 'account';
+
+export const MEMBER_SOURCE_LABELS: Record<MemberSource, string> = {
+    idp: '企业 IdP',
+    account: '账号',
+};
+
+/** One member of a per-user organization. */
+export interface EnterpriseMember {
+    end_user_id: string;
+    source: MemberSource;
+    name: string;
+    status: 'active' | 'stopped';
+    joined_at: string;
+    online: number;
+    last_seen_at: string | null;
+}
+
+/** How the console names a member, and what has to be typed back to erase them. */
+export function memberName(member: Pick<EnterpriseMember, 'end_user_id' | 'name'>): string {
+    return member.name || `成员 · ${member.end_user_id.slice(0, 8)}`;
+}
+
+export function memberConfirm(member: Pick<EnterpriseMember, 'end_user_id' | 'name'>): string {
+    return member.name || member.end_user_id.slice(0, 8);
+}
+
+/** A per-user organization's identity source; the secret never comes back. */
+export interface EnterpriseProvider {
+    provider_id: string;
+    kind: string;
+    issuer_url: string;
+    client_id: string;
+    authorization_endpoint: string;
+    callback_url: string;
+    updated_at: string;
+}
+
+/** Seat outcomes as a per-user organization names them: its list holds people who can be stopped. */
+export const PER_USER_SEAT_OUTCOME_LABELS: Record<SeatOutcome, string> = {
+    granted: '准入',
+    unassigned: '已停用',
+    pool_full: '席位已满',
+};
 
 /** One business day of seat gate decisions; merged refusals count every time, on their first day. */
 export interface SeatUsageDay {

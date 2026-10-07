@@ -17,7 +17,7 @@ import { useToast } from '@/composables/useToast';
 import api from '@/lib/axios';
 import { dialogInputClass } from '@/lib/dialogFormStyles';
 import { useAppStore } from '@/stores/app';
-import { ENTERPRISE_TABS, type Enterprise, type EnterpriseStatusFilter, type EnterpriseTab } from '@/types/enterprise';
+import { defaultEnterpriseTab, enterpriseTabs, isPerUser, type Enterprise, type EnterpriseStatusFilter, type EnterpriseTab } from '@/types/enterprise';
 import type { SeatAction } from '@/types/order';
 import { getErrorMessage, getErrorStatus } from '@/utils/errors';
 import OrderCreateDialog, { type OrderCreatePayload, type OrderCreatePrefill } from '@/views/market/components/OrderCreateDialog.vue';
@@ -25,13 +25,15 @@ import EnterpriseDetailPane from './components/EnterpriseDetailPane.vue';
 import EnterpriseFormDialog, { type EnterpriseFormPayload } from './components/EnterpriseFormDialog.vue';
 import EnterpriseSidebar from './components/EnterpriseSidebar.vue';
 import EnterpriseToolbar from './components/EnterpriseToolbar.vue';
+import { OWNER_ENTERPRISE_PORTAL } from './components/enterprisePortal';
 import UserHelpDialog from './components/UserHelpDialog.vue';
 
 const HELP_PAGES = [
     '【企业授权】\n• 一家企业的员工共用几套凭据登录：账号、卡号或硬件狗，都在这里新建\n• 同时在线的机器数不超过席位数；坐满时新来的机器要等 30 秒再试\n• 只有加入名单的机器才能坐席位，名单在"设备名单"里管',
     '【席位单】\n• 新建的企业没有席位，开第一张续期单、钱到了登记收款才开通\n• 续期：到期日往后推一个周期，席位数改成单上的数\n• 加购：在到期日之前加席位，按剩余天数折算；没有到期日或已到期的先续期\n• 单子在交易订单里登记收款；编辑这里只能调低席位',
     '【设备名单】\n• 员工用共用凭据在一台机器上登录一次，这台机器就登记进来，等你加入名单\n• 移出名单当场断开，登记还在，随时可以再加回来\n• 删除设备连登记一起收回，腾出登记上限（席位数的 5 倍）',
-    '【停用与删除】\n• 停用当场断开这家企业的全部机器，之后一律登录不了；重新启用后名单照旧\n• 停用之后才能删除：共用凭据全部注销，管理账号一并删除，席位记录保留',
+    '【按人企业】\n• 新建时选"按人"：每个员工一个身份，一个人几台机器同时在线只占一个席位\n• 员工用企业 IdP 登录一次就进成员名单，IdP 在"身份来源"里配，眼下只接 OIDC\n• 没有 IdP 的公司在成员名单里给每人开账号，本人能改口令；离职就停用',
+    '【停用与删除】\n• 停用当场断开这家企业的全部机器，之后一律登录不了；重新启用后名单照旧\n• 停用之后才能删除：共用凭据或成员全部注销，管理账号一并删除，席位记录保留',
 ];
 
 const router = useRouter();
@@ -52,12 +54,12 @@ const filtered = computed(() => statusFilter.value !== 'all' || keyword.value.tr
 // The chosen organization and its tab live in the address, like the user list's detail dialog.
 const detail = useQueryDialog(['org', 'tab']);
 const selectedId = detail.openId;
+const current = ref<Enterprise | null>(null);
+// The tab follows the organization's member mode; one the mode lacks opens its first tab.
 const activeTab = computed<EnterpriseTab>(() => {
     const tab = detail.param('tab');
-    return (ENTERPRISE_TABS as readonly string[]).includes(tab) ? tab as EnterpriseTab : 'credentials';
+    return (enterpriseTabs(current.value, OWNER_ENTERPRISE_PORTAL.tabs) as string[]).includes(tab) ? tab as EnterpriseTab : defaultEnterpriseTab(current.value);
 });
-
-const current = ref<Enterprise | null>(null);
 const currentNotFound = ref(false);
 const currentError = ref('');
 
@@ -189,7 +191,7 @@ function select(id: string) {
 }
 
 function switchTab(tab: EnterpriseTab) {
-    detail.update({ tab: tab === 'credentials' ? '' : tab });
+    detail.update({ tab: tab === defaultEnterpriseTab(current.value) ? '' : tab });
 }
 
 function clearFilters() {
@@ -393,7 +395,7 @@ const showClosedLine = computed(() => !enterpriseEnabled.value && enterprises.va
         :open="true"
         title="停用企业"
         :description="current.name"
-        :notice="`停用后这家企业在线的 ${current.seats_in_use} 台机器当场断开，之后一律登录不了；重新启用后名单照旧。`"
+        :notice="`停用后这家企业在线的 ${current.seats_in_use} ${isPerUser(current) ? '人' : '台机器'}当场断开，之后一律登录不了；重新启用后名单照旧。`"
         notice-short="在线的机器当场断开，启用后名单照旧"
         confirm-text="停用"
         confirm-variant="destructive"
@@ -410,8 +412,10 @@ const showClosedLine = computed(() => !enterpriseEnabled.value && enterprises.va
         :open="true"
         title="删除企业"
         :description="current.name"
-        notice="共用凭据全部注销、企业管理账号一并删除，席位记录保留；删除后不能恢复。"
-        notice-short="凭据注销、管理账号删除，不能恢复"
+        :notice="isPerUser(current)
+            ? '成员全部注销，身份来源与企业管理账号一并删除，席位记录保留；删除后不能恢复。'
+            : '共用凭据全部注销、企业管理账号一并删除，席位记录保留；删除后不能恢复。'"
+        :notice-short="isPerUser(current) ? '成员注销、管理账号删除，不能恢复' : '凭据注销、管理账号删除，不能恢复'"
         confirm-text="删除"
         confirm-variant="destructive"
         :icon="Trash2"

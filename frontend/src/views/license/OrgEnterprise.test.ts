@@ -51,6 +51,12 @@ function mockResponses(organization: Enterprise = lab) {
       return { data: { summary: organization, items: [{ chain_id: 'c-1', device_info: 'Front desk', end_user_id: 'eu-1', credential_mode: 'account', credential_name: 'lab_shared', registered_at: '2026-09-05T02:00:00Z', listed: false, status: 'offline', last_heartbeat_at: null, session_expires_at: null }] } }
     }
     if (url === '/org/enterprise/seat-logs') return { data: { total: 0, items: [] } }
+    if (url === '/org/enterprise/members') {
+      return { data: { items: [{ end_user_id: 'eu-2', source: 'account', name: 'lisi', status: 'active', joined_at: '2026-09-02T00:00:00Z', online: 0, last_seen_at: null }] } }
+    }
+    if (url === '/org/enterprise/provider') {
+      return { data: { provider: { provider_id: 'opAbCdEfGhJkMnPq', kind: 'oidc', issuer_url: 'https://sso.acme.test', client_id: 'hexlm', authorization_endpoint: 'https://sso.acme.test/auth', callback_url: 'https://hexlm.test/api/oauth/callback/opAbCdEfGhJkMnPq', updated_at: '2026-10-07T02:00:00Z' } } }
+    }
     throw new Error(`Unexpected GET ${url}`)
   })
   mockedApiPost.mockResolvedValue({ data: { password: 'Generated9Pass' } })
@@ -120,6 +126,27 @@ describe('OrgEnterprise', () => {
 
     await wrapper.getComponent({ name: 'EnterpriseDetailPane' }).vm.$emit('switch-tab', 'seats')
     expect(routerMocks.replace).toHaveBeenCalledWith({ query: { tab: 'seats' } })
+  })
+
+  it('lets the enterprise admin stop members and rotate the secret of a per-user organization, nothing more', async () => {
+    mockResponses({ ...lab, member_mode: 'per_user' })
+    mockedApiPost.mockResolvedValue({ data: { provider: {} } })
+    const wrapper = await mountPage()
+
+    expect(wrapper.findAll('[data-testid^="enterprise-detail-tab-"]').map(tab => tab.text())).toEqual(['成员名单', '身份来源', '席位记录'])
+    expect(wrapper.find('[data-testid="enterprise-members-actions"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="enterprise-member-erase"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="enterprise-member-reset"]').exists()).toBe(true)
+
+    await wrapper.getComponent({ name: 'EnterpriseDetailPane' }).vm.$emit('switch-tab', 'provider')
+    route.query = { tab: 'provider' }
+    await flushPromises()
+    expect(wrapper.find('[data-testid="enterprise-provider-edit"]').exists()).toBe(false)
+    await wrapper.get('[data-testid="enterprise-provider-rotate"]').trigger('click')
+    await wrapper.get('[data-testid="enterprise-provider-rotate-secret"]').setValue('n3w')
+    await wrapper.get('[data-testid="enterprise-provider-rotate-submit"]').trigger('click')
+    await flushPromises()
+    expect(mockedApiPost).toHaveBeenCalledWith('/org/enterprise/provider/rotate', { client_secret: 'n3w' })
   })
 
   it('tells the enterprise admin when the organization is disabled', async () => {

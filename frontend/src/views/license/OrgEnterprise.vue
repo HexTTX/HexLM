@@ -5,7 +5,7 @@ import { computed, onMounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useToast } from '@/composables/useToast';
 import api from '@/lib/axios';
-import type { Enterprise, EnterpriseTab } from '@/types/enterprise';
+import { defaultEnterpriseTab, enterpriseTabs, type Enterprise, type EnterpriseTab } from '@/types/enterprise';
 import { getErrorMessage } from '@/utils/errors';
 import EnterpriseDetailPane from './components/EnterpriseDetailPane.vue';
 import { ORG_ADMIN_ENTERPRISE_PORTAL } from './components/enterprisePortal';
@@ -21,13 +21,13 @@ const loadError = ref('');
 
 const activeTab = computed<EnterpriseTab>(() => {
     const tab = typeof route.query.tab === 'string' ? route.query.tab : '';
-    return (portal.tabs as readonly string[]).includes(tab) ? tab as EnterpriseTab : 'credentials';
+    return (enterpriseTabs(enterprise.value, portal.tabs) as string[]).includes(tab) ? tab as EnterpriseTab : defaultEnterpriseTab(enterprise.value);
 });
 
 // Tabs replace the address entry, so back leaves the page instead of walking through them.
 function switchTab(tab: EnterpriseTab) {
     const query = { ...route.query };
-    if (tab === 'credentials') delete query.tab;
+    if (tab === defaultEnterpriseTab(enterprise.value)) delete query.tab;
     else query.tab = tab;
     void router.replace({ query });
 }

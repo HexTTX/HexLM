@@ -1,10 +1,10 @@
 <script setup lang="ts">
-// EnterpriseDetailPane: one organization with its seat counts and actions on top and its four tabs
-// below; on phones it takes the whole page with a way back to the list.
+// EnterpriseDetailPane: one organization with its seat counts and actions on top and its tabs below,
+// which follow its member mode; on phones it takes the whole page with a way back to the list.
 import { computed, type Component } from 'vue';
 import {
-    AlertTriangle, Ban, Building2, CalendarPlus, ChevronLeft, CircleCheck, CirclePlus, History, KeySquare, MonitorSmartphone, MoreHorizontal, Pencil, RefreshCw,
-    ShieldUser, Trash2,
+    AlertTriangle, Ban, Building2, CalendarPlus, ChevronLeft, CircleCheck, CirclePlus, Fingerprint, History, KeySquare, MonitorSmartphone, MoreHorizontal, Pencil,
+    RefreshCw, ShieldUser, Trash2, Users,
 } from 'lucide-vue-next';
 import ListEmptyState from '@/components/ListEmptyState.vue';
 import ListErrorState from '@/components/ListErrorState.vue';
@@ -20,6 +20,7 @@ import {
     ENTERPRISE_STATE_LABELS,
     enterpriseSeatSummary,
     enterpriseState,
+    enterpriseTabs,
     type Enterprise,
     type EnterpriseTab,
 } from '@/types/enterprise';
@@ -27,12 +28,16 @@ import { formatDateTime } from '@/utils/formatters';
 import EnterpriseAdminsTab from './EnterpriseAdminsTab.vue';
 import EnterpriseCredentialsTab from './EnterpriseCredentialsTab.vue';
 import EnterpriseDevicesTab from './EnterpriseDevicesTab.vue';
+import EnterpriseMembersTab from './EnterpriseMembersTab.vue';
+import EnterpriseProviderTab from './EnterpriseProviderTab.vue';
 import EnterpriseSeatLogTab from './EnterpriseSeatLogTab.vue';
 import { OWNER_ENTERPRISE_PORTAL, type EnterprisePortal } from './enterprisePortal';
 
 const TABS: Array<{ value: EnterpriseTab; label: string; icon: Component }> = [
     { value: 'credentials', label: '共用凭据', icon: KeySquare },
     { value: 'devices', label: '设备名单', icon: MonitorSmartphone },
+    { value: 'members', label: '成员名单', icon: Users },
+    { value: 'provider', label: '身份来源', icon: Fingerprint },
     { value: 'seats', label: '席位记录', icon: History },
     { value: 'admins', label: '管理账号', icon: ShieldUser },
 ];
@@ -66,7 +71,10 @@ const emit = defineEmits<{
 }>();
 
 const state = computed(() => props.enterprise ? enterpriseState(props.enterprise) : 'active');
-const tabs = computed(() => TABS.filter(item => props.portal.tabs.includes(item.value)));
+const tabs = computed(() => {
+    const shown = enterpriseTabs(props.enterprise, props.portal.tabs);
+    return TABS.filter(item => shown.includes(item.value));
+});
 // The enterprise admin keeps working on a disabled organization; the note says why machines stay out.
 const disabledNotice = computed(() => props.portal.orgAdmin && props.enterprise?.status === 'disabled');
 const endText = computed(() => {
@@ -194,6 +202,12 @@ const endText = computed(() => {
                 </TabsList>
             </div>
             <div data-testid="enterprise-detail-body" class="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-4 pb-4 pt-2">
+                <TabsContent value="members" class="mt-0">
+                    <EnterpriseMembersTab :enterprise="enterprise" :portal="portal" @changed="emit('changed')" />
+                </TabsContent>
+                <TabsContent value="provider" class="mt-0">
+                    <EnterpriseProviderTab :enterprise="enterprise" :portal="portal" />
+                </TabsContent>
                 <TabsContent value="credentials" class="mt-0">
                     <EnterpriseCredentialsTab :enterprise="enterprise" :app-id="appId" :portal="portal" @changed="emit('changed')" />
                 </TabsContent>

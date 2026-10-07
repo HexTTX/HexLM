@@ -12,8 +12,10 @@ export interface EnterprisePortal {
     base: (organizationId: string) => string;
     /** Whether the organization itself is edited, disabled and deleted here. */
     manageOrganization: boolean;
-    /** Whether shared credentials are made and erased here; resetting a password is always offered. */
+    /** Whether shared credentials, or per-user members' accounts, are made and erased here; resetting a password is always offered. */
     manageCredentials: boolean;
+    /** Whether the identity source is filled in here; without it only the secret can be rotated. */
+    manageProvider: boolean;
     /** The tabs of the pane, in order. */
     tabs: readonly EnterpriseTab[];
 }
@@ -23,17 +25,20 @@ export const OWNER_ENTERPRISE_PORTAL: EnterprisePortal = Object.freeze<Enterpris
     base: organizationId => `/license/enterprises/${encodeURIComponent(organizationId)}`,
     manageOrganization: true,
     manageCredentials: true,
-    tabs: ['credentials', 'devices', 'seats', 'admins'],
+    manageProvider: true,
+    tabs: ['credentials', 'devices', 'members', 'provider', 'seats', 'admins'],
 });
 
 /**
  * The enterprise admin's view of the one organization the account manages: the list, old machines,
- * shared passwords and the seat trail, but not the organization, its credentials or its admins.
+ * shared passwords, members, the identity source's secret and the seat trail, but not the
+ * organization, its credentials or its admins.
  */
 export const ORG_ADMIN_ENTERPRISE_PORTAL: EnterprisePortal = Object.freeze<EnterprisePortal>({
     orgAdmin: true,
     base: () => '/org/enterprise',
     manageOrganization: false,
     manageCredentials: false,
-    tabs: ['credentials', 'devices', 'seats'],
+    manageProvider: false,
+    tabs: ['credentials', 'devices', 'members', 'provider', 'seats'],
 });

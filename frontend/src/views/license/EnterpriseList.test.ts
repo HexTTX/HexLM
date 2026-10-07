@@ -6,7 +6,7 @@ import EnterpriseList from './EnterpriseList.vue'
 import api from '@/lib/axios'
 import { useAppStore } from '@/stores/app'
 import { useUserStore } from '@/stores/user'
-import type { Enterprise, EnterpriseDevice, SeatLogRow, SharedCredential } from '@/types/enterprise'
+import type { Enterprise, EnterpriseDevice, EnterpriseMember, EnterpriseProvider, SeatLogRow, SharedCredential } from '@/types/enterprise'
 
 const wideScreen = vi.hoisted(() => ({ value: true }))
 
@@ -140,7 +140,19 @@ const seatLogs: SeatLogRow[] = [
   { seat_log_id: 'log-2', outcome: 'granted', repeat: 1, occurred_at: '2026-09-04T02:00:00Z', last_at: '2026-09-04T02:00:00Z', chain_id: null, device_info: '', end_user_id: '', credential_mode: '', credential_name: '' }
 ]
 
-function mockResponses(options: { items?: Enterprise[]; enabled?: boolean } = {}) {
+const members: EnterpriseMember[] = [
+  { end_user_id: 'eu-zhang-0001', source: 'idp', name: '张三', status: 'active', joined_at: '2026-09-05T02:00:00Z', online: 1, last_seen_at: new Date(Date.now() - 180_000).toISOString() },
+  { end_user_id: 'eu-lisi-00002', source: 'account', name: 'lisi', status: 'active', joined_at: '2026-09-06T02:00:00Z', online: 0, last_seen_at: null },
+  { end_user_id: 'eu-wang-00003', source: 'idp', name: '王五', status: 'stopped', joined_at: '2026-09-07T02:00:00Z', online: 0, last_seen_at: null },
+]
+
+const provider: EnterpriseProvider = {
+  provider_id: 'opAbCdEfGhJkMnPq', kind: 'oidc', issuer_url: 'https://sso.acme.test/realms/main', client_id: 'hexlm',
+  authorization_endpoint: 'https://sso.acme.test/realms/main/protocol/openid-connect/auth',
+  callback_url: 'https://hexlm.test/api/oauth/callback/opAbCdEfGhJkMnPq', updated_at: '2026-10-07T02:00:00Z',
+}
+
+function mockResponses(options: { items?: Enterprise[]; enabled?: boolean; provider?: EnterpriseProvider | null } = {}) {
   const items = options.items ?? [lab, bar]
   mockedApiGet.mockImplementation(async (url: string) => {
     if (url === '/license/enterprises') return { data: { enterprise_enabled: options.enabled ?? true, items: items.map(item => ({ ...item })) } }
@@ -150,6 +162,8 @@ function mockResponses(options: { items?: Enterprise[]; enabled?: boolean } = {}
     if (url.endsWith('/export')) return { data: { credential: { user_name: 'lab_shared' } } }
     if (url.endsWith('/devices')) return { data: { summary: { ...lab }, items: devices.map(item => ({ ...item })) } }
     if (url.endsWith('/seat-logs')) return { data: { total: seatLogs.length, items: seatLogs.map(item => ({ ...item })) } }
+    if (url.endsWith('/members')) return { data: { items: members.map(item => ({ ...item })) } }
+    if (url.endsWith('/provider')) return { data: { provider: options.provider === undefined ? { ...provider } : options.provider } }
     if (url.endsWith('/admins')) return { data: { items: [{ id: 'admin-1', username: 'lab_admin', status: 'enabled', created_at: '2026-09-02T00:00:00Z', last_login_at: null }] } }
     throw new Error(`Unexpected GET ${url}`)
   })
@@ -223,6 +237,66 @@ describe('EnterpriseList', () => {
     expect(routerMocks.replace).toHaveBeenLastCalledWith({ query: { org: 'org-bar', tab: 'devices' } })
   })
 
+  it('gives a per-user organization members and its identity source instead of credentials and machines', async () => {
+    const office = enterprise({ organization_id: 'org-office', name: '星河设计', member_mode: 'per_user', listed: 2, seats_in_use: 1 })
+    mockResponses({ items: [office] })
+    route.query = { org: 'org-office', tab: 'devices' }
+    const wrapper = await mountPage()
+
+    expect(wrapper.findAll('[data-testid^="enterprise-detail-tab-"]').map(tab => tab.text())).toEqual(['成员名单', '身份来源', '席位记录', '管理账号'])
+    expect(wrapper.get('[data-testid="enterprise-detail-summary"]').text()).toContain('席位 在用 1 / 5 · 成员 2 人')
+    // A shared tab in the address falls back to the members.
+    const rows = wrapper.findAll('[data-testid="enterprise-member"]')
+    expect(rows).toHaveLength(3)
+    expect(rows[0]!.text()).toContain('张三')
+    expect(rows[0]!.text()).toContain('企业 IdP')
+    expect(rows[0]!.get('[data-testid="enterprise-member-meta"] .sm\\:inline').text()).toMatch(/^加入于 .+ · 在线 1 台 · 最近 /)
+    expect(rows[0]!.get('[data-testid="enterprise-member-meta"] .sm\\:hidden').text()).toMatch(/^在线 1 台 · 最近 /)
+    expect(rows[1]!.find('[data-testid="enterprise-member-reset"]').exists()).toBe(true)
+    expect(rows[0]!.find('[data-testid="enterprise-member-reset"]').exists()).toBe(false)
+    expect(rows[2]!.get('[data-testid="enterprise-member-status"]').text()).toBe('已停用')
+
+    await rows[0]!.get('[data-testid="enterprise-member-stop"]').trigger('click')
+    await flushPromises()
+    const confirm = buttonByText(wrapper, '停用')
+    await confirm.trigger('click')
+    await flushPromises()
+    expect(mockedApiPost).toHaveBeenCalledWith('/license/enterprises/org-office/members/eu-zhang-0001/stop')
+    await wrapper.findAll('[data-testid="enterprise-member"]')[2]!.get('[data-testid="enterprise-member-resume"]').trigger('click')
+    await flushPromises()
+    expect(mockedApiPost).toHaveBeenCalledWith('/license/enterprises/org-office/members/eu-wang-00003/resume')
+
+    await openTab(wrapper, 'provider')
+    expect(wrapper.get('[data-testid="enterprise-provider-issuer-value"]').text()).toBe(provider.issuer_url)
+    expect(wrapper.get('[data-testid="enterprise-provider-copy-callback"]').text()).toContain(provider.callback_url)
+    expect(wrapper.get('[data-testid="enterprise-provider-copy-provider-id"]').text()).toContain(provider.provider_id)
+    expect(wrapper.get('[data-testid="enterprise-provider-copy-authorize"]').text()).toContain(provider.authorization_endpoint)
+  })
+
+  it('asks the owner for the identity source and keeps the reason a save was refused', async () => {
+    const office = enterprise({ organization_id: 'org-office', name: '星河设计', member_mode: 'per_user' })
+    mockResponses({ items: [office], provider: null })
+    route.query = { org: 'org-office', tab: 'provider' }
+    const wrapper = await mountPage()
+
+    await wrapper.get('[data-testid="enterprise-provider-save"]').trigger('click')
+    expect(wrapper.get('[data-testid="enterprise-provider-error"]').text()).toContain('都要填')
+    mockedApiPut.mockRejectedValueOnce({ response: { status: 400, data: { error: '读不到这个 Issuer 的 OIDC 配置' } } })
+    await wrapper.get('[data-testid="enterprise-provider-issuer"]').setValue('https://sso.acme.test/realms/main')
+    await wrapper.get('[data-testid="enterprise-provider-client"]').setValue('hexlm')
+    await wrapper.get('[data-testid="enterprise-provider-secret"]').setValue('s3cret')
+    await wrapper.get('[data-testid="enterprise-provider-save"]').trigger('click')
+    await flushPromises()
+    expect(mockedApiPut).toHaveBeenCalledWith('/license/enterprises/org-office/provider', { issuer_url: 'https://sso.acme.test/realms/main', client_id: 'hexlm', client_secret: 's3cret' })
+    expect(wrapper.get('[data-testid="enterprise-provider-error"]').text()).toContain('读不到这个 Issuer')
+
+    mockedApiPut.mockResolvedValueOnce({ data: { provider: { ...provider } } })
+    await wrapper.get('[data-testid="enterprise-provider-save"]').trigger('click')
+    await flushPromises()
+    expect(toast.success).toHaveBeenCalledWith('已保存身份来源')
+    expect(wrapper.find('[data-testid="enterprise-provider-view"]').exists()).toBe(true)
+  })
+
   it('shows the list first on phones and steps back to it', async () => {
     wideScreen.value = false
     const wrapper = await mountPage()
@@ -276,9 +350,12 @@ describe('EnterpriseList', () => {
     expect(mockedApiPost).not.toHaveBeenCalled()
 
     await wrapper.get('[data-testid="enterprise-form-name"]').setValue(' 新企业 ')
+    // The member mode is chosen here once; shared is the default.
+    expect((wrapper.get('[data-testid="enterprise-form-mode-shared"] input').element as HTMLInputElement).checked).toBe(true)
+    await wrapper.get('[data-testid="enterprise-form-mode-per_user"] input').setValue(true)
     await wrapper.get('[data-testid="enterprise-form-submit"]').trigger('click')
     await flushPromises()
-    expect(mockedApiPost).toHaveBeenCalledWith('/license/enterprises', { app_id: 'app-1', name: '新企业' })
+    expect(mockedApiPost).toHaveBeenCalledWith('/license/enterprises', { app_id: 'app-1', name: '新企业', member_mode: 'per_user' })
     expect(routerMocks.replace).toHaveBeenLastCalledWith({ query: { org: 'org-new' } })
   })
 

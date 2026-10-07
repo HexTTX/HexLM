@@ -14,9 +14,12 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import api from '@/lib/axios';
 import {
+    PER_USER_SEAT_OUTCOME_LABELS,
     SEAT_OUTCOME_CLASSES,
     SEAT_OUTCOME_FILTERS,
     SEAT_OUTCOME_LABELS,
+    isPerUser,
+    memberName,
     sharedCredentialName,
     type Enterprise,
     type SeatLogRow,
@@ -42,6 +45,11 @@ const outcome = ref<SeatOutcomeFilter>('all');
 const loadError = ref('');
 
 const totalPages = computed(() => Math.max(1, Math.ceil(total.value / PAGE_SIZE)));
+// A per-user organization's list holds people: its refusals name a stopped member, and each row
+// names the member before the machine.
+const perUser = computed(() => isPerUser(props.enterprise));
+const outcomeLabels = computed(() => (perUser.value ? PER_USER_SEAT_OUTCOME_LABELS : SEAT_OUTCOME_LABELS));
+const outcomeFilters = computed(() => SEAT_OUTCOME_FILTERS.map(option => (option.value === 'all' ? option : { ...option, label: outcomeLabels.value[option.value] })));
 
 async function load() {
     const orgId = props.enterprise.organization_id;
@@ -88,6 +96,10 @@ function when(value: string): string {
 
 function machine(row: SeatLogRow): string {
     if (!row.chain_id || (!row.device_info && !row.end_user_id)) return '已删除的设备';
+    if (perUser.value) {
+        const member = row.end_user_id ? memberName({ end_user_id: row.end_user_id, name: row.credential_name }) : '';
+        return [member, row.device_info || '未上报设备'].filter(Boolean).join(' · ');
+    }
     const credential = row.end_user_id ? sharedCredentialName({ end_user_id: row.end_user_id, mode: row.credential_mode, name: row.credential_name }) : '';
     return [row.device_info || '未上报设备', credential].filter(Boolean).join(' · ');
 }
@@ -112,12 +124,12 @@ function meta(row: SeatLogRow): string {
                     <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                    <SelectItem v-for="option in SEAT_OUTCOME_FILTERS" :key="option.value" :value="option.value">{{ option.label }}</SelectItem>
+                    <SelectItem v-for="option in outcomeFilters" :key="option.value" :value="option.value">{{ option.label }}</SelectItem>
                 </SelectContent>
             </Select>
             <FilterTabs
                 :model-value="outcome"
-                :options="SEAT_OUTCOME_FILTERS"
+                :options="outcomeFilters"
                 ariaLabel="筛选席位记录"
                 test-id="enterprise-seat-outcome-filters"
                 option-test-id-prefix="enterprise-seat-outcome"
@@ -140,7 +152,7 @@ function meta(row: SeatLogRow): string {
                             <p data-testid="enterprise-seat-log-meta" class="truncate text-xs text-muted-foreground">{{ meta(row) }}</p>
                         </div>
                         <Badge data-testid="enterprise-seat-log-outcome" :class="['h-5 shrink-0 border-transparent text-[10px] shadow-none', SEAT_OUTCOME_CLASSES[row.outcome]]">
-                            {{ SEAT_OUTCOME_LABELS[row.outcome] }}
+                            {{ outcomeLabels[row.outcome] }}
                         </Badge>
                     </div>
                 </CardContent>
