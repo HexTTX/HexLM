@@ -90,6 +90,20 @@ func GetAgentEndUserRedemptions(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"items": items})
 }
 
+// GetAgentEndUserLevel reads a customer's user level the way the owner sees it, read only.
+func GetAgentEndUserLevel(c *gin.Context) {
+	_, appID, endUserID, ok := agentCustomer(c)
+	if !ok {
+		return
+	}
+	view, err := serviceProvider().Levels().IdentityLevel(appID, endUserID)
+	if err != nil {
+		writeEndUserLoadError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, view)
+}
+
 // requireAgentGrant refuses with 403, before anything is looked up or changed, a write the owner
 // has not granted to the agent.
 func requireAgentGrant(c *gin.Context, grant string) bool {

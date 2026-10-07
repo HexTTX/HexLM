@@ -8,6 +8,7 @@ import (
 
 	"hexlm/database/models"
 	"hexlm/internal/kit"
+	"hexlm/internal/services"
 	"hexlm/internal/termclient"
 	"hexlm/internal/termcrypto"
 	"hexlm/internal/termsession"
@@ -222,9 +223,34 @@ func TestAgentEndUserDogSwapNeedsTheDogGrant(t *testing.T) {
 	require.Equal(t, env.agent.AgentID, audit.UserID, "the agent is the operator")
 }
 
+func TestAgentEndUserLevelReadsLikeTheOwnersForHisCustomersOnly(t *testing.T) {
+	env := setupAgentPortalUserAPITest(t)
+	policy := services.DefaultLevelPolicy("end-user-line")
+	require.NoError(t, env.db.Create(&policy).Error)
+	require.NoError(t, env.db.Model(&models.EndUser{}).Where("end_user_id = ?", env.account).Updates(map[string]any{"level": 2, "level_points": 400}).Error)
+	require.NoError(t, env.db.Create(&models.LevelLedger{LedgerID: "ledger-1", AppID: "end-user-line", EndUserID: env.account,
+		SettleDay: time.Date(2026, 10, 4, 16, 0, 0, 0, time.UTC), Earned: 12, Balance: 400, Level: 2}).Error)
+
+	owner := callEndUserAPI(t, GetEndUserLevel, http.MethodGet, "/level", env.account, endUserTestOwner, nil)
+	require.Equal(t, http.StatusOK, owner.Code, owner.Body.String())
+	agent := env.call(t, GetAgentEndUserLevel, http.MethodGet, "/level", env.account, nil)
+	require.Equal(t, http.StatusOK, agent.Code, agent.Body.String())
+	require.JSONEq(t, owner.Body.String(), agent.Body.String(), "the agent reads what the owner reads")
+	level := decodeJSONBody(t, agent)
+	require.Equal(t, true, level["enabled"])
+	require.EqualValues(t, 2, level["level"])
+	require.EqualValues(t, 660, level["next_gap"], "the gentle third level starts at 1060")
+	require.Len(t, level["ledger"], 1)
+
+	for _, id := range []string{env.stranger, env.rival, env.otherLineBuyer, "missing"} {
+		response := env.call(t, GetAgentEndUserLevel, http.MethodGet, "/level", id, nil)
+		require.Equal(t, http.StatusNotFound, response.Code, id)
+	}
+}
+
 func TestAgentEndUserHandlersRejectMissingAgent(t *testing.T) {
 	setupAgentPortalUserAPITest(t)
-	for _, handler := range []gin.HandlerFunc{GetAgentEndUsers, GetAgentEndUser, GetAgentEndUserRedemptions, ResetAgentEndUserPassword, ReportAgentEndUserLostDog, SwapAgentEndUserDog} {
+	for _, handler := range []gin.HandlerFunc{GetAgentEndUsers, GetAgentEndUser, GetAgentEndUserRedemptions, GetAgentEndUserLevel, ResetAgentEndUserPassword, ReportAgentEndUserLostDog, SwapAgentEndUserDog} {
 		response := invokeJSONHandler(t, handler, http.MethodGet, "/agent/license/users", nil, nil)
 		require.Equal(t, http.StatusUnauthorized, response.Code)
 	}
