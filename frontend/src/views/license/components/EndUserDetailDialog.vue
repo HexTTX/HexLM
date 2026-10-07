@@ -3,7 +3,7 @@
 import { computed, ref, watch, type Component } from 'vue';
 import { useRouter } from 'vue-router';
 import { useClipboard } from '@vueuse/core';
-import { CalendarClock, Copy, IdCard, MonitorSmartphone, ShieldAlert, Ticket, Unlink, UserX, X } from 'lucide-vue-next';
+import { Award, CalendarClock, Copy, IdCard, MonitorSmartphone, ShieldAlert, Ticket, Unlink, UserX, X } from 'lucide-vue-next';
 import HoverTooltip from '@/components/HoverTooltip.vue';
 import IdenticonAvatar from '@/components/IdenticonAvatar.vue';
 import ListEmptyState from '@/components/ListEmptyState.vue';
@@ -33,6 +33,8 @@ import {
     type EndUserDevices,
     type EndUserDeviceSummary,
     type EndUserEnforcement,
+    type EndUserLevel,
+    type EndUserLevelTrial,
     type EndUserProfile,
     type EndUserRedemption,
 } from '@/types/endUser';
@@ -104,6 +106,9 @@ const redemptions = ref<EndUserRedemption[] | null>(null);
 const enforcements = ref<EndUserEnforcement[] | null>(null);
 const devices = ref<EndUserDevices | null>(null);
 const tabError = ref('');
+// The level block under the rights reads on its own, so a failed read leaves the rights in place.
+const level = ref<EndUserLevel | null>(null);
+const levelError = ref('');
 const unbindTarget = ref<EndUserDevice | null>(null);
 const releaseTarget = ref<EndUserEnforcement | null>(null);
 
@@ -133,7 +138,22 @@ async function loadProfile() {
     }
 }
 
+async function loadLevel() {
+    const id = shownId.value;
+    levelError.value = '';
+    try {
+        const data = (await api.get(`${userPath(id)}/level`)).data;
+        if (id === shownId.value) level.value = data;
+    } catch (err: unknown) {
+        if (id === shownId.value) levelError.value = getErrorMessage(err, '加载失败，请稍后重试');
+    }
+}
+
 async function loadTab(tab: DetailTab, force = false) {
+    if (tab === 'rights') {
+        if (force || !level.value) await loadLevel();
+        return;
+    }
     const id = shownId.value;
     const path = userPath(id);
     tabError.value = '';
@@ -164,8 +184,8 @@ async function loadShown() {
 function openIdentity(id: string) {
     if (id !== shownId.value) profile.value = null;
     shownId.value = id;
-    redemptions.value = enforcements.value = devices.value = null;
-    tabError.value = '';
+    redemptions.value = enforcements.value = devices.value = level.value = null;
+    tabError.value = levelError.value = '';
     void loadShown();
 }
 
@@ -241,6 +261,33 @@ const rightsRows = computed(() => {
         { label: '权益来源', value: rightsSource(value) },
     ];
 });
+
+const levelRows = computed(() => {
+    const value = level.value;
+    if (!value?.enabled) return [];
+    const held = value.held_until && new Date(value.held_until).getTime() > Date.now() ? formatDateTime(value.held_until, 'date') : '—';
+    return [
+        { label: '当前等级', value: value.level > 0 ? `V${value.level}` : '—' },
+        { label: '积分', value: String(value.points) },
+        { label: '离下一级', value: value.next_gap === undefined ? '已到最高级' : `还差 ${value.next_gap} 分` },
+        { label: '保级至', value: held },
+        { label: '高线试用', value: trialsText(value.trials), wide: true },
+    ];
+});
+
+// Each level trial with its edition and the day it ends, or that it ended.
+function trialsText(trials: EndUserLevelTrial[]): string {
+    if (trials.length === 0) return '—';
+    return trials.map((trial) => {
+        const name = trial.edition_name || '已删除的版本';
+        return new Date(trial.ends_at).getTime() > Date.now() ? `${name}，到 ${monthDay(trial.ends_at)}` : `${name}，已结束`;
+    }).join('；');
+}
+
+// A ledger amount with its sign; a zero stays bare.
+function signed(value: number, sign: string): string {
+    return value === 0 ? '0' : `${sign}${value}`;
+}
 
 // Where the identity's rights came from: a free grant, a purchase, or nothing yet.
 function rightsSource(profile: EndUserProfile): string {
@@ -337,7 +384,7 @@ const profileRows = computed((): ProfileRow[] => {
         { label: '登录口令', value: value.has_password ? '已设置' : '无' },
         { label: '第三方', value: oauthBindingSummary(value.oauth_bindings), tooltip: oauthBindingDetail(value.oauth_bindings), testId: 'end-user-detail-oauth' },
         { label: '所属企业', value: value.organization_id || '—' },
-        { label: '等级', value: `${value.level}（积分 ${value.level_points}）` },
+        { label: '等级', value: value.level > 0 ? `V${value.level}（积分 ${value.level_points}）` : '—' },
         { label: '创建时间', value: formatDateTime(value.created_at) },
         { label: '最近认证', value: value.last_seen_at ? formatDateTime(value.last_seen_at) : '从未认证' },
         { label: '人工冻结', value: value.hold ? `自 ${formatDateTime(value.hold.occurred_at)}` : '否' },
@@ -432,7 +479,7 @@ const profileRows = computed((): ProfileRow[] => {
                             </Card>
                         </TabsContent>
 
-                        <TabsContent value="rights" class="mt-0">
+                        <TabsContent value="rights" class="mt-0 space-y-4">
                             <Card data-testid="end-user-detail-rights" class="shadow-none border-border/60">
                                 <CardContent data-testid="end-user-detail-rights-grid" class="grid grid-cols-2 gap-x-6 gap-y-3 p-4 xl:grid-cols-3">
                                     <div v-for="row in rightsRows" :key="row.label" class="min-w-0">
@@ -441,6 +488,54 @@ const profileRows = computed((): ProfileRow[] => {
                                     </div>
                                 </CardContent>
                             </Card>
+
+                            <section data-testid="end-user-level" class="space-y-2">
+                                <h3 class="flex items-center gap-1.5 text-xs font-bold text-foreground">
+                                    <Award class="h-3.5 w-3.5 text-primary" />
+                                    等级与积分
+                                </h3>
+                                <ListErrorState v-if="levelError" title="等级与积分暂时不可用" :message="levelError" @retry="loadLevel" />
+                                <ListLoadingState v-else-if="!level" />
+                                <Card v-else-if="!level.enabled" class="shadow-none border-border/60">
+                                    <CardContent data-testid="end-user-level-off" class="p-4 text-center text-sm text-muted-foreground">
+                                        {{ profile?.organization_id ? '企业身份不参与等级' : '这条线没开用户等级' }}
+                                    </CardContent>
+                                </Card>
+                                <template v-else>
+                                    <Card data-testid="end-user-level-summary" class="shadow-none border-border/60">
+                                        <CardContent data-testid="end-user-level-grid" class="grid grid-cols-2 gap-x-6 gap-y-3 p-4 xl:grid-cols-3">
+                                            <div v-for="row in levelRows" :key="row.label" :class="['min-w-0', row.wide && 'col-span-2']">
+                                                <p class="text-[10px] font-bold text-muted-foreground">{{ row.label }}</p>
+                                                <p class="mt-0.5 text-sm text-foreground">{{ row.value }}</p>
+                                            </div>
+                                        </CardContent>
+                                    </Card>
+                                    <p class="pt-1 text-[10px] font-bold text-muted-foreground">最近 30 次积分变化</p>
+                                    <Card data-testid="end-user-level-ledger" class="shadow-none border-border/60">
+                                        <CardContent class="p-0">
+                                            <p v-if="level.ledger.length === 0" data-testid="end-user-level-empty" class="p-4 text-center text-sm text-muted-foreground">还没有积分记录</p>
+                                            <template v-else>
+                                                <div data-testid="end-user-level-head" class="grid grid-cols-5 gap-2 border-b px-4 py-2 text-[10px] font-bold text-muted-foreground">
+                                                    <span>日期</span>
+                                                    <span class="text-right">加分</span>
+                                                    <span class="text-right">扣分</span>
+                                                    <span class="text-right">积分</span>
+                                                    <span class="text-right">等级</span>
+                                                </div>
+                                                <div class="divide-y">
+                                                    <div v-for="day in level.ledger" :key="day.day" data-testid="end-user-level-day" class="grid grid-cols-5 gap-2 px-4 py-2 text-sm tabular-nums text-foreground">
+                                                        <span>{{ monthDay(day.day) }}</span>
+                                                        <span :class="['text-right', day.earned === 0 && 'text-muted-foreground']">{{ signed(day.earned, '+') }}</span>
+                                                        <span :class="['text-right', day.deducted === 0 && 'text-muted-foreground']">{{ signed(day.deducted, '-') }}</span>
+                                                        <span class="text-right">{{ day.balance }}</span>
+                                                        <span class="text-right">V{{ day.level }}</span>
+                                                    </div>
+                                                </div>
+                                            </template>
+                                        </CardContent>
+                                    </Card>
+                                </template>
+                            </section>
                         </TabsContent>
 
                         <TabsContent value="redemptions" class="mt-0 space-y-3">

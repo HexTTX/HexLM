@@ -46,6 +46,14 @@ async function setup(page: Page) {
         { record_id: 'e2', action: 'restrict_device', triggered_by_tag: 'card_revoke', occurred_at: '2026-09-20T01:00:00Z', expires_at: null, status: 'active', released_at: null },
         { record_id: 'e1', action: 'hold', triggered_by_tag: 'manual_hold', occurred_at: '2026-09-11T00:00:00Z', expires_at: null, status: 'released', released_at: '2026-09-12T00:00:00Z' },
       ] },
+      [`/api/v1/license/users/${account.id}/level`]: {
+        enabled: true, level: 3, points: 1280, next_gap: 670, held_until: '2099-11-04T12:00:00Z',
+        trials: [{ edition_name: '专业版', ends_at: '2099-10-12T12:00:00Z' }, { edition_name: '旗舰版', ends_at: '2026-09-01T12:00:00Z' }],
+        ledger: [
+          { day: '2026-10-05T12:00:00Z', earned: 112, deducted: 0, balance: 1280, level: 3 },
+          { day: '2026-10-03T12:00:00Z', earned: 0, deducted: 128, balance: 1166, level: 3 },
+        ],
+      },
       [`/api/v1/license/users/${account.id}/devices`]: {
         items: [
           {
@@ -179,6 +187,7 @@ test('keeps user profile text on one line at phone width', async ({ page }) => {
   for (const tab of ['profile', 'rights', 'redemptions', 'enforcements', 'devices']) {
     await page.goto(`/license/users?user=${account.id}&tab=${tab}`)
     await page.getByTestId('end-user-detail-name').waitFor()
+    if (tab === 'rights') await page.getByTestId('end-user-level-grid').waitFor()
     await expectNoWrap(page, `detail ${tab}`)
   }
   await page.getByTestId('end-user-device-unbind').first().click()

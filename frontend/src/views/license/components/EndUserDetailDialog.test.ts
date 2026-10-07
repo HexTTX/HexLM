@@ -139,6 +139,14 @@ const responses: Record<string, unknown> = {
       grant: null
     }]
   },
+  '/license/users/eu-1/level': {
+    enabled: true, level: 2, points: 400, next_gap: 660, held_until: '2026-10-20T12:00:00Z',
+    trials: [{ edition_name: '专业版', ends_at: '2026-10-05T12:00:00Z' }, { edition_name: '', ends_at: '2026-09-01T12:00:00Z' }],
+    ledger: [
+      { day: '2026-09-28T12:00:00Z', earned: 12, deducted: 0, balance: 400, level: 2 },
+      { day: '2026-09-27T12:00:00Z', earned: 0, deducted: 3, balance: 388, level: 2 },
+    ]
+  },
   '/license/users/eu-1/enforcements': {
     items: [{ record_id: 'er-1', action: 'hold', triggered_by_tag: 'manual_hold', occurred_at: '2026-09-11T00:00:00Z', expires_at: null, status: 'released', released_at: '2026-09-12T00:00:00Z' }]
   },
@@ -228,7 +236,7 @@ describe('EndUserDetailDialog', () => {
     expect(profileTab).toContain('a***@example.com')
     expect(profileTab).toContain('138****0000')
     expect(profileTab).toContain('已设置')
-    expect(profileTab).toContain('2（积分 120）')
+    expect(profileTab).toContain('V2（积分 120）')
     const rightsTab = wrapper.get('[data-tab="rights"]').text()
     expect(rightsTab).toContain('月卡')
     expect(rightsTab).toContain('试用')
@@ -572,6 +580,70 @@ describe('EndUserDetailDialog', () => {
     expect(wrapper.get('[data-testid="end-user-detail-name"]').text()).toBe('bravo')
   })
 
+  it('shows the level, the gap, the hold, the trials and the latest points under the rights', async () => {
+    pinToday()
+    const wrapper = await mountDialog({ tab: 'rights' })
+
+    expect(getCalls()).toEqual(['/license/users/eu-1', '/license/users/eu-1/level'])
+    const grid = wrapper.get('[data-testid="end-user-level-grid"]').text()
+    expect(grid).toContain('V2')
+    expect(grid).toContain('400')
+    expect(grid).toContain('还差 660 分')
+    expect(grid).toContain('2026-10-20')
+    expect(grid).toContain('专业版，到 10-05；已删除的版本，已结束')
+    const days = wrapper.findAll('[data-testid="end-user-level-day"]').map(row => row.findAll('span').map(cell => cell.text()))
+    expect(days).toEqual([['09-28', '+12', '0', '400', 'V2'], ['09-27', '0', '-3', '388', 'V2']])
+    expect(wrapper.get('[data-testid="end-user-level-head"]').text()).toBe('日期加分扣分积分等级')
+
+    // Switching away and back reads the level once.
+    await wrapper.setProps({ tab: 'redemptions' })
+    await wrapper.setProps({ tab: 'rights' })
+    await flushPromises()
+    expect(getCalls().filter(url => url.endsWith('/level'))).toHaveLength(1)
+  })
+
+  it('says why there is no level, and when nothing was settled yet', async () => {
+    const cases = [
+      [{ enabled: false, level: 0, points: 0, trials: [], ledger: [] }, null, '这条线没开用户等级'],
+      [{ enabled: false, level: 0, points: 0, trials: [], ledger: [] }, 'org-1', '企业身份不参与等级'],
+    ] as const
+    for (const [level, organization, text] of cases) {
+      mounted.splice(0).forEach(item => item.unmount())
+      mockedApiGet.mockImplementation(async (url: string) => {
+        if (url === '/license/users/eu-1/level') return { data: level }
+        if (url === '/license/users/eu-1') return { data: { ...profile, organization_id: organization } }
+        return { data: JSON.parse(JSON.stringify(responses[url])) }
+      })
+      const wrapper = await mountDialog({ tab: 'rights' })
+      expect(wrapper.get('[data-testid="end-user-level-off"]').text()).toBe(text)
+      expect(wrapper.find('[data-testid="end-user-level-grid"]').exists()).toBe(false)
+    }
+
+    mounted.splice(0).forEach(item => item.unmount())
+    mockedApiGet.mockImplementation(async (url: string) => {
+      if (url === '/license/users/eu-1/level') return { data: { enabled: true, level: 5, points: 3000, trials: [], ledger: [] } }
+      return { data: JSON.parse(JSON.stringify(responses[url])) }
+    })
+    const top = await mountDialog({ tab: 'rights' })
+    expect(top.get('[data-testid="end-user-level-grid"]').text()).toContain('已到最高级')
+    expect(top.get('[data-testid="end-user-level-empty"]').text()).toBe('还没有积分记录')
+  })
+
+  it('keeps the rights on screen when the level cannot be read, and retries it', async () => {
+    mockedApiGet.mockImplementation(async (url: string) => {
+      if (url === '/license/users/eu-1/level') throw { status: 500, code: 'internal', message: '服务不可用' }
+      return { data: JSON.parse(JSON.stringify(responses[url])) }
+    })
+    const wrapper = await mountDialog({ tab: 'rights' })
+
+    expect(wrapper.get('[data-tab="rights"]').text()).toContain('专业版')
+    expect(wrapper.get('[data-testid="end-user-level"]').text()).toContain('等级与积分暂时不可用')
+    mockResponses()
+    await buttonByText(wrapper, '重新加载').trigger('click')
+    await flushPromises()
+    expect(wrapper.findAll('[data-testid="end-user-level-day"]')).toHaveLength(2)
+  })
+
   describe('in the agent portal', () => {
     // The agent's API answers under its own prefix with the same shapes.
     function mockAgentResponses() {
@@ -592,6 +664,14 @@ describe('EndUserDetailDialog', () => {
       expect(wrapper.find('[data-tab="enforcements"]').exists()).toBe(true)
       expect(wrapper.get('[data-tab="profile"]').text()).toContain('a***@example.com')
       expect(wrapper.find('[data-testid="end-user-detail-renew-window"]').exists()).toBe(false)
+    })
+
+    it('reads the level from the agent API', async () => {
+      mockAgentResponses()
+      const wrapper = await mountDialog({ tab: 'rights', portal: agentEndUserPortal() })
+
+      expect(getCalls()).toEqual(['/agent/license/users/eu-1', '/agent/license/users/eu-1/level'])
+      expect(wrapper.findAll('[data-testid="end-user-level-day"]')).toHaveLength(2)
     })
 
     it('falls back to the first tab for a tab the agent does not have', async () => {

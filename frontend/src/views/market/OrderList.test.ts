@@ -405,8 +405,13 @@ describe('OrderList', () => {
     await flushPromises()
     expect(byTestId('order-paid-confirm-dialog').textContent).toContain('企业当场加 2 席')
   })
-  it('names the coupon or the sale an order took and what it took off', async () => {
-    respond([{ ...base, discount_minor: 1000, coupon_code: 'SAVE10', amount_minor: 1990 }, { ...base, purchase_id: 'pu-sale', discount_minor: 598, sale_name: '国庆八折', amount_minor: 2392 }])
+  it('names the level perk, the coupon or the sale an order took and what it took off', async () => {
+    respond([
+      { ...base, discount_minor: 1000, coupon_code: 'SAVE10', amount_minor: 1990 },
+      { ...base, purchase_id: 'pu-sale', discount_minor: 598, sale_name: '国庆八折', amount_minor: 2392 },
+      { ...base, purchase_id: 'pu-level', discount_minor: 399, perk_kind: 'Level', coupon_code: 'SAVE1', amount_minor: 2591 },
+      { ...base, purchase_id: 'pu-upgrade', discount_minor: 3980, perk_kind: 'Upgrade', amount_minor: 15920 },
+    ])
     const wrapper = await mountPage()
 
     await wrapper.findAll('[data-testid="order-open"]')[0]!.trigger('click')
@@ -416,5 +421,11 @@ describe('OrderList', () => {
     await wrapper.findAll('[data-testid="order-open"]')[1]!.trigger('click')
     await flushPromises()
     expect(byTestId('order-dialog-discount').textContent).toBe('限时折扣 国庆八折 减 ¥5.98')
+    await wrapper.findAll('[data-testid="order-open"]')[2]!.trigger('click')
+    await flushPromises()
+    expect(byTestId('order-dialog-discount').textContent).toBe('等级折扣 + 券 SAVE1 减 ¥3.99')
+    await wrapper.findAll('[data-testid="order-open"]')[3]!.trigger('click')
+    await flushPromises()
+    expect(byTestId('order-dialog-discount').textContent).toBe('升级优惠 减 ¥39.80')
   })
 })

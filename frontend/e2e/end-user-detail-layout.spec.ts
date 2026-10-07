@@ -65,6 +65,17 @@ const devices = {
   summary: { bound: 24, quota: 24, free_used: 1, free_quota: 2, next_free_at: '2026-10-08T12:00:00Z' },
 }
 
+// A settled level with a running trial and a ledger whose columns have to line up.
+const level = {
+  enabled: true, level: 3, points: 1280, next_gap: 670, held_until: '2099-11-04T12:00:00Z',
+  trials: [{ edition_name: '专业版', ends_at: '2099-10-12T12:00:00Z' }],
+  ledger: [
+    { day: '2026-10-05T12:00:00Z', earned: 112, deducted: 0, balance: 1280, level: 3 },
+    { day: '2026-10-04T12:00:00Z', earned: 2, deducted: 0, balance: 1168, level: 3 },
+    { day: '2026-10-03T12:00:00Z', earned: 0, deducted: 128, balance: 1166, level: 3 },
+  ],
+}
+
 async function mockDetailApi(page: Page) {
   await mockAuthenticatedAdminSession(page)
   await page.route('**/api/**', async route => {
@@ -78,6 +89,7 @@ async function mockDetailApi(page: Page) {
       '/api/v1/license/users/e2e-sparse': sparse,
       '/api/v1/license/users/e2e-user/devices': devices,
       '/api/v1/license/users/e2e-sparse/devices': devices,
+      '/api/v1/license/users/e2e-user/level': level,
     }
     await route.fulfill({ json: responses[path] ?? {} })
   })
@@ -265,4 +277,53 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
       await expectNoPageHorizontalOverflow(page)
     })
   }
+}
+
+for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+  test(`lines the level block up with the rights at ${viewport.width}px`, async ({ page }) => {
+    await page.setViewportSize(viewport)
+    await page.goto('/license/users?user=e2e-user&tab=rights')
+    const dialog = page.getByTestId('end-user-detail-dialog')
+    const grid = dialog.getByTestId('end-user-level-grid')
+    await expect(grid).toContainText('还差 670 分')
+    await page.waitForTimeout(300)
+
+    // The rights, the level summary and the ledger share their left and right edges.
+    const rights = await box(dialog.getByTestId('end-user-detail-rights'))
+    for (const card of [await box(dialog.getByTestId('end-user-level-summary')), await box(dialog.getByTestId('end-user-level-ledger'))]) {
+      expect(Math.abs(card.x - rights.x)).toBeLessThanOrEqual(0.5)
+      expect(Math.abs(card.x + card.width - (rights.x + rights.width))).toBeLessThanOrEqual(0.5)
+    }
+
+    // The level fields start on the rights' columns. The trial takes two cells: beside the hold on
+    // three columns, a row of its own on two, so the last row is full either way.
+    const lefts = async (testId: string) => (await dialog.getByTestId(testId).locator('p.text-\\[10px\\]')
+      .evaluateAll(elements => elements.map(element => Math.round(element.getBoundingClientRect().x))))
+    const rightColumns = [...new Set(await lefts('end-user-detail-rights-grid'))].sort((a, b) => a - b)
+    const levelLefts = await lefts('end-user-level-grid')
+    for (const left of levelLefts) expect(rightColumns).toContain(left)
+    expect(levelLefts.slice(-1)[0]).toBe(rightColumns[viewport.width >= 1280 ? 1 : 0])
+    await expect(grid).toContainText(/专业版，到 (\d{4}-)?10-12/)
+
+    // Every ledger column lines up with its heading: the date on the left, the numbers on the right.
+    const cells = async (row: Locator) => row.locator('span').evaluateAll(elements => elements.map((element) => {
+      const rect = element.getBoundingClientRect()
+      return { left: rect.left, right: rect.right, top: rect.top }
+    }))
+    const head = await cells(dialog.getByTestId('end-user-level-head'))
+    const days = dialog.getByTestId('end-user-level-day')
+    await expect(days).toHaveCount(3)
+    for (let index = 0; index < 3; index += 1) {
+      const row = await cells(days.nth(index))
+      expect(row).toHaveLength(5)
+      expect(Math.abs(row[0]!.left - head[0]!.left)).toBeLessThanOrEqual(0.5)
+      for (let column = 1; column < 5; column += 1) {
+        expect(Math.abs(row[column]!.right - head[column]!.right)).toBeLessThanOrEqual(0.5)
+      }
+      for (const cell of row) expect(Math.abs(cell.top - row[0]!.top)).toBeLessThanOrEqual(1)
+    }
+    await expect(days.nth(2)).toContainText('-128')
+
+    await expectNoPageHorizontalOverflow(page)
+  })
 }

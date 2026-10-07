@@ -126,6 +126,33 @@ export interface EndUserProfile extends EndUserListItem {
     renew_window?: EndUserRenewWindow;
 }
 
+export interface EndUserLevelTrial {
+    // Empty once the edition was deleted.
+    edition_name: string;
+    ends_at: string;
+}
+
+// One settled business day of the identity's points.
+export interface EndUserLevelDay {
+    day: string;
+    earned: number;
+    deducted: number;
+    balance: number;
+    level: number;
+}
+
+// The identity's user level as the daily settlement left it. enabled is false on a line without
+// user levels and for an enterprise identity; the gap is left out at the top level.
+export interface EndUserLevel {
+    enabled: boolean;
+    level: number;
+    points: number;
+    next_gap?: number;
+    held_until?: string;
+    trials: EndUserLevelTrial[];
+    ledger: EndUserLevelDay[];
+}
+
 export interface EndUserRedemption {
     id: string;
     purchase_id: string;

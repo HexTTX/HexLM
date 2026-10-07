@@ -42,8 +42,10 @@ export interface Order {
     buyer_org_id: string;
     buyer_org_name: string;
     quantity: number;
-    // What a coupon or a sale took off; amount_minor is what was left to pay.
+    // What a level perk, a coupon or a sale took off; amount_minor is what was left to pay. The perk
+    // is Level or Upgrade on an in-app order that took one, empty otherwise.
     discount_minor: number;
+    perk_kind?: string;
     coupon_code: string;
     sale_name: string;
     // The agent a shop or in-app order is recorded for, named even after he was deleted.
@@ -153,16 +155,20 @@ export function parseSeatOrderCode(itemCode: string): SeatOrderTerms | null {
     return addOn ? { add: true, periodDays: Number(addOn[1]), remainingDays: Number(addOn[2]) } : null;
 }
 
-/** The seat line of a seat order: "N 席 · D 天" for a renewal, "加 N 席 · 按剩余 R 天折算" for an add-on. */
-// The promotion line of an order: the coupon or the sale and what it took off; empty without one.
-export function orderDiscountLine(order: Pick<Order, 'discount_minor' | 'coupon_code' | 'sale_name'>): string {
+const PERK_LABELS: Record<string, string> = { Level: '等级折扣', Upgrade: '升级优惠' };
+
+// The promotion line of an order: the level perk first, then the coupon or the sale, and what they
+// took off together; empty without one.
+export function orderDiscountLine(order: Pick<Order, 'discount_minor' | 'perk_kind' | 'coupon_code' | 'sale_name'>): string {
     if (!order.discount_minor) return '';
     const off = `减 ${formatFen(order.discount_minor)}`;
-    if (order.coupon_code) return `券 ${order.coupon_code} ${off}`;
-    if (order.sale_name) return `限时折扣 ${order.sale_name} ${off}`;
-    return off;
+    const perk = PERK_LABELS[order.perk_kind ?? ''] ?? '';
+    const promotion = order.coupon_code ? `券 ${order.coupon_code}` : order.sale_name ? `限时折扣 ${order.sale_name}` : '';
+    const source = [perk, promotion].filter(Boolean).join(' + ');
+    return source ? `${source} ${off}` : off;
 }
 
+/** The seat line of a seat order: "N 席 · D 天" for a renewal, "加 N 席 · 按剩余 R 天折算" for an add-on. */
 export function seatOrderLine(order: Pick<Order, 'item_type' | 'item_code' | 'quantity'>): string {
     if (order.item_type !== 'SeatPack') return '';
     const terms = parseSeatOrderCode(order.item_code);
