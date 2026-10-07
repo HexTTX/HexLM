@@ -35,6 +35,12 @@ type SignupPolicy struct {
 	// Sign-up gift window as business dates (YYYY-MM-DD); empty leaves that side open.
 	GiftStart string `gorm:"size:10;not null;default:'';column:gift_start" json:"gift_start"`
 	GiftEnd   string `gorm:"size:10;not null;default:'';column:gift_end" json:"gift_end"`
+	// Invite reward: once an invited identity first pays, its inviter gets one trial card of
+	// InviteMinutes on a time line or InviteCoin on a coin line, at most InviteMonthlyCap a month.
+	InviteEnabled    bool  `gorm:"not null;default:false;column:invite_enabled" json:"invite_enabled"`
+	InviteMinutes    int   `gorm:"not null;default:0;column:invite_minutes" json:"invite_minutes"`
+	InviteCoin       int64 `gorm:"not null;default:0;column:invite_coin" json:"invite_coin"`
+	InviteMonthlyCap int   `gorm:"not null;default:5;column:invite_monthly_cap" json:"invite_monthly_cap"`
 
 	UpdatedBy string `gorm:"size:36;not null;default:'';column:updated_by" json:"-"`
 }

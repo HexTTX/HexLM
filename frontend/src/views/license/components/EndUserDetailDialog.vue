@@ -65,6 +65,7 @@ const SOURCE_LABELS: Record<string, string> = {
     wholesale: '游商批发',
     trial_issue: '发放试用卡',
     direct: '后台开单',
+    invite: '邀请奖励',
 };
 
 const props = withDefaults(defineProps<{
@@ -355,9 +356,9 @@ interface ProfileRow {
     label: string;
     value: string;
     mono?: boolean;
-    // A whole row below three columns; twoColumns takes two cells at every width.
+    // A whole row below three columns; fullRow takes a whole row at every width.
     wide?: boolean;
-    twoColumns?: boolean;
+    fullRow?: boolean;
     dogKey?: boolean;
     tooltip?: string;
     testId?: string;
@@ -367,13 +368,19 @@ const profileRows = computed((): ProfileRow[] => {
     const value = profile.value;
     if (!value) return [];
     const renew = value.renew_window;
-    // The owner's alone; it takes two cells so the agent and the date stay on one line.
-    const renewRow: ProfileRow[] = props.portal.agent ? [] : [{
-        label: '续费窗口',
-        value: renew ? `游商 ${renew.agent_name || '—'}，到 ${formatDateTime(renew.until, 'date')}` : '无',
-        twoColumns: true,
-        testId: 'end-user-detail-renew-window',
-    }];
+    const invites = value.invites;
+    // The owner's alone: who invited the identity and whom it invited, then the renewal window on a
+    // row of its own so the agent and the date stay on one line.
+    const ownerRows: ProfileRow[] = props.portal.agent ? [] : [
+        { label: '邀请人', value: invites?.invited_by ? endUserDisplayName(invites.invited_by) : '无', testId: 'end-user-detail-invited-by' },
+        { label: '已邀请', value: invites?.invited ? `${invites.invited} 人 · 发了 ${invites.rewarded} 份` : '无', testId: 'end-user-detail-invites' },
+        {
+            label: '续费窗口',
+            value: renew ? `游商 ${renew.agent_name || '—'}，到 ${formatDateTime(renew.until, 'date')}` : '无',
+            fullRow: true,
+            testId: 'end-user-detail-renew-window',
+        },
+    ];
     return [
         { label: '身份 ID', value: value.id, mono: true, wide: true },
         { label: '登录方式', value: END_USER_MODE_LABELS[value.mode] },
@@ -388,7 +395,7 @@ const profileRows = computed((): ProfileRow[] => {
         { label: '创建时间', value: formatDateTime(value.created_at) },
         { label: '最近认证', value: value.last_seen_at ? formatDateTime(value.last_seen_at) : '从未认证' },
         { label: '人工冻结', value: value.hold ? `自 ${formatDateTime(value.hold.occurred_at)}` : '否' },
-        ...renewRow,
+        ...ownerRows,
     ];
 });
 </script>
@@ -455,7 +462,7 @@ const profileRows = computed((): ProfileRow[] => {
                         <TabsContent value="profile" class="mt-0">
                             <Card data-testid="end-user-detail-profile" class="shadow-none border-border/60">
                                 <CardContent data-testid="end-user-detail-profile-grid" class="grid grid-cols-2 gap-x-6 gap-y-3 p-4 xl:grid-cols-3">
-                                    <div v-for="row in profileRows" :key="row.label" :class="['min-w-0', row.twoColumns ? 'col-span-2' : row.wide && 'col-span-2 xl:col-span-1']">
+                                    <div v-for="row in profileRows" :key="row.label" :class="['min-w-0', row.fullRow ? 'col-span-2 xl:col-span-3' : row.wide && 'col-span-2 xl:col-span-1']">
                                         <p class="text-[10px] font-bold text-muted-foreground">{{ row.label }}</p>
                                         <HoverTooltip v-if="row.tooltip" :content="row.tooltip">
                                             <p :data-testid="row.testId" class="mt-0.5 w-fit max-w-full break-all text-sm text-foreground">{{ row.value }}</p>

@@ -111,6 +111,9 @@ message AccountIdentity {
   string verify_code = 5;
   // human_proof answers the human check, "<human_id>:<answer>", required when asking for a code.
   string human_proof = 6;
+  // invite_code is whose invite code a sign-up carries; read only with ACCT_INTENT_SIGNUP. A wrong
+  // code never stops the sign-up.
+  string invite_code = 7;
 }
 
 // OneCardIdentity signs in with a card number on one device.
@@ -137,6 +140,9 @@ message OAuthIdentity {
   string provider_id = 1;
   string auth_ticket = 2;
   string device_id = 3;
+  // invite_code is whose invite code a scan sign-up carries; read only when the scan opens a new
+  // identity, and a wrong code never stops it.
+  string invite_code = 4;
 }
 
 // IdentityPlain is the plaintext sealed into FirstAuthReq.identity_cipher.
@@ -316,6 +322,9 @@ enum Action {
   ACTION_BUY_IN_APP = 20;
   // ACTION_ORDER_STATE reads one in-app order of the identity; it only reads, so it carries no op_id.
   ACTION_ORDER_STATE = 21;
+  // ACTION_INVITE_INFO reads the identity's invite code, invites and reward cards; it only reads,
+  // so it carries no op_id.
+  ACTION_INVITE_INFO = 22;
 }
 
 // DailyPlain is the plaintext sealed into DailyReq.cipher.
@@ -352,6 +361,7 @@ message DailyPlain {
     PriceListReq price_list = 34;
     BuyInAppReq buy_in_app = 35;
     OrderStateReq order_state = 36;
+    InviteInfoReq invite_info = 37;
   }
 }
 
@@ -477,6 +487,9 @@ message OrderStateReq {
   string purchase_id = 1;
 }
 
+// InviteInfoReq asks for the identity's invites; it has no fields.
+message InviteInfoReq {}
+
 // DailyResult is the plaintext sealed into DailyResp.cipher.
 message DailyResult {
   // pending_msg carries the one message due to be shown: mandatory before promotional, older
@@ -500,6 +513,7 @@ message DailyResult {
     PriceListResp price_list = 34;
     BuyInAppResp buy_in_app = 35;
     OrderStateResp order_state = 36;
+    InviteInfoResp invite_info = 37;
   }
 }
 
@@ -560,6 +574,21 @@ message OrderStateResp {
   bytes pay_param = 3;
   uint64 pay_deadline = 4;
   repeated string rebind_codes = 5;
+}
+
+// InviteInfoResp is the identity's "my invites": its code, made the first time it asks; how many
+// signed up with it; how many rewards went out and how many did not (a full trial cap, a full month
+// or a shared device); how many the month still allows; and the reward card numbers not yet redeemed
+// or expired. enabled is false on a line with invites off and for an enterprise identity, and the
+// rest is empty then.
+message InviteInfoResp {
+  bool enabled = 1;
+  string code = 2;
+  uint32 invited = 3;
+  uint32 rewarded = 4;
+  uint32 skipped = 5;
+  uint32 month_left = 6;
+  repeated string card_codes = 7;
 }
 
 // ReleaseOffer is the newest build the terminal can install over its own: the newest active one of

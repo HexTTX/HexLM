@@ -62,10 +62,11 @@ func NewLinePolicyService(db ...*gorm.DB) *LinePolicyService {
 // DefaultSignupPolicy returns the settings a line has before its first save.
 func DefaultSignupPolicy(appID string) models.SignupPolicy {
 	return models.SignupPolicy{
-		AppID:        appID,
-		SignupMode:   models.SignupModeScan,
-		ScanIssuers:  "wechat,qq",
-		AccountKinds: "email,phone",
+		AppID:            appID,
+		SignupMode:       models.SignupModeScan,
+		ScanIssuers:      "wechat,qq",
+		AccountKinds:     "email,phone",
+		InviteMonthlyCap: models.InviteMonthlyCapDefault,
 	}
 }
 
@@ -110,7 +111,8 @@ func (s *LinePolicyService) SaveSignupSettings(settings LineSignupSettings) (Lin
 			return err
 		}
 		return (&LinePolicyService{db: tx}).upsert(&normalized, "signup_mode", "scan_issuers", "account_kinds",
-			"idle_purge_days", "agreement_url", "gift_enabled", "gift_minutes", "gift_coin", "gift_start", "gift_end")
+			"idle_purge_days", "agreement_url", "gift_enabled", "gift_minutes", "gift_coin", "gift_start", "gift_end",
+			"invite_enabled", "invite_minutes", "invite_coin", "invite_monthly_cap")
 	})
 	if err != nil {
 		return LineSignupSettings{}, err
@@ -258,6 +260,12 @@ func normalizeSignupPolicy(policy models.SignupPolicy) (models.SignupPolicy, err
 
 	if policy.GiftMinutes < 0 || policy.GiftCoin < 0 {
 		return policy, linePolicyInvalid("注册福利的时长和点数不能是负数")
+	}
+	if policy.InviteMinutes < 0 || policy.InviteCoin < 0 {
+		return policy, linePolicyInvalid("邀请奖励的时长和点数不能是负数")
+	}
+	if policy.InviteMonthlyCap < 1 || policy.InviteMonthlyCap > models.InviteMonthlyCapMax {
+		return policy, linePolicyInvalid("每人每月的邀请奖励只能是 1 到 100 份")
 	}
 
 	policy.AgreementURL = strings.TrimSpace(policy.AgreementURL)

@@ -38,7 +38,7 @@ func setupAdminAppServiceTestDB(t *testing.T) *gorm.DB {
 	require.NoError(t, db.AutoMigrate(
 		&models.App{},
 		&models.StoreLink{},
-		&models.EndUser{}, &models.Credential{}, &models.OAuthBinding{}, &models.Entitlement{}, &models.EnforcementRecord{}, &models.WebhookConfig{}, &models.WebhookDelivery{}, &models.LevelPolicy{}, &models.LevelCredit{}, &models.LevelTrial{}, &models.LevelLedger{}, &models.ActiveDay{}, &models.RedeemCode{}, &models.CoinSpend{}, &models.TimeSpend{},
+		&models.EndUser{}, &models.Credential{}, &models.OAuthBinding{}, &models.Entitlement{}, &models.EnforcementRecord{}, &models.WebhookConfig{}, &models.WebhookDelivery{}, &models.LevelPolicy{}, &models.LevelCredit{}, &models.LevelTrial{}, &models.LevelLedger{}, &models.ActiveDay{}, &models.InviteReward{}, &models.RedeemCode{}, &models.CoinSpend{}, &models.TimeSpend{},
 		&models.RiskSignal{}, &models.Organization{}, &models.SeatGrant{}, &models.SeatLog{},
 		&models.Session{},
 		&models.Purchase{},
@@ -478,6 +478,7 @@ func TestAdminAppServiceDeleteAppCascadeRemovesLinkedRecords(t *testing.T) {
 		"webhook_configs":          &models.WebhookConfig{},
 		"webhook_event_deliveries": &models.WebhookDelivery{},
 		"level_ledgers":            &models.LevelLedger{},
+		"invite_rewards":           &models.InviteReward{},
 		"risk_signals":             &models.RiskSignal{},
 		"organizations":            &models.Organization{},
 		"seat_grants":              &models.SeatGrant{},

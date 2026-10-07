@@ -26,7 +26,7 @@ import { cn } from '@/lib/utils';
 import { useToast } from '@/composables/useToast';
 import SegmentedSlider, { type SegmentedSliderOption } from '@/components/SegmentedSlider.vue';
 import { tileBase, tileOff, tileOn } from './tileStyles';
-import { ClipboardPaste, Copy, Lightbulb, PartyPopper, UserPlus } from 'lucide-vue-next';
+import { ClipboardPaste, Copy, Gift, Lightbulb, PartyPopper, UserPlus } from 'lucide-vue-next';
 import { DEFAULT_LINE_SIGNUP, type LineSignupPolicy } from '@/types/linePolicy';
 import { OAUTH_ISSUER_LABELS, type OAuthAppView } from '@/types/oauthApp';
 import type { SenderConfigView } from '@/types/senderConfig';
@@ -239,6 +239,28 @@ const changeTimeUnit = (unit: unknown) => {
     timeUnit.value = next;
     if (amount) emit('update:trialTime', Math.round(amount * next));
 };
+
+// Invite reward: one trial card for the inviter when someone they invited first pays, typed in the
+// same units as the gift and stored in minutes; a line sets how many an inviter gets a month.
+const inviteTimeUnit = ref(pickTimeUnit(signup.value.invite_minutes));
+watch(() => signup.value.invite_minutes, minutes => {
+    if (minutes && minutes % inviteTimeUnit.value !== 0) inviteTimeUnit.value = pickTimeUnit(minutes);
+});
+const inviteTimeInUnit = computed(() => String((signup.value.invite_minutes ?? 0) / inviteTimeUnit.value));
+const updateInviteTime = (raw: string | number) => {
+    const amount = Number(raw);
+    setSignup('invite_minutes', Number.isFinite(amount) ? Math.max(Math.round(amount * inviteTimeUnit.value), 0) : 0);
+};
+const changeInviteTimeUnit = (unit: unknown) => {
+    const next = Number(unit);
+    const amount = (signup.value.invite_minutes ?? 0) / inviteTimeUnit.value;
+    inviteTimeUnit.value = next;
+    if (amount) setSignup('invite_minutes', Math.round(amount * next));
+};
+const inviteCapInvalid = computed(() => {
+    const cap = signup.value.invite_monthly_cap;
+    return !Number.isInteger(cap) || cap < 1 || cap > 100;
+});
 </script>
 
 <template>
@@ -385,6 +407,87 @@ const changeTimeUnit = (unit: unknown) => {
                                 aria-label="当前状态"
                                 :class="cn('flex h-9 items-center justify-center whitespace-nowrap rounded-md border px-2 text-xs font-bold', benefitStatus.class)"
                             >{{ benefitStatus.label }}</output>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Invites only bring new users through sign-up, so they rest with it too. -->
+            <div
+                data-testid="signup-invite-section"
+                class="p-3 rounded-lg border transition-opacity"
+                :class="(!signup.invite_enabled || !props.allowRegister) && 'opacity-50'"
+                :inert="!props.allowRegister"
+            >
+                <div class="flex items-center justify-between mb-2">
+                    <span class="text-[10px] font-bold text-primary uppercase tracking-wider flex items-center">
+                        <Gift class="w-3 h-3 mr-1.5" /> 邀请奖励
+                    </span>
+                    <button
+                        type="button"
+                        data-testid="signup-invite-toggle"
+                        :aria-pressed="signup.invite_enabled"
+                        :class="cn(
+                            'flex items-center justify-center px-3 h-6 rounded-md border transition-all text-[10px] font-bold',
+                            signup.invite_enabled ? 'border-primary bg-primary/10 text-primary' : 'border-border/50 bg-background/70 text-muted-foreground hover:border-primary/20 hover:bg-background/90'
+                        )"
+                        @click="setSignup('invite_enabled', !signup.invite_enabled)"
+                    >{{ signup.invite_enabled ? '已启用' : '未启用' }}</button>
+                </div>
+                <!-- What one reward gives (left) and how many an inviter gets a month (right). -->
+                <div data-testid="signup-invite-row" class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div v-if="props.billingMode !== 'points'" data-testid="invite-time-field" class="min-w-0 space-y-1">
+                        <Label for="invite-time" :class="fieldLabelClass">每份时长</Label>
+                        <div class="flex items-center gap-2">
+                            <Input
+                                id="invite-time"
+                                data-testid="signup-invite-time"
+                                type="number"
+                                min="0"
+                                :model-value="inviteTimeInUnit"
+                                class="h-9 min-w-0 flex-1 text-sm"
+                                :disabled="!signup.invite_enabled"
+                                @update:model-value="updateInviteTime"
+                            />
+                            <Select :model-value="String(inviteTimeUnit)" :disabled="!signup.invite_enabled" @update:model-value="changeInviteTimeUnit">
+                                <SelectTrigger data-testid="signup-invite-time-unit" aria-label="每份时长单位" class="h-9 w-16 shrink-0 text-xs">
+                                    <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent>
+                                    <SelectItem v-for="unit in TIME_UNITS" :key="unit.value" :value="String(unit.value)">{{ unit.label }}</SelectItem>
+                                </SelectContent>
+                            </Select>
+                        </div>
+                    </div>
+                    <div v-else data-testid="invite-points-field" class="min-w-0 space-y-1">
+                        <Label for="invite-points" :class="fieldLabelClass">每份点数</Label>
+                        <Input
+                            id="invite-points"
+                            data-testid="signup-invite-points"
+                            type="number"
+                            min="0"
+                            :model-value="signup.invite_coin"
+                            class="h-9 text-sm"
+                            :disabled="!signup.invite_enabled"
+                            @update:model-value="setSignup('invite_coin', Math.max(Number($event) || 0, 0))"
+                        />
+                    </div>
+                    <div class="min-w-0 space-y-1">
+                        <Label for="invite-monthly-cap" :class="fieldLabelClass">每人每月</Label>
+                        <div class="flex items-center gap-2">
+                            <Input
+                                id="invite-monthly-cap"
+                                data-testid="signup-invite-cap"
+                                type="number"
+                                min="1"
+                                max="100"
+                                :model-value="signup.invite_monthly_cap"
+                                :disabled="!signup.invite_enabled"
+                                :aria-invalid="inviteCapInvalid || undefined"
+                                :class="cn('h-9 min-w-0 flex-1 text-sm', inviteCapInvalid && 'border-destructive focus-visible:ring-destructive')"
+                                @update:model-value="setSignup('invite_monthly_cap', Number($event))"
+                            />
+                            <span class="w-16 shrink-0 text-center text-xs text-muted-foreground">份</span>
                         </div>
                     </div>
                 </div>

@@ -120,6 +120,7 @@ const (
 	webhookEventsMigrationVersion                           int64 = 95
 	userLevelsMigrationVersion                              int64 = 96
 	purchasePerksMigrationVersion                           int64 = 97
+	invitesMigrationVersion                                 int64 = 98
 	shopProductMaximumQuantityMigrationVersion              int64 = 32
 )
 
@@ -567,6 +568,7 @@ var migrationStatementSkippers = map[int64]migrationStatementSkipper{
 	alertChannelsMigrationVersion:                           skipRecentMigrationStatement,
 	userLevelsMigrationVersion:                              skipRecentMigrationStatement,
 	purchasePerksMigrationVersion:                           skipRecentMigrationStatement,
+	invitesMigrationVersion:                                 skipRecentMigrationStatement,
 	productLegacyRestrictionRecoveryMigrationVersion:        skipRecentMigrationStatement,
 	cloudConfigReconciliationRecoveryMigrationVersion:       skipRecentMigrationStatement,
 	40: skipRecentMigrationStatement,
@@ -652,6 +654,7 @@ var recentMigrationStatementSkippers = map[int64]normalizedMigrationStatementSki
 	alertChannelsMigrationVersion:                           skipMigration94Statement,
 	userLevelsMigrationVersion:                              skipColumnPresenceStatement,
 	purchasePerksMigrationVersion:                           skipColumnPresenceStatement,
+	invitesMigrationVersion:                                 skipMigration98Statement,
 	productLegacyRestrictionRecoveryMigrationVersion:        skipMigration43Statement,
 	cloudConfigReconciliationRecoveryMigrationVersion:       skipMigration42Statement,
 	40: skipMigration40Statement,
@@ -883,6 +886,17 @@ func skipMigration90Statement(db *gorm.DB, normalized string) bool {
 func skipMigration93Statement(db *gorm.DB, normalized string) bool {
 	if strings.Contains(normalized, "create index") && strings.Contains(normalized, "idx_purchases_coupon") {
 		return !db.Migrator().HasTable("purchases") || db.Migrator().HasIndex("purchases", "idx_purchases_coupon")
+	}
+	return skipColumnPresenceStatement(db, normalized)
+}
+
+// skipMigration98Statement skips the invite columns and the end_users indexes where AutoMigrate
+// already made them; MySQL cannot say IF NOT EXISTS for an index.
+func skipMigration98Statement(db *gorm.DB, normalized string) bool {
+	for _, index := range []string{"idx_end_users_app_invite", "idx_end_users_invited_by"} {
+		if strings.Contains(normalized, " index ") && strings.Contains(normalized, index) {
+			return !db.Migrator().HasTable("end_users") || db.Migrator().HasIndex("end_users", index)
+		}
 	}
 	return skipColumnPresenceStatement(db, normalized)
 }

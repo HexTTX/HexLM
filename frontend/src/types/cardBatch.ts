@@ -1,7 +1,7 @@
 import { TIME_TIER_LABELS, type EndUserListItem } from '@/types/endUser';
 
 /** Where a batch of cards came from; a batch is the order the cards hang off. */
-export type CardBatchSource = 'shop' | 'in_app' | 'wholesale' | 'trial_issue' | 'direct';
+export type CardBatchSource = 'shop' | 'in_app' | 'wholesale' | 'trial_issue' | 'direct' | 'invite';
 
 export type CardBatchSourceFilter = 'all' | CardBatchSource;
 
@@ -14,6 +14,8 @@ export const CARD_BATCH_SOURCE_FILTERS: ReadonlyArray<{ value: CardBatchSourceFi
     { value: 'direct', label: '后台开单' },
     { value: 'wholesale', label: '游商批发' },
     { value: 'trial_issue', label: '发放试用' },
+    // One trial card for an inviter whose invitee first paid.
+    { value: 'invite', label: '邀请奖励' },
 ];
 
 export const CARD_BATCH_SOURCE_LABELS: Record<CardBatchSource, string> = {
@@ -22,6 +24,7 @@ export const CARD_BATCH_SOURCE_LABELS: Record<CardBatchSource, string> = {
     wholesale: '批发',
     trial_issue: '试用',
     direct: '开单',
+    invite: '邀请',
 };
 
 /** Where one card stands; revoked wins over redeemed, the same order the server uses. */

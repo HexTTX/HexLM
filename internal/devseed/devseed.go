@@ -241,7 +241,8 @@ func (s *seeder) configureLines(timeLine, coinLine *line) error {
 		SignupPolicy: models.SignupPolicy{
 			AppID: timeLine.app.AppID, SignupMode: models.SignupModeMixed, ScanIssuers: "wechat,qq",
 			AccountKinds: "email,phone", IdlePurgeDays: 365, AgreementURL: "https://example.com/terms",
-			GiftEnabled: true, GiftMinutes: 60, UpdatedBy: s.owner.UserID,
+			GiftEnabled: true, GiftMinutes: 60, InviteEnabled: true, InviteMinutes: 1440,
+			InviteMonthlyCap: models.InviteMonthlyCapDefault, UpdatedBy: s.owner.UserID,
 		},
 	})
 	if err != nil {

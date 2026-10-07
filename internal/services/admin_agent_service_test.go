@@ -38,7 +38,7 @@ func setupAdminAgentServiceTestDB(t *testing.T) *gorm.DB {
 		&models.User{},
 		&models.Agent{},
 		&models.OperationLog{},
-		&models.Purchase{}, &models.WebhookConfig{}, &models.WebhookDelivery{}, &models.LevelPolicy{}, &models.LevelCredit{}, &models.LevelTrial{}, &models.LevelLedger{}, &models.ActiveDay{},
+		&models.Purchase{}, &models.WebhookConfig{}, &models.WebhookDelivery{}, &models.LevelPolicy{}, &models.LevelCredit{}, &models.LevelTrial{}, &models.LevelLedger{}, &models.ActiveDay{}, &models.InviteReward{},
 		&models.StoreLink{},
 		&models.App{},
 		&models.AgentTerms{},

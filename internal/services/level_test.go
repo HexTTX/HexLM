@@ -24,7 +24,7 @@ func levelTestDay(month time.Month, day int) time.Time {
 func levelTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
 	db := setupIdentityServiceTestDB(t)
-	require.NoError(t, db.AutoMigrate(&models.App{}, &models.LevelPolicy{}, &models.LevelLedger{}, &models.ActiveDay{}, &models.LevelCredit{},
+	require.NoError(t, db.AutoMigrate(&models.App{}, &models.LevelPolicy{}, &models.LevelLedger{}, &models.ActiveDay{}, &models.InviteReward{}, &models.LevelCredit{},
 		&models.LevelTrial{}, &models.EditionBase{}, &models.Edition{}, &models.TelemetryEvent{}, &models.Purchase{}))
 	require.NoError(t, db.Create(&models.App{AppID: "line-1", Name: "绘图工坊", BillingMode: models.BillingModeTime}).Error)
 	return db

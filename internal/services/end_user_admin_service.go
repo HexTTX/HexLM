@@ -103,6 +103,8 @@ type EndUserProfile struct {
 	// RenewWindow is the renewal window the identity is in, on the owner's page only: an agent is
 	// not told which other agent brought someone.
 	RenewWindow *RenewWindow `json:"renew_window,omitempty"`
+	// Invites says who invited the identity and whom it invited, on the owner's page only.
+	Invites *InviteCounts `json:"invites,omitempty"`
 }
 
 // EndUserRedemption is one card the identity redeemed, with the batch it came from and what it

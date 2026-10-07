@@ -23,7 +23,7 @@ type inAppFixture struct {
 func setupInApp(t *testing.T) *inAppFixture {
 	t.Helper()
 	f := setupStore(t)
-	require.NoError(t, f.db.AutoMigrate(&models.Entitlement{}, &models.AgentProgram{}))
+	require.NoError(t, f.db.AutoMigrate(&models.Entitlement{}, &models.AgentProgram{}, &models.EndUser{}, &models.SignupPolicy{}))
 	RegisterInAppFulfillment()
 	t.Cleanup(func() { RegisterPurchaseFulfiller(models.PurchaseChannelInApp, nil) })
 	for _, row := range []models.Pricing{

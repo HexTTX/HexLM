@@ -15,7 +15,7 @@ const (
 // very different rates. Trust score, risk tags and the live enforcement state are cache-only.
 type EndUser struct {
 	EndUserID string    `gorm:"primaryKey;size:36;column:end_user_id" json:"end_user_id"`
-	AppID     string    `gorm:"size:36;not null;index:idx_end_users_app;column:app_id" json:"app_id"`
+	AppID     string    `gorm:"size:36;not null;index:idx_end_users_app;uniqueIndex:idx_end_users_app_invite,priority:1;column:app_id" json:"app_id"`
 	Mode      string    `gorm:"size:16;not null;column:mode" json:"mode"`
 	CreatedAt time.Time `gorm:"not null;column:created_at" json:"created_at"`
 	// Only the end user turns marketing reach off; mandatory notices ignore it.
@@ -29,6 +29,10 @@ type EndUser struct {
 	// SeniorSince is when the identity's unbroken subscription began, for the seniority points; a lapse
 	// longer than the line's lapse days clears it, and a coin line never sets it.
 	SeniorSince *time.Time `gorm:"column:senior_since" json:"senior_since,omitempty"`
+	// InviteCode is the identity's own invite code, made the first time it asks for it in the client;
+	// enterprise identities have none. InvitedBy is whose code it signed up with.
+	InviteCode *string `gorm:"size:8;uniqueIndex:idx_end_users_app_invite,priority:2;column:invite_code" json:"invite_code,omitempty"`
+	InvitedBy  *string `gorm:"size:36;index:idx_end_users_invited_by;column:invited_by" json:"invited_by,omitempty"`
 }
 
 // TableName returns the table of end-user identities.

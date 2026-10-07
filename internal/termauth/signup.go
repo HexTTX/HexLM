@@ -247,7 +247,7 @@ func (a *attempt) signUp(identity *termv1.AccountIdentity) termserver.Outcome {
 	_, err = a.f.admission.hash(a.ctx, func() (bool, error) {
 		var signUpErr error
 		created, _, signUpErr = services.NewIdentityService(a.f.opts.DB).WithContext(a.ctx).SignUp(services.SignUpInput{
-			App: a.app, Contact: contact, Password: password, Now: a.now,
+			App: a.app, Contact: contact, Password: password, InviteCode: identity.GetInviteCode(), Now: a.now,
 		})
 		return true, signUpErr
 	})

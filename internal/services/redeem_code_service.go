@@ -283,6 +283,9 @@ func (s *RedeemCodeService) Redeem(input RedeemInput) (*RedeemResult, error) {
 		if err := recordCardCreditInTx(tx, &card, input.EndUserID, grant, before, now); err != nil {
 			return err
 		}
+		if err := rewardInviterForCardInTx(tx, &card, input.EndUserID, now); err != nil {
+			return err
+		}
 		card.RedeemedByEndUserID, card.RedeemedAt = &endUserID, &now
 		result.Card, result.Entitlement = card, *entitlement
 		return nil

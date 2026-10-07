@@ -167,7 +167,9 @@ type ScanSignUpInput struct {
 	App     *models.App
 	Issuer  string
 	Subject string
-	Now     time.Time
+	// InviteCode is whose invite code the sign-up carried; empty for none.
+	InviteCode string
+	Now        time.Time
 }
 
 // ScanSignUp creates a pure third-party identity with its key and grants the sign-up gift when the
@@ -190,6 +192,9 @@ func (s *IdentityService) ScanSignUp(input ScanSignUpInput) (*Identity, bool, er
 		if err := bindOAuthInTx(tx, BindOAuthInput{
 			App: input.App, EndUserID: created.EndUser.EndUserID, Issuer: input.Issuer, Subject: input.Subject, Now: input.Now,
 		}); err != nil {
+			return err
+		}
+		if err := recordInviterInTx(tx, input.App.AppID, created.EndUser.EndUserID, input.InviteCode); err != nil {
 			return err
 		}
 		gifted, err = grantSignupGiftInTx(tx, input.App.AppID, created.EndUser.EndUserID, input.Now)

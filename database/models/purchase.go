@@ -16,13 +16,15 @@ const (
 )
 
 // Entries a purchase is made through. The first four are also the sale entries a price row
-// lists; Issue marks the zero-amount purchase that batches issued trial cards.
+// lists; Issue and Invite mark the zero-amount purchases that batch issued trial cards and invite
+// reward cards.
 const (
 	PurchaseChannelStore     = "Store"
 	PurchaseChannelInApp     = "InApp"
 	PurchaseChannelDirect    = "Direct"
 	PurchaseChannelWholesale = "Wholesale"
 	PurchaseChannelIssue     = "Issue"
+	PurchaseChannelInvite    = "Invite"
 )
 
 // Purchase states. Paid and Fulfilled are separate steps: money arriving and the grant going out

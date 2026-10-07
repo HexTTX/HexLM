@@ -15,13 +15,14 @@ import (
 
 // Batch sources the card page filters by. A batch is the purchase its cards hang off, and its
 // source is the entry the purchase came through: store orders, console orders, wholesale orders
-// and the zero-amount purchases that trial issues create.
+// and the zero-amount purchases that trial issues and invite rewards create.
 const (
 	CardBatchSourceShop      = "shop"
 	CardBatchSourceDirect    = "direct"
 	CardBatchSourceWholesale = "wholesale"
 	CardBatchSourceTrial     = "trial_issue"
 	CardBatchSourceInApp     = "in_app"
+	CardBatchSourceInvite    = "invite"
 )
 
 // cardBatchChannels maps each source the console filters by to the purchase entry behind it.
@@ -31,6 +32,7 @@ var cardBatchChannels = map[string]string{
 	CardBatchSourceWholesale: models.PurchaseChannelWholesale,
 	CardBatchSourceTrial:     models.PurchaseChannelIssue,
 	CardBatchSourceInApp:     models.PurchaseChannelInApp,
+	CardBatchSourceInvite:    models.PurchaseChannelInvite,
 }
 
 // CardBatchSourceOf names the source of a purchase entry for the console.

@@ -28,6 +28,11 @@ type updateLineSignupRequest struct {
 	GiftCoin      *int64  `json:"gift_coin"`
 	GiftStart     *string `json:"gift_start"`
 	GiftEnd       *string `json:"gift_end"`
+	// Invite reward.
+	InviteEnabled    *bool  `json:"invite_enabled"`
+	InviteMinutes    *int   `json:"invite_minutes"`
+	InviteCoin       *int64 `json:"invite_coin"`
+	InviteMonthlyCap *int   `json:"invite_monthly_cap"`
 }
 
 type updateLineStoreRequest struct {
@@ -88,18 +93,22 @@ func UpdateLineSignupPolicy(c *gin.Context) {
 	saved, err := serviceProvider().LinePolicy().SaveSignupSettings(services.LineSignupSettings{
 		OAuthSignup: *req.OAuthSignup,
 		SignupPolicy: models.SignupPolicy{
-			AppID:         app.AppID,
-			SignupMode:    *req.SignupMode,
-			ScanIssuers:   *req.ScanIssuers,
-			AccountKinds:  *req.AccountKinds,
-			IdlePurgeDays: *req.IdlePurgeDays,
-			AgreementURL:  *req.AgreementURL,
-			GiftEnabled:   *req.GiftEnabled,
-			GiftMinutes:   *req.GiftMinutes,
-			GiftCoin:      *req.GiftCoin,
-			GiftStart:     *req.GiftStart,
-			GiftEnd:       *req.GiftEnd,
-			UpdatedBy:     userID,
+			AppID:            app.AppID,
+			SignupMode:       *req.SignupMode,
+			ScanIssuers:      *req.ScanIssuers,
+			AccountKinds:     *req.AccountKinds,
+			IdlePurgeDays:    *req.IdlePurgeDays,
+			AgreementURL:     *req.AgreementURL,
+			GiftEnabled:      *req.GiftEnabled,
+			GiftMinutes:      *req.GiftMinutes,
+			GiftCoin:         *req.GiftCoin,
+			GiftStart:        *req.GiftStart,
+			GiftEnd:          *req.GiftEnd,
+			InviteEnabled:    *req.InviteEnabled,
+			InviteMinutes:    *req.InviteMinutes,
+			InviteCoin:       *req.InviteCoin,
+			InviteMonthlyCap: *req.InviteMonthlyCap,
+			UpdatedBy:        userID,
 		},
 	})
 	if !finishLinePolicySave(c, app, "注册配置", err) {

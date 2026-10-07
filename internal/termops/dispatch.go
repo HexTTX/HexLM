@@ -138,6 +138,7 @@ var actions = map[termv1.Action]action{
 	termv1.Action_ACTION_PRICE_LIST:      {matches: func(p *termv1.DailyPlain) bool { return p.GetPriceList() != nil }, run: (*Dispatcher).priceList, readOnly: true},
 	termv1.Action_ACTION_BUY_IN_APP:      {matches: func(p *termv1.DailyPlain) bool { return p.GetBuyInApp() != nil }, run: (*Dispatcher).buyInApp},
 	termv1.Action_ACTION_ORDER_STATE:     {matches: func(p *termv1.DailyPlain) bool { return p.GetOrderState() != nil }, run: (*Dispatcher).orderState, readOnly: true},
+	termv1.Action_ACTION_INVITE_INFO:     {matches: func(p *termv1.DailyPlain) bool { return p.GetInviteInfo() != nil }, run: (*Dispatcher).inviteInfo, readOnly: true},
 }
 
 func reject(status termv1.Status) termserver.Outcome {

@@ -19,7 +19,9 @@ type SignUpInput struct {
 	App      *models.App
 	Contact  CodeContact
 	Password string
-	Now      time.Time
+	// InviteCode is whose invite code the sign-up carried; empty for none.
+	InviteCode string
+	Now        time.Time
 }
 
 // SignUp creates the account with its contact marked verified, and grants the sign-up gift when
@@ -46,6 +48,9 @@ func (s *IdentityService) SignUp(input SignUpInput) (*Identity, bool, error) {
 			return err
 		}
 		identity = created
+		if err := recordInviterInTx(tx, input.App.AppID, created.EndUser.EndUserID, input.InviteCode); err != nil {
+			return err
+		}
 		gifted, err = grantSignupGiftInTx(tx, input.App.AppID, created.EndUser.EndUserID, input.Now)
 		return err
 	})

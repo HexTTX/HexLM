@@ -340,4 +340,55 @@ describe('AppTrialConfigCard', () => {
     await wrapper.setProps({ allowTrial: false })
     expect(wrapper.get('[data-testid="signup-benefit-status"]').text()).toBe('已停止')
   })
+
+  describe('invite reward', () => {
+    // Binds the sign-up row the way the page does, so what the card writes comes back to it.
+    function mountBound(overrides: Partial<InstanceType<typeof AppTrialConfigCard>['$props']> = {}) {
+      const wrapper: ReturnType<typeof mountTrialCard> = mountTrialCard({
+        signup: accountSignupDefaults(),
+        'onUpdate:signup': (value: typeof DEFAULT_LINE_SIGNUP) => wrapper.setProps({ signup: value }),
+        ...overrides
+      })
+      return wrapper
+    }
+    const signupOf = (wrapper: ReturnType<typeof mountTrialCard>) => wrapper.props('signup') as typeof DEFAULT_LINE_SIGNUP
+
+    it('sits under the gift, switches on and stores the reward in minutes with the monthly cap', async () => {
+      const wrapper = mountBound()
+      const benefit = wrapper.get('[data-testid="signup-benefit-section"]').element
+      const invite = wrapper.get('[data-testid="signup-invite-section"]')
+      expect(benefit.compareDocumentPosition(invite.element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      expect(invite.classes()).toContain('opacity-50')
+      expect(wrapper.get('[data-testid="signup-invite-time"]').attributes('disabled')).toBeDefined()
+
+      const toggle = wrapper.get('[data-testid="signup-invite-toggle"]')
+      expect(toggle.text()).toBe('未启用')
+      await toggle.trigger('click')
+      expect(signupOf(wrapper).invite_enabled).toBe(true)
+      expect(wrapper.get('[data-testid="signup-invite-toggle"]').text()).toBe('已启用')
+      expect(wrapper.get('[data-testid="signup-invite-section"]').classes()).not.toContain('opacity-50')
+
+      // Nothing set yet types in days.
+      await wrapper.get('[data-testid="signup-invite-time"]').setValue('2')
+      expect(signupOf(wrapper).invite_minutes).toBe(2880)
+      expect(wrapper.get('label[for="invite-monthly-cap"]').text()).toBe('每人每月')
+      await wrapper.get('[data-testid="signup-invite-cap"]').setValue('101')
+      expect(signupOf(wrapper).invite_monthly_cap).toBe(101)
+      expect(wrapper.get('[data-testid="signup-invite-cap"]').attributes('aria-invalid')).toBe('true')
+      await wrapper.get('[data-testid="signup-invite-cap"]').setValue('3')
+      expect(wrapper.get('[data-testid="signup-invite-cap"]').attributes('aria-invalid')).toBeUndefined()
+    })
+
+    it('gives points on a points line and rests with sign-up when it is off', async () => {
+      const wrapper = mountBound({ billingMode: 'points', signup: { ...accountSignupDefaults(), invite_enabled: true } })
+      expect(wrapper.find('[data-testid="signup-invite-time"]').exists()).toBe(false)
+      await wrapper.get('[data-testid="signup-invite-points"]').setValue('30')
+      expect(signupOf(wrapper).invite_coin).toBe(30)
+
+      await wrapper.setProps({ allowRegister: false })
+      const invite = wrapper.get('[data-testid="signup-invite-section"]')
+      expect(invite.classes()).toContain('opacity-50')
+      expect(invite.attributes('inert')).toBeDefined()
+    })
+  })
 })

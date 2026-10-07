@@ -16,7 +16,7 @@ import (
 
 const validLineSignupBody = `{"oauth_signup":"full","signup_mode":"mixed","scan_issuers":"douyin,wechat","account_kinds":"phone",` +
 	`"idle_purge_days":365,"agreement_url":" https://example.com/terms ","gift_enabled":true,"gift_minutes":60,"gift_coin":5,` +
-	`"gift_start":"2026-10-01","gift_end":"2026-10-31"}`
+	`"gift_start":"2026-10-01","gift_end":"2026-10-31","invite_enabled":true,"invite_minutes":1440,"invite_coin":0,"invite_monthly_cap":3}`
 
 // lineSignupBody is a complete, valid sign-up request with some fields replaced.
 func lineSignupBody(t *testing.T, overrides map[string]any) string {
@@ -24,7 +24,7 @@ func lineSignupBody(t *testing.T, overrides map[string]any) string {
 	body := map[string]any{
 		"oauth_signup": "bind_only", "signup_mode": "scan", "scan_issuers": "qq", "account_kinds": "email",
 		"idle_purge_days": 0, "agreement_url": "", "gift_enabled": false, "gift_minutes": 0, "gift_coin": 0,
-		"gift_start": "", "gift_end": "",
+		"gift_start": "", "gift_end": "", "invite_enabled": false, "invite_minutes": 0, "invite_coin": 0, "invite_monthly_cap": 5,
 	}
 	for key, value := range overrides {
 		if value == nil {
@@ -68,6 +68,8 @@ func TestGetLineSignupPolicyReturnsDefaultsBeforeFirstSave(t *testing.T) {
 	require.False(t, settings.GiftEnabled)
 	require.Zero(t, settings.GiftMinutes)
 	require.Zero(t, settings.GiftCoin)
+	require.False(t, settings.InviteEnabled)
+	require.Equal(t, models.InviteMonthlyCapDefault, settings.InviteMonthlyCap)
 }
 
 func TestUpdateLineSignupPolicySavesNormalizedRowAndAudits(t *testing.T) {
@@ -84,6 +86,9 @@ func TestUpdateLineSignupPolicySavesNormalizedRowAndAudits(t *testing.T) {
 	require.True(t, saved.GiftEnabled)
 	require.Equal(t, 60, saved.GiftMinutes)
 	require.EqualValues(t, 5, saved.GiftCoin)
+	require.True(t, saved.InviteEnabled)
+	require.Equal(t, 1440, saved.InviteMinutes)
+	require.Equal(t, 3, saved.InviteMonthlyCap)
 
 	recorder = invokeLineHandler(t, GetLineSignupPolicy, http.MethodGet, lineTestOwnerID, lineTestAppID, "")
 	reread := decodeLineSignup(t, recorder.Body.Bytes())
@@ -126,6 +131,9 @@ func TestUpdateLineSignupPolicyRejectsInvalidRows(t *testing.T) {
 		"negative coin":  lineSignupBody(t, map[string]any{"gift_coin": -1}),
 		"bad date":       lineSignupBody(t, map[string]any{"gift_start": "2026-02-30"}),
 		"end before":     lineSignupBody(t, map[string]any{"gift_start": "2026-10-02", "gift_end": "2026-10-01"}),
+		"no invite cap":  lineSignupBody(t, map[string]any{"invite_monthly_cap": 0}),
+		"invite over":    lineSignupBody(t, map[string]any{"invite_monthly_cap": 101}),
+		"invite minus":   lineSignupBody(t, map[string]any{"invite_minutes": -1}),
 	}
 	for name, body := range cases {
 		recorder := invokeLineHandler(t, UpdateLineSignupPolicy, http.MethodPut, lineTestOwnerID, lineTestAppID, body)

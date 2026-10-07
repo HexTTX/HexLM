@@ -17,6 +17,12 @@ export interface LineSignupPolicy {
     // Business dates (YYYY-MM-DD); empty leaves that side open
     gift_start: string;
     gift_end: string;
+    // Invite reward: once an invited user first pays, the inviter gets one trial card of this many
+    // minutes or coins, at most invite_monthly_cap a month (1-100).
+    invite_enabled: boolean;
+    invite_minutes: number;
+    invite_coin: number;
+    invite_monthly_cap: number;
 }
 
 export type LineSignupMode = 'scan' | 'account' | 'mixed';
@@ -35,6 +41,10 @@ export const LINE_SIGNUP_KEYS = [
     'gift_coin',
     'gift_start',
     'gift_end',
+    'invite_enabled',
+    'invite_minutes',
+    'invite_coin',
+    'invite_monthly_cap',
 ] as const satisfies readonly (keyof LineSignupPolicy)[];
 
 export const DEFAULT_LINE_SIGNUP: LineSignupPolicy = {
@@ -49,6 +59,10 @@ export const DEFAULT_LINE_SIGNUP: LineSignupPolicy = {
     gift_coin: 0,
     gift_start: '',
     gift_end: '',
+    invite_enabled: false,
+    invite_minutes: 0,
+    invite_coin: 0,
+    invite_monthly_cap: 5,
 };
 
 /** Storefront settings of one line (`GET/PUT /lines/:sid/store`); the refund switch stays on the app. */

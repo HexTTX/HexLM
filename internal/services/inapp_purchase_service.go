@@ -277,6 +277,12 @@ func fulfillInAppPurchase(ctx context.Context, db *gorm.DB, purchase *models.Pur
 		if err := recordLevelCreditInTx(tx, credit, now); err != nil {
 			return err
 		}
+		// A first payment rewards whoever invited the buyer.
+		if purchase.AmountMinor > 0 {
+			if err := rewardInviterInTx(tx, purchase.AppID, *purchase.EndUserID, now); err != nil {
+				return err
+			}
+		}
 		if purchase.ItemType == models.ItemTypeRebind {
 			count, err := ParseRebindCount(purchase.ItemCode)
 			if err != nil {

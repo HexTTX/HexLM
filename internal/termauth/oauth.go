@@ -82,12 +82,12 @@ func (a *attempt) oauth(identity *termv1.OAuthIdentity) termserver.Outcome {
 		tickets.Consume(a.ctx, ticket)
 		return a.fail(reject(termv1.Status_STATUS_AUTH_FAILED), ticket.Reason)
 	}
-	return a.oauthFinish(ticket, policy, deviceID)
+	return a.oauthFinish(ticket, policy, deviceID, identity.GetInviteCode())
 }
 
 // oauthFinish uses an authorized ticket once. A sign-in refused for a full device quota keeps the
 // ticket, so the terminal can confirm the switch and send it again without scanning again.
-func (a *attempt) oauthFinish(ticket *oauthlogin.Ticket, policy models.SignupPolicy, deviceID string) termserver.Outcome {
+func (a *attempt) oauthFinish(ticket *oauthlogin.Ticket, policy models.SignupPolicy, deviceID, inviteCode string) termserver.Outcome {
 	tickets := a.f.opts.Tickets
 	done, claimed, err := tickets.Claim(a.ctx, ticket.ID)
 	if err != nil {
@@ -108,7 +108,7 @@ func (a *attempt) oauthFinish(ticket *oauthlogin.Ticket, policy models.SignupPol
 			return a.fail(reject(termv1.Status_STATUS_SIGNUP_CLOSED), "signup_closed")
 		}
 		a.log.LoginMethod = "signup"
-		found, _, err = identities.ScanSignUp(services.ScanSignUpInput{App: a.app, Issuer: ticket.Issuer, Subject: ticket.Subject, Now: a.now})
+		found, _, err = identities.ScanSignUp(services.ScanSignUpInput{App: a.app, Issuer: ticket.Issuer, Subject: ticket.Subject, InviteCode: inviteCode, Now: a.now})
 		if errors.Is(err, services.ErrOAuthSubjectTaken) {
 			// Another sign-up with the same account won the race; sign in to what it opened.
 			found, err = identities.FindByOAuth(a.app.AppID, ticket.Issuer, ticket.Subject)

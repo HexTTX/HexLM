@@ -124,6 +124,15 @@ export interface EndUserProfile extends EndUserListItem {
     active_edition_name: string | null;
     // Owners only; left out when the identity is in no window.
     renew_window?: EndUserRenewWindow;
+    // Owners only: whose invite code the identity signed up with, and whom it invited.
+    invites?: EndUserInvites;
+}
+
+export interface EndUserInvites {
+    invited_by: EndUserListItem | null;
+    invited: number;
+    // Invite rewards that went out as trial cards.
+    rewarded: number;
 }
 
 export interface EndUserLevelTrial {

@@ -255,7 +255,8 @@ func GetEndUser(c *gin.Context) {
 	writeEndUserProfile(c, appID, endUserID, true)
 }
 
-// writeEndUserProfile answers the first tab; the owner's also carries the renewal window.
+// writeEndUserProfile answers the first tab; the owner's also carries the renewal window and the
+// invites.
 func writeEndUserProfile(c *gin.Context, appID, endUserID string, withWindow bool) {
 	admin, now := serviceProvider().EndUserAdmin().WithContext(c.Request.Context()), time.Now()
 	profile, err := admin.Profile(appID, endUserID, now)
@@ -265,6 +266,10 @@ func writeEndUserProfile(c *gin.Context, appID, endUserID string, withWindow boo
 	}
 	if withWindow {
 		if profile.RenewWindow, err = admin.RenewWindowOf(appID, endUserID, now); err != nil {
+			writeEndUserLoadError(c, err)
+			return
+		}
+		if profile.Invites, err = admin.InvitesOf(appID, endUserID, now); err != nil {
 			writeEndUserLoadError(c, err)
 			return
 		}

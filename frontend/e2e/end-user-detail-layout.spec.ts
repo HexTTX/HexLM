@@ -181,7 +181,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
       // Field labels in one grid row start at the same top.
       const fields = dialog.getByTestId('end-user-detail-profile').locator('p.text-\\[10px\\]')
       const fieldBoxes = await fields.evaluateAll(elements => elements.map(element => element.getBoundingClientRect().toJSON() as DOMRect))
-      expect(fieldBoxes.length).toBe(14)
+      expect(fieldBoxes.length).toBe(16)
       const rows = new Map<number, DOMRect[]>()
       for (const fieldBox of fieldBoxes) {
         const key = Math.round(fieldBox.y)
@@ -198,13 +198,16 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
       }
       if (columns === 2) expect(rowLefts[0]).toHaveLength(1)
 
-      // The renewal window comes last over two cells, which fills the last row, and stays on one line.
+      // The renewal window comes last on a row of its own and stays on one line; the invite rows
+      // before it fill theirs.
       const renew = dialog.getByTestId('end-user-detail-renew-window')
       await expect(renew).toHaveText(user === filled ? '游商 星河数码科技有限公司，到 2027-01-02' : '无')
       expect((await box(renew)).height).toBeLessThanOrEqual(21)
-      expect(rowLefts.slice(-1)[0]).toHaveLength(columns - 1)
+      await expect(dialog.getByTestId('end-user-detail-invited-by')).toHaveText('无')
+      expect(rowLefts.slice(-1)[0]).toHaveLength(1)
+      expect(rowLefts.slice(-2)[0]).toHaveLength(columns)
       const lastLabel = fieldBoxes.slice(-1)[0]!
-      expect(Math.round(lastLabel.x)).toBe(fullLefts![columns - 2])
+      expect(Math.round(lastLabel.x)).toBe(fullLefts![0])
 
       await expectNoPageHorizontalOverflow(page)
 

@@ -117,7 +117,11 @@ const lineSignupPolicy = {
   gift_minutes: 60,
   gift_coin: 10,
   gift_start: '',
-  gift_end: ''
+  gift_end: '',
+  invite_enabled: true,
+  invite_minutes: 1440,
+  invite_coin: 0,
+  invite_monthly_cap: 5
 }
 
 const lineDeviceSession = {

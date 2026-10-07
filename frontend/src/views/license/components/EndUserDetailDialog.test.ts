@@ -255,6 +255,23 @@ describe('EndUserDetailDialog', () => {
     expect(wrapper.get('[data-testid="end-user-detail-renew-window"]').text()).toBe('游商 星河数码，到 2027-01-02')
   })
 
+  it('names who invited the identity and counts whom it invited, saying none when there is none', async () => {
+    const wrapper = await mountDialog()
+    expect(wrapper.get('[data-testid="end-user-detail-invited-by"]').text()).toBe('无')
+    expect(wrapper.get('[data-testid="end-user-detail-invites"]').text()).toBe('无')
+
+    mockedApiGet.mockImplementation(async (url: string) => {
+      if (url === '/license/users/eu-1') {
+        return { data: { ...profile, invites: { invited_by: { ...profile, id: 'eu-9', user_name: 'zed' }, invited: 3, rewarded: 2 } } }
+      }
+      return { data: JSON.parse(JSON.stringify(responses[url])) }
+    })
+    mounted.splice(0).forEach(item => item.unmount())
+    const invited = await mountDialog()
+    expect(invited.get('[data-testid="end-user-detail-invited-by"]').text()).toBe('zed')
+    expect(invited.get('[data-testid="end-user-detail-invites"]').text()).toBe('3 人 · 发了 2 份')
+  })
+
   it('shows the dog under its serial, copies the whole key and swaps it from the menu', async () => {
     const dogKey = `46df47${'0'.repeat(54)}9fdd`
     const hardkey = { ...profile, mode: 'hardkey' as const, user_name: null, email_masked: '', phone_masked: '', dog_serial: 'HK-0001', dog_id: dogKey, dog_key_ver: 'sm2' as const }
@@ -266,7 +283,7 @@ describe('EndUserDetailDialog', () => {
     const wrapper = await mountDialog()
 
     const labels = wrapper.get('[data-testid="end-user-detail-profile-grid"]').findAll('p.text-\\[10px\\]').map(item => item.text())
-    expect(labels).toHaveLength(14)
+    expect(labels).toHaveLength(16)
     expect(wrapper.get('[data-tab="profile"]').text()).toContain('HK-0001')
     expect(wrapper.get('[data-testid="end-user-detail-dog-key"]').text()).toBe('SM2 · 46df47…9fdd')
     await wrapper.get('[data-testid="end-user-detail-dog-key-copy"]').trigger('click')
@@ -664,6 +681,8 @@ describe('EndUserDetailDialog', () => {
       expect(wrapper.find('[data-tab="enforcements"]').exists()).toBe(true)
       expect(wrapper.get('[data-tab="profile"]').text()).toContain('a***@example.com')
       expect(wrapper.find('[data-testid="end-user-detail-renew-window"]').exists()).toBe(false)
+      expect(wrapper.find('[data-testid="end-user-detail-invited-by"]').exists()).toBe(false)
+      expect(wrapper.find('[data-testid="end-user-detail-invites"]').exists()).toBe(false)
     })
 
     it('reads the level from the agent API', async () => {
