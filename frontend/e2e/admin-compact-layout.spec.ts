@@ -632,62 +632,6 @@ test('aligns the compact app selector with the page header actions on the same r
   await expectNoPageHorizontalOverflow(page);
 });
 
-test('aligns compact storage category divider to the toolbar midpoint', async ({ page }) => {
-  await page.setViewportSize({ width: 935, height: 1568 });
-  await page.route('**/api/v1/cloud/storage*', route => route.fulfill({
-    json: {
-      items: [{
-        id: 'e2e-storage',
-        app_id: 'e2e-app',
-        name: 'Portrait storage sample',
-        path: '/diagnostics/sample-log.txt',
-        url: '',
-        type: 'text/plain',
-        size: 4096,
-        hash: 'e2e-hash',
-        category: 'other',
-        is_public: false,
-        download_count: 2,
-        created_at: '2026-07-24T00:00:00Z',
-        updated_at: '2026-07-24T00:00:00Z',
-      }],
-    },
-  }));
-  await page.goto('/cloud/storage');
-
-  const row = page.getByTestId('cloud-storage-desktop-row');
-  await expect(row).toBeVisible();
-  const [searchBox, filtersBox, geometry] = await Promise.all([
-    page.getByTestId('list-search-field').boundingBox(),
-    page.getByTestId('list-search-filters').boundingBox(),
-    row.evaluate(element => {
-      const rowStyle = getComputedStyle(element);
-      const categoryCell = element.children[3]?.getBoundingClientRect();
-      return {
-        categoryLeft: categoryCell?.left ?? null,
-        columns: rowStyle.gridTemplateColumns.split(' ').map(parseFloat),
-      };
-    }),
-  ]);
-  expect(searchBox).not.toBeNull();
-  expect(filtersBox).not.toBeNull();
-  expect(geometry.categoryLeft).not.toBeNull();
-  expect(geometry.columns).toHaveLength(7);
-  expect(geometry.categoryLeft).toBeCloseTo((searchBox!.x + searchBox!.width + filtersBox!.x) / 2, 0);
-  await expectNoPageHorizontalOverflow(page);
-
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto('/cloud/storage');
-  await expect(page.getByTestId('cloud-storage-desktop-row').first()).toBeVisible();
-  await expectNoPageHorizontalOverflow(page);
-
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto('/cloud/storage');
-  await expect(page.getByTestId('cloud-storage-mobile-card').first()).toBeVisible();
-  await expect(page.getByTestId('cloud-storage-desktop-row').first()).toBeHidden();
-  await expectNoPageHorizontalOverflow(page);
-});
-
 test('uses aligned script error cards on compact desktop', async ({ page }) => {
   await page.setViewportSize({ width: 990, height: 1560 });
   await page.route('**/api/v1/logs/script-errors*', route => route.fulfill({

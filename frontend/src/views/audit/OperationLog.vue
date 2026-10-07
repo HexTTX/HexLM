@@ -881,7 +881,7 @@ const moduleOptions = [
   { value: 'link_host', label: '直链托管' },
   { value: 'cloud_function', label: '云端函数' },
   { value: 'push_message', label: '消息推送' },
-  { value: 'cloud_storage', label: '云存储' },
+  { value: 'data_host', label: '云端存档' },
   { value: 'order', label: '交易订单' },
   { value: 'refund', label: '退款审批' },
   { value: 'merchant_config', label: '收款配置' },
@@ -1028,6 +1028,8 @@ const getModuleLabel = (module: string) => {
     link_host: '直链托管',
     cloud_function: '云端函数',
     push_message: '消息推送',
+    data_host: '云端存档',
+    // Rows the old storage index wrote before data hosting replaced it
     cloud_storage: '云存储',
     order: '交易订单',
     refund: '退款审批',
@@ -1093,7 +1095,7 @@ const getModuleStyle = (module: string) => {
     link_host: 'border-teal-500/50 text-teal-500',
     cloud_function: 'border-teal-500/50 text-teal-500',
     push_message: 'border-teal-500/50 text-teal-500',
-    cloud_storage: 'border-teal-500/50 text-teal-500',
+    data_host: 'border-teal-500/50 text-teal-500',
     order: 'border-pink-500/50 text-pink-500',
     refund: 'border-pink-500/50 text-pink-500',
     shop_order: 'border-pink-500/50 text-pink-500',
@@ -1202,6 +1204,10 @@ const getActionIcon = (action: string) => {
     // A line's cloud vendor account behind its cloud functions
     account_save: Settings,
     account_rotate: KeyRound,
+    // A line's data hosting: its quota per person and the files people keep
+    quota_save: Settings,
+    quota_off: Ban,
+    object_delete: Trash2,
     // Operations on an organization, by its owner or its enterprise admins
     disable: Ban,
     enable: CheckCircle,
@@ -1309,6 +1315,10 @@ const getActionLabel = (action: string) => {
     // A line's cloud vendor account behind its cloud functions
     account_save: '保存云账号',
     account_rotate: '换云账号密钥',
+    // A line's data hosting: its quota per person and the files people keep
+    quota_save: '设置托管额度',
+    quota_off: '关闭数据托管',
+    object_delete: '删除托管文件',
     // Operations on an organization, by its owner or its enterprise admins
     disable: '停用',
     enable: '启用',

@@ -27,7 +27,6 @@ type ViewportListPage = {
 const viewportListPages: ViewportListPage[] = [
   { path: 'audit/OperationLog.vue', viewport: 'wide' },
   { path: 'audit/ScriptErrorLog.vue', viewport: 'wide' },
-  { path: 'cloud/CloudStorage.vue' },
   { path: 'agent/AgentList.vue' },
   { path: 'system/SystemAccountManagement.vue', query: "'(min-width: 768px)'" },
 ]
