@@ -1,0 +1,36 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- HexLM terminal SDK for .NET: a typed wrapper over the C interface of hexlm.dll. -->
+  <PropertyGroup>
+    <TargetFrameworks>net462;net8.0</TargetFrameworks>
+    <LangVersion>12</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <RootNamespace>HexLM</RootNamespace>
+    <AssemblyName>HexLM.Sdk</AssemblyName>
+    <Version>1.0.0</Version>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!-- Self-explanatory members carry no XML doc, as the C# guide asks. -->
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+    <PackageId>HexLM.Sdk</PackageId>
+    <Description>HexLM terminal SDK for .NET Framework 4.6.2+ and .NET 8+ on Windows x86 and x64.</Description>
+    <Authors>HexLM</Authors>
+    <PackageTags>hexlm;licensing;sdk</PackageTags>
+    <!-- The native DLLs come from sdk/cpp/build.cmd for each architecture. -->
+    <HexlmNativeRoot Condition="'$(HexlmNativeRoot)' == ''">$(MSBuildThisFileDirectory)..\..\..\cpp\build</HexlmNativeRoot>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="HexLM.Sdk.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="$(HexlmNativeRoot)\x64-release\hexlm.dll" Pack="true" PackagePath="runtimes\win-x64\native\" Visible="false" />
+    <None Include="$(HexlmNativeRoot)\x86-release\hexlm.dll" Pack="true" PackagePath="runtimes\win-x86\native\" Visible="false" />
+    <None Include="targets\HexLM.Sdk.targets" Pack="true" PackagePath="build\net462\" />
+    <None Include="targets\HexLM.Sdk.targets" Pack="true" PackagePath="buildTransitive\net462\" />
+  </ItemGroup>
+
+</Project>

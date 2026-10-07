@@ -1,0 +1,30 @@
+<Project>
+
+  <!--
+    .NET Framework hosts do not resolve the runtimes folder of a package, so the native DLLs are
+    copied here: an x86 or x64 host gets the matching hexlm.dll beside its exe, an AnyCPU host
+    gets both in x86\ and x64\ subfolders, and the SDK loads the one for the process before its
+    first call.
+  -->
+  <!--
+    An SDK-style .NET Framework exe left at AnyCPU reports PlatformTarget x86 only so NuGet picks
+    x86 assets (_UsingDefaultPlatformTarget), yet compiles AnyCPU and runs as x64 on a 64-bit
+    system, so a defaulted target counts as AnyCPU here.
+  -->
+  <PropertyGroup>
+    <_HexlmPackageRoot>$(MSBuildThisFileDirectory)..\..\</_HexlmPackageRoot>
+    <_HexlmArch Condition="'$(_UsingDefaultPlatformTarget)' != 'true'">$(PlatformTarget)</_HexlmArch>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(_HexlmArch)' == 'x86'">
+    <None Include="$(_HexlmPackageRoot)runtimes\win-x86\native\hexlm.dll" Link="hexlm.dll" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(_HexlmArch)' == 'x64'">
+    <None Include="$(_HexlmPackageRoot)runtimes\win-x64\native\hexlm.dll" Link="hexlm.dll" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(_HexlmArch)' != 'x86' and '$(_HexlmArch)' != 'x64'">
+    <None Include="$(_HexlmPackageRoot)runtimes\win-x86\native\hexlm.dll" Link="x86\hexlm.dll" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+    <None Include="$(_HexlmPackageRoot)runtimes\win-x64\native\hexlm.dll" Link="x64\hexlm.dll" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+  </ItemGroup>
+
+</Project>
