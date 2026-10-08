@@ -19,6 +19,11 @@ import vue from '@vitejs/plugin-vue'
 import { fileURLToPath } from 'node:url'
 import { version } from './package.json'
 
+// The console renders dates in the browser's zone and its operators work in the business zone the
+// server uses (Asia/Shanghai); tests pin it so date assertions do not depend on the machine running
+// them. Set before the workers start so they inherit it.
+process.env.TZ = 'Asia/Shanghai'
+
 export default defineConfig({
   plugins: [vue()],
   define: {
