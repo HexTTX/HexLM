@@ -107,7 +107,8 @@ func TestRateLimitMiddlewareRejectsRequestsOverLimit(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
 	router := gin.New()
-	router.Use(RateLimitMiddleware(rate.Limit(1000), 1))
+	// A slow refill, so a slow runner cannot earn a token back between the two requests.
+	router.Use(RateLimitMiddleware(rate.Every(time.Minute), 1))
 	router.GET("/limited", func(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"ok": true})
 	})
@@ -133,7 +134,7 @@ func TestRateLimitMiddlewareSeparatesClientIPCounters(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
 	router := gin.New()
-	router.Use(RateLimitMiddleware(rate.Limit(1000), 1))
+	router.Use(RateLimitMiddleware(rate.Every(time.Minute), 1))
 	router.GET("/limited", func(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"ok": true})
 	})
@@ -302,7 +303,7 @@ func TestMultiLevelRateLimitMiddlewareSeparatesUserCounters(t *testing.T) {
 	router := gin.New()
 	router.GET("/limited/:user", func(c *gin.Context) {
 		c.Set("agent_id", c.Param("user"))
-	}, MultiLevelRateLimitMiddleware(rate.Limit(1000), 1, rate.Limit(1000), 1), func(c *gin.Context) {
+	}, MultiLevelRateLimitMiddleware(rate.Every(time.Minute), 1, rate.Every(time.Minute), 1), func(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"ok": true})
 	})
 
