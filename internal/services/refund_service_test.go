@@ -1,15 +1,40 @@
 package services
 
 import (
+	"sync"
 	"testing"
 	"time"
 
 	"hexlm/database/models"
+	"hexlm/internal/kit/alert"
 	"hexlm/payment"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 )
+
+type refundEventCapture struct {
+	mu     sync.Mutex
+	events []alert.OutboxEvent
+}
+
+func (c *refundEventCapture) Enqueue(event alert.OutboxEvent) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.events = append(c.events, event)
+	return nil
+}
+
+func (c *refundEventCapture) types() []string {
+	alert.WaitForAsyncDeliveriesForTest()
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	types := make([]string, 0, len(c.events))
+	for _, event := range c.events {
+		types = append(types, event.Type)
+	}
+	return types
+}
 
 type refundFixture struct {
 	*inAppFixture
@@ -247,6 +272,40 @@ func TestRefundQueriesBackOffAndGiveUpAfterThreeDaysOfNoAnswer(t *testing.T) {
 	failed := f.askOf(t, ask.AskID)
 	require.Equal(t, models.RefundAskFailed, failed.Status)
 	require.Contains(t, failed.FailReason, "三天")
+}
+
+func TestARefundTheChannelKeepsProcessingGoesToAPersonAfterThreeDays(t *testing.T) {
+	f := setupRefunds(t)
+	purchase := f.paidStoreMonth(t)
+	ask, err := f.refunds.Start(purchase.PurchaseID, "客户要求", f.owner(purchase.DisplayCode), flowNow)
+	require.NoError(t, err)
+	require.Equal(t, models.RefundAskRefunding, ask.Status)
+
+	alert.ResetForTest()
+	events := &refundEventCapture{}
+	restoreOutbox := alert.SetOutboxForTest(events)
+	t.Cleanup(func() {
+		alert.WaitForAsyncDeliveriesForTest()
+		restoreOutbox()
+		alert.ResetForTest()
+	})
+
+	f.gateway.refundQuery[*ask.OutRefundNo] = &payment.RefundResponse{Status: payment.RefundStatusProcessing}
+	_, err = f.refunds.Sweep(flowNow.Add(71 * time.Hour))
+	require.NoError(t, err)
+	waiting := f.askOf(t, ask.AskID)
+	require.Equal(t, models.RefundAskRefunding, waiting.Status)
+	require.NotNil(t, waiting.NextAttemptAt)
+	require.True(t, waiting.NextAttemptAt.After(flowNow.Add(71*time.Hour)))
+	require.NotContains(t, events.types(), "refund.failed")
+
+	_, err = f.refunds.Sweep(flowNow.Add(73 * time.Hour))
+	require.NoError(t, err)
+	failed := f.askOf(t, ask.AskID)
+	require.Equal(t, models.RefundAskFailed, failed.Status)
+	require.Equal(t, "渠道三天来一直说这笔退款还在处理，请到渠道商户后台核对", failed.FailReason)
+	require.Nil(t, failed.NextAttemptAt)
+	require.Contains(t, events.types(), "refund.failed")
 }
 
 func TestAnInAppRefundTakesTheGrantBackFromTheBuyer(t *testing.T) {

@@ -745,8 +745,12 @@ func (s *RefundService) later(ask *models.RefundAsk, lastError string, now time.
 	if ask.ReviewedAt != nil {
 		since = *ask.ReviewedAt
 	}
-	if lastError != "" && now.Sub(since) >= refundQueryGiveUp {
-		_ = s.fail(ask, "三天还查不出这笔退款的结果，请到渠道商户后台核对："+lastError, now)
+	if now.Sub(since) >= refundQueryGiveUp {
+		if lastError != "" {
+			_ = s.fail(ask, "三天还查不出这笔退款的结果，请到渠道商户后台核对："+lastError, now)
+		} else {
+			_ = s.fail(ask, "渠道三天来一直说这笔退款还在处理，请到渠道商户后台核对", now)
+		}
 		return
 	}
 	delay := time.Minute << min(ask.Attempts, 6)
