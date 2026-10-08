@@ -1,6 +1,8 @@
 package services
 
 import (
+	"context"
+	"encoding/json"
 	"testing"
 	"time"
 
@@ -128,6 +130,47 @@ func TestInAppRebindCodesAreMintedAndShownOnTheOrder(t *testing.T) {
 		require.Regexp(t, `^[0-9A-Z]{5}-[0-9A-Z]{5}-[0-9A-Z]{5}-[0-9A-Z]{5}$`, code)
 	}
 	require.Equal(t, CardBatchSourceInApp, CardBatchSourceOf(f.reload(t, order.PurchaseID).Channel))
+}
+
+func TestAFulfilledInAppOrderQueuesPurchaseFulfilledOnce(t *testing.T) {
+	f := setupInApp(t)
+	events := NewWebhookEventService(f.db)
+	events.checkTarget = func(string) error { return nil }
+	saveEventEndpoint(t, events, "line-1", "https://hooks.example.com/a", models.EventPurchaseFulfilled)
+	fulfilled := func() []models.WebhookDelivery {
+		var rows []models.WebhookDelivery
+		require.NoError(t, f.db.Where("event_type = ?", models.EventPurchaseFulfilled).Find(&rows).Error)
+		return rows
+	}
+
+	order := f.buy(t, models.ItemTypeTime, models.TimeTierWeek)
+	require.Empty(t, fulfilled(), "an order not yet paid is not fulfilled")
+	f.paid(t, order)
+	rows := fulfilled()
+	require.Len(t, rows, 1)
+	require.Equal(t, "line-1", rows[0].AppID)
+	var payload map[string]any
+	require.NoError(t, json.Unmarshal([]byte(rows[0].Payload), &payload))
+	require.Equal(t, map[string]any{
+		"DisplayCode": order.DisplayCode, "BuyerRef": "alice", "ItemType": models.ItemTypeTime, "ItemCode": models.TimeTierWeek, "SchemaVer": "1",
+	}, payload)
+
+	// The channel reporting the money again, or the grant being run again, queues nothing more.
+	f.paid(t, order)
+	stored := f.reload(t, order.PurchaseID)
+	err := fulfillInAppPurchase(context.Background(), f.db, &stored, flowNow.Add(2*time.Minute))
+	require.ErrorIs(t, err, ErrPurchaseStateConflict)
+	require.Len(t, fulfilled(), 1)
+
+	// A line that no longer subscribes gets no event for the next order.
+	_, _, err = events.SaveConfig("line-1", WebhookConfigInput{
+		EndpointURL: "https://hooks.example.com/a", Events: []string{models.EventSessionOpened}, Enabled: true,
+	}, flowNow)
+	require.NoError(t, err)
+	next := f.buy(t, models.ItemTypeRebind, "ReBind:2")
+	f.paid(t, next)
+	require.Equal(t, models.PurchaseStatusFulfilled, f.reload(t, next.PurchaseID).Status)
+	require.Len(t, fulfilled(), 1)
 }
 
 func TestInAppOrdersRefusedLeaveNothingToPay(t *testing.T) {

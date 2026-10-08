@@ -113,7 +113,8 @@ func (s *PurchaseService) Advance(purchaseID, target string, now time.Time) (*mo
 }
 
 // advancePurchaseInTx makes the move inside the caller's transaction, so moving a purchase and
-// acting on it, such as minting its cards, land together. Fulfilled records its time once.
+// acting on it, such as minting its cards, land together. Fulfilled records its time once and
+// queues PurchaseFulfilled with the move, so only the path that wins the move queues it.
 func advancePurchaseInTx(tx *gorm.DB, purchaseID, target string, now time.Time) error {
 	sources := purchaseSources(target)
 	if len(sources) == 0 {
@@ -132,7 +133,10 @@ func advancePurchaseInTx(tx *gorm.DB, purchaseID, target string, now time.Time) 
 		// it is refunded. A closed order gives its coupon's use back.
 		switch target {
 		case models.PurchaseStatusFulfilled:
-			return accrueCommissionsInTx(tx, purchaseID, now)
+			if err := accrueCommissionsInTx(tx, purchaseID, now); err != nil {
+				return err
+			}
+			return queuePurchaseFulfilledInTx(tx, purchaseID, now)
 		case models.PurchaseStatusRefunded:
 			if err := revokeLevelCreditsInTx(tx, purchaseID, now); err != nil {
 				return err
