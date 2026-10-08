@@ -358,6 +358,17 @@ describe('ScriptErrorLog', () => {
     expect(wideWrapper.find('[data-testid="script-error-desktop-table"]').exists()).toBe(true)
   })
 
+  it('keeps the wide table with its empty row when no script errors are returned', async () => {
+    setListViewport(true, 640, 1280)
+    setupCurrentApp()
+    mockScriptErrorResponses([], 0)
+    const wrapper = await mountScriptErrorLog()
+
+    const table = wrapper.get('[data-testid="script-error-desktop-table"]')
+    expect(table.text()).toContain('暂无脚本错误日志')
+    expect(wrapper.find('[data-testid="script-error-pagination-bar"]').exists()).toBe(false)
+  })
+
   it('adapts script error toolbar actions and filters for mobile only', async () => {
     setupCurrentApp()
     const wrapper = await mountScriptErrorLog()
