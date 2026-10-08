@@ -106,9 +106,7 @@
         }
       ],
       "path": "/api/v1/logs/script-errors",
-      "request_payload_mode": "plain",
       "response": "{\"total\":1,\"items\":[{\"id\":1,\"created_at\":\"2026-04-21T10:00:00Z\",\"updated_at\":\"2026-04-21T10:00:00Z\",\"app_id\":\"app_001\",\"user_id\":\"admin_001\",\"license_user_id\":\"user_001\",\"username\":\"alice\",\"session_id\":\"sess_001\",\"device_id\":\"DEVICE001\",\"device_info\":\"Windows 11\",\"client_version\":\"3.2.0\",\"ip\":\"127.0.0.1\",\"user_agent\":\"HexLM Client\",\"level\":\"error\",\"module\":\"runtime\",\"error_code\":\"RUNTIME_001\",\"message\":\"脚本执行失败\",\"stack\":\"stack trace\",\"file_name\":\"main.js\",\"line_no\":18,\"column_no\":4,\"extra_data\":\"{}\"}]}",
-      "response_payload_mode": "plain",
       "response_schema": [
         {
           "desc": "客户端脚本错误日志",
@@ -310,9 +308,7 @@
         }
       ],
       "path": "/api/v1/logs/script-errors/stats",
-      "request_payload_mode": "plain",
       "response": "{\"total\":88,\"error_count\":52,\"fatal_count\":6,\"warn_count\":30,\"today_count\":12,\"affected_users\":9}",
-      "response_payload_mode": "plain",
       "response_schema": [
         {
           "desc": "受影响用户数",

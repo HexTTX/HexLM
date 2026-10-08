@@ -56,9 +56,7 @@
         }
       ],
       "path": "/api/v1/cloud/pushes",
-      "request_payload_mode": "plain",
       "response": "{\"total\":2,\"items\":[{\"send_id\":\"5b1f0c2e-7d4a-4c1e-9a3b-2f6d8e1c0a47\",\"app_id\":\"app_001\",\"sender_account_id\":\"admin_001\",\"sender_name\":\"admin\",\"priority\":\"mandatory\",\"style_id\":0,\"content\":\"服务器今晚 23:00 维护 30 分钟，请提前保存进度。\",\"target_count\":1,\"queued_count\":1,\"skip_opt_out\":0,\"skip_capped\":0,\"skip_full\":0,\"skip_held\":0,\"seen_count\":0,\"created_at\":\"2026-09-30T10:00:00+08:00\",\"end_user_id\":\"eu_001\",\"filter\":\"\",\"withdrawn_at\":\"2026-09-30T10:05:00+08:00\",\"status\":\"\",\"mode\":\"\",\"target\":{\"id\":\"eu_001\",\"app_id\":\"app_001\",\"mode\":\"account\",\"user_name\":\"alice\",\"email_masked\":\"al***@example.com\",\"phone_masked\":\"\",\"dog_serial\":null,\"level\":1,\"created_at\":\"2026-08-01T09:00:00+08:00\",\"last_seen_at\":\"2026-09-30T09:40:00+08:00\",\"state\":\"active\",\"held\":false,\"entitlement\":{\"expires_at\":\"2026-12-31T23:59:59+08:00\",\"active_tier\":\"Mont\",\"permanent\":false,\"coin_balance\":0,\"freeze_until\":null,\"trial_grant\":false,\"active_edition_id\":null}}},{\"send_id\":\"9d2e4a61-3c7b-4f08-b5a2-6e1d0c9f7b35\",\"app_id\":\"app_001\",\"sender_account_id\":\"admin_001\",\"sender_name\":\"admin\",\"priority\":\"promo\",\"style_id\":0,\"content\":\"国庆期间续费月卡立减 10 元。\",\"target_count\":120,\"queued_count\":96,\"skip_opt_out\":12,\"skip_capped\":8,\"skip_full\":1,\"skip_held\":3,\"seen_count\":40,\"created_at\":\"2026-09-29T20:00:00+08:00\",\"filter\":\"{\\\"status\\\":\\\"active\\\",\\\"mode\\\":\\\"\\\"}\",\"status\":\"active\",\"mode\":\"\"}]}",
-      "response_payload_mode": "plain",
       "response_schema": [
         {
           "desc": "发送记录列表",
@@ -397,9 +395,7 @@
         }
       ],
       "path": "/api/v1/cloud/pushes/:id",
-      "request_payload_mode": "plain",
       "response": "{\"send_id\":\"5b1f0c2e-7d4a-4c1e-9a3b-2f6d8e1c0a47\",\"app_id\":\"app_001\",\"sender_account_id\":\"admin_001\",\"sender_name\":\"admin\",\"priority\":\"mandatory\",\"style_id\":0,\"content\":\"服务器今晚 23:00 维护 30 分钟，请提前保存进度。\",\"target_count\":1,\"queued_count\":1,\"skip_opt_out\":0,\"skip_capped\":0,\"skip_full\":0,\"skip_held\":0,\"seen_count\":0,\"created_at\":\"2026-09-30T10:00:00+08:00\",\"end_user_id\":\"eu_001\",\"filter\":\"\",\"withdrawn_at\":\"2026-09-30T10:05:00+08:00\",\"status\":\"\",\"mode\":\"\",\"target\":{\"id\":\"eu_001\",\"app_id\":\"app_001\",\"mode\":\"account\",\"user_name\":\"alice\",\"email_masked\":\"al***@example.com\",\"phone_masked\":\"\",\"dog_serial\":null,\"level\":1,\"created_at\":\"2026-08-01T09:00:00+08:00\",\"last_seen_at\":\"2026-09-30T09:40:00+08:00\",\"state\":\"active\",\"held\":false,\"entitlement\":{\"expires_at\":\"2026-12-31T23:59:59+08:00\",\"active_tier\":\"Mont\",\"permanent\":false,\"coin_balance\":0,\"freeze_until\":null,\"trial_grant\":false,\"active_edition_id\":null}}}",
-      "response_payload_mode": "plain",
       "response_schema": [
         {
           "desc": "所属软件线 ID",
@@ -783,9 +779,7 @@
         }
       ],
       "path": "/api/v1/cloud/pushes/preview",
-      "request_payload_mode": "plain",
       "response": "{\"target_count\":120,\"queued_count\":96,\"skip_opt_out\":12,\"skip_capped\":8,\"skip_full\":1,\"skip_held\":3}",
-      "response_payload_mode": "plain",
       "response_schema": [
         {
           "desc": "预计挂上条数",
@@ -930,9 +924,7 @@
         }
       ],
       "path": "/api/v1/cloud/pushes",
-      "request_payload_mode": "plain",
       "response": "{\"send_id\":\"5b1f0c2e-7d4a-4c1e-9a3b-2f6d8e1c0a47\",\"app_id\":\"app_001\",\"sender_account_id\":\"admin_001\",\"sender_name\":\"admin\",\"priority\":\"mandatory\",\"style_id\":0,\"content\":\"服务器今晚 23:00 维护 30 分钟，请提前保存进度。\",\"target_count\":1,\"queued_count\":1,\"skip_opt_out\":0,\"skip_capped\":0,\"skip_full\":0,\"skip_held\":0,\"seen_count\":0,\"created_at\":\"2026-09-30T10:00:00+08:00\",\"end_user_id\":\"eu_001\",\"filter\":\"\",\"status\":\"\",\"mode\":\"\",\"target\":{\"id\":\"eu_001\",\"app_id\":\"app_001\",\"mode\":\"account\",\"user_name\":\"alice\",\"email_masked\":\"al***@example.com\",\"phone_masked\":\"\",\"dog_serial\":null,\"level\":1,\"created_at\":\"2026-08-01T09:00:00+08:00\",\"last_seen_at\":\"2026-09-30T09:40:00+08:00\",\"state\":\"active\",\"held\":false,\"entitlement\":{\"expires_at\":\"2026-12-31T23:59:59+08:00\",\"active_tier\":\"Mont\",\"permanent\":false,\"coin_balance\":0,\"freeze_until\":null,\"trial_grant\":false,\"active_edition_id\":null}}}",
-      "response_payload_mode": "plain",
       "response_schema": [
         {
           "desc": "所属软件线 ID",
@@ -1248,9 +1240,7 @@
         }
       ],
       "path": "/api/v1/cloud/pushes/:id/withdraw",
-      "request_payload_mode": "plain",
       "response": "{\"withdrawn\":3}",
-      "response_payload_mode": "plain",
       "response_schema": [
         {
           "desc": "撤回条数",
@@ -1289,9 +1279,7 @@
         }
       ],
       "path": "/api/v1/cloud/scene-texts",
-      "request_payload_mode": "plain",
       "response": "{\"items\":[{\"text_id\":\"3f6a2c1d-8e4b-4a7f-9c0d-1b2e3f4a5b6c\",\"app_id\":\"app_001\",\"scene\":\"expiry_ahead\",\"variant\":\"\",\"enabled\":true,\"style_id\":0,\"content\":\"你的时长将在 {到期时间} 到期，还剩 {剩余天数} 天，记得及时续费。\",\"updated_at\":\"2026-09-28T15:00:00+08:00\"},{\"text_id\":\"\",\"app_id\":\"app_001\",\"scene\":\"freeze_ending\",\"variant\":\"\",\"enabled\":false,\"style_id\":0,\"content\":\"\",\"updated_at\":\"0001-01-01T00:00:00Z\"},{\"text_id\":\"\",\"app_id\":\"app_001\",\"scene\":\"enforce_notice\",\"variant\":\"\",\"enabled\":true,\"style_id\":0,\"content\":\"\",\"updated_at\":\"0001-01-01T00:00:00Z\"}]}",
-      "response_payload_mode": "plain",
       "response_schema": [
         {
           "desc": "场景文案列表",
@@ -1425,9 +1413,7 @@
         }
       ],
       "path": "/api/v1/cloud/scene-texts/:scene",
-      "request_payload_mode": "plain",
       "response": "{\"text_id\":\"3f6a2c1d-8e4b-4a7f-9c0d-1b2e3f4a5b6c\",\"app_id\":\"app_001\",\"scene\":\"expiry_ahead\",\"variant\":\"\",\"enabled\":true,\"style_id\":0,\"content\":\"你的时长将在 {到期时间} 到期，还剩 {剩余天数} 天，记得及时续费。\",\"updated_at\":\"2026-09-30T11:00:00+08:00\"}",
-      "response_payload_mode": "plain",
       "response_schema": [
         {
           "desc": "所属软件线 ID",

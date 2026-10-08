@@ -49,9 +49,7 @@
         }
       ],
       "path": "/api/v1/agents",
-      "request_payload_mode": "plain",
       "response": "{\"items\":[{\"id\":\"agent_001\",\"name\":\"星河数码\",\"contact\":\"周经理\",\"phone\":\"13800020001\",\"email\":\"agent@example.com\",\"username\":\"xinghe\",\"status\":\"active\",\"kind\":\"Wholesaler\",\"parent_agent_id\":null,\"parent_name\":\"\",\"child_count\":1,\"rate_ladder\":[{\"threshold_minor\":0,\"rate_bps\":500,\"keep_minor\":0},{\"threshold_minor\":500000,\"rate_bps\":800,\"keep_minor\":300000}],\"wholesale_discount_bps\":8000,\"wholesale_min_qty\":10,\"link_lines\":[{\"app_id\":\"app_001\",\"name\":\"图层工作室\"}],\"authorized_apps\":[\"app_001\"],\"granted_cfg\":[\"UserPwdReset\"],\"remark\":\"示例游商\",\"last_active_at\":\"2026-10-02T10:00:00Z\",\"created_at\":\"2026-09-01T09:00:00Z\",\"updated_at\":\"2026-10-02T10:00:00Z\"}],\"total\":1}",
-      "response_payload_mode": "plain",
       "response_schema": [
         {
           "desc": "游商列表",
@@ -332,9 +330,7 @@
         }
       ],
       "path": "/api/v1/agents/wholesale",
-      "request_payload_mode": "plain",
       "response": "{\"items\":[{\"purchase_id\":\"pu_001\",\"order_code\":\"ZxCtQmGm\",\"app_id\":\"app_001\",\"app_name\":\"图层工作室\",\"source\":\"wholesale\",\"item_type\":\"TIME\",\"item_code\":\"Mont\",\"item_words\":\"月卡 · 30 天\",\"amount_minor\":47840,\"currency\":\"CNY\",\"status\":\"Fulfilled\",\"overdue\":false,\"purchased_at\":\"2026-10-04T09:00:00Z\",\"paid_at\":\"2026-10-04T10:00:00Z\",\"fulfilled_at\":\"2026-10-04T10:00:00Z\",\"pay_channel\":\"\",\"wallet\":\"\",\"out_trade_no\":\"\",\"platform_txn_id\":\"BANK-2026-10-04-001\",\"advertiser\":\"\",\"buyer_agent_id\":\"agent_001\",\"buyer_agent_name\":\"星河数码\",\"quantity\":20,\"created_by_name\":\"会长\",\"note\":\"首批\",\"card_total\":20,\"card_redeemed\":3,\"refund_ask_id\":\"\",\"refund_status\":\"\",\"packs\":20,\"pack_cards\":1,\"cards\":20,\"counts\":{\"total\":20,\"unused\":17,\"redeemed\":3,\"expired\":0,\"revoked\":0},\"expires_at\":\"2027-01-02T10:00:00Z\"}],\"total\":1}",
-      "response_payload_mode": "plain",
       "response_schema": [
         {
           "desc": "批发单列表",
@@ -647,9 +643,7 @@
         }
       ],
       "path": "/api/v1/agents/wholesale/buyers",
-      "request_payload_mode": "plain",
       "response": "{\"items\":[{\"id\":\"agent_001\",\"name\":\"星河数码\",\"discount_bps\":8000,\"min_qty\":10,\"lines\":[{\"app_id\":\"app_001\",\"name\":\"图层工作室\"}]}]}",
-      "response_payload_mode": "plain",
       "response_schema": [
         {
           "desc": "游商列表",
@@ -751,9 +745,7 @@
         }
       ],
       "path": "/api/v1/agents/wholesale/items",
-      "request_payload_mode": "plain",
       "response": "{\"items\":[{\"item_type\":\"ReBind\",\"item_code\":\"ReBind:3\",\"pack_cards\":3,\"list_minor\":600,\"unit_minor\":480}]}",
-      "response_payload_mode": "plain",
       "response_schema": [
         {
           "desc": "价目行",
@@ -889,9 +881,7 @@
         }
       ],
       "path": "/api/v1/agents/wholesale",
-      "request_payload_mode": "plain",
       "response": "{\"purchase_id\":\"pu_001\",\"order_code\":\"ZxCtQmGm\",\"app_id\":\"app_001\",\"app_name\":\"图层工作室\",\"source\":\"wholesale\",\"item_type\":\"TIME\",\"item_code\":\"Mont\",\"item_words\":\"月卡 · 30 天\",\"amount_minor\":47840,\"currency\":\"CNY\",\"status\":\"Created\",\"overdue\":false,\"purchased_at\":\"2026-10-04T09:00:00Z\",\"paid_at\":null,\"fulfilled_at\":null,\"pay_channel\":\"\",\"wallet\":\"\",\"out_trade_no\":\"\",\"platform_txn_id\":\"\",\"advertiser\":\"\",\"buyer_agent_id\":\"agent_001\",\"buyer_agent_name\":\"星河数码\",\"quantity\":20,\"created_by_name\":\"会长\",\"note\":\"首批\",\"card_total\":0,\"card_redeemed\":0,\"refund_ask_id\":\"\",\"refund_status\":\"\",\"packs\":20,\"pack_cards\":1,\"cards\":20,\"counts\":{\"total\":0,\"unused\":0,\"redeemed\":0,\"expired\":0,\"revoked\":0},\"expires_at\":null}",
-      "response_payload_mode": "plain",
       "response_schema": [
         {
           "desc": "广告主",
@@ -1235,9 +1225,7 @@
         }
       ],
       "path": "/api/v1/agents/wholesale/fetches",
-      "request_payload_mode": "plain",
       "response": "{\"items\":[{\"id\":\"fetch_001\",\"agent_id\":\"agent_001\",\"agent_name\":\"星河数码\",\"purchase_id\":\"pu_001\",\"order_code\":\"ZxCtQmGm\",\"app_id\":\"app_001\",\"app_name\":\"图层工作室\",\"item_words\":\"月卡 · 30 天\",\"count\":17,\"ip\":\"203.0.113.7\",\"created_at\":\"2026-10-04T11:00:00Z\"}],\"total\":1}",
-      "response_payload_mode": "plain",
       "response_schema": [
         {
           "desc": "取卡记录",
@@ -1352,8 +1340,6 @@
           "type": "header"
         }
       ],
-      "request_payload_mode": "plain",
-      "response_payload_mode": "plain",
       "response": "{\"items\":[{\"agent_id\":\"agent_001\",\"agent_name\":\"星河数码\",\"agent_kind\":\"Promoter\",\"count\":12,\"amount_minor\":35880,\"clawback_count\":1,\"clawback_minor\":-1495,\"earliest_at\":\"2026-08-20T10:00:00Z\"}],\"cutoff\":\"2026-10-31T16:00:00Z\"}",
       "response_schema": [
         {
@@ -1448,8 +1434,6 @@
           "type": "header"
         }
       ],
-      "request_payload_mode": "plain",
-      "response_payload_mode": "plain",
       "response": "{\"locked_minor\":12800,\"paid_count\":2,\"paid_minor\":35880}",
       "response_schema": [
         {
@@ -1533,8 +1517,6 @@
           "type": "number"
         }
       ],
-      "request_payload_mode": "plain",
-      "response_payload_mode": "plain",
       "response": "{\"agent_id\":\"agent_001\",\"agent_name\":\"星河数码\",\"payout_ref\":\"BANK-2026-11-01\",\"count\":12,\"amount_minor\":35880,\"settled_at\":\"2026-11-02T03:00:00Z\"}",
       "response_schema": [
         {
@@ -1666,8 +1648,6 @@
           "type": "query"
         }
       ],
-      "request_payload_mode": "plain",
-      "response_payload_mode": "plain",
       "response": "{\"items\":[{\"commission_id\":\"cm_001\",\"purchase_id\":\"pu_001\",\"order_code\":\"ZxCtQmGm\",\"app_id\":\"app_001\",\"app_name\":\"图层工作室\",\"item_words\":\"月卡 · 30 天\",\"order_amount_minor\":2990,\"agent_id\":\"agent_001\",\"agent_name\":\"星河数码\",\"tier\":\"Seller\",\"clawback\":false,\"amount_minor\":150,\"status\":\"Locked\",\"accrued_at\":\"2026-10-04T11:00:00Z\",\"settlable_at\":\"2026-11-03T11:00:00Z\",\"settled_at\":null,\"payout_ref\":\"\"}],\"total\":1}",
       "response_schema": [
         {
@@ -1862,8 +1842,6 @@
           "type": "query"
         }
       ],
-      "request_payload_mode": "plain",
-      "response_payload_mode": "plain",
       "response": "{\"items\":[{\"agent_id\":\"agent_001\",\"agent_name\":\"星河数码\",\"payout_ref\":\"BANK-2026-11-01\",\"count\":12,\"amount_minor\":35880,\"settled_at\":\"2026-11-02T03:00:00Z\",\"settled_by\":\"user_001\",\"settled_by_name\":\"会长甲\"}],\"total\":1}",
       "response_schema": [
         {
@@ -1978,8 +1956,6 @@
           "type": "query"
         }
       ],
-      "request_payload_mode": "plain",
-      "response_payload_mode": "plain",
       "response": "{\"items\":[{\"agent_id\":\"agent_001\",\"name\":\"星河数码\",\"kind\":\"Promoter\",\"status\":\"active\",\"grade\":2,\"rate_bps\":800,\"steps\":3,\"net_minor\":128000,\"own_minor\":98000,\"next_threshold_minor\":300000,\"keep_minor\":60000,\"low_streak\":0,\"zero_streak\":0,\"graded_period\":\"2026-09-30T16:00:00Z\"}],\"period_start\":\"2026-10-31T16:00:00Z\",\"zero_streak_limit\":3}",
       "response_schema": [
         {
@@ -2133,8 +2109,6 @@
           "type": "path"
         }
       ],
-      "request_payload_mode": "plain",
-      "response_payload_mode": "plain",
       "response": "{\"items\":[{\"period_id\":\"period_001\",\"agent_id\":\"agent_001\",\"currency\":\"CNY\",\"net_gmv_minor\":128000,\"grade\":2,\"next_rate_bps\":800,\"low_streak\":0,\"zero_streak\":0,\"period_start\":\"2026-08-31T16:00:00Z\",\"created_at\":\"2026-09-30T16:05:00Z\"}]}",
       "response_schema": [
         {
@@ -2236,9 +2210,7 @@
         }
       ],
       "path": "/api/v1/agents/program",
-      "request_payload_mode": "plain",
       "response": "{\"renew_window_days\":90,\"zero_streak_limit\":3}",
-      "response_payload_mode": "plain",
       "response_schema": [
         {
           "desc": "续费窗口（天）",
@@ -2294,9 +2266,7 @@
         }
       ],
       "path": "/api/v1/agents/program",
-      "request_payload_mode": "plain",
       "response": "{\"renew_window_days\":60,\"zero_streak_limit\":4}",
-      "response_payload_mode": "plain",
       "response_schema": [
         {
           "desc": "续费窗口（天）",
@@ -2342,9 +2312,7 @@
         }
       ],
       "path": "/api/v1/agents/:id",
-      "request_payload_mode": "plain",
       "response": "{\"id\":\"agent_001\",\"name\":\"星河数码\",\"contact\":\"周经理\",\"phone\":\"13800020001\",\"email\":\"agent@example.com\",\"username\":\"xinghe\",\"status\":\"active\",\"kind\":\"Wholesaler\",\"parent_agent_id\":null,\"parent_name\":\"\",\"child_count\":1,\"rate_ladder\":[{\"threshold_minor\":0,\"rate_bps\":500,\"keep_minor\":0},{\"threshold_minor\":500000,\"rate_bps\":800,\"keep_minor\":300000}],\"wholesale_discount_bps\":8000,\"wholesale_min_qty\":10,\"link_lines\":[{\"app_id\":\"app_001\",\"name\":\"图层工作室\"}],\"authorized_apps\":[\"app_001\"],\"granted_cfg\":[\"UserPwdReset\"],\"remark\":\"示例游商\",\"last_active_at\":\"2026-10-02T10:00:00Z\",\"created_at\":\"2026-09-01T09:00:00Z\",\"updated_at\":\"2026-10-02T10:00:00Z\"}",
-      "response_payload_mode": "plain",
       "response_schema": [
         {
           "desc": "已授权应用",
@@ -2687,9 +2655,7 @@
         }
       ],
       "path": "/api/v1/agents",
-      "request_payload_mode": "plain",
       "response": "{\"id\":\"agent_001\",\"name\":\"星河数码\",\"contact\":\"周经理\",\"phone\":\"13800020001\",\"email\":\"agent@example.com\",\"username\":\"xinghe\",\"status\":\"pending\",\"kind\":\"Wholesaler\",\"parent_agent_id\":null,\"parent_name\":\"\",\"child_count\":0,\"rate_ladder\":[{\"threshold_minor\":0,\"rate_bps\":500,\"keep_minor\":0},{\"threshold_minor\":500000,\"rate_bps\":800,\"keep_minor\":300000}],\"wholesale_discount_bps\":8000,\"wholesale_min_qty\":10,\"link_lines\":[{\"app_id\":\"app_001\",\"name\":\"图层工作室\"}],\"authorized_apps\":[\"app_001\"],\"granted_cfg\":[\"UserPwdReset\"],\"remark\":\"示例游商\",\"last_active_at\":null,\"created_at\":\"2026-09-01T09:00:00Z\",\"updated_at\":\"2026-10-02T10:00:00Z\"}",
-      "response_payload_mode": "plain",
       "response_schema": [
         {
           "desc": "已授权应用",
@@ -3042,9 +3008,7 @@
         }
       ],
       "path": "/api/v1/agents/:id",
-      "request_payload_mode": "plain",
       "response": "{\"id\":\"agent_001\",\"name\":\"星河数码\",\"contact\":\"李经理\",\"phone\":\"13800020001\",\"email\":\"agent@example.com\",\"username\":\"xinghe\",\"status\":\"active\",\"kind\":\"Wholesaler\",\"parent_agent_id\":null,\"parent_name\":\"\",\"child_count\":1,\"rate_ladder\":[{\"threshold_minor\":0,\"rate_bps\":500,\"keep_minor\":0},{\"threshold_minor\":500000,\"rate_bps\":800,\"keep_minor\":300000}],\"wholesale_discount_bps\":8000,\"wholesale_min_qty\":10,\"link_lines\":[{\"app_id\":\"app_001\",\"name\":\"图层工作室\"}],\"authorized_apps\":[\"app_001\"],\"granted_cfg\":[\"UserPwdReset\"],\"remark\":\"示例游商\",\"last_active_at\":\"2026-10-02T10:00:00Z\",\"created_at\":\"2026-09-01T09:00:00Z\",\"updated_at\":\"2026-10-02T10:00:00Z\"}",
-      "response_payload_mode": "plain",
       "response_schema": [
         {
           "desc": "已授权应用",
@@ -3272,9 +3236,7 @@
         }
       ],
       "path": "/api/v1/agents/:id/status",
-      "request_payload_mode": "plain",
       "response": "{\"id\":\"agent_001\",\"name\":\"星河数码\",\"contact\":\"周经理\",\"phone\":\"13800020001\",\"email\":\"agent@example.com\",\"username\":\"xinghe\",\"status\":\"inactive\",\"kind\":\"Wholesaler\",\"parent_agent_id\":null,\"parent_name\":\"\",\"child_count\":1,\"rate_ladder\":[{\"threshold_minor\":0,\"rate_bps\":500,\"keep_minor\":0},{\"threshold_minor\":500000,\"rate_bps\":800,\"keep_minor\":300000}],\"wholesale_discount_bps\":8000,\"wholesale_min_qty\":10,\"link_lines\":[{\"app_id\":\"app_001\",\"name\":\"图层工作室\"}],\"authorized_apps\":[\"app_001\"],\"granted_cfg\":[\"UserPwdReset\"],\"remark\":\"示例游商\",\"last_active_at\":\"2026-10-02T10:00:00Z\",\"created_at\":\"2026-09-01T09:00:00Z\",\"updated_at\":\"2026-10-02T10:00:00Z\"}",
-      "response_payload_mode": "plain",
       "response_schema": [
         {
           "desc": "已授权应用",
@@ -3492,9 +3454,7 @@
         }
       ],
       "path": "/api/v1/agents/:id",
-      "request_payload_mode": "plain",
       "response": "{\"message\":\"已删除\"}",
-      "response_payload_mode": "plain",
       "response_schema": [
         {
           "desc": "处理结果说明",

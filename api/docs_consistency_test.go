@@ -51,22 +51,18 @@ type apiDocsGroup struct {
 }
 
 type apiDocsEndpoint struct {
-	Method              string                         `json:"method"`
-	Path                string                         `json:"path"`
-	Name                string                         `json:"name"`
-	Desc                string                         `json:"desc"`
-	Auth                bool                           `json:"auth"`
-	AuthProfile         string                         `json:"auth_profile"`
-	SessionRequirement  string                         `json:"session_requirement"`
-	RequestPayloadMode  string                         `json:"request_payload_mode"`
-	ResponsePayloadMode string                         `json:"response_payload_mode"`
-	Params              []apiDocsParam                 `json:"params"`
-	Response            json.RawMessage                `json:"response"`
-	ResponseSchema      []apiDocsResponseSchemaField   `json:"response_schema"`
-	Workflow            apiDocsEndpointWorkflow        `json:"workflow"`
-	ErrorGuidance       []apiDocsEndpointErrorGuidance `json:"error_guidance"`
-	Examples            apiDocsEndpointExamples        `json:"examples"`
-	Lifecycle           apiDocsEndpointLifecycle       `json:"lifecycle"`
+	Method         string                         `json:"method"`
+	Path           string                         `json:"path"`
+	Name           string                         `json:"name"`
+	Desc           string                         `json:"desc"`
+	Auth           bool                           `json:"auth"`
+	Params         []apiDocsParam                 `json:"params"`
+	Response       json.RawMessage                `json:"response"`
+	ResponseSchema []apiDocsResponseSchemaField   `json:"response_schema"`
+	Workflow       apiDocsEndpointWorkflow        `json:"workflow"`
+	ErrorGuidance  []apiDocsEndpointErrorGuidance `json:"error_guidance"`
+	Examples       apiDocsEndpointExamples        `json:"examples"`
+	Lifecycle      apiDocsEndpointLifecycle       `json:"lifecycle"`
 }
 
 type apiDocsEndpointWorkflow struct {
@@ -302,16 +298,6 @@ func requireApiDocsParam(t *testing.T, endpoint apiDocsEndpoint, name string) ap
 	}
 	t.Fatalf("接口文档 %s %s 缺少参数 %s", endpoint.Method, endpoint.Path, name)
 	return apiDocsParam{}
-}
-
-func TestApiDocsPayloadModesFollowProductionProtocol(t *testing.T) {
-	t.Parallel()
-
-	for _, endpoint := range documentedApiEndpoints(t) {
-		expectedMode := "plain"
-		require.Equal(t, expectedMode, endpoint.RequestPayloadMode, "接口文档 %s %s 请求协议标注不正确", endpoint.Method, endpoint.Path)
-		require.Equal(t, expectedMode, endpoint.ResponsePayloadMode, "接口文档 %s %s 响应协议标注不正确", endpoint.Method, endpoint.Path)
-	}
 }
 
 func TestEndpointDocumentationIncludesActionableHelp(t *testing.T) {

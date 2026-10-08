@@ -138,10 +138,6 @@ interface ApiEndpoint {
     name: string;
     desc: string;
     auth: boolean;
-    auth_profile?: 'client_bootstrap';
-    session_requirement?: 'none';
-    request_payload_mode?: ApiPayloadMode;
-    response_payload_mode?: ApiPayloadMode;
     params?: ApiParam[];
     response?: string;
     response_schema?: ApiResponseSchemaField[];
@@ -152,7 +148,6 @@ interface ApiEndpoint {
 }
 
 type ApiScope = 'client' | 'admin';
-type ApiPayloadMode = 'plain' | 'encrypted';
 
 interface ApiGroup {
     id: string;
@@ -328,9 +323,6 @@ const endpointCountLabel = computed(() => {
     return `${filteredEndpoints.value.length} / ${totalEndpoints.value}`;
 });
 
-const isClientBootstrapEndpoint = computed(() =>
-    selectedEndpoint.value?.auth_profile === 'client_bootstrap'
-);
 const responseSchemaFields = computed<ApiResponseSchemaRow[]>(() => {
     const flatten = (fields: ApiResponseSchemaField[], depth = 0, prefix = ''): ApiResponseSchemaRow[] =>
         fields.flatMap(field => {
@@ -419,14 +411,6 @@ const fieldConstraintLabels = (constraint?: ApiFieldConstraint) => {
     if (constraint.sensitive) labels.push({ text: '敏感', sensitive: true });
     return labels;
 };
-
-const payloadModeLabel = (mode: ApiPayloadMode, direction: 'request' | 'response') =>
-    `${mode === 'encrypted' ? '密文' : '明文'}${direction === 'request' ? '请求' : '响应'}`;
-
-const payloadModeClass = (mode: ApiPayloadMode) =>
-    mode === 'encrypted'
-        ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-600'
-        : 'border-amber-500/30 bg-amber-500/10 text-amber-600';
 
 const topLevelFieldIcon = (name: string) => {
     if (name === 'code' || name === 'total' || name === 'count') return Hash;
@@ -718,14 +702,7 @@ onBeforeUnmount(() => {
                                     <h3 class="shrink-0 text-lg font-bold">{{ selectedEndpoint.name }}</h3>
                                     <p class="min-w-0 text-sm leading-6 text-muted-foreground">{{ selectedEndpoint.desc }}</p>
                                 </div>
-                                <Badge
-                                    v-if="selectedEndpoint.request_payload_mode"
-                                    :data-testid="isClientBootstrapEndpoint ? 'docs-api-bootstrap-request-mode' : undefined"
-                                    :class="cn('shrink-0 text-[10px]', payloadModeClass(selectedEndpoint.request_payload_mode))"
-                                >
-                                    {{ payloadModeLabel(selectedEndpoint.request_payload_mode, 'request') }}
-                                </Badge>
-                                <Badge v-else-if="selectedEndpoint.auth" variant="outline" class="shrink-0 text-[10px]">
+                                <Badge v-if="selectedEndpoint.auth" variant="outline" class="shrink-0 text-[10px]">
                                     <Lock class="mr-1 h-3 w-3" /> 需要认证
                                 </Badge>
                             </div>
@@ -805,12 +782,6 @@ onBeforeUnmount(() => {
                                     <h4 class="flex items-center font-bold">
                                         <Code2 class="mr-2 h-4 w-4 text-primary" /> 可复制示例
                                     </h4>
-                                    <Badge
-                                        v-if="selectedEndpoint.request_payload_mode === 'encrypted'"
-                                        :class="cn('text-[10px]', payloadModeClass(selectedEndpoint.request_payload_mode))"
-                                    >
-                                        加密前业务 JSON
-                                    </Badge>
                                 </div>
                                 <Button variant="outline" size="sm" class="h-7 text-xs" @click="copyText(activeEndpointExampleContent)">
                                     <Copy class="mr-1 h-3 w-3" /> 复制
@@ -836,9 +807,6 @@ onBeforeUnmount(() => {
                                 </Tabs>
                             </div>
                             <pre class="min-w-0 overflow-x-auto rounded-lg bg-zinc-950 p-4 font-mono text-sm text-zinc-100"><code>{{ formatJson(activeEndpointExampleContent) }}</code></pre>
-                            <p v-if="selectedEndpoint.request_payload_mode === 'encrypted'" class="mt-2 text-xs leading-5 text-muted-foreground">
-                                发送前需按当前接口协议加密并生成对应请求头，不能将此 JSON 直接作为实发密文。
-                            </p>
                         </CardContent>
                     </Card>
 
@@ -885,7 +853,7 @@ onBeforeUnmount(() => {
                                             <td class="p-2 text-right">
                                                 <TooltipButton
                                                     v-if="param.help"
-                                                    :data-testid="isClientBootstrapEndpoint ? `docs-api-bootstrap-header-help-${param.name}` : undefined"
+                                                    :data-testid="`docs-api-param-help-${param.name}`"
                                                     :label="param.help"
                                                     variant="ghost"
                                                     size="icon"
@@ -937,13 +905,6 @@ onBeforeUnmount(() => {
                                         <h3 class="shrink-0 text-lg font-bold">{{ selectedEndpoint.name }}</h3>
                                         <p class="min-w-0 text-sm leading-6 text-muted-foreground">{{ selectedEndpoint.desc }}</p>
                                     </div>
-                                    <Badge
-                                        v-if="selectedEndpoint.response_payload_mode"
-                                        data-testid="docs-api-bootstrap-response-mode"
-                                        :class="cn('shrink-0 text-[10px]', payloadModeClass(selectedEndpoint.response_payload_mode))"
-                                    >
-                                        {{ payloadModeLabel(selectedEndpoint.response_payload_mode, 'response') }}
-                                    </Badge>
                                 </div>
                                 <div data-testid="docs-api-endpoint-path-row" class="flex min-w-0 items-center gap-2 rounded-lg border border-border/50 bg-background/70 p-3 md:gap-0 md:space-x-2">
                                     <code data-testid="docs-api-endpoint-path-code" class="min-w-0 flex-1 overflow-x-auto whitespace-nowrap font-mono text-sm md:overflow-visible md:whitespace-normal">{{ selectedEndpoint.path }}</code>

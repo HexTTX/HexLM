@@ -118,12 +118,6 @@ func buildOpenAPIOperation(groupName string, endpoint gin.H) gin.H {
 		"tags":        []string{groupName},
 		"responses":   buildOpenAPIResponses(endpoint),
 	}
-	if mode := stringValue(endpoint["request_payload_mode"]); mode != "" {
-		operation["x-hexlm-request-payload-mode"] = mode
-	}
-	if mode := stringValue(endpoint["response_payload_mode"]); mode != "" {
-		operation["x-hexlm-response-payload-mode"] = mode
-	}
 
 	parameters := buildOpenAPIParameters(params)
 	if len(parameters) > 0 {

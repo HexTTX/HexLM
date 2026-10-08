@@ -19,9 +19,7 @@
         }
       ],
       "path": "/api/v1/openapi.yaml",
-      "request_payload_mode": "plain",
       "response": "{\"openapi\":\"3.0.3\",\"info\":{\"title\":\"HexLM API\",\"version\":\"3.3.0\"},\"paths\":{\"/api/shop/products\":{\"get\":{\"summary\":\"获取商城商品\"}}}}",
-      "response_payload_mode": "plain",
       "response_schema": [
         {
           "desc": "信息",
@@ -113,9 +111,7 @@
         }
       ],
       "path": "/api/v1/system/status",
-      "request_payload_mode": "plain",
       "response": "{\"services\":[{\"id\":\"api\",\"name\":\"API 服务\",\"status\":\"operational\",\"latency\":12,\"uptime\":\"1天2时\",\"uptime_seconds\":93600,\"start_time\":\"2026-04-20 08:00:00\"}],\"metrics\":[{\"id\":\"cpu\",\"name\":\"CPU\",\"value\":22.5,\"used\":\"22.5%\",\"total\":\"8 核心\",\"max\":100,\"unit\":\"%\"}],\"incidents\":[]}",
-      "response_payload_mode": "plain",
       "response_schema": [
         {
           "desc": "事件列表",
@@ -263,9 +259,7 @@
         }
       ],
       "path": "/api/v1/system/metrics",
-      "request_payload_mode": "plain",
       "response": "{\"metrics\":[{\"id\":\"cpu\",\"name\":\"CPU\",\"value\":22.5,\"used\":\"22.5%\",\"total\":\"8 核心\",\"max\":100,\"unit\":\"%\"}],\"database\":{\"available\":true,\"database_type\":\"sqlite\",\"wait_count\":0,\"wait_duration_ms\":0,\"sqlite_lock_conflicts\":0},\"heartbeat_diagnostics\":{\"total\":0,\"by_stage\":{\"client_auth\":0},\"by_reason\":{\"timestamp\":0,\"persistence_enqueued\":0,\"persistence_queue_full\":0,\"persistence_flush_success\":0,\"persistence_flush_error\":0,\"persistence_flush_cancelled\":0,\"persistence_flush_dropped\":0}}}",
-      "response_payload_mode": "plain",
       "response_schema": [
         {
           "desc": "主机资源指标",
@@ -486,9 +480,7 @@
         }
       ],
       "path": "/api/v1/system/services",
-      "request_payload_mode": "plain",
       "response": "{\"services\":[{\"id\":\"db\",\"name\":\"数据库\",\"status\":\"operational\",\"latency\":4,\"uptime\":\"1天2时\",\"uptime_seconds\":93600,\"start_time\":\"2026-04-20 08:00:00\"}],\"incidents\":[]}",
-      "response_payload_mode": "plain",
       "response_schema": [
         {
           "desc": "事件列表",
@@ -575,9 +567,7 @@
         }
       ],
       "path": "/api/v1/system/about",
-      "request_payload_mode": "plain",
       "response": "{\"system_info\":{\"name\":\"HexLM\",\"version\":\"3.2.0\",\"build_date\":\"2025-01-15\",\"build_number\":\"20250115.001\",\"license\":\"Enterprise\",\"environment\":\"Development\",\"go_version\":\"go1.25.0\",\"platform\":\"windows/amd64\"},\"features\":[{\"icon\":\"Shield\",\"title\":\"安全授权\",\"desc\":\"多重加密保护，防破解防盗用\"}],\"tech_stack\":[{\"name\":\"Vue\",\"version\":\"3.5.24\",\"category\":\"前端框架\"}],\"team_members\":[{\"name\":\"技术团队\",\"role\":\"核心开发与维护\"}],\"links\":[{\"icon\":\"FileText\",\"title\":\"使用文档\",\"url\":\"/docs/api\",\"desc\":\"完整的接入和使用指南\"}]}",
-      "response_payload_mode": "plain",
       "response_schema": [
         {
           "desc": "功能",
@@ -787,9 +777,7 @@
         }
       ],
       "path": "/api/v1/system/accounts",
-      "request_payload_mode": "plain",
       "response": "{\"total\":1,\"items\":[{\"id\":\"admin\",\"username\":\"admin\",\"display_name\":\"系统管理员\",\"email\":\"admin@hexlm.local\",\"role\":\"super_admin\",\"status\":\"enabled\",\"email_state\":\"verified\",\"active_sessions\":1,\"created_at\":\"2026-07-01T10:18:00Z\",\"last_login_at\":\"2026-07-05T01:48:00Z\",\"last_changed_at\":\"2026-07-04T23:16:00Z\",\"two_factor_enabled\":false,\"password_state\":\"正常\",\"failed_login_count\":0,\"locked_reason\":\"无\",\"last_success_login\":\"2026-07-05 01:48\",\"last_failed_login\":\"无\",\"note\":\"\",\"avatar\":{\"seed\":\"admin\",\"color\":\"#2563eb\",\"initials\":\"A\"}}]}",
-      "response_payload_mode": "plain",
       "response_schema": [
         {
           "desc": "记录总数",
@@ -993,9 +981,7 @@
         }
       ],
       "path": "/api/v1/system/accounts/:id",
-      "request_payload_mode": "plain",
       "response": "{\"id\":\"admin\",\"username\":\"admin\",\"display_name\":\"系统管理员\",\"email\":\"admin@hexlm.local\",\"role\":\"super_admin\",\"status\":\"enabled\",\"email_state\":\"verified\",\"active_sessions\":1,\"created_at\":\"2026-07-01T10:18:00Z\",\"last_login_at\":\"2026-07-05T01:48:00Z\",\"last_changed_at\":\"2026-07-04T23:16:00Z\",\"two_factor_enabled\":false,\"password_state\":\"正常\",\"failed_login_count\":0,\"locked_reason\":\"无\",\"last_success_login\":\"2026-07-05 01:48\",\"last_failed_login\":\"无\",\"note\":\"\",\"force_password_change\":false,\"last_login_ip\":\"127.0.0.1\",\"last_failed_login_ip\":\"\",\"locked_at\":null,\"password_changed_at\":\"2026-07-01T10:18:00Z\",\"avatar\":{\"seed\":\"admin\",\"color\":\"#2563eb\",\"initials\":\"A\"}}",
-      "response_payload_mode": "plain",
       "response_schema": [
         {
           "desc": "活跃会话数",
@@ -1218,9 +1204,7 @@
         }
       ],
       "path": "/api/v1/system/accounts/:id/mcp-tokens",
-      "request_payload_mode": "plain",
       "response": "{\"total\":1,\"items\":[{\"id\":\"mcp_token_001\",\"owner_user_id\":\"admin\",\"name\":\"生产自动化\",\"prefix\":\"hlm_mcp_a1b2\",\"permission_level\":\"operations\",\"expires_at\":\"2026-11-18T00:00:00Z\",\"revoked_at\":null,\"last_used_at\":\"2026-08-20T01:30:00Z\",\"created_at\":\"2026-08-20T01:00:00Z\"}]}",
-      "response_payload_mode": "plain",
       "response_schema": [
         {
           "desc": "MCP Token 列表",
@@ -1361,9 +1345,7 @@
         }
       ],
       "path": "/api/v1/system/accounts/:id/mcp-tokens",
-      "request_payload_mode": "plain",
       "response": "{\"token\":\"hlm_mcp_example_not_real\",\"metadata\":{\"id\":\"mcp_token_001\",\"owner_user_id\":\"admin\",\"name\":\"生产自动化\",\"prefix\":\"hlm_mcp_a1b2\",\"permission_level\":\"operations\",\"expires_at\":\"2026-11-18T00:00:00Z\",\"revoked_at\":null,\"last_used_at\":null,\"created_at\":\"2026-08-20T01:00:00Z\"}}",
-      "response_payload_mode": "plain",
       "response_schema": [
         {
           "desc": "MCP Token 安全元数据",
@@ -1487,9 +1469,7 @@
         }
       ],
       "path": "/api/v1/system/accounts/:id/mcp-tokens/:token_id",
-      "request_payload_mode": "plain",
       "response": "{\"id\":\"mcp_token_001\",\"owner_user_id\":\"admin\",\"name\":\"生产自动化\",\"prefix\":\"hlm_mcp_a1b2\",\"permission_level\":\"operations\",\"expires_at\":\"2026-11-18T00:00:00Z\",\"revoked_at\":\"2026-08-20T02:00:00Z\",\"last_used_at\":\"2026-08-20T01:30:00Z\",\"created_at\":\"2026-08-20T01:00:00Z\"}",
-      "response_payload_mode": "plain",
       "response_schema": [
         {
           "desc": "Token 创建时间",
@@ -1652,9 +1632,7 @@
         }
       ],
       "path": "/api/v1/system/accounts",
-      "request_payload_mode": "plain",
       "response": "{\"id\":\"admin_002\",\"username\":\"operator\",\"display_name\":\"运维账户\",\"email\":\"ops@example.test\",\"role\":\"admin\",\"status\":\"enabled\",\"email_state\":\"verified\",\"active_sessions\":0,\"created_at\":\"2026-07-06T01:00:00Z\",\"last_login_at\":null,\"last_changed_at\":\"2026-07-06T01:00:00Z\",\"two_factor_enabled\":false,\"password_state\":\"正常\",\"failed_login_count\":0,\"locked_reason\":\"无\",\"last_success_login\":\"无\",\"last_failed_login\":\"无\",\"note\":\"值班账户\",\"avatar\":{\"seed\":\"admin_002\",\"color\":\"#0891b2\",\"initials\":\"O\"}}",
-      "response_payload_mode": "plain",
       "response_schema": [
         {
           "desc": "活跃会话数",
@@ -1892,9 +1870,7 @@
         }
       ],
       "path": "/api/v1/system/accounts/:id",
-      "request_payload_mode": "plain",
       "response": "{\"id\":\"admin_002\",\"username\":\"operator\",\"display_name\":\"运维账户\",\"email\":\"ops@example.test\",\"role\":\"admin\",\"status\":\"locked\",\"email_state\":\"verified\",\"active_sessions\":0,\"created_at\":\"2026-07-06T01:00:00Z\",\"last_login_at\":null,\"last_changed_at\":\"2026-07-06T01:10:00Z\",\"two_factor_enabled\":false,\"password_state\":\"正常\",\"failed_login_count\":0,\"locked_reason\":\"无\",\"last_success_login\":\"无\",\"last_failed_login\":\"无\",\"note\":\"临时锁定\",\"avatar\":{\"seed\":\"admin_002\",\"color\":\"#0891b2\",\"initials\":\"O\"}}",
-      "response_payload_mode": "plain",
       "response_schema": [
         {
           "desc": "活跃会话数",
@@ -2082,9 +2058,7 @@
         }
       ],
       "path": "/api/v1/system/accounts/:id",
-      "request_payload_mode": "plain",
       "response": "{\"success\":true}",
-      "response_payload_mode": "plain",
       "response_schema": [
         {
           "desc": "操作是否成功",
@@ -2138,9 +2112,7 @@
         }
       ],
       "path": "/api/v1/system/accounts/:id/reset-password",
-      "request_payload_mode": "plain",
       "response": "{\"success\":true}",
-      "response_payload_mode": "plain",
       "response_schema": [
         {
           "desc": "操作是否成功",
@@ -2189,9 +2161,7 @@
         }
       ],
       "path": "/api/v1/system/accounts/:id/force-password-change",
-      "request_payload_mode": "plain",
       "response": "{\"success\":true}",
-      "response_payload_mode": "plain",
       "response_schema": [
         {
           "desc": "操作是否成功",
@@ -2230,9 +2200,7 @@
         }
       ],
       "path": "/api/v1/system/accounts/:id/unlock",
-      "request_payload_mode": "plain",
       "response": "{\"success\":true}",
-      "response_payload_mode": "plain",
       "response_schema": [
         {
           "desc": "操作是否成功",
@@ -2271,9 +2239,7 @@
         }
       ],
       "path": "/api/v1/system/accounts/:id/send-verification-email",
-      "request_payload_mode": "plain",
       "response": "{\"success\":true}",
-      "response_payload_mode": "plain",
       "response_schema": [
         {
           "desc": "操作是否成功",
@@ -2322,9 +2288,7 @@
         }
       ],
       "path": "/api/v1/system/accounts/:id/audit",
-      "request_payload_mode": "plain",
       "response": "{\"total\":1,\"items\":[{\"log_id\":\"log_001\",\"created_at\":\"2026-07-06T01:12:00Z\",\"app_id\":\"\",\"user_id\":\"admin\",\"module\":\"account\",\"action\":\"update\",\"target_id\":\"admin_002\",\"detail\":\"更新账户: operator\",\"ip\":\"127.0.0.1\",\"user_agent\":\"Mozilla/5.0\",\"success\":true,\"error\":\"\"}]}",
-      "response_payload_mode": "plain",
       "response_schema": [
         {
           "desc": "记录列表",
@@ -2456,9 +2420,7 @@
         }
       ],
       "path": "/api/v1/system/accounts/:id/sessions",
-      "request_payload_mode": "plain",
       "response": "{\"total\":1,\"items\":[{\"id\":\"session_001\",\"app_id\":\"admin\",\"device_id\":\"DEVICE001\",\"device_info\":\"Windows 11\",\"ip\":\"127.0.0.1\",\"user_agent\":\"Mozilla/5.0\",\"status\":\"online\",\"created_at\":\"2026-07-06T01:00:00Z\",\"updated_at\":\"2026-07-06T01:10:00Z\",\"last_heartbeat_at\":\"2026-07-06T01:10:00Z\"}]}",
-      "response_payload_mode": "plain",
       "response_schema": [
         {
           "desc": "记录列表",
@@ -2576,9 +2538,7 @@
         }
       ],
       "path": "/api/v1/system/accounts/:id/sessions/revoke",
-      "request_payload_mode": "plain",
       "response": "{\"success\":true,\"revoked\":1}",
-      "response_payload_mode": "plain",
       "response_schema": [
         {
           "desc": "已撤销数量",
@@ -2634,9 +2594,7 @@
         }
       ],
       "path": "/api/v1/system/accounts/:id/sessions/:session_id/revoke",
-      "request_payload_mode": "plain",
       "response": "{\"success\":true}",
-      "response_payload_mode": "plain",
       "response_schema": [
         {
           "desc": "操作是否成功",
@@ -2665,9 +2623,7 @@
         }
       ],
       "path": "/api/v1/system/security",
-      "request_payload_mode": "plain",
       "response": "{\"jwt\":{\"version\":3,\"secret_preview\":\"abc***xyz\",\"access_token_expire\":7200,\"refresh_token_expire\":604800},\"captcha\":{\"enabled\":true,\"complexity\":\"medium\",\"lock_enabled\":true,\"userip_window_seconds\":300,\"userip_max_fails\":5,\"userip_lock_seconds\":600,\"ip_window_seconds\":300,\"ip_max_fails\":20,\"ip_lock_seconds\":600}}",
-      "response_payload_mode": "plain",
       "response_schema": [
         {
           "desc": "验证码与锁定策略",
@@ -2894,9 +2850,7 @@
         }
       ],
       "path": "/api/v1/system/security",
-      "request_payload_mode": "plain",
       "response": "{\"message\":\"安全中心配置已保存\"}",
-      "response_payload_mode": "plain",
       "response_schema": [
         {
           "desc": "处理结果说明",
@@ -2935,9 +2889,7 @@
         }
       ],
       "path": "/api/v1/system/security/jwt",
-      "request_payload_mode": "plain",
       "response": "{\"message\":\"操作成功\",\"version\":4}",
-      "response_payload_mode": "plain",
       "response_schema": [
         {
           "desc": "处理结果说明",
@@ -2973,9 +2925,7 @@
         }
       ],
       "path": "/api/v1/system/oauth-apps",
-      "request_payload_mode": "plain",
       "response": "{\"items\":[{\"issuer\":\"wechat\",\"configured\":true,\"app_id\":\"wx1234567890\",\"secret_set\":true,\"enabled\":true,\"callback_url\":\"https://example.com/api/oauth/callback/wechat\",\"updated_at\":\"2026-09-25T08:00:00Z\",\"bound_count\":3}]}",
-      "response_payload_mode": "plain",
       "response_schema": [
         {
           "desc": "登录应用列表",
@@ -3102,9 +3052,7 @@
         }
       ],
       "path": "/api/v1/system/oauth-apps/:issuer",
-      "request_payload_mode": "plain",
       "response": "{\"issuer\":\"wechat\",\"configured\":true,\"app_id\":\"wx1234567890\",\"secret_set\":true,\"enabled\":true,\"callback_url\":\"https://example.com/api/oauth/callback/wechat\",\"updated_at\":\"2026-09-25T08:00:00Z\",\"bound_count\":0}",
-      "response_payload_mode": "plain",
       "response_schema": [
         {
           "desc": "应用 ID",
@@ -3192,9 +3140,7 @@
         }
       ],
       "path": "/api/v1/system/oauth-apps/:issuer",
-      "request_payload_mode": "plain",
       "response": "{\"message\":\"已清除\"}",
-      "response_payload_mode": "plain",
       "response_schema": [
         {
           "desc": "处理结果说明",
@@ -3223,9 +3169,7 @@
         }
       ],
       "path": "/api/v1/system/sender-configs",
-      "request_payload_mode": "plain",
       "response": "{\"items\":[{\"id\":\"7d0b9a52-3c1e-4f1a-9a55-2f0c1d3e4b5a\",\"channel\":\"email\",\"provider\":\"smtp\",\"name\":\"主邮箱\",\"sender_name\":\"HexLM\",\"endpoint\":\"smtp.example.com\",\"port\":\"587\",\"account\":\"noreply@example.com\",\"access_key_hint\":\"\",\"access_key_set\":false,\"secret_set\":true,\"template_id\":\"\",\"app_id\":\"\",\"region\":\"\",\"template_var\":\"\",\"enabled\":true,\"updated_at\":\"2026-09-27T08:00:00Z\"}]}",
-      "response_payload_mode": "plain",
       "response_schema": [
         {
           "desc": "发信通道列表",
@@ -3515,9 +3459,7 @@
         }
       ],
       "path": "/api/v1/system/sender-configs",
-      "request_payload_mode": "plain",
       "response": "{\"id\":\"7d0b9a52-3c1e-4f1a-9a55-2f0c1d3e4b5a\",\"channel\":\"email\",\"provider\":\"smtp\",\"name\":\"主邮箱\",\"sender_name\":\"HexLM\",\"endpoint\":\"smtp.example.com\",\"port\":\"587\",\"account\":\"noreply@example.com\",\"access_key_hint\":\"\",\"access_key_set\":false,\"secret_set\":true,\"template_id\":\"\",\"app_id\":\"\",\"region\":\"\",\"template_var\":\"\",\"enabled\":true,\"updated_at\":\"2026-09-27T08:00:00Z\"}",
-      "response_payload_mode": "plain",
       "response_schema": [
         {
           "desc": "访问密钥提示",
@@ -3668,9 +3610,7 @@
         }
       ],
       "path": "/api/v1/system/sender-configs/:id",
-      "request_payload_mode": "plain",
       "response": "{\"id\":\"7d0b9a52-3c1e-4f1a-9a55-2f0c1d3e4b5a\",\"channel\":\"email\",\"provider\":\"smtp\",\"name\":\"主邮箱\",\"sender_name\":\"HexLM\",\"endpoint\":\"smtp.example.com\",\"port\":\"587\",\"account\":\"noreply@example.com\",\"access_key_hint\":\"\",\"access_key_set\":false,\"secret_set\":true,\"template_id\":\"\",\"app_id\":\"\",\"region\":\"\",\"template_var\":\"\",\"enabled\":true,\"updated_at\":\"2026-09-27T08:00:00Z\"}",
-      "response_payload_mode": "plain",
       "response_schema": [
         {
           "desc": "访问密钥提示",
@@ -3961,9 +3901,7 @@
         }
       ],
       "path": "/api/v1/system/sender-configs/:id",
-      "request_payload_mode": "plain",
       "response": "{\"id\":\"7d0b9a52-3c1e-4f1a-9a55-2f0c1d3e4b5a\",\"channel\":\"email\",\"provider\":\"smtp\",\"name\":\"主邮箱\",\"sender_name\":\"HexLM\",\"endpoint\":\"smtp.example.com\",\"port\":\"587\",\"account\":\"noreply@example.com\",\"access_key_hint\":\"\",\"access_key_set\":false,\"secret_set\":true,\"template_id\":\"\",\"app_id\":\"\",\"region\":\"\",\"template_var\":\"\",\"enabled\":true,\"updated_at\":\"2026-09-27T08:00:00Z\"}",
-      "response_payload_mode": "plain",
       "response_schema": [
         {
           "desc": "访问密钥提示",
@@ -4114,9 +4052,7 @@
         }
       ],
       "path": "/api/v1/system/sender-configs/:id",
-      "request_payload_mode": "plain",
       "response": "{\"message\":\"已删除\"}",
-      "response_payload_mode": "plain",
       "response_schema": [
         {
           "desc": "处理结果说明",
@@ -4165,9 +4101,7 @@
         }
       ],
       "path": "/api/v1/system/sender-configs/:id/test",
-      "request_payload_mode": "plain",
       "response": "{\"message\":\"测试消息已发送\"}",
-      "response_payload_mode": "plain",
       "response_schema": [
         {
           "desc": "处理结果说明",
@@ -4196,9 +4130,7 @@
         }
       ],
       "path": "/api/v1/system/merchant-configs",
-      "request_payload_mode": "plain",
       "response": "{\"items\":[{\"merchant_config_id\":\"mc4kQm2xTz\",\"name\":\"公司 A 微信\",\"pay_channel\":\"WeChat\",\"wallet\":\"WeChat\",\"merchant_id\":\"1900000001\",\"app_id\":\"wx1234567890abcdef\",\"verify_mode\":\"PlatformCert\",\"merchant_key_serial\":\"3775B6A45ACD588826D15E583A95F5DD\",\"channel_key_id\":\"\",\"channel_key\":\"\",\"merchant_key_set\":true,\"api_v3_key_set\":true,\"platform_certs\":[{\"serial_no\":\"5157F09EFDC096DE15EBE81A47057A72\",\"expire_at\":\"2031-04-01T00:00:00+08:00\"}],\"is_default\":true,\"status\":\"Enabled\",\"daily_cap_minor\":500000,\"test_status\":\"pass\",\"test_message\":\"\",\"tested_at\":\"2026-10-02T12:00:00+08:00\",\"used\":false,\"picked_by\":[{\"app_id\":\"Hex-5c25-e685\",\"name\":\"绘图工坊\"}],\"updated_at\":\"2026-10-02T12:00:00+08:00\"}],\"max_name_chars\":30}",
-      "response_payload_mode": "plain",
       "response_schema": [
         {
           "desc": "收款配置列表",
@@ -4562,9 +4494,7 @@
         }
       ],
       "path": "/api/v1/system/merchant-configs",
-      "request_payload_mode": "plain",
       "response": "{\"merchant_config_id\":\"mc4kQm2xTz\",\"name\":\"公司 A 微信\",\"pay_channel\":\"WeChat\",\"wallet\":\"WeChat\",\"merchant_id\":\"1900000001\",\"app_id\":\"wx1234567890abcdef\",\"verify_mode\":\"PlatformCert\",\"merchant_key_serial\":\"3775B6A45ACD588826D15E583A95F5DD\",\"channel_key_id\":\"\",\"channel_key\":\"\",\"merchant_key_set\":true,\"api_v3_key_set\":true,\"platform_certs\":[{\"serial_no\":\"5157F09EFDC096DE15EBE81A47057A72\",\"expire_at\":\"2031-04-01T00:00:00+08:00\"}],\"is_default\":true,\"status\":\"Enabled\",\"daily_cap_minor\":500000,\"test_status\":\"pass\",\"test_message\":\"\",\"tested_at\":\"2026-10-02T12:00:00+08:00\",\"used\":false,\"picked_by\":[{\"app_id\":\"Hex-5c25-e685\",\"name\":\"绘图工坊\"}],\"updated_at\":\"2026-10-02T12:00:00+08:00\"}",
-      "response_payload_mode": "plain",
       "response_schema": [
         {
           "desc": "收款配置 ID",
@@ -4882,9 +4812,7 @@
         }
       ],
       "path": "/api/v1/system/merchant-configs/:id",
-      "request_payload_mode": "plain",
       "response": "{\"merchant_config_id\":\"mc4kQm2xTz\",\"name\":\"公司 A 微信\",\"pay_channel\":\"WeChat\",\"wallet\":\"WeChat\",\"merchant_id\":\"1900000001\",\"app_id\":\"wx1234567890abcdef\",\"verify_mode\":\"PlatformCert\",\"merchant_key_serial\":\"3775B6A45ACD588826D15E583A95F5DD\",\"channel_key_id\":\"\",\"channel_key\":\"\",\"merchant_key_set\":true,\"api_v3_key_set\":true,\"platform_certs\":[{\"serial_no\":\"5157F09EFDC096DE15EBE81A47057A72\",\"expire_at\":\"2031-04-01T00:00:00+08:00\"}],\"is_default\":true,\"status\":\"Enabled\",\"daily_cap_minor\":500000,\"test_status\":\"pass\",\"test_message\":\"\",\"tested_at\":\"2026-10-02T12:00:00+08:00\",\"used\":false,\"picked_by\":[{\"app_id\":\"Hex-5c25-e685\",\"name\":\"绘图工坊\"}],\"updated_at\":\"2026-10-02T12:00:00+08:00\"}",
-      "response_payload_mode": "plain",
       "response_schema": [
         {
           "desc": "收款配置 ID",
@@ -5102,9 +5030,7 @@
         }
       ],
       "path": "/api/v1/system/merchant-configs/:id",
-      "request_payload_mode": "plain",
       "response": "{\"message\":\"已删除\"}",
-      "response_payload_mode": "plain",
       "response_schema": [
         {
           "desc": "结果说明",
@@ -5143,9 +5069,7 @@
         }
       ],
       "path": "/api/v1/system/merchant-configs/:id/test",
-      "request_payload_mode": "plain",
       "response": "{\"merchant_config_id\":\"mc4kQm2xTz\",\"name\":\"公司 A 微信\",\"pay_channel\":\"WeChat\",\"wallet\":\"WeChat\",\"merchant_id\":\"1900000001\",\"app_id\":\"wx1234567890abcdef\",\"verify_mode\":\"PlatformCert\",\"merchant_key_serial\":\"3775B6A45ACD588826D15E583A95F5DD\",\"channel_key_id\":\"\",\"channel_key\":\"\",\"merchant_key_set\":true,\"api_v3_key_set\":true,\"platform_certs\":[{\"serial_no\":\"5157F09EFDC096DE15EBE81A47057A72\",\"expire_at\":\"2031-04-01T00:00:00+08:00\"}],\"is_default\":true,\"status\":\"Enabled\",\"daily_cap_minor\":500000,\"test_status\":\"pass\",\"test_message\":\"\",\"tested_at\":\"2026-10-02T12:00:00+08:00\",\"used\":false,\"picked_by\":[{\"app_id\":\"Hex-5c25-e685\",\"name\":\"绘图工坊\"}],\"updated_at\":\"2026-10-02T12:00:00+08:00\"}",
-      "response_payload_mode": "plain",
       "response_schema": [
         {
           "desc": "收款配置 ID",
@@ -5353,9 +5277,7 @@
         }
       ],
       "path": "/api/v1/system/pay-refs",
-      "request_payload_mode": "plain",
       "response": "{\"items\":[{\"app_id\":\"Hex-5c25-e685\",\"name\":\"绘图工坊\",\"wallets\":{\"WeChat\":{\"picked_id\":\"mc4kQm2xTz\",\"picked_name\":\"公司 A 微信\",\"picked_disabled\":false,\"effective_id\":\"mc4kQm2xTz\",\"effective_name\":\"公司 A 微信\",\"fallback\":false},\"Alipay\":{\"picked_id\":\"\",\"picked_name\":\"\",\"picked_disabled\":false,\"effective_id\":\"\",\"effective_name\":\"\",\"fallback\":false}}}]}",
-      "response_payload_mode": "plain",
       "response_schema": [
         {
           "desc": "软件线列表",
@@ -5541,9 +5463,7 @@
         }
       ],
       "path": "/api/v1/system/pay-refs/:sid",
-      "request_payload_mode": "plain",
       "response": "{\"app_id\":\"Hex-5c25-e685\",\"name\":\"绘图工坊\",\"wallets\":{\"WeChat\":{\"picked_id\":\"mc4kQm2xTz\",\"picked_name\":\"公司 A 微信\",\"picked_disabled\":false,\"effective_id\":\"mc4kQm2xTz\",\"effective_name\":\"公司 A 微信\",\"fallback\":false},\"Alipay\":{\"picked_id\":\"\",\"picked_name\":\"\",\"picked_disabled\":false,\"effective_id\":\"\",\"effective_name\":\"\",\"fallback\":false}}}",
-      "response_payload_mode": "plain",
       "response_schema": [
         {
           "desc": "软件线 ID",
@@ -5767,9 +5687,7 @@
         }
       ],
       "path": "/api/v1/system/code-logs",
-      "request_payload_mode": "plain",
       "response": "{\"items\":[{\"log_id\":\"551b2635-1137-4c4e-a585-08b528748c78\",\"created_at\":\"2026-10-01T02:55:18+08:00\",\"app_id\":\"Hex-5c25-e685\",\"app_name\":\"绘图工坊\",\"purpose\":\"signup\",\"channel\":\"email\",\"sender_name\":\"主邮箱\",\"contact_masked\":\"sm***@example.com\",\"result\":\"sent\",\"reason\":\"\"}],\"total\":1}",
-      "response_payload_mode": "plain",
       "response_schema": [
         {
           "desc": "发码记录",
@@ -5887,9 +5805,7 @@
         }
       ],
       "path": "/api/v1/system/code-logs/stats",
-      "request_payload_mode": "plain",
       "response": "{\"sms\":12,\"email\":30,\"failed\":2}",
-      "response_payload_mode": "plain",
       "response_schema": [
         {
           "desc": "邮件条数",
@@ -5932,9 +5848,7 @@
         }
       ],
       "path": "/api/v1/system/webhooks",
-      "request_payload_mode": "plain",
       "response": "{\"lines\":[{\"app_id\":\"Hex-5c25-e685\",\"name\":\"绘图工坊\",\"config\":{\"endpoint_url\":\"https://hooks.example.com/hexlm\",\"events\":[\"PurchaseFulfilled\",\"TimeExpired\"],\"enabled\":true,\"paused_until\":\"2026-10-04T12:10:00Z\",\"updated_at\":\"2026-10-04T12:00:00Z\"},\"last_delivery\":{\"event_type\":\"PurchaseFulfilled\",\"at\":\"2026-10-04T12:05:00Z\",\"status\":\"Done\",\"result\":\"200\"}}],\"event_types\":[\"SessionOpened\",\"TimeExpiringSoon\",\"TimeExpired\",\"DeviceRebound\",\"EnforcementApplied\",\"PurchaseFulfilled\",\"AppealResolved\"]}",
-      "response_payload_mode": "plain",
       "response_schema": [
         {
           "desc": "软件线",
@@ -6107,9 +6021,7 @@
         }
       ],
       "path": "/api/v1/system/webhooks/:appId",
-      "request_payload_mode": "plain",
       "response": "{\"config\":{\"endpoint_url\":\"https://hooks.example.com/hexlm\",\"events\":[\"PurchaseFulfilled\",\"TimeExpired\"],\"enabled\":true,\"paused_until\":\"2026-10-04T12:10:00Z\",\"updated_at\":\"2026-10-04T12:00:00Z\"},\"signing_secret\":\"9f2c4e6a8b0d1f3e5a7c9b1d3f5e7a9c2b4d6f8a0c2e4f6a8b0d2c4e6f8a0b2c\"}",
-      "response_payload_mode": "plain",
       "response_schema": [
         {
           "desc": "保存后的配置",
@@ -6192,9 +6104,7 @@
         }
       ],
       "path": "/api/v1/system/webhooks/:appId",
-      "request_payload_mode": "plain",
       "response": "{\"dropped\":3}",
-      "response_payload_mode": "plain",
       "response_schema": [
         {
           "desc": "作废的待投递条数",
@@ -6233,9 +6143,7 @@
         }
       ],
       "path": "/api/v1/system/webhooks/:appId/secret",
-      "request_payload_mode": "plain",
       "response": "{\"signing_secret\":\"1b3d5f7a9c2e4f6a8b0d2c4e6f8a0b2c9f2c4e6a8b0d1f3e5a7c9b1d3f5e7a9c\"}",
-      "response_payload_mode": "plain",
       "response_schema": [
         {
           "desc": "新的验签密钥",
@@ -6284,9 +6192,7 @@
         }
       ],
       "path": "/api/v1/system/webhooks/:appId/test",
-      "request_payload_mode": "plain",
       "response": "{\"event_id\":\"test-6a1f0c2e9b8d4e7fa3c5b1d0e9f8a7b6\",\"status_code\":502,\"elapsed_ms\":132,\"error\":\"对方回了 502\"}",
-      "response_payload_mode": "plain",
       "response_schema": [
         {
           "desc": "测试事件编号",
@@ -6386,9 +6292,7 @@
         }
       ],
       "path": "/api/v1/system/webhook-deliveries",
-      "request_payload_mode": "plain",
       "response": "{\"items\":[{\"event_id\":\"evt_3f1c0a9b7e2d4c5f8a6b1e0d9c8b7a65\",\"app_id\":\"Hex-5c25-e685\",\"event_type\":\"PurchaseFulfilled\",\"status\":\"Pending\",\"attempts\":2,\"next_retry_at\":\"2026-10-04T12:20:00Z\",\"last_attempt_at\":\"2026-10-04T12:05:00Z\",\"last_result\":\"对方回了 502\",\"created_at\":\"2026-10-04T12:04:00Z\"}],\"next_cursor\":\"\"}",
-      "response_payload_mode": "plain",
       "response_schema": [
         {
           "desc": "投递记录",
@@ -6499,9 +6403,7 @@
         }
       ],
       "path": "/api/v1/system/webhook-deliveries/:eventId",
-      "request_payload_mode": "plain",
       "response": "{\"event_id\":\"evt_3f1c0a9b7e2d4c5f8a6b1e0d9c8b7a65\",\"app_id\":\"Hex-5c25-e685\",\"event_type\":\"PurchaseFulfilled\",\"status\":\"Pending\",\"attempts\":2,\"next_retry_at\":\"2026-10-04T12:20:00Z\",\"last_attempt_at\":\"2026-10-04T12:05:00Z\",\"last_result\":\"对方回了 502\",\"created_at\":\"2026-10-04T12:04:00Z\",\"payload\":\"{\\\"DisplayCode\\\":\\\"7KQ2M9XA\\\",\\\"BuyerRef\\\":\\\"u-1\\\",\\\"ItemType\\\":\\\"TIME\\\",\\\"ItemCode\\\":\\\"Mont\\\",\\\"SchemaVer\\\":\\\"1\\\"}\"}",
-      "response_payload_mode": "plain",
       "response_schema": [
         {
           "desc": "事件编号",
@@ -6603,9 +6505,7 @@
         }
       ],
       "path": "/api/v1/system/webhook-deliveries/:eventId/redeliver",
-      "request_payload_mode": "plain",
       "response": "{\"event_id\":\"evt_3f1c0a9b7e2d4c5f8a6b1e0d9c8b7a65\",\"app_id\":\"Hex-5c25-e685\",\"event_type\":\"PurchaseFulfilled\",\"status\":\"Pending\",\"attempts\":0,\"next_retry_at\":\"2026-10-04T12:20:00Z\",\"last_attempt_at\":\"2026-10-04T12:05:00Z\",\"last_result\":\"对方回了 502\",\"created_at\":\"2026-10-04T12:04:00Z\"}",
-      "response_payload_mode": "plain",
       "response_schema": [
         {
           "desc": "事件编号",
@@ -6747,9 +6647,7 @@
         }
       ],
       "path": "/api/v1/me/alert-channels",
-      "request_payload_mode": "plain",
       "response": "{\"total\":1,\"items\":[{\"channel_id\":\"wh_001\",\"name\":\"运维告警\",\"provider\":\"dingtalk\",\"enabled\":true,\"status\":\"active\",\"min_level\":\"warning\",\"event_types\":\"[\\\"system.alert\\\"]\",\"config\":\"{\\\"webhook_url\\\":\\\"https://****\\\"}\",\"sort_order\":0}]}",
-      "response_payload_mode": "plain",
       "response_schema": [
         {
           "desc": "告警渠道列表",
@@ -6930,9 +6828,7 @@
         }
       ],
       "path": "/api/v1/me/alert-channels",
-      "request_payload_mode": "plain",
       "response": "{\"channel_id\":\"wh_001\",\"name\":\"运维告警\",\"provider\":\"dingtalk\",\"enabled\":true,\"status\":\"active\",\"min_level\":\"warning\",\"config\":\"{\\\"webhook_url\\\":\\\"https://****\\\"}\"}",
-      "response_payload_mode": "plain",
       "response_schema": [
         {
           "desc": "渠道标识",
@@ -7013,9 +6909,7 @@
         }
       ],
       "path": "/api/v1/me/alert-channels/:id",
-      "request_payload_mode": "plain",
       "response": "{\"channel_id\":\"wh_001\",\"name\":\"运维告警\",\"provider\":\"dingtalk\",\"enabled\":true,\"status\":\"active\",\"min_level\":\"warning\"}",
-      "response_payload_mode": "plain",
       "response_schema": [
         {
           "desc": "渠道标识",
@@ -7169,9 +7063,7 @@
         }
       ],
       "path": "/api/v1/me/alert-channels/:id",
-      "request_payload_mode": "plain",
       "response": "{\"channel_id\":\"wh_001\",\"name\":\"运维告警\",\"provider\":\"dingtalk\",\"enabled\":false,\"status\":\"active\",\"min_level\":\"warning\"}",
-      "response_payload_mode": "plain",
       "response_schema": [
         {
           "desc": "渠道标识",
@@ -7245,9 +7137,7 @@
         }
       ],
       "path": "/api/v1/me/alert-channels/sort",
-      "request_payload_mode": "plain",
       "response": "{\"message\":\"排序更新成功\"}",
-      "response_payload_mode": "plain",
       "response_schema": [
         {
           "desc": "处理结果说明",
@@ -7286,9 +7176,7 @@
         }
       ],
       "path": "/api/v1/me/alert-channels/:id/test",
-      "request_payload_mode": "plain",
       "response": "{\"success\":true,\"status_code\":200,\"request\":\"POST https://example.test/webhook\",\"response_body\":\"{\\\"ok\\\":true}\"}",
-      "response_payload_mode": "plain",
       "response_schema": [
         {
           "desc": "测试请求摘要",
@@ -7348,9 +7236,7 @@
         }
       ],
       "path": "/api/v1/me/alert-channels/:id",
-      "request_payload_mode": "plain",
       "response": "{\"message\":\"删除成功\"}",
-      "response_payload_mode": "plain",
       "response_schema": [
         {
           "desc": "处理结果说明",
@@ -7446,9 +7332,7 @@
         }
       ],
       "path": "/api/v1/me/alert-deliveries",
-      "request_payload_mode": "plain",
       "response": "{\"total\":1,\"items\":[{\"delivery_id\":\"del_001\",\"created_at\":\"2026-07-06T10:00:00Z\",\"updated_at\":\"2026-07-06T10:01:00Z\",\"channel_id\":\"wh_001\",\"event_type\":\"system.alert\",\"level\":\"critical\",\"status\":\"failed\",\"attempts\":3,\"next_retry_at\":null,\"sent_at\":null,\"request_summary\":\"POST https://example.test/webhook\",\"response_status\":504,\"response_body_excerpt\":\"timeout\",\"error_message\":\"timeout\"}]}",
-      "response_payload_mode": "plain",
       "response_schema": [
         {
           "desc": "告警投递日志",
@@ -7594,9 +7478,7 @@
         }
       ],
       "path": "/api/v1/me/alert-deliveries/:id/replay",
-      "request_payload_mode": "plain",
       "response": "{\"delivery_id\":\"del_replay_001\",\"channel_id\":\"wh_001\",\"event_type\":\"system.alert\",\"level\":\"critical\",\"status\":\"pending\",\"attempts\":0}",
-      "response_payload_mode": "plain",
       "response_schema": [
         {
           "desc": "新投递记录已尝试次数",
@@ -7670,9 +7552,7 @@
         }
       ],
       "path": "/api/v1/me/alert-deliveries",
-      "request_payload_mode": "plain",
       "response": "{\"message\":\"删除成功\",\"deleted\":1}",
-      "response_payload_mode": "plain",
       "response_schema": [
         {
           "desc": "删除",
@@ -7735,9 +7615,7 @@
         }
       ],
       "path": "/api/v1/system/changelog",
-      "request_payload_mode": "plain",
       "response": "{\"items\":[{\"id\":\"chg_001\",\"version\":\"3.2.0\",\"date\":\"2026-04-21\",\"tag\":\"stable\",\"changes\":[{\"type\":\"added\",\"content\":\"补充接口文档\"}]}],\"total\":12,\"page\":1,\"page_size\":10,\"stats\":{\"total\":12,\"feature\":20,\"fix\":31,\"improve\":15}}",
-      "response_payload_mode": "plain",
       "response_schema": [
         {
           "desc": "记录列表",
@@ -7924,9 +7802,7 @@
         }
       ],
       "path": "/api/v1/system/changelog",
-      "request_payload_mode": "plain",
       "response": "{\"message\":\"发布成功\",\"id\":\"chg_001\"}",
-      "response_payload_mode": "plain",
       "response_schema": [
         {
           "desc": "记录唯一标识",
@@ -7972,9 +7848,7 @@
         }
       ],
       "path": "/api/v1/system/changelog/:id",
-      "request_payload_mode": "plain",
       "response": "{\"message\":\"删除成功\"}",
-      "response_payload_mode": "plain",
       "response_schema": [
         {
           "desc": "处理结果说明",
@@ -8003,9 +7877,7 @@
         }
       ],
       "path": "/api/v1/system/debug",
-      "request_payload_mode": "plain",
       "response": "{\"platform\":\"windows\",\"arch\":\"amd64\",\"isWindows\":true,\"pid\":12345,\"numCPU\":8,\"cachedCPU\":22.5,\"goroutine\":36,\"memory\":{\"total_bytes\":34359738368,\"used_bytes\":21045339750,\"available\":\"12.4 GB\",\"used_gb\":19.6,\"total_gb\":32,\"percent\":61.2,\"used_percent\":61.2},\"disk\":{\"path\":\"C:\\\\\\\\\",\"used_gb\":128.4,\"total_gb\":512,\"percent\":25.1},\"process_memory_mb\":128.5}",
-      "response_payload_mode": "plain",
       "response_schema": [
         {
           "desc": "架构",
@@ -8178,9 +8050,7 @@
         }
       ],
       "path": "/api/v1/system/debug-mode",
-      "request_payload_mode": "plain",
       "response": "{\"debug\":true,\"enabled\":true}",
-      "response_payload_mode": "plain",
       "response_schema": [
         {
           "desc": "调试",
@@ -8226,9 +8096,7 @@
         }
       ],
       "path": "/api/v1/system/configs",
-      "request_payload_mode": "plain",
       "response": "{\"email.smtp_host\":{\"value\":\"smtp.example.com\",\"category\":\"email\",\"encrypted\":false},\"email.password\":{\"value\":\"ab****yz\",\"category\":\"email\",\"encrypted\":true}}",
-      "response_payload_mode": "plain",
       "response_schema": [
         {
           "desc": "邮箱密码配置",

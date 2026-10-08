@@ -52,8 +52,6 @@ const docsPayload = {
           name: '客户端登录',
           desc: '使用账号密码登录',
           auth: true,
-          request_payload_mode: 'encrypted',
-          response_payload_mode: 'encrypted',
           workflow: {
             previous: [
               { path: '/api/app/config', name: '客户端配置', label: '读取启动配置' }
@@ -98,10 +96,6 @@ const docsPayload = {
           name: '获取应用配置',
           desc: '应用启动时获取加密、更新和运行配置',
           auth: false,
-          auth_profile: 'client_bootstrap',
-          session_requirement: 'none',
-          request_payload_mode: 'plain',
-          response_payload_mode: 'plain',
           params: [
             { name: 'X-App-ID', type: 'header', location: 'header', schema: 'string', required: true, requirement: 'required', desc: '应用标识', help: '填写系统分配的应用 ID。' },
             { name: 'X-Timestamp', type: 'header', location: 'header', schema: 'number', required: true, requirement: 'required', desc: '当前 Unix 秒级时间戳', help: '服务端仅接受前后 5 分钟内的时间戳。' },
@@ -269,12 +263,11 @@ describe('DocsApi', () => {
     expect(wrapper.get('[data-testid="docs-api-unified-request-fields"]').text()).toContain('X-App-ID')
     expect(wrapper.get('[data-testid="docs-api-unified-request-fields"]').text()).toContain('X-Version-ID')
     expect(wrapper.get('[data-testid="docs-api-unified-request-fields"] thead tr').findAll('th')).toHaveLength(6)
-    expect(wrapper.get('[data-testid="docs-api-bootstrap-header-help-X-App-ID"]').attributes('aria-label')).toContain('填写系统分配的应用 ID')
-    expect(wrapper.get('[data-testid="docs-api-bootstrap-header-help-X-Timestamp"]').attributes('aria-label')).toContain('前后 5 分钟')
+    expect(wrapper.get('[data-testid="docs-api-param-help-X-App-ID"]').attributes('aria-label')).toContain('填写系统分配的应用 ID')
+    expect(wrapper.get('[data-testid="docs-api-param-help-X-Timestamp"]').attributes('aria-label')).toContain('前后 5 分钟')
     expect(wrapper.get('[data-testid="docs-api-unified-detail"]').text()).not.toContain('返回配置')
     expect(wrapper.get('[data-testid="docs-api-unified-detail"]').text()).not.toContain('响应示例')
     expect(wrapper.get('[data-testid="docs-api-unified-detail"]').text()).not.toContain('后续行为')
-    expect(wrapper.get('[data-testid="docs-api-bootstrap-request-mode"]').text()).toContain('明文请求')
   })
 
   it('uses the same detail structure for endpoints without a response schema', async () => {
@@ -283,7 +276,7 @@ describe('DocsApi', () => {
     await buttonByText(wrapper, '客户端登录').trigger('click')
 
     expect(wrapper.get('[data-testid="docs-api-unified-detail"]').text()).toContain('客户端登录')
-    expect(wrapper.get('[data-testid="docs-api-unified-detail"]').text()).toContain('密文请求')
+    expect(wrapper.get('[data-testid="docs-api-unified-detail"]').text()).toContain('需要认证')
     expect(wrapper.get('[data-testid="docs-api-unified-request-fields"]').text()).toContain('username')
     expect(wrapper.get('[data-testid="docs-api-unified-request-fields"]').text()).toContain('password')
     expect(wrapper.get('[data-testid="docs-api-unified-request-fields"]').text()).toContain('>= 8，<= 16')
@@ -293,7 +286,6 @@ describe('DocsApi', () => {
     await buttonByText(wrapper, '返值解读').trigger('click')
 
     expect(wrapper.get('[data-testid="docs-api-return-overview"]').text()).toContain('客户端登录')
-    expect(wrapper.get('[data-testid="docs-api-return-overview"]').text()).toContain('密文响应')
     expect(wrapper.get('[data-testid="docs-api-return-example"]').text()).toContain('TOKEN')
     expect(wrapper.get('[data-testid="docs-api-return-example"]').text()).toContain('响应示例')
   })
@@ -519,7 +511,6 @@ describe('DocsApi', () => {
 
     expect(wrapper.get('[data-testid="docs-api-return-overview"]').text()).toContain('应用启动时获取加密、更新和运行配置')
     expect(wrapper.get('[data-testid="docs-api-return-overview"]').text()).toContain('/api/app/config')
-    expect(wrapper.get('[data-testid="docs-api-bootstrap-response-mode"]').text()).toContain('明文响应')
     const responseFields = wrapper.get('[data-testid="docs-api-return-response-fields"]')
     expect(responseFields.text()).toContain('data')
     expect(responseFields.text()).not.toContain('encryption_mode')
@@ -568,14 +559,13 @@ describe('DocsApi', () => {
     expect(guidance.text()).toContain('核对凭据')
   })
 
-  it('renders copyable endpoint examples and labels encrypted request data', async () => {
+  it('renders copyable endpoint examples', async () => {
     const wrapper = await mountDocsApi()
 
     await buttonByText(wrapper, '客户端登录').trigger('click')
 
     const examples = wrapper.get('[data-testid="docs-api-endpoint-examples"]')
     expect(examples.text()).toContain('最小请求')
-    expect(examples.text()).toContain('加密前业务 JSON')
     expect(examples.text()).toContain('demo_user')
 
     await examples.get('[data-testid="docs-api-example-tab-failure"]').trigger('click')

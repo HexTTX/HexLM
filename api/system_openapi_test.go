@@ -75,14 +75,12 @@ func TestBuildOpenAPIDocumentMapsRequestAndResponseSchemas(t *testing.T) {
 	requestSchema := requireGinH(t, requestJSON["schema"])
 	require.Equal(t, "object", requestSchema["type"])
 	require.Contains(t, requireGinH(t, requestSchema["properties"]), "access_key")
-	require.Equal(t, "plain", updatePut["x-hexlm-request-payload-mode"])
 
 	responses := requireGinH(t, updatePut["responses"])
 	okResponse := requireGinH(t, responses["200"])
 	responseContent := requireGinH(t, okResponse["content"])
 	responseJSON := requireGinH(t, responseContent["application/json"])
 	require.NotNil(t, responseJSON["schema"])
-	require.Equal(t, "plain", updatePut["x-hexlm-response-payload-mode"])
 	require.Nil(t, okResponse["headers"])
 }
 
