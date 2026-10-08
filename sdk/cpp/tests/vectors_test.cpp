@@ -1,5 +1,7 @@
 // Checks everything the client computes against sdk/vectors, which the server and the Go SDK
-// write and check too: a byte that differs here differs on the wire.
+// write and check too: a byte that differs here differs on the wire. Every associated data is
+// rebuilt with the wire builders from the header fields and IDs next to it, so a wrong layout
+// fails here rather than passing on bytes fed back from the file.
 #include <array>
 #include <string>
 
@@ -66,6 +68,26 @@ void CopyTo(const std::string& bytes, std::array<uint8_t, N>& out) {
   for (size_t i = 0; i < N && i < bytes.size(); i++) out[i] = static_cast<uint8_t>(bytes[i]);
 }
 
+// The daily request header a seal entry describes; its seq is the entry's seq.
+hexlm::wire::RequestHeader RequestOf(const Value& v, const std::string& base) {
+  hexlm::wire::RequestHeader h;
+  h.flag = static_cast<uint8_t>(U64(v, base + ".flag"));
+  h.timestamp = U64(v, base + ".timestamp");
+  h.seq = U64(v, base + ".seq");
+  CopyTo(Bytes(v, base + ".nonce"), h.nonce);
+  return h;
+}
+
+// The daily response header a seal entry describes; its seq is the entry's seq.
+hexlm::wire::ResponseHeader ResponseOf(const Value& v, const std::string& base) {
+  hexlm::wire::ResponseHeader h;
+  h.status = static_cast<uint8_t>(U64(v, base + ".status"));
+  h.srv_time = U64(v, base + ".srv_time");
+  h.seq = U64(v, base + ".seq");
+  CopyTo(Bytes(v, base + ".nonce_echo"), h.nonce_echo);
+  return h;
+}
+
 }
 
 HEXLM_TEST(SessionKeysMatchVectors) {
@@ -80,19 +102,22 @@ HEXLM_TEST(SessionKeysMatchVectors) {
 
   c::Session session;
   HEXLM_REQUIRE(c::Session::Create(key, session));
+  // Each daily seal's AAD is the 38 signed bytes of its own header.
+  const std::string request_aad = RequestOf(v, "session.request").SignedBytes();
+  HEXLM_CHECK_HEX(request_aad, Str(v, "session.request.aad"));
   std::string sealed;
-  HEXLM_CHECK(session.SealRequest(U64(v, "session.request.seq"), Bytes(v, "session.request.aad"),
+  HEXLM_CHECK(session.SealRequest(U64(v, "session.request.seq"), request_aad,
                                   Bytes(v, "session.request.plaintext"), sealed));
   HEXLM_CHECK_HEX(sealed, Str(v, "session.request.ciphertext"));
 
+  const std::string response_aad = ResponseOf(v, "session.response").SignedBytes();
+  HEXLM_CHECK_HEX(response_aad, Str(v, "session.response.aad"));
   std::string opened;
-  HEXLM_CHECK(session.OpenResponse(U64(v, "session.response.seq"),
-                                   Bytes(v, "session.response.aad"),
+  HEXLM_CHECK(session.OpenResponse(U64(v, "session.response.seq"), response_aad,
                                    Bytes(v, "session.response.ciphertext"), opened));
   HEXLM_CHECK_HEX(opened, Str(v, "session.response.plaintext"));
   // The response must not open at any other sequence number: the nonce binds the order.
-  HEXLM_CHECK(!session.OpenResponse(U64(v, "session.response.seq") + 1,
-                                    Bytes(v, "session.response.aad"),
+  HEXLM_CHECK(!session.OpenResponse(U64(v, "session.response.seq") + 1, response_aad,
                                     Bytes(v, "session.response.ciphertext"), opened));
 
   const std::string input = Bytes(v, "session.mac_input");
@@ -106,17 +131,36 @@ HEXLM_TEST(SessionKeysMatchVectors) {
 
 HEXLM_TEST(ReissueSealsMatchVectors) {
   namespace c = hexlm::crypto;
+  namespace w = hexlm::wire;
   const Value v = Load("crypto_vectors.json");
   const std::string key = Bytes(v, "reissue.reissue_key");
   HEXLM_CHECK_HEX(Derived(key, c::kLabelReissueReq, c::kAeadKeySize), Str(v, "reissue.key_req"));
   HEXLM_CHECK_HEX(Derived(key, c::kLabelReissueResp, c::kAeadKeySize),
                   Str(v, "reissue.key_resp"));
+
+  // The request seals its own header nonce under the boot AAD of that header.
+  w::RequestHeader request;
+  request.flag = static_cast<uint8_t>(U64(v, "reissue.flag"));
+  request.timestamp = U64(v, "reissue.timestamp");
+  CopyTo(Bytes(v, "reissue.nonce"), request.nonce);
+  std::string nonce_aad;
+  HEXLM_REQUIRE(w::BootAad(request.SignedBytes(), Str(v, "reissue.software_id"),
+                           Str(v, "reissue.version_id"), nonce_aad));
+  HEXLM_CHECK_HEX(nonce_aad, Str(v, "reissue.nonce_aad"));
   std::string nonce_cipher, envelope;
-  HEXLM_CHECK(c::SealReissueNonce(key, Bytes(v, "reissue.nonce_aad"), Bytes(v, "reissue.nonce"),
+  HEXLM_CHECK(c::SealReissueNonce(key, nonce_aad,
+                                  std::string(request.nonce.begin(), request.nonce.end()),
                                   nonce_cipher));
   HEXLM_CHECK_HEX(nonce_cipher, Str(v, "reissue.nonce_cipher"));
-  HEXLM_CHECK(c::OpenReissueEnvelope(key, Bytes(v, "reissue.envelope_aad"),
-                                     Bytes(v, "reissue.envelope"), envelope));
+
+  // The envelope is bound to the signed bytes of the response header echoing that nonce.
+  w::ResponseHeader response;
+  response.status = static_cast<uint8_t>(U64(v, "reissue.status"));
+  response.nonce_echo = request.nonce;
+  response.srv_time = U64(v, "reissue.srv_time");
+  const std::string envelope_aad = response.SignedBytes();
+  HEXLM_CHECK_HEX(envelope_aad, Str(v, "reissue.envelope_aad"));
+  HEXLM_CHECK(c::OpenReissueEnvelope(key, envelope_aad, Bytes(v, "reissue.envelope"), envelope));
   HEXLM_CHECK_HEX(envelope, Str(v, "reissue.envelope_plain"));
 }
 

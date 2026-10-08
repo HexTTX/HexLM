@@ -6,7 +6,9 @@ import (
 	"crypto/ed25519"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"flag"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"testing"
@@ -26,29 +28,40 @@ var vectorsPath = filepath.Join("..", "..", "sdk", "vectors", "crypto_vectors.js
 
 // cryptoVectors pins every derivation and seal for the SDKs; byte strings are hex.
 // Deterministic entries are recomputed and compared. The two HPKE entries are
-// random when generated and are checked by opening them.
+// random when generated and are checked by opening them. Every associated data
+// is stored next to the header fields and IDs it is built from, so an SDK checks
+// its own builders against it rather than feeding the stored bytes back.
 type cryptoVectors struct {
 	Session struct {
-		SessionKey  string    `json:"session_key"`
-		KeyC2S      string    `json:"key_c2s"`
-		KeyS2C      string    `json:"key_s2c"`
-		IVC2S       string    `json:"iv_c2s"`
-		IVS2C       string    `json:"iv_s2c"`
-		RespMACKey  string    `json:"resp_mac_key"`
-		Request     sealEntry `json:"request"`
-		Response    sealEntry `json:"response"`
-		SignKey     string    `json:"sign_key"`
-		MACInput    string    `json:"mac_input"`
-		RequestMAC  string    `json:"request_mac"`
-		ResponseMAC string    `json:"response_mac"`
+		SessionKey  string       `json:"session_key"`
+		KeyC2S      string       `json:"key_c2s"`
+		KeyS2C      string       `json:"key_s2c"`
+		IVC2S       string       `json:"iv_c2s"`
+		IVS2C       string       `json:"iv_s2c"`
+		RespMACKey  string       `json:"resp_mac_key"`
+		Request     requestSeal  `json:"request"`
+		Response    responseSeal `json:"response"`
+		SignKey     string       `json:"sign_key"`
+		MACInput    string       `json:"mac_input"`
+		RequestMAC  string       `json:"request_mac"`
+		ResponseMAC string       `json:"response_mac"`
 	} `json:"session"`
+	// Reissue holds one reissue exchange: the request header (Seq 0, Nonce is the inner
+	// nonce it seals), the IDs its boot AAD carries, and the response header the envelope
+	// is bound to (Seq 0, NonceEcho is Nonce).
 	Reissue struct {
 		ReissueKey    string `json:"reissue_key"`
 		KeyReq        string `json:"key_req"`
 		KeyResp       string `json:"key_resp"`
-		NonceAAD      string `json:"nonce_aad"`
+		Flag          uint8  `json:"flag"`
+		Timestamp     uint64 `json:"timestamp"`
 		Nonce         string `json:"nonce"`
+		SoftwareID    string `json:"software_id"`
+		VersionID     string `json:"version_id"`
+		NonceAAD      string `json:"nonce_aad"`
 		NonceCipher   string `json:"nonce_cipher"`
+		Status        int32  `json:"status"`
+		SrvTime       uint64 `json:"srv_time"`
 		EnvelopeAAD   string `json:"envelope_aad"`
 		EnvelopePlain string `json:"envelope_plain"`
 		Envelope      string `json:"envelope"`
@@ -68,8 +81,25 @@ type cryptoVectors struct {
 	Envelope hpkeEntry `json:"envelope"`
 }
 
-type sealEntry struct {
+// requestSeal is a daily request seal; its AAD is the signed header built from Flag,
+// Timestamp, Nonce and Seq.
+type requestSeal struct {
 	Seq        uint64 `json:"seq"`
+	Flag       uint8  `json:"flag"`
+	Timestamp  uint64 `json:"timestamp"`
+	Nonce      string `json:"nonce"`
+	AAD        string `json:"aad"`
+	Plaintext  string `json:"plaintext"`
+	Ciphertext string `json:"ciphertext"`
+}
+
+// responseSeal is a daily response seal; its AAD is the signed header built from Status,
+// NonceEcho, SrvTime and Seq.
+type responseSeal struct {
+	Seq        uint64 `json:"seq"`
+	Status     int32  `json:"status"`
+	NonceEcho  string `json:"nonce_echo"`
+	SrvTime    uint64 `json:"srv_time"`
 	AAD        string `json:"aad"`
 	Plaintext  string `json:"plaintext"`
 	Ciphertext string `json:"ciphertext"`
@@ -96,20 +126,24 @@ func unhex(t *testing.T, s string) []byte {
 
 func TestCryptoVectors(t *testing.T) {
 	var want cryptoVectors
-	if !*update {
-		raw, err := os.ReadFile(vectorsPath)
-		if err != nil {
-			t.Fatal(err)
-		}
+	raw, err := os.ReadFile(vectorsPath)
+	switch {
+	case err == nil:
 		if err := json.Unmarshal(raw, &want); err != nil {
 			t.Fatal(err)
 		}
+	case !*update || !errors.Is(err, fs.ErrNotExist):
+		t.Fatal(err)
 	}
 	got := buildDeterministic(t)
 
-	// A regenerated file keeps the random HPKE entries only when -update runs.
+	// -update reseals the random HPKE entries only when the ones on file no longer open, so
+	// regenerating the deterministic entries leaves them byte-identical.
 	if *update {
-		got.Identity, got.Envelope = sealHPKEVectors(t, got)
+		got.Identity, got.Envelope = want.Identity, want.Envelope
+		if !opensHPKE(want.Identity, OpenIdentity) || !opensHPKE(want.Envelope, termcrypto.OpenEnvelope) {
+			got.Identity, got.Envelope = sealHPKEVectors(t, got)
+		}
 		out, err := json.MarshalIndent(got, "", "  ")
 		if err != nil {
 			t.Fatal(err)
@@ -124,9 +158,21 @@ func TestCryptoVectors(t *testing.T) {
 		gotJSON, _ := json.MarshalIndent(got, "", "  ")
 		t.Fatalf("deterministic vectors drifted; got\n%s", gotJSON)
 	}
-	checkHPKE(t, want.Identity, OpenIdentity)
-	checkHPKE(t, want.Envelope, termcrypto.OpenEnvelope)
+	if !opensHPKE(want.Identity, OpenIdentity) {
+		t.Fatalf("%s vector does not open", want.Identity.Info)
+	}
+	if !opensHPKE(want.Envelope, termcrypto.OpenEnvelope) {
+		t.Fatalf("%s vector does not open", want.Envelope.Info)
+	}
 }
+
+// The fixed request and response fields every header in the vectors uses.
+const (
+	vectorSoftwareID = "sw7Hx2kQm9RtLp4VzY"
+	vectorVersionID  = "vr3Nd8FgTq1WbKs6Jc"
+	vectorTimestamp  = 1759132800123
+	vectorSrvTime    = 1759132800456
+)
 
 func buildDeterministic(t *testing.T) cryptoVectors {
 	t.Helper()
@@ -143,21 +189,45 @@ func buildDeterministic(t *testing.T) cryptoVectors {
 	v.Session.IVC2S = h(termcrypto.Derive(sessionKey, termcrypto.LabelIVC2S, termcrypto.IVSize))
 	v.Session.IVS2C = h(termcrypto.Derive(sessionKey, termcrypto.LabelIVS2C, termcrypto.IVSize))
 	v.Session.RespMACKey = h(termcrypto.Derive(sessionKey, termcrypto.LabelRespMAC, termcrypto.MACSize))
-	v.Session.Request = sealVector(t, s.SealRequest, 5, []byte("request aad"), []byte("request plaintext"))
-	v.Session.Response = sealVector(t, s.SealResponse, 9, []byte("response aad"), []byte("response plaintext"))
+	// A daily request and its response are each sealed under the 38 signed bytes of their own header.
+	dailyReq := termwire.RequestHeader{Timestamp: vectorTimestamp, Seq: 5}
+	copy(dailyReq.Nonce[:], pattern(0xC0, termwire.NonceSize))
+	reqPlain := []byte("request plaintext")
+	reqCipher, err := s.SealRequest(dailyReq.Seq, dailyReq.SignedBytes(), reqPlain)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v.Session.Request = requestSeal{Seq: dailyReq.Seq, Flag: uint8(dailyReq.Flag), Timestamp: dailyReq.Timestamp, Nonce: h(dailyReq.Nonce[:]),
+		AAD: h(dailyReq.SignedBytes()), Plaintext: h(reqPlain), Ciphertext: h(reqCipher)}
+	dailyResp := termwire.ResponseHeader{Status: termv1.Status_STATUS_SUCCESS, NonceEcho: dailyReq.Nonce, SrvTime: vectorSrvTime, Seq: 9}
+	respPlain := []byte("response plaintext")
+	respCipher, err := s.SealResponse(dailyResp.Seq, dailyResp.SignedBytes(), respPlain)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v.Session.Response = responseSeal{Seq: dailyResp.Seq, Status: int32(dailyResp.Status), NonceEcho: h(dailyResp.NonceEcho[:]), SrvTime: dailyResp.SrvTime,
+		AAD: h(dailyResp.SignedBytes()), Plaintext: h(respPlain), Ciphertext: h(respCipher)}
 	signKey := pattern(0x20, termcrypto.SecretSize)
 	macInput := []byte("header and payload")
 	reqMAC, respMAC := termcrypto.RequestMAC(signKey, macInput), s.ResponseMAC(macInput)
 	v.Session.SignKey, v.Session.MACInput = h(signKey), h(macInput)
 	v.Session.RequestMAC, v.Session.ResponseMAC = h(reqMAC[:]), h(respMAC[:])
 
+	// A reissue request seals its own header nonce under the boot AAD; the response envelope
+	// is bound to the 38 signed bytes of the response header that echoes that nonce.
 	reissueKey := pattern(0x40, termcrypto.SecretSize)
-	nonce := pattern(0xA0, termwire.NonceSize)
-	nonceAAD, envAAD, envPlain := []byte("boot aad"), pattern(0x10, termwire.SignedHeaderSize), []byte("key envelope plain")
-	nonceCipher, err := termcrypto.SealReissueNonce(reissueKey, nonceAAD, nonce)
+	reissueReq := termwire.RequestHeader{Flag: termwire.FlagBoot | termwire.FlagReis, Timestamp: vectorTimestamp}
+	copy(reissueReq.Nonce[:], pattern(0xA0, termwire.NonceSize))
+	nonceAAD, err := termwire.BootAAD(reissueReq.SignedBytes(), vectorSoftwareID, vectorVersionID)
 	if err != nil {
 		t.Fatal(err)
 	}
+	nonceCipher, err := termcrypto.SealReissueNonce(reissueKey, nonceAAD, reissueReq.Nonce[:])
+	if err != nil {
+		t.Fatal(err)
+	}
+	reissueResp := termwire.ResponseHeader{Status: termv1.Status_STATUS_SUCCESS, NonceEcho: reissueReq.Nonce, SrvTime: vectorSrvTime}
+	envAAD, envPlain := reissueResp.SignedBytes(), []byte("key envelope plain")
 	envelope, err := termcrypto.SealReissueEnvelope(reissueKey, envAAD, envPlain)
 	if err != nil {
 		t.Fatal(err)
@@ -165,7 +235,10 @@ func buildDeterministic(t *testing.T) cryptoVectors {
 	v.Reissue.ReissueKey = h(reissueKey)
 	v.Reissue.KeyReq = h(termcrypto.Derive(reissueKey, termcrypto.LabelReissueReq, termcrypto.AEADKeySize))
 	v.Reissue.KeyResp = h(termcrypto.Derive(reissueKey, termcrypto.LabelReissueResp, termcrypto.AEADKeySize))
-	v.Reissue.NonceAAD, v.Reissue.Nonce, v.Reissue.NonceCipher = h(nonceAAD), h(nonce), h(nonceCipher)
+	v.Reissue.Flag, v.Reissue.Timestamp, v.Reissue.Nonce = uint8(reissueReq.Flag), reissueReq.Timestamp, h(reissueReq.Nonce[:])
+	v.Reissue.SoftwareID, v.Reissue.VersionID = vectorSoftwareID, vectorVersionID
+	v.Reissue.NonceAAD, v.Reissue.NonceCipher = h(nonceAAD), h(nonceCipher)
+	v.Reissue.Status, v.Reissue.SrvTime = int32(reissueResp.Status), reissueResp.SrvTime
 	v.Reissue.EnvelopeAAD, v.Reissue.EnvelopePlain, v.Reissue.Envelope = h(envAAD), h(envPlain), h(envelope)
 
 	seed := pattern(0x60, termcrypto.SecretSize)
@@ -173,11 +246,11 @@ func buildDeterministic(t *testing.T) cryptoVectors {
 	if err != nil {
 		t.Fatal(err)
 	}
-	unsigned, err := proto.Marshal(&termv1.FirstAuthResp{KeyEnvelope: []byte("key envelope"), LatestVersionId: "vr3Nd8FgTq1WbKs6Jc"})
+	unsigned, err := proto.Marshal(&termv1.FirstAuthResp{KeyEnvelope: []byte("key envelope"), LatestVersionId: vectorVersionID})
 	if err != nil {
 		t.Fatal(err)
 	}
-	header := (&termwire.ResponseHeader{SrvTime: 1759132800456}).SignedBytes()
+	header := (&termwire.ResponseHeader{SrvTime: vectorSrvTime}).SignedBytes()
 	signed, err := SignBootResp(keys.Sign, header, unsigned)
 	if err != nil {
 		t.Fatal(err)
@@ -192,15 +265,6 @@ func buildDeterministic(t *testing.T) cryptoVectors {
 	return v
 }
 
-func sealVector(t *testing.T, seal func(uint64, []byte, []byte) ([]byte, error), seq uint64, aad, pt []byte) sealEntry {
-	t.Helper()
-	ct, err := seal(seq, aad, pt)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return sealEntry{Seq: seq, AAD: h(aad), Plaintext: h(pt), Ciphertext: h(ct)}
-}
-
 // sealHPKEVectors seals a realistic identity to the version key and an
 // envelope to the reply key inside that identity.
 func sealHPKEVectors(t *testing.T, v cryptoVectors) (hpkeEntry, hpkeEntry) {
@@ -213,9 +277,9 @@ func sealHPKEVectors(t *testing.T, v cryptoVectors) (hpkeEntry, hpkeEntry) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	req := termwire.RequestHeader{Flag: termwire.FlagBoot, Timestamp: 1759132800123}
+	req := termwire.RequestHeader{Flag: termwire.FlagBoot, Timestamp: vectorTimestamp}
 	copy(req.Nonce[:], pattern(0xA0, termwire.NonceSize))
-	bootAAD, err := termwire.BootAAD(req.SignedBytes(), "sw7Hx2kQm9RtLp4VzY", "vr3Nd8FgTq1WbKs6Jc")
+	bootAAD, err := termwire.BootAAD(req.SignedBytes(), vectorSoftwareID, vectorVersionID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -232,7 +296,7 @@ func sealHPKEVectors(t *testing.T, v cryptoVectors) (hpkeEntry, hpkeEntry) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	respAAD := (&termwire.ResponseHeader{NonceEcho: req.Nonce, SrvTime: 1759132800456}).SignedBytes()
+	respAAD := (&termwire.ResponseHeader{NonceEcho: req.Nonce, SrvTime: vectorSrvTime}).SignedBytes()
 	envPlain, err := proto.Marshal(&termv1.KeyEnvelopePlain{
 		SignKey: pattern(0x20, termcrypto.SecretSize), SessionKey: pattern(0x00, termcrypto.SecretSize), SessionId: "session-1",
 		NewReissueKeyId: "reissue-1", NewReissueKey: pattern(0x40, termcrypto.SecretSize)})
@@ -247,14 +311,19 @@ func sealHPKEVectors(t *testing.T, v cryptoVectors) (hpkeEntry, hpkeEntry) {
 		hpkeEntry{Info: termcrypto.InfoEnvelope, PrivateKey: h(reply.Bytes()), AAD: h(respAAD), Plaintext: h(envPlain), Ciphertext: h(envelope)}
 }
 
-func checkHPKE(t *testing.T, e hpkeEntry, open func(*ecdh.PrivateKey, []byte, []byte) ([]byte, error)) {
-	t.Helper()
-	key, err := ecdh.X25519().NewPrivateKey(unhex(t, e.PrivateKey))
+// opensHPKE reports whether an HPKE entry opens to its plaintext with its own private key.
+func opensHPKE(e hpkeEntry, open func(*ecdh.PrivateKey, []byte, []byte) ([]byte, error)) bool {
+	rawKey, keyErr := hex.DecodeString(e.PrivateKey)
+	aad, aadErr := hex.DecodeString(e.AAD)
+	cipher, cipherErr := hex.DecodeString(e.Ciphertext)
+	plain, plainErr := hex.DecodeString(e.Plaintext)
+	if keyErr != nil || aadErr != nil || cipherErr != nil || plainErr != nil {
+		return false
+	}
+	key, err := ecdh.X25519().NewPrivateKey(rawKey)
 	if err != nil {
-		t.Fatal(err)
+		return false
 	}
-	pt, err := open(key, unhex(t, e.AAD), unhex(t, e.Ciphertext))
-	if err != nil || !bytes.Equal(pt, unhex(t, e.Plaintext)) {
-		t.Fatalf("%s vector does not open: %v", e.Info, err)
-	}
+	pt, err := open(key, aad, cipher)
+	return err == nil && bytes.Equal(pt, plain)
 }

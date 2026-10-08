@@ -7,32 +7,42 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/HexTTX/HexLM/sdk/go/termv1"
+	"github.com/HexTTX/HexLM/sdk/go/termwire"
 )
 
 // The shared vectors are written by the server, which alone can derive a version's private keys;
-// this test checks everything a client computes against them.
+// this test checks everything a client computes against them. Every associated data is rebuilt
+// with termwire from the header fields and IDs next to it, so a wrong layout fails here.
 type vectors struct {
 	Session struct {
-		SessionKey  string    `json:"session_key"`
-		KeyC2S      string    `json:"key_c2s"`
-		KeyS2C      string    `json:"key_s2c"`
-		IVC2S       string    `json:"iv_c2s"`
-		IVS2C       string    `json:"iv_s2c"`
-		RespMACKey  string    `json:"resp_mac_key"`
-		Request     sealEntry `json:"request"`
-		Response    sealEntry `json:"response"`
-		SignKey     string    `json:"sign_key"`
-		MACInput    string    `json:"mac_input"`
-		RequestMAC  string    `json:"request_mac"`
-		ResponseMAC string    `json:"response_mac"`
+		SessionKey  string       `json:"session_key"`
+		KeyC2S      string       `json:"key_c2s"`
+		KeyS2C      string       `json:"key_s2c"`
+		IVC2S       string       `json:"iv_c2s"`
+		IVS2C       string       `json:"iv_s2c"`
+		RespMACKey  string       `json:"resp_mac_key"`
+		Request     requestSeal  `json:"request"`
+		Response    responseSeal `json:"response"`
+		SignKey     string       `json:"sign_key"`
+		MACInput    string       `json:"mac_input"`
+		RequestMAC  string       `json:"request_mac"`
+		ResponseMAC string       `json:"response_mac"`
 	} `json:"session"`
 	Reissue struct {
 		ReissueKey    string `json:"reissue_key"`
 		KeyReq        string `json:"key_req"`
 		KeyResp       string `json:"key_resp"`
-		NonceAAD      string `json:"nonce_aad"`
+		Flag          uint8  `json:"flag"`
+		Timestamp     uint64 `json:"timestamp"`
 		Nonce         string `json:"nonce"`
+		SoftwareID    string `json:"software_id"`
+		VersionID     string `json:"version_id"`
+		NonceAAD      string `json:"nonce_aad"`
 		NonceCipher   string `json:"nonce_cipher"`
+		Status        int32  `json:"status"`
+		SrvTime       uint64 `json:"srv_time"`
 		EnvelopeAAD   string `json:"envelope_aad"`
 		EnvelopePlain string `json:"envelope_plain"`
 		Envelope      string `json:"envelope"`
@@ -50,8 +60,21 @@ type vectors struct {
 	Envelope hpkeEntry `json:"envelope"`
 }
 
-type sealEntry struct {
+type requestSeal struct {
 	Seq        uint64 `json:"seq"`
+	Flag       uint8  `json:"flag"`
+	Timestamp  uint64 `json:"timestamp"`
+	Nonce      string `json:"nonce"`
+	AAD        string `json:"aad"`
+	Plaintext  string `json:"plaintext"`
+	Ciphertext string `json:"ciphertext"`
+}
+
+type responseSeal struct {
+	Seq        uint64 `json:"seq"`
+	Status     int32  `json:"status"`
+	NonceEcho  string `json:"nonce_echo"`
+	SrvTime    uint64 `json:"srv_time"`
 	AAD        string `json:"aad"`
 	Plaintext  string `json:"plaintext"`
 	Ciphertext string `json:"ciphertext"`
@@ -85,6 +108,14 @@ func equalHex(t *testing.T, name string, got []byte, want string) {
 	}
 }
 
+// copyNonce fills a header nonce from hex, failing on any other length.
+func copyNonce(t *testing.T, dst []byte, hexNonce string) {
+	t.Helper()
+	if n := copy(dst, unhex(t, hexNonce)); n != len(dst) || len(hexNonce) != 2*len(dst) {
+		t.Fatalf("nonce %s is not %d bytes", hexNonce, len(dst))
+	}
+}
+
 func TestClientMatchesSharedVectors(t *testing.T) {
 	v := loadVectors(t)
 
@@ -98,14 +129,23 @@ func TestClientMatchesSharedVectors(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Each daily seal's AAD is the 38 signed bytes of its own header.
 	req := v.Session.Request
-	sealed, err := s.SealRequest(req.Seq, unhex(t, req.AAD), unhex(t, req.Plaintext))
+	reqHeader := termwire.RequestHeader{Flag: termwire.Flag(req.Flag), Timestamp: req.Timestamp, Seq: req.Seq}
+	copyNonce(t, reqHeader.Nonce[:], req.Nonce)
+	reqAAD := reqHeader.SignedBytes()
+	equalHex(t, "request aad", reqAAD, req.AAD)
+	sealed, err := s.SealRequest(req.Seq, reqAAD, unhex(t, req.Plaintext))
 	if err != nil {
 		t.Fatal(err)
 	}
 	equalHex(t, "request seal", sealed, req.Ciphertext)
 	resp := v.Session.Response
-	opened, err := s.OpenResponse(resp.Seq, unhex(t, resp.AAD), unhex(t, resp.Ciphertext))
+	respHeader := termwire.ResponseHeader{Status: termv1.Status(resp.Status), SrvTime: resp.SrvTime, Seq: resp.Seq}
+	copyNonce(t, respHeader.NonceEcho[:], resp.NonceEcho)
+	respAAD := respHeader.SignedBytes()
+	equalHex(t, "response aad", respAAD, resp.AAD)
+	opened, err := s.OpenResponse(resp.Seq, respAAD, unhex(t, resp.Ciphertext))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,19 +155,32 @@ func TestClientMatchesSharedVectors(t *testing.T) {
 	equalHex(t, "request mac", reqMAC[:], v.Session.RequestMAC)
 	equalHex(t, "response mac", respMAC[:], v.Session.ResponseMAC)
 
-	reissueKey := unhex(t, v.Reissue.ReissueKey)
-	equalHex(t, "reissue key_req", Derive(reissueKey, LabelReissueReq, AEADKeySize), v.Reissue.KeyReq)
-	equalHex(t, "reissue key_resp", Derive(reissueKey, LabelReissueResp, AEADKeySize), v.Reissue.KeyResp)
-	nonceCipher, err := SealReissueNonce(reissueKey, unhex(t, v.Reissue.NonceAAD), unhex(t, v.Reissue.Nonce))
+	// A reissue seals its request header nonce under the boot AAD of that header, and the
+	// envelope is bound to the signed bytes of the response header echoing the nonce.
+	ri := v.Reissue
+	reissueKey := unhex(t, ri.ReissueKey)
+	equalHex(t, "reissue key_req", Derive(reissueKey, LabelReissueReq, AEADKeySize), ri.KeyReq)
+	equalHex(t, "reissue key_resp", Derive(reissueKey, LabelReissueResp, AEADKeySize), ri.KeyResp)
+	reissueReq := termwire.RequestHeader{Flag: termwire.Flag(ri.Flag), Timestamp: ri.Timestamp}
+	copyNonce(t, reissueReq.Nonce[:], ri.Nonce)
+	nonceAAD, err := termwire.BootAAD(reissueReq.SignedBytes(), ri.SoftwareID, ri.VersionID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	equalHex(t, "nonce cipher", nonceCipher, v.Reissue.NonceCipher)
-	envelope, err := OpenReissueEnvelope(reissueKey, unhex(t, v.Reissue.EnvelopeAAD), unhex(t, v.Reissue.Envelope))
+	equalHex(t, "reissue nonce aad", nonceAAD, ri.NonceAAD)
+	nonceCipher, err := SealReissueNonce(reissueKey, nonceAAD, reissueReq.Nonce[:])
 	if err != nil {
 		t.Fatal(err)
 	}
-	equalHex(t, "reissue envelope", envelope, v.Reissue.EnvelopePlain)
+	equalHex(t, "nonce cipher", nonceCipher, ri.NonceCipher)
+	reissueResp := termwire.ResponseHeader{Status: termv1.Status(ri.Status), NonceEcho: reissueReq.Nonce, SrvTime: ri.SrvTime}
+	envelopeAAD := reissueResp.SignedBytes()
+	equalHex(t, "reissue envelope aad", envelopeAAD, ri.EnvelopeAAD)
+	envelope, err := OpenReissueEnvelope(reissueKey, envelopeAAD, unhex(t, ri.Envelope))
+	if err != nil {
+		t.Fatal(err)
+	}
+	equalHex(t, "reissue envelope", envelope, ri.EnvelopePlain)
 
 	signPub, exchangePub, err := ParsePublicKey(v.Version.PublicKey)
 	if err != nil {
