@@ -573,6 +573,11 @@ func (s *FuncService) sharedCredential(ctx context.Context, cache *kit.CacheMana
 	}
 	if locked {
 		defer func() { _ = cache.Delete(context.WithoutCancel(ctx), cacheKey+":lock") }()
+		// Another instance may have stored a credential and let the lock go between the check
+		// above and taking the lock; trading again would cost an exchange the line need not make.
+		if cached := fresh(); cached != nil {
+			return cached, nil
+		}
 	}
 	credential, err := s.exchange(ctx, account, row, now)
 	if err != nil {
