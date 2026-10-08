@@ -18,6 +18,8 @@
 package bootstrap
 
 import (
+	"net/http"
+
 	"hexlm/config"
 	"hexlm/internal/kit"
 	"hexlm/internal/middleware"
@@ -55,7 +57,7 @@ func SetupMiddleware(r *gin.Engine) {
 	r.Use(middleware.InstallGuard())
 	r.Use(middleware.RequestIDMiddleware())
 	r.Use(middleware.SecurityHeadersMiddleware())
-	r.Use(middleware.JSONRequestBodyLimit(middleware.DefaultJSONRequestBodyLimit))
+	r.Use(exceptTerminalFrames(middleware.JSONRequestBodyLimit(middleware.DefaultJSONRequestBodyLimit)))
 
 	// 日志中间件
 	if config.IsLoggingEnabled() {
@@ -102,4 +104,16 @@ func containsWildcardOrigin(origins []string) bool {
 		}
 	}
 	return false
+}
+
+// exceptTerminalFrames skips limit for POST /term: the terminal server reads frames up to its own
+// configurable size cap, which may be larger than the global body limit.
+func exceptTerminalFrames(limit gin.HandlerFunc) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if c.Request.Method == http.MethodPost && c.Request.URL.Path == "/term" {
+			c.Next()
+			return
+		}
+		limit(c)
+	}
 }
