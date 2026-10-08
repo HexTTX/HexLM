@@ -170,14 +170,8 @@ const docsPayload = {
     }
   ],
   headers: [
-    { name: 'X-App-Id', required: true, desc: '应用 ID' },
-    { name: 'X-Signature', required: true, desc: '请求签名' }
-  ],
-  sign_algorithm: {
-    name: 'HMAC-SHA256',
-    steps: ['1. 拼接请求参数', '2. 使用密钥签名'],
-    example: 'HMAC_SHA256(payload, secret)'
-  }
+    { name: 'Authorization', required: true, desc: '后台接口使用 Bearer Token' }
+  ]
 }
 
 function mockApiDocsResponse() {
@@ -546,7 +540,6 @@ describe('DocsApi', () => {
     expect(responseFields.text()).not.toContain('要求')
     expect(responseFields.get('table').classes()).toContain('table-fixed')
     expect(wrapper.text()).not.toContain('请求头说明')
-    expect(wrapper.text()).not.toContain('签名算法：HMAC-SHA256')
   })
 
   it('renders workflow links and navigates to the linked endpoint', async () => {

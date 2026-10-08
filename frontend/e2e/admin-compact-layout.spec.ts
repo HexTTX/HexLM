@@ -81,7 +81,6 @@ test.beforeEach(async ({ page }) => {
           }],
           error_codes: [],
           headers: [],
-          sign_algorithm: null,
         },
       });
       return;

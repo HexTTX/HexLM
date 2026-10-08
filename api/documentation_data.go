@@ -66,10 +66,9 @@ func loadAPIDocsFromFS(assets fs.FS) (gin.H, error) {
 	}
 
 	return gin.H{
-		"groups":         groups,
-		"error_codes":    shared["error_codes"],
-		"headers":        shared["headers"],
-		"sign_algorithm": shared["sign_algorithm"],
+		"groups":      groups,
+		"error_codes": shared["error_codes"],
+		"headers":     shared["headers"],
 	}, nil
 }
 
@@ -163,9 +162,6 @@ func validateDocumentationSharedData(shared gin.H) (map[int]struct{}, error) {
 	if err := validateDocumentationHeaders(shared["headers"]); err != nil {
 		return nil, err
 	}
-	if err := validateDocumentationSignAlgorithm(shared["sign_algorithm"]); err != nil {
-		return nil, err
-	}
 	return codes, nil
 }
 
@@ -234,18 +230,6 @@ func validateDocumentationHeaders(value any) error {
 			return fmt.Errorf("shared documentation duplicates header %q", name)
 		}
 		seenHeaders[name] = struct{}{}
-	}
-	return nil
-}
-
-func validateDocumentationSignAlgorithm(value any) error {
-	signAlgorithm, ok := documentationObject(value)
-	if !ok || documentationString(signAlgorithm, "name") == "" || documentationString(signAlgorithm, "example") == "" {
-		return fmt.Errorf("shared documentation sign_algorithm is incomplete")
-	}
-	steps, ok := documentationList(signAlgorithm["steps"])
-	if !ok || len(steps) == 0 {
-		return fmt.Errorf("shared documentation sign_algorithm has no steps")
 	}
 	return nil
 }

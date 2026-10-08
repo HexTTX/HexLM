@@ -69,7 +69,7 @@ func TestEmbeddedAPIDocsRejectInvalidAssets(t *testing.T) {
 func validDocumentationAssets() fstest.MapFS {
 	return fstest.MapFS{
 		"docdata/manifest.json":       &fstest.MapFile{Data: []byte(`{"version":1,"groups":[{"id":"example","path":"groups/example.json"}]}`)},
-		"docdata/shared.json":         &fstest.MapFile{Data: []byte(`{"error_codes":[{"group":"General","range":"100-199","codes":[{"code":100,"message":"Success"}]}],"headers":[{"name":"Authorization","required":false,"desc":"Bearer token"}],"sign_algorithm":{"name":"Blake3","steps":["Hash the request."],"example":"hash(request)"}}`)},
+		"docdata/shared.json":         &fstest.MapFile{Data: []byte(`{"error_codes":[{"group":"General","range":"100-199","codes":[{"code":100,"message":"Success"}]}],"headers":[{"name":"Authorization","required":false,"desc":"Bearer token"}]}`)},
 		"docdata/groups/example.json": &fstest.MapFile{Data: []byte(`{"id":"example","name":"Example","desc":"Example group","endpoints":[{"method":"GET","path":"/example","name":"Example endpoint","desc":"Example endpoint description","auth":false,"params":[],"response":"{}","response_schema":[{"name":"ok","type":"boolean","required":true,"desc":"Result","help":"Whether the request succeeded."}]}]}`)},
 	}
 }

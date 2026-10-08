@@ -35,7 +35,6 @@ const docsApiFixture = {
   }],
   error_codes: [],
   headers: [],
-  sign_algorithm: null,
 }
 
 const overflowingFields = Array.from({ length: 36 }, (_, index) => ({

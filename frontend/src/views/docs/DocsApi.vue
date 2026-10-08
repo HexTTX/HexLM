@@ -179,12 +179,6 @@ interface HeaderInfo {
     desc: string;
 }
 
-interface SignAlgorithm {
-    name: string;
-    steps: string[];
-    example: string;
-}
-
 // 数据
 const loading = ref(true);
 const isRefreshing = ref(false);
@@ -192,7 +186,6 @@ const loadError = ref('');
 const apiGroups = ref<ApiGroup[]>([]);
 const errorCodes = ref<ErrorCodeGroup[]>([]);
 const headers = ref<HeaderInfo[]>([]);
-const signAlgorithm = ref<SignAlgorithm | null>(null);
 
 // 状态
 const searchQuery = ref('');
@@ -258,8 +251,7 @@ function normalizeApiGroups(groups: ApiGroup[]) {
 const hasApiDocsContent = computed(() =>
     apiGroups.value.length > 0 ||
     errorCodes.value.length > 0 ||
-    headers.value.length > 0 ||
-    signAlgorithm.value !== null
+    headers.value.length > 0
 );
 
 // 获取接口文档
@@ -277,7 +269,6 @@ async function fetchApiDocs(refresh = false) {
             apiGroups.value = normalizeApiGroups(res.data.groups || []);
             errorCodes.value = res.data.error_codes || [];
             headers.value = res.data.headers || [];
-            signAlgorithm.value = res.data.sign_algorithm || null;
 
             expandedGroups.value = scopedGroups.value.slice(0, 2).map(group => group.id);
             setSelectedEndpoint(filteredEndpoints.value[0] || null);

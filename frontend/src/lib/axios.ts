@@ -50,7 +50,7 @@ export const publicApi = axios.create({
   withCredentials: true,
 });
 
-// 文档工具页的原始请求接口：允许调用 /api/v1、/client、/ping 等不同前缀。
+// 文档工具页的原始请求接口：允许调用 /api/v1、/ping 等不同前缀。
 export const toolApi = axios.create({
   baseURL: getApiBaseUrl(),
   timeout: 30000,
