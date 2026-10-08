@@ -342,6 +342,15 @@ func (a *attempt) oneCard(identity *termv1.OneCardIdentity) termserver.Outcome {
 		if services.RedeemCodeState(card, a.now) != services.RedeemCodeStateUnused {
 			return a.fail(reject(termv1.Status_STATUS_AUTH_FAILED), "card_unusable")
 		}
+		// A freeze, a feature or rebind codes only add to an identity that already exists; they
+		// cannot open one.
+		grant, err := services.NewPurchaseGrantResolver(a.f.opts.DB).GrantFor(a.ctx, card.PurchaseID)
+		if errors.Is(err, services.ErrItemCodeNotRedeemable) || grant.Kind == services.GrantFreeze || grant.Kind == services.GrantFeat {
+			return a.fail(reject(termv1.Status_STATUS_AUTH_FAILED), "card_not_for_login")
+		}
+		if err != nil {
+			return internalError("first authentication could not read what a card grants", err)
+		}
 	default:
 		return internalError("first authentication could not look a card identity up", err)
 	}

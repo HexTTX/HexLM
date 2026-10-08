@@ -488,6 +488,35 @@ func TestUnusableCardsAnswerAuthFailed(t *testing.T) {
 	require.EqualValues(t, 1, identities, "no card opened an identity")
 }
 
+func TestFreezeAndFeatureCardsOpenNoIdentity(t *testing.T) {
+	h := newHarness(t, nil)
+	cards := map[string]string{
+		"feature": h.mintOnPurchase(models.RedeemCodeKindPaid, models.Purchase{
+			AppID: lineID, Channel: models.PurchaseChannelStore, ItemType: models.ItemTypeFeatCode, ItemCode: "Feat:export", Quantity: 1,
+		}),
+		"freeze": h.mintOnPurchase(models.RedeemCodeKindPaid, models.Purchase{
+			AppID: lineID, Channel: models.PurchaseChannelStore, ItemType: models.ItemTypeFreeze, ItemCode: "Freeze:7", Quantity: 1,
+		}),
+	}
+	for name, code := range cards {
+		result, _ := h.signIn(h.wireVersion(), cardIdentity(code, "pc-1"))
+		require.Equal(t, termv1.Status_STATUS_AUTH_FAILED, result.Status, name)
+		card, err := services.NewPurchaseRedeemCodeService(h.db).FindCard(lineID, code)
+		require.NoError(t, err)
+		require.Nil(t, card.RedeemedAt, "%s card stays unused", name)
+	}
+	var identities int64
+	require.NoError(t, h.db.Model(&models.EndUser{}).Count(&identities).Error)
+	require.Zero(t, identities)
+	logs := h.loginLogs()
+	require.Len(t, logs, 2)
+	for _, log := range logs {
+		require.Equal(t, "card_not_for_login", log.ErrorMsg)
+	}
+
+	h.mustSignIn(cardIdentity(h.mintCard(models.RedeemCodeKindPaid), "pc-1"))
+}
+
 func TestADroppedIdentitySignsInOnlyAfterTheDropEnds(t *testing.T) {
 	h := newHarness(t, nil)
 	alice := h.createAccount("alice")
