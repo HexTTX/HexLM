@@ -346,7 +346,8 @@ test('uses desktop portrait width for the dashboard overview without changing ot
   await page.goto('/dashboard/overview');
   await expect(regionMap).toBeVisible();
   expect(await gridColumnCount(page, 'dashboard-overview-grid')).toBe(1);
-  expect(await regionLayout.evaluate(element => getComputedStyle(element).flexDirection)).toBe('column');
+  // The region layout is re-created when the region request starts and settles, so read it with a retrying assertion.
+  await expect(regionLayout).toHaveCSS('flex-direction', 'column');
   expect(await gridColumnCount(page, 'dashboard-chart-grid')).toBe(1);
   expect(await page.getByTestId('dashboard-overview-scroll').evaluate(element => getComputedStyle(element).overflowY)).toBe('auto');
   await expectNoPageHorizontalOverflow(page);
@@ -361,7 +362,7 @@ test('uses desktop portrait width for the dashboard overview without changing ot
     appListCard.boundingBox(),
   ]);
   expect(await gridColumnCount(page, 'dashboard-overview-grid')).toBe(1);
-  expect(await regionLayout.evaluate(element => getComputedStyle(element).flexDirection)).toBe('row');
+  await expect(regionLayout).toHaveCSS('flex-direction', 'row');
   expect(await gridColumnCount(page, 'dashboard-chart-grid')).toBe(3);
   expect(await page.getByTestId('dashboard-overview-scroll').evaluate(element => getComputedStyle(element).overflowY)).toBe('auto');
   expect(compactRegionListBox).not.toBeNull();
@@ -777,9 +778,10 @@ test('uses available compact desktop width for documentation header selectors', 
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/docs/api');
-  // DocsApi 只有 desktop（≥1280 Teleport）与 inline（<1280 页面内）两种 scope switch
+  // Phones keep the scope switch in the search toolbar; the inline (md–xl detail column) and desktop (≥1280 teleport) switches stay hidden.
   await expect(page.getByTestId('docs-api-desktop-scope-switch')).toBeHidden();
-  await expect(page.getByTestId('docs-api-inline-scope-switch')).toBeVisible();
+  await expect(page.getByTestId('docs-api-inline-scope-switch')).toBeHidden();
+  await expect(page.getByTestId('docs-api-mobile-scope-switch')).toBeVisible();
   await expectNoPageHorizontalOverflow(page);
 
   await page.goto('/docs/tools');

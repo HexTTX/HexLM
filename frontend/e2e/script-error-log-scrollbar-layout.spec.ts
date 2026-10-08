@@ -31,6 +31,7 @@ test('aligns script error log panels with header actions when the scrollbar cons
   await expectScrollbarContentAlignment(page, {
     contentTestId: 'script-error-content',
     pageTestId: 'script-error-page',
+    scrollContainerTestId: 'script-error-list-scroll',
     path: '/audit/script-errors',
   })
 })

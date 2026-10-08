@@ -17,19 +17,6 @@
 import { expect, test } from '@playwright/test'
 import { mockAuthenticatedAdminSession } from './helpers/auth'
 
-function contrastRatio(foreground: number[], background: number[]) {
-  const luminance = (channels: number[]) => {
-    const [red, green, blue] = channels.map(channel => {
-      const value = channel / 255
-      return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4
-    })
-    return 0.2126 * red + 0.7152 * green + 0.0722 * blue
-  }
-
-  const [lighter, darker] = [luminance(foreground), luminance(background)].sort((left, right) => right - left)
-  return (lighter + 0.05) / (darker + 0.05)
-}
-
 test.beforeEach(async ({ page }) => {
   await mockAuthenticatedAdminSession(page)
 
@@ -86,13 +73,49 @@ test('keeps operation log headers and carrier text accessible in both themes', a
   await expect(locationText).toBeVisible()
   for (const prefersDark of [false, true]) {
     const isDark = await page.evaluate(() => document.documentElement.classList.contains('dark'))
-    if (isDark !== prefersDark) await page.getByRole('button', { name: '切换主题' }).click()
+    if (isDark !== prefersDark) {
+      // The palette button opens the theme drawer; light/dark is a separate mode toggle.
+      await page.getByRole('button', { name: prefersDark ? '切换到暗色模式' : '切换到亮色模式' }).click()
+    }
+    await expect.poll(() => page.evaluate(() => document.documentElement.classList.contains('dark'))).toBe(prefersDark)
 
-    const ratio = await locationText.evaluate(element => {
-      const rgb = (value: string) => value.match(/[\d.]+/g)?.slice(0, 3).map(Number) || []
-      return { foreground: rgb(getComputedStyle(element).color), background: rgb(getComputedStyle(element).backgroundColor) }
-    })
-    expect(contrastRatio(ratio.foreground, ratio.background)).toBeGreaterThanOrEqual(4.5)
+    // The location text has no background of its own, so measure it against the
+    // painted backdrop: composite ancestor backgrounds (any CSS colour space)
+    // through a canvas until an opaque layer is reached.
+    await expect.poll(() => locationText.evaluate(element => {
+      const layers: string[] = []
+      for (let node: Element | null = element; node; node = node.parentElement) {
+        const background = getComputedStyle(node).backgroundColor
+        layers.push(background)
+        const probe = document.createElement('canvas').getContext('2d')!
+        probe.fillStyle = background
+        probe.fillRect(0, 0, 1, 1)
+        if (probe.getImageData(0, 0, 1, 1).data[3] === 255) break
+      }
+      const canvas = document.createElement('canvas')
+      canvas.width = 1
+      canvas.height = 1
+      const context = canvas.getContext('2d', { willReadFrequently: true })!
+      const paint = (color: string) => {
+        context.fillStyle = color
+        context.fillRect(0, 0, 1, 1)
+        return Array.from(context.getImageData(0, 0, 1, 1).data.slice(0, 3))
+      }
+      // The canvas stands in for the white page canvas below every layer.
+      let background = paint('#fff')
+      for (const layer of layers.reverse()) background = paint(layer)
+      const foreground = paint(getComputedStyle(element).color)
+
+      const luminance = (channels: number[]) => {
+        const [red, green, blue] = channels.map(channel => {
+          const value = channel / 255
+          return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4
+        })
+        return 0.2126 * red + 0.7152 * green + 0.0722 * blue
+      }
+      const [lighter, darker] = [luminance(foreground), luminance(background)].sort((left, right) => right - left)
+      return (lighter + 0.05) / (darker + 0.05)
+    })).toBeGreaterThanOrEqual(4.5)
   }
   expect(consoleErrors).toEqual([])
 })

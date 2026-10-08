@@ -15,7 +15,7 @@
  ******************************************************************************/
 
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { mockAuthenticatedAdminSession } from './auth'
+import { mockAuthenticatedAdminSession, mockBackendPing } from './auth'
 import { cardBatchFixture, trialAllowanceFixture } from './card-batch-fixtures'
 import { endUserFixture } from './end-user-fixtures'
 
@@ -111,6 +111,7 @@ async function mockPublicAuthRequests(page: Page): Promise<void> {
   await page.route('**/auth/captcha-config', route => route.fulfill({
     json: { enabled: false, complexity: 'low' },
   }))
+  await mockBackendPing(page)
 }
 
 /** Make random floating login shapes stable across engines and reruns. */

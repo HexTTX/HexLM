@@ -35,7 +35,6 @@ const styles: AppearanceStyle[] = ['simple', 'dynamic']
 const viewportNames: VisualViewport[] = ['desktop', 'mobile']
 
 const themedPublicRoutes = [
-  { path: '/', name: 'welcome', primaryAction: 'button:has-text("进入系统")' },
   { path: '/login', name: 'login', primaryAction: 'form[aria-label="管理员登录"] button[type="submit"]' },
 ] as const
 
@@ -63,7 +62,8 @@ test.describe('public entry appearance', () => {
           const shell = page.locator('.public-entry-viewport').first()
           await expect(shell).toBeVisible({ timeout: VISUAL_ASSERTION_TIMEOUT })
           await expect(page.locator('[data-testid$="-brand-icon"]').first()).toBeVisible({ timeout: VISUAL_ASSERTION_TIMEOUT })
-          await expect(page.getByText('© 2025 HexLM', { exact: true }).first()).toBeVisible({ timeout: VISUAL_ASSERTION_TIMEOUT })
+          // Narrow layouts show the short copyright line, the desktop footer the full sentence.
+          await expect(page.getByText(/^© 2025 HexLM/).filter({ visible: true }).first()).toBeVisible({ timeout: VISUAL_ASSERTION_TIMEOUT })
           await expectNoHorizontalOverflow(page)
           await expectPrimaryActionVisible(page, route.primaryAction)
 

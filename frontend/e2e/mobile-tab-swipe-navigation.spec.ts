@@ -15,7 +15,7 @@
  ******************************************************************************/
 
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { mockAuthenticatedAdminSession } from './helpers/auth'
+import { mockAuthenticatedAdminSession, mockBackendPing } from './helpers/auth'
 
 async function mockAuthenticatedAgentSession(page: Page) {
   await page.route('**/auth/refresh', route => route.fulfill({
@@ -24,6 +24,7 @@ async function mockAuthenticatedAgentSession(page: Page) {
   await page.route('**/auth/me', route => route.fulfill({
     json: { id: 'e2e-agent', username: 'E2E Agent', role: 'agent' },
   }))
+  await mockBackendPing(page)
 }
 
 async function mockNavigationApi(page: Page) {

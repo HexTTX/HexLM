@@ -89,15 +89,47 @@ async function mockAdminApi(page: Page) {
   })
 }
 
-async function waitForRouteTransitionClass(page: Page) {
-  await page.waitForFunction(() => {
-    const layers = Array.from(document.querySelectorAll<HTMLElement>('[data-testid="admin-route-layer"]'))
-    return layers.some(layer => Array.from(layer.classList).some(className => /^(page-(?:fade|slide-left|slide-right)-(?:enter|leave)-active)$/.test(className)))
-  })
+type FadeContentStyle = {
+  transitionDurationMs: number
+  transitionProperty: string
+  transform: string
 }
 
-function activeFadeRouteLayer(page: Page) {
-  return page.locator('[data-testid="admin-route-layer"]:is([class~="page-fade-enter-active"], [class~="page-fade-leave-active"])').first()
+type FadeCaptureWindow = Window & { __fadeContentStyle?: Promise<FadeContentStyle> }
+
+// Runs the navigation and reads the content style of the fading route layer that holds the
+// given page as soon as the fade class lands on it. Polling for the class and reading in a
+// later step races the 150ms fade: the class can already be gone (page utilities then win)
+// or the layer can already be unmounted (empty computed style).
+async function captureFadingRouteContentStyle(page: Page, pageTestId: string, navigate: () => Promise<void>) {
+  await page.evaluate(testId => {
+    const read = (): FadeContentStyle | null => {
+      const layer = Array.from(document.querySelectorAll<HTMLElement>('[data-testid="admin-route-layer"]'))
+        .find(candidate => (
+          (candidate.classList.contains('page-fade-enter-active') || candidate.classList.contains('page-fade-leave-active')) &&
+          candidate.firstElementChild?.getAttribute('data-testid') === testId
+        ))
+      const content = layer?.firstElementChild
+      if (!(content instanceof HTMLElement)) return null
+      const computed = getComputedStyle(content)
+      return {
+        transitionDurationMs: Number.parseFloat(computed.transitionDuration) * 1000,
+        transitionProperty: computed.transitionProperty,
+        transform: computed.transform,
+      }
+    }
+    const { promise, resolve } = Promise.withResolvers<FadeContentStyle>()
+    const observer = new MutationObserver(() => {
+      const style = read()
+      if (!style) return
+      observer.disconnect()
+      resolve(style)
+    })
+    observer.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] })
+    ;(window as FadeCaptureWindow).__fadeContentStyle = promise
+  }, pageTestId)
+  await navigate()
+  return page.evaluate(() => (window as FadeCaptureWindow).__fadeContentStyle!)
 }
 
 async function waitForRouteTransitionToFinish(page: Page) {
@@ -163,15 +195,10 @@ test('keeps the desktop route fade short enough for cross-engine switching', asy
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/license/users')
 
-  await page.locator('[data-page-tabs-list]').getByRole('tab', { name: '卡密管理' }).click()
-  await waitForRouteTransitionClass(page)
+  const { transitionDurationMs } = await captureFadingRouteContentStyle(page, 'card-batch-page', () => (
+    page.locator('[data-page-tabs-list]').getByRole('tab', { name: '卡密管理' }).click()
+  ))
   await expect(page.getByTestId('card-batch-page')).toBeVisible()
-
-  const transitionDurationMs = await activeFadeRouteLayer(page).evaluate(layer => {
-    const content = layer.firstElementChild
-    if (!(content instanceof HTMLElement)) throw new Error('route layer content is unavailable')
-    return Number.parseFloat(getComputedStyle(content).transitionDuration) * 1000
-  })
 
   expect(transitionDurationMs).toBeLessThanOrEqual(150)
 })
@@ -298,13 +325,9 @@ test('uses a desktop opacity transition and disables it for reduced motion', asy
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/license/users')
   await waitForRouteTransitionToFinish(page)
-  await page.getByRole('tab', { name: '卡密管理' }).click()
-  await waitForRouteTransitionClass(page)
-
-  const fadeStyle = await activeFadeRouteLayer(page).locator(':scope > *').first().evaluate(layer => ({
-    transitionProperty: getComputedStyle(layer).transitionProperty,
-    transform: getComputedStyle(layer).transform,
-  }))
+  const fadeStyle = await captureFadingRouteContentStyle(page, 'card-batch-page', () => (
+    page.getByRole('tab', { name: '卡密管理' }).click()
+  ))
   expect(fadeStyle.transitionProperty).toContain('opacity')
   expect(fadeStyle.transitionProperty).not.toContain('transform')
   expect(fadeStyle.transform).toBe('none')

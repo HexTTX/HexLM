@@ -15,6 +15,11 @@
  ******************************************************************************/
 
 import { expect, test } from '@playwright/test'
+import { mockBackendPing } from './helpers/auth'
+
+test.beforeEach(async ({ page }) => {
+  await mockBackendPing(page)
+})
 
 async function mockAdminSession(page: import('@playwright/test').Page) {
   await page.route('**/auth/refresh', route => route.fulfill({
@@ -52,7 +57,7 @@ test('applies the stored theme favicon before the first document-ready observati
   expect(firstDocumentState.dark).toBe(true)
 })
 
-test('uses the admin palette on welcome and login while install remains default', async ({ page }) => {
+test('uses the admin palette on login while install remains default', async ({ page }) => {
   await page.route('**/auth/refresh', route => route.fulfill({ json: {} }))
   await page.route('**/api/install/status', route => route.fulfill({ json: { installed: true } }))
   await page.addInitScript(() => {
@@ -60,7 +65,7 @@ test('uses the admin palette on welcome and login while install remains default'
     localStorage.setItem('vueuse-color-scheme', 'dark')
   })
 
-  for (const pathname of ['/', '/login', '/install?preview=1']) {
+  for (const pathname of ['/login', '/install?preview=1']) {
     await page.goto(pathname, { waitUntil: 'domcontentloaded' })
     const theme = await page.evaluate(() => ({
       id: document.documentElement.dataset.theme,
@@ -81,40 +86,31 @@ test('uses the selected palette for public-entry backgrounds and actions', async
     localStorage.setItem('vueuse-color-scheme', 'dark')
   })
 
-  for (const pathname of ['/', '/login']) {
-    await page.goto(pathname, { waitUntil: 'domcontentloaded' })
-    await expect(pathname === '/'
-      ? page.getByRole('button', { name: '进入系统' })
-      : page.locator('button[type="submit"]')).toBeVisible()
-    const visualState = await page.evaluate((pathname) => {
-      const root = document.documentElement
-      const resolveTokenColor = (name: string) => {
-        const probe = document.createElement('span')
-        probe.style.color = `hsl(${getComputedStyle(root).getPropertyValue(name)})`
-        document.body.append(probe)
-        const color = getComputedStyle(probe).color
-        probe.remove()
-        return color
-      }
-      const action = pathname === '/'
-        ? Array.from(document.querySelectorAll<HTMLButtonElement>('button'))
-          .find(button => button.textContent?.includes('进入系统'))
-        : document.querySelector<HTMLButtonElement>('button[type="submit"]')
-      const pageSurface = pathname === '/'
-        ? document.querySelector<HTMLElement>('.min-h-screen')
-        : document.querySelector<HTMLElement>('.login-page-scrollbar')
+  await page.goto('/login', { waitUntil: 'domcontentloaded' })
+  await expect(page.locator('button[type="submit"]')).toBeVisible()
+  const visualState = await page.evaluate(() => {
+    const root = document.documentElement
+    const resolveTokenColor = (name: string) => {
+      const probe = document.createElement('span')
+      probe.style.color = `hsl(${getComputedStyle(root).getPropertyValue(name)})`
+      document.body.append(probe)
+      const color = getComputedStyle(probe).color
+      probe.remove()
+      return color
+    }
+    const action = document.querySelector<HTMLButtonElement>('button[type="submit"]')
+    const pageSurface = document.querySelector<HTMLElement>('.login-page-scrollbar')
 
-      return {
-        actionBackground: action ? getComputedStyle(action).backgroundColor : '',
-        expectedPrimary: resolveTokenColor('--primary'),
-        pageBackground: pageSurface ? getComputedStyle(pageSurface).backgroundColor : '',
-        expectedBackground: resolveTokenColor('--background'),
-      }
-    }, pathname)
+    return {
+      actionBackground: action ? getComputedStyle(action).backgroundColor : '',
+      expectedPrimary: resolveTokenColor('--primary'),
+      pageBackground: pageSurface ? getComputedStyle(pageSurface).backgroundColor : '',
+      expectedBackground: resolveTokenColor('--background'),
+    }
+  })
 
-    expect(visualState.actionBackground).toBe(visualState.expectedPrimary)
-    expect(visualState.pageBackground).toBe(visualState.expectedBackground)
-  }
+  expect(visualState.actionBackground).toBe(visualState.expectedPrimary)
+  expect(visualState.pageBackground).toBe(visualState.expectedBackground)
 })
 
 test('keeps the page brand mark and favicon in sync with palette and mode', async ({ page }) => {
@@ -125,8 +121,11 @@ test('keeps the page brand mark and favicon in sync with palette and mode', asyn
 
   await page.route('**/auth/refresh', route => route.fulfill({ json: {} }))
   await page.route('**/api/install/status', route => route.fulfill({ json: { installed: true } }))
-  await page.goto('/')
-  await expect(page.getByTestId('welcome-brand-icon')).toBeVisible()
+  await page.route('**/auth/captcha-config', route => route.fulfill({
+    json: { enabled: false, complexity: 'low' },
+  }))
+  await page.goto('/login')
+  await expect(page.getByTestId('login-brand-icon')).toBeVisible()
 
   const defaultAccent = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--hexlm-brand-accent'))
   await page.evaluate(() => {
@@ -136,7 +135,7 @@ test('keeps the page brand mark and favicon in sync with palette and mode', asyn
 
   await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--hexlm-brand-accent'))).not.toBe(defaultAccent)
   const emberState = await page.evaluate(() => {
-    const path = document.querySelector('[data-testid="welcome-brand-icon"] path')
+    const path = document.querySelector('[data-testid="login-brand-icon"] path')
     const brandText = document.querySelector('.text-hexlm-brand-accent')
     return {
       accent: getComputedStyle(document.documentElement).getPropertyValue('--hexlm-brand-accent').trim(),
@@ -155,7 +154,7 @@ test('keeps the page brand mark and favicon in sync with palette and mode', asyn
 
   const readDraculaState = () => page.evaluate(() => {
     const root = document.documentElement
-    const paths = document.querySelectorAll('[data-testid="welcome-brand-icon"] path')
+    const paths = document.querySelectorAll('[data-testid="login-brand-icon"] path')
     const brandText = document.querySelector('.text-hexlm-brand-accent')
     const href = document.querySelector<HTMLLinkElement>('#app-favicon')?.getAttribute('href') ?? ''
     return {

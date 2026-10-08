@@ -360,7 +360,7 @@ test('aligns the desktop scope switch with the request history card', async ({ p
   await page.setViewportSize({ width: 1566, height: 708 })
   await page.goto('/docs/tools')
 
-  const scopeSwitch = page.locator('#page-header-actions > div.grid-cols-2')
+  const scopeSwitch = page.locator('#page-header-actions').getByTestId('docs-tools-scope-tabs')
   const historyCard = page.getByTestId('docs-history-card')
   await expect(scopeSwitch).toBeVisible()
   await expect(historyCard).toBeVisible()

@@ -24,4 +24,11 @@ export async function mockAuthenticatedAdminSession(page: Page) {
   await page.route('**/auth/me', route => route.fulfill({
     json: { id: 'e2e-admin', username: 'E2E Admin', role: 'admin' },
   }));
+  await mockBackendPing(page);
+}
+
+// The app polls /ping to show a banner when the backend is gone; the dev proxy answers 500 when no
+// backend runs, so tests answer it the way a live backend does.
+export async function mockBackendPing(page: Page) {
+  await page.route('**/ping', route => route.fulfill({ json: { message: 'pong' } }));
 }
