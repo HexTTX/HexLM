@@ -70,8 +70,8 @@ type App struct {
 	EnterpriseEnabled bool `gorm:"not null;default:false;column:enterprise_enabled" json:"enterprise_enabled"`
 
 	// RiskLevel is the risk control strictness of this software line
-	// (relaxed|standard|strict). It is stored only; the risk engine does not
-	// read it yet.
+	// (relaxed|standard|strict). The score cycle moves the line's notify, restrict
+	// and drop cut lines down for relaxed and up for strict.
 	RiskLevel string `gorm:"not null;default:'standard';size:16;column:risk_level" json:"risk_level"`
 
 	// OAuthSignup is how far third-party sign-in is open on this line: off, bind_only (existing
