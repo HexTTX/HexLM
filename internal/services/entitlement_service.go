@@ -40,7 +40,8 @@ var (
 	ErrOpIDInvalid = errors.New("invalid operation id")
 )
 
-// maxOpIDLength bounds the client-chosen operation ID until the terminal protocol settles its limit.
+// maxOpIDLength is the longest operation ID a client may choose: the terminal protocol caps it at
+// 64 bytes, the size of the op_id columns, and the terminal dispatch rejects longer ones.
 const maxOpIDLength = 64
 
 // maxOwnedFeatCodesLength is the size of entitlements.feat_codes.

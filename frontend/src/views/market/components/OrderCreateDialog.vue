@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// OrderCreateDialog: makes a console order (FD 29.4). A personal order goes to an identity found
+// OrderCreateDialog: makes a console order. A personal order goes to an identity found
 // on the line by user name, email or phone; an ad order goes to an advertiser by name; a seat order
 // renews an organization of the line or adds seats to it. The amount comes from the price list and
 // nothing goes out until the offline payment is booked.

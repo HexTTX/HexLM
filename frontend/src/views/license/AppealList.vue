@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // AppealList: the appeals of the selected line by stage, for the owner to accept, decide and answer,
 // or for an agent with the AppealIntake grant to accept and answer for their own customers. The stage
-// and the open appeal live in the URL (FD 11.10, 13.10).
+// and the open appeal live in the URL.
 import { computed, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useDebounceFn } from '@vueuse/core';

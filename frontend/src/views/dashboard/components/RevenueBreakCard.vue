@@ -1,7 +1,7 @@
 <script setup lang="ts">
-// RevenueBreakCard: the business board's revenue break (FD 35.3): a range's receipts and refunds by
+// RevenueBreakCard: the business board's revenue break: a range's receipts and refunds by
 // item type and item, with each item's part of the net. The owner reads all of his lines or one,
-// with chosen ranges; an agent reads his own share on his lines, a month at a time (FD 35.6).
+// with chosen ranges; an agent reads his own share on his lines, a month at a time.
 import { computed, onMounted, ref } from 'vue';
 import { ChartPie, Inbox, Tag } from 'lucide-vue-next';
 import ListEmptyState from '@/components/ListEmptyState.vue';

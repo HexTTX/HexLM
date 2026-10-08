@@ -1,4 +1,4 @@
-// Commissions (FD 三十三): what agents earn on the orders recorded for them, this month's payouts
+// Commissions: what agents earn on the orders recorded for them, this month's payouts
 // and the marks that settle them.
 import type { AgentKind } from './agent';
 import { formatFen } from './pricing';

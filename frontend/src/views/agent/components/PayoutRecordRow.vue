@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// PayoutRecordRow: one payout mark (FD 33.5, 33.7). The owner's row says who marked it and leads to
+// PayoutRecordRow: one payout mark. The owner's row says who marked it and leads to
 // the commissions it settled; an agent's row only says what he was paid and with which transfer.
 import { Button } from '@/components/ui/button';
 import { commissionFen, type PayoutRecord } from '@/types/commission';

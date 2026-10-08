@@ -1,4 +1,4 @@
-// Outbound events (FD 37): each line may point one endpoint of its owner's own systems at HexLM
+// Outbound events: each line may point one endpoint of its owner's own systems at HexLM
 // and receive the events it subscribes to, signed, at least once.
 
 export type WebhookEventType =

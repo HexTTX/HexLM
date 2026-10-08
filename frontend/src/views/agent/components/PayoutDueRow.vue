@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// PayoutDueRow: what one agent is owed in this month's payout (FD 33.2), marked paid from the row.
+// PayoutDueRow: what one agent is owed in this month's payout, marked paid from the row.
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { AGENT_KIND_LABELS } from '@/types/agent';

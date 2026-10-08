@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// WholesaleOrderRow: one wholesale order (FD 32.2). The first line says what and how much, the
+// WholesaleOrderRow: one wholesale order. The first line says what and how much, the
 // second who bought it where and, once paid, how its cards stand; phones keep the buyer and the
 // order number there. An order waiting for its money opens to be handled; the rest open to be read.
 import { computed } from 'vue';

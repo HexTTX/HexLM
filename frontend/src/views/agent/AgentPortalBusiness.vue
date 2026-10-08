@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// AgentPortalBusiness: an agent's business board (FD 35.6): only his own revenue break, the orders
+// AgentPortalBusiness: an agent's business board: only his own revenue break, the orders
 // recorded for him and the wholesale he bought, a month at a time. His payouts and grade have pages
 // of their own.
 import RevenueBreakCard from '@/views/dashboard/components/RevenueBreakCard.vue';

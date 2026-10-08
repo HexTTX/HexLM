@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// AgentPortalSales: an agent's own sales ledger on the selected line (FD 33.6): the receipts and
+// AgentPortalSales: an agent's own sales ledger on the selected line: the receipts and
 // refunds of the shop and in-app orders recorded for him, a month at a time. How the owner was paid
 // stays with the owner, so rows open nothing and nothing is exported.
 import { computed, onMounted, ref, watch } from 'vue';

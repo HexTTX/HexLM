@@ -57,8 +57,7 @@ func renewWindowDays(db *gorm.DB, appID string) (int, error) {
 }
 
 // attributionEvents lists what bears on an identity's window on a line, oldest first: the cards he
-// redeemed that were not revoked, and his fulfilled paid orders (decisions PaidBefore,
-// AttributionGaps).
+// redeemed that were not revoked, and his fulfilled paid orders.
 func attributionEvents(db *gorm.DB, appID, endUserID string, now time.Time) ([]attributionEvent, error) {
 	var redemptions []attributionRedemption
 	if err := db.Table("redeem_codes").

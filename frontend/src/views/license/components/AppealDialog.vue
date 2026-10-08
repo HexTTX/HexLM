@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // AppealDialog: one appeal with what its enforcement was judged on and who took each step, and the
-// step its stage allows. Agents accept and send results; only the owner decides (FD 11.10, 13.10).
+// step its stage allows. Agents accept and send results; only the owner decides.
 import { computed, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { CheckCircle2, Loader2, X, XCircle } from 'lucide-vue-next';

@@ -139,7 +139,7 @@ type WholesaleFilter struct {
 	Page, PageSize       int
 }
 
-// WholesaleService runs wholesale (FD 三十二): the owner opens orders for his wholesalers, the
+// WholesaleService runs wholesale: the owner opens orders for his wholesalers, the
 // payment is booked offline through the order page's step, and the wholesaler fetches the numbers
 // of the cards he can still sell.
 type WholesaleService struct {
@@ -275,7 +275,7 @@ func (s *WholesaleService) Items(ownerID, agentID, appID string) ([]WholesaleIte
 }
 
 // Create opens a wholesale order at today's price and the buyer's discount, both fixed on the
-// order, and leaves it waiting for the money (decisions WholesalePack, WholesaleGaps).
+// order, and leaves it waiting for the money.
 func (s *WholesaleService) Create(input WholesaleCreateInput, now time.Time) (*models.Purchase, error) {
 	agent, terms, app, err := s.buyer(input.OwnerID, input.AgentID, input.AppID)
 	if err != nil {
@@ -328,7 +328,7 @@ func (s *WholesaleService) Create(input WholesaleCreateInput, now time.Time) (*m
 }
 
 // mintWholesaleInTx mints a paid wholesale order's cards, paid cards on the paid deadline counted
-// from now (decisions WholesalePack, WholesaleRedeemTTL).
+// from now.
 func mintWholesaleInTx(tx *gorm.DB, purchase *models.Purchase, now time.Time) error {
 	if purchase.BuyerAgentID == nil || *purchase.BuyerAgentID == "" {
 		return ErrWholesaleBuyerGone
@@ -442,8 +442,7 @@ func (s *WholesaleService) orders(purchases []models.Purchase, now time.Time) ([
 }
 
 // FetchCodes gives an agent the numbers of the cards of his paid wholesale order that can still be
-// redeemed, and records the fetch when there was anything to give (decisions AgentCardFetch,
-// WholesaleGaps).
+// redeemed, and records the fetch when there was anything to give.
 func (s *WholesaleService) FetchCodes(agent *models.Agent, appIDs []string, purchaseID, ip string, now time.Time) ([]string, error) {
 	var purchase models.Purchase
 	err := s.db.Where("purchase_id = ? AND app_id IN ? AND channel = ? AND buyer_agent_id = ?",

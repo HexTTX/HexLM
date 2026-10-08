@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// AgentPortalWholesale: an agent's own wholesale orders on the selected line (FD 32.6). He reads
+// AgentPortalWholesale: an agent's own wholesale orders on the selected line. He reads
 // them, fetches the numbers of a paid order's cards that can still be redeemed and opens its batch;
 // opening, booking and voiding stay with the owner.
 import { computed, onMounted, ref, watch } from 'vue';

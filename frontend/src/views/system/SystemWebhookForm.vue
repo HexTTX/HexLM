@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// SystemWebhookForm: one line's endpoint on the 网络钩子 tab (FD 37.3): its https address, the events
+// SystemWebhookForm: one line's endpoint on the 网络钩子 tab: its https address, the events
 // it subscribes to and whether it is on. The first save shows the signing secret once; later the
 // secret can only be replaced. A test event goes out at once, signed for real, and is not kept.
 import { computed, onMounted, reactive, ref } from 'vue';

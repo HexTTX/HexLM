@@ -22,7 +22,7 @@ type AppealListFilter struct {
 	Now      time.Time
 }
 
-// AppealView is one row of the console's appeal list (FD 11.10).
+// AppealView is one row of the console's appeal list.
 type AppealView struct {
 	Code        string           `json:"code"`
 	AppID       string           `json:"app_id"`

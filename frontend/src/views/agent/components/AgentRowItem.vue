@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// AgentRowItem: one agent in the list (FD 31.2). The first line names him with his kind and state,
+// AgentRowItem: one agent in the list. The first line names him with his kind and state,
 // the second carries his login, upline, ladder, wholesale terms and the lines he has a link on;
 // phones keep only the login and the ladder there.
 import { computed } from 'vue';

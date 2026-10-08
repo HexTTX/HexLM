@@ -51,10 +51,10 @@ func appealScope(c *gin.Context, agent bool) (appIDs []string, agentID string, o
 	return appIDs, agentID, true
 }
 
-// GetAppeals lists the appeals of the owner's lines (FD 11.10).
+// GetAppeals lists the appeals of the owner's lines.
 func GetAppeals(c *gin.Context) { listAppeals(c, false) }
 
-// GetAgentAppeals lists the appeals of an agent's customers (FD 13.10).
+// GetAgentAppeals lists the appeals of an agent's customers.
 func GetAgentAppeals(c *gin.Context) {
 	if requireAgentGrant(c, models.AgentGrantAppealIntake) {
 		listAppeals(c, true)

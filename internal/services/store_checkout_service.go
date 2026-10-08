@@ -315,7 +315,7 @@ func (s *StoreCheckoutService) CreateOrder(storeID string, input StoreOrderInput
 }
 
 // Quote prices an item through a store now with the coupon typed, if any, without placing an order
-// or taking the coupon (FD 26.2).
+// or taking the coupon.
 func (s *StoreCheckoutService) Quote(storeID string, input StoreOrderInput, now time.Time) (*StoreQuote, error) {
 	link, app, err := s.openStore(storeID)
 	if err != nil {

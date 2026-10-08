@@ -100,7 +100,7 @@ type SaleView struct {
 	State    string   `json:"state"`
 }
 
-// PromotionService keeps a line's coupons and sales (FD 三十六). Ownership of the line is checked
+// PromotionService keeps a line's coupons and sales. Ownership of the line is checked
 // by the caller.
 type PromotionService struct {
 	db *gorm.DB

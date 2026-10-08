@@ -1,4 +1,4 @@
-// Agent grades (FD 三十四): where each agent stands this month, the ladder he climbs and the
+// Agent grades: where each agent stands this month, the ladder he climbs and the
 // periods written when each month was over.
 import type { AgentKind, AgentRateStep, AgentStatus } from './agent';
 import { formatFen } from './pricing';

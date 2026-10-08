@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// AgentEditDialog: opens or edits an agent (FD 31.3): his profile, account, kind and upline, rate
+// AgentEditDialog: opens or edits an agent: his profile, account, kind and upline, rate
 // ladder and, for a wholesaler, wholesale terms, then the lines and grants he is given. The server
 // checks it all again; a refusal keeps the dialog open.
 import { computed, reactive, ref, watch } from 'vue';

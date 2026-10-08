@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// AgentList: the owner's agents across all his lines (FD 三十一). It ignores the line switcher;
+// AgentList: the owner's agents across all his lines. It ignores the line switcher;
 // links per line stay on the store link page. Agents are opened and edited here with their kind,
 // upline, rate ladder and wholesale terms, and the owner's agent program is set from the header.
 import { computed, onMounted, ref, watch } from 'vue';

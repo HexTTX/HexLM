@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// AgentGrades: where each of the owner's agents stands this month (FD 三十四): the grade the last
+// AgentGrades: where each of the owner's agents stands this month: the grade the last
 // month left him in and its rate, his team's net so far against the next threshold and the keep
 // line, and the streaks that move grades and stop links; a row opens his periods. It reads only
 // and ignores the line switcher.

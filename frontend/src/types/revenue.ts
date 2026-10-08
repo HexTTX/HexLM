@@ -1,4 +1,4 @@
-// The business board's revenue break (FD 三十五): a range's receipts and refunds by item, refunds
+// The business board's revenue break: a range's receipts and refunds by item, refunds
 // counted against the item they undo, the total the sales ledger's receipts less its refunds.
 import { formatFen, PRICE_ITEM_TYPE_LABELS, type PriceItemType } from './pricing';
 

@@ -1,9 +1,9 @@
 <script setup lang="ts">
-// OrderPage: one order, opened by its address, which is the buyer's key to the cards (FD 26.3).
+// OrderPage: one order, opened by its address, which is the buyer's key to the cards.
 // While it waits it shows how to pay and checks every few seconds; once the cards are issued it
 // lists them, and only cards that can still be redeemed show their numbers. A busy network answers
-// a picture check before the order opens; the seller's contact sits under the card (FD 26.8).
-// Once the cards are out the buyer may ask for a refund and follow the ask here (FD 26.3).
+// a picture check before the order opens; the seller's contact sits under the card.
+// Once the cards are out the buyer may ask for a refund and follow the ask here.
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { AlertTriangle, ArrowLeft, CheckCircle2, Clock, Copy, Loader2, ShieldCheck, Undo2, XCircle } from 'lucide-vue-next';

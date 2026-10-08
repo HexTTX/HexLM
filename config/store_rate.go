@@ -5,8 +5,8 @@ import (
 	"strings"
 )
 
-// StoreRateConfig holds the per-source limits of the buyer pages (decisions StoreRateInit and
-// StoreHumanCheck). A source past half of a limit answers a picture check first.
+// StoreRateConfig holds the per-source limits of the buyer pages. A source past half of a limit
+// answers a picture check first.
 type StoreRateConfig struct {
 	// OrderPerMinute is how many orders one source may place in a minute; 0 uses the default.
 	OrderPerMinute int `yaml:"order_per_minute"`

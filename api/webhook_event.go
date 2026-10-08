@@ -15,7 +15,7 @@ import (
 	"go.uber.org/zap"
 )
 
-// Outbound events (FD 37): each of the owner's lines may point one endpoint of its own systems at
+// Outbound events: each of the owner's lines may point one endpoint of its own systems at
 // HexLM; the console sets it, tests it and reads what was delivered to it.
 
 // ownedLines returns the lines of the signed-in account in the order the console lists them.

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// BusinessDashboard: the owner's business board (FD 三十五): the revenue break across lines on top,
+// BusinessDashboard: the owner's business board: the revenue break across lines on top,
 // and below it what the payout queue and the agent grades come to, each with the way to its page.
 // The board reads only; it does not follow the line switcher.
 import { computed, onMounted, ref } from 'vue';

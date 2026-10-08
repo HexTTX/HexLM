@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// AgentCommissions: the owner's commissions (FD 三十三). The payout queue holds what each agent is
+// AgentCommissions: the owner's commissions. The payout queue holds what each agent is
 // owed this month and marks it paid with the transfer's reference; the commission list reads every
 // commission by the clock and opens its order read-only; the payout records list every mark. It
 // ignores the line switcher.

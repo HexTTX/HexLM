@@ -93,7 +93,7 @@ func registerAdminApplicationRoutes(adminAPI *gin.RouterGroup) {
 		users.DELETE("/:id", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.EraseEndUser)
 	}
 
-	// 申诉处理：受理、裁决、发送结果（FD 11.10）
+	// 申诉处理：受理、裁决、发送结果
 	appeals := adminAPI.Group("/license/appeals")
 	{
 		appeals.GET("", api.GetAppeals)

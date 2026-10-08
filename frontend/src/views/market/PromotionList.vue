@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// PromotionList: a line's coupons and limited-time sales (FD 三十六), one tab each, following the
+// PromotionList: a line's coupons and limited-time sales, one tab each, following the
 // line switcher. Coupons are codes buyers type in the store or the app; sales sell chosen rows at
 // a rate between two moments. Neither applies to console or wholesale orders.
 import { computed, onMounted, ref, watch } from 'vue';

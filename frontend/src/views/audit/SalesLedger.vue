@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// SalesLedger: every sum of money across the owner's lines (FD 三十), a receipt on the day it
+// SalesLedger: every sum of money across the owner's lines, a receipt on the day it
 // arrived, a refund on the day it went back and a commission payout on the day it was marked, with
 // the totals of the days shown. It ignores the line switcher, filters by line itself, and moves no
 // money: a row opens its order read-only, a payout its record on the commission page.

@@ -1,4 +1,4 @@
-// Agents as the owner keeps them (FD 三十一): a kind, an upline at most three levels deep, a rate
+// Agents as the owner keeps them: a kind, an upline at most three levels deep, a rate
 // ladder and, for a wholesaler, wholesale terms; plus the owner's agent program.
 import { fenToYuanText, parseCount, parseYuanToFen } from './pricing';
 

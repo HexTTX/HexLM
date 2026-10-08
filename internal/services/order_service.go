@@ -171,7 +171,7 @@ type OrderCreateInput struct {
 	Note           string
 }
 
-// OrderService runs the order page (FD 二十九): every order that takes money, and the console's
+// OrderService runs the order page: every order that takes money, and the console's
 // own orders from creation through the offline payment, a void or the reminder when one waits.
 type OrderService struct {
 	db *gorm.DB
@@ -366,8 +366,7 @@ func (s *OrderService) Create(input OrderCreateInput, now time.Time) (*models.Pu
 
 // priceSeatOrder makes a console order a seat order for an enabled organization of the line:
 // a renewal for the seats given or the organization's, at the row's unit per seat; an
-// add-on for the seats given up to the end date, priced by the days left (decisions SeatOpening,
-// SeatGaps).
+// add-on for the seats given up to the end date, priced by the days left.
 func (s *OrderService) priceSeatOrder(purchase *models.Purchase, row *models.Pricing, input OrderCreateInput, now time.Time) error {
 	periodDays, err := ParseSeatDays(row.ItemCode)
 	if err != nil {

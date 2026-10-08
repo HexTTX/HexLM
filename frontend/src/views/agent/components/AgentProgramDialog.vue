@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// AgentProgramDialog: the owner's agent program (FD 31.4): how long a brought customer's renewals
+// AgentProgramDialog: the owner's agent program: how long a brought customer's renewals
 // still count for the agent, and after how many periods without sales his links stop. Changes reach
 // only orders made afterwards.
 import { computed, reactive, ref, watch } from 'vue';

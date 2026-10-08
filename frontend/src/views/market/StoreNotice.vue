@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// StoreNotice: the notice on top of the current line's store page (FD 27) and the one way buyers
+// StoreNotice: the notice on top of the current line's store page and the one way buyers
 // reach the seller. The form sits on the left and a preview drawn like the store page on the right;
 // nothing is kept until 保存. A picture uploaded here shows to buyers only once the notice is saved.
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
@@ -121,7 +121,7 @@ async function load() {
     }
 }
 
-// Switching lines with unsaved changes asks first (FD 27.3); staying puts the selector back on
+// Switching lines with unsaved changes asks first; staying puts the selector back on
 // this line, and that move back loads nothing.
 let returning = false;
 watch(() => appStore.currentAppId, async (_next, previous) => {

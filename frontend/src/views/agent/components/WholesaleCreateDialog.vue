@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// WholesaleCreateDialog: opens a wholesale order (FD 32.3) for an active wholesaler with a
+// WholesaleCreateDialog: opens a wholesale order for an active wholesaler with a
 // discount, on a line authorized to him, from rows sold wholesale. The price comes from the row and
 // his discount and is fixed on the order; nothing is minted until the offline payment is booked.
 import { computed, reactive, ref, watch } from 'vue';

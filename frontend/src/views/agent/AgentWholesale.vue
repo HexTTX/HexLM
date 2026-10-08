@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// AgentWholesale: the owner's wholesale (FD 三十二). The first tab lists wholesale orders across
+// AgentWholesale: the owner's wholesale. The first tab lists wholesale orders across
 // lines, opens new ones and hands each to the order dialog, where it is booked as paid, minting its
 // cards, or voided; the second lists every time a wholesaler fetched card numbers. It ignores the
 // line switcher.

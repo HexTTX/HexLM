@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // OrderList: every order that takes money (store, in-app, console and wholesale) across the
-// owner's lines (FD 二十九). It ignores the line switcher and filters by line itself. Console orders
+// owner's lines. It ignores the line switcher and filters by line itself. Console orders
 // are made here, booked as paid once the money arrives offline, or voided; refunds go through the
 // refund page.
 import { computed, onMounted, ref, watch } from 'vue';

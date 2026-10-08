@@ -21,7 +21,7 @@ func registerAdminCommerceRoutes(adminAPI *gin.RouterGroup) {
 		prices.DELETE("/:id", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.DeletePrice)
 	}
 
-	// Coupons and limited-time sales of a line (FD 三十六).
+	// Coupons and limited-time sales of a line.
 	coupons := adminAPI.Group("/market/coupons")
 	{
 		coupons.GET("", api.GetCoupons)

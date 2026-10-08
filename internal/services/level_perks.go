@@ -17,9 +17,8 @@ type levelPerk struct {
 	bps  int64
 }
 
-// levelPerks is what decides an identity's level perks on a line (decisions LevelPerksNow,
-// LevelPerkGaps): the line's level settings, the identity's level, the rank of the edition it
-// holds and whether its time runs.
+// levelPerks is what decides an identity's level perks on a line: the line's level settings, the
+// identity's level, the rank of the edition it holds and whether its time runs.
 type levelPerks struct {
 	policy   models.LevelPolicy
 	level    int

@@ -2,9 +2,9 @@ package models
 
 import "time"
 
-// CardFetchRecord is one time an agent fetched the card numbers of a processed supply order. It
-// keeps who fetched, from which supply order and how many cards, never the numbers themselves; the
-// owner's 提卡审计 page lists these rows.
+// CardFetchRecord is one time an agent fetched the card numbers of a paid wholesale order. It
+// keeps who fetched, from which order and how many cards, never the numbers themselves; the
+// owner's wholesale page lists these rows on its card fetch tab.
 type CardFetchRecord struct {
 	FetchID   string    `gorm:"primaryKey;size:36;column:fetch_id" json:"id"`
 	CreatedAt time.Time `gorm:"not null;index:idx_card_fetch_records_user_created,priority:2;column:created_at" json:"created_at"`

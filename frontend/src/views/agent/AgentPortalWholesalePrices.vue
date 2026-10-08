@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // AgentPortalWholesalePrices: a wholesaler's terms and what he can buy on the selected line, at his
-// price (FD 32.7). It only reads: orders are opened by the owner.
+// price. It only reads: orders are opened by the owner.
 import { onMounted, ref, watch } from 'vue';
 import { Package, RefreshCw } from 'lucide-vue-next';
 import CompactDesktopRefreshButton from '@/components/CompactDesktopRefreshButton.vue';

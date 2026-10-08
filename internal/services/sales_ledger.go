@@ -125,7 +125,7 @@ type LedgerMerchant struct {
 	Wallet           string `json:"wallet"`
 }
 
-// SalesLedgerService reads the sales ledger (FD 三十): one row for each sum of money, a receipt
+// SalesLedgerService reads the sales ledger: one row for each sum of money, a receipt
 // on the day the money arrived and a refund on the day it went back.
 type SalesLedgerService struct {
 	db *gorm.DB

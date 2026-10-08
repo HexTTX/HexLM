@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// GradeRow: where one agent stands this month (FD 34.2): his grade and rate, his team's net so far
+// GradeRow: where one agent stands this month: his grade and rate, his team's net so far
 // and how far it is from the next threshold and the keep line, with the streaks that move grades
 // and stop links. The row opens his periods.
 import { computed } from 'vue';

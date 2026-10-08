@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// StoreNoticeCard: the seller's notice under the line name on a store page (FD 26.8), also the
+// StoreNoticeCard: the seller's notice under the line name on a store page, also the
 // preview in the notice editor. Past six lines the text folds behind "展开全部". The contact sits
 // at the top right on wide screens and at the bottom on phones.
 import { computed, nextTick, onMounted, ref, watch } from 'vue';

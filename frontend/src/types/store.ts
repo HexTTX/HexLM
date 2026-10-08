@@ -111,7 +111,7 @@ export const STORE_CARD_STATE_LABELS: Record<StoreCardState, string> = {
     expired: '已过期',
 };
 
-// The groups a store page shows, in order (FD 26.2).
+// The groups a store page shows, in order.
 const STORE_ITEM_GROUPS: ReadonlyArray<{ type: string; label: string }> = [
     { type: 'TIME', label: '时长' },
     { type: 'COIN', label: '点数' },

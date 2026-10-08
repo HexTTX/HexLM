@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// GradePeriodsDialog: one agent's periods for the owner (FD 34.3), read when it opens.
+// GradePeriodsDialog: one agent's periods for the owner, read when it opens.
 import { ref, watch } from 'vue';
 import { History, Loader2, RefreshCw } from 'lucide-vue-next';
 import { Button } from '@/components/ui/button';

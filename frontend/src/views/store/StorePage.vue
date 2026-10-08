@@ -1,10 +1,10 @@
 <script setup lang="ts">
-// StorePage: a line's public store (FD 26.2). The buyer picks one item and a wallet, may leave an
+// StorePage: a line's public store. The buyer picks one item and a wallet, may leave an
 // email, and pays: the order is placed first and paid second, so a wallet that cannot be used
 // right now leaves the order on its page to try the other wallet. The seller's notice sits under
-// the line name (FD 26.8); a busy network answers a picture check before it may order again. Items
+// the line name; a busy network answers a picture check before it may order again. Items
 // on a running sale sell at their sale price; while the line runs a coupon, the buyer may type its
-// code, see what it takes off and order with it (FD 26.2, 三十六).
+// code, see what it takes off and order with it.
 import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { AlertTriangle, Loader2, Smartphone, Store, QrCode } from 'lucide-vue-next';

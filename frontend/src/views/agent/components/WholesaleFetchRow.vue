@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// WholesaleFetchRow: one time a wholesaler fetched the numbers of an order (FD 32.5). It never
+// WholesaleFetchRow: one time a wholesaler fetched the numbers of an order. It never
 // shows a number; the row opens the order's batch on the card page.
 import { Button } from '@/components/ui/button';
 import type { WholesaleFetch } from '@/types/wholesale';

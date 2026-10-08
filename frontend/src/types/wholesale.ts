@@ -1,4 +1,4 @@
-// Wholesale (FD 三十二): orders the owner opens for his wholesalers, paid offline and minted on
+// Wholesale: orders the owner opens for his wholesalers, paid offline and minted on
 // booking, the fetches of their card numbers, and what a wholesaler can buy.
 import type { CardBatchCounts } from './cardBatch';
 import type { Order } from './order';

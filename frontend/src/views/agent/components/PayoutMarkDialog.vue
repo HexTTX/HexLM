@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // PayoutMarkDialog: marks one agent's payout of this month paid with the reference of the offline
-// transfer (FD 33.3). A mark is never undone, so the dialog says so up front.
+// transfer. A mark is never undone, so the dialog says so up front.
 import { computed, ref, watch } from 'vue';
 import { Banknote } from 'lucide-vue-next';
 import DialogHeaderRow from '@/components/DialogHeaderRow.vue';

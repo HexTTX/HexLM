@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // StoreItemCard: one item a store sells, picked by clicking it; one order takes one item. An item
-// on a running sale shows its sale price over the price it came down from (FD 26.2).
+// on a running sale shows its sale price over the price it came down from.
 import { computed } from 'vue';
 import HoverTooltip from '@/components/HoverTooltip.vue';
 import { cn } from '@/lib/utils';

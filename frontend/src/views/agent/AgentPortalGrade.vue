@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// AgentPortalGrade: an agent's own grade (FD 34.4): where he stands this month, his ladder with his
+// AgentPortalGrade: an agent's own grade: where he stands this month, his ladder with his
 // grade marked, and his periods. Of his downlines he sees only their total. It ignores the line
 // switcher.
 import { computed, onMounted, ref } from 'vue';

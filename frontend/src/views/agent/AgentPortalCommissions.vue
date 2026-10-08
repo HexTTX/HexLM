@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// AgentPortalCommissions: an agent's own commissions (FD 33.7): his totals, every commission read by
+// AgentPortalCommissions: an agent's own commissions: his totals, every commission read by
 // the clock and every payout he received with its transfer reference. Payouts span lines, so the
 // page ignores the line switcher and each row names its line. Of a downline's sale he sees only his
 // share and the line.

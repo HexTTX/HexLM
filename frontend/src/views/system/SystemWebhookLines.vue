@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // SystemWebhookLines: the 网络钩子 tab: every line of the owner, one row each, with the endpoint
-// that receives its outbound events (FD 37.2). A line without one offers 配置; a configured one is
+// that receives its outbound events. A line without one offers 配置; a configured one is
 // edited in place, switched off and on, or removed. The delivered events are a second view.
 import { computed, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';

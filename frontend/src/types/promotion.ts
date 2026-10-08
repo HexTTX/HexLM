@@ -1,4 +1,4 @@
-// Coupons and limited-time sales of a line (FD 三十六): a coupon is one code many buyers use, a sale
+// Coupons and limited-time sales of a line: a coupon is one code many buyers use, a sale
 // sells chosen price rows at a rate between two moments. Both take effect on store and in-app orders.
 import { parsePercentToBps, wholesaleDiscountWords } from './agent';
 import { formatFen } from './pricing';

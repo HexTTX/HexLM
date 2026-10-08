@@ -108,12 +108,11 @@ func couponDiscount(coupon *models.Coupon, amountMinor int64) int64 {
 	return max(min(off, amountMinor-1), 0)
 }
 
-// priceOffer prices one order of a row through the store or the app (decisions CouponShape,
-// SaleWindow, LevelPerksNow): an in-app buyer's level perk takes the row down first; a running sale
-// takes it down instead when that is cheaper, and the row then takes no coupon; otherwise a code
-// given is tried on what the perk left. A line with promotions off takes no code. endUserID is
-// empty for an anonymous store buyer, whom only the coupon's total limits,
-// and who never has a perk.
+// priceOffer prices one order of a row through the store or the app: an in-app buyer's level perk
+// takes the row down first; a running sale takes it down instead when that is cheaper, and the row
+// then takes no coupon; otherwise a code given is tried on what the perk left. A line with
+// promotions off takes no code. endUserID is empty for an anonymous store buyer, whom only the
+// coupon's total limits, and who never has a perk.
 func priceOffer(db *gorm.DB, app *models.App, row *models.Pricing, couponCode, endUserID string, perk levelPerk, now time.Time) (Offer, error) {
 	offer := Offer{ListMinor: row.AmountMinor, AmountMinor: row.AmountMinor}
 	if perk.kind != "" {
@@ -214,9 +213,9 @@ func placeWithOffer(db *gorm.DB, purchase *models.Purchase) error {
 }
 
 // withOffers prices the items of a store or in-app listing the way an order of each would be priced
-// now (decisions SaleWindow, LevelPerksNow): an in-app buyer's level perk first, the sale running on
-// the row instead when that is cheaper. An item keeps the price it came down from; only a sale says
-// its rate and when it ends. perks is nil for a store listing.
+// now: an in-app buyer's level perk first, the sale running on the row instead when that is
+// cheaper. An item keeps the price it came down from; only a sale says its rate and when it ends.
+// perks is nil for a store listing.
 func withOffers(db *gorm.DB, app *models.App, items []StoreItem, perks *levelPerks, now time.Time) ([]StoreItem, error) {
 	if len(items) == 0 {
 		return items, nil

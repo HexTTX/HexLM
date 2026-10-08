@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// SaleFormDialog: creates a limited-time sale or changes one not begun (FD 36.3): its name, the
+// SaleFormDialog: creates a limited-time sale or changes one not begun: its name, the
 // part of the price buyers pay, its term and the rows it takes.
 import { computed, reactive, watch } from 'vue';
 import { Loader2, Pencil, Timer } from 'lucide-vue-next';

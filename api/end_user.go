@@ -321,7 +321,7 @@ func GetEndUserEnforcements(c *gin.Context) {
 }
 
 // GetEndUserLevel reads the identity's user level: level, points, the gap to the next level, the
-// hold, its level trials and its latest ledger rows (FD 11.3).
+// hold, its level trials and its latest ledger rows.
 func GetEndUserLevel(c *gin.Context) {
 	appID, endUserID, ok := ownedEndUser(c)
 	if !ok {

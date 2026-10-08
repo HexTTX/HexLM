@@ -68,7 +68,7 @@ export const DEFAULT_PRICE_ITEM_TYPES: Record<'time' | 'points', PriceItemType[]
     points: ['COIN', 'ReBind', 'FeatCode', 'BizAd'],
 };
 
-// Ads and seat packs are booked on console orders only (decisions AdItemCode, SeatPeriodRows).
+// Ads and seat packs are booked on console orders only.
 export const AD_PRICE_CHANNELS: PriceChannel[] = ['Direct'];
 
 // Whether rows of this type sell on console orders only.

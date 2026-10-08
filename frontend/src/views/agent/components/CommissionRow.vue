@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// CommissionRow: one commission (FD 33.4, 33.7). The owner's row names the agent and opens the
+// CommissionRow: one commission. The owner's row names the agent and opens the
 // order; an agent's row shows his share, and of a downline's sale only the line.
 import { computed } from 'vue';
 import { Badge } from '@/components/ui/badge';

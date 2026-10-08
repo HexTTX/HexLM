@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // SystemWebhookDeliveries: the events of the owner's lines on their way to, or delivered to, their
-// endpoints (FD 37.4), newest first, a page at a time. A row opens its payload; a dead one can be
+// endpoints, newest first, a page at a time. A row opens its payload; a dead one can be
 // put back to go again.
 import { computed, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';

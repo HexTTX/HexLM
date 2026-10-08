@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// CouponFormDialog: creates a coupon or changes its terms (FD 36.2). The code is set once; what it
+// CouponFormDialog: creates a coupon or changes its terms. The code is set once; what it
 // takes off, what it needs, how often it can be used, its term and the rows it takes can change and
 // apply to later orders only.
 import { computed, reactive, watch } from 'vue';

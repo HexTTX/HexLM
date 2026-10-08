@@ -48,7 +48,7 @@ export interface AppealListResponse {
 
 export const APPEAL_PAGE_SIZE = 20;
 
-/** The list's stage tabs; every label is four characters (FD 11.10). */
+/** The list's stage tabs; every label is four characters. */
 export const APPEAL_STAGES: ReadonlyArray<{ value: AppealStage; label: string }> = [
     { value: 'accept', label: '等待受理' },
     { value: 'resolve', label: '等待裁决' },

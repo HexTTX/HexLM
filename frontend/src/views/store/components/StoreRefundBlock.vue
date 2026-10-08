@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// StoreRefundBlock: the refund part of an order page (FD 26.3). It shows the latest ask with the
+// StoreRefundBlock: the refund part of an order page. It shows the latest ask with the
 // seller's answer as written, and while the line allows it, offers to ask within the window after
 // payment. Asking refunds nothing on the spot; the seller decides.
 import { computed, ref, watch } from 'vue';

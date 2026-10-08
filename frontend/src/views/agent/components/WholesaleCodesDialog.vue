@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // WholesaleCodesDialog: the numbers of the cards of a paid wholesale order that can still be
-// redeemed (FD 32.6). They are worked out when asked for, so the agent may come back for them until
+// redeemed. They are worked out when asked for, so the agent may come back for them until
 // the cards are gone; each fetch that gives numbers is recorded for the owner.
 import { ref, watch } from 'vue';
 import { useClipboard } from '@vueuse/core';

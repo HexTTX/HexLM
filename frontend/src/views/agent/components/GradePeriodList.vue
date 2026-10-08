@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// GradePeriodList: an agent's periods, the newest month first (FD 34.3): the month's net, the grade
+// GradePeriodList: an agent's periods, the newest month first: the month's net, the grade
 // it left him in with that moment's rate, the streaks, and whether it moved the grade.
 import { Badge } from '@/components/ui/badge';
 import { netFen, periodMonth, periodMove, ratePercent, type AgentPeriod } from '@/types/grade';
