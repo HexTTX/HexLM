@@ -9,6 +9,7 @@
 /// The rules are the Go SDK's (sdk/go/hexlm), rule for rule.
 
 #include <atomic>
+#include <condition_variable>
 #include <cstdint>
 #include <deque>
 #include <filesystem>
@@ -20,9 +21,11 @@
 #include <set>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include "pb/term_pb.h"
 #include "session/cancel.h"
+#include "session/certpin.h"
 #include "session/codesign.h"
 #include "session/error.h"
 #include "session/frames.h"
@@ -91,6 +94,14 @@ struct Config {
   /// The ProviderID of each enterprise single sign-on the line offers, mapped to the
   /// authorization endpoint of its identity provider as the organization configured it.
   std::map<std::string, std::string> sso;
+  /// The expected server certificates, each the SHA-256 hash of a certificate's
+  /// SubjectPublicKeyInfo in standard base64, with or without "sha256/". A connection passes
+  /// when any certificate of the server's chain matches any pin, so pin the key of the edge
+  /// certificate or of an intermediate CA rather than an often renewed leaf. A mismatch does
+  /// not stop the client: the next sign-in reports the leaf's pin and the line's pin policy on
+  /// the server decides. Ordinary certificate validation applies either way. Empty checks
+  /// nothing; only https is checked, and a host transport must fill HttpResponse::cert_chain.
+  std::vector<std::string> cert_pins;
 
   std::string device_id;         ///< Overrides the identifier derived from the machine.
   std::shared_ptr<Store> store;  ///< Null keeps the chain in a DPAPI-sealed file.
@@ -252,12 +263,15 @@ class Client {
             int64_t timeout_ms);
   /// Takes the messages the server holds now, handing each to on_message.
   void CheckMessages(int64_t timeout_ms);
-  /// Queues an event; the queue goes out in batches of 100 on each heartbeat and at Close, and
-  /// keeps the 1000 newest in memory. kEventInvalid for an event the server would refuse: an
-  /// empty type, a type or feature code over 64 characters, more than 20 extra fields, or an
-  /// extra field over 256.
+  /// Queues an event and returns without waiting on the network. Once 100 events are queued and
+  /// a session is up, a batch of 100 goes out in the background, one send at a time; a failed
+  /// send keeps its events and further batches wait for the next heartbeat. Whatever is left
+  /// goes out on each heartbeat and at Close. The queue keeps the 1000 newest events in memory.
+  /// kEventInvalid for an event the server would refuse: an empty type, a type or feature code
+  /// over 64 characters, more than 20 extra fields, or an extra field over 256.
   Error Track(Event event);
-  /// Sends every queued event now; a batch that fails goes back to the front of the queue.
+  /// Sends every queued event now; a batch that fails goes back to the front of the queue. A
+  /// batch the background send already took is not waited for.
   Error Flush(int64_t timeout_ms);
   /// Hosts data under key, replacing what the key held.
   Error Upload(const std::string& key, std::string_view data, int64_t timeout_ms);
@@ -280,6 +294,7 @@ class Client {
   bool IsClosed() const;
   int64_t Now() const;  // Local clock moved by the server offset, Unix ms.
   Error Post(const Ctx& ctx, const std::string& frame, std::string& body);
+  void ProbePins(const Ctx& ctx);
   Error DoCtx(const Ctx& ctx, pb::DailyPlain plain, pb::DailyResult& out);
   Error Next(const Ctx& ctx, std::shared_ptr<const frames::Session>& session, uint64_t& gen,
              uint64_t& seq);
@@ -309,6 +324,7 @@ class Client {
   void FetchMessages(const Ctx& ctx);
   Error StartJitter(const Ctx& ctx);
   void StartBeating();
+  void StopBeating();
   void BeatLoop();
   void Beat(const Ctx& parent);
   Error RequestCode(pb::AcctIntent intent, const std::string& user_name,
@@ -319,7 +335,9 @@ class Client {
                   const std::function<bool()>& rebind);
   Error OAuthPromptFor(const std::string& provider_id, const pb::RejectPayload& reject,
                        OAuthPrompt& out) const;
-  Error FlushCtx(const Ctx& ctx);
+  /// Sends the queue in batches of 100; full_only leaves a last batch shorter than that queued.
+  Error FlushCtx(const Ctx& ctx, bool full_only);
+  Error SendFullBatches();
   Error Presign(const Ctx& ctx, const std::string& key, bool upload, uint64_t size,
                 std::string& url);
   Error Transfer(const Ctx& ctx, std::string_view method, const std::string& url,
@@ -328,6 +346,7 @@ class Client {
   Config cfg_;
   frames::Version version_;
   std::shared_ptr<Transport> transport_;
+  std::shared_ptr<PinnedTransport> pins_;  // transport_ itself with cert_pins; else null.
   std::shared_ptr<Store> store_;
   SharedArea area_;
   std::string device_id_;
@@ -339,6 +358,7 @@ class Client {
   mutable std::mutex mu_;
   // Everything below is this process's view, guarded by mu_.
   bool closed_ = false;
+  bool closing_ = false;  // Close has begun; no heartbeat loop starts any more.
   uint64_t gen_ = 0;  // Generation of the shared session the view was built from.
   std::shared_ptr<const frames::Session> session_;
   uint64_t heartbeat_ms_ = 0;
@@ -350,6 +370,8 @@ class Client {
   std::optional<SessionEnd> ending_;
   bool jittered_ = false;
   bool beating_ = false;
+  bool tele_due_ = false;          // A full telemetry batch is queued; wakes the heartbeat loop.
+  std::condition_variable wake_;  // Signals tele_due_ and the stop of the heartbeat loop.
   bool anchor_due_ = false;  // A verified server time awaits being written to the chain.
   std::chrono::steady_clock::time_point saved_at_{};
   std::deque<pb::TelemetryEvent> events_;  // Telemetry waiting for the next batch.

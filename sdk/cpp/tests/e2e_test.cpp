@@ -37,6 +37,26 @@ hexlm::Error Fetch(hexlm::Client& client) {
   return client.Do(std::move(plain), out, kCallMs);
 }
 
+// Polls path until its count reaches at least want or within passes; returns the last count.
+uint64_t WaitCount(TestServer& server, const std::string& path, uint64_t want,
+                   std::chrono::milliseconds within) {
+  const auto deadline = std::chrono::steady_clock::now() + within;
+  for (;;) {
+    const uint64_t n = server.Count(path);
+    if (n >= want || std::chrono::steady_clock::now() >= deadline) return n;
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+}
+
+hexlm::Error TrackExports(hexlm::Client& client, int n) {
+  for (int i = 0; i < n; i++) {
+    hexlm::Event e;
+    e.type = "export";
+    if (hexlm::Error err = client.Track(std::move(e)); !err.ok()) return err;
+  }
+  return hexlm::Error{};
+}
+
 }
 
 HEXLM_TEST(RuntimeKeepsASessionWithTheRealServer) {
@@ -149,4 +169,25 @@ HEXLM_TEST(SignOutForgetsTheChainAndRefusalsCarryTheirStatus) {
   HEXLM_CHECK(client->Resume(kCallMs).code == hexlm::ErrorCode::kSignInRequired);
   HEXLM_CHECK(client->Close().ok());
   HEXLM_CHECK(client->Resume(kCallMs).code == hexlm::ErrorCode::kClosed);
+}
+
+HEXLM_TEST(TelemetrySendsOnceABatchIsQueued) {
+  TestServer server;
+  HEXLM_REQUIRE(server.Start());
+  server.CreateUser("dan@example.com");
+  DirGuard dir;
+  std::unique_ptr<hexlm::Client> client;
+  HEXLM_REQUIRE(hexlm::Client::Create(server.ConfigFor(dir.path), client).ok());
+  HEXLM_REQUIRE(client->SignIn(Account("dan@example.com", kPassword), kCallMs).ok());
+
+  // One event goes out with a heartbeat, which marks when the one-second beat starts over.
+  HEXLM_REQUIRE(TrackExports(*client, 1).ok());
+  HEXLM_REQUIRE(WaitCount(server, "/_test/telemetry", 1, std::chrono::seconds(10)) == 1);
+
+  // The next heartbeat is most of a second away, so only reaching 100 events sends them now;
+  // the 50 past the batch wait for that heartbeat.
+  HEXLM_REQUIRE(TrackExports(*client, 150).ok());
+  HEXLM_CHECK(WaitCount(server, "/_test/telemetry", 101, std::chrono::milliseconds(500)) == 101);
+  HEXLM_CHECK(WaitCount(server, "/_test/telemetry", 151, std::chrono::seconds(10)) == 151);
+  HEXLM_CHECK(client->Close().ok());
 }

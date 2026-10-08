@@ -222,6 +222,14 @@ Error BuildConfig(const Value& v, const hexlm_hooks& hooks, hexlm::Config& cfg) 
       if (endpoint.IsString()) cfg.sso[provider] = endpoint.AsString();
     }
   }
+  // A malformed pin list is refused rather than skipped: dropping it would turn the check off.
+  if (const Value* pins = v.Get("cert_pins"); pins && !pins->IsNull()) {
+    if (!pins->IsArray()) return Invalid("cert_pins is not an array of strings");
+    for (const Value& pin : pins->Items()) {
+      if (!pin.IsString()) return Invalid("cert_pins is not an array of strings");
+      cfg.cert_pins.push_back(pin.AsString());
+    }
+  }
   if (const Value* dog = v.Get("dog"); dog && dog->IsObject()) {
     if (!hooks.dog_sign) return Invalid("a host dog needs hooks->dog_sign");
     cfg.dog = std::make_shared<HookDog>(hooks, Str(*dog, "key_ver"), Str(*dog, "public_key"));

@@ -293,20 +293,27 @@ Error Client::Track(Event e) {
   event.feat_code = std::move(e.feat_code);
   event.occurred_at = static_cast<uint64_t>(std::max<int64_t>(e.at_ms ? e.at_ms : Now(), 0));
   event.extra = std::move(e.extra);
-  std::lock_guard<std::mutex> lock(mu_);
-  events_.push_back(std::move(event));
-  while (events_.size() > kTeleKeep) events_.pop_front();
+  bool due = false;
+  {
+    std::lock_guard<std::mutex> lock(mu_);
+    events_.push_back(std::move(event));
+    while (events_.size() > kTeleKeep) events_.pop_front();
+    // A batch already due needs no second signal.
+    if (events_.size() >= kTeleBatch && !tele_due_) tele_due_ = due = true;
+  }
+  if (due) wake_.notify_all();
   return Error{};
 }
 
-Error Client::Flush(int64_t timeout_ms) { return FlushCtx(Ctx::WithTimeout(timeout_ms)); }
+Error Client::Flush(int64_t timeout_ms) { return FlushCtx(Ctx::WithTimeout(timeout_ms), false); }
 
-Error Client::FlushCtx(const Ctx& ctx) {
+Error Client::FlushCtx(const Ctx& ctx, bool full_only) {
   for (;;) {
     std::vector<pb::TelemetryEvent> batch;
     {
       std::lock_guard<std::mutex> lock(mu_);
-      const size_t n = std::min(events_.size(), kTeleBatch);
+      size_t n = std::min(events_.size(), kTeleBatch);
+      if (full_only && n < kTeleBatch) n = 0;
       batch.assign(std::make_move_iterator(events_.begin()),
                    std::make_move_iterator(events_.begin() + static_cast<ptrdiff_t>(n)));
       events_.erase(events_.begin(), events_.begin() + static_cast<ptrdiff_t>(n));

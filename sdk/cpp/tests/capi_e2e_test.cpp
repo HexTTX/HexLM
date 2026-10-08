@@ -156,6 +156,37 @@ HEXLM_TEST(CApiExportsUndecoratedNamesAndReportsErrors) {
                            nullptr, &client, nullptr) == HEXLM_E_INVALID_ARGUMENT);
 }
 
+HEXLM_TEST(CApiTakesCertPinsAndRefusesMalformedOnes) {
+  TestServer server;
+  HEXLM_REQUIRE(server.Start());
+  DirGuard dir;
+  const std::string pin = hexlm::util::Base64Encode(std::string(32, '\x07'));
+  for (const std::string bad : {std::string(R"("cert_pins":")") + pin + "\"",
+                                std::string(R"("cert_pins":[7])"),
+                                std::string(R"("cert_pins":["nope"])"),
+                                std::string(R"("cert_pins":[")") + pin + R"(","sha1/)" + pin + "\"]"}) {
+    hexlm_client* client = nullptr;
+    char* error_json = nullptr;
+    HEXLM_CHECK(hexlm_create(server.ConfigJson(dir.path, bad).c_str(), nullptr, &client,
+                             &error_json) == HEXLM_E_INVALID_ARGUMENT);
+    HEXLM_CHECK(client == nullptr && error_json != nullptr);
+    hexlm_free(error_json);
+  }
+  Host host;
+  Api api(server.ConfigJson(dir.path, R"("cert_pins":[")" + pin + R"(","sha256/)" + pin + "\"]"),
+          host);
+  HEXLM_REQUIRE(api.ok());
+  // Plain http carries no certificate, so nothing is checked: the probe before the first
+  // authentication is harmless and the server answers the sign-in itself.
+  Value out;
+  HEXLM_CHECK(api.Call("resume", "{}", out) == HEXLM_E_SIGN_IN_REQUIRED);
+  const int refused = api.Call(
+      "sign_in_account", R"({"user_name":"nobody@example.com","password":"Wrong-Horse-1"})", out);
+  int64_t status = 0;
+  HEXLM_CHECK(refused > 0 && out.Get("status") && out.Get("status")->ToInt(status) &&
+              status == refused);
+}
+
 HEXLM_TEST(CApiSignsUpActsAndTransfersThroughAHostStore) {
   TestServer server;
   HEXLM_REQUIRE(server.Start());

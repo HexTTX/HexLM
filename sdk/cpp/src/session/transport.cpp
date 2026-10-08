@@ -1,8 +1,10 @@
 #include "session/transport.h"
 
 #include <windows.h>
+#include <wincrypt.h>
 #include <winhttp.h>
 
+#pragma comment(lib, "crypt32.lib")
 #pragma comment(lib, "winhttp.lib")
 
 #include <algorithm>
@@ -44,10 +46,43 @@ class InternetHandle {
   HINTERNET h_ = nullptr;
 };
 
+// The connection's certificates, leaf first: the leaf's store holds what the server presented,
+// and the chain WinHTTP built adds what it found locally, such as a root the server left out.
+void ReadCertChain(HINTERNET request, std::vector<std::string>& chain) {
+  auto add = [&chain](PCCERT_CONTEXT cert) {
+    std::string der(reinterpret_cast<const char*>(cert->pbCertEncoded), cert->cbCertEncoded);
+    if (std::find(chain.begin(), chain.end(), der) == chain.end()) chain.push_back(std::move(der));
+  };
+  PCCERT_CONTEXT leaf = nullptr;
+  DWORD size = sizeof leaf;
+  if (!WinHttpQueryOption(request, WINHTTP_OPTION_SERVER_CERT_CONTEXT, &leaf, &size) || !leaf) {
+    return;
+  }
+  add(leaf);
+  for (PCCERT_CONTEXT cert = nullptr;
+       (cert = CertEnumCertificatesInStore(leaf->hCertStore, cert)) != nullptr;) {
+    add(cert);
+  }
+  CertFreeCertificateContext(leaf);
+  PCCERT_CHAIN_CONTEXT built = nullptr;
+  size = sizeof built;
+  if (WinHttpQueryOption(request, WINHTTP_OPTION_SERVER_CERT_CHAIN_CONTEXT, &built, &size) &&
+      built) {
+    for (DWORD i = 0; i < built->cChain; i++) {
+      for (DWORD j = 0; j < built->rgpChain[i]->cElement; j++) {
+        add(built->rgpChain[i]->rgpElement[j]->pCertContext);
+      }
+    }
+    CertFreeCertificateChain(built);
+  }
+}
+
 class WinHttpTransport final : public Transport {
  public:
-  WinHttpTransport(HINTERNET session, int64_t connect_timeout_ms)
-      : session_(session), connect_timeout_ms_(connect_timeout_ms) {}
+  WinHttpTransport(HINTERNET session, int64_t connect_timeout_ms, bool keep_certificates)
+      : session_(session),
+        connect_timeout_ms_(connect_timeout_ms),
+        keep_certificates_(keep_certificates) {}
 
   Error Send(std::string_view method, std::string_view url, std::string_view content_type,
              std::string_view body, const Ctx& ctx, HttpResponse& out,
@@ -56,6 +91,7 @@ class WinHttpTransport final : public Transport {
  private:
   InternetHandle session_;
   const int64_t connect_timeout_ms_;
+  const bool keep_certificates_;
 };
 
 Error WinHttpTransport::Send(std::string_view method, std::string_view url,
@@ -146,6 +182,10 @@ Error WinHttpTransport::Send(std::string_view method, std::string_view url,
                            WINHTTP_NO_HEADER_INDEX)) {
     result = Error::Of(ErrorCode::kNetwork, LastErrorText("WinHttpQueryHeaders"));
   }
+  std::vector<std::string> cert_chain;
+  if (result.ok() && keep_certificates_ && parts.nScheme == INTERNET_SCHEME_HTTPS) {
+    ReadCertChain(raw, cert_chain);
+  }
   std::wstring retry_after;
   if (result.ok()) {
     DWORD bytes = 0;
@@ -203,16 +243,18 @@ Error WinHttpTransport::Send(std::string_view method, std::string_view url,
   out.status = static_cast<int>(status);
   out.body = std::move(response);
   out.retry_after = util::Narrow(retry_after);
+  out.cert_chain = std::move(cert_chain);
   return Error{};
 }
 
 }
 
-std::unique_ptr<Transport> NewWinHttpTransport(int64_t connect_timeout_ms) {
+std::unique_ptr<Transport> NewWinHttpTransport(int64_t connect_timeout_ms,
+                                               bool keep_certificates) {
   HINTERNET session = WinHttpOpen(L"HexLM-SDK", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
                                   WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
   if (!session) return nullptr;
-  return std::make_unique<WinHttpTransport>(session, connect_timeout_ms);
+  return std::make_unique<WinHttpTransport>(session, connect_timeout_ms, keep_certificates);
 }
 
 }

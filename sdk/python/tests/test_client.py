@@ -137,6 +137,20 @@ class ClientTest(ServerTestCase):
             again.sign_in_account(user, "Newer-Horse-43")
         self.assertGreaterEqual(store.saves, 2)
 
+    def test_cert_pins_reach_the_native_config(self) -> None:
+        config = self.server.config(self.dir)
+        config.cert_pins = ["not base64"]
+        with self.assertRaises(HexlmError) as caught:
+            HexlmClient(config)
+        self.assertEqual(caught.exception.code, "invalid_argument")
+        self.assertIn("cert_pins", caught.exception.detail or "")
+
+        # Plain http carries no certificate, so a configured pin checks nothing here.
+        self.server.call("POST", "/_test/users", {"user_name": "pina", "password": PASSWORD})
+        config.cert_pins = ["sha256/" + "A" * 43 + "="]
+        with HexlmClient(config) as client:
+            client.sign_in_account("pina", PASSWORD)
+
     def test_delivers_held_messages_once_even_when_the_handler_raises(self) -> None:
         self.server.call("POST", "/_test/users", {"user_name": "erin", "password": PASSWORD})
         with HexlmClient(self.server.config(self.dir)) as client:

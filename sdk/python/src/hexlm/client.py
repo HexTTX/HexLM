@@ -398,7 +398,11 @@ class HexlmClient:
     # Telemetry
 
     def track(self, event: TrackedEvent) -> None:
-        """Queues an event for the next heartbeat or close; the 1000 newest stay in memory.
+        """Queues an event without waiting on the network.
+
+        Once 100 events are queued and a session is up, a batch of 100 goes out in the
+        background; the rest go out on each heartbeat and at close. The 1000 newest stay in
+        memory.
 
         Raises:
             HexlmError: "event_invalid" for an event the server would refuse.
@@ -665,6 +669,7 @@ def _config_json(c: HexlmConfig) -> dict[str, Any]:
         "device_id": c.device_id or "",
         "store_dir": c.store_dir or "",
         "sso": dict(c.sso),
+        "cert_pins": list(c.cert_pins),
     }
     if c.start_jitter is not None:
         # The SDK reads 0 as its default of 3 s and a negative value as none.

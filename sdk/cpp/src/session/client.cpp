@@ -86,6 +86,15 @@ Error Client::Create(Config cfg, std::unique_ptr<Client>& out) {
     return Error::Of(ErrorCode::kInvalidArgument, "version_key is not a version public key string");
   }
   while (!cfg.server_url.empty() && cfg.server_url.back() == '/') cfg.server_url.pop_back();
+  std::set<std::string> pins;
+  for (const std::string& text : cfg.cert_pins) {
+    std::string hash;
+    if (!ParsePin(text, hash)) {
+      return Error::Of(ErrorCode::kInvalidArgument,
+                       "cert_pins entry \"" + text + "\" is not standard base64 of a SHA-256 hash");
+    }
+    pins.insert(std::move(hash));
+  }
 
   // The client stays closed until it has counted itself in, so a failure below never makes the
   // destructor's Close count out an instance that was never counted.
@@ -103,8 +112,12 @@ Error Client::Create(Config cfg, std::unique_ptr<Client>& out) {
   if (Error err = c->area_.Open(cfg.software_id); !err.ok()) return err;
   c->transport_ = cfg.transport;
   if (!c->transport_) {
-    c->transport_ = NewWinHttpTransport(kConnectTimeoutMs);
+    c->transport_ = NewWinHttpTransport(kConnectTimeoutMs, !pins.empty());
     if (!c->transport_) return Error::Of(ErrorCode::kSystem, "WinHTTP cannot be opened");
+  }
+  if (!pins.empty()) {
+    c->pins_ = std::make_shared<PinnedTransport>(c->transport_, cfg.server_url, std::move(pins));
+    c->transport_ = c->pins_;
   }
   c->jitter_ms_ = cfg.start_jitter_ms == 0 ? kDefaultJitterMs : std::max<int64_t>(cfg.start_jitter_ms, 0);
   c->version_ = frames::Version{frames::WireId(cfg.software_id), frames::WireId(cfg.version_id),
@@ -246,24 +259,20 @@ std::optional<pb::ReleaseOffer> Client::Release() const {
 }
 
 Error Client::Close() {
-  // The telemetry this instance still holds goes out first, while the session is up.
-  FlushCtx(Ctx::WithTimeout(kCloseTimeoutMs));
   bool beating = false;
   {
     std::lock_guard<std::mutex> lock(mu_);
-    if (closed_) return Error{};
-    closed_ = true;
+    if (closed_ || closing_) return Error{};
+    closing_ = true;
     beating = beating_;
   }
-  if (beating) {
-    stop_.Cancel();
-    // A callback on the heartbeat thread may close the client; that thread cannot wait for
-    // itself, so it is let go and finishes on its own once the stop takes effect.
-    if (beater_.get_id() == std::this_thread::get_id()) {
-      beater_.detach();
-    } else if (beater_.joinable()) {
-      beater_.join();
-    }
+  // The heartbeat loop stops first, so no background batch is in flight, or cancelled and put
+  // back, while the telemetry this instance still holds goes out with the session up.
+  if (beating) StopBeating();
+  FlushCtx(Ctx::WithTimeout(kCloseTimeoutMs), false);
+  {
+    std::lock_guard<std::mutex> lock(mu_);
+    closed_ = true;
   }
   const Ctx ctx = Ctx::WithTimeout(kCloseTimeoutMs);
   std::shared_ptr<const frames::Session> session;
@@ -454,7 +463,9 @@ Error Client::FirstAuthLocked(const Ctx& ctx, SharedState st, const pb::Identity
     };
   }
   bool skewed = false;
+  if (pins_) ProbePins(ctx);
   for (int attempt = 1;; attempt++) {
+    if (pins_) plain.observed_pin = pins_->ObservedPin();
     // Each retry is a new frame: resending the same one would be taken as a replay.
     frames::FirstAuth auth;
     if (Error err = frames::FirstAuth::Create(version_, plain, Now(), sign, auth); !err.ok()) {
@@ -735,13 +746,28 @@ Error Client::StartJitter(const Ctx& ctx) {
 
 void Client::StartBeating() {
   std::lock_guard<std::mutex> lock(mu_);
-  if (beating_ || closed_) return;
+  if (beating_ || closed_ || closing_) return;
   beating_ = true;
   beater_ = std::thread([this] { BeatLoop(); });
 }
 
+// Ends the heartbeat loop once Close has set closing_, and waits until it has returned.
+void Client::StopBeating() {
+  stop_.Cancel();
+  wake_.notify_all();
+  // A callback on the heartbeat thread may close the client; that thread cannot wait for
+  // itself, so it is let go and finishes on its own once the stop takes effect.
+  if (beater_.get_id() == std::this_thread::get_id()) {
+    beater_.detach();
+  } else if (beater_.joinable()) {
+    beater_.join();
+  }
+}
+
 // Fetches what the server held while no session was up, then keeps the session alive at the
-// server's pace, each wait spread by a tenth either way.
+// server's pace, each wait spread by a tenth either way. Between heartbeats it sends full
+// telemetry batches as Track queues them; after a failed send the rest wait for the next
+// heartbeat, so an unreachable server is not retried on every event.
 void Client::BeatLoop() {
   const Ctx ctx{SteadyClock::time_point::max(), &stop_};
   FetchMessages(ctx);
@@ -753,9 +779,30 @@ void Client::BeatLoop() {
     }
     if (interval == 0) interval = frames::kDefaultHeartbeatMs;
     const auto ms = static_cast<int64_t>(interval);
-    if (!Sleep(ctx, ms * 9 / 10 + RandomBelow(ms / 5 + 1))) return;
+    const auto beat_at =
+        SteadyClock::now() + std::chrono::milliseconds(ms * 9 / 10 + RandomBelow(ms / 5 + 1));
+    bool held = false;
+    for (;;) {
+      bool send = false;
+      {
+        std::unique_lock<std::mutex> lock(mu_);
+        wake_.wait_until(lock, beat_at, [this] { return tele_due_ || closing_; });
+        if (closing_) return;
+        if (!tele_due_) break;
+        tele_due_ = false;
+        send = !held;
+      }
+      if (send && !SendFullBatches().ok()) held = true;
+    }
     Beat(ctx);
   }
+}
+
+// Sends the full telemetry batches queued, under its own deadline rather than the loop's stop:
+// Close waits for it instead of cancelling it, so a batch the server already took is not put
+// back and counted twice.
+Error Client::SendFullBatches() {
+  return FlushCtx(Ctx::WithTimeout(kRequestTimeoutMs), true);
 }
 
 // Sends one heartbeat unless another instance sent one recently enough.
@@ -791,7 +838,7 @@ void Client::Beat(const Ctx& parent) {
   if (status == pb::Status::kSuccess) {
     Observe(result.srv_time_ms);
     if (result.hint_flag != 0) FetchMessages(ctx);
-    FlushCtx(ctx);
+    FlushCtx(ctx, false);
   } else if (status == pb::Status::kClockSkew) {
     Calibrate(result.srv_time_ms);
   } else if (status == pb::Status::kSessionExpired || UnknownAuthCode(status)) {
@@ -817,6 +864,15 @@ Error Client::Post(const Ctx& parent, const std::string& frame, std::string& bod
   }
   body = std::move(response.body);
   return Error{};
+}
+
+// The identity is sealed before its own request connects, so without a connection made first the
+// very first sign-in through an intercepting proxy would carry no report. Any answer will do and
+// the connection stays for the frame that follows; a failure is left to that request.
+void Client::ProbePins(const Ctx& parent) {
+  const Ctx ctx = parent.Shorter(kConnectTimeoutMs);
+  HttpResponse response;
+  transport_->Send("HEAD", cfg_.server_url + "/term", "", "", ctx, response);
 }
 
 }

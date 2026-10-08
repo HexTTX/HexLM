@@ -35,6 +35,20 @@ internal static class ClientTests
     }
 
     [Test]
+    public static void CertPinsReachTheNativeConfig()
+    {
+        using var server = new TestServer();
+        using var dir = new TempDir();
+        var config = server.Config(dir.Path);
+        config.CertPins.Add("not base64");
+        var bad = HexlmClient.Create(config);
+        Check.That(!bad.Ok && bad.Error!.Code == "invalid_argument" && (bad.Error.Detail ?? string.Empty).Contains("cert_pins"), "malformed pin: " + bad);
+        config.CertPins.Clear();
+        config.CertPins.Add("sha256/" + Convert.ToBase64String(new byte[32]));
+        using var client = Check.Ok(HexlmClient.Create(config), "create with a pin");
+    }
+
+    [Test]
     public static async Task SignsUpActsAndTransfersThroughAHostStore()
     {
         using var server = new TestServer();

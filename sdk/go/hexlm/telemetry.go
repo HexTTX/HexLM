@@ -30,8 +30,11 @@ type Event struct {
 	Extra    map[string]string
 }
 
-// Track queues an event; the SDK sends the queue in batches of 100 on each heartbeat and when it
-// closes. The queue keeps the 1000 newest events and lives only in memory.
+// Track queues an event and returns without waiting on the network. Once 100 events are queued
+// and a session is up, a batch of 100 goes out in the background, one send at a time; a failed
+// send keeps its events and further batches wait for the next heartbeat. Whatever is left goes
+// out on each heartbeat and when the client closes. The queue keeps the 1000 newest events and
+// lives only in memory.
 func (c *Client) Track(e Event) error {
 	if e.Type == "" || utf8.RuneCountInString(e.Type) > teleNameChars || utf8.RuneCountInString(e.FeatCode) > teleNameChars || len(e.Extra) > teleExtra {
 		return ErrEventInvalid
@@ -51,14 +54,39 @@ func (c *Client) Track(e Event) error {
 	if over := len(c.events) - teleKeep; over > 0 {
 		c.events = append(c.events[:0:0], c.events[over:]...)
 	}
+	if len(c.events) >= teleBatch {
+		// A batch already due needs no second signal.
+		select {
+		case c.teleDue <- struct{}{}:
+		default:
+		}
+	}
 	return nil
 }
 
 // Flush sends every queued event now. Events a send fails on go back to the front of the queue.
+// A batch the background send already took is not waited for.
 func (c *Client) Flush(ctx context.Context) error {
+	return c.flush(ctx, false)
+}
+
+// sendFullBatches sends the full batches queued, under its own deadline: stopping the heartbeat
+// loop waits for it instead of cancelling it, so a batch the server already took is not put back
+// and counted twice.
+func (c *Client) sendFullBatches() error {
+	ctx, cancel := context.WithTimeout(context.Background(), requestTimeout)
+	defer cancel()
+	return c.flush(ctx, true)
+}
+
+// flush sends the queue in batches of 100; fullOnly leaves a last batch shorter than that queued.
+func (c *Client) flush(ctx context.Context, fullOnly bool) error {
 	for {
 		c.mu.Lock()
 		n := min(len(c.events), teleBatch)
+		if fullOnly && n < teleBatch {
+			n = 0
+		}
 		batch := append([]*termv1.TelemetryEvent(nil), c.events[:n]...)
 		c.events = c.events[n:]
 		c.mu.Unlock()

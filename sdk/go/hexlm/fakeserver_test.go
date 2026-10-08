@@ -80,6 +80,17 @@ type refusal struct {
 
 func newFakeServer(t *testing.T) *fakeServer {
 	t.Helper()
+	return startFakeServer(t, httptest.NewServer)
+}
+
+// newFakeTLSServer is the fake server behind TLS, with the test certificate httptest makes.
+func newFakeTLSServer(t *testing.T) *fakeServer {
+	t.Helper()
+	return startFakeServer(t, httptest.NewTLSServer)
+}
+
+func startFakeServer(t *testing.T, start func(http.Handler) *httptest.Server) *fakeServer {
+	t.Helper()
 	seed := make([]byte, termcrypto.SecretSize)
 	_, _ = rand.Read(seed)
 	exchange, err := ecdh.X25519().NewPrivateKey(termcrypto.Derive(seed, termcrypto.LabelX25519Seed, termcrypto.SecretSize))
@@ -94,7 +105,7 @@ func newFakeServer(t *testing.T) *fakeServer {
 		sessions:  map[string]*fakeSession{}, chains: map[string][]byte{}, refusals: map[termwire.Kind][]refusal{},
 		blobs: map[string][]byte{},
 	}
-	s.http = httptest.NewServer(http.HandlerFunc(s.serve))
+	s.http = start(http.HandlerFunc(s.serve))
 	t.Cleanup(s.http.Close)
 	return s
 }

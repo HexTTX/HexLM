@@ -36,6 +36,7 @@ type Client struct {
 	cfg      Config
 	version  termclient.Version
 	http     *http.Client
+	pins     *pinGuard // nil without Config.CertPins
 	store    Store
 	area     sharedArea
 	deviceID string
@@ -58,7 +59,9 @@ type Client struct {
 	anchorDue bool // a verified server time awaits being written to the chain
 	savedAt   time.Time
 	events    []*termv1.TelemetryEvent // telemetry waiting for the next batch
+	teleDue   chan struct{}            // a full telemetry batch is queued; buffered by one
 	stop      chan struct{}
+	stopOnce  sync.Once
 	done      chan struct{}
 }
 
@@ -66,6 +69,10 @@ type Client struct {
 // cannot share a session and another one holds the device chain.
 func New(cfg Config) (*Client, error) {
 	if err := cfg.check(); err != nil {
+		return nil, err
+	}
+	pins, err := parsePins(cfg.CertPins)
+	if err != nil {
 		return nil, err
 	}
 	dir := cfg.StoreDir
@@ -101,6 +108,17 @@ func New(cfg Config) (*Client, error) {
 			IdleConnTimeout:     90 * time.Second,
 		}}
 	}
+	var guard *pinGuard
+	if len(pins) > 0 {
+		guard, err = newPinGuard(httpClient.Transport, cfg.ServerURL, pins)
+		if err != nil {
+			_ = area.close()
+			return nil, err
+		}
+		wrapped := *httpClient
+		wrapped.Transport = guard
+		httpClient = &wrapped
+	}
 	jitter := cfg.StartJitter
 	if jitter == 0 {
 		jitter = defaultJitter
@@ -109,11 +127,13 @@ func New(cfg Config) (*Client, error) {
 		cfg:      cfg,
 		version:  termclient.Version{SoftwareID: termclient.WireID(cfg.SoftwareID), VersionID: termclient.WireID(cfg.VersionID), PublicKey: cfg.VersionKey},
 		http:     httpClient,
+		pins:     guard,
 		store:    store,
 		area:     area,
 		deviceID: device,
 		jitter:   max(jitter, 0),
 		shown:    map[string]struct{}{},
+		teleDue:  make(chan struct{}, 1),
 		stop:     make(chan struct{}),
 		done:     make(chan struct{}),
 	}
@@ -280,6 +300,18 @@ func (c *Client) Release() *termv1.ReleaseOffer {
 // close ends the session on the server, which frees an organization seat at once; the device
 // chain stays for the next Resume.
 func (c *Client) Close() error {
+	c.mu.Lock()
+	if c.closed {
+		c.mu.Unlock()
+		return nil
+	}
+	beating := c.beating
+	c.mu.Unlock()
+	// The heartbeat goroutine stops first, so no background batch is in flight, or cancelled
+	// and put back, while the rest of the queue goes out.
+	if beating {
+		c.stopBeating()
+	}
 	flushCtx, cancelFlush := context.WithTimeout(context.Background(), 5*time.Second)
 	_ = c.Flush(flushCtx)
 	cancelFlush()
@@ -289,11 +321,10 @@ func (c *Client) Close() error {
 		return nil
 	}
 	c.closed = true
-	beating := c.beating
+	beating = c.beating
 	c.mu.Unlock()
 	if beating {
-		close(c.stop)
-		<-c.done
+		c.stopBeating()
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -521,7 +552,13 @@ func (c *Client) firstAuthLocked(ctx context.Context, st sharedState, identity *
 		sign = c.cfg.Dog.Sign
 	}
 	skewed := false
+	if c.pins != nil {
+		c.probePins(ctx)
+	}
 	for try := 1; ; try++ {
+		if c.pins != nil {
+			plain.ObservedPin = c.pins.observedPin()
+		}
 		auth, err := termclient.NewHardKeyAuth(c.version, plain, c.now(), sign)
 		if err != nil {
 			return err
@@ -861,8 +898,16 @@ func (c *Client) startBeating() {
 	go c.beatLoop()
 }
 
+// stopBeating ends the heartbeat loop and waits until it has returned; it may be called twice.
+func (c *Client) stopBeating() {
+	c.stopOnce.Do(func() { close(c.stop) })
+	<-c.done
+}
+
 // beatLoop fetches what the server held while no session was up, then keeps the session alive at
-// the pace the server set, each wait spread by a tenth either way.
+// the pace the server set, each wait spread by a tenth either way. Between heartbeats it sends
+// full telemetry batches as Track queues them; after a failed send the rest wait for the next
+// heartbeat, so an unreachable server is not retried on every event.
 func (c *Client) beatLoop() {
 	defer close(c.done)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -880,10 +925,21 @@ func (c *Client) beatLoop() {
 			interval = termclient.DefaultHeartbeatInterval
 		}
 		wait := interval*9/10 + rand.N(interval/5+1) // #nosec G404 -- pacing, not secrecy
-		select {
-		case <-c.stop:
-			return
-		case <-time.After(wait):
+		timer := time.NewTimer(wait)
+		held := false
+	waiting:
+		for {
+			select {
+			case <-c.stop:
+				timer.Stop()
+				return
+			case <-c.teleDue:
+				if !held && c.sendFullBatches() != nil {
+					held = true
+				}
+			case <-timer.C:
+				break waiting
+			}
 		}
 		c.beat(ctx)
 	}

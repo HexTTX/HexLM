@@ -100,9 +100,19 @@ HEXLM_API const char* HEXLM_CALL hexlm_version(void);
 ///   {"server_url","software_id","version_id","version_key",          required
 ///    "app_version","platform","version_code","code_sign_key",        optional
 ///    "sso":{"<provider_id>":"<authorization endpoint>"},
+///    "cert_pins":["<base64 SHA-256 of a SubjectPublicKeyInfo>"],
 ///    "device_id","store_dir","start_jitter_ms",
 ///    "dog":{"key_ver","public_key"}              a hardware key signing through hooks->dog_sign
 ///    "soft_dog":{"key_ver","seed"}}              or a key in software, for development
+/// cert_pins are the expected server certificates, each standard base64 of the SHA-256 hash
+/// of a certificate's SubjectPublicKeyInfo, with or without "sha256/":
+///   openssl x509 -in cert.pem -pubkey -noout | openssl pkey -pubin -outform der |
+///     openssl dgst -sha256 -binary | base64
+/// An https connection passes when any certificate of the server's chain matches any pin; pin
+/// the edge certificate's key or an intermediate CA rather than an often renewed leaf. A
+/// mismatch does not stop the client: the next sign-in reports the leaf's pin and the line's
+/// pin policy on the server decides (status 35 when it refuses). Ordinary certificate
+/// validation applies either way; an empty list checks nothing.
 /// On error *error_json holds the error object and *out is NULL.
 HEXLM_API int HEXLM_CALL hexlm_create(const char* config_json, const hexlm_hooks* hooks,
                                       hexlm_client** out, char** error_json);

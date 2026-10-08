@@ -184,17 +184,56 @@ func TestTelemetryGoesOutInBatches(t *testing.T) {
 	if err := c.Flush(ctx); err != nil {
 		t.Fatal(err)
 	}
+	// The background send may hold a batch Flush did not wait for; Close waits for it.
+	if err := c.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if events, batches := telemetrySeen(s); events != 1000 || batches != 10 {
+		t.Fatalf("sent %d events in %d batches", events, batches)
+	}
+}
+
+func TestTelemetrySendsOnceABatchIsQueued(t *testing.T) {
+	s := newFakeServer(t)
+	c := mustClient(t, newTestConfig(t, s))
+	if err := c.SignInAccount(ctxFor(t), "dan", "pass", SignInOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	// The heartbeat is a minute away, so only reaching 100 events can send them.
+	for range 150 {
+		if err := c.Track(Event{Type: "export"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		events, batches := telemetrySeen(s)
+		if events == 100 && batches == 1 {
+			break
+		}
+		if events > 100 || batches > 1 || time.Now().After(deadline) {
+			t.Fatalf("sent %d events in %d batches, want one batch of 100", events, batches)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	c.mu.Lock()
+	left := len(c.events)
+	c.mu.Unlock()
+	if left != 50 {
+		t.Fatalf("%d events left queued, want 50", left)
+	}
+}
+
+// telemetrySeen counts the telemetry events and batches the server took.
+func telemetrySeen(s *fakeServer) (events, batches int) {
 	s.mu.Lock()
-	events, batches := s.events, 0
+	defer s.mu.Unlock()
 	for _, op := range s.ops {
 		if op.action == termv1.Action_ACTION_TELEMETRY_BATCH {
 			batches++
 		}
 	}
-	s.mu.Unlock()
-	if events != 1000 || batches != 10 {
-		t.Fatalf("sent %d events in %d batches", events, batches)
-	}
+	return s.events, batches
 }
 
 func TestFilesTravelThroughTheTransferEndpoint(t *testing.T) {

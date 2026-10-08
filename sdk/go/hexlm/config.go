@@ -43,6 +43,18 @@ type Config struct {
 	// SSO maps the ProviderID of each enterprise single sign-on the line offers to the
 	// authorization endpoint of its identity provider, as the organization configured it.
 	SSO map[string]string
+	// CertPins are the expected server certificates, each the SHA-256 hash of a certificate's
+	// SubjectPublicKeyInfo in standard base64, with or without a sha256/ prefix, as
+	//
+	//	openssl x509 -in cert.pem -pubkey -noout | openssl pkey -pubin -outform der |
+	//	    openssl dgst -sha256 -binary | base64
+	//
+	// prints it. A connection passes when any certificate of the server's chain matches any pin,
+	// so pin the key of the edge certificate or of an intermediate CA rather than a leaf that is
+	// renewed often. A mismatch does not stop the client: the next sign-in reports the leaf's pin
+	// to the server, whose pin policy for the line decides. Ordinary certificate validation applies
+	// either way. Empty checks nothing; only https connections are checked.
+	CertPins []string
 
 	// DeviceID overrides the device identifier the SDK derives from the machine.
 	DeviceID string

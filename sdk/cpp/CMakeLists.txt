@@ -51,6 +51,7 @@ add_library(hexlm_core OBJECT
   src/pb/term_pb.cpp
   src/pb/wire.cpp
   src/session/cancel.cpp
+  src/session/certpin.cpp
   src/session/client.cpp
   src/session/codesign.cpp
   src/session/device.cpp
@@ -87,6 +88,7 @@ target_compile_options(hexlm_static PRIVATE /W4 /WX)
 
 enable_testing()
 add_executable(hexlm_tests
+  tests/certpin_test.cpp
   tests/codesign_test.cpp
   tests/crypto_test.cpp
   tests/json_test.cpp

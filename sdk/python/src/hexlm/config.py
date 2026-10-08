@@ -71,6 +71,13 @@ class HexlmConfig:
             every upgrade manifest must be signed with. None turns upgrade checks off.
         sso: The ProviderID of each enterprise single sign-on mapped to its authorization
             endpoint.
+        cert_pins: The expected server certificates, each the SHA-256 hash of a certificate's
+            SubjectPublicKeyInfo in standard base64, with or without "sha256/". An https
+            connection passes when any certificate of the server's chain matches any pin, so pin
+            the edge certificate's key or an intermediate CA rather than an often renewed leaf.
+            A mismatch does not stop the client: the next sign-in reports the leaf's pin and the
+            line's pin policy on the server decides. Ordinary certificate validation applies
+            either way; empty checks nothing. A malformed entry fails client creation.
         device_id: Overrides the device identifier the SDK derives from the machine.
         store_dir: Where the default chain store lives; None uses %LOCALAPPDATA%\\HexLM\\<line>.
         store: Keeps the device chain instead of the SDK's DPAPI-sealed file.
@@ -93,6 +100,7 @@ class HexlmConfig:
     version_code: int = 0
     code_sign_key: str | None = None
     sso: dict[str, str] = field(default_factory=dict)
+    cert_pins: list[str] = field(default_factory=list)
     device_id: str | None = None
     store_dir: str | None = None
     store: ChainStore | None = None

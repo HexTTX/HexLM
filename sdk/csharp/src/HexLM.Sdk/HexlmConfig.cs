@@ -40,6 +40,17 @@ public sealed class HexlmConfig
     /// <summary>The ProviderID of each enterprise single sign-on mapped to its authorization endpoint.</summary>
     public IDictionary<string, string> Sso { get; } = new Dictionary<string, string>();
 
+    /// <summary>
+    /// The expected server certificates, each the SHA-256 hash of a certificate's
+    /// SubjectPublicKeyInfo in standard base64, with or without "sha256/". An https connection
+    /// passes when any certificate of the server's chain matches any pin, so pin the edge
+    /// certificate's key or an intermediate CA rather than an often renewed leaf. A mismatch does
+    /// not stop the client: the next sign-in reports the leaf's pin and the line's pin policy on
+    /// the server decides. Ordinary certificate validation applies either way; empty checks
+    /// nothing. A malformed entry fails <see cref="HexlmClient.Create"/>.
+    /// </summary>
+    public IList<string> CertPins { get; } = new List<string>();
+
     /// <summary>Overrides the device identifier the SDK derives from the machine.</summary>
     public string? DeviceId { get; set; }
 

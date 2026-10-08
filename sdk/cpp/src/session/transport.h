@@ -8,6 +8,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "session/cancel.h"
 #include "session/error.h"
@@ -18,6 +19,9 @@ struct HttpResponse {
   int status = 0;
   std::string body;         ///< Empty when a sink took a 200 body.
   std::string retry_after;  ///< The Retry-After header, as sent.
+  /// The DER certificates of an https connection, leaf first: those the server presented, then
+  /// any the client added building the chain. Empty unless the transport was asked to keep them.
+  std::vector<std::string> cert_chain;
 };
 
 /// Takes a response body piece by piece; returning false stops the transfer.
@@ -37,7 +41,9 @@ class Transport {
 };
 
 /// Builds the WinHTTP transport: connect timeout connect_timeout_ms, and each request bounded
-/// by its context. Returns nullptr when WinHTTP cannot be opened.
-std::unique_ptr<Transport> NewWinHttpTransport(int64_t connect_timeout_ms);
+/// by its context. With keep_certificates, https responses carry cert_chain. Returns nullptr
+/// when WinHTTP cannot be opened.
+std::unique_ptr<Transport> NewWinHttpTransport(int64_t connect_timeout_ms,
+                                               bool keep_certificates = false);
 
 }

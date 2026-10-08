@@ -367,8 +367,9 @@ public sealed class HexlmClient : IDisposable
     // ---- Telemetry --------------------------------------------------------------------------
 
     /// <summary>
-    /// Queues an event; the queue goes out in batches of 100 on each heartbeat and at close, and
-    /// keeps the 1000 newest in memory. Fails with "event_invalid" for an event the server would refuse.
+    /// Queues an event without waiting on the network. Once 100 events are queued and a session is
+    /// up, a batch of 100 goes out in the background; the rest go out on each heartbeat and at close.
+    /// Keeps the 1000 newest in memory. Fails with "event_invalid" for an event the server would refuse.
     /// </summary>
     public HexlmResult Track(TrackedEvent e)
     {
@@ -538,6 +539,13 @@ public sealed class HexlmClient : IDisposable
         }
 
         v.Set("sso", sso);
+        var pins = JsonValue.Array();
+        foreach (var pin in c.CertPins)
+        {
+            pins.Add(JsonValue.From(pin));
+        }
+
+        v.Set("cert_pins", pins);
         if (c.Dog != null)
         {
             var dog = JsonValue.Object();
