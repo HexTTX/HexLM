@@ -334,6 +334,55 @@ func TestEraseDeletesTheIdentityAndUnlinksSharedFacts(t *testing.T) {
 	require.ErrorIs(t, service.Erase("line-1", id, identityTestNow), ErrEndUserNotFound)
 }
 
+func TestEraseDeletesLevelRowsAndUnlinksPurchasesAppealsAndInvites(t *testing.T) {
+	db := setupEndUserAdminTestDB(t)
+	service := NewIdentityService(db)
+	id := endUserFixture(t, db, CreateEndUserInput{Mode: models.EndUserModeAccount, UserName: "ivan", Password: "Correct-Horse-9"}, nil)
+	other := endUserFixture(t, db, CreateEndUserInput{Mode: models.EndUserModeAccount, UserName: "olga", Password: "Correct-Horse-9"}, nil)
+	inviter := endUserFixture(t, db, CreateEndUserInput{Mode: models.EndUserModeAccount, UserName: "inez", Password: "Correct-Horse-9"}, nil)
+	require.NoError(t, db.Model(&models.EndUser{}).Where("end_user_id = ?", other).Update("invited_by", id).Error)
+	day := identityTestNow.Truncate(24 * time.Hour)
+	for _, owner := range []string{id, other} {
+		require.NoError(t, db.Create(&models.LevelLedger{LedgerID: "ledger-" + owner, AppID: "line-1", EndUserID: owner, SettleDay: day}).Error)
+		require.NoError(t, db.Create(&models.ActiveDay{EndUserID: owner, Day: day, AppID: "line-1"}).Error)
+		require.NoError(t, db.Create(&models.LevelCredit{CreditID: "credit-" + owner, AppID: "line-1", EndUserID: owner, PurchaseID: "p", CreatedAt: identityTestNow}).Error)
+		require.NoError(t, db.Create(&models.LevelTrial{TrialID: "trial-" + owner, AppID: "line-1", EndUserID: owner, EditionID: "e", StartedAt: identityTestNow, EndsAt: identityTestNow}).Error)
+	}
+	owners := map[string]string{"erased": id, "other": other}
+	for key, owner := range owners {
+		require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&models.Purchase{PurchaseID: "purchase-" + key, AppID: "line-1", EndUserID: &owner}).Error)
+		require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&models.Appeal{AppealID: "appeal-" + key, RecordID: "record-" + key, AppID: "line-1", EndUserID: &owner}).Error)
+	}
+	require.NoError(t, db.Create(&models.InviteReward{RewardID: "reward-as-inviter", AppID: "line-1", InviterID: id, InviteeID: other, Status: models.InviteRewardIssued, CreatedAt: identityTestNow}).Error)
+	require.NoError(t, db.Create(&models.InviteReward{RewardID: "reward-as-invitee", AppID: "line-1", InviterID: inviter, InviteeID: id, Status: models.InviteRewardIssued, CreatedAt: identityTestNow}).Error)
+
+	require.NoError(t, service.Erase("line-1", id, identityTestNow))
+
+	for name, model := range map[string]any{
+		"level_ledgers": &models.LevelLedger{}, "active_days": &models.ActiveDay{}, "level_credits": &models.LevelCredit{}, "level_trials": &models.LevelTrial{},
+		"purchases": &models.Purchase{}, "appeals": &models.Appeal{},
+	} {
+		var count int64
+		require.NoError(t, db.Model(model).Where("end_user_id = ?", id).Count(&count).Error, name)
+		require.Zero(t, count, name)
+		require.NoError(t, db.Model(model).Where("end_user_id = ?", other).Count(&count).Error, name)
+		require.EqualValues(t, 1, count, "another identity's %s stay", name)
+	}
+	var purchase models.Purchase
+	require.NoError(t, db.Where("purchase_id = ?", "purchase-erased").Take(&purchase).Error)
+	require.Nil(t, purchase.EndUserID, "the purchase stays without its buyer")
+	var appeal models.Appeal
+	require.NoError(t, db.Where("appeal_id = ?", "appeal-erased").Take(&appeal).Error)
+	require.Nil(t, appeal.EndUserID, "the appeal stays without its author")
+	var invited models.EndUser
+	require.NoError(t, db.Where("end_user_id = ?", other).Take(&invited).Error)
+	require.Nil(t, invited.InvitedBy)
+	var rewards []models.InviteReward
+	require.NoError(t, db.Order("reward_id").Find(&rewards).Error)
+	require.Len(t, rewards, 1, "only the inviter-side rewards go")
+	require.Equal(t, "reward-as-invitee", rewards[0].RewardID)
+}
+
 func TestEndUserProfileNamesTheActiveEdition(t *testing.T) {
 	db := setupEndUserAdminTestDB(t)
 	require.NoError(t, db.AutoMigrate(&models.Edition{}))

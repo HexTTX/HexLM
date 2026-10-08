@@ -549,9 +549,11 @@ func (s *IdentityService) SwapDog(appID, endUserID string, dog DogInput, now tim
 }
 
 // Erase deletes an identity with its credential, third-party keys, entitlement, device chains,
-// terminal sessions, login logs and hosted files; the files leave the disk once the rows are gone.
-// Facts other people rely on stay and only lose the link: redemptions, coin spends, ended
-// enforcement, risk signals and an organization's seat trail.
+// terminal sessions, login logs, hosted files, level points, online days, level credits and
+// trials, and the invite rewards it earned as inviter; the files leave the disk once the rows are
+// gone. Facts other people rely on stay and only lose the link: redemptions, coin spends,
+// purchases, appeals, ended enforcement, risk signals, an organization's seat trail, the
+// identities it invited and the reward its own sign-up earned its inviter.
 func (s *IdentityService) Erase(appID, endUserID string, now time.Time) error {
 	cleanup := NewAppFileCleanupService(s.db)
 	var filesTask string
@@ -586,11 +588,14 @@ func (s *IdentityService) Erase(appID, endUserID string, now time.Time) error {
 		for _, model := range []any{
 			&models.ReissueCredential{}, &models.PushMessage{}, &models.OAuthBinding{}, &models.CloudVarEntry{},
 			&models.CredHostEntry{}, &models.DataHostObject{}, &models.TelemetryEvent{}, &models.Credential{}, &models.Entitlement{},
-			&models.EndUser{},
+			&models.LevelLedger{}, &models.ActiveDay{}, &models.LevelCredit{}, &models.LevelTrial{}, &models.EndUser{},
 		} {
 			if err := tx.Where("app_id = ? AND end_user_id = ?", appID, endUserID).Delete(model).Error; err != nil {
 				return err
 			}
+		}
+		if err := tx.Where("app_id = ? AND inviter_id = ?", appID, endUserID).Delete(&models.InviteReward{}).Error; err != nil {
+			return err
 		}
 		unlinks := []struct {
 			model  any
@@ -600,6 +605,9 @@ func (s *IdentityService) Erase(appID, endUserID string, now time.Time) error {
 			{&models.CoinSpend{}, "end_user_id"},
 			{&models.TimeSpend{}, "end_user_id"},
 			{&models.EnforcementRecord{}, "end_user_id"},
+			{&models.Purchase{}, "end_user_id"},
+			{&models.Appeal{}, "end_user_id"},
+			{&models.EndUser{}, "invited_by"},
 			{&models.RiskSignal{}, "end_user_id"},
 			{&models.SeatGrant{}, "end_user_id"},
 			{&models.SeatLog{}, "end_user_id"},
