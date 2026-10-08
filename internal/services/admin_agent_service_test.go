@@ -171,9 +171,10 @@ func TestAdminAgentServiceDeleteCascadeAndStatus(t *testing.T) {
 	_, err = service.GetAgentForUser("agent-delete", "admin-agent")
 	require.Error(t, err)
 
+	// The audit trail of the agent outlives him.
 	var logCount int64
 	require.NoError(t, db.Model(&models.OperationLog{}).Where("target_id = ?", "agent-delete").Count(&logCount).Error)
-	require.Equal(t, int64(0), logCount)
+	require.Equal(t, int64(1), logCount)
 
 	// Purchases credited to the agent outlive the account: their cards are still out there.
 	var purchaseIDs []string

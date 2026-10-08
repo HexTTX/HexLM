@@ -424,7 +424,6 @@ func DeleteAgent(c *gin.Context) {
 	if !respondAgentError(c, userID, "删除游商", agentService.DeleteAgentCascade(agent)) {
 		return
 	}
-	// His own logs went with him; this one stays.
 	if err := agentService.CreateOperationLog(&models.OperationLog{
 		LogID: uuid.New().String(), UserID: userID, Module: agentAuditModule, Action: "delete", TargetID: agent.AgentID,
 		Detail: "删除游商: " + agent.Name + "（" + agent.Username + "）", IP: c.ClientIP(), UserAgent: c.GetHeader("User-Agent"), Success: true,

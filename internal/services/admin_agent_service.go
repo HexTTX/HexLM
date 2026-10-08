@@ -313,8 +313,9 @@ func (s *AdminAgentService) updateTermsInTx(tx *gorm.DB, agent *models.Agent, ki
 	return saveAgentTermsInTx(tx, agent.AgentID, normalized, agent.UserID, now)
 }
 
-// DeleteAgentCascade deletes the agent, his terms and his operation logs. Purchases credited to
-// him stay: their cards and the customers they brought outlive the account. An agent with agents
+// DeleteAgentCascade deletes the agent and his terms and retires his store links. His operation
+// logs stay, since an audit trail must outlive what it records, and so do purchases credited to
+// him: their cards and the customers they brought outlive the account. An agent with agents
 // under him cannot go until they hang elsewhere.
 func (s *AdminAgentService) DeleteAgentCascade(agent *models.Agent) error {
 	if err := s.db.Transaction(func(tx *gorm.DB) error {
@@ -324,9 +325,6 @@ func (s *AdminAgentService) DeleteAgentCascade(agent *models.Agent) error {
 		}
 		if downline > 0 {
 			return ErrAgentHasDownline
-		}
-		if err := tx.Where("module = ? AND target_id = ?", "agent", agent.AgentID).Delete(&models.OperationLog{}).Error; err != nil {
-			return err
 		}
 		if err := tx.Where("agent_id = ?", agent.AgentID).Delete(&models.AgentTerms{}).Error; err != nil {
 			return err
