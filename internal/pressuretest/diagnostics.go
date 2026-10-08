@@ -37,6 +37,7 @@ const (
 	diagnosticsReadTimeout       = 30 * time.Second
 	diagnosticsWriteTimeout      = 30 * time.Second
 	diagnosticsIdleTimeout       = 60 * time.Second
+	diagnosticsShutdownGrace     = 5 * time.Second
 )
 
 // RuntimeDiagnosticsSnapshot contains only bounded in-process counters.
@@ -46,8 +47,9 @@ type RuntimeDiagnosticsSnapshot struct {
 }
 
 type diagnosticsServerDependencies struct {
-	listen   func(network, address string) (net.Listener, error)
-	snapshot func() (RuntimeDiagnosticsSnapshot, error)
+	listen        func(network, address string) (net.Listener, error)
+	snapshot      func() (RuntimeDiagnosticsSnapshot, error)
+	shutdownGrace time.Duration
 }
 
 type diagnosticsServer struct {
@@ -109,6 +111,9 @@ func normalizeDiagnosticsServerDependencies(dependencies diagnosticsServerDepend
 	if dependencies.snapshot == nil {
 		dependencies.snapshot = runtimeDiagnosticsSnapshot
 	}
+	if dependencies.shutdownGrace <= 0 {
+		dependencies.shutdownGrace = diagnosticsShutdownGrace
+	}
 	return dependencies
 }
 
@@ -148,8 +153,17 @@ func matchesDiagnosticsToken(expected, actual string) bool {
 	return subtle.ConstantTimeCompare([]byte(expected), []byte(actual)) == 1
 }
 
+// Close lets requests in flight finish for the shutdown grace period, then drops the connections
+// still open.
 func (server *diagnosticsServer) Close() error {
-	shutdownContext, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	shutdownContext, cancel := context.WithTimeout(context.Background(), server.dependencies.shutdownGrace)
 	defer cancel()
-	return server.server.Shutdown(shutdownContext)
+	err := server.server.Shutdown(shutdownContext)
+	if errors.Is(err, context.DeadlineExceeded) {
+		// Shutdown counts a connection that has not sent its first request as active for up to
+		// five seconds, so one silent client outlasts the grace period; the snapshot holds nothing
+		// that needs draining.
+		return server.server.Close()
+	}
+	return err
 }

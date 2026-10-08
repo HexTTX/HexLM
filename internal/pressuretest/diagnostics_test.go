@@ -96,6 +96,29 @@ func TestDiagnosticsServerUsesLoopbackAndRequiresItsDedicatedToken(t *testing.T)
 	require.Equal(t, 1, snapshotCalls)
 }
 
+func TestDiagnosticsServerClosesDespiteAClientThatNeverSendsARequest(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	server, err := startDiagnosticsServer("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", diagnosticsServerDependencies{
+		listen:        func(string, string) (net.Listener, error) { return listener, nil },
+		shutdownGrace: 100 * time.Millisecond,
+	})
+	require.NoError(t, err)
+
+	silent, err := net.Dial("tcp", listener.Addr().String())
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = silent.Close() })
+	// Let the server accept it, so Shutdown tracks it as a new connection.
+	time.Sleep(50 * time.Millisecond)
+
+	started := time.Now()
+	require.NoError(t, server.Close())
+	require.Less(t, time.Since(started), 2*time.Second)
+	require.NoError(t, silent.SetReadDeadline(time.Now().Add(2*time.Second)))
+	_, err = silent.Read(make([]byte, 1))
+	require.ErrorIs(t, err, io.EOF, "the server dropped the connection")
+}
+
 func TestDiagnosticsServerFailsClosedForInvalidTokenAndListenerFailure(t *testing.T) {
 	_, err := startDiagnosticsServer("not-a-256-bit-token", diagnosticsServerDependencies{})
 	require.Error(t, err)
