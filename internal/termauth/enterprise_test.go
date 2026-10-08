@@ -135,19 +135,71 @@ func TestTheChainCapTurnsNewMachinesAway(t *testing.T) {
 func TestADisabledOrganizationAdmitsNobody(t *testing.T) {
 	h, org, orgs := enterpriseHarness(t, 2, nil)
 	h.register(orgs, org, "pc-1")
+	// The grant must come after the refusal that registered the machine, or the trail could not
+	// tell which of the two was the latest.
+	h.now = h.now.Add(time.Millisecond)
 	boot := h.mustSignIn(accountIdentity("lab", password, "pc-1"))
+	chain := h.latestChain()
 
 	_, _, err := orgs.SetStatus(lineID, org.OrganizationID, models.OrgStatusDisabled, h.now)
 	require.NoError(t, err)
 	require.Equal(t, termv1.Status_STATUS_SESSION_EXPIRED, h.heartbeat(boot.Session))
+	before := len(h.seatLog())
+	h.now = h.now.Add(time.Millisecond)
 	result, _ := h.rebuild(boot)
 	require.Equal(t, termv1.Status_STATUS_SEAT_UNASSIGNED, result.Status)
-	require.Equal(t, termv1.Status_STATUS_SEAT_UNASSIGNED, h.status(accountIdentity("lab", password, "pc-1")))
+	trail := h.seatLog()
+	require.Len(t, trail, before+1, "the refused rebuild is on the trail")
+	require.Equal(t, models.SeatUnassigned, trail[len(trail)-1].Outcome)
+	require.Equal(t, chain, *trail[len(trail)-1].ChainID)
 
 	_, _, err = orgs.SetStatus(lineID, org.OrganizationID, models.OrgStatusActive, h.now)
 	require.NoError(t, err)
 	rebuilt, _ := h.rebuild(boot)
 	require.Equal(t, termv1.Status_STATUS_SUCCESS, rebuilt.Status, "enabled again, the list is as it was")
+}
+
+func TestADisabledOrganizationStillRegistersTheMachinesItTurnsAway(t *testing.T) {
+	h, org, orgs := enterpriseHarness(t, 2, nil)
+	h.register(orgs, org, "pc-1")
+	listed := h.latestChain()
+	_, _, err := orgs.SetStatus(lineID, org.OrganizationID, models.OrgStatusDisabled, h.now)
+	require.NoError(t, err)
+
+	before := len(h.seatLog())
+	h.now = h.now.Add(time.Millisecond)
+	require.Equal(t, termv1.Status_STATUS_SEAT_UNASSIGNED, h.status(accountIdentity("lab", password, "pc-2")))
+	chain := h.latestChain()
+	require.NotEqual(t, listed, chain, "the new machine got a chain of its own")
+	trail := h.seatLog()
+	require.Len(t, trail, before+1)
+	require.Equal(t, models.SeatUnassigned, trail[len(trail)-1].Outcome)
+	require.Equal(t, chain, *trail[len(trail)-1].ChainID)
+	logs := h.loginLogs()
+	require.Equal(t, "org_disabled", logs[len(logs)-1].ErrorMsg)
+
+	// A listed machine is turned away too, and its place on the list follows its new chain.
+	h.now = h.now.Add(time.Millisecond)
+	require.Equal(t, termv1.Status_STATUS_SEAT_UNASSIGNED, h.status(accountIdentity("lab", password, "pc-1")))
+	_, _, err = orgs.SetStatus(lineID, org.OrganizationID, models.OrgStatusActive, h.now)
+	require.NoError(t, err)
+	h.mustSignIn(accountIdentity("lab", password, "pc-1"))
+}
+
+func TestTheChainCapComesBeforeADisabledOrganization(t *testing.T) {
+	h, org, orgs := enterpriseHarness(t, 1, nil)
+	for _, device := range []string{"pc-1", "pc-2", "pc-3", "pc-4", "pc-5"} {
+		require.Equal(t, termv1.Status_STATUS_SEAT_UNASSIGNED, h.status(accountIdentity("lab", password, device)))
+		h.now = h.now.Add(time.Millisecond)
+	}
+	_, _, err := orgs.SetStatus(lineID, org.OrganizationID, models.OrgStatusDisabled, h.now)
+	require.NoError(t, err)
+
+	before := len(h.seatLog())
+	require.Equal(t, termv1.Status_STATUS_CHAIN_CAP_REACHED, h.status(accountIdentity("lab", password, "pc-6")))
+	require.Len(t, h.seatLog(), before, "a machine that never registered is not on the trail")
+	logs := h.loginLogs()
+	require.Equal(t, "chain_cap_reached", logs[len(logs)-1].ErrorMsg)
 }
 
 func TestARebuildWaitsForASeatWithoutTurningItsKey(t *testing.T) {

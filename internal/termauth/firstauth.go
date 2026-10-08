@@ -448,8 +448,8 @@ func (a *attempt) issue(identity *services.Identity, deviceID string) termserver
 	if err != nil && !errors.Is(err, services.ErrOrganizationNotFound) {
 		return internalError("first authentication could not read the organization", err)
 	}
-	// A disabled organization admits nobody, as if no machine of it were on the list.
-	if identity.Credential.OrganizationID != nil && (org == nil || !org.Active()) {
+	// An organization that is gone has no chains to count and no trail to write to.
+	if identity.Credential.OrganizationID != nil && org == nil {
 		return a.fail(reject(termv1.Status_STATUS_SEAT_UNASSIGNED), "org_disabled")
 	}
 	rights, err := services.NewLinePolicyService(a.f.opts.DB).TerminalRightsFor(a.app, identity, a.now)
@@ -500,12 +500,17 @@ func (a *attempt) issue(identity *services.Identity, deviceID string) termserver
 		return internalError(message, err)
 	}
 	// An enterprise machine stays registered when the gate turns it away: the list names its chain,
-	// or in a per-user organization its person.
+	// or in a per-user organization its person. A disabled organization admits nobody, as if no
+	// machine of it were on the list.
 	if org != nil {
 		// A machine signing in again pushes out its own earlier session, so it never competes with
 		// itself for a seat.
 		for _, replaced := range issued.ReplacedChainIDs {
 			a.f.store().End(termsession.Match{ChainID: replaced}, termsession.EndKicked, a.now)
+		}
+		if !org.Active() {
+			a.recordGate(orgs, org, issued.Chain.ChainID, models.SeatUnassigned)
+			return a.fail(reject(termv1.Status_STATUS_SEAT_UNASSIGNED), "org_disabled")
 		}
 		listed, err := orgs.Admits(org, endUserID, issued.Chain.ChainID)
 		if err != nil {

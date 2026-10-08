@@ -192,20 +192,25 @@ func (r reissue) seated(rb *rebuild) termserver.Outcome {
 	now := rb.req.Now
 	orgs := services.NewOrganizationService(r.opts.DB).WithContext(rb.ctx)
 	org, err := orgs.ForCredential(rb.app.AppID, &rb.identity.Credential)
-	if errors.Is(err, services.ErrOrganizationNotFound) || (err == nil && !org.Active()) {
+	// An organization that is gone has no trail to write to.
+	if errors.Is(err, services.ErrOrganizationNotFound) {
 		return reject(termv1.Status_STATUS_SEAT_UNASSIGNED)
 	}
 	if err != nil {
 		return internalError("session rebuild could not read the organization", err)
 	}
-	listed, err := orgs.Admits(org, rb.chain.EndUserID, rb.chain.ChainID)
-	if err != nil {
-		return internalError("session rebuild could not read the seat list", err)
-	}
 	record := func(outcome string) {
 		if err := orgs.RecordGate(org, rb.chain.ChainID, outcome, now); err != nil && kit.Logger != nil {
 			kit.Logger.Warn("session rebuild could not record the seat gate", zap.String("organization_id", org.OrganizationID), zap.Error(err))
 		}
+	}
+	if !org.Active() {
+		record(models.SeatUnassigned)
+		return reject(termv1.Status_STATUS_SEAT_UNASSIGNED)
+	}
+	listed, err := orgs.Admits(org, rb.chain.EndUserID, rb.chain.ChainID)
+	if err != nil {
+		return internalError("session rebuild could not read the seat list", err)
 	}
 	if !listed {
 		record(models.SeatUnassigned)
