@@ -20,6 +20,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"math/rand/v2"
 	"testing"
 	"time"
 
@@ -489,7 +491,8 @@ func TestAgentWritesShareTheRESTRateLimitBucket(t *testing.T) {
 	require.True(t, ok)
 	require.Equal(t, "agent.card.issue_trial", definition.RateLimitKey)
 
-	clientIP := "198.51.100.241"
+	// Custom limiter buckets live for the whole process, so each run drains a bucket of its own.
+	clientIP := fmt.Sprintf("2001:db8::%x:%x", rand.Uint32()>>16, rand.Uint32()>>16)
 	for range restLimit.Burst - 1 {
 		allowed, err := kit.CurrentRateLimiter().AllowWithLimit(context.Background(), clientIP, restLimit.Interval, restLimit.Burst)
 		require.NoError(t, err)

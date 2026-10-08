@@ -18,6 +18,8 @@ package middleware
 
 import (
 	"encoding/json"
+	"fmt"
+	"math/rand/v2"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -159,16 +161,15 @@ func TestGlobalRateLimitMiddlewareWithKeyResolverScopesBucketsByResolvedKey(t *t
 	t.Cleanup(func() { kit.SetGlobalRateLimiter(oldLimiter) })
 	kit.InitRateLimiter(true, "token_bucket", 100, 100, time.Minute)
 
-	// kit 的自定义限流器桶按 (interval_ms, burst) 进程级共享且 refill 极慢（1/3600 per s），
-	// 跨 -count/跨测试复用会让"满桶首请求"假设失效（首请求被拒返 200）。
-	// 用每进程唯一的间隔构造新桶，保证首请求确为满桶。
-	interval := time.Hour + time.Duration(time.Now().UnixNano()%int64(time.Hour))
+	// Custom limiter buckets live for the whole process and refill once an hour here, so each run
+	// resolves to keys of its own.
+	run := fmt.Sprintf("%x", rand.Uint64())
 
 	router := gin.New()
 	router.Use(GlobalRateLimitMiddlewareWithKeyResolver(func(*gin.Context) (time.Duration, int) {
-		return interval, 1
+		return time.Hour, 1
 	}, func(c *gin.Context) string {
-		return "agent:" + c.GetHeader("X-Agent-ID")
+		return "agent:" + c.GetHeader("X-Agent-ID") + ":" + run
 	}))
 	router.GET("/limited", func(c *gin.Context) { c.Status(http.StatusNoContent) })
 
