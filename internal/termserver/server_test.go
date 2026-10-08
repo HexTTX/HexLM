@@ -80,6 +80,8 @@ func (echo) Dispatch(_ context.Context, req *termserver.DailyRequest) termserver
 		return termserver.Outcome{Status: termv1.Status_STATUS_COIN_NOT_ENOUGH}
 	case "garbage":
 		return termserver.Outcome{Status: termv1.Status_STATUS_FRAME_MALFORMED}
+	case "rights":
+		return termserver.Outcome{Result: []byte("rights"), RightsDigest: "digest-2"}
 	}
 	return termserver.Outcome{Result: append([]byte("echo:"), req.Plaintext...)}
 }
@@ -343,6 +345,37 @@ func TestSessionPathsTellWhyASessionIsGone(t *testing.T) {
 	req, err := stranger.Heartbeat(h.now)
 	require.NoError(t, err)
 	requireReject(t, h, req, termv1.Status_STATUS_SESSION_EXPIRED)
+}
+
+func TestADroppedSessionIsToldWhenTheDropRunsOut(t *testing.T) {
+	h := newHarness(t, nil)
+	client := h.open("s1", nil)
+	expires := h.now.Add(2 * time.Hour)
+	require.Equal(t, 1, h.store.EndWithRetry(termsession.Match{EndUserID: "user-s1"}, termsession.EndDropped, expires, h.now))
+
+	heartbeat, err := client.Heartbeat(h.now)
+	require.NoError(t, err)
+	result := requireReject(t, h, heartbeat, termv1.Status_STATUS_RISK_DROPPED)
+	require.Equal(t, termserver.UnixMilli(expires), result.Reject.GetRetryAfter())
+	daily, err := client.Daily(h.now, []byte("x"), false)
+	require.NoError(t, err)
+	result = requireReject(t, h, daily, termv1.Status_STATUS_RISK_DROPPED)
+	require.Equal(t, termserver.UnixMilli(expires), result.Reject.GetRetryAfter())
+}
+
+func TestTheSessionRemembersTheRightsSnapshotItWasSent(t *testing.T) {
+	h := newHarness(t, nil)
+	client := h.open("s1", func(s *termsession.Session) { s.RightsDigest = "digest-1" })
+
+	require.Equal(t, termv1.Status_STATUS_SUCCESS, h.daily(client, "x", false).Status)
+	session, err := h.store.Get("s1", h.now)
+	require.NoError(t, err)
+	require.Equal(t, "digest-1", session.RightsDigest, "a result without a snapshot leaves the digest alone")
+
+	require.Equal(t, termv1.Status_STATUS_SUCCESS, h.daily(client, "rights", false).Status)
+	session, err = h.store.Get("s1", h.now)
+	require.NoError(t, err)
+	require.Equal(t, "digest-2", session.RightsDigest)
 }
 
 func TestDailyRequestsRoundTripSealedResults(t *testing.T) {

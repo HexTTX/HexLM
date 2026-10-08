@@ -1,14 +1,20 @@
 package termauth_test
 
 import (
+	"bytes"
+	"context"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/HexTTX/HexLM/sdk/go/termclient"
 	"github.com/HexTTX/HexLM/sdk/go/termv1"
 	"hexlm/config"
 	"hexlm/database/models"
 	"hexlm/internal/services"
+	"hexlm/internal/termops"
+	"hexlm/internal/termserver"
 
 	"github.com/stretchr/testify/require"
 )
@@ -87,4 +93,45 @@ func TestSnapshotsTellFrozenTimeApart(t *testing.T) {
 	boot = h.mustSignIn(accountIdentity("alice", password, "pc-1"))
 	require.False(t, boot.Rights.GetTimeValid(), "frozen time counts as expired")
 	require.EqualValues(t, frozen.FreezeUntil.UnixMilli(), boot.Rights.GetFreezeUntil())
+}
+
+// dailyServer serves daily requests on the sessions the harness's bootstraps create.
+func (h *harness) dailyServer() *termserver.Server {
+	return termserver.New(termserver.Options{
+		Store: h.store, Cache: h.cache, Limiter: allowAll{}, Now: func() time.Time { return h.now },
+		Daily: termops.New(termops.Options{DB: h.db, Cache: h.cache}),
+	})
+}
+
+// fetch sends a message fetch, which changes nothing, and returns the result it got.
+func (h *harness) fetch(server *termserver.Server, session *termclient.Session) *termv1.DailyResult {
+	h.t.Helper()
+	req, err := session.Act(h.now, &termv1.DailyPlain{Action: termv1.Action_ACTION_MSG_FETCH, Body: &termv1.DailyPlain_MsgFetch{MsgFetch: &termv1.MsgFetchReq{}}})
+	require.NoError(h.t, err)
+	status, frame := server.Serve(context.Background(), source, bytes.NewReader(req.Frame))
+	require.Equal(h.t, http.StatusOK, status)
+	result, body, err := session.ReadAct(req, frame)
+	require.NoError(h.t, err)
+	require.Equal(h.t, termv1.Status_STATUS_SUCCESS, result.Status, "reject %v", result.Reject)
+	return body
+}
+
+func TestDailyResponsesCarryTheSnapshotOnlyWhenItChanged(t *testing.T) {
+	h := newHarness(t, nil)
+	alice := h.createAccount("alice")
+	boot := h.mustSignIn(accountIdentity("alice", password, "pc-1"))
+	daily := h.dailyServer()
+	require.Nil(t, h.fetch(daily, boot.Session).GetRightsSnapshot(), "the session was built with the snapshot it still holds")
+
+	_, err := services.NewEntitlementService(h.db).ApplyGrant(lineID, alice.EndUser.EndUserID, services.Grant{Kind: services.GrantTime, Tier: models.TimeTierMonth, Seconds: 30 * 86400}, h.now)
+	require.NoError(t, err)
+	changed := h.fetch(daily, boot.Session).GetRightsSnapshot()
+	require.NotNil(t, changed, "time granted outside the session reaches it on its next response")
+	require.True(t, changed.GetTimeValid())
+	require.Nil(t, h.fetch(daily, boot.Session).GetRightsSnapshot(), "and only once")
+
+	result, rebuilt := h.rebuild(boot)
+	require.Equal(t, termv1.Status_STATUS_SUCCESS, result.Status)
+	require.True(t, rebuilt.Rights.GetTimeValid())
+	require.Nil(t, h.fetch(daily, rebuilt.Session).GetRightsSnapshot(), "a rebuilt session starts from the snapshot it was given")
 }

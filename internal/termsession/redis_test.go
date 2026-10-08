@@ -184,6 +184,11 @@ func TestRedisEndListFlagsAndSequence(t *testing.T) {
 	}
 }
 
+func TestRedisEndsKeepTheirRetryTimeAndSessionsTheirRightsDigest(t *testing.T) {
+	_, a, b := redisPair(t)
+	requireRetryAndRights(t, a, b)
+}
+
 func TestRedisSweepClearsTheIndexesOfExpiredSessions(t *testing.T) {
 	server, a, _ := redisPair(t)
 	now := time.Now()

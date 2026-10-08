@@ -62,6 +62,7 @@ type redisSession struct {
 	RateLimit  int    `json:"rate_limit"`
 	Hint       bool   `json:"hint"`
 	Throttled  bool   `json:"throttled"`
+	Rights     string `json:"rights"`
 	Created    int64  `json:"created"`
 	LastSeen   int64  `json:"last_seen"`
 	Exp        int64  `json:"exp"`
@@ -72,6 +73,7 @@ type redisEnd struct {
 	Reason  string `json:"reason"`
 	App     string `json:"app"`
 	Version string `json:"ver"`
+	Retry   int64  `json:"retry,omitempty"`
 }
 
 func ms(t time.Time) int64 {
@@ -104,7 +106,7 @@ func encodeSession(s Session) (string, error) {
 	raw, err := json.Marshal(redisSession{
 		ID: s.SessionID, App: s.AppID, User: s.EndUserID, Version: s.VersionID, Chain: s.ChainID, Device: s.DeviceID,
 		Org: s.OrganizationID, SeatKey: s.SeatKey, Holder: s.SeatHolder(), SessionKey: sessionKey, SignKey: signKey,
-		IP: s.IP, DeviceInfo: s.DeviceInfo, RateLimit: s.RateLimit, Hint: s.Hint, Throttled: s.Throttled,
+		IP: s.IP, DeviceInfo: s.DeviceInfo, RateLimit: s.RateLimit, Hint: s.Hint, Throttled: s.Throttled, Rights: s.RightsDigest,
 		Created: ms(s.CreatedAt), LastSeen: ms(s.LastSeenAt), Exp: ms(s.ExpiresAt), Hard: ms(s.HardExpiresAt),
 	})
 	return string(raw), err
@@ -126,13 +128,14 @@ func decodeSession(raw string) (Session, error) {
 	return Session{
 		SessionID: r.ID, AppID: r.App, EndUserID: r.User, VersionID: r.Version, ChainID: r.Chain, DeviceID: r.Device,
 		OrganizationID: r.Org, SeatKey: r.SeatKey, SessionKey: sessionKey, SignKey: signKey, IP: r.IP, DeviceInfo: r.DeviceInfo,
-		RateLimit: r.RateLimit, Hint: r.Hint, Throttled: r.Throttled, CreatedAt: fromMS(r.Created), LastSeenAt: fromMS(r.LastSeen),
-		ExpiresAt: fromMS(r.Exp), HardExpiresAt: fromMS(r.Hard),
+		RateLimit: r.RateLimit, Hint: r.Hint, Throttled: r.Throttled, RightsDigest: r.Rights, CreatedAt: fromMS(r.Created),
+		LastSeenAt: fromMS(r.LastSeen), ExpiresAt: fromMS(r.Exp), HardExpiresAt: fromMS(r.Hard),
 	}, nil
 }
 
 // luaCommon are the helpers every script shares: loading a session, dropping it with its indexes,
-// and ending it with the reason kept until it would have expired.
+// and ending it with the reason, and when the terminal may come back, kept until it would have
+// expired.
 const luaCommon = `
 local p = ARGV[1]
 local now = tonumber(ARGV[2])
@@ -150,11 +153,13 @@ local function drop(sid, s)
 	if s.org ~= '' then redis.call('SREM', p .. 'o:' .. s.org, sid) end
 	if s.chain ~= '' and redis.call('GET', p .. 'c:' .. s.chain) == sid then redis.call('DEL', p .. 'c:' .. s.chain) end
 end
-local function finish(sid, s, reason)
+local function finish(sid, s, reason, retry)
 	drop(sid, s)
 	local left = math.min(s.exp, s.hard) - now
 	if left > 0 then
-		redis.call('SET', p .. 'e:' .. sid, cjson.encode({reason = reason, app = s.app, ver = s.ver}), 'PX', left)
+		local record = {reason = reason, app = s.app, ver = s.ver}
+		if retry and retry > 0 then record.retry = retry end
+		redis.call('SET', p .. 'e:' .. sid, cjson.encode(record), 'PX', left)
 	end
 end
 `
@@ -251,7 +256,8 @@ if n >= tonumber(ARGV[4]) then return -2 end
 return n
 `)
 
-// endScript ends one live session. ARGV: prefix, now, id, reason. It answers 1 when it did.
+// endScript ends one live session. ARGV: prefix, now, id, reason, retry (0 none). It answers 1
+// when it did.
 var endScript = redis.NewScript(luaCommon + `
 local id = ARGV[3]
 local s = load(id)
@@ -260,7 +266,7 @@ if not live(s) then
 	drop(id, s)
 	return 0
 end
-finish(id, s, ARGV[4])
+finish(id, s, ARGV[4], tonumber(ARGV[5]))
 return 1
 `)
 
@@ -281,6 +287,17 @@ local id = ARGV[3]
 local s = load(id)
 if not s or s.app ~= ARGV[4] then return 0 end
 s[ARGV[5]] = ARGV[6] == '1'
+redis.call('SET', p .. 's:' .. id, cjson.encode(s), 'KEEPTTL')
+return 1
+`)
+
+// rightsScript records the rights digest of one session. ARGV: prefix, now, id, digest. It answers
+// 1 when the session is there.
+var rightsScript = redis.NewScript(luaCommon + `
+local id = ARGV[3]
+local s = load(id)
+if not s then return 0 end
+s.rights = ARGV[4]
 redis.call('SET', p .. 's:' .. id, cjson.encode(s), 'KEEPTTL')
 return 1
 `)
@@ -390,7 +407,7 @@ func (r *RedisStore) lookup(answer []any) (Session, error) {
 		if err := json.Unmarshal([]byte(text), &record); err != nil {
 			return Session{}, err
 		}
-		return Session{}, &EndedError{Reason: EndReason(record.Reason), AppID: record.App, VersionID: record.Version}
+		return Session{}, &EndedError{Reason: EndReason(record.Reason), AppID: record.App, VersionID: record.Version, RetryAfter: fromMS(record.Retry)}
 	}
 	return Session{}, ErrNotFound
 }
@@ -554,10 +571,15 @@ func (r *RedisStore) runOn(client *redis.Client, script *redis.Script, args ...a
 
 // End implements Store. While Redis is down the end is kept and replayed when it is back.
 func (r *RedisStore) End(match Match, reason EndReason, now time.Time) int {
+	return r.EndWithRetry(match, reason, time.Time{}, now)
+}
+
+// EndWithRetry implements Store. While Redis is down the end is kept and replayed when it is back.
+func (r *RedisStore) EndWithRetry(match Match, reason EndReason, retryAt, now time.Time) int {
 	client, sessions, err := r.matching(match)
 	if err != nil {
 		r.later(func(*redis.Client) error {
-			r.End(match, reason, time.Now())
+			r.EndWithRetry(match, reason, retryAt, time.Now())
 			return nil
 		})
 		return 0
@@ -567,7 +589,7 @@ func (r *RedisStore) End(match Match, reason EndReason, now time.Time) int {
 		if !live(&session, now) {
 			continue
 		}
-		if n, err := r.runOn(client, endScript, ms(now), session.SessionID, string(reason)); err == nil && n == 1 {
+		if n, err := r.runOn(client, endScript, ms(now), session.SessionID, string(reason), ms(retryAt)); err == nil && n == 1 {
 			count++
 		}
 	}
@@ -579,12 +601,12 @@ func (r *RedisStore) EndOne(sessionID string, reason EndReason, now time.Time) b
 	client, err := r.client()
 	if err != nil {
 		r.later(func(client *redis.Client) error {
-			_, err := r.runOn(client, endScript, ms(time.Now()), sessionID, string(reason))
+			_, err := r.runOn(client, endScript, ms(time.Now()), sessionID, string(reason), 0)
 			return err
 		})
 		return false
 	}
-	n, err := r.runOn(client, endScript, ms(now), sessionID, string(reason))
+	n, err := r.runOn(client, endScript, ms(now), sessionID, string(reason), 0)
 	return err == nil && n == 1
 }
 
@@ -659,6 +681,19 @@ func (r *RedisStore) setFlag(appID, endUserID, field string, on bool) int {
 		return nil
 	})
 	return 0
+}
+
+// SetRightsDigest implements Store. Unlike the flags it is not kept for replay while Redis is down:
+// a digest that was not recorded only makes the next daily response carry the snapshot again.
+func (r *RedisStore) SetRightsDigest(sessionID, digest string) error {
+	result, err := r.run(rightsScript, ms(time.Now()), sessionID, digest)
+	if err != nil {
+		return err
+	}
+	if n, _ := result.(int64); n != 1 {
+		return ErrNotFound
+	}
+	return nil
 }
 
 // Sweep implements Store: it clears the indexes of sessions whose keys expired in Redis.

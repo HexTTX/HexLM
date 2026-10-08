@@ -42,14 +42,21 @@ func endStatus(err error) termv1.Status {
 	return termv1.Status_STATUS_SESSION_EXPIRED
 }
 
-// endPayload is what goes with the reason a session ended: for a revoked version, the build the
-// terminal can install instead. Every other reason goes without a payload.
+// endPayload is what goes with the reason a session ended: the time the terminal may come back
+// when the end carries one, as a risk Drop does, or for a revoked version the build the terminal
+// can install instead. Every other reason goes without a payload.
 func (s *Server) endPayload(x *exchange, err error) *termv1.RejectPayload {
 	if errors.Is(err, kit.ErrSharedUnavailable) {
 		return retryAt(x.now.Add(unavailableRetry))
 	}
 	var ended *termsession.EndedError
-	if s.opts.Releases == nil || !errors.As(err, &ended) || ended.Reason != termsession.EndRevoked {
+	if !errors.As(err, &ended) {
+		return nil
+	}
+	if !ended.RetryAfter.IsZero() {
+		return retryAt(ended.RetryAfter)
+	}
+	if s.opts.Releases == nil || ended.Reason != termsession.EndRevoked {
 		return nil
 	}
 	return RevokedPayload(s.opts.Releases.ReleaseOffer(x.ctx, ended.AppID, ended.VersionID))
@@ -210,6 +217,13 @@ func (s *Server) daily(x *exchange) []byte {
 		return x.reject(termv1.Status_STATUS_INTERNAL_ERROR, nil)
 	}
 	header.Signature = keys.ResponseMAC(header.SignedBytes(), payload)
+	if outcome.RightsDigest != "" && outcome.RightsDigest != session.RightsDigest {
+		// A digest that is not recorded only sends the same snapshot once more.
+		if err := s.store().SetRightsDigest(session.SessionID, outcome.RightsDigest); err != nil {
+			logWarn("terminal session could not record its rights snapshot",
+				zap.String("session_id", session.SessionID), zap.Error(err))
+		}
+	}
 	if outcome.EndSession {
 		s.store().EndOne(session.SessionID, termsession.EndLoggedOut, x.now)
 	}

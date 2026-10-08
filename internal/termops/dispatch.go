@@ -99,6 +99,9 @@ type call struct {
 	ctx   context.Context
 	req   *termserver.DailyRequest
 	plain *termv1.DailyPlain
+	// snapshot is the rights snapshot the action worked out, if it did, so the response does not
+	// work it out again.
+	snapshot *termv1.RightsSnapshot
 }
 
 type action struct {
@@ -166,7 +169,8 @@ func internalError(message string, err error) termserver.Outcome {
 // Dispatch implements termserver.Dispatcher. An action the server does not know, or one whose
 // fields do not match it, is refused rather than guessed at. The acknowledgement a request carries
 // is settled first, whatever becomes of the action; a successful answer then carries the message
-// that is due, picked afresh even when the result is replayed from an earlier run.
+// that is due and the rights snapshot when it changed, both worked out afresh even when the result
+// is replayed from an earlier run.
 func (d *Dispatcher) Dispatch(ctx context.Context, req *termserver.DailyRequest) termserver.Outcome {
 	var plain termv1.DailyPlain
 	if err := proto.Unmarshal(req.Plaintext, &plain); err != nil {

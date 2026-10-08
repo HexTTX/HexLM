@@ -20,10 +20,11 @@ type memoryEntry struct {
 }
 
 type endRecord struct {
-	reason    EndReason
-	until     time.Time
-	appID     string
-	versionID string
+	reason     EndReason
+	until      time.Time
+	appID      string
+	versionID  string
+	retryAfter time.Time
 }
 
 // MemoryStore keeps sessions in process memory, so a restart ends every session at once and
@@ -95,8 +96,9 @@ func (m *MemoryStore) drop(id string) *memoryEntry {
 	return entry
 }
 
-// end drops a session and remembers why until it would have expired; the caller holds mu.
-func (m *MemoryStore) end(id string, reason EndReason) (Session, bool) {
+// end drops a session and remembers why, and when it may come back, until it would have expired;
+// the caller holds mu.
+func (m *MemoryStore) end(id string, reason EndReason, retryAt time.Time) (Session, bool) {
 	entry := m.drop(id)
 	if entry == nil {
 		return Session{}, false
@@ -105,7 +107,7 @@ func (m *MemoryStore) end(id string, reason EndReason) (Session, bool) {
 	if entry.session.HardExpiresAt.Before(until) {
 		until = entry.session.HardExpiresAt
 	}
-	m.ended[id] = endRecord{reason: reason, until: until, appID: entry.session.AppID, versionID: entry.session.VersionID}
+	m.ended[id] = endRecord{reason: reason, until: until, appID: entry.session.AppID, versionID: entry.session.VersionID, retryAfter: retryAt}
 	return clone(entry.session), true
 }
 
@@ -138,7 +140,7 @@ func (m *MemoryStore) Create(session Session, quota int, now time.Time) ([]Sessi
 		}
 		sort.Slice(mine, func(i, j int) bool { return mine[i].session.CreatedAt.Before(mine[j].session.CreatedAt) })
 		for len(mine) >= quota {
-			if kicked, ok := m.end(mine[0].session.SessionID, EndKicked); ok {
+			if kicked, ok := m.end(mine[0].session.SessionID, EndKicked, time.Time{}); ok {
 				displaced = append(displaced, kicked)
 			}
 			mine = mine[1:]
@@ -207,7 +209,7 @@ func (m *MemoryStore) lookup(id string, now time.Time) (*memoryEntry, error) {
 	}
 	if record, ok := m.ended[id]; ok {
 		if now.Before(record.until) {
-			return nil, &EndedError{Reason: record.reason, AppID: record.appID, VersionID: record.versionID}
+			return nil, &EndedError{Reason: record.reason, AppID: record.appID, VersionID: record.versionID, RetryAfter: record.retryAfter}
 		}
 		delete(m.ended, id)
 	}
@@ -259,12 +261,17 @@ func (m *MemoryStore) NextSeq(sessionID string) (uint64, error) {
 
 // End implements Store.
 func (m *MemoryStore) End(match Match, reason EndReason, now time.Time) int {
+	return m.EndWithRetry(match, reason, time.Time{}, now)
+}
+
+// EndWithRetry implements Store.
+func (m *MemoryStore) EndWithRetry(match Match, reason EndReason, retryAt, now time.Time) int {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	count := 0
 	for id, entry := range m.sessions {
 		if match.matches(&entry.session) && live(&entry.session, now) {
-			if _, ok := m.end(id, reason); ok {
+			if _, ok := m.end(id, reason, retryAt); ok {
 				count++
 			}
 		}
@@ -279,7 +286,7 @@ func (m *MemoryStore) EndOne(sessionID string, reason EndReason, now time.Time) 
 	if _, err := m.lookup(sessionID, now); err != nil {
 		return false
 	}
-	_, ok := m.end(sessionID, reason)
+	_, ok := m.end(sessionID, reason, time.Time{})
 	return ok
 }
 
@@ -332,6 +339,18 @@ func (m *MemoryStore) setFlag(appID, endUserID string, set func(*Session)) int {
 		}
 	}
 	return count
+}
+
+// SetRightsDigest implements Store.
+func (m *MemoryStore) SetRightsDigest(sessionID, digest string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	entry, ok := m.sessions[sessionID]
+	if !ok {
+		return ErrNotFound
+	}
+	entry.session.RightsDigest = digest
+	return nil
 }
 
 // Sweep implements Store.

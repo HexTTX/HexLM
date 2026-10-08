@@ -66,6 +66,62 @@ func TestGetTouchAndExpiry(t *testing.T) {
 	}
 }
 
+// requireRetryAndRights checks that an end keeps the time the terminal may come back and that the
+// rights digest follows its updates, on one store or across two instances of a shared one.
+func requireRetryAndRights(t *testing.T, a, b Store) {
+	t.Helper()
+	for _, s := range []Session{testSession("s1", "u1", "c1", t0), testSession("s2", "u2", "c2", t0)} {
+		s.RightsDigest = "first"
+		if _, err := a.Create(s, 0, t0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, err := b.Get("s1", t0); err != nil || got.RightsDigest != "first" {
+		t.Fatalf("a new session keeps the digest it was built with: %+v %v", got, err)
+	}
+	if err := a.SetRightsDigest("s1", "second"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := b.Get("s1", t0); err != nil || got.RightsDigest != "second" {
+		t.Fatalf("set digest: %+v %v", got, err)
+	}
+	if got, err := b.Touch("s1", t0.Add(time.Minute), 6*time.Minute); err != nil || got.RightsDigest != "second" {
+		t.Fatalf("a heartbeat loses the digest: %+v %v", got, err)
+	}
+	if got, _ := b.Get("s2", t0); got.RightsDigest != "first" {
+		t.Fatalf("another session's digest changed: %q", got.RightsDigest)
+	}
+	if err := a.SetRightsDigest("missing", "x"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("missing: %v", err)
+	}
+
+	expires := t0.Add(2 * time.Hour)
+	if n := a.EndWithRetry(Match{EndUserID: "u1"}, EndDropped, expires, t0.Add(time.Minute)); n != 1 {
+		t.Fatalf("ended %d", n)
+	}
+	for name, read := range map[string]func() error{
+		"get":   func() error { _, err := b.Get("s1", t0.Add(2*time.Minute)); return err },
+		"touch": func() error { _, err := b.Touch("s1", t0.Add(2*time.Minute), 6*time.Minute); return err },
+	} {
+		var ended *EndedError
+		if err := read(); !errors.As(err, &ended) || ended.Reason != EndDropped || !ended.RetryAfter.Equal(expires) {
+			t.Fatalf("%s: got %v %+v, want dropped until %v", name, err, ended, expires)
+		}
+	}
+	if n := a.End(Match{EndUserID: "u2"}, EndHeld, t0); n != 1 {
+		t.Fatalf("ended %d", n)
+	}
+	var ended *EndedError
+	if _, err := b.Get("s2", t0); !errors.As(err, &ended) || !ended.RetryAfter.IsZero() {
+		t.Fatalf("an end without a retry time: %v %+v", err, ended)
+	}
+}
+
+func TestEndsKeepTheirRetryTimeAndSessionsTheirRightsDigest(t *testing.T) {
+	store := NewMemoryStore()
+	requireRetryAndRights(t, store, store)
+}
+
 func TestCreateRejectsDuplicatesAndIncompleteSessions(t *testing.T) {
 	store := NewMemoryStore()
 	mustCreate(t, store, testSession("s1", "u1", "c1", t0), 0)

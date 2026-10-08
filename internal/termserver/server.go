@@ -54,6 +54,10 @@ type Outcome struct {
 	// EndSession asks the pipeline to end the daily request's session once the answer is sealed
 	// under it, so the terminal still gets a verifiable answer.
 	EndSession bool
+	// RightsDigest is the digest of the rights snapshot a daily result carries, when it carries
+	// one. The pipeline records it on the session once the answer is sealed, so later responses
+	// leave the snapshot out until it changes.
+	RightsDigest string
 }
 
 // DailyRequest is a daily request that passed every pipeline check.

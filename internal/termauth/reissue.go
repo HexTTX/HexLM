@@ -159,6 +159,7 @@ func (r reissue) Boot(ctx context.Context, req *termserver.BootRequest) termserv
 	}
 	session.Hint = pendingHint(ctx, r.opts.DB, app.AppID, chain.EndUserID)
 	session.Throttled = throttled(ctx, r.opts.DB, app.AppID, chain.EndUserID, req.Now)
+	session.RightsDigest = RightsDigest(Snapshot(rights))
 	// Creating the session replaces the one this chain had.
 	if _, err := r.store().Create(session, sessionQuota(app, rights), req.Now); err != nil {
 		if errors.Is(err, kit.ErrSharedUnavailable) {
@@ -224,6 +225,7 @@ func (r reissue) seated(rb *rebuild) termserver.Outcome {
 	}
 	session.Hint = pendingHint(rb.ctx, r.opts.DB, rb.app.AppID, rb.chain.EndUserID)
 	session.Throttled = throttled(rb.ctx, r.opts.DB, rb.app.AppID, rb.chain.EndUserID, now)
+	session.RightsDigest = RightsDigest(Snapshot(rb.rights))
 	session.OrganizationID = org.OrganizationID
 	if services.PerUser(org) {
 		session.SeatKey = rb.chain.EndUserID

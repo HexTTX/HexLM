@@ -276,7 +276,8 @@ func (s *RiskService) enforceScore(appID, endUserID, action, tag string, now tim
 	case models.EnforceThrottle:
 		termsession.Default().SetThrottled(appID, endUserID, true)
 	case models.EnforceDrop:
-		termsession.Default().End(termsession.Match{AppIDs: []string{appID}, EndUserID: endUserID}, termsession.EndDropped, now)
+		// The terminal is told when the Drop runs out, as a first authentication would be.
+		termsession.Default().EndWithRetry(termsession.Match{AppIDs: []string{appID}, EndUserID: endUserID}, termsession.EndDropped, expires, now)
 	}
 	if err := s.notice(record, now); err != nil && kit.Logger != nil {
 		kit.Logger.Warn("enforcement notice could not be queued", zap.String("record_id", record.RecordID), zap.Error(err))

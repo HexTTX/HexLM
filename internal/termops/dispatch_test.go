@@ -138,7 +138,8 @@ func (h *harness) createAccount(name string, organization string) *services.Iden
 	return identity
 }
 
-// signIn puts a session for the identity straight into the store and returns the client side.
+// signIn puts a session for the identity straight into the store, holding the rights snapshot a
+// bootstrap would have given it, and returns the client side.
 func (h *harness) signIn(identity *services.Identity) *termclient.Session {
 	h.t.Helper()
 	sessionKey, signKey := make([]byte, 32), make([]byte, 32)
@@ -147,13 +148,25 @@ func (h *harness) signIn(identity *services.Identity) *termclient.Session {
 	id := "session-" + identity.EndUser.EndUserID
 	_, err := h.store.Create(termsession.Session{
 		SessionID: id, AppID: lineID, EndUserID: identity.EndUser.EndUserID, ChainID: "chain-" + id,
-		SessionKey: sessionKey, SignKey: signKey,
+		SessionKey: sessionKey, SignKey: signKey, RightsDigest: termauth.RightsDigest(h.snapshot(identity.EndUser.EndUserID)),
 		CreatedAt: h.now, LastSeenAt: h.now, ExpiresAt: h.now.Add(time.Hour), HardExpiresAt: h.now.Add(24 * time.Hour),
 	}, 0, h.now)
 	require.NoError(h.t, err)
 	session, err := termclient.NewSession(id, sessionKey, signKey)
 	require.NoError(h.t, err)
 	return session
+}
+
+// snapshot works out the rights snapshot of the identity as it stands.
+func (h *harness) snapshot(endUserID string) *termv1.RightsSnapshot {
+	h.t.Helper()
+	identity, err := services.NewIdentityService(h.db).Get(lineID, endUserID)
+	require.NoError(h.t, err)
+	app, err := services.LoadTerminalApp(h.db, lineID)
+	require.NoError(h.t, err)
+	rights, err := services.NewLinePolicyService(h.db).TerminalRightsFor(app, identity, h.now)
+	require.NoError(h.t, err)
+	return termauth.Snapshot(rights)
 }
 
 func (h *harness) act(session *termclient.Session, plain *termv1.DailyPlain) (*termclient.Result, *termv1.DailyResult) {
@@ -413,15 +426,15 @@ func unfreeze(opID string) *termv1.DailyPlain {
 func TestUnfreezeTakesTheUnusedFrozenTimeBack(t *testing.T) {
 	h := newHarness(t)
 	alice := h.createAccount("alice", "")
-	session := h.signIn(alice)
 	entitlements := services.NewEntitlementService(h.db)
 	_, err := entitlements.ApplyGrant(lineID, alice.EndUser.EndUserID, services.Grant{Kind: services.GrantTime, Tier: models.TimeTierMonth, Seconds: 30 * 86400}, h.now)
 	require.NoError(t, err)
+	session := h.signIn(alice)
 
 	result, body := h.act(session, unfreeze("op-idle"))
 	require.Equal(t, termv1.Status_STATUS_SUCCESS, result.Status, "nothing frozen is no error")
 	require.Zero(t, body.GetUnfreeze().GetUnusedMs())
-	require.True(t, body.GetRightsSnapshot().GetTimeValid())
+	require.Nil(t, body.GetRightsSnapshot(), "nothing changed, so the terminal's snapshot stands")
 
 	// The freeze started two days ago; the session stays live, so the clock is left alone.
 	_, err = entitlements.ApplyGrant(lineID, alice.EndUser.EndUserID, services.Grant{Kind: services.GrantFreeze, Seconds: 7 * 86400}, h.now.Add(-48*time.Hour))
@@ -441,4 +454,44 @@ func TestUnfreezeTakesTheUnusedFrozenTimeBack(t *testing.T) {
 	require.Equal(t, termv1.Status_STATUS_SUCCESS, result.Status)
 	require.Equal(t, body.GetUnfreeze().GetUnusedMs(), again.GetUnfreeze().GetUnusedMs(), "a retry gets the first answer")
 	require.True(t, h.entitlement(alice.EndUser.EndUserID).ExpiresAt.Equal(*after.ExpiresAt), "and takes nothing twice")
+}
+
+func TestRightsChangedOutOfBandRideOnTheNextResponseOnce(t *testing.T) {
+	h := newHarness(t)
+	alice, bob := h.createAccount("alice", ""), h.createAccount("bob", "")
+	session, idle := h.signIn(alice), h.signIn(bob)
+	fetch := &termv1.DailyPlain{Action: termv1.Action_ACTION_MSG_FETCH, Body: &termv1.DailyPlain_MsgFetch{MsgFetch: &termv1.MsgFetchReq{}}}
+
+	_, body := h.act(session, fetch)
+	require.Nil(t, body.GetRightsSnapshot(), "nothing changed since the session was built")
+	_, body = h.act(idle, fetch)
+	require.Nil(t, body.GetRightsSnapshot())
+
+	_, err := services.NewEntitlementService(h.db).ApplyGrant(lineID, alice.EndUser.EndUserID, services.Grant{Kind: services.GrantTime, Tier: models.TimeTierMonth, Seconds: 30 * 60}, h.now)
+	require.NoError(t, err)
+	result, body := h.act(session, fetch)
+	require.Equal(t, termv1.Status_STATUS_SUCCESS, result.Status)
+	require.True(t, body.GetRightsSnapshot().GetTimeValid(), "time granted outside the session reaches it")
+	require.Equal(t, termv1.TimeTier_TIME_TIER_MONTH, body.GetRightsSnapshot().GetActiveTier())
+	stored, err := h.store.Get("session-"+alice.EndUser.EndUserID, h.now)
+	require.NoError(t, err)
+	require.Equal(t, termauth.RightsDigest(body.GetRightsSnapshot()), stored.RightsDigest, "the session remembers what it was given")
+
+	_, body = h.act(session, fetch)
+	require.Nil(t, body.GetRightsSnapshot(), "and only once")
+	_, body = h.act(idle, fetch)
+	require.Nil(t, body.GetRightsSnapshot(), "another identity's rights did not change")
+
+	// Running out is a change too, though nobody wrote anything.
+	h.now = h.now.Add(31 * time.Minute)
+	_, body = h.act(session, fetch)
+	require.NotNil(t, body.GetRightsSnapshot())
+	require.False(t, body.GetRightsSnapshot().GetTimeValid())
+
+	// An action that answers with the rights moves the session along with it.
+	code := h.mintCard(models.RedeemCodeKindPaid)
+	_, body = h.act(session, redeem("op-card", code))
+	require.True(t, body.GetRightsSnapshot().GetTimeValid())
+	_, body = h.act(session, fetch)
+	require.Nil(t, body.GetRightsSnapshot(), "the redeem already told the terminal")
 }

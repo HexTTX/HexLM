@@ -27,7 +27,8 @@ func (d *Dispatcher) identity(c *call) (*services.Identity, *termserver.Outcome)
 	return identity, nil
 }
 
-// rights works out the snapshot of what the identity holds now, for actions that changed it.
+// rights works out the snapshot of what the identity holds now and keeps it on the call, so the
+// response reuses it.
 func (d *Dispatcher) rights(c *call, identity *services.Identity) (*termv1.RightsSnapshot, error) {
 	app, err := services.LoadTerminalApp(d.opts.DB, c.req.Session.AppID)
 	if err != nil {
@@ -37,7 +38,8 @@ func (d *Dispatcher) rights(c *call, identity *services.Identity) (*termv1.Right
 	if err != nil {
 		return nil, err
 	}
-	return termauth.Snapshot(rights), nil
+	c.snapshot = termauth.Snapshot(rights)
+	return c.snapshot, nil
 }
 
 func result(message *termv1.DailyResult) termserver.Outcome {
@@ -181,7 +183,7 @@ func (d *Dispatcher) promoOptOut(c *call) termserver.Outcome {
 
 // unfreeze ends the running freeze early and takes the unused frozen time back off the expiry.
 // With nothing frozen it changes nothing and answers zero, so a tap just as the freeze ends is no
-// error either.
+// error either; the snapshot then rides along only when it changed, as on any response.
 func (d *Dispatcher) unfreeze(c *call) termserver.Outcome {
 	identity, refused := d.identity(c)
 	if refused != nil {
@@ -190,12 +192,16 @@ func (d *Dispatcher) unfreeze(c *call) termserver.Outcome {
 	updated, unused, err := services.NewEntitlementService(d.opts.DB).WithContext(c.ctx).Unfreeze(c.req.Session.AppID, c.req.Session.EndUserID, c.req.Now)
 	switch {
 	case errors.Is(err, services.ErrNotFrozen):
-		unused = 0
+		// Nothing changed, so the snapshot is left to the response, which compares it with the one
+		// the terminal holds; working it out here saves loading the identity again there.
+		if _, err := d.rights(c, identity); err != nil {
+			return internalError("daily action could not work out the rights", err)
+		}
+		return result(&termv1.DailyResult{Body: &termv1.DailyResult_Unfreeze{Unfreeze: &termv1.UnfreezeResp{}}})
 	case err != nil:
 		return internalError("daily action could not end a freeze", err)
-	default:
-		identity.Entitlement = *updated
 	}
+	identity.Entitlement = *updated
 	snapshot, err := d.rights(c, identity)
 	if err != nil {
 		return internalError("daily action could not work out the rights", err)

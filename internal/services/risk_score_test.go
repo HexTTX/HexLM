@@ -103,6 +103,7 @@ func TestTheScoreCycleEnforcesEachHeavierTierOnce(t *testing.T) {
 	var ended *termsession.EndedError
 	require.ErrorAs(t, err, &ended)
 	require.Equal(t, termsession.EndDropped, ended.Reason)
+	require.True(t, ended.RetryAfter.Equal(*drop.ExpiresAt), "the terminal is told when the drop runs out")
 	none, err := risk.RunningDrop("line-1", id, drop.ExpiresAt.Add(time.Second))
 	require.NoError(t, err)
 	require.Nil(t, none)

@@ -42,6 +42,11 @@ type Session struct {
 	// discounts the session's daily rate. Enforcement changes flip it on live sessions.
 	Throttled bool
 
+	// RightsDigest identifies the rights snapshot the terminal was last given: the full one when the
+	// session was built, then each one a daily response carried. A daily response carries the
+	// snapshot only when it no longer matches.
+	RightsDigest string
+
 	CreatedAt  time.Time
 	LastSeenAt time.Time
 	// ExpiresAt is pushed forward by heartbeats, never past HardExpiresAt.
@@ -94,6 +99,9 @@ type EndedError struct {
 	// revoked can be offered the build to install instead.
 	AppID     string
 	VersionID string
+	// RetryAfter, when set, is when the terminal may come back, such as the end of the risk Drop
+	// that ended the session.
+	RetryAfter time.Time
 }
 
 func (e *EndedError) Error() string {
@@ -131,6 +139,9 @@ type Store interface {
 	NextSeq(sessionID string) (uint64, error)
 	// End ends the matching live sessions for reason and returns how many it ended.
 	End(match Match, reason EndReason, now time.Time) int
+	// EndWithRetry ends the matching live sessions like End and keeps retryAt with the reason, so
+	// the terminal is told when it may come back.
+	EndWithRetry(match Match, reason EndReason, retryAt, now time.Time) int
 	// EndOne ends one live session for reason and reports whether it existed.
 	EndOne(sessionID string, reason EndReason, now time.Time) bool
 	// Remove drops the matching sessions and their end records without a trace, for data that is
@@ -144,6 +155,9 @@ type Store interface {
 	// SetThrottled sets the throttle flag of every session of the identity on the line and returns
 	// how many sessions it set.
 	SetThrottled(appID, endUserID string, on bool) int
+	// SetRightsDigest records the digest of the rights snapshot a session's terminal was just given.
+	// It returns ErrNotFound when the session is gone.
+	SetRightsDigest(sessionID, digest string) error
 	// Sweep drops expired sessions and end records.
 	Sweep(now time.Time) int
 }

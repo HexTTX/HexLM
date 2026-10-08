@@ -1,6 +1,8 @@
 package termauth
 
 import (
+	"crypto/sha256"
+	"encoding/base64"
 	"math"
 
 	"github.com/HexTTX/HexLM/sdk/go/termv1"
@@ -52,4 +54,16 @@ func Snapshot(rights *services.TerminalRights) *termv1.RightsSnapshot {
 		out.ActiveEdition, out.EditionName = proto.String(rights.EditionCode), proto.String(rights.EditionName)
 	}
 	return out
+}
+
+// RightsDigest identifies a rights snapshot by its content, so a session can tell whether its
+// terminal already holds the snapshot worked out now. Equal snapshots always give equal digests;
+// one that cannot be encoded cannot be sent either, and gets none.
+func RightsDigest(snapshot *termv1.RightsSnapshot) string {
+	encoded, err := proto.MarshalOptions{Deterministic: true}.Marshal(snapshot)
+	if err != nil {
+		return ""
+	}
+	sum := sha256.Sum256(encoded)
+	return base64.RawStdEncoding.EncodeToString(sum[:])
 }

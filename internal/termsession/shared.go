@@ -75,6 +75,11 @@ func (s *SharedStore) End(match Match, reason EndReason, now time.Time) int {
 	return s.current().End(match, reason, now)
 }
 
+// EndWithRetry implements Store.
+func (s *SharedStore) EndWithRetry(match Match, reason EndReason, retryAt, now time.Time) int {
+	return s.current().EndWithRetry(match, reason, retryAt, now)
+}
+
 // EndOne implements Store.
 func (s *SharedStore) EndOne(sessionID string, reason EndReason, now time.Time) bool {
 	return s.current().EndOne(sessionID, reason, now)
@@ -98,6 +103,11 @@ func (s *SharedStore) SetHint(appID, endUserID string, on bool) int {
 // SetThrottled implements Store.
 func (s *SharedStore) SetThrottled(appID, endUserID string, on bool) int {
 	return s.current().SetThrottled(appID, endUserID, on)
+}
+
+// SetRightsDigest implements Store.
+func (s *SharedStore) SetRightsDigest(sessionID, digest string) error {
+	return s.current().SetRightsDigest(sessionID, digest)
 }
 
 // Sweep implements Store.

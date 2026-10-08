@@ -528,6 +528,7 @@ func (a *attempt) issue(identity *services.Identity, deviceID string) termserver
 	}
 	session.Hint = pendingHint(a.ctx, a.f.opts.DB, a.app.AppID, identity.EndUser.EndUserID)
 	session.Throttled = throttled(a.ctx, a.f.opts.DB, a.app.AppID, identity.EndUser.EndUserID, a.now)
+	session.RightsDigest = RightsDigest(Snapshot(rights))
 	if org != nil {
 		session.OrganizationID = org.OrganizationID
 		if services.PerUser(org) {
