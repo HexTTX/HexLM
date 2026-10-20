@@ -172,7 +172,7 @@ function sent() {
 
     <div data-testid="push-page" class="flex flex-1 min-h-0 flex-col gap-3 overflow-hidden p-3 md:gap-4 md:p-4 animate-in fade-in duration-300">
         <Tabs v-model="tab" :class="{ 'pointer-events-none opacity-50': !appStore.currentAppId }">
-            <TabsList data-testid="push-tabs" :class="['app-control-panel sm:inline-flex sm:w-auto', compactTabsListClass]">
+            <TabsList data-testid="push-tabs" :class="['app-control-panel sm:inline-flex sm:w-auto', compactTabsListClass()]">
                 <TabsTrigger value="records" data-testid="push-tab-records" :class="compactTabsTriggerClass">发送记录</TabsTrigger>
                 <TabsTrigger value="scenes" data-testid="push-tab-scenes" :class="compactTabsTriggerClass">场景文案</TabsTrigger>
             </TabsList>

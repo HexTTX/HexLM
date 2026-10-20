@@ -32,7 +32,7 @@ function switchTab(value: ConfigTab) {
         <component :is="tab === 'links' ? LinkHostPanel : CloudVarPanel" :key="tab">
             <template #tabs>
                 <Tabs :model-value="tab" @update:model-value="value => switchTab(value as ConfigTab)">
-                    <TabsList data-testid="cloud-config-tabs" :class="['app-control-panel sm:inline-flex sm:w-auto', compactTabsListClass, 'sm:h-9']">
+                    <TabsList data-testid="cloud-config-tabs" :class="['app-control-panel sm:inline-flex sm:w-auto', compactTabsListClass(), 'sm:h-9']">
                         <TabsTrigger
                             v-for="option in CONFIG_TABS"
                             :key="option.value"

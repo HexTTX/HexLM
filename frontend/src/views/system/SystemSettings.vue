@@ -98,17 +98,18 @@ const settingsTabs: SettingsTab[] = [
                         <TabsList
                             data-testid="system-settings-nav-list"
                             aria-label="系统设置导航"
-                            class="system-settings-nav-tabs-list grid w-full grid-cols-6 gap-1 rounded-lg border-0 bg-transparent p-2 xl:flex xl:flex-col xl:items-stretch"
+                            class="system-settings-nav-tabs-list grid w-full grid-cols-6 gap-0.5 rounded-lg border-0 bg-transparent p-2 sm:gap-1 xl:flex xl:flex-col xl:items-stretch"
                         >
                             <TabsTrigger
                                 v-for="tab in settingsTabs"
                                 :key="tab.key"
                                 :value="tab.key"
                                 :data-testid="`system-settings-tab-${tab.key}`"
-                                class="flex h-9 w-full items-center justify-center gap-1.5 rounded-md px-2 text-center text-xs font-medium transition-colors sm:gap-2 sm:text-sm"
+                                class="flex h-9 w-full items-center justify-center gap-1.5 rounded-md px-0 text-center text-xs font-medium transition-colors sm:gap-2 sm:px-2 sm:text-sm"
                                 @click="activeTab = tab.key"
                             >
-                                <!-- One row keeps the sliding indicator on its axis; phones drop the icon so four characters fit. -->
+                                <!-- One row keeps the sliding indicator on its axis; phones drop the icon and the side
+                                     padding so four characters fit a sixth of a 360px screen. -->
                                 <component :is="tab.icon" class="hidden h-4 w-4 shrink-0 sm:block" />
                                 <span class="truncate">{{ tab.label }}</span>
                             </TabsTrigger>

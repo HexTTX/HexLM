@@ -1236,7 +1236,7 @@ const handleDeleteApp = async () => {
                                 ariaLabel="筛选地区范围"
                                 test-id="dashboard-region-scope"
                                 option-test-id-prefix="dashboard-region-scope-tab"
-                                list-class="flex-wrap gap-1 rounded-md"
+                                list-class="h-auto flex-wrap gap-1 rounded-md"
                                 trigger-class="px-2 py-0.5 text-[11px]"
                                 @update:model-value="value => { regionScope = value as 'domestic' | 'international'; selectedProvince = null }"
                             />
@@ -1448,7 +1448,7 @@ const handleDeleteApp = async () => {
                                     ariaLabel="筛选请求趋势时间范围"
                                     test-id="dashboard-period-tabs"
                                     option-test-id-prefix="dashboard-period-tab"
-                                    list-class="gap-1 rounded-lg"
+                                    list-class="h-auto gap-1 rounded-lg"
                                     trigger-class="px-2 py-0.5 text-xs"
                                     @update:model-value="value => selectedPeriod = value"
                                 />

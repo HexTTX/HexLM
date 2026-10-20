@@ -1067,13 +1067,13 @@ onUnmounted(() => {
                     ariaLabel="筛选接口范围"
                     test-id="docs-tools-scope-tabs"
                     class="w-full"
-                    list-class="grid w-full grid-cols-2 rounded-lg border border-border/50 bg-background/70 p-1"
-                    trigger-class="px-2 py-1.5 text-xs"
+                    list-class="grid h-8 w-full grid-cols-2 rounded-lg border border-border/50 bg-background/70 p-1"
+                    trigger-class="px-2 text-xs"
                 />
             </div>
         </Teleport>
 
-        <div data-testid="docs-tools-compact-top-spacer" aria-hidden="true" class="h-3 shrink-0 max-sm:h-1.5 md:hidden"></div>
+        <div data-testid="docs-tools-compact-top-spacer" aria-hidden="true" class="h-3 shrink-0 md:hidden"></div>
 
         <div
             :ref="setDocsToolsMobileScroll"

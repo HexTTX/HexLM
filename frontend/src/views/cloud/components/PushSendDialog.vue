@@ -171,7 +171,7 @@ async function submit() {
             </DialogHeaderRow>
             <div data-testid="push-send-body" class="space-y-3 sm:border-y sm:border-border/60 sm:py-2">
                 <Tabs v-if="!locked" v-model="target">
-                    <TabsList data-testid="push-send-tabs" :class="compactTabsListClass">
+                    <TabsList data-testid="push-send-tabs" :class="compactTabsListClass()">
                         <TabsTrigger value="one" data-testid="push-send-tab-one" :class="compactTabsTriggerClass">单个用户</TabsTrigger>
                         <TabsTrigger value="filter" data-testid="push-send-tab-filter" :class="compactTabsTriggerClass">条件群发</TabsTrigger>
                     </TabsList>

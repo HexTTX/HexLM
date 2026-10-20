@@ -295,7 +295,7 @@ onMounted(() => {
         <template v-else>
             <div data-testid="promotions-toolbar" class="flex flex-col gap-2 sm:flex-row sm:items-center">
                 <Tabs :model-value="tab" @update:model-value="value => switchTab(value as PromotionTab)">
-                    <TabsList data-testid="promotions-tabs" :class="['app-control-panel sm:inline-flex sm:w-auto', compactTabsListClass, 'sm:h-9']">
+                    <TabsList data-testid="promotions-tabs" :class="['app-control-panel sm:inline-flex sm:w-auto', compactTabsListClass(), 'sm:h-9']">
                         <TabsTrigger v-for="option in PROMOTION_TABS" :key="option.value" :value="option.value" :data-testid="`promotions-tab-${option.value}`" :class="compactTabsTriggerClass">
                             {{ option.label }}
                         </TabsTrigger>

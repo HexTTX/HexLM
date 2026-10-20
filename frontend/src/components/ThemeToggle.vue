@@ -208,7 +208,7 @@ onUnmounted(() => window.removeEventListener('keydown', handleKeydown))
               option-test-id-prefix="appearance-style"
               class="flex min-w-0 self-stretch items-center w-full"
               list-class="grid h-[30px] w-full grid-cols-2 gap-1 rounded-lg"
-              trigger-class="px-2 py-0.5 text-xs"
+              trigger-class="h-auto px-2 py-0.5 text-xs"
               @update:model-value="value => setSelectedVisualStyle(value as AppearanceVisualStyle)"
             />
             <span v-if="selectedVisualStyle === null" data-testid="appearance-style-mixed" class="sr-only">混合</span>

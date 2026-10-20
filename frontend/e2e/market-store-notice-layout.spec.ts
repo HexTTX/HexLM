@@ -105,7 +105,7 @@ test('phones keep one column with the preview behind a footer button', async ({ 
   for (const mode of ['upload', 'direct', 'link']) await expectNoWrappedText(page.getByTestId(`store-notice-mode-${mode}`))
 
   // The footer keeps clear of the layout's brand in its middle: preview left, save right.
-  const brand = await boxOf(page.getByTestId('admin-layout-mobile-footer-brand'))
+  const brand = await boxOf(page.getByTestId('admin-layout-footer-brand'))
   expect((await boxOf(page.getByTestId('store-notice-preview-open'))).right).toBeLessThan(brand.left)
   expect((await boxOf(page.getByTestId('store-notice-save'))).left).toBeGreaterThan(brand.right)
   await expect(page.getByTestId('store-notice-discard')).toBeHidden()

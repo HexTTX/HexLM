@@ -214,11 +214,10 @@ describe('DocsTools', () => {
       'overflow-y-auto',
       'md:contents'
     ]))
-    expect(wrapper.get('[data-testid="docs-tools-compact-top-spacer"]').classes()).toEqual(expect.arrayContaining([
-      'h-3',
-      'max-sm:h-1.5',
-      'md:hidden'
-    ]))
+    // The scope tabs now match the 32px header row, so the spacer is the guide's 12px on every compact width.
+    const spacerClasses = wrapper.get('[data-testid="docs-tools-compact-top-spacer"]').classes()
+    expect(spacerClasses).toEqual(expect.arrayContaining(['h-3', 'md:hidden']))
+    expect(spacerClasses).not.toContain('max-sm:h-1.5')
     expect(wrapper.get('[data-testid="docs-tools-request-section"]').classes()).toEqual(expect.arrayContaining([
       'w-full',
       'border-r-0'

@@ -184,7 +184,7 @@ async function submit() {
                     这条线还没开硬件狗登录，登记后到应用配置里开启才能登录
                 </p>
                 <Tabs v-model="mode">
-                    <TabsList data-testid="end-user-dog-enroll-tabs" :class="compactTabsListClass">
+                    <TabsList data-testid="end-user-dog-enroll-tabs" :class="compactTabsListClass()">
                         <TabsTrigger value="single" data-testid="end-user-dog-enroll-tab-single" :class="compactTabsTriggerClass">逐只登记</TabsTrigger>
                         <TabsTrigger value="batch" data-testid="end-user-dog-enroll-tab-batch" :class="compactTabsTriggerClass">批量粘贴</TabsTrigger>
                     </TabsList>

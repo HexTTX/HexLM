@@ -254,7 +254,7 @@ onMounted(() => {
 
     <div data-testid="wholesale-page" class="flex flex-1 min-h-0 flex-col gap-3 overflow-hidden p-3 md:gap-4 md:p-4 animate-in fade-in duration-300">
         <Tabs v-model="tab">
-            <TabsList data-testid="wholesale-tabs" :class="['app-control-panel sm:inline-flex sm:w-auto', compactTabsListClass]">
+            <TabsList data-testid="wholesale-tabs" :class="['app-control-panel sm:inline-flex sm:w-auto', compactTabsListClass()]">
                 <TabsTrigger value="orders" data-testid="wholesale-tab-orders" :class="compactTabsTriggerClass">批发订单</TabsTrigger>
                 <TabsTrigger value="fetches" data-testid="wholesale-tab-fetches" :class="compactTabsTriggerClass">取卡记录</TabsTrigger>
             </TabsList>

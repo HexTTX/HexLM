@@ -208,14 +208,14 @@ defineExpose({
             <div class="grid grid-cols-2 gap-2">
                 <div class="grid grid-rows-2 gap-[3px] min-h-0">
                     <div class="rounded-lg border border-border/50 bg-background/70 px-2.5 py-[5px] flex items-center justify-between gap-2">
-                        <div class="flex items-center gap-1.5 text-[10px] text-muted-foreground">
+                        <div class="flex items-center gap-1.5 whitespace-nowrap text-[10px] text-muted-foreground">
                             <Clock class="w-3 h-3" />
                             Access Token
                         </div>
                         <div class="text-xs font-bold whitespace-nowrap">{{ jwtState.access_token_expire }} 秒</div>
                     </div>
                     <div class="rounded-lg border border-border/50 bg-background/70 px-2.5 py-[5px] flex items-center justify-between gap-2">
-                        <div class="flex items-center gap-1.5 text-[10px] text-muted-foreground">
+                        <div class="flex items-center gap-1.5 whitespace-nowrap text-[10px] text-muted-foreground">
                             <Clock class="w-3 h-3" />
                             Refresh Token
                         </div>

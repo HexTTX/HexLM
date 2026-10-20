@@ -36,13 +36,15 @@ const routerMocks = vi.hoisted(() => ({
     path: '/license/users',
     meta: { title: '用户档案' } as Record<string, unknown>
   },
-  push: vi.fn()
+  push: vi.fn(),
+  replace: vi.fn()
 }))
 
 vi.mock('vue-router', () => ({
   useRoute: () => routerMocks.route,
   useRouter: () => ({
-    push: routerMocks.push
+    push: routerMocks.push,
+    replace: routerMocks.replace
   })
 }))
 
@@ -237,16 +239,17 @@ describe('MainLayout', () => {
     expect(wrapper.text()).toContain('卡密管理')
     expect(wrapper.text()).toContain('会话监控')
     expect(wrapper.text()).toContain('Main App')
-    expect(wrapper.text()).toContain('Security Sync Active')
+    expect(wrapper.text()).not.toContain('Security Sync Active')
     expect(wrapper.find('#app-filter-actions').exists()).toBe(true)
     expect(wrapper.find('#page-header-actions').exists()).toBe(true)
     expect(wrapper.find('#page-footer-actions').exists()).toBe(true)
     expect(wrapper.get('#page-footer-actions').classes()).not.toContain('peer')
-    const mobileFooterBrand = wrapper.get('[data-testid="admin-layout-mobile-footer-brand"]')
-    expect(mobileFooterBrand.text()).toContain('HexLM')
-    expect(mobileFooterBrand.classes()).toContain('sm:hidden')
-    expect(mobileFooterBrand.classes()).not.toContain('peer-[&:not(:empty)]:hidden')
-    expect(mobileFooterBrand.find('svg').classes()).toEqual(expect.arrayContaining(['w-7', 'h-7', 'animate-heartbeat']))
+    // One centred brand on every width; the footer has no status slogan.
+    const footerBrand = wrapper.get('[data-testid="admin-layout-footer-brand"]')
+    expect(footerBrand.text()).toContain('HexLM')
+    expect(footerBrand.classes()).not.toContain('sm:hidden')
+    expect(footerBrand.classes()).not.toContain('peer-[&:not(:empty)]:hidden')
+    expect(footerBrand.find('svg').classes()).toEqual(expect.arrayContaining(['w-7', 'h-7', 'animate-heartbeat']))
     expect(wrapper.get('[data-app-filter-row]').classes()).toEqual(expect.arrayContaining([
       'w-full',
       'max-w-full',
@@ -388,7 +391,8 @@ describe('MainLayout', () => {
     expect(wrapper.get('[data-testid="admin-page-toolbar"]').classes()).toEqual(expect.arrayContaining([
       'flex-col',
       'xl:flex-row',
-      'xl:items-start',
+      // The 32px header controls sit centred against the 40px page tabs, not hung from their top.
+      'xl:items-center',
     ]))
     expect(wrapper.get('[data-page-tabs-list]').classes()).toEqual(expect.arrayContaining([
       'w-full',
@@ -471,9 +475,7 @@ describe('MainLayout', () => {
     expect(wrapper.find('[data-testid="admin-mobile-menu-trigger"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="admin-mobile-menu-panel"]').exists()).toBe(false)
 
-    const footerBadge = wrapper.get('[data-testid="admin-layout-footer-badge"]')
-    expect(footerBadge.classes()).toContain('hidden')
-    expect(footerBadge.classes()).toContain('sm:flex')
+    expect(wrapper.find('[data-testid="admin-layout-footer-badge"]').exists()).toBe(false)
   })
 
   it('keeps the desktop admin sidebar hidden below md without changing its md layout', async () => {
@@ -627,15 +629,26 @@ describe('MainLayout', () => {
     expect(prefetchMocks.preloadAdminRouteComponents).not.toHaveBeenCalled()
   })
 
-  it('opens profile dialog from profile route and returns to dashboard when closed', async () => {
+  it('opens the profile dialog from a profile link and puts the dashboard back behind it', async () => {
     routerMocks.route.path = '/profile'
     routerMocks.route.meta = { title: '个人资料' }
+    routerMocks.replace.mockClear()
     const wrapper = await mountMainLayout()
 
     expect(wrapper.text()).toContain('个人资料内容')
+    expect(routerMocks.replace).toHaveBeenCalledWith('/dashboard/overview')
+  })
 
-    await wrapper.get('[data-close-dialog]').trigger('click')
-    expect(routerMocks.push).toHaveBeenCalledWith('/dashboard/overview')
+  it('opens the profile dialog over the current page from the avatar menu', async () => {
+    routerMocks.push.mockClear()
+    const wrapper = await mountMainLayout()
+    expect(wrapper.text()).not.toContain('个人资料内容')
+
+    await buttonByText(wrapper, '个人资料').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('个人资料内容')
+    expect(routerMocks.push).not.toHaveBeenCalledWith('/profile')
   })
 
   it('clears local session when the logout request remains pending', async () => {

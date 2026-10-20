@@ -25,8 +25,7 @@ import {
   BellRing,
   ChevronRight,
   ChevronDown,
-  Package,
-  ShieldCheck
+  Package
 } from 'lucide-vue-next';
 import { TooltipButton } from '@/components/ui/button';
 import IdenticonAvatar from '@/components/IdenticonAvatar.vue';
@@ -99,15 +98,21 @@ const profileDialogOpen = ref(false);
 const profileDialogKey = ref(0);
 const lastNonProfilePath = ref('/dashboard/overview');
 
+// The profile is a dialog over the page the admin was on. A link to /profile opens it and puts the
+// last page (or the dashboard) back behind it, instead of leaving an empty route under the dialog.
 watch(() => route.path, (path) => {
   if (path === '/profile') {
     profileDialogOpen.value = true;
+    void router.replace(lastNonProfilePath.value);
     return;
   }
 
-  profileDialogOpen.value = false;
   lastNonProfilePath.value = path;
 }, { immediate: true });
+
+const openProfileDialog = () => {
+  profileDialogOpen.value = true;
+};
 
 const handleLogout = () => {
   if (userStore.token) requestServerLogout(userStore.token);
@@ -351,7 +356,7 @@ const breadcrumbChain = computed(() => {
               </div>
             </DropdownMenuTrigger>
             <DropdownMenuContent data-testid="admin-profile-menu" align="end" class="w-40">
-              <DropdownMenuItem @click="router.push('/profile')"><UserIcon class="mr-2 h-4 w-4" />个人资料</DropdownMenuItem>
+              <DropdownMenuItem @click="openProfileDialog"><UserIcon class="mr-2 h-4 w-4" />个人资料</DropdownMenuItem>
               <DropdownMenuItem data-testid="admin-alert-channels" @click="router.push('/me/alerts')"><BellRing class="mr-2 h-4 w-4" />告警渠道</DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuItem @click="handleLogout" class="text-destructive"><LogOut class="mr-2 h-4 w-4" />退出登录</DropdownMenuItem>
@@ -365,9 +370,10 @@ const breadcrumbChain = computed(() => {
         <header data-testid="admin-layout-header" class="app-shell-panel relative min-h-12 h-auto md:h-12 bg-card backdrop-blur border-b border-border z-navigation flex-shrink-0">
           <div class="min-h-12 flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 md:h-full md:flex-nowrap md:py-0 md:pl-6 md:pr-4">
             <div class="flex min-w-0 items-center gap-1.5 md:gap-2">
-                <DropdownMenu>
+                <!-- Pages outside the side menu (the avatar menu's alert channels) show only their own title. -->
+                <DropdownMenu v-if="activeParentMenu">
                   <DropdownMenuTrigger as-child>
-                    <button class="flex min-w-0 items-center text-base font-bold tracking-tight text-foreground hover:bg-muted/50 px-2 py-1 md:-ml-2 rounded-md transition-colors outline-none md:text-lg" :aria-label="`切换到${activeParentMenu?.title || '模块'}`">
+                    <button class="flex h-9 min-w-0 items-center text-base font-bold tracking-tight text-foreground hover:bg-muted/50 px-2 md:-ml-2 rounded-md transition-colors outline-none md:text-lg" :aria-label="`切换到${activeParentMenu?.title || '模块'}`">
                        <component :is="activeParentMenu?.icon" class="w-5 h-5 mr-2 text-primary shrink-0" v-if="activeParentMenu?.icon" />
                        <span class="truncate">{{ activeParentMenu?.title }}</span>
                        <ChevronDown class="w-4 h-4 ml-1 text-muted-foreground/50" />
@@ -381,7 +387,7 @@ const breadcrumbChain = computed(() => {
                   </DropdownMenuContent>
                 </DropdownMenu>
                 <template v-for="(crumb, index) in breadcrumbChain" :key="index">
-                  <ChevronRight class="w-4 h-4 text-muted-foreground/40" />
+                  <ChevronRight v-if="activeParentMenu || index > 0" class="w-4 h-4 text-muted-foreground/40" />
                   <button v-if="crumb.path" @click="() => { try { router.push(crumb.path as string) } catch (e) { console.error(e) } }" class="text-lg font-bold tracking-tight text-foreground/60 hover:text-foreground transition-colors">
                     {{ crumb.title }}
                   </button>
@@ -400,7 +406,7 @@ const breadcrumbChain = computed(() => {
         <div class="flex-1 overflow-hidden bg-transparent flex flex-col">
           <!-- 子页面导航栏（始终渲染容器，确保 Teleport 目标存在） -->
           <div v-if="!hideBuiltInTabs && activeParentMenu?.children?.length" class="px-3 pt-3 pb-0 flex-shrink-0 md:px-4 md:pt-4">
-            <div data-testid="admin-page-toolbar" :data-compact-desktop="isCompactDesktopViewport || undefined" :class="cn('flex flex-col items-stretch justify-between gap-3 xl:flex-row xl:items-start', (route.path === '/docs/api' || mobileEmptyAppToolbarMode === 'collapse') && 'max-xl:gap-0')">
+            <div data-testid="admin-page-toolbar" :data-compact-desktop="isCompactDesktopViewport || undefined" :class="cn('flex flex-col items-stretch justify-between gap-3 xl:flex-row xl:items-center', (route.path === '/docs/api' || mobileEmptyAppToolbarMode === 'collapse') && 'max-xl:gap-0')">
               <Tabs :model-value="activeChildMenuPath" class="w-full min-w-0 max-w-full xl:w-auto">
                 <TabsList data-page-tabs-list :class="cn('app-control-panel', pageTabsListClass(activeParentMenu.children.length))">
                   <TabsTrigger
@@ -478,13 +484,10 @@ const breadcrumbChain = computed(() => {
 
         <!-- 全局底栏 -->
         <div v-if="!isAppDetailMode" class="app-shell-panel h-12 sm:h-14 border-t border-border bg-card backdrop-blur flex items-center flex-shrink-0 relative px-3 sm:px-6">
-          <!-- 中间标识（绝对定位居中） -->
-          <div data-testid="admin-layout-footer-badge" class="absolute left-1/2 -translate-x-1/2 hidden sm:flex items-center text-[10px] text-muted-foreground uppercase tracking-widest font-black pointer-events-none">
-            <ShieldCheck class="w-4 h-4 mr-2 text-green-600 animate-pulse" /> Security Sync Active
-          </div>
           <!-- 页面自定义底栏控件插槽（全宽） -->
           <div id="page-footer-actions" class="flex-1 flex items-center"></div>
-          <div data-testid="admin-layout-mobile-footer-brand" class="pointer-events-none absolute left-1/2 flex -translate-x-1/2 items-center gap-2 text-muted-foreground sm:hidden">
+          <!-- The brand sits centred on every width. -->
+          <div data-testid="admin-layout-footer-brand" class="pointer-events-none absolute left-1/2 flex -translate-x-1/2 items-center gap-2 text-muted-foreground">
             <HexLMBrandMark class="w-7 h-7 animate-heartbeat" />
             <span class="text-base font-black tracking-tight">Hex<span class="text-hexlm-brand-accent">LM</span></span>
           </div>

@@ -54,9 +54,11 @@ const handleTriggerClick = (event: MouseEvent, value: string) => {
 </script>
 
 <template>
+    <!-- 36px by default, the height of the search fields and selects it shares a toolbar row with;
+         the triggers fill the list so the active highlight lines up with them. -->
     <Tabs v-model="model" :class="props.class">
         <TabsList
-            :class="cn('hexlm-filter-tabs-list app-control-panel', props.listClass)"
+            :class="cn('hexlm-filter-tabs-list app-control-panel h-9', props.listClass)"
             :aria-label="props.ariaLabel"
             :data-testid="props.testId"
         >
@@ -65,7 +67,7 @@ const handleTriggerClick = (event: MouseEvent, value: string) => {
                 :key="option.value"
                 :value="option.value"
                 :disabled="props.disabled"
-                :class="cn('text-xs', props.triggerClass)"
+                :class="cn('h-full py-0 text-xs', props.triggerClass)"
                 :data-testid="props.optionTestIdPrefix ? `${props.optionTestIdPrefix}-${option.value}` : undefined"
                 @click="handleTriggerClick($event, option.value)"
             >

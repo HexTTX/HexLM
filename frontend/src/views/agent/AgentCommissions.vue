@@ -286,7 +286,7 @@ onMounted(() => {
 
     <div data-testid="commissions-page" class="flex flex-1 min-h-0 flex-col gap-3 overflow-hidden p-3 md:gap-4 md:p-4 animate-in fade-in duration-300">
         <Tabs :model-value="tab" @update:model-value="value => switchTab(value as CommissionTab)">
-            <TabsList data-testid="commissions-tabs" :class="['app-control-panel sm:inline-flex sm:w-auto', compactTabsListClass]">
+            <TabsList data-testid="commissions-tabs" :class="['app-control-panel sm:inline-flex sm:w-auto', compactTabsListClass(TABS.length)]">
                 <TabsTrigger v-for="option in TABS" :key="option.value" :value="option.value" :data-testid="`commissions-tab-${option.value}`" :class="compactTabsTriggerClass">
                     {{ option.label }}
                 </TabsTrigger>

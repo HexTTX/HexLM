@@ -26,8 +26,12 @@ const pageTabsColumnClass: Record<number, string> = {
 
 export const pageTabsTriggerClass = 'justify-center shrink-0 text-xs sm:text-sm px-2 sm:px-3 py-1 h-8 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-none transition-all';
 
-// A tab list as tall as the header controls: 36px on phones, 32px above.
-export const compactTabsListClass = 'hexlm-compact-tabs-list grid h-9 w-full grid-cols-2 border p-[3px] sm:h-8';
+// A tab list as tall as the header controls: 36px on phones, 32px above. On phones the tabs share
+// the row in equal columns, one per tab, so a third tab never drops onto a second line.
+export function compactTabsListClass(tabCount = 2): string {
+  const columns = pageTabsColumnClass[Math.min(Math.max(tabCount, 2), 5)] || 'grid-cols-2';
+  return `hexlm-compact-tabs-list grid h-9 w-full ${columns} border p-[3px] sm:h-8`;
+}
 
 // Its triggers fill the list's inner height, where a fixed 32px trigger would hang below the border.
 export const compactTabsTriggerClass = `${pageTabsTriggerClass} h-full py-0`;

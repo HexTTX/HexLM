@@ -177,7 +177,7 @@ onMounted(() => {
         </Card>
 
         <Tabs v-model="tab">
-            <TabsList data-testid="agent-commissions-tabs" :class="['app-control-panel sm:inline-flex sm:w-auto', compactTabsListClass]">
+            <TabsList data-testid="agent-commissions-tabs" :class="['app-control-panel sm:inline-flex sm:w-auto', compactTabsListClass()]">
                 <TabsTrigger value="commissions" data-testid="agent-commissions-tab-commissions" :class="compactTabsTriggerClass">佣金明细</TabsTrigger>
                 <TabsTrigger value="payouts" data-testid="agent-commissions-tab-payouts" :class="compactTabsTriggerClass">打款记录</TabsTrigger>
             </TabsList>
