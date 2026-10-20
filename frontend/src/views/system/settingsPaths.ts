@@ -7,8 +7,8 @@ export const SENDER_TAB_PATH = `${SYSTEM_SETTINGS_PATH}?tab=sender`;
 export const OAUTH_TAB_PATH = `${SYSTEM_SETTINGS_PATH}?tab=oauth`;
 export const WEBHOOKS_TAB_PATH = `${SYSTEM_SETTINGS_PATH}?tab=webhooks`;
 
-// The send log is a page of its own next to 系统设置; the 发信通道 tab links to it.
-export const CODE_LOGS_PATH = '/system/code-logs';
+// The send log is a page of its own under 财务审计; the 发信通道 tab links to it.
+export const CODE_LOGS_PATH = '/audit/code-logs';
 
 // Adding and editing a merchant config happen inside the 收款配置 tab, picked by the query,
 // so the settings list stays on screen the whole time.

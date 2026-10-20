@@ -2,7 +2,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test'
 import { mockAuthenticatedAdminSession } from './helpers/auth'
 
 // The send log page: columns that line up across rows on desktop, one card per request on phones,
-// a filter row whose controls share one height, and the system menu tabs that now hold five pages.
+// a filter row whose controls share one height, and the audit menu tabs that now hold five pages.
 
 const base = {
   created_at: '2026-10-01T02:55:18Z', app_id: 'e2e-app', app_name: '绘图工坊', purpose: 'signup', channel: 'sms',
@@ -65,7 +65,7 @@ async function expectNoWrap(page: Page, label: string) {
 
 test('lines the code requests up in columns on desktop', async ({ page }) => {
   await setup(page, 1440, 900)
-  await page.goto('/system/code-logs')
+  await page.goto('/audit/code-logs')
   const rows = page.getByTestId('code-log-row')
   await expect(rows).toHaveCount(4)
 
@@ -88,9 +88,9 @@ test('lines the code requests up in columns on desktop', async ({ page }) => {
     expect(Math.round(control.height)).toBe(Math.round(boxes[0]!.height))
   }
 
-  // The system menu now has five pages, all on one row.
+  // The send log sits among the audit records, and the five audit pages share one row.
   const tabs = page.locator('[data-page-tabs-list]').getByRole('tab')
-  await expect(tabs).toHaveText(['系统状态', '系统设置', '发码记录', '更新日志', '关于系统'])
+  await expect(tabs).toHaveText(['销售流水', '对账差异', '脚本错误', '发码记录', '操作日志'])
   const tops = await Promise.all([0, 1, 2, 3, 4].map(async index => (await box(tabs.nth(index))).y))
   expect(new Set(tops.map(Math.round)).size).toBe(1)
   await expectNoHorizontalOverflow(page)
@@ -98,7 +98,7 @@ test('lines the code requests up in columns on desktop', async ({ page }) => {
 
 test('keeps the send log on one line per field at phone width', async ({ page }) => {
   await setup(page, 390, 844)
-  await page.goto('/system/code-logs')
+  await page.goto('/audit/code-logs')
   await expect(page.getByTestId('code-log-row')).toHaveCount(4)
   expect(await page.getByTestId('code-logs-stats').innerText()).toBe('短信 12 · 邮件 30 · 失败 2')
   await expectNoWrap(page, 'send log')

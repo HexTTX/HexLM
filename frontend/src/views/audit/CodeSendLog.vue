@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// SystemCodeLogs: the owner's sign-up and recovery code requests and what came of each. The line
+// CodeSendLog: the owner's sign-up and recovery code requests and what came of each. The line
 // above the list counts the last 30 days, so the owner can reckon the SMS bill.
 import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { ChevronLeft, ChevronRight, MailCheck, RefreshCw, Search } from 'lucide-vue-next';

@@ -150,6 +150,7 @@ export const menuItems: MenuItem[] = [
       { title: '销售流水', path: '/audit/sales', icon: History },
       { title: '对账差异', path: '/audit/pay-cases', icon: Scale },
       { title: '脚本错误', path: '/audit/script-errors', icon: Bug },
+      { title: '发码记录', path: '/audit/code-logs', icon: MailCheck },
       { title: '操作日志', path: '/audit/logs', icon: FileText }
     ]
   },
@@ -171,7 +172,6 @@ export const menuItems: MenuItem[] = [
     children: [
       { title: '系统状态', path: '/system/status', icon: Server },
       { title: '系统设置', path: '/system/settings', icon: Settings, preserveQueryState: true },
-      { title: '发码记录', path: '/system/code-logs', icon: MailCheck },
       { title: '更新日志', path: '/system/changelog', icon: History },
       { title: '关于系统', path: '/system/about', icon: Info }
     ]

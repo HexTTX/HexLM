@@ -128,6 +128,7 @@ const componentMap: Record<string, LazyComponent> = {
   '/audit/sales': () => import('@/views/audit/SalesLedger.vue'),
   '/audit/pay-cases': () => import('@/views/audit/PayCases.vue'),
   '/audit/script-errors': () => import('@/views/audit/ScriptErrorLog.vue'),
+  '/audit/code-logs': () => import('@/views/audit/CodeSendLog.vue'),
   '/audit/logs': () => import('@/views/audit/OperationLog.vue'),
   '/docs/guide': () => import('@/views/docs/DocsGuide.vue'),
   '/docs/api': () => import('@/views/docs/DocsApi.vue'),
@@ -135,7 +136,6 @@ const componentMap: Record<string, LazyComponent> = {
   '/docs/tools': () => import('@/views/docs/DocsTools.vue'),
   '/system/status': () => import('@/views/system/SystemStatus.vue'),
   '/system/settings': () => import('@/views/system/SystemSettings.vue'),
-  '/system/code-logs': () => import('@/views/system/SystemCodeLogs.vue'),
   '/system/changelog': () => import('@/views/system/SystemChangelog.vue'),
   '/system/about': () => import('@/views/system/SystemAbout.vue'),
 };

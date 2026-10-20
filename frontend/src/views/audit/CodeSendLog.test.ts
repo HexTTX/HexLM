@@ -4,7 +4,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import api from '@/lib/axios'
 import { useAppStore } from '@/stores/app'
 import type { CodeLog } from '@/types/codeLog'
-import SystemCodeLogs from './SystemCodeLogs.vue'
+import CodeSendLog from './CodeSendLog.vue'
 
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), warning: vi.fn() }))
 vi.mock('@/composables/useToast', () => ({ useToast: () => toast }))
@@ -27,14 +27,14 @@ function respond(items: CodeLog[] = [sent, failed, skipped]) {
 }
 
 async function mountPage() {
-  const wrapper = mount(SystemCodeLogs, {
+  const wrapper = mount(CodeSendLog, {
     global: { stubs: { Teleport: true, CompactDesktopRefreshButton: true } },
   })
   await flushPromises()
   return wrapper
 }
 
-describe('SystemCodeLogs', () => {
+describe('CodeSendLog', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     setActivePinia(createPinia())

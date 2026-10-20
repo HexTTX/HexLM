@@ -79,7 +79,6 @@ describe('admin menu config', () => {
     expect(menuItems.find(item => item.path === '/system')?.children?.map(item => [item.title, item.path])).toEqual([
       ['系统状态', '/system/status'],
       ['系统设置', '/system/settings'],
-      ['发码记录', '/system/code-logs'],
       ['更新日志', '/system/changelog'],
       ['关于系统', '/system/about']
     ])
@@ -97,7 +96,13 @@ describe('admin menu config', () => {
   it('does not duplicate agent ledger under financial audit', () => {
     const auditChildren = menuItems.find(item => item.path === '/audit')?.children ?? []
 
-    expect(auditChildren.map(item => item.title)).toEqual(['销售流水', '对账差异', '脚本错误', '操作日志'])
+    expect(auditChildren.map(item => [item.title, item.path])).toEqual([
+      ['销售流水', '/audit/sales'],
+      ['对账差异', '/audit/pay-cases'],
+      ['脚本错误', '/audit/script-errors'],
+      ['发码记录', '/audit/code-logs'],
+      ['操作日志', '/audit/logs']
+    ])
     expect(auditChildren.some(item => item.path === '/agent/ledger')).toBe(false)
     expect(auditChildren.some(item => item.title === '资金明细')).toBe(false)
   })
