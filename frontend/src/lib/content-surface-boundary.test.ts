@@ -29,7 +29,8 @@ const batchTwoSurfaces = [
 ]
 
 const batchThreeSurfaces = [
-  'views/cloud/CloudConfig.vue',
+  'views/cloud/components/CloudVarPanel.vue',
+  'views/cloud/components/LinkHostPanel.vue',
   'views/cloud/CloudFunctions.vue',
   'views/cloud/CloudPush.vue',
   'views/cloud/CloudStorage.vue',

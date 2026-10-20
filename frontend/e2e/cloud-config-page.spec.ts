@@ -51,10 +51,21 @@ test('the list lines up with the search and the dialog follows the form dialog r
   await page.goto('/cloud/config')
   await expect(page.getByTestId('cloud-var-row')).toHaveCount(3)
 
+  // The module keeps five pages on one row now that hosted links are a tab of this page.
+  const pageTabs = page.locator('[data-page-tabs-list]').getByRole('tab')
+  await expect(pageTabs).toHaveText(['云端函数', '动态配置', '消息推送', '云端存档', '遥测查询'])
+  const pageTabTops = await pageTabs.evaluateAll(tabs => tabs.map(tab => Math.round(tab.getBoundingClientRect().top)))
+  expect(new Set(pageTabTops).size).toBe(1)
+
+  // The variables and links tabs open the row; the search fills the rest, and together they span the list.
+  const tabs = (await page.getByTestId('cloud-config-tabs').boundingBox())!
   const search = (await page.getByTestId('list-search-field').boundingBox())!
   const list = (await page.getByTestId('cloud-var-card').boundingBox())!
-  expect(Math.round(search.x)).toBe(Math.round(list.x))
+  expect(Math.round(tabs.x)).toBe(Math.round(list.x))
   expect(Math.round(search.x + search.width)).toBe(Math.round(list.x + list.width))
+  expect(Math.round(tabs.y)).toBe(Math.round(search.y))
+  expect(Math.round(tabs.height)).toBe(Math.round(search.height))
+  await expect(page.getByTestId('cloud-config-tab-vars')).toHaveAttribute('aria-selected', 'true')
   // Every row puts its cells on the same column edges.
   const cellEdges = await page.getByTestId('cloud-var-row-grid').evaluateAll(grids => grids.map(grid =>
     Array.from(grid.children).filter(cell => getComputedStyle(cell).display !== 'none').map(cell => Math.round(cell.getBoundingClientRect().left))))
@@ -92,6 +103,15 @@ test('phones keep every line of the page and its dialogs on one line', async ({ 
   await expect(page.getByTestId('cloud-var-row')).toHaveCount(3)
   expect(await page.getByTestId('cloud-var-cloud-off').innerText()).toBe('云端服务已关闭，终端读不到配置')
   await expectNoWrappedText(page.getByTestId('cloud-config-page'))
+  // On phones the tabs take a row of their own above the search, both as wide as the list.
+  const tabs = (await page.getByTestId('cloud-config-tabs').boundingBox())!
+  const search = (await page.getByTestId('list-search-field').boundingBox())!
+  const list = (await page.getByTestId('cloud-var-card').boundingBox())!
+  expect(tabs.y + tabs.height).toBeLessThanOrEqual(search.y)
+  for (const box of [tabs, search]) {
+    expect(Math.round(box.x)).toBe(Math.round(list.x))
+    expect(Math.round(box.width)).toBe(Math.round(list.width))
+  }
   // Long keys and values are cut short inside the row instead of running past it.
   const overflow = await page.getByTestId('cloud-var-row').evaluateAll(rows => rows.filter(row => {
     const box = row.getBoundingClientRect()

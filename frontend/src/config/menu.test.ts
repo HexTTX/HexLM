@@ -58,6 +58,16 @@ describe('admin menu config', () => {
     // The refund page takes the order page's link from its query and drops it in place.
     expect(menuItems.find(item => item.path === '/market')?.children?.find(item => item.path === '/market/refunds')?.preserveQueryState).toBe(true)
 
+    // Hosted links are the second tab of 动态配置, so the cloud module keeps five pages on one row.
+    expect(menuItems.find(item => item.path === '/cloud')?.children?.map(item => [item.title, item.path])).toEqual([
+      ['云端函数', '/cloud/functions'],
+      ['动态配置', '/cloud/config'],
+      ['消息推送', '/cloud/push'],
+      ['云端存档', '/cloud/storage'],
+      ['遥测查询', '/cloud/telemetry']
+    ])
+    expect(menuItems.find(item => item.path === '/cloud')?.children?.find(item => item.path === '/cloud/config')?.preserveQueryState).toBe(true)
+
     expect(menuItems.find(item => item.path === '/market')?.children?.map(item => [item.title, item.path])).toEqual([
       ['商品定价', '/market/products'],
       ['商城公告', '/market/notice'],

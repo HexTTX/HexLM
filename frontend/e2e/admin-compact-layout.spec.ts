@@ -615,7 +615,8 @@ test('aligns the compact app selector with the page header actions on the same r
   // 而非与搜索框（独立工具栏行）对齐。
   const appSelector = page.locator('[data-app-select-shell] button').first();
   const headerActions = page.locator('#page-header-actions');
-  const searchToolbar = page.getByTestId('list-search-field').locator('..');
+  // The toolbar row opens with the variables and links tabs, so its left edge is the content start.
+  const searchToolbar = page.getByTestId('cloud-var-toolbar');
   const [appSelectorBox, headerActionsBox, searchToolbarBox] = await Promise.all([
     appSelector.boundingBox(),
     headerActions.boundingBox(),

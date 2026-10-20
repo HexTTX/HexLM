@@ -1,6 +1,7 @@
 <script setup lang="ts">
-// CloudLinks: the hosted links of a line. Terminals fetch a link by its key; the server stores the
-// address only and never visits it.
+// LinkHostPanel: the 直链托管 tab of 动态配置, the hosted links of a line. Terminals fetch a link by
+// its key; the server stores the address only and never visits it. The page passes its tab switcher
+// in through the tabs slot.
 import { computed, ref, watch } from 'vue';
 import { AlertTriangle, Lightbulb, Link2, Plus, RefreshCw, SearchX, Trash2 } from 'lucide-vue-next';
 import ActionConfirmDialog from '@/components/ActionConfirmDialog.vue';
@@ -23,8 +24,8 @@ import { lineFeatureCodes } from '@/types/cloudVar';
 import { DEFAULT_LINK_HOST_LIMITS, type LinkHost, type LinkHostLimits } from '@/types/linkHost';
 import { getErrorMessage } from '@/utils/errors';
 import UserHelpDialog from '@/views/license/components/UserHelpDialog.vue';
-import LinkHostFormDialog, { type LinkHostFormPayload } from './components/LinkHostFormDialog.vue';
-import LinkHostRowItem from './components/LinkHostRowItem.vue';
+import LinkHostFormDialog, { type LinkHostFormPayload } from './LinkHostFormDialog.vue';
+import LinkHostRowItem from './LinkHostRowItem.vue';
 
 const HELP_PAGES = [
     '【直链托管】\n• 存外部资源的直链（视频教程、资源下载、素材地址），终端按键名取到链接后自己去下载\n• 换存储商或链接过期时，在这里改一条记录就行，不用发新版\n• 只收完整的 http 或 https 地址；平台只存这串地址，不去访问它，也不检查它还能不能打开\n• 键名建好后不能改；要换名就新建一个再删掉旧的',
@@ -240,15 +241,19 @@ async function confirmRemove() {
         </span>
     </Teleport>
 
-    <div data-testid="cloud-links-page" class="flex flex-1 min-h-0 flex-col gap-3 overflow-hidden p-3 md:gap-4 md:p-4 animate-in fade-in duration-300">
-        <ListSearchToolbar
-            v-model="search"
-            search-id="link-host-search"
-            search-label="搜索直链"
-            search-placeholder="搜索键名、链接或备注"
-            mobile-search-placeholder="搜索直链"
-            :disabled="!appStore.currentAppId"
-        />
+    <div data-testid="link-host-panel" class="flex flex-1 min-h-0 flex-col gap-3 overflow-hidden p-3 md:gap-4 md:p-4 animate-in fade-in duration-300">
+        <div data-testid="link-host-toolbar" class="flex flex-col gap-2 sm:flex-row sm:items-center">
+            <slot name="tabs" />
+            <ListSearchToolbar
+                v-model="search"
+                class="min-w-0 sm:flex-1"
+                search-id="link-host-search"
+                search-label="搜索直链"
+                search-placeholder="搜索键名、链接或备注"
+                mobile-search-placeholder="搜索直链"
+                :disabled="!appStore.currentAppId"
+            />
+        </div>
 
         <div
             :ref="scrollbarAlignment.setScrollContainer"

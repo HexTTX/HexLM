@@ -35,7 +35,6 @@ import {
   Code2,
   Webhook,
   Database,
-  Link2,
   Radar,
   Package,
   Undo2,
@@ -108,10 +107,10 @@ export const menuItems: MenuItem[] = [
     path: '/cloud',
     children: [
       { title: '云端函数', path: '/cloud/functions', icon: Code2 },
-      { title: '动态配置', path: '/cloud/config', icon: Sliders },
+      // Line variables and hosted links share one page; the tab stays in the address.
+      { title: '动态配置', path: '/cloud/config', icon: Sliders, preserveQueryState: true },
       { title: '消息推送', path: '/cloud/push', icon: Webhook },
       { title: '云端存档', path: '/cloud/storage', icon: Database },
-      { title: '直链托管', path: '/cloud/links', icon: Link2 },
       { title: '遥测查询', path: '/cloud/telemetry', icon: Radar }
     ]
   },

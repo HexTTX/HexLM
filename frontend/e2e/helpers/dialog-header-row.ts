@@ -13,10 +13,12 @@ async function box(locator: Locator): Promise<Box> {
 
 const center = (b: Box) => b.top + b.height / 2
 
-// The dialog zooms and slides in; measure only after its open animation has finished.
+// The dialog zooms and slides in; measure only after its open animation has finished. A hover
+// transition that the pointer cancels rejects its promise, but a cancelled transition has stopped
+// too, so it counts as settled.
 export async function waitForDialogSettled(dialog: Locator) {
   await expect(dialog).toBeVisible()
-  await dialog.evaluate(element => Promise.all(element.getAnimations({ subtree: true }).map(animation => animation.finished)))
+  await dialog.evaluate(element => Promise.all(element.getAnimations({ subtree: true }).map(animation => animation.finished.catch(() => undefined))))
 }
 
 // Title, description and close button share one center line; the description ends 10px before the

@@ -106,7 +106,6 @@ describe('layout navigation state', () => {
       '/cloud/functions',
       '/cloud/config',
       '/cloud/push',
-      '/cloud/links',
       '/cloud/telemetry',
       '/audit/script-errors',
       '/docs/api',

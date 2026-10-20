@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import CloudLinks from './CloudLinks.vue'
+import LinkHostPanel from './LinkHostPanel.vue'
 import api from '@/lib/axios'
 import { useAppStore } from '@/stores/app'
 import { useUserStore } from '@/stores/user'
@@ -61,13 +61,13 @@ function setupStores(appId: string | null, cloudEnabled = true) {
 const mounted: Array<ReturnType<typeof mount>> = []
 
 async function mountPage() {
-  const wrapper = mount(CloudLinks, { attachTo: document.body })
+  const wrapper = mount(LinkHostPanel, { attachTo: document.body })
   mounted.push(wrapper)
   await flushPromises()
   return wrapper
 }
 
-describe('CloudLinks', () => {
+describe('LinkHostPanel', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     document.body.innerHTML = '<div id="page-header-actions"></div><div id="page-footer-actions"></div>'
