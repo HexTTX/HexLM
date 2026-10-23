@@ -87,7 +87,8 @@ async function expectEdgesLineUp(page: Page) {
     near(card.left, search.left)
     near(card.right, line.right)
   }
-  const amounts = await boxesOf(page.getByTestId('ledger-amount'))
+  // Below lg the amount closes the title line, from lg it has its own column: measure the shown copy.
+  const amounts = await boxesOf(page.locator('[data-testid="ledger-amount"]:visible'))
   const buttons = await boxesOf(page.getByTestId('ledger-open'))
   amounts.forEach(amount => near(amount.right, amounts[0]!.right))
   buttons.forEach(button => near(button.right, buttons[0]!.right))
@@ -102,7 +103,7 @@ test('desktop keeps one toolbar row with the kind tabs, and the period card and 
   ], 36)
   await expectEdgesLineUp(page)
   await expect(page.getByTestId('ledger-period-words')).toHaveText('2026 年 10 月')
-  await expect(page.getByTestId('ledger-amount')).toHaveText(['−¥1.50', '−¥19.90', '+¥19.90', '+¥29.90', '−¥29.90'])
+  await expect(page.locator('[data-testid="ledger-amount"]:visible')).toHaveText(['−¥1.50', '−¥19.90', '+¥19.90', '+¥29.90', '−¥29.90'])
   await expect(page.getByTestId('ledger-kind-commission')).toHaveText('佣金')
   await expect(page.getByTestId('ledger-item').first()).toHaveText('打给 星河数码科技有限公司')
   // The four totals share one row on the right of the period card.

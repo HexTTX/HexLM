@@ -70,7 +70,11 @@ test('the list lines up with the search and the dialog follows the form dialog r
   const cellEdges = await page.getByTestId('cloud-var-row-grid').evaluateAll(grids => grids.map(grid =>
     Array.from(grid.children).filter(cell => getComputedStyle(cell).display !== 'none').map(cell => Math.round(cell.getBoundingClientRect().left))))
   for (const edges of cellEdges) expect(edges).toEqual(cellEdges[0])
-  await expect(page.getByTestId('cloud-var-lock').first()).toHaveText('pro')
+  // Wide screens show the lock in its own column under the header, not beside the key.
+  await expect(page.getByTestId('cloud-var-lock-wide').first()).toHaveText('pro')
+  await expect(page.getByTestId('cloud-var-lock').first()).toBeHidden()
+  const headerCells = await page.getByTestId('cloud-var-list-header').evaluate(head => Array.from(head.children).map(cell => Math.round(cell.getBoundingClientRect().left)))
+  expect(headerCells).toEqual(cellEdges[0])
 
   const dialog = await openDialog(page, () => page.getByTestId('cloud-var-create-button').click())
   await expectHeaderRow(dialog, 'cloud-var-form', { bodyEdge: dialog.getByTestId('cloud-var-form-lock') })

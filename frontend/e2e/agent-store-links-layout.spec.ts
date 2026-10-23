@@ -75,6 +75,14 @@ test('cells and buttons share their columns on desktop', async ({ page }) => {
   near(slot!.left, retire[0]!.left)
   near(slot!.width, retire[0]!.width)
 
+  // Each column title starts where its cells do.
+  const titles = await boxesOf(page.getByTestId('store-links-header').locator(':scope > div'))
+  expect(titles).toHaveLength(4)
+  for (const [index, cell] of ['store-link-name-cell', 'store-link-url-cell', 'store-link-opened-cell', 'store-link-actions'].entries()) {
+    const [first] = await boxesOf(page.getByTestId(cell))
+    near(titles[index]!.left, first!.left)
+  }
+
   // Every row's buttons sit on the row's middle line, and a long agent name stays on one line.
   const rows = await boxesOf(page.getByTestId('store-link-row-grid'))
   const actions = await boxesOf(page.getByTestId('store-link-actions'))

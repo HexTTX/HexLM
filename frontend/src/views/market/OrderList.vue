@@ -32,7 +32,9 @@ import { getErrorMessage, getErrorStatus } from '@/utils/errors';
 import UserHelpDialog from '@/views/license/components/UserHelpDialog.vue';
 import OrderCreateDialog, { type OrderCreatePayload } from './components/OrderCreateDialog.vue';
 import OrderDialog from './components/OrderDialog.vue';
+import ListColumnHeader from '@/components/ListColumnHeader.vue';
 import OrderRowItem from './components/OrderRowItem.vue';
+import { ORDER_LIST_COLUMNS, ORDER_LIST_HEADINGS } from './components/orderListGrid';
 
 const HELP_PAGES = [
     '【交易订单】\n• 列网店、端内、后台开单与批发四个入口的单，跨软件线列出\n• 发卡建的零金额单只在卡密管理里看\n• 金额按下单那一刻的价目，之后改价不影响\n• 已履约的单要退款，点"退款"或"登记已退"去退款审批办理',
@@ -325,6 +327,7 @@ onMounted(() => {
                     </ListEmptyState>
                     <Card v-else class="app-content-panel shadow-none border-muted">
                         <CardContent class="p-0">
+                            <ListColumnHeader data-test-id="orders-list-header" :columns="ORDER_LIST_COLUMNS" :headings="ORDER_LIST_HEADINGS" />
                             <div data-testid="orders-list" class="divide-y">
                                 <OrderRowItem v-for="item in items" :key="item.purchase_id" :item="item" @open="selected = $event" />
                             </div>

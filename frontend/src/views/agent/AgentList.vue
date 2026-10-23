@@ -31,7 +31,9 @@ import { getErrorMessage, getErrorStatus } from '@/utils/errors';
 import UserHelpDialog from '@/views/license/components/UserHelpDialog.vue';
 import AgentEditDialog from './components/AgentEditDialog.vue';
 import AgentProgramDialog from './components/AgentProgramDialog.vue';
+import ListColumnHeader from '@/components/ListColumnHeader.vue';
 import AgentRowItem from './components/AgentRowItem.vue';
+import { AGENT_LIST_COLUMNS, AGENT_LIST_HEADINGS } from './components/agentListGrids';
 
 const HELP_PAGES = [
     '【游商管理】\n• 列你名下全部游商，不跟顶部的软件线切换\n• 推广型靠专属链接与试用卡卖，批发型还能找你批发进卡\n• 上级最多三级；还有下级的游商删不掉，先给下级换上级',
@@ -285,6 +287,7 @@ onMounted(() => {
                     </div>
                     <Card v-else-if="isDesktopListViewport" class="app-content-panel shadow-none border-muted">
                         <CardContent class="p-0">
+                            <ListColumnHeader data-test-id="agents-list-header" :columns="AGENT_LIST_COLUMNS" :headings="AGENT_LIST_HEADINGS" />
                             <div data-testid="agents-list" class="divide-y">
                                 <AgentRowItem v-for="agent in items" :key="agent.id" :agent="agent" @edit="openEdit" @status="toggling = $event" @remove="removing = $event" />
                             </div>

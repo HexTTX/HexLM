@@ -9,6 +9,7 @@ import { TooltipButton } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, TooltipDropdownMenuTriggerButton } from '@/components/ui/dropdown-menu';
 import type { CloudVar } from '@/types/cloudVar';
 import { formatDateTime } from '@/utils/formatters';
+import { CLOUD_VAR_COLUMNS } from './cloudListGrids';
 
 const PREVIEW_CHARS = 300;
 
@@ -38,20 +39,33 @@ const updated = computed(() => {
     <div data-testid="cloud-var-row" class="px-3 py-2.5 lg:px-0 lg:py-0">
         <div
             data-testid="cloud-var-row-grid"
-            class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 text-sm lg:grid-cols-[minmax(200px,1fr)_minmax(260px,2fr)_120px_128px] lg:items-stretch lg:divide-x lg:divide-border/60"
+            :class="['grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 text-sm lg:items-stretch lg:gap-0', CLOUD_VAR_COLUMNS]"
         >
             <div data-testid="cloud-var-key-cell" class="min-w-0 lg:flex lg:flex-col lg:justify-center lg:p-3 lg:py-2">
                 <div class="flex min-w-0 items-center gap-2">
                     <p data-testid="cloud-var-key" class="truncate font-mono text-sm font-semibold text-foreground">{{ entry.key }}</p>
+                    <!-- Phones have no columns, so the lock stays beside the key there. -->
                     <Badge
                         v-if="entry.required_feat"
                         data-testid="cloud-var-lock"
                         variant="outline"
-                        class="h-5 max-w-[9rem] shrink-0 gap-1 border-primary/40 px-1.5 text-[10px] text-primary"
+                        class="h-5 max-w-[9rem] shrink-0 gap-1 border-primary/40 px-1.5 text-xs text-primary lg:hidden"
                     >
                         <Lock class="h-3 w-3 shrink-0" /><span class="truncate">{{ entry.required_feat }}</span>
                     </Badge>
                 </div>
+            </div>
+
+            <div data-testid="cloud-var-lock-cell" class="hidden min-w-0 lg:flex lg:items-center lg:p-3 lg:py-2">
+                <Badge
+                    v-if="entry.required_feat"
+                    data-testid="cloud-var-lock-wide"
+                    variant="outline"
+                    class="h-5 max-w-full gap-1 border-primary/40 px-1.5 text-xs text-primary"
+                >
+                    <Lock class="h-3 w-3 shrink-0" /><span class="truncate">{{ entry.required_feat }}</span>
+                </Badge>
+                <span v-else class="text-xs text-muted-foreground/60">—</span>
             </div>
 
             <div class="row-span-2 flex items-center justify-end lg:hidden">

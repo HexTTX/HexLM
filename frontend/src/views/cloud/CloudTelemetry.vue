@@ -26,6 +26,8 @@ import { TELEMETRY_RANGES, type TelemetryEvent, type TelemetryTypeCount } from '
 import { getErrorMessage } from '@/utils/errors';
 import UserHelpDialog from '@/views/license/components/UserHelpDialog.vue';
 import TelemetryEventRowItem from './components/TelemetryEventRowItem.vue';
+import ListColumnHeader from '@/components/ListColumnHeader.vue';
+import { TELEMETRY_EVENT_COLUMNS, TELEMETRY_EVENT_HEADINGS } from './components/cloudListGrids';
 
 const PAGE_SIZE = 50;
 // The type select needs a value for "every type"; the empty string is what the server takes.
@@ -254,7 +256,8 @@ function clearFilters() {
                     <ListEmptyState v-else-if="types.length === 0" data-testid="telemetry-empty" :icon="Activity" message="这段时间还没有埋点" compact />
                     <Card v-else data-testid="telemetry-summary" class="app-content-panel shadow-none border-muted">
                         <CardContent class="p-0">
-                            <div class="grid grid-cols-[minmax(0,1fr)_5.5rem_5rem] border-b px-3 py-2 text-xs font-semibold text-muted-foreground md:px-4">
+                            <!-- The same header look as ListColumnHeader, on every width since this table never folds. -->
+                            <div data-testid="telemetry-summary-header" class="grid grid-cols-[minmax(0,1fr)_5.5rem_5rem] border-b bg-muted/40 px-3 py-2 text-xs font-medium text-muted-foreground md:px-4">
                                 <span>事件类型</span><span class="text-right">条数</span><span class="text-right">人数</span>
                             </div>
                             <div class="max-h-64 divide-y overflow-y-auto">
@@ -283,6 +286,7 @@ function clearFilters() {
                         </ListEmptyState>
                         <Card v-else data-testid="telemetry-events" class="app-content-panel shadow-none border-muted">
                             <CardContent class="p-0">
+                                <ListColumnHeader data-test-id="telemetry-events-header" :columns="TELEMETRY_EVENT_COLUMNS" :headings="TELEMETRY_EVENT_HEADINGS" />
                                 <div class="divide-y">
                                     <TelemetryEventRowItem v-for="event in events" :key="event.event_id" :event="event" />
                                 </div>

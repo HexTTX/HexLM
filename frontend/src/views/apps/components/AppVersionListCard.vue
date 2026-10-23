@@ -10,6 +10,7 @@ import StaleDataAlert from '@/components/StaleDataAlert.vue';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import type { AppVersion } from '@/types/version';
 import AppVersionRowItem from './AppVersionRowItem.vue';
+import { VERSION_TABLE_COLUMNS } from './appVersionGrid';
 
 const props = defineProps<{
     versions: AppVersion[];
@@ -30,10 +31,10 @@ const emit = defineEmits<{
     manifest: [version: AppVersion];
 }>();
 
-// Tablets and phones list cards; wide screens a table. The table needs about 560px for its six
+// Tablets and phones list cards; wide screens a table. The table needs about 572px for its six
 // columns and three row actions, which the half-width card on a wide screen only has from about
 // 1320px, so below that it keeps the cards too.
-const TABLE_MIN_WIDTH = 560;
+const TABLE_MIN_WIDTH = 572;
 const wideScreen = useMediaQuery('(min-width: 1024px)');
 const listBox = ref<HTMLElement | null>(null);
 const { width } = useElementSize(listBox);
@@ -72,7 +73,7 @@ const layout = computed(() => wideScreen.value && width.value >= TABLE_MIN_WIDTH
                         <div
                             v-if="layout === 'table'"
                             data-testid="app-version-list-head"
-                            class="grid grid-cols-[minmax(0,1fr)_64px_76px_64px_88px_136px] items-center gap-x-2 border-b border-border/60 bg-muted/30 px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-muted-foreground"
+                            :class="['grid items-center gap-x-2 border-b border-border/60 bg-muted/40 px-3 py-2 text-xs font-medium text-muted-foreground', VERSION_TABLE_COLUMNS]"
                         >
                             <span>版本号</span>
                             <span>版本码</span>

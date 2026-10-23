@@ -20,7 +20,9 @@ import {
     CODE_LOG_CHANNEL_FILTERS, CODE_LOG_PURPOSE_FILTERS, CODE_LOG_RESULT_FILTERS, type CodeLog, type CodeLogStats,
 } from '@/types/codeLog';
 import { getErrorMessage } from '@/utils/errors';
+import ListColumnHeader from '@/components/ListColumnHeader.vue';
 import CodeLogRowItem from './CodeLogRowItem.vue';
+import { CODE_LOG_LIST_COLUMNS, CODE_LOG_LIST_HEADINGS } from './components/auditListGrids';
 
 const PAGE_SIZE = 20;
 
@@ -232,6 +234,7 @@ onMounted(() => {
                     />
                     <Card v-else class="app-content-panel shadow-none border-muted">
                         <CardContent class="p-0">
+                            <ListColumnHeader data-test-id="code-logs-list-header" :columns="CODE_LOG_LIST_COLUMNS" :headings="CODE_LOG_LIST_HEADINGS" />
                             <div data-testid="code-logs-list" class="divide-y">
                                 <CodeLogRowItem v-for="log in logs" :key="log.log_id" :log="log" />
                             </div>

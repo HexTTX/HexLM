@@ -33,11 +33,13 @@ import {
 } from '@/types/promotion';
 import { getErrorMessage } from '@/utils/errors';
 import UserHelpDialog from '@/views/license/components/UserHelpDialog.vue';
+import ListColumnHeader from '@/components/ListColumnHeader.vue';
 import CouponFormDialog, { type CouponFormPayload } from './components/CouponFormDialog.vue';
 import CouponRowItem from './components/CouponRowItem.vue';
 import type { PromotionRowOption } from './components/PromotionRowPicker.vue';
 import SaleFormDialog, { type SaleFormPayload } from './components/SaleFormDialog.vue';
 import SaleRowItem from './components/SaleRowItem.vue';
+import { COUPON_LIST_COLUMNS, COUPON_LIST_HEADINGS, SALE_LIST_COLUMNS, SALE_LIST_HEADINGS } from './components/promotionListGrid';
 
 const HELP_PAGES = [
     '【优惠券码】\n• 一张券一个码，很多人都能用；买家在网店或端内下单时填\n• 可以减固定金额，也可以打折（能设最多减多少）；可设满多少才能用、认哪几行价目\n• 总共能用几次、每人能用几次、有效期都能设；每人能用只管端内，网店买家是匿名的\n• 下单就占一次，单子没付关掉了会放回来；后台开单与批发不认券',
@@ -353,6 +355,13 @@ onMounted(() => {
                         </ListEmptyState>
                         <Card v-else class="app-content-panel shadow-none border-muted">
                             <CardContent class="p-0">
+                                <ListColumnHeader
+                                    v-if="tab === 'coupons'"
+                                    data-test-id="promotions-coupon-list-header"
+                                    :columns="COUPON_LIST_COLUMNS"
+                                    :headings="COUPON_LIST_HEADINGS"
+                                />
+                                <ListColumnHeader v-else data-test-id="promotions-sale-list-header" :columns="SALE_LIST_COLUMNS" :headings="SALE_LIST_HEADINGS" />
                                 <div v-if="tab === 'coupons'" data-testid="promotions-coupon-list" class="divide-y">
                                     <CouponRowItem
                                         v-for="item in coupons"

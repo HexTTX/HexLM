@@ -53,6 +53,15 @@ test('the toolbar sits on one row and the summary lines up with the events on de
   expect(Math.round(range.x + range.width)).toBe(Math.round(summary.x + summary.width))
   expect(Math.round(list.x)).toBe(Math.round(summary.x))
   expect(Math.round(list.width)).toBe(Math.round(summary.width))
+  // The events list titles its columns, each title over its column in every row.
+  const lefts = (selector: string) => page.locator(selector).evaluateAll(cells => cells.map(cell => Math.round(cell.getBoundingClientRect().left)))
+  const titles = await page.getByTestId('telemetry-events-header').evaluate(head => Array.from(head.children).map(cell => Math.round(cell.getBoundingClientRect().left)))
+  expect(titles).toHaveLength(5)
+  for (const [index, cell] of ['time', 'type', 'feat', 'user', 'extra'].entries()) {
+    for (const left of await lefts(`[data-testid="telemetry-event-${cell}-cell"]${cell === 'user' ? ' > div:first-child' : ''}`)) {
+      expect(Math.abs(left - titles[index]!), cell).toBeLessThanOrEqual(1)
+    }
+  }
 
   const request = page.waitForRequest(req => req.url().includes('/cloud/telemetry/events') && req.url().includes('event_type=crash'))
   await page.getByTestId('telemetry-type-row').filter({ hasText: 'crash' }).click()

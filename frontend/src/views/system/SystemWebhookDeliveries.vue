@@ -18,6 +18,7 @@ import ActionConfirmDialog from '@/components/ActionConfirmDialog.vue';
 import FilterTabs from '@/components/FilterTabs.vue';
 import ListEmptyState from '@/components/ListEmptyState.vue';
 import ListErrorState from '@/components/ListErrorState.vue';
+import ListColumnHeader from '@/components/ListColumnHeader.vue';
 import ListLoadingState from '@/components/ListLoadingState.vue';
 import { useScrollbarContentAlignment } from '@/composables/useScrollbarContentAlignment';
 import { useToast } from '@/composables/useToast';
@@ -39,6 +40,7 @@ import {
     type WebhookLinesResponse,
 } from '@/types/webhookEvent';
 import { WEBHOOKS_TAB_PATH } from './settingsPaths';
+import { WEBHOOK_DELIVERY_COLUMNS, WEBHOOK_DELIVERY_HEADINGS } from './webhookListGrid';
 
 const ALL = 'all';
 const selectTriggerClass = 'app-control-panel h-9 w-full border-muted/70 px-3 text-xs shadow-none hover:border-primary/30 hover:bg-muted/40 sm:w-32';
@@ -218,33 +220,40 @@ async function redeliver() {
                 </ListEmptyState>
                 <Card v-else class="app-content-panel border-muted shadow-none">
                     <CardContent class="p-0">
+                        <ListColumnHeader data-test-id="system-webhook-delivery-list-header" :columns="WEBHOOK_DELIVERY_COLUMNS" :headings="WEBHOOK_DELIVERY_HEADINGS" />
                         <div class="divide-y">
+                            <!-- Wide screens give the event type its own column; phones keep it beside the event ID. -->
                             <div
                                 v-for="item in items"
                                 :key="item.event_id"
                                 data-testid="system-webhook-delivery-row"
                                 role="button"
                                 tabindex="0"
-                                class="flex cursor-pointer items-center gap-3 px-3 py-2.5 hover:bg-muted/40 lg:px-4"
+                                :class="['flex cursor-pointer items-center gap-3 px-3 py-2.5 hover:bg-muted/40 lg:grid lg:gap-0 lg:px-0', WEBHOOK_DELIVERY_COLUMNS]"
                                 @click="openDetail(item)"
                                 @keydown.enter="openDetail(item)"
                             >
-                                <div class="min-w-0 flex-1">
+                                <div class="min-w-0 flex-1 lg:px-3">
                                     <div class="flex min-w-0 items-center gap-2">
-                                        <Badge data-testid="system-webhook-delivery-event" variant="outline" class="h-5 shrink-0 px-1.5 text-[10px] shadow-none">
-                                            {{ WEBHOOK_EVENT_LABELS[item.event_type] ?? item.event_type }}
-                                        </Badge>
                                         <span data-testid="system-webhook-delivery-id" class="min-w-0 truncate font-mono text-xs text-foreground">{{ item.event_id }}</span>
                                         <TooltipButton label="复制事件编号" variant="ghost" size="icon" class="hidden h-6 w-6 shrink-0 text-muted-foreground sm:inline-flex" @click.stop="copyEventID(item)">
                                             <Copy class="h-3 w-3" />
                                         </TooltipButton>
+                                        <Badge data-testid="system-webhook-delivery-event-inline" variant="outline" class="h-5 shrink-0 px-1.5 text-xs font-normal shadow-none lg:hidden">
+                                            {{ WEBHOOK_EVENT_LABELS[item.event_type] ?? item.event_type }}
+                                        </Badge>
                                     </div>
                                     <p data-testid="system-webhook-delivery-meta" class="mt-0.5 truncate text-xs text-muted-foreground">
                                         {{ lineNames[item.app_id] ?? item.app_id }} · {{ eventMomentWords(item.created_at) }} 入队<span v-if="item.last_result" class="max-sm:hidden"> · {{ deliveryResultWords(item.last_result) }}</span>
                                     </p>
                                 </div>
-                                <div class="flex shrink-0 flex-col items-end gap-0.5">
-                                    <Badge data-testid="system-webhook-delivery-status" variant="outline" :class="cn('h-5 px-1.5 text-[10px] shadow-none', DELIVERY_STATUS_CLASSES[item.status])">
+                                <div data-testid="system-webhook-delivery-event-cell" class="hidden min-w-0 lg:flex lg:items-center lg:px-3">
+                                    <Badge data-testid="system-webhook-delivery-event" variant="outline" class="h-5 max-w-full shrink-0 truncate px-1.5 text-xs font-normal shadow-none">
+                                        {{ WEBHOOK_EVENT_LABELS[item.event_type] ?? item.event_type }}
+                                    </Badge>
+                                </div>
+                                <div class="flex shrink-0 flex-col items-end gap-0.5 lg:px-3">
+                                    <Badge data-testid="system-webhook-delivery-status" variant="outline" :class="cn('h-5 px-1.5 text-xs shadow-none', DELIVERY_STATUS_CLASSES[item.status])">
                                         {{ DELIVERY_STATUS_LABELS[item.status] }}
                                     </Badge>
                                     <span data-testid="system-webhook-delivery-when" class="text-[11px] tabular-nums text-muted-foreground">{{ deliveryStatusWords(item) }}</span>

@@ -27,7 +27,11 @@ import {
     type PayoutRecord, type PayoutRecordListResponse,
 } from '@/types/commission';
 import { getErrorMessage } from '@/utils/errors';
+import ListColumnHeader from '@/components/ListColumnHeader.vue';
 import CommissionRow from './components/CommissionRow.vue';
+import {
+    AGENT_COMMISSION_COLUMNS, AGENT_COMMISSION_HEADINGS, AGENT_PAYOUT_RECORD_COLUMNS, AGENT_PAYOUT_RECORD_HEADINGS,
+} from './components/agentListGrids';
 import PayoutRecordRow from './components/PayoutRecordRow.vue';
 
 const EMPTY_SUMMARY: CommissionSummary = { locked_minor: 0, due_minor: 0, paid_minor: 0 };
@@ -176,33 +180,37 @@ onMounted(() => {
             </CardContent>
         </Card>
 
-        <Tabs v-model="tab">
-            <TabsList data-testid="agent-commissions-tabs" :class="['app-control-panel sm:inline-flex sm:w-auto', compactTabsListClass()]">
-                <TabsTrigger value="commissions" data-testid="agent-commissions-tab-commissions" :class="compactTabsTriggerClass">佣金明细</TabsTrigger>
-                <TabsTrigger value="payouts" data-testid="agent-commissions-tab-payouts" :class="compactTabsTriggerClass">打款记录</TabsTrigger>
-            </TabsList>
-        </Tabs>
+        <!-- The tabs open the toolbar row from lg, where the search and the state filter fit beside them;
+             the payouts have no toolbar, so there they keep the row to themselves. -->
+        <div data-testid="agent-commissions-header" class="flex flex-col gap-2 lg:flex-row lg:items-center">
+            <Tabs v-model="tab">
+                <TabsList data-testid="agent-commissions-tabs" :class="['app-control-panel sm:inline-flex sm:w-auto', compactTabsListClass(), 'sm:h-9']">
+                    <TabsTrigger value="commissions" data-testid="agent-commissions-tab-commissions" :class="compactTabsTriggerClass">佣金明细</TabsTrigger>
+                    <TabsTrigger value="payouts" data-testid="agent-commissions-tab-payouts" :class="compactTabsTriggerClass">打款记录</TabsTrigger>
+                </TabsList>
+            </Tabs>
 
-        <div v-if="tab === 'commissions'" data-testid="agent-commissions-toolbar" class="flex flex-col gap-2 sm:flex-row sm:items-center">
-            <div class="relative min-w-0 sm:min-w-[200px] sm:flex-1">
-                <Search class="pointer-events-none absolute left-3 top-1/2 z-10 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                <Input
-                    id="agent-commissions-search"
-                    v-model="search"
-                    data-testid="agent-commissions-search"
-                    aria-label="搜索佣金"
-                    placeholder="搜索订单号或打款流水号"
-                    class="app-control-panel h-9 pl-9"
+            <div v-if="tab === 'commissions'" data-testid="agent-commissions-toolbar" class="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center lg:flex-1">
+                <div class="relative min-w-0 sm:min-w-[200px] sm:flex-1">
+                    <Search class="pointer-events-none absolute left-3 top-1/2 z-10 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                    <Input
+                        id="agent-commissions-search"
+                        v-model="search"
+                        data-testid="agent-commissions-search"
+                        aria-label="搜索佣金"
+                        placeholder="搜索订单号或打款流水号"
+                        class="app-control-panel h-9 pl-9"
+                    />
+                </div>
+                <FilterTabs
+                    v-model="status"
+                    :options="COMMISSION_STATUS_FILTERS"
+                    ariaLabel="筛选佣金状态"
+                    test-id="agent-commissions-status-filter"
+                    option-test-id-prefix="agent-commissions-status"
+                    class="w-full sm:w-auto"
                 />
             </div>
-            <FilterTabs
-                v-model="status"
-                :options="COMMISSION_STATUS_FILTERS"
-                ariaLabel="筛选佣金状态"
-                test-id="agent-commissions-status-filter"
-                option-test-id-prefix="agent-commissions-status"
-                class="w-full sm:w-auto"
-            />
         </div>
 
         <div
@@ -224,6 +232,18 @@ onMounted(() => {
                     </ListEmptyState>
                     <Card v-else class="app-content-panel shadow-none border-muted">
                         <CardContent class="p-0">
+                            <ListColumnHeader
+                                v-if="tab === 'commissions'"
+                                data-test-id="agent-commissions-list-header"
+                                :columns="AGENT_COMMISSION_COLUMNS"
+                                :headings="AGENT_COMMISSION_HEADINGS"
+                            />
+                            <ListColumnHeader
+                                v-else
+                                data-test-id="agent-commissions-payout-header"
+                                :columns="AGENT_PAYOUT_RECORD_COLUMNS"
+                                :headings="AGENT_PAYOUT_RECORD_HEADINGS"
+                            />
                             <div v-if="tab === 'commissions'" data-testid="agent-commissions-list" class="divide-y">
                                 <CommissionRow v-for="item in commissions" :key="item.commission_id" :item="item" agent-view />
                             </div>

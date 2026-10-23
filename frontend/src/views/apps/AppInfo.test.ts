@@ -671,16 +671,14 @@ describe('AppInfo', () => {
       'grid-cols-1',
       'sm:grid-cols-2'
     ]))
-    expect(wrapper.get('[data-testid="app-business-billing-options"]').classes()).toEqual(expect.arrayContaining([
-      'grid-cols-2',
-      'sm:grid-cols-1'
-    ]))
-    // Four authorization tiles stay 2x2 at every width; billing : authorization is 35 : 65 from sm up.
-    expect(wrapper.get('[data-testid="app-business-login-options"]').classes()).toContain('grid-cols-2')
-    expect(wrapper.get('[data-testid="app-business-login-options"]').classes()).not.toContain('sm:grid-cols-1')
+    // Billing is one choice of two, so it is the same segmented control as the risk tier.
+    expect(wrapper.find('[data-testid="app-business-billing-options"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="app-business-billing"]').attributes('role')).toBe('radiogroup')
+    // The four authorization tiles are 2x2 on phones and one row from sm up; billing : authorization is 35 : 65 from sm up.
+    expect(wrapper.get('[data-testid="app-business-login-options"]').classes()).toEqual(expect.arrayContaining(['grid-cols-2', 'sm:grid-cols-4']))
     expect(wrapper.get('[data-testid="app-business-modes-grid"]').classes()).toEqual(expect.arrayContaining([
       'grid-cols-1',
-      'sm:grid-cols-[minmax(0,35fr)_minmax(0,65fr)]'
+      'xl:grid-cols-[minmax(0,35fr)_minmax(0,65fr)]'
     ]))
     expect(wrapper.get('[data-testid="app-info-footer-bar"]').classes()).toEqual(expect.arrayContaining([
       'px-3',

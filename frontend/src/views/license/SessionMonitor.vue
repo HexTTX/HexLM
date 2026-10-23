@@ -206,7 +206,7 @@ const disconnectDescription = computed(() => {
                             <div
                                 v-if="layout === 'table'"
                                 data-testid="session-list-head"
-                                class="grid grid-cols-[minmax(0,1.1fr)_minmax(0,1.3fr)_minmax(0,1.2fr)_92px_84px_60px_72px] items-center gap-x-3 border-b px-4 py-2 text-[10px] font-bold uppercase tracking-wider text-muted-foreground"
+                                class="grid grid-cols-[minmax(0,1.1fr)_minmax(0,1.3fr)_minmax(0,1.2fr)_92px_84px_60px_72px] items-center gap-x-3 border-b bg-muted/40 px-4 py-2 text-xs font-medium text-muted-foreground"
                             >
                                 <span>用户</span>
                                 <span>设备 · 版本</span>

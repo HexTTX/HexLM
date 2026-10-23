@@ -11,6 +11,7 @@ import { Button, TooltipButton } from '@/components/ui/button';
 import ConfirmDeleteDialog from '@/components/ConfirmDeleteDialog.vue';
 import ListEmptyState from '@/components/ListEmptyState.vue';
 import ListErrorState from '@/components/ListErrorState.vue';
+import ListColumnHeader from '@/components/ListColumnHeader.vue';
 import ListLoadingState from '@/components/ListLoadingState.vue';
 import { useTeleportTargetAvailability } from '@/composables/useTeleportTargetAvailability';
 import { useScrollbarContentAlignment } from '@/composables/useScrollbarContentAlignment';
@@ -18,6 +19,7 @@ import { useToast } from '@/composables/useToast';
 import { cn } from '@/lib/utils';
 import { getErrorMessage } from '@/utils/errors';
 import { OAUTH_ISSUER_HINTS, OAUTH_ISSUER_LABELS, type OAuthAppView } from '@/types/oauthApp';
+import { OAUTH_APP_COLUMNS, OAUTH_APP_HEADINGS } from './credentialListGrid';
 import { OAUTH_APP_ADD_PATH, oauthAppEditPath } from './settingsPaths';
 import { oauthIssuerStyles, oauthCallbackUrl } from './oauthAppDisplay';
 import { Copy, KeyRound, Plus, Settings, Shield, Trash2 } from 'lucide-vue-next';
@@ -121,12 +123,13 @@ const closeDeleteDialog = (open: boolean) => {
 
                 <Card v-else-if="apps.length > 0" class="app-content-panel border-muted shadow-none">
                     <CardContent class="p-0">
+                        <ListColumnHeader data-test-id="system-oauth-app-list-header" show-from="sm" :columns="OAUTH_APP_COLUMNS" :headings="OAUTH_APP_HEADINGS" />
                         <div class="divide-y">
                             <div
                                 v-for="app in apps"
                                 :key="app.issuer"
                                 :data-testid="`system-oauth-app-row-${app.issuer}`"
-                                class="group grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 px-3 py-2 sm:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1.6fr)_76px_80px] sm:gap-0 sm:px-0 sm:py-0"
+                                :class="['group grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 px-3 py-2 sm:gap-0 sm:px-0 sm:py-0', OAUTH_APP_COLUMNS]"
                             >
                                 <div class="flex min-w-0 items-center gap-2 sm:px-3 sm:py-2">
                                     <div :class="cn('flex h-8 w-8 shrink-0 items-center justify-center rounded-lg', oauthIssuerStyles[app.issuer].bg)">
@@ -137,26 +140,26 @@ const closeDeleteDialog = (open: boolean) => {
                                         <p class="truncate text-[10px] text-muted-foreground">{{ OAUTH_ISSUER_HINTS[app.issuer] }}</p>
                                     </div>
                                 </div>
-                                <div class="flex items-center justify-end sm:order-4 sm:justify-center sm:self-stretch sm:border-l sm:border-border/60">
+                                <div class="flex items-center justify-end sm:order-4 sm:justify-center sm:self-stretch">
                                     <Badge
                                         :data-testid="`system-oauth-app-${app.issuer}-status`"
-                                        :class="cn('h-5 shrink-0 text-[10px]', app.enabled ? 'bg-green-500/10 text-green-500' : 'bg-red-500/10 text-red-500')"
+                                        :class="cn('h-5 shrink-0 text-xs', app.enabled ? 'bg-green-500/10 text-green-500' : 'bg-red-500/10 text-red-500')"
                                     >{{ app.enabled ? '已启用' : '已停用' }}</Badge>
                                 </div>
-                                <div class="col-span-2 min-w-0 sm:order-2 sm:col-span-1 sm:self-stretch sm:border-l sm:border-border/60 sm:px-3 sm:py-2">
+                                <div class="col-span-2 min-w-0 sm:order-2 sm:col-span-1 sm:flex sm:flex-col sm:justify-center sm:self-stretch sm:px-3 sm:py-2">
                                     <p :data-testid="`system-oauth-app-${app.issuer}-app-id`" class="truncate font-mono text-xs text-foreground">{{ app.app_id }}</p>
-                                    <p class="text-[10px] text-muted-foreground">AppID</p>
+                                    <p class="text-[10px] text-muted-foreground sm:hidden">AppID</p>
                                 </div>
-                                <div class="col-span-2 flex min-w-0 items-center gap-1 sm:order-3 sm:col-span-1 sm:self-stretch sm:border-l sm:border-border/60 sm:px-3 sm:py-2">
+                                <div class="col-span-2 flex min-w-0 items-center gap-1 sm:order-3 sm:col-span-1 sm:self-stretch sm:px-3 sm:py-2">
                                     <div class="min-w-0 flex-1">
                                         <p :data-testid="`system-oauth-app-${app.issuer}-callback`" class="truncate font-mono text-xs text-foreground">{{ oauthCallbackUrl(app.callback_url) }}</p>
-                                        <p class="text-[10px] text-muted-foreground">回调地址</p>
+                                        <p class="text-[10px] text-muted-foreground sm:hidden">回调地址</p>
                                     </div>
                                     <TooltipButton label="复制回调地址" variant="ghost" size="icon" class="h-7 w-7 shrink-0 text-muted-foreground" @click="copyCallback(app)">
                                         <Copy class="h-3.5 w-3.5" />
                                     </TooltipButton>
                                 </div>
-                                <div class="col-span-2 flex items-center justify-end gap-0.5 sm:order-5 sm:col-span-1 sm:self-stretch sm:border-l sm:border-border sm:px-2">
+                                <div class="col-span-2 flex items-center justify-end gap-0.5 sm:order-5 sm:col-span-1 sm:self-stretch sm:px-2">
                                     <TooltipButton
                                         :data-testid="`system-oauth-app-${app.issuer}-edit`"
                                         label="应用配置"

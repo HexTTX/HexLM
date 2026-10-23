@@ -26,6 +26,8 @@ import FuncAccountCard, { type FuncAccountPayload } from './components/FuncAccou
 import FuncFormDialog, { type FuncFormPayload } from './components/FuncFormDialog.vue';
 import FuncRotateDialog from './components/FuncRotateDialog.vue';
 import FuncRowItem from './components/FuncRowItem.vue';
+import ListColumnHeader from '@/components/ListColumnHeader.vue';
+import { FUNC_COLUMNS, FUNC_HEADINGS } from './components/cloudListGrids';
 
 const HELP_PAGES = [
     '【云端函数】\n• 平台不跑你的代码：函数放在你自己的阿里云函数计算里\n• 客户端按函数标识要凭证，服务端用这里的账号扮演角色，换出只能调这一个函数、15 分钟到期的临时凭证\n• 同一个函数大家共用一份凭证，快到期才换新的\n• AccessKey 请用 RAM 子账号，角色只给调函数的权限',
@@ -323,6 +325,7 @@ async function confirmRemove() {
                         </ListEmptyState>
                         <Card v-else data-testid="cloud-functions-card" class="app-content-panel shadow-none border-muted">
                             <CardContent class="p-0">
+                                <ListColumnHeader data-test-id="cloud-functions-list-header" :columns="FUNC_COLUMNS" :headings="FUNC_HEADINGS" />
                                 <div data-testid="cloud-functions-list" class="divide-y">
                                     <FuncRowItem
                                         v-for="item in items"

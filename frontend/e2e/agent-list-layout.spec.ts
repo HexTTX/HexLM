@@ -102,6 +102,19 @@ for (const size of [DESKTOP, LAPTOP, TABLET]) {
 
     await expect(page.getByTestId('agent-kind')).toHaveText(['批发型', '推广型', '推广型'])
     await expect(page.getByTestId('agent-status')).toHaveText(['正常', '待审核', '停用'])
+    // From lg the kind and the state have columns of their own under the header; below it the kind
+    // stays beside the name and the state sits just before the actions.
+    const statuses = await boxesOf(page.getByTestId('agent-status'))
+    if (size.width >= 1024) {
+      await expect(page.getByTestId('agents-list-header')).toBeVisible()
+      await expect(page.getByTestId('agent-kind-inline').first()).toBeHidden()
+      for (const status of statuses) near(status.left, statuses[0]!.left)
+    } else {
+      await expect(page.getByTestId('agents-list-header')).toBeHidden()
+      await expect(page.getByTestId('agent-kind-inline').first()).toBeVisible()
+      const edits = await boxesOf(page.getByTestId('agent-edit'))
+      statuses.forEach((status, index) => expect(status.right).toBeLessThan(edits[index]!.left))
+    }
     await expect(page.getByTestId('agent-ladder')).toHaveText(['3 档 · 5%–12%', '未设阶梯', '1 档 · 3%'])
     await expect(page.getByTestId('agent-wholesale')).toHaveText(['批发八折 · 起订 10 张'])
     await expect(page.getByTestId('agent-upline')).toHaveText(['直属', '上级 星河数码科技有限公司', '直属'])

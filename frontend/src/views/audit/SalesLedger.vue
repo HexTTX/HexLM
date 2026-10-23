@@ -35,7 +35,9 @@ import UserHelpDialog from '@/views/license/components/UserHelpDialog.vue';
 import OrderDialog from '@/views/market/components/OrderDialog.vue';
 import LedgerPeriodCard from './components/LedgerPeriodCard.vue';
 import LedgerRangeDialog from './components/LedgerRangeDialog.vue';
+import ListColumnHeader from '@/components/ListColumnHeader.vue';
 import LedgerRowItem from './components/LedgerRowItem.vue';
+import { LEDGER_LIST_COLUMNS, LEDGER_LIST_HEADINGS } from './components/auditListGrids';
 
 const HELP_PAGES = [
     '【销售流水】\n• 一笔钱一行：收款记正数，退款与佣金打款记负数\n• 收款按钱到账那一刻落到哪天，退款按钱退回那一刻，佣金按标已打款那一刻\n• 跨软件线列出，零金额的发卡单不进流水\n• 已关闭却被渠道收了钱的单，在对账差异里处理',
@@ -398,6 +400,7 @@ onMounted(() => {
                     </ListEmptyState>
                     <Card v-else class="app-content-panel shadow-none border-muted">
                         <CardContent class="p-0">
+                            <ListColumnHeader data-test-id="ledger-list-header" :columns="LEDGER_LIST_COLUMNS" :headings="LEDGER_LIST_HEADINGS" />
                             <div data-testid="ledger-list" class="divide-y">
                                 <LedgerRowItem
                                     v-for="item in items"

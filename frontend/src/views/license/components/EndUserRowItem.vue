@@ -10,6 +10,7 @@ import type { EndUserAction } from './EndUserActions.vue';
 import EndUserActionMenu from './EndUserActionMenu.vue';
 import EndUserStatusBadges from './EndUserStatusBadges.vue';
 import { OWNER_END_USER_PORTAL, type EndUserPortal } from './endUserPortal';
+import { END_USER_LIST_COLUMNS } from './endUserListGrid';
 
 const props = withDefaults(defineProps<{
     user: EndUserListItem;
@@ -58,14 +59,15 @@ const lastSeenText = computed(() => props.user.last_seen_at ? formatDateTime(pro
     >
         <div
             data-testid="end-user-row-grid"
-            class="grid grid-cols-[32px_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 text-sm lg:grid-cols-[minmax(240px,1.5fr)_88px_minmax(200px,1.3fr)_minmax(150px,1fr)_150px_56px] lg:items-stretch lg:gap-0 lg:divide-x lg:divide-border/60"
+            :class="['grid grid-cols-[32px_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 text-sm lg:items-stretch lg:gap-0', END_USER_LIST_COLUMNS]"
         >
             <div data-testid="end-user-identity-cell" class="contents lg:flex lg:min-w-0 lg:items-center lg:gap-2 lg:p-3 lg:py-2">
                 <IdenticonAvatar :seed="user.id" size="sm" :label="`${displayName}头像`" class="row-span-2 self-start lg:row-span-1 lg:self-center" />
                 <div class="min-w-0">
                     <div class="flex min-w-0 items-center gap-2">
                         <p data-testid="end-user-name" class="truncate font-semibold text-foreground">{{ displayName }}</p>
-                        <Badge v-if="user.level > 0" variant="outline" class="h-4 shrink-0 border-primary/30 px-1.5 text-[10px] text-primary">等级 {{ user.level }}</Badge>
+                        <!-- Phones have no columns, so the level stays beside the name there. -->
+                        <Badge v-if="user.level > 0" variant="outline" class="h-5 shrink-0 border-primary/30 px-1.5 text-xs font-normal text-primary lg:hidden">等级 {{ user.level }}</Badge>
                     </div>
                     <p data-testid="end-user-subline" class="hidden truncate text-xs text-muted-foreground lg:block">{{ subline }}</p>
                     <div data-testid="end-user-mobile-summary" class="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground lg:hidden">
@@ -77,8 +79,13 @@ const lastSeenText = computed(() => props.user.last_seen_at ? formatDateTime(pro
                 </div>
             </div>
 
+            <div data-testid="end-user-level-cell" class="hidden lg:flex lg:items-center lg:justify-center lg:p-3 lg:py-2">
+                <Badge v-if="user.level > 0" variant="outline" class="h-5 border-primary/30 px-1.5 text-xs font-normal text-primary">等级 {{ user.level }}</Badge>
+                <span v-else class="text-xs text-muted-foreground/60">—</span>
+            </div>
+
             <div data-testid="end-user-mode-cell" class="hidden lg:flex lg:items-center lg:justify-center lg:p-3 lg:py-2">
-                <Badge variant="outline" class="h-5 border-border/70 text-[10px] text-muted-foreground">{{ END_USER_MODE_LABELS[user.mode] }}</Badge>
+                <Badge variant="outline" class="h-5 border-border/70 text-xs font-normal text-muted-foreground">{{ END_USER_MODE_LABELS[user.mode] }}</Badge>
             </div>
 
             <div data-testid="end-user-rights-cell" class="hidden min-w-0 lg:flex lg:flex-col lg:justify-center lg:p-3 lg:py-2">

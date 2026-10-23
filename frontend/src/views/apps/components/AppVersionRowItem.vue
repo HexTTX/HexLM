@@ -8,6 +8,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button, TooltipButton } from '@/components/ui/button';
 import { platformLabel, PUSH_STATE_LABELS, pushStatus, VERSION_STATUS_LABELS, type AppVersion, type PushState } from '@/types/version';
 import { formatDateTime, formatFileSize } from '@/utils/formatters';
+import { VERSION_TABLE_COLUMNS } from './appVersionGrid';
 
 const props = defineProps<{
     version: AppVersion;
@@ -54,16 +55,14 @@ const handInLabel = computed(() => props.version.download_url ? '重交清单…
         data-testid="app-version-row"
         :data-version-id="version.version_id"
         :class="layout === 'table'
-            ? 'grid grid-cols-[minmax(0,1fr)_64px_76px_64px_88px_136px] items-center gap-x-2 px-3 py-2 text-sm'
+            ? `grid ${VERSION_TABLE_COLUMNS} items-center gap-x-2 px-3 py-2 text-sm`
             : 'space-y-1.5 px-3 py-3 text-sm'"
     >
         <template v-if="layout === 'table'">
             <div class="min-w-0">
                 <div class="flex min-w-0 items-center gap-2">
                     <span data-testid="app-version-number" class="truncate font-mono font-semibold text-foreground">{{ version.version_number }}</span>
-                    <HoverTooltip v-if="push" :content="pushDetail">
-                        <Badge data-testid="app-version-push" :data-push-state="push.state" :class="['h-5 shrink-0 border-transparent text-[10px] shadow-none', pushClass[push.state]]">{{ PUSH_STATE_LABELS[push.state] }}</Badge>
-                    </HoverTooltip>
+                    <!-- The version ID is a copyable identifier of the version itself, so it stays beside the number. -->
                     <HoverTooltip content="复制版本 ID">
                         <button
                             type="button"
@@ -82,9 +81,13 @@ const handInLabel = computed(() => props.version.download_url ? '重交清单…
             </div>
             <span data-testid="app-version-code" class="font-mono text-xs text-muted-foreground">{{ version.version_code }}</span>
             <span data-testid="app-version-platform" class="truncate text-xs text-muted-foreground">{{ platformLabel(version.platform) }}</span>
-            <span>
-                <Badge data-testid="app-version-status" :class="['h-5 border-transparent text-[10px] shadow-none', statusClass]">{{ VERSION_STATUS_LABELS[version.status] }}</Badge>
-            </span>
+            <!-- The version state over whether it is offered as an upgrade: both are states, so they share a column. -->
+            <div data-testid="app-version-status-cell" class="flex min-w-0 flex-col items-start gap-1">
+                <Badge data-testid="app-version-status" :class="['h-5 border-transparent text-xs shadow-none', statusClass]">{{ VERSION_STATUS_LABELS[version.status] }}</Badge>
+                <HoverTooltip v-if="push" :content="pushDetail">
+                    <Badge data-testid="app-version-push" :data-push-state="push.state" :class="['h-5 border-transparent text-xs shadow-none', pushClass[push.state]]">{{ PUSH_STATE_LABELS[push.state] }}</Badge>
+                </HoverTooltip>
+            </div>
             <span data-testid="app-version-date" class="font-mono text-xs text-muted-foreground">{{ publishedDate }}</span>
             <div class="flex items-center justify-end gap-1">
                 <TooltipButton data-testid="app-version-copy-key" label="复制公钥" variant="ghost" size="icon" class="h-8 w-8 text-muted-foreground hover:text-foreground" @click="emit('copy-public-key', version)">
@@ -119,9 +122,9 @@ const handInLabel = computed(() => props.version.download_url ? '重交清单…
         <template v-else>
             <div class="flex min-w-0 items-center gap-2">
                 <span data-testid="app-version-number" class="truncate font-mono font-semibold text-foreground">{{ version.version_number }}</span>
-                <Badge data-testid="app-version-status" :class="['h-5 shrink-0 border-transparent text-[10px] shadow-none', statusClass]">{{ VERSION_STATUS_LABELS[version.status] }}</Badge>
+                <Badge data-testid="app-version-status" :class="['h-5 shrink-0 border-transparent text-xs shadow-none', statusClass]">{{ VERSION_STATUS_LABELS[version.status] }}</Badge>
                 <HoverTooltip v-if="push" :content="pushDetail">
-                    <Badge data-testid="app-version-push" :data-push-state="push.state" :class="['h-5 shrink-0 border-transparent text-[10px] shadow-none', pushClass[push.state]]">{{ PUSH_STATE_LABELS[push.state] }}</Badge>
+                    <Badge data-testid="app-version-push" :data-push-state="push.state" :class="['h-5 shrink-0 border-transparent text-xs shadow-none', pushClass[push.state]]">{{ PUSH_STATE_LABELS[push.state] }}</Badge>
                 </HoverTooltip>
                 <div class="ml-auto flex shrink-0 items-center gap-1">
                     <TooltipButton data-testid="app-version-copy-key" label="复制公钥" variant="ghost" size="icon" class="h-10 w-10 sm:h-8 sm:w-8 text-muted-foreground hover:text-foreground" @click="emit('copy-public-key', version)">

@@ -23,6 +23,8 @@ import { getErrorMessage } from '@/utils/errors';
 import CardBatchDetailDialog from './components/CardBatchDetailDialog.vue';
 import CardBatchListToolbar from './components/CardBatchListToolbar.vue';
 import CardBatchRowItem from './components/CardBatchRowItem.vue';
+import ListColumnHeader from '@/components/ListColumnHeader.vue';
+import { CARD_BATCH_LIST_COLUMNS, CARD_BATCH_LIST_HEADINGS } from './components/cardBatchListGrid';
 import CardLookupDialog from './components/CardLookupDialog.vue';
 import CardRevokeActions from './components/CardRevokeActions.vue';
 import TrialCardIssueDialog from './components/TrialCardIssueDialog.vue';
@@ -233,6 +235,7 @@ function openUser(userId: string) {
                     </ListEmptyState>
                     <Card v-else class="app-content-panel shadow-none border-muted">
                         <CardContent class="p-0">
+                            <ListColumnHeader data-test-id="card-batch-list-header" :columns="CARD_BATCH_LIST_COLUMNS" :headings="CARD_BATCH_LIST_HEADINGS" />
                             <div data-testid="card-batch-list" class="divide-y">
                                 <CardBatchRowItem
                                     v-for="batch in batches"

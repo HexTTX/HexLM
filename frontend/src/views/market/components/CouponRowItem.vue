@@ -1,7 +1,7 @@
 <script setup lang="ts">
-// CouponRowItem: one coupon: its code with a copy button, name and state over what it takes off,
-// what it needs and its term; how much of it has gone on the right. Phones fold the actions into a
-// menu and keep the shorter line.
+// CouponRowItem: one coupon: its code with a copy button and name over what it takes off, what it
+// needs and its term; how much of it has gone and its state on the right. Phones fold the actions
+// into a menu and keep the shorter line.
 import { computed } from 'vue';
 import { Copy, MoreHorizontal, Pause, Pencil, Play, Trash2 } from 'lucide-vue-next';
 import { Badge } from '@/components/ui/badge';
@@ -9,6 +9,7 @@ import { TooltipButton } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, TooltipDropdownMenuTriggerButton } from '@/components/ui/dropdown-menu';
 import { useToast } from '@/composables/useToast';
 import { COUPON_STATE_LABELS, PROMOTION_STATE_CLASSES, couponMeta, couponUseWords, type Coupon } from '@/types/promotion';
+import { COUPON_LIST_COLUMNS } from './promotionListGrid';
 
 const props = defineProps<{
     coupon: Coupon;
@@ -36,26 +37,30 @@ async function copyCode() {
 </script>
 
 <template>
-    <div data-testid="coupon-row" class="flex items-center gap-3 px-3 py-2.5 lg:px-4">
-        <div class="min-w-0 flex-1">
+    <!-- Wide screens lay the coupon out in the list's columns; narrower ones keep one card with the
+         state at the right, before the menu. -->
+    <div data-testid="coupon-row" :class="['flex items-center gap-3 px-3 py-2.5 lg:grid lg:items-center lg:gap-0 lg:px-0', COUPON_LIST_COLUMNS]">
+        <div data-testid="coupon-main-cell" class="min-w-0 flex-1 lg:px-3">
             <div class="flex min-w-0 items-center gap-2">
                 <span data-testid="coupon-code" class="shrink-0 font-mono text-sm font-semibold text-foreground">{{ coupon.code }}</span>
                 <TooltipButton data-testid="coupon-copy" label="复制券码" variant="ghost" size="icon" class="h-6 w-6 shrink-0 text-muted-foreground" @click="copyCode">
                     <Copy class="h-3.5 w-3.5" />
                 </TooltipButton>
                 <span data-testid="coupon-name" class="min-w-0 truncate text-sm text-foreground">{{ coupon.name }}</span>
-                <Badge data-testid="coupon-state" variant="outline" :class="['h-5 shrink-0 px-1.5 text-[10px] shadow-none', PROMOTION_STATE_CLASSES[coupon.state]]">
-                    {{ COUPON_STATE_LABELS[coupon.state] }}
-                </Badge>
             </div>
             <p data-testid="coupon-meta" class="mt-0.5 truncate text-xs text-muted-foreground">
                 <span class="sm:hidden">{{ couponMeta(coupon, true) }}</span>
                 <span class="hidden sm:inline">{{ couponMeta(coupon) }}</span>
             </p>
         </div>
-        <span data-testid="coupon-uses" class="shrink-0 text-xs tabular-nums text-muted-foreground">{{ couponUseWords(coupon) }}</span>
+        <span data-testid="coupon-uses" class="shrink-0 text-xs tabular-nums text-muted-foreground lg:px-3 lg:text-right">{{ couponUseWords(coupon) }}</span>
+        <div data-testid="coupon-state-cell" class="shrink-0 lg:px-3">
+            <Badge data-testid="coupon-state" variant="outline" :class="['h-5 shrink-0 px-1.5 text-xs shadow-none', PROMOTION_STATE_CLASSES[coupon.state]]">
+                {{ COUPON_STATE_LABELS[coupon.state] }}
+            </Badge>
+        </div>
 
-        <div data-testid="coupon-actions" class="hidden shrink-0 items-center gap-1 lg:flex">
+        <div data-testid="coupon-actions" class="hidden shrink-0 items-center justify-end gap-1 lg:flex lg:px-3">
             <TooltipButton data-testid="coupon-edit" label="编辑券" variant="ghost" size="icon" class="h-8 w-8" @click="emit('edit', coupon)">
                 <Pencil class="h-3.5 w-3.5" />
             </TooltipButton>

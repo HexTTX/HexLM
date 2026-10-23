@@ -72,7 +72,7 @@ const signedIn = computed(() => {
             <span data-testid="session-heartbeat" class="truncate text-xs text-muted-foreground">{{ heartbeat }}</span>
             <span>
                 <HoverTooltip :content="statusHint">
-                    <Badge data-testid="session-status" :class="['h-5 border-transparent text-[10px] shadow-none', SESSION_STATUS_CLASSES[session.status]]">{{ SESSION_STATUS_LABELS[session.status] }}</Badge>
+                    <Badge data-testid="session-status" :class="['h-5 border-transparent text-xs shadow-none', SESSION_STATUS_CLASSES[session.status]]">{{ SESSION_STATUS_LABELS[session.status] }}</Badge>
                 </HoverTooltip>
             </span>
             <div class="flex justify-end" @click.stop @keydown.enter.stop>
@@ -90,7 +90,7 @@ const signedIn = computed(() => {
             <div class="flex min-w-0 items-center gap-2">
                 <span data-testid="session-user" class="min-w-0 truncate font-medium text-foreground">{{ userName }}</span>
                 <HoverTooltip :content="statusHint">
-                    <Badge data-testid="session-status" :class="['h-5 shrink-0 border-transparent text-[10px] shadow-none', SESSION_STATUS_CLASSES[session.status]]">{{ SESSION_STATUS_LABELS[session.status] }}</Badge>
+                    <Badge data-testid="session-status" :class="['h-5 shrink-0 border-transparent text-xs shadow-none', SESSION_STATUS_CLASSES[session.status]]">{{ SESSION_STATUS_LABELS[session.status] }}</Badge>
                 </HoverTooltip>
                 <div class="ml-auto shrink-0" @click.stop @keydown.enter.stop>
                     <TooltipButton

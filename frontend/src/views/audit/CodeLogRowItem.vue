@@ -6,6 +6,7 @@ import {
     CODE_LOG_CHANNEL_LABELS, CODE_LOG_PURPOSE_LABELS, CODE_LOG_RESULT_CLASSES, CODE_LOG_RESULT_LABELS, type CodeLog,
 } from '@/types/codeLog';
 import { formatDateTime } from '@/utils/formatters';
+import { CODE_LOG_LIST_COLUMNS } from './components/auditListGrids';
 
 defineProps<{
     log: CodeLog;
@@ -16,7 +17,7 @@ defineProps<{
     <div data-testid="code-log-row" class="px-3 py-2.5 lg:px-0 lg:py-0">
         <div
             data-testid="code-log-row-grid"
-            class="grid grid-cols-[minmax(0,1fr)_auto] gap-x-2 gap-y-1 text-sm lg:grid-cols-[150px_minmax(120px,1fr)_64px_minmax(130px,1fr)_minmax(140px,1fr)_minmax(200px,1.4fr)] lg:items-stretch lg:gap-0 lg:divide-x lg:divide-border/60"
+            :class="['grid grid-cols-[minmax(0,1fr)_auto] gap-x-2 gap-y-1 text-sm lg:items-stretch lg:gap-0', CODE_LOG_LIST_COLUMNS]"
         >
             <div data-testid="code-log-created-cell" class="order-3 col-span-2 min-w-0 lg:order-none lg:col-span-1 lg:flex lg:items-center lg:p-3 lg:py-2">
                 <span class="truncate text-xs text-muted-foreground">{{ formatDateTime(log.created_at) }}</span>
@@ -43,7 +44,7 @@ defineProps<{
             </div>
 
             <div data-testid="code-log-result-cell" class="order-2 flex min-w-0 flex-col items-end lg:order-none lg:items-start lg:justify-center lg:p-3 lg:py-2">
-                <Badge data-testid="code-log-result" :class="['h-5 shrink-0 border-transparent px-1.5 text-[10px] shadow-none', CODE_LOG_RESULT_CLASSES[log.result]]">
+                <Badge data-testid="code-log-result" :class="['h-5 shrink-0 border-transparent px-1.5 text-xs shadow-none', CODE_LOG_RESULT_CLASSES[log.result]]">
                     {{ CODE_LOG_RESULT_LABELS[log.result] }}
                 </Badge>
                 <HoverTooltip v-if="log.result === 'failed' && log.reason" :content="log.reason">

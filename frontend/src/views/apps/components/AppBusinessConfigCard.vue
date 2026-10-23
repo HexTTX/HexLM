@@ -131,37 +131,28 @@ const currentRiskLevel = (): RiskLevel => {
                 </div>
             </div>
 
-            <!-- Billing : authorization = 35 : 65 from sm up; stacked on phones. -->
-            <div data-testid="app-business-modes-grid" class="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,35fr)_minmax(0,65fr)]">
+            <!-- Billing : authorization = 35 : 65 from xl up; stacked below it, where the half-width card
+                 is too narrow for two choices beside four. -->
+            <div data-testid="app-business-modes-grid" class="grid grid-cols-1 gap-3 xl:grid-cols-[minmax(0,35fr)_minmax(0,65fr)]">
                 <div data-testid="app-business-billing-section" class="min-w-0 p-3 rounded-lg border bg-muted/10">
                     <span id="app-business-billing-label" class="text-[10px] font-bold text-primary uppercase tracking-wider flex items-center mb-2">
                         <Coins class="w-3 h-3 mr-1.5" /> 收费模式
                     </span>
-                    <div data-testid="app-business-billing-options" role="radiogroup" aria-labelledby="app-business-billing-label" class="grid grid-cols-2 gap-2 sm:grid-cols-1">
-                        <button
-                            v-for="option in BILLING_OPTIONS"
-                            :key="option.value"
-                            type="button"
-                            role="radio"
-                            :aria-checked="props.billingMode === option.value"
-                            :data-testid="`app-business-billing-${option.value}`"
-                            :class="cn(
-                                tileBase,
-                                props.billingMode === option.value ? tileOn : tileOff,
-                                props.billingModeAnimation === option.value && 'border-sweep-green'
-                            )"
-                            @click="emit('switch-billing-mode', option.value)"
-                        >
-                            <component :is="option.icon" class="w-3.5 h-3.5" /> {{ option.label }}
-                        </button>
-                    </div>
+                    <!-- One choice of two: the same segmented control as the risk tier and the device limit. -->
+                    <SegmentedSlider
+                        :model-value="props.billingMode as BillingMode"
+                        :options="BILLING_OPTIONS"
+                        aria-labelledby="app-business-billing-label"
+                        data-test-id="app-business-billing"
+                        @update:model-value="emit('switch-billing-mode', $event)"
+                    />
                 </div>
 
                 <div data-testid="app-business-login-section" class="min-w-0 p-3 rounded-lg border bg-muted/10">
                     <span id="app-business-login-label" class="text-[10px] font-bold text-primary uppercase tracking-wider flex items-center mb-2">
                         <Key class="w-3 h-3 mr-1.5" /> 授权方式
                     </span>
-                    <div data-testid="app-business-login-options" role="group" aria-labelledby="app-business-login-label" class="grid grid-cols-2 gap-2">
+                    <div data-testid="app-business-login-options" role="group" aria-labelledby="app-business-login-label" class="grid grid-cols-2 gap-2 sm:grid-cols-4">
                         <button
                             v-for="option in LOGIN_OPTIONS"
                             :key="option.value"

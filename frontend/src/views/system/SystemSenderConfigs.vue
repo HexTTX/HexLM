@@ -10,6 +10,7 @@ import { Button, TooltipButton } from '@/components/ui/button';
 import ConfirmDeleteDialog from '@/components/ConfirmDeleteDialog.vue';
 import ListEmptyState from '@/components/ListEmptyState.vue';
 import ListErrorState from '@/components/ListErrorState.vue';
+import ListColumnHeader from '@/components/ListColumnHeader.vue';
 import ListLoadingState from '@/components/ListLoadingState.vue';
 import { useTeleportTargetAvailability } from '@/composables/useTeleportTargetAvailability';
 import { useScrollbarContentAlignment } from '@/composables/useScrollbarContentAlignment';
@@ -17,6 +18,7 @@ import { useToast } from '@/composables/useToast';
 import { cn } from '@/lib/utils';
 import { getErrorMessage } from '@/utils/errors';
 import { SENDER_CHANNEL_LABELS, SENDER_PROVIDER_LABELS, type SenderConfigView } from '@/types/senderConfig';
+import { SENDER_CONFIG_COLUMNS, SENDER_CONFIG_HEADINGS } from './credentialListGrid';
 import { CODE_LOGS_PATH, SENDER_ADD_PATH, senderEditPath } from './settingsPaths';
 import { senderProviderStyles, senderSummary } from './senderDisplay';
 import SenderTestDialog from './SenderTestDialog.vue';
@@ -111,12 +113,13 @@ const closeDeleteDialog = (open: boolean) => {
                     </p>
                     <Card class="app-content-panel border-muted shadow-none">
                         <CardContent class="p-0">
+                            <ListColumnHeader data-test-id="system-sender-config-list-header" show-from="sm" :columns="SENDER_CONFIG_COLUMNS" :headings="SENDER_CONFIG_HEADINGS" />
                             <div class="divide-y">
                                 <div
                                     v-for="item in items"
                                     :key="item.id"
                                     :data-testid="`system-sender-config-row-${item.id}`"
-                                    class="group grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 px-3 py-2 sm:grid-cols-[minmax(0,1.3fr)_minmax(0,1.7fr)_76px_112px] sm:gap-0 sm:px-0 sm:py-0"
+                                    :class="['group grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 px-3 py-2 sm:gap-0 sm:px-0 sm:py-0', SENDER_CONFIG_COLUMNS]"
                                 >
                                     <div class="flex min-w-0 items-center gap-2 sm:px-3 sm:py-2">
                                         <div :class="cn('flex h-8 w-8 shrink-0 items-center justify-center rounded-lg', senderProviderStyles[item.provider].bg)">
@@ -127,17 +130,17 @@ const closeDeleteDialog = (open: boolean) => {
                                             <p class="truncate text-[10px] text-muted-foreground">{{ SENDER_CHANNEL_LABELS[item.channel] }} · {{ SENDER_PROVIDER_LABELS[item.provider] }}</p>
                                         </div>
                                     </div>
-                                    <div class="flex items-center justify-end sm:order-3 sm:justify-center sm:self-stretch sm:border-l sm:border-border/60">
+                                    <div class="flex items-center justify-end sm:order-3 sm:justify-center sm:self-stretch">
                                         <Badge
                                             :data-testid="`system-sender-config-${item.id}-status`"
-                                            :class="cn('h-5 shrink-0 text-[10px]', item.enabled ? 'bg-green-500/10 text-green-500' : 'bg-muted text-muted-foreground')"
+                                            :class="cn('h-5 shrink-0 text-xs', item.enabled ? 'bg-green-500/10 text-green-500' : 'bg-muted text-muted-foreground')"
                                         >{{ item.enabled ? '使用中' : '未启用' }}</Badge>
                                     </div>
-                                    <div class="col-span-2 min-w-0 sm:order-2 sm:col-span-1 sm:self-stretch sm:border-l sm:border-border/60 sm:px-3 sm:py-2">
+                                    <div class="col-span-2 min-w-0 sm:order-2 sm:col-span-1 sm:flex sm:flex-col sm:justify-center sm:self-stretch sm:px-3 sm:py-2">
                                         <p class="truncate font-mono text-xs text-foreground">{{ senderSummary(item) || '—' }}</p>
-                                        <p class="text-[10px] text-muted-foreground">{{ item.channel === 'email' ? '发件邮箱 · 服务器' : '签名 · 模板' }}</p>
+                                        <p class="text-[10px] text-muted-foreground sm:hidden">{{ item.channel === 'email' ? '发件邮箱 · 服务器' : '签名 · 模板' }}</p>
                                     </div>
-                                    <div class="col-span-2 flex items-center justify-end gap-0.5 sm:order-4 sm:col-span-1 sm:self-stretch sm:border-l sm:border-border sm:px-2">
+                                    <div class="col-span-2 flex items-center justify-end gap-0.5 sm:order-4 sm:col-span-1 sm:self-stretch sm:px-2">
                                         <TooltipButton
                                             :data-testid="`system-sender-config-${item.id}-test`"
                                             label="发送测试"

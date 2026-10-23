@@ -29,7 +29,9 @@ import {
 import { getErrorMessage, getErrorStatus } from '@/utils/errors';
 import UserHelpDialog from '@/views/license/components/UserHelpDialog.vue';
 import RefundDialog, { type RefundMoneyStep } from './components/RefundDialog.vue';
+import ListColumnHeader from '@/components/ListColumnHeader.vue';
 import RefundRowItem from './components/RefundRowItem.vue';
+import { REFUND_LIST_COLUMNS, REFUND_LIST_HEADINGS } from './components/orderListGrid';
 import RefundStartDialog from './components/RefundStartDialog.vue';
 
 const HELP_PAGES = [
@@ -345,6 +347,7 @@ onMounted(() => {
                     </ListEmptyState>
                     <Card v-else class="app-content-panel shadow-none border-muted">
                         <CardContent class="p-0">
+                            <ListColumnHeader data-test-id="refunds-list-header" :columns="REFUND_LIST_COLUMNS" :headings="REFUND_LIST_HEADINGS" />
                             <div data-testid="refunds-list" class="divide-y">
                                 <RefundRowItem v-for="item in items" :key="item.ask_id" :item="item" @open="selected = $event" />
                             </div>

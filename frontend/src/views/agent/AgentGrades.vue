@@ -26,7 +26,9 @@ import type { AgentGrade, AgentGradeList } from '@/types/grade';
 import { getErrorMessage } from '@/utils/errors';
 import UserHelpDialog from '@/views/license/components/UserHelpDialog.vue';
 import GradePeriodsDialog from './components/GradePeriodsDialog.vue';
+import ListColumnHeader from '@/components/ListColumnHeader.vue';
 import GradeRow from './components/GradeRow.vue';
+import { GRADE_LIST_COLUMNS, GRADE_LIST_HEADINGS } from './components/agentListGrids';
 
 const HELP_PAGES = [
     '【档位怎么定】\n• 每月初给每个游商写上个月的一期：净成交、落在第几档\n• 净成交连同他的下级、下下级，含批发进卡，减去退款\n• 到了更高一档的门槛，下个月直接升到那一档',
@@ -175,6 +177,7 @@ onMounted(() => {
                     </ListEmptyState>
                     <Card v-else class="app-content-panel shadow-none border-muted">
                         <CardContent class="p-0">
+                            <ListColumnHeader data-test-id="grades-list-header" :columns="GRADE_LIST_COLUMNS" :headings="GRADE_LIST_HEADINGS" />
                             <div data-testid="grades-list" class="divide-y">
                                 <GradeRow v-for="item in items" :key="item.agent_id" :item="item" :zero-limit="zeroLimit" @open="opened = $event" />
                             </div>

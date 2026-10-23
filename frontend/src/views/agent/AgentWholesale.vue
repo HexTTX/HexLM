@@ -34,6 +34,10 @@ import { getErrorMessage, getErrorStatus } from '@/utils/errors';
 import UserHelpDialog from '@/views/license/components/UserHelpDialog.vue';
 import OrderDialog from '@/views/market/components/OrderDialog.vue';
 import WholesaleCreateDialog from './components/WholesaleCreateDialog.vue';
+import ListColumnHeader from '@/components/ListColumnHeader.vue';
+import {
+    WHOLESALE_FETCH_COLUMNS, WHOLESALE_FETCH_HEADINGS, WHOLESALE_ORDER_COLUMNS, WHOLESALE_ORDER_HEADINGS,
+} from './components/agentListGrids';
 import WholesaleFetchRow from './components/WholesaleFetchRow.vue';
 import WholesaleOrderRow from './components/WholesaleOrderRow.vue';
 
@@ -253,14 +257,14 @@ onMounted(() => {
     </Teleport>
 
     <div data-testid="wholesale-page" class="flex flex-1 min-h-0 flex-col gap-3 overflow-hidden p-3 md:gap-4 md:p-4 animate-in fade-in duration-300">
-        <Tabs v-model="tab">
-            <TabsList data-testid="wholesale-tabs" :class="['app-control-panel sm:inline-flex sm:w-auto', compactTabsListClass()]">
-                <TabsTrigger value="orders" data-testid="wholesale-tab-orders" :class="compactTabsTriggerClass">批发订单</TabsTrigger>
-                <TabsTrigger value="fetches" data-testid="wholesale-tab-fetches" :class="compactTabsTriggerClass">取卡记录</TabsTrigger>
-            </TabsList>
-        </Tabs>
-
+        <!-- The tabs open the toolbar row, as on the other two-tab pages; phones put them on a row above. -->
         <div data-testid="wholesale-toolbar" class="flex flex-col gap-2 sm:flex-row sm:items-center">
+            <Tabs v-model="tab">
+                <TabsList data-testid="wholesale-tabs" :class="['app-control-panel sm:inline-flex sm:w-auto', compactTabsListClass(), 'sm:h-9']">
+                    <TabsTrigger value="orders" data-testid="wholesale-tab-orders" :class="compactTabsTriggerClass">批发订单</TabsTrigger>
+                    <TabsTrigger value="fetches" data-testid="wholesale-tab-fetches" :class="compactTabsTriggerClass">取卡记录</TabsTrigger>
+                </TabsList>
+            </Tabs>
             <div class="flex min-w-0 gap-2 sm:min-w-[200px] sm:flex-1">
                 <div class="relative min-w-0 flex-1">
                     <Search class="pointer-events-none absolute left-3 top-1/2 z-10 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
@@ -334,6 +338,8 @@ onMounted(() => {
                     </ListEmptyState>
                     <Card v-else class="app-content-panel shadow-none border-muted">
                         <CardContent class="p-0">
+                            <ListColumnHeader v-if="tab === 'orders'" data-test-id="wholesale-list-header" :columns="WHOLESALE_ORDER_COLUMNS" :headings="WHOLESALE_ORDER_HEADINGS" />
+                            <ListColumnHeader v-else data-test-id="wholesale-fetch-header" :columns="WHOLESALE_FETCH_COLUMNS" :headings="WHOLESALE_FETCH_HEADINGS" />
                             <div v-if="tab === 'orders'" data-testid="wholesale-list" class="divide-y">
                                 <WholesaleOrderRow v-for="item in orders" :key="item.purchase_id" :item="item" @open="selected = $event" />
                             </div>

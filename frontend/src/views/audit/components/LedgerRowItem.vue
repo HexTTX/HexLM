@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button';
 import { ORDER_SOURCE_FILTERS } from '@/types/order';
 import { LEDGER_KIND_LABELS, ledgerChannelWords, ledgerReference, signedFen, type LedgerEntry } from '@/types/salesLedger';
 import { formatDateTime } from '@/utils/formatters';
+import { LEDGER_AGENT_LIST_COLUMNS, LEDGER_LIST_COLUMNS } from './auditListGrids';
 
 const props = withDefaults(defineProps<{
     item: LedgerEntry;
@@ -28,14 +29,20 @@ const title = computed(() => (payout.value ? `打给 ${props.item.agent_name}` :
 </script>
 
 <template>
-    <div data-testid="ledger-row" :data-kind="item.kind" class="flex items-center gap-3 px-3 py-2.5">
-        <div class="min-w-0 flex-1 space-y-1">
+    <div data-testid="ledger-row" :data-kind="item.kind" :class="['flex items-center gap-3 px-3 py-2.5 lg:grid lg:gap-0 lg:px-0 lg:py-0', agentView ? LEDGER_AGENT_LIST_COLUMNS : LEDGER_LIST_COLUMNS]">
+        <div data-testid="ledger-kind-cell" class="hidden lg:flex lg:items-center lg:justify-center lg:px-3">
+            <Badge data-testid="ledger-kind" variant="outline" class="h-5 border-border/70 px-1.5 text-xs font-normal text-muted-foreground shadow-none">
+                {{ LEDGER_KIND_LABELS[item.kind] }}
+            </Badge>
+        </div>
+        <div data-testid="ledger-detail-cell" class="min-w-0 flex-1 space-y-1 lg:px-3 lg:py-2">
+            <!-- Below lg the kind leads the title and the amount closes the line; from lg each has its column. -->
             <div class="flex min-w-0 items-center gap-2">
-                <Badge data-testid="ledger-kind" variant="outline" class="h-5 shrink-0 border-border/70 px-1.5 text-[10px] font-normal text-muted-foreground shadow-none">
+                <Badge data-testid="ledger-kind" variant="outline" class="h-5 shrink-0 border-border/70 px-1.5 text-xs font-normal text-muted-foreground shadow-none lg:hidden">
                     {{ LEDGER_KIND_LABELS[item.kind] }}
                 </Badge>
                 <span data-testid="ledger-item" class="min-w-0 truncate text-sm font-medium text-foreground">{{ title }}</span>
-                <span data-testid="ledger-amount" class="ml-auto shrink-0 font-mono text-sm text-foreground">{{ signedFen(item.amount_minor) }}</span>
+                <span data-testid="ledger-amount" class="ml-auto shrink-0 font-mono text-sm text-foreground lg:hidden">{{ signedFen(item.amount_minor) }}</span>
             </div>
             <div v-if="payout" class="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
                 <span data-testid="ledger-at" class="shrink-0">{{ formatDateTime(item.at) }}</span>
@@ -70,6 +77,11 @@ const title = computed(() => (payout.value ? `打给 ${props.item.agent_name}` :
                 </template>
             </div>
         </div>
-        <Button v-if="!agentView" data-testid="ledger-open" variant="outline" size="sm" class="h-8 shrink-0 px-3 text-xs" @click="emit('open', item)">查看</Button>
+        <div data-testid="ledger-amount-cell" class="hidden lg:flex lg:items-center lg:justify-end lg:px-3">
+            <span data-testid="ledger-amount" class="whitespace-nowrap font-mono text-sm text-foreground">{{ signedFen(item.amount_minor) }}</span>
+        </div>
+        <div v-if="!agentView" data-testid="ledger-actions-cell" class="shrink-0 lg:flex lg:items-center lg:justify-end lg:px-3">
+            <Button data-testid="ledger-open" variant="outline" size="sm" class="h-8 px-3 text-xs" @click="emit('open', item)">查看</Button>
+        </div>
     </div>
 </template>

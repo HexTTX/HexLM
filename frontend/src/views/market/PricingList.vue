@@ -33,7 +33,9 @@ import {
 import { getErrorMessage } from '@/utils/errors';
 import UserHelpDialog from '@/views/license/components/UserHelpDialog.vue';
 import PriceFormDialog, { type PriceFormPayload } from './components/PriceFormDialog.vue';
+import ListColumnHeader from '@/components/ListColumnHeader.vue';
 import PriceRowItem from './components/PriceRowItem.vue';
+import { PRICE_LIST_COLUMNS, PRICE_LIST_HEADINGS } from './components/priceListGrid';
 import PriceTierDialog from './components/PriceTierDialog.vue';
 import { PRICE_TYPE_ICONS } from './components/priceTypeIcons';
 
@@ -296,6 +298,7 @@ async function confirmRemove() {
                         </ListEmptyState>
                         <Card v-else data-testid="price-card" class="app-content-panel shadow-none border-muted">
                             <CardContent class="p-0">
+                                <ListColumnHeader data-test-id="price-list-header" :columns="PRICE_LIST_COLUMNS" :headings="PRICE_LIST_HEADINGS" />
                                 <div data-testid="price-list" class="divide-y">
                                     <section v-for="group in groups" :key="group.type" data-testid="price-group" :data-type="group.type" class="divide-y">
                                         <div data-testid="price-group-header" class="flex items-center gap-2 bg-muted/20 px-3 py-2 text-xs">

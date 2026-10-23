@@ -86,12 +86,17 @@ async function expectNoSidewaysScroll(page: Page) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width)
 }
 
-// The list card spans the toolbar, and every row keeps its button in one column on its center line.
+// The list card spans the toolbar, which opens with the tabs, and every row keeps its button in one
+// column on its center line.
 async function expectListLinesUp(page: Page, list: string, row: string, button: string, rightEdge: Locator) {
+  const tabs = await boxOf(page.getByTestId('wholesale-tabs'))
   const search = await boxOf(page.locator('#wholesale-search'))
   const right = await boxOf(rightEdge)
   const card = await boxOf(page.getByTestId(list).locator('xpath=ancestor::*[contains(@class,"app-content-panel")][1]'))
-  near(card.left, search.left)
+  near(card.left, tabs.left)
+  // Phones put the tabs on a row of their own above the search.
+  if (page.viewportSize()!.width >= 640) near(tabs.top, search.top)
+  else expect(tabs.bottom).toBeLessThanOrEqual(search.top)
   near(card.right, right.right)
   const rows = await boxesOf(page.getByTestId(row))
   const buttons = await boxesOf(page.getByTestId(button))
@@ -110,6 +115,14 @@ for (const size of [DESKTOP, LAPTOP, TABLET]) {
     await expect(page.getByTestId('wholesale-status')).toHaveText(['该催收', '已履约', '已关闭'])
     await expect(page.getByTestId('wholesale-open')).toHaveText(['处理', '查看', '查看'])
     await expect(page.getByTestId('wholesale-amount-words')).toHaveText(['× 2 份', '× 20 张', '× 10 张'])
+    // From lg the amount and the state have columns of their own under the header.
+    if (size.width >= 1024) {
+      await expect(page.getByTestId('wholesale-list-header')).toBeVisible()
+      const amounts = await boxesOf(page.getByTestId('wholesale-amount'))
+      const states = await boxesOf(page.getByTestId('wholesale-status'))
+      amounts.forEach(amount => near(amount.right, amounts[0]!.right))
+      states.forEach(state => near(state.left, states[0]!.left))
+    }
     await expectNoSidewaysScroll(page)
   })
 

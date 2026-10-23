@@ -25,6 +25,8 @@ import UserHelpDialog from '@/views/license/components/UserHelpDialog.vue';
 import PushSendDetailDialog from './components/PushSendDetailDialog.vue';
 import PushSendDialog from './components/PushSendDialog.vue';
 import PushSendRowItem from './components/PushSendRowItem.vue';
+import ListColumnHeader from '@/components/ListColumnHeader.vue';
+import { PUSH_SEND_COLUMNS, PUSH_SEND_HEADINGS } from './components/cloudListGrids';
 import SceneTextPanel from './components/SceneTextPanel.vue';
 
 const PAGE_SIZE = 20;
@@ -171,8 +173,10 @@ function sent() {
     </Teleport>
 
     <div data-testid="push-page" class="flex flex-1 min-h-0 flex-col gap-3 overflow-hidden p-3 md:gap-4 md:p-4 animate-in fade-in duration-300">
+        <!-- Neither tab has a search row to share, so the tabs keep a row of their own, at the 36px
+             height the toolbar rows use on the other two-tab pages. -->
         <Tabs v-model="tab" :class="{ 'pointer-events-none opacity-50': !appStore.currentAppId }">
-            <TabsList data-testid="push-tabs" :class="['app-control-panel sm:inline-flex sm:w-auto', compactTabsListClass()]">
+            <TabsList data-testid="push-tabs" :class="['app-control-panel sm:inline-flex sm:w-auto', compactTabsListClass(), 'sm:h-9']">
                 <TabsTrigger value="records" data-testid="push-tab-records" :class="compactTabsTriggerClass">发送记录</TabsTrigger>
                 <TabsTrigger value="scenes" data-testid="push-tab-scenes" :class="compactTabsTriggerClass">场景文案</TabsTrigger>
             </TabsList>
@@ -205,6 +209,7 @@ function sent() {
                             </ListEmptyState>
                             <Card v-else class="app-content-panel shadow-none border-muted">
                                 <CardContent class="p-0">
+                                    <ListColumnHeader data-test-id="push-list-header" :columns="PUSH_SEND_COLUMNS" :headings="PUSH_SEND_HEADINGS" />
                                     <div data-testid="push-list" class="divide-y">
                                         <PushSendRowItem v-for="send in sends" :key="send.send_id" :send="send" @open="detail.open($event.send_id)" />
                                     </div>

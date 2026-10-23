@@ -7,6 +7,7 @@ import ActionConfirmDialog from '@/components/ActionConfirmDialog.vue';
 import DialogHeaderRow from '@/components/DialogHeaderRow.vue';
 import ListEmptyState from '@/components/ListEmptyState.vue';
 import ListErrorState from '@/components/ListErrorState.vue';
+import ListColumnHeader from '@/components/ListColumnHeader.vue';
 import ListLoadingState from '@/components/ListLoadingState.vue';
 import { Badge } from '@/components/ui/badge';
 import { Button, TooltipButton } from '@/components/ui/button';
@@ -30,6 +31,7 @@ import { formatDateTime } from '@/utils/formatters';
 import EndUserDogEnrollDialog from './EndUserDogEnrollDialog.vue';
 import EnterpriseSecretResult, { type EnterpriseSecret } from './EnterpriseSecretResult.vue';
 import { OWNER_ENTERPRISE_PORTAL, type EnterprisePortal } from './enterprisePortal';
+import { ENTERPRISE_CREDENTIAL_COLUMNS, ENTERPRISE_CREDENTIAL_HEADINGS } from './enterpriseListGrids';
 
 const MODE_ICONS: Record<SharedCredentialMode, Component> = {
     account: UserRound,
@@ -242,17 +244,25 @@ function onDogsEnrolled() {
         <ListLoadingState v-else-if="!items" />
         <ListEmptyState v-else-if="items.length === 0" data-testid="enterprise-credentials-empty" :icon="KeySquare" message="还没有共用凭据" compact />
         <Card v-else class="shadow-none border-border/60">
-            <CardContent class="divide-y p-0">
-                <div v-for="credential in items" :key="credential.end_user_id" data-testid="enterprise-credential" class="flex items-center justify-between gap-2 px-4 py-2.5 text-sm">
-                    <component :is="MODE_ICONS[credential.mode]" class="h-4 w-4 shrink-0 text-primary" />
-                    <div class="min-w-0 flex-1">
-                        <div class="flex min-w-0 items-center gap-2">
-                            <p data-testid="enterprise-credential-name" :class="['truncate text-foreground', credential.mode === 'hardkey' && 'font-mono text-xs']">{{ sharedCredentialName(credential) }}</p>
-                            <Badge variant="outline" class="h-5 shrink-0 border-border/70 text-[10px] text-muted-foreground">{{ SHARED_CREDENTIAL_MODE_LABELS[credential.mode] }}</Badge>
+            <CardContent class="p-0">
+                <ListColumnHeader data-test-id="enterprise-credentials-header" :columns="ENTERPRISE_CREDENTIAL_COLUMNS" :headings="ENTERPRISE_CREDENTIAL_HEADINGS" />
+                <div class="divide-y">
+                <div v-for="credential in items" :key="credential.end_user_id" data-testid="enterprise-credential" :class="['flex items-center justify-between gap-2 px-4 py-2.5 text-sm lg:grid lg:gap-0 lg:px-0 lg:py-0', ENTERPRISE_CREDENTIAL_COLUMNS]">
+                    <div data-testid="enterprise-credential-identity-cell" class="flex min-w-0 flex-1 items-center gap-2 lg:px-3 lg:py-2">
+                        <component :is="MODE_ICONS[credential.mode]" class="h-4 w-4 shrink-0 text-primary" />
+                        <div class="min-w-0 flex-1">
+                            <!-- Below lg the mode stays beside the name. -->
+                            <div class="flex min-w-0 items-center gap-2">
+                                <p data-testid="enterprise-credential-name" :class="['truncate text-foreground', credential.mode === 'hardkey' && 'font-mono text-xs']">{{ sharedCredentialName(credential) }}</p>
+                                <Badge data-testid="enterprise-credential-mode" variant="outline" class="h-5 shrink-0 border-border/70 text-xs font-normal text-muted-foreground lg:hidden">{{ SHARED_CREDENTIAL_MODE_LABELS[credential.mode] }}</Badge>
+                            </div>
+                            <p data-testid="enterprise-credential-meta" class="truncate text-xs text-muted-foreground">{{ meta(credential) }}</p>
                         </div>
-                        <p data-testid="enterprise-credential-meta" class="truncate text-xs text-muted-foreground">{{ meta(credential) }}</p>
                     </div>
-                    <div class="flex shrink-0 items-center gap-1">
+                    <div data-testid="enterprise-credential-mode-cell" class="hidden lg:flex lg:items-center lg:justify-center lg:px-3">
+                        <Badge data-testid="enterprise-credential-mode" variant="outline" class="h-5 border-border/70 text-xs font-normal text-muted-foreground">{{ SHARED_CREDENTIAL_MODE_LABELS[credential.mode] }}</Badge>
+                    </div>
+                    <div data-testid="enterprise-credential-actions-cell" class="flex shrink-0 items-center gap-1 lg:justify-end lg:px-3">
                         <TooltipButton
                             data-testid="enterprise-credential-export"
                             label="导出数据…"
@@ -286,6 +296,7 @@ function onDogsEnrolled() {
                             <Trash2 class="w-4 h-4" />
                         </TooltipButton>
                     </div>
+                </div>
                 </div>
             </CardContent>
         </Card>

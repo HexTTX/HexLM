@@ -534,7 +534,7 @@ test('keeps card batch columns aligned on wide desktop and folds them into a sum
   }));
 
   const rows = page.getByTestId('card-batch-row');
-  const cellIds = ['card-batch-identity-cell', 'card-batch-counts-cell', 'card-batch-deadline-cell', 'card-batch-handler-cell', 'card-batch-created-cell', 'card-batch-actions-cell'];
+  const cellIds = ['card-batch-identity-cell', 'card-batch-source-cell', 'card-batch-counts-cell', 'card-batch-deadline-cell', 'card-batch-handler-cell', 'card-batch-created-cell', 'card-batch-actions-cell'];
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/license/cards');

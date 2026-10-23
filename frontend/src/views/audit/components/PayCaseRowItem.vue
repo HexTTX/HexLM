@@ -7,6 +7,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { PAY_CASE_FOUND_BY_LABELS, PAY_CASE_KIND_LABELS, payCaseAmountText, type PayCase } from '@/types/payCase';
 import { formatDateTime } from '@/utils/formatters';
+import { PAY_CASE_LIST_COLUMNS } from './auditListGrids';
 
 const props = defineProps<{
     item: PayCase;
@@ -21,13 +22,23 @@ const amount = computed(() => payCaseAmountText(props.item));
 </script>
 
 <template>
-    <div data-testid="pay-case-row" :data-status="item.status" class="flex items-center gap-3 px-3 py-2.5">
-        <div class="min-w-0 flex-1 space-y-1">
+    <div data-testid="pay-case-row" :data-status="item.status" :class="['flex items-center gap-3 px-3 py-2.5 lg:grid lg:gap-0 lg:px-0 lg:py-0', PAY_CASE_LIST_COLUMNS]">
+        <div data-testid="pay-case-kind-cell" class="hidden lg:flex lg:items-center lg:justify-center lg:px-3">
+            <Badge
+                data-testid="pay-case-kind"
+                :variant="open ? 'secondary' : 'outline'"
+                :class="['h-5 px-1.5 text-xs shadow-none', open ? 'border-transparent bg-warning/10 text-warning' : 'border-border/70 font-normal text-muted-foreground']"
+            >
+                {{ PAY_CASE_KIND_LABELS[item.kind] }}
+            </Badge>
+        </div>
+        <div data-testid="pay-case-detail-cell" class="min-w-0 flex-1 space-y-1 lg:px-3 lg:py-2">
+            <!-- Below lg the kind leads the first line; from lg it has its column. -->
             <div class="flex min-w-0 items-center gap-2">
                 <Badge
                     data-testid="pay-case-kind"
                     :variant="open ? 'secondary' : 'outline'"
-                    :class="['h-5 shrink-0 px-1.5 text-[10px] shadow-none', open ? 'border-transparent bg-warning/10 text-warning' : 'border-border/70 font-normal text-muted-foreground']"
+                    :class="['h-5 shrink-0 px-1.5 text-xs shadow-none lg:hidden', open ? 'border-transparent bg-warning/10 text-warning' : 'border-border/70 font-normal text-muted-foreground']"
                 >
                     {{ PAY_CASE_KIND_LABELS[item.kind] }}
                 </Badge>
@@ -48,18 +59,21 @@ const amount = computed(() => payCaseAmountText(props.item));
             </div>
             <p v-if="amount" data-testid="pay-case-amount-phone" class="truncate text-xs text-foreground sm:hidden">{{ amount }}</p>
         </div>
-        <div class="hidden shrink-0 flex-col items-end gap-0.5 text-xs sm:flex">
+        <div data-testid="pay-case-amount-cell" class="hidden shrink-0 flex-col items-end justify-center gap-0.5 text-xs sm:flex lg:px-3">
             <span v-if="amount" data-testid="pay-case-amount" class="whitespace-nowrap text-foreground">{{ amount }}</span>
+            <span v-else class="hidden text-muted-foreground/60 lg:inline">—</span>
             <span v-if="!open" data-testid="pay-case-resolved" class="text-muted-foreground">已结案</span>
         </div>
-        <Button
-            data-testid="pay-case-open"
-            :variant="open ? 'default' : 'outline'"
-            size="sm"
-            class="h-8 shrink-0 px-3 text-xs"
-            @click="emit('open', item)"
-        >
-            {{ open ? '处理' : '查看' }}
-        </Button>
+        <div data-testid="pay-case-actions-cell" class="shrink-0 lg:flex lg:items-center lg:justify-end lg:px-3">
+            <Button
+                data-testid="pay-case-open"
+                :variant="open ? 'default' : 'outline'"
+                size="sm"
+                class="h-8 px-3 text-xs"
+                @click="emit('open', item)"
+            >
+                {{ open ? '处理' : '查看' }}
+            </Button>
+        </div>
     </div>
 </template>

@@ -157,7 +157,9 @@ describe('AppExtensionFeaturesCard', () => {
 
     for (const tile of [promo, refund]) {
       expect(tile.element.tagName).toBe('BUTTON')
-      expect(tile.classes()).toEqual(expect.arrayContaining(['h-9', 'w-full', 'border-2', 'font-bold']))
+      // The shared tile look: a 1px border and 12px bold text, like the selected segment of SegmentedSlider.
+      expect(tile.classes()).toEqual(expect.arrayContaining(['h-9', 'w-full', 'border', 'text-xs', 'font-bold']))
+      expect(tile.classes()).not.toContain('border-2')
       expect(tile.find('svg').exists()).toBe(true)
     }
     expect(promo.attributes('aria-pressed')).toBe('true')

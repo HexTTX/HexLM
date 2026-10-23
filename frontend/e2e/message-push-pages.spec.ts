@@ -97,15 +97,19 @@ test('lines the send records up in columns on desktop', async ({ page }) => {
   const rows = page.getByTestId('push-send-row')
   await expect(rows).toHaveCount(2)
 
-  for (const cell of ['push-send-target-cell', 'push-send-content-cell', 'push-send-counts-cell', 'push-send-created-cell']) {
+  // The priority has a column of its own; each column title sits over its cells.
+  const titles = await page.getByTestId('push-list-header').evaluate(head => Array.from(head.children).map(cell => cell.getBoundingClientRect().left))
+  for (const [index, cell] of ['push-send-priority-cell', 'push-send-target-cell', 'push-send-content-cell', 'push-send-counts-cell', 'push-send-created-cell'].entries()) {
     const [first, second] = await Promise.all([box(rows.nth(0).getByTestId(cell)), box(rows.nth(1).getByTestId(cell))])
     expect(Math.abs(first.x - second.x), cell).toBeLessThanOrEqual(0.5)
     expect(Math.abs(first.width - second.width), cell).toBeLessThanOrEqual(0.5)
+    expect(Math.abs(first.x - titles[index]!), cell).toBeLessThanOrEqual(0.5)
   }
-  // The tabs sit on the list's left edge and are as tall as the header controls.
-  const [tabs, list, sendButton] = await Promise.all([box(page.getByTestId('push-tabs')), box(page.getByTestId('push-list')), box(page.getByTestId('push-send-button'))])
+  await expect(rows.nth(0).getByTestId('push-send-priority')).toBeHidden()
+  // The tabs sit on the list's left edge at the 36px of the toolbar rows on the other two-tab pages.
+  const [tabs, list] = await Promise.all([box(page.getByTestId('push-tabs')), box(page.getByTestId('push-list'))])
   expect(Math.abs(tabs.x - list.x)).toBeLessThanOrEqual(1)
-  expect(Math.round(tabs.height)).toBe(Math.round(sendButton.height))
+  expect(Math.round(tabs.height)).toBe(36)
   await expect(rows.nth(0).getByTestId('push-send-counts')).toHaveText('目标 1284 人 · 已挂 1201 · 已看 976 · 跳过 83')
   await expectNoHorizontalOverflow(page)
 })

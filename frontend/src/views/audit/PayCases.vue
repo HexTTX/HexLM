@@ -26,7 +26,9 @@ import {
 import { getErrorMessage, getErrorStatus } from '@/utils/errors';
 import UserHelpDialog from '@/views/license/components/UserHelpDialog.vue';
 import PayCaseDialog from './components/PayCaseDialog.vue';
+import ListColumnHeader from '@/components/ListColumnHeader.vue';
 import PayCaseRowItem from './components/PayCaseRowItem.vue';
+import { PAY_CASE_LIST_COLUMNS, PAY_CASE_LIST_HEADINGS } from './components/auditListGrids';
 import ReconProgressCard from './components/ReconProgressCard.vue';
 
 const HELP_PAGES = [
@@ -274,6 +276,7 @@ onMounted(() => {
                     </ListEmptyState>
                     <Card v-else class="app-content-panel shadow-none border-muted">
                         <CardContent class="p-0">
+                            <ListColumnHeader data-test-id="pay-cases-list-header" :columns="PAY_CASE_LIST_COLUMNS" :headings="PAY_CASE_LIST_HEADINGS" />
                             <div data-testid="pay-cases-list" class="divide-y">
                                 <PayCaseRowItem v-for="item in items" :key="item.pay_case_id" :item="item" @open="selected = $event" />
                             </div>

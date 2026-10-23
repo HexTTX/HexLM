@@ -14,6 +14,7 @@ import ConfirmDeleteDialog from '@/components/ConfirmDeleteDialog.vue';
 import HoverTooltip from '@/components/HoverTooltip.vue';
 import ListEmptyState from '@/components/ListEmptyState.vue';
 import ListErrorState from '@/components/ListErrorState.vue';
+import ListColumnHeader from '@/components/ListColumnHeader.vue';
 import ListLoadingState from '@/components/ListLoadingState.vue';
 import { useTeleportTargetAvailability } from '@/composables/useTeleportTargetAvailability';
 import { useScrollbarContentAlignment } from '@/composables/useScrollbarContentAlignment';
@@ -31,6 +32,7 @@ import {
     type WebhookSaveResponse,
 } from '@/types/webhookEvent';
 import { WEBHOOK_DELIVERIES_PATH, webhookEditPath } from './settingsPaths';
+import { WEBHOOK_LINE_COLUMNS, WEBHOOK_LINE_HEADINGS } from './webhookListGrid';
 
 const router = useRouter();
 const toast = useToast();
@@ -138,49 +140,48 @@ async function confirmRemove() {
 
                 <Card v-else class="app-content-panel border-muted shadow-none">
                     <CardContent class="p-0">
+                        <ListColumnHeader data-test-id="system-webhook-list-header" :columns="WEBHOOK_LINE_COLUMNS" :headings="WEBHOOK_LINE_HEADINGS" />
                         <div class="divide-y">
+                            <!-- Wide screens lay each line out under the column titles; phones keep one card with the
+                                 state at the right, before the actions. -->
                             <div
                                 v-for="line in lines"
                                 :key="line.app_id"
                                 data-testid="system-webhook-row"
-                                class="group flex items-center gap-3 px-3 py-2.5 lg:grid lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.5fr)_88px_minmax(0,1.1fr)_112px] lg:gap-0 lg:px-0 lg:py-0"
+                                :class="['group flex items-center gap-3 px-3 py-2.5 lg:grid lg:gap-0 lg:px-0 lg:py-0', WEBHOOK_LINE_COLUMNS]"
                             >
-                                <div class="min-w-0 flex-1 lg:px-4 lg:py-2.5">
-                                    <div class="flex min-w-0 items-center gap-2">
-                                        <span data-testid="system-webhook-line" class="min-w-0 truncate text-sm font-semibold text-foreground">{{ line.name }}</span>
-                                        <Badge
-                                            v-if="badges[line.app_id]"
-                                            data-testid="system-webhook-state-phone"
-                                            variant="outline"
-                                            :class="cn('h-5 shrink-0 px-1.5 text-[10px] shadow-none lg:hidden', badges[line.app_id]?.className)"
-                                        >{{ badges[line.app_id]?.label }}</Badge>
-                                    </div>
+                                <div class="min-w-0 flex-1 lg:px-3 lg:py-2.5">
+                                    <span data-testid="system-webhook-line" class="block min-w-0 truncate text-sm font-semibold text-foreground">{{ line.name }}</span>
                                     <p data-testid="system-webhook-events" class="mt-0.5 min-w-0 text-xs text-muted-foreground">
                                         <span class="block truncate lg:hidden">{{ line.config ? line.config.endpoint_url : '未配置' }}</span>
                                         <span class="hidden truncate lg:block">{{ line.config ? `订阅 ${line.config.events.length} 种事件` : '未配置' }}</span>
                                     </p>
                                 </div>
-                                <div class="hidden min-w-0 lg:block lg:self-stretch lg:border-l lg:border-border/60 lg:px-4 lg:py-2.5">
+                                <div data-testid="system-webhook-endpoint-cell" class="hidden min-w-0 lg:flex lg:items-center lg:px-3">
                                     <HoverTooltip :content="line.config?.endpoint_url ?? ''">
                                         <p data-testid="system-webhook-endpoint" class="truncate font-mono text-xs text-foreground">{{ line.config?.endpoint_url ?? '—' }}</p>
                                     </HoverTooltip>
-                                    <p class="text-[10px] text-muted-foreground">接收地址</p>
                                 </div>
-                                <div class="hidden items-center justify-center lg:flex lg:self-stretch lg:border-l lg:border-border/60">
+                                <div data-testid="system-webhook-state-cell" class="hidden items-center justify-center lg:flex">
                                     <HoverTooltip v-if="badges[line.app_id]" :content="pausedWords(line)">
                                         <Badge
                                             data-testid="system-webhook-state"
                                             variant="outline"
-                                            :class="cn('h-5 px-1.5 text-[10px] shadow-none', badges[line.app_id]?.className)"
+                                            :class="cn('h-5 px-1.5 text-xs shadow-none', badges[line.app_id]?.className)"
                                         >{{ badges[line.app_id]?.label }}</Badge>
                                     </HoverTooltip>
-                                    <span v-else class="text-xs text-muted-foreground">—</span>
+                                    <span v-else class="text-xs text-muted-foreground/60">—</span>
                                 </div>
-                                <div class="hidden min-w-0 lg:block lg:self-stretch lg:border-l lg:border-border/60 lg:px-4 lg:py-2.5">
+                                <div data-testid="system-webhook-last-cell" class="hidden min-w-0 lg:flex lg:items-center lg:px-3">
                                     <p data-testid="system-webhook-last" class="truncate text-xs text-foreground">{{ line.config ? lastWords(line) : '—' }}</p>
-                                    <p class="text-[10px] text-muted-foreground">最近一次投递</p>
                                 </div>
-                                <div class="hidden items-center justify-end gap-0.5 lg:flex lg:self-stretch lg:border-l lg:border-border lg:px-2">
+                                <Badge
+                                    v-if="badges[line.app_id]"
+                                    data-testid="system-webhook-state-phone"
+                                    variant="outline"
+                                    :class="cn('h-5 shrink-0 px-1.5 text-xs shadow-none lg:hidden', badges[line.app_id]?.className)"
+                                >{{ badges[line.app_id]?.label }}</Badge>
+                                <div class="hidden items-center justify-end gap-0.5 lg:flex lg:px-2">
                                     <template v-if="line.config">
                                         <TooltipButton data-testid="system-webhook-edit" label="编辑" variant="ghost" size="icon" class="h-8 w-8" @click="router.push(webhookEditPath(line.app_id))">
                                             <Pencil class="h-3.5 w-3.5" />

@@ -22,7 +22,9 @@ import api from '@/lib/axios';
 import type { MerchantConfigListResponse, MerchantConfigView, PayRefItem, PayRefListResponse } from '@/types/merchantConfig';
 import { getErrorMessage } from '@/utils/errors';
 import UserHelpDialog from '@/views/license/components/UserHelpDialog.vue';
+import ListColumnHeader from '@/components/ListColumnHeader.vue';
 import MerchantConfigRowItem from './MerchantConfigRowItem.vue';
+import { MERCHANT_LIST_COLUMNS, MERCHANT_LIST_HEADINGS } from './merchantListGrid';
 import SystemPayRefs from './SystemPayRefs.vue';
 import { PAY_WALLET_ICONS, groupMerchantConfigs, merchantUpdateBody } from './merchantDisplay';
 import { MERCHANT_ADD_PATH, merchantEditPath } from './settingsPaths';
@@ -244,6 +246,7 @@ function payRefSaved(item: PayRefItem) {
                     <template v-else>
                         <Card data-testid="merchant-card" class="app-content-panel shadow-none border-muted">
                             <CardContent class="p-0">
+                                <ListColumnHeader data-test-id="merchant-list-header" :columns="MERCHANT_LIST_COLUMNS" :headings="MERCHANT_LIST_HEADINGS" />
                                 <div data-testid="merchant-list" class="divide-y">
                                     <section v-for="group in groups" :key="group.wallet" data-testid="merchant-group" :data-wallet="group.wallet" class="divide-y">
                                         <div data-testid="merchant-group-header" class="flex items-center gap-2 bg-muted/20 px-3 py-2 text-xs">

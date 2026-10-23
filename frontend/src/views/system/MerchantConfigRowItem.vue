@@ -19,6 +19,7 @@ import {
     merchantTestResult,
     type MerchantTestTone,
 } from './merchantDisplay';
+import { MERCHANT_LIST_COLUMNS } from './merchantListGrid';
 
 const props = defineProps<{
     config: MerchantConfigView;
@@ -87,12 +88,12 @@ function pick(entry: MenuEntry, event: Event) {
     <div data-testid="merchant-row" :data-id="config.merchant_config_id" class="px-3 py-2.5 lg:px-0 lg:py-0">
         <div
             data-testid="merchant-row-grid"
-            class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1.5 text-sm lg:grid-cols-[minmax(240px,1fr)_76px_88px_144px_120px] lg:items-stretch lg:gap-0 lg:divide-x lg:divide-border/60"
+            :class="['grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1.5 text-sm lg:items-stretch lg:gap-0', MERCHANT_LIST_COLUMNS]"
         >
             <div data-testid="merchant-name-cell" class="min-w-0 lg:flex lg:flex-col lg:justify-center lg:p-3 lg:py-2">
                 <div class="flex min-w-0 items-center gap-2">
                     <p data-testid="merchant-name" class="truncate text-sm font-semibold text-foreground">{{ config.name }}</p>
-                    <Badge v-if="config.is_default" data-testid="merchant-default-badge" variant="outline" class="h-5 shrink-0 border-primary/40 px-1.5 text-[10px] text-primary">默认</Badge>
+                    <Badge v-if="config.is_default" data-testid="merchant-default-badge" variant="outline" class="h-5 shrink-0 border-primary/40 px-1.5 text-xs font-normal text-primary">默认</Badge>
                 </div>
                 <p data-testid="merchant-meta" class="mt-0.5 truncate text-[11px] text-muted-foreground">
                     {{ PAY_CHANNEL_LABELS[config.pay_channel] }} · <span data-testid="merchant-id" class="font-mono">{{ config.merchant_id }}</span>
@@ -124,7 +125,7 @@ function pick(entry: MenuEntry, event: Event) {
             </div>
 
             <div data-testid="merchant-summary" class="flex min-w-0 items-center gap-2 lg:hidden">
-                <Badge data-testid="merchant-status-short" :class="cn('h-5 shrink-0 border-transparent px-1.5 text-[10px] shadow-none', statusClass)">{{ enabled ? '启用' : '停用' }}</Badge>
+                <Badge data-testid="merchant-status-short" :class="cn('h-5 shrink-0 border-transparent px-1.5 text-xs shadow-none', statusClass)">{{ enabled ? '启用' : '停用' }}</Badge>
                 <HoverTooltip :content="result.detail" :disabled="!result.detail">
                     <span data-testid="merchant-test-short" :class="cn('inline-flex shrink-0 items-center gap-1 text-xs', testTone.text)">
                         <component :is="testTone.icon" class="h-3.5 w-3.5" />{{ result.label }}
@@ -134,7 +135,7 @@ function pick(entry: MenuEntry, event: Event) {
             </div>
 
             <div data-testid="merchant-status-cell" class="hidden lg:flex lg:items-center lg:justify-center lg:p-2">
-                <Badge data-testid="merchant-status" :class="cn('h-5 shrink-0 border-transparent px-1.5 text-[10px] shadow-none', statusClass)">{{ enabled ? '启用' : '停用' }}</Badge>
+                <Badge data-testid="merchant-status" :class="cn('h-5 shrink-0 border-transparent px-1.5 text-xs shadow-none', statusClass)">{{ enabled ? '启用' : '停用' }}</Badge>
             </div>
 
             <div data-testid="merchant-test-cell" class="hidden lg:flex lg:items-center lg:justify-center lg:p-2">

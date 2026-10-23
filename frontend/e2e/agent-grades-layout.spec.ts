@@ -109,6 +109,17 @@ for (const size of [DESKTOP, PHONE]) {
     if (phone) {
       await expectNoWrappedText(page.getByTestId('grades-page'))
       for (const row of rows) expect(row.height).toBeLessThanOrEqual(64)
+      await expect(page.getByTestId('grades-list-header')).toBeHidden()
+    } else {
+      // The kind and the grade have centred columns of their own under the header.
+      await expect(page.getByTestId('grades-list-header')).toBeVisible()
+      for (const part of ['grade-kind-cell', 'grade-badge-cell']) {
+        const cells = await boxesOf(page.getByTestId(part))
+        for (const cell of cells) {
+          near(cell.left, cells[0]!.left)
+          near(cell.right, cells[0]!.right)
+        }
+      }
     }
 
     await page.getByTestId('grade-open').first().click()

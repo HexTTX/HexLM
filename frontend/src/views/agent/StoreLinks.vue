@@ -27,7 +27,9 @@ import {
 import { getErrorMessage, getErrorStatus } from '@/utils/errors';
 import UserHelpDialog from '@/views/license/components/UserHelpDialog.vue';
 import StoreLinkQrDialog from './components/StoreLinkQrDialog.vue';
+import ListColumnHeader from '@/components/ListColumnHeader.vue';
 import StoreLinkRowItem from './components/StoreLinkRowItem.vue';
+import { STORE_LINK_COLUMNS, STORE_LINK_HEADINGS } from './components/agentListGrids';
 
 const HELP_PAGES = [
     '【专属链接】\n• 每个游商一条自己的商城链接，客户从他的链接进来下单，单记在他名下\n• 你自己也有一条，建线时就开好了，只能换、不能收回\n• 要关店，到软件线的扩展功能关掉在线商城；关着时链接照常能管',
@@ -233,6 +235,7 @@ function whose(link: StoreLinkView | null) {
                         </p>
                         <Card data-testid="store-links-card" class="app-content-panel shadow-none border-muted">
                             <CardContent class="p-0">
+                                <ListColumnHeader data-test-id="store-links-header" :columns="STORE_LINK_COLUMNS" :headings="STORE_LINK_HEADINGS" />
                                 <div data-testid="store-links-list" class="divide-y">
                                     <StoreLinkRowItem
                                         v-for="row in rows"

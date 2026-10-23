@@ -10,6 +10,7 @@ import { ORDER_OVERDUE_CLASS, ORDER_OVERDUE_LABEL, ORDER_STATUS_CLASSES, ORDER_S
 import { formatFen } from '@/types/pricing';
 import { wholesaleAmountWords, wholesaleCountsWords, type WholesaleOrder } from '@/types/wholesale';
 import { formatDateTime } from '@/utils/formatters';
+import { WHOLESALE_ORDER_COLUMNS } from './agentListGrids';
 
 const props = defineProps<{
     item: WholesaleOrder;
@@ -29,12 +30,12 @@ const deadline = computed(() => (props.item.expires_at ? formatDateTime(props.it
 </script>
 
 <template>
-    <div data-testid="wholesale-row" :data-status="item.status" class="flex items-center gap-3 px-3 py-2.5">
-        <div class="min-w-0 flex-1 space-y-1">
+    <!-- A card row below lg; from lg the columns of WHOLESALE_ORDER_COLUMNS under the list's header. -->
+    <div data-testid="wholesale-row" :data-status="item.status" :class="cn('flex items-center gap-3 px-3 py-2.5 lg:grid lg:gap-0 lg:p-0', WHOLESALE_ORDER_COLUMNS)">
+        <div class="min-w-0 flex-1 space-y-1 lg:px-3 lg:py-2.5">
             <div class="flex min-w-0 items-center gap-2">
                 <span data-testid="wholesale-item" class="min-w-0 truncate text-sm font-medium text-foreground">{{ item.item_words }}</span>
                 <span data-testid="wholesale-amount-words" class="shrink-0 text-sm text-muted-foreground">{{ wholesaleAmountWords(item) }}</span>
-                <span data-testid="wholesale-amount" class="shrink-0 text-sm text-foreground">{{ formatFen(item.amount_minor) }}</span>
             </div>
             <div class="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
                 <template v-if="!agentView">
@@ -52,20 +53,26 @@ const deadline = computed(() => (props.item.expires_at ? formatDateTime(props.it
                 </template>
             </div>
         </div>
-        <Badge data-testid="wholesale-status" :class="cn('h-5 shrink-0 px-1.5 text-[10px] shadow-none', state.class)">
-            {{ state.label }}
-        </Badge>
-        <!-- The agent's own rows bring their own action; an empty slot would show the owner's button. -->
-        <slot v-if="agentView" name="actions" />
-        <Button
-            v-else
-            data-testid="wholesale-open"
-            :variant="handle ? 'default' : 'outline'"
-            size="sm"
-            class="h-8 shrink-0 px-3 text-xs"
-            @click="emit('open', item)"
-        >
-            {{ handle ? '处理' : '查看' }}
-        </Button>
+        <span data-testid="wholesale-amount" class="shrink-0 text-sm text-foreground lg:px-3 lg:text-right">{{ formatFen(item.amount_minor) }}</span>
+        <!-- The state sits at the far right of a card and in its own column from lg. -->
+        <div data-testid="wholesale-status-cell" class="shrink-0 lg:flex lg:px-3">
+            <Badge data-testid="wholesale-status" :class="cn('h-5 shrink-0 px-1.5 text-xs shadow-none', state.class)">
+                {{ state.label }}
+            </Badge>
+        </div>
+        <div data-testid="wholesale-actions" class="flex shrink-0 justify-end empty:hidden lg:flex lg:px-3">
+            <!-- The agent's own rows bring their own action; an empty slot would show the owner's button. -->
+            <slot v-if="agentView" name="actions" />
+            <Button
+                v-else
+                data-testid="wholesale-open"
+                :variant="handle ? 'default' : 'outline'"
+                size="sm"
+                class="h-8 shrink-0 px-3 text-xs"
+                @click="emit('open', item)"
+            >
+                {{ handle ? '处理' : '查看' }}
+            </Button>
+        </div>
     </div>
 </template>

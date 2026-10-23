@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // RefundRowItem: one refund ask in the list. The row opens the ask's dialog: to review a pending
-// ask, handle a failed refund, or read one that is under way or done.
+// ask, handle a failed refund, or read one that is under way or done. Wide screens lay the ask out
+// in the list's columns; narrower ones keep one card with the amount and origin beside the item.
 import { computed } from 'vue';
 import HoverTooltip from '@/components/HoverTooltip.vue';
 import { Badge } from '@/components/ui/badge';
@@ -9,6 +10,7 @@ import { cn } from '@/lib/utils';
 import { formatFen } from '@/types/pricing';
 import { REFUND_ORIGIN_LABELS, REFUND_STATUS_CLASSES, REFUND_STATUS_LABELS, type RefundAsk } from '@/types/refund';
 import { formatDateTime } from '@/utils/formatters';
+import { REFUND_LIST_COLUMNS } from './orderListGrid';
 
 const props = defineProps<{
     item: RefundAsk;
@@ -23,15 +25,21 @@ const action = computed(() => {
     if (props.item.status === 'Failed') return { label: '处理', primary: true };
     return { label: '查看', primary: false };
 });
+const amount = computed(() => formatFen(props.item.amount_minor));
+const originClass = 'h-5 shrink-0 border-border/70 px-1.5 text-xs font-normal text-muted-foreground shadow-none';
 </script>
 
 <template>
-    <div data-testid="refund-row" :data-status="item.status" class="flex items-center gap-3 px-3 py-2.5">
-        <div class="min-w-0 flex-1 space-y-1">
+    <div
+        data-testid="refund-row"
+        :data-status="item.status"
+        :class="['flex items-center gap-3 px-3 py-2.5 lg:grid lg:items-stretch lg:gap-0 lg:px-0 lg:py-0', REFUND_LIST_COLUMNS]"
+    >
+        <div data-testid="refund-main-cell" class="min-w-0 flex-1 space-y-1 lg:flex lg:flex-col lg:justify-center lg:px-3 lg:py-2">
             <div class="flex min-w-0 items-center gap-2">
                 <span data-testid="refund-item" class="min-w-0 truncate text-sm font-medium text-foreground">{{ item.item_words }}</span>
-                <span data-testid="refund-amount" class="shrink-0 text-sm text-foreground">{{ formatFen(item.amount_minor) }}</span>
-                <Badge data-testid="refund-origin" variant="outline" class="h-5 shrink-0 border-border/70 px-1.5 text-[10px] font-normal text-muted-foreground shadow-none max-sm:hidden">
+                <span data-testid="refund-amount-inline" class="shrink-0 text-sm text-foreground lg:hidden">{{ amount }}</span>
+                <Badge data-testid="refund-origin-inline" variant="outline" :class="[originClass, 'max-sm:hidden lg:hidden']">
                     {{ REFUND_ORIGIN_LABELS[item.origin] }}
                 </Badge>
             </div>
@@ -47,17 +55,29 @@ const action = computed(() => {
                 </HoverTooltip>
             </div>
         </div>
-        <Badge data-testid="refund-status" :class="cn('h-5 shrink-0 px-1.5 text-[10px] shadow-none', REFUND_STATUS_CLASSES[item.status])">
-            {{ REFUND_STATUS_LABELS[item.status] }}
-        </Badge>
-        <Button
-            data-testid="refund-open"
-            :variant="action.primary ? 'default' : 'outline'"
-            size="sm"
-            class="h-8 shrink-0 px-3 text-xs"
-            @click="emit('open', item)"
-        >
-            {{ action.label }}
-        </Button>
+        <div data-testid="refund-amount-cell" class="hidden min-w-0 lg:flex lg:items-center lg:justify-end lg:px-3 lg:py-2">
+            <span data-testid="refund-amount" class="truncate text-sm tabular-nums text-foreground">{{ amount }}</span>
+        </div>
+        <div data-testid="refund-origin-cell" class="hidden min-w-0 lg:flex lg:items-center lg:px-3 lg:py-2">
+            <Badge data-testid="refund-origin" variant="outline" :class="originClass">
+                {{ REFUND_ORIGIN_LABELS[item.origin] }}
+            </Badge>
+        </div>
+        <div data-testid="refund-status-cell" class="shrink-0 lg:flex lg:items-center lg:px-3 lg:py-2">
+            <Badge data-testid="refund-status" :class="cn('h-5 shrink-0 px-1.5 text-xs shadow-none', REFUND_STATUS_CLASSES[item.status])">
+                {{ REFUND_STATUS_LABELS[item.status] }}
+            </Badge>
+        </div>
+        <div data-testid="refund-open-cell" class="shrink-0 lg:flex lg:items-center lg:justify-end lg:px-3 lg:py-2">
+            <Button
+                data-testid="refund-open"
+                :variant="action.primary ? 'default' : 'outline'"
+                size="sm"
+                class="h-8 shrink-0 px-3 text-xs"
+                @click="emit('open', item)"
+            >
+                {{ action.label }}
+            </Button>
+        </div>
     </div>
 </template>

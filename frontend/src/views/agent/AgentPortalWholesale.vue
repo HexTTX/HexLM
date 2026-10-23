@@ -19,6 +19,8 @@ import { useAppStore } from '@/stores/app';
 import { WHOLESALE_PAGE_SIZE, type WholesaleOrder, type WholesaleOrderListResponse } from '@/types/wholesale';
 import { getErrorMessage } from '@/utils/errors';
 import WholesaleCodesDialog from './components/WholesaleCodesDialog.vue';
+import ListColumnHeader from '@/components/ListColumnHeader.vue';
+import { WHOLESALE_ORDER_COLUMNS, WHOLESALE_ORDER_HEADINGS } from './components/agentListGrids';
 import WholesaleOrderRow from './components/WholesaleOrderRow.vue';
 
 const toast = useToast();
@@ -133,6 +135,7 @@ onMounted(() => {
                     />
                     <Card v-else class="app-content-panel shadow-none border-muted">
                         <CardContent class="p-0">
+                            <ListColumnHeader data-test-id="agent-wholesale-list-header" :columns="WHOLESALE_ORDER_COLUMNS" :headings="WHOLESALE_ORDER_HEADINGS" />
                             <div data-testid="agent-wholesale-list" class="divide-y">
                                 <WholesaleOrderRow v-for="item in items" :key="item.purchase_id" :item="item" agent-view>
                                     <template #actions>

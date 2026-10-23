@@ -31,6 +31,8 @@ import EndUserDetailDialog from './components/EndUserDetailDialog.vue';
 import EndUserDogEnrollDialog from './components/EndUserDogEnrollDialog.vue';
 import EndUserListToolbar from './components/EndUserListToolbar.vue';
 import EndUserRowItem from './components/EndUserRowItem.vue';
+import ListColumnHeader from '@/components/ListColumnHeader.vue';
+import { END_USER_LIST_COLUMNS, END_USER_LIST_HEADINGS } from './components/endUserListGrid';
 import UserHelpDialog from './components/UserHelpDialog.vue';
 import { useEndUserPortal } from './components/endUserPortal';
 
@@ -249,6 +251,8 @@ async function createAccount(payload: EndUserCreatePayload) {
                     </ListEmptyState>
                     <Card v-else class="app-content-panel shadow-none border-muted">
                         <CardContent class="p-0">
+                            <!-- Column titles on wide screens, on the rows' own grid; phones show one card per user. -->
+                            <ListColumnHeader data-test-id="end-user-list-header" :columns="END_USER_LIST_COLUMNS" :headings="END_USER_LIST_HEADINGS" />
                             <div data-testid="end-user-list" class="divide-y">
                                 <EndUserRowItem v-for="user in users" :key="user.id" :user="user" :portal="portal" @open="openDetail" @action="runAction" />
                             </div>

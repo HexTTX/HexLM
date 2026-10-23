@@ -23,7 +23,7 @@ describe('AppBusinessConfigCard', () => {
   it('splits billing and authorization 35 : 65 from sm and stacks them on phones', () => {
     const grid = mountCard().get('[data-testid="app-business-modes-grid"]')
 
-    expect(grid.classes()).toEqual(expect.arrayContaining(['grid-cols-1', 'sm:grid-cols-[minmax(0,35fr)_minmax(0,65fr)]']))
+    expect(grid.classes()).toEqual(expect.arrayContaining(['grid-cols-1', 'xl:grid-cols-[minmax(0,35fr)_minmax(0,65fr)]']))
   })
 
   it('offers card, account, enterprise and hardware as keyboard-accessible buttons', () => {

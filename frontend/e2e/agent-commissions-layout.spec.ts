@@ -72,14 +72,16 @@ async function openPage(page: Page, size: { width: number; height: number }, tab
   await page.goto(`/agent/ledger${tab ? `?tab=${tab}` : ''}`)
 }
 
-// Every row keeps its trailing parts on the row's center line and in one column.
-async function expectRowsLineUp(page: Page, row: string, parts: string[]) {
+// Every row keeps its parts on the row's center line and in one column. Buttons share their right
+// edge; a part listed with 'left' starts its column, as the state badges do under the wide header.
+async function expectRowsLineUp(page: Page, row: string, parts: (string | [string, 'left' | 'right'])[]) {
   const rows = await boxesOf(page.getByTestId(row))
-  for (const part of parts) {
+  for (const entry of parts) {
+    const [part, edge] = typeof entry === 'string' ? [entry, 'right' as const] : entry
     const boxes = await boxesOf(page.getByTestId(part))
     expect(boxes).toHaveLength(rows.length)
     boxes.forEach((box, index) => {
-      near(box.right, boxes[0]!.right)
+      near(box[edge], boxes[0]![edge])
       expect(Math.abs(box.top + box.height / 2 - (rows[index]!.top + rows[index]!.height / 2))).toBeLessThanOrEqual(1)
     })
   }
@@ -102,7 +104,11 @@ for (const size of [DESKTOP, PHONE]) {
     await expect(page.getByTestId('commissions-tabs').getByRole('tab')).toHaveText(['打款队列', '佣金明细', '打款记录'])
     await expect(page.getByTestId('commissions-footer-count')).toContainText('合计 ¥367.70')
     await expectListOnContent(page, 'commissions-queue-list')
-    await expectRowsLineUp(page, 'payout-due-row', ['payout-due-mark'])
+    await expectRowsLineUp(page, 'payout-due-row', ['payout-due-amount', 'payout-due-mark'])
+    // The queue has no toolbar, so its tabs keep a row of their own and the kind gets a column.
+    const content = await boxOf(page.getByTestId('commissions-content'))
+    near((await boxOf(page.getByTestId('commissions-tabs'))).left, content.left)
+    if (!phone) await expect(page.getByTestId('payout-due-kind')).toHaveText(['批发型', '推广型'])
     const cutoff = await boxOf(page.getByTestId('commissions-cutoff'))
     expect(cutoff.height).toBeLessThanOrEqual(17)
     if (phone) await expectNoWrappedText(page.getByTestId('commissions-page'))
@@ -126,12 +132,18 @@ for (const size of [DESKTOP, PHONE]) {
     await expect(page.getByTestId('commission-row')).toHaveCount(commissions.length)
     await expect(page.getByTestId('commission-status')).toHaveText(['锁定', '可结', '已结', '已冲销'])
     await expectListOnContent(page, 'commissions-list')
-    await expectRowsLineUp(page, 'commission-row', ['commission-status', 'commission-open'])
+    // Phones keep the state at the far right of each card; the wide list gives it a column of its own.
+    await expectRowsLineUp(page, 'commission-row', [['commission-status', phone ? 'right' : 'left'], 'commission-open'])
+    if (!phone) await expectRowsLineUp(page, 'commission-row', ['commission-amount'])
+    if (!phone) await expect(page.getByTestId('commissions-list-header')).toBeVisible()
 
+    const tabs = await boxOf(page.getByTestId('commissions-tabs'))
     const search = await boxOf(page.getByTestId('commissions-search'))
     const lineFilter = await boxOf(page.getByTestId('commissions-line-filter'))
     const content = await boxOf(page.getByTestId('commissions-content'))
-    near(search.left, content.left)
+    // The tabs open the toolbar row on wide screens and take a row of their own above it on phones.
+    near(phone ? search.left : tabs.left, content.left)
+    if (!phone) near(tabs.top + tabs.height / 2, search.top + search.height / 2)
     near(lineFilter.right, content.right)
     if (phone) {
       // The search takes a row; the three selects share the next one in equal thirds.

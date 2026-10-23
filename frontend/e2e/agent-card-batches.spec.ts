@@ -125,7 +125,7 @@ for (const viewport of [DESKTOP, PHONE]) {
       // A row with every optional field filled and one with them empty keep their cells on the same columns.
       const cells = phone
         ? ['card-batch-identity-cell', 'card-batch-counts-cell', 'card-batch-actions-cell']
-        : ['card-batch-identity-cell', 'card-batch-counts-cell', 'card-batch-deadline-cell', 'card-batch-handler-cell', 'card-batch-created-cell', 'card-batch-actions-cell']
+        : ['card-batch-identity-cell', 'card-batch-source-cell', 'card-batch-counts-cell', 'card-batch-deadline-cell', 'card-batch-handler-cell', 'card-batch-created-cell', 'card-batch-actions-cell']
       for (const cell of cells) {
         const [first, second] = [await box(rows.nth(0).getByTestId(cell)), await box(rows.nth(1).getByTestId(cell))]
         expect(Math.abs(first.x - second.x), cell).toBeLessThanOrEqual(0.5)

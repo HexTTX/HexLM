@@ -24,6 +24,8 @@ import { getErrorMessage } from '@/utils/errors';
 import UserHelpDialog from '@/views/license/components/UserHelpDialog.vue';
 import CloudVarFormDialog, { type CloudVarFormPayload } from './CloudVarFormDialog.vue';
 import CloudVarRowItem from './CloudVarRowItem.vue';
+import ListColumnHeader from '@/components/ListColumnHeader.vue';
+import { CLOUD_VAR_COLUMNS, CLOUD_VAR_HEADINGS } from './cloudListGrids';
 
 const HELP_PAGES = [
     '【动态配置】\n• 这里的键是整条线通用的配置，终端按键名读取，改完即生效\n• 键名建好后不能改；要换名就新建一个再删掉旧的\n• 值原样下发，平台不解析；以 { 或 [ 开头时页面帮你检查 JSON 格式\n• 别拿它当授权检查：抓包或缓存旧值就能绕过，要强制力用云端函数',
@@ -314,6 +316,7 @@ async function confirmRemove() {
                         </ListEmptyState>
                         <Card v-else data-testid="cloud-var-card" class="app-content-panel shadow-none border-muted">
                             <CardContent class="p-0">
+                                <ListColumnHeader data-test-id="cloud-var-list-header" :columns="CLOUD_VAR_COLUMNS" :headings="CLOUD_VAR_HEADINGS" />
                                 <div data-testid="cloud-var-list" class="divide-y">
                                     <CloudVarRowItem
                                         v-for="entry in filtered"

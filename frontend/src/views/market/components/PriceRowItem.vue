@@ -7,6 +7,7 @@ import { Badge } from '@/components/ui/badge';
 import { TooltipButton } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, TooltipDropdownMenuTriggerButton } from '@/components/ui/dropdown-menu';
 import { PRICE_CHANNELS, formatFen, type PriceListEntry, type PriceRow } from '@/types/pricing';
+import { PRICE_LIST_COLUMNS } from './priceListGrid';
 
 const props = defineProps<{
     entry: PriceListEntry;
@@ -22,24 +23,21 @@ const price = computed(() => formatFen(props.entry.row.amount_minor));
 const channels = computed(() => PRICE_CHANNELS.filter(channel => props.entry.row.channels.includes(channel.value)));
 
 // Sale entries are categories, not states: one neutral outline, like the card batch source badge.
-const badgeClass = 'h-5 shrink-0 border-border/70 px-1.5 text-[10px] text-muted-foreground';
+const badgeClass = 'h-5 shrink-0 border-border/70 px-1.5 text-xs font-normal text-muted-foreground';
+const editionClass = 'h-5 max-w-[9rem] shrink-0 gap-1 border-primary/40 px-1.5 text-xs font-normal text-primary';
 </script>
 
 <template>
     <div data-testid="price-row" class="px-3 py-2.5 lg:px-0 lg:py-0">
         <div
             data-testid="price-row-grid"
-            class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1.5 text-sm lg:grid-cols-[minmax(240px,1fr)_136px_minmax(220px,1fr)_96px] lg:items-stretch lg:gap-0 lg:divide-x lg:divide-border/60"
+            :class="['grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1.5 text-sm lg:items-stretch lg:gap-0', PRICE_LIST_COLUMNS]"
         >
             <div data-testid="price-grant-cell" class="min-w-0 lg:flex lg:flex-col lg:justify-center lg:p-3 lg:py-2">
                 <div class="flex min-w-0 items-center gap-2">
                     <p data-testid="price-grant" class="truncate text-sm font-semibold text-foreground">{{ entry.grant.words }}</p>
-                    <Badge
-                        v-if="entry.editionName"
-                        data-testid="price-edition"
-                        variant="outline"
-                        class="h-5 max-w-[9rem] shrink-0 gap-1 border-primary/40 px-1.5 text-[10px] text-primary"
-                    >
+                    <!-- Phones have no columns, so the edition stays beside the grant there. -->
+                    <Badge v-if="entry.editionName" data-testid="price-edition-inline" variant="outline" :class="[editionClass, 'lg:hidden']">
                         <Layers class="h-3 w-3 shrink-0" /><span class="truncate">{{ entry.editionName }}</span>
                     </Badge>
                 </div>
@@ -56,6 +54,13 @@ const badgeClass = 'h-5 shrink-0 border-border/70 px-1.5 text-[10px] text-muted-
                         <DropdownMenuItem data-testid="price-mobile-delete" class="text-destructive" @click="emit('remove', entry.row)"><Trash2 class="mr-2 h-4 w-4" /> 删除</DropdownMenuItem>
                     </DropdownMenuContent>
                 </DropdownMenu>
+            </div>
+
+            <div data-testid="price-edition-cell" class="hidden min-w-0 lg:flex lg:items-center lg:p-3 lg:py-2">
+                <Badge v-if="entry.editionName" data-testid="price-edition" variant="outline" :class="editionClass">
+                    <Layers class="h-3 w-3 shrink-0" /><span class="truncate">{{ entry.editionName }}</span>
+                </Badge>
+                <span v-else class="text-xs text-muted-foreground/60">—</span>
             </div>
 
             <div data-testid="price-amount-cell" class="hidden min-w-0 lg:flex lg:items-center lg:justify-end lg:p-3 lg:py-2">

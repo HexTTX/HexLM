@@ -17,13 +17,13 @@ const stateClasses: Record<EndUserState, string> = {
 
 <template>
     <div data-testid="end-user-status-badges" class="flex min-w-0 flex-wrap items-center gap-1">
-        <Badge data-testid="end-user-state-badge" :class="cn('h-5 border-transparent text-[10px] shadow-none', stateClasses[user.state])">
+        <Badge data-testid="end-user-state-badge" :class="cn('h-5 border-transparent text-xs shadow-none', stateClasses[user.state])">
             {{ END_USER_STATE_LABELS[user.state] }}
         </Badge>
-        <Badge v-if="user.held" data-testid="end-user-held-badge" class="h-5 border-transparent bg-destructive/10 text-[10px] text-destructive shadow-none">
+        <Badge v-if="user.held" data-testid="end-user-held-badge" class="h-5 border-transparent bg-destructive/10 text-xs text-destructive shadow-none">
             人工冻结
         </Badge>
-        <Badge v-if="user.entitlement.trial_grant" data-testid="end-user-trial-badge" variant="outline" class="h-5 border-primary/30 text-[10px] text-primary">
+        <Badge v-if="user.entitlement.trial_grant" data-testid="end-user-trial-badge" variant="outline" class="h-5 border-primary/30 text-xs text-primary">
             试用
         </Badge>
     </div>

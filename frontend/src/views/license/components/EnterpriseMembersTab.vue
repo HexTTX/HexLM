@@ -7,6 +7,7 @@ import ActionConfirmDialog from '@/components/ActionConfirmDialog.vue';
 import DialogHeaderRow from '@/components/DialogHeaderRow.vue';
 import ListEmptyState from '@/components/ListEmptyState.vue';
 import ListErrorState from '@/components/ListErrorState.vue';
+import ListColumnHeader from '@/components/ListColumnHeader.vue';
 import ListLoadingState from '@/components/ListLoadingState.vue';
 import { Badge } from '@/components/ui/badge';
 import { Button, TooltipButton } from '@/components/ui/button';
@@ -22,6 +23,7 @@ import { getErrorMessage, getErrorStatus } from '@/utils/errors';
 import { formatDateTime } from '@/utils/formatters';
 import EnterpriseSecretResult, { type EnterpriseSecret } from './EnterpriseSecretResult.vue';
 import { OWNER_ENTERPRISE_PORTAL, type EnterprisePortal } from './enterprisePortal';
+import { ENTERPRISE_MEMBER_COLUMNS, ENTERPRISE_MEMBER_HEADINGS } from './enterpriseListGrids';
 
 const props = withDefaults(defineProps<{
     enterprise: Enterprise;
@@ -220,27 +222,42 @@ async function confirmErase() {
             </p>
         </ListEmptyState>
         <Card v-else class="shadow-none border-border/60">
-            <CardContent class="divide-y p-0">
-                <div v-for="member in items" :key="member.end_user_id" data-testid="enterprise-member" class="flex items-center justify-between gap-2 px-4 py-2.5 text-sm">
-                    <component :is="member.source === 'idp' ? Building : UserRound" class="h-4 w-4 shrink-0 text-primary" />
-                    <div class="min-w-0 flex-1">
-                        <div class="flex min-w-0 items-center gap-2">
-                            <p data-testid="enterprise-member-name" class="truncate text-foreground">{{ memberName(member) }}</p>
-                            <!-- The icon tells the source apart on phones, where the badge would crowd out the name. -->
-                            <Badge data-testid="enterprise-member-source" variant="outline" class="hidden h-5 shrink-0 border-border/70 text-[10px] text-muted-foreground sm:inline-flex">{{ MEMBER_SOURCE_LABELS[member.source] }}</Badge>
-                            <Badge
-                                data-testid="enterprise-member-status"
-                                :class="['h-5 shrink-0 border-transparent text-[10px] shadow-none', member.status === 'active' ? 'bg-success/10 text-success' : 'bg-muted text-muted-foreground']"
-                            >
-                                {{ member.status === 'active' ? '在用' : '已停用' }}
-                            </Badge>
+            <CardContent class="p-0">
+                <ListColumnHeader data-test-id="enterprise-members-header" :columns="ENTERPRISE_MEMBER_COLUMNS" :headings="ENTERPRISE_MEMBER_HEADINGS" />
+                <div class="divide-y">
+                <div v-for="member in items" :key="member.end_user_id" data-testid="enterprise-member" :class="['flex items-center justify-between gap-2 px-4 py-2.5 text-sm lg:grid lg:gap-0 lg:px-0 lg:py-0', ENTERPRISE_MEMBER_COLUMNS]">
+                    <div data-testid="enterprise-member-identity-cell" class="flex min-w-0 flex-1 items-center gap-2 lg:px-3 lg:py-2">
+                        <component :is="member.source === 'idp' ? Building : UserRound" class="h-4 w-4 shrink-0 text-primary" />
+                        <div class="min-w-0 flex-1">
+                            <!-- Below lg the badges stay beside the name; the icon tells the source apart on phones. -->
+                            <div class="flex min-w-0 items-center gap-2">
+                                <p data-testid="enterprise-member-name" class="truncate text-foreground">{{ memberName(member) }}</p>
+                                <Badge data-testid="enterprise-member-source" variant="outline" class="hidden h-5 shrink-0 border-border/70 text-xs font-normal text-muted-foreground sm:inline-flex lg:hidden">{{ MEMBER_SOURCE_LABELS[member.source] }}</Badge>
+                                <Badge
+                                    data-testid="enterprise-member-status"
+                                    :class="['h-5 shrink-0 border-transparent text-xs shadow-none lg:hidden', member.status === 'active' ? 'bg-success/10 text-success' : 'bg-muted text-muted-foreground']"
+                                >
+                                    {{ member.status === 'active' ? '在用' : '已停用' }}
+                                </Badge>
+                            </div>
+                            <p data-testid="enterprise-member-meta" class="truncate text-xs text-muted-foreground">
+                                <span class="sm:hidden">{{ metaShort(member) }}</span>
+                                <span class="hidden sm:inline">{{ meta(member) }}</span>
+                            </p>
                         </div>
-                        <p data-testid="enterprise-member-meta" class="truncate text-xs text-muted-foreground">
-                            <span class="sm:hidden">{{ metaShort(member) }}</span>
-                            <span class="hidden sm:inline">{{ meta(member) }}</span>
-                        </p>
                     </div>
-                    <div class="flex shrink-0 items-center gap-1">
+                    <div data-testid="enterprise-member-source-cell" class="hidden lg:flex lg:items-center lg:justify-center lg:px-3">
+                        <Badge data-testid="enterprise-member-source" variant="outline" class="h-5 border-border/70 text-xs font-normal text-muted-foreground">{{ MEMBER_SOURCE_LABELS[member.source] }}</Badge>
+                    </div>
+                    <div data-testid="enterprise-member-status-cell" class="hidden lg:flex lg:items-center lg:justify-center lg:px-3">
+                        <Badge
+                            data-testid="enterprise-member-status"
+                            :class="['h-5 border-transparent text-xs shadow-none', member.status === 'active' ? 'bg-success/10 text-success' : 'bg-muted text-muted-foreground']"
+                        >
+                            {{ member.status === 'active' ? '在用' : '已停用' }}
+                        </Badge>
+                    </div>
+                    <div data-testid="enterprise-member-actions-cell" class="flex shrink-0 items-center gap-1 lg:justify-end lg:px-3">
                         <TooltipButton
                             v-if="member.source === 'account'"
                             data-testid="enterprise-member-reset"
@@ -288,6 +305,7 @@ async function confirmErase() {
                             <Trash2 class="w-4 h-4" />
                         </TooltipButton>
                     </div>
+                </div>
                 </div>
             </CardContent>
         </Card>

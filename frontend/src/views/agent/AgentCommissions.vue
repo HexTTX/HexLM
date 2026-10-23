@@ -37,7 +37,11 @@ import { getErrorMessage, getErrorStatus } from '@/utils/errors';
 import { formatDateTime } from '@/utils/formatters';
 import UserHelpDialog from '@/views/license/components/UserHelpDialog.vue';
 import OrderDialog from '@/views/market/components/OrderDialog.vue';
+import ListColumnHeader from '@/components/ListColumnHeader.vue';
 import CommissionRow from './components/CommissionRow.vue';
+import {
+    COMMISSION_COLUMNS, COMMISSION_HEADINGS, PAYOUT_DUE_COLUMNS, PAYOUT_DUE_HEADINGS, PAYOUT_RECORD_COLUMNS, PAYOUT_RECORD_HEADINGS,
+} from './components/agentListGrids';
 import PayoutDueRow from './components/PayoutDueRow.vue';
 import PayoutMarkDialog from './components/PayoutMarkDialog.vue';
 import PayoutRecordRow from './components/PayoutRecordRow.vue';
@@ -285,69 +289,74 @@ onMounted(() => {
     </Teleport>
 
     <div data-testid="commissions-page" class="flex flex-1 min-h-0 flex-col gap-3 overflow-hidden p-3 md:gap-4 md:p-4 animate-in fade-in duration-300">
-        <Tabs :model-value="tab" @update:model-value="value => switchTab(value as CommissionTab)">
-            <TabsList data-testid="commissions-tabs" :class="['app-control-panel sm:inline-flex sm:w-auto', compactTabsListClass(TABS.length)]">
-                <TabsTrigger v-for="option in TABS" :key="option.value" :value="option.value" :data-testid="`commissions-tab-${option.value}`" :class="compactTabsTriggerClass">
-                    {{ option.label }}
-                </TabsTrigger>
-            </TabsList>
-        </Tabs>
+        <!-- The tabs open the toolbar row from lg, where the search and three filters fit beside them;
+             the queue has no toolbar, so there they keep the row to themselves. -->
+        <div data-testid="commissions-header" class="flex flex-col gap-2 lg:flex-row lg:items-center">
+            <Tabs :model-value="tab" @update:model-value="value => switchTab(value as CommissionTab)">
+                <TabsList data-testid="commissions-tabs" :class="['app-control-panel sm:inline-flex sm:w-auto', compactTabsListClass(TABS.length), 'sm:h-9']">
+                    <TabsTrigger v-for="option in TABS" :key="option.value" :value="option.value" :data-testid="`commissions-tab-${option.value}`" :class="compactTabsTriggerClass">
+                        {{ option.label }}
+                    </TabsTrigger>
+                </TabsList>
+            </Tabs>
 
-        <p v-if="tab === 'queue'" data-testid="commissions-cutoff" class="truncate text-xs text-muted-foreground">{{ cutoffWords }}</p>
-        <div v-else data-testid="commissions-toolbar" class="flex flex-col gap-2 sm:flex-row sm:items-center">
-            <div class="relative min-w-0 sm:min-w-[200px] sm:flex-1">
-                <Search class="pointer-events-none absolute left-3 top-1/2 z-10 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                <Input
-                    id="commissions-search"
-                    v-model="search"
-                    data-testid="commissions-search"
-                    :aria-label="tab === 'commissions' ? '搜索佣金' : '搜索打款记录'"
-                    :placeholder="tab === 'commissions' ? '搜索订单号或打款流水号' : '搜索打款流水号或游商'"
-                    class="app-control-panel h-9 pl-9"
-                />
-            </div>
-            <div v-if="tab === 'commissions'" class="grid grid-cols-3 gap-2 sm:flex sm:shrink-0 sm:items-center">
-                <Label id="commissions-status-label" class="sr-only">状态</Label>
-                <Select v-model="status">
-                    <SelectTrigger data-testid="commissions-status-select" :class="[selectTriggerClass, 'xl:hidden']" aria-labelledby="commissions-status-label">
-                        <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                        <SelectItem v-for="option in COMMISSION_STATUS_FILTERS" :key="option.value" :value="option.value">
-                            {{ option.value === 'all' ? '全部状态' : option.label }}
-                        </SelectItem>
-                    </SelectContent>
-                </Select>
-                <FilterTabs
-                    v-model="status"
-                    :options="COMMISSION_STATUS_FILTERS"
-                    ariaLabel="筛选佣金状态"
-                    test-id="commissions-status-filter"
-                    option-test-id-prefix="commissions-status"
-                    class="hidden xl:inline-flex"
-                />
-                <Label id="commissions-agent-label" class="sr-only">游商</Label>
-                <Select v-model="agent">
-                    <SelectTrigger data-testid="commissions-agent-filter" :class="selectTriggerClass" aria-labelledby="commissions-agent-label">
-                        <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent align="end">
-                        <SelectItem :value="ALL">全部游商</SelectItem>
-                        <SelectItem v-for="option in agents" :key="option.id" :value="option.id">{{ option.name }}</SelectItem>
-                    </SelectContent>
-                </Select>
-                <Label id="commissions-line-label" class="sr-only">软件线</Label>
-                <Select v-model="line">
-                    <SelectTrigger data-testid="commissions-line-filter" :class="selectTriggerClass" aria-labelledby="commissions-line-label">
-                        <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent align="end">
-                        <SelectItem :value="ALL">全部软件线</SelectItem>
-                        <SelectItem v-for="app in appStore.apps" :key="app.app_id" :value="app.app_id">{{ app.name }}</SelectItem>
-                    </SelectContent>
-                </Select>
+            <div v-if="tab !== 'queue'" data-testid="commissions-toolbar" class="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center lg:flex-1">
+                <div class="relative min-w-0 sm:min-w-[200px] sm:flex-1">
+                    <Search class="pointer-events-none absolute left-3 top-1/2 z-10 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                    <Input
+                        id="commissions-search"
+                        v-model="search"
+                        data-testid="commissions-search"
+                        :aria-label="tab === 'commissions' ? '搜索佣金' : '搜索打款记录'"
+                        :placeholder="tab === 'commissions' ? '搜索订单号或打款流水号' : '搜索打款流水号或游商'"
+                        class="app-control-panel h-9 pl-9"
+                    />
+                </div>
+                <div v-if="tab === 'commissions'" class="grid grid-cols-3 gap-2 sm:flex sm:shrink-0 sm:items-center">
+                    <Label id="commissions-status-label" class="sr-only">状态</Label>
+                    <Select v-model="status">
+                        <SelectTrigger data-testid="commissions-status-select" :class="[selectTriggerClass, 'xl:hidden']" aria-labelledby="commissions-status-label">
+                            <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                            <SelectItem v-for="option in COMMISSION_STATUS_FILTERS" :key="option.value" :value="option.value">
+                                {{ option.value === 'all' ? '全部状态' : option.label }}
+                            </SelectItem>
+                        </SelectContent>
+                    </Select>
+                    <FilterTabs
+                        v-model="status"
+                        :options="COMMISSION_STATUS_FILTERS"
+                        ariaLabel="筛选佣金状态"
+                        test-id="commissions-status-filter"
+                        option-test-id-prefix="commissions-status"
+                        class="hidden xl:inline-flex"
+                    />
+                    <Label id="commissions-agent-label" class="sr-only">游商</Label>
+                    <Select v-model="agent">
+                        <SelectTrigger data-testid="commissions-agent-filter" :class="selectTriggerClass" aria-labelledby="commissions-agent-label">
+                            <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent align="end">
+                            <SelectItem :value="ALL">全部游商</SelectItem>
+                            <SelectItem v-for="option in agents" :key="option.id" :value="option.id">{{ option.name }}</SelectItem>
+                        </SelectContent>
+                    </Select>
+                    <Label id="commissions-line-label" class="sr-only">软件线</Label>
+                    <Select v-model="line">
+                        <SelectTrigger data-testid="commissions-line-filter" :class="selectTriggerClass" aria-labelledby="commissions-line-label">
+                            <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent align="end">
+                            <SelectItem :value="ALL">全部软件线</SelectItem>
+                            <SelectItem v-for="app in appStore.apps" :key="app.app_id" :value="app.app_id">{{ app.name }}</SelectItem>
+                        </SelectContent>
+                    </Select>
+                </div>
             </div>
         </div>
+
+        <p v-if="tab === 'queue'" data-testid="commissions-cutoff" class="truncate text-xs text-muted-foreground">{{ cutoffWords }}</p>
 
         <div
             :ref="scrollbarAlignment.setScrollContainer"
@@ -375,6 +384,9 @@ onMounted(() => {
                     </ListEmptyState>
                     <Card v-else class="app-content-panel shadow-none border-muted">
                         <CardContent class="p-0">
+                            <ListColumnHeader v-if="tab === 'queue'" data-test-id="commissions-queue-header" :columns="PAYOUT_DUE_COLUMNS" :headings="PAYOUT_DUE_HEADINGS" />
+                            <ListColumnHeader v-else-if="tab === 'commissions'" data-test-id="commissions-list-header" :columns="COMMISSION_COLUMNS" :headings="COMMISSION_HEADINGS" />
+                            <ListColumnHeader v-else data-test-id="commissions-payout-header" :columns="PAYOUT_RECORD_COLUMNS" :headings="PAYOUT_RECORD_HEADINGS" />
                             <div v-if="tab === 'queue'" data-testid="commissions-queue-list" class="divide-y">
                                 <PayoutDueRow v-for="item in dues" :key="item.agent_id" :item="item" @mark="marking = $event" />
                             </div>

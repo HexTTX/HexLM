@@ -26,6 +26,8 @@ import { getErrorMessage } from '@/utils/errors';
 import UserHelpDialog from '@/views/license/components/UserHelpDialog.vue';
 import LinkHostFormDialog, { type LinkHostFormPayload } from './LinkHostFormDialog.vue';
 import LinkHostRowItem from './LinkHostRowItem.vue';
+import ListColumnHeader from '@/components/ListColumnHeader.vue';
+import { LINK_HOST_COLUMNS, LINK_HOST_HEADINGS } from './cloudListGrids';
 
 const HELP_PAGES = [
     '【直链托管】\n• 存外部资源的直链（视频教程、资源下载、素材地址），终端按键名取到链接后自己去下载\n• 换存储商或链接过期时，在这里改一条记录就行，不用发新版\n• 只收完整的 http 或 https 地址；平台只存这串地址，不去访问它，也不检查它还能不能打开\n• 键名建好后不能改；要换名就新建一个再删掉旧的',
@@ -282,6 +284,7 @@ async function confirmRemove() {
                         </ListEmptyState>
                         <Card v-else data-testid="link-host-card" class="app-content-panel shadow-none border-muted">
                             <CardContent class="p-0">
+                                <ListColumnHeader data-test-id="link-host-list-header" :columns="LINK_HOST_COLUMNS" :headings="LINK_HOST_HEADINGS" />
                                 <div data-testid="link-host-list" class="divide-y">
                                     <LinkHostRowItem
                                         v-for="entry in filtered"

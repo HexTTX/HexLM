@@ -30,7 +30,9 @@ import {
 import { ENFORCEMENT_ACTION_LABELS, endUserDisplayName } from '@/types/endUser';
 import { getErrorMessage } from '@/utils/errors';
 import { formatDateTime } from '@/utils/formatters';
+import ListColumnHeader from '@/components/ListColumnHeader.vue';
 import AppealDialog from './components/AppealDialog.vue';
+import { APPEAL_LIST_COLUMNS, APPEAL_LIST_HEADINGS } from './components/appealListGrid';
 import UserHelpDialog from './components/UserHelpDialog.vue';
 
 const HELP_PAGES = [
@@ -201,16 +203,17 @@ function rowMeta(item: AppealView): string {
                     </ListEmptyState>
                     <Card v-else class="app-content-panel border-muted shadow-none">
                         <CardContent class="p-0">
+                            <ListColumnHeader data-test-id="appeals-list-header" :columns="APPEAL_LIST_COLUMNS" :headings="APPEAL_LIST_HEADINGS" />
                             <div data-testid="appeals-list" class="divide-y">
                                 <button
                                     v-for="item in items"
                                     :key="item.code"
                                     type="button"
                                     data-testid="appeal-row"
-                                    class="flex w-full items-center justify-between gap-3 px-4 py-2.5 text-left transition-colors hover:bg-muted/30 focus-visible:bg-muted/40 focus-visible:outline-none"
+                                    :class="['flex w-full items-center justify-between gap-3 px-4 py-2.5 text-left transition-colors hover:bg-muted/30 focus-visible:bg-muted/40 focus-visible:outline-none lg:grid lg:gap-0 lg:px-0 lg:py-0', APPEAL_LIST_COLUMNS]"
                                     @click="openAppeal(item.code)"
                                 >
-                                    <div class="min-w-0 flex-1">
+                                    <div data-testid="appeal-row-identity-cell" class="min-w-0 flex-1 lg:px-3 lg:py-2">
                                         <p class="flex min-w-0 items-center gap-2 text-sm">
                                             <span data-testid="appeal-row-code" class="shrink-0 font-mono text-xs text-foreground">{{ item.code }}</span>
                                             <span class="truncate text-foreground">{{ item.user ? endUserDisplayName(item.user) : '已注销的用户' }}</span>
@@ -220,14 +223,18 @@ function rowMeta(item: AppealView): string {
                                             <span class="hidden sm:inline"> · {{ item.reason }}</span>
                                         </p>
                                     </div>
-                                    <div class="flex shrink-0 items-center gap-2">
-                                        <Badge
-                                            v-if="item.verdict"
-                                            data-testid="appeal-row-verdict"
-                                            variant="outline"
-                                            :class="['h-5 text-[10px]', item.verdict === 'approved' ? 'border-transparent bg-success/15 text-success' : 'border-border/70 text-muted-foreground']"
-                                        >{{ APPEAL_VERDICT_LABELS[item.verdict as AppealVerdict] }}</Badge>
-                                        <span class="hidden text-xs text-muted-foreground sm:inline">{{ formatDateTime(item.submitted_at) }}</span>
+                                    <!-- Below lg the verdict and time share the right end; from lg each has its column. -->
+                                    <div class="flex shrink-0 items-center gap-2 lg:contents">
+                                        <span data-testid="appeal-row-verdict-cell" class="lg:flex lg:items-center lg:justify-center lg:px-3">
+                                            <Badge
+                                                v-if="item.verdict"
+                                                data-testid="appeal-row-verdict"
+                                                variant="outline"
+                                                :class="['h-5 text-xs', item.verdict === 'approved' ? 'border-transparent bg-success/15 text-success' : 'border-border/70 text-muted-foreground']"
+                                            >{{ APPEAL_VERDICT_LABELS[item.verdict as AppealVerdict] }}</Badge>
+                                            <span v-else class="hidden text-xs text-muted-foreground/60 lg:inline">—</span>
+                                        </span>
+                                        <span data-testid="appeal-row-submitted-cell" class="hidden text-xs text-muted-foreground sm:inline lg:flex lg:items-center lg:px-3">{{ formatDateTime(item.submitted_at) }}</span>
                                     </div>
                                 </button>
                             </div>

@@ -266,7 +266,8 @@ describe('CardBatchList', () => {
     expect(mockedApiGet).toHaveBeenCalledWith('/license/cards', { params: { app_id: 'app-1', page: 1, page_size: 20 } })
     expect(mockedApiGet).toHaveBeenCalledWith('/license/cards/allowance', { params: { app_id: 'app-1' } })
     const trial = row(wrapper, 0)
-    expect(trial.get('[data-testid="card-batch-source"]').text()).toBe('试用')
+    expect(trial.get('[data-testid="card-batch-source-cell"] [data-testid="card-batch-source"]').text()).toBe('试用')
+    expect(trial.get('[data-testid="card-batch-identity-cell"] [data-testid="card-batch-source"]').classes()).toContain('lg:hidden')
     expect(trial.get('[data-testid="card-batch-order-no"]').text()).toBe('ORD-TRIAL-1')
     expect(trial.get('[data-testid="card-batch-subline"]').text()).toContain('每张 天卡')
     expect(trial.get('[data-testid="card-batch-subline"]').text()).toContain('补偿停服')
@@ -586,7 +587,8 @@ describe('CardBatchList', () => {
     setupStores('app-1')
     const wrapper = await mountList()
 
-    const badges = wrapper.findAll('[data-testid="card-batch-source"]')
+    // The wide-screen source column; phones show the same badge beside the batch number instead.
+    const badges = wrapper.findAll('[data-testid="card-batch-source-cell"] [data-testid="card-batch-source"]')
     expect(badges.map(badge => badge.text())).toEqual(['试用', '批发'])
     expect(new Set(badges.map(badge => badge.classes().join(' '))).size).toBe(1)
     expect(badges[0]?.classes().some(name => /warning|success|destructive|primary/.test(name))).toBe(false)

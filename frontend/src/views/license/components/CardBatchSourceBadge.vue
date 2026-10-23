@@ -10,7 +10,7 @@ defineProps<{
 </script>
 
 <template>
-    <Badge data-testid="card-batch-source" variant="outline" class="h-5 shrink-0 border-border/70 text-[10px] text-muted-foreground">
+    <Badge data-testid="card-batch-source" variant="outline" class="h-5 shrink-0 border-border/70 text-xs font-normal text-muted-foreground">
         {{ CARD_BATCH_SOURCE_LABELS[source] }}
     </Badge>
 </template>

@@ -10,6 +10,7 @@ import { Button, TooltipButton } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, TooltipDropdownMenuTriggerButton } from '@/components/ui/dropdown-menu';
 import { isOwnerLink, storeLinkAddress, type StoreLinkAgent, type StoreLinkRow, type StoreLinkView } from '@/types/storeLink';
 import { formatDateTime } from '@/utils/formatters';
+import { STORE_LINK_COLUMNS } from './agentListGrids';
 
 const props = defineProps<{
     row: StoreLinkRow;
@@ -37,9 +38,10 @@ const opened = computed(() => {
 
 <template>
     <div data-testid="store-link-row" :data-kind="row.kind" class="px-3 py-2.5 lg:px-0 lg:py-0">
+        <!-- From lg the columns of STORE_LINK_COLUMNS under the list's header. -->
         <div
             data-testid="store-link-row-grid"
-            class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 text-sm lg:grid-cols-[minmax(160px,1fr)_minmax(260px,2fr)_140px_176px] lg:items-stretch lg:divide-x lg:divide-border/60"
+            :class="['grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 text-sm lg:items-stretch lg:gap-0', STORE_LINK_COLUMNS]"
         >
             <div data-testid="store-link-name-cell" class="min-w-0 lg:flex lg:items-center lg:p-3 lg:py-2">
                 <p data-testid="store-link-name" :class="['truncate font-semibold', row.kind === 'link' ? 'text-foreground' : 'text-muted-foreground']">{{ row.name }}</p>

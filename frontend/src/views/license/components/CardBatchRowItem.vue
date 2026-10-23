@@ -7,6 +7,7 @@ import { cardBatchGrantText, type CardBatch } from '@/types/cardBatch';
 import { formatDateTime } from '@/utils/formatters';
 import CardBatchCounts from './CardBatchCounts.vue';
 import CardBatchSourceBadge from './CardBatchSourceBadge.vue';
+import { CARD_BATCH_LIST_COLUMNS } from './cardBatchListGrid';
 
 const props = withDefaults(defineProps<{
     batch: CardBatch;
@@ -43,16 +44,21 @@ const revocable = computed(() => props.canRevoke && props.batch.counts.revoked <
     >
         <div
             data-testid="card-batch-row-grid"
-            class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 text-sm lg:grid-cols-[minmax(240px,1.5fr)_minmax(220px,1.3fr)_112px_minmax(120px,0.9fr)_150px_56px] lg:items-stretch lg:gap-0 lg:divide-x lg:divide-border/60"
+            :class="['grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 text-sm lg:items-stretch lg:gap-0', CARD_BATCH_LIST_COLUMNS]"
         >
             <div data-testid="card-batch-identity-cell" class="min-w-0 lg:flex lg:flex-col lg:justify-center lg:p-3 lg:py-2">
                 <div class="flex min-w-0 items-center gap-2">
-                    <CardBatchSourceBadge :source="batch.source" />
                     <p data-testid="card-batch-order-no" class="truncate font-mono text-xs font-semibold text-foreground">{{ batch.order_no }}</p>
+                    <!-- Phones have no columns, so the source stays beside the batch number there. -->
+                    <CardBatchSourceBadge :source="batch.source" class="lg:hidden" />
                 </div>
                 <p data-testid="card-batch-subline" class="mt-0.5 truncate text-xs text-muted-foreground">
                     每张 {{ grantText }}<template v-if="batch.remark"> · {{ batch.remark }}</template>
                 </p>
+            </div>
+
+            <div data-testid="card-batch-source-cell" class="hidden lg:flex lg:items-center lg:justify-center lg:p-3 lg:py-2">
+                <CardBatchSourceBadge :source="batch.source" />
             </div>
 
             <div data-testid="card-batch-actions-cell" class="col-start-2 row-span-2 row-start-1 flex items-start justify-end lg:order-last lg:col-auto lg:row-auto lg:items-center lg:p-3 lg:py-2" @click.stop @keydown.enter.stop>
