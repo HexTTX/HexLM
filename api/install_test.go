@@ -21,10 +21,13 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"testing"
 
 	"hexlm/config"
 	"hexlm/database/core"
+	"hexlm/database/models"
+	"hexlm/internal/kit"
 	"hexlm/internal/kit/kittest"
 
 	"github.com/gin-gonic/gin"
@@ -137,4 +140,61 @@ func TestSubmitInstallAcceptsPostgresDatabaseType(t *testing.T) {
 	var response map[string]any
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &response))
 	require.Contains(t, response["error"], "8-16 位")
+}
+
+func TestSubmitInstallPersistsProductionSafeMigrationFlagsAndCreatesSuperAdmin(t *testing.T) {
+	kittest.IsolateServerSecrets(t)
+	gin.SetMode(gin.TestMode)
+
+	dir := t.TempDir()
+	oldConfig := config.ConfigData
+	oldConfigPath := config.ConfigPath
+	oldConfigExists := config.ConfigFileExists
+	oldInstalled := core.IsRuntimeInstalled()
+	oldDB := core.DB
+	oldSecretKey := kit.SecretKey
+	t.Cleanup(func() {
+		core.CloseDatabase()
+		core.DB = oldDB
+		config.ConfigData = oldConfig
+		config.ConfigPath = oldConfigPath
+		config.ConfigFileExists = oldConfigExists
+		core.SetRuntimeInstalled(oldInstalled)
+		kit.SecretKey = oldSecretKey
+	})
+
+	configPath := filepath.Join(dir, "config.yaml")
+	config.ConfigData = config.DefaultConfig()
+	config.ConfigPath = configPath
+	config.ConfigFileExists = false
+	core.SetRuntimeInstalled(false)
+
+	router := gin.New()
+	router.POST("/api/install/setup", SubmitInstall)
+
+	body := map[string]any{
+		"database_type":  "sqlite",
+		"sqlite_path":    "data/installed.db",
+		"admin_username": "rootadmin",
+		"admin_password": "RootPass123",
+		"admin_email":    "root@example.com",
+	}
+	jsonBody, err := json.Marshal(body)
+	require.NoError(t, err)
+
+	req := httptest.NewRequest(http.MethodPost, "/api/install/setup", bytes.NewReader(jsonBody))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+
+	// Reload saved config.yaml and verify production-safe migration flags.
+	require.NoError(t, config.LoadConfig(configPath))
+	require.False(t, config.GetDatabaseAutoMigrate())
+	require.False(t, config.GetDatabaseAutoSeed())
+
+	// Initial admin must exist as super_admin even though auto_seed is false.
+	var user models.User
+	require.NoError(t, core.ActiveDB().Where("username = ?", "rootadmin").First(&user).Error)
+	require.Equal(t, models.UserRoleSuperAdmin, user.Role)
 }

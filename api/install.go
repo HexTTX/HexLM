@@ -118,6 +118,8 @@ func SubmitInstall(c *gin.Context) {
 	}
 
 	cfg := config.DefaultConfig()
+	cfg.Database.AutoMigrate = false
+	cfg.Database.AutoSeed = false
 	cfg.Database.Type = req.DatabaseType
 	cfg.Admin.Username = strings.TrimSpace(req.AdminUsername)
 	cfg.Admin.Password = req.AdminPassword

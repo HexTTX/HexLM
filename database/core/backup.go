@@ -51,6 +51,12 @@ func BackupDatabaseBeforeMigration() {
 	backupDatabaseBeforeMigration(DB)
 }
 
+// BackupDatabaseBeforeMigrationForDB takes a pre-migration snapshot using the provided handle,
+// allowing standalone tools such as dbmigrate to back up SQLite before applying migrations.
+func BackupDatabaseBeforeMigrationForDB(db *gorm.DB) {
+	backupDatabaseBeforeMigration(db)
+}
+
 func backupDatabaseBeforeMigration(db *gorm.DB) {
 	backupSQLiteDatabaseBeforeMigration(db, snapshotSQLiteDatabase)
 }

@@ -23,6 +23,7 @@ import (
 
 	"hexlm/config"
 	"hexlm/database/core"
+	"hexlm/internal/kit"
 )
 
 func main() {
@@ -33,6 +34,10 @@ func main() {
 	if err := config.LoadConfig(*configPath); err != nil {
 		log.Fatalf("load config failed: %v", err)
 	}
+	if err := kit.InitLogger("", config.GetLoggingLevel(), false); err != nil {
+		log.Fatalf("init logger failed: %v", err)
+	}
+	defer kit.SyncLogger()
 
 	dbCfg, err := core.ResolveDatabaseConfig(config.GetDatabaseConfig())
 	if err != nil {
@@ -56,6 +61,8 @@ func main() {
 		os.Exit(0)
 	}
 
+	// Snapshot SQLite databases before applying schema changes so failed upgrades remain recoverable.
+	core.BackupDatabaseBeforeMigrationForDB(db)
 	if err := core.InitializeDatabaseSchema(db, driver); err != nil {
 		log.Fatalf("initialize database schema failed: %v", err)
 	}

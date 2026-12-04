@@ -943,7 +943,7 @@ func writeSecretConfigFile(configPath string, data []byte) error {
 func DefaultConfig() *Config {
 	return &Config{
 		Server:      ServerConfig{Port: 8080, Host: "0.0.0.0", ProxyMode: "direct", TLS: TLSConfig{Enabled: false, MinVersion: "1.2", HTTPPort: 80}},
-		Database:    DatabaseConfig{Type: "sqlite", Path: "data/hexlm.db", Host: "127.0.0.1", Port: 3306, Charset: "utf8mb4", SSLMode: "require", SQLiteMaxOpenConns: 1, SQLiteJournalMode: "WAL", SQLiteBusyTimeoutMS: 5000, SQLiteCacheSize: -20000, SlowQueryThreshold: 500, SlowQueryAlert: 10, SlowQueryWindow: 300, AutoMigrate: true, AutoSeed: true},
+		Database:    DatabaseConfig{Type: "sqlite", Path: "data/hexlm.db", Host: "127.0.0.1", Port: 3306, Charset: "utf8mb4", SSLMode: "require", SQLiteMaxOpenConns: 1, SQLiteJournalMode: "WAL", SQLiteBusyTimeoutMS: 5000, SQLiteCacheSize: -20000, SlowQueryThreshold: 500, SlowQueryAlert: 10, SlowQueryWindow: 300, AutoMigrate: false, AutoSeed: false},
 		Redis:       RedisConfig{Enabled: false, Required: false, Addr: "localhost:6379", Password: "", DB: 0, DefaultExpiration: 3600, PeakExpiration: 172800},
 		MemoryCache: MemoryCacheConfig{MaxSize: 10000, CleanupInterval: 60},
 		JWT:         JWTConfig{Secret: "", Version: 0, AccessTokenExpire: 7200, RefreshTokenExpire: 604800},
@@ -1228,22 +1228,22 @@ func GetDatabaseSlowQueryWindow() int {
 	return 300 // 默认 5 分钟（300秒）
 }
 
-// GetDatabaseAutoMigrate 获取是否自动迁移（生产环境建议关闭）
+// GetDatabaseAutoMigrate 获取是否自动迁移（默认关闭，生产环境应通过 dbmigrate 执行）
 func GetDatabaseAutoMigrate() bool {
 	cfg := Current()
 	if cfg != nil {
 		return cfg.Database.AutoMigrate
 	}
-	return true // 默认开启（保持开发体验）
+	return false
 }
 
-// GetDatabaseAutoSeed 获取是否自动种子数据（生产环境建议关闭）
+// GetDatabaseAutoSeed 获取是否自动种子数据（默认关闭）
 func GetDatabaseAutoSeed() bool {
 	cfg := Current()
 	if cfg != nil {
 		return cfg.Database.AutoSeed
 	}
-	return true // 默认开启（保持开发体验）
+	return false
 }
 
 // GetSecurityConfig 获取安全响应头配置

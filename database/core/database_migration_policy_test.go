@@ -55,6 +55,57 @@ func TestShouldAutoMigrateAllowsInitialInstallButRespectsInstalledConfig(t *test
 	require.True(t, shouldAutoMigrate())
 }
 
+func TestInitDatabaseBlocksProductionAutoMigrateBeforeRunningDDL(t *testing.T) {
+	dir := t.TempDir()
+	previousDB := DB
+	previousConfig := config.ConfigData
+	previousConfigPath := config.ConfigPath
+	previousInstalled := IsRuntimeInstalled()
+	previousInitializer := initializeDatabaseSchema
+	t.Cleanup(func() {
+		initializeDatabaseSchema = previousInitializer
+		CloseDatabase()
+		DB = previousDB
+		config.ConfigData = previousConfig
+		config.ConfigPath = previousConfigPath
+		SetRuntimeInstalled(previousInstalled)
+	})
+
+	schemaCalled := false
+	initializeDatabaseSchema = func(db *gorm.DB, driver string) error {
+		schemaCalled = true
+		return InitializeDatabaseSchema(db, driver)
+	}
+
+	cfg := config.DefaultConfig()
+	cfg.App.Environment = "production"
+	cfg.Database.Type = "sqlite"
+	cfg.Database.Path = filepath.Join(dir, "prod.db")
+	cfg.Database.AutoMigrate = true
+	config.ConfigData = cfg
+	config.ConfigPath = filepath.Join(dir, "config.yaml")
+	SetRuntimeInstalled(true)
+
+	err := InitDatabase()
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "production auto_migrate is disabled")
+	require.False(t, schemaCalled, "production gate must block before AutoMigrate executes")
+
+	// Development mode still permits startup AutoMigrate when explicitly enabled.
+	cfg.App.Environment = "development"
+	require.NoError(t, InitDatabase())
+	require.True(t, schemaCalled)
+	CloseDatabase()
+
+	// Production mode with explicit preflight bypass and reason allows emergency override.
+	schemaCalled = false
+	cfg.App.Environment = "production"
+	cfg.Preflight.Bypass = true
+	cfg.Preflight.BypassReason = "emergency schema recovery"
+	require.NoError(t, InitDatabase())
+	require.True(t, schemaCalled)
+}
+
 func TestRecordAutoMigratedSchemaVersionEstablishesMigrationBaseline(t *testing.T) {
 	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)

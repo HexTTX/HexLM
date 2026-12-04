@@ -55,7 +55,7 @@ func InitDatabaseForInstall(staged *config.Config) error {
 	previous := config.Current()
 	config.SetCurrent(staged)
 	defer func() { config.SetCurrent(previous) }()
-	return InitDatabase()
+	return initDatabase(true)
 }
 
 // CloseDatabase releases the active database connection after a failed staged install.
@@ -193,6 +193,10 @@ func GetSlowQueryStats() map[string]interface{} {
 }
 
 func InitDatabase() error {
+	return initDatabase(false)
+}
+
+func initDatabase(forInstall bool) error {
 	var err error
 	dbCfg := config.GetDatabaseConfig()
 	dbCfg, err = ResolveDatabaseConfig(dbCfg)
@@ -203,7 +207,7 @@ func InitDatabase() error {
 	if err != nil {
 		return fmt.Errorf("failed to connect to database: %w", err)
 	}
-	if err := initializeStagedDatabase(stagedDB, dbCfg); err != nil {
+	if err := initializeStagedDatabase(stagedDB, dbCfg, forInstall); err != nil {
 		closeDatabase(stagedDB)
 		return err
 	}
@@ -212,7 +216,20 @@ func InitDatabase() error {
 	return nil
 }
 
-func initializeStagedDatabase(db *gorm.DB, dbCfg config.DatabaseConfig) error {
+func validateProductionAutoMigrateGate(forInstall bool) error {
+	if forInstall || !IsRuntimeInstalled() || !config.GetDatabaseAutoMigrate() {
+		return nil
+	}
+	if !strings.EqualFold(strings.TrimSpace(config.GetAppEnvironment()), "production") {
+		return nil
+	}
+	if config.GetSecurityPreflightBypass() && strings.TrimSpace(config.GetSecurityPreflightBypassReason()) != "" {
+		return nil
+	}
+	return errors.New("production auto_migrate is disabled by policy; set database.auto_migrate=false and run dbmigrate before starting, or provide security_preflight_bypass with a reason")
+}
+
+func initializeStagedDatabase(db *gorm.DB, dbCfg config.DatabaseConfig, forInstall bool) error {
 	if err := configureDatabaseRuntime(db, dbCfg); err != nil {
 		return err
 	}
@@ -221,11 +238,13 @@ func initializeStagedDatabase(db *gorm.DB, dbCfg config.DatabaseConfig) error {
 		return err
 	}
 
-	// 自动迁移前先做一次升级前备份，保证 schema 变更失败可回滚到升级前状态
-	backupDatabaseBeforeMigration(db)
+	// Reject production startup auto-migration before any DDL can mutate the database.
+	if err := validateProductionAutoMigrateGate(forInstall); err != nil {
+		return err
+	}
 
-	// 自动迁移（可通过配置关闭，生产环境建议使用迁移工具）
-	if shouldAutoMigrate() {
+	if forInstall || shouldAutoMigrate() {
+		backupDatabaseBeforeMigration(db)
 		if err := initializeDatabaseSchema(db, dbCfg.Type); err != nil {
 			return fmt.Errorf("failed to initialize database schema: %w", err)
 		}
@@ -237,8 +256,10 @@ func initializeStagedDatabase(db *gorm.DB, dbCfg config.DatabaseConfig) error {
 	}
 	LogVersionedMigrationStatus(db, config.GetDatabaseType())
 
-	// 初始数据（可通过配置关闭，生产环境建议关闭）
-	if config.GetDatabaseAutoSeed() {
+	// Initial install always seeds the administrator configured in the install wizard
+	// even though persisted production configs keep auto_seed disabled.
+	shouldSeed := config.GetDatabaseAutoSeed() || (forInstall && strings.TrimSpace(config.GetAdminUsername()) != "" && config.GetAdminPassword() != "")
+	if shouldSeed {
 		seedAdminUser(db)
 	} else {
 		kit.Logger.Info("auto_seed disabled, skipping bootstrap data")

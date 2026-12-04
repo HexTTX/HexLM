@@ -370,3 +370,16 @@ func TestConfigConcurrentPublishAndReadRace(t *testing.T) {
 	wg.Wait()
 	require.Equal(t, 15, GetJWTVersion())
 }
+
+func TestDefaultConfigDisablesAutoMigrateAndAutoSeedForProduction(t *testing.T) {
+	preserveConfigGlobals(t)
+
+	cfg := DefaultConfig()
+	require.Equal(t, "production", cfg.App.Environment)
+	require.False(t, cfg.Database.AutoMigrate)
+	require.False(t, cfg.Database.AutoSeed)
+
+	ConfigData = nil
+	require.False(t, GetDatabaseAutoMigrate())
+	require.False(t, GetDatabaseAutoSeed())
+}
