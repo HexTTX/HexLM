@@ -249,6 +249,15 @@ func TestNotificationsBookOnceAndOpenCasesForWhatDoesNotFit(t *testing.T) {
 	require.NoError(t, f.service.HandleNotification(&f.merchant, nil, nil, flowNow.Add(2*time.Minute)), "a replay is acknowledged")
 	require.Equal(t, 1, fulfilled, "and changes nothing")
 
+	// Even after a paid order is refunded, replaying the original paid notification stays idempotent
+	// and does not open a payment discrepancy case.
+	require.NoError(t, f.db.Model(&models.Purchase{}).Where("purchase_id = ?", purchase.PurchaseID).Update("status", models.PurchaseStatusRefunded).Error)
+	require.NoError(t, f.service.HandleNotification(&f.merchant, nil, nil, flowNow.Add(3*time.Minute)))
+	require.Equal(t, models.PurchaseStatusRefunded, f.reload(t, purchase.PurchaseID).Status)
+	var casesAfterRefundReplay int64
+	require.NoError(t, f.db.Model(&models.PayCase{}).Where("purchase_id = ?", purchase.PurchaseID).Count(&casesAfterRefundReplay).Error)
+	require.Zero(t, casesAfterRefundReplay)
+
 	other := f.purchase(t, models.PurchaseChannelStore, 2990, "")
 	otherEntry := f.start(t, other.PurchaseID)
 	f.gateway.notify = &payment.PaymentNotification{OrderNo: otherEntry.OutTradeNo, TradeNo: "4200002", AmountMinor: 1, Status: payment.PaymentStatusPaid}

@@ -39,6 +39,11 @@ const (
 	// 支付宝网关地址
 	GatewayURL        = "https://openapi.alipay.com/gateway.do"
 	SandboxGatewayURL = "https://openapi.alipaydev.com/gateway.do"
+
+	// Alipay retries async notifications for up to 25 hours; a 48-hour past window
+	// accepts all legitimate retries while rejecting ancient captured replays.
+	alipayNotifyMaxAge        = 48 * time.Hour
+	alipayNotifyMaxFutureSkew = 15 * time.Minute
 )
 
 // Provider 支付宝支付提供商
@@ -49,6 +54,7 @@ type Provider struct {
 	privateKey *rsa.PrivateKey
 	publicKey  *rsa.PublicKey
 	gatewayURL string
+	now        func() time.Time
 }
 
 // New 创建支付宝提供商
@@ -85,6 +91,7 @@ func New(config payment.ChannelConfig) (payment.Provider, error) {
 		publicKey:  publicKey,
 		gatewayURL: gatewayURL,
 		client:     NewClient(alipayConfig.AppID, gatewayURL, publicKey),
+		now:        time.Now,
 	}, nil
 }
 
@@ -325,6 +332,25 @@ func (p *Provider) VerifyNotification(rawBody []byte, headers map[string]string)
 	if values.Get("app_id") != p.config.AppID || p.config.SellerID != "" && values.Get("seller_id") != p.config.SellerID {
 		return nil, payment.NewPaymentError(payment.ErrCodeResponseInvalid, "alipay notification merchant identity does not match configuration")
 	}
+	if notifyTimeRaw := strings.TrimSpace(values.Get("notify_time")); notifyTimeRaw != "" {
+		notifyTime := parseTime(notifyTimeRaw)
+		if notifyTime == nil {
+			return nil, payment.NewPaymentError(payment.ErrCodeResponseInvalid, "invalid alipay notification timestamp")
+		}
+		nowFn := p.now
+		if nowFn == nil {
+			nowFn = time.Now
+		}
+		now := nowFn()
+		if now.Sub(*notifyTime) > alipayNotifyMaxAge || notifyTime.Sub(now) > alipayNotifyMaxFutureSkew {
+			return nil, payment.NewPaymentError(payment.ErrCodeVerifyFailed, "alipay notification timestamp outside allowed replay window")
+		}
+	}
+	orderNo := strings.TrimSpace(values.Get("out_trade_no"))
+	tradeNo := strings.TrimSpace(values.Get("trade_no"))
+	if orderNo == "" || tradeNo == "" {
+		return nil, payment.NewPaymentError(payment.ErrCodeResponseInvalid, "alipay notification missing order or trade number")
+	}
 
 	// 解析通知内容
 	amountText := values.Get("total_amount")
@@ -336,8 +362,8 @@ func (p *Provider) VerifyNotification(rawBody []byte, headers map[string]string)
 	status := parseTradeStatus(values.Get("trade_status"))
 
 	return &payment.PaymentNotification{
-		OrderNo:     values.Get("out_trade_no"),
-		TradeNo:     values.Get("trade_no"),
+		OrderNo:     orderNo,
+		TradeNo:     tradeNo,
 		Amount:      float64(amountMinor) / 100,
 		Currency:    "CNY",
 		AmountMinor: amountMinor,

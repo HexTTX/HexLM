@@ -346,6 +346,37 @@ func TestVerifyNotificationRefusesAnotherAppOrSeller(t *testing.T) {
 	requirePaymentErrorCode(t, notify("alipay-app", "2088000000000009"), payment.ErrCodeResponseInvalid)
 }
 
+func TestVerifyNotificationRejectsStaleOrFutureNotifyTime(t *testing.T) {
+	privatePEM, publicPEM, privateKey, _ := generateAlipayTestKeys(t)
+	rawProvider, err := New(&payment.AlipayConfig{AppID: "alipay-app", PrivateKey: privatePEM, PublicKey: publicPEM})
+	require.NoError(t, err)
+	provider := rawProvider.(*Provider)
+	shanghai := time.FixedZone("CST", 8*60*60)
+	fixedNow := time.Date(2026, 6, 10, 12, 0, 0, 0, shanghai)
+	provider.now = func() time.Time { return fixedNow }
+
+	send := func(notifyTime string) error {
+		values := url.Values{
+			"app_id":       {"alipay-app"},
+			"out_trade_no": {"ORDER-1"},
+			"trade_no":     {"TRADE-1"},
+			"total_amount": {"12.34"},
+			"trade_status": {"TRADE_SUCCESS"},
+			"notify_time":  {notifyTime},
+			"sign_type":    {"RSA2"},
+		}
+		values.Set("sign", signAlipayValues(t, values, privateKey))
+		_, err := provider.VerifyNotification([]byte(values.Encode()), nil)
+		return err
+	}
+
+	require.NoError(t, send("2026-06-10 11:55:00"))
+	require.NoError(t, send("2026-06-09 12:00:00"), "24h Alipay retry stays accepted")
+	requirePaymentErrorCode(t, send("2026-06-08 11:59:59"), payment.ErrCodeVerifyFailed)
+	requirePaymentErrorCode(t, send("2026-06-10 12:15:01"), payment.ErrCodeVerifyFailed)
+	requirePaymentErrorCode(t, send("not-a-timestamp"), payment.ErrCodeResponseInvalid)
+}
+
 // alipayAnswering returns a provider whose gateway answers every call with the signed body.
 func alipayAnswering(t *testing.T, responseKey, body string) *Provider {
 	t.Helper()
