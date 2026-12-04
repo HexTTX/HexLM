@@ -14,6 +14,7 @@ import StaleDataAlert from '@/components/StaleDataAlert.vue';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { useLatestAppRequest } from '@/composables/useLatestAppRequest';
+import { useSafeTimers, type SafeTimeoutHandle } from '@/composables/useSafeTimers';
 import { useScrollbarContentAlignment } from '@/composables/useScrollbarContentAlignment';
 import { useTeleportTargetAvailability } from '@/composables/useTeleportTargetAvailability';
 import { useToast } from '@/composables/useToast';
@@ -32,20 +33,31 @@ const HELP_PAGES = [
     '【功能锁与用户级键】\n• 上了功能锁的键，没有这个功能的用户读不到\n• 终端用户也能存自己的键（偏好、多端同步），这里看不到；跟这里同名时，读到的是这里的值\n• 新建时如果已有用户存了同名的键，会先告诉你有几个人\n• 云端服务关着时终端读不到这些键，这里照样能改',
 ];
 
+const props = withDefaults(defineProps<{
+    active?: boolean;
+}>(), {
+    active: true,
+});
+
 const toast = useToast();
 const appStore = useAppStore();
 const latestAppRequest = useLatestAppRequest(() => appStore.currentAppId);
+const { setSafeTimeout, clearSafeTimeout } = useSafeTimers();
 const scrollbarAlignment = useScrollbarContentAlignment();
 const { hasAppHeaderActions, hasAppFilterActions } = useTeleportTargetAvailability();
 
 const entries = ref<CloudVar[]>([]);
 const limits = ref<CloudVarLimits>({ ...DEFAULT_CLOUD_VAR_LIMITS });
 const features = ref<string[]>([]);
+const loaded = ref(false);
 const loading = ref(false);
+const showInitialLoading = ref(false);
 const isRefreshing = ref(false);
 const loadError = ref('');
 const search = ref('');
 const helpIndex = ref<number | null>(null);
+let loadingTimer: SafeTimeoutHandle | null = null;
+let stale = false;
 
 const formOpen = ref(false);
 const editing = ref<CloudVar | null>(null);
@@ -68,24 +80,31 @@ const filtered = computed(() => {
 
 async function loadEntries(refresh = false) {
     const request = latestAppRequest.start();
+    stale = false;
+    clearSafeTimeout(loadingTimer);
     if (!request.appId) {
         entries.value = [];
+        loaded.value = false;
         loadError.value = '';
         loading.value = false;
+        showInitialLoading.value = false;
         isRefreshing.value = false;
         return false;
     }
-    if (refresh && entries.value.length > 0) {
+    if (refresh && loaded.value) {
         isRefreshing.value = true;
-    } else {
+    } else if (!loaded.value) {
         loading.value = true;
-        entries.value = [];
+        loadingTimer = setSafeTimeout(() => {
+            if (loading.value && !loaded.value) showInitialLoading.value = true;
+        }, 150);
     }
     loadError.value = '';
     try {
         const response = await api.get('/cloud/vars', { params: { app_id: request.appId } });
         if (!request.isCurrent()) return false;
         entries.value = response.data.items || [];
+        loaded.value = true;
         limits.value = {
             max_keys: response.data.max_keys ?? DEFAULT_CLOUD_VAR_LIMITS.max_keys,
             max_value_bytes: response.data.max_value_bytes ?? DEFAULT_CLOUD_VAR_LIMITS.max_value_bytes,
@@ -99,7 +118,10 @@ async function loadEntries(refresh = false) {
         return false;
     } finally {
         if (request.isCurrent()) {
+            clearSafeTimeout(loadingTimer);
+            loadingTimer = null;
             loading.value = false;
+            showInitialLoading.value = false;
             isRefreshing.value = false;
         }
     }
@@ -124,9 +146,20 @@ async function refreshEntries() {
 
 watch(() => appStore.currentAppId, () => {
     search.value = '';
-    void loadEntries();
-    void loadFeatures();
+    if (props.active) {
+        void loadEntries();
+        void loadFeatures();
+    } else {
+        stale = true;
+    }
 }, { immediate: true });
+
+watch(() => props.active, active => {
+    if (active && stale) {
+        void loadEntries();
+        void loadFeatures();
+    }
+});
 
 function openCreate() {
     if (!canCreate.value) return;
@@ -218,7 +251,7 @@ async function confirmRemove() {
 </script>
 
 <template>
-    <Teleport to="#page-header-actions" defer>
+    <Teleport v-if="active" to="#page-header-actions" defer>
         <HoverTooltip :content="full ? `已到上限 ${limits.max_keys} 个` : ''" :disabled="!full">
             <span class="hidden sm:inline-flex">
                 <Button
@@ -229,19 +262,19 @@ async function confirmRemove() {
                     :disabled="!canCreate"
                     @click="openCreate"
                 >
-                    <Plus class="w-3.5 h-3.5 mr-1.5" /> 新建
+                    <Plus class="w-3.5 h-3.5 mr-1.5" /> 新建变量
                 </Button>
             </span>
         </HoverTooltip>
     </Teleport>
 
-    <Teleport v-if="hasAppFilterActions && appStore.currentAppId" to="#app-filter-actions" defer>
+    <Teleport v-if="active && hasAppFilterActions && appStore.currentAppId" to="#app-filter-actions" defer>
         <Button
             data-testid="cloud-var-mobile-create-button"
             variant="outline"
             size="icon"
             class="app-control-panel h-8 w-8 !flex-none sm:hidden"
-            aria-label="新建配置"
+            aria-label="新建变量"
             :disabled="!canCreate"
             @click="openCreate"
         >
@@ -249,7 +282,7 @@ async function confirmRemove() {
         </Button>
     </Teleport>
 
-    <Teleport v-if="hasAppHeaderActions" to="#app-header-actions" defer>
+    <Teleport v-if="active && hasAppHeaderActions" to="#app-header-actions" defer>
         <HoverTooltip content="动态配置说明">
             <Button data-testid="cloud-var-help" variant="ghost" size="icon" class="h-9 w-9 text-warning/70 hover:text-warning" aria-label="动态配置说明" @click="helpIndex = 0">
                 <Lightbulb class="w-4 h-4" />
@@ -257,7 +290,7 @@ async function confirmRemove() {
         </HoverTooltip>
     </Teleport>
 
-    <CompactDesktopRefreshButton data-testid="cloud-var-header-refresh" label="刷新动态配置" :loading="isRefreshing" :disabled="!appStore.currentAppId" @refresh="refreshEntries">
+    <CompactDesktopRefreshButton v-if="active" data-testid="cloud-var-header-refresh" label="刷新动态配置" :loading="isRefreshing" :disabled="!appStore.currentAppId" @refresh="refreshEntries">
         <Button
             variant="outline"
             size="sm"
@@ -269,13 +302,13 @@ async function confirmRemove() {
         </Button>
     </CompactDesktopRefreshButton>
 
-    <Teleport to="#page-footer-actions" defer>
+    <Teleport v-if="active" to="#page-footer-actions" defer>
         <span data-testid="cloud-var-footer-count" class="text-xs text-muted-foreground">
-            共 <span class="font-bold text-foreground">{{ entries.length }}</span> 个，上限 {{ limits.max_keys }}
+            共 <span class="font-semibold tabular-nums text-foreground">{{ entries.length }}</span> 个，上限 <span class="tabular-nums">{{ limits.max_keys }}</span>
         </span>
     </Teleport>
 
-    <div data-testid="cloud-var-panel" class="flex flex-1 min-h-0 flex-col gap-3 overflow-hidden p-3 md:gap-4 md:p-4 animate-in fade-in duration-300">
+    <div data-testid="cloud-var-panel" class="flex flex-1 min-h-0 flex-col gap-3 overflow-hidden p-3 md:gap-4 md:p-4">
         <div data-testid="cloud-var-toolbar" class="flex flex-col gap-2 sm:flex-row sm:items-center">
             <slot name="tabs" />
             <ListSearchToolbar
@@ -302,13 +335,14 @@ async function confirmRemove() {
                         <span class="sm:hidden">云端服务已关闭，终端读不到配置</span>
                     </p>
 
-                    <ListLoadingState v-if="loading" />
+                    <ListLoadingState v-if="loading && showInitialLoading" />
+                    <div v-else-if="loading" />
                     <ListErrorState v-else-if="loadError && entries.length === 0" title="动态配置暂时不可用" :message="loadError" @retry="loadEntries()" />
                     <div v-else class="space-y-4">
                         <StaleDataAlert v-if="loadError" title="当前显示的是上次成功加载的动态配置" :message="loadError" @retry="refreshEntries" />
                         <ListEmptyState v-if="entries.length === 0" data-testid="cloud-var-empty" :icon="Sliders" message="还没有配置" compact>
                             <Button data-testid="cloud-var-empty-create" variant="outline" size="sm" :disabled="!canCreate" @click="openCreate">
-                                <Plus class="w-3.5 h-3.5 mr-1.5" /> 新建
+                                <Plus class="w-3.5 h-3.5 mr-1.5" /> 新建变量
                             </Button>
                         </ListEmptyState>
                         <ListEmptyState v-else-if="filtered.length === 0" data-testid="cloud-var-empty-filtered" :icon="SearchX" message="没有符合条件的配置" compact>

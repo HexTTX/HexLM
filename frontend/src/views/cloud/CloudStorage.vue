@@ -7,6 +7,7 @@ import { AlertTriangle, HardDrive, Lightbulb, PowerOff, RefreshCw, SearchX } fro
 import ActionConfirmDialog from '@/components/ActionConfirmDialog.vue';
 import CompactDesktopRefreshButton from '@/components/CompactDesktopRefreshButton.vue';
 import HoverTooltip from '@/components/HoverTooltip.vue';
+import ListColumnHeader from '@/components/ListColumnHeader.vue';
 import ListEmptyState from '@/components/ListEmptyState.vue';
 import ListErrorState from '@/components/ListErrorState.vue';
 import ListLoadingState from '@/components/ListLoadingState.vue';
@@ -26,6 +27,7 @@ import UserHelpDialog from '@/views/license/components/UserHelpDialog.vue';
 import DataHostFilesDialog from './components/DataHostFilesDialog.vue';
 import DataHostQuotaCard from './components/DataHostQuotaCard.vue';
 import DataHostUserRow from './components/DataHostUserRow.vue';
+import { DATA_HOST_USER_COLUMNS, DATA_HOST_USER_HEADINGS } from './components/cloudListGrids';
 
 const HELP_PAGES = [
     '【云端存档】\n• 终端用户在客户端里把自己的文件存到这台服务器上，换设备照样取得回\n• 文件不经终端协议：客户端先换一个 10 分钟有效的直传地址，再拿它上传或下载\n• 你给每人定额度，设了才算开；单文件上限、每人文件数与全线合计是平台定的\n• 文件加密存在本机，后台只看得到键名、大小与上传时间，打不开内容',
@@ -162,7 +164,7 @@ async function disableQuota() {
 
     <Teleport to="#page-footer-actions" defer>
         <span data-testid="cloud-storage-footer-count" class="text-xs text-muted-foreground">
-            共 <span class="font-bold text-foreground">{{ overview?.user_count ?? 0 }}</span> 人，已用 {{ formatHostedBytes(overview?.used_bytes ?? 0) }}
+            共 <span class="font-semibold tabular-nums text-foreground">{{ overview?.user_count ?? 0 }}</span> 人，已用 <span class="font-mono tabular-nums">{{ formatHostedBytes(overview?.used_bytes ?? 0) }}</span>
         </span>
     </Teleport>
 
@@ -208,6 +210,7 @@ async function disableQuota() {
                         <ListEmptyState v-else-if="users.length === 0" data-testid="cloud-storage-empty" :icon="HardDrive" message="还没有用户存文件" compact />
                         <Card v-else data-testid="cloud-storage-card" class="app-content-panel shadow-none border-muted">
                             <CardContent class="p-0">
+                                <ListColumnHeader data-test-id="cloud-storage-list-header" :columns="DATA_HOST_USER_COLUMNS" :headings="DATA_HOST_USER_HEADINGS" />
                                 <div data-testid="cloud-storage-list" class="divide-y">
                                     <DataHostUserRow
                                         v-for="usage in users"

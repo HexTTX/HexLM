@@ -54,7 +54,7 @@ function submit() {
             />
             <form id="func-rotate" data-testid="func-rotate-body" class="sm:border-y sm:border-border/60 sm:py-2" @submit.prevent="submit">
                 <div class="space-y-1.5">
-                    <Label for="func-rotate-secret" class="block text-xs font-bold opacity-70">新的 AccessKey Secret</Label>
+                    <Label for="func-rotate-secret" class="block text-xs font-medium text-muted-foreground">新的 AccessKey Secret</Label>
                     <Input
                         id="func-rotate-secret"
                         v-model="secret"
@@ -62,7 +62,7 @@ function submit() {
                         type="password"
                         maxlength="128"
                         autocomplete="new-password"
-                        :class="['h-9 w-full min-w-0 rounded-md font-mono sm:h-8', dialogInputClass]"
+                        :class="['app-control-panel h-9 w-full min-w-0 rounded-md font-mono sm:h-8', dialogInputClass]"
                     />
                 </div>
             </form>

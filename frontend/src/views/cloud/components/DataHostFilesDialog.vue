@@ -84,13 +84,13 @@ async function confirmRemove() {
 
 <template>
     <Dialog :open="Boolean(usage)" @update:open="open => { if (!open) emit('close'); }">
-        <DialogContent data-testid="data-host-files-dialog" :show-close="false" class="max-w-[600px] gap-3 outline-none sm:p-6" @open-auto-focus="focusDetailDialog">
-            <div data-testid="data-host-files-header" class="flex min-w-0 items-start gap-3">
+        <DialogContent data-testid="data-host-files-dialog" :show-close="false" class="max-w-[600px] gap-4 outline-none sm:p-6" @open-auto-focus="focusDetailDialog">
+            <div data-testid="data-host-files-header" class="flex min-w-0 items-start gap-3 border-b border-border/60 pb-3">
                 <FolderOpen class="mt-0.5 h-4 w-4 shrink-0 text-primary" />
                 <div class="min-w-0 flex-1">
                     <DialogTitle data-testid="data-host-files-title" class="truncate text-base font-semibold">{{ name }}</DialogTitle>
-                    <DialogDescription data-testid="data-host-files-meta" class="mt-1 truncate text-xs">
-                        <template v-if="objects">{{ objects.length }} 个文件 · 已用 {{ formatHostedBytes(used) }}</template>
+                    <DialogDescription data-testid="data-host-files-meta" class="mt-1 truncate text-xs tabular-nums">
+                        <template v-if="objects">{{ objects.length }} 个文件 · 已用 <span class="font-mono">{{ formatHostedBytes(used) }}</span></template>
                         <template v-else>文件清单</template>
                     </DialogDescription>
                 </div>
@@ -102,15 +102,15 @@ async function confirmRemove() {
             <ListErrorState v-if="loadError && !objects" title="文件清单暂时不可用" :message="loadError" @retry="load" />
             <ListLoadingState v-else-if="!objects" />
             <ListEmptyState v-else-if="objects.length === 0" data-testid="data-host-files-empty" :icon="FolderOpen" message="没有文件了" compact />
-            <div v-else data-testid="data-host-files-list" class="max-h-[60vh] divide-y overflow-y-auto rounded-md border border-border/60">
-                <div v-for="object in objects" :key="object.object_id" data-testid="data-host-file-row" class="flex items-center gap-2 px-3 py-2">
+            <div v-else data-testid="data-host-files-list" class="max-h-[60vh] divide-y divide-border/50 overflow-y-auto rounded-md border border-border/60 bg-muted/15">
+                <div v-for="object in objects" :key="object.object_id" data-testid="data-host-file-row" class="flex items-center gap-2 px-3 py-2 transition-colors hover:bg-muted/30">
                     <div class="min-w-0 flex-1">
                         <HoverTooltip :content="object.key" content-class="break-all font-mono text-[11px]">
                             <p data-testid="data-host-file-key" class="truncate font-mono text-sm text-foreground">{{ object.key }}</p>
                         </HoverTooltip>
-                        <p data-testid="data-host-file-meta" class="truncate text-xs text-muted-foreground">{{ formatHostedBytes(object.size_bytes) }} · {{ shortTime(object.uploaded_at) }}</p>
+                        <p data-testid="data-host-file-meta" class="mt-0.5 truncate font-mono text-xs tabular-nums text-muted-foreground">{{ formatHostedBytes(object.size_bytes) }} · {{ shortTime(object.uploaded_at) }}</p>
                     </div>
-                    <TooltipButton data-testid="data-host-file-delete" label="删除文件" variant="ghost" size="icon" class="h-8 w-8 shrink-0 text-destructive hover:text-destructive" @click="removing = object">
+                    <TooltipButton data-testid="data-host-file-delete" label="删除文件" variant="ghost" size="icon" class="h-8 w-8 shrink-0 text-muted-foreground hover:text-destructive" @click="removing = object">
                         <Trash2 class="h-3.5 w-3.5" />
                     </TooltipButton>
                 </div>

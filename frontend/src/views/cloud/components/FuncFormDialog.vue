@@ -40,7 +40,7 @@ const emit = defineEmits<{
 const toast = useToast();
 const form = reactive({ functionId: '', region: '', functionName: '', lock: NO_LOCK });
 const editing = computed(() => Boolean(props.item));
-const inputClass = ['h-9 w-full min-w-0 rounded-md font-mono sm:h-8', dialogInputClass];
+const inputClass = ['app-control-panel h-9 w-full min-w-0 rounded-md font-mono sm:h-8', dialogInputClass];
 
 // A lock the line no longer uses still shows, so saving does not drop it silently.
 const lockOptions = computed(() => {
@@ -96,7 +96,7 @@ function submit() {
             />
             <form id="func-form" data-testid="func-form-body" class="grid gap-3 sm:grid-cols-[minmax(0,1fr)_12rem] sm:border-y sm:border-border/60 sm:py-2" @submit.prevent="submit">
                 <div class="space-y-1.5">
-                    <Label for="func-form-id" class="block text-xs font-bold opacity-70">函数标识</Label>
+                    <Label for="func-form-id" class="block text-xs font-medium text-muted-foreground">函数标识</Label>
                     <Input
                         id="func-form-id"
                         v-model="form.functionId"
@@ -110,17 +110,17 @@ function submit() {
                     />
                 </div>
                 <div class="space-y-1.5">
-                    <Label for="func-form-region" class="block text-xs font-bold opacity-70">地域</Label>
+                    <Label for="func-form-region" class="block text-xs font-medium text-muted-foreground">地域</Label>
                     <Input id="func-form-region" v-model="form.region" data-testid="func-form-region" maxlength="32" autocomplete="off" spellcheck="false" placeholder="cn-hangzhou" :class="inputClass" />
                 </div>
                 <div class="space-y-1.5">
-                    <Label for="func-form-name" class="block text-xs font-bold opacity-70">阿里云函数名</Label>
+                    <Label for="func-form-name" class="block text-xs font-medium text-muted-foreground">阿里云函数名</Label>
                     <Input id="func-form-name" v-model="form.functionName" data-testid="func-form-name" maxlength="128" autocomplete="off" spellcheck="false" :class="inputClass" />
                 </div>
                 <div class="space-y-1.5">
-                    <Label id="func-form-lock-label" class="block text-xs font-bold opacity-70">功能锁</Label>
+                    <Label id="func-form-lock-label" class="block text-xs font-medium text-muted-foreground">功能锁</Label>
                     <Select v-model="form.lock">
-                        <SelectTrigger data-testid="func-form-lock" aria-labelledby="func-form-lock-label" :class="['h-9 w-full sm:h-8', dialogSelectTriggerClass]">
+                        <SelectTrigger data-testid="func-form-lock" aria-labelledby="func-form-lock-label" :class="['app-control-panel h-9 w-full sm:h-8', dialogSelectTriggerClass]">
                             <SelectValue />
                         </SelectTrigger>
                         <SelectContent>

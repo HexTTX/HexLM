@@ -16,6 +16,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useLatestAppRequest } from '@/composables/useLatestAppRequest';
+import { useSafeTimers } from '@/composables/useSafeTimers';
 import { useScrollbarContentAlignment } from '@/composables/useScrollbarContentAlignment';
 import { useTeleportTargetAvailability } from '@/composables/useTeleportTargetAvailability';
 import { useToast } from '@/composables/useToast';
@@ -44,6 +45,7 @@ const summaryRequest = useLatestAppRequest(() => appStore.currentAppId);
 const eventsRequest = useLatestAppRequest(() => appStore.currentAppId);
 const scrollbarAlignment = useScrollbarContentAlignment();
 const { hasAppHeaderActions } = useTeleportTargetAvailability();
+const { setSafeTimeout, clearSafeTimeout } = useSafeTimers();
 
 const range = ref('7');
 const eventType = ref(ALL_TYPES);
@@ -53,13 +55,52 @@ const helpIndex = ref<number | null>(null);
 const types = ref<TelemetryTypeCount[]>([]);
 const total = ref(0);
 const summaryLoading = ref(false);
+const summaryLoadingVisible = ref(false);
+const hasLoadedSummary = ref(false);
 const summaryError = ref('');
 const events = ref<TelemetryEvent[]>([]);
 const nextCursor = ref('');
 const eventsLoading = ref(false);
+const eventsLoadingVisible = ref(false);
+const hasLoadedEvents = ref(false);
 const loadingMore = ref(false);
 const eventsError = ref('');
 const isRefreshing = ref(false);
+
+let summaryLoadingTimer: ReturnType<typeof setTimeout> | null = null;
+let eventsLoadingTimer: ReturnType<typeof setTimeout> | null = null;
+
+function setSummaryLoadingState(active: boolean) {
+    summaryLoading.value = active;
+    if (summaryLoadingTimer) {
+        clearSafeTimeout(summaryLoadingTimer);
+        summaryLoadingTimer = null;
+    }
+    if (!active) {
+        summaryLoadingVisible.value = false;
+        return;
+    }
+    if (types.value.length > 0) return;
+    summaryLoadingTimer = setSafeTimeout(() => {
+        if (summaryLoading.value && types.value.length === 0) summaryLoadingVisible.value = true;
+    }, 150);
+}
+
+function setEventsLoadingState(active: boolean) {
+    eventsLoading.value = active;
+    if (eventsLoadingTimer) {
+        clearSafeTimeout(eventsLoadingTimer);
+        eventsLoadingTimer = null;
+    }
+    if (!active) {
+        eventsLoadingVisible.value = false;
+        return;
+    }
+    if (events.value.length > 0) return;
+    eventsLoadingTimer = setSafeTimeout(() => {
+        if (eventsLoading.value && events.value.length === 0) eventsLoadingVisible.value = true;
+    }, 150);
+}
 
 // Read from the list, not currentApp: the list carries the switch and reading it has no side effects.
 const cloudOff = computed(() => appStore.apps.find(app => app.app_id === appStore.currentAppId)?.cloud_enabled === false);
@@ -76,20 +117,23 @@ async function loadSummary() {
         types.value = [];
         total.value = 0;
         summaryError.value = '';
+        hasLoadedSummary.value = false;
+        setSummaryLoadingState(false);
         return;
     }
-    summaryLoading.value = true;
+    setSummaryLoadingState(true);
     summaryError.value = '';
     try {
         const response = await api.get('/cloud/telemetry/summary', { params: { app_id: request.appId, days: Number(range.value) } });
         if (!request.isCurrent()) return;
         types.value = response.data.items || [];
         total.value = response.data.total || 0;
+        hasLoadedSummary.value = true;
     } catch (err: unknown) {
         if (!request.isCurrent()) return;
         summaryError.value = getErrorMessage(err, '加载汇总失败，请稍后重试');
     } finally {
-        if (request.isCurrent()) summaryLoading.value = false;
+        if (request.isCurrent()) setSummaryLoadingState(false);
     }
 }
 
@@ -99,14 +143,14 @@ async function loadEvents(more = false) {
         events.value = [];
         nextCursor.value = '';
         eventsError.value = '';
+        hasLoadedEvents.value = false;
+        setEventsLoadingState(false);
         return;
     }
     if (more) {
         loadingMore.value = true;
     } else {
-        eventsLoading.value = true;
-        events.value = [];
-        nextCursor.value = '';
+        setEventsLoadingState(true);
     }
     eventsError.value = '';
     try {
@@ -119,6 +163,7 @@ async function loadEvents(more = false) {
         const items: TelemetryEvent[] = response.data.items || [];
         events.value = more ? [...events.value, ...items] : items;
         nextCursor.value = response.data.next_cursor || '';
+        hasLoadedEvents.value = true;
     } catch (err: unknown) {
         if (!request.isCurrent()) return;
         if (more) {
@@ -128,7 +173,7 @@ async function loadEvents(more = false) {
         }
     } finally {
         if (request.isCurrent()) {
-            eventsLoading.value = false;
+            setEventsLoadingState(false);
             loadingMore.value = false;
         }
     }
@@ -191,7 +236,7 @@ function clearFilters() {
 
     <Teleport to="#page-footer-actions" defer>
         <span data-testid="telemetry-footer-count" class="text-xs text-muted-foreground">
-            共 <span class="font-bold text-foreground">{{ total.toLocaleString() }}</span> 条事件
+            共 <span class="font-bold font-mono tabular-nums text-foreground">{{ total.toLocaleString() }}</span> 条事件
         </span>
     </Teleport>
 
@@ -251,14 +296,14 @@ function clearFilters() {
                         <span class="sm:hidden">云端服务已关闭，收不到新埋点</span>
                     </p>
 
-                    <ListLoadingState v-if="summaryLoading && types.length === 0" />
+                    <ListLoadingState v-if="summaryLoadingVisible && types.length === 0" />
                     <ListErrorState v-else-if="summaryError" title="遥测汇总暂时不可用" :message="summaryError" @retry="loadSummary()" />
-                    <ListEmptyState v-else-if="types.length === 0" data-testid="telemetry-empty" :icon="Activity" message="这段时间还没有埋点" compact />
-                    <Card v-else data-testid="telemetry-summary" class="app-content-panel shadow-none border-muted">
+                    <ListEmptyState v-else-if="hasLoadedSummary && types.length === 0" data-testid="telemetry-empty" :icon="Activity" message="这段时间还没有埋点" compact />
+                    <Card v-else-if="types.length > 0" data-testid="telemetry-summary" class="app-content-panel shadow-none border-muted">
                         <CardContent class="p-0">
                             <!-- The same header look as ListColumnHeader, on every width since this table never folds. -->
                             <div data-testid="telemetry-summary-header" class="grid grid-cols-[minmax(0,1fr)_5.5rem_5rem] border-b bg-muted/40 px-3 py-2 text-xs font-medium text-muted-foreground md:px-4">
-                                <span>事件类型</span><span class="text-right">条数</span><span class="text-right">人数</span>
+                                <span>事件类型</span><span class="text-center">条数</span><span class="text-center">人数</span>
                             </div>
                             <div class="max-h-64 divide-y overflow-y-auto">
                                 <button
@@ -267,31 +312,31 @@ function clearFilters() {
                                     type="button"
                                     data-testid="telemetry-type-row"
                                     :aria-pressed="eventType === item.event_type"
-                                    :class="cn('grid w-full grid-cols-[minmax(0,1fr)_5.5rem_5rem] items-center px-3 py-2 text-left text-sm transition-colors md:px-4', eventType === item.event_type ? 'bg-primary/10 text-primary' : 'hover:bg-muted/40')"
+                                    :class="cn('grid w-full grid-cols-[minmax(0,1fr)_5.5rem_5rem] items-center px-3 py-2 text-left text-sm transition-colors md:px-4', eventType === item.event_type ? 'bg-primary/10 text-primary' : 'hover:bg-muted/30')"
                                     @click="pickType(item.event_type)"
                                 >
                                     <span class="truncate font-mono">{{ item.event_type }}</span>
-                                    <span class="text-right tabular-nums">{{ item.events.toLocaleString() }}</span>
-                                    <span class="text-right tabular-nums text-muted-foreground">{{ item.users.toLocaleString() }}</span>
+                                    <span class="text-center font-mono tabular-nums">{{ item.events.toLocaleString() }}</span>
+                                    <span class="text-center font-mono tabular-nums text-muted-foreground">{{ item.users.toLocaleString() }}</span>
                                 </button>
                             </div>
                         </CardContent>
                     </Card>
 
                     <template v-if="types.length > 0 || filtered">
-                        <ListLoadingState v-if="eventsLoading" />
+                        <ListLoadingState v-if="eventsLoadingVisible && events.length === 0" />
                         <ListErrorState v-else-if="eventsError" title="遥测明细暂时不可用" :message="eventsError" @retry="loadEvents()" />
-                        <ListEmptyState v-else-if="events.length === 0" data-testid="telemetry-empty-filtered" :icon="SearchX" message="没有符合条件的事件" compact>
+                        <ListEmptyState v-else-if="hasLoadedEvents && events.length === 0" data-testid="telemetry-empty-filtered" :icon="SearchX" message="没有符合条件的事件" compact>
                             <Button v-if="filtered" data-testid="telemetry-clear-filters" variant="outline" size="sm" @click="clearFilters">清除筛选</Button>
                         </ListEmptyState>
-                        <Card v-else data-testid="telemetry-events" class="app-content-panel shadow-none border-muted">
+                        <Card v-else-if="events.length > 0" data-testid="telemetry-events" class="app-content-panel shadow-none border-muted">
                             <CardContent class="p-0">
                                 <ListColumnHeader data-test-id="telemetry-events-header" :columns="TELEMETRY_EVENT_COLUMNS" :headings="TELEMETRY_EVENT_HEADINGS" />
                                 <div class="divide-y">
                                     <TelemetryEventRowItem v-for="event in events" :key="event.event_id" :event="event" />
                                 </div>
                                 <div v-if="nextCursor" class="border-t p-2 text-center">
-                                    <Button data-testid="telemetry-load-more" variant="ghost" size="sm" class="text-xs" :disabled="loadingMore" @click="loadEvents(true)">
+                                    <Button data-testid="telemetry-load-more" variant="ghost" size="sm" class="text-xs" :disabled="loadingMore || eventsLoading" @click="loadEvents(true)">
                                         <Loader2 v-if="loadingMore" class="mr-1.5 h-3.5 w-3.5 animate-spin" /> 加载更多
                                     </Button>
                                 </div>

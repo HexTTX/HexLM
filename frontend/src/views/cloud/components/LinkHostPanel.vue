@@ -15,6 +15,7 @@ import StaleDataAlert from '@/components/StaleDataAlert.vue';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { useLatestAppRequest } from '@/composables/useLatestAppRequest';
+import { useSafeTimers, type SafeTimeoutHandle } from '@/composables/useSafeTimers';
 import { useScrollbarContentAlignment } from '@/composables/useScrollbarContentAlignment';
 import { useTeleportTargetAvailability } from '@/composables/useTeleportTargetAvailability';
 import { useToast } from '@/composables/useToast';
@@ -34,20 +35,31 @@ const HELP_PAGES = [
     '【功能锁与备注】\n• 上了功能锁的链接，没有这个功能的用户取不到，客户端会知道缺的是哪个功能\n• 备注只给你自己看，终端拿不到\n• 行尾的"打开链接"在你的浏览器新标签页里打开，方便确认它还能用\n• 云端服务关着时终端取不到这些链接，这里照样能改',
 ];
 
+const props = withDefaults(defineProps<{
+    active?: boolean;
+}>(), {
+    active: true,
+});
+
 const toast = useToast();
 const appStore = useAppStore();
 const latestAppRequest = useLatestAppRequest(() => appStore.currentAppId);
+const { setSafeTimeout, clearSafeTimeout } = useSafeTimers();
 const scrollbarAlignment = useScrollbarContentAlignment();
 const { hasAppHeaderActions, hasAppFilterActions } = useTeleportTargetAvailability();
 
 const entries = ref<LinkHost[]>([]);
 const limits = ref<LinkHostLimits>({ ...DEFAULT_LINK_HOST_LIMITS });
 const features = ref<string[]>([]);
+const loaded = ref(false);
 const loading = ref(false);
+const showInitialLoading = ref(false);
 const isRefreshing = ref(false);
 const loadError = ref('');
 const search = ref('');
 const helpIndex = ref<number | null>(null);
+let loadingTimer: SafeTimeoutHandle | null = null;
+let stale = false;
 
 const formOpen = ref(false);
 const editing = ref<LinkHost | null>(null);
@@ -67,24 +79,31 @@ const filtered = computed(() => {
 
 async function loadEntries(refresh = false) {
     const request = latestAppRequest.start();
+    stale = false;
+    clearSafeTimeout(loadingTimer);
     if (!request.appId) {
         entries.value = [];
+        loaded.value = false;
         loadError.value = '';
         loading.value = false;
+        showInitialLoading.value = false;
         isRefreshing.value = false;
         return false;
     }
-    if (refresh && entries.value.length > 0) {
+    if (refresh && loaded.value) {
         isRefreshing.value = true;
-    } else {
+    } else if (!loaded.value) {
         loading.value = true;
-        entries.value = [];
+        loadingTimer = setSafeTimeout(() => {
+            if (loading.value && !loaded.value) showInitialLoading.value = true;
+        }, 150);
     }
     loadError.value = '';
     try {
         const response = await api.get('/cloud/links', { params: { app_id: request.appId } });
         if (!request.isCurrent()) return false;
         entries.value = response.data.items || [];
+        loaded.value = true;
         limits.value = {
             max_entries: response.data.max_entries ?? DEFAULT_LINK_HOST_LIMITS.max_entries,
             max_url_chars: response.data.max_url_chars ?? DEFAULT_LINK_HOST_LIMITS.max_url_chars,
@@ -98,7 +117,10 @@ async function loadEntries(refresh = false) {
         return false;
     } finally {
         if (request.isCurrent()) {
+            clearSafeTimeout(loadingTimer);
+            loadingTimer = null;
             loading.value = false;
+            showInitialLoading.value = false;
             isRefreshing.value = false;
         }
     }
@@ -123,9 +145,20 @@ async function refreshEntries() {
 
 watch(() => appStore.currentAppId, () => {
     search.value = '';
-    void loadEntries();
-    void loadFeatures();
+    if (props.active) {
+        void loadEntries();
+        void loadFeatures();
+    } else {
+        stale = true;
+    }
 }, { immediate: true });
+
+watch(() => props.active, active => {
+    if (active && stale) {
+        void loadEntries();
+        void loadFeatures();
+    }
+});
 
 function openCreate() {
     if (!canCreate.value) return;
@@ -186,7 +219,7 @@ async function confirmRemove() {
 </script>
 
 <template>
-    <Teleport to="#page-header-actions" defer>
+    <Teleport v-if="active" to="#page-header-actions" defer>
         <HoverTooltip :content="full ? `已到上限 ${limits.max_entries} 条` : ''" :disabled="!full">
             <span class="hidden sm:inline-flex">
                 <Button
@@ -197,19 +230,19 @@ async function confirmRemove() {
                     :disabled="!canCreate"
                     @click="openCreate"
                 >
-                    <Plus class="w-3.5 h-3.5 mr-1.5" /> 新建
+                    <Plus class="w-3.5 h-3.5 mr-1.5" /> 新建托管
                 </Button>
             </span>
         </HoverTooltip>
     </Teleport>
 
-    <Teleport v-if="hasAppFilterActions && appStore.currentAppId" to="#app-filter-actions" defer>
+    <Teleport v-if="active && hasAppFilterActions && appStore.currentAppId" to="#app-filter-actions" defer>
         <Button
             data-testid="link-host-mobile-create-button"
             variant="outline"
             size="icon"
             class="app-control-panel h-8 w-8 !flex-none sm:hidden"
-            aria-label="新建直链"
+            aria-label="新建托管"
             :disabled="!canCreate"
             @click="openCreate"
         >
@@ -217,7 +250,7 @@ async function confirmRemove() {
         </Button>
     </Teleport>
 
-    <Teleport v-if="hasAppHeaderActions" to="#app-header-actions" defer>
+    <Teleport v-if="active && hasAppHeaderActions" to="#app-header-actions" defer>
         <HoverTooltip content="直链托管说明">
             <Button data-testid="link-host-help" variant="ghost" size="icon" class="h-9 w-9 text-warning/70 hover:text-warning" aria-label="直链托管说明" @click="helpIndex = 0">
                 <Lightbulb class="w-4 h-4" />
@@ -225,7 +258,7 @@ async function confirmRemove() {
         </HoverTooltip>
     </Teleport>
 
-    <CompactDesktopRefreshButton data-testid="link-host-header-refresh" label="刷新直链" :loading="isRefreshing" :disabled="!appStore.currentAppId" @refresh="refreshEntries">
+    <CompactDesktopRefreshButton v-if="active" data-testid="link-host-header-refresh" label="刷新直链" :loading="isRefreshing" :disabled="!appStore.currentAppId" @refresh="refreshEntries">
         <Button
             variant="outline"
             size="sm"
@@ -237,13 +270,13 @@ async function confirmRemove() {
         </Button>
     </CompactDesktopRefreshButton>
 
-    <Teleport to="#page-footer-actions" defer>
+    <Teleport v-if="active" to="#page-footer-actions" defer>
         <span data-testid="link-host-footer-count" class="text-xs text-muted-foreground">
-            共 <span class="font-bold text-foreground">{{ entries.length }}</span> 条，上限 {{ limits.max_entries }}
+            共 <span class="font-semibold tabular-nums text-foreground">{{ entries.length }}</span> 条，上限 <span class="tabular-nums">{{ limits.max_entries }}</span>
         </span>
     </Teleport>
 
-    <div data-testid="link-host-panel" class="flex flex-1 min-h-0 flex-col gap-3 overflow-hidden p-3 md:gap-4 md:p-4 animate-in fade-in duration-300">
+    <div data-testid="link-host-panel" class="flex flex-1 min-h-0 flex-col gap-3 overflow-hidden p-3 md:gap-4 md:p-4">
         <div data-testid="link-host-toolbar" class="flex flex-col gap-2 sm:flex-row sm:items-center">
             <slot name="tabs" />
             <ListSearchToolbar
@@ -270,13 +303,14 @@ async function confirmRemove() {
                         <span class="sm:hidden">云端服务已关闭，终端取不到链接</span>
                     </p>
 
-                    <ListLoadingState v-if="loading" />
+                    <ListLoadingState v-if="loading && showInitialLoading" />
+                    <div v-else-if="loading" />
                     <ListErrorState v-else-if="loadError && entries.length === 0" title="直链托管暂时不可用" :message="loadError" @retry="loadEntries()" />
                     <div v-else class="space-y-4">
                         <StaleDataAlert v-if="loadError" title="当前显示的是上次成功加载的直链" :message="loadError" @retry="refreshEntries" />
                         <ListEmptyState v-if="entries.length === 0" data-testid="link-host-empty" :icon="Link2" message="还没有直链" compact>
                             <Button data-testid="link-host-empty-create" variant="outline" size="sm" :disabled="!canCreate" @click="openCreate">
-                                <Plus class="w-3.5 h-3.5 mr-1.5" /> 新建
+                                <Plus class="w-3.5 h-3.5 mr-1.5" /> 新建托管
                             </Button>
                         </ListEmptyState>
                         <ListEmptyState v-else-if="filtered.length === 0" data-testid="link-host-empty-filtered" :icon="SearchX" message="没有符合条件的直链" compact>

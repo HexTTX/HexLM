@@ -79,16 +79,16 @@ async function withdraw() {
 
 <template>
     <Dialog :open="Boolean(sendId)" @update:open="open => { if (!open) emit('close'); }">
-        <DialogContent data-testid="push-send-detail-dialog" :show-close="false" class="max-w-[560px] gap-3 outline-none sm:p-6" @open-auto-focus="focusDetailDialog">
-            <div data-testid="push-send-detail-header" class="flex min-w-0 items-start gap-3">
+        <DialogContent data-testid="push-send-detail-dialog" :show-close="false" class="max-w-[580px] gap-4 outline-none sm:p-6" @open-auto-focus="focusDetailDialog">
+            <div data-testid="push-send-detail-header" class="flex min-w-0 items-start gap-3 border-b border-border/60 pb-3">
                 <MessageSquareText class="mt-0.5 h-4 w-4 shrink-0 text-primary" />
                 <div class="min-w-0 flex-1">
                     <DialogTitle class="flex min-w-0 items-center gap-2 text-base font-semibold">
                         <span class="truncate">{{ send ? pushTargetText(send) : '发送详情' }}</span>
-                        <Badge v-if="send?.withdrawn_at" data-testid="push-send-detail-withdrawn" variant="secondary" class="h-5 shrink-0 px-1.5 text-[10px]">已撤回</Badge>
+                        <Badge v-if="send?.withdrawn_at" data-testid="push-send-detail-withdrawn" variant="secondary" class="h-5 shrink-0 whitespace-nowrap px-1.5 text-[10px]">已撤回</Badge>
                     </DialogTitle>
-                    <DialogDescription data-testid="push-send-detail-meta" class="mt-1 truncate text-xs">
-                        <template v-if="send">{{ formatDateTime(send.created_at) }} · {{ PUSH_PRIORITY_LABELS[send.priority] }}<template v-if="send.sender_name"> · {{ send.sender_name }} 发送</template></template>
+                    <DialogDescription data-testid="push-send-detail-meta" class="mt-1 truncate text-xs tabular-nums">
+                        <template v-if="send"><span class="font-mono">{{ formatDateTime(send.created_at) }}</span> · {{ PUSH_PRIORITY_LABELS[send.priority] }}<template v-if="send.sender_name"> · {{ send.sender_name }} 发送</template></template>
                         <template v-else>发送详情</template>
                     </DialogDescription>
                 </div>
@@ -100,18 +100,21 @@ async function withdraw() {
             <ListErrorState v-if="loadError && !send" title="这次发送暂时不可用" :message="loadError" @retry="load" />
             <ListLoadingState v-else-if="!send" />
             <template v-else>
-                <p data-testid="push-send-detail-content" class="max-h-60 overflow-y-auto whitespace-pre-wrap break-words rounded-md border border-border/60 bg-muted/30 p-3 text-sm">{{ send.content }}</p>
+                <div class="rounded-md border border-border/60 bg-muted/15">
+                    <div class="border-b border-border/50 px-3 py-1.5 text-[11px] font-medium text-muted-foreground">消息内容</div>
+                    <p data-testid="push-send-detail-content" class="max-h-60 overflow-y-auto whitespace-pre-wrap break-words p-3 text-sm leading-relaxed text-foreground">{{ send.content }}</p>
+                </div>
                 <div data-testid="push-send-detail-stats" class="grid grid-cols-4 gap-2">
-                    <div v-for="item in stats" :key="item.key" class="rounded-md border border-border/60 px-3 py-2">
-                        <p class="text-[10px] font-bold text-muted-foreground">{{ item.label }}</p>
-                        <p :data-testid="`push-send-detail-${item.key}`" class="text-base font-semibold text-foreground">{{ item.value }}</p>
+                    <div v-for="item in stats" :key="item.key" class="rounded-md border border-border/60 bg-muted/15 px-3 py-2 text-center">
+                        <p class="text-[11px] font-medium text-muted-foreground">{{ item.label }}</p>
+                        <p :data-testid="`push-send-detail-${item.key}`" class="mt-0.5 font-mono text-base font-semibold tabular-nums text-foreground">{{ item.value }}</p>
                     </div>
                 </div>
-                <p v-if="skipReasons.length" data-testid="push-send-detail-skips" class="text-xs text-muted-foreground">
+                <p v-if="skipReasons.length" data-testid="push-send-detail-skips" class="text-xs tabular-nums text-muted-foreground">
                     跳过的原因：<template v-for="(item, index) in skipReasons" :key="item.key"><template v-if="index > 0"> · </template>{{ item.label }} {{ item.count }}</template>
                 </p>
-                <p v-if="send.withdrawn_at" class="text-xs text-muted-foreground">{{ formatDateTime(send.withdrawn_at) }} 撤回，还没看的已经撤掉</p>
-                <div v-if="canWithdraw" class="flex justify-end">
+                <p v-if="send.withdrawn_at" class="text-xs tabular-nums text-muted-foreground"><span class="font-mono">{{ formatDateTime(send.withdrawn_at) }}</span> 撤回，还没看的已经撤掉</p>
+                <div v-if="canWithdraw" class="flex justify-end border-t border-border/50 pt-3">
                     <Button data-testid="push-send-detail-withdraw" variant="outline" class="h-9 text-destructive hover:text-destructive sm:h-8" @click="confirming = true">
                         <Undo2 class="w-3.5 h-3.5 mr-1.5" /> 撤回
                     </Button>

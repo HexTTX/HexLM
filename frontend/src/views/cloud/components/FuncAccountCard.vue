@@ -2,8 +2,10 @@
 // FuncAccountCard: the line's Aliyun account. Unset it is a form; set it shows the masked key and
 // the role, with test, rotate and edit. Editing reuses the form, where a blank secret keeps the saved one.
 import { computed, reactive, ref, watch } from 'vue';
-import { AlertTriangle, Cloud, KeyRound, Loader2, Pencil, Send } from 'lucide-vue-next';
+import { useClipboard } from '@vueuse/core';
+import { AlertTriangle, Cloud, Copy, KeyRound, Loader2, Pencil, Send } from 'lucide-vue-next';
 import HoverTooltip from '@/components/HoverTooltip.vue';
+import { Badge } from '@/components/ui/badge';
 import { Button, TooltipButton } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -34,10 +36,17 @@ const emit = defineEmits<{
 }>();
 
 const toast = useToast();
+const { copy } = useClipboard();
 const editing = ref(false);
 const form = reactive({ keyId: '', secret: '', roleArn: '' });
 const showForm = computed(() => !props.account || editing.value);
-const inputClass = ['h-9 w-full min-w-0 rounded-md font-mono sm:h-8', dialogInputClass];
+const inputClass = ['app-control-panel h-9 w-full min-w-0 rounded-md font-mono sm:h-8', dialogInputClass];
+
+async function copyRoleArn() {
+    if (!props.account?.role_arn) return;
+    await copy(props.account.role_arn);
+    toast.success('已复制角色 ARN');
+}
 
 const updated = computed(() => {
     if (!props.account) return '';
@@ -79,35 +88,44 @@ function submit() {
 </script>
 
 <template>
-    <Card data-testid="func-account-card" class="app-content-panel shadow-none border-muted">
-        <CardContent class="space-y-3 p-3 md:p-4">
-            <div class="flex min-h-8 items-center justify-between gap-2">
-                <div class="flex min-w-0 items-center gap-2">
-                    <Cloud class="h-4 w-4 shrink-0 text-primary" />
-                    <h2 data-testid="func-account-title" class="truncate text-sm font-semibold">阿里云账号</h2>
-                </div>
-                <div v-if="!showForm" data-testid="func-account-actions" class="flex shrink-0 items-center gap-1">
-                    <TooltipButton data-testid="func-account-test" label="试发一次" variant="ghost" size="icon" class="h-8 w-8" :disabled="testing" @click="emit('test')">
-                        <Loader2 v-if="testing" class="h-3.5 w-3.5 animate-spin" />
-                        <Send v-else class="h-3.5 w-3.5" />
-                    </TooltipButton>
-                    <TooltipButton data-testid="func-account-rotate" label="换密钥" variant="ghost" size="icon" class="h-8 w-8" @click="emit('rotate')">
-                        <KeyRound class="h-3.5 w-3.5" />
-                    </TooltipButton>
-                    <TooltipButton data-testid="func-account-edit" label="修改账号" variant="ghost" size="icon" class="h-8 w-8" @click="startEdit">
-                        <Pencil class="h-3.5 w-3.5" />
-                    </TooltipButton>
-                </div>
+    <Card data-testid="func-account-card" class="app-content-panel overflow-hidden shadow-none border-muted">
+        <div class="flex min-h-11 items-center justify-between gap-2 border-b border-border/60 px-4 py-2">
+            <div class="flex min-w-0 items-center gap-2">
+                <Cloud class="h-4 w-4 shrink-0 text-primary" />
+                <h2 data-testid="func-account-title" class="truncate text-sm font-semibold">阿里云账号</h2>
+                <Badge
+                    variant="outline"
+                    :class="[
+                        'h-5 shrink-0 whitespace-nowrap text-[10px] shadow-none',
+                        account ? 'border-transparent bg-success/15 text-success' : 'border-border/70 text-muted-foreground',
+                    ]"
+                >
+                    {{ account ? '已配置' : '未配置' }}
+                </Badge>
             </div>
+            <div v-if="!showForm" data-testid="func-account-actions" class="flex shrink-0 items-center gap-1">
+                <TooltipButton data-testid="func-account-test" label="试发一次" variant="ghost" size="icon" class="h-8 w-8 text-muted-foreground hover:text-foreground" :disabled="testing" @click="emit('test')">
+                    <Loader2 v-if="testing" class="h-3.5 w-3.5 animate-spin" />
+                    <Send v-else class="h-3.5 w-3.5" />
+                </TooltipButton>
+                <TooltipButton data-testid="func-account-rotate" label="换密钥" variant="ghost" size="icon" class="h-8 w-8 text-muted-foreground hover:text-foreground" @click="emit('rotate')">
+                    <KeyRound class="h-3.5 w-3.5" />
+                </TooltipButton>
+                <TooltipButton data-testid="func-account-edit" label="修改账号" variant="ghost" size="icon" class="h-8 w-8 text-muted-foreground hover:text-foreground" @click="startEdit">
+                    <Pencil class="h-3.5 w-3.5" />
+                </TooltipButton>
+            </div>
+        </div>
+        <CardContent class="space-y-3 p-4">
 
             <form v-if="showForm" data-testid="func-account-form" class="space-y-3" @submit.prevent="submit">
                 <div class="grid gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.4fr)]">
                     <div class="space-y-1.5">
-                        <Label for="func-account-key-id" class="block text-xs font-bold opacity-70">AccessKey ID</Label>
+                        <Label for="func-account-key-id" class="block text-xs font-medium text-muted-foreground">AccessKey ID</Label>
                         <Input id="func-account-key-id" v-model="form.keyId" data-testid="func-account-key-id" maxlength="128" autocomplete="off" spellcheck="false" :placeholder="account?.key_id_masked ?? ''" :class="inputClass" />
                     </div>
                     <div class="space-y-1.5">
-                        <Label for="func-account-secret" class="block text-xs font-bold opacity-70">AccessKey Secret</Label>
+                        <Label for="func-account-secret" class="block text-xs font-medium text-muted-foreground">AccessKey Secret</Label>
                         <Input
                             id="func-account-secret"
                             v-model="form.secret"
@@ -120,7 +138,7 @@ function submit() {
                         />
                     </div>
                     <div class="space-y-1.5">
-                        <Label for="func-account-role" class="block text-xs font-bold opacity-70">角色 ARN</Label>
+                        <Label for="func-account-role" class="block text-xs font-medium text-muted-foreground">角色 ARN</Label>
                         <Input id="func-account-role" v-model="form.roleArn" data-testid="func-account-role" maxlength="128" autocomplete="off" spellcheck="false" placeholder="acs:ram::账号 ID:role/名字" :class="inputClass" />
                     </div>
                 </div>
@@ -140,24 +158,35 @@ function submit() {
             </form>
 
             <template v-else-if="account">
-                <dl data-testid="func-account-facts" class="grid grid-cols-2 gap-x-4 gap-y-2 text-sm lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,2fr)_minmax(0,1fr)]">
+                <dl data-testid="func-account-facts" class="grid grid-cols-2 gap-x-4 gap-y-2.5 text-sm lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,2fr)_minmax(0,0.8fr)]">
                     <div class="min-w-0">
                         <dt class="text-[11px] text-muted-foreground">AccessKey ID</dt>
-                        <dd data-testid="func-account-key-masked" class="truncate font-mono">{{ account.key_id_masked }}</dd>
+                        <dd data-testid="func-account-key-masked" class="mt-0.5 truncate font-mono text-xs tabular-nums text-foreground">{{ account.key_id_masked }}</dd>
                     </div>
                     <div class="min-w-0">
                         <dt class="text-[11px] text-muted-foreground">AccessKey Secret</dt>
-                        <dd data-testid="func-account-secret-tail" class="truncate">已设置 · <span class="font-mono">{{ account.secret_tail }}</span></dd>
+                        <dd data-testid="func-account-secret-tail" class="mt-0.5 truncate text-xs text-foreground">已设置 · <span class="font-mono tabular-nums">{{ account.secret_tail }}</span></dd>
                     </div>
                     <div class="col-span-2 min-w-0 lg:col-span-1">
                         <dt class="text-[11px] text-muted-foreground">角色 ARN</dt>
-                        <HoverTooltip :content="account.role_arn" content-class="break-all font-mono text-[11px]">
-                            <dd data-testid="func-account-role-arn" class="truncate font-mono">{{ account.role_arn }}</dd>
-                        </HoverTooltip>
+                        <dd class="mt-0.5 flex min-w-0 items-center gap-1">
+                            <HoverTooltip :content="account.role_arn" content-class="break-all font-mono text-[11px]">
+                                <span data-testid="func-account-role-arn" class="min-w-0 truncate font-mono text-xs text-foreground">{{ account.role_arn }}</span>
+                            </HoverTooltip>
+                            <TooltipButton
+                                label="复制角色 ARN"
+                                variant="ghost"
+                                size="icon"
+                                class="h-5 w-5 shrink-0 text-muted-foreground hover:text-foreground"
+                                @click="copyRoleArn"
+                            >
+                                <Copy class="h-3 w-3" />
+                            </TooltipButton>
+                        </dd>
                     </div>
                     <div class="min-w-0">
                         <dt class="text-[11px] text-muted-foreground">更新时间</dt>
-                        <dd data-testid="func-account-updated" class="truncate">{{ updated }}</dd>
+                        <dd data-testid="func-account-updated" class="mt-0.5 truncate font-mono text-xs tabular-nums text-muted-foreground">{{ updated }}</dd>
                     </div>
                 </dl>
                 <div

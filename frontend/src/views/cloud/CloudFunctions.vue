@@ -286,7 +286,7 @@ async function confirmRemove() {
 
     <Teleport to="#page-footer-actions" defer>
         <span data-testid="cloud-functions-footer-count" class="text-xs text-muted-foreground">
-            共 <span class="font-bold text-foreground">{{ items.length }}</span> 个，上限 {{ maxFunctions }}
+            共 <span class="font-semibold tabular-nums text-foreground">{{ items.length }}</span> 个，上限 <span class="tabular-nums">{{ maxFunctions }}</span>
         </span>
     </Teleport>
 

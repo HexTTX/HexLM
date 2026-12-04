@@ -128,23 +128,23 @@ async function save() {
 
 <template>
     <!-- The card fills its grid row and a single box grows with it, so cards side by side end on one line. -->
-    <Card :data-testid="`scene-text-${scene}`" class="app-content-panel flex flex-col shadow-none border-muted">
+    <Card :data-testid="`scene-text-${scene}`" class="app-content-panel flex flex-col overflow-hidden shadow-none border-muted">
+        <div class="flex items-center justify-between gap-3 border-b border-border/60 px-4 py-2.5">
+            <template v-if="mandatory">
+                <p class="text-sm font-semibold">{{ definition.title }}</p>
+                <Badge :data-testid="`scene-text-${scene}-mandatory`" variant="outline" class="h-5 whitespace-nowrap border-primary/30 text-[10px] text-primary">必发</Badge>
+            </template>
+            <template v-else>
+                <Label :for="`scene-text-${scene}-switch`" class="text-sm font-semibold">{{ definition.title }}</Label>
+                <Switch
+                    :id="`scene-text-${scene}-switch`"
+                    v-model="enabled"
+                    :data-testid="`scene-text-${scene}-enabled`"
+                    :disabled="singleBlank || saving"
+                />
+            </template>
+        </div>
         <CardContent class="flex flex-1 flex-col space-y-3 p-4">
-            <div class="flex items-center justify-between gap-3">
-                <template v-if="mandatory">
-                    <p class="text-sm font-semibold">{{ definition.title }}</p>
-                    <Badge :data-testid="`scene-text-${scene}-mandatory`" variant="outline" class="h-5 border-primary/30 text-[10px] text-primary">必发</Badge>
-                </template>
-                <template v-else>
-                    <Label :for="`scene-text-${scene}-switch`" class="text-sm font-semibold">{{ definition.title }}</Label>
-                    <Switch
-                        :id="`scene-text-${scene}-switch`"
-                        v-model="enabled"
-                        :data-testid="`scene-text-${scene}-enabled`"
-                        :disabled="singleBlank || saving"
-                    />
-                </template>
-            </div>
             <p :data-testid="`scene-text-${scene}-rule`" class="text-xs text-muted-foreground">
                 <span class="hidden sm:inline">{{ definition.rule }}</span>
                 <span class="sm:hidden">{{ definition.ruleShort }}</span>
@@ -158,13 +158,13 @@ async function save() {
                     class="rounded-md border border-primary/30 bg-primary/5 px-2 py-0.5 font-mono text-xs text-primary hover:bg-primary/10"
                     @click="insert(placeholder)"
                 >{{ placeholder }}</button>
-                <Button :data-testid="`scene-text-${scene}-example`" variant="ghost" size="sm" class="ml-auto h-7 px-2 text-xs" @click="fillExample">填入示例</Button>
+                <Button :data-testid="`scene-text-${scene}-example`" variant="ghost" size="sm" class="ml-auto h-7 px-2 text-xs text-muted-foreground hover:text-foreground" @click="fillExample">填入示例</Button>
             </div>
             <div ref="editor" class="flex flex-1 flex-col space-y-3">
                 <div v-for="box in boxes" :key="box.variant" :data-variant="box.variant" :class="['space-y-1.5', boxes.length === 1 && 'flex flex-1 flex-col']">
                     <div class="flex items-center justify-between gap-2">
-                        <Label :for="`scene-text-${box.id}-content`" class="block text-xs font-bold opacity-70">{{ box.label }}</Label>
-                        <span class="text-[10px] text-muted-foreground">{{ contentOf(box.variant).length }} / {{ PUSH_CONTENT_MAX }}</span>
+                        <Label :for="`scene-text-${box.id}-content`" class="block text-xs font-medium text-muted-foreground">{{ box.label }}</Label>
+                        <span class="font-mono text-[10px] tabular-nums text-muted-foreground">{{ contentOf(box.variant).length }} / {{ PUSH_CONTENT_MAX }}</span>
                     </div>
                     <Textarea
                         :id="`scene-text-${box.id}-content`"
@@ -173,17 +173,17 @@ async function save() {
                         :rows="boxes.length > 1 ? 2 : 4"
                         :maxlength="PUSH_CONTENT_MAX"
                         :placeholder="box.defaultText ?? '写好并打开开关才会发'"
-                        :class="[boxes.length > 1 ? 'min-h-16' : 'min-h-24 flex-1', 'w-full text-sm', dialogTextareaClass]"
+                        :class="[boxes.length > 1 ? 'min-h-16' : 'min-h-24 flex-1', 'app-control-panel w-full text-sm', dialogTextareaClass]"
                         @update:model-value="value => setContent(box.variant, value)"
                         @focus="target = box.variant"
                     />
-                    <p :data-testid="`scene-text-${box.id}-preview`" class="break-words text-xs text-muted-foreground">
+                    <p :data-testid="`scene-text-${box.id}-preview`" class="rounded-md bg-muted/20 px-2.5 py-1.5 break-words text-xs text-muted-foreground">
                         <template v-if="blankOf(box.variant) && !mandatory">还没写正文，这个场景不会发</template>
                         <template v-else>发出去是这样：<span class="text-foreground">{{ preview(box) }}</span></template>
                     </p>
                 </div>
             </div>
-            <div class="flex justify-end">
+            <div class="flex justify-end pt-1">
                 <Button :data-testid="`scene-text-${scene}-save`" class="h-9 sm:h-8" :disabled="!dirty || saving" @click="save">
                     <Loader2 v-if="saving" class="w-4 h-4 mr-2 animate-spin" />
                     保存

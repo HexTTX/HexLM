@@ -34,7 +34,7 @@ const priorityClass = computed(() => (props.send.priority === 'mandatory' ? 'bor
             :class="['grid grid-cols-1 gap-y-1 text-sm lg:items-stretch', PUSH_SEND_COLUMNS]"
         >
             <div data-testid="push-send-priority-cell" class="hidden lg:flex lg:items-center lg:justify-center lg:p-3 lg:py-2">
-                <Badge data-testid="push-send-priority-wide" variant="outline" :class="['h-5 px-1.5 text-xs', priorityClass]">{{ PUSH_PRIORITY_LABELS[send.priority] }}</Badge>
+                <Badge data-testid="push-send-priority-wide" variant="outline" :class="['h-5 whitespace-nowrap px-1.5 text-xs', priorityClass]">{{ PUSH_PRIORITY_LABELS[send.priority] }}</Badge>
             </div>
 
             <div data-testid="push-send-target-cell" class="min-w-0 lg:flex lg:flex-col lg:justify-center lg:p-3 lg:py-2">
@@ -42,30 +42,30 @@ const priorityClass = computed(() => (props.send.priority === 'mandatory' ? 'bor
                     <Badge
                         data-testid="push-send-priority"
                         variant="outline"
-                        :class="['h-5 shrink-0 px-1.5 text-xs lg:hidden', priorityClass]"
+                        :class="['h-5 shrink-0 whitespace-nowrap px-1.5 text-xs lg:hidden', priorityClass]"
                     >{{ PUSH_PRIORITY_LABELS[send.priority] }}</Badge>
                     <p data-testid="push-send-target" class="truncate text-sm font-semibold text-foreground">{{ targetText }}</p>
                     <!-- 已撤回 is a short flag on the send itself, so it stays beside the target. -->
-                    <Badge v-if="send.withdrawn_at" data-testid="push-send-withdrawn" variant="secondary" class="h-5 shrink-0 px-1.5 text-xs">已撤回</Badge>
+                    <Badge v-if="send.withdrawn_at" data-testid="push-send-withdrawn" variant="secondary" class="h-5 shrink-0 whitespace-nowrap px-1.5 text-xs">已撤回</Badge>
                 </div>
-                <p class="mt-0.5 truncate text-xs text-muted-foreground lg:hidden">{{ formatDateTime(send.created_at) }}</p>
+                <p class="mt-0.5 truncate font-mono text-xs tabular-nums text-muted-foreground lg:hidden">{{ formatDateTime(send.created_at) }}</p>
             </div>
 
             <div data-testid="push-send-content-cell" class="min-w-0 lg:flex lg:items-center lg:p-3 lg:py-2">
                 <p data-testid="push-send-content" class="truncate text-xs text-muted-foreground">{{ send.content }}</p>
             </div>
 
-            <div data-testid="push-send-counts-cell" class="min-w-0 lg:flex lg:items-center lg:p-3 lg:py-2">
-                <p data-testid="push-send-counts" class="hidden truncate text-xs text-muted-foreground sm:block">
+            <div data-testid="push-send-counts-cell" class="min-w-0 lg:flex lg:items-center lg:justify-center lg:p-3 lg:py-2">
+                <p data-testid="push-send-counts" class="hidden truncate text-xs tabular-nums text-muted-foreground sm:block">
                     目标 <span class="font-semibold text-foreground">{{ send.target_count }}</span> 人 · 已挂 {{ send.queued_count }} · 已看 {{ send.seen_count }} · 跳过 {{ skipped }}
                 </p>
-                <p data-testid="push-send-counts-short" class="truncate text-xs text-muted-foreground sm:hidden">
+                <p data-testid="push-send-counts-short" class="truncate text-xs tabular-nums text-muted-foreground sm:hidden">
                     挂 {{ send.queued_count }} · 看 {{ send.seen_count }} · 跳 {{ skipped }}
                 </p>
             </div>
 
-            <div data-testid="push-send-created-cell" class="hidden min-w-0 lg:flex lg:items-center lg:p-3 lg:py-2">
-                <span class="truncate text-xs text-muted-foreground">{{ formatDateTime(send.created_at) }}</span>
+            <div data-testid="push-send-created-cell" class="hidden min-w-0 lg:flex lg:items-center lg:justify-center lg:p-3 lg:py-2">
+                <span class="truncate font-mono text-xs tabular-nums text-muted-foreground">{{ formatDateTime(send.created_at) }}</span>
             </div>
         </div>
     </div>

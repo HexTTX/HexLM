@@ -42,7 +42,7 @@ const emit = defineEmits<{
 const toast = useToast();
 const form = reactive({ key: '', value: '', lock: NO_LOCK, note: '' });
 const editing = computed(() => Boolean(props.entry));
-const inputClass = ['h-9 w-full min-w-0 rounded-md sm:h-8', dialogInputClass];
+const inputClass = ['app-control-panel h-9 w-full min-w-0 rounded-md sm:h-8', dialogInputClass];
 
 // A lock the line no longer uses still shows, so saving does not drop it silently.
 const lockOptions = computed(() => {
@@ -106,7 +106,7 @@ function submit() {
             <div data-testid="cloud-var-form-body" class="space-y-3 sm:border-y sm:border-border/60 sm:py-2">
                 <div class="grid gap-3 sm:grid-cols-[minmax(0,1fr)_12rem]">
                     <div class="space-y-1.5">
-                        <Label for="cloud-var-form-key" class="block text-xs font-bold opacity-70">键名</Label>
+                        <Label for="cloud-var-form-key" class="block text-xs font-medium text-muted-foreground">键名</Label>
                         <Input
                             id="cloud-var-form-key"
                             v-model="form.key"
@@ -119,9 +119,9 @@ function submit() {
                         />
                     </div>
                     <div class="space-y-1.5">
-                        <Label id="cloud-var-form-lock-label" class="block text-xs font-bold opacity-70">功能锁</Label>
+                        <Label id="cloud-var-form-lock-label" class="block text-xs font-medium text-muted-foreground">功能锁</Label>
                         <Select v-model="form.lock">
-                            <SelectTrigger data-testid="cloud-var-form-lock" aria-labelledby="cloud-var-form-lock-label" :class="['h-9 w-full sm:h-8', dialogSelectTriggerClass]">
+                            <SelectTrigger data-testid="cloud-var-form-lock" aria-labelledby="cloud-var-form-lock-label" :class="['app-control-panel h-9 w-full sm:h-8', dialogSelectTriggerClass]">
                                 <SelectValue />
                             </SelectTrigger>
                             <SelectContent>
@@ -133,7 +133,7 @@ function submit() {
                 </div>
                 <div class="space-y-1.5">
                     <div class="flex items-center justify-between gap-2">
-                        <Label for="cloud-var-form-value" class="block text-xs font-bold opacity-70">值</Label>
+                        <Label for="cloud-var-form-value" class="block text-xs font-medium text-muted-foreground">值</Label>
                         <Button
                             data-testid="cloud-var-form-format"
                             variant="ghost"
@@ -149,7 +149,7 @@ function submit() {
                         data-testid="cloud-var-form-value"
                         rows="8"
                         spellcheck="false"
-                        :class="['min-h-[10rem] w-full min-w-0 resize-y rounded-md font-mono text-xs', dialogTextareaClass]"
+                        :class="['app-control-panel min-h-[10rem] w-full min-w-0 resize-y rounded-md font-mono text-xs', dialogTextareaClass]"
                     />
                     <div class="flex items-center justify-between gap-2 text-[11px]">
                         <p v-if="json === 'invalid'" data-testid="cloud-var-form-json-invalid" class="truncate text-warning">
@@ -157,13 +157,13 @@ function submit() {
                             <span class="hidden sm:inline">不是合法的 JSON，终端拿到的是原样文本</span>
                         </p>
                         <span v-else />
-                        <span data-testid="cloud-var-form-size" :class="['shrink-0', overSize ? 'text-destructive' : 'text-muted-foreground']">
+                        <span data-testid="cloud-var-form-size" :class="['shrink-0 font-mono tabular-nums', overSize ? 'text-destructive' : 'text-muted-foreground']">
                             {{ formatKilobytes(valueBytes) }} / {{ formatKilobytes(limits.max_value_bytes) }}
                         </span>
                     </div>
                 </div>
                 <div class="space-y-1.5">
-                    <Label for="cloud-var-form-note" class="block text-xs font-bold opacity-70">备注</Label>
+                    <Label for="cloud-var-form-note" class="block text-xs font-medium text-muted-foreground">备注</Label>
                     <Input
                         id="cloud-var-form-note"
                         v-model="form.note"

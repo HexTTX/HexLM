@@ -42,7 +42,7 @@ const emit = defineEmits<{
 const toast = useToast();
 const form = reactive({ key: '', url: '', lock: NO_LOCK, note: '' });
 const editing = computed(() => Boolean(props.entry));
-const inputClass = ['h-9 w-full min-w-0 rounded-md sm:h-8', dialogInputClass];
+const inputClass = ['app-control-panel h-9 w-full min-w-0 rounded-md sm:h-8', dialogInputClass];
 
 // A lock the line no longer uses still shows, so saving does not drop it silently.
 const lockOptions = computed(() => {
@@ -101,7 +101,7 @@ function submit() {
             <div data-testid="link-host-form-body" class="space-y-3 sm:border-y sm:border-border/60 sm:py-2">
                 <div class="grid gap-3 sm:grid-cols-[minmax(0,1fr)_12rem]">
                     <div class="space-y-1.5">
-                        <Label for="link-host-form-key" class="block text-xs font-bold opacity-70">键名</Label>
+                        <Label for="link-host-form-key" class="block text-xs font-medium text-muted-foreground">键名</Label>
                         <Input
                             id="link-host-form-key"
                             v-model="form.key"
@@ -114,9 +114,9 @@ function submit() {
                         />
                     </div>
                     <div class="space-y-1.5">
-                        <Label id="link-host-form-lock-label" class="block text-xs font-bold opacity-70">功能锁</Label>
+                        <Label id="link-host-form-lock-label" class="block text-xs font-medium text-muted-foreground">功能锁</Label>
                         <Select v-model="form.lock">
-                            <SelectTrigger data-testid="link-host-form-lock" aria-labelledby="link-host-form-lock-label" :class="['h-9 w-full sm:h-8', dialogSelectTriggerClass]">
+                            <SelectTrigger data-testid="link-host-form-lock" aria-labelledby="link-host-form-lock-label" :class="['app-control-panel h-9 w-full sm:h-8', dialogSelectTriggerClass]">
                                 <SelectValue />
                             </SelectTrigger>
                             <SelectContent>
@@ -127,7 +127,7 @@ function submit() {
                     </div>
                 </div>
                 <div class="space-y-1.5">
-                    <Label for="link-host-form-url" class="block text-xs font-bold opacity-70">链接</Label>
+                    <Label for="link-host-form-url" class="block text-xs font-medium text-muted-foreground">链接</Label>
                     <Input
                         id="link-host-form-url"
                         v-model="form.url"
@@ -145,7 +145,7 @@ function submit() {
                     </p>
                 </div>
                 <div class="space-y-1.5">
-                    <Label for="link-host-form-note" class="block text-xs font-bold opacity-70">备注</Label>
+                    <Label for="link-host-form-note" class="block text-xs font-medium text-muted-foreground">备注</Label>
                     <Input
                         id="link-host-form-note"
                         v-model="form.note"

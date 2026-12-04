@@ -64,8 +64,8 @@ const submitting = ref(false);
 const locked = computed(() => Boolean(props.user));
 const recipient = computed(() => props.user ?? selected.value);
 const fieldPlaceholder = computed(() => END_USER_SEARCH_FIELDS.find(item => item.value === field.value)?.placeholder ?? '');
-const inputClass = ['h-9 w-full min-w-0 rounded-md sm:h-8', dialogInputClass];
-const selectClass = ['h-9 w-full sm:h-8', dialogSelectTriggerClass];
+const inputClass = ['app-control-panel h-9 w-full min-w-0 rounded-md sm:h-8', dialogInputClass];
+const selectClass = ['app-control-panel h-9 w-full sm:h-8', dialogSelectTriggerClass];
 
 watch(() => props.open, open => {
     if (!open) return;
@@ -166,7 +166,7 @@ async function submit() {
 <template>
     <Dialog v-if="open" :open="true" @update:open="value => { if (!submitting) emit('update:open', value); }">
         <DialogContent data-testid="push-send-dialog" :show-close="false" class="max-w-[620px] sm:gap-2 sm:p-6" @open-auto-focus="focusFirstField">
-            <DialogHeaderRow test-id="push-send" :icon="MessageSquarePlus" title="发消息" description="挂在用户名下，他下次上线时带过去">
+            <DialogHeaderRow test-id="push-send" :icon="MessageSquarePlus" title="新建消息" description="挂在用户名下，他下次上线时带过去">
                 <span v-if="user" data-testid="push-send-name" class="ml-2 text-sm font-normal text-muted-foreground">{{ endUserDisplayName(user) }}</span>
             </DialogHeaderRow>
             <div data-testid="push-send-body" class="space-y-3 sm:border-y sm:border-border/60 sm:py-2">
@@ -183,7 +183,7 @@ async function submit() {
                         <button type="button" data-testid="push-send-change" class="shrink-0 text-xs text-primary hover:underline" @click="selected = null">换一个</button>
                     </div>
                     <div v-else class="space-y-1.5">
-                        <Label id="push-send-find-label" for="push-send-keyword" class="block text-xs font-bold opacity-70">发给谁</Label>
+                        <Label id="push-send-find-label" for="push-send-keyword" class="block text-xs font-medium text-muted-foreground">发给谁</Label>
                         <div class="grid grid-cols-[96px_minmax(0,1fr)_auto] gap-2">
                             <Select v-model="field">
                                 <SelectTrigger data-testid="push-send-field" :class="selectClass" aria-label="查找字段">
@@ -222,7 +222,7 @@ async function submit() {
                 <div v-if="!locked && target === 'filter'" class="space-y-1.5">
                     <div class="grid gap-3 sm:grid-cols-2">
                         <div class="space-y-1.5">
-                            <Label id="push-send-status-label" class="block text-xs font-bold opacity-70">权益状态</Label>
+                            <Label id="push-send-status-label" class="block text-xs font-medium text-muted-foreground">权益状态</Label>
                             <Select v-model="status">
                                 <SelectTrigger data-testid="push-send-status" :class="selectClass" aria-labelledby="push-send-status-label">
                                     <SelectValue />
@@ -233,7 +233,7 @@ async function submit() {
                             </Select>
                         </div>
                         <div class="space-y-1.5">
-                            <Label id="push-send-mode-label" class="block text-xs font-bold opacity-70">登录方式</Label>
+                            <Label id="push-send-mode-label" class="block text-xs font-medium text-muted-foreground">登录方式</Label>
                             <Select v-model="mode">
                                 <SelectTrigger data-testid="push-send-mode" :class="selectClass" aria-labelledby="push-send-mode-label">
                                     <SelectValue />
@@ -255,7 +255,7 @@ async function submit() {
                 </div>
 
                 <div class="space-y-1.5">
-                    <Label id="push-send-priority-label" class="block text-xs font-bold opacity-70">类别</Label>
+                    <Label id="push-send-priority-label" class="block text-xs font-medium text-muted-foreground">类别</Label>
                     <div class="grid gap-x-3 gap-y-1 sm:grid-cols-2 sm:items-center">
                         <Select v-model="priority">
                             <SelectTrigger id="push-send-priority" data-testid="push-send-priority" :class="selectClass" aria-labelledby="push-send-priority-label">
@@ -274,8 +274,8 @@ async function submit() {
 
                 <div class="space-y-1.5">
                     <div class="flex items-center justify-between gap-2">
-                        <Label for="push-send-content" class="block text-xs font-bold opacity-70">正文</Label>
-                        <span data-testid="push-send-count" class="text-[10px] text-muted-foreground">{{ content.length }} / {{ PUSH_CONTENT_MAX }}</span>
+                        <Label for="push-send-content" class="block text-xs font-medium text-muted-foreground">正文</Label>
+                        <span data-testid="push-send-count" class="font-mono text-[10px] tabular-nums text-muted-foreground">{{ content.length }} / {{ PUSH_CONTENT_MAX }}</span>
                     </div>
                     <Textarea
                         id="push-send-content"
@@ -284,7 +284,7 @@ async function submit() {
                         rows="5"
                         :maxlength="PUSH_CONTENT_MAX"
                         placeholder="纯文本，客户端原样显示"
-                        :class="['min-h-28 w-full text-sm', dialogTextareaClass]"
+                        :class="['app-control-panel min-h-28 w-full text-sm', dialogTextareaClass]"
                     />
                 </div>
             </div>

@@ -2,7 +2,8 @@
 // CloudPush: the line's in-client messages. The owner's sends are listed with what they reached,
 // and the texts of the scenes the server sends on its own are edited on the second tab.
 import { computed, ref, watch } from 'vue';
-import { AlertTriangle, ChevronLeft, ChevronRight, Lightbulb, MessageSquarePlus, MessagesSquare, RefreshCw } from 'lucide-vue-next';
+import { useMediaQuery } from '@vueuse/core';
+import { AlertTriangle, ChevronLeft, ChevronRight, FileText, History, Lightbulb, MessageSquarePlus, MessagesSquare, RefreshCw } from 'lucide-vue-next';
 import CompactDesktopRefreshButton from '@/components/CompactDesktopRefreshButton.vue';
 import ListEmptyState from '@/components/ListEmptyState.vue';
 import ListErrorState from '@/components/ListErrorState.vue';
@@ -41,7 +42,10 @@ const toast = useToast();
 const appStore = useAppStore();
 const latestAppRequest = useLatestAppRequest(() => appStore.currentAppId);
 const scrollbarAlignment = useScrollbarContentAlignment();
-const { hasAppHeaderActions, hasAppFilterActions } = useTeleportTargetAvailability();
+const { hasAppHeaderActions, hasAppHeaderTabs, hasAppFilterActions } = useTeleportTargetAvailability();
+const isDesktopHeader = useMediaQuery('(min-width: 768px)');
+const useHeaderTabs = computed(() => hasAppHeaderTabs.value && isDesktopHeader.value);
+const headerTabTriggerClass = 'justify-center shrink-0 text-xs px-2.5 h-full py-0 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-none transition-all';
 
 const tab = ref<'records' | 'scenes'>('records');
 const sends = ref<PushSend[]>([]);
@@ -129,7 +133,7 @@ function sent() {
             :disabled="!canSend"
             @click="sendOpen = true"
         >
-            <MessageSquarePlus class="w-3.5 h-3.5 mr-1.5" /> 发消息
+            <MessageSquarePlus class="w-3.5 h-3.5 mr-1.5" /> 新建消息
         </Button>
     </Teleport>
 
@@ -139,7 +143,7 @@ function sent() {
             variant="outline"
             size="icon"
             class="app-control-panel h-8 w-8 !flex-none sm:hidden"
-            aria-label="发消息"
+            aria-label="新建消息"
             :disabled="!canSend"
             @click="sendOpen = true"
         >
@@ -168,14 +172,27 @@ function sent() {
 
     <Teleport to="#page-footer-actions" defer>
         <span data-testid="push-footer-count" class="text-xs text-muted-foreground">
-            发送记录 <span class="font-bold text-foreground">{{ total }}</span> 次
+            发送记录 <span class="font-semibold tabular-nums text-foreground">{{ total }}</span> 次
         </span>
     </Teleport>
 
+    <Teleport v-if="useHeaderTabs" to="#app-header-tabs" defer>
+        <span aria-hidden="true" class="mx-1 h-4 w-px shrink-0 bg-border/80" />
+        <Tabs v-model="tab" class="min-w-0" :class="{ 'pointer-events-none opacity-50': !appStore.currentAppId }">
+            <TabsList data-page-tabs-list data-testid="push-tabs" class="app-control-panel inline-flex h-8 w-auto min-w-max border p-[3px]">
+                <TabsTrigger value="records" data-testid="push-tab-records" :class="headerTabTriggerClass">
+                    <History class="mr-1.5 h-3.5 w-3.5" />发送记录
+                </TabsTrigger>
+                <TabsTrigger value="scenes" data-testid="push-tab-scenes" :class="headerTabTriggerClass">
+                    <FileText class="mr-1.5 h-3.5 w-3.5" />场景文案
+                </TabsTrigger>
+            </TabsList>
+        </Tabs>
+    </Teleport>
+
     <div data-testid="push-page" class="flex flex-1 min-h-0 flex-col gap-3 overflow-hidden p-3 md:gap-4 md:p-4 animate-in fade-in duration-300">
-        <!-- Neither tab has a search row to share, so the tabs keep a row of their own, at the 36px
-             height the toolbar rows use on the other two-tab pages. -->
-        <Tabs v-model="tab" :class="{ 'pointer-events-none opacity-50': !appStore.currentAppId }">
+        <!-- Mobile keeps the tabs inline; desktop moves them beside the module title in the top header. -->
+        <Tabs v-if="!useHeaderTabs" v-model="tab" :class="{ 'pointer-events-none opacity-50': !appStore.currentAppId }">
             <TabsList data-testid="push-tabs" :class="['app-control-panel sm:inline-flex sm:w-auto', compactTabsListClass(), 'sm:h-9']">
                 <TabsTrigger value="records" data-testid="push-tab-records" :class="compactTabsTriggerClass">发送记录</TabsTrigger>
                 <TabsTrigger value="scenes" data-testid="push-tab-scenes" :class="compactTabsTriggerClass">场景文案</TabsTrigger>
@@ -204,7 +221,7 @@ function sent() {
                             <StaleDataAlert v-if="loadError" title="当前显示的是上次成功加载的发送记录" :message="loadError" @retry="refreshSends" />
                             <ListEmptyState v-if="sends.length === 0" data-testid="push-empty" :icon="MessagesSquare" message="还没有发过消息" compact>
                                 <Button data-testid="push-empty-send" variant="outline" size="sm" :disabled="!canSend" @click="sendOpen = true">
-                                    <MessageSquarePlus class="w-3.5 h-3.5 mr-1.5" /> 发消息
+                                    <MessageSquarePlus class="w-3.5 h-3.5 mr-1.5" /> 新建消息
                                 </Button>
                             </ListEmptyState>
                             <Card v-else class="app-content-panel shadow-none border-muted">

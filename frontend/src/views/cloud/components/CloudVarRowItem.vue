@@ -36,7 +36,7 @@ const updated = computed(() => {
 </script>
 
 <template>
-    <div data-testid="cloud-var-row" class="px-3 py-2.5 lg:px-0 lg:py-0">
+    <div data-testid="cloud-var-row" class="px-3 py-2.5 transition-colors hover:bg-muted/30 lg:px-0 lg:py-0">
         <div
             data-testid="cloud-var-row-grid"
             :class="['grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 text-sm lg:items-stretch lg:gap-0', CLOUD_VAR_COLUMNS]"
@@ -49,23 +49,23 @@ const updated = computed(() => {
                         v-if="entry.required_feat"
                         data-testid="cloud-var-lock"
                         variant="outline"
-                        class="h-5 max-w-[9rem] shrink-0 gap-1 border-primary/40 px-1.5 text-xs text-primary lg:hidden"
+                        class="h-5 max-w-[9rem] shrink-0 gap-1 whitespace-nowrap border-primary/40 px-1.5 text-xs text-primary lg:hidden"
                     >
                         <Lock class="h-3 w-3 shrink-0" /><span class="truncate">{{ entry.required_feat }}</span>
                     </Badge>
                 </div>
             </div>
 
-            <div data-testid="cloud-var-lock-cell" class="hidden min-w-0 lg:flex lg:items-center lg:p-3 lg:py-2">
+            <div data-testid="cloud-var-lock-cell" class="hidden min-w-0 lg:flex lg:items-center lg:justify-center lg:p-3 lg:py-2">
                 <Badge
                     v-if="entry.required_feat"
                     data-testid="cloud-var-lock-wide"
                     variant="outline"
-                    class="h-5 max-w-full gap-1 border-primary/40 px-1.5 text-xs text-primary"
+                    class="h-5 max-w-full gap-1 whitespace-nowrap border-primary/40 px-1.5 text-xs text-primary"
                 >
                     <Lock class="h-3 w-3 shrink-0" /><span class="truncate">{{ entry.required_feat }}</span>
                 </Badge>
-                <span v-else class="text-xs text-muted-foreground/60">—</span>
+                <span v-else class="text-xs text-muted-foreground/55">—</span>
             </div>
 
             <div class="row-span-2 flex items-center justify-end lg:hidden">
@@ -84,25 +84,25 @@ const updated = computed(() => {
             <div data-testid="cloud-var-value-cell" class="min-w-0 lg:flex lg:items-center lg:p-3 lg:py-2">
                 <HoverTooltip :content="previewTooltip" content-class="max-w-[28rem] whitespace-pre-wrap break-all font-mono text-[11px]">
                     <p data-testid="cloud-var-value" class="truncate text-xs text-muted-foreground">
-                        <span class="font-mono">{{ preview || '（空）' }}</span>
+                        <span class="font-mono text-foreground/85">{{ preview || '（空）' }}</span>
                         <span v-if="entry.note" data-testid="cloud-var-note"> · {{ entry.note }}</span>
                     </p>
                 </HoverTooltip>
-                <p data-testid="cloud-var-updated-short" class="mt-0.5 truncate text-[11px] text-muted-foreground/80 lg:hidden">{{ updated }}</p>
+                <p data-testid="cloud-var-updated-short" class="mt-0.5 truncate font-mono text-[11px] tabular-nums text-muted-foreground/80 lg:hidden">{{ updated }}</p>
             </div>
 
-            <div data-testid="cloud-var-updated-cell" class="hidden min-w-0 lg:flex lg:items-center lg:p-3 lg:py-2">
-                <span data-testid="cloud-var-updated" class="truncate text-xs text-muted-foreground">{{ updated }}</span>
+            <div data-testid="cloud-var-updated-cell" class="hidden min-w-0 lg:flex lg:items-center lg:justify-center lg:p-3 lg:py-2">
+                <span data-testid="cloud-var-updated" class="truncate font-mono text-xs tabular-nums text-muted-foreground">{{ updated }}</span>
             </div>
 
             <div data-testid="cloud-var-actions" class="hidden items-center justify-center gap-1 lg:flex lg:p-2">
-                <TooltipButton data-testid="cloud-var-copy" label="复制键名" variant="ghost" size="icon" class="h-8 w-8" @click="emit('copy', entry)">
+                <TooltipButton data-testid="cloud-var-copy" label="复制键名" variant="ghost" size="icon" class="h-8 w-8 text-muted-foreground hover:text-foreground" @click="emit('copy', entry)">
                     <Copy class="h-3.5 w-3.5" />
                 </TooltipButton>
-                <TooltipButton data-testid="cloud-var-edit" label="编辑配置" variant="ghost" size="icon" class="h-8 w-8" @click="emit('edit', entry)">
+                <TooltipButton data-testid="cloud-var-edit" label="编辑配置" variant="ghost" size="icon" class="h-8 w-8 text-muted-foreground hover:text-foreground" @click="emit('edit', entry)">
                     <Pencil class="h-3.5 w-3.5" />
                 </TooltipButton>
-                <TooltipButton data-testid="cloud-var-delete" label="删除配置" variant="ghost" size="icon" class="h-8 w-8 text-destructive hover:text-destructive" @click="emit('remove', entry)">
+                <TooltipButton data-testid="cloud-var-delete" label="删除配置" variant="ghost" size="icon" class="h-8 w-8 text-muted-foreground hover:text-destructive" @click="emit('remove', entry)">
                     <Trash2 class="h-3.5 w-3.5" />
                 </TooltipButton>
             </div>
