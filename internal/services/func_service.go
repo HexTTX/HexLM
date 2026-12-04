@@ -558,7 +558,8 @@ func (s *FuncService) sharedCredential(ctx context.Context, cache *kit.CacheMana
 	if cached := fresh(); cached != nil {
 		return cached, nil
 	}
-	locked, err := cache.SetNX(ctx, cacheKey+":lock", "1", funcTicketLockTTL)
+	lockToken := kit.NewLockToken()
+	locked, err := cache.SetNX(ctx, cacheKey+":lock", lockToken, funcTicketLockTTL)
 	if err == nil && !locked {
 		for range 50 {
 			select {
@@ -572,7 +573,7 @@ func (s *FuncService) sharedCredential(ctx context.Context, cache *kit.CacheMana
 		}
 	}
 	if locked {
-		defer func() { _ = cache.Delete(context.WithoutCancel(ctx), cacheKey+":lock") }()
+		defer kit.ReleaseLock(context.WithoutCancel(ctx), cache, cacheKey+":lock", lockToken)
 		// Another instance may have stored a credential and let the lock go between the check
 		// above and taking the lock; trading again would cost an exchange the line need not make.
 		if cached := fresh(); cached != nil {

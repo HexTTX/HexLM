@@ -235,14 +235,15 @@ func (t *Tickets) Claim(ctx context.Context, id string) (func(), bool, error) {
 		return nil, false, ErrTicketsDown
 	}
 	key := claimKeyPrefix + "finish:" + id
-	claimed, err := cache.SetNX(ctx, key, "1", claimTTL)
+	token := kit.NewLockToken()
+	claimed, err := cache.SetNX(ctx, key, token, claimTTL)
 	if err != nil {
 		return nil, false, ErrTicketsDown
 	}
 	if !claimed {
 		return nil, false, nil
 	}
-	return func() { _ = cache.Delete(context.WithoutCancel(ctx), key) }, true, nil
+	return func() { kit.ReleaseLock(context.WithoutCancel(ctx), cache, key, token) }, true, nil
 }
 
 // Consume ends a ticket once its authorization has been used or refused for good.

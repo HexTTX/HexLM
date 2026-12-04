@@ -92,12 +92,13 @@ func (r reissue) Boot(ctx context.Context, req *termserver.BootRequest) termserv
 	}
 
 	claimKey := reissueClaimPrefix + body.GetReissueKeyId()
-	claimed, err := cache.SetNX(ctx, claimKey, "1", bootClaimTTL)
+	claimToken := kit.NewLockToken()
+	claimed, err := cache.SetNX(ctx, claimKey, claimToken, bootClaimTTL)
 	if err != nil || !claimed {
 		// The same key is being turned over right now; a resend is answered once that ends.
 		return retryAt(termv1.Status_STATUS_TEMPORARILY_UNAVAILABLE, r.admission.retryAt(req.Now, false))
 	}
-	defer func() { _ = cache.Delete(context.WithoutCancel(ctx), claimKey) }()
+	defer kit.ReleaseLock(context.WithoutCancel(ctx), cache, claimKey, claimToken)
 
 	release, ok = r.admission.lookup.enter()
 	if !ok {

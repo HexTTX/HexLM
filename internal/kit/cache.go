@@ -18,10 +18,13 @@ package kit
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"path"
+	"reflect"
 	"strings"
 	"sync"
 	"time"
@@ -48,6 +51,42 @@ type Cache interface {
 	Clear(ctx context.Context) error
 	// Close 关闭缓存连接
 	Close() error
+}
+
+// CompareAndDeleter deletes a key only when its stored value still matches expected,
+// preventing a slow lock holder from releasing another owner's lock after TTL expiry.
+type CompareAndDeleter interface {
+	CompareAndDelete(ctx context.Context, key string, expected interface{}) (bool, error)
+}
+
+// NewLockToken returns a random opaque token for identifying a distributed lock holder.
+func NewLockToken() string {
+	var raw [16]byte
+	if _, err := rand.Read(raw[:]); err != nil {
+		return fmt.Sprintf("lock-%d", time.Now().UnixNano())
+	}
+	return hex.EncodeToString(raw[:])
+}
+
+// ReleaseLock releases a SetNX lock only when its stored value still matches token.
+func ReleaseLock(ctx context.Context, cache interface{}, key, token string) {
+	if cache == nil || key == "" || token == "" {
+		return
+	}
+	if cas, ok := cache.(CompareAndDeleter); ok {
+		_, _ = cas.CompareAndDelete(ctx, key, token)
+		return
+	}
+	type getDeleter interface {
+		Get(ctx context.Context, key string, dest interface{}) error
+		Delete(ctx context.Context, key string) error
+	}
+	if gd, ok := cache.(getDeleter); ok {
+		var current string
+		if err := gd.Get(ctx, key, &current); err == nil && current == token {
+			_ = gd.Delete(ctx, key)
+		}
+	}
 }
 
 // ErrCacheMiss identifies an expired or missing cache entry.
@@ -292,6 +331,26 @@ func (m *MemoryCache) SetNX(ctx context.Context, key string, value interface{}, 
 	return true, nil
 }
 
+// CompareAndDelete deletes key atomically only when its current value matches expected.
+func (m *MemoryCache) CompareAndDelete(ctx context.Context, key string, expected interface{}) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	item, ok := m.data[key]
+	if !ok {
+		return false, nil
+	}
+	if item.expiration > 0 && time.Now().UnixNano() > item.expiration {
+		delete(m.data, key)
+		return false, nil
+	}
+	if !reflect.DeepEqual(item.value, expected) {
+		return false, nil
+	}
+	delete(m.data, key)
+	return true, nil
+}
+
 // Clear 清空所有缓存
 func (m *MemoryCache) Clear(ctx context.Context) error {
 	m.mu.Lock()
@@ -400,12 +459,32 @@ func (r *RedisCache) Exists(ctx context.Context, key string) (bool, error) {
 	return count > 0, nil
 }
 
+var redisCompareAndDeleteScript = redis.NewScript(`
+if redis.call("GET", KEYS[1]) == ARGV[1] then
+	return redis.call("DEL", KEYS[1])
+end
+return 0
+`)
+
 func (r *RedisCache) SetNX(ctx context.Context, key string, value interface{}, expiration time.Duration) (bool, error) {
 	data, err := json.Marshal(value)
 	if err != nil {
 		return false, err
 	}
 	return r.client.SetNX(ctx, redisCacheKey(key), data, expiration).Result()
+}
+
+// CompareAndDelete atomically deletes key in Redis only when its JSON-encoded value matches expected.
+func (r *RedisCache) CompareAndDelete(ctx context.Context, key string, expected interface{}) (bool, error) {
+	data, err := json.Marshal(expected)
+	if err != nil {
+		return false, err
+	}
+	removed, err := redisCompareAndDeleteScript.Run(ctx, r.client, []string{redisCacheKey(key)}, data).Int64()
+	if err != nil {
+		return false, err
+	}
+	return removed > 0, nil
 }
 
 func (r *RedisCache) Clear(ctx context.Context) error {
@@ -630,6 +709,37 @@ func (cm *CacheManager) SetNX(ctx context.Context, key string, value interface{}
 		return cm.secondary.SetNX(ctx, key, value, expiration)
 	}
 
+	return false, errors.New("no cache available")
+}
+
+// CompareAndDelete deletes key only when its stored value matches expected.
+func (cm *CacheManager) CompareAndDelete(ctx context.Context, key string, expected interface{}) (bool, error) {
+	if cm.shared != nil {
+		var deleted bool
+		err := cm.sharedDo(func(cache Cache) (err error) {
+			cas, ok := cache.(CompareAndDeleter)
+			if !ok {
+				return errors.New("cache backend does not support CompareAndDelete")
+			}
+			deleted, err = cas.CompareAndDelete(ctx, key, expected)
+			return err
+		})
+		return deleted, err
+	}
+	var deleted bool
+	if cas, ok := cm.primary.(CompareAndDeleter); ok {
+		var err error
+		deleted, err = cas.CompareAndDelete(ctx, key, expected)
+		if err == nil {
+			if sec, ok := cm.secondary.(CompareAndDeleter); ok {
+				_, _ = sec.CompareAndDelete(ctx, key, expected)
+			}
+			return deleted, nil
+		}
+	}
+	if sec, ok := cm.secondary.(CompareAndDeleter); ok {
+		return sec.CompareAndDelete(ctx, key, expected)
+	}
 	return false, errors.New("no cache available")
 }
 

@@ -116,14 +116,15 @@ func (f firstAuth) Boot(ctx context.Context, req *termserver.BootRequest) termse
 		return retryAt(termv1.Status_STATUS_TEMPORARILY_UNAVAILABLE, f.admission.retryAt(a.now, false))
 	}
 	claimKey := "term:boot:" + app.AppID + ":" + a.nonceHash
-	claimed, err := cache.SetNX(ctx, claimKey, "1", bootClaimTTL)
+	claimToken := kit.NewLockToken()
+	claimed, err := cache.SetNX(ctx, claimKey, claimToken, bootClaimTTL)
 	if err != nil {
 		return retryAt(termv1.Status_STATUS_TEMPORARILY_UNAVAILABLE, f.admission.retryAt(a.now, false))
 	}
 	if !claimed {
 		return reject(termv1.Status_STATUS_REPLAYED)
 	}
-	defer func() { _ = cache.Delete(context.WithoutCancel(ctx), claimKey) }()
+	defer kit.ReleaseLock(context.WithoutCancel(ctx), cache, claimKey, claimToken)
 	seen, err := services.NewBootNonceService(f.opts.DB).WithContext(ctx).Seen(app.AppID, a.nonceHash)
 	if err != nil {
 		return internalError("first authentication could not read the boot nonces", err)
