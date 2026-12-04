@@ -1,3 +1,4 @@
+import type { AxiosRequestConfig } from 'axios'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { defineComponent } from 'vue'
@@ -67,7 +68,7 @@ const grade = (agent_id: string, name: string, net_minor: number, level = 2): Ag
 })
 
 function respond(options: { payoutsFail?: boolean } = {}) {
-  mockedGet.mockImplementation(async (url: string, config?: { params?: Record<string, unknown> }) => {
+  mockedGet.mockImplementation(async (url: string, config?: AxiosRequestConfig) => {
     if (url === '/apps' || url === '/agent/apps') return { data: [{ app_id: 'app-1', name: '绘图工坊', status: 'active' }, { app_id: 'app-2', name: '译文助手', status: 'active' }] }
     if (url === '/ledger/revenue' || url === '/agent/ledger/revenue') return { data: config?.params?.from === '2026-09-01' ? september : october }
     if (url === '/agents/commissions/queue') {

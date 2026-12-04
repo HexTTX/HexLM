@@ -1,3 +1,4 @@
+import type { AxiosRequestConfig } from 'axios'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import CardBatchDetailDialog from './CardBatchDetailDialog.vue'
@@ -107,7 +108,7 @@ const many: CardBatchCard[] = Array.from({ length: 120 }, (_, index) => ({
 }))
 
 function mockResponses() {
-  mockedApiGet.mockImplementation(async (url: string, config?: { params?: { state?: string } }) => {
+  mockedApiGet.mockImplementation(async (url: string, config?: AxiosRequestConfig) => {
     if (url === '/license/cards/batch-1') return { data: { ...batch } }
     if (url === '/license/cards/batch-2') return { data: { ...batch, id: 'batch-2', order_no: 'ORD-SHOP-2' } }
     if (url === '/license/cards/batch-1/cards' || url === '/license/cards/batch-2/cards') {

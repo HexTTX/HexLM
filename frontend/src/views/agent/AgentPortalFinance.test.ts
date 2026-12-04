@@ -1,3 +1,4 @@
+import type { AxiosRequestConfig } from 'axios'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { defineComponent } from 'vue'
@@ -52,7 +53,7 @@ const receipt: LedgerEntry = {
 }
 
 function respond() {
-  mockedGet.mockImplementation(async (url: string, config?: { params?: Record<string, unknown> }) => {
+  mockedGet.mockImplementation(async (url: string, config?: AxiosRequestConfig) => {
     if (url === '/agent/commissions') return { data: { items: [own, downline], total: 2, summary: { locked_minor: 151, due_minor: 0, paid_minor: 240 } } }
     if (url === '/agent/commissions/payouts') return { data: { items: [payout], total: 1 } }
     if (url === '/agent/ledger/sales') {

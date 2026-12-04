@@ -1,3 +1,4 @@
+import type { AxiosRequestConfig } from 'axios'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { defineComponent } from 'vue'
@@ -71,7 +72,7 @@ const order: Order = {
 }
 
 function respond(items: LedgerEntry[] = [refund, receipt, shop]) {
-  mockedGet.mockImplementation(async (url: string, config?: { params?: Record<string, unknown> }) => {
+  mockedGet.mockImplementation(async (url: string, config?: AxiosRequestConfig) => {
     if (url === '/apps') return { data: [{ app_id: 'app-1', name: '绘图工坊' }] }
     if (url === '/ledger/sales/merchants') return { data: { items: [{ merchant_config_id: 'mc-1', name: '主商户', pay_channel: 'Aggregator', wallet: 'WeChat' }] } }
     if (url === '/ledger/sales') {

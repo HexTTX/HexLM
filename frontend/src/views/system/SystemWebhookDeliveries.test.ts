@@ -1,3 +1,4 @@
+import type { AxiosRequestConfig } from 'axios'
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import SystemWebhookDeliveries from './SystemWebhookDeliveries.vue'
@@ -21,7 +22,7 @@ const dead: WebhookDelivery = {
 const done: WebhookDelivery = { ...dead, event_id: 'evt_done', status: 'Done', attempts: 1, last_result: '200', event_type: 'SessionOpened' }
 
 function answer(next = '') {
-  mockedGet.mockImplementation((url: string, config?: { params?: { cursor?: string } }) => {
+  mockedGet.mockImplementation((url: string, config?: AxiosRequestConfig) => {
     if (url === 'system/webhook-deliveries' && config?.params?.cursor) {
       return Promise.resolve({ data: { items: [{ ...done, event_id: 'evt_older_1' }, { ...done, event_id: 'evt_older_2' }], next_cursor: '' } })
     }

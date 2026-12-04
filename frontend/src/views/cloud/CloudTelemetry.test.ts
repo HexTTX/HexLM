@@ -1,3 +1,4 @@
+import type { AxiosRequestConfig } from 'axios'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
@@ -37,7 +38,7 @@ function event(overrides: Partial<TelemetryEvent> = {}): TelemetryEvent {
 function mockResponses(options: { types?: Array<{ event_type: string; events: number; users: number }>; pages?: TelemetryEvent[][] } = {}) {
   const types = options.types ?? [{ event_type: 'export', events: 1204, users: 318 }, { event_type: 'crash', events: 17, users: 9 }]
   const pages = options.pages ?? [[event(), event({ event_id: 'e-2', event_type: 'crash', feat_code: '', extra: {}, end_user_id: 'eu-shared', user_label: 'front_desk', shared: true })], [event({ event_id: 'e-3' })]]
-  mockedGet.mockImplementation(async (url: string, config?: { params?: Record<string, unknown> }) => {
+  mockedGet.mockImplementation(async (url: string, config?: AxiosRequestConfig) => {
     if (url === '/cloud/telemetry/summary') return { data: { total: types.reduce((sum, item) => sum + item.events, 0), items: types } }
     if (url === '/cloud/telemetry/events') {
       const page = config?.params?.cursor ? 1 : 0

@@ -1,3 +1,4 @@
+import type { AxiosRequestConfig } from 'axios'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
@@ -151,7 +152,7 @@ const detailCards = Array.from({ length: 120 }, (_, index) => ({
 }))
 
 function mockResponses(items = batches, total = items.length, grantKind: 'time' | 'coin' = 'time') {
-  mockedApiGet.mockImplementation(async (url: string, config?: { params?: { state?: string } }) => {
+  mockedApiGet.mockImplementation(async (url: string, config?: AxiosRequestConfig) => {
     if (url === '/license/cards') return { data: { items: items.map(item => ({ ...item })), total } }
     if (url === '/license/cards/allowance') return { data: { ...allowance, grant_kind: grantKind } }
     // The batch dialog over the list.
@@ -690,7 +691,7 @@ describe('CardBatchList', () => {
     }
 
     function mockAgentResponses(items: CardBatch[] = [agentBatch]) {
-      mockedApiGet.mockImplementation(async (url: string, config?: { params?: { state?: string } }) => {
+      mockedApiGet.mockImplementation(async (url: string, config?: AxiosRequestConfig) => {
         if (url === '/agent/license/cards') return { data: { items: items.map(item => ({ ...item })), total: items.length } }
         if (url === '/agent/license/cards/allowance') return { data: { ...allowance } }
         if (url === '/agent/license/cards/agent-trial') return { data: { ...agentBatch } }

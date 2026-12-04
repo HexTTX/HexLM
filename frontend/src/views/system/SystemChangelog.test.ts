@@ -14,6 +14,7 @@
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
+import type { AxiosRequestConfig } from 'axios'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import SystemChangelog from './SystemChangelog.vue'
@@ -136,7 +137,7 @@ const fullChangelogStats = {
 }
 
 function mockChangelogResponses(debug = false) {
-  mockedApiGet.mockImplementation((url: string, config?: { params?: { page?: number } }) => {
+  mockedApiGet.mockImplementation((url: string, config?: AxiosRequestConfig) => {
     if (url === 'system/changelog') {
       const page = config?.params?.page ?? 1
       return Promise.resolve({
@@ -323,7 +324,7 @@ describe('SystemChangelog', () => {
       fix: 1,
       improve: 1
     }
-    mockedApiGet.mockImplementation((url: string, config?: { params?: { page?: number } }) => {
+    mockedApiGet.mockImplementation((url: string, config?: AxiosRequestConfig) => {
       if (url === 'system/changelog') {
         const page = config?.params?.page ?? 1
         return Promise.resolve({
@@ -595,7 +596,7 @@ describe('SystemChangelog', () => {
   })
 
   it('reports load more failure without dropping current list', async () => {
-    mockedApiGet.mockImplementation((url: string, config?: { params?: { page?: number } }) => {
+    mockedApiGet.mockImplementation((url: string, config?: AxiosRequestConfig) => {
       if (url === 'system/changelog') {
         const page = config?.params?.page ?? 1
         return Promise.resolve({ data: { items: page === 1 ? structuredClone(pageOneWithMore) : structuredClone(olderLogs) } })
@@ -606,7 +607,7 @@ describe('SystemChangelog', () => {
       return Promise.resolve({ data: {} })
     })
     const wrapper = await mountSystemChangelog()
-    mockedApiGet.mockImplementation((url: string, config?: { params?: { page?: number } }) => {
+    mockedApiGet.mockImplementation((url: string, config?: AxiosRequestConfig) => {
       if (url === 'system/changelog' && config?.params?.page === 2) {
         return Promise.reject(new Error('older failed'))
       }

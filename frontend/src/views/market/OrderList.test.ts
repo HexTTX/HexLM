@@ -1,3 +1,4 @@
+import type { AxiosRequestConfig } from 'axios'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { defineComponent } from 'vue'
@@ -82,7 +83,7 @@ const seatOrder: Order = {
 }
 
 function respond(items: Order[] = [base, direct, ad]) {
-  mockedGet.mockImplementation(async (url: string, config?: { params?: Record<string, unknown> }) => {
+  mockedGet.mockImplementation(async (url: string, config?: AxiosRequestConfig) => {
     if (url === '/apps') return { data: [{ app_id: 'app-1', name: '绘图工坊' }, { app_id: 'app-2', name: '译文助手' }] }
     if (url === '/market/orders') return { data: { items, total: items.length } }
     if (url === '/market/orders/items') {

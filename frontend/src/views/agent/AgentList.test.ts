@@ -1,3 +1,4 @@
+import type { AxiosRequestConfig } from 'axios'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { defineComponent, ref } from 'vue'
@@ -86,7 +87,7 @@ const z = agent({ id: 'z', name: '庚推广', username: 'geng', parent_agent_id:
 const everyone = [a, b, c, x, y, z]
 
 function respond(items: Agent[] = everyone) {
-  mockedGet.mockImplementation(async (url: string, config?: { params?: Record<string, unknown> }) => {
+  mockedGet.mockImplementation(async (url: string, config?: AxiosRequestConfig) => {
     if (url === '/apps') return { data: [{ app_id: 'app-1', name: '绘图工坊' }, { app_id: 'app-2', name: '译文助手' }] }
     if (url === '/agents') return { data: { items: config?.params ? items : everyone, total: items.length } }
     if (url === '/agents/program') return { data: { renew_window_days: 90, zero_streak_limit: 3 } }

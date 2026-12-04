@@ -14,6 +14,7 @@
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
+import type { AxiosRequestConfig } from 'axios'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { defineComponent } from 'vue'
@@ -356,7 +357,7 @@ describe('AlertChannels', () => {
       response_status: 500,
       error_message: 'upstream failure'
     }
-    mockedApiGet.mockImplementation((url: string, config?: { params?: { page?: number } }) => {
+    mockedApiGet.mockImplementation((url: string, config?: AxiosRequestConfig) => {
       if (url === 'me/alert-channels') return Promise.resolve({ data: structuredClone(listPayload) })
       if (config?.params?.page === 1) return Promise.resolve({ data: { total: 21, items: firstPageItems } })
       return Promise.resolve({ data: { total: 21, items: [laterFailedDelivery] } })
