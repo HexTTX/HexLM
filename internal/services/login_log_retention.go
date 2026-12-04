@@ -169,6 +169,20 @@ func (s *loginLogRetentionScheduler) purgeBootNonces() {
 	}
 }
 
+const staleDeviceChainRetentionDays = 90
+
+// purgeStaleDeviceChains drops expired or revoked device chains older than 90 days so
+// reissue_credentials does not grow unboundedly across monthly chain renewals.
+func (s *loginLogRetentionScheduler) purgeStaleDeviceChains() {
+	if s.service == nil || s.service.db == nil || !s.service.db.Migrator().HasTable(&models.ReissueCredential{}) {
+		return
+	}
+	cutoff := s.service.now().AddDate(0, 0, -staleDeviceChainRetentionDays)
+	if _, err := NewDeviceChainService(s.service.db).PurgeStaleChains(cutoff); err != nil && kit.Logger != nil {
+		kit.Logger.Warn("stale device chain purge failed", zap.Error(err))
+	}
+}
+
 func (s *loginLogRetentionScheduler) stop() {
 	s.stopOnce.Do(func() { close(s.stopChan) })
 }
@@ -187,6 +201,7 @@ func (s *loginLogRetentionScheduler) wait(ctx context.Context) error {
 
 func (s *loginLogRetentionScheduler) process() {
 	s.purgeBootNonces()
+	s.purgeStaleDeviceChains()
 	result, err := s.service.CleanupConfigured()
 	if err != nil {
 		if errors.Is(err, ErrLoginLogRetentionBusy) {

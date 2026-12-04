@@ -23,7 +23,7 @@ import (
 // LoginLog 登录日志模型
 type LoginLog struct {
 	ID        uint       `gorm:"primaryKey;autoIncrement" json:"id"`
-	CreatedAt time.Time  `gorm:"column:created_at" json:"created_at"`
+	CreatedAt time.Time  `gorm:"index:idx_login_logs_created_at;column:created_at" json:"created_at"`
 	UpdatedAt time.Time  `gorm:"column:updated_at" json:"updated_at"`
 	DeletedAt *time.Time `gorm:"index;column:deleted_at" json:"-"`
 

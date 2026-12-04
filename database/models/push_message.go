@@ -33,10 +33,10 @@ type PushMessage struct {
 	Content   string    `gorm:"type:text;not null;column:content" json:"content"`
 	CreatedAt time.Time `gorm:"not null;index:idx_push_messages_pending,priority:2;index:idx_push_messages_created;column:created_at" json:"created_at"`
 	// AckedAt settles the message: the terminal showed it.
-	AckedAt *time.Time `gorm:"column:acked_at" json:"acked_at,omitempty"`
+	AckedAt *time.Time `gorm:"index:idx_push_messages_acked_at;column:acked_at" json:"acked_at,omitempty"`
 	// WithdrawnAt stops the message riding along without an acknowledgement: the owner withdrew
 	// it, the reason for a scene message went away, or a manual one waited too long.
-	WithdrawnAt *time.Time `gorm:"column:withdrawn_at" json:"withdrawn_at,omitempty"`
+	WithdrawnAt *time.Time `gorm:"index:idx_push_messages_withdrawn_at;column:withdrawn_at" json:"withdrawn_at,omitempty"`
 	// Scene is why the server wrote the message; empty for one an owner sent.
 	Scene string `gorm:"size:32;not null;default:'';uniqueIndex:idx_push_messages_scene,priority:2;column:scene" json:"scene"`
 	// SceneKey is the moment the scene is about: the expiry for an expiry reminder, the end of the

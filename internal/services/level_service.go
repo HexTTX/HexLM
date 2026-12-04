@@ -415,15 +415,35 @@ func (s *LevelService) settlePage(line *levelLine, users []models.EndUser) error
 	if err != nil {
 		return err
 	}
+
+	type pendingSettlement struct {
+		endUserID string
+		outcome   levelOutcome
+	}
+	pending := make([]pendingSettlement, 0, len(users))
 	for i := range users {
 		if page.done[users[i].EndUserID] {
 			continue
 		}
-		if err := s.settleOne(line, page, &users[i]); err != nil {
-			return err
+		outcome := line.settle(page, &users[i])
+		if !outcome.write && len(outcome.user) == 0 && len(outcome.creditsPaid) == 0 && len(outcome.clawed) == 0 && len(outcome.trials) == 0 {
+			continue
 		}
+		pending = append(pending, pendingSettlement{endUserID: users[i].EndUserID, outcome: outcome})
 	}
-	return nil
+	if len(pending) == 0 {
+		return nil
+	}
+
+	// Commit an entire page inside one transaction so SQLite does not fsync/commit once per user.
+	return s.db.Transaction(func(tx *gorm.DB) error {
+		for _, item := range pending {
+			if err := applyLevelOutcomeTx(tx, line.day, item.endUserID, item.outcome); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 // levelOutcome is one identity's settled day.
@@ -436,41 +456,34 @@ type levelOutcome struct {
 	trials      []models.LevelTrial
 }
 
-// settleOne works out and writes one identity's day.
-func (s *LevelService) settleOne(line *levelLine, page *levelPage, user *models.EndUser) error {
-	outcome := line.settle(page, user)
-	if !outcome.write && len(outcome.user) == 0 && len(outcome.creditsPaid) == 0 && len(outcome.clawed) == 0 && len(outcome.trials) == 0 {
-		return nil
+func applyLevelOutcomeTx(tx *gorm.DB, day time.Time, endUserID string, outcome levelOutcome) error {
+	if outcome.write {
+		created := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&outcome.ledger)
+		if created.Error != nil || created.RowsAffected == 0 {
+			// Someone settled this identity's day first.
+			return created.Error
+		}
 	}
-	return s.db.Transaction(func(tx *gorm.DB) error {
-		if outcome.write {
-			created := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&outcome.ledger)
-			if created.Error != nil || created.RowsAffected == 0 {
-				// Someone settled this identity's day first.
-				return created.Error
-			}
+	if len(outcome.user) > 0 {
+		if err := tx.Model(&models.EndUser{}).Where("end_user_id = ?", endUserID).Updates(outcome.user).Error; err != nil {
+			return err
 		}
-		if len(outcome.user) > 0 {
-			if err := tx.Model(&models.EndUser{}).Where("end_user_id = ?", user.EndUserID).Updates(outcome.user).Error; err != nil {
-				return err
-			}
+	}
+	for creditID, points := range outcome.creditsPaid {
+		if err := tx.Model(&models.LevelCredit{}).Where("credit_id = ?", creditID).
+			Updates(map[string]any{"points": points, "settled_day": day}).Error; err != nil {
+			return err
 		}
-		for creditID, points := range outcome.creditsPaid {
-			if err := tx.Model(&models.LevelCredit{}).Where("credit_id = ?", creditID).
-				Updates(map[string]any{"points": points, "settled_day": line.day}).Error; err != nil {
-				return err
-			}
+	}
+	if len(outcome.clawed) > 0 {
+		if err := tx.Model(&models.LevelCredit{}).Where("credit_id IN ?", outcome.clawed).Update("deducted_day", day).Error; err != nil {
+			return err
 		}
-		if len(outcome.clawed) > 0 {
-			if err := tx.Model(&models.LevelCredit{}).Where("credit_id IN ?", outcome.clawed).Update("deducted_day", line.day).Error; err != nil {
-				return err
-			}
-		}
-		if len(outcome.trials) > 0 {
-			return tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&outcome.trials).Error
-		}
-		return nil
-	})
+	}
+	if len(outcome.trials) > 0 {
+		return tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&outcome.trials).Error
+	}
+	return nil
 }
 
 // settle works out one identity's day without writing anything.

@@ -17,7 +17,7 @@ type EndUser struct {
 	EndUserID string    `gorm:"primaryKey;size:36;column:end_user_id" json:"end_user_id"`
 	AppID     string    `gorm:"size:36;not null;index:idx_end_users_app;uniqueIndex:idx_end_users_app_invite,priority:1;column:app_id" json:"app_id"`
 	Mode      string    `gorm:"size:16;not null;column:mode" json:"mode"`
-	CreatedAt time.Time `gorm:"not null;column:created_at" json:"created_at"`
+	CreatedAt time.Time `gorm:"not null;index:idx_end_users_created_at;column:created_at" json:"created_at"`
 	// Only the end user turns marketing reach off; mandatory notices ignore it.
 	PromoOptOut bool  `gorm:"not null;column:promo_opt_out" json:"promo_opt_out"`
 	LevelPoints int64 `gorm:"not null;column:level_points" json:"level_points"`
@@ -25,7 +25,7 @@ type EndUser struct {
 	// Until this moment a drop below the threshold does not lower the level.
 	LevelHeldUntil *time.Time `gorm:"column:level_held_until" json:"level_held_until,omitempty"`
 	// Written on first authentication and session rebuild only, never on heartbeats.
-	LastSeenAt *time.Time `gorm:"column:last_seen_at" json:"last_seen_at,omitempty"`
+	LastSeenAt *time.Time `gorm:"index:idx_end_users_last_seen_at;column:last_seen_at" json:"last_seen_at,omitempty"`
 	// SeniorSince is when the identity's unbroken subscription began, for the seniority points; a lapse
 	// longer than the line's lapse days clears it, and a coin line never sets it.
 	SeniorSince *time.Time `gorm:"column:senior_since" json:"senior_since,omitempty"`

@@ -127,6 +127,7 @@ const (
 	dataHostMigrationVersion                                int64 = 102
 	jwtKeyringsMigrationVersion                             int64 = 103
 	consoleMFAMigrationVersion                              int64 = 104
+	hotQueryIndexesMigrationVersion                         int64 = 105
 	shopProductMaximumQuantityMigrationVersion              int64 = 32
 )
 
@@ -584,6 +585,7 @@ var migrationStatementSkippers = map[int64]migrationStatementSkipper{
 	dataHostMigrationVersion:                                skipRecentMigrationStatement,
 	jwtKeyringsMigrationVersion:                             skipRecentMigrationStatement,
 	consoleMFAMigrationVersion:                              skipRecentMigrationStatement,
+	hotQueryIndexesMigrationVersion:                         skipRecentMigrationStatement,
 	productLegacyRestrictionRecoveryMigrationVersion:        skipRecentMigrationStatement,
 	cloudConfigReconciliationRecoveryMigrationVersion:       skipRecentMigrationStatement,
 	40: skipRecentMigrationStatement,
@@ -676,6 +678,7 @@ var recentMigrationStatementSkippers = map[int64]normalizedMigrationStatementSki
 	dataHostMigrationVersion:                                skipMigration102Statement,
 	jwtKeyringsMigrationVersion:                             skipColumnPresenceStatement,
 	consoleMFAMigrationVersion:                              skipColumnPresenceStatement,
+	hotQueryIndexesMigrationVersion:                         skipMigration105Statement,
 	productLegacyRestrictionRecoveryMigrationVersion:        skipMigration43Statement,
 	cloudConfigReconciliationRecoveryMigrationVersion:       skipMigration42Statement,
 	40: skipMigration40Statement,
@@ -1398,6 +1401,30 @@ func skipMigration19Statement(db *gorm.DB, normalized string) bool {
 	}
 	return strings.Contains(normalized, "create unique index idx_cloud_storage_owner_app_path") &&
 		db.Migrator().HasIndex(legacyCloudStorageTable, "idx_cloud_storage_owner_app_path")
+}
+
+// skipMigration105Statement skips hot-query indexes where AutoMigrate already created them;
+// MySQL does not support CREATE INDEX IF NOT EXISTS.
+func skipMigration105Statement(db *gorm.DB, normalized string) bool {
+	if !strings.Contains(normalized, "create index") {
+		return false
+	}
+	for _, item := range []struct {
+		table string
+		index string
+	}{
+		{"login_logs", "idx_login_logs_created_at"},
+		{"end_users", "idx_end_users_created_at"},
+		{"end_users", "idx_end_users_last_seen_at"},
+		{"push_messages", "idx_push_messages_acked_at"},
+		{"push_messages", "idx_push_messages_withdrawn_at"},
+		{"reissue_credentials", "idx_reissue_credentials_expires_at"},
+	} {
+		if strings.Contains(normalized, item.index) {
+			return !db.Migrator().HasTable(item.table) || db.Migrator().HasIndex(item.table, item.index)
+		}
+	}
+	return false
 }
 
 // skipMigration102Statement leaves the old cleanup tasks alone where there is no task table yet.

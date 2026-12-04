@@ -348,6 +348,14 @@ func (s *DeviceChainService) RevokeChain(chainID string, now time.Time) error {
 	})
 }
 
+// PurgeStaleChains removes expired or long-revoked device chains older than cutoff so the table
+// stays bounded over long-running deployments.
+func (s *DeviceChainService) PurgeStaleChains(cutoff time.Time) (int64, error) {
+	result := s.db.Where("expires_at < ? OR (revoked_at IS NOT NULL AND revoked_at < ?)", cutoff, cutoff).
+		Delete(&models.ReissueCredential{})
+	return result.RowsAffected, result.Error
+}
+
 func revokeChainInTx(tx *gorm.DB, chainID string, now time.Time) error {
 	if err := tx.Model(&models.SeatGrant{}).Where("chain_id = ? AND revoked_at IS NULL", chainID).Update("revoked_at", now).Error; err != nil {
 		return err

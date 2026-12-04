@@ -34,7 +34,7 @@ type ReissueCredential struct {
 	// Generation counts rotations; a rotation only succeeds against the generation it read.
 	Generation int64      `gorm:"not null;default:1;column:generation" json:"generation"`
 	CreatedAt  time.Time  `gorm:"not null;column:created_at" json:"created_at"`
-	ExpiresAt  time.Time  `gorm:"not null;column:expires_at" json:"expires_at"`
+	ExpiresAt  time.Time  `gorm:"not null;index:idx_reissue_credentials_expires_at;column:expires_at" json:"expires_at"`
 	RevokedAt  *time.Time `gorm:"column:revoked_at" json:"revoked_at,omitempty"`
 }
 
