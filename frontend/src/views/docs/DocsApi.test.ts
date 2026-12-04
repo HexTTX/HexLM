@@ -415,10 +415,8 @@ describe('DocsApi', () => {
     await buttonByText(wrapper, '客户端登录').trigger('click')
 
     expect(wrapper.get('[data-testid="docs-api-endpoint-header"]').classes()).toEqual(expect.arrayContaining([
-      'flex-wrap',
       'min-w-0',
-      'md:flex-nowrap',
-      'md:justify-between'
+      'space-y-2'
     ]))
     expect(wrapper.get('[data-testid="docs-api-endpoint-path-row"]').classes()).toEqual(expect.arrayContaining([
       'min-w-0',
@@ -565,6 +563,12 @@ describe('DocsApi', () => {
     await buttonByText(wrapper, '客户端登录').trigger('click')
 
     const examples = wrapper.get('[data-testid="docs-api-endpoint-examples"]')
+    expect(examples.text()).toContain('示例')
+    expect(examples.text()).not.toContain('可复制示例')
+    expect(examples.get('[data-testid="docs-api-example-tabs"]').classes()).toEqual(expect.arrayContaining([
+      'inline-flex',
+      'justify-start'
+    ]))
     expect(examples.text()).toContain('最小请求')
     expect(examples.text()).toContain('demo_user')
 

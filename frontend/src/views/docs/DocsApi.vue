@@ -694,17 +694,19 @@ onBeforeUnmount(() => {
                 <div v-if="activeTab === 'endpoints' && selectedEndpoint" data-testid="docs-api-unified-detail" class="space-y-4">
                     <Card class="app-content-panel shadow-none border-muted">
                         <CardContent class="p-4">
-                            <div class="mb-3 flex min-w-0 items-start justify-between gap-3">
-                                <div data-testid="docs-api-endpoint-header" class="flex min-w-0 flex-wrap items-center gap-2 md:flex-nowrap md:justify-between">
-                                    <Badge :class="cn('font-mono', methodColors[selectedEndpoint.method]?.bg || '', methodColors[selectedEndpoint.method]?.text || '')">
-                                        {{ selectedEndpoint.method }}
+                            <div data-testid="docs-api-endpoint-header" class="mb-3 min-w-0 space-y-2">
+                                <div class="flex min-w-0 flex-wrap items-center justify-between gap-2 md:flex-nowrap">
+                                    <div class="flex min-w-0 items-center gap-2">
+                                        <Badge :class="cn('shrink-0 font-mono', methodColors[selectedEndpoint.method]?.bg || '', methodColors[selectedEndpoint.method]?.text || '')">
+                                            {{ selectedEndpoint.method }}
+                                        </Badge>
+                                        <h3 class="min-w-0 truncate text-lg font-bold">{{ selectedEndpoint.name }}</h3>
+                                    </div>
+                                    <Badge v-if="selectedEndpoint.auth" variant="outline" class="shrink-0 whitespace-nowrap text-[10px]">
+                                        <Lock class="mr-1 h-3 w-3" /> 需要认证
                                     </Badge>
-                                    <h3 class="shrink-0 text-lg font-bold">{{ selectedEndpoint.name }}</h3>
-                                    <p class="min-w-0 text-sm leading-6 text-muted-foreground">{{ selectedEndpoint.desc }}</p>
                                 </div>
-                                <Badge v-if="selectedEndpoint.auth" variant="outline" class="shrink-0 whitespace-nowrap text-[10px]">
-                                    <Lock class="mr-1 h-3 w-3" /> 需要认证
-                                </Badge>
+                                <p class="min-w-0 text-sm leading-6 text-muted-foreground">{{ selectedEndpoint.desc }}</p>
                             </div>
                             <div data-testid="docs-api-endpoint-path-row" class="flex min-w-0 items-center gap-2 rounded-lg border border-border/50 bg-muted/15 p-3 md:gap-0 md:space-x-2">
                                 <code data-testid="docs-api-endpoint-path-code" class="min-w-0 flex-1 overflow-x-auto whitespace-nowrap font-mono text-sm md:overflow-visible md:whitespace-normal">{{ selectedEndpoint.path }}</code>
@@ -780,7 +782,7 @@ onBeforeUnmount(() => {
                             <div class="mb-3 flex flex-wrap items-center justify-between gap-3">
                                 <div class="flex items-center gap-2">
                                     <h4 class="flex items-center font-bold">
-                                        <Code2 class="mr-2 h-4 w-4 text-primary" /> 可复制示例
+                                        <Code2 class="mr-2 h-4 w-4 text-primary" /> 示例
                                     </h4>
                                 </div>
                                 <Button variant="outline" size="sm" class="app-control-panel h-7 text-xs" @click="copyText(activeEndpointExampleContent)">
@@ -791,14 +793,14 @@ onBeforeUnmount(() => {
                                 <Tabs v-model="activeEndpointExample" class="w-full">
                                     <TabsList
                                         data-testid="docs-api-example-tabs"
-                                        class="flex flex-wrap gap-1 rounded-none border-0 bg-transparent p-0"
+                                        class="inline-flex max-w-full flex-wrap justify-start gap-1 rounded-none border-0 bg-transparent p-0 [&_.hexlm-tabs-indicator]:[inset-block-start:0]"
                                     >
                                         <TabsTrigger
                                             v-for="tab in endpointExampleTabs"
                                             :key="tab.key"
                                             :value="tab.key"
                                             :data-testid="`docs-api-example-tab-${tab.key}`"
-                                            class="h-7 px-3 text-xs"
+                                            class="h-7 px-3 py-0 text-xs leading-none"
                                             @click="activeEndpointExample = tab.key"
                                         >
                                             {{ tab.label }}
@@ -897,14 +899,14 @@ onBeforeUnmount(() => {
                     <div v-if="selectedEndpoint" data-testid="docs-api-return-overview">
                         <Card class="app-content-panel shadow-none border-muted">
                             <CardContent class="p-4">
-                                <div class="mb-3 flex min-w-0 items-start justify-between gap-3">
-                                    <div data-testid="docs-api-endpoint-header" class="flex min-w-0 flex-wrap items-center gap-2">
-                                        <Badge :class="cn('font-mono', methodColors[selectedEndpoint.method]?.bg || '', methodColors[selectedEndpoint.method]?.text || '')">
+                                <div data-testid="docs-api-endpoint-header" class="mb-3 min-w-0 space-y-2">
+                                    <div class="flex min-w-0 items-center gap-2">
+                                        <Badge :class="cn('shrink-0 font-mono', methodColors[selectedEndpoint.method]?.bg || '', methodColors[selectedEndpoint.method]?.text || '')">
                                             {{ selectedEndpoint.method }}
                                         </Badge>
-                                        <h3 class="shrink-0 text-lg font-bold">{{ selectedEndpoint.name }}</h3>
-                                        <p class="min-w-0 text-sm leading-6 text-muted-foreground">{{ selectedEndpoint.desc }}</p>
+                                        <h3 class="min-w-0 truncate text-lg font-bold">{{ selectedEndpoint.name }}</h3>
                                     </div>
+                                    <p class="min-w-0 text-sm leading-6 text-muted-foreground">{{ selectedEndpoint.desc }}</p>
                                 </div>
                                 <div data-testid="docs-api-endpoint-path-row" class="flex min-w-0 items-center gap-2 rounded-lg border border-border/50 bg-muted/15 p-3 md:gap-0 md:space-x-2">
                                     <code data-testid="docs-api-endpoint-path-code" class="min-w-0 flex-1 overflow-x-auto whitespace-nowrap font-mono text-sm md:overflow-visible md:whitespace-normal">{{ selectedEndpoint.path }}</code>

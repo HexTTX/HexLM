@@ -173,6 +173,63 @@ func assertApiDocsParam(t *testing.T, routeKey string, param apiDocsParam) {
 	require.NotEmpty(t, strings.TrimSpace(param.Help), "接口文档 %s 参数 %q 缺少问号帮助", routeKey, param.Name)
 }
 
+func TestApiDocsTerminalActionsMatchProtocol(t *testing.T) {
+	t.Parallel()
+
+	expected := map[string]bool{
+		"request_sign_up_code": true,
+		"sign_up":              true,
+		"sign_in_account":      true,
+		"sign_in_card":         true,
+		"sign_in_dog":          true,
+		"sign_in_oauth":        true,
+		"request_recover_code": true,
+		"recover":              true,
+		"resume":               true,
+		"heartbeat":            true,
+		"sign_out":             true,
+		"redeem":               true,
+		"coin_spend":           true,
+		"change_pass":          true,
+		"unfreeze":             true,
+		"promo_opt_out":        true,
+		"oauth_bind":           true,
+		"oauth_unbind":         true,
+		"oauth_list":           true,
+		"invite_info":          true,
+		"appeal_submit":        true,
+		"msg_fetch":            true,
+		"var_fetch":            true,
+		"var_store":            true,
+		"var_delete":           true,
+		"link_fetch":           true,
+		"cred_store":           true,
+		"cred_fetch":           true,
+		"func_ticket":          true,
+		"data_presign":         true,
+		"data_list":            true,
+		"data_delete":          true,
+		"telemetry":            true,
+		"release_check":        true,
+		"price_list":           true,
+		"buy_in_app":           true,
+		"order_state":          true,
+	}
+
+	documented := make(map[string]bool)
+	for _, endpoint := range documentedApiEndpoints(t) {
+		if !strings.HasPrefix(endpoint.Path, "/term#") {
+			continue
+		}
+		require.Equal(t, http.MethodPost, endpoint.Method, "终端协议动作 %s 必须为 POST", endpoint.Path)
+		action := strings.TrimPrefix(endpoint.Path, "/term#")
+		require.False(t, documented[action], "终端协议动作文档重复: %s", action)
+		documented[action] = true
+	}
+
+	require.Equal(t, expected, documented, "终端协议动作文档与协议定义不一致")
+}
+
 func TestApiDocsMatchRegisteredRoutes(t *testing.T) {
 	t.Parallel()
 
@@ -573,7 +630,7 @@ func TestApiDocsNamedResponseFieldsMatchHandlers(t *testing.T) {
 	handlerResponses := handlerNamedResponseFields(t)
 
 	for _, endpoint := range documentedApiEndpoints(t) {
-		routeKey := endpoint.Method + " " + endpoint.Path
+		routeKey := apiDocsHandlerRouteKey(endpoint)
 		handlerName, exists := routeHandlers[routeKey]
 		require.True(t, exists, "接口文档 %s 没有匹配的真实 handler", routeKey)
 
@@ -607,7 +664,7 @@ func TestApiDocsNamedResponseSchemaMatchHandlers(t *testing.T) {
 	responseSchemas := apiResponseSchemas(t)
 
 	for _, endpoint := range documentedApiEndpoints(t) {
-		routeKey := endpoint.Method + " " + endpoint.Path
+		routeKey := apiDocsHandlerRouteKey(endpoint)
 		handlerName, exists := routeHandlers[routeKey]
 		require.True(t, exists, "接口文档 %s 没有匹配的真实 handler", routeKey)
 
@@ -630,7 +687,7 @@ func TestApiDocsStaticGinHResponseFieldsMatchHandlers(t *testing.T) {
 	handlerResponses := handlerStaticGinHResponseSchemas(t)
 
 	for _, endpoint := range documentedApiEndpoints(t) {
-		routeKey := endpoint.Method + " " + endpoint.Path
+		routeKey := apiDocsHandlerRouteKey(endpoint)
 		handlerName, exists := routeHandlers[routeKey]
 		require.True(t, exists, "接口文档 %s 没有匹配的真实 handler", routeKey)
 
@@ -672,6 +729,14 @@ func listWidgets(c *gin.Context) {
 	requireApiDocsSchemaField(t, handlerResponses["listWidgets"], "gadgets", true, "daily_limit")
 }
 
+func apiDocsHandlerRouteKey(endpoint apiDocsEndpoint) string {
+	path := endpoint.Path
+	if basePath, _, hasFragment := strings.Cut(path, "#"); hasFragment {
+		path = basePath
+	}
+	return endpoint.Method + " " + path
+}
+
 func documentedApiRoutes(t *testing.T) map[string]bool {
 	t.Helper()
 
@@ -680,6 +745,11 @@ func documentedApiRoutes(t *testing.T) map[string]bool {
 	routes := make(map[string]bool)
 	for _, group := range resp.Groups {
 		for _, endpoint := range group.Endpoints {
+			// Logical terminal sub-actions (/term#<action>) share POST /term and are verified by
+			// TestApiDocsTerminalActionsMatchProtocol.
+			if strings.HasPrefix(endpoint.Path, "/term#") {
+				continue
+			}
 			key := endpoint.Method + " " + endpoint.Path
 			if _, exists := routes[key]; exists {
 				t.Fatalf("接口文档存在重复路由: %s", key)
@@ -2265,6 +2335,17 @@ func normalizeClientRoute(receiverName, path string) (string, bool, bool) {
 	case "adminAPI":
 		if path == "/openapi.yaml" {
 			return "/api/v1" + path, true, true
+		}
+	case "r":
+		switch path {
+		case "/term",
+			"/api/oauth/callback/:issuer",
+			"/pay/notify/:merchant_config_id",
+			"/api/xfer/:token":
+			return path, false, true
+		}
+		if strings.HasPrefix(path, "/api/store/") || strings.HasPrefix(path, "/api/order/") {
+			return path, false, true
 		}
 	}
 

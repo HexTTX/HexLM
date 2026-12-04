@@ -2,6 +2,30 @@
   "version": 1,
   "groups": [
     {
+      "id": "client-auth",
+      "path": "groups/01-client-auth.json"
+    },
+    {
+      "id": "client-account",
+      "path": "groups/02-client-account.json"
+    },
+    {
+      "id": "client-cloud",
+      "path": "groups/03-client-cloud.json"
+    },
+    {
+      "id": "client-inapp",
+      "path": "groups/04-client-inapp.json"
+    },
+    {
+      "id": "client-direct",
+      "path": "groups/05-client-direct.json"
+    },
+    {
+      "id": "client-store",
+      "path": "groups/06-client-store.json"
+    },
+    {
       "id": "admin-cloud-pushes",
       "path": "groups/09-admin-cloud-pushes.json"
     },

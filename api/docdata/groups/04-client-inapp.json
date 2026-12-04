@@ -1,0 +1,415 @@
+{
+  "id": "client-inapp",
+  "name": "应用内购接口",
+  "scope": "client",
+  "desc": "客户端已登录会话内的应用内购买流程接口，支持读取当前软件线在售商品与收款钱包、发起内购支付单以及轮询履约状态与自动刷新权益。均通过 POST /term 日常加密帧传输。",
+  "endpoints": [
+    {
+      "auth": true,
+      "desc": "拉取当前软件线在客户端内开放购买的商品价目表（含活动折扣）及已开通支付钱包列表。底层为 POST /term 日常动作 ACTION_PRICE_LIST，对应 SDK 方法 PriceList / price_list。商城关闭时 items 与 wallets 均为空数组。",
+      "error_guidance": [
+        {
+          "action": "当 items 或 wallets 为空时隐藏客户端内购入口，提示前往官网或联系卖家。",
+          "code": 207,
+          "condition": "当前会话已失效（协议状态 22 / 29）"
+        }
+      ],
+      "examples": {
+        "failure": "{\"status\":22,\"code\":\"refused\",\"category\":\"auth_session\"}",
+        "failure_code": 207,
+        "request": "{}",
+        "success": "{\"price_list\":{\"items\":[{\"item_type\":\"TIME\",\"item_code\":\"Mont\",\"edition\":\"\",\"edition_name\":\"\",\"amount_minor\":2900,\"currency\":\"CNY\",\"features\":[\"cloud_sync\"],\"list_minor\":3900,\"sale_ends_at\":1798761599000}],\"wallets\":[\"WeChat\",\"Alipay\"]}}"
+      },
+      "method": "POST",
+      "name": "内购价目",
+      "params": [],
+      "path": "/term#price_list",
+      "response": "{\"price_list\":{\"items\":[{\"item_type\":\"TIME\",\"item_code\":\"Mont\",\"edition\":\"\",\"edition_name\":\"\",\"amount_minor\":2900,\"currency\":\"CNY\",\"features\":[\"cloud_sync\"],\"list_minor\":3900,\"sale_ends_at\":1798761599000}],\"wallets\":[\"WeChat\",\"Alipay\"]}}",
+      "response_schema": [
+        {
+          "desc": "内购价目与钱包对象",
+          "fields": [
+            {
+              "desc": "在售商品列表",
+              "fields": [
+                {
+                  "desc": "当前实付价（分）",
+                  "help": "商品当前生效的最小货币单位售价。",
+                  "name": "amount_minor",
+                  "required": true,
+                  "type": "number"
+                },
+                {
+                  "desc": "币种代码",
+                  "help": "例如 CNY。",
+                  "name": "currency",
+                  "required": true,
+                  "type": "string"
+                },
+                {
+                  "desc": "版本代号",
+                  "help": "多版本软件线的版本编码，主线商品为空。",
+                  "name": "edition",
+                  "required": false,
+                  "type": "string"
+                },
+                {
+                  "desc": "版本展示名",
+                  "help": "版本代号对应的界面显示名称。",
+                  "name": "edition_name",
+                  "required": false,
+                  "type": "string"
+                },
+                {
+                  "desc": "附带功能编码数组",
+                  "help": "该档位或版本默认解锁的功能列表。",
+                  "name": "features",
+                  "required": true,
+                  "type": "array"
+                },
+                {
+                  "desc": "商品编码",
+                  "help": "应用下单时原样回传的 item_code。",
+                  "name": "item_code",
+                  "required": true,
+                  "type": "string"
+                },
+                {
+                  "desc": "商品类型",
+                  "help": "区分时长档位、功能买断、点券或换机码。",
+                  "name": "item_type",
+                  "required": true,
+                  "type": "string"
+                },
+                {
+                  "desc": "划线原价（分）",
+                  "help": "促销期间展示折前原价，无促销时为 0。",
+                  "name": "list_minor",
+                  "required": true,
+                  "type": "number"
+                },
+                {
+                  "desc": "促销截止时间戳（毫秒）",
+                  "help": "限时促销结束时间，无活动时为 0。",
+                  "name": "sale_ends_at",
+                  "required": true,
+                  "type": "number"
+                }
+              ],
+              "help": "软件线当前可售的全部内购档位。",
+              "name": "items",
+              "required": true,
+              "type": "array"
+            },
+            {
+              "desc": "可用支付钱包列表",
+              "help": "例如 WeChat、Alipay。",
+              "name": "wallets",
+              "required": true,
+              "type": "array"
+            }
+          ],
+          "help": "DailyResult.price_list 返回值。",
+          "name": "price_list",
+          "required": true,
+          "type": "object"
+        }
+      ],
+      "workflow": {
+        "next": [
+          {
+            "label": "选定商品与钱包创建内购订单",
+            "name": "应用下单",
+            "path": "/term#buy_in_app"
+          }
+        ]
+      }
+    },
+    {
+      "auth": true,
+      "desc": "为当前登录身份创建应用内购订单并同步在所选钱包渠道拉起支付，返回支付二维码内容（pay_param）与支付截止时间。底层为 POST /term 日常动作 ACTION_BUY_IN_APP，对应 SDK 方法 BuyInApp / buy_in_app，价格完全由服务端计算，需携带 op_id 保证幂等。",
+      "error_guidance": [
+        {
+          "action": "刷新内购价目，确认所选商品仍在售。",
+          "code": 103,
+          "condition": "商品已下架或商城已关闭（协议状态 54 STATUS_ITEM_UNAVAILABLE）"
+        },
+        {
+          "action": "提示用户更换其他支付钱包，或稍后再试。",
+          "code": 704,
+          "condition": "所选支付渠道暂不可用或达每日收款限额（协议状态 55 STATUS_PAY_UNAVAILABLE）"
+        },
+        {
+          "action": "提示用户核对优惠券码拼写与适用范围，或留空按常规价下单。",
+          "code": 105,
+          "condition": "优惠券不存在、已过期或不可用于该商品（协议状态 59 STATUS_COUPON_INVALID）"
+        }
+      ],
+      "examples": {
+        "failure": "{\"status\":59,\"code\":\"refused\",\"category\":\"biz_logic\"}",
+        "failure_code": 105,
+        "request": "{\"item_type\":\"TIME\",\"item_code\":\"Mont\",\"edition\":\"\",\"wallet\":\"WeChat\",\"coupon_code\":\"SAVE10\",\"op_id\":\"op_buy_01\"}",
+        "success": "{\"buy_in_app\":{\"purchase_id\":\"puInApp00001\",\"pay_param\":\"d2VpeGluOi8vd3hwYXkvYml6cGF5dXJsP3ByPWRlbW8=\",\"display_code\":\"IAP-20261020-001\",\"amount_minor\":2400,\"currency\":\"CNY\",\"pay_deadline\":1760949000000,\"discount_minor\":500}}"
+      },
+      "method": "POST",
+      "name": "应用下单",
+      "params": [
+        {
+          "desc": "商品类别（取自内购价目 item_type）",
+          "help": "如 TIME、FEATURE、COIN 或 REBIND。",
+          "location": "body",
+          "name": "item_type",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "商品编码（取自内购价目 item_code）",
+          "help": "与 item_type 及 edition 共同确定具体商品。",
+          "location": "body",
+          "name": "item_code",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "版本代号（选填，主线商品留空）",
+          "help": "多版本软件线按价目项原样回传。",
+          "location": "body",
+          "name": "edition",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "constraint": {
+            "enum": [
+              "WeChat",
+              "Alipay"
+            ]
+          },
+          "desc": "选择的支付钱包（WeChat 或 Alipay）",
+          "help": "需为内购价目 wallets 返回的已开通钱包。",
+          "location": "body",
+          "name": "wallet",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "优惠券码（选填）",
+          "help": "留空按常规价或当前限时折扣价结算。",
+          "location": "body",
+          "name": "coupon_code",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "客户端幂等键（选填）",
+          "help": "留空由 SDK 自动生成。",
+          "location": "body",
+          "name": "op_id",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        }
+      ],
+      "path": "/term#buy_in_app",
+      "response": "{\"buy_in_app\":{\"purchase_id\":\"puInApp00001\",\"pay_param\":\"d2VpeGluOi8vd3hwYXkvYml6cGF5dXJsP3ByPWRlbW8=\",\"display_code\":\"IAP-20261020-001\",\"amount_minor\":2400,\"currency\":\"CNY\",\"pay_deadline\":1760949000000,\"discount_minor\":500}}",
+      "response_schema": [
+        {
+          "desc": "内购下单结果",
+          "fields": [
+            {
+              "desc": "实付金额（分）",
+              "help": "服务端核定的应付金额（单位：分）。",
+              "name": "amount_minor",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "币种代码",
+              "help": "例如 CNY。",
+              "name": "currency",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "优惠减免金额（分）",
+              "help": "限时活动或优惠券减免的金额，无优惠时为 0。",
+              "name": "discount_minor",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "展示单号",
+              "help": "展示给用户的可读订单编号。",
+              "name": "display_code",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "支付截止时间戳（毫秒）",
+              "help": "超时未支付订单将自动关闭。",
+              "name": "pay_deadline",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "渠道支付参数（Base64）",
+              "help": "解码后为渠道返回的二维码内容字符串，供客户端绘制收款二维码。",
+              "name": "pay_param",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "订单 ID",
+              "help": "后续调用内购查单轮询支付与履约结果时使用。",
+              "name": "purchase_id",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "help": "DailyResult.buy_in_app 返回值。",
+          "name": "buy_in_app",
+          "required": true,
+          "type": "object"
+        }
+      ],
+      "workflow": {
+        "next": [
+          {
+            "label": "轮询支付完成状态与直充权益结果",
+            "name": "内购查单",
+            "path": "/term#order_state"
+          }
+        ],
+        "previous": [
+          {
+            "label": "先拉取内购商品与收款钱包",
+            "name": "内购价目",
+            "path": "/term#price_list"
+          }
+        ]
+      }
+    },
+    {
+      "auth": true,
+      "desc": "查询当前用户某笔应用内购订单的最新状态。底层为 POST /term 日常动作 ACTION_ORDER_STATE，对应 SDK 方法 OrderState / order_state。待支付时继续返回 pay_param 便于重启后恢复扫码；履约完成后直接返回刷新后的 rights 快照（若为换机码订单则同步返回可用 rebind_codes）。",
+      "error_guidance": [
+        {
+          "action": "确认 purchase_id 属于当前登录用户且拼写无误。",
+          "code": 700,
+          "condition": "订单不存在或不属于当前身份（协议状态 50 STATUS_RESOURCE_NOT_FOUND）"
+        }
+      ],
+      "examples": {
+        "failure": "{\"status\":50,\"code\":\"refused\",\"category\":\"biz_logic\"}",
+        "failure_code": 700,
+        "request": "{\"purchase_id\":\"puInApp00001\"}",
+        "success": "{\"order_state\":{\"status\":\"ORDER_STATUS_FULFILLED\",\"rights\":{\"active_tier\":\"TIME_TIER_MONTH\",\"expires_at\":1763539200000,\"time_valid\":true},\"pay_param\":\"\",\"pay_deadline\":1760949000000,\"rebind_codes\":[]}}"
+      },
+      "method": "POST",
+      "name": "内购查单",
+      "params": [
+        {
+          "desc": "应用下单返回的订单 ID",
+          "help": "由客户端在扫码等待期间按合理间隔轮询，服务端返回的状态为唯一权威结果。",
+          "location": "body",
+          "name": "purchase_id",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        }
+      ],
+      "path": "/term#order_state",
+      "response": "{\"order_state\":{\"status\":\"ORDER_STATUS_FULFILLED\",\"rights\":{\"active_tier\":\"TIME_TIER_MONTH\",\"expires_at\":1763539200000,\"time_valid\":true},\"pay_param\":\"\",\"pay_deadline\":1760949000000,\"rebind_codes\":[]}}",
+      "response_schema": [
+        {
+          "desc": "内购订单状态对象",
+          "fields": [
+            {
+              "desc": "支付截止时间戳（毫秒）",
+              "help": "待支付阶段展示倒计时使用。",
+              "name": "pay_deadline",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "待支付参数（Base64）",
+              "help": "待支付状态下持续返回，便于应用重启后重新展示收款码。",
+              "name": "pay_param",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "换机码列表",
+              "help": "购买换机码商品并履约完成后返回尚可使用的换机码数组。",
+              "name": "rebind_codes",
+              "required": true,
+              "type": "array"
+            },
+            {
+              "desc": "履约后的最新权限快照",
+              "fields": [
+                {
+                  "desc": "当前时长档位",
+                  "help": "订单履约后生效的时长档位。",
+                  "name": "active_tier",
+                  "required": false,
+                  "type": "string"
+                },
+                {
+                  "desc": "授权到期时间戳（毫秒）",
+                  "help": "续费或购买后的最新到期时间。",
+                  "name": "expires_at",
+                  "required": false,
+                  "type": "number"
+                },
+                {
+                  "desc": "时长授权是否有效",
+                  "help": "标识授权当前是否有效。",
+                  "name": "time_valid",
+                  "required": false,
+                  "type": "boolean"
+                }
+              ],
+              "help": "订单履约完成后携带最新权益快照，SDK 同步更新本地状态。",
+              "name": "rights",
+              "required": false,
+              "type": "object"
+            },
+            {
+              "desc": "订单生命周期状态",
+              "help": "ORDER_STATUS_CREATED（待支付）、PAID（已支付待履约）、FULFILLED（已履约）、CLOSED（已关闭）或 REFUNDED（已退款）。",
+              "name": "status",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "help": "DailyResult.order_state 返回值。",
+          "name": "order_state",
+          "required": true,
+          "type": "object"
+        }
+      ],
+      "workflow": {
+        "previous": [
+          {
+            "label": "先通过应用下单获取 purchase_id",
+            "name": "应用下单",
+            "path": "/term#buy_in_app"
+          }
+        ]
+      }
+    }
+  ]
+}

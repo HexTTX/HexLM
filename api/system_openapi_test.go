@@ -48,9 +48,19 @@ func TestBuildOpenAPIDocumentMapsPathsParametersAndSecurity(t *testing.T) {
 
 	paths := requireGinH(t, BuildOpenAPIDocument()["paths"])
 
-	// No public endpoint is documented right now, so the rule that one carries no security is
-	// checked on the builder directly.
-	require.Nil(t, buildOpenAPISecurity(gin.H{"auth": false}))
+	// Documented public/client endpoints carry no BearerAuth security requirement, and logical
+	// terminal sub-actions (/term#<action>) do not leak into OpenAPI HTTP paths.
+	termPath := requireGinH(t, paths["/term"])
+	termPost := requireGinH(t, termPath["post"])
+	require.Nil(t, termPost["security"])
+	for rawPath := range paths {
+		require.NotContains(t, rawPath, "#")
+	}
+
+	storePath := requireGinH(t, paths["/api/store/{storeId}"])
+	storeGet := requireGinH(t, storePath["get"])
+	requireOpenAPIParameter(t, requireGinHList(t, storeGet["parameters"]), "storeId", "path", true)
+	require.Nil(t, storeGet["security"])
 
 	withdrawPath := requireGinH(t, paths["/api/v1/cloud/pushes/{id}/withdraw"])
 	withdrawPost := requireGinH(t, withdrawPath["post"])

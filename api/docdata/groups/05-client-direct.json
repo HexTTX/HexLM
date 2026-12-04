@@ -1,0 +1,431 @@
+{
+  "id": "client-direct",
+  "name": "终端直连回调",
+  "scope": "client",
+  "desc": "客户端与第三方平台直接访问的真实 HTTP 入口，包含统一二进制协议帧入口（POST /term）、浏览器 OAuth 回调、云存储预签名直传/下载与支付渠道异步通知。",
+  "endpoints": [
+    {
+      "auth": false,
+      "desc": "客户端全业务统一二进制加密帧入口。请求体与响应体均使用 application/x-hexlm-frame 二进制帧格式，按固定顺序执行魔数、长度、标志位、来源限流、时间窗、验签、会话限流、防重放与 AEAD 解密后，分发至认证登录、无感续签、心跳保活与全部 27 类日常业务动作（详见左侧认证登录、账号权益、云端服务与应用内购分组）。宿主程序应接入官方 SDK 而非手拼二进制帧。",
+      "error_guidance": [
+        {
+          "action": "确认通过官方 SDK 发送合法二进制帧且 Content-Type 为 application/x-hexlm-frame；非帧体请求会直接返回 HTTP 400 空响应。",
+          "code": 101,
+          "condition": "请求体不符合协议帧格式、魔数错误或明文 Protobuf 载荷非法"
+        },
+        {
+          "action": "核对软件版本密钥（VersionKey）与会话密钥是否匹配，检查设备是否被吊销或需要重新登录。",
+          "code": 106,
+          "condition": "帧签名验证失败或 AEAD 解密失败"
+        },
+        {
+          "action": "遵守服务端下发的心跳与请求节流周期，退避后再重试，避免触发来源或会话级限流。",
+          "code": 109,
+          "condition": "单 IP 或单会话请求速率超过流水线限流阈值"
+        },
+        {
+          "action": "为每次请求生成全新随机 Nonce，不要重复提交已消费帧。",
+          "code": 112,
+          "condition": "引导 InnerNonce 或日常请求帧命中防重放窗口"
+        },
+        {
+          "action": "校准客户端本机时钟，确保帧时间戳落在服务端允许的时间窗口内。",
+          "code": 113,
+          "condition": "客户端时间与服务端偏差超出协议时间窗"
+        },
+        {
+          "action": "拆分大批量遥测或业务数据，大文件传输请改走存储签名 + /api/xfer/:token 直传通道。",
+          "code": 114,
+          "condition": "二进制帧体积超过服务端配置的 SizeCap 或解压上限 UnzipCap"
+        }
+      ],
+      "examples": {
+        "failure": "{\"http_status\":200,\"content_type\":\"application/x-hexlm-frame\",\"status\":60,\"reject\":{\"retry_after_ms\":2000,\"reason\":\"rate_limited\"}}",
+        "failure_code": 109,
+        "request": "{\"content_type\":\"application/x-hexlm-frame\",\"path\":\"DailyPlain\",\"action\":\"ACTION_RELEASE_CHECK\",\"op_id\":\"op_01J9X7K2\",\"note\":\"实际在线传输为二进制加密帧，请通过官方 SDK 调用\"}",
+        "success": "{\"http_status\":200,\"content_type\":\"application/x-hexlm-frame\",\"status\":0,\"srv_time_ms\":1760947200000,\"flow\":\"FirstAuth|Reissue|Heartbeat|DailyPlain\",\"piggyback_messages\":0,\"rights_updated\":false}"
+      },
+      "method": "POST",
+      "name": "终端通信",
+      "params": [
+        {
+          "constraint": {
+            "enum": [
+              "application/x-hexlm-frame"
+            ]
+          },
+          "desc": "协议帧媒体类型，固定为 application/x-hexlm-frame",
+          "help": "服务端请求与响应均使用 application/x-hexlm-frame 承载原始二进制帧，不使用明文 JSON。",
+          "location": "header",
+          "name": "Content-Type",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "二进制协议帧原始字节流（含帧头、签名与 AEAD 密文载荷）",
+          "help": "由官方 SDK 按当前阶段自动构造：引导阶段使用 VersionKey + BootAAD 与临时 X25519 公钥封包；日常阶段使用会话 SessionKey + SignKey 封包。",
+          "location": "body",
+          "name": "frame",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        }
+      ],
+      "path": "/term",
+      "response": "{\"http_status\":200,\"content_type\":\"application/x-hexlm-frame\",\"status\":0,\"srv_time_ms\":1760947200000,\"flow\":\"FirstAuth|Reissue|Heartbeat|DailyPlain\",\"piggyback_messages\":0,\"rights_updated\":false}",
+      "response_schema": [
+        {
+          "desc": "响应媒体类型",
+          "help": "可解析为协议帧的请求一律返回 application/x-hexlm-frame 二进制响应帧；非帧体请求返回 HTTP 400 且无响应体。",
+          "name": "content_type",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "流量路径类型",
+          "help": "对应本次帧所命中的协议分支：FirstAuth（首次认证）、Reissue（无感续签）、Heartbeat（心跳保活）或 DailyPlain（日常业务动作）。",
+          "name": "flow",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "HTTP 状态码",
+          "help": "协议级成功或业务拒绝均以 HTTP 200 返回加密/签名响应帧，由帧内 status 字段区分结果；无法识别为合法帧的请求返回 HTTP 400。",
+          "name": "http_status",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "捎带推送条数",
+          "help": "日常动作与心跳响应帧会自动捎带挂在当前用户下的待展示云推送消息数量。",
+          "name": "piggyback_messages",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "权限快照是否更新",
+          "help": "当服务端检测到用户权益摘要变化时，会在响应帧中附带最新 RightsSnapshot，SDK 据此刷新本地权限状态。",
+          "name": "rights_updated",
+          "required": true,
+          "type": "boolean"
+        },
+        {
+          "desc": "服务端时间戳（毫秒）",
+          "help": "写入响应帧头并纳入签名覆盖范围，用于客户端校时与引导应答验签。",
+          "name": "srv_time_ms",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "帧内协议状态码",
+          "help": "0 表示成功，载荷为加密后的应答明文或引导 KeyEnvelopePlain；非 0 表示协议或业务拒绝，载荷为 RejectPayload。",
+          "name": "status",
+          "required": true,
+          "type": "number"
+        }
+      ]
+    },
+    {
+      "auth": false,
+      "desc": "第三方登录平台或企业 OIDC 身份源在用户授权后回跳的浏览器回调地址。服务端按 state 找到对应终端票据、用 code 换取身份并写入票据结果，向浏览器返回状态提示页；终端侧通过轮询票据获取最终授权结果。",
+      "error_guidance": [
+        {
+          "action": "确认第三方平台配置的回调 URL 与后台系统设置中的固定回调地址一致，并引导用户从客户端重新发起授权。",
+          "code": 103,
+          "condition": "issuer 未启用或 state 对应的授权票据不存在、已过期"
+        },
+        {
+          "action": "稍后重试，避免同一来源高频刷新回调页面触发单 IP 限流。",
+          "code": 109,
+          "condition": "单个 IP 短时间内访问回调地址频率超过限流阈值"
+        }
+      ],
+      "method": "GET",
+      "name": "三方回调",
+      "params": [
+        {
+          "desc": "登录平台标识或企业身份源 ID（如 wechat、qq、douyin 或企业 OIDC 提供方 ID）",
+          "help": "与管理后台登录应用或企业 OIDC 中登记的固定回调路径后缀完全一致。",
+          "location": "path",
+          "name": "issuer",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "path"
+        },
+        {
+          "desc": "第三方平台返回的授权码；用户拒绝授权时可能为空",
+          "help": "服务端凭此授权码向第三方平台换取用户唯一标识；若缺失则将票据记为已拒绝。",
+          "location": "query",
+          "name": "code",
+          "required": false,
+          "requirement": "conditional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "desc": "终端发起登录或绑定时生成的防重放票据状态值",
+          "help": "用于关联客户端正在轮询的授权票据并校验 issuer 一致性；无效或过期时页面展示授权已失效。",
+          "location": "query",
+          "name": "state",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "query"
+        }
+      ],
+      "path": "/api/oauth/callback/:issuer",
+      "response": "{\"content_type\":\"text/html; charset=utf-8\",\"result\":\"done\",\"app_name\":\"HexLM Demo\"}",
+      "response_schema": [
+        {
+          "desc": "应用名称",
+          "help": "关联到有效票据时在浏览器结果页展示的软件线名称；票据失效时为空。",
+          "name": "app_name",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "响应内容类型",
+          "help": "实际返回轻量化 HTML 结果页供用户查看授权状态并关闭浏览器标签页。",
+          "name": "content_type",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "回调结算状态",
+          "help": "对应页面展示的 4 种结果：done（授权完成）、denied（用户拒绝）、expired（链接失效）或 failed（换取失败）。",
+          "name": "result",
+          "required": true,
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "auth": false,
+      "desc": "使用存储签名动作（ACTION_DATA_PRESIGN）签发的临时上传令牌，直接将二进制文件上传至云端数据托管存储。必须提供准确 Content-Length 且与预签名声明的字节数完全一致，不支持分块传输（chunked）。",
+      "error_guidance": [
+        {
+          "action": "确保请求头携带与预签名申请一致的精确 Content-Length，不要使用 chunked 编码。",
+          "code": 101,
+          "condition": "缺少 Content-Length（HTTP 411）或实际上传大小与预签名声明不一致（HTTP 400）"
+        },
+        {
+          "action": "重新调用存储签名动作获取新的有效上传地址。",
+          "code": 104,
+          "condition": "预签名 token 无效、已过期或该软件线数据托管已暂停（HTTP 403）"
+        },
+        {
+          "action": "按响应头 Retry-After 秒数退避后重试上传。",
+          "code": 109,
+          "condition": "实例并发传输已满、托管临时停止（HTTP 503）或触发单 IP 限流"
+        },
+        {
+          "action": "先通过删除存档清理旧文件释放空间，或联系卖家提升每人存储配额。",
+          "code": 805,
+          "condition": "用户云存储配额已满或软件线已关闭新文件写入（HTTP 409）"
+        }
+      ],
+      "examples": {
+        "failure": "{\"error\":\"上传的大小跟换地址时说的不一致\"}",
+        "failure_code": 101,
+        "success": "{\"key\":\"saves/slot1.bin\",\"size_bytes\":4096,\"uploaded_at\":1760947200000}"
+      },
+      "method": "PUT",
+      "name": "文件上传",
+      "params": [
+        {
+          "desc": "由存储签名签发的带外上传令牌",
+          "help": "令牌本身即完整授权凭据，内置对象键、预期文件大小与过期时间，无需额外会话头。",
+          "location": "path",
+          "name": "token",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "path"
+        },
+        {
+          "constraint": {
+            "minimum": 0,
+            "unit": "bytes"
+          },
+          "desc": "待上传文件的精确字节长度，必须与预签名申请值一致",
+          "help": "服务端拒绝未声明 Content-Length 的流式分块上传（返回 HTTP 411），若与预签名大小不符返回 HTTP 400。",
+          "location": "header",
+          "name": "Content-Length",
+          "required": true,
+          "requirement": "required",
+          "schema": "number",
+          "type": "header"
+        },
+        {
+          "desc": "原始文件二进制内容",
+          "help": "作为 HTTP PUT 原始请求体直接发送，服务端按预签名校验后落盘并更新用户配额统计。",
+          "location": "body",
+          "name": "file",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        }
+      ],
+      "path": "/api/xfer/:token",
+      "response": "{\"key\":\"saves/slot1.bin\",\"size_bytes\":4096,\"uploaded_at\":1760947200000}",
+      "response_schema": [
+        {
+          "desc": "对象存储键",
+          "help": "本次成功写入的云端文件逻辑路径，后续列表、下载和删除均以此键标识。",
+          "name": "key",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "文件字节数",
+          "help": "服务端实际接收并入库的文件大小（单位：字节）。",
+          "name": "size_bytes",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "上传完成时间戳（毫秒）",
+          "help": "服务端落盘完成时的 Unix 毫秒时间戳。",
+          "name": "uploaded_at",
+          "required": true,
+          "type": "number"
+        }
+      ]
+    },
+    {
+      "auth": false,
+      "desc": "使用存储签名动作（ACTION_DATA_PRESIGN）签发的临时下载令牌，以附件二进制流形式下载云端托管文件。响应头固定携带 Content-Disposition、X-Content-Type-Options: nosniff 与 Cache-Control: no-store。",
+      "error_guidance": [
+        {
+          "action": "重新调用存储签名动作申请新的下载令牌。",
+          "code": 104,
+          "condition": "下载 token 无效、已过期或数据托管已暂停（HTTP 403）"
+        },
+        {
+          "action": "调用存储列表确认当前云端文件列表，目标文件可能已被删除。",
+          "code": 806,
+          "condition": "预签名指向的云端对象不存在（HTTP 404）"
+        },
+        {
+          "action": "根据响应头 Retry-After 提示的秒数稍后重试下载。",
+          "code": 109,
+          "condition": "当前并发传输已满（HTTP 503）或触发单 IP 限流"
+        }
+      ],
+      "method": "GET",
+      "name": "文件下载",
+      "params": [
+        {
+          "desc": "由存储签名签发的带外下载令牌",
+          "help": "令牌本身即完整下载凭据，仅在有效期内允许读取对应托管对象。",
+          "location": "path",
+          "name": "token",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "path"
+        }
+      ],
+      "path": "/api/xfer/:token",
+      "response": "{\"content_type\":\"application/octet-stream\",\"content_disposition\":\"attachment; filename=\\\"slot1.bin\\\"\",\"cache_control\":\"no-store\"}",
+      "response_schema": [
+        {
+          "desc": "缓存控制策略",
+          "help": "固定为 no-store，避免代理或客户端磁盘缓存用户私有托管文件。",
+          "name": "cache_control",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "附件下载头",
+          "help": "响应头 Content-Disposition 指定按附件下载及安全文件名，配合 nosniff 防止浏览器嗅探执行。",
+          "name": "content_disposition",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "二进制流类型",
+          "help": "HTTP 响应体直接为原始文件字节流，Content-Type 固定为 application/octet-stream。",
+          "name": "content_type",
+          "required": true,
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "auth": false,
+      "desc": "支付渠道（微信支付、支付宝、YunGouOS 等）异步回调通知入口。服务端按路径中的 merchant_config_id 加载对应商户密钥验签并完成订单履约；验签失败或内部异常会按渠道规范返回失败应答以触发渠道重试，绝不吞错。",
+      "error_guidance": [
+        {
+          "action": "核对支付渠道后台配置的回调地址中的 merchant_config_id 是否与收款配置一致。",
+          "code": 103,
+          "condition": "路径中的商户配置不存在（返回 HTTP 404 与纯文本 fail）"
+        },
+        {
+          "action": "核对商户回调验签密钥/平台证书配置，确认未被中间代理篡改原始请求体或签名头。",
+          "code": 106,
+          "condition": "支付渠道回调签名验证未通过（返回渠道拒绝应答）"
+        },
+        {
+          "action": "确认发送方为真实支付渠道回调，单次回调体大小上限为 1MB。",
+          "code": 114,
+          "condition": "回调请求体超过 1MB 上限（HTTP 413）"
+        }
+      ],
+      "method": "POST",
+      "name": "支付回调",
+      "params": [
+        {
+          "desc": "系统内收款商户配置 ID",
+          "help": "用于定位验签所需的渠道类型、商户号与平台公钥/回调密钥，配置在第三方支付平台异步通知 URL 中。",
+          "location": "path",
+          "name": "merchant_config_id",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "path"
+        },
+        {
+          "desc": "支付渠道推送的原始异步通知报文（JSON 或表单，上限 1MB）",
+          "help": "服务端保留原始字节流并连同 HTTP 请求头一并送入对应渠道验签器校验，禁止做二次改写。",
+          "location": "body",
+          "name": "payload",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        }
+      ],
+      "path": "/pay/notify/:merchant_config_id",
+      "response": "{\"wechat_status\":204,\"alipay_body\":\"success\",\"default_body\":\"SUCCESS\"}",
+      "response_schema": [
+        {
+          "desc": "支付宝成功应答正文",
+          "help": "支付宝渠道验签并处理成功时返回 HTTP 200 与纯文本 success，失败返回 fail。",
+          "name": "alipay_body",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "其他渠道成功应答正文",
+          "help": "YunGouOS 等其余渠道处理成功时返回 HTTP 200 与纯文本 SUCCESS，失败返回 FAIL。",
+          "name": "default_body",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "微信支付成功状态码",
+          "help": "微信支付渠道处理成功时返回 HTTP 204 无响应体；失败时返回非 2xx 状态码与 JSON 错误对象。",
+          "name": "wechat_status",
+          "required": true,
+          "type": "number"
+        }
+      ]
+    }
+  ]
+}

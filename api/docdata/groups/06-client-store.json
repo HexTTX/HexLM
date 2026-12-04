@@ -1,0 +1,1096 @@
+{
+  "id": "client-store",
+  "name": "在线商城接口",
+  "scope": "client",
+  "desc": "面向买家的公开在线商城与订单流转接口，覆盖商品价目展示、商城公告、优惠试算、自助下单、订单查询、拉起支付与售后退款申请。",
+  "endpoints": [
+    {
+      "auth": false,
+      "desc": "获取指定专属商城链接的公开视图，包含软件线名称、图标、营业状态、可售商品及活动折扣、已开通支付钱包、是否支持发码邮箱以及是否开启优惠券。",
+      "error_guidance": [
+        {
+          "action": "核对商城专属链接编码，若卖家已重置链接请向卖家索取最新地址。",
+          "code": 103,
+          "condition": "storeId 对应的商城链接不存在（HTTP 404）"
+        },
+        {
+          "action": "按照响应头 Retry-After 提示等待后刷新页面。",
+          "code": 109,
+          "condition": "单 IP 请求商城接口过于频繁（HTTP 429）"
+        }
+      ],
+      "examples": {
+        "failure": "{\"code\":50,\"message\":\"这家店不存在，请向卖家要新的链接\"}",
+        "failure_code": 103,
+        "success": "{\"store_id\":\"stDemoStore00001\",\"line_name\":\"HexLM Demo\",\"line_icon\":\"/icons/demo.png\",\"open\":true,\"items\":[{\"item_type\":\"TIME\",\"item_code\":\"Mont\",\"edition\":\"\",\"edition_name\":\"\",\"amount_minor\":2900,\"features\":[\"cloud_sync\"],\"list_minor\":3900,\"sale_rate_bps\":7436,\"sale_ends_at\":\"2026-12-31T23:59:59Z\"}],\"wallets\":[\"WeChat\",\"Alipay\"],\"email_enabled\":true,\"coupons\":true}"
+      },
+      "method": "GET",
+      "name": "商城详情",
+      "params": [
+        {
+          "desc": "商城专属链接标识（官方商城或游商专属链接 ID）",
+          "help": "访问公开商城页 /store/:storeId 时路径中的商城标识；旧链接若已迁移会自动追踪到当前有效链接。",
+          "location": "path",
+          "name": "storeId",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "path"
+        }
+      ],
+      "path": "/api/store/:storeId",
+      "response": "{\"store_id\":\"stDemoStore00001\",\"line_name\":\"HexLM Demo\",\"line_icon\":\"/icons/demo.png\",\"open\":true,\"items\":[{\"item_type\":\"TIME\",\"item_code\":\"Mont\",\"edition\":\"\",\"edition_name\":\"\",\"amount_minor\":2900,\"features\":[\"cloud_sync\"],\"list_minor\":3900,\"sale_rate_bps\":7436,\"sale_ends_at\":\"2026-12-31T23:59:59Z\"}],\"wallets\":[\"WeChat\",\"Alipay\"],\"email_enabled\":true,\"coupons\":true}",
+      "response_schema": [
+        {
+          "desc": "是否支持优惠券",
+          "help": "为 true 表示该软件线已开启促销且存在生效中的优惠券，前端应展示券码输入框。",
+          "name": "coupons",
+          "required": true,
+          "type": "boolean"
+        },
+        {
+          "desc": "是否开启邮箱发码",
+          "help": "为 true 时下单表单允许买家填写接收卡密的邮箱地址。",
+          "name": "email_enabled",
+          "required": true,
+          "type": "boolean"
+        },
+        {
+          "desc": "可售商品列表",
+          "fields": [
+            {
+              "desc": "当前实付价（分）",
+              "help": "以最小货币单位（分）表示的当前售价；促销生效时为折后价。",
+              "name": "amount_minor",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "版本代号",
+              "help": "多版本软件线中商品所属的版本代号；主线商品为空字符串。",
+              "name": "edition",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "desc": "版本展示名",
+              "help": "版本代号对应的前端展示名称；主线商品为空。",
+              "name": "edition_name",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "desc": "附带功能标识列表",
+              "help": "该时长档位或版本默认包含的功能特性标识数组。",
+              "name": "features",
+              "required": true,
+              "type": "array"
+            },
+            {
+              "desc": "商品编码",
+              "help": "与 item_type 共同唯一标识商品，试算和下单时原样传回。",
+              "name": "item_code",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "商品类别",
+              "help": "区分时长档位（TIME）、功能买断、点券或换机码等商品类型。",
+              "name": "item_type",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "划线原价（分）",
+              "help": "促销活动生效时返回折前标价（单位：分），无活动时省略。",
+              "name": "list_minor",
+              "required": false,
+              "type": "number"
+            },
+            {
+              "desc": "活动截止时间",
+              "help": "限时折扣结束的 RFC3339 时间字符串，无活动时省略。",
+              "name": "sale_ends_at",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "desc": "折扣万分比",
+              "help": "以万分比（bps）表示的折扣比例，例如 8000 表示八折。",
+              "name": "sale_rate_bps",
+              "required": false,
+              "type": "number"
+            }
+          ],
+          "help": "商城暂停营业时返回空数组；正常营业时按类别展示全部在售档位。",
+          "name": "items",
+          "required": true,
+          "type": "array"
+        },
+        {
+          "desc": "软件线图标地址",
+          "help": "商城顶部展示的软件线图标路径或 URL，未配置时为空字符串。",
+          "name": "line_icon",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "软件线名称",
+          "help": "商城页面标题展示的软件线名称。",
+          "name": "line_name",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "是否正在营业",
+          "help": "综合软件线启用状态、商城开关及游商代理开关判断；为 false 时不可下单。",
+          "name": "open",
+          "required": true,
+          "type": "boolean"
+        },
+        {
+          "desc": "当前有效商城 ID",
+          "help": "追踪旧链接重定向后最终落定的商城链接标识。",
+          "name": "store_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "已开通支付钱包列表",
+          "help": "如 WeChat、Alipay；为空数组时表示卖家暂未开通在线收款。",
+          "name": "wallets",
+          "required": true,
+          "type": "array"
+        }
+      ],
+      "workflow": {
+        "next": [
+          {
+            "label": "读取公告与客服入口",
+            "name": "商城公告",
+            "path": "/api/store/:storeId/notice"
+          },
+          {
+            "label": "输入优惠券试算实付金额",
+            "name": "订单试算",
+            "path": "/api/store/:storeId/quote"
+          },
+          {
+            "label": "直接提交商品订单",
+            "name": "创建订单",
+            "path": "/api/store/:storeId/orders"
+          }
+        ]
+      }
+    },
+    {
+      "auth": false,
+      "desc": "读取指定商城当前公开展示的购前公告与客服入口配置。若商城未营业、公告未开启或无有效展示内容，则返回空对象，不会泄露草稿。",
+      "error_guidance": [
+        {
+          "action": "确认 storeId 有效；若商城链接已失效请提示买家向卖家获取新地址。",
+          "code": 103,
+          "condition": "storeId 对应的商城链接不存在（HTTP 404）"
+        }
+      ],
+      "method": "GET",
+      "name": "商城公告",
+      "params": [
+        {
+          "desc": "商城专属链接标识",
+          "help": "与商城详情接口使用的 storeId 一致。",
+          "location": "path",
+          "name": "storeId",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "path"
+        }
+      ],
+      "path": "/api/store/:storeId/notice",
+      "response": "{\"title\":\"购前说明与售后支持\",\"content\":\"<p>支付完成后自动发码，支持 7 天内未激活退款。</p>\",\"contact\":{\"mode\":\"upload\",\"label\":\"联系在线客服\",\"value\":\"/api/store/notice-image/0123456789abcdef0123456789abcdef.png\"}}",
+      "response_schema": [
+        {
+          "desc": "客服入口信息",
+          "fields": [
+            {
+              "desc": "按钮文案",
+              "help": "商城页面展示的客服入口按钮文字，未自定义时默认为联系客服。",
+              "name": "label",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "客服方式",
+              "help": "link 为外链跳转、text 为复制文本、upload 为展示客服二维码图片。",
+              "name": "mode",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "客服目标值",
+              "help": "对应外链 URL、联系文案或 /api/store/notice-image/:name 图片路径。",
+              "name": "value",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "help": "未启用客服入口或未填写内容时省略该字段。",
+          "name": "contact",
+          "required": false,
+          "type": "object"
+        },
+        {
+          "desc": "公告正文 HTML",
+          "help": "已经过服务端安全清洗的公告富文本内容，未填写时省略。",
+          "name": "content",
+          "required": false,
+          "type": "string"
+        },
+        {
+          "desc": "公告标题",
+          "help": "商城顶部公告卡片标题，未填写时省略。",
+          "name": "title",
+          "required": false,
+          "type": "string"
+        }
+      ],
+      "workflow": {
+        "next": [
+          {
+            "label": "当 contact.mode 为 upload 时加载客服图片",
+            "name": "公告图片",
+            "path": "/api/store/notice-image/:name"
+          }
+        ],
+        "previous": [
+          {
+            "label": "先加载商城基础信息",
+            "name": "商城详情",
+            "path": "/api/store/:storeId"
+          }
+        ]
+      }
+    },
+    {
+      "auth": false,
+      "desc": "读取商城公告关联的客服二维码或说明图片（支持 png、jpg、webp）。仅放行已保存公告正在引用的随机图片名，不暴露软件线标识。",
+      "error_guidance": [
+        {
+          "action": "确认图片文件名来自当前商城公告的 contact.value，未被修改或已随公告更新失效。",
+          "code": 103,
+          "condition": "文件名格式不合法或当前没有任何已保存公告引用该图片（HTTP 404）"
+        }
+      ],
+      "method": "GET",
+      "name": "公告图片",
+      "params": [
+        {
+          "desc": "32 位十六进制随机文件名加扩展名（.png / .jpg / .webp）",
+          "help": "直接取自商城公告接口返回的 contact.value 末尾文件名，非法路径或未关联图片一律返回 404。",
+          "location": "path",
+          "name": "name",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "path"
+        }
+      ],
+      "path": "/api/store/notice-image/:name",
+      "response": "{\"content_type\":\"image/png\",\"cache_control\":\"public, max-age=300\"}",
+      "response_schema": [
+        {
+          "desc": "缓存控制头",
+          "help": "固定返回 public, max-age=300 允许浏览器短时缓存客服图片。",
+          "name": "cache_control",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "图片媒体类型",
+          "help": "实际 HTTP 响应体为图片二进制内容，按扩展名返回 image/png、image/jpeg 或 image/webp 并附带 nosniff。",
+          "name": "content_type",
+          "required": true,
+          "type": "string"
+        }
+      ],
+      "workflow": {
+        "previous": [
+          {
+            "label": "从公告接口获取图片地址",
+            "name": "商城公告",
+            "path": "/api/store/:storeId/notice"
+          }
+        ]
+      }
+    },
+    {
+      "auth": false,
+      "desc": "按所选商品与优惠券码实时试算应付金额与优惠额度。本接口为纯只读计算，不创建订单也不会占用或核销优惠券。",
+      "error_guidance": [
+        {
+          "action": "确保已选定商品并传入非空的 item_type 与 item_code。",
+          "code": 101,
+          "condition": "请求体 JSON 格式错误或缺少商品类型/编码（HTTP 400）"
+        },
+        {
+          "action": "提示买家核对券码拼写、适用商品或有效期，或清空券码按原价购买。",
+          "code": 105,
+          "condition": "优惠券不存在、已过期、已领完或不适用于当前商品（HTTP 422）"
+        }
+      ],
+      "examples": {
+        "failure": "{\"code\":42,\"message\":\"这个券码用不了\"}",
+        "failure_code": 105,
+        "request": "{\"item_type\":\"TIME\",\"item_code\":\"Mont\",\"edition\":\"\",\"coupon_code\":\"SAVE10\"}",
+        "success": "{\"list_minor\":2900,\"discount_minor\":500,\"amount_minor\":2400,\"sale_ends_at\":\"2026-12-31T23:59:59Z\"}"
+      },
+      "method": "POST",
+      "name": "订单试算",
+      "params": [
+        {
+          "desc": "商城专属链接标识",
+          "help": "试算所属的商城链接 ID。",
+          "location": "path",
+          "name": "storeId",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "path"
+        },
+        {
+          "desc": "商品类别（如 TIME）",
+          "help": "取自商城详情 items 数组中的 item_type。",
+          "location": "body",
+          "name": "item_type",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "商品编码（如 Mont）",
+          "help": "取自商城详情 items 数组中的 item_code。",
+          "location": "body",
+          "name": "item_code",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "软件版本代号，主线商品留空",
+          "help": "多版本软件线需传对应版本的 edition 标识；主线商品传空字符串或不传。",
+          "location": "body",
+          "name": "edition",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "买家输入的优惠券码（选填）",
+          "help": "传入时校验券码并折算优惠金额；留空则仅按商品当前活动价试算。",
+          "location": "body",
+          "name": "coupon_code",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        }
+      ],
+      "path": "/api/store/:storeId/quote",
+      "response": "{\"list_minor\":2900,\"discount_minor\":500,\"amount_minor\":2400,\"sale_ends_at\":\"2026-12-31T23:59:59Z\"}",
+      "response_schema": [
+        {
+          "desc": "试算实付金额（分）",
+          "help": "扣除限时活动与优惠券后的最终应付金额（单位：分）。",
+          "name": "amount_minor",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "总优惠金额（分）",
+          "help": "本次试算减免的金额（单位：分），无优惠时为 0。",
+          "name": "discount_minor",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "商品标价（分）",
+          "help": "商品折扣前的标准标价（单位：分）。",
+          "name": "list_minor",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "活动截止时间",
+          "help": "命中限时活动时返回活动结束时间，无活动时省略。",
+          "name": "sale_ends_at",
+          "required": false,
+          "type": "string"
+        }
+      ],
+      "workflow": {
+        "next": [
+          {
+            "label": "确认价格后提交订单",
+            "name": "创建订单",
+            "path": "/api/store/:storeId/orders"
+          }
+        ],
+        "previous": [
+          {
+            "label": "选择商品与档位",
+            "name": "商城详情",
+            "path": "/api/store/:storeId"
+          }
+        ]
+      }
+    },
+    {
+      "auth": false,
+      "desc": "在指定商城创建一笔待支付订单。商品价格、活动折扣及游商归属均由服务端计算决定；频繁下单触发防护时会返回人机验证码挑战，需通过 X-Human-Proof 请求头回传答案。响应头强制设置隐私保护（no-store / no-referrer / noindex）。",
+      "error_guidance": [
+        {
+          "action": "检查商品参数与邮箱格式是否合法，然后重新提交。",
+          "code": 101,
+          "condition": "未选择商品、请求体非法或邮箱格式不正确（HTTP 400）"
+        },
+        {
+          "action": "若响应 detail 包含 humanId 与 humanImage，请引导买家输入图形验证码并通过 X-Human-Proof 重试；若为限流则等待 Retry-After 后再试。",
+          "code": 109,
+          "condition": "命中防刷人机验证或单 IP 下单频率超限（HTTP 429）"
+        }
+      ],
+      "examples": {
+        "failure": "{\"code\":66,\"message\":\"请先输入图中的字符\",\"detail\":{\"humanId\":\"hc_01J9\",\"humanImage\":\"iVBORw0KGgo=\"}}",
+        "failure_code": 109,
+        "request": "{\"item_type\":\"TIME\",\"item_code\":\"Mont\",\"edition\":\"\",\"email\":\"buyer@example.com\",\"coupon_code\":\"SAVE10\"}",
+        "success": "{\"purchase_id\":\"puDemoOrder000001\"}"
+      },
+      "method": "POST",
+      "name": "创建订单",
+      "params": [
+        {
+          "desc": "商城专属链接标识",
+          "help": "下单来源的商城链接 ID，同时决定该笔订单是否归属对应游商。",
+          "location": "path",
+          "name": "storeId",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "path"
+        },
+        {
+          "desc": "人机验证凭证，格式为 <humanId>:<answer>",
+          "help": "仅在服务端防刷机制返回人机验证挑战后携带，提交正确字符即可放行本次下单。",
+          "location": "header",
+          "name": "X-Human-Proof",
+          "required": false,
+          "requirement": "conditional",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "商品类别（如 TIME）",
+          "help": "取自商城详情返回的 item_type。",
+          "location": "body",
+          "name": "item_type",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "商品编码（如 Mont）",
+          "help": "取自商城详情返回的 item_code。",
+          "location": "body",
+          "name": "item_code",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "软件版本代号（选填）",
+          "help": "多版本软件线填写对应版本代号，主线商品留空。",
+          "location": "body",
+          "name": "edition",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "接收卡密通知的买家邮箱（选填）",
+          "help": "商城开启发信能力时，支付发卡后服务端会同步将卡密发送到此邮箱。",
+          "location": "body",
+          "name": "email",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "优惠券码（选填）",
+          "help": "下单时由服务端实时校验并锁定优惠额度，若券码无效会拒绝建单。",
+          "location": "body",
+          "name": "coupon_code",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        }
+      ],
+      "path": "/api/store/:storeId/orders",
+      "response": "{\"purchase_id\":\"puDemoOrder000001\"}",
+      "response_schema": [
+        {
+          "desc": "订单访问标识",
+          "help": "作为后续查询订单、发起支付与申请退款的路径参数 purchaseId 使用，请妥善保管该订单地址。",
+          "name": "purchase_id",
+          "required": true,
+          "type": "string"
+        }
+      ],
+      "workflow": {
+        "next": [
+          {
+            "label": "查询订单详情与应付状态",
+            "name": "订单查询",
+            "path": "/api/order/:purchaseId"
+          },
+          {
+            "label": "选择支付钱包拉起收款",
+            "name": "发起支付",
+            "path": "/api/order/:purchaseId/pay"
+          }
+        ],
+        "previous": [
+          {
+            "label": "浏览商城商品",
+            "name": "商城详情",
+            "path": "/api/store/:storeId"
+          },
+          {
+            "label": "先试算券后金额",
+            "name": "订单试算",
+            "path": "/api/store/:storeId/quote"
+          }
+        ]
+      }
+    },
+    {
+      "auth": false,
+      "desc": "按订单私有访问 ID 查询订单状态、实付金额、可选支付方式、已生成支付入口、自动发出的卡密以及退款申请进度。支付完成后轮询此接口即可拿到可用卡密。",
+      "error_guidance": [
+        {
+          "action": "核对订单链接中的 purchaseId 是否完整；连续查询不存在的订单会触发人机验证或限流。",
+          "code": 103,
+          "condition": "purchaseId 对应的订单不存在（HTTP 404）"
+        },
+        {
+          "action": "按返回的人机挑战填写 X-Human-Proof 后重试，或等待限流窗口解除。",
+          "code": 109,
+          "condition": "查单失败次数过多触发防护挑战或限流（HTTP 429）"
+        }
+      ],
+      "examples": {
+        "failure": "{\"code\":50,\"message\":\"订单不存在，请检查链接\"}",
+        "failure_code": 103,
+        "success": "{\"line_name\":\"HexLM Demo\",\"line_icon\":\"/icons/demo.png\",\"item_type\":\"TIME\",\"item_code\":\"Mont\",\"edition_name\":\"\",\"amount_minor\":2400,\"discount_minor\":500,\"display_code\":\"ORD-20261020-001\",\"purchased_at\":\"2026-10-20T10:00:00Z\",\"status\":\"issued\",\"pay_deadline\":\"2026-10-20T10:30:00Z\",\"wallets\":[\"WeChat\",\"Alipay\"],\"pay\":{\"wallet\":\"WeChat\",\"kind\":\"qr\",\"content\":\"weixin://wxpay/bizpayurl?pr=demo\",\"expires_at\":\"2026-10-20T10:15:00Z\"},\"pay_lapsed\":false,\"stuck\":false,\"cards\":[{\"state\":\"unused\",\"code\":\"HLM-XXXX-YYYY-ZZZZ\",\"expires_at\":\"2027-10-20T10:00:00Z\"}],\"store_id\":\"stDemoStore00001\",\"refund\":{\"status\":\"\",\"reason\":\"\",\"verdict\":\"\",\"can_ask\":true,\"window_hours\":168}}"
+      },
+      "method": "GET",
+      "name": "订单查询",
+      "params": [
+        {
+          "desc": "建单返回的订单访问 ID",
+          "help": "该 ID 即买家查看订单与提取卡密的私密凭证。",
+          "location": "path",
+          "name": "purchaseId",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "path"
+        },
+        {
+          "desc": "人机验证凭证，格式为 <humanId>:<answer>",
+          "help": "当该来源查单触发人机防护时携带，校验通过后返回订单详情。",
+          "location": "header",
+          "name": "X-Human-Proof",
+          "required": false,
+          "requirement": "conditional",
+          "schema": "string",
+          "type": "header"
+        }
+      ],
+      "path": "/api/order/:purchaseId",
+      "response": "{\"line_name\":\"HexLM Demo\",\"line_icon\":\"/icons/demo.png\",\"item_type\":\"TIME\",\"item_code\":\"Mont\",\"edition_name\":\"\",\"amount_minor\":2400,\"discount_minor\":500,\"display_code\":\"ORD-20261020-001\",\"purchased_at\":\"2026-10-20T10:00:00Z\",\"status\":\"issued\",\"pay_deadline\":\"2026-10-20T10:30:00Z\",\"wallets\":[\"WeChat\",\"Alipay\"],\"pay\":{\"wallet\":\"WeChat\",\"kind\":\"qr\",\"content\":\"weixin://wxpay/bizpayurl?pr=demo\",\"expires_at\":\"2026-10-20T10:15:00Z\"},\"pay_lapsed\":false,\"stuck\":false,\"cards\":[{\"state\":\"unused\",\"code\":\"HLM-XXXX-YYYY-ZZZZ\",\"expires_at\":\"2027-10-20T10:00:00Z\"}],\"store_id\":\"stDemoStore00001\",\"refund\":{\"status\":\"\",\"reason\":\"\",\"verdict\":\"\",\"can_ask\":true,\"window_hours\":168}}",
+      "response_schema": [
+        {
+          "desc": "订单实付金额（分）",
+          "help": "订单最终应付或已付金额（单位：分）。",
+          "name": "amount_minor",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "已发放卡密列表",
+          "fields": [
+            {
+              "desc": "卡密激活码",
+              "help": "仅在卡密仍可兑换时返回明文卡密，用于客户端激活。",
+              "name": "code",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "desc": "卡密有效期",
+              "help": "该卡密可兑换的截止时间。",
+              "name": "expires_at",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "卡密状态",
+              "help": "指示卡密当前是未使用、已使用或已失效。",
+              "name": "state",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "help": "仅订单已发卡时返回，未支付或卡单状态下省略。",
+          "name": "cards",
+          "required": false,
+          "type": "array"
+        },
+        {
+          "desc": "优惠减免金额（分）",
+          "help": "优惠券或限时活动减免金额（单位：分），无优惠时省略。",
+          "name": "discount_minor",
+          "required": false,
+          "type": "number"
+        },
+        {
+          "desc": "订单展示单号",
+          "help": "用于买家与卖家核对账单的可读订单号。",
+          "name": "display_code",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "版本展示名",
+          "help": "所购多版本软件线的版本名称，主线订单省略。",
+          "name": "edition_name",
+          "required": false,
+          "type": "string"
+        },
+        {
+          "desc": "商品编码",
+          "help": "本单购买的商品档位编码。",
+          "name": "item_code",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "商品类别",
+          "help": "本单购买的商品类型。",
+          "name": "item_type",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "软件线图标地址",
+          "help": "订单页顶部展示的软件线图标。",
+          "name": "line_icon",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "软件线名称",
+          "help": "订单所属软件线名称。",
+          "name": "line_name",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "当前支付入口",
+          "fields": [
+            {
+              "desc": "支付内容",
+              "help": "kind 为 qr 时为二维码内容字符串，kind 为 url 时为跳转支付页链接。",
+              "name": "content",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "支付入口过期时间",
+              "help": "当前二维码或拉起链接失效的 RFC3339 时间。",
+              "name": "expires_at",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "入口类型",
+              "help": "qr 表示扫码支付，url 表示手机端跳转支付页。",
+              "name": "kind",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "所选支付钱包",
+              "help": "本次拉起支付所使用的钱包（WeChat 或 Alipay）。",
+              "name": "wallet",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "help": "待支付且已发起收款时返回，便于刷新页面后继续支付。",
+          "name": "pay",
+          "required": false,
+          "type": "object"
+        },
+        {
+          "desc": "支付截止时间",
+          "help": "待支付订单超时关闭的时间点。",
+          "name": "pay_deadline",
+          "required": false,
+          "type": "string"
+        },
+        {
+          "desc": "渠道拉单是否失效",
+          "help": "为 true 表示曾选定钱包但渠道订单已过期未回传，需引导买家重新下单。",
+          "name": "pay_lapsed",
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "desc": "下单时间",
+          "help": "订单创建的 RFC3339 时间字符串。",
+          "name": "purchased_at",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "退款状态视图",
+          "fields": [
+            {
+              "desc": "当前是否允许申请退款",
+              "help": "为 true 时订单页展示申请退款入口。",
+              "name": "can_ask",
+              "required": true,
+              "type": "boolean"
+            },
+            {
+              "desc": "最近一次退款理由",
+              "help": "买家提交的退款原因说明，尚未申请时为空。",
+              "name": "reason",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "desc": "最近一次退款状态",
+              "help": "记录退款申请当前处于待审核、已通过或已驳回等状态。",
+              "name": "status",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "desc": "卖家处理结论",
+              "help": "卖家审批退款时填写的说明文案。",
+              "name": "verdict",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "desc": "退款申请时限（小时）",
+              "help": "软件线配置的发卡后允许自助申请退款的小时数。",
+              "name": "window_hours",
+              "required": true,
+              "type": "number"
+            }
+          ],
+          "help": "发卡完成后返回退款资格与最新申请进度。",
+          "name": "refund",
+          "required": false,
+          "type": "object"
+        },
+        {
+          "desc": "订单状态",
+          "help": "反映订单生命周期（如待支付、已发卡、已关闭、已退款等）。",
+          "name": "status",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "关联商城 ID",
+          "help": "用于订单页提供返回商城链接；商城关闭时省略。",
+          "name": "store_id",
+          "required": false,
+          "type": "string"
+        },
+        {
+          "desc": "是否卡单待人工处理",
+          "help": "为 true 表示款项已到账但自动发卡多次重试仍失败，需由卖家在异常工单中人工处理。",
+          "name": "stuck",
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "desc": "可选支付钱包列表",
+          "help": "待支付阶段仍可发起收款的钱包列表。",
+          "name": "wallets",
+          "required": false,
+          "type": "array"
+        }
+      ],
+      "workflow": {
+        "next": [
+          {
+            "label": "订单待支付时拉起渠道付款",
+            "name": "发起支付",
+            "path": "/api/order/:purchaseId/pay"
+          },
+          {
+            "label": "发卡后在时限内申请退款",
+            "name": "申请退款",
+            "path": "/api/order/:purchaseId/refund"
+          }
+        ],
+        "previous": [
+          {
+            "label": "先创建商城订单",
+            "name": "创建订单",
+            "path": "/api/store/:storeId/orders"
+          }
+        ]
+      }
+    },
+    {
+      "auth": false,
+      "desc": "为待支付订单选定支付钱包（WeChat / Alipay）与付款方式（scan 扫码 / mobile 手机页），向对应收款渠道创建预支付单并返回二维码内容或跳转链接。",
+      "error_guidance": [
+        {
+          "action": "传入合法的 wallet（WeChat 或 Alipay）与 mode（scan 或 mobile）。",
+          "code": 101,
+          "condition": "请求体格式错误或支付方式参数不合法（HTTP 400）"
+        },
+        {
+          "action": "刷新订单详情确认订单未过期或未已选其他渠道；若该钱包暂不可用请提示更换钱包。",
+          "code": 704,
+          "condition": "订单状态不允许支付、已在付款中或所选支付渠道暂不可用（HTTP 422）"
+        },
+        {
+          "action": "按返回的人机挑战填写 X-Human-Proof 或等待 Retry-After 后重试。",
+          "code": 109,
+          "condition": "单 IP 拉起支付频率超过限流阈值（HTTP 429）"
+        }
+      ],
+      "examples": {
+        "failure": "{\"code\":41,\"message\":\"这种付款方式暂时用不了，换一种再试\"}",
+        "failure_code": 704,
+        "request": "{\"wallet\":\"WeChat\",\"mode\":\"scan\"}",
+        "success": "{\"wallet\":\"WeChat\",\"kind\":\"qr\",\"content\":\"weixin://wxpay/bizpayurl?pr=demo\",\"expires_at\":\"2026-10-20T10:15:00Z\"}"
+      },
+      "method": "POST",
+      "name": "发起支付",
+      "params": [
+        {
+          "desc": "建单返回的订单访问 ID",
+          "help": "待拉起收款的订单 purchaseId。",
+          "location": "path",
+          "name": "purchaseId",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "path"
+        },
+        {
+          "desc": "人机验证凭证，格式为 <humanId>:<answer>",
+          "help": "触发防刷挑战时按要求随请求携带。",
+          "location": "header",
+          "name": "X-Human-Proof",
+          "required": false,
+          "requirement": "conditional",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "constraint": {
+            "enum": [
+              "WeChat",
+              "Alipay"
+            ]
+          },
+          "desc": "买家选择的支付钱包",
+          "help": "必须为订单可选钱包列表中包含的项（WeChat 或 Alipay）。",
+          "location": "body",
+          "name": "wallet",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "constraint": {
+            "enum": [
+              "scan",
+              "mobile"
+            ]
+          },
+          "desc": "付款交互模式：scan（桌面扫码）或 mobile（手机端跳转）",
+          "help": "scan 通常返回二维码载荷（kind=qr），mobile 返回唤起手机支付的页面 URL（kind=url）。",
+          "location": "body",
+          "name": "mode",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        }
+      ],
+      "path": "/api/order/:purchaseId/pay",
+      "response": "{\"wallet\":\"WeChat\",\"kind\":\"qr\",\"content\":\"weixin://wxpay/bizpayurl?pr=demo\",\"expires_at\":\"2026-10-20T10:15:00Z\"}",
+      "response_schema": [
+        {
+          "desc": "支付入口内容",
+          "help": "kind 为 qr 时由前端生成二维码供扫码；kind 为 url 时引导浏览器跳转至支付页。",
+          "name": "content",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "入口失效时间",
+          "help": "本次拉起的支付凭据过期时间（RFC3339）。",
+          "name": "expires_at",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "入口类型",
+          "help": "固定取值为 qr 或 url，决定前端渲染二维码还是打开链接。",
+          "name": "kind",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "生效支付钱包",
+          "help": "与请求对应的实际收款钱包名称。",
+          "name": "wallet",
+          "required": true,
+          "type": "string"
+        }
+      ],
+      "workflow": {
+        "next": [
+          {
+            "label": "轮询订单状态直至发卡完成",
+            "name": "订单查询",
+            "path": "/api/order/:purchaseId"
+          }
+        ],
+        "previous": [
+          {
+            "label": "获取待支付订单 ID",
+            "name": "创建订单",
+            "path": "/api/store/:storeId/orders"
+          }
+        ]
+      }
+    },
+    {
+      "auth": false,
+      "desc": "买家在订单页提交售后退款申请。本接口仅登记退款申请单供卖家后台审核决定，不会当场自动退款；受软件线退款开关、申请时限、进行中申请与最多驳回次数约束。",
+      "error_guidance": [
+        {
+          "action": "引导买家填写非空且不超过 200 字的退款理由后重新提交。",
+          "code": 101,
+          "condition": "退款理由为空或超过 200 字上限（HTTP 400）"
+        },
+        {
+          "action": "按服务端返回的明确原因提示买家（如未开放退款、已超时限、已有待审申请或驳回达三次），必要时联系卖家。",
+          "code": 705,
+          "condition": "当前订单不满足自助退款条件（HTTP 422）"
+        }
+      ],
+      "examples": {
+        "failure": "{\"code\":40,\"message\":\"已经过了退款申请的时限，请联系卖家\"}",
+        "failure_code": 705,
+        "request": "{\"reason\":\"买错了档位，尚未激活卡密，申请退款\"}",
+        "success": "{\"display_code\":\"ORD-20261020-001\",\"status\":\"pending\"}"
+      },
+      "method": "POST",
+      "name": "申请退款",
+      "params": [
+        {
+          "desc": "订单访问 ID",
+          "help": "需要申请售后的已支付发卡订单 purchaseId。",
+          "location": "path",
+          "name": "purchaseId",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "path"
+        },
+        {
+          "desc": "人机验证凭证，格式为 <humanId>:<answer>",
+          "help": "若当前来源触发订单查询防刷挑战则需携带。",
+          "location": "header",
+          "name": "X-Human-Proof",
+          "required": false,
+          "requirement": "conditional",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "constraint": {
+            "maximum": 200,
+            "minimum": 1
+          },
+          "desc": "买家填写的退款理由（1～200 字）",
+          "help": "提交后将在管理后台的退款审核列表中展示给卖家。",
+          "location": "body",
+          "name": "reason",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        }
+      ],
+      "path": "/api/order/:purchaseId/refund",
+      "response": "{\"display_code\":\"ORD-20261020-001\",\"status\":\"pending\"}",
+      "response_schema": [
+        {
+          "desc": "订单展示单号",
+          "help": "本次退款申请关联的可读订单编号。",
+          "name": "display_code",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "退款申请状态",
+          "help": "提交成功后的申请状态（通常为 pending 等待卖家处理）。",
+          "name": "status",
+          "required": true,
+          "type": "string"
+        }
+      ],
+      "workflow": {
+        "next": [
+          {
+            "label": "回到订单查询查看退款审核进度",
+            "name": "订单查询",
+            "path": "/api/order/:purchaseId"
+          }
+        ],
+        "previous": [
+          {
+            "label": "确认订单 refund.can_ask 为 true",
+            "name": "订单查询",
+            "path": "/api/order/:purchaseId"
+          }
+        ]
+      }
+    }
+  ]
+}

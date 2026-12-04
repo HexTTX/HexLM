@@ -1,0 +1,768 @@
+{
+  "id": "client-account",
+  "name": "账号权益接口",
+  "scope": "client",
+  "desc": "已登录会话内的授权充值、积分扣费、密码安全、冻结控制、第三方账号绑定、好友邀请与风控申诉动作。均通过 POST /term 加密日常帧（DailyPlain）传输。",
+  "endpoints": [
+    {
+      "auth": true,
+      "desc": "在当前登录身份下兑换一张卡密（时长卡、点券卡、功能卡或版本卡）并立即返回更新后的权限快照。底层为 POST /term 日常动作 ACTION_REDEEM，对应 SDK 方法 Redeem / redeem，需携带 op_id 保证网络重试幂等。",
+      "error_guidance": [
+        {
+          "action": "提示用户核对卡密字符，或确认该卡密未被使用、未过期且属于当前软件线。",
+          "code": 504,
+          "condition": "卡密不存在、已使用、已作废或不适配当前身份（协议状态 42 STATUS_REDEEM_INVALID）"
+        },
+        {
+          "action": "为每次新的兑换生成全新 op_id，仅在同一次网络超时重试时复用同一个 op_id。",
+          "code": 105,
+          "condition": "同一 op_id 提交了不同的卡密内容（协议状态 46 STATUS_OP_ID_CONFLICT）"
+        }
+      ],
+      "examples": {
+        "failure": "{\"status\":42,\"code\":\"refused\",\"category\":\"biz_logic\"}",
+        "failure_code": 504,
+        "request": "{\"card_code\":\"HLM-XXXX-YYYY-ZZZZ\",\"op_id\":\"op_redeem_01\"}",
+        "success": "{\"rights_snapshot\":{\"active_tier\":\"TIME_TIER_YEAR\",\"expires_at\":1792483200000,\"coin_balance\":500,\"level\":3,\"time_valid\":true}}"
+      },
+      "method": "POST",
+      "name": "卡密兑换",
+      "params": [
+        {
+          "constraint": {
+            "sensitive": true
+          },
+          "desc": "待兑换的卡密激活码",
+          "help": "支持充值时长、积分、功能模块或版本升级卡，兑换成功后立即生效并刷新权限快照。",
+          "location": "body",
+          "name": "card_code",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "客户端幂等键（最长 64 字符，留空由 SDK 自动生成）",
+          "help": "相同 op_id 重试相同卡密会直接重放首次结果，避免网络抖动造成重复报错。",
+          "location": "body",
+          "name": "op_id",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        }
+      ],
+      "path": "/term#redeem",
+      "response": "{\"rights_snapshot\":{\"active_tier\":\"TIME_TIER_YEAR\",\"expires_at\":1792483200000,\"coin_balance\":500,\"level\":3,\"time_valid\":true}}",
+      "response_schema": [
+        {
+          "desc": "兑换后的权限快照",
+          "fields": [
+            {
+              "desc": "当前时长档位",
+              "help": "兑换卡密后生效的最高时长档位。",
+              "name": "active_tier",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "desc": "积分余额",
+              "help": "兑换后的最新可用积分/点券余额。",
+              "name": "coin_balance",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "授权到期时间戳（毫秒）",
+              "help": "叠加延长后的新到期时间（Unix 毫秒）。",
+              "name": "expires_at",
+              "required": false,
+              "type": "number"
+            },
+            {
+              "desc": "用户等级",
+              "help": "兑换后重新计算的用户等级。",
+              "name": "level",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "时长授权是否有效",
+              "help": "为 true 表示当前时长授权生效中。",
+              "name": "time_valid",
+              "required": false,
+              "type": "boolean"
+            }
+          ],
+          "help": "服务端返回的最新权益快照，SDK 会同步更新本地缓存。",
+          "name": "rights_snapshot",
+          "required": true,
+          "type": "object"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "扣减当前用户的积分/点券余额并返回扣费后剩余余额。底层为 POST /term 日常动作 ACTION_COIN_SPEND，对应 SDK 方法 SpendCoins / coin_spend，强依赖 op_id 防止弱网重试导致重复扣费。",
+      "error_guidance": [
+        {
+          "action": "提示用户余额不足，引导通过应用内购或卡密兑换补充点券。",
+          "code": 800,
+          "condition": "用户当前点券余额小于请求扣减额（协议状态 43 STATUS_COIN_NOT_ENOUGH）"
+        },
+        {
+          "action": "确保扣减数额 amount 为大于 0 的正整数。",
+          "code": 101,
+          "condition": "扣减金额小于等于 0 或非法（协议状态 45 STATUS_AMOUNT_INVALID）"
+        }
+      ],
+      "examples": {
+        "failure": "{\"status\":43,\"code\":\"refused\",\"category\":\"biz_logic\"}",
+        "failure_code": 800,
+        "request": "{\"amount\":10,\"op_id\":\"op_spend_01\"}",
+        "success": "{\"coin_spend\":{\"coin_balance\":490}}"
+      },
+      "method": "POST",
+      "name": "积分消费",
+      "params": [
+        {
+          "constraint": {
+            "minimum": 1
+          },
+          "desc": "要扣减的积分/点券数量（必须为正整数）",
+          "help": "扣费成功后服务端返回最新余额并同步刷新权限快照中的 coin_balance。",
+          "location": "body",
+          "name": "amount",
+          "required": true,
+          "requirement": "required",
+          "schema": "number",
+          "type": "number"
+        },
+        {
+          "desc": "客户端幂等键（建议业务侧按单次消费持久化传入）",
+          "help": "跨重启重试同一次扣费时复用同一 op_id 可确保最多扣费一次。",
+          "location": "body",
+          "name": "op_id",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        }
+      ],
+      "path": "/term#coin_spend",
+      "response": "{\"coin_spend\":{\"coin_balance\":490}}",
+      "response_schema": [
+        {
+          "desc": "扣费结果对象",
+          "fields": [
+            {
+              "desc": "扣费后剩余积分",
+              "help": "本次消费完成后的实时可用积分/点券余额。",
+              "name": "coin_balance",
+              "required": true,
+              "type": "number"
+            }
+          ],
+          "help": "DailyResult.coin_spend 返回的扣费后余额信息。",
+          "name": "coin_spend",
+          "required": true,
+          "type": "object"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "修改账号密码身份的登录密码（验证旧密码并设置新密码）。底层为 POST /term 日常动作 ACTION_CHANGE_PASS，对应 SDK 方法 ChangePassword / change_pass。旧密码校验复用登录退避闸门以防会话内暴力猜解。",
+      "error_guidance": [
+        {
+          "action": "提示用户核对当前旧密码，连续输错会触发账号退避限流。",
+          "code": 202,
+          "condition": "原密码不匹配（协议状态 33 STATUS_AUTH_FAILED）"
+        },
+        {
+          "action": "引导用户按密码策略重新设置更安全的新密码。",
+          "code": 101,
+          "condition": "新密码不满足长度或复杂度规则（协议状态 47 STATUS_PASSWORD_REJECTED）"
+        }
+      ],
+      "examples": {
+        "failure": "{\"status\":33,\"code\":\"refused\",\"category\":\"auth_session\"}",
+        "failure_code": 202,
+        "request": "{\"old_pass\":\"OldPass#2025\",\"new_pass\":\"NewPass#2026\",\"op_id\":\"op_pwd_01\"}",
+        "success": "{\"changed\":true}"
+      },
+      "method": "POST",
+      "name": "修改密码",
+      "params": [
+        {
+          "constraint": {
+            "sensitive": true
+          },
+          "desc": "当前正在使用的旧密码",
+          "help": "服务端经密码限流池校验无误后才允许更新。",
+          "location": "body",
+          "name": "old_pass",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "constraint": {
+            "sensitive": true
+          },
+          "desc": "要设置的新密码",
+          "help": "需满足平台账号密码安全规则。",
+          "location": "body",
+          "name": "new_pass",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "客户端幂等键（选填）",
+          "help": "留空时由 SDK 自动生成。",
+          "location": "body",
+          "name": "op_id",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        }
+      ],
+      "path": "/term#change_pass",
+      "response": "{\"changed\":true}",
+      "response_schema": [
+        {
+          "desc": "是否修改成功",
+          "help": "帧内状态码为 0 即表示新密码已生效。",
+          "name": "changed",
+          "required": true,
+          "type": "boolean"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "提前结束当前账号正在生效的冻结状态，并将未使用的冻结时长从顺延到期时间中扣回。底层为 POST /term 日常动作 ACTION_UNFREEZE，对应 SDK 方法 Unfreeze / unfreeze。",
+      "error_guidance": [
+        {
+          "action": "若当前未处于冻结状态，接口仍会安全返回 unused_ms=0，无需报错。",
+          "code": 207,
+          "condition": "当前会话已失效（协议状态 22 / 29）"
+        }
+      ],
+      "examples": {
+        "failure": "{\"status\":22,\"code\":\"refused\",\"category\":\"auth_session\"}",
+        "failure_code": 207,
+        "request": "{\"op_id\":\"op_unfreeze_01\"}",
+        "success": "{\"unfreeze\":{\"unused_ms\":172800000}}"
+      },
+      "method": "POST",
+      "name": "提前解冻",
+      "params": [
+        {
+          "desc": "客户端幂等键（选填）",
+          "help": "目标身份取自当前会话，无需传用户 ID。",
+          "location": "body",
+          "name": "op_id",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        }
+      ],
+      "path": "/term#unfreeze",
+      "response": "{\"unfreeze\":{\"unused_ms\":172800000}}",
+      "response_schema": [
+        {
+          "desc": "解冻结果对象",
+          "fields": [
+            {
+              "desc": "未使用的冻结时长（毫秒）",
+              "help": "从顺延到期时间中扣回的剩余冻结毫秒数；未处于冻结状态时为 0。",
+              "name": "unused_ms",
+              "required": true,
+              "type": "number"
+            }
+          ],
+          "help": "DailyResult.unfreeze 返回的解冻明细，同时刷新权限快照中的 freeze_until 与 time_valid。",
+          "name": "unfreeze",
+          "required": true,
+          "type": "object"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "开启或关闭当前用户对营销类云推送消息的退订开关。底层为 POST /term 日常动作 ACTION_PROMO_OPT_OUT，对应 SDK 方法 SetPromoOptOut / promo_opt_out。注意：强制通知（mandatory）不受此开关影响。",
+      "error_guidance": [
+        {
+          "action": "确认会话在线后重试保存开关。",
+          "code": 207,
+          "condition": "会话已失效（协议状态 22 / 29）"
+        }
+      ],
+      "examples": {
+        "failure": "{\"status\":22,\"code\":\"refused\",\"category\":\"auth_session\"}",
+        "failure_code": 207,
+        "request": "{\"opt_out\":true,\"op_id\":\"op_promo_01\"}",
+        "success": "{\"promo_opt_out\":{\"promo_opt_out\":true}}"
+      },
+      "method": "POST",
+      "name": "营销开关",
+      "params": [
+        {
+          "desc": "是否拒收营销消息（true 为关闭营销推送，false 为恢复接收）",
+          "help": "设置后立即在服务端生效，群发营销消息时会自动跳过已退订用户。",
+          "location": "body",
+          "name": "opt_out",
+          "required": true,
+          "requirement": "required",
+          "schema": "boolean",
+          "type": "boolean"
+        },
+        {
+          "desc": "客户端幂等键（选填）",
+          "help": "留空时由 SDK 自动生成。",
+          "location": "body",
+          "name": "op_id",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        }
+      ],
+      "path": "/term#promo_opt_out",
+      "response": "{\"promo_opt_out\":{\"promo_opt_out\":true}}",
+      "response_schema": [
+        {
+          "desc": "营销开关结果对象",
+          "fields": [
+            {
+              "desc": "当前生效的拒收状态",
+              "help": "服务端保存后的最新营销退订开关值。",
+              "name": "promo_opt_out",
+              "required": true,
+              "type": "boolean"
+            }
+          ],
+          "help": "DailyResult.promo_opt_out 返回值。",
+          "name": "promo_opt_out",
+          "required": true,
+          "type": "object"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "为当前已登录身份绑定一个新的第三方登录账号（如微信、QQ、抖音）。底层为 POST /term 日常动作 ACTION_OAUTH_BIND，对应 SDK 方法 BindOAuth / bind_oauth，与三方登录一样采用票据+浏览器回调轮询流程。",
+      "error_guidance": [
+        {
+          "action": "该第三方账号已绑定到其他用户，请提醒用户换一个未绑定的第三方账号或先解绑原账号。",
+          "code": 105,
+          "condition": "第三方身份已被其他用户占用（协议状态 40 STATUS_SUBJECT_TAKEN）"
+        },
+        {
+          "action": "绑定票据仅在当前会话有效，超时后请重新发起绑定流程。",
+          "code": 205,
+          "condition": "绑定票据过期（协议状态 28 STATUS_AUTH_EXPIRED）"
+        }
+      ],
+      "examples": {
+        "failure": "{\"status\":40,\"code\":\"refused\",\"category\":\"biz_logic\"}",
+        "failure_code": 105,
+        "request": "{\"provider_id\":\"wechat\",\"op_id\":\"op_bind_01\"}",
+        "success": "{\"oauth_bind\":{\"already_bound\":false}}"
+      },
+      "method": "POST",
+      "name": "三方绑定",
+      "params": [
+        {
+          "desc": "要绑定的第三方平台标识（wechat / qq / douyin）",
+          "help": "若当前身份已绑定过该平台会直接返回 already_bound=true，换绑需先解绑。",
+          "location": "body",
+          "name": "provider_id",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "轮询授权票据（由 SDK 自动维护）",
+          "help": "首次发起留空，服务端下发票据后由 SDK 在轮询请求中自动带上。",
+          "location": "body",
+          "name": "auth_ticket",
+          "required": false,
+          "requirement": "conditional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "客户端幂等键（选填）",
+          "help": "整个绑定轮询周期内由 SDK 保持一致。",
+          "location": "body",
+          "name": "op_id",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        }
+      ],
+      "path": "/term#oauth_bind",
+      "response": "{\"oauth_bind\":{\"already_bound\":false}}",
+      "response_schema": [
+        {
+          "desc": "绑定结果对象",
+          "fields": [
+            {
+              "desc": "此前是否已绑定该平台",
+              "help": "为 true 表示该平台原先就已绑定，本次未重复授权也未做变更。",
+              "name": "already_bound",
+              "required": true,
+              "type": "boolean"
+            }
+          ],
+          "help": "DailyResult.oauth_bind 返回值。",
+          "name": "oauth_bind",
+          "required": true,
+          "type": "object"
+        }
+      ],
+      "workflow": {
+        "next": [
+          {
+            "label": "查询当前全部第三方绑定",
+            "name": "绑定列表",
+            "path": "/term#oauth_list"
+          }
+        ]
+      }
+    },
+    {
+      "auth": true,
+      "desc": "解绑当前身份已关联的某个第三方登录方式。底层为 POST /term 日常动作 ACTION_OAUTH_UNBIND，对应 SDK 方法 UnbindOAuth / oauth_unbind。为防止账号失去唯一登录方式，当存在原生密码或卡密时需通过 native_proof 核验。",
+      "error_guidance": [
+        {
+          "action": "无法解绑最后一个可用登录凭据，请先绑定其他方式或保留当前三方登录。",
+          "code": 105,
+          "condition": "该三方凭据是当前身份唯一登录手段（协议状态 41 STATUS_LAST_KEY_LOCKED）"
+        },
+        {
+          "action": "核对传入的账号密码或单码卡号是否正确。",
+          "code": 201,
+          "condition": "原生凭据 native_proof 校验失败（协议状态 33 STATUS_AUTH_FAILED）"
+        }
+      ],
+      "examples": {
+        "failure": "{\"status\":41,\"code\":\"refused\",\"category\":\"biz_logic\"}",
+        "failure_code": 105,
+        "request": "{\"provider_id\":\"wechat\",\"native_proof\":\"StrongPass#2026\",\"op_id\":\"op_unbind_01\"}",
+        "success": "{\"unbound\":true}"
+      },
+      "method": "POST",
+      "name": "三方解绑",
+      "params": [
+        {
+          "desc": "要解绑的第三方平台标识",
+          "help": "需为绑定列表中存在的 provider_id。",
+          "location": "body",
+          "name": "provider_id",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "constraint": {
+            "sensitive": true
+          },
+          "desc": "原生登录凭据（账号密码或单码卡号，纯三方身份留空）",
+          "help": "用于证明解绑后仍可通过原生方式登录，服务端会经密码闸门校验。",
+          "location": "body",
+          "name": "native_proof",
+          "required": false,
+          "requirement": "conditional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "客户端幂等键（选填）",
+          "help": "留空时由 SDK 自动生成。",
+          "location": "body",
+          "name": "op_id",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        }
+      ],
+      "path": "/term#oauth_unbind",
+      "response": "{\"unbound\":true}",
+      "response_schema": [
+        {
+          "desc": "是否解绑成功",
+          "help": "协议状态返回 0 即表示已解除关联。",
+          "name": "unbound",
+          "required": true,
+          "type": "boolean"
+        }
+      ],
+      "workflow": {
+        "previous": [
+          {
+            "label": "先查看当前已绑定的第三方平台",
+            "name": "绑定列表",
+            "path": "/term#oauth_list"
+          }
+        ]
+      }
+    },
+    {
+      "auth": true,
+      "desc": "查询当前身份已绑定的所有第三方登录平台及绑定时间。底层为 POST /term 日常动作 ACTION_OAUTH_LIST，对应 SDK 方法 OAuthBindings / oauth_list，只读无需 op_id。",
+      "error_guidance": [
+        {
+          "action": "确认当前会话在线后重试读取。",
+          "code": 207,
+          "condition": "会话已失效（协议状态 22 / 29）"
+        }
+      ],
+      "examples": {
+        "failure": "{\"status\":22,\"code\":\"refused\",\"category\":\"auth_session\"}",
+        "failure_code": 207,
+        "request": "{}",
+        "success": "{\"oauth_list\":{\"bindings\":[{\"provider_id\":\"wechat\",\"bound_at\":1760947200000}]}}"
+      },
+      "method": "POST",
+      "name": "绑定列表",
+      "params": [],
+      "path": "/term#oauth_list",
+      "response": "{\"oauth_list\":{\"bindings\":[{\"provider_id\":\"wechat\",\"bound_at\":1760947200000}]}}",
+      "response_schema": [
+        {
+          "desc": "绑定列表容器",
+          "fields": [
+            {
+              "desc": "已绑定平台明细",
+              "fields": [
+                {
+                  "desc": "绑定时间戳（毫秒）",
+                  "help": "该第三方登录方式完成绑定的 Unix 毫秒时间。",
+                  "name": "bound_at",
+                  "required": true,
+                  "type": "number"
+                },
+                {
+                  "desc": "第三方平台标识",
+                  "help": "平台代号（如 wechat、qq、douyin），不包含第三方平台敏感 OpenID。",
+                  "name": "provider_id",
+                  "required": true,
+                  "type": "string"
+                }
+              ],
+              "help": "按平台展示顺序返回当前身份的全部第三方绑定记录。",
+              "name": "bindings",
+              "required": true,
+              "type": "array"
+            }
+          ],
+          "help": "DailyResult.oauth_list 返回值。",
+          "name": "oauth_list",
+          "required": true,
+          "type": "object"
+        }
+      ],
+      "workflow": {
+        "next": [
+          {
+            "label": "新增绑定其他第三方平台",
+            "name": "三方绑定",
+            "path": "/term#oauth_bind"
+          },
+          {
+            "label": "解除已有第三方绑定",
+            "name": "三方解绑",
+            "path": "/term#oauth_unbind"
+          }
+        ]
+      }
+    },
+    {
+      "auth": true,
+      "desc": "获取当前用户的专属邀请码、累计邀请人数、已发奖励与跳过统计、本月剩余奖励名额以及尚未兑换的奖励卡密列表。底层为 POST /term 日常动作 ACTION_INVITE_INFO，对应 SDK 方法 InviteInfo / invite_info。",
+      "error_guidance": [
+        {
+          "action": "当响应中 enabled 为 false 时（软件线未开邀请或企业版身份），隐藏邀请面板即可。",
+          "code": 207,
+          "condition": "会话已失效（协议状态 22 / 29）"
+        }
+      ],
+      "examples": {
+        "failure": "{\"status\":22,\"code\":\"refused\",\"category\":\"auth_session\"}",
+        "failure_code": 207,
+        "request": "{}",
+        "success": "{\"invite_info\":{\"enabled\":true,\"code\":\"INV8899\",\"invited\":5,\"rewarded\":3,\"skipped\":2,\"month_left\":7,\"card_codes\":[\"HLM-REWARD-0001\"]}}"
+      },
+      "method": "POST",
+      "name": "邀请信息",
+      "params": [],
+      "path": "/term#invite_info",
+      "response": "{\"invite_info\":{\"enabled\":true,\"code\":\"INV8899\",\"invited\":5,\"rewarded\":3,\"skipped\":2,\"month_left\":7,\"card_codes\":[\"HLM-REWARD-0001\"]}}",
+      "response_schema": [
+        {
+          "desc": "邀请信息对象",
+          "fields": [
+            {
+              "desc": "未兑换奖励卡密列表",
+              "help": "尚未兑换且未过期的邀请奖励卡号，可直接供用户点击兑换。",
+              "name": "card_codes",
+              "required": true,
+              "type": "array"
+            },
+            {
+              "desc": "专属邀请码",
+              "help": "首次调用时自动生成并长期归属当前身份。",
+              "name": "code",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "邀请功能是否开放",
+              "help": "软件线未启用邀请或企业版身份时为 false，其余字段为空。",
+              "name": "enabled",
+              "required": true,
+              "type": "boolean"
+            },
+            {
+              "desc": "累计受邀注册人数",
+              "help": "通过该邀请码完成注册的总人数。",
+              "name": "invited",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "本月剩余可获奖次数",
+              "help": "当月内继续邀请好友还能获得的奖励上限余量。",
+              "name": "month_left",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "已发放奖励人数",
+              "help": "满足规则并成功发放奖励的受邀数。",
+              "name": "rewarded",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "未发奖跳过人数",
+              "help": "因同设备、月限额或试用上限未发奖的受邀数。",
+              "name": "skipped",
+              "required": true,
+              "type": "number"
+            }
+          ],
+          "help": "DailyResult.invite_info 返回值。",
+          "name": "invite_info",
+          "required": true,
+          "type": "object"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "针对风控处置通知中附带的 record_id 提交用户申诉，或查询同一条记录已提交的申诉受理进度与审批结论。底层为 POST /term 日常动作 ACTION_APPEAL_SUBMIT，对应 SDK 方法 SubmitAppeal / appeal_submit。",
+      "error_guidance": [
+        {
+          "action": "确认 record_id 来自待展示的风控处置消息，且申诉说明不超过 500 字符。",
+          "code": 104,
+          "condition": "该处置记录不允许申诉或已过申诉窗口（协议状态 52 STATUS_APPEAL_NOT_ALLOWED）"
+        }
+      ],
+      "examples": {
+        "failure": "{\"status\":52,\"code\":\"refused\",\"category\":\"biz_logic\"}",
+        "failure_code": 104,
+        "request": "{\"record_id\":\"enf_01J9XYZ\",\"reason\":\"出差更换办公网络与笔记本，并非共享账号\"}",
+        "success": "{\"appeal_submit\":{\"appeal_id\":\"apl_01J9ABC\",\"submitted_at\":1760947200000,\"accepted_at\":0,\"replied_at\":0,\"verdict\":\"\"}}"
+      },
+      "method": "POST",
+      "name": "提交申诉",
+      "params": [
+        {
+          "desc": "风控处置记录 ID",
+          "help": "取自 PendingMsg.record_id，每条处置记录只生成一条申诉，重复提交会返回既有进度。",
+          "location": "body",
+          "name": "record_id",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "constraint": {
+            "maximum": 500,
+            "minimum": 1
+          },
+          "desc": "用户申诉理由（最多 500 字）",
+          "help": "首次提交时写入；若该记录已提交过申诉，重复调用仅返回既有申诉状态并忽略新文本。",
+          "location": "body",
+          "name": "reason",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        }
+      ],
+      "path": "/term#appeal_submit",
+      "response": "{\"appeal_submit\":{\"appeal_id\":\"apl_01J9ABC\",\"submitted_at\":1760947200000,\"accepted_at\":0,\"replied_at\":0,\"verdict\":\"\"}}",
+      "response_schema": [
+        {
+          "desc": "申诉状态对象",
+          "fields": [
+            {
+              "desc": "受理时间戳（毫秒）",
+              "help": "管理员开始受理该申诉的时间，未受理前为 0。",
+              "name": "accepted_at",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "申诉单编号",
+              "help": "申诉记录的唯一展示编号。",
+              "name": "appeal_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "回复时间戳（毫秒）",
+              "help": "管理员给出最终结论的时间，未答复前为 0。",
+              "name": "replied_at",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "提交时间戳（毫秒）",
+              "help": "用户首次提交申诉的 Unix 毫秒时间。",
+              "name": "submitted_at",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "审批结论",
+              "help": "审批完成后返回 Approved 或 Rejected，处理中为空字符串。",
+              "name": "verdict",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "help": "DailyResult.appeal_submit 返回值。",
+          "name": "appeal_submit",
+          "required": true,
+          "type": "object"
+        }
+      ]
+    }
+  ]
+}

@@ -543,6 +543,10 @@ const selectApi = (apiItem: ApiPathItem) => {
 const getGroupScope = (group: ApiDocGroup): ApiScope =>
     group.scope || (group.id?.startsWith('admin-') ? 'admin' : 'client');
 
+// Binary terminal frames (/term and its logical /term#<action> entries) require SDK encryption
+// and cannot be exercised via plain HTTP JSON requests in the API debugger.
+const isTerminalFramePath = (path: string) => path === '/term' || path.startsWith('/term#');
+
 const normalizeApiPaths = (groups: ApiDocGroup[]): ApiPathItem[] => {
     const seen = new Set<string>();
     const items = groups
@@ -551,6 +555,9 @@ const normalizeApiPaths = (groups: ApiDocGroup[]): ApiPathItem[] => {
             scope: getGroupScope(group),
         })))
         .filter(endpoint => {
+            if (isTerminalFramePath(endpoint.path)) {
+                return false;
+            }
             const key = `${endpoint.scope}:${endpoint.method}:${endpoint.path}`;
             if (seen.has(key)) {
                 return false;

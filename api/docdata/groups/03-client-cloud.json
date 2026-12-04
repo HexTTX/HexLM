@@ -1,0 +1,974 @@
+{
+  "id": "client-cloud",
+  "name": "云端服务接口",
+  "scope": "client",
+  "desc": "客户端已登录会话内使用的云能力接口，涵盖云推送消息、云变量读写删、云链接、云凭证库、云函数临时票据、云存档预签名/列表/删除、遥测事件上报与版本更新检查。均通过 POST /term 日常加密帧传输。",
+  "endpoints": [
+    {
+      "auth": true,
+      "desc": "拉取当前用户队列中应展示的一条待读云推送消息（强制通知优先于营销消息、旧消息优先于新消息）。底层为 POST /term 日常动作 ACTION_MSG_FETCH，对应 SDK 方法 CheckMessages / check_messages。消息展示后随下次日常请求 ack_msg_id 回执确认。",
+      "error_guidance": [
+        {
+          "action": "确保会话有效后重新拉取；SDK 会在每次建立会话和心跳提示 hint_flag 非零时自动拉取。",
+          "code": 207,
+          "condition": "当前会话已失效（协议状态 22 / 29）"
+        }
+      ],
+      "examples": {
+        "failure": "{\"status\":22,\"code\":\"refused\",\"category\":\"auth_session\"}",
+        "failure_code": 207,
+        "request": "{}",
+        "success": "{\"pending_msg\":{\"msg_id\":\"msg_01J9PUSH\",\"style_id\":0,\"content\":\"今晚 23:00 例行维护 15 分钟\",\"priority\":\"MSG_PRIORITY_MANDATORY\",\"record_id\":\"\"}}"
+      },
+      "method": "POST",
+      "name": "拉取消息",
+      "params": [],
+      "path": "/term#msg_fetch",
+      "response": "{\"pending_msg\":{\"msg_id\":\"msg_01J9PUSH\",\"style_id\":0,\"content\":\"今晚 23:00 例行维护 15 分钟\",\"priority\":\"MSG_PRIORITY_MANDATORY\",\"record_id\":\"\"}}",
+      "response_schema": [
+        {
+          "desc": "待展示云推送消息",
+          "fields": [
+            {
+              "desc": "消息正文",
+              "help": "纯文本通知或营销文案，客户端按 style_id 渲染。",
+              "name": "content",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "消息标识",
+              "help": "展示完成后通过日常帧 ack_msg_id 回执服务端确认已读。",
+              "name": "msg_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "消息级别",
+              "help": "MSG_PRIORITY_MANDATORY 为重要通知，MSG_PRIORITY_PROMO 为可退订营销消息。",
+              "name": "priority",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "关联风控处置记录 ID",
+              "help": "仅风控处置通知携带，用户发起申诉时作为 record_id 提交。",
+              "name": "record_id",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "desc": "样式预设编号",
+              "help": "0 为默认纯文本弹窗，未知样式编号回退为 0。",
+              "name": "style_id",
+              "required": true,
+              "type": "number"
+            }
+          ],
+          "help": "当前无待展示消息时该字段省略。",
+          "name": "pending_msg",
+          "required": false,
+          "type": "object"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "批量读取一个或多个云变量的值。底层为 POST /term 日常动作 ACTION_VAR_FETCH，对应 SDK 方法 FetchVars / var_fetch。当软件线级变量与用户私有变量同名时，软件线变量优先覆盖；无权读取或不存在的键不会出现在结果映射中。",
+      "error_guidance": [
+        {
+          "action": "软件线云服务开关已关闭时，建议客户端继续使用本地缓存配置。",
+          "code": 104,
+          "condition": "软件线已暂停云服务（协议状态 57 STATUS_CLOUD_PAUSED）"
+        }
+      ],
+      "examples": {
+        "failure": "{\"status\":57,\"code\":\"refused\",\"category\":\"biz_logic\"}",
+        "failure_code": 104,
+        "request": "{\"keys\":[\"theme\",\"api_endpoint\"]}",
+        "success": "{\"var_fetch\":{\"values\":{\"theme\":\"dark\",\"api_endpoint\":\"https://api.example.com\"}}}"
+      },
+      "method": "POST",
+      "name": "读取变量",
+      "params": [
+        {
+          "desc": "要读取的云变量键名列表",
+          "help": "可一次查询多个键，同时命中软件线全局配置与当前用户私有键值。",
+          "location": "body",
+          "name": "keys",
+          "required": true,
+          "requirement": "required",
+          "schema": "array",
+          "type": "array"
+        }
+      ],
+      "path": "/term#var_fetch",
+      "response": "{\"var_fetch\":{\"values\":{\"theme\":\"dark\",\"api_endpoint\":\"https://api.example.com\"}}}",
+      "response_schema": [
+        {
+          "desc": "变量读取结果",
+          "fields": [
+            {
+              "desc": "键值映射对象",
+              "fields": [
+                {
+                  "desc": "示例端点变量",
+                  "help": "实际键名与请求 keys 对应，此处以 api_endpoint 示意软件线全局云变量值。",
+                  "name": "api_endpoint",
+                  "required": false,
+                  "type": "string"
+                },
+                {
+                  "desc": "示例主题变量",
+                  "help": "实际键名与请求 keys 对应，此处以 theme 示意用户私有云变量值。",
+                  "name": "theme",
+                  "required": false,
+                  "type": "string"
+                }
+              ],
+              "help": "仅包含存在且有权读取的键值对。",
+              "name": "values",
+              "required": true,
+              "type": "object"
+            }
+          ],
+          "help": "DailyResult.var_fetch 返回值。",
+          "name": "var_fetch",
+          "required": true,
+          "type": "object"
+        }
+      ],
+      "workflow": {
+        "next": [
+          {
+            "label": "写入或更新用户私有云变量",
+            "name": "保存变量",
+            "path": "/term#var_store"
+          },
+          {
+            "label": "删除不再使用的用户私有变量",
+            "name": "删除变量",
+            "path": "/term#var_delete"
+          }
+        ]
+      }
+    },
+    {
+      "auth": true,
+      "desc": "写入或更新当前用户的私有云变量。底层为 POST /term 日常动作 ACTION_VAR_STORE，对应 SDK 方法 StoreVar / var_store。软件线级公共变量只能在管理后台维护，若用户变量名与软件线保留键冲突会被拒绝（状态 58）。",
+      "error_guidance": [
+        {
+          "action": "更换键名，避免与管理后台配置的软件线公共变量同名。",
+          "code": 105,
+          "condition": "键名已被软件线级公共变量占用（协议状态 58 STATUS_KEY_RESERVED）"
+        },
+        {
+          "action": "提示用户检查云服务状态或缩短单条变量长度。",
+          "code": 813,
+          "condition": "变量值超出允许大小上限或云服务已暂停（协议状态 49 / 57）"
+        }
+      ],
+      "examples": {
+        "failure": "{\"status\":58,\"code\":\"refused\",\"category\":\"biz_logic\"}",
+        "failure_code": 105,
+        "request": "{\"key\":\"theme\",\"value\":\"dark\",\"op_id\":\"op_var_01\"}",
+        "success": "{\"stored\":true}"
+      },
+      "method": "POST",
+      "name": "保存变量",
+      "params": [
+        {
+          "desc": "用户私有云变量键名",
+          "help": "不可与当前软件线已定义的公共变量键名冲突。",
+          "location": "body",
+          "name": "key",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "变量字符串值",
+          "help": "按用户维度持久化保存，跨设备登录后可通过读取变量同步。",
+          "location": "body",
+          "name": "value",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "客户端幂等键（选填）",
+          "help": "留空时由 SDK 自动生成。",
+          "location": "body",
+          "name": "op_id",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        }
+      ],
+      "path": "/term#var_store",
+      "response": "{\"stored\":true}",
+      "response_schema": [
+        {
+          "desc": "是否保存成功",
+          "help": "协议状态为 0 即表示已持久化保存。",
+          "name": "stored",
+          "required": true,
+          "type": "boolean"
+        }
+      ],
+      "workflow": {
+        "previous": [
+          {
+            "label": "读取当前云变量值",
+            "name": "读取变量",
+            "path": "/term#var_fetch"
+          }
+        ]
+      }
+    },
+    {
+      "auth": true,
+      "desc": "删除当前用户的某个私有云变量；若目标键原本不存在也会幂等返回成功。底层为 POST /term 日常动作 ACTION_VAR_DELETE，对应 SDK 方法 DeleteVar / var_delete。",
+      "error_guidance": [
+        {
+          "action": "确认软件线云服务处于开启状态后重试。",
+          "code": 104,
+          "condition": "软件线云服务已暂停（协议状态 57 STATUS_CLOUD_PAUSED）"
+        }
+      ],
+      "examples": {
+        "failure": "{\"status\":57,\"code\":\"refused\",\"category\":\"biz_logic\"}",
+        "failure_code": 104,
+        "request": "{\"key\":\"theme\",\"op_id\":\"op_vardel_01\"}",
+        "success": "{\"deleted\":true}"
+      },
+      "method": "POST",
+      "name": "删除变量",
+      "params": [
+        {
+          "desc": "要删除的用户私有变量键名",
+          "help": "仅影响当前用户私有空间，不会改动软件线公共变量。",
+          "location": "body",
+          "name": "key",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "客户端幂等键（选填）",
+          "help": "留空由 SDK 自动生成。",
+          "location": "body",
+          "name": "op_id",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        }
+      ],
+      "path": "/term#var_delete",
+      "response": "{\"deleted\":true}",
+      "response_schema": [
+        {
+          "desc": "是否删除成功",
+          "help": "协议状态为 0 即表示已删除或目标本就不存在。",
+          "name": "deleted",
+          "required": true,
+          "type": "boolean"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "按 key 获取管理后台托管的云端动态链接（如公告页、帮助文档或动态下载地址）。底层为 POST /term 日常动作 ACTION_LINK_FETCH，对应 SDK 方法 FetchLink / link_fetch，只读无需 op_id。",
+      "error_guidance": [
+        {
+          "action": "若 url 为空字符串表示该键尚未配置托管链接；云服务暂停时可回退本地默认地址。",
+          "code": 104,
+          "condition": "软件线云服务已暂停（协议状态 57 STATUS_CLOUD_PAUSED）"
+        }
+      ],
+      "examples": {
+        "failure": "{\"status\":57,\"code\":\"refused\",\"category\":\"biz_logic\"}",
+        "failure_code": 104,
+        "request": "{\"key\":\"help_center\"}",
+        "success": "{\"link_fetch\":{\"url\":\"https://docs.example.com/help\"}}"
+      },
+      "method": "POST",
+      "name": "获取链接",
+      "params": [
+        {
+          "desc": "云链接唯一键名",
+          "help": "与管理后台云链接配置中的 key 保持一致。",
+          "location": "body",
+          "name": "key",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        }
+      ],
+      "path": "/term#link_fetch",
+      "response": "{\"link_fetch\":{\"url\":\"https://docs.example.com/help\"}}",
+      "response_schema": [
+        {
+          "desc": "云链接结果对象",
+          "fields": [
+            {
+              "desc": "目标链接地址",
+              "help": "配置的目标 URL，若对应 key 不存在则返回空字符串。",
+              "name": "url",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "help": "DailyResult.link_fetch 返回值。",
+          "name": "link_fetch",
+          "required": true,
+          "type": "object"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "将一组敏感键值整体加密写入当前用户的云凭证库；fields 传空对象时会删除该条凭证。底层为 POST /term 日常动作 ACTION_CRED_STORE，对应 SDK 方法 StoreCred / cred_store。",
+      "error_guidance": [
+        {
+          "action": "该条目属于共享或锁定凭证，不可从客户端直接覆写。",
+          "code": 104,
+          "condition": "凭证被锁定或云服务已暂停（协议状态 44 STATUS_SHARED_CRED_LOCKED / 57）"
+        }
+      ],
+      "examples": {
+        "failure": "{\"status\":44,\"code\":\"refused\",\"category\":\"biz_logic\"}",
+        "failure_code": 104,
+        "request": "{\"key\":\"third_party_api\",\"fields\":{\"api_key\":\"sk-demo\",\"region\":\"cn-shanghai\"},\"op_id\":\"op_cred_01\"}",
+        "success": "{\"stored\":true}"
+      },
+      "method": "POST",
+      "name": "保存凭证",
+      "params": [
+        {
+          "desc": "凭证条目键名",
+          "help": "在当前用户凭证库内唯一标识一条加密凭证。",
+          "location": "body",
+          "name": "key",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "constraint": {
+            "sensitive": true
+          },
+          "desc": "凭证字段键值映射（整体替换，不合并；传空对象则删除该条目）",
+          "help": "服务端使用密文落库存储，仅在当前用户会话内可解密读取。",
+          "location": "body",
+          "name": "fields",
+          "required": true,
+          "requirement": "required",
+          "schema": "object",
+          "type": "object"
+        },
+        {
+          "desc": "客户端幂等键（选填）",
+          "help": "留空由 SDK 自动生成。",
+          "location": "body",
+          "name": "op_id",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        }
+      ],
+      "path": "/term#cred_store",
+      "response": "{\"stored\":true}",
+      "response_schema": [
+        {
+          "desc": "是否保存成功",
+          "help": "协议状态为 0 即表示凭证已加密写入或已删除。",
+          "name": "stored",
+          "required": true,
+          "type": "boolean"
+        }
+      ],
+      "workflow": {
+        "next": [
+          {
+            "label": "解密读取已保存的云凭证",
+            "name": "读取凭证",
+            "path": "/term#cred_fetch"
+          }
+        ]
+      }
+    },
+    {
+      "auth": true,
+      "desc": "按 key 解密读取当前用户云凭证库中的一组敏感字段。底层为 POST /term 日常动作 ACTION_CRED_FETCH，对应 SDK 方法 FetchCred / cred_fetch，只读无需 op_id。",
+      "error_guidance": [
+        {
+          "action": "若返回空字段对象表示该 key 尚无保存记录；云服务暂停时请稍后重试。",
+          "code": 104,
+          "condition": "软件线云服务已暂停（协议状态 57 STATUS_CLOUD_PAUSED）"
+        }
+      ],
+      "examples": {
+        "failure": "{\"status\":57,\"code\":\"refused\",\"category\":\"biz_logic\"}",
+        "failure_code": 104,
+        "request": "{\"key\":\"third_party_api\"}",
+        "success": "{\"cred_fetch\":{\"fields\":{\"api_key\":\"sk-demo\",\"region\":\"cn-shanghai\"}}}"
+      },
+      "method": "POST",
+      "name": "读取凭证",
+      "params": [
+        {
+          "desc": "要读取的凭证条目键名",
+          "help": "与保存凭证时使用的 key 一致。",
+          "location": "body",
+          "name": "key",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        }
+      ],
+      "path": "/term#cred_fetch",
+      "response": "{\"cred_fetch\":{\"fields\":{\"api_key\":\"sk-demo\",\"region\":\"cn-shanghai\"}}}",
+      "response_schema": [
+        {
+          "desc": "凭证读取结果",
+          "fields": [
+            {
+              "desc": "解密后的字段映射",
+              "fields": [
+                {
+                  "desc": "示例密钥字段",
+                  "help": "实际字段集合取决于保存时写入的键值对。",
+                  "name": "api_key",
+                  "required": false,
+                  "type": "string"
+                },
+                {
+                  "desc": "示例区域字段",
+                  "help": "实际字段集合取决于保存时写入的键值对。",
+                  "name": "region",
+                  "required": false,
+                  "type": "string"
+                }
+              ],
+              "help": "目标凭证不存在时为空对象。",
+              "name": "fields",
+              "required": true,
+              "type": "object"
+            }
+          ],
+          "help": "DailyResult.cred_fetch 返回值。",
+          "name": "cred_fetch",
+          "required": true,
+          "type": "object"
+        }
+      ],
+      "workflow": {
+        "previous": [
+          {
+            "label": "先保存云端加密凭证",
+            "name": "保存凭证",
+            "path": "/term#cred_store"
+          }
+        ]
+      }
+    },
+    {
+      "auth": true,
+      "desc": "向服务端申领调用指定云函数的短期 STS 临时厂商凭据（客户端拿票据后直接调用云厂商函数入口，无需在客户端写死主 AK/SK）。底层为 POST /term 日常动作 ACTION_FUNC_TICKET，对应 SDK 方法 FuncTicket / func_ticket。",
+      "error_guidance": [
+        {
+          "action": "确认用户具备对应授权功能、函数已启用且后台云函数厂商凭证配置正确。",
+          "code": 104,
+          "condition": "无权调用该云函数、功能未解锁或厂商 STS 签发被拒（协议状态 51 / 53）"
+        }
+      ],
+      "examples": {
+        "failure": "{\"status\":51,\"code\":\"refused\",\"category\":\"biz_logic\"}",
+        "failure_code": 104,
+        "request": "{\"function_id\":\"fn_license_sign\"}",
+        "success": "{\"func_ticket\":{\"provider\":\"aliyun\",\"endpoint\":\"https://123456.cn-hangzhou.fc.aliyuncs.com\",\"region\":\"cn-hangzhou\",\"function_name\":\"license-sign\",\"credential\":{\"AccessKeyId\":\"STS.demo\",\"AccessKeySecret\":\"secret\",\"SecurityToken\":\"token\"},\"expires_at\":1760950800000}}"
+      },
+      "method": "POST",
+      "name": "函数票据",
+      "params": [
+        {
+          "desc": "管理后台定义的云函数标识",
+          "help": "服务端据此校验权限并签发或复用未过期的短期厂商临时凭证。",
+          "location": "body",
+          "name": "function_id",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        }
+      ],
+      "path": "/term#func_ticket",
+      "response": "{\"func_ticket\":{\"provider\":\"aliyun\",\"endpoint\":\"https://123456.cn-hangzhou.fc.aliyuncs.com\",\"region\":\"cn-hangzhou\",\"function_name\":\"license-sign\",\"credential\":{\"AccessKeyId\":\"STS.demo\",\"AccessKeySecret\":\"secret\",\"SecurityToken\":\"token\"},\"expires_at\":1760950800000}}",
+      "response_schema": [
+        {
+          "desc": "云函数调用票据",
+          "fields": [
+            {
+              "desc": "厂商临时凭据键值",
+              "fields": [
+                {
+                  "desc": "临时访问 ID",
+                  "help": "例如阿里云 STS 的 AccessKeyId。",
+                  "name": "AccessKeyId",
+                  "required": true,
+                  "type": "string"
+                },
+                {
+                  "desc": "临时访问密钥",
+                  "help": "例如阿里云 STS 的 AccessKeySecret。",
+                  "name": "AccessKeySecret",
+                  "required": true,
+                  "type": "string"
+                },
+                {
+                  "desc": "临时安全令牌",
+                  "help": "例如阿里云 STS 的 SecurityToken。",
+                  "name": "SecurityToken",
+                  "required": true,
+                  "type": "string"
+                }
+              ],
+              "help": "由云厂商签发并原样透传的短期安全凭证。",
+              "name": "credential",
+              "required": true,
+              "type": "object"
+            },
+            {
+              "desc": "云厂商调用端点",
+              "help": "客户端直连云函数的 HTTP Endpoint。",
+              "name": "endpoint",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "票据过期时间戳（毫秒）",
+              "help": "客户端在过期前可缓存复用该票据，过期后需重新申领。",
+              "name": "expires_at",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "云厂商侧函数名",
+              "help": "目标云函数在云厂商控制台中的真实函数名。",
+              "name": "function_name",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "云函数厂商类型",
+              "help": "如 aliyun / tencent 等厂商代号。",
+              "name": "provider",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "云函数所在地域",
+              "help": "例如 cn-hangzhou。",
+              "name": "region",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "help": "DailyResult.func_ticket 返回值。",
+          "name": "func_ticket",
+          "required": true,
+          "type": "object"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "为云端数据托管文件签发短时预签名上传/下载 URL（指向 PUT/GET /api/xfer/:token）。底层为 POST /term 日常动作 ACTION_DATA_PRESIGN，SDK 的 Upload / Download 方法会在内部自动先调本动作再执行文件直传。",
+      "error_guidance": [
+        {
+          "action": "引导用户通过删除存档释放配额，或确认文件大小不超过单文件上限。",
+          "code": 805,
+          "condition": "用户云存储额度已满或单文件超出大小上限（协议状态 48 / 49）"
+        },
+        {
+          "action": "确认下载的文件 key 存在于存储列表中。",
+          "code": 806,
+          "condition": "申请下载的目标文件不存在（协议状态 50 STATUS_RESOURCE_NOT_FOUND）"
+        }
+      ],
+      "examples": {
+        "failure": "{\"status\":48,\"code\":\"refused\",\"category\":\"biz_logic\"}",
+        "failure_code": 805,
+        "request": "{\"key\":\"saves/slot1.bin\",\"upload\":true,\"size_bytes\":4096}",
+        "success": "{\"data_presign\":{\"url\":\"/api/xfer/xfer_tok_01J9\",\"expires_at\":1760947500000}}"
+      },
+      "method": "POST",
+      "name": "存储签名",
+      "params": [
+        {
+          "desc": "云端文件逻辑键名（如 saves/slot1.bin）",
+          "help": "用于标识当前用户命名空间下的托管文件。",
+          "location": "body",
+          "name": "key",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "操作方向：true 申请上传地址，false 申请下载地址",
+          "help": "决定签发的 token 允许 PUT 上传还是 GET 下载。",
+          "location": "body",
+          "name": "upload",
+          "required": true,
+          "requirement": "required",
+          "schema": "boolean",
+          "type": "boolean"
+        },
+        {
+          "constraint": {
+            "minimum": 0,
+            "unit": "bytes"
+          },
+          "desc": "上传时的精确文件字节数（下载时可为 0）",
+          "help": "后续执行 PUT /api/xfer/:token 时 Content-Length 必须与此值完全一致。",
+          "location": "body",
+          "name": "size_bytes",
+          "required": false,
+          "requirement": "conditional",
+          "schema": "number",
+          "type": "number"
+        }
+      ],
+      "path": "/term#data_presign",
+      "response": "{\"data_presign\":{\"url\":\"/api/xfer/xfer_tok_01J9\",\"expires_at\":1760947500000}}",
+      "response_schema": [
+        {
+          "desc": "预签名传输地址对象",
+          "fields": [
+            {
+              "desc": "地址过期时间戳（毫秒）",
+              "help": "请在此时间前完成 PUT/GET 传输，超时需重新签名。",
+              "name": "expires_at",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "预签名直传地址",
+              "help": "服务端配置公开域名时为完整 URL，否则为相对路径 /api/xfer/:token。",
+              "name": "url",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "help": "DailyResult.data_presign 返回值。",
+          "name": "data_presign",
+          "required": true,
+          "type": "object"
+        }
+      ],
+      "workflow": {
+        "next": [
+          {
+            "label": "查看已上传文件与剩余额度",
+            "name": "存储列表",
+            "path": "/term#data_list"
+          }
+        ]
+      }
+    },
+    {
+      "auth": true,
+      "desc": "列出当前用户在云端数据托管中保存的全部文件清单、已用字节数、每人配额上限、单文件大小上限与最大文件个数。底层为 POST /term 日常动作 ACTION_DATA_LIST，对应 SDK 方法 DataList / data_list。",
+      "error_guidance": [
+        {
+          "action": "当 quota_bytes 为 0 时表示软件线暂未开放新文件上传，已有文件仍可读删。",
+          "code": 207,
+          "condition": "当前会话已失效（协议状态 22 / 29）"
+        }
+      ],
+      "examples": {
+        "failure": "{\"status\":22,\"code\":\"refused\",\"category\":\"auth_session\"}",
+        "failure_code": 207,
+        "request": "{}",
+        "success": "{\"data_list\":{\"objects\":[{\"key\":\"saves/slot1.bin\",\"size_bytes\":4096,\"uploaded_at\":1760947200000}],\"used_bytes\":4096,\"quota_bytes\":10485760,\"max_file_bytes\":2097152,\"max_objects\":50}}"
+      },
+      "method": "POST",
+      "name": "存储列表",
+      "params": [],
+      "path": "/term#data_list",
+      "response": "{\"data_list\":{\"objects\":[{\"key\":\"saves/slot1.bin\",\"size_bytes\":4096,\"uploaded_at\":1760947200000}],\"used_bytes\":4096,\"quota_bytes\":10485760,\"max_file_bytes\":2097152,\"max_objects\":50}}",
+      "response_schema": [
+        {
+          "desc": "托管存储概览对象",
+          "fields": [
+            {
+              "desc": "单文件最大字节数",
+              "help": "平台限制的单个托管文件大小上限。",
+              "name": "max_file_bytes",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "单用户最多文件数",
+              "help": "当前用户允许同时存放的最大对象数量。",
+              "name": "max_objects",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "文件对象列表",
+              "fields": [
+                {
+                  "desc": "文件键名",
+                  "help": "托管文件的逻辑路径。",
+                  "name": "key",
+                  "required": true,
+                  "type": "string"
+                },
+                {
+                  "desc": "文件大小（字节）",
+                  "help": "文件占用的存储字节数。",
+                  "name": "size_bytes",
+                  "required": true,
+                  "type": "number"
+                },
+                {
+                  "desc": "上传时间戳（毫秒）",
+                  "help": "文件最近一次上传完成的 Unix 毫秒时间。",
+                  "name": "uploaded_at",
+                  "required": true,
+                  "type": "number"
+                }
+              ],
+              "help": "仅返回元数据清单，不包含文件正文。",
+              "name": "objects",
+              "required": true,
+              "type": "array"
+            },
+            {
+              "desc": "每人总额度（字节）",
+              "help": "软件线分配给单用户的存储配额；为 0 表示关闭新上传。",
+              "name": "quota_bytes",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "当前已用字节数",
+              "help": "该用户名下全部托管文件的累计大小。",
+              "name": "used_bytes",
+              "required": true,
+              "type": "number"
+            }
+          ],
+          "help": "DailyResult.data_list 返回值。",
+          "name": "data_list",
+          "required": true,
+          "type": "object"
+        }
+      ],
+      "workflow": {
+        "next": [
+          {
+            "label": "为目标文件申请上传或下载预签名",
+            "name": "存储签名",
+            "path": "/term#data_presign"
+          },
+          {
+            "label": "删除不需要的云端存档",
+            "name": "删除存档",
+            "path": "/term#data_delete"
+          }
+        ]
+      }
+    },
+    {
+      "auth": true,
+      "desc": "删除当前用户名下的指定云端托管文件并立即释放已占存储额度。底层为 POST /term 日常动作 ACTION_DATA_DELETE，对应 SDK 方法 DataDelete / data_delete。",
+      "error_guidance": [
+        {
+          "action": "确认文件 key 与存储列表返回的一致。",
+          "code": 806,
+          "condition": "指定文件不存在（协议状态 50 STATUS_RESOURCE_NOT_FOUND）"
+        }
+      ],
+      "examples": {
+        "failure": "{\"status\":50,\"code\":\"refused\",\"category\":\"biz_logic\"}",
+        "failure_code": 806,
+        "request": "{\"key\":\"saves/slot1.bin\",\"op_id\":\"op_datadel_01\"}",
+        "success": "{\"deleted\":true}"
+      },
+      "method": "POST",
+      "name": "删除存档",
+      "params": [
+        {
+          "desc": "待删除的云端文件键名",
+          "help": "删除后不可恢复，对应空间立即计回可用额度。",
+          "location": "body",
+          "name": "key",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "客户端幂等键（选填）",
+          "help": "留空由 SDK 自动生成。",
+          "location": "body",
+          "name": "op_id",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        }
+      ],
+      "path": "/term#data_delete",
+      "response": "{\"deleted\":true}",
+      "response_schema": [
+        {
+          "desc": "是否删除成功",
+          "help": "协议状态为 0 即表示云端对象已移除。",
+          "name": "deleted",
+          "required": true,
+          "type": "boolean"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "批量上报客户端使用行为或功能统计遥测事件。底层为 POST /term 日常动作 ACTION_TELEMETRY_BATCH，对应 SDK 的 Track + Flush / track + flush。本动作不做 op_id 去重，且单批中超出边界的条目会被部分丢弃而不会整批拒收。",
+      "error_guidance": [
+        {
+          "action": "软件线云服务暂停时可静默丢弃或本地暂存，不影响宿主业务运行。",
+          "code": 104,
+          "condition": "软件线已暂停云服务与遥测收集（协议状态 57 STATUS_CLOUD_PAUSED）"
+        }
+      ],
+      "examples": {
+        "failure": "{\"status\":57,\"code\":\"refused\",\"category\":\"biz_logic\"}",
+        "failure_code": 104,
+        "request": "{\"events\":[{\"event_type\":\"feature_used\",\"feat_code\":\"export_4k\",\"occurred_at\":1760947200000,\"extra\":{\"preset\":\"mp4\"}}]}",
+        "success": "{\"telemetry\":{\"accepted\":1}}"
+      },
+      "method": "POST",
+      "name": "遥测上报",
+      "params": [
+        {
+          "desc": "待上报的遥测事件数组（含 event_type、feat_code、occurred_at、extra）",
+          "help": "客户端时间偏差过大时服务端会自动改用服务器接收时间落库。",
+          "location": "body",
+          "name": "events",
+          "required": true,
+          "requirement": "required",
+          "schema": "array",
+          "type": "array"
+        }
+      ],
+      "path": "/term#telemetry",
+      "response": "{\"telemetry\":{\"accepted\":1}}",
+      "response_schema": [
+        {
+          "desc": "遥测入库统计对象",
+          "fields": [
+            {
+              "desc": "成功接收事件条数",
+              "help": "若小于本次上报条数，说明部分事件超出了长度或配额边界。",
+              "name": "accepted",
+              "required": true,
+              "type": "number"
+            }
+          ],
+          "help": "DailyResult.telemetry 返回值。",
+          "name": "telemetry",
+          "required": true,
+          "type": "object"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "检查当前登录版本是否存在可升级的新发布版本，并返回经过代码签名密钥签名的更新清单与下载地址。底层为 POST /term 日常动作 ACTION_RELEASE_CHECK，对应 SDK 方法 CheckRelease / release_check。安装前务必通过 VerifyRelease 校验 manifest_sig 与安装包哈希。",
+      "error_guidance": [
+        {
+          "action": "若 latest_version_id 为空说明当前已是最新可用版本，无需提示升级。",
+          "code": 207,
+          "condition": "当前会话已失效（协议状态 22 / 29）"
+        }
+      ],
+      "examples": {
+        "failure": "{\"status\":22,\"code\":\"refused\",\"category\":\"auth_session\"}",
+        "failure_code": 207,
+        "request": "{}",
+        "success": "{\"release_check\":{\"latest_version_id\":\"ver_3_9_0\",\"download_url\":\"https://cdn.example.com/app-3.9.0.zip\",\"manifest\":\"eyJ2ZXJzaW9uIjoiMy45LjAifQ==\",\"manifest_sig\":\"c2lnbmF0dXJl\",\"latest_title\":\"v3.9.0 性能优化版\",\"latest_notes\":\"修复已知问题并提升启动速度\"}}"
+      },
+      "method": "POST",
+      "name": "版本检查",
+      "params": [],
+      "path": "/term#release_check",
+      "response": "{\"release_check\":{\"latest_version_id\":\"ver_3_9_0\",\"download_url\":\"https://cdn.example.com/app-3.9.0.zip\",\"manifest\":\"eyJ2ZXJzaW9uIjoiMy45LjAifQ==\",\"manifest_sig\":\"c2lnbmF0dXJl\",\"latest_title\":\"v3.9.0 性能优化版\",\"latest_notes\":\"修复已知问题并提升启动速度\"}}",
+      "response_schema": [
+        {
+          "desc": "可升级版本信息",
+          "fields": [
+            {
+              "desc": "更新包下载地址",
+              "help": "新版本安装包的下载 URL。",
+              "name": "download_url",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "更新说明文案",
+              "help": "面向终端用户展示的新版变更日志。",
+              "name": "latest_notes",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "新版发布标题",
+              "help": "弹窗提示升级时显示的标题。",
+              "name": "latest_title",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "最新可升级版本 ID",
+              "help": "为空字符串表示当前暂无可用升级。",
+              "name": "latest_version_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "发布清单（Base64）",
+              "help": "内含安装包哈希与版本号元数据，供 SDK 校验完整性。",
+              "name": "manifest",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "发布清单签名（Base64）",
+              "help": "由软件线代码签名私钥签发，安装前需用客户端内置公钥验签。",
+              "name": "manifest_sig",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "help": "DailyResult.release_check 返回值。",
+          "name": "release_check",
+          "required": true,
+          "type": "object"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,1222 @@
+{
+  "id": "client-auth",
+  "name": "认证登录接口",
+  "scope": "client",
+  "desc": "客户端身份认证与会话生命周期接口。均通过 POST /term 二进制加密帧传输，对应官方 SDK（Go / C / C++ / C# / Python）的注册、登录、找回密码、无感续签、心跳保活与退出登录方法。",
+  "endpoints": [
+    {
+      "auth": false,
+      "desc": "请求发送账号注册验证码（邮箱或短信）。底层通过 POST /term 引导帧（FirstAuth / AccountIdentity, ACCT_INTENT_SIGNUP_CODE）传输，对应 SDK 方法 RequestSignUpCode / request_sign_up_code。首次调用不带人机凭证时服务端返回图形人机题（状态码 66）与支持的账号类型；回传 human_proof 通过后下发验证码并返回状态码 36。",
+      "error_guidance": [
+        {
+          "action": "软件线未开启账号注册或未启用对应邮箱/短信发信通道，请隐藏注册入口或提示用户改用其他登录方式。",
+          "code": 209,
+          "condition": "软件线关闭注册或未配置对应联系渠道（协议状态 32 STATUS_SIGNUP_CLOSED）"
+        },
+        {
+          "action": "展示响应中的图形人机题，用户输入字符后按 <human_id>:<answer> 拼接 human_proof 重试。",
+          "code": 600,
+          "condition": "尚未通过人机验证或图形验证码输入错误（协议状态 66 STATUS_HUMAN_CHECK_FAILED）"
+        },
+        {
+          "action": "按响应中的 retry_after_ms 倒计时后再允许重新获取验证码，避免触发每日上限。",
+          "code": 602,
+          "condition": "发送冷却中或今日验证码次数达到上限（协议状态 64 STATUS_RATE_LIMITED）"
+        }
+      ],
+      "examples": {
+        "failure": "{\"status\":66,\"human_id\":\"hc_01J9A\",\"human_image\":\"iVBORw0KGgo=\",\"account_kinds\":[\"email\",\"phone\"],\"agreement_url\":\"https://example.com/terms\"}",
+        "failure_code": 600,
+        "request": "{\"user_name\":\"alice@example.com\",\"human_id\":\"hc_01J9A\",\"human_text\":\"AB7K\"}",
+        "success": "{\"retry_after_ms\":1760947260000,\"agreement_url\":\"https://example.com/terms\"}"
+      },
+      "method": "POST",
+      "name": "注册发码",
+      "params": [
+        {
+          "desc": "注册账号（邮箱地址或手机号）；留空时仅拉取人机验证题目与允许的注册类型",
+          "help": "服务端通过是否包含 @ 区分邮箱与手机号，并校验是否在软件线开放的注册渠道中。",
+          "location": "body",
+          "name": "user_name",
+          "required": false,
+          "requirement": "conditional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "人机验证题目 ID（首次拉题时可留空）",
+          "help": "来自上一次返回的人机挑战 human_id；SDK 会与 human_text 拼成 human_proof 发送。",
+          "location": "body",
+          "name": "human_id",
+          "required": false,
+          "requirement": "conditional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "用户输入的人机图形验证码字符",
+          "help": "与 human_id 配对提交，验证通过后服务端异步投递注册验证码。",
+          "location": "body",
+          "name": "human_text",
+          "required": false,
+          "requirement": "conditional",
+          "schema": "string",
+          "type": "string"
+        }
+      ],
+      "path": "/term#request_sign_up_code",
+      "response": "{\"retry_after_ms\":1760947260000,\"agreement_url\":\"https://example.com/terms\"}",
+      "response_schema": [
+        {
+          "desc": "用户协议链接",
+          "help": "软件线配置的服务协议地址，前端可在注册页提示“注册即同意协议”，未配置时为空。",
+          "name": "agreement_url",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "下次可重发时间戳（毫秒）",
+          "help": "服务端建议的最早再次请求验证码时间（Unix 毫秒），前端据此展示倒计时。",
+          "name": "retry_after_ms",
+          "required": true,
+          "type": "number"
+        }
+      ],
+      "workflow": {
+        "next": [
+          {
+            "label": "用户输入收到的验证码完成注册并登录",
+            "name": "用户注册",
+            "path": "/term#sign_up"
+          }
+        ]
+      }
+    },
+    {
+      "auth": false,
+      "desc": "使用邮箱/手机验证码注册新账号并直接建立登录会话。底层通过 POST /term 引导帧（FirstAuth / AccountIdentity, ACCT_INTENT_SIGNUP）传输，对应 SDK 方法 SignUp / sign_up。支持携带邀请码；注册成功后服务端立即签发会话密钥、设备续签链与初始权限快照。",
+      "error_guidance": [
+        {
+          "action": "提示用户检查收件箱/短信验证码，过期后重新调用注册发码。",
+          "code": 600,
+          "condition": "验证码错误或已过期（协议状态 56 STATUS_VERIFY_CODE_INVALID）"
+        },
+        {
+          "action": "该邮箱或手机号已注册，引导用户直接前往账号登录或找回密码。",
+          "code": 401,
+          "condition": "目标账号已被占用（协议状态 40 STATUS_SUBJECT_TAKEN）"
+        },
+        {
+          "action": "提示用户按密码强度策略设置更安全的密码后重新提交。",
+          "code": 101,
+          "condition": "新密码不符合长度或复杂度要求（协议状态 47 STATUS_PASSWORD_REJECTED）"
+        }
+      ],
+      "examples": {
+        "failure": "{\"status\":56,\"code\":\"refused\",\"category\":\"biz_logic\"}",
+        "failure_code": 600,
+        "request": "{\"user_name\":\"alice@example.com\",\"code\":\"482910\",\"password\":\"StrongPass#2026\",\"device_label\":\"Workstation-Win11\",\"invite_code\":\"INV8899\"}",
+        "success": "{\"session_id\":\"sess_01J9X7K2\",\"heartbeat_interval_ms\":120000,\"session_ttl_ms\":360000,\"promo_opt_out\":false,\"rights_snapshot\":{\"active_tier\":\"TIME_TIER_DAYS\",\"expires_at\":1761033600000,\"coin_balance\":0,\"level\":1,\"time_valid\":true}}"
+      },
+      "method": "POST",
+      "name": "用户注册",
+      "params": [
+        {
+          "desc": "注册使用的邮箱地址或手机号",
+          "help": "必须与调用注册发码时填写的联系方式一致。",
+          "location": "body",
+          "name": "user_name",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "收到的邮箱或短信验证码",
+          "help": "由注册发码接口下发的一次性验证码，校验通过即消耗。",
+          "location": "body",
+          "name": "code",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "constraint": {
+            "sensitive": true
+          },
+          "desc": "新账号登录密码",
+          "help": "需满足平台密码校验规则，在加密引导帧内传输，服务端以安全哈希存储。",
+          "location": "body",
+          "name": "password",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "设备显示名称（选填）",
+          "help": "用于在管理后台设备列表中辨识当前设备；留空时 SDK 自动填入主机名与应用版本。",
+          "location": "body",
+          "name": "device_label",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "好友邀请码（选填）",
+          "help": "用于归因邀请奖励；即使邀请码无效或过期也不会阻断正常注册。",
+          "location": "body",
+          "name": "invite_code",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        }
+      ],
+      "path": "/term#sign_up",
+      "response": "{\"session_id\":\"sess_01J9X7K2\",\"heartbeat_interval_ms\":120000,\"session_ttl_ms\":360000,\"promo_opt_out\":false,\"rights_snapshot\":{\"active_tier\":\"TIME_TIER_DAYS\",\"expires_at\":1761033600000,\"coin_balance\":0,\"level\":1,\"time_valid\":true}}",
+      "response_schema": [
+        {
+          "desc": "心跳间隔（毫秒）",
+          "help": "服务端下发的推荐心跳周期，SDK 后台线程按该节奏发送心跳帧。",
+          "name": "heartbeat_interval_ms",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "是否拒收营销推送",
+          "help": "当前账号的营销消息退订开关状态。",
+          "name": "promo_opt_out",
+          "required": true,
+          "type": "boolean"
+        },
+        {
+          "desc": "初始权限快照",
+          "fields": [
+            {
+              "desc": "当前时长档位",
+              "help": "若有新人赠送时长则返回对应档位枚举，否则为空或未指定。",
+              "name": "active_tier",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "desc": "积分余额",
+              "help": "当前账号可用点券/积分余额。",
+              "name": "coin_balance",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "授权到期时间戳（毫秒）",
+              "help": "时长授权到期时间（Unix 毫秒）。",
+              "name": "expires_at",
+              "required": false,
+              "type": "number"
+            },
+            {
+              "desc": "用户等级",
+              "help": "根据累计消费或成长积分计算的用户等级。",
+              "name": "level",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "时长授权是否有效",
+              "help": "按时计费软件线下为 true 表示处于有效期内且未冻结。",
+              "name": "time_valid",
+              "required": false,
+              "type": "boolean"
+            }
+          ],
+          "help": "注册完成后的最新权益快照（含新人赠送时长或点券），仅用于界面展示。",
+          "name": "rights_snapshot",
+          "required": true,
+          "type": "object"
+        },
+        {
+          "desc": "会话标识",
+          "help": "本次建立会话的唯一 ID，由 SDK 托管并用于后续日常动作与心跳。",
+          "name": "session_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "会话无心跳存活时长（毫秒）",
+          "help": "超过该时长未收到心跳则服务端判定会话过期。",
+          "name": "session_ttl_ms",
+          "required": true,
+          "type": "number"
+        }
+      ],
+      "workflow": {
+        "next": [
+          {
+            "label": "注册后兑换卡密激活授权",
+            "name": "卡密兑换",
+            "path": "/term#redeem"
+          },
+          {
+            "label": "下次启动时免密恢复会话",
+            "name": "无感续签",
+            "path": "/term#resume"
+          }
+        ],
+        "previous": [
+          {
+            "label": "先获取注册验证码",
+            "name": "注册发码",
+            "path": "/term#request_sign_up_code"
+          }
+        ]
+      }
+    },
+    {
+      "auth": false,
+      "desc": "使用用户名/邮箱/手机号与密码登录并建立加密会话。底层通过 POST /term 引导帧（FirstAuth / AccountIdentity, ACCT_INTENT_LOGIN）传输，对应 SDK 方法 SignInAccount / sign_in_account。登录成功后下发会话密钥、续签密钥链、权限快照与可选版本更新提示。",
+      "error_guidance": [
+        {
+          "action": "提示用户核对账号与密码；连续输错会触发账号退避限流（协议状态 63）。",
+          "code": 201,
+          "condition": "账号不存在或密码不匹配（协议状态 33 STATUS_AUTH_FAILED）"
+        },
+        {
+          "action": "询问用户是否顶掉最早绑定设备（传 rebind_confirm=true）或输入换机码（rebind_code）后重试。",
+          "code": 302,
+          "condition": "绑定设备数已达配额上限（协议状态 30 STATUS_DEVICE_QUOTA_FULL）"
+        },
+        {
+          "action": "提示用户按响应中的下载地址升级到最新版本后才能继续登录。",
+          "code": 903,
+          "condition": "当前客户端版本已停用（协议状态 20 STATUS_VERSION_REVOKED）"
+        }
+      ],
+      "examples": {
+        "failure": "{\"status\":33,\"code\":\"refused\",\"category\":\"auth_session\"}",
+        "failure_code": 201,
+        "request": "{\"user_name\":\"alice@example.com\",\"password\":\"StrongPass#2026\",\"rebind_confirm\":false,\"device_label\":\"Office-PC\"}",
+        "success": "{\"session_id\":\"sess_01J9X7K2\",\"heartbeat_interval_ms\":120000,\"session_ttl_ms\":360000,\"promo_opt_out\":false,\"rights_snapshot\":{\"active_tier\":\"TIME_TIER_MONTH\",\"expires_at\":1763539200000,\"coin_balance\":100,\"level\":2,\"time_valid\":true}}"
+      },
+      "method": "POST",
+      "name": "账号登录",
+      "params": [
+        {
+          "desc": "登录账号（用户名、邮箱地址或手机号）",
+          "help": "在当前软件线下唯一标识账号身份。",
+          "location": "body",
+          "name": "user_name",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "constraint": {
+            "sensitive": true
+          },
+          "desc": "账号密码",
+          "help": "由客户端封入加密引导帧发送，服务端在密码限流池中完成校验。",
+          "location": "body",
+          "name": "password",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "设备数满时是否确认顶替最早设备（选填）",
+          "help": "仅在登录返回设备数超限（状态 30）并征得用户同意后置为 true 重试。",
+          "location": "body",
+          "name": "rebind_confirm",
+          "required": false,
+          "requirement": "optional",
+          "schema": "boolean",
+          "type": "boolean"
+        },
+        {
+          "desc": "换机码（选填）",
+          "help": "当软件线要求凭换机卡换绑设备时传入，同时隐含确认替换旧设备。",
+          "location": "body",
+          "name": "rebind_code",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "设备显示名称（选填）",
+          "help": "展示在管理后台该用户的设备绑定列表中。",
+          "location": "body",
+          "name": "device_label",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        }
+      ],
+      "path": "/term#sign_in_account",
+      "response": "{\"session_id\":\"sess_01J9X7K2\",\"heartbeat_interval_ms\":120000,\"session_ttl_ms\":360000,\"promo_opt_out\":false,\"rights_snapshot\":{\"active_tier\":\"TIME_TIER_MONTH\",\"expires_at\":1763539200000,\"coin_balance\":100,\"level\":2,\"time_valid\":true}}",
+      "response_schema": [
+        {
+          "desc": "心跳间隔（毫秒）",
+          "help": "服务端下发的建议心跳周期。",
+          "name": "heartbeat_interval_ms",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "是否拒收营销推送",
+          "help": "当前账号的营销消息开关。",
+          "name": "promo_opt_out",
+          "required": true,
+          "type": "boolean"
+        },
+        {
+          "desc": "权限快照",
+          "fields": [
+            {
+              "desc": "当前时长档位",
+              "help": "用户当前生效的时长档位枚举。",
+              "name": "active_tier",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "desc": "积分余额",
+              "help": "当前可用点券/积分数量。",
+              "name": "coin_balance",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "授权到期时间戳（毫秒）",
+              "help": "时长授权到期时间（Unix 毫秒）。",
+              "name": "expires_at",
+              "required": false,
+              "type": "number"
+            },
+            {
+              "desc": "用户等级",
+              "help": "当前账号等级。",
+              "name": "level",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "时长授权是否有效",
+              "help": "为 false 表示已到期或处于冻结期。",
+              "name": "time_valid",
+              "required": false,
+              "type": "boolean"
+            }
+          ],
+          "help": "账号当前权益快照，SDK 会缓存并通过 Rights() 对外提供。",
+          "name": "rights_snapshot",
+          "required": true,
+          "type": "object"
+        },
+        {
+          "desc": "会话标识",
+          "help": "本次登录签发的唯一会话 ID。",
+          "name": "session_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "会话存活时长（毫秒）",
+          "help": "无心跳情况下服务端保持会话的最长时间。",
+          "name": "session_ttl_ms",
+          "required": true,
+          "type": "number"
+        }
+      ],
+      "workflow": {
+        "next": [
+          {
+            "label": "下次启动时免密恢复会话",
+            "name": "无感续签",
+            "path": "/term#resume"
+          },
+          {
+            "label": "登录后在会话内兑换卡密",
+            "name": "卡密兑换",
+            "path": "/term#redeem"
+          },
+          {
+            "label": "主动结束会话释放席位",
+            "name": "退出登录",
+            "path": "/term#sign_out"
+          }
+        ]
+      }
+    },
+    {
+      "auth": false,
+      "desc": "使用单码卡密直接登录（一卡一密模式）。底层通过 POST /term 引导帧（FirstAuth / OneCardIdentity）传输，对应 SDK 方法 SignInCard / sign_in_card。有效且首次出现的卡密会自动创建对应身份并激活其权益，同时签发设备续签链。",
+      "error_guidance": [
+        {
+          "action": "提示用户检查卡密拼写、是否已被其他软件线或无效批次使用。",
+          "code": 504,
+          "condition": "卡密不存在、已作废或软件线未启用单码模式（协议状态 33 STATUS_AUTH_FAILED）"
+        },
+        {
+          "action": "提示用户设备已达上限，确认换绑（rebind_confirm）或提供换机码（rebind_code）后重试。",
+          "code": 302,
+          "condition": "该单码绑定的设备数量已满（协议状态 30 STATUS_DEVICE_QUOTA_FULL）"
+        }
+      ],
+      "examples": {
+        "failure": "{\"status\":33,\"code\":\"refused\",\"category\":\"auth_session\"}",
+        "failure_code": 504,
+        "request": "{\"card\":\"HLM-XXXX-YYYY-ZZZZ\",\"rebind_confirm\":false,\"device_label\":\"Studio-PC\"}",
+        "success": "{\"session_id\":\"sess_01J9CARD\",\"heartbeat_interval_ms\":120000,\"session_ttl_ms\":360000,\"rights_snapshot\":{\"active_tier\":\"TIME_TIER_MONTH\",\"expires_at\":1763539200000,\"time_valid\":true}}"
+      },
+      "method": "POST",
+      "name": "卡密登录",
+      "params": [
+        {
+          "constraint": {
+            "sensitive": true
+          },
+          "desc": "单码卡密激活码",
+          "help": "有效的新卡密首次登录会自动创建单码身份并激活对应时长/功能/点券。",
+          "location": "body",
+          "name": "card",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "设备数满时是否确认顶替最早设备（选填）",
+          "help": "收到状态 30 后征得用户确认再置为 true 重试。",
+          "location": "body",
+          "name": "rebind_confirm",
+          "required": false,
+          "requirement": "optional",
+          "schema": "boolean",
+          "type": "boolean"
+        },
+        {
+          "desc": "换机码（选填）",
+          "help": "当换机策略要求换机卡时传入。",
+          "location": "body",
+          "name": "rebind_code",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "设备显示名称（选填）",
+          "help": "便于管理员在控制台查看该单码绑定的设备名。",
+          "location": "body",
+          "name": "device_label",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        }
+      ],
+      "path": "/term#sign_in_card",
+      "response": "{\"session_id\":\"sess_01J9CARD\",\"heartbeat_interval_ms\":120000,\"session_ttl_ms\":360000,\"rights_snapshot\":{\"active_tier\":\"TIME_TIER_MONTH\",\"expires_at\":1763539200000,\"time_valid\":true}}",
+      "response_schema": [
+        {
+          "desc": "心跳间隔（毫秒）",
+          "help": "服务端下发的心跳保活间隔。",
+          "name": "heartbeat_interval_ms",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "权限快照",
+          "fields": [
+            {
+              "desc": "当前时长档位",
+              "help": "该单码当前对应的时长档位。",
+              "name": "active_tier",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "desc": "授权到期时间戳（毫秒）",
+              "help": "时长授权到期时间（Unix 毫秒）。",
+              "name": "expires_at",
+              "required": false,
+              "type": "number"
+            },
+            {
+              "desc": "时长授权是否有效",
+              "help": "为 true 表示卡密在有效期内且未冻结。",
+              "name": "time_valid",
+              "required": false,
+              "type": "boolean"
+            }
+          ],
+          "help": "单码身份当前的权益快照。",
+          "name": "rights_snapshot",
+          "required": true,
+          "type": "object"
+        },
+        {
+          "desc": "会话标识",
+          "help": "本次建立的终端会话 ID。",
+          "name": "session_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "会话存活时长（毫秒）",
+          "help": "无心跳情况下会话的最大存活毫秒数。",
+          "name": "session_ttl_ms",
+          "required": true,
+          "type": "number"
+        }
+      ],
+      "workflow": {
+        "next": [
+          {
+            "label": "同设备下次启动免输入卡密续签",
+            "name": "无感续签",
+            "path": "/term#resume"
+          },
+          {
+            "label": "为该单码继续叠加充值卡密",
+            "name": "卡密兑换",
+            "path": "/term#redeem"
+          }
+        ]
+      }
+    },
+    {
+      "auth": false,
+      "desc": "使用加密狗/硬件锁私钥挑战-应答签名登录。底层通过 POST /term 引导帧（FirstAuth / HardKeyIdentity）传输，对应 SDK 方法 SignInDog / sign_in_dog。硬件锁本身即设备标识，不需要 device_id；登录成功后服务端会下发离线宽限窗 grace_window_ms 供断网短期工作。",
+      "error_guidance": [
+        {
+          "action": "确认加密狗已正确插入、驱动回调 dog_sign 签名正常且该硬件锁已在后台绑定到当前软件线。",
+          "code": 201,
+          "condition": "硬件锁未登记、已禁用或挑战签名验签失败（协议状态 33 STATUS_AUTH_FAILED）"
+        },
+        {
+          "action": "联系软件管理员核对硬件锁对应席位或授权状态。",
+          "code": 204,
+          "condition": "硬件锁身份处于封禁或停用状态（协议状态 62 STATUS_MANUAL_HOLD_FROZEN）"
+        }
+      ],
+      "examples": {
+        "failure": "{\"status\":33,\"code\":\"refused\",\"category\":\"auth_session\"}",
+        "failure_code": 201,
+        "request": "{\"device_label\":\"CAD-Workstation-01\"}",
+        "success": "{\"session_id\":\"sess_01J9DOG\",\"heartbeat_interval_ms\":120000,\"session_ttl_ms\":360000,\"grace_window_ms\":86400000,\"rights_snapshot\":{\"active_tier\":\"TIME_TIER_YEAR\",\"expires_at\":1792483200000,\"time_valid\":true}}"
+      },
+      "method": "POST",
+      "name": "硬件登录",
+      "params": [
+        {
+          "desc": "设备显示名称（选填）",
+          "help": "硬件锁身份的 dog_id、dog_key_ver 与 dog_sig 由 SDK 调用本地加密狗签名钩子自动生成并写入协议帧。",
+          "location": "body",
+          "name": "device_label",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        }
+      ],
+      "path": "/term#sign_in_dog",
+      "response": "{\"session_id\":\"sess_01J9DOG\",\"heartbeat_interval_ms\":120000,\"session_ttl_ms\":360000,\"grace_window_ms\":86400000,\"rights_snapshot\":{\"active_tier\":\"TIME_TIER_YEAR\",\"expires_at\":1792483200000,\"time_valid\":true}}",
+      "response_schema": [
+        {
+          "desc": "离线宽限窗口（毫秒）",
+          "help": "仅硬件锁身份会下发非零值，表示断网后距上次服务端时间允许继续离线工作的时长。",
+          "name": "grace_window_ms",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "心跳间隔（毫秒）",
+          "help": "在线时的推荐心跳周期。",
+          "name": "heartbeat_interval_ms",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "权限快照",
+          "fields": [
+            {
+              "desc": "当前时长档位",
+              "help": "硬件锁绑定的授权档位。",
+              "name": "active_tier",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "desc": "授权到期时间戳（毫秒）",
+              "help": "硬件锁授权到期时间（Unix 毫秒）。",
+              "name": "expires_at",
+              "required": false,
+              "type": "number"
+            },
+            {
+              "desc": "时长授权是否有效",
+              "help": "标识硬件锁当前授权是否有效。",
+              "name": "time_valid",
+              "required": false,
+              "type": "boolean"
+            }
+          ],
+          "help": "硬件锁当前权益快照。",
+          "name": "rights_snapshot",
+          "required": true,
+          "type": "object"
+        },
+        {
+          "desc": "会话标识",
+          "help": "本次硬件锁登录建立的会话 ID。",
+          "name": "session_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "会话存活时长（毫秒）",
+          "help": "服务端无心跳时维持会话的最大时长。",
+          "name": "session_ttl_ms",
+          "required": true,
+          "type": "number"
+        }
+      ],
+      "workflow": {
+        "next": [
+          {
+            "label": "定期发送心跳维持在线与刷新离线基准时间",
+            "name": "心跳保活",
+            "path": "/term#heartbeat"
+          }
+        ]
+      }
+    },
+    {
+      "auth": false,
+      "desc": "通过第三方平台（wechat / qq / douyin）或企业 OIDC 单点登录完成身份认证。底层通过 POST /term 引导帧（FirstAuth / OAuthIdentity）与票据轮询完成，对应 SDK 方法 SignInOAuth / sign_in_oauth。首次请求下发授权票据与跳转 URL（状态 27），用户在浏览器完成授权回调 GET /api/oauth/callback/:issuer 后，SDK 轮询即可签发会话。",
+      "error_guidance": [
+        {
+          "action": "展示 SDK 回调给出的授权页/二维码，用户完成确认后 SDK 会按服务端节奏自动轮询直至成功。",
+          "code": 200,
+          "condition": "等待用户在浏览器或手机端完成第三方授权（协议状态 27 STATUS_AUTH_PENDING）"
+        },
+        {
+          "action": "授权二维码或票据已过期，请提示用户重新发起三方登录。",
+          "code": 205,
+          "condition": "授权票据超时失效（协议状态 28 STATUS_AUTH_EXPIRED）"
+        },
+        {
+          "action": "企业单点登录的身份提供方（IdP）暂不可达，请检查网络或联系企业管理员。",
+          "code": 102,
+          "condition": "服务端无法连接企业 OIDC 身份源（协议状态 31 STATUS_IDP_UNREACHABLE）"
+        }
+      ],
+      "examples": {
+        "failure": "{\"status\":28,\"code\":\"refused\",\"category\":\"auth_session\"}",
+        "failure_code": 205,
+        "request": "{\"provider_id\":\"wechat\",\"device_label\":\"Laptop-Mac\",\"invite_code\":\"INV8899\"}",
+        "success": "{\"session_id\":\"sess_01J9OAUTH\",\"heartbeat_interval_ms\":120000,\"session_ttl_ms\":360000,\"rights_snapshot\":{\"active_tier\":\"TIME_TIER_MONTH\",\"expires_at\":1763539200000,\"time_valid\":true}}"
+      },
+      "method": "POST",
+      "name": "三方登录",
+      "params": [
+        {
+          "desc": "登录提供方标识（wechat、qq、douyin 或企业 OIDC 提供方 ID）",
+          "help": "个人三方登录使用固定标识，企业 SSO 需与 SDK 配置 Config.SSO 中的提供方 ID 对应。",
+          "location": "body",
+          "name": "provider_id",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "轮询票据（由 SDK 自动管理）",
+          "help": "首次发起留空，服务端返回状态 27 附带 auth_ticket 后由 SDK 在后续轮询帧中自动回传。",
+          "location": "body",
+          "name": "auth_ticket",
+          "required": false,
+          "requirement": "conditional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "好友邀请码（选填）",
+          "help": "仅当本次扫码登录自动创建新身份时生效，无效邀请码不影响登录。",
+          "location": "body",
+          "name": "invite_code",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "设备显示名称（选填）",
+          "help": "展示在管理后台设备列表中。",
+          "location": "body",
+          "name": "device_label",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        }
+      ],
+      "path": "/term#sign_in_oauth",
+      "response": "{\"session_id\":\"sess_01J9OAUTH\",\"heartbeat_interval_ms\":120000,\"session_ttl_ms\":360000,\"rights_snapshot\":{\"active_tier\":\"TIME_TIER_MONTH\",\"expires_at\":1763539200000,\"time_valid\":true}}",
+      "response_schema": [
+        {
+          "desc": "心跳间隔（毫秒）",
+          "help": "服务端下发的推荐心跳周期。",
+          "name": "heartbeat_interval_ms",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "权限快照",
+          "fields": [
+            {
+              "desc": "当前时长档位",
+              "help": "用户当前生效的时长档位。",
+              "name": "active_tier",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "desc": "授权到期时间戳（毫秒）",
+              "help": "时长授权到期时间（Unix 毫秒）。",
+              "name": "expires_at",
+              "required": false,
+              "type": "number"
+            },
+            {
+              "desc": "时长授权是否有效",
+              "help": "标识授权是否处于有效期内。",
+              "name": "time_valid",
+              "required": false,
+              "type": "boolean"
+            }
+          ],
+          "help": "完成三方认证后的用户权益快照。",
+          "name": "rights_snapshot",
+          "required": true,
+          "type": "object"
+        },
+        {
+          "desc": "会话标识",
+          "help": "签发成功的终端会话 ID。",
+          "name": "session_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "会话存活时长（毫秒）",
+          "help": "无心跳时会话最长存活毫秒数。",
+          "name": "session_ttl_ms",
+          "required": true,
+          "type": "number"
+        }
+      ],
+      "workflow": {
+        "next": [
+          {
+            "label": "浏览器完成授权时回调服务端结算票据",
+            "name": "三方回调",
+            "path": "/api/oauth/callback/:issuer"
+          }
+        ]
+      }
+    },
+    {
+      "auth": false,
+      "desc": "请求发送找回密码验证码。底层通过 POST /term 引导帧（FirstAuth / AccountIdentity, ACCT_INTENT_RECOVER_CODE）传输，对应 SDK 方法 RequestRecoverCode / request_recover_code。为防账号枚举，无论目标邮箱/手机是否已注册，通过人机验证后都会统一返回已受理状态（36）。",
+      "error_guidance": [
+        {
+          "action": "先展示图形人机验证，用户输入字符后携带 human_id 与 human_text 再次调用。",
+          "code": 600,
+          "condition": "未通过人机验证或答案错误（协议状态 66 STATUS_HUMAN_CHECK_FAILED）"
+        },
+        {
+          "action": "按 retry_after_ms 倒计时后再尝试重新发码。",
+          "code": 602,
+          "condition": "发码冷却中或达到每日上限（协议状态 64 STATUS_RATE_LIMITED）"
+        }
+      ],
+      "examples": {
+        "failure": "{\"status\":66,\"human_id\":\"hc_01J9R\",\"human_image\":\"iVBORw0KGgo=\"}",
+        "failure_code": 600,
+        "request": "{\"user_name\":\"alice@example.com\",\"human_id\":\"hc_01J9R\",\"human_text\":\"9M3P\"}",
+        "success": "{\"retry_after_ms\":1760947260000,\"agreement_url\":\"\"}"
+      },
+      "method": "POST",
+      "name": "找回发码",
+      "params": [
+        {
+          "desc": "需要找回密码的已绑定邮箱或手机号；留空时仅获取人机验证题",
+          "help": "需使用已开启发信通道的联系类型。",
+          "location": "body",
+          "name": "user_name",
+          "required": false,
+          "requirement": "conditional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "人机验证题目 ID",
+          "help": "来自上一次挑战响应的 human_id。",
+          "location": "body",
+          "name": "human_id",
+          "required": false,
+          "requirement": "conditional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "人机验证图形字符答案",
+          "help": "与 human_id 一同提交，通过后触发验证码发送。",
+          "location": "body",
+          "name": "human_text",
+          "required": false,
+          "requirement": "conditional",
+          "schema": "string",
+          "type": "string"
+        }
+      ],
+      "path": "/term#request_recover_code",
+      "response": "{\"retry_after_ms\":1760947260000,\"agreement_url\":\"\"}",
+      "response_schema": [
+        {
+          "desc": "协议链接",
+          "help": "找回密码场景下通常为空字符串。",
+          "name": "agreement_url",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "下次可重发时间戳（毫秒）",
+          "help": "最早可再次发起发码请求的 Unix 毫秒时间。",
+          "name": "retry_after_ms",
+          "required": true,
+          "type": "number"
+        }
+      ],
+      "workflow": {
+        "next": [
+          {
+            "label": "凭验证码重置密码并登录",
+            "name": "找回密码",
+            "path": "/term#recover"
+          }
+        ]
+      }
+    },
+    {
+      "auth": false,
+      "desc": "凭邮箱/手机找回验证码重置账号密码并直接登录当前设备。底层通过 POST /term 引导帧（FirstAuth / AccountIdentity, ACCT_INTENT_RECOVER）传输，对应 SDK 方法 Recover / recover。重置成功后该账号在其他设备上的旧会话会被全部强制下线。",
+      "error_guidance": [
+        {
+          "action": "提示用户检查找回验证码是否正确或已超时，必要时重新调用找回发码。",
+          "code": 600,
+          "condition": "验证码无效或已过期（协议状态 56 STATUS_VERIFY_CODE_INVALID）"
+        },
+        {
+          "action": "按平台密码强度要求更换更强的新密码后重试。",
+          "code": 101,
+          "condition": "新密码不满足安全策略（协议状态 47 STATUS_PASSWORD_REJECTED）"
+        }
+      ],
+      "examples": {
+        "failure": "{\"status\":56,\"code\":\"refused\",\"category\":\"biz_logic\"}",
+        "failure_code": 600,
+        "request": "{\"user_name\":\"alice@example.com\",\"code\":\"739201\",\"password\":\"NewPass#2026\"}",
+        "success": "{\"session_id\":\"sess_01J9REC\",\"heartbeat_interval_ms\":120000,\"session_ttl_ms\":360000}"
+      },
+      "method": "POST",
+      "name": "找回密码",
+      "params": [
+        {
+          "desc": "要重置密码的邮箱或手机号",
+          "help": "必须与调用找回发码时填写的联系方式一致。",
+          "location": "body",
+          "name": "user_name",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "收到的找回密码验证码",
+          "help": "一次性验证码，验证成功后立即失效。",
+          "location": "body",
+          "name": "code",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "constraint": {
+            "sensitive": true
+          },
+          "desc": "新登录密码",
+          "help": "替换旧密码并立即踢下其他设备的在线会话。",
+          "location": "body",
+          "name": "password",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "设备显示名称（选填）",
+          "help": "本次重设后登录设备的展示名。",
+          "location": "body",
+          "name": "device_label",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        }
+      ],
+      "path": "/term#recover",
+      "response": "{\"session_id\":\"sess_01J9REC\",\"heartbeat_interval_ms\":120000,\"session_ttl_ms\":360000}",
+      "response_schema": [
+        {
+          "desc": "心跳间隔（毫秒）",
+          "help": "新会话的推荐心跳间隔。",
+          "name": "heartbeat_interval_ms",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "会话标识",
+          "help": "密码重置后立即签发的新会话 ID。",
+          "name": "session_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "会话存活时长（毫秒）",
+          "help": "新会话无心跳时的最大存活毫秒数。",
+          "name": "session_ttl_ms",
+          "required": true,
+          "type": "number"
+        }
+      ],
+      "workflow": {
+        "previous": [
+          {
+            "label": "先获取找回密码验证码",
+            "name": "找回发码",
+            "path": "/term#request_recover_code"
+          }
+        ]
+      }
+    },
+    {
+      "auth": false,
+      "desc": "客户端再次启动时，凭本地加密保存的设备续签链（ReissueKeyID + ReissueKey）免密恢复会话并轮换新续签密钥。底层通过 POST /term 续签帧（BOOT=1, REIS=1 / ReissueReq）传输，对应 SDK 方法 Resume / resume。同机多开实例也会自动复用已建立的共享会话。",
+      "error_guidance": [
+        {
+          "action": "本地无设备链、设备链已被解绑或轮换失效时，引导用户重新进入登录界面执行首次登录。",
+          "code": 205,
+          "condition": "续签密钥无效或设备链已被吊销（协议状态 23 STATUS_REISSUE_KEY_INVALID / SDK 错误 sign_in_required）"
+        },
+        {
+          "action": "提示用户下载并安装新版本客户端。",
+          "code": 903,
+          "condition": "当前客户端版本已停用（协议状态 20 STATUS_VERSION_REVOKED）"
+        }
+      ],
+      "examples": {
+        "failure": "{\"status\":23,\"code\":\"sign_in_required\",\"category\":\"auth_session\"}",
+        "failure_code": 205,
+        "request": "{\"timeout_ms\":60000}",
+        "success": "{\"session_id\":\"sess_01J9REIS\",\"heartbeat_interval_ms\":120000,\"session_ttl_ms\":360000,\"rights_snapshot\":{\"active_tier\":\"TIME_TIER_MONTH\",\"expires_at\":1763539200000,\"time_valid\":true}}"
+      },
+      "method": "POST",
+      "name": "无感续签",
+      "params": [
+        {
+          "constraint": {
+            "minimum": 1000,
+            "unit": "ms"
+          },
+          "desc": "可选调用超时时间（毫秒，默认 60000）",
+          "help": "ReissueKeyID 与加密 Nonce 由 SDK 从本地安全存储自动读取并在续签成功后原子轮换，无需业务代码手动传递密钥。",
+          "location": "body",
+          "name": "timeout_ms",
+          "required": false,
+          "requirement": "optional",
+          "schema": "number",
+          "type": "number"
+        }
+      ],
+      "path": "/term#resume",
+      "response": "{\"session_id\":\"sess_01J9REIS\",\"heartbeat_interval_ms\":120000,\"session_ttl_ms\":360000,\"rights_snapshot\":{\"active_tier\":\"TIME_TIER_MONTH\",\"expires_at\":1763539200000,\"time_valid\":true}}",
+      "response_schema": [
+        {
+          "desc": "心跳间隔（毫秒）",
+          "help": "服务端下发的最新心跳周期。",
+          "name": "heartbeat_interval_ms",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "最新权限快照",
+          "fields": [
+            {
+              "desc": "当前时长档位",
+              "help": "续签时同步的最新时长档位。",
+              "name": "active_tier",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "desc": "授权到期时间戳（毫秒）",
+              "help": "最新授权到期时间（Unix 毫秒）。",
+              "name": "expires_at",
+              "required": false,
+              "type": "number"
+            },
+            {
+              "desc": "时长授权是否有效",
+              "help": "标识续签后授权是否有效。",
+              "name": "time_valid",
+              "required": false,
+              "type": "boolean"
+            }
+          ],
+          "help": "续签成功后同步的实时权益快照。",
+          "name": "rights_snapshot",
+          "required": true,
+          "type": "object"
+        },
+        {
+          "desc": "新会话标识",
+          "help": "续签重建后的新会话 ID。",
+          "name": "session_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "会话存活时长（毫秒）",
+          "help": "无心跳时新会话的最长存活毫秒数。",
+          "name": "session_ttl_ms",
+          "required": true,
+          "type": "number"
+        }
+      ],
+      "workflow": {
+        "previous": [
+          {
+            "label": "首次使用需先完成账号登录",
+            "name": "账号登录",
+            "path": "/term#sign_in_account"
+          },
+          {
+            "label": "或首次使用完成卡密登录",
+            "name": "卡密登录",
+            "path": "/term#sign_in_card"
+          }
+        ]
+      }
+    },
+    {
+      "auth": true,
+      "desc": "维持当前终端会话在线状态、统计日活并感知服务端待推送消息与强制踢下线。底层通过 POST /term 心跳旁路帧（BOOT=0, PING=1 / HeartbeatReq）传输，由 SDK 后台线程按 heartbeat_interval_ms 自动定期发送，业务代码通常无需手动调用。",
+      "error_guidance": [
+        {
+          "action": "SDK 收到会话失效后会自动尝试无感续签；若被强制踢下线或续签失败则回调 session_end 事件通知宿主界面。",
+          "code": 207,
+          "condition": "会话已过期（状态 22）或被管理员/其他设备强制断开（状态 29 STATUS_SESSION_KICKED）"
+        }
+      ],
+      "examples": {
+        "failure": "{\"status\":29,\"code\":\"refused\",\"category\":\"auth_session\"}",
+        "failure_code": 207,
+        "request": "{\"session_id\":\"sess_01J9X7K2\"}",
+        "success": "{\"hint_flag\":1}"
+      },
+      "method": "POST",
+      "name": "心跳保活",
+      "params": [
+        {
+          "desc": "当前在线会话 ID（由 SDK 自动填充）",
+          "help": "需配合当前会话的 SignKey 签名发送，用于快速续期在线态并更新用户活跃记录。",
+          "location": "body",
+          "name": "session_id",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        }
+      ],
+      "path": "/term#heartbeat",
+      "response": "{\"hint_flag\":1}",
+      "response_schema": [
+        {
+          "desc": "待拉取消息提示标记",
+          "help": "非 0 表示当前用户有尚未确认的云推送消息，SDK 会立即自动触发拉取消息动作并回调 OnMessage。",
+          "name": "hint_flag",
+          "required": true,
+          "type": "number"
+        }
+      ],
+      "workflow": {
+        "next": [
+          {
+            "label": "hint_flag 非零时自动拉取待展示消息",
+            "name": "拉取消息",
+            "path": "/term#msg_fetch"
+          }
+        ]
+      }
+    },
+    {
+      "auth": true,
+      "desc": "主动结束当前终端在线会话（并立即释放企业版浮动席位）。底层通过 POST /term 日常帧（ACTION_SESSION_END）传输，对应 SDK 方法 SignOut / sign_out。注意：结束会话后会保留本机设备续签链，除非调用方同时清空本地存储，否则下次仍可无感续签。",
+      "error_guidance": [
+        {
+          "action": "会话已结束时可安全视为退出成功，清理客户端内存态即可。",
+          "code": 207,
+          "condition": "会话在退出前已过期或被断开（协议状态 22 / 29）"
+        }
+      ],
+      "examples": {
+        "failure": "{\"status\":22,\"code\":\"refused\",\"category\":\"auth_session\"}",
+        "failure_code": 207,
+        "request": "{}",
+        "success": "{\"ended\":true}"
+      },
+      "method": "POST",
+      "name": "退出登录",
+      "params": [],
+      "path": "/term#sign_out",
+      "response": "{\"ended\":true}",
+      "response_schema": [
+        {
+          "desc": "是否已结束会话",
+          "help": "服务端在用当前会话密钥封好本条应答后立即注销会话，确保客户端能完整验签。",
+          "name": "ended",
+          "required": true,
+          "type": "boolean"
+        }
+      ],
+      "workflow": {
+        "previous": [
+          {
+            "label": "需先建立登录会话",
+            "name": "账号登录",
+            "path": "/term#sign_in_account"
+          }
+        ]
+      }
+    }
+  ]
+}

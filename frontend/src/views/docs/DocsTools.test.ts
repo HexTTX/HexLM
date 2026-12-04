@@ -787,6 +787,38 @@ describe('DocsTools', () => {
     expect(document.body.querySelector('[role="dialog"]')?.textContent).toContain('"message": "ok"')
   })
 
+  it('filters out binary terminal frame paths from quick selectors', async () => {
+    mockedApiGet.mockResolvedValueOnce({
+      data: {
+        groups: [
+          {
+            id: 'client-auth',
+            scope: 'client',
+            endpoints: [
+              { method: 'POST', path: '/term#sign_in_account', name: '账号登录', auth: false }
+            ]
+          },
+          {
+            id: 'client-direct',
+            scope: 'client',
+            endpoints: [
+              { method: 'POST', path: '/term', name: '终端通信', auth: false },
+              { method: 'GET', path: '/api/store/:storeId', name: '商城详情', auth: false }
+            ]
+          }
+        ]
+      }
+    } as never)
+
+    const wrapper = await mountDocsTools()
+
+    expect(wrapper.text()).toContain('商城详情')
+    expect(wrapper.text()).toContain('/api/store/:storeId')
+    expect(wrapper.text()).not.toContain('账号登录')
+    expect(wrapper.text()).not.toContain('终端通信')
+    expect(wrapper.text()).toContain('1 个')
+  })
+
   it('falls back to local quick paths when api docs request fails', async () => {
     mockedApiGet.mockRejectedValueOnce(new Error('network error'))
 

@@ -68,13 +68,16 @@ func buildOpenAPIDocument(docs gin.H) gin.H {
 
 	for _, group := range groups {
 		groupName := stringValue(group["name"])
-		tags = append(tags, gin.H{
-			"name":        groupName,
-			"description": stringValue(group["desc"]),
-		})
+		groupHasOperation := false
 
 		for _, endpoint := range toGinHList(group["endpoints"]) {
-			path := openAPIPath(stringValue(endpoint["path"]))
+			rawPath := stringValue(endpoint["path"])
+			// Logical terminal sub-actions (/term#<action>) travel over POST /term's binary frame
+			// and are excluded from OpenAPI HTTP paths so the exported spec stays valid OpenAPI 3.0.
+			if strings.Contains(rawPath, "#") {
+				continue
+			}
+			path := openAPIPath(rawPath)
 			method := strings.ToLower(stringValue(endpoint["method"]))
 			if path == "" || method == "" {
 				continue
@@ -86,6 +89,14 @@ func buildOpenAPIDocument(docs gin.H) gin.H {
 				paths[path] = pathItem
 			}
 			pathItem[method] = buildOpenAPIOperation(groupName, endpoint)
+			groupHasOperation = true
+		}
+
+		if groupHasOperation {
+			tags = append(tags, gin.H{
+				"name":        groupName,
+				"description": stringValue(group["desc"]),
+			})
 		}
 	}
 
