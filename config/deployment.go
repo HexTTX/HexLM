@@ -39,10 +39,11 @@ const (
 var ErrShapeNeedsRedis = errors.New("deployment.shape is multi but Redis is not enabled")
 
 func deployment() DeploymentConfig {
-	if ConfigData == nil {
+	cfg := Current()
+	if cfg == nil {
 		return DeploymentConfig{}
 	}
-	return ConfigData.Deployment
+	return cfg.Deployment
 }
 
 // GetDeploymentShape returns the shape the server runs in: single without Redis, otherwise what

@@ -37,17 +37,19 @@ const (
 )
 
 func dataHost() DataHostConfig {
-	if ConfigData == nil {
+	cfg := Current()
+	if cfg == nil {
 		return DataHostConfig{}
 	}
-	return ConfigData.DataHost
+	return cfg.DataHost
 }
 
 func presign() PresignConfig {
-	if ConfigData == nil {
+	cfg := Current()
+	if cfg == nil {
 		return PresignConfig{}
 	}
-	return ConfigData.Presign
+	return cfg.Presign
 }
 
 // DataHostLimits are the platform's bounds on hosted files.

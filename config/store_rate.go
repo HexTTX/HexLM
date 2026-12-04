@@ -44,9 +44,10 @@ type StoreRateLimits struct {
 // GetStoreRateLimits returns the buyer page limits. Shared exit entries that are not an address
 // or a network are left out.
 func GetStoreRateLimits() StoreRateLimits {
+	cfg := Current()
 	var c StoreRateConfig
-	if ConfigData != nil {
-		c = ConfigData.StoreRate
+	if cfg != nil {
+		c = cfg.StoreRate
 	}
 	limits := StoreRateLimits{
 		OrderPerMinute:         boundedInt(c.OrderPerMinute, DefaultStoreOrderPerMinute, 1, maxStoreRate),

@@ -339,8 +339,46 @@ var (
 	ConfigPath         string
 	ConfigFileExists   bool
 	randomSecretReader io.Reader = rand.Reader
+	configMu           sync.RWMutex
 	jwtPersistenceMu   sync.Mutex
 )
+
+// Current returns the active configuration snapshot under a read lock.
+// Runtime config updates always publish a freshly cloned *Config via PublishConfig
+// or SetCurrent, so callers can safely read fields from the returned snapshot.
+func Current() *Config {
+	configMu.RLock()
+	cfg := ConfigData
+	configMu.RUnlock()
+	return cfg
+}
+
+// CurrentPath returns the active configuration file path under a read lock.
+func CurrentPath() string {
+	configMu.RLock()
+	p := ConfigPath
+	configMu.RUnlock()
+	return p
+}
+
+// SetCurrent atomically replaces the active configuration pointer.
+func SetCurrent(cfg *Config) {
+	configMu.Lock()
+	ConfigData = cfg
+	configMu.Unlock()
+}
+
+// UpdateDatabaseType replaces the published configuration with a copy whose Database.Type is dbType.
+func UpdateDatabaseType(dbType string) {
+	configMu.Lock()
+	defer configMu.Unlock()
+	if ConfigData == nil {
+		return
+	}
+	copied := *ConfigData
+	copied.Database.Type = dbType
+	ConfigData = &copied
+}
 
 func normalizeConfigPath(configPath string) string {
 	if configPath == "" {
@@ -366,8 +404,9 @@ func getFallbackConfigDir() string {
 
 // GetConfigDir 返回当前配置文件所在目录
 func GetConfigDir() string {
-	if ConfigPath != "" {
-		return filepath.Dir(ConfigPath)
+	cfgPath := CurrentPath()
+	if cfgPath != "" {
+		return filepath.Dir(cfgPath)
 	}
 	return getFallbackConfigDir()
 }
@@ -460,147 +499,155 @@ func resolveAssetCandidate(dir, name string) (string, bool) {
 
 // LoadConfig 加载配置文件
 func LoadConfig(configPath string) error {
-	ConfigPath = normalizeConfigPath(configPath)
+	normalizedPath := normalizeConfigPath(configPath)
 
-	if _, err := os.Stat(ConfigPath); os.IsNotExist(err) {
-		ConfigData = DefaultConfig()
+	if _, err := os.Stat(normalizedPath); os.IsNotExist(err) {
+		cfg := DefaultConfig()
+		applyEnvOverrides(cfg)
+		configMu.Lock()
+		ConfigPath = normalizedPath
+		ConfigData = cfg
 		ConfigFileExists = false
-		applyEnvOverrides()
+		configMu.Unlock()
 		return nil
 	}
 
-	data, err := os.ReadFile(ConfigPath) // #nosec G304 -- startup configuration path is selected by the local operator
+	data, err := os.ReadFile(normalizedPath) // #nosec G304 -- startup configuration path is selected by the local operator
 	if err != nil {
 		return fmt.Errorf("读取配置文件失败: %w", err)
 	}
 
-	var config Config
-	if err := yaml.Unmarshal(data, &config); err != nil {
+	var loaded Config
+	if err := yaml.Unmarshal(data, &loaded); err != nil {
 		return fmt.Errorf("解析配置文件失败: %w", err)
 	}
 
-	ConfigData = &config
-	ConfigFileExists = true
-
+	cfg := &loaded
 	// 应用环境变量覆盖；后续默认密钥处理以最终环境为准。
-	applyEnvOverrides()
+	applyEnvOverrides(cfg)
 
-	if ConfigData.JWT.Secret == "" || ConfigData.JWT.Secret == "HexLm-Secret-Key-Change-Me" {
-		if !strings.EqualFold(ConfigData.App.Environment, "production") {
+	if cfg.JWT.Secret == "" || cfg.JWT.Secret == "HexLm-Secret-Key-Change-Me" {
+		if !strings.EqualFold(cfg.App.Environment, "production") {
 			newSecret := generateRandomSecret()
-			ConfigData.JWT.Secret = newSecret
-			ConfigData.JWT.Version = 1
-			if err := saveConfig(ConfigPath); err != nil {
+			cfg.JWT.Secret = newSecret
+			cfg.JWT.Version = 1
+			if err := persistJWTConfig(normalizedPath, cfg); err != nil {
 				fmt.Printf("警告：已生成新的 JWT 密钥，但保存到配置文件失败: %v\n", err)
 			} else {
 				fmt.Printf("已自动生成新的 JWT 密钥并保存到配置文件\n")
 			}
 		}
-	} else if ConfigData.JWT.Version == 0 {
-		ConfigData.JWT.Version = 1
-		if err := saveConfig(ConfigPath); err != nil {
+	} else if cfg.JWT.Version == 0 {
+		cfg.JWT.Version = 1
+		if err := persistJWTConfig(normalizedPath, cfg); err != nil {
 			return fmt.Errorf("保存 JWT 密钥版本失败: %w", err)
 		}
 	}
+
+	configMu.Lock()
+	ConfigPath = normalizedPath
+	ConfigData = cfg
+	ConfigFileExists = true
+	configMu.Unlock()
 
 	return nil
 }
 
 // applyEnvOverrides 应用环境变量覆盖配置
 // 环境变量优先级高于配置文件
-func applyEnvOverrides() {
-	applyDatabaseEnvOverrides()
-	applyRedisEnvOverrides()
-	applyAuthEnvOverrides()
-	applyAlertEnvOverrides()
-	applyQueueEnvOverrides()
-	applyServerEnvOverrides()
-	applyLoggingEnvOverrides()
-	applyAuditLogEnvOverrides()
-	applyAppEnvOverrides()
-	applyPreflightEnvOverrides()
+func applyEnvOverrides(cfg *Config) {
+	applyDatabaseEnvOverrides(cfg)
+	applyRedisEnvOverrides(cfg)
+	applyAuthEnvOverrides(cfg)
+	applyAlertEnvOverrides(cfg)
+	applyQueueEnvOverrides(cfg)
+	applyServerEnvOverrides(cfg)
+	applyLoggingEnvOverrides(cfg)
+	applyAuditLogEnvOverrides(cfg)
+	applyAppEnvOverrides(cfg)
+	applyPreflightEnvOverrides(cfg)
 }
 
-func applyDatabaseEnvOverrides() {
-	applyStringEnv("DB_TYPE", &ConfigData.Database.Type)
-	applyStringEnv("DB_PATH", &ConfigData.Database.Path)
-	applyStringEnv("DB_HOST", &ConfigData.Database.Host)
-	applyPortEnv("DB_PORT", &ConfigData.Database.Port)
-	applyStringEnv("DB_USERNAME", &ConfigData.Database.Username)
-	applyStringEnv("DB_PASSWORD", &ConfigData.Database.Password)
-	applyStringEnv("DB_NAME", &ConfigData.Database.Name)
-	applyStringEnv("DB_CHARSET", &ConfigData.Database.Charset)
-	applyStringEnv("DB_SSL_MODE", &ConfigData.Database.SSLMode)
-	applyPositiveIntEnv("DB_MAX_IDLE_CONNS", &ConfigData.Database.MaxIdleConns)
-	applyPositiveIntEnv("DB_MAX_OPEN_CONNS", &ConfigData.Database.MaxOpenConns)
-	applyPositiveIntEnv("DB_CONN_MAX_LIFETIME", &ConfigData.Database.ConnMaxLifetime)
-	applyPositiveIntEnv("DB_CONN_MAX_IDLE_TIME", &ConfigData.Database.ConnMaxIdleTime)
-	applyBoolEnv("DB_AUTO_MIGRATE", &ConfigData.Database.AutoMigrate)
-	applyBoolEnv("DB_AUTO_SEED", &ConfigData.Database.AutoSeed)
+func applyDatabaseEnvOverrides(cfg *Config) {
+	applyStringEnv("DB_TYPE", &cfg.Database.Type)
+	applyStringEnv("DB_PATH", &cfg.Database.Path)
+	applyStringEnv("DB_HOST", &cfg.Database.Host)
+	applyPortEnv("DB_PORT", &cfg.Database.Port)
+	applyStringEnv("DB_USERNAME", &cfg.Database.Username)
+	applyStringEnv("DB_PASSWORD", &cfg.Database.Password)
+	applyStringEnv("DB_NAME", &cfg.Database.Name)
+	applyStringEnv("DB_CHARSET", &cfg.Database.Charset)
+	applyStringEnv("DB_SSL_MODE", &cfg.Database.SSLMode)
+	applyPositiveIntEnv("DB_MAX_IDLE_CONNS", &cfg.Database.MaxIdleConns)
+	applyPositiveIntEnv("DB_MAX_OPEN_CONNS", &cfg.Database.MaxOpenConns)
+	applyPositiveIntEnv("DB_CONN_MAX_LIFETIME", &cfg.Database.ConnMaxLifetime)
+	applyPositiveIntEnv("DB_CONN_MAX_IDLE_TIME", &cfg.Database.ConnMaxIdleTime)
+	applyBoolEnv("DB_AUTO_MIGRATE", &cfg.Database.AutoMigrate)
+	applyBoolEnv("DB_AUTO_SEED", &cfg.Database.AutoSeed)
 }
 
-func applyRedisEnvOverrides() {
-	applyBoolEnv("REDIS_ENABLED", &ConfigData.Redis.Enabled)
-	applyBoolEnv("REDIS_REQUIRED", &ConfigData.Redis.Required)
-	applyStringEnv("REDIS_ADDR", &ConfigData.Redis.Addr)
-	applyStringEnv("REDIS_PASSWORD", &ConfigData.Redis.Password)
-	applyIntEnv("REDIS_DB", &ConfigData.Redis.DB)
-	applyStringEnv("DEPLOYMENT_SHAPE", &ConfigData.Deployment.Shape)
+func applyRedisEnvOverrides(cfg *Config) {
+	applyBoolEnv("REDIS_ENABLED", &cfg.Redis.Enabled)
+	applyBoolEnv("REDIS_REQUIRED", &cfg.Redis.Required)
+	applyStringEnv("REDIS_ADDR", &cfg.Redis.Addr)
+	applyStringEnv("REDIS_PASSWORD", &cfg.Redis.Password)
+	applyIntEnv("REDIS_DB", &cfg.Redis.DB)
+	applyStringEnv("DEPLOYMENT_SHAPE", &cfg.Deployment.Shape)
 }
 
-func applyAuthEnvOverrides() {
-	applyStringEnv("JWT_SECRET", &ConfigData.JWT.Secret)
-	applyIntEnv("JWT_ACCESS_TOKEN_EXPIRE", &ConfigData.JWT.AccessTokenExpire)
-	applyIntEnv("JWT_REFRESH_TOKEN_EXPIRE", &ConfigData.JWT.RefreshTokenExpire)
-	applyIntEnv("BCRYPT_COST", &ConfigData.Password.BcryptCost)
-	applyTransformedStringEnv("CSRF_SAME_SITE", &ConfigData.CSRF.SameSite, func(value string) string {
+func applyAuthEnvOverrides(cfg *Config) {
+	applyStringEnv("JWT_SECRET", &cfg.JWT.Secret)
+	applyIntEnv("JWT_ACCESS_TOKEN_EXPIRE", &cfg.JWT.AccessTokenExpire)
+	applyIntEnv("JWT_REFRESH_TOKEN_EXPIRE", &cfg.JWT.RefreshTokenExpire)
+	applyIntEnv("BCRYPT_COST", &cfg.Password.BcryptCost)
+	applyTransformedStringEnv("CSRF_SAME_SITE", &cfg.CSRF.SameSite, func(value string) string {
 		return strings.ToLower(strings.TrimSpace(value))
 	})
-	applyBoolEnv("CSRF_COOKIE_SECURE", &ConfigData.CSRF.CookieSecure)
+	applyBoolEnv("CSRF_COOKIE_SECURE", &cfg.CSRF.CookieSecure)
 }
 
-func applyAuditLogEnvOverrides() {
-	applyIntEnv("AUDIT_LOG_RETENTION_DAYS", &ConfigData.AuditLog.RetentionDays)
-	applyPositiveIntEnv("AUDIT_LOG_CLEANUP_INTERVAL", &ConfigData.AuditLog.CleanupInterval)
+func applyAuditLogEnvOverrides(cfg *Config) {
+	applyIntEnv("AUDIT_LOG_RETENTION_DAYS", &cfg.AuditLog.RetentionDays)
+	applyPositiveIntEnv("AUDIT_LOG_CLEANUP_INTERVAL", &cfg.AuditLog.CleanupInterval)
 }
 
-func applyAlertEnvOverrides() {
-	applyBoolEnv("ALERT_ENABLED", &ConfigData.Alert.Enabled)
-	applyStringEnv("ALERT_WEBHOOK_URL", &ConfigData.Alert.WebhookURL)
-	applyStringEnv("ALERT_SOURCE", &ConfigData.Alert.Source)
-	applyIntEnv("ALERT_DEDUP_WINDOW", &ConfigData.Alert.DedupWindow)
-	applyIntEnv("ALERT_SEND_TIMEOUT", &ConfigData.Alert.SendTimeout)
+func applyAlertEnvOverrides(cfg *Config) {
+	applyBoolEnv("ALERT_ENABLED", &cfg.Alert.Enabled)
+	applyStringEnv("ALERT_WEBHOOK_URL", &cfg.Alert.WebhookURL)
+	applyStringEnv("ALERT_SOURCE", &cfg.Alert.Source)
+	applyIntEnv("ALERT_DEDUP_WINDOW", &cfg.Alert.DedupWindow)
+	applyIntEnv("ALERT_SEND_TIMEOUT", &cfg.Alert.SendTimeout)
 }
 
-func applyQueueEnvOverrides() {
-	applyStringEnv("QUEUE_DRIVER", &ConfigData.Queue.Driver)
-	applyIntEnv("QUEUE_WORKERS", &ConfigData.Queue.Workers)
-	applyIntEnv("QUEUE_SIZE", &ConfigData.Queue.Size)
+func applyQueueEnvOverrides(cfg *Config) {
+	applyStringEnv("QUEUE_DRIVER", &cfg.Queue.Driver)
+	applyIntEnv("QUEUE_WORKERS", &cfg.Queue.Workers)
+	applyIntEnv("QUEUE_SIZE", &cfg.Queue.Size)
 }
 
-func applyServerEnvOverrides() {
-	applyPortEnv("SERVER_PORT", &ConfigData.Server.Port)
-	applyStringEnv("SERVER_HOST", &ConfigData.Server.Host)
-	applyStringEnv("SERVER_PROXY_MODE", &ConfigData.Server.ProxyMode)
-	applyStringSliceEnv("SERVER_TRUSTED_PROXIES", &ConfigData.Server.TrustedProxies)
+func applyServerEnvOverrides(cfg *Config) {
+	applyPortEnv("SERVER_PORT", &cfg.Server.Port)
+	applyStringEnv("SERVER_HOST", &cfg.Server.Host)
+	applyStringEnv("SERVER_PROXY_MODE", &cfg.Server.ProxyMode)
+	applyStringSliceEnv("SERVER_TRUSTED_PROXIES", &cfg.Server.TrustedProxies)
 }
 
-func applyLoggingEnvOverrides() {
-	applyStringEnv("LOG_LEVEL", &ConfigData.Logging.Level)
+func applyLoggingEnvOverrides(cfg *Config) {
+	applyStringEnv("LOG_LEVEL", &cfg.Logging.Level)
 }
 
-func applyAppEnvOverrides() {
-	applyStringEnv("APP_ENV", &ConfigData.App.Environment)
-	applyTransformedStringEnv("APP_PUBLIC_BASE_URL", &ConfigData.App.PublicBaseURL, func(value string) string {
+func applyAppEnvOverrides(cfg *Config) {
+	applyStringEnv("APP_ENV", &cfg.App.Environment)
+	applyTransformedStringEnv("APP_PUBLIC_BASE_URL", &cfg.App.PublicBaseURL, func(value string) string {
 		return strings.TrimRight(value, "/")
 	})
 }
 
-func applyPreflightEnvOverrides() {
-	applyBoolEnv("SECURITY_PREFLIGHT_BYPASS", &ConfigData.Preflight.Bypass)
-	applyBoolEnv("PRODUCTION_SECURITY_PREFLIGHT_BYPASS", &ConfigData.Preflight.Bypass)
-	applyStringEnv("SECURITY_PREFLIGHT_BYPASS_REASON", &ConfigData.Preflight.BypassReason)
-	applyStringEnv("PRODUCTION_SECURITY_PREFLIGHT_BYPASS_REASON", &ConfigData.Preflight.BypassReason)
+func applyPreflightEnvOverrides(cfg *Config) {
+	applyBoolEnv("SECURITY_PREFLIGHT_BYPASS", &cfg.Preflight.Bypass)
+	applyBoolEnv("PRODUCTION_SECURITY_PREFLIGHT_BYPASS", &cfg.Preflight.Bypass)
+	applyStringEnv("SECURITY_PREFLIGHT_BYPASS_REASON", &cfg.Preflight.BypassReason)
+	applyStringEnv("PRODUCTION_SECURITY_PREFLIGHT_BYPASS_REASON", &cfg.Preflight.BypassReason)
 }
 
 func applyStringEnv(name string, target *string) {
@@ -690,14 +737,17 @@ func GenerateInstallJWTSecret() string {
 
 // saveConfig 保存配置到文件（只更新 JWT secret 和 version 字段，保留注释）
 func saveConfig(configPath string) error {
-	if ConfigData == nil {
+	cfg := Current()
+	if cfg == nil {
 		return fmt.Errorf("配置未初始化")
 	}
-	if err := persistJWTConfig(configPath, ConfigData); err != nil {
+	if err := persistJWTConfig(configPath, cfg); err != nil {
 		return err
 	}
 
+	configMu.Lock()
 	ConfigFileExists = true
+	configMu.Unlock()
 	return nil
 }
 
@@ -799,14 +849,17 @@ func setYAMLMappingScalar(mapping *yaml.Node, name, value string) {
 
 // SaveFullConfig 完整写入配置文件
 func SaveFullConfig(configPath string) error {
-	if ConfigData == nil {
+	cfg := Current()
+	if cfg == nil {
 		return fmt.Errorf("配置未初始化")
 	}
-	if err := SaveFullConfigValue(configPath, ConfigData); err != nil {
+	if err := SaveFullConfigValue(configPath, cfg); err != nil {
 		return err
 	}
+	configMu.Lock()
 	ConfigPath = normalizeConfigPath(configPath)
 	ConfigFileExists = true
+	configMu.Unlock()
 	return nil
 }
 
@@ -835,9 +888,11 @@ func PublishConfig(cfg *Config, configPath string) error {
 	if cfg == nil {
 		return fmt.Errorf("配置未初始化")
 	}
+	configMu.Lock()
 	ConfigData = cfg
 	ConfigPath = normalizeConfigPath(configPath)
 	ConfigFileExists = true
+	configMu.Unlock()
 	return nil
 }
 
@@ -1002,8 +1057,9 @@ func DefaultConfig() *Config {
 
 // GetServerPort 获取服务器端口
 func GetServerPort() int {
-	if ConfigData != nil {
-		return ConfigData.Server.Port
+	cfg := Current()
+	if cfg != nil {
+		return cfg.Server.Port
 	}
 	return 8080
 }
@@ -1011,17 +1067,19 @@ func GetServerPort() int {
 // GetServerHost 获取服务器监听地址
 // 默认返回 "0.0.0.0" 以支持外部访问
 func GetServerHost() string {
-	if ConfigData != nil && ConfigData.Server.Host != "" {
-		return ConfigData.Server.Host
+	cfg := Current()
+	if cfg != nil && cfg.Server.Host != "" {
+		return cfg.Server.Host
 	}
 	return "0.0.0.0"
 }
 
 // GetServerProxyMode returns a supported proxy mode, failing safely to direct.
 func GetServerProxyMode() string {
+	cfg := Current()
 	mode := "direct"
-	if ConfigData != nil {
-		mode = strings.ToLower(strings.TrimSpace(ConfigData.Server.ProxyMode))
+	if cfg != nil {
+		mode = strings.ToLower(strings.TrimSpace(cfg.Server.ProxyMode))
 	}
 	switch mode {
 	case "auto", "nginx", "caddy", "direct":
@@ -1033,10 +1091,11 @@ func GetServerProxyMode() string {
 
 // GetServerTrustedProxies returns a normalized copy of configured proxy CIDRs.
 func GetServerTrustedProxies() []string {
-	if ConfigData == nil {
+	cfg := Current()
+	if cfg == nil {
 		return nil
 	}
-	return splitCommaSeparated(strings.Join(ConfigData.Server.TrustedProxies, ","))
+	return splitCommaSeparated(strings.Join(cfg.Server.TrustedProxies, ","))
 }
 
 func splitCommaSeparated(value string) []string {
@@ -1052,9 +1111,10 @@ func splitCommaSeparated(value string) []string {
 
 // GetDatabaseConfig 获取数据库配置
 func GetDatabaseConfig() DatabaseConfig {
+	cfg := Current()
 	var dbConfig DatabaseConfig
-	if ConfigData != nil {
-		dbConfig = ConfigData.Database
+	if cfg != nil {
+		dbConfig = cfg.Database
 	} else {
 		dbConfig = DefaultConfig().Database
 	}
@@ -1084,8 +1144,9 @@ func NormalizeDatabaseType(dbType string) string {
 
 // GetDatabaseType 获取数据库类型
 func GetDatabaseType() string {
-	if ConfigData != nil && ConfigData.Database.Type != "" {
-		return NormalizeDatabaseType(ConfigData.Database.Type)
+	cfg := Current()
+	if cfg != nil && cfg.Database.Type != "" {
+		return NormalizeDatabaseType(cfg.Database.Type)
 	}
 	return "sqlite"
 }
@@ -1097,92 +1158,103 @@ func GetDatabasePath() string {
 
 // GetDatabaseCharset 获取数据库字符集
 func GetDatabaseCharset() string {
-	if ConfigData != nil && ConfigData.Database.Charset != "" {
-		return ConfigData.Database.Charset
+	cfg := Current()
+	if cfg != nil && cfg.Database.Charset != "" {
+		return cfg.Database.Charset
 	}
 	return "utf8mb4"
 }
 
 // GetDatabaseMaxIdleConns 获取最大空闲连接数
 func GetDatabaseMaxIdleConns() int {
-	if ConfigData != nil {
-		return ConfigData.Database.MaxIdleConns
+	cfg := Current()
+	if cfg != nil {
+		return cfg.Database.MaxIdleConns
 	}
 	return 10 // 默认 10，适合中小型应用
 }
 
 // GetDatabaseMaxOpenConns 获取最大打开连接数
 func GetDatabaseMaxOpenConns() int {
-	if ConfigData != nil {
-		return ConfigData.Database.MaxOpenConns
+	cfg := Current()
+	if cfg != nil {
+		return cfg.Database.MaxOpenConns
 	}
 	return 50 // 默认 50，适合中小型应用
 }
 
 // GetDatabaseConnMaxLifetime 获取连接最大生命周期
 func GetDatabaseConnMaxLifetime() time.Duration {
-	if ConfigData != nil {
-		return time.Duration(ConfigData.Database.ConnMaxLifetime) * time.Second
+	cfg := Current()
+	if cfg != nil {
+		return time.Duration(cfg.Database.ConnMaxLifetime) * time.Second
 	}
 	return 2 * time.Hour // 默认 2 小时
 }
 
 // GetDatabaseConnMaxIdleTime 获取连接最大空闲时间
 func GetDatabaseConnMaxIdleTime() time.Duration {
-	if ConfigData != nil {
-		return time.Duration(ConfigData.Database.ConnMaxIdleTime) * time.Second
+	cfg := Current()
+	if cfg != nil {
+		return time.Duration(cfg.Database.ConnMaxIdleTime) * time.Second
 	}
 	return 10 * time.Minute
 }
 
 // GetDatabaseSlowQueryThreshold 获取慢查询阈值（毫秒）
 func GetDatabaseSlowQueryThreshold() int {
-	if ConfigData != nil {
-		return ConfigData.Database.SlowQueryThreshold
+	cfg := Current()
+	if cfg != nil {
+		return cfg.Database.SlowQueryThreshold
 	}
 	return 500 // 默认 500 毫秒
 }
 
 // GetDatabaseSlowQueryAlert 获取慢查询告警阈值（数量）
 func GetDatabaseSlowQueryAlert() int {
-	if ConfigData != nil {
-		return ConfigData.Database.SlowQueryAlert
+	cfg := Current()
+	if cfg != nil {
+		return cfg.Database.SlowQueryAlert
 	}
 	return 10 // 默认 10 个慢查询
 }
 
 // GetDatabaseSlowQueryWindow 获取慢查询告警窗口期（秒）
 func GetDatabaseSlowQueryWindow() int {
-	if ConfigData != nil {
-		return ConfigData.Database.SlowQueryWindow
+	cfg := Current()
+	if cfg != nil {
+		return cfg.Database.SlowQueryWindow
 	}
 	return 300 // 默认 5 分钟（300秒）
 }
 
 // GetDatabaseAutoMigrate 获取是否自动迁移（生产环境建议关闭）
 func GetDatabaseAutoMigrate() bool {
-	if ConfigData != nil {
-		return ConfigData.Database.AutoMigrate
+	cfg := Current()
+	if cfg != nil {
+		return cfg.Database.AutoMigrate
 	}
 	return true // 默认开启（保持开发体验）
 }
 
 // GetDatabaseAutoSeed 获取是否自动种子数据（生产环境建议关闭）
 func GetDatabaseAutoSeed() bool {
-	if ConfigData != nil {
-		return ConfigData.Database.AutoSeed
+	cfg := Current()
+	if cfg != nil {
+		return cfg.Database.AutoSeed
 	}
 	return true // 默认开启（保持开发体验）
 }
 
 // GetSecurityConfig 获取安全响应头配置
 func GetSecurityConfig() SecurityConfig {
+	cfg := Current()
 	defaults := DefaultConfig().Security
-	if ConfigData == nil {
+	if cfg == nil {
 		return defaults
 	}
 
-	security := ConfigData.Security
+	security := cfg.Security
 	if security.CSP.Policy == "" {
 		security.CSP.Policy = defaults.CSP.Policy
 	}
@@ -1197,72 +1269,81 @@ func GetSecurityConfig() SecurityConfig {
 
 // GetSecurityPreflightBypass 获取是否显式绕过生产安全预检。
 func GetSecurityPreflightBypass() bool {
-	if ConfigData != nil {
-		return ConfigData.Preflight.Bypass
+	cfg := Current()
+	if cfg != nil {
+		return cfg.Preflight.Bypass
 	}
 	return false
 }
 
 // GetSecurityPreflightBypassReason 获取生产安全预检绕过原因。
 func GetSecurityPreflightBypassReason() string {
-	if ConfigData != nil {
-		return ConfigData.Preflight.BypassReason
+	cfg := Current()
+	if cfg != nil {
+		return cfg.Preflight.BypassReason
 	}
 	return ""
 }
 
 // IsRedisEnabled 检查Redis是否启用
 func IsRedisEnabled() bool {
-	if ConfigData != nil {
-		return ConfigData.Redis.Enabled
+	cfg := Current()
+	if cfg != nil {
+		return cfg.Redis.Enabled
 	}
 	return false
 }
 
 // IsRedisRequired 检查当前部署是否要求 Redis 必须可用。
 func IsRedisRequired() bool {
-	if ConfigData != nil {
-		return ConfigData.Redis.Required
+	cfg := Current()
+	if cfg != nil {
+		return cfg.Redis.Required
 	}
 	return false
 }
 
 // GetRedisAddr 获取Redis地址
 func GetRedisAddr() string {
-	if ConfigData != nil {
-		return ConfigData.Redis.Addr
+	cfg := Current()
+	if cfg != nil {
+		return cfg.Redis.Addr
 	}
 	return "localhost:6379"
 }
 
 // GetRedisPassword 获取Redis密码
 func GetRedisPassword() string {
-	if ConfigData != nil {
-		return ConfigData.Redis.Password
+	cfg := Current()
+	if cfg != nil {
+		return cfg.Redis.Password
 	}
 	return ""
 }
 
 // GetRedisDB 获取Redis数据库
 func GetRedisDB() int {
-	if ConfigData != nil {
-		return ConfigData.Redis.DB
+	cfg := Current()
+	if cfg != nil {
+		return cfg.Redis.DB
 	}
 	return 0
 }
 
 // GetMemoryCacheMaxSize 获取内存缓存最大项数
 func GetMemoryCacheMaxSize() int {
-	if ConfigData != nil {
-		return ConfigData.MemoryCache.MaxSize
+	cfg := Current()
+	if cfg != nil {
+		return cfg.MemoryCache.MaxSize
 	}
 	return 10000 // 默认 10000 项
 }
 
 // GetMemoryCacheCleanupInterval 获取内存缓存清理间隔
 func GetMemoryCacheCleanupInterval() time.Duration {
-	if ConfigData != nil {
-		interval := time.Duration(ConfigData.MemoryCache.CleanupInterval) * time.Second
+	cfg := Current()
+	if cfg != nil {
+		interval := time.Duration(cfg.MemoryCache.CleanupInterval) * time.Second
 		if interval > 0 {
 			return interval
 		}
@@ -1274,12 +1355,13 @@ func GetMemoryCacheCleanupInterval() time.Duration {
 // window. A negative configured value explicitly disables cleanup; zero uses
 // the safe default for backwards-compatible configuration files.
 func GetAuditLogRetentionDays() int {
-	if ConfigData != nil {
-		if ConfigData.AuditLog.RetentionDays < 0 {
+	cfg := Current()
+	if cfg != nil {
+		if cfg.AuditLog.RetentionDays < 0 {
 			return 0
 		}
-		if ConfigData.AuditLog.RetentionDays > 0 {
-			return ConfigData.AuditLog.RetentionDays
+		if cfg.AuditLog.RetentionDays > 0 {
+			return cfg.AuditLog.RetentionDays
 		}
 	}
 	return 90
@@ -1287,8 +1369,9 @@ func GetAuditLogRetentionDays() int {
 
 // GetAuditLogCleanupInterval returns the database authentication-log cleanup interval.
 func GetAuditLogCleanupInterval() time.Duration {
-	if ConfigData != nil && ConfigData.AuditLog.CleanupInterval > 0 {
-		return time.Duration(ConfigData.AuditLog.CleanupInterval) * time.Second
+	cfg := Current()
+	if cfg != nil && cfg.AuditLog.CleanupInterval > 0 {
+		return time.Duration(cfg.AuditLog.CleanupInterval) * time.Second
 	}
 	return 24 * time.Hour
 }
@@ -1296,8 +1379,9 @@ func GetAuditLogCleanupInterval() time.Duration {
 // GetBcryptCost returns the validated cost for newly generated bcrypt hashes.
 // Existing hashes carry their own cost and are verified independently.
 func GetBcryptCost() int {
-	if ConfigData != nil && ConfigData.Password.BcryptCost >= bcrypt.MinCost && ConfigData.Password.BcryptCost <= bcrypt.MaxCost {
-		return ConfigData.Password.BcryptCost
+	cfg := Current()
+	if cfg != nil && cfg.Password.BcryptCost >= bcrypt.MinCost && cfg.Password.BcryptCost <= bcrypt.MaxCost {
+		return cfg.Password.BcryptCost
 	}
 	return bcrypt.DefaultCost
 }
@@ -1315,17 +1399,19 @@ const (
 // GetPasswordKdfMemoryKiB returns the Argon2id memory for new end-user password hashes in KiB.
 // Out-of-range values fall back to the default rather than producing a weak or unrunnable hash.
 func GetPasswordKdfMemoryKiB() uint32 {
+	cfg := Current()
 	memory := DefaultKdfMemoryMiB
-	if ConfigData != nil && ConfigData.Password.KdfMemory >= minKdfMemoryMiB && ConfigData.Password.KdfMemory <= maxKdfMemoryMiB {
-		memory = ConfigData.Password.KdfMemory
+	if cfg != nil && cfg.Password.KdfMemory >= minKdfMemoryMiB && cfg.Password.KdfMemory <= maxKdfMemoryMiB {
+		memory = cfg.Password.KdfMemory
 	}
 	return uint32(memory) * 1024
 }
 
 // GetPasswordKdfTime returns the Argon2id pass count for new end-user password hashes.
 func GetPasswordKdfTime() uint32 {
-	if ConfigData != nil && ConfigData.Password.KdfTime >= minKdfTime && ConfigData.Password.KdfTime <= maxKdfTime {
-		return uint32(ConfigData.Password.KdfTime)
+	cfg := Current()
+	if cfg != nil && cfg.Password.KdfTime >= minKdfTime && cfg.Password.KdfTime <= maxKdfTime {
+		return uint32(cfg.Password.KdfTime)
 	}
 	return DefaultKdfTime
 }
@@ -1352,8 +1438,9 @@ const (
 
 // GetTrialCap returns how many live trial cards one line may hold at once.
 func GetTrialCap() int {
-	if ConfigData != nil && ConfigData.CardIssue.TrialCap >= 1 && ConfigData.CardIssue.TrialCap <= maxTrialCap {
-		return ConfigData.CardIssue.TrialCap
+	cfg := Current()
+	if cfg != nil && cfg.CardIssue.TrialCap >= 1 && cfg.CardIssue.TrialCap <= maxTrialCap {
+		return cfg.CardIssue.TrialCap
 	}
 	return DefaultTrialCap
 }
@@ -1366,9 +1453,10 @@ const (
 
 // GetCommissionGuardPeriod returns how long a commission stays locked after its order is fulfilled.
 func GetCommissionGuardPeriod() time.Duration {
+	cfg := Current()
 	days := DefaultGuardPeriodDays
-	if ConfigData != nil && ConfigData.Commission.GuardPeriodDays >= 1 && ConfigData.Commission.GuardPeriodDays <= maxGuardPeriodDays {
-		days = ConfigData.Commission.GuardPeriodDays
+	if cfg != nil && cfg.Commission.GuardPeriodDays >= 1 && cfg.Commission.GuardPeriodDays <= maxGuardPeriodDays {
+		days = cfg.Commission.GuardPeriodDays
 	}
 	return time.Duration(days) * 24 * time.Hour
 }
@@ -1381,9 +1469,10 @@ const (
 
 // GetTerminalHeartbeatInterval returns the platform heartbeat interval of terminal sessions.
 func GetTerminalHeartbeatInterval() time.Duration {
+	cfg := Current()
 	seconds := DefaultTerminalHeartbeatIntervalSeconds
-	if ConfigData != nil {
-		if configured := ConfigData.TerminalSession.HeartbeatInterval; configured >= 1 && configured <= maxTerminalHeartbeatIntervalSeconds {
+	if cfg != nil {
+		if configured := cfg.TerminalSession.HeartbeatInterval; configured >= 1 && configured <= maxTerminalHeartbeatIntervalSeconds {
 			seconds = configured
 		}
 	}
@@ -1398,9 +1487,10 @@ const (
 
 // GetTerminalSessionTTL returns how long a terminal session lives after its last heartbeat.
 func GetTerminalSessionTTL() time.Duration {
+	cfg := Current()
 	seconds := DefaultTerminalSessionTTLSeconds
-	if ConfigData != nil {
-		if configured := ConfigData.TerminalSession.SessionTTL; configured >= 1 && configured <= maxTerminalSessionTTLSeconds {
+	if cfg != nil {
+		if configured := cfg.TerminalSession.SessionTTL; configured >= 1 && configured <= maxTerminalSessionTTLSeconds {
 			seconds = configured
 		}
 	}
@@ -1431,9 +1521,10 @@ const (
 
 // GetTerminalReissueTTL returns the platform default lifetime of a terminal device chain.
 func GetTerminalReissueTTL() time.Duration {
+	cfg := Current()
 	seconds := DefaultTerminalReissueTTLSeconds
-	if ConfigData != nil {
-		if configured := ConfigData.TerminalSession.ReissueTTL; configured >= MinTerminalReissueTTLSeconds && configured <= MaxTerminalReissueTTLSeconds {
+	if cfg != nil {
+		if configured := cfg.TerminalSession.ReissueTTL; configured >= MinTerminalReissueTTLSeconds && configured <= MaxTerminalReissueTTLSeconds {
 			seconds = configured
 		}
 	}
@@ -1448,8 +1539,9 @@ const (
 
 // GetTerminalTTLJitterPercent returns the largest random share added to terminal expiries.
 func GetTerminalTTLJitterPercent() int {
-	if ConfigData != nil {
-		if configured := ConfigData.TerminalSession.TTLJitterPercent; configured >= 1 && configured <= maxTerminalTTLJitterPercent {
+	cfg := Current()
+	if cfg != nil {
+		if configured := cfg.TerminalSession.TTLJitterPercent; configured >= 1 && configured <= maxTerminalTTLJitterPercent {
 			return configured
 		}
 	}
@@ -1458,15 +1550,16 @@ func GetTerminalTTLJitterPercent() int {
 
 // GetRedeemTTL returns how long a newly issued card stays redeemable.
 func GetRedeemTTL(trial bool) time.Duration {
+	cfg := Current()
 	days := DefaultRedeemTTLPaidDays
 	configured := 0
 	if trial {
 		days = DefaultRedeemTTLTrialDays
 	}
-	if ConfigData != nil {
-		configured = ConfigData.StorePayment.RedeemTTLPaidDays
+	if cfg != nil {
+		configured = cfg.StorePayment.RedeemTTLPaidDays
 		if trial {
-			configured = ConfigData.StorePayment.RedeemTTLTrialDays
+			configured = cfg.StorePayment.RedeemTTLTrialDays
 		}
 	}
 	if configured >= 1 && configured <= maxRedeemTTLDays {
@@ -1486,9 +1579,10 @@ const (
 
 // GetPayWindow returns how long a payment stays open after the buyer picks a way to pay.
 func GetPayWindow() time.Duration {
+	cfg := Current()
 	minutes := DefaultPayWindowMinutes
-	if ConfigData != nil {
-		if configured := ConfigData.StorePayment.PayWindowMinutes; configured >= 1 && configured <= maxPayWindowMinutes {
+	if cfg != nil {
+		if configured := cfg.StorePayment.PayWindowMinutes; configured >= 1 && configured <= maxPayWindowMinutes {
 			minutes = configured
 		}
 	}
@@ -1498,10 +1592,11 @@ func GetPayWindow() time.Duration {
 // GetQueryAfter returns how long an open payment waits for its callback before it is asked
 // about. It is always shorter than the payment window: asking after the window is pointless.
 func GetQueryAfter() time.Duration {
+	cfg := Current()
 	window := GetPayWindow()
 	minutes := DefaultQueryAfterMinutes
-	if ConfigData != nil {
-		if configured := ConfigData.StorePayment.QueryAfterMinutes; configured >= 1 {
+	if cfg != nil {
+		if configured := cfg.StorePayment.QueryAfterMinutes; configured >= 1 {
 			minutes = configured
 		}
 	}
@@ -1513,9 +1608,10 @@ func GetQueryAfter() time.Duration {
 
 // GetBuyerDayCapMinor returns how much one buyer may pay on one line in a day, in fen; 0 means no cap.
 func GetBuyerDayCapMinor() int64 {
+	cfg := Current()
 	yuan := int64(DefaultBuyerDayCapYuan)
-	if ConfigData != nil && ConfigData.StorePayment.BuyerDayCap != nil {
-		if configured := *ConfigData.StorePayment.BuyerDayCap; configured >= 0 && configured <= maxBuyerDayCapYuan {
+	if cfg != nil && cfg.StorePayment.BuyerDayCap != nil {
+		if configured := *cfg.StorePayment.BuyerDayCap; configured >= 0 && configured <= maxBuyerDayCapYuan {
 			yuan = configured
 		}
 	}
@@ -1524,16 +1620,18 @@ func GetBuyerDayCapMinor() int64 {
 
 // GetJWTSecret 获取JWT密钥
 func GetJWTSecret() string {
-	if ConfigData != nil {
-		return ConfigData.JWT.Secret
+	cfg := Current()
+	if cfg != nil {
+		return cfg.JWT.Secret
 	}
 	return "HexLm-Secret-Key-Change-Me"
 }
 
 // GetJWTVersion 获取JWT版本号
 func GetJWTVersion() int {
-	if ConfigData != nil && ConfigData.JWT.Version > 0 {
-		return ConfigData.JWT.Version
+	cfg := Current()
+	if cfg != nil && cfg.JWT.Version > 0 {
+		return cfg.JWT.Version
 	}
 	return 1
 }
@@ -1542,7 +1640,8 @@ func GetJWTVersion() int {
 func RotateJWTSecret() (string, int, error) {
 	jwtPersistenceMu.Lock()
 	defer jwtPersistenceMu.Unlock()
-	staged, err := cloneConfig(ConfigData)
+	configPath := CurrentPath()
+	staged, err := cloneConfig(Current())
 	if err != nil {
 		return "", 0, err
 	}
@@ -1551,10 +1650,10 @@ func RotateJWTSecret() (string, int, error) {
 	if staged.JWT.Version <= 1 {
 		staged.JWT.Version = 1
 	}
-	if err := persistJWTConfig(ConfigPath, staged); err != nil {
+	if err := persistJWTConfig(configPath, staged); err != nil {
 		return "", 0, err
 	}
-	if err := PublishConfig(staged, ConfigPath); err != nil {
+	if err := PublishConfig(staged, configPath); err != nil {
 		return "", 0, err
 	}
 	return staged.JWT.Secret, staged.JWT.Version, nil
@@ -1565,23 +1664,25 @@ func RotateJWTSecret() (string, int, error) {
 func AdoptJWT(secret string, version int) error {
 	jwtPersistenceMu.Lock()
 	defer jwtPersistenceMu.Unlock()
-	staged, err := cloneConfig(ConfigData)
+	configPath := CurrentPath()
+	staged, err := cloneConfig(Current())
 	if err != nil {
 		return err
 	}
 	staged.JWT.Secret = secret
 	staged.JWT.Version = version
-	if err := persistJWTConfig(ConfigPath, staged); err != nil {
+	if err := persistJWTConfig(configPath, staged); err != nil {
 		return err
 	}
-	return PublishConfig(staged, ConfigPath)
+	return PublishConfig(staged, configPath)
 }
 
 // InvalidateJWTs 仅提升版本号使现有令牌失效
 func InvalidateJWTs() (int, error) {
 	jwtPersistenceMu.Lock()
 	defer jwtPersistenceMu.Unlock()
-	staged, err := cloneConfig(ConfigData)
+	configPath := CurrentPath()
+	staged, err := cloneConfig(Current())
 	if err != nil {
 		return 0, err
 	}
@@ -1589,10 +1690,10 @@ func InvalidateJWTs() (int, error) {
 	if staged.JWT.Version <= 1 {
 		staged.JWT.Version = 1
 	}
-	if err := persistJWTConfig(ConfigPath, staged); err != nil {
+	if err := persistJWTConfig(configPath, staged); err != nil {
 		return 0, err
 	}
-	if err := PublishConfig(staged, ConfigPath); err != nil {
+	if err := PublishConfig(staged, configPath); err != nil {
 		return 0, err
 	}
 	return staged.JWT.Version, nil
@@ -1600,34 +1701,38 @@ func InvalidateJWTs() (int, error) {
 
 // GetJWTAccessTokenExpire 获取访问令牌过期时间
 func GetJWTAccessTokenExpire() time.Duration {
-	if ConfigData != nil {
-		return time.Duration(ConfigData.JWT.AccessTokenExpire) * time.Second
+	cfg := Current()
+	if cfg != nil {
+		return time.Duration(cfg.JWT.AccessTokenExpire) * time.Second
 	}
 	return 24 * time.Hour
 }
 
 // GetJWTRefreshTokenExpire 获取刷新令牌过期时间
 func GetJWTRefreshTokenExpire() time.Duration {
-	if ConfigData != nil {
-		return time.Duration(ConfigData.JWT.RefreshTokenExpire) * time.Second
+	cfg := Current()
+	if cfg != nil {
+		return time.Duration(cfg.JWT.RefreshTokenExpire) * time.Second
 	}
 	return 7 * 24 * time.Hour
 }
 
 // IsRateLimitEnabled 检查限流是否启用
 func IsRateLimitEnabled() bool {
-	if ConfigData != nil {
-		return ConfigData.RateLimit.Enabled
+	cfg := Current()
+	if cfg != nil {
+		return cfg.RateLimit.Enabled
 	}
 	return true
 }
 
 // GetLoginRateLimit 获取登录限流配置
 func GetLoginRateLimit() (int, int) {
+	cfg := Current()
 	requests, burst := 5, 10
-	if ConfigData != nil {
-		requests = ConfigData.RateLimit.Login.Requests
-		burst = ConfigData.RateLimit.Login.Burst
+	if cfg != nil {
+		requests = cfg.RateLimit.Login.Requests
+		burst = cfg.RateLimit.Login.Burst
 	}
 	if requests <= 0 {
 		requests = 5
@@ -1641,34 +1746,38 @@ func GetLoginRateLimit() (int, int) {
 // GetRateLimitMemorySettings returns the bounded in-memory limiter policy.
 // memory_max_entries <= 0 delegates the entry budget to runtime auto sizing.
 func GetRateLimitMemorySettings() (maxEntries, entryTTLSeconds, shards int) {
-	if ConfigData != nil {
-		return ConfigData.RateLimit.MemoryMaxEntries,
-			ConfigData.RateLimit.MemoryEntryTTLSeconds,
-			ConfigData.RateLimit.MemoryShards
+	cfg := Current()
+	if cfg != nil {
+		return cfg.RateLimit.MemoryMaxEntries,
+			cfg.RateLimit.MemoryEntryTTLSeconds,
+			cfg.RateLimit.MemoryShards
 	}
 	return 0, 300, 32
 }
 
 // IsLoggingEnabled 检查日志是否启用
 func IsLoggingEnabled() bool {
-	if ConfigData != nil {
-		return ConfigData.Logging.Enabled
+	cfg := Current()
+	if cfg != nil {
+		return cfg.Logging.Enabled
 	}
 	return true
 }
 
 // GetLoggingLevel 获取日志级别
 func GetLoggingLevel() string {
-	if ConfigData != nil && ConfigData.Logging.Level != "" {
-		return ConfigData.Logging.Level
+	cfg := Current()
+	if cfg != nil && cfg.Logging.Level != "" {
+		return cfg.Logging.Level
 	}
 	return "info"
 }
 
 // GetSlowRequestThreshold 获取慢请求阈值
 func GetSlowRequestThreshold() time.Duration {
-	if ConfigData != nil {
-		return time.Duration(ConfigData.Logging.SlowRequestThreshold) * time.Millisecond
+	cfg := Current()
+	if cfg != nil {
+		return time.Duration(cfg.Logging.SlowRequestThreshold) * time.Millisecond
 	}
 	return 1 * time.Second
 }
@@ -1677,8 +1786,9 @@ func GetSlowRequestThreshold() time.Duration {
 // ⚠️ 风险点：设置过大会导致单个日志文件过大，影响日志查看和备份
 // 💾 磁盘占用估算：100MB × 10（备份数）= 1GB（默认配置）
 func GetLogMaxSize() int {
-	if ConfigData != nil {
-		return ConfigData.Logging.MaxSize
+	cfg := Current()
+	if cfg != nil {
+		return cfg.Logging.MaxSize
 	}
 	return 100 // 默认 100MB
 }
@@ -1687,8 +1797,9 @@ func GetLogMaxSize() int {
 // ⚠️ 风险点：设置过多会占用大量磁盘空间
 // 📦 磁盘占用估算：100MB × 10（备份数）= 1GB（默认配置）
 func GetLogMaxBackups() int {
-	if ConfigData != nil {
-		return ConfigData.Logging.MaxBackups
+	cfg := Current()
+	if cfg != nil {
+		return cfg.Logging.MaxBackups
 	}
 	return 10 // 默认保留 10 个备份
 }
@@ -1700,8 +1811,9 @@ func GetLogMaxBackups() int {
 //   - 90天：满足大多数合规要求
 //   - 180天：满足严格的合规要求（如金融、医疗行业）
 func GetLogMaxAge() int {
-	if ConfigData != nil {
-		return ConfigData.Logging.MaxAge
+	cfg := Current()
+	if cfg != nil {
+		return cfg.Logging.MaxAge
 	}
 	return 30 // 默认保留 30 天
 }
@@ -1710,8 +1822,9 @@ func GetLogMaxAge() int {
 // 💾 空间节省：压缩后文件大小约为原文件的 10-20%
 // ⚡ 性能影响：压缩过程会占用少量 CPU，但通常可以忽略
 func GetLogCompress() bool {
-	if ConfigData != nil {
-		return ConfigData.Logging.Compress
+	cfg := Current()
+	if cfg != nil {
+		return cfg.Logging.Compress
 	}
 	return true // 默认启用压缩
 }
@@ -1720,8 +1833,9 @@ func GetLogCompress() bool {
 // ⚠️ 风险点：确保程序有读写权限，磁盘空间充足
 // 📂 目录权限建议：755（所有者可读写，其他用户可读）
 func GetLogDir() string {
-	if ConfigData != nil && ConfigData.Logging.Dir != "" {
-		return ResolvePath(ConfigData.Logging.Dir)
+	cfg := Current()
+	if cfg != nil && cfg.Logging.Dir != "" {
+		return ResolvePath(cfg.Logging.Dir)
 	}
 	return ResolvePath("logs") // 默认 logs 目录
 }
@@ -1738,72 +1852,81 @@ func GetWebDir() string {
 
 // IsCORSEnabled 检查CORS是否启用
 func IsCORSEnabled() bool {
-	if ConfigData != nil {
-		return ConfigData.CORS.Enabled
+	cfg := Current()
+	if cfg != nil {
+		return cfg.CORS.Enabled
 	}
 	return true
 }
 
 // GetCORSOrigins 获取CORS允许的源
 func GetCORSOrigins() []string {
-	if ConfigData != nil {
-		return ConfigData.CORS.Origins
+	cfg := Current()
+	if cfg != nil {
+		return cfg.CORS.Origins
 	}
 	return []string{"http://localhost:5173", "http://127.0.0.1:5173"}
 }
 
 // IsCSRFEnabled 检查CSRF是否启用
 func IsCSRFEnabled() bool {
-	if ConfigData != nil {
-		return ConfigData.CSRF.Enabled
+	cfg := Current()
+	if cfg != nil {
+		return cfg.CSRF.Enabled
 	}
 	return false // 默认禁用（前后端分离架构）
 }
 
 // GetCSRFSameSite 获取 CSRF Cookie SameSite 策略。
 func GetCSRFSameSite() string {
-	if ConfigData != nil && ConfigData.CSRF.SameSite != "" {
-		return strings.ToLower(ConfigData.CSRF.SameSite)
+	cfg := Current()
+	if cfg != nil && cfg.CSRF.SameSite != "" {
+		return strings.ToLower(cfg.CSRF.SameSite)
 	}
 	return "lax"
 }
 
 // GetCSRFCookieSecure 获取 CSRF Cookie Secure 设置。
 func GetCSRFCookieSecure() bool {
-	if ConfigData != nil {
-		return ConfigData.CSRF.CookieSecure
+	cfg := Current()
+	if cfg != nil {
+		return cfg.CSRF.CookieSecure
 	}
 	return false
 }
 
 // GetAppName 获取应用名称
 func GetAppName() string {
-	if ConfigData != nil {
-		return ConfigData.App.Name
+	cfg := Current()
+	if cfg != nil {
+		return cfg.App.Name
 	}
 	return "HexLM"
 }
 
 // GetAppVersion 获取应用版本
 func GetAppVersion() string {
-	if ConfigData != nil {
-		return ConfigData.App.Version
+	cfg := Current()
+	if cfg != nil {
+		return cfg.App.Version
 	}
 	return "3.2.0"
 }
 
 // GetAppEnvironment 获取应用环境
 func GetAppEnvironment() string {
-	if ConfigData != nil {
-		return ConfigData.App.Environment
+	cfg := Current()
+	if cfg != nil {
+		return cfg.App.Environment
 	}
 	return "production"
 }
 
 // GetAppPublicBaseURL 获取应用外部公开访问地址。
 func GetAppPublicBaseURL() string {
-	if ConfigData != nil {
-		return strings.TrimRight(strings.TrimSpace(ConfigData.App.PublicBaseURL), "/")
+	cfg := Current()
+	if cfg != nil {
+		return strings.TrimRight(strings.TrimSpace(cfg.App.PublicBaseURL), "/")
 	}
 	return ""
 }
@@ -1812,8 +1935,9 @@ func GetAppPublicBaseURL() string {
 // ⚠️ 重要提示：修改此配置后，需要手动删除数据库中的 apps 记录
 // 💡 用途：允许自定义应用 ID 前缀，避免与其他系统冲突
 func GetAppIDPrefix() string {
-	if ConfigData != nil && ConfigData.App.IDPrefix != "" {
-		return ConfigData.App.IDPrefix
+	cfg := Current()
+	if cfg != nil && cfg.App.IDPrefix != "" {
+		return cfg.App.IDPrefix
 	}
 	return "Hex" // 默认前缀
 }
@@ -1824,8 +1948,9 @@ func GetAppIDPrefix() string {
 // account: 账号密码登录
 // card: 卡密登录
 func GetAppDefaultLoginMode() string {
-	if ConfigData != nil && ConfigData.App.Defaults.LoginMode != "" {
-		return ConfigData.App.Defaults.LoginMode
+	cfg := Current()
+	if cfg != nil && cfg.App.Defaults.LoginMode != "" {
+		return cfg.App.Defaults.LoginMode
 	}
 	return "account,card" // 默认支持账号和卡密登录
 }
@@ -1834,8 +1959,9 @@ func GetAppDefaultLoginMode() string {
 // time: 时间计费
 // points: 积分计费
 func GetAppDefaultBillingMode() string {
-	if ConfigData != nil && ConfigData.App.Defaults.BillingMode != "" {
-		return ConfigData.App.Defaults.BillingMode
+	cfg := Current()
+	if cfg != nil && cfg.App.Defaults.BillingMode != "" {
+		return cfg.App.Defaults.BillingMode
 	}
 	return "time" // 默认时间计费
 }
@@ -1844,72 +1970,81 @@ func GetAppDefaultBillingMode() string {
 // active: 激活
 // suspended: 暂停
 func GetAppDefaultStatus() string {
-	if ConfigData != nil && ConfigData.App.Defaults.Status != "" {
-		return ConfigData.App.Defaults.Status
+	cfg := Current()
+	if cfg != nil && cfg.App.Defaults.Status != "" {
+		return cfg.App.Defaults.Status
 	}
 	return "active" // 默认激活状态
 }
 
 // GetAppDefaultMarketEnabled 获取是否默认启用商城
 func GetAppDefaultMarketEnabled() bool {
-	if ConfigData != nil {
-		return ConfigData.App.Defaults.MarketEnabled
+	cfg := Current()
+	if cfg != nil {
+		return cfg.App.Defaults.MarketEnabled
 	}
 	return true // 默认启用
 }
 
 // GetAppDefaultMarketAllowRefund 获取是否默认允许退款
 func GetAppDefaultMarketAllowRefund() bool {
-	if ConfigData != nil {
-		return ConfigData.App.Defaults.MarketAllowRefund
+	cfg := Current()
+	if cfg != nil {
+		return cfg.App.Defaults.MarketAllowRefund
 	}
 	return false // 默认不允许退款
 }
 
 // GetAppDefaultPromotionEnabled 获取是否默认启用推广
 func GetAppDefaultPromotionEnabled() bool {
-	if ConfigData != nil {
-		return ConfigData.App.Defaults.PromotionEnabled
+	cfg := Current()
+	if cfg != nil {
+		return cfg.App.Defaults.PromotionEnabled
 	}
 	return true // 默认启用推广
 }
 
 // GetAppDefaultAgentEnabled 获取是否默认启用代理商
 func GetAppDefaultAgentEnabled() bool {
-	if ConfigData != nil {
-		return ConfigData.App.Defaults.AgentEnabled
+	cfg := Current()
+	if cfg != nil {
+		return cfg.App.Defaults.AgentEnabled
 	}
 	return true // 默认启用代理商
 }
 
 // GetAppDefaultCloudEnabled 获取是否默认启用云功能
 func GetAppDefaultCloudEnabled() bool {
-	if ConfigData != nil {
-		return ConfigData.App.Defaults.CloudEnabled
+	cfg := Current()
+	if cfg != nil {
+		return cfg.App.Defaults.CloudEnabled
 	}
 	return true // 默认启用云功能
 }
 
 // GetAdminUsername 获取管理员用户名
 func GetAdminUsername() string {
-	if ConfigData != nil {
-		return ConfigData.Admin.Username
+	cfg := Current()
+	if cfg != nil {
+		return cfg.Admin.Username
 	}
 	return ""
 }
 
 // GetAdminPassword 获取管理员密码
 func GetAdminPassword() string {
-	if ConfigData != nil {
-		return ConfigData.Admin.Password
+	cfg := Current()
+	if cfg != nil {
+		return cfg.Admin.Password
 	}
 	return ""
 }
 
 // GetAdminEmail 获取管理员邮箱
 func GetAdminEmail() string {
-	if ConfigData != nil {
-		return ConfigData.Admin.Email
+	cfg := Current()
+	if cfg != nil {
+		return cfg.Admin.Email
 	}
 	return ""
 }
@@ -1921,7 +2056,8 @@ func HasConfigFile() bool {
 
 // GetConfigPath 返回当前配置路径
 func GetConfigPath() string {
-	return ConfigPath
+	cfgPath := CurrentPath()
+	return cfgPath
 }
 
 // SecretsFileEnv overrides where the server secrets file lives.
@@ -1932,10 +2068,11 @@ const secretsFileName = "hexlm-secrets.json"
 // GetSecretsFilePath returns the server secrets file. By default it sits beside config.yaml, not
 // under the data directory, so copying the database directory never copies the secrets with it.
 func GetSecretsFilePath() string {
+	cfgPath := CurrentPath()
 	if path := strings.TrimSpace(os.Getenv(SecretsFileEnv)); path != "" {
 		return path
 	}
-	configPath := ConfigPath
+	configPath := cfgPath
 	if configPath == "" {
 		configPath = GetDefaultConfigPath()
 	}
@@ -1945,11 +2082,12 @@ func GetSecretsFilePath() string {
 // GetTLSConfig 获取TLS配置，自动检测证书路径
 // 返回: certFile, keyFile, enabled
 func GetTLSConfig() (certFile, keyFile string, enabled bool) {
-	if ConfigData == nil {
+	cfg := Current()
+	if cfg == nil {
 		return "", "", false
 	}
 
-	tls := ConfigData.Server.TLS
+	tls := cfg.Server.TLS
 	if !tls.Enabled {
 		return "", "", false
 	}
@@ -2063,80 +2201,90 @@ func findWildcardCert(certPattern, keyPattern string) (cert, key string) {
 
 // GetTLSMinVersion 获取TLS最小版本
 func GetTLSMinVersion() string {
-	if ConfigData != nil && ConfigData.Server.TLS.MinVersion != "" {
-		return ConfigData.Server.TLS.MinVersion
+	cfg := Current()
+	if cfg != nil && cfg.Server.TLS.MinVersion != "" {
+		return cfg.Server.TLS.MinVersion
 	}
 	return "1.2" // 默认 TLS 1.2
 }
 
 // GetHTTPPort 获取HTTP端口（用于重定向）
 func GetHTTPPort() int {
-	if ConfigData != nil && ConfigData.Server.TLS.HTTPPort > 0 {
-		return ConfigData.Server.TLS.HTTPPort
+	cfg := Current()
+	if cfg != nil && cfg.Server.TLS.HTTPPort > 0 {
+		return cfg.Server.TLS.HTTPPort
 	}
 	return 80 // 默认 80
 }
 
 // GetAlertEnabled 获取告警通道是否启用
 func GetAlertEnabled() bool {
-	if ConfigData != nil {
-		return ConfigData.Alert.Enabled
+	cfg := Current()
+	if cfg != nil {
+		return cfg.Alert.Enabled
 	}
 	return false
 }
 
 // GetAlertWebhookURL 获取告警 webhook 地址
 func GetAlertWebhookURL() string {
-	if ConfigData != nil {
-		return ConfigData.Alert.WebhookURL
+	cfg := Current()
+	if cfg != nil {
+		return cfg.Alert.WebhookURL
 	}
 	return ""
 }
 
 // GetAlertSource 获取告警来源标识
 func GetAlertSource() string {
-	if ConfigData != nil && ConfigData.Alert.Source != "" {
-		return ConfigData.Alert.Source
+	cfg := Current()
+	if cfg != nil && cfg.Alert.Source != "" {
+		return cfg.Alert.Source
 	}
 	return "hexlm"
 }
 
 // GetAlertDedupWindow 获取告警防抖窗口（秒）
 func GetAlertDedupWindow() int {
-	if ConfigData != nil && ConfigData.Alert.DedupWindow > 0 {
-		return ConfigData.Alert.DedupWindow
+	cfg := Current()
+	if cfg != nil && cfg.Alert.DedupWindow > 0 {
+		return cfg.Alert.DedupWindow
 	}
 	return 900 // 默认 15 分钟
 }
 
 // GetAlertSendTimeout 获取告警发送超时（秒）
 func GetAlertSendTimeout() int {
-	if ConfigData != nil && ConfigData.Alert.SendTimeout > 0 {
-		return ConfigData.Alert.SendTimeout
+	cfg := Current()
+	if cfg != nil && cfg.Alert.SendTimeout > 0 {
+		return cfg.Alert.SendTimeout
 	}
 	return 5
 }
 
 // GetQueueDriver 获取队列驱动类型。
 func GetQueueDriver() string {
-	if ConfigData != nil && ConfigData.Queue.Driver != "" {
-		return ConfigData.Queue.Driver
+	cfg := Current()
+	if cfg != nil && cfg.Queue.Driver != "" {
+		return cfg.Queue.Driver
 	}
 	return "memory"
 }
 
 // GetQueueWorkers 获取队列 worker 数量。
 func GetQueueWorkers() int {
-	if ConfigData != nil && ConfigData.Queue.Workers > 0 {
-		return ConfigData.Queue.Workers
+	cfg := Current()
+	if cfg != nil && cfg.Queue.Workers > 0 {
+		return cfg.Queue.Workers
 	}
 	return 5
 }
 
 // GetQueueSize 获取内存队列缓冲区大小。
 func GetQueueSize() int {
-	if ConfigData != nil && ConfigData.Queue.Size > 0 {
-		return ConfigData.Queue.Size
+	cfg := Current()
+	if cfg != nil && cfg.Queue.Size > 0 {
+		return cfg.Queue.Size
 	}
 	return 100
 }

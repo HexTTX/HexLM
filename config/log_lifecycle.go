@@ -17,9 +17,10 @@ const (
 
 // GetSeatLogRetention returns how long seat log rows are kept.
 func GetSeatLogRetention() time.Duration {
+	cfg := Current()
 	days := DefaultSeatLogDays
-	if ConfigData != nil {
-		days = boundedInt(ConfigData.LogLifecycle.SeatLogDays, DefaultSeatLogDays, 1, maxSeatLogDays)
+	if cfg != nil {
+		days = boundedInt(cfg.LogLifecycle.SeatLogDays, DefaultSeatLogDays, 1, maxSeatLogDays)
 	}
 	return time.Duration(days) * 24 * time.Hour
 }

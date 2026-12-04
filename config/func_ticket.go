@@ -21,10 +21,11 @@ const (
 )
 
 func funcTicket() FuncTicketConfig {
-	if ConfigData == nil {
+	cfg := Current()
+	if cfg == nil {
 		return FuncTicketConfig{}
 	}
-	return ConfigData.FuncTicket
+	return cfg.FuncTicket
 }
 
 // GetFuncTicketTTL returns the life of a temporary vendor credential.

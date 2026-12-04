@@ -88,31 +88,35 @@ const (
 )
 
 func cloudVar() CloudVarConfig {
-	if ConfigData == nil {
+	cfg := Current()
+	if cfg == nil {
 		return CloudVarConfig{}
 	}
-	return ConfigData.CloudVar
+	return cfg.CloudVar
 }
 
 func linkHost() LinkHostConfig {
-	if ConfigData == nil {
+	cfg := Current()
+	if cfg == nil {
 		return LinkHostConfig{}
 	}
-	return ConfigData.LinkHost
+	return cfg.LinkHost
 }
 
 func credHost() CredHostConfig {
-	if ConfigData == nil {
+	cfg := Current()
+	if cfg == nil {
 		return CredHostConfig{}
 	}
-	return ConfigData.CredHost
+	return cfg.CredHost
 }
 
 func telemetry() TelemetryConfig {
-	if ConfigData == nil {
+	cfg := Current()
+	if cfg == nil {
 		return TelemetryConfig{}
 	}
-	return ConfigData.Telemetry
+	return cfg.Telemetry
 }
 
 // CloudVarLimits are the bounds of cloud variables in effect.

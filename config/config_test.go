@@ -21,6 +21,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -330,4 +331,42 @@ func TestAppPublicBaseURLCanBeLoadedFromEnv(t *testing.T) {
 	require.NoError(t, LoadConfig(filepath.Join(t.TempDir(), "missing.yaml")))
 
 	require.Equal(t, "https://hexmlm.example.com", GetAppPublicBaseURL())
+}
+
+func TestConfigConcurrentPublishAndReadRace(t *testing.T) {
+	preserveConfigGlobals(t)
+	cfgPath := filepath.Join(t.TempDir(), "config.yaml")
+	initial := DefaultConfig()
+	initial.JWT.Secret = "initial-secret-value-32-bytes-long"
+	initial.JWT.Version = 1
+	require.NoError(t, SaveFullConfigValue(cfgPath, initial))
+	require.NoError(t, PublishConfig(initial, cfgPath))
+
+	var wg sync.WaitGroup
+	stop := make(chan struct{})
+	for i := 0; i < 6; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+					_ = GetJWTSecret()
+					_ = GetJWTVersion()
+					_ = GetServerPort()
+					_ = GetDatabaseConfig()
+					_ = GetAppPublicBaseURL()
+				}
+			}
+		}()
+	}
+
+	for v := 2; v <= 15; v++ {
+		require.NoError(t, AdoptJWT("rotated-secret-value-32-bytes-long", v))
+	}
+	close(stop)
+	wg.Wait()
+	require.Equal(t, 15, GetJWTVersion())
 }

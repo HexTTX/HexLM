@@ -43,17 +43,19 @@ const (
 )
 
 func reach() ReachConfig {
-	if ConfigData == nil {
+	cfg := Current()
+	if cfg == nil {
 		return ReachConfig{}
 	}
-	return ConfigData.Reach
+	return cfg.Reach
 }
 
 func pushMessage() PushMessageConfig {
-	if ConfigData == nil {
+	cfg := Current()
+	if cfg == nil {
 		return PushMessageConfig{}
 	}
-	return ConfigData.PushMessage
+	return cfg.PushMessage
 }
 
 // GetReachPromoPerDay returns how many promotional messages an identity may get in 24 hours.

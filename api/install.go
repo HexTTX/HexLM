@@ -97,8 +97,8 @@ func GetInstallStatus(c *gin.Context) {
 }
 
 func configuredSQLitePath() string {
-	if config.ConfigData != nil {
-		return strings.TrimSpace(config.ConfigData.Database.Path)
+	if cfg := config.Current(); cfg != nil {
+		return strings.TrimSpace(cfg.Database.Path)
 	}
 	return strings.TrimSpace(config.DefaultConfig().Database.Path)
 }

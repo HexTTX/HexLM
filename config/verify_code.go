@@ -14,10 +14,11 @@ const (
 )
 
 func verifyCode() VerifyCodeConfig {
-	if ConfigData == nil {
+	cfg := Current()
+	if cfg == nil {
 		return VerifyCodeConfig{}
 	}
-	return ConfigData.VerifyCode
+	return cfg.VerifyCode
 }
 
 // GetVerifyCodeDailyCap returns how many code requests one contact may make in a business day.

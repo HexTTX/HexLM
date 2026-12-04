@@ -109,10 +109,11 @@ func boundedInt(configured, fallback, lowest, highest int) int {
 }
 
 func terminalProtocol() TerminalProtocolConfig {
-	if ConfigData == nil {
+	cfg := Current()
+	if cfg == nil {
 		return TerminalProtocolConfig{}
 	}
-	return ConfigData.TerminalProtocol
+	return cfg.TerminalProtocol
 }
 
 // GetTerminalSourceRate returns the per-minute refill and the burst of the per-source bucket.
@@ -171,25 +172,28 @@ func GetTerminalOpIDTTL() time.Duration {
 
 // GetRiskAnomalyStreak returns how many protocol failures in a row count as an anomaly.
 func GetRiskAnomalyStreak() int {
-	if ConfigData == nil {
+	cfg := Current()
+	if cfg == nil {
 		return DefaultRiskAnomalyStreak
 	}
-	return boundedInt(ConfigData.Risk.AnomalyStreak, DefaultRiskAnomalyStreak, 1, maxRiskThreshold)
+	return boundedInt(cfg.Risk.AnomalyStreak, DefaultRiskAnomalyStreak, 1, maxRiskThreshold)
 }
 
 // GetRiskSrcGateFactor returns the multiplier from AnomalyStreak to the per-source threshold.
 func GetRiskSrcGateFactor() int {
-	if ConfigData == nil {
+	cfg := Current()
+	if cfg == nil {
 		return DefaultRiskSrcGateFactor
 	}
-	return boundedInt(ConfigData.Risk.SrcGateFactor, DefaultRiskSrcGateFactor, 1, maxRiskThreshold)
+	return boundedInt(cfg.Risk.SrcGateFactor, DefaultRiskSrcGateFactor, 1, maxRiskThreshold)
 }
 
 func risk() RiskConfig {
-	if ConfigData == nil {
+	cfg := Current()
+	if cfg == nil {
 		return RiskConfig{}
 	}
-	return ConfigData.Risk
+	return cfg.Risk
 }
 
 // GetRiskThrottleFactor returns what a Throttle enforcement multiplies a session's rate by.

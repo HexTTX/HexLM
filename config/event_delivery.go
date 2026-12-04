@@ -46,9 +46,10 @@ type EventDelivery struct {
 
 // GetEventDelivery returns the event delivery setting in effect.
 func GetEventDelivery() EventDelivery {
+	cfg := Current()
 	var c EventDeliveryConfig
-	if ConfigData != nil {
-		c = ConfigData.EventDelivery
+	if cfg != nil {
+		c = cfg.EventDelivery
 	}
 	day := 24 * time.Hour
 	return EventDelivery{

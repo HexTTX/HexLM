@@ -52,9 +52,9 @@ func InitDatabaseForInstall(staged *config.Config) error {
 	if staged == nil {
 		return fmt.Errorf("staged configuration is nil")
 	}
-	previous := config.ConfigData
-	config.ConfigData = staged
-	defer func() { config.ConfigData = previous }()
+	previous := config.Current()
+	config.SetCurrent(staged)
+	defer func() { config.SetCurrent(previous) }()
 	return InitDatabase()
 }
 
@@ -591,8 +591,8 @@ func ResolveDatabaseConfig(dbCfg config.DatabaseConfig) (config.DatabaseConfig, 
 }
 
 func rememberResolvedDatabaseType(dbType string) {
-	if config.ConfigData != nil && config.NormalizeDatabaseType(config.ConfigData.Database.Type) == "auto" {
-		config.ConfigData.Database.Type = dbType
+	if cfg := config.Current(); cfg != nil && config.NormalizeDatabaseType(cfg.Database.Type) == "auto" {
+		config.UpdateDatabaseType(dbType)
 	}
 }
 

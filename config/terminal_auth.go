@@ -78,17 +78,19 @@ const (
 const TrialAdmissionRetryBase = time.Second
 
 func admission() AdmissionConfig {
-	if ConfigData == nil {
+	cfg := Current()
+	if cfg == nil {
 		return AdmissionConfig{}
 	}
-	return ConfigData.Admission
+	return cfg.Admission
 }
 
 func terminalAuth() TerminalAuthConfig {
-	if ConfigData == nil {
+	cfg := Current()
+	if cfg == nil {
 		return TerminalAuthConfig{}
 	}
-	return ConfigData.TerminalAuth
+	return cfg.TerminalAuth
 }
 
 // AdmissionLimits are the bootstrap concurrency caps and retry spread.
@@ -160,9 +162,10 @@ const (
 // GetTerminalReissueReplayWindow returns how long a resent session rebuild is answered with its
 // first response. Past it, the reused key counts as stolen.
 func GetTerminalReissueReplayWindow() time.Duration {
+	cfg := Current()
 	seconds := DefaultTerminalReissueReplaySeconds
-	if ConfigData != nil {
-		seconds = boundedInt(ConfigData.TerminalSession.ReissueReplaySeconds, DefaultTerminalReissueReplaySeconds, minTerminalReissueReplaySeconds, maxTerminalReissueReplaySeconds)
+	if cfg != nil {
+		seconds = boundedInt(cfg.TerminalSession.ReissueReplaySeconds, DefaultTerminalReissueReplaySeconds, minTerminalReissueReplaySeconds, maxTerminalReissueReplaySeconds)
 	}
 	return time.Duration(seconds) * time.Second
 }
