@@ -68,6 +68,8 @@ jobs:
     name: Backend Coverage
     needs: frontend-coverage
     runs-on: security
+    env:
+      GOTOOLCHAIN: auto
     steps:
       - name: Checkout repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
