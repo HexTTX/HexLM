@@ -31,8 +31,16 @@ func TestSingleflightDeduplicatesConcurrentCalls(t *testing.T) {
 		}(i)
 	}
 
-	// Wait until the leader enters fn, then release all waiters together.
-	require.Eventually(t, func() bool { return runs.Load() == 1 }, time.Second, 2*time.Millisecond)
+	// Wait until the leader is inside fn and every follower is parked on the same flightCall.
+	require.Eventually(t, func() bool {
+		if runs.Load() != 1 {
+			return false
+		}
+		sf.mu.Lock()
+		call := sf.calls["same-key"]
+		sf.mu.Unlock()
+		return call != nil && call.waiters.Load() == callers-1
+	}, time.Second, time.Millisecond)
 	close(gate)
 	wg.Wait()
 

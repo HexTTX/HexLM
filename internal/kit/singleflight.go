@@ -3,13 +3,15 @@ package kit
 import (
 	"math/rand/v2"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
 type flightCall[T any] struct {
-	wg  sync.WaitGroup
-	val T
-	err error
+	wg      sync.WaitGroup
+	waiters atomic.Int32
+	val     T
+	err     error
 }
 
 // Singleflight suppresses duplicate concurrent calls for the same key within a process.
@@ -25,6 +27,7 @@ func (g *Singleflight[T]) Do(key string, fn func() (T, error)) (T, error) {
 		g.calls = make(map[string]*flightCall[T])
 	}
 	if call, ok := g.calls[key]; ok {
+		call.waiters.Add(1)
 		g.mu.Unlock()
 		call.wg.Wait()
 		return call.val, call.err
