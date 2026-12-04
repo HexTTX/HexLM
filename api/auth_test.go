@@ -200,6 +200,44 @@ func TestLoginSuccess(t *testing.T) {
 	require.Equal(t, int64(1), sessionCount)
 }
 
+func TestLoginSupersedesPreviousCookieSession(t *testing.T) {
+	env := setupAuthTestEnv(t)
+
+	r := gin.New()
+	r.POST("/auth/login", Login)
+
+	login := func(cookieValue, userAgent string) (string, string) {
+		jsonBody, _ := json.Marshal(map[string]any{"username": "admin", "password": "Admin123"})
+		req := httptest.NewRequest(http.MethodPost, "/auth/login", bytes.NewReader(jsonBody))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("User-Agent", userAgent)
+		if cookieValue != "" {
+			req.AddCookie(&http.Cookie{Name: refreshTokenCookieName, Value: cookieValue})
+		}
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		require.Equal(t, http.StatusOK, w.Code)
+		rt := requireRefreshTokenCookie(t, w.Result())
+		claims, err := kit.ParseRefreshToken(rt)
+		require.NoError(t, err)
+		return rt, claims.ID
+	}
+
+	firstCookie, firstID := login("", "BrowserA/1.0")
+	_, secondID := login(firstCookie, "BrowserA/2.0")
+	_, otherDeviceID := login("", "BrowserB/1.0")
+
+	var sessions []models.Session
+	require.NoError(t, env.db.Where("app_id = ? AND user_id = ?", models.AdminConsoleAppID, env.admin.UserID).Find(&sessions).Error)
+	tokens := make([]string, 0, len(sessions))
+	for _, s := range sessions {
+		tokens = append(tokens, s.SessionToken)
+	}
+	require.NotContains(t, tokens, firstID, "previous browser cookie session should be removed on re-login")
+	require.Contains(t, tokens, secondID, "latest browser session should remain active")
+	require.Contains(t, tokens, otherDeviceID, "separate device session should remain active")
+}
+
 func TestLoginIncludesForcePasswordChangeFlag(t *testing.T) {
 	env := setupAuthTestEnv(t)
 	require.NoError(t, env.db.Model(&models.User{}).

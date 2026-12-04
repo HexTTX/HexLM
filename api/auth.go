@@ -192,7 +192,16 @@ func createAdminLoginTokens(c *gin.Context, authService *services.AuthService, l
 		c.JSON(http.StatusInternalServerError, gin.H{"error": loginBusyErrorMessage})
 		return "", "", false
 	}
-	if err := authService.CreateAdminSession(loginResult.UserID, refreshClaims.ID, loginIP, c.Request.UserAgent()); err != nil {
+	previousTokenID := ""
+	if oldRefreshToken, cookieErr := c.Cookie(refreshTokenCookieName); cookieErr == nil && strings.TrimSpace(oldRefreshToken) != "" {
+		if oldClaims, err := kit.ParseRefreshToken(oldRefreshToken); err == nil && oldClaims.ID != "" {
+			previousTokenID = oldClaims.ID
+			if oldClaims.ExpiresAt != nil {
+				_ = kit.AddTokenToBlacklistE(oldRefreshToken, oldClaims.ExpiresAt.Time)
+			}
+		}
+	}
+	if err := authService.CreateAdminSessionWithSupersede(loginResult.UserID, refreshClaims.ID, previousTokenID, loginIP, c.Request.UserAgent()); err != nil {
 		kit.Logger.Error("登录失败：创建后台会话失败", zap.String("username", loginResult.Username), zap.String("user_id", loginResult.UserID), zap.Error(err))
 		c.JSON(http.StatusInternalServerError, gin.H{"error": loginBusyErrorMessage})
 		return "", "", false

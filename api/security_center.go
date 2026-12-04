@@ -195,6 +195,9 @@ func ExecuteJWTAction(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("JWT 操作失败: %v", err)})
 		return
 	}
+	if req.Action == "invalidate" {
+		_, _ = services.RevokeAllAdminConsoleSessions(nil)
+	}
 
 	_ = serviceProvider().SecurityCenter().CreateJWTActionLog(services.JWTActionLogInput{
 		UserID:    userID,

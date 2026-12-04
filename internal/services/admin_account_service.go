@@ -25,8 +25,10 @@ import (
 
 	"hexlm/database/core"
 	"hexlm/database/models"
+	"hexlm/internal/kit"
 
 	"github.com/google/uuid"
+	"go.uber.org/zap"
 	"gorm.io/gorm"
 )
 
@@ -498,6 +500,10 @@ func (s *AdminAccountService) ListAccountSessions(id string, ctx AdminAccountOpe
 		return nil, err
 	}
 
+	if _, err := CleanupAdminSessionsForUser(s.db, id, time.Now()); err != nil && kit.Logger != nil {
+		kit.Logger.Warn("清理账户过期会话失败", zap.String("user_id", id), zap.Error(err))
+	}
+
 	var sessions []models.Session
 	if err := s.db.Where(serviceAppUserScope, models.AdminConsoleAppID, id).Order(serviceCreatedAtDescSessionOrder).Find(&sessions).Error; err != nil {
 		return nil, err
@@ -721,7 +727,7 @@ func (s *AdminAccountService) countActiveSessionsByUser() (map[string]int64, err
 	var rows []sessionCount
 	if err := s.db.Model(&models.Session{}).
 		Select("user_id, COUNT(*) AS count").
-		Where("app_id = ? AND status = ?", models.AdminConsoleAppID, models.SessionStatusOnline).
+		Where("app_id = ? AND status = ? AND last_heartbeat_at >= ?", models.AdminConsoleAppID, models.SessionStatusOnline, AdminSessionExpireCutoff(time.Now())).
 		Group("user_id").
 		Scan(&rows).Error; err != nil {
 		return nil, err

@@ -206,21 +206,56 @@ func (s *AuthService) UpdateLastLoginTime(userID string, isAgent bool, ips ...st
 
 // CreateAdminSession records a login session for the admin console.
 func (s *AuthService) CreateAdminSession(userID, tokenID, ip, userAgent string) error {
+	return s.CreateAdminSessionWithSupersede(userID, tokenID, "", ip, userAgent)
+}
+
+// CreateAdminSessionWithSupersede records a new admin console session while removing any
+// superseded session from the same browser cookie or identical IP + User-Agent, and sweeps
+// expired / excess offline history for this account. Sessions from other devices or browsers
+// stay untouched so multi-device login continues to work.
+func (s *AuthService) CreateAdminSessionWithSupersede(userID, tokenID, previousTokenID, ip, userAgent string) error {
 	sessionID, err := kit.GenerateSessionID()
 	if err != nil {
 		return err
 	}
+	now := time.Now()
+	cleanIP := strings.TrimSpace(ip)
+	cleanUA := strings.TrimSpace(userAgent)
+	cleanPrev := strings.TrimSpace(previousTokenID)
+
 	session := models.Session{
 		SessionID:       sessionID,
 		AppID:           models.AdminConsoleAppID,
 		UserID:          userID,
 		SessionToken:    tokenID,
 		Status:          models.SessionStatusOnline,
-		LastHeartbeatAt: time.Now(),
-		IP:              strings.TrimSpace(ip),
-		UserAgent:       strings.TrimSpace(userAgent),
+		LastHeartbeatAt: now,
+		IP:              cleanIP,
+		UserAgent:       cleanUA,
 	}
-	return s.db.Create(&session).Error
+
+	return s.db.Transaction(func(tx *gorm.DB) error {
+		if cleanPrev != "" {
+			if err := tx.Where("app_id = ? AND session_token = ?", models.AdminConsoleAppID, cleanPrev).
+				Delete(&models.Session{}).Error; err != nil {
+				return err
+			}
+		}
+		// Re-logging in from the same browser/IP replaces the previous online row instead of
+		// leaving behind an unreachable duplicate after the browser cookie is overwritten.
+		if cleanIP != "" && cleanUA != "" {
+			if err := tx.Where("app_id = ? AND user_id = ? AND status = ? AND ip = ? AND user_agent = ?",
+				models.AdminConsoleAppID, userID, models.SessionStatusOnline, cleanIP, cleanUA).
+				Delete(&models.Session{}).Error; err != nil {
+				return err
+			}
+		}
+		if err := tx.Create(&session).Error; err != nil {
+			return err
+		}
+		_, err := cleanupAdminSessionsInTx(tx, userID, now)
+		return err
+	})
 }
 
 // RotateAdminSessionToken keeps the admin console session aligned with refresh token rotation.

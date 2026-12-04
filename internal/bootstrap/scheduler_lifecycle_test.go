@@ -144,6 +144,7 @@ func TestAppSchedulerLifecycleInventoryIncludesEveryDatabaseAndNetworkTask(t *te
 		"webhook_events",
 		"user_levels",
 		"jwt_keyring",
+		"admin_session_cleanup",
 	}, appSchedulerLifecycleNames())
 }
 

@@ -22,6 +22,7 @@ import (
 	"strings"
 	"time"
 
+	"hexlm/config"
 	"hexlm/database/models"
 )
 
@@ -69,10 +70,15 @@ func EnsureAdminSessionActive(userID, sessionID string) error {
 		return ErrAdminSessionInvalid
 	}
 
+	now := time.Now()
+	ttl := config.GetJWTRefreshTokenExpire()
+	if ttl <= 0 {
+		ttl = 7 * 24 * time.Hour
+	}
 	result := DB.Model(&models.Session{}).
-		Where("app_id = ? AND user_id = ? AND session_token = ? AND status = ?",
-			models.AdminConsoleAppID, userID, sessionID, models.SessionStatusOnline).
-		Update("last_heartbeat_at", time.Now())
+		Where("app_id = ? AND user_id = ? AND session_token = ? AND status = ? AND last_heartbeat_at >= ?",
+			models.AdminConsoleAppID, userID, sessionID, models.SessionStatusOnline, now.Add(-ttl)).
+		Update("last_heartbeat_at", now)
 	if result.Error != nil {
 		return result.Error
 	}

@@ -724,7 +724,7 @@ func TestAdminAccountServiceSendVerificationEmailReturnsExplicitStatus(t *testin
 func TestAdminAccountServiceAccountSessions(t *testing.T) {
 	db := setupAdminAccountServiceTestDB(t)
 	service := NewAdminAccountService(db)
-	now := time.Date(2026, 7, 6, 2, 0, 0, 0, time.UTC)
+	now := time.Now().UTC().Truncate(time.Second)
 
 	require.NoError(t, db.Create(&models.User{
 		UserID:       "admin-root",
