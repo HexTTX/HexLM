@@ -165,7 +165,7 @@ onBeforeUnmount(() => {
             :loading="isRefreshing"
             @refresh="refreshGuideDocs"
         >
-            <Button variant="outline" size="sm" class="h-8 text-xs" :disabled="isRefreshing" @click="refreshGuideDocs">
+            <Button variant="outline" size="sm" class="app-control-panel h-8 text-xs" :disabled="isRefreshing" @click="refreshGuideDocs">
                 <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': isRefreshing }" /> 刷新
             </Button>
         </CompactDesktopRefreshButton>
@@ -195,20 +195,20 @@ onBeforeUnmount(() => {
 
                 <!-- 接入步骤 -->
                 <Card class="app-content-panel shadow-none border-muted">
-                    <CardContent class="p-6">
-                        <h3 class="text-lg font-bold mb-6">接入步骤</h3>
+                    <CardContent class="p-5 md:p-6">
+                        <h3 class="mb-4 border-b border-border/60 pb-3 text-base font-semibold">接入步骤</h3>
                         <ListEmptyState v-if="steps.length === 0" :icon="BookOpen" message="暂无接入步骤" compact />
                         <div v-else class="grid md:grid-cols-3 gap-4">
                             <div
                                 v-for="step in steps"
                                 :key="step.id"
-                                class="flex items-start space-x-3 rounded-lg border border-border/50 bg-background/70 p-4">
-                                <div class="flex items-center justify-center w-8 h-8 rounded-full bg-primary/10 text-primary font-bold text-sm shrink-0">
+                                class="flex items-start space-x-3 rounded-lg border border-border/50 bg-muted/15 p-4 transition-colors hover:bg-muted/30">
+                                <div class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-primary/20 bg-primary/10 font-mono text-xs font-semibold tabular-nums text-primary">
                                     {{ step.id }}
                                 </div>
-                                <div>
-                                    <h4 class="font-medium mb-1">{{ step.title }}</h4>
-                                    <p class="text-xs text-muted-foreground">{{ step.desc }}</p>
+                                <div class="min-w-0">
+                                    <h4 class="mb-1 text-sm font-medium">{{ step.title }}</h4>
+                                    <p class="text-xs leading-relaxed text-muted-foreground">{{ step.desc }}</p>
                                 </div>
                             </div>
                         </div>
@@ -217,9 +217,9 @@ onBeforeUnmount(() => {
 
                 <!-- 代码示例 -->
                 <Card class="app-content-panel shadow-none border-muted">
-                    <CardContent class="p-6">
-                        <div class="flex items-center justify-between mb-4">
-                            <h3 class="text-lg font-bold">代码示例</h3>
+                    <CardContent class="p-5 md:p-6">
+                        <div class="mb-4 flex items-center justify-between border-b border-border/60 pb-3">
+                            <h3 class="text-base font-semibold">代码示例</h3>
                         </div>
 
                         <ListEmptyState v-if="codeExamples.length === 0" :icon="FileCode" message="暂无代码示例" compact />
@@ -234,13 +234,13 @@ onBeforeUnmount(() => {
                             <TabsContent v-for="example in codeExamples" :key="example.id"
                                 :value="example.id">
                                 <div class="space-y-2">
-                                    <div class="flex items-center justify-between">
+                                    <div class="flex items-center justify-between gap-2">
                                         <p class="text-sm font-medium text-muted-foreground">{{ example.title }}</p>
-                                        <Button variant="outline" size="sm" class="h-7 text-xs" @click="copyCode(example.code)">
+                                        <Button variant="outline" size="sm" class="app-control-panel h-7 shrink-0 text-xs" @click="copyCode(example.code)">
                                             <Copy class="w-3 h-3 mr-1.5" /> 复制代码
                                         </Button>
                                     </div>
-                                    <div class="rounded-lg overflow-hidden">
+                                    <div class="overflow-hidden rounded-lg border border-border/60">
                                         <pre class="p-4 bg-zinc-950 text-zinc-100 text-sm font-mono overflow-x-auto"><code>{{ example.code }}</code></pre>
                                     </div>
                                 </div>
@@ -251,16 +251,16 @@ onBeforeUnmount(() => {
 
                 <!-- 常见问题 -->
                 <Card class="app-content-panel shadow-none border-muted">
-                    <CardContent class="p-6">
-                        <h3 class="text-lg font-bold mb-4">常见问题</h3>
+                    <CardContent class="p-5 md:p-6">
+                        <h3 class="mb-4 border-b border-border/60 pb-3 text-base font-semibold">常见问题</h3>
                         <ListEmptyState v-if="faqs.length === 0" :icon="HelpCircle" message="暂无常见问题" compact />
-                        <div v-else class="space-y-4">
+                        <div v-else class="space-y-3">
                             <div
                                 v-for="(faq, idx) in faqs"
                                 :key="idx"
-                                class="rounded-lg border border-border/50 bg-background/70 p-4">
-                                <h4 class="font-medium mb-2">Q: {{ faq.question }}</h4>
-                                <p class="text-sm text-muted-foreground">A: {{ faq.answer }}</p>
+                                class="rounded-lg border border-border/50 bg-muted/15 p-4 transition-colors hover:bg-muted/30">
+                                <h4 class="mb-1.5 text-sm font-medium">Q: {{ faq.question }}</h4>
+                                <p class="text-sm leading-relaxed text-muted-foreground">A: {{ faq.answer }}</p>
                             </div>
                         </div>
                     </CardContent>

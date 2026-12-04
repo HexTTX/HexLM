@@ -117,22 +117,22 @@ watch(() => props.open, (open) => {
                 </div>
 
                 <div class="grid grid-cols-2 gap-3 md:grid-cols-4">
-                    <div class="flex h-8 items-center justify-between gap-2 rounded-md border border-border/60 bg-muted/30 px-2.5">
+                    <div class="flex h-8 items-center justify-between gap-2 rounded-md border border-border/60 bg-muted/15 px-2.5">
                         <p class="text-[10px] text-muted-foreground">方法</p>
-                        <Badge :class="cn('shrink-0 text-[10px]', methodColors[selectedHistoryDetail.method]?.bg || '', methodColors[selectedHistoryDetail.method]?.text || '')">
+                        <Badge :class="cn('shrink-0 whitespace-nowrap font-mono text-[10px]', methodColors[selectedHistoryDetail.method]?.bg || '', methodColors[selectedHistoryDetail.method]?.text || '')">
                             {{ selectedHistoryDetail.method }}
                         </Badge>
                     </div>
-                    <div class="flex h-8 items-center justify-between gap-2 rounded-md border border-border/60 bg-muted/30 px-2.5">
+                    <div class="flex h-8 items-center justify-between gap-2 rounded-md border border-border/60 bg-muted/15 px-2.5">
                         <p class="text-[10px] text-muted-foreground">状态</p>
-                        <p :class="cn('flex shrink-0 items-center gap-1 text-xs font-medium leading-4', selectedHistorySnapshot.status === 'success' ? 'text-green-500' : 'text-red-500')">
+                        <p :class="cn('flex shrink-0 items-center gap-1 font-mono text-xs font-medium tabular-nums leading-4', selectedHistorySnapshot.status === 'success' ? 'text-green-500' : 'text-red-500')">
                             <component :is="selectedHistorySnapshot.status === 'success' ? CheckCircle : XCircle" class="w-3.5 h-3.5" />
                             {{ selectedHistorySnapshot.statusCode }}
                         </p>
                     </div>
-                    <div class="flex h-8 items-center justify-between gap-2 rounded-md border border-border/60 bg-muted/30 px-2.5">
+                    <div class="flex h-8 items-center justify-between gap-2 rounded-md border border-border/60 bg-muted/15 px-2.5">
                         <p class="text-[10px] text-muted-foreground">耗时</p>
-                        <p class="shrink-0 text-xs font-medium leading-4">{{ selectedHistorySnapshot.time }}ms</p>
+                        <p class="shrink-0 font-mono text-xs font-medium tabular-nums leading-4">{{ selectedHistorySnapshot.time }}ms</p>
                     </div>
                     <div data-testid="docs-history-detail-tabs" class="h-8 rounded-md border border-primary/20 bg-primary/5">
                         <Tabs v-model="historyDetailTabModel" class="h-full w-full">
@@ -208,16 +208,16 @@ watch(() => props.open, (open) => {
                 </div>
 
                 <div data-testid="docs-history-detail-meta" class="flex items-center justify-between gap-3 text-[10px] text-muted-foreground">
-                    <span class="rounded bg-muted px-2 py-1">{{ historyDetailPositionLabel }}</span>
+                    <span class="rounded bg-muted px-2 py-1 font-mono tabular-nums">{{ historyDetailPositionLabel }}</span>
                     <div class="flex min-w-0 items-center gap-2">
-                        <span class="shrink-0">{{ selectedHistorySnapshot.timestamp }}</span>
+                        <span class="shrink-0 font-mono tabular-nums">{{ selectedHistorySnapshot.timestamp }}</span>
                         <span class="rounded bg-muted px-2 py-1">{{ selectedHistorySnapshot.transport === 'api' ? '管理客户端' : '原始客户端' }}</span>
                         <TooltipButton
                             v-if="canViewOlderHistory"
                             label="上一条"
                             variant="ghost"
                             size="icon"
-                            class="h-6 w-6"
+                            class="h-6 w-6 text-muted-foreground hover:text-foreground"
                             @click="emit('show-older-history')"
                         >
                             <ChevronLeft class="h-3.5 w-3.5" />
@@ -227,7 +227,7 @@ watch(() => props.open, (open) => {
                             label="下一条"
                             variant="ghost"
                             size="icon"
-                            class="h-6 w-6"
+                            class="h-6 w-6 text-muted-foreground hover:text-foreground"
                             @click="emit('show-newer-history')"
                         >
                             <ChevronRight class="h-3.5 w-3.5" />

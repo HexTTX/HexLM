@@ -1039,7 +1039,7 @@ onUnmounted(() => {
                     id="docs-tools-app-selector-trigger"
                     aria-labelledby="docs-tools-app-selector-label"
                     :class="cn(
-                        'mr-2 h-8 w-36 text-xs sm:mr-0 sm:min-w-0 sm:flex-1 xl:mr-2 xl:w-36 xl:flex-none',
+                        'app-control-panel mr-2 h-8 w-36 text-xs sm:mr-0 sm:min-w-0 sm:flex-1 xl:mr-2 xl:w-36 xl:flex-none',
                         isAppSelectorDisabled && 'cursor-not-allowed opacity-60'
                     )"
                 >
@@ -1058,7 +1058,7 @@ onUnmounted(() => {
                 </SelectContent>
             </Select>
             <div v-else-if="appStore.loading" class="mr-2 flex h-8 w-36 shrink-0 items-center justify-center text-xs text-muted-foreground sm:mr-0 sm:min-w-0 sm:flex-1 xl:mr-2 xl:w-36 xl:flex-none">
-                加载中...
+                加载中
             </div>
             <div class="mr-2 w-36 shrink-0 sm:mr-0 max-sm:translate-x-2">
                 <FilterTabs

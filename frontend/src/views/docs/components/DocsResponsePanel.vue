@@ -37,14 +37,14 @@ const emit = defineEmits<{
 <template>
     <Card class="app-content-panel shadow-none border-muted">
         <CardContent class="p-3 md:p-4">
-            <div data-testid="docs-response-header" class="mb-3 flex h-7 items-center justify-between gap-3">
+            <div data-testid="docs-response-header" class="mb-3 flex h-7 items-center justify-between gap-3 border-b border-border/60 pb-2.5">
                 <div class="flex min-w-0 items-center space-x-2">
                     <ArrowRight class="h-4 w-4 shrink-0 text-primary" />
-                    <span class="whitespace-nowrap font-bold">响应结果</span>
+                    <span class="whitespace-nowrap text-sm font-semibold">响应结果</span>
                     <Badge
                         v-if="responseStatus"
                         :class="cn(
-                            'shrink-0 text-[10px]',
+                            'shrink-0 whitespace-nowrap font-mono text-[10px] tabular-nums',
                             responseStatus === 'success'
                                 ? 'bg-green-500/10 text-green-500'
                                 : 'bg-red-500/10 text-red-500'
@@ -53,7 +53,7 @@ const emit = defineEmits<{
                         <component :is="responseStatus === 'success' ? CheckCircle : XCircle" class="w-3 h-3 mr-1" />
                         {{ responseStatusCode || '-' }}
                     </Badge>
-                    <span v-if="responseTime > 0" class="shrink-0 whitespace-nowrap text-xs text-muted-foreground">
+                    <span v-if="responseTime > 0" class="shrink-0 whitespace-nowrap font-mono text-xs tabular-nums text-muted-foreground">
                         <Clock class="w-3 h-3 inline mr-1" />{{ responseTime }}ms
                     </span>
                 </div>
@@ -63,7 +63,7 @@ const emit = defineEmits<{
                         label="复制响应"
                         variant="outline"
                         size="icon"
-                        class="h-7 w-7 shrink-0 text-xs sm:w-auto sm:px-3"
+                        class="app-control-panel h-7 w-7 shrink-0 text-xs sm:w-auto sm:px-3"
                         @click="emit('copy-response')"
                     >
                         <Copy class="h-3 w-3 sm:mr-1" />

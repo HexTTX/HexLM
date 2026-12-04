@@ -61,16 +61,16 @@ const methodColors: Record<string, { text: string; bg: string }> = {
 <template>
     <div data-testid="docs-history-panel" class="flex w-full flex-col md:min-h-0 md:w-72 md:shrink-0">
         <div data-testid="docs-history-card" :style="historyCardStyle" class="app-content-panel ml-3 mr-5 mb-3 flex flex-1 flex-col rounded-xl border border-border/70 md:ml-0 md:mr-4 md:mt-4 md:mb-4 md:min-h-0 md:rounded-md">
-            <div data-testid="docs-history-header" class="flex items-center justify-between border-b p-4">
+            <div data-testid="docs-history-header" class="flex items-center justify-between border-b border-border/60 p-4">
                 <div class="flex items-center space-x-2">
                     <History class="w-4 h-4 text-muted-foreground" />
-                    <span class="text-xs font-bold opacity-70">请求历史</span>
+                    <span class="text-xs font-medium text-muted-foreground">请求历史</span>
                 </div>
                 <TooltipButton
                     variant="ghost"
                     size="icon"
                     label="清空历史"
-                    class="h-6 w-6"
+                    class="h-6 w-6 text-muted-foreground hover:text-destructive"
                     @click="emit('clear-history')"
                 >
                     <Trash2 class="w-3.5 h-3.5" />
@@ -97,13 +97,13 @@ const methodColors: Record<string, { text: string; bg: string }> = {
                             >
                                 <div class="flex items-center justify-between mb-1 pr-7">
                                     <div class="flex items-center space-x-1">
-                                        <Badge :class="cn('text-[8px]', methodColors[item.method]?.bg || '', methodColors[item.method]?.text || '')">
+                                        <Badge :class="cn('whitespace-nowrap font-mono text-[8px]', methodColors[item.method]?.bg || '', methodColors[item.method]?.text || '')">
                                             {{ item.method }}
                                         </Badge>
                                         <span v-if="item.name" class="max-w-24 truncate text-[10px] font-medium text-foreground">
                                             {{ item.name }}
                                         </span>
-                                        <Badge v-if="(item.count || 1) > 1" variant="secondary" class="text-[8px]">
+                                        <Badge v-if="(item.count || 1) > 1" variant="secondary" class="whitespace-nowrap font-mono text-[8px] tabular-nums">
                                             x{{ item.count }}
                                         </Badge>
                                     </div>
@@ -115,7 +115,7 @@ const methodColors: Record<string, { text: string; bg: string }> = {
                                             :is="item.status === 'success' ? CheckCircle : XCircle"
                                             :class="cn('h-3 w-3', item.status === 'success' ? 'text-green-500' : 'text-red-500')"
                                         />
-                                        <span class="text-[10px] text-muted-foreground">{{ item.statusCode }} / {{ item.time }}ms</span>
+                                        <span class="font-mono text-[10px] tabular-nums text-muted-foreground">{{ item.statusCode }} / {{ item.time }}ms</span>
                                     </div>
                                 </div>
                                 <div
@@ -131,18 +131,18 @@ const methodColors: Record<string, { text: string; bg: string }> = {
                                         </span>
                                         <span
                                             v-if="item.headers"
-                                            class="rounded bg-muted px-1 py-0.5"
+                                            class="rounded bg-muted px-1 py-0.5 font-mono tabular-nums"
                                         >
                                             {{ Object.keys(item.headers).length }} headers
                                         </span>
                                         <span
                                             v-if="item.actualBody"
-                                            class="rounded bg-muted px-1 py-0.5"
+                                            class="rounded bg-muted px-1 py-0.5 font-mono tabular-nums"
                                         >
                                             body {{ item.actualBody.length }}B
                                         </span>
                                     </div>
-                                    <span class="shrink-0">{{ item.timestamp }}</span>
+                                    <span class="shrink-0 font-mono tabular-nums">{{ item.timestamp }}</span>
                                 </div>
                             </button>
                             <TooltipButton
@@ -150,7 +150,7 @@ const methodColors: Record<string, { text: string; bg: string }> = {
                                 label="删除历史"
                                 variant="ghost"
                                 size="icon"
-                                class="absolute right-2 top-2 h-5 w-5 opacity-100 transition-opacity md:opacity-0 md:group-hover:opacity-100"
+                                class="absolute right-2 top-2 h-5 w-5 text-muted-foreground opacity-100 transition-opacity hover:text-destructive md:opacity-0 md:group-hover:opacity-100"
                                 @click="emit('remove-history-item', item.id)"
                             >
                                 <Trash2 class="w-3 h-3" />

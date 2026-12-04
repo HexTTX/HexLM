@@ -97,8 +97,8 @@ const isApiItemActive = (apiItem: ApiPathItem) =>
         <Card class="app-content-panel shadow-none border-muted">
             <CardContent class="p-3">
                 <div class="flex items-center justify-between gap-3 mb-2">
-                    <p class="text-xs font-bold text-muted-foreground">快速选择接口</p>
-                    <span class="text-[10px] text-muted-foreground">{{ quickApiCountLabel }}</span>
+                    <p class="text-xs font-medium text-muted-foreground">快速选择接口</p>
+                    <span class="font-mono text-[10px] tabular-nums text-muted-foreground">{{ quickApiCountLabel }}</span>
                 </div>
                 <div class="space-y-2">
                     <Label for="docs-request-api-filter" class="sr-only">快速筛选接口</Label>
@@ -161,11 +161,11 @@ const isApiItemActive = (apiItem: ApiPathItem) =>
                 <div data-testid="docs-request-path-row" class="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-2 md:flex md:items-center md:gap-0 md:space-x-3">
                     <Label id="docs-request-method-label" for="docs-request-method" class="sr-only">请求方法</Label>
                     <Select id="docs-request-method" v-model="selectedMethodModel">
-                        <SelectTrigger id="docs-request-method-trigger" aria-labelledby="docs-request-method-label" class="h-9 w-full md:w-28">
+                        <SelectTrigger id="docs-request-method-trigger" aria-labelledby="docs-request-method-label" class="app-control-panel h-9 w-full font-mono text-xs md:w-28">
                             <SelectValue />
                         </SelectTrigger>
                         <SelectContent class="min-w-[--reka-select-trigger-width]">
-                            <SelectItem v-for="method in methods" :key="method" :value="method">
+                            <SelectItem v-for="method in methods" :key="method" :value="method" class="font-mono text-xs">
                                 {{ method }}
                             </SelectItem>
                         </SelectContent>
@@ -174,8 +174,8 @@ const isApiItemActive = (apiItem: ApiPathItem) =>
                         id="api-path"
                         v-model="selectedPathModel"
                         aria-label="API路径"
-                        placeholder="/api/..."
-                        class="h-9 flex-1 font-mono"
+                        placeholder="/api/v1/..."
+                        class="app-control-panel h-9 flex-1 font-mono text-sm"
                     />
                     <Button
                         data-testid="docs-request-send-button"
@@ -197,8 +197,8 @@ const isApiItemActive = (apiItem: ApiPathItem) =>
 
                 <div v-if="showRequestBody" class="space-y-2">
                     <div class="flex items-center justify-between">
-                        <Label for="request-body" class="text-xs font-bold opacity-70">请求体 (JSON)</Label>
-                        <Button variant="ghost" size="sm" class="h-6 text-xs" @click="emit('format-body')">
+                        <Label for="request-body" class="text-xs font-medium text-muted-foreground">请求体 (JSON)</Label>
+                        <Button variant="ghost" size="sm" class="h-6 text-xs text-muted-foreground hover:text-foreground" @click="emit('format-body')">
                             <Code2 class="w-3 h-3 mr-1" /> 格式化
                         </Button>
                     </div>
@@ -207,7 +207,7 @@ const isApiItemActive = (apiItem: ApiPathItem) =>
                         v-model="requestBodyModel"
                         aria-label="请求体"
                         rows="6"
-                        class="border-border/70 bg-muted/40 font-mono text-sm"
+                        class="app-control-panel border-border/70 bg-muted/40 font-mono text-sm"
                         placeholder="{}"
                     />
                 </div>

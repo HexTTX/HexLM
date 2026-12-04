@@ -572,21 +572,21 @@ onBeforeUnmount(() => {
                         <Search class="pointer-events-none absolute left-3 top-1/2 z-10 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                         <Label for="docs-api-search" class="sr-only">搜索接口</Label>
                         <Input id="docs-api-search" v-model="searchQuery" placeholder="搜索接口..." class="app-control-panel h-8 pl-9 pr-16" />
-                        <span class="absolute right-3 top-1/2 -translate-y-1/2 text-[10px] text-muted-foreground">
+                        <span class="absolute right-3 top-1/2 -translate-y-1/2 font-mono text-[10px] tabular-nums text-muted-foreground">
                             {{ endpointCountLabel }}
                         </span>
                     </div>
                     <TooltipButton
                         variant="outline"
                         size="sm"
-                        class="h-8 w-8 shrink-0 px-0"
+                        class="app-control-panel h-8 w-8 shrink-0 px-0"
                         :class="activeTab === 'errors' ? 'border-primary bg-primary/10 text-primary' : ''"
                         @click="toggleErrorCodesTab"
                         label="状态码"
                     >
                         <AlertCircle class="w-3.5 h-3.5" />
                     </TooltipButton>
-                    <Button variant="outline" size="sm" class="hidden h-8 shrink-0 text-xs md:inline-flex" @click="refreshDocs" :disabled="isRefreshing">
+                    <Button variant="outline" size="sm" class="app-control-panel hidden h-8 shrink-0 text-xs md:inline-flex" @click="refreshDocs" :disabled="isRefreshing">
                         <RefreshCw class="w-3.5 h-3.5" :class="{ 'animate-spin': isRefreshing }" />
                     </Button>
                     <div data-testid="docs-api-mobile-scope-switch" class="grid w-28 shrink-0 sm:w-36 md:hidden">
@@ -652,7 +652,7 @@ onBeforeUnmount(() => {
                                     class="w-4 h-4 text-muted-foreground shrink-0" />
                                 <span class="font-medium text-sm truncate">{{ group.name }}</span>
                             </div>
-                            <Badge variant="secondary" class="text-[10px] shrink-0">{{ group.endpoints.length }}</Badge>
+                            <Badge variant="secondary" class="shrink-0 font-mono text-[10px] tabular-nums">{{ group.endpoints.length }}</Badge>
                         </button>
 
                         <Transition name="collapse-panel-fade">
@@ -668,8 +668,8 @@ onBeforeUnmount(() => {
                                     {{ endpoint.method }}
                                 </Badge>
                                 <div class="min-w-0 flex-1 text-sm truncate">{{ endpoint.name }}</div>
-                                <Badge v-if="endpoint.lifecycle?.deprecated" variant="outline" class="shrink-0 border-amber-500/30 bg-amber-500/10 text-[9px] text-amber-600">已废弃</Badge>
-                                <Badge v-else-if="endpoint.lifecycle?.since" variant="secondary" class="shrink-0 text-[9px]">v{{ endpoint.lifecycle.since }}</Badge>
+                                <Badge v-if="endpoint.lifecycle?.deprecated" variant="outline" class="shrink-0 whitespace-nowrap border-amber-500/30 bg-amber-500/10 text-[9px] text-amber-600">已废弃</Badge>
+                                <Badge v-else-if="endpoint.lifecycle?.since" variant="secondary" class="shrink-0 whitespace-nowrap font-mono text-[9px] tabular-nums">v{{ endpoint.lifecycle.since }}</Badge>
                                 <Lock v-if="endpoint.auth" class="w-3 h-3 text-amber-500 shrink-0" />
                             </button>
                         </div>
@@ -702,19 +702,19 @@ onBeforeUnmount(() => {
                                     <h3 class="shrink-0 text-lg font-bold">{{ selectedEndpoint.name }}</h3>
                                     <p class="min-w-0 text-sm leading-6 text-muted-foreground">{{ selectedEndpoint.desc }}</p>
                                 </div>
-                                <Badge v-if="selectedEndpoint.auth" variant="outline" class="shrink-0 text-[10px]">
+                                <Badge v-if="selectedEndpoint.auth" variant="outline" class="shrink-0 whitespace-nowrap text-[10px]">
                                     <Lock class="mr-1 h-3 w-3" /> 需要认证
                                 </Badge>
                             </div>
-                            <div data-testid="docs-api-endpoint-path-row" class="flex min-w-0 items-center gap-2 rounded-lg border border-border/50 bg-background/70 p-3 md:gap-0 md:space-x-2">
+                            <div data-testid="docs-api-endpoint-path-row" class="flex min-w-0 items-center gap-2 rounded-lg border border-border/50 bg-muted/15 p-3 md:gap-0 md:space-x-2">
                                 <code data-testid="docs-api-endpoint-path-code" class="min-w-0 flex-1 overflow-x-auto whitespace-nowrap font-mono text-sm md:overflow-visible md:whitespace-normal">{{ selectedEndpoint.path }}</code>
-                                <TooltipButton label="复制路径" variant="ghost" size="icon" class="h-7 w-7" @click="copyText(selectedEndpoint.path)">
+                                <TooltipButton label="复制路径" variant="ghost" size="icon" class="h-7 w-7 text-muted-foreground hover:text-foreground" @click="copyText(selectedEndpoint.path)">
                                     <Copy class="w-4 h-4" />
                                 </TooltipButton>
                             </div>
                             <div v-if="selectedEndpoint.lifecycle?.since" data-testid="docs-api-endpoint-lifecycle" class="mt-3 flex flex-wrap items-center gap-2 border-t border-border/50 pt-3 text-xs text-muted-foreground">
-                                <Badge variant="secondary" class="text-[10px]">始于 v{{ selectedEndpoint.lifecycle.since }}</Badge>
-                                <Badge v-if="selectedEndpoint.lifecycle.deprecated" variant="outline" class="border-amber-500/30 bg-amber-500/10 text-[10px] text-amber-600">已废弃</Badge>
+                                <Badge variant="secondary" class="whitespace-nowrap font-mono text-[10px] tabular-nums">始于 v{{ selectedEndpoint.lifecycle.since }}</Badge>
+                                <Badge v-if="selectedEndpoint.lifecycle.deprecated" variant="outline" class="whitespace-nowrap border-amber-500/30 bg-amber-500/10 text-[10px] text-amber-600">已废弃</Badge>
                                 <span v-if="selectedEndpoint.lifecycle.deprecation_message" class="min-w-0 flex-1 leading-5">{{ selectedEndpoint.lifecycle.deprecation_message }}</span>
                                 <Button
                                     v-if="lifecycleReplacementEndpoint"
@@ -758,14 +758,14 @@ onBeforeUnmount(() => {
                                 <table class="w-full min-w-[620px] text-sm md:min-w-0">
                                     <thead class="bg-muted/30">
                                         <tr class="text-xs text-muted-foreground">
-                                            <th class="w-20 p-2 text-left font-medium">状态码</th>
+                                            <th class="w-20 p-2 text-center font-medium">状态码</th>
                                             <th class="p-2 text-left font-medium">触发条件</th>
                                             <th class="p-2 text-left font-medium">处理建议</th>
                                         </tr>
                                     </thead>
                                     <tbody class="divide-y">
-                                        <tr v-for="guidance in endpointErrorGuidance" :key="guidance.code">
-                                            <td class="p-2"><Badge variant="secondary" class="font-mono text-[10px]">{{ guidance.code }}</Badge></td>
+                                        <tr v-for="guidance in endpointErrorGuidance" :key="guidance.code" class="transition-colors hover:bg-muted/30">
+                                            <td class="p-2 text-center"><Badge variant="secondary" class="whitespace-nowrap font-mono text-[10px] tabular-nums">{{ guidance.code }}</Badge></td>
                                             <td class="p-2 text-muted-foreground">{{ guidance.condition }}</td>
                                             <td class="p-2 text-muted-foreground">{{ guidance.action }}</td>
                                         </tr>
@@ -783,7 +783,7 @@ onBeforeUnmount(() => {
                                         <Code2 class="mr-2 h-4 w-4 text-primary" /> 可复制示例
                                     </h4>
                                 </div>
-                                <Button variant="outline" size="sm" class="h-7 text-xs" @click="copyText(activeEndpointExampleContent)">
+                                <Button variant="outline" size="sm" class="app-control-panel h-7 text-xs" @click="copyText(activeEndpointExampleContent)">
                                     <Copy class="mr-1 h-3 w-3" /> 复制
                                 </Button>
                             </div>
@@ -833,11 +833,11 @@ onBeforeUnmount(() => {
                                         </tr>
                                     </thead>
                                     <tbody class="divide-y">
-                                        <tr v-for="param in selectedEndpoint.params" :key="param.name">
+                                        <tr v-for="param in selectedEndpoint.params" :key="param.name" class="transition-colors hover:bg-muted/30">
                                             <td class="p-2"><code class="font-mono text-primary">{{ param.name }}</code></td>
-                                            <td class="p-2 text-center"><Badge variant="secondary" class="text-[10px]">{{ paramLocationLabel(param) }}</Badge></td>
-                                            <td class="p-2 text-center"><Badge variant="secondary" class="text-[10px]">{{ paramSchema(param) }}</Badge></td>
-                                            <td class="p-2 text-center"><Badge :class="cn('text-[10px]', requirementClass(param.requirement || (param.required ? 'required' : 'optional')))">{{ requirementLabel(param.requirement || (param.required ? 'required' : 'optional')) }}</Badge></td>
+                                            <td class="p-2 text-center"><Badge variant="secondary" class="whitespace-nowrap text-[10px]">{{ paramLocationLabel(param) }}</Badge></td>
+                                            <td class="p-2 text-center"><Badge variant="secondary" class="whitespace-nowrap font-mono text-[10px]">{{ paramSchema(param) }}</Badge></td>
+                                            <td class="p-2 text-center"><Badge :class="cn('whitespace-nowrap text-[10px]', requirementClass(param.requirement || (param.required ? 'required' : 'optional')))">{{ requirementLabel(param.requirement || (param.required ? 'required' : 'optional')) }}</Badge></td>
                                             <td class="p-2 text-muted-foreground">
                                                 <div>{{ param.desc }}</div>
                                                 <div v-if="fieldConstraintLabels(param.constraint).length" class="mt-1 flex flex-wrap gap-1">
@@ -906,9 +906,9 @@ onBeforeUnmount(() => {
                                         <p class="min-w-0 text-sm leading-6 text-muted-foreground">{{ selectedEndpoint.desc }}</p>
                                     </div>
                                 </div>
-                                <div data-testid="docs-api-endpoint-path-row" class="flex min-w-0 items-center gap-2 rounded-lg border border-border/50 bg-background/70 p-3 md:gap-0 md:space-x-2">
+                                <div data-testid="docs-api-endpoint-path-row" class="flex min-w-0 items-center gap-2 rounded-lg border border-border/50 bg-muted/15 p-3 md:gap-0 md:space-x-2">
                                     <code data-testid="docs-api-endpoint-path-code" class="min-w-0 flex-1 overflow-x-auto whitespace-nowrap font-mono text-sm md:overflow-visible md:whitespace-normal">{{ selectedEndpoint.path }}</code>
-                                    <TooltipButton label="复制路径" variant="ghost" size="icon" class="h-7 w-7" @click="copyText(selectedEndpoint.path)">
+                                    <TooltipButton label="复制路径" variant="ghost" size="icon" class="h-7 w-7 text-muted-foreground hover:text-foreground" @click="copyText(selectedEndpoint.path)">
                                         <Copy class="w-4 h-4" />
                                     </TooltipButton>
                                 </div>
@@ -937,7 +937,7 @@ onBeforeUnmount(() => {
                                             </tr>
                                         </thead>
                                         <tbody class="divide-y">
-                                            <tr v-for="field in responseSchemaFields" :key="field.path">
+                                            <tr v-for="field in responseSchemaFields" :key="field.path" class="transition-colors hover:bg-muted/30">
                                                 <td class="p-2">
                                                     <div :class="cn('flex items-center gap-1', field.depth === 1 ? 'pl-4' : field.depth > 1 ? 'pl-8' : '')">
                                                         <TooltipButton
@@ -964,7 +964,7 @@ onBeforeUnmount(() => {
                                                         <code class="font-mono text-primary">{{ field.name }}</code>
                                                     </div>
                                                 </td>
-                                                <td class="p-2 text-left"><Badge variant="secondary" class="text-[10px]">{{ field.type }}</Badge></td>
+                                                <td class="p-2 text-left"><Badge variant="secondary" class="whitespace-nowrap font-mono text-[10px]">{{ field.type }}</Badge></td>
                                                 <td class="p-2 text-muted-foreground">
                                                     <div>{{ field.desc || '-' }}</div>
                                                     <div v-if="fieldConstraintLabels(field.constraint).length" class="mt-1 flex flex-wrap gap-1">
@@ -1001,7 +1001,7 @@ onBeforeUnmount(() => {
                                     <h4 class="flex items-center font-bold">
                                         <CheckCircle class="mr-2 h-4 w-4 text-green-500" /> 响应示例
                                     </h4>
-                                    <Button variant="outline" size="sm" class="h-7 text-xs" @click="copyText(selectedEndpoint.response)">
+                                    <Button variant="outline" size="sm" class="app-control-panel h-7 text-xs" @click="copyText(selectedEndpoint.response)">
                                         <Copy class="mr-1 h-3 w-3" /> 复制
                                     </Button>
                                 </div>
@@ -1027,14 +1027,14 @@ onBeforeUnmount(() => {
                              <div v-else v-for="group in errorCodes" :key="group.group" class="mb-6 last:mb-0">
                                  <div class="flex items-center justify-between mb-3">
                                      <h5 class="font-bold text-sm">{{ group.group }}</h5>
-                                     <Badge variant="secondary" class="text-[10px]">{{ group.range }}</Badge>
+                                     <Badge variant="secondary" class="whitespace-nowrap font-mono text-[10px] tabular-nums">{{ group.range }}</Badge>
                                  </div>
                                  <div data-testid="docs-api-error-code-grid" class="grid grid-cols-1 gap-2 md:grid-cols-2">
                                      <div v-for="err in group.codes" :key="err.code"
-                                         :class="cn('flex min-w-0 items-center justify-between gap-3 rounded-lg border p-3',
-                                             err.code === 100 ? 'border-green-500/20 bg-green-500/10' : 'border-border/50 bg-background/70')">
+                                         :class="cn('flex min-w-0 items-center justify-between gap-3 rounded-lg border p-3 transition-colors',
+                                             err.code === 100 ? 'border-green-500/20 bg-green-500/10' : 'border-border/50 bg-muted/15 hover:bg-muted/30')">
                                          <div class="flex min-w-0 items-center gap-2">
-                                             <code :class="cn('font-mono font-medium', err.code === 100 ? 'text-green-600' : '')">
+                                             <code :class="cn('font-mono font-medium tabular-nums', err.code === 100 ? 'text-green-600' : '')">
                                                  {{ err.code }}
                                              </code>
                                          </div>

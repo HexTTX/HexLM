@@ -171,7 +171,7 @@ onMounted(() => {
                 data-testid="docs-sdk-mobile-refresh-button"
                 variant="outline"
                 size="sm"
-                class="h-8 text-xs"
+                class="app-control-panel h-8 text-xs"
                 :disabled="isRefreshing"
                 @click="refreshSdkDocs"
             >
@@ -201,8 +201,8 @@ onMounted(() => {
                         <div class="min-w-0 flex-1">
                             <div class="flex items-start justify-between mb-1 gap-3">
                                 <div data-testid="docs-sdk-summary-heading" class="flex min-w-0 flex-wrap items-center gap-2">
-                                    <h3 class="font-bold">多语言 SDK 支持</h3>
-                                    <Badge variant="secondary" class="text-[10px]">{{ totalSdks }} 个 SDK</Badge>
+                                    <h3 class="text-sm font-semibold">多语言 SDK 支持</h3>
+                                    <Badge variant="secondary" class="whitespace-nowrap font-mono text-[10px] tabular-nums">{{ totalSdks }} 个 SDK</Badge>
                                 </div>
                                 <Button
                                     v-if="!isCompactDesktopViewport && !isMobileViewport"
@@ -247,11 +247,11 @@ onMounted(() => {
                                     <component :is="iconMap[sdk.icon] || Package" :class="cn('w-6 h-6', sdk.color)" />
                                 </div>
                                 <div data-testid="docs-sdk-card-title" class="min-w-0">
-                                    <h3 class="truncate font-bold">{{ sdk.name }}</h3>
+                                    <h3 class="truncate text-sm font-semibold">{{ sdk.name }}</h3>
                                     <p class="truncate text-xs text-muted-foreground">{{ sdk.language }}</p>
                                 </div>
                             </div>
-                            <Badge variant="secondary" class="shrink-0 text-[10px]">v{{ sdk.version }}</Badge>
+                            <Badge variant="secondary" class="shrink-0 whitespace-nowrap font-mono text-[10px] tabular-nums">v{{ sdk.version }}</Badge>
                         </div>
 
                         <div class="flex flex-wrap gap-1.5 mb-4">
@@ -262,19 +262,19 @@ onMounted(() => {
                             </div>
                         </div>
 
-                        <div class="flex min-w-0 items-center justify-between gap-3 text-xs text-muted-foreground mb-4">
-                            <span v-if="sdk.size">大小: {{ sdk.size }}</span>
-                            <span class="ml-auto text-right">{{ hasDownload(sdk) ? `更新: ${sdk.updated}` : '下载暂未开放' }}</span>
+                        <div class="flex min-w-0 items-center justify-between gap-3 text-xs tabular-nums text-muted-foreground mb-4">
+                            <span v-if="sdk.size" class="font-mono">大小: {{ sdk.size }}</span>
+                            <span class="ml-auto font-mono text-right">{{ hasDownload(sdk) ? `更新: ${sdk.updated}` : '下载暂未开放' }}</span>
                         </div>
 
                         <div data-testid="docs-sdk-card-actions" class="flex min-w-0 items-center gap-2">
                             <Button class="min-w-0 flex-1 h-8 text-xs" :disabled="!hasDownload(sdk)" @click="downloadSdk(sdk)">
                                 <Download class="w-3.5 h-3.5 mr-1.5" /> 下载 SDK
                             </Button>
-                            <TooltipButton v-if="sdk.github_url" variant="outline" size="icon" label="打开 GitHub" class="h-8 w-8" as="a" :href="sdk.github_url" target="_blank">
+                            <TooltipButton v-if="sdk.github_url" variant="outline" size="icon" label="打开 GitHub" class="app-control-panel h-8 w-8 text-muted-foreground hover:text-foreground" as="a" :href="sdk.github_url" target="_blank">
                                 <Github class="w-4 h-4" />
                             </TooltipButton>
-                            <TooltipButton variant="outline" size="icon" label="查看文档" class="h-8 w-8" @click="openSdkDocs(sdk)">
+                            <TooltipButton variant="outline" size="icon" label="查看文档" class="app-control-panel h-8 w-8 text-muted-foreground hover:text-foreground" @click="openSdkDocs(sdk)">
                                 <ExternalLink class="w-4 h-4" />
                             </TooltipButton>
                         </div>
@@ -285,14 +285,14 @@ onMounted(() => {
             <!-- 安装说明 -->
             <Card class="app-content-panel shadow-none border-muted">
                 <CardContent class="p-4">
-                    <h3 class="font-bold mb-4">快速安装</h3>
+                    <h3 class="mb-4 border-b border-border/60 pb-3 text-sm font-semibold">快速安装</h3>
                     <ListEmptyState v-if="installCommands.length === 0" :icon="Copy" message="暂无安装命令" compact />
                     <div v-else class="grid grid-cols-1 gap-3 md:grid-cols-2 md:gap-4">
                         <div v-for="cmd in installCommands" :key="cmd.language" :data-testid="`docs-sdk-install-row-${cmd.language}`" class="min-w-0 space-y-2">
-                            <p class="text-xs font-bold text-muted-foreground">{{ cmd.language }}</p>
+                            <p class="text-xs font-medium text-muted-foreground">{{ cmd.language }}</p>
                             <div class="flex min-w-0 items-center gap-2">
-                                <pre class="min-w-0 flex-1 p-3 bg-zinc-950 text-zinc-100 rounded-lg text-sm font-mono overflow-x-auto">{{ cmd.command }}</pre>
-                                <TooltipButton variant="ghost" size="icon" label="复制命令" class="h-8 w-8 shrink-0" @click="copyCommand(cmd.command)">
+                                <pre class="min-w-0 flex-1 overflow-x-auto rounded-lg border border-border/60 bg-zinc-950 p-3 font-mono text-sm text-zinc-100">{{ cmd.command }}</pre>
+                                <TooltipButton variant="ghost" size="icon" label="复制命令" class="h-8 w-8 shrink-0 text-muted-foreground hover:text-foreground" @click="copyCommand(cmd.command)">
                                     <Copy class="w-4 h-4" />
                                 </TooltipButton>
                             </div>
@@ -304,23 +304,23 @@ onMounted(() => {
             <!-- 版本历史 -->
             <Card class="app-content-panel shadow-none border-muted">
                 <CardContent class="p-4">
-                    <h3 class="font-bold mb-4">最近更新</h3>
+                    <h3 class="mb-4 border-b border-border/60 pb-3 text-sm font-semibold">最近更新</h3>
                     <ListEmptyState v-if="changelog.length === 0" :icon="RefreshCw" message="暂无更新记录" compact />
                     <div v-else class="space-y-3">
                         <div
                             v-for="(item, idx) in changelog"
                             :key="idx"
                             data-testid="docs-sdk-changelog-item"
-                            class="flex flex-col gap-2 rounded-lg border border-border/50 bg-background/70 p-3 sm:flex-row sm:items-start sm:gap-3">
+                            class="flex flex-col gap-2 rounded-lg border border-border/50 bg-muted/15 p-3 transition-colors hover:bg-muted/30 sm:flex-row sm:items-start sm:gap-3">
                             <div data-testid="docs-sdk-changelog-meta" class="flex items-center justify-between sm:contents">
-                                <Badge :class="cn('shrink-0 text-[10px]',
+                                <Badge :class="cn('shrink-0 whitespace-nowrap text-[10px]',
                                     item.tag === 'NEW' ? 'bg-green-500/10 text-green-500' : 'bg-muted text-muted-foreground')">
                                     {{ item.tag }}
                                 </Badge>
-                                <span class="text-xs text-muted-foreground sm:order-3">{{ item.date }}</span>
+                                <span class="font-mono text-xs tabular-nums text-muted-foreground sm:order-3">{{ item.date }}</span>
                             </div>
                             <div class="min-w-0 flex-1">
-                                <p class="text-sm font-medium">{{ item.sdk }} {{ item.version }}</p>
+                                <p class="text-sm font-medium">{{ item.sdk }} <span class="font-mono tabular-nums">{{ item.version }}</span></p>
                                 <p class="text-xs text-muted-foreground mt-1">{{ item.desc }}</p>
                             </div>
                         </div>
