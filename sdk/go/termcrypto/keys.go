@@ -167,6 +167,15 @@ func (s *Session) ResponseMAC(parts ...[]byte) [MACSize]byte {
 	return mac(s.respMAC, parts...)
 }
 
+// ResponseMACForKey derives only the response MAC subkey from sessionKey and returns its
+// HMAC-SHA256, avoiding the direction AEAD and IV derivations when no encryption is needed.
+func ResponseMACForKey(sessionKey []byte, parts ...[]byte) ([MACSize]byte, error) {
+	if err := checkSecret("session key", sessionKey); err != nil {
+		return [MACSize]byte{}, err
+	}
+	return mac(Derive(sessionKey, LabelRespMAC, MACSize), parts...), nil
+}
+
 // RequestMAC returns the HMAC-SHA256 under the SignKey over the parts in order.
 func RequestMAC(signKey []byte, parts ...[]byte) [MACSize]byte {
 	return mac(signKey, parts...)

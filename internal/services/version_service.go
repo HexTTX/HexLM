@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -265,8 +266,30 @@ func (s *VersionService) DeleteVersion(versionID string) (*models.Version, error
 	return version, nil
 }
 
+const maxCachedVersionKeys = 256
+
+var (
+	versionKeysCacheMu sync.RWMutex
+	versionKeysCache   = map[string]*termkeys.VersionKeys{}
+)
+
 // OpenVersionKeys unseals the seed of a version and derives its key pairs.
+// Derived keys are immutable for a given sealed PrivateKey ciphertext and are cached in memory
+// to avoid repeating AES-GCM decryption, HKDF derivation, and Ed25519 keygen on every bootstrap.
 func OpenVersionKeys(version *models.Version) (*termkeys.VersionKeys, error) {
+	if version == nil {
+		return nil, fmt.Errorf("version is required")
+	}
+	cacheKey := version.PrivateKey
+	if cacheKey != "" {
+		versionKeysCacheMu.RLock()
+		cached := versionKeysCache[cacheKey]
+		versionKeysCacheMu.RUnlock()
+		if cached != nil {
+			return cached, nil
+		}
+	}
+
 	encoded, err := kit.DecryptKey(version.PrivateKey)
 	if err != nil {
 		return nil, err
@@ -275,5 +298,17 @@ func OpenVersionKeys(version *models.Version) (*termkeys.VersionKeys, error) {
 	if err != nil || len(seed) != termcrypto.SecretSize {
 		return nil, fmt.Errorf("stored version seed is corrupt")
 	}
-	return termkeys.DeriveVersionKeys(seed)
+	keys, err := termkeys.DeriveVersionKeys(seed)
+	if err != nil {
+		return nil, err
+	}
+	if cacheKey != "" {
+		versionKeysCacheMu.Lock()
+		if len(versionKeysCache) >= maxCachedVersionKeys {
+			clear(versionKeysCache)
+		}
+		versionKeysCache[cacheKey] = keys
+		versionKeysCacheMu.Unlock()
+	}
+	return keys, nil
 }

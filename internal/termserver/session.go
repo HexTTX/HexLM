@@ -101,10 +101,6 @@ func (s *Server) heartbeat(x *exchange) []byte {
 	if s.opts.Presence != nil {
 		s.opts.Presence.Online(x.ctx, session, x.now)
 	}
-	keys, err := termcrypto.NewSession(session.SessionKey)
-	if err != nil {
-		return x.reject(termv1.Status_STATUS_INTERNAL_ERROR, nil)
-	}
 	// The hint rides on the session the heartbeat reads anyway; messages set and clear it.
 	var hint uint32
 	if touched.Hint {
@@ -115,7 +111,11 @@ func (s *Server) heartbeat(x *exchange) []byte {
 		return x.reject(termv1.Status_STATUS_INTERNAL_ERROR, nil)
 	}
 	header := termwire.ResponseHeader{NonceEcho: x.req.Header.Nonce, SrvTime: UnixMilli(x.now)}
-	header.Signature = keys.ResponseMAC(header.SignedBytes(), payload)
+	sig, err := termcrypto.ResponseMACForKey(session.SessionKey, header.SignedBytes(), payload)
+	if err != nil {
+		return x.reject(termv1.Status_STATUS_INTERNAL_ERROR, nil)
+	}
+	header.Signature = sig
 	return termwire.EncodeResponse(&header, payload)
 }
 

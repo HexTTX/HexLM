@@ -115,6 +115,16 @@ func TestMACs(t *testing.T) {
 	if EqualMAC(s.ResponseMAC([]byte("x")), RequestMAC(pattern(0, SecretSize), []byte("x"))) {
 		t.Fatal("response MAC must use the derived key, not the session key itself")
 	}
+	direct, err := ResponseMACForKey(pattern(0, SecretSize), []byte("head"), []byte("payload"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !EqualMAC(direct, s.ResponseMAC([]byte("head"), []byte("payload"))) {
+		t.Fatal("ResponseMACForKey must match Session.ResponseMAC")
+	}
+	if _, err := ResponseMACForKey([]byte("short"), []byte("x")); err == nil {
+		t.Fatal("ResponseMACForKey accepted a short key")
+	}
 }
 
 func TestReissue(t *testing.T) {
