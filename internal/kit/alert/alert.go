@@ -57,6 +57,7 @@ type Field struct {
 // Payload 发送到 webhook 的 JSON 结构。
 // 采用通用扁平结构，兼容钉钉/飞书/企业微信的自定义机器人（按 text/json 解析）。
 type Payload struct {
+	EventType string  `json:"event_type,omitempty"`
 	Level     Level   `json:"level"`
 	Title     string  `json:"title"`
 	Message   string  `json:"message"`
@@ -231,6 +232,7 @@ func SendEvent(eventType string, level Level, alertKey, title, message string, f
 	mu.Unlock()
 
 	payload := Payload{
+		EventType: eventType,
 		Level:     level,
 		Title:     title,
 		Message:   message,
@@ -262,14 +264,18 @@ func SendEvent(eventType string, level Level, alertKey, title, message string, f
 
 func dispatchAlertPayload(eventType, alertKey, title string, payload Payload, sender Sender) {
 	if queue.IsInitialized() {
-		payloadBytes, _ := json.Marshal(payload)
-		if err := queue.Global.Enqueue(queue.Task{Type: eventType, Payload: payloadBytes, MaxRetry: 2}); err == nil {
-			return
+		payloadBytes, err := json.Marshal(payload)
+		if err == nil {
+			// Always enqueue under defaultEventType so every custom alert eventType routes to
+			// the handler registered by RegisterQueueHandler; the specific eventType travels in Payload.
+			if err := queue.Global.Enqueue(queue.Task{Type: defaultEventType, Payload: payloadBytes, MaxRetry: 2}); err == nil {
+				return
+			}
 		}
 	}
 	runAsyncDelivery(func() {
 		if err := sender.Send(payload); err != nil {
-			logError("alert send failed", zap.String("alert_key", alertKey), zap.String("title", title), zap.String("error", err.Error()))
+			logError("alert send failed", zap.String("alert_key", alertKey), zap.String("title", title), zap.String("event_type", eventType), zap.String("error", err.Error()))
 		}
 	})
 }

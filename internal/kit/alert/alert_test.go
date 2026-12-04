@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"hexlm/internal/kit"
+	"hexlm/internal/kit/queue"
 
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
@@ -336,4 +337,25 @@ func TestWaitForAsyncDeliveriesCoordinatesConcurrentScheduling(t *testing.T) {
 
 	runAsyncDelivery(func() {})
 	WaitForAsyncDeliveriesForTest()
+}
+
+func TestSendEventDeliversThroughGlobalQueueForCustomEventTypes(t *testing.T) {
+	c, restore := setup(t)
+	defer restore()
+
+	require.NoError(t, queue.Init("memory", nil, 1, 16))
+	require.NoError(t, RegisterQueueHandler())
+	t.Cleanup(func() {
+		_ = queue.Shutdown()
+	})
+
+	SendEvent("auth.token_abuse", LevelWarning, "queued:token_abuse", "Token 异常请求", "invalid token",
+		Field{Key: "ip", Value: "127.0.0.1"})
+
+	require.True(t, waitSend(c, 1, 2*time.Second), "custom eventType must route to registered alert queue handler")
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	require.Len(t, c.payloads, 1)
+	require.Equal(t, "auth.token_abuse", c.payloads[0].EventType)
+	require.Equal(t, "Token 异常请求", c.payloads[0].Title)
 }
