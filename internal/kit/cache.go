@@ -17,6 +17,7 @@
 package kit
 
 import (
+	"container/list"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -104,6 +105,7 @@ const MemoryCacheMaxItems = 10000
 // MemoryCache 内存缓存实现
 type MemoryCache struct {
 	data        map[string]*cacheItem
+	lruList     *list.List // front = most recently used, back = least recently used
 	mu          sync.RWMutex
 	maxSize     int // 最大条目数
 	stopCleanup chan struct{}
@@ -112,9 +114,20 @@ type MemoryCache struct {
 }
 
 type cacheItem struct {
+	key        string
 	value      interface{}
 	expiration int64 // 过期时间戳（纳秒）
-	accessedAt int64 // 最后访问时间戳（纳秒），用于LRU淘汰
+	elem       *list.Element
+}
+
+// MemoryCacheStats summarizes occupancy of a MemoryCache instance.
+type MemoryCacheStats struct {
+	TotalItems   int
+	ExpiredItems int
+	ActiveItems  int
+	MaxSize      int
+	UsagePercent float64
+	PrefixCounts map[string]int
 }
 
 const redisCachePrefix = SharedKeyPrefix + "kit:"
@@ -125,15 +138,7 @@ func redisCacheKey(key string) string {
 
 // NewMemoryCache 创建内存缓存
 func NewMemoryCache() *MemoryCache {
-	cache := &MemoryCache{
-		data:        make(map[string]*cacheItem),
-		maxSize:     MemoryCacheMaxItems,
-		stopCleanup: make(chan struct{}),
-		cleanupDone: make(chan struct{}),
-	}
-	// 启动清理过期缓存的协程
-	go cache.cleanupExpired()
-	return cache
+	return NewMemoryCacheWithMax(MemoryCacheMaxItems)
 }
 
 // NewMemoryCacheWithMax 创建内存缓存（带自定义最大容量）
@@ -143,6 +148,7 @@ func NewMemoryCacheWithMax(maxSize int) *MemoryCache {
 	}
 	cache := &MemoryCache{
 		data:        make(map[string]*cacheItem),
+		lruList:     list.New(),
 		maxSize:     maxSize,
 		stopCleanup: make(chan struct{}),
 		cleanupDone: make(chan struct{}),
@@ -152,92 +158,109 @@ func NewMemoryCacheWithMax(maxSize int) *MemoryCache {
 	return cache
 }
 
+// removeLocked deletes a key from both map and LRU list; caller holds mu.Lock.
+func (m *MemoryCache) removeLocked(key string) {
+	item, ok := m.data[key]
+	if !ok {
+		return
+	}
+	delete(m.data, key)
+	if item.elem != nil {
+		m.lruList.Remove(item.elem)
+		item.elem = nil
+	}
+}
+
+// putLocked inserts or updates a key at the front of the LRU list; caller holds mu.Lock.
+func (m *MemoryCache) putLocked(key string, value interface{}, expiration time.Duration, now int64) {
+	var exp int64
+	if expiration > 0 {
+		exp = now + int64(expiration)
+	}
+	if existing, ok := m.data[key]; ok {
+		existing.value = cloneCacheValue(value)
+		existing.expiration = exp
+		m.lruList.MoveToFront(existing.elem)
+		return
+	}
+	if len(m.data) >= m.maxSize {
+		m.evictLRU(now)
+	}
+	item := &cacheItem{
+		key:        key,
+		value:      cloneCacheValue(value),
+		expiration: exp,
+	}
+	item.elem = m.lruList.PushFront(item)
+	m.data[key] = item
+}
+
 // Set 设置缓存
 func (m *MemoryCache) Set(ctx context.Context, key string, value interface{}, expiration time.Duration) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-
-	// 检查是否超过最大容量
-	if len(m.data) >= m.maxSize {
-		m.evictLRU()
-	}
-
-	var exp int64
-	if expiration > 0 {
-		exp = time.Now().Add(expiration).UnixNano()
-	}
-
-	m.data[key] = &cacheItem{
-		value:      cloneCacheValue(value),
-		expiration: exp,
-		accessedAt: time.Now().UnixNano(),
-	}
+	m.putLocked(key, value, expiration, time.Now().UnixNano())
 	return nil
 }
 
-// evictLRU 淘汰最久未使用的条目
-func (m *MemoryCache) evictLRU() {
-	// 先清理过期条目
-	now := time.Now().UnixNano()
-	for key, item := range m.data {
+// evictLRU evicts expired tail entries within a small bounded probe or drops the LRU tail in O(1).
+func (m *MemoryCache) evictLRU(now int64) {
+	const tailProbeLimit = 8
+	probed := 0
+	for elem := m.lruList.Back(); elem != nil && probed < tailProbeLimit; {
+		prev := elem.Prev()
+		item := elem.Value.(*cacheItem)
 		if item.expiration > 0 && now > item.expiration {
-			delete(m.data, key)
+			m.removeLocked(item.key)
 		}
+		probed++
+		elem = prev
 	}
-
-	// 如果仍然超过容量，按LRU淘汰
-	if len(m.data) >= m.maxSize {
-		// 找到最久未访问的条目
-		var oldestKey string
-		var oldestTime = now
-		for key, item := range m.data {
-			if item.accessedAt < oldestTime {
-				oldestTime = item.accessedAt
-				oldestKey = key
-			}
+	for len(m.data) >= m.maxSize {
+		tail := m.lruList.Back()
+		if tail == nil {
+			break
 		}
-		if oldestKey != "" {
-			delete(m.data, oldestKey)
-		}
+		item := tail.Value.(*cacheItem)
+		m.removeLocked(item.key)
 	}
 }
 
 // Get 获取缓存
 func (m *MemoryCache) Get(ctx context.Context, key string, dest interface{}) error {
 	m.mu.Lock()
-	defer m.mu.Unlock()
-
 	item, ok := m.data[key]
 	if !ok {
+		m.mu.Unlock()
 		return fmt.Errorf("%w: key not found", ErrCacheMiss)
 	}
 
-	// 检查是否过期
 	if item.expiration > 0 && time.Now().UnixNano() > item.expiration {
-		delete(m.data, key)
+		m.removeLocked(key)
+		m.mu.Unlock()
 		return fmt.Errorf("%w: key expired", ErrCacheMiss)
 	}
 
-	// 更新访问时间（用于LRU淘汰）
-	item.accessedAt = time.Now().UnixNano()
+	m.lruList.MoveToFront(item.elem)
+	val := cloneCacheValue(item.value)
+	m.mu.Unlock()
 
-	// 将缓存值转换为目标类型
+	// Decode outside the lock so JSON serialization never blocks other cache callers.
 	switch v := dest.(type) {
 	case *string:
-		if str, ok := item.value.(string); ok {
+		if str, ok := val.(string); ok {
 			*v = str
 		} else {
 			return errors.New("type mismatch")
 		}
 	case *[]byte:
-		if bytes, ok := item.value.([]byte); ok {
+		if bytes, ok := val.([]byte); ok {
 			*v = append((*v)[:0], bytes...)
 		} else {
 			return errors.New("type mismatch")
 		}
 	default:
-		// 尝试使用JSON反序列化
-		data, err := json.Marshal(item.value)
+		data, err := json.Marshal(val)
 		if err != nil {
 			return err
 		}
@@ -254,7 +277,7 @@ func (m *MemoryCache) Delete(ctx context.Context, key string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	delete(m.data, key)
+	m.removeLocked(key)
 	return nil
 }
 
@@ -268,7 +291,7 @@ func (m *MemoryCache) DeleteByPattern(ctx context.Context, pattern string) error
 			return err
 		}
 		if matched {
-			delete(m.data, key)
+			m.removeLocked(key)
 		}
 	}
 	return nil
@@ -306,28 +329,16 @@ func (m *MemoryCache) SetNX(ctx context.Context, key string, value interface{}, 
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	now := time.Now().UnixNano()
 	// key 存在且未过期 -> 拒绝（重放）
 	if item, ok := m.data[key]; ok {
-		if item.expiration == 0 || time.Now().UnixNano() <= item.expiration {
+		if item.expiration == 0 || now <= item.expiration {
 			return false, nil
 		}
 		// 已过期，允许覆盖
 	}
 
-	// 容量保护
-	if len(m.data) >= m.maxSize {
-		m.evictLRU()
-	}
-
-	var exp int64
-	if expiration > 0 {
-		exp = time.Now().Add(expiration).UnixNano()
-	}
-	m.data[key] = &cacheItem{
-		value:      cloneCacheValue(value),
-		expiration: exp,
-		accessedAt: time.Now().UnixNano(),
-	}
+	m.putLocked(key, value, expiration, now)
 	return true, nil
 }
 
@@ -341,14 +352,51 @@ func (m *MemoryCache) CompareAndDelete(ctx context.Context, key string, expected
 		return false, nil
 	}
 	if item.expiration > 0 && time.Now().UnixNano() > item.expiration {
-		delete(m.data, key)
+		m.removeLocked(key)
 		return false, nil
 	}
 	if !reflect.DeepEqual(item.value, expected) {
 		return false, nil
 	}
-	delete(m.data, key)
+	m.removeLocked(key)
 	return true, nil
+}
+
+// PressureStats snapshots occupancy and optional key prefix counts for capacity guardrails.
+func (m *MemoryCache) PressureStats(prefixes ...string) MemoryCacheStats {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	now := time.Now().UnixNano()
+	total := len(m.data)
+	expired := 0
+	prefixCounts := make(map[string]int, len(prefixes))
+	for _, prefix := range prefixes {
+		prefixCounts[prefix] = 0
+	}
+	for key, item := range m.data {
+		if item.expiration > 0 && now > item.expiration {
+			expired++
+			continue
+		}
+		for _, prefix := range prefixes {
+			if strings.HasPrefix(key, prefix) {
+				prefixCounts[prefix]++
+			}
+		}
+	}
+	usagePercent := 0.0
+	if m.maxSize > 0 {
+		usagePercent = float64(total) / float64(m.maxSize) * 100
+	}
+	return MemoryCacheStats{
+		TotalItems:   total,
+		ExpiredItems: expired,
+		ActiveItems:  total - expired,
+		MaxSize:      m.maxSize,
+		UsagePercent: usagePercent,
+		PrefixCounts: prefixCounts,
+	}
 }
 
 // Clear 清空所有缓存
@@ -357,6 +405,7 @@ func (m *MemoryCache) Clear(ctx context.Context) error {
 	defer m.mu.Unlock()
 
 	m.data = make(map[string]*cacheItem)
+	m.lruList.Init()
 	return nil
 }
 
@@ -367,6 +416,7 @@ func (m *MemoryCache) Close() error {
 		<-m.cleanupDone
 		m.mu.Lock()
 		m.data = make(map[string]*cacheItem)
+		m.lruList.Init()
 		m.mu.Unlock()
 	})
 	return nil
@@ -385,7 +435,7 @@ func (m *MemoryCache) cleanupExpired() {
 			now := time.Now().UnixNano()
 			for key, item := range m.data {
 				if item.expiration > 0 && now > item.expiration {
-					delete(m.data, key)
+					m.removeLocked(key)
 				}
 			}
 			m.mu.Unlock()

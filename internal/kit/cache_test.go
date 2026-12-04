@@ -253,3 +253,34 @@ func TestRedisCacheDeleteByPatternDeletesInBoundedBatches(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, keys)
 }
+
+func TestMemoryCacheEvictsLRUAndReportsPressureStats(t *testing.T) {
+	cache := NewMemoryCacheWithMax(2)
+	t.Cleanup(func() { _ = cache.Close() })
+	ctx := context.Background()
+
+	require.NoError(t, cache.Set(ctx, "a:1", "v1", time.Minute))
+	require.NoError(t, cache.Set(ctx, "b:1", "v2", time.Minute))
+
+	// Touching a:1 promotes it so b:1 becomes the LRU tail to evict next.
+	var got string
+	require.NoError(t, cache.Get(ctx, "a:1", &got))
+	require.Equal(t, "v1", got)
+
+	require.NoError(t, cache.Set(ctx, "a:2", "v3", time.Minute))
+
+	okA1, err := cache.Exists(ctx, "a:1")
+	require.NoError(t, err)
+	require.True(t, okA1)
+	okB1, err := cache.Exists(ctx, "b:1")
+	require.NoError(t, err)
+	require.False(t, okB1)
+
+	stats := cache.PressureStats("a:", "b:")
+	require.Equal(t, 2, stats.TotalItems)
+	require.Equal(t, 2, stats.ActiveItems)
+	require.Equal(t, 2, stats.MaxSize)
+	require.Equal(t, float64(100), stats.UsagePercent)
+	require.Equal(t, 2, stats.PrefixCounts["a:"])
+	require.Equal(t, 0, stats.PrefixCounts["b:"])
+}

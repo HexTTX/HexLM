@@ -329,45 +329,75 @@ func (mc *MemoryCache) evictHighUsageItemsLocked() int {
 
 // GetMemoryCachePressureStats 获取内存缓存容量压力，并按指定 key 前缀统计活跃项数量。
 func GetMemoryCachePressureStats(prefixes ...string) MemoryCachePressureStats {
+	if memoryCache != nil {
+		memoryCache.mu.RLock()
+		total := len(memoryCache.items)
+		if total > 0 {
+			now := time.Now()
+			expired := 0
+			prefixCounts := make(map[string]int, len(prefixes))
+			for _, prefix := range prefixes {
+				prefixCounts[prefix] = 0
+			}
+			for _, element := range memoryCache.items {
+				item := element.Value.(*MemoryCacheItem)
+				if now.After(item.Expiration) {
+					expired++
+					continue
+				}
+				for _, prefix := range prefixes {
+					if strings.HasPrefix(item.Key, prefix) {
+						prefixCounts[prefix]++
+					}
+				}
+			}
+			maxSize := memoryCache.maxSize
+			memoryCache.mu.RUnlock()
+
+			usagePercent := 0.0
+			if maxSize > 0 {
+				usagePercent = float64(total) / float64(maxSize) * 100
+			}
+			return MemoryCachePressureStats{
+				Enabled:      true,
+				TotalItems:   total,
+				ExpiredItems: expired,
+				ActiveItems:  total - expired,
+				MaxSize:      maxSize,
+				UsagePercent: usagePercent,
+				PrefixCounts: prefixCounts,
+			}
+		}
+		memoryCache.mu.RUnlock()
+	}
+
+	// Production memory-mode traffic writes through kit.Shared().Memory(); expose its occupancy
+	// when the legacy core.memoryCache is empty so capacity guardrails observe real cache load.
+	if stats, ok := kit.Shared().MemoryPressureStats(prefixes...); ok {
+		return MemoryCachePressureStats{
+			Enabled:      true,
+			TotalItems:   stats.TotalItems,
+			ExpiredItems: stats.ExpiredItems,
+			ActiveItems:  stats.ActiveItems,
+			MaxSize:      stats.MaxSize,
+			UsagePercent: stats.UsagePercent,
+			PrefixCounts: stats.PrefixCounts,
+		}
+	}
+
 	if memoryCache == nil {
 		return MemoryCachePressureStats{Enabled: false, PrefixCounts: map[string]int{}}
 	}
-
 	memoryCache.mu.RLock()
-	defer memoryCache.mu.RUnlock()
-
-	now := time.Now()
-	total := len(memoryCache.items)
-	expired := 0
+	maxSize := memoryCache.maxSize
+	memoryCache.mu.RUnlock()
 	prefixCounts := make(map[string]int, len(prefixes))
 	for _, prefix := range prefixes {
 		prefixCounts[prefix] = 0
 	}
-	for _, element := range memoryCache.items {
-		item := element.Value.(*MemoryCacheItem)
-		if now.After(item.Expiration) {
-			expired++
-			continue
-		}
-		for _, prefix := range prefixes {
-			if strings.HasPrefix(item.Key, prefix) {
-				prefixCounts[prefix]++
-			}
-		}
-	}
-
-	usagePercent := 0.0
-	if memoryCache.maxSize > 0 {
-		usagePercent = float64(total) / float64(memoryCache.maxSize) * 100
-	}
-
 	return MemoryCachePressureStats{
 		Enabled:      true,
-		TotalItems:   total,
-		ExpiredItems: expired,
-		ActiveItems:  total - expired,
-		MaxSize:      memoryCache.maxSize,
-		UsagePercent: usagePercent,
+		MaxSize:      maxSize,
 		PrefixCounts: prefixCounts,
 	}
 }

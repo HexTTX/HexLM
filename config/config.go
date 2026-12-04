@@ -646,6 +646,7 @@ func applyAppEnvOverrides(cfg *Config) {
 
 func applyAdmissionEnvOverrides(cfg *Config) {
 	applyPositiveIntEnv("ADMISSION_ARGON2_POOL", &cfg.Admission.Argon2Pool)
+	applyPositiveIntEnv("RATE_LIMIT_MEMORY_MAX_ENTRIES", &cfg.RateLimit.MemoryMaxEntries)
 }
 
 func applyPreflightEnvOverrides(cfg *Config) {

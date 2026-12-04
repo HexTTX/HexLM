@@ -194,6 +194,18 @@ func (b *SharedBackend) Memory() *MemoryCache {
 	return b.memory
 }
 
+// MemoryPressureStats reports occupancy of the shared memory cache while memory is actively serving.
+func (b *SharedBackend) MemoryPressureStats(prefixes ...string) (MemoryCacheStats, bool) {
+	b.mu.Lock()
+	servingMemory := b.opts.Client == nil || b.state == BreakerFallback
+	mem := b.memory
+	b.mu.Unlock()
+	if !servingMemory || mem == nil {
+		return MemoryCacheStats{}, false
+	}
+	return mem.PressureStats(prefixes...), true
+}
+
 // Epoch counts switches; memory kept for one epoch is stale in the next.
 func (b *SharedBackend) Epoch() uint64 {
 	b.mu.Lock()
