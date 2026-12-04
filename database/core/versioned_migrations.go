@@ -126,6 +126,7 @@ const (
 	funcCredentialsMigrationVersion                         int64 = 101
 	dataHostMigrationVersion                                int64 = 102
 	jwtKeyringsMigrationVersion                             int64 = 103
+	consoleMFAMigrationVersion                              int64 = 104
 	shopProductMaximumQuantityMigrationVersion              int64 = 32
 )
 
@@ -582,6 +583,7 @@ var migrationStatementSkippers = map[int64]migrationStatementSkipper{
 	funcCredentialsMigrationVersion:                         skipRecentMigrationStatement,
 	dataHostMigrationVersion:                                skipRecentMigrationStatement,
 	jwtKeyringsMigrationVersion:                             skipRecentMigrationStatement,
+	consoleMFAMigrationVersion:                              skipRecentMigrationStatement,
 	productLegacyRestrictionRecoveryMigrationVersion:        skipRecentMigrationStatement,
 	cloudConfigReconciliationRecoveryMigrationVersion:       skipRecentMigrationStatement,
 	40: skipRecentMigrationStatement,
@@ -673,6 +675,7 @@ var recentMigrationStatementSkippers = map[int64]normalizedMigrationStatementSki
 	funcCredentialsMigrationVersion:                         skipColumnPresenceStatement,
 	dataHostMigrationVersion:                                skipMigration102Statement,
 	jwtKeyringsMigrationVersion:                             skipColumnPresenceStatement,
+	consoleMFAMigrationVersion:                              skipColumnPresenceStatement,
 	productLegacyRestrictionRecoveryMigrationVersion:        skipMigration43Statement,
 	cloudConfigReconciliationRecoveryMigrationVersion:       skipMigration42Statement,
 	40: skipMigration40Statement,

@@ -60,15 +60,34 @@ vi.mock('@/components/ui/tooltip', () => ({
   }
 }))
 
-vi.mock('@/lib/axios', () => ({
-  authApi: {
-    get: vi.fn(),
-    put: vi.fn()
+vi.mock('qrcode', () => ({
+  default: {
+    toDataURL: vi.fn(async () => 'data:image/png;base64,fakeqr')
   }
 }))
 
+vi.mock('@/utils/webauthn', () => ({
+  isPasskeySupported: vi.fn(() => true),
+  createPasskeyCredential: vi.fn(),
+  formatPasskeyError: vi.fn((_err: unknown, fallback: string) => fallback),
+}))
+
+vi.mock('@/lib/axios', () => ({
+  authApi: {
+    get: vi.fn(),
+    put: vi.fn(),
+    post: vi.fn(),
+    delete: vi.fn(),
+  }
+}))
+
+import { createPasskeyCredential } from '@/utils/webauthn'
+
 const mockedAuthGet = vi.mocked(authApi.get)
 const mockedAuthPut = vi.mocked(authApi.put)
+const mockedAuthPost = vi.mocked(authApi.post)
+const mockedAuthDelete = vi.mocked(authApi.delete)
+const mockedCreatePasskeyCredential = vi.mocked(createPasskeyCredential)
 let reloadSpy: ReturnType<typeof vi.fn>
 
 async function mountProfile() {
@@ -105,10 +124,21 @@ describe('Profile', () => {
       configurable: true,
       value: { ...window.location, reload: reloadSpy }
     })
-    mockedAuthGet.mockResolvedValue({
-      data: {
-        username: 'admin',
-        email: 'admin@example.com'
+    mockedAuthGet.mockImplementation(async (url: string) => {
+      if (url === '/auth/me/mfa') {
+        return {
+          data: {
+            totp_enabled: false,
+            recovery_codes_remaining: 0,
+            passkeys: []
+          }
+        }
+      }
+      return {
+        data: {
+          username: 'admin',
+          email: 'admin@example.com'
+        }
       }
     })
   })
@@ -287,5 +317,70 @@ describe('Profile', () => {
 
     expect(logoutSpy).not.toHaveBeenCalled()
     expect(reloadSpy).not.toHaveBeenCalled()
+  })
+
+  it('sets up TOTP, confirms code, displays recovery codes and allows passkey enrollment', async () => {
+    mockedAuthPost
+      .mockResolvedValueOnce({
+        data: {
+          secret: 'JBSWY3DPEHPK3PXP',
+          otpauth_uri: 'otpauth://totp/HexLM:admin?secret=JBSWY3DPEHPK3PXP&issuer=HexLM',
+          issuer: 'HexLM',
+          account_name: 'admin'
+        }
+      })
+      .mockResolvedValueOnce({
+        data: {
+          enabled: true,
+          recovery_codes: ['AAAA-BBBB', 'CCCC-DDDD', 'EEEE-FFFF', 'GGGG-HHHH', 'JJJJ-KKKK', 'LLLL-MMMM', 'NNNN-PPPP', 'QQQQ-RRRR']
+        }
+      })
+      .mockResolvedValueOnce({
+        data: {
+          challenge_id: 'reg-chal-1',
+          public_key: { challenge: 'xyz', rp: { id: 'localhost', name: 'HexLM' }, user: { id: 'dQ', name: 'admin', displayName: 'admin' }, pubKeyCredParams: [] }
+        }
+      })
+      .mockResolvedValueOnce({
+        data: {
+          passkey: { id: 'pk-1', name: 'Windows Hello', created_at: '2026-12-05T00:00:00Z' }
+        }
+      })
+    mockedCreatePasskeyCredential.mockResolvedValueOnce({
+      client_data_json: 'cdj',
+      attestation_object: 'att',
+      transports: ['internal']
+    })
+
+    const wrapper = await mountProfile()
+    expect(wrapper.text()).toContain('登录验证')
+    expect(wrapper.find('[data-testid="profile-passkey-section"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="profile-totp-section"]').exists()).toBe(true)
+
+    // Setup and enable TOTP
+    await wrapper.get('[data-testid="profile-totp-setup-button"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-testid="profile-totp-secret"]').text()).toContain('JBSWY3DPEHPK3PXP')
+
+    await wrapper.get('input[placeholder="输入 6 位验证码"]').setValue('654321')
+    await wrapper.get('[data-testid="profile-totp-enable-button"]').trigger('click')
+    await flushPromises()
+
+    expect(mockedAuthPost).toHaveBeenCalledWith('/auth/me/mfa/totp/enable', { code: '654321' }, { timeout: 5000 })
+    expect(wrapper.get('[data-testid="profile-recovery-codes"]').text()).toContain('AAAA-BBBB')
+
+    // Add passkey
+    await wrapper.get('input[placeholder="密钥名称（如 Windows Hello / 1Password）"]').setValue('Windows Hello')
+    await wrapper.get('[data-testid="profile-add-passkey-button"]').trigger('click')
+    await flushPromises()
+
+    expect(mockedAuthPost).toHaveBeenCalledWith('/auth/me/mfa/passkeys/verify', {
+      challenge_id: 'reg-chal-1',
+      name: 'Windows Hello',
+      client_data_json: 'cdj',
+      attestation_object: 'att',
+      transports: ['internal']
+    }, { timeout: 5000 })
+    expect(mockedAuthDelete).not.toHaveBeenCalled()
   })
 })

@@ -27,12 +27,13 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogFooter } from '@/components/ui/dialog';
 import DialogHeaderRow from '@/components/DialogHeaderRow.vue';
-import { Hexagon, Loader2, User, Lock, Sparkles, Shield, Sun, Moon } from 'lucide-vue-next';
+import { Hexagon, KeyRound, Loader2, User, Lock, Sparkles, Shield, ShieldCheck, Sun, Moon } from 'lucide-vue-next';
 import { getApiBaseUrl } from '@/config/api';
 import { usePublicEntryTheme } from '@/composables/usePublicEntryTheme';
 import { useSafeTimers, type SafeTimeoutHandle } from '@/composables/useSafeTimers';
 import { useToast } from '@/composables/useToast';
 import { isDynamicImportError } from '@/router/navigationRecovery';
+import { formatPasskeyError, getPasskeyAssertion, isPasskeySupported, type ServerPasskeyRequestOptions } from '@/utils/webauthn';
 import HexLMBrandMark from '@/components/HexLMBrandMark.vue';
 
 const appVersion = __APP_VERSION__;
@@ -40,7 +41,22 @@ const loginCaptchaCooldownMs = 3000;
 
 interface LoginCaptchaConfig {
   enabled: boolean;
-  complexity: 'low' | 'medium' | 'high';
+  complexity?: 'low' | 'medium' | 'high';
+  passkey_enabled?: boolean;
+}
+
+interface LoginSuccessPayload {
+  access_token: string;
+  expires_in: number;
+  user: {
+    id?: string;
+    username: string;
+    email?: string;
+    role: string;
+    force_password_change?: boolean;
+    granted_cfg?: string[];
+    agent_kind?: string;
+  };
 }
 
 const router = useRouter();
@@ -54,8 +70,14 @@ const username = ref(devLoginUsername);
 const password = ref(devLoginPassword);
 const captcha = ref('');
 const captchaUrl = ref('');
-const captchaEnabled = ref(true);
+const captchaEnabled = ref(false);
+const passkeyEnabled = ref(false);
 const loading = ref(false);
+const passkeyLoading = ref(false);
+const mfaToken = ref('');
+const mfaUsername = ref('');
+const mfaCode = ref('');
+const mfaFocused = ref(false);
 const error = ref('');
 const usernameFocused = ref(false);
 const passwordFocused = ref(false);
@@ -75,6 +97,8 @@ const { setSafeTimeout, clearSafeTimeout } = useSafeTimers();
 const toast = useToast();
 const captchaRefreshDisabled = computed(() => captchaLoading.value || captchaLimited.value);
 const captchaPlaceholderText = computed(() => captchaLimited.value ? '自动重试中' : '点击刷新');
+const canUsePasskeyLogin = computed(() => passkeyEnabled.value && isPasskeySupported());
+const isMfaStep = computed(() => mfaToken.value !== '');
 
 // 浮动几何图形
 const shapes = ref<Array<{ id: number; x: number; y: number; size: number; delay: number; duration: number; rotation: number }>>([]);
@@ -115,7 +139,6 @@ const handleCaptchaLoadError = () => {
   captchaUrl.value = '';
   captchaLoading.value = false;
   captchaLimited.value = true;
-  toast.warning('图形验证码加载失败，稍后自动重试', 4000);
 
   clearSafeTimeout(captchaCooldownTimer.value);
   captchaCooldownTimer.value = setSafeTimeout(() => {
@@ -131,10 +154,12 @@ const isRateLimitError = (err: unknown, message: string) => {
 const loadCaptchaConfig = async () => {
   try {
     const res = await authApi.get<LoginCaptchaConfig>('/auth/captcha-config', { timeout: 5000 });
-    captchaEnabled.value = res.data.enabled;
+    captchaEnabled.value = !!res.data.enabled;
+    passkeyEnabled.value = !!res.data.passkey_enabled;
   } catch (err) {
     console.warn('加载登录验证码配置失败，使用默认配置', err);
-    captchaEnabled.value = true;
+    captchaEnabled.value = false;
+    passkeyEnabled.value = false;
   }
 
   if (!captchaEnabled.value) {
@@ -178,8 +203,37 @@ onMounted(async () => {
   }
 });
 
+const completeLoginSession = async (payload: LoginSuccessPayload, initialPassword = '') => {
+  appStore.reset();
+  userStore.setLogin(payload.access_token, payload.user, payload.expires_in);
+
+  const csrfTokenPromise = authApi.get('/auth/csrf-token', { timeout: 5000 })
+    .then((csrfRes) => {
+      if (csrfRes.data.csrf_token) {
+        localStorage.setItem('csrf_token', csrfRes.data.csrf_token);
+      }
+    })
+    .catch((csrfErr) => {
+      console.warn('获取 CSRF token 失败', csrfErr);
+    });
+
+  if (payload.user?.force_password_change) {
+    await csrfTokenPromise;
+    openForcePasswordDialog(initialPassword);
+    return;
+  }
+
+  const navigationFailure = await router.push(resolvePostLoginPath(payload.user?.role)).catch((navigationErr) => navigationErr);
+  if (navigationFailure) {
+    console.error('登录后导航失败', navigationFailure);
+    error.value = isDynamicImportError(navigationFailure)
+      ? '页面资源正在更新，请刷新后重试'
+      : '登录成功，但无法进入系统，请刷新后重试';
+  }
+};
+
 const handleLogin = async () => {
-  if (loading.value) {
+  if (loading.value || passkeyLoading.value) {
     return;
   }
 
@@ -206,33 +260,16 @@ const handleLogin = async () => {
       password: password.value,
       captcha: loginCaptcha,
     }, { timeout: 5000 });
-    
-    appStore.reset();
-    userStore.setLogin(res.data.access_token, res.data.user, res.data.expires_in);
 
-    const csrfTokenPromise = authApi.get('/auth/csrf-token', { timeout: 5000 })
-      .then((csrfRes) => {
-        if (csrfRes.data.csrf_token) {
-          localStorage.setItem('csrf_token', csrfRes.data.csrf_token);
-        }
-      })
-      .catch((csrfErr) => {
-        console.warn('获取 CSRF token 失败', csrfErr);
-      });
-
-    if (res.data.user?.force_password_change) {
-      await csrfTokenPromise;
-      openForcePasswordDialog(password.value);
+    if (res.data?.mfa_required && res.data?.mfa_token) {
+      mfaToken.value = res.data.mfa_token;
+      mfaUsername.value = res.data.username || loginUsername;
+      mfaCode.value = '';
+      error.value = '';
       return;
     }
 
-    const navigationFailure = await router.push(resolvePostLoginPath(res.data.user?.role)).catch((navigationErr) => navigationErr);
-    if (navigationFailure) {
-      console.error('登录后导航失败', navigationFailure);
-      error.value = isDynamicImportError(navigationFailure)
-        ? '页面资源正在更新，请刷新后重试'
-        : '登录成功，但无法进入系统，请刷新后重试';
-    }
+    await completeLoginSession(res.data, password.value);
   } catch (e: unknown) {
     console.error(e);
     error.value = getErrorMessage(e, '登录失败，请检查网络');
@@ -245,6 +282,82 @@ const handleLogin = async () => {
     }
   } finally {
     loading.value = false;
+  }
+};
+
+const handleVerifyMfa = async () => {
+  if (loading.value || !mfaToken.value) {
+    return;
+  }
+  const code = mfaCode.value.trim();
+  if (!code) {
+    error.value = '请输入 6 位动态口令或恢复码';
+    return;
+  }
+  loading.value = true;
+  error.value = '';
+  try {
+    const res = await authApi.post<LoginSuccessPayload>('/auth/login/mfa', {
+      mfa_token: mfaToken.value,
+      code,
+    }, { timeout: 5000 });
+    mfaToken.value = '';
+    mfaCode.value = '';
+    await completeLoginSession(res.data, password.value);
+  } catch (e: unknown) {
+    console.error(e);
+    error.value = getErrorMessage(e, '二次验证失败，请重试');
+    if (isRateLimitError(e, error.value)) {
+      toast.warning(error.value, 4000);
+    }
+  } finally {
+    loading.value = false;
+  }
+};
+
+const exitMfaStep = () => {
+  mfaToken.value = '';
+  mfaUsername.value = '';
+  mfaCode.value = '';
+  error.value = '';
+  if (captchaEnabled.value) {
+    captcha.value = '';
+    refreshCaptcha(true);
+  }
+};
+
+const handlePasskeyLogin = async () => {
+  if (loading.value || passkeyLoading.value || !canUsePasskeyLogin.value) {
+    return;
+  }
+  passkeyLoading.value = true;
+  error.value = '';
+  try {
+    const hint = username.value.trim();
+    const optRes = await authApi.post<{ challenge_id: string; public_key: ServerPasskeyRequestOptions }>(
+      '/auth/passkey/login/options',
+      hint ? { username: hint } : {},
+      { timeout: 5000 },
+    );
+    const assertion = await getPasskeyAssertion(optRes.data.public_key);
+    const verifyRes = await authApi.post<LoginSuccessPayload>(
+      '/auth/passkey/login/verify',
+      {
+        challenge_id: optRes.data.challenge_id,
+        ...assertion,
+      },
+      { timeout: 5000 },
+    );
+    await completeLoginSession(verifyRes.data);
+  } catch (e: unknown) {
+    console.error(e);
+    const fallback = formatPasskeyError(e, '通行密钥登录失败，请重试');
+    error.value = getErrorMessage(e, fallback);
+    if (isRateLimitError(e, error.value)) {
+      toast.warning(error.value, 4000);
+    }
+  } finally {
+    passkeyLoading.value = false;
   }
 };
 
@@ -358,7 +471,7 @@ const submitForcePasswordChange = async () => {
         </div>
 
         <!-- 表单区域 -->
-        <form class="space-y-4" aria-label="管理员登录" @submit.prevent="handleLogin">
+        <form v-if="!isMfaStep" class="space-y-4" aria-label="管理员登录" @submit.prevent="handleLogin">
           <!-- 用户名输入 -->
           <div class="relative group">
             <label for="login-username" class="sr-only">用户名</label>
@@ -472,11 +585,92 @@ const submitForcePasswordChange = async () => {
           <Button
             type="submit"
             @click.prevent="handleLogin"
-            :disabled="loading"
+            :disabled="loading || passkeyLoading"
             class="w-full h-11 bg-primary text-base font-semibold text-primary-foreground shadow-lg shadow-primary/30 transition-all duration-300 hover:-translate-y-0.5 hover:bg-primary/90 hover:shadow-xl hover:shadow-primary/40 active:translate-y-0"
           >
             <Loader2 v-if="loading" class="mr-2 h-5 w-5 animate-spin" />
             <span v-else>登 录</span>
+          </Button>
+
+          <!-- 通行密钥快捷登录（仅在后端存在已启用通行密钥且环境支持时显示） -->
+          <Button
+            v-if="canUsePasskeyLogin"
+            type="button"
+            variant="outline"
+            data-testid="login-passkey-button"
+            :disabled="loading || passkeyLoading"
+            class="app-control-panel w-full h-11 rounded-xl text-sm font-medium"
+            @click="handlePasskeyLogin"
+          >
+            <Loader2 v-if="passkeyLoading" class="mr-2 h-4 w-4 animate-spin" />
+            <KeyRound v-else class="mr-2 h-4 w-4" />
+            使用通行密钥登录
+          </Button>
+        </form>
+
+        <!-- 二次验证步骤（一次性验证密码 / 恢复码） -->
+        <form v-else data-testid="login-mfa-form" class="space-y-4" aria-label="二次验证" @submit.prevent="handleVerifyMfa">
+          <div class="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm dark:border-white/10 dark:bg-white/5">
+            <div class="flex items-center gap-2 font-medium text-slate-800 dark:text-white">
+              <ShieldCheck class="h-4 w-4 text-primary" />
+              <span>二次验证 · {{ mfaUsername }}</span>
+            </div>
+            <p class="mt-1 text-xs text-slate-500 dark:text-white/50">
+              请输入验证器应用生成的 6 位动态口令，或输入一次性恢复码（XXXX-XXXX）。
+            </p>
+          </div>
+
+          <div class="relative group">
+            <label for="login-mfa-code" class="sr-only">一次性验证码</label>
+            <div
+              class="relative rounded-xl transition-all duration-300"
+              :class="mfaFocused ? 'ring-2 ring-primary/50 shadow-lg shadow-primary/10' : ''"
+            >
+              <div class="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 dark:text-white/40 transition-colors duration-300" :class="mfaFocused ? 'text-primary' : ''">
+                <ShieldCheck class="w-5 h-5" />
+              </div>
+              <Input
+                id="login-mfa-code"
+                name="mfa_code"
+                v-model="mfaCode"
+                autocomplete="one-time-code"
+                placeholder="请输入 6 位动态口令或恢复码"
+                class="h-11 pl-12 rounded-xl bg-slate-50 dark:bg-white/5 border-slate-200 dark:border-white/10 text-slate-800 dark:text-white placeholder:text-slate-400 dark:placeholder:text-white/30 font-mono tracking-wider focus:border-primary/50 focus:bg-white dark:focus:bg-white/10 transition-all duration-300"
+                @focus="mfaFocused = true"
+                @blur="mfaFocused = false"
+                @keyup.enter="handleVerifyMfa"
+              />
+            </div>
+          </div>
+
+          <div
+            v-if="error"
+            class="flex items-center gap-2 p-3 rounded-lg bg-red-50 dark:bg-destructive/20 border border-red-200 dark:border-destructive/30 text-red-600 dark:text-destructive text-sm"
+          >
+            <Sparkles class="w-4 h-4" />
+            {{ error }}
+          </div>
+
+          <Button
+            type="submit"
+            data-testid="login-mfa-submit"
+            :disabled="loading"
+            class="w-full h-11 bg-primary text-base font-semibold text-primary-foreground shadow-lg shadow-primary/30 transition-all duration-300 hover:-translate-y-0.5 hover:bg-primary/90 hover:shadow-xl hover:shadow-primary/40 active:translate-y-0"
+            @click.prevent="handleVerifyMfa"
+          >
+            <Loader2 v-if="loading" class="mr-2 h-5 w-5 animate-spin" />
+            <span v-else>验证并登录</span>
+          </Button>
+
+          <Button
+            type="button"
+            variant="ghost"
+            data-testid="login-mfa-back"
+            :disabled="loading"
+            class="w-full h-9 text-xs text-slate-500 dark:text-white/60"
+            @click="exitMfaStep"
+          >
+            返回账号密码登录
           </Button>
         </form>
 

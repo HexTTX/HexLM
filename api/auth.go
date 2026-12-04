@@ -235,43 +235,29 @@ func Login(c *gin.Context) {
 		return
 	}
 
-	// 生成 Token
-	accessToken, refreshToken, ok := createAdminLoginTokens(c, authService, loginResult, loginIP)
-	if !ok {
+	clearLoginCaptchaFailureState(loginUsername, loginIP)
+
+	mfaService := serviceProvider().MFA()
+	if mfaService.IsTOTPEnabled(consolePrincipalFromLoginResult(loginResult)) {
+		mfaToken, err := mfaService.IssueMFALoginChallenge(loginResult)
+		if err != nil {
+			kit.Logger.Error("登录失败：创建二次验证会话失败",
+				zap.String("username", loginResult.Username),
+				zap.String("user_id", loginResult.UserID),
+				zap.Error(err))
+			c.JSON(http.StatusInternalServerError, gin.H{"error": loginBusyErrorMessage})
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{
+			"mfa_required": true,
+			"mfa_token":    mfaToken,
+			"mfa_methods":  []string{"totp", "recovery_code"},
+			"username":     loginResult.Username,
+		})
 		return
 	}
 
-	// 更新最后登录时间
-	authService.UpdateLastLoginTime(loginResult.UserID, loginResult.IsAgent, loginIP)
-
-	clearLoginCaptchaFailureState(loginUsername, loginIP)
-
-	kit.Logger.Info("用户登录成功",
-		zap.String("username", req.Username),
-		zap.String("user_id", loginResult.UserID),
-		zap.String("role", loginResult.Role),
-		zap.String("ip", c.ClientIP()))
-
-	setRefreshTokenCookie(c, refreshToken)
-
-	user := gin.H{
-		"id":                    loginResult.UserID,
-		"username":              loginResult.Username,
-		"email":                 loginResult.Email,
-		"role":                  loginResult.Role,
-		"force_password_change": loginResult.ForcePasswordChange,
-	}
-	// 游商门户按委托权限显示可代做的操作
-	if loginResult.IsAgent && loginResult.AgentInfo != nil {
-		user["granted_cfg"] = agentGrantedCfgView(loginResult.AgentInfo)
-		// The agent menu shows the wholesale price list to wholesalers only.
-		user["agent_kind"] = loginResult.AgentInfo.Kind
-	}
-	c.JSON(http.StatusOK, gin.H{
-		"access_token": accessToken,
-		"expires_in":   int(config.GetJWTAccessTokenExpire().Seconds()),
-		"user":         user,
-	})
+	completeConsoleLoginResponse(c, authService, loginResult, loginIP)
 }
 
 // agentGrantedCfgView 返回游商的委托权限，没有时为空数组而不是 null

@@ -297,6 +297,11 @@ func (p Provider) Auth() *AuthService {
 	return NewAuthService(p.DB())
 }
 
+// MFA creates a console MFA (TOTP & Passkey) service with the provider DB.
+func (p Provider) MFA() *MFAService {
+	return NewMFAService(p.DB())
+}
+
 // ScriptError creates a script error service with the provider DB.
 func (p Provider) ScriptError() *ScriptErrorService {
 	return NewScriptErrorService(p.DB())

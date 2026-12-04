@@ -15,7 +15,8 @@
  ******************************************************************************/
 
 <script setup lang="ts">
-import { ref, onMounted } from 'vue';
+import { computed, ref, onMounted } from 'vue';
+import QRCode from 'qrcode';
 import { useUserStore } from '@/stores/user';
 import { authApi } from '@/lib/axios';
 import { getErrorMessage } from '@/utils/errors';
@@ -25,10 +26,41 @@ import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
-import { CircleHelp, Loader2, User as UserIcon } from 'lucide-vue-next';
+import { CircleHelp, Copy, KeyRound, Loader2, RefreshCw, ShieldCheck, Trash2, User as UserIcon } from 'lucide-vue-next';
 import { validateEmail, validateUsername } from '@/utils/validators';
 import { accountPasswordMaxLength, accountPasswordPolicyHint, validateAccountPassword } from '@/utils/passwordPolicy';
 import { useToast } from '@/composables/useToast';
+import {
+  createPasskeyCredential,
+  formatPasskeyError,
+  isPasskeySupported,
+  type ServerPasskeyCreationOptions,
+} from '@/utils/webauthn';
+
+interface ProfilePasskeyItem {
+  id: string;
+  name: string;
+  transports?: string[];
+  backup_eligible?: boolean;
+  backup_state?: boolean;
+  last_used_at?: string | null;
+  created_at: string;
+}
+
+interface ProfileMfaStatus {
+  totp_enabled: boolean;
+  totp_enabled_at?: string | null;
+  totp_last_used_at?: string | null;
+  recovery_codes_remaining: number;
+  passkeys: ProfilePasskeyItem[];
+}
+
+interface ProfileTotpSetup {
+  secret: string;
+  otpauth_uri: string;
+  issuer: string;
+  account_name: string;
+}
 
 const userStore = useUserStore();
 const toast = useToast();
@@ -44,6 +76,200 @@ const form = ref({
   newPassword: '',
   confirmPassword: ''
 });
+
+const passkeySupported = computed(() => isPasskeySupported());
+const mfaLoading = ref(false);
+const mfaStatus = ref<ProfileMfaStatus>({
+  totp_enabled: false,
+  recovery_codes_remaining: 0,
+  passkeys: [],
+});
+
+const passkeyName = ref('');
+const passkeyAdding = ref(false);
+const passkeyDeletingId = ref('');
+
+const totpSetup = ref<ProfileTotpSetup | null>(null);
+const totpQrDataUrl = ref('');
+const totpCode = ref('');
+const totpBusy = ref(false);
+const recoveryCodes = ref<string[]>([]);
+const totpConfirmMode = ref<'disable' | 'regenerate' | null>(null);
+const totpConfirmCredential = ref('');
+
+const loadMfaStatus = async () => {
+  mfaLoading.value = true;
+  try {
+    const res = await authApi.get<Partial<ProfileMfaStatus>>('/auth/me/mfa', { timeout: 5000 });
+    mfaStatus.value = {
+      totp_enabled: !!res.data?.totp_enabled,
+      totp_enabled_at: res.data?.totp_enabled_at ?? null,
+      totp_last_used_at: res.data?.totp_last_used_at ?? null,
+      recovery_codes_remaining: typeof res.data?.recovery_codes_remaining === 'number' ? res.data.recovery_codes_remaining : 0,
+      passkeys: Array.isArray(res.data?.passkeys) ? res.data.passkeys : [],
+    };
+  } catch (error) {
+    console.error('加载登录验证方式失败', error);
+  } finally {
+    mfaLoading.value = false;
+  }
+};
+
+const formatMfaDate = (value?: string | null) => {
+  if (!value) return '尚未使用';
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return value;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${parsed.getFullYear()}-${pad(parsed.getMonth() + 1)}-${pad(parsed.getDate())} ${pad(parsed.getHours())}:${pad(parsed.getMinutes())}`;
+};
+
+const copyText = async (text: string, successMessage: string) => {
+  try {
+    await navigator.clipboard.writeText(text);
+    toast.success(successMessage);
+  } catch {
+    toast.error('复制失败，请手动选中复制');
+  }
+};
+
+const handleAddPasskey = async () => {
+  if (passkeyAdding.value) return;
+  if (!passkeySupported.value) {
+    toast.error('当前浏览器或非 HTTPS 环境不支持通行密钥');
+    return;
+  }
+  passkeyAdding.value = true;
+  try {
+    const optRes = await authApi.post<{ challenge_id: string; public_key: ServerPasskeyCreationOptions }>(
+      '/auth/me/mfa/passkeys/options',
+      {},
+      { timeout: 5000 },
+    );
+    const attestation = await createPasskeyCredential(optRes.data.public_key);
+    await authApi.post(
+      '/auth/me/mfa/passkeys/verify',
+      {
+        challenge_id: optRes.data.challenge_id,
+        name: passkeyName.value.trim() || '通行密钥',
+        ...attestation,
+      },
+      { timeout: 5000 },
+    );
+    passkeyName.value = '';
+    toast.success('通行密钥已添加');
+    await loadMfaStatus();
+  } catch (error: unknown) {
+    const fallback = formatPasskeyError(error, '添加通行密钥失败');
+    toast.error(getErrorMessage(error, fallback));
+  } finally {
+    passkeyAdding.value = false;
+  }
+};
+
+const handleDeletePasskey = async (id: string) => {
+  if (passkeyDeletingId.value) return;
+  passkeyDeletingId.value = id;
+  try {
+    await authApi.delete(`/auth/me/mfa/passkeys/${encodeURIComponent(id)}`, { timeout: 5000 });
+    toast.success('通行密钥已删除');
+    await loadMfaStatus();
+  } catch (error: unknown) {
+    toast.error(getErrorMessage(error, '删除通行密钥失败'));
+  } finally {
+    passkeyDeletingId.value = '';
+  }
+};
+
+const handleStartTotpSetup = async () => {
+  if (totpBusy.value) return;
+  totpBusy.value = true;
+  try {
+    const res = await authApi.post<ProfileTotpSetup>('/auth/me/mfa/totp/setup', {}, { timeout: 5000 });
+    totpSetup.value = res.data;
+    totpCode.value = '';
+    try {
+      totpQrDataUrl.value = await QRCode.toDataURL(res.data.otpauth_uri, { width: 168, margin: 1 });
+    } catch {
+      totpQrDataUrl.value = '';
+    }
+  } catch (error: unknown) {
+    toast.error(getErrorMessage(error, '初始化验证器失败'));
+  } finally {
+    totpBusy.value = false;
+  }
+};
+
+const cancelTotpSetup = () => {
+  totpSetup.value = null;
+  totpQrDataUrl.value = '';
+  totpCode.value = '';
+};
+
+const handleConfirmTotpSetup = async () => {
+  const code = totpCode.value.trim();
+  if (!code) {
+    toast.error('请输入 6 位一次性验证码');
+    return;
+  }
+  if (totpBusy.value) return;
+  totpBusy.value = true;
+  try {
+    const res = await authApi.post<{ enabled: boolean; recovery_codes?: string[] }>(
+      '/auth/me/mfa/totp/enable',
+      { code },
+      { timeout: 5000 },
+    );
+    recoveryCodes.value = Array.isArray(res.data?.recovery_codes) ? res.data.recovery_codes : [];
+    cancelTotpSetup();
+    toast.success('一次性验证密码已开启，请妥善保存恢复码');
+    await loadMfaStatus();
+  } catch (error: unknown) {
+    toast.error(getErrorMessage(error, '开启一次性验证密码失败'));
+  } finally {
+    totpBusy.value = false;
+  }
+};
+
+const openTotpConfirm = (mode: 'disable' | 'regenerate') => {
+  totpConfirmMode.value = mode;
+  totpConfirmCredential.value = '';
+};
+
+const cancelTotpConfirm = () => {
+  totpConfirmMode.value = null;
+  totpConfirmCredential.value = '';
+};
+
+const handleSubmitTotpConfirm = async () => {
+  const value = totpConfirmCredential.value.trim();
+  if (!value || !totpConfirmMode.value || totpBusy.value) {
+    if (!value) toast.error('请输入 6 位验证码或当前密码');
+    return;
+  }
+  const looksLikeCode = /^\d{6}$/.test(value.replace(/[\s-]/g, '')) || /^[A-Za-z0-9]{4}-[A-Za-z0-9]{4}$/.test(value);
+  const payload = looksLikeCode ? { code: value } : { password: value };
+
+  totpBusy.value = true;
+  try {
+    if (totpConfirmMode.value === 'disable') {
+      await authApi.post('/auth/me/mfa/totp/disable', payload, { timeout: 5000 });
+      recoveryCodes.value = [];
+      cancelTotpConfirm();
+      toast.success('已关闭一次性验证密码');
+      await loadMfaStatus();
+    } else {
+      const res = await authApi.post<{ recovery_codes?: string[] }>('/auth/me/mfa/totp/recovery-codes', payload, { timeout: 5000 });
+      recoveryCodes.value = Array.isArray(res.data?.recovery_codes) ? res.data.recovery_codes : [];
+      cancelTotpConfirm();
+      toast.success('已重新生成一次性恢复码');
+      await loadMfaStatus();
+    }
+  } catch (error: unknown) {
+    toast.error(getErrorMessage(error, '验证失败'));
+  } finally {
+    totpBusy.value = false;
+  }
+};
 
 onMounted(async () => {
   loading.value = true;
@@ -62,6 +288,7 @@ onMounted(async () => {
   } finally {
     loading.value = false;
   }
+  void loadMfaStatus();
 });
 
 const handleUpdateProfile = async () => {
@@ -151,6 +378,7 @@ const handleChangePassword = async () => {
         <TabsList class="bg-muted p-1">
           <TabsTrigger value="account" class="data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">基本信息</TabsTrigger>
           <TabsTrigger value="password" class="data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">安全设置</TabsTrigger>
+          <TabsTrigger value="mfa" class="data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">登录验证</TabsTrigger>
         </TabsList>
       </div>
       
@@ -243,6 +471,249 @@ const handleChangePassword = async () => {
                     修改密码
                  </Button>
             </div>
+          </CardContent>
+        </Card>
+      </TabsContent>
+
+      <TabsContent value="mfa" class="mt-0 space-y-4">
+        <!-- 通行密钥 (Passkey) -->
+        <Card data-testid="profile-passkey-section" class="sm:rounded-none sm:border-0 sm:bg-transparent sm:shadow-none">
+          <CardHeader class="sm:px-0 sm:pb-3 sm:pt-0">
+            <div class="flex items-center justify-between gap-2">
+              <div class="space-y-0.5">
+                <CardTitle class="flex items-center gap-2 text-base">
+                  <KeyRound class="h-4 w-4 text-primary" />
+                  通行密钥
+                </CardTitle>
+                <CardDescription>绑定本机生物识别或安全密钥，在登录页免密快捷登录。</CardDescription>
+              </div>
+              <span
+                class="inline-flex shrink-0 items-center rounded-md px-2 py-0.5 text-xs font-medium"
+                :class="mfaStatus.passkeys.length > 0 ? 'bg-primary/10 text-primary' : 'bg-muted text-muted-foreground'"
+              >
+                {{ mfaStatus.passkeys.length > 0 ? `已启用 · ${mfaStatus.passkeys.length} 个` : '未启用' }}
+              </span>
+            </div>
+          </CardHeader>
+          <CardContent class="space-y-3 sm:px-0 sm:pb-0">
+            <p v-if="!passkeySupported" class="rounded-md border border-border/60 bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
+              当前浏览器或非 HTTPS 访问环境不支持通行密钥，请在 HTTPS 或 localhost 下使用现代浏览器配置。
+            </p>
+
+            <div v-if="mfaStatus.passkeys.length > 0" class="space-y-2">
+              <div
+                v-for="item in mfaStatus.passkeys"
+                :key="item.id"
+                data-testid="profile-passkey-item"
+                class="flex items-center justify-between gap-3 rounded-lg border border-border/60 bg-muted/15 px-3 py-2"
+              >
+                <div class="min-w-0">
+                  <div class="truncate text-sm font-medium text-foreground">{{ item.name }}</div>
+                  <div class="text-xs text-muted-foreground">
+                    添加于 {{ formatMfaDate(item.created_at) }} · 最近使用：{{ formatMfaDate(item.last_used_at) }}
+                  </div>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  class="h-8 shrink-0 px-2 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                  :disabled="passkeyDeletingId === item.id"
+                  @click="handleDeletePasskey(item.id)"
+                >
+                  <Loader2 v-if="passkeyDeletingId === item.id" class="h-3.5 w-3.5 animate-spin" />
+                  <Trash2 v-else class="h-3.5 w-3.5" />
+                </Button>
+              </div>
+            </div>
+
+            <div class="flex flex-col gap-2 sm:flex-row">
+              <Input
+                v-model="passkeyName"
+                maxlength="64"
+                placeholder="密钥名称（如 Windows Hello / 1Password）"
+                class="app-control-panel sm:h-9"
+                :disabled="!passkeySupported || passkeyAdding"
+              />
+              <Button
+                type="button"
+                data-testid="profile-add-passkey-button"
+                class="shrink-0 sm:h-9"
+                :disabled="!passkeySupported || passkeyAdding"
+                @click="handleAddPasskey"
+              >
+                <Loader2 v-if="passkeyAdding" class="mr-2 h-4 w-4 animate-spin" />
+                添加通行密钥
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+
+        <!-- 一次性验证密码 (TOTP) -->
+        <Card data-testid="profile-totp-section" class="border-t border-border/60 pt-4 sm:rounded-none sm:border-x-0 sm:border-b-0 sm:bg-transparent sm:shadow-none">
+          <CardHeader class="sm:px-0 sm:pb-3 sm:pt-0">
+            <div class="flex items-center justify-between gap-2">
+              <div class="space-y-0.5">
+                <CardTitle class="flex items-center gap-2 text-base">
+                  <ShieldCheck class="h-4 w-4 text-primary" />
+                  一次性验证密码
+                </CardTitle>
+                <CardDescription>开启后，使用账号密码登录时需额外输入验证器 6 位动态口令。</CardDescription>
+              </div>
+              <span
+                class="inline-flex shrink-0 items-center rounded-md px-2 py-0.5 text-xs font-medium"
+                :class="mfaStatus.totp_enabled ? 'bg-primary/10 text-primary' : 'bg-muted text-muted-foreground'"
+              >
+                {{ mfaStatus.totp_enabled ? '已开启' : '未开启' }}
+              </span>
+            </div>
+          </CardHeader>
+          <CardContent class="space-y-3 sm:px-0 sm:pb-0">
+            <!-- 恢复码一次性展示 -->
+            <div v-if="recoveryCodes.length > 0" data-testid="profile-recovery-codes" class="space-y-2.5 rounded-lg border border-primary/30 bg-primary/5 p-3">
+              <div class="flex items-center justify-between gap-2">
+                <div class="text-xs font-semibold text-foreground">一次性恢复码（仅展示这一次，请立即保存）</div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  class="app-control-panel h-7 px-2 text-xs"
+                  @click="copyText(recoveryCodes.join('\n'), '已复制全部恢复码')"
+                >
+                  <Copy class="mr-1 h-3 w-3" />
+                  复制全部
+                </Button>
+              </div>
+              <div class="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+                <code
+                  v-for="code in recoveryCodes"
+                  :key="code"
+                  class="rounded border border-border/60 bg-background px-2 py-1 text-center font-mono text-xs tabular-nums"
+                >{{ code }}</code>
+              </div>
+              <div class="flex justify-end">
+                <Button type="button" size="sm" variant="ghost" class="h-7 text-xs" @click="recoveryCodes = []">
+                  我已妥善保存
+                </Button>
+              </div>
+            </div>
+
+            <!-- 未开启状态 -->
+            <template v-if="!mfaStatus.totp_enabled">
+              <div v-if="!totpSetup" class="flex items-center justify-between gap-3">
+                <p class="text-xs text-muted-foreground">兼容 Google Authenticator、1Password、Microsoft Authenticator 等应用。</p>
+                <Button
+                  type="button"
+                  data-testid="profile-totp-setup-button"
+                  size="sm"
+                  :disabled="totpBusy || mfaLoading"
+                  @click="handleStartTotpSetup"
+                >
+                  <Loader2 v-if="totpBusy" class="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                  开启验证器
+                </Button>
+              </div>
+
+              <div v-else data-testid="profile-totp-setup-panel" class="space-y-3 rounded-lg border border-border/60 bg-muted/15 p-3">
+                <div class="flex flex-col items-center gap-3 sm:flex-row sm:items-start">
+                  <img
+                    v-if="totpQrDataUrl"
+                    :src="totpQrDataUrl"
+                    alt="一次性验证密码二维码"
+                    class="h-36 w-36 shrink-0 rounded-md border border-border/60 bg-white p-1"
+                  />
+                  <div class="min-w-0 flex-1 space-y-2">
+                    <p class="text-xs text-muted-foreground">使用验证器应用扫描左侧二维码，或手动录入下方密钥：</p>
+                    <div class="flex items-center gap-1.5">
+                      <code data-testid="profile-totp-secret" class="flex-1 break-all rounded border border-border/60 bg-background px-2 py-1 font-mono text-xs">
+                        {{ totpSetup.secret }}
+                      </code>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        class="app-control-panel h-7 shrink-0 px-2"
+                        aria-label="复制验证器密钥"
+                        @click="copyText(totpSetup.secret, '已复制验证器密钥')"
+                      >
+                        <Copy class="h-3.5 w-3.5" />
+                      </Button>
+                    </div>
+                    <div class="flex gap-2 pt-1">
+                      <Input
+                        v-model="totpCode"
+                        inputmode="numeric"
+                        maxlength="6"
+                        placeholder="输入 6 位验证码"
+                        class="app-control-panel h-9 font-mono tracking-widest"
+                        @keyup.enter="handleConfirmTotpSetup"
+                      />
+                      <Button
+                        type="button"
+                        data-testid="profile-totp-enable-button"
+                        class="h-9 shrink-0"
+                        :disabled="totpBusy"
+                        @click="handleConfirmTotpSetup"
+                      >
+                        <Loader2 v-if="totpBusy" class="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                        确认开启
+                      </Button>
+                      <Button type="button" variant="ghost" class="h-9 shrink-0" :disabled="totpBusy" @click="cancelTotpSetup">
+                        取消
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </template>
+
+            <!-- 已开启状态 -->
+            <template v-else>
+              <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+                <div>
+                  剩余一次性恢复码：<span class="font-mono font-semibold text-foreground">{{ mfaStatus.recovery_codes_remaining }}</span> / 8
+                  <span v-if="mfaStatus.totp_last_used_at" class="ml-2">· 最近使用：{{ formatMfaDate(mfaStatus.totp_last_used_at) }}</span>
+                </div>
+                <div v-if="!totpConfirmMode" class="flex items-center gap-2">
+                  <Button type="button" size="sm" variant="outline" class="app-control-panel h-8 text-xs" @click="openTotpConfirm('regenerate')">
+                    <RefreshCw class="mr-1.5 h-3.5 w-3.5" />
+                    重置恢复码
+                  </Button>
+                  <Button type="button" size="sm" variant="destructive" class="h-8 text-xs" @click="openTotpConfirm('disable')">
+                    关闭验证器
+                  </Button>
+                </div>
+              </div>
+
+              <div v-if="totpConfirmMode" data-testid="profile-totp-confirm-panel" class="space-y-2 rounded-lg border border-border/60 bg-muted/15 p-3">
+                <p class="text-xs text-muted-foreground">
+                  {{ totpConfirmMode === 'disable' ? '关闭一次性验证密码前，请输入 6 位验证码或当前密码确认：' : '重新生成将使旧恢复码立即失效，请输入 6 位验证码或当前密码确认：' }}
+                </p>
+                <div class="flex gap-2">
+                  <Input
+                    v-model="totpConfirmCredential"
+                    type="password"
+                    placeholder="6 位验证码或当前密码"
+                    class="app-control-panel h-9"
+                    @keyup.enter="handleSubmitTotpConfirm"
+                  />
+                  <Button
+                    type="button"
+                    data-testid="profile-totp-confirm-submit"
+                    :variant="totpConfirmMode === 'disable' ? 'destructive' : 'default'"
+                    class="h-9 shrink-0"
+                    :disabled="totpBusy"
+                    @click="handleSubmitTotpConfirm"
+                  >
+                    <Loader2 v-if="totpBusy" class="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                    {{ totpConfirmMode === 'disable' ? '确认关闭' : '确认重置' }}
+                  </Button>
+                  <Button type="button" variant="ghost" class="h-9 shrink-0" :disabled="totpBusy" @click="cancelTotpConfirm">
+                    取消
+                  </Button>
+                </div>
+              </div>
+            </template>
           </CardContent>
         </Card>
       </TabsContent>

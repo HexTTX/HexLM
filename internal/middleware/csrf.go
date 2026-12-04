@@ -139,6 +139,9 @@ func isCSRFExemptPostRoute(c *gin.Context) bool {
 
 	switch c.FullPath() {
 	case "/auth/login",
+		"/auth/login/mfa",
+		"/auth/passkey/login/options",
+		"/auth/passkey/login/verify",
 		"/auth/register",
 		"/mcp",
 		"/term",

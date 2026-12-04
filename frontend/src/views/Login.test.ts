@@ -41,9 +41,19 @@ vi.mock('@/lib/axios', () => ({
   }
 }))
 
+vi.mock('@/utils/webauthn', () => ({
+  isPasskeySupported: vi.fn(() => true),
+  getPasskeyAssertion: vi.fn(),
+  formatPasskeyError: vi.fn((_err: unknown, fallback: string) => fallback),
+}))
+
+import { getPasskeyAssertion, isPasskeySupported } from '@/utils/webauthn'
+
 const mockedAuthGet = vi.mocked(authApi.get)
 const mockedAuthPost = vi.mocked(authApi.post)
 const mockedAuthPut = vi.mocked(authApi.put)
+const mockedIsPasskeySupported = vi.mocked(isPasskeySupported)
+const mockedGetPasskeyAssertion = vi.mocked(getPasskeyAssertion)
 
 function mountLogin() {
   const wrapper = mount(Login)
@@ -103,7 +113,8 @@ describe('Login', () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined)
     vi.spyOn(console, 'warn').mockImplementation(() => undefined)
     useToast().toasts.value.splice(0)
-    mockedAuthGet.mockResolvedValue({ data: { enabled: true } })
+    mockedAuthGet.mockResolvedValue({ data: { enabled: true, passkey_enabled: false } })
+    mockedIsPasskeySupported.mockReturnValue(true)
   })
 
   afterEach(() => {
@@ -298,7 +309,7 @@ describe('Login', () => {
     expect(footerBrand?.find('.text-hexlm-brand-accent').exists()).toBe(false)
   })
 
-  it('disables captcha refresh and shows a generic retry notice when captcha image loading fails', async () => {
+  it('disables captcha refresh quietly without showing a retry toast when captcha image loading fails', async () => {
     vi.useFakeTimers()
     vi.setSystemTime(1_778_000_000_000)
     const wrapper = await mountLogin()
@@ -317,10 +328,7 @@ describe('Login', () => {
     expect(limitedButton.classes()).toContain('cursor-not-allowed')
     expect(wrapper.find('img[alt="图形验证码"]').exists()).toBe(false)
     expect(wrapper.text()).toContain('自动重试中')
-    expect(toast.toasts.value[0]).toMatchObject({
-      type: 'warning',
-      message: '图形验证码加载失败，稍后自动重试',
-    })
+    expect(toast.toasts.value).toHaveLength(0)
 
     await vi.advanceTimersByTimeAsync(3000)
     await flushPromises()
@@ -337,16 +345,17 @@ describe('Login', () => {
   })
 
   it('hides captcha field when captcha config is disabled', async () => {
-    mockedAuthGet.mockResolvedValueOnce({ data: { enabled: false } })
+    mockedAuthGet.mockResolvedValueOnce({ data: { enabled: false, passkey_enabled: false } })
 
     const wrapper = await mountLogin()
 
     expect(wrapper.text()).not.toContain('图形验证码')
     expect(wrapper.find('input[placeholder="请输入验证码"]').exists()).toBe(false)
     expect(wrapper.find('img[alt="图形验证码"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="login-passkey-button"]').exists()).toBe(false)
   })
 
-  it('falls back to enabled captcha when captcha config request fails', async () => {
+  it('defaults to no captcha and no passkey when backend captcha config is unreachable', async () => {
     mockedAuthGet.mockRejectedValueOnce(new Error('config unavailable'))
 
     const wrapper = await mountLogin()
@@ -355,9 +364,94 @@ describe('Login', () => {
       '加载登录验证码配置失败，使用默认配置',
       expect.any(Error)
     )
-    expect(wrapper.text()).toContain('图形验证码')
-    expect(wrapper.find('input[placeholder="请输入验证码"]').exists()).toBe(true)
-    expect(wrapper.get('img[alt="图形验证码"]').attributes('src')).toBe('http://api.test/auth/captcha?t=1778000000000')
+    expect(wrapper.text()).not.toContain('图形验证码')
+    expect(wrapper.find('input[placeholder="请输入验证码"]').exists()).toBe(false)
+    expect(wrapper.find('img[alt="图形验证码"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="login-passkey-button"]').exists()).toBe(false)
+  })
+
+  it('shows passkey login button only when enabled and completes passwordless login', async () => {
+    mockedAuthGet
+      .mockResolvedValueOnce({ data: { enabled: false, passkey_enabled: true } })
+      .mockResolvedValueOnce({ data: { csrf_token: 'csrf-token' } })
+    mockedAuthPost
+      .mockResolvedValueOnce({
+        data: {
+          challenge_id: 'chal-001',
+          public_key: { challenge: 'abc', rpId: 'localhost' },
+        },
+      })
+      .mockResolvedValueOnce({
+        data: {
+          access_token: 'passkey-access-token',
+          user: { username: 'admin', role: 'admin' },
+          expires_in: 3600,
+        },
+      })
+    mockedGetPasskeyAssertion.mockResolvedValueOnce({
+      credential_id: 'cred-1',
+      client_data_json: 'client-data',
+      authenticator_data: 'auth-data',
+      signature: 'sig',
+    })
+
+    const wrapper = await mountLogin()
+    const passkeyButton = wrapper.get('[data-testid="login-passkey-button"]')
+    await passkeyButton.trigger('click')
+    await flushPromises()
+
+    expect(mockedAuthPost).toHaveBeenNthCalledWith(1, '/auth/passkey/login/options', { username: 'HexTTX' }, { timeout: 5000 })
+    expect(mockedAuthPost).toHaveBeenNthCalledWith(2, '/auth/passkey/login/verify', {
+      challenge_id: 'chal-001',
+      credential_id: 'cred-1',
+      client_data_json: 'client-data',
+      authenticator_data: 'auth-data',
+      signature: 'sig',
+    }, { timeout: 5000 })
+    expect(useUserStore().token).toBe('passkey-access-token')
+    expect(push).toHaveBeenCalledWith('/dashboard/overview')
+  })
+
+  it('switches to MFA verification step when login requires TOTP and completes login', async () => {
+    mockedAuthGet
+      .mockResolvedValueOnce({ data: { enabled: false, passkey_enabled: false } })
+      .mockResolvedValueOnce({ data: { csrf_token: 'csrf-token' } })
+    mockedAuthPost
+      .mockResolvedValueOnce({
+        data: {
+          mfa_required: true,
+          mfa_token: 'mfa-token-123',
+          mfa_methods: ['totp', 'recovery_code'],
+          username: 'root',
+        },
+      })
+      .mockResolvedValueOnce({
+        data: {
+          access_token: 'mfa-access-token',
+          user: { username: 'root', role: 'admin' },
+          expires_in: 3600,
+        },
+      })
+
+    const wrapper = await mountLogin()
+    await inputByPlaceholder(wrapper, '请输入用户名').setValue('root')
+    await inputByPlaceholder(wrapper, '请输入密码').setValue('secret')
+    await loginButton(wrapper).trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="login-mfa-form"]').exists()).toBe(true)
+    expect(wrapper.text()).toContain('二次验证 · root')
+
+    await wrapper.get('#login-mfa-code').setValue('123456')
+    await wrapper.get('[data-testid="login-mfa-submit"]').trigger('click')
+    await flushPromises()
+
+    expect(mockedAuthPost).toHaveBeenLastCalledWith('/auth/login/mfa', {
+      mfa_token: 'mfa-token-123',
+      code: '123456',
+    }, { timeout: 5000 })
+    expect(useUserStore().token).toBe('mfa-access-token')
+    expect(push).toHaveBeenCalledWith('/dashboard/overview')
   })
 
   it('logs in, stores csrf token and navigates home', async () => {

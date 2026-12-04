@@ -162,12 +162,17 @@ func (s *AdminAccountService) ListAccounts(filters AdminAccountListFilters) (Adm
 	if err != nil {
 		return AdminAccountListResult{}, err
 	}
+	userIDs := make([]string, 0, len(users))
+	for _, user := range users {
+		userIDs = append(userIDs, user.UserID)
+	}
+	twoFactorMap := NewMFAService(s.db).HasTwoFactorEnabledMap(userIDs)
 
 	items := make([]AdminAccountDTO, 0, len(users))
 	for _, user := range users {
 		user.EnsureAccountManagementMetadata()
 		user.EnsureAvatarMetadata()
-		items = append(items, newAdminAccountDTO(user, sessionCounts[user.UserID]))
+		items = append(items, newAdminAccountDTO(user, sessionCounts[user.UserID], twoFactorMap[user.UserID]))
 	}
 
 	return AdminAccountListResult{
@@ -186,9 +191,10 @@ func (s *AdminAccountService) GetAccount(id string) (AdminAccountDTO, error) {
 	if err != nil {
 		return AdminAccountDTO{}, err
 	}
+	twoFactorMap := NewMFAService(s.db).HasTwoFactorEnabledMap([]string{user.UserID})
 	user.EnsureAccountManagementMetadata()
 	user.EnsureAvatarMetadata()
-	return newAdminAccountDTO(user, sessionCounts[user.UserID]), nil
+	return newAdminAccountDTO(user, sessionCounts[user.UserID], twoFactorMap[user.UserID]), nil
 }
 
 // RequireSuperAdmin confirms that the current persisted account can manage system accounts.
@@ -767,7 +773,7 @@ func applyAdminAccountFilters(query *gorm.DB, filters AdminAccountListFilters) *
 	return query
 }
 
-func newAdminAccountDTO(user models.User, activeSessions int64) AdminAccountDTO {
+func newAdminAccountDTO(user models.User, activeSessions int64, twoFactorEnabled bool) AdminAccountDTO {
 	user.EnsureAccountManagementMetadata()
 	user.EnsureAvatarMetadata()
 
@@ -798,7 +804,7 @@ func newAdminAccountDTO(user models.User, activeSessions int64) AdminAccountDTO 
 		CreatedAt:           user.CreatedAt,
 		LastLoginAt:         user.LastLoginAt,
 		LastChangedAt:       user.UpdatedAt,
-		TwoFactorEnabled:    false,
+		TwoFactorEnabled:    twoFactorEnabled,
 		PasswordState:       passwordState,
 		FailedLoginCount:    user.FailedLoginCount,
 		LockedReason:        user.LockedReason,

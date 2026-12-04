@@ -518,6 +518,8 @@ func databaseSchemaModels() []interface{} {
 		&models.DataHostCfg{},
 		&models.DataHostObject{},
 		&models.JWTKeyring{},
+		&models.ConsoleTOTPCredential{},
+		&models.ConsolePasskey{},
 		&models.Version{},
 		&models.AppFileCleanupTask{},
 		&models.Changelog{},

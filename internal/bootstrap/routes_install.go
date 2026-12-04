@@ -43,12 +43,27 @@ func registerInstallAndAuthRoutes(r *gin.Engine) {
 		// 登录接口限流（根据配置）
 		if config.IsRateLimitEnabled() {
 			requests, burst := config.GetLoginRateLimit()
-			auth.POST("/login", middleware.GlobalRateLimitMiddleware(time.Minute/time.Duration(requests), burst), api.Login)
+			loginRateLimit := middleware.GlobalRateLimitMiddleware(time.Minute/time.Duration(requests), burst)
+			auth.POST("/login", loginRateLimit, api.Login)
+			auth.POST("/login/mfa", loginRateLimit, api.VerifyLoginMFA)
+			auth.POST("/passkey/login/options", loginRateLimit, api.BeginPasskeyLogin)
+			auth.POST("/passkey/login/verify", loginRateLimit, api.FinishPasskeyLogin)
 		} else {
 			auth.POST("/login", api.Login)
+			auth.POST("/login/mfa", api.VerifyLoginMFA)
+			auth.POST("/passkey/login/options", api.BeginPasskeyLogin)
+			auth.POST("/passkey/login/verify", api.FinishPasskeyLogin)
 		}
 		auth.GET("/me", api.GetProfile)
 		auth.PUT("/me", api.UpdateProfile)
+		auth.GET("/me/mfa", api.GetProfileMFA)
+		auth.POST("/me/mfa/totp/setup", api.SetupProfileTOTP)
+		auth.POST("/me/mfa/totp/enable", api.EnableProfileTOTP)
+		auth.POST("/me/mfa/totp/disable", api.DisableProfileTOTP)
+		auth.POST("/me/mfa/totp/recovery-codes", api.RegenerateProfileRecoveryCodes)
+		auth.POST("/me/mfa/passkeys/options", api.BeginProfilePasskeyRegistration)
+		auth.POST("/me/mfa/passkeys/verify", api.FinishProfilePasskeyRegistration)
+		auth.DELETE("/me/mfa/passkeys/:id", api.DeleteProfilePasskey)
 		auth.POST("/refresh", middleware.GlobalRateLimitMiddleware(500*time.Millisecond, 20), api.RefreshToken)
 		auth.POST("/logout", api.Logout)
 		auth.GET("/csrf-token", middleware.GlobalRateLimitMiddleware(200*time.Millisecond, 20), api.GetCSRFToken)

@@ -92,14 +92,20 @@ func buildLoginCaptchaDriver() (*base64Captcha.DriverString, error) {
 }
 
 type LoginCaptchaConfigResponse struct {
-	Enabled    bool   `json:"enabled"`
-	Complexity string `json:"complexity"`
+	Enabled        bool   `json:"enabled"`
+	Complexity     string `json:"complexity"`
+	PasskeyEnabled bool   `json:"passkey_enabled"`
 }
 
 func GetLoginCaptchaConfig(c *gin.Context) {
+	passkeyEnabled := false
+	if serviceProvider().DB() != nil {
+		passkeyEnabled = serviceProvider().MFA().HasAnyEnabledPasskey()
+	}
 	c.JSON(http.StatusOK, LoginCaptchaConfigResponse{
-		Enabled:    isLoginCaptchaEnabled(),
-		Complexity: getLoginCaptchaComplexity(),
+		Enabled:        isLoginCaptchaEnabled(),
+		Complexity:     getLoginCaptchaComplexity(),
+		PasskeyEnabled: passkeyEnabled,
 	})
 }
 
