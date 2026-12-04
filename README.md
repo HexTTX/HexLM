@@ -28,7 +28,7 @@ Run it as a full **MySQL** or **PostgreSQL** deployment for production-style env
 <table>
 <tr><td width="210"><b>License operations</b></td><td>Manage software lines, end-user identities (account, one-card, hardware key, and third-party sign-in), calendar-based time or coin entitlements, redeem card batches, sessions, and version releases.</td></tr>
 <tr><td><b>Commerce workflows</b></td><td>Operate products, orders, payment channels, refunds, promotions, reseller wholesale orders, and reseller prepaid ledgers.</td></tr>
-<tr><td><b>Client-cloud services</b></td><td>A new terminal protocol for client authentication, heartbeat, and daily requests is being built; the former JSON client API has been removed. Cloud configuration, functions, push messages, and storage are managed from the console.</td></tr>
+<tr><td><b>Client-cloud services</b></td><td>Client authentication, heartbeat, entitlement checks, cloud variables, cloud functions, push messages, and data storage are served over the encrypted binary terminal protocol (<code>POST /term</code>) alongside Go/C++/C#/Python SDKs.</td></tr>
 <tr><td><b>Visual admin console</b></td><td>Use the embedded Vue dashboard for daily operation, audit review, system configuration, API reference, and runtime monitoring.</td></tr>
 <tr><td><b>Flexible deployment</b></td><td>Use Docker images, local source container builds, SQLite lightweight mode, or local Go + Vite development.</td></tr>
 </table>
@@ -221,12 +221,12 @@ Common environment variables:
 
 ## Public API
 
-HexLM exposes backend APIs for the admin console, agent portal, and public shop pages; client applications will connect through the new terminal protocol. Main API groups include:
+HexLM exposes backend APIs for the admin console, agent portal, public shop pages, and client applications over the encrypted `/term` binary terminal protocol. Main API groups include:
 
 | Area | Capabilities |
 | --- | --- |
 | Admin | Dashboard, software lines, end users, card batches, orders, payments, agents, audit logs, system settings |
-| Terminal | New terminal protocol in progress; the former JSON client API has been removed |
+| Terminal | Encrypted binary terminal protocol (`POST /term`) for authentication, heartbeat, licensing, commerce, and cloud runtime calls |
 | Agent | Agent accounts, wholesale orders, customer and card batch views, prepaid ledger, card fetch records |
 | Cloud | Cloud configuration, cloud functions, push messages, storage |
 | System | Health checks, changelog, API guide, OpenAPI metadata, runtime diagnostics |
@@ -266,7 +266,7 @@ HexLM includes products, orders, payment channels, refund handling, promotions, 
 
 ### Cloud Runtime Services
 
-Cloud configuration, cloud functions, push messages, and storage are managed per line from the console; client applications will reach them through the new terminal protocol.
+Cloud configuration, cloud functions, push messages, and storage are managed per line from the console and accessed by client applications through the `/term` terminal protocol.
 
 ### Single-Service Deployment
 
