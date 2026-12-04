@@ -191,3 +191,25 @@ func (l *recordingLifecycle) Wait(context.Context) error {
 	*l.calls = append(*l.calls, l.name+".wait")
 	return nil
 }
+
+func TestRunStartupSequenceStartsSchedulersAfterSharedRuntime(t *testing.T) {
+	var installedOrder []string
+	runStartupSequence(
+		true,
+		func() { installedOrder = append(installedOrder, "installed") },
+		func() { installedOrder = append(installedOrder, "install_mode") },
+		func() { installedOrder = append(installedOrder, "shared") },
+		func() { installedOrder = append(installedOrder, "schedulers") },
+	)
+	require.Equal(t, []string{"installed", "shared", "schedulers"}, installedOrder)
+
+	var installModeOrder []string
+	runStartupSequence(
+		false,
+		func() { installModeOrder = append(installModeOrder, "installed") },
+		func() { installModeOrder = append(installModeOrder, "install_mode") },
+		func() { installModeOrder = append(installModeOrder, "shared") },
+		func() { installModeOrder = append(installModeOrder, "schedulers") },
+	)
+	require.Equal(t, []string{"install_mode", "shared"}, installModeOrder)
+}

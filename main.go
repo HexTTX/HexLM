@@ -246,17 +246,40 @@ func runDemoSeed() {
 	}
 }
 
+func runStartupSequence(
+	installReady bool,
+	initInstalled func(),
+	initInstallMode func(),
+	initShared func(),
+	startSchedulers func(),
+) {
+	if installReady {
+		initInstalled()
+	} else {
+		initInstallMode()
+	}
+	// Shared infrastructure (cache, rate limiter, alerts, queue, JWT secret) must be live
+	// before app schedulers start firing jobs.
+	initShared()
+	if installReady {
+		startSchedulers()
+	}
+}
+
 func initializeRuntime(installReady bool, pressureConfig pressuretest.Config, runtimeFailures chan<- error) privatePressureListener {
 	if err := bootstrap.InitGinMode(); err != nil {
 		kit.SugaredLogger.Fatalf("Gin 运行模式配置无效: %v", err)
 	}
 	var privateDiagnostics privatePressureListener
-	if installReady {
-		privateDiagnostics = initializeInstalledRuntime(pressureConfig, runtimeFailures)
-	} else {
-		initializeInstallMode()
-	}
-	initializeSharedRuntime()
+	runStartupSequence(
+		installReady,
+		func() {
+			privateDiagnostics = initializeInstalledRuntime(pressureConfig, runtimeFailures)
+		},
+		initializeInstallMode,
+		initializeSharedRuntime,
+		bootstrap.StartAppSchedulers,
+	)
 	return privateDiagnostics
 }
 
@@ -309,7 +332,6 @@ func initializeInstalledRuntime(pressureConfig pressuretest.Config, runtimeFailu
 	if err := bootstrap.RunStartupMigrations(); err != nil {
 		kit.SugaredLogger.Fatalf("[安全] 启动迁移失败: %v", err)
 	}
-	bootstrap.StartAppSchedulers()
 	bootstrap.InitIPRegion()
 	return privateDiagnostics
 }
