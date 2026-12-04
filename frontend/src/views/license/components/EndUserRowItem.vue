@@ -99,8 +99,8 @@ const lastSeenText = computed(() => props.user.last_seen_at ? formatDateTime(pro
                 </p>
             </div>
 
-            <div data-testid="end-user-status-cell" class="col-start-2 row-start-2 min-w-0 lg:col-auto lg:row-auto lg:flex lg:items-center lg:p-3 lg:py-2">
-                <EndUserStatusBadges :user="user" />
+            <div data-testid="end-user-status-cell" class="col-start-2 row-start-2 min-w-0 lg:col-auto lg:row-auto lg:flex lg:items-center lg:justify-center lg:p-3 lg:py-2">
+                <EndUserStatusBadges :user="user" class="lg:justify-center" />
             </div>
 
             <div data-testid="end-user-last-seen-cell" class="hidden min-w-0 lg:flex lg:items-center lg:p-3 lg:py-2">

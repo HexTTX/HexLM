@@ -74,13 +74,13 @@ function selectSetAccount(event: Event) {
                 </DropdownMenuItem>
             </HoverTooltip>
             <DropdownMenuItem v-if="canUnbindOAuth" data-testid="end-user-action-unbind-oauth" @click="emit('action', 'unbind-oauth', user)">
-                <Unlink class="w-4 h-4 mr-2" /> 解绑第三方
+                <Unlink class="w-4 h-4 mr-2" /> 解绑社交
             </DropdownMenuItem>
             <DropdownMenuItem v-if="canReportLostDog" data-testid="end-user-action-report-lost-dog" @click="emit('action', 'report-lost-dog', user)">
-                <Usb class="w-4 h-4 mr-2" /> 挂失硬件狗
+                <Usb class="w-4 h-4 mr-2" /> 挂失硬锁
             </DropdownMenuItem>
             <DropdownMenuItem v-if="canSwapDog" data-testid="end-user-action-swap-dog" @click="emit('action', 'swap-dog', user)">
-                <Replace class="w-4 h-4 mr-2" /> 换绑新狗
+                <Replace class="w-4 h-4 mr-2" /> 换绑新硬锁
             </DropdownMenuItem>
             <DropdownMenuItem v-if="portal.sendMessage" data-testid="end-user-action-send-message" @click="emit('action', 'send-message', user)">
                 <MessageSquarePlus class="w-4 h-4 mr-2" /> 发消息

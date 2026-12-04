@@ -80,23 +80,23 @@ const revocable = computed(() => props.canRevoke && props.batch.counts.revoked <
                 </DropdownMenu>
             </div>
 
-            <div data-testid="card-batch-counts-cell" class="min-w-0 lg:flex lg:items-center lg:p-3 lg:py-2">
-                <CardBatchCounts :counts="batch.counts" />
+            <div data-testid="card-batch-counts-cell" class="min-w-0 lg:flex lg:items-center lg:justify-center lg:p-3 lg:py-2">
+                <CardBatchCounts :counts="batch.counts" class="lg:justify-center" />
                 <p data-testid="card-batch-mobile-summary" class="mt-1 truncate text-xs text-muted-foreground lg:hidden">
                     兑换期限 {{ deadlineText }}<template v-if="batch.handler_kind"> · {{ handlerText }}</template>
                 </p>
             </div>
 
-            <div data-testid="card-batch-deadline-cell" class="hidden min-w-0 lg:flex lg:items-center lg:gap-1 lg:p-3 lg:py-2">
+            <div data-testid="card-batch-deadline-cell" class="hidden min-w-0 lg:flex lg:items-center lg:justify-center lg:gap-1 lg:p-3 lg:py-2">
                 <CalendarClock class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
                 <span class="truncate text-xs text-foreground">{{ deadlineText }}</span>
             </div>
 
-            <div data-testid="card-batch-handler-cell" class="hidden min-w-0 lg:flex lg:items-center lg:p-3 lg:py-2">
+            <div data-testid="card-batch-handler-cell" class="hidden min-w-0 lg:flex lg:items-center lg:justify-center lg:p-3 lg:py-2">
                 <span class="truncate text-xs text-muted-foreground">{{ handlerText }}</span>
             </div>
 
-            <div data-testid="card-batch-created-cell" class="hidden min-w-0 lg:flex lg:items-center lg:p-3 lg:py-2">
+            <div data-testid="card-batch-created-cell" class="hidden min-w-0 lg:flex lg:items-center lg:justify-center lg:p-3 lg:py-2">
                 <span class="truncate text-xs text-muted-foreground">{{ formatDateTime(batch.created_at) }}</span>
             </div>
         </div>

@@ -72,7 +72,7 @@ const selectTriggerClass = 'app-control-panel h-9 shrink-0 border-muted/70 px-3 
             :disabled="disabled"
             @click="emit('enrollDogs')"
         >
-            <Usb class="w-3.5 h-3.5 mr-1.5" /> 登记硬件狗
+            <Usb class="w-3.5 h-3.5 mr-1.5" /> 登记硬锁
         </Button>
     </Teleport>
 
@@ -93,7 +93,7 @@ const selectTriggerClass = 'app-control-panel h-9 shrink-0 border-muted/70 px-3 
             variant="outline"
             size="icon"
             class="app-control-panel h-8 w-8 !flex-none sm:hidden"
-            aria-label="登记硬件狗"
+            aria-label="登记硬锁"
             :disabled="disabled"
             @click="emit('enrollDogs')"
         >

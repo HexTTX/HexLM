@@ -5,6 +5,7 @@ import { computed, onMounted, ref, watch } from 'vue';
 import { useDebounceFn, useMediaQuery } from '@vueuse/core';
 import { useRouter } from 'vue-router';
 import { AlertTriangle, ChevronLeft, ChevronRight, MonitorSmartphone, SearchX } from 'lucide-vue-next';
+import ListColumnHeader from '@/components/ListColumnHeader.vue';
 import ListEmptyState from '@/components/ListEmptyState.vue';
 import ListErrorState from '@/components/ListErrorState.vue';
 import ListLoadingState from '@/components/ListLoadingState.vue';
@@ -24,6 +25,7 @@ import { getErrorMessage } from '@/utils/errors';
 import SessionDisconnectDialog from './components/SessionDisconnectDialog.vue';
 import SessionMonitorToolbar from './components/SessionMonitorToolbar.vue';
 import SessionRowItem from './components/SessionRowItem.vue';
+import { SESSION_LIST_COLUMNS, SESSION_LIST_HEADINGS } from './components/sessionListGrid';
 import UserHelpDialog from './components/UserHelpDialog.vue';
 
 const PAGE_SIZE = 20;
@@ -203,19 +205,12 @@ const disconnectDescription = computed(() => {
                     <ListEmptyState v-else-if="sessions.length === 0" data-testid="session-empty" :icon="MonitorSmartphone" message="当前没有在线会话" compact />
                     <Card v-else class="app-content-panel shadow-none border-muted">
                         <CardContent class="p-0">
-                            <div
+                            <ListColumnHeader
                                 v-if="layout === 'table'"
-                                data-testid="session-list-head"
-                                class="grid grid-cols-[minmax(0,1.1fr)_minmax(0,1.3fr)_minmax(0,1.2fr)_92px_84px_60px_72px] items-center gap-x-3 border-b bg-muted/40 px-4 py-2 text-xs font-medium text-muted-foreground"
-                            >
-                                <span>用户</span>
-                                <span>设备 · 版本</span>
-                                <span>IP 与归属地</span>
-                                <span>登录</span>
-                                <span>最近心跳</span>
-                                <span>状态</span>
-                                <span class="text-right">操作</span>
-                            </div>
+                                data-test-id="session-list-head"
+                                :columns="SESSION_LIST_COLUMNS"
+                                :headings="SESSION_LIST_HEADINGS"
+                            />
                             <div data-testid="session-list" :data-layout="layout" class="divide-y">
                                 <SessionRowItem
                                     v-for="session in sessions"

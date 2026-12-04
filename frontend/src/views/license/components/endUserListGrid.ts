@@ -9,7 +9,7 @@ export const END_USER_LIST_HEADINGS: readonly ListColumnHeading[] = [
     { label: '等级', align: 'center' },
     { label: '方式', align: 'center' },
     { label: '权益' },
-    { label: '状态' },
+    { label: '状态', align: 'center' },
     { label: '最近认证' },
     { label: '' },
 ];

@@ -2,7 +2,7 @@ import type { ListColumnHeading } from '@/components/ListColumnHeader.vue';
 
 // Wide-screen columns of the member list in an enterprise: member, source, state and actions. The
 // action column is fixed so the buttons of every row end on one edge.
-export const ENTERPRISE_MEMBER_COLUMNS = 'lg:grid-cols-[minmax(0,1fr)_88px_80px_128px]';
+export const ENTERPRISE_MEMBER_COLUMNS = 'lg:grid-cols-[minmax(0,1fr)_112px_84px_128px]';
 
 export const ENTERPRISE_MEMBER_HEADINGS: readonly ListColumnHeading[] = [
     { label: '成员' },

@@ -296,7 +296,7 @@ describe('EndUserList', () => {
     expect(lastListConfig()).toEqual({
       params: { app_id: 'app-1', page: 1, page_size: 20, status: 'held', mode: 'hardkey', field: 'dog', keyword: 'DOG-0001' }
     })
-    expect(wrapper.get<HTMLInputElement>('[data-testid="end-user-search-input"]').attributes('placeholder')).toBe('输入完整狗号')
+    expect(wrapper.get<HTMLInputElement>('[data-testid="end-user-search-input"]').attributes('placeholder')).toBe('输入完整硬锁号')
   })
 
   it('pages through the list', async () => {
@@ -488,8 +488,8 @@ describe('EndUserList', () => {
 
     await row(wrapper, 1).get('[data-testid="end-user-action-report-lost-dog"]').trigger('click')
     // The notice says where the replacement dog goes once it arrives.
-    expect(wrapper.get('[data-testid="end-user-action-panel"]').text()).toContain('补发的狗到了用"换绑新狗"录入')
-    expect(wrapper.get('[data-testid="end-user-action-notice-short"]').text()).toBe('旧狗作废，补发后换绑新狗')
+    expect(wrapper.get('[data-testid="end-user-action-panel"]').text()).toContain('补发的硬锁到了用"换绑新硬锁"录入')
+    expect(wrapper.get('[data-testid="end-user-action-notice-short"]').text()).toBe('旧硬锁作废，补发后换绑新硬锁')
     await buttonByText(wrapper, '挂失').trigger('click')
     await flushPromises()
 
@@ -505,7 +505,7 @@ describe('EndUserList', () => {
     await row(wrapper, 1).get('[data-testid="end-user-action-swap-dog"]').trigger('click')
     expect(wrapper.get('[data-testid="end-user-dog-swap-current"]').text()).toBe('当前 DOG-0001')
     await wrapper.get('[data-testid="end-user-dog-swap-submit"]').trigger('click')
-    expect(toast.warning).toHaveBeenCalledWith('新狗的序列号与公钥都要填')
+    expect(toast.warning).toHaveBeenCalledWith('新硬锁的序列号与公钥都要填')
     expect(mockedApiPost).not.toHaveBeenCalled()
 
     await wrapper.get('[data-testid="end-user-dog-swap-serial"]').setValue(' dog-0002 ')

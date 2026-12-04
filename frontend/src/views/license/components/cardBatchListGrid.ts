@@ -7,9 +7,9 @@ export const CARD_BATCH_LIST_COLUMNS = 'lg:grid-cols-[minmax(220px,1.4fr)_96px_m
 export const CARD_BATCH_LIST_HEADINGS: readonly ListColumnHeading[] = [
     { label: '批次' },
     { label: '来源', align: 'center' },
-    { label: '卡数' },
-    { label: '兑换期限' },
-    { label: '经办' },
-    { label: '创建时间' },
+    { label: '卡数', align: 'center' },
+    { label: '兑换期限', align: 'center' },
+    { label: '经办', align: 'center' },
+    { label: '创建时间', align: 'center' },
     { label: '' },
 ];

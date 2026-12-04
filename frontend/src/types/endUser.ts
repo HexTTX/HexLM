@@ -10,8 +10,8 @@ export const END_USER_MODES: readonly EndUserMode[] = ['account', 'onecard', 'ha
 export const END_USER_MODE_LABELS: Record<EndUserMode, string> = {
     account: '账号',
     onecard: '卡密',
-    hardkey: '硬件狗',
-    oauthid: '第三方',
+    hardkey: '硬锁',
+    oauthid: '社交',
 };
 
 /** Where an identity's rights stand; paused means a freeze card is running. */
@@ -42,7 +42,7 @@ export const END_USER_SEARCH_FIELDS: ReadonlyArray<{ value: EndUserSearchField; 
     { value: 'email', label: '邮箱', placeholder: '输入完整邮箱' },
     { value: 'phone', label: '手机', placeholder: '输入完整手机号' },
     { value: 'card', label: '卡号', placeholder: '输入完整卡号' },
-    { value: 'dog', label: '狗号', placeholder: '输入完整狗号' },
+    { value: 'dog', label: '硬锁号', placeholder: '输入完整硬锁号' },
     { value: 'id', label: '身份 ID', placeholder: '输入完整身份 ID' },
 ];
 
@@ -286,8 +286,8 @@ export function endUserDisplayName(user: Pick<EndUserListItem, 'mode' | 'user_na
     if (user.user_name) return user.user_name;
     if (user.email_masked) return user.email_masked;
     if (user.phone_masked) return user.phone_masked;
-    if (user.mode === 'hardkey') return user.dog_serial || '硬件狗用户';
+    if (user.mode === 'hardkey') return user.dog_serial || '硬锁用户';
     if (user.mode === 'onecard') return '卡密用户';
-    if (user.mode === 'oauthid') return '第三方用户';
+    if (user.mode === 'oauthid') return '社交用户';
     return '账号用户';
 }

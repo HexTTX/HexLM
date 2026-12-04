@@ -215,17 +215,15 @@ describe('EnterpriseList', () => {
     mounted.splice(0).forEach(wrapper => wrapper.unmount())
   })
 
-  it('opens the first organization next to the list on desktops', async () => {
+  it('opens the first organization and lets the header dropdown switch organizations', async () => {
     const wrapper = await mountPage()
 
-    const items = wrapper.findAll('[data-testid="enterprise-sidebar-item"]')
-    expect(items).toHaveLength(2)
-    expect(items[0]!.text()).toContain('在用 2/5')
-    expect(items[1]!.text()).toContain('不到期')
-    expect(items[1]!.get('[data-testid="enterprise-sidebar-state"]').text()).toBe('已停用')
+    const picker = document.querySelector('[data-testid="enterprise-org-picker"]')
+    expect(picker).not.toBeNull()
+    expect(picker?.textContent).toContain('星辰工作室')
+    expect(picker?.textContent).toContain('蓝海网吧（已停用）')
     expect(routerMocks.replace).toHaveBeenCalledWith({ query: { org: 'org-lab' } })
     expect(routerMocks.push).not.toHaveBeenCalled()
-    expect(items[0]!.attributes('aria-current')).toBe('true')
     expect(wrapper.get('[data-testid="enterprise-detail-name"]').text()).toBe('星辰工作室')
     expect(wrapper.get('[data-testid="enterprise-detail-summary"]').text()).toContain('席位 在用 2 / 5 · 名单 4 台 · 已登记 6 / 25 台')
     expect(document.querySelector('[data-testid="enterprise-footer-count"]')?.textContent).toContain('2')
@@ -233,7 +231,7 @@ describe('EnterpriseList', () => {
     // Another organization replaces the address and keeps the tab.
     route.query = { org: 'org-lab', tab: 'devices' }
     await flushPromises()
-    await wrapper.findAll('[data-testid="enterprise-sidebar-item"]')[1]!.trigger('click')
+    wrapper.getComponent({ name: 'EnterpriseToolbar' }).vm.$emit('select', 'org-bar')
     expect(routerMocks.replace).toHaveBeenLastCalledWith({ query: { org: 'org-bar', tab: 'devices' } })
   })
 
@@ -254,7 +252,7 @@ describe('EnterpriseList', () => {
     expect(rows[0]!.get('[data-testid="enterprise-member-meta"] .sm\\:hidden').text()).toMatch(/^在线 1 台 · 最近 /)
     expect(rows[1]!.find('[data-testid="enterprise-member-reset"]').exists()).toBe(true)
     expect(rows[0]!.find('[data-testid="enterprise-member-reset"]').exists()).toBe(false)
-    expect(rows[2]!.get('[data-testid="enterprise-member-status"]').text()).toBe('已停用')
+    expect(rows[2]!.get('[data-testid="enterprise-member-status"]').text()).toBe('停用')
 
     await rows[0]!.get('[data-testid="enterprise-member-stop"]').trigger('click')
     await flushPromises()
@@ -297,21 +295,14 @@ describe('EnterpriseList', () => {
     expect(wrapper.find('[data-testid="enterprise-provider-view"]').exists()).toBe(true)
   })
 
-  it('shows the list first on phones and steps back to it', async () => {
+  it('shows the organization directly on phones too via the header dropdown', async () => {
     wideScreen.value = false
     const wrapper = await mountPage()
 
-    expect(routerMocks.replace).not.toHaveBeenCalled()
-    expect(wrapper.find('[data-testid="enterprise-detail"]').exists()).toBe(false)
-    await wrapper.findAll('[data-testid="enterprise-sidebar-item"]')[0]!.trigger('click')
-    await flushPromises()
-    expect(routerMocks.push).toHaveBeenCalledWith({ query: { org: 'org-lab' } })
-    expect(wrapper.find('[data-testid="enterprise-sidebar-pane"]').exists()).toBe(false)
+    expect(routerMocks.replace).toHaveBeenCalledWith({ query: { org: 'org-lab' } })
     expect(wrapper.get('[data-testid="enterprise-detail-name"]').text()).toBe('星辰工作室')
-
-    routerMocks.options.history.state = { back: '/license/enterprises?' }
-    await wrapper.get('[data-testid="enterprise-detail-back"]').trigger('click')
-    expect(routerMocks.back).toHaveBeenCalled()
+    expect(wrapper.find('[data-testid="enterprise-detail-back"]').exists()).toBe(false)
+    expect(document.querySelector('[data-testid="enterprise-org-picker"]')).not.toBeNull()
   })
 
   it('points a line without enterprise authorization at its settings', async () => {
@@ -324,16 +315,11 @@ describe('EnterpriseList', () => {
     expect(document.querySelector('[data-testid="enterprise-create-button"]')?.hasAttribute('disabled')).toBe(true)
   })
 
-  it('says when there are no organizations or no matches', async () => {
+  it('says when there are no organizations yet', async () => {
     mockResponses({ items: [] })
     const wrapper = await mountPage()
     expect(wrapper.get('[data-testid="enterprise-empty"]').text()).toContain('还没有企业')
-
-    await wrapper.get('[data-testid="enterprise-search-input"]').setValue('不存在')
-    await flushPromises()
-    expect(wrapper.get('[data-testid="enterprise-empty-filtered"]').text()).toContain('没有匹配的企业')
-    const lastCall = mockedApiGet.mock.calls.filter(([url]) => url === '/license/enterprises').pop()
-    expect(lastCall?.[1]).toEqual({ params: { app_id: 'app-1', keyword: '不存在' } })
+    expect(document.querySelector('[data-testid="enterprise-org-picker"]')).toBeNull()
   })
 
   it('opens an organization from the form and selects it', async () => {
@@ -364,7 +350,7 @@ describe('EnterpriseList', () => {
     mockResponses({ items: [lab, bare] })
     const wrapper = await mountPage()
 
-    expect(wrapper.findAll('[data-testid="enterprise-sidebar-meta"]')[1]!.text()).toBe('未开通')
+    expect(document.querySelector('[data-testid="enterprise-org-picker"]')?.textContent).toContain('新开的网吧（未开通）')
     await wrapper.get('[data-testid="enterprise-edit"]').trigger('click')
     expect(wrapper.find('[data-testid="enterprise-form-expires"]').exists()).toBe(false)
     expect(wrapper.get('[data-testid="enterprise-form-hint"]').text()).toContain('加席位开加购单')

@@ -58,7 +58,7 @@ const selectTriggerClass = 'app-control-panel h-9 w-full shrink-0 border-muted/7
 
     <Teleport to="#page-footer-actions" defer>
         <span data-testid="session-footer-count" class="text-xs text-muted-foreground">
-            在线 <span class="font-bold text-foreground">{{ onlineUsers }}</span> 人<span class="mx-1 text-muted-foreground/40">·</span>会话 <span class="font-bold text-foreground">{{ total }}</span> 个
+            在线 <span class="font-semibold tabular-nums text-foreground">{{ onlineUsers }}</span> 人<span class="mx-1 text-muted-foreground/40">·</span>会话 <span class="font-semibold tabular-nums text-foreground">{{ total }}</span> 个
         </span>
     </Teleport>
 

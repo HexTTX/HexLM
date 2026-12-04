@@ -11,6 +11,7 @@ import ListLoadingState from '@/components/ListLoadingState.vue';
 import { Badge } from '@/components/ui/badge';
 import { Button, TooltipButton } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
+import { useSafeTimers, type SafeTimeoutHandle } from '@/composables/useSafeTimers';
 import { useToast } from '@/composables/useToast';
 import api from '@/lib/axios';
 import { END_USER_DEVICE_STATUS_CLASSES, END_USER_DEVICE_STATUS_LABELS } from '@/types/endUser';
@@ -23,17 +24,24 @@ import { OWNER_ENTERPRISE_PORTAL, type EnterprisePortal } from './enterprisePort
 const props = withDefaults(defineProps<{
     enterprise: Enterprise;
     portal?: EnterprisePortal;
+    active?: boolean;
 }>(), {
     portal: () => OWNER_ENTERPRISE_PORTAL,
+    active: true,
 });
 
 const emit = defineEmits<{
     changed: [];
+    'count-change': [count: number | null];
 }>();
 
 const toast = useToast();
+const { setSafeTimeout, clearSafeTimeout } = useSafeTimers();
 const devices = ref<EnterpriseDevices | null>(null);
+const showInitialLoading = ref(false);
 const loadError = ref('');
+let loadingTimer: SafeTimeoutHandle | null = null;
+let stale = false;
 const granting = ref('');
 const ungrantTarget = ref<EnterpriseDevice | null>(null);
 const dropTarget = ref<EnterpriseDevice | null>(null);
@@ -43,21 +51,37 @@ const devicePath = (device: EnterpriseDevice) => `${props.portal.base(props.ente
 
 async function load() {
     const orgId = props.enterprise.organization_id;
+    stale = false;
     loadError.value = '';
+    clearSafeTimeout(loadingTimer);
+    if (devices.value === null) {
+        loadingTimer = setSafeTimeout(() => {
+            if (devices.value === null && !loadError.value) showInitialLoading.value = true;
+        }, 150);
+    }
     try {
         const response = await api.get(`${props.portal.base(orgId)}/devices`);
         if (orgId !== props.enterprise.organization_id) return;
-        devices.value = { summary: response.data.summary, items: response.data.items || [] };
+        const loaded = response.data.items || [];
+        devices.value = { summary: response.data.summary, items: loaded };
+        emit('count-change', loaded.length);
     } catch (err: unknown) {
         if (orgId !== props.enterprise.organization_id) return;
         loadError.value = getErrorMessage(err, '设备名单暂时不可用，请稍后重试');
+    } finally {
+        clearSafeTimeout(loadingTimer);
+        loadingTimer = null;
+        showInitialLoading.value = false;
     }
 }
 
 onMounted(load);
 watch(() => props.enterprise.organization_id, () => {
-    devices.value = null;
-    void load();
+    if (props.active) void load();
+    else stale = true;
+});
+watch(() => props.active, active => {
+    if (active && stale) void load();
 });
 
 function changed() {
@@ -150,25 +174,32 @@ async function confirmDrop() {
 
 <template>
     <div data-testid="enterprise-devices" class="space-y-3">
-        <ListErrorState v-if="loadError" title="设备名单暂时不可用" :message="loadError" @retry="load" />
-        <ListLoadingState v-else-if="!devices" />
-        <template v-else>
-            <ListEmptyState v-if="devices.items.length === 0" data-testid="enterprise-devices-empty" :icon="MonitorSmartphone" message="还没有机器登记过" compact>
-                <p class="text-xs text-muted-foreground">
-                    <span class="sm:hidden">登录一次就会出现，等你加入名单</span>
-                    <span class="hidden sm:inline">员工用共用凭据在一台机器上登录一次，这台机器就会出现在这里，等你加入名单</span>
-                </p>
-            </ListEmptyState>
-            <Card v-else class="shadow-none border-border/60">
-                <CardContent class="divide-y p-0">
-                    <div v-for="device in devices.items" :key="device.chain_id" data-testid="enterprise-device" class="flex items-center justify-between gap-2 px-4 py-2.5 text-sm">
+        <Card class="overflow-hidden shadow-none border-border/60 bg-muted/15">
+            <div class="flex items-center justify-between gap-2 border-b border-border/50 px-4 py-2 text-xs">
+                <span class="font-semibold text-muted-foreground">设备名单</span>
+            </div>
+            <CardContent class="p-0">
+                <div v-if="loadError" class="p-3">
+                    <ListErrorState title="设备名单暂时不可用" :message="loadError" @retry="load" />
+                </div>
+                <div v-else-if="!devices" class="p-3">
+                    <ListLoadingState v-if="showInitialLoading" />
+                </div>
+                <ListEmptyState v-else-if="devices.items.length === 0" data-testid="enterprise-devices-empty" :icon="MonitorSmartphone" message="还没有机器登记过" compact>
+                    <p class="text-xs text-muted-foreground">
+                        <span class="sm:hidden">登录一次就会出现，等你加入名单</span>
+                        <span class="hidden sm:inline">员工用共用凭据在一台机器上登录一次，这台机器就会出现在这里，等你加入名单</span>
+                    </p>
+                </ListEmptyState>
+                <div v-else class="divide-y divide-border/50">
+                    <div v-for="device in devices.items" :key="device.chain_id" data-testid="enterprise-device" class="flex items-center justify-between gap-3 px-4 py-2.5 text-sm">
                         <div class="min-w-0 flex-1">
                             <!-- Phones keep the status next to the name, leaving the row's right side to the buttons. -->
                             <div class="flex min-w-0 items-center gap-2">
-                                <p data-testid="enterprise-device-name" class="truncate text-foreground">{{ sessionDeviceLabel(device) }}</p>
+                                <p data-testid="enterprise-device-name" class="truncate font-medium text-foreground">{{ sessionDeviceLabel(device) }}</p>
                                 <Badge data-testid="enterprise-device-status-short" :class="['h-5 shrink-0 border-transparent text-[10px] shadow-none sm:hidden', statusClass(device)]">{{ statusLabel(device) }}</Badge>
                             </div>
-                            <p class="truncate text-xs text-muted-foreground">
+                            <p class="mt-0.5 truncate text-xs tabular-nums text-muted-foreground">
                                 <span data-testid="enterprise-device-meta-short" class="sm:hidden">{{ meta(device, true) }}</span>
                                 <span data-testid="enterprise-device-meta" class="hidden sm:inline">{{ meta(device) }}</span>
                             </p>
@@ -183,7 +214,6 @@ async function confirmDrop() {
                                 </Button>
                             </template>
                             <template v-else>
-
                                 <Button data-testid="enterprise-device-grant" size="sm" class="h-8 px-2.5 text-xs sm:h-7" :disabled="Boolean(granting)" @click="grant(device)">
                                     <Loader2 v-if="granting === device.chain_id" class="w-3.5 h-3.5 mr-1 animate-spin" />
                                     <ListPlus v-else class="hidden w-3.5 h-3.5 mr-1 sm:inline" /> 加入名单
@@ -191,7 +221,7 @@ async function confirmDrop() {
                             </template>
                             <TooltipButton
                                 data-testid="enterprise-device-drop"
-                                label="删除设备…"
+                                label="删除设备"
                                 variant="ghost"
                                 size="icon"
                                 class="h-8 w-8 text-muted-foreground hover:text-destructive"
@@ -201,9 +231,9 @@ async function confirmDrop() {
                             </TooltipButton>
                         </div>
                     </div>
-                </CardContent>
-            </Card>
-        </template>
+                </div>
+            </CardContent>
+        </Card>
     </div>
 
     <ActionConfirmDialog

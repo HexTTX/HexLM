@@ -15,6 +15,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogFooter } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { useSafeTimers, type SafeTimeoutHandle } from '@/composables/useSafeTimers';
 import { useToast } from '@/composables/useToast';
 import api from '@/lib/axios';
 import { dialogInputClass } from '@/lib/dialogFormStyles';
@@ -28,17 +29,24 @@ import { ENTERPRISE_MEMBER_COLUMNS, ENTERPRISE_MEMBER_HEADINGS } from './enterpr
 const props = withDefaults(defineProps<{
     enterprise: Enterprise;
     portal?: EnterprisePortal;
+    active?: boolean;
 }>(), {
     portal: () => OWNER_ENTERPRISE_PORTAL,
+    active: true,
 });
 
 const emit = defineEmits<{
     changed: [];
+    'count-change': [count: number | null];
 }>();
 
 const toast = useToast();
+const { setSafeTimeout, clearSafeTimeout } = useSafeTimers();
 const items = ref<EnterpriseMember[] | null>(null);
+const showInitialLoading = ref(false);
 const loadError = ref('');
+let loadingTimer: SafeTimeoutHandle | null = null;
+let stale = false;
 const accountOpen = ref(false);
 const accountName = ref('');
 const stopTarget = ref<EnterpriseMember | null>(null);
@@ -56,21 +64,37 @@ const basePath = () => props.portal.base(props.enterprise.organization_id);
 
 async function load() {
     const orgId = props.enterprise.organization_id;
+    stale = false;
     loadError.value = '';
+    clearSafeTimeout(loadingTimer);
+    if (items.value === null) {
+        loadingTimer = setSafeTimeout(() => {
+            if (items.value === null && !loadError.value) showInitialLoading.value = true;
+        }, 150);
+    }
     try {
         const response = await api.get(`${basePath()}/members`);
         if (orgId !== props.enterprise.organization_id) return;
-        items.value = response.data.items || [];
+        const loaded = response.data.items || [];
+        items.value = loaded;
+        emit('count-change', loaded.length);
     } catch (err: unknown) {
         if (orgId !== props.enterprise.organization_id) return;
         loadError.value = getErrorMessage(err, '成员名单暂时不可用，请稍后重试');
+    } finally {
+        clearSafeTimeout(loadingTimer);
+        loadingTimer = null;
+        showInitialLoading.value = false;
     }
 }
 
 onMounted(load);
 watch(() => props.enterprise.organization_id, () => {
-    items.value = null;
-    void load();
+    if (props.active) void load();
+    else stale = true;
+});
+watch(() => props.active, active => {
+    if (active && stale) void load();
 });
 
 function changed() {
@@ -207,106 +231,117 @@ async function confirmErase() {
 
 <template>
     <div data-testid="enterprise-members" class="space-y-3">
-        <div v-if="portal.manageCredentials" data-testid="enterprise-members-actions" class="flex flex-wrap items-center gap-2">
-            <Button data-testid="enterprise-member-new-account" variant="outline" size="sm" class="h-9 text-xs sm:h-8" @click="openAccount">
-                <UserPlus class="hidden w-3.5 h-3.5 mr-1.5 sm:inline" /> 新建账号
-            </Button>
-        </div>
+        <Card class="overflow-hidden shadow-none border-border/60 bg-muted/15">
+            <div class="flex flex-wrap items-center justify-between gap-2 border-b border-border/50 px-4 py-2">
+                <div class="flex items-center gap-2 text-xs">
+                    <span class="font-semibold text-muted-foreground">成员名单</span>
+                </div>
+                <div v-if="portal.manageCredentials" data-testid="enterprise-members-actions" class="flex flex-wrap items-center gap-1.5">
+                    <Button data-testid="enterprise-member-new-account" variant="outline" size="sm" class="app-control-panel h-8 px-2.5 text-xs" @click="openAccount">
+                        <UserPlus class="hidden w-3.5 h-3.5 mr-1.5 sm:inline" /> 新建账号
+                    </Button>
+                </div>
+            </div>
 
-        <ListErrorState v-if="loadError" title="成员名单暂时不可用" :message="loadError" @retry="load" />
-        <ListLoadingState v-else-if="!items" />
-        <ListEmptyState v-else-if="items.length === 0" data-testid="enterprise-members-empty" :icon="Users" message="还没有成员" compact>
-            <p class="text-xs text-muted-foreground">
-                <span class="sm:hidden">员工用企业 IdP 登录一次就会出现</span>
-                <span class="hidden sm:inline">员工用企业 IdP 登录一次就会出现在这里，也可以新建账号</span>
-            </p>
-        </ListEmptyState>
-        <Card v-else class="shadow-none border-border/60">
             <CardContent class="p-0">
-                <ListColumnHeader data-test-id="enterprise-members-header" :columns="ENTERPRISE_MEMBER_COLUMNS" :headings="ENTERPRISE_MEMBER_HEADINGS" />
-                <div class="divide-y">
-                <div v-for="member in items" :key="member.end_user_id" data-testid="enterprise-member" :class="['flex items-center justify-between gap-2 px-4 py-2.5 text-sm lg:grid lg:gap-0 lg:px-0 lg:py-0', ENTERPRISE_MEMBER_COLUMNS]">
-                    <div data-testid="enterprise-member-identity-cell" class="flex min-w-0 flex-1 items-center gap-2 lg:px-3 lg:py-2">
-                        <component :is="member.source === 'idp' ? Building : UserRound" class="h-4 w-4 shrink-0 text-primary" />
-                        <div class="min-w-0 flex-1">
-                            <!-- Below lg the badges stay beside the name; the icon tells the source apart on phones. -->
-                            <div class="flex min-w-0 items-center gap-2">
-                                <p data-testid="enterprise-member-name" class="truncate text-foreground">{{ memberName(member) }}</p>
-                                <Badge data-testid="enterprise-member-source" variant="outline" class="hidden h-5 shrink-0 border-border/70 text-xs font-normal text-muted-foreground sm:inline-flex lg:hidden">{{ MEMBER_SOURCE_LABELS[member.source] }}</Badge>
+                <div v-if="loadError" class="p-3">
+                    <ListErrorState title="成员名单暂时不可用" :message="loadError" @retry="load" />
+                </div>
+                <div v-else-if="!items" class="p-3">
+                    <ListLoadingState v-if="showInitialLoading" />
+                </div>
+                <ListEmptyState v-else-if="items.length === 0" data-testid="enterprise-members-empty" :icon="Users" message="还没有成员" compact>
+                    <p class="text-xs text-muted-foreground">
+                        <span class="sm:hidden">员工用企业 IdP 登录一次就会出现</span>
+                        <span class="hidden sm:inline">员工用企业 IdP 登录一次就会出现在这里，也可以新建账号</span>
+                    </p>
+                </ListEmptyState>
+                <template v-else>
+                    <ListColumnHeader data-test-id="enterprise-members-header" :columns="ENTERPRISE_MEMBER_COLUMNS" :headings="ENTERPRISE_MEMBER_HEADINGS" />
+                    <div class="divide-y divide-border/50">
+                        <div v-for="member in items" :key="member.end_user_id" data-testid="enterprise-member" :class="['flex items-center justify-between gap-2 px-4 py-2.5 text-sm lg:grid lg:gap-0 lg:px-0 lg:py-0', ENTERPRISE_MEMBER_COLUMNS]">
+                            <div data-testid="enterprise-member-identity-cell" class="flex min-w-0 flex-1 items-center gap-2 lg:px-4 lg:py-2.5">
+                                <component :is="member.source === 'idp' ? Building : UserRound" class="h-4 w-4 shrink-0 text-primary" />
+                                <div class="min-w-0 flex-1">
+                                    <!-- Below lg the badges stay beside the name; the icon tells the source apart on phones. -->
+                                    <div class="flex min-w-0 items-center gap-2">
+                                        <p data-testid="enterprise-member-name" class="truncate font-medium text-foreground">{{ memberName(member) }}</p>
+                                        <Badge data-testid="enterprise-member-source" variant="outline" class="hidden h-5 shrink-0 whitespace-nowrap border-border/70 text-xs font-normal text-muted-foreground sm:inline-flex lg:hidden">{{ MEMBER_SOURCE_LABELS[member.source] }}</Badge>
+                                        <Badge
+                                            data-testid="enterprise-member-status"
+                                            :class="['h-5 shrink-0 whitespace-nowrap border-transparent text-xs shadow-none lg:hidden', member.status === 'active' ? 'bg-success/10 text-success' : 'bg-muted text-muted-foreground']"
+                                        >
+                                            {{ member.status === 'active' ? '在用' : '停用' }}
+                                        </Badge>
+                                    </div>
+                                    <p data-testid="enterprise-member-meta" class="mt-0.5 truncate text-xs tabular-nums text-muted-foreground">
+                                        <span class="sm:hidden">{{ metaShort(member) }}</span>
+                                        <span class="hidden sm:inline">{{ meta(member) }}</span>
+                                    </p>
+                                </div>
+                            </div>
+                            <div data-testid="enterprise-member-source-cell" class="hidden lg:flex lg:items-center lg:justify-center lg:px-3">
+                                <Badge data-testid="enterprise-member-source" variant="outline" class="h-5 whitespace-nowrap border-border/70 text-xs font-normal text-muted-foreground">{{ MEMBER_SOURCE_LABELS[member.source] }}</Badge>
+                            </div>
+                            <div data-testid="enterprise-member-status-cell" class="hidden lg:flex lg:items-center lg:justify-center lg:px-3">
                                 <Badge
                                     data-testid="enterprise-member-status"
-                                    :class="['h-5 shrink-0 border-transparent text-xs shadow-none lg:hidden', member.status === 'active' ? 'bg-success/10 text-success' : 'bg-muted text-muted-foreground']"
+                                    :class="['h-5 whitespace-nowrap border-transparent text-xs shadow-none', member.status === 'active' ? 'bg-success/10 text-success' : 'bg-muted text-muted-foreground']"
                                 >
-                                    {{ member.status === 'active' ? '在用' : '已停用' }}
+                                    {{ member.status === 'active' ? '在用' : '停用' }}
                                 </Badge>
                             </div>
-                            <p data-testid="enterprise-member-meta" class="truncate text-xs text-muted-foreground">
-                                <span class="sm:hidden">{{ metaShort(member) }}</span>
-                                <span class="hidden sm:inline">{{ meta(member) }}</span>
-                            </p>
+                            <div data-testid="enterprise-member-actions-cell" class="flex shrink-0 items-center gap-1 lg:justify-end lg:px-4">
+                                <TooltipButton
+                                    v-if="member.source === 'account'"
+                                    data-testid="enterprise-member-reset"
+                                    label="重置口令"
+                                    variant="ghost"
+                                    size="icon"
+                                    class="h-8 w-8 text-muted-foreground hover:text-foreground"
+                                    @click="resetTarget = member"
+                                >
+                                    <KeyRound class="w-4 h-4" />
+                                </TooltipButton>
+                                <TooltipButton
+                                    v-if="member.status === 'active'"
+                                    data-testid="enterprise-member-stop"
+                                    label="停用"
+                                    variant="ghost"
+                                    size="icon"
+                                    class="h-8 w-8 text-muted-foreground hover:text-foreground"
+                                    @click="stopTarget = member"
+                                >
+                                    <UserX class="w-4 h-4" />
+                                </TooltipButton>
+                                <TooltipButton
+                                    v-else
+                                    data-testid="enterprise-member-resume"
+                                    label="恢复"
+                                    variant="ghost"
+                                    size="icon"
+                                    class="h-8 w-8 text-muted-foreground hover:text-foreground"
+                                    :disabled="resuming === member.end_user_id"
+                                    @click="resume(member)"
+                                >
+                                    <Loader2 v-if="resuming === member.end_user_id" class="w-4 h-4 animate-spin" />
+                                    <UserCheck v-else class="w-4 h-4" />
+                                </TooltipButton>
+                                <TooltipButton
+                                    v-if="portal.manageCredentials"
+                                    data-testid="enterprise-member-erase"
+                                    label="注销"
+                                    variant="ghost"
+                                    size="icon"
+                                    class="h-8 w-8 text-muted-foreground hover:text-destructive"
+                                    @click="openErase(member)"
+                                >
+                                    <Trash2 class="w-4 h-4" />
+                                </TooltipButton>
+                            </div>
                         </div>
                     </div>
-                    <div data-testid="enterprise-member-source-cell" class="hidden lg:flex lg:items-center lg:justify-center lg:px-3">
-                        <Badge data-testid="enterprise-member-source" variant="outline" class="h-5 border-border/70 text-xs font-normal text-muted-foreground">{{ MEMBER_SOURCE_LABELS[member.source] }}</Badge>
-                    </div>
-                    <div data-testid="enterprise-member-status-cell" class="hidden lg:flex lg:items-center lg:justify-center lg:px-3">
-                        <Badge
-                            data-testid="enterprise-member-status"
-                            :class="['h-5 border-transparent text-xs shadow-none', member.status === 'active' ? 'bg-success/10 text-success' : 'bg-muted text-muted-foreground']"
-                        >
-                            {{ member.status === 'active' ? '在用' : '已停用' }}
-                        </Badge>
-                    </div>
-                    <div data-testid="enterprise-member-actions-cell" class="flex shrink-0 items-center gap-1 lg:justify-end lg:px-3">
-                        <TooltipButton
-                            v-if="member.source === 'account'"
-                            data-testid="enterprise-member-reset"
-                            label="重置口令…"
-                            variant="ghost"
-                            size="icon"
-                            class="h-8 w-8 text-muted-foreground hover:text-foreground"
-                            @click="resetTarget = member"
-                        >
-                            <KeyRound class="w-4 h-4" />
-                        </TooltipButton>
-                        <TooltipButton
-                            v-if="member.status === 'active'"
-                            data-testid="enterprise-member-stop"
-                            label="停用…"
-                            variant="ghost"
-                            size="icon"
-                            class="h-8 w-8 text-muted-foreground hover:text-foreground"
-                            @click="stopTarget = member"
-                        >
-                            <UserX class="w-4 h-4" />
-                        </TooltipButton>
-                        <TooltipButton
-                            v-else
-                            data-testid="enterprise-member-resume"
-                            label="恢复"
-                            variant="ghost"
-                            size="icon"
-                            class="h-8 w-8 text-muted-foreground hover:text-foreground"
-                            :disabled="resuming === member.end_user_id"
-                            @click="resume(member)"
-                        >
-                            <Loader2 v-if="resuming === member.end_user_id" class="w-4 h-4 animate-spin" />
-                            <UserCheck v-else class="w-4 h-4" />
-                        </TooltipButton>
-                        <TooltipButton
-                            v-if="portal.manageCredentials"
-                            data-testid="enterprise-member-erase"
-                            label="注销…"
-                            variant="ghost"
-                            size="icon"
-                            class="h-8 w-8 text-muted-foreground hover:text-destructive"
-                            @click="openErase(member)"
-                        >
-                            <Trash2 class="w-4 h-4" />
-                        </TooltipButton>
-                    </div>
-                </div>
-                </div>
+                </template>
             </CardContent>
         </Card>
     </div>
@@ -323,7 +358,7 @@ async function confirmErase() {
                         data-testid="enterprise-member-account-name"
                         autocomplete="off"
                         maxlength="64"
-                        :class="['h-9 w-full min-w-0 rounded-md sm:h-8', dialogInputClass]"
+                        :class="['app-control-panel h-9 w-full min-w-0 rounded-md sm:h-8', dialogInputClass]"
                         @keydown.enter="submitAccount"
                     />
                     <p class="text-[10px] text-muted-foreground">

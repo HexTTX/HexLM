@@ -38,7 +38,7 @@ const emit = defineEmits<{
 const toast = useToast();
 const form = reactive({ name: '', seat_cap: '', member_mode: 'shared' as MemberMode });
 const editing = computed(() => Boolean(props.enterprise));
-const inputClass = ['h-9 w-full min-w-0 rounded-md sm:h-8', dialogInputClass];
+const inputClass = ['app-control-panel h-9 w-full min-w-0 rounded-md sm:h-8', dialogInputClass];
 
 watch(() => props.open, open => {
     if (!open) return;

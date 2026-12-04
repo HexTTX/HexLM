@@ -4,8 +4,9 @@
 import { computed } from 'vue';
 import { Unplug } from 'lucide-vue-next';
 import HoverTooltip from '@/components/HoverTooltip.vue';
+import IdenticonAvatar from '@/components/IdenticonAvatar.vue';
 import { Badge } from '@/components/ui/badge';
-import { Button, TooltipButton } from '@/components/ui/button';
+import { TooltipButton } from '@/components/ui/button';
 import { END_USER_MODE_LABELS, endUserDisplayName } from '@/types/endUser';
 import {
     lostSessionHint,
@@ -16,6 +17,7 @@ import {
     type AdminSession,
 } from '@/types/session';
 import { formatDateTime } from '@/utils/formatters';
+import { SESSION_LIST_COLUMNS } from './sessionListGrid';
 
 const props = defineProps<{
     session: AdminSession;
@@ -50,39 +52,49 @@ const signedIn = computed(() => {
         tabindex="0"
         class="cursor-pointer text-sm transition-colors hover:bg-muted/30 focus-visible:bg-muted/40 focus-visible:outline-none"
         :class="layout === 'table'
-            ? 'grid grid-cols-[minmax(0,1.1fr)_minmax(0,1.3fr)_minmax(0,1.2fr)_92px_84px_60px_72px] items-center gap-x-3 px-4 py-2.5'
+            ? ['grid items-stretch', SESSION_LIST_COLUMNS]
             : 'space-y-1 px-3 py-2.5'"
         @click="emit('open', session)"
         @keydown.enter="emit('open', session)"
     >
         <template v-if="layout === 'table'">
-            <div class="min-w-0">
-                <p data-testid="session-user" class="truncate font-medium text-foreground">{{ userName }}</p>
-                <p class="truncate text-xs text-muted-foreground">{{ modeLabel }}</p>
+            <div class="flex min-w-0 items-center gap-2.5 px-3 py-2">
+                <IdenticonAvatar :seed="session.user.id" size="sm" :label="`${userName}头像`" class="shrink-0" />
+                <div class="min-w-0">
+                    <p data-testid="session-user" class="truncate font-medium text-foreground">{{ userName }}</p>
+                    <p class="truncate text-xs text-muted-foreground">{{ modeLabel }}</p>
+                </div>
             </div>
-            <div class="min-w-0">
-                <p data-testid="session-device" class="truncate text-foreground">{{ sessionDeviceLabel(session) }}</p>
-                <p data-testid="session-version" class="truncate text-xs text-muted-foreground">版本 <span class="font-mono">{{ sessionVersionLabel(session) }}</span></p>
+            <div class="flex min-w-0 flex-col justify-center px-3 py-2">
+                <p data-testid="session-device" class="truncate" :class="session.device_info ? 'text-foreground' : 'text-muted-foreground/70'">{{ sessionDeviceLabel(session) }}</p>
+                <p data-testid="session-version" class="truncate text-xs text-muted-foreground">版本 <span class="font-mono tabular-nums">{{ sessionVersionLabel(session) }}</span></p>
             </div>
-            <div class="min-w-0">
-                <p data-testid="session-ip" class="truncate font-mono text-xs text-foreground">{{ session.ip || '—' }}</p>
-                <p data-testid="session-place" class="min-h-4 truncate text-xs text-muted-foreground">{{ place }}</p>
+            <div class="flex min-w-0 flex-col justify-center px-3 py-2">
+                <p data-testid="session-ip" class="truncate font-mono text-xs tabular-nums" :class="session.ip ? 'text-foreground' : 'text-muted-foreground/55'">{{ session.ip || '—' }}</p>
+                <p data-testid="session-place" class="min-h-4 truncate text-xs" :class="place ? 'text-muted-foreground' : 'text-muted-foreground/55'">{{ place || '—' }}</p>
             </div>
-            <span data-testid="session-signed-in" class="font-mono text-xs text-muted-foreground">{{ signedIn }}</span>
-            <span data-testid="session-heartbeat" class="truncate text-xs text-muted-foreground">{{ heartbeat }}</span>
-            <span>
+            <div class="flex items-center justify-center px-3 py-2">
+                <span data-testid="session-signed-in" class="truncate font-mono text-xs tabular-nums text-muted-foreground">{{ signedIn }}</span>
+            </div>
+            <div class="flex items-center justify-center px-3 py-2">
+                <span data-testid="session-heartbeat" class="truncate text-xs tabular-nums text-muted-foreground">{{ heartbeat }}</span>
+            </div>
+            <div class="flex items-center justify-center px-3 py-2">
                 <HoverTooltip :content="statusHint">
                     <Badge data-testid="session-status" :class="['h-5 border-transparent text-xs shadow-none', SESSION_STATUS_CLASSES[session.status]]">{{ SESSION_STATUS_LABELS[session.status] }}</Badge>
                 </HoverTooltip>
-            </span>
-            <div class="flex justify-end" @click.stop @keydown.enter.stop>
-                <Button
+            </div>
+            <div class="flex items-center justify-center px-3 py-2" @click.stop @keydown.enter.stop>
+                <TooltipButton
                     data-testid="session-disconnect"
+                    label="断开这台设备"
                     variant="ghost"
-                    size="sm"
-                    class="h-8 px-2 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"
+                    size="icon"
+                    class="h-8 w-8 text-destructive hover:bg-destructive/10 hover:text-destructive"
                     @click="emit('disconnect', session)"
-                >断开…</Button>
+                >
+                    <Unplug class="h-4 w-4" />
+                </TooltipButton>
             </div>
         </template>
 
@@ -95,7 +107,7 @@ const signedIn = computed(() => {
                 <div class="ml-auto shrink-0" @click.stop @keydown.enter.stop>
                     <TooltipButton
                         data-testid="session-disconnect"
-                        label="断开这台设备…"
+                        label="断开这台设备"
                         variant="ghost"
                         size="icon"
                         class="h-10 w-10 text-destructive hover:bg-destructive/10 hover:text-destructive sm:h-8 sm:w-8"
@@ -106,7 +118,7 @@ const signedIn = computed(() => {
                 </div>
             </div>
             <p data-testid="session-device" class="truncate text-xs text-foreground/80">
-                {{ sessionDeviceLabel(session) }} · 版本 <span class="font-mono">{{ sessionVersionLabel(session) }}</span>
+                {{ sessionDeviceLabel(session) }} · 版本 <span class="font-mono tabular-nums">{{ sessionVersionLabel(session) }}</span>
             </p>
             <p data-testid="session-meta" class="truncate text-xs text-muted-foreground">{{ cardMeta }}</p>
         </template>

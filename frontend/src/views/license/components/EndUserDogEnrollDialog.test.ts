@@ -117,7 +117,7 @@ describe('EndUserDogEnrollDialog', () => {
   it('tells a line that serves no dogs yet', async () => {
     const wrapper = await mountDialog({ lineServesDogs: false })
     expect(wrapper.get('[data-testid="end-user-dog-enroll-line-hint"]').text()).toContain('登记后到应用配置里开启才能登录')
-    expect(wrapper.text()).toContain('这条线还没开硬件狗登录')
+    expect(wrapper.text()).toContain('这条线还没开硬锁登录')
 
     const served = await mountDialog({ lineServesDogs: true })
     expect(served.find('[data-testid="end-user-dog-enroll-line-hint"]').exists()).toBe(false)

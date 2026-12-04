@@ -5,10 +5,11 @@
 import { computed, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useDebounceFn } from '@vueuse/core';
-import { AlertTriangle, ChevronLeft, ChevronRight, Inbox, Lightbulb, RefreshCw, Search, SearchX } from 'lucide-vue-next';
+import { AlertTriangle, ChevronLeft, ChevronRight, Inbox, Lightbulb, RefreshCw, Search, SearchX, UserX } from 'lucide-vue-next';
 import CompactDesktopRefreshButton from '@/components/CompactDesktopRefreshButton.vue';
 import FilterTabs from '@/components/FilterTabs.vue';
 import HoverTooltip from '@/components/HoverTooltip.vue';
+import IdenticonAvatar from '@/components/IdenticonAvatar.vue';
 import ListEmptyState from '@/components/ListEmptyState.vue';
 import ListErrorState from '@/components/ListErrorState.vue';
 import ListLoadingState from '@/components/ListLoadingState.vue';
@@ -160,7 +161,7 @@ function rowMeta(item: AppealView): string {
 
     <Teleport to="#page-footer-actions" defer>
         <span data-testid="appeals-footer-count" class="text-xs text-muted-foreground">
-            {{ stageLabel }} <span class="font-bold text-foreground">{{ total }}</span> 条
+            {{ stageLabel }} <span class="font-semibold tabular-nums text-foreground">{{ total }}</span> 条
         </span>
     </Teleport>
 
@@ -184,7 +185,6 @@ function rowMeta(item: AppealView): string {
                 ariaLabel="筛选申诉阶段"
                 test-id="appeal-stage-filter"
                 option-test-id-prefix="appeal-stage"
-                list-class="h-9"
                 class="hidden sm:inline-flex"
                 @update:model-value="value => setStage(String(value))"
             />
@@ -213,28 +213,44 @@ function rowMeta(item: AppealView): string {
                                     :class="['flex w-full items-center justify-between gap-3 px-4 py-2.5 text-left transition-colors hover:bg-muted/30 focus-visible:bg-muted/40 focus-visible:outline-none lg:grid lg:gap-0 lg:px-0 lg:py-0', APPEAL_LIST_COLUMNS]"
                                     @click="openAppeal(item.code)"
                                 >
-                                    <div data-testid="appeal-row-identity-cell" class="min-w-0 flex-1 lg:px-3 lg:py-2">
-                                        <p class="flex min-w-0 items-center gap-2 text-sm">
-                                            <span data-testid="appeal-row-code" class="shrink-0 font-mono text-xs text-foreground">{{ item.code }}</span>
-                                            <span class="truncate text-foreground">{{ item.user ? endUserDisplayName(item.user) : '已注销的用户' }}</span>
-                                        </p>
-                                        <p class="truncate text-xs text-muted-foreground">
-                                            <span data-testid="appeal-row-meta">{{ rowMeta(item) }}</span>
-                                            <span class="hidden sm:inline"> · {{ item.reason }}</span>
-                                        </p>
+                                    <div data-testid="appeal-row-identity-cell" class="flex min-w-0 flex-1 items-center gap-2.5 lg:px-3 lg:py-2">
+                                        <IdenticonAvatar
+                                            v-if="item.user"
+                                            :seed="item.user.id"
+                                            size="sm"
+                                            :label="`${endUserDisplayName(item.user)}头像`"
+                                            class="shrink-0"
+                                        />
+                                        <div
+                                            v-else
+                                            aria-hidden="true"
+                                            class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-border/60 bg-muted/30 text-muted-foreground/55"
+                                        >
+                                            <UserX class="h-4 w-4" />
+                                        </div>
+                                        <div class="min-w-0 flex-1">
+                                            <p class="flex min-w-0 items-center gap-2 text-sm">
+                                                <span data-testid="appeal-row-code" class="shrink-0 font-mono text-xs font-medium tabular-nums text-foreground">{{ item.code }}</span>
+                                                <span :class="['truncate', item.user ? 'text-foreground' : 'text-muted-foreground/70']">{{ item.user ? endUserDisplayName(item.user) : '已注销的用户' }}</span>
+                                            </p>
+                                            <p class="truncate text-xs text-muted-foreground">
+                                                <span data-testid="appeal-row-meta" class="tabular-nums">{{ rowMeta(item) }}</span>
+                                                <span class="hidden sm:inline"> · {{ item.reason }}</span>
+                                            </p>
+                                        </div>
                                     </div>
                                     <!-- Below lg the verdict and time share the right end; from lg each has its column. -->
                                     <div class="flex shrink-0 items-center gap-2 lg:contents">
-                                        <span data-testid="appeal-row-verdict-cell" class="lg:flex lg:items-center lg:justify-center lg:px-3">
+                                        <span data-testid="appeal-row-verdict-cell" class="lg:flex lg:items-center lg:justify-center lg:px-3 lg:py-2">
                                             <Badge
                                                 v-if="item.verdict"
                                                 data-testid="appeal-row-verdict"
                                                 variant="outline"
                                                 :class="['h-5 text-xs', item.verdict === 'approved' ? 'border-transparent bg-success/15 text-success' : 'border-border/70 text-muted-foreground']"
                                             >{{ APPEAL_VERDICT_LABELS[item.verdict as AppealVerdict] }}</Badge>
-                                            <span v-else class="hidden text-xs text-muted-foreground/60 lg:inline">—</span>
+                                            <span v-else class="hidden text-xs text-muted-foreground/55 lg:inline">—</span>
                                         </span>
-                                        <span data-testid="appeal-row-submitted-cell" class="hidden text-xs text-muted-foreground sm:inline lg:flex lg:items-center lg:px-3">{{ formatDateTime(item.submitted_at) }}</span>
+                                        <span data-testid="appeal-row-submitted-cell" class="hidden font-mono text-xs tabular-nums text-muted-foreground sm:inline lg:flex lg:items-center lg:justify-center lg:px-3 lg:py-2">{{ formatDateTime(item.submitted_at) }}</span>
                                     </div>
                                 </button>
                             </div>

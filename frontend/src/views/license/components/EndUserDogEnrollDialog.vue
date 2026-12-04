@@ -31,7 +31,7 @@ const props = withDefaults(defineProps<{
 }>(), {
     lineServesDogs: undefined,
     endpoint: '/license/users/dogs',
-    description: '每只狗建一个硬件狗用户，公钥只用来验签',
+    description: '每把硬锁建一个硬锁用户，公钥只用来验签',
 });
 
 const emit = defineEmits<{
@@ -124,7 +124,7 @@ async function submitSingle() {
 async function submitBatch() {
     const rows = parsed.value;
     if (rows.length === 0) {
-        toast.warning('先粘贴要登记的狗，每行一只');
+        toast.warning('先粘贴要登记的硬锁，每行一把');
         return;
     }
     if (rows.length > MAX_DOGS) {
@@ -147,7 +147,7 @@ async function submitBatch() {
     const left = [...local, ...remote].sort((a, b) => a.line - b.line);
     if (created > 0) emit('enrolled', created);
     if (left.length === 0) {
-        toast.success(`已登记 ${created} 只硬件狗`);
+        toast.success(`已登记 ${created} 把硬锁`);
         emit('update:open', false);
         return;
     }
@@ -175,13 +175,13 @@ async function submit() {
             <DialogHeaderRow
                 test-id="end-user-dog-enroll"
                 :icon="Usb"
-                title="登记硬件狗"
+                title="登记硬锁"
                 :description="description"
-                :phone-description="lineServesDogs === false ? '这条线还没开硬件狗登录' : ''"
+                :phone-description="lineServesDogs === false ? '这条线还没开硬锁登录' : ''"
             />
             <div data-testid="end-user-dog-enroll-body" class="space-y-3 sm:border-y sm:border-border/60 sm:py-2">
                 <p v-if="lineServesDogs === false" data-testid="end-user-dog-enroll-line-hint" class="hidden text-xs text-warning sm:block">
-                    这条线还没开硬件狗登录，登记后到应用配置里开启才能登录
+                    这条线还没开硬锁登录，登记后到应用配置里开启才能登录
                 </p>
                 <Tabs v-model="mode">
                     <TabsList data-testid="end-user-dog-enroll-tabs" :class="compactTabsListClass()">
@@ -194,7 +194,7 @@ async function submit() {
                     <div class="grid gap-3 sm:grid-cols-2">
                         <div class="space-y-1.5">
                             <Label for="end-user-dog-serial" class="block text-xs font-bold opacity-70">序列号</Label>
-                            <Input id="end-user-dog-serial" v-model="single.serial" data-testid="end-user-dog-serial" maxlength="64" placeholder="印在狗身上的号" :class="inputClass" />
+                            <Input id="end-user-dog-serial" v-model="single.serial" data-testid="end-user-dog-serial" maxlength="64" placeholder="印在硬锁上的号" :class="inputClass" />
                         </div>
                         <div class="space-y-1.5">
                             <Label id="end-user-dog-key-ver-label" class="block text-xs font-bold opacity-70">签名算法</Label>

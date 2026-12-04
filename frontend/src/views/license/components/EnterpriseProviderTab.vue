@@ -15,6 +15,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogFooter } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { useSafeTimers, type SafeTimeoutHandle } from '@/composables/useSafeTimers';
 import { useToast } from '@/composables/useToast';
 import api from '@/lib/axios';
 import { dialogInputClass } from '@/lib/dialogFormStyles';
@@ -26,15 +27,21 @@ import { OWNER_ENTERPRISE_PORTAL, type EnterprisePortal } from './enterprisePort
 const props = withDefaults(defineProps<{
     enterprise: Enterprise;
     portal?: EnterprisePortal;
+    active?: boolean;
 }>(), {
     portal: () => OWNER_ENTERPRISE_PORTAL,
+    active: true,
 });
 
 const toast = useToast();
 const { copy } = useClipboard();
+const { setSafeTimeout, clearSafeTimeout } = useSafeTimers();
 // undefined while loading; null when the organization has no source yet.
 const provider = ref<EnterpriseProvider | null | undefined>(undefined);
+const showInitialLoading = ref(false);
 const loadError = ref('');
+let loadingTimer: SafeTimeoutHandle | null = null;
+let stale = false;
 const editing = ref(false);
 const form = reactive({ issuer_url: '', client_id: '', client_secret: '' });
 // Why the last save was refused, shown under the form rather than as a toast.
@@ -45,12 +52,19 @@ const rotateSecret = ref('');
 const rotating = ref(false);
 
 const basePath = () => props.portal.base(props.enterprise.organization_id);
-const inputClass = ['h-9 w-full min-w-0 rounded-md sm:h-8', dialogInputClass];
+const inputClass = ['app-control-panel h-9 w-full min-w-0 rounded-md sm:h-8', dialogInputClass];
 const showForm = computed(() => props.portal.manageProvider && (editing.value || provider.value === null));
 
 async function load() {
     const orgId = props.enterprise.organization_id;
+    stale = false;
     loadError.value = '';
+    clearSafeTimeout(loadingTimer);
+    if (provider.value === undefined) {
+        loadingTimer = setSafeTimeout(() => {
+            if (provider.value === undefined && !loadError.value) showInitialLoading.value = true;
+        }, 150);
+    }
     try {
         const response = await api.get(`${basePath()}/provider`);
         if (orgId !== props.enterprise.organization_id) return;
@@ -58,14 +72,21 @@ async function load() {
     } catch (err: unknown) {
         if (orgId !== props.enterprise.organization_id) return;
         loadError.value = getErrorMessage(err, '身份来源暂时不可用，请稍后重试');
+    } finally {
+        clearSafeTimeout(loadingTimer);
+        loadingTimer = null;
+        showInitialLoading.value = false;
     }
 }
 
 onMounted(load);
 watch(() => props.enterprise.organization_id, () => {
-    provider.value = undefined;
     editing.value = false;
-    void load();
+    if (props.active) void load();
+    else stale = true;
+});
+watch(() => props.active, active => {
+    if (active && stale) void load();
 });
 
 function startEdit() {
@@ -150,9 +171,11 @@ const copyRows = computed(() => {
 <template>
     <div data-testid="enterprise-provider" class="space-y-3">
         <ListErrorState v-if="loadError" title="身份来源暂时不可用" :message="loadError" @retry="load" />
-        <ListLoadingState v-else-if="provider === undefined" />
+        <ListLoadingState v-else-if="provider === undefined && showInitialLoading" />
+        <div v-else-if="provider === undefined" />
 
-        <Card v-else-if="showForm" data-testid="enterprise-provider-form" class="shadow-none border-border/60">
+        <Card v-else-if="showForm" data-testid="enterprise-provider-form" class="overflow-hidden shadow-none border-border/60 bg-muted/15">
+            <div class="border-b border-border/50 px-4 py-2 text-xs font-semibold text-muted-foreground">OIDC 身份来源配置</div>
             <CardContent class="space-y-3 p-4">
                 <div class="grid gap-3 sm:grid-cols-2">
                     <div class="space-y-1.5 sm:col-span-2">
@@ -194,36 +217,49 @@ const copyRows = computed(() => {
         <ListEmptyState v-else-if="!provider" data-testid="enterprise-provider-empty" :icon="Fingerprint" message="会长还没配身份来源" compact />
 
         <template v-else>
-            <Card data-testid="enterprise-provider-view" class="shadow-none border-border/60">
-                <CardContent class="space-y-2 p-4 text-sm">
-                    <div class="flex items-start justify-between gap-3">
-                        <div class="min-w-0 flex-1 space-y-1">
-                            <p class="text-xs text-muted-foreground">OIDC · 更新于 {{ formatDateTime(provider.updated_at) }}</p>
-                            <HoverTooltip :content="provider.issuer_url">
-                                <p data-testid="enterprise-provider-issuer-value" class="truncate font-mono text-xs text-foreground">{{ provider.issuer_url }}</p>
-                            </HoverTooltip>
-                            <p class="truncate text-xs text-muted-foreground">Client ID <span class="font-mono text-foreground">{{ provider.client_id }}</span> · 密钥已设置</p>
-                        </div>
-                        <div class="flex shrink-0 items-center gap-1">
-                            <TooltipButton data-testid="enterprise-provider-rotate" label="换密钥" variant="ghost" size="icon" class="h-8 w-8 text-muted-foreground hover:text-foreground" @click="openRotate">
-                                <KeyRound class="w-4 h-4" />
-                            </TooltipButton>
-                            <TooltipButton v-if="portal.manageProvider" data-testid="enterprise-provider-edit" label="修改" variant="ghost" size="icon" class="h-8 w-8 text-muted-foreground hover:text-foreground" @click="startEdit">
-                                <Pencil class="w-4 h-4" />
-                            </TooltipButton>
-                        </div>
+            <Card data-testid="enterprise-provider-view" class="overflow-hidden shadow-none border-border/60 bg-muted/15">
+                <div class="flex items-center justify-between gap-2 border-b border-border/50 px-4 py-2">
+                    <span class="text-xs font-semibold text-muted-foreground">OIDC 身份来源</span>
+                    <div class="flex shrink-0 items-center gap-1">
+                        <TooltipButton data-testid="enterprise-provider-rotate" label="换密钥" variant="ghost" size="icon" class="h-7 w-7 text-muted-foreground hover:text-foreground" @click="openRotate">
+                            <KeyRound class="w-3.5 h-3.5" />
+                        </TooltipButton>
+                        <TooltipButton v-if="portal.manageProvider" data-testid="enterprise-provider-edit" label="修改" variant="ghost" size="icon" class="h-7 w-7 text-muted-foreground hover:text-foreground" @click="startEdit">
+                            <Pencil class="w-3.5 h-3.5" />
+                        </TooltipButton>
+                    </div>
+                </div>
+                <CardContent class="divide-y divide-border/50 p-0 text-sm">
+                    <div class="flex items-center justify-between gap-4 px-4 py-2.5">
+                        <span class="shrink-0 text-xs text-muted-foreground">Issuer 地址</span>
+                        <HoverTooltip :content="provider.issuer_url">
+                            <span data-testid="enterprise-provider-issuer-value" class="min-w-0 truncate text-right font-mono text-xs font-medium text-foreground">{{ provider.issuer_url }}</span>
+                        </HoverTooltip>
+                    </div>
+                    <div class="flex items-center justify-between gap-4 px-4 py-2.5">
+                        <span class="shrink-0 text-xs text-muted-foreground">Client ID</span>
+                        <span class="min-w-0 truncate text-right font-mono text-xs font-medium text-foreground">{{ provider.client_id }}</span>
+                    </div>
+                    <div class="flex items-center justify-between gap-4 px-4 py-2.5">
+                        <span class="shrink-0 text-xs text-muted-foreground">密钥状态</span>
+                        <span class="text-xs font-medium text-success">已设置</span>
+                    </div>
+                    <div class="flex items-center justify-between gap-4 px-4 py-2.5">
+                        <span class="shrink-0 text-xs text-muted-foreground">更新时间</span>
+                        <span class="font-mono text-xs tabular-nums text-muted-foreground">{{ formatDateTime(provider.updated_at) }}</span>
                     </div>
                 </CardContent>
             </Card>
-            <Card class="shadow-none border-border/60">
-                <CardContent class="divide-y p-0">
+            <Card class="overflow-hidden shadow-none border-border/60 bg-muted/15">
+                <div class="border-b border-border/50 px-4 py-2 text-xs font-semibold text-muted-foreground">接入参数</div>
+                <CardContent class="divide-y divide-border/50 p-0">
                     <div v-for="row in copyRows" :key="row.key" :data-testid="`enterprise-provider-copy-${row.key}`" class="flex items-center gap-2 px-4 py-2.5">
                         <div class="min-w-0 flex-1">
                             <p class="text-xs text-muted-foreground">
                                 <span class="sm:hidden">{{ row.short }}</span>
                                 <span class="hidden sm:inline">{{ row.label }} · {{ row.hint }}</span>
                             </p>
-                            <p class="truncate font-mono text-xs text-foreground">{{ row.value }}</p>
+                            <p class="mt-0.5 truncate font-mono text-xs text-foreground">{{ row.value }}</p>
                         </div>
                         <TooltipButton :label="`复制${row.label}`" variant="ghost" size="icon" class="h-8 w-8 shrink-0 text-muted-foreground hover:text-foreground" @click="copyValue(row.label, row.value)">
                             <Copy class="w-4 h-4" />

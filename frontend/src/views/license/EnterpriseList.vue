@@ -1,12 +1,14 @@
 <script setup lang="ts">
-// EnterpriseList: the organizations of the current line on the left and the chosen one on the right;
-// phones show the list first and the organization on its own page.
+// EnterpriseList: full-width detail workspace for the chosen organization, picked from the header
+// dropdown right after the app selector.
 import { computed, onMounted, ref, watch } from 'vue';
-import { useDebounceFn, useMediaQuery } from '@vueuse/core';
 import { useRouter } from 'vue-router';
 import { AlertTriangle, Ban, Building2, Trash2 } from 'lucide-vue-next';
 import ActionConfirmDialog from '@/components/ActionConfirmDialog.vue';
 import ListEmptyState from '@/components/ListEmptyState.vue';
+import ListErrorState from '@/components/ListErrorState.vue';
+import ListLoadingState from '@/components/ListLoadingState.vue';
+import StaleDataAlert from '@/components/StaleDataAlert.vue';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -17,19 +19,18 @@ import { useToast } from '@/composables/useToast';
 import api from '@/lib/axios';
 import { dialogInputClass } from '@/lib/dialogFormStyles';
 import { useAppStore } from '@/stores/app';
-import { defaultEnterpriseTab, enterpriseTabs, isPerUser, type Enterprise, type EnterpriseStatusFilter, type EnterpriseTab } from '@/types/enterprise';
+import { defaultEnterpriseTab, enterpriseTabs, isPerUser, type Enterprise, type EnterpriseTab } from '@/types/enterprise';
 import type { SeatAction } from '@/types/order';
 import { getErrorMessage, getErrorStatus } from '@/utils/errors';
 import OrderCreateDialog, { type OrderCreatePayload, type OrderCreatePrefill } from '@/views/market/components/OrderCreateDialog.vue';
 import EnterpriseDetailPane from './components/EnterpriseDetailPane.vue';
 import EnterpriseFormDialog, { type EnterpriseFormPayload } from './components/EnterpriseFormDialog.vue';
-import EnterpriseSidebar from './components/EnterpriseSidebar.vue';
-import EnterpriseToolbar from './components/EnterpriseToolbar.vue';
+import EnterpriseToolbar, { type EnterpriseFooterCount } from './components/EnterpriseToolbar.vue';
 import { OWNER_ENTERPRISE_PORTAL } from './components/enterprisePortal';
 import UserHelpDialog from './components/UserHelpDialog.vue';
 
 const HELP_PAGES = [
-    '【企业授权】\n• 一家企业的员工共用几套凭据登录：账号、卡号或硬件狗，都在这里新建\n• 同时在线的机器数不超过席位数；坐满时新来的机器要等 30 秒再试\n• 只有加入名单的机器才能坐席位，名单在"设备名单"里管',
+    '【企业授权】\n• 一家企业的员工共用几套凭据登录：账号、卡号或硬锁，都在这里新建\n• 同时在线的机器数不超过席位数；坐满时新来的机器要等 30 秒再试\n• 只有加入名单的机器才能坐席位，名单在"设备名单"里管',
     '【席位单】\n• 新建的企业没有席位，开第一张续期单、钱到了登记收款才开通\n• 续期：到期日往后推一个周期，席位数改成单上的数\n• 加购：在到期日之前加席位，按剩余天数折算；没有到期日或已到期的先续期\n• 单子在交易订单里登记收款；编辑这里只能调低席位',
     '【设备名单】\n• 员工用共用凭据在一台机器上登录一次，这台机器就登记进来，等你加入名单\n• 移出名单当场断开，登记还在，随时可以再加回来\n• 删除设备连登记一起收回，腾出登记上限（席位数的 5 倍）',
     '【按人企业】\n• 新建时选"按人"：每个员工一个身份，一个人几台机器同时在线只占一个席位\n• 员工用企业 IdP 登录一次就进成员名单，IdP 在"身份来源"里配，眼下只接 OIDC\n• 没有 IdP 的公司在成员名单里给每人开账号，本人能改口令；离职就停用',
@@ -40,16 +41,12 @@ const router = useRouter();
 const toast = useToast();
 const appStore = useAppStore();
 const latestAppRequest = useLatestAppRequest(() => appStore.currentAppId);
-const isSplit = useMediaQuery('(min-width: 768px)');
 
 const enterprises = ref<Enterprise[]>([]);
 const enterpriseEnabled = ref(true);
 const loading = ref(false);
 const isRefreshing = ref(false);
 const loadError = ref('');
-const statusFilter = ref<EnterpriseStatusFilter>('all');
-const keyword = ref('');
-const filtered = computed(() => statusFilter.value !== 'all' || keyword.value.trim() !== '');
 
 // The chosen organization and its tab live in the address, like the user list's detail dialog.
 const detail = useQueryDialog(['org', 'tab']);
@@ -62,6 +59,7 @@ const activeTab = computed<EnterpriseTab>(() => {
 });
 const currentNotFound = ref(false);
 const currentError = ref('');
+const footerCount = ref<EnterpriseFooterCount | null>(null);
 
 const formMode = ref<'create' | 'edit' | null>(null);
 const formSubmitting = ref(false);
@@ -92,10 +90,7 @@ async function loadEnterprises(refresh = false): Promise<boolean> {
     }
     loadError.value = '';
     try {
-        const params: Record<string, string> = { app_id: request.appId };
-        if (statusFilter.value !== 'all') params.status = statusFilter.value;
-        if (keyword.value.trim()) params.keyword = keyword.value.trim();
-        const response = await api.get('/license/enterprises', { params });
+        const response = await api.get('/license/enterprises', { params: { app_id: request.appId } });
         if (!request.isCurrent()) return false;
         enterprises.value = response.data.items || [];
         enterpriseEnabled.value = response.data.enterprise_enabled !== false;
@@ -114,11 +109,11 @@ async function loadEnterprises(refresh = false): Promise<boolean> {
     }
 }
 
-// Desktops always show an organization: without one in the address, the first in the list opens,
-// replacing the entry so back still leads where the user came from.
+// Always select the first organization when the URL does not name one, replacing the entry so
+// browser back still leaves the page.
 function selectFirst() {
     const first = enterprises.value[0];
-    if (!isSplit.value || selectedId.value || !first) return;
+    if (selectedId.value || !first) return;
     detail.update({ org: first.organization_id });
 }
 
@@ -157,17 +152,9 @@ async function refresh() {
     if (loaded) toast.success('企业已刷新');
 }
 
-const reloadFiltered = useDebounceFn(() => {
-    void loadEnterprises();
-}, 300);
-
-watch([statusFilter, keyword], () => {
-    void reloadFiltered();
-});
 watch(selectedId, () => {
     void loadCurrent();
 });
-watch(isSplit, selectFirst);
 // Another line's organizations do not belong here: switching lines starts from its list. The first
 // line to arrive is no switch, so a copied link keeps its organization.
 watch(() => appStore.currentAppId, (_now, before) => {
@@ -182,21 +169,12 @@ onMounted(() => {
 });
 
 function select(id: string) {
-    if (id === selectedId.value) return;
-    if (isSplit.value) {
-        detail.update({ org: id });
-    } else {
-        detail.open(id);
-    }
+    if (!id || id === selectedId.value) return;
+    detail.update({ org: id });
 }
 
 function switchTab(tab: EnterpriseTab) {
     detail.update({ tab: tab === defaultEnterpriseTab(current.value) ? '' : tab });
-}
-
-function clearFilters() {
-    statusFilter.value = 'all';
-    keyword.value = '';
 }
 
 async function submitForm(payload: EnterpriseFormPayload) {
@@ -289,11 +267,7 @@ async function confirmDelete() {
         toast.success('已删除');
         deleteOpen.value = false;
         current.value = null;
-        if (isSplit.value) {
-            detail.update({ org: '', tab: '' });
-        } else {
-            detail.close();
-        }
+        detail.update({ org: '', tab: '' });
         void loadEnterprises(true);
     } catch (err: unknown) {
         if (getErrorStatus(err) === 409) {
@@ -307,16 +281,20 @@ async function confirmDelete() {
 }
 
 const canCreate = computed(() => Boolean(appStore.currentAppId) && enterpriseEnabled.value);
-const showClosedLine = computed(() => !enterpriseEnabled.value && enterprises.value.length === 0 && !filtered.value && !loading.value);
+const showClosedLine = computed(() => !enterpriseEnabled.value && enterprises.value.length === 0 && !loading.value);
 </script>
 
 <template>
     <div data-testid="enterprise-page" class="flex flex-1 min-h-0 flex-col gap-3 overflow-hidden p-3 md:gap-4 md:p-4 animate-in fade-in duration-300">
         <EnterpriseToolbar
             :current-app-id="appStore.currentAppId"
+            :enterprises="enterprises"
+            :selected-id="selectedId"
             :total="enterprises.length"
+            :footer-count="selectedId && current ? footerCount : null"
             :can-create="canCreate"
             :is-refreshing="isRefreshing"
+            @select="select"
             @create="formMode = 'create'"
             @refresh="refresh"
             @help="helpIndex = 0"
@@ -334,23 +312,19 @@ const showClosedLine = computed(() => !enterpriseEnabled.value && enterprises.va
                 </ListEmptyState>
             </CardContent>
         </Card>
-        <div v-else data-testid="enterprise-layout" class="flex min-h-0 flex-1 gap-4">
-            <aside v-if="isSplit || !selectedId" data-testid="enterprise-sidebar-pane" class="flex min-h-0 w-full flex-col md:w-[280px] md:shrink-0">
-                <EnterpriseSidebar
-                    v-model:status-filter="statusFilter"
-                    v-model:keyword="keyword"
-                    :enterprises="enterprises"
-                    :selected-id="selectedId"
-                    :loading="loading"
-                    :load-error="loadError"
-                    :filtered="filtered"
-                    :can-create="canCreate"
-                    @select="select"
-                    @create="formMode = 'create'"
-                    @retry="loadEnterprises()"
-                    @clear-filters="clearFilters"
-                />
-            </aside>
+        <ListLoadingState v-else-if="loading && enterprises.length === 0 && !selectedId" />
+        <ListErrorState v-else-if="loadError && enterprises.length === 0 && !selectedId" title="企业暂时不可用" :message="loadError" @retry="loadEnterprises()" />
+        <Card v-else-if="enterprises.length === 0 && !selectedId" class="app-content-panel shadow-none border-muted">
+            <CardContent class="p-0">
+                <ListEmptyState data-testid="enterprise-empty" :icon="Building2" message="还没有企业" compact>
+                    <Button v-if="canCreate" data-testid="enterprise-empty-create" variant="outline" size="sm" @click="formMode = 'create'">
+                        <Building2 class="w-3.5 h-3.5 mr-1.5" /> 新建企业
+                    </Button>
+                </ListEmptyState>
+            </CardContent>
+        </Card>
+        <div v-else data-testid="enterprise-layout" class="flex min-h-0 flex-1 flex-col gap-3">
+            <StaleDataAlert v-if="loadError" title="当前显示的是上次成功加载的企业" :message="loadError" @retry="loadEnterprises()" />
             <EnterpriseDetailPane
                 v-if="selectedId"
                 :enterprise="current"
@@ -358,9 +332,8 @@ const showClosedLine = computed(() => !enterpriseEnabled.value && enterprises.va
                 :app-id="appStore.currentAppId ?? ''"
                 :not-found="currentNotFound"
                 :load-error="currentError"
-                :show-back="!isSplit"
+                :show-back="false"
                 @switch-tab="switchTab"
-                @back="detail.close"
                 @retry="loadCurrent"
                 @edit="formMode = 'edit'"
                 @renew="openSeatOrder('renew')"
@@ -369,6 +342,7 @@ const showClosedLine = computed(() => !enterpriseEnabled.value && enterprises.va
                 @enable="enable"
                 @delete="openDelete"
                 @changed="refreshQuietly"
+                @footer-count="footerCount = $event"
             />
         </div>
     </div>
@@ -434,7 +408,7 @@ const showClosedLine = computed(() => !enterpriseEnabled.value && enterprises.va
                     v-model="deleteConfirm"
                     data-testid="enterprise-delete-confirm"
                     autocomplete="off"
-                    :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]"
+                    :class="['app-control-panel h-9 w-full min-w-0 rounded-md', dialogInputClass]"
                 />
                 <p v-if="deleteRefused" data-testid="enterprise-delete-refused" class="rounded-md bg-destructive/10 px-3 py-2 text-xs text-destructive">{{ deleteRefused }}</p>
             </div>

@@ -2,8 +2,8 @@
 // CardBatchDetailDialog: one batch and each of its cards over the card list, without card numbers; the list keeps the batch, filter and page in its URL.
 import { computed, nextTick, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
-import { Ban, ChevronLeft, ChevronRight, CreditCard, Layers, X } from 'lucide-vue-next';
-import FilterTabs from '@/components/FilterTabs.vue';
+import { useClipboard } from '@vueuse/core';
+import { Ban, ChevronLeft, ChevronRight, Copy, CreditCard, Layers, X } from 'lucide-vue-next';
 import ListEmptyState from '@/components/ListEmptyState.vue';
 import ListErrorState from '@/components/ListErrorState.vue';
 import ListLoadingState from '@/components/ListLoadingState.vue';
@@ -14,6 +14,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/compone
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useScrollbarContentAlignment } from '@/composables/useScrollbarContentAlignment';
+import { useToast } from '@/composables/useToast';
 import api from '@/lib/axios';
 import { cn } from '@/lib/utils';
 import { endUserDisplayName } from '@/types/endUser';
@@ -67,6 +68,8 @@ const emit = defineEmits<{
 }>();
 
 const router = useRouter();
+const toast = useToast();
+const { copy } = useClipboard();
 // The content reaches under the scrollbar so its edges stay on the header's edges.
 const scrollbarAlignment = useScrollbarContentAlignment();
 
@@ -89,10 +92,20 @@ const pagedCards = computed(() => (cards.value ?? []).slice((cardPage.value - 1)
 const revocable = computed(() => props.portal.revoke && batch.value !== null && batch.value.counts.revoked < batch.value.counts.total);
 // Without revoking, the card rows drop their action column instead of keeping it empty.
 const cardGridClass = computed(() => props.portal.revoke
-    ? 'grid-cols-[48px_minmax(0,1fr)_32px] lg:grid-cols-[64px_96px_minmax(200px,1.5fr)_160px_160px_56px]'
-    : 'grid-cols-[48px_minmax(0,1fr)] lg:grid-cols-[64px_96px_minmax(200px,1.5fr)_160px_160px]');
+    ? 'grid-cols-[44px_minmax(0,1fr)_32px] lg:grid-cols-[56px_76px_minmax(0,1fr)_156px_144px_56px]'
+    : 'grid-cols-[44px_minmax(0,1fr)] lg:grid-cols-[56px_76px_minmax(0,1fr)_156px_144px]');
 
-const summaryRows = computed(() => {
+function isEmptyDisplay(val: string): boolean {
+    return val === '—' || val === '无';
+}
+
+function copyOrderNo() {
+    if (!batch.value?.order_no) return;
+    copy(batch.value.order_no);
+    toast.success('已复制批次号');
+}
+
+const grantRows = computed(() => {
     const value = batch.value;
     if (!value) return [];
     const handler = value.handler_kind === 'agent'
@@ -100,10 +113,17 @@ const summaryRows = computed(() => {
         : value.handler_kind === 'operator' ? value.handler_name || '后台' : '—';
     return [
         { label: '每张给', value: cardBatchGrantText(value) },
-        { label: '卡的种类', value: value.kind === 'trial' ? '试用卡' : '付费卡' },
-        { label: '兑换期限', value: value.expires_at ? formatDateTime(value.expires_at) : '—' },
+        { label: '卡的种类', value: value.kind === 'trial' ? '试用卡' : '付费卡', tone: value.kind === 'trial' ? 'primary' : undefined },
         { label: '经手人', value: handler },
-        { label: '创建时间', value: formatDateTime(value.created_at) },
+    ];
+});
+
+const metaRows = computed(() => {
+    const value = batch.value;
+    if (!value) return [];
+    return [
+        { label: '创建时间', value: formatDateTime(value.created_at), mono: true },
+        { label: '兑换期限', value: value.expires_at ? formatDateTime(value.expires_at) : '—', mono: Boolean(value.expires_at) },
         { label: '备注', value: value.remark || '—' },
     ];
 });
@@ -222,13 +242,23 @@ function onRevoked() {
 
 <template>
     <Dialog :open="Boolean(batchId)" @update:open="onOpenChange">
-        <DialogContent data-testid="card-batch-detail-dialog" :show-close="false" :class="LICENSE_DETAIL_DIALOG_CLASS" @open-auto-focus="focusDetailDialog">
-            <div data-testid="card-batch-detail-header" class="flex min-w-0 shrink-0 items-center gap-3 px-4 pt-4 sm:px-6 sm:pt-5">
+        <DialogContent data-testid="card-batch-detail-dialog" :show-close="false" :class="cn(LICENSE_DETAIL_DIALOG_CLASS, 'max-w-[820px]')" @open-auto-focus="focusDetailDialog">
+            <div data-testid="card-batch-detail-header" class="flex min-w-0 shrink-0 items-center gap-3 border-b border-border/70 px-4 pb-3 pt-4 sm:px-6 sm:pt-5">
                 <template v-if="batch">
                     <div class="min-w-0 flex-1">
                         <div class="flex min-w-0 items-center gap-2">
                             <CardBatchSourceBadge :source="batch.source" />
-                            <DialogTitle data-testid="card-batch-detail-order-no" class="truncate font-mono text-sm font-bold tracking-normal text-foreground">{{ batch.order_no }}</DialogTitle>
+                            <DialogTitle data-testid="card-batch-detail-order-no" class="truncate font-mono text-base font-semibold tracking-normal text-foreground">{{ batch.order_no }}</DialogTitle>
+                            <TooltipButton
+                                data-testid="card-batch-detail-order-no-copy"
+                                label="复制批次号"
+                                variant="ghost"
+                                size="icon"
+                                class="h-6 w-6 shrink-0 text-muted-foreground/70 hover:text-foreground"
+                                @click="copyOrderNo"
+                            >
+                                <Copy class="h-3 w-3" />
+                            </TooltipButton>
                         </div>
                         <DialogDescription as="div" class="mt-1">
                             <CardBatchCounts :counts="batch.counts" />
@@ -239,7 +269,7 @@ function onRevoked() {
                             data-testid="card-batch-detail-revoke"
                             variant="outline"
                             size="sm"
-                            class="hidden h-8 shrink-0 text-xs text-destructive hover:text-destructive sm:inline-flex"
+                            class="hidden h-8 shrink-0 border-destructive/30 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive sm:inline-flex"
                             @click="revokeActions?.revokeBatch(batch)"
                         >
                             <Ban class="w-3.5 h-3.5 mr-1.5" /> 吊销整批
@@ -249,7 +279,7 @@ function onRevoked() {
                             label="吊销整批"
                             variant="outline"
                             size="icon"
-                            class="h-8 w-8 shrink-0 text-destructive hover:text-destructive sm:hidden"
+                            class="h-8 w-8 shrink-0 border-destructive/30 text-destructive hover:bg-destructive/10 hover:text-destructive sm:hidden"
                             @click="revokeActions?.revokeBatch(batch)"
                         >
                             <Ban class="w-4 h-4" />
@@ -281,106 +311,172 @@ function onRevoked() {
                 data-testid="card-batch-detail-body"
                 class="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-4 pb-4 pt-4 sm:px-6 sm:pb-6"
             >
-                <div :ref="scrollbarAlignment.setContentContainer" data-testid="card-batch-detail-content" class="space-y-3 md:space-y-4">
-                    <Card class="shadow-none border-border/60">
-                        <CardContent data-testid="card-batch-summary" class="grid grid-cols-2 gap-x-6 gap-y-3 p-4 xl:grid-cols-4">
-                            <div v-for="row in summaryRows" :key="row.label" class="min-w-0">
-                                <p class="text-[10px] font-bold text-muted-foreground">{{ row.label }}</p>
-                                <p class="mt-0.5 break-all text-sm text-foreground">{{ row.value }}</p>
-                            </div>
-                        </CardContent>
-                    </Card>
+                <div :ref="scrollbarAlignment.setContentContainer" data-testid="card-batch-detail-content" class="space-y-3">
+                    <div data-testid="card-batch-summary" class="grid gap-3 md:grid-cols-2">
+                        <Card class="shadow-none border-border/60 bg-muted/15">
+                            <div class="border-b border-border/50 px-4 py-2 text-xs font-semibold text-muted-foreground">发放内容</div>
+                            <CardContent class="divide-y divide-border/50 p-0">
+                                <div v-for="row in grantRows" :key="row.label" class="flex items-center justify-between gap-4 px-4 py-2.5 text-sm">
+                                    <span class="shrink-0 text-xs text-muted-foreground">{{ row.label }}</span>
+                                    <span
+                                        :class="[
+                                            'min-w-0 truncate text-right',
+                                            row.tone === 'primary'
+                                                ? 'font-medium text-primary'
+                                                : isEmptyDisplay(row.value)
+                                                    ? 'text-muted-foreground/55'
+                                                    : 'font-medium text-foreground',
+                                        ]"
+                                    >{{ row.value }}</span>
+                                </div>
+                            </CardContent>
+                        </Card>
 
-                    <div ref="cardToolbar" data-testid="card-batch-card-toolbar" class="flex items-center gap-2">
-                        <Label id="card-batch-state-filter-label" class="sr-only">筛选卡片状态</Label>
-                        <Select :model-value="stateFilter" @update:model-value="switchState">
-                            <SelectTrigger data-testid="card-batch-state-filter-select" :class="selectTriggerClass" aria-labelledby="card-batch-state-filter-label">
-                                <SelectValue />
-                            </SelectTrigger>
-                            <SelectContent align="start">
-                                <SelectItem v-for="option in CARD_STATE_FILTERS" :key="option.value" :value="option.value">{{ option.label }}</SelectItem>
-                            </SelectContent>
-                        </Select>
-                        <FilterTabs
-                            :model-value="stateFilter"
-                            :options="CARD_STATE_FILTERS"
-                            ariaLabel="筛选卡片状态"
-                            test-id="card-batch-state-filters"
-                            option-test-id-prefix="card-batch-state-filter"
-                            class="hidden sm:inline-flex"
-                            @update:model-value="switchState"
-                        />
+                        <Card class="shadow-none border-border/60 bg-muted/15">
+                            <div class="border-b border-border/50 px-4 py-2 text-xs font-semibold text-muted-foreground">时间与备注</div>
+                            <CardContent class="divide-y divide-border/50 p-0">
+                                <div v-for="row in metaRows" :key="row.label" class="flex items-center justify-between gap-4 px-4 py-2.5 text-sm">
+                                    <span class="shrink-0 text-xs text-muted-foreground">{{ row.label }}</span>
+                                    <span
+                                        :class="[
+                                            'min-w-0 truncate text-right tabular-nums',
+                                            row.mono && 'font-mono text-xs',
+                                            isEmptyDisplay(row.value) ? 'text-muted-foreground/55' : 'font-medium text-foreground',
+                                        ]"
+                                    >{{ row.value }}</span>
+                                </div>
+                            </CardContent>
+                        </Card>
                     </div>
 
-                    <ListErrorState v-if="cardsError" title="卡片暂时不可用" :message="cardsError" @retry="loadCards()" />
-                    <ListLoadingState v-else-if="!cards" />
-                    <ListEmptyState v-else-if="cards.length === 0" data-testid="card-batch-cards-empty" :icon="CreditCard" message="没有这种状态的卡" compact>
-                        <Button v-if="stateFilter !== 'all'" data-testid="card-batch-show-all" variant="outline" size="sm" @click="switchState('all')">看全部卡片</Button>
-                    </ListEmptyState>
-                    <Card v-else class="shadow-none border-border/60">
-                        <CardContent class="p-0">
-                            <div data-testid="card-batch-cards" class="divide-y">
+                    <Card class="overflow-hidden shadow-none border-border/60 bg-muted/15">
+                        <div ref="cardToolbar" data-testid="card-batch-card-toolbar" class="border-b border-border/50 px-4">
+                            <div class="py-2 sm:hidden">
+                                <Label id="card-batch-state-filter-label" class="sr-only">筛选卡片状态</Label>
+                                <Select :model-value="stateFilter" @update:model-value="switchState">
+                                    <SelectTrigger data-testid="card-batch-state-filter-select" :class="selectTriggerClass" aria-labelledby="card-batch-state-filter-label">
+                                        <SelectValue />
+                                    </SelectTrigger>
+                                    <SelectContent align="start">
+                                        <SelectItem v-for="option in CARD_STATE_FILTERS" :key="option.value" :value="option.value">{{ option.label }}</SelectItem>
+                                    </SelectContent>
+                                </Select>
+                            </div>
+                            <div class="hidden items-center justify-between gap-3 sm:flex">
                                 <div
-                                    v-for="card in pagedCards"
-                                    :key="card.id"
-                                    data-testid="card-batch-card"
-                                    :class="['grid items-center gap-x-3 gap-y-1 px-3 py-2.5 text-sm lg:items-stretch lg:gap-0 lg:divide-x lg:divide-border/60 lg:px-0 lg:py-0', cardGridClass]"
+                                    data-testid="card-batch-state-filters"
+                                    role="tablist"
+                                    aria-label="筛选卡片状态"
+                                    class="flex items-center gap-1"
                                 >
-                                    <div data-testid="card-batch-card-index" class="row-span-2 text-xs font-semibold text-muted-foreground lg:row-span-1 lg:flex lg:items-center lg:justify-center lg:p-3 lg:py-2">#{{ card.index }}</div>
-                                    <div data-testid="card-batch-card-state" class="flex min-w-0 items-center gap-2 lg:justify-center lg:p-3 lg:py-2">
-                                        <Badge :class="cn('h-5 border-transparent text-[10px] shadow-none', stateClasses[card.state])">{{ CARD_STATE_LABELS[card.state] }}</Badge>
-                                        <span class="truncate text-xs text-muted-foreground lg:hidden">{{ card.redeemed_by ? endUserDisplayName(card.redeemed_by) : '' }}</span>
-                                    </div>
-                                    <div data-testid="card-batch-card-redeemer" class="hidden min-w-0 lg:flex lg:items-center lg:p-3 lg:py-2">
-                                        <button
-                                            v-if="card.redeemed_by"
-                                            type="button"
-                                            data-testid="card-batch-card-redeemer-link"
-                                            class="truncate text-sm text-primary hover:underline"
-                                            @click="openUser(card.redeemed_by.id)"
-                                        >
-                                            {{ endUserDisplayName(card.redeemed_by) }}
-                                        </button>
-                                        <span v-else class="text-xs text-muted-foreground">{{ card.redeemed_at ? '已注销' : '—' }}</span>
-                                    </div>
-                                    <div data-testid="card-batch-card-redeemed-at" class="col-start-2 min-w-0 text-xs text-muted-foreground lg:col-auto lg:flex lg:items-center lg:p-3 lg:py-2">
-                                        <span class="truncate lg:hidden">{{ card.revoked_at ? `吊销 ${formatDateTime(card.revoked_at)}` : cardTimeText(card) }}</span>
-                                        <span class="hidden truncate lg:inline">{{ cardTimeText(card) }}</span>
-                                    </div>
-                                    <div data-testid="card-batch-card-revoked-at" class="hidden min-w-0 text-xs text-muted-foreground lg:flex lg:items-center lg:p-3 lg:py-2">
-                                        <span class="truncate">{{ card.revoked_at ? `吊销 ${formatDateTime(card.revoked_at)}` : '—' }}</span>
-                                    </div>
-                                    <div v-if="portal.revoke" data-testid="card-batch-card-actions" class="col-start-3 row-span-2 row-start-1 flex justify-end lg:col-auto lg:row-auto lg:items-center lg:p-3 lg:py-2">
-                                        <TooltipButton
-                                            v-if="card.state === 'unused' || card.state === 'redeemed'"
-                                            data-testid="card-batch-card-revoke"
-                                            label="吊销这张卡"
-                                            variant="ghost"
-                                            size="icon"
-                                            class="h-8 w-8 text-muted-foreground hover:text-destructive"
-                                            @click="revokeActions?.revokeCard(batch, card)"
-                                        >
-                                            <Ban class="w-4 h-4" />
-                                        </TooltipButton>
-                                        <span v-else class="h-8 w-8" aria-hidden="true" />
+                                    <button
+                                        v-for="option in CARD_STATE_FILTERS"
+                                        :key="option.value"
+                                        type="button"
+                                        role="tab"
+                                        :aria-selected="stateFilter === option.value"
+                                        :data-state="stateFilter === option.value ? 'active' : 'inactive'"
+                                        :data-testid="`card-batch-state-filter-${option.value}`"
+                                        :class="[
+                                            '-mb-px h-10 shrink-0 border-b-2 px-2.5 text-xs font-medium transition-colors',
+                                            stateFilter === option.value
+                                                ? 'border-primary text-primary'
+                                                : 'border-transparent text-muted-foreground hover:text-foreground',
+                                        ]"
+                                        @click="switchState(option.value)"
+                                    >
+                                        {{ option.label }}
+                                    </button>
+                                </div>
+                                <span v-if="cards && cards.length > 0" class="shrink-0 text-xs tabular-nums text-muted-foreground/80">共 {{ cards.length }} 张</span>
+                            </div>
+                        </div>
+
+                        <CardContent class="p-0">
+                            <div v-if="cardsError" class="p-3">
+                                <ListErrorState title="卡片暂时不可用" :message="cardsError" @retry="loadCards()" />
+                            </div>
+                            <div v-else-if="!cards" class="p-3">
+                                <ListLoadingState />
+                            </div>
+                            <ListEmptyState v-else-if="cards.length === 0" data-testid="card-batch-cards-empty" :icon="CreditCard" message="没有这种状态的卡" compact>
+                                <Button v-if="stateFilter !== 'all'" data-testid="card-batch-show-all" variant="outline" size="sm" @click="switchState('all')">看全部卡片</Button>
+                            </ListEmptyState>
+                            <template v-else>
+                                <div
+                                    data-testid="card-batch-cards-head"
+                                    :class="['hidden items-center gap-x-3 border-b border-border/50 bg-muted/30 px-4 py-2 text-xs font-medium text-muted-foreground lg:grid', cardGridClass]"
+                                >
+                                    <span class="text-center">序号</span>
+                                    <span class="text-center">状态</span>
+                                    <span>兑换用户</span>
+                                    <span>兑换 / 期限</span>
+                                    <span>吊销时间</span>
+                                    <span v-if="portal.revoke" class="text-center">操作</span>
+                                </div>
+                                <div data-testid="card-batch-cards" class="divide-y divide-border/50">
+                                    <div
+                                        v-for="card in pagedCards"
+                                        :key="card.id"
+                                        data-testid="card-batch-card"
+                                        :class="['grid items-center gap-x-3 gap-y-1 px-4 py-2.5 text-sm', cardGridClass]"
+                                    >
+                                        <div data-testid="card-batch-card-index" class="row-span-2 font-mono text-xs text-muted-foreground lg:row-span-1 lg:text-center">#{{ card.index }}</div>
+                                        <div data-testid="card-batch-card-state" class="flex min-w-0 items-center gap-2 lg:justify-center">
+                                            <Badge :class="cn('h-5 border-transparent text-[10px] shadow-none', stateClasses[card.state])">{{ CARD_STATE_LABELS[card.state] }}</Badge>
+                                            <span class="truncate text-xs text-muted-foreground lg:hidden">{{ card.redeemed_by ? endUserDisplayName(card.redeemed_by) : '' }}</span>
+                                        </div>
+                                        <div data-testid="card-batch-card-redeemer" class="hidden min-w-0 lg:flex lg:items-center">
+                                            <button
+                                                v-if="card.redeemed_by"
+                                                type="button"
+                                                data-testid="card-batch-card-redeemer-link"
+                                                class="truncate text-sm font-medium text-primary hover:underline"
+                                                @click="openUser(card.redeemed_by.id)"
+                                            >
+                                                {{ endUserDisplayName(card.redeemed_by) }}
+                                            </button>
+                                            <span v-else :class="['text-xs', card.redeemed_at ? 'text-muted-foreground' : 'text-muted-foreground/55']">{{ card.redeemed_at ? '已注销' : '—' }}</span>
+                                        </div>
+                                        <div data-testid="card-batch-card-redeemed-at" class="col-start-2 min-w-0 font-mono text-xs tabular-nums text-muted-foreground lg:col-auto lg:flex lg:items-center">
+                                            <span class="truncate lg:hidden">{{ card.revoked_at ? `吊销 ${formatDateTime(card.revoked_at)}` : cardTimeText(card) }}</span>
+                                            <span class="hidden truncate lg:inline">{{ cardTimeText(card) }}</span>
+                                        </div>
+                                        <div data-testid="card-batch-card-revoked-at" class="hidden min-w-0 font-mono text-xs tabular-nums lg:flex lg:items-center">
+                                            <span :class="['truncate', card.revoked_at ? 'text-muted-foreground' : 'text-muted-foreground/55']">{{ card.revoked_at ? formatDateTime(card.revoked_at) : '—' }}</span>
+                                        </div>
+                                        <div v-if="portal.revoke" data-testid="card-batch-card-actions" class="col-start-3 row-span-2 row-start-1 flex justify-end lg:col-auto lg:row-auto lg:justify-center">
+                                            <TooltipButton
+                                                v-if="card.state === 'unused' || card.state === 'redeemed'"
+                                                data-testid="card-batch-card-revoke"
+                                                label="吊销这张卡"
+                                                variant="ghost"
+                                                size="icon"
+                                                class="h-8 w-8 text-muted-foreground hover:text-destructive"
+                                                @click="revokeActions?.revokeCard(batch, card)"
+                                            >
+                                                <Ban class="w-4 h-4" />
+                                            </TooltipButton>
+                                            <span v-else class="h-8 w-8" aria-hidden="true" />
+                                        </div>
                                     </div>
                                 </div>
-                            </div>
+                            </template>
                         </CardContent>
-                    </Card>
 
-                    <div v-if="cards && cardPages > 1" data-testid="card-batch-card-pagination" class="flex flex-col gap-2 text-sm sm:flex-row sm:items-center sm:justify-between">
-                        <span class="text-muted-foreground">第 {{ (cardPage - 1) * CARD_PAGE_SIZE + 1 }}–{{ Math.min(cardPage * CARD_PAGE_SIZE, cards.length) }} 张，共 {{ cards.length }} 张</span>
-                        <div class="flex items-center space-x-2">
-                            <Button data-testid="card-batch-card-previous" variant="outline" size="sm" aria-label="上一页" :disabled="cardPage <= 1" @click="goToCardPage(cardPage - 1)">
-                                <ChevronLeft class="w-4 h-4" />
-                            </Button>
-                            <span>{{ cardPage }} / {{ cardPages }}</span>
-                            <Button data-testid="card-batch-card-next" variant="outline" size="sm" aria-label="下一页" :disabled="cardPage >= cardPages" @click="goToCardPage(cardPage + 1)">
-                                <ChevronRight class="w-4 h-4" />
-                            </Button>
+                        <div v-if="cards && cardPages > 1" data-testid="card-batch-card-pagination" class="flex flex-col gap-2 border-t border-border/50 px-4 py-2.5 text-xs sm:flex-row sm:items-center sm:justify-between">
+                            <span class="tabular-nums text-muted-foreground">第 {{ (cardPage - 1) * CARD_PAGE_SIZE + 1 }}–{{ Math.min(cardPage * CARD_PAGE_SIZE, cards.length) }} 张，共 {{ cards.length }} 张</span>
+                            <div class="flex items-center space-x-2">
+                                <Button data-testid="card-batch-card-previous" variant="outline" size="sm" class="h-7 w-7 p-0" aria-label="上一页" :disabled="cardPage <= 1" @click="goToCardPage(cardPage - 1)">
+                                    <ChevronLeft class="w-4 h-4" />
+                                </Button>
+                                <span class="font-mono tabular-nums text-muted-foreground">{{ cardPage }} / {{ cardPages }}</span>
+                                <Button data-testid="card-batch-card-next" variant="outline" size="sm" class="h-7 w-7 p-0" aria-label="下一页" :disabled="cardPage >= cardPages" @click="goToCardPage(cardPage + 1)">
+                                    <ChevronRight class="w-4 h-4" />
+                                </Button>
+                            </div>
                         </div>
-                    </div>
+                    </Card>
                 </div>
             </div>
         </DialogContent>

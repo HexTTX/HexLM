@@ -44,7 +44,7 @@ async function submit() {
     if (submitting.value) return;
     const body = { serial: form.serial.trim(), key_ver: form.key_ver, public_key: form.public_key.trim() };
     if (!body.serial || !body.public_key) {
-        toast.warning('新狗的序列号与公钥都要填');
+        toast.warning('新硬锁的序列号与公钥都要填');
         return;
     }
     submitting.value = true;
@@ -68,9 +68,9 @@ async function submit() {
             <DialogHeaderRow
                 test-id="end-user-dog-swap"
                 :icon="Usb"
-                title="换绑新狗"
-                description="录入新狗，旧狗当场作废"
-                phone-description="旧狗作废，要用新狗重新登录"
+                title="换绑新硬锁"
+                description="录入新硬锁，旧硬锁当场作废"
+                phone-description="旧硬锁作废，要用新硬锁重新登录"
             >
                 <span data-testid="end-user-dog-swap-name" class="ml-2 text-sm font-normal text-muted-foreground">{{ endUserDisplayName(user) }}</span>
             </DialogHeaderRow>
@@ -80,8 +80,8 @@ async function submit() {
                 </p>
                 <div class="grid gap-3 sm:grid-cols-2">
                     <div class="space-y-1.5">
-                        <Label for="end-user-dog-swap-serial" class="block text-xs font-bold opacity-70">新狗序列号</Label>
-                        <Input id="end-user-dog-swap-serial" v-model="form.serial" data-testid="end-user-dog-swap-serial" maxlength="64" placeholder="印在狗身上的号" :class="inputClass" />
+                        <Label for="end-user-dog-swap-serial" class="block text-xs font-bold opacity-70">新硬锁序列号</Label>
+                        <Input id="end-user-dog-swap-serial" v-model="form.serial" data-testid="end-user-dog-swap-serial" maxlength="64" placeholder="印在硬锁上的号" :class="inputClass" />
                     </div>
                     <div class="space-y-1.5">
                         <Label id="end-user-dog-swap-key-ver-label" class="block text-xs font-bold opacity-70">签名算法</Label>
@@ -100,7 +100,7 @@ async function submit() {
                     <Input id="end-user-dog-swap-public-key" v-model="form.public_key" data-testid="end-user-dog-swap-public-key" maxlength="130" placeholder="十六进制" :class="[...inputClass, 'font-mono']" />
                 </div>
                 <p data-testid="end-user-dog-swap-warning" class="hidden text-xs text-warning sm:block">
-                    换绑后旧狗登录不了，这个人在用的设备都要用新狗重新登录；时长与余额不变。
+                    换绑后旧硬锁登录不了，这个人在用的设备都要用新硬锁重新登录；时长与余额不变。
                 </p>
             </div>
             <DialogFooter>

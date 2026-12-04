@@ -63,7 +63,7 @@ export type SharedCredentialMode = 'account' | 'onecard' | 'hardkey';
 export const SHARED_CREDENTIAL_MODE_LABELS: Record<SharedCredentialMode, string> = {
     account: '账号',
     onecard: '卡号',
-    hardkey: '硬件狗',
+    hardkey: '硬锁',
 };
 
 /** One shared credential of an organization; a card has no name, its number is shown only once. */

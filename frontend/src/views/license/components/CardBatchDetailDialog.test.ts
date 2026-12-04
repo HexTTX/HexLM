@@ -27,6 +27,16 @@ vi.mock('@/lib/axios', () => ({
   }
 }))
 
+const clipboard = vi.hoisted(() => ({ copy: vi.fn() }))
+
+vi.mock('@vueuse/core', async () => {
+  const actual = await vi.importActual<typeof import('@vueuse/core')>('@vueuse/core')
+  return {
+    ...actual,
+    useClipboard: () => clipboard
+  }
+})
+
 vi.mock('@/composables/useToast', () => ({
   useToast: () => toast
 }))
@@ -168,9 +178,14 @@ describe('CardBatchDetailDialog', () => {
     expect(getCalls()).toEqual(['/license/cards/batch-1', '/license/cards/batch-1/cards'])
     expect(wrapper.getComponent({ name: 'DialogContent' }).attributes('show-close')).toBe('false')
     expect(wrapper.get('[data-testid="card-batch-detail-order-no"]').text()).toBe('ORD-SHOP-1')
+    await wrapper.get('[data-testid="card-batch-detail-order-no-copy"]').trigger('click')
+    expect(clipboard.copy).toHaveBeenCalledWith('ORD-SHOP-1')
     const summary = wrapper.get('[data-testid="card-batch-summary"]').text()
+    expect(summary).toContain('发放内容')
+    expect(summary).toContain('时间与备注')
     expect(summary).toContain('月卡')
     expect(summary).toContain('付费卡')
+    expect(wrapper.get('[data-testid="card-batch-cards-head"]').text()).toContain('兑换用户')
     expect(wrapper.findAll('[data-testid="card-batch-card"]')).toHaveLength(3)
     expect(cardRow(wrapper, 0).text()).toContain('#1')
     expect(cardRow(wrapper, 1).get('[data-testid="card-batch-card-redeemer-link"]').text()).toBe('alice')

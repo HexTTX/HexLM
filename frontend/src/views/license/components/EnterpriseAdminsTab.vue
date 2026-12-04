@@ -14,6 +14,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogFooter } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { useSafeTimers, type SafeTimeoutHandle } from '@/composables/useSafeTimers';
 import { useToast } from '@/composables/useToast';
 import api from '@/lib/axios';
 import { dialogInputClass } from '@/lib/dialogFormStyles';
@@ -48,13 +49,24 @@ const ACTION_CONFIGS: Record<AdminAction, { title: string; notice: string; notic
     },
 };
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
     enterprise: Enterprise;
+    active?: boolean;
+}>(), {
+    active: true,
+});
+
+const emit = defineEmits<{
+    'count-change': [count: number | null];
 }>();
 
 const toast = useToast();
+const { setSafeTimeout, clearSafeTimeout } = useSafeTimers();
 const admins = ref<EnterpriseAdmin[] | null>(null);
+const showInitialLoading = ref(false);
 const loadError = ref('');
+let loadingTimer: SafeTimeoutHandle | null = null;
+let stale = false;
 const createOpen = ref(false);
 const username = ref('');
 const pending = ref<{ action: AdminAction; admin: EnterpriseAdmin } | null>(null);
@@ -66,21 +78,37 @@ const basePath = () => `/license/enterprises/${encodeURIComponent(props.enterpri
 
 async function load() {
     const orgId = props.enterprise.organization_id;
+    stale = false;
     loadError.value = '';
+    clearSafeTimeout(loadingTimer);
+    if (admins.value === null) {
+        loadingTimer = setSafeTimeout(() => {
+            if (admins.value === null && !loadError.value) showInitialLoading.value = true;
+        }, 150);
+    }
     try {
         const response = await api.get(basePath());
         if (orgId !== props.enterprise.organization_id) return;
-        admins.value = response.data.items || [];
+        const loaded = response.data.items || [];
+        admins.value = loaded;
+        emit('count-change', loaded.length);
     } catch (err: unknown) {
         if (orgId !== props.enterprise.organization_id) return;
         loadError.value = getErrorMessage(err, '管理账号暂时不可用，请稍后重试');
+    } finally {
+        clearSafeTimeout(loadingTimer);
+        loadingTimer = null;
+        showInitialLoading.value = false;
     }
 }
 
 onMounted(load);
 watch(() => props.enterprise.organization_id, () => {
-    admins.value = null;
-    void load();
+    if (props.active) void load();
+    else stale = true;
+});
+watch(() => props.active, active => {
+    if (active && stale) void load();
 });
 
 function meta(admin: EnterpriseAdmin): string {
@@ -168,73 +196,82 @@ async function confirmPending() {
 
 <template>
     <div data-testid="enterprise-admins" class="space-y-3">
-        <div class="flex items-center gap-2">
-            <Button data-testid="enterprise-admin-new" variant="outline" size="sm" class="h-9 text-xs sm:h-8" @click="openCreate">
-                <UserPlus class="hidden w-3.5 h-3.5 mr-1.5 sm:inline" /> 新建管理账号
-            </Button>
-        </div>
+        <Card class="overflow-hidden shadow-none border-border/60 bg-muted/15">
+            <div class="flex items-center justify-between gap-2 border-b border-border/50 px-4 py-2">
+                <div class="flex items-center gap-2 text-xs">
+                    <span class="font-semibold text-muted-foreground">管理账号</span>
+                </div>
+                <Button data-testid="enterprise-admin-new" variant="outline" size="sm" class="app-control-panel h-8 px-2.5 text-xs" @click="openCreate">
+                    <UserPlus class="hidden w-3.5 h-3.5 mr-1.5 sm:inline" /> 新建管理账号
+                </Button>
+            </div>
 
-        <ListErrorState v-if="loadError" title="管理账号暂时不可用" :message="loadError" @retry="load" />
-        <ListLoadingState v-else-if="!admins" />
-        <ListEmptyState v-else-if="admins.length === 0" data-testid="enterprise-admins-empty" :icon="ShieldUser" message="还没有管理账号" compact />
-        <Card v-else class="shadow-none border-border/60">
-            <CardContent class="divide-y p-0">
-                <div v-for="admin in admins" :key="admin.id" data-testid="enterprise-admin" class="flex items-center justify-between gap-2 px-4 py-2.5 text-sm">
-                    <div class="min-w-0 flex-1">
-                        <p data-testid="enterprise-admin-name" class="truncate text-foreground">{{ admin.username }}</p>
-                        <p data-testid="enterprise-admin-meta" class="truncate text-xs text-muted-foreground">{{ meta(admin) }}</p>
-                    </div>
-                    <div class="flex shrink-0 items-center gap-1">
-                        <Badge
-                            data-testid="enterprise-admin-status"
-                            :class="['mr-1 h-5 border-transparent text-[10px] shadow-none', admin.status === 'enabled' ? 'bg-success/10 text-success' : 'bg-muted text-muted-foreground']"
-                        >
-                            {{ admin.status === 'enabled' ? '正常' : '已停用' }}
-                        </Badge>
-                        <TooltipButton
-                            data-testid="enterprise-admin-reset"
-                            label="重置口令…"
-                            variant="ghost"
-                            size="icon"
-                            class="h-8 w-8 text-muted-foreground hover:text-foreground"
-                            @click="pending = { action: 'reset', admin }"
-                        >
-                            <KeyRound class="w-4 h-4" />
-                        </TooltipButton>
-                        <TooltipButton
-                            v-if="admin.status === 'enabled'"
-                            data-testid="enterprise-admin-disable"
-                            label="停用…"
-                            variant="ghost"
-                            size="icon"
-                            class="h-8 w-8 text-muted-foreground hover:text-destructive"
-                            @click="pending = { action: 'disable', admin }"
-                        >
-                            <Ban class="w-4 h-4" />
-                        </TooltipButton>
-                        <TooltipButton
-                            v-else
-                            data-testid="enterprise-admin-enable"
-                            label="启用"
-                            variant="ghost"
-                            size="icon"
-                            class="h-8 w-8 text-muted-foreground hover:text-foreground"
-                            :disabled="Boolean(enabling)"
-                            @click="enable(admin)"
-                        >
-                            <Loader2 v-if="enabling === admin.id" class="w-4 h-4 animate-spin" />
-                            <CircleCheck v-else class="w-4 h-4" />
-                        </TooltipButton>
-                        <TooltipButton
-                            data-testid="enterprise-admin-delete"
-                            label="删除…"
-                            variant="ghost"
-                            size="icon"
-                            class="h-8 w-8 text-muted-foreground hover:text-destructive"
-                            @click="pending = { action: 'delete', admin }"
-                        >
-                            <Trash2 class="w-4 h-4" />
-                        </TooltipButton>
+            <CardContent class="p-0">
+                <div v-if="loadError" class="p-3">
+                    <ListErrorState title="管理账号暂时不可用" :message="loadError" @retry="load" />
+                </div>
+                <div v-else-if="!admins" class="p-3">
+                    <ListLoadingState v-if="showInitialLoading" />
+                </div>
+                <ListEmptyState v-else-if="admins.length === 0" data-testid="enterprise-admins-empty" :icon="ShieldUser" message="还没有管理账号" compact />
+                <div v-else class="divide-y divide-border/50">
+                    <div v-for="admin in admins" :key="admin.id" data-testid="enterprise-admin" class="flex items-center justify-between gap-2 px-4 py-2.5 text-sm">
+                        <div class="min-w-0 flex-1">
+                            <p data-testid="enterprise-admin-name" class="truncate font-medium text-foreground">{{ admin.username }}</p>
+                            <p data-testid="enterprise-admin-meta" class="mt-0.5 truncate text-xs tabular-nums text-muted-foreground">{{ meta(admin) }}</p>
+                        </div>
+                        <div class="flex shrink-0 items-center gap-1">
+                            <Badge
+                                data-testid="enterprise-admin-status"
+                                :class="['mr-1 h-5 border-transparent text-[10px] shadow-none', admin.status === 'enabled' ? 'bg-success/10 text-success' : 'bg-muted text-muted-foreground']"
+                            >
+                                {{ admin.status === 'enabled' ? '正常' : '已停用' }}
+                            </Badge>
+                            <TooltipButton
+                                data-testid="enterprise-admin-reset"
+                                label="重置口令"
+                                variant="ghost"
+                                size="icon"
+                                class="h-8 w-8 text-muted-foreground hover:text-foreground"
+                                @click="pending = { action: 'reset', admin }"
+                            >
+                                <KeyRound class="w-4 h-4" />
+                            </TooltipButton>
+                            <TooltipButton
+                                v-if="admin.status === 'enabled'"
+                                data-testid="enterprise-admin-disable"
+                                label="停用"
+                                variant="ghost"
+                                size="icon"
+                                class="h-8 w-8 text-muted-foreground hover:text-destructive"
+                                @click="pending = { action: 'disable', admin }"
+                            >
+                                <Ban class="w-4 h-4" />
+                            </TooltipButton>
+                            <TooltipButton
+                                v-else
+                                data-testid="enterprise-admin-enable"
+                                label="启用"
+                                variant="ghost"
+                                size="icon"
+                                class="h-8 w-8 text-muted-foreground hover:text-foreground"
+                                :disabled="Boolean(enabling)"
+                                @click="enable(admin)"
+                            >
+                                <Loader2 v-if="enabling === admin.id" class="w-4 h-4 animate-spin" />
+                                <CircleCheck v-else class="w-4 h-4" />
+                            </TooltipButton>
+                            <TooltipButton
+                                data-testid="enterprise-admin-delete"
+                                label="删除"
+                                variant="ghost"
+                                size="icon"
+                                class="h-8 w-8 text-muted-foreground hover:text-destructive"
+                                @click="pending = { action: 'delete', admin }"
+                            >
+                                <Trash2 class="w-4 h-4" />
+                            </TooltipButton>
+                        </div>
                     </div>
                 </div>
             </CardContent>
@@ -253,7 +290,7 @@ async function confirmPending() {
                         data-testid="enterprise-admin-username"
                         autocomplete="off"
                         maxlength="32"
-                        :class="['h-9 w-full min-w-0 rounded-md sm:h-8', dialogInputClass]"
+                        :class="['app-control-panel h-9 w-full min-w-0 rounded-md sm:h-8', dialogInputClass]"
                         @keydown.enter="submitCreate"
                     />
                     <p class="text-[10px] text-muted-foreground">

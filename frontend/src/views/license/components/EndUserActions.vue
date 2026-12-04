@@ -57,9 +57,9 @@ const confirmConfigs: Record<ConfirmAction, ConfirmConfig> = {
         success: '已解冻',
     },
     'report-lost-dog': {
-        title: '挂失硬件狗',
-        notice: '挂失后这只硬件狗再也登录不了，在线会话立即下线；补发的狗到了用"换绑新狗"录入。',
-        noticeShort: '旧狗作废，补发后换绑新狗',
+        title: '挂失硬锁',
+        notice: '挂失后这把硬锁再也登录不了，在线会话立即下线；补发的硬锁到了用"换绑新硬锁"录入。',
+        noticeShort: '旧硬锁作废，补发后换绑新硬锁',
         confirmText: '挂失',
         variant: 'destructive',
         icon: Usb,
@@ -417,7 +417,7 @@ async function downloadExport(user: EndUserListItem) {
     <ActionConfirmDialog
         v-if="unbindTarget"
         :open="true"
-        title="解绑第三方"
+        title="解绑社交"
         :description="endUserDisplayName(unbindTarget)"
         :notice="unbindNotice"
         :notice-short="unbindNoticeShort"
