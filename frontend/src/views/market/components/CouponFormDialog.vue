@@ -69,7 +69,7 @@ const form = reactive({
     priceIDs: [] as string[],
 });
 const editing = computed(() => Boolean(props.coupon));
-const inputClass = ['h-9 w-full min-w-0 rounded-md sm:h-8', dialogInputClass];
+const inputClass = ['app-control-panel h-9 w-full min-w-0 rounded-md sm:h-8', dialogInputClass];
 
 watch(() => props.open, open => {
     if (!open) return;
@@ -179,7 +179,7 @@ function submit() {
             <div data-testid="coupon-form-body" class="max-h-[65vh] space-y-3 overflow-y-auto sm:border-y sm:border-border/60 sm:py-2">
                 <div class="grid gap-3 sm:grid-cols-2">
                     <div class="space-y-1.5">
-                        <Label for="coupon-form-code" class="block text-xs font-bold opacity-70">券码</Label>
+                        <Label for="coupon-form-code" class="block text-xs font-medium text-muted-foreground">券码</Label>
                         <Input
                             id="coupon-form-code"
                             v-model="form.code"
@@ -193,44 +193,44 @@ function submit() {
                         />
                     </div>
                     <div class="space-y-1.5">
-                        <Label for="coupon-form-name" class="block text-xs font-bold opacity-70">名称</Label>
+                        <Label for="coupon-form-name" class="block text-xs font-medium text-muted-foreground">名称</Label>
                         <Input id="coupon-form-name" v-model="form.name" data-testid="coupon-form-name" :maxlength="PROMOTION_NAME_MAX" autocomplete="off" placeholder="只给后台看" :class="inputClass" />
                     </div>
                 </div>
 
                 <div class="grid gap-3 sm:grid-cols-2">
                     <div class="space-y-1.5">
-                        <span id="coupon-form-kind-label" class="block text-xs font-bold opacity-70">怎么减</span>
+                        <span id="coupon-form-kind-label" class="block text-xs font-medium text-muted-foreground">怎么减</span>
                         <SegmentedSlider v-model="form.kind" :options="KINDS" aria-labelledby="coupon-form-kind-label" data-test-id="coupon-form-kind" class="sm:h-8" />
                     </div>
                     <div v-if="form.kind === 'Amount'" class="space-y-1.5">
-                        <Label for="coupon-form-off" class="block text-xs font-bold opacity-70">减多少（元）</Label>
-                        <Input id="coupon-form-off" v-model="form.off" data-testid="coupon-form-off" inputmode="decimal" autocomplete="off" placeholder="如 10" :class="[...inputClass, 'font-mono']" />
+                        <Label for="coupon-form-off" class="block text-xs font-medium text-muted-foreground">减多少（元）</Label>
+                        <Input id="coupon-form-off" v-model="form.off" data-testid="coupon-form-off" inputmode="decimal" autocomplete="off" placeholder="如 10" :class="[...inputClass, 'font-mono tabular-nums']" />
                     </div>
                     <div v-else class="grid grid-cols-2 gap-3">
                         <div class="space-y-1.5">
-                            <Label for="coupon-form-rate" class="block text-xs font-bold opacity-70">付几成（%）</Label>
-                            <Input id="coupon-form-rate" v-model="form.rate" data-testid="coupon-form-rate" inputmode="decimal" autocomplete="off" placeholder="80 即八折" :class="[...inputClass, 'font-mono']" />
+                            <Label for="coupon-form-rate" class="block text-xs font-medium text-muted-foreground">付几成（%）</Label>
+                            <Input id="coupon-form-rate" v-model="form.rate" data-testid="coupon-form-rate" inputmode="decimal" autocomplete="off" placeholder="80 即八折" :class="[...inputClass, 'font-mono tabular-nums']" />
                         </div>
                         <div class="space-y-1.5">
-                            <Label for="coupon-form-cap" class="block text-xs font-bold opacity-70">最多减（元）</Label>
-                            <Input id="coupon-form-cap" v-model="form.cap" data-testid="coupon-form-cap" inputmode="decimal" autocomplete="off" placeholder="选填" :class="[...inputClass, 'font-mono']" />
+                            <Label for="coupon-form-cap" class="block text-xs font-medium text-muted-foreground">最多减（元）</Label>
+                            <Input id="coupon-form-cap" v-model="form.cap" data-testid="coupon-form-cap" inputmode="decimal" autocomplete="off" placeholder="选填" :class="[...inputClass, 'font-mono tabular-nums']" />
                         </div>
                     </div>
                 </div>
 
                 <div class="grid grid-cols-3 gap-3">
                     <div class="space-y-1.5">
-                        <Label for="coupon-form-min-spend" class="block text-xs font-bold opacity-70">满多少（元）</Label>
-                        <Input id="coupon-form-min-spend" v-model="form.minSpend" data-testid="coupon-form-min-spend" inputmode="decimal" autocomplete="off" placeholder="选填" :class="[...inputClass, 'font-mono']" />
+                        <Label for="coupon-form-min-spend" class="block text-xs font-medium text-muted-foreground">满多少（元）</Label>
+                        <Input id="coupon-form-min-spend" v-model="form.minSpend" data-testid="coupon-form-min-spend" inputmode="decimal" autocomplete="off" placeholder="选填" :class="[...inputClass, 'font-mono tabular-nums']" />
                     </div>
                     <div class="space-y-1.5">
-                        <Label for="coupon-form-total" class="block text-xs font-bold opacity-70">总共能用</Label>
-                        <Input id="coupon-form-total" v-model="form.totalLimit" data-testid="coupon-form-total" inputmode="numeric" autocomplete="off" placeholder="不限" :class="inputClass" />
+                        <Label for="coupon-form-total" class="block text-xs font-medium text-muted-foreground">总共能用</Label>
+                        <Input id="coupon-form-total" v-model="form.totalLimit" data-testid="coupon-form-total" inputmode="numeric" autocomplete="off" placeholder="不限" :class="[...inputClass, 'font-mono tabular-nums']" />
                     </div>
                     <div class="space-y-1.5">
-                        <Label for="coupon-form-per-user" class="block text-xs font-bold opacity-70">每人能用</Label>
-                        <Input id="coupon-form-per-user" v-model="form.perUserLimit" data-testid="coupon-form-per-user" inputmode="numeric" autocomplete="off" placeholder="不限" :class="inputClass" />
+                        <Label for="coupon-form-per-user" class="block text-xs font-medium text-muted-foreground">每人能用</Label>
+                        <Input id="coupon-form-per-user" v-model="form.perUserLimit" data-testid="coupon-form-per-user" inputmode="numeric" autocomplete="off" placeholder="不限" :class="[...inputClass, 'font-mono tabular-nums']" />
                     </div>
                 </div>
                 <p data-testid="coupon-form-per-user-hint" class="text-[11px] text-muted-foreground">
@@ -240,11 +240,11 @@ function submit() {
 
                 <div class="grid gap-3 sm:grid-cols-2">
                     <div class="space-y-1.5">
-                        <Label for="coupon-form-start" class="block text-xs font-bold opacity-70">起始</Label>
+                        <Label for="coupon-form-start" class="block text-xs font-medium text-muted-foreground">起始</Label>
                         <Input id="coupon-form-start" v-model="form.startAt" data-testid="coupon-form-start" type="datetime-local" :class="[...inputClass, 'promotion-time-input']" />
                     </div>
                     <div class="space-y-1.5">
-                        <Label for="coupon-form-end" class="block text-xs font-bold opacity-70">截止</Label>
+                        <Label for="coupon-form-end" class="block text-xs font-medium text-muted-foreground">截止</Label>
                         <Input id="coupon-form-end" v-model="form.endAt" data-testid="coupon-form-end" type="datetime-local" :class="[...inputClass, 'promotion-time-input']" />
                     </div>
                 </div>

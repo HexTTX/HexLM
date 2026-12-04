@@ -19,6 +19,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { useSafeTimers } from '@/composables/useSafeTimers';
 import { useScrollbarContentAlignment } from '@/composables/useScrollbarContentAlignment';
 import { useTeleportTargetAvailability } from '@/composables/useTeleportTargetAvailability';
 import { useToast } from '@/composables/useToast';
@@ -49,6 +50,7 @@ const appStore = useAppStore();
 const router = useRouter();
 const scrollbarAlignment = useScrollbarContentAlignment();
 const { hasAppHeaderActions } = useTeleportTargetAvailability();
+const { setSafeTimeout, clearSafeTimeout } = useSafeTimers();
 
 const status = ref<OrderStatusGroup>('all');
 const source = ref<OrderSourceFilter>('all');
@@ -60,6 +62,7 @@ const items = ref<Order[]>([]);
 const total = ref(0);
 const loaded = ref(false);
 const loading = ref(true);
+const loadingVisible = ref(false);
 const isRefreshing = ref(false);
 const loadError = ref('');
 const selected = ref<Order | null>(null);
@@ -67,6 +70,24 @@ const submitting = ref(false);
 const createOpen = ref(false);
 const creating = ref(false);
 const helpIndex = ref<number | null>(null);
+
+let loadingTimer: ReturnType<typeof setTimeout> | null = null;
+
+function setLoadingState(active: boolean) {
+    loading.value = active;
+    if (loadingTimer) {
+        clearSafeTimeout(loadingTimer);
+        loadingTimer = null;
+    }
+    if (!active) {
+        loadingVisible.value = false;
+        return;
+    }
+    if (loaded.value) return;
+    loadingTimer = setSafeTimeout(() => {
+        if (loading.value && !loaded.value) loadingVisible.value = true;
+    }, 150);
+}
 
 const totalPages = computed(() => Math.max(1, Math.ceil(total.value / ORDER_PAGE_SIZE)));
 const filtered = computed(() => status.value !== 'all' || source.value !== 'all' || line.value !== ALL_LINES || query.value !== '');
@@ -78,7 +99,7 @@ let listRequest = 0;
 async function loadOrders(refresh = false) {
     const request = ++listRequest;
     if (refresh && loaded.value) isRefreshing.value = true;
-    else loading.value = true;
+    else setLoadingState(true);
     try {
         const response = await api.get<OrderListResponse>('/market/orders', {
             params: {
@@ -102,7 +123,7 @@ async function loadOrders(refresh = false) {
         return false;
     } finally {
         if (request === listRequest) {
-            loading.value = false;
+            setLoadingState(false);
             isRefreshing.value = false;
         }
     }
@@ -219,17 +240,17 @@ onMounted(() => {
 </script>
 
 <template>
-    <CompactDesktopRefreshButton data-testid="orders-header-refresh" label="刷新订单" :loading="isRefreshing" :disabled="loading" @refresh="refresh">
-        <Button variant="outline" size="sm" class="app-control-panel hidden h-8 text-xs sm:inline-flex" :disabled="isRefreshing || loading" @click="refresh">
-            <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': isRefreshing }" /> 刷新
-        </Button>
-    </CompactDesktopRefreshButton>
-
     <Teleport to="#page-header-actions" defer>
         <Button data-testid="orders-create-button" variant="outline" size="sm" class="app-control-panel hidden h-8 text-xs sm:inline-flex" @click="createOpen = true">
             <FilePlus2 class="w-3.5 h-3.5 mr-1.5" /> 后台开单
         </Button>
     </Teleport>
+
+    <CompactDesktopRefreshButton data-testid="orders-header-refresh" label="刷新订单" :loading="isRefreshing" :disabled="loading" @refresh="refresh">
+        <Button variant="outline" size="sm" class="app-control-panel hidden h-8 text-xs sm:inline-flex" :disabled="isRefreshing || loading" @click="refresh">
+            <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': isRefreshing }" /> 刷新
+        </Button>
+    </CompactDesktopRefreshButton>
 
     <Teleport v-if="hasAppHeaderActions" to="#app-header-actions" defer>
         <HoverTooltip content="交易订单说明">
@@ -241,7 +262,7 @@ onMounted(() => {
 
     <Teleport to="#page-footer-actions" defer>
         <span data-testid="orders-footer-count" class="text-xs text-muted-foreground">
-            共 <span class="font-bold text-foreground">{{ total }}</span> 条
+            共 <span class="font-bold font-mono tabular-nums text-foreground">{{ total }}</span> 条
         </span>
     </Teleport>
 
@@ -317,9 +338,9 @@ onMounted(() => {
             class="-mx-3 min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-3 md:-mx-4 md:px-4"
         >
             <div :ref="scrollbarAlignment.setContentContainer" data-testid="orders-content" class="space-y-3 md:space-y-4">
-                <ListLoadingState v-if="loading" />
-                <ListErrorState v-else-if="!loaded" title="订单暂时不可用" :message="loadError" @retry="loadOrders()" />
-                <div v-else class="space-y-4">
+                <ListLoadingState v-if="loadingVisible && !loaded" />
+                <ListErrorState v-else-if="!loaded && loadError" title="订单暂时不可用" :message="loadError" @retry="loadOrders()" />
+                <div v-else-if="loaded" class="space-y-4">
                     <StaleDataAlert v-if="loadError" title="当前显示的是上次成功加载的订单" :message="loadError" @retry="refresh" />
                     <ListEmptyState v-if="items.length === 0 && !filtered" data-testid="orders-empty" :icon="Inbox" message="还没有订单" compact />
                     <ListEmptyState v-else-if="items.length === 0" data-testid="orders-empty-filtered" :icon="SearchX" message="没有符合条件的订单" compact>
@@ -336,12 +357,12 @@ onMounted(() => {
                 </div>
 
                 <div v-if="totalPages > 1" class="flex flex-col gap-2 text-sm sm:flex-row sm:items-center sm:justify-between">
-                    <span class="text-muted-foreground">共 {{ total }} 条</span>
+                    <span class="font-mono tabular-nums text-muted-foreground">共 {{ total }} 条</span>
                     <div class="flex items-center space-x-2">
                         <Button data-testid="orders-previous" variant="outline" size="sm" aria-label="上一页" :disabled="page <= 1" @click="goToPage(page - 1)">
                             <ChevronLeft class="w-4 h-4" />
                         </Button>
-                        <span>{{ page }} / {{ totalPages }}</span>
+                        <span class="font-mono tabular-nums">{{ page }} / {{ totalPages }}</span>
                         <Button data-testid="orders-next" variant="outline" size="sm" aria-label="下一页" :disabled="page >= totalPages" @click="goToPage(page + 1)">
                             <ChevronRight class="w-4 h-4" />
                         </Button>

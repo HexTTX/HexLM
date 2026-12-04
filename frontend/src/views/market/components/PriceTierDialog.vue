@@ -188,7 +188,7 @@ async function save() {
                                     spellcheck="false"
                                     maxlength="32"
                                     placeholder="回车添加"
-                                    :class="['h-9 w-28 min-w-0 rounded-md font-mono text-xs sm:h-8', dialogInputClass]"
+                                    :class="['app-control-panel h-9 w-28 min-w-0 rounded-md font-mono text-xs sm:h-8', dialogInputClass]"
                                     @focus="activeTier = tier"
                                     @keydown.enter.prevent="addCode(tier, drafts[tier] ?? '')"
                                 />

@@ -84,13 +84,16 @@ const state = computed(() => {
     if (!item) return { label: '', class: '' };
     return item.overdue
         ? { label: ORDER_OVERDUE_LABEL, class: ORDER_OVERDUE_CLASS }
-        : { label: ORDER_STATUS_LABELS[item.status], class: ORDER_STATUS_CLASSES[item.status] };
+        : {
+            label: ORDER_STATUS_LABELS[item.status] ?? item.status,
+            class: ORDER_STATUS_CLASSES[item.status] ?? 'border-border/70 bg-transparent font-normal text-muted-foreground',
+        };
 });
 
 const orderFacts = computed(() => {
     const item = props.item;
     if (!item) return [];
-    const facts = [
+    const facts: Array<{ key: string; label: string; value: string; mono?: boolean }> = [
         { key: 'app', label: '软件线', value: item.app_name || item.app_id },
         { key: 'source', label: '入口', value: ORDER_SOURCE_FILTERS.find(option => option.value === item.source)?.label ?? item.source },
         { key: 'item', label: '商品', value: item.item_words },
@@ -101,15 +104,15 @@ const orderFacts = computed(() => {
     if (item.source === 'wholesale') {
         const cards = wholesaleCards(item);
         const packs = wholesalePackCards(item.item_type, item.item_code) > 1 ? `${item.quantity} 份 · ` : '';
-        facts.push({ key: 'quantity', label: '数量', value: `${packs}${cards} 张` });
+        facts.push({ key: 'quantity', label: '数量', value: `${packs}${cards} 张`, mono: true });
     }
     const discount = orderDiscountLine(item);
     if (discount) facts.push({ key: 'discount', label: '优惠', value: discount });
     facts.push(
-        { key: 'amount', label: '金额', value: formatFen(item.amount_minor) },
-        { key: 'purchased', label: '下单时刻', value: formatDateTime(item.purchased_at) },
+        { key: 'amount', label: '金额', value: formatFen(item.amount_minor), mono: true },
+        { key: 'purchased', label: '下单时刻', value: formatDateTime(item.purchased_at), mono: true },
     );
-    if (item.fulfilled_at) facts.push({ key: 'fulfilled', label: '履约时刻', value: formatDateTime(item.fulfilled_at) });
+    if (item.fulfilled_at) facts.push({ key: 'fulfilled', label: '履约时刻', value: formatDateTime(item.fulfilled_at), mono: true });
     return facts;
 });
 
@@ -120,7 +123,7 @@ const payFacts = computed(() => {
         return [
             { key: 'pay', label: '付款方式', value: '线下', mono: false },
             { key: 'offline-ref', label: '线下流水号', value: item.platform_txn_id || '还没登记', mono: Boolean(item.platform_txn_id) },
-            { key: 'paid', label: '登记时刻', value: item.paid_at ? formatDateTime(item.paid_at) : '—', mono: false },
+            { key: 'paid', label: '登记时刻', value: item.paid_at ? formatDateTime(item.paid_at) : '—', mono: Boolean(item.paid_at) },
         ];
     }
     const wallet = PAY_WALLET_LABELS[item.wallet as PayWallet] ?? item.wallet;
@@ -129,7 +132,7 @@ const payFacts = computed(() => {
         { key: 'pay', label: '付款方式', value: wallet && channel ? `${wallet} · ${channel}` : '—', mono: false },
         { key: 'out-trade-no', label: '商户单号', value: item.out_trade_no || '—', mono: Boolean(item.out_trade_no) },
         { key: 'txn', label: '平台流水号', value: item.platform_txn_id || '—', mono: Boolean(item.platform_txn_id) },
-        { key: 'paid', label: '付款时刻', value: item.paid_at ? formatDateTime(item.paid_at) : '—', mono: false },
+        { key: 'paid', label: '付款时刻', value: item.paid_at ? formatDateTime(item.paid_at) : '—', mono: Boolean(item.paid_at) },
     ];
 });
 
@@ -221,39 +224,39 @@ function confirmMarkPaid() {
             />
             <div data-testid="order-dialog-body" class="max-h-[60vh] space-y-3 overflow-y-auto sm:border-y sm:border-border/60 sm:py-2">
                 <div class="flex min-w-0 flex-wrap items-center gap-2">
-                    <Badge data-testid="order-dialog-status" :class="cn('h-5 shrink-0 px-1.5 text-[10px] shadow-none', state.class)">
+                    <Badge data-testid="order-dialog-status" :class="cn('h-5 shrink-0 whitespace-nowrap px-1.5 text-[10px] shadow-none', state.class)">
                         {{ state.label }}
                     </Badge>
                     <span class="text-xs text-muted-foreground">订单</span>
                     <span data-testid="order-dialog-code" class="select-all font-mono text-xs text-foreground">{{ item.order_code }}</span>
-                    <TooltipButton data-testid="order-dialog-copy" label="复制订单号" variant="ghost" size="icon" class="h-6 w-6" @click="copyOrderCode">
+                    <TooltipButton data-testid="order-dialog-copy" label="复制订单号" variant="ghost" size="icon" class="h-6 w-6 text-muted-foreground hover:text-foreground" @click="copyOrderCode">
                         <Copy class="h-3.5 w-3.5" />
                     </TooltipButton>
                 </div>
 
                 <div class="grid gap-3 sm:grid-cols-2">
-                    <section data-testid="order-dialog-order-facts" class="space-y-1.5 rounded-md border border-border/60 p-2.5">
-                        <h3 class="text-xs font-bold opacity-70">订单</h3>
+                    <section data-testid="order-dialog-order-facts" class="space-y-1.5 rounded-md border border-border/60 bg-muted/15 p-2.5">
+                        <h3 class="text-xs font-medium text-muted-foreground">订单</h3>
                         <dl class="space-y-1">
                             <div v-for="fact in orderFacts" :key="fact.key" class="flex items-center justify-between gap-3">
                                 <dt :class="factLabelClass">{{ fact.label }}</dt>
-                                <dd :data-testid="`order-dialog-${fact.key}`" :class="factValueClass">{{ fact.value }}</dd>
+                                <dd :data-testid="`order-dialog-${fact.key}`" :class="cn(factValueClass, fact.mono && 'font-mono tabular-nums')">{{ fact.value }}</dd>
                             </div>
                         </dl>
                     </section>
-                    <section data-testid="order-dialog-pay-facts" class="space-y-1.5 rounded-md border border-border/60 p-2.5">
-                        <h3 class="text-xs font-bold opacity-70">付款</h3>
+                    <section data-testid="order-dialog-pay-facts" class="space-y-1.5 rounded-md border border-border/60 bg-muted/15 p-2.5">
+                        <h3 class="text-xs font-medium text-muted-foreground">付款</h3>
                         <dl class="space-y-1">
                             <div v-for="fact in payFacts" :key="fact.key" class="flex items-center justify-between gap-3">
                                 <dt :class="factLabelClass">{{ fact.label }}</dt>
-                                <dd :data-testid="`order-dialog-${fact.key}`" :class="cn(factValueClass, fact.mono && 'font-mono')">{{ fact.value }}</dd>
+                                <dd :data-testid="`order-dialog-${fact.key}`" :class="cn(factValueClass, fact.mono && 'font-mono tabular-nums')">{{ fact.value }}</dd>
                             </div>
                         </dl>
                     </section>
                 </div>
 
-                <section v-if="buyerFacts.length > 0 || item.note" data-testid="order-dialog-buyer-facts" class="space-y-1.5 rounded-md border border-border/60 p-2.5">
-                    <h3 class="text-xs font-bold opacity-70">买家</h3>
+                <section v-if="buyerFacts.length > 0 || item.note" data-testid="order-dialog-buyer-facts" class="space-y-1.5 rounded-md border border-border/60 bg-muted/15 p-2.5">
+                    <h3 class="text-xs font-medium text-muted-foreground">买家</h3>
                     <!-- The column gap spans both panels' padding and the gap between them, so the columns line up with the panels above. -->
                     <dl v-if="buyerFacts.length > 0" data-testid="order-dialog-buyer-list" class="grid gap-x-8 gap-y-1 sm:grid-cols-2">
                         <div v-for="fact in buyerFacts" :key="fact.key" class="flex items-center justify-between gap-3">
@@ -288,8 +291,8 @@ function confirmMarkPaid() {
                     </div>
                     <div class="space-y-1.5">
                         <div class="flex items-center justify-between">
-                            <Label for="order-offline-ref" class="text-xs font-bold opacity-70">线下流水号</Label>
-                            <span data-testid="order-offline-ref-count" :class="['text-[11px]', refTooLong ? 'text-destructive' : 'text-muted-foreground']">{{ trimmedRef.length }} / {{ OFFLINE_REF_MAX }}</span>
+                            <Label for="order-offline-ref" class="text-xs font-medium text-muted-foreground">线下流水号</Label>
+                            <span data-testid="order-offline-ref-count" :class="['font-mono text-[11px] tabular-nums', refTooLong ? 'text-destructive' : 'text-muted-foreground']">{{ trimmedRef.length }} / {{ OFFLINE_REF_MAX }}</span>
                         </div>
                         <Input
                             id="order-offline-ref"
@@ -298,7 +301,7 @@ function confirmMarkPaid() {
                             autocomplete="off"
                             spellcheck="false"
                             placeholder="银行回单号这一类，同一个号只能登记一单"
-                            :class="['h-9 w-full min-w-0 rounded-md font-mono sm:h-8', dialogInputClass]"
+                            :class="['app-control-panel h-9 w-full min-w-0 rounded-md font-mono sm:h-8', dialogInputClass]"
                             :disabled="submitting"
                             @keydown.enter.prevent="askMarkPaid"
                         />
@@ -354,14 +357,14 @@ function confirmMarkPaid() {
     >
         <template #body>
             <div class="space-y-1.5">
-                <Label for="order-paid-confirm-code" class="block text-xs font-bold opacity-70">输入订单号确认</Label>
+                <Label for="order-paid-confirm-code" class="block text-xs font-medium text-muted-foreground">输入订单号确认</Label>
                 <p class="select-all break-all font-mono text-xs text-muted-foreground">{{ item.order_code }}</p>
                 <Input
                     id="order-paid-confirm-code"
                     v-model="confirmText"
                     data-testid="order-paid-confirm-code"
                     autocomplete="off"
-                    :class="['h-9 w-full min-w-0 rounded-md font-mono', dialogInputClass]"
+                    :class="['app-control-panel h-9 w-full min-w-0 rounded-md font-mono', dialogInputClass]"
                 />
             </div>
         </template>

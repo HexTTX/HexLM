@@ -7,9 +7,9 @@ export const ORDER_LIST_COLUMNS = 'lg:grid-cols-[minmax(280px,1fr)_112px_104px_1
 export const ORDER_LIST_HEADINGS: readonly ListColumnHeading[] = [
     { label: '订单' },
     { label: '金额', align: 'end' },
-    { label: '来源' },
-    { label: '状态' },
-    { label: '' },
+    { label: '来源', align: 'center' },
+    { label: '状态', align: 'center' },
+    { label: '操作', align: 'center' },
 ];
 
 // The refund list: refund ask, amount, origin, state and action.
@@ -18,7 +18,7 @@ export const REFUND_LIST_COLUMNS = 'lg:grid-cols-[minmax(280px,1fr)_112px_104px_
 export const REFUND_LIST_HEADINGS: readonly ListColumnHeading[] = [
     { label: '退款申请' },
     { label: '金额', align: 'end' },
-    { label: '发起方' },
-    { label: '状态' },
-    { label: '' },
+    { label: '发起方', align: 'center' },
+    { label: '状态', align: 'center' },
+    { label: '操作', align: 'center' },
 ];

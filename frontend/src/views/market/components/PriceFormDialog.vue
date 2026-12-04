@@ -90,8 +90,8 @@ const form = reactive({
     channels: [] as string[],
 });
 const editing = computed(() => Boolean(props.row));
-const inputClass = ['h-9 w-full min-w-0 rounded-md sm:h-8', dialogInputClass];
-const selectClass = ['h-9 w-full sm:h-8', dialogSelectTriggerClass];
+const inputClass = ['app-control-panel h-9 w-full min-w-0 rounded-md sm:h-8', dialogInputClass];
+const selectClass = ['app-control-panel h-9 w-full sm:h-8', dialogSelectTriggerClass];
 // Read-only key fields of an existing row, the same height as the inputs beside them.
 const readonlyClass = 'flex h-9 min-w-0 items-center gap-2 rounded-md border border-dashed border-border/60 bg-background/40 px-3 text-sm text-muted-foreground sm:h-8';
 
@@ -228,11 +228,11 @@ function submit() {
                 <!-- An existing row shows its key read-only; only the price and the entries change. -->
                 <div v-if="existing" class="grid gap-3 sm:grid-cols-2">
                     <div class="space-y-1.5">
-                        <span class="block text-xs font-bold opacity-70">类别</span>
+                        <span class="block text-xs font-medium text-muted-foreground">类别</span>
                         <output data-testid="price-form-type-readonly" :class="readonlyClass">{{ existing.type }}</output>
                     </div>
                     <div class="space-y-1.5">
-                        <span class="block text-xs font-bold opacity-70">发放内容</span>
+                        <span class="block text-xs font-medium text-muted-foreground">发放内容</span>
                         <output data-testid="price-form-grant-readonly" :class="readonlyClass">
                             <span class="truncate text-foreground">{{ existing.grant }}</span>
                             <span class="ml-auto shrink-0 font-mono text-[11px]">{{ row!.item_code }}</span>
@@ -241,7 +241,7 @@ function submit() {
                 </div>
 
                 <div v-else class="space-y-1.5">
-                    <span id="price-form-type-label" class="block text-xs font-bold opacity-70">类别</span>
+                    <span id="price-form-type-label" class="block text-xs font-medium text-muted-foreground">类别</span>
                     <SegmentedSlider
                         v-model="form.type"
                         :options="typeOptions"
@@ -254,7 +254,7 @@ function submit() {
                 <div class="grid gap-3 sm:grid-cols-2">
                     <template v-if="!editing && form.type === 'TIME'">
                         <div class="space-y-1.5">
-                            <Label id="price-form-time-tier-label" class="block text-xs font-bold opacity-70">档位</Label>
+                            <Label id="price-form-time-tier-label" class="block text-xs font-medium text-muted-foreground">档位</Label>
                             <Select v-model="form.timeTier">
                                 <SelectTrigger data-testid="price-form-time-tier" aria-labelledby="price-form-time-tier-label" :class="selectClass">
                                     <SelectValue />
@@ -265,7 +265,7 @@ function submit() {
                             </Select>
                         </div>
                         <div v-if="form.timeTier === TIME_CUSTOM_TIER" class="space-y-1.5">
-                            <Label for="price-form-minutes" class="block text-xs font-bold opacity-70">分钟数</Label>
+                            <Label for="price-form-minutes" class="block text-xs font-medium text-muted-foreground">分钟数</Label>
                             <Input
                                 id="price-form-minutes"
                                 v-model="form.minutes"
@@ -273,19 +273,19 @@ function submit() {
                                 inputmode="numeric"
                                 autocomplete="off"
                                 :placeholder="`1 到 ${PRICE_CUSTOM_MINUTES_MAX}`"
-                                :class="inputClass"
+                                :class="[...inputClass, 'font-mono tabular-nums']"
                             />
                             <p v-if="invalid.minutes" data-testid="price-form-minutes-invalid" class="truncate text-[11px] text-warning">要是 1 到 {{ PRICE_CUSTOM_MINUTES_MAX }} 的整数</p>
                         </div>
                         <div v-else class="space-y-1.5">
-                            <span class="block text-xs font-bold opacity-70">时长</span>
+                            <span class="block text-xs font-medium text-muted-foreground">时长</span>
                             <output data-testid="price-form-length" :class="readonlyClass">{{ fixedLength }}</output>
                         </div>
                     </template>
 
                     <template v-else-if="!editing && form.type === 'COIN'">
                         <div class="space-y-1.5">
-                            <Label id="price-form-coin-tier-label" class="block text-xs font-bold opacity-70">档名</Label>
+                            <Label id="price-form-coin-tier-label" class="block text-xs font-medium text-muted-foreground">档名</Label>
                             <Select v-model="form.coinTier">
                                 <SelectTrigger data-testid="price-form-coin-tier" aria-labelledby="price-form-coin-tier-label" :class="selectClass">
                                     <SelectValue />
@@ -296,7 +296,7 @@ function submit() {
                             </Select>
                         </div>
                         <div class="space-y-1.5">
-                            <Label for="price-form-coins" class="block text-xs font-bold opacity-70">点数</Label>
+                            <Label for="price-form-coins" class="block text-xs font-medium text-muted-foreground">点数</Label>
                             <Input
                                 id="price-form-coins"
                                 v-model="form.coins"
@@ -304,14 +304,14 @@ function submit() {
                                 inputmode="numeric"
                                 autocomplete="off"
                                 placeholder="1 到 10 亿"
-                                :class="inputClass"
+                                :class="[...inputClass, 'font-mono tabular-nums']"
                             />
                             <p v-if="invalid.coins" data-testid="price-form-coins-invalid" class="truncate text-[11px] text-warning">要是 1 到 10 亿的整数</p>
                         </div>
                     </template>
 
                     <div v-else-if="!editing && form.type === 'ReBind'" class="space-y-1.5">
-                        <Label for="price-form-count" class="block text-xs font-bold opacity-70">张数</Label>
+                        <Label for="price-form-count" class="block text-xs font-medium text-muted-foreground">张数</Label>
                         <Input
                             id="price-form-count"
                             v-model="form.count"
@@ -319,13 +319,13 @@ function submit() {
                             inputmode="numeric"
                             autocomplete="off"
                             :placeholder="`1 到 ${PRICE_REBIND_MAX}，一张换一次机`"
-                            :class="inputClass"
+                            :class="[...inputClass, 'font-mono tabular-nums']"
                         />
                         <p v-if="invalid.count" data-testid="price-form-count-invalid" class="truncate text-[11px] text-warning">要是 1 到 {{ PRICE_REBIND_MAX }} 的整数</p>
                     </div>
 
                     <div v-else-if="!editing && daysField" class="space-y-1.5">
-                        <Label for="price-form-days" class="block text-xs font-bold opacity-70">{{ daysField.label }}</Label>
+                        <Label for="price-form-days" class="block text-xs font-medium text-muted-foreground">{{ daysField.label }}</Label>
                         <Input
                             id="price-form-days"
                             v-model="form.days"
@@ -333,13 +333,13 @@ function submit() {
                             inputmode="numeric"
                             autocomplete="off"
                             :placeholder="`1 到 ${daysMax}`"
-                            :class="inputClass"
+                            :class="[...inputClass, 'font-mono tabular-nums']"
                         />
                         <p v-if="invalid.days" data-testid="price-form-days-invalid" class="truncate text-[11px] text-warning">要是 1 到 {{ daysMax }} 的整数</p>
                     </div>
 
                     <div v-else-if="!editing && form.type === 'FeatCode'" class="min-w-0 space-y-1.5">
-                        <Label for="price-form-feat" class="block text-xs font-bold opacity-70">功能码</Label>
+                        <Label for="price-form-feat" class="block text-xs font-medium text-muted-foreground">功能码</Label>
                         <Input
                             id="price-form-feat"
                             v-model="form.feat"
@@ -368,7 +368,7 @@ function submit() {
                     </div>
 
                     <div v-if="takesEdition" class="space-y-1.5">
-                        <span id="price-form-edition-label" class="block text-xs font-bold opacity-70">版本</span>
+                        <span id="price-form-edition-label" class="block text-xs font-medium text-muted-foreground">版本</span>
                         <output v-if="existing" data-testid="price-form-edition-readonly" :class="readonlyClass">{{ existing.edition }}</output>
                         <Select v-else v-model="form.edition">
                             <SelectTrigger data-testid="price-form-edition" aria-labelledby="price-form-edition-label" :class="selectClass">
@@ -382,7 +382,7 @@ function submit() {
                     </div>
 
                     <div class="space-y-1.5">
-                        <Label for="price-form-price" class="block text-xs font-bold opacity-70">价格</Label>
+                        <Label for="price-form-price" class="block text-xs font-medium text-muted-foreground">价格</Label>
                         <div class="relative">
                             <span class="pointer-events-none absolute inset-y-0 left-3 flex items-center text-xs text-muted-foreground">¥</span>
                             <Input
@@ -392,7 +392,7 @@ function submit() {
                                 inputmode="decimal"
                                 autocomplete="off"
                                 placeholder="0.01 到 1000000"
-                                :class="[...inputClass, 'pl-7 font-mono']"
+                                :class="[...inputClass, 'pl-7 font-mono tabular-nums']"
                             />
                         </div>
                         <p v-if="invalid.price" data-testid="price-form-price-invalid" class="truncate text-[11px] text-warning">以元填，最多两位小数</p>
@@ -401,7 +401,7 @@ function submit() {
 
                 <div class="space-y-1.5">
                     <div class="flex items-center justify-between gap-2">
-                        <span id="price-form-channels-label" class="block text-xs font-bold opacity-70">销售入口</span>
+                        <span id="price-form-channels-label" class="block text-xs font-medium text-muted-foreground">销售入口</span>
                         <span v-if="form.channels.length === 0" data-testid="price-form-off-sale" class="truncate text-[11px] text-muted-foreground">都不勾即暂不销售</span>
                         <span v-else-if="directOnlyNote" data-testid="price-form-ad-direct" class="truncate text-[11px] text-muted-foreground">{{ directOnlyNote }}</span>
                     </div>

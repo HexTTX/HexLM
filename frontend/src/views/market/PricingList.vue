@@ -187,18 +187,6 @@ async function confirmRemove() {
 </script>
 
 <template>
-    <CompactDesktopRefreshButton data-testid="price-header-refresh" label="刷新商品定价" :loading="isRefreshing" :disabled="!appStore.currentAppId" @refresh="refreshPrices">
-        <Button
-            variant="outline"
-            size="sm"
-            class="app-control-panel hidden h-8 text-xs sm:inline-flex"
-            :disabled="isRefreshing || !appStore.currentAppId"
-            @click="refreshPrices"
-        >
-            <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': isRefreshing }" /> 刷新
-        </Button>
-    </CompactDesktopRefreshButton>
-
     <Teleport to="#page-header-actions" defer>
         <Button
             v-if="timeLine"
@@ -221,11 +209,23 @@ async function confirmRemove() {
                     :disabled="!canCreate"
                     @click="openCreate"
                 >
-                    <Plus class="w-3.5 h-3.5 mr-1.5" /> 新建
+                    <Plus class="w-3.5 h-3.5 mr-1.5" /> 新建价目
                 </Button>
             </span>
         </HoverTooltip>
     </Teleport>
+
+    <CompactDesktopRefreshButton data-testid="price-header-refresh" label="刷新商品定价" :loading="isRefreshing" :disabled="!appStore.currentAppId" @refresh="refreshPrices">
+        <Button
+            variant="outline"
+            size="sm"
+            class="app-control-panel hidden h-8 text-xs sm:inline-flex"
+            :disabled="isRefreshing || !appStore.currentAppId"
+            @click="refreshPrices"
+        >
+            <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': isRefreshing }" /> 刷新
+        </Button>
+    </CompactDesktopRefreshButton>
 
     <Teleport v-if="hasAppFilterActions && appStore.currentAppId" to="#app-filter-actions" defer>
         <Button
@@ -262,7 +262,7 @@ async function confirmRemove() {
 
     <Teleport to="#page-footer-actions" defer>
         <span data-testid="price-footer-count" class="text-xs text-muted-foreground">
-            共 <span class="font-bold text-foreground">{{ rows.length }}</span> 行，上限 {{ maxRows }}
+            共 <span class="font-bold font-mono tabular-nums text-foreground">{{ rows.length }}</span> 行，上限 <span class="font-mono tabular-nums">{{ maxRows }}</span>
         </span>
     </Teleport>
 
@@ -290,7 +290,7 @@ async function confirmRemove() {
                         <StaleDataAlert v-if="loadError" title="当前显示的是上次成功加载的价目" :message="loadError" @retry="refreshPrices" />
                         <ListEmptyState v-if="rows.length === 0" data-testid="price-empty" :icon="Tag" message="还没有价目" compact>
                             <Button data-testid="price-empty-create" variant="outline" size="sm" :disabled="!canCreate" @click="openCreate">
-                                <Plus class="w-3.5 h-3.5 mr-1.5" /> 新建
+                                <Plus class="w-3.5 h-3.5 mr-1.5" /> 新建价目
                             </Button>
                         </ListEmptyState>
                         <ListEmptyState v-else-if="filtered.length === 0" data-testid="price-empty-filtered" :icon="SearchX" message="没有符合条件的价目" compact>
@@ -303,8 +303,8 @@ async function confirmRemove() {
                                     <section v-for="group in groups" :key="group.type" data-testid="price-group" :data-type="group.type" class="divide-y">
                                         <div data-testid="price-group-header" class="flex items-center gap-2 bg-muted/20 px-3 py-2 text-xs">
                                             <component :is="PRICE_TYPE_ICONS[group.type] ?? Tag" class="h-3.5 w-3.5 shrink-0 text-primary" />
-                                            <span data-testid="price-group-name" class="font-bold text-foreground">{{ group.label }}</span>
-                                            <span data-testid="price-group-count" class="text-muted-foreground">{{ group.entries.length }} 行</span>
+                                            <span data-testid="price-group-name" class="font-semibold text-foreground">{{ group.label }}</span>
+                                            <span data-testid="price-group-count" class="font-mono tabular-nums text-muted-foreground">{{ group.entries.length }} 行</span>
                                         </div>
                                         <PriceRowItem
                                             v-for="entry in group.entries"

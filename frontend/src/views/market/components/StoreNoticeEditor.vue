@@ -139,7 +139,7 @@ onMounted(() => { void syncEditor(props.modelValue) })
 </script>
 
 <template>
-  <div data-testid="store-notice-rich-editor" class="overflow-hidden rounded-lg border border-border/60 bg-background/60">
+  <div data-testid="store-notice-rich-editor" class="overflow-hidden rounded-lg border border-border/60 bg-muted/15">
     <div class="flex flex-wrap items-center gap-1 border-b border-border/50 bg-muted/20 p-1" role="toolbar" aria-label="公告正文格式工具">
       <TooltipButton label="加粗" size="icon-sm" variant="ghost" :disabled="disabled" @mousedown.prevent @click="runCommand('bold')"><Bold class="h-4 w-4" /></TooltipButton>
       <TooltipButton label="斜体" size="icon-sm" variant="ghost" :disabled="disabled" @mousedown.prevent @click="runCommand('italic')"><Italic class="h-4 w-4" /></TooltipButton>
@@ -173,7 +173,7 @@ onMounted(() => { void syncEditor(props.modelValue) })
     <DialogContent :show-close="false" class="max-w-sm" data-testid="store-notice-link-dialog">
       <DialogHeaderRow test-id="store-notice-link" :icon="Link" title="插入链接" description="给选中的正文加一个链接" />
       <form class="space-y-2" @submit.prevent="insertLink">
-        <Label for="store-notice-link-url">链接地址</Label>
+        <Label for="store-notice-link-url" class="text-xs font-medium text-muted-foreground">链接地址</Label>
         <Input
           id="store-notice-link-url"
           v-model="linkUrl"
@@ -183,7 +183,7 @@ onMounted(() => { void syncEditor(props.modelValue) })
           autocomplete="url"
           maxlength="500"
           placeholder="https://example.com"
-          class="sm:h-8"
+          class="app-control-panel sm:h-8"
           :aria-invalid="Boolean(linkError)"
           @input="linkError = ''"
         />
@@ -195,7 +195,7 @@ onMounted(() => { void syncEditor(props.modelValue) })
               id="store-notice-link-text"
               v-model="linkText"
               data-testid="store-notice-link-text-input"
-              class="pr-10 sm:h-8"
+              class="app-control-panel pr-10 sm:h-8"
               maxlength="200"
               placeholder="链接文本"
               :aria-invalid="Boolean(linkError)"

@@ -155,7 +155,7 @@ describe('PromotionList', () => {
 
   it('creates a coupon with what it takes off, its limits, term and rows', async () => {
     const wrapper = await mountPage()
-    await wrapper.get('[data-testid="promotions-create"]').trigger('click')
+    byTestId<HTMLButtonElement>('promotions-create').click()
     await flushPromises()
 
     await type('coupon-form-code', 'ab')

@@ -37,7 +37,7 @@ const emit = defineEmits<{
 const toast = useToast();
 const form = reactive({ name: '', rate: '', startAt: '', endAt: '', scope: 'all' as PromotionRowScope, priceIDs: [] as string[] });
 const editing = computed(() => Boolean(props.sale));
-const inputClass = ['h-9 w-full min-w-0 rounded-md sm:h-8', dialogInputClass];
+const inputClass = ['app-control-panel h-9 w-full min-w-0 rounded-md sm:h-8', dialogInputClass];
 
 watch(() => props.open, open => {
     if (!open) return;
@@ -90,21 +90,21 @@ function submit() {
             <div data-testid="sale-form-body" class="max-h-[65vh] space-y-3 overflow-y-auto sm:border-y sm:border-border/60 sm:py-2">
                 <div class="grid gap-3 sm:grid-cols-[minmax(0,1fr)_9rem]">
                     <div class="space-y-1.5">
-                        <Label for="sale-form-name" class="block text-xs font-bold opacity-70">名称</Label>
+                        <Label for="sale-form-name" class="block text-xs font-medium text-muted-foreground">名称</Label>
                         <Input id="sale-form-name" v-model="form.name" data-testid="sale-form-name" :maxlength="PROMOTION_NAME_MAX" autocomplete="off" placeholder="如 国庆八折" :class="inputClass" />
                     </div>
                     <div class="space-y-1.5">
-                        <Label for="sale-form-rate" class="block text-xs font-bold opacity-70">付几成（%）</Label>
-                        <Input id="sale-form-rate" v-model="form.rate" data-testid="sale-form-rate" inputmode="decimal" autocomplete="off" placeholder="80 即八折" :class="[...inputClass, 'font-mono']" />
+                        <Label for="sale-form-rate" class="block text-xs font-medium text-muted-foreground">付几成（%）</Label>
+                        <Input id="sale-form-rate" v-model="form.rate" data-testid="sale-form-rate" inputmode="decimal" autocomplete="off" placeholder="80 即八折" :class="[...inputClass, 'font-mono tabular-nums']" />
                     </div>
                 </div>
                 <div class="grid gap-3 sm:grid-cols-2">
                     <div class="space-y-1.5">
-                        <Label for="sale-form-start" class="block text-xs font-bold opacity-70">开始</Label>
+                        <Label for="sale-form-start" class="block text-xs font-medium text-muted-foreground">开始</Label>
                         <Input id="sale-form-start" v-model="form.startAt" data-testid="sale-form-start" type="datetime-local" :class="[...inputClass, 'promotion-time-input']" />
                     </div>
                     <div class="space-y-1.5">
-                        <Label for="sale-form-end" class="block text-xs font-bold opacity-70">结束</Label>
+                        <Label for="sale-form-end" class="block text-xs font-medium text-muted-foreground">结束</Label>
                         <Input id="sale-form-end" v-model="form.endAt" data-testid="sale-form-end" type="datetime-local" :class="[...inputClass, 'promotion-time-input']" />
                     </div>
                 </div>

@@ -20,6 +20,7 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useLatestAppRequest } from '@/composables/useLatestAppRequest';
+import { useSafeTimers } from '@/composables/useSafeTimers';
 import { useScrollbarContentAlignment } from '@/composables/useScrollbarContentAlignment';
 import { useTeleportTargetAvailability } from '@/composables/useTeleportTargetAvailability';
 import { useToast } from '@/composables/useToast';
@@ -51,9 +52,11 @@ const toast = useToast();
 const appStore = useAppStore();
 const route = useRoute();
 const router = useRouter();
-const latestAppRequest = useLatestAppRequest(() => appStore.currentAppId);
+const couponsRequest = useLatestAppRequest(() => appStore.currentAppId);
+const salesRequest = useLatestAppRequest(() => appStore.currentAppId);
 const scrollbarAlignment = useScrollbarContentAlignment();
-const { hasAppHeaderActions } = useTeleportTargetAvailability();
+const { hasAppHeaderActions, hasAppFilterActions } = useTeleportTargetAvailability();
+const { setSafeTimeout, clearSafeTimeout } = useSafeTimers();
 
 const tab = ref<PromotionTab>(route.query.tab === 'sales' ? 'sales' : 'coupons');
 const coupons = ref<Coupon[]>([]);
@@ -63,11 +66,38 @@ const rows = ref<PromotionRowOption[]>([]);
 const stateFilter = ref<CouponStateFilter>('all');
 const search = ref('');
 const query = ref('');
-const loaded = ref(false);
-const loading = ref(true);
+const loadedTabs = ref<Record<PromotionTab, boolean>>({ coupons: false, sales: false });
+const loadingTabs = ref<Record<PromotionTab, boolean>>({ coupons: false, sales: false });
+const loadingVisibleTabs = ref<Record<PromotionTab, boolean>>({ coupons: false, sales: false });
+const errorTabs = ref<Record<PromotionTab, string>>({ coupons: '', sales: '' });
 const isRefreshing = ref(false);
-const loadError = ref('');
 const helpIndex = ref<number | null>(null);
+
+const loadingTimers: Record<PromotionTab, ReturnType<typeof setTimeout> | null> = { coupons: null, sales: null };
+
+function setTabLoadingState(target: PromotionTab, active: boolean) {
+    loadingTabs.value[target] = active;
+    if (loadingTimers[target]) {
+        clearSafeTimeout(loadingTimers[target]);
+        loadingTimers[target] = null;
+    }
+    if (!active) {
+        loadingVisibleTabs.value[target] = false;
+        return;
+    }
+    if (loadedTabs.value[target]) return;
+    loadingTimers[target] = setSafeTimeout(() => {
+        if (loadingTabs.value[target] && !loadedTabs.value[target]) {
+            loadingVisibleTabs.value[target] = true;
+        }
+    }, 150);
+}
+
+const loaded = computed(() => loadedTabs.value[tab.value]);
+const loading = computed(() => loadingTabs.value[tab.value]);
+const loadingVisible = computed(() => loadingVisibleTabs.value[tab.value]);
+const loadError = computed(() => errorTabs.value[tab.value]);
+const createLabel = computed(() => (tab.value === 'coupons' ? '新建券码' : '新建折扣'));
 
 const couponForm = ref<{ coupon: Coupon | null } | null>(null);
 const saleForm = ref<{ sale: PriceSale | null } | null>(null);
@@ -81,18 +111,20 @@ const filtered = computed(() => tab.value === 'coupons' && (stateFilter.value !=
 const empty = computed(() => (tab.value === 'coupons' ? coupons.value.length === 0 : sales.value.length === 0));
 const selectTriggerClass = 'app-control-panel h-9 w-full border-muted/70 px-3 text-xs shadow-none hover:border-primary/30 hover:bg-muted/40 sm:w-32';
 
-async function load(refresh = false): Promise<boolean> {
-    const request = latestAppRequest.start();
+async function load(refresh = false, target: PromotionTab = tab.value): Promise<boolean> {
+    const request = (target === 'coupons' ? couponsRequest : salesRequest).start();
     if (!request.appId) {
         coupons.value = sales.value = [];
-        loaded.value = true;
-        loading.value = false;
+        loadedTabs.value = { coupons: true, sales: true };
+        errorTabs.value = { coupons: '', sales: '' };
+        setTabLoadingState('coupons', false);
+        setTabLoadingState('sales', false);
         return false;
     }
-    if (refresh && loaded.value) isRefreshing.value = true;
-    else loading.value = true;
+    if (refresh && loadedTabs.value[target]) isRefreshing.value = true;
+    else setTabLoadingState(target, true);
     try {
-        if (tab.value === 'coupons') {
+        if (target === 'coupons') {
             const response = await api.get<CouponListResponse>('/market/coupons', {
                 params: { app_id: request.appId, status: stateFilter.value === 'all' ? undefined : stateFilter.value, q: query.value || undefined },
             });
@@ -105,16 +137,16 @@ async function load(refresh = false): Promise<boolean> {
             sales.value = response.data.items ?? [];
             promotionEnabled.value = response.data.promotion_enabled !== false;
         }
-        loaded.value = true;
-        loadError.value = '';
+        loadedTabs.value[target] = true;
+        errorTabs.value[target] = '';
         return true;
     } catch (err: unknown) {
         if (!request.isCurrent()) return false;
-        loadError.value = getErrorMessage(err, '优惠活动暂时读不到，请稍后再试');
+        errorTabs.value[target] = getErrorMessage(err, '优惠活动暂时读不到，请稍后再试');
         return false;
     } finally {
         if (request.isCurrent()) {
-            loading.value = false;
+            setTabLoadingState(target, false);
             isRefreshing.value = false;
         }
     }
@@ -149,21 +181,20 @@ const applySearch = useDebounceFn(() => {
 }, 400);
 
 watch(search, () => { void applySearch(); });
-watch([stateFilter, query], () => { void load(); });
+watch([stateFilter, query], () => { void load(false, 'coupons'); });
 watch(() => appStore.currentAppId, () => {
-    loaded.value = false;
+    loadedTabs.value = { coupons: false, sales: false };
+    errorTabs.value = { coupons: '', sales: '' };
     void load();
     void loadRows();
 });
 
-// Each tab keeps its own list; the tab stays in the address.
+// Each tab keeps its own list; switching stays instant once a tab has loaded.
 function switchTab(value: PromotionTab) {
     if (value === tab.value) return;
     tab.value = value;
-    loaded.value = false;
-    loadError.value = '';
     void router.replace({ query: value === 'sales' ? { tab: 'sales' } : {} });
-    void load();
+    void load(loadedTabs.value[value], value);
 }
 
 function clearFilters() {
@@ -268,11 +299,37 @@ onMounted(() => {
 </script>
 
 <template>
+    <Teleport to="#page-header-actions" defer>
+        <Button
+            v-if="appStore.currentAppId"
+            data-testid="promotions-create"
+            variant="outline"
+            size="sm"
+            class="app-control-panel hidden h-8 text-xs sm:inline-flex"
+            @click="openCreate"
+        >
+            <Plus class="mr-1.5 h-3.5 w-3.5" /> {{ createLabel }}
+        </Button>
+    </Teleport>
+
     <CompactDesktopRefreshButton data-testid="promotions-header-refresh" label="刷新" :loading="isRefreshing" :disabled="loading" @refresh="refresh">
         <Button variant="outline" size="sm" class="app-control-panel hidden h-8 text-xs sm:inline-flex" :disabled="isRefreshing || loading" @click="refresh">
             <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': isRefreshing }" /> 刷新
         </Button>
     </CompactDesktopRefreshButton>
+
+    <Teleport v-if="hasAppFilterActions && appStore.currentAppId" to="#app-filter-actions" defer>
+        <Button
+            data-testid="promotions-mobile-create"
+            variant="outline"
+            size="icon"
+            class="app-control-panel h-8 w-8 !flex-none sm:hidden"
+            :aria-label="createLabel"
+            @click="openCreate"
+        >
+            <Plus class="h-3.5 w-3.5" />
+        </Button>
+    </Teleport>
 
     <Teleport v-if="hasAppHeaderActions" to="#app-header-actions" defer>
         <HoverTooltip content="优惠活动说明">
@@ -284,7 +341,7 @@ onMounted(() => {
 
     <Teleport to="#page-footer-actions" defer>
         <span data-testid="promotions-footer-count" class="text-xs text-muted-foreground">
-            共 <span class="font-bold text-foreground">{{ tab === 'coupons' ? coupons.length : sales.length }}</span> {{ tab === 'coupons' ? '张' : '个' }}
+            共 <span class="font-bold font-mono tabular-nums text-foreground">{{ tab === 'coupons' ? coupons.length : sales.length }}</span> {{ tab === 'coupons' ? '张' : '个' }}
         </span>
     </Teleport>
 
@@ -303,27 +360,20 @@ onMounted(() => {
                         </TabsTrigger>
                     </TabsList>
                 </Tabs>
-                <div class="flex min-w-0 flex-1 items-center gap-2">
-                    <template v-if="tab === 'coupons'">
-                        <div class="relative min-w-0 flex-1">
-                            <Search class="pointer-events-none absolute left-3 top-1/2 z-10 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                            <Input id="promotions-search" v-model="search" data-testid="promotions-search" aria-label="搜索券" placeholder="搜索券码或名称" class="app-control-panel h-9 pl-9" />
-                        </div>
-                        <Label id="promotions-state-label" class="sr-only">状态</Label>
-                        <Select v-model="stateFilter">
-                            <SelectTrigger data-testid="promotions-state-filter" :class="[selectTriggerClass, 'w-28 shrink-0 sm:w-32']" aria-labelledby="promotions-state-label">
-                                <SelectValue />
-                            </SelectTrigger>
-                            <SelectContent align="end">
-                                <SelectItem v-for="option in COUPON_STATE_FILTERS" :key="option.value" :value="option.value">{{ option.label }}</SelectItem>
-                            </SelectContent>
-                        </Select>
-                    </template>
-                    <span v-else class="min-w-0 flex-1" />
-                    <Button data-testid="promotions-create" size="sm" class="h-9 shrink-0 px-3 text-xs" @click="openCreate">
-                        <Plus class="h-3.5 w-3.5 sm:mr-1.5" />
-                        <span class="max-sm:sr-only">{{ tab === 'coupons' ? '新建券' : '新建限时折扣' }}</span>
-                    </Button>
+                <div v-if="tab === 'coupons'" class="flex min-w-0 flex-1 items-center gap-2">
+                    <div class="relative min-w-0 flex-1">
+                        <Search class="pointer-events-none absolute left-3 top-1/2 z-10 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                        <Input id="promotions-search" v-model="search" data-testid="promotions-search" aria-label="搜索券" placeholder="搜索券码或名称" class="app-control-panel h-9 pl-9" />
+                    </div>
+                    <Label id="promotions-state-label" class="sr-only">状态</Label>
+                    <Select v-model="stateFilter">
+                        <SelectTrigger data-testid="promotions-state-filter" :class="[selectTriggerClass, 'w-28 shrink-0 sm:w-32']" aria-labelledby="promotions-state-label">
+                            <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent align="end">
+                            <SelectItem v-for="option in COUPON_STATE_FILTERS" :key="option.value" :value="option.value">{{ option.label }}</SelectItem>
+                        </SelectContent>
+                    </Select>
                 </div>
             </div>
 
@@ -338,16 +388,16 @@ onMounted(() => {
 
             <div :ref="scrollbarAlignment.setScrollContainer" data-testid="promotions-scroll" class="-mx-3 min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-3 md:-mx-4 md:px-4">
                 <div :ref="scrollbarAlignment.setContentContainer" data-testid="promotions-content" class="space-y-3 md:space-y-4">
-                    <ListLoadingState v-if="loading && !loaded" />
-                    <ListErrorState v-else-if="!loaded" title="优惠活动暂时不可用" :message="loadError" @retry="load()" />
-                    <div v-else class="space-y-4">
+                    <ListLoadingState v-if="loadingVisible && !loaded" />
+                    <ListErrorState v-else-if="!loaded && loadError" title="优惠活动暂时不可用" :message="loadError" @retry="load()" />
+                    <div v-else-if="loaded" class="space-y-4">
                         <StaleDataAlert v-if="loadError" title="当前显示的是上次成功加载的内容" :message="loadError" @retry="refresh" />
                         <template v-if="empty && !filtered">
                             <ListEmptyState v-if="tab === 'coupons'" data-testid="promotions-coupons-empty" :icon="Ticket" message="还没有优惠券" compact>
-                                <Button variant="outline" size="sm" @click="openCreate">新建券</Button>
+                                <Button variant="outline" size="sm" @click="openCreate">新建券码</Button>
                             </ListEmptyState>
                             <ListEmptyState v-else data-testid="promotions-sales-empty" :icon="Timer" message="还没有限时折扣" compact>
-                                <Button variant="outline" size="sm" @click="openCreate">新建限时折扣</Button>
+                                <Button variant="outline" size="sm" @click="openCreate">新建折扣</Button>
                             </ListEmptyState>
                         </template>
                         <ListEmptyState v-else-if="empty" data-testid="promotions-empty-filtered" :icon="SearchX" message="没有符合条件的券" compact>

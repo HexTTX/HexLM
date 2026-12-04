@@ -75,17 +75,21 @@ describe('StoreNotice', () => {
     document.body.innerHTML = ''
   })
 
-  it('reads the line notice and previews it like the store page', async () => {
+  it('reads the line notice and previews it in a dialog on click', async () => {
     const wrapper = await mountPage()
 
     expect(mockedGet).toHaveBeenCalledWith('/lines/app-1/store-notice')
     expect((wrapper.get('[data-testid="store-notice-title-input"]').element as HTMLInputElement).value).toBe('售后说明')
     expect(wrapper.get('[data-testid="store-notice-title-count"]').text()).toBe('4 / 200')
     expect(wrapper.get('[data-testid="store-notice-text-count"]').text()).toBe('已写 5 / 5000 字')
-    const preview = wrapper.get('[data-testid="store-notice-preview"]')
-    expect(preview.get('[data-testid="store-notice-title"]').text()).toBe('售后说明')
-    expect(preview.get('[data-testid="store-notice-body"]').text()).toBe('七天内可退')
-    expect(preview.get('[data-testid="store-contact-link"]').text()).toBe('联系客服')
+    expect(document.querySelector('[data-testid="store-notice-preview"]')).toBeNull()
+
+    footerButton('store-notice-preview-open').click()
+    await flushPromises()
+    const preview = document.querySelector('[data-testid="store-notice-preview"]')!
+    expect(preview.querySelector('[data-testid="store-notice-title"]')?.textContent).toBe('售后说明')
+    expect(preview.querySelector('[data-testid="store-notice-body"]')?.textContent).toBe('七天内可退')
+    expect(preview.querySelector('[data-testid="store-contact-link"]')?.textContent?.trim()).toBe('联系客服')
     expect(wrapper.find('[data-testid="store-notice-store-off"]').exists()).toBe(false)
     expect(footerButton('store-notice-save').disabled).toBe(true)
     expect(footerButton('store-notice-discard').disabled).toBe(true)
@@ -97,7 +101,9 @@ describe('StoreNotice', () => {
 
     await wrapper.get('[data-testid="store-notice-title-input"]').setValue(' 新标题 ')
     await wrapper.get('[data-testid="store-notice-label"]').setValue('加入群聊')
-    expect(wrapper.get('[data-testid="store-notice-preview"] [data-testid="store-contact-link"]').text()).toBe('加入群聊')
+    footerButton('store-notice-preview-open').click()
+    await flushPromises()
+    expect(document.querySelector('[data-testid="store-notice-preview"] [data-testid="store-contact-link"]')?.textContent?.trim()).toBe('加入群聊')
     expect(mockedPut).not.toHaveBeenCalled()
     expect(footerButton('store-notice-save').disabled).toBe(false)
 
@@ -121,7 +127,9 @@ describe('StoreNotice', () => {
     await flushPromises()
     expect(toast.warning).toHaveBeenCalledWith('公告开着要有正文或客服入口')
     expect(mockedPut).not.toHaveBeenCalled()
-    expect(wrapper.get('[data-testid="store-notice-preview-empty"]').text()).toBe('还没有正文或客服入口')
+    footerButton('store-notice-preview-open').click()
+    await flushPromises()
+    expect(document.querySelector('[data-testid="store-notice-preview-empty"]')?.textContent).toBe('还没有正文或客服入口')
 
     await wrapper.get('[data-testid="store-notice-contact-enabled"]').trigger('click')
     await wrapper.get('[data-testid="store-notice-value"]').setValue('javascript:alert(1)')

@@ -26,19 +26,19 @@ const action = computed(() => {
     return { label: '查看', primary: false };
 });
 const amount = computed(() => formatFen(props.item.amount_minor));
-const originClass = 'h-5 shrink-0 border-border/70 px-1.5 text-xs font-normal text-muted-foreground shadow-none';
+const originClass = 'h-5 shrink-0 whitespace-nowrap border-border/70 px-1.5 text-xs font-normal text-muted-foreground shadow-none';
 </script>
 
 <template>
     <div
         data-testid="refund-row"
         :data-status="item.status"
-        :class="['flex items-center gap-3 px-3 py-2.5 lg:grid lg:items-stretch lg:gap-0 lg:px-0 lg:py-0', REFUND_LIST_COLUMNS]"
+        :class="['flex items-center gap-3 px-3 py-2.5 transition-colors hover:bg-muted/30 lg:grid lg:items-stretch lg:gap-0 lg:px-0 lg:py-0', REFUND_LIST_COLUMNS]"
     >
         <div data-testid="refund-main-cell" class="min-w-0 flex-1 space-y-1 lg:flex lg:flex-col lg:justify-center lg:px-3 lg:py-2">
             <div class="flex min-w-0 items-center gap-2">
                 <span data-testid="refund-item" class="min-w-0 truncate text-sm font-medium text-foreground">{{ item.item_words }}</span>
-                <span data-testid="refund-amount-inline" class="shrink-0 text-sm text-foreground lg:hidden">{{ amount }}</span>
+                <span data-testid="refund-amount-inline" class="shrink-0 font-mono text-sm font-semibold tabular-nums text-foreground lg:hidden">{{ amount }}</span>
                 <Badge data-testid="refund-origin-inline" variant="outline" :class="[originClass, 'max-sm:hidden lg:hidden']">
                     {{ REFUND_ORIGIN_LABELS[item.origin] }}
                 </Badge>
@@ -48,7 +48,7 @@ const originClass = 'h-5 shrink-0 border-border/70 px-1.5 text-xs font-normal te
                 <span aria-hidden="true">·</span>
                 <span data-testid="refund-order" class="shrink-0 font-mono">{{ item.order_code }}</span>
                 <span aria-hidden="true" class="max-sm:hidden">·</span>
-                <span data-testid="refund-submitted" class="shrink-0 max-sm:hidden">{{ formatDateTime(item.submitted_at) }}</span>
+                <span data-testid="refund-submitted" class="shrink-0 font-mono tabular-nums max-sm:hidden">{{ formatDateTime(item.submitted_at) }}</span>
                 <span aria-hidden="true">·</span>
                 <HoverTooltip :content="item.reason">
                     <span data-testid="refund-reason" class="min-w-0 truncate">{{ item.reason }}</span>
@@ -56,19 +56,19 @@ const originClass = 'h-5 shrink-0 border-border/70 px-1.5 text-xs font-normal te
             </div>
         </div>
         <div data-testid="refund-amount-cell" class="hidden min-w-0 lg:flex lg:items-center lg:justify-end lg:px-3 lg:py-2">
-            <span data-testid="refund-amount" class="truncate text-sm tabular-nums text-foreground">{{ amount }}</span>
+            <span data-testid="refund-amount" class="truncate font-mono text-sm font-semibold tabular-nums text-foreground">{{ amount }}</span>
         </div>
-        <div data-testid="refund-origin-cell" class="hidden min-w-0 lg:flex lg:items-center lg:px-3 lg:py-2">
+        <div data-testid="refund-origin-cell" class="hidden min-w-0 lg:flex lg:items-center lg:justify-center lg:px-3 lg:py-2">
             <Badge data-testid="refund-origin" variant="outline" :class="originClass">
                 {{ REFUND_ORIGIN_LABELS[item.origin] }}
             </Badge>
         </div>
-        <div data-testid="refund-status-cell" class="shrink-0 lg:flex lg:items-center lg:px-3 lg:py-2">
-            <Badge data-testid="refund-status" :class="cn('h-5 shrink-0 px-1.5 text-xs shadow-none', REFUND_STATUS_CLASSES[item.status])">
-                {{ REFUND_STATUS_LABELS[item.status] }}
+        <div data-testid="refund-status-cell" class="shrink-0 lg:flex lg:items-center lg:justify-center lg:px-3 lg:py-2">
+            <Badge data-testid="refund-status" :class="cn('h-5 shrink-0 whitespace-nowrap px-1.5 text-xs shadow-none', REFUND_STATUS_CLASSES[item.status] ?? 'border-border/70 bg-transparent font-normal text-muted-foreground')">
+                {{ REFUND_STATUS_LABELS[item.status] ?? item.status }}
             </Badge>
         </div>
-        <div data-testid="refund-open-cell" class="shrink-0 lg:flex lg:items-center lg:justify-end lg:px-3 lg:py-2">
+        <div data-testid="refund-open-cell" class="shrink-0 lg:flex lg:items-center lg:justify-center lg:px-3 lg:py-2">
             <Button
                 data-testid="refund-open"
                 :variant="action.primary ? 'default' : 'outline'"

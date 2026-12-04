@@ -49,7 +49,7 @@ function toggle(priceID: string, checked: boolean) {
 
 <template>
     <div class="space-y-1.5">
-        <span :id="`${testId}-label`" class="block text-xs font-bold opacity-70">认哪些</span>
+        <span :id="`${testId}-label`" class="block text-xs font-medium text-muted-foreground">认哪些</span>
         <SegmentedSlider
             :model-value="scope"
             :options="SCOPES"
@@ -76,7 +76,7 @@ function toggle(priceID: string, checked: boolean) {
                     @change="toggle(row.price_id, ($event.target as HTMLInputElement).checked)"
                 >
                 <span class="min-w-0 truncate text-foreground">{{ row.words }}</span>
-                <span class="ml-auto shrink-0 font-mono text-muted-foreground">{{ formatFen(row.amount_minor) }}</span>
+                <span class="ml-auto shrink-0 font-mono tabular-nums text-muted-foreground">{{ formatFen(row.amount_minor) }}</span>
             </label>
         </div>
     </div>

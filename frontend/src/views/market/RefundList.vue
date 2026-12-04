@@ -19,6 +19,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { useSafeTimers } from '@/composables/useSafeTimers';
 import { useTeleportTargetAvailability } from '@/composables/useTeleportTargetAvailability';
 import { useToast } from '@/composables/useToast';
 import api from '@/lib/axios';
@@ -48,6 +49,7 @@ const appStore = useAppStore();
 const route = useRoute();
 const router = useRouter();
 const { hasAppHeaderActions } = useTeleportTargetAvailability();
+const { setSafeTimeout, clearSafeTimeout } = useSafeTimers();
 
 const status = ref<RefundStatusGroup>(DEFAULT_STATUS);
 const line = ref(ALL_LINES);
@@ -59,6 +61,7 @@ const total = ref(0);
 const counts = ref<RefundCounts>({ pending: 0, failed: 0 });
 const loaded = ref(false);
 const loading = ref(true);
+const loadingVisible = ref(false);
 const isRefreshing = ref(false);
 const loadError = ref('');
 const selected = ref<RefundAsk | null>(null);
@@ -67,6 +70,24 @@ const startOpen = ref(false);
 const startOrder = ref('');
 const starting = ref(false);
 const helpIndex = ref<number | null>(null);
+
+let loadingTimer: ReturnType<typeof setTimeout> | null = null;
+
+function setLoadingState(active: boolean) {
+    loading.value = active;
+    if (loadingTimer) {
+        clearSafeTimeout(loadingTimer);
+        loadingTimer = null;
+    }
+    if (!active) {
+        loadingVisible.value = false;
+        return;
+    }
+    if (loaded.value) return;
+    loadingTimer = setSafeTimeout(() => {
+        if (loading.value && !loaded.value) loadingVisible.value = true;
+    }, 150);
+}
 
 const totalPages = computed(() => Math.max(1, Math.ceil(total.value / REFUND_PAGE_SIZE)));
 const filtered = computed(() => line.value !== ALL_LINES || query.value !== '');
@@ -85,7 +106,7 @@ let listRequest = 0;
 async function loadAsks(refresh = false) {
     const request = ++listRequest;
     if (refresh && loaded.value) isRefreshing.value = true;
-    else loading.value = true;
+    else setLoadingState(true);
     try {
         const response = await api.get<RefundListResponse>('/market/refunds', {
             params: {
@@ -109,7 +130,7 @@ async function loadAsks(refresh = false) {
         return false;
     } finally {
         if (request === listRequest) {
-            loading.value = false;
+            setLoadingState(false);
             isRefreshing.value = false;
         }
     }
@@ -254,17 +275,17 @@ onMounted(() => {
 </script>
 
 <template>
-    <CompactDesktopRefreshButton data-testid="refunds-header-refresh" label="刷新退款申请" :loading="isRefreshing" :disabled="loading" @refresh="refresh">
-        <Button variant="outline" size="sm" class="app-control-panel hidden h-8 text-xs sm:inline-flex" :disabled="isRefreshing || loading" @click="refresh">
-            <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': isRefreshing }" /> 刷新
-        </Button>
-    </CompactDesktopRefreshButton>
-
     <Teleport to="#page-header-actions" defer>
         <Button data-testid="refunds-start-button" variant="outline" size="sm" class="app-control-panel hidden h-8 text-xs sm:inline-flex" @click="openStart()">
             <Undo2 class="w-3.5 h-3.5 mr-1.5" /> 发起退款
         </Button>
     </Teleport>
+
+    <CompactDesktopRefreshButton data-testid="refunds-header-refresh" label="刷新退款申请" :loading="isRefreshing" :disabled="loading" @refresh="refresh">
+        <Button variant="outline" size="sm" class="app-control-panel hidden h-8 text-xs sm:inline-flex" :disabled="isRefreshing || loading" @click="refresh">
+            <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': isRefreshing }" /> 刷新
+        </Button>
+    </CompactDesktopRefreshButton>
 
     <Teleport v-if="hasAppHeaderActions" to="#app-header-actions" defer>
         <HoverTooltip content="退款审批说明">
@@ -276,7 +297,7 @@ onMounted(() => {
 
     <Teleport to="#page-footer-actions" defer>
         <span data-testid="refunds-footer-count" class="text-xs text-muted-foreground">
-            {{ statusLabel }} <span class="font-bold text-foreground">{{ total }}</span> 条
+            {{ statusLabel }} <span class="font-bold font-mono tabular-nums text-foreground">{{ total }}</span> 条
         </span>
     </Teleport>
 
@@ -337,9 +358,9 @@ onMounted(() => {
 
         <div data-testid="refunds-scroll" class="-mx-3 min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-3 md:-mx-4 md:px-4">
             <div class="space-y-3 md:space-y-4">
-                <ListLoadingState v-if="loading" />
-                <ListErrorState v-else-if="!loaded" title="退款申请暂时不可用" :message="loadError" @retry="loadAsks()" />
-                <div v-else class="space-y-4">
+                <ListLoadingState v-if="loadingVisible && !loaded" />
+                <ListErrorState v-else-if="!loaded && loadError" title="退款申请暂时不可用" :message="loadError" @retry="loadAsks()" />
+                <div v-else-if="loaded" class="space-y-4">
                     <StaleDataAlert v-if="loadError" title="当前显示的是上次成功加载的退款申请" :message="loadError" @retry="refresh" />
                     <ListEmptyState v-if="items.length === 0 && !filtered" data-testid="refunds-empty" :icon="Inbox" :message="emptyMessage" compact />
                     <ListEmptyState v-else-if="items.length === 0" data-testid="refunds-empty-filtered" :icon="SearchX" message="没有符合条件的退款申请" compact>
@@ -356,12 +377,12 @@ onMounted(() => {
                 </div>
 
                 <div v-if="totalPages > 1" class="flex flex-col gap-2 text-sm sm:flex-row sm:items-center sm:justify-between">
-                    <span class="text-muted-foreground">共 {{ total }} 条</span>
+                    <span class="font-mono tabular-nums text-muted-foreground">共 {{ total }} 条</span>
                     <div class="flex items-center space-x-2">
                         <Button data-testid="refunds-previous" variant="outline" size="sm" aria-label="上一页" :disabled="page <= 1" @click="goToPage(page - 1)">
                             <ChevronLeft class="w-4 h-4" />
                         </Button>
-                        <span>{{ page }} / {{ totalPages }}</span>
+                        <span class="font-mono tabular-nums">{{ page }} / {{ totalPages }}</span>
                         <Button data-testid="refunds-next" variant="outline" size="sm" aria-label="下一页" :disabled="page >= totalPages" @click="goToPage(page + 1)">
                             <ChevronRight class="w-4 h-4" />
                         </Button>

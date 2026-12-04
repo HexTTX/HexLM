@@ -23,12 +23,12 @@ const price = computed(() => formatFen(props.entry.row.amount_minor));
 const channels = computed(() => PRICE_CHANNELS.filter(channel => props.entry.row.channels.includes(channel.value)));
 
 // Sale entries are categories, not states: one neutral outline, like the card batch source badge.
-const badgeClass = 'h-5 shrink-0 border-border/70 px-1.5 text-xs font-normal text-muted-foreground';
-const editionClass = 'h-5 max-w-[9rem] shrink-0 gap-1 border-primary/40 px-1.5 text-xs font-normal text-primary';
+const badgeClass = 'h-5 shrink-0 whitespace-nowrap border-border/70 px-1.5 text-xs font-normal text-muted-foreground';
+const editionClass = 'h-5 max-w-[9rem] shrink-0 gap-1 whitespace-nowrap border-primary/40 px-1.5 text-xs font-normal text-primary';
 </script>
 
 <template>
-    <div data-testid="price-row" class="px-3 py-2.5 lg:px-0 lg:py-0">
+    <div data-testid="price-row" class="px-3 py-2.5 transition-colors hover:bg-muted/30 lg:px-0 lg:py-0">
         <div
             data-testid="price-row-grid"
             :class="['grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1.5 text-sm lg:items-stretch lg:gap-0', PRICE_LIST_COLUMNS]"
@@ -56,11 +56,11 @@ const editionClass = 'h-5 max-w-[9rem] shrink-0 gap-1 border-primary/40 px-1.5 t
                 </DropdownMenu>
             </div>
 
-            <div data-testid="price-edition-cell" class="hidden min-w-0 lg:flex lg:items-center lg:p-3 lg:py-2">
+            <div data-testid="price-edition-cell" class="hidden min-w-0 lg:flex lg:items-center lg:justify-center lg:p-3 lg:py-2">
                 <Badge v-if="entry.editionName" data-testid="price-edition" variant="outline" :class="editionClass">
                     <Layers class="h-3 w-3 shrink-0" /><span class="truncate">{{ entry.editionName }}</span>
                 </Badge>
-                <span v-else class="text-xs text-muted-foreground/60">—</span>
+                <span v-else class="text-xs text-muted-foreground/55">—</span>
             </div>
 
             <div data-testid="price-amount-cell" class="hidden min-w-0 lg:flex lg:items-center lg:justify-end lg:p-3 lg:py-2">
@@ -76,10 +76,10 @@ const editionClass = 'h-5 max-w-[9rem] shrink-0 gap-1 border-primary/40 px-1.5 t
             </div>
 
             <div data-testid="price-actions" class="hidden items-center justify-center gap-1 lg:flex lg:p-2">
-                <TooltipButton data-testid="price-edit" label="编辑价目" variant="ghost" size="icon" class="h-8 w-8" @click="emit('edit', entry.row)">
+                <TooltipButton data-testid="price-edit" label="编辑价目" variant="ghost" size="icon" class="h-8 w-8 text-muted-foreground hover:text-foreground" @click="emit('edit', entry.row)">
                     <Pencil class="h-3.5 w-3.5" />
                 </TooltipButton>
-                <TooltipButton data-testid="price-delete" label="删除价目" variant="ghost" size="icon" class="h-8 w-8 text-destructive hover:text-destructive" @click="emit('remove', entry.row)">
+                <TooltipButton data-testid="price-delete" label="删除价目" variant="ghost" size="icon" class="h-8 w-8 text-muted-foreground hover:text-destructive" @click="emit('remove', entry.row)">
                     <Trash2 class="h-3.5 w-3.5" />
                 </TooltipButton>
             </div>

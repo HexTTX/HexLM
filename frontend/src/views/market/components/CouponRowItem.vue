@@ -39,11 +39,11 @@ async function copyCode() {
 <template>
     <!-- Wide screens lay the coupon out in the list's columns; narrower ones keep one card with the
          state at the right, before the menu. -->
-    <div data-testid="coupon-row" :class="['flex items-center gap-3 px-3 py-2.5 lg:grid lg:items-center lg:gap-0 lg:px-0', COUPON_LIST_COLUMNS]">
+    <div data-testid="coupon-row" :class="['flex items-center gap-3 px-3 py-2.5 transition-colors hover:bg-muted/30 lg:grid lg:items-center lg:gap-0 lg:px-0', COUPON_LIST_COLUMNS]">
         <div data-testid="coupon-main-cell" class="min-w-0 flex-1 lg:px-3">
             <div class="flex min-w-0 items-center gap-2">
                 <span data-testid="coupon-code" class="shrink-0 font-mono text-sm font-semibold text-foreground">{{ coupon.code }}</span>
-                <TooltipButton data-testid="coupon-copy" label="复制券码" variant="ghost" size="icon" class="h-6 w-6 shrink-0 text-muted-foreground" @click="copyCode">
+                <TooltipButton data-testid="coupon-copy" label="复制券码" variant="ghost" size="icon" class="h-6 w-6 shrink-0 text-muted-foreground hover:text-foreground" @click="copyCode">
                     <Copy class="h-3.5 w-3.5" />
                 </TooltipButton>
                 <span data-testid="coupon-name" class="min-w-0 truncate text-sm text-foreground">{{ coupon.name }}</span>
@@ -53,18 +53,18 @@ async function copyCode() {
                 <span class="hidden sm:inline">{{ couponMeta(coupon) }}</span>
             </p>
         </div>
-        <span data-testid="coupon-uses" class="shrink-0 text-xs tabular-nums text-muted-foreground lg:px-3 lg:text-right">{{ couponUseWords(coupon) }}</span>
-        <div data-testid="coupon-state-cell" class="shrink-0 lg:px-3">
-            <Badge data-testid="coupon-state" variant="outline" :class="['h-5 shrink-0 px-1.5 text-xs shadow-none', PROMOTION_STATE_CLASSES[coupon.state]]">
+        <span data-testid="coupon-uses" class="shrink-0 font-mono text-xs tabular-nums text-muted-foreground lg:px-3 lg:text-center">{{ couponUseWords(coupon) }}</span>
+        <div data-testid="coupon-state-cell" class="shrink-0 lg:flex lg:items-center lg:justify-center lg:px-3">
+            <Badge data-testid="coupon-state" variant="outline" :class="['h-5 shrink-0 whitespace-nowrap px-1.5 text-xs shadow-none', PROMOTION_STATE_CLASSES[coupon.state]]">
                 {{ COUPON_STATE_LABELS[coupon.state] }}
             </Badge>
         </div>
 
-        <div data-testid="coupon-actions" class="hidden shrink-0 items-center justify-end gap-1 lg:flex lg:px-3">
-            <TooltipButton data-testid="coupon-edit" label="编辑券" variant="ghost" size="icon" class="h-8 w-8" @click="emit('edit', coupon)">
+        <div data-testid="coupon-actions" class="hidden shrink-0 items-center justify-center gap-1 lg:flex lg:px-2">
+            <TooltipButton data-testid="coupon-edit" label="编辑券" variant="ghost" size="icon" class="h-8 w-8 text-muted-foreground hover:text-foreground" @click="emit('edit', coupon)">
                 <Pencil class="h-3.5 w-3.5" />
             </TooltipButton>
-            <TooltipButton data-testid="coupon-toggle" :label="paused ? '启用券' : '暂停券'" variant="ghost" size="icon" class="h-8 w-8" @click="emit('toggle', coupon)">
+            <TooltipButton data-testid="coupon-toggle" :label="paused ? '启用券' : '暂停券'" variant="ghost" size="icon" class="h-8 w-8 text-muted-foreground hover:text-foreground" @click="emit('toggle', coupon)">
                 <Play v-if="paused" class="h-3.5 w-3.5" />
                 <Pause v-else class="h-3.5 w-3.5" />
             </TooltipButton>
@@ -74,7 +74,7 @@ async function copyCode() {
                 label="删除券"
                 variant="ghost"
                 size="icon"
-                class="h-8 w-8 text-destructive hover:text-destructive"
+                class="h-8 w-8 text-muted-foreground hover:text-destructive"
                 @click="emit('remove', coupon)"
             >
                 <Trash2 class="h-3.5 w-3.5" />

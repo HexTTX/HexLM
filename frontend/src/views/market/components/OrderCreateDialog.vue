@@ -100,8 +100,8 @@ const organizationsOpen = ref(false);
 const organizationsLoading = ref(false);
 const organizationsError = ref('');
 
-const inputClass = ['h-9 w-full min-w-0 rounded-md sm:h-8', dialogInputClass];
-const selectClass = ['h-9 w-full sm:h-8', dialogSelectTriggerClass];
+const inputClass = ['app-control-panel h-9 w-full min-w-0 rounded-md sm:h-8', dialogInputClass];
+const selectClass = ['app-control-panel h-9 w-full sm:h-8', dialogSelectTriggerClass];
 
 // Organizations buy on lines that take them; one already picked keeps its option while the line loads.
 const buyerOptions = computed<SegmentedSliderOption<OrderBuyerKind>[]>(() => [
@@ -331,7 +331,7 @@ function itemPriceWords(item: OrderItem): string {
             <div data-testid="order-create-body" class="space-y-3 sm:border-y sm:border-border/60 sm:py-2">
                 <div class="grid gap-3 sm:grid-cols-2">
                     <div class="space-y-1.5">
-                        <Label id="order-create-app-label" class="block text-xs font-bold opacity-70">软件线</Label>
+                        <Label id="order-create-app-label" class="block text-xs font-medium text-muted-foreground">软件线</Label>
                         <Select v-model="form.appId">
                             <SelectTrigger data-testid="order-create-app" aria-labelledby="order-create-app-label" :class="selectClass">
                                 <SelectValue placeholder="选择软件线" />
@@ -342,7 +342,7 @@ function itemPriceWords(item: OrderItem): string {
                         </Select>
                     </div>
                     <div class="space-y-1.5">
-                        <span id="order-create-buyer-label" class="block text-xs font-bold opacity-70">买家</span>
+                        <span id="order-create-buyer-label" class="block text-xs font-medium text-muted-foreground">买家</span>
                         <SegmentedSlider
                             v-model="form.buyer"
                             :options="buyerOptions"
@@ -354,7 +354,7 @@ function itemPriceWords(item: OrderItem): string {
                 </div>
 
                 <div v-if="form.buyer === 'user'" class="space-y-1.5">
-                    <Label for="order-create-keyword" class="block text-xs font-bold opacity-70">用户</Label>
+                    <Label for="order-create-keyword" class="block text-xs font-medium text-muted-foreground">用户</Label>
                     <div class="relative">
                         <Search class="pointer-events-none absolute left-3 top-1/2 z-10 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                         <Input
@@ -368,7 +368,7 @@ function itemPriceWords(item: OrderItem): string {
                         />
                     </div>
                     <p v-if="searchError" data-testid="order-create-buyers-error" class="truncate text-[11px] text-destructive">{{ searchError }}</p>
-                    <p v-else-if="searching && candidates.length === 0" class="text-[11px] text-muted-foreground">正在找…</p>
+                    <p v-else-if="searching && candidates.length === 0" class="text-[11px] text-muted-foreground">正在查找</p>
                     <p v-else-if="searched && candidates.length === 0" data-testid="order-create-buyers-none" class="truncate text-[11px] text-muted-foreground">
                         这条线上没找到；企业身份不在这里开单
                     </p>
@@ -391,8 +391,8 @@ function itemPriceWords(item: OrderItem): string {
 
                 <div v-else-if="form.buyer === 'ad'" class="space-y-1.5">
                     <div class="flex items-center justify-between">
-                        <Label for="order-create-advertiser" class="text-xs font-bold opacity-70">广告主</Label>
-                        <span :class="['text-[11px]', advertiserInvalid ? 'text-destructive' : 'text-muted-foreground']">{{ [...advertiser].length }} / {{ ORDER_ADVERTISER_MAX }}</span>
+                        <Label for="order-create-advertiser" class="text-xs font-medium text-muted-foreground">广告主</Label>
+                        <span :class="['font-mono text-[11px] tabular-nums', advertiserInvalid ? 'text-destructive' : 'text-muted-foreground']">{{ [...advertiser].length }} / {{ ORDER_ADVERTISER_MAX }}</span>
                     </div>
                     <Input
                         id="order-create-advertiser"
@@ -405,10 +405,10 @@ function itemPriceWords(item: OrderItem): string {
                 </div>
 
                 <div v-else class="space-y-1.5">
-                    <Label id="order-create-org-label" class="block text-xs font-bold opacity-70">企业</Label>
+                    <Label id="order-create-org-label" class="block text-xs font-medium text-muted-foreground">企业</Label>
                     <Select v-model="form.organizationId" :disabled="organizations.length === 0">
                         <SelectTrigger data-testid="order-create-org" aria-labelledby="order-create-org-label" :class="selectClass">
-                            <SelectValue :placeholder="organizationsLoading ? '正在读企业…' : '选择这条线上的企业'" />
+                            <SelectValue :placeholder="organizationsLoading ? '正在读取企业' : '选择这条线上的企业'" />
                         </SelectTrigger>
                         <SelectContent>
                             <SelectItem v-for="org in organizations" :key="org.organization_id" :value="org.organization_id">
@@ -424,10 +424,10 @@ function itemPriceWords(item: OrderItem): string {
                 </div>
 
                 <div class="space-y-1.5">
-                    <Label id="order-create-item-label" class="block text-xs font-bold opacity-70">商品</Label>
+                    <Label id="order-create-item-label" class="block text-xs font-medium text-muted-foreground">商品</Label>
                     <Select v-model="form.item" :disabled="offered.length === 0">
                         <SelectTrigger data-testid="order-create-item" aria-labelledby="order-create-item-label" :class="selectClass">
-                            <SelectValue :placeholder="itemsLoading ? '正在读价目…' : '选择这一单卖什么'" />
+                            <SelectValue :placeholder="itemsLoading ? '正在读取价目' : '选择这一单卖什么'" />
                         </SelectTrigger>
                         <SelectContent>
                             <SelectItem v-for="item in offered" :key="orderItemKey(item)" :value="orderItemKey(item)">
@@ -446,7 +446,7 @@ function itemPriceWords(item: OrderItem): string {
                     <div class="grid gap-3 sm:grid-cols-2">
                         <div class="space-y-1.5">
                             <div class="flex items-center justify-between gap-2">
-                                <span id="order-create-seat-action-label" class="block text-xs font-bold opacity-70">席位单</span>
+                                <span id="order-create-seat-action-label" class="block text-xs font-medium text-muted-foreground">席位单</span>
                                 <span v-if="addBlocked" data-testid="order-create-renew-first" class="truncate text-[11px] text-muted-foreground">先续期才能加购</span>
                             </div>
                             <SegmentedSlider
@@ -458,7 +458,7 @@ function itemPriceWords(item: OrderItem): string {
                             />
                         </div>
                         <div class="space-y-1.5">
-                            <Label for="order-create-seats" class="block text-xs font-bold opacity-70">{{ form.seatAction === 'add' ? '加几席' : '席位数' }}</Label>
+                            <Label for="order-create-seats" class="block text-xs font-medium text-muted-foreground">{{ form.seatAction === 'add' ? '加几席' : '席位数' }}</Label>
                             <Input
                                 id="order-create-seats"
                                 v-model="form.seats"
@@ -466,21 +466,21 @@ function itemPriceWords(item: OrderItem): string {
                                 inputmode="numeric"
                                 autocomplete="off"
                                 :placeholder="`1 到 ${SEAT_ORDER_SEATS_MAX}`"
-                                :class="inputClass"
+                                :class="[...inputClass, 'font-mono tabular-nums']"
                             />
                         </div>
                     </div>
                     <p v-if="seatsInvalid" data-testid="order-create-seats-invalid" class="truncate text-[11px] text-warning">席位数要是 1 到 {{ SEAT_ORDER_SEATS_MAX }} 的整数</p>
                     <p v-else-if="seatQuote" data-testid="order-create-seat-quote" class="flex min-w-0 items-center gap-2 text-[11px] text-muted-foreground">
                         <span class="min-w-0 truncate">{{ seatQuote.formula }}</span>
-                        <span class="ml-auto shrink-0 font-medium text-foreground">{{ seatQuote.total }}</span>
+                        <span class="ml-auto shrink-0 font-mono font-medium tabular-nums text-foreground">{{ seatQuote.total }}</span>
                     </p>
                 </div>
 
                 <div class="space-y-1.5">
                     <div class="flex items-center justify-between">
-                        <Label for="order-create-note" class="text-xs font-bold opacity-70">备注</Label>
-                        <span :class="['text-[11px]', noteInvalid ? 'text-destructive' : 'text-muted-foreground']">{{ [...note].length }} / {{ ORDER_NOTE_MAX }}</span>
+                        <Label for="order-create-note" class="text-xs font-medium text-muted-foreground">备注</Label>
+                        <span :class="['font-mono text-[11px] tabular-nums', noteInvalid ? 'text-destructive' : 'text-muted-foreground']">{{ [...note].length }} / {{ ORDER_NOTE_MAX }}</span>
                     </div>
                     <Textarea
                         id="order-create-note"
@@ -488,7 +488,7 @@ function itemPriceWords(item: OrderItem): string {
                         data-testid="order-create-note"
                         rows="2"
                         placeholder="选填，只给后台看"
-                        :class="cn(dialogTextareaClass, 'min-h-[60px] resize-none text-sm')"
+                        :class="cn('app-control-panel', dialogTextareaClass, 'min-h-[60px] resize-none text-sm')"
                     />
                 </div>
             </div>

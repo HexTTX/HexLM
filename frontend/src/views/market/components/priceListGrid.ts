@@ -6,8 +6,8 @@ export const PRICE_LIST_COLUMNS = 'lg:grid-cols-[minmax(220px,1fr)_140px_136px_m
 
 export const PRICE_LIST_HEADINGS: readonly ListColumnHeading[] = [
     { label: '内容' },
-    { label: '版本' },
+    { label: '版本', align: 'center' },
     { label: '价格', align: 'end' },
     { label: '售卖入口' },
-    { label: '' },
+    { label: '操作', align: 'center' },
 ];

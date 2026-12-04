@@ -126,7 +126,7 @@ function confirm() {
             />
             <div class="max-h-[60vh] space-y-3 overflow-y-auto sm:border-y sm:border-border/60 sm:py-2">
                 <div class="space-y-1.5">
-                    <Label for="refund-start-order" class="text-xs font-bold opacity-70">订单号</Label>
+                    <Label for="refund-start-order" class="text-xs font-medium text-muted-foreground">订单号</Label>
                     <div class="flex gap-2">
                         <Input
                             id="refund-start-order"
@@ -134,7 +134,7 @@ function confirm() {
                             data-testid="refund-start-order"
                             autocomplete="off"
                             placeholder="8 位订单号，区分大小写"
-                            :class="['h-9 min-w-0 flex-1 rounded-md font-mono', dialogInputClass]"
+                            :class="['app-control-panel h-9 min-w-0 flex-1 rounded-md font-mono', dialogInputClass]"
                             @keydown.enter.prevent="search"
                         />
                         <Button data-testid="refund-start-search" variant="outline" class="h-9 shrink-0" :disabled="!orderCode.trim() || searching" @click="search">
@@ -153,7 +153,7 @@ function confirm() {
                         :key="candidate.purchase_id"
                         data-testid="refund-start-candidate"
                         :class="cn(
-                            'flex items-start gap-2.5 rounded-md border p-2.5 text-xs',
+                            'flex items-start gap-2.5 rounded-md border bg-muted/15 p-2.5 text-xs',
                             candidate.can_refund ? 'cursor-pointer border-border/70 hover:border-primary/40' : 'border-border/50 opacity-60',
                             picked === candidate.purchase_id && 'border-primary bg-primary/5',
                         )"
@@ -169,7 +169,7 @@ function confirm() {
                         <span class="min-w-0 flex-1 space-y-0.5">
                             <span class="flex min-w-0 items-center gap-1.5">
                                 <span class="min-w-0 truncate font-medium text-foreground">{{ candidate.item_words }}</span>
-                                <span class="shrink-0 text-foreground">{{ formatFen(candidate.amount_minor) }}</span>
+                                <span class="shrink-0 font-mono font-semibold tabular-nums text-foreground">{{ formatFen(candidate.amount_minor) }}</span>
                             </span>
                             <span class="block truncate text-muted-foreground">
                                 {{ candidate.app_name }} · {{ REFUND_CHANNEL_LABELS[candidate.channel] ?? candidate.channel }} · {{ candidate.paid_at ? formatDateTime(candidate.paid_at) : '未付款' }}
@@ -196,8 +196,8 @@ function confirm() {
 
                 <div v-if="selected" class="space-y-1.5">
                     <div class="flex items-center justify-between">
-                        <Label for="refund-start-reason" class="text-xs font-bold opacity-70">退款理由</Label>
-                        <span :class="['text-[11px]', reasonTooLong ? 'text-destructive' : 'text-muted-foreground']">{{ [...reason].length }} / {{ REFUND_TEXT_MAX }}</span>
+                        <Label for="refund-start-reason" class="text-xs font-medium text-muted-foreground">退款理由</Label>
+                        <span :class="['font-mono text-[11px] tabular-nums', reasonTooLong ? 'text-destructive' : 'text-muted-foreground']">{{ [...reason].length }} / {{ REFUND_TEXT_MAX }}</span>
                     </div>
                     <Textarea
                         id="refund-start-reason"
@@ -205,7 +205,7 @@ function confirm() {
                         data-testid="refund-start-reason"
                         rows="3"
                         placeholder="比如：用户找客服要求退款"
-                        :class="cn(dialogTextareaClass, 'min-h-[76px] resize-none text-sm')"
+                        :class="cn('app-control-panel', dialogTextareaClass, 'min-h-[76px] resize-none text-sm')"
                         :disabled="submitting"
                     />
                 </div>
@@ -234,14 +234,14 @@ function confirm() {
     >
         <template #body>
             <div class="space-y-1.5">
-                <Label for="refund-start-confirm-code" class="block text-xs font-bold opacity-70">输入订单号确认</Label>
+                <Label for="refund-start-confirm-code" class="block text-xs font-medium text-muted-foreground">输入订单号确认</Label>
                 <p class="select-all break-all font-mono text-xs text-muted-foreground">{{ selected.order_code }}</p>
                 <Input
                     id="refund-start-confirm-code"
                     v-model="confirmText"
                     data-testid="refund-start-confirm-code"
                     autocomplete="off"
-                    :class="['h-9 w-full min-w-0 rounded-md font-mono', dialogInputClass]"
+                    :class="['app-control-panel h-9 w-full min-w-0 rounded-md font-mono', dialogInputClass]"
                 />
             </div>
         </template>
