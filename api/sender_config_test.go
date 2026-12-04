@@ -74,7 +74,7 @@ func TestSenderConfigsCreateEditAndNeverReturnSecrets(t *testing.T) {
 	var row models.SenderConfig
 	require.NoError(t, db.First(&row, "id = ?", view.ID).Error)
 	require.NotEqual(t, "smtp-password", row.Secret)
-	plain, err := kit.DecryptKey(row.Secret)
+	plain, err := kit.DecryptBoundKey(row.Secret, "sender_config", row.ID, "secret")
 	require.NoError(t, err)
 	require.Equal(t, "smtp-password", plain)
 
@@ -85,7 +85,7 @@ func TestSenderConfigsCreateEditAndNeverReturnSecrets(t *testing.T) {
 	require.False(t, decodeSenderView(t, updated).Enabled)
 	require.NoError(t, db.First(&row, "id = ?", view.ID).Error)
 	require.Equal(t, "465", row.Port)
-	plain, err = kit.DecryptKey(row.Secret)
+	plain, err = kit.DecryptBoundKey(row.Secret, "sender_config", row.ID, "secret")
 	require.NoError(t, err)
 	require.Equal(t, "smtp-password", plain)
 

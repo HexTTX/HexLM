@@ -162,14 +162,17 @@ func (s *MerchantConfigService) Get(userID, id string) (MerchantConfigView, erro
 // Create adds a config, downloads WeChat Pay platform certificates when that mode is chosen and
 // then tests the connection once; a failed test does not undo the save.
 func (s *MerchantConfigService) Create(userID string, input MerchantConfigInput, now time.Time) (MerchantConfigView, error) {
-	row := models.MerchantConfig{UserID: userID, CreatedAt: now}
+	row := models.MerchantConfig{
+		MerchantConfigID: kit.NewDevFriendlyID(models.MerchantConfigIDPrefix),
+		UserID:           userID,
+		CreatedAt:        now,
+	}
 	if err := applyMerchantIdentity(&row, input); err != nil {
 		return MerchantConfigView{}, err
 	}
 	if err := applyMerchantInput(&row, input, true); err != nil {
 		return MerchantConfigView{}, err
 	}
-	row.MerchantConfigID = kit.NewDevFriendlyID(models.MerchantConfigIDPrefix)
 	row.UpdatedAt = now
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		var taken int64
@@ -495,7 +498,7 @@ func applyMerchantInput(row *models.MerchantConfig, input MerchantConfigInput, c
 		return applyAlipayKeys(row, input, merchantKey)
 	default:
 		if merchantKey != "" {
-			encrypted, err := kit.EncryptKey(merchantKey)
+			encrypted, err := kit.EncryptBoundKey(merchantKey, "merchant_config", row.MerchantConfigID, "merchant_key")
 			if err != nil {
 				return err
 			}
@@ -527,12 +530,12 @@ func applyWeChatKeys(row *models.MerchantConfig, input MerchantConfigInput, merc
 		if _, err := wxpay.New(&payment.WxpayConfig{AppID: row.AppID, MchID: row.MerchantID, APIV3Key: "x", PrivateKey: merchantKey}); err != nil {
 			return linePolicyInvalid("商户私钥不是有效的 PEM 私钥")
 		}
-		if row.MerchantKey, err = kit.EncryptKey(merchantKey); err != nil {
+		if row.MerchantKey, err = kit.EncryptBoundKey(merchantKey, "merchant_config", row.MerchantConfigID, "merchant_key"); err != nil {
 			return err
 		}
 	}
 	if apiV3Key != "" {
-		if row.ApiV3Key, err = kit.EncryptKey(apiV3Key); err != nil {
+		if row.ApiV3Key, err = kit.EncryptBoundKey(apiV3Key, "merchant_config", row.MerchantConfigID, "api_v3_key"); err != nil {
 			return err
 		}
 	}
@@ -573,13 +576,13 @@ func applyAlipayKeys(row *models.MerchantConfig, input MerchantConfigInput, merc
 		return linePolicyInvalid("请填写支付宝公钥")
 	}
 	if merchantKey != "" {
-		encrypted, err := kit.EncryptKey(merchantKey)
+		encrypted, err := kit.EncryptBoundKey(merchantKey, "merchant_config", row.MerchantConfigID, "merchant_key")
 		if err != nil {
 			return err
 		}
 		row.MerchantKey = encrypted
 	}
-	privateKey, err := openMerchantSecret(row.MerchantKey)
+	privateKey, err := openMerchantSecret(row.MerchantConfigID, "merchant_key", row.MerchantKey)
 	if err != nil {
 		return err
 	}

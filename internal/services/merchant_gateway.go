@@ -42,7 +42,7 @@ func openGatewayFor(merchant *models.MerchantConfig, notifyURL string) (merchant
 		}
 		return providerGateway{provider}, nil
 	case models.PayChannelAlipay:
-		privateKey, err := openMerchantSecret(merchant.MerchantKey)
+		privateKey, err := openMerchantSecret(merchant.MerchantConfigID, "merchant_key", merchant.MerchantKey)
 		if err != nil {
 			return nil, err
 		}
@@ -55,7 +55,7 @@ func openGatewayFor(merchant *models.MerchantConfig, notifyURL string) (merchant
 		}
 		return providerGateway{provider}, nil
 	case models.PayChannelAggregator:
-		key, err := openMerchantSecret(merchant.MerchantKey)
+		key, err := openMerchantSecret(merchant.MerchantConfigID, "merchant_key", merchant.MerchantKey)
 		if err != nil {
 			return nil, err
 		}

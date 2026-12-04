@@ -97,11 +97,11 @@ func randomTestSuffix() string {
 	return hex.EncodeToString(buffer)
 }
 
-func openMerchantSecret(ciphertext string) (string, error) {
+func openMerchantSecret(configID, column, ciphertext string) (string, error) {
 	if ciphertext == "" {
 		return "", nil
 	}
-	return kit.DecryptKey(ciphertext)
+	return kit.DecryptBoundKey(ciphertext, "merchant_config", configID, column)
 }
 
 func truncateRunes(text string, limit int) string {

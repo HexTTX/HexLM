@@ -72,7 +72,7 @@ func TestUpdateOAuthAppStoresEncryptedSecretAndNeverReturnsIt(t *testing.T) {
 	var row models.OAuthApp
 	require.NoError(t, db.Where("user_id = ? AND issuer = ?", oauthTestOwner, "wechat").First(&row).Error)
 	require.NotEqual(t, "secret-value-1", row.AppSecret, "the secret is stored encrypted")
-	plain, err := kit.DecryptKey(row.AppSecret)
+	plain, err := kit.DecryptBoundKey(row.AppSecret, "oauth_app", row.UserID+":"+row.Issuer, "app_secret")
 	require.NoError(t, err)
 	require.Equal(t, "secret-value-1", plain)
 

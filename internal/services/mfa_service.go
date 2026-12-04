@@ -312,7 +312,7 @@ func (s *MFAService) ConfirmTOTPSetup(principal MFAPrincipal, code string) ([]st
 		return nil, &MFAServiceError{Code: 400, Message: "一次性验证码不正确，请检查设备时间后重试"}
 	}
 
-	sealedSecret, err := kit.EncryptKey(pending.Secret)
+	sealedSecret, err := kit.EncryptBoundKey(pending.Secret, "console_totp", principal.cacheKey(), "secret")
 	if err != nil {
 		return nil, &MFAServiceError{Code: 500, Message: "加密验证器密钥失败"}
 	}
@@ -452,7 +452,7 @@ func (s *MFAService) VerifyTOTPOrRecoveryCode(principal MFAPrincipal, code strin
 		return false, err
 	}
 
-	secret, err := kit.DecryptKey(cred.SecretEncrypted)
+	secret, err := kit.DecryptBoundKey(cred.SecretEncrypted, "console_totp", principal.cacheKey(), "secret")
 	if err != nil {
 		return false, err
 	}

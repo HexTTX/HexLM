@@ -9,7 +9,10 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"strings"
 )
+
+const boundCiphertextPrefix = "v2:"
 
 // EncryptKey seals plaintext for storage with the server storage key (AES-256-GCM).
 // The result is base64(nonce || ciphertext); an empty plaintext stays empty.
@@ -133,6 +136,78 @@ func StorageMAC(purpose string, message []byte) ([]byte, error) {
 	mac := hmac.New(sha256.New, sub)
 	mac.Write(message)
 	return mac.Sum(nil), nil
+}
+
+// EncryptBoundKey seals plaintext using a domain-separated key derived from the server storage key
+// and authenticates (domain, rowID, column) as AES-GCM AAD so ciphertexts cannot be transplanted
+// across tables, rows, or columns.
+func EncryptBoundKey(plaintext, domain, rowID, column string) (string, error) {
+	if plaintext == "" {
+		return "", nil
+	}
+	gcm, err := domainStorageAEAD(domain)
+	if err != nil {
+		return "", err
+	}
+	nonce := make([]byte, gcm.NonceSize())
+	if _, err := rand.Read(nonce); err != nil {
+		return "", fmt.Errorf("failed to generate nonce: %w", err)
+	}
+	aad := boundKeyAAD(domain, rowID, column)
+	return boundCiphertextPrefix + base64.StdEncoding.EncodeToString(gcm.Seal(nonce, nonce, []byte(plaintext), aad)), nil
+}
+
+// DecryptBoundKey opens a ciphertext sealed by EncryptBoundKey for the exact (domain, rowID, column)
+// context, while transparently opening legacy unprefixed EncryptKey ciphertexts during upgrade.
+func DecryptBoundKey(ciphertext, domain, rowID, column string) (string, error) {
+	if ciphertext == "" {
+		return "", nil
+	}
+	if !strings.HasPrefix(ciphertext, boundCiphertextPrefix) {
+		return DecryptKey(ciphertext)
+	}
+	data, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(ciphertext, boundCiphertextPrefix))
+	if err != nil {
+		return "", fmt.Errorf("failed to decode base64: %w", err)
+	}
+	gcm, err := domainStorageAEAD(domain)
+	if err != nil {
+		return "", err
+	}
+	nonceSize := gcm.NonceSize()
+	if len(data) < nonceSize {
+		return "", fmt.Errorf("ciphertext too short")
+	}
+	plaintext, err := gcm.Open(nil, data[:nonceSize], data[nonceSize:], boundKeyAAD(domain, rowID, column))
+	if err != nil {
+		return "", fmt.Errorf("failed to decrypt bound key: %w", err)
+	}
+	return string(plaintext), nil
+}
+
+func boundKeyAAD(domain, rowID, column string) []byte {
+	return []byte(domain + ":" + rowID + ":" + column)
+}
+
+func domainStorageAEAD(domain string) (cipher.AEAD, error) {
+	master, err := storageKey()
+	if err != nil {
+		return nil, fmt.Errorf("failed to get storage key: %w", err)
+	}
+	defer zeroBytes(master)
+	mac := hmac.New(sha256.New, master)
+	_, _ = mac.Write([]byte("hexlm:storage:v2:" + domain))
+	subkey := mac.Sum(nil)
+	defer zeroBytes(subkey)
+	block, err := aes.NewCipher(subkey)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create cipher: %w", err)
+	}
+	gcm, err := cipher.NewGCM(block)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create GCM: %w", err)
+	}
+	return gcm, nil
 }
 
 func storageAEAD() (cipher.AEAD, error) {

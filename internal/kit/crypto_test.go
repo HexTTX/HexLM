@@ -109,3 +109,32 @@ func TestGenerateRandomKey(t *testing.T) {
 		t.Fatal("expected negative key length to return an error")
 	}
 }
+
+func TestEncryptBoundKeyPreventsCrossContextSubstitutionAndReadsLegacy(t *testing.T) {
+	sealed, err := EncryptBoundKey("merchant-private-key", "merchant_config", "mc-001", "merchant_key")
+	if err != nil {
+		t.Fatalf("EncryptBoundKey err: %v", err)
+	}
+	got, err := DecryptBoundKey(sealed, "merchant_config", "mc-001", "merchant_key")
+	if err != nil || got != "merchant-private-key" {
+		t.Fatalf("DecryptBoundKey exact context: got (%q, %v)", got, err)
+	}
+	if _, err := DecryptBoundKey(sealed, "merchant_config", "mc-001", "api_v3_key"); err == nil {
+		t.Fatal("cross-column ciphertext substitution must fail")
+	}
+	if _, err := DecryptBoundKey(sealed, "merchant_config", "mc-002", "merchant_key"); err == nil {
+		t.Fatal("cross-row ciphertext substitution must fail")
+	}
+	if _, err := DecryptBoundKey(sealed, "sender_config", "mc-001", "merchant_key"); err == nil {
+		t.Fatal("cross-domain ciphertext substitution must fail")
+	}
+
+	legacy, err := EncryptKey("legacy-secret")
+	if err != nil {
+		t.Fatalf("EncryptKey err: %v", err)
+	}
+	gotLegacy, err := DecryptBoundKey(legacy, "merchant_config", "mc-001", "merchant_key")
+	if err != nil || gotLegacy != "legacy-secret" {
+		t.Fatalf("DecryptBoundKey legacy fallback: got (%q, %v)", gotLegacy, err)
+	}
+}

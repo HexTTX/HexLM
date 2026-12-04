@@ -96,7 +96,7 @@ func (s *OAuthAppService) EnabledOAuthApp(userID, issuer string) (*OAuthAppSecre
 	if !row.Enabled {
 		return nil, nil
 	}
-	secret, err := kit.DecryptKey(row.AppSecret)
+	secret, err := kit.DecryptBoundKey(row.AppSecret, "oauth_app", row.UserID+":"+row.Issuer, "app_secret")
 	if err != nil {
 		return nil, err
 	}
@@ -131,7 +131,7 @@ func (s *OAuthAppService) SaveOAuthApp(userID, issuer, appID string, secret *str
 		return OAuthAppView{}, linePolicyInvalid("首次配置需要填写 AppSecret")
 	}
 	if newSecret != "" {
-		encrypted, err := kit.EncryptKey(newSecret)
+		encrypted, err := kit.EncryptBoundKey(newSecret, "oauth_app", userID+":"+issuer, "app_secret")
 		if err != nil {
 			return OAuthAppView{}, err
 		}

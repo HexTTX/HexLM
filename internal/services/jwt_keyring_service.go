@@ -48,7 +48,7 @@ func (s *JWTKeyringService) Sync() error {
 	}
 	switch local := config.GetJWTVersion(); {
 	case row.Version > local:
-		secret, err := kit.DecryptKey(row.Secret)
+		secret, err := kit.DecryptBoundKey(row.Secret, "jwt_keyring", "1", "secret")
 		if err != nil {
 			return err
 		}
@@ -80,7 +80,7 @@ func (s *JWTKeyringService) Rotate(keepSecret bool) (int, error) {
 				return err
 			}
 		}
-		sealed, err := kit.EncryptKey(secret)
+		sealed, err := kit.EncryptBoundKey(secret, "jwt_keyring", "1", "secret")
 		if err != nil {
 			return err
 		}
@@ -93,7 +93,7 @@ func (s *JWTKeyringService) Rotate(keepSecret bool) (int, error) {
 }
 
 func (s *JWTKeyringService) write(secret string, version int) error {
-	sealed, err := kit.EncryptKey(secret)
+	sealed, err := kit.EncryptBoundKey(secret, "jwt_keyring", "1", "secret")
 	if err != nil {
 		return err
 	}

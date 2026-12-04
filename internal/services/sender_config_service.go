@@ -104,7 +104,8 @@ func (s *SenderConfigService) SaveSenderConfig(userID, id string, input SenderCo
 	var saved models.SenderConfig
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		row := models.SenderConfig{}
-		if id != "" {
+		isNew := id == ""
+		if !isNew {
 			current, err := s.find(tx, userID, id)
 			if err != nil {
 				return err
@@ -113,6 +114,8 @@ func (s *SenderConfigService) SaveSenderConfig(userID, id string, input SenderCo
 				return linePolicyInvalid("发信渠道和服务商创建后不能修改")
 			}
 			row = *current
+		} else {
+			row.ID, row.UserID = uuid.NewString(), userID
 		}
 		if err := applySenderConfigInput(&row, input); err != nil {
 			return err
@@ -120,15 +123,14 @@ func (s *SenderConfigService) SaveSenderConfig(userID, id string, input SenderCo
 		row.UpdatedBy = userID
 		if row.Enabled {
 			disable := tx.Model(&models.SenderConfig{}).Where("user_id = ? AND channel = ? AND enabled = ?", userID, row.Channel, true)
-			if row.ID != "" {
+			if !isNew {
 				disable = disable.Where("id <> ?", row.ID)
 			}
 			if err := disable.Update("enabled", false).Error; err != nil {
 				return err
 			}
 		}
-		if row.ID == "" {
-			row.ID, row.UserID = uuid.NewString(), userID
+		if isNew {
 			if err := tx.Create(&row).Error; err != nil {
 				return err
 			}
@@ -261,12 +263,12 @@ func applySenderConfigInput(row *models.SenderConfig, input SenderConfigInput) e
 	row.TemplateVar = strings.TrimSpace(input.TemplateVar)
 	row.Enabled = input.Enabled
 	if accessKey != "" {
-		if row.AccessKey, err = kit.EncryptKey(accessKey); err != nil {
+		if row.AccessKey, err = kit.EncryptBoundKey(accessKey, "sender_config", row.ID, "access_key"); err != nil {
 			return err
 		}
 	}
 	if secret != "" {
-		if row.Secret, err = kit.EncryptKey(secret); err != nil {
+		if row.Secret, err = kit.EncryptBoundKey(secret, "sender_config", row.ID, "secret"); err != nil {
 			return err
 		}
 	}
@@ -360,7 +362,7 @@ func senderKeyValues(row *models.SenderConfig) map[string]string {
 
 func senderDeliveryMap(row *models.SenderConfig) (map[string]string, error) {
 	values := senderKeyValues(row)
-	secret, err := decryptSenderValue(row.Secret)
+	secret, err := decryptSenderValue(row.ID, "secret", row.Secret)
 	if err != nil {
 		return nil, err
 	}
@@ -368,7 +370,7 @@ func senderDeliveryMap(row *models.SenderConfig) (map[string]string, error) {
 		values[models.ConfigEmailPassword] = secret
 		return values, nil
 	}
-	accessKey, err := decryptSenderValue(row.AccessKey)
+	accessKey, err := decryptSenderValue(row.ID, "access_key", row.AccessKey)
 	if err != nil {
 		return nil, err
 	}
@@ -377,11 +379,11 @@ func senderDeliveryMap(row *models.SenderConfig) (map[string]string, error) {
 	return values, nil
 }
 
-func decryptSenderValue(ciphertext string) (string, error) {
+func decryptSenderValue(configID, column, ciphertext string) (string, error) {
 	if ciphertext == "" {
 		return "", nil
 	}
-	return kit.DecryptKey(ciphertext)
+	return kit.DecryptBoundKey(ciphertext, "sender_config", configID, column)
 }
 
 func senderConfigView(row *models.SenderConfig) SenderConfigView {
@@ -393,7 +395,7 @@ func senderConfigView(row *models.SenderConfig) SenderConfigView {
 		Enabled: row.Enabled, UpdatedAt: row.UpdatedAt,
 	}
 	// The access key ID is shown only by its last four characters, enough to tell keys apart.
-	if accessKey, err := decryptSenderValue(row.AccessKey); err == nil && accessKey != "" {
+	if accessKey, err := decryptSenderValue(row.ID, "access_key", row.AccessKey); err == nil && accessKey != "" {
 		view.AccessKey = senderKeyHint(accessKey)
 	}
 	return view

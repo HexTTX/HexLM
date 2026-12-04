@@ -16,11 +16,11 @@ func MerchantWxpayConfig(merchant *models.MerchantConfig) (*payment.WxpayConfig,
 	if merchant.PayChannel != models.PayChannelWeChat {
 		return nil, fmt.Errorf("merchant config %s is not WeChat Pay", merchant.MerchantConfigID)
 	}
-	privateKey, err := openSecret(merchant.MerchantKey)
+	privateKey, err := openSecret(merchant.MerchantConfigID, "merchant_key", merchant.MerchantKey)
 	if err != nil {
 		return nil, fmt.Errorf("open merchant private key: %w", err)
 	}
-	apiV3Key, err := openSecret(merchant.ApiV3Key)
+	apiV3Key, err := openSecret(merchant.MerchantConfigID, "api_v3_key", merchant.ApiV3Key)
 	if err != nil {
 		return nil, fmt.Errorf("open APIv3 key: %w", err)
 	}
@@ -52,9 +52,9 @@ func EncodePlatformCerts(certs []payment.PlatformCert) (string, error) {
 	return string(data), nil
 }
 
-func openSecret(ciphertext string) (string, error) {
+func openSecret(configID, column, ciphertext string) (string, error) {
 	if ciphertext == "" {
 		return "", nil
 	}
-	return kit.DecryptKey(ciphertext)
+	return kit.DecryptBoundKey(ciphertext, "merchant_config", configID, column)
 }

@@ -94,9 +94,11 @@ func TestMerchantConfigsKeepSecretsEncryptedAndReturnOnlyPublicKeys(t *testing.T
 	var stored models.MerchantConfig
 	require.NoError(t, db.First(&stored, "merchant_config_id = ?", view.MerchantConfigID).Error)
 	require.NotEqual(t, *input.MerchantKey, stored.MerchantKey)
-	plain, err := kit.DecryptKey(stored.MerchantKey)
+	plain, err := kit.DecryptBoundKey(stored.MerchantKey, "merchant_config", stored.MerchantConfigID, "merchant_key")
 	require.NoError(t, err)
 	require.Equal(t, strings.TrimSpace(*input.MerchantKey), plain, "stored trimmed")
+	_, crossColumnErr := kit.DecryptBoundKey(stored.MerchantKey, "merchant_config", stored.MerchantConfigID, "api_v3_key")
+	require.Error(t, crossColumnErr, "merchant_key ciphertext must not open as api_v3_key")
 	require.NotEqual(t, merchantTestAPIV3Key, stored.ApiV3Key)
 
 	privatePEM, publicPEM := rsaKeyPairPEM(t)
