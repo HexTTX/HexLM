@@ -18,6 +18,7 @@ import { ref } from 'vue';
 
 export const DEFAULT_HEALTH_INTERVAL_MS = 10_000;
 export const HEALTH_RETRY_INTERVAL_MS = 2_000;
+export const HEALTH_RETRY_MAX_INTERVAL_MS = 30_000;
 
 /**
  * 后端连通性探测。返回 true 表示后端可达。实现由调用方注入
@@ -32,30 +33,95 @@ export const backendDown = ref(false);
 
 let timer: ReturnType<typeof setTimeout> | null = null;
 let stopped = true;
+let consecutiveFailures = 0;
+let activeProbe: BackendPingFn | null = null;
+let activeIntervalMs = DEFAULT_HEALTH_INTERVAL_MS;
+let activeRetryMs = HEALTH_RETRY_INTERVAL_MS;
+let activeMaxRetryMs = HEALTH_RETRY_MAX_INTERVAL_MS;
+let visibilityBound = false;
 
-async function pollingLoop(probe: BackendPingFn, intervalMs: number, retryMs: number): Promise<void> {
-    if (stopped) return;
+function clearPendingTimer(): void {
+    if (timer) {
+        clearTimeout(timer);
+        timer = null;
+    }
+}
+
+function isPageHidden(): boolean {
+    return typeof document !== 'undefined' && document.hidden === true;
+}
+
+export function computeHealthRetryDelay(
+    failures: number,
+    baseRetryMs: number,
+    maxRetryMs: number = HEALTH_RETRY_MAX_INTERVAL_MS,
+    randomFn: () => number = Math.random,
+): number {
+    if (failures <= 1) {
+        return baseRetryMs;
+    }
+    const capped = Math.min(baseRetryMs * (2 ** (failures - 1)), maxRetryMs);
+    // Apply +/-20% jitter so disconnected tabs do not retry in lockstep.
+    const jitterFactor = 0.8 + randomFn() * 0.4;
+    return Math.min(Math.max(Math.round(capped * jitterFactor), baseRetryMs), maxRetryMs);
+}
+
+async function pollingLoop(probe: BackendPingFn, intervalMs: number, retryMs: number, maxRetryMs: number): Promise<void> {
+    if (stopped || isPageHidden()) return;
     const ok = await probe();
     backendDown.value = !ok;
-    if (stopped) return;
-    // 失败时缩短轮询间隔，后端恢复后立即感知。
-    timer = setTimeout(() => void pollingLoop(probe, intervalMs, retryMs), ok ? intervalMs : retryMs);
+    if (ok) {
+        consecutiveFailures = 0;
+    } else {
+        consecutiveFailures += 1;
+    }
+    if (stopped || isPageHidden()) return;
+    const nextDelay = ok
+        ? intervalMs
+        : computeHealthRetryDelay(consecutiveFailures, retryMs, maxRetryMs);
+    clearPendingTimer();
+    timer = setTimeout(() => void pollingLoop(probe, intervalMs, retryMs, maxRetryMs), nextDelay);
+}
+
+function handleVisibilityChange(): void {
+    if (stopped || !activeProbe) return;
+    if (isPageHidden()) {
+        clearPendingTimer();
+        return;
+    }
+    // Returning to the foreground resets retry backoff and probes immediately.
+    consecutiveFailures = 0;
+    clearPendingTimer();
+    void pollingLoop(activeProbe, activeIntervalMs, activeRetryMs, activeMaxRetryMs);
 }
 
 export function startBackendHealthCheck(
     probe: BackendPingFn,
     intervalMs: number = DEFAULT_HEALTH_INTERVAL_MS,
     retryMs: number = HEALTH_RETRY_INTERVAL_MS,
+    maxRetryMs: number = HEALTH_RETRY_MAX_INTERVAL_MS,
 ): void {
     if (!stopped || timer) return;
     stopped = false;
-    void pollingLoop(probe, intervalMs, retryMs);
+    consecutiveFailures = 0;
+    activeProbe = probe;
+    activeIntervalMs = intervalMs;
+    activeRetryMs = retryMs;
+    activeMaxRetryMs = maxRetryMs;
+    if (typeof document !== 'undefined' && !visibilityBound) {
+        document.addEventListener('visibilitychange', handleVisibilityChange);
+        visibilityBound = true;
+    }
+    void pollingLoop(probe, intervalMs, retryMs, maxRetryMs);
 }
 
 export function stopBackendHealthCheck(): void {
     stopped = true;
-    if (timer) {
-        clearTimeout(timer);
-        timer = null;
+    consecutiveFailures = 0;
+    activeProbe = null;
+    clearPendingTimer();
+    if (typeof document !== 'undefined' && visibilityBound) {
+        document.removeEventListener('visibilitychange', handleVisibilityChange);
+        visibilityBound = false;
     }
 }

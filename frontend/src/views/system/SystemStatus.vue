@@ -460,7 +460,7 @@ const servicesTimer = ref<number | null>(null);
 
 // 启动定时器
 const startTimers = () => {
-    if (!componentActive) return;
+    if (!componentActive || document.hidden) return;
     // 先清除旧的
     stopTimers();
 
@@ -468,13 +468,13 @@ const startTimers = () => {
 
     if (!isAgent.value) {
         metricsTimer.value = window.setInterval(() => {
-            if (!isRefreshing.value) loadMetrics();
+            if (!isRefreshing.value && !document.hidden) loadMetrics();
         }, mode.metricsInterval);
     }
 
     // 启动 Services 定时器
     servicesTimer.value = window.setInterval(() => {
-        if (!isRefreshing.value) loadServices();
+        if (!isRefreshing.value && !document.hidden) loadServices();
     }, mode.servicesInterval);
 };
 
@@ -488,6 +488,19 @@ const stopTimers = () => {
         clearInterval(servicesTimer.value);
         servicesTimer.value = null;
     }
+};
+
+const handleVisibilityChange = () => {
+    if (!componentActive) return;
+    if (document.hidden) {
+        stopTimers();
+        return;
+    }
+    if (!isRefreshing.value) {
+        void loadServices();
+        if (!isAgent.value) void loadMetrics();
+    }
+    startTimers();
 };
 
 // 监听模式切换
@@ -514,6 +527,7 @@ watch(overallStatus, (status, previousStatus) => {
 });
 
 onMounted(async () => {
+    document.addEventListener('visibilitychange', handleVisibilityChange);
     const initialLoads = [loadServices(), hydrateCurrentUserEmail()];
     if (!isAgent.value) initialLoads.unshift(loadMetrics());
     await Promise.all(initialLoads);
@@ -525,6 +539,7 @@ onMounted(async () => {
 });
 
 onUnmounted(() => {
+    document.removeEventListener('visibilitychange', handleVisibilityChange);
     metricsRequestController?.abort();
     servicesRequestController?.abort();
     profileRequestController?.abort();

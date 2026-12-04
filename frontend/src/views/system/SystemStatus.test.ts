@@ -530,4 +530,30 @@ describe('SystemStatus', () => {
     expect(wrapper.text()).toContain('正在加载服务状态...')
     expect(wrapper.text()).toContain('正在加载系统指标...')
   })
+
+  it('pauses status polling while the tab is hidden and resumes on return', async () => {
+    vi.useFakeTimers()
+    let hidden = false
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden })
+    try {
+      setupUser('admin')
+      const wrapper = await mountSystemStatus()
+      mockedApiGet.mockClear()
+
+      hidden = true
+      document.dispatchEvent(new Event('visibilitychange'))
+      await vi.advanceTimersByTimeAsync(20_000)
+      expect(mockedApiGet).not.toHaveBeenCalled()
+
+      hidden = false
+      document.dispatchEvent(new Event('visibilitychange'))
+      await flushPromises()
+      expect(mockedApiGet).toHaveBeenCalledWith('/system/services', expect.anything())
+      expect(mockedApiGet).toHaveBeenCalledWith('/system/metrics', expect.anything())
+      wrapper.unmount()
+    } finally {
+      vi.useRealTimers()
+      Object.defineProperty(document, 'hidden', { configurable: true, value: false })
+    }
+  })
 })
