@@ -565,6 +565,7 @@ func applyEnvOverrides(cfg *Config) {
 	applyLoggingEnvOverrides(cfg)
 	applyAuditLogEnvOverrides(cfg)
 	applyAppEnvOverrides(cfg)
+	applyAdmissionEnvOverrides(cfg)
 	applyPreflightEnvOverrides(cfg)
 }
 
@@ -641,6 +642,10 @@ func applyAppEnvOverrides(cfg *Config) {
 	applyTransformedStringEnv("APP_PUBLIC_BASE_URL", &cfg.App.PublicBaseURL, func(value string) string {
 		return strings.TrimRight(value, "/")
 	})
+}
+
+func applyAdmissionEnvOverrides(cfg *Config) {
+	applyPositiveIntEnv("ADMISSION_ARGON2_POOL", &cfg.Admission.Argon2Pool)
 }
 
 func applyPreflightEnvOverrides(cfg *Config) {

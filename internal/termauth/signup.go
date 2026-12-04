@@ -243,13 +243,17 @@ func (a *attempt) signUp(identity *termv1.AccountIdentity) termserver.Outcome {
 	if err != nil {
 		return internalError("sign-up could not check a code", err)
 	}
-	var created *services.Identity
+	var passwordHash string
 	_, err = a.f.admission.hash(a.ctx, func() (bool, error) {
-		var signUpErr error
-		created, _, signUpErr = services.NewIdentityService(a.f.opts.DB).WithContext(a.ctx).SignUp(services.SignUpInput{
-			App: a.app, Contact: contact, Password: password, InviteCode: identity.GetInviteCode(), Now: a.now,
-		})
-		return true, signUpErr
+		var hashErr error
+		passwordHash, hashErr = kit.HashUserPass(password)
+		return true, hashErr
+	})
+	if err != nil {
+		return internalError("sign-up could not hash the password", err)
+	}
+	created, _, err := services.NewIdentityService(a.f.opts.DB).WithContext(a.ctx).SignUp(services.SignUpInput{
+		App: a.app, Contact: contact, PasswordHash: passwordHash, InviteCode: identity.GetInviteCode(), Now: a.now,
 	})
 	if errors.Is(err, services.ErrEmailTaken) || errors.Is(err, services.ErrPhoneTaken) {
 		return a.fail(reject(termv1.Status_STATUS_SUBJECT_TAKEN), "contact_taken")
@@ -307,9 +311,16 @@ func (a *attempt) recover(identity *termv1.AccountIdentity) termserver.Outcome {
 		// A shared enterprise password belongs to everyone on the seat list; only the owner resets it.
 		return a.fail(reject(termv1.Status_STATUS_SHARED_CRED_LOCKED), "shared_credential")
 	}
+	var passwordHash string
 	_, err = a.f.admission.hash(a.ctx, func() (bool, error) {
-		return true, identities.RecoverPassword(a.app.AppID, found.EndUser.EndUserID, password, a.now)
+		var hashErr error
+		passwordHash, hashErr = kit.HashUserPass(password)
+		return true, hashErr
 	})
+	if err != nil {
+		return internalError("recovery could not hash the password", err)
+	}
+	err = identities.RecoverPasswordWithHash(a.app.AppID, found.EndUser.EndUserID, passwordHash, a.now)
 	if err != nil {
 		return internalError("recovery could not set the password", err)
 	}

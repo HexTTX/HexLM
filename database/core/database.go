@@ -701,6 +701,12 @@ func applySQLiteRuntimeSettings(db *gorm.DB, dbCfg config.DatabaseConfig) error 
 	if err := db.Exec("PRAGMA journal_mode = " + journalMode).Error; err != nil {
 		return err
 	}
+	if journalMode == "WAL" {
+		// WAL remains crash-safe at NORMAL synchronous while avoiding an fsync on every commit.
+		if err := db.Exec("PRAGMA synchronous = NORMAL").Error; err != nil {
+			return err
+		}
+	}
 
 	busyTimeoutMS := dbCfg.SQLiteBusyTimeoutMS
 	if busyTimeoutMS <= 0 {
@@ -786,6 +792,9 @@ func sqliteDSN(dbCfg config.DatabaseConfig) string {
 
 	params := url.Values{}
 	params.Add("_pragma", "journal_mode="+journalMode)
+	if journalMode == "WAL" {
+		params.Add("_pragma", "synchronous=NORMAL")
+	}
 	params.Add("_pragma", fmt.Sprintf("busy_timeout=%d", busyTimeoutMS))
 	params.Add("_pragma", fmt.Sprintf("cache_size=%d", cacheSize))
 

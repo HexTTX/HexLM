@@ -67,11 +67,12 @@ type Identity struct {
 // Contacts belong to account identities only. Plaintext never reaches the database: the card
 // number is hashed, the password hashed with Argon2id, and contacts sealed with digests.
 type CreateEndUserInput struct {
-	AppID    string
-	Mode     string
-	UserName string
-	Password string
-	CardCode string
+	AppID        string
+	Mode         string
+	UserName     string
+	Password     string
+	PasswordHash string
+	CardCode     string
 	// DogID is the dog's public key in hex, checked against DogKeyVer; DogSerial is the serial
 	// printed on it. A hardkey identity needs all three.
 	DogID          string
@@ -131,18 +132,18 @@ func buildCredential(input CreateEndUserInput) (models.Credential, error) {
 	hasDog := strings.TrimSpace(input.DogID) != "" || strings.TrimSpace(input.DogSerial) != "" || strings.TrimSpace(input.DogKeyVer) != ""
 	switch input.Mode {
 	case models.EndUserModeAccount:
-		if input.Password == "" || (userName == "" && !hasContact) {
+		if (input.Password == "" && input.PasswordHash == "") || (userName == "" && !hasContact) {
 			return credential, fmt.Errorf("%w: account needs a password and a user name, email or phone", ErrCredentialIncomplete)
 		}
 		if input.CardCode != "" || hasDog {
 			return credential, fmt.Errorf("%w: account takes no card or dog", ErrCredentialIncomplete)
 		}
 	case models.EndUserModeOneCard:
-		if input.CardCode == "" || input.Password != "" || userName != "" || hasDog || hasContact {
+		if input.CardCode == "" || input.Password != "" || input.PasswordHash != "" || userName != "" || hasDog || hasContact {
 			return credential, fmt.Errorf("%w: onecard takes a card number only", ErrCredentialIncomplete)
 		}
 	case models.EndUserModeHardKey:
-		if input.Password != "" || userName != "" || input.CardCode != "" || hasContact {
+		if input.Password != "" || input.PasswordHash != "" || userName != "" || input.CardCode != "" || hasContact {
 			return credential, fmt.Errorf("%w: hardkey takes a dog only", ErrCredentialIncomplete)
 		}
 		dog, err := normalizeDog(DogInput{PublicKey: input.DogID, Serial: input.DogSerial, KeyVer: input.DogKeyVer})
@@ -151,7 +152,7 @@ func buildCredential(input CreateEndUserInput) (models.Credential, error) {
 		}
 		credential.DogID, credential.DogSerial, credential.DogKeyVer = &dog.PublicKey, &dog.Serial, &dog.KeyVer
 	case models.EndUserModeOAuthID:
-		if input.Password != "" || userName != "" || input.CardCode != "" || hasDog || hasContact {
+		if input.Password != "" || input.PasswordHash != "" || userName != "" || input.CardCode != "" || hasDog || hasContact {
 			return credential, fmt.Errorf("%w: oauthid keeps its keys in OAuth bindings", ErrCredentialIncomplete)
 		}
 	default:
@@ -164,7 +165,10 @@ func buildCredential(input CreateEndUserInput) (models.Credential, error) {
 		}
 		credential.UserName = &userName
 	}
-	if input.Password != "" {
+	if input.PasswordHash != "" {
+		hash := input.PasswordHash
+		credential.PasswordHash = &hash
+	} else if input.Password != "" {
 		if err := kit.ValidateAccountPassword(input.Password); err != nil {
 			return credential, err
 		}

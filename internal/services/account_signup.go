@@ -16,9 +16,10 @@ import (
 // SignUpInput is an account someone opens for themselves with a contact they just proved they
 // own through a code.
 type SignUpInput struct {
-	App      *models.App
-	Contact  CodeContact
-	Password string
+	App          *models.App
+	Contact      CodeContact
+	Password     string
+	PasswordHash string
 	// InviteCode is whose invite code the sign-up carried; empty for none.
 	InviteCode string
 	Now        time.Time
@@ -28,7 +29,13 @@ type SignUpInput struct {
 // the line offers one today and the trial cap has room. It reports whether the gift went out. A
 // contact already registered answers ErrEmailTaken or ErrPhoneTaken.
 func (s *IdentityService) SignUp(input SignUpInput) (*Identity, bool, error) {
-	create := CreateEndUserInput{AppID: input.App.AppID, Mode: models.EndUserModeAccount, Password: input.Password, Now: input.Now}
+	create := CreateEndUserInput{
+		AppID:        input.App.AppID,
+		Mode:         models.EndUserModeAccount,
+		Password:     input.Password,
+		PasswordHash: input.PasswordHash,
+		Now:          input.Now,
+	}
 	if input.Contact.Kind == kit.ContactEmail {
 		create.Email = input.Contact.Normalized
 	} else {
@@ -142,15 +149,9 @@ var ErrContactUnverified = errors.New("contact is not verified")
 // revokes every device chain of the identity: whoever signed in before must sign in again. The
 // caller ends the identity's sessions.
 func (s *IdentityService) RecoverPassword(appID, endUserID, password string, now time.Time) error {
-	identity, err := s.Get(appID, endUserID)
+	identity, err := s.validateRecoverTarget(appID, endUserID)
 	if err != nil {
 		return err
-	}
-	if identity.EndUser.Mode != models.EndUserModeAccount {
-		return ErrPasswordNotApplicable
-	}
-	if identity.Credential.ContactVerifiedAt == nil {
-		return ErrContactUnverified
 	}
 	if err := kit.ValidateAccountPassword(password); err != nil {
 		return err
@@ -159,9 +160,37 @@ func (s *IdentityService) RecoverPassword(appID, endUserID, password string, now
 	if err != nil {
 		return err
 	}
+	return s.applyRecoveredPasswordHash(appID, endUserID, identity.Credential.CredentialID, hash, now)
+}
+
+// RecoverPasswordWithHash applies a pre-hashed password during account recovery so callers that
+// bound KDF concurrency do not hold a hash slot across database transactions.
+func (s *IdentityService) RecoverPasswordWithHash(appID, endUserID, passwordHash string, now time.Time) error {
+	identity, err := s.validateRecoverTarget(appID, endUserID)
+	if err != nil {
+		return err
+	}
+	return s.applyRecoveredPasswordHash(appID, endUserID, identity.Credential.CredentialID, passwordHash, now)
+}
+
+func (s *IdentityService) validateRecoverTarget(appID, endUserID string) (*Identity, error) {
+	identity, err := s.Get(appID, endUserID)
+	if err != nil {
+		return nil, err
+	}
+	if identity.EndUser.Mode != models.EndUserModeAccount {
+		return nil, ErrPasswordNotApplicable
+	}
+	if identity.Credential.ContactVerifiedAt == nil {
+		return nil, ErrContactUnverified
+	}
+	return identity, nil
+}
+
+func (s *IdentityService) applyRecoveredPasswordHash(appID, endUserID, credentialID, passwordHash string, now time.Time) error {
 	return s.db.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Model(&models.Credential{}).Where("credential_id = ?", identity.Credential.CredentialID).
-			Updates(map[string]any{"password_hash": hash, "updated_at": now}).Error; err != nil {
+		if err := tx.Model(&models.Credential{}).Where("credential_id = ?", credentialID).
+			Updates(map[string]any{"password_hash": passwordHash, "updated_at": now}).Error; err != nil {
 			return err
 		}
 		_, err := revokeEndUserChainsTx(tx, appID, endUserID, now)

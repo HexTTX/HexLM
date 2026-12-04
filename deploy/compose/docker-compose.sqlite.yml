@@ -49,6 +49,8 @@ services:
       DB_AUTO_MIGRATE: ${DB_AUTO_MIGRATE:-false}
       DB_AUTO_SEED: ${DB_AUTO_SEED:-false}
       LOG_LEVEL: ${LOG_LEVEL:-info}
+      GOMEMLIMIT: ${HEXLM_GOMEMLIMIT:-320MiB}
+      ADMISSION_ARGON2_POOL: ${ADMISSION_ARGON2_POOL:-2}
       JWT_SECRET: ${JWT_SECRET:-}
       HEXLM_SECRETS_FILE: ${HEXLM_SECRETS_FILE:-/app/secrets/hexlm-secrets.json}
     volumes:
