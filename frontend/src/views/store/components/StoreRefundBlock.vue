@@ -79,7 +79,7 @@ function submit() {
                     data-testid="order-refund-input"
                     rows="3"
                     placeholder="写下为什么要退，卖家会看到"
-                    class="min-h-[76px] resize-none text-sm"
+                    class="app-control-panel min-h-[76px] resize-none bg-background/70 text-sm"
                     :disabled="submitting"
                 />
                 <p v-if="error" data-testid="order-refund-error" class="text-xs text-destructive">{{ error }}</p>

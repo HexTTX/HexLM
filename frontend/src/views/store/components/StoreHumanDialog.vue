@@ -66,7 +66,7 @@ function another() {
                     spellcheck="false"
                     maxlength="8"
                     placeholder="不区分大小写"
-                    class="h-10"
+                    class="app-control-panel h-10 bg-background/70 font-mono"
                     :aria-invalid="question.wrong"
                 />
                 <p v-if="question.wrong" data-testid="store-human-wrong" class="text-xs text-destructive">答错了，换一道再试</p>

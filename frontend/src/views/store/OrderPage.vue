@@ -208,8 +208,8 @@ onBeforeUnmount(() => {
 <template>
     <StoreShell :line-name="order?.line_name ?? ''" :line-icon="order?.line_icon ?? ''">
         <template #actions>
-            <RouterLink v-if="storeLink" data-testid="order-back" :to="storeLink" class="flex shrink-0 items-center gap-1 text-sm text-primary">
-                <ArrowLeft class="h-4 w-4" /> 回到网店
+            <RouterLink v-if="storeLink" data-testid="order-back" :to="storeLink" class="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-border/80 bg-background/70 px-3 text-xs font-medium text-foreground transition-colors hover:border-primary/40 hover:text-primary">
+                <ArrowLeft class="h-3.5 w-3.5" /> 回到网店
             </RouterLink>
         </template>
 
@@ -226,113 +226,117 @@ onBeforeUnmount(() => {
             </Button>
         </div>
 
-        <section v-else-if="order" data-testid="order-card" class="mx-auto max-w-md rounded-lg border border-border bg-card p-4 sm:p-6">
-            <h2 data-testid="order-status" class="flex items-center gap-2 text-lg font-semibold">
-                <Clock v-if="order.status === 'Created'" class="h-5 w-5 text-primary" />
-                <Loader2 v-else-if="order.status === 'Paid'" class="h-5 w-5 animate-spin text-primary" />
-                <CheckCircle2 v-else-if="order.status === 'Fulfilled'" class="h-5 w-5 text-success" />
-                <XCircle v-else-if="order.status === 'Closed'" class="h-5 w-5 text-muted-foreground" />
-                <Undo2 v-else class="h-5 w-5 text-muted-foreground" />
-                {{ statusWords[order.status] ?? order.status }}
-            </h2>
-
-            <dl data-testid="order-facts" class="mt-3 grid grid-cols-[4rem_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-sm">
-                <dt class="text-muted-foreground">商品</dt>
-                <dd data-testid="order-item" class="truncate">{{ storeItemTitle(order) }}</dd>
-                <dt class="text-muted-foreground">金额</dt>
-                <dd data-testid="order-amount" class="font-mono">
-                    {{ formatYuan(order.amount_minor) }}
-                    <span v-if="order.discount_minor" data-testid="order-discount" class="ml-1.5 font-sans text-xs text-muted-foreground">已优惠 {{ formatYuan(order.discount_minor) }}</span>
-                </dd>
-                <dt class="text-muted-foreground">订单号</dt>
-                <dd class="flex items-center gap-1">
-                    <span data-testid="order-code" class="font-mono">{{ order.display_code }}</span>
-                    <TooltipButton data-testid="order-code-copy" label="复制订单号" variant="ghost" size="icon" class="h-6 w-6" @click="copy(order.display_code)">
-                        <Copy class="h-3.5 w-3.5" />
-                    </TooltipButton>
-                </dd>
-                <dt class="text-muted-foreground">下单</dt>
-                <dd data-testid="order-time">{{ formatDateTime(order.purchased_at, 'datetime') }}</dd>
-            </dl>
-
-            <div data-testid="order-state" class="mt-4 border-t border-border/60 pt-4">
-                <template v-if="order.status === 'Created'">
-                    <p data-testid="order-remaining" class="mb-3 text-sm text-muted-foreground">剩余 <span class="font-mono font-semibold text-foreground">{{ remaining }}</span>，到时自动关闭</p>
-
-                    <div v-if="order.pay" class="flex flex-col items-center gap-3">
-                        <template v-if="order.pay.kind === 'qr'">
-                            <StoreQrImage :content="order.pay.content" />
-                            <p data-testid="order-scan-hint" class="text-sm text-muted-foreground">用{{ walletLabel }}扫一扫</p>
-                        </template>
-                        <a v-else data-testid="order-open-wallet" :href="order.pay.content" rel="noreferrer" class="inline-flex h-10 w-full items-center justify-center rounded-md bg-primary text-sm font-semibold text-primary-foreground">
-                            去{{ walletLabel }}付款
-                        </a>
-                    </div>
-
-                    <p v-else-if="order.pay_lapsed" data-testid="order-lapsed" class="text-sm text-muted-foreground">
-                        <span class="hidden sm:inline">这一单没能下到付款渠道，请回网店重新下单</span>
-                        <span class="sm:hidden">没能下单，请回网店重下</span>
-                    </p>
-
-                    <div v-else class="space-y-3">
-                        <StoreWalletPicker v-model="wallet" :wallets="order.wallets ?? []" :disabled="paying" />
-                        <Button v-if="(order.wallets ?? []).length > 0" data-testid="order-pay" class="w-full" :disabled="!wallet || paying || guard.coolingDown.value" @click="pay">
-                            <Loader2 v-if="paying" class="mr-2 h-4 w-4 animate-spin" />
-                            去付款
-                        </Button>
-                    </div>
-                    <!-- Only while a wallet can still be picked; a lapsed order says what to do itself. -->
-                    <p v-if="shownPayError && !order.pay && !order.pay_lapsed" data-testid="order-pay-error" class="mt-3 text-sm text-destructive">{{ shownPayError }}</p>
-
-                    <RouterLink v-if="storeLink && (order.pay || order.pay_lapsed)" data-testid="order-switch" :to="storeLink" class="mt-4 block text-center text-xs text-primary">
-                        换一种付款方式
-                    </RouterLink>
-                </template>
-
-                <template v-else-if="order.status === 'Paid'">
-                    <p v-if="order.stuck" data-testid="order-stuck" class="text-sm text-warning">
-                        <span class="hidden sm:inline">已收款，卡号正在处理，请记下订单号联系卖家</span>
-                        <span class="sm:hidden">卡号正在处理，请记下订单号找卖家</span>
-                    </p>
-                    <p v-else data-testid="order-issuing" class="text-sm text-muted-foreground">已收款，正在发卡</p>
-                </template>
-
-                <template v-else-if="order.status === 'Fulfilled'">
-                    <ul data-testid="order-cards" class="space-y-2">
-                        <li v-for="(card, index) in order.cards ?? []" :key="index" data-testid="order-card-row" class="flex items-center justify-between gap-2 rounded-md border border-border/60 px-3 py-2">
-                            <span v-if="card.code" data-testid="order-card-code" class="select-all font-mono text-sm tracking-wide">{{ card.code }}</span>
-                            <span v-else data-testid="order-card-state" class="text-sm text-muted-foreground">{{ STORE_CARD_STATE_LABELS[card.state] }}</span>
-                            <TooltipButton v-if="card.code" data-testid="order-card-copy" label="复制卡号" variant="ghost" size="icon" class="h-7 w-7 shrink-0" @click="copy(card.code)">
-                                <Copy class="h-3.5 w-3.5" />
-                            </TooltipButton>
-                        </li>
-                    </ul>
-                    <p v-if="(order.cards ?? []).some(card => card.code)" data-testid="order-redeem-hint" class="mt-3 text-xs text-muted-foreground">
-                        兑换期限到
-                        <HoverTooltip content="过期作废">
-                            <span class="font-medium text-foreground">{{ formatDateTime(order.cards?.[0]?.expires_at, 'datetime') }}</span>
-                        </HoverTooltip>，请在软件里兑换
-                    </p>
-                </template>
-
-                <div v-else-if="order.status === 'Closed'" class="space-y-3">
-                    <p data-testid="order-closed" class="text-sm text-muted-foreground">订单已关闭，没有扣款</p>
-                    <RouterLink v-if="storeLink" data-testid="order-closed-back" :to="storeLink" class="inline-flex h-9 items-center rounded-md border border-border px-3 text-sm">回到网店</RouterLink>
-                </div>
-
-                <p v-else data-testid="order-refunded" class="text-sm text-muted-foreground">这一单已退款，钱已原路退回，卡号已作废</p>
+        <section v-else-if="order" data-testid="order-card" class="mx-auto max-w-lg overflow-hidden rounded-xl border border-border/80 bg-card shadow-sm">
+            <div class="border-b border-border/60 bg-muted/20 px-5 py-4 sm:px-6">
+                <h2 data-testid="order-status" class="flex items-center gap-2 text-base font-semibold">
+                    <Clock v-if="order.status === 'Created'" class="h-5 w-5 text-primary" />
+                    <Loader2 v-else-if="order.status === 'Paid'" class="h-5 w-5 animate-spin text-primary" />
+                    <CheckCircle2 v-else-if="order.status === 'Fulfilled'" class="h-5 w-5 text-success" />
+                    <XCircle v-else-if="order.status === 'Closed'" class="h-5 w-5 text-muted-foreground" />
+                    <Undo2 v-else class="h-5 w-5 text-muted-foreground" />
+                    {{ statusWords[order.status] ?? order.status }}
+                </h2>
             </div>
 
-            <StoreRefundBlock
-                v-if="order.refund && (order.refund.can_ask || (order.refund.status && order.refund.status !== 'Refunded'))"
-                :refund="order.refund"
-                :submitting="asking"
-                :error="askError"
-                @ask="askRefund"
-            />
+            <div class="p-5 sm:p-6">
+                <dl data-testid="order-facts" class="grid grid-cols-[4rem_minmax(0,1fr)] gap-x-3 gap-y-2 rounded-lg border border-border/60 bg-muted/15 p-3.5 text-sm">
+                    <dt class="text-xs leading-5 text-muted-foreground">商品</dt>
+                    <dd data-testid="order-item" class="truncate font-medium text-foreground">{{ storeItemTitle(order) }}</dd>
+                    <dt class="text-xs leading-5 text-muted-foreground">金额</dt>
+                    <dd data-testid="order-amount" class="font-mono font-semibold tabular-nums text-foreground">
+                        {{ formatYuan(order.amount_minor) }}
+                        <span v-if="order.discount_minor" data-testid="order-discount" class="ml-1.5 font-sans text-xs font-normal text-primary">已优惠 {{ formatYuan(order.discount_minor) }}</span>
+                    </dd>
+                    <dt class="text-xs leading-5 text-muted-foreground">订单号</dt>
+                    <dd class="flex items-center gap-1">
+                        <span data-testid="order-code" class="font-mono text-xs tabular-nums">{{ order.display_code }}</span>
+                        <TooltipButton data-testid="order-code-copy" label="复制订单号" variant="ghost" size="icon" class="h-6 w-6 text-muted-foreground hover:text-foreground" @click="copy(order.display_code)">
+                            <Copy class="h-3.5 w-3.5" />
+                        </TooltipButton>
+                    </dd>
+                    <dt class="text-xs leading-5 text-muted-foreground">下单</dt>
+                    <dd data-testid="order-time" class="font-mono text-xs leading-5 tabular-nums text-muted-foreground">{{ formatDateTime(order.purchased_at, 'datetime') }}</dd>
+                </dl>
+
+                <div data-testid="order-state" class="mt-5 border-t border-border/60 pt-5">
+                    <template v-if="order.status === 'Created'">
+                        <p data-testid="order-remaining" class="mb-4 text-center text-sm text-muted-foreground">剩余 <span class="font-mono font-semibold tabular-nums text-foreground">{{ remaining }}</span>，到时自动关闭</p>
+
+                        <div v-if="order.pay" class="flex flex-col items-center gap-3">
+                            <template v-if="order.pay.kind === 'qr'">
+                                <StoreQrImage :content="order.pay.content" />
+                                <p data-testid="order-scan-hint" class="text-sm text-muted-foreground">用{{ walletLabel }}扫一扫</p>
+                            </template>
+                            <a v-else data-testid="order-open-wallet" :href="order.pay.content" rel="noreferrer" class="inline-flex h-11 w-full items-center justify-center rounded-lg bg-primary text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90">
+                                去{{ walletLabel }}付款
+                            </a>
+                        </div>
+
+                        <p v-else-if="order.pay_lapsed" data-testid="order-lapsed" class="text-center text-sm text-muted-foreground">
+                            <span class="hidden sm:inline">这一单没能下到付款渠道，请回网店重新下单</span>
+                            <span class="sm:hidden">没能下单，请回网店重下</span>
+                        </p>
+
+                        <div v-else class="space-y-3">
+                            <StoreWalletPicker v-model="wallet" :wallets="order.wallets ?? []" :disabled="paying" />
+                            <Button v-if="(order.wallets ?? []).length > 0" data-testid="order-pay" class="h-11 w-full rounded-lg text-sm font-semibold" :disabled="!wallet || paying || guard.coolingDown.value" @click="pay">
+                                <Loader2 v-if="paying" class="mr-2 h-4 w-4 animate-spin" />
+                                去付款
+                            </Button>
+                        </div>
+                        <!-- Only while a wallet can still be picked; a lapsed order says what to do itself. -->
+                        <p v-if="shownPayError && !order.pay && !order.pay_lapsed" data-testid="order-pay-error" class="mt-3 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">{{ shownPayError }}</p>
+
+                        <RouterLink v-if="storeLink && (order.pay || order.pay_lapsed)" data-testid="order-switch" :to="storeLink" class="mt-4 block text-center text-xs font-medium text-primary hover:underline">
+                            换一种付款方式
+                        </RouterLink>
+                    </template>
+
+                    <template v-else-if="order.status === 'Paid'">
+                        <p v-if="order.stuck" data-testid="order-stuck" class="rounded-lg border border-warning/30 bg-warning/10 px-3.5 py-2.5 text-sm text-warning">
+                            <span class="hidden sm:inline">已收款，卡号正在处理，请记下订单号联系卖家</span>
+                            <span class="sm:hidden">卡号正在处理，请记下订单号找卖家</span>
+                        </p>
+                        <p v-else data-testid="order-issuing" class="text-center text-sm text-muted-foreground">已收款，正在发卡</p>
+                    </template>
+
+                    <template v-else-if="order.status === 'Fulfilled'">
+                        <ul data-testid="order-cards" class="space-y-2">
+                            <li v-for="(card, index) in order.cards ?? []" :key="index" data-testid="order-card-row" class="flex items-center justify-between gap-2 rounded-lg border border-border/70 bg-muted/20 px-3.5 py-2.5 transition-colors hover:bg-muted/35">
+                                <span v-if="card.code" data-testid="order-card-code" class="select-all font-mono text-sm font-medium tracking-wide text-foreground">{{ card.code }}</span>
+                                <span v-else data-testid="order-card-state" class="text-sm text-muted-foreground">{{ STORE_CARD_STATE_LABELS[card.state] }}</span>
+                                <TooltipButton v-if="card.code" data-testid="order-card-copy" label="复制卡号" variant="ghost" size="icon" class="h-7 w-7 shrink-0 text-muted-foreground hover:text-foreground" @click="copy(card.code)">
+                                    <Copy class="h-3.5 w-3.5" />
+                                </TooltipButton>
+                            </li>
+                        </ul>
+                        <p v-if="(order.cards ?? []).some(card => card.code)" data-testid="order-redeem-hint" class="mt-3 text-xs text-muted-foreground">
+                            兑换期限到
+                            <HoverTooltip content="过期作废">
+                                <span class="font-mono font-medium tabular-nums text-foreground">{{ formatDateTime(order.cards?.[0]?.expires_at, 'datetime') }}</span>
+                            </HoverTooltip>，请在软件里兑换
+                        </p>
+                    </template>
+
+                    <div v-else-if="order.status === 'Closed'" class="space-y-3">
+                        <p data-testid="order-closed" class="text-sm text-muted-foreground">订单已关闭，没有扣款</p>
+                        <RouterLink v-if="storeLink" data-testid="order-closed-back" :to="storeLink" class="inline-flex h-9 items-center rounded-lg border border-border px-3.5 text-sm font-medium transition-colors hover:border-primary/40 hover:text-primary">回到网店</RouterLink>
+                    </div>
+
+                    <p v-else data-testid="order-refunded" class="text-sm text-muted-foreground">这一单已退款，钱已原路退回，卡号已作废</p>
+                </div>
+
+                <StoreRefundBlock
+                    v-if="order.refund && (order.refund.can_ask || (order.refund.status && order.refund.status !== 'Refunded'))"
+                    :refund="order.refund"
+                    :submitting="asking"
+                    :error="askError"
+                    @ask="askRefund"
+                />
+            </div>
         </section>
 
-        <div v-if="order && !loadError && contact" data-testid="order-contact" class="mx-auto mt-3 flex max-w-md items-center justify-between gap-3 rounded-lg border border-border bg-card px-4 py-3">
+        <div v-if="order && !loadError && contact" data-testid="order-contact" class="mx-auto mt-4 flex max-w-lg items-center justify-between gap-3 rounded-xl border border-border/80 bg-card px-5 py-3.5 shadow-sm">
             <p class="text-xs text-muted-foreground">有问题报订单号找卖家</p>
             <StoreContactButton :contact="contact" />
         </div>

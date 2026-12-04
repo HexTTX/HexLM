@@ -23,13 +23,13 @@ const label = () => props.contact.label.trim() || STORE_NOTICE_LABEL_DEFAULT;
         :href="isStoreNoticeWebAddress(contact.value) ? contact.value : undefined"
         target="_blank"
         rel="noopener noreferrer"
-        class="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md border border-primary/40 px-3 text-xs font-medium text-primary hover:bg-primary/5"
+        class="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-border/80 bg-background/70 px-3 text-xs font-medium text-foreground transition-colors hover:border-primary/40 hover:bg-primary/5 hover:text-primary"
     >
-        <ExternalLink class="h-3.5 w-3.5" /> {{ label() }}
+        <ExternalLink class="h-3.5 w-3.5 text-muted-foreground" /> {{ label() }}
     </a>
     <template v-else>
-        <Button data-testid="store-contact-open" variant="outline" size="sm" class="h-8 shrink-0 border-primary/40 px-3 text-xs text-primary hover:bg-primary/5 hover:text-primary" @click="open = true">
-            <MessageCircle class="mr-1.5 h-3.5 w-3.5" /> {{ label() }}
+        <Button data-testid="store-contact-open" variant="outline" size="sm" class="h-8 shrink-0 rounded-lg border-border/80 bg-background/70 px-3 text-xs font-medium text-foreground hover:border-primary/40 hover:bg-primary/5 hover:text-primary" @click="open = true">
+            <MessageCircle class="mr-1.5 h-3.5 w-3.5 text-muted-foreground" /> {{ label() }}
         </Button>
         <Dialog :open="open" @update:open="open = $event">
             <DialogContent data-testid="store-contact-dialog" class="max-w-[360px]">

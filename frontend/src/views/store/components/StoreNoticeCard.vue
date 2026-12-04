@@ -37,36 +37,44 @@ onMounted(measure);
 </script>
 
 <template>
-    <section data-testid="store-notice" class="rounded-lg border border-border bg-card p-4" aria-label="商城公告">
-        <div class="flex items-center justify-between gap-3">
-            <h2 class="flex min-w-0 items-center gap-2 text-sm font-semibold">
-                <Megaphone class="h-4 w-4 shrink-0 text-primary" />
+    <section
+        data-testid="store-notice"
+        class="overflow-hidden rounded-xl border border-border/75 bg-card/90 shadow-sm"
+        aria-label="商城公告"
+    >
+        <div class="flex items-center justify-between gap-3 border-b border-border/50 bg-muted/20 px-4 py-3 sm:px-5">
+            <h2 class="flex min-w-0 items-center gap-2.5 text-sm font-semibold text-foreground">
+                <span class="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-primary/12 text-primary">
+                    <Megaphone class="h-3.5 w-3.5" />
+                </span>
                 <span data-testid="store-notice-title" class="truncate">{{ notice.title || '公告' }}</span>
             </h2>
             <div v-if="notice.contact" data-testid="store-notice-contact-wide" class="hidden shrink-0 sm:block">
                 <StoreContactButton :contact="notice.contact" />
             </div>
         </div>
-        <div
-            v-if="html"
-            ref="body"
-            data-testid="store-notice-body"
-            class="store-notice-body mt-2 overflow-hidden break-words text-sm leading-[22px] text-foreground/90"
-            :class="folds && !expanded ? 'max-h-[132px]' : ''"
-            v-html="html"
-        />
-        <button
-            v-if="folds"
-            type="button"
-            data-testid="store-notice-toggle"
-            class="mt-1 flex items-center gap-1 text-xs text-primary"
-            @click="expanded = !expanded"
-        >
-            <template v-if="expanded"><ChevronUp class="h-3.5 w-3.5" /> 收起</template>
-            <template v-else><ChevronDown class="h-3.5 w-3.5" /> 展开全部</template>
-        </button>
-        <div v-if="notice.contact" data-testid="store-notice-contact-phone" class="mt-3 sm:hidden">
-            <StoreContactButton :contact="notice.contact" />
+        <div v-if="html || notice.contact" class="px-4 py-3.5 sm:px-5">
+            <div
+                v-if="html"
+                ref="body"
+                data-testid="store-notice-body"
+                class="store-notice-body overflow-hidden break-words text-[13px] leading-[22px] text-foreground/85"
+                :class="folds && !expanded ? 'max-h-[132px]' : ''"
+                v-html="html"
+            />
+            <button
+                v-if="folds"
+                type="button"
+                data-testid="store-notice-toggle"
+                class="mt-2 inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
+                @click="expanded = !expanded"
+            >
+                <template v-if="expanded"><ChevronUp class="h-3.5 w-3.5" /> 收起</template>
+                <template v-else><ChevronDown class="h-3.5 w-3.5" /> 展开全部</template>
+            </button>
+            <div v-if="notice.contact" data-testid="store-notice-contact-phone" class="mt-3 sm:hidden">
+                <StoreContactButton :contact="notice.contact" />
+            </div>
         </div>
     </section>
 </template>
@@ -75,6 +83,11 @@ onMounted(measure);
 .store-notice-body :deep(p) {
     margin: 0;
 }
+.store-notice-body :deep(p + p),
+.store-notice-body :deep(p + ul),
+.store-notice-body :deep(p + ol) {
+    margin-top: 0.375rem;
+}
 .store-notice-body :deep(ul) {
     list-style: disc;
     padding-left: 1.25rem;
@@ -82,6 +95,9 @@ onMounted(measure);
 .store-notice-body :deep(ol) {
     list-style: decimal;
     padding-left: 1.25rem;
+}
+.store-notice-body :deep(li + li) {
+    margin-top: 0.125rem;
 }
 .store-notice-body :deep(a) {
     color: hsl(var(--primary));

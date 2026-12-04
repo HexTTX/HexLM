@@ -7,7 +7,7 @@
 // code, see what it takes off and order with it.
 import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { AlertTriangle, Loader2, Smartphone, Store, QrCode } from 'lucide-vue-next';
+import { AlertTriangle, Clock, Loader2, ShieldCheck, Smartphone, Store, Tag, QrCode } from 'lucide-vue-next';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -205,7 +205,7 @@ watch(storeId, load);
 <template>
     <StoreShell :line-name="view?.line_name ?? ''" :line-icon="view?.line_icon ?? ''">
         <!-- Right under the line name, above whatever the store shows. -->
-        <StoreNoticeCard v-if="!loading && !loadError && view?.open && hasNotice" class="mb-4" :notice="notice" />
+        <StoreNoticeCard v-if="!loading && !loadError && view?.open && hasNotice" class="mb-6" :notice="notice" />
 
         <div v-if="loading" data-testid="store-loading" class="flex h-48 items-center justify-center text-sm text-muted-foreground">
             <Loader2 class="mr-2 h-4 w-4 animate-spin" /> 正在打开网店
@@ -234,16 +234,19 @@ watch(storeId, load);
         </div>
 
         <template v-else-if="view">
-            <p v-if="chatApp" data-testid="store-in-app" class="mb-4 flex items-center gap-2 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-warning">
+            <p v-if="chatApp" data-testid="store-in-app" class="mb-5 flex items-center gap-2 rounded-xl border border-warning/40 bg-warning/10 px-4 py-2.5 text-sm text-warning">
                 <AlertTriangle class="h-4 w-4 shrink-0" />
                 点右上角，用浏览器打开才能付款
             </p>
 
-            <div data-testid="store-layout" class="grid gap-4 pb-24 lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start lg:pb-0">
-                <section data-testid="store-items" class="space-y-4" aria-label="商品">
+            <div data-testid="store-layout" class="grid gap-6 pb-28 lg:grid-cols-[minmax(0,1fr)_360px] lg:items-start lg:pb-0">
+                <section data-testid="store-items" class="space-y-6" aria-label="商品">
                     <div v-for="group in groups" :key="group.type" data-testid="store-group" role="radiogroup" :aria-label="group.label">
-                        <h2 v-if="groups.length > 1" data-testid="store-group-label" class="mb-2 text-sm font-semibold text-muted-foreground">{{ group.label }}</h2>
-                        <div class="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                        <div v-if="groups.length > 1" class="mb-3 flex items-center justify-between border-b border-border/50 pb-2">
+                            <h2 data-testid="store-group-label" class="text-xs font-semibold tracking-wider text-muted-foreground">{{ group.label }}</h2>
+                            <span class="font-mono text-[11px] tabular-nums text-muted-foreground/70">{{ group.items.length }} 项</span>
+                        </div>
+                        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
                             <StoreItemCard
                                 v-for="item in group.items"
                                 :key="storeItemKey(item)"
@@ -255,70 +258,98 @@ watch(storeId, load);
                     </div>
                 </section>
 
-                <section data-testid="store-pay-card" class="space-y-3 rounded-lg border border-border bg-card p-4 lg:sticky lg:top-4" aria-label="付款">
-                    <div class="flex items-baseline justify-between gap-2">
-                        <h2 class="text-sm font-semibold">付款</h2>
-                        <span data-testid="store-pay-item" class="min-w-0 truncate text-sm text-muted-foreground">{{ selected ? storeItemTitle(selected) : '先选一件商品' }}</span>
+                <section data-testid="store-pay-card" class="overflow-hidden rounded-xl border border-border/80 bg-card shadow-sm lg:sticky lg:top-24" aria-label="付款">
+                    <div class="border-b border-border/60 bg-muted/20 px-5 py-4">
+                        <div class="flex items-center justify-between gap-2">
+                            <h2 class="text-sm font-semibold text-foreground">付款</h2>
+                            <span class="inline-flex items-center gap-1 text-[11px] text-muted-foreground">
+                                <ShieldCheck class="h-3.5 w-3.5 text-primary" />
+                                即时发卡
+                            </span>
+                        </div>
+                        <div class="mt-3 flex items-baseline justify-between gap-3 rounded-lg border border-border/60 bg-background/60 px-3 py-2.5">
+                            <span data-testid="store-pay-item" :class="['min-w-0 truncate text-sm font-medium', selected ? 'text-foreground' : 'text-muted-foreground']">{{ selected ? storeItemTitle(selected) : '先选一件商品' }}</span>
+                            <span v-if="selected" class="shrink-0 font-mono text-sm font-semibold tabular-nums text-foreground">{{ formatYuan(selected.amount_minor) }}</span>
+                        </div>
+                        <p v-if="selected?.sale_ends_at" data-testid="store-sale-until" class="mt-2 inline-flex items-center gap-1 text-xs font-medium text-primary">
+                            <Clock class="h-3.5 w-3.5 shrink-0" />
+                            限时折扣至 {{ momentWords(selected.sale_ends_at) }}
+                        </p>
                     </div>
-                    <StoreWalletPicker v-model="wallet" :wallets="view.wallets" :disabled="submitting" />
-                    <button
-                        v-if="isPhone && view.wallets.length > 0"
-                        type="button"
-                        data-testid="store-mode-toggle"
-                        class="flex items-center gap-1 text-xs text-primary"
-                        @click="mode = mode === 'mobile' ? 'scan' : 'mobile'"
-                    >
-                        <QrCode v-if="mode === 'mobile'" class="h-3.5 w-3.5" />
-                        <Smartphone v-else class="h-3.5 w-3.5" />
-                        {{ mode === 'mobile' ? '改用扫码' : '改用手机付款' }}
-                    </button>
-                    <div v-if="view.email_enabled" class="space-y-1.5">
-                        <Label for="store-email" class="text-xs text-muted-foreground">邮箱（选填，卡号也发一份过去）</Label>
-                        <Input id="store-email" v-model="email" data-testid="store-email" type="email" inputmode="email" autocomplete="email" maxlength="128" placeholder="name@example.com" class="h-10" />
-                        <p v-if="emailError" data-testid="store-email-error" class="text-xs text-destructive">{{ emailError }}</p>
-                    </div>
-                    <p v-if="selected?.sale_ends_at" data-testid="store-sale-until" class="text-xs text-primary">限时折扣至 {{ momentWords(selected.sale_ends_at) }}</p>
-                    <div v-if="takesCoupon" class="space-y-1.5">
-                        <Label for="store-coupon" class="text-xs text-muted-foreground">优惠券码（选填）</Label>
-                        <div class="flex gap-2">
-                            <Input
-                                id="store-coupon"
-                                v-model="couponCode"
-                                data-testid="store-coupon"
-                                :maxlength="STORE_COUPON_CODE_MAX"
-                                autocomplete="off"
-                                spellcheck="false"
-                                placeholder="有券码就填"
-                                class="h-10 min-w-0 flex-1 font-mono uppercase"
-                            />
-                            <Button data-testid="store-coupon-apply" variant="outline" class="h-10 shrink-0" :disabled="applying || !couponCode.trim() || submitting" @click="applyCoupon()">
-                                <Loader2 v-if="applying" class="mr-1.5 h-4 w-4 animate-spin" />
-                                使用
+
+                    <div class="space-y-4 p-5">
+                        <div class="space-y-2">
+                            <span class="block text-xs font-medium text-muted-foreground">付款方式</span>
+                            <StoreWalletPicker v-model="wallet" :wallets="view.wallets" :disabled="submitting" />
+                            <button
+                                v-if="isPhone && view.wallets.length > 0"
+                                type="button"
+                                data-testid="store-mode-toggle"
+                                class="flex items-center gap-1 text-xs font-medium text-primary hover:underline"
+                                @click="mode = mode === 'mobile' ? 'scan' : 'mobile'"
+                            >
+                                <QrCode v-if="mode === 'mobile'" class="h-3.5 w-3.5" />
+                                <Smartphone v-else class="h-3.5 w-3.5" />
+                                {{ mode === 'mobile' ? '改用扫码' : '改用手机付款' }}
+                            </button>
+                        </div>
+
+                        <div v-if="view.email_enabled" class="space-y-1.5">
+                            <Label for="store-email" class="text-xs font-medium text-muted-foreground">邮箱（选填，卡号也发一份过去）</Label>
+                            <Input id="store-email" v-model="email" data-testid="store-email" type="email" inputmode="email" autocomplete="email" maxlength="128" placeholder="name@example.com" class="app-control-panel h-9 bg-background/70 text-sm" />
+                            <p v-if="emailError" data-testid="store-email-error" class="text-xs text-destructive">{{ emailError }}</p>
+                        </div>
+
+                        <div v-if="takesCoupon" class="space-y-1.5">
+                            <Label for="store-coupon" class="text-xs font-medium text-muted-foreground">优惠券码（选填）</Label>
+                            <div class="flex gap-2">
+                                <Input
+                                    id="store-coupon"
+                                    v-model="couponCode"
+                                    data-testid="store-coupon"
+                                    :maxlength="STORE_COUPON_CODE_MAX"
+                                    autocomplete="off"
+                                    spellcheck="false"
+                                    placeholder="输入券码"
+                                    class="app-control-panel h-9 min-w-0 flex-1 bg-background/70 font-mono text-xs uppercase"
+                                />
+                                <Button data-testid="store-coupon-apply" variant="outline" class="app-control-panel h-9 shrink-0 px-3.5 text-xs" :disabled="applying || !couponCode.trim() || submitting" @click="applyCoupon()">
+                                    <Loader2 v-if="applying" class="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                                    使用
+                                </Button>
+                            </div>
+                            <p v-if="couponError" data-testid="store-coupon-error" class="text-xs text-destructive">{{ couponError }}</p>
+                            <p v-else-if="appliedCode && quote" data-testid="store-coupon-off" class="inline-flex items-center gap-1 text-xs font-medium text-primary">
+                                <Tag class="h-3 w-3 shrink-0" />
+                                券已减 {{ formatYuan(quote.discount_minor) }}
+                            </p>
+                        </div>
+
+                        <div class="hidden space-y-3 border-t border-border/60 pt-4 lg:block">
+                            <div class="flex items-baseline justify-between gap-3">
+                                <span class="text-sm text-muted-foreground">应付合计</span>
+                                <span data-testid="store-total" class="font-mono text-2xl font-bold tracking-tight tabular-nums text-foreground">{{ total !== null ? formatYuan(total) : '—' }}</span>
+                            </div>
+                            <Button data-testid="store-pay" :disabled="!canPay" class="h-11 w-full rounded-lg text-sm font-semibold" @click="pay">
+                                <Loader2 v-if="submitting" class="mr-2 h-4 w-4 animate-spin" />
+                                去付款
                             </Button>
                         </div>
-                        <p v-if="couponError" data-testid="store-coupon-error" class="text-xs text-destructive">{{ couponError }}</p>
-                        <p v-else-if="appliedCode && quote" data-testid="store-coupon-off" class="text-xs text-primary">券已减 {{ formatYuan(quote.discount_minor) }}</p>
+
+                        <p v-if="shownError" data-testid="store-submit-error" class="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">{{ shownError }}</p>
+                        <p data-testid="store-pay-note" class="text-[11px] leading-relaxed text-muted-foreground/85">
+                            <span class="hidden sm:inline">付款后卡号显示在订单页（留了邮箱也会发过去），请在软件里兑换</span>
+                            <span class="sm:hidden">付款后卡号在订单页，请在软件里兑换</span>
+                        </p>
                     </div>
-                    <div class="hidden items-center justify-between gap-3 lg:flex">
-                        <span class="text-sm text-muted-foreground">合计 <span data-testid="store-total" class="font-mono text-lg font-bold text-foreground">{{ total !== null ? formatYuan(total) : '—' }}</span></span>
-                        <Button data-testid="store-pay" :disabled="!canPay" class="min-w-[112px]" @click="pay">
-                            <Loader2 v-if="submitting" class="mr-2 h-4 w-4 animate-spin" />
-                            去付款
-                        </Button>
-                    </div>
-                    <p v-if="shownError" data-testid="store-submit-error" class="text-sm text-destructive">{{ shownError }}</p>
-                    <p data-testid="store-pay-note" class="text-xs text-muted-foreground">
-                        <span class="hidden sm:inline">付款后卡号显示在订单页（留了邮箱也会发过去），请在软件里兑换</span>
-                        <span class="sm:hidden">付款后卡号在订单页，请在软件里兑换</span>
-                    </p>
                 </section>
             </div>
 
             <!-- Phones keep the total and the pay button in reach at the bottom. -->
-            <div data-testid="store-pay-bar" class="fixed inset-x-0 bottom-0 z-10 border-t border-border bg-card px-4 py-3 lg:hidden">
+            <div data-testid="store-pay-bar" class="fixed inset-x-0 bottom-0 z-10 border-t border-border/70 bg-card/95 px-4 py-3 backdrop-blur-md lg:hidden">
                 <div class="mx-auto flex max-w-5xl items-center justify-between gap-3">
-                    <span class="text-sm text-muted-foreground">合计 <span data-testid="store-total-phone" class="font-mono text-lg font-bold text-foreground">{{ total !== null ? formatYuan(total) : '—' }}</span></span>
-                    <Button data-testid="store-pay-phone" :disabled="!canPay" class="min-w-[112px]" @click="pay">
+                    <span class="text-sm text-muted-foreground">合计 <span data-testid="store-total-phone" class="font-mono text-lg font-bold tabular-nums text-foreground">{{ total !== null ? formatYuan(total) : '—' }}</span></span>
+                    <Button data-testid="store-pay-phone" :disabled="!canPay" class="h-10 min-w-[128px] rounded-lg text-sm font-semibold" @click="pay">
                         <Loader2 v-if="submitting" class="mr-2 h-4 w-4 animate-spin" />
                         去付款
                     </Button>
