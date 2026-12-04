@@ -148,3 +148,40 @@ func TestSharedCountersAreOneCountAcrossInstances(t *testing.T) {
 	require.NoError(t, err)
 	require.Zero(t, n, "the window expires with its first hit")
 }
+
+func TestDropRedisPreservesSecurityAndSessionKeysOnRecovery(t *testing.T) {
+	server, client := sharedRedis(t)
+	backend := NewSharedBackend(SharedOptions{
+		Client: client, Shape: "single", Threshold: 1, Wait: 20 * time.Millisecond, Probe: 10 * time.Millisecond,
+	})
+	t.Cleanup(backend.Close)
+	cache := NewSharedCacheManager(backend)
+	ctx := context.Background()
+
+	// Seed general cache key (should be dropped) alongside security/session keys (must survive).
+	require.NoError(t, cache.Set(ctx, "stale-cache", "old", time.Hour))
+	require.NoError(t, client.Set(ctx, jwtBlacklistKeyPrefix+"tok-1", "1", time.Hour).Err())
+	require.NoError(t, client.Set(ctx, rateLimitKeyPrefix+"ip:1", "5", time.Hour).Err())
+	require.NoError(t, client.Set(ctx, sharedCounterPrefix+"login:fail", "3", time.Hour).Err())
+	require.NoError(t, client.Set(ctx, SharedKeyPrefix+"ts:sess-1", "live", time.Hour).Err())
+
+	server.Close()
+	require.ErrorIs(t, cache.Set(ctx, "probe", "x", time.Minute), ErrSharedUnavailable)
+	require.Eventually(t, func() bool { return backend.Status().Breaker == BreakerFallback }, time.Second, 5*time.Millisecond)
+
+	require.NoError(t, server.Restart())
+	require.Eventually(t, func() bool { return backend.Status().Breaker == BreakerClosed }, time.Second, 5*time.Millisecond)
+
+	var stale string
+	require.Error(t, cache.Get(ctx, "stale-cache", &stale), "general cache key should still be cleared")
+	for _, preserved := range []string{
+		jwtBlacklistKeyPrefix + "tok-1",
+		rateLimitKeyPrefix + "ip:1",
+		sharedCounterPrefix + "login:fail",
+		SharedKeyPrefix + "ts:sess-1",
+	} {
+		exists, err := client.Exists(ctx, preserved).Result()
+		require.NoError(t, err)
+		require.EqualValues(t, 1, exists, "key %s must survive recovery", preserved)
+	}
+}

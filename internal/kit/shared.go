@@ -373,14 +373,50 @@ func (b *SharedBackend) probeOnce() bool {
 	return false
 }
 
-// dropRedis deletes every key this server keeps in Redis.
+// preservedOnRedisRecoveryPrefixes lists key namespaces that must survive a single-instance
+// fallback-to-Redis recovery: security revocations, rate/lockout counters, and active terminal
+// sessions. Dropping them would un-revoke tokens, reset abuse controls, and trigger a
+// simultaneous re-authentication thundering herd.
+var preservedOnRedisRecoveryPrefixes = []string{
+	jwtBlacklistKeyPrefix,
+	rateLimitKeyPrefix,
+	sharedCounterPrefix,
+	SharedKeyPrefix + "ts:",
+	SharedKeyPrefix + "secret_session:",
+}
+
+func shouldPreserveOnRedisRecovery(key string) bool {
+	for _, prefix := range preservedOnRedisRecoveryPrefixes {
+		if strings.HasPrefix(key, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+// dropRedis removes stale general cache keys left in Redis before a fallback while preserving
+// security revocations, rate/lockout counters, and live terminal sessions.
 func (b *SharedBackend) dropRedis(ctx context.Context) error {
 	iter := b.opts.Client.Scan(ctx, 0, SharedKeyPrefix+"*", 500).Iterator()
 	batch := make([]string, 0, 500)
+	unlinkBatch := func(keys []string) error {
+		if len(keys) == 0 {
+			return nil
+		}
+		if err := b.opts.Client.Unlink(ctx, keys...).Err(); err != nil {
+			// Fall back to DEL if an older Redis proxy does not implement UNLINK.
+			return b.opts.Client.Del(ctx, keys...).Err()
+		}
+		return nil
+	}
 	for iter.Next(ctx) {
-		batch = append(batch, iter.Val())
+		key := iter.Val()
+		if shouldPreserveOnRedisRecovery(key) {
+			continue
+		}
+		batch = append(batch, key)
 		if len(batch) == cap(batch) {
-			if err := b.opts.Client.Del(ctx, batch...).Err(); err != nil {
+			if err := unlinkBatch(batch); err != nil {
 				return err
 			}
 			batch = batch[:0]
@@ -389,8 +425,5 @@ func (b *SharedBackend) dropRedis(ctx context.Context) error {
 	if err := iter.Err(); err != nil {
 		return err
 	}
-	if len(batch) > 0 {
-		return b.opts.Client.Del(ctx, batch...).Err()
-	}
-	return nil
+	return unlinkBatch(batch)
 }
