@@ -156,7 +156,7 @@ describe('BusinessDashboard', () => {
     expect(wrapper.get('[data-testid="business-payout-paid"]').text()).toBe('¥500.00')
     expect(texts(wrapper, 'business-payout-row')[0]).toContain('3 笔 · 含冲销 ¥14.95')
     await wrapper.get('[data-testid="business-panel-payouts-more"]').trigger('click')
-    expect(routerMocks.push).toHaveBeenCalledWith('/agent/ledger')
+    expect(routerMocks.push).toHaveBeenCalledWith({ path: '/agent/ledger', query: { tab: 'queue' } })
 
     const grades = texts(wrapper, 'business-grade-row')
     expect(grades).toHaveLength(5)

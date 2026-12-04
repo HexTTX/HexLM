@@ -143,12 +143,16 @@ describe('AgentCommissions', () => {
     document.body.innerHTML = ''
   })
 
-  it('opens on the payout queue with its cutoff and a line per agent owed', async () => {
+  it('opens on commissions first and switches to the payout queue with its cutoff and a line per agent owed', async () => {
     const wrapper = await mountPage()
 
     const labels = wrapper.findAll('[data-testid^="commissions-tab-"]').map(item => item.text())
-    expect(labels).toEqual(['打款队列', '佣金明细', '打款记录'])
+    expect(labels).toEqual(['佣金明细', '打款队列', '打款记录'])
     expect(labels.every(label => label.length === 4)).toBe(true)
+
+    await wrapper.get('[data-testid="commissions-tab-queue"]').trigger('click')
+    await flushPromises()
+    expect(routerMocks.replace).toHaveBeenLastCalledWith({ query: { tab: 'queue' } })
     expect(wrapper.get('[data-testid="commissions-cutoff"]').text()).toContain('2026-11-01')
     const row = wrapper.get('[data-testid="payout-due-row"]')
     expect(row.get('[data-testid="payout-due-agent"]').text()).toBe('星河数码')
@@ -159,6 +163,7 @@ describe('AgentCommissions', () => {
   })
 
   it('marks a payout paid with the reference and the count and total it saw', async () => {
+    route.query = { tab: 'queue' }
     const wrapper = await mountPage()
     await wrapper.get('[data-testid="payout-due-mark"]').trigger('click')
     await flushPromises()
@@ -186,10 +191,6 @@ describe('AgentCommissions', () => {
 
   it('lists commissions by the clock with their filters and opens an order read-only', async () => {
     const wrapper = await mountPage()
-    await wrapper.get('[data-testid="commissions-tab-commissions"]').trigger('click')
-    await flushPromises()
-
-    expect(routerMocks.replace).toHaveBeenLastCalledWith({ query: { tab: 'commissions' } })
     const rows = wrapper.findAll('[data-testid="commission-row"]')
     expect(rows[0]!.get('[data-testid="commission-title"]').text()).toBe('李四')
     expect(rows[0]!.get('[data-testid="commission-tier"]').text()).toBe('下级卖出')
@@ -221,7 +222,7 @@ describe('AgentCommissions', () => {
 
     await row.get('[data-testid="payout-record-open"]').trigger('click')
     await flushPromises()
-    expect(routerMocks.replace).toHaveBeenLastCalledWith({ query: { tab: 'commissions', q: 'BANK-11' } })
+    expect(routerMocks.replace).toHaveBeenLastCalledWith({ query: { q: 'BANK-11' } })
     expect(lastParams('/agents/commissions')).toMatchObject({ q: 'BANK-11' })
     expect(byTestId<HTMLInputElement>('commissions-search').value).toBe('BANK-11')
   })

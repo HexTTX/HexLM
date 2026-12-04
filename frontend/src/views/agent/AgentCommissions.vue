@@ -55,8 +55,8 @@ const HELP_PAGES = [
 
 const ALL = 'all';
 const TABS: ReadonlyArray<{ value: CommissionTab; label: string }> = [
-    { value: 'queue', label: '打款队列' },
     { value: 'commissions', label: '佣金明细' },
+    { value: 'queue', label: '打款队列' },
     { value: 'payouts', label: '打款记录' },
 ];
 
@@ -70,7 +70,7 @@ const isPhone = useMediaQuery('(max-width: 639px)');
 const { setSafeTimeout, clearSafeTimeout } = useSafeTimers();
 
 function tabFrom(value: unknown): CommissionTab {
-    return value === 'commissions' || value === 'payouts' ? value : 'queue';
+    return value === 'queue' || value === 'payouts' ? value : 'commissions';
 }
 
 const tab = ref<CommissionTab>(tabFrom(route.query.tab));
@@ -222,7 +222,7 @@ function switchTab(value: CommissionTab, keyword = '') {
     agent.value = line.value = ALL;
     page.value = 1;
     const nextQuery: Record<string, string> = {};
-    if (value !== 'queue') nextQuery.tab = value;
+    if (value !== 'commissions') nextQuery.tab = value;
     if (keyword) nextQuery.q = keyword;
     void router.replace({ query: nextQuery });
     void load(loadedTabs.value[value], value);

@@ -81,7 +81,7 @@ onMounted(() => {
                 <CardContent class="space-y-3 p-4">
                     <div class="flex items-center justify-between gap-2">
                         <h3 class="flex items-center gap-2 text-sm font-semibold text-foreground"><Wallet class="h-4 w-4 text-primary" />打款队列</h3>
-                        <Button data-testid="business-panel-payouts-more" variant="ghost" size="sm" class="h-7 px-2 text-xs text-muted-foreground" @click="router.push('/agent/ledger')">
+                        <Button data-testid="business-panel-payouts-more" variant="ghost" size="sm" class="h-7 px-2 text-xs text-muted-foreground" @click="router.push({ path: '/agent/ledger', query: { tab: 'queue' } })">
                             更多 <ChevronRight class="ml-0.5 h-3.5 w-3.5" />
                         </Button>
                     </div>
