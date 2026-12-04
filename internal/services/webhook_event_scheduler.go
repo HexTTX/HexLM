@@ -75,7 +75,7 @@ func (s *webhookEventScheduler) process() {
 	if s.service == nil || s.service.db == nil {
 		return
 	}
-	runAsSchedulerLeaseOwner(s.service.db, webhookEventSchedulerName, func() {
+	runAsSchedulerLeaseOwnerContext(s.service.db, webhookEventSchedulerName, func(leaseCtx context.Context) {
 		now := s.now()
 		if now.Sub(s.lastScan) >= webhookEventScanEvery {
 			s.lastScan = now
@@ -83,8 +83,14 @@ func (s *webhookEventScheduler) process() {
 				kit.Logger.Warn("webhook time event scan failed", zap.Error(err))
 			}
 		}
-		if _, err := s.service.DeliverDue(context.Background(), now); err != nil && kit.Logger != nil {
+		if leaseCtx.Err() != nil {
+			return
+		}
+		if _, err := s.service.DeliverDue(leaseCtx, now); err != nil && kit.Logger != nil {
 			kit.Logger.Warn("webhook event delivery failed", zap.Error(err))
+		}
+		if leaseCtx.Err() != nil {
+			return
 		}
 		if now.Sub(s.lastSweep) >= webhookEventSweepEvery {
 			s.lastSweep = now

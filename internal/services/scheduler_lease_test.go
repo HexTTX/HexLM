@@ -17,6 +17,7 @@
 package services
 
 import (
+	"context"
 	"sync"
 	"testing"
 	"time"
@@ -386,4 +387,23 @@ func TestRunAsSchedulerLeaseOwnerToleratesReleaseFailure(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("scheduler lease was not released")
 	}
+}
+
+func TestRunAsSchedulerLeaseOwnerContextCancelsTaskOnRenewFailure(t *testing.T) {
+	previousLogger := kit.SugaredLogger
+	kit.SugaredLogger = zap.NewNop().Sugar()
+	t.Cleanup(func() { kit.SugaredLogger = previousLogger })
+
+	client := &failingRenewSchedulerLeaseClient{released: make(chan struct{})}
+	cancelled := false
+	ok := runAsSchedulerLeaseOwnerContextWith(client, "webhook_events", "instance-a", 100*time.Millisecond, 10*time.Millisecond, time.Now, func(ctx context.Context) {
+		select {
+		case <-ctx.Done():
+			cancelled = true
+		case <-time.After(time.Second):
+			t.Fatal("lease context was not cancelled after renewal failure")
+		}
+	})
+	require.False(t, ok)
+	require.True(t, cancelled)
 }

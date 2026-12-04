@@ -17,6 +17,7 @@
 package services
 
 import (
+	"context"
 	"sync/atomic"
 	"time"
 
@@ -58,7 +59,15 @@ func schedulerLeaseOwnerID() string {
 }
 
 func runAsSchedulerLeaseOwner(db *gorm.DB, taskName string, fn func()) bool {
-	return runAsSchedulerLeaseOwnerWith(
+	return runAsSchedulerLeaseOwnerContext(db, taskName, func(context.Context) {
+		fn()
+	})
+}
+
+// runAsSchedulerLeaseOwnerContext acquires the DB lease and runs fn with a context that is
+// cancelled immediately if background lease renewal fails, preventing stale owners from continuing.
+func runAsSchedulerLeaseOwnerContext(db *gorm.DB, taskName string, fn func(context.Context)) bool {
+	return runAsSchedulerLeaseOwnerContextWith(
 		NewSchedulerLeaseService(db),
 		taskName,
 		schedulerLeaseOwnerID(),
@@ -70,6 +79,12 @@ func runAsSchedulerLeaseOwner(db *gorm.DB, taskName string, fn func()) bool {
 }
 
 func runAsSchedulerLeaseOwnerWith(client schedulerLeaseClient, taskName, ownerID string, ttl, renewInterval time.Duration, now func() time.Time, fn func()) bool {
+	return runAsSchedulerLeaseOwnerContextWith(client, taskName, ownerID, ttl, renewInterval, now, func(context.Context) {
+		fn()
+	})
+}
+
+func runAsSchedulerLeaseOwnerContextWith(client schedulerLeaseClient, taskName, ownerID string, ttl, renewInterval time.Duration, now func() time.Time, fn func(context.Context)) bool {
 	renewInterval, ok := validateSchedulerLeaseSettings(client, taskName, ttl, renewInterval)
 	if !ok {
 		return false
@@ -85,6 +100,9 @@ func runAsSchedulerLeaseOwnerWith(client schedulerLeaseClient, taskName, ownerID
 		return false
 	}
 
+	leaseCtx, cancelLease := context.WithCancel(context.Background())
+	defer cancelLease()
+
 	renewStop := make(chan struct{})
 	renewDone := make(chan struct{})
 	var renewFailed atomic.Bool
@@ -92,10 +110,11 @@ func runAsSchedulerLeaseOwnerWith(client schedulerLeaseClient, taskName, ownerID
 		client: client, taskName: taskName, ownerID: ownerID,
 		ttl: ttl, renewInterval: renewInterval, now: now,
 		renewStop: renewStop, renewDone: renewDone, renewFailed: &renewFailed,
+		cancelLease: cancelLease,
 	})
 	defer releaseSchedulerLease(client, taskName, ownerID, renewStop, renewDone)
 
-	fn()
+	fn(leaseCtx)
 	return !renewFailed.Load()
 }
 
@@ -130,9 +149,10 @@ type schedulerLeaseRenewerState struct {
 	renewStop     <-chan struct{}
 	renewDone     chan<- struct{}
 	renewFailed   *atomic.Bool
+	cancelLease   context.CancelFunc
 }
 
-// runSchedulerLeaseRenewer 在后台定期续租，直到收到停止信号。
+// runSchedulerLeaseRenewer 在后台定期续租，直到收到停止信号；续租失败立即取消任务上下文。
 func runSchedulerLeaseRenewer(state schedulerLeaseRenewerState) {
 	defer close(state.renewDone)
 	ticker := time.NewTicker(state.renewInterval)
@@ -142,9 +162,13 @@ func runSchedulerLeaseRenewer(state schedulerLeaseRenewerState) {
 		case <-ticker.C:
 			if err := state.client.Renew(state.taskName, state.ownerID, state.now(), state.ttl); err != nil {
 				state.renewFailed.Store(true)
+				if state.cancelLease != nil {
+					state.cancelLease()
+				}
 				if kit.SugaredLogger != nil {
 					kit.SugaredLogger.Warnf("scheduler lease %s renewal failed: %v", state.taskName, err)
 				}
+				return
 			}
 		case <-state.renewStop:
 			return

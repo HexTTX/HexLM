@@ -402,6 +402,9 @@ func (s *WebhookEventService) DeliverDue(ctx context.Context, now time.Time) (in
 	probed := map[string]bool{}
 	tried := 0
 	for i := range due {
+		if ctx.Err() != nil {
+			return tried, ctx.Err()
+		}
 		event := &due[i]
 		endpoint, seen := endpoints[event.ConfigID]
 		if !seen {

@@ -67,18 +67,36 @@ func (s *paySweepScheduler) loop() {
 		if s.service.db == nil {
 			return
 		}
-		runAsSchedulerLeaseOwner(s.service.db, paySweepSchedulerName, func() {
+		runAsSchedulerLeaseOwnerContext(s.service.db, paySweepSchedulerName, func(leaseCtx context.Context) {
 			now := s.now()
 			s.service.RunSweepPass(now)
+			if leaseCtx.Err() != nil {
+				return
+			}
 			NewRefundService(s.service.db).RunRefundPass(now)
+			if leaseCtx.Err() != nil {
+				return
+			}
 			NewStoreCheckoutService(s.service.db).RunOrderMailPass(now)
+			if leaseCtx.Err() != nil {
+				return
+			}
 			NewOrderService(s.service.db).RunUnpaidPass(now)
+			if leaseCtx.Err() != nil {
+				return
+			}
 			if now.Sub(lastRecon) >= payReconInterval {
 				s.service.RunReconcilePass(now)
 				lastRecon = now
 			}
+			if leaseCtx.Err() != nil {
+				return
+			}
 			if now.Sub(lastPromote) >= commissionPromoteInterval {
 				NewCommissionService(s.service.db).RunPromotePass(now)
+				if leaseCtx.Err() != nil {
+					return
+				}
 				NewGradeService(s.service.db).RunClosePass(now)
 				lastPromote = now
 			}
