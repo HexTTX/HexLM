@@ -41,21 +41,21 @@ const net = computed(() => (props.summary.net_minor < 0 ? `−${formatFen(-props
                 @monthly="emit('monthly')"
             />
             <dl data-testid="ledger-summary" :class="['grid gap-2 sm:flex sm:gap-6', agentView ? 'grid-cols-3' : 'grid-cols-2']">
-                <div class="min-w-0 space-y-0.5 sm:text-right">
-                    <dt class="truncate text-[11px] text-muted-foreground">收款 · {{ summary.receipt_count }} 笔</dt>
-                    <dd data-testid="ledger-summary-receipts" class="truncate font-mono text-sm font-semibold text-foreground">{{ formatFen(summary.receipt_minor) }}</dd>
+                <div class="min-w-0 space-y-0.5 text-center">
+                    <dt class="truncate font-mono text-[11px] tabular-nums text-muted-foreground">收款 · {{ summary.receipt_count }} 笔</dt>
+                    <dd data-testid="ledger-summary-receipts" class="truncate font-mono text-sm font-semibold tabular-nums text-foreground">{{ formatFen(summary.receipt_minor) }}</dd>
                 </div>
-                <div class="min-w-0 space-y-0.5 sm:text-right">
-                    <dt class="truncate text-[11px] text-muted-foreground">退款 · {{ summary.refund_count }} 笔</dt>
-                    <dd data-testid="ledger-summary-refunds" class="truncate font-mono text-sm font-semibold text-foreground">{{ formatFen(summary.refund_minor) }}</dd>
+                <div class="min-w-0 space-y-0.5 text-center">
+                    <dt class="truncate font-mono text-[11px] tabular-nums text-muted-foreground">退款 · {{ summary.refund_count }} 笔</dt>
+                    <dd data-testid="ledger-summary-refunds" class="truncate font-mono text-sm font-semibold tabular-nums text-foreground">{{ formatFen(summary.refund_minor) }}</dd>
                 </div>
-                <div v-if="!agentView" class="min-w-0 space-y-0.5 sm:text-right">
-                    <dt class="truncate text-[11px] text-muted-foreground">佣金 · {{ summary.commission_count }} 笔</dt>
-                    <dd data-testid="ledger-summary-commissions" class="truncate font-mono text-sm font-semibold text-foreground">{{ formatFen(summary.commission_minor) }}</dd>
+                <div v-if="!agentView" class="min-w-0 space-y-0.5 text-center">
+                    <dt class="truncate font-mono text-[11px] tabular-nums text-muted-foreground">佣金 · {{ summary.commission_count }} 笔</dt>
+                    <dd data-testid="ledger-summary-commissions" class="truncate font-mono text-sm font-semibold tabular-nums text-foreground">{{ formatFen(summary.commission_minor) }}</dd>
                 </div>
-                <div class="min-w-0 space-y-0.5 sm:text-right">
+                <div class="min-w-0 space-y-0.5 text-center sm:text-right">
                     <dt class="truncate text-[11px] text-muted-foreground">净额</dt>
-                    <dd data-testid="ledger-summary-net" class="truncate font-mono text-sm font-semibold text-primary">{{ net }}</dd>
+                    <dd data-testid="ledger-summary-net" class="truncate font-mono text-sm font-semibold tabular-nums text-primary">{{ net }}</dd>
                 </div>
             </dl>
         </CardContent>

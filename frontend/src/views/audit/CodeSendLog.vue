@@ -13,6 +13,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { useSafeTimers } from '@/composables/useSafeTimers';
 import { useToast } from '@/composables/useToast';
 import api from '@/lib/axios';
 import { useAppStore } from '@/stores/app';
@@ -28,6 +29,7 @@ const PAGE_SIZE = 20;
 
 const toast = useToast();
 const appStore = useAppStore();
+const { setSafeTimeout, clearSafeTimeout } = useSafeTimers();
 
 const filters = reactive({ app: 'all', purpose: 'all', channel: 'all', result: 'all' });
 const contactDraft = ref('');
@@ -36,10 +38,13 @@ const logs = ref<CodeLog[]>([]);
 const total = ref(0);
 const page = ref(1);
 const loading = ref(false);
+const loadingVisible = ref(false);
+const loaded = ref(false);
 const isRefreshing = ref(false);
 const loadError = ref('');
 const stats = ref<CodeLogStats | null>(null);
 const statsFailed = ref(false);
+let loadingTimer: ReturnType<typeof setTimeout> | null = null;
 
 const totalPages = computed(() => Math.max(1, Math.ceil(total.value / PAGE_SIZE)));
 const filtered = computed(() =>
@@ -62,8 +67,14 @@ async function loadLogs(refresh = false) {
         isRefreshing.value = true;
     } else {
         loading.value = true;
-        logs.value = [];
-        total.value = 0;
+        if (!loaded.value) {
+            clearSafeTimeout(loadingTimer);
+            loadingTimer = setSafeTimeout(() => {
+                if (loading.value && !loaded.value) {
+                    loadingVisible.value = true;
+                }
+            }, 150);
+        }
     }
     loadError.value = '';
     try {
@@ -76,6 +87,7 @@ async function loadLogs(refresh = false) {
         if (request !== listRequest) return false;
         logs.value = response.data.items || [];
         total.value = response.data.total || 0;
+        loaded.value = true;
         return true;
     } catch (err: unknown) {
         if (request !== listRequest) return false;
@@ -83,6 +95,9 @@ async function loadLogs(refresh = false) {
         return false;
     } finally {
         if (request === listRequest) {
+            clearSafeTimeout(loadingTimer);
+            loadingTimer = null;
+            loadingVisible.value = false;
             loading.value = false;
             isRefreshing.value = false;
         }
@@ -150,7 +165,7 @@ onMounted(() => {
 
     <Teleport to="#page-footer-actions" defer>
         <span data-testid="code-logs-footer-count" class="text-xs text-muted-foreground">
-            发码记录 <span class="font-bold text-foreground">{{ total }}</span> 条
+            发码记录 <span class="font-mono font-bold tabular-nums text-foreground">{{ total }}</span> 条
         </span>
     </Teleport>
 
@@ -212,8 +227,8 @@ onMounted(() => {
 
         <p data-testid="code-logs-stats" class="text-xs text-muted-foreground">
             <template v-if="stats">
-                <span class="hidden sm:inline">近 30 天 短信 <span class="font-semibold text-foreground">{{ stats.sms }}</span> 条 · 邮件 <span class="font-semibold text-foreground">{{ stats.email }}</span> 条 · 失败 <span class="font-semibold text-foreground">{{ stats.failed }}</span> 条</span>
-                <span class="sm:hidden">短信 {{ stats.sms }} · 邮件 {{ stats.email }} · 失败 {{ stats.failed }}</span>
+                <span class="hidden sm:inline">近 30 天 短信 <span class="font-mono font-semibold tabular-nums text-foreground">{{ stats.sms }}</span> 条 · 邮件 <span class="font-mono font-semibold tabular-nums text-foreground">{{ stats.email }}</span> 条 · 失败 <span class="font-mono font-semibold tabular-nums text-foreground">{{ stats.failed }}</span> 条</span>
+                <span class="font-mono tabular-nums sm:hidden">短信 {{ stats.sms }} · 邮件 {{ stats.email }} · 失败 {{ stats.failed }}</span>
             </template>
             <template v-else-if="statsFailed">近 30 天统计暂时读不到</template>
             <template v-else>正在统计近 30 天</template>
@@ -221,9 +236,9 @@ onMounted(() => {
 
         <div data-testid="code-logs-scroll" class="-mx-3 min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-3 md:-mx-4 md:px-4">
             <div class="space-y-3 md:space-y-4">
-                <ListLoadingState v-if="loading" />
+                <ListLoadingState v-if="!loaded && loadingVisible" />
                 <ListErrorState v-else-if="loadError && logs.length === 0" title="发码记录暂时不可用" :message="loadError" @retry="loadLogs()" />
-                <div v-else class="space-y-4">
+                <div v-else-if="loaded" class="space-y-4">
                     <StaleDataAlert v-if="loadError" title="当前显示的是上次成功加载的发码记录" :message="loadError" @retry="refresh" />
                     <ListEmptyState
                         v-if="logs.length === 0"
@@ -243,12 +258,12 @@ onMounted(() => {
                 </div>
 
                 <div v-if="totalPages > 1" class="flex flex-col gap-2 text-sm sm:flex-row sm:items-center sm:justify-between">
-                    <span class="text-muted-foreground">共 {{ total }} 条</span>
+                    <span class="text-xs tabular-nums text-muted-foreground">共 <span class="font-mono font-semibold text-foreground">{{ total }}</span> 条</span>
                     <div class="flex items-center space-x-2">
                         <Button data-testid="code-logs-previous" variant="outline" size="sm" aria-label="上一页" :disabled="page <= 1" @click="goToPage(page - 1)">
                             <ChevronLeft class="w-4 h-4" />
                         </Button>
-                        <span>{{ page }} / {{ totalPages }}</span>
+                        <span class="font-mono text-xs tabular-nums">{{ page }} / {{ totalPages }}</span>
                         <Button data-testid="code-logs-next" variant="outline" size="sm" aria-label="下一页" :disabled="page >= totalPages" @click="goToPage(page + 1)">
                             <ChevronRight class="w-4 h-4" />
                         </Button>

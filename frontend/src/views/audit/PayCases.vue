@@ -17,6 +17,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { useSafeTimers } from '@/composables/useSafeTimers';
 import { useTeleportTargetAvailability } from '@/composables/useTeleportTargetAvailability';
 import { useToast } from '@/composables/useToast';
 import api from '@/lib/axios';
@@ -43,6 +44,7 @@ const DEFAULT_STATUS = 'Open';
 const toast = useToast();
 const { hasAppHeaderActions } = useTeleportTargetAvailability();
 const isPhone = useMediaQuery('(max-width: 639px)');
+const { setSafeTimeout, clearSafeTimeout } = useSafeTimers();
 
 const status = ref<string>(DEFAULT_STATUS);
 const kind = ref('all');
@@ -53,6 +55,7 @@ const items = ref<PayCase[]>([]);
 const total = ref(0);
 const loaded = ref(false);
 const loading = ref(true);
+const loadingVisible = ref(false);
 const isRefreshing = ref(false);
 const loadError = ref('');
 const progress = ref<ReconProgress[]>([]);
@@ -60,6 +63,24 @@ const progressError = ref('');
 const selected = ref<PayCase | null>(null);
 const submitting = ref(false);
 const helpIndex = ref<number | null>(null);
+
+let loadingTimer: ReturnType<typeof setTimeout> | null = null;
+
+function setLoadingState(active: boolean) {
+    loading.value = active;
+    if (loadingTimer) {
+        clearSafeTimeout(loadingTimer);
+        loadingTimer = null;
+    }
+    if (!active) {
+        loadingVisible.value = false;
+        return;
+    }
+    if (loaded.value) return;
+    loadingTimer = setSafeTimeout(() => {
+        if (loading.value && !loaded.value) loadingVisible.value = true;
+    }, 150);
+}
 
 const totalPages = computed(() => Math.max(1, Math.ceil(total.value / PAY_CASE_PAGE_SIZE)));
 const filtered = computed(() => status.value !== DEFAULT_STATUS || kind.value !== 'all' || query.value !== '');
@@ -71,7 +92,7 @@ let listRequest = 0;
 async function loadCases(refresh = false) {
     const request = ++listRequest;
     if (refresh && loaded.value) isRefreshing.value = true;
-    else loading.value = true;
+    else setLoadingState(true);
     try {
         const response = await api.get<PayCaseListResponse>('/ledger/pay-cases', {
             params: {
@@ -94,7 +115,7 @@ async function loadCases(refresh = false) {
         return false;
     } finally {
         if (request === listRequest) {
-            loading.value = false;
+            setLoadingState(false);
             isRefreshing.value = false;
         }
     }
@@ -216,7 +237,7 @@ onMounted(() => {
 
     <Teleport to="#page-footer-actions" defer>
         <span data-testid="pay-cases-footer-count" class="text-xs text-muted-foreground">
-            共 <span class="font-bold text-foreground">{{ total }}</span> 条
+            共 <span class="font-bold font-mono tabular-nums text-foreground">{{ total }}</span> 条
         </span>
     </Teleport>
 
@@ -266,9 +287,9 @@ onMounted(() => {
             <div class="space-y-3 md:space-y-4">
                 <ReconProgressCard v-if="progress.length > 0 || progressError" :items="progress" :error="progressError" />
 
-                <ListLoadingState v-if="loading" />
-                <ListErrorState v-else-if="!loaded" title="收款差异暂时不可用" :message="loadError" @retry="loadCases()" />
-                <div v-else class="space-y-4">
+                <ListLoadingState v-if="loadingVisible && !loaded" />
+                <ListErrorState v-else-if="!loaded && loadError" title="收款差异暂时不可用" :message="loadError" @retry="loadCases()" />
+                <div v-else-if="loaded" class="space-y-4">
                     <StaleDataAlert v-if="loadError" title="当前显示的是上次成功加载的收款差异" :message="loadError" @retry="refresh" />
                     <ListEmptyState v-if="items.length === 0 && !filtered" data-testid="pay-cases-empty" :icon="Scale" message="没有要处理的收款差异" compact />
                     <ListEmptyState v-else-if="items.length === 0" data-testid="pay-cases-empty-filtered" :icon="SearchX" message="没有符合条件的差异" compact>
@@ -285,12 +306,12 @@ onMounted(() => {
                 </div>
 
                 <div v-if="totalPages > 1" class="flex flex-col gap-2 text-sm sm:flex-row sm:items-center sm:justify-between">
-                    <span class="text-muted-foreground">共 {{ total }} 条</span>
+                    <span class="font-mono tabular-nums text-muted-foreground">共 {{ total }} 条</span>
                     <div class="flex items-center space-x-2">
                         <Button data-testid="pay-cases-previous" variant="outline" size="sm" aria-label="上一页" :disabled="page <= 1" @click="goToPage(page - 1)">
                             <ChevronLeft class="w-4 h-4" />
                         </Button>
-                        <span>{{ page }} / {{ totalPages }}</span>
+                        <span class="font-mono tabular-nums">{{ page }} / {{ totalPages }}</span>
                         <Button data-testid="pay-cases-next" variant="outline" size="sm" aria-label="下一页" :disabled="page >= totalPages" @click="goToPage(page + 1)">
                             <ChevronRight class="w-4 h-4" />
                         </Button>

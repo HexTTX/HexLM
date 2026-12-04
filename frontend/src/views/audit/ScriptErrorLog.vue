@@ -48,6 +48,7 @@ import { cn } from '@/lib/utils';
 import { useToast } from '@/composables/useToast';
 import { useAppStore } from '@/stores/app';
 import { useAdminViewport } from '@/composables/useAdminViewport';
+import { useSafeTimers } from '@/composables/useSafeTimers';
 import { useScrollbarContentAlignment } from '@/composables/useScrollbarContentAlignment';
 import { formatDateTime } from '@/utils/formatters';
 import { getErrorMessage } from '@/utils/errors';
@@ -96,11 +97,16 @@ const appStore = useAppStore();
 const { isWideDesktopViewport } = useAdminViewport();
 const scriptErrorScrollbarAlignment = useScrollbarContentAlignment();
 const { hasAppHeaderActions, hasAppFilterActions } = useTeleportTargetAvailability();
+const { setSafeTimeout, clearSafeTimeout } = useSafeTimers();
 
 const logs = ref<ScriptErrorLog[]>([]);
 const loading = ref(false);
+const loadingVisible = ref(false);
+const loaded = ref(false);
 const loadError = ref('');
 const isRefreshing = ref(false);
+let loadingTimer: ReturnType<typeof setTimeout> | null = null;
+let loadSeq = 0;
 const exporting = ref(false);
 const total = ref(0);
 const currentPage = ref(1);
@@ -159,12 +165,21 @@ const buildParams = (page = currentPage.value, pageSize = PAGE_SIZE) => {
   return params;
 };
 
+const stopLoadingDelay = () => {
+  clearSafeTimeout(loadingTimer);
+  loadingTimer = null;
+  loadingVisible.value = false;
+};
+
 const loadLogs = async (refresh = false) => {
+  const seq = ++loadSeq;
   if (!appStore.currentAppId) {
+    stopLoadingDelay();
     logs.value = [];
     total.value = 0;
     loadError.value = '';
     loading.value = false;
+    loaded.value = false;
     isRefreshing.value = false;
     return false;
   }
@@ -174,22 +189,34 @@ const loadLogs = async (refresh = false) => {
     isRefreshing.value = true;
   } else {
     loading.value = true;
-    logs.value = [];
-    total.value = 0;
+    if (!loaded.value) {
+      clearSafeTimeout(loadingTimer);
+      loadingTimer = setSafeTimeout(() => {
+        if (loading.value && !loaded.value) {
+          loadingVisible.value = true;
+        }
+      }, 150);
+    }
   }
   loadError.value = '';
   try {
     const res = await api.get('logs/script-errors', { params: buildParams() });
+    if (seq !== loadSeq) return false;
     logs.value = res.data.items || [];
     total.value = res.data.total || 0;
+    loaded.value = true;
     return true;
   } catch (err: unknown) {
+    if (seq !== loadSeq) return false;
     loadError.value = getErrorMessage(err, '加载脚本错误日志失败，请稍后重试');
     toast.error(loadError.value);
     return false;
   } finally {
-    loading.value = false;
-    isRefreshing.value = false;
+    if (seq === loadSeq) {
+      stopLoadingDelay();
+      loading.value = false;
+      isRefreshing.value = false;
+    }
   }
 };
 
@@ -368,7 +395,7 @@ onMounted(async () => {
       <div class="relative min-w-0 flex-1 sm:min-w-[220px] sm:flex-1">
         <label for="script-error-search" class="sr-only">搜索脚本错误日志</label>
         <Search class="pointer-events-none absolute left-3 top-1/2 z-10 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-        <Input id="script-error-search" v-model="searchQuery" aria-label="搜索脚本错误日志" placeholder="搜索错误信息、文件名、用户名或设备ID..." class="app-control-panel h-9 pl-9" :disabled="!hasActiveApp" />
+        <Input id="script-error-search" v-model="searchQuery" aria-label="搜索脚本错误日志" placeholder="搜索错误信息、文件名、用户名或设备 ID" class="app-control-panel h-9 pl-9" :disabled="!hasActiveApp" />
       </div>
       <label for="script-error-module" class="sr-only">按模块筛选</label>
       <Input id="script-error-module" v-model="moduleFilter" aria-label="按模块筛选" placeholder="模块名" class="app-control-panel h-9 w-24 shrink-0 sm:w-36" :disabled="!hasActiveApp" />
@@ -418,7 +445,7 @@ onMounted(async () => {
 
     <ListEmptyState v-if="!hasActiveApp" :icon="AlertTriangle" message="暂无数据，请先创建应用" compact />
 
-    <div v-else-if="loading" class="py-12 xl:hidden">
+    <div v-else-if="!loaded && loadingVisible" class="py-12 xl:hidden">
       <ListEmptyState :icon="AlertTriangle" message="正在加载脚本错误日志" compact />
     </div>
 
@@ -426,9 +453,9 @@ onMounted(async () => {
       <ListEmptyState :icon="AlertTriangle" :message="loadError" compact />
     </div>
 
-    <ListEmptyState v-else-if="logs.length === 0" :icon="AlertTriangle" message="暂无脚本错误日志" compact class="xl:hidden" />
+    <ListEmptyState v-else-if="loaded && logs.length === 0" :icon="AlertTriangle" message="暂无脚本错误日志" compact class="xl:hidden" />
 
-    <div v-else-if="!isWideDesktopViewport" class="space-y-2 xl:hidden">
+    <div v-else-if="logs.length > 0 && !isWideDesktopViewport" class="space-y-2 xl:hidden">
       <div
         v-for="log in logs"
         :key="log.id"
@@ -440,7 +467,7 @@ onMounted(async () => {
         <div class="flex min-w-0 items-start gap-2">
           <div class="min-w-0 flex-1">
             <div class="flex min-w-0 items-center gap-2">
-              <Badge variant="outline" :class="cn('shrink-0 text-[10px]', levelMeta[log.level]?.badge || 'border-muted text-muted-foreground')">
+              <Badge variant="outline" :class="cn('shrink-0 whitespace-nowrap text-[10px]', levelMeta[log.level]?.badge || 'border-muted text-muted-foreground')">
                 <span class="mr-1.5 h-1.5 w-1.5 rounded-full" :class="levelMeta[log.level]?.dot || 'bg-muted-foreground'" />
                 {{ levelMeta[log.level]?.label || log.level || '-' }}
               </Badge>
@@ -467,14 +494,14 @@ onMounted(async () => {
                 label="查看完整详情"
                 variant="ghost"
                 size="icon"
-                class="h-6 w-6 shrink-0"
+                class="h-6 w-6 shrink-0 text-muted-foreground hover:text-foreground"
                 @click.stop="viewDetail(log)"
               >
                 <Eye class="h-3.5 w-3.5" />
               </TooltipButton>
           </div>
         </div>
-        <p class="mt-2 text-xs text-muted-foreground">{{ formatDateTime(log.created_at) }}</p>
+        <p class="mt-2 font-mono text-xs tabular-nums text-muted-foreground">{{ formatDateTime(log.created_at) }}</p>
 
         <div v-if="expandedErrorId === log.id" class="mt-3 space-y-3 border-t pt-3 text-xs">
           <div class="grid grid-cols-2 gap-x-3 gap-y-2">
@@ -501,12 +528,12 @@ onMounted(async () => {
 
         <div data-testid="script-error-compact-card" class="hidden sm:block xl:hidden">
           <div class="flex min-w-0 items-center gap-2">
-            <Badge variant="outline" :class="cn('shrink-0 text-[10px]', levelMeta[log.level]?.badge || 'border-muted text-muted-foreground')">
+            <Badge variant="outline" :class="cn('shrink-0 whitespace-nowrap text-[10px]', levelMeta[log.level]?.badge || 'border-muted text-muted-foreground')">
               <span class="mr-1.5 h-1.5 w-1.5 rounded-full" :class="levelMeta[log.level]?.dot || 'bg-muted-foreground'" />
               {{ getLevelLabel(log.level) }}
             </Badge>
             <span class="min-w-0 flex-1 truncate text-xs text-muted-foreground">{{ log.module || '-' }}<template v-if="log.error_code"> · {{ log.error_code }}</template></span>
-            <TooltipButton label="查看完整详情" variant="ghost" size="icon" class="h-6 w-6 shrink-0" @click.stop="viewDetail(log)">
+            <TooltipButton label="查看完整详情" variant="ghost" size="icon" class="h-6 w-6 shrink-0 text-muted-foreground hover:text-foreground" @click.stop="viewDetail(log)">
               <Eye class="h-3.5 w-3.5" />
             </TooltipButton>
             <button
@@ -543,12 +570,12 @@ onMounted(async () => {
               <th class="text-left p-3 font-medium">设备</th>
               <th class="text-left p-3 font-medium">位置</th>
               <th class="text-center p-3 font-medium">级别</th>
-              <th class="text-left p-3 font-medium">时间</th>
-              <th class="text-right p-3 font-medium">操作</th>
+              <th class="text-center p-3 font-medium">时间</th>
+              <th class="text-center p-3 font-medium">操作</th>
             </tr>
           </thead>
           <tbody class="divide-y">
-            <TableStatusRow v-if="loading" :col-span="7" loading />
+            <TableStatusRow v-if="!loaded && loadingVisible" :col-span="7" loading />
             <TableStatusRow
               v-else-if="loadError && logs.length === 0"
               :col-span="7"
@@ -556,7 +583,7 @@ onMounted(async () => {
               title="脚本错误日志加载失败"
               :message="loadError"
             />
-            <TableStatusRow v-else-if="logs.length === 0" :col-span="7" message="暂无脚本错误日志" />
+            <TableStatusRow v-else-if="loaded && logs.length === 0" :col-span="7" message="暂无脚本错误日志" />
             <tr
               v-else
               v-for="log in logs"
@@ -574,7 +601,7 @@ onMounted(async () => {
                     :tooltip-test-id="`script-error-module-tooltip-${log.id}`"
                     text-class="text-sm font-medium truncate"
                   />
-                  <Badge v-if="log.error_code" variant="secondary" class="text-[10px]">{{ log.error_code }}</Badge>
+                  <Badge v-if="log.error_code" variant="secondary" class="whitespace-nowrap font-mono text-[10px]">{{ log.error_code }}</Badge>
                 </div>
                 <ThemedTooltipText
                   :text="log.message"
@@ -599,17 +626,17 @@ onMounted(async () => {
                 </p>
               </td>
               <td class="p-3 align-top text-center">
-                <Badge variant="outline" :class="cn('text-[10px]', levelMeta[log.level]?.badge || 'border-muted text-muted-foreground')">
+                <Badge variant="outline" :class="cn('whitespace-nowrap text-[10px]', levelMeta[log.level]?.badge || 'border-muted text-muted-foreground')">
                   <span class="w-1.5 h-1.5 rounded-full mr-1.5" :class="levelMeta[log.level]?.dot || 'bg-muted-foreground'" />
                   {{ levelMeta[log.level]?.label || log.level || '-' }}
                 </Badge>
               </td>
-              <td class="p-3 align-top">
-                <p class="text-sm">{{ formatDateTime(log.created_at) }}</p>
-                <p class="text-xs text-muted-foreground">ID: {{ log.id }}</p>
+              <td class="p-3 align-top text-center">
+                <p class="font-mono text-xs tabular-nums">{{ formatDateTime(log.created_at) }}</p>
+                <p class="font-mono text-xs tabular-nums text-muted-foreground">ID: {{ log.id }}</p>
               </td>
-              <td class="p-3 text-right align-top">
-                                <TooltipButton label="查看详情" variant="ghost" size="icon" class="h-7 w-7" @click="viewDetail(log)">
+              <td class="p-3 text-center align-top">
+                <TooltipButton label="查看详情" variant="ghost" size="icon" class="h-7 w-7 text-muted-foreground hover:text-foreground" @click="viewDetail(log)">
                   <Eye class="w-4 h-4" />
                 </TooltipButton>
               </td>
@@ -623,8 +650,8 @@ onMounted(async () => {
         data-testid="script-error-pagination-bar"
         class="px-3 md:px-4 py-2 border-t flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between"
       >
-        <p class="text-xs text-muted-foreground">
-          共 {{ total }} 条记录，当前第 {{ currentPage }} / {{ totalPages }} 页
+        <p class="text-xs tabular-nums text-muted-foreground">
+          共 <span class="font-mono font-semibold text-foreground">{{ total }}</span> 条记录，当前第 <span class="font-mono">{{ currentPage }} / {{ totalPages }}</span> 页
         </p>
         <div class="flex gap-1.5">
           <Button
@@ -773,7 +800,7 @@ onMounted(async () => {
         </div>
 
         <DialogFooter class="sm:border-t sm:pt-3">
-          <Button variant="outline" @click="detailDialogOpen = false">关闭</Button>
+          <Button variant="outline" class="sm:h-8 sm:px-3 sm:py-0" @click="detailDialogOpen = false">关闭</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

@@ -70,7 +70,7 @@ const channelFacts = computed(() => {
         { key: 'merchant-id', label: '商户号', value: item.merchant_id, mono: true },
         { key: 'order', label: '商户单号', value: item.out_trade_no, mono: true },
         { key: 'txn', label: '平台流水号', value: item.platform_txn_id || '—', mono: Boolean(item.platform_txn_id) },
-        { key: 'remote-amount', label: '渠道金额', value: item.remote_amount_minor !== null ? formatFen(item.remote_amount_minor) : '—' },
+        { key: 'remote-amount', label: '渠道金额', value: item.remote_amount_minor !== null ? formatFen(item.remote_amount_minor) : '—', mono: item.remote_amount_minor !== null },
     ];
 });
 
@@ -81,9 +81,9 @@ const localFacts = computed(() => {
         { key: 'display-code', label: '本地单号', value: item.display_code, mono: true },
         { key: 'status', label: '状态', value: PURCHASE_STATUS_LABELS[item.purchase_status] ?? item.purchase_status },
         { key: 'app', label: '软件线', value: item.app_name || item.app_id || '—' },
-        { key: 'local-amount', label: '金额', value: item.local_amount_minor !== null ? formatFen(item.local_amount_minor) : '—' },
-        { key: 'started', label: '选定支付方式', value: item.pay_started_at ? formatDateTime(item.pay_started_at) : '—' },
-        { key: 'paid', label: '到账', value: item.paid_at ? formatDateTime(item.paid_at) : '—' },
+        { key: 'local-amount', label: '金额', value: item.local_amount_minor !== null ? formatFen(item.local_amount_minor) : '—', mono: item.local_amount_minor !== null },
+        { key: 'started', label: '选定支付方式', value: item.pay_started_at ? formatDateTime(item.pay_started_at) : '—', mono: Boolean(item.pay_started_at) },
+        { key: 'paid', label: '到账', value: item.paid_at ? formatDateTime(item.paid_at) : '—', mono: Boolean(item.paid_at) },
     ];
 });
 
@@ -148,22 +148,22 @@ function submit() {
                 </div>
 
                 <div class="grid gap-3 sm:grid-cols-2">
-                    <section data-testid="pay-case-dialog-channel" class="space-y-1.5 rounded-md border border-border/60 p-2.5">
-                        <h3 class="text-xs font-bold opacity-70">渠道一侧</h3>
+                    <section data-testid="pay-case-dialog-channel" class="space-y-1.5 rounded-md border border-border/60 bg-muted/15 p-2.5">
+                        <h3 class="text-xs font-medium text-muted-foreground">渠道一侧</h3>
                         <dl class="space-y-1">
                             <div v-for="fact in channelFacts" :key="fact.key" class="flex items-center justify-between gap-3">
                                 <dt :class="factLabelClass">{{ fact.label }}</dt>
-                                <dd :data-testid="`pay-case-dialog-${fact.key}`" :class="cn(factValueClass, fact.mono && 'font-mono')">{{ fact.value }}</dd>
+                                <dd :data-testid="`pay-case-dialog-${fact.key}`" :class="cn(factValueClass, fact.mono && 'font-mono tabular-nums')">{{ fact.value }}</dd>
                             </div>
                         </dl>
                     </section>
-                    <section data-testid="pay-case-dialog-local" class="space-y-1.5 rounded-md border border-border/60 p-2.5">
-                        <h3 class="text-xs font-bold opacity-70">本地一侧</h3>
+                    <section data-testid="pay-case-dialog-local" class="space-y-1.5 rounded-md border border-border/60 bg-muted/15 p-2.5">
+                        <h3 class="text-xs font-medium text-muted-foreground">本地一侧</h3>
                         <p v-if="localFacts.length === 0" data-testid="pay-case-dialog-no-local" class="text-xs text-muted-foreground">本地没有这一单</p>
                         <dl v-else class="space-y-1">
                             <div v-for="fact in localFacts" :key="fact.key" class="flex items-center justify-between gap-3">
                                 <dt :class="factLabelClass">{{ fact.label }}</dt>
-                                <dd :data-testid="`pay-case-dialog-${fact.key}`" :class="cn(factValueClass, fact.mono && 'font-mono')">{{ fact.value }}</dd>
+                                <dd :data-testid="`pay-case-dialog-${fact.key}`" :class="cn(factValueClass, fact.mono && 'font-mono tabular-nums')">{{ fact.value }}</dd>
                             </div>
                         </dl>
                     </section>
@@ -179,8 +179,8 @@ function submit() {
 
                 <div v-if="open" class="space-y-1.5">
                     <div class="flex items-center justify-between">
-                        <Label for="pay-case-resolution" class="text-xs font-bold opacity-70">结论</Label>
-                        <span data-testid="pay-case-resolution-count" :class="['text-[11px]', tooLong ? 'text-destructive' : 'text-muted-foreground']">{{ count }} / {{ PAY_CASE_RESOLUTION_MAX }}</span>
+                        <Label for="pay-case-resolution" class="text-xs font-medium text-muted-foreground">结论</Label>
+                        <span data-testid="pay-case-resolution-count" :class="['font-mono text-[11px] tabular-nums', tooLong ? 'text-destructive' : 'text-muted-foreground']">{{ count }} / {{ PAY_CASE_RESOLUTION_MAX }}</span>
                     </div>
                     <Textarea
                         id="pay-case-resolution"
@@ -188,12 +188,12 @@ function submit() {
                         data-testid="pay-case-resolution"
                         rows="3"
                         placeholder="写下核对的结果与做了什么，比如：商户后台已原路退款"
-                        :class="cn(dialogTextareaClass, 'min-h-[76px] resize-none text-sm')"
+                        :class="cn('app-control-panel', dialogTextareaClass, 'min-h-[76px] resize-none text-sm')"
                         :disabled="submitting"
                     />
                 </div>
-                <section v-else data-testid="pay-case-dialog-resolution" class="space-y-1 rounded-md border border-border/60 p-2.5">
-                    <h3 class="text-xs font-bold opacity-70">结论</h3>
+                <section v-else data-testid="pay-case-dialog-resolution" class="space-y-1 rounded-md border border-border/60 bg-muted/15 p-2.5">
+                    <h3 class="text-xs font-medium text-muted-foreground">结论</h3>
                     <p data-testid="pay-case-dialog-resolution-text" class="whitespace-pre-wrap break-words text-sm text-foreground">{{ item.resolution }}</p>
                     <p data-testid="pay-case-dialog-resolved-by" class="text-xs text-muted-foreground">
                         {{ item.resolved_by_name || '—' }} · {{ item.resolved_at ? formatDateTime(item.resolved_at) : '—' }}
@@ -236,24 +236,24 @@ function submit() {
         <template #body>
             <div class="space-y-3">
                 <div v-if="refundStep === 'refund'" class="space-y-1.5">
-                    <Label for="pay-case-refund-reason" class="block text-xs font-bold opacity-70">退款理由</Label>
+                    <Label for="pay-case-refund-reason" class="block text-xs font-medium text-muted-foreground">退款理由</Label>
                     <Textarea
                         id="pay-case-refund-reason"
                         v-model="refundReason"
                         data-testid="pay-case-refund-reason"
                         rows="2"
-                        :class="cn(dialogTextareaClass, 'min-h-[56px] resize-none text-sm')"
+                        :class="cn('app-control-panel', dialogTextareaClass, 'min-h-[56px] resize-none text-sm')"
                     />
                 </div>
                 <div class="space-y-1.5">
-                    <Label for="pay-case-refund-code" class="block text-xs font-bold opacity-70">输入订单号确认</Label>
+                    <Label for="pay-case-refund-code" class="block text-xs font-medium text-muted-foreground">输入订单号确认</Label>
                     <p class="select-all break-all font-mono text-xs text-muted-foreground">{{ item.display_code }}</p>
                     <Input
                         id="pay-case-refund-code"
                         v-model="confirmCode"
                         data-testid="pay-case-refund-code"
                         autocomplete="off"
-                        :class="['h-9 w-full min-w-0 rounded-md font-mono', dialogInputClass]"
+                        :class="['app-control-panel h-9 w-full min-w-0 rounded-md font-mono', dialogInputClass]"
                     />
                 </div>
             </div>

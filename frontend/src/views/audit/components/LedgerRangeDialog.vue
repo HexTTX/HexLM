@@ -23,7 +23,7 @@ const emit = defineEmits<{
 }>();
 
 const form = reactive({ from: '', to: '' });
-const inputClass = ['ledger-date-input h-9 w-full min-w-0 rounded-md sm:h-8', dialogInputClass];
+const inputClass = ['app-control-panel ledger-date-input h-9 w-full min-w-0 rounded-md font-mono tabular-nums sm:h-8', dialogInputClass];
 
 watch(() => props.open, open => {
     if (open) Object.assign(form, { from: props.from, to: props.to });
@@ -56,11 +56,11 @@ function apply() {
             <div data-testid="ledger-range-body" class="space-y-1.5 sm:border-y sm:border-border/60 sm:py-2">
                 <div class="grid grid-cols-2 gap-3">
                     <div class="space-y-1.5">
-                        <Label for="ledger-range-from" class="block text-xs font-bold opacity-70">起始日</Label>
+                        <Label for="ledger-range-from" class="block text-xs font-medium text-muted-foreground">起始日</Label>
                         <Input id="ledger-range-from" v-model="form.from" data-testid="ledger-range-from" type="date" :max="form.to || undefined" :class="inputClass" />
                     </div>
                     <div class="space-y-1.5">
-                        <Label for="ledger-range-to" class="block text-xs font-bold opacity-70">截止日</Label>
+                        <Label for="ledger-range-to" class="block text-xs font-medium text-muted-foreground">截止日</Label>
                         <Input id="ledger-range-to" v-model="form.to" data-testid="ledger-range-to" type="date" :min="form.from || undefined" :class="inputClass" />
                     </div>
                 </div>

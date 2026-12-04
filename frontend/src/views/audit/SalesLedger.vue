@@ -19,6 +19,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { useSafeTimers } from '@/composables/useSafeTimers';
 import { useScrollbarContentAlignment } from '@/composables/useScrollbarContentAlignment';
 import { useTeleportTargetAvailability } from '@/composables/useTeleportTargetAvailability';
 import { useToast } from '@/composables/useToast';
@@ -57,6 +58,7 @@ const scrollbarAlignment = useScrollbarContentAlignment();
 const { hasAppHeaderActions } = useTeleportTargetAvailability();
 // The full search hint does not fit a phone-wide box beside the export button.
 const isPhone = useMediaQuery('(max-width: 639px)');
+const { setSafeTimeout, clearSafeTimeout } = useSafeTimers();
 
 // The days shown; empty until the server names the current month.
 const from = ref('');
@@ -75,12 +77,31 @@ const summary = ref<LedgerSummary>(EMPTY_SUMMARY);
 const merchants = ref<LedgerMerchant[]>([]);
 const loaded = ref(false);
 const loading = ref(true);
+const loadingVisible = ref(false);
 const isRefreshing = ref(false);
 const loadError = ref('');
 const rangeOpen = ref(false);
 const exporting = ref(false);
 const selected = ref<Order | null>(null);
 const helpIndex = ref<number | null>(null);
+
+let loadingTimer: ReturnType<typeof setTimeout> | null = null;
+
+function setLoadingState(active: boolean) {
+    loading.value = active;
+    if (loadingTimer) {
+        clearSafeTimeout(loadingTimer);
+        loadingTimer = null;
+    }
+    if (!active) {
+        loadingVisible.value = false;
+        return;
+    }
+    if (loaded.value) return;
+    loadingTimer = setSafeTimeout(() => {
+        if (loading.value && !loaded.value) loadingVisible.value = true;
+    }, 150);
+}
 
 const totalPages = computed(() => Math.max(1, Math.ceil(total.value / LEDGER_PAGE_SIZE)));
 const filtered = computed(() => kind.value !== 'all' || source.value !== 'all' || merchant.value !== ALL || line.value !== ALL || query.value !== '');
@@ -109,7 +130,7 @@ let listRequest = 0;
 async function loadLedger(refresh = false) {
     const request = ++listRequest;
     if (refresh && loaded.value) isRefreshing.value = true;
-    else loading.value = true;
+    else setLoadingState(true);
     try {
         const response = await api.get<LedgerPage>('/ledger/sales', { params: { ...filterParams(), page: page.value, page_size: LEDGER_PAGE_SIZE } });
         if (request !== listRequest) return false;
@@ -132,7 +153,7 @@ async function loadLedger(refresh = false) {
         return false;
     } finally {
         if (request === listRequest) {
-            loading.value = false;
+            setLoadingState(false);
             isRefreshing.value = false;
         }
     }
@@ -268,18 +289,18 @@ onMounted(() => {
 </script>
 
 <template>
-    <CompactDesktopRefreshButton data-testid="ledger-header-refresh" label="刷新销售流水" :loading="isRefreshing" :disabled="loading" @refresh="refresh">
-        <Button variant="outline" size="sm" class="app-control-panel hidden h-8 text-xs sm:inline-flex" :disabled="isRefreshing || loading" @click="refresh">
-            <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': isRefreshing }" /> 刷新
-        </Button>
-    </CompactDesktopRefreshButton>
-
     <Teleport to="#page-header-actions" defer>
         <Button data-testid="ledger-export-button" variant="outline" size="sm" class="app-control-panel hidden h-8 text-xs sm:inline-flex" :disabled="exporting || !loaded" @click="exportLedger">
             <Loader2 v-if="exporting" class="w-3.5 h-3.5 mr-1.5 animate-spin" />
             <Download v-else class="w-3.5 h-3.5 mr-1.5" /> 导出
         </Button>
     </Teleport>
+
+    <CompactDesktopRefreshButton data-testid="ledger-header-refresh" label="刷新销售流水" :loading="isRefreshing" :disabled="loading" @refresh="refresh">
+        <Button variant="outline" size="sm" class="app-control-panel hidden h-8 text-xs sm:inline-flex" :disabled="isRefreshing || loading" @click="refresh">
+            <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': isRefreshing }" /> 刷新
+        </Button>
+    </CompactDesktopRefreshButton>
 
     <Teleport v-if="hasAppHeaderActions" to="#app-header-actions" defer>
         <HoverTooltip content="销售流水说明">
@@ -291,7 +312,7 @@ onMounted(() => {
 
     <Teleport to="#page-footer-actions" defer>
         <span data-testid="ledger-footer-count" class="text-xs text-muted-foreground">
-            共 <span class="font-bold text-foreground">{{ total }}</span> 条
+            共 <span class="font-bold font-mono tabular-nums text-foreground">{{ total }}</span> 条
         </span>
     </Teleport>
 
@@ -380,9 +401,9 @@ onMounted(() => {
             class="-mx-3 min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-3 md:-mx-4 md:px-4"
         >
             <div :ref="scrollbarAlignment.setContentContainer" data-testid="ledger-content" class="space-y-3 md:space-y-4">
-                <ListLoadingState v-if="loading && !loaded" />
-                <ListErrorState v-else-if="!loaded" title="销售流水暂时不可用" :message="loadError" @retry="loadLedger()" />
-                <template v-else>
+                <ListLoadingState v-if="loadingVisible && !loaded" />
+                <ListErrorState v-else-if="!loaded && loadError" title="销售流水暂时不可用" :message="loadError" @retry="loadLedger()" />
+                <template v-else-if="loaded">
                     <StaleDataAlert v-if="loadError" title="当前显示的是上次成功加载的销售流水" :message="loadError" @retry="refresh" />
                     <LedgerPeriodCard
                         :from="from"
@@ -393,8 +414,7 @@ onMounted(() => {
                         @custom="rangeOpen = true"
                         @monthly="backToMonths"
                     />
-                    <ListLoadingState v-if="loading" />
-                    <ListEmptyState v-else-if="items.length === 0 && !filtered" data-testid="ledger-empty" :icon="Inbox" message="这一期没有收款与退款" compact />
+                    <ListEmptyState v-if="items.length === 0 && !filtered" data-testid="ledger-empty" :icon="Inbox" message="这一期没有收款与退款" compact />
                     <ListEmptyState v-else-if="items.length === 0" data-testid="ledger-empty-filtered" :icon="SearchX" message="没有符合条件的流水" compact>
                         <Button data-testid="ledger-clear-filters" variant="outline" size="sm" @click="clearFilters">清除筛选</Button>
                     </ListEmptyState>
@@ -414,12 +434,12 @@ onMounted(() => {
                 </template>
 
                 <div v-if="totalPages > 1" class="flex flex-col gap-2 text-sm sm:flex-row sm:items-center sm:justify-between">
-                    <span class="text-muted-foreground">共 {{ total }} 条</span>
+                    <span class="font-mono tabular-nums text-muted-foreground">共 {{ total }} 条</span>
                     <div class="flex items-center space-x-2">
                         <Button data-testid="ledger-previous" variant="outline" size="sm" aria-label="上一页" :disabled="page <= 1" @click="goToPage(page - 1)">
                             <ChevronLeft class="w-4 h-4" />
                         </Button>
-                        <span>{{ page }} / {{ totalPages }}</span>
+                        <span class="font-mono tabular-nums">{{ page }} / {{ totalPages }}</span>
                         <Button data-testid="ledger-next" variant="outline" size="sm" aria-label="下一页" :disabled="page >= totalPages" @click="goToPage(page + 1)">
                             <ChevronRight class="w-4 h-4" />
                         </Button>

@@ -210,7 +210,7 @@
       <div data-testid="operation-log-search-row" class="grid items-stretch gap-2 max-sm:grid-cols-[minmax(0,1fr)_6rem_6rem] sm:contents">
         <div data-testid="operation-log-search-field" class="relative min-w-0 flex-1 max-sm:w-full sm:min-w-[240px] sm:flex-1">
           <Search class="pointer-events-none absolute left-3 top-1/2 z-10 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-          <Input id="operation-search" aria-label="搜索操作日志" v-model="searchQuery" placeholder="搜索详情、目标 ID、IP..." class="app-control-panel h-9 pl-9" />
+          <Input id="operation-search" aria-label="搜索操作日志" v-model="searchQuery" placeholder="搜索详情、目标 ID、IP" class="app-control-panel h-9 pl-9" />
         </div>
         <div class="flex w-auto shrink-0 items-center gap-2 sm:w-auto">
           <Label id="operation-level-filter-label" for="operation-level-filter" class="sr-only">筛选操作结果</Label>
@@ -295,7 +295,7 @@
       >
       <div v-if="!isWideDesktopViewport" class="xl:hidden">
         <div class="space-y-2">
-          <div v-if="loading" class="flex min-h-40 items-center justify-center text-sm text-muted-foreground">
+          <div v-if="!loaded && loadingVisible" class="flex min-h-40 items-center justify-center text-sm text-muted-foreground">
             正在加载操作日志
           </div>
           <div v-else-if="loadError && logs.length === 0" class="flex min-h-40 flex-col items-center justify-center gap-3 text-center text-sm text-muted-foreground">
@@ -306,7 +306,7 @@
               重新加载
             </Button>
           </div>
-          <div v-else-if="logs.length === 0" class="flex min-h-40 flex-col items-center justify-center gap-2 text-sm text-muted-foreground">
+          <div v-else-if="loaded && logs.length === 0" class="flex min-h-40 flex-col items-center justify-center gap-2 text-sm text-muted-foreground">
             <Activity class="h-8 w-8 text-muted-foreground/40" />
             <p>当前筛选条件下没有操作日志</p>
           </div>
@@ -329,7 +329,7 @@
               <div class="flex min-w-0 items-start gap-2">
                 <div class="min-w-0 flex-1">
                   <div class="flex min-w-0 items-center gap-2">
-                    <Badge variant="outline" :class="cn('shrink-0 text-[10px]', getModuleStyle(log.module))">
+                    <Badge variant="outline" :class="cn('shrink-0 whitespace-nowrap text-[10px]', getModuleStyle(log.module))">
                       {{ getModuleLabel(log.module) }}
                     </Badge>
                     <span class="truncate text-sm font-medium text-foreground">{{ getActionLabel(log.action) }}</span>
@@ -343,7 +343,7 @@
               </div>
               <div class="mt-2 flex min-w-0 justify-between gap-3 text-xs text-muted-foreground">
                 <span class="truncate">{{ getOperatorLabel(log) }}</span>
-                <span class="shrink-0">{{ formatDateTime(log.created_at) }}</span>
+                <span class="shrink-0 font-mono tabular-nums">{{ formatDateTime(log.created_at) }}</span>
               </div>
 
               <div v-if="expandedLogId === log.log_id" class="mt-3 space-y-3 border-t pt-3 text-xs">
@@ -369,7 +369,7 @@
                 label="查看完整详情"
                 variant="ghost"
                 size="icon"
-                class="h-6 w-6"
+                class="h-6 w-6 text-muted-foreground hover:text-foreground"
                 @click.stop="viewDetail(log)"
               >
                 <Eye class="h-3.5 w-3.5" />
@@ -378,7 +378,7 @@
 
             <div data-testid="operation-log-compact-card" class="hidden sm:block xl:hidden">
               <div class="flex min-w-0 items-center gap-2">
-                <Badge variant="outline" :class="cn('shrink-0 text-[10px]', getModuleStyle(log.module))">
+                <Badge variant="outline" :class="cn('shrink-0 whitespace-nowrap text-[10px]', getModuleStyle(log.module))">
                   {{ getModuleLabel(log.module) }}
                 </Badge>
                 <span class="min-w-0 flex-1 truncate text-sm font-medium text-foreground">{{ getActionLabel(log.action) }}</span>
@@ -386,7 +386,7 @@
                   <component :is="log.success ? CheckCircle : XCircle" class="h-3.5 w-3.5" />
                   <span>{{ log.success ? '成功' : '失败' }}</span>
                 </div>
-                <TooltipButton label="查看完整详情" variant="ghost" size="icon" class="h-6 w-6 shrink-0" @click.stop="viewDetail(log)">
+                <TooltipButton label="查看完整详情" variant="ghost" size="icon" class="h-6 w-6 shrink-0 text-muted-foreground hover:text-foreground" @click.stop="viewDetail(log)">
                   <Eye class="h-3.5 w-3.5" />
                 </TooltipButton>
                 <ChevronDown class="h-4 w-4 shrink-0 text-muted-foreground transition-transform" :class="{ 'rotate-180': expandedLogId === log.log_id }" />
@@ -406,7 +406,7 @@
         </div>
 
         <div v-if="logs.length > 0" class="mt-2 flex items-center justify-between border-t pt-2">
-          <p class="text-xs text-muted-foreground">第 {{ currentPage }} / {{ totalPages }} 页</p>
+          <p class="font-mono text-xs tabular-nums text-muted-foreground">第 {{ currentPage }} / {{ totalPages }} 页</p>
           <div class="flex gap-1.5">
             <Button variant="outline" size="sm" class="h-7 px-2" aria-label="上一页" :disabled="currentPage <= 1" @click="currentPage--">
               <ChevronLeft class="h-4 w-4" />
@@ -440,7 +440,7 @@
                 <th class="px-4 py-3 text-center text-xs font-medium text-muted-foreground uppercase tracking-wider">IP 地址</th>
                 <th class="px-4 py-3 text-center text-xs font-medium text-muted-foreground uppercase tracking-wider">结果</th>
                 <th class="px-4 py-3 text-center text-xs font-medium text-muted-foreground uppercase tracking-wider">时间</th>
-                <th class="px-4 py-3 text-right text-xs font-medium text-muted-foreground uppercase tracking-wider">操作</th>
+                <th class="px-4 py-3 text-center text-xs font-medium text-muted-foreground uppercase tracking-wider">操作</th>
               </tr>
             </thead>
           </table>
@@ -473,7 +473,7 @@
                 </tr>
               </thead>
               <tbody class="divide-y divide-border">
-                <TableStatusRow v-if="loading" :col-span="8" loading />
+                <TableStatusRow v-if="!loaded && loadingVisible" :col-span="8" loading />
                 <TableStatusRow
                   v-else-if="loadError && logs.length === 0"
                   :col-span="8"
@@ -488,7 +488,7 @@
                   </Button>
                 </TableStatusRow>
                 <TableStatusRow
-                  v-else-if="logs.length === 0"
+                  v-else-if="loaded && logs.length === 0"
                   :col-span="8"
                   :icon="Activity"
                   title="暂无操作日志"
@@ -513,7 +513,7 @@
                     />
                   </td>
                   <td class="px-4 py-3 text-center">
-                    <Badge variant="outline" :class="getModuleStyle(log.module)">
+                    <Badge variant="outline" :class="cn('whitespace-nowrap', getModuleStyle(log.module))">
                       {{ getModuleLabel(log.module) }}
                     </Badge>
                   </td>
@@ -545,10 +545,10 @@
                     </div>
                   </td>
                   <td data-testid="operation-log-time-cell" class="px-4 py-3 text-center">
-                    <p class="text-sm text-foreground">{{ formatDateTime(log.created_at) }}</p>
+                    <p class="font-mono text-xs tabular-nums text-foreground">{{ formatDateTime(log.created_at) }}</p>
                   </td>
-                  <td class="px-4 py-3 text-right">
-                    <TooltipButton label="查看详情" variant="ghost" size="icon" class="h-8 w-8" @click="viewDetail(log)">
+                  <td class="px-4 py-3 text-center">
+                    <TooltipButton label="查看详情" variant="ghost" size="icon" class="h-8 w-8 text-muted-foreground hover:text-foreground" @click="viewDetail(log)">
                       <Eye class="w-4 h-4" />
                     </TooltipButton>
                   </td>
@@ -563,8 +563,8 @@
           data-testid="operation-log-pagination-bar"
           class="px-4 py-2 border-t border-border flex items-center justify-between shrink-0"
         >
-          <p class="text-xs text-muted-foreground">
-            共 {{ totalLogs }} 条记录，当前第 {{ currentPage }} / {{ totalPages }} 页
+          <p class="text-xs tabular-nums text-muted-foreground">
+            共 <span class="font-mono font-semibold text-foreground">{{ totalLogs }}</span> 条记录，当前第 <span class="font-mono">{{ currentPage }} / {{ totalPages }}</span> 页
           </p>
           <div class="flex gap-1.5">
             <Button
@@ -693,7 +693,7 @@
         </div>
 
         <DialogFooter class="sm:border-t sm:pt-3">
-          <Button variant="outline" @click="showDetailDialog = false">关闭</Button>
+          <Button variant="outline" class="sm:h-8 sm:px-3 sm:py-0" @click="showDetailDialog = false">关闭</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -753,6 +753,7 @@ import ThemedTooltipText from '@/components/ThemedTooltipText.vue';
 import { cn } from '@/lib/utils';
 import { useAppStore } from '@/stores/app';
 import { useAdminViewport } from '@/composables/useAdminViewport';
+import { useSafeTimers } from '@/composables/useSafeTimers';
 import { useScrollbarContentAlignment } from '@/composables/useScrollbarContentAlignment';
 import { useToast } from '@/composables/useToast';
 import api from '@/lib/axios';
@@ -839,11 +840,16 @@ const router = useRouter();
 const { isCompactDesktopViewport, isWideDesktopViewport } = useAdminViewport();
 const operationLogListScrollbarAlignment = useScrollbarContentAlignment();
 const { hasAppHeaderActions, hasAppFilterActions } = useTeleportTargetAvailability();
+const { setSafeTimeout, clearSafeTimeout } = useSafeTimers();
 
 const logs = ref<OperationLog[]>([]);
 const loading = ref(false);
+const loadingVisible = ref(false);
+const loaded = ref(false);
 const loadError = ref('');
 const total = ref(0);
+let loadingTimer: ReturnType<typeof setTimeout> | null = null;
+let loadSeq = 0;
 
 const searchQuery = ref('');
 const scopeFilter = ref<OperationLogScope>('all');
@@ -978,13 +984,20 @@ const applyOperationLogFilters = (params: OperationLogQueryParams) => {
 };
 
 const loadLogs = async (refresh = false) => {
+  const seq = ++loadSeq;
   const hadCachedItems = logs.value.length > 0;
   if (refresh && hadCachedItems) {
     isRefreshing.value = true;
   } else {
     loading.value = true;
-    logs.value = [];
-    total.value = 0;
+    if (!loaded.value) {
+      clearSafeTimeout(loadingTimer);
+      loadingTimer = setSafeTimeout(() => {
+        if (loading.value && !loaded.value) {
+          loadingVisible.value = true;
+        }
+      }, 150);
+    }
   }
   loadError.value = '';
   try {
@@ -995,16 +1008,24 @@ const loadLogs = async (refresh = false) => {
     });
 
     const res = await api.get('logs/operation', { params });
+    if (seq !== loadSeq) return false;
     logs.value = res.data.items || [];
     total.value = res.data.total || 0;
+    loaded.value = true;
     return true;
   } catch (err: unknown) {
+    if (seq !== loadSeq) return false;
     loadError.value = getErrorMessage(err, '加载操作日志失败，请稍后重试');
     toast.error(loadError.value);
     return false;
   } finally {
-    loading.value = false;
-    isRefreshing.value = false;
+    if (seq === loadSeq) {
+      clearSafeTimeout(loadingTimer);
+      loadingTimer = null;
+      loadingVisible.value = false;
+      loading.value = false;
+      isRefreshing.value = false;
+    }
   }
 };
 
@@ -1283,7 +1304,7 @@ const getActionLabel = (action: string) => {
     manifest: '交清单',
     disconnect: '断开设备',
     unbind_device: '解绑设备',
-    unbind_oauth: '解绑第三方',
+    unbind_oauth: '解绑社交',
     set_account: '设置账密',
     pause: '暂停',
     resume: '恢复',
@@ -1306,7 +1327,7 @@ const getActionLabel = (action: string) => {
     // 游商在门户里做的操作
     fetch_codes: '取卡号',
     issue_trial: '发试用卡',
-    report_lost_dog: '挂失硬件狗',
+    report_lost_dog: '挂失硬锁',
     // The three steps of an appeal against a risk enforcement
     appeal_accept: '受理申诉',
     appeal_resolve: '裁决申诉',
@@ -1324,7 +1345,7 @@ const getActionLabel = (action: string) => {
     enable: '启用',
     create_account: '新建账号',
     create_card: '新建卡号',
-    enroll_dog: '登记硬件狗',
+    enroll_dog: '登记硬锁',
     erase_credential: '注销凭据',
     grant: '加入名单',
     ungrant: '移出名单',

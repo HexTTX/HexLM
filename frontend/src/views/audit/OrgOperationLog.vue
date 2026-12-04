@@ -139,21 +139,21 @@ function when(value: string): string {
             <ListEmptyState v-else-if="rows.length === 0" data-testid="org-operation-empty" :icon="ScrollText" message="还没有操作记录" compact />
             <Card v-else data-testid="org-operation-list" class="app-content-panel shadow-none border-muted">
                 <CardContent class="divide-y p-0">
-                    <div v-for="row in rows" :key="row.log_id" data-testid="org-operation-row" class="px-4 py-2.5 text-sm">
+                    <div v-for="row in rows" :key="row.log_id" data-testid="org-operation-row" class="px-4 py-2.5 text-sm transition-colors hover:bg-muted/30">
                         <p class="truncate text-foreground">{{ row.detail || row.action }}</p>
-                        <p class="truncate text-xs text-muted-foreground">{{ when(row.created_at) }} · {{ operator(row) }}</p>
+                        <p class="truncate text-xs text-muted-foreground"><span class="font-mono tabular-nums">{{ when(row.created_at) }}</span> · {{ operator(row) }}</p>
                     </div>
                 </CardContent>
             </Card>
         </div>
 
         <div v-if="rows && rows.length > 0" class="flex shrink-0 items-center justify-between gap-2 text-sm">
-            <span class="text-xs text-muted-foreground">共 {{ total }} 条</span>
+            <span class="text-xs tabular-nums text-muted-foreground">共 <span class="font-mono font-semibold text-foreground">{{ total }}</span> 条</span>
             <div v-if="totalPages > 1" class="flex items-center space-x-2">
                 <Button data-testid="org-operation-previous" variant="outline" size="sm" aria-label="上一页" :disabled="page <= 1" @click="goToPage(page - 1)">
                     <ChevronLeft class="w-4 h-4" />
                 </Button>
-                <span>{{ page }} / {{ totalPages }}</span>
+                <span class="font-mono text-xs tabular-nums">{{ page }} / {{ totalPages }}</span>
                 <Button data-testid="org-operation-next" variant="outline" size="sm" aria-label="下一页" :disabled="page >= totalPages" @click="goToPage(page + 1)">
                     <ChevronRight class="w-4 h-4" />
                 </Button>

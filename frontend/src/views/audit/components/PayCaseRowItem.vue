@@ -22,12 +22,12 @@ const amount = computed(() => payCaseAmountText(props.item));
 </script>
 
 <template>
-    <div data-testid="pay-case-row" :data-status="item.status" :class="['flex items-center gap-3 px-3 py-2.5 lg:grid lg:gap-0 lg:px-0 lg:py-0', PAY_CASE_LIST_COLUMNS]">
+    <div data-testid="pay-case-row" :data-status="item.status" :class="['flex items-center gap-3 px-3 py-2.5 transition-colors hover:bg-muted/30 lg:grid lg:gap-0 lg:px-0 lg:py-0', PAY_CASE_LIST_COLUMNS]">
         <div data-testid="pay-case-kind-cell" class="hidden lg:flex lg:items-center lg:justify-center lg:px-3">
             <Badge
                 data-testid="pay-case-kind"
                 :variant="open ? 'secondary' : 'outline'"
-                :class="['h-5 px-1.5 text-xs shadow-none', open ? 'border-transparent bg-warning/10 text-warning' : 'border-border/70 font-normal text-muted-foreground']"
+                :class="['h-5 whitespace-nowrap px-1.5 text-xs shadow-none', open ? 'border-transparent bg-warning/10 text-warning' : 'border-border/70 font-normal text-muted-foreground']"
             >
                 {{ PAY_CASE_KIND_LABELS[item.kind] }}
             </Badge>
@@ -38,11 +38,11 @@ const amount = computed(() => payCaseAmountText(props.item));
                 <Badge
                     data-testid="pay-case-kind"
                     :variant="open ? 'secondary' : 'outline'"
-                    :class="['h-5 shrink-0 px-1.5 text-xs shadow-none lg:hidden', open ? 'border-transparent bg-warning/10 text-warning' : 'border-border/70 font-normal text-muted-foreground']"
+                    :class="['h-5 shrink-0 whitespace-nowrap px-1.5 text-xs shadow-none lg:hidden', open ? 'border-transparent bg-warning/10 text-warning' : 'border-border/70 font-normal text-muted-foreground']"
                 >
                     {{ PAY_CASE_KIND_LABELS[item.kind] }}
                 </Badge>
-                <span data-testid="pay-case-found" class="truncate text-xs text-muted-foreground">
+                <span data-testid="pay-case-found" class="truncate font-mono text-xs tabular-nums text-muted-foreground">
                     {{ PAY_CASE_FOUND_BY_LABELS[item.found_by] }} · {{ formatDateTime(item.found_at) }}
                 </span>
             </div>
@@ -57,14 +57,14 @@ const amount = computed(() => payCaseAmountText(props.item));
                     <span data-testid="pay-case-order" class="min-w-0 truncate font-mono">{{ item.out_trade_no }}</span>
                 </HoverTooltip>
             </div>
-            <p v-if="amount" data-testid="pay-case-amount-phone" class="truncate text-xs text-foreground sm:hidden">{{ amount }}</p>
+            <p v-if="amount" data-testid="pay-case-amount-phone" class="truncate font-mono text-xs font-semibold tabular-nums text-foreground sm:hidden">{{ amount }}</p>
         </div>
         <div data-testid="pay-case-amount-cell" class="hidden shrink-0 flex-col items-end justify-center gap-0.5 text-xs sm:flex lg:px-3">
-            <span v-if="amount" data-testid="pay-case-amount" class="whitespace-nowrap text-foreground">{{ amount }}</span>
-            <span v-else class="hidden text-muted-foreground/60 lg:inline">—</span>
+            <span v-if="amount" data-testid="pay-case-amount" class="whitespace-nowrap font-mono font-semibold tabular-nums text-foreground">{{ amount }}</span>
+            <span v-else class="hidden text-muted-foreground/55 lg:inline">—</span>
             <span v-if="!open" data-testid="pay-case-resolved" class="text-muted-foreground">已结案</span>
         </div>
-        <div data-testid="pay-case-actions-cell" class="shrink-0 lg:flex lg:items-center lg:justify-end lg:px-3">
+        <div data-testid="pay-case-actions-cell" class="shrink-0 lg:flex lg:items-center lg:justify-center lg:px-3">
             <Button
                 data-testid="pay-case-open"
                 :variant="open ? 'default' : 'outline'"
