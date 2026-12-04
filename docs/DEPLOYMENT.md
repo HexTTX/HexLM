@@ -21,7 +21,7 @@ cd hexlm
 bash deploy/deploy.sh
 ```
 
-脚本会选择部署模式、生成 `.env`、写入运行密钥并启动对应的 Compose 编排。
+脚本会选择部署模式、生成或增量更新 `.env`、使用固定版本镜像标签（默认对齐当前发行版本而非 `:latest`）并启动对应的 Compose 编排。再次运行 `bash deploy/deploy.sh` 时会自动备份旧 `.env`、保留既有 `JWT_SECRET` 与数据库/Redis 密码，并在已安装实例上先执行 `dbmigrate` 迁移再更新容器；若升级后健康检查失败或需回退，可执行 `bash deploy/deploy.sh rollback` 恢复上次配置与镜像。
 
 ## Docker 镜像部署
 

@@ -2,7 +2,7 @@ name: hexlm
 
 services:
   dbmigrate:
-    image: ${HEXLM_IMAGE:-ghcr.io/hexttx/hexlm:latest}
+    image: ${HEXLM_IMAGE:-ghcr.io/hexttx/hexlm:v3.8.0}
     profiles: ["migration"]
     restart: "no"
     entrypoint: ["/app/dbmigrate"]
@@ -26,7 +26,7 @@ services:
       - hexlm-net
 
   hexlm:
-    image: ${HEXLM_IMAGE:-ghcr.io/hexttx/hexlm:latest}
+    image: ${HEXLM_IMAGE:-ghcr.io/hexttx/hexlm:v3.8.0}
     container_name: hexlm
     restart: unless-stopped
     stop_grace_period: 35s

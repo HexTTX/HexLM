@@ -3,7 +3,6 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
-cd "$REPO_ROOT"
 
 RED='\033[0;31m'
 GREEN='\033[0;32m'
@@ -96,8 +95,91 @@ ensure_ip2region_asset() {
   success "Downloaded ip2region ${label} database"
 }
 
+DEPLOY_STATE_FILE="${DEPLOY_STATE_FILE:-.env.deploy-state}"
+HEXLM_HEALTH_TIMEOUT="${HEXLM_HEALTH_TIMEOUT:-60}"
+
+get_env_value() {
+  local file="$1" key="$2"
+  [[ -f "$file" ]] || return 0
+  awk -v k="$key" '
+    index($0, k "=") == 1 {
+      val = substr($0, length(k) + 2)
+      sub(/\r$/, "", val)
+      print val
+      exit
+    }
+  ' "$file"
+}
+
+is_placeholder_secret() {
+  local value="${1:-}"
+  [[ -z "$value" || "$value" == *"-change-me"* ]]
+}
+
+default_release_tag() {
+  local version=""
+  if [[ -f "api/system_about.go" ]]; then
+    version="$(sed -nE 's/^[[:space:]]*Version[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' api/system_about.go | head -n 1)"
+  fi
+  if [[ -n "$version" ]]; then
+    printf 'v%s' "${version#v}"
+    return
+  fi
+  if command -v git >/dev/null 2>&1 && version="$(git describe --tags --abbrev=0 2>/dev/null)" && [[ -n "$version" ]]; then
+    printf '%s' "$version"
+    return
+  fi
+  printf 'v3.8.0'
+}
+
+backup_existing_env() {
+  [[ -f .env ]] || return 0
+  local backup_path=".env.backup.$(date +%Y%m%d-%H%M%S)"
+  cp .env "$backup_path"
+  chmod 600 "$backup_path"
+  printf '%s' "$backup_path"
+}
+
+ensure_env_file() {
+  local template="$1"
+  if [[ ! -f .env ]]; then
+    cp "$template" .env
+    chmod 600 .env
+    return
+  fi
+  # Backfill newly introduced template keys while preserving all existing secrets and overrides.
+  local line key
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    line="${line%$'\r'}"
+    [[ -z "$line" || "$line" =~ ^[[:space:]]*# ]] && continue
+    [[ "$line" == *=* ]] || continue
+    key="${line%%=*}"
+    if ! grep -q "^${key}=" .env; then
+      printf "%s\n" "$line" >> .env
+    fi
+  done < "$template"
+  chmod 600 .env
+}
+
+record_deploy_state() {
+  local prev_image="$1" prev_compose="$2" prev_env_backup="$3" prev_mode="$4"
+  local tmp
+  tmp="$(mktemp)"
+  {
+    printf 'PREVIOUS_IMAGE=%s\n' "$prev_image"
+    printf 'PREVIOUS_COMPOSE_FILE=%s\n' "$prev_compose"
+    printf 'PREVIOUS_ENV_BACKUP=%s\n' "$prev_env_backup"
+    printf 'PREVIOUS_MODE=%s\n' "$prev_mode"
+    printf 'UPDATED_AT=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  } > "$tmp"
+  chmod 600 "$tmp"
+  mv "$tmp" "$DEPLOY_STATE_FILE"
+}
+
 write_env_mysql() {
-  cp deploy/env/.env.example .env
+  ensure_env_file deploy/env/.env.example
+  set_env DEPLOY_MODE "$mode"
+  set_env DEPLOY_COMPOSE_FILE "$compose_file"
   set_env BIND_HOST "$bind_host"
   set_env HEXLM_PORT "$port"
   set_env HEXLM_IMAGE "$image"
@@ -110,7 +192,9 @@ write_env_mysql() {
 }
 
 write_env_sqlite() {
-  cp deploy/env/.env.sqlite.example .env
+  ensure_env_file deploy/env/.env.sqlite.example
+  set_env DEPLOY_MODE "$mode"
+  set_env DEPLOY_COMPOSE_FILE "$compose_file"
   set_env BIND_HOST "$bind_host"
   set_env HEXLM_PORT "$port"
   set_env HEXLM_IMAGE "$image"
@@ -126,16 +210,32 @@ write_proxy_env() {
 }
 
 set_env() {
-  local key="$1" value="$2"
-  if grep -q "^${key}=" .env; then
-    sed -i.bak "s|^${key}=.*|${key}=${value}|" .env
-  else
-    printf "%s=%s\n" "$key" "$value" >> .env
-  fi
-  rm -f .env.bak
+  local key="$1" value="$2" tmp
+  tmp="$(mktemp)"
+  awk -v k="$key" -v v="$value" '
+    BEGIN { updated = 0 }
+    index($0, k "=") == 1 { print k "=" v; updated = 1; next }
+    { print }
+    END { if (!updated) print k "=" v }
+  ' .env > "$tmp"
+  chmod 600 "$tmp"
+  mv "$tmp" .env
+}
+
+resolve_mode_settings() {
+  local selected="$1"
+  build_arg=""
+  case "$selected" in
+    1) compose_file="deploy/compose/docker-compose.yml"; env_kind="mysql"; default_bind="0.0.0.0" ;;
+    2) compose_file="deploy/compose/docker-compose.local.yml"; env_kind="mysql"; default_bind="0.0.0.0"; build_arg="--build" ;;
+    3) compose_file="deploy/compose/docker-compose.sqlite.yml"; env_kind="sqlite"; default_bind="127.0.0.1" ;;
+    4) compose_file="deploy/compose/docker-compose.sqlite.local.yml"; env_kind="sqlite"; default_bind="127.0.0.1"; build_arg="--build" ;;
+    *) error "Invalid mode: $selected" ;;
+  esac
 }
 
 choose_mode() {
+  local default_mode="${existing_mode:-3}"
   cat <<'EOF'
 Choose deployment mode:
   1) Docker image + MySQL
@@ -143,14 +243,8 @@ Choose deployment mode:
   3) Docker image + SQLite
   4) Local source build + SQLite
 EOF
-  ask "Mode" "3" mode
-  case "$mode" in
-    1) compose_file="deploy/compose/docker-compose.yml"; env_kind="mysql"; default_bind="0.0.0.0" ;;
-    2) compose_file="deploy/compose/docker-compose.local.yml"; env_kind="mysql"; default_bind="0.0.0.0"; build_arg="--build" ;;
-    3) compose_file="deploy/compose/docker-compose.sqlite.yml"; env_kind="sqlite"; default_bind="127.0.0.1" ;;
-    4) compose_file="deploy/compose/docker-compose.sqlite.local.yml"; env_kind="sqlite"; default_bind="127.0.0.1"; build_arg="--build" ;;
-    *) error "Invalid mode: $mode" ;;
-  esac
+  ask "Mode" "$default_mode" mode
+  resolve_mode_settings "$mode"
 }
 
 service_active() {
@@ -350,7 +444,118 @@ activate_proxy_mode() {
   esac
 }
 
+runtime_is_installed() {
+  $compose --env-file .env -f "$compose_file" --profile migration run --rm --no-deps \
+    --entrypoint sh dbmigrate -c 'test -f /app/runtime/data/install.lock' >/dev/null 2>&1
+}
+
+run_db_migrations() {
+  if [[ -n "$build_arg" ]]; then
+    info "Building application and migration images..."
+    $compose --env-file .env -f "$compose_file" --profile migration build hexlm dbmigrate
+  else
+    info "Pulling image $image..."
+    $compose --env-file .env -f "$compose_file" pull hexlm
+  fi
+
+  if [[ "$env_kind" == "mysql" ]]; then
+    info "Ensuring MySQL and Redis services are running..."
+    $compose --env-file .env -f "$compose_file" up -d mysql redis
+  fi
+
+  if runtime_is_installed; then
+    info "Existing installation detected; running versioned database migrations via dbmigrate..."
+    if ! $compose --env-file .env -f "$compose_file" --profile migration run --rm dbmigrate; then
+      warn "Database migration failed; the new hexlm container was not started."
+      if [[ -n "${env_backup_path:-}" ]]; then
+        warn "To restore the previous configuration and image, run: ./deploy/deploy.sh rollback"
+      fi
+      error "Aborting deployment because dbmigrate failed."
+    fi
+    success "Database migrations completed"
+  else
+    info "Fresh installation detected; skipping dbmigrate (the web install wizard will initialize the schema)"
+  fi
+}
+
+wait_for_hexlm_healthy() {
+  local timeout="${HEXLM_HEALTH_TIMEOUT:-60}" elapsed=0 container_id status
+  container_id="$($compose --env-file .env -f "$compose_file" ps -q hexlm)"
+  if [[ -z "$container_id" ]]; then
+    warn "Could not locate running hexlm container for health verification"
+    return 1
+  fi
+
+  info "Waiting for hexlm healthcheck (up to ${timeout}s)..."
+  while (( elapsed < timeout )); do
+    status="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$container_id" 2>/dev/null || echo "unknown")"
+    case "$status" in
+      healthy)
+        success "hexlm container is healthy"
+        return 0
+        ;;
+      unhealthy|exited|dead)
+        warn "hexlm container reported status: $status"
+        return 1
+        ;;
+    esac
+    sleep 2
+    elapsed=$((elapsed + 2))
+  done
+  warn "Timed out waiting for hexlm healthcheck after ${timeout}s (last status: ${status:-unknown})"
+  return 1
+}
+
+rollback_deployment() {
+  local backup_override="${1:-}"
+  ensure_docker
+  compose="$(compose_cmd)"
+
+  local prev_backup="$backup_override"
+  local prev_compose=""
+  local prev_image=""
+
+  if [[ -f "$DEPLOY_STATE_FILE" ]]; then
+    [[ -n "$prev_backup" ]] || prev_backup="$(get_env_value "$DEPLOY_STATE_FILE" PREVIOUS_ENV_BACKUP)"
+    prev_compose="$(get_env_value "$DEPLOY_STATE_FILE" PREVIOUS_COMPOSE_FILE)"
+    prev_image="$(get_env_value "$DEPLOY_STATE_FILE" PREVIOUS_IMAGE)"
+  fi
+
+  [[ -n "$prev_backup" && -f "$prev_backup" ]] || error "No .env backup found for rollback. Pass a backup file path: ./deploy/deploy.sh rollback .env.backup.<timestamp>"
+
+  [[ -n "$prev_compose" ]] || prev_compose="$(get_env_value "$prev_backup" DEPLOY_COMPOSE_FILE)"
+  [[ -n "$prev_compose" ]] || prev_compose="deploy/compose/docker-compose.sqlite.yml"
+  [[ -n "$prev_image" ]] || prev_image="$(get_env_value "$prev_backup" HEXLM_IMAGE)"
+
+  info "Restoring .env from $prev_backup..."
+  cp "$prev_backup" .env
+  chmod 600 .env
+  compose_file="$prev_compose"
+
+  info "Rolling back hexlm using $compose_file (${prev_image:-local build})..."
+  if [[ "$compose_file" == *".local.yml" ]]; then
+    $compose --env-file .env -f "$compose_file" up -d --build
+  else
+    $compose --env-file .env -f "$compose_file" pull hexlm
+    $compose --env-file .env -f "$compose_file" up -d
+  fi
+
+  if wait_for_hexlm_healthy; then
+    success "Rollback completed and hexlm is healthy"
+  else
+    warn "Rollback container did not become healthy within timeout; inspect logs with: $compose --env-file .env -f $compose_file logs -f hexlm"
+    exit 1
+  fi
+  warn "If schema migrations ran before rollback, restore your database snapshot (SQLite: /app/runtime/data/backups/pre-migration-*.db; MySQL/Postgres: external backup)."
+}
+
 main() {
+  if [[ "${1:-}" == "rollback" ]]; then
+    banner
+    rollback_deployment "${2:-}"
+    return
+  fi
+
   banner
   ensure_ip2region_asset "IPv4" "$IP2REGION_XDB_PATH" "$IP2REGION_XDB_URL" "$IP2REGION_XDB_SHA256"
   ensure_ip2region_asset "IPv6" "$IP2REGION_V6_XDB_PATH" "$IP2REGION_V6_XDB_URL" "$IP2REGION_V6_XDB_SHA256"
@@ -358,16 +563,56 @@ main() {
   compose="$(compose_cmd)"
   build_arg=""
 
+  existing_env=false
+  env_backup_path=""
+  existing_mode=""
+  existing_compose=""
+  existing_bind=""
+  existing_port=""
+  existing_image=""
+  existing_proxy_mode=""
+  existing_proxy_domain=""
+  existing_jwt=""
+  existing_mysql_root=""
+  existing_mysql_pass=""
+  existing_redis_pass=""
+
+  if [[ -f .env ]]; then
+    existing_env=true
+    existing_mode="$(get_env_value .env DEPLOY_MODE)"
+    existing_compose="$(get_env_value .env DEPLOY_COMPOSE_FILE)"
+    existing_bind="$(get_env_value .env BIND_HOST)"
+    existing_port="$(get_env_value .env HEXLM_PORT)"
+    existing_image="$(get_env_value .env HEXLM_IMAGE)"
+    existing_proxy_mode="$(get_env_value .env PROXY_MODE)"
+    existing_proxy_domain="$(get_env_value .env PROXY_DOMAIN)"
+    existing_jwt="$(get_env_value .env JWT_SECRET)"
+    existing_mysql_root="$(get_env_value .env HEXLM_MYSQL_ROOT_PASSWORD)"
+    existing_mysql_pass="$(get_env_value .env HEXLM_MYSQL_PASSWORD)"
+    [[ -n "$existing_mysql_pass" ]] || existing_mysql_pass="$(get_env_value .env DB_PASSWORD)"
+    existing_redis_pass="$(get_env_value .env REDIS_PASSWORD)"
+    info "Existing .env detected; existing secrets will be preserved and backed up before updating."
+  fi
+
   choose_mode
-  ask "Bind host" "$default_bind" bind_host
+  ask "Bind host" "${existing_bind:-$default_bind}" bind_host
   direct_bind_host="$bind_host"
-  ask "HTTP port" "8080" port
+  ask "HTTP port" "${existing_port:-8080}" port
   if ! [[ "$port" =~ ^[1-9][0-9]{0,4}$ ]] || (( port > 65535 )); then
     error "HTTP port must be an integer between 1 and 65535"
   fi
-  ask "Docker image" "ghcr.io/hexttx/hexlm:latest" image
-  ask "Proxy mode (auto/nginx/caddy/direct)" "auto" requested_proxy_mode
-  ask "Proxy domain (blank for HTTP :80)" "" proxy_domain
+  pinned_default_image="ghcr.io/hexttx/hexlm:$(default_release_tag)"
+  if [[ -n "$existing_image" && "$existing_image" != *":latest" ]]; then
+    image_prompt_default="$existing_image"
+  else
+    image_prompt_default="$pinned_default_image"
+  fi
+  ask "Docker image (pinned release tag recommended)" "$image_prompt_default" image
+  if [[ "$image" == *":latest" ]]; then
+    warn "Using ':latest' makes upgrades non-reproducible; prefer a pinned release tag such as ${pinned_default_image}."
+  fi
+  ask "Proxy mode (auto/nginx/caddy/direct)" "${existing_proxy_mode:-auto}" requested_proxy_mode
+  ask "Proxy domain (blank for HTTP :80)" "${existing_proxy_domain:-}" proxy_domain
   if [[ -n "$proxy_domain" && ! "$proxy_domain" =~ ^[A-Za-z0-9.-]+$ ]]; then
     error "Proxy domain must be a DNS hostname without a protocol or path"
   fi
@@ -387,26 +632,69 @@ main() {
     disable_managed_proxy caddy
   fi
 
-  jwt_secret="$(gen_secret)"
+  if ! is_placeholder_secret "$existing_jwt"; then
+    jwt_secret="$existing_jwt"
+    info "Preserving existing JWT_SECRET from .env"
+  else
+    jwt_secret="$(gen_secret)"
+  fi
 
   if [[ "$env_kind" == "mysql" ]]; then
-    ask "MySQL root password" "$(gen_secret)" mysql_root_password
-    ask "MySQL app password" "$(gen_secret)" mysql_password
-    ask "Redis password" "$(gen_secret)" redis_password
+    if ! is_placeholder_secret "$existing_mysql_root"; then
+      mysql_root_password="$existing_mysql_root"
+      info "Preserving existing HEXLM_MYSQL_ROOT_PASSWORD from .env"
+    else
+      ask "MySQL root password" "$(gen_secret)" mysql_root_password
+    fi
+    if ! is_placeholder_secret "$existing_mysql_pass"; then
+      mysql_password="$existing_mysql_pass"
+      info "Preserving existing MySQL app password from .env"
+    else
+      ask "MySQL app password" "$(gen_secret)" mysql_password
+    fi
+    if ! is_placeholder_secret "$existing_redis_pass"; then
+      redis_password="$existing_redis_pass"
+      info "Preserving existing REDIS_PASSWORD from .env"
+    else
+      ask "Redis password" "$(gen_secret)" redis_password
+    fi
+  fi
+
+  if [[ "$existing_env" == true ]]; then
+    env_backup_path="$(backup_existing_env)"
+    success "Backed up previous .env to $env_backup_path"
+    record_deploy_state "${existing_image:-$image}" "${existing_compose:-$compose_file}" "$env_backup_path" "${existing_mode:-$mode}"
+  fi
+
+  if [[ "$env_kind" == "mysql" ]]; then
     write_env_mysql
   else
     write_env_sqlite
   fi
 
-  success "Wrote .env for $compose_file"
+  success "Updated .env for $compose_file"
+  run_db_migrations
   info "Starting HexLM..."
   $compose --env-file .env -f "$compose_file" up -d $build_arg
+  if ! wait_for_hexlm_healthy; then
+    warn "HexLM failed post-start health check."
+    if [[ -n "$env_backup_path" ]]; then
+      warn "To roll back to the previous configuration and image, run: ./deploy/deploy.sh rollback"
+    fi
+    error "Deployment failed health verification; check logs with: $compose --env-file .env -f $compose_file logs -f hexlm"
+  fi
   if [[ "$proxy_mode" != "direct" ]] && ! activate_proxy_mode; then
     fallback_to_direct "Failed to activate $proxy_mode proxy mode" "$proxy_mode"
   fi
-  success "HexLM is starting at http://${bind_host}:${port}"
+  success "HexLM is running at http://${bind_host}:${port}"
   info "Logs: $compose --env-file .env -f $compose_file logs -f hexlm"
+  if [[ -n "$env_backup_path" ]]; then
+    info "Rollback: ./deploy/deploy.sh rollback (restores $env_backup_path)"
+  fi
   info "The installer writes /app/secrets/hexlm-secrets.json on its own volume; back it up apart from the database"
 }
 
-main "$@"
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+  cd "$REPO_ROOT"
+  main "$@"
+fi
