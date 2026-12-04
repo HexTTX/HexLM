@@ -5,7 +5,7 @@
       "auth": true,
       "desc": "导出基于现有接口文档元数据生成的 OpenAPI 3.0 YAML 文档",
       "method": "GET",
-      "name": "导出 OpenAPI 文档",
+      "name": "导出规范",
       "params": [
         {
           "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
@@ -97,7 +97,7 @@
         "replacement_path": "/api/v1/system/services"
       },
       "method": "GET",
-      "name": "获取系统状态",
+      "name": "系统状态",
       "params": [
         {
           "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
@@ -245,7 +245,7 @@
         "since": "3.5.0"
       },
       "method": "GET",
-      "name": "获取系统指标",
+      "name": "系统指标",
       "params": [
         {
           "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
@@ -466,7 +466,7 @@
         "since": "3.5.0"
       },
       "method": "GET",
-      "name": "获取服务状态",
+      "name": "服务状态",
       "params": [
         {
           "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
@@ -553,7 +553,7 @@
       "auth": true,
       "desc": "返回系统版本、技术栈和相关链接",
       "method": "GET",
-      "name": "获取系统关于信息",
+      "name": "关于信息",
       "params": [
         {
           "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
@@ -763,7 +763,7 @@
         "since": "3.5.0"
       },
       "method": "GET",
-      "name": "获取后台账户列表",
+      "name": "账户列表",
       "params": [
         {
           "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
@@ -957,7 +957,7 @@
       "auth": true,
       "desc": "根据账户 ID 返回账户管理抽屉使用的账户详情",
       "method": "GET",
-      "name": "获取后台账户详情",
+      "name": "账户详情",
       "params": [
         {
           "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
@@ -1180,7 +1180,7 @@
       "auth": true,
       "desc": "仅 super-admin 可读取账户的 MCP Token 安全元数据；响应不会包含 Token 明文或哈希",
       "method": "GET",
-      "name": "获取账户 MCP Token",
+      "name": "令牌列表",
       "params": [
         {
           "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
@@ -1291,7 +1291,7 @@
       "auth": true,
       "desc": "仅 super-admin 可创建账户 MCP Token。Token 明文仅在本次成功响应中返回一次，之后只能读取安全元数据",
       "method": "POST",
-      "name": "创建账户 MCP Token",
+      "name": "创建令牌",
       "params": [
         {
           "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
@@ -1435,7 +1435,7 @@
       "auth": true,
       "desc": "仅 super-admin 可不可逆撤销指定账户的 MCP Token；响应不会包含 Token 明文或哈希",
       "method": "DELETE",
-      "name": "撤销账户 MCP Token",
+      "name": "撤销令牌",
       "params": [
         {
           "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
@@ -1543,7 +1543,7 @@
         "since": "3.5.0"
       },
       "method": "POST",
-      "name": "创建后台账户",
+      "name": "新建账户",
       "params": [
         {
           "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
@@ -1796,7 +1796,7 @@
       "auth": true,
       "desc": "仅 super-admin 可更新账户基础信息、角色、状态和备注，并写入账户操作日志",
       "method": "PUT",
-      "name": "更新后台账户",
+      "name": "更新账户",
       "params": [
         {
           "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
@@ -2034,7 +2034,7 @@
       "auth": true,
       "desc": "仅 super-admin 可软删除指定后台账户；不能删除当前账户或最后一个可登录 super-admin",
       "method": "DELETE",
-      "name": "删除后台账户",
+      "name": "删除账户",
       "params": [
         {
           "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
@@ -2073,7 +2073,7 @@
       "auth": true,
       "desc": "仅 super-admin 可为指定后台账户设置新密码，并清除失败登录计数",
       "method": "POST",
-      "name": "重置后台账户密码",
+      "name": "重置密码",
       "params": [
         {
           "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
@@ -2127,7 +2127,7 @@
       "auth": true,
       "desc": "仅 super-admin 可开启或关闭指定后台账户下次登录后的强制改密标记",
       "method": "POST",
-      "name": "设置强制改密",
+      "name": "强制改密",
       "params": [
         {
           "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
@@ -2176,7 +2176,7 @@
       "auth": true,
       "desc": "仅 super-admin 可将锁定账户恢复为 enabled，并清除失败登录计数和锁定原因",
       "method": "POST",
-      "name": "解锁后台账户",
+      "name": "解锁账户",
       "params": [
         {
           "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
@@ -2215,7 +2215,7 @@
       "auth": true,
       "desc": "仅 super-admin 可尝试向账户邮箱发送验证邮件；当前未接入时返回明确错误",
       "method": "POST",
-      "name": "发送账户邮箱验证",
+      "name": "邮箱验证",
       "params": [
         {
           "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
@@ -2254,7 +2254,7 @@
       "auth": true,
       "desc": "返回指定后台账户最近的敏感操作日志",
       "method": "GET",
-      "name": "获取后台账户审计",
+      "name": "账户审计",
       "params": [
         {
           "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
@@ -2396,7 +2396,7 @@
       "auth": true,
       "desc": "返回指定后台账户关联的会话记录",
       "method": "GET",
-      "name": "获取后台账户会话",
+      "name": "账户会话",
       "params": [
         {
           "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
@@ -2514,7 +2514,7 @@
       "auth": true,
       "desc": "仅 super-admin 可将指定后台账户的在线会话全部置为离线",
       "method": "POST",
-      "name": "撤销后台账户会话",
+      "name": "清空会话",
       "params": [
         {
           "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
@@ -2560,7 +2560,7 @@
       "auth": true,
       "desc": "仅 super-admin 可将指定后台账户的一条在线会话置为离线",
       "method": "POST",
-      "name": "撤销后台账户单个会话",
+      "name": "踢出会话",
       "params": [
         {
           "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
@@ -2609,7 +2609,7 @@
       "auth": true,
       "desc": "返回 JWT 与后台登录图形验证码的配置状态",
       "method": "GET",
-      "name": "获取安全中心状态",
+      "name": "安全状态",
       "params": [
         {
           "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
@@ -2746,7 +2746,7 @@
       "auth": true,
       "desc": "更新图形验证码和锁定策略",
       "method": "PUT",
-      "name": "更新安全中心配置",
+      "name": "安全配置",
       "params": [
         {
           "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
@@ -2865,7 +2865,7 @@
       "auth": true,
       "desc": "执行 rotate 或 invalidate 操作更新 JWT 状态",
       "method": "POST",
-      "name": "执行 JWT 操作",
+      "name": "密钥操作",
       "params": [
         {
           "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
@@ -2911,7 +2911,7 @@
       "auth": true,
       "desc": "列出当前会长的微信、QQ、抖音登录应用，每个平台一项，密钥不返回",
       "method": "GET",
-      "name": "获取登录应用",
+      "name": "登录应用",
       "params": [
         {
           "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
@@ -2998,7 +2998,7 @@
       "auth": true,
       "desc": "创建或更新一个平台的登录应用；首次配置必须填写密钥，之后不传密钥即保留原值",
       "method": "PUT",
-      "name": "保存登录应用",
+      "name": "保存应用",
       "params": [
         {
           "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
@@ -3116,7 +3116,7 @@
       "auth": true,
       "desc": "清除一个平台的登录应用；该平台未配置时同样返回成功",
       "method": "DELETE",
-      "name": "清除登录应用",
+      "name": "清除应用",
       "params": [
         {
           "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
@@ -3155,7 +3155,7 @@
       "auth": true,
       "desc": "列出当前会长的邮件与短信发信通道，密钥不返回",
       "method": "GET",
-      "name": "获取发信通道",
+      "name": "发信通道",
       "params": [
         {
           "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
@@ -3305,7 +3305,7 @@
       "auth": true,
       "desc": "为当前会长新建一套邮件或短信发信通道；启用时同渠道的其他通道自动停用",
       "method": "POST",
-      "name": "新建发信通道",
+      "name": "新建发信",
       "params": [
         {
           "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
@@ -3586,7 +3586,7 @@
       "auth": true,
       "desc": "获取当前会长的一套发信通道，密钥不返回",
       "method": "GET",
-      "name": "获取发信通道详情",
+      "name": "发信详情",
       "params": [
         {
           "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
@@ -3737,7 +3737,7 @@
       "auth": true,
       "desc": "修改当前会长的一套发信通道；渠道与服务商不能修改，不传密钥即保留原值",
       "method": "PUT",
-      "name": "修改发信通道",
+      "name": "修改发信",
       "params": [
         {
           "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
@@ -4028,7 +4028,7 @@
       "auth": true,
       "desc": "删除当前会长的一套发信通道",
       "method": "DELETE",
-      "name": "删除发信通道",
+      "name": "删除发信",
       "params": [
         {
           "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
@@ -4067,7 +4067,7 @@
       "auth": true,
       "desc": "用指定的发信通道向邮箱或手机号发送一条测试消息，未启用的通道也可测试",
       "method": "POST",
-      "name": "测试发信通道",
+      "name": "测试发信",
       "params": [
         {
           "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
@@ -4116,7 +4116,7 @@
       "auth": true,
       "desc": "列出当前会长的商户配置，签请求的密钥不返回",
       "method": "GET",
-      "name": "获取收款配置",
+      "name": "收款配置",
       "params": [
         {
           "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
@@ -4340,7 +4340,7 @@
       "auth": true,
       "desc": "为当前会长新建一套商户配置，保存后自动测通一次；测不通不拦保存",
       "method": "POST",
-      "name": "新建收款配置",
+      "name": "新建收款",
       "params": [
         {
           "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
@@ -4688,7 +4688,7 @@
       "auth": true,
       "desc": "改名称、密钥、验签方式、每日上限、默认与启停；渠道、钱包、商户号与 AppID 不能改，换了密钥会再测通一次",
       "method": "PUT",
-      "name": "修改收款配置",
+      "name": "修改收款",
       "params": [
         {
           "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
@@ -5006,7 +5006,7 @@
       "auth": true,
       "desc": "删除一套没收过款、也没被线挑着的配置；否则回 409，只能停用",
       "method": "DELETE",
-      "name": "删除收款配置",
+      "name": "删除收款",
       "params": [
         {
           "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
@@ -5045,7 +5045,7 @@
       "auth": true,
       "desc": "用这套密钥向渠道查一笔不存在的单，渠道答查无此单且应答验签通过就算通；不产生交易，测不通也回 200",
       "method": "POST",
-      "name": "测通收款配置",
+      "name": "测试收款",
       "params": [
         {
           "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
@@ -5263,7 +5263,7 @@
       "auth": true,
       "desc": "列出当前会长的软件线，每种钱包挑了哪套配置、此刻实际用哪套",
       "method": "GET",
-      "name": "获取各线挑用",
+      "name": "各线挑用",
       "params": [
         {
           "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
@@ -5419,7 +5419,7 @@
       "auth": true,
       "desc": "给一条线的一种钱包挑一套正在启用的配置，留空即按默认",
       "method": "PUT",
-      "name": "修改各线挑用",
+      "name": "修改挑用",
       "params": [
         {
           "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
@@ -5596,7 +5596,7 @@
       "auth": true,
       "desc": "列出当前会长名下账号注册与找回口令的要码记录，号码只返回打码值",
       "method": "GET",
-      "name": "获取发码记录",
+      "name": "发码记录",
       "params": [
         {
           "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
@@ -5781,7 +5781,7 @@
       "auth": true,
       "desc": "统计当前会长名下近 30 天的要码：短信与邮件各发出多少条、失败多少条",
       "method": "GET",
-      "name": "获取发码统计",
+      "name": "发码统计",
       "params": [
         {
           "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
@@ -5834,7 +5834,7 @@
       "auth": true,
       "desc": "列出名下每条软件线的出站事件接收地址与最近一次投递",
       "method": "GET",
-      "name": "获取网络钩子",
+      "name": "钩子列表",
       "params": [
         {
           "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
@@ -5967,7 +5967,7 @@
       "auth": true,
       "desc": "新建或修改一条线的出站事件接收地址；新建时回一次验签密钥，之后不再返回",
       "method": "PUT",
-      "name": "保存网络钩子",
+      "name": "保存钩子",
       "params": [
         {
           "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
@@ -6080,7 +6080,7 @@
       "auth": true,
       "desc": "删除一条线的接收地址，还没投出去的事件一并作废",
       "method": "DELETE",
-      "name": "删除网络钩子",
+      "name": "删除钩子",
       "params": [
         {
           "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
@@ -6119,7 +6119,7 @@
       "auth": true,
       "desc": "为一条线的接收地址换一把验签密钥；旧密钥立刻作废，还没投出去的按新密钥重签",
       "method": "POST",
-      "name": "重置验签密钥",
+      "name": "重置密钥",
       "params": [
         {
           "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
@@ -6158,7 +6158,7 @@
       "auth": true,
       "desc": "用样例数据当场向接收地址发一条事件，签名照真的算，事件编号以 test- 开头，不进投递记录",
       "method": "POST",
-      "name": "发送测试事件",
+      "name": "测试钩子",
       "params": [
         {
           "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
@@ -6228,7 +6228,7 @@
       "auth": true,
       "desc": "按入队时刻倒序列出名下各线的出站事件，游标分页",
       "method": "GET",
-      "name": "获取出站事件投递记录",
+      "name": "投递记录",
       "params": [
         {
           "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
@@ -6379,7 +6379,7 @@
       "auth": true,
       "desc": "读一条出站事件，带它的载荷",
       "method": "GET",
-      "name": "获取一条出站事件",
+      "name": "投递详情",
       "params": [
         {
           "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
@@ -6576,7 +6576,7 @@
       "auth": true,
       "desc": "分页获取本人的告警渠道列表，敏感配置会脱敏返回",
       "method": "GET",
-      "name": "获取我的告警渠道",
+      "name": "告警渠道",
       "params": [
         {
           "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
@@ -6734,7 +6734,7 @@
       "auth": true,
       "desc": "创建本人的告警渠道，支持通用 Webhook、Telegram、Bark、Discord、钉钉、企业微信、飞书、Slack、Microsoft Teams 和 Matrix",
       "method": "POST",
-      "name": "创建告警渠道",
+      "name": "新建告警",
       "params": [
         {
           "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
@@ -6885,7 +6885,7 @@
       "auth": true,
       "desc": "获取单个本人的告警渠道详情，敏感配置会脱敏返回",
       "method": "GET",
-      "name": "获取告警渠道详情",
+      "name": "告警详情",
       "params": [
         {
           "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
@@ -6959,7 +6959,7 @@
       "auth": true,
       "desc": "更新本人的告警渠道；传回脱敏占位的敏感配置会保留原值",
       "method": "PUT",
-      "name": "更新告警渠道",
+      "name": "修改告警",
       "params": [
         {
           "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
@@ -7113,7 +7113,7 @@
       "auth": true,
       "desc": "批量保存本人的告警渠道在左侧列表中的显示顺序",
       "method": "POST",
-      "name": "更新告警渠道排序",
+      "name": "告警排序",
       "params": [
         {
           "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
@@ -7152,7 +7152,7 @@
       "auth": true,
       "desc": "向指定告警渠道发送一条测试消息并记录投递结果",
       "method": "POST",
-      "name": "测试告警渠道",
+      "name": "测试告警",
       "params": [
         {
           "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
@@ -7212,7 +7212,7 @@
       "auth": true,
       "desc": "删除指定本人的告警渠道",
       "method": "DELETE",
-      "name": "删除告警渠道",
+      "name": "删除告警",
       "params": [
         {
           "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
@@ -7251,7 +7251,7 @@
       "auth": true,
       "desc": "分页获取系统级告警投递日志",
       "method": "GET",
-      "name": "获取告警投递日志",
+      "name": "告警日志",
       "params": [
         {
           "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
@@ -7454,7 +7454,7 @@
       "auth": true,
       "desc": "保留原失败记录，并创建一条新的待投递记录；仅 failed 状态可重放",
       "method": "POST",
-      "name": "重放失败的告警投递",
+      "name": "重放告警",
       "params": [
         {
           "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
@@ -7528,7 +7528,7 @@
       "auth": true,
       "desc": "按渠道清空系统级告警投递日志",
       "method": "DELETE",
-      "name": "删除告警投递日志",
+      "name": "清空告警",
       "params": [
         {
           "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
@@ -7574,7 +7574,7 @@
       "auth": true,
       "desc": "分页获取系统更新日志列表及全量统计",
       "method": "GET",
-      "name": "获取系统更新日志",
+      "name": "更新日志",
       "params": [
         {
           "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
@@ -7748,7 +7748,7 @@
       "auth": true,
       "desc": "在启用 changelog.manage 时创建一条更新日志",
       "method": "POST",
-      "name": "创建系统更新日志",
+      "name": "新增日志",
       "params": [
         {
           "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
@@ -7824,7 +7824,7 @@
       "auth": true,
       "desc": "在启用 changelog.manage 时删除一条更新日志",
       "method": "DELETE",
-      "name": "删除系统更新日志",
+      "name": "删除日志",
       "params": [
         {
           "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
@@ -7863,7 +7863,7 @@
       "auth": true,
       "desc": "返回平台、进程、内存和磁盘等调试信息",
       "method": "GET",
-      "name": "获取系统调试信息",
+      "name": "调试信息",
       "params": [
         {
           "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
@@ -8036,7 +8036,7 @@
       "auth": true,
       "desc": "返回当前是否允许编辑系统更新日志",
       "method": "GET",
-      "name": "获取更新日志编辑状态",
+      "name": "编辑状态",
       "params": [
         {
           "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
@@ -8072,7 +8072,7 @@
       "auth": true,
       "desc": "按类别获取系统配置，敏感字段会脱敏返回",
       "method": "GET",
-      "name": "获取系统配置",
+      "name": "系统配置",
       "params": [
         {
           "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
@@ -8162,6 +8162,6 @@
     }
   ],
   "id": "admin-system",
-  "name": "管理端系统状态",
+  "name": "系统运维配置",
   "scope": "admin"
 }

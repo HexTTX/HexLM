@@ -5,7 +5,7 @@
       "auth": true,
       "desc": "按应用、级别、模块、关键字和日期范围检索客户端错误日志",
       "method": "GET",
-      "name": "获取脚本错误日志",
+      "name": "错误列表",
       "params": [
         {
           "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
@@ -284,7 +284,7 @@
       "auth": true,
       "desc": "返回错误总数、级别分布、今日数量和受影响用户数",
       "method": "GET",
-      "name": "获取脚本错误统计",
+      "name": "错误统计",
       "params": [
         {
           "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
@@ -356,6 +356,6 @@
     }
   ],
   "id": "admin-script-error-logs",
-  "name": "管理端脚本错误日志",
+  "name": "脚本错误日志",
   "scope": "admin"
 }

@@ -5,7 +5,7 @@
       "auth": true,
       "desc": "列出会长名下全部游商，按建立时间倒序，不分页",
       "method": "GET",
-      "name": "获取游商列表",
+      "name": "游商列表",
       "params": [
         {
           "desc": "管理员登录令牌，格式 Bearer <token>",
@@ -259,7 +259,7 @@
       "auth": true,
       "desc": "跨线列会长名下的批发单，按开单时间倒序",
       "method": "GET",
-      "name": "获取批发单列表",
+      "name": "批发列表",
       "params": [
         {
           "desc": "管理员登录令牌，格式 Bearer <token>",
@@ -629,7 +629,7 @@
       "auth": true,
       "desc": "列能开批发单的游商：正常状态、设了批发折扣的批发型",
       "method": "GET",
-      "name": "获取可批发游商",
+      "name": "批发买家",
       "params": [
         {
           "desc": "管理员登录令牌，格式 Bearer <token>",
@@ -711,7 +711,7 @@
       "auth": true,
       "desc": "列一条线上这个游商能批发的价目行，按他的折扣算好单价",
       "method": "GET",
-      "name": "获取批发价目",
+      "name": "批发价目",
       "params": [
         {
           "desc": "管理员登录令牌，格式 Bearer <token>",
@@ -1164,7 +1164,7 @@
       "auth": true,
       "desc": "列游商每次取卡号的记录，按时间倒序；游商自己看不到",
       "method": "GET",
-      "name": "获取取卡记录",
+      "name": "取卡记录",
       "params": [
         {
           "desc": "管理员登录令牌，格式 Bearer <token>",
@@ -1325,7 +1325,7 @@
     {
       "auth": true,
       "method": "GET",
-      "name": "获取打款队列",
+      "name": "打款队列",
       "path": "/api/v1/agents/commissions/queue",
       "desc": "这个月的待打款：每个游商一笔，月初零点之前转可结、还没打的佣金减去扣回；合计不大于零的不列",
       "params": [
@@ -1419,7 +1419,7 @@
     {
       "auth": true,
       "method": "GET",
-      "name": "获取打款汇总",
+      "name": "打款汇总",
       "path": "/api/v1/agents/commissions/summary",
       "desc": "经营看板打款队列那一块的汇总：会长名下游商还在保护期的佣金合计，以及本业务月标过的打款",
       "params": [
@@ -1462,7 +1462,7 @@
     {
       "auth": true,
       "method": "POST",
-      "name": "标已打款",
+      "name": "标记打款",
       "path": "/api/v1/agents/commissions/payouts",
       "desc": "线下打完款后，把一个游商这个月的一笔标成已结、写上打款流水号；标了不能撤，笔数或金额跟队列对不上回 409",
       "params": [
@@ -1566,7 +1566,7 @@
     {
       "auth": true,
       "method": "GET",
-      "name": "获取佣金明细",
+      "name": "佣金明细",
       "path": "/api/v1/agents/commissions",
       "desc": "列会长名下游商的每条佣金，按计提时刻倒序；锁定的过了保护期按可结显示",
       "params": [
@@ -1790,7 +1790,7 @@
     {
       "auth": true,
       "method": "GET",
-      "name": "获取打款记录",
+      "name": "打款记录",
       "path": "/api/v1/agents/commissions/payouts",
       "desc": "列每一次标已打款，按标记时刻倒序",
       "params": [
@@ -1921,7 +1921,7 @@
     {
       "auth": true,
       "method": "GET",
-      "name": "获取游商档位",
+      "name": "游商档位",
       "path": "/api/v1/agents/grades",
       "desc": "列会长名下每个游商此刻的档位：上一期定下的档与当下阶梯上的费率、本月到目前的净成交（连同下级）、离下一档与保级线的距离",
       "params": [
@@ -2084,7 +2084,7 @@
     {
       "auth": true,
       "method": "GET",
-      "name": "获取各期记录",
+      "name": "各期记录",
       "path": "/api/v1/agents/grades/:id/periods",
       "desc": "列一个游商的各期考核记录，按月份倒序，最多 60 期",
       "params": [
@@ -2196,7 +2196,7 @@
       "auth": true,
       "desc": "读取会长的分销方案，没存过时给默认值",
       "method": "GET",
-      "name": "获取分销方案",
+      "name": "分销方案",
       "params": [
         {
           "desc": "管理员登录令牌，格式 Bearer <token>",
@@ -2232,7 +2232,7 @@
       "auth": true,
       "desc": "保存会长的分销方案；改了只管之后的新单",
       "method": "PUT",
-      "name": "保存分销方案",
+      "name": "保存方案",
       "params": [
         {
           "desc": "管理员登录令牌，格式 Bearer <token>",
@@ -2288,7 +2288,7 @@
       "auth": true,
       "desc": "根据游商 ID 读取一个游商，形状同列表的一项",
       "method": "GET",
-      "name": "获取单个游商",
+      "name": "游商详情",
       "params": [
         {
           "desc": "管理员登录令牌，格式 Bearer <token>",
@@ -3202,7 +3202,7 @@
       "auth": true,
       "desc": "只改游商状态；停用只收回他自己的专属链接，下级照常卖",
       "method": "PUT",
-      "name": "更新游商状态",
+      "name": "游商状态",
       "params": [
         {
           "desc": "管理员登录令牌，格式 Bearer <token>",
@@ -3467,6 +3467,6 @@
     }
   ],
   "id": "admin-agents",
-  "name": "管理端游商",
+  "name": "游商分销管理",
   "scope": "admin"
 }

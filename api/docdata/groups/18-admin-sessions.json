@@ -5,7 +5,7 @@
       "auth": true,
       "desc": "按应用、版本和关键字检索终端会话，一行一个会话",
       "method": "GET",
-      "name": "获取会话列表",
+      "name": "会话列表",
       "params": [
         {
           "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
@@ -249,7 +249,7 @@
       "auth": true,
       "desc": "断开一条会话所在的设备：结束会话并收回它的设备链，这台设备要重新登录，名额空出，同一身份的其他设备不受影响",
       "method": "POST",
-      "name": "断开这台设备",
+      "name": "断开会话",
       "params": [
         {
           "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
@@ -286,6 +286,6 @@
     }
   ],
   "id": "admin-sessions",
-  "name": "管理端会话监控",
+  "name": "会话监控管理",
   "scope": "admin"
 }

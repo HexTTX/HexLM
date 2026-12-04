@@ -5,7 +5,7 @@
       "auth": true,
       "desc": "按应用、模块、动作和日期范围检索后台操作日志",
       "method": "GET",
-      "name": "获取操作日志",
+      "name": "操作日志",
       "params": [
         {
           "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
@@ -202,6 +202,6 @@
     }
   ],
   "id": "admin-operation-logs",
-  "name": "管理端操作日志",
+  "name": "操作审计日志",
   "scope": "admin"
 }

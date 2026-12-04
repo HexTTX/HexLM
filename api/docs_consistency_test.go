@@ -31,6 +31,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"hexlm/internal/kit"
 
@@ -171,6 +172,18 @@ func assertApiDocsParam(t *testing.T, routeKey string, param apiDocsParam) {
 	require.Contains(t, []string{"required", "conditional", "optional"}, param.Requirement, "接口文档 %s 参数 %q requirement 不合法", routeKey, param.Name)
 	require.NotEmpty(t, strings.TrimSpace(param.Desc), "接口文档 %s 参数 %q 缺少 desc", routeKey, param.Name)
 	require.NotEmpty(t, strings.TrimSpace(param.Help), "接口文档 %s 参数 %q 缺少问号帮助", routeKey, param.Name)
+}
+
+func TestApiDocsNamingLengths(t *testing.T) {
+	t.Parallel()
+
+	resp := loadApiDocsResponse(t)
+	for _, group := range resp.Groups {
+		require.Equal(t, 6, utf8.RuneCountInString(group.Name), "接口文档分组 %q 名称 %q 必须为 6 个字", group.ID, group.Name)
+		for _, endpoint := range group.Endpoints {
+			require.Equal(t, 4, utf8.RuneCountInString(endpoint.Name), "接口文档 %s %s 名称 %q 必须为 4 个字", endpoint.Method, endpoint.Path, endpoint.Name)
+		}
+	}
 }
 
 func TestApiDocsTerminalActionsMatchProtocol(t *testing.T) {
