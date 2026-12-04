@@ -23,6 +23,7 @@ import (
 	"errors"
 	"hexlm/config"
 	"hexlm/database/core"
+	"hexlm/internal/kit"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
@@ -53,6 +54,27 @@ func TestReadyUsesRequestContextForDatabasePing(t *testing.T) {
 	cancel()
 
 	require.ErrorIs(t, checkDatabaseReadiness(ctx), context.Canceled)
+}
+
+func TestCheckRequiredRedisReadiness(t *testing.T) {
+	previousConfig := config.ConfigData
+	previousShared := kit.Shared()
+	t.Cleanup(func() {
+		config.ConfigData = previousConfig
+		kit.SetShared(previousShared)
+	})
+
+	cfg := config.DefaultConfig()
+	cfg.Redis.Required = false
+	config.ConfigData = cfg
+	require.NoError(t, checkRequiredRedisReadiness(context.Background()))
+
+	// When Redis is required but no Redis client is configured, readiness must fail.
+	cfg.Redis.Required = true
+	memoryOnly := kit.NewSharedBackend(kit.SharedOptions{})
+	t.Cleanup(memoryOnly.Close)
+	kit.SetShared(memoryOnly)
+	require.Error(t, checkRequiredRedisReadiness(context.Background()))
 }
 
 type readyPingDriver struct{}

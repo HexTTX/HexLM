@@ -455,7 +455,7 @@ func (s *WebhookEventService) recordTry(endpoint *models.WebhookConfig, event *m
 		if attempts >= settings.RetryMax {
 			changes["status"], changes["next_retry_at"] = models.WebhookDeliveryDead, nil
 		} else {
-			changes["next_retry_at"] = now.Add(eventRetryDelay(attempts))
+			changes["next_retry_at"] = now.Add(kit.JitterDuration(eventRetryDelay(attempts), 0.20))
 		}
 		endpoint.FailStreak++
 		breaker["fail_streak"] = endpoint.FailStreak

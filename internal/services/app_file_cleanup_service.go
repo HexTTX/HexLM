@@ -426,7 +426,7 @@ func (s *AppFileCleanupService) failTask(task *models.AppFileCleanupTask, taskEr
 			"status":                models.AppFileCleanupStatusFailed,
 			"processing_started_at": nil,
 			"last_error":            message,
-			"next_attempt_at":       now.Add(appFileCleanupRetryDelay(task.AttemptCount)),
+			"next_attempt_at":       now.Add(kit.JitterDuration(appFileCleanupRetryDelay(task.AttemptCount), 0.20)),
 			"updated_at":            now,
 		})
 	if result.Error != nil {

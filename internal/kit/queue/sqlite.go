@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"hexlm/database/models"
+	"hexlm/internal/kit"
 
 	"gorm.io/gorm"
 )
@@ -33,7 +34,10 @@ import (
 // defaultPollInterval 是 SQLite 驱动轮询 pending 任务的基础间隔。
 const defaultPollInterval = 500 * time.Millisecond
 
-const maxSQLitePollInterval = 5 * time.Second
+const (
+	maxSQLitePollInterval = 5 * time.Second
+	maxSQLiteRetryBackoff = 30 * time.Second
+)
 
 const (
 	queueStatusPredicate   = "status = ?"
@@ -48,14 +52,15 @@ var errNoHandler = errors.New("queue: handler not set, call Start first")
 //   - 支持失败重试（根据 Task.MaxRetry）
 //   - worker 通过轮询 pending 任务来消费
 type SQLiteQueue struct {
-	db           *gorm.DB
-	pollInterval time.Duration
-	handler      atomic.Value // stores func(Task) error
-	stopped      int32
-	stopCh       chan struct{}
-	wg           sync.WaitGroup
-	mu           sync.Mutex
-	started      bool
+	db             *gorm.DB
+	pollInterval   time.Duration
+	handler        atomic.Value // stores func(Task) error
+	stopped        int32
+	stopCh         chan struct{}
+	wg             sync.WaitGroup
+	mu             sync.Mutex
+	started        bool
+	retryNotBefore map[string]time.Time
 }
 
 // NewSQLiteQueue 创建一个基于 GORM 的持久化队列。
@@ -64,9 +69,10 @@ func NewSQLiteQueue(db *gorm.DB, pollInterval time.Duration) *SQLiteQueue {
 		pollInterval = defaultPollInterval
 	}
 	return &SQLiteQueue{
-		db:           db,
-		pollInterval: pollInterval,
-		stopCh:       make(chan struct{}),
+		db:             db,
+		pollInterval:   pollInterval,
+		stopCh:         make(chan struct{}),
+		retryNotBefore: make(map[string]time.Time),
 	}
 }
 
@@ -178,15 +184,51 @@ func (q *SQLiteQueue) processBatch(handler func(Task) error) bool {
 		log.Printf("[queue] fetch pending tasks: %v", err)
 		return false
 	}
+	now := time.Now()
+	ranOrDeferred := false
 	for _, record := range tasks {
 		if atomic.LoadInt32(&q.stopped) == 1 {
 			return false
 		}
+		if q.isRetryDeferred(record.ID, now) {
+			ranOrDeferred = true
+			continue
+		}
+		ranOrDeferred = true
 		if err := q.processOne(record, handler); err != nil {
 			log.Printf("[queue] process task %s: %v", record.ID, err)
 		}
 	}
-	return len(tasks) > 0
+	return ranOrDeferred
+}
+
+func (q *SQLiteQueue) isRetryDeferred(taskID string, now time.Time) bool {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	until, ok := q.retryNotBefore[taskID]
+	if !ok {
+		return false
+	}
+	if now.Before(until) {
+		return true
+	}
+	delete(q.retryNotBefore, taskID)
+	return false
+}
+
+func (q *SQLiteQueue) nextRetryBackoff(retryCount int) time.Duration {
+	if retryCount < 1 {
+		retryCount = 1
+	}
+	delay := q.pollInterval
+	for i := 0; i < retryCount; i++ {
+		if delay >= maxSQLiteRetryBackoff/2 {
+			delay = maxSQLiteRetryBackoff
+			break
+		}
+		delay *= 2
+	}
+	return kit.JitterDuration(delay, 0.20)
 }
 
 func (q *SQLiteQueue) fetchPending() ([]models.QueueTask, error) {
@@ -233,6 +275,14 @@ func (q *SQLiteQueue) processOne(record models.QueueTask, handler func(Task) err
 	defer q.mu.Unlock()
 
 	updates := taskOutcomeUpdates(record, err, now)
+	if updates["status"] == string(TaskStatusPending) {
+		if q.retryNotBefore == nil {
+			q.retryNotBefore = make(map[string]time.Time)
+		}
+		q.retryNotBefore[record.ID] = time.Now().Add(q.nextRetryBackoff(record.RetryCount + 1))
+	} else {
+		delete(q.retryNotBefore, record.ID)
+	}
 	result := q.db.Model(&models.QueueTask{}).Where(queueIDStatusPredicate, record.ID, string(TaskStatusProcessing)).Updates(updates)
 	if result.Error != nil {
 		return fmt.Errorf("persist task outcome: %w", result.Error)

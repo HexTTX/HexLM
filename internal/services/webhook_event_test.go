@@ -210,7 +210,7 @@ func TestDeliveryRetriesSignsTheBytesSentAndKillsAfterTheLastTry(t *testing.T) {
 	require.Equal(t, models.WebhookDeliveryPending, row.Status)
 	require.Equal(t, 1, row.Attempts)
 	require.Equal(t, "对方回了 502", row.LastResult)
-	require.WithinDuration(t, eventTestNow.Add(time.Minute), *row.NextRetryAt, time.Second)
+	require.WithinDuration(t, eventTestNow.Add(time.Minute), *row.NextRetryAt, 13*time.Second)
 
 	// Not due yet: nothing goes.
 	tried, err = service.DeliverDue(context.Background(), eventTestNow.Add(30*time.Second))

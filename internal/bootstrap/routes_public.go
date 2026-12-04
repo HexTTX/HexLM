@@ -31,6 +31,7 @@ import (
 	publicapi "hexlm/api/public"
 	"hexlm/config"
 	"hexlm/database/core"
+	"hexlm/internal/kit"
 	"hexlm/internal/middleware"
 	"hexlm/internal/pressuretest"
 
@@ -89,12 +90,19 @@ func registerHealthRoutes(r *gin.Engine) {
 		})
 	})
 
-	// 就绪探针：服务是否就绪（检查数据库连接）
+	// 就绪探针：服务是否就绪（检查数据库连接与必需 Redis）
 	r.GET("/ready", middleware.GlobalRateLimitMiddleware(200*time.Millisecond, 20), func(c *gin.Context) {
 		if err := checkDatabaseReadiness(c.Request.Context()); err != nil {
 			c.JSON(http.StatusServiceUnavailable, gin.H{
 				"status": "not_ready",
 				"error":  "database ping failed",
+			})
+			return
+		}
+		if err := checkRequiredRedisReadiness(c.Request.Context()); err != nil {
+			c.JSON(http.StatusServiceUnavailable, gin.H{
+				"status": "not_ready",
+				"error":  "redis readiness check failed",
 			})
 			return
 		}
@@ -116,6 +124,20 @@ func checkDatabaseReadiness(ctx context.Context) error {
 		return err
 	}
 	return sqlDB.PingContext(ctx)
+}
+
+func checkRequiredRedisReadiness(ctx context.Context) error {
+	if !config.IsRedisRequired() {
+		return nil
+	}
+	client, err := kit.Shared().Client()
+	if err != nil {
+		return err
+	}
+	if client == nil {
+		return errors.New("required redis client is not initialized")
+	}
+	return client.Ping(ctx).Err()
 }
 
 // registerStaticAndFallback 注册前端静态资源、下载目录与 SPA 路由兜底

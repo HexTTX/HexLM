@@ -835,7 +835,7 @@ func (s *SystemWebhookService) processDelivery(ctx context.Context, delivery mod
 			values["status"] = models.AlertDeliveryStatusFailed
 			values["next_retry_at"] = nil
 		} else {
-			nextRetry := now.Add(webhookRetryDelay(channel, attempts))
+			nextRetry := now.Add(kit.JitterDuration(webhookRetryDelay(channel, attempts), 0.20))
 			values["status"] = models.AlertDeliveryStatusRetrying
 			values["next_retry_at"] = &nextRetry
 		}

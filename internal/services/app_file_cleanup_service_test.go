@@ -128,7 +128,7 @@ func TestAppFileCleanupServicePersistsFailureThenRetries(t *testing.T) {
 	require.Equal(t, models.AppFileCleanupStatusFailed, failed.Status)
 	require.Equal(t, 1, failed.AttemptCount)
 	require.Equal(t, forcedFailure.Error(), failed.LastError)
-	require.Equal(t, env.now.Add(appFileCleanupInitialRetryDelay), failed.NextAttemptAt)
+	require.WithinDuration(t, env.now.Add(appFileCleanupInitialRetryDelay), failed.NextAttemptAt, 13*time.Second)
 
 	env.now = failed.NextAttemptAt
 	env.removeAll = os.RemoveAll

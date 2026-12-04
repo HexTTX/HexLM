@@ -20,6 +20,7 @@ package bootstrap
 import (
 	"context"
 	"fmt"
+	"time"
 	"hexlm/config"
 	"hexlm/database/core"
 	"hexlm/internal/delivery"
@@ -78,15 +79,23 @@ func StartBackgroundTasks() {
 	}
 }
 
+const appSchedulerStartupStagger = 40 * time.Millisecond
+
 // StartAppSchedulers 启动应用相关的定时任务（依赖数据库）
 func StartAppSchedulers() {
 	// Paid store and in-app purchases are fulfilled from the payment callback and the sweep alike,
 	// so the fulfillers are in place before either can run.
 	services.RegisterStoreFulfillment(delivery.NewSender().Email)
 	services.RegisterInAppFulfillment()
-	for _, scheduler := range appSchedulers {
+	for idx, scheduler := range appSchedulers {
+		idx := idx
 		scheduler := scheduler
 		appLifecycleRegistry.Register(newFunctionLifecycle(scheduler.name, func() {
+			// Stagger initial scheduler kicks slightly so all 18 jobs do not hit SQLite/MySQL
+			// on the exact same millisecond during startup.
+			if idx > 0 {
+				time.Sleep(kit.JitterDuration(appSchedulerStartupStagger, 0.25))
+			}
 			startAppScheduler(scheduler)
 		}, scheduler.stop, scheduler.wait))
 	}
