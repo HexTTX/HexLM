@@ -24,18 +24,27 @@ import (
 
 	"hexlm/config"
 	"hexlm/database/models"
+	"hexlm/internal/kit"
+
+	"gorm.io/gorm"
 )
 
 const (
-	AdminCachePrefix = "admin:info:"
-	AdminCacheTTL    = 5 * time.Minute
-	AgentCachePrefix = "agent:info:"
-	AgentCacheTTL    = 5 * time.Minute
+	AdminCachePrefix              = "admin:info:"
+	AdminCacheTTL                 = 5 * time.Minute
+	AgentCachePrefix              = "agent:info:"
+	AgentCacheTTL                 = 5 * time.Minute
+	AdminSessionHeartbeatThrottle = time.Minute
+	userCacheTTLJitterFraction    = 0.10
 )
 
-var ErrAdminSessionInvalid = errors.New("admin session invalid")
+var (
+	ErrAdminSessionInvalid = errors.New("admin session invalid")
+	adminInfoFlight        kit.Singleflight[models.User]
+	agentInfoFlight        kit.Singleflight[models.Agent]
+)
 
-// GetAdminInfo 获取管理员信息（带缓存）
+// GetAdminInfo 获取管理员信息（带缓存与单飞抑制）
 func GetAdminInfo(userID string) (*models.User, error) {
 	cacheKey := AdminCachePrefix + userID
 
@@ -46,19 +55,29 @@ func GetAdminInfo(userID string) (*models.User, error) {
 		}
 	}
 
-	// 2. 从数据库查询
-	var user models.User
-	if err := DB.Where("user_id = ?", userID).First(&user).Error; err != nil {
+	// 2. 并发回源走 singleflight，避免缓存失效瞬间同一账号重复击穿 DB
+	user, err := adminInfoFlight.Do(userID, func() (models.User, error) {
+		if Cache != nil {
+			if cached, ok := loadCachedModel[models.User](cacheKey); ok {
+				return *cached, nil
+			}
+		}
+		var loaded models.User
+		if err := DB.Where("user_id = ?", userID).First(&loaded).Error; err != nil {
+			return models.User{}, err
+		}
+		cacheModel(cacheKey, &loaded, "admin", kit.JitterDuration(AdminCacheTTL, userCacheTTLJitterFraction))
+		return loaded, nil
+	})
+	if err != nil {
 		return nil, err
 	}
-
-	// 3. 写入缓存
-	cacheModel(cacheKey, &user, "admin", AdminCacheTTL)
-
-	return &user, nil
+	copied := user
+	return &copied, nil
 }
 
 // EnsureAdminSessionActive verifies that an admin access token is bound to an online admin console session.
+// Heartbeat writes are throttled so read-only GET traffic does not contend on SQLite's single writer.
 func EnsureAdminSessionActive(userID, sessionID string) error {
 	userID = strings.TrimSpace(userID)
 	if userID == "" || DB == nil {
@@ -75,15 +94,24 @@ func EnsureAdminSessionActive(userID, sessionID string) error {
 	if ttl <= 0 {
 		ttl = 7 * 24 * time.Hour
 	}
-	result := DB.Model(&models.Session{}).
+
+	var session models.Session
+	err := DB.Select("session_id", "last_heartbeat_at").
 		Where("app_id = ? AND user_id = ? AND session_token = ? AND status = ? AND last_heartbeat_at >= ?",
 			models.AdminConsoleAppID, userID, sessionID, models.SessionStatusOnline, now.Add(-ttl)).
-		Update("last_heartbeat_at", now)
-	if result.Error != nil {
-		return result.Error
+		First(&session).Error
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return ErrAdminSessionInvalid
+		}
+		return err
 	}
-	if result.RowsAffected == 0 {
-		return ErrAdminSessionInvalid
+
+	if now.Sub(session.LastHeartbeatAt) >= AdminSessionHeartbeatThrottle {
+		_ = DB.Model(&models.Session{}).
+			Where("session_id = ? AND status = ? AND last_heartbeat_at <= ?",
+				session.SessionID, models.SessionStatusOnline, now.Add(-AdminSessionHeartbeatThrottle)).
+			Update("last_heartbeat_at", now).Error
 	}
 	return nil
 }
@@ -95,7 +123,7 @@ func RefreshAdminCache(userID string) {
 	}
 }
 
-// GetAgentInfo 获取代理商信息（带缓存）
+// GetAgentInfo 获取代理商信息（带缓存与单飞抑制）
 func GetAgentInfo(agentID string) (*models.Agent, error) {
 	cacheKey := AgentCachePrefix + agentID
 
@@ -106,16 +134,25 @@ func GetAgentInfo(agentID string) (*models.Agent, error) {
 		}
 	}
 
-	// 2. 从数据库查询
-	var agent models.Agent
-	if err := DB.Where("agent_id = ?", agentID).First(&agent).Error; err != nil {
+	// 2. 并发回源走 singleflight，写入带抖动 TTL 避免同批过期
+	agent, err := agentInfoFlight.Do(agentID, func() (models.Agent, error) {
+		if Cache != nil {
+			if cached, ok := loadCachedModel[models.Agent](cacheKey); ok {
+				return *cached, nil
+			}
+		}
+		var loaded models.Agent
+		if err := DB.Where("agent_id = ?", agentID).First(&loaded).Error; err != nil {
+			return models.Agent{}, err
+		}
+		cacheModel(cacheKey, &loaded, "agent", kit.JitterDuration(AgentCacheTTL, userCacheTTLJitterFraction))
+		return loaded, nil
+	})
+	if err != nil {
 		return nil, err
 	}
-
-	// 3. 写入缓存
-	cacheModel(cacheKey, &agent, "agent", AgentCacheTTL)
-
-	return &agent, nil
+	copied := agent
+	return &copied, nil
 }
 
 // GetAgentInfoFresh loads the agent from the authoritative store without using
