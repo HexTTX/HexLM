@@ -158,7 +158,7 @@ export const menuItems: MenuItem[] = [
     icon: BookOpen,
     path: '/docs',
     children: [
-      { title: '接入指南', path: '/docs/guide', icon: Book },
+      { title: '接入指南', path: '/docs/guide', icon: Book, preserveQueryState: true },
       { title: 'SDK 下载', path: '/docs/sdk', icon: Download },
       { title: '接口文档', path: '/docs/api', icon: Code2 },
       { title: '联调工具', path: '/docs/tools', icon: Wrench }

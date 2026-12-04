@@ -225,6 +225,12 @@ describe('router', () => {
     expect(route.meta.preserveQueryState).toBe(true)
   })
 
+  it('preserves mounted state when switching language query on the guide page', async () => {
+    const { default: router } = await import('./index')
+
+    expect(router.resolve('/docs/guide').meta.preserveQueryState).toBe(true)
+  })
+
   it('brings the retired commerce pages back in both portals', async () => {
     const { default: router, getAdminRouteLoader } = await import('./index')
 
