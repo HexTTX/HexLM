@@ -19,6 +19,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { useSafeTimers } from '@/composables/useSafeTimers';
 import { useScrollbarContentAlignment } from '@/composables/useScrollbarContentAlignment';
 import { useTeleportTargetAvailability } from '@/composables/useTeleportTargetAvailability';
 import { useToast } from '@/composables/useToast';
@@ -55,6 +56,7 @@ const route = useRoute();
 const router = useRouter();
 const scrollbarAlignment = useScrollbarContentAlignment();
 const { hasAppHeaderActions } = useTeleportTargetAvailability();
+const { setSafeTimeout, clearSafeTimeout } = useSafeTimers();
 
 const tab = ref<WholesaleTab>(route.query.tab === 'fetches' ? 'fetches' : 'orders');
 const status = ref<WholesaleStatusFilter>('all');
@@ -64,29 +66,56 @@ const query = ref('');
 const page = ref(1);
 const orders = ref<WholesaleOrder[]>([]);
 const fetches = ref<WholesaleFetch[]>([]);
-const total = ref(0);
-const loaded = ref(false);
-const loading = ref(true);
+const totalTabs = ref<Record<WholesaleTab, number>>({ orders: 0, fetches: 0 });
+const loadedTabs = ref<Record<WholesaleTab, boolean>>({ orders: false, fetches: false });
+const loadingTabs = ref<Record<WholesaleTab, boolean>>({ orders: false, fetches: false });
+const loadingVisibleTabs = ref<Record<WholesaleTab, boolean>>({ orders: false, fetches: false });
+const errorTabs = ref<Record<WholesaleTab, string>>({ orders: '', fetches: '' });
 const isRefreshing = ref(false);
-const loadError = ref('');
 const selected = ref<Order | null>(null);
 const submitting = ref(false);
 const createOpen = ref(false);
 const creating = ref(false);
 const helpIndex = ref<number | null>(null);
 
+const loadingTimers: Record<WholesaleTab, ReturnType<typeof setTimeout> | null> = { orders: null, fetches: null };
+
+function setTabLoadingState(target: WholesaleTab, active: boolean) {
+    loadingTabs.value[target] = active;
+    if (loadingTimers[target]) {
+        clearSafeTimeout(loadingTimers[target]);
+        loadingTimers[target] = null;
+    }
+    if (!active) {
+        loadingVisibleTabs.value[target] = false;
+        return;
+    }
+    if (loadedTabs.value[target]) return;
+    loadingTimers[target] = setSafeTimeout(() => {
+        if (loadingTabs.value[target] && !loadedTabs.value[target]) {
+            loadingVisibleTabs.value[target] = true;
+        }
+    }, 150);
+}
+
+const total = computed(() => totalTabs.value[tab.value]);
+const loaded = computed(() => loadedTabs.value[tab.value]);
+const loading = computed(() => loadingTabs.value[tab.value]);
+const loadingVisible = computed(() => loadingVisibleTabs.value[tab.value]);
+const loadError = computed(() => errorTabs.value[tab.value]);
+
 const totalPages = computed(() => Math.max(1, Math.ceil(total.value / WHOLESALE_PAGE_SIZE)));
 const filtered = computed(() => (tab.value === 'orders' && status.value !== 'all') || line.value !== ALL_LINES || query.value !== '');
 const empty = computed(() => (tab.value === 'orders' ? orders.value.length === 0 : fetches.value.length === 0));
 const selectTriggerClass = 'app-control-panel h-9 w-full border-muted/70 px-3 text-xs shadow-none hover:border-primary/30 hover:bg-muted/40 sm:w-32';
 
-// Only the newest request writes: a slow answer to an older filter or tab must not overwrite a newer one.
-let listRequest = 0;
+// Only the newest request per tab writes: a slow answer to an older filter must not overwrite a newer one.
+const listRequests: Record<WholesaleTab, number> = { orders: 0, fetches: 0 };
 
-async function load(refresh = false) {
-    const request = ++listRequest;
-    if (refresh && loaded.value) isRefreshing.value = true;
-    else loading.value = true;
+async function load(refresh = false, target: WholesaleTab = tab.value) {
+    const request = ++listRequests[target];
+    if (refresh && loadedTabs.value[target]) isRefreshing.value = true;
+    else setTabLoadingState(target, true);
     const params = {
         line: line.value === ALL_LINES ? undefined : line.value,
         q: query.value || undefined,
@@ -94,29 +123,29 @@ async function load(refresh = false) {
         page_size: WHOLESALE_PAGE_SIZE,
     };
     try {
-        if (tab.value === 'orders') {
+        if (target === 'orders') {
             const response = await api.get<WholesaleOrderListResponse>('/agents/wholesale', {
                 params: { ...params, status: status.value === 'all' ? undefined : status.value },
             });
-            if (request !== listRequest) return false;
+            if (request !== listRequests[target]) return false;
             orders.value = response.data.items ?? [];
-            total.value = response.data.total ?? 0;
+            totalTabs.value.orders = response.data.total ?? 0;
         } else {
             const response = await api.get<WholesaleFetchListResponse>('/agents/wholesale/fetches', { params });
-            if (request !== listRequest) return false;
+            if (request !== listRequests[target]) return false;
             fetches.value = response.data.items ?? [];
-            total.value = response.data.total ?? 0;
+            totalTabs.value.fetches = response.data.total ?? 0;
         }
-        loaded.value = true;
-        loadError.value = '';
+        loadedTabs.value[target] = true;
+        errorTabs.value[target] = '';
         return true;
     } catch (err: unknown) {
-        if (request !== listRequest) return false;
-        loadError.value = getErrorMessage(err, tab.value === 'orders' ? '批发单暂时读不到，请稍后再试' : '取卡记录暂时读不到，请稍后再试');
+        if (request !== listRequests[target]) return false;
+        errorTabs.value[target] = getErrorMessage(err, target === 'orders' ? '批发单暂时读不到，请稍后再试' : '取卡记录暂时读不到，请稍后再试');
         return false;
     } finally {
-        if (request === listRequest) {
-            loading.value = false;
+        if (request === listRequests[target]) {
+            setTabLoadingState(target, false);
             isRefreshing.value = false;
         }
     }
@@ -135,16 +164,14 @@ watch([status, line, query], () => {
     page.value = 1;
     void load();
 });
-// Each tab keeps its own list; switching starts it fresh and keeps the tab in the address.
+// Each tab keeps its own list; switching stays instant once loaded and keeps the tab in the address.
 watch(tab, value => {
     search.value = query.value = '';
     status.value = 'all';
     line.value = ALL_LINES;
     page.value = 1;
-    loaded.value = false;
-    loadError.value = '';
     void router.replace({ query: value === 'fetches' ? { tab: 'fetches' } : {} });
-    void load();
+    void load(loadedTabs.value[value], value);
 });
 
 function goToPage(target: number) {
@@ -230,17 +257,17 @@ onMounted(() => {
 </script>
 
 <template>
+    <Teleport to="#page-header-actions" defer>
+        <Button data-testid="wholesale-create-button" variant="outline" size="sm" class="app-control-panel hidden h-8 text-xs sm:inline-flex" @click="createOpen = true">
+            <PackagePlus class="w-3.5 h-3.5 mr-1.5" /> 开批发单
+        </Button>
+    </Teleport>
+
     <CompactDesktopRefreshButton data-testid="wholesale-header-refresh" label="刷新" :loading="isRefreshing" :disabled="loading" @refresh="refresh">
         <Button variant="outline" size="sm" class="app-control-panel hidden h-8 text-xs sm:inline-flex" :disabled="isRefreshing || loading" @click="refresh">
             <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': isRefreshing }" /> 刷新
         </Button>
     </CompactDesktopRefreshButton>
-
-    <Teleport to="#page-header-actions" defer>
-        <Button data-testid="wholesale-create-button" size="sm" class="hidden h-8 text-xs sm:inline-flex" @click="createOpen = true">
-            <PackagePlus class="w-3.5 h-3.5 mr-1.5" /> 开批发单
-        </Button>
-    </Teleport>
 
     <Teleport v-if="hasAppHeaderActions" to="#app-header-actions" defer>
         <HoverTooltip content="批发进卡说明">
@@ -252,7 +279,7 @@ onMounted(() => {
 
     <Teleport to="#page-footer-actions" defer>
         <span data-testid="wholesale-footer-count" class="text-xs text-muted-foreground">
-            共 <span class="font-bold text-foreground">{{ total }}</span> 条
+            共 <span class="font-bold font-mono tabular-nums text-foreground">{{ total }}</span> 条
         </span>
     </Teleport>
 
@@ -318,14 +345,14 @@ onMounted(() => {
             class="-mx-3 min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-3 md:-mx-4 md:px-4"
         >
             <div :ref="scrollbarAlignment.setContentContainer" data-testid="wholesale-content" class="space-y-3 md:space-y-4">
-                <ListLoadingState v-if="loading" />
+                <ListLoadingState v-if="loadingVisible && !loaded" />
                 <ListErrorState
-                    v-else-if="!loaded"
+                    v-else-if="!loaded && loadError"
                     :title="tab === 'orders' ? '批发单暂时不可用' : '取卡记录暂时不可用'"
                     :message="loadError"
                     @retry="load()"
                 />
-                <div v-else class="space-y-4">
+                <div v-else-if="loaded" class="space-y-4">
                     <StaleDataAlert v-if="loadError" title="当前显示的是上次成功加载的内容" :message="loadError" @retry="refresh" />
                     <template v-if="empty && !filtered">
                         <ListEmptyState v-if="tab === 'orders'" data-testid="wholesale-empty" :icon="Truck" message="还没有批发单" compact>
@@ -351,12 +378,12 @@ onMounted(() => {
                 </div>
 
                 <div v-if="totalPages > 1" class="flex flex-col gap-2 text-sm sm:flex-row sm:items-center sm:justify-between">
-                    <span class="text-muted-foreground">共 {{ total }} 条</span>
+                    <span class="font-mono tabular-nums text-muted-foreground">共 {{ total }} 条</span>
                     <div class="flex items-center space-x-2">
                         <Button data-testid="wholesale-previous" variant="outline" size="sm" aria-label="上一页" :disabled="page <= 1" @click="goToPage(page - 1)">
                             <ChevronLeft class="w-4 h-4" />
                         </Button>
-                        <span>{{ page }} / {{ totalPages }}</span>
+                        <span class="font-mono tabular-nums">{{ page }} / {{ totalPages }}</span>
                         <Button data-testid="wholesale-next" variant="outline" size="sm" aria-label="下一页" :disabled="page >= totalPages" @click="goToPage(page + 1)">
                             <ChevronRight class="w-4 h-4" />
                         </Button>

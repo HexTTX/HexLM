@@ -68,7 +68,7 @@ watch(() => props.agent, agent => {
                 <GradePeriodList v-else :periods="periods" />
             </div>
             <DialogFooter class="sm:border-t sm:pt-4">
-                <Button data-testid="grade-periods-close" @click="emit('update:open', false)">关闭</Button>
+                <Button data-testid="grade-periods-close" class="sm:h-8 sm:px-3 sm:py-0" @click="emit('update:open', false)">关闭</Button>
             </DialogFooter>
         </DialogContent>
     </Dialog>

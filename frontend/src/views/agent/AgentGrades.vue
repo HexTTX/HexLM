@@ -17,6 +17,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { useSafeTimers } from '@/composables/useSafeTimers';
 import { useScrollbarContentAlignment } from '@/composables/useScrollbarContentAlignment';
 import { useTeleportTargetAvailability } from '@/composables/useTeleportTargetAvailability';
 import { useToast } from '@/composables/useToast';
@@ -41,6 +42,7 @@ const ALL = 'all';
 const toast = useToast();
 const scrollbarAlignment = useScrollbarContentAlignment();
 const { hasAppHeaderActions } = useTeleportTargetAvailability();
+const { setSafeTimeout, clearSafeTimeout } = useSafeTimers();
 
 const kind = ref<AgentKindFilter>('all');
 const search = ref('');
@@ -50,10 +52,29 @@ const periodStart = ref('');
 const zeroLimit = ref(3);
 const loaded = ref(false);
 const loading = ref(true);
+const loadingVisible = ref(false);
 const isRefreshing = ref(false);
 const loadError = ref('');
 const opened = ref<AgentGrade | null>(null);
 const helpIndex = ref<number | null>(null);
+
+let loadingTimer: ReturnType<typeof setTimeout> | null = null;
+
+function setLoadingState(active: boolean) {
+    loading.value = active;
+    if (loadingTimer) {
+        clearSafeTimeout(loadingTimer);
+        loadingTimer = null;
+    }
+    if (!active) {
+        loadingVisible.value = false;
+        return;
+    }
+    if (loaded.value) return;
+    loadingTimer = setSafeTimeout(() => {
+        if (loading.value && !loaded.value) loadingVisible.value = true;
+    }, 150);
+}
 
 const filtered = computed(() => kind.value !== ALL || query.value !== '');
 // The grade came from the month before this one.
@@ -70,7 +91,7 @@ let listRequest = 0;
 async function load(refresh = false) {
     const request = ++listRequest;
     if (refresh && loaded.value) isRefreshing.value = true;
-    else loading.value = true;
+    else setLoadingState(true);
     try {
         const response = await api.get<AgentGradeList>('/agents/grades', {
             params: { kind: kind.value === ALL ? undefined : kind.value, q: query.value || undefined },
@@ -88,7 +109,7 @@ async function load(refresh = false) {
         return false;
     } finally {
         if (request === listRequest) {
-            loading.value = false;
+            setLoadingState(false);
             isRefreshing.value = false;
         }
     }
@@ -132,7 +153,7 @@ onMounted(() => {
 
     <Teleport to="#page-footer-actions" defer>
         <span data-testid="grades-footer-count" class="text-xs text-muted-foreground">
-            共 <span class="font-bold text-foreground">{{ items.length }}</span> 个
+            共 <span class="font-bold font-mono tabular-nums text-foreground">{{ items.length }}</span> 个
         </span>
     </Teleport>
 
@@ -167,9 +188,9 @@ onMounted(() => {
             class="-mx-3 min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-3 md:-mx-4 md:px-4"
         >
             <div :ref="scrollbarAlignment.setContentContainer" data-testid="grades-content" class="space-y-3 md:space-y-4">
-                <ListLoadingState v-if="loading" />
-                <ListErrorState v-else-if="!loaded" title="游商档位暂时不可用" :message="loadError" @retry="load()" />
-                <div v-else class="space-y-4">
+                <ListLoadingState v-if="loadingVisible && !loaded" />
+                <ListErrorState v-else-if="!loaded && loadError" title="游商档位暂时不可用" :message="loadError" @retry="load()" />
+                <div v-else-if="loaded" class="space-y-4">
                     <StaleDataAlert v-if="loadError" title="当前显示的是上次成功加载的内容" :message="loadError" @retry="refresh" />
                     <ListEmptyState v-if="items.length === 0 && !filtered" data-testid="grades-empty" :icon="Award" message="还没有游商" compact />
                     <ListEmptyState v-else-if="items.length === 0" data-testid="grades-empty-filtered" :icon="SearchX" message="没有符合条件的游商" compact>

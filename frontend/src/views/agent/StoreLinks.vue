@@ -15,6 +15,7 @@ import StaleDataAlert from '@/components/StaleDataAlert.vue';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { useLatestAppRequest } from '@/composables/useLatestAppRequest';
+import { useSafeTimers } from '@/composables/useSafeTimers';
 import { useScrollbarContentAlignment } from '@/composables/useScrollbarContentAlignment';
 import { useTeleportTargetAvailability } from '@/composables/useTeleportTargetAvailability';
 import { useToast } from '@/composables/useToast';
@@ -43,9 +44,11 @@ const appStore = useAppStore();
 const latestAppRequest = useLatestAppRequest(() => appStore.currentAppId);
 const scrollbarAlignment = useScrollbarContentAlignment();
 const { hasAppHeaderActions } = useTeleportTargetAvailability();
+const { setSafeTimeout, clearSafeTimeout } = useSafeTimers();
 
 const list = ref<StoreLinkList | null>(null);
 const loading = ref(false);
+const loadingVisible = ref(false);
 const isRefreshing = ref(false);
 const loadError = ref('');
 const helpIndex = ref<number | null>(null);
@@ -56,6 +59,24 @@ const rotating = ref<StoreLinkView | null>(null);
 const retiring = ref<StoreLinkView | null>(null);
 const confirming = ref(false);
 
+let loadingTimer: ReturnType<typeof setTimeout> | null = null;
+
+function setLoadingState(active: boolean) {
+    loading.value = active;
+    if (loadingTimer) {
+        clearSafeTimeout(loadingTimer);
+        loadingTimer = null;
+    }
+    if (!active) {
+        loadingVisible.value = false;
+        return;
+    }
+    if (list.value) return;
+    loadingTimer = setSafeTimeout(() => {
+        if (loading.value && !list.value) loadingVisible.value = true;
+    }, 150);
+}
+
 const rows = computed(() => (list.value ? storeLinkRows(list.value) : []));
 const linkCount = computed(() => list.value?.items.length ?? 0);
 const noAgents = computed(() => list.value !== null && list.value.items.every(isOwnerLink) && list.value.unlinked_agents.length === 0);
@@ -65,15 +86,14 @@ async function loadLinks(refresh = false) {
     if (!request.appId) {
         list.value = null;
         loadError.value = '';
-        loading.value = false;
+        setLoadingState(false);
         isRefreshing.value = false;
         return false;
     }
     if (refresh && list.value) {
         isRefreshing.value = true;
     } else {
-        loading.value = true;
-        list.value = null;
+        setLoadingState(true);
     }
     loadError.value = '';
     try {
@@ -91,7 +111,7 @@ async function loadLinks(refresh = false) {
         return false;
     } finally {
         if (request.isCurrent()) {
-            loading.value = false;
+            setLoadingState(false);
             isRefreshing.value = false;
         }
     }
@@ -211,7 +231,7 @@ function whose(link: StoreLinkView | null) {
 
     <Teleport to="#page-footer-actions" defer>
         <span data-testid="store-links-footer-count" class="text-xs text-muted-foreground">
-            共 <span class="font-bold text-foreground">{{ linkCount }}</span> 条在用链接
+            共 <span class="font-bold font-mono tabular-nums text-foreground">{{ linkCount }}</span> 条在用链接
         </span>
     </Teleport>
 
@@ -224,9 +244,9 @@ function whose(link: StoreLinkView | null) {
             <div :ref="scrollbarAlignment.setContentContainer" data-testid="store-links-content" class="space-y-3 md:space-y-4">
                 <ListEmptyState v-if="!appStore.currentAppId" data-testid="store-links-empty-lines" :icon="AlertTriangle" message="还没有软件线，请先创建应用" compact />
                 <template v-else>
-                    <ListLoadingState v-if="loading" />
-                    <ListErrorState v-else-if="!list" title="专属链接暂时不可用" :message="loadError" @retry="loadLinks()" />
-                    <div v-else class="space-y-3 md:space-y-4">
+                    <ListLoadingState v-if="loadingVisible && !list" />
+                    <ListErrorState v-else-if="!list && loadError" title="专属链接暂时不可用" :message="loadError" @retry="loadLinks()" />
+                    <div v-else-if="list" class="space-y-3 md:space-y-4">
                         <StaleDataAlert v-if="loadError" title="当前显示的是上次成功加载的专属链接" :message="loadError" @retry="refreshLinks" />
                         <p v-if="!list.store_enabled" data-testid="store-links-store-off" class="flex items-center gap-2 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning">
                             <Store class="h-3.5 w-3.5 shrink-0" />

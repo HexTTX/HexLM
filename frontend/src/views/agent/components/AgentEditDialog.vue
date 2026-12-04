@@ -68,8 +68,8 @@ const attempted = ref(false);
 const family = ref<Agent[]>([]);
 const familyError = ref('');
 
-const inputClass = ['h-9 w-full min-w-0 rounded-md sm:h-8', dialogInputClass];
-const selectClass = ['h-9 w-full sm:h-8', dialogSelectTriggerClass];
+const inputClass = ['app-control-panel h-9 w-full min-w-0 rounded-md sm:h-8', dialogInputClass];
+const selectClass = ['app-control-panel h-9 w-full sm:h-8', dialogSelectTriggerClass];
 const isNew = computed(() => props.agent === null);
 
 // Uplines come from all of the owner's agents, not the filtered list behind the dialog.
@@ -206,30 +206,30 @@ function focusFirst(event: Event) {
             <div data-testid="agent-edit-body" class="min-h-0 divide-y divide-border/60 overflow-y-auto pr-1 sm:max-h-[calc(100vh-12rem)] sm:border-y sm:border-border/60">
                 <section data-testid="agent-edit-profile" class="grid grid-cols-2 gap-x-3 gap-y-2 pb-2 sm:grid-cols-4 sm:pt-2">
                     <div class="col-span-2 space-y-1.5 sm:col-span-1">
-                        <Label for="agent-edit-name" class="block text-xs font-bold opacity-70">名称</Label>
+                        <Label for="agent-edit-name" class="block text-xs font-medium text-muted-foreground">名称</Label>
                         <Input id="agent-edit-name" v-model="form.name" data-testid="agent-edit-name" autocomplete="off" placeholder="游商名称" :class="inputClass" />
                     </div>
                     <div class="col-span-2 space-y-1.5 sm:col-span-1">
-                        <Label for="agent-edit-contact" class="block text-xs font-bold opacity-70">联系人</Label>
+                        <Label for="agent-edit-contact" class="block text-xs font-medium text-muted-foreground">联系人</Label>
                         <Input id="agent-edit-contact" v-model="form.contact" autocomplete="off" placeholder="选填" :class="inputClass" />
                     </div>
                     <div class="space-y-1.5">
-                        <Label for="agent-edit-phone" class="block text-xs font-bold opacity-70">电话</Label>
+                        <Label for="agent-edit-phone" class="block text-xs font-medium text-muted-foreground">电话</Label>
                         <Input id="agent-edit-phone" v-model="form.phone" autocomplete="off" placeholder="选填" :class="inputClass" />
                     </div>
                     <div class="space-y-1.5">
-                        <Label for="agent-edit-email" class="block text-xs font-bold opacity-70">邮箱</Label>
+                        <Label for="agent-edit-email" class="block text-xs font-medium text-muted-foreground">邮箱</Label>
                         <Input id="agent-edit-email" v-model="form.email" autocomplete="off" placeholder="选填" :class="inputClass" />
                     </div>
                 </section>
 
                 <section data-testid="agent-edit-account" class="grid grid-cols-2 gap-x-3 gap-y-2 py-2 sm:grid-cols-3">
                     <div class="space-y-1.5">
-                        <Label for="agent-edit-username" class="block text-xs font-bold opacity-70">登录账号</Label>
+                        <Label for="agent-edit-username" class="block text-xs font-medium text-muted-foreground">登录账号</Label>
                         <Input id="agent-edit-username" v-model="form.username" data-testid="agent-edit-username" autocomplete="off" spellcheck="false" :class="inputClass" />
                     </div>
                     <div class="space-y-1.5">
-                        <Label for="agent-edit-password" class="block text-xs font-bold opacity-70">口令</Label>
+                        <Label for="agent-edit-password" class="block text-xs font-medium text-muted-foreground">口令</Label>
                         <Input
                             id="agent-edit-password"
                             v-model="form.password"
@@ -242,7 +242,7 @@ function focusFirst(event: Event) {
                         />
                     </div>
                     <div class="col-span-2 space-y-1.5 sm:col-span-1">
-                        <Label id="agent-edit-status-label" class="block text-xs font-bold opacity-70">状态</Label>
+                        <Label id="agent-edit-status-label" class="block text-xs font-medium text-muted-foreground">状态</Label>
                         <Select v-model="form.status">
                             <SelectTrigger data-testid="agent-edit-status" aria-labelledby="agent-edit-status-label" :class="selectClass"><SelectValue /></SelectTrigger>
                             <SelectContent>
@@ -254,11 +254,11 @@ function focusFirst(event: Event) {
 
                 <section data-testid="agent-edit-placement" class="grid gap-x-3 gap-y-2 py-2 sm:grid-cols-2">
                     <div class="space-y-1.5">
-                        <span id="agent-edit-kind-label" class="block text-xs font-bold opacity-70">型号</span>
+                        <span id="agent-edit-kind-label" class="block text-xs font-medium text-muted-foreground">型号</span>
                         <SegmentedSlider v-model="form.kind" :options="KIND_OPTIONS" aria-labelledby="agent-edit-kind-label" data-test-id="agent-edit-kind" class="sm:h-8" />
                     </div>
                     <div class="space-y-1.5">
-                        <Label id="agent-edit-parent-label" class="block text-xs font-bold opacity-70">上级</Label>
+                        <Label id="agent-edit-parent-label" class="block text-xs font-medium text-muted-foreground">上级</Label>
                         <Select v-model="form.parent">
                             <SelectTrigger data-testid="agent-edit-parent" aria-labelledby="agent-edit-parent-label" :class="selectClass"><SelectValue /></SelectTrigger>
                             <SelectContent>
@@ -274,7 +274,7 @@ function focusFirst(event: Event) {
 
                 <section data-testid="agent-edit-ladder" class="space-y-2 py-2">
                     <div class="flex items-center justify-between gap-2">
-                        <span class="text-xs font-bold opacity-70">费率阶梯</span>
+                        <span class="text-xs font-medium text-muted-foreground">费率阶梯</span>
                         <Button
                             data-testid="agent-edit-add-tier"
                             variant="outline"
@@ -296,7 +296,7 @@ function focusFirst(event: Event) {
                         </div>
                         <div v-for="(row, index) in ladder" :key="index" data-testid="agent-edit-tier" role="row" class="space-y-1">
                             <div class="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_2rem] items-center gap-2">
-                                <span v-if="index === 0" role="cell" data-testid="agent-edit-tier-threshold" class="px-3.5 text-sm text-muted-foreground">0</span>
+                                <span v-if="index === 0" role="cell" data-testid="agent-edit-tier-threshold" class="px-3.5 font-mono text-sm tabular-nums text-muted-foreground">0</span>
                                 <Input
                                     v-else
                                     v-model="row.threshold"
@@ -304,7 +304,7 @@ function focusFirst(event: Event) {
                                     data-testid="agent-edit-tier-threshold"
                                     inputmode="decimal"
                                     :aria-label="`第 ${index + 1} 档门槛`"
-                                    :class="inputClass"
+                                    :class="[...inputClass, 'font-mono tabular-nums']"
                                 />
                                 <Input
                                     v-model="row.rate"
@@ -312,9 +312,9 @@ function focusFirst(event: Event) {
                                     data-testid="agent-edit-tier-rate"
                                     inputmode="decimal"
                                     :aria-label="`第 ${index + 1} 档费率`"
-                                    :class="inputClass"
+                                    :class="[...inputClass, 'font-mono tabular-nums']"
                                 />
-                                <span v-if="index === 0" role="cell" class="px-3.5 text-sm text-muted-foreground">—</span>
+                                <span v-if="index === 0" role="cell" class="px-3.5 text-sm text-muted-foreground/55">—</span>
                                 <Input
                                     v-else
                                     v-model="row.keep"
@@ -322,14 +322,14 @@ function focusFirst(event: Event) {
                                     data-testid="agent-edit-tier-keep"
                                     inputmode="decimal"
                                     :aria-label="`第 ${index + 1} 档保级线`"
-                                    :class="inputClass"
+                                    :class="[...inputClass, 'font-mono tabular-nums']"
                                 />
                                 <TooltipButton
                                     data-testid="agent-edit-remove-tier"
                                     label="删掉这一档"
                                     variant="ghost"
                                     size="icon"
-                                    class="h-8 w-8"
+                                    class="h-8 w-8 text-muted-foreground hover:text-destructive"
                                     @click="removeTier(index)"
                                 >
                                     <Trash2 class="h-3.5 w-3.5" />
@@ -341,16 +341,16 @@ function focusFirst(event: Event) {
                 </section>
 
                 <section v-if="form.kind === 'Wholesaler'" data-testid="agent-edit-wholesale" class="space-y-2 py-2">
-                    <span class="block text-xs font-bold opacity-70">批发条款</span>
+                    <span class="block text-xs font-medium text-muted-foreground">批发条款</span>
                     <div class="grid grid-cols-2 gap-3">
                         <div class="space-y-1.5">
                             <Label for="agent-edit-discount" class="block text-[11px] text-muted-foreground">批发折扣（%）</Label>
-                            <Input id="agent-edit-discount" v-model="form.discount" data-testid="agent-edit-discount" inputmode="decimal" placeholder="付几成，80 即八折" :class="inputClass" />
+                            <Input id="agent-edit-discount" v-model="form.discount" data-testid="agent-edit-discount" inputmode="decimal" placeholder="付几成，80 即八折" :class="[...inputClass, 'font-mono tabular-nums']" />
                             <p v-if="!discount.valid" class="text-[11px] text-warning">填 1 到 100</p>
                         </div>
                         <div class="space-y-1.5">
                             <Label for="agent-edit-min-qty" class="block text-[11px] text-muted-foreground">起订量（张）</Label>
-                            <Input id="agent-edit-min-qty" v-model="form.minQty" data-testid="agent-edit-min-qty" inputmode="numeric" placeholder="不填不限" :class="inputClass" />
+                            <Input id="agent-edit-min-qty" v-model="form.minQty" data-testid="agent-edit-min-qty" inputmode="numeric" placeholder="不填不限" :class="[...inputClass, 'font-mono tabular-nums']" />
                             <p v-if="!minQty.valid" class="text-[11px] text-warning">至少 1 张</p>
                         </div>
                     </div>
@@ -359,8 +359,8 @@ function focusFirst(event: Event) {
 
                 <section data-testid="agent-edit-apps" class="space-y-2 py-2">
                     <div class="flex items-center justify-between gap-2">
-                        <span id="agent-edit-apps-label" class="flex items-center text-xs font-bold opacity-70"><Package class="mr-1.5 h-3.5 w-3.5" /> 授权应用</span>
-                        <span class="text-[11px] text-muted-foreground">已选 {{ form.apps.length }} 个</span>
+                        <span id="agent-edit-apps-label" class="flex items-center text-xs font-medium text-muted-foreground"><Package class="mr-1.5 h-3.5 w-3.5" /> 授权应用</span>
+                        <span class="font-mono text-[11px] tabular-nums text-muted-foreground">已选 {{ form.apps.length }} 个</span>
                     </div>
                     <fieldset aria-labelledby="agent-edit-apps-label" class="grid max-h-[148px] gap-2 overflow-y-auto border-0 p-0 sm:grid-cols-2">
                         <p v-if="appStore.apps.length === 0" class="rounded-md border border-dashed border-border/60 px-3 py-2 text-center text-xs text-muted-foreground">还没有软件线</p>
@@ -387,7 +387,7 @@ function focusFirst(event: Event) {
 
                 <section data-testid="agent-edit-grants-panel" class="space-y-2 pt-2 sm:pb-2">
                     <div class="flex items-center justify-between gap-2">
-                        <span id="agent-edit-grants-label" class="text-xs font-bold opacity-70">委托权限</span>
+                        <span id="agent-edit-grants-label" class="text-xs font-medium text-muted-foreground">委托权限</span>
                         <span class="text-[11px] text-muted-foreground">开了游商可以代做</span>
                     </div>
                     <div data-testid="agent-edit-grants" role="group" aria-labelledby="agent-edit-grants-label" class="grid grid-cols-2 gap-2 sm:grid-cols-4">

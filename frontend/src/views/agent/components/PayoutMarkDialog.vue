@@ -34,9 +34,9 @@ const facts = computed(() => {
     if (!item) return [];
     const amount = item.clawback_count > 0 ? `${commissionFen(item.amount_minor)}（含扣回 ${commissionFen(item.clawback_minor)}）` : commissionFen(item.amount_minor);
     return [
-        { key: 'agent', label: '游商', value: item.agent_name },
-        { key: 'count', label: '笔数', value: `${item.count} 笔` },
-        { key: 'amount', label: '金额', value: amount },
+        { key: 'agent', label: '游商', value: item.agent_name, mono: false },
+        { key: 'count', label: '笔数', value: `${item.count} 笔`, mono: true },
+        { key: 'amount', label: '金额', value: amount, mono: true },
     ];
 });
 
@@ -56,14 +56,14 @@ function submit() {
         <DialogContent data-testid="payout-mark-dialog" :show-close="false" class="max-w-[440px] sm:gap-2 sm:p-6" @open-auto-focus="focusFirst">
             <DialogHeaderRow test-id="payout-mark" :icon="Banknote" title="标已打款" description="线下打完款再标，标了不能撤" />
             <form data-testid="payout-mark-body" class="space-y-2 sm:border-y sm:border-border/60 sm:py-2" @submit.prevent="submit">
-                <dl data-testid="payout-mark-facts" class="space-y-1 rounded-md border border-border/60 p-2.5">
+                <dl data-testid="payout-mark-facts" class="space-y-1 rounded-md border border-border/60 bg-muted/15 p-2.5">
                     <div v-for="fact in facts" :key="fact.key" class="flex items-center justify-between gap-3">
                         <dt class="shrink-0 text-xs text-muted-foreground">{{ fact.label }}</dt>
-                        <dd :data-testid="`payout-mark-${fact.key}`" class="min-w-0 truncate text-right text-xs text-foreground">{{ fact.value }}</dd>
+                        <dd :data-testid="`payout-mark-${fact.key}`" :class="['min-w-0 truncate text-right text-xs text-foreground', fact.mono && 'font-mono tabular-nums']">{{ fact.value }}</dd>
                     </div>
                 </dl>
                 <div class="space-y-1.5">
-                    <Label for="payout-mark-ref" class="block text-xs font-bold opacity-70">打款流水号</Label>
+                    <Label for="payout-mark-ref" class="block text-xs font-medium text-muted-foreground">打款流水号</Label>
                     <Input
                         id="payout-mark-ref"
                         v-model="payoutRef"
@@ -71,7 +71,7 @@ function submit() {
                         :maxlength="PAYOUT_REF_MAX"
                         placeholder="银行或支付平台的转账流水号"
                         autocomplete="off"
-                        :class="['h-9 w-full rounded-md sm:h-8', dialogInputClass]"
+                        :class="['app-control-panel h-9 w-full rounded-md font-mono sm:h-8', dialogInputClass]"
                     />
                 </div>
             </form>

@@ -23,7 +23,7 @@ const emit = defineEmits<{
 <template>
     <div
         data-testid="payout-record-row"
-        :class="cn('flex items-center gap-3 px-3 py-2.5 lg:grid lg:gap-0 lg:p-0', agentView ? AGENT_PAYOUT_RECORD_COLUMNS : PAYOUT_RECORD_COLUMNS)"
+        :class="cn('flex items-center gap-3 px-3 py-2.5 transition-colors hover:bg-muted/30 lg:grid lg:gap-0 lg:p-0', agentView ? AGENT_PAYOUT_RECORD_COLUMNS : PAYOUT_RECORD_COLUMNS)"
     >
         <div class="min-w-0 flex-1 space-y-1 lg:px-3 lg:py-2.5">
             <div class="flex min-w-0 items-center gap-2">
@@ -32,19 +32,19 @@ const emit = defineEmits<{
                 </span>
             </div>
             <div class="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
-                <span data-testid="payout-record-at" class="shrink-0">{{ formatDateTime(item.settled_at) }}</span>
+                <span data-testid="payout-record-at" class="shrink-0 font-mono tabular-nums">{{ formatDateTime(item.settled_at) }}</span>
                 <span aria-hidden="true">·</span>
                 <span data-testid="payout-record-ref" class="min-w-0 truncate font-mono">{{ item.payout_ref }}</span>
                 <span aria-hidden="true">·</span>
-                <span data-testid="payout-record-count" class="shrink-0">{{ item.count }} 笔</span>
+                <span data-testid="payout-record-count" class="shrink-0 font-mono tabular-nums">{{ item.count }} 笔</span>
                 <template v-if="!agentView && item.settled_by_name">
                     <span aria-hidden="true" class="max-sm:hidden">·</span>
                     <span data-testid="payout-record-by" class="max-w-[25%] shrink-0 truncate max-sm:hidden">{{ item.settled_by_name }} 标记</span>
                 </template>
             </div>
         </div>
-        <span data-testid="payout-record-amount" class="shrink-0 font-mono text-sm text-foreground lg:px-3 lg:text-right">{{ commissionFen(item.amount_minor) }}</span>
-        <div v-if="!agentView" class="flex shrink-0 justify-end lg:px-3">
+        <span data-testid="payout-record-amount" class="shrink-0 font-mono text-sm font-semibold tabular-nums text-foreground lg:px-3 lg:text-right">{{ commissionFen(item.amount_minor) }}</span>
+        <div v-if="!agentView" class="flex shrink-0 justify-end lg:items-center lg:justify-center lg:px-3">
             <Button
                 data-testid="payout-record-open"
                 variant="outline"

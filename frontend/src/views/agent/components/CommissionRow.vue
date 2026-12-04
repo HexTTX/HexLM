@@ -33,7 +33,7 @@ const title = computed(() => (props.agentView ? COMMISSION_TIER_LABELS[props.ite
     <div
         data-testid="commission-row"
         :data-status="item.status"
-        :class="cn('flex items-center gap-3 px-3 py-2.5 lg:grid lg:gap-0 lg:p-0', agentView ? AGENT_COMMISSION_COLUMNS : COMMISSION_COLUMNS)"
+        :class="cn('flex items-center gap-3 px-3 py-2.5 transition-colors hover:bg-muted/30 lg:grid lg:gap-0 lg:p-0', agentView ? AGENT_COMMISSION_COLUMNS : COMMISSION_COLUMNS)"
     >
         <div class="min-w-0 flex-1 space-y-1 lg:px-3 lg:py-2.5">
             <div class="flex min-w-0 items-center gap-2">
@@ -43,7 +43,7 @@ const title = computed(() => (props.agentView ? COMMISSION_TIER_LABELS[props.ite
                     v-if="!agentView"
                     data-testid="commission-tier-inline"
                     variant="outline"
-                    class="h-5 shrink-0 px-1.5 text-xs font-normal text-muted-foreground shadow-none lg:hidden"
+                    class="h-5 shrink-0 whitespace-nowrap px-1.5 text-xs font-normal text-muted-foreground shadow-none lg:hidden"
                 >
                     {{ COMMISSION_TIER_LABELS[item.tier] }}
                 </Badge>
@@ -52,7 +52,7 @@ const title = computed(() => (props.agentView ? COMMISSION_TIER_LABELS[props.ite
                     v-if="item.clawback"
                     data-testid="commission-clawback"
                     variant="outline"
-                    class="h-5 shrink-0 px-1.5 text-xs font-normal text-muted-foreground shadow-none"
+                    class="h-5 shrink-0 whitespace-nowrap px-1.5 text-xs font-normal text-muted-foreground shadow-none"
                 >
                     扣回
                 </Badge>
@@ -69,30 +69,30 @@ const title = computed(() => (props.agentView ? COMMISSION_TIER_LABELS[props.ite
                 </template>
                 <template v-if="item.order_amount_minor > 0">
                     <span aria-hidden="true" class="max-sm:hidden">·</span>
-                    <span data-testid="commission-order-amount" class="shrink-0 max-sm:hidden">单额 {{ formatFen(item.order_amount_minor) }}</span>
+                    <span data-testid="commission-order-amount" class="shrink-0 font-mono tabular-nums max-sm:hidden">单额 {{ formatFen(item.order_amount_minor) }}</span>
                 </template>
                 <span aria-hidden="true" class="max-md:hidden">·</span>
-                <span data-testid="commission-accrued" class="shrink-0 max-md:hidden">{{ formatDateTime(item.accrued_at) }}</span>
+                <span data-testid="commission-accrued" class="shrink-0 font-mono tabular-nums max-md:hidden">{{ formatDateTime(item.accrued_at) }}</span>
                 <template v-if="note">
                     <span aria-hidden="true">·</span>
                     <span data-testid="commission-note" class="min-w-0 truncate">{{ note }}</span>
                 </template>
             </div>
         </div>
-        <div v-if="!agentView" data-testid="commission-tier-cell" class="hidden lg:flex lg:justify-center lg:px-3">
-            <Badge data-testid="commission-tier" variant="outline" class="h-5 shrink-0 px-1.5 text-xs font-normal text-muted-foreground shadow-none">
+        <div v-if="!agentView" data-testid="commission-tier-cell" class="hidden lg:flex lg:items-center lg:justify-center lg:px-3">
+            <Badge data-testid="commission-tier" variant="outline" class="h-5 shrink-0 whitespace-nowrap px-1.5 text-xs font-normal text-muted-foreground shadow-none">
                 {{ COMMISSION_TIER_LABELS[item.tier] }}
             </Badge>
         </div>
-        <span data-testid="commission-amount" class="shrink-0 font-mono text-sm text-foreground lg:px-3 lg:text-right">{{ commissionFen(item.amount_minor) }}</span>
+        <span data-testid="commission-amount" class="shrink-0 font-mono text-sm font-semibold tabular-nums text-foreground lg:px-3 lg:text-right">{{ commissionFen(item.amount_minor) }}</span>
         <!-- The state sits at the far right of a card and in its own column from lg. -->
         <!-- A flex box on every width: as a block its line box would sit the badge 2px off the card's centre. -->
-        <div data-testid="commission-status-cell" class="flex shrink-0 items-center lg:px-3">
-            <Badge data-testid="commission-status" :class="cn('h-5 shrink-0 px-1.5 text-xs shadow-none', COMMISSION_STATUS_CLASSES[item.status])">
-                {{ COMMISSION_STATUS_LABELS[item.status] }}
+        <div data-testid="commission-status-cell" class="flex shrink-0 items-center lg:justify-center lg:px-3">
+            <Badge data-testid="commission-status" :class="cn('h-5 shrink-0 whitespace-nowrap px-1.5 text-xs shadow-none', COMMISSION_STATUS_CLASSES[item.status] ?? 'border-border/70 bg-transparent font-normal text-muted-foreground')">
+                {{ COMMISSION_STATUS_LABELS[item.status] ?? item.status }}
             </Badge>
         </div>
-        <div v-if="!agentView" class="flex shrink-0 justify-end lg:px-3">
+        <div v-if="!agentView" class="flex shrink-0 justify-end lg:items-center lg:justify-center lg:px-3">
             <Button
                 data-testid="commission-open"
                 variant="outline"

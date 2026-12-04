@@ -20,6 +20,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { useSafeTimers } from '@/composables/useSafeTimers';
 import { useScrollbarContentAlignment } from '@/composables/useScrollbarContentAlignment';
 import { useTeleportTargetAvailability } from '@/composables/useTeleportTargetAvailability';
 import { useToast } from '@/composables/useToast';
@@ -66,6 +67,7 @@ const router = useRouter();
 const scrollbarAlignment = useScrollbarContentAlignment();
 const { hasAppHeaderActions } = useTeleportTargetAvailability();
 const isPhone = useMediaQuery('(max-width: 639px)');
+const { setSafeTimeout, clearSafeTimeout } = useSafeTimers();
 
 function tabFrom(value: unknown): CommissionTab {
     return value === 'commissions' || value === 'payouts' ? value : 'queue';
@@ -83,16 +85,43 @@ const dues = ref<PayoutDue[]>([]);
 const cutoff = ref('');
 const commissions = ref<CommissionView[]>([]);
 const payouts = ref<PayoutRecord[]>([]);
-const total = ref(0);
+const totalTabs = ref<Record<CommissionTab, number>>({ queue: 0, commissions: 0, payouts: 0 });
+const loadedTabs = ref<Record<CommissionTab, boolean>>({ queue: false, commissions: false, payouts: false });
+const loadingTabs = ref<Record<CommissionTab, boolean>>({ queue: false, commissions: false, payouts: false });
+const loadingVisibleTabs = ref<Record<CommissionTab, boolean>>({ queue: false, commissions: false, payouts: false });
+const errorTabs = ref<Record<CommissionTab, string>>({ queue: '', commissions: '', payouts: '' });
 const agents = ref<Agent[]>([]);
-const loaded = ref(false);
-const loading = ref(true);
 const isRefreshing = ref(false);
-const loadError = ref('');
 const marking = ref<PayoutDue | null>(null);
 const submitting = ref(false);
 const selected = ref<Order | null>(null);
 const helpIndex = ref<number | null>(null);
+
+const loadingTimers: Record<CommissionTab, ReturnType<typeof setTimeout> | null> = { queue: null, commissions: null, payouts: null };
+
+function setTabLoadingState(target: CommissionTab, active: boolean) {
+    loadingTabs.value[target] = active;
+    if (loadingTimers[target]) {
+        clearSafeTimeout(loadingTimers[target]);
+        loadingTimers[target] = null;
+    }
+    if (!active) {
+        loadingVisibleTabs.value[target] = false;
+        return;
+    }
+    if (loadedTabs.value[target]) return;
+    loadingTimers[target] = setSafeTimeout(() => {
+        if (loadingTabs.value[target] && !loadedTabs.value[target]) {
+            loadingVisibleTabs.value[target] = true;
+        }
+    }, 150);
+}
+
+const total = computed(() => totalTabs.value[tab.value]);
+const loaded = computed(() => loadedTabs.value[tab.value]);
+const loading = computed(() => loadingTabs.value[tab.value]);
+const loadingVisible = computed(() => loadingVisibleTabs.value[tab.value]);
+const loadError = computed(() => errorTabs.value[tab.value]);
 
 const totalPages = computed(() => Math.max(1, Math.ceil(total.value / COMMISSION_PAGE_SIZE)));
 const filtered = computed(() => query.value !== '' || (tab.value === 'commissions' && (status.value !== 'all' || agent.value !== ALL || line.value !== ALL)));
@@ -109,21 +138,21 @@ const cutoffWords = computed(() => {
 });
 const selectTriggerClass = 'app-control-panel h-9 w-full border-muted/70 px-3 text-xs shadow-none hover:border-primary/30 hover:bg-muted/40 sm:w-32';
 
-// Only the newest request writes: a slow answer to an older filter or tab must not overwrite a newer one.
-let listRequest = 0;
+// Only the newest request per tab writes: a slow answer to an older filter must not overwrite a newer one.
+const listRequests: Record<CommissionTab, number> = { queue: 0, commissions: 0, payouts: 0 };
 
-async function load(refresh = false) {
-    const request = ++listRequest;
-    if (refresh && loaded.value) isRefreshing.value = true;
-    else loading.value = true;
+async function load(refresh = false, target: CommissionTab = tab.value) {
+    const request = ++listRequests[target];
+    if (refresh && loadedTabs.value[target]) isRefreshing.value = true;
+    else setTabLoadingState(target, true);
     try {
-        if (tab.value === 'queue') {
+        if (target === 'queue') {
             const response = await api.get<PayoutQueueResponse>('/agents/commissions/queue');
-            if (request !== listRequest) return false;
+            if (request !== listRequests[target]) return false;
             dues.value = response.data.items ?? [];
             cutoff.value = response.data.cutoff ?? '';
-            total.value = dues.value.length;
-        } else if (tab.value === 'commissions') {
+            totalTabs.value.queue = dues.value.length;
+        } else if (target === 'commissions') {
             const response = await api.get<CommissionListResponse>('/agents/commissions', {
                 params: {
                     status: status.value === 'all' ? undefined : status.value,
@@ -134,27 +163,27 @@ async function load(refresh = false) {
                     page_size: COMMISSION_PAGE_SIZE,
                 },
             });
-            if (request !== listRequest) return false;
+            if (request !== listRequests[target]) return false;
             commissions.value = response.data.items ?? [];
-            total.value = response.data.total ?? 0;
+            totalTabs.value.commissions = response.data.total ?? 0;
         } else {
             const response = await api.get<PayoutRecordListResponse>('/agents/commissions/payouts', {
                 params: { q: query.value || undefined, page: page.value, page_size: COMMISSION_PAGE_SIZE },
             });
-            if (request !== listRequest) return false;
+            if (request !== listRequests[target]) return false;
             payouts.value = response.data.items ?? [];
-            total.value = response.data.total ?? 0;
+            totalTabs.value.payouts = response.data.total ?? 0;
         }
-        loaded.value = true;
-        loadError.value = '';
+        loadedTabs.value[target] = true;
+        errorTabs.value[target] = '';
         return true;
     } catch (err: unknown) {
-        if (request !== listRequest) return false;
-        loadError.value = getErrorMessage(err, '佣金暂时读不到，请稍后再试');
+        if (request !== listRequests[target]) return false;
+        errorTabs.value[target] = getErrorMessage(err, '佣金暂时读不到，请稍后再试');
         return false;
     } finally {
-        if (request === listRequest) {
-            loading.value = false;
+        if (request === listRequests[target]) {
+            setTabLoadingState(target, false);
             isRefreshing.value = false;
         }
     }
@@ -192,13 +221,11 @@ function switchTab(value: CommissionTab, keyword = '') {
     status.value = 'all';
     agent.value = line.value = ALL;
     page.value = 1;
-    loaded.value = false;
-    loadError.value = '';
     const nextQuery: Record<string, string> = {};
     if (value !== 'queue') nextQuery.tab = value;
     if (keyword) nextQuery.q = keyword;
     void router.replace({ query: nextQuery });
-    void load();
+    void load(loadedTabs.value[value], value);
 }
 
 function goToPage(target: number) {
@@ -282,9 +309,9 @@ onMounted(() => {
     <Teleport to="#page-footer-actions" defer>
         <span data-testid="commissions-footer-count" class="text-xs text-muted-foreground">
             <template v-if="tab === 'queue'">
-                共 <span class="font-bold text-foreground">{{ total }}</span> 个游商，合计 <span class="font-bold text-foreground">{{ commissionFen(dueTotal) }}</span>
+                共 <span class="font-bold font-mono tabular-nums text-foreground">{{ total }}</span> 个游商，合计 <span class="font-bold font-mono tabular-nums text-foreground">{{ commissionFen(dueTotal) }}</span>
             </template>
-            <template v-else>共 <span class="font-bold text-foreground">{{ total }}</span> 条</template>
+            <template v-else>共 <span class="font-bold font-mono tabular-nums text-foreground">{{ total }}</span> 条</template>
         </span>
     </Teleport>
 
@@ -364,9 +391,9 @@ onMounted(() => {
             class="-mx-3 min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-3 md:-mx-4 md:px-4"
         >
             <div :ref="scrollbarAlignment.setContentContainer" data-testid="commissions-content" class="space-y-3 md:space-y-4">
-                <ListLoadingState v-if="loading" />
-                <ListErrorState v-else-if="!loaded" title="佣金暂时不可用" :message="loadError" @retry="load()" />
-                <div v-else class="space-y-4">
+                <ListLoadingState v-if="loadingVisible && !loaded" />
+                <ListErrorState v-else-if="!loaded && loadError" title="佣金暂时不可用" :message="loadError" @retry="load()" />
+                <div v-else-if="loaded" class="space-y-4">
                     <StaleDataAlert v-if="loadError" title="当前显示的是上次成功加载的内容" :message="loadError" @retry="refresh" />
                     <template v-if="empty && !filtered">
                         <ListEmptyState v-if="tab === 'queue'" data-testid="commissions-queue-empty" :icon="Wallet" message="眼下没有待打款的佣金" compact />
@@ -406,12 +433,12 @@ onMounted(() => {
                 </div>
 
                 <div v-if="tab !== 'queue' && totalPages > 1" class="flex flex-col gap-2 text-sm sm:flex-row sm:items-center sm:justify-between">
-                    <span class="text-muted-foreground">共 {{ total }} 条</span>
+                    <span class="font-mono tabular-nums text-muted-foreground">共 {{ total }} 条</span>
                     <div class="flex items-center space-x-2">
                         <Button data-testid="commissions-previous" variant="outline" size="sm" aria-label="上一页" :disabled="page <= 1" @click="goToPage(page - 1)">
                             <ChevronLeft class="w-4 h-4" />
                         </Button>
-                        <span>{{ page }} / {{ totalPages }}</span>
+                        <span class="font-mono tabular-nums">{{ page }} / {{ totalPages }}</span>
                         <Button data-testid="commissions-next" variant="outline" size="sm" aria-label="下一页" :disabled="page >= totalPages" @click="goToPage(page + 1)">
                             <ChevronRight class="w-4 h-4" />
                         </Button>

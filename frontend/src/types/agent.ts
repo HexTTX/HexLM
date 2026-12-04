@@ -13,7 +13,7 @@ export type AgentGrant = 'UserPwdReset' | 'DogSwap' | 'OAuthUnbind' | 'AppealInt
 export const AGENT_GRANT_OPTIONS: ReadonlyArray<{ value: AgentGrant; label: string }> = [
     { value: 'UserPwdReset', label: '重置口令' },
     { value: 'DogSwap', label: '挂失补发' },
-    { value: 'OAuthUnbind', label: '解绑第三方' },
+    { value: 'OAuthUnbind', label: '解绑社交' },
     { value: 'AppealIntake', label: '受理申诉' },
 ];
 

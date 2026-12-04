@@ -44,15 +44,15 @@ const parts = computed(() => {
 
 <template>
     <!-- A card row below lg; from lg the columns of GRADE_LIST_COLUMNS under the list's header. -->
-    <div data-testid="grade-row" :class="cn('flex items-center gap-3 px-3 py-2.5 lg:grid lg:gap-0 lg:p-0', GRADE_LIST_COLUMNS)">
+    <div data-testid="grade-row" :class="cn('flex items-center gap-3 px-3 py-2.5 transition-colors hover:bg-muted/30 lg:grid lg:gap-0 lg:p-0', GRADE_LIST_COLUMNS)">
         <div class="min-w-0 flex-1 space-y-1 lg:px-3 lg:py-2.5">
             <div class="flex min-w-0 items-center gap-2">
                 <span data-testid="grade-name" class="min-w-0 truncate text-sm font-medium text-foreground">{{ item.name }}</span>
                 <!-- Cards have no columns, so the kind and the grade stay beside the name there. -->
-                <Badge data-testid="grade-kind-inline" variant="outline" class="h-5 shrink-0 px-1.5 text-xs font-normal text-muted-foreground shadow-none max-sm:hidden lg:hidden">
+                <Badge data-testid="grade-kind-inline" variant="outline" class="h-5 shrink-0 whitespace-nowrap px-1.5 text-xs font-normal text-muted-foreground shadow-none max-sm:hidden lg:hidden">
                     {{ AGENT_KIND_LABELS[item.kind] ?? item.kind }}
                 </Badge>
-                <Badge data-testid="grade-badge-inline" variant="outline" class="h-5 shrink-0 px-1.5 text-xs font-normal text-foreground shadow-none lg:hidden">
+                <Badge data-testid="grade-badge-inline" variant="outline" class="h-5 shrink-0 whitespace-nowrap px-1.5 text-xs font-normal text-foreground shadow-none lg:hidden">
                     {{ gradeWords(item) }}
                 </Badge>
             </div>
@@ -68,18 +68,18 @@ const parts = computed(() => {
                 </template>
             </div>
         </div>
-        <div data-testid="grade-kind-cell" class="hidden lg:flex lg:justify-center lg:px-3">
-            <Badge data-testid="grade-kind" variant="outline" class="h-5 shrink-0 px-1.5 text-xs font-normal text-muted-foreground shadow-none">
+        <div data-testid="grade-kind-cell" class="hidden lg:flex lg:items-center lg:justify-center lg:px-3">
+            <Badge data-testid="grade-kind" variant="outline" class="h-5 shrink-0 whitespace-nowrap px-1.5 text-xs font-normal text-muted-foreground shadow-none">
                 {{ AGENT_KIND_LABELS[item.kind] ?? item.kind }}
             </Badge>
         </div>
-        <div data-testid="grade-badge-cell" class="hidden lg:flex lg:justify-center lg:px-3">
-            <Badge data-testid="grade-badge" variant="outline" class="h-5 shrink-0 px-1.5 text-xs font-normal text-foreground shadow-none">
+        <div data-testid="grade-badge-cell" class="hidden lg:flex lg:items-center lg:justify-center lg:px-3">
+            <Badge data-testid="grade-badge" variant="outline" class="h-5 shrink-0 whitespace-nowrap px-1.5 text-xs font-normal text-foreground shadow-none">
                 {{ gradeWords(item) }}
             </Badge>
         </div>
-        <span data-testid="grade-net" class="shrink-0 font-mono text-sm text-foreground lg:px-3 lg:text-right">{{ netFen(item.net_minor) }}</span>
-        <div class="flex shrink-0 justify-end lg:px-3">
+        <span data-testid="grade-net" class="shrink-0 font-mono text-sm font-semibold tabular-nums text-foreground lg:px-3 lg:text-right">{{ netFen(item.net_minor) }}</span>
+        <div class="flex shrink-0 justify-end lg:items-center lg:justify-center lg:px-3">
             <Button data-testid="grade-open" variant="outline" size="sm" class="h-8 shrink-0 px-3 text-xs" @click="emit('open', item)">各期</Button>
         </div>
     </div>

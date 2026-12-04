@@ -19,6 +19,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useListViewport } from '@/composables/useListViewport';
+import { useSafeTimers } from '@/composables/useSafeTimers';
 import { useScrollbarContentAlignment } from '@/composables/useScrollbarContentAlignment';
 import { useTeleportTargetAvailability } from '@/composables/useTeleportTargetAvailability';
 import { useToast } from '@/composables/useToast';
@@ -46,6 +47,7 @@ const appStore = useAppStore();
 const { isDesktopListViewport } = useListViewport();
 const scrollbarAlignment = useScrollbarContentAlignment();
 const { hasAppHeaderActions } = useTeleportTargetAvailability();
+const { setSafeTimeout, clearSafeTimeout } = useSafeTimers();
 
 const kind = ref<AgentKindFilter>('all');
 const status = ref<AgentStatusFilter>('all');
@@ -54,6 +56,7 @@ const query = ref('');
 const items = ref<Agent[]>([]);
 const loaded = ref(false);
 const loading = ref(true);
+const loadingVisible = ref(false);
 const isRefreshing = ref(false);
 const loadError = ref('');
 const editing = ref<Agent | null>(null);
@@ -65,6 +68,24 @@ const removing = ref<Agent | null>(null);
 const confirming = ref(false);
 const helpIndex = ref<number | null>(null);
 
+let loadingTimer: ReturnType<typeof setTimeout> | null = null;
+
+function setLoadingState(active: boolean) {
+    loading.value = active;
+    if (loadingTimer) {
+        clearSafeTimeout(loadingTimer);
+        loadingTimer = null;
+    }
+    if (!active) {
+        loadingVisible.value = false;
+        return;
+    }
+    if (loaded.value) return;
+    loadingTimer = setSafeTimeout(() => {
+        if (loading.value && !loaded.value) loadingVisible.value = true;
+    }, 150);
+}
+
 const filtered = computed(() => kind.value !== 'all' || status.value !== 'all' || query.value !== '');
 
 // Only the newest request writes: a slow answer to an older filter must not overwrite a newer one.
@@ -73,7 +94,7 @@ let listRequest = 0;
 async function loadAgents(refresh = false) {
     const request = ++listRequest;
     if (refresh && loaded.value) isRefreshing.value = true;
-    else loading.value = true;
+    else setLoadingState(true);
     try {
         const response = await api.get<AgentListResponse>('/agents', {
             params: {
@@ -93,7 +114,7 @@ async function loadAgents(refresh = false) {
         return false;
     } finally {
         if (request === listRequest) {
-            loading.value = false;
+            setLoadingState(false);
             isRefreshing.value = false;
         }
     }
@@ -185,22 +206,22 @@ onMounted(() => {
 </script>
 
 <template>
-    <CompactDesktopRefreshButton data-testid="agents-header-refresh" label="刷新游商" :loading="isRefreshing" :disabled="loading" @refresh="refresh">
-        <Button variant="outline" size="sm" class="app-control-panel hidden h-8 text-xs sm:inline-flex" :disabled="isRefreshing || loading" @click="refresh">
-            <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': isRefreshing }" /> 刷新
-        </Button>
-    </CompactDesktopRefreshButton>
-
     <Teleport to="#page-header-actions" defer>
         <div class="hidden items-center gap-2 sm:flex">
             <Button data-testid="agents-program-button" variant="outline" size="sm" class="app-control-panel h-8 text-xs" @click="programOpen = true">
                 <SlidersHorizontal class="w-3.5 h-3.5 mr-1.5" /> 分销方案
             </Button>
-            <Button data-testid="agents-create-button" size="sm" class="h-8 text-xs" @click="openEdit(null)">
+            <Button data-testid="agents-create-button" variant="outline" size="sm" class="app-control-panel h-8 text-xs" @click="openEdit(null)">
                 <Plus class="w-3.5 h-3.5 mr-1.5" /> 新建游商
             </Button>
         </div>
     </Teleport>
+
+    <CompactDesktopRefreshButton data-testid="agents-header-refresh" label="刷新游商" :loading="isRefreshing" :disabled="loading" @refresh="refresh">
+        <Button variant="outline" size="sm" class="app-control-panel hidden h-8 text-xs sm:inline-flex" :disabled="isRefreshing || loading" @click="refresh">
+            <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': isRefreshing }" /> 刷新
+        </Button>
+    </CompactDesktopRefreshButton>
 
     <Teleport v-if="hasAppHeaderActions" to="#app-header-actions" defer>
         <HoverTooltip content="游商管理说明">
@@ -212,7 +233,7 @@ onMounted(() => {
 
     <Teleport to="#page-footer-actions" defer>
         <span data-testid="agents-footer-count" class="text-xs text-muted-foreground">
-            共 <span class="font-bold text-foreground">{{ items.length }}</span> 个
+            共 <span class="font-bold font-mono tabular-nums text-foreground">{{ items.length }}</span> 个
         </span>
     </Teleport>
 
@@ -268,9 +289,9 @@ onMounted(() => {
             class="-mx-3 min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-3 md:-mx-4 md:px-4"
         >
             <div :ref="scrollbarAlignment.setContentContainer" data-testid="agent-list-content" class="space-y-3 md:space-y-4">
-                <ListLoadingState v-if="loading" />
-                <ListErrorState v-else-if="!loaded" title="游商暂时不可用" :message="loadError" @retry="loadAgents()" />
-                <div v-else class="space-y-4">
+                <ListLoadingState v-if="loadingVisible && !loaded" />
+                <ListErrorState v-else-if="!loaded && loadError" title="游商暂时不可用" :message="loadError" @retry="loadAgents()" />
+                <div v-else-if="loaded" class="space-y-4">
                     <StaleDataAlert v-if="loadError" title="当前显示的是上次成功加载的游商" :message="loadError" @retry="refresh" />
                     <ListEmptyState v-if="items.length === 0 && !filtered" data-testid="agents-empty" :icon="Users" message="还没有游商" compact>
                         <Button data-testid="agents-empty-create" size="sm" @click="openEdit(null)"><Plus class="w-3.5 h-3.5 mr-1.5" /> 新建游商</Button>

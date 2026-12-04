@@ -31,7 +31,7 @@ const loading = ref(false);
 const loadError = ref('');
 const saving = ref(false);
 
-const inputClass = ['h-9 w-full min-w-0 rounded-md sm:h-8', dialogInputClass];
+const inputClass = ['app-control-panel h-9 w-full min-w-0 rounded-md font-mono tabular-nums sm:h-8', dialogInputClass];
 const renew = computed(() => parseCount(form.renew, AGENT_RENEW_WINDOW_MAX));
 const streak = computed(() => parseCount(form.streak, AGENT_ZERO_STREAK_MAX));
 const canSave = computed(() => !loading.value && !loadError.value && renew.value !== null && streak.value !== null && !saving.value);
@@ -82,12 +82,12 @@ async function save() {
                 <p v-if="loadError" data-testid="agent-program-error" class="text-xs text-destructive">{{ loadError }}</p>
                 <div class="grid grid-cols-2 gap-3">
                     <div class="space-y-1.5">
-                        <Label for="agent-program-renew" class="block text-xs font-bold opacity-70">续费窗口（天）</Label>
+                        <Label for="agent-program-renew" class="block text-xs font-medium text-muted-foreground">续费窗口（天）</Label>
                         <Input id="agent-program-renew" v-model="form.renew" data-testid="agent-program-renew" inputmode="numeric" :class="inputClass" />
                         <p :class="['text-[11px]', form.renew && renew === null ? 'text-warning' : 'text-muted-foreground']">1 到 {{ AGENT_RENEW_WINDOW_MAX }}，默认 90</p>
                     </div>
                     <div class="space-y-1.5">
-                        <Label for="agent-program-streak" class="block text-xs font-bold opacity-70">零成交停链（期）</Label>
+                        <Label for="agent-program-streak" class="block text-xs font-medium text-muted-foreground">零成交停链（期）</Label>
                         <Input id="agent-program-streak" v-model="form.streak" data-testid="agent-program-streak" inputmode="numeric" :class="inputClass" />
                         <p :class="['text-[11px]', form.streak && streak === null ? 'text-warning' : 'text-muted-foreground']">1 到 {{ AGENT_ZERO_STREAK_MAX }}，默认 3</p>
                     </div>

@@ -39,8 +39,8 @@ const items = ref<WholesaleItem[]>([]);
 const itemsLoading = ref(false);
 const itemsError = ref('');
 
-const inputClass = ['h-9 w-full min-w-0 rounded-md sm:h-8', dialogInputClass];
-const selectClass = ['h-9 w-full sm:h-8', dialogSelectTriggerClass];
+const inputClass = ['app-control-panel h-9 w-full min-w-0 rounded-md font-mono tabular-nums sm:h-8', dialogInputClass];
+const selectClass = ['app-control-panel h-9 w-full sm:h-8', dialogSelectTriggerClass];
 
 const buyer = computed(() => buyers.value.find(candidate => candidate.id === form.agentId) ?? null);
 const lines = computed(() => buyer.value?.lines ?? []);
@@ -142,10 +142,10 @@ function submit() {
             <div data-testid="wholesale-create-body" class="space-y-3 sm:border-y sm:border-border/60 sm:py-2">
                 <div class="grid gap-3 sm:grid-cols-2">
                     <div class="space-y-1.5">
-                        <Label id="wholesale-create-agent-label" class="block text-xs font-bold opacity-70">游商</Label>
+                        <Label id="wholesale-create-agent-label" class="block text-xs font-medium text-muted-foreground">游商</Label>
                         <Select v-model="form.agentId" :disabled="buyers.length === 0">
                             <SelectTrigger data-testid="wholesale-create-agent" aria-labelledby="wholesale-create-agent-label" :class="selectClass">
-                                <SelectValue :placeholder="buyersLoading ? '正在读名单…' : '选择批发型游商'" />
+                                <SelectValue :placeholder="buyersLoading ? '正在读取名单' : '选择批发型游商'" />
                             </SelectTrigger>
                             <SelectContent>
                                 <SelectItem v-for="candidate in buyers" :key="candidate.id" :value="candidate.id">
@@ -160,7 +160,7 @@ function submit() {
                         </p>
                     </div>
                     <div class="space-y-1.5">
-                        <Label id="wholesale-create-app-label" class="block text-xs font-bold opacity-70">软件线</Label>
+                        <Label id="wholesale-create-app-label" class="block text-xs font-medium text-muted-foreground">软件线</Label>
                         <Select v-model="form.appId" :disabled="lines.length === 0">
                             <SelectTrigger data-testid="wholesale-create-app" aria-labelledby="wholesale-create-app-label" :class="selectClass">
                                 <SelectValue placeholder="选择软件线" />
@@ -174,10 +174,10 @@ function submit() {
                 </div>
 
                 <div class="space-y-1.5">
-                    <Label id="wholesale-create-item-label" class="block text-xs font-bold opacity-70">商品</Label>
+                    <Label id="wholesale-create-item-label" class="block text-xs font-medium text-muted-foreground">商品</Label>
                     <Select v-model="form.item" :disabled="items.length === 0">
                         <SelectTrigger data-testid="wholesale-create-item" aria-labelledby="wholesale-create-item-label" :class="selectClass">
-                            <SelectValue :placeholder="itemsLoading ? '正在读价目…' : '选择批发的商品'" />
+                            <SelectValue :placeholder="itemsLoading ? '正在读取价目' : '选择批发的商品'" />
                         </SelectTrigger>
                         <SelectContent>
                             <SelectItem v-for="item in items" :key="wholesaleItemKey(item)" :value="wholesaleItemKey(item)">{{ wholesaleItemWords(item) }}</SelectItem>
@@ -191,12 +191,12 @@ function submit() {
                 </div>
 
                 <div class="space-y-1.5">
-                    <Label for="wholesale-create-packs" class="block text-xs font-bold opacity-70">{{ pickedItem && pickedItem.pack_cards > 1 ? `份数（一份 ${pickedItem.pack_cards} 张）` : '张数' }}</Label>
+                    <Label for="wholesale-create-packs" class="block text-xs font-medium text-muted-foreground">{{ pickedItem && pickedItem.pack_cards > 1 ? `份数（一份 ${pickedItem.pack_cards} 张）` : '张数' }}</Label>
                     <Input id="wholesale-create-packs" v-model="form.packs" data-testid="wholesale-create-packs" inputmode="numeric" autocomplete="off" :class="inputClass" />
                     <p
                         v-if="pickedItem && packs"
                         data-testid="wholesale-create-total"
-                        :class="['text-[11px]', countProblem ? 'text-warning' : 'text-muted-foreground']"
+                        :class="['font-mono text-[11px] tabular-nums', countProblem ? 'text-warning' : 'text-muted-foreground']"
                     >
                         {{ countProblem || `共 ${cards} 张 · ${formatFen(pickedItem.unit_minor * packs)}` }}
                     </p>
@@ -205,8 +205,8 @@ function submit() {
 
                 <div class="space-y-1.5">
                     <div class="flex items-center justify-between">
-                        <Label for="wholesale-create-note" class="text-xs font-bold opacity-70">备注</Label>
-                        <span :class="['text-[11px]', noteInvalid ? 'text-destructive' : 'text-muted-foreground']">{{ [...note].length }} / {{ ORDER_NOTE_MAX }}</span>
+                        <Label for="wholesale-create-note" class="text-xs font-medium text-muted-foreground">备注</Label>
+                        <span :class="['font-mono text-[11px] tabular-nums', noteInvalid ? 'text-destructive' : 'text-muted-foreground']">{{ [...note].length }} / {{ ORDER_NOTE_MAX }}</span>
                     </div>
                     <Textarea
                         id="wholesale-create-note"
@@ -214,7 +214,7 @@ function submit() {
                         data-testid="wholesale-create-note"
                         rows="2"
                         placeholder="选填，只给后台看"
-                        :class="cn(dialogTextareaClass, 'min-h-[60px] resize-none text-sm')"
+                        :class="cn('app-control-panel', dialogTextareaClass, 'min-h-[60px] resize-none text-sm')"
                     />
                 </div>
             </div>

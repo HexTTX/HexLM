@@ -70,13 +70,13 @@ function download() {
             </div>
 
             <DialogFooter class="gap-2 sm:border-t sm:pt-4">
-                <Button variant="outline" data-testid="store-link-qr-download" :disabled="!image" @click="download">
-                    <Download class="mr-1.5 h-4 w-4" /> 下载图片
+                <Button variant="outline" class="sm:h-8 sm:px-3 sm:py-0" data-testid="store-link-qr-download" :disabled="!image" @click="download">
+                    <Download class="mr-1.5 h-3.5 w-3.5" /> 下载图片
                 </Button>
-                <Button variant="outline" data-testid="store-link-qr-copy" @click="emit('copy', link)">
-                    <Copy class="mr-1.5 h-4 w-4" /> 复制链接
+                <Button variant="outline" class="sm:h-8 sm:px-3 sm:py-0" data-testid="store-link-qr-copy" @click="emit('copy', link)">
+                    <Copy class="mr-1.5 h-3.5 w-3.5" /> 复制链接
                 </Button>
-                <Button data-testid="store-link-qr-close" @click="emit('update:open', false)">关闭</Button>
+                <Button class="sm:h-8 sm:px-3 sm:py-0" data-testid="store-link-qr-close" @click="emit('update:open', false)">关闭</Button>
             </DialogFooter>
         </DialogContent>
     </Dialog>
