@@ -46,6 +46,19 @@
     box-shadow: none !important;
   }
 
+  .hexlm-tabs-list--underline {
+    background-color: transparent;
+    border-radius: 0;
+    padding: 0;
+  }
+
+  .hexlm-tabs-list--underline .hexlm-tabs-indicator {
+    inset-block-start: auto;
+    inset-block-end: 0;
+    height: 2px;
+    border-radius: 9999px;
+  }
+
   .hexlm-filter-tabs-list--compact .hexlm-tabs-indicator {
     inset-block-start: 0.0625rem;
   }

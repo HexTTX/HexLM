@@ -16,6 +16,7 @@
 
 <script setup lang="ts">
 import { computed, ref, watch, nextTick, onErrorCaptured, onUnmounted } from 'vue';
+import { useMediaQuery } from '@vueuse/core';
 import { useRouter, useRoute } from 'vue-router';
 import { menuItems, type MenuItem } from '@/config/menu';
 import {
@@ -67,6 +68,7 @@ const route = useRoute();
 const userStore = useUserStore();
 const appStore = useAppStore();
 const { isCompactDesktopViewport } = useAdminViewport();
+const isHeaderTabsViewport = useMediaQuery('(min-width: 768px)');
 
 watch(() => appStore.currentAppId, (currentAppId, previousAppId) => {
   if (currentAppId !== previousAppId) {
@@ -147,6 +149,15 @@ const hideBuiltInTabs = computed(() => {
 
 const activeParentMenu = computed(() => {
   return getActiveParentMenu(menuItems, route.path);
+});
+
+// Place the three dashboard tabs inline in the top header on desktop so overview pages do not
+// carry an otherwise empty toolbar row underneath the header.
+const showDashboardHeaderTabs = computed(() => {
+  return isHeaderTabsViewport.value &&
+         !hideBuiltInTabs.value &&
+         activeParentMenu.value?.path === '/dashboard' &&
+         (activeParentMenu.value?.children?.length ?? 0) > 1;
 });
 
 const activeSidebarIndex = computed(() => {
@@ -393,8 +404,57 @@ const breadcrumbChain = computed(() => {
                   </button>
                   <span v-else class="text-lg font-bold tracking-tight text-foreground/80">{{ crumb.title }}</span>
                 </template>
+                <template v-if="showDashboardHeaderTabs && activeParentMenu?.children?.length">
+                  <span aria-hidden="true" class="h-4 w-px bg-border/80 mx-1 shrink-0" />
+                  <Tabs :model-value="activeChildMenuPath" class="min-w-0">
+                    <TabsList data-page-tabs-list class="app-control-panel inline-flex h-8 w-auto min-w-max border p-[3px]">
+                      <TabsTrigger
+                        v-for="sub in activeParentMenu.children"
+                        :key="sub.path"
+                        :value="sub.path"
+                        @click="() => { try { router.push(sub.path) } catch (e) { console.error(e) } }"
+                        @pointerenter="handleRouteIntent(sub.path, 'immediate')"
+                        @focus="handleRouteIntent(sub.path, 'immediate')"
+                        @pointerdown="handleRouteIntent(sub.path, 'immediate')"
+                        @pointerleave="handleRouteIntentLeave(sub.path)"
+                        class="justify-center shrink-0 text-xs px-2.5 h-full py-0 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-none transition-all"
+                      >
+                        <component :is="sub.icon" class="w-3.5 h-3.5 mr-1.5" />
+                        {{ sub.title }}
+                      </TabsTrigger>
+                    </TabsList>
+                  </Tabs>
+                </template>
+                <div id="app-header-tabs" class="flex min-w-0 items-center gap-2 empty:hidden"></div>
             </div>
             <div class="flex min-w-0 items-center gap-1.5">
+              <div v-if="showDashboardHeaderTabs && needsAppFilter" data-app-filter-row class="flex min-w-0 items-center gap-2">
+                <div v-if="!appStore.loading && appStore.apps.length > 0" data-app-select-shell class="w-36 shrink-0">
+                  <label id="app-selector-label" for="app-selector" class="sr-only">选择应用</label>
+                  <Select
+                    :model-value="appStore.currentAppId || ''"
+                    @update:model-value="(v) => appStore.setCurrentApp(v ? String(v) : null)"
+                  >
+                    <SelectTrigger id="app-selector" aria-labelledby="app-selector-label" class="app-control-panel h-8 w-full min-w-0 text-xs">
+                      <Package class="w-3.5 h-3.5 mr-2 shrink-0 text-muted-foreground" />
+                      <SelectValue placeholder="选择应用" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem
+                        v-for="app in appStore.apps"
+                        :key="app.app_id"
+                        :value="app.app_id"
+                        class="text-xs"
+                      >
+                        {{ app.name }}
+                      </SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div v-else-if="appStore.loading" data-app-select-shell class="flex h-8 w-36 shrink-0 items-center justify-center text-xs text-muted-foreground">
+                  加载中...
+                </div>
+              </div>
               <div id="app-header-actions" class="flex items-center gap-1.5"></div>
               <ThemeToggle surface="admin" />
             </div>
@@ -405,7 +465,7 @@ const breadcrumbChain = computed(() => {
         <!-- Content Area -->
         <div class="flex-1 overflow-hidden bg-transparent flex flex-col">
           <!-- 子页面导航栏（始终渲染容器，确保 Teleport 目标存在） -->
-          <div v-if="!hideBuiltInTabs && activeParentMenu?.children?.length" class="px-3 pt-3 pb-0 flex-shrink-0 md:px-4 md:pt-4">
+          <div v-if="!hideBuiltInTabs && !showDashboardHeaderTabs && activeParentMenu?.children?.length" class="px-3 pt-3 pb-0 flex-shrink-0 md:px-4 md:pt-4">
             <div data-testid="admin-page-toolbar" :data-compact-desktop="isCompactDesktopViewport || undefined" :class="cn('flex flex-col items-stretch justify-between gap-3 xl:flex-row xl:items-center', (route.path === '/docs/api' || mobileEmptyAppToolbarMode === 'collapse') && 'max-xl:gap-0')">
               <Tabs :model-value="activeChildMenuPath" class="w-full min-w-0 max-w-full xl:w-auto">
                 <TabsList data-page-tabs-list :class="cn('app-control-panel', pageTabsListClass(activeParentMenu.children.length))">

@@ -676,4 +676,62 @@ describe('MainLayout', () => {
     expect(prefetchMocks.clearAdminRoutePrefetch).toHaveBeenCalled()
     expect(routerMocks.push).toHaveBeenCalledWith('/login')
   })
+
+  it('places the dashboard tabs inside the top header on desktop viewports', async () => {
+    vi.stubGlobal('matchMedia', vi.fn((query: string) => ({
+      matches: query === '(min-width: 768px)',
+      media: query,
+      onchange: null,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+      addListener: () => undefined,
+      removeListener: () => undefined,
+      dispatchEvent: () => false,
+    })))
+    routerMocks.route.path = '/dashboard/overview'
+    routerMocks.route.meta = { title: '运行概况' }
+
+    const wrapper = await mountMainLayout()
+    const header = wrapper.get('[data-testid="admin-layout-header"]')
+
+    expect(header.find('[data-page-tabs-list]').exists()).toBe(true)
+    expect(header.text()).toContain('运行概况')
+    expect(header.text()).toContain('经营看板')
+    expect(header.text()).toContain('企业看板')
+    expect(wrapper.find('[data-testid="admin-page-toolbar"]').exists()).toBe(false)
+  })
+
+  it('places the app selector in the header alongside dashboard tabs on the enterprise board', async () => {
+    vi.stubGlobal('matchMedia', vi.fn((query: string) => ({
+      matches: query === '(min-width: 768px)',
+      media: query,
+      onchange: null,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+      addListener: () => undefined,
+      removeListener: () => undefined,
+      dispatchEvent: () => false,
+    })))
+    routerMocks.route.path = '/dashboard/enterprise'
+    routerMocks.route.meta = { title: '企业看板' }
+
+    const wrapper = await mountMainLayout()
+    const header = wrapper.get('[data-testid="admin-layout-header"]')
+
+    expect(header.find('[data-page-tabs-list]').exists()).toBe(true)
+    expect(header.find('#app-selector').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="admin-page-toolbar"]').exists()).toBe(false)
+  })
+
+  it('keeps the dashboard tabs in the lower toolbar below the md breakpoint', async () => {
+    stubPhoneViewport()
+    routerMocks.route.path = '/dashboard/overview'
+    routerMocks.route.meta = { title: '运行概况' }
+
+    const wrapper = await mountMainLayout()
+    const header = wrapper.get('[data-testid="admin-layout-header"]')
+
+    expect(header.find('[data-page-tabs-list]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="admin-page-toolbar"]').find('[data-page-tabs-list]').exists()).toBe(true)
+  })
 })

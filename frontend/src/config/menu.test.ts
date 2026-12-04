@@ -51,8 +51,8 @@ describe('admin menu config', () => {
       ['会话监控', '/license/monitor'],
       ['申诉处理', '/license/appeals']
     ])
-    // The user and batch detail dialogs live in their list's query, so opening one must not remount the list.
-    for (const path of ['/license/users', '/license/cards']) {
+    // The user/batch detail dialogs and enterprise org/tab selection live in the query, so changing them must not remount the page.
+    for (const path of ['/license/users', '/license/cards', '/license/enterprises']) {
       expect(menuItems.find(item => item.path === '/license')?.children?.find(item => item.path === path)?.preserveQueryState).toBe(true)
     }
     // The refund page takes the order page's link from its query and drops it in place.

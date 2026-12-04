@@ -96,7 +96,7 @@ export const menuItems: MenuItem[] = [
     children: [
       { title: '用户档案', path: '/license/users', icon: UserCog, preserveQueryState: true },
       { title: '卡密管理', path: '/license/cards', icon: CreditCard, preserveQueryState: true },
-      { title: '企业用户', path: '/license/enterprises', icon: Building2 },
+      { title: '企业用户', path: '/license/enterprises', icon: Building2, preserveQueryState: true },
       { title: '会话监控', path: '/license/monitor', icon: MonitorPlay },
       { title: '申诉处理', path: '/license/appeals', icon: MessageSquareWarning, preserveQueryState: true }
     ]
@@ -109,7 +109,7 @@ export const menuItems: MenuItem[] = [
       { title: '云端函数', path: '/cloud/functions', icon: Code2 },
       // Line variables and hosted links share one page; the tab stays in the address.
       { title: '动态配置', path: '/cloud/config', icon: Sliders, preserveQueryState: true },
-      { title: '消息推送', path: '/cloud/push', icon: Webhook },
+      { title: '消息推送', path: '/cloud/push', icon: Webhook, preserveQueryState: true },
       { title: '云端存档', path: '/cloud/storage', icon: Database },
       { title: '遥测查询', path: '/cloud/telemetry', icon: Radar }
     ]
