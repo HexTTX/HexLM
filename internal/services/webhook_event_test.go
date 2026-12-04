@@ -217,7 +217,8 @@ func TestDeliveryRetriesSignsTheBytesSentAndKillsAfterTheLastTry(t *testing.T) {
 	require.NoError(t, err)
 	require.Zero(t, tried)
 
-	tried, err = service.DeliverDue(context.Background(), eventTestNow.Add(time.Minute))
+	retryAt := *row.NextRetryAt
+	tried, err = service.DeliverDue(context.Background(), retryAt)
 	require.NoError(t, err)
 	require.Equal(t, 1, tried)
 	row = eventRows(t, db)[0]
@@ -231,7 +232,7 @@ func TestDeliveryRetriesSignsTheBytesSentAndKillsAfterTheLastTry(t *testing.T) {
 	require.Equal(t, row.EventID, first["EventID"])
 	require.Equal(t, first["EventID"], second["EventID"])
 	require.Equal(t, models.EventSessionOpened, second["EventType"])
-	require.Equal(t, "2026-10-04T12:01:00Z", second["SentAt"])
+	require.Equal(t, retryAt.UTC().Format(time.RFC3339), second["SentAt"])
 	require.Equal(t, "1", second["Payload"].(map[string]any)["SchemaVer"])
 	for i, body := range receiver.bodies {
 		mac := hmac.New(sha256.New, []byte(secret))

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"hexlm/database/models"
+	"hexlm/internal/biztime"
 	"hexlm/internal/services"
 
 	"github.com/google/uuid"
@@ -74,15 +75,17 @@ func TestTheOwnerPaysOutCommissionsAndTheAgentSeesHisOwn(t *testing.T) {
 	require.Contains(t, recorder.Body.String(), `"payout_ref":"BANK-C-1"`)
 	require.NotContains(t, recorder.Body.String(), "settled_by")
 
+	fromDate := biztime.ToBizDateStr(*sold.PaidAt)
+	toDate := biztime.ToBizDateStr(time.Now())
 	recorder = callAgentWholesale(t, GetAgentSalesLedger, http.MethodGet, "/api/v1/agent/ledger/sales?app_id=line-refund&from="+
-		sold.PaidAt.Format("2006-01-02")+"&to="+time.Now().Format("2006-01-02"), "", agent)
+		fromDate+"&to="+toDate, "", agent)
 	require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
 	require.Contains(t, recorder.Body.String(), `"order_code":"`+sold.DisplayCode+`"`)
 	recorder = callAgentWholesale(t, GetAgentSalesLedger, http.MethodGet, "/api/v1/agent/ledger/sales?app_id=someone-elses", "", agent)
 	require.Equal(t, http.StatusForbidden, recorder.Code)
 
 	recorder = callAgentWholesale(t, GetAgentRevenueBreak, http.MethodGet, "/api/v1/agent/ledger/revenue?app_id=line-refund&from="+
-		sold.PaidAt.Format("2006-01-02")+"&to="+time.Now().Format("2006-01-02"), "", agent)
+		fromDate+"&to="+toDate, "", agent)
 	require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
 	var revenue services.RevenueBreak
 	require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &revenue))
