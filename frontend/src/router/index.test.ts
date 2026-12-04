@@ -294,4 +294,36 @@ describe('router', () => {
     const old = router.resolve('/apps/announcement?id=app-1')
     expect(old.matched[old.matched.length - 1]?.redirect).toBe('/market/notice')
   })
+
+  it('redirects auditor away from unauthorized admin routes while allowing audit and order views', async () => {
+    mockUserStore.token = 'auditor-token'
+    mockUserStore.user = { username: 'auditor1', role: 'auditor' }
+    const { default: router } = await import('./index')
+
+    await router.push('/system/settings')
+    await router.isReady()
+    expect(router.currentRoute.value.path).toBe('/dashboard/overview')
+
+    await router.push('/license/users')
+    expect(router.currentRoute.value.path).toBe('/dashboard/overview')
+
+    await router.push('/audit/logs')
+    expect(router.currentRoute.value.path).toBe('/audit/logs')
+
+    await router.push('/market/orders')
+    expect(router.currentRoute.value.path).toBe('/market/orders')
+  })
+
+  it('allows readonly_ops to enter read-only system and audit pages', async () => {
+    mockUserStore.token = 'readonly-token'
+    mockUserStore.user = { username: 'ro1', role: 'readonly_ops' }
+    const { default: router } = await import('./index')
+
+    await router.push('/system/settings')
+    await router.isReady()
+    expect(router.currentRoute.value.path).toBe('/system/settings')
+
+    await router.push('/audit/logs')
+    expect(router.currentRoute.value.path).toBe('/audit/logs')
+  })
 })

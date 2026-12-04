@@ -34,6 +34,7 @@ import (
 //
 // 调用前提：数据库运行时已初始化。
 func RunStartupMigrations() error {
+	ensureBootstrapSuperAdmin()
 	backfillAdminAccountAvatars()
 	backfillAdminAccountMetadata()
 	backfillOwnerStoreLinks()
@@ -41,6 +42,38 @@ func RunStartupMigrations() error {
 		return err
 	}
 	return nil
+}
+
+// ensureBootstrapSuperAdmin promotes the initial legacy admin account to super_admin when a
+// deployment upgrades with no super_admin row yet, preventing lockouts after fine-grained RBAC.
+func ensureBootstrapSuperAdmin() {
+	db := core.ActiveDB()
+	if db == nil {
+		return
+	}
+	var superCount int64
+	if err := db.Model(&models.User{}).Where("role = ?", models.UserRoleSuperAdmin).Count(&superCount).Error; err != nil {
+		kit.SugaredLogger.Warnf("[迁移] 检查超级管理员账号失败: %v", err)
+		return
+	}
+	if superCount > 0 {
+		return
+	}
+	var candidate models.User
+	err := db.Where("username = ? AND role = ?", "admin", models.UserRoleAdmin).First(&candidate).Error
+	if err != nil {
+		err = db.Where("role = ? AND (status = '' OR status = ?)", models.UserRoleAdmin, models.AdminAccountStatusEnabled).
+			Order("created_at ASC, user_id ASC").
+			First(&candidate).Error
+	}
+	if err != nil {
+		return
+	}
+	if err := db.Model(&models.User{}).Where("user_id = ?", candidate.UserID).Update("role", models.UserRoleSuperAdmin).Error; err != nil {
+		kit.SugaredLogger.Warnf("[迁移] 升级初始管理员 %s 为超级管理员失败: %v", candidate.Username, err)
+		return
+	}
+	kit.SugaredLogger.Infof("[迁移] 已将存量初始管理员 %s 升级为 super_admin", candidate.Username)
 }
 
 // backfillOwnerStoreLinks gives every line made before store links existed its owner link, so an

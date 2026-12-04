@@ -21,6 +21,7 @@ export interface UserInfo {
   id?: string;
   username: string;
   role: string;
+  permissions?: string[];
   email?: string;
   force_password_change?: boolean;
   // 游商的委托权限（能力格名称），只在游商登录时有

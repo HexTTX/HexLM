@@ -48,7 +48,7 @@ func TestAdminRoutePermissionMapsKnownDomainsAndDiagnostics(t *testing.T) {
 		{http.MethodPut, "/api/v1/system/pay-refs/:sid", "payment:update"},
 		{http.MethodGet, "/api/v1/system/sender-configs", models.PermissionSystemView},
 		{http.MethodGet, "/api/v1/ledger/pay-cases", "ledger:read"},
-		{http.MethodPost, "/api/v1/ledger/pay-cases/:id/resolve", "ledger:read"},
+		{http.MethodPost, "/api/v1/ledger/pay-cases/:id/resolve", "ledger:resolve"},
 		{http.MethodGet, "/api/v1/ledger/recon-runs", "ledger:read"},
 		{http.MethodGet, "/api/v1/market/orders", "ledger:read"},
 		{http.MethodGet, "/api/v1/market/orders/:id", "ledger:read"},
@@ -105,22 +105,53 @@ func TestAdminRoutePermissionFailsClosedForUnknownRoutes(t *testing.T) {
 
 func TestAdminAuthorizationMiddlewareAllowsAdminAndRejectsMissingOrDeniedPermission(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	request := func(role, path string) *httptest.ResponseRecorder {
+	request := func(method, role, path string) *httptest.ResponseRecorder {
 		router := gin.New()
-		router.GET(path, func(c *gin.Context) { c.Set("role", role) }, AdminAuthorizationMiddleware(), func(c *gin.Context) {
+		router.Handle(method, path, func(c *gin.Context) { c.Set("role", role) }, AdminAuthorizationMiddleware(), func(c *gin.Context) {
 			c.Status(http.StatusNoContent)
 		})
-		req := httptest.NewRequest(http.MethodGet, path, nil)
+		req := httptest.NewRequest(method, path, nil)
 		rec := httptest.NewRecorder()
 		router.ServeHTTP(rec, req)
 		return rec
 	}
 
-	require.Equal(t, http.StatusNoContent, request(models.UserRoleAdmin, "/api/v1/apps").Code)
-	require.Equal(t, http.StatusNoContent, request(models.UserRoleSuperAdmin, "/api/v1/system/debug").Code)
-	require.Equal(t, http.StatusForbidden, request(models.UserRoleAuditor, "/api/v1/apps").Code)
-	require.Equal(t, http.StatusForbidden, request(models.UserRoleAdmin, "/api/v1/not-mapped").Code)
+	require.Equal(t, http.StatusNoContent, request(http.MethodGet, models.UserRoleAdmin, "/api/v1/apps").Code)
+	require.Equal(t, http.StatusNoContent, request(http.MethodPut, models.UserRoleAdmin, "/api/v1/system/security").Code)
+	require.Equal(t, http.StatusNoContent, request(http.MethodGet, models.UserRoleAdmin, "/api/v1/system/merchant-configs").Code)
+	require.Equal(t, http.StatusNoContent, request(http.MethodGet, models.UserRoleAdmin, "/api/v1/market/refunds").Code)
+	require.Equal(t, http.StatusNoContent, request(http.MethodPost, models.UserRoleAdmin, "/api/v1/ledger/pay-cases/:id/resolve").Code)
+	// Ordinary admin must not mutate payment credentials, execute refunds, or access diagnostics.
+	require.Equal(t, http.StatusForbidden, request(http.MethodPost, models.UserRoleAdmin, "/api/v1/system/merchant-configs").Code)
+	require.Equal(t, http.MethodPost, http.MethodPost)
+	require.Equal(t, http.StatusForbidden, request(http.MethodPost, models.UserRoleAdmin, "/api/v1/market/refunds/:id/approve").Code)
+	require.Equal(t, http.StatusForbidden, request(http.MethodGet, models.UserRoleAdmin, "/api/v1/system/debug").Code)
+	require.Equal(t, http.StatusForbidden, request(http.MethodGet, models.UserRoleAdmin, "/api/v1/not-mapped").Code)
+
+	// Super admin retains full access across sensitive boundaries.
+	require.Equal(t, http.StatusNoContent, request(http.MethodGet, models.UserRoleSuperAdmin, "/api/v1/system/debug").Code)
+	require.Equal(t, http.StatusNoContent, request(http.MethodPost, models.UserRoleSuperAdmin, "/api/v1/system/merchant-configs").Code)
+	require.Equal(t, http.StatusNoContent, request(http.MethodPost, models.UserRoleSuperAdmin, "/api/v1/market/refunds/:id/approve").Code)
+
+	// Readonly ops can read all domains and diagnostics, but cannot perform writes.
+	require.Equal(t, http.StatusNoContent, request(http.MethodGet, models.UserRoleReadonlyOps, "/api/v1/apps").Code)
+	require.Equal(t, http.StatusNoContent, request(http.MethodGet, models.UserRoleReadonlyOps, "/api/v1/system/debug").Code)
+	require.Equal(t, http.StatusNoContent, request(http.MethodGet, models.UserRoleReadonlyOps, "/api/v1/ledger/pay-cases").Code)
+	require.Equal(t, http.StatusForbidden, request(http.MethodPost, models.UserRoleReadonlyOps, "/api/v1/ledger/pay-cases/:id/resolve").Code)
+	require.Equal(t, http.StatusForbidden, request(http.MethodPut, models.UserRoleReadonlyOps, "/api/v1/system/security").Code)
+
+	// Auditor is restricted to dashboard, audit logs, and ledger/orders/refunds read-only.
+	require.Equal(t, http.StatusNoContent, request(http.MethodGet, models.UserRoleAuditor, "/api/v1/dashboard").Code)
+	require.Equal(t, http.StatusNoContent, request(http.MethodGet, models.UserRoleAuditor, "/api/v1/logs").Code)
+	require.Equal(t, http.StatusNoContent, request(http.MethodGet, models.UserRoleAuditor, "/api/v1/ledger/sales").Code)
+	require.Equal(t, http.StatusNoContent, request(http.MethodGet, models.UserRoleAuditor, "/api/v1/market/orders").Code)
+	require.Equal(t, http.StatusNoContent, request(http.MethodGet, models.UserRoleAuditor, "/api/v1/market/refunds").Code)
+	require.Equal(t, http.StatusForbidden, request(http.MethodGet, models.UserRoleAuditor, "/api/v1/apps").Code)
+	require.Equal(t, http.StatusForbidden, request(http.MethodGet, models.UserRoleAuditor, "/api/v1/system/merchant-configs").Code)
+	require.Equal(t, http.StatusForbidden, request(http.MethodPost, models.UserRoleAuditor, "/api/v1/ledger/pay-cases/:id/resolve").Code)
+
 	// Console accounts read the developer docs; other roles do not.
-	require.Equal(t, http.StatusNoContent, request(models.UserRoleAdmin, "/api/v1/docs/guide").Code)
-	require.Equal(t, http.StatusForbidden, request(models.UserRoleAgent, "/api/v1/docs/guide").Code)
+	require.Equal(t, http.StatusNoContent, request(http.MethodGet, models.UserRoleAdmin, "/api/v1/docs/guide").Code)
+	require.Equal(t, http.StatusNoContent, request(http.MethodGet, models.UserRoleReadonlyOps, "/api/v1/docs/guide").Code)
+	require.Equal(t, http.StatusForbidden, request(http.MethodGet, models.UserRoleAgent, "/api/v1/docs/guide").Code)
 }

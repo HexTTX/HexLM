@@ -21,6 +21,7 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useSafeTimers } from '@/composables/useSafeTimers';
 import { useTeleportTargetAvailability } from '@/composables/useTeleportTargetAvailability';
+import { usePermission } from '@/composables/usePermission';
 import { useToast } from '@/composables/useToast';
 import api from '@/lib/axios';
 import { useAppStore } from '@/stores/app';
@@ -251,7 +252,11 @@ async function openAsk(askId: string) {
     }
 }
 
+const { can } = usePermission();
+const canWriteRefund = computed(() => can('refund:write'));
+
 function openStart(order = '') {
+    if (!canWriteRefund.value) return;
     startOrder.value = order;
     startOpen.value = true;
 }
@@ -276,7 +281,7 @@ onMounted(() => {
 
 <template>
     <Teleport to="#page-header-actions" defer>
-        <Button data-testid="refunds-start-button" variant="outline" size="sm" class="app-control-panel hidden h-8 text-xs sm:inline-flex" @click="openStart()">
+        <Button v-if="canWriteRefund" data-testid="refunds-start-button" variant="outline" size="sm" class="app-control-panel hidden h-8 text-xs sm:inline-flex" @click="openStart()">
             <Undo2 class="w-3.5 h-3.5 mr-1.5" /> 发起退款
         </Button>
     </Teleport>
@@ -315,6 +320,7 @@ onMounted(() => {
                     />
                 </div>
                 <Button
+                    v-if="canWriteRefund"
                     data-testid="refunds-mobile-start-button"
                     variant="outline"
                     size="icon"

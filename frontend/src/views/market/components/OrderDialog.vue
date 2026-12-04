@@ -12,6 +12,7 @@ import { Button, TooltipButton } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogFooter } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { usePermission } from '@/composables/usePermission';
 import { useToast } from '@/composables/useToast';
 import { dialogInputClass } from '@/lib/dialogFormStyles';
 import { cn } from '@/lib/utils';
@@ -47,6 +48,10 @@ const emit = defineEmits<{
 }>();
 
 const toast = useToast();
+const { can } = usePermission();
+const canVoidOrder = computed(() => can('pricing:update'));
+const canMarkPaidAction = computed(() => can('order:mark-paid'));
+const canWriteRefund = computed(() => can('refund:write'));
 
 const offlineRef = ref('');
 const voiding = ref(false);
@@ -64,17 +69,17 @@ watch(() => props.submitting, (now, before) => {
     }
 });
 
-const awaiting = computed(() => !props.readonly && props.item !== null && props.item.status === 'Created' && isConsoleOrder(props.item));
+const awaiting = computed(() => !props.readonly && (canVoidOrder.value || canMarkPaidAction.value) && props.item !== null && props.item.status === 'Created' && isConsoleOrder(props.item));
 const trimmedRef = computed(() => offlineRef.value.trim());
 const refTooLong = computed(() => trimmedRef.value.length > OFFLINE_REF_MAX);
-const canMarkPaid = computed(() => trimmedRef.value !== '' && !refTooLong.value && !props.submitting);
+const canMarkPaid = computed(() => canMarkPaidAction.value && trimmedRef.value !== '' && !refTooLong.value && !props.submitting);
 const confirmBlocked = computed(() => !props.item || confirmText.value.trim() !== props.item.order_code);
 const refundUnderWay = computed(() => props.item !== null && REFUND_UNDER_WAY.includes(props.item.refund_status));
 // A fulfilled order is refunded from the refund page: online orders through their channel, console
 // orders by booking the money returned offline.
 const refundAction = computed(() => {
     const item = props.item;
-    if (props.readonly || !item || item.status !== 'Fulfilled' || refundUnderWay.value) return '';
+    if (props.readonly || !canWriteRefund.value || !item || item.status !== 'Fulfilled' || refundUnderWay.value) return '';
     if (item.source === 'direct') return '登记已退';
     return item.source === 'shop' || item.source === 'in_app' ? '退款' : '';
 });
@@ -310,8 +315,8 @@ function confirmMarkPaid() {
             </div>
             <DialogFooter data-testid="order-dialog-footer">
                 <template v-if="awaiting">
-                    <Button data-testid="order-void" variant="outline" class="sm:h-8 sm:px-3 sm:py-0" :disabled="submitting" @click="voiding = true">作废</Button>
-                    <Button data-testid="order-mark-paid" class="sm:h-8 sm:px-3 sm:py-0" :disabled="!canMarkPaid" @click="askMarkPaid">
+                    <Button v-if="canVoidOrder" data-testid="order-void" variant="outline" class="sm:h-8 sm:px-3 sm:py-0" :disabled="submitting" @click="voiding = true">作废</Button>
+                    <Button v-if="canMarkPaidAction" data-testid="order-mark-paid" class="sm:h-8 sm:px-3 sm:py-0" :disabled="!canMarkPaid" @click="askMarkPaid">
                         <Loader2 v-if="submitting" class="w-4 h-4 mr-2 animate-spin" />
                         登记收款
                     </Button>

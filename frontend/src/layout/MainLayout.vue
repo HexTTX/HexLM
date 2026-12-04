@@ -18,7 +18,8 @@
 import { computed, ref, watch, nextTick, onErrorCaptured, onUnmounted } from 'vue';
 import { useMediaQuery } from '@vueuse/core';
 import { useRouter, useRoute } from 'vue-router';
-import { menuItems, type MenuItem } from '@/config/menu';
+import { filterMenuItemsForUser, menuItems, type MenuItem } from '@/config/menu';
+import { usePermission } from '@/composables/usePermission';
 import {
   PanelLeftClose,
   LogOut,
@@ -147,8 +148,11 @@ const hideBuiltInTabs = computed(() => {
          (activeParentMenu.value?.children?.length || 0) <= 1;
 });
 
+const { can, isReadOnlyRole } = usePermission();
+const visibleMenuItems = computed(() => filterMenuItemsForUser(menuItems, userStore.user));
+
 const activeParentMenu = computed(() => {
-  return getActiveParentMenu(menuItems, route.path);
+  return getActiveParentMenu(visibleMenuItems.value, route.path);
 });
 
 // Place the three dashboard tabs inline in the top header on desktop so overview pages do not
@@ -161,7 +165,7 @@ const showDashboardHeaderTabs = computed(() => {
 });
 
 const activeSidebarIndex = computed(() => {
-  return menuItems.findIndex(item => item.path === activeParentMenu.value?.path);
+  return visibleMenuItems.value.findIndex(item => item.path === activeParentMenu.value?.path);
 });
 
 const activeChildMenuPath = computed(() => {
@@ -334,7 +338,7 @@ const breadcrumbChain = computed(() => {
               :style="{ '--hexlm-sidebar-active-index': activeSidebarIndex }"
             />
             <div class="space-y-1 px-2">
-              <div v-for="item in menuItems" :key="item.path" class="relative z-10">
+              <div v-for="item in visibleMenuItems" :key="item.path" class="relative z-10">
               <Tooltip :key="`tooltip-${item.path}`" :delay-duration="0" :disabled="!isCollapsed">
                 <TooltipTrigger as-child>
                   <button type="button" @click="handleSidebarClick(item)" @pointerenter="handleSidebarIntent(item, 'immediate')" @focus="handleSidebarIntent(item, 'immediate')" @pointerdown="handleSidebarIntent(item, 'immediate')" @pointerleave="handleSidebarIntentLeave(item)" :aria-label="item.title" :class="cn('hexlm-sidebar-trigger relative z-10 w-full flex items-center rounded-md transition-[color,background-color,border-color] duration-200 group h-9 justify-center', activeParentMenu?.path === item.path ? 'text-primary-foreground' : 'text-muted-foreground hover:bg-secondary/80 hover:text-foreground')">
@@ -361,14 +365,17 @@ const breadcrumbChain = computed(() => {
                   size="sm"
                 />
                 <div :class="cn('transition-[width,opacity,margin] duration-300 text-left overflow-hidden', isCollapsed ? 'opacity-0 w-0 ml-0' : 'opacity-100 ml-3')">
-                  <p class="text-xs font-bold truncate w-32 text-foreground">{{ userStore.user?.username || 'Admin' }}</p>
+                  <div class="flex items-center gap-1.5 w-32">
+                    <p class="text-xs font-bold truncate text-foreground">{{ userStore.user?.username || 'Admin' }}</p>
+                    <span v-if="isReadOnlyRole" data-testid="admin-readonly-badge" class="shrink-0 rounded bg-muted px-1 py-0.5 text-[9px] font-medium text-muted-foreground">只读</span>
+                  </div>
                   <p class="text-[10px] text-muted-foreground truncate w-32">{{ userStore.user?.email || 'Administrator' }}</p>
                 </div>
               </div>
             </DropdownMenuTrigger>
             <DropdownMenuContent data-testid="admin-profile-menu" align="end" class="w-40">
               <DropdownMenuItem @click="openProfileDialog"><UserIcon class="mr-2 h-4 w-4" />个人资料</DropdownMenuItem>
-              <DropdownMenuItem data-testid="admin-alert-channels" @click="router.push('/me/alerts')"><BellRing class="mr-2 h-4 w-4" />告警渠道</DropdownMenuItem>
+              <DropdownMenuItem v-if="can('system:view')" data-testid="admin-alert-channels" @click="router.push('/me/alerts')"><BellRing class="mr-2 h-4 w-4" />告警渠道</DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuItem @click="handleLogout" class="text-destructive"><LogOut class="mr-2 h-4 w-4" />退出登录</DropdownMenuItem>
             </DropdownMenuContent>
@@ -391,7 +398,7 @@ const breadcrumbChain = computed(() => {
                     </button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="start" class="w-35">
-                    <DropdownMenuItem v-for="item in menuItems" :key="item.path" @click="handleSidebarClick(item)" @pointerenter="handleSidebarIntent(item, 'immediate')" @focus="handleSidebarIntent(item, 'immediate')" @pointerdown="handleSidebarIntent(item, 'immediate')" @pointerleave="handleSidebarIntentLeave(item)" :class="cn('flex justify-center w-full items-center gap-2', {'bg-secondary/50': activeParentMenu?.path === item.path})">
+                    <DropdownMenuItem v-for="item in visibleMenuItems" :key="item.path" @click="handleSidebarClick(item)" @pointerenter="handleSidebarIntent(item, 'immediate')" @focus="handleSidebarIntent(item, 'immediate')" @pointerdown="handleSidebarIntent(item, 'immediate')" @pointerleave="handleSidebarIntentLeave(item)" :class="cn('flex justify-center w-full items-center gap-2', {'bg-secondary/50': activeParentMenu?.path === item.path})">
                        <component :is="item.icon" class="w-4 h-4" />
                        <span>{{ item.title }}</span>
                     </DropdownMenuItem>

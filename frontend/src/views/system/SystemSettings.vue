@@ -34,6 +34,7 @@ const SystemWebhookLines = defineAsyncComponent(() => import('./SystemWebhookLin
 const SystemWebhookForm = defineAsyncComponent(() => import('./SystemWebhookForm.vue'));
 const SystemWebhookDeliveries = defineAsyncComponent(() => import('./SystemWebhookDeliveries.vue'));
 import { useAdminViewport } from '@/composables/useAdminViewport';
+import { usePermission } from '@/composables/usePermission';
 import { useScrollbarContentAlignment } from '@/composables/useScrollbarContentAlignment';
 
 type SettingsTabKey = 'account' | 'security' | 'payments' | 'sender' | 'oauth' | 'webhooks';
@@ -42,24 +43,42 @@ interface SettingsTab {
     key: SettingsTabKey;
     label: string;
     icon: Component;
+    visible?: () => boolean;
 }
 
 const route = useRoute();
 const router = useRouter();
 const { isWideDesktopViewport } = useAdminViewport();
+const { can, isSuperAdmin } = usePermission();
 const systemSettingsScrollbarAlignment = useScrollbarContentAlignment();
 
-const SETTINGS_TAB_KEYS: readonly SettingsTabKey[] = ['account', 'security', 'payments', 'sender', 'oauth', 'webhooks'];
-const isSettingsTabKey = (value: unknown): value is SettingsTabKey =>
-    SETTINGS_TAB_KEYS.includes(value as SettingsTabKey);
+const allSettingsTabs: SettingsTab[] = [
+    // The admin console itself, then credentials from outside services in the order users meet them
+    // (sign in, pay, receive codes), then events pushed out to the owner's own systems.
+    { key: 'account', label: '账户管理', icon: UserCog, visible: () => isSuperAdmin.value },
+    { key: 'security', label: '安全配置', icon: ShieldCheck, visible: () => can('system:view') },
+    { key: 'oauth', label: '登录应用', icon: KeyRound, visible: () => can('system:view') },
+    { key: 'payments', label: '收款配置', icon: CreditCard, visible: () => can('payment:view') },
+    { key: 'sender', label: '发信通道', icon: Send, visible: () => can('system:view') },
+    { key: 'webhooks', label: '网络钩子', icon: Webhook, visible: () => can('system:view') },
+];
+
+const settingsTabs = computed<SettingsTab[]>(() =>
+    allSettingsTabs.filter((tab) => (tab.visible ? tab.visible() : true)),
+);
+
+const isAllowedTabKey = (value: unknown): value is SettingsTabKey =>
+    settingsTabs.value.some((tab) => tab.key === value);
+
+const defaultTabKey = computed<SettingsTabKey>(() => settingsTabs.value[0]?.key ?? 'security');
 
 const activeTab = ref<SettingsTabKey>(
-    isSettingsTabKey(route.query.tab) ? route.query.tab : 'account',
+    isAllowedTabKey(route.query.tab) ? route.query.tab : defaultTabKey.value,
 );
 
 // Picking a tab drops its add or edit sub-view; a link that already names the tab keeps it.
 watch(activeTab, (tab) => {
-    const current = isSettingsTabKey(route.query.tab) ? route.query.tab : 'account';
+    const current = isAllowedTabKey(route.query.tab) ? route.query.tab : defaultTabKey.value;
     if (current === tab) return;
     router.replace({ query: { ...route.query, tab: tab === 'account' ? undefined : tab, view: undefined, id: undefined } });
 });
@@ -72,21 +91,10 @@ const subView = computed<'list' | 'add' | 'edit'>(() => {
     return 'list';
 });
 
-watch(() => route.query.tab, (tab) => {
-    const nextTab = isSettingsTabKey(tab) ? tab : 'account';
+watch([() => route.query.tab, settingsTabs], ([tab]) => {
+    const nextTab = isAllowedTabKey(tab) ? tab : defaultTabKey.value;
     if (activeTab.value !== nextTab) activeTab.value = nextTab;
 });
-
-const settingsTabs: SettingsTab[] = [
-    // The admin console itself, then credentials from outside services in the order users meet them
-    // (sign in, pay, receive codes), then events pushed out to the owner's own systems.
-    { key: 'account', label: '账户管理', icon: UserCog },
-    { key: 'security', label: '安全配置', icon: ShieldCheck },
-    { key: 'oauth', label: '登录应用', icon: KeyRound },
-    { key: 'payments', label: '收款配置', icon: CreditCard },
-    { key: 'sender', label: '发信通道', icon: Send },
-    { key: 'webhooks', label: '网络钩子', icon: Webhook },
-];
 </script>
 
 <template>
@@ -121,8 +129,8 @@ const settingsTabs: SettingsTab[] = [
                 <SystemAccountManagement v-if="activeTab === 'account'" />
                 <SystemSecuritySettings v-else-if="activeTab === 'security'" />
                 <template v-else-if="activeTab === 'payments'">
-                    <SystemMerchantConfigForm v-if="subView === 'add'" key="add" />
-                    <SystemMerchantConfigForm v-else-if="subView === 'edit'" :key="`edit-${subViewId}`" :config-id="subViewId" />
+                    <SystemMerchantConfigForm v-if="subView === 'add' && can('payment:update')" key="add" />
+                    <SystemMerchantConfigForm v-else-if="subView === 'edit' && can('payment:update')" :key="`edit-${subViewId}`" :config-id="subViewId" />
                     <SystemMerchantConfigs v-else />
                 </template>
                 <template v-else-if="activeTab === 'webhooks'">

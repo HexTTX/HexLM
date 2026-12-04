@@ -119,7 +119,7 @@ func (s *MCPAuthenticationService) resolveAdminSubject(userID string) (MCPAuthen
 		}
 		return MCPAuthenticationSubject{}, err
 	}
-	if !models.IsLoginCapableAdminRole(user.Role) || !isMCPAccountEnabled(user.Status) {
+	if (user.Role != models.UserRoleAdmin && user.Role != models.UserRoleSuperAdmin) || !isMCPAccountEnabled(user.Status) {
 		return MCPAuthenticationSubject{}, ErrMCPAccountNotEligible
 	}
 	return MCPAuthenticationSubject{

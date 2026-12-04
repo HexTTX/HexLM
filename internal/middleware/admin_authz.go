@@ -69,8 +69,8 @@ func AdminRoutePermission(method, path string) (string, bool) {
 		{"/api/v1/market/orders/items", "pricing:view", "pricing:update"},
 		{"/api/v1/market/orders/buyers", "pricing:view", "pricing:update"},
 		{"/api/v1/market/orders", "ledger:read", "pricing:update"},
-		// ReadLedger covers resolving a payment case too: the conclusion moves no money.
-		{"/api/v1/ledger", "ledger:read", "ledger:read"},
+		// Reading ledger/pay-cases is ledger:read; resolving a discrepancy case requires ledger:resolve.
+		{"/api/v1/ledger", models.PermissionLedgerRead, models.PermissionLedgerResolve},
 		// Wholesale orders read with the ledger and are opened as pricing work, like console orders;
 		// the buyers and items an order can take are read as prices.
 		{"/api/v1/agents/wholesale/buyers", "pricing:view", "pricing:update"},
@@ -148,15 +148,5 @@ func AdminAuthorizationMiddleware() gin.HandlerFunc {
 }
 
 func adminRoleHasPermission(role, permission string) bool {
-	if role == models.UserRoleSuperAdmin {
-		return true
-	}
-	for _, granted := range models.RolePermissions[role] {
-		if granted == permission {
-			return true
-		}
-	}
-	// Existing admin accounts predate the fine-grained permission registry.
-	// Keep their established access while still denying unknown route mappings.
-	return role == models.UserRoleAdmin
+	return models.RoleHasPermission(role, permission)
 }

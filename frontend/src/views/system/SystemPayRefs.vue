@@ -28,6 +28,7 @@ const props = defineProps<{
     // Whether the lines were read at least once; a failed refresh keeps showing them.
     loaded: boolean;
     error: string;
+    readonly?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -137,7 +138,7 @@ async function pick(line: PayRefItem, wallet: PayWallet, value: unknown) {
                             </div>
                             <Select
                                 :model-value="selected(line, wallet)"
-                                :disabled="cellKey(line, wallet) in pending"
+                                :disabled="readonly || cellKey(line, wallet) in pending"
                                 @update:model-value="value => pick(line, wallet, value)"
                             >
                                 <SelectTrigger

@@ -356,7 +356,7 @@ func (s *AdminAccountService) DeleteAccount(id string, ctx AdminAccountOperation
 				return err
 			}
 		}
-		if models.IsLoginCapableAdminRole(user.Role) {
+		if user.Role == models.UserRoleAdmin || user.Role == models.UserRoleSuperAdmin {
 			var remaining int64
 			if err := tx.Model(&models.User{}).
 				Where("user_id <> ? AND role IN ? AND (status = ? OR status = '')", id, []string{models.UserRoleAdmin, models.UserRoleSuperAdmin}, models.AdminAccountStatusEnabled).

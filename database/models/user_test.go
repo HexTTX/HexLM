@@ -112,8 +112,10 @@ func TestEmailStateAfterEmailChangeRequiresVerification(t *testing.T) {
 func TestAdminAccountRoleHelpers(t *testing.T) {
 	require.True(t, IsLoginCapableAdminRole(UserRoleAdmin))
 	require.True(t, IsLoginCapableAdminRole(UserRoleSuperAdmin))
-	require.False(t, IsLoginCapableAdminRole(UserRoleAuditor))
-	require.False(t, IsLoginCapableAdminRole(UserRoleReadonlyOps))
+	require.True(t, IsLoginCapableAdminRole(UserRoleAuditor))
+	require.True(t, IsLoginCapableAdminRole(UserRoleReadonlyOps))
+	require.False(t, IsLoginCapableAdminRole(UserRoleAgent))
+	require.False(t, IsLoginCapableAdminRole(UserRoleOrgAdmin))
 
 	require.True(t, IsValidAdminAccountRole(UserRoleSuperAdmin))
 	require.True(t, IsValidAdminAccountRole(UserRoleAuditor))

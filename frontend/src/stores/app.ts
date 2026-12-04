@@ -17,6 +17,7 @@
 import { defineStore } from 'pinia';
 import { ref, computed } from 'vue';
 import api, { publicApi } from '@/lib/axios';
+import { hasPermission } from '@/composables/usePermission';
 import { useUserStore } from '@/stores/user';
 
 export interface App {
@@ -93,6 +94,13 @@ export const useAppStore = defineStore('app', () => {
     };
 
     const loadApps = async (forceRefresh: boolean) => {
+        const userStore = useUserStore();
+        if (userStore.user && userStore.user.role !== 'agent' && !hasPermission(userStore.user, 'app:view')) {
+            apps.value = [];
+            currentAppId.value = null;
+            loading.value = false;
+            return;
+        }
         const cacheKey = getAppsCacheKey();
         if (!forceRefresh && apps.value.length > 0 && loadedForCacheKey.value === cacheKey) return;
         const requestGeneration = ++appsRequestGeneration;

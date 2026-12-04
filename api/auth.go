@@ -319,6 +319,7 @@ func GetProfile(c *gin.Context) {
 		"id":                    user.UserID,
 		"username":              user.Username,
 		"role":                  user.Role,
+		"permissions":           models.PermissionsForRole(user.Role),
 		"email":                 user.Email,
 		"last_login":            user.LastLoginAt,
 		"created_at":            user.CreatedAt,

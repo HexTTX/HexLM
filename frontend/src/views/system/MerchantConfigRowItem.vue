@@ -25,6 +25,7 @@ const props = defineProps<{
     config: MerchantConfigView;
     testing: boolean;
     busy: boolean;
+    readonly?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -100,7 +101,7 @@ function pick(entry: MenuEntry, event: Event) {
                 </p>
             </div>
 
-            <div class="row-span-2 flex items-center justify-end lg:hidden">
+            <div v-if="!readonly" class="row-span-2 flex items-center justify-end lg:hidden">
                 <DropdownMenu>
                     <TooltipDropdownMenuTriggerButton data-testid="merchant-mobile-menu" label="更多操作" class="h-8 w-8" :disabled="busy">
                         <Loader2 v-if="testing" class="h-4 w-4 animate-spin" />
@@ -155,6 +156,7 @@ function pick(entry: MenuEntry, event: Event) {
             </div>
 
             <div data-testid="merchant-actions" class="hidden items-center justify-center gap-1 lg:flex lg:p-2">
+                <template v-if="!readonly">
                 <TooltipButton data-testid="merchant-test-button" label="测通" variant="ghost" size="icon" class="h-8 w-8 text-muted-foreground hover:text-foreground" :disabled="testing || busy" @click="emit('test', config)">
                     <Loader2 v-if="testing" class="h-3.5 w-3.5 animate-spin" />
                     <PlugZap v-else class="h-3.5 w-3.5" />
@@ -179,6 +181,8 @@ function pick(entry: MenuEntry, event: Event) {
                         </HoverTooltip>
                     </DropdownMenuContent>
                 </DropdownMenu>
+                </template>
+                <span v-else class="text-xs text-muted-foreground">只读</span>
             </div>
         </div>
     </div>

@@ -12,6 +12,7 @@ import { Dialog, DialogContent, DialogFooter } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
+import { usePermission } from '@/composables/usePermission';
 import { useToast } from '@/composables/useToast';
 import { dialogInputClass, dialogTextareaClass } from '@/lib/dialogFormStyles';
 import { cn } from '@/lib/utils';
@@ -39,6 +40,8 @@ const emit = defineEmits<{
 }>();
 
 const toast = useToast();
+const { can } = usePermission();
+const canWriteRefund = computed(() => can('refund:write'));
 
 const verdict = ref('');
 const confirmStep = ref<RefundMoneyStep | null>(null);
@@ -58,7 +61,7 @@ watch(() => props.submitting, (now, before) => {
 
 const pending = computed(() => props.item?.status === 'Pending');
 const failed = computed(() => props.item?.status === 'Failed');
-const editable = computed(() => pending.value || failed.value);
+const editable = computed(() => canWriteRefund.value && (pending.value || failed.value));
 const trimmed = computed(() => verdict.value.trim());
 const tooLong = computed(() => [...trimmed.value].length > REFUND_TEXT_MAX);
 const count = computed(() => [...verdict.value].length);

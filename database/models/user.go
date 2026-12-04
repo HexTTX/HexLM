@@ -180,8 +180,8 @@ func GenerateUserAvatarInitials(username string) string {
 const (
 	UserRoleSuperAdmin  = "super_admin"  // 超级管理员
 	UserRoleAdmin       = "admin"        // 管理员
-	UserRoleAuditor     = "auditor"      // 审计员（账户管理元数据，暂不开放后台登录）
-	UserRoleReadonlyOps = "readonly_ops" // 只读运维（账户管理元数据，暂不开放后台登录）
+	UserRoleAuditor     = "auditor"      // 系统审计（仪表盘、审计日志与账本/订单只读）
+	UserRoleReadonlyOps = "readonly_ops" // 只读运维（全站只读与运行诊断）
 	UserRoleAgent       = "agent"        // 代理商
 	// UserRoleOrgAdmin manages one organization's seats for the owner; OrganizationID names it.
 	UserRoleOrgAdmin = "org_admin"
@@ -209,13 +209,19 @@ func IsValidAdminAccountRole(role string) bool {
 	}
 }
 
-// IsLoginCapableAdminRole reports whether role is currently allowed through AdminAuthMiddleware.
+// IsLoginCapableAdminRole reports whether role is allowed to sign in to the admin console.
 func IsLoginCapableAdminRole(role string) bool {
-	return role == UserRoleAdmin || role == UserRoleSuperAdmin
+	return IsValidAdminAccountRole(role)
 }
 
 // Permission 权限枚举
 const (
+	PermissionWildcard = "*"
+
+	// 仪表盘
+	PermissionDashboardView   = "dashboard:view"
+	PermissionDashboardUpdate = "dashboard:update"
+
 	// 应用管理
 	PermissionAppView   = "app:view"
 	PermissionAppCreate = "app:create"
@@ -245,25 +251,104 @@ const (
 	PermissionEnterpriseView   = "enterprise:view"
 	PermissionEnterpriseUpdate = "enterprise:update"
 
+	// 会话监控
+	PermissionSessionView   = "session:view"
+	PermissionSessionUpdate = "session:update"
+
+	// 商城、订单与账本
+	PermissionPricingView   = "pricing:view"
+	PermissionPricingUpdate = "pricing:update"
+	PermissionOrderMarkPaid = "order:mark-paid"
+	PermissionRefundView    = "refund:view"
+	PermissionRefundWrite   = "refund:write"
+	PermissionLedgerRead    = "ledger:read"
+	PermissionLedgerResolve = "ledger:resolve"
+	PermissionPayoutMark    = "payout:mark"
+
+	// 云端服务
+	PermissionCloudFunctionView  = "cloud:function:view"
+	PermissionCloudFunctionWrite = "cloud:function:update"
+	PermissionCloudVarView       = "cloud:var:view"
+	PermissionCloudVarWrite      = "cloud:var:update"
+	PermissionCloudLinkView      = "cloud:link:view"
+	PermissionCloudLinkWrite     = "cloud:link:update"
+	PermissionCloudTelemetryView = "cloud:telemetry:view"
+	PermissionCloudPushView      = "cloud:push:view"
+	PermissionCloudPushWrite     = "cloud:push:update"
+	PermissionCloudStorageView   = "cloud:storage:view"
+	PermissionCloudStorageWrite  = "cloud:storage:update"
+
+	// 收款渠道凭据
+	PermissionPaymentView   = "payment:view"
+	PermissionPaymentUpdate = "payment:update"
+
 	// 审计日志
 	PermissionAuditView = "audit:view"
 
-	// 系统配置
-	PermissionSystemView   = "system:view"
-	PermissionSystemUpdate = "system:update"
+	// 系统配置与文档
+	PermissionSystemView       = "system:view"
+	PermissionSystemUpdate     = "system:update"
+	PermissionSystemDiagnostic = "system:diagnostic"
+	PermissionAdminDocsRead    = "admin:docs:read"
 )
 
 // RolePermissions 角色权限映射
 var RolePermissions = map[string][]string{
+	UserRoleSuperAdmin: {
+		PermissionWildcard,
+	},
 	UserRoleAdmin: {
-		// 管理员拥有所有权限
+		// 日常运营与系统设置权限；显式排除动钱退款(refund:write)、修改收款通道密钥(payment:update)及底层诊断(system:diagnostic)。
+		PermissionDashboardView, PermissionDashboardUpdate,
 		PermissionAppView, PermissionAppCreate, PermissionAppUpdate, PermissionAppDelete,
 		PermissionAgentView, PermissionAgentCreate, PermissionAgentUpdate, PermissionAgentDelete, PermissionAgentLogin,
 		PermissionCardView, PermissionCardCreate, PermissionCardUpdate, PermissionCardDelete,
 		PermissionUserView, PermissionUserCreate, PermissionUserUpdate, PermissionUserDelete,
 		PermissionEnterpriseView, PermissionEnterpriseUpdate,
+		PermissionSessionView, PermissionSessionUpdate,
+		PermissionPricingView, PermissionPricingUpdate,
+		PermissionOrderMarkPaid, PermissionPayoutMark,
+		PermissionRefundView,
+		PermissionLedgerRead, PermissionLedgerResolve,
+		PermissionCloudFunctionView, PermissionCloudFunctionWrite,
+		PermissionCloudVarView, PermissionCloudVarWrite,
+		PermissionCloudLinkView, PermissionCloudLinkWrite,
+		PermissionCloudTelemetryView,
+		PermissionCloudPushView, PermissionCloudPushWrite,
+		PermissionCloudStorageView, PermissionCloudStorageWrite,
+		PermissionPaymentView,
 		PermissionAuditView,
 		PermissionSystemView, PermissionSystemUpdate,
+		PermissionAdminDocsRead,
+	},
+	UserRoleReadonlyOps: {
+		PermissionDashboardView,
+		PermissionAppView,
+		PermissionAgentView,
+		PermissionCardView,
+		PermissionUserView,
+		PermissionEnterpriseView,
+		PermissionSessionView,
+		PermissionPricingView,
+		PermissionRefundView,
+		PermissionLedgerRead,
+		PermissionCloudFunctionView,
+		PermissionCloudVarView,
+		PermissionCloudLinkView,
+		PermissionCloudTelemetryView,
+		PermissionCloudPushView,
+		PermissionCloudStorageView,
+		PermissionPaymentView,
+		PermissionAuditView,
+		PermissionSystemView,
+		PermissionSystemDiagnostic,
+		PermissionAdminDocsRead,
+	},
+	UserRoleAuditor: {
+		PermissionDashboardView,
+		PermissionAuditView,
+		PermissionLedgerRead,
+		PermissionRefundView,
 	},
 	UserRoleAgent: {
 		// 代理商只能查看和管理自己相关的数据
@@ -272,4 +357,28 @@ var RolePermissions = map[string][]string{
 		PermissionCardView, PermissionCardCreate,
 		PermissionUserView, PermissionUserCreate, PermissionUserUpdate,
 	},
+}
+
+// PermissionsForRole returns a copy of the permission list granted to role.
+func PermissionsForRole(role string) []string {
+	granted := RolePermissions[role]
+	if len(granted) == 0 {
+		return []string{}
+	}
+	out := make([]string, len(granted))
+	copy(out, granted)
+	return out
+}
+
+// RoleHasPermission reports whether role grants permission (or wildcard "*").
+func RoleHasPermission(role, permission string) bool {
+	if role == UserRoleSuperAdmin {
+		return true
+	}
+	for _, granted := range RolePermissions[role] {
+		if granted == PermissionWildcard || granted == permission {
+			return true
+		}
+	}
+	return false
 }

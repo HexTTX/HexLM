@@ -909,6 +909,91 @@ func TestValidateEmailRejectsSMTPDelimiters(t *testing.T) {
 	}
 }
 
+func TestLoginAndGetProfileReturnRolePermissionsAndAllowReadOnlyRoles(t *testing.T) {
+	env := setupAuthTestEnv(t)
+
+	hash, err := bcrypt.GenerateFromPassword([]byte("AuditPass1"), bcrypt.MinCost)
+	require.NoError(t, err)
+	for _, account := range []models.User{
+		{
+			UserID:       "auditor-user-1",
+			Username:     "auditor1",
+			Email:        "auditor1@example.com",
+			PasswordHash: string(hash),
+			Role:         models.UserRoleAuditor,
+			Status:       models.AdminAccountStatusEnabled,
+		},
+		{
+			UserID:       "readonly-user-1",
+			Username:     "readonly1",
+			Email:        "readonly1@example.com",
+			PasswordHash: string(hash),
+			Role:         models.UserRoleReadonlyOps,
+			Status:       models.AdminAccountStatusEnabled,
+		},
+	} {
+		require.NoError(t, env.db.Create(&account).Error)
+	}
+
+	r := gin.New()
+	r.POST("/auth/login", Login)
+	r.GET("/auth/me", GetProfile)
+
+	loginAndCheck := func(username, password, expectedRole string, mustHave, mustNotHave []string) {
+		t.Helper()
+		body, _ := json.Marshal(map[string]any{"username": username, "password": password})
+		req := httptest.NewRequest(http.MethodPost, "/auth/login", bytes.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+
+		var loginResp struct {
+			AccessToken string `json:"access_token"`
+			User        struct {
+				Role        string   `json:"role"`
+				Permissions []string `json:"permissions"`
+			} `json:"user"`
+		}
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &loginResp))
+		require.NotEmpty(t, loginResp.AccessToken)
+		require.Equal(t, expectedRole, loginResp.User.Role)
+		for _, p := range mustHave {
+			require.Contains(t, loginResp.User.Permissions, p)
+		}
+		for _, p := range mustNotHave {
+			require.NotContains(t, loginResp.User.Permissions, p)
+		}
+
+		meReq := httptest.NewRequest(http.MethodGet, "/auth/me", nil)
+		meReq.Header.Set("Authorization", "Bearer "+loginResp.AccessToken)
+		meW := httptest.NewRecorder()
+		r.ServeHTTP(meW, meReq)
+		require.Equal(t, http.StatusOK, meW.Code, meW.Body.String())
+
+		var meResp struct {
+			Role        string   `json:"role"`
+			Permissions []string `json:"permissions"`
+		}
+		require.NoError(t, json.Unmarshal(meW.Body.Bytes(), &meResp))
+		require.Equal(t, expectedRole, meResp.Role)
+		require.Equal(t, loginResp.User.Permissions, meResp.Permissions)
+	}
+
+	loginAndCheck("auditor1", "AuditPass1", models.UserRoleAuditor,
+		[]string{models.PermissionDashboardView, models.PermissionAuditView, models.PermissionLedgerRead, models.PermissionRefundView},
+		[]string{models.PermissionAppView, models.PermissionSystemView, models.PermissionPaymentView, models.PermissionRefundWrite, models.PermissionLedgerResolve},
+	)
+	loginAndCheck("readonly1", "AuditPass1", models.UserRoleReadonlyOps,
+		[]string{models.PermissionDashboardView, models.PermissionSystemView, models.PermissionSystemDiagnostic, models.PermissionPaymentView},
+		[]string{models.PermissionSystemUpdate, models.PermissionPaymentUpdate, models.PermissionRefundWrite},
+	)
+	loginAndCheck("admin", "Admin123", models.UserRoleAdmin,
+		[]string{models.PermissionSystemUpdate, models.PermissionLedgerResolve, models.PermissionPaymentView, models.PermissionRefundView},
+		[]string{models.PermissionPaymentUpdate, models.PermissionRefundWrite, models.PermissionSystemDiagnostic},
+	)
+}
+
 func requireRefreshTokenCookie(t *testing.T, response *http.Response) string {
 	t.Helper()
 	for _, c := range response.Cookies() {

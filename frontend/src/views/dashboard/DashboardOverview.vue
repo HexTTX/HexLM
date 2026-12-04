@@ -36,6 +36,7 @@ import { dialogInputClass, dialogTextareaClass } from '@/lib/dialogFormStyles';
 import { useToast } from '@/composables/useToast';
 import { useSafeTimers, type SafeTimeoutHandle } from '@/composables/useSafeTimers';
 import { useScrollbarContentAlignment } from '@/composables/useScrollbarContentAlignment';
+import { usePermission } from '@/composables/usePermission';
 import { useUserStore } from '@/stores/user';
 import { useAppStore } from '@/stores/app';
 import ThemedTooltipText from '@/components/ThemedTooltipText.vue';
@@ -110,7 +111,15 @@ const getRegisterMap = async () => {
     return registerMapLoader;
 };
 
+const { can } = usePermission();
+const canManageApps = computed(() => !isAgent.value && can('app:update'));
+
 const fetchApps = async () => {
+    if (!isAgent.value && !can('app:view')) {
+        apps.value = [];
+        loading.value = false;
+        return;
+    }
     const requestSeq = ++appsRequestSeq;
     appsRequestController?.abort();
     const requestController = new AbortController();
@@ -1483,7 +1492,7 @@ const handleDeleteApp = async () => {
                             <Package class="w-4 h-4 text-muted-foreground" />
                             <span class="text-sm font-bold">应用列表</span>
                         </div>
-                        <Button v-if="!isAgent && apps.length > 0" variant="ghost" size="sm" class="h-7 px-2 text-xs"
+                        <Button v-if="canManageApps && apps.length > 0" variant="ghost" size="sm" class="h-7 px-2 text-xs"
                             @click="manageMode = !manageMode">
                             <Settings class="w-3 h-3 mr-1" />
                             {{ manageMode ? '完成' : '管理' }}
@@ -1498,7 +1507,7 @@ const handleDeleteApp = async () => {
                                 </div>
                                 <p class="text-sm font-medium">暂无应用</p>
                                 <p class="text-xs text-muted-foreground">
-                                    {{ isAgent ? '请联系管理员为您分配应用授权' : '添加应用后会在这里显示管理入口' }}
+                                    {{ isAgent ? '请联系管理员为您分配应用授权' : canManageApps ? '添加应用后会在这里显示管理入口' : '当前角色无应用编辑权限' }}
                                 </p>
                             </div>
                         </div>
@@ -1551,7 +1560,7 @@ const handleDeleteApp = async () => {
                                         >
                                             <TooltipProvider>
                                                 <template v-if="!manageMode">
-                                                    <Tooltip v-if="!isAgent">
+                                                    <Tooltip v-if="canManageApps">
                                                         <TooltipTrigger as-child>
                                                             <Button variant="ghost" size="sm"
                                                                 :class="cn('h-7 w-7 justify-center gap-1 px-1.5 text-[11px] flex-shrink-0 sm:w-auto', app.status === 'active' ? 'text-primary hover:text-primary/80' : 'text-muted-foreground hover:text-foreground')"
@@ -1596,7 +1605,7 @@ const handleDeleteApp = async () => {
                                                     </Tooltip>
                                                 </template>
 
-                                                <template v-else-if="!isAgent">
+                                                <template v-else-if="canManageApps">
                                                     <Tooltip>
                                                         <TooltipTrigger as-child>
                                                             <Button variant="ghost" size="sm"
@@ -1660,7 +1669,7 @@ const handleDeleteApp = async () => {
                         class="hidden" @change="handleIconUpload" />
 
                     <!-- 添加应用按钮 -->
-                    <Button v-if="!isAgent" data-testid="dashboard-add-app-button" size="sm"
+                    <Button v-if="canManageApps" data-testid="dashboard-add-app-button" size="sm"
                         class="w-full mt-3 h-8 text-xs"
                         @click="isCreateDialogOpen = true">
                         <Plus class="w-3 h-3 mr-1" /> 添加应用

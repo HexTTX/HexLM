@@ -280,3 +280,45 @@ func TestBackfillAdminAccountMetadataIsIdempotentAndPreservesExistingValues(t *t
 	require.Equal(t, "127.0.0.1", custom.LastLoginIP)
 	require.Equal(t, "10.0.0.1", custom.LastFailedLoginIP)
 }
+
+func TestEnsureBootstrapSuperAdminPromotesLegacyAdminOnlyWhenNoSuperAdminExists(t *testing.T) {
+	require.NoError(t, kit.InitLogger("", "error", false))
+	prevDB := core.DB
+	defer func() {
+		core.DB = prevDB
+	}()
+
+	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(&models.User{}))
+	core.DB = db
+
+	require.NoError(t, db.Create(&models.User{
+		UserID:       "legacy-ops-1",
+		Username:     "ops1",
+		PasswordHash: "hash",
+		Role:         models.UserRoleAdmin,
+		Status:       models.AdminAccountStatusEnabled,
+	}).Error)
+	require.NoError(t, db.Create(&models.User{
+		UserID:       "legacy-admin",
+		Username:     "admin",
+		PasswordHash: "hash",
+		Role:         models.UserRoleAdmin,
+		Status:       models.AdminAccountStatusEnabled,
+	}).Error)
+
+	// Without any super_admin, the default "admin" account is preferred for promotion.
+	ensureBootstrapSuperAdmin()
+
+	var adminRow, opsRow models.User
+	require.NoError(t, db.Where("user_id = ?", "legacy-admin").First(&adminRow).Error)
+	require.NoError(t, db.Where("user_id = ?", "legacy-ops-1").First(&opsRow).Error)
+	require.Equal(t, models.UserRoleSuperAdmin, adminRow.Role)
+	require.Equal(t, models.UserRoleAdmin, opsRow.Role)
+
+	// Re-running when a super_admin already exists must leave other admins untouched.
+	ensureBootstrapSuperAdmin()
+	require.NoError(t, db.Where("user_id = ?", "legacy-ops-1").First(&opsRow).Error)
+	require.Equal(t, models.UserRoleAdmin, opsRow.Role)
+}

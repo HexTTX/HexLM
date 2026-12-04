@@ -22,6 +22,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { useSafeTimers } from '@/composables/useSafeTimers';
 import { useScrollbarContentAlignment } from '@/composables/useScrollbarContentAlignment';
 import { useTeleportTargetAvailability } from '@/composables/useTeleportTargetAvailability';
+import { usePermission } from '@/composables/usePermission';
 import { useToast } from '@/composables/useToast';
 import api from '@/lib/axios';
 import { useAppStore } from '@/stores/app';
@@ -233,6 +234,9 @@ async function create(payload: OrderCreatePayload) {
     }
 }
 
+const { can } = usePermission();
+const canCreateOrder = computed(() => can('pricing:update'));
+
 onMounted(() => {
     void appStore.fetchApps();
     void loadOrders();
@@ -241,7 +245,7 @@ onMounted(() => {
 
 <template>
     <Teleport to="#page-header-actions" defer>
-        <Button data-testid="orders-create-button" variant="outline" size="sm" class="app-control-panel hidden h-8 text-xs sm:inline-flex" @click="createOpen = true">
+        <Button v-if="canCreateOrder" data-testid="orders-create-button" variant="outline" size="sm" class="app-control-panel hidden h-8 text-xs sm:inline-flex" @click="createOpen = true">
             <FilePlus2 class="w-3.5 h-3.5 mr-1.5" /> 后台开单
         </Button>
     </Teleport>
@@ -280,6 +284,7 @@ onMounted(() => {
                     />
                 </div>
                 <Button
+                    v-if="canCreateOrder"
                     data-testid="orders-mobile-create-button"
                     variant="outline"
                     size="icon"

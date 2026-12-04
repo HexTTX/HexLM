@@ -114,6 +114,7 @@ func completeConsoleLoginResponse(c *gin.Context, authService *services.AuthServ
 		"username":              loginResult.Username,
 		"email":                 loginResult.Email,
 		"role":                  loginResult.Role,
+		"permissions":           models.PermissionsForRole(loginResult.Role),
 		"force_password_change": loginResult.ForcePasswordChange,
 	}
 	if loginResult.IsAgent && loginResult.AgentInfo != nil {

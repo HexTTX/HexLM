@@ -15,7 +15,7 @@
  ******************************************************************************/
 
 <script setup lang="ts">
-import { onMounted, ref } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 import { Switch } from '@/components/ui/switch';
 import { Label } from '@/components/ui/label';
 import {
@@ -26,10 +26,13 @@ import {
     SelectValue,
 } from '@/components/ui/select';
 import api from '@/lib/axios';
+import { usePermission } from '@/composables/usePermission';
 import { useToast } from '@/composables/useToast';
 import { getErrorMessage } from '@/utils/errors';
 
 const toast = useToast();
+const { can } = usePermission();
+const canEditSecurity = computed(() => can('system:update'));
 const captchaState = ref({
     enabled: true,
     complexity: 'medium' as 'low' | 'medium' | 'high',
@@ -69,6 +72,7 @@ const loadSecuritySettings = async (): Promise<boolean> => {
 };
 
 const updateCaptchaSetting = async () => {
+    if (!canEditSecurity.value) return;
     try {
         await api.put('system/security', {
             captcha_enabled: captchaState.value.enabled,
@@ -104,12 +108,12 @@ defineExpose({
                     <div class="text-xs font-semibold text-foreground">图形验证码</div>
                     <p class="text-[10px] text-muted-foreground leading-relaxed">控制管理后台登录页是否启用图形验证码校验</p>
                 </div>
-                <Switch v-model="captchaState.enabled" @update:model-value="updateCaptchaSetting" />
+                <Switch v-model="captchaState.enabled" :disabled="!canEditSecurity" @update:model-value="updateCaptchaSetting" />
             </div>
 
             <div class="flex items-center justify-between gap-2 border-t border-border/40 pt-2.5">
                 <Label id="captcha-complexity-label" for="captcha-complexity-select" class="text-[11px] text-muted-foreground">复杂度</Label>
-                <Select id="captcha-complexity-select" v-model="captchaState.complexity" @update:model-value="updateCaptchaSetting">
+                <Select id="captcha-complexity-select" v-model="captchaState.complexity" :disabled="!canEditSecurity" @update:model-value="updateCaptchaSetting">
                     <SelectTrigger id="captcha-complexity-trigger" aria-labelledby="captcha-complexity-label" class="app-control-panel w-28 h-7 text-[11px]">
                         <SelectValue placeholder="选择复杂度" />
                     </SelectTrigger>
@@ -129,7 +133,7 @@ defineExpose({
                     <div class="text-xs font-semibold text-foreground">失败锁定</div>
                     <p class="text-[10px] text-muted-foreground leading-relaxed">按 用户名+IP 与纯 IP 双层统计，超阈值锁定</p>
                 </div>
-                <Switch v-model="captchaState.lock_enabled" @update:model-value="updateCaptchaSetting" />
+                <Switch v-model="captchaState.lock_enabled" :disabled="!canEditSecurity" @update:model-value="updateCaptchaSetting" />
             </div>
 
             <div class="grid grid-cols-1 gap-2 border-t border-border/40 pt-2.5 sm:grid-cols-2">
@@ -138,15 +142,15 @@ defineExpose({
                     <div class="flex gap-1">
                         <label class="flex-1 space-y-0.5">
                             <span class="text-[10px] text-muted-foreground">窗口</span>
-                            <input v-model.number="captchaState.userip_window_seconds" type="number" min="1" class="security-number-input app-control-panel w-full rounded border bg-background px-1.5 py-1 font-mono text-[11px] tabular-nums text-foreground" @change="updateCaptchaSetting" />
+                            <input v-model.number="captchaState.userip_window_seconds" type="number" min="1" :disabled="!canEditSecurity" class="security-number-input app-control-panel w-full rounded border bg-background px-1.5 py-1 font-mono text-[11px] tabular-nums text-foreground disabled:opacity-60" @change="updateCaptchaSetting" />
                         </label>
                         <label class="flex-1 space-y-0.5">
                             <span class="text-[10px] text-muted-foreground">失败</span>
-                            <input v-model.number="captchaState.userip_max_fails" type="number" min="1" class="security-number-input app-control-panel w-full rounded border bg-background px-1.5 py-1 font-mono text-[11px] tabular-nums text-foreground" @change="updateCaptchaSetting" />
+                            <input v-model.number="captchaState.userip_max_fails" type="number" min="1" :disabled="!canEditSecurity" class="security-number-input app-control-panel w-full rounded border bg-background px-1.5 py-1 font-mono text-[11px] tabular-nums text-foreground disabled:opacity-60" @change="updateCaptchaSetting" />
                         </label>
                         <label class="flex-1 space-y-0.5">
                             <span class="text-[10px] text-muted-foreground">锁定</span>
-                            <input v-model.number="captchaState.userip_lock_seconds" type="number" min="1" class="security-number-input app-control-panel w-full rounded border bg-background px-1.5 py-1 font-mono text-[11px] tabular-nums text-foreground" @change="updateCaptchaSetting" />
+                            <input v-model.number="captchaState.userip_lock_seconds" type="number" min="1" :disabled="!canEditSecurity" class="security-number-input app-control-panel w-full rounded border bg-background px-1.5 py-1 font-mono text-[11px] tabular-nums text-foreground disabled:opacity-60" @change="updateCaptchaSetting" />
                         </label>
                     </div>
                 </div>
@@ -155,15 +159,15 @@ defineExpose({
                     <div class="flex gap-1">
                         <label class="flex-1 space-y-0.5">
                             <span class="text-[10px] text-muted-foreground">窗口</span>
-                            <input v-model.number="captchaState.ip_window_seconds" type="number" min="1" class="security-number-input app-control-panel w-full rounded border bg-background px-1.5 py-1 font-mono text-[11px] tabular-nums text-foreground" @change="updateCaptchaSetting" />
+                            <input v-model.number="captchaState.ip_window_seconds" type="number" min="1" :disabled="!canEditSecurity" class="security-number-input app-control-panel w-full rounded border bg-background px-1.5 py-1 font-mono text-[11px] tabular-nums text-foreground disabled:opacity-60" @change="updateCaptchaSetting" />
                         </label>
                         <label class="flex-1 space-y-0.5">
                             <span class="text-[10px] text-muted-foreground">失败</span>
-                            <input v-model.number="captchaState.ip_max_fails" type="number" min="1" class="security-number-input app-control-panel w-full rounded border bg-background px-1.5 py-1 font-mono text-[11px] tabular-nums text-foreground" @change="updateCaptchaSetting" />
+                            <input v-model.number="captchaState.ip_max_fails" type="number" min="1" :disabled="!canEditSecurity" class="security-number-input app-control-panel w-full rounded border bg-background px-1.5 py-1 font-mono text-[11px] tabular-nums text-foreground disabled:opacity-60" @change="updateCaptchaSetting" />
                         </label>
                         <label class="flex-1 space-y-0.5">
                             <span class="text-[10px] text-muted-foreground">锁定</span>
-                            <input v-model.number="captchaState.ip_lock_seconds" type="number" min="1" class="security-number-input app-control-panel w-full rounded border bg-background px-1.5 py-1 font-mono text-[11px] tabular-nums text-foreground" @change="updateCaptchaSetting" />
+                            <input v-model.number="captchaState.ip_lock_seconds" type="number" min="1" :disabled="!canEditSecurity" class="security-number-input app-control-panel w-full rounded border bg-background px-1.5 py-1 font-mono text-[11px] tabular-nums text-foreground disabled:opacity-60" @change="updateCaptchaSetting" />
                         </label>
                     </div>
                 </div>

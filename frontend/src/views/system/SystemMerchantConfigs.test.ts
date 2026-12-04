@@ -1,8 +1,10 @@
 import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent } from 'vue'
 import SystemMerchantConfigs from './SystemMerchantConfigs.vue'
 import api from '@/lib/axios'
+import { useUserStore } from '@/stores/user'
 import { merchantFixture, payRefFixture, payRefWalletFixture } from '@/test/merchantConfig'
 import type { MerchantConfigView, PayRefItem } from '@/types/merchantConfig'
 
@@ -345,5 +347,29 @@ describe('SystemMerchantConfigs', () => {
     expect(byTestId('pay-refs-error').textContent).toContain('当前显示的是上次成功加载的挑用')
     expect(document.querySelectorAll('[data-testid="merchant-row"]')).toHaveLength(3)
     expect(toast.success).not.toHaveBeenCalled()
+  })
+
+  it('hides merchant write actions for standard admin without payment:update', async () => {
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const userStore = useUserStore()
+    userStore.setLogin('tok', { username: 'ops', role: 'admin' })
+    let mounted: ReturnType<typeof mount> | null = null
+    try {
+      mounted = mount(SystemMerchantConfigs, {
+        attachTo: document.body,
+        global: { plugins: [pinia] },
+      })
+      await flushPromises()
+
+      expect(document.querySelector('[data-testid="system-merchant-configs-add-button"]')).toBeNull()
+      expect(row('mc-2').querySelector('[data-testid="merchant-edit"]')).toBeNull()
+      expect(row('mc-2').querySelector('[data-testid="merchant-test-button"]')).toBeNull()
+      expect(row('mc-2').querySelector('[data-testid="merchant-mobile-menu"]')).toBeNull()
+      expect(row('mc-2').textContent).toContain('只读')
+    } finally {
+      mounted?.unmount()
+      setActivePinia(undefined)
+    }
   })
 })

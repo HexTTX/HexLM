@@ -14,6 +14,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { dialogInputClass, dialogTextareaClass } from '@/lib/dialogFormStyles';
+import { usePermission } from '@/composables/usePermission';
 import { cn } from '@/lib/utils';
 import { PAY_CHANNEL_LABELS, type PayChannel } from '@/types/merchantConfig';
 import {
@@ -56,10 +57,14 @@ watch(() => props.submitting, (now, before) => {
     if (before && !now) refundStep.value = null;
 });
 
+const { can } = usePermission();
+const canResolveCase = computed(() => can('ledger:resolve'));
+const canWriteRefund = computed(() => can('refund:write'));
 const open = computed(() => props.item?.status === 'Open');
+const editableOpen = computed(() => open.value && canResolveCase.value);
 const trimmed = computed(() => resolution.value.trim());
 const tooLong = computed(() => [...trimmed.value].length > PAY_CASE_RESOLUTION_MAX);
-const canResolve = computed(() => open.value && trimmed.value !== '' && !tooLong.value && !props.submitting);
+const canResolve = computed(() => editableOpen.value && trimmed.value !== '' && !tooLong.value && !props.submitting);
 const count = computed(() => [...resolution.value].length);
 
 const channelFacts = computed(() => {
@@ -87,7 +92,7 @@ const localFacts = computed(() => {
     ];
 });
 
-const offeredStep = computed(() => (open.value && props.item?.purchase_id ? REFUND_STEP_BY_KIND[props.item.kind] ?? null : null));
+const offeredStep = computed(() => (open.value && canWriteRefund.value && props.item?.purchase_id ? REFUND_STEP_BY_KIND[props.item.kind] ?? null : null));
 const refundReasonTrimmed = computed(() => refundReason.value.trim());
 const refundBlocked = computed(() => {
     if (!props.item || confirmCode.value.trim() !== props.item.display_code) return true;
@@ -177,7 +182,7 @@ function submit() {
                     <p class="sm:hidden">{{ PAY_CASE_HINTS_SHORT[item.kind] }}</p>
                 </div>
 
-                <div v-if="open" class="space-y-1.5">
+                <div v-if="editableOpen" class="space-y-1.5">
                     <div class="flex items-center justify-between">
                         <Label for="pay-case-resolution" class="text-xs font-medium text-muted-foreground">结论</Label>
                         <span data-testid="pay-case-resolution-count" :class="['font-mono text-[11px] tabular-nums', tooLong ? 'text-destructive' : 'text-muted-foreground']">{{ count }} / {{ PAY_CASE_RESOLUTION_MAX }}</span>
@@ -192,7 +197,7 @@ function submit() {
                         :disabled="submitting"
                     />
                 </div>
-                <section v-else data-testid="pay-case-dialog-resolution" class="space-y-1 rounded-md border border-border/60 bg-muted/15 p-2.5">
+                <section v-else-if="!open" data-testid="pay-case-dialog-resolution" class="space-y-1 rounded-md border border-border/60 bg-muted/15 p-2.5">
                     <h3 class="text-xs font-medium text-muted-foreground">结论</h3>
                     <p data-testid="pay-case-dialog-resolution-text" class="whitespace-pre-wrap break-words text-sm text-foreground">{{ item.resolution }}</p>
                     <p data-testid="pay-case-dialog-resolved-by" class="text-xs text-muted-foreground">
@@ -201,7 +206,7 @@ function submit() {
                 </section>
             </div>
             <DialogFooter>
-                <template v-if="open">
+                <template v-if="editableOpen">
                     <Button v-if="offeredStep" data-testid="pay-case-refund" variant="outline" class="sm:mr-auto sm:h-8 sm:px-3 sm:py-0" :disabled="submitting" @click="askRefundStep">
                         <Undo2 class="w-4 h-4 mr-1.5" />{{ offeredStep === 'refund' ? '原路退款' : '补记已退' }}
                     </Button>

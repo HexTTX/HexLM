@@ -15,9 +15,11 @@
  ******************************************************************************/
 
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { createPinia, setActivePinia } from 'pinia'
 import { flushPromises, mount } from '@vue/test-utils'
 import SystemSecuritySettings from './SystemSecuritySettings.vue'
 import api from '@/lib/axios'
+import { useUserStore } from '@/stores/user'
 
 const toast = {
   success: vi.fn(),
@@ -183,5 +185,28 @@ describe('SystemSecuritySettings', () => {
     await flushPromises()
 
     expect(toast.error).toHaveBeenCalledWith('保存失败')
+  })
+
+  it('disables security controls for readonly_ops without system:update', async () => {
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const userStore = useUserStore()
+    userStore.setLogin('tok', { username: 'ro', role: 'readonly_ops' })
+    try {
+      const wrapper = mount(SystemSecuritySettings, {
+        global: { plugins: [pinia] },
+      })
+      await flushPromises()
+      mockedApiPut.mockClear()
+
+      const numberInputs = wrapper.findAll('input[type="number"]')
+      expect(numberInputs.length).toBeGreaterThan(0)
+      for (const input of numberInputs) {
+        expect(input.attributes('disabled')).toBeDefined()
+      }
+      expect(mockedApiPut).not.toHaveBeenCalled()
+    } finally {
+      setActivePinia(undefined)
+    }
   })
 })

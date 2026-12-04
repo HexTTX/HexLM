@@ -826,7 +826,7 @@ func createAdminUser(db *gorm.DB, username, password, email string) error {
 		Username:     username,
 		PasswordHash: hashedPassword,
 		Email:        email,
-		Role:         "super_admin",
+		Role:         models.UserRoleSuperAdmin,
 	}
 	return db.Create(&admin).Error
 }

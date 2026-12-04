@@ -97,13 +97,28 @@ func AdminAuthMiddleware() gin.HandlerFunc {
 
 // ValidateAdminRuntimeAccess 校验后台 token 对应账号的运行时访问状态。
 func ValidateAdminRuntimeAccess(claims *kit.Claims, allowForcePasswordChange bool) (*models.User, int, string, error) {
-	return validateConsoleRuntimeAccess(claims, allowForcePasswordChange, models.UserRoleAdmin, models.UserRoleSuperAdmin)
+	return validateConsoleRuntimeAccess(
+		claims,
+		allowForcePasswordChange,
+		models.UserRoleSuperAdmin,
+		models.UserRoleAdmin,
+		models.UserRoleAuditor,
+		models.UserRoleReadonlyOps,
+	)
 }
 
 // ValidateConsoleRuntimeAccess admits every console account that signs in through /login and keeps a
-// console session: administrators and enterprise admins. The auth endpoints they share use it.
+// console session: administrators (including auditor/readonly_ops) and enterprise admins. The auth endpoints they share use it.
 func ValidateConsoleRuntimeAccess(claims *kit.Claims, allowForcePasswordChange bool) (*models.User, int, string, error) {
-	return validateConsoleRuntimeAccess(claims, allowForcePasswordChange, models.UserRoleAdmin, models.UserRoleSuperAdmin, models.UserRoleOrgAdmin)
+	return validateConsoleRuntimeAccess(
+		claims,
+		allowForcePasswordChange,
+		models.UserRoleSuperAdmin,
+		models.UserRoleAdmin,
+		models.UserRoleAuditor,
+		models.UserRoleReadonlyOps,
+		models.UserRoleOrgAdmin,
+	)
 }
 
 // validateConsoleRuntimeAccess checks that the token's role and the stored account's role are both

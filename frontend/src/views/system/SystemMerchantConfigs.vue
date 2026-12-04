@@ -17,6 +17,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { useScrollbarContentAlignment } from '@/composables/useScrollbarContentAlignment';
 import { useTeleportTargetAvailability } from '@/composables/useTeleportTargetAvailability';
+import { usePermission } from '@/composables/usePermission';
 import { useToast } from '@/composables/useToast';
 import api from '@/lib/axios';
 import type { MerchantConfigListResponse, MerchantConfigView, PayRefItem, PayRefListResponse } from '@/types/merchantConfig';
@@ -38,6 +39,7 @@ const HELP_PAGES = [
 
 const router = useRouter();
 const toast = useToast();
+const { can } = usePermission();
 const scrollbarAlignment = useScrollbarContentAlignment();
 const { hasAppHeaderActions, hasAppFilterActions } = useTeleportTargetAvailability();
 
@@ -58,7 +60,8 @@ const deleteTarget = ref<MerchantConfigView | null>(null);
 const processing = ref(false);
 
 const groups = computed(() => groupMerchantConfigs(configs.value));
-const canAdd = computed(() => !loading.value && loaded.value);
+const canManagePayment = computed(() => can('payment:update'));
+const canAdd = computed(() => canManagePayment.value && !loading.value && loaded.value);
 
 // Disabling drops the default mark too, since a disabled config cannot be the default.
 const disableNotice = computed(() => {
@@ -239,7 +242,7 @@ function payRefSaved(item: PayRefItem) {
                     <StaleDataAlert v-if="loadError" data-testid="merchant-stale" title="当前显示的是上次成功加载的收款配置" :message="loadError" @retry="refresh" />
 
                     <ListEmptyState v-if="configs.length === 0" data-testid="merchant-empty" :icon="CreditCard" message="还没有收款配置" compact>
-                        <Button data-testid="merchant-empty-create" variant="outline" size="sm" @click="openCreate">
+                        <Button v-if="canManagePayment" data-testid="merchant-empty-create" variant="outline" size="sm" @click="openCreate">
                             <Plus class="w-3.5 h-3.5 mr-1.5" /> 新建
                         </Button>
                     </ListEmptyState>
@@ -261,6 +264,7 @@ function payRefSaved(item: PayRefItem) {
                                             :config="config"
                                             :testing="testingIds.has(config.merchant_config_id)"
                                             :busy="busyId === config.merchant_config_id"
+                                            :readonly="!canManagePayment"
                                             @test="runTest"
                                             @edit="openEdit"
                                             @toggle="toggle"
@@ -280,6 +284,7 @@ function payRefSaved(item: PayRefItem) {
                             :configs="configs"
                             :loaded="payRefsLoaded"
                             :error="payRefsError"
+                            :readonly="!canManagePayment"
                             @saved="payRefSaved"
                             @retry="refresh"
                         />

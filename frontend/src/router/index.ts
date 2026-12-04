@@ -27,7 +27,9 @@ import {
   SENDER_TAB_PATH,
   merchantEditPath
 } from '@/views/system/settingsPaths';
-import { useUserStore } from '@/stores/user';
+import { useUserStore, type UserInfo } from '@/stores/user';
+import { hasPermission } from '@/composables/usePermission';
+import { requiredPermissionForAdminPath } from '@/config/menu';
 import { useAppStore } from '@/stores/app';
 import { restoreAuthSession } from '@/lib/axios';
 import {
@@ -308,10 +310,10 @@ function portalOfRole(role: string | undefined): 'agent' | 'org' | 'admin' {
 }
 
 // 路由守卫 - 使用 appStore 管理安装状态
-type RouterUser = {
+type RouterUser = (Partial<UserInfo> & {
   role?: string;
   force_password_change?: boolean;
-} | null | undefined;
+}) | null | undefined;
 
 function resolveInstallRedirect(
   path: string,
@@ -338,13 +340,14 @@ function resolveInstallRedirect(
 function resolveAuthenticatedAccessRedirect(
   path: string,
   token: string,
-  role: string | undefined,
-  forcePasswordChange: boolean | undefined,
+  user: RouterUser,
   isPortalRoute: boolean,
 ): string | undefined {
   if (!token) {
     return undefined;
   }
+  const role = user?.role;
+  const forcePasswordChange = user?.force_password_change;
   if (role !== 'agent' && forcePasswordChange && path !== '/login') {
     return '/login';
   }
@@ -353,6 +356,15 @@ function resolveAuthenticatedAccessRedirect(
   }
   if (isPortalRoute && portalOfPath(path) !== portalOfRole(role)) {
     return homePathFor(role);
+  }
+  if (isPortalRoute && portalOfPath(path) === 'admin' && user?.role) {
+    const requiredPermission = requiredPermissionForAdminPath(path);
+    if (requiredPermission && !hasPermission(user as UserInfo, requiredPermission)) {
+      const home = homePathFor(role);
+      if (path !== home) {
+        return home;
+      }
+    }
   }
   return undefined;
 }
@@ -374,8 +386,7 @@ function resolveAccessRedirect(path: string, isPublic: boolean, token: string, u
   return resolveAuthenticatedAccessRedirect(
     path,
     token,
-    user?.role,
-    user?.force_password_change,
+    user,
     isPortalRoute,
   );
 }
