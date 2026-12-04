@@ -16,7 +16,6 @@
 
 <script setup lang="ts">
 import { onMounted, ref } from 'vue';
-import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { Label } from '@/components/ui/label';
 import {
@@ -26,23 +25,11 @@ import {
     SelectTrigger,
     SelectValue,
 } from '@/components/ui/select';
-import {
-    Clock,
-    KeyRound,
-    Loader2,
-} from 'lucide-vue-next';
 import api from '@/lib/axios';
 import { useToast } from '@/composables/useToast';
 import { getErrorMessage } from '@/utils/errors';
 
-    const toast = useToast();
-    const jwtActing = ref<'rotate' | 'invalidate' | ''>('');
-const jwtState = ref({
-    version: 1,
-    secret_preview: '',
-    access_token_expire: 0,
-    refresh_token_expire: 0,
-});
+const toast = useToast();
 const captchaState = ref({
     enabled: true,
     complexity: 'medium' as 'low' | 'medium' | 'high',
@@ -60,10 +47,9 @@ const captchaLevels = [
     { value: 'high', label: '高复杂度' },
 ] as const;
 
-const loadJWTState = async (): Promise<boolean> => {
+const loadSecuritySettings = async (): Promise<boolean> => {
     try {
         const res = await api.get('system/security');
-        Object.assign(jwtState.value, res.data.jwt);
         if (res.data.captcha) {
             captchaState.value.enabled = !!res.data.captcha.enabled;
             captchaState.value.complexity = res.data.captcha.complexity ?? 'medium';
@@ -100,46 +86,28 @@ const updateCaptchaSetting = async () => {
     }
 };
 
-const doJWTAction = async (action: 'rotate' | 'invalidate') => {
-    if (jwtActing.value) return;
-    jwtActing.value = action;
-    try {
-        await api.post('system/security/jwt', { action });
-        toast.success(action === 'rotate' ? 'JWT 已轮换' : '现有令牌已失效');
-        await loadJWTState();
-    } catch (error: unknown) {
-        toast.error(getErrorMessage(error, '操作失败'));
-    } finally {
-        jwtActing.value = '';
-    }
-};
-
 onMounted(() => {
-    void loadJWTState();
+    void loadSecuritySettings();
 });
 
 defineExpose({
     updateCaptchaSetting,
-    doJWTAction,
 });
 </script>
 
 <template>
-    <div class="grid gap-3 h-full xl:grid-cols-2" data-testid="system-security-settings">
-
-        <!-- ===== Left: Captcha Settings ===== -->
+    <div class="grid w-full gap-3 h-full xl:grid-cols-2" data-testid="system-security-settings">
+        <!-- Captcha Settings -->
         <div class="rounded-lg border border-border/60 bg-muted/10 p-3 space-y-3">
-
-            <!-- Captcha enabled + version badge -->
             <div class="flex items-center justify-between gap-2">
-                <div class="text-xs font-semibold text-foreground">图形验证码</div>
-                <div class="flex items-center gap-2">
-                    <span class="inline-flex items-center rounded-md bg-primary/10 px-2 py-0.5 font-mono text-[11px] font-semibold tabular-nums tracking-wide text-primary">v{{ jwtState.version }}</span>
-                    <Switch v-model="captchaState.enabled" @update:model-value="updateCaptchaSetting" />
+                <div class="space-y-0.5">
+                    <div class="text-xs font-semibold text-foreground">图形验证码</div>
+                    <p class="text-[10px] text-muted-foreground leading-relaxed">控制管理后台登录页是否启用图形验证码校验</p>
                 </div>
+                <Switch v-model="captchaState.enabled" @update:model-value="updateCaptchaSetting" />
             </div>
 
-            <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center justify-between gap-2 border-t border-border/40 pt-2.5">
                 <Label id="captcha-complexity-label" for="captcha-complexity-select" class="text-[11px] text-muted-foreground">复杂度</Label>
                 <Select id="captcha-complexity-select" v-model="captchaState.complexity" @update:model-value="updateCaptchaSetting">
                     <SelectTrigger id="captcha-complexity-trigger" aria-labelledby="captcha-complexity-label" class="app-control-panel w-28 h-7 text-[11px]">
@@ -152,32 +120,33 @@ defineExpose({
                     </SelectContent>
                 </Select>
             </div>
+        </div>
 
-            <!-- Failure lock -->
-            <div class="flex items-center justify-between gap-2 border-t border-border/40 pt-2.5" data-testid="captcha-failure-lock">
+        <!-- Failure Lock Settings -->
+        <div class="rounded-lg border border-border/60 bg-muted/10 p-3 space-y-3">
+            <div class="flex items-center justify-between gap-2" data-testid="captcha-failure-lock">
                 <div class="space-y-0.5">
                     <div class="text-xs font-semibold text-foreground">失败锁定</div>
                     <p class="text-[10px] text-muted-foreground leading-relaxed">按 用户名+IP 与纯 IP 双层统计，超阈值锁定</p>
                 </div>
-                <Switch v-model="captchaState.lock_enabled" />
+                <Switch v-model="captchaState.lock_enabled" @update:model-value="updateCaptchaSetting" />
             </div>
 
-            <!-- Lock params -->
-            <div class="grid grid-cols-2 gap-2">
+            <div class="grid grid-cols-1 gap-2 border-t border-border/40 pt-2.5 sm:grid-cols-2">
                 <div class="rounded border border-border/60 bg-muted/15 p-2 space-y-1.5">
                     <div class="text-[10px] font-medium text-muted-foreground">用户名 + IP</div>
                     <div class="flex gap-1">
                         <label class="flex-1 space-y-0.5">
                             <span class="text-[10px] text-muted-foreground">窗口</span>
-                            <input v-model.number="captchaState.userip_window_seconds" type="number" min="1" class="security-number-input app-control-panel w-full rounded border bg-background px-1.5 py-1 font-mono text-[11px] tabular-nums text-foreground" />
+                            <input v-model.number="captchaState.userip_window_seconds" type="number" min="1" class="security-number-input app-control-panel w-full rounded border bg-background px-1.5 py-1 font-mono text-[11px] tabular-nums text-foreground" @change="updateCaptchaSetting" />
                         </label>
                         <label class="flex-1 space-y-0.5">
                             <span class="text-[10px] text-muted-foreground">失败</span>
-                            <input v-model.number="captchaState.userip_max_fails" type="number" min="1" class="security-number-input app-control-panel w-full rounded border bg-background px-1.5 py-1 font-mono text-[11px] tabular-nums text-foreground" />
+                            <input v-model.number="captchaState.userip_max_fails" type="number" min="1" class="security-number-input app-control-panel w-full rounded border bg-background px-1.5 py-1 font-mono text-[11px] tabular-nums text-foreground" @change="updateCaptchaSetting" />
                         </label>
                         <label class="flex-1 space-y-0.5">
                             <span class="text-[10px] text-muted-foreground">锁定</span>
-                            <input v-model.number="captchaState.userip_lock_seconds" type="number" min="1" class="security-number-input app-control-panel w-full rounded border bg-background px-1.5 py-1 font-mono text-[11px] tabular-nums text-foreground" />
+                            <input v-model.number="captchaState.userip_lock_seconds" type="number" min="1" class="security-number-input app-control-panel w-full rounded border bg-background px-1.5 py-1 font-mono text-[11px] tabular-nums text-foreground" @change="updateCaptchaSetting" />
                         </label>
                     </div>
                 </div>
@@ -186,57 +155,16 @@ defineExpose({
                     <div class="flex gap-1">
                         <label class="flex-1 space-y-0.5">
                             <span class="text-[10px] text-muted-foreground">窗口</span>
-                            <input v-model.number="captchaState.ip_window_seconds" type="number" min="1" class="security-number-input app-control-panel w-full rounded border bg-background px-1.5 py-1 font-mono text-[11px] tabular-nums text-foreground" />
+                            <input v-model.number="captchaState.ip_window_seconds" type="number" min="1" class="security-number-input app-control-panel w-full rounded border bg-background px-1.5 py-1 font-mono text-[11px] tabular-nums text-foreground" @change="updateCaptchaSetting" />
                         </label>
                         <label class="flex-1 space-y-0.5">
                             <span class="text-[10px] text-muted-foreground">失败</span>
-                            <input v-model.number="captchaState.ip_max_fails" type="number" min="1" class="security-number-input app-control-panel w-full rounded border bg-background px-1.5 py-1 font-mono text-[11px] tabular-nums text-foreground" />
+                            <input v-model.number="captchaState.ip_max_fails" type="number" min="1" class="security-number-input app-control-panel w-full rounded border bg-background px-1.5 py-1 font-mono text-[11px] tabular-nums text-foreground" @change="updateCaptchaSetting" />
                         </label>
                         <label class="flex-1 space-y-0.5">
                             <span class="text-[10px] text-muted-foreground">锁定</span>
-                            <input v-model.number="captchaState.ip_lock_seconds" type="number" min="1" class="security-number-input app-control-panel w-full rounded border bg-background px-1.5 py-1 font-mono text-[11px] tabular-nums text-foreground" />
+                            <input v-model.number="captchaState.ip_lock_seconds" type="number" min="1" class="security-number-input app-control-panel w-full rounded border bg-background px-1.5 py-1 font-mono text-[11px] tabular-nums text-foreground" @change="updateCaptchaSetting" />
                         </label>
-                    </div>
-                </div>
-            </div>
-        </div>
-
-        <!-- ===== Right: JWT ===== -->
-        <div class="flex flex-col gap-3 min-h-0">
-
-            <!-- JWT stats -->
-            <div class="grid grid-cols-2 gap-2">
-                <div class="grid grid-rows-2 gap-[3px] min-h-0">
-                    <div class="rounded-lg border border-border/50 bg-muted/15 px-2.5 py-[5px] flex items-center justify-between gap-2">
-                        <div class="flex items-center gap-1.5 whitespace-nowrap text-[10px] text-muted-foreground">
-                            <Clock class="w-3 h-3" />
-                            Access Token
-                        </div>
-                        <div class="font-mono text-xs font-semibold tabular-nums whitespace-nowrap">{{ jwtState.access_token_expire }} 秒</div>
-                    </div>
-                    <div class="rounded-lg border border-border/50 bg-muted/15 px-2.5 py-[5px] flex items-center justify-between gap-2">
-                        <div class="flex items-center gap-1.5 whitespace-nowrap text-[10px] text-muted-foreground">
-                            <Clock class="w-3 h-3" />
-                            Refresh Token
-                        </div>
-                        <div class="font-mono text-xs font-semibold tabular-nums whitespace-nowrap">{{ jwtState.refresh_token_expire }} 秒</div>
-                    </div>
-                </div>
-                <div class="rounded-lg border border-border/50 bg-muted/15 p-2 flex flex-col justify-between gap-1.5">
-                    <div class="flex items-center gap-1.5 text-[10px] text-muted-foreground">
-                        <KeyRound class="w-3 h-3" />
-                        密钥预览
-                    </div>
-                    <div class="font-mono text-[10px] break-all leading-3">{{ jwtState.secret_preview }}</div>
-                    <div class="flex gap-1.5">
-                        <Button size="sm" class="h-5 text-[10px] px-2 flex-1" @click="doJWTAction('rotate')" :disabled="jwtActing !== ''">
-                            <Loader2 v-if="jwtActing === 'rotate'" class="w-3 h-3 mr-1 animate-spin" />
-                            轮换
-                        </Button>
-                        <Button size="sm" variant="destructive" class="h-5 text-[10px] px-2 flex-1" @click="doJWTAction('invalidate')" :disabled="jwtActing !== ''">
-                            <Loader2 v-if="jwtActing === 'invalidate'" class="w-3 h-3 mr-1 animate-spin" />
-                            失效
-                        </Button>
                     </div>
                 </div>
             </div>

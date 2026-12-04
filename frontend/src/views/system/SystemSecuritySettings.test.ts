@@ -54,7 +54,6 @@ vi.mock('@/components/ui/textarea', () => ({
 
 const mockedApiGet = vi.mocked(api.get)
 const mockedApiPut = vi.mocked(api.put)
-const mockedApiPost = vi.mocked(api.post)
 
 const security = {
   jwt: {
@@ -79,19 +78,12 @@ const security = {
 function mockSecurityResponse() {
   mockedApiGet.mockResolvedValue({ data: { ...security, jwt: { ...security.jwt }, captcha: { ...security.captcha } } })
   mockedApiPut.mockResolvedValue({ data: {} })
-  mockedApiPost.mockResolvedValue({ data: {} })
 }
 
 async function mountSecuritySettings() {
   const wrapper = mount(SystemSecuritySettings)
   await flushPromises()
   return wrapper
-}
-
-function buttonByText(wrapper: ReturnType<typeof mount>, text: string) {
-  const button = wrapper.findAll('button').find(item => item.text().includes(text))
-  if (!button) throw new Error(`Button not found: ${text}`)
-  return button
 }
 
 function requireWrapper<T>(item: T | undefined, message: string): T {
@@ -105,13 +97,20 @@ describe('SystemSecuritySettings', () => {
     mockSecurityResponse()
   })
 
-  it('loads and renders security settings', async () => {
+  it('loads and renders captcha and failure-lock settings without exposing jwt internals', async () => {
     const wrapper = await mountSecuritySettings()
 
     expect(mockedApiGet).toHaveBeenCalledWith('system/security')
     expect(wrapper.get('[data-testid="system-security-settings"]').classes()).toEqual(expect.arrayContaining(['xl:grid-cols-2']))
-    expect(wrapper.text()).toContain('v7')
-    expect(wrapper.text()).toContain('jwt-secret-preview')
+    expect(wrapper.text()).toContain('图形验证码')
+    expect(wrapper.text()).toContain('失败锁定')
+    expect(wrapper.text()).not.toContain('v7')
+    expect(wrapper.text()).not.toContain('jwt-secret-preview')
+    expect(wrapper.text()).not.toContain('Access Token')
+    expect(wrapper.text()).not.toContain('Refresh Token')
+    expect(wrapper.text()).not.toContain('密钥预览')
+    expect(wrapper.text()).not.toContain('轮换')
+    expect(wrapper.text()).not.toContain('失效')
     const numberInputs = wrapper.findAll('input[type="number"]')
     expect(numberInputs).toHaveLength(6)
     expect(numberInputs.every(input => input.classes().includes('security-number-input'))).toBe(true)
@@ -128,12 +127,35 @@ describe('SystemSecuritySettings', () => {
     mockedApiPut.mockClear()
 
     const switches = wrapper.findAll('button')
-    const enabledSwitch = switches.find(s => s.text() === '')  // Switch has no text via mock
+    const enabledSwitch = switches[0]
     await requireWrapper(enabledSwitch, 'Enabled switch not found').trigger('click')
     await flushPromises()
 
     expect(mockedApiPut).toHaveBeenCalledWith('system/security', expect.objectContaining({
       captcha_enabled: false,
+    }))
+  })
+
+  it('auto-saves failure-lock toggle and threshold changes', async () => {
+    const wrapper = await mountSecuritySettings()
+    mockedApiPut.mockClear()
+
+    const lockSwitch = wrapper.get('[data-testid="captcha-failure-lock"] button')
+    await lockSwitch.trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPut).toHaveBeenCalledWith('system/security', expect.objectContaining({
+      captcha_lock_enabled: false,
+    }))
+
+    mockedApiPut.mockClear()
+    const firstNumberInput = requireWrapper(wrapper.findAll('input[type="number"]')[0], 'Number input not found')
+    await firstNumberInput.setValue('600')
+    await firstNumberInput.trigger('change')
+    await flushPromises()
+
+    expect(mockedApiPut).toHaveBeenCalledWith('system/security', expect.objectContaining({
+      captcha_lock_userip_window_seconds: 600,
     }))
   })
 
@@ -161,21 +183,5 @@ describe('SystemSecuritySettings', () => {
     await flushPromises()
 
     expect(toast.error).toHaveBeenCalledWith('保存失败')
-  })
-
-  it('runs jwt actions', async () => {
-    const wrapper = await mountSecuritySettings()
-
-    await buttonByText(wrapper, '轮换').trigger('click')
-    await flushPromises()
-
-    expect(mockedApiPost).toHaveBeenCalledWith('system/security/jwt', { action: 'rotate' })
-    expect(toast.success).toHaveBeenCalledWith('JWT 已轮换')
-
-    await buttonByText(wrapper, '失效').trigger('click')
-    await flushPromises()
-
-    expect(mockedApiPost).toHaveBeenCalledWith('system/security/jwt', { action: 'invalidate' })
-    expect(toast.success).toHaveBeenCalledWith('现有令牌已失效')
   })
 })

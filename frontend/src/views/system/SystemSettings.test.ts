@@ -248,7 +248,9 @@ describe('SystemSettings', () => {
     expect(wrapper.get('[data-testid="system-settings-tab-security"]').attributes('aria-selected')).toBe('true')
     expect(mockedRouterReplace).toHaveBeenLastCalledWith({ query: { tab: 'security' } })
     expect(wrapper.find('[data-testid="system-security-settings"]').exists()).toBe(true)
-    expect(wrapper.text()).toContain('jwt-secret-preview')
+    expect(wrapper.text()).toContain('图形验证码')
+    expect(wrapper.text()).toContain('失败锁定')
+    expect(wrapper.text()).not.toContain('jwt-secret-preview')
   })
   it('shows the sign-in apps on the 登录应用 tab', async () => {
     const wrapper = mount(SystemSettings)
