@@ -32,7 +32,7 @@ type endRecord struct {
 //
 // Concurrency: Safe for concurrent use; one mutex guards all maps.
 type MemoryStore struct {
-	mu       sync.Mutex
+	mu       sync.RWMutex
 	sessions map[string]*memoryEntry        // Guarded by mu: live sessions by ID
 	byUser   map[string]map[string]struct{} // Guarded by mu: session IDs by identity
 	byChain  map[string]string              // Guarded by mu: session ID by device chain
@@ -218,13 +218,39 @@ func (m *MemoryStore) lookup(id string, now time.Time) (*memoryEntry, error) {
 
 // Get implements Store.
 func (m *MemoryStore) Get(sessionID string, now time.Time) (Session, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	entry, err := m.lookup(sessionID, now)
-	if err != nil {
-		return Session{}, err
+	m.mu.RLock()
+	if entry, ok := m.sessions[sessionID]; ok {
+		if live(&entry.session, now) {
+			out := clone(entry.session)
+			m.mu.RUnlock()
+			return out, nil
+		}
+		m.mu.RUnlock()
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		entry, err := m.lookup(sessionID, now)
+		if err != nil {
+			return Session{}, err
+		}
+		return clone(entry.session), nil
 	}
-	return clone(entry.session), nil
+	if record, ok := m.ended[sessionID]; ok {
+		if now.Before(record.until) {
+			err := &EndedError{Reason: record.reason, AppID: record.appID, VersionID: record.versionID, RetryAfter: record.retryAfter}
+			m.mu.RUnlock()
+			return Session{}, err
+		}
+		m.mu.RUnlock()
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		entry, err := m.lookup(sessionID, now)
+		if err != nil {
+			return Session{}, err
+		}
+		return clone(entry.session), nil
+	}
+	m.mu.RUnlock()
+	return Session{}, ErrNotFound
 }
 
 // Touch implements Store.
@@ -264,16 +290,54 @@ func (m *MemoryStore) End(match Match, reason EndReason, now time.Time) int {
 	return m.EndWithRetry(match, reason, time.Time{}, now)
 }
 
+// visitMatches iterates candidate sessions narrowed by the store's secondary indexes.
+// Caller must hold mu (read or write lock).
+func (m *MemoryStore) visitMatches(match Match, fn func(id string, entry *memoryEntry)) {
+	if match.ChainID != "" {
+		if id, ok := m.byChain[match.ChainID]; ok {
+			if entry := m.sessions[id]; entry != nil && match.matches(&entry.session) {
+				fn(id, entry)
+			}
+		}
+		return
+	}
+	if match.EndUserID != "" {
+		for id := range m.byUser[match.EndUserID] {
+			if entry := m.sessions[id]; entry != nil && match.matches(&entry.session) {
+				fn(id, entry)
+			}
+		}
+		return
+	}
+	if match.OrganizationID != "" {
+		for id := range m.byOrg[match.OrganizationID] {
+			if entry := m.sessions[id]; entry != nil && match.matches(&entry.session) {
+				fn(id, entry)
+			}
+		}
+		return
+	}
+	for id, entry := range m.sessions {
+		if match.matches(&entry.session) {
+			fn(id, entry)
+		}
+	}
+}
+
 // EndWithRetry implements Store.
 func (m *MemoryStore) EndWithRetry(match Match, reason EndReason, retryAt, now time.Time) int {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	var ids []string
+	m.visitMatches(match, func(id string, entry *memoryEntry) {
+		if live(&entry.session, now) {
+			ids = append(ids, id)
+		}
+	})
 	count := 0
-	for id, entry := range m.sessions {
-		if match.matches(&entry.session) && live(&entry.session, now) {
-			if _, ok := m.end(id, reason, retryAt); ok {
-				count++
-			}
+	for _, id := range ids {
+		if _, ok := m.end(id, reason, retryAt); ok {
+			count++
 		}
 	}
 	return count
@@ -294,28 +358,56 @@ func (m *MemoryStore) EndOne(sessionID string, reason EndReason, now time.Time) 
 func (m *MemoryStore) Remove(match Match) int {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	var ids []string
+	m.visitMatches(match, func(id string, _ *memoryEntry) {
+		ids = append(ids, id)
+	})
 	count := 0
-	for id, entry := range m.sessions {
-		if match.matches(&entry.session) {
-			m.drop(id)
-			delete(m.ended, id)
-			count++
-		}
+	for _, id := range ids {
+		m.drop(id)
+		delete(m.ended, id)
+		count++
 	}
 	return count
 }
 
 // List implements Store.
 func (m *MemoryStore) List(match Match, now time.Time) []Session {
-	m.mu.Lock()
-	defer m.mu.Unlock()
+	m.mu.RLock()
+	defer m.mu.RUnlock()
 	var out []Session
-	for _, entry := range m.sessions {
-		if match.matches(&entry.session) && live(&entry.session, now) {
+	m.visitMatches(match, func(_ string, entry *memoryEntry) {
+		if live(&entry.session, now) {
 			out = append(out, clone(entry.session))
 		}
-	}
+	})
 	return out
+}
+
+// CountLive counts matching live sessions without allocating or cloning session keys.
+func (m *MemoryStore) CountLive(match Match, now time.Time) int {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	count := 0
+	m.visitMatches(match, func(_ string, entry *memoryEntry) {
+		if live(&entry.session, now) {
+			count++
+		}
+	})
+	return count
+}
+
+// CountActiveSince counts live sessions whose LastSeenAt is strictly after cutoff without cloning.
+func (m *MemoryStore) CountActiveSince(cutoff, now time.Time) int {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	count := 0
+	for _, entry := range m.sessions {
+		if live(&entry.session, now) && entry.session.LastSeenAt.After(cutoff) {
+			count++
+		}
+	}
+	return count
 }
 
 // SetHint implements Store.

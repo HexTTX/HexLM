@@ -349,3 +349,33 @@ func TestSetDefaultRestores(t *testing.T) {
 		t.Fatal("restore did not put the previous store back")
 	}
 }
+
+func TestMemoryStoreIndexedCountsAndLiveness(t *testing.T) {
+	store := NewMemoryStore()
+	mustCreate(t, store, testSession("s1", "u1", "c1", t0), 0)
+	mustCreate(t, store, testSession("s2", "u1", "c2", t0.Add(time.Minute)), 0)
+	other := testSession("s3", "u1", "c3", t0.Add(2*time.Minute))
+	other.AppID = "line-2"
+	mustCreate(t, store, other, 0)
+	orgSess := seated("s4", "c4", t0.Add(2*time.Minute))
+	if _, err := store.CreateSeated(orgSess, 2, t0.Add(2*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+
+	now := t0.Add(3 * time.Minute)
+	if got := store.CountLive(Match{AppIDs: []string{"line-1"}, EndUserID: "u1"}, now); got != 2 {
+		t.Fatalf("CountLive by user = %d, want 2", got)
+	}
+	if got := store.CountLive(Match{ChainID: "c3"}, now); got != 1 {
+		t.Fatalf("CountLive by chain = %d, want 1", got)
+	}
+	if got := store.CountLive(Match{OrganizationID: "org-1"}, now); got != 1 {
+		t.Fatalf("CountLive by org = %d, want 1", got)
+	}
+	if got := store.CountActiveSince(t0.Add(30*time.Second), now); got != 3 {
+		t.Fatalf("CountActiveSince = %d, want 3", got)
+	}
+	if got := store.CountActiveSince(t0.Add(90*time.Second), now); got != 2 {
+		t.Fatalf("CountActiveSince(90s) = %d, want 2", got)
+	}
+}

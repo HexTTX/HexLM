@@ -85,8 +85,17 @@ func (s *RiskService) ObserveOnline(session termsession.Session, now time.Time) 
 	if !concurrentChecks.pass(key, now, concurrentCheckEvery) {
 		return
 	}
-	live := termsession.Default().List(termsession.Match{AppIDs: []string{session.AppID}, EndUserID: session.EndUserID}, now)
-	if len(live) > config.GetRiskDeviceCap() {
+	match := termsession.Match{AppIDs: []string{session.AppID}, EndUserID: session.EndUserID}
+	store := termsession.Default()
+	var liveCount int
+	if counter, ok := store.(interface {
+		CountLive(termsession.Match, time.Time) int
+	}); ok {
+		liveCount = counter.CountLive(match, now)
+	} else {
+		liveCount = len(store.List(match, now))
+	}
+	if liveCount > config.GetRiskDeviceCap() {
 		s.recordScored(session.AppID, session.EndUserID, models.SignalConcurrentDevice, nil, now, signalOncePer)
 	}
 }

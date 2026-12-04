@@ -20,8 +20,14 @@ func SessionOnlineCutoff(now time.Time) time.Time {
 // heartbeat is inside the online window.
 func CountOnlineTerminalSessions(now time.Time) int64 {
 	cutoff := SessionOnlineCutoff(now)
+	store := termsession.Default()
+	if counter, ok := store.(interface {
+		CountActiveSince(time.Time, time.Time) int
+	}); ok {
+		return int64(counter.CountActiveSince(cutoff, now))
+	}
 	var count int64
-	for _, session := range termsession.Default().List(termsession.Match{}, now) {
+	for _, session := range store.List(termsession.Match{}, now) {
 		if session.LastSeenAt.After(cutoff) {
 			count++
 		}

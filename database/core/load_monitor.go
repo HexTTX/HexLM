@@ -19,7 +19,7 @@ package core
 import (
 	"context"
 	"math"
-	"runtime"
+	"runtime/metrics"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -189,10 +189,8 @@ func (m *LoadMonitor) Calculate() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	// 更新内存使用
-	var memStats runtime.MemStats
-	runtime.ReadMemStats(&memStats)
-	m.memoryUsageBytes = saturatingUint64ToInt64(memStats.Alloc)
+	// Read live heap bytes via runtime/metrics to avoid the STW pause of runtime.ReadMemStats.
+	m.memoryUsageBytes = saturatingUint64ToInt64(readLiveHeapBytes())
 
 	// 更新请求历史
 	rps := atomic.SwapInt64(&m.requestsPerSec, 0)
@@ -231,6 +229,15 @@ func maxLoadLevel(current, candidate LoadLevel) LoadLevel {
 		return candidate
 	}
 	return current
+}
+
+func readLiveHeapBytes() uint64 {
+	samples := [1]metrics.Sample{{Name: "/memory/classes/heap/objects:bytes"}}
+	metrics.Read(samples[:])
+	if samples[0].Value.Kind() == metrics.KindUint64 {
+		return samples[0].Value.Uint64()
+	}
+	return 0
 }
 
 func saturatingUint64ToInt64(value uint64) int64 {

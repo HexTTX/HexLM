@@ -95,6 +95,32 @@ func (s *SharedStore) List(match Match, now time.Time) []Session {
 	return s.current().List(match, now)
 }
 
+// CountLive counts matching live sessions without cloning when the active store supports it.
+func (s *SharedStore) CountLive(match Match, now time.Time) int {
+	cur := s.current()
+	if counter, ok := cur.(interface{ CountLive(Match, time.Time) int }); ok {
+		return counter.CountLive(match, now)
+	}
+	return len(cur.List(match, now))
+}
+
+// CountActiveSince counts live sessions active after cutoff without cloning when supported.
+func (s *SharedStore) CountActiveSince(cutoff, now time.Time) int {
+	cur := s.current()
+	if counter, ok := cur.(interface {
+		CountActiveSince(time.Time, time.Time) int
+	}); ok {
+		return counter.CountActiveSince(cutoff, now)
+	}
+	count := 0
+	for _, session := range cur.List(Match{}, now) {
+		if session.LastSeenAt.After(cutoff) {
+			count++
+		}
+	}
+	return count
+}
+
 // SetHint implements Store.
 func (s *SharedStore) SetHint(appID, endUserID string, on bool) int {
 	return s.current().SetHint(appID, endUserID, on)
