@@ -93,6 +93,8 @@ describe('EnterpriseDashboard', () => {
 
   afterEach(() => {
     mounted.splice(0).forEach(wrapper => wrapper.unmount())
+    document.body.innerHTML = ''
+    vi.unstubAllGlobals()
   })
 
   it('lets the owner pick an organization and shows its four panels', async () => {
@@ -150,5 +152,32 @@ describe('EnterpriseDashboard', () => {
     const wrapper = await mountPage()
 
     expect(wrapper.get('[data-testid="enterprise-dashboard-empty"]').text()).toContain('这条线还没有企业')
+  })
+
+  it('teleports the organization picker into the top-right header actions on desktop', async () => {
+    vi.stubGlobal('matchMedia', vi.fn((query: string) => ({
+      matches: query === '(min-width: 768px)',
+      media: query,
+      onchange: null,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+      addListener: () => undefined,
+      removeListener: () => undefined,
+      dispatchEvent: () => false,
+    })))
+    const headerActions = document.createElement('div')
+    headerActions.id = 'app-header-actions'
+    document.body.appendChild(headerActions)
+
+    useUserStore().setLogin('owner-token', { username: 'owner', role: 'admin' })
+    useAppStore().setCurrentApp('app-1')
+    mockResponses('/license/enterprises/org-lab')
+    const wrapper = await mountPage()
+
+    const picker = headerActions.querySelector('[data-testid="enterprise-dashboard-picker"]')
+    expect(picker).not.toBeNull()
+    expect(picker?.querySelector('label#enterprise-dashboard-org-label')?.classList.contains('sr-only')).toBe(true)
+    expect(picker?.querySelector('[data-testid="enterprise-dashboard-org-select"] svg')).not.toBeNull()
+    expect(wrapper.find('[data-testid="enterprise-dashboard"] [data-testid="enterprise-dashboard-picker"]').exists()).toBe(false)
   })
 })

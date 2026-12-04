@@ -3,6 +3,7 @@
 // trail, the device trail and the admin trail. The owner picks an organization of the current line;
 // an enterprise admin sees the own one.
 import { computed, onMounted, ref, watch } from 'vue';
+import { useMediaQuery } from '@vueuse/core';
 import { useRoute, useRouter } from 'vue-router';
 import { AlertTriangle, BarChart3, Building2, ChevronRight, History, MonitorSmartphone, ScrollText } from 'lucide-vue-next';
 import ListEmptyState from '@/components/ListEmptyState.vue';
@@ -10,11 +11,11 @@ import ListErrorState from '@/components/ListErrorState.vue';
 import ListLoadingState from '@/components/ListLoadingState.vue';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
-import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { ORG_ADMIN_ROLE } from '@/config/org-menu';
 import { useLatestAppRequest } from '@/composables/useLatestAppRequest';
 import { useQueryDialog } from '@/composables/useQueryDialog';
+import { useTeleportTargetAvailability } from '@/composables/useTeleportTargetAvailability';
 import api from '@/lib/axios';
 import { useAppStore } from '@/stores/app';
 import { useUserStore } from '@/stores/user';
@@ -141,6 +142,10 @@ function openOperationLog() {
 const todayLine = computed(() => usage.value ? `今天在用 ${usage.value.in_use}/${usage.value.seat_cap} · 今天拒绝 ${usage.value.refused_today} 次` : '');
 const todayShort = computed(() => usage.value ? `在用 ${usage.value.in_use}/${usage.value.seat_cap} · 拒 ${usage.value.refused_today}` : '');
 const noEnterprises = computed(() => !orgAdmin.value && !enterprisesLoading.value && !enterprisesError.value && enterprises.value.length === 0);
+
+const isHeaderPickerViewport = useMediaQuery('(min-width: 768px)');
+const { hasAppHeaderActions } = useTeleportTargetAvailability();
+const teleportPickerToHeader = computed(() => isHeaderPickerViewport.value && hasAppHeaderActions.value);
 </script>
 
 <template>
@@ -160,21 +165,36 @@ const noEnterprises = computed(() => !orgAdmin.value && !enterprisesLoading.valu
                     </ListEmptyState>
                 </CardContent>
             </Card>
-            <div v-else data-testid="enterprise-dashboard-picker" class="flex items-center gap-2">
-                <Label id="enterprise-dashboard-org-label" class="shrink-0 text-xs text-muted-foreground">企业</Label>
-                <Select :model-value="selectedId" @update:model-value="value => pick(String(value))">
-                    <SelectTrigger
-                        data-testid="enterprise-dashboard-org-select"
-                        class="app-control-panel h-9 w-full min-w-0 border-muted/70 px-3 text-xs shadow-none hover:border-primary/30 sm:h-8 sm:w-56"
-                        aria-labelledby="enterprise-dashboard-org-label"
-                    >
-                        <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                        <SelectItem v-for="item in enterprises" :key="item.organization_id" :value="item.organization_id">{{ item.name }}</SelectItem>
-                    </SelectContent>
-                </Select>
-            </div>
+            <Teleport v-else to="#app-header-actions" :disabled="!teleportPickerToHeader" defer>
+                <div
+                    data-testid="enterprise-dashboard-picker"
+                    :class="teleportPickerToHeader ? 'w-40 shrink-0' : 'w-full sm:w-56'"
+                >
+                    <label id="enterprise-dashboard-org-label" class="sr-only">选择企业</label>
+                    <Select :model-value="selectedId" @update:model-value="value => pick(String(value))">
+                        <SelectTrigger
+                            data-testid="enterprise-dashboard-org-select"
+                            :class="teleportPickerToHeader
+                                ? 'app-control-panel h-8 w-full min-w-0 text-xs'
+                                : 'app-control-panel h-9 w-full min-w-0 text-xs sm:h-8'"
+                            aria-labelledby="enterprise-dashboard-org-label"
+                        >
+                            <Building2 class="w-3.5 h-3.5 mr-2 shrink-0 text-muted-foreground" />
+                            <SelectValue placeholder="选择企业" />
+                        </SelectTrigger>
+                        <SelectContent>
+                            <SelectItem
+                                v-for="item in enterprises"
+                                :key="item.organization_id"
+                                :value="item.organization_id"
+                                class="text-xs"
+                            >
+                                {{ item.name }}
+                            </SelectItem>
+                        </SelectContent>
+                    </Select>
+                </div>
+            </Teleport>
         </template>
 
         <template v-if="base">

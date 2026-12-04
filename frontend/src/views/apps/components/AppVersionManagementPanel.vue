@@ -25,7 +25,7 @@ import {
 import { getErrorMessage } from '@/utils/errors';
 import AppCodeSignCard from './AppCodeSignCard.vue';
 import AppVersionListCard from './AppVersionListCard.vue';
-import AppVersionPublishCard from './AppVersionPublishCard.vue';
+import AppVersionPublishDialog from './AppVersionPublishDialog.vue';
 import CodeSignKeyDialog from './CodeSignKeyDialog.vue';
 import VersionManifestDialog from './VersionManifestDialog.vue';
 
@@ -46,6 +46,7 @@ const emptyForm = (): PublishVersionForm => ({ version_number: '', version_code:
 const form = reactive<PublishVersionForm>(emptyForm());
 const invalidField = ref<PublishVersionField | ''>('');
 const publishing = ref(false);
+const publishDialogOpen = ref(false);
 const publishConfirmOpen = ref(false);
 
 const lineFingerprint = ref('');
@@ -86,6 +87,8 @@ watch(() => props.appId, () => {
     versions.value = [];
     lineFingerprint.value = '';
     manifestTarget.value = null;
+    publishDialogOpen.value = false;
+    publishConfirmOpen.value = false;
     loadError.value = '';
     Object.assign(form, emptyForm(), { version_code: '1' });
     lastSuggestedCode = '1';
@@ -113,6 +116,11 @@ function updateField(field: keyof PublishVersionForm, value: string) {
 function rejectField(field: PublishVersionField, message: string) {
     invalidField.value = field;
     toast.warning(message);
+}
+
+function openPublishDialog() {
+    invalidField.value = '';
+    publishDialogOpen.value = true;
 }
 
 function requestPublish() {
@@ -146,6 +154,7 @@ async function confirmPublish() {
         insertVersion(response.data);
         toast.success(`已发布 ${response.data.version_number}，可在列表里复制公钥`);
         publishConfirmOpen.value = false;
+        publishDialogOpen.value = false;
         Object.assign(form, { ...emptyForm(), version_code: form.version_code });
         lastSuggestedCode = form.version_code;
     } catch (err: unknown) {
@@ -234,32 +243,21 @@ async function confirmDelete() {
 </script>
 
 <template>
-    <!-- The code signing card on top. Wide: publish form left, list right. Narrow: the list first, then the form. -->
-    <div data-testid="app-version-layout" class="grid items-start gap-4 lg:grid-cols-2">
+    <!-- Compact code signing strip on top; full-width version list below; publishing opens in a dialog. -->
+    <div data-testid="app-version-layout" class="space-y-4">
         <AppCodeSignCard
-            class="order-first lg:col-span-2"
             :fingerprint="lineFingerprint"
             :loading="loading && versions.length === 0"
             @edit="keyDialogOpen = true"
         />
-        <AppVersionPublishCard
-            class="order-2 lg:order-1"
-            :form="form"
-            :largest-code="largestCode"
-            :key-registered="lineFingerprint !== ''"
-            :publishing="publishing"
-            :invalid-field="invalidField"
-            @update:field="updateField"
-            @publish="requestPublish"
-        />
         <AppVersionListCard
-            class="order-1 lg:order-2"
             :versions="versions"
             :loading="loading"
             :load-error="loadError"
             :busy-id="busyId"
             :line-fingerprint="lineFingerprint"
             @retry="loadVersions"
+            @publish="openPublishDialog"
             @copy-public-key="version => copyText(version.public_key, '公钥')"
             @copy-version-id="version => copyText(version.version_id, '版本 ID')"
             @revoke="requestRevoke"
@@ -267,6 +265,17 @@ async function confirmDelete() {
             @manifest="version => manifestTarget = version"
         />
     </div>
+
+    <AppVersionPublishDialog
+        v-model:open="publishDialogOpen"
+        :form="form"
+        :largest-code="largestCode"
+        :key-registered="lineFingerprint !== ''"
+        :publishing="publishing"
+        :invalid-field="invalidField"
+        @update:field="updateField"
+        @publish="requestPublish"
+    />
 
     <CodeSignKeyDialog
         v-model:open="keyDialogOpen"

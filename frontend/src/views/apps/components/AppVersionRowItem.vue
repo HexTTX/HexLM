@@ -5,7 +5,7 @@ import { computed } from 'vue';
 import { Ban, Copy, FileCheck2, FileText, Trash2 } from 'lucide-vue-next';
 import HoverTooltip from '@/components/HoverTooltip.vue';
 import { Badge } from '@/components/ui/badge';
-import { Button, TooltipButton } from '@/components/ui/button';
+import { TooltipButton } from '@/components/ui/button';
 import { platformLabel, PUSH_STATE_LABELS, pushStatus, VERSION_STATUS_LABELS, type AppVersion, type PushState } from '@/types/version';
 import { formatDateTime, formatFileSize } from '@/utils/formatters';
 import { VERSION_TABLE_COLUMNS } from './appVersionGrid';
@@ -59,63 +59,68 @@ const handInLabel = computed(() => props.version.download_url ? '重交清单…
             : 'space-y-1.5 px-3 py-3 text-sm'"
     >
         <template v-if="layout === 'table'">
-            <div class="min-w-0">
-                <div class="flex min-w-0 items-center gap-2">
-                    <span data-testid="app-version-number" class="truncate font-mono font-semibold text-foreground">{{ version.version_number }}</span>
-                    <!-- The version ID is a copyable identifier of the version itself, so it stays beside the number. -->
-                    <HoverTooltip content="复制版本 ID">
-                        <button
-                            type="button"
-                            data-testid="app-version-id"
-                            class="inline-flex h-4 shrink-0 items-center rounded-md bg-secondary px-1.5 font-mono text-[10px] text-secondary-foreground hover:bg-primary/10 hover:text-primary"
-                            @click="emit('copy-version-id', version)"
-                        >{{ version.version_id }}</button>
-                    </HoverTooltip>
-                </div>
-                <HoverTooltip :content="notes" side="bottom">
-                    <p data-testid="app-version-title" class="mt-0.5 flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
-                        <span class="truncate">{{ version.title || '—' }}</span>
-                        <FileText v-if="notes" data-testid="app-version-notes-mark" class="h-3 w-3 shrink-0 text-muted-foreground/70" />
-                    </p>
+            <div class="flex min-w-0 items-center gap-2">
+                <HoverTooltip v-if="version.title || notes" :content="notes" side="bottom">
+                    <span data-testid="app-version-title" class="inline-flex min-w-0 items-center gap-1 text-sm font-medium text-foreground">
+                        <span v-if="version.title" class="truncate">{{ version.title }}</span>
+                        <FileText v-if="notes" data-testid="app-version-notes-mark" class="h-3.5 w-3.5 shrink-0 text-muted-foreground/70" />
+                    </span>
+                </HoverTooltip>
+                <span
+                    data-testid="app-version-number"
+                    :class="['shrink-0 font-mono font-semibold', version.title ? 'text-xs text-muted-foreground' : 'text-sm text-foreground']"
+                >{{ version.version_number }}</span>
+                <!-- The version ID is a copyable identifier of the version itself, so it stays beside the number. -->
+                <HoverTooltip content="复制版本 ID">
+                    <button
+                        type="button"
+                        data-testid="app-version-id"
+                        class="inline-flex h-4 shrink-0 items-center rounded-md bg-secondary px-1.5 font-mono text-[10px] text-secondary-foreground hover:bg-primary/10 hover:text-primary"
+                        @click="emit('copy-version-id', version)"
+                    >{{ version.version_id }}</button>
                 </HoverTooltip>
             </div>
-            <span data-testid="app-version-code" class="font-mono text-xs text-muted-foreground">{{ version.version_code }}</span>
-            <span data-testid="app-version-platform" class="truncate text-xs text-muted-foreground">{{ platformLabel(version.platform) }}</span>
-            <!-- The version state over whether it is offered as an upgrade: both are states, so they share a column. -->
-            <div data-testid="app-version-status-cell" class="flex min-w-0 flex-col items-start gap-1">
-                <Badge data-testid="app-version-status" :class="['h-5 border-transparent text-xs shadow-none', statusClass]">{{ VERSION_STATUS_LABELS[version.status] }}</Badge>
+            <span data-testid="app-version-code" class="text-center font-mono text-xs text-muted-foreground">{{ version.version_code }}</span>
+            <span data-testid="app-version-platform" class="truncate text-center text-xs text-muted-foreground">{{ platformLabel(version.platform) }}</span>
+            <!-- The version state and upgrade push state sit side by side on the full-width table. -->
+            <div data-testid="app-version-status-cell" class="flex min-w-0 items-center justify-center gap-1.5">
+                <Badge data-testid="app-version-status" :class="['h-5 shrink-0 border-transparent text-xs shadow-none', statusClass]">{{ VERSION_STATUS_LABELS[version.status] }}</Badge>
                 <HoverTooltip v-if="push" :content="pushDetail">
-                    <Badge data-testid="app-version-push" :data-push-state="push.state" :class="['h-5 border-transparent text-xs shadow-none', pushClass[push.state]]">{{ PUSH_STATE_LABELS[push.state] }}</Badge>
+                    <Badge data-testid="app-version-push" :data-push-state="push.state" :class="['h-5 shrink-0 border-transparent text-xs shadow-none', pushClass[push.state]]">{{ PUSH_STATE_LABELS[push.state] }}</Badge>
                 </HoverTooltip>
             </div>
-            <span data-testid="app-version-date" class="font-mono text-xs text-muted-foreground">{{ publishedDate }}</span>
-            <div class="flex items-center justify-end gap-1">
+            <span data-testid="app-version-date" class="text-center font-mono text-xs text-muted-foreground">{{ publishedDate }}</span>
+            <div class="flex items-center justify-center gap-1">
                 <TooltipButton data-testid="app-version-copy-key" label="复制公钥" variant="ghost" size="icon" class="h-8 w-8 text-muted-foreground hover:text-foreground" @click="emit('copy-public-key', version)">
                     <Copy class="h-4 w-4" />
                 </TooltipButton>
                 <TooltipButton v-if="canHandIn" data-testid="app-version-manifest" :label="handInLabel" variant="ghost" size="icon" class="h-8 w-8 text-muted-foreground hover:text-foreground" :disabled="busy" @click="emit('manifest', version)">
                     <FileCheck2 class="h-4 w-4" />
                 </TooltipButton>
-                <!-- Keeps the copy icon in the same column on rows that take no manifest. -->
-                <span v-else class="h-8 w-8 shrink-0" aria-hidden="true" />
-                <Button
+                <TooltipButton
                     v-if="!revoked"
                     data-testid="app-version-revoke"
+                    label="吊销版本"
                     variant="ghost"
-                    size="sm"
-                    class="h-8 px-2 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"
+                    size="icon"
+                    class="h-8 w-8 text-destructive hover:bg-destructive/10 hover:text-destructive"
                     :disabled="busy"
                     @click="emit('revoke', version)"
-                >吊销…</Button>
-                <Button
+                >
+                    <Ban class="h-4 w-4" />
+                </TooltipButton>
+                <TooltipButton
                     v-else
                     data-testid="app-version-delete"
+                    label="删除版本"
                     variant="ghost"
-                    size="sm"
-                    class="h-8 px-2 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"
+                    size="icon"
+                    class="h-8 w-8 text-destructive hover:bg-destructive/10 hover:text-destructive"
                     :disabled="busy"
                     @click="emit('delete', version)"
-                >删除…</Button>
+                >
+                    <Trash2 class="h-4 w-4" />
+                </TooltipButton>
             </div>
         </template>
 
@@ -142,11 +147,10 @@ const handInLabel = computed(() => props.version.download_url ? '重交清单…
                     >
                         <FileCheck2 class="h-4 w-4" />
                     </TooltipButton>
-                    <span v-else class="h-10 w-10 shrink-0 sm:h-8 sm:w-8" aria-hidden="true" />
                     <TooltipButton
                         v-if="!revoked"
                         data-testid="app-version-revoke"
-                        label="吊销…"
+                        label="吊销版本"
                         variant="ghost"
                         size="icon"
                         class="h-10 w-10 sm:h-8 sm:w-8 text-destructive hover:bg-destructive/10 hover:text-destructive"
@@ -158,7 +162,7 @@ const handInLabel = computed(() => props.version.download_url ? '重交清单…
                     <TooltipButton
                         v-else
                         data-testid="app-version-delete"
-                        label="删除…"
+                        label="删除版本"
                         variant="ghost"
                         size="icon"
                         class="h-10 w-10 sm:h-8 sm:w-8 text-destructive hover:bg-destructive/10 hover:text-destructive"

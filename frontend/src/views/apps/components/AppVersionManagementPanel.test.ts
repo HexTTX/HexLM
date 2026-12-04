@@ -122,6 +122,10 @@ function codeInput(wrapper: ReturnType<typeof mount>) {
   return wrapper.get<HTMLInputElement>('[data-testid="app-version-code-input"]')
 }
 
+async function openPublishDialog(wrapper: ReturnType<typeof mount>) {
+  await wrapper.get('[data-testid="app-version-open-publish"]').trigger('click')
+}
+
 describe('AppVersionManagementPanel', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -147,6 +151,9 @@ describe('AppVersionManagementPanel', () => {
     expect(row(wrapper, 'vr-bbbb-2222').find('[data-testid="app-version-revoke"]').exists()).toBe(true)
     expect(row(wrapper, 'vr-bbbb-2222').find('[data-testid="app-version-delete"]').exists()).toBe(false)
     expect(row(wrapper, 'vr-aaaa-1111').find('[data-testid="app-version-delete"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="app-version-publish-dialog"]').exists()).toBe(false)
+
+    await openPublishDialog(wrapper)
     expect(codeInput(wrapper).element.value).toBe('111')
     expect(wrapper.get('[data-testid="app-version-code-hint"]').text()).toBe('须大于 110')
   })
@@ -168,11 +175,15 @@ describe('AppVersionManagementPanel', () => {
     listWidth.value = 640
     const wrapper = await mountPanel()
 
+    expect(wrapper.get('[data-testid="app-version-open-publish"]').text()).toContain('发布新版')
     expect(wrapper.get('[data-testid="app-version-list"]').attributes('data-layout')).toBe('table')
     expect(wrapper.get('[data-testid="app-version-list-head"]').text()).toContain('发布时间')
     expect(row(wrapper, 'vr-bbbb-2222').get('[data-testid="app-version-title"]').text()).toContain('Faster canvas')
     expect(row(wrapper, 'vr-bbbb-2222').find('[data-testid="app-version-notes-mark"]').exists()).toBe(true)
-    expect(row(wrapper, 'vr-aaaa-1111').get('[data-testid="app-version-title"]').text()).toBe('—')
+    expect(row(wrapper, 'vr-bbbb-2222').get('[data-testid="app-version-revoke"]').find('svg').exists()).toBe(true)
+    expect(row(wrapper, 'vr-bbbb-2222').get('[data-testid="app-version-revoke"]').text().trim()).toBe('')
+    expect(row(wrapper, 'vr-aaaa-1111').get('[data-testid="app-version-delete"]').find('svg').exists()).toBe(true)
+    expect(row(wrapper, 'vr-aaaa-1111').find('[data-testid="app-version-title"]').exists()).toBe(false)
   })
 
   it('copies the public key and the version id', async () => {
@@ -189,6 +200,7 @@ describe('AppVersionManagementPanel', () => {
 
   it('checks the form before it asks for confirmation', async () => {
     const wrapper = await mountPanel()
+    await openPublishDialog(wrapper)
     const publish = wrapper.get('[data-testid="app-version-publish"]')
 
     await publish.trigger('click')
@@ -212,6 +224,7 @@ describe('AppVersionManagementPanel', () => {
     const wrapper = await mountPanel()
     mockedPost.mockResolvedValue({ data: version({ version_id: 'vr-cccc-3333', version_number: '1.2.0', version_code: 120 }) })
 
+    await openPublishDialog(wrapper)
     await wrapper.get('[data-testid="app-version-number-input"]').setValue('1.2.0')
     await codeInput(wrapper).setValue('120')
     await wrapper.get('[data-testid="app-version-title-input"]').setValue(' Layers ')
@@ -235,15 +248,19 @@ describe('AppVersionManagementPanel', () => {
     })
     expect(toast.success).toHaveBeenCalledWith('已发布 1.2.0，可在列表里复制公钥')
     expect(wrapper.findAll('[data-testid="app-version-row"]')[0]!.attributes('data-version-id')).toBe('vr-cccc-3333')
+    expect(wrapper.find('[data-testid="app-version-publish-confirm-dialog"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="app-version-publish-dialog"]').exists()).toBe(false)
+
+    await openPublishDialog(wrapper)
     expect(wrapper.get<HTMLInputElement>('[data-testid="app-version-number-input"]').element.value).toBe('')
     expect(codeInput(wrapper).element.value).toBe('121')
-    expect(wrapper.find('[data-testid="app-version-publish-confirm-dialog"]').exists()).toBe(false)
   })
 
   it('keeps the form and marks the field when the server refuses the version', async () => {
     const wrapper = await mountPanel()
     mockedPost.mockRejectedValue({ response: { status: 409, data: { error: '该版本号已存在' } } })
 
+    await openPublishDialog(wrapper)
     await wrapper.get('[data-testid="app-version-number-input"]').setValue('1.1.0')
     await wrapper.get('[data-testid="app-version-publish"]').trigger('click')
     await confirmButton(wrapper, 'app-version-publish-confirm').trigger('click')
@@ -292,6 +309,7 @@ describe('AppVersionManagementPanel', () => {
   it('shows the empty state and a first-load error with retry', async () => {
     const empty = await mountPanel([])
     expect(empty.get('[data-testid="app-version-empty"]').text()).toContain('还没有发布版本')
+    await openPublishDialog(empty)
     expect(codeInput(empty).element.value).toBe('1')
     expect(empty.find('[data-testid="app-version-code-hint"]').exists()).toBe(false)
     empty.unmount()
@@ -310,6 +328,7 @@ describe('AppVersionManagementPanel', () => {
 
   it('starts over when the line changes', async () => {
     const wrapper = await mountPanel()
+    await openPublishDialog(wrapper)
     await wrapper.get('[data-testid="app-version-title-input"]').setValue('Draft')
     mockedGet.mockResolvedValue({ data: { items: [] } })
 
@@ -318,6 +337,8 @@ describe('AppVersionManagementPanel', () => {
 
     expect(mockedGet).toHaveBeenLastCalledWith('/apps/line-2/versions')
     expect(wrapper.find('[data-testid="app-version-row"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="app-version-publish-dialog"]').exists()).toBe(false)
+    await openPublishDialog(wrapper)
     expect(wrapper.get<HTMLInputElement>('[data-testid="app-version-title-input"]').element.value).toBe('')
     expect(codeInput(wrapper).element.value).toBe('1')
   })
@@ -343,6 +364,7 @@ describe('AppVersionManagementPanel code signing', () => {
   it('warns while no key is registered and registers one', async () => {
     const wrapper = await mountPanel()
     expect(wrapper.get('[data-testid="app-code-sign-missing"]').text()).toContain('还没登记代码签名公钥')
+    await openPublishDialog(wrapper)
     expect(wrapper.get('[data-testid="app-version-manifest-notice"]').attributes('data-key-missing')).toBe('true')
     mockedPut.mockResolvedValue({ data: { code_sign_fp: LINE_FP, previous_fp: '' } })
 
@@ -457,6 +479,7 @@ describe('AppVersionManagementPanel code signing', () => {
       version({ version_id: 'vr-bbbb-2222', version_number: '1.1.0', version_code: 110, platform: 'windows' }),
       version({ version_id: 'vr-aaaa-1111', version_number: '1.0.0', version_code: 100, platform: 'all' }),
     ])
+    await openPublishDialog(wrapper)
     expect(wrapper.get('[data-testid="app-version-code-hint"]').text()).toBe('须大于 110')
 
     // macOS counts its own builds and those for all platforms.

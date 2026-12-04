@@ -22,6 +22,7 @@ import HexLMBrandMark from '@/components/HexLMBrandMark.vue';
 
 interface Props {
     saving: boolean;
+    showSaveActions?: boolean;
 }
 
 interface Emits {
@@ -30,7 +31,9 @@ interface Emits {
     (e: 'save'): void;
 }
 
-const props = defineProps<Props>();
+const props = withDefaults(defineProps<Props>(), {
+    showSaveActions: true,
+});
 const emit = defineEmits<Emits>();
 </script>
 
@@ -44,7 +47,7 @@ const emit = defineEmits<Emits>();
             <HexLMBrandMark class="w-7 h-7 animate-heartbeat" />
             <span class="text-base font-black tracking-tight">Hex<span class="text-hexlm-brand-accent">LM</span></span>
         </div>
-        <div class="flex min-w-0 items-center gap-2">
+        <div v-if="props.showSaveActions" class="flex min-w-0 items-center gap-2">
             <Button variant="ghost" size="sm" @click="emit('discard')" class="hidden h-9 text-xs px-4 hover:text-destructive hover:bg-destructive/5 transition-colors sm:inline-flex">放弃更改</Button>
             <Separator orientation="vertical" class="hidden h-4 sm:block" />
             <Button

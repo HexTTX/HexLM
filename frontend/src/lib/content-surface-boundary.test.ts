@@ -45,7 +45,6 @@ const batchFourAppsDocsSurfaces = [
   'views/apps/components/AppUserTierCard.vue',
   'views/apps/components/AppCodeSignCard.vue',
   'views/apps/components/AppVersionListCard.vue',
-  'views/apps/components/AppVersionPublishCard.vue',
   'views/docs/DocsApi.vue',
   'views/docs/DocsGuide.vue',
   'views/docs/DocsSdk.vue',

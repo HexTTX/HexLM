@@ -1372,10 +1372,10 @@ const handleDeleteApp = async () => {
                                         </TooltipProvider>
                                     </div>
                                 </div>
-                                <!-- 活跃/不活跃 -->
+                                <!-- 活跃/休眠 -->
                                 <div class="space-y-1">
                                     <div class="flex items-center justify-between text-xs">
-                                        <span class="text-muted-foreground">活跃 / 不活跃</span>
+                                        <span class="text-muted-foreground">活跃 / 休眠</span>
                                         <span class="tabular-nums">{{ userStats.active_users.toLocaleString() }} / {{ (userStats.total_users - userStats.active_users).toLocaleString() }}</span>
                                     </div>
                                     <div class="w-full h-4 rounded-md bg-muted overflow-hidden flex">
@@ -1396,7 +1396,7 @@ const handleDeleteApp = async () => {
                                                 <TooltipTrigger as-child>
                                                     <div class="h-full flex-1" data-testid="dashboard-inactive-users-tooltip" />
                                                 </TooltipTrigger>
-                                                <TooltipContent side="top" class="text-xs">不活跃: {{ (userStats.total_users - userStats.active_users).toLocaleString() }}</TooltipContent>
+                                                <TooltipContent side="top" class="text-xs">休眠: {{ (userStats.total_users - userStats.active_users).toLocaleString() }}</TooltipContent>
                                             </Tooltip>
                                         </TooltipProvider>
                                     </div>

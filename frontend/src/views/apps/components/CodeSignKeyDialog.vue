@@ -32,7 +32,7 @@ const decodedKey = computed(() => decodeCodeSignKey(form.publicKey));
 const keyInvalid = computed(() => form.publicKey.trim() !== '' && decodedKey.value === null);
 const confirmed = computed(() => !replacing.value || form.confirm.trim().toLowerCase() === confirmPrefix.value);
 const canSubmit = computed(() => decodedKey.value !== null && confirmed.value && !props.submitting);
-const inputClass = ['h-9 w-full min-w-0 rounded-md font-mono sm:h-8', dialogInputClass];
+const inputClass = ['app-control-panel h-9 w-full min-w-0 rounded-md font-mono sm:h-8', dialogInputClass];
 
 let fingerprintSeq = 0;
 watch(decodedKey, async key => {
