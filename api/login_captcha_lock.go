@@ -63,27 +63,36 @@ func normalizeLoginCaptchaUsername(username string) string {
 }
 
 func getLoginCaptchaLockConfig() loginCaptchaLockConfig {
+	values := GetConfigValues(
+		models.ConfigLoginCaptchaLockEnabled,
+		models.ConfigLoginCaptchaLockUserIPWindowSeconds,
+		models.ConfigLoginCaptchaLockUserIPMaxFails,
+		models.ConfigLoginCaptchaLockUserIPLockSeconds,
+		models.ConfigLoginCaptchaLockIPWindowSeconds,
+		models.ConfigLoginCaptchaLockIPMaxFails,
+		models.ConfigLoginCaptchaLockIPLockSeconds,
+	)
 	return loginCaptchaLockConfig{
-		Enabled:            getBoolConfigValue(models.ConfigLoginCaptchaLockEnabled, defaultLoginCaptchaLockEnabled),
-		UserIPWindow:       time.Duration(getIntConfigValue(models.ConfigLoginCaptchaLockUserIPWindowSeconds, defaultLoginCaptchaLockUserIPWindow)) * time.Second,
-		UserIPMaxFails:     getIntConfigValue(models.ConfigLoginCaptchaLockUserIPMaxFails, defaultLoginCaptchaLockUserIPMaxFails),
-		UserIPLockDuration: time.Duration(getIntConfigValue(models.ConfigLoginCaptchaLockUserIPLockSeconds, defaultLoginCaptchaLockUserIPSeconds)) * time.Second,
-		IPWindow:           time.Duration(getIntConfigValue(models.ConfigLoginCaptchaLockIPWindowSeconds, defaultLoginCaptchaLockIPWindow)) * time.Second,
-		IPMaxFails:         getIntConfigValue(models.ConfigLoginCaptchaLockIPMaxFails, defaultLoginCaptchaLockIPMaxFails),
-		IPLockDuration:     time.Duration(getIntConfigValue(models.ConfigLoginCaptchaLockIPLockSeconds, defaultLoginCaptchaLockIPSeconds)) * time.Second,
+		Enabled:            parseBoolConfigValue(values[models.ConfigLoginCaptchaLockEnabled], defaultLoginCaptchaLockEnabled),
+		UserIPWindow:       time.Duration(parseIntConfigValue(values[models.ConfigLoginCaptchaLockUserIPWindowSeconds], defaultLoginCaptchaLockUserIPWindow)) * time.Second,
+		UserIPMaxFails:     parseIntConfigValue(values[models.ConfigLoginCaptchaLockUserIPMaxFails], defaultLoginCaptchaLockUserIPMaxFails),
+		UserIPLockDuration: time.Duration(parseIntConfigValue(values[models.ConfigLoginCaptchaLockUserIPLockSeconds], defaultLoginCaptchaLockUserIPSeconds)) * time.Second,
+		IPWindow:           time.Duration(parseIntConfigValue(values[models.ConfigLoginCaptchaLockIPWindowSeconds], defaultLoginCaptchaLockIPWindow)) * time.Second,
+		IPMaxFails:         parseIntConfigValue(values[models.ConfigLoginCaptchaLockIPMaxFails], defaultLoginCaptchaLockIPMaxFails),
+		IPLockDuration:     time.Duration(parseIntConfigValue(values[models.ConfigLoginCaptchaLockIPLockSeconds], defaultLoginCaptchaLockIPSeconds)) * time.Second,
 	}
 }
 
-func getBoolConfigValue(key string, defaultValue bool) bool {
-	value := strings.TrimSpace(strings.ToLower(GetConfigValue(key)))
+func parseBoolConfigValue(raw string, defaultValue bool) bool {
+	value := strings.TrimSpace(strings.ToLower(raw))
 	if value == "" {
 		return defaultValue
 	}
 	return value == "true"
 }
 
-func getIntConfigValue(key string, defaultValue int) int {
-	value := strings.TrimSpace(GetConfigValue(key))
+func parseIntConfigValue(raw string, defaultValue int) int {
+	value := strings.TrimSpace(raw)
 	if value == "" {
 		return defaultValue
 	}
@@ -92,6 +101,14 @@ func getIntConfigValue(key string, defaultValue int) int {
 		return defaultValue
 	}
 	return parsed
+}
+
+func getBoolConfigValue(key string, defaultValue bool) bool {
+	return parseBoolConfigValue(GetConfigValue(key), defaultValue)
+}
+
+func getIntConfigValue(key string, defaultValue int) int {
+	return parseIntConfigValue(GetConfigValue(key), defaultValue)
 }
 
 func buildLoginCaptchaUserIPHash(username, ip string) string {

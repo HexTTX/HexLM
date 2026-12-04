@@ -77,6 +77,7 @@ func MigrateGlobalSenderConfigs(db *gorm.DB) error {
 		}); err != nil {
 			return err
 		}
+		InvalidateSystemConfigCache(db, legacySenderKeys[channel]...)
 	}
 	return nil
 }

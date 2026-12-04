@@ -64,3 +64,8 @@ func maskSystemConfigValue(value string) string {
 func GetConfigValue(key string) string {
 	return serviceProvider().SystemConfig().GetValue(key)
 }
+
+// GetConfigValues 批量获取配置值（内部使用，走缓存与批量回源）
+func GetConfigValues(keys ...string) map[string]string {
+	return serviceProvider().SystemConfig().GetValues(keys...)
+}

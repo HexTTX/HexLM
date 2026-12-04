@@ -25,6 +25,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"hexlm/config"
 	"hexlm/database/models"
@@ -318,4 +319,49 @@ func TestSystemConfigServiceSaveCategoryConfigsRejectsInvalidCategory(t *testing
 	})
 	require.Error(t, err)
 	require.True(t, errors.Is(err, ErrInvalidSystemConfigCategory))
+}
+
+func TestSystemConfigServiceCachesReadsAndInvalidatesOnWrite(t *testing.T) {
+	db := setupSystemConfigServiceTestDB(t)
+	service := NewSystemConfigService(db)
+	secService := NewSecurityCenterService(db)
+
+	var queryCount int
+	require.NoError(t, db.Callback().Query().After("gorm:query").Register("test:count_sys_cfg", func(tx *gorm.DB) {
+		queryCount++
+	}))
+
+	// Missing key should be negatively cached after the first lookup.
+	require.Equal(t, "", service.GetValue(models.ConfigLoginCaptchaEnabled))
+	require.Equal(t, 1, queryCount)
+	require.Equal(t, "", service.GetValue(models.ConfigLoginCaptchaEnabled))
+	require.Equal(t, 1, queryCount)
+
+	// Writing via SecurityCenterService invalidates the cached key immediately.
+	require.NoError(t, secService.SaveConfig(models.ConfigLoginCaptchaEnabled, "true", time.Now()))
+	queryCount = 0
+	require.Equal(t, "true", service.GetValue(models.ConfigLoginCaptchaEnabled))
+	require.Equal(t, 1, queryCount)
+	require.Equal(t, "true", service.GetValue(models.ConfigLoginCaptchaEnabled))
+	require.Equal(t, 1, queryCount)
+
+	// Batch GetValues fetches all missing keys in a single query and caches them.
+	queryCount = 0
+	values := service.GetValues(
+		models.ConfigLoginCaptchaEnabled,
+		models.ConfigLoginCaptchaLockEnabled,
+		models.ConfigLoginCaptchaLockUserIPMaxFails,
+	)
+	require.Equal(t, "true", values[models.ConfigLoginCaptchaEnabled])
+	require.Equal(t, "", values[models.ConfigLoginCaptchaLockEnabled])
+	require.Equal(t, 1, queryCount)
+
+	// Repeating the batch lookup hits the cache with zero DB queries.
+	values2 := service.GetValues(
+		models.ConfigLoginCaptchaEnabled,
+		models.ConfigLoginCaptchaLockEnabled,
+		models.ConfigLoginCaptchaLockUserIPMaxFails,
+	)
+	require.Equal(t, values, values2)
+	require.Equal(t, 1, queryCount)
 }

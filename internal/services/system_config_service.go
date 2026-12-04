@@ -17,9 +17,12 @@
 package services
 
 import (
+	"database/sql"
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
+	"time"
 
 	"hexlm/database/models"
 	"hexlm/internal/kit"
@@ -108,17 +111,158 @@ func (s *SystemConfigService) MapByCategoryWithError(category string) (map[strin
 	return result, nil
 }
 
-// GetValue 获取单个配置值。不存在或查询失败时返回空字符串。
+const (
+	systemConfigCacheTTL            = 30 * time.Second
+	systemConfigCacheJitterFraction = 0.10
+)
+
+type cachedSystemConfigEntry struct {
+	value     string
+	expiresAt time.Time
+}
+
+type systemConfigCacheKey struct {
+	db  *sql.DB
+	key string
+}
+
+var (
+	systemConfigCacheMu     sync.RWMutex
+	systemConfigCacheStore  = map[systemConfigCacheKey]cachedSystemConfigEntry{}
+	systemConfigValueFlight kit.Singleflight[string]
+)
+
+func systemConfigSQLDB(db *gorm.DB) *sql.DB {
+	if db == nil {
+		return nil
+	}
+	sqlDB, err := db.DB()
+	if err != nil {
+		return nil
+	}
+	return sqlDB
+}
+
+func getCachedSystemConfigValue(sqlDB *sql.DB, key string, now time.Time) (string, bool) {
+	if sqlDB == nil {
+		return "", false
+	}
+	systemConfigCacheMu.RLock()
+	entry, ok := systemConfigCacheStore[systemConfigCacheKey{db: sqlDB, key: key}]
+	systemConfigCacheMu.RUnlock()
+	if !ok || !now.Before(entry.expiresAt) {
+		return "", false
+	}
+	return entry.value, true
+}
+
+func setCachedSystemConfigValue(sqlDB *sql.DB, key, value string, now time.Time) {
+	if sqlDB == nil {
+		return
+	}
+	ttl := kit.JitterDuration(systemConfigCacheTTL, systemConfigCacheJitterFraction)
+	systemConfigCacheMu.Lock()
+	systemConfigCacheStore[systemConfigCacheKey{db: sqlDB, key: key}] = cachedSystemConfigEntry{
+		value:     value,
+		expiresAt: now.Add(ttl),
+	}
+	systemConfigCacheMu.Unlock()
+}
+
+// InvalidateSystemConfigCache drops cached system_configs entries for db after writes.
+// When keys is empty, every cached key for db is removed.
+func InvalidateSystemConfigCache(db *gorm.DB, keys ...string) {
+	sqlDB := systemConfigSQLDB(db)
+	if sqlDB == nil {
+		return
+	}
+	systemConfigCacheMu.Lock()
+	defer systemConfigCacheMu.Unlock()
+	if len(keys) == 0 {
+		for k := range systemConfigCacheStore {
+			if k.db == sqlDB {
+				delete(systemConfigCacheStore, k)
+			}
+		}
+		return
+	}
+	for _, key := range keys {
+		delete(systemConfigCacheStore, systemConfigCacheKey{db: sqlDB, key: key})
+	}
+}
+
+// GetValue 获取单个配置值（带短 TTL 缓存、负缓存与 singleflight）。不存在或查询失败时返回空字符串。
 func (s *SystemConfigService) GetValue(key string) string {
-	var config models.SystemConfig
-	if err := s.db.Where("key = ?", key).First(&config).Error; err != nil {
-		return ""
+	sqlDB := systemConfigSQLDB(s.db)
+	now := time.Now()
+	if cached, ok := getCachedSystemConfigValue(sqlDB, key, now); ok {
+		return cached
 	}
-	value, ok := runtimeSystemConfigValue(config)
-	if !ok {
-		return ""
+
+	flightKey := fmt.Sprintf("%p:%s", sqlDB, key)
+	val, _ := systemConfigValueFlight.Do(flightKey, func() (string, error) {
+		if cached, ok := getCachedSystemConfigValue(sqlDB, key, time.Now()); ok {
+			return cached, nil
+		}
+		var cfg models.SystemConfig
+		if err := s.db.Where("key = ?", key).First(&cfg).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				setCachedSystemConfigValue(sqlDB, key, "", time.Now())
+			}
+			return "", nil
+		}
+		value, ok := runtimeSystemConfigValue(cfg)
+		if !ok {
+			setCachedSystemConfigValue(sqlDB, key, "", time.Now())
+			return "", nil
+		}
+		setCachedSystemConfigValue(sqlDB, key, value, time.Now())
+		return value, nil
+	})
+	return val
+}
+
+// GetValues 批量获取多个配置值，命中缓存的 key 直接返回，未命中的 key 合并为单次 IN 查询并回填缓存。
+func (s *SystemConfigService) GetValues(keys ...string) map[string]string {
+	result := make(map[string]string, len(keys))
+	if len(keys) == 0 {
+		return result
 	}
-	return value
+	sqlDB := systemConfigSQLDB(s.db)
+	now := time.Now()
+	missing := make([]string, 0, len(keys))
+	seenMissing := make(map[string]struct{}, len(keys))
+	for _, key := range keys {
+		if cached, ok := getCachedSystemConfigValue(sqlDB, key, now); ok {
+			result[key] = cached
+			continue
+		}
+		if _, dup := seenMissing[key]; !dup {
+			seenMissing[key] = struct{}{}
+			missing = append(missing, key)
+		}
+	}
+	if len(missing) == 0 {
+		return result
+	}
+
+	var rows []models.SystemConfig
+	if err := s.db.Where("key IN ?", missing).Find(&rows).Error; err != nil {
+		return result
+	}
+	found := make(map[string]string, len(rows))
+	for _, cfg := range rows {
+		if value, ok := runtimeSystemConfigValue(cfg); ok {
+			found[cfg.Key] = value
+		}
+	}
+	fetchedAt := time.Now()
+	for _, key := range missing {
+		val := found[key]
+		result[key] = val
+		setCachedSystemConfigValue(sqlDB, key, val, fetchedAt)
+	}
+	return result
 }
 
 // SaveCategoryConfigs 保存指定类别的配置。未知 key 会被忽略。
@@ -134,7 +278,7 @@ func (s *SystemConfigService) SaveCategoryConfigs(category string, values map[st
 	}
 	acceptedValues := filterSystemConfigValues(values, allowedSet)
 
-	return s.db.Transaction(func(tx *gorm.DB) error {
+	err := s.db.Transaction(func(tx *gorm.DB) error {
 		mergedValues, err := loadCategoryValuesWithDB(tx, category)
 		if err != nil {
 			return err
@@ -171,6 +315,14 @@ func (s *SystemConfigService) SaveCategoryConfigs(category string, values map[st
 		}
 		return nil
 	})
+	if err == nil {
+		keys := make([]string, 0, len(acceptedValues))
+		for key := range acceptedValues {
+			keys = append(keys, key)
+		}
+		InvalidateSystemConfigCache(s.db, keys...)
+	}
+	return err
 }
 
 func filterSystemConfigValues(values map[string]string, allowed map[string]bool) map[string]string {

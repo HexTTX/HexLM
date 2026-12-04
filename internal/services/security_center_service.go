@@ -75,7 +75,7 @@ func (s *SecurityCenterService) SaveConfigs(configs []SecurityCenterConfigInput,
 		now = time.Now()
 	}
 
-	return s.db.Transaction(func(tx *gorm.DB) error {
+	err := s.db.Transaction(func(tx *gorm.DB) error {
 		for _, input := range configs {
 			cfg := models.SystemConfig{
 				ID:        uuid.New().String(),
@@ -94,6 +94,14 @@ func (s *SecurityCenterService) SaveConfigs(configs []SecurityCenterConfigInput,
 		}
 		return nil
 	})
+	if err == nil {
+		keys := make([]string, 0, len(configs))
+		for _, input := range configs {
+			keys = append(keys, input.Key)
+		}
+		InvalidateSystemConfigCache(s.db, keys...)
+	}
+	return err
 }
 
 // CreateJWTActionLog 写入 JWT 操作日志。
