@@ -43,7 +43,7 @@ func MigrateGlobalSenderConfigs(db *gorm.DB) error {
 		if err != nil {
 			return err
 		}
-		row, ok := legacySenderConfig(channel, values)
+		input, ok := legacySenderInput(channel, values)
 		if !ok {
 			continue
 		}
@@ -63,8 +63,11 @@ func MigrateGlobalSenderConfigs(db *gorm.DB) error {
 				if count > 0 {
 					continue
 				}
-				copyRow := row
-				copyRow.ID, copyRow.UserID, copyRow.UpdatedBy = uuid.NewString(), owner, owner
+				// Assign each owner's row ID before sealing so bound AAD matches the persisted row.
+				copyRow := models.SenderConfig{ID: uuid.NewString(), UserID: owner, UpdatedBy: owner}
+				if err := applySenderConfigInput(&copyRow, input); err != nil {
+					return err
+				}
 				if err := tx.Create(&copyRow).Error; err != nil {
 					return err
 				}
@@ -78,9 +81,8 @@ func MigrateGlobalSenderConfigs(db *gorm.DB) error {
 	return nil
 }
 
-// legacySenderConfig builds a service from the decrypted global settings of one channel, or
-// reports false when they are not complete enough to send.
-func legacySenderConfig(channel string, values map[string]string) (models.SenderConfig, bool) {
+// legacySenderInput builds and validates the input from decrypted global settings of one channel.
+func legacySenderInput(channel string, values map[string]string) (SenderConfigInput, bool) {
 	get := func(key string) string { return strings.TrimSpace(values[key]) }
 	var input SenderConfigInput
 	if channel == models.SenderChannelEmail {
@@ -101,9 +103,9 @@ func legacySenderConfig(channel string, values map[string]string) (models.Sender
 			TemplateVar: get(models.ConfigSMSTemplateVar), Enabled: get(models.ConfigSMSEnabled) == "true",
 		}
 	}
-	var row models.SenderConfig
-	if err := applySenderConfigInput(&row, input); err != nil {
-		return models.SenderConfig{}, false
+	probe := models.SenderConfig{ID: "probe"}
+	if err := applySenderConfigInput(&probe, input); err != nil {
+		return SenderConfigInput{}, false
 	}
-	return row, true
+	return input, true
 }
