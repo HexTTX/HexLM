@@ -103,8 +103,9 @@ const closeDeleteDialog = (open: boolean) => {
                     <Button
                         v-if="canAdd"
                         data-testid="system-oauth-apps-add-button"
+                        variant="outline"
                         size="sm"
-                        class="hidden h-8 text-xs sm:inline-flex"
+                        class="app-control-panel hidden h-8 text-xs sm:inline-flex"
                         @click="router.push(OAUTH_APP_ADD_PATH)"
                     >
                         <Plus class="w-3.5 h-3.5 mr-1.5" /> 新建
@@ -129,7 +130,7 @@ const closeDeleteDialog = (open: boolean) => {
                                 v-for="app in apps"
                                 :key="app.issuer"
                                 :data-testid="`system-oauth-app-row-${app.issuer}`"
-                                :class="['group grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 px-3 py-2 sm:gap-0 sm:px-0 sm:py-0', OAUTH_APP_COLUMNS]"
+                                :class="['group grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 px-3 py-2 transition-colors hover:bg-muted/30 sm:gap-0 sm:px-0 sm:py-0', OAUTH_APP_COLUMNS]"
                             >
                                 <div class="flex min-w-0 items-center gap-2 sm:px-3 sm:py-2">
                                     <div :class="cn('flex h-8 w-8 shrink-0 items-center justify-center rounded-lg', oauthIssuerStyles[app.issuer].bg)">
@@ -143,7 +144,7 @@ const closeDeleteDialog = (open: boolean) => {
                                 <div class="flex items-center justify-end sm:order-4 sm:justify-center sm:self-stretch">
                                     <Badge
                                         :data-testid="`system-oauth-app-${app.issuer}-status`"
-                                        :class="cn('h-5 shrink-0 text-xs', app.enabled ? 'bg-green-500/10 text-green-500' : 'bg-red-500/10 text-red-500')"
+                                        :class="cn('h-5 shrink-0 whitespace-nowrap text-xs', app.enabled ? 'bg-green-500/10 text-green-500' : 'bg-red-500/10 text-red-500')"
                                     >{{ app.enabled ? '已启用' : '已停用' }}</Badge>
                                 </div>
                                 <div class="col-span-2 min-w-0 sm:order-2 sm:col-span-1 sm:flex sm:flex-col sm:justify-center sm:self-stretch sm:px-3 sm:py-2">
@@ -159,7 +160,7 @@ const closeDeleteDialog = (open: boolean) => {
                                         <Copy class="h-3.5 w-3.5" />
                                     </TooltipButton>
                                 </div>
-                                <div class="col-span-2 flex items-center justify-end gap-0.5 sm:order-5 sm:col-span-1 sm:self-stretch sm:px-2">
+                                <div class="col-span-2 flex items-center justify-end gap-0.5 sm:order-5 sm:col-span-1 sm:justify-center sm:self-stretch sm:px-2">
                                     <TooltipButton
                                         :data-testid="`system-oauth-app-${app.issuer}-edit`"
                                         label="应用配置"

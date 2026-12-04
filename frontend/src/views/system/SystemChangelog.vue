@@ -424,8 +424,9 @@ const handleDelete = async () => {
     <Teleport to="#page-header-actions" defer>
         <Button
             v-if="canManageChangelog && isWideDesktopViewport"
+            variant="outline"
             size="sm"
-            class="hidden h-8 text-xs xl:inline-flex"
+            class="app-control-panel hidden h-8 text-xs xl:inline-flex"
             @click="openPublishDialog"
         >
             <Plus class="w-3.5 h-3.5 mr-1.5" /> 发布日志
@@ -472,13 +473,13 @@ const handleDelete = async () => {
         <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
             <Card class="app-content-panel shadow-none border-muted">
                 <CardContent class="p-2.5 text-center md:p-3" data-testid="changelog-stat-total">
-                    <p class="text-xl font-black text-primary md:text-2xl">{{ changelogStats.total }}</p>
+                    <p class="font-mono text-xl font-bold tabular-nums text-primary md:text-2xl">{{ changelogStats.total }}</p>
                     <p class="text-[10px] text-muted-foreground">版本总数</p>
                 </CardContent>
             </Card>
             <Card class="app-content-panel shadow-none border-muted border-green-500/20">
                 <CardContent class="p-2.5 text-center md:p-3" data-testid="changelog-stat-feature">
-                    <p class="text-xl font-black text-green-600 md:text-2xl">
+                    <p class="font-mono text-xl font-bold tabular-nums text-green-600 md:text-2xl">
                         {{ changelogStats.feature }}
                     </p>
                     <p class="text-[10px] text-muted-foreground">新功能</p>
@@ -486,7 +487,7 @@ const handleDelete = async () => {
             </Card>
             <Card class="app-content-panel shadow-none border-muted border-blue-500/20">
                 <CardContent class="p-2.5 text-center md:p-3" data-testid="changelog-stat-fix">
-                    <p class="text-xl font-black text-blue-600 md:text-2xl">
+                    <p class="font-mono text-xl font-bold tabular-nums text-blue-600 md:text-2xl">
                         {{ changelogStats.fix }}
                     </p>
                     <p class="text-[10px] text-muted-foreground">问题修复</p>
@@ -494,7 +495,7 @@ const handleDelete = async () => {
             </Card>
             <Card class="app-content-panel shadow-none border-muted border-purple-500/20">
                 <CardContent class="p-2.5 text-center md:p-3" data-testid="changelog-stat-improve">
-                    <p class="text-xl font-black text-purple-600 md:text-2xl">
+                    <p class="font-mono text-xl font-bold tabular-nums text-purple-600 md:text-2xl">
                         {{ changelogStats.improve }}
                     </p>
                     <p class="text-[10px] text-muted-foreground">性能优化</p>
@@ -516,26 +517,26 @@ const handleDelete = async () => {
                 v-for="(log, index) in changelog"
                 :key="log.version"
                 :data-testid="`changelog-version-card-${log.version}`"
-                class="app-content-panel overflow-hidden shadow-none border-muted transition-all duration-200 cursor-pointer hover:border-primary/30 hover:shadow-lg hover:shadow-primary/10 md:hover:scale-[1.01]"
+                class="app-content-panel overflow-hidden shadow-none border-muted transition-all duration-200 cursor-pointer hover:border-primary/30 md:hover:scale-[1.01]"
             >
                 <CardContent class="p-0">
                     <button
                         @click="toggleVersion(log.version)"
                         :data-testid="`changelog-version-toggle-${log.version}`"
-                        class="w-full p-3 flex flex-col gap-3 hover:bg-background/70 transition-colors md:flex-row md:items-center md:justify-between md:p-4"
+                        class="w-full p-3 flex flex-col gap-3 hover:bg-muted/30 transition-colors md:flex-row md:items-center md:justify-between md:p-4"
                     >
                         <div
                             class="flex w-full items-center justify-between gap-3 md:w-auto md:justify-start md:space-x-3"
                             :data-testid="`changelog-version-primary-${log.version}`"
                         >
                             <div class="flex items-center space-x-2">
-                                <GitCommit class="w-5 h-5 text-primary" />
-                                <span class="text-lg font-bold">v{{ log.version }}</span>
-                                <Badge v-if="hasDisplayTag(log, index)" :class="getDisplayTagClass(log, index)">
+                                <GitCommit class="w-4 h-4 text-primary" />
+                                <span class="font-mono text-base font-semibold tabular-nums">v{{ log.version }}</span>
+                                <Badge v-if="hasDisplayTag(log, index)" :class="cn('whitespace-nowrap', getDisplayTagClass(log, index))">
                                     {{ getDisplayTagLabel(log, index) }}
                                 </Badge>
                             </div>
-                            <div class="flex items-center gap-2 text-xs text-muted-foreground md:hidden">
+                            <div class="flex items-center gap-2 font-mono text-xs tabular-nums text-muted-foreground md:hidden">
                                 <Calendar class="w-3 h-3" />
                                 <span>{{ log.date }}</span>
                                 <component :is="expandedVersions.includes(log.version) ? ChevronUp : ChevronDown"
@@ -552,11 +553,11 @@ const handleDelete = async () => {
                             >
                                 <Badge v-for="type in ['feature', 'fix', 'improve', 'breaking']" :key="type"
                                     v-show="log.changes.some(c => c.type === type)"
-                                    :class="cn('shrink-0 text-[8px] px-1', typeConfig[type]?.bg || '', typeConfig[type]?.color || '')">
+                                    :class="cn('shrink-0 font-mono text-[8px] tabular-nums px-1', typeConfig[type]?.bg || '', typeConfig[type]?.color || '')">
                                     {{ log.changes.filter(c => c.type === type).length }}
                                 </Badge>
                             </div>
-                            <div class="hidden items-center space-x-1 text-xs text-muted-foreground md:flex">
+                            <div class="hidden items-center space-x-1 font-mono text-xs tabular-nums text-muted-foreground md:flex">
                                 <Calendar class="w-3 h-3" />
                                 <span>{{ log.date }}</span>
                             </div>
@@ -579,8 +580,8 @@ const handleDelete = async () => {
                         <div class="pt-4 space-y-2">
                             <div v-for="(change, idx) in log.changes" :key="idx"
                                 :data-testid="`changelog-change-${log.version}-${idx}`"
-                                class="flex flex-col items-start gap-2 p-2 rounded-lg hover:bg-background/70 transition-colors md:grid md:grid-cols-[80px_minmax(0,1fr)] md:gap-3">
-                                <Badge :class="cn('text-[10px] shrink-0', getTypeConfig(change.type).bg, getTypeConfig(change.type).color)">
+                                class="flex flex-col items-start gap-2 p-2 rounded-lg hover:bg-muted/30 transition-colors md:grid md:grid-cols-[80px_minmax(0,1fr)] md:gap-3">
+                                <Badge :class="cn('whitespace-nowrap text-[10px] shrink-0', getTypeConfig(change.type).bg, getTypeConfig(change.type).color)">
                                     <component :is="getTypeConfig(change.type).icon" class="w-3 h-3 mr-1" />
                                     {{ getTypeConfig(change.type).label || change.type }}
                                 </Badge>
@@ -637,25 +638,25 @@ const handleDelete = async () => {
                 <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
                     <div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
                         <div class="space-y-1.5">
-                            <Label for="changelog-version" class="block text-xs font-bold opacity-70 uppercase">版本号</Label>
+                            <Label for="changelog-version" class="block text-xs font-medium text-muted-foreground">版本号</Label>
                             <div class="relative">
                                 <Input
                                     id="changelog-version"
                                     v-model="publishForm.version"
                                     :placeholder="suggestedVersion"
-                                    :class="cn('h-9 w-full min-w-0 rounded-md font-mono sm:h-8', versionError && 'border-red-500 focus-visible:ring-red-500')"
+                                    :class="cn('app-control-panel h-9 w-full min-w-0 rounded-md font-mono tabular-nums sm:h-8', versionError && 'border-red-500 focus-visible:ring-red-500')"
                                 />
                                 <Check v-if="publishForm.version && !versionError" class="absolute right-2.5 top-1/2 -translate-y-1/2 w-4 h-4 text-green-500" />
                             </div>
                             <p v-if="versionError" class="text-[10px] text-red-500">{{ versionError }}</p>
-                            <p v-else-if="!publishForm.version" class="text-[10px] text-muted-foreground">建议: {{ suggestedVersion }}</p>
+                            <p v-else-if="!publishForm.version" class="font-mono text-[10px] tabular-nums text-muted-foreground">建议: {{ suggestedVersion }}</p>
                         </div>
                         <div class="space-y-1.5">
-                            <Label for="changelog-date" class="block text-xs font-bold opacity-70 uppercase">发布日期</Label>
-                            <Input id="changelog-date" v-model="publishForm.date" type="date" :class="['changelog-date-input h-9 w-full min-w-0 rounded-md sm:h-8', dialogInputClass]" />
+                            <Label for="changelog-date" class="block text-xs font-medium text-muted-foreground">发布日期</Label>
+                            <Input id="changelog-date" v-model="publishForm.date" type="date" :class="['changelog-date-input h-9 w-full min-w-0 rounded-md font-mono tabular-nums sm:h-8', dialogInputClass]" />
                         </div>
                         <div class="space-y-1.5">
-                            <Label for="changelog-tag" class="block text-xs font-bold opacity-70 uppercase">版本标签</Label>
+                            <Label for="changelog-tag" class="block text-xs font-medium text-muted-foreground">版本标签</Label>
                             <Select id="changelog-tag" v-model="publishForm.tag">
                                 <SelectTrigger :class="['h-9 w-full min-w-0 sm:h-8 sm:py-0', dialogSelectTriggerClass]"><SelectValue placeholder="无标签" /></SelectTrigger>
                                 <SelectContent>
@@ -774,7 +775,7 @@ const handleDelete = async () => {
                 </div>
 
                 <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 space-y-3">
-                    <p data-testid="changelog-preview-heading" class="text-xs font-bold opacity-70 uppercase flex items-center">
+                    <p data-testid="changelog-preview-heading" class="text-xs font-medium text-muted-foreground flex items-center">
                         <Eye class="w-3 h-3 mr-1.5" /> 发布预览
                     </p>
                     <Card class="shadow-none border-muted">

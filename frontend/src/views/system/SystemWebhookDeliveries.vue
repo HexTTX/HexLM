@@ -229,7 +229,7 @@ async function redeliver() {
                                 data-testid="system-webhook-delivery-row"
                                 role="button"
                                 tabindex="0"
-                                :class="['flex cursor-pointer items-center gap-3 px-3 py-2.5 hover:bg-muted/40 lg:grid lg:gap-0 lg:px-0', WEBHOOK_DELIVERY_COLUMNS]"
+                                :class="['flex cursor-pointer items-center gap-3 px-3 py-2.5 transition-colors hover:bg-muted/30 lg:grid lg:gap-0 lg:px-0', WEBHOOK_DELIVERY_COLUMNS]"
                                 @click="openDetail(item)"
                                 @keydown.enter="openDetail(item)"
                             >
@@ -253,10 +253,10 @@ async function redeliver() {
                                     </Badge>
                                 </div>
                                 <div class="flex shrink-0 flex-col items-end gap-0.5 lg:px-3">
-                                    <Badge data-testid="system-webhook-delivery-status" variant="outline" :class="cn('h-5 px-1.5 text-xs shadow-none', DELIVERY_STATUS_CLASSES[item.status])">
+                                    <Badge data-testid="system-webhook-delivery-status" variant="outline" :class="cn('h-5 whitespace-nowrap px-1.5 text-xs shadow-none', DELIVERY_STATUS_CLASSES[item.status])">
                                         {{ DELIVERY_STATUS_LABELS[item.status] }}
                                     </Badge>
-                                    <span data-testid="system-webhook-delivery-when" class="text-[11px] tabular-nums text-muted-foreground">{{ deliveryStatusWords(item) }}</span>
+                                    <span data-testid="system-webhook-delivery-when" class="font-mono text-[11px] tabular-nums text-muted-foreground">{{ deliveryStatusWords(item) }}</span>
                                 </div>
                                 <TooltipButton
                                     v-if="item.status === 'Dead'"
@@ -264,12 +264,12 @@ async function redeliver() {
                                     label="重投"
                                     variant="ghost"
                                     size="icon"
-                                    class="h-8 w-8 shrink-0"
+                                    class="h-8 w-8 shrink-0 text-muted-foreground hover:text-foreground lg:justify-self-center"
                                     @click.stop="redelivering = item"
                                 >
                                     <RotateCcw class="h-3.5 w-3.5" />
                                 </TooltipButton>
-                                <span v-else class="h-8 w-8 shrink-0" aria-hidden="true" />
+                                <span v-else class="h-8 w-8 shrink-0 lg:justify-self-center" aria-hidden="true" />
                             </div>
                         </div>
                     </CardContent>
@@ -288,8 +288,8 @@ async function redeliver() {
                 <Button variant="ghost" size="sm" class="h-9 px-3 text-xs font-bold text-muted-foreground transition-colors hover:bg-primary/5 hover:text-primary" @click="router.push(WEBHOOKS_TAB_PATH)">
                     <ArrowLeft class="w-3.5 h-3.5 mr-1.5" />返回列表
                 </Button>
-                <span v-if="loaded" data-testid="system-webhook-deliveries-count" class="text-xs text-muted-foreground">
-                    已列出 <span class="font-bold text-foreground">{{ items.length }}</span> 条<span v-if="nextCursor">，还有更多</span>
+                <span v-if="loaded" data-testid="system-webhook-deliveries-count" class="text-xs tabular-nums text-muted-foreground">
+                    已列出 <span class="font-mono font-bold text-foreground">{{ items.length }}</span> 条<span v-if="nextCursor">，还有更多</span>
                 </span>
             </div>
         </Teleport>

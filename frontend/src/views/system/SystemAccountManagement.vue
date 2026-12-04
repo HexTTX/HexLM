@@ -926,11 +926,12 @@ onMounted(loadAccounts);
                 <h2 class="text-base font-semibold leading-6">账户管理</h2>
             </div>
             <Button
-                class="h-8 w-8 shrink-0 gap-0 px-0 md:w-auto md:gap-2 md:px-4"
+                variant="outline"
+                class="app-control-panel h-8 w-8 shrink-0 gap-0 px-0 text-xs md:w-auto md:gap-1.5 md:px-3"
                 data-testid="account-management-create-button"
                 @click="openCreateDrawer"
             >
-                <Plus class="h-4 w-4" />
+                <Plus class="h-3.5 w-3.5" />
                 <span class="hidden md:inline">新建账户</span>
             </Button>
         </div>
@@ -1121,7 +1122,7 @@ onMounted(loadAccounts);
                 <span class="text-center">会话</span>
                 <span>创建日期</span>
                 <span>最后登录</span>
-                <span class="text-right">操作</span>
+                <span class="text-center">操作</span>
             </div>
 
             <div v-if="filteredAccounts.length === 0" class="flex min-h-[180px] items-center justify-center px-4 py-10 text-sm text-muted-foreground">
@@ -1134,7 +1135,7 @@ onMounted(loadAccounts);
                 v-for="account in filteredAccounts"
                 :key="account.id"
                 :data-testid="`account-row-${account.id}`"
-                class="grid min-w-[680px] grid-cols-[minmax(150px,1fr)_76px_64px_48px_84px_84px_108px] items-center gap-2 border-b border-border/60 px-3 py-3 last:border-b-0 xl:min-w-[920px] xl:grid-cols-[minmax(220px,1.35fr)_120px_92px_80px_110px_130px_170px] xl:gap-3 xl:px-4"
+                class="grid min-w-[680px] grid-cols-[minmax(150px,1fr)_76px_64px_48px_84px_84px_108px] items-center gap-2 border-b border-border/60 px-3 py-3 transition-colors hover:bg-muted/30 last:border-b-0 xl:min-w-[920px] xl:grid-cols-[minmax(220px,1.35fr)_120px_92px_80px_110px_130px_170px] xl:gap-3 xl:px-4"
             >
                 <button
                     type="button"
@@ -1156,21 +1157,22 @@ onMounted(loadAccounts);
                 </button>
 
                 <div class="flex justify-center">
-                    <Badge variant="outline" class="h-5 text-[10px]">{{ roleMeta[account.role].label }}</Badge>
+                    <Badge variant="outline" class="h-5 whitespace-nowrap text-[10px]">{{ roleMeta[account.role].label }}</Badge>
                 </div>
                 <div class="flex justify-center">
-                    <Badge :class="cn('h-5 text-[10px]', statusMeta[account.status].class)">{{ statusMeta[account.status].label }}</Badge>
+                    <Badge :class="cn('h-5 whitespace-nowrap text-[10px]', statusMeta[account.status].class)">{{ statusMeta[account.status].label }}</Badge>
                 </div>
-                <div class="text-center text-sm text-foreground">{{ account.activeSessions }}</div>
-                <div class="truncate text-xs text-muted-foreground">{{ account.createdAt }}</div>
-                <div class="truncate text-xs text-muted-foreground">{{ account.lastLoginAt }}</div>
-                <div class="flex items-center justify-end gap-1">
+                <div class="text-center font-mono text-sm tabular-nums text-foreground">{{ account.activeSessions }}</div>
+                <div class="truncate font-mono text-xs tabular-nums text-muted-foreground">{{ account.createdAt }}</div>
+                <div class="truncate font-mono text-xs tabular-nums text-muted-foreground">{{ account.lastLoginAt }}</div>
+                <div class="flex items-center justify-center gap-1">
                     <TooltipProvider>
                         <Tooltip>
                             <TooltipTrigger as-child>
                                 <Button
                                     variant="ghost"
                                     size="icon"
+                                    class="text-muted-foreground hover:text-foreground"
                                     aria-label="查看详情"
                                     :data-testid="`account-row-action-${account.id}-detail`"
                                     @click="openDetailDrawer(account)"
@@ -1185,6 +1187,7 @@ onMounted(loadAccounts);
                                 <Button
                                     variant="ghost"
                                     size="icon"
+                                    class="text-muted-foreground hover:text-foreground"
                                     aria-label="安全状态"
                                     :data-testid="`account-row-action-${account.id}-security`"
                                     @click="openDetailDrawer(account, 'security')"
@@ -1199,6 +1202,7 @@ onMounted(loadAccounts);
                                 <Button
                                     variant="ghost"
                                     size="icon"
+                                    class="text-muted-foreground hover:text-foreground"
                                     :aria-label="account.status === 'enabled' ? '禁用账户' : '启用账户'"
                                     :disabled="account.role === 'super_admin'"
                                     :data-testid="`account-row-action-${account.id}-status`"
@@ -1262,28 +1266,28 @@ onMounted(loadAccounts);
                     <div class="grid gap-4 md:grid-cols-2">
                         <label class="space-y-1.5 text-sm font-medium">
                             <span>用户名</span>
-                            <Input v-model="createForm.username" data-testid="account-create-username" placeholder="login_name" />
+                            <Input v-model="createForm.username" data-testid="account-create-username" placeholder="login_name" class="app-control-panel" />
                         </label>
                         <label class="space-y-1.5 text-sm font-medium md:col-span-2">
                             <span class="flex items-center justify-between gap-3">
                                 <span>初始密码</span>
                                 <span class="text-xs font-normal text-muted-foreground">{{ accountPasswordPolicyHint }}</span>
                             </span>
-                            <Input v-model="createForm.password" type="password" data-testid="account-create-password" :maxlength="accountPasswordMaxLength" />
+                            <Input v-model="createForm.password" type="password" data-testid="account-create-password" :maxlength="accountPasswordMaxLength" class="app-control-panel" />
                         </label>
                         <label class="space-y-1.5 text-sm font-medium md:col-span-2">
                             <span>邮箱</span>
-                            <Input v-model="createForm.email" data-testid="account-create-email" placeholder="name@example.com" />
+                            <Input v-model="createForm.email" data-testid="account-create-email" placeholder="name@example.com" class="app-control-panel" />
                         </label>
                         <label class="space-y-1.5 text-sm font-medium">
                             <span>初始角色</span>
-                            <select v-model="createForm.role" data-testid="account-create-role" class="hidden h-9 w-full rounded-md border border-input bg-background px-3 text-sm shadow-sm md:block">
+                            <select v-model="createForm.role" data-testid="account-create-role" class="app-control-panel hidden h-9 w-full rounded-md border border-input bg-background px-3 text-sm shadow-sm md:block">
                                 <option value="admin">普通管理</option>
                                 <option value="auditor">系统审计</option>
                                 <option value="readonly_ops">只读运维</option>
                             </select>
                             <Select v-model="createForm.role">
-                                <SelectTrigger class="h-9 bg-background text-sm md:hidden" data-testid="account-create-role-mobile">
+                                <SelectTrigger class="app-control-panel h-9 bg-background text-sm md:hidden" data-testid="account-create-role-mobile">
                                     <span>{{ roleMeta[createForm.role].label }}</span>
                                 </SelectTrigger>
                                 <SelectContent class="md:hidden">
@@ -1295,13 +1299,13 @@ onMounted(loadAccounts);
                         </label>
                         <label class="space-y-1.5 text-sm font-medium">
                             <span>初始状态</span>
-                            <select v-model="createForm.status" data-testid="account-create-status" class="hidden h-9 w-full rounded-md border border-input bg-background px-3 text-sm shadow-sm md:block">
+                            <select v-model="createForm.status" data-testid="account-create-status" class="app-control-panel hidden h-9 w-full rounded-md border border-input bg-background px-3 text-sm shadow-sm md:block">
                                 <option value="enabled">启用</option>
                                 <option value="disabled">禁用</option>
                                 <option value="pending">待初始化</option>
                             </select>
                             <Select v-model="createForm.status">
-                                <SelectTrigger class="h-9 bg-background text-sm md:hidden" data-testid="account-create-status-mobile">
+                                <SelectTrigger class="app-control-panel h-9 bg-background text-sm md:hidden" data-testid="account-create-status-mobile">
                                     <span>{{ statusMeta[createForm.status].label }}</span>
                                 </SelectTrigger>
                                 <SelectContent class="md:hidden">
@@ -1321,7 +1325,7 @@ onMounted(loadAccounts);
                         </label>
                         <label class="space-y-1.5 text-sm font-medium md:col-span-2">
                             <span>备注</span>
-                            <Textarea v-model="createForm.note" data-testid="account-create-note" placeholder="内部维护说明，例如：临时运维账号，到期禁用" />
+                            <Textarea v-model="createForm.note" data-testid="account-create-note" placeholder="内部维护说明，例如：临时运维账号，到期禁用" class="app-control-panel" />
                         </label>
                     </div>
 
@@ -1393,7 +1397,7 @@ onMounted(loadAccounts);
                                                 <span>账户状态</span>
                                                 <select
                                                     v-model="editForm.status"
-                                                    class="hidden h-8 w-full rounded-md border border-input bg-background px-3 text-sm shadow-sm disabled:cursor-not-allowed disabled:opacity-60 md:block"
+                                                    class="app-control-panel hidden h-8 w-full rounded-md border border-input bg-background px-3 text-sm shadow-sm disabled:cursor-not-allowed disabled:opacity-60 md:block"
                                                     :disabled="selectedAccountIsInstallSuperAdmin"
                                                 >
                                                     <option value="enabled">启用</option>
@@ -1424,7 +1428,7 @@ onMounted(loadAccounts);
                                 </TooltipProvider>
                                 <label class="space-y-1.5 text-sm font-medium" data-testid="account-profile-email">
                                     <span>邮箱设置</span>
-                                    <Input v-model="editForm.email" placeholder="未设置邮箱" class="h-8" />
+                                    <Input v-model="editForm.email" placeholder="未设置邮箱" class="app-control-panel h-8" />
                                 </label>
                                 <TooltipProvider>
                                     <Tooltip>
@@ -1436,7 +1440,7 @@ onMounted(loadAccounts);
                                                 <span>权限角色</span>
                                                 <select
                                                     v-model="editForm.role"
-                                                    class="hidden h-8 w-full rounded-md border border-input bg-background px-3 text-sm shadow-sm disabled:cursor-not-allowed disabled:opacity-60 md:block"
+                                                    class="app-control-panel hidden h-8 w-full rounded-md border border-input bg-background px-3 text-sm shadow-sm disabled:cursor-not-allowed disabled:opacity-60 md:block"
                                                     :disabled="selectedAccountIsInstallSuperAdmin"
                                                 >
                                                     <option value="super_admin">超级管理</option>
@@ -1467,7 +1471,7 @@ onMounted(loadAccounts);
                                 </TooltipProvider>
                                 <label class="space-y-1.5 text-sm font-medium md:col-span-2" data-testid="account-profile-note">
                                     <span>备注</span>
-                                    <Textarea v-model="editForm.note" />
+                                    <Textarea v-model="editForm.note" class="app-control-panel" />
                                 </label>
                                 <div class="space-y-2 md:col-span-2" data-testid="account-profile-timeline">
                                     <div
@@ -1821,13 +1825,13 @@ onMounted(loadAccounts);
                                 autocomplete="off"
                                 placeholder="例如：生产自动化"
                                 data-testid="account-mcp-token-name"
-                                class="sm:h-8"
+                                class="app-control-panel sm:h-8"
                             />
                         </label>
                         <div class="space-y-2 text-sm font-medium">
                             <label for="account-mcp-token-permission">权限级别</label>
                             <Select v-model="mcpTokenForm.permissionLevel" aria-label="权限级别">
-                                <SelectTrigger id="account-mcp-token-permission" class="h-9 bg-background text-sm sm:h-8 sm:py-0" data-testid="account-mcp-token-permission">
+                                <SelectTrigger id="account-mcp-token-permission" class="app-control-panel h-9 bg-background text-sm sm:h-8 sm:py-0" data-testid="account-mcp-token-permission">
                                     <span>{{ formatMCPTokenPermission(mcpTokenForm.permissionLevel) }}</span>
                                 </SelectTrigger>
                                 <SelectContent>
@@ -1843,7 +1847,7 @@ onMounted(loadAccounts);
                                 v-model="mcpTokenForm.expiresAt"
                                 type="date"
                                 data-testid="account-mcp-token-expires-at"
-                                class="sm:h-8"
+                                class="app-control-panel font-mono tabular-nums sm:h-8"
                             />
                         </label>
                         <p v-if="mcpTokenCreateError" class="text-sm text-destructive sm:col-span-2" data-testid="account-mcp-token-create-error">
@@ -2027,7 +2031,7 @@ onMounted(loadAccounts);
                                 autocomplete="new-password"
                                 :maxlength="accountPasswordMaxLength"
                                 data-testid="account-reset-password-input"
-                                class="sm:h-8"
+                                class="app-control-panel sm:h-8"
                             />
                         </div>
                         <div class="space-y-2">
@@ -2039,7 +2043,7 @@ onMounted(loadAccounts);
                                 autocomplete="new-password"
                                 :maxlength="accountPasswordMaxLength"
                                 data-testid="account-reset-password-confirm"
-                                class="sm:h-8"
+                                class="app-control-panel sm:h-8"
                             />
                         </div>
                         <p v-if="resetPasswordError" class="text-sm text-destructive">{{ resetPasswordError }}</p>

@@ -9,5 +9,5 @@ export const MERCHANT_LIST_HEADINGS: readonly ListColumnHeading[] = [
     { label: '状态', align: 'center' },
     { label: '测通', align: 'center' },
     { label: '每日限额', align: 'end' },
-    { label: '' },
+    { label: '操作', align: 'center' },
 ];

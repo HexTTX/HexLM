@@ -132,9 +132,9 @@ defineExpose({
 
             <!-- Captcha enabled + version badge -->
             <div class="flex items-center justify-between gap-2">
-                <div class="text-xs font-bold text-muted-foreground uppercase tracking-wider">图形验证码</div>
+                <div class="text-xs font-semibold text-foreground">图形验证码</div>
                 <div class="flex items-center gap-2">
-                    <span class="inline-flex items-center rounded-md bg-primary/10 px-2 py-0.5 text-[11px] font-bold tracking-wide text-primary">v{{ jwtState.version }}</span>
+                    <span class="inline-flex items-center rounded-md bg-primary/10 px-2 py-0.5 font-mono text-[11px] font-semibold tabular-nums tracking-wide text-primary">v{{ jwtState.version }}</span>
                     <Switch v-model="captchaState.enabled" @update:model-value="updateCaptchaSetting" />
                 </div>
             </div>
@@ -142,7 +142,7 @@ defineExpose({
             <div class="flex items-center justify-between gap-2">
                 <Label id="captcha-complexity-label" for="captcha-complexity-select" class="text-[11px] text-muted-foreground">复杂度</Label>
                 <Select id="captcha-complexity-select" v-model="captchaState.complexity" @update:model-value="updateCaptchaSetting">
-                    <SelectTrigger id="captcha-complexity-trigger" aria-labelledby="captcha-complexity-label" class="w-28 h-7 text-[11px]">
+                    <SelectTrigger id="captcha-complexity-trigger" aria-labelledby="captcha-complexity-label" class="app-control-panel w-28 h-7 text-[11px]">
                         <SelectValue placeholder="选择复杂度" />
                     </SelectTrigger>
                     <SelectContent class="w-28 min-w-0">
@@ -156,7 +156,7 @@ defineExpose({
             <!-- Failure lock -->
             <div class="flex items-center justify-between gap-2 border-t border-border/40 pt-2.5" data-testid="captcha-failure-lock">
                 <div class="space-y-0.5">
-                    <div class="text-xs font-bold text-muted-foreground uppercase tracking-wider">失败锁定</div>
+                    <div class="text-xs font-semibold text-foreground">失败锁定</div>
                     <p class="text-[10px] text-muted-foreground leading-relaxed">按 用户名+IP 与纯 IP 双层统计，超阈值锁定</p>
                 </div>
                 <Switch v-model="captchaState.lock_enabled" />
@@ -164,37 +164,37 @@ defineExpose({
 
             <!-- Lock params -->
             <div class="grid grid-cols-2 gap-2">
-                <div class="rounded border bg-background/40 p-2 space-y-1.5">
-                    <div class="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">用户名 + IP</div>
+                <div class="rounded border border-border/60 bg-muted/15 p-2 space-y-1.5">
+                    <div class="text-[10px] font-medium text-muted-foreground">用户名 + IP</div>
                     <div class="flex gap-1">
                         <label class="flex-1 space-y-0.5">
                             <span class="text-[10px] text-muted-foreground">窗口</span>
-                            <input v-model.number="captchaState.userip_window_seconds" type="number" min="1" class="security-number-input w-full rounded border bg-background px-1.5 py-1 text-[11px] text-foreground" />
+                            <input v-model.number="captchaState.userip_window_seconds" type="number" min="1" class="security-number-input app-control-panel w-full rounded border bg-background px-1.5 py-1 font-mono text-[11px] tabular-nums text-foreground" />
                         </label>
                         <label class="flex-1 space-y-0.5">
                             <span class="text-[10px] text-muted-foreground">失败</span>
-                            <input v-model.number="captchaState.userip_max_fails" type="number" min="1" class="security-number-input w-full rounded border bg-background px-1.5 py-1 text-[11px] text-foreground" />
+                            <input v-model.number="captchaState.userip_max_fails" type="number" min="1" class="security-number-input app-control-panel w-full rounded border bg-background px-1.5 py-1 font-mono text-[11px] tabular-nums text-foreground" />
                         </label>
                         <label class="flex-1 space-y-0.5">
                             <span class="text-[10px] text-muted-foreground">锁定</span>
-                            <input v-model.number="captchaState.userip_lock_seconds" type="number" min="1" class="security-number-input w-full rounded border bg-background px-1.5 py-1 text-[11px] text-foreground" />
+                            <input v-model.number="captchaState.userip_lock_seconds" type="number" min="1" class="security-number-input app-control-panel w-full rounded border bg-background px-1.5 py-1 font-mono text-[11px] tabular-nums text-foreground" />
                         </label>
                     </div>
                 </div>
-                <div class="rounded border bg-background/40 p-2 space-y-1.5">
-                    <div class="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">纯 IP 兜底</div>
+                <div class="rounded border border-border/60 bg-muted/15 p-2 space-y-1.5">
+                    <div class="text-[10px] font-medium text-muted-foreground">纯 IP 兜底</div>
                     <div class="flex gap-1">
                         <label class="flex-1 space-y-0.5">
                             <span class="text-[10px] text-muted-foreground">窗口</span>
-                            <input v-model.number="captchaState.ip_window_seconds" type="number" min="1" class="security-number-input w-full rounded border bg-background px-1.5 py-1 text-[11px] text-foreground" />
+                            <input v-model.number="captchaState.ip_window_seconds" type="number" min="1" class="security-number-input app-control-panel w-full rounded border bg-background px-1.5 py-1 font-mono text-[11px] tabular-nums text-foreground" />
                         </label>
                         <label class="flex-1 space-y-0.5">
                             <span class="text-[10px] text-muted-foreground">失败</span>
-                            <input v-model.number="captchaState.ip_max_fails" type="number" min="1" class="security-number-input w-full rounded border bg-background px-1.5 py-1 text-[11px] text-foreground" />
+                            <input v-model.number="captchaState.ip_max_fails" type="number" min="1" class="security-number-input app-control-panel w-full rounded border bg-background px-1.5 py-1 font-mono text-[11px] tabular-nums text-foreground" />
                         </label>
                         <label class="flex-1 space-y-0.5">
                             <span class="text-[10px] text-muted-foreground">锁定</span>
-                            <input v-model.number="captchaState.ip_lock_seconds" type="number" min="1" class="security-number-input w-full rounded border bg-background px-1.5 py-1 text-[11px] text-foreground" />
+                            <input v-model.number="captchaState.ip_lock_seconds" type="number" min="1" class="security-number-input app-control-panel w-full rounded border bg-background px-1.5 py-1 font-mono text-[11px] tabular-nums text-foreground" />
                         </label>
                     </div>
                 </div>
@@ -207,22 +207,22 @@ defineExpose({
             <!-- JWT stats -->
             <div class="grid grid-cols-2 gap-2">
                 <div class="grid grid-rows-2 gap-[3px] min-h-0">
-                    <div class="rounded-lg border border-border/50 bg-background/70 px-2.5 py-[5px] flex items-center justify-between gap-2">
+                    <div class="rounded-lg border border-border/50 bg-muted/15 px-2.5 py-[5px] flex items-center justify-between gap-2">
                         <div class="flex items-center gap-1.5 whitespace-nowrap text-[10px] text-muted-foreground">
                             <Clock class="w-3 h-3" />
                             Access Token
                         </div>
-                        <div class="text-xs font-bold whitespace-nowrap">{{ jwtState.access_token_expire }} 秒</div>
+                        <div class="font-mono text-xs font-semibold tabular-nums whitespace-nowrap">{{ jwtState.access_token_expire }} 秒</div>
                     </div>
-                    <div class="rounded-lg border border-border/50 bg-background/70 px-2.5 py-[5px] flex items-center justify-between gap-2">
+                    <div class="rounded-lg border border-border/50 bg-muted/15 px-2.5 py-[5px] flex items-center justify-between gap-2">
                         <div class="flex items-center gap-1.5 whitespace-nowrap text-[10px] text-muted-foreground">
                             <Clock class="w-3 h-3" />
                             Refresh Token
                         </div>
-                        <div class="text-xs font-bold whitespace-nowrap">{{ jwtState.refresh_token_expire }} 秒</div>
+                        <div class="font-mono text-xs font-semibold tabular-nums whitespace-nowrap">{{ jwtState.refresh_token_expire }} 秒</div>
                     </div>
                 </div>
-                <div class="rounded-lg border border-border/50 bg-background/70 p-2 flex flex-col justify-between gap-1.5">
+                <div class="rounded-lg border border-border/50 bg-muted/15 p-2 flex flex-col justify-between gap-1.5">
                     <div class="flex items-center gap-1.5 text-[10px] text-muted-foreground">
                         <KeyRound class="w-3 h-3" />
                         密钥预览

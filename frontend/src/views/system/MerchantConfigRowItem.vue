@@ -85,7 +85,7 @@ function pick(entry: MenuEntry, event: Event) {
 </script>
 
 <template>
-    <div data-testid="merchant-row" :data-id="config.merchant_config_id" class="px-3 py-2.5 lg:px-0 lg:py-0">
+    <div data-testid="merchant-row" :data-id="config.merchant_config_id" class="px-3 py-2.5 transition-colors hover:bg-muted/30 lg:px-0 lg:py-0">
         <div
             data-testid="merchant-row-grid"
             :class="['grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1.5 text-sm lg:items-stretch lg:gap-0', MERCHANT_LIST_COLUMNS]"
@@ -93,7 +93,7 @@ function pick(entry: MenuEntry, event: Event) {
             <div data-testid="merchant-name-cell" class="min-w-0 lg:flex lg:flex-col lg:justify-center lg:p-3 lg:py-2">
                 <div class="flex min-w-0 items-center gap-2">
                     <p data-testid="merchant-name" class="truncate text-sm font-semibold text-foreground">{{ config.name }}</p>
-                    <Badge v-if="config.is_default" data-testid="merchant-default-badge" variant="outline" class="h-5 shrink-0 border-primary/40 px-1.5 text-xs font-normal text-primary">默认</Badge>
+                    <Badge v-if="config.is_default" data-testid="merchant-default-badge" variant="outline" class="h-5 shrink-0 whitespace-nowrap border-primary/40 px-1.5 text-xs font-normal text-primary">默认</Badge>
                 </div>
                 <p data-testid="merchant-meta" class="mt-0.5 truncate text-[11px] text-muted-foreground">
                     {{ PAY_CHANNEL_LABELS[config.pay_channel] }} · <span data-testid="merchant-id" class="font-mono">{{ config.merchant_id }}</span>
@@ -135,7 +135,7 @@ function pick(entry: MenuEntry, event: Event) {
             </div>
 
             <div data-testid="merchant-status-cell" class="hidden lg:flex lg:items-center lg:justify-center lg:p-2">
-                <Badge data-testid="merchant-status" :class="cn('h-5 shrink-0 border-transparent px-1.5 text-xs shadow-none', statusClass)">{{ enabled ? '启用' : '停用' }}</Badge>
+                <Badge data-testid="merchant-status" :class="cn('h-5 shrink-0 whitespace-nowrap border-transparent px-1.5 text-xs shadow-none', statusClass)">{{ enabled ? '启用' : '停用' }}</Badge>
             </div>
 
             <div data-testid="merchant-test-cell" class="hidden lg:flex lg:items-center lg:justify-center lg:p-2">
@@ -143,7 +143,7 @@ function pick(entry: MenuEntry, event: Event) {
                     <span
                         data-testid="merchant-test"
                         :tabindex="result.detail ? 0 : undefined"
-                        :class="cn('inline-flex items-center gap-1 rounded-sm text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring', testTone.text)"
+                        :class="cn('inline-flex items-center gap-1 whitespace-nowrap rounded-sm text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring', testTone.text)"
                     >
                         <component :is="testTone.icon" class="h-3.5 w-3.5" />{{ result.label }}
                     </span>
@@ -151,19 +151,19 @@ function pick(entry: MenuEntry, event: Event) {
             </div>
 
             <div data-testid="merchant-cap-cell" class="hidden min-w-0 lg:flex lg:items-center lg:justify-end lg:p-3 lg:py-2">
-                <span data-testid="merchant-cap" :class="cn('truncate text-xs tabular-nums', config.daily_cap_minor === null ? 'text-muted-foreground' : 'text-foreground')">{{ capText }}</span>
+                <span data-testid="merchant-cap" :class="cn('truncate font-mono text-xs tabular-nums', config.daily_cap_minor === null ? 'text-muted-foreground' : 'font-semibold text-foreground')">{{ capText }}</span>
             </div>
 
             <div data-testid="merchant-actions" class="hidden items-center justify-center gap-1 lg:flex lg:p-2">
-                <TooltipButton data-testid="merchant-test-button" label="测通" variant="ghost" size="icon" class="h-8 w-8" :disabled="testing || busy" @click="emit('test', config)">
+                <TooltipButton data-testid="merchant-test-button" label="测通" variant="ghost" size="icon" class="h-8 w-8 text-muted-foreground hover:text-foreground" :disabled="testing || busy" @click="emit('test', config)">
                     <Loader2 v-if="testing" class="h-3.5 w-3.5 animate-spin" />
                     <PlugZap v-else class="h-3.5 w-3.5" />
                 </TooltipButton>
-                <TooltipButton data-testid="merchant-edit" label="编辑配置" variant="ghost" size="icon" class="h-8 w-8" @click="emit('edit', config)">
+                <TooltipButton data-testid="merchant-edit" label="编辑配置" variant="ghost" size="icon" class="h-8 w-8 text-muted-foreground hover:text-foreground" @click="emit('edit', config)">
                     <Pencil class="h-3.5 w-3.5" />
                 </TooltipButton>
                 <DropdownMenu>
-                    <TooltipDropdownMenuTriggerButton data-testid="merchant-more" label="更多操作" class="h-8 w-8" :disabled="busy">
+                    <TooltipDropdownMenuTriggerButton data-testid="merchant-more" label="更多操作" class="h-8 w-8 text-muted-foreground hover:text-foreground" :disabled="busy">
                         <MoreHorizontal class="h-3.5 w-3.5" />
                     </TooltipDropdownMenuTriggerButton>
                     <DropdownMenuContent align="end">

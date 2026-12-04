@@ -180,8 +180,8 @@ onMounted(() => {
                                 <div class="min-w-0 space-y-2">
                                     <div class="flex flex-wrap items-center justify-center gap-2 md:justify-start">
                                     <h1 class="text-2xl font-black">Hex<span class="text-hexlm-brand-accent">LM</span></h1>
-                                    <Badge class="text-xs">v{{ systemInfo.version }}</Badge>
-                                        <Badge variant="outline" class="max-w-full text-xs">{{ systemInfo.license }}</Badge>
+                                    <Badge class="whitespace-nowrap font-mono text-xs tabular-nums">v{{ systemInfo.version }}</Badge>
+                                        <Badge variant="outline" class="max-w-full whitespace-nowrap text-xs">{{ systemInfo.license }}</Badge>
                                     </div>
                                     <p class="text-sm text-muted-foreground md:text-base">专业的软件授权管理平台，为您的软件产品提供安全、高效的授权验证解决方案。</p>
                                 </div>
@@ -191,10 +191,10 @@ onMounted(() => {
                                 </Button>
                             </div>
                             <div data-testid="system-about-meta-grid" class="grid grid-cols-2 gap-2 text-xs text-muted-foreground md:flex md:flex-wrap md:items-center md:gap-x-4 md:gap-y-1">
-                                <span class="rounded-md border border-border/50 bg-background/60 px-2 py-1 md:border-0 md:bg-transparent md:p-0">构建日期: {{ systemInfo.build_date }}</span>
-                                <span class="rounded-md border border-border/50 bg-background/60 px-2 py-1 md:border-0 md:bg-transparent md:p-0">构建号: {{ systemInfo.build_number }}</span>
-                                <span class="rounded-md border border-border/50 bg-background/60 px-2 py-1 md:border-0 md:bg-transparent md:p-0">环境: {{ systemInfo.environment }}</span>
-                                <span class="rounded-md border border-border/50 bg-background/60 px-2 py-1 md:border-0 md:bg-transparent md:p-0">平台: {{ systemInfo.platform }}</span>
+                                <span class="rounded-md border border-border/50 bg-muted/15 px-2 py-1 md:border-0 md:bg-transparent md:p-0">构建日期: <span class="font-mono tabular-nums">{{ systemInfo.build_date }}</span></span>
+                                <span class="rounded-md border border-border/50 bg-muted/15 px-2 py-1 md:border-0 md:bg-transparent md:p-0">构建号: <span class="font-mono tabular-nums">{{ systemInfo.build_number }}</span></span>
+                                <span class="rounded-md border border-border/50 bg-muted/15 px-2 py-1 md:border-0 md:bg-transparent md:p-0">环境: {{ systemInfo.environment }}</span>
+                                <span class="rounded-md border border-border/50 bg-muted/15 px-2 py-1 md:border-0 md:bg-transparent md:p-0">平台: <span class="font-mono">{{ systemInfo.platform }}</span></span>
                             </div>
                         </div>
                     </div>
@@ -226,16 +226,16 @@ onMounted(() => {
                 <!-- 技术栈 -->
                 <Card class="app-content-panel shadow-none border-muted">
                     <CardContent class="p-4">
-                        <h3 class="font-bold mb-4 flex items-center">
+                        <h3 class="mb-4 flex items-center border-b border-border/60 pb-3 text-sm font-semibold">
                             <Code2 class="w-4 h-4 mr-2 text-primary" /> 技术栈
                         </h3>
                         <ListEmptyState v-if="techStack.length === 0" :icon="Code2" message="暂无技术栈说明" compact />
                         <div v-else data-testid="system-about-tech-grid" class="grid grid-cols-1 gap-2 sm:grid-cols-2">
                             <div v-for="tech in techStack" :key="tech.name"
-                                class="flex min-w-0 items-center justify-between gap-2 rounded-lg border border-border/50 bg-background/70 p-2">
+                                class="flex min-w-0 items-center justify-between gap-2 rounded-lg border border-border/50 bg-muted/15 p-2 transition-colors hover:bg-muted/30">
                                 <div class="min-w-0 flex items-center space-x-2">
                                     <span class="font-medium text-sm">{{ tech.name }}</span>
-                                    <Badge variant="secondary" class="text-[10px]">{{ tech.version }}</Badge>
+                                    <Badge variant="secondary" class="whitespace-nowrap font-mono text-[10px] tabular-nums">{{ tech.version }}</Badge>
                                 </div>
                                 <span class="text-xs text-muted-foreground">{{ tech.category }}</span>
                             </div>
@@ -246,13 +246,13 @@ onMounted(() => {
                 <!-- 团队 -->
                 <Card class="app-content-panel shadow-none border-muted">
                     <CardContent class="p-4">
-                        <h3 class="font-bold mb-4 flex items-center">
+                        <h3 class="mb-4 flex items-center border-b border-border/60 pb-3 text-sm font-semibold">
                             <Users class="w-4 h-4 mr-2 text-primary" /> 团队
                         </h3>
                         <ListEmptyState v-if="teamMembers.length === 0" :icon="Users" message="暂无团队信息" compact />
                         <div v-else class="space-y-2">
                             <div v-for="member in teamMembers" :key="member.name"
-                                class="flex items-center justify-between rounded-lg border border-border/50 bg-background/70 p-2">
+                                class="flex items-center justify-between rounded-lg border border-border/50 bg-muted/15 p-2 transition-colors hover:bg-muted/30">
                                 <span class="font-medium text-sm">{{ member.name }}</span>
                                 <span class="text-xs text-muted-foreground">{{ member.role }}</span>
                             </div>
@@ -264,13 +264,13 @@ onMounted(() => {
             <!-- 相关链接 -->
             <Card class="app-content-panel shadow-none border-muted">
                 <CardContent class="p-4">
-                    <h3 class="font-bold mb-4 flex items-center">
+                    <h3 class="mb-4 flex items-center border-b border-border/60 pb-3 text-sm font-semibold">
                         <ExternalLink class="w-4 h-4 mr-2 text-primary" /> 相关链接
                     </h3>
                     <ListEmptyState v-if="links.length === 0" :icon="ExternalLink" message="暂无相关链接" compact />
                     <div v-else data-testid="system-about-links-grid" class="grid grid-cols-1 gap-2 md:grid-cols-4 md:gap-3">
                         <button v-for="link in links" :key="link.title" type="button" @click="openLink(link.url)"
-                            class="rounded-lg border border-border/50 bg-background/70 p-3 text-left transition-colors hover:border-primary/20 hover:bg-background/90 cursor-pointer">
+                            class="rounded-lg border border-border/50 bg-muted/15 p-3 text-left transition-colors hover:border-primary/20 hover:bg-muted/30 cursor-pointer">
                             <div class="flex items-center space-x-2 mb-2">
                                 <component :is="iconMap[link.icon] || ExternalLink" class="w-4 h-4 text-primary" />
                                 <span class="font-medium text-sm">{{ link.title }}</span>

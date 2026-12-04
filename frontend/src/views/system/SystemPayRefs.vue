@@ -93,9 +93,9 @@ async function pick(line: PayRefItem, wallet: PayWallet, value: unknown) {
 <template>
     <Card data-testid="pay-refs" class="app-content-panel shadow-none border-muted">
         <CardContent class="p-0">
-            <div data-testid="pay-refs-header" class="flex items-center gap-2 border-b bg-muted/20 px-3 py-2 text-xs">
+            <div data-testid="pay-refs-header" class="flex items-center gap-2 border-b border-border/60 bg-muted/15 px-3 py-2 text-xs">
                 <Route class="h-3.5 w-3.5 shrink-0 text-primary" />
-                <span class="font-bold text-foreground">各线挑用</span>
+                <span class="font-semibold text-foreground">各线挑用</span>
                 <span class="hidden truncate text-muted-foreground sm:inline">每条线每种钱包挑一套，不挑就按默认</span>
                 <span class="truncate text-muted-foreground sm:hidden">不挑就按默认</span>
             </div>
@@ -116,7 +116,7 @@ async function pick(line: PayRefItem, wallet: PayWallet, value: unknown) {
                         :key="line.app_id"
                         data-testid="pay-ref-row"
                         :data-app="line.app_id"
-                        class="grid gap-x-3 gap-y-2 px-3 py-2.5 sm:grid-cols-2 lg:grid-cols-[minmax(160px,1fr)_minmax(0,1.4fr)_minmax(0,1.4fr)] lg:items-end"
+                        class="grid gap-x-3 gap-y-2 px-3 py-2.5 transition-colors hover:bg-muted/30 sm:grid-cols-2 lg:grid-cols-[minmax(160px,1fr)_minmax(0,1.4fr)_minmax(0,1.4fr)] lg:items-end"
                     >
                         <div data-testid="pay-ref-line" class="min-w-0 sm:col-span-2 lg:col-span-1 lg:self-center">
                             <p class="truncate text-sm font-semibold text-foreground">{{ line.name }}</p>

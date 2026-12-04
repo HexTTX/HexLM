@@ -310,7 +310,7 @@ const save = async () => {
                         data-testid="system-sender-form-save"
                         size="sm"
                         :disabled="saving || !canSave"
-                        class="h-9 px-6 text-xs font-bold shadow-md bg-primary text-primary-foreground transition-all duration-200 hover:bg-primary/90 hover:shadow-lg hover:shadow-primary/20"
+                        class="h-9 px-5 text-xs font-medium"
                         @click="save"
                     >
                         <Loader2 v-if="saving" class="w-3.5 h-3.5 mr-1.5 animate-spin" />

@@ -182,7 +182,7 @@ async function sendTest() {
                                         autocomplete="off"
                                         spellcheck="false"
                                         placeholder="https://你的系统/hexlm/events"
-                                        class="h-9 font-mono text-xs"
+                                        class="app-control-panel h-9 font-mono text-xs"
                                     />
                                 </div>
                                 <fieldset data-testid="system-webhook-form-status" class="space-y-1.5">
@@ -262,7 +262,7 @@ async function sendTest() {
                                 <div class="flex items-center gap-2">
                                     <Label id="system-webhook-form-test-label" class="sr-only">测试事件</Label>
                                     <Select v-model="testEvent">
-                                        <SelectTrigger data-testid="system-webhook-form-test-event" class="h-8 min-w-0 flex-1 text-xs" aria-labelledby="system-webhook-form-test-label">
+                                        <SelectTrigger data-testid="system-webhook-form-test-event" class="app-control-panel h-8 min-w-0 flex-1 text-xs" aria-labelledby="system-webhook-form-test-label">
                                             <SelectValue />
                                         </SelectTrigger>
                                         <SelectContent>

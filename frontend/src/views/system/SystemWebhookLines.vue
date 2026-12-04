@@ -148,7 +148,7 @@ async function confirmRemove() {
                                 v-for="line in lines"
                                 :key="line.app_id"
                                 data-testid="system-webhook-row"
-                                :class="['group flex items-center gap-3 px-3 py-2.5 lg:grid lg:gap-0 lg:px-0 lg:py-0', WEBHOOK_LINE_COLUMNS]"
+                                :class="['group flex items-center gap-3 px-3 py-2.5 transition-colors hover:bg-muted/30 lg:grid lg:gap-0 lg:px-0 lg:py-0', WEBHOOK_LINE_COLUMNS]"
                             >
                                 <div class="min-w-0 flex-1 lg:px-3 lg:py-2.5">
                                     <span data-testid="system-webhook-line" class="block min-w-0 truncate text-sm font-semibold text-foreground">{{ line.name }}</span>
@@ -167,7 +167,7 @@ async function confirmRemove() {
                                         <Badge
                                             data-testid="system-webhook-state"
                                             variant="outline"
-                                            :class="cn('h-5 px-1.5 text-xs shadow-none', badges[line.app_id]?.className)"
+                                            :class="cn('h-5 whitespace-nowrap px-1.5 text-xs shadow-none', badges[line.app_id]?.className)"
                                         >{{ badges[line.app_id]?.label }}</Badge>
                                     </HoverTooltip>
                                     <span v-else class="text-xs text-muted-foreground/60">—</span>
@@ -179,11 +179,11 @@ async function confirmRemove() {
                                     v-if="badges[line.app_id]"
                                     data-testid="system-webhook-state-phone"
                                     variant="outline"
-                                    :class="cn('h-5 shrink-0 px-1.5 text-xs shadow-none lg:hidden', badges[line.app_id]?.className)"
+                                    :class="cn('h-5 shrink-0 whitespace-nowrap px-1.5 text-xs shadow-none lg:hidden', badges[line.app_id]?.className)"
                                 >{{ badges[line.app_id]?.label }}</Badge>
-                                <div class="hidden items-center justify-end gap-0.5 lg:flex lg:px-2">
+                                <div class="hidden items-center justify-center gap-0.5 lg:flex lg:px-2">
                                     <template v-if="line.config">
-                                        <TooltipButton data-testid="system-webhook-edit" label="编辑" variant="ghost" size="icon" class="h-8 w-8" @click="router.push(webhookEditPath(line.app_id))">
+                                        <TooltipButton data-testid="system-webhook-edit" label="编辑" variant="ghost" size="icon" class="h-8 w-8 text-muted-foreground hover:text-foreground" @click="router.push(webhookEditPath(line.app_id))">
                                             <Pencil class="h-3.5 w-3.5" />
                                         </TooltipButton>
                                         <TooltipButton
@@ -191,17 +191,17 @@ async function confirmRemove() {
                                             :label="line.config.enabled ? '停用' : '启用'"
                                             variant="ghost"
                                             size="icon"
-                                            class="h-8 w-8"
+                                            class="h-8 w-8 text-muted-foreground hover:text-foreground"
                                             :disabled="busy === line.app_id"
                                             @click="toggle(line)"
                                         >
                                             <Pause v-if="line.config.enabled" class="h-3.5 w-3.5" /><Play v-else class="h-3.5 w-3.5" />
                                         </TooltipButton>
-                                        <TooltipButton data-testid="system-webhook-delete" label="删除" variant="ghost" size="icon" class="h-8 w-8 text-destructive hover:text-destructive" @click="removing = line">
+                                        <TooltipButton data-testid="system-webhook-delete" label="删除" variant="ghost" size="icon" class="h-8 w-8 text-muted-foreground hover:text-destructive" @click="removing = line">
                                             <Trash2 class="h-3.5 w-3.5" />
                                         </TooltipButton>
                                     </template>
-                                    <Button v-else data-testid="system-webhook-configure" variant="outline" size="sm" class="h-8 px-3 text-xs" @click="router.push(webhookEditPath(line.app_id))">
+                                    <Button v-else data-testid="system-webhook-configure" variant="outline" size="sm" class="app-control-panel h-8 px-3 text-xs" @click="router.push(webhookEditPath(line.app_id))">
                                         <Plus class="h-3.5 w-3.5 mr-1" /> 配置
                                     </Button>
                                 </div>
@@ -234,8 +234,8 @@ async function confirmRemove() {
         </div>
 
         <Teleport to="#page-footer-actions" defer>
-            <span v-if="!loading && !loadError" data-testid="system-webhooks-footer-count" class="text-xs text-muted-foreground">
-                已配 <span class="font-bold text-foreground">{{ configured }}</span> / {{ lines.length }} 条线
+            <span v-if="!loading && !loadError" data-testid="system-webhooks-footer-count" class="text-xs tabular-nums text-muted-foreground">
+                已配 <span class="font-mono font-bold text-foreground">{{ configured }}</span> / <span class="font-mono">{{ lines.length }}</span> 条线
             </span>
         </Teleport>
 

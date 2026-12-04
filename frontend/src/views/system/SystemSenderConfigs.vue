@@ -85,8 +85,9 @@ const closeDeleteDialog = (open: boolean) => {
                     <Button
                         v-if="canAdd"
                         data-testid="system-sender-configs-add-button"
+                        variant="outline"
                         size="sm"
-                        class="hidden h-8 text-xs sm:inline-flex"
+                        class="app-control-panel hidden h-8 text-xs sm:inline-flex"
                         @click="router.push(SENDER_ADD_PATH)"
                     >
                         <Plus class="w-3.5 h-3.5 mr-1.5" /> 新建
@@ -119,7 +120,7 @@ const closeDeleteDialog = (open: boolean) => {
                                     v-for="item in items"
                                     :key="item.id"
                                     :data-testid="`system-sender-config-row-${item.id}`"
-                                    :class="['group grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 px-3 py-2 sm:gap-0 sm:px-0 sm:py-0', SENDER_CONFIG_COLUMNS]"
+                                    :class="['group grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 px-3 py-2 transition-colors hover:bg-muted/30 sm:gap-0 sm:px-0 sm:py-0', SENDER_CONFIG_COLUMNS]"
                                 >
                                     <div class="flex min-w-0 items-center gap-2 sm:px-3 sm:py-2">
                                         <div :class="cn('flex h-8 w-8 shrink-0 items-center justify-center rounded-lg', senderProviderStyles[item.provider].bg)">
@@ -133,14 +134,14 @@ const closeDeleteDialog = (open: boolean) => {
                                     <div class="flex items-center justify-end sm:order-3 sm:justify-center sm:self-stretch">
                                         <Badge
                                             :data-testid="`system-sender-config-${item.id}-status`"
-                                            :class="cn('h-5 shrink-0 text-xs', item.enabled ? 'bg-green-500/10 text-green-500' : 'bg-muted text-muted-foreground')"
+                                            :class="cn('h-5 shrink-0 whitespace-nowrap text-xs', item.enabled ? 'bg-green-500/10 text-green-500' : 'bg-muted text-muted-foreground')"
                                         >{{ item.enabled ? '使用中' : '未启用' }}</Badge>
                                     </div>
                                     <div class="col-span-2 min-w-0 sm:order-2 sm:col-span-1 sm:flex sm:flex-col sm:justify-center sm:self-stretch sm:px-3 sm:py-2">
                                         <p class="truncate font-mono text-xs text-foreground">{{ senderSummary(item) || '—' }}</p>
                                         <p class="text-[10px] text-muted-foreground sm:hidden">{{ item.channel === 'email' ? '发件邮箱 · 服务器' : '签名 · 模板' }}</p>
                                     </div>
-                                    <div class="col-span-2 flex items-center justify-end gap-0.5 sm:order-4 sm:col-span-1 sm:self-stretch sm:px-2">
+                                    <div class="col-span-2 flex items-center justify-end gap-0.5 sm:order-4 sm:col-span-1 sm:justify-center sm:self-stretch sm:px-2">
                                         <TooltipButton
                                             :data-testid="`system-sender-config-${item.id}-test`"
                                             label="发送测试"

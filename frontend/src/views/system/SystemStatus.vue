@@ -563,7 +563,7 @@ onUnmounted(() => {
             </div>
 
             <!-- 更新时间 -->
-            <span data-testid="system-status-last-updated" class="flex items-center justify-end text-xs text-muted-foreground whitespace-nowrap md:justify-start">
+            <span data-testid="system-status-last-updated" class="flex items-center justify-end font-mono text-xs tabular-nums text-muted-foreground whitespace-nowrap md:justify-start">
                 <Clock class="w-3 h-3 inline mr-1" />更新于 {{ formattedTime }}
             </span>
 
@@ -654,9 +654,9 @@ onUnmounted(() => {
                 <div class="p-4 cursor-pointer hover:bg-background/70 transition-colors" @click="toggleServicesCollapse">
                     <div data-testid="system-services-header" class="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
                         <div class="flex items-center justify-between">
-                            <h3 class="font-bold flex items-center">
+                            <h3 class="text-sm font-semibold flex items-center">
                                 <Server class="w-4 h-4 mr-2 text-primary" /> 服务状态
-                                <span class="ml-2 hidden text-xs text-muted-foreground font-normal md:inline">
+                                <span class="ml-2 hidden font-mono text-xs tabular-nums text-muted-foreground font-normal md:inline">
                                 ({{ services.length }} 个服务)
                             </span>
                             </h3>
@@ -668,26 +668,26 @@ onUnmounted(() => {
                         <div data-testid="system-services-mobile-summary" :class="['grid gap-2 text-xs md:hidden', isAgent ? 'grid-cols-1' : 'grid-cols-3']">
                             <div data-testid="system-services-mobile-services" class="flex items-center justify-between rounded-md bg-background/70 px-2 py-1.5">
                                 <p class="text-muted-foreground">服务</p>
-                                <p class="font-medium">{{ services.length }} 个</p>
+                                <p class="font-mono font-medium tabular-nums">{{ services.length }} 个</p>
                             </div>
                             <div v-if="!isAgent" data-testid="system-services-mobile-latency" class="flex items-center justify-between rounded-md bg-background/70 px-2 py-1.5">
                                 <p class="text-muted-foreground">延迟</p>
-                                <p class="font-medium">{{ avgLatency }}ms</p>
+                                <p class="font-mono font-medium tabular-nums">{{ avgLatency }}ms</p>
                             </div>
                             <div v-if="!isAgent" data-testid="system-services-mobile-uptime" class="flex items-center justify-between rounded-md bg-background/70 px-2 py-1.5">
                                 <p class="text-muted-foreground">运行</p>
-                                <p data-testid="system-services-mobile-uptime-value" class="font-medium">{{ formatCompactServiceUptime(avgUptime) }}</p>
+                                <p data-testid="system-services-mobile-uptime-value" class="font-mono font-medium tabular-nums">{{ formatCompactServiceUptime(avgUptime) }}</p>
                             </div>
                         </div>
                         <div v-if="!isAgent" data-testid="system-services-desktop-summary" class="hidden items-center space-x-3 text-xs text-muted-foreground md:flex">
                             <span>平均:</span>
                             <div class="flex items-center space-x-1">
                                 <Activity class="w-3.5 h-3.5" />
-                                <span>延迟 <span class="font-medium text-foreground">{{ avgLatency }}ms</span></span>
+                                <span>延迟 <span class="font-mono font-medium tabular-nums text-foreground">{{ avgLatency }}ms</span></span>
                             </div>
                             <div class="flex items-center space-x-1">
                                 <Clock class="w-3.5 h-3.5" />
-                                <span>运行 <span class="font-medium text-foreground">{{ formatServiceUptime(avgUptime) }}</span></span>
+                                <span>运行 <span class="font-mono font-medium tabular-nums text-foreground">{{ formatServiceUptime(avgUptime) }}</span></span>
                             </div>
                             <component
                                 :is="isServicesCollapsed ? ChevronDown : ChevronUp"
@@ -721,16 +721,16 @@ onUnmounted(() => {
                                         </div>
                                         <div v-if="!isAgent" class="flex items-center justify-between text-xs text-muted-foreground mb-1.5">
                                             <div class="flex items-center space-x-1.5">
-                                                <span>延迟: {{ service.latency }}ms</span>
+                                                <span class="font-mono tabular-nums">延迟: {{ service.latency }}ms</span>
                                                 <span
                                                     :class="cn('w-1.5 h-1.5 rounded-full animate-pulse', servicePulseConfig[service.status]?.dot || 'bg-slate-400')"></span>
                                             </div>
                                             <span
-                                                :class="cn('text-[10px]', statusConfig[service.status]?.color || 'text-muted-foreground')">
+                                                :class="cn('whitespace-nowrap text-[10px]', statusConfig[service.status]?.color || 'text-muted-foreground')">
                                                 {{ serviceStatusText(service) }}
                                             </span>
                                         </div>
-                                        <div v-if="!isAgent" class="text-xs text-muted-foreground">
+                                        <div v-if="!isAgent" class="font-mono text-xs tabular-nums text-muted-foreground">
                                             {{ formatServiceUptime(service.uptime_seconds ?? 0) }}
                                         </div>
                                         <div
@@ -759,7 +759,7 @@ onUnmounted(() => {
         <!-- 系统指标 -->
         <Card v-if="!isAgent" class="app-content-panel shadow-none border-muted">
             <CardContent class="p-4">
-                <h3 class="font-bold mb-4 flex items-center">
+                <h3 class="mb-4 flex items-center border-b border-border/60 pb-3 text-sm font-semibold">
                     <Cpu class="w-4 h-4 mr-2 text-primary" /> 系统指标
                 </h3>
                 <!-- 加载中 -->
@@ -772,7 +772,7 @@ onUnmounted(() => {
                                 <component :is="metric.icon" class="w-4 h-4 text-muted-foreground" />
                                 <span class="text-sm">{{ metric.name }}</span>
                             </div>
-                            <span class="text-sm font-bold">{{ metric.value }}{{ metric.unit }}</span>
+                            <span class="font-mono text-sm font-semibold tabular-nums">{{ metric.value }}{{ metric.unit }}</span>
                         </div>
                         <!-- 双色进度条 -->
                         <div class="relative h-2 bg-muted rounded-full overflow-hidden">
@@ -783,7 +783,7 @@ onUnmounted(() => {
                                 :style="{ width: `${(metric.process_value / metric.max) * 100}%` }"></div>
                         </div>
                         <!-- 总量 / 已用 -->
-                        <div class="flex items-center justify-between text-[10px] text-muted-foreground">
+                        <div class="flex items-center justify-between font-mono text-[10px] tabular-nums text-muted-foreground">
                             <span>{{ metric.total }} / {{ metric.used }}</span>
                             <span v-if="metric.process_value > 0" class="text-primary font-medium">程序 {{ metric.process_value }}{{ metric.unit }}</span>
                         </div>
@@ -797,22 +797,22 @@ onUnmounted(() => {
         <!-- 最近事件 -->
         <Card v-if="!isAgent" class="app-content-panel shadow-none border-muted">
             <CardContent class="p-4">
-                <h3 class="font-bold mb-4 flex items-center">
+                <h3 class="mb-4 flex items-center border-b border-border/60 pb-3 text-sm font-semibold">
                     <AlertTriangle class="w-4 h-4 mr-2 text-primary" /> 最近事件
                 </h3>
                 <div v-if="recentIncidents.length > 0" class="space-y-3">
                     <div v-for="incident in recentIncidents" :key="incident.id"
-                        class="rounded-lg border border-border/50 bg-background/70 p-3">
+                        class="rounded-lg border border-border/50 bg-muted/15 p-3 transition-colors hover:bg-muted/30">
                         <div class="flex items-center justify-between mb-1">
                             <span class="font-medium text-sm">{{ incident.title }}</span>
                             <div class="flex items-center space-x-2">
-                                <Badge :class="cn('text-[10px]',
+                                <Badge :class="cn('whitespace-nowrap text-[10px]',
                                     incident.status === 'resolved' ? 'bg-green-500/10 text-green-500' :
                                     incident.status === 'investigating' ? 'bg-amber-500/10 text-amber-500' : 'bg-red-500/10 text-red-500')">
                                     {{ incident.status === 'resolved' ? '已解决' :
                                        incident.status === 'investigating' ? '调查中' : '进行中' }}
                                 </Badge>
-                                <span class="text-xs text-muted-foreground">{{ incident.time }}</span>
+                                <span class="font-mono text-xs tabular-nums text-muted-foreground">{{ incident.time }}</span>
                             </div>
                         </div>
                         <p class="text-xs text-muted-foreground">{{ incident.desc }}</p>

@@ -11,7 +11,7 @@ export const WEBHOOK_LINE_HEADINGS: readonly ListColumnHeading[] = [
     { label: '接收地址' },
     { label: '状态', align: 'center' },
     { label: '最近一次投递' },
-    { label: '' },
+    { label: '操作', align: 'center' },
 ];
 
 // Deliveries: event ID over its line and timing, event type, state with its time, and redeliver.
@@ -21,5 +21,5 @@ export const WEBHOOK_DELIVERY_HEADINGS: readonly ListColumnHeading[] = [
     { label: '事件' },
     { label: '类型' },
     { label: '状态', align: 'end' },
-    { label: '' },
+    { label: '操作', align: 'center' },
 ];

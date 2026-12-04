@@ -10,7 +10,7 @@ export const OAUTH_APP_HEADINGS: readonly ListColumnHeading[] = [
     { label: 'AppID' },
     { label: '回调地址' },
     { label: '状态', align: 'center' },
-    { label: '' },
+    { label: '操作', align: 'center' },
 ];
 
 export const SENDER_CONFIG_COLUMNS = 'sm:grid-cols-[minmax(0,1.3fr)_minmax(0,1.7fr)_76px_112px]';
@@ -19,5 +19,5 @@ export const SENDER_CONFIG_HEADINGS: readonly ListColumnHeading[] = [
     { label: '发信服务' },
     { label: '发件信息' },
     { label: '状态', align: 'center' },
-    { label: '' },
+    { label: '操作', align: 'center' },
 ];

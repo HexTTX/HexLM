@@ -192,6 +192,19 @@ function payRefSaved(item: PayRefItem) {
     <div data-testid="system-merchant-configs-page" class="flex flex-1 min-h-0 flex-col gap-3 overflow-hidden p-3 md:gap-4 md:p-4 animate-in fade-in duration-300">
         <div :ref="scrollbarAlignment.setScrollContainer" data-testid="system-merchant-configs-scroll" class="-mx-3 min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-3 md:-mx-4 md:px-4">
             <div :ref="scrollbarAlignment.setContentContainer" data-testid="system-merchant-configs-content" class="space-y-3 md:space-y-4">
+                <Teleport to="#page-header-actions" defer>
+                    <Button
+                        v-if="canAdd"
+                        data-testid="system-merchant-configs-add-button"
+                        variant="outline"
+                        size="sm"
+                        class="app-control-panel hidden h-8 text-xs sm:inline-flex"
+                        @click="openCreate"
+                    >
+                        <Plus class="w-3.5 h-3.5 mr-1.5" /> 新建
+                    </Button>
+                </Teleport>
+
                 <CompactDesktopRefreshButton data-testid="merchant-header-refresh" label="刷新收款配置" :loading="isRefreshing" :disabled="loading" @refresh="refresh">
                     <Button
                         data-testid="merchant-refresh-button"
@@ -204,18 +217,6 @@ function payRefSaved(item: PayRefItem) {
                         <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': isRefreshing }" /> 刷新
                     </Button>
                 </CompactDesktopRefreshButton>
-
-                <Teleport to="#page-header-actions" defer>
-                    <Button
-                        v-if="canAdd"
-                        data-testid="system-merchant-configs-add-button"
-                        size="sm"
-                        class="hidden h-8 text-xs sm:inline-flex"
-                        @click="openCreate"
-                    >
-                        <Plus class="w-3.5 h-3.5 mr-1.5" /> 新建
-                    </Button>
-                </Teleport>
 
                 <Teleport v-if="hasAppHeaderActions" to="#app-header-actions" defer>
                     <HoverTooltip content="收款配置说明">
@@ -249,10 +250,10 @@ function payRefSaved(item: PayRefItem) {
                                 <ListColumnHeader data-test-id="merchant-list-header" :columns="MERCHANT_LIST_COLUMNS" :headings="MERCHANT_LIST_HEADINGS" />
                                 <div data-testid="merchant-list" class="divide-y">
                                     <section v-for="group in groups" :key="group.wallet" data-testid="merchant-group" :data-wallet="group.wallet" class="divide-y">
-                                        <div data-testid="merchant-group-header" class="flex items-center gap-2 bg-muted/20 px-3 py-2 text-xs">
+                                        <div data-testid="merchant-group-header" class="flex items-center gap-2 bg-muted/15 px-3 py-2 text-xs">
                                             <component :is="PAY_WALLET_ICONS[group.wallet]" class="h-3.5 w-3.5 shrink-0 text-primary" />
-                                            <span data-testid="merchant-group-name" class="font-bold text-foreground">{{ group.label }}</span>
-                                            <span data-testid="merchant-group-count" class="text-muted-foreground">{{ group.items.length }} 套</span>
+                                            <span data-testid="merchant-group-name" class="font-semibold text-foreground">{{ group.label }}</span>
+                                            <span data-testid="merchant-group-count" class="font-mono tabular-nums text-muted-foreground">{{ group.items.length }} 套</span>
                                         </div>
                                         <MerchantConfigRowItem
                                             v-for="config in group.items"
