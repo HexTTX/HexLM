@@ -117,6 +117,7 @@ jobs:
             --push \
             --provenance=false \
             --tag "${image}:${VERSION}" \
+            --tag "${image}:v${VERSION}" \
             --tag "${image}:${minor_version}" \
             --tag "${image}:latest" \
             --label "org.opencontainers.image.revision=${revision}" \

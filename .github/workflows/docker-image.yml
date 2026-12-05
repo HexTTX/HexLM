@@ -98,6 +98,7 @@ jobs:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
           tags: |
             type=semver,pattern={{version}},value=${{ steps.version.outputs.semver_ref }}
+            type=semver,pattern=v{{version}},value=${{ steps.version.outputs.semver_ref }}
             type=semver,pattern={{major}}.{{minor}},value=${{ steps.version.outputs.semver_ref }}
             type=raw,value=latest
 
