@@ -128,6 +128,7 @@ const (
 	jwtKeyringsMigrationVersion                             int64 = 103
 	consoleMFAMigrationVersion                              int64 = 104
 	hotQueryIndexesMigrationVersion                         int64 = 105
+	reissueAppDeviceIndexMigrationVersion                   int64 = 106
 	shopProductMaximumQuantityMigrationVersion              int64 = 32
 )
 
@@ -679,6 +680,7 @@ var recentMigrationStatementSkippers = map[int64]normalizedMigrationStatementSki
 	jwtKeyringsMigrationVersion:                             skipColumnPresenceStatement,
 	consoleMFAMigrationVersion:                              skipColumnPresenceStatement,
 	hotQueryIndexesMigrationVersion:                         skipMigration105Statement,
+	reissueAppDeviceIndexMigrationVersion:                   skipMigration106Statement,
 	productLegacyRestrictionRecoveryMigrationVersion:        skipMigration43Statement,
 	cloudConfigReconciliationRecoveryMigrationVersion:       skipMigration42Statement,
 	40: skipMigration40Statement,
@@ -1401,6 +1403,15 @@ func skipMigration19Statement(db *gorm.DB, normalized string) bool {
 	}
 	return strings.Contains(normalized, "create unique index idx_cloud_storage_owner_app_path") &&
 		db.Migrator().HasIndex(legacyCloudStorageTable, "idx_cloud_storage_owner_app_path")
+}
+
+// skipMigration106Statement skips the reissue_credentials covering index where AutoMigrate
+// already created it; MySQL does not support CREATE INDEX IF NOT EXISTS.
+func skipMigration106Statement(db *gorm.DB, normalized string) bool {
+	if !strings.Contains(normalized, "create index") || !strings.Contains(normalized, "idx_reissue_credentials_app_device") {
+		return false
+	}
+	return !db.Migrator().HasTable("reissue_credentials") || db.Migrator().HasIndex("reissue_credentials", "idx_reissue_credentials_app_device")
 }
 
 // skipMigration105Statement skips hot-query indexes where AutoMigrate already created them;

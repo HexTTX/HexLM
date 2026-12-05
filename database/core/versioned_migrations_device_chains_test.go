@@ -1,6 +1,7 @@
 package core
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -77,4 +78,54 @@ func TestDeviceChainsMigrationIsANoOpAfterAutoMigrate(t *testing.T) {
 	var count int64
 	require.NoError(t, db.Model(&models.Device{}).Count(&count).Error)
 	require.EqualValues(t, 1, count)
+}
+
+func TestReissueAppDeviceIndexMigrationDefinedForAllDrivers(t *testing.T) {
+	for _, driver := range []string{"sqlite", "mysql", "postgres"} {
+		t.Run(driver, func(t *testing.T) {
+			migrations, err := LoadVersionedMigrations(driver)
+			require.NoError(t, err)
+			require.Len(t, migrations, expectedMigrationCount)
+			migration := migrations[105]
+			require.EqualValues(t, reissueAppDeviceIndexMigrationVersion, migration.Version)
+			require.Equal(t, "reissue_credentials_app_device_index", migration.Name)
+			require.Contains(t, migration.SQL, "idx_reissue_credentials_app_device")
+			require.Contains(t, migration.SQL, "reissue_credentials(app_id, device_id, end_user_id)")
+		})
+	}
+}
+
+func TestReissueAppDeviceIndexMigrationCoversObserveAuthQuery(t *testing.T) {
+	db := setupVersionedMigrationTestDB(t)
+	require.NoError(t, db.AutoMigrate(&SchemaMigration{}))
+	require.NoError(t, applySQLiteVersionedMigrationForTest(db, deviceChainsMigrationFor(t, "sqlite")))
+	require.False(t, db.Migrator().HasIndex("reissue_credentials", "idx_reissue_credentials_app_device"))
+
+	migrations, err := LoadVersionedMigrations("sqlite")
+	require.NoError(t, err)
+	require.NoError(t, applySQLiteVersionedMigrationForTest(db, migrations[105]))
+	require.True(t, db.Migrator().HasIndex("reissue_credentials", "idx_reissue_credentials_app_device"))
+
+	// Idempotency: AutoMigrate and skipMigration106Statement both tolerate the already-present index.
+	require.NoError(t, db.AutoMigrate(&models.ReissueCredential{}))
+	require.True(t, skipMigration106Statement(db, "create index idx_reissue_credentials_app_device on reissue_credentials(app_id, device_id, end_user_id)"))
+
+	// Verify SQLite answers ObserveAuth's link-density query strictly via the covering index.
+	type planRow struct {
+		Detail string `gorm:"column:detail"`
+	}
+	var rows []planRow
+	require.NoError(t, db.Raw(
+		"EXPLAIN QUERY PLAN SELECT COUNT(DISTINCT end_user_id) FROM reissue_credentials WHERE app_id = ? AND device_id = ?",
+		"line-1", "device-1",
+	).Scan(&rows).Error)
+	require.NotEmpty(t, rows)
+	matched := false
+	for _, row := range rows {
+		if strings.Contains(row.Detail, "COVERING INDEX") && strings.Contains(row.Detail, "idx_reissue_credentials_app_device") {
+			matched = true
+			break
+		}
+	}
+	require.True(t, matched, "expected ObserveAuth query to use covering index, got plan: %+v", rows)
 }

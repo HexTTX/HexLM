@@ -21,9 +21,9 @@ func (Device) TableName() string {
 // fixed when the chain opens, or until it is revoked.
 type ReissueCredential struct {
 	ChainID   string `gorm:"primaryKey;size:36;column:chain_id" json:"chain_id"`
-	EndUserID string `gorm:"size:36;not null;index:idx_reissue_credentials_user_device,priority:1;column:end_user_id" json:"end_user_id"`
-	AppID     string `gorm:"size:36;not null;index:idx_reissue_credentials_app;column:app_id" json:"app_id"`
-	DeviceID  string `gorm:"size:36;not null;index:idx_reissue_credentials_user_device,priority:2;column:device_id" json:"device_id"`
+	EndUserID string `gorm:"size:36;not null;index:idx_reissue_credentials_user_device,priority:1;index:idx_reissue_credentials_app_device,priority:3;column:end_user_id" json:"end_user_id"`
+	AppID     string `gorm:"size:36;not null;index:idx_reissue_credentials_app;index:idx_reissue_credentials_app_device,priority:1;column:app_id" json:"app_id"`
+	DeviceID  string `gorm:"size:36;not null;index:idx_reissue_credentials_user_device,priority:2;index:idx_reissue_credentials_app_device,priority:2;column:device_id" json:"device_id"`
 	// DeviceLabel is the display name the terminal reported at first authentication. It only helps
 	// the owner tell devices apart and is never used to decide anything.
 	DeviceLabel string `gorm:"size:64;not null;default:'';column:device_label" json:"device_label"`
