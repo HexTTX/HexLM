@@ -107,3 +107,24 @@ func TestAnUnreachableProviderIsToldApartFromARefusal(t *testing.T) {
 	_, err := oidc.NewClient(httpClient).Discover(context.Background(), issuer, true)
 	require.ErrorIs(t, err, oidc.ErrUnreachable)
 }
+
+func TestRedeemAcceptsDiscoveryIssuerWithTrailingSlash(t *testing.T) {
+	provider := oidctest.New(t, "hexlm", "s3cret")
+	provider.TrailingSlash = true
+	client := oidc.NewClient(provider.Client())
+
+	normalizedIssuer, err := oidc.NormalizeIssuer(provider.Issuer() + "/")
+	require.NoError(t, err)
+
+	verifier, challenge, nonce, err := oidc.Challenge()
+	require.NoError(t, err)
+	provider.Register("trailing-slash", oidctest.Grant{
+		Subject: "auth0|user-1", Name: "Auth0 User", Nonce: nonce, Challenge: challenge,
+	})
+
+	ex := exchange(provider, "trailing-slash", verifier, nonce)
+	ex.Issuer = normalizedIssuer
+	person, err := client.Redeem(context.Background(), ex)
+	require.NoError(t, err)
+	require.Equal(t, &oidc.Person{Subject: "auth0|user-1", Name: "Auth0 User"}, person)
+}

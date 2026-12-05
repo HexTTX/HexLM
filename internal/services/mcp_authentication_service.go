@@ -61,7 +61,7 @@ func NewMCPAuthenticationService(db ...*gorm.DB) *MCPAuthenticationService {
 
 // WithContext returns an immutable request-scoped service instance.
 func (s *MCPAuthenticationService) WithContext(ctx context.Context) *MCPAuthenticationService {
-	if ctx == nil {
+	if ctx == nil || s.db == nil {
 		return s
 	}
 	db := s.db.WithContext(ctx)

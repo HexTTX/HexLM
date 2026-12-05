@@ -284,3 +284,33 @@ func TestMemoryCacheEvictsLRUAndReportsPressureStats(t *testing.T) {
 	require.Equal(t, 2, stats.PrefixCounts["a:"])
 	require.Equal(t, 0, stats.PrefixCounts["b:"])
 }
+
+func TestRedisCacheDeleteByPatternAndClearHandleZeroAndExactBatchMultiples(t *testing.T) {
+	server := miniredis.RunT(t)
+	client := redis.NewClient(&redis.Options{Addr: server.Addr()})
+	t.Cleanup(func() { _ = client.Close() })
+
+	cache := newRedisCache(client, false)
+	ctx := context.Background()
+
+	// Zero matching keys must succeed without sending a 0-argument DEL command.
+	require.NoError(t, cache.DeleteByPattern(ctx, "absent:*"))
+	require.NoError(t, cache.Clear(ctx))
+
+	// Exact batch multiple (100 keys) leaves keys slice empty after loop flush.
+	for i := 0; i < redisCacheDeleteBatchSize; i++ {
+		require.NoError(t, cache.Set(ctx, "exact:"+string(rune('a'+i%26))+":"+string(rune(i+33)), "v", time.Minute))
+	}
+	require.NoError(t, cache.DeleteByPattern(ctx, "exact:*"))
+	keys, err := client.Keys(ctx, redisCachePrefix+"exact:*").Result()
+	require.NoError(t, err)
+	require.Empty(t, keys)
+
+	for i := 0; i < redisCacheDeleteBatchSize; i++ {
+		require.NoError(t, cache.Set(ctx, "clear:"+string(rune('a'+i%26))+":"+string(rune(i+33)), "v", time.Minute))
+	}
+	require.NoError(t, cache.Clear(ctx))
+	keys, err = client.Keys(ctx, redisCachePrefix+"*").Result()
+	require.NoError(t, err)
+	require.Empty(t, keys)
+}

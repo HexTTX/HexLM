@@ -22,6 +22,7 @@ import (
 	"strings"
 	"time"
 
+	"hexlm/database/core"
 	"hexlm/internal/mcp"
 	"hexlm/internal/services"
 
@@ -33,8 +34,13 @@ const mcpPrincipalContextKey = "mcp_principal"
 
 // MCPAuthMiddleware accepts only HexLM MCP bearer tokens. It rechecks the
 // credential and account state against the database for every request.
+// When no explicit non-nil database is provided, core.ActiveDB() is resolved per
+// request so routes registered before web installation work immediately after setup.
 func MCPAuthMiddleware(db ...*gorm.DB) gin.HandlerFunc {
-	authenticationService := services.NewMCPAuthenticationService(db...)
+	var pinnedService *services.MCPAuthenticationService
+	if len(db) > 0 && db[0] != nil {
+		pinnedService = services.NewMCPAuthenticationService(db[0])
+	}
 
 	return func(c *gin.Context) {
 		secret, ok := mcpBearerSecret(c.Request.Header.Values("Authorization"))
@@ -43,6 +49,10 @@ func MCPAuthMiddleware(db ...*gorm.DB) gin.HandlerFunc {
 			return
 		}
 
+		authenticationService := pinnedService
+		if authenticationService == nil {
+			authenticationService = services.NewMCPAuthenticationService(core.ActiveDB())
+		}
 		token, subject, err := authenticationService.AuthenticateContext(c.Request.Context(), secret, time.Now())
 		if err != nil {
 			if errors.Is(err, services.ErrMCPTokenInvalidSecret) || errors.Is(err, services.ErrMCPTokenInactive) {

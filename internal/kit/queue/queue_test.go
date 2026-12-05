@@ -783,3 +783,81 @@ func TestTaskPayload(t *testing.T) {
 		t.Fatalf("unexpected payload: %+v", decoded)
 	}
 }
+
+func TestSQLiteQueueAutoGeneratesIDForEmptyTaskID(t *testing.T) {
+	db := setupSQLiteDB(t)
+	q := NewSQLiteQueue(db, 20*time.Millisecond)
+	defer func() { require.NoError(t, q.Shutdown()) }()
+
+	// Multiple alerts/tasks enqueued with empty IDs must not collide on queue_tasks.id PK.
+	for i := 0; i < 5; i++ {
+		require.NoError(t, q.Enqueue(Task{
+			ID:       "",
+			Type:     "system.alert",
+			Payload:  json.RawMessage(fmt.Sprintf(`{"seq":%d}`, i)),
+			MaxRetry: 1,
+		}))
+	}
+
+	var processed atomic.Int32
+	seenIDs := sync.Map{}
+	require.NoError(t, q.Start(1, func(task Task) error {
+		require.NotEmpty(t, task.ID)
+		_, dup := seenIDs.LoadOrStore(task.ID, true)
+		require.False(t, dup, "generated task IDs must be unique")
+		processed.Add(1)
+		return nil
+	}))
+
+	require.Eventually(t, func() bool {
+		return processed.Load() == 5
+	}, 2*time.Second, 20*time.Millisecond)
+}
+
+func TestSQLiteQueueDeferredTasksDoNotStarveReadyTasks(t *testing.T) {
+	db := setupSQLiteDB(t)
+	q := NewSQLiteQueue(db, 20*time.Millisecond)
+
+	// Insert 12 older failing tasks (exceeding the LIMIT 10 fetch window) that are deferred in backoff.
+	baseTime := time.Now().Add(-time.Minute)
+	future := time.Now().Add(time.Minute)
+	for i := 0; i < 12; i++ {
+		id := fmt.Sprintf("failing-%02d", i)
+		require.NoError(t, q.Enqueue(Task{
+			ID:        id,
+			Type:      "retryable",
+			MaxRetry:  3,
+			CreatedAt: baseTime.Add(time.Duration(i) * time.Second),
+		}))
+		q.mu.Lock()
+		q.retryNotBefore[id] = future
+		q.mu.Unlock()
+	}
+
+	// Enqueue a newer ready task after all 12 deferred tasks.
+	require.NoError(t, q.Enqueue(Task{
+		ID:        "ready-after-deferred",
+		Type:      "healthy",
+		MaxRetry:  0,
+		CreatedAt: time.Now(),
+	}))
+
+	var processedReady atomic.Bool
+	ranWork, earliestWake := q.processBatch(func(task Task) error {
+		if task.ID == "ready-after-deferred" {
+			processedReady.Store(true)
+			return nil
+		}
+		return fmt.Errorf("unexpected deferred task %s", task.ID)
+	})
+	require.True(t, ranWork)
+	require.True(t, processedReady.Load(), "ready task must not be starved behind 12 deferred tasks")
+	require.False(t, earliestWake.IsZero())
+
+	// When only deferred tasks remain, processBatch reports ranWork=false so the worker backs off instead of busy-looping.
+	ranWork, earliestWake = q.processBatch(func(task Task) error {
+		return fmt.Errorf("should not run deferred task %s", task.ID)
+	})
+	require.False(t, ranWork)
+	require.False(t, earliestWake.IsZero())
+}

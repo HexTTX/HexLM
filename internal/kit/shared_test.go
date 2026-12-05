@@ -185,3 +185,43 @@ func TestDropRedisPreservesSecurityAndSessionKeysOnRecovery(t *testing.T) {
 		require.EqualValues(t, 1, exists, "key %s must survive recovery", preserved)
 	}
 }
+
+func TestSharedBackendClosesPreviousMemoryCacheOnTransitionsAndClose(t *testing.T) {
+	server, client := sharedRedis(t)
+	backend := NewSharedBackend(SharedOptions{
+		Client: client, Shape: "single", Threshold: 1, Wait: 20 * time.Millisecond, Probe: 10 * time.Millisecond,
+	})
+	initialMem := backend.Memory()
+	require.NotNil(t, initialMem)
+
+	cache := NewSharedCacheManager(backend)
+	ctx := context.Background()
+	server.Close()
+	require.ErrorIs(t, cache.Set(ctx, "trigger", "x", time.Minute), ErrSharedUnavailable)
+	require.Eventually(t, func() bool { return backend.Status().Breaker == BreakerFallback }, time.Second, 5*time.Millisecond)
+
+	// Initial MemoryCache cleanup goroutine must exit when replaced on fallback.
+	select {
+	case <-initialMem.cleanupDone:
+	case <-time.After(time.Second):
+		t.Fatal("initial memory cache goroutine leaked after fallback transition")
+	}
+	fallbackMem := backend.Memory()
+	require.NotSame(t, initialMem, fallbackMem)
+
+	require.NoError(t, server.Restart())
+	require.Eventually(t, func() bool { return backend.Status().Breaker == BreakerClosed }, time.Second, 5*time.Millisecond)
+	select {
+	case <-fallbackMem.cleanupDone:
+	case <-time.After(time.Second):
+		t.Fatal("fallback memory cache goroutine leaked after recovery transition")
+	}
+
+	recoveredMem := backend.Memory()
+	backend.Close()
+	select {
+	case <-recoveredMem.cleanupDone:
+	case <-time.After(time.Second):
+		t.Fatal("active memory cache goroutine leaked after SharedBackend.Close")
+	}
+}

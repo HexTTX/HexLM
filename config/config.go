@@ -517,12 +517,13 @@ func LoadConfig(configPath string) error {
 		return fmt.Errorf("读取配置文件失败: %w", err)
 	}
 
-	var loaded Config
+	loaded := *DefaultConfig()
 	if err := yaml.Unmarshal(data, &loaded); err != nil {
 		return fmt.Errorf("解析配置文件失败: %w", err)
 	}
 
 	cfg := &loaded
+	envJWTSecretSet := strings.TrimSpace(os.Getenv("JWT_SECRET")) != ""
 	// 应用环境变量覆盖；后续默认密钥处理以最终环境为准。
 	applyEnvOverrides(cfg)
 
@@ -537,10 +538,13 @@ func LoadConfig(configPath string) error {
 				fmt.Printf("已自动生成新的 JWT 密钥并保存到配置文件\n")
 			}
 		}
-	} else if cfg.JWT.Version == 0 {
+	} else if cfg.JWT.Version <= 0 {
 		cfg.JWT.Version = 1
-		if err := persistJWTConfig(normalizedPath, cfg); err != nil {
-			return fmt.Errorf("保存 JWT 密钥版本失败: %w", err)
+		// Never write an environment-supplied JWT_SECRET back into config.yaml.
+		if !envJWTSecretSet {
+			if err := persistJWTConfig(normalizedPath, cfg); err != nil {
+				return fmt.Errorf("保存 JWT 密钥版本失败: %w", err)
+			}
 		}
 	}
 
@@ -953,7 +957,7 @@ func DefaultConfig() *Config {
 		Database:    DatabaseConfig{Type: "sqlite", Path: "data/hexlm.db", Host: "", Port: 0, Charset: "utf8mb4", SSLMode: "require", SQLiteMaxOpenConns: 1, SQLiteJournalMode: "WAL", SQLiteBusyTimeoutMS: 5000, SQLiteCacheSize: -20000, SlowQueryThreshold: 500, SlowQueryAlert: 10, SlowQueryWindow: 300, AutoMigrate: false, AutoSeed: false},
 		Redis:       RedisConfig{Enabled: false, Required: false, Addr: "localhost:6379", Password: "", DB: 0},
 		MemoryCache: MemoryCacheConfig{MaxSize: 10000, CleanupInterval: 60},
-		JWT:         JWTConfig{Secret: "", Version: 0, AccessTokenExpire: 7200, RefreshTokenExpire: 604800},
+		JWT:         JWTConfig{Secret: "", Version: 1, AccessTokenExpire: 7200, RefreshTokenExpire: 604800},
 		RateLimit:   RateLimitConfig{Enabled: true, Login: RateLimitItem{Requests: 5, Burst: 10}, MemoryEntryTTLSeconds: 300, MemoryShards: 32},
 		Logging:     LoggingConfig{Enabled: true, Level: "info", SlowRequestThreshold: 1000, MaxSize: 100, MaxBackups: 10, MaxAge: 30, Compress: true, Dir: "logs"},
 		AuditLog:    AuditLogConfig{RetentionDays: 90, CleanupInterval: 24 * 60 * 60},
@@ -1684,10 +1688,7 @@ func RotateJWTSecret() (string, int, error) {
 		return "", 0, err
 	}
 	staged.JWT.Secret = generateRandomSecret()
-	staged.JWT.Version = staged.JWT.Version + 1
-	if staged.JWT.Version <= 1 {
-		staged.JWT.Version = 1
-	}
+	staged.JWT.Version = max(staged.JWT.Version, 1) + 1
 	if err := persistJWTConfig(configPath, staged); err != nil {
 		return "", 0, err
 	}
@@ -1724,10 +1725,7 @@ func InvalidateJWTs() (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	staged.JWT.Version++
-	if staged.JWT.Version <= 1 {
-		staged.JWT.Version = 1
-	}
+	staged.JWT.Version = max(staged.JWT.Version, 1) + 1
 	if err := persistJWTConfig(configPath, staged); err != nil {
 		return 0, err
 	}
@@ -1930,7 +1928,7 @@ func GetCSRFCookieSecure() bool {
 	if cfg != nil {
 		return cfg.CSRF.CookieSecure
 	}
-	return false
+	return true
 }
 
 // GetAppName 获取应用名称
@@ -2089,7 +2087,10 @@ func GetAdminEmail() string {
 
 // HasConfigFile 检查配置文件是否存在
 func HasConfigFile() bool {
-	return ConfigFileExists
+	configMu.RLock()
+	exists := ConfigFileExists
+	configMu.RUnlock()
+	return exists
 }
 
 // GetConfigPath 返回当前配置路径

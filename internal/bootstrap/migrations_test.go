@@ -150,14 +150,6 @@ func TestMigrateLegacySystemConfigCredentialDoesNotOverwriteCaseChangedValue(t *
 	require.Equal(t, concurrentValue, stored.Value)
 }
 
-func mustEncodePendingVerifier(t *testing.T, kind, credential string) string {
-	t.Helper()
-
-	encoded, err := kit.EncodeCredentialVerifier(kind, credential)
-	require.NoError(t, err)
-	return encoded
-}
-
 func TestBackfillAdminAccountAvatarsIsIdempotentAndPreservesExistingValues(t *testing.T) {
 	require.NoError(t, kit.InitLogger("", "error", false))
 	prevDB := core.DB

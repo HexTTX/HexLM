@@ -29,6 +29,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -46,6 +47,7 @@ const (
 	LevelCritical    Level = "critical" // 资金/数据安全、服务停摆，需立即介入
 	LevelWarning     Level = "warning"  // 需关注但非立即致命
 	defaultEventType       = "system.alert"
+	maxDedupEntries        = 4096
 )
 
 // Field 告警附加字段（如 order_no、refund_id、scheduler_name）
@@ -132,6 +134,7 @@ var (
 	current         Sender = noopSender{}
 	cfg             Config
 	dedup           = map[string]time.Time{} // key -> 上次发送时间
+	lastDedupPrune  time.Time
 	configured      bool
 	outbox          Outbox
 	asyncDeliveries sync.WaitGroup
@@ -219,14 +222,16 @@ func SendEvent(eventType string, level Level, alertKey, title, message string, f
 
 	// 防抖检查：窗口内同 key 只发一次
 	if enabled || outboxEnabled {
+		now := time.Now()
 		if last, ok := dedup[alertKey]; ok {
-			if time.Since(last) < c.DedupWindow {
+			if now.Sub(last) < c.DedupWindow {
 				mu.Unlock()
 				// 窗口内重复，静默跳过（这是预期行为，不打日志避免刷屏）
 				return
 			}
 		}
-		dedupReservation = time.Now()
+		pruneDedupLocked(now, c.DedupWindow, alertKey)
+		dedupReservation = now
 		dedup[alertKey] = dedupReservation
 	}
 	mu.Unlock()
@@ -311,6 +316,50 @@ func WaitForAsyncDeliveriesForTest() {
 	asyncDeliveries.Wait()
 }
 
+func pruneDedupLocked(now time.Time, window time.Duration, incomingKey string) {
+	if _, exists := dedup[incomingKey]; !exists && len(dedup) < maxDedupEntries {
+		if lastDedupPrune.IsZero() {
+			lastDedupPrune = now
+			return
+		}
+		if now.Sub(lastDedupPrune) < window {
+			return
+		}
+	}
+
+	for key, ts := range dedup {
+		if now.Sub(ts) >= window {
+			delete(dedup, key)
+		}
+	}
+	lastDedupPrune = now
+
+	if _, exists := dedup[incomingKey]; exists || len(dedup) < maxDedupEntries {
+		return
+	}
+
+	// Evict the oldest batch so high-cardinality floods (e.g. rotating source IPs) stay bounded
+	// without scanning the map on every subsequent insert.
+	type entry struct {
+		key string
+		ts  time.Time
+	}
+	entries := make([]entry, 0, len(dedup))
+	for key, ts := range dedup {
+		entries = append(entries, entry{key: key, ts: ts})
+	}
+	sort.Slice(entries, func(i, j int) bool {
+		return entries[i].ts.Before(entries[j].ts)
+	})
+	evictCount := len(dedup) - maxDedupEntries + max(maxDedupEntries/8, 1)
+	if evictCount > len(entries) {
+		evictCount = len(entries)
+	}
+	for i := 0; i < evictCount; i++ {
+		delete(dedup, entries[i].key)
+	}
+}
+
 func alertFieldsToMap(fields []Field) map[string]string {
 	if len(fields) == 0 {
 		return nil
@@ -329,6 +378,7 @@ func ResetForTest() {
 	current = noopSender{}
 	cfg = Config{}
 	dedup = map[string]time.Time{}
+	lastDedupPrune = time.Time{}
 	configured = false
 	outbox = nil
 }

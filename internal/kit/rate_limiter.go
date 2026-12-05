@@ -81,12 +81,42 @@ redis.call('PEXPIRE', key, ttl)
 return allowed
 `)
 
+var redisTokenBucketRefundScript = redis.NewScript(`
+local key = KEYS[1]
+local now = tonumber(ARGV[1])
+local capacity = tonumber(ARGV[2])
+local rate = tonumber(ARGV[3])
+local ttl = tonumber(ARGV[4])
+
+local state = redis.call('HMGET', key, 'tokens', 'last_refill')
+local tokens = tonumber(state[1])
+local lastRefill = tonumber(state[2])
+
+if tokens == nil or lastRefill == nil then
+	return 0
+end
+
+local elapsed = math.max(0, now - lastRefill) / 1000000000
+tokens = math.min(capacity, tokens + (elapsed * rate) + 1)
+
+redis.call('HMSET', key, 'tokens', tostring(tokens), 'last_refill', tostring(now))
+redis.call('PEXPIRE', key, ttl)
+
+return 1
+`)
+
 // RateLimiter 限流器接口
 type RateLimiter interface {
 	// Allow 检查是否允许请求
 	Allow(ctx context.Context, key string) (bool, error)
 	// Reset 重置限流器
 	Reset(ctx context.Context, key string) error
+}
+
+// tokenRefunder returns a single previously reserved token when a multi-window batch rolls back,
+// avoiding Reset which would restore the entire burst allowance.
+type tokenRefunder interface {
+	Refund(ctx context.Context, key string) error
 }
 
 // RedisTokenBucketLimiter 使用 Redis 存储令牌桶状态
@@ -133,6 +163,22 @@ func (r *RedisTokenBucketLimiter) Reset(ctx context.Context, key string) error {
 	}
 
 	return r.client.Del(ctx, r.redisKey(key)).Err()
+}
+
+func (r *RedisTokenBucketLimiter) Refund(ctx context.Context, key string) error {
+	if r == nil || r.client == nil {
+		return fmt.Errorf("redis rate limiter unavailable")
+	}
+
+	return redisTokenBucketRefundScript.Run(
+		ctx,
+		r.client,
+		[]string{r.redisKey(key)},
+		time.Now().UnixNano(),
+		r.capacity,
+		r.rate,
+		calculateTokenBucketTTL(r.capacity, r.rate).Milliseconds(),
+	).Err()
 }
 
 func (r *RedisTokenBucketLimiter) redisKey(key string) string {
@@ -206,6 +252,21 @@ func (s *sharedRateLimiter) Reset(ctx context.Context, key string) error {
 		return s.memory.Reset(ctx, key)
 	}
 	return backend.Report(NewRedisTokenBucketLimiter(client, s.capacity, s.rate, s.prefix).Reset(ctx, key))
+}
+
+func (s *sharedRateLimiter) Refund(ctx context.Context, key string) error {
+	backend := Shared()
+	client, err := backend.Client()
+	if err != nil {
+		return err
+	}
+	if client == nil {
+		if refunder, ok := s.memory.(tokenRefunder); ok {
+			return refunder.Refund(ctx, key)
+		}
+		return s.memory.Reset(ctx, key)
+	}
+	return backend.Report(NewRedisTokenBucketLimiter(client, s.capacity, s.rate, s.prefix).Refund(ctx, key))
 }
 
 type unavailableRateLimiter struct{}
@@ -528,6 +589,29 @@ func (t *TokenBucketLimiter) Reset(ctx context.Context, key string) error {
 	return nil
 }
 
+// Refund returns one previously consumed token back to the bucket, clamped to capacity.
+func (t *TokenBucketLimiter) Refund(ctx context.Context, key string) error {
+	bucket := t.store.getOrCreate(t, key)
+	if bucket == nil {
+		return nil
+	}
+	bucket.mu.Lock()
+	defer bucket.mu.Unlock()
+
+	now := time.Now()
+	bucket.lastUsed.Store(now.UnixNano())
+	elapsed := now.Sub(bucket.lastRefill).Seconds()
+	if elapsed > 0 {
+		bucket.tokens += elapsed * bucket.rate
+		bucket.lastRefill = now
+	}
+	bucket.tokens++
+	if bucket.tokens > float64(bucket.capacity) {
+		bucket.tokens = float64(bucket.capacity)
+	}
+	return nil
+}
+
 // SlidingWindowLimiter 滑动窗口限流器
 type SlidingWindowLimiter struct {
 	windowSize  time.Duration // 窗口大小
@@ -598,6 +682,22 @@ func (s *SlidingWindowLimiter) Reset(ctx context.Context, key string) error {
 	defer s.mu.Unlock()
 
 	delete(s.windows, key)
+	return nil
+}
+
+// Refund drops the single most recent request timestamp recorded for key.
+func (s *SlidingWindowLimiter) Refund(ctx context.Context, key string) error {
+	s.mu.RLock()
+	window, exists := s.windows[key]
+	s.mu.RUnlock()
+	if !exists {
+		return nil
+	}
+	window.mu.Lock()
+	defer window.mu.Unlock()
+	if len(window.requests) > 0 {
+		window.requests = window.requests[:len(window.requests)-1]
+	}
 	return nil
 }
 
@@ -859,8 +959,8 @@ func (r *RateLimitManager) AllowAll(ctx context.Context, windows []RateLimitWind
 		allowed, err := r.allowWithLimit(ctx, window.Key, window.Interval, window.Burst)
 		if err != nil || !allowed {
 			for _, accepted := range reserved {
-				if resetErr := r.resetWithLimit(ctx, accepted.Key, accepted.Interval, accepted.Burst); resetErr != nil && err == nil {
-					err = resetErr
+				if refundErr := r.refundWithLimit(ctx, accepted.Key, accepted.Interval, accepted.Burst); refundErr != nil && err == nil {
+					err = refundErr
 				}
 			}
 			return allowed, err
@@ -870,18 +970,24 @@ func (r *RateLimitManager) AllowAll(ctx context.Context, windows []RateLimitWind
 	return true, nil
 }
 
-func (r *RateLimitManager) resetWithLimit(ctx context.Context, ip string, rate time.Duration, burst int) error {
+func (r *RateLimitManager) refundWithLimit(ctx context.Context, ip string, rate time.Duration, burst int) error {
 	if rate <= 0 || burst <= 0 {
 		return fmt.Errorf("invalid rate limit: rate and burst must be positive")
 	}
 	limitKey, ipKey := customRateLimiterKeys(ip, rate, burst)
+	var limiter RateLimiter
 	if value, ok := customLimiters.Load(limitKey); ok {
-		return value.(RateLimiter).Reset(ctx, ipKey)
+		limiter = value.(RateLimiter)
+	} else {
+		limiter = r.ipLimiter
 	}
-	if r.ipLimiter == nil {
+	if limiter == nil {
 		return nil
 	}
-	return r.ipLimiter.Reset(ctx, ipKey)
+	if refunder, ok := limiter.(tokenRefunder); ok {
+		return refunder.Refund(ctx, ipKey)
+	}
+	return limiter.Reset(ctx, ipKey)
 }
 
 func customRateLimiterKeys(ip string, rate time.Duration, burst int) (string, string) {

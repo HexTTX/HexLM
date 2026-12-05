@@ -152,7 +152,7 @@ func TestSubmitInstallPersistsProductionSafeMigrationFlagsAndCreatesSuperAdmin(t
 	oldConfigExists := config.ConfigFileExists
 	oldInstalled := core.IsRuntimeInstalled()
 	oldDB := core.DB
-	oldSecretKey := kit.SecretKey
+	oldSecretKey := kit.GetSecretKey()
 	t.Cleanup(func() {
 		core.CloseDatabase()
 		core.DB = oldDB
@@ -160,7 +160,7 @@ func TestSubmitInstallPersistsProductionSafeMigrationFlagsAndCreatesSuperAdmin(t
 		config.ConfigPath = oldConfigPath
 		config.ConfigFileExists = oldConfigExists
 		core.SetRuntimeInstalled(oldInstalled)
-		kit.SecretKey = oldSecretKey
+		kit.SetSecretKeyBytes(oldSecretKey)
 	})
 
 	configPath := filepath.Join(dir, "config.yaml")
@@ -209,7 +209,7 @@ func TestSubmitInstallPreservesRuntimeListenerAndProxySettings(t *testing.T) {
 	oldConfigExists := config.ConfigFileExists
 	oldInstalled := core.IsRuntimeInstalled()
 	oldDB := core.DB
-	oldSecretKey := kit.SecretKey
+	oldSecretKey := kit.GetSecretKey()
 	t.Cleanup(func() {
 		core.CloseDatabase()
 		core.DB = oldDB
@@ -217,7 +217,7 @@ func TestSubmitInstallPreservesRuntimeListenerAndProxySettings(t *testing.T) {
 		config.ConfigPath = oldConfigPath
 		config.ConfigFileExists = oldConfigExists
 		core.SetRuntimeInstalled(oldInstalled)
-		kit.SecretKey = oldSecretKey
+		kit.SetSecretKeyBytes(oldSecretKey)
 	})
 
 	configPath := filepath.Join(dir, "config.yaml")
@@ -269,4 +269,54 @@ func TestSubmitInstallPreservesRuntimeListenerAndProxySettings(t *testing.T) {
 	require.Equal(t, 8, config.ConfigData.Admission.Argon2Pool)
 	require.True(t, config.ConfigData.Security.HSTS.Enabled)
 	require.Equal(t, envSecret, config.GetJWTSecret())
+}
+
+func TestSubmitInstallInvokesPostInstallActivator(t *testing.T) {
+	kittest.IsolateServerSecrets(t)
+	gin.SetMode(gin.TestMode)
+
+	dir := t.TempDir()
+	oldConfig := config.ConfigData
+	oldConfigPath := config.ConfigPath
+	oldConfigExists := config.ConfigFileExists
+	oldInstalled := core.IsRuntimeInstalled()
+	oldDB := core.DB
+	oldSecretKey := kit.GetSecretKey()
+	activated := 0
+	SetPostInstallActivator(func() { activated++ })
+	t.Cleanup(func() {
+		SetPostInstallActivator(nil)
+		core.CloseDatabase()
+		core.DB = oldDB
+		config.ConfigData = oldConfig
+		config.ConfigPath = oldConfigPath
+		config.ConfigFileExists = oldConfigExists
+		core.SetRuntimeInstalled(oldInstalled)
+		kit.SetSecretKeyBytes(oldSecretKey)
+	})
+
+	configPath := filepath.Join(dir, "config.yaml")
+	config.ConfigData = config.DefaultConfig()
+	config.ConfigPath = configPath
+	config.ConfigFileExists = false
+	core.SetRuntimeInstalled(false)
+
+	router := gin.New()
+	router.POST("/api/install/setup", SubmitInstall)
+
+	jsonBody, err := json.Marshal(map[string]any{
+		"database_type":  "sqlite",
+		"sqlite_path":    "data/installed-activator.db",
+		"admin_username": "rootadmin",
+		"admin_password": "RootPass123",
+		"admin_email":    "root@example.com",
+	})
+	require.NoError(t, err)
+
+	req := httptest.NewRequest(http.MethodPost, "/api/install/setup", bytes.NewReader(jsonBody))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	require.Equal(t, 1, activated, "post-install runtime activator must run once installation completes")
 }

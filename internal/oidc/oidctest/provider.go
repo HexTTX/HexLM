@@ -38,6 +38,8 @@ type Provider struct {
 	ClientSecret string
 	// PostOnly makes discovery list client_secret_post only.
 	PostOnly bool
+	// TrailingSlash makes discovery and minted ID tokens carry a trailing slash on issuer (e.g. Auth0).
+	TrailingSlash bool
 
 	key   *ecdsa.PrivateKey
 	kid   string
@@ -95,8 +97,12 @@ func (p *Provider) discovery(w http.ResponseWriter, _ *http.Request) {
 	if p.PostOnly {
 		methods = []string{"client_secret_post"}
 	}
+	issuer := p.Issuer()
+	if p.TrailingSlash {
+		issuer += "/"
+	}
 	writeJSON(w, map[string]any{
-		"issuer": p.Issuer(), "authorization_endpoint": p.Issuer() + "/authorize", "token_endpoint": p.Issuer() + "/token",
+		"issuer": issuer, "authorization_endpoint": p.Issuer() + "/authorize", "token_endpoint": p.Issuer() + "/token",
 		"jwks_uri": p.Issuer() + "/keys", "token_endpoint_auth_methods_supported": methods,
 	})
 }
@@ -150,6 +156,9 @@ func (p *Provider) token(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	audience, issuer := p.ClientID, p.Issuer()
+	if p.TrailingSlash {
+		issuer += "/"
+	}
 	if grant.Audience != "" {
 		audience = grant.Audience
 	}

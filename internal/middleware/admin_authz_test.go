@@ -46,6 +46,8 @@ func TestAdminRoutePermissionMapsKnownDomainsAndDiagnostics(t *testing.T) {
 		{http.MethodGet, "/api/v1/system/merchant-configs", "payment:view"},
 		{http.MethodPost, "/api/v1/system/merchant-configs/:id/test", "payment:update"},
 		{http.MethodPut, "/api/v1/system/pay-refs/:sid", "payment:update"},
+		{http.MethodGet, "/api/v1/system/code-logs", models.PermissionAuditView},
+		{http.MethodGet, "/api/v1/system/code-logs/stats", models.PermissionAuditView},
 		{http.MethodGet, "/api/v1/system/sender-configs", models.PermissionSystemView},
 		{http.MethodGet, "/api/v1/ledger/pay-cases", "ledger:read"},
 		{http.MethodPost, "/api/v1/ledger/pay-cases/:id/resolve", "ledger:resolve"},
@@ -143,6 +145,8 @@ func TestAdminAuthorizationMiddlewareAllowsAdminAndRejectsMissingOrDeniedPermiss
 	// Auditor is restricted to dashboard, audit logs, and ledger/orders/refunds read-only.
 	require.Equal(t, http.StatusNoContent, request(http.MethodGet, models.UserRoleAuditor, "/api/v1/dashboard").Code)
 	require.Equal(t, http.StatusNoContent, request(http.MethodGet, models.UserRoleAuditor, "/api/v1/logs").Code)
+	require.Equal(t, http.StatusNoContent, request(http.MethodGet, models.UserRoleAuditor, "/api/v1/system/code-logs").Code)
+	require.Equal(t, http.StatusNoContent, request(http.MethodGet, models.UserRoleAuditor, "/api/v1/system/code-logs/stats").Code)
 	require.Equal(t, http.StatusNoContent, request(http.MethodGet, models.UserRoleAuditor, "/api/v1/ledger/sales").Code)
 	require.Equal(t, http.StatusNoContent, request(http.MethodGet, models.UserRoleAuditor, "/api/v1/market/orders").Code)
 	require.Equal(t, http.StatusNoContent, request(http.MethodGet, models.UserRoleAuditor, "/api/v1/market/refunds").Code)

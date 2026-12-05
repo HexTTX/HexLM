@@ -52,7 +52,7 @@ func GenerateCSRFToken() (string, error) {
 // 使用 Double Submit Cookie 模式
 func CSRFMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		if isCSRFExemptPostRoute(c) {
+		if isCSRFExemptRoute(c) {
 			c.Next()
 			return
 		}
@@ -132,28 +132,40 @@ func respondCSRFValidationError(c *gin.Context, message, csrfToken string) {
 	c.Abort()
 }
 
-func isCSRFExemptPostRoute(c *gin.Context) bool {
-	if c.Request.Method != http.MethodPost {
-		return false
+func isCSRFExemptRoute(c *gin.Context) bool {
+	fullPath := c.FullPath()
+	switch c.Request.Method {
+	case http.MethodPost:
+		switch fullPath {
+		case "/auth/login",
+			"/auth/login/mfa",
+			"/auth/passkey/login/options",
+			"/auth/passkey/login/verify",
+			"/auth/register",
+			"/api/install/setup",
+			"/mcp",
+			"/term",
+			"/pay/notify/:merchant_config_id",
+			// Store buyers have no session for a forged request to ride on; the order address they
+			// hold is the credential.
+			"/api/store/:storeId/quote",
+			"/api/store/:storeId/orders",
+			"/api/order/:purchaseId/pay",
+			"/api/order/:purchaseId/refund":
+			return true
+		}
+	case http.MethodPut:
+		// Pre-signed SDK file transfers authenticate with the single-use URL token rather than cookies.
+		if fullPath == "/api/xfer/:token" {
+			return true
+		}
+	case http.MethodDelete:
+		// Streamable HTTP MCP clients authenticate via bearer tokens and terminate sessions with DELETE /mcp.
+		if fullPath == "/mcp" {
+			return true
+		}
 	}
-
-	switch c.FullPath() {
-	case "/auth/login",
-		"/auth/login/mfa",
-		"/auth/passkey/login/options",
-		"/auth/passkey/login/verify",
-		"/auth/register",
-		"/mcp",
-		"/term",
-		"/pay/notify/:merchant_config_id",
-		// Store buyers have no session for a forged request to ride on; the order address they
-		// hold is the credential.
-		"/api/store/:storeId/orders",
-		"/api/order/:purchaseId/pay":
-		return true
-	default:
-		return false
-	}
+	return false
 }
 
 func setCSRFCookie(c *gin.Context, csrfToken string) {

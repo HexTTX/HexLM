@@ -93,6 +93,8 @@ func AdminRoutePermission(method, path string) (string, bool) {
 		// Merchant configs sit under /system with the other owner credentials but keep the payment permissions.
 		{"/api/v1/system/merchant-configs", "payment:view", "payment:update"},
 		{"/api/v1/system/pay-refs", "payment:view", "payment:update"},
+		// Verification code send logs are read-only audit records accessible to auditors.
+		{"/api/v1/system/code-logs", models.PermissionAuditView, models.PermissionAuditView},
 		{"/api/v1/system", models.PermissionSystemView, models.PermissionSystemUpdate},
 		// An account's own alert channels are system work: only the owner holds it for now.
 		{"/api/v1/me/alert-channels", models.PermissionSystemView, models.PermissionSystemUpdate},

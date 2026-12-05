@@ -107,7 +107,8 @@ func adoptJWT(secret string, version int) error {
 	if err := config.AdoptJWT(secret, version); err != nil {
 		return err
 	}
-	return kit.ValidateSecretKey()
+	kit.SetSecretKey(secret)
+	return nil
 }
 
 // StartJWTKeyringScheduler syncs once now and then every JWTKeyringSyncInterval.

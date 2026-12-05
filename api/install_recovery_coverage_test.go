@@ -45,7 +45,7 @@ func TestSubmitInstallPublishesCompletedSQLiteInstallation(t *testing.T) {
 	previousConfigPath := config.ConfigPath
 	previousConfigExists := config.ConfigFileExists
 	previousInstalled := core.IsRuntimeInstalled()
-	previousSecretKey := append([]byte(nil), kit.SecretKey...)
+	previousSecretKey := kit.GetSecretKey()
 	t.Cleanup(func() {
 		core.CloseDatabase()
 		core.DB = previousDB
@@ -53,7 +53,7 @@ func TestSubmitInstallPublishesCompletedSQLiteInstallation(t *testing.T) {
 		config.ConfigPath = previousConfigPath
 		config.ConfigFileExists = previousConfigExists
 		core.SetRuntimeInstalled(previousInstalled)
-		kit.SecretKey = previousSecretKey
+		kit.SetSecretKeyBytes(previousSecretKey)
 	})
 
 	config.ConfigData = config.DefaultConfig()
@@ -104,7 +104,7 @@ func TestSubmitInstallPublishesCompletedSQLiteInstallation(t *testing.T) {
 	require.True(t, config.ConfigData.Redis.Enabled)
 	require.Equal(t, "127.0.0.1:6379", config.ConfigData.Redis.Addr)
 	require.Equal(t, 2, config.ConfigData.Redis.DB)
-	require.NotEmpty(t, kit.SecretKey)
+	require.NotEmpty(t, kit.GetSecretKey())
 
 	configBytes, err := os.ReadFile(config.ConfigPath)
 	require.NoError(t, err)
@@ -128,7 +128,7 @@ func TestSubmitInstallKeepsRecoveryStateWhenCompletionMarkerIsInvalid(t *testing
 	previousConfigPath := config.ConfigPath
 	previousConfigExists := config.ConfigFileExists
 	previousInstalled := core.IsRuntimeInstalled()
-	previousSecretKey := append([]byte(nil), kit.SecretKey...)
+	previousSecretKey := kit.GetSecretKey()
 	t.Cleanup(func() {
 		core.CloseDatabase()
 		core.DB = previousDB
@@ -136,7 +136,7 @@ func TestSubmitInstallKeepsRecoveryStateWhenCompletionMarkerIsInvalid(t *testing
 		config.ConfigPath = previousConfigPath
 		config.ConfigFileExists = previousConfigExists
 		core.SetRuntimeInstalled(previousInstalled)
-		kit.SecretKey = previousSecretKey
+		kit.SetSecretKeyBytes(previousSecretKey)
 	})
 
 	config.ConfigData = config.DefaultConfig()

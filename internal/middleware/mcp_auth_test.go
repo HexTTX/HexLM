@@ -24,6 +24,7 @@ import (
 	"testing"
 	"time"
 
+	"hexlm/database/core"
 	"hexlm/database/models"
 	"hexlm/internal/kit"
 	"hexlm/internal/mcp"
@@ -133,9 +134,9 @@ func TestMCPAuthMiddlewareRejectsMissingMalformedAndBrowserJWTs(t *testing.T) {
 	db := setupMCPAuthMiddlewareTestDB(t)
 	router := mcpAuthTestRouter(db)
 
-	oldSecret := kit.SecretKey
-	kit.SecretKey = []byte("test-mcp-browser-jwt-secret-32-bytes")
-	t.Cleanup(func() { kit.SecretKey = oldSecret })
+	oldSecret := kit.GetSecretKey()
+	kit.SetSecretKey("test-mcp-browser-jwt-secret-32-bytes")
+	t.Cleanup(func() { kit.SetSecretKeyBytes(oldSecret) })
 	accessToken, refreshToken, err := kit.GenerateTokenPair("browser-user", "browser", models.UserRoleAdmin)
 	require.NoError(t, err)
 
@@ -285,4 +286,26 @@ func TestMCPAuthMiddlewareInjectsAgentScopeAndRechecksAgentStatus(t *testing.T) 
 	rec = callMCPAuthEndpoint(router, issued.Plaintext)
 	require.Equal(t, http.StatusForbidden, rec.Code)
 	require.NotContains(t, rec.Body.String(), issued.Plaintext)
+}
+
+func TestMCPAuthMiddlewareResolvesActiveDBDynamicallyAfterInstall(t *testing.T) {
+	oldDB := core.DB
+	core.DB = nil
+	t.Cleanup(func() { core.DB = oldDB })
+
+	// Registered before DB initialization (as in web install mode).
+	router := mcpAuthTestRouter(nil)
+
+	// Before install completes, a well-formed MCP token returns 503 instead of panicking.
+	rec := callMCPAuthEndpoint(router, services.MCPTokenSecretPrefix+"not-installed-yet")
+	require.Equal(t, http.StatusServiceUnavailable, rec.Code)
+
+	// Once installation initializes core.DB, the same registered route works without restart.
+	db := setupMCPAuthMiddlewareTestDB(t)
+	core.DB = db
+	issued := createMCPAuthToken(t, db, "mcp-post-install-user")
+
+	rec = callMCPAuthEndpoint(router, issued.Plaintext)
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Contains(t, rec.Body.String(), issued.Token.ID)
 }

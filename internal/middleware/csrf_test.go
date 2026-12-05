@@ -224,16 +224,22 @@ func TestCSRFMiddlewareAllowsExplicitPublicPostRoutesWithoutToken(t *testing.T) 
 
 	routes := []struct {
 		name    string
+		method  string
 		path    string
 		pattern string
 	}{
-		{name: "login", path: "/auth/login", pattern: "/auth/login"},
-		{name: "register", path: "/auth/register", pattern: "/auth/register"},
-		{name: "MCP", path: "/mcp", pattern: "/mcp"},
-		{name: "terminal", path: "/term", pattern: "/term"},
-		{name: "payment callback", path: "/pay/notify/mc-Wech-at01", pattern: "/pay/notify/:merchant_config_id"},
-		{name: "store order", path: "/api/store/stOwner7xKp2mQ9wRt/orders", pattern: "/api/store/:storeId/orders"},
-		{name: "store payment", path: "/api/order/puAbCdEfGh23456789/pay", pattern: "/api/order/:purchaseId/pay"},
+		{name: "login", method: http.MethodPost, path: "/auth/login", pattern: "/auth/login"},
+		{name: "register", method: http.MethodPost, path: "/auth/register", pattern: "/auth/register"},
+		{name: "install setup", method: http.MethodPost, path: "/api/install/setup", pattern: "/api/install/setup"},
+		{name: "MCP POST", method: http.MethodPost, path: "/mcp", pattern: "/mcp"},
+		{name: "MCP DELETE", method: http.MethodDelete, path: "/mcp", pattern: "/mcp"},
+		{name: "terminal", method: http.MethodPost, path: "/term", pattern: "/term"},
+		{name: "SDK transfer upload", method: http.MethodPut, path: "/api/xfer/tok_abc123", pattern: "/api/xfer/:token"},
+		{name: "payment callback", method: http.MethodPost, path: "/pay/notify/mc-Wech-at01", pattern: "/pay/notify/:merchant_config_id"},
+		{name: "store quote", method: http.MethodPost, path: "/api/store/stOwner7xKp2mQ9wRt/quote", pattern: "/api/store/:storeId/quote"},
+		{name: "store order", method: http.MethodPost, path: "/api/store/stOwner7xKp2mQ9wRt/orders", pattern: "/api/store/:storeId/orders"},
+		{name: "store payment", method: http.MethodPost, path: "/api/order/puAbCdEfGh23456789/pay", pattern: "/api/order/:purchaseId/pay"},
+		{name: "store refund", method: http.MethodPost, path: "/api/order/puAbCdEfGh23456789/refund", pattern: "/api/order/:purchaseId/refund"},
 	}
 
 	for _, route := range routes {
@@ -242,13 +248,13 @@ func TestCSRFMiddlewareAllowsExplicitPublicPostRoutesWithoutToken(t *testing.T) 
 			router := gin.New()
 			router.Use(CSRFMiddleware())
 			handlerCalled := false
-			router.POST(route.pattern, func(c *gin.Context) {
+			router.Handle(route.method, route.pattern, func(c *gin.Context) {
 				handlerCalled = true
 				require.Equal(t, route.pattern, c.FullPath())
 				c.Status(http.StatusNoContent)
 			})
 
-			req := httptest.NewRequest(http.MethodPost, route.path, nil)
+			req := httptest.NewRequest(route.method, route.path, nil)
 			rec := httptest.NewRecorder()
 			router.ServeHTTP(rec, req)
 
@@ -282,6 +288,9 @@ func TestCSRFMiddlewareDoesNotBroadenPublicPostExemption(t *testing.T) {
 		{name: "store sibling", method: http.MethodPost, path: "/api/store/stOwner7xKp2mQ9wRt/orders-extra", pattern: "/api/store/:storeId/orders-extra"},
 		{name: "store order wrong method", method: http.MethodPut, path: "/api/store/stOwner7xKp2mQ9wRt/orders", pattern: "/api/store/:storeId/orders"},
 		{name: "order payment wrong method", method: http.MethodPut, path: "/api/order/puAbCdEfGh23456789/pay", pattern: "/api/order/:purchaseId/pay"},
+		{name: "SDK transfer wrong method", method: http.MethodPost, path: "/api/xfer/tok_abc123", pattern: "/api/xfer/:token"},
+		{name: "MCP wrong method", method: http.MethodPut, path: "/mcp", pattern: "/mcp"},
+		{name: "install setup wrong method", method: http.MethodPut, path: "/api/install/setup", pattern: "/api/install/setup"},
 	}
 
 	for _, route := range routes {

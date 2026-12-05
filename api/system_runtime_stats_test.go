@@ -132,6 +132,38 @@ func TestMeasureAPILatencyUsesConfiguredListenerAndRejectsHTTPFailures(t *testin
 	}
 }
 
+func TestMeasureAPILatencyFollowsRuntimeProbeListenerForCustomPortAndNativeTLS(t *testing.T) {
+	oldConfig := config.ConfigData
+	t.Cleanup(func() {
+		SetRuntimeProbeListener("", false)
+		config.ConfigData = oldConfig
+	})
+
+	// Deliberately point config to an unreachable port so only SetRuntimeProbeListener can succeed.
+	cfg := config.DefaultConfig()
+	cfg.Server.Host = "127.0.0.1"
+	cfg.Server.Port = 1
+	config.SetCurrent(cfg)
+
+	pingHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/ping" {
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	})
+
+	httpServer := httptest.NewServer(pingHandler)
+	t.Cleanup(httpServer.Close)
+	SetRuntimeProbeListener(strings.TrimPrefix(httpServer.URL, "http://"), false)
+	require.Less(t, measureAPILatency(), 999, "custom --port listener override must be probed")
+
+	tlsServer := httptest.NewTLSServer(pingHandler)
+	t.Cleanup(tlsServer.Close)
+	SetRuntimeProbeListener(strings.TrimPrefix(tlsServer.URL, "https://"), true)
+	require.Less(t, measureAPILatency(), 999, "native HTTPS listener with self-signed cert must succeed on loopback self-probe")
+}
+
 func TestGetSystemMetricsIncludesDatabaseRuntimeSnapshot(t *testing.T) {
 	oldDB := core.DB
 	db, err := gorm.Open(sqlite.Open("file:system-runtime-stats?mode=memory&cache=shared"), &gorm.Config{})

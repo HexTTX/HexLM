@@ -42,7 +42,7 @@ func setLoginCaptchaCookie(c *gin.Context, captchaID string) {
 		300,
 		"/auth",
 		"",
-		shouldUseSecureAuthCookie(),
+		shouldUseSecureAuthCookieForContext(c),
 		true,
 	)
 }

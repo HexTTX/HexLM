@@ -38,9 +38,9 @@ const testJWTSecret = "test-jwt-secret-must-be-at-least-32-chars-long"
 
 func setupJWTSecret(t *testing.T) {
 	t.Helper()
-	prev := SecretKey
-	SecretKey = []byte(testJWTSecret)
-	t.Cleanup(func() { SecretKey = prev })
+	prev := GetSecretKey()
+	SetSecretKey(testJWTSecret)
+	t.Cleanup(func() { SetSecretKeyBytes(prev) })
 }
 
 func TestValidateSecretSessionTokenUsesConstantTimeComparator(t *testing.T) {
@@ -863,5 +863,106 @@ func TestShouldLogSensitiveInfo(t *testing.T) {
 		if !ShouldLogSensitiveInfo(f) {
 			t.Fatalf("ShouldLogSensitiveInfo(%q) should be true", f)
 		}
+	}
+}
+
+func TestValidateSecretKeyValueIsReadOnlyAndSecretKeyRotationIsRaceFree(t *testing.T) {
+	setupJWTSecret(t)
+
+	original := GetSecretKey()
+	require.NoError(t, ValidateSecretKeyValue("staged-secret-that-must-not-replace-active-key"))
+	require.Equal(t, original, GetSecretKey(), "ValidateSecretKeyValue must not mutate the active secret key")
+
+	var wg sync.WaitGroup
+	stop := make(chan struct{})
+	for i := 0; i < 4; i++ {
+		wg.Add(1)
+		go func(id int) {
+			defer wg.Done()
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+					tok, err := GenerateToken("u-race", "race", "admin")
+					if err == nil {
+						_, _ = ParseToken(tok)
+					}
+					_ = GetSecretKey()
+				}
+			}
+		}(i)
+	}
+
+	for i := 0; i < 64; i++ {
+		SetSecretKey(testJWTSecret + "-" + string(rune('a'+i%26)))
+	}
+	close(stop)
+	wg.Wait()
+}
+
+func TestLogoutRevokesRefreshTokenEvenWhenAccessTokenExpired(t *testing.T) {
+	setupJWTSecret(t)
+
+	expiredClaims := Claims{
+		UserID:    "u-expired",
+		Username:  "expired",
+		Role:      "admin",
+		Version:   config.GetJWTVersion(),
+		TokenType: "access",
+		RegisteredClaims: jwt.RegisteredClaims{
+			ID:        "expired-access-id",
+			ExpiresAt: jwt.NewNumericDate(time.Now().Add(-time.Minute)),
+			IssuedAt:  jwt.NewNumericDate(time.Now().Add(-2 * time.Hour)),
+		},
+	}
+	expiredAccess, err := jwt.NewWithClaims(jwt.SigningMethodHS256, expiredClaims).SignedString(GetSecretKey())
+	require.NoError(t, err)
+
+	refresh, err := GenerateRefreshToken("u-expired", "expired", "admin")
+	require.NoError(t, err)
+
+	require.NoError(t, Logout(expiredAccess, refresh))
+	require.True(t, IsTokenBlacklisted(refresh), "valid refresh token must be blacklisted even when access token is expired")
+}
+
+func TestValidateSecretSessionTokenDoesNotEvictConcurrentlyRenewedSession(t *testing.T) {
+	oldRedisEnabled := redisEnabled
+	oldRedisClient := redisClient
+	redisEnabled = false
+	redisClient = nil
+	t.Cleanup(func() {
+		redisEnabled = oldRedisEnabled
+		redisClient = oldRedisClient
+	})
+
+	userID := "secret-session-toctou-user"
+	appID := "secret-session-toctou-app"
+	key := secretSessionKey(userID, appID)
+	t.Cleanup(func() { InvalidateSecretSession(userID, appID) })
+
+	// Repeatedly race expired-session checks against fresh session issuance under -race.
+	for range 25 {
+		secretSessions.Lock()
+		secretSessions.sessions[key] = struct {
+			token     string
+			expiresAt time.Time
+		}{token: "stale-token", expiresAt: time.Now().Add(-time.Millisecond)}
+		secretSessions.Unlock()
+
+		var freshToken string
+		var wg sync.WaitGroup
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			_ = ValidateSecretSessionToken(userID, appID, "stale-token")
+		}()
+		go func() {
+			defer wg.Done()
+			freshToken = GenerateSecretSessionToken(userID, appID, time.Minute)
+		}()
+		wg.Wait()
+
+		require.True(t, ValidateSecretSessionToken(userID, appID, freshToken), "newly issued session must survive concurrent stale-session validation")
 	}
 }

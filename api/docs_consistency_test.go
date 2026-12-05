@@ -409,11 +409,6 @@ func TestStructuredResponseSchemasIncludeProtocolDescriptions(t *testing.T) {
 	}
 }
 
-func requireClientSessionResponseSchemaDescriptions(t *testing.T, path string) {
-	t.Helper()
-	requireDocumentedResponseSchemaDescriptions(t, http.MethodPost, path)
-}
-
 func findDocumentedApiEndpoint(t *testing.T, method, path string) apiDocsEndpoint {
 	t.Helper()
 
@@ -452,19 +447,6 @@ func findResponseSchemaField(t *testing.T, fields []apiDocsResponseSchemaField, 
 
 	t.Fatalf("接口文档响应 schema 未包含字段 %s", targetPath)
 	return apiDocsResponseSchemaField{}
-}
-
-func requireDocumentedResponseSchemaDescriptions(t *testing.T, method, path string) {
-	t.Helper()
-
-	for _, endpoint := range documentedApiEndpoints(t) {
-		if endpoint.Method == method && endpoint.Path == path {
-			requireResponseSchemaDescriptions(t, endpoint.ResponseSchema, "")
-			return
-		}
-	}
-
-	require.Failf(t, "缺少接口", "接口文档未包含 %s %s", method, path)
 }
 
 func requireResponseSchemaDescriptions(t *testing.T, fields []apiDocsResponseSchemaField, prefix string) {

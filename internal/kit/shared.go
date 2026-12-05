@@ -81,6 +81,7 @@ type SharedBackend struct {
 	// memCounters are the counters of the memory backend, started over with it.
 	memCounters *memoryCounters
 	probing     bool
+	closed      bool
 	stop        chan struct{}
 	stopOnce    sync.Once
 	// listeners hear every switch between Redis and memory, to drop what they keep in memory.
@@ -151,9 +152,16 @@ func SetShared(backend *SharedBackend) {
 	}
 }
 
-// Close stops probing.
+// Close stops probing and releases the process-local memory cache cleanup worker.
 func (b *SharedBackend) Close() {
 	b.stopOnce.Do(func() { close(b.stop) })
+	b.mu.Lock()
+	b.closed = true
+	mem := b.memory
+	b.mu.Unlock()
+	if mem != nil {
+		_ = mem.Close()
+	}
 }
 
 // OnSwitch registers f to run whenever the backend switches between Redis and memory.
@@ -341,17 +349,26 @@ func (b *SharedBackend) probeOnce() bool {
 				return false
 			}
 		}
+		var previousMemory *MemoryCache
 		b.mu.Lock()
+		if b.closed {
+			b.mu.Unlock()
+			return true
+		}
 		switched := b.state == BreakerFallback
 		b.state, b.since, b.failures, b.probing = BreakerClosed, time.Now(), 0, false
 		if switched {
 			b.epoch++
+			previousMemory = b.memory
 			b.memory = NewMemoryCacheWithMax(sharedMemoryItems)
 			b.memCounters = nil
 		}
 		listeners := append([]func(){}, b.listeners...)
 		recovered := append([]func(){}, b.recovered...)
 		b.mu.Unlock()
+		if previousMemory != nil {
+			_ = previousMemory.Close()
+		}
 		if switched {
 			for _, listener := range listeners {
 				listener()
@@ -367,13 +384,22 @@ func (b *SharedBackend) probeOnce() bool {
 		return true
 	}
 	if state == BreakerOpen && b.opts.Shape == "single" && time.Since(since) >= b.opts.Wait {
+		var previousMemory *MemoryCache
 		b.mu.Lock()
+		if b.closed {
+			b.mu.Unlock()
+			return true
+		}
 		b.state, b.since = BreakerFallback, time.Now()
 		b.epoch++
+		previousMemory = b.memory
 		b.memory = NewMemoryCacheWithMax(sharedMemoryItems)
 		b.memCounters = nil
 		listeners := append([]func(){}, b.listeners...)
 		b.mu.Unlock()
+		if previousMemory != nil {
+			_ = previousMemory.Close()
+		}
 		for _, listener := range listeners {
 			listener()
 		}

@@ -498,6 +498,9 @@ func (r *RedisCache) DeleteByPattern(ctx context.Context, pattern string) error 
 	if err := iter.Err(); err != nil {
 		return err
 	}
+	if len(keys) == 0 {
+		return nil
+	}
 	return r.client.Del(ctx, keys...).Err()
 }
 
@@ -551,6 +554,9 @@ func (r *RedisCache) Clear(ctx context.Context) error {
 	}
 	if err := iter.Err(); err != nil {
 		return err
+	}
+	if len(keys) == 0 {
+		return nil
 	}
 	return r.client.Del(ctx, keys...).Err()
 }

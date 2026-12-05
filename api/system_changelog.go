@@ -396,13 +396,9 @@ func IsChangelogManageEnabled() bool {
 }
 
 // IsDebugMode 判断是否为 debug 模式
-// 通过环境变量 GIN_MODE 或 DEBUG 判断
+// 以 Gin 运行模式或显式 DEBUG=true 环境变量为准，避免未导出 GIN_MODE=release 时误报。
 func IsDebugMode() bool {
-	ginMode := os.Getenv("GIN_MODE")
-	debugEnv := os.Getenv("DEBUG")
-
-	// 如果 GIN_MODE 不是 release，或者 DEBUG=true，则为开发模式
-	return ginMode != "release" || debugEnv == "true"
+	return gin.Mode() != gin.ReleaseMode || strings.EqualFold(strings.TrimSpace(os.Getenv("DEBUG")), "true")
 }
 
 // 系统版本信息（可通过编译时注入）

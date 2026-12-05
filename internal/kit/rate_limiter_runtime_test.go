@@ -129,6 +129,37 @@ func TestAllowAllRollsBackEarlierReservationsWhenLaterWindowRejects(t *testing.T
 	require.True(t, allowed, "the first window must be available after the batch rolls back")
 }
 
+func TestAllowAllRollbackRefundsSingleTokenInsteadOfResettingBucket(t *testing.T) {
+	resetCustomLimitersForTest(t)
+	manager := NewRateLimitManager(RateLimitConfig{Enabled: true, Algorithm: "token_bucket", Capacity: 3, Rate: 1})
+	ctx := context.Background()
+	first := RateLimitWindow{Key: "batch:refund-first", Interval: 24 * time.Hour, Burst: 3}
+	later := RateLimitWindow{Key: "batch:refund-later", Interval: 24 * time.Hour, Burst: 1}
+
+	// Exhaust 2 of 3 tokens on first and the sole token on later.
+	for range 2 {
+		allowed, err := manager.AllowWithLimit(ctx, first.Key, first.Interval, first.Burst)
+		require.NoError(t, err)
+		require.True(t, allowed)
+	}
+	allowed, err := manager.AllowWithLimit(ctx, later.Key, later.Interval, later.Burst)
+	require.NoError(t, err)
+	require.True(t, allowed)
+
+	// Failing AllowAll must refund only the 1 token reserved by this call, leaving 1 token (not 3).
+	allowed, err = manager.AllowAll(ctx, []RateLimitWindow{first, later})
+	require.NoError(t, err)
+	require.False(t, allowed)
+
+	allowed, err = manager.AllowWithLimit(ctx, first.Key, first.Interval, first.Burst)
+	require.NoError(t, err)
+	require.True(t, allowed, "the single remaining token must still be available")
+
+	allowed, err = manager.AllowWithLimit(ctx, first.Key, first.Interval, first.Burst)
+	require.NoError(t, err)
+	require.False(t, allowed, "rollback must not reset the bucket back to full burst capacity")
+}
+
 func TestGlobalRateLimiterPublishesAtomically(t *testing.T) {
 	previous := CurrentRateLimiter()
 	t.Cleanup(func() { SetGlobalRateLimiter(previous) })

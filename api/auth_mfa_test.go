@@ -220,6 +220,7 @@ func TestPasskeyRegistrationConfigToggleAndPasswordlessLogin(t *testing.T) {
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &loginOptResp))
 	loginChallenge, _ := loginOptResp.PublicKey["challenge"].(string)
 	require.NotEmpty(t, loginChallenge)
+	require.Equal(t, "required", loginOptResp.PublicKey["userVerification"])
 
 	loginClientData, err := json.Marshal(map[string]any{
 		"type":      "webauthn.get",
@@ -299,14 +300,14 @@ func buildAPIES256COSEKey(pub *ecdsa.PublicKey) []byte {
 	buf.Write(apiCBOREncodeInt(kit.COSEAlgES256))
 	buf.Write(apiCBOREncodeInt(-1))
 	buf.Write(apiCBOREncodeInt(1))
+	raw, err := pub.Bytes()
+	if err != nil || len(raw) != 65 || raw[0] != 0x04 {
+		panic("unexpected P-256 public key encoding")
+	}
 	buf.Write(apiCBOREncodeInt(-2))
-	xBytes := make([]byte, 32)
-	pub.X.FillBytes(xBytes)
-	buf.Write(append(apiCBOREncodeUint(2, 32), xBytes...))
+	buf.Write(append(apiCBOREncodeUint(2, 32), raw[1:33]...))
 	buf.Write(apiCBOREncodeInt(-3))
-	yBytes := make([]byte, 32)
-	pub.Y.FillBytes(yBytes)
-	buf.Write(append(apiCBOREncodeUint(2, 32), yBytes...))
+	buf.Write(append(apiCBOREncodeUint(2, 32), raw[33:65]...))
 	return buf.Bytes()
 }
 

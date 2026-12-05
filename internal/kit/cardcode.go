@@ -64,12 +64,12 @@ func FormatCardCode(normalized string) string {
 func NormalizeCardCode(input string) (string, error) {
 	var builder strings.Builder
 	for _, r := range strings.ToUpper(strings.TrimSpace(input)) {
-		switch {
-		case r == '-' || r == ' ':
+		switch r {
+		case '-', ' ':
 			continue
-		case r == 'O':
+		case 'O':
 			r = '0'
-		case r == 'I' || r == 'L':
+		case 'I', 'L':
 			r = '1'
 		}
 		if r > 127 || !strings.ContainsRune(cardCodeAlphabet, r) {

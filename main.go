@@ -352,6 +352,9 @@ func initializeInstallMode() {
 	if _, err := bootstrap.RunStartupSecurityDiagnostics(false); err != nil {
 		kit.SugaredLogger.Fatalf("[安全] 生产安全预检失败: %v", err)
 	}
+	api.SetPostInstallActivator(func() {
+		_ = bootstrap.ActivateInstalledRuntime()
+	})
 }
 
 func initializeSharedRuntime() {
@@ -452,6 +455,7 @@ func configureServers(handler http.Handler, options runtimeOptions) (serverHandl
 }
 
 func serveConfiguredServers(servers serverHandles, failures chan<- error) {
+	api.SetRuntimeProbeListener(servers.server.Addr, servers.tlsEnabled)
 	go func() {
 		if api.IsChangelogManageEnabled() {
 			kit.SugaredLogger.Infof("[系统] 更新日志编辑: 已启用 (%s)", api.GetChangelogManageFilePath())

@@ -30,6 +30,9 @@ func updateSystemMetrics() {
 	// Linux: 使用高精度 /proc/stat 采集（内含 1 秒采样间隔）。
 	if cpuVal, err := getLinuxCPUUsage(); err == nil {
 		cacheCPUPercent(cpuVal)
+	} else {
+		// Prevent a tight CPU spin if /proc/stat is temporarily unreadable.
+		time.Sleep(time.Second)
 	}
 	if memInfo, err := readLinuxMemInfo(); err == nil {
 		cacheLinuxMemInfo(memInfo)

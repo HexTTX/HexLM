@@ -1,6 +1,7 @@
 package services
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/base64"
@@ -11,11 +12,13 @@ import (
 	"hexlm/database/models"
 	"hexlm/internal/kit"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
 	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 const (
@@ -28,9 +31,13 @@ const (
 
 	mfaCachePrefixTOTPSetup    = "mfa:totp_setup:"
 	mfaCachePrefixLogin        = "mfa:login:"
+	mfaCounterPrefixLogin      = "mfa:login_attempts:"
 	mfaCachePrefixPasskeyReg   = "mfa:passkey_reg:"
 	mfaCachePrefixPasskeyLogin = "mfa:passkey_login:"
 )
+
+// mfaChallengeMu serializes local fallback cache consumption when GlobalCacheManager is not configured.
+var mfaChallengeMu sync.Mutex
 
 // MFAPrincipal uniquely identifies a console account across admin/org-admin users and agents.
 type MFAPrincipal struct {
@@ -117,7 +124,7 @@ type cachedMFALoginChallenge struct {
 	Role                string `json:"role"`
 	IsAgent             bool   `json:"is_agent"`
 	ForcePasswordChange bool   `json:"force_password_change"`
-	Attempts            int    `json:"attempts"`
+	ExpiresAtUnix       int64  `json:"expires_at_unix"`
 }
 
 type cachedPasskeyRegChallenge struct {
@@ -125,11 +132,44 @@ type cachedPasskeyRegChallenge struct {
 	PrincipalID   string `json:"principal_id"`
 	Challenge     string `json:"challenge"`
 	RPID          string `json:"rp_id"`
+	ExpiresAtUnix int64  `json:"expires_at_unix"`
 }
 
 type cachedPasskeyLoginChallenge struct {
-	Challenge string `json:"challenge"`
-	RPID      string `json:"rp_id"`
+	Challenge     string `json:"challenge"`
+	RPID          string `json:"rp_id"`
+	ExpiresAtUnix int64  `json:"expires_at_unix"`
+}
+
+func consumeMFAChallenge[T any](cacheKey string, dest *T) (bool, error) {
+	if cache := kit.GlobalCacheManager(); cache != nil {
+		ctx := context.Background()
+		if err := cache.Get(ctx, cacheKey, dest); err != nil {
+			return false, err
+		}
+		return cache.CompareAndDelete(ctx, cacheKey, *dest)
+	}
+	mfaChallengeMu.Lock()
+	defer mfaChallengeMu.Unlock()
+	if err := core.CacheGet(cacheKey, dest); err != nil {
+		return false, err
+	}
+	_ = core.CacheDelete(cacheKey)
+	return true, nil
+}
+
+func consumeExpectedMFAChallenge[T any](cacheKey string, expected T) (bool, error) {
+	if cache := kit.GlobalCacheManager(); cache != nil {
+		return cache.CompareAndDelete(context.Background(), cacheKey, expected)
+	}
+	mfaChallengeMu.Lock()
+	defer mfaChallengeMu.Unlock()
+	var current T
+	if err := core.CacheGet(cacheKey, &current); err != nil {
+		return false, err
+	}
+	_ = core.CacheDelete(cacheKey)
+	return true, nil
 }
 
 // MFAService manages console TOTP, one-time recovery codes, and WebAuthn passkeys.
@@ -458,52 +498,73 @@ func (s *MFAService) VerifyTOTPOrRecoveryCode(principal MFAPrincipal, code strin
 	}
 	now := s.now().UTC()
 	if step, ok := kit.VerifyTOTPCode(secret, code, now, kit.TOTPDefaultSkewSteps, cred.LastUsedStep); ok {
-		if err := s.db.Model(&models.ConsoleTOTPCredential{}).
-			Where("id = ?", cred.ID).
+		// Conditional update ensures two concurrent submissions of the same TOTP window cannot both succeed.
+		res := s.db.Model(&models.ConsoleTOTPCredential{}).
+			Where("id = ? AND last_used_step < ?", cred.ID, step).
 			Updates(map[string]any{
 				"last_used_step": step,
 				"last_used_at":   now,
 				"updated_at":     now,
-			}).Error; err != nil {
-			return false, err
+			})
+		if res.Error != nil {
+			return false, res.Error
 		}
-		return true, nil
+		return res.RowsAffected == 1, nil
 	}
 
-	// Fallback to one-time recovery code matching.
-	var stored []storedRecoveryCode
-	if err := json.Unmarshal([]byte(cred.RecoveryCodesJSON), &stored); err != nil {
-		return false, nil
-	}
-	candidateHash := kit.HashRecoveryCode(code)
-	matchedIdx := -1
-	for i := range stored {
-		if stored[i].UsedAt != nil {
-			continue
+	// Fallback to one-time recovery code matching under a row lock so concurrent replays cannot
+	// consume the same recovery code twice.
+	var consumed bool
+	err = s.db.Transaction(func(tx *gorm.DB) error {
+		var locked models.ConsoleTOTPCredential
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("id = ? AND enabled = ?", cred.ID, true).
+			First(&locked).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return nil
+			}
+			return err
 		}
-		if subtle.ConstantTimeCompare([]byte(stored[i].Hash), []byte(candidateHash)) == 1 {
-			matchedIdx = i
-			break
+		var stored []storedRecoveryCode
+		if err := json.Unmarshal([]byte(locked.RecoveryCodesJSON), &stored); err != nil {
+			return nil
 		}
-	}
-	if matchedIdx < 0 {
-		return false, nil
-	}
-	stored[matchedIdx].UsedAt = &now
-	updatedJSON, err := json.Marshal(stored)
+		candidateHash := kit.HashRecoveryCode(code)
+		matchedIdx := -1
+		for i := range stored {
+			if stored[i].UsedAt != nil {
+				continue
+			}
+			if subtle.ConstantTimeCompare([]byte(stored[i].Hash), []byte(candidateHash)) == 1 {
+				matchedIdx = i
+				break
+			}
+		}
+		if matchedIdx < 0 {
+			return nil
+		}
+		stored[matchedIdx].UsedAt = &now
+		updatedJSON, err := json.Marshal(stored)
+		if err != nil {
+			return err
+		}
+		res := tx.Model(&models.ConsoleTOTPCredential{}).
+			Where("id = ? AND recovery_codes_json = ?", locked.ID, locked.RecoveryCodesJSON).
+			Updates(map[string]any{
+				"recovery_codes_json": string(updatedJSON),
+				"last_used_at":        now,
+				"updated_at":          now,
+			})
+		if res.Error != nil {
+			return res.Error
+		}
+		consumed = res.RowsAffected == 1
+		return nil
+	})
 	if err != nil {
 		return false, err
 	}
-	if err := s.db.Model(&models.ConsoleTOTPCredential{}).
-		Where("id = ?", cred.ID).
-		Updates(map[string]any{
-			"recovery_codes_json": string(updatedJSON),
-			"last_used_at":        now,
-			"updated_at":          now,
-		}).Error; err != nil {
-		return false, err
-	}
-	return true, nil
+	return consumed, nil
 }
 
 // IssueMFALoginChallenge caches a short-lived pending 2FA challenge after password verification succeeds.
@@ -524,6 +585,7 @@ func (s *MFAService) IssueMFALoginChallenge(loginResult *LoginResult) (string, e
 		Role:                loginResult.Role,
 		IsAgent:             loginResult.IsAgent,
 		ForcePasswordChange: loginResult.ForcePasswordChange,
+		ExpiresAtUnix:       s.now().Add(mfaLoginChallengeTTL).UnixNano(),
 	}
 	if err := core.CacheSet(mfaCachePrefixLogin+token, entry, mfaLoginChallengeTTL); err != nil {
 		return "", err
@@ -538,9 +600,29 @@ func (s *MFAService) CompleteMFALogin(mfaToken, code string) (*LoginResult, *MFA
 		return nil, &MFAServiceError{Code: 400, Message: "二次验证会话无效，请重新登录"}
 	}
 	cacheKey := mfaCachePrefixLogin + cleanToken
+	attemptKey := mfaCounterPrefixLogin + cleanToken
 	var pending cachedMFALoginChallenge
 	if err := core.CacheGet(cacheKey, &pending); err != nil || pending.PrincipalID == "" {
 		return nil, &MFAServiceError{Code: 401, Message: "二次验证已过期，请重新输入账号密码"}
+	}
+
+	remaining := mfaLoginChallengeTTL
+	if pending.ExpiresAtUnix > 0 {
+		remaining = time.Unix(0, pending.ExpiresAtUnix).Sub(s.now())
+	}
+	if remaining <= 0 {
+		_ = core.CacheDelete(cacheKey)
+		_ = kit.Shared().Forget(context.Background(), attemptKey)
+		return nil, &MFAServiceError{Code: 401, Message: "二次验证已过期，请重新输入账号密码"}
+	}
+
+	ctx := context.Background()
+	if currentAttempts, countErr := kit.Shared().Count(ctx, attemptKey); countErr != nil {
+		return nil, &MFAServiceError{Code: 500, Message: "验证失败，请稍后再试"}
+	} else if currentAttempts >= mfaMaxLoginAttempts {
+		_ = core.CacheDelete(cacheKey)
+		_ = kit.Shared().Forget(ctx, attemptKey)
+		return nil, &MFAServiceError{Code: 401, Message: "验证码连续错误次数过多，请重新登录"}
 	}
 
 	principal := MFAPrincipal{Type: pending.PrincipalType, ID: pending.PrincipalID, Username: pending.Username}
@@ -549,16 +631,25 @@ func (s *MFAService) CompleteMFALogin(mfaToken, code string) (*LoginResult, *MFA
 		return nil, &MFAServiceError{Code: 500, Message: "验证失败，请稍后再试"}
 	}
 	if !ok {
-		pending.Attempts++
-		if pending.Attempts >= mfaMaxLoginAttempts {
+		// Track failed guesses in an atomic shared counter bound to the remaining challenge lifetime
+		// instead of rewriting the challenge entry, which would both race and extend the 5-minute TTL.
+		attempts, hitErr := kit.Shared().Incr(ctx, attemptKey, remaining)
+		if hitErr != nil {
+			return nil, &MFAServiceError{Code: 500, Message: "验证失败，请稍后再试"}
+		}
+		if attempts >= mfaMaxLoginAttempts {
 			_ = core.CacheDelete(cacheKey)
+			_ = kit.Shared().Forget(ctx, attemptKey)
 			return nil, &MFAServiceError{Code: 401, Message: "验证码连续错误次数过多，请重新登录"}
 		}
-		_ = core.CacheSet(cacheKey, pending, mfaLoginChallengeTTL)
 		return nil, &MFAServiceError{Code: 401, Message: "一次性验证码或恢复码错误，请重试"}
 	}
 
-	_ = core.CacheDelete(cacheKey)
+	consumed, consumeErr := consumeExpectedMFAChallenge(cacheKey, pending)
+	if consumeErr != nil || !consumed {
+		return nil, &MFAServiceError{Code: 401, Message: "二次验证已过期，请重新输入账号密码"}
+	}
+	_ = kit.Shared().Forget(ctx, attemptKey)
 	return s.loadActiveLoginResult(pending.PrincipalType, pending.PrincipalID)
 }
 
@@ -587,6 +678,7 @@ func (s *MFAService) BeginPasskeyRegistration(principal MFAPrincipal, rpID strin
 		PrincipalID:   principal.ID,
 		Challenge:     challenge,
 		RPID:          rpID,
+		ExpiresAtUnix: s.now().Add(mfaPasskeyChallengeTTL).UnixNano(),
 	}, mfaPasskeyChallengeTTL); err != nil {
 		return "", nil, &MFAServiceError{Code: 500, Message: "保存通行密钥注册会话失败"}
 	}
@@ -647,7 +739,14 @@ func (s *MFAService) FinishPasskeyRegistration(principal MFAPrincipal, allowedOr
 	if pending.PrincipalType != principal.Type || pending.PrincipalID != principal.ID {
 		return nil, &MFAServiceError{Code: 403, Message: "通行密钥注册会话与当前账号不匹配"}
 	}
-	_ = core.CacheDelete(cacheKey)
+	if pending.ExpiresAtUnix > 0 && s.now().UnixNano() > pending.ExpiresAtUnix {
+		_ = core.CacheDelete(cacheKey)
+		return nil, &MFAServiceError{Code: 400, Message: "通行密钥注册会话已过期，请重试"}
+	}
+	consumed, consumeErr := consumeExpectedMFAChallenge(cacheKey, pending)
+	if consumeErr != nil || !consumed {
+		return nil, &MFAServiceError{Code: 400, Message: "通行密钥注册会话已过期，请重试"}
+	}
 
 	clientDataBytes, err := base64.RawURLEncoding.DecodeString(strings.TrimSpace(payload.ClientDataJSON))
 	if err != nil {
@@ -730,8 +829,9 @@ func (s *MFAService) BeginPasskeyLogin(usernameHint, rpID string) (string, map[s
 		return "", nil, &MFAServiceError{Code: 500, Message: "生成登录会话失败"}
 	}
 	if err := core.CacheSet(mfaCachePrefixPasskeyLogin+challengeID, cachedPasskeyLoginChallenge{
-		Challenge: challenge,
-		RPID:      rpID,
+		Challenge:     challenge,
+		RPID:          rpID,
+		ExpiresAtUnix: s.now().Add(mfaPasskeyChallengeTTL).UnixNano(),
 	}, mfaPasskeyChallengeTTL); err != nil {
 		return "", nil, &MFAServiceError{Code: 500, Message: "保存通行密钥登录会话失败"}
 	}
@@ -740,7 +840,7 @@ func (s *MFAService) BeginPasskeyLogin(usernameHint, rpID string) (string, map[s
 		"challenge":        challenge,
 		"rpId":             rpID,
 		"timeout":          60000,
-		"userVerification": "preferred",
+		"userVerification": "required",
 	}
 	// If the user already typed a username, narrow allowCredentials to that account's passkeys when present;
 	// otherwise leave allowCredentials omitted for discoverable (resident) passkey selection.
@@ -790,10 +890,13 @@ func (s *MFAService) findAllowCredentialsForUsername(username string) []map[stri
 func (s *MFAService) FinishPasskeyLogin(allowedOrigins []string, payload MFAPasskeyAssertionPayload) (*LoginResult, *MFAServiceError) {
 	cacheKey := mfaCachePrefixPasskeyLogin + strings.TrimSpace(payload.ChallengeID)
 	var pending cachedPasskeyLoginChallenge
-	if err := core.CacheGet(cacheKey, &pending); err != nil || pending.Challenge == "" {
+	consumed, err := consumeMFAChallenge(cacheKey, &pending)
+	if err != nil || !consumed || pending.Challenge == "" {
 		return nil, &MFAServiceError{Code: 401, Message: "通行密钥登录会话已过期，请重试"}
 	}
-	_ = core.CacheDelete(cacheKey)
+	if pending.ExpiresAtUnix > 0 && s.now().UnixNano() > pending.ExpiresAtUnix {
+		return nil, &MFAServiceError{Code: 401, Message: "通行密钥登录会话已过期，请重试"}
+	}
 
 	credID := strings.TrimSpace(payload.CredentialID)
 	if credID == "" {

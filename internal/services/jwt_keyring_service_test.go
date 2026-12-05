@@ -25,9 +25,10 @@ func setupJWTKeyringTest(t *testing.T) *gorm.DB {
 	})
 	require.NoError(t, db.AutoMigrate(&models.JWTKeyring{}))
 
-	previousData, previousPath, previousKey := config.ConfigData, config.ConfigPath, kit.SecretKey
+	previousData, previousPath, previousKey := config.ConfigData, config.ConfigPath, kit.GetSecretKey()
 	t.Cleanup(func() {
-		config.ConfigData, config.ConfigPath, kit.SecretKey = previousData, previousPath, previousKey
+		config.ConfigData, config.ConfigPath = previousData, previousPath
+		kit.SetSecretKeyBytes(previousKey)
 	})
 	cfg := config.DefaultConfig()
 	cfg.JWT.Secret = "0123456789abcdef0123456789abcdef"
@@ -56,7 +57,7 @@ func TestJWTKeyringCarriesARotationToTheOtherInstances(t *testing.T) {
 	require.Equal(t, 4, version)
 	rotated := config.GetJWTSecret()
 	require.NotEqual(t, original, rotated)
-	require.Equal(t, []byte(rotated), kit.SecretKey, "this instance signs with it at once")
+	require.Equal(t, []byte(rotated), kit.GetSecretKey(), "this instance signs with it at once")
 
 	// Another instance still on the old secret adopts the new one at its next check.
 	require.NoError(t, config.AdoptJWT(original, 3))

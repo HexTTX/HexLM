@@ -66,7 +66,28 @@ type InstallRequest struct {
 	RedisDB       int    `json:"redis_db"`
 }
 
-var installMu sync.Mutex
+var (
+	installMu               sync.Mutex
+	postInstallActivationMu sync.RWMutex
+	postInstallActivation   func()
+)
+
+// SetPostInstallActivator registers a hook invoked after live web installation succeeds so
+// database-dependent runtime subsystems can start immediately without a process restart.
+func SetPostInstallActivator(fn func()) {
+	postInstallActivationMu.Lock()
+	postInstallActivation = fn
+	postInstallActivationMu.Unlock()
+}
+
+func runPostInstallActivation() {
+	postInstallActivationMu.RLock()
+	fn := postInstallActivation
+	postInstallActivationMu.RUnlock()
+	if fn != nil {
+		fn()
+	}
+}
 
 func rejectCompletedInstallation(c *gin.Context) bool {
 	if core.IsRuntimeInstalled() {
@@ -215,7 +236,7 @@ func SubmitInstall(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": installInitializationRetryMessage})
 		return
 	}
-	kit.SecretKey = []byte(cfg.JWT.Secret)
+	kit.SetSecretKey(cfg.JWT.Secret)
 	if err := core.ClearInstallPending(); err != nil {
 		kit.Logger.Warn("failed to clear install recovery marker", zap.Error(err))
 	}
@@ -228,6 +249,9 @@ func SubmitInstall(c *gin.Context) {
 		if err := services.InitIPRegionService(); err != nil {
 			kit.Logger.Warn("ip2region initialization failed after install", zap.Error(err))
 		}
+	}
+	if installed {
+		runPostInstallActivation()
 	}
 	c.JSON(http.StatusOK, gin.H{"message": "安装完成", "installed": installed})
 }

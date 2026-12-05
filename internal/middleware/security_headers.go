@@ -18,10 +18,10 @@ package middleware
 
 import (
 	"fmt"
-	"net/netip"
 	"strings"
 
 	"hexlm/config"
+	"hexlm/internal/kit"
 
 	"github.com/gin-gonic/gin"
 )
@@ -77,37 +77,10 @@ func shouldSetHSTS(c *gin.Context, hsts config.HSTSConfig) bool {
 }
 
 func isTrustedForwardedHTTPS(c *gin.Context) bool {
-	mode := config.GetServerProxyMode()
-	if mode != "nginx" && mode != "caddy" {
+	if c == nil {
 		return false
 	}
-
-	remoteAddress, err := netip.ParseAddr(c.RemoteIP())
-	if err != nil {
-		return false
-	}
-	remoteAddress = remoteAddress.Unmap()
-
-	trustedProxyMatched := false
-	for _, rawProxy := range config.GetServerTrustedProxies() {
-		contains, valid := trustedProxyContains(rawProxy, remoteAddress)
-		if !valid {
-			return false
-		}
-		trustedProxyMatched = trustedProxyMatched || contains
-	}
-	return trustedProxyMatched && strings.EqualFold(c.GetHeader("X-Forwarded-Proto"), "https")
-}
-
-func trustedProxyContains(rawProxy string, remoteAddress netip.Addr) (contains bool, valid bool) {
-	if prefix, err := netip.ParsePrefix(rawProxy); err == nil {
-		return prefix.Contains(remoteAddress), true
-	}
-	proxyAddress, err := netip.ParseAddr(rawProxy)
-	if err != nil {
-		return false, false
-	}
-	return proxyAddress.Unmap() == remoteAddress, true
+	return kit.IsTrustedForwardedHTTPS(c.Request)
 }
 
 func buildHSTSValue(hsts config.HSTSConfig) string {

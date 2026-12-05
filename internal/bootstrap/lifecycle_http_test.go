@@ -84,7 +84,8 @@ func TestHTTPServerLifecyclePropagatesStopContextAndClosesActiveHandlers(t *test
 		t.Fatal("HTTP server shutdown goroutine did not finish")
 	}
 	select {
-	case <-requestDone:
+	case err := <-requestDone:
+		_ = err
 	case <-time.After(time.Second):
 		t.Fatal("HTTP request did not finish after forced close")
 	}

@@ -31,7 +31,47 @@ import (
 	"github.com/redis/go-redis/v9"
 )
 
-var SecretKey = []byte("") // 移除硬编码密钥，必须从配置读取
+var (
+	// SecretKey holds the active HS256 JWT signing key. Production callers must access it via
+	// GetSecretKey / SetSecretKey / SetSecretKeyBytes so key rotation cannot race token signing.
+	SecretKey = []byte("")
+
+	secretKeyMu sync.RWMutex
+)
+
+// SetSecretKey atomically replaces the active JWT signing secret with a fresh immutable copy.
+func SetSecretKey(secret string) {
+	SetSecretKeyBytes([]byte(secret))
+}
+
+// SetSecretKeyBytes atomically replaces the active JWT signing secret bytes with a fresh immutable copy.
+func SetSecretKeyBytes(key []byte) {
+	var copied []byte
+	if len(key) > 0 {
+		copied = append([]byte(nil), key...)
+	}
+	secretKeyMu.Lock()
+	SecretKey = copied
+	secretKeyMu.Unlock()
+}
+
+// GetSecretKey returns a copy of the active JWT signing secret.
+func GetSecretKey() []byte {
+	secretKeyMu.RLock()
+	key := SecretKey
+	secretKeyMu.RUnlock()
+	if len(key) == 0 {
+		return nil
+	}
+	return append([]byte(nil), key...)
+}
+
+func getSecretKey() []byte {
+	secretKeyMu.RLock()
+	key := SecretKey
+	secretKeyMu.RUnlock()
+	return key
+}
 
 // JWT 黑名单键前缀
 const jwtBlacklistKeyPrefix = SharedKeyPrefix + "jwt:blacklist:"
@@ -139,9 +179,14 @@ type Claims struct {
 	jwt.RegisteredClaims
 }
 
-// ValidateSecretKey 验证密钥配置
+// ValidateSecretKey 验证配置中的 JWT 密钥并在通过后更新运行期密钥
 func ValidateSecretKey() error {
-	return ValidateSecretKeyValue(config.GetJWTSecret())
+	secret := config.GetJWTSecret()
+	if err := ValidateSecretKeyValue(secret); err != nil {
+		return err
+	}
+	SetSecretKey(secret)
+	return nil
 }
 
 // ValidateSecretKeyValue validates a staged secret without changing SecretKey.
@@ -154,7 +199,6 @@ func ValidateSecretKeyValue(secret string) error {
 		return fmt.Errorf("JWT secret 长度不足，至少需要 32 个字符，当前长度: %d", len(secret))
 	}
 
-	SecretKey = []byte(secret)
 	return nil
 }
 
@@ -230,10 +274,17 @@ func IsTokenBlacklisted(token string) bool {
 	if expireAt, exists := jwtBlacklist.tokens[token]; exists {
 		// 检查是否已过期
 		if time.Now().After(expireAt) {
-			// 已过期，从黑名单中移除
+			// 已过期，重新在写锁下确认未被新条目覆盖后再移除
 			jwtBlacklist.RUnlock()
 			jwtBlacklist.Lock()
-			delete(jwtBlacklist.tokens, token)
+			if currentExpireAt, stillExists := jwtBlacklist.tokens[token]; stillExists {
+				if !time.Now().After(currentExpireAt) {
+					jwtBlacklist.Unlock()
+					jwtBlacklist.RLock()
+					return true
+				}
+				delete(jwtBlacklist.tokens, token)
+			}
 			jwtBlacklist.Unlock()
 			jwtBlacklist.RLock()
 			return false
@@ -449,7 +500,7 @@ func GenerateTokenWithSession(userID string, username, role string, sessionID st
 	}
 
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
-	return token.SignedString(SecretKey)
+	return token.SignedString(getSecretKey())
 }
 
 // GenerateRefreshToken 生成刷新令牌（7天过期）
@@ -468,7 +519,7 @@ func GenerateRefreshToken(userID string, username, role string) (string, error) 
 	}
 
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
-	return token.SignedString(SecretKey)
+	return token.SignedString(getSecretKey())
 }
 
 // GenerateTokenPair 生成访问令牌和刷新令牌
@@ -502,7 +553,7 @@ func ParseToken(tokenString string) (*Claims, error) {
 		if token.Method != jwt.SigningMethodHS256 {
 			return nil, fmt.Errorf("unsupported JWT signing algorithm: %s", token.Method.Alg())
 		}
-		return SecretKey, nil
+		return getSecretKey(), nil
 	})
 
 	if err != nil {
@@ -520,30 +571,37 @@ func ParseToken(tokenString string) (*Claims, error) {
 	return nil, err
 }
 
-// Logout 登出，将 access/refresh token 加入黑名单
+// Logout 登出，将 access/refresh token 加入黑名单。
+// 即使 access token 已过期，仍会继续拉黑有效的 refresh token，避免长效刷新令牌残留。
 func Logout(accessTokenString string, refreshTokenString string) error {
-	claims, err := ParseAccessToken(accessTokenString)
-	if err != nil {
-		return err
-	}
-	if err := AddTokenToBlacklistE(accessTokenString, claims.ExpiresAt.Time); err != nil {
-		return err
-	}
+	accessTokenString = strings.TrimSpace(accessTokenString)
+	refreshTokenString = strings.TrimSpace(refreshTokenString)
 
-	if strings.TrimSpace(refreshTokenString) != "" {
-		refreshClaims, err := ParseRefreshToken(refreshTokenString)
+	var accessErr error
+	if accessTokenString != "" {
+		claims, err := ParseAccessToken(accessTokenString)
 		if err != nil {
+			accessErr = err
+		} else if err := AddTokenToBlacklistE(accessTokenString, claims.ExpiresAt.Time); err != nil {
 			return err
 		}
-		if refreshClaims.TokenType != "refresh" {
-			return jwt.ErrTokenInvalidClaims
+	}
+
+	if refreshTokenString != "" {
+		refreshClaims, err := ParseRefreshToken(refreshTokenString)
+		if err != nil {
+			if accessErr != nil {
+				return accessErr
+			}
+			return err
 		}
 		if err := AddTokenToBlacklistE(refreshTokenString, refreshClaims.ExpiresAt.Time); err != nil {
 			return err
 		}
+		return nil
 	}
 
-	return nil
+	return accessErr
 }
 
 // RefreshToken 使用刷新令牌获取新的访问令牌
@@ -716,10 +774,18 @@ func ValidateSecretSessionToken(userID, appID, token string) bool {
 
 	if session, exists := secretSessions.sessions[key]; exists {
 		if time.Now().After(session.expiresAt) {
-			// 已过期，清理
+			// Re-check expiry under the write lock so a concurrently issued session is never evicted.
 			secretSessions.RUnlock()
 			secretSessions.Lock()
-			delete(secretSessions.sessions, key)
+			if current, stillExists := secretSessions.sessions[key]; stillExists {
+				if !time.Now().After(current.expiresAt) {
+					matched := constantTimeSecretSessionTokenEqual(current.token, token)
+					secretSessions.Unlock()
+					secretSessions.RLock()
+					return matched
+				}
+				delete(secretSessions.sessions, key)
+			}
 			secretSessions.Unlock()
 			secretSessions.RLock()
 			return false

@@ -21,10 +21,6 @@ import (
 	"strings"
 )
 
-func hasPartialUpdates(updates map[string]interface{}) bool {
-	return len(updates) > 0
-}
-
 // pointerFieldUpdates maps non-nil pointer fields to their JSON field names.
 func pointerFieldUpdates(request interface{}) map[string]interface{} {
 	value := reflect.ValueOf(request)

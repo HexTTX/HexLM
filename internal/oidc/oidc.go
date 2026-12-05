@@ -212,7 +212,7 @@ func (c *Client) verify(ctx context.Context, doc *Discovery, ex Exchange, raw st
 	var claims idClaims
 	parser := jwt.NewParser(
 		jwt.WithValidMethods([]string{"RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384"}),
-		jwt.WithIssuer(ex.Issuer), jwt.WithAudience(ex.ClientID), jwt.WithExpirationRequired(),
+		jwt.WithIssuer(doc.Issuer), jwt.WithAudience(ex.ClientID), jwt.WithExpirationRequired(),
 		jwt.WithLeeway(leeway), jwt.WithTimeFunc(c.now),
 	)
 	_, err := parser.ParseWithClaims(raw, &claims, func(token *jwt.Token) (any, error) {

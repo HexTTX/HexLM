@@ -31,7 +31,9 @@ import (
 )
 
 func TestGetSystemAboutReturnsVersionEnvironmentAndSections(t *testing.T) {
-	gin.SetMode(gin.TestMode)
+	prevGinMode := gin.Mode()
+	t.Cleanup(func() { gin.SetMode(prevGinMode) })
+	gin.SetMode(gin.ReleaseMode)
 	t.Setenv("GIN_MODE", "release")
 	t.Setenv("DEBUG", "")
 
@@ -113,20 +115,26 @@ func TestDetectDatabaseTech(t *testing.T) {
 }
 
 func TestSystemAboutEnvironmentDetection(t *testing.T) {
+	prevGinMode := gin.Mode()
+	t.Cleanup(func() { gin.SetMode(prevGinMode) })
+
 	tests := []struct {
 		name        string
 		ginMode     string
+		ginModeEnv  string
 		debug       string
 		environment string
 	}{
-		{name: "release", ginMode: "release", debug: "", environment: "Production"},
-		{name: "debug env override", ginMode: "release", debug: "true", environment: "Development"},
-		{name: "non release mode", ginMode: "debug", debug: "", environment: "Development"},
+		{name: "release without exported GIN_MODE env", ginMode: gin.ReleaseMode, ginModeEnv: "", debug: "", environment: "Production"},
+		{name: "release with exported GIN_MODE env", ginMode: gin.ReleaseMode, ginModeEnv: "release", debug: "", environment: "Production"},
+		{name: "debug env override", ginMode: gin.ReleaseMode, ginModeEnv: "release", debug: "true", environment: "Development"},
+		{name: "non release mode", ginMode: gin.DebugMode, ginModeEnv: "debug", debug: "", environment: "Development"},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			t.Setenv("GIN_MODE", tt.ginMode)
+			gin.SetMode(tt.ginMode)
+			t.Setenv("GIN_MODE", tt.ginModeEnv)
 			t.Setenv("DEBUG", tt.debug)
 
 			require.Equal(t, tt.environment == "Development", IsDebugMode())

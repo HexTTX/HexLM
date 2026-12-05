@@ -42,14 +42,14 @@ func setupAdminAuthMiddlewareTest(t *testing.T) *gorm.DB {
 	oldDB := core.DB
 	oldCache := core.Cache
 	oldConfig := config.ConfigData
-	oldSecret := kit.SecretKey
+	oldSecret := kit.GetSecretKey()
 
 	config.ConfigData = config.DefaultConfig()
 	config.ConfigData.JWT.Secret = "test-admin-auth-secret-32-bytes-long"
 	config.ConfigData.JWT.Version = 1
 	config.ConfigData.JWT.AccessTokenExpire = 3600
 	config.ConfigData.JWT.RefreshTokenExpire = 86400
-	kit.SecretKey = []byte(config.ConfigData.JWT.Secret)
+	kit.SetSecretKey(config.ConfigData.JWT.Secret)
 	core.Cache = nil
 
 	require.NoError(t, kit.InitLogger("", "error", false))
@@ -66,7 +66,7 @@ func setupAdminAuthMiddlewareTest(t *testing.T) *gorm.DB {
 		core.DB = oldDB
 		core.Cache = oldCache
 		config.ConfigData = oldConfig
-		kit.SecretKey = oldSecret
+		kit.SetSecretKeyBytes(oldSecret)
 	})
 
 	return db

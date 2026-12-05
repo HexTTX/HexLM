@@ -119,7 +119,7 @@ func (b *SharedBackend) Count(ctx context.Context, key string) (int64, error) {
 	}
 	n, err := client.Get(ctx, sharedCounterPrefix+key).Int64()
 	if errors.Is(err, redis.Nil) {
-		b.Report(nil)
+		_ = b.Report(nil)
 		return 0, nil
 	}
 	if err = b.Report(err); err != nil {

@@ -391,4 +391,104 @@ func TestDefaultConfigDisablesAutoMigrateAndAutoSeedForProduction(t *testing.T) 
 	ConfigData = nil
 	require.False(t, GetDatabaseAutoMigrate())
 	require.False(t, GetDatabaseAutoSeed())
+	require.True(t, GetCSRFCookieSecure(), "nil ConfigData fallback must match DefaultConfig().CSRF.CookieSecure")
+}
+
+func TestLoadConfigPartialFilePreservesSafeDefaultsAndRespectsExplicitValues(t *testing.T) {
+	preserveConfigGlobals(t)
+
+	dir := t.TempDir()
+	configPath := filepath.Join(dir, "config.yaml")
+	partial := []byte(`database:
+  type: sqlite
+jwt:
+  secret: "0123456789abcdef0123456789abcdef"
+cors:
+  enabled: false
+`)
+	require.NoError(t, os.WriteFile(configPath, partial, 0600))
+
+	require.NoError(t, LoadConfig(configPath))
+	require.Equal(t, "production", GetAppEnvironment())
+	require.Equal(t, 8080, GetServerPort())
+	require.Equal(t, 2*time.Hour, GetJWTAccessTokenExpire())
+	require.Equal(t, 7*24*time.Hour, GetJWTRefreshTokenExpire())
+	require.Equal(t, 1, GetJWTVersion())
+	require.True(t, IsRateLimitEnabled())
+	require.True(t, IsLoggingEnabled())
+	require.True(t, GetSecurityConfig().CSP.Enabled)
+	require.True(t, GetSecurityConfig().HSTS.Enabled)
+	require.True(t, GetCSRFCookieSecure())
+	// Explicit false in YAML must still override the default true.
+	require.False(t, IsCORSEnabled())
+}
+
+func TestInvalidateJWTsFirstCallAdvancesBeyondVersionOne(t *testing.T) {
+	preserveConfigGlobals(t)
+
+	cfg := DefaultConfig()
+	require.Equal(t, 1, cfg.JWT.Version)
+
+	configPath := filepath.Join(t.TempDir(), "config.yaml")
+	cfg.JWT.Secret = "0123456789abcdef0123456789abcdef"
+	cfg.JWT.Version = 0 // even a legacy zero version must advance to 2 on first invalidation
+	ConfigData = cfg
+	ConfigPath = configPath
+
+	version, err := InvalidateJWTs()
+	require.NoError(t, err)
+	require.Equal(t, 2, version)
+	require.Equal(t, 2, GetJWTVersion())
+}
+
+func TestLoadConfigDoesNotPersistEnvJWTSecretToDisk(t *testing.T) {
+	preserveConfigGlobals(t)
+
+	dir := t.TempDir()
+	configPath := filepath.Join(dir, "config.yaml")
+	originalYAML := "app:\n  environment: production\njwt:\n  version: 0\n"
+	require.NoError(t, os.WriteFile(configPath, []byte(originalYAML), 0600))
+	envSecret := "env-secret-must-never-be-written-to-disk"
+	t.Setenv("JWT_SECRET", envSecret)
+
+	require.NoError(t, LoadConfig(configPath))
+	require.Equal(t, envSecret, GetJWTSecret())
+	require.Equal(t, 1, GetJWTVersion())
+
+	onDisk, err := os.ReadFile(configPath)
+	require.NoError(t, err)
+	require.NotContains(t, string(onDisk), envSecret, "env JWT_SECRET must not be written back into config.yaml")
+	require.Equal(t, originalYAML, string(onDisk))
+}
+
+func TestHasConfigFileConcurrentAccessIsRaceFree(t *testing.T) {
+	preserveConfigGlobals(t)
+
+	dir := t.TempDir()
+	configPath := filepath.Join(dir, "config.yaml")
+	require.NoError(t, os.WriteFile(configPath, []byte("jwt:\n  secret: \"0123456789abcdef0123456789abcdef\"\n"), 0600))
+
+	var wg sync.WaitGroup
+	stop := make(chan struct{})
+	for range 4 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+					_ = HasConfigFile()
+				}
+			}
+		}()
+	}
+
+	for range 10 {
+		require.NoError(t, LoadConfig(configPath))
+	}
+	close(stop)
+	wg.Wait()
+	require.True(t, HasConfigFile())
 }

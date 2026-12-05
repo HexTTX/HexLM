@@ -26,6 +26,7 @@ import (
 	"testing"
 	"time"
 
+	"hexlm/database/core"
 	"hexlm/database/models"
 	"hexlm/internal/services"
 
@@ -274,4 +275,23 @@ func TestMCPRouteRejectsToolHiddenByReadOnlyPermission(t *testing.T) {
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
 	require.Equal(t, float64(-32602), body.Error.Code)
 	require.Contains(t, body.Error.Message, "unknown tool")
+}
+
+func TestRegisterMCPRoutesSurvivesPreInstallNilDBAndWorksPostInstall(t *testing.T) {
+	oldDB := core.DB
+	core.DB = nil
+	t.Cleanup(func() { core.DB = oldDB })
+
+	router := gin.New()
+	registerMCPRoutes(router)
+
+	preInstall := callMCPRoute(t, router, services.MCPTokenSecretPrefix+"before-install", `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25"}}`)
+	require.Equal(t, http.StatusServiceUnavailable, preInstall.Code)
+
+	db := setupMCPRouteTestDB(t)
+	core.DB = db
+	issued := issueMCPRouteTestToken(t, db)
+
+	postInstall := callMCPRoute(t, router, issued.Plaintext, `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test-client","version":"1.0.0"}}}`)
+	require.Equal(t, http.StatusOK, postInstall.Code)
 }

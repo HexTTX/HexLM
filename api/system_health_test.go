@@ -78,7 +78,7 @@ func (c *systemHealthCache) Delete(key string) error {
 func setupSystemHealthTest(t *testing.T) {
 	t.Helper()
 
-	oldSecretKey := append([]byte(nil), kit.SecretKey...)
+	oldSecretKey := kit.GetSecretKey()
 	oldCache := core.Cache
 	oldRedisEnabled := core.RedisEnabled
 	oldRedisClient := core.RedisClient
@@ -86,7 +86,7 @@ func setupSystemHealthTest(t *testing.T) {
 
 	config.ConfigData = config.DefaultConfig()
 	t.Cleanup(func() {
-		kit.SecretKey = oldSecretKey
+		kit.SetSecretKeyBytes(oldSecretKey)
 		core.Cache = oldCache
 		core.RedisEnabled = oldRedisEnabled
 		core.RedisClient = oldRedisClient
@@ -109,7 +109,7 @@ func requireServiceStatus(t *testing.T, services []ServiceStatus, serviceID stri
 
 func TestAuthHealthReportsOutageForMissingSecretKey(t *testing.T) {
 	setupSystemHealthTest(t)
-	kit.SecretKey = nil
+	kit.SetSecretKeyBytes(nil)
 
 	auth := requireServiceStatus(t, getServiceStatuses(), "auth")
 
@@ -118,7 +118,7 @@ func TestAuthHealthReportsOutageForMissingSecretKey(t *testing.T) {
 
 func TestAuthHealthReportsOperationalForValidSecretKey(t *testing.T) {
 	setupSystemHealthTest(t)
-	kit.SecretKey = bytes.Repeat([]byte("a"), 32)
+	kit.SetSecretKeyBytes(bytes.Repeat([]byte("a"), 32))
 
 	auth := requireServiceStatus(t, getServiceStatuses(), "auth")
 
@@ -221,7 +221,7 @@ func TestCacheHealthReportsRuntimeAvailability(t *testing.T) {
 
 func TestGetSystemServicesReportsDependencyProbeStatuses(t *testing.T) {
 	setupSystemHealthTest(t)
-	kit.SecretKey = bytes.Repeat([]byte("a"), 32)
+	kit.SetSecretKeyBytes(bytes.Repeat([]byte("a"), 32))
 	core.Cache = &systemHealthCache{}
 
 	response := invokeJSONHandler(t, GetSystemServices, http.MethodGet, "/api/v1/admin/system/services", nil, nil)

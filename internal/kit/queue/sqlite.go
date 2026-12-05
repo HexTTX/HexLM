@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -28,6 +29,7 @@ import (
 	"hexlm/database/models"
 	"hexlm/internal/kit"
 
+	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
 
@@ -87,12 +89,16 @@ func (q *SQLiteQueue) Enqueue(task Task) error {
 	if len(task.Payload) > 0 {
 		payloadStr = string(task.Payload)
 	}
+	taskID := strings.TrimSpace(task.ID)
+	if taskID == "" {
+		taskID = uuid.NewString()
+	}
 	createdAt := task.CreatedAt
 	if createdAt.IsZero() {
 		createdAt = time.Now()
 	}
 	record := models.QueueTask{
-		ID:         task.ID,
+		ID:         taskID,
 		Type:       task.Type,
 		Payload:    payloadStr,
 		MaxRetry:   task.MaxRetry,
@@ -155,8 +161,16 @@ func (q *SQLiteQueue) worker() {
 		case <-q.stopCh:
 			return
 		case <-timer.C:
-			interval = nextSQLitePollInterval(q.pollInterval, interval, q.processBatch(handler))
-			timer.Reset(interval)
+			ranWork, earliestWake := q.processBatch(handler)
+			interval = nextSQLitePollInterval(q.pollInterval, interval, ranWork)
+			sleepFor := interval
+			if !ranWork && !earliestWake.IsZero() {
+				// Wake up on time when a deferred retry matures without keeping the base 500ms poll loop hot.
+				if untilWake := time.Until(earliestWake); untilWake > 0 && untilWake < sleepFor {
+					sleepFor = untilWake
+				}
+			}
+			timer.Reset(sleepFor)
 		}
 	}
 }
@@ -175,31 +189,51 @@ func nextSQLitePollInterval(base, current time.Duration, hadWork bool) time.Dura
 	return next
 }
 
-func (q *SQLiteQueue) processBatch(handler func(Task) error) bool {
+func (q *SQLiteQueue) processBatch(handler func(Task) error) (ranWork bool, earliestWake time.Time) {
 	if atomic.LoadInt32(&q.stopped) == 1 {
-		return false
+		return false, time.Time{}
 	}
-	tasks, err := q.fetchPending()
+	deferredIDs, earliestWake := q.deferredTaskSnapshot(time.Now())
+	tasks, err := q.fetchPendingExcluding(deferredIDs)
 	if err != nil {
 		log.Printf("[queue] fetch pending tasks: %v", err)
-		return false
+		return false, earliestWake
 	}
-	now := time.Now()
-	ranOrDeferred := false
 	for _, record := range tasks {
 		if atomic.LoadInt32(&q.stopped) == 1 {
-			return false
+			return false, time.Time{}
 		}
-		if q.isRetryDeferred(record.ID, now) {
-			ranOrDeferred = true
+		if q.isRetryDeferred(record.ID, time.Now()) {
 			continue
 		}
-		ranOrDeferred = true
+		ranWork = true
 		if err := q.processOne(record, handler); err != nil {
 			log.Printf("[queue] process task %s: %v", record.ID, err)
 		}
 	}
-	return ranOrDeferred
+	_, earliestWake = q.deferredTaskSnapshot(time.Now())
+	return ranWork, earliestWake
+}
+
+func (q *SQLiteQueue) deferredTaskSnapshot(now time.Time) ([]string, time.Time) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if len(q.retryNotBefore) == 0 {
+		return nil, time.Time{}
+	}
+	deferredIDs := make([]string, 0, len(q.retryNotBefore))
+	var earliestWake time.Time
+	for id, until := range q.retryNotBefore {
+		if !now.Before(until) {
+			delete(q.retryNotBefore, id)
+			continue
+		}
+		deferredIDs = append(deferredIDs, id)
+		if earliestWake.IsZero() || until.Before(earliestWake) {
+			earliestWake = until
+		}
+	}
+	return deferredIDs, earliestWake
 }
 
 func (q *SQLiteQueue) isRetryDeferred(taskID string, now time.Time) bool {
@@ -232,9 +266,18 @@ func (q *SQLiteQueue) nextRetryBackoff(retryCount int) time.Duration {
 }
 
 func (q *SQLiteQueue) fetchPending() ([]models.QueueTask, error) {
+	deferredIDs, _ := q.deferredTaskSnapshot(time.Now())
+	return q.fetchPendingExcluding(deferredIDs)
+}
+
+func (q *SQLiteQueue) fetchPendingExcluding(deferredIDs []string) ([]models.QueueTask, error) {
 	var tasks []models.QueueTask
-	err := q.db.Model(&models.QueueTask{}).
-		Where(queueStatusPredicate, string(TaskStatusPending)).
+	query := q.db.Model(&models.QueueTask{}).
+		Where(queueStatusPredicate, string(TaskStatusPending))
+	if len(deferredIDs) > 0 {
+		query = query.Where("id NOT IN ?", deferredIDs)
+	}
+	err := query.
 		Order("created_at ASC").
 		Limit(10).
 		Find(&tasks).Error

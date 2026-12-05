@@ -31,6 +31,7 @@ import (
 	"hexlm/internal/termsession"
 	"log"
 	"os"
+	"sync"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -204,20 +205,61 @@ func InitAlert() {
 }
 
 // InitQueue 初始化全局任务队列。
-// 根据配置选择驱动（memory / sqlite），注册告警处理器。
+// 根据配置选择驱动（memory / sqlite），先注册处理器再启动 worker，避免积压任务竞态。
 func InitQueue() error {
 	driver := config.GetQueueDriver()
 	workers := config.GetQueueWorkers()
 	size := config.GetQueueSize()
 	db := core.ActiveDB()
-	if err := queue.Init(driver, db, workers, size); err != nil {
-		return fmt.Errorf("queue initialization failed: %w", err)
-	}
-	// 注册队列处理器，使告警与客户端登录日志发送走队列
+
+	// Register handlers before starting workers so recovered SQLite tasks never hit a missing handler.
 	if err := alert.RegisterQueueHandler(); err != nil {
 		return fmt.Errorf("register alert queue handler: %w", err)
 	}
+	if driver == "sqlite" && db == nil && !core.IsRuntimeInstalled() {
+		// Install mode starts without a database; defer SQLite queue startup until installation completes.
+		return nil
+	}
+	if err := queue.Init(driver, db, workers, size); err != nil {
+		return fmt.Errorf("queue initialization failed: %w", err)
+	}
 	return nil
+}
+
+var (
+	postInstallActivationMu sync.Mutex
+	postInstallActivated    bool
+)
+
+// ActivateInstalledRuntime finishes starting database-backed subsystems (alert outbox, deferred
+// SQLite queue, and app schedulers) after a live web installation completes without requiring a restart.
+func ActivateInstalledRuntime() error {
+	postInstallActivationMu.Lock()
+	if postInstallActivated {
+		postInstallActivationMu.Unlock()
+		return nil
+	}
+	postInstallActivated = true
+	postInstallActivationMu.Unlock()
+
+	InitAlert()
+	var queueErr error
+	if !queue.IsInitialized() {
+		if err := InitQueue(); err != nil {
+			queueErr = err
+			if kit.SugaredLogger != nil {
+				kit.SugaredLogger.Warnf("[队列] 安装后初始化失败: %v", err)
+			}
+		}
+	}
+	StartAppSchedulers()
+	return queueErr
+}
+
+func resetPostInstallActivationForTest() {
+	postInstallActivationMu.Lock()
+	postInstallActivated = false
+	postInstallActivationMu.Unlock()
 }
 
 // InitIPRegion 初始化 IP 地区解析服务

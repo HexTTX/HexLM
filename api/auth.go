@@ -82,6 +82,19 @@ func shouldUseSecureAuthCookie() bool {
 	return enabled
 }
 
+func shouldUseSecureAuthCookieForContext(c *gin.Context) bool {
+	if shouldUseSecureAuthCookie() {
+		return true
+	}
+	if c == nil || c.Request == nil {
+		return false
+	}
+	if c.Request.TLS != nil {
+		return true
+	}
+	return kit.IsTrustedForwardedHTTPS(c.Request)
+}
+
 func setRefreshTokenCookie(c *gin.Context, refreshToken string) {
 	c.SetSameSite(http.SameSiteLaxMode)
 	c.SetCookie(
@@ -90,7 +103,7 @@ func setRefreshTokenCookie(c *gin.Context, refreshToken string) {
 		int(config.GetJWTRefreshTokenExpire().Seconds()),
 		"/auth",
 		"",
-		shouldUseSecureAuthCookie(),
+		shouldUseSecureAuthCookieForContext(c),
 		true,
 	)
 }
@@ -103,7 +116,7 @@ func clearRefreshTokenCookie(c *gin.Context) {
 		-1,
 		"/auth",
 		"",
-		shouldUseSecureAuthCookie(),
+		shouldUseSecureAuthCookieForContext(c),
 		true,
 	)
 }
@@ -479,17 +492,60 @@ func UpdateProfile(c *gin.Context) {
 	}
 
 	if claims.Role == models.UserRoleAgent {
-		updateAgentProfile(c, claims.UserID, req)
+		updateAgentProfile(c, tokenString, claims, req)
 		return
 	}
 
-	updateAdminProfile(c, claims, req)
+	updateAdminProfile(c, tokenString, claims, req)
 }
 
-func updateAgentProfile(c *gin.Context, userID string, req UpdateProfileRequest) {
+func invalidateSessionAfterPasswordChange(c *gin.Context, authService *services.AuthService, tokenString string, claims *kit.Claims, isAdmin bool) {
+	if tokenString != "" && claims != nil && claims.ExpiresAt != nil {
+		_ = kit.AddTokenToBlacklistE(tokenString, claims.ExpiresAt.Time)
+	}
+	if cookieRefresh := getRefreshToken(c, ""); cookieRefresh != "" {
+		if refreshClaims, err := kit.ParseRefreshToken(cookieRefresh); err == nil && refreshClaims.ExpiresAt != nil {
+			_ = kit.AddTokenToBlacklistE(cookieRefresh, refreshClaims.ExpiresAt.Time)
+		}
+	}
+	if isAdmin && claims != nil {
+		if err := authService.RevokeAdminSessions(claims.UserID); err != nil {
+			kit.Logger.Warn("改密成功但撤销后台活跃会话失败",
+				zap.String("user_id", claims.UserID),
+				zap.Error(err))
+		}
+	}
+	clearRefreshTokenCookie(c)
+}
+
+func updateAgentProfile(c *gin.Context, tokenString string, claims *kit.Claims, req UpdateProfileRequest) {
 	authService := serviceProvider().Auth()
+	// Verify account existence and active status before checking uniqueness to avoid leaking
+	// email/username existence to disabled or removed accounts.
+	agent, err := authService.GetAgentProfile(claims.UserID)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": authAgentNotFound})
+		return
+	}
+	if agent.Status != models.AgentStatusActive {
+		c.JSON(http.StatusForbidden, gin.H{"error": authAgentInactive})
+		return
+	}
+
+	if req.Username != "" && req.Username != agent.Username {
+		taken, err := authService.IsConsoleUsernameTaken(req.Username, "", agent.AgentID)
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": authSaveFailed})
+			return
+		}
+		if taken {
+			c.JSON(http.StatusConflict, gin.H{"error": "该用户名已被使用"})
+			return
+		}
+	}
+
 	if req.Email != "" {
-		taken, err := authService.IsAgentEmailTaken(req.Email, userID)
+		taken, err := authService.IsAgentEmailTaken(req.Email, claims.UserID)
 		if err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": authSaveFailed})
 			return
@@ -498,16 +554,6 @@ func updateAgentProfile(c *gin.Context, userID string, req UpdateProfileRequest)
 			c.JSON(http.StatusBadRequest, gin.H{"error": "该邮箱已被其他代理商使用"})
 			return
 		}
-	}
-
-	agent, err := authService.GetAgentProfile(userID)
-	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": authAgentNotFound})
-		return
-	}
-	if agent.Status != models.AgentStatusActive {
-		c.JSON(http.StatusForbidden, gin.H{"error": authAgentInactive})
-		return
 	}
 
 	if req.Username != "" {
@@ -531,6 +577,10 @@ func updateAgentProfile(c *gin.Context, userID string, req UpdateProfileRequest)
 		return
 	}
 
+	if req.NewPassword != "" {
+		invalidateSessionAfterPasswordChange(c, authService, tokenString, claims, false)
+	}
+
 	kit.Logger.Info("代理商更新个人资料成功",
 		zap.String("agent_id", agent.AgentID),
 		zap.String("username", agent.Username),
@@ -545,8 +595,33 @@ func updateAgentProfile(c *gin.Context, userID string, req UpdateProfileRequest)
 	}})
 }
 
-func updateAdminProfile(c *gin.Context, claims *kit.Claims, req UpdateProfileRequest) {
+func updateAdminProfile(c *gin.Context, tokenString string, claims *kit.Claims, req UpdateProfileRequest) {
 	authService := serviceProvider().Auth()
+	// Validate runtime account and session eligibility before checking uniqueness so disabled or
+	// revoked callers cannot probe emails or usernames.
+	allowForcePasswordChange := req.NewPassword != ""
+	if _, ok := validateAdminRuntimeForAuthEndpoint(c, claims, allowForcePasswordChange); !ok {
+		return
+	}
+
+	user, err := authService.GetAdminProfile(claims.UserID)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "用户不存在，请检查后重试"})
+		return
+	}
+
+	if req.Username != "" && req.Username != user.Username {
+		taken, err := authService.IsConsoleUsernameTaken(req.Username, user.UserID, "")
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": authSaveFailed})
+			return
+		}
+		if taken {
+			c.JSON(http.StatusConflict, gin.H{"error": "该用户名已被使用"})
+			return
+		}
+	}
+
 	if req.Email != "" {
 		taken, err := authService.IsAdminEmailTaken(req.Email, claims.UserID)
 		if err != nil {
@@ -557,17 +632,6 @@ func updateAdminProfile(c *gin.Context, claims *kit.Claims, req UpdateProfileReq
 			c.JSON(http.StatusBadRequest, gin.H{"error": "该邮箱已被其他用户使用"})
 			return
 		}
-	}
-
-	allowForcePasswordChange := req.NewPassword != ""
-	if _, ok := validateAdminRuntimeForAuthEndpoint(c, claims, allowForcePasswordChange); !ok {
-		return
-	}
-
-	user, err := authService.GetAdminProfile(claims.UserID)
-	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "用户不存在，请检查后重试"})
-		return
 	}
 
 	if req.Username != "" {
@@ -593,6 +657,10 @@ func updateAdminProfile(c *gin.Context, claims *kit.Claims, req UpdateProfileReq
 			zap.Error(err))
 		c.JSON(http.StatusInternalServerError, gin.H{"error": authSaveFailed})
 		return
+	}
+
+	if req.NewPassword != "" {
+		invalidateSessionAfterPasswordChange(c, authService, tokenString, claims, true)
 	}
 
 	kit.Logger.Info("用户更新个人资料成功",
@@ -725,23 +793,25 @@ func normalizeBearerToken(value string) string {
 }
 
 func revokeLogoutTokens(c *gin.Context, tokenString, refreshToken string, refreshClaims *kit.Claims) bool {
-	if strings.TrimSpace(tokenString) == "" && refreshToken == "" {
+	tokenString = strings.TrimSpace(tokenString)
+	refreshToken = strings.TrimSpace(refreshToken)
+	if tokenString == "" && refreshToken == "" {
 		clearRefreshTokenCookie(c)
 		c.JSON(http.StatusOK, gin.H{"message": "登出成功"})
 		return false
 	}
-	if strings.TrimSpace(tokenString) != "" {
-		if err := kit.Logout(tokenString, refreshToken); err != nil {
-			kit.Logger.Warn("登出失败：Token无效", zap.String("ip", c.ClientIP()), zap.Error(err))
-			if refreshToken == "" {
-				clearRefreshTokenCookie(c)
-				c.JSON(http.StatusOK, gin.H{"message": "登出成功"})
+	if tokenString != "" {
+		if accessClaims, err := kit.ParseAccessToken(tokenString); err == nil {
+			if err := kit.AddTokenToBlacklistE(tokenString, accessClaims.ExpiresAt.Time); err != nil {
+				kit.Logger.Warn("登出失败：访问令牌黑名单写入失败", zap.Error(err))
+				c.JSON(http.StatusServiceUnavailable, gin.H{"error": "登出暂时不可用，请稍后重试"})
 				return false
 			}
-			c.JSON(http.StatusUnauthorized, gin.H{"error": authExpiredMessage})
-			return false
+		} else {
+			// An expired or already-invalidated access token must not block revoking a still-valid
+			// refresh token cookie and closing its server-side session.
+			kit.Logger.Warn("登出时忽略已失效的访问令牌", zap.String("ip", c.ClientIP()), zap.Error(err))
 		}
-		return true
 	}
 	if refreshClaims != nil {
 		if err := kit.AddTokenToBlacklistE(refreshToken, refreshClaims.ExpiresAt.Time); err != nil {

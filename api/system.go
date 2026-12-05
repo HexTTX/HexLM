@@ -17,6 +17,7 @@
 package api
 
 import (
+	"crypto/tls"
 	"fmt"
 	"math"
 	"net"
@@ -505,13 +506,67 @@ func getDatabaseStatus() string {
 	return serviceProvider().SystemHealth().GetDatabaseStatus()
 }
 
+var runtimeProbeListener = struct {
+	sync.RWMutex
+	configured bool
+	host       string
+	port       int
+	tlsEnabled bool
+}{}
+
+// SetRuntimeProbeListener records the listener address and TLS mode bound at startup so
+// self-health probes reach the live server when --port or native TLS is active.
+// Passing an empty addr resets the override back to config-derived values.
+func SetRuntimeProbeListener(addr string, tlsEnabled bool) {
+	runtimeProbeListener.Lock()
+	defer runtimeProbeListener.Unlock()
+
+	trimmed := strings.TrimSpace(addr)
+	if trimmed == "" {
+		runtimeProbeListener.configured = false
+		runtimeProbeListener.host = ""
+		runtimeProbeListener.port = 0
+		runtimeProbeListener.tlsEnabled = false
+		return
+	}
+	host, portText, err := net.SplitHostPort(trimmed)
+	if err != nil {
+		runtimeProbeListener.configured = false
+		return
+	}
+	port, err := strconv.Atoi(portText)
+	if err != nil || port < 1 || port > 65535 {
+		runtimeProbeListener.configured = false
+		return
+	}
+	runtimeProbeListener.configured = true
+	runtimeProbeListener.host = host
+	runtimeProbeListener.port = port
+	runtimeProbeListener.tlsEnabled = tlsEnabled
+}
+
+func currentRuntimeProbeTarget() (host string, port int, tlsEnabled bool) {
+	runtimeProbeListener.RLock()
+	configured := runtimeProbeListener.configured
+	host = runtimeProbeListener.host
+	port = runtimeProbeListener.port
+	tlsEnabled = runtimeProbeListener.tlsEnabled
+	runtimeProbeListener.RUnlock()
+	if configured {
+		return host, port, tlsEnabled
+	}
+	_, _, cfgTLS := config.GetTLSConfig()
+	return config.GetServerHost(), config.GetServerPort(), cfgTLS
+}
+
 // measureAPILatency 测量 API 延迟
 func measureAPILatency() int {
-	// 真实测量：对自身 /ping 端点发起 HTTP 请求
-	client := runtimeProbeHTTPClient()
+	// 真实测量：对自身 /ping 端点发起 HTTP(S) 请求
+	host, port, tlsEnabled := currentRuntimeProbeTarget()
+	client := runtimeProbeHTTPClientForTLS(tlsEnabled)
 
 	start := time.Now()
-	resp, err := client.Get(runtimeProbeURLForListener(config.GetServerHost(), config.GetServerPort()))
+	resp, err := client.Get(runtimeProbeURLForListenerWithTLS(host, port, tlsEnabled))
 	if err != nil {
 		return 999
 	}
@@ -542,6 +597,10 @@ func runtimeProbeURL(port string) string {
 }
 
 func runtimeProbeURLForListener(host string, port int) string {
+	return runtimeProbeURLForListenerWithTLS(host, port, false)
+}
+
+func runtimeProbeURLForListenerWithTLS(host string, port int, tlsEnabled bool) string {
 	if port < 1 || port > 65535 {
 		port = 8080
 	}
@@ -552,7 +611,11 @@ func runtimeProbeURLForListener(host string, port int) string {
 	if ip := net.ParseIP(host); ip != nil && ip.IsUnspecified() {
 		host = runtimeProbeLoopbackHost
 	}
-	return fmt.Sprintf("http://%s/ping", net.JoinHostPort(host, strconv.Itoa(port)))
+	scheme := "http"
+	if tlsEnabled {
+		scheme = "https"
+	}
+	return fmt.Sprintf("%s://%s/ping", scheme, net.JoinHostPort(host, strconv.Itoa(port)))
 }
 
 func runtimeProbeHTTPClient() *http.Client {
@@ -562,6 +625,17 @@ func runtimeProbeHTTPClient() *http.Client {
 			return http.ErrUseLastResponse
 		},
 	}
+}
+
+func runtimeProbeHTTPClientForTLS(tlsEnabled bool) *http.Client {
+	client := runtimeProbeHTTPClient()
+	if tlsEnabled {
+		// Self-health probes connect over loopback where a public-domain or self-signed cert will not match 127.0.0.1.
+		transport := http.DefaultTransport.(*http.Transport).Clone()
+		transport.TLSClientConfig = &tls.Config{InsecureSkipVerify: true} // #nosec G402 -- loopback self-probe to own listener
+		client.Transport = transport
+	}
+	return client
 }
 
 // measureDBLatency 测量数据库延迟

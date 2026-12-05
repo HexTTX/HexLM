@@ -292,6 +292,13 @@ func (s *AuthService) LogoutAdminSessionToken(tokenID string) error {
 		Update("status", models.SessionStatusOffline).Error
 }
 
+// RevokeAdminSessions marks all active admin console sessions for userID offline.
+func (s *AuthService) RevokeAdminSessions(userID string) error {
+	return s.db.Model(&models.Session{}).
+		Where("app_id = ? AND user_id = ? AND status = ?", models.AdminConsoleAppID, userID, models.SessionStatusOnline).
+		Update("status", models.SessionStatusOffline).Error
+}
+
 func (s *AuthService) recordAdminLoginFailure(userID, ip string) {
 	now := time.Now()
 	if err := s.db.Model(&models.User{}).
@@ -361,6 +368,32 @@ func (s *AuthService) GetAgentProfile(agentID string) (*models.Agent, error) {
 		return nil, err
 	}
 	return &agent, nil
+}
+
+// IsConsoleUsernameTaken reports whether username is already used by any other admin or agent account,
+// preventing same-table unique constraint errors and cross-table login shadowing.
+func (s *AuthService) IsConsoleUsernameTaken(username, excludeUserID, excludeAgentID string) (bool, error) {
+	var userCount int64
+	userQuery := s.db.Model(&models.User{}).Where("username = ?", username)
+	if excludeUserID != "" {
+		userQuery = userQuery.Where("user_id != ?", excludeUserID)
+	}
+	if err := userQuery.Count(&userCount).Error; err != nil {
+		return false, err
+	}
+	if userCount > 0 {
+		return true, nil
+	}
+
+	var agentCount int64
+	agentQuery := s.db.Model(&models.Agent{}).Where("username = ?", username)
+	if excludeAgentID != "" {
+		agentQuery = agentQuery.Where("agent_id != ?", excludeAgentID)
+	}
+	if err := agentQuery.Count(&agentCount).Error; err != nil {
+		return false, err
+	}
+	return agentCount > 0, nil
 }
 
 // IsAdminEmailTaken 检查管理员邮箱是否被其他用户占用。

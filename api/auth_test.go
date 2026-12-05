@@ -33,6 +33,7 @@ import (
 	"github.com/alicebob/miniredis/v2"
 	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"
+	"github.com/golang-jwt/jwt/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/crypto/bcrypt"
@@ -57,7 +58,7 @@ func setupAuthTestEnv(t *testing.T) *authTestEnv {
 	// 保存原始状态
 	oldDB := core.DB
 	oldConfig := config.ConfigData
-	oldSecret := kit.SecretKey
+	oldSecret := kit.GetSecretKey()
 	oldInstalled := core.IsRuntimeInstalled()
 
 	t.Cleanup(func() {
@@ -68,7 +69,7 @@ func setupAuthTestEnv(t *testing.T) *authTestEnv {
 		}
 		core.DB = oldDB
 		config.ConfigData = oldConfig
-		kit.SecretKey = oldSecret
+		kit.SetSecretKeyBytes(oldSecret)
 		core.SetRuntimeInstalled(oldInstalled)
 	})
 
@@ -77,7 +78,7 @@ func setupAuthTestEnv(t *testing.T) *authTestEnv {
 	config.ConfigData.JWT.Secret = "test-secret-key-32-bytes-long!!"
 	config.ConfigData.JWT.Version = 1
 	config.ConfigData.JWT.AccessTokenExpire = 3600
-	kit.SecretKey = []byte(config.ConfigData.JWT.Secret)
+	kit.SetSecretKey(config.ConfigData.JWT.Secret)
 	core.SetRuntimeInstalled(true)
 
 	// 初始化 logger（避免 nil pointer）
@@ -1004,4 +1005,228 @@ func requireRefreshTokenCookie(t *testing.T, response *http.Response) string {
 	}
 	require.FailNow(t, "refresh_token cookie should be set")
 	return ""
+}
+
+func TestLogoutWithExpiredAccessTokenStillRevokesRefreshTokenAndSession(t *testing.T) {
+	env := setupAuthTestEnv(t)
+
+	r := gin.New()
+	r.POST("/auth/login", Login)
+	r.POST("/auth/logout", Logout)
+
+	loginBody, _ := json.Marshal(map[string]any{"username": "admin", "password": "Admin123"})
+	req := httptest.NewRequest(http.MethodPost, "/auth/login", bytes.NewReader(loginBody))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	require.Equal(t, http.StatusOK, w.Code)
+
+	refreshToken := requireRefreshTokenCookie(t, w.Result())
+	refreshClaims, err := kit.ParseRefreshToken(refreshToken)
+	require.NoError(t, err)
+
+	expiredAccess, err := jwt.NewWithClaims(jwt.SigningMethodHS256, kit.Claims{
+		UserID:    env.admin.UserID,
+		Username:  env.admin.Username,
+		Role:      env.admin.Role,
+		Version:   config.GetJWTVersion(),
+		TokenType: "access",
+		SessionID: refreshClaims.ID,
+		RegisteredClaims: jwt.RegisteredClaims{
+			ID:        "expired-logout-access",
+			ExpiresAt: jwt.NewNumericDate(time.Now().Add(-time.Minute)),
+			IssuedAt:  jwt.NewNumericDate(time.Now().Add(-2 * time.Hour)),
+		},
+	}).SignedString(kit.GetSecretKey())
+	require.NoError(t, err)
+
+	logoutReq := httptest.NewRequest(http.MethodPost, "/auth/logout", nil)
+	logoutReq.Header.Set("Authorization", "Bearer "+expiredAccess)
+	logoutReq.AddCookie(&http.Cookie{Name: refreshTokenCookieName, Value: refreshToken})
+	logoutW := httptest.NewRecorder()
+	r.ServeHTTP(logoutW, logoutReq)
+	require.Equal(t, http.StatusOK, logoutW.Code, logoutW.Body.String())
+
+	require.True(t, kit.IsTokenBlacklisted(refreshToken), "refresh token must be blacklisted on logout even with expired access token")
+	var session models.Session
+	require.NoError(t, env.db.Where("app_id = ? AND session_token = ?", models.AdminConsoleAppID, refreshClaims.ID).First(&session).Error)
+	require.Equal(t, models.SessionStatusOffline, session.Status)
+
+	cleared := false
+	for _, cookie := range logoutW.Result().Cookies() {
+		if cookie.Name == refreshTokenCookieName && cookie.MaxAge < 0 {
+			cleared = true
+		}
+	}
+	require.True(t, cleared, "refresh_token cookie must be cleared")
+}
+
+func TestAuthCookieUsesSecureFlagBehindTrustedHTTPSProxy(t *testing.T) {
+	_ = setupAuthTestEnv(t)
+
+	cfg := config.DefaultConfig()
+	cfg.Server.ProxyMode = "nginx"
+	cfg.Server.TrustedProxies = []string{"127.0.0.1"}
+	config.SetCurrent(cfg)
+
+	trustedRec := httptest.NewRecorder()
+	trustedCtx, _ := gin.CreateTestContext(trustedRec)
+	trustedCtx.Request = httptest.NewRequest(http.MethodPost, "/auth/login", nil)
+	trustedCtx.Request.RemoteAddr = "127.0.0.1:4567"
+	trustedCtx.Request.Header.Set("X-Forwarded-Proto", "https")
+	setRefreshTokenCookie(trustedCtx, "trusted-refresh")
+	require.Contains(t, trustedRec.Header().Get("Set-Cookie"), "Secure")
+
+	untrustedRec := httptest.NewRecorder()
+	untrustedCtx, _ := gin.CreateTestContext(untrustedRec)
+	untrustedCtx.Request = httptest.NewRequest(http.MethodPost, "/auth/login", nil)
+	untrustedCtx.Request.RemoteAddr = "198.51.100.10:4567"
+	untrustedCtx.Request.Header.Set("X-Forwarded-Proto", "https")
+	setRefreshTokenCookie(untrustedCtx, "untrusted-refresh")
+	require.NotContains(t, untrustedRec.Header().Get("Set-Cookie"), "Secure")
+}
+
+func TestUpdateProfilePasswordChangeInvalidatesSessionAndCookiesForAdminAndAgent(t *testing.T) {
+	env := setupAuthTestEnv(t)
+
+	r := gin.New()
+	r.POST("/auth/login", Login)
+	r.PUT("/auth/me", UpdateProfile)
+	r.POST("/auth/refresh", RefreshToken)
+
+	// Admin password change must blacklist tokens, revoke sessions, clear refresh cookie, and block refresh.
+	loginBody, _ := json.Marshal(map[string]any{"username": "admin", "password": "Admin123"})
+	req := httptest.NewRequest(http.MethodPost, "/auth/login", bytes.NewReader(loginBody))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	require.Equal(t, http.StatusOK, w.Code)
+	var adminLogin map[string]any
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &adminLogin))
+	adminAccess := adminLogin["access_token"].(string)
+	adminRefresh := requireRefreshTokenCookie(t, w.Result())
+
+	pwBody, _ := json.Marshal(map[string]any{"old_password": "Admin123", "new_password": "NewAdminPass9"})
+	pwReq := httptest.NewRequest(http.MethodPut, "/auth/me", bytes.NewReader(pwBody))
+	pwReq.Header.Set("Content-Type", "application/json")
+	pwReq.Header.Set("Authorization", "Bearer "+adminAccess)
+	pwReq.AddCookie(&http.Cookie{Name: refreshTokenCookieName, Value: adminRefresh})
+	pwW := httptest.NewRecorder()
+	r.ServeHTTP(pwW, pwReq)
+	require.Equal(t, http.StatusOK, pwW.Code, pwW.Body.String())
+
+	require.True(t, kit.IsTokenBlacklisted(adminAccess), "bearer access token must be blacklisted after password change")
+	require.True(t, kit.IsTokenBlacklisted(adminRefresh), "refresh cookie token must be blacklisted after password change")
+	var onlineCount int64
+	require.NoError(t, env.db.Model(&models.Session{}).
+		Where("app_id = ? AND user_id = ? AND status = ?", models.AdminConsoleAppID, env.admin.UserID, models.SessionStatusOnline).
+		Count(&onlineCount).Error)
+	require.Zero(t, onlineCount, "active admin sessions must be marked offline after password change")
+
+	refreshReq := httptest.NewRequest(http.MethodPost, "/auth/refresh", nil)
+	refreshReq.AddCookie(&http.Cookie{Name: refreshTokenCookieName, Value: adminRefresh})
+	refreshW := httptest.NewRecorder()
+	r.ServeHTTP(refreshW, refreshReq)
+	require.Equal(t, http.StatusUnauthorized, refreshW.Code)
+
+	// Agent password change must also clear cookie and blacklist both tokens.
+	agentHash, err := bcrypt.GenerateFromPassword([]byte("AgentPass123"), bcrypt.MinCost)
+	require.NoError(t, err)
+	require.NoError(t, env.db.Create(&models.Agent{
+		AgentID:      "agent-pw-1",
+		UserID:       env.admin.UserID,
+		Name:         "Agent PW",
+		Username:     "agent_pw_user",
+		Email:        "agentpw@example.test",
+		PasswordHash: string(agentHash),
+		Status:       models.AgentStatusActive,
+	}).Error)
+
+	agentLoginBody, _ := json.Marshal(map[string]any{"username": "agent_pw_user", "password": "AgentPass123"})
+	req = httptest.NewRequest(http.MethodPost, "/auth/login", bytes.NewReader(agentLoginBody))
+	req.Header.Set("Content-Type", "application/json")
+	w = httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	require.Equal(t, http.StatusOK, w.Code)
+	var agentLogin map[string]any
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &agentLogin))
+	agentAccess := agentLogin["access_token"].(string)
+	agentRefresh := requireRefreshTokenCookie(t, w.Result())
+
+	agentPWBody, _ := json.Marshal(map[string]any{"old_password": "AgentPass123", "new_password": "AgentNewPass9"})
+	pwReq = httptest.NewRequest(http.MethodPut, "/auth/me", bytes.NewReader(agentPWBody))
+	pwReq.Header.Set("Content-Type", "application/json")
+	pwReq.Header.Set("Authorization", "Bearer "+agentAccess)
+	pwReq.AddCookie(&http.Cookie{Name: refreshTokenCookieName, Value: agentRefresh})
+	pwW = httptest.NewRecorder()
+	r.ServeHTTP(pwW, pwReq)
+	require.Equal(t, http.StatusOK, pwW.Code, pwW.Body.String())
+
+	require.True(t, kit.IsTokenBlacklisted(agentAccess))
+	require.True(t, kit.IsTokenBlacklisted(agentRefresh))
+	cleared := false
+	for _, cookie := range pwW.Result().Cookies() {
+		if cookie.Name == refreshTokenCookieName && cookie.MaxAge < 0 {
+			cleared = true
+		}
+	}
+	require.True(t, cleared, "agent refresh_token cookie must be cleared after password change")
+}
+
+func TestUpdateProfileChecksStatusBeforeEmailAndRejectsCrossTableUsernameCollision(t *testing.T) {
+	env := setupAuthTestEnv(t)
+
+	// Create an active agent and a disabled agent.
+	require.NoError(t, env.db.Create(&models.Agent{
+		AgentID:      "agent-active-u",
+		UserID:       env.admin.UserID,
+		Name:         "Active Agent",
+		Username:     "agent_unique",
+		Email:        "taken_agent@example.test",
+		PasswordHash: "hash",
+		Status:       models.AgentStatusActive,
+	}).Error)
+	require.NoError(t, env.db.Create(&models.Agent{
+		AgentID:      "agent-disabled-u",
+		UserID:       env.admin.UserID,
+		Name:         "Disabled Agent",
+		Username:     "agent_disabled",
+		Email:        "disabled@example.test",
+		PasswordHash: "hash",
+		Status:       models.AgentStatusInactive,
+	}).Error)
+
+	r := gin.New()
+	r.PUT("/auth/me", UpdateProfile)
+
+	// Disabled agent probing another agent's email must get 403 (inactive), NOT 400 (email taken).
+	disabledToken, err := kit.GenerateToken("agent-disabled-u", "agent_disabled", models.UserRoleAgent)
+	require.NoError(t, err)
+	probeBody, _ := json.Marshal(map[string]any{"email": "taken_agent@example.test"})
+	req := httptest.NewRequest(http.MethodPut, "/auth/me", bytes.NewReader(probeBody))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+disabledToken)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	require.Equal(t, http.StatusForbidden, w.Code, "inactive agent must be rejected before email uniqueness check")
+
+	// Agent attempting to rename to existing admin username ("admin") must get 409 Conflict (cross-table check).
+	activeAgentToken, err := kit.GenerateToken("agent-active-u", "agent_unique", models.UserRoleAgent)
+	require.NoError(t, err)
+	clashBody, _ := json.Marshal(map[string]any{"username": "admin"})
+	req = httptest.NewRequest(http.MethodPut, "/auth/me", bytes.NewReader(clashBody))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+activeAgentToken)
+	w = httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	require.Equal(t, http.StatusConflict, w.Code)
+
+	// Admin attempting to rename to existing agent username ("agent_unique") must also get 409 Conflict.
+	adminClashBody, _ := json.Marshal(map[string]any{"username": "agent_unique"})
+	req = httptest.NewRequest(http.MethodPut, "/auth/me", bytes.NewReader(adminClashBody))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+env.adminToken)
+	w = httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	require.Equal(t, http.StatusConflict, w.Code)
 }

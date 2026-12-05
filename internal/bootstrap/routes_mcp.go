@@ -20,7 +20,6 @@ import (
 	"net/http"
 
 	"hexlm/api"
-	"hexlm/database/core"
 	"hexlm/internal/mcp"
 	"hexlm/internal/middleware"
 
@@ -32,9 +31,10 @@ import (
 const mcpRoutePath = "/mcp"
 
 // registerMCPRoutes installs the authenticated Streamable HTTP endpoint before
-// static SPA fallback registration.
+// static SPA fallback registration. Passing nil lets MCPAuthMiddleware resolve
+// core.ActiveDB() dynamically per request after a live web installation.
 func registerMCPRoutes(r *gin.Engine) {
-	registerMCPRoutesWithDatabase(r, core.ActiveDB())
+	registerMCPRoutesWithDatabase(r, nil)
 }
 
 func registerMCPRoutesWithDatabase(r *gin.Engine, db *gorm.DB) {

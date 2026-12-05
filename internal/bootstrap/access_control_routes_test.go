@@ -36,19 +36,19 @@ func setupAccessBoundaryRouteTest(t *testing.T) {
 
 	gin.SetMode(gin.TestMode)
 	oldConfig := config.ConfigData
-	oldSecret := kit.SecretKey
+	oldSecret := kit.GetSecretKey()
 	oldLimiter := kit.CurrentRateLimiter()
 
 	config.ConfigData = config.DefaultConfig()
 	config.ConfigData.JWT.Secret = "test-access-boundary-secret-32-bytes"
 	config.ConfigData.JWT.Version = 1
 	config.ConfigData.JWT.AccessTokenExpire = 3600
-	kit.SecretKey = []byte(config.ConfigData.JWT.Secret)
+	kit.SetSecretKey(config.ConfigData.JWT.Secret)
 	require.NoError(t, kit.InitLogger("", "error", false))
 
 	t.Cleanup(func() {
 		config.ConfigData = oldConfig
-		kit.SecretKey = oldSecret
+		kit.SetSecretKeyBytes(oldSecret)
 		kit.SetGlobalRateLimiter(oldLimiter)
 	})
 	kit.InitRateLimiter(true, "token_bucket", 1000, 1000, time.Minute)

@@ -62,14 +62,14 @@ func (c *systemHealthServiceCache) Delete(key string) error {
 func setupSystemHealthRuntime(t *testing.T) {
 	t.Helper()
 
-	oldSecretKey := append([]byte(nil), kit.SecretKey...)
+	oldSecretKey := kit.GetSecretKey()
 	oldCache := core.Cache
 	oldRedisEnabled := core.RedisEnabled
 	oldRedisClient := core.RedisClient
 	oldConfig := config.ConfigData
 	config.ConfigData = config.DefaultConfig()
 	t.Cleanup(func() {
-		kit.SecretKey = oldSecretKey
+		kit.SetSecretKeyBytes(oldSecretKey)
 		core.Cache = oldCache
 		core.RedisEnabled = oldRedisEnabled
 		core.RedisClient = oldRedisClient
@@ -120,7 +120,7 @@ func TestSystemHealthServicePingFailure(t *testing.T) {
 
 func TestSystemHealthServiceReturnsAdminAndAgentSafeStatus(t *testing.T) {
 	setupSystemHealthRuntime(t)
-	kit.SecretKey = []byte("12345678901234567890123456789012")
+	kit.SetSecretKeyBytes([]byte("12345678901234567890123456789012"))
 	core.Cache = &systemHealthServiceCache{}
 	service := NewSystemHealthService(setupSystemHealthServiceTestDB(t))
 

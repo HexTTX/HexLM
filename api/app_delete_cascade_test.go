@@ -54,7 +54,7 @@ func setupAppForceDeleteTestEnv(t *testing.T) *appForceDeleteTestEnv {
 	oldDB := core.DB
 	oldConfig := config.ConfigData
 	oldConfigPath := config.ConfigPath
-	oldSecret := kit.SecretKey
+	oldSecret := kit.GetSecretKey()
 	oldInstalled := core.IsRuntimeInstalled()
 
 	t.Cleanup(func() {
@@ -66,7 +66,7 @@ func setupAppForceDeleteTestEnv(t *testing.T) *appForceDeleteTestEnv {
 		core.DB = oldDB
 		config.ConfigData = oldConfig
 		config.ConfigPath = oldConfigPath
-		kit.SecretKey = oldSecret
+		kit.SetSecretKeyBytes(oldSecret)
 		core.SetRuntimeInstalled(oldInstalled)
 	})
 
@@ -74,7 +74,7 @@ func setupAppForceDeleteTestEnv(t *testing.T) *appForceDeleteTestEnv {
 	config.ConfigPath = filepath.Join(tempDir, "config.yaml")
 	config.ConfigData = config.DefaultConfig()
 	config.ConfigData.JWT.Secret = "0123456789abcdef0123456789abcdef"
-	kit.SecretKey = []byte(config.ConfigData.JWT.Secret)
+	kit.SetSecretKeyBytes([]byte(config.ConfigData.JWT.Secret))
 	core.SetRuntimeInstalled(true)
 	require.NoError(t, kit.InitLogger("", "error", false))
 

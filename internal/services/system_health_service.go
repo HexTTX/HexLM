@@ -128,7 +128,7 @@ func (s *SystemHealthService) MeasureAuthHealth() (string, int) {
 		return status, latency
 	}
 
-	if len(kit.SecretKey) == 0 {
+	if len(kit.GetSecretKey()) == 0 {
 		return finish(SystemHealthStatusOutage)
 	}
 

@@ -16,6 +16,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"hexlm/config"
+
 	"github.com/stretchr/testify/require"
 )
 
@@ -61,14 +63,14 @@ func buildTestES256COSEKey(pub *ecdsa.PublicKey) []byte {
 	buf.Write(cborEncodeInt(COSEAlgES256))
 	buf.Write(cborEncodeInt(-1))
 	buf.Write(cborEncodeInt(1)) // P-256
+	raw, err := pub.Bytes()
+	if err != nil || len(raw) != 65 || raw[0] != 0x04 {
+		panic("unexpected P-256 public key encoding")
+	}
 	buf.Write(cborEncodeInt(-2))
-	xBytes := make([]byte, 32)
-	pub.X.FillBytes(xBytes)
-	buf.Write(cborEncodeBytes(xBytes))
+	buf.Write(cborEncodeBytes(raw[1:33]))
 	buf.Write(cborEncodeInt(-3))
-	yBytes := make([]byte, 32)
-	pub.Y.FillBytes(yBytes)
-	buf.Write(cborEncodeBytes(yBytes))
+	buf.Write(cborEncodeBytes(raw[33:65]))
 	return buf.Bytes()
 }
 
@@ -155,6 +157,54 @@ func TestWebAuthnRegistrationAndAssertionES256(t *testing.T) {
 	require.Error(t, err)
 }
 
+func TestVerifyWebAuthnAssertionRejectsSignCountRollbackToZeroAndMissingUV(t *testing.T) {
+	priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+
+	rpID := "panel.example.com"
+	origin := "https://panel.example.com"
+	coseKey := buildTestES256COSEKey(&priv.PublicKey)
+	challenge := base64.RawURLEncoding.EncodeToString([]byte("assertion-security-challenge-123"))
+	clientData, err := json.Marshal(map[string]any{
+		"type":      "webauthn.get",
+		"challenge": challenge,
+		"origin":    origin,
+	})
+	require.NoError(t, err)
+
+	signAssertion := func(flags byte, count uint32) ([]byte, []byte) {
+		rpHash := sha256.Sum256([]byte(rpID))
+		var authData bytes.Buffer
+		authData.Write(rpHash[:])
+		authData.WriteByte(flags)
+		var sc [4]byte
+		binary.BigEndian.PutUint32(sc[:], count)
+		authData.Write(sc[:])
+
+		clientHash := sha256.Sum256(clientData)
+		signed := append(append([]byte(nil), authData.Bytes()...), clientHash[:]...)
+		digest := sha256.Sum256(signed)
+		sig, signErr := ecdsa.SignASN1(rand.Reader, priv, digest[:])
+		require.NoError(t, signErr)
+		return authData.Bytes(), sig
+	}
+
+	// Synced passkeys with stored=0 and returned=0 remain valid when UP+UV are set.
+	authZero, sigZero := signAssertion(webAuthnFlagUP|webAuthnFlagUV, 0)
+	gotCount, _, err := VerifyWebAuthnAssertion(challenge, rpID, []string{origin}, coseKey, 0, clientData, authZero, sigZero)
+	require.NoError(t, err)
+	require.Equal(t, uint32(0), gotCount)
+
+	// Rolling back from a non-zero stored signCount (5) to 0 must be rejected as a clone attempt.
+	_, _, err = VerifyWebAuthnAssertion(challenge, rpID, []string{origin}, coseKey, 5, clientData, authZero, sigZero)
+	require.ErrorContains(t, err, "sign counter")
+
+	// Assertions without User Verification (UV=0, UP=1 only) must be rejected for passwordless login.
+	authNoUV, sigNoUV := signAssertion(webAuthnFlagUP, 6)
+	_, _, err = VerifyWebAuthnAssertion(challenge, rpID, []string{origin}, coseKey, 5, clientData, authNoUV, sigNoUV)
+	require.ErrorContains(t, err, "user verification")
+}
+
 func TestWebAuthnEd25519AndRSA(t *testing.T) {
 	// Ed25519
 	edPub, edPriv, err := ed25519.GenerateKey(rand.Reader)
@@ -186,7 +236,7 @@ func TestWebAuthnEd25519AndRSA(t *testing.T) {
 	rsaCOSE.Write(cborEncodeInt(3))
 	rsaCOSE.Write(cborEncodeInt(COSEAlgRS256))
 	rsaCOSE.Write(cborEncodeInt(-1))
-	rsaCOSE.Write(cborEncodeBytes(rsaPriv.PublicKey.N.Bytes()))
+	rsaCOSE.Write(cborEncodeBytes(rsaPriv.N.Bytes()))
 	rsaCOSE.Write(cborEncodeInt(-2))
 	rsaCOSE.Write(cborEncodeBytes([]byte{0x01, 0x00, 0x01})) // 65537
 
@@ -200,17 +250,59 @@ func TestWebAuthnEd25519AndRSA(t *testing.T) {
 }
 
 func TestResolveWebAuthnOriginAndRPID(t *testing.T) {
-	req := httptest.NewRequest(http.MethodPost, "http://localhost:8080/auth/passkey/login/options", nil)
+	oldCfg := config.Current()
+	t.Cleanup(func() { config.SetCurrent(oldCfg) })
+
+	// Non-production dev server allows localhost Origin override across ports.
+	devCfg := config.DefaultConfig()
+	devCfg.App.Environment = "development"
+	config.SetCurrent(devCfg)
+	req := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:8080/auth/passkey/login/options", nil)
 	req.Header.Set("Origin", "http://localhost:5173")
 	rpID, origins := ResolveWebAuthnOriginAndRPID(req)
 	require.Equal(t, "localhost", rpID)
 	require.Contains(t, origins, "http://localhost:5173")
 
+	// Production rejects *.localhost Origin hijack and untrusted forwarded headers.
+	prodCfg := config.DefaultConfig()
+	prodCfg.App.Environment = "production"
+	prodCfg.Server.ProxyMode = "direct"
+	config.SetCurrent(prodCfg)
+
+	spoofReq := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:8080/auth/passkey/login/options", nil)
+	spoofReq.Host = "panel.example.com"
+	spoofReq.RemoteAddr = "198.51.100.20:4321"
+	spoofReq.Header.Set("X-Forwarded-Host", "evil.example.com")
+	spoofReq.Header.Set("X-Forwarded-Proto", "https")
+	spoofReq.Header.Set("Origin", "https://evil.localhost:5173")
+	rpID, origins = ResolveWebAuthnOriginAndRPID(spoofReq)
+	require.Equal(t, "panel.example.com", rpID)
+	require.Equal(t, []string{"http://panel.example.com"}, origins)
+
+	// Trusted reverse proxy in nginx mode honors X-Forwarded-Host and X-Forwarded-Proto.
+	proxyCfg := config.DefaultConfig()
+	proxyCfg.App.Environment = "production"
+	proxyCfg.Server.ProxyMode = "nginx"
+	proxyCfg.Server.TrustedProxies = []string{"127.0.0.1"}
+	config.SetCurrent(proxyCfg)
+
 	prodReq := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:8080/auth/passkey/login/options", nil)
-	prodReq.Host = "panel.example.com"
+	prodReq.RemoteAddr = "127.0.0.1:54321"
+	prodReq.Host = "127.0.0.1:8080"
+	prodReq.Header.Set("X-Forwarded-Host", "panel.example.com")
 	prodReq.Header.Set("X-Forwarded-Proto", "https")
 	prodReq.Header.Set("Origin", "https://panel.example.com")
 	rpID, origins = ResolveWebAuthnOriginAndRPID(prodReq)
 	require.Equal(t, "panel.example.com", rpID)
 	require.Contains(t, origins, "https://panel.example.com")
+
+	// app.public_base_url takes authoritative precedence over all request and proxy headers.
+	publicCfg := config.DefaultConfig()
+	publicCfg.App.Environment = "production"
+	publicCfg.App.PublicBaseURL = "https://auth.hexlm.example:8443/subpath"
+	config.SetCurrent(publicCfg)
+
+	rpID, origins = ResolveWebAuthnOriginAndRPID(spoofReq)
+	require.Equal(t, "auth.hexlm.example", rpID)
+	require.Equal(t, []string{"https://auth.hexlm.example:8443"}, origins)
 }

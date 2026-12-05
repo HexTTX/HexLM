@@ -18,8 +18,11 @@ import (
 	"math/big"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strings"
+
+	"hexlm/config"
 )
 
 const (
@@ -52,41 +55,103 @@ type ParsedPasskeyCredential struct {
 	BackupState    bool
 }
 
-// ResolveWebAuthnOriginAndRPID derives the RP ID and allowed origins from the incoming HTTP request.
-// It prefers the browser's Origin header when it matches the request host (or a valid domain parent),
-// so localhost dev servers and reverse-proxied HTTPS deployments work without manual configuration.
-func ResolveWebAuthnOriginAndRPID(r *http.Request) (rpID string, allowedOrigins []string) {
-	reqHost := hostWithoutPort(r.Host)
-	if xfHost := strings.TrimSpace(r.Header.Get("X-Forwarded-Host")); xfHost != "" {
-		if first, _, ok := strings.Cut(xfHost, ","); ok {
-			xfHost = strings.TrimSpace(first)
+// IsRequestFromTrustedProxy reports whether r arrived from a configured reverse proxy
+// in nginx or caddy mode. Any invalid trusted-proxy entry fails closed.
+func IsRequestFromTrustedProxy(r *http.Request) bool {
+	if r == nil {
+		return false
+	}
+	mode := config.GetServerProxyMode()
+	if mode != "nginx" && mode != "caddy" {
+		return false
+	}
+
+	remoteHost := strings.TrimSpace(r.RemoteAddr)
+	if host, _, err := net.SplitHostPort(remoteHost); err == nil {
+		remoteHost = host
+	}
+	remoteAddr, err := netip.ParseAddr(strings.Trim(remoteHost, "[]"))
+	if err != nil {
+		return false
+	}
+	remoteAddr = remoteAddr.Unmap()
+
+	trustedProxyMatched := false
+	for _, rawProxy := range config.GetServerTrustedProxies() {
+		contains, valid := trustedProxyContainsAddr(rawProxy, remoteAddr)
+		if !valid {
+			return false
 		}
-		if h := hostWithoutPort(xfHost); h != "" {
-			reqHost = h
+		trustedProxyMatched = trustedProxyMatched || contains
+	}
+	return trustedProxyMatched
+}
+
+// IsTrustedForwardedHTTPS reports whether r arrived over HTTPS through a configured trusted reverse proxy.
+func IsTrustedForwardedHTTPS(r *http.Request) bool {
+	if !IsRequestFromTrustedProxy(r) {
+		return false
+	}
+	return strings.EqualFold(firstCSVHeaderValue(r.Header.Get("X-Forwarded-Proto")), "https")
+}
+
+func trustedProxyContainsAddr(rawProxy string, remoteAddress netip.Addr) (contains bool, valid bool) {
+	if prefix, err := netip.ParsePrefix(rawProxy); err == nil {
+		return prefix.Contains(remoteAddress), true
+	}
+	proxyAddress, err := netip.ParseAddr(rawProxy)
+	if err != nil {
+		return false, false
+	}
+	return proxyAddress.Unmap() == remoteAddress, true
+}
+
+func firstCSVHeaderValue(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if first, _, ok := strings.Cut(trimmed, ","); ok {
+		return strings.TrimSpace(first)
+	}
+	return trimmed
+}
+
+// ResolveWebAuthnOriginAndRPID derives the RP ID and allowed origins for WebAuthn ceremonies.
+// When app.public_base_url is configured it is authoritative; otherwise it only trusts forwarded
+// proxy headers from configured trusted proxies and restricts *.localhost overrides to non-production.
+func ResolveWebAuthnOriginAndRPID(r *http.Request) (rpID string, allowedOrigins []string) {
+	if publicBase := config.GetAppPublicBaseURL(); publicBase != "" {
+		if parsed, err := url.Parse(publicBase); err == nil && (parsed.Scheme == "https" || parsed.Scheme == "http") {
+			if pubHost := hostWithoutPort(parsed.Host); pubHost != "" {
+				return strings.ToLower(pubHost), []string{parsed.Scheme + "://" + parsed.Host}
+			}
+		}
+	}
+
+	trustedProxy := IsRequestFromTrustedProxy(r)
+	reqHost := hostWithoutPort(r.Host)
+	hostWithPort := strings.TrimSpace(r.Host)
+	if trustedProxy {
+		if xfHost := firstCSVHeaderValue(r.Header.Get("X-Forwarded-Host")); xfHost != "" {
+			if h := hostWithoutPort(xfHost); h != "" {
+				reqHost = h
+				hostWithPort = xfHost
+			}
 		}
 	}
 
 	scheme := "http"
-	if r.TLS != nil {
+	if r.TLS != nil || IsTrustedForwardedHTTPS(r) {
 		scheme = "https"
 	}
-	if proto := strings.TrimSpace(r.Header.Get("X-Forwarded-Proto")); proto != "" {
-		if first, _, ok := strings.Cut(proto, ","); ok {
-			proto = strings.TrimSpace(first)
-		}
-		if strings.EqualFold(proto, "https") {
-			scheme = "https"
-		}
-	}
 
+	allowLocalHost := !strings.EqualFold(config.GetAppEnvironment(), "production")
 	originHeader := strings.TrimSpace(r.Header.Get("Origin"))
 	if originHeader != "" {
 		if parsed, err := url.Parse(originHeader); err == nil && (parsed.Scheme == "https" || parsed.Scheme == "http") {
 			originHost := hostWithoutPort(parsed.Host)
 			if originHost != "" {
-				// Allow the browser Origin directly when the host matches or in local development
-				// (e.g. Vite dev server on localhost:5173 proxying to localhost:8080).
-				if strings.EqualFold(originHost, reqHost) || isLocalWebAuthnHost(originHost) {
+				sameHostAndScheme := strings.EqualFold(originHost, reqHost) && strings.EqualFold(parsed.Scheme, scheme)
+				localDevOrigin := allowLocalHost && isLocalWebAuthnHost(originHost)
+				if sameHostAndScheme || localDevOrigin {
 					rpID = strings.ToLower(originHost)
 					allowedOrigins = append(allowedOrigins, parsed.Scheme+"://"+parsed.Host)
 				}
@@ -97,19 +162,10 @@ func ResolveWebAuthnOriginAndRPID(r *http.Request) (rpID string, allowedOrigins 
 	if rpID == "" {
 		rpID = strings.ToLower(reqHost)
 	}
-	if rpID == "" {
+	if rpID == "" && allowLocalHost {
 		rpID = "localhost"
 	}
 
-	hostWithPort := strings.TrimSpace(r.Host)
-	if xfHost := strings.TrimSpace(r.Header.Get("X-Forwarded-Host")); xfHost != "" {
-		if first, _, ok := strings.Cut(xfHost, ","); ok {
-			xfHost = strings.TrimSpace(first)
-		}
-		if xfHost != "" {
-			hostWithPort = xfHost
-		}
-	}
 	if hostWithPort != "" {
 		fallbackOrigin := scheme + "://" + hostWithPort
 		if !containsStringFold(allowedOrigins, fallbackOrigin) {
@@ -238,6 +294,9 @@ func VerifyWebAuthnAssertion(
 	if flags&webAuthnFlagUP == 0 {
 		return 0, false, errors.New("user presence flag not set")
 	}
+	if flags&webAuthnFlagUV == 0 {
+		return 0, false, errors.New("user verification flag not set")
+	}
 
 	pubKey, alg, err := parseCOSEPublicKey(storedCOSEKey)
 	if err != nil {
@@ -254,8 +313,9 @@ func VerifyWebAuthnAssertion(
 	}
 
 	signCount := binary.BigEndian.Uint32(authenticatorDataBytes[33:37])
-	// Per WebAuthn Level 2, synced passkeys may leave signCount at 0; only reject rollback when counters are active.
-	if storedSignCount > 0 && signCount > 0 && signCount <= storedSignCount {
+	// Synced passkeys may leave signCount at 0 on every use, but once a counter is non-zero any
+	// non-advancing value (including a rollback to 0) signals a cloned authenticator.
+	if (storedSignCount > 0 || signCount > 0) && signCount <= storedSignCount {
 		return 0, false, errors.New("passkey sign counter did not advance")
 	}
 	return signCount, flags&webAuthnFlagBS != 0, nil
@@ -322,13 +382,15 @@ func parseCOSEPublicKey(coseBytes []byte) (crypto.PublicKey, int, error) {
 		if !okX || !okY || len(xBytes) != 32 || len(yBytes) != 32 {
 			return nil, 0, errors.New("invalid P-256 coordinates")
 		}
-		curve := elliptic.P256()
-		x := new(big.Int).SetBytes(xBytes)
-		y := new(big.Int).SetBytes(yBytes)
-		if !curve.IsOnCurve(x, y) {
+		point := make([]byte, 1+len(xBytes)+len(yBytes))
+		point[0] = 0x04
+		copy(point[1:], xBytes)
+		copy(point[1+len(xBytes):], yBytes)
+		pub, err := ecdsa.ParseUncompressedPublicKey(elliptic.P256(), point)
+		if err != nil {
 			return nil, 0, errors.New("P-256 point is not on curve")
 		}
-		return &ecdsa.PublicKey{Curve: curve, X: x, Y: y}, alg, nil
+		return pub, alg, nil
 
 	case 3: // RSA
 		if alg != COSEAlgRS256 {

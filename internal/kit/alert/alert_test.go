@@ -17,6 +17,7 @@
 package alert
 
 import (
+	"fmt"
 	"sync"
 	"testing"
 	"time"
@@ -358,4 +359,32 @@ func TestSendEventDeliversThroughGlobalQueueForCustomEventTypes(t *testing.T) {
 	require.Len(t, c.payloads, 1)
 	require.Equal(t, "auth.token_abuse", c.payloads[0].EventType)
 	require.Equal(t, "Token 异常请求", c.payloads[0].Title)
+}
+
+func TestDedupMapPrunesExpiredAndCapsHighCardinalityFlood(t *testing.T) {
+	ResetForTest()
+	t.Cleanup(ResetForTest)
+
+	// 1. Expired entries are pruned once the dedup window elapses.
+	mu.Lock()
+	oldTime := time.Now().Add(-2 * time.Minute)
+	for i := 0; i < 64; i++ {
+		dedup[fmt.Sprintf("expired:%d", i)] = oldTime
+	}
+	lastDedupPrune = oldTime
+	pruneDedupLocked(time.Now(), time.Minute, "fresh:key")
+	remainingAfterExpiry := len(dedup)
+	mu.Unlock()
+	require.Equal(t, 0, remainingAfterExpiry, "expired dedup entries should be pruned")
+
+	// 2. Unexpired flood of > maxDedupEntries unique keys stays strictly bounded.
+	mu.Lock()
+	now := time.Now()
+	for i := 0; i < maxDedupEntries+500; i++ {
+		key := fmt.Sprintf("ip:%d", i)
+		pruneDedupLocked(now, 15*time.Minute, key)
+		dedup[key] = now.Add(time.Duration(i) * time.Microsecond)
+		require.LessOrEqual(t, len(dedup), maxDedupEntries, "dedup map size must remain bounded")
+	}
+	mu.Unlock()
 }

@@ -65,11 +65,14 @@ type DataHostLimits struct {
 func GetDataHostLimits() DataHostLimits {
 	c := dataHost()
 	user := boundedInt(c.MaxUserBytes, DefaultDataHostMaxUserBytes, 1<<20, 1<<40)
+	maxFileCap := min(user, maxDataHostFileBytes)
+	defaultFile := min(DefaultDataHostMaxFileBytes, maxFileCap)
+	defaultLine := max(DefaultDataHostMaxLineBytes, user)
 	return DataHostLimits{
-		MaxFileBytes:   int64(boundedInt(c.MaxFileBytes, DefaultDataHostMaxFileBytes, 1<<10, min(user, maxDataHostFileBytes))),
+		MaxFileBytes:   int64(boundedInt(c.MaxFileBytes, defaultFile, 1<<10, maxFileCap)),
 		MaxUserBytes:   int64(user),
 		MaxUserObjects: boundedInt(c.MaxUserObjects, DefaultDataHostMaxUserObjects, 1, 100_000),
-		MaxLineBytes:   int64(boundedInt(c.MaxLineBytes, DefaultDataHostMaxLineBytes, user, 1<<50)),
+		MaxLineBytes:   int64(boundedInt(c.MaxLineBytes, defaultLine, user, 1<<50)),
 	}
 }
 
