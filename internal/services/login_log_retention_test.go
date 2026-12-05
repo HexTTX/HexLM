@@ -82,3 +82,38 @@ func TestLoginLogRetentionSchedulerStops(t *testing.T) {
 	defer cancel()
 	require.NoError(t, scheduler.wait(ctx))
 }
+
+func TestLoginLogRetentionDeletesAcrossMultipleChunks(t *testing.T) {
+	previousConfig := config.ConfigData
+	config.ConfigData = config.DefaultConfig()
+	config.ConfigData.AuditLog.RetentionDays = 7
+	t.Cleanup(func() { config.ConfigData = previousConfig })
+
+	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
+	require.NoError(t, err)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = sqlDB.Close() })
+	require.NoError(t, db.AutoMigrate(&models.LoginLog{}))
+
+	now := time.Date(2026, 8, 30, 12, 0, 0, 0, time.UTC)
+	oldTime := now.AddDate(0, 0, -10)
+	rows := make([]models.LoginLog, 0, 8)
+	for i := 0; i < 6; i++ {
+		rows = append(rows, models.LoginLog{AppID: "app", CreatedAt: oldTime, UpdatedAt: oldTime, Status: "success"})
+	}
+	for i := 0; i < 2; i++ {
+		rows = append(rows, models.LoginLog{AppID: "app", CreatedAt: now, UpdatedAt: now, Status: "success"})
+	}
+	require.NoError(t, db.Create(&rows).Error)
+
+	service := newLoginLogRetentionService(db, func() time.Time { return now })
+	service.batchSize = 2
+	result, err := service.CleanupConfigured()
+	require.NoError(t, err)
+	require.Equal(t, int64(6), result.LoginLogsDeleted)
+
+	var remaining int64
+	require.NoError(t, db.Unscoped().Model(&models.LoginLog{}).Count(&remaining).Error)
+	require.Equal(t, int64(2), remaining)
+}

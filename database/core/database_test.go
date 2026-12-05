@@ -331,6 +331,7 @@ func TestConfigureDatabaseRuntimeAppliesSQLiteSettings(t *testing.T) {
 	var synchronous int
 	require.NoError(t, db.Raw("PRAGMA synchronous").Scan(&synchronous).Error)
 	require.Equal(t, 1, synchronous)
+	require.NoError(t, MaintainSQLiteStorage(db, 64))
 
 	queryCallback := db.Callback().Query().Get("runtime_stats:sqlite_lock_query")
 	require.NotNil(t, queryCallback)
@@ -433,6 +434,7 @@ func TestApplySQLiteRuntimeSettingsAppliesPragmas(t *testing.T) {
 	var synchronous int
 	require.NoError(t, db.Raw("PRAGMA synchronous").Scan(&synchronous).Error)
 	require.Equal(t, 1, synchronous)
+	require.NoError(t, MaintainSQLiteStorage(db, 64))
 
 	var cacheSize int
 	require.NoError(t, db.Raw("PRAGMA cache_size").Scan(&cacheSize).Error)

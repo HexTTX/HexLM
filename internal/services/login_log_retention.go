@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"hexlm/config"
+	"hexlm/database/core"
 	"hexlm/database/models"
 	"hexlm/internal/kit"
 
@@ -22,6 +23,8 @@ import (
 const (
 	LoginLogRetentionCheckInterval = 24 * time.Hour
 	loginLogRetentionSchedulerName = "login_log_retention"
+	loginLogRetentionBatchSize     = 2000
+	sqliteIncrementalVacuumPages   = 500
 )
 
 var (
@@ -40,8 +43,9 @@ type LoginLogRetentionResult struct {
 // LoginLogRetentionService removes authentication audit rows beyond the
 // configured retention window.
 type LoginLogRetentionService struct {
-	db  *gorm.DB
-	now func() time.Time
+	db        *gorm.DB
+	now       func() time.Time
+	batchSize int
 }
 
 func NewLoginLogRetentionService(db ...*gorm.DB) *LoginLogRetentionService {
@@ -55,7 +59,8 @@ func newLoginLogRetentionService(db *gorm.DB, now func() time.Time) *LoginLogRet
 	return &LoginLogRetentionService{db: db, now: now}
 }
 
-// CleanupConfigured performs one transactional cleanup pass.
+// CleanupConfigured performs chunked transactional cleanup passes so large purges do not hold
+// the SQLite write gate for extended periods.
 func (s *LoginLogRetentionService) CleanupConfigured() (LoginLogRetentionResult, error) {
 	retentionDays := config.GetAuditLogRetentionDays()
 	result := LoginLogRetentionResult{RetentionDays: retentionDays}
@@ -71,22 +76,55 @@ func (s *LoginLogRetentionService) CleanupConfigured() (LoginLogRetentionResult,
 		now = time.Now()
 	}
 	result.Cutoff = now.AddDate(0, 0, -retentionDays)
+	batchSize := s.batchSize
+	if batchSize <= 0 {
+		batchSize = loginLogRetentionBatchSize
+	}
 
+	for {
+		deleted, err := s.deleteChunk(result.Cutoff, batchSize)
+		if err != nil {
+			if errors.Is(err, ErrLoginLogRetentionBusy) && result.LoginLogsDeleted > 0 {
+				// Yield gracefully after making progress; the next pass will finish remaining rows.
+				return result, nil
+			}
+			return result, err
+		}
+		result.LoginLogsDeleted += deleted
+		if deleted < int64(batchSize) {
+			return result, nil
+		}
+	}
+}
+
+func (s *LoginLogRetentionService) deleteChunk(cutoff time.Time, batchSize int) (int64, error) {
 	release, acquired := kit.TryAcquireSQLiteWriteAdmissionFor(kit.SQLiteWriteAdmissionOperationAuditLogRetention)
 	if !acquired {
-		return result, ErrLoginLogRetentionBusy
+		return 0, ErrLoginLogRetentionBusy
 	}
 	defer release()
 
+	var deleted int64
 	err := s.db.Transaction(func(tx *gorm.DB) error {
-		loginResult := tx.Unscoped().Where("created_at < ?", result.Cutoff).Delete(&models.LoginLog{})
+		var ids []uint
+		if err := tx.Unscoped().Model(&models.LoginLog{}).
+			Where("created_at < ?", cutoff).
+			Order("id ASC").
+			Limit(batchSize).
+			Pluck("id", &ids).Error; err != nil {
+			return err
+		}
+		if len(ids) == 0 {
+			return nil
+		}
+		loginResult := tx.Unscoped().Where("id IN ?", ids).Delete(&models.LoginLog{})
 		if loginResult.Error != nil {
 			return loginResult.Error
 		}
-		result.LoginLogsDeleted = loginResult.RowsAffected
+		deleted = loginResult.RowsAffected
 		return nil
 	})
-	return result, err
+	return deleted, err
 }
 
 type loginLogRetentionScheduler struct {
@@ -203,6 +241,11 @@ func (s *loginLogRetentionScheduler) process() {
 	s.purgeBootNonces()
 	s.purgeStaleDeviceChains()
 	result, err := s.service.CleanupConfigured()
+	if s.service != nil && s.service.db != nil {
+		if maintErr := core.MaintainSQLiteStorage(s.service.db, sqliteIncrementalVacuumPages); maintErr != nil && kit.Logger != nil {
+			kit.Logger.Warn("sqlite storage maintenance failed", zap.Error(maintErr))
+		}
+	}
 	if err != nil {
 		if errors.Is(err, ErrLoginLogRetentionBusy) {
 			return

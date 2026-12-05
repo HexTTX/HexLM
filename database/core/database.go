@@ -732,7 +732,28 @@ func applySQLiteRuntimeSettings(db *gorm.DB, dbCfg config.DatabaseConfig) error 
 		return err
 	}
 
+	// Enable incremental auto-vacuum for newly initialized databases so deleted rows can be
+	// reclaimed gradually without a blocking full VACUUM.
+	if err := db.Exec("PRAGMA auto_vacuum = INCREMENTAL").Error; err != nil {
+		return err
+	}
+
 	return nil
+}
+
+// MaintainSQLiteStorage reclaims up to maxPages freelist pages incrementally and runs a
+// non-blocking PASSIVE WAL checkpoint so the database and WAL files stay bounded on small disks.
+func MaintainSQLiteStorage(db *gorm.DB, maxPages int) error {
+	if db == nil || db.Dialector == nil || db.Dialector.Name() != "sqlite" {
+		return nil
+	}
+	if maxPages <= 0 {
+		maxPages = 500
+	}
+	if err := db.Exec(fmt.Sprintf("PRAGMA incremental_vacuum(%d)", maxPages)).Error; err != nil {
+		return err
+	}
+	return db.Exec("PRAGMA wal_checkpoint(PASSIVE)").Error
 }
 
 func isSQLiteDatabase(dbType string) bool {
@@ -805,6 +826,7 @@ func sqliteDSN(dbCfg config.DatabaseConfig) string {
 	}
 	params.Add("_pragma", fmt.Sprintf("busy_timeout=%d", busyTimeoutMS))
 	params.Add("_pragma", fmt.Sprintf("cache_size=%d", cacheSize))
+	params.Add("_pragma", "auto_vacuum=INCREMENTAL")
 
 	path := config.ResolvePath(dbCfg.Path)
 	separator := "?"
