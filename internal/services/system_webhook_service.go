@@ -221,7 +221,7 @@ func (s *SystemWebhookDeliveryScheduler) Start() {
 	s.isRunning = true
 	s.mu.Unlock()
 	go s.run()
-	kit.SugaredLogger.Info("system webhook delivery scheduler started, interval: %v", s.interval)
+	kit.SugaredLogger.Infof("system webhook delivery scheduler started, interval: %v", s.interval)
 }
 
 func (s *SystemWebhookDeliveryScheduler) Stop() {
