@@ -2,7 +2,7 @@ name: hexlm-postgres
 
 services:
   dbmigrate:
-    image: ${HEXLM_IMAGE:-ghcr.io/hexttx/hexlm:v3.8.1}
+    image: ${HEXLM_IMAGE:-ghcr.io/hexttx/hexlm:v3.8.2}
     profiles: ["migration"]
     restart: "no"
     entrypoint: ["/app/dbmigrate"]
@@ -26,7 +26,7 @@ services:
       - hexlm-postgres-net
 
   hexlm:
-    image: ${HEXLM_IMAGE:-ghcr.io/hexttx/hexlm:v3.8.1}
+    image: ${HEXLM_IMAGE:-ghcr.io/hexttx/hexlm:v3.8.2}
     container_name: hexlm-postgres
     restart: unless-stopped
     stop_grace_period: 35s

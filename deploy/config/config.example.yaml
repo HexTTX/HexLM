@@ -125,7 +125,7 @@ security_preflight:
     bypass_reason: ""
 app:
     name: HexLM
-    version: 3.8.1
+    version: 3.8.2
     environment: production
     id_prefix: Hex
     defaults:

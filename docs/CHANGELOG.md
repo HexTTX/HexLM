@@ -2,7 +2,14 @@
 
 This changelog is generated from `assets/changelogs.json`.
 
-## v3.8.1 - 2026-12-05 - latest
+## v3.8.2 - 2026-12-05 - latest
+
+### Fixes
+
+- 修复 32 位 Windows C++ SDK 在 MSVC 19.52（VS 2026）Release 模式下的 Curve25519 标量乘法编译异常，确保 x86 与 x64 双架构密码学与端到端联调测试稳定通过。
+- 解除 Docker 镜像对 Alpine 3.22 滚动包（ca-certificates / tzdata）的硬编码版本锁死以避免上游撤包导致构建失败，并限制自建构建机多架构并发编译度防止构建期内存耗尽。
+
+## v3.8.1 - 2026-12-05 - stable
 
 ### Features
 
