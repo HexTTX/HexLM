@@ -909,13 +909,13 @@
         "failure": "{\"status\":22,\"code\":\"refused\",\"category\":\"auth_session\"}",
         "failure_code": 207,
         "request": "{}",
-        "success": "{\"release_check\":{\"latest_version_id\":\"ver_3_9_0\",\"download_url\":\"https://cdn.example.com/app-3.9.0.zip\",\"manifest\":\"eyJ2ZXJzaW9uIjoiMy45LjAifQ==\",\"manifest_sig\":\"c2lnbmF0dXJl\",\"latest_title\":\"v3.9.0 性能优化版\",\"latest_notes\":\"修复已知问题并提升启动速度\"}}"
+        "success": "{\"release_check\":{\"latest_version_id\":\"vr-ATvK-TH4U\",\"download_url\":\"https://cdn.example.com/app-3.9.0.zip\",\"manifest\":\"eyJmb3JtYXQiOiJoZXhsbS1tYW5pZmVzdC0xIiwic29mdHdhcmVfaWQiOiJIZXgtNWQ2ZS03ZjgwIiwidmVyc2lvbl9pZCI6InZyLUFUdkstVEg0VSIsInZlcnNpb25fbnVtYmVyIjoiMy45LjAiLCJ2ZXJzaW9uX2NvZGUiOjMwOTAwLCJwbGF0Zm9ybSI6ImFsbCIsImRvd25sb2FkX3VybCI6Imh0dHBzOi8vY2RuLmV4YW1wbGUuY29tL2FwcC0zLjkuMC56aXAiLCJzaXplX2J5dGVzIjoxMDQ4NTc2LCJzaGEyNTYiOiI5Zjg2ZDA4MTg4NGM3ZDY1OWEyZmVhYTBjNTVhZDAxNWEzYmY0ZjFiMmIwYjgyMmNkMTVkNmMxNWIwZjAwYTA4IiwibWluX3ZlcnNpb25fY29kZSI6MH0=\",\"manifest_sig\":\"c2lnbmF0dXJl\",\"latest_title\":\"v3.9.0 性能优化版\",\"latest_notes\":\"修复已知问题并提升启动速度\"}}"
       },
       "method": "POST",
       "name": "版本检查",
       "params": [],
       "path": "/term#release_check",
-      "response": "{\"release_check\":{\"latest_version_id\":\"ver_3_9_0\",\"download_url\":\"https://cdn.example.com/app-3.9.0.zip\",\"manifest\":\"eyJ2ZXJzaW9uIjoiMy45LjAifQ==\",\"manifest_sig\":\"c2lnbmF0dXJl\",\"latest_title\":\"v3.9.0 性能优化版\",\"latest_notes\":\"修复已知问题并提升启动速度\"}}",
+      "response": "{\"release_check\":{\"latest_version_id\":\"vr-ATvK-TH4U\",\"download_url\":\"https://cdn.example.com/app-3.9.0.zip\",\"manifest\":\"eyJmb3JtYXQiOiJoZXhsbS1tYW5pZmVzdC0xIiwic29mdHdhcmVfaWQiOiJIZXgtNWQ2ZS03ZjgwIiwidmVyc2lvbl9pZCI6InZyLUFUdkstVEg0VSIsInZlcnNpb25fbnVtYmVyIjoiMy45LjAiLCJ2ZXJzaW9uX2NvZGUiOjMwOTAwLCJwbGF0Zm9ybSI6ImFsbCIsImRvd25sb2FkX3VybCI6Imh0dHBzOi8vY2RuLmV4YW1wbGUuY29tL2FwcC0zLjkuMC56aXAiLCJzaXplX2J5dGVzIjoxMDQ4NTc2LCJzaGEyNTYiOiI5Zjg2ZDA4MTg4NGM3ZDY1OWEyZmVhYTBjNTVhZDAxNWEzYmY0ZjFiMmIwYjgyMmNkMTVkNmMxNWIwZjAwYTA4IiwibWluX3ZlcnNpb25fY29kZSI6MH0=\",\"manifest_sig\":\"c2lnbmF0dXJl\",\"latest_title\":\"v3.9.0 性能优化版\",\"latest_notes\":\"修复已知问题并提升启动速度\"}}",
       "response_schema": [
         {
           "desc": "可升级版本信息",

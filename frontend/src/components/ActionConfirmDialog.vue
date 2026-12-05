@@ -32,7 +32,7 @@ withDefaults(defineProps<{
     iconClass?: string;
     hideDescription?: boolean;
     contentClass?: string;
-    // Renders the shared "操作说明" panel used by ConfirmDeleteDialog / BatchConfirmDialog.
+    // Renders the shared "操作说明" panel used by ConfirmDeleteDialog.
     notice?: string;
     // A shorter wording of the notice for phones, where the full one would wrap onto extra lines.
     noticeShort?: string;

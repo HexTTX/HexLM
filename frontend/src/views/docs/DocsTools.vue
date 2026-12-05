@@ -87,6 +87,7 @@ type ToolProgressType = 'info' | 'success' | 'warning' | 'error' | 'processing';
 interface ApiParam {
     name: string;
     type?: string;
+    location?: string;
     required?: boolean;
     desc?: string;
 }
@@ -513,12 +514,21 @@ const buildRequestBodyFromParams = (apiItem: ApiPathItem) => {
     const pathParamNames = new Set(
         Array.from(apiItem.path.matchAll(/\/:([^/]+)/g)).map(match => match[1])
     );
-    const bodyParams = apiItem.params.filter(param =>
-        param.name &&
-        !pathParamNames.has(param.name) &&
-        !param.name.toLowerCase().startsWith('x-') &&
-        param.name.toLowerCase() !== 'authorization'
-    );
+    const bodyParams = apiItem.params.filter(param => {
+        const name = param.name?.toLowerCase() || '';
+        const location = (param.location || '').toLowerCase();
+        const type = (param.type || '').toLowerCase();
+        return Boolean(param.name) &&
+            !pathParamNames.has(param.name) &&
+            location !== 'query' &&
+            location !== 'header' &&
+            location !== 'path' &&
+            type !== 'query' &&
+            type !== 'header' &&
+            type !== 'path' &&
+            !name.startsWith('x-') &&
+            name !== 'authorization';
+    });
     if (bodyParams.length === 0) {
         return '';
     }

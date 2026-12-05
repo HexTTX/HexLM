@@ -19,7 +19,7 @@
         }
       ],
       "path": "/api/v1/openapi.yaml",
-      "response": "{\"openapi\":\"3.0.3\",\"info\":{\"title\":\"HexLM API\",\"version\":\"3.3.0\"},\"paths\":{\"/api/shop/products\":{\"get\":{\"summary\":\"获取商城商品\"}}}}",
+      "response": "{\"openapi\":\"3.0.3\",\"info\":{\"title\":\"HexLM API\",\"version\":\"3.8.3\"},\"paths\":{\"/api/v1/system/about\":{\"get\":{\"summary\":\"获取系统关于信息\"}}}}",
       "response_schema": [
         {
           "desc": "信息",
@@ -75,7 +75,7 @@
                 }
               ],
               "help": "导出 OpenAPI 文档接口中的接口路径。导出基于现有接口文档元数据生成的 OpenAPI 3.0 YAML 文档",
-              "name": "/api/shop/products",
+              "name": "/api/v1/system/about",
               "required": true,
               "type": "object"
             }
@@ -567,7 +567,7 @@
         }
       ],
       "path": "/api/v1/system/about",
-      "response": "{\"system_info\":{\"name\":\"HexLM\",\"version\":\"3.2.0\",\"build_date\":\"2025-01-15\",\"build_number\":\"20250115.001\",\"license\":\"Enterprise\",\"environment\":\"Development\",\"go_version\":\"go1.25.0\",\"platform\":\"windows/amd64\"},\"features\":[{\"icon\":\"Shield\",\"title\":\"安全授权\",\"desc\":\"多重加密保护，防破解防盗用\"}],\"tech_stack\":[{\"name\":\"Vue\",\"version\":\"3.5.24\",\"category\":\"前端框架\"}],\"team_members\":[{\"name\":\"技术团队\",\"role\":\"核心开发与维护\"}],\"links\":[{\"icon\":\"FileText\",\"title\":\"使用文档\",\"url\":\"/docs/api\",\"desc\":\"完整的接入和使用指南\"}]}",
+      "response": "{\"system_info\":{\"name\":\"HexLM\",\"version\":\"3.8.3\",\"build_date\":\"2026-12-05\",\"build_number\":\"20261205.001\",\"license\":\"Enterprise\",\"environment\":\"Production\",\"go_version\":\"1.27.4\",\"platform\":\"linux/amd64\"},\"features\":[{\"icon\":\"Shield\",\"title\":\"安全授权\",\"desc\":\"多重加密保护，防破解防盗用\"}],\"tech_stack\":[{\"name\":\"Vue\",\"version\":\"3.5.47\",\"category\":\"前端框架\"}],\"team_members\":[{\"name\":\"技术团队\",\"role\":\"核心开发与维护\"}],\"links\":[{\"icon\":\"FileText\",\"title\":\"接口文档\",\"url\":\"/docs/api\",\"desc\":\"查看完整 API 定义与状态码\"}]}",
       "response_schema": [
         {
           "desc": "功能",
@@ -7549,6 +7549,36 @@
           "requirement": "required",
           "schema": "string",
           "type": "query"
+        },
+        {
+          "desc": "按投递状态筛选（如 pending / success / failed / dead）",
+          "help": "删除告警投递日志接口中的请求字段：按投递状态筛选。",
+          "location": "query",
+          "name": "status",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "desc": "按事件类型筛选",
+          "help": "删除告警投递日志接口中的请求字段：按事件类型筛选。",
+          "location": "query",
+          "name": "event_type",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "desc": "按告警级别筛选",
+          "help": "删除告警投递日志接口中的请求字段：按告警级别筛选。",
+          "location": "query",
+          "name": "level",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
         }
       ],
       "path": "/api/v1/me/alert-deliveries",
@@ -7601,11 +7631,10 @@
         },
         {
           "constraint": {
-            "minimum": 1,
-            "maximum": 100
+            "minimum": 1
           },
-          "desc": "每页数量，默认 20，最大 100",
-          "help": "获取系统更新日志接口中的请求字段：每页数量，默认 20，最大 100。",
+          "desc": "每页数量，默认 10",
+          "help": "获取系统更新日志接口中的请求字段：每页数量，默认 10。",
           "location": "query",
           "name": "page_size",
           "required": false,
@@ -7615,7 +7644,7 @@
         }
       ],
       "path": "/api/v1/system/changelog",
-      "response": "{\"items\":[{\"id\":\"chg_001\",\"version\":\"3.2.0\",\"date\":\"2026-04-21\",\"tag\":\"stable\",\"changes\":[{\"type\":\"added\",\"content\":\"补充接口文档\"}]}],\"total\":12,\"page\":1,\"page_size\":10,\"stats\":{\"total\":12,\"feature\":20,\"fix\":31,\"improve\":15}}",
+      "response": "{\"items\":[{\"id\":\"chg_001\",\"version\":\"3.8.3\",\"date\":\"2026-12-05\",\"tag\":\"latest\",\"changes\":[{\"type\":\"feature\",\"desc\":\"补充接口文档\"}]}],\"total\":12,\"page\":1,\"page_size\":10,\"stats\":{\"total\":12,\"feature\":20,\"fix\":31,\"improve\":15}}",
       "response_schema": [
         {
           "desc": "记录列表",
@@ -7624,15 +7653,15 @@
               "desc": "变更",
               "fields": [
                 {
-                  "desc": "内容",
-                  "help": "获取系统更新日志接口中的内容。分页获取系统更新日志列表及全量统计",
-                  "name": "content",
+                  "desc": "变更说明",
+                  "help": "获取系统更新日志接口中的变更说明。分页获取系统更新日志列表及全量统计",
+                  "name": "desc",
                   "required": true,
                   "type": "string"
                 },
                 {
-                  "desc": "类型",
-                  "help": "获取系统更新日志接口中的类型。分页获取系统更新日志列表及全量统计",
+                  "desc": "变更类型（feature / fix / improve / breaking）",
+                  "help": "获取系统更新日志接口中的变更类型。分页获取系统更新日志列表及全量统计",
                   "name": "type",
                   "required": true,
                   "type": "string"
@@ -8096,7 +8125,7 @@
         }
       ],
       "path": "/api/v1/system/configs",
-      "response": "{\"email.smtp_host\":{\"value\":\"smtp.example.com\",\"category\":\"email\",\"encrypted\":false},\"email.password\":{\"value\":\"ab****yz\",\"category\":\"email\",\"encrypted\":true}}",
+      "response": "{\"email.smtp_host\":{\"value\":\"smtp.example.com\",\"category\":\"email\",\"encrypted\":false},\"email.password\":{\"value\":\"****\",\"category\":\"email\",\"encrypted\":true}}",
       "response_schema": [
         {
           "desc": "邮箱密码配置",
