@@ -27,7 +27,10 @@ RUN CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH:-amd64} \
 	go build -trimpath -ldflags="-s -w" -o /out/dbmigrate ./internal/tools/dbmigrate
 
 FROM alpine:3.22 AS runtime
-RUN apk add --no-cache ca-certificates=20260909-r0 tzdata=2026e-r0 \
+# Alpine 3.22 drops superseded package revisions from APKINDEX, so rolling CA
+# and timezone packages cannot stay pinned without breaking future builds.
+# hadolint ignore=DL3018
+RUN apk add --no-cache ca-certificates tzdata \
 	&& addgroup -S -g 10001 hexlm \
 	&& adduser -S -u 10001 -G hexlm -h /app hexlm
 
