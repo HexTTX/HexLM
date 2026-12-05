@@ -119,6 +119,8 @@ func SubmitInstall(c *gin.Context) {
 	}
 
 	cfg := config.DefaultConfig()
+	// Stamp the running build version so installed config.yaml does not carry a stale default.
+	cfg.App.Version = Version
 	// Carry forward active listener, reverse-proxy, and runtime budget settings from startup env
 	// so self-health probes and trusted-proxy handling stay aligned before the process restarts.
 	inheritRuntimeServerSettings(cfg, config.Current())
