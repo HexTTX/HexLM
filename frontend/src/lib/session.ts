@@ -14,23 +14,66 @@
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
-export function requestServerLogout(token: string) {
-  const csrfToken = localStorage.getItem('csrf_token')
+const LOGOUT_REQUEST_TIMEOUT_MS = 2500;
+const EXPLICIT_LOGOUT_SUPPRESS_MS = 10_000;
+
+let explicitLogoutUntil = 0;
+
+// Suppresses the login route's auto-restore pass right after a user-initiated logout
+// so an in-flight /auth/logout cannot race against /auth/refresh.
+export function markExplicitLogout(): void {
+  explicitLogoutUntil = Date.now() + EXPLICIT_LOGOUT_SUPPRESS_MS;
+}
+
+export function consumeExplicitLogout(): boolean {
+  if (explicitLogoutUntil === 0) return false;
+  const active = Date.now() <= explicitLogoutUntil;
+  explicitLogoutUntil = 0;
+  return active;
+}
+
+export async function requestServerLogout(token: string, timeoutMs = LOGOUT_REQUEST_TIMEOUT_MS): Promise<void> {
+  markExplicitLogout();
+  const csrfToken = localStorage.getItem('csrf_token');
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  let timer: ReturnType<typeof setTimeout> | null = null;
 
   try {
-    void fetch('/auth/logout', {
+    const requestPromise = fetch('/auth/logout', {
       method: 'POST',
       credentials: 'include',
+      keepalive: true,
+      ...(controller ? { signal: controller.signal } : {}),
       headers: {
         'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
         ...(csrfToken ? { 'X-CSRF-Token': csrfToken } : {}),
       },
       body: JSON.stringify({}),
-    }).catch(error => {
-      console.error('Logout request failed:', error)
     })
+      .then(() => undefined)
+      .catch((error: unknown) => {
+        if (!controller?.signal.aborted) {
+          console.error('Logout request failed:', error);
+        }
+      });
+
+    if (timeoutMs > 0) {
+      await new Promise<void>((resolve) => {
+        timer = setTimeout(() => {
+          controller?.abort();
+          resolve();
+        }, timeoutMs);
+        void requestPromise.then(() => resolve());
+      });
+    } else {
+      await requestPromise;
+    }
   } catch (error) {
-    console.error('Logout request failed:', error)
+    console.error('Logout request failed:', error);
+  } finally {
+    if (timer !== null) {
+      clearTimeout(timer);
+    }
   }
 }

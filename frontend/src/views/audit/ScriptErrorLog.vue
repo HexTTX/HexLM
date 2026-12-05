@@ -46,6 +46,7 @@ import {
 } from 'lucide-vue-next';
 import { cn } from '@/lib/utils';
 import { useToast } from '@/composables/useToast';
+import { usePermission } from '@/composables/usePermission';
 import { useAppStore } from '@/stores/app';
 import { useAdminViewport } from '@/composables/useAdminViewport';
 import { useSafeTimers } from '@/composables/useSafeTimers';
@@ -93,6 +94,7 @@ interface ScriptErrorQueryParams {
 const PAGE_SIZE = 20;
 
 const toast = useToast();
+const { can } = usePermission();
 const appStore = useAppStore();
 const { isWideDesktopViewport } = useAdminViewport();
 const scriptErrorScrollbarAlignment = useScrollbarContentAlignment();
@@ -131,7 +133,9 @@ const infoDialog = ref({
   currentIndex: 0
 });
 
-const hasActiveApp = computed(() => Boolean(appStore.currentAppId));
+const canViewApps = computed(() => can('app:view'));
+// Auditors lack app:view so appStore.currentAppId stays null; query globally without app_id.
+const canQueryLogs = computed(() => Boolean(appStore.currentAppId) || !canViewApps.value);
 const totalPages = computed(() => Math.max(1, Math.ceil(total.value / PAGE_SIZE)));
 
 const levelMeta: Record<string, { label: string; dot: string; badge: string }> = {
@@ -173,7 +177,7 @@ const stopLoadingDelay = () => {
 
 const loadLogs = async (refresh = false) => {
   const seq = ++loadSeq;
-  if (!appStore.currentAppId) {
+  if (!canQueryLogs.value) {
     stopLoadingDelay();
     logs.value = [];
     total.value = 0;
@@ -255,7 +259,7 @@ const toggleErrorDetail = (id: number) => {
 const csvEscape = (value: unknown) => `"${String(value ?? '').replace(/"/g, '""')}"`;
 
 const exportLogs = async () => {
-  if (!appStore.currentAppId || exporting.value) {
+  if (!canQueryLogs.value || exporting.value) {
     return;
   }
 
@@ -329,7 +333,7 @@ const showHelp = () => {
   };
 };
 
-watch(() => appStore.currentAppId, async () => {
+watch(() => [appStore.currentAppId, canViewApps.value], async () => {
   currentPage.value = 1;
   await loadLogs();
 });
@@ -358,20 +362,20 @@ onMounted(async () => {
 <template>
   <div data-testid="script-error-page" class="flex flex-1 min-h-0 flex-col gap-3 overflow-hidden p-3 md:gap-4 md:p-4 animate-in fade-in duration-300">
     <Teleport to="#page-header-actions" defer>
-      <Button variant="outline" size="sm" class="app-control-panel hidden h-8 text-xs sm:inline-flex" @click="exportLogs" :disabled="!hasActiveApp || logs.length === 0 || exporting">
+      <Button variant="outline" size="sm" class="app-control-panel hidden h-8 text-xs sm:inline-flex" @click="exportLogs" :disabled="!canQueryLogs || logs.length === 0 || exporting">
         <Download class="w-3.5 h-3.5 mr-1.5" />
         {{ exporting ? '导出中' : '导出' }}
       </Button>
     </Teleport>
 
-    <Teleport v-if="hasAppFilterActions && appStore.currentAppId" to="#app-filter-actions" defer>
+    <Teleport v-if="hasAppFilterActions && canQueryLogs" to="#app-filter-actions" defer>
       <Button
         data-testid="script-error-mobile-export-button"
         variant="outline"
         size="icon"
         class="app-control-panel h-8 w-8 !flex-none sm:hidden"
         aria-label="导出脚本错误"
-        :disabled="!hasActiveApp || logs.length === 0 || exporting"
+        :disabled="!canQueryLogs || logs.length === 0 || exporting"
         @click="exportLogs"
       >
         <Download class="w-3.5 h-3.5" />
@@ -385,20 +389,20 @@ onMounted(async () => {
       </TooltipButton>
     </Teleport>
 
-    <CompactDesktopRefreshButton data-testid="script-error-header-refresh" label="刷新脚本错误日志" :loading="isRefreshing" :disabled="!hasActiveApp" @refresh="refreshLogs">
-      <Button variant="outline" size="sm" class="app-control-panel hidden h-8 text-xs sm:inline-flex" @click="refreshLogs" :disabled="!hasActiveApp || isRefreshing">
+    <CompactDesktopRefreshButton data-testid="script-error-header-refresh" label="刷新脚本错误日志" :loading="isRefreshing" :disabled="!canQueryLogs" @refresh="refreshLogs">
+      <Button variant="outline" size="sm" class="app-control-panel hidden h-8 text-xs sm:inline-flex" @click="refreshLogs" :disabled="!canQueryLogs || isRefreshing">
         <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': isRefreshing }" /> 刷新
       </Button>
     </CompactDesktopRefreshButton>
 
-    <div class="flex flex-wrap items-stretch gap-2 sm:items-center" :class="{ 'opacity-50 pointer-events-none': !hasActiveApp }">
+    <div class="flex flex-wrap items-stretch gap-2 sm:items-center" :class="{ 'opacity-50 pointer-events-none': !canQueryLogs }">
       <div class="relative min-w-0 flex-1 sm:min-w-[220px] sm:flex-1">
         <label for="script-error-search" class="sr-only">搜索脚本错误日志</label>
         <Search class="pointer-events-none absolute left-3 top-1/2 z-10 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-        <Input id="script-error-search" v-model="searchQuery" aria-label="搜索脚本错误日志" placeholder="搜索错误信息、文件名、用户名或设备 ID" class="app-control-panel h-9 pl-9" :disabled="!hasActiveApp" />
+        <Input id="script-error-search" v-model="searchQuery" aria-label="搜索脚本错误日志" placeholder="搜索错误信息、文件名、用户名或设备 ID" class="app-control-panel h-9 pl-9" :disabled="!canQueryLogs" />
       </div>
       <label for="script-error-module" class="sr-only">按模块筛选</label>
-      <Input id="script-error-module" v-model="moduleFilter" aria-label="按模块筛选" placeholder="模块名" class="app-control-panel h-9 w-24 shrink-0 sm:w-36" :disabled="!hasActiveApp" />
+      <Input id="script-error-module" v-model="moduleFilter" aria-label="按模块筛选" placeholder="模块名" class="app-control-panel h-9 w-24 shrink-0 sm:w-36" :disabled="!canQueryLogs" />
       <div class="flex w-auto shrink-0 items-center gap-2 sm:w-auto">
         <label id="script-error-level-filter-label" for="script-error-level-filter" class="sr-only">筛选错误级别</label>
         <Select :model-value="levelFilter" @update:model-value="value => levelFilter = value as string">
@@ -407,7 +411,7 @@ onMounted(async () => {
             data-testid="script-error-level-filter-select"
             class="app-control-panel h-9 w-24 shrink-0 border-muted/70 px-3 text-xs shadow-none hover:border-primary/30 hover:bg-muted/40 sm:hidden"
             aria-labelledby="script-error-level-filter-label"
-            :disabled="!hasActiveApp"
+            :disabled="!canQueryLogs"
           >
             <SelectValue />
           </SelectTrigger>
@@ -424,7 +428,7 @@ onMounted(async () => {
           test-id="script-error-level-filter-tabs"
           option-test-id-prefix="script-error-level-filter-chip"
           class="hidden sm:inline-flex"
-          :disabled="!hasActiveApp"
+          :disabled="!canQueryLogs"
           @update:model-value="value => levelFilter = value"
         />
       </div>
@@ -443,7 +447,7 @@ onMounted(async () => {
       @retry="refreshLogs"
     />
 
-    <ListEmptyState v-if="!hasActiveApp" :icon="AlertTriangle" message="暂无数据，请先创建应用" compact />
+    <ListEmptyState v-if="!canQueryLogs" :icon="AlertTriangle" message="暂无数据，请先创建应用" compact />
 
     <div v-else-if="!loaded && loadingVisible" class="py-12 xl:hidden">
       <ListEmptyState :icon="AlertTriangle" message="正在加载脚本错误日志" compact />
@@ -559,7 +563,41 @@ onMounted(async () => {
       </div>
     </div>
 
-    <Card v-if="isWideDesktopViewport && hasActiveApp" class="app-content-panel hidden shadow-none border-muted xl:block">
+    <div
+      v-if="!isWideDesktopViewport && canQueryLogs && total > 0"
+      data-testid="script-error-pagination-bar"
+      class="mt-2 flex items-center justify-between border-t py-2 xl:hidden"
+    >
+      <p class="text-xs tabular-nums text-muted-foreground">
+        共 <span class="font-mono font-semibold text-foreground">{{ total }}</span> 条记录，当前第 <span class="font-mono">{{ currentPage }} / {{ totalPages }}</span> 页
+      </p>
+      <div class="flex gap-1.5">
+        <Button
+          data-testid="script-error-pagination-button"
+          variant="outline"
+          size="sm"
+          class="h-7 px-2"
+          aria-label="上一页"
+          :disabled="currentPage <= 1"
+          @click="currentPage--"
+        >
+          <ChevronLeft class="w-4 h-4" />
+        </Button>
+        <Button
+          data-testid="script-error-pagination-button"
+          variant="outline"
+          size="sm"
+          class="h-7 px-2"
+          aria-label="下一页"
+          :disabled="currentPage >= totalPages"
+          @click="currentPage++"
+        >
+          <ChevronRight class="w-4 h-4" />
+        </Button>
+      </div>
+    </div>
+
+    <Card v-if="isWideDesktopViewport && canQueryLogs" class="app-content-panel hidden shadow-none border-muted xl:block">
       <CardContent class="p-0">
         <div class="overflow-x-auto">
         <table data-testid="script-error-desktop-table" class="w-full">
@@ -646,7 +684,7 @@ onMounted(async () => {
         </div>
       </CardContent>
       <div
-        v-if="hasActiveApp && total > 0"
+        v-if="canQueryLogs && total > 0"
         data-testid="script-error-pagination-bar"
         class="px-3 md:px-4 py-2 border-t flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between"
       >
@@ -659,6 +697,7 @@ onMounted(async () => {
             variant="outline"
             size="sm"
             class="h-7 px-2"
+            aria-label="上一页"
             :disabled="currentPage <= 1"
             @click="currentPage--"
           >
@@ -669,6 +708,7 @@ onMounted(async () => {
             variant="outline"
             size="sm"
             class="h-7 px-2"
+            aria-label="下一页"
             :disabled="currentPage >= totalPages"
             @click="currentPage++"
           >

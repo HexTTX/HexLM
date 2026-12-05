@@ -29,6 +29,24 @@ export interface ApiError {
   data?: unknown;
 }
 
+interface RetryableRequestConfig extends InternalAxiosRequestConfig {
+  _retry?: boolean;
+  _csrfRetry?: boolean;
+}
+
+const RETRYABLE_CSRF_ERRORS = new Set(['缺少 CSRF token', 'CSRF token 验证失败']);
+
+export function isApiError(error: unknown): error is ApiError {
+  if (typeof error !== 'object' || error === null || error instanceof Error) {
+    return false;
+  }
+  const candidate = error as Record<string, unknown>;
+  if ('isAxiosError' in candidate || 'response' in candidate || 'config' in candidate) {
+    return false;
+  }
+  return typeof candidate.status === 'number' && typeof candidate.message === 'string';
+}
+
 // ==================== Axios 实例配置 ====================
 
 const api = axios.create({
@@ -78,13 +96,15 @@ function subscribeTokenRefresh(subscriber: RefreshSubscriber) {
 }
 
 function onRefreshed(token: string, expiresIn?: number) {
-  refreshSubscribers.forEach(subscriber => subscriber.resolve(token, expiresIn));
+  const subscribers = refreshSubscribers;
   refreshSubscribers = [];
+  subscribers.forEach(subscriber => subscriber.resolve(token, expiresIn));
 }
 
 function onRefreshFailed(error: ApiError) {
-  refreshSubscribers.forEach(subscriber => subscriber.reject(error));
+  const subscribers = refreshSubscribers;
   refreshSubscribers = [];
+  subscribers.forEach(subscriber => subscriber.reject(error));
 }
 
 async function redirectToLogin() {
@@ -166,18 +186,13 @@ function isTokenExpiringSoon(): boolean {
 
 async function refreshToken(): Promise<{ token: string; expiresIn: number }> {
   const userStore = useUserStore();
-  const csrfToken = localStorage.getItem('csrf_token');
-  
+
   try {
-    const response = await authApi.post(
-      '/auth/refresh',
-      {},
-      { headers: csrfToken ? { 'X-CSRF-Token': csrfToken } : {} },
-    );
-    
+    const response = await authApi.post('/auth/refresh', {});
+
     const newToken = response.data.access_token;
     const expiresIn = response.data.expires_in;
-    
+
     // 更新 Token 和过期时间
     userStore.updateAccessToken(newToken, expiresIn);
 
@@ -191,7 +206,7 @@ async function refreshToken(): Promise<{ token: string; expiresIn: number }> {
     }
     userStore.logout();
     await redirectToLogin();
-    throw error;
+    throw apiError;
   }
 }
 
@@ -203,10 +218,12 @@ async function refreshRequestToken(config: InternalAxiosRequestConfig): Promise<
   isRefreshing = true;
   try {
     const { token, expiresIn } = await refreshToken();
+    isRefreshing = false;
     onRefreshed(token, expiresIn);
     config.headers.Authorization = `Bearer ${token}`;
     return config;
   } catch (error) {
+    isRefreshing = false;
     const apiError = createApiErrorFromAxios(error);
     if (isNetworkError(apiError)) {
       onRefreshFailed(apiError);
@@ -215,8 +232,6 @@ async function refreshRequestToken(config: InternalAxiosRequestConfig): Promise<
     const refreshError = createTokenRefreshError();
     onRefreshFailed(refreshError);
     throw refreshError;
-  } finally {
-    isRefreshing = false;
   }
 }
 
@@ -233,11 +248,11 @@ function waitForRequestToken(config: InternalAxiosRequestConfig): Promise<Intern
 }
 
 async function attachRequestAuth(
-  config: InternalAxiosRequestConfig,
+  config: RetryableRequestConfig,
   userStore: ReturnType<typeof useUserStore>,
 ): Promise<InternalAxiosRequestConfig> {
   if (!userStore.token) return config;
-  if (!isTokenExpiringSoon()) {
+  if (config._retry || !isTokenExpiringSoon()) {
     config.headers.Authorization = `Bearer ${userStore.token}`;
     return config;
   }
@@ -246,10 +261,18 @@ async function attachRequestAuth(
 }
 
 function attachCsrfToken(config: InternalAxiosRequestConfig): InternalAxiosRequestConfig {
-  if (!config.method || config.method.toLowerCase() === 'get') return config;
+  const method = config.method?.toLowerCase();
+  if (!method || method === 'get' || method === 'head' || method === 'options') return config;
   const csrfToken = localStorage.getItem('csrf_token');
   if (csrfToken) config.headers['X-CSRF-Token'] = csrfToken;
   return config;
+}
+
+function syncCsrfTokenFromResponse(response: { data?: { csrf_token?: string; csrf_token_body?: string } }): void {
+  const csrfToken = response.data?.csrf_token || response.data?.csrf_token_body;
+  if (csrfToken) {
+    localStorage.setItem('csrf_token', csrfToken);
+  }
 }
 
 // 页面刷新后用 HttpOnly Refresh Cookie 恢复内存认证状态。
@@ -285,19 +308,27 @@ export async function restoreAuthSession(): Promise<boolean> {
   return sessionRestorePromise;
 }
 
-// authApi 用于 /auth/*，需要在资料页等已登录场景携带 token，但不挂载自动刷新逻辑。
+// authApi 用于 /auth/*，需要在资料页等已登录场景携带 token 和 CSRF 头，但不挂载自动刷新逻辑。
 authApi.interceptors.request.use((config) => {
   const userStore = useUserStore();
   if (userStore.token) {
     config.headers.Authorization = `Bearer ${userStore.token}`;
   }
-  return config;
+  return attachCsrfToken(config);
 });
 
 authApi.interceptors.response.use(
-  (response) => response,
-  async (error: AxiosError<{ error?: string; message?: string }>) => {
-    await logoutForInactiveAgent(error);
+  (response) => {
+    syncCsrfTokenFromResponse(response);
+    return response;
+  },
+  async (error: AxiosError<{ error?: string; message?: string; csrf_token?: string }>) => {
+    const originalRequest = error.config as RetryableRequestConfig | undefined;
+    if (await logoutForInactiveAgent(error)) {
+      throw createApiErrorFromAxios(error);
+    }
+    const csrfResponse = retryCsrfRequest(authApi, error, originalRequest);
+    if (csrfResponse) return csrfResponse;
     throw createApiErrorFromAxios(error);
   },
 );
@@ -306,19 +337,22 @@ authApi.interceptors.response.use(
 
 api.interceptors.request.use(async (config) => {
   const userStore = useUserStore();
-  return attachCsrfToken(await attachRequestAuth(config, userStore));
+  return attachCsrfToken(await attachRequestAuth(config as RetryableRequestConfig, userStore));
 });
 
 // ==================== 响应拦截器 ====================
 
-async function refreshAndRetryRequest(originalRequest: InternalAxiosRequestConfig) {
+async function refreshAndRetryRequest(originalRequest: RetryableRequestConfig) {
   isRefreshing = true;
+  let nextToken: string;
   try {
     const { token, expiresIn } = await refreshToken();
+    nextToken = token;
+    // Release the refresh lock before replaying so concurrent 401s never wait on an already-flushed queue.
+    isRefreshing = false;
     onRefreshed(token, expiresIn);
-    originalRequest.headers.Authorization = `Bearer ${token}`;
-    return api(originalRequest);
   } catch (error) {
+    isRefreshing = false;
     const apiError = createApiErrorFromAxios(error);
     if (isNetworkError(apiError)) {
       onRefreshFailed(apiError);
@@ -327,12 +361,14 @@ async function refreshAndRetryRequest(originalRequest: InternalAxiosRequestConfi
     const refreshError = createTokenRefreshError();
     onRefreshFailed(refreshError);
     throw refreshError;
-  } finally {
-    isRefreshing = false;
   }
+
+  // Replay outside the refresh try/catch so business 4xx/5xx responses keep their real status and message.
+  originalRequest.headers.Authorization = `Bearer ${nextToken}`;
+  return api(originalRequest);
 }
 
-function waitForRetryRequest(originalRequest: InternalAxiosRequestConfig) {
+function waitForRetryRequest(originalRequest: RetryableRequestConfig) {
   return new Promise((resolve, reject) => {
     subscribeTokenRefresh({
       resolve: (token: string) => {
@@ -346,10 +382,16 @@ function waitForRetryRequest(originalRequest: InternalAxiosRequestConfig) {
 
 async function recoverUnauthorizedRequest(
   error: AxiosError,
-  originalRequest?: InternalAxiosRequestConfig,
+  originalRequest?: RetryableRequestConfig,
 ) {
   if (error.response?.status !== 401 || !originalRequest) return undefined;
   const userStore = useUserStore();
+  if (originalRequest._retry) {
+    userStore.logout();
+    await redirectToLogin();
+    return undefined;
+  }
+  originalRequest._retry = true;
   if (!isRefreshing && userStore.token) return refreshAndRetryRequest(originalRequest);
   if (isRefreshing) return waitForRetryRequest(originalRequest);
   userStore.logout();
@@ -358,39 +400,42 @@ async function recoverUnauthorizedRequest(
 }
 
 function retryCsrfRequest(
+  client: typeof api,
   error: AxiosError<{ error?: string; message?: string; csrf_token?: string }>,
-  originalRequest?: InternalAxiosRequestConfig,
+  originalRequest?: RetryableRequestConfig,
 ) {
-  if (error.response?.status !== 403 || error.response.data?.error !== '缺少 CSRF token' || !originalRequest) {
+  if (
+    error.response?.status !== 403 ||
+    !originalRequest ||
+    originalRequest._csrfRetry ||
+    !RETRYABLE_CSRF_ERRORS.has(error.response.data?.error ?? '')
+  ) {
     return undefined;
   }
-  const newCsrfToken = error.response.data.csrf_token;
+  const newCsrfToken = error.response.data?.csrf_token;
   if (!newCsrfToken) return undefined;
+  originalRequest._csrfRetry = true;
   localStorage.setItem('csrf_token', newCsrfToken);
   originalRequest.headers['X-CSRF-Token'] = newCsrfToken;
-  return api(originalRequest);
+  return client(originalRequest);
 }
 
 api.interceptors.response.use(
   (response) => {
-    // 如果响应体中有 CSRF token，更新 localStorage
-    const csrfToken = response.data?.csrf_token || response.data?.csrf_token_body;
-    if (csrfToken) {
-      localStorage.setItem('csrf_token', csrfToken);
-    }
+    syncCsrfTokenFromResponse(response);
     return response;
   },
   async (error: AxiosError<{ error?: string; message?: string; csrf_token?: string }>) => {
-    const originalRequest = error.config;
+    const originalRequest = error.config as RetryableRequestConfig | undefined;
 
     if (await logoutForInactiveAgent(error)) {
       throw createApiErrorFromAxios(error);
     }
-    
+
     const unauthorizedResponse = await recoverUnauthorizedRequest(error, originalRequest);
     if (unauthorizedResponse) return unauthorizedResponse;
 
-    const csrfResponse = retryCsrfRequest(error, originalRequest);
+    const csrfResponse = retryCsrfRequest(api, error, originalRequest);
     if (csrfResponse) return csrfResponse;
 
     // 统一错误格式
@@ -409,6 +454,12 @@ function createApiError(status: number, code: string | undefined, message: strin
 }
 
 function createApiErrorFromAxios(error: unknown): ApiError {
+  if (isApiError(error)) {
+    return error;
+  }
+  if (typeof error !== 'object' || error === null) {
+    return { status: 0, code: 'NETWORK_ERROR', message: '网络错误，请检查连接' };
+  }
   const axiosError = error as AxiosError<{ error?: string; message?: string }>;
   if (axiosError.response) {
     const { status, data } = axiosError.response;

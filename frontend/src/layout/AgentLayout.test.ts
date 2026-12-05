@@ -21,6 +21,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { markRaw } from 'vue'
 import AgentLayout from './AgentLayout.vue'
 import api from '@/lib/axios'
+import { consumeExplicitLogout } from '@/lib/session'
 import { useAppStore } from '@/stores/app'
 import { useUserStore } from '@/stores/user'
 
@@ -414,6 +415,20 @@ describe('AgentLayout', () => {
     expect(granted.get('[data-page-tabs-list]').classes()).toContain('grid-cols-3')
   })
 
+  it('loads apps and renders the line selector when opening /agent-portal/appeals directly', async () => {
+    routerMocks.route.path = '/agent-portal/appeals'
+    routerMocks.route.meta = { title: '申诉处理' }
+    useUserStore().setLogin('agent-token', { id: 'agent-1', username: 'agent', role: 'agent', granted_cfg: ['AppealIntake'] })
+    mockedApiGet.mockClear()
+
+    const wrapper = await mountAgentLayout()
+    const appStore = useAppStore()
+
+    expect(mockedApiGet).toHaveBeenCalledWith('/agent/apps')
+    expect(wrapper.find('[data-app-filter-row]').exists()).toBe(true)
+    expect(appStore.currentAppId).toBe('app-1')
+  })
+
   it('navigates through agent sidebar parent items and child tabs', async () => {
     const wrapper = await mountAgentLayout()
 
@@ -473,5 +488,6 @@ describe('AgentLayout', () => {
     expect(userStore.user).toBeNull()
     expect(appStore.apps).toEqual([])
     expect(routerMocks.push).toHaveBeenCalledWith('/login')
+    expect(consumeExplicitLogout()).toBe(true)
   })
 })

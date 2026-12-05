@@ -1148,4 +1148,48 @@ describe('SystemAccountManagement', () => {
 
     expect(userStore.user?.force_password_change).toBe(true)
   })
+
+  it('preserves full account list when mutating an account while filtered and resetting filters', async () => {
+    mockedApiGet.mockImplementation((url: string, config?: { params?: unknown }) => {
+      if (url === 'system/accounts') {
+        const params = (config?.params ?? {}) as Record<string, string | undefined>
+        const status = params.status
+        const role = params.role
+        const keyword = params.keyword?.toLowerCase()
+        const filtered = apiAccounts.filter((item) => {
+          if (status && item.status !== status) return false
+          if (role && item.role !== role) return false
+          if (keyword && !item.username.toLowerCase().includes(keyword) && !item.email.toLowerCase().includes(keyword)) return false
+          return true
+        })
+        return Promise.resolve({ data: { total: filtered.length, items: filtered } })
+      }
+      const id = url.split('/').pop()
+      const account = apiAccounts.find(item => item.id === id)
+      return Promise.resolve({ data: account ?? apiAccounts[0] })
+    })
+
+    const wrapper = mount(SystemAccountManagement)
+    await flushPromises()
+
+    const desktopStatusFilterOptions = wrapper.get('[data-testid="account-management-status-filter-desktop-options"]')
+    await desktopStatusFilterOptions.findAll('button').find(button => button.text() === '锁定')!.trigger('click')
+    expect(wrapper.find('[data-testid="account-row-ops"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="account-row-admin"]').exists()).toBe(false)
+
+    mockedApiGet.mockClear()
+    await wrapper.get('[data-testid="account-row-action-ops-detail"]').trigger('click')
+    await flushPromises()
+    getBodyElement('[data-testid="account-detail-tab-security"]').click()
+    await flushPromises()
+    getBodyElement('[data-testid="account-security-unlock"]').click()
+    await flushPromises()
+
+    expect(mockedApiGet).toHaveBeenCalledWith('system/accounts', { params: {} })
+
+    await desktopStatusFilterOptions.findAll('button').find(button => button.text() === '全部状态')!.trigger('click')
+    expect(wrapper.find('[data-testid="account-row-admin"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="account-row-auditor"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="account-row-ops"]').exists()).toBe(true)
+  })
 })

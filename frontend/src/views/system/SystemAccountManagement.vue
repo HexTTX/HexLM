@@ -372,12 +372,10 @@ const loadAccounts = async () => {
     accountsLoading.value = true;
     accountsError.value = '';
     try {
+        // Filtering is performed client-side by filteredAccounts; always fetch the full
+        // account list so reloading after an action while filtered does not drop other rows.
         const response = await api.get<SystemAccountListResponse>('system/accounts', {
-            params: {
-                keyword: searchKeyword.value.trim() || undefined,
-                status: statusFilter.value === 'all' ? undefined : statusFilter.value,
-                role: roleFilter.value === 'all' ? undefined : roleFilter.value,
-            },
+            params: {},
         });
         if (Array.isArray(response.data.items)) {
             accounts.value = response.data.items.map(normalizeAccount);

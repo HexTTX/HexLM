@@ -888,4 +888,19 @@ describe('AppInfo', () => {
     expect(copy).toHaveBeenCalledWith('app-1')
     expect(toast.success).toHaveBeenCalledWith('已复制软件标识')
   })
+
+  it('stops loading and shows empty state when zero apps exist', async () => {
+    routerMocks.route.query = {}
+    mockedApiGet.mockImplementation((url: string) => {
+      if (url === '/apps') return Promise.resolve({ data: [] })
+      return Promise.resolve({ data: {} })
+    })
+
+    const wrapper = await mountAppInfo()
+
+    expect(wrapper.text()).not.toContain('正在加载应用配置...')
+    expect(wrapper.get('[data-testid="app-config-empty"]').text()).toContain('暂无应用，请先创建应用')
+    expect(toast.error).toHaveBeenCalledWith('请先创建应用')
+    expect(wrapper.findAll('button').some(button => button.text().includes('保存配置'))).toBe(false)
+  })
 })

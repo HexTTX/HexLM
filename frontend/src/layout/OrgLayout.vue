@@ -14,7 +14,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/comp
 import type { MenuItem } from '@/config/menu';
 import { ORG_PORTAL_HOME, orgMenuItems } from '@/config/org-menu';
 import { authApi } from '@/lib/axios';
-import { requestServerLogout } from '@/lib/session';
+import { markExplicitLogout, requestServerLogout } from '@/lib/session';
 import { cn } from '@/lib/utils';
 import { useAppStore } from '@/stores/app';
 import { useUserStore, type UserOrganization } from '@/stores/user';
@@ -55,7 +55,9 @@ watch(() => route.path, path => {
 }, { immediate: true });
 
 function handleLogout() {
-    if (userStore.token) requestServerLogout(userStore.token);
+    const token = userStore.token;
+    markExplicitLogout();
+    if (token) void requestServerLogout(token);
     userStore.logout();
     appStore.reset();
     void router.push('/login');

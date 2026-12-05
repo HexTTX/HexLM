@@ -44,7 +44,13 @@ export const useAppStore = defineStore('app', () => {
 
     const getAppsCacheKey = () => {
         const userStore = useUserStore();
-        return userStore.token || '';
+        // Key by stable user identity instead of the rotating access token so a
+        // token refresh mid-load neither discards the app list nor busts the cache.
+        if (userStore.user) {
+            const identity = userStore.user.id || userStore.user.username;
+            return `${userStore.user.role}:${identity}`;
+        }
+        return userStore.token ? 'authenticated' : '';
     };
 
     const reset = () => {
@@ -115,7 +121,7 @@ export const useAppStore = defineStore('app', () => {
                 console.error('Failed to fetch apps', error);
             }
         } finally {
-            if (isCurrentAppsRequest(requestGeneration, cacheKey)) {
+            if (requestGeneration === appsRequestGeneration) {
                 loading.value = false;
             }
         }

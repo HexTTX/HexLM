@@ -28,6 +28,7 @@ import AppProductLineCard from './components/AppProductLineCard.vue';
 import AppUserTierCard from './components/AppUserTierCard.vue';
 import AppTrialConfigCard from './components/AppTrialConfigCard.vue';
 import AppVersionManagementPanel from './components/AppVersionManagementPanel.vue';
+import ListEmptyState from '@/components/ListEmptyState.vue';
 import ListLoadingState from '@/components/ListLoadingState.vue';
 import ListErrorState from '@/components/ListErrorState.vue';
 import { Badge } from '@/components/ui/badge';
@@ -314,6 +315,8 @@ const resolveAppId = async (): Promise<string | null> => {
 const fetchAppInfo = async () => {
     const id = await resolveAppId();
     if (!id) {
+        app.value = null;
+        loading.value = false;
         return;
     }
     loading.value = true;
@@ -729,9 +732,17 @@ onUnmounted(() => {
             </div>
         </div>
 
+        <ListEmptyState
+            v-else
+            data-testid="app-config-empty"
+            :icon="Package"
+            message="暂无应用，请先创建应用"
+            class="flex-1 py-20"
+        />
+
         <AppInfoFooterBar
             :saving="saving"
-            :show-save-actions="currentTab !== 'versions'"
+            :show-save-actions="Boolean(app) && currentTab !== 'versions'"
             @back="router.push('/dashboard/overview')"
             @discard="discardChanges"
             @save="handleUpdate"

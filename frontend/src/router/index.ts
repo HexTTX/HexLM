@@ -32,6 +32,7 @@ import { hasPermission } from '@/composables/usePermission';
 import { requiredPermissionForAdminPath } from '@/config/menu';
 import { useAppStore } from '@/stores/app';
 import { restoreAuthSession } from '@/lib/axios';
+import { consumeExplicitLogout } from '@/lib/session';
 import {
   clearDynamicImportRecovery,
   recoverFromDynamicImportError,
@@ -437,6 +438,7 @@ router.afterEach((to) => {
   }
 
   if (to.path !== '/login' || useUserStore().token) return;
+  if (consumeExplicitLogout()) return;
 
   void restoreAuthSession().then((restored) => {
     const userStore = useUserStore();

@@ -9,6 +9,7 @@ import ListErrorState from '@/components/ListErrorState.vue';
 import ListLoadingState from '@/components/ListLoadingState.vue';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
+import { usePermission } from '@/composables/usePermission';
 import api from '@/lib/axios';
 import type { PayoutDue, PayoutQueueResponse } from '@/types/commission';
 import { gradeWords, netFen, type AgentGrade, type AgentGradeList } from '@/types/grade';
@@ -26,6 +27,8 @@ interface PayoutSummary {
 }
 
 const router = useRouter();
+const { can } = usePermission();
+const canViewAgents = computed(() => can('agent:view'));
 
 const dues = ref<PayoutDue[] | null>(null);
 const payoutSummary = ref<PayoutSummary | null>(null);
@@ -68,7 +71,9 @@ function dueMeta(due: PayoutDue): string {
 
 onMounted(() => {
     void loadPayouts();
-    void loadGrades();
+    if (canViewAgents.value) {
+        void loadGrades();
+    }
 });
 </script>
 
@@ -76,12 +81,12 @@ onMounted(() => {
     <div data-testid="business-dashboard" class="flex flex-1 min-h-0 flex-col gap-3 overflow-y-auto p-3 md:gap-4 md:p-4 animate-in fade-in duration-300">
         <RevenueBreakCard endpoint="/ledger/revenue" />
 
-        <div class="grid shrink-0 gap-3 md:gap-4 lg:grid-cols-2">
+        <div :class="['grid shrink-0 gap-3 md:gap-4', canViewAgents && 'lg:grid-cols-2']">
             <Card data-testid="business-panel-payouts" class="app-content-panel min-w-0 shadow-none border-muted">
                 <CardContent class="space-y-3 p-4">
                     <div class="flex items-center justify-between gap-2">
                         <h3 class="flex items-center gap-2 text-sm font-semibold text-foreground"><Wallet class="h-4 w-4 text-primary" />打款队列</h3>
-                        <Button data-testid="business-panel-payouts-more" variant="ghost" size="sm" class="h-7 px-2 text-xs text-muted-foreground" @click="router.push({ path: '/agent/ledger', query: { tab: 'queue' } })">
+                        <Button v-if="canViewAgents" data-testid="business-panel-payouts-more" variant="ghost" size="sm" class="h-7 px-2 text-xs text-muted-foreground" @click="router.push({ path: '/agent/ledger', query: { tab: 'queue' } })">
                             更多 <ChevronRight class="ml-0.5 h-3.5 w-3.5" />
                         </Button>
                     </div>
@@ -118,7 +123,7 @@ onMounted(() => {
                 </CardContent>
             </Card>
 
-            <Card data-testid="business-panel-grades" class="app-content-panel min-w-0 shadow-none border-muted">
+            <Card v-if="canViewAgents" data-testid="business-panel-grades" class="app-content-panel min-w-0 shadow-none border-muted">
                 <CardContent class="space-y-3 p-4">
                     <div class="flex items-center justify-between gap-2">
                         <h3 class="flex min-w-0 items-center gap-2 text-sm font-semibold text-foreground">

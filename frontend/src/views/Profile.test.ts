@@ -19,7 +19,17 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import Profile from './Profile.vue'
 import { authApi } from '@/lib/axios'
+import { consumeExplicitLogout } from '@/lib/session'
+import { useAppStore } from '@/stores/app'
 import { useUserStore } from '@/stores/user'
+
+const routerMocks = vi.hoisted(() => ({
+  push: vi.fn().mockResolvedValue(undefined)
+}))
+
+vi.mock('vue-router', () => ({
+  useRouter: () => routerMocks
+}))
 
 const toast = {
   success: vi.fn(),
@@ -116,9 +126,11 @@ describe('Profile', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     localStorage.clear()
+    consumeExplicitLogout()
     vi.clearAllMocks()
     vi.useFakeTimers()
     vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true }))
     reloadSpy = vi.fn()
     Object.defineProperty(window, 'location', {
       configurable: true,
@@ -146,6 +158,7 @@ describe('Profile', () => {
   afterEach(() => {
     vi.runOnlyPendingTimers()
     vi.useRealTimers()
+    vi.unstubAllGlobals()
     vi.restoreAllMocks()
   })
 
@@ -265,12 +278,16 @@ describe('Profile', () => {
     expect(mockedAuthPut).not.toHaveBeenCalled()
   })
 
-  it('changes password and logs out after delay', async () => {
+  it('changes password, revokes server session, resets stores, and redirects to login without reload', async () => {
     mockedAuthPut.mockResolvedValueOnce({ data: {} })
     const wrapper = await mountProfile()
     const userStore = useUserStore()
+    const appStore = useAppStore()
     userStore.setLogin('token', { username: 'admin', role: 'admin' })
+    appStore.apps = [{ app_id: 'app-1', name: 'Main App', status: 'active' }]
+    appStore.setCurrentApp('app-1')
     const logoutSpy = vi.spyOn(userStore, 'logout')
+    const resetSpy = vi.spyOn(appStore, 'reset')
 
     await input(wrapper, '#old').setValue('OldPass123')
     await input(wrapper, '#new').setValue('NewPass123')
@@ -284,11 +301,17 @@ describe('Profile', () => {
     }, { timeout: 5000 })
     expect(wrapper.text()).toContain('密码修改成功，请重新登录')
     expect(toast.success).toHaveBeenCalledWith('密码修改成功，请重新登录')
-
-    await vi.advanceTimersByTimeAsync(1500)
-
-    expect(logoutSpy).toHaveBeenCalled()
-    expect(reloadSpy).toHaveBeenCalled()
+    expect(fetch).toHaveBeenCalledWith('/auth/logout', expect.objectContaining({
+      method: 'POST',
+      credentials: 'include',
+      headers: expect.objectContaining({ Authorization: 'Bearer token' })
+    }))
+    expect(logoutSpy).toHaveBeenCalledTimes(1)
+    expect(resetSpy).toHaveBeenCalledTimes(1)
+    expect(appStore.apps).toEqual([])
+    expect(routerMocks.push).toHaveBeenCalledWith('/login')
+    expect(reloadSpy).not.toHaveBeenCalled()
+    expect(consumeExplicitLogout()).toBe(true)
   })
 
   it('shows backend error and keeps session when password change fails', async () => {
@@ -315,7 +338,9 @@ describe('Profile', () => {
 
     await vi.advanceTimersByTimeAsync(1500)
 
+    expect(fetch).not.toHaveBeenCalled()
     expect(logoutSpy).not.toHaveBeenCalled()
+    expect(routerMocks.push).not.toHaveBeenCalled()
     expect(reloadSpy).not.toHaveBeenCalled()
   })
 

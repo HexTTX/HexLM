@@ -16,9 +16,12 @@
 
 <script setup lang="ts">
 import { computed, ref, onMounted } from 'vue';
+import { useRouter } from 'vue-router';
 import QRCode from 'qrcode';
+import { useAppStore } from '@/stores/app';
 import { useUserStore } from '@/stores/user';
 import { authApi } from '@/lib/axios';
+import { markExplicitLogout, requestServerLogout } from '@/lib/session';
 import { getErrorMessage } from '@/utils/errors';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -62,6 +65,8 @@ interface ProfileTotpSetup {
   account_name: string;
 }
 
+const router = useRouter();
+const appStore = useAppStore();
 const userStore = useUserStore();
 const toast = useToast();
 
@@ -344,22 +349,29 @@ const handleChangePassword = async () => {
   
   saving.value = true;
   message.value = '';
+  let passwordChanged = false;
   try {
     await authApi.put('/auth/me', {
       old_password: form.value.oldPassword,
       new_password: form.value.newPassword
     }, { timeout: 5000 });
+    passwordChanged = true;
     message.value = '密码修改成功，请重新登录';
     toast.success(message.value);
-    setTimeout(() => {
-        userStore.logout();
-        window.location.reload();
-    }, 1500);
   } catch (error: unknown) {
     message.value = getErrorMessage(error, '密码修改失败');
     toast.error(message.value);
   } finally {
     saving.value = false;
+  }
+
+  if (passwordChanged) {
+    const token = userStore.token;
+    markExplicitLogout();
+    await requestServerLogout(token);
+    userStore.logout();
+    appStore.reset();
+    await router.push('/login');
   }
 };
 </script>

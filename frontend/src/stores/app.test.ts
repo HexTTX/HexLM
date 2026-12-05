@@ -186,4 +186,47 @@ describe('useAppStore', () => {
     store.resetInstallStatus()
     expect(store.installed).toBeNull()
   })
+
+  it('keeps loaded apps and clears loading when access token refreshes mid-request', async () => {
+    const userStore = useUserStore()
+    userStore.setLogin('token-before-refresh', { id: 'admin-1', username: 'admin', role: 'admin' })
+    let resolveApps!: (value: { data: App[] }) => void
+    mockedApiGet.mockReturnValueOnce(new Promise(resolve => {
+      resolveApps = resolve
+    }))
+    const store = useAppStore()
+
+    const pending = store.fetchApps()
+    expect(store.loading).toBe(true)
+
+    userStore.updateAccessToken('token-after-refresh', 7200)
+    resolveApps({ data: [activeApp] })
+    await pending
+
+    expect(store.apps).toEqual([activeApp])
+    expect(store.currentAppId).toBe(activeApp.app_id)
+    expect(store.loading).toBe(false)
+
+    // Subsequent fetch reuses the stable identity cache rather than refetching
+    await store.fetchApps()
+    expect(mockedApiGet).toHaveBeenCalledTimes(1)
+  })
+
+  it('resets loading to false even if the user logs out while apps are loading without calling reset', async () => {
+    const userStore = useUserStore()
+    userStore.setLogin('token-1', { id: 'admin-1', username: 'admin', role: 'admin' })
+    let resolveApps!: (value: { data: App[] }) => void
+    mockedApiGet.mockReturnValueOnce(new Promise(resolve => {
+      resolveApps = resolve
+    }))
+    const store = useAppStore()
+
+    const pending = store.fetchApps()
+    userStore.logout()
+    resolveApps({ data: [activeApp] })
+    await pending
+
+    expect(store.apps).toEqual([])
+    expect(store.loading).toBe(false)
+  })
 })

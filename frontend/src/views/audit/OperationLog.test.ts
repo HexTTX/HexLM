@@ -1008,4 +1008,35 @@ describe('OperationLog', () => {
     expect(teleportedButtonByText('刷新').hasAttribute('disabled')).toBe(false)
     expect(teleportedButtonByText('导出').hasAttribute('disabled')).toBe(false)
   })
+
+  it('expands compact desktop operation cards on chevron or card click without triggering detail dialog', async () => {
+    setListViewport(true, 640, 990)
+    setupCurrentApp()
+    const wrapper = await mountOperationLog()
+
+    const compactCards = wrapper.findAll('[data-testid="operation-log-compact-card"]')
+    expect(compactCards).toHaveLength(2)
+    const firstCard = compactCards[0]!
+    const secondCard = compactCards[1]!
+    const firstToggle = firstCard.get('[data-testid="operation-log-compact-toggle-button"]')
+
+    expect(firstToggle.attributes('aria-expanded')).toBe('false')
+    expect(firstCard.text()).not.toContain('目标 ID')
+
+    await firstToggle.trigger('click')
+    expect(firstToggle.attributes('aria-expanded')).toBe('true')
+    expect(firstCard.text()).toContain('目标 ID')
+    expect(firstCard.text()).toContain('127.0.0.1')
+
+    // Clicking the compact card's detail icon opens the dialog without collapsing the card
+    await firstCard.get('button[aria-label="查看完整详情"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('日志ID: log-1')
+    expect(firstToggle.attributes('aria-expanded')).toBe('true')
+
+    // Clicking the second compact card switches expanded detail to the second entry
+    await secondCard.trigger('click')
+    expect(firstCard.text()).not.toContain('目标 ID')
+    expect(secondCard.text()).toContain('权限不足')
+  })
 })

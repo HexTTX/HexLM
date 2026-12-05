@@ -176,6 +176,19 @@ describe('BusinessDashboard', () => {
     expect(texts(wrapper, 'business-grade-row')).toHaveLength(5)
     expect(texts(wrapper, 'revenue-item-words')).toHaveLength(2)
   })
+
+  it('skips agent grades and hides /agent/* links for auditors without agent:view permission', async () => {
+    const wrapper = await mountPage(BusinessDashboard, 'auditor')
+
+    expect(mockedGet).toHaveBeenCalledWith('/ledger/revenue', { params: { from: undefined, to: undefined } })
+    expect(mockedGet).toHaveBeenCalledWith('/agents/commissions/queue')
+    expect(mockedGet).toHaveBeenCalledWith('/agents/commissions/summary')
+    expect(mockedGet).not.toHaveBeenCalledWith('/agents/grades')
+    expect(mockedGet).not.toHaveBeenCalledWith('/apps')
+    expect(wrapper.find('[data-testid="business-panel-payouts"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="business-panel-payouts-more"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="business-panel-grades"]').exists()).toBe(false)
+  })
 })
 
 describe('AgentPortalBusiness', () => {

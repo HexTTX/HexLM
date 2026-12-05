@@ -414,6 +414,8 @@ describe('SystemStatus', () => {
     }))
     expect(useUserStore().token).toBe('')
     expect(routerMocks.push).toHaveBeenCalledWith('/login')
+    const { consumeExplicitLogout } = await import('@/lib/session')
+    expect(consumeExplicitLogout()).toBe(true)
   })
 
   it('limits agents to the portal availability view', async () => {

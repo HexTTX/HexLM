@@ -50,7 +50,7 @@ import Profile from '@/views/Profile.vue';
 import { useUserStore } from '@/stores/user';
 import { useAppStore } from '@/stores/app';
 import { cn } from '@/lib/utils';
-import { requestServerLogout } from '@/lib/session';
+import { markExplicitLogout, requestServerLogout } from '@/lib/session';
 import {
   cancelAdminRoutePrefetch,
   clearAdminRoutePrefetch,
@@ -118,7 +118,9 @@ const openProfileDialog = () => {
 };
 
 const handleLogout = () => {
-  if (userStore.token) requestServerLogout(userStore.token);
+  const token = userStore.token;
+  markExplicitLogout();
+  if (token) void requestServerLogout(token);
 
   clearAdminRoutePrefetch();
   userStore.logout();

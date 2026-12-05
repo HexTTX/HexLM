@@ -29,7 +29,7 @@ import { useScrollbarContentAlignment } from '@/composables/useScrollbarContentA
 import { useUserStore } from '@/stores/user';
 import { useAppStore } from '@/stores/app';
 import { useRouter } from 'vue-router';
-import { requestServerLogout } from '@/lib/session';
+import { markExplicitLogout, requestServerLogout } from '@/lib/session';
 import {
     Select,
     SelectContent,
@@ -257,7 +257,9 @@ const openCurrentProfile = () => {
 };
 
 const handleMobileLogout = () => {
-    if (userStore.token) requestServerLogout(userStore.token);
+    const token = userStore.token;
+    markExplicitLogout();
+    if (token) void requestServerLogout(token);
 
     userStore.logout();
     appStore.reset();

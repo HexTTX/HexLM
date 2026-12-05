@@ -21,6 +21,7 @@ import { useRouter } from 'vue-router';
 import { useUserStore } from '@/stores/user';
 import { useAppStore } from '@/stores/app';
 import { authApi } from '@/lib/axios';
+import { markExplicitLogout } from '@/lib/session';
 import { getErrorMessage, getErrorStatus } from '@/utils/errors';
 import { accountPasswordMaxLength, accountPasswordPolicyHint, accountPasswordPolicyHintShort, validateAccountPassword } from '@/utils/passwordPolicy';
 import { Button } from '@/components/ui/button';
@@ -361,18 +362,24 @@ const handlePasskeyLogin = async () => {
   }
 };
 
-const updateForcePasswordDialogOpen = (open: boolean) => {
-  if (open) {
-    forcePasswordDialogOpen.value = true;
-    return;
-  }
+const resetForcePasswordDialogState = () => {
   forcePasswordDialogOpen.value = false;
   forcePasswordOld.value = '';
   forcePasswordNew.value = '';
   forcePasswordConfirm.value = '';
   forcePasswordError.value = '';
   password.value = '';
+};
+
+const updateForcePasswordDialogOpen = (open: boolean) => {
+  if (open) {
+    forcePasswordDialogOpen.value = true;
+    return;
+  }
+  resetForcePasswordDialogState();
+  markExplicitLogout();
   userStore.logout();
+  appStore.reset();
 };
 
 const submitForcePasswordChange = async () => {
@@ -408,13 +415,21 @@ const submitForcePasswordChange = async () => {
       old_password: oldPassword,
       new_password: newPassword,
     }, { timeout: 5000 });
-    userStore.updateUser({ force_password_change: false });
-    forcePasswordDialogOpen.value = false;
-    forcePasswordOld.value = '';
-    forcePasswordNew.value = '';
-    forcePasswordConfirm.value = '';
-    password.value = '';
-    router.push(resolvePostLoginPath(userStore.user?.role));
+    // PUT /auth/me revokes the current token and refresh cookie when changing passwords,
+    // so clear local session state and keep the user on /login to sign in with the new password.
+    if (!username.value && userStore.user?.username) {
+      username.value = userStore.user.username;
+    }
+    resetForcePasswordDialogState();
+    error.value = '';
+    markExplicitLogout();
+    userStore.logout();
+    appStore.reset();
+    if (captchaEnabled.value) {
+      captcha.value = '';
+      refreshCaptcha(true);
+    }
+    toast.success('密码修改成功，请使用新密码重新登录', 4000);
   } catch (e: unknown) {
     forcePasswordError.value = getErrorMessage(e, '修改密码失败');
   } finally {

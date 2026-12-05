@@ -326,4 +326,22 @@ describe('router', () => {
     await router.push('/audit/logs')
     expect(router.currentRoute.value.path).toBe('/audit/logs')
   })
+
+  it('skips login auto-restore after an explicit logout to avoid racing /auth/logout', async () => {
+    mockRestoreAuthSession.mockImplementation(async () => {
+      mockUserStore.token = 'stale-restored-token'
+      mockUserStore.user = { username: 'admin', role: 'admin' }
+      return true
+    })
+    const { markExplicitLogout } = await import('@/lib/session')
+    const { default: router } = await import('./index')
+
+    markExplicitLogout()
+    await router.push('/login')
+    await router.isReady()
+
+    expect(mockRestoreAuthSession).not.toHaveBeenCalled()
+    expect(router.currentRoute.value.path).toBe('/login')
+    expect(mockUserStore.token).toBe('')
+  })
 })

@@ -376,7 +376,11 @@
               </TooltipButton>
             </div>
 
-            <div data-testid="operation-log-compact-card" class="hidden sm:block xl:hidden">
+            <div
+              data-testid="operation-log-compact-card"
+              class="hidden cursor-pointer sm:block xl:hidden"
+              @click="toggleLogDetail(log.log_id)"
+            >
               <div class="flex min-w-0 items-center gap-2">
                 <Badge variant="outline" :class="cn('shrink-0 whitespace-nowrap text-[10px]', getModuleStyle(log.module))">
                   {{ getModuleLabel(log.module) }}
@@ -389,7 +393,16 @@
                 <TooltipButton label="查看完整详情" variant="ghost" size="icon" class="h-6 w-6 shrink-0 text-muted-foreground hover:text-foreground" @click.stop="viewDetail(log)">
                   <Eye class="h-3.5 w-3.5" />
                 </TooltipButton>
-                <ChevronDown class="h-4 w-4 shrink-0 text-muted-foreground transition-transform" :class="{ 'rotate-180': expandedLogId === log.log_id }" />
+                <button
+                  type="button"
+                  data-testid="operation-log-compact-toggle-button"
+                  class="flex h-6 w-6 shrink-0 items-center justify-center text-muted-foreground transition-colors hover:text-foreground"
+                  :aria-expanded="expandedLogId === log.log_id"
+                  :aria-label="expandedLogId === log.log_id ? '收起操作日志详情' : '展开操作日志详情'"
+                  @click.stop="toggleLogDetail(log.log_id)"
+                >
+                  <ChevronDown class="h-4 w-4 transition-transform" :class="{ 'rotate-180': expandedLogId === log.log_id }" />
+                </button>
               </div>
               <div class="mt-2 grid grid-cols-2 gap-x-6 gap-y-1.5 text-xs">
                 <div data-testid="operation-log-compact-detail-row" class="col-span-2 flex min-w-0 items-center gap-2"><span class="shrink-0 text-muted-foreground">内容</span><span class="min-w-0 flex-1 truncate text-right">{{ log.detail || '-' }}</span></div>

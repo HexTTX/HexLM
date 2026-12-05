@@ -49,7 +49,7 @@ import Profile from '@/views/Profile.vue';
 import { useUserStore } from '@/stores/user';
 import { useAppStore } from '@/stores/app';
 import { cn } from '@/lib/utils';
-import { requestServerLogout } from '@/lib/session';
+import { markExplicitLogout, requestServerLogout } from '@/lib/session';
 import { pageHeaderActionsClass, pageHeaderControlsClass, pageTabsListClass, pageTabsTriggerClass } from '@/layout/pageActions';
 import { useAdminViewport } from '@/composables/useAdminViewport';
 import { useMobileTabSwipeNavigation } from '@/composables/useMobileTabSwipeNavigation';
@@ -66,6 +66,7 @@ const needsAppFilter = computed(() => {
   if (route.meta?.paused === true) return false;
   return route.path.startsWith('/agent-portal/users') ||
          route.path.startsWith('/agent-portal/cards') ||
+         route.path.startsWith('/agent-portal/appeals') ||
          route.path.startsWith('/agent-portal/wholesale') ||
          route.path.startsWith('/agent-portal/sales');
 });
@@ -103,7 +104,9 @@ watch(() => route.path, (path) => {
 }, { immediate: true });
 
 const handleLogout = () => {
-  if (userStore.token) requestServerLogout(userStore.token);
+  const token = userStore.token;
+  markExplicitLogout();
+  if (token) void requestServerLogout(token);
 
   userStore.logout();
   appStore.reset();

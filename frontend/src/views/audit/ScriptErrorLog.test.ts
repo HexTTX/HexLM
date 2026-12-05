@@ -21,6 +21,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import ScriptErrorLog from './ScriptErrorLog.vue'
 import api from '@/lib/axios'
 import { useAppStore } from '@/stores/app'
+import { useUserStore } from '@/stores/user'
 
 const toast = {
   success: vi.fn(),
@@ -647,5 +648,56 @@ describe('ScriptErrorLog', () => {
     expect(wrapper.text()).not.toContain('支付脚本异常')
     expect(buttonByText(wrapper, '刷新').attributes('disabled')).toBeDefined()
     expect(teleportedButtonByText('导出').hasAttribute('disabled')).toBe(true)
+  })
+
+  it('queries script error logs globally without app_id for auditors lacking app:view', async () => {
+    const userStore = useUserStore()
+    userStore.setLogin('auditor-token', { id: 'aud-1', username: 'auditor', role: 'auditor' })
+    const appStore = useAppStore()
+    appStore.apps = []
+    appStore.setCurrentApp(null)
+
+    const wrapper = await mountScriptErrorLog()
+
+    expect(mockedApiGet).toHaveBeenCalledWith('logs/script-errors', {
+      params: {
+        page: 1,
+        page_size: 20
+      }
+    })
+    expect(wrapper.text()).not.toContain('暂无数据，请先创建应用')
+    expect(wrapper.text()).toContain('支付脚本异常')
+    expect(searchInput(wrapper).attributes('disabled')).toBeUndefined()
+    expect(buttonByText(wrapper, '刷新').attributes('disabled')).toBeUndefined()
+    expect(teleportedButtonByText('导出').hasAttribute('disabled')).toBe(false)
+  })
+
+  it('renders working pagination controls on viewports below xl', async () => {
+    for (const [isDesktop, breakpoint, width] of [[false, 640, 390], [true, 640, 990]] as const) {
+      setListViewport(isDesktop, breakpoint, width)
+      setupCurrentApp()
+      mockedApiGet.mockClear()
+      const wrapper = await mountScriptErrorLog()
+
+      const paginationBar = wrapper.get('[data-testid="script-error-pagination-bar"]')
+      expect(paginationBar.text()).toContain('共 42 条记录')
+      expect(paginationBar.text()).toContain('当前第 1 / 3 页')
+      const buttons = paginationBar.findAll('[data-testid="script-error-pagination-button"]')
+      expect(buttons).toHaveLength(2)
+      expect(buttons[0]!.attributes('disabled')).toBeDefined()
+      expect(buttons[1]!.attributes('disabled')).toBeUndefined()
+
+      await buttons[1]!.trigger('click')
+      await flushPromises()
+
+      expect(mockedApiGet).toHaveBeenLastCalledWith('logs/script-errors', {
+        params: {
+          page: 2,
+          page_size: 20,
+          app_id: 'app-1'
+        }
+      })
+      wrapper.unmount()
+    }
   })
 })

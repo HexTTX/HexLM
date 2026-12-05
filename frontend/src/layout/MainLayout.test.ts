@@ -21,6 +21,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { markRaw } from 'vue'
 import MainLayout from './MainLayout.vue'
 import api from '@/lib/axios'
+import { consumeExplicitLogout } from '@/lib/session'
 import { useAppStore } from '@/stores/app'
 import { useUserStore } from '@/stores/user'
 
@@ -675,6 +676,7 @@ describe('MainLayout', () => {
     expect(appStore.apps).toEqual([])
     expect(prefetchMocks.clearAdminRoutePrefetch).toHaveBeenCalled()
     expect(routerMocks.push).toHaveBeenCalledWith('/login')
+    expect(consumeExplicitLogout()).toBe(true)
   })
 
   it('places the dashboard tabs inside the top header on desktop viewports', async () => {

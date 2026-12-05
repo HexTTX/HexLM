@@ -19,6 +19,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import Login from './Login.vue'
 import { authApi } from '@/lib/axios'
+import { consumeExplicitLogout } from '@/lib/session'
 import { useAppStore } from '@/stores/app'
 import { useUserStore } from '@/stores/user'
 import { useToast } from '@/composables/useToast'
@@ -104,6 +105,7 @@ describe('Login', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     localStorage.clear()
+    consumeExplicitLogout()
     vi.stubEnv('VITE_DEV_LOGIN_USERNAME', 'HexTTX')
     vi.stubEnv('VITE_DEV_LOGIN_PASSWORD', 'HexTTX2026')
     document.documentElement.classList.remove('dark', 'theme-transition')
@@ -635,7 +637,7 @@ describe('Login', () => {
     expect(useUserStore().token).toBe('access-token')
   })
 
-  it('requires password change before navigating when login response asks for it', async () => {
+  it('requires password change, clears the revoked session, and prompts re-login on /login', async () => {
     mockedAuthPost.mockResolvedValueOnce({
       data: {
         access_token: 'access-token',
@@ -648,6 +650,7 @@ describe('Login', () => {
       .mockResolvedValueOnce({ data: { enabled: true } })
       .mockResolvedValueOnce({ data: { csrf_token: 'csrf-token' } })
     const wrapper = await mountLogin()
+    const toast = useToast()
 
     await inputByPlaceholder(wrapper, '请输入用户名').setValue('root')
     await inputByPlaceholder(wrapper, '请输入密码').setValue('old-secret')
@@ -659,6 +662,7 @@ describe('Login', () => {
     expect(getBodyElement('[data-testid="force-password-change-dialog"]').textContent).toContain('必须修改密码')
     expect(getBodyElement('[data-testid="force-password-change-dialog"]').textContent).toContain('8-16 位，需包含 ASCII 大写字母、ASCII 小写字母和 ASCII 数字')
 
+    vi.spyOn(Date, 'now').mockReturnValue(1_778_000_000_888)
     await setBodyInput('[data-testid="force-password-change-new"]', 'NewSecret123')
     await setBodyInput('[data-testid="force-password-change-confirm"]', 'NewSecret123')
     getBodyElement('[data-testid="force-password-change-submit"]').click()
@@ -668,14 +672,29 @@ describe('Login', () => {
       old_password: 'old-secret',
       new_password: 'NewSecret123'
     }, { timeout: 5000 })
-    expect(useUserStore().user).toEqual({ username: 'admin', role: 'admin', force_password_change: false })
-    expect(push).toHaveBeenCalledWith('/dashboard/overview')
+    expect(document.body.querySelector('[data-testid="force-password-change-dialog"]')).toBeNull()
+    expect(useUserStore().token).toBe('')
+    expect(useUserStore().user).toBeNull()
+    expect(useAppStore().apps).toEqual([])
+    expect(push).not.toHaveBeenCalled()
+    expect(inputValue(wrapper, '请输入用户名')).toBe('root')
+    expect(inputValue(wrapper, '请输入密码')).toBe('')
+    expect(inputValue(wrapper, '请输入验证码')).toBe('')
+    expect(wrapper.get('img[alt="图形验证码"]').attributes('src')).toBe('http://api.test/auth/captcha?t=1778000000888')
+    expect(toast.toasts.value[0]).toMatchObject({
+      type: 'success',
+      message: '密码修改成功，请使用新密码重新登录'
+    })
+    expect(consumeExplicitLogout()).toBe(true)
   })
 
-  it('opens forced password change dialog for an existing forced session', async () => {
+  it('opens forced password change dialog for an existing forced session and clears session after update', async () => {
     const userStore = useUserStore()
+    const appStore = useAppStore()
     userStore.setLogin('access-token', { username: 'admin', role: 'admin', force_password_change: true })
+    appStore.apps = [{ app_id: 'app-1', name: 'Main App', status: 'active' }]
     mockedAuthPut.mockResolvedValueOnce({ data: { message: '更新成功' } })
+    const toast = useToast()
 
     await mountLogin()
 
@@ -691,8 +710,16 @@ describe('Login', () => {
       old_password: 'OldSecret123',
       new_password: 'NewSecret123'
     }, { timeout: 5000 })
-    expect(userStore.user).toEqual({ username: 'admin', role: 'admin', force_password_change: false })
-    expect(push).toHaveBeenCalledWith('/dashboard/overview')
+    expect(document.body.querySelector('[data-testid="force-password-change-dialog"]')).toBeNull()
+    expect(userStore.token).toBe('')
+    expect(userStore.user).toBeNull()
+    expect(appStore.apps).toEqual([])
+    expect(push).not.toHaveBeenCalled()
+    expect(toast.toasts.value[0]).toMatchObject({
+      type: 'success',
+      message: '密码修改成功，请使用新密码重新登录'
+    })
+    expect(consumeExplicitLogout()).toBe(true)
   })
 
   it('logs out forced session when password change dialog is closed', async () => {

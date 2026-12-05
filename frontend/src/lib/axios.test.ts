@@ -330,4 +330,241 @@ describe('api response errors', () => {
     expect(mockAxiosInstance).toHaveBeenCalledTimes(2)
     expect(mockLogout).not.toHaveBeenCalled()
   })
+
+  it('logs out and redirects when authApi response interceptor normalizes 401/403 from /auth/refresh', async () => {
+    for (const status of [401, 403]) {
+      vi.resetModules()
+      mockAxiosInstance.interceptors.request.use.mockClear()
+      mockAxiosInstance.interceptors.response.use.mockClear()
+      mockLogout.mockClear()
+      mockAxiosInstance.post.mockReset()
+      mockStore.token = 'expired-token'
+      mockStore.tokenExpiresAt = Date.now()
+
+      const redirectHandler = vi.fn()
+      const mod = await import('./axios')
+      mod.setAuthRedirectHandler(redirectHandler)
+
+      const authResponseError = mockAxiosInstance.interceptors.response.use.mock.calls[0]?.[1]
+      const apiResponseError = mockAxiosInstance.interceptors.response.use.mock.calls[1]?.[1]
+      if (!authResponseError || !apiResponseError) throw new Error('Interceptors not registered')
+
+      // Pipe /auth/refresh failure through the REAL authApi response interceptor
+      mockAxiosInstance.post.mockImplementationOnce(() => authResponseError({
+        message: `Request failed with status code ${status}`,
+        response: { status, data: { error: 'refresh token expired' } },
+        config: { headers: {}, method: 'post', url: '/auth/refresh' },
+      }))
+
+      await expect(apiResponseError({
+        response: { status: 401, data: { error: 'access expired' } },
+        config: { headers: {}, method: 'get', url: '/apps' },
+      })).rejects.toEqual({
+        status: 401,
+        code: 'TOKEN_REFRESH_FAILED',
+        message: '登录已过期，请重新登录',
+      })
+      expect(mockLogout).toHaveBeenCalledTimes(1)
+      expect(redirectHandler).toHaveBeenCalledTimes(1)
+    }
+  })
+
+  it('logs out cleanly when authApi response interceptor normalizes 401/403/500 from /auth/me during restoreAuthSession', async () => {
+    for (const status of [401, 403, 500]) {
+      vi.resetModules()
+      mockAxiosInstance.interceptors.request.use.mockClear()
+      mockAxiosInstance.interceptors.response.use.mockClear()
+      mockLogout.mockClear()
+      mockUpdateAccessToken.mockClear()
+      mockAxiosInstance.post.mockReset()
+      mockAxiosInstance.get.mockReset()
+      mockStore.token = ''
+      mockStore.tokenExpiresAt = 0
+
+      const mod = await import('./axios')
+      const authResponseError = mockAxiosInstance.interceptors.response.use.mock.calls[0]?.[1]
+      if (!authResponseError) throw new Error('authApi response interceptor not registered')
+
+      mockAxiosInstance.post.mockResolvedValueOnce({ data: { access_token: 'fresh-token', expires_in: 7200 } })
+      mockAxiosInstance.get.mockImplementationOnce(() => authResponseError({
+        message: `Request failed with status code ${status}`,
+        response: { status, data: { error: `me failed ${status}` } },
+        config: { headers: {}, method: 'get', url: '/auth/me' },
+      }))
+
+      await expect(mod.restoreAuthSession()).resolves.toBe(false)
+      expect(mockLogout).toHaveBeenCalledTimes(1)
+    }
+  })
+
+  it('preserves 400 and 500 business errors from a retried request after refresh succeeds', async () => {
+    for (const [status, message] of [[400, '参数校验失败'], [500, '服务端异常']] as const) {
+      vi.resetModules()
+      mockAxiosInstance.interceptors.request.use.mockClear()
+      mockAxiosInstance.interceptors.response.use.mockClear()
+      mockLogout.mockClear()
+      mockAxiosInstance.post.mockReset()
+      mockAxiosInstance.mockReset()
+      mockStore.token = 'expired-token'
+
+      const redirectHandler = vi.fn()
+      const mod = await import('./axios')
+      mod.setAuthRedirectHandler(redirectHandler)
+      const apiResponseError = mockAxiosInstance.interceptors.response.use.mock.calls[1]?.[1]
+      if (!apiResponseError) throw new Error('api response interceptor not registered')
+
+      mockAxiosInstance.post.mockResolvedValueOnce({ data: { access_token: 'fresh-token', expires_in: 7200 } })
+      // Simulate the retried api(originalRequest) rejecting through api's response interceptor
+      mockAxiosInstance.mockImplementationOnce((retryConfig) => apiResponseError({
+        message: `Request failed with status code ${status}`,
+        response: { status, data: { error: message } },
+        config: retryConfig,
+      }))
+
+      await expect(apiResponseError({
+        response: { status: 401, data: { error: 'token expired' } },
+        config: { headers: {}, method: 'post', url: '/orders' },
+      })).rejects.toEqual({
+        status,
+        code: undefined,
+        message,
+        data: { error: message },
+      })
+      expect(mockLogout).not.toHaveBeenCalled()
+      expect(redirectHandler).not.toHaveBeenCalled()
+    }
+  })
+
+  it('releases refresh lock before replaying so a concurrent 401 during retry settles cleanly', async () => {
+    mockStore.token = 'expired-token'
+    mockAxiosInstance.post
+      .mockResolvedValueOnce({ data: { access_token: 'fresh-1', expires_in: 7200 } })
+      .mockResolvedValueOnce({ data: { access_token: 'fresh-2', expires_in: 7200 } })
+
+    let resolveFirstRetry!: (value: { data: { request: string } }) => void
+    mockAxiosInstance
+      .mockImplementationOnce(() => new Promise(resolve => {
+        resolveFirstRetry = resolve
+      }))
+      .mockResolvedValueOnce({ data: { request: 'second' } })
+
+    await import('./axios')
+    const apiResponseError = mockAxiosInstance.interceptors.response.use.mock.calls[1]?.[1]
+    if (!apiResponseError) throw new Error('api response interceptor not registered')
+
+    const firstRecovery = apiResponseError({
+      response: { status: 401, data: { error: 'token expired' } },
+      config: { headers: {}, url: '/first' },
+    })
+
+    // Wait until refresh #1 has settled and first retry is in flight
+    await vi.waitFor(() => expect(resolveFirstRetry).toBeTypeOf('function'))
+
+    // A second 401 arrives while first retry is still pending: must NOT hang forever
+    const secondRecovery = apiResponseError({
+      response: { status: 401, data: { error: 'token expired' } },
+      config: { headers: {}, url: '/second' },
+    })
+
+    await expect(settleWithin(secondRecovery)).resolves.toEqual({
+      status: 'fulfilled',
+      value: { data: { request: 'second' } },
+    })
+
+    resolveFirstRetry({ data: { request: 'first' } })
+    await expect(settleWithin(firstRecovery)).resolves.toEqual({
+      status: 'fulfilled',
+      value: { data: { request: 'first' } },
+    })
+  })
+
+  it('does not loop or self-deadlock when a retried request returns 401 again', async () => {
+    mockStore.token = 'expired-token'
+    mockAxiosInstance.post.mockResolvedValueOnce({ data: { access_token: 'still-rejected-token', expires_in: 7200 } })
+
+    const redirectHandler = vi.fn()
+    const mod = await import('./axios')
+    mod.setAuthRedirectHandler(redirectHandler)
+    const apiResponseError = mockAxiosInstance.interceptors.response.use.mock.calls[1]?.[1]
+    if (!apiResponseError) throw new Error('api response interceptor not registered')
+
+    // Replayed request returns 401 again and re-enters the real api response interceptor
+    mockAxiosInstance.mockImplementationOnce((retryConfig) => apiResponseError({
+      message: 'Request failed with status code 401',
+      response: { status: 401, data: { error: 'session revoked' } },
+      config: retryConfig,
+    }))
+
+    const outcome = await settleWithin(apiResponseError({
+      response: { status: 401, data: { error: 'token expired' } },
+      config: { headers: {}, url: '/apps' },
+    }))
+
+    expect(outcome).toEqual({
+      status: 'rejected',
+      reason: {
+        status: 401,
+        code: undefined,
+        message: 'session revoked',
+        data: { error: 'session revoked' },
+      },
+    })
+    expect(mockAxiosInstance.post).toHaveBeenCalledTimes(1)
+    expect(mockLogout).toHaveBeenCalledTimes(1)
+    expect(redirectHandler).toHaveBeenCalledTimes(1)
+  })
+
+  it('attaches X-CSRF-Token on authApi non-GET requests and retries once on missing or invalid CSRF errors', async () => {
+    localStorage.setItem('csrf_token', 'stale-csrf')
+    mockStore.token = 'active-token'
+
+    await import('./axios')
+    const authRequestInterceptor = mockAxiosInstance.interceptors.request.use.mock.calls[0]?.[0]
+    const authResponseError = mockAxiosInstance.interceptors.response.use.mock.calls[0]?.[1]
+    const apiResponseError = mockAxiosInstance.interceptors.response.use.mock.calls[1]?.[1]
+    if (!authRequestInterceptor || !authResponseError || !apiResponseError) {
+      throw new Error('Expected interceptors to be registered')
+    }
+
+    const postConfig = authRequestInterceptor({ method: 'post', headers: {} })
+    expect(postConfig.headers['X-CSRF-Token']).toBe('stale-csrf')
+    expect(postConfig.headers.Authorization).toBe('Bearer active-token')
+
+    const getConfig = authRequestInterceptor({ method: 'get', headers: {} })
+    expect(getConfig.headers['X-CSRF-Token']).toBeUndefined()
+
+    // authApi retries on CSRF validation failure
+    mockAxiosInstance.mockResolvedValueOnce({ data: { ok: true } })
+    const authRetryConfig = { method: 'put', url: '/auth/me', headers: {} as Record<string, string> }
+    await expect(authResponseError({
+      response: { status: 403, data: { error: 'CSRF token 验证失败', csrf_token: 'fresh-csrf-1' } },
+      config: authRetryConfig,
+    })).resolves.toEqual({ data: { ok: true } })
+    expect(localStorage.getItem('csrf_token')).toBe('fresh-csrf-1')
+    expect(authRetryConfig.headers['X-CSRF-Token']).toBe('fresh-csrf-1')
+
+    // api retries on both missing and validation-failed CSRF errors, at most once
+    mockAxiosInstance.mockResolvedValueOnce({ data: { ok: 'missing-recovered' } })
+    const missingConfig = { method: 'post', url: '/apps', headers: {} as Record<string, string> }
+    await expect(apiResponseError({
+      response: { status: 403, data: { error: '缺少 CSRF token', csrf_token: 'fresh-csrf-2' } },
+      config: missingConfig,
+    })).resolves.toEqual({ data: { ok: 'missing-recovered' } })
+    expect(localStorage.getItem('csrf_token')).toBe('fresh-csrf-2')
+
+    // Second 403 on an already-retried request stops retrying to avoid infinite loops
+    mockAxiosInstance.mockImplementationOnce((retryConfig) => apiResponseError({
+      message: 'Request failed with status code 403',
+      response: { status: 403, data: { error: 'CSRF token 验证失败', csrf_token: 'fresh-csrf-3' } },
+      config: retryConfig,
+    }))
+    const loopConfig = { method: 'post', url: '/apps', headers: {} as Record<string, string> }
+    await expect(apiResponseError({
+      response: { status: 403, data: { error: 'CSRF token 验证失败', csrf_token: 'fresh-csrf-3' } },
+      config: loopConfig,
+    })).rejects.toMatchObject({
+      status: 403,
+      message: 'CSRF token 验证失败',
+    })
+  })
 })
