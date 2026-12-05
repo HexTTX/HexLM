@@ -43,6 +43,7 @@ database:
     # 生产环境建议关闭自动迁移，发布前通过独立迁移流程执行版本化迁移。
 redis:
     enabled: false
+    required: false
     addr: localhost:6379
     password: ""
     db: 0
@@ -127,6 +128,8 @@ app:
     name: HexLM
     version: 3.8.3
     environment: production
+    # 外部公开访问地址（如 https://lm.example.com），用于支付回调与第三方 OAuth 回调地址生成
+    public_base_url: ""
     id_prefix: Hex
     defaults:
         login_mode: account,card
@@ -397,3 +400,9 @@ alert:
     source: hexlm
     dedup_window: 900   # 防抖窗口（秒），同一故障类型在此窗口内只通知一次
     send_timeout: 5     # 单次 HTTP 发送超时（秒）
+
+# 异步任务队列配置（driver 仅支持 memory 或 sqlite）
+queue:
+    driver: memory
+    workers: 5
+    size: 100

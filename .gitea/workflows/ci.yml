@@ -30,9 +30,21 @@ jobs:
         shell: bash
         run: go test ./...
 
-      - name: Build backend
+      - name: Run Go SDK tests
+        working-directory: sdk/go
         shell: bash
-        run: go build .
+        run: go test ./...
+
+      - name: Build backend and tools
+        shell: bash
+        run: |
+          go build .
+          go build ./internal/tools/dbmigrate
+          go build ./cmd/hexlm-codesign
+
+      - name: Run release and issue-bot script tests
+        shell: bash
+        run: node --test scripts/generate-release-notes.test.mjs scripts/issue-bot/*.test.mjs
 
       - name: Check API dependency boundaries
         shell: bash

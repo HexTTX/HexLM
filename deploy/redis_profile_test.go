@@ -131,7 +131,7 @@ func TestProxyRateLimitTemplatesProtectPublicTrafficWithoutLimitingAdminAPI(t *t
 	// limit_conn takes the bare zone name; "zone=" belongs to limit_conn_zone only and fails nginx -t.
 	require.Contains(t, nginx, "limit_conn hexlm_per_ip 10;")
 	require.NotContains(t, nginx, "limit_conn zone=")
-	require.Contains(t, nginx, "location ~ ^/(auth/|api/install/|api/store/|store/|order/|pay/back/|pay/notify/|ping$|health$|ready$) {")
+	require.Contains(t, nginx, "location ~ ^/(auth/|api/install/|api/oauth/callback/|api/store/|store/|order/|pay/back/|pay/notify/|ping$|health$|ready$) {")
 	// Terminal frames are public traffic too, in a location of their own for the body cap.
 	require.Contains(t, nginx, "location = /term {\n        client_max_body_size 16m;\n        limit_req zone=hexlm_public_api burst=40 nodelay;")
 	// The retired /public paths are answered by the application with 404; no proxy rule names them.
@@ -146,7 +146,7 @@ func TestProxyRateLimitTemplatesProtectPublicTrafficWithoutLimitingAdminAPI(t *t
 
 	caddy := readText(t, "caddy/Caddyfile")
 	require.Contains(t, caddy, "zone hexlm_public_api")
-	require.Contains(t, caddy, "path /auth/* /api/install/* /api/store/* /api/order/* /store/* /order/* /pay/back/* /term /api/xfer/* /pay/notify/* /ping /health /ready")
+	require.Contains(t, caddy, "path /auth/* /api/install/* /api/oauth/callback/* /api/store/* /api/order/* /store/* /order/* /pay/back/* /term /api/xfer/* /pay/notify/* /ping /health /ready")
 	require.NotContains(t, caddy, "/public/")
 	require.NotContains(t, caddy, "hexlm_register")
 	require.NotContains(t, caddy, "/client")

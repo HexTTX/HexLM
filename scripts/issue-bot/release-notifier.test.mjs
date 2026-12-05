@@ -1,32 +1,30 @@
 import assert from "node:assert";
 import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import test from "node:test";
 import { notifyIssuesOnRelease } from "./release-notifier.mjs";
 
 const originalFetch = global.fetch;
 
-async function testReleaseNotifier() {
+async function testReleaseNotifier(t) {
 	console.log("=== Testing Release Notifier ===");
 
-	// Create a mock changelogs.json
+	// Create an isolated mock changelogs.json using the real "desc" schema (plus legacy "description").
 	const mockChangelogs = [
 		{
 			version: "3.6.8",
 			changes: [
-				{ type: "fix", description: "Resolved licensing error (#42)" },
+				{ type: "fix", desc: "Resolved licensing error (#42)" },
 				{ type: "feature", description: "Added avatars (#9)" },
-				{ type: "fix", description: "General bugfixes" },
+				{ type: "fix", desc: "General bugfixes" },
 			],
 		},
 	];
 
-	// Back up existing changelogs if it exists
-	const changelogPath = "assets/changelogs.json";
-	const hasOriginal = fs.existsSync(changelogPath);
-	const originalContent = hasOriginal
-		? fs.readFileSync(changelogPath, "utf8")
-		: null;
-
+	const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "hexlm-release-notifier-"));
+	t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+	const changelogPath = path.join(tmpDir, "changelogs.json");
 	fs.writeFileSync(
 		changelogPath,
 		JSON.stringify(mockChangelogs, null, 2),
@@ -58,52 +56,58 @@ async function testReleaseNotifier() {
 
 	const oldGitToken = process.env.GIT_TOKEN;
 	const oldImWebhook = process.env.IM_WEBHOOK_URL;
+	const oldImType = process.env.IM_TYPE;
 	process.env.GIT_TOKEN = "test-token";
 	process.env.IM_WEBHOOK_URL = "https://im.example.com";
 	process.env.IM_TYPE = "wecom";
 
-	await notifyIssuesOnRelease({
-		version: "3.6.8",
-		repo: "HexTTX/HexLM",
-		platform: "github",
-	});
+	try {
+		await notifyIssuesOnRelease(
+			{
+				version: "3.6.8",
+				repo: "HexTTX/HexLM",
+				platform: "github",
+			},
+			{ changelogPath },
+		);
 
-	// Verify that comments were posted on issues #42 and #9
-	assert.ok(
-		requestedUrls.includes(
-			"https://github.com/api/v1/repos/HexTTX/HexLM/issues/42/comments",
-		) ||
+		// Verify that comments were posted on issues #42 and #9
+		assert.ok(
+			requestedUrls.includes(
+				"https://github.com/api/v1/repos/HexTTX/HexLM/issues/42/comments",
+			) ||
+				requestedUrls.some((url) =>
+					url.includes("/repos/HexTTX/HexLM/issues/42/comments"),
+				),
+		);
+		assert.ok(
 			requestedUrls.some((url) =>
-				url.includes("/repos/HexTTX/HexLM/issues/42/comments"),
+				url.includes("/repos/HexTTX/HexLM/issues/9/comments"),
 			),
-	);
-	assert.ok(
-		requestedUrls.some((url) =>
-			url.includes("/repos/HexTTX/HexLM/issues/9/comments"),
-		),
-	);
+		);
 
-	// Verify IM notification was sent
-	assert.ok(requestedUrls.some((url) => url.includes("im.example.com")));
-	const imRequest = requestBodies.at(-1);
-	assert.strictEqual(imRequest.msgtype, "markdown");
-	assert.ok(imRequest.markdown.content.includes("Version v3.6.8"));
-
-	// Restore env & cleanup
-	process.env.GIT_TOKEN = oldGitToken;
-	process.env.IM_WEBHOOK_URL = oldImWebhook;
-	if (hasOriginal) {
-		fs.writeFileSync(changelogPath, originalContent, "utf8");
-	} else {
-		fs.unlinkSync(changelogPath);
+		// Verify IM notification was sent with resolved descriptions (not undefined)
+		assert.ok(requestedUrls.some((url) => url.includes("im.example.com")));
+		const imRequest = requestBodies.at(-1);
+		assert.strictEqual(imRequest.msgtype, "markdown");
+		assert.ok(imRequest.markdown.content.includes("Version v3.6.8"));
+		assert.ok(imRequest.markdown.content.includes("Resolved licensing error (#42)"));
+		assert.ok(!imRequest.markdown.content.includes("undefined"));
+	} finally {
+		if (oldGitToken === undefined) delete process.env.GIT_TOKEN;
+		else process.env.GIT_TOKEN = oldGitToken;
+		if (oldImWebhook === undefined) delete process.env.IM_WEBHOOK_URL;
+		else process.env.IM_WEBHOOK_URL = oldImWebhook;
+		if (oldImType === undefined) delete process.env.IM_TYPE;
+		else process.env.IM_TYPE = oldImType;
+		global.fetch = originalFetch;
 	}
-	global.fetch = originalFetch;
 
 	console.log("✓ Release Notifier Tests Passed");
 }
 
-test("notifies resolved issues for a release", async () => {
-	await testReleaseNotifier();
+test("notifies resolved issues for a release", async (t) => {
+	await testReleaseNotifier(t);
 });
 
 test("handles release notification guard and recovery paths", async () => {

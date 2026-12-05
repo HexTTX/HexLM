@@ -21,7 +21,7 @@ services:
       DB_NAME: ${DB_NAME:-hexlm}
       DB_CHARSET: ${DB_CHARSET:-utf8mb4}
     volumes:
-      - hexlm-runtime-local:/app/runtime
+      - hexlm-local-runtime:/app/runtime
     depends_on:
       mysql:
         condition: service_healthy

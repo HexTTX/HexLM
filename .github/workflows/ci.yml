@@ -46,8 +46,14 @@ jobs:
         working-directory: sdk/go
         run: go test ./...
 
-      - name: Build backend
-        run: go build .
+      - name: Build backend and tools
+        run: |
+          go build .
+          go build ./internal/tools/dbmigrate
+          go build ./cmd/hexlm-codesign
+
+      - name: Run release and issue-bot script tests
+        run: node --test scripts/generate-release-notes.test.mjs scripts/issue-bot/*.test.mjs
 
   frontend:
     name: frontend

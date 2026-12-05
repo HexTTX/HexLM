@@ -11,22 +11,25 @@ function resolveGitExecutable() {
 		return configured;
 	}
 
-	const candidates =
+	const binaryName = process.platform === "win32" ? "git.exe" : "git";
+	const pathDirs = (process.env.PATH || "").split(path.delimiter).filter(Boolean);
+	const pathCandidates = pathDirs.map((dir) => path.join(dir, binaryName));
+	const platformDefaults =
 		process.platform === "win32"
 			? [process.env.ProgramW6432, process.env.ProgramFiles]
 					.filter(Boolean)
 					.map((directory) => path.join(directory, "Git", "cmd", "git.exe"))
-			: ["/usr/bin/git"];
-	const executable = candidates.find((candidate) => fs.existsSync(candidate));
+			: ["/usr/bin/git", "/usr/local/bin/git"];
+	const executable = [...pathCandidates, ...platformDefaults].find((candidate) =>
+		fs.existsSync(candidate),
+	);
 	if (executable) {
 		return executable;
 	}
 	throw new Error(
-		"Git executable is not configured at an approved absolute path.",
+		"Git executable is not configured or found on PATH.",
 	);
 }
-
-const gitExecutable = resolveGitExecutable();
 
 /**
  * Gets a clean list of recent git commits to assist the AI model in mapping similarity.
@@ -36,7 +39,7 @@ function getRecentCommits() {
 	try {
 		// Return the last 15 commits with format "hash - message"
 		const stdout = execFileSync(
-			gitExecutable,
+			resolveGitExecutable(),
 			["log", "-n", "15", "--oneline"],
 			{
 				encoding: "utf8",

@@ -1,4 +1,5 @@
 import assert from "node:assert";
+import crypto from "node:crypto";
 import http from "node:http";
 import test from "node:test";
 import { createWebhookServer } from "./bot-server.mjs";
@@ -152,4 +153,68 @@ test("fails closed when an issue event arrives without a Git token", async () =>
 			body: { error: "GIT_TOKEN environment variable not set on bot server." },
 		});
 	});
+});
+
+test("updates issue body when triage redacts sensitive content and verifies HMAC signatures", async () => {
+	const updatedBodies = [];
+	const secret = "webhook-test-secret";
+	const rawBody = JSON.stringify({ action: "opened" });
+	const validSig = `sha256=${crypto.createHmac("sha256", secret).update(rawBody, "utf8").digest("hex")}`;
+	const dependencies = {
+		gitToken: "test-token",
+		webhookSecret: secret,
+		parseWebhook: () => ({
+			platform: "github",
+			repo: "HexTTX/HexLM",
+			issueNumber: 12,
+			user: "reporter",
+			title: "Leak",
+			body: "jwt_secret=super-secret-value",
+		}),
+		triageIssue: async () => ({
+			category: "NORMAL",
+			labels: ["triage:bug-confirmed"],
+			reply: "Redacted credentials.",
+			should_close: false,
+			summary: "Leaked secret in logs",
+			sanitized_body: "jwt_secret=[REDACTED]",
+		}),
+		createGitClient: () => ({
+			updateBody: async (nextBody) => updatedBodies.push(nextBody),
+			postComment: async () => {},
+			addLabels: async () => {},
+			closeIssue: async () => {},
+		}),
+	};
+
+	await withWebhookServer(async (port) => {
+		const rejected = await request(port, {
+			headers: { "x-hub-signature-256": "sha256=0000" },
+			body: rawBody,
+		});
+		assert.deepStrictEqual(rejected, {
+			status: 401,
+			body: { error: "Invalid webhook signature" },
+		});
+
+		const accepted = await request(port, {
+			headers: { "x-hub-signature-256": validSig },
+			body: rawBody,
+		});
+		assert.strictEqual(accepted.status, 200);
+		assert.deepStrictEqual(updatedBodies, ["jwt_secret=[REDACTED]"]);
+	}, dependencies);
+});
+
+test("rejects oversized webhook payloads with 413", async () => {
+	await withWebhookServer(
+		async (port) => {
+			const response = await request(port, { body: "x".repeat(128) });
+			assert.deepStrictEqual(response, {
+				status: 413,
+				body: { error: "Request body too large" },
+			});
+		},
+		{ maxBodyBytes: 64 },
+	);
 });

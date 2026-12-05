@@ -1,4 +1,5 @@
 // Light-weight Microservice for handling GitHub/Forgejo Webhooks with zero dependencies.
+import crypto from "node:crypto";
 import http from "node:http";
 import { parseWebhook, createGitClient } from "./adapter.mjs";
 import { triageIssue } from "./triage.mjs";
@@ -9,6 +10,8 @@ const GIT_TOKEN = process.env.GIT_TOKEN; // GitHub token or Forgejo token
 const FORGEJO_URL = process.env.FORGEJO_URL; // Required if platform is Forgejo
 const IM_WEBHOOK_URL = process.env.IM_WEBHOOK_URL; // Webhook URL for instant alert (WeCom/Feishu/DingTalk)
 const IM_TYPE = process.env.IM_TYPE || "raw"; // wecom | feishu | dingtalk | raw
+const WEBHOOK_SECRET = process.env.WEBHOOK_SECRET; // Optional HMAC-SHA256 secret for webhook verification
+const DEFAULT_MAX_BODY_BYTES = 1024 * 1024; // 1 MiB
 
 function writeJSON(res, status, body) {
 	res.writeHead(status, { "Content-Type": "application/json" });
@@ -41,6 +44,17 @@ async function applyTriageResult(eventPayload, triageResult, dependencies) {
 		token: dependencies.gitToken,
 		forgejoUrl: FORGEJO_URL,
 	});
+	if (
+		typeof triageResult.sanitized_body === "string" &&
+		triageResult.sanitized_body.length > 0 &&
+		triageResult.sanitized_body !== (eventPayload.body ?? "") &&
+		typeof gitClient.updateBody === "function"
+	) {
+		await gitClient.updateBody(triageResult.sanitized_body);
+		console.log(
+			`[Issue Bot] Redacted sensitive data in issue #${eventPayload.issueNumber}`,
+		);
+	}
 	if (triageResult.reply) {
 		await gitClient.postComment(buildIssueComment(triageResult));
 		console.log(
@@ -66,13 +80,17 @@ async function notifyCriticalIssue(eventPayload, triageResult, dependencies) {
 		return;
 	}
 	const title = `🚨 [HexLM Critical Alert] New Urgent Issue #${eventPayload.issueNumber}`;
+	const bodyExcerpt =
+		(typeof triageResult.sanitized_body === "string" && triageResult.sanitized_body.length > 0
+			? triageResult.sanitized_body
+			: eventPayload.body)?.slice(0, 300) || "No description";
 	const markdownContent = [
 		`**Repo**: ${eventPayload.repo}`,
 		`**Author**: @${eventPayload.user}`,
 		`**Title**: ${eventPayload.title}`,
 		`**Summary**: ${triageResult.summary}`,
 		"**DescriptionExcerpt**:",
-		`> ${eventPayload.body?.slice(0, 300) || "No description"}`,
+		`> ${bodyExcerpt}`,
 	].join("\n\n");
 	await dependencies.sendImNotification({
 		webhookUrl: dependencies.imWebhookUrl,
@@ -83,7 +101,35 @@ async function notifyCriticalIssue(eventPayload, triageResult, dependencies) {
 	console.log("[Issue Bot] Instant IM alert dispatched for critical issue.");
 }
 
+function verifyWebhookSignature(rawBody, headers, secret) {
+	if (!secret) {
+		return true;
+	}
+	const signatureHeader =
+		headers["x-hub-signature-256"] ||
+		headers["x-gitea-signature"] ||
+		headers["x-forgejo-signature"];
+	if (typeof signatureHeader !== "string" || !signatureHeader.trim()) {
+		return false;
+	}
+	const providedHex = signatureHeader.trim().replace(/^sha256=/i, "");
+	if (!/^[0-9a-f]{64}$/i.test(providedHex)) {
+		return false;
+	}
+	const expectedHex = crypto
+		.createHmac("sha256", secret)
+		.update(rawBody, "utf8")
+		.digest("hex");
+	return crypto.timingSafeEqual(
+		Buffer.from(providedHex, "hex"),
+		Buffer.from(expectedHex, "hex"),
+	);
+}
+
 async function processWebhook(body, headers, dependencies) {
+	if (!verifyWebhookSignature(body, headers, dependencies.webhookSecret)) {
+		return { status: 401, body: { error: "Invalid webhook signature" } };
+	}
 	let parsedBody;
 	try {
 		parsedBody = JSON.parse(body);
@@ -127,6 +173,8 @@ function defaultDependencies() {
 		gitToken: GIT_TOKEN,
 		imWebhookUrl: IM_WEBHOOK_URL,
 		imType: IM_TYPE,
+		webhookSecret: WEBHOOK_SECRET,
+		maxBodyBytes: DEFAULT_MAX_BODY_BYTES,
 	};
 }
 
@@ -135,12 +183,29 @@ function handleRequest(req, res, dependencies) {
 		writeJSON(res, 405, { error: "Method Not Allowed. Use POST." });
 		return;
 	}
-	let body = "";
+	const maxBodyBytes = dependencies.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES;
+	const chunks = [];
+	let totalBytes = 0;
+	let tooLarge = false;
 	req.on("data", (chunk) => {
-		body += chunk;
+		if (tooLarge) {
+			return;
+		}
+		totalBytes += chunk.length;
+		if (totalBytes > maxBodyBytes) {
+			tooLarge = true;
+			writeJSON(res, 413, { error: "Request body too large" });
+			req.resume();
+			return;
+		}
+		chunks.push(chunk);
 	});
 	req.on("end", async () => {
+		if (tooLarge) {
+			return;
+		}
 		try {
+			const body = Buffer.concat(chunks).toString("utf8");
 			const result = await processWebhook(body, req.headers, dependencies);
 			writeJSON(res, result.status, result.body);
 		} catch (error) {

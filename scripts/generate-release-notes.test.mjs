@@ -143,7 +143,10 @@ test("leaves the SDK row out of a server-only release and fails without the SDK 
 		RELEASE_INCLUDE_SDKS: "false",
 	});
 	assert.equal(serverOnly.status, 0, serverOnly.stderr);
-	assert.doesNotMatch(fs.readFileSync(outputPath, "utf8"), /hexlm-sdk-/);
+	const serverOnlyNotes = fs.readFileSync(outputPath, "utf8");
+	assert.doesNotMatch(serverOnlyNotes, /hexlm-sdk-/);
+	assert.match(serverOnlyNotes, /dbmigrate/);
+	assert.match(serverOnlyNotes, /hexlm-codesign/);
 
 	// A release that should carry SDKs must not publish links it cannot version.
 	const withSdks = runReleaseNotes(directory, ["3.7.0"], { RELEASE_NOTES_OUTPUT: outputPath });

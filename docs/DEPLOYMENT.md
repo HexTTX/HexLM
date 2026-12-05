@@ -72,7 +72,7 @@ docker compose --env-file .env -f deploy/compose/docker-compose.sqlite.yml logs 
 
 `deploy/deploy.sh` 会询问代理模式，默认 `auto`：优先选择已安装并由 systemd 管理的 Nginx；其次选择带 `http.handlers.rate_limit` 模块、且由 systemd 管理的 Caddy。脚本会在配置校验后启动或重载选中的服务；两者均不可用、缺少权限或校验失败时，输出警告并回退直连。反代模式会把 HexLM 容器端口仅绑定到本机，自动写入受管配置。
 
-- **Nginx**：使用 [模板](../deploy/nginx/hexlm.conf)，每 IP 最多 10 个并发连接；公开、终端协议（`POST /term`）、托管直传（`/api/xfer/`）、认证、安装、商城、支付回调和健康检查接口共享每秒 20 次、突发 40 次的请求限制；注册在 `/term` 里走，没有单独的代理限流。托管直传的请求体上限是 10 MB，与应用允许的最大单文件一致；终端帧的请求体上限是 16 MB，与 `terminal_protocol.size_cap_bytes` 允许的最大值一致，实际上限由应用按配置判断。`/api/v1/*` 不受代理通用请求限流，仍由管理员认证和应用内端点限流保护。填写域名时，脚本会通过 Certbot 申请和续期证书。
+- **Nginx**：使用 [模板](../deploy/nginx/hexlm.conf)，每 IP 最多 10 个并发连接；公开、终端协议（`POST /term`）、托管直传（`/api/xfer/`）、第三方 OAuth 回调（`/api/oauth/callback/`）、认证、安装、商城、支付回调和健康检查接口共享每秒 20 次、突发 40 次的请求限制；注册在 `/term` 里走，没有单独的代理限流。托管直传的请求体上限是 10 MB，与应用允许的最大单文件一致；终端帧的请求体上限是 16 MB，与 `terminal_protocol.size_cap_bytes` 允许的最大值一致，实际上限由应用按配置判断。`/api/v1/*` 不受代理通用请求限流，仍由管理员认证和应用内端点限流保护。填写域名时，脚本会通过 Certbot 申请和续期证书。
 - **Caddy**：使用 [模板](../deploy/caddy/Caddyfile)，要求 Caddy 已编译 `mholt/caddy-ratelimit`；其公开路径限流边界与 Nginx 一致，`/api/v1/*` 不受代理通用请求限流。填写域名时由 Caddy 自动申请证书。
 - 新增公开路由时，必须同步更新两份代理模板的路径白名单及 `deploy` 模板测试；不要将管理 API 加入该低阈值来源 IP 桶。
 - **直连**：应用不信任任何转发头，仅使用 TCP 对端 IP；部署者应使用防火墙、云 WAF 或上游清洗服务承担网络层防护。
@@ -82,6 +82,8 @@ docker compose --env-file .env -f deploy/compose/docker-compose.sqlite.yml logs 
 长连接保活对齐：应用内置 HTTP 服务设置 `IdleTimeout: 180s`（超过默认 `120s` 终端心跳周期），Nginx 模板同步配置 `keepalive_timeout 180s`、`upstream keepalive 32` 与 `proxy_http_version 1.1` + 空 `Connection` 头，Caddy 模板配置上游 `keepalive 180s`，避免终端每次心跳重建 TLS 握手。
 
 容器健康与优雅停机：生产镜像与各 Compose 模板均内置 `HEALTHCHECK`（探活 `/health`）并设置 `stop_grace_period: 35s`（覆盖后端 `30s` 优雅停机预算，保证在途请求与登录日志微批刷盘完成）。
+
+可选高精度 IPv6 归属地库：镜像已内置 `assets/ip2region.xdb` 与 `assets/ip2region_v6.xdb`。如需在国内运营商/高校 IPv6 地址上获得更高精度，可自行准备 `ipv6wry.db` 并以单文件只读挂载覆盖到容器路径 `/app/assets/ipv6wry.db:ro`（无需挂载整个 `assets/` 目录，避免遮盖镜像内建的 `changelogs.json` 与 `ip2region*.xdb`）。
 
 部署后可用同一份带哈希的 JS 或 CSS 资源比较传输头：
 
@@ -119,7 +121,7 @@ docker compose --env-file .env -f deploy/compose/docker-compose.sqlite.local.yml
 手动镜像部署升级（所有生产 Compose 模板均锁定版本标签且默认 `DB_AUTO_MIGRATE=false`）：
 
 ```bash
-# 1. 将 .env 中的 HEXLM_IMAGE 更新为目标发行标签（如 v3.8.1）
+# 1. 将 .env 中的 HEXLM_IMAGE 更新为目标发行标签（如 v3.8.3）
 docker compose --env-file .env -f deploy/compose/docker-compose.yml pull
 # 2. 启动新容器前先检查并执行版本化迁移
 docker compose --env-file .env -f deploy/compose/docker-compose.yml --profile migration run --rm dbmigrate --check

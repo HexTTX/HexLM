@@ -379,8 +379,8 @@ function buildUpgradeNotes(curated) {
 		"",
 		"- Back up your database before upgrading.",
 		"- Review `config.example.yaml` for new configuration keys before replacing your existing config.",
-		"- Replace the HexLM binary with the archive matching your platform, then restart the service.",
-		"- Existing data should be migrated by the server startup path unless this release notes otherwise.",
+		"- Run the bundled `dbmigrate` binary (or Docker Compose `--profile migration run --rm dbmigrate`) before starting the updated server when `DB_AUTO_MIGRATE=false`.",
+		"- Replace the `hexlm`, `dbmigrate`, and `hexlm-codesign` binaries from the archive matching your platform, then restart the service.",
 	].join("\n");
 }
 

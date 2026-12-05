@@ -32,6 +32,12 @@ services:
       timeout: 5s
       retries: 3
       start_period: 20s
+    mem_limit: ${HEXLM_MEM_LIMIT:-384m}
+    logging:
+      driver: json-file
+      options:
+        max-size: ${HEXLM_LOG_MAX_SIZE:-10m}
+        max-file: "${HEXLM_LOG_MAX_FILE:-3}"
     ports:
       - "${BIND_HOST:-127.0.0.1}:${HEXLM_PORT:-8080}:8080"
     env_file:
@@ -49,6 +55,9 @@ services:
       DB_AUTO_MIGRATE: ${DB_AUTO_MIGRATE:-false}
       DB_AUTO_SEED: ${DB_AUTO_SEED:-false}
       LOG_LEVEL: ${LOG_LEVEL:-info}
+      GOMEMLIMIT: ${HEXLM_GOMEMLIMIT:-320MiB}
+      ADMISSION_ARGON2_POOL: ${ADMISSION_ARGON2_POOL:-2}
+      RATE_LIMIT_MEMORY_MAX_ENTRIES: ${RATE_LIMIT_MEMORY_MAX_ENTRIES:-16384}
       JWT_SECRET: ${JWT_SECRET:-}
       HEXLM_SECRETS_FILE: ${HEXLM_SECRETS_FILE:-/app/secrets/hexlm-secrets.json}
     volumes:

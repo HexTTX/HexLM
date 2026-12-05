@@ -50,7 +50,7 @@ HexLM 常见配置来源包括：
 | `HEXLM_GOMEMLIMIT` | Compose 传入容器内 `GOMEMLIMIT` 的内存软上限（SQLite 384m 容器默认 `320MiB`） |
 | `ADMISSION_ARGON2_POOL` | 终端账号密码 Argon2id 并发哈希池上限（代码默认 `8`，SQLite 384m 容器默认 `2`） |
 | `RATE_LIMIT_MEMORY_MAX_ENTRIES` | 进程内限流桶条目上限（`0` 按内存自动计算，SQLite 384m 容器默认 `16384`） |
-| `QUEUE_DRIVER` / `QUEUE_WORKERS` / `QUEUE_SIZE` | 异步队列驱动（`memory`/`sqlite`/`redis`）、worker 数与队列长度 |
+| `QUEUE_DRIVER` / `QUEUE_WORKERS` / `QUEUE_SIZE` | 异步队列驱动（`memory`/`sqlite`）、worker 数与队列长度 |
 | `LOG_LEVEL` | 日志级别 |
 | `BCRYPT_COST` | 新生成密码使用的 bcrypt cost；非法值回退为 10 |
 | `AUDIT_LOG_RETENTION_DAYS` | 数据库登录/注册审计日志保留天数；0 使用默认 90 天，负数停用清理 |

@@ -13,7 +13,7 @@ RUN apt-get update \
 
 FROM golang:1.27.4-bookworm
 
-ARG NODE_VERSION=22.14.0
+ARG NODE_VERSION=24.11.0
 ARG TEA_VERSION=0.14.2
 
 COPY --from=docker-cli /usr/local/bin/docker /usr/local/bin/docker

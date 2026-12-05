@@ -92,8 +92,10 @@ jobs:
           fi
 
           version="$VERSION"
-          build_date="$(date -u +%Y-%m-%d)"
-          build_number="$(date -u +%Y%m%d).001"
+          build_date="$(sed -nE 's/.*BuildDate[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' api/system_about.go | head -n 1)"
+          build_date="${build_date:-$(date -u +%Y-%m-%d)}"
+          build_number="$(sed -nE 's/.*BuildNumber[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' api/system_about.go | head -n 1)"
+          build_number="${build_number:-$(date -u +%Y%m%d).001}"
           ldflags="-s -w -X hexlm/api.Version=${version} -X hexlm/api.BuildDate=${build_date} -X hexlm/api.BuildNumber=${build_number}"
           ip2region_v4_url="https://raw.githubusercontent.com/lionsoul2014/ip2region/268430d02355c190558c7f3dde77a9092a2eb5e1/data/ip2region_v4.xdb"
           ip2region_v4_sha256="8e31bbdccb5bf21028af10592d4312ec975da0bffa108c0c5d862a12190f9ad3"
@@ -114,15 +116,21 @@ jobs:
             local archive_base="hexlm_${version}_${goos}_${goarch}"
             local workdir="build/${goos}_${goarch}"
             local binary_name="hexlm"
+            local dbmigrate_name="dbmigrate"
+            local codesign_name="hexlm-codesign"
 
             rm -rf "$workdir"
             mkdir -p "$workdir"
 
             if [[ "$goos" == "windows" ]]; then
               binary_name="hexlm.exe"
+              dbmigrate_name="dbmigrate.exe"
+              codesign_name="hexlm-codesign.exe"
             fi
 
             CGO_ENABLED=0 GOOS="$goos" GOARCH="$goarch" go build -trimpath -ldflags="$ldflags" -o "$workdir/$binary_name" .
+            CGO_ENABLED=0 GOOS="$goos" GOARCH="$goarch" go build -trimpath -ldflags="-s -w" -o "$workdir/$dbmigrate_name" ./internal/tools/dbmigrate
+            CGO_ENABLED=0 GOOS="$goos" GOARCH="$goarch" go build -trimpath -ldflags="-s -w" -o "$workdir/$codesign_name" ./cmd/hexlm-codesign
 
             cp deploy/config/config.example.yaml "$workdir/config.example.yaml"
             cp -R assets "$workdir/assets"
@@ -202,7 +210,7 @@ jobs:
 
           tea releases create \
             --login gitea \
-            --repo HexTTX/HexLM \
+            --repo "${{ github.repository }}" \
             --tag "$RELEASE_TAG" \
             --target "${{ steps.previous_release.outputs.release_commit }}" \
             --title "$RELEASE_TAG" \

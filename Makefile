@@ -11,20 +11,27 @@ frontend:
 
 build-dev: frontend
 	go build -ldflags "-X hexlm/api.Version=$(VERSION)-dev -X hexlm/api.BuildDate=$(BUILD_DATE) -X hexlm/api.BuildNumber=$(BUILD_NUMBER).$(GIT_COMMIT)" -o $(DIST_DIR)/hexlm-dev .
+	go build -o $(DIST_DIR)/dbmigrate-dev ./internal/tools/dbmigrate
+	go build -o $(DIST_DIR)/hexlm-codesign-dev ./cmd/hexlm-codesign
 
 build-release: frontend
 	go build -trimpath -ldflags "-s -w -X hexlm/api.Version=$(VERSION) -X hexlm/api.BuildDate=$(BUILD_DATE) -X hexlm/api.BuildNumber=$(BUILD_NUMBER).$(GIT_COMMIT)" -o $(DIST_DIR)/hexlm .
+	go build -trimpath -ldflags "-s -w" -o $(DIST_DIR)/dbmigrate ./internal/tools/dbmigrate
+	go build -trimpath -ldflags "-s -w" -o $(DIST_DIR)/hexlm-codesign ./cmd/hexlm-codesign
 
 build-linux: frontend
 	GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-s -w -X hexlm/api.Version=$(VERSION)" -o $(DIST_DIR)/hexlm-$(VERSION)-linux-amd64 .
+	GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o $(DIST_DIR)/dbmigrate-$(VERSION)-linux-amd64 ./internal/tools/dbmigrate
 	GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o $(DIST_DIR)/hexlm-codesign-$(VERSION)-linux-amd64 ./cmd/hexlm-codesign
 
 build-windows: frontend
 	GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-s -w -X hexlm/api.Version=$(VERSION)" -o $(DIST_DIR)/hexlm-$(VERSION)-windows-amd64.exe .
+	GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o $(DIST_DIR)/dbmigrate-$(VERSION)-windows-amd64.exe ./internal/tools/dbmigrate
 	GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o $(DIST_DIR)/hexlm-codesign-$(VERSION)-windows-amd64.exe ./cmd/hexlm-codesign
 
 build-darwin: frontend
 	GOOS=darwin GOARCH=amd64 go build -trimpath -ldflags "-s -w -X hexlm/api.Version=$(VERSION)" -o $(DIST_DIR)/hexlm-$(VERSION)-darwin-amd64 .
+	GOOS=darwin GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o $(DIST_DIR)/dbmigrate-$(VERSION)-darwin-amd64 ./internal/tools/dbmigrate
 	GOOS=darwin GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o $(DIST_DIR)/hexlm-codesign-$(VERSION)-darwin-amd64 ./cmd/hexlm-codesign
 
 build-all: build-linux build-windows build-darwin

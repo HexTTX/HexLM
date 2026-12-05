@@ -10,6 +10,7 @@ import (
 	"hexlm/api"
 
 	"github.com/stretchr/testify/require"
+	"gopkg.in/yaml.v3"
 )
 
 func TestDeploymentAssetsPinReleaseImageInsteadOfLatest(t *testing.T) {
@@ -17,7 +18,11 @@ func TestDeploymentAssetsPinReleaseImageInsteadOfLatest(t *testing.T) {
 
 	for _, path := range []string{
 		"env/.env.example",
+		"env/.env.external.example",
+		"env/.env.postgres.example",
 		"env/.env.sqlite.example",
+		"env/.env.standard.mysql.example",
+		"env/.env.standard.postgres.example",
 		"compose/docker-compose.yml",
 		"compose/docker-compose.sqlite.yml",
 		"compose/docker-compose.postgres.yml",
@@ -26,6 +31,35 @@ func TestDeploymentAssetsPinReleaseImageInsteadOfLatest(t *testing.T) {
 		content := readText(t, path)
 		require.NotContains(t, content, "ghcr.io/hexttx/hexlm:latest", "%s must not default to :latest", path)
 		require.Contains(t, content, expectedTag, "%s should pin %s", path, expectedTag)
+	}
+}
+
+func TestComposeNamedVolumesAreDeclaredAtTopLevel(t *testing.T) {
+	type composeService struct {
+		Volumes []string `yaml:"volumes"`
+	}
+	type composeFile struct {
+		Services map[string]composeService `yaml:"services"`
+		Volumes  map[string]any            `yaml:"volumes"`
+	}
+
+	composeFiles, err := filepath.Glob("compose/docker-compose*.yml")
+	require.NoError(t, err)
+	require.NotEmpty(t, composeFiles)
+
+	for _, path := range composeFiles {
+		var parsed composeFile
+		require.NoError(t, yaml.Unmarshal([]byte(readText(t, path)), &parsed), "parse %s", path)
+		for serviceName, service := range parsed.Services {
+			for _, mount := range service.Volumes {
+				source := strings.SplitN(mount, ":", 2)[0]
+				if source == "" || strings.HasPrefix(source, ".") || strings.HasPrefix(source, "/") || strings.Contains(source, "$") {
+					continue
+				}
+				_, declared := parsed.Volumes[source]
+				require.True(t, declared, "%s service %q references undeclared named volume %q", path, serviceName, source)
+			}
+		}
 	}
 }
 

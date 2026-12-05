@@ -23,6 +23,7 @@ export async function notifyIssuesOnRelease({ version, repo, platform }, depende
 	const imWebhookUrl = dependencies.imWebhookUrl ?? process.env.IM_WEBHOOK_URL ?? IM_WEBHOOK_URL;
 	const imType = dependencies.imType ?? process.env.IM_TYPE ?? IM_TYPE ?? "raw";
 	const fileSystem = dependencies.fileSystem ?? fs;
+	const changelogPath = dependencies.changelogPath ?? "assets/changelogs.json";
 	const gitClientFactory = dependencies.createGitClient ?? createGitClient;
 	const notify = dependencies.sendImNotification ?? sendImNotification;
 
@@ -33,7 +34,6 @@ export async function notifyIssuesOnRelease({ version, repo, platform }, depende
 		return;
 	}
 
-	const changelogPath = "assets/changelogs.json";
 	if (!fileSystem.existsSync(changelogPath)) {
 		console.warn(`[Release Notifier] ${changelogPath} not found. Skipping.`);
 		return;
@@ -56,7 +56,7 @@ export async function notifyIssuesOnRelease({ version, repo, platform }, depende
 		const issuePattern = /#(\d+)/g;
 
 		for (const change of release.changes) {
-			const desc = change.description || "";
+			const desc = change.desc ?? change.description ?? "";
 			let match;
 			// Reset regex index
 			issuePattern.lastIndex = 0;
@@ -119,7 +119,8 @@ Please upgrade to **v${version}** to verify and enjoy the update!
 			const highlights = release.changes
 				.slice(0, 5)
 				.map(
-					(change) => `- [${change.type.toUpperCase()}] ${change.description}`,
+					(change) =>
+						`- [${change.type.toUpperCase()}] ${change.desc ?? change.description ?? ""}`,
 				);
 			const markdownContent = [
 				`**Version**: v${version}`,
