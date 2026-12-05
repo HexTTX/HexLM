@@ -6,8 +6,8 @@
 
 基础依赖：
 
-- Go 1.25+
-- Node.js 20+
+- Go 1.27.4+（见 `go.mod`）
+- Node.js 24+
 - npm
 - Docker 和 Docker Compose
 
@@ -48,11 +48,13 @@ make release-preflight
 ```bash
 cd frontend
 npm run build
-npm run test -- --run
+npm run test -- --run --maxWorkers=1 --no-file-parallelism
 
 cd ..
 go test ./...
+(cd sdk/go && go test ./...)
 go test ./api -run TestReleaseFactsStayInSync -count=1
+golangci-lint run --enable-only depguard ./api/...
 git diff --check
 ```
 

@@ -24,6 +24,7 @@ HexLM 常见配置来源包括：
 | `deploy/env/.env.external.example` | 外部 MySQL/PostgreSQL 与 Redis 部署环境变量示例 |
 | `deploy/compose/docker-compose.yml` | Docker 镜像 + MySQL 部署 |
 | `deploy/compose/docker-compose.postgres.yml` | Docker 镜像 + PostgreSQL 部署 |
+| `deploy/compose/docker-compose.external.yml` | Docker 镜像 + 外部数据库与 Redis 部署 |
 | `deploy/compose/docker-compose.local.yml` | 本地源码构建 + MySQL 部署 |
 | `deploy/compose/docker-compose.sqlite.yml` | Docker 镜像 + SQLite 部署 |
 | `deploy/compose/docker-compose.sqlite.local.yml` | 本地源码构建 + SQLite 部署 |
@@ -42,6 +43,14 @@ HexLM 常见配置来源包括：
 | `APP_ENV` | 应用运行环境 |
 | `SERVER_HOST` | 容器或进程内部的 HTTP 监听地址 |
 | `SERVER_PORT` | 容器或进程内部的 HTTP 监听端口 |
+| `SERVER_PROXY_MODE` | 代理模式：`direct`、`nginx` 或 `caddy` |
+| `SERVER_TRUSTED_PROXIES` | 逗号分隔的可信反代地址/CIDR，仅在 `nginx`/`caddy` 模式下接受 `X-Forwarded-For` |
+| `DEPLOYMENT_SHAPE` | 部署形态：`single` 或 `multi`（未启用 Redis 时强制为 `single`） |
+| `HEXLM_INSTANCE_ID` | 实例唯一标识（多实例调度租约与系统状态页使用） |
+| `HEXLM_GOMEMLIMIT` | Compose 传入容器内 `GOMEMLIMIT` 的内存软上限（SQLite 384m 容器默认 `320MiB`） |
+| `ADMISSION_ARGON2_POOL` | 终端账号密码 Argon2id 并发哈希池上限（代码默认 `8`，SQLite 384m 容器默认 `2`） |
+| `RATE_LIMIT_MEMORY_MAX_ENTRIES` | 进程内限流桶条目上限（`0` 按内存自动计算，SQLite 384m 容器默认 `16384`） |
+| `QUEUE_DRIVER` / `QUEUE_WORKERS` / `QUEUE_SIZE` | 异步队列驱动（`memory`/`sqlite`/`redis`）、worker 数与队列长度 |
 | `LOG_LEVEL` | 日志级别 |
 | `BCRYPT_COST` | 新生成密码使用的 bcrypt cost；非法值回退为 10 |
 | `AUDIT_LOG_RETENTION_DAYS` | 数据库登录/注册审计日志保留天数；0 使用默认 90 天，负数停用清理 |
@@ -102,7 +111,7 @@ MySQL 和 PostgreSQL Docker Compose 默认启动 Redis，并设置 `REDIS_ENABLE
 | `DB_CONN_MAX_LIFETIME` | 数据库连接最长生命周期（秒），必须为正整数 |
 | `DB_CONN_MAX_IDLE_TIME` | 数据库连接最长空闲时间（秒），必须为正整数 |
 
-设置为 `auto` 时，启动会按 MySQL（3306）、PostgreSQL（5432）的顺序探测；候选服务端数据库都不可达时启动失败，并保留诊断错误，绝不会改为创建或打开 SQLite 数据文件。SQLite 部署必须显式设置 `DB_TYPE=sqlite`。探测成功的驱动会写入当前进程配置。显式类型连接失败时同样不会静默切换后端。连接池配置支持 profile 默认值。`max_idle_conns`、`max_open_conns`、`conn_max_lifetime`、`conn_max_idle_time` 为 0 或缺省时，SQLite 轻量模式使用 `1/1/2h/10m`，MySQL/PostgreSQL 服务端数据库使用 `10/25/30m/5m`。只要配置文件显式写入正数，程序会保留用户配置，不用 profile 覆盖。SQLite 还支持 `sqlite_max_open_conns`，用于单独限制 SQLite 写者并发。
+设置为 `auto` 时，启动会按 MySQL（3306）、PostgreSQL（5432）的顺序探测；候选服务端数据库都不可达时启动失败，并保留诊断错误，绝不会改为创建或打开 SQLite 数据文件。SQLite 部署必须显式设置 `DB_TYPE=sqlite`。探测成功的驱动会写入当前进程配置。显式类型连接失败时同样不会静默切换后端。连接池配置支持 profile 默认值。`max_idle_conns`、`max_open_conns`、`conn_max_lifetime`、`conn_max_idle_time` 为 0 或缺省时，SQLite 轻量模式使用 `1/1/2h/10m`，MySQL/PostgreSQL 服务端数据库使用 `10/25/30m/5m`。只要配置文件显式写入正数，程序会保留用户配置，不用 profile 覆盖。SQLite 运行时会自动启用 `journal_mode=WAL`、`synchronous=NORMAL`、`auto_vacuum=INCREMENTAL`、`busy_timeout=5000` 和 `cache_size=-20000`，并对文件型 WAL 库自动挂载独立的只读连接池（2–4 个 `query_only=ON` 连接）与单写连接池分离，每日留存任务还会执行增量 `incremental_vacuum` 与非阻塞 `wal_checkpoint(PASSIVE)`。SQLite 还支持 `sqlite_max_open_conns`，用于单独限制 SQLite 写者并发。
 
 环境变量中的正整数优先于配置文件：`DB_MAX_IDLE_CONNS`、`DB_MAX_OPEN_CONNS`、`DB_CONN_MAX_LIFETIME`、`DB_CONN_MAX_IDLE_TIME`。缺省、零、负数或非数字值会被忽略，继续使用配置文件或数据库 profile 的既有默认值。外部数据库部署应从 `deploy/env/.env.external.example` 开始：总连接预算必须至少覆盖 `应用实例数 x DB_MAX_OPEN_CONNS`，并额外保留数据库管理员、迁移任务和其他服务的连接容量。
 
@@ -162,7 +171,10 @@ MySQL 和 PostgreSQL Docker Compose 默认启动 Redis，并设置 `REDIS_ENABLE
 
 ## 终端会话
 
-- `terminal_session.heartbeat_interval`：终端心跳间隔，单位秒，默认 120。超过两个间隔没有心跳的会话算离线，后台各处的在线数与会话状态都按它算；缺省或不在 1–3600 之间时取默认值。
+- `terminal_session.heartbeat_interval`：终端心跳间隔，单位秒，默认 `120`（范围 `1–3600`）。超过两个间隔没有心跳的会话算离线，后台各处的在线数与会话状态都按它算。
+- `terminal_session.session_ttl`：会话单次续期 TTL，默认 `360` 秒（自动附加 `ttl_jitter_percent`，默认 `10%` 抖动以防同时过期）。
+- `terminal_session.reissue_ttl`：设备链续签有效期，默认 `30` 天。
+- `terminal_session.reissue_replay_seconds`：续签应答防重放重发窗口，默认 `60` 秒。
 
 ## 安全预检
 
@@ -178,7 +190,7 @@ MySQL 和 PostgreSQL Docker Compose 默认启动 Redis，并设置 `REDIS_ENABLE
 
 ## 告警配置
 
-HexLM 默认关闭运维告警。当前有两条告警投递路径：`alert.*` 是启动配置提供的兼容通道；系统设置中的“网络钩子”是数据库管理的多渠道通道，支持事件订阅、测试发送、投递日志、失败重试和失败投递重放。
+HexLM 默认关闭运维告警。当前有两条告警投递路径：`alert.*` 是启动配置提供的兼容通道；个人中心（头像菜单 → `/me/alerts`）中的“告警渠道”是数据库管理的多渠道通道，支持事件订阅、测试发送、投递日志、失败重试和失败投递重放。注意：系统设置中的“网络钩子”用于配置每条软件线的**业务出站事件 Webhook**（`/api/v1/system/webhooks`），与运维告警渠道相互独立。
 
 ### 配置项
 
@@ -218,15 +230,15 @@ alert:
 
 ### 发送失败处理
 
-告警发送是异步的，绝不阻塞业务主路径。队列已初始化时，兼容 `alert.*` 通道的任务默认最多重试 2 次；队列不可用时降级为异步直发，此时失败只记日志、不重试。系统设置中的网络钩子则按每个渠道配置的重试策略处理，并在“网络钩子投递日志”中记录最终状态，失败记录可按权限重放。
+告警发送是异步的，绝不阻塞业务主路径。队列已初始化时，兼容 `alert.*` 通道的任务默认最多重试 2 次；队列不可用时降级为异步直发，此时失败只记日志、不重试。个人中心（`/me/alerts`）中的告警渠道则按每个渠道配置的重试策略处理，并在告警投递日志中记录最终状态，失败记录可按权限重放。
 
-### 系统网络钩子
+### 个人中心告警渠道
 
 管理后台的个人中心提供 `/api/v1/me/alert-channels` 和 `/api/v1/me/alert-deliveries` 对应的告警渠道与投递日志管理，每个后台账号只看得到自己建的渠道。渠道配置保存在数据库中，敏感字段读取时脱敏；可按事件类型和最低级别订阅告警。当前支持通用 Webhook、Telegram、Bark、Discord、钉钉、企业微信、飞书、Slack、Microsoft Teams 和 Matrix 等提供商，具体字段以后台表单和运行时接口文档为准。
 
-## 客户端运行时缓存建议
+## 终端运行时缓存建议
 
-原有的 `/client` 客户端接口已经移除，终端的心跳、防重放与会话缓存随新终端协议重新实现，届时在这里补充。限流与热点缓存优先使用 Redis；Redis 未启用或不可用时回退到进程内缓存，这些状态在多实例间不共享。面向 1 万以上存量用户或多实例部署时，应把 Redis 视为生产依赖，并同时配置监控、备份和告警。
+终端协议（`POST /term`）的会话、重放去重、限流桶与热点配置缓存优先使用 Redis；Redis 未启用时使用单机进程内缓存（O(1) LRU 与会话级加密上下文缓存），这些状态在多实例间不共享。单机与多机型容量边界详见 [CAPACITY_ASSESSMENT.md](CAPACITY_ASSESSMENT.md)；面向多实例部署或需要跨节点共享在线状态时，应把 Redis 视为生产必需依赖，并同时配置监控、备份和告警。
 
 ### 内存限流预算
 

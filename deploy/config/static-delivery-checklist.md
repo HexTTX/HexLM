@@ -5,11 +5,11 @@ Go application continues to serve the same bytes and cache headers.
 
 ## Compression Boundary
 
-- Caddy negotiates `zstd` or `gzip` with its built-in `encode zstd gzip`
-  handler.
+- Caddy negotiates `zstd` or `gzip` with its built-in `encode @compressible zstd gzip`
+  handler (`@compressible not path /api/order/*`).
 - Nginx enables gzip only for responses whose MIME type is in the template's
   explicit allowlist: HTML, plain text, CSS, XML/XHTML, JSON, JavaScript, SVG
-  and WebAssembly.
+  and WebAssembly, and explicitly sets `gzip off` under `location ^~ /api/order/`.
 - The Nginx minimum response size is 1 KiB and the compression level is 5.
 - Both proxy paths must emit `Vary: Accept-Encoding` when negotiation is
   active.
@@ -19,10 +19,20 @@ Go application continues to serve the same bytes and cache headers.
 
 ## Exclusions
 
-Do not force compression for JPEG, PNG, WebP, AVIF, already-compressed fonts,
-ZIP/gzip archives, PDF, arbitrary downloads, WebSocket upgrades or encrypted
-payloads. The proxy must not change API, authentication, health-check or
-payment-callback semantics.
+Do not force compression for `/api/order/*` (responses carry sensitive redeem
+card numbers), JPEG, PNG, WebP, AVIF, already-compressed fonts, ZIP/gzip
+archives, PDF, arbitrary downloads, WebSocket upgrades or encrypted payloads.
+The proxy must not change API, authentication, health-check or payment-callback
+semantics.
+
+## Keep-Alive Alignment
+
+- The Go HTTP server sets `IdleTimeout: 180s` (`main.go`) so terminals on the
+  default 120-second heartbeat interval reuse TCP/TLS connections across pings.
+- Nginx keeps `keepalive_timeout 180s`, `upstream keepalive 32` with
+  `keepalive_timeout 180s`, `proxy_http_version 1.1`, and `proxy_set_header Connection ""`
+  on proxied locations.
+- Caddy sets `reverse_proxy` HTTP transport `keepalive 180s`.
 
 ## Cache Contract
 

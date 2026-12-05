@@ -95,7 +95,7 @@ go build .
 
 ## 接收运维告警
 
-HexLM 默认关闭告警。可以通过启动配置中的 `alert.*` 兼容通道，或管理后台系统设置中的“网络钩子”渠道接收告警。网络钩子还提供事件筛选、投递日志、失败重试和失败投递重放。配置方式见 `docs/CONFIGURATION.md` 的“告警配置”节。
+HexLM 默认关闭告警。可以通过启动配置中的 `alert.*` 兼容通道，或管理后台个人中心（头像菜单 → `/me/alerts`）中的“告警渠道”接收运维告警，支持事件筛选、投递日志、失败重试和失败投递重放（系统设置中的“网络钩子”用于软件线出站业务事件，与运维告警独立）。配置方式见 `docs/CONFIGURATION.md` 的“告警配置”节。
 
 ### 当前会告警的故障类型
 
@@ -103,16 +103,16 @@ HexLM 默认关闭告警。可以通过启动配置中的 `alert.*` 兼容通道
 
 | 类别 | 代表事件 | 常见级别 | 排查重点 |
 | --- | --- | --- | --- |
-| 认证与风控 | `auth.token_abuse`、`auth.admin_login_failed`、`auth.client_login_locked`、`auth.disabled_account_login` | warning | 来源 IP、账户、应用、锁定原因和 `retry_after` |
-| 限流与写入保护 | `system.rate_limited`、SQLite 写入准入拒绝 | warning | 规则、来源 IP、SQLite busy/locked 和资源压力 |
+| 认证与风控 | `auth.token_abuse`、`auth.admin_login_failed`、`auth.disabled_account_login` | warning | 来源 IP、账户、应用、锁定原因和 `retry_after` |
+| 限流与写入保护 | `system.rate_limited`、`runtime.sqlite_write_backpressure` | warning | 规则、来源 IP、SQLite busy/locked 和资源压力 |
 | 收款 | `payment.verify_failed`、`payment.case_opened`、`payment.merchant_config_changed`、`payment.recon_failed`、`payment.recon_closed` | warning | `user_id`、`merchant_config_id`、`out_trade_no`、`bill_date`、差异种类和验签错误 |
 | 退款 | `refund.requested`、`refund.failed` | warning | `user_id`、`app_id`、`purchase_id`、`ask_id` |
 | 后台开单 | `order.unpaid` | warning | `user_id`、`app_id`、`purchase_id` |
-| 调度与系统运行 | `system.scheduler_panic`、`system.script_error`、`runtime.sqlite_capacity` | warning/critical | `scheduler_name`、脚本错误、在线 session、待结算和缓存压力 |
+| 调度与系统运行 | `system.scheduler_panic`、`runtime.sqlite_capacity`、`runtime.database_pool` | warning/critical | `scheduler_name`、在线 session、缓存压力和连接池等待 |
 
 ### 收到告警后
 
-1. 先查看网络钩子投递日志中的事件类型、渠道、尝试次数、下次重试时间和错误摘要；确认是否需要手动重放失败投递。
+1. 先在个人中心 `/me/alerts` 查看告警投递日志中的事件类型、渠道、尝试次数、下次重试时间和错误摘要；确认是否需要手动重放失败投递。
 2. 再用告警 `fields` 中的 `merchant_config_id` / `out_trade_no` / `scheduler_name` / `app_id` / `user_id` 等标识查结构化日志（见上一节“按请求定位运行时故障”）。
 3. 收款差异：同一笔同一类只告警一次；拿 `out_trade_no` 到渠道商户后台核对这笔钱，再决定退款或补发，然后在后台财务审计 › 对账差异写下结论结案。对账没对完（`payment.recon_failed`）说明那天的账单没拉到，次日自动再拉；连着几天都拉不到，先在收款配置里测通这套密钥。
 4. 退款：收到申请（`refund.requested`）到营销商城 › 退款审批批准或驳回；退款没成功（`refund.failed`）在同一页看渠道的原话，补足商户余额后重新提交，或线下退了标记已退，决定不退就写明答复。

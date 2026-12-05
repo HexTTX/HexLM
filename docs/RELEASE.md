@@ -13,10 +13,11 @@ make release-preflight
 The target runs:
 
 1. `npm run build` in `frontend`
-2. `go test ./...`
-3. `npm run test -- --run` in `frontend`
+2. `go test ./...` and `(cd sdk/go && go test ./...)`
+3. `npm run test -- --run --maxWorkers=1 --no-file-parallelism` in `frontend`
 4. `go test ./api -run TestReleaseFactsStayInSync -count=1`
-5. `git diff --check`
+5. `golangci-lint run --enable-only depguard ./api/...` (`make lint-api-boundaries`)
+6. `git diff --check`
 
 If `make` is unavailable on the current machine, run the same commands manually in the listed order.
 
@@ -30,6 +31,8 @@ Keep these files synchronized before release owner review:
 | Runtime build date | `api/system_about.go` |
 | Runtime build number | `api/system_about.go` |
 | Frontend version | `frontend/package.json` |
+| Example app version | `deploy/config/config.example.yaml` (`app.version`) |
+| Asset helper reference | `assets/README.md` (`deploy/deploy.sh` reference check) |
 | Bundled user changelog | `assets/changelogs.json` |
 | Public repository changelog | `docs/CHANGELOG.md` |
 | Release tag | `vX.Y.Z` |
@@ -112,10 +115,10 @@ moving a live database from an old schema to a new one without losing data.
    against the target database **before** starting the new binary.
    Use `go run ./internal/tools/dbmigrate -check` to confirm the target
    database is already up to date.
-4. **Start the new binary.** On startup it will:
-   - run `AutoMigrate` (additive schema changes only),
-   - run startup data migrations (idempotent),
-   - check versioned migration status and warn if any are pending.
+4. **Start the new binary.** On installed production deployments (`DB_AUTO_MIGRATE=false` by default), startup:
+   - blocks `auto_migrate: true` unless security preflight bypass is explicitly configured,
+   - runs idempotent startup data migrations where applicable,
+   - checks versioned migration status and **fails startup** if any versioned migration is pending or has a checksum mismatch.
 
 ### Payment number uniqueness migration
 

@@ -8,6 +8,7 @@
 | --- | --- | --- |
 | Docker 镜像部署 | `deploy/compose/docker-compose.yml` | 服务器或测试环境，直接使用预构建镜像 |
 | PostgreSQL Docker 镜像部署 | `deploy/compose/docker-compose.postgres.yml` | PostgreSQL 服务端数据库与 Redis 必需模式 |
+| 外部数据库部署 | `deploy/compose/docker-compose.external.yml` | 独立托管 MySQL/PostgreSQL 与 Redis |
 | 本地源码容器构建 | `deploy/compose/docker-compose.local.yml` | 本地改代码后做完整容器验证 |
 | SQLite 轻量部署 | `deploy/compose/docker-compose.sqlite.yml` | 单机轻量部署，不依赖外部 MySQL 服务 |
 | SQLite 本地源码构建 | `deploy/compose/docker-compose.sqlite.local.yml` | 本地改代码后验证 SQLite 轻量模式 |
@@ -76,7 +77,11 @@ docker compose --env-file .env -f deploy/compose/docker-compose.sqlite.yml logs 
 - 新增公开路由时，必须同步更新两份代理模板的路径白名单及 `deploy` 模板测试；不要将管理 API 加入该低阈值来源 IP 桶。
 - **直连**：应用不信任任何转发头，仅使用 TCP 对端 IP；部署者应使用防火墙、云 WAF 或上游清洗服务承担网络层防护。
 
-反代模板只在边缘层压缩可压缩的文本响应：Caddy 通过内置 `encode zstd gzip` 协商，Nginx 通过显式 MIME 白名单启用 gzip。图片、字体、压缩包、PDF、下载文件和加密载荷不会被模板主动压缩；直接 Go 部署保持未压缩，直到单独批准带缓冲/流式边界的应用层方案。完整 MIME、缓存和排除规则见 [`deploy/config/static-delivery-checklist.md`](../deploy/config/static-delivery-checklist.md)。
+反代模板只在边缘层压缩可压缩的文本响应：Caddy 通过 `@compressible not path /api/order/*` + `encode @compressible zstd gzip` 协商，Nginx 通过显式 MIME 白名单启用 gzip 并在 `location ^~ /api/order/` 显式设置 `gzip off`。包含兑换卡密的订单接口、图片、字体、压缩包、PDF、下载文件和加密载荷不会被模板主动压缩；直接 Go 部署保持未压缩，直到单独批准带缓冲/流式边界的应用层方案。完整 MIME、缓存和排除规则见 [`deploy/config/static-delivery-checklist.md`](../deploy/config/static-delivery-checklist.md)。
+
+长连接保活对齐：应用内置 HTTP 服务设置 `IdleTimeout: 180s`（超过默认 `120s` 终端心跳周期），Nginx 模板同步配置 `keepalive_timeout 180s`、`upstream keepalive 32` 与 `proxy_http_version 1.1` + 空 `Connection` 头，Caddy 模板配置上游 `keepalive 180s`，避免终端每次心跳重建 TLS 握手。
+
+容器健康与优雅停机：生产镜像与各 Compose 模板均内置 `HEALTHCHECK`（探活 `/health`）并设置 `stop_grace_period: 35s`（覆盖后端 `30s` 优雅停机预算，保证在途请求与登录日志微批刷盘完成）。
 
 部署后可用同一份带哈希的 JS 或 CSS 资源比较传输头：
 
@@ -100,18 +105,26 @@ docker compose --env-file .env -f deploy/compose/docker-compose.sqlite.local.yml
 
 ## 访问入口
 
-| 入口 | 地址 |
-| --- | --- |
-| 管理后台 | `http://localhost:8080/admin/` |
-| 健康检查 | `http://localhost:8080/health` |
-| 接口文档 | `http://localhost:8080/docs/api` |
+| 入口 | 地址 | 访问要求 |
+| --- | --- | --- |
+| 管理后台 | `http://localhost:8080/`（自动跳转 `/login`） | 控制台登录 |
+| 健康检查 | `http://localhost:8080/health` | 公开 |
+| 就绪检查 | `http://localhost:8080/ready` | 公开（同时校验数据库与必需 Redis） |
+| 接口文档 | `http://localhost:8080/docs/api` | 需管理员登录并具备 `admin:docs:read` 权限 |
 
 ## 升级
 
-镜像部署升级：
+推荐使用 `bash deploy/deploy.sh` 执行升级（自动备份 `.env`、保留既有密钥、先执行 `dbmigrate` 迁移再更新容器，并在失败时支持 `bash deploy/deploy.sh rollback`）。
+
+手动镜像部署升级（所有生产 Compose 模板均锁定版本标签且默认 `DB_AUTO_MIGRATE=false`）：
 
 ```bash
+# 1. 将 .env 中的 HEXLM_IMAGE 更新为目标发行标签（如 v3.8.1）
 docker compose --env-file .env -f deploy/compose/docker-compose.yml pull
+# 2. 启动新容器前先检查并执行版本化迁移
+docker compose --env-file .env -f deploy/compose/docker-compose.yml --profile migration run --rm dbmigrate --check
+docker compose --env-file .env -f deploy/compose/docker-compose.yml --profile migration run --rm dbmigrate
+# 3. 更新并观察容器启动
 docker compose --env-file .env -f deploy/compose/docker-compose.yml up -d
 docker compose --env-file .env -f deploy/compose/docker-compose.yml logs -f hexlm
 ```
@@ -179,7 +192,7 @@ docker compose --env-file .env -f deploy/compose/docker-compose.postgres.yml --p
 5. 使用经过人工审查的数据导出/导入方案迁移业务数据。不要在生产库上直接运行未演练的自动转换脚本。
 6. 对关键表做行数、订单金额汇总、订单状态、终端身份与权益、兑换卡状态抽样校验。
 7. 只启动一个 HexLM 实例，观察启动安全预检、慢查询、Redis 必需模式和关键 API。
-8. 验证管理后台、商城下单付款、发卡与兑换卡状态、订单和退款路径后，再恢复对外流量；新终端协议上线后再加上客户端认证与心跳。
+8. 验证管理后台、商城下单付款、发卡与兑换卡状态、订单和退款路径，以及 `/term` 终端协议的首次认证、心跳与会话重建后，再恢复对外流量。
 
 ### 回滚
 
