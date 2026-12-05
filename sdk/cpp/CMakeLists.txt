@@ -42,7 +42,10 @@ set_source_files_properties(
   PROPERTIES LANGUAGE CXX)
 target_link_libraries(hexlm_monocypher PRIVATE hexlm_build)
 # Upstream code, compiled as C++: its deliberate 64-to-32-bit narrowing is not ours to rewrite.
-target_compile_options(hexlm_monocypher PRIVATE /W3 /wd4244)
+# MSVC 19.52 (VS 2026) x86 /O2 miscompiles Monocypher's Curve25519 scalar multiplication;
+# cap 32-bit release builds of this vendored target at /O1 to avoid the codegen bug.
+target_compile_options(hexlm_monocypher PRIVATE /W3 /wd4244
+  $<$<AND:$<CONFIG:Release>,$<EQUAL:${CMAKE_SIZEOF_VOID_P},4>>:/O1>)
 
 add_library(hexlm_core OBJECT
   src/crypto/hpke.cpp
