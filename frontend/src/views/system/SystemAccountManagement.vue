@@ -1990,7 +1990,7 @@ onMounted(loadAccounts);
                                 :location="selectedSession.location"
                                 :carrier="selectedSession.carrier"
                                 empty-text="无"
-                                class="justify-self-end text-right font-sans text-sm font-medium !text-foreground !bg-transparent"
+                                class="justify-self-end whitespace-normal break-all text-right font-sans text-sm font-medium !text-foreground !bg-transparent"
                             />
                         </div>
                         <div class="grid min-h-8 grid-cols-[88px_minmax(0,1fr)] items-center gap-3 rounded-md border border-border/70 px-3 py-2">

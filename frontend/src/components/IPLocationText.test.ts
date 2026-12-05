@@ -127,6 +127,8 @@ describe('IPLocationText', () => {
     const text = wrapper.get('[data-testid="ip-location-text"]')
 
     expect(text.text()).toBe(display)
+    expect(text.classes()).toContain('inline-block')
+    expect(text.classes()).not.toContain('inline-flex')
     expect(text.classes()).toContain('truncate')
     expect(wrapper.getComponent(ThemedTooltipText).props('tooltip')).toBe(display)
   })
