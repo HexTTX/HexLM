@@ -314,7 +314,7 @@ func TestConfigureDatabaseRuntimeAppliesSQLiteSettings(t *testing.T) {
 	require.NoError(t, err)
 	sqlDB, err := db.DB()
 	require.NoError(t, err)
-	defer func() { _ = sqlDB.Close() }()
+	defer closeDatabase(db)
 
 	require.NoError(t, configureDatabaseRuntime(db, config.DatabaseConfig{
 		Type:                "sqlite",

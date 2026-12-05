@@ -71,6 +71,11 @@ func closeDatabase(db *gorm.DB) {
 	if db == nil {
 		return
 	}
+	if db.Config != nil {
+		if splitPool, ok := db.Config.ConnPool.(*sqliteReadWritePool); ok {
+			splitPool.closeReader()
+		}
+	}
 	if sqlDB, err := db.DB(); err == nil {
 		_ = sqlDB.Close()
 	}
@@ -280,6 +285,9 @@ func configureDatabaseRuntime(db *gorm.DB, dbCfg config.DatabaseConfig) error {
 		return fmt.Errorf("failed to apply sqlite runtime settings: %w", err)
 	}
 	if isSQLiteDatabase(dbCfg.Type) {
+		if err := attachSQLiteReadPool(db, dbCfg); err != nil {
+			return fmt.Errorf("failed to attach sqlite read pool: %w", err)
+		}
 		if err := registerSQLiteLockConflictCallbacks(db); err != nil {
 			return fmt.Errorf("failed to register sqlite runtime metrics: %w", err)
 		}
