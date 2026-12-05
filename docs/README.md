@@ -67,13 +67,19 @@
 - 注册量、峰值在线和请求并发的区别
 - 需要升级 Redis、MySQL/PostgreSQL 或更高规格机器的触发条件
 
-### 10. 容量压测 ([CAPACITY_TESTING.md](CAPACITY_TESTING.md))
+### 10. 日常能力评估体系 ([CAPACITY_ASSESSMENT.md](CAPACITY_ASSESSMENT.md))
+
+- 八维六字项目日常能力评估模型
+- 网络带宽、月度流量与 SQLite 内存/存储换算基准
+- 1C1G / 2C2G-5Mbps / 4C4G-3Mbps 等典型机型对照测算与选型建议
+
+### 11. 容量压测 ([CAPACITY_TESTING.md](CAPACITY_TESTING.md))
 
 - 真实客户端协议压测方法与安全前提
 - 已测的轻量协议鉴权、注册和在线会话阶梯结果
 - 目标机资源采样和结果解读边界
 
-### 11. 代码签名工具 ([CODE_SIGNING.md](CODE_SIGNING.md))
+### 12. 代码签名工具 ([CODE_SIGNING.md](CODE_SIGNING.md))
 
 - 生成与登记代码签名密钥、换钥
 - 给版本签升级清单并交给后台
