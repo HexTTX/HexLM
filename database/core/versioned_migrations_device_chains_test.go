@@ -106,9 +106,13 @@ func TestReissueAppDeviceIndexMigrationCoversObserveAuthQuery(t *testing.T) {
 	require.NoError(t, applySQLiteVersionedMigrationForTest(db, migrations[105]))
 	require.True(t, db.Migrator().HasIndex("reissue_credentials", "idx_reissue_credentials_app_device"))
 
-	// Idempotency: AutoMigrate and skipMigration106Statement both tolerate the already-present index.
+	// Idempotency: AutoMigrate and the real migration skipper dispatcher both tolerate the already-present index.
 	require.NoError(t, db.AutoMigrate(&models.ReissueCredential{}))
-	require.True(t, skipMigration106Statement(db, "create index idx_reissue_credentials_app_device on reissue_credentials(app_id, device_id, end_user_id)"))
+	require.True(t, skipAlreadyAppliedMigrationStatement(db, migrations[105], "CREATE INDEX idx_reissue_credentials_app_device ON reissue_credentials(app_id, device_id, end_user_id)"))
+	for version := range recentMigrationStatementSkippers {
+		_, wired := migrationStatementSkippers[version]
+		require.True(t, wired, "recent migration skipper %d must be registered in migrationStatementSkippers", version)
+	}
 
 	// Verify SQLite answers ObserveAuth's link-density query strictly via the covering index.
 	type planRow struct {

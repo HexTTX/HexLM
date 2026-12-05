@@ -587,6 +587,7 @@ var migrationStatementSkippers = map[int64]migrationStatementSkipper{
 	jwtKeyringsMigrationVersion:                             skipRecentMigrationStatement,
 	consoleMFAMigrationVersion:                              skipRecentMigrationStatement,
 	hotQueryIndexesMigrationVersion:                         skipRecentMigrationStatement,
+	reissueAppDeviceIndexMigrationVersion:                   skipRecentMigrationStatement,
 	productLegacyRestrictionRecoveryMigrationVersion:        skipRecentMigrationStatement,
 	cloudConfigReconciliationRecoveryMigrationVersion:       skipRecentMigrationStatement,
 	40: skipRecentMigrationStatement,
