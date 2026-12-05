@@ -100,6 +100,7 @@ Error Client::Create(Config cfg, std::unique_ptr<Client>& out) {
   // destructor's Close count out an instance that was never counted.
   std::unique_ptr<Client> c(new Client());
   c->closed_ = true;
+  c->close_done_ = true;
   std::filesystem::path dir = cfg.store_dir;
   if (dir.empty()) {
     if (Error err = DefaultDir(cfg.software_id, dir); !err.ok()) return err;
@@ -132,6 +133,7 @@ Error Client::Create(Config cfg, std::unique_ptr<Client>& out) {
     st.SetInstances(st.Instances() + 1);
   }
   c->closed_ = false;
+  c->close_done_ = false;
   out = std::move(c);
   return Error{};
 }
@@ -260,11 +262,40 @@ std::optional<pb::ReleaseOffer> Client::Release() const {
 Error Client::Close() {
   bool beating = false;
   {
-    std::lock_guard<std::mutex> lock(mu_);
-    if (closed_ || closing_) return Error{};
+    std::unique_lock<std::mutex> lock(mu_);
+    const bool on_beater = beating_ && beater_id_ == std::this_thread::get_id();
+    if (close_done_) {
+      lock.unlock();
+      if (!on_beater) JoinBeater();
+      return Error{};
+    }
+    if (closing_) {
+      if (on_beater) {
+        // Another thread is closing and waiting to join this heartbeat thread; return so the
+        // callback and BeatLoop can unwind without deadlocking.
+        return Error{};
+      }
+      closed_cv_.wait(lock, [this] { return close_done_; });
+      lock.unlock();
+      JoinBeater();
+      return Error{};
+    }
     closing_ = true;
     beating = beating_;
+    wake_.notify_all();
   }
+  struct SignalDone {
+    Client* self;
+    ~SignalDone() {
+      {
+        std::lock_guard<std::mutex> lock(self->mu_);
+        self->closed_ = true;
+        self->close_done_ = true;
+      }
+      self->closed_cv_.notify_all();
+    }
+  } signal_done{this};
+
   // The heartbeat loop stops first, so no background batch is in flight, or cancelled and put
   // back, while the telemetry this instance still holds goes out with the session up.
   if (beating) StopBeating();
@@ -781,19 +812,26 @@ void Client::StartBeating() {
   if (beating_ || closed_ || closing_) return;
   beating_ = true;
   beater_ = std::thread([this] { BeatLoop(); });
+  beater_id_ = beater_.get_id();
+}
+
+void Client::JoinBeater() {
+  std::lock_guard<std::mutex> lock(join_mu_);
+  if (beater_.joinable() && beater_.get_id() != std::this_thread::get_id()) {
+    beater_.join();
+  }
 }
 
 // Ends the heartbeat loop once Close has set closing_, and waits until it has returned.
+// Never detaches beater_: if Close is invoked from a callback on the heartbeat thread, BeatLoop
+// exits on its own and the destructor (or another non-beater Close) joins it before teardown.
 void Client::StopBeating() {
   stop_.Cancel();
-  wake_.notify_all();
-  // A callback on the heartbeat thread may close the client; that thread cannot wait for
-  // itself, so it is let go and finishes on its own once the stop takes effect.
-  if (beater_.get_id() == std::this_thread::get_id()) {
-    beater_.detach();
-  } else if (beater_.joinable()) {
-    beater_.join();
+  {
+    std::lock_guard<std::mutex> lock(mu_);
   }
+  wake_.notify_all();
+  JoinBeater();
 }
 
 // Fetches what the server held while no session was up, then keeps the session alive at the
@@ -807,6 +845,7 @@ void Client::BeatLoop() {
     uint64_t interval = 0;
     {
       std::lock_guard<std::mutex> lock(mu_);
+      if (closing_) return;
       interval = heartbeat_ms_;
     }
     if (interval == 0) interval = frames::kDefaultHeartbeatMs;

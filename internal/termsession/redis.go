@@ -6,6 +6,7 @@ import (
 	"errors"
 	"sort"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/HexTTX/HexLM/sdk/go/termcrypto"
@@ -27,8 +28,10 @@ type RedisStore struct {
 	backend *kit.SharedBackend
 	prefix  string
 
-	pendingMu sync.Mutex
-	pending   []func(*redis.Client) error
+	replayMu   sync.Mutex
+	pendingMu  sync.Mutex
+	pending    []func(*redis.Client) error
+	hasPending atomic.Bool
 }
 
 // redisSessionPrefix starts the keys of terminal sessions in Redis.
@@ -383,6 +386,7 @@ func (r *RedisStore) Create(session Session, quota int, now time.Time) ([]Sessio
 	if session.SessionID == "" || session.EndUserID == "" {
 		return nil, errors.New("terminal session needs an ID and an identity")
 	}
+	r.flushPending()
 	return r.create(session, quota, -1, now)
 }
 
@@ -391,6 +395,7 @@ func (r *RedisStore) CreateSeated(session Session, seatCap int, now time.Time) (
 	if session.SessionID == "" || session.EndUserID == "" || session.OrganizationID == "" || session.ChainID == "" {
 		return nil, errors.New("seated terminal session needs an ID, an identity, an organization and a chain")
 	}
+	r.flushPending()
 	return r.create(session, 0, max(seatCap, 0), now)
 }
 
@@ -414,6 +419,7 @@ func (r *RedisStore) lookup(answer []any) (Session, error) {
 
 // Get implements Store.
 func (r *RedisStore) Get(sessionID string, now time.Time) (Session, error) {
+	r.flushPending()
 	client, err := r.client()
 	if err != nil {
 		return Session{}, err
@@ -441,6 +447,7 @@ func (r *RedisStore) Get(sessionID string, now time.Time) (Session, error) {
 
 // Touch implements Store.
 func (r *RedisStore) Touch(sessionID string, now time.Time, ttl time.Duration) (Session, error) {
+	r.flushPending()
 	result, err := r.run(touchScript, ms(now), sessionID, ttl.Milliseconds())
 	if err != nil {
 		return Session{}, err
@@ -541,23 +548,66 @@ func (r *RedisStore) later(change func(*redis.Client) error) {
 		}
 	}
 	r.pending = append(r.pending, change)
+	r.hasPending.Store(true)
+}
+
+// requeueFront puts unfinished replay items back ahead of changes queued after replay began.
+func (r *RedisStore) requeueFront(items []func(*redis.Client) error) {
+	if len(items) == 0 {
+		return
+	}
+	r.pendingMu.Lock()
+	defer r.pendingMu.Unlock()
+	combined := make([]func(*redis.Client) error, 0, len(items)+len(r.pending))
+	combined = append(combined, items...)
+	combined = append(combined, r.pending...)
+	if len(combined) > pendingLimit {
+		combined = combined[len(combined)-pendingLimit:]
+		if kit.Logger != nil {
+			kit.Logger.Error("terminal session changes kept during the outage overflowed; the oldest was dropped")
+		}
+	}
+	r.pending = combined
+	r.hasPending.Store(true)
+}
+
+func (r *RedisStore) flushPending() {
+	if r.hasPending.Load() {
+		r.replay()
+	}
 }
 
 func (r *RedisStore) replay() {
-	r.pendingMu.Lock()
-	pending := r.pending
-	r.pending = nil
-	r.pendingMu.Unlock()
-	client, err := r.client()
-	if err != nil {
-		r.pendingMu.Lock()
-		r.pending = append(pending, r.pending...)
-		r.pendingMu.Unlock()
+	if _, err := r.client(); err != nil {
 		return
 	}
-	for _, change := range pending {
-		if err := change(client); err != nil && kit.Logger != nil {
-			kit.Logger.Warn("replaying a terminal session change failed", zap.Error(err))
+	r.replayMu.Lock()
+	defer r.replayMu.Unlock()
+	for {
+		r.pendingMu.Lock()
+		pending := r.pending
+		r.pending = nil
+		if len(pending) == 0 {
+			r.hasPending.Store(false)
+			r.pendingMu.Unlock()
+			return
+		}
+		r.pendingMu.Unlock()
+		client, err := r.client()
+		if err != nil {
+			r.requeueFront(pending)
+			return
+		}
+		for i, change := range pending {
+			if err := change(client); err != nil {
+				if errors.Is(err, kit.ErrSharedUnavailable) {
+					r.requeueFront(pending[i:])
+					return
+				}
+				if kit.Logger != nil {
+					kit.Logger.Warn("replaying a terminal session change failed", zap.Error(err))
+				}
+			}
 		}
 	}
 }
@@ -574,63 +624,99 @@ func (r *RedisStore) End(match Match, reason EndReason, now time.Time) int {
 	return r.EndWithRetry(match, reason, time.Time{}, now)
 }
 
-// EndWithRetry implements Store. While Redis is down the end is kept and replayed when it is back.
-func (r *RedisStore) EndWithRetry(match Match, reason EndReason, retryAt, now time.Time) int {
+func (r *RedisStore) endWithRetry(match Match, reason EndReason, retryAt, now time.Time) (int, error) {
 	client, sessions, err := r.matching(match)
 	if err != nil {
-		r.later(func(*redis.Client) error {
-			r.EndWithRetry(match, reason, retryAt, time.Now())
-			return nil
-		})
-		return 0
+		return 0, err
 	}
 	count := 0
 	for _, session := range sessions {
 		if !live(&session, now) {
 			continue
 		}
-		if n, err := r.runOn(client, endScript, ms(now), session.SessionID, string(reason), ms(retryAt)); err == nil && n == 1 {
+		n, err := r.runOn(client, endScript, ms(now), session.SessionID, string(reason), ms(retryAt))
+		if err != nil {
+			return count, err
+		}
+		if n == 1 {
 			count++
 		}
+	}
+	return count, nil
+}
+
+// EndWithRetry implements Store. While Redis is down the end is kept and replayed when it is back.
+func (r *RedisStore) EndWithRetry(match Match, reason EndReason, retryAt, now time.Time) int {
+	r.flushPending()
+	count, err := r.endWithRetry(match, reason, retryAt, now)
+	if errors.Is(err, kit.ErrSharedUnavailable) {
+		r.later(func(*redis.Client) error {
+			_, err := r.endWithRetry(match, reason, retryAt, time.Now())
+			return err
+		})
 	}
 	return count
 }
 
-// EndOne implements Store.
-func (r *RedisStore) EndOne(sessionID string, reason EndReason, now time.Time) bool {
+func (r *RedisStore) endOne(sessionID string, reason EndReason, now time.Time) (bool, error) {
 	client, err := r.client()
 	if err != nil {
+		return false, err
+	}
+	n, err := r.runOn(client, endScript, ms(now), sessionID, string(reason), 0)
+	if err != nil {
+		return false, err
+	}
+	return n == 1, nil
+}
+
+// EndOne implements Store.
+func (r *RedisStore) EndOne(sessionID string, reason EndReason, now time.Time) bool {
+	r.flushPending()
+	ended, err := r.endOne(sessionID, reason, now)
+	if errors.Is(err, kit.ErrSharedUnavailable) {
 		r.later(func(client *redis.Client) error {
 			_, err := r.runOn(client, endScript, ms(time.Now()), sessionID, string(reason), 0)
 			return err
 		})
-		return false
 	}
-	n, err := r.runOn(client, endScript, ms(now), sessionID, string(reason), 0)
-	return err == nil && n == 1
+	return ended
+}
+
+func (r *RedisStore) remove(match Match) (int, error) {
+	client, sessions, err := r.matching(match)
+	if err != nil {
+		return 0, err
+	}
+	count := 0
+	for _, session := range sessions {
+		n, err := r.runOn(client, removeScript, ms(time.Now()), session.SessionID)
+		if err != nil {
+			return count, err
+		}
+		if n == 1 {
+			count++
+		}
+	}
+	return count, nil
 }
 
 // Remove implements Store.
 func (r *RedisStore) Remove(match Match) int {
-	client, sessions, err := r.matching(match)
-	if err != nil {
+	r.flushPending()
+	count, err := r.remove(match)
+	if errors.Is(err, kit.ErrSharedUnavailable) {
 		r.later(func(*redis.Client) error {
-			r.Remove(match)
-			return nil
+			_, err := r.remove(match)
+			return err
 		})
-		return 0
-	}
-	count := 0
-	for _, session := range sessions {
-		if n, err := r.runOn(client, removeScript, ms(time.Now()), session.SessionID); err == nil && n == 1 {
-			count++
-		}
 	}
 	return count
 }
 
 // List implements Store; while Redis is down it lists nothing.
 func (r *RedisStore) List(match Match, now time.Time) []Session {
+	r.flushPending()
 	_, sessions, err := r.matching(match)
 	if err != nil {
 		return nil
@@ -655,32 +741,44 @@ func (r *RedisStore) SetThrottled(appID, endUserID string, on bool) int {
 	return r.setFlag(appID, endUserID, "throttled", on)
 }
 
-func (r *RedisStore) setFlag(appID, endUserID, field string, on bool) int {
+func (r *RedisStore) setFlagOnce(appID, endUserID, field string, on bool) (int, error) {
 	value := "0"
 	if on {
 		value = "1"
 	}
 	client, err := r.client()
-	if err == nil {
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		var ids []string
-		ids, err = client.SMembers(ctx, r.prefix+"u:"+endUserID).Result()
-		cancel()
-		if err = r.backend.Report(err); err == nil {
-			count := 0
-			for _, id := range ids {
-				if n, err := r.runOn(client, flagScript, ms(time.Now()), id, appID, field, value); err == nil && n == 1 {
-					count++
-				}
-			}
-			return count
+	if err != nil {
+		return 0, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	ids, err := client.SMembers(ctx, r.prefix+"u:"+endUserID).Result()
+	cancel()
+	if err = r.backend.Report(err); err != nil {
+		return 0, err
+	}
+	count := 0
+	for _, id := range ids {
+		n, err := r.runOn(client, flagScript, ms(time.Now()), id, appID, field, value)
+		if err != nil {
+			return count, err
+		}
+		if n == 1 {
+			count++
 		}
 	}
-	r.later(func(*redis.Client) error {
-		r.setFlag(appID, endUserID, field, on)
-		return nil
-	})
-	return 0
+	return count, nil
+}
+
+func (r *RedisStore) setFlag(appID, endUserID, field string, on bool) int {
+	r.flushPending()
+	count, err := r.setFlagOnce(appID, endUserID, field, on)
+	if errors.Is(err, kit.ErrSharedUnavailable) {
+		r.later(func(*redis.Client) error {
+			_, err := r.setFlagOnce(appID, endUserID, field, on)
+			return err
+		})
+	}
+	return count
 }
 
 // SetRightsDigest implements Store. Unlike the flags it is not kept for replay while Redis is down:
@@ -698,6 +796,7 @@ func (r *RedisStore) SetRightsDigest(sessionID, digest string) error {
 
 // Sweep implements Store: it clears the indexes of sessions whose keys expired in Redis.
 func (r *RedisStore) Sweep(now time.Time) int {
+	r.flushPending()
 	client, err := r.client()
 	if err != nil {
 		return 0

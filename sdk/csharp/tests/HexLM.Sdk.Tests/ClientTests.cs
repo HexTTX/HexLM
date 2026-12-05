@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
@@ -289,6 +290,40 @@ internal static class ClientTests
         Check.That(watch.ElapsedMilliseconds >= 5000, "dispose waited for the call: " + watch.ElapsedMilliseconds + " ms");
         var after = await client.ResumeAsync();
         Check.That(!after.Ok && after.Error!.Code == "closed", "calls after dispose: " + after);
+    }
+
+    [Test]
+    public static async Task AbandonedClientFinalizesAndEndsSessionWithoutDispose()
+    {
+        using var server = new TestServer();
+        var account = JsonValue.Object();
+        account.Set("user_name", JsonValue.From("gc-user"));
+        account.Set("password", JsonValue.From(TestServer.Password));
+        server.Call("POST", "/_test/users", account);
+        using var dir = new TempDir();
+
+        await SignInAndAbandonAsync(server, dir.Path);
+        Check.Require(server.Count("/_test/sessions") == 1, "session active before GC");
+
+        for (var i = 0; i < 10 && server.Count("/_test/sessions") != 0; i++)
+        {
+            GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true);
+            GC.WaitForPendingFinalizers();
+            GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true);
+            if (server.Count("/_test/sessions") != 0)
+            {
+                await Task.Delay(50);
+            }
+        }
+
+        Check.That(server.Count("/_test/sessions") == 0, "finalizer closed native client and ended session");
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static async Task SignInAndAbandonAsync(TestServer server, string dir)
+    {
+        var client = Check.Ok(HexlmClient.Create(server.Config(dir)), "create");
+        Check.Ok(await client.SignInAccountAsync("gc-user", TestServer.Password), "sign in");
     }
 
     private static void RegisterDog(TestServer server, string keyVer, string publicKey, string serial)

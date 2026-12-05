@@ -9,7 +9,9 @@ import (
 
 	"github.com/HexTTX/HexLM/sdk/go/termclient"
 	"github.com/HexTTX/HexLM/sdk/go/termv1"
+	"hexlm/config"
 	"hexlm/database/models"
+	"hexlm/internal/kit"
 	"hexlm/internal/services"
 	"hexlm/internal/termsession"
 
@@ -196,4 +198,110 @@ func TestReissueIsRefusedLikeASignIn(t *testing.T) {
 	require.NoError(t, err)
 	result, _ = h.rebuild(fresh)
 	require.Equal(t, termv1.Status_STATUS_VERSION_REVOKED, result.Status)
+}
+
+func TestReissueRejectsOutOfWindowTimestampsAndPreservesChainOnDelayedReplay(t *testing.T) {
+	h := newHarness(t, nil)
+	h.createAccount("alice")
+	first := h.mustSignIn(accountIdentity("alice", password, "pc-1"))
+	window := config.GetTerminalTimeWindow()
+
+	// Stale and future timestamps outside the window must fail with CLOCK_SKEW before touching the chain.
+	staleReq, err := termclient.NewReissue(h.wireVersion(), first.ReissueKeyID, first.ReissueKey, h.now.Add(-window-time.Second))
+	require.NoError(t, err)
+	result, _ := h.sendReissue(staleReq)
+	require.Equal(t, termv1.Status_STATUS_CLOCK_SKEW, result.Status)
+
+	futureReq, err := termclient.NewReissue(h.wireVersion(), first.ReissueKeyID, first.ReissueKey, h.now.Add(window+time.Second))
+	require.NoError(t, err)
+	result, _ = h.sendReissue(futureReq)
+	require.Equal(t, termv1.Status_STATUS_CLOCK_SKEW, result.Status)
+
+	// A valid rebuild succeeds and retains its cached replay answer for at least 2*window.
+	req, err := termclient.NewReissue(h.wireVersion(), first.ReissueKeyID, first.ReissueKey, h.now)
+	require.NoError(t, err)
+	result, second := h.sendReissue(req)
+	require.Equal(t, termv1.Status_STATUS_SUCCESS, result.Status)
+	require.GreaterOrEqual(t, h.cache.ttls["term:reissue:answer:"+first.ReissueKeyID], 2*window)
+	chainID := h.sessionChain(second.Session.ID)
+
+	// Replaying the exact same frame past the replay grace window but still inside the timestamp
+	// window returns the cached answer and never revokes the chain.
+	h.now = h.now.Add(config.GetTerminalReissueReplayWindow() + 30*time.Second)
+	again, resent := h.sendReissue(req)
+	require.Equal(t, termv1.Status_STATUS_SUCCESS, again.Status)
+	require.Equal(t, second.Session.ID, resent.Session.ID)
+	require.Equal(t, termv1.Status_STATUS_SUCCESS, h.heartbeat(second.Session))
+
+	// Replaying that captured frame after the timestamp window expires is rejected with CLOCK_SKEW
+	// before reaching stale-key revocation, even after the cached answer is gone.
+	h.now = h.now.Add(window)
+	h.cache.forget("term:reissue:answer:")
+	delayed, _ := h.sendReissue(req)
+	require.Equal(t, termv1.Status_STATUS_CLOCK_SKEW, delayed.Status)
+	var chain models.ReissueCredential
+	require.NoError(t, h.db.Take(&chain, "chain_id = ?", chainID).Error)
+	require.Nil(t, chain.RevokedAt, "a delayed replay of an old frame must not revoke the chain")
+	require.Equal(t, termv1.Status_STATUS_SUCCESS, h.heartbeat(second.Session))
+}
+
+func TestReissueClonedKeyWithNewNoncePastReplayWindowStillRevokes(t *testing.T) {
+	h := newHarness(t, nil)
+	h.createAccount("alice")
+	first := h.mustSignIn(accountIdentity("alice", password, "pc-1"))
+	result, second := h.rebuild(first)
+	require.Equal(t, termv1.Status_STATUS_SUCCESS, result.Status)
+	chainID := h.sessionChain(second.Session.ID)
+
+	// Past the replay grace window (while the exact-frame answer is still cached for 2*window),
+	// a brand-new frame proving the old key must still revoke the copied chain.
+	h.now = h.now.Add(config.GetTerminalReissueReplayWindow() + time.Second)
+	result, _ = h.rebuild(first)
+	require.Equal(t, termv1.Status_STATUS_REISSUE_KEY_INVALID, result.Status)
+	var chain models.ReissueCredential
+	require.NoError(t, h.db.Take(&chain, "chain_id = ?", chainID).Error)
+	require.NotNil(t, chain.RevokedAt)
+	require.Equal(t, termv1.Status_STATUS_SESSION_EXPIRED, h.heartbeat(second.Session))
+}
+
+type flakyCreateStore struct {
+	termsession.Store
+	failCreate error
+}
+
+func (f *flakyCreateStore) Create(session termsession.Session, quota int, now time.Time) ([]termsession.Session, error) {
+	if f.failCreate != nil {
+		return nil, f.failCreate
+	}
+	return f.Store.Create(session, quota, now)
+}
+
+func TestReissueDoesNotRotateChainWhenSessionCreateFails(t *testing.T) {
+	var flaky *flakyCreateStore
+	h := newHarness(t, func(h *harness) {
+		flaky = &flakyCreateStore{Store: h.store}
+		h.storeOverride = flaky
+	})
+	h.createAccount("alice")
+	first := h.mustSignIn(accountIdentity("alice", password, "pc-1"))
+	chainID := h.sessionChain(first.Session.ID)
+
+	// Shared session store is temporarily down: reissue must return temporarily unavailable
+	// without rotating the chain or marking the key stale.
+	flaky.failCreate = kit.ErrSharedUnavailable
+	result, _ := h.rebuild(first)
+	require.Equal(t, termv1.Status_STATUS_TEMPORARILY_UNAVAILABLE, result.Status)
+	var chain models.ReissueCredential
+	require.NoError(t, h.db.Take(&chain, "chain_id = ?", chainID).Error)
+	require.EqualValues(t, 1, chain.Generation)
+	require.Equal(t, first.ReissueKeyID, chain.ReissueKeyID)
+	require.Nil(t, chain.RevokedAt)
+
+	// Once shared storage recovers, retrying with the same reissue key succeeds cleanly.
+	flaky.failCreate = nil
+	h.now = h.now.Add(5 * time.Second)
+	result, second := h.rebuild(first)
+	require.Equal(t, termv1.Status_STATUS_SUCCESS, result.Status)
+	require.EqualValues(t, 2, h.chainOf(second.Session.ID).Generation)
+	require.Equal(t, termv1.Status_STATUS_SUCCESS, h.heartbeat(second.Session))
 }

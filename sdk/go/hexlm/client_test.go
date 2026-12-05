@@ -460,3 +460,73 @@ func TestBootstrapRetriesAdmissionFullWithSkewedClock(t *testing.T) {
 		t.Fatalf("reissue should retry admission full: %v", err)
 	}
 }
+
+func TestConcurrentDoRotationSignOutAndCloseAreRaceFree(t *testing.T) {
+	s := newFakeServer(t)
+	cfg := newTestConfig(t, s)
+	c, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.SignIn(context.Background(), account("race-user")); err != nil {
+		_ = c.Close()
+		t.Fatal(err)
+	}
+
+	var wg sync.WaitGroup
+	stop := make(chan struct{})
+	for range 6 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+				}
+				ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+				_, _ = c.Do(ctx, &termv1.DailyPlain{Action: termv1.Action_ACTION_VAR_FETCH,
+					Body: &termv1.DailyPlain_VarFetch{VarFetch: &termv1.VarFetchReq{Keys: []string{"motd"}}}})
+				cancel()
+			}
+		}()
+	}
+
+	// Trigger multiple session rebuilds while concurrent Do calls are signing and sending.
+	for range 4 {
+		time.Sleep(15 * time.Millisecond)
+		s.dropSessions()
+	}
+	time.Sleep(25 * time.Millisecond)
+
+	// Concurrently close, sign out, and check offline while Do workers are still running.
+	var closeWG sync.WaitGroup
+	for range 3 {
+		closeWG.Add(1)
+		go func() {
+			defer closeWG.Done()
+			_ = c.Close()
+		}()
+	}
+	closeWG.Add(2)
+	go func() {
+		defer closeWG.Done()
+		_ = c.SignOut(context.Background())
+	}()
+	go func() {
+		defer closeWG.Done()
+		_, _ = c.Offline(context.Background())
+	}()
+
+	close(stop)
+	closeWG.Wait()
+	wg.Wait()
+
+	if err := c.SignOut(context.Background()); !errors.Is(err, ErrClosed) {
+		t.Fatalf("SignOut after Close: got %v, want ErrClosed", err)
+	}
+	if _, err := c.Offline(context.Background()); !errors.Is(err, ErrClosed) {
+		t.Fatalf("Offline after Close: got %v, want ErrClosed", err)
+	}
+}

@@ -6,6 +6,7 @@ import ctypes
 import json
 import os
 import threading
+import weakref
 from collections.abc import Callable, Iterable, Mapping
 from typing import Any, TypeVar
 
@@ -78,6 +79,40 @@ def sdk_version() -> str:
     return raw.decode("utf-8") if raw else ""
 
 
+class _NativeState:
+    """Owns the native client handle and ctypes callbacks separately from HexlmClient.
+
+    Keeping callback objects here with weakref trampolines breaks the self -> callbacks -> self
+    reference cycle, while passing this state to weakref.finalize keeps the trampolines alive
+    until hexlm_destroy finishes even if the caller never calls close().
+    """
+
+    def __init__(self, callbacks: list[Any], destroy: Callable[[Any], None]) -> None:
+        self.cond = threading.Condition()
+        self.in_flight = 0
+        self.closed = False
+        self.handle = ctypes.c_void_p()
+        self.callbacks = callbacks
+        self._destroy = destroy
+        self._destroy_lock = threading.Lock()
+
+    def close(self) -> None:
+        with self._destroy_lock:
+            with self.cond:
+                if self.closed:
+                    return
+                self.closed = True
+                while self.in_flight:
+                    self.cond.wait()
+                handle, self.handle = self.handle, ctypes.c_void_p()
+            try:
+                if handle.value:
+                    self._destroy(handle)
+            finally:
+                # Drop ctypes trampolines only after hexlm_destroy has joined SDK threads.
+                self.callbacks.clear()
+
+
 class HexlmClient:
     """One instance of the host's software talking to the HexLM server.
 
@@ -107,39 +142,81 @@ class HexlmClient:
             HexlmError: "invalid_argument" for a bad config, "system" when hexlm.dll cannot load.
         """
         self._config = config
-        self._cond = threading.Condition()
-        self._in_flight = 0
-        self._closed = False
-        self._handle = ctypes.c_void_p()
         self.on_message: Callable[[HexlmMessage], None] | None = None
         self.on_session_end: Callable[[SessionEnd], None] | None = None
         self.on_oauth_prompt: Callable[[OAuthPrompt], None] | None = None
         self.confirm_rebind: Callable[[], bool] | None = None
 
-        # The ctypes callbacks are kept on the instance so they live as long as hexlm.dll may
-        # call them, which is until hexlm_destroy returns.
+        # Trampolines hold only a weakref to self to avoid a reference cycle, while _NativeState
+        # roots the ctypes callback objects until hexlm_destroy returns.
+        self_ref = weakref.ref(self)
+        callbacks: list[Any] = []
         hooks = _native.Hooks()
-        self._callbacks: list[Any] = []
-        hooks.on_event = self._keep(_native.EVENT_FN(self._on_event))
-        hooks.on_confirm = self._keep(_native.CONFIRM_FN(self._on_confirm))
+
+        def keep(cb: T) -> T:
+            callbacks.append(cb)
+            return cb
+
+        def on_event(user: int | None, event_json: bytes | None) -> None:
+            client = self_ref()
+            if client is not None:
+                client._on_event(user, event_json)
+
+        def on_confirm(user: int | None, question_json: bytes | None) -> int:
+            client = self_ref()
+            return client._on_confirm(user, question_json) if client is not None else 0
+
+        hooks.on_event = keep(_native.EVENT_FN(on_event))
+        hooks.on_confirm = keep(_native.CONFIRM_FN(on_confirm))
         if config.dog is not None:
-            hooks.dog_sign = self._keep(_native.DOG_SIGN_FN(self._on_dog_sign))
+            def on_dog_sign(user: int | None, message: Any, length: int, signature: Any) -> int:
+                client = self_ref()
+                return (
+                    client._on_dog_sign(user, message, length, signature)
+                    if client is not None else 0
+                )
+
+            hooks.dog_sign = keep(_native.DOG_SIGN_FN(on_dog_sign))
         if config.store is not None:
-            hooks.store_load = self._keep(_native.STORE_LOAD_FN(self._on_store_load))
-            hooks.store_save = self._keep(_native.STORE_SAVE_FN(self._on_store_save))
-            hooks.store_delete = self._keep(_native.STORE_DELETE_FN(self._on_store_delete))
+            def on_store_load(user: int | None, buffer: Any, capacity: int, length: Any) -> int:
+                client = self_ref()
+                return (
+                    client._on_store_load(user, buffer, capacity, length)
+                    if client is not None else -1
+                )
+
+            def on_store_save(user: int | None, data: Any, length: int) -> int:
+                client = self_ref()
+                return (
+                    client._on_store_save(user, data, length)
+                    if client is not None else -1
+                )
+
+            def on_store_delete(user: int | None) -> int:
+                client = self_ref()
+                return client._on_store_delete(user) if client is not None else -1
+
+            hooks.store_load = keep(_native.STORE_LOAD_FN(on_store_load))
+            hooks.store_save = keep(_native.STORE_SAVE_FN(on_store_save))
+            hooks.store_delete = keep(_native.STORE_DELETE_FN(on_store_delete))
         try:
             lib = _native.dll()
         except OSError as e:
+            callbacks.clear()
             raise HexlmError("system", -9, f"hexlm.dll cannot be loaded: {e}") from None
+        state = _NativeState(callbacks, lib.hexlm_destroy)
         error = ctypes.c_void_p()
         code = lib.hexlm_create(
-            _dumps(_config_json(config)), ctypes.byref(hooks), ctypes.byref(self._handle),
+            _dumps(_config_json(config)), ctypes.byref(hooks), ctypes.byref(state.handle),
             ctypes.byref(error),
         )
         error_text = _native.take_string(error)
         if code != 0:
+            state.callbacks.clear()
             raise HexlmError.from_json(code, error_text)
+        self._state = state
+        # weakref.finalize also registers with atexit by default, covering both GC and shutdown.
+        self._finalizer = weakref.finalize(self, state.close)
         try:
             self._device_id = str(self._call("device_id", {}).get("device_id", ""))
         except HexlmError:
@@ -162,15 +239,8 @@ class HexlmClient:
 
         Calling it again does nothing.
         """
-        with self._cond:
-            if self._closed:
-                return
-            self._closed = True
-            while self._in_flight:
-                self._cond.wait()
-            handle, self._handle = self._handle, ctypes.c_void_p()
-        if handle.value:
-            _native.dll().hexlm_destroy(handle)
+        self._finalizer.detach()
+        self._state.close()
 
     # Session
 
@@ -486,10 +556,6 @@ class HexlmClient:
 
     # Plumbing
 
-    def _keep(self, callback: T) -> T:
-        self._callbacks.append(callback)
-        return callback
-
     def _request_code(self, method: str, user_name: str, answer: HumanAnswer | None) -> CodeSent:
         request: dict[str, Any] = {"user_name": user_name}
         if answer is not None:
@@ -514,11 +580,12 @@ class HexlmClient:
         """Runs one hexlm_call; ctypes releases the GIL for its duration."""
         seconds = self._config.call_timeout if timeout is None else timeout
         request["timeout_ms"] = max(1, int(seconds * 1000))
-        with self._cond:
-            if self._closed or not self._handle.value:
+        state = self._state
+        with state.cond:
+            if state.closed or not state.handle.value:
                 raise HexlmError("closed", -4, "the client was closed")
-            handle = self._handle
-            self._in_flight += 1
+            handle = state.handle
+            state.in_flight += 1
         try:
             response = ctypes.c_void_p()
             code = _native.dll().hexlm_call(
@@ -526,9 +593,9 @@ class HexlmClient:
             )
             text = _native.take_string(response)
         finally:
-            with self._cond:
-                self._in_flight -= 1
-                self._cond.notify_all()
+            with state.cond:
+                state.in_flight -= 1
+                state.cond.notify_all()
         if code != 0:
             raise HexlmError.from_json(code, text)
         try:

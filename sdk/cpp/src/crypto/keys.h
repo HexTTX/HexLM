@@ -91,8 +91,8 @@ class Session {
 bool RequestMac(std::string_view sign_key, std::initializer_list<std::string_view> parts,
                 std::string& mac);
 
-/// Encrypts the inner nonce of a reissue request under the reissue request key. Each reissue
-/// key seals exactly one request, which is why its zero nonce never repeats under a key.
+/// Encrypts the inner nonce of a reissue request under the reissue request key with a
+/// per-request 12-byte IV derived from aad and nonce, prepending the IV to the ciphertext.
 bool SealReissueNonce(std::string_view reissue_key, std::string_view aad, std::string_view nonce,
                       std::string& out);
 /// Decrypts a reissue response envelope with the old reissue key.

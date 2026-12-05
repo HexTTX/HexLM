@@ -196,22 +196,57 @@ func mac(key []byte, parts ...[]byte) [MACSize]byte {
 	return out
 }
 
-// A reissue key is used once, so both reissue directions seal with a zero IV.
+// Reissue response envelopes are sealed once per old reissue key, so they use a zero IV.
 var zeroIV [IVSize]byte
 
-// SealReissueNonce encrypts the inner nonce of a reissue request under the reissue request key.
+const reissueReqIVPrefix = "hexlm/reissue-req-iv/v1\x00"
+
+// reissueReqIV derives a per-request 12-byte GCM IV from aad and nonce so retrying a reissue
+// frame under the same reissue key never reuses an IV.
+func reissueReqIV(aad, nonce []byte) [IVSize]byte {
+	h := sha256.New()
+	h.Write([]byte(reissueReqIVPrefix))
+	var lenBuf [4]byte
+	binary.BigEndian.PutUint32(lenBuf[:], uint32(len(aad))) // #nosec G115 -- boot AAD fits well within uint32
+	h.Write(lenBuf[:])
+	h.Write(aad)
+	h.Write(nonce)
+	sum := h.Sum(nil)
+	var iv [IVSize]byte
+	copy(iv[:], sum[:IVSize])
+	return iv
+}
+
+// SealReissueNonce encrypts the inner nonce of a reissue request under the reissue request key
+// with a per-request IV derived from aad and nonce, prepending the 12-byte IV to the ciphertext.
 func SealReissueNonce(reissueKey, aad, nonce []byte) ([]byte, error) {
 	if err := checkSecret("reissue key", reissueKey); err != nil {
 		return nil, err
 	}
-	// #nosec G407 -- each reissue key seals exactly one request, so the zero IV never repeats under a key.
-	return newGCM(Derive(reissueKey, LabelReissueReq, AEADKeySize)).Seal(nil, zeroIV[:], nonce, aad), nil
+	iv := reissueReqIV(aad, nonce)
+	aead := newGCM(Derive(reissueKey, LabelReissueReq, AEADKeySize))
+	out := make([]byte, IVSize, IVSize+len(nonce)+aead.Overhead())
+	copy(out, iv[:])
+	return aead.Seal(out, iv[:], nonce, aad), nil
 }
 
-// OpenReissueNonce decrypts a reissue nonce ciphertext; success proves the
-// sender holds the reissue key.
+// OpenReissueNonce decrypts a reissue nonce ciphertext; success proves the sender holds the
+// reissue key. It accepts both iv||ciphertext frames and legacy zero-IV ciphertexts.
 func OpenReissueNonce(reissueKey, aad, ciphertext []byte) ([]byte, error) {
-	return openZeroIV(reissueKey, LabelReissueReq, aad, ciphertext)
+	if err := checkSecret("reissue key", reissueKey); err != nil {
+		return nil, err
+	}
+	aead := newGCM(Derive(reissueKey, LabelReissueReq, AEADKeySize))
+	if len(ciphertext) >= IVSize+aead.Overhead() {
+		if out, err := aead.Open(nil, ciphertext[:IVSize], ciphertext[IVSize:], aad); err == nil {
+			return out, nil
+		}
+	}
+	out, err := aead.Open(nil, zeroIV[:], ciphertext, aad)
+	if err != nil {
+		return nil, ErrOpen
+	}
+	return out, nil
 }
 
 // SealReissueEnvelope encrypts new session material under the key encryption

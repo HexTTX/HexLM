@@ -38,13 +38,17 @@ type Client struct {
 	http     *http.Client
 	pins     *pinGuard // nil without Config.CertPins
 	store    Store
+	areaMu   sync.RWMutex
 	area     sharedArea
+	areaClosed bool
 	deviceID string
 	jitter   time.Duration
 	offsetMs atomic.Int64 // server time minus local time, from the last response
 
 	mu        sync.Mutex
+	closing   bool
 	closed    bool
+	closeDone chan struct{}
 	gen       uint64              // generation of the shared session this view was built from
 	session   *termclient.Session // nil until a session is adopted
 	heartbeat time.Duration
@@ -134,10 +138,11 @@ func New(cfg Config) (*Client, error) {
 		area:     area,
 		deviceID: device,
 		jitter:   max(jitter, 0),
-		shown:    map[string]struct{}{},
-		teleDue:  make(chan struct{}, 1),
-		stop:     make(chan struct{}),
-		done:     make(chan struct{}),
+		shown:     map[string]struct{}{},
+		teleDue:   make(chan struct{}, 1),
+		stop:      make(chan struct{}),
+		done:      make(chan struct{}),
+		closeDone: make(chan struct{}),
 	}
 	unlock, err := area.lock(context.Background())
 	if err != nil {
@@ -159,11 +164,10 @@ func (c *Client) Resume(ctx context.Context) error {
 	if c.isClosed() {
 		return ErrClosed
 	}
-	unlock, err := c.area.lock(ctx)
+	st, unlock, err := c.lockArea(ctx)
 	if err != nil {
 		return err
 	}
-	st := c.area.state()
 	if st.active() {
 		err = c.adoptLocked(st)
 		unlock()
@@ -199,11 +203,11 @@ func (c *Client) SignIn(ctx context.Context, identity *termv1.IdentityPlain) err
 	if c.isClosed() {
 		return ErrClosed
 	}
-	unlock, err := c.area.lock(ctx)
+	st, unlock, err := c.lockArea(ctx)
 	if err != nil {
 		return err
 	}
-	err = c.firstAuthLocked(ctx, c.area.state(), identity)
+	err = c.firstAuthLocked(ctx, st, identity)
 	unlock()
 	if err == nil {
 		c.startBeating()
@@ -306,12 +310,16 @@ func (c *Client) Release() *termv1.ReleaseOffer {
 // chain stays for the next Resume.
 func (c *Client) Close() error {
 	c.mu.Lock()
-	if c.closed {
+	if c.closing {
 		c.mu.Unlock()
+		<-c.closeDone
 		return nil
 	}
+	c.closing = true
 	beating := c.beating
 	c.mu.Unlock()
+	defer close(c.closeDone)
+
 	// The heartbeat goroutine stops first, so no background batch is in flight, or cancelled
 	// and put back, while the rest of the queue goes out.
 	if beating {
@@ -321,21 +329,20 @@ func (c *Client) Close() error {
 	_ = c.Flush(flushCtx)
 	cancelFlush()
 	c.mu.Lock()
-	if c.closed {
-		c.mu.Unlock()
-		return nil
-	}
 	c.closed = true
-	beating = c.beating
 	c.mu.Unlock()
-	if beating {
-		c.stopBeating()
-	}
+
+	// Drain every active in-process user of c.area before unmapping the shared memory section.
+	c.areaMu.Lock()
+	c.areaClosed = true
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	unlock, err := c.area.lock(ctx)
 	if err != nil {
-		return errors.Join(err, c.area.close())
+		closeErr := c.area.close()
+		c.areaMu.Unlock()
+		c.dropSession()
+		return errors.Join(err, closeErr)
 	}
 	st := c.area.state()
 	remaining := st.instances()
@@ -353,21 +360,25 @@ func (c *Client) Close() error {
 		st.endSession()
 	}
 	unlock()
+	closeErr := c.area.close()
+	c.areaMu.Unlock()
 	if session != nil {
 		c.sendEnd(ctx, session, seq)
 	}
 	c.dropSession()
-	return c.area.close()
+	return closeErr
 }
 
 // SignOut ends the session for every instance and forgets the device chain on this machine, so
 // the next start asks the host to sign in.
 func (c *Client) SignOut(ctx context.Context) error {
-	unlock, err := c.area.lock(ctx)
+	if c.isClosed() {
+		return ErrClosed
+	}
+	st, unlock, err := c.lockArea(ctx)
 	if err != nil {
 		return err
 	}
-	st := c.area.state()
 	var session *termclient.Session
 	var seq uint64
 	if st.active() && c.adoptLocked(st) == nil {
@@ -389,6 +400,25 @@ func (c *Client) isClosed() bool {
 	return c.closed
 }
 
+// lockArea holds areaMu for reading while acquiring the shared area lock, ensuring Close cannot
+// unmap shared memory or close OS handles while another goroutine is using them.
+func (c *Client) lockArea(ctx context.Context) (sharedState, func(), error) {
+	c.areaMu.RLock()
+	if c.areaClosed {
+		c.areaMu.RUnlock()
+		return nil, nil, ErrClosed
+	}
+	unlock, err := c.area.lock(ctx)
+	if err != nil {
+		c.areaMu.RUnlock()
+		return nil, nil, err
+	}
+	return c.area.state(), func() {
+		unlock()
+		c.areaMu.RUnlock()
+	}, nil
+}
+
 // next hands out the session and sequence number for one request, rebuilding the session first
 // when its sequence numbers run close to the limit.
 func (c *Client) next(ctx context.Context) (*termclient.Session, uint64, uint64, error) {
@@ -396,11 +426,10 @@ func (c *Client) next(ctx context.Context) (*termclient.Session, uint64, uint64,
 		if c.isClosed() {
 			return nil, 0, 0, ErrClosed
 		}
-		unlock, err := c.area.lock(ctx)
+		st, unlock, err := c.lockArea(ctx)
 		if err != nil {
 			return nil, 0, 0, err
 		}
-		st := c.area.state()
 		if !st.active() {
 			unlock()
 			c.dropSession()
@@ -455,16 +484,14 @@ func (c *Client) adoptLocked(st sharedState) error {
 		}
 	}
 	c.mu.Lock()
-	old := c.session
+	// Published sessions are immutable because concurrent Do/beat callers may still be signing
+	// with the previous pointer; dropping the reference lets GC reclaim it safely.
 	c.session, c.gen = session, st.generation()
 	c.heartbeat = time.Duration(heartbeatMs) * time.Millisecond // #nosec G115 -- a pace in milliseconds
 	if c.heartbeat <= 0 {
 		c.heartbeat = termclient.DefaultHeartbeatInterval
 	}
 	c.mu.Unlock()
-	if old != nil {
-		old.Wipe()
-	}
 	return nil
 }
 
@@ -480,15 +507,12 @@ func (c *Client) rightsMissing() bool {
 	return c.rights == nil
 }
 
-// dropSession wipes this process's copy of the session keys.
+// dropSession releases this process's reference to the current session without mutating it in
+// place, so concurrent callers holding the pointer finish signing without racing.
 func (c *Client) dropSession() {
 	c.mu.Lock()
-	old := c.session
 	c.session = nil
 	c.mu.Unlock()
-	if old != nil {
-		old.Wipe()
-	}
 }
 
 // identityKind names the mode of an identity and fills in the device identifier it carries.
@@ -716,11 +740,11 @@ func (c *Client) publishLocked(st sharedState, srvTime time.Time, boot *termclie
 // rebuild replaces a session the server no longer knows. Another instance may have rebuilt it
 // already; then this one only adopts the new generation.
 func (c *Client) rebuild(ctx context.Context, gen uint64) error {
-	unlock, err := c.area.lock(ctx)
+	st, unlock, err := c.lockArea(ctx)
 	if err != nil {
 		return err
 	}
-	err = c.rebuildLocked(ctx, c.area.state(), gen)
+	err = c.rebuildLocked(ctx, st, gen)
 	unlock()
 	c.report()
 	return err
@@ -754,11 +778,11 @@ func (c *Client) rebuildLocked(ctx context.Context, st sharedState, gen uint64) 
 func (c *Client) endSession(gen uint64, status termv1.Status, reject *termv1.RejectPayload, signIn bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), requestTimeout)
 	defer cancel()
-	unlock, err := c.area.lock(ctx)
+	st, unlock, err := c.lockArea(ctx)
 	if err != nil {
 		return
 	}
-	c.endSessionLocked(c.area.state(), gen, status, reject, signIn)
+	c.endSessionLocked(st, gen, status, reject, signIn)
 	unlock()
 	c.report()
 }
@@ -939,7 +963,7 @@ func (c *Client) startJitter(ctx context.Context) error {
 // startBeating starts the heartbeat loop once a session is in place.
 func (c *Client) startBeating() {
 	c.mu.Lock()
-	if c.beating || c.closed {
+	if c.beating || c.closed || c.closing {
 		c.mu.Unlock()
 		return
 	}
@@ -999,11 +1023,10 @@ func (c *Client) beatLoop() {
 func (c *Client) beat(ctx context.Context) {
 	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
 	defer cancel()
-	unlock, err := c.area.lock(ctx)
+	st, unlock, err := c.lockArea(ctx)
 	if err != nil {
 		return
 	}
-	st := c.area.state()
 	if !st.active() || c.adoptLocked(st) != nil {
 		unlock()
 		return

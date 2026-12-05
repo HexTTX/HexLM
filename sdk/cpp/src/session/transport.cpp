@@ -8,6 +8,8 @@
 #pragma comment(lib, "winhttp.lib")
 
 #include <algorithm>
+#include <chrono>
+#include <condition_variable>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -128,10 +130,62 @@ std::shared_ptr<InternetHandle> WinHttpTransport::ConnectionFor(const std::wstri
   return handle;
 }
 
+struct AsyncRequestState {
+  std::mutex mu;
+  std::condition_variable cv;
+  bool cancelled = false;
+  bool closed = false;
+  bool ready = false;
+  DWORD status = 0;
+  DWORD error = 0;
+  DWORD bytes = 0;
+};
+
+void CALLBACK OnWinHttpStatus(HINTERNET, DWORD_PTR context, DWORD status, LPVOID info,
+                              DWORD info_len) {
+  auto* state = reinterpret_cast<AsyncRequestState*>(context);
+  if (!state) return;
+  std::lock_guard<std::mutex> lock(state->mu);
+  switch (status) {
+    case WINHTTP_CALLBACK_STATUS_HANDLE_CLOSING:
+      state->closed = true;
+      state->cv.notify_all();
+      return;
+    case WINHTTP_CALLBACK_STATUS_SENDREQUEST_COMPLETE:
+    case WINHTTP_CALLBACK_STATUS_HEADERS_AVAILABLE:
+      state->status = status;
+      state->ready = true;
+      state->cv.notify_all();
+      return;
+    case WINHTTP_CALLBACK_STATUS_DATA_AVAILABLE:
+      state->status = status;
+      state->bytes = (info && info_len >= sizeof(DWORD)) ? *static_cast<const DWORD*>(info) : 0;
+      state->ready = true;
+      state->cv.notify_all();
+      return;
+    case WINHTTP_CALLBACK_STATUS_READ_COMPLETE:
+      state->status = status;
+      state->bytes = info_len;
+      state->ready = true;
+      state->cv.notify_all();
+      return;
+    case WINHTTP_CALLBACK_STATUS_REQUEST_ERROR:
+      state->status = status;
+      if (info && info_len >= sizeof(WINHTTP_ASYNC_RESULT)) {
+        state->error = static_cast<const WINHTTP_ASYNC_RESULT*>(info)->dwError;
+      }
+      state->ready = true;
+      state->cv.notify_all();
+      return;
+    default:
+      return;
+  }
+}
+
 Error WinHttpTransport::Send(std::string_view method, std::string_view url,
                              std::string_view content_type, std::string_view body,
                              const Ctx& ctx, HttpResponse& out, const BodySink& sink) {
-  if (ctx.Done()) return Error::Of(ErrorCode::kCancelled);
+  if (ctx.Done() || ctx.RemainingMs() <= 0) return Error::Of(ErrorCode::kCancelled);
   const std::wstring wide_url = util::Widen(url);
   URL_COMPONENTS parts{};
   parts.dwStructSize = sizeof parts;
@@ -153,31 +207,56 @@ Error WinHttpTransport::Send(std::string_view method, std::string_view url,
   }
   const std::wstring verb = util::Widen(method);
   const DWORD flags = parts.nScheme == INTERNET_SCHEME_HTTPS ? WINHTTP_FLAG_SECURE : 0;
-  HINTERNET raw = WinHttpOpenRequest(connection->get(), verb.c_str(), path.c_str(), nullptr,
-                                     WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, flags);
-  if (!raw) return Error::Of(ErrorCode::kNetwork, LastErrorText("WinHttpOpenRequest"));
+  HINTERNET request = WinHttpOpenRequest(connection->get(), verb.c_str(), path.c_str(), nullptr,
+                                         WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, flags);
+  if (!request) return Error::Of(ErrorCode::kNetwork, LastErrorText("WinHttpOpenRequest"));
 
-  // Cancel closes the request handle from the cancelling thread, which makes the blocked call
-  // here return. Whoever gets to the handle first closes it, exactly once.
-  std::mutex handle_mu;
-  HINTERNET request = raw;
-  bool aborted = false;
+  // Buffers and async state are declared before the close guard so WinHTTP always delivers
+  // HANDLE_CLOSING before any referenced buffer or state is destroyed.
+  const std::wstring header =
+      content_type.empty() ? std::wstring() : L"Content-Type: " + util::Widen(content_type);
+  std::string response;
+  std::string piece;
+  AsyncRequestState state;
+  bool callback_registered = false;
+
+  // All WinHttp* calls on request (including WinHttpCloseHandle) stay on this thread; OnCancel
+  // only signals state.cv so a cancelled handle can never be closed or recycled mid-call.
   auto close_request = [&] {
-    std::lock_guard<std::mutex> lock(handle_mu);
-    if (request) {
-      WinHttpCloseHandle(request);
-      request = nullptr;
+    if (!request) return;
+    HINTERNET to_close = request;
+    request = nullptr;
+    WinHttpCloseHandle(to_close);
+    if (callback_registered) {
+      std::unique_lock<std::mutex> lock(state.mu);
+      state.cv.wait(lock, [&] { return state.closed; });
     }
   };
+  struct CloseGuard {
+    decltype(close_request)& fn;
+    ~CloseGuard() { fn(); }
+  } close_guard{close_request};
+
+  DWORD_PTR context_val = reinterpret_cast<DWORD_PTR>(&state);
+  if (!WinHttpSetOption(request, WINHTTP_OPTION_CONTEXT_VALUE, &context_val, sizeof context_val)) {
+    return Error::Of(ErrorCode::kNetwork, LastErrorText("WinHttpSetOption"));
+  }
+  if (WinHttpSetStatusCallback(request, &OnWinHttpStatus,
+                               WINHTTP_CALLBACK_FLAG_ALL_COMPLETIONS |
+                                   WINHTTP_CALLBACK_STATUS_HANDLE_CLOSING,
+                               0) == WINHTTP_INVALID_STATUS_CALLBACK) {
+    return Error::Of(ErrorCode::kNetwork, LastErrorText("WinHttpSetStatusCallback"));
+  }
+  callback_registered = true;
+
   uint64_t hook = 0;
   if (ctx.canceller) {
     hook = ctx.canceller->OnCancel([&] {
-      std::lock_guard<std::mutex> lock(handle_mu);
-      aborted = true;
-      if (request) {
-        WinHttpCloseHandle(request);
-        request = nullptr;
+      {
+        std::lock_guard<std::mutex> lock(state.mu);
+        state.cancelled = true;
       }
+      state.cv.notify_all();
     });
   }
   struct Unhook {
@@ -188,48 +267,89 @@ Error WinHttpTransport::Send(std::string_view method, std::string_view url,
     }
   } unhook{ctx.canceller, hook};
 
-  const int remaining = static_cast<int>(std::min<int64_t>(ctx.RemainingMs(), INT32_MAX));
-  const int connect = static_cast<int>(std::min<int64_t>(connect_timeout_ms_, remaining));
-  Error result;
-  {
-    std::lock_guard<std::mutex> lock(handle_mu);
-    if (!request || !WinHttpSetTimeouts(request, connect, connect, remaining, remaining)) {
-      result = Error::Of(aborted ? ErrorCode::kCancelled : ErrorCode::kNetwork,
-                         LastErrorText("WinHttpSetTimeouts"));
+  // Re-check deadline right before WinHttpSetTimeouts: passing 0 asks WinHTTP for an infinite
+  // timeout, so < 1 ms remaining must cancel immediately rather than stall forever.
+  const int64_t raw_remaining = ctx.RemainingMs();
+  if (ctx.Done() || raw_remaining <= 0) return Error::Of(ErrorCode::kCancelled);
+  const int remaining = static_cast<int>(std::max<int64_t>(1, std::min<int64_t>(raw_remaining, INT32_MAX)));
+  const int64_t connect_cap = connect_timeout_ms_ > 0 ? connect_timeout_ms_ : remaining;
+  const int connect = static_cast<int>(std::max<int64_t>(1, std::min<int64_t>(connect_cap, remaining)));
+  if (!WinHttpSetTimeouts(request, connect, connect, remaining, remaining)) {
+    return Error::Of(ctx.Done() ? ErrorCode::kCancelled : ErrorCode::kNetwork,
+                     LastErrorText("WinHttpSetTimeouts"));
+  }
+
+  auto prepare_async = [&] {
+    std::lock_guard<std::mutex> lock(state.mu);
+    state.ready = false;
+    state.status = 0;
+    state.error = 0;
+    state.bytes = 0;
+  };
+  auto wait_async = [&](DWORD expected, const char* what, DWORD& bytes_out) -> Error {
+    std::unique_lock<std::mutex> lock(state.mu);
+    auto done = [&] { return state.ready || state.cancelled; };
+    if (ctx.deadline == std::chrono::steady_clock::time_point::max()) {
+      state.cv.wait(lock, done);
+    } else {
+      state.cv.wait_until(lock, ctx.deadline, done);
     }
-  }
-  const std::wstring header =
-      content_type.empty() ? std::wstring() : L"Content-Type: " + util::Widen(content_type);
-  if (result.ok() &&
-      !WinHttpSendRequest(raw, header.empty() ? WINHTTP_NO_ADDITIONAL_HEADERS : header.c_str(),
-                          header.empty() ? 0 : static_cast<DWORD>(-1L),
-                          const_cast<char*>(body.data()), static_cast<DWORD>(body.size()),
-                          static_cast<DWORD>(body.size()), 0)) {
+    if (state.cancelled || (!state.ready && std::chrono::steady_clock::now() >= ctx.deadline)) {
+      return Error::Of(ErrorCode::kCancelled);
+    }
+    if (state.status == WINHTTP_CALLBACK_STATUS_REQUEST_ERROR) {
+      return Error::Of(ErrorCode::kNetwork,
+                       std::string(what) + " failed with " + std::to_string(state.error));
+    }
+    if (state.status != expected) {
+      return Error::Of(ErrorCode::kNetwork, std::string(what) + " ended unexpectedly");
+    }
+    bytes_out = state.bytes;
+    return Error{};
+  };
+
+  Error result;
+  DWORD unused_bytes = 0;
+  prepare_async();
+  LPVOID body_ptr = body.empty() ? WINHTTP_NO_REQUEST_DATA : const_cast<char*>(body.data());
+  const DWORD body_len = static_cast<DWORD>(body.size());
+  if (!WinHttpSendRequest(request, header.empty() ? WINHTTP_NO_ADDITIONAL_HEADERS : header.c_str(),
+                          header.empty() ? 0 : static_cast<DWORD>(-1L), body_ptr, body_len,
+                          body_len, context_val)) {
     result = Error::Of(ErrorCode::kNetwork, LastErrorText("WinHttpSendRequest"));
+  } else {
+    result = wait_async(WINHTTP_CALLBACK_STATUS_SENDREQUEST_COMPLETE, "WinHttpSendRequest",
+                        unused_bytes);
   }
-  if (result.ok() && !WinHttpReceiveResponse(raw, nullptr)) {
-    result = Error::Of(ErrorCode::kNetwork, LastErrorText("WinHttpReceiveResponse"));
+  if (result.ok()) {
+    prepare_async();
+    if (!WinHttpReceiveResponse(request, nullptr)) {
+      result = Error::Of(ErrorCode::kNetwork, LastErrorText("WinHttpReceiveResponse"));
+    } else {
+      result = wait_async(WINHTTP_CALLBACK_STATUS_HEADERS_AVAILABLE, "WinHttpReceiveResponse",
+                          unused_bytes);
+    }
   }
   DWORD status = 0;
   DWORD size = sizeof status;
   if (result.ok() &&
-      !WinHttpQueryHeaders(raw, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+      !WinHttpQueryHeaders(request, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
                            WINHTTP_HEADER_NAME_BY_INDEX, &status, &size,
                            WINHTTP_NO_HEADER_INDEX)) {
     result = Error::Of(ErrorCode::kNetwork, LastErrorText("WinHttpQueryHeaders"));
   }
   std::vector<std::string> cert_chain;
   if (result.ok() && keep_certificates_ && parts.nScheme == INTERNET_SCHEME_HTTPS) {
-    ReadCertChain(raw, cert_chain);
+    ReadCertChain(request, cert_chain);
   }
   std::wstring retry_after;
   if (result.ok()) {
     DWORD bytes = 0;
-    WinHttpQueryHeaders(raw, WINHTTP_QUERY_RETRY_AFTER, WINHTTP_HEADER_NAME_BY_INDEX, nullptr,
+    WinHttpQueryHeaders(request, WINHTTP_QUERY_RETRY_AFTER, WINHTTP_HEADER_NAME_BY_INDEX, nullptr,
                         &bytes, WINHTTP_NO_HEADER_INDEX);
     if (bytes > 0) {
       retry_after.resize(bytes / sizeof(wchar_t));
-      if (WinHttpQueryHeaders(raw, WINHTTP_QUERY_RETRY_AFTER, WINHTTP_HEADER_NAME_BY_INDEX,
+      if (WinHttpQueryHeaders(request, WINHTTP_QUERY_RETRY_AFTER, WINHTTP_HEADER_NAME_BY_INDEX,
                               retry_after.data(), &bytes, WINHTTP_NO_HEADER_INDEX)) {
         retry_after.resize(bytes / sizeof(wchar_t));
       } else {
@@ -240,14 +360,20 @@ Error WinHttpTransport::Send(std::string_view method, std::string_view url,
   // A sink takes a 200 body as it arrives and without a bound; it is how packages and hosted
   // files reach disk. Everything else is a frame or an error body and stays small.
   const bool streaming = sink && status == 200;
-  std::string response;
-  std::string piece;
   while (result.ok()) {
+    if (ctx.Done()) {
+      result = Error::Of(ErrorCode::kCancelled);
+      break;
+    }
     DWORD available = 0;
-    if (!WinHttpQueryDataAvailable(raw, &available)) {
+    prepare_async();
+    if (!WinHttpQueryDataAvailable(request, nullptr)) {
       result = Error::Of(ErrorCode::kNetwork, LastErrorText("WinHttpQueryDataAvailable"));
       break;
     }
+    result = wait_async(WINHTTP_CALLBACK_STATUS_DATA_AVAILABLE, "WinHttpQueryDataAvailable",
+                        available);
+    if (!result.ok()) break;
     if (available == 0) break;
     if (!streaming && response.size() + available > kMaxResponseBytes) {
       result = Error::Of(ErrorCode::kNetwork, "response larger than the SDK accepts");
@@ -257,10 +383,13 @@ Error WinHttpTransport::Send(std::string_view method, std::string_view url,
     const size_t at = streaming ? 0 : response.size();
     into.resize(at + available);
     DWORD read = 0;
-    if (!WinHttpReadData(raw, into.data() + at, available, &read)) {
+    prepare_async();
+    if (!WinHttpReadData(request, into.data() + at, available, nullptr)) {
       result = Error::Of(ErrorCode::kNetwork, LastErrorText("WinHttpReadData"));
       break;
     }
+    result = wait_async(WINHTTP_CALLBACK_STATUS_READ_COMPLETE, "WinHttpReadData", read);
+    if (!result.ok()) break;
     into.resize(at + read);
     if (streaming && !sink(piece)) {
       result = Error::Of(ErrorCode::kNetwork, "the body was refused while it arrived");
@@ -268,10 +397,6 @@ Error WinHttpTransport::Send(std::string_view method, std::string_view url,
     }
   }
   close_request();
-  {
-    std::lock_guard<std::mutex> lock(handle_mu);
-    if (aborted) return Error::Of(ErrorCode::kCancelled);
-  }
   if (!result.ok()) {
     if (ctx.Done()) return Error::Of(ErrorCode::kCancelled);
     return result;
@@ -288,7 +413,8 @@ Error WinHttpTransport::Send(std::string_view method, std::string_view url,
 std::unique_ptr<Transport> NewWinHttpTransport(int64_t connect_timeout_ms,
                                                bool keep_certificates) {
   HINTERNET session = WinHttpOpen(L"HexLM-SDK", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
-                                  WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+                                  WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS,
+                                  WINHTTP_FLAG_ASYNC);
   if (!session) return nullptr;
 #ifdef WINHTTP_OPTION_ENABLE_HTTP_PROTOCOL
   // Enable HTTP/2 on Windows 10+ when supported; older builds fall back to HTTP/1.1 keep-alive.

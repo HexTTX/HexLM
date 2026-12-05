@@ -115,15 +115,6 @@ type hpkeEntry struct {
 
 func h(b []byte) string { return hex.EncodeToString(b) }
 
-func unhex(t *testing.T, s string) []byte {
-	t.Helper()
-	b, err := hex.DecodeString(s)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return b
-}
-
 func TestCryptoVectors(t *testing.T) {
 	var want cryptoVectors
 	raw, err := os.ReadFile(vectorsPath)

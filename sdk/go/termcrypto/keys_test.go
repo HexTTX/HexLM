@@ -135,8 +135,31 @@ func TestReissue(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if len(nc) != IVSize+len(nonce)+16 {
+		t.Fatalf("sealed reissue nonce length: got %d, want %d", len(nc), IVSize+len(nonce)+16)
+	}
 	if got, err := OpenReissueNonce(key, aad, nc); err != nil || !bytes.Equal(got, nonce) {
 		t.Fatalf("nonce round trip: %v", err)
+	}
+	// Different nonces or AADs under the same reissue key must derive distinct 12-byte IVs.
+	ncOtherNonce, err := SealReissueNonce(key, aad, pattern(0xB0, 16))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Equal(nc[:IVSize], ncOtherNonce[:IVSize]) {
+		t.Fatal("distinct nonces under the same reissue key reused an IV")
+	}
+	ncOtherAAD, err := SealReissueNonce(key, []byte("boot aad 2"), nonce)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Equal(nc[:IVSize], ncOtherAAD[:IVSize]) {
+		t.Fatal("distinct AADs under the same reissue key reused an IV")
+	}
+	// Backwards compatibility: legacy clients emit 32-byte zero-IV ciphertexts.
+	legacyCipher := newGCM(Derive(key, LabelReissueReq, AEADKeySize)).Seal(nil, zeroIV[:], nonce, aad)
+	if got, err := OpenReissueNonce(key, aad, legacyCipher); err != nil || !bytes.Equal(got, nonce) {
+		t.Fatalf("legacy zero-IV nonce open: %v", err)
 	}
 	if _, err := OpenReissueEnvelope(key, aad, nc); !errors.Is(err, ErrOpen) {
 		t.Fatal("a request ciphertext opened under the response key")

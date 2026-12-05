@@ -327,6 +327,7 @@ class Client {
   void FetchMessages(const Ctx& ctx);
   Error StartJitter(const Ctx& ctx);
   void StartBeating();
+  void JoinBeater();
   void StopBeating();
   void BeatLoop();
   void Beat(const Ctx& parent);
@@ -356,12 +357,16 @@ class Client {
   int64_t jitter_ms_ = 0;
   std::atomic<int64_t> offset_ms_{0};  // Server time minus local time, from the last response.
   Canceller stop_;                     // Ends the heartbeat loop.
+  std::mutex join_mu_;                 // Serializes joining beater_.
   std::thread beater_;
 
   mutable std::mutex mu_;
   // Everything below is this process's view, guarded by mu_.
   bool closed_ = false;
-  bool closing_ = false;  // Close has begun; no heartbeat loop starts any more.
+  bool closing_ = false;     // Close has begun; no heartbeat loop starts any more.
+  bool close_done_ = false;  // Close has finished teardown; concurrent callers wait on closed_cv_.
+  std::condition_variable closed_cv_;
+  std::thread::id beater_id_;
   uint64_t gen_ = 0;  // Generation of the shared session the view was built from.
   std::shared_ptr<const frames::Session> session_;
   uint64_t heartbeat_ms_ = 0;

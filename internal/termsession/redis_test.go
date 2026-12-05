@@ -233,3 +233,94 @@ func TestRedisEndsDuringAnOutageAreReplayed(t *testing.T) {
 	}
 	t.Fatal("the hold decided during the outage was lost")
 }
+
+func TestRedisQueuesChangesBeforeBreakerOpensAndRequeuesFailedReplay(t *testing.T) {
+	kittest.InstallServerSecrets()
+	server := miniredis.RunT(t)
+	client := redis.NewClient(&redis.Options{Addr: server.Addr(), MaxRetries: -1, DialTimeout: 200 * time.Millisecond})
+	t.Cleanup(func() { _ = client.Close() })
+	// Threshold > 1 mirrors production: the first Redis error occurs while the breaker is still closed.
+	backend := kit.NewSharedBackend(kit.SharedOptions{Client: client, Shape: "multi", Threshold: 3, Probe: 10 * time.Millisecond})
+	t.Cleanup(backend.Close)
+	store := NewRedisStore(backend)
+
+	now := time.Now()
+	for _, s := range []Session{
+		testSession("s1", "u1", "c1", now),
+		testSession("s2", "u2", "c2", now),
+		testSession("s3", "u3", "c3", now),
+		testSession("s4", "u4", "c4", now),
+	} {
+		if _, err := store.Create(s, 0, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	server.Close()
+	// EndOne fails before the breaker opens; it must be queued instead of dropped.
+	if store.EndOne("s1", EndHeld, now) {
+		t.Fatal("EndOne succeeded while Redis was down")
+	}
+	if backend.Status().Breaker != kit.BreakerClosed {
+		t.Fatalf("expected breaker closed after first failure, got %s", backend.Status().Breaker)
+	}
+	// Additional operations trip the breaker and are queued in order too.
+	_ = store.EndWithRetry(Match{EndUserID: "u2"}, EndKicked, time.Time{}, now)
+	_ = store.Remove(Match{EndUserID: "u3"})
+	_ = store.SetHint("line-1", "u4", true)
+
+	if err := server.Restart(); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		_, err1 := store.Get("s1", time.Now())
+		_, err2 := store.Get("s2", time.Now())
+		_, err3 := store.Get("s3", time.Now())
+		s4, err4 := store.Get("s4", time.Now())
+		if err1 != nil && err2 != nil && errors.Is(err3, ErrNotFound) && err4 == nil && s4.Hint {
+			requireEndedIn(t, store, "s1", time.Now(), EndHeld)
+			requireEndedIn(t, store, "s2", time.Now(), EndKicked)
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	requireEndedIn(t, store, "s1", time.Now(), EndHeld)
+	requireEndedIn(t, store, "s2", time.Now(), EndKicked)
+	if _, err := store.Get("s3", time.Now()); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("queued Remove was not replayed: %v", err)
+	}
+	if s4, err := store.Get("s4", time.Now()); err != nil || !s4.Hint {
+		t.Fatalf("queued SetHint was not replayed: %+v %v", s4, err)
+	}
+
+	// Simulate a replay where the second queued change encounters ErrSharedUnavailable:
+	// both the failed change and any remaining changes must be preserved for the next replay.
+	var applied []string
+	failOnce := true
+	store.later(func(*redis.Client) error {
+		applied = append(applied, "first")
+		return nil
+	})
+	store.later(func(*redis.Client) error {
+		if failOnce {
+			failOnce = false
+			return kit.ErrSharedUnavailable
+		}
+		applied = append(applied, "second")
+		return nil
+	})
+	store.later(func(*redis.Client) error {
+		applied = append(applied, "third")
+		return nil
+	})
+
+	store.replay()
+	if strings.Join(applied, ",") != "first" {
+		t.Fatalf("after interrupted replay got %v, want [first]", applied)
+	}
+	store.replay()
+	if strings.Join(applied, ",") != "first,second,third" {
+		t.Fatalf("after second replay got %v, want [first second third]", applied)
+	}
+}

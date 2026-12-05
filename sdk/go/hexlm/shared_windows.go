@@ -60,6 +60,9 @@ func openArea(softwareID, _ string) (sharedArea, error) {
 // to a thread, so the goroutine stays on its thread until it releases it. A mutex left abandoned
 // by an instance that died counts as taken.
 func (a *winArea) lock(ctx context.Context) (func(), error) {
+	if a.mutex == 0 {
+		return nil, ErrClosed
+	}
 	runtime.LockOSThread()
 	for {
 		event, err := windows.WaitForSingleObject(a.mutex, 100)
@@ -87,8 +90,19 @@ func (a *winArea) lock(ctx context.Context) (func(), error) {
 func (a *winArea) state() sharedState { return a.bytes }
 
 func (a *winArea) close() error {
-	err := windows.UnmapViewOfFile(a.view)
-	_ = windows.CloseHandle(a.mutex)
-	_ = windows.CloseHandle(a.section)
+	var err error
+	if a.view != 0 {
+		err = windows.UnmapViewOfFile(a.view)
+		a.view = 0
+		a.bytes = nil
+	}
+	if a.mutex != 0 {
+		_ = windows.CloseHandle(a.mutex)
+		a.mutex = 0
+	}
+	if a.section != 0 {
+		_ = windows.CloseHandle(a.section)
+		a.section = 0
+	}
 	return err
 }

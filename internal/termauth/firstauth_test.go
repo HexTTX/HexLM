@@ -50,22 +50,29 @@ func TestMain(m *testing.M) {
 type memoryCache struct {
 	mu     sync.Mutex
 	values map[string]string
+	ttls   map[string]time.Duration
 }
 
-func (c *memoryCache) SetNX(_ context.Context, key string, value any, _ time.Duration) (bool, error) {
+func (c *memoryCache) SetNX(_ context.Context, key string, value any, ttl time.Duration) (bool, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if _, ok := c.values[key]; ok {
 		return false, nil
 	}
 	c.values[key] = value.(string)
+	if c.ttls != nil {
+		c.ttls[key] = ttl
+	}
 	return true, nil
 }
 
-func (c *memoryCache) Set(_ context.Context, key string, value any, _ time.Duration) error {
+func (c *memoryCache) Set(_ context.Context, key string, value any, ttl time.Duration) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.values[key] = value.(string)
+	if c.ttls != nil {
+		c.ttls[key] = ttl
+	}
 	return nil
 }
 
@@ -103,11 +110,12 @@ type allowAll struct{}
 func (allowAll) Allow(context.Context, string, int, int) (bool, error) { return true, nil }
 
 type harness struct {
-	t       *testing.T
-	db      *gorm.DB
-	now     time.Time
-	store   *termsession.MemoryStore
-	server  *termserver.Server
+	t             *testing.T
+	db            *gorm.DB
+	now           time.Time
+	store         *termsession.MemoryStore
+	storeOverride termsession.Store
+	server        *termserver.Server
 	app     models.App
 	version *models.Version
 	slept   []time.Duration
@@ -159,10 +167,14 @@ func newHarness(t *testing.T, configure func(*harness)) *harness {
 		AdmitCapAccount: 4, AdmitCapLookup: 4, TrialAdmit: 2, Argon2Pool: 2, PoolCap: 8, PerLine: 8,
 		RetryBase: 2 * time.Second, JitterCap: 3 * time.Second,
 	}
-	h.cache = &memoryCache{values: map[string]string{}}
+	h.cache = &memoryCache{values: map[string]string{}, ttls: map[string]time.Duration{}}
 	h.tickets = oauthlogin.NewTickets(func() oauthlogin.Cache { return h.cache })
+	activeStore := termsession.Store(h.store)
+	if h.storeOverride != nil {
+		activeStore = h.storeOverride
+	}
 	bootstrap := termauth.New(termauth.Options{
-		DB: db, Store: h.store, Cache: h.cache,
+		DB: db, Store: activeStore, Cache: h.cache,
 		Admission: &admission, Backoff: &h.backoff,
 		// The clock stands still, so every unknown name waits out the whole floor.
 		Clock:      func() time.Time { return h.now },
@@ -172,7 +184,7 @@ func newHarness(t *testing.T, configure func(*harness)) *harness {
 		Tickets:    h.tickets,
 	})
 	h.server = termserver.New(termserver.Options{
-		Store: h.store, Limiter: allowAll{}, Now: func() time.Time { return h.now },
+		Store: activeStore, Limiter: allowAll{}, Now: func() time.Time { return h.now },
 		Limits: func() termserver.Limits {
 			limits := termserver.LimitsFromConfig()
 			limits.SrcGateThreshold = 1000

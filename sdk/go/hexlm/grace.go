@@ -21,7 +21,10 @@ type Grace struct {
 // back; and every check must read a later local time than the one before, so a frozen clock fails
 // too. Only hardware key identities are granted a window; the others are never allowed offline.
 func (c *Client) Offline(ctx context.Context) (Grace, error) {
-	unlock, err := c.area.lock(ctx)
+	if c.isClosed() {
+		return Grace{}, ErrClosed
+	}
+	_, unlock, err := c.lockArea(ctx)
 	if err != nil {
 		return Grace{}, err
 	}

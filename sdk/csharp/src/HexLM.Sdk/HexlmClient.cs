@@ -28,14 +28,15 @@ public sealed class HexlmClient : IDisposable
 {
     private readonly HexlmConfig _config;
     private readonly object _gate = new();
-    // The delegates handed to hexlm.dll; kept here so the GC never collects one it may call.
+    private readonly object _disposeGate = new();
+    // The delegates handed to hexlm.dll; also rooted on ClientHandle until hexlm_destroy returns.
     private readonly EventFn _onEvent;
     private readonly ConfirmFn _onConfirm;
     private readonly DogSignFn? _dogSign;
     private readonly StoreLoadFn? _storeLoad;
     private readonly StoreSaveFn? _storeSave;
     private readonly StoreDeleteFn? _storeDelete;
-    private IntPtr _handle;
+    private ClientHandle? _handle;
     private int _inFlight;
     private bool _disposed;
 
@@ -115,6 +116,19 @@ public sealed class HexlmClient : IDisposable
             StoreSave = client._storeSave == null ? IntPtr.Zero : Marshal.GetFunctionPointerForDelegate(client._storeSave),
             StoreDelete = client._storeDelete == null ? IntPtr.Zero : Marshal.GetFunctionPointerForDelegate(client._storeDelete),
         };
+        var callbacks = new List<Delegate>(6) { client._onEvent, client._onConfirm };
+        if (client._dogSign != null)
+        {
+            callbacks.Add(client._dogSign);
+        }
+
+        if (client._storeLoad != null)
+        {
+            callbacks.Add(client._storeLoad);
+            callbacks.Add(client._storeSave!);
+            callbacks.Add(client._storeDelete!);
+        }
+
         try
         {
 #if !NET8_0_OR_GREATER
@@ -127,7 +141,7 @@ public sealed class HexlmClient : IDisposable
                 return HexlmResult<HexlmClient>.Failure(HexlmError.FromJson(code, errorText));
             }
 
-            client._handle = handle;
+            client._handle = new ClientHandle(handle, callbacks.ToArray());
         }
         catch (Exception e) when (e is DllNotFoundException || e is EntryPointNotFoundException || e is BadImageFormatException)
         {
@@ -487,27 +501,27 @@ public sealed class HexlmClient : IDisposable
     /// <summary>Closes the client if it is open and frees it, after calls still in flight finish.</summary>
     public void Dispose()
     {
-        IntPtr handle;
-        lock (_gate)
+        lock (_disposeGate)
         {
-            if (_disposed)
+            ClientHandle? handle;
+            lock (_gate)
             {
-                return;
+                if (_disposed)
+                {
+                    return;
+                }
+
+                _disposed = true;
+                while (_inFlight > 0)
+                {
+                    Monitor.Wait(_gate);
+                }
+
+                handle = _handle;
+                _handle = null;
             }
 
-            _disposed = true;
-            while (_inFlight > 0)
-            {
-                Monitor.Wait(_gate);
-            }
-
-            handle = _handle;
-            _handle = IntPtr.Zero;
-        }
-
-        if (handle != IntPtr.Zero)
-        {
-            NativeMethods.hexlm_destroy(handle);
+            handle?.Dispose();
         }
     }
 
@@ -674,10 +688,10 @@ public sealed class HexlmClient : IDisposable
 
     private HexlmResult<JsonValue> CallNow(string method, string request)
     {
-        IntPtr handle;
+        ClientHandle? handle;
         lock (_gate)
         {
-            if (_disposed || _handle == IntPtr.Zero)
+            if (_disposed || _handle == null || _handle.IsInvalid || _handle.IsClosed)
             {
                 return HexlmResult<JsonValue>.Failure(new HexlmError { ReturnCode = -4, Code = "closed", Detail = "the client was disposed" });
             }
@@ -686,9 +700,11 @@ public sealed class HexlmClient : IDisposable
             _inFlight++;
         }
 
+        var addedRef = false;
         try
         {
-            var code = NativeMethods.hexlm_call(handle, NativeMethods.Utf8(method), NativeMethods.Utf8(request), out var response);
+            handle.DangerousAddRef(ref addedRef);
+            var code = NativeMethods.hexlm_call(handle.DangerousGetHandle(), NativeMethods.Utf8(method), NativeMethods.Utf8(request), out var response);
             var text = NativeMethods.TakeString(response);
             if (code != 0)
             {
@@ -699,8 +715,17 @@ public sealed class HexlmClient : IDisposable
                 ? HexlmResult<JsonValue>.Success(value)
                 : HexlmResult<JsonValue>.Failure(HexlmError.BadResponse("the SDK returned no result"));
         }
+        catch (ObjectDisposedException)
+        {
+            return HexlmResult<JsonValue>.Failure(new HexlmError { ReturnCode = -4, Code = "closed", Detail = "the client was disposed" });
+        }
         finally
         {
+            if (addedRef)
+            {
+                handle.DangerousRelease();
+            }
+
             lock (_gate)
             {
                 _inFlight--;
@@ -847,5 +872,34 @@ public sealed class HexlmClient : IDisposable
         {
             return -1;
         }
+    }
+}
+
+/// <summary>
+/// Owns the native hexlm_client pointer and keeps callback delegates rooted until hexlm_destroy
+/// returns, so GC finalization cannot leave native threads invoking collected delegates.
+/// </summary>
+internal sealed class ClientHandle : SafeHandle
+{
+    private readonly Action<IntPtr> _destroy;
+    private Delegate[]? _callbacks;
+
+    internal ClientHandle(IntPtr handle, Delegate[] callbacks, Action<IntPtr>? destroy = null)
+        : base(IntPtr.Zero, ownsHandle: true)
+    {
+        _callbacks = callbacks;
+        _destroy = destroy ?? NativeMethods.hexlm_destroy;
+        SetHandle(handle);
+    }
+
+    public override bool IsInvalid => handle == IntPtr.Zero;
+
+    protected override bool ReleaseHandle()
+    {
+        _destroy(handle);
+        // Keep delegates rooted across the native destroy call, which joins background SDK threads.
+        GC.KeepAlive(_callbacks);
+        _callbacks = null;
+        return true;
     }
 }

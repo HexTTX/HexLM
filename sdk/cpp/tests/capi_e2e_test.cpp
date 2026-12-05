@@ -244,6 +244,39 @@ HEXLM_TEST(CApiSignsUpActsAndTransfersThroughAHostStore) {
     HEXLM_CHECK(objects && objects->Items().size() == 1 && Get(objects->Items()[0], "key") == "saves/slot1.dat");
     HEXLM_CHECK(api.Call("download", R"({"key":"missing.dat"})", out) == 50);
     HEXLM_CHECK(Get(out, "code") == "refused");
+
+    // Downloading to an existing file path must not truncate the target when the download fails,
+    // and must replace it cleanly on success with no temporary sibling left behind.
+    std::filesystem::create_directories(dir.path);
+    const std::filesystem::path target = dir.path / "existing.bin";
+    {
+      std::ofstream seed_file(target, std::ios::binary | std::ios::trunc);
+      seed_file << "keep-original-contents";
+    }
+    HEXLM_CHECK(api.Call("download",
+                         R"({"key":"missing.dat","path":)" + Value(target.u8string()).Dump() + "}",
+                         out) == 50);
+    {
+      std::ifstream check_in(target, std::ios::binary);
+      const std::string intact((std::istreambuf_iterator<char>(check_in)),
+                               std::istreambuf_iterator<char>());
+      HEXLM_CHECK(intact == "keep-original-contents");
+    }
+    api.Must("download",
+             R"({"key":"saves/slot1.dat","path":)" + Value(target.u8string()).Dump() + "}");
+    {
+      std::ifstream check_in(target, std::ios::binary);
+      const std::string replaced((std::istreambuf_iterator<char>(check_in)),
+                                 std::istreambuf_iterator<char>());
+      HEXLM_CHECK(replaced == data);
+    }
+    bool leftover_part = false;
+    for (const auto& entry : std::filesystem::directory_iterator(dir.path)) {
+      if (entry.path().filename().u8string().find(".part.") != std::string::npos) {
+        leftover_part = true;
+      }
+    }
+    HEXLM_CHECK(!leftover_part);
   }
 
   // The host store carried the chain: a new client resumes from it alone.

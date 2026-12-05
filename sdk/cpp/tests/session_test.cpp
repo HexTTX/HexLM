@@ -286,3 +286,41 @@ HEXLM_TEST(FirstAuthRetriesBootstrapAdmissionFullWithSkewedClock) {
               err.status == hexlm::pb::Status::kAuthFailed);
   HEXLM_CHECK(elapsed < std::chrono::seconds(2));
 }
+
+HEXLM_TEST(WinHttpCancelsSubMillisecondRemainingInsteadOfInfiniteTimeout) {
+  auto transport = hexlm::NewWinHttpTransport(10'000);
+  HEXLM_REQUIRE(transport != nullptr);
+
+  // Sub-millisecond remaining truncates RemainingMs() to 0; WinHTTP treats 0 as infinite timeout,
+  // so Send must cancel immediately instead of passing 0 to WinHttpSetTimeouts.
+  hexlm::Ctx ctx;
+  ctx.deadline = std::chrono::steady_clock::now() + std::chrono::microseconds(200);
+  hexlm::HttpResponse resp;
+  const auto start = std::chrono::steady_clock::now();
+  const hexlm::Error err = transport->Send("POST", "http://192.0.2.1:81/term", "", "", ctx, resp);
+  const auto elapsed = std::chrono::steady_clock::now() - start;
+  HEXLM_CHECK(err.code == hexlm::ErrorCode::kCancelled);
+  HEXLM_CHECK(elapsed < std::chrono::seconds(2));
+}
+
+HEXLM_TEST(WinHttpConcurrentCancelDoesNotRaceOrHang) {
+  auto transport = hexlm::NewWinHttpTransport(10'000);
+  HEXLM_REQUIRE(transport != nullptr);
+
+  for (int i = 0; i < 16; i++) {
+    hexlm::Canceller stop;
+    const hexlm::Ctx ctx = hexlm::Ctx::WithTimeout(10'000, &stop);
+    std::thread canceller([&stop, i] {
+      std::this_thread::sleep_for(std::chrono::milliseconds(i % 5));
+      stop.Cancel();
+    });
+    hexlm::HttpResponse resp;
+    const auto start = std::chrono::steady_clock::now();
+    const hexlm::Error err =
+        transport->Send("POST", "http://192.0.2.1:81/term", "application/octet-stream", "ping", ctx,
+                        resp);
+    canceller.join();
+    HEXLM_CHECK(err.code == hexlm::ErrorCode::kCancelled || err.code == hexlm::ErrorCode::kNetwork);
+    HEXLM_CHECK(std::chrono::steady_clock::now() - start < std::chrono::seconds(5));
+  }
+}

@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -38,6 +39,7 @@ var (
 // Concurrency: Safe for concurrent use; sequence numbers are allocated atomically.
 type Session struct {
 	ID      string
+	mu      sync.RWMutex
 	signKey []byte
 	keys    *termcrypto.Session
 	seq     atomic.Uint64 // last client-to-server sequence number handed out
@@ -55,7 +57,9 @@ func NewSession(id string, sessionKey, signKey []byte) (*Session, error) {
 // Wipe zeroes the signing key this session holds. The direction keys live inside the AES-GCM
 // state, which Go offers no way to clear; dropping the session lets them be collected.
 func (s *Session) Wipe() {
+	s.mu.Lock()
 	clear(s.signKey)
+	s.mu.Unlock()
 }
 
 // Request is a frame the client built, kept to check its response against.
@@ -95,7 +99,9 @@ func unixMilli(t time.Time) uint64 {
 }
 
 func (s *Session) sign(header *termwire.RequestHeader, payload []byte) *Request {
+	s.mu.RLock()
 	header.Signature = termcrypto.RequestMAC(s.signKey, header.SignedBytes(), payload)
+	s.mu.RUnlock()
 	return &Request{Frame: termwire.EncodeRequest(header, payload), Header: *header}
 }
 

@@ -75,9 +75,9 @@ bool Ctx::Done() const {
 }
 
 int64_t Ctx::RemainingMs() const {
-  const auto left =
-      std::chrono::duration_cast<std::chrono::milliseconds>(deadline - Clock::now()).count();
-  return std::max<int64_t>(left, 0);
+  const auto now = Clock::now();
+  if (now >= deadline) return 0;
+  return std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now).count();
 }
 
 bool Sleep(const Ctx& ctx, int64_t ms) {

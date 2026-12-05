@@ -11,8 +11,9 @@ namespace hexlm::crypto {
 
 namespace {
 
-// A reissue key is used once, so both reissue directions seal with a zero nonce.
+// A reissue response envelope is sealed once per old reissue key, so it uses a zero nonce.
 const std::string kZeroIv(kIvSize, '\0');
+constexpr char kReissueReqIvPrefix[] = "hexlm/reissue-req-iv/v1";
 
 bool SealAt(std::string_view key, std::string_view write_iv, uint64_t seq, std::string_view aad,
             std::string_view plaintext, std::string& out) {
@@ -26,16 +27,6 @@ bool OpenAt(std::string_view key, std::string_view write_iv, uint64_t seq, std::
   return AesGcmOpen(key, SequenceIv(write_iv, seq), aad, ciphertext, out);
 }
 
-bool ZeroIvSeal(std::string_view reissue_key, std::string_view label, std::string_view aad,
-                std::string_view plaintext, std::string& out) {
-  if (reissue_key.size() != kSecretSize) return false;
-  std::string key;
-  bool ok = Derive(reissue_key, label, kAeadKeySize, key) &&
-            AesGcmSeal(key, kZeroIv, aad, plaintext, out);
-  Wipe(key);
-  return ok;
-}
-
 bool ZeroIvOpen(std::string_view reissue_key, std::string_view label, std::string_view aad,
                 std::string_view ciphertext, std::string& out) {
   if (reissue_key.size() != kSecretSize) return false;
@@ -46,10 +37,32 @@ bool ZeroIvOpen(std::string_view reissue_key, std::string_view label, std::strin
   return ok;
 }
 
+void AppendU32(std::string& out, uint32_t v) {
+  for (int shift = 24; shift >= 0; shift -= 8) {
+    out.push_back(static_cast<char>((v >> shift) & 0xFF));
+  }
+}
+
 void AppendU64(std::string& out, uint64_t v) {
   for (int shift = 56; shift >= 0; shift -= 8) {
     out.push_back(static_cast<char>((v >> shift) & 0xFF));
   }
+}
+
+// Derives a unique 12-byte GCM IV per reissue request so retries under the same reissue key
+// never reuse an IV.
+bool ReissueReqIv(std::string_view aad, std::string_view nonce, std::string& iv) {
+  if (aad.size() > UINT32_MAX) return false;
+  std::string input;
+  input.reserve(sizeof(kReissueReqIvPrefix) + 4 + aad.size() + nonce.size());
+  input.append(kReissueReqIvPrefix, sizeof(kReissueReqIvPrefix));
+  AppendU32(input, static_cast<uint32_t>(aad.size()));
+  input.append(aad);
+  input.append(nonce);
+  std::string digest;
+  if (!Sha256(input, digest) || digest.size() < kIvSize) return false;
+  iv.assign(digest.data(), kIvSize);
+  return true;
 }
 
 }
@@ -133,7 +146,15 @@ bool RequestMac(std::string_view sign_key, std::initializer_list<std::string_vie
 
 bool SealReissueNonce(std::string_view reissue_key, std::string_view aad, std::string_view nonce,
                       std::string& out) {
-  return ZeroIvSeal(reissue_key, kLabelReissueReq, aad, nonce, out);
+  if (reissue_key.size() != kSecretSize) return false;
+  std::string key, iv, sealed;
+  bool ok = Derive(reissue_key, kLabelReissueReq, kAeadKeySize, key) &&
+            ReissueReqIv(aad, nonce, iv) && AesGcmSeal(key, iv, aad, nonce, sealed);
+  Wipe(key);
+  if (!ok) return false;
+  out = std::move(iv);
+  out.append(sealed);
+  return true;
 }
 
 bool OpenReissueEnvelope(std::string_view old_reissue_key, std::string_view aad,

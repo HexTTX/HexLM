@@ -173,6 +173,11 @@ func TestClientMatchesSharedVectors(t *testing.T) {
 		t.Fatal(err)
 	}
 	equalHex(t, "nonce cipher", nonceCipher, ri.NonceCipher)
+	openedNonce, err := OpenReissueNonce(reissueKey, nonceAAD, nonceCipher)
+	if err != nil {
+		t.Fatal(err)
+	}
+	equalHex(t, "opened reissue nonce", openedNonce, ri.Nonce)
 	reissueResp := termwire.ResponseHeader{Status: termv1.Status(ri.Status), NonceEcho: reissueReq.Nonce, SrvTime: ri.SrvTime}
 	envelopeAAD := reissueResp.SignedBytes()
 	equalHex(t, "reissue envelope aad", envelopeAAD, ri.EnvelopeAAD)

@@ -1,4 +1,8 @@
+using System;
 using System.Linq;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Threading;
 using HexLM.Json;
 
 namespace HexLM.Tests;
@@ -117,5 +121,77 @@ internal static class MessageTests
         Check.That(!DailyPlain.TryFromJson(wrong, out _), "a number where a string belongs");
         Check.Require(JsonValue.TryParse("{\"op_id\":null}", out var nulls), "parse");
         Check.That(DailyPlain.TryFromJson(nulls, out var empty) && empty.OpId.Length == 0, "null keeps the default");
+    }
+}
+
+internal static class HandleLifecycleTests
+{
+    [Test]
+    public static void ClientHandleFinalizesAndKeepsDelegatesRootedDuringDestroy()
+    {
+        var destroyed = 0;
+        var destroyedHandle = IntPtr.Zero;
+        var delegateAliveDuringDestroy = false;
+        var callbackInvokedDuringDestroy = false;
+        WeakReference? delegateRef = null;
+        var fnPtr = IntPtr.Zero;
+
+        CreateAbandonedHandle(
+            out delegateRef,
+            out fnPtr,
+            () => callbackInvokedDuringDestroy = true,
+            h =>
+            {
+                Interlocked.Increment(ref destroyed);
+                destroyedHandle = h;
+                delegateAliveDuringDestroy = delegateRef != null && delegateRef.IsAlive;
+                // Invoking the unmanaged function pointer during native teardown must succeed
+                // without tripping CallbackOnCollectedDelegate.
+                var thunk = Marshal.GetDelegateForFunctionPointer<HexLM.Native.StoreDeleteFn>(fnPtr);
+                _ = thunk(IntPtr.Zero);
+            });
+
+        for (var i = 0; i < 5 && Volatile.Read(ref destroyed) == 0; i++)
+        {
+            GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true);
+            GC.WaitForPendingFinalizers();
+        }
+
+        Check.That(Volatile.Read(ref destroyed) == 1, "finalizer destroyed native handle: " + destroyed);
+        Check.That(destroyedHandle == new IntPtr(0x1234), "destroyed expected handle");
+        Check.That(delegateAliveDuringDestroy, "callback delegates remained rooted during destroy");
+        Check.That(callbackInvokedDuringDestroy, "native callback remained callable during destroy");
+    }
+
+    [Test]
+    public static void ClientHandleDisposeIsIdempotent()
+    {
+        var destroyed = 0;
+        var handle = new ClientHandle(
+            new IntPtr(0x5678),
+            new Delegate[] { new Action(() => { }) },
+            _ => Interlocked.Increment(ref destroyed));
+        handle.Dispose();
+        handle.Dispose();
+        Check.That(destroyed == 1, "idempotent dispose destroyed once: " + destroyed);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void CreateAbandonedHandle(
+        out WeakReference delegateRef,
+        out IntPtr fnPtr,
+        Action onInvoke,
+        Action<IntPtr> onDestroy)
+    {
+        HexLM.Native.StoreDeleteFn callback = _ =>
+        {
+            onInvoke();
+            return 0;
+        };
+        fnPtr = Marshal.GetFunctionPointerForDelegate(callback);
+        // Track resurrection because short WeakReferences clear before finalizers run even while
+        // the delegate is promoted and kept alive by ClientHandle on the finalization queue.
+        delegateRef = new WeakReference(callback, trackResurrection: true);
+        _ = new ClientHandle(new IntPtr(0x1234), new Delegate[] { callback }, onDestroy);
     }
 }

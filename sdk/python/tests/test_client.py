@@ -301,6 +301,15 @@ class ClientTest(ServerTestCase):
         self.assertEqual(caught.exception.code, "closed")
         client.close()
 
+    def test_abandoned_client_finalizes_without_close(self) -> None:
+        self.server.call("POST", "/_test/users", {"user_name": "gc-py", "password": PASSWORD})
+        client = HexlmClient(self.server.config(self.dir))
+        client.sign_in_account("gc-py", PASSWORD)
+        self.assertEqual(self.server.count("/_test/sessions"), 1)
+        # Dropping the last reference without close() must immediately finalize and end the session.
+        del client
+        self.assertEqual(self.server.count("/_test/sessions"), 0)
+
 
 class HostP256Dog:
     """A P-256 key held by the host, signing r||s over SHA-256 as a hardware key does.

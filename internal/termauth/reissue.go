@@ -54,6 +54,9 @@ func (r reissue) Boot(ctx context.Context, req *termserver.BootRequest) termserv
 		body.GetVersionId() == "" || body.GetReissueKeyId() == "" || len(body.GetNonceCipher()) == 0 {
 		return reject(termv1.Status_STATUS_FRAME_MALFORMED)
 	}
+	if !termserver.WithinWindow(req.Request.Header.Timestamp, req.Now, config.GetTerminalTimeWindow()) {
+		return reject(termv1.Status_STATUS_CLOCK_SKEW)
+	}
 	app, version, refused := r.line(ctx, body.GetSoftwareId(), body.GetVersionId())
 	if refused != nil {
 		return *refused
@@ -146,15 +149,9 @@ func (r reissue) Boot(ctx context.Context, req *termserver.BootRequest) termserv
 		return r.seated(rb)
 	}
 
-	// Everything that can refuse has run: turning the key over is the point of no return.
-	issued, err := chains.RotateChain(chain.ChainID, chain.Generation, req.Now)
-	if errors.Is(err, services.ErrChainMoved) || errors.Is(err, services.ErrChainGone) {
-		return reject(termv1.Status_STATUS_REISSUE_KEY_INVALID)
-	}
-	if err != nil {
-		return internalError("session rebuild could not turn the key over", err)
-	}
-	session, err := newSession(app, version, chain.EndUserID, issued.Chain, req.Source, req.Now)
+	// The chain keeps its ID, device and end when its key turns over, so store the new session
+	// first; if shared storage is down, the terminal keeps its current key and can retry cleanly.
+	session, err := newSession(app, version, chain.EndUserID, *chain, req.Source, req.Now)
 	if err != nil {
 		return internalError("session rebuild could not make session keys", err)
 	}
@@ -167,6 +164,14 @@ func (r reissue) Boot(ctx context.Context, req *termserver.BootRequest) termserv
 			return retryAt(termv1.Status_STATUS_TEMPORARILY_UNAVAILABLE, req.Now.Add(sharedRetry))
 		}
 		return internalError("session rebuild could not store the session", err)
+	}
+	issued, err := chains.RotateChain(chain.ChainID, chain.Generation, req.Now)
+	if err != nil {
+		r.store().EndOne(session.SessionID, termsession.EndInvalidated, req.Now)
+		if errors.Is(err, services.ErrChainMoved) || errors.Is(err, services.ErrChainGone) {
+			return reject(termv1.Status_STATUS_REISSUE_KEY_INVALID)
+		}
+		return internalError("session rebuild could not turn the key over", err)
 	}
 	return r.answer(rb, session, issued)
 }
@@ -291,13 +296,15 @@ func holdsKey(key, aad []byte, body *termv1.ReissueReq, req *termserver.BootRequ
 	return err == nil && bytes.Equal(opened, req.Request.Header.Nonce[:])
 }
 
-// remember keeps the answer for the replay window. Losing it only means a resend is treated as
-// a key used twice.
+// remember keeps the answer for at least the configured replay window and twice the request
+// timestamp window, so an exact duplicate frame still within the timestamp window never triggers
+// chain revocation.
 func (r reissue) remember(ctx context.Context, cache Cache, keyID string, req *termserver.BootRequest, payload []byte) {
 	nonce := req.Request.Header.Nonce
 	answer, err := json.Marshal(reissueAnswer{Nonce: hex.EncodeToString(nonce[:]), SrvTime: req.Now.UnixMilli(), Payload: payload})
 	if err == nil {
-		err = cache.Set(ctx, reissueAnswerPrefix+keyID, string(answer), config.GetTerminalReissueReplayWindow())
+		ttl := max(config.GetTerminalReissueReplayWindow(), 2*config.GetTerminalTimeWindow())
+		err = cache.Set(ctx, reissueAnswerPrefix+keyID, string(answer), ttl)
 	}
 	if err != nil && kit.Logger != nil {
 		kit.Logger.Warn("session rebuild could not keep its answer for resends", zap.Error(err))
@@ -316,12 +323,18 @@ func (r reissue) usedKey(ctx context.Context, cache Cache, req *termserver.BootR
 	case err == nil:
 		var answer reissueAnswer
 		nonce := req.Request.Header.Nonce
-		if json.Unmarshal([]byte(stored), &answer) == nil && answer.Nonce == hex.EncodeToString(nonce[:]) {
+		if json.Unmarshal([]byte(stored), &answer) != nil {
+			return reject(termv1.Status_STATUS_REISSUE_KEY_INVALID)
+		}
+		if answer.Nonce == hex.EncodeToString(nonce[:]) {
 			return termserver.Outcome{Result: answer.Payload, SrvTime: time.UnixMilli(answer.SrvTime)}
 		}
-		// Another frame with a key used moments ago: inside the window that is no proof of
-		// theft, but there is no answer to give it either.
-		return reject(termv1.Status_STATUS_REISSUE_KEY_INVALID)
+		// Another frame with a key used moments ago: inside the replay window that is no proof of
+		// theft, but past the replay window (while the answer is still retained for exact-frame
+		// deduplication across the timestamp window) a fresh nonce proves the old key was copied.
+		if req.Now.Sub(time.UnixMilli(answer.SrvTime)) <= config.GetTerminalReissueReplayWindow() {
+			return reject(termv1.Status_STATUS_REISSUE_KEY_INVALID)
+		}
 	case !kit.IsCacheMiss(err):
 		return retryAt(termv1.Status_STATUS_TEMPORARILY_UNAVAILABLE, r.admission.retryAt(req.Now, false))
 	}

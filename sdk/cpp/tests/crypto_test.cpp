@@ -208,3 +208,16 @@ HEXLM_TEST(FrameRejectsForeignBytesAndClassifiesStatus) {
   HEXLM_CHECK(at(60) == w::Category::kRateRisk && at(79) == w::Category::kRateRisk);
   HEXLM_CHECK(at(80) == w::Category::kInternalError && at(255) == w::Category::kInternalError);
 }
+
+HEXLM_TEST(SealReissueNonceDerivesDistinctIvsPerRequest) {
+  const std::string key = Random(c::kSecretSize);
+  const std::string nonce_a(16, '\x11');
+  const std::string nonce_b(16, '\x22');
+  std::string ct_a, ct_b, ct_aad;
+  HEXLM_REQUIRE(c::SealReissueNonce(key, "boot aad 1", nonce_a, ct_a));
+  HEXLM_REQUIRE(c::SealReissueNonce(key, "boot aad 1", nonce_b, ct_b));
+  HEXLM_REQUIRE(c::SealReissueNonce(key, "boot aad 2", nonce_a, ct_aad));
+  HEXLM_CHECK(ct_a.size() == c::kIvSize + nonce_a.size() + c::kAesGcmTagSize);
+  HEXLM_CHECK(ct_a.substr(0, c::kIvSize) != ct_b.substr(0, c::kIvSize));
+  HEXLM_CHECK(ct_a.substr(0, c::kIvSize) != ct_aad.substr(0, c::kIvSize));
+}

@@ -1,6 +1,7 @@
 // The session runtime against the real terminal server, which internal/sdktest/cmd/testserver
 // runs with an in-memory database; that program also drives a Go SDK client, so these tests
 // see the two SDKs share one session on this logon.
+#include <atomic>
 #include <chrono>
 #include <memory>
 #include <string>
@@ -190,4 +191,64 @@ HEXLM_TEST(TelemetrySendsOnceABatchIsQueued) {
   HEXLM_CHECK(WaitCount(server, "/_test/telemetry", 101, std::chrono::milliseconds(500)) == 101);
   HEXLM_CHECK(WaitCount(server, "/_test/telemetry", 151, std::chrono::seconds(10)) == 151);
   HEXLM_CHECK(client->Close().ok());
+}
+
+HEXLM_TEST(ConcurrentCloseWaitsAndCallbackCloseJoinsHeartbeatThread) {
+  TestServer server;
+  HEXLM_REQUIRE(server.Start());
+  server.CreateUser("close-race@example.com");
+
+  // Part 1: Calling Close() from inside on_message on the heartbeat thread must not detach the
+  // thread while it is still accessing Client; destroying the client on another thread waits for
+  // the heartbeat thread to exit cleanly.
+  {
+    DirGuard dir;
+    auto cfg = server.ConfigFor(dir.path);
+    std::unique_ptr<hexlm::Client> client;
+    std::atomic<bool> entered{false};
+    std::atomic<bool> callback_done{false};
+    cfg.on_message = [&](const hexlm::Message&) {
+      entered.store(true);
+      client->Close();
+      std::this_thread::sleep_for(std::chrono::milliseconds(80));
+      callback_done.store(true);
+    };
+    HEXLM_REQUIRE(hexlm::Client::Create(std::move(cfg), client).ok());
+    server.Queue("close-race@example.com", "close from callback");
+    HEXLM_REQUIRE(client->SignIn(Account("close-race@example.com", kPassword), kCallMs).ok());
+
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    while (!entered.load() && std::chrono::steady_clock::now() < deadline) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    HEXLM_REQUIRE(entered.load());
+    // Destroy immediately from the main thread while the callback is still unwinding on beater_.
+    client.reset();
+    HEXLM_CHECK(callback_done.load());
+  }
+
+  // Part 2: Concurrent Close() calls wait until shutdown finishes instead of returning early.
+  {
+    DirGuard dir;
+    auto cfg = server.ConfigFor(dir.path);
+    std::unique_ptr<hexlm::Client> client;
+    HEXLM_REQUIRE(hexlm::Client::Create(std::move(cfg), client).ok());
+    HEXLM_REQUIRE(client->SignIn(Account("close-race@example.com", kPassword), kCallMs).ok());
+    HEXLM_REQUIRE(TrackExports(*client, 5).ok());
+
+    std::atomic<bool> first_done{false};
+    std::atomic<bool> second_done{false};
+    std::thread t1([&] {
+      client->Close();
+      first_done.store(true);
+    });
+    std::thread t2([&] {
+      client->Close();
+      second_done.store(true);
+    });
+    t1.join();
+    t2.join();
+    HEXLM_CHECK(first_done.load() && second_done.load());
+    HEXLM_CHECK(client->Resume(kCallMs).code == hexlm::ErrorCode::kClosed);
+  }
 }

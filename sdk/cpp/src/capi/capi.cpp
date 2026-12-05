@@ -1,6 +1,8 @@
 // The C interface over the session runtime: JSON in and out, callbacks for what the host does.
 #include "hexlm/hexlm.h"
 
+#include <windows.h>
+
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -11,6 +13,7 @@
 #include <string>
 #include <utility>
 
+#include "crypto/primitives.h"
 #include "session/client.h"
 #include "session/softdog.h"
 #include "util/base64.h"
@@ -478,9 +481,22 @@ Error Dispatch(hexlm_client& h, const std::string& method, const Value& req, Val
   if (method == "download") {
     const std::string path = Str(req, "path");
     std::string data;
+    std::filesystem::path target;
+    std::filesystem::path temp;
     std::ofstream file;
     if (!path.empty()) {
-      file.open(std::filesystem::path(hexlm::util::Widen(path)), std::ios::binary | std::ios::trunc);
+      target = std::filesystem::path(hexlm::util::Widen(path));
+      uint8_t suffix[8] = {};
+      hexlm::crypto::RandomBytes(suffix, sizeof suffix);
+      static const char kHex[] = "0123456789abcdef";
+      std::wstring part = L".part.";
+      part.reserve(6 + sizeof(suffix) * 2);
+      for (uint8_t b : suffix) {
+        part.push_back(static_cast<wchar_t>(kHex[b >> 4]));
+        part.push_back(static_cast<wchar_t>(kHex[b & 15]));
+      }
+      temp = std::filesystem::path(target.native() + part);
+      file.open(temp, std::ios::binary | std::ios::trunc);
       if (!file) return Error::Of(ErrorCode::kSystem, "cannot write " + path);
     }
     int64_t written = 0;
@@ -492,6 +508,25 @@ Error Dispatch(hexlm_client& h, const std::string& method, const Value& req, Val
       file.write(piece.data(), static_cast<std::streamsize>(piece.size()));
       return static_cast<bool>(file);
     }, written, timeout);
+    if (!path.empty()) {
+      file.flush();
+      file.close();
+      const bool write_failed = file.fail();
+      std::error_code ec;
+      if (!err.ok()) {
+        std::filesystem::remove(temp, ec);
+        return err;
+      }
+      if (write_failed) {
+        std::filesystem::remove(temp, ec);
+        return Error::Of(ErrorCode::kSystem, "cannot flush " + path);
+      }
+      if (!MoveFileExW(temp.c_str(), target.c_str(), MOVEFILE_REPLACE_EXISTING)) {
+        std::filesystem::remove(temp, ec);
+        return Error::Of(ErrorCode::kSystem,
+                         "placing " + path + " failed with " + std::to_string(GetLastError()));
+      }
+    }
     result.Set("size", Value::FromInt(written));
     if (path.empty()) result.Set("data", Value(hexlm::util::Base64Encode(data)));
     return err;
