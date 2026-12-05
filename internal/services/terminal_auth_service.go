@@ -97,8 +97,12 @@ func (s *BootNonceService) Purge(cutoff time.Time) (int64, error) {
 }
 
 // RecordLoginLog writes one row of the login log. The row must never carry a password or a card
-// number.
+// number. When the runtime micro-batcher is active for the active DB, writes are coalesced into
+// periodic batch inserts with synchronous fallback under saturation.
 func RecordLoginLog(db *gorm.DB, entry models.LoginLog) error {
+	if tryEnqueueLoginLog(db, entry) {
+		return nil
+	}
 	return selectServiceDB(db).Create(&entry).Error
 }
 

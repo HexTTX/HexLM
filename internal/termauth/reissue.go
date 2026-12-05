@@ -271,14 +271,11 @@ func (r reissue) answer(rb *rebuild, session termsession.Session, issued *servic
 		return internalError("session rebuild could not sign its response", err)
 	}
 	r.remember(rb.ctx, rb.cache, rb.body.GetReissueKeyId(), rb.req, payload)
-	if err := services.NewIdentityService(r.opts.DB).WithContext(rb.ctx).TouchLastSeen(rb.app.AppID, rb.chain.EndUserID, rb.req.Now); err != nil && kit.Logger != nil {
-		kit.Logger.Warn("session rebuild could not record the last rebuild", zap.Error(err))
+	if err := services.RecordTerminalPresence(rb.ctx, r.opts.DB, rb.app.AppID, rb.chain.EndUserID, rb.req.Now); err != nil && kit.Logger != nil {
+		kit.Logger.Warn("session rebuild could not record presence", zap.Error(err))
 	}
 	if err := services.QueueSessionOpened(rb.ctx, r.opts.DB, rb.app.AppID, rb.chain.EndUserID, issued.Chain.DeviceID, rb.req.Now); err != nil && kit.Logger != nil {
 		kit.Logger.Warn("session rebuild could not queue its event", zap.Error(err))
-	}
-	if err := services.MarkActive(rb.ctx, r.opts.DB, rb.app.AppID, rb.chain.EndUserID, rb.req.Now); err != nil && kit.Logger != nil {
-		kit.Logger.Warn("session rebuild could not mark the day online", zap.Error(err))
 	}
 	services.NewRiskService(r.opts.DB).ObserveAuth(rb.ctx, services.AuthObservation{
 		AppID: rb.app.AppID, EndUserID: rb.chain.EndUserID, DeviceID: issued.Chain.DeviceID, Source: rb.req.Source,

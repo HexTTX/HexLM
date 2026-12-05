@@ -119,6 +119,49 @@ func MarkActive(ctx context.Context, db *gorm.DB, appID, endUserID string, now t
 	return err
 }
 
+// RecordTerminalPresence updates end_users.last_seen_at and records today's active_days row in one
+// database transaction when the identity has not yet been marked active today, avoiding two back-to-back
+// SQLite commits during sign-in and session rebuild.
+func RecordTerminalPresence(ctx context.Context, db *gorm.DB, appID, endUserID string, now time.Time) error {
+	conn := selectServiceDB(db)
+	if appID == "" || endUserID == "" || conn == nil {
+		return nil
+	}
+	day := levelDay(now)
+	needActiveDay := false
+	activeMarks.mu.Lock()
+	if !activeMarks.day.Equal(day) {
+		activeMarks.day, activeMarks.seen = day, map[string]bool{}
+	}
+	if !activeMarks.seen[endUserID] {
+		activeMarks.seen[endUserID] = true
+		needActiveDay = true
+	}
+	activeMarks.mu.Unlock()
+
+	if !needActiveDay {
+		return conn.WithContext(ctx).Model(&models.EndUser{}).
+			Where("app_id = ? AND end_user_id = ?", appID, endUserID).
+			Update("last_seen_at", now).Error
+	}
+
+	err := conn.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Model(&models.EndUser{}).
+			Where("app_id = ? AND end_user_id = ?", appID, endUserID).
+			Update("last_seen_at", now).Error; err != nil {
+			return err
+		}
+		return tx.Clauses(clause.OnConflict{DoNothing: true}).
+			Create(&models.ActiveDay{EndUserID: endUserID, Day: day, AppID: appID}).Error
+	})
+	if err != nil {
+		activeMarks.mu.Lock()
+		delete(activeMarks.seen, endUserID)
+		activeMarks.mu.Unlock()
+	}
+	return err
+}
+
 // entitlementBeforeInTx reads what the identity holds before a grant lands; nil when it holds
 // nothing yet.
 func entitlementBeforeInTx(tx *gorm.DB, appID, endUserID string) (*models.Entitlement, error) {

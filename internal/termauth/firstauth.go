@@ -566,14 +566,11 @@ func (a *attempt) issue(identity *services.Identity, deviceID string) termserver
 		a.f.store().EndOne(session.SessionID, termsession.EndInvalidated, a.now)
 		return abandon("first authentication could not seal its response", err)
 	}
-	if err := services.NewIdentityService(a.f.opts.DB).WithContext(a.ctx).TouchLastSeen(a.app.AppID, endUserID, a.now); err != nil && kit.Logger != nil {
-		kit.Logger.Warn("first authentication could not record the last sign-in", zap.Error(err))
+	if err := services.RecordTerminalPresence(a.ctx, a.f.opts.DB, a.app.AppID, endUserID, a.now); err != nil && kit.Logger != nil {
+		kit.Logger.Warn("first authentication could not record presence", zap.Error(err))
 	}
 	if err := services.QueueSessionOpened(a.ctx, a.f.opts.DB, a.app.AppID, endUserID, issued.Chain.DeviceID, a.now); err != nil && kit.Logger != nil {
 		kit.Logger.Warn("first authentication could not queue its event", zap.Error(err))
-	}
-	if err := services.MarkActive(a.ctx, a.f.opts.DB, a.app.AppID, endUserID, a.now); err != nil && kit.Logger != nil {
-		kit.Logger.Warn("first authentication could not mark the day online", zap.Error(err))
 	}
 	services.NewRiskService(a.f.opts.DB).ObserveAuth(a.ctx, services.AuthObservation{
 		AppID: a.app.AppID, EndUserID: endUserID, DeviceID: issued.Chain.DeviceID, Source: a.req.Source, Enterprise: org != nil, Now: a.now,
