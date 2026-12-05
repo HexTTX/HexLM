@@ -9,6 +9,8 @@ RUN npm run build
 
 FROM --platform=$BUILDPLATFORM golang:1.27.4-bookworm AS builder
 ARG TARGETARCH
+# Optional Go build flags (for example `-p=1` on memory-constrained CI runners).
+ARG GOFLAGS=""
 WORKDIR /src
 COPY go.mod go.sum ./
 COPY sdk/go/go.mod sdk/go/go.sum ./sdk/go/

@@ -101,13 +101,19 @@ jobs:
           minor_version="${VERSION%.*}"
           revision="$(git rev-parse HEAD)"
           builder="hexlm-${GITHUB_RUN_ID}"
+          buildkit_cfg="$(mktemp)"
 
-          docker buildx create --name "$builder" --driver docker-container --use
-          trap 'docker buildx rm "$builder" >/dev/null 2>&1 || true' EXIT
+          # Limit BuildKit and Go build parallelism so multi-arch builds stay within
+          # self-hosted runner memory limits instead of OOM-killing parallel compilers.
+          printf '[worker.oci]\n  max-parallelism = 1\n' > "$buildkit_cfg"
+
+          trap 'docker buildx rm "$builder" >/dev/null 2>&1 || true; rm -f "$buildkit_cfg"' EXIT
+          docker buildx create --name "$builder" --driver docker-container --buildkitd-config "$buildkit_cfg" --use
           docker buildx inspect --bootstrap
           docker buildx build \
             --file ./Dockerfile \
             --platform linux/amd64,linux/arm64 \
+            --build-arg GOFLAGS=-p=1 \
             --push \
             --provenance=false \
             --tag "${image}:${VERSION}" \
