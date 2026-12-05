@@ -101,7 +101,8 @@ HEXLM_HEALTH_TIMEOUT="${HEXLM_HEALTH_TIMEOUT:-60}"
 get_env_value() {
   local file="$1" key="$2"
   [[ -f "$file" ]] || return 0
-  awk -v k="$key" '
+  ENV_KEY="$key" awk '
+    BEGIN { k = ENVIRON["ENV_KEY"] }
     index($0, k "=") == 1 {
       val = substr($0, length(k) + 2)
       sub(/\r$/, "", val)
@@ -226,8 +227,13 @@ write_proxy_env() {
 set_env() {
   local key="$1" value="$2" tmp
   tmp="$(mktemp)"
-  awk -v k="$key" -v v="$value" '
-    BEGIN { updated = 0 }
+  # Pass via ENVIRON so awk -v never interprets backslash escapes in secrets.
+  ENV_KEY="$key" ENV_VAL="$value" awk '
+    BEGIN {
+      k = ENVIRON["ENV_KEY"]
+      v = ENVIRON["ENV_VAL"]
+      updated = 0
+    }
     index($0, k "=") == 1 { print k "=" v; updated = 1; next }
     { print }
     END { if (!updated) print k "=" v }
@@ -427,6 +433,20 @@ disable_managed_proxy() {
   esac
 }
 
+initial_trusted_proxies_for_mode() {
+  local mode="$1" existing="${2:-}"
+  if [[ "$mode" == "direct" ]]; then
+    return 0
+  fi
+  if [[ -n "${existing//[[:space:]]/}" ]]; then
+    printf '%s' "$existing"
+    return 0
+  fi
+  # Seed loopback so production security preflight passes on initial container startup
+  # before activate_proxy_mode inspects the live Compose network gateway.
+  printf '127.0.0.1'
+}
+
 trusted_proxies_for_hexlm() {
   local container_id gateway
   container_id="$($compose --env-file .env -f "$compose_file" ps -q hexlm)"
@@ -451,9 +471,14 @@ fallback_to_direct() {
 
 activate_proxy_mode() {
   [[ "$proxy_mode" != "direct" ]] || return 0
-  trusted_proxies="$(trusted_proxies_for_hexlm)" || return 1
-  set_env SERVER_TRUSTED_PROXIES "$trusted_proxies"
-  $compose --env-file .env -f "$compose_file" up -d
+  local detected_proxies
+  detected_proxies="$(trusted_proxies_for_hexlm)" || return 1
+  if [[ "$detected_proxies" != "${trusted_proxies:-}" ]]; then
+    trusted_proxies="$detected_proxies"
+    set_env SERVER_TRUSTED_PROXIES "$trusted_proxies"
+    $compose --env-file .env -f "$compose_file" up -d
+    wait_for_hexlm_healthy || return 1
+  fi
   case "$proxy_mode" in
     nginx) install_nginx_proxy ;;
     caddy) install_caddy_proxy ;;
@@ -530,14 +555,19 @@ rollback_deployment() {
   ensure_docker
   compose="$(compose_cmd)"
 
+  local state_backup=""
   local prev_backup="$backup_override"
   local prev_compose=""
   local prev_image=""
 
   if [[ -f "$DEPLOY_STATE_FILE" ]]; then
-    [[ -n "$prev_backup" ]] || prev_backup="$(get_env_value "$DEPLOY_STATE_FILE" PREVIOUS_ENV_BACKUP)"
-    prev_compose="$(get_env_value "$DEPLOY_STATE_FILE" PREVIOUS_COMPOSE_FILE)"
-    prev_image="$(get_env_value "$DEPLOY_STATE_FILE" PREVIOUS_IMAGE)"
+    state_backup="$(get_env_value "$DEPLOY_STATE_FILE" PREVIOUS_ENV_BACKUP)"
+    [[ -n "$prev_backup" ]] || prev_backup="$state_backup"
+    # Only inherit compose/image metadata from state when rolling back to the state's own backup.
+    if [[ -z "$backup_override" ]] || [[ -n "$state_backup" && "${backup_override#./}" == "${state_backup#./}" ]]; then
+      prev_compose="$(get_env_value "$DEPLOY_STATE_FILE" PREVIOUS_COMPOSE_FILE)"
+      prev_image="$(get_env_value "$DEPLOY_STATE_FILE" PREVIOUS_IMAGE)"
+    fi
   fi
 
   [[ -n "$prev_backup" && -f "$prev_backup" ]] || error "No .env backup found for rollback. Pass a backup file path: ./deploy/deploy.sh rollback .env.backup.<timestamp>"
@@ -594,6 +624,7 @@ main() {
   existing_image=""
   existing_proxy_mode=""
   existing_proxy_domain=""
+  existing_trusted_proxies=""
   existing_jwt=""
   existing_mysql_root=""
   existing_mysql_pass=""
@@ -609,6 +640,7 @@ main() {
     existing_image="$(get_env_value .env HEXLM_IMAGE)"
     existing_proxy_mode="$(get_env_value .env PROXY_MODE)"
     existing_proxy_domain="$(get_env_value .env PROXY_DOMAIN)"
+    existing_trusted_proxies="$(get_env_value .env SERVER_TRUSTED_PROXIES)"
     existing_jwt="$(get_env_value .env JWT_SECRET)"
     existing_mysql_root="$(get_env_value .env HEXLM_MYSQL_ROOT_PASSWORD)"
     existing_mysql_pass="$(get_env_value .env HEXLM_MYSQL_PASSWORD)"
@@ -642,7 +674,7 @@ main() {
     error "Proxy domain must be a DNS hostname without a protocol or path"
   fi
   proxy_mode="$(detect_proxy_mode "$requested_proxy_mode")"
-  trusted_proxies=""
+  trusted_proxies="$(initial_trusted_proxies_for_mode "$proxy_mode" "$existing_trusted_proxies")"
   proxy_acme_email=""
   if [[ "$proxy_mode" == "nginx" && -n "$proxy_domain" ]]; then
     ask "ACME email" "" proxy_acme_email

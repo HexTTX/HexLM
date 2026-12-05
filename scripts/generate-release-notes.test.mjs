@@ -7,6 +7,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 import {
+	escapeRegExp,
 	normalizeBaseUrl,
 	resolveGitExecutable,
 } from "./generate-release-notes.mjs";
@@ -59,6 +60,19 @@ test("normalizeBaseUrl removes all trailing slashes without changing the host", 
 test("normalizeBaseUrl preserves the default host and empty slash-only input behavior", () => {
 	assert.equal(normalizeBaseUrl(), "https://github.com");
 	assert.equal(normalizeBaseUrl("////"), "");
+});
+
+test("escapeRegExp escapes all regular expression metacharacters", () => {
+	const special = ".*+?^${}()|[]\\";
+	const escaped = escapeRegExp(special);
+	assert.equal(escaped, "\\.\\*\\+\\?\\^\\$\\{\\}\\(\\)\\|\\[\\]\\\\");
+	const literalPattern = new RegExp(`^${escaped}$`);
+	assert.equal(literalPattern.test(special), true);
+	assert.equal(literalPattern.test("anything-else"), false);
+
+	const headingPattern = new RegExp(`^${escapeRegExp("v3.8.3 (rc+1) [hotfix]")}$`);
+	assert.equal(headingPattern.test("v3.8.3 (rc+1) [hotfix]"), true);
+	assert.equal(headingPattern.test("v3X8X3 (rc+1) [hotfix]"), false);
 });
 
 test("resolveGitExecutable accepts only an absolute configured executable", () => {

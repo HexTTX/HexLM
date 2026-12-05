@@ -432,8 +432,8 @@ function extractSection(markdown, heading) {
 	return (next === -1 ? rest : rest.slice(0, next)).trim();
 }
 
-function escapeRegExp(value) {
-	return value.replace(/[.*+?^${}()|[\\]\\]/g, String.raw`\$&`);
+export function escapeRegExp(value) {
+	return value.replace(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
 }
 
 function joinEnglishList(items) {
