@@ -996,8 +996,7 @@ describe('SystemAccountManagement', () => {
     await flushPromises()
     expect(getBodyElement('[data-testid="account-session-detail-dialog"]').textContent).toContain('会话详情')
     expect(getBodyElement('[data-testid="account-session-detail-dialog"]').textContent).toContain('Chrome / Windows')
-    expect(getBodyElement('[data-testid="account-session-detail-dialog"]').textContent).toContain('广西玉林')
-    expect(getBodyElement('[data-testid="account-session-detail-dialog"]').textContent).not.toContain('127.0.0.1 [广西玉林]')
+    expect(getBodyElement('[data-testid="account-session-detail-dialog"]').textContent).toContain('127.0.0.1 [广西玉林]')
     expect(getBodyElement('[data-testid="account-session-detail-dialog"]').textContent).not.toContain('创建时间')
 
     const revokeButton = getBodyElement('[data-testid="account-session-session-admin-revoke"]') as HTMLButtonElement

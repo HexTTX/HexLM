@@ -1990,7 +1990,6 @@ onMounted(loadAccounts);
                                 :location="selectedSession.location"
                                 :carrier="selectedSession.carrier"
                                 empty-text="无"
-                                location-only
                                 class="justify-self-end text-right font-sans text-sm font-medium !text-foreground !bg-transparent"
                             />
                         </div>
