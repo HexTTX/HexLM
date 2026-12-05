@@ -6,27 +6,33 @@
 
 | 分组 | 说明 |
 | --- | --- |
-| 管理端 API | 仪表盘、软件线、用户档案、卡密管理、商品、订单、支付、代理、日志、系统配置 |
-| 终端协议 | 终端走 `POST /term`（加密帧），托管文件直传走 `/api/xfer/`；接入用平台出的 Go、C++、C#、Python SDK，不直接拼请求 |
-| 代理端 API | 代理登录、客户与卡批次查询、批发单、预存款流水、取卡号记录 |
-| 云服务 API | 云配置、云函数、推送消息、对象存储 |
-| 系统 API | 健康检查、关于信息、更新日志、OpenAPI 元数据、内置文档 |
+| 管理端 API | 仪表盘、软件线、用户档案、卡密管理、商品、订单、支付、代理、企业组织、审计日志、系统配置（受 4 角色 RBAC 保护） |
+| 认证与 MFA | 控制台登录、Passkey 通行密钥与 TOTP 双因素认证（`/auth/*`）、首次安装（`/api/install/*`） |
+| 终端协议 | 终端走 `POST /term`（加密帧），托管文件直传走 `/api/xfer/:token`；接入用平台出的 Go、C++、C#、Python SDK，不直接拼请求 |
+| 代理端 API | 代理登录、客户与卡批次查询、批发单、佣金结算、取卡号记录（`/api/v1/agent/*`） |
+| 企业端 API | 企业组织门户（`/api/v1/org/*`）：席位池、名单管理、设备清理、共享口令重置与企业操作日志 |
+| 公开商城 API | 专属网店页、匿名报价与下单、订单查询、支付发起与退款申请（`/store/*`、`/api/store/*`、`/api/order/*`） |
+| 云服务 API | 动态配置（云变量与托管直链）、云函数、推送消息、本机加密数据托管与遥测查询（`/api/v1/cloud/*`） |
+| 系统与 MCP | 健康/就绪探针、关于信息、更新日志、OpenAPI 元数据、内置文档与 MCP 服务（`/mcp`） |
 
 ## 常用入口
 
 | 入口 | 用途 |
 | --- | --- |
-| `/health` | 健康检查 |
-| `/api/v1/system/about` | 系统关于信息 |
-| `/api/v1/docs/api` | 接口文档元数据（需后台登录） |
-| `/api/v1/docs/guide` | 接入指南元数据（需后台登录） |
-| `/api/v1/docs/sdk` | SDK 下载元数据（需后台登录） |
+| `/health` | 存活健康检查（公开） |
+| `/ready` | 就绪检查，校验数据库与必需 Redis 连通性（公开） |
+| `/api/v1/system/about` | 系统关于信息（需后台登录及 `system:view` 权限） |
+| `/api/v1/openapi.yaml` | OpenAPI 规范文件（需后台登录及 `admin:docs:read` 权限） |
+| `/api/v1/docs/api` | 接口文档元数据（需后台登录及 `admin:docs:read` 权限） |
+| `/api/v1/docs/guide` | 接入指南元数据（需后台登录及 `admin:docs:read` 权限） |
+| `/api/v1/docs/sdk` | SDK 下载元数据（需后台登录及 `admin:docs:read` 权限） |
+| `/mcp` | 面向管理员与代理的 MCP 工具服务端点（需 MCP Token） |
 | `/docs/api` | 管理后台中的接口文档页面 |
 | `/docs/tools` | 管理后台中的接口联调工具 |
 
 ## 认证方式
 
-管理后台接口依赖登录会话和后台鉴权中间件，开发文档的三个元数据接口也在其中。代理端接口使用代理账号登录态。终端的认证、续签、心跳与签名都在 SDK 里实现。
+管理后台接口依赖登录会话、`AdminAuthMiddleware` 与 `AdminAuthorizationMiddleware`（按 `super_admin` / `admin` / `auditor` / `readonly_ops` 角色授权，支持 Passkey/TOTP 双因素认证）；开发文档与 OpenAPI 接口同样受其保护。代理端与企业端接口分别校验代理和 `org_admin` 身份作用域。终端的认证、续签、心跳与签名都在 SDK 里实现。
 
 生产环境应通过 HTTPS 暴露服务，并按实际业务需要配置 CORS、安全响应头、速率限制和日志策略。
 
