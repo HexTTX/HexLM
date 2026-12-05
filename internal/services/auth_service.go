@@ -230,6 +230,7 @@ func (s *AuthService) CreateAdminSessionWithSupersede(userID, tokenID, previousT
 		SessionToken:    tokenID,
 		Status:          models.SessionStatusOnline,
 		LastHeartbeatAt: now,
+		DeviceInfo:      summarizeBrowserDeviceInfo(cleanUA),
 		IP:              cleanIP,
 		UserAgent:       cleanUA,
 	}
@@ -260,15 +261,20 @@ func (s *AuthService) CreateAdminSessionWithSupersede(userID, tokenID, previousT
 
 // RotateAdminSessionToken keeps the admin console session aligned with refresh token rotation.
 func (s *AuthService) RotateAdminSessionToken(userID, oldTokenID, newTokenID, ip, userAgent string) (bool, error) {
+	cleanUA := strings.TrimSpace(userAgent)
+	updates := map[string]interface{}{
+		"session_token":     newTokenID,
+		"status":            models.SessionStatusOnline,
+		"last_heartbeat_at": time.Now(),
+		"ip":                strings.TrimSpace(ip),
+		"user_agent":        cleanUA,
+	}
+	if deviceInfo := summarizeBrowserDeviceInfo(cleanUA); deviceInfo != "" {
+		updates["device_info"] = deviceInfo
+	}
 	result := s.db.Model(&models.Session{}).
 		Where("app_id = ? AND user_id = ? AND session_token = ? AND status = ?", models.AdminConsoleAppID, userID, oldTokenID, models.SessionStatusOnline).
-		Updates(map[string]interface{}{
-			"session_token":     newTokenID,
-			"status":            models.SessionStatusOnline,
-			"last_heartbeat_at": time.Now(),
-			"ip":                strings.TrimSpace(ip),
-			"user_agent":        strings.TrimSpace(userAgent),
-		})
+		Updates(updates)
 	if result.Error != nil {
 		return false, result.Error
 	}

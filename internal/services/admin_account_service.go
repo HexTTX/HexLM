@@ -826,11 +826,15 @@ func newAdminAccountDTO(user models.User, activeSessions int64, twoFactorEnabled
 
 func newAdminAccountSessionDTO(session models.Session) AdminAccountSessionDTO {
 	metadata := ResolveIPDisplayMetadata(session.IP)
+	deviceInfo := strings.TrimSpace(session.DeviceInfo)
+	if deviceInfo == "" {
+		deviceInfo = summarizeBrowserDeviceInfo(session.UserAgent)
+	}
 	return AdminAccountSessionDTO{
 		ID:              session.SessionID,
 		AppID:           session.AppID,
 		DeviceID:        session.DeviceID,
-		DeviceInfo:      session.DeviceInfo,
+		DeviceInfo:      deviceInfo,
 		IP:              session.IP,
 		Location:        metadata.Location,
 		Carrier:         metadata.Carrier,
@@ -839,6 +843,59 @@ func newAdminAccountSessionDTO(session models.Session) AdminAccountSessionDTO {
 		CreatedAt:       session.CreatedAt,
 		UpdatedAt:       session.UpdatedAt,
 		LastHeartbeatAt: session.LastHeartbeatAt,
+	}
+}
+
+// summarizeBrowserDeviceInfo derives a short "Browser / OS" label for console sessions
+// created from browsers, which do not report terminal SDK device identifiers.
+func summarizeBrowserDeviceInfo(userAgent string) string {
+	ua := strings.TrimSpace(userAgent)
+	if ua == "" {
+		return ""
+	}
+	lower := strings.ToLower(ua)
+
+	var browser string
+	switch {
+	case strings.Contains(lower, "edg/") || strings.Contains(lower, "edga/") || strings.Contains(lower, "edgios/"):
+		browser = "Edge"
+	case strings.Contains(lower, "opr/") || strings.Contains(lower, "opera"):
+		browser = "Opera"
+	case strings.Contains(lower, "firefox/") || strings.Contains(lower, "fxios/"):
+		browser = "Firefox"
+	case strings.Contains(lower, "chrome/") || strings.Contains(lower, "crios/"):
+		browser = "Chrome"
+	case strings.Contains(lower, "safari/"):
+		browser = "Safari"
+	case strings.Contains(lower, "curl/"):
+		browser = "curl"
+	}
+
+	var osName string
+	switch {
+	case strings.Contains(lower, "iphone"):
+		osName = "iPhone"
+	case strings.Contains(lower, "ipad"):
+		osName = "iPad"
+	case strings.Contains(lower, "android"):
+		osName = "Android"
+	case strings.Contains(lower, "windows"):
+		osName = "Windows"
+	case strings.Contains(lower, "macintosh") || strings.Contains(lower, "mac os x"):
+		osName = "macOS"
+	case strings.Contains(lower, "cros"):
+		osName = "ChromeOS"
+	case strings.Contains(lower, "linux"):
+		osName = "Linux"
+	}
+
+	switch {
+	case browser != "" && osName != "":
+		return browser + " / " + osName
+	case browser != "":
+		return browser
+	default:
+		return osName
 	}
 }
 

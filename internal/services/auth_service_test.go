@@ -269,3 +269,37 @@ func hashAuthTestPassword(t *testing.T, password string) string {
 	require.NoError(t, err)
 	return string(hash)
 }
+
+func TestSummarizeBrowserDeviceInfoAndSessionDTOFallback(t *testing.T) {
+	cases := []struct {
+		ua   string
+		want string
+	}{
+		{"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36", "Chrome / Windows"},
+		{"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36 Edg/130.0.0.0", "Edge / Windows"},
+		{"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15", "Safari / macOS"},
+		{"Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1", "Safari / iPhone"},
+		{"Mozilla/5.0 (X11; Linux x86_64; rv:128.0) Gecko/20100101 Firefox/128.0", "Firefox / Linux"},
+		{"curl/8.21.0", "curl"},
+		{"", ""},
+	}
+	for _, tc := range cases {
+		require.Equal(t, tc.want, summarizeBrowserDeviceInfo(tc.ua), tc.ua)
+	}
+
+	dto := newAdminAccountSessionDTO(models.Session{
+		SessionID: "SES-test",
+		AppID:     models.AdminConsoleAppID,
+		UserAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+	})
+	require.Equal(t, "Chrome / Windows", dto.DeviceInfo)
+
+	// Explicit device info stored on the session takes precedence over UA parsing.
+	explicit := newAdminAccountSessionDTO(models.Session{
+		SessionID:  "SES-explicit",
+		AppID:      models.AdminConsoleAppID,
+		DeviceInfo: "Custom Workstation",
+		UserAgent:  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/158.0.0.0",
+	})
+	require.Equal(t, "Custom Workstation", explicit.DeviceInfo)
+}
